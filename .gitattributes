@@ -1,0 +1,11 @@
+# Preserve the source snapshot's exact bytes on Windows and other systems.
+*.py -text
+*.js -text
+*.mjs -text
+*.css -text
+*.html -text
+*.json -text
+*.npz binary
+*.safetensors binary
+room/vendor/LICENSE -text
+room/vendor/*.js linguist-vendored

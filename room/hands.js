@@ -1,0 +1,182 @@
+import * as THREE from 'three';
+
+const V=THREE.Vector3, up=new V(0,1,0);
+const {clamp,lerp}=THREE.MathUtils;
+const sphere=new THREE.SphereGeometry(1,16,12);
+const tube=new THREE.CylinderGeometry(1,1,1,12);
+const paint=(color,roughness=.7)=>new THREE.MeshStandardMaterial({color,roughness});
+const R=.078; // metres. The contact sphere approximates the flesh, excluding the stem.
+function part(parent,geometry,material){
+  const m=new THREE.Mesh(geometry,material);
+  m.castShadow=m.receiveShadow=true;
+  parent.add(m);
+  return m;
+}
+function oval(parent,material,x,y,z,w,h=w,d=w){
+  const m=part(parent,sphere,material);
+  m.position.set(x,y,z);
+  m.scale.set(w,h,d);
+  return m;
+}
+function link(parent,material,r1,r2=r1){
+  return part(parent,r1===r2?tube:new THREE.CylinderGeometry(r2/r1,1,1,16),material);
+}
+const axis=new V();
+function join(mesh,start,end,r){
+  axis.subVectors(end,start);
+  mesh.position.copy(start).lerp(end,.5);
+  mesh.scale.set(r,axis.length(),r);
+  mesh.quaternion.setFromUnitVectors(up,axis.normalize());
+}
+
+export const digitNames=['thumb','index','middle','ring','little'];
+export function restHand(side){
+  return {x:side*.225,y:.704,z:.065,pitch:1.38,yaw:0,roll:0,fingers:[0,0,0,0,0]};
+}
+
+// The command origin is in front of the palm. A wrist pose is expressed in the
+// person's frame. Bone lengths stay fixed regardless of what is nearby.
+function arm(person,side,skin,shirt,trim){
+  const at=(x,y,z)=>new V(x*side,y,z);
+  const shoulder=at(.202,1.316,0);
+  const upper=link(person,skin,.067,.056), lower=link(person,skin,.056,.037);
+  const elbow=oval(person,skin,0,0,0,.057);
+  const sleeve=link(person,shirt,.084,.079), cuff=link(person,trim,.08);
+  oval(person,shirt,shoulder.x,shoulder.y-.018,0,.085,.078,.092);
+  const hand=new THREE.Group();
+  person.add(hand);
+  const wrist=at(.047,0,-.084);
+  const joint=oval(hand,skin,wrist.x,0,wrist.z,.037,.04,.038);
+  const palm=oval(hand,skin,side*.048,0,-.012,.026,.055,.067);
+  const pads=[{node:palm,r:.026,index:-1}];
+  const fingers=digitNames.map((name,i)=>{
+    const thumb=i===0, y=[.023,.035,.012,-.011,-.034][i], r=thumb?.014:.011;
+    const base=at(thumb?.048:.05,y,thumb?-.056:.041);
+    const size=[1,.975,1,.94,.82][i];
+    oval(hand,skin,base.x,base.y,base.z,r);
+    const nodes=Array.from({length:thumb?2:3},()=>oval(hand,skin,0,0,0,r));
+    const bones=nodes.map(()=>link(hand,skin,r));
+    nodes.forEach((node,k)=>pads.push({node,r,index:i,tip:k===nodes.length-1}));
+    return c=>{
+      let prev=base;
+      for(let k=0;k<nodes.length;k++){
+        const next=nodes[k].position;
+        if(thumb){
+          const angle=k===0?1.88-.65*c:1.84-.79*c;
+          next.copy(prev).addScaledVector(at(-Math.sin(angle),0,Math.cos(angle)),k===0?.045:.039);
+          next.y+=(k===0?1:-1)*(.032*(1-c)+.005);
+        }else{
+          const angle=.07+[1.60,2.16,2.92][k]*c;
+          const length=[.043,.035,.026][k]*size;
+          next.set(prev.x-side*length*Math.sin(angle),prev.y,prev.z+length*Math.cos(angle));
+        }
+        join(bones[k],prev,next,r);
+        prev=next;
+      }
+    };
+  });
+  let ready=false;
+  const state=restHand(side),omega=new THREE.Euler(0,0,0,'YXZ');
+  const aim=new V(),delta=new V(),pole=new V(),mid=new V(),end=new V(),desired=new V();
+  function pose(dt,target,pressure,speed=1.55){
+    const immediate=!ready || dt===0;
+    ready=true;
+    const limit=immediate?Infinity:dt;
+    desired.set(target.x,target.y,target.z);
+    const dist=desired.distanceTo(hand.position);
+    hand.position.lerp(desired,immediate?1:Math.min(1,limit*speed/Math.max(dist,1e-6)));
+    for(const key of ['pitch','yaw','roll'])state[key]+=clamp(target[key]-state[key],-limit*5,limit*5);
+    hand.quaternion.setFromEuler(omega.set(state.pitch,state.yaw,state.roll,'YXZ'));
+    for(let i=0;i<5;i++){
+      // A compressed pad resists further closure. Opening is always possible.
+      if(immediate || !(pressure?.[i]>=1 && target.fingers[i]>state.fingers[i]))
+        state.fingers[i]+=clamp(target.fingers[i]-state.fingers[i],-limit*3.8,limit*3.8);
+      fingers[i](state.fingers[i]);
+    }
+    // Inverse kinematics only enforces reach. Targets and finger flexion are independent inputs.
+    end.copy(wrist).applyQuaternion(hand.quaternion).add(hand.position);
+    const L=.304,F=.268;
+    delta.subVectors(end,shoulder);
+    const d=clamp(delta.length(),.10,L+F-.0002);
+    if(delta.lengthSq()<1e-9)delta.set(0,-1,0);
+    delta.normalize();
+    aim.copy(shoulder).addScaledVector(delta,d);
+    hand.position.add(aim.clone().sub(end));
+    const along=(d*d+L*L-F*F)/(2*d);
+    pole.set(side*.26,-1,-.72);
+    pole.addScaledVector(delta,-pole.dot(delta)).normalize();
+    mid.copy(shoulder).addScaledVector(delta,along).addScaledVector(pole,Math.sqrt(Math.max(0,L*L-along*along)));
+    elbow.position.copy(mid);
+    join(upper,shoulder,mid,.067);
+    join(lower,mid,aim,.056);
+    const edge=end.copy(shoulder).lerp(mid,.56);
+    join(sleeve,shoulder,edge,.084);
+    join(cuff,edge,edge.clone().lerp(mid,.145),.08);
+    state.x=hand.position.x;state.y=hand.position.y;state.z=hand.position.z;
+  }
+  return {pose,hand,joint,elbow,lower,upper,pads,state,reset(){ready=false;},
+    rotation:q=>hand.getWorldQuaternion(q),center:out=>hand.getWorldPosition(out)};
+}
+export function makeArms(person,skin,shirt,trim){
+  return {right:arm(person,-1,skin,shirt,trim),left:arm(person,1,skin,shirt,trim)};
+}
+
+// Raised open collar below the fingers. The frame supplies both the visible
+// belt attachment and the collision/retention reference in physical.js.
+export function makePocket(person){
+  const frame=new THREE.Group();
+  frame.position.set(0,1,.24);
+  person.add(frame);
+  const fabric=paint(0x39485e,.94),edge=paint(0x23314a,.93),trim=paint(0x987655,.8);
+  const box=(x,y,z,w,h,d,material)=>{
+    const mesh=part(frame,new THREE.BoxGeometry(w,h,d),material);
+    mesh.position.set(x,y,z);
+  };
+  box(0,-.055,-.105,.19,.099,.021,edge);
+  box(0,-.109,0,.18,.012,.18,edge);
+  for(const s of [-1,1]){
+    box(0,-.081,s*.092,.19,.064,.009,fabric);
+    box(s*.092,-.081,0,.009,.064,.18,fabric);
+    box(0,-.049,s*.092,.191,.012,.012,edge);
+    box(s*.092,-.049,0,.012,.012,.18,edge);
+    box(s*.069,-.071,.098,.009,.05,.005,trim);
+    box(s*.064,-.032,-.093,.027,.067,.013,edge);
+  }
+  return frame;
+}
+
+export function makeFruit(scene){
+  const stand=new THREE.Group(), fruit=new THREE.Group();
+  const wood=paint(0xc78d53), ivory=paint(0xfff0cb);
+  function woodwork(r1,r2,h,y,mat){
+    const m=part(stand,new THREE.CylinderGeometry(r1,r2,h,48),mat);
+    m.position.y=y;
+  }
+  woodwork(.154,.174,.055,.0275,ivory);
+  woodwork(.072,.114,.873,.487,wood);
+  woodwork(.17,.074,.042,.944,wood);
+  woodwork(.176,.176,.036,.983,ivory);
+  stand.position.set(-.24,.017,1.97);
+  const profile=[[0,-.063],[.022,-.071],[.043,-.067],[.057,-.051],[.073,-.023],
+    [.080,.006],[.078,.034],[.065,.058],[.046,.071],[.026,.069],[.012,.057],[0,.05]];
+  const skin=paint(0xd51614,.29);
+  const geometry=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),48);
+  const p=geometry.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),z=p.getZ(i),y=p.getY(i),w=Math.sin(5*Math.atan2(x,z));
+    const k=1+.026*w;
+    p.setXYZ(i,x*k,y+w*.004*Math.min(1,Math.hypot(x,z)*27),z*k);
+  }
+  geometry.computeVertexNormals();
+  const body=part(fruit,geometry,skin);
+  const stem=part(fruit,new THREE.CylinderGeometry(.004,.006,.054,9),paint(0x60331a));
+  stem.position.set(.007,.079,0);stem.rotation.z=-.24;
+  const green=paint(0x43862b);
+  const leaf=oval(fruit,green,-.023,.098,.008,.041,.006,.018);
+  leaf.rotation.set(.52,0,-.46);
+  const home=stand.position.clone().add(new V(0,1.074,0));
+  fruit.position.copy(home);
+  scene.add(stand,fruit);
+  return {home,base:{key:'stand',name:'wooden stand',radius:.181,group:stand,pos:stand.position,y:.89},
+    apple:{key:'apple',name:'red apple',radius:R,group:fruit,pos:fruit.position,mesh:body,movable:true,size:new V(.16,.144,.16)}};
+}

@@ -1,0 +1,86 @@
+#dock{top:84px;right:20px;padding:4px;gap:1px;border-radius:15px}
+#dock button{height:32px;font-size:13px;padding:0 11px}
+#dock svg{width:16px}
+#labButton{color:#126858}
+#labButton[aria-expanded=true]{background:#e0f2ec}
+#panel{position:fixed;z-index:4;inset:137px 20px auto auto;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 224px);padding:16px 18px 18px;background:#fffffcf7;border:1px solid #ffffffbf;border-radius:21px;box-shadow:0 12px 44px #21291525,0 2px 6px #30351915;overflow:auto;scrollbar-width:thin;color:#183c35;font-size:13px;line-height:1.45;backdrop-filter:blur(14px);font-variant-numeric:tabular-nums}
+#panel header,.split,#tabs,.pair{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#panel header{margin:0 0 12px}
+#panel h2{display:flex;align-items:center;gap:9px;margin:0;font-size:19px;font-weight:650;letter-spacing:-.4px}
+#panel h3,.mini{margin:17px 0 7px;text-transform:uppercase;font-size:10.5px;letter-spacing:1.25px;color:#517166;font-weight:700}
+#panel p,.note{font-size:12px;line-height:1.45;margin:5px 0;color:#516c63}
+#panel button{font-size:12px;height:31px;padding:0 11px;background:#eaf0ec;border-radius:10px}
+#panel button:hover{background:#d9e9e0}
+#panel button[aria-pressed=true],#panel #train{background:#126858;color:white}
+#panel #hidePanel{width:29px;height:29px;font-size:21px;font-weight:400;border-radius:50%}
+#panel button:disabled{opacity:.65}
+#panel .pair,#tabs{background:#eaf0ec;gap:1px;padding:3px;border-radius:11px}
+#panel .pair button,#tabs button{height:26px;flex:1;white-space:nowrap;padding:0 8px;border-radius:8px}
+#panel .split{margin-top:9px}
+#panel .split>b{font-weight:600}
+#clockFace,.summary{margin:12px 0;background:#153f39;color:#f6fffc;border-radius:14px;padding:12px 14px;display:flex;justify-content:space-between;gap:7px}
+#panel .metric{display:flex;flex-direction:column;font-weight:450;font-size:11px;line-height:1.4;color:#b7d7ce}
+#panel .metric b{font-size:19px;letter-spacing:-.55px;font-weight:600;color:#fff}
+#panel .resets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#panel [data-scope=all],#panel #confirmReset{background:#fee7db;color:#9f3720}
+#confirmBox{border-top:1px solid #dce7e2;margin-top:14px;padding-top:7px}
+#panel .pad{background:#f1f5f2;padding:9px 11px;border-radius:11px;overflow-wrap:anywhere;margin-top:6px}
+#panel .pad b{font-weight:600;color:#19453a}
+#panel .pad small{font-size:11px;color:#547468;float:right;margin-left:8px}
+#panel .pad p{margin:3px 0 0;color:#243f37;font-size:13px;white-space:pre-wrap}
+#panel .pad.intent{background:#e9f1ff}
+#panel .pad.feedback{background:#def2e9}
+#panel .hand{display:flex;align-items:end;gap:8px;margin:8px 0 4px}
+#panel .digit{flex:1;text-align:center;font-size:11px;color:#50695f}
+#panel .gauge{display:block;position:relative;height:36px;background:#e2ebe6;border-radius:7px;margin-bottom:3px;overflow:hidden}
+.gauge span{display:block;position:absolute;bottom:0;width:100%;background:#31947d;border-radius:5px}
+#panel .gauge.touching{outline:2px solid #de8a23}
+#panel img{width:100%;height:auto;border-radius:11px;display:block;margin-top:8px}
+#panel code,#panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
+#panel details{margin:9px 0}
+#panel summary{cursor:pointer;font-weight:600}
+#panel #train{width:100%;margin-top:12px}
+#panel meter{display:block;width:100%;height:13px;accent-color:#168563}
+#panel .chip{display:inline-block;padding:3px 9px;background:#e8efeb;border-radius:8px;margin:2px 3px 2px 0;font-size:12px}
+#description{max-height:100px;overflow:auto}
+#watching small,.tag small{display:inline-block;max-width:145px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;vertical-align:middle}
+#watching small:empty,.tag small:empty{display:none}
+body.sight #panel{max-height:calc(100dvh - 157px)}
+@media(min-width:791px){body.sight #dock{top:24px}body.sight #panel{top:80px;max-height:calc(100dvh - 100px)}
+ body:has(#panel:not([hidden])) #chat{left:calc((100% - 358px)/2);width:min(520px,calc(100% - 404px))}
+ body:has(#panel:not([hidden])) #help{display:none}
+}
+@media(min-width:791px) and (max-width:1020px){#views button,#modes button{padding:0 10px}#watching small{display:none}#panel{width:302px}}
+@media(max-width:790px){#dock{top:71px;right:10px}#live{left:10px;transform:none}
+ #panel,body.sight #panel{top:120px;right:10px;max-height:calc(100dvh - 242px)}
+ #panel{padding:12px 14px}#watching small,.tag small{display:none}
+ body:has(#panel:not([hidden])) #log,body:has(#panel:not([hidden])) #description{display:none}
+ #dock button{padding:0 8px}
+}
+@media(max-height:530px){#panel,body.sight #panel{inset:8px 8px auto auto;max-height:calc(100dvh - 16px)}}
+
+
+#panel #challenge{background:#126858;color:white}
+#lesson{position:fixed;inset:84px auto auto 20px;padding:10px;width:clamp(205px,21vw,322px);border-radius:17px;background:#fffffcef;box-shadow:var(--shadow);font-size:13px;font-variant-numeric:tabular-nums;}
+#lesson>div:first-child{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px 4px}
+#stopStudy{height:25px;padding:0 11px;background:#f5e9dc;color:#88452c;font-size:12px}
+#lens{border-radius:10px;overflow:hidden;aspect-ratio:16/9;background:#e4ede9}
+#retina{display:block;width:100%}
+#lessonStep{font-weight:650;margin:8px 4px 2px}
+#lessonData{display:block;color:#546e66;margin:0 4px 2px;font-size:12px}
+body.sight #lesson{display:none}
+body:has(#lesson:not([hidden])) #chat:not(.expanded) #log{max-height:66px}
+@media(max-width:790px),(max-height:540px){#lesson{top:121px;left:10px;width:173px;padding:7px}#lens,#lessonData{display:none}#lessonStep{font-size:12px;margin:2px 4px} #lesson>div:first-child{margin-bottom:2px}}
+
+
+body:has(#lesson:not([hidden])) #chat:not(.expanded) #log .message:not(:last-child){display:none}
+#panel #boardReplay{display:inline-block;margin-top:9px;font-weight:600;font-size:12px;color:#126858;text-underline-offset:3px}
+#panel #challenge{flex-shrink:0}
+#panel #challengeState{font-size:12px;text-align:right;color:#42675b}
+#panel #toolHint{color:#74450f}
+#panel #toolHint:empty{display:none}
+
+.glimpses{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.glimpses figure{margin:0;min-width:0}.glimpses img{width:100%;border-radius:8px}
+.glimpses figcaption{font-size:11px;line-height:1.4;opacity:.85;overflow-wrap:anywhere}
+#drawer{border-radius:6px;padding:4px;color:inherit;background:#223544;border:1px solid #627381}

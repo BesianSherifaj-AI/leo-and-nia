@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Leo &amp; Nia · Awareness Lab · Isolated</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; overflow: hidden; background: #cee7f1; }
+    canvas { display: block; touch-action: none; }
+    :root { font: 14px "Segoe UI", system-ui, sans-serif; color: #183c35; }
+    .bar, #help {
+      position: fixed; display: flex; align-items: center; gap: 3px; padding: 5px;
+      background: rgba(255,255,252,.96); border: 1px solid #ffffffa6; border-radius: 16px;
+      box-shadow: 0 3px 18px #193a3021; user-select: none;
+    }
+    #views { top: 20px; left: 20px; }
+    #modes { top: 20px; right: 20px; }
+    button {
+      border: none; background: transparent; color: inherit; font: inherit; font-weight: 600;
+      border-radius: 11px; display: inline-flex; justify-content: center; align-items: center;
+      gap: 8px; cursor: pointer; height: 40px; padding: 0 15px; touch-action: manipulation;
+    }
+    button:hover { background: #e7f1ec; }
+    button[aria-pressed="true"] { background: #126858; color: white; }
+    button:focus-visible { outline: 3px solid #4c9989; outline-offset: 2px; }
+    svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #zoom { bottom: 20px; right: 20px; }
+    #zoom button { width: 38px; padding: 0; }
+    #help { left: 20px; bottom: 20px; padding: 14px 18px; gap: 20px; font-size: 13px; color: #52685e; pointer-events: none; }
+    #help b { color: #193e35; margin-right: 5px; font-weight: 650; }
+    #steps { display: none; }
+    body:not(.sight) #back,
+    body.sight :is(#overview, #top, #board, #modes, #zoom, #help, #steps) { display: none; }
+    @media (pointer:coarse) {
+      #help { display: none; }
+      body.walk #steps { display: grid; grid-template-columns: repeat(3, 42px); bottom: 14px; left: 14px; touch-action: none; }
+      #steps button { font-size: 20px; touch-action: none; }
+      #steps button:first-child { grid-column: 2; }
+      #steps button:nth-child(2) { grid-column: 1; }
+    }
+    @media (max-width: 740px), (max-height: 500px) {
+      #views { top: 10px; left: 10px; }
+      #modes { top: 10px; right: 10px; }
+      #zoom { bottom: 10px; right: 10px; }
+      #help { display: none; }
+      .bar { padding: 3px; gap: 1px; border-radius: 13px; }
+      button { font-size: 12px; padding: 0 9px; height: 37px; gap: 5px; }
+    }
+    @media (max-width: 490px) { #views svg, #modes svg { display: none; } }
+    @media (max-width: 365px) { button { padding: 0 6px; font-size: 11px; } }
+  </style>
+  <link rel="stylesheet" href="./room.css">
+  <link rel="stylesheet" href="./lab.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+</head>
+<body>
+  <canvas aria-label="3D space"></canvas>
+  <div id="labels"></div>
+  <button id="live" aria-label="Pause the simulation" title="Pause simulation"><span class="isolation">Isolated</span><i></i><span id="state">Connecting</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path id="toggleIcon" d="M9 6v12m6-12v12"/></svg>
+  </button>
+  <div class="bar" id="dock">
+    <button data-person="Leo" data-who="Leo"><i></i>Leo</button><button data-person="Nia" data-who="Nia"><i></i>Nia</button>
+    <button id="labButton" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="6" r="2.2"/><circle cx="16" cy="17" r="2.2"/></svg>Lab</button>
+  </div>
+  <aside id="panel" hidden>
+    <header><h2 id="panelTitle">Room lab</h2><button id="hidePanel" aria-label="Close panel">×</button></header>
+    <div id="settings">
+      <div class="note">One shared room · runs while the local server is on</div>
+      <div id="clockFace"></div>
+      <div class="split"><b>Clock speed</b><div class="pair"><button id="one">1×</button><button id="two">2×</button></div></div>
+      <div class="split"><b>Proximity warnings</b><button id="assist"></button></div>
+      <p>Optional distance cues for blocked paths. Practice tests always run without them.</p>
+      <h3>Optional board exercise</h3>
+      <p>Invite one resident to draw and the other to erase. Both can decline. Your view stays put.</p>
+      <p id="toolHint"></p>
+      <div class="split"><label>Draw <select id="drawer"><option>Leo</option><option>Nia</option></select></label><button id="challenge">Invite both</button><span id="challengeState"></span></div>
+      <a id="boardReplay" href="/board-run.webm" target="_blank" rel="noopener">▶ Watch recorded trial · 36 s</a>
+      <h3>Optional apple handoff</h3>
+      <p>Choose who to ask first. Both residents must accept.</p>
+      <div class="pair"><button id="offerLeo">Ask Leo</button><button id="offerNia">Ask Nia</button></div>
+      <h3>Pen grip practice</h3>
+      <div id="practiceRows"></div>
+      <p>A missed grip within reach can trigger another isolated trial. Only verified gains transfer between actions.</p>
+      <h3>Reset controls</h3>
+      <div class="resets">
+        <button data-scope="room">Room</button><button data-scope="minds">Minds</button>
+        <button data-scope="skills">Skills</button><button data-scope="all">Everything</button>
+      </div>
+      <div id="confirmBox" hidden><p id="effect"></p><div class="split"><button id="cancelReset">Cancel</button><button id="confirmReset">Confirm reset</button></div></div>
+    </div>
+    <section id="inspector" hidden>
+      <nav id="tabs"><button>Body</button><button>Mind</button><button>History</button><button>Skills</button></nav>
+      <div id="eyeSelect" class="split">View through<div class="pair"><button id="leftEye">Left eye</button><button id="rightEye">Right eye</button></div></div>
+      <div id="facts"></div>
+      <button id="train" hidden>Practice pen grip</button>
+    </section>
+  </aside>
+  <div id="touch" role="status" aria-label="Hand contact" hidden></div>
+  <aside id="lesson" hidden>
+    <div><strong id="lessonName"></strong><button id="stopStudy">Stop</button></div>
+    <div id="lens"><img id="retina" alt="Live left eye"></div>
+    <div id="lessonStep"></div><small id="lessonData"></small>
+  </aside>
+  <section id="chat" aria-label="Conversation">
+    <div id="log" aria-live="polite" role="log" hidden></div>
+    <div id="composer">
+      <output id="description"></output>
+      <div id="channels" role="group" aria-label="Recipients">
+        <button id="room" title="Speak to everyone within 8 metres"><svg viewBox="0 0 24 24"><path d="M21 11a9 8 0 0 1-9 8 10 10 0 0 1-4-.8L3 20l1.4-4.5A8 8 0 0 1 3 11a9 8 0 0 1 18 0Z"/></svg>Room</button>
+        <button id="Leo"><i></i>Leo</button><button id="Nia"><i></i>Nia</button>
+        <small id="range">2 in range</small>
+        <button id="history" title="Conversation history" aria-label="Conversation history" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button>
+      </div>
+      <form id="talk" autocomplete="off">
+        <input id="message" maxlength="340" type="text" aria-label="Type a message" placeholder="Say something in the room…">
+        <div id="voiceStatus" role="status" hidden>
+          <i></i><span id="voiceLabel"></span><time id="voiceTime" aria-hidden="true"></time>
+        </div>
+        <input id="voiceFile" type="file" accept="audio/*,.m4a,.webm" hidden>
+        <button id="voiceAttach" type="button" aria-label="Transcribe an audio file" title="Transcribe a voice clip up to 30 seconds" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 12-8.6 8.5a5.6 5.6 0 0 1-8-8L13 3a3.8 3.8 0 0 1 5.4 5.4L9 17.8a2 2 0 0 1-2.8-2.9l8.4-8.4"/></svg>
+        </button>
+        <button id="voiceCancel" type="button" aria-label="Cancel voice input" title="Cancel (Esc)" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+        <button id="mic" type="button" aria-label="Record voice" title="Record voice · Transcribe locally">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>
+          <span hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span>
+        </button>
+        <button id="send" type="submit" aria-label="Send message"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+      </form>
+    </div>
+  </section>
+  <nav class="bar" id="views" aria-label="Camera view">
+    <button id="back" title="Return to previous view (Esc)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Back
+    </button>
+    <span id="watching"></span>
+    <button id="overview" title="Overview (F)" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Overview
+    </button>
+    <button id="top" title="Top view (T)" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6m0 6v6h-6M3 15v6h6"/><circle cx="12" cy="12" r="4"/></svg>Top view
+    </button>
+    <button id="board" title="Whiteboard (B)" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M6 21h12M7 14l4-5 3 3 3-4"/></svg>Board
+    </button>
+  </nav>
+  <nav class="bar" id="modes" aria-label="Room and movement">
+    <button id="cut" title="Toggle roof (C)" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7M5 14v7h14v-7M2 12h4m4 0h4m4 0h4"/></svg>Cutaway
+    </button>
+    <button id="walk" title="Toggle walking (E)" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m6 13 2-4 5-1 3 4 4 1M13 8l-2 7 5 3 1 4m-6-7-2 4-4 3"/></svg><span>Walk</span>
+    </button>
+  </nav>
+  <div id="help"></div>
+  <div class="bar" id="zoom" role="group" aria-label="Zoom">
+    <button id="out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button id="in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+  </div>
+  <div class="bar" id="steps" role="group" aria-label="Walk">
+    <button data-key="KeyW" aria-label="Forward">↑</button>
+    <button data-key="KeyA" aria-label="Left">←</button>
+    <button data-key="KeyS" aria-label="Back">↓</button>
+    <button data-key="KeyD" aria-label="Right">→</button>
+  </div>
+  <script type="module" src="./scene.js"></script>
+  <script>
+    // Also reconnect after a server restart.
+    async function checkVersion() {
+      try {
+        const reply = await fetch('/version', { cache: 'no-store' });
+        if (reply.ok && await reply.text() !== '__VERSION__') {
+          if(!window.__SIM_ENGINE){
+            const input=document.getElementById('message');
+            const to=document.querySelector('#channels button[aria-pressed=true]')?.id;
+            if(input?.value)sessionStorage.setItem('sim-draft',JSON.stringify([input.value,to]));
+          }
+          location.reload();
+          return;
+        }
+      } catch {}
+      setTimeout(checkVersion, 900);
+    }
+    setTimeout(checkVersion, 900);
+  </script>
+</body>
+</html>

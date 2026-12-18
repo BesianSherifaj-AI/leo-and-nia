@@ -1,0 +1,393 @@
+import {supportCorrection} from './reflex.js';
+import {restHand} from './hands.js';
+import {sightFilter} from './sight.js';
+import * as THREE from 'three';
+const {clamp,degToRad:rad,radToDeg:deg}=THREE.MathUtils;
+const V=THREE.Vector3;
+const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
+const approach=(a,b,d)=>a+clamp(b-a,-d,d);
+const round=x=>Math.round(x*100)/100;
+const poses={
+  // Torso inclination, hip and knee flexion, minimum hip height.
+  stand:[0,0,0,.13],bend:[1.04,-.52,.87,.13],crouch:[.55,-1.32,2.48,.16],
+  sit:[.05,-1.55,.01,.159], lie:[-Math.PI/2,-Math.PI/2,0,.225]
+};
+export function createBody({people,sims,objects,physical,kit,canStand,step,scene,clock,assist,lower,roof,section}){
+  const homes=people.map(a=>[a.pos.x,a.pos.z,a.angle,a.pitch]);
+  const ray=new THREE.Raycaster(),dir=new V(),origin=new V(),proj=new V();
+  const candidates=[...objects,...people],filter=sightFilter();
+  function home(a,i){
+    const [x,z,angle,pitch]=homes[i];
+    a.pos.set(x,.016,z);
+    Object.assign(a,{angle,pitch,neck:0,aim:0,tilt:pitch,stride:0,swing:0,footstep:0,distance:0,
+      flex:null,posture:'stand',joints:[...poses.stand],block:null,foot:0,kick:null,sight:{},motion:null,
+      path:null,velocity:0,seenAt:-1});
+  }
+  people.forEach(home);
+  function obstructed(a,angle,posture=a.posture,x=a.pos.x,z=a.pos.z){
+    const target=Array.isArray(posture)?posture:poses[posture];
+    const [back,leg,knee]=target;
+    const h=Math.max(target[3],.114+.415*Math.cos(leg)+.376*Math.cos(leg+knee));
+    const kz=-.415*Math.sin(leg),ky=h-.415*Math.cos(leg);
+    for(const [depth,y] of [[.83*Math.sin(back),h+.83*Math.cos(back)],[kz,ky],[kz-.376*Math.sin(leg+knee),ky-.376*Math.cos(leg+knee)]]){
+      if(Math.abs(depth)>.08&&!canStand(a,x+Math.sin(angle)*depth,z+Math.cos(angle)*depth,y,Array.isArray(posture)?(y>.54?.18:.12):a.radius))return true;
+    }
+    return false;
+  }
+  function blocked(a,side){
+    const travelled=round(a.motion?.travel||0);
+    a.block={limb:side,at:clock(),travelled};
+    if(!a.motion?.guided)a.brain?.outcome?.(side+' blocked after '+travelled+' m.',false,'walk');
+    a.brain?.event(side+' obstructed. Stopped after '+travelled+' m.');
+  }
+  function halt(a){
+    a.carry=null;a.flex=null;a.motor?.cancel();a.path=a.motion=a.kick=null;
+    a.aim=a.neck;a.tilt=a.pitch;
+    for(const side of ['left','right']){
+      const s=a.arms[side].state;
+      a.hands[side]={...s,fingers:[...s.fingers]};
+    }
+  }
+  function relax(a){
+    a.aim=a.tilt=0;
+    for(const side of ['left','right']){
+      const hand=a.sensation[side];
+      if(!hand.grip&&!hand.holding)a.hands[side]=restHand(side==='left'?1:-1);
+    }
+  }
+  function act(a,c){
+    if(c.type!=='wait'&&c.type!=='look')a.carry=null;
+    if(c.type==='hands'){
+      act(a,{...c.left,type:'hand',side:'left'});
+      act(a,{...c.right,type:'hand',side:'right'});
+      return;
+    }
+    const side=c.side==='left'?'left':'right';
+    if(c.type==='wait')return;
+    if(c.type==='stop')return halt(a);
+    if(c.type==='relax')return relax(a);
+    if(c.type==='posture'){
+      if(obstructed(a,a.angle,c.posture))return blocked(a,'Body');
+      a.motion=a.kick=null;
+      a.flex=null;a.posture=c.posture;return;
+    }
+    if(c.type==='turn'){
+      a.motion={turn:rad(-c.yaw)};
+      return;
+    }
+    if(c.type==='walk'){
+      if(a.posture==='lie'||a.posture==='sit'){
+        a.brain.outcome?.('Feet not supporting body. Need to stand.',false,'walk');
+        return a.brain.event('Cannot take a step in this posture.');
+      }
+      const x=-(c.right||0),z=c.forward||0;
+      a.motion={x,z,travel:0};
+      const {left,right}=physical.state(a),key=right.holding||left.holding;
+      if(key&&(!left.holding||!right.holding||left.holding===right.holding)){
+        const C=Math.cos(a.angle),S=Math.sin(a.angle);
+        a.carry={key,goal:{x:a.pos.x+C*x+S*z,z:a.pos.z-S*x+C*z,yaw:a.angle}};
+      }
+      return;
+    }
+    if(c.type==='look'){
+      if(c.target){
+        const p=a.sight[c.target]?.point;
+        if(!p)return a.brain.event('No longer in sight.');
+        a.aim=clamp(Math.atan2(p[0],p[2]),-1.31,1.31);
+        a.tilt=clamp(Math.atan2(p[1]-1.613,Math.hypot(p[0],p[2])),-1.38,1.17);
+      }else{
+        a.aim=clamp(a.neck-rad(c.yaw||0),-1.31,1.31);
+        if(Number.isFinite(c.pitch))a.tilt=clamp(rad(c.pitch),-1.38,1.17);
+      }
+      return;
+    }
+    if(c.type==='kick'){
+      if(a.posture!=='stand')return a.brain.event('Cannot swing leg here.');
+      a.kick={side,t:0};return;
+    }
+    a.motor.cancel();a.path=null;
+    if(c.type==='store'||c.type==='retrieve'){
+      const result=physical.pocket(a,c.type,side);
+      const text=result.ok?(c.type==='store'?'Secured '+result.item+' in belt pocket.':
+        'Released '+result.item+' into '+side+' grip.'):result.reason;
+      a.brain?.event?.(text);a.brain?.outcome?.(text,result.ok,c.type);
+      return result.ok;
+    }
+    if(c.type==='reach'){
+      const point=a.sight[c.target]?.point;
+      if(!point){
+        a.brain.outcome?.('Lost sight of target.',false,'reach');
+        return a.brain.event('Lost sight of target.');
+      }
+      a.reachTarget=c.target;
+      a.reachGrip=c.grip;
+      const gap=a.sight[c.target].handGap;
+      if(gap>.05)a.brain.event('Target beyond arm reach by about '+gap+' m.');
+      return a.motor.reach({hand:side,point:[...point],grip:c.grip,kind:c.target});
+    }
+    if(c.type==='hand'){
+      a.manualActiveUntil=performance.now()+1000;
+      physical.control(a,c,true);
+    }
+    if(c.type==='stroke')a.path={side,points:c.points.map(p=>[...p]),time:0};
+  }
+  function advance(a,dt){
+    const m=a.motion;
+    a.velocity=0;
+    a.neck=approach(a.neck,a.aim,dt*3);
+    a.pitch=approach(a.pitch,a.tilt,dt*2.5);
+    if(a.block&&clock()-a.block.at>3)a.block=null;
+    if(m&&m.turn!==undefined){
+      // Limit wrist acceleration through a loaded turn, just as the
+      // carrying controller does when steering towards a partner.
+      const limit=dt*((a.sensation.right.grip||a.sensation.left.grip)?.45*a.motor.carryGain:2.45);
+      const d=clamp(m.turn,-limit,limit),next=wrap(a.angle+d);
+      if(obstructed(a,next)){blocked(a,'Body');a.motion=null;}
+      else {a.angle=next;m.turn-=d;if(Math.abs(m.turn)<.001)a.motion=null;}
+    }else if(m){
+      const n=Math.hypot(m.x,m.z),s=Math.sin(a.angle),c=Math.cos(a.angle);
+      const speed=a.carry?(m.speed=Math.min(.42,(m.speed||0)+dt*2.4,Math.sqrt(n*4.8))):a.posture==='stand'?1.45:.53;
+      const d=Math.min(n,speed*dt),k=d/(n||1);
+      const dx=(s*m.z+c*m.x)*k,dz=(c*m.z-s*m.x)*k;
+      if(!m.servo&&dx>0&&kit?.bounds){
+        const {left,right}=physical.state(a);
+        if([left,right].some(({tip})=>tip&&tip.x+dx>kit.bounds.x-.045&&Math.abs(tip.z+dz)<kit.bounds.w*.5)){
+          blocked(a,'Held tool');a.motion=null;return;
+        }
+      }
+      const moved=obstructed(a,a.angle,a.posture,a.pos.x+dx,a.pos.z+dz)?0:step(a,dx,dz);
+      a.velocity=moved/dt;m.travel+=moved;
+      if(moved<d*.94){
+        const left=canStand(a,a.pos.x+dx*2+c*.092,a.pos.z+dz*2-s*.092);
+        const right=canStand(a,a.pos.x+dx*2-c*.092,a.pos.z+dz*2+s*.092);
+        blocked(a,left===right?'Both shins':left?'Right shin':'Left shin');a.motion=null;
+      }else if(n<=d+.001){a.motion=null;if(!m.servo&&!m.guided)a.brain.outcome?.('Walked '+round(m.travel)+' m.',true,'walk');
+        if(!m.servo&&!m.guided)a.brain.event('Walked '+round(m.travel)+' m.');}
+      else {m.x*=1-k;m.z*=1-k;}
+    }
+    if(a.kick&&(a.kick.t+=dt)>.51)a.kick=null;
+    if(a.path){
+      const p=a.path,[x,y,z]=p.points[0],hand=a.arms[p.side].state;
+      physical.control(a,{side:p.side,x,y,z});p.time+=dt;
+      if(Math.hypot(x-hand.x,y-hand.y,z-hand.z)<.018||p.time>1.1){
+        p.time=0;p.points.shift();if(!p.points.length)a.path=null;
+      }
+    }
+    a.motor.tick(dt);
+  }
+  function pose(a,dt){
+    if(dt){
+      // A continuous joint request uses the same angular limits as a named posture.
+      const target=a.flex||poses[a.posture];
+      a.joints=a.joints.map((v,i)=>approach(v,target[i],dt*[2.05,2.7,4.1,.5][i]));
+      a.swing=approach(a.swing,a.velocity>.03?1:0,dt*6);
+    }
+    const [lean,hip,knee,minH]=a.joints;
+    const h=Math.max(minH,.114+.415*Math.cos(hip)+.376*Math.cos(hip+knee));
+    a.root.rotation.y=a.angle;
+    a.person.rotation.x=lean;
+    a.person.position.set(0,h-.905*Math.cos(lean),-.905*Math.sin(lean));
+    a.head.rotation.set(-a.pitch,a.neck,0,'YXZ');
+    for(const i of [-1,1]){
+      const swing=i*Math.sin(a.stride)*a.swing;
+      const kick=a.kick&&a.kick.side===(i<0?'right':'left')?Math.sin(a.kick.t/.51*Math.PI):0;
+      a.bones['leg'+i].rotation.x=hip-lean+swing*.36-kick*.95;
+      a.bones['shin'+i].rotation.x=knee+Math.max(0,swing)*.35;
+      a.bones['foot'+i].rotation.x=clamp(-hip-knee,a.posture==='crouch'?-1.62:-.6,.56);
+    }
+    physical.pose(a,dt);
+    a.root.updateMatrixWorld(true);
+    let support;
+    if(!a.human&&!a.kick&&!a.flex&&a.posture==='stand'&&a.swing>.05){
+      support=supportCorrection(soleGaps(a));
+      if(support){
+        const foot=a.bones['foot'+support.i];
+        foot.rotation.x+=support.pitch;
+        foot.updateMatrixWorld(true);
+        if(dt&&!a.balancing)a.brain?.reflex?.('balance',support.i===1?'left foot':'right foot');
+      }
+    }
+    a.balancing=!!support;
+  }
+  // Only provide depth for a target when a first-hit ray from an eye reaches its mesh.
+  function sense(a){
+    const seen={},roots=[...candidates.filter(o=>o!==a).map(o=>o.person||o.group),
+      ...a.person.children.filter(o=>o!==a.head)];
+    // For two points inside a convex shell, the segment cannot intersect it.
+    // Retain the full wall test for outside observers and near-boundary rays.
+    const shell=[...roots,lower,roof];
+    filter.build(roots);
+    const inside=p=>section&&p.y>0&&p.y<4&&Math.hypot(p.x,p.z)<section(p.y)-.015;
+    const first=p=>inside(origin)&&inside(p)?filter.first(ray):ray.intersectObjects(shell,true)
+      .find(h=>h.object.visible&&!h.object.material?.transparent);
+    const targets=candidates.filter(o=>o!==a).map(o=>{
+      const p=o.pos.clone();
+      if(o.head)o.head.getWorldPosition(p);
+      else if(!o.movable)p.y=o.y||o.mesh?.position.y||.6;
+      return {id:o.key||o.name,p,group:o.group||o.person};
+    });
+    // Look for an exposed shoulder or torso when a head is hidden.
+    for(const o of targets.slice()){
+      if(!['Leo','Nia','You'].includes(o.id))continue;
+      for(const x of [-.18,.18,0]){
+        const p=o.p.clone().add(new V(x,x?-.26:-.5,0).applyQuaternion(o.group.quaternion));
+        targets.push({...o,p,peripheral:true});
+      }
+    }
+    // A finger may hide the centre but leave the fruit's curved rim in view.
+    const fruit=targets.find(o=>o.id==='apple');
+    if(fruit)for(const offset of [[0,.055,0],[.059,0,0],[-.059,0,0],[0,0,.059],[0,0,-.059],[0,-.055,0]]){
+      targets.push({...fruit,center:fruit.p,p:fruit.p.clone().add(new V(...offset))});
+    }
+    // A thin tool can be visible at either end while its centre is hidden.
+    for(const o of targets.slice()){
+      if(!['pen','eraser','spray'].includes(o.id))continue;
+      const axis=new V(0,1,0).applyQuaternion(o.group.quaternion);
+      for(const d of [-.067,.067])targets.push({...o,center:o.p,p:o.p.clone().addScaledVector(axis,d)});
+    }
+    // A resident can hide the middle of a distant board while leaving paper
+    // in view. Each fallback point still needs an unblocked ray in this eye.
+    if(Math.abs(a.pos.x-kit.bounds.x)>1.9){
+      const {x,y,w,h}=kit.bounds;
+      for(const u of [-.4,.4])for(const v of [.36,-.36]){
+        targets.push({id:'board',group:kit.board.group,p:new V(x,y+h*v,w*u),paper:true});
+      }
+    }
+    for(const side of ['right','left']){
+      const arm=a.arms[side];
+      targets.push({id:side+'Hand',p:arm.pads[0].node.getWorldPosition(new V()),group:arm.hand});
+    }
+    for(const sign of [1,-1]){
+      a.eye.position.x=.062*sign;
+      a.eye.updateWorldMatrix(true,false);
+      a.eye.getWorldPosition(origin);
+      // A nearby writing surface can fill an eye while its centre lies outside the frame.
+      // Sample visible paper, never the far side of a hand or the occluded board centre.
+      if(Math.abs(origin.x-kit.bounds.x)<2.2){
+        const {x,y,w,h}=kit.bounds;
+        for(const [sx,sy] of [[0,0],[0,.55],[0,-.55],[.65,0],[-.65,0],[.65,.55],[-.65,.55]]){
+          ray.setFromCamera({x:sx,y:sy},a.eye);
+          if(ray.ray.direction.x<.001)continue;
+          const t=(x-origin.x)/ray.ray.direction.x;
+          if(t<=.008||t>3.2)continue;
+          const p=ray.ray.at(t,new V());
+          if(Math.abs(p.z)>w/2||Math.abs(p.y-y)>h/2)continue;
+          ray.near=.008;ray.far=t+.01;
+          const hit=first(p);
+          if(hit?.object.parent!==kit.board.group||hit.object.geometry.type!=='PlaneGeometry')continue;
+          const local=a.person.worldToLocal(p.clone()).toArray().map(round);
+          const entry=seen.board??={point:local,range:round(t),eyes:'',surface:true,
+            handGap:round(Math.max(0,Math.hypot(Math.abs(local[0])-.215,local[1]-1.32,local[2])-.62))};
+          if(!entry.depth)Object.defineProperty(entry,'depth',{value:p});
+          entry.eyes+=sign===1?'L':'R';
+          break;
+        }
+      }
+      for(const {id,p,group,paper,center,peripheral} of targets){
+        if((center||peripheral)&&seen[id]?.eyes.includes(sign===1?'L':'R'))continue;
+        const sampleCentre=id==='board'&&!paper&&seen.board?.surface&&a.nav?.active;
+        if(id==='board'&&!sampleCentre&&seen.board?.eyes.includes(sign===1?'L':'R'))continue;
+        proj.copy(p).project(a.eye);
+        if(Math.abs(proj.x)>1||Math.abs(proj.y)>1||Math.abs(proj.z)>1)continue;
+        const d=dir.subVectors(p,origin).length();
+        ray.set(origin,dir.normalize());ray.near=.008;ray.far=d+.03;
+        const hit=first(p);
+        if(paper&&hit?.object.geometry?.type!=='PlaneGeometry')continue;
+        let node=hit?.object;
+        while(node&&node!==group)node=node.parent;
+        if(!node)continue;
+        if(sampleCentre){
+          if(!seen.board.fixation)Object.defineProperty(seen.board,'fixation',{value:p.clone()});
+          continue;
+        }
+        const local=a.person.worldToLocal((center||p).clone()).toArray().map(round);
+        const entry=seen[id]??={point:local,range:round(d),eyes:''};
+        const wearer=group.userData.pocket;
+        if(wearer)entry.inPocket=wearer;
+        // Preserve depth precision for motor control without inflating prompt or wire data.
+        if(!entry.depth){
+          Object.defineProperty(entry,'depth',{value:(center||p).clone()});
+          if(peripheral)Object.defineProperty(entry,'partial',{value:true});
+          if(['pen','eraser','spray'].includes(id))Object.defineProperty(entry,'axis',{value:new V(0,1,0).applyQuaternion(group.quaternion)});
+        }
+        entry.handGap=round(Math.max(0,Math.hypot(Math.abs(local[0])-.215,local[1]-1.32,local[2])-.62));
+        entry.eyes+=sign===1?'L':'R';
+      }
+    }
+    a.eye.position.x=0;a.eye.updateWorldMatrix(true,false);
+    a.sight=seen;a.seenAt=clock();
+    a.brain?.survey?.(seen,coords=>{
+      const p=new V(...coords);
+      proj.copy(p).project(a.eye);
+      if(Math.abs(proj.x)>.92||Math.abs(proj.y)>.92||Math.abs(proj.z)>1)return false;
+      a.eye.getWorldPosition(origin);
+      const d=dir.subVectors(p,origin).length();
+      if(d<.14)return false;
+      ray.set(origin,dir.normalize());ray.near=.008;ray.far=d-.015;
+      return !first(p);
+    });
+  }
+  // Sample the actual articulated rig against the floor. Keep signed
+  // millimetres so swing, planted feet and penetration are distinguishable.
+  function soleGaps(a){
+    const point=new V();
+    return [1,-1].map(i=>{
+      const foot=a.bones['foot'+i];
+      const sole=z=>point.set(.034*i,-.114,z).applyMatrix4(foot.matrixWorld).y-.016;
+      return {i,heel:sole(-.102),toe:sole(.19)};
+    });
+  }
+  function floorSupport(a){
+    const clearance={},point=new V(),floor=.016;
+    for(const {i,toe,heel} of soleGaps(a))
+      clearance[i===1?'left':'right']=Math.round(1000*Math.min(heel,toe));
+    const low=(y,z)=>Math.round(1000*(point.set(0,y,z).applyMatrix4(a.person.matrixWorld).y-floor));
+    clearance.seat=low(.779,-.005);
+    clearance.back=low(1.22,-.142);
+    const contacts=Object.entries(clearance).filter(([k,mm])=>mm<=(k==='seat'?36:k==='back'?85:12)).map(([part])=>part);
+    return {clearance,contacts};
+  }
+  function senses(a){
+    const apple=objects.find(o=>o.key==='apple');
+    const dist=a.head.getWorldPosition(new V()).distanceTo(apple.pos);
+    const support=floorSupport(a);
+    const out={...physical.state(a),visible:a.sight,posture:a.posture,
+      floorGapMm:support.clearance,
+      jointsDeg:{spine:Math.round(deg(a.joints[0])),hip:Math.round(deg(a.joints[1])),knee:Math.round(deg(a.joints[2]))},
+      pitch:Math.round(deg(a.pitch)),headRight:Math.round(-deg(a.neck)),incline:Math.round(deg(a.joints[0])),
+      moving:round(a.velocity),motion:a.motion?'active':a.kick?'leg swinging':a.path?'moving hand':'still',
+      support:support.contacts.join(' + ')||'between contacts',
+      blocked:a.block?.limb||null,stepBeforeBlock:a.block?.travelled,smell:dist<1.8?'fruit '+round(1-dist/1.8):'none'};
+    if(assist()){
+      out.proximity=[];
+      for(let i=0;i<8;i++){
+        const f=a.angle-i*Math.PI/4;
+        for(let r=.08;r<=1.2;r+=.08)if(!canStand(a,a.pos.x+Math.sin(f)*r,a.pos.z+Math.cos(f)*r)){
+          out.proximity.push({rightDegrees:i<=4?i*45:i*45-360,clearance:round(r)});break;
+        }
+      }
+    }
+    out.skill={exchange:!!a.motor?.status().version,penGrip:a.motor?.status().version||0,board:a.motor?.status().version?a.study?.skill:null};
+    for(const side of ['left','right']){
+      const t=a.hands[side],s=out[side];
+      if(s.tip&&Number.isFinite(s.tip.x))s.tip=a.person.worldToLocal(new V(s.tip.x,s.tip.y,s.tip.z)).toArray().map(round);
+      const miss=Math.hypot(s.x-t.x,s.y-t.y,s.z-t.z);
+      if(miss>.025)s.commandError=round(miss);
+    }
+    const sampled=JSON.parse(JSON.stringify(out,(_,v)=>typeof v==='number'?round(v):v));
+    // A centimetre bin can span both edges of a fingertip contact. Report
+    // measured belt and wrist offsets in millimetre increments, independently
+    // of the coarser vision estimates for things elsewhere in the room.
+    if(out.pocket){
+      const mm=x=>Math.round(x*1000)/1000;
+      sampled.pocket.point=out.pocket.point.map(mm);
+      for(const side of ['left','right']){
+        sampled.pocket[side].delta=out.pocket[side].delta.map(mm);
+        for(const key of ['x','y','z'])sampled[side][key]=mm(out[side][key]);
+      }
+    }
+    return sampled;
+  }
+  return {home,pose,act,sense,senses,advance,halt,obstructed};
+}
+
