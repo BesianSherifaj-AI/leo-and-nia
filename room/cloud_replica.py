@@ -17,7 +17,10 @@ def split_speech():
     return replica() is not None and os.getenv('SIM_CLOUD_SPEECH')=='1'
 
 def duet():
-    """Opt in on both the gateway and engine. Never enable on a local save."""
+    """Only the desktop launcher or an explicitly configured cloud replica opts in."""
+    if replica() is None:
+        import local_duet
+        return local_duet.active is not None
     return split_speech() and os.getenv('SIM_CLOUD_DUET')=='1'
 
 def model_port(gpu, *, speech=False):

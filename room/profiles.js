@@ -81,7 +81,9 @@ export function settingsEditor(world,form){
         select.value=chosen;
       }
       const alias='evolution-'+current.name.toLowerCase();
-      note.textContent='Use '+alias+' for both fields to run four parallel roles. Other choices use the single decision path. Vision requires an image-capable model.';
+      note.textContent='Use '+alias+' for both fields to run four parallel roles. '+
+        (document.body.dataset.desktop?'Qwen3.5 9B handles dialogue and 2B handles vision and movement. ':'')+
+        'Other choices use the single decision path. Vision requires an image-capable model.';
     }catch{if(id===sequence)note.textContent='Local model list unavailable. Check LM Studio.';}
   }
   function populate(settings){

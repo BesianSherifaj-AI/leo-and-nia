@@ -329,7 +329,12 @@ export function runtime(env){
       playing=true;save=true;started=performance.now();
       measuredAt=started;measuredTime=now;return;
     }
+    if(c.type==='resumeEngine'){playing=true;started=performance.now();return;}
     if(!playing)return;
+    if(c.type==='checkpoint'){
+      if(send({type:'checkpoint',state:snapshot(true)}))playing=false;
+      return;
+    }
     if(c.type==='rollbackMovement'||c.type==='applyMovement'){
       const a=residents.find(person=>person.name===c.name);
       if(!a)return;
@@ -419,6 +424,7 @@ export function runtime(env){
     link.onmessage=e=>{
       const data=JSON.parse(e.data);
       if(key)command(data);
+      else if(data.type==='offloaded')window.dispatchEvent(new Event('room-offloaded'));
       else if(data.type==='offline')world.connected=false;
       else load(data);
     };

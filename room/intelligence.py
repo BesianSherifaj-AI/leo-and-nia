@@ -7,6 +7,7 @@ import os
 from threading import Lock
 import time
 import parallel
+import local_duet
 from gpu_budget import RESIDENT_MODELS
 from cloud_replica import gateway_port
 
@@ -35,6 +36,8 @@ def available_models(refresh=False):
         raise RuntimeError("Local model list unavailable") from exc
     finally:
         conn.close()
+    if local_duet.active:
+        models = local_duet.active.catalog(models)
     _catalog = (time.monotonic()+8, models)
     return dict(models)
 POSTURES = ("stand", "bend", "crouch", "sit", "lie")
@@ -519,6 +522,9 @@ def _completion(payload,*,usage=None):
     model=payload["model"]
     if model in RESIDENT_MODELS.values():
         parallel.check_budget(payload)
+    if local_duet.active:
+        payload = local_duet.active.route(payload)
+        model = payload['model']
     conn = HTTPConnection("127.0.0.1", gateway_port(), timeout=5)
     try:
         conn.request("POST", "/v1/chat/completions", json.dumps(payload).encode(), {"Content-Type": "application/json"})

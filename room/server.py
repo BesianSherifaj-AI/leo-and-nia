@@ -43,6 +43,62 @@ saved = None
 in_flight = {}
 last = 0
 MAX = 32 * 1024 * 1024
+CONTROL = web.AppKey('desktop', object)
+
+
+class DesktopControl:
+    """Stop new work, commit a final engine snapshot, then free only our models."""
+    def __init__(self, models):
+        self.models = models
+        self.ready = asyncio.Event()
+        self.closed = asyncio.Event()
+        self.flushed = None
+        self.frozen = False
+        self.busy = False
+        self.error = ''
+
+    async def stop(self, *, use_last_save=False):
+        if self.busy or self.closed.is_set():
+            return False
+        self.busy = True
+        self.error = ''
+        host = HOST
+        try:
+            if not self.frozen and not use_last_save:
+                if host is None or host.closed:
+                    raise RuntimeError('Renderer disconnected. Wait for it to reconnect and retry.')
+                self.flushed = asyncio.get_running_loop().create_future()
+                await host.send_json({'type':'checkpoint'})
+                await asyncio.wait_for(self.flushed, timeout=12)
+            self.frozen = True
+            if in_flight:
+                await asyncio.wait(list(in_flight.values()), timeout=12)
+            await asyncio.to_thread(self.models.release)
+            await asyncio.gather(*(relay(v,'{"type":"offloaded"}') for v in list(VIEWERS)))
+            self.closed.set()
+            return True
+        except Exception:
+            traceback.print_exc()
+            self.error = ('Check LM Studio and retry offload.' if self.frozen else
+                          'Could not confirm a final save. Check the drive and retry.')
+            if not self.frozen and host is not None and not host.closed:
+                try:
+                    await host.send_json({'type':'resumeEngine'})
+                except (RuntimeError, ConnectionError):
+                    pass
+            return False
+        finally:
+            self.flushed = None
+            self.busy = False
+
+    async def offload(self, request):
+        if request.headers.get('X-SIM') != 'desktop' or request.headers.get('Origin') not in (
+                ORIGIN, f'http://localhost:{PORT}'):
+            raise web.HTTPForbidden()
+        if self.busy or self.closed.is_set():
+            return web.json_response({'error':'Offload already in progress.'},status=409)
+        ok = await self.stop()
+        return web.json_response({'offloaded':ok,'error':self.error},status=200 if ok else 503)
 
 
 def version():
@@ -119,7 +175,10 @@ async def static(request):
     if path not in PUBLIC or not (ROOT / path).is_file():
         raise web.HTTPNotFound()
     if path == 'index.html':
-        return web.Response(content_type='text/html', text=(ROOT/path).read_text('utf8').replace('__VERSION__', version()))
+        html = (ROOT/path).read_text('utf8').replace('__VERSION__', version())
+        if CONTROL in request.app:
+            html = html.replace('<body>', '<body data-desktop="true">')
+        return web.Response(content_type='text/html', text=html)
     return web.FileResponse(ROOT / path)
 
 
@@ -148,6 +207,9 @@ async def resident_turn(data):
 async def inference(request):
     if not secrets.compare_digest(request.headers.get('X-Engine', ''), KEY):
         raise web.HTTPForbidden()
+    control = request.app.get(CONTROL)
+    if control and (control.busy or control.frozen):
+        raise web.HTTPServiceUnavailable()
     try:
         data = await request.json()
         if not isinstance(data,dict):
@@ -192,6 +254,7 @@ async def relay(view, data):
 
 async def sync(request):
     global HOST, saved, last
+    control = request.app.get(CONTROL)
     ws = web.WebSocketResponse(heartbeat=12, max_msg_size=MAX)
     await ws.prepare(request)
     try:
@@ -207,10 +270,28 @@ async def sync(request):
                 if m.type != WSMsgType.TEXT or HOST is not ws:
                     break
                 last = time.monotonic()
+                if control and m.data.startswith('{"type":"checkpoint",'):
+                    pending = control.flushed
+                    if pending is not None and not pending.done():
+                        try:
+                            state = json.loads(m.data)['state']
+                            if state['type'] != 'full':
+                                raise ValueError('Incomplete checkpoint')
+                            payload = json.dumps(state,ensure_ascii=False,separators=(',',':'))
+                            await asyncio.to_thread(write_state,payload)
+                            saved = payload
+                            if not pending.done():
+                                pending.set_result(True)
+                        except Exception as error:
+                            if not pending.done():
+                                pending.set_exception(error)
+                    continue
                 if m.data.startswith('{"type":"full",'):
                     saved = m.data
                     try:
                         await asyncio.to_thread(write_state, saved)
+                        if control:
+                            control.ready.set()
                     except (OSError,ValueError):
                         traceback.print_exc()
                         await ws.send_json({'type':'saveError'})
@@ -225,6 +306,8 @@ async def sync(request):
             async for m in ws:
                 if m.type != WSMsgType.TEXT or len(m.data) > 2048:
                     break
+                if control and (control.busy or control.frozen):
+                    continue
                 cmd = json.loads(m.data)
                 if not isinstance(cmd,dict) or cmd.get('type') not in ('profile','player','pause','chat','practice','challenge','inviteOffer','stopStudy','reset','speed','assist','rollbackMovement','applyMovement'):
                     continue
@@ -277,7 +360,7 @@ def movement_reports():
             print('Ignored unreadable movement report for',owner,flush=True)
     return reports
 
-async def supervise():
+async def supervise(control=None):
     async with async_playwright() as pw:
         while True:
             browser = None
@@ -300,8 +383,12 @@ async def supervise():
                     raise RuntimeError('Hardware accelerated cloud WebGL required')
                 await page.goto(ORIGIN)
                 started = time.monotonic()
-                while not page.is_closed() and time.monotonic() - max(started,last) < 24:
+                while not page.is_closed() and (time.monotonic() - max(started,last) < 24 or
+                                                (control and (control.busy or control.frozen))):
                     await asyncio.sleep(2)
+                if control and control.frozen:
+                    await control.closed.wait()
+                    return
                 print('Reopening engine', flush=True)
             except Exception:
                 traceback.print_exc()
@@ -330,7 +417,7 @@ async def monitor():
             device.close()
 
 
-async def main():
+async def main(control=None):
     global saved
     from candidates import watch_candidates
     from intelligence import available_models
@@ -344,6 +431,9 @@ async def main():
         for path,text in list(projections(state)):
             atomic_write(path,text)
     app = web.Application(middlewares=[local],client_max_size=MAX)
+    if control:
+        app[CONTROL] = control
+        app.add_routes([web.post('/api/offload',control.offload)])
     app.add_routes([web.get('/sync',sync), web.post('/api/think',inference),
                     web.post('/transcribe',transcribe), web.get('/{path:.*}',static)])
     runner = web.AppRunner(app, access_log=None)
@@ -354,9 +444,23 @@ async def main():
         asyncio.create_task(asyncio.to_thread(speech.warmup))
     guard = asyncio.create_task(monitor())
     reviews = asyncio.create_task(watch_candidates(DATA.parent,lambda:HOST,lambda:available_models(True)))
+    engine = asyncio.create_task(supervise(control))
     try:
-        await supervise()
+        if control:
+            end = asyncio.create_task(control.closed.wait())
+            try:
+                await asyncio.wait([end,engine],return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                end.cancel()
+                await asyncio.gather(end,return_exceptions=True)
+            if engine.done():
+                await engine
+        else:
+            await engine
     finally:
+        engine.cancel()
+        await asyncio.gather(engine,return_exceptions=True)
+        await asyncio.gather(*(v.close() for v in list(VIEWERS)),return_exceptions=True)
         reviews.cancel()
         await asyncio.gather(reviews,return_exceptions=True)
         if guard:

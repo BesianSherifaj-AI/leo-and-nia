@@ -66,6 +66,7 @@
   <div class="bar" id="dock">
     <button data-person="Leo" data-who="Leo"><i></i>Leo</button><button data-person="Nia" data-who="Nia"><i></i>Nia</button>
     <button id="labButton" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="6" r="2.2"/><circle cx="16" cy="17" r="2.2"/></svg>Lab</button>
+    <button id="offload" hidden aria-label="Save and offload Leo and Nia" title="Save the room, stop the simulation and release its models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.5 5.8a9 9 0 1 0 11 0"/></svg><span>Offload</span></button>
   </div>
   <aside id="panel" hidden>
     <header><h2 id="panelTitle">Room lab</h2><button id="hidePanel" aria-label="Close panel">×</button></header>
@@ -171,6 +172,39 @@
     <button data-key="KeyD" aria-label="Right">→</button>
   </div>
   <script type="module" src="./scene.js"></script>
+  <script type="module">
+    if(document.body.dataset.desktop && !window.__SIM_ENGINE) {
+      const button=document.getElementById('offload');
+      button.hidden=false;
+      let finished=false;
+      function done(){
+        if(finished)return;
+        finished=true;
+        // Leave the 3D page so disconnected tabs stop rendering and reconnecting.
+        const page=`<!doctype html><meta charset="utf-8"><title>Leo &amp; Nia · Off</title>
+          <style>body{display:grid;place-content:center;min-height:100vh;margin:0;background:#eff5f0;color:#173f36;font:16px system-ui;text-align:center}h1{font-weight:600;margin:0}</style>
+          <h1>Leo &amp; Nia are off</h1><p>Room models released. Double-click Leo &amp; Nia on your desktop to return.</p>`;
+        location.replace(URL.createObjectURL(new Blob([page],{type:'text/html'})));
+      }
+      window.addEventListener('room-offloaded',done);
+      button.onclick=async()=>{
+        if(!confirm('Save the room, stop the simulation for all tabs and offload its models?'))return;
+        button.disabled=true;
+        button.querySelector('span').textContent='Saving…';
+        try{
+          const response=await fetch('/api/offload',{method:'POST',headers:{'X-SIM':'desktop'}});
+          const data=await response.json();
+          if(!response.ok||!data.offloaded)throw Error(data.error||'Offload not confirmed.');
+          done();
+        }catch(error){
+          if(finished)return;
+          button.disabled=false;
+          button.querySelector('span').textContent='Offload';
+          alert(error.message+' Check the Leo & Nia controller on your taskbar.');
+        }
+      };
+    }
+  </script>
   <script>
     // Also reconnect after a server restart.
     async function checkVersion() {

@@ -2,7 +2,16 @@
 
 Leo and Nia share a 3D room. Each resident uses a local vision model, contact sensors and a separate memory. Open the room in a browser to walk around, speak to the residents or inspect what each of them can see and remember.
 
-This branch contains the isolated, enlarged Egg. It uses a separate port and save folder. Windows model aliases are shared with the earlier Evolution checkout, so avoid running both simulations against the same local endpoint. The offline replay under `evidence/watch` requires no model or world server. Captures and reports stay outside Git.
+This checkout contains the enlarged Egg with its own port and save folder. The desktop launcher assigns private LM Studio instance names on every run. Captures, local saves, model downloads and reports stay outside Git.
+
+## Play on Windows
+
+Double-click **Leo & Nia** on the desktop. The controller checks GPU space, loads the models and opens the room in Chrome after the first successful save. It uses the default browser if Chrome is unavailable. The simulation runs locally and needs no cloud instance. Starting the controller is the only step that loads the models.
+
+* Each resident has a Qwen3.5 2B vision and movement instance with four prediction slots. A shared Qwen3.5 9B instance uses two slots for evidence selection and dialogue. Each request carries its own resident's context. The server checks the returning model identifier.
+* Use **Offload** beside **Lab**, or **Save & offload** in the taskbar controller. Closing the controller also requests a save and offload. Closing a browser tab or pausing the world leaves the controller running. Use **Open room** to return.
+* Offload takes a final snapshot, checks the save and releases the three room instances. Other LM Studio workloads and model files stay in place. If the save fails, retry from the controller. It will offer to keep the last autosave if you choose to stop anyway.
+* The launcher keeps the existing 18 GB total GPU usage limit. If the GPU is busy, finish other GPU work before retrying. See `data/launcher.log` for startup errors. The authoritative save is `data/egg-v1.json`.
 
 ## Open a running room
 
@@ -10,7 +19,7 @@ Open [the room on this computer](http://127.0.0.1:18785/). The server listens on
 
 ## Start a separate checkout on Windows
 
-The Windows setup uses Python 3.11, an NVIDIA driver with NVML, Chromium with Direct3D 11, and LM Studio with the vision-capable Qwen3.5-2B model downloaded. The local LM Studio command is `lms`. The launcher uses port 1234 and checks that port 18785 is free. Launching it can load local models.
+The Windows setup uses Python 3.11 with Tk, an NVIDIA driver with NVML, Playwright Chromium with Direct3D 11 and LM Studio with the `lms` command. Check `lms ls` for the vision-capable `qwen3.5-2b` and `qwen3.5-9b`. The desktop setup uses Q4_K_M files from lmstudio-community and unsloth respectively. The 9B file matches the cloud revision below. LM Studio uses loopback port 1234 and the room uses port 18785.
 
 From the repository root in PowerShell, prepare the Python environment.
 
@@ -18,9 +27,14 @@ From the repository root in PowerShell, prepare the Python environment.
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m playwright install chromium
+.\Install-Desktop.ps1
 ```
 
-Start the room from the repository root. The launcher prepares the local endpoint and checks or loads two instances of the same weights, `evolution-leo` and `evolution-nia`. Each uses 32,768 context and four parallel predictions. Incompatible aliases are left untouched. The GPU guard reserves 640 MiB below an 18 GB cap for total device use. The server resumes `data/egg-v1.json` if present.
+The installer only creates the shortcut. To use the hybrid controller directly, run `.\.venv\Scripts\pythonw.exe -B -X utf8 Start-Awareness.py --desktop`. For an offline check of routing and shutdown with simulated model responses run `.\.venv\Scripts\python.exe -B room/tests/desktop_offline.py`.
+
+### Legacy 2B foreground mode
+
+The following command uses the original two 2B instances, `evolution-leo` and `evolution-nia`, without desktop offload controls. Those aliases are shared with the older Evolution checkout. Keep only one room active at a time.
 
 ```powershell
 .\.venv\Scripts\python.exe -B Start-Awareness.py
@@ -167,7 +181,7 @@ python -B room/tests/social_report.py --root results --version C12 --model "Spli
 
 #### Overlap conversation and movement
 
-For the new cloud experiment, use the standard split placement above. Also set `SIM_CLOUD_DUET=1` **on the room servers and gateways** before starting them. Each process needs its own matching `SIM_CLOUD_REPLICA` and `SIM_CLOUD_SPEECH=1`. The Linux replica check prevents this route from starting local models.
+For the cloud experiment, use the standard split placement above. Also set `SIM_CLOUD_DUET=1` **on the room servers and gateways** before starting them. Each process needs its own matching `SIM_CLOUD_REPLICA` and `SIM_CLOUD_SPEECH=1`. These variables apply to Linux replicas only. The desktop controller uses the same dialogue logic with a separate LM Studio transport.
 
 * On an ordinary public turn, 9B considers recent public speech and current evidence while 2B handles movement, vision and body awareness. Silence is an available model response. Another person can respond to a statement at any depth. Neither a question mark nor a fixed number of turns determines when the exchange ends.
 * During player questions that permit only continuing current work, 9B can answer in the first batch. If it asks for sensory evidence, a further pass sees the new observation. Movement requests, active exchanges and pending offers keep their existing decision and validation paths.
