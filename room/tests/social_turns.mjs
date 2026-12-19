@@ -66,6 +66,22 @@ for(const [name,partner] of [['Leo','Nia'],['Nia','Leo']]){
   await answer({type:'wait'},{reply:'Which one?'});
   assert.equal(heard.at(-1).depth,3);
   assert(!heard.at(-1).react);
+  // In a duet the listener may engage with a statement, without a question
+  // mark or a predetermined conversation length. A burst keeps both lines.
+  t+=3;mind.listen(peer,'I changed my mind.',false,true,false,false,undefined,4);
+  t+=.4;mind.listen(peer,'It looks different here.',false,true,false,false,undefined,5);mind.tick();
+  const latest=calls.at(-1).body;
+  assert.equal(latest.message,'It looks different here.');
+  assert.equal(latest.heardAt,t);
+  assert(latest.dialogue.some(([who,s])=>who===partner&&s==='I changed my mind.'));
+  assert(!JSON.stringify(latest.dialogue).includes('Private answer'));
+  await answer({type:'wait'},{dialogue:true,reply:'Tell me more.'});
+  assert(heard.at(-1).react);
+  assert.equal(heard.at(-1).depth,6);
+  t+=3;mind.listen(peer,'I need time.',false,true);mind.tick();
+  const before=heard.length;
+  await answer({type:'wait'},{dialogue:true,reply:''});
+  assert.equal(heard.length,before);
   t+=6;mind.tick();
   assert.equal(calls.at(-1).body.mode,'self');
   const count=heard.length;
@@ -79,6 +95,8 @@ for(const [name,partner] of [['Leo','Nia'],['Nia','Leo']]){
   t+=1;mind.listen(player,'What did you just hear?');mind.tick();
   const interrupted=calls.at(-1).body;
   assert.equal(interrupted.mode,'room');
+  assert(interrupted.dialogue.some(([who,line])=>who===partner&&line==='The window faces north.'));
+  assert(!JSON.stringify(interrupted.dialogue).includes('Private answer'));
   assert(interrupted.memory.some(s=>s.includes(partner+': The window faces north.')));
   assert(!JSON.stringify(interrupted).includes('Private word?'));
   await answer({type:'wait'});

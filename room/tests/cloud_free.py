@@ -33,6 +33,8 @@ async def observe(client,room,dest,seconds):
             seen=set()
             public=[]
             errors=[]
+            turns=[]
+            processed=set()
             serial=0
             while time.monotonic()-start<seconds:
                 x=await frame(ws)
@@ -46,11 +48,24 @@ async def observe(client,room,dest,seconds):
                     ctx=b.get('context') or {}
                     peer=ctx.get('mode')=='peer' and e['at']==b.get('receivedAt')
                     prompt=ctx.get('message') if peer else None
-                    linked=peer and any(p['name']!=e['from'] and p['text']==prompt for p in public)
-                    public.append(dict(name=e['from'],at=round(e['at']-begin,2),text=e['text'],
-                                       heard=prompt,reply=linked))
+                    heard_at=ctx.get('heardAt')
+                    source=next((p for p in reversed(public) if peer and p['name']!=e['from'] and
+                                 p['text']==prompt and (heard_at is None or p['at']==round(heard_at-begin,2))),None)
+                    public.append(dict(id=e['id'],name=e['from'],at=round(e['at']-begin,2),text=e['text'],
+                                       heard=prompt,reply=bool(source),parent=source['id'] if source else None,
+                                       wall=round(time.monotonic()-start,3),ms=b.get('latency')))
                 for name in NAMES:
                     b=person(x,name)['brain']
+                    ctx=b.get('context') or {}
+                    received=b.get('receivedAt')
+                    if received is not None and received>=begin and (name,received) not in processed:
+                        processed.add((name,received))
+                        heard_at=ctx.get('heardAt')
+                        turns.append(dict(name=name,mode=ctx.get('mode'),heard=ctx.get('message'),
+                            heardAt=round(heard_at-begin,2) if heard_at is not None else None,
+                            started=round(b['capturedAt']-begin,2),finished=round(received-begin,2),
+                            latency=b.get('latency'),expired=b.get('expired'),stale=b.get('stale'),
+                            spoke=any(e['from']==name and e['at']==received for e in x['log'])))
                     for e in b['history']:
                         key=(e['at'],name,e['kind'],e['text'])
                         if e['at']<begin or key in seen:continue
@@ -59,7 +74,7 @@ async def observe(client,room,dest,seconds):
                         if e['kind']=='intent':
                             a=json.loads(e['text'])
                             actions[name].append(dict(at=round(e['at']-begin,2),action=a))
-            result=dict(room=room,actions=actions,public=public,errors=errors,wall=round(time.monotonic()-start,2),
+            result=dict(room=room,actions=actions,public=public,turns=turns,errors=errors,wall=round(time.monotonic()-start,2),
                         simulated=round(x['now']-begin,2),
                         distance={n:round(person(x,n)['distance']-origin[n],2) for n in NAMES})
         finally:

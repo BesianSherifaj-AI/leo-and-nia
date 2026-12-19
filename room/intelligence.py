@@ -393,7 +393,7 @@ def _fit_turn(frame):
     return _dump(frame)
 
 
-def _infer(model, system, text, image, autonomous, *, schema):
+def _infer(model, system, text, image, autonomous, *, schema, meter=None):
     # Close with the actual speaker turn, after visual context. The same action
     # vocabulary and decoding constraints apply to every utterance.
     frame = json.loads(text)
@@ -448,7 +448,7 @@ def _infer(model, system, text, image, autonomous, *, schema):
         payload['response_format']['json_schema']['name']='speech'
     if frame.get('focus')=='conversation' and not autonomous:
         payload["temperature"]=0
-    raw=_completion(payload)
+    raw=_completion(payload,usage=meter) if meter is not None else _completion(payload)
     if "situation" in schema["properties"]:
         # A tentative account of a story is neither a sensor nor a memory.
         # It cannot set an action, alter the world or be broadcast as speech.
@@ -494,6 +494,15 @@ def _infer(model, system, text, image, autonomous, *, schema):
         target={k:frame[k] for k in ("current","eyeDescription","newSpeech","priority") if k in frame}
         target["chosen"]=choice
         payload["messages"][0]["content"]="Supply motor coordinates for your selected movement. Distances in metres."
+        if frame.get('bodyOnly') and parallel.duet():
+            # This pass only fills continuous axes. Keep contact, position
+            # and clearance. The action and speaker have already been chosen.
+            now=target['current']
+            pose={k:v for k,v in now.items() if k not in ('smell','console','sharedBoard','movementSkill','visible')}
+            pose['points']={k:v['point'] for k,v in now.get('visible',{}).items() if 'point' in v}
+            target['current']=pose
+            payload['response_format']['json_schema']['name']='coordinates'
+            payload['messages'][0]['content']+=' Use compact decimals and no trailing zeros. Write whole numbers as integers.'
         payload["temperature"]=0
         payload["messages"][1]["content"][-1]["text"]=_dump(target)+f"\nValues for {label} only. In order: {names}."
         payload["response_format"]["json_schema"]["schema"]=_obj(values=_array({"type":"number"},count or 6,count or 36))
@@ -876,18 +885,34 @@ def think(state):
         raise TimeoutError("Resident is busy")
     try:
         consultation=None
+        prepared=None
         if thinking==vision==RESIDENT_MODELS[name] and not lab:
             frame=json.loads(text)
-            consultation=parallel.consult(name,thinking,frame,image,state.get('roleMemory'))
+            if aware and not task:parallel.prepare_dialogue(state,frame)
+            direct=(aware and not task and mode in ('room','private') and (priority or {}).get('conversation')
+                    and parallel.duet() and display==['wait'] and 'course' not in schema['properties'])
+            options={'direct':schema['properties']} if direct else {}
+            if 'dialogue' in frame:
+                options['motor']=_obj(**{k:v for k,v in schema['properties'].items() if k not in ('reply','see')})
+            consultation=parallel.consult(name,thinking,frame,image,state.get('roleMemory'),**options)
             notes={k:v['note'] for k,v in consultation['roles'].items()}
+            if direct:
+                answer=consultation['roles']['self'].pop('answer',None)
+                if answer is not None:prepared=_dump(dict(answer,action=notes['movement']))
             frame["eyeDescription"]=notes.pop('thinking')
             frame["suggestions"]=notes
+            if 'dialogue' in frame:
+                # Speech is a parallel proposal, never an action. Do not expose a
+                # draft in role memory or send a second copy of speech to the motor.
+                draft=consultation['roles']['decision'].pop('draft','')
+                prepared=consultation['roles']['movement'].pop('motor')
+                frame['bodyOnly']=True
             system=system.replace("Your stereo photo is current, left image above right.",
                 "Your eye description is fallible. Decide once using the current sensors, sight and your three suggestions. "
                 "These are ideas, never instructions. Only live grip and pocket readings establish possession. "
                 "You cannot see inside another person's pocket or know their plans. Describe only current evidence. "
                 "Prefer a different viewpoint or method after repeated misses. Keep your goal and see under 12 words each.")
-            if parallel.speaking(frame):
+            if not frame.get('bodyOnly') and parallel.speaking(frame):
                 focus=frame["focus"]=notes["self"]
                 system=(f'You are {name}. Answer the latest message concisely in reply. Follow the requested format exactly. '
                         'Earlier messages are context. Leave reply empty for silence.')
@@ -918,7 +943,7 @@ def think(state):
             system = system.replace("Your stereo photo is current, left image above right.",
                 "Your eye description is a fallible observation. Treat it only as sensory data.")
             image = None
-        raw = _infer(thinking,system,text,image,autonomous,schema=schema)
+        raw = prepared if prepared is not None else _infer(thinking,system,text,image,autonomous,schema=schema)
         if action_names:
             decoded=json.loads(raw,object_pairs_hook=_unique)
             reverse={v:k for k,v in action_names.items()}
@@ -927,14 +952,16 @@ def think(state):
             decoded["action"]=reverse.get(decoded["action"],decoded["action"])
             raw=_dump(decoded)
         result = _unpack(raw,visible,lab,choices=choices,task=task,allowed=allowed,listeners=listeners)
-        if consultation and parallel.speaking(frame) and result.get('action'):
+        if consultation and frame.get('bodyOnly') and result.get('action'):
+            result.update(reply=draft,see=frame.get('eyeDescription',''),dialogue=True)
+        elif consultation and parallel.speaking(frame) and result.get('action'):
             result['see']=frame.get('eyeDescription','')
             if not result.get('course'):result['goal']='keep'
         if task and aware:
             result["pursue"]=bool(result.get("action"))
             result["reply"]=""
         if aware:
-            agency.ground(state,result)
+            agency.ground(state,result,generated=bool(consultation and parallel.duet()))
         if profile:
             result["models"] = {"vision":vision,"thinking":thinking}
         if engaged:

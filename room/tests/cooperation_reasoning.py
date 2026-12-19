@@ -28,7 +28,7 @@ def decide(mode,selected,reply='',**params):
     frame=dict(name='Nia',mode=mode,agencyVersion=1,decisionVersion=1,image=None,
                message='Would you like it?',speaker='Leo (ahead)',senses=senses,
                memory=['4s ago Nia: Which one?', '2s ago Leo: The one I picked up.'],
-               roleMemory=dict(owner='Nia',private=False,turn=2,notes={k:[] for k in parallel.ROLES}))
+               roleMemory=dict(owner='Nia',private=mode=='private',turn=2,notes={k:[] for k in parallel.ROLES}))
     frame.update(params)
     trace={}
     def respond(payload,usage=None):
@@ -36,10 +36,20 @@ def decide(mode,selected,reply='',**params):
         spec=payload['response_format']['json_schema']
         key=spec['name']
         if key=='focus':key='self'
+        if key=='dialogue':key='self' if 'enum' in spec['schema']['properties']['note'] else 'decision'
         if key=='evidence':key='decision'
         text=payload['messages'][1]['content'][-1]['text']
+        if usage is not None and 'action' in spec['schema']['properties']:
+            trace['movement']=(payload['messages'][0]['content'],text)
+            trace['choices']=spec['schema']['properties']['action']['enum']
+            return json.dumps(dict(action=selected,goal='my choice'))
         trace[key if usage is not None else 'final']=(payload['messages'][0]['content'],text)
         if usage is not None:
+            if spec['name']=='dialogue':
+                if key=='self':
+                    data=dict(note=params.get('testFocus','conversation'),reply=reply,address='Player',situation='temporary')
+                    return json.dumps({k:v for k,v in data.items() if k in spec['schema']['properties']})
+                return json.dumps(dict(note='own preference',reply=reply))
             # The movement adviser and the decider may freely disagree.
             note=dict(self='conversation',thinking='the floor',decision='consider my current work',
                       movement='wait')[key]
@@ -49,12 +59,13 @@ def decide(mode,selected,reply='',**params):
         trace['choices']=spec['schema']['properties']['action']['enum']
         data=dict(action=selected,goal='check my choice',see='',reply=reply)
         if 'course' in spec['schema']['properties']:data['course']='rest'
-        return json.dumps(data)
+        return json.dumps({k:v for k,v in data.items() if k in spec['schema']['properties']})
     with patch.object(ai,'_image',return_value=None),patch.object(ai,'_completion',side_effect=respond), \
          patch.object(semantic,'interpret',return_value={'kind':'other'}), \
          patch.dict('os.environ',{'SIM_DECISIONS':'off','SIM_MODEL':ai.RESIDENT_MODELS['Nia']}):
         answer=ai.think(frame)
-    assert set(trace)==set(parallel.ROLES)|{'final','choices'}
+    assert set(trace)==set(parallel.ROLES)|({'final','choices'} if 'final' in trace else
+                                           {'choices'} if answer.get('dialogue') or answer.get('rejected') else set())
     return answer,trace
 
 
@@ -203,3 +214,66 @@ answer,trace=decide('peer','wait','',message='What did you hear?')
 assert 'Message: "What did you hear?"' in trace['self'][1]
 assert 'Choose its evidence category.' in trace['self'][1]
 assert answer['action']['type']=='wait' and not answer['reply']
+
+with patch.object(cloud_replica.sys,'platform','linux'),patch.dict('os.environ',{
+        'SIM_CLOUD_REPLICA':'5','SIM_CLOUD_SPEECH':'1','SIM_CLOUD_DUET':'1'}):
+    assert cloud_replica.model_port(1)==19135 and cloud_replica.model_port(0,speech=True)==19230
+    # A second motor request keeps real contact and coordinates, never a
+    # conversation or a replacement for the posture chosen by the model.
+    pose=dict(left={},right={},touch=[['palm','wood',.1]],visible={'pen':{'point':[.1,1,.5]}},
+              console='distractor',smell='distractor')
+    movement=dict(current=pose,channel='self',available=['hands'],bodyOnly=True)
+    def choose_pose(payload,usage=None):
+        parallel.check_budget(payload)
+        label=payload['response_format']['json_schema']['name']
+        if label=='decision':return json.dumps(dict(goal='both palms',action='hands'))
+        assert label=='coordinates'
+        text=payload['messages'][1]['content'][-1]['text']
+        assert 'distractor' not in text and 'wood' in text and '"pen":[0.1,1,0.5]' in text
+        return json.dumps(dict(values=[.25]*22))
+    with patch.object(ai,'_completion',side_effect=choose_pose):
+        moved=json.loads(ai._infer(ai.RESIDENT_MODELS['Nia'],'',json.dumps(movement),None,True,
+                                   schema=ai._obj(goal={'type':'string'},action=ai._enum('hands'))))
+    assert moved==dict(action='hands',goal='both palms',values=[.25]*22)
+    answer,trace=decide('room','wait','In the garden.',thread=['They ran outside.'],message='Where?',speaker='Player')
+    assert answer['reply']=='In the garden.' and answer['address']=='Player' and 'final' not in trace
+    assert 'answer' not in answer['consultation']['roles']['self'] and 'temporary' not in json.dumps(answer)
+    quotes=[['Leo','We were outside.'],['Nia','At dusk.'],['Leo','Time to head back.']]
+    answer,trace=decide('room','wait','At dusk.',speaker='Player',message='What did you say?',dialogue=quotes)
+    assert json.dumps(quotes,separators=(',',':')) in trace['self'][1] and not answer.get('dialogue')
+    answer,trace=decide('private','wait','No.',speaker='Player',message='Did I say anything?',dialogue=quotes)
+    assert 'We were outside.' not in trace['self'][1]
+    answer,trace=decide('room','wait','Here.',testFocus='senses',message='Where are you?',speaker='Player')
+    assert 'final' in trace and 'Current body' in trace['final'][1]
+    answer,trace=decide('private','wait','My answer.',message='What did I ask in private?',speaker='Player')
+    assert 'address' not in answer and not answer.get('dialogue') and 'final' not in trace
+    assert answer['reply']=='My answer.' and 'What did I ask in private?' in trace['self'][1]
+    answer,trace=decide('private','wait','I have the pen.',message='What are you holding?',speaker='Player',
+                        senses=question['senses'])
+    assert 'right pen (shared)' in trace['self'][1] and answer['reply']=='I have the pen.'
+    assert 'note' not in answer and 'answer' not in answer['consultation']['roles']['self']
+    answer,trace=decide('private','wait','conversation',message='What is this called?',speaker='Player')
+    assert 'final' in trace and 'Current body' in trace['final'][1]
+    blocked=dict(action={'type':'wait'},reply='I accept.',see='')
+    agency.ground(dict(question,senses=pending),blocked,generated=True)
+    assert not blocked['reply']
+    answer,trace=decide('self','wait','My thought.',dialogue=[None,['Someone','not valid'],['Nia','My first words.']])
+    assert answer['reply']=='My thought.' and 'My first words.' in trace['decision'][1]
+    assert 'not valid' not in trace['decision'][1]
+    answer,trace=decide('self','wait','Unspoken.',dialogue=[],listening=True)
+    assert not answer['reply']
+    answer,trace=decide('peer','wait','<invalid>',dialogue=[])
+    assert not answer['reply']
+    for text in ('','I liked the view.'):
+        answer,trace=decide('peer','wait',text,dialogue=[['Nia','At the top.'],['Leo','From here?']])
+        assert answer['dialogue'] and answer['reply']==text and answer['action']['type']=='wait'
+        assert 'From here?' in trace['decision'][1] and 'From here?' not in trace['movement'][1]
+        assert 'motor' not in answer['consultation']['roles']['movement'] and 'final' not in trace
+        assert 'draft' not in answer['consultation']['roles']['decision']
+    answer,trace=decide('peer','bad action','A draft.',dialogue=[])
+    assert not answer['reply'] and not answer['action']
+    answer,trace=decide('peer','wait',dialogue=[],senses=pending)
+    assert 'dialogue' not in answer and 'decline Leo apple' in trace['choices']
+    private={'channel':'self','current':{},'private':True}
+    parallel.prepare_dialogue({'dialogue':[['Player','Secret']]},private)
+    assert 'dialogue' not in private

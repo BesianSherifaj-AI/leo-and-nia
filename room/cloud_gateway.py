@@ -2,7 +2,7 @@
 import asyncio, json, time
 from aiohttp import ClientSession, ClientTimeout, web
 
-from cloud_replica import gateway_port, model_port, split_speech
+from cloud_replica import gateway_port, model_port, split_speech, duet
 
 BACKENDS = {alias:f"http://127.0.0.1:{model_port(i)}" for i,alias in
             enumerate(('evolution-leo','evolution-nia'))}
@@ -39,6 +39,9 @@ async def completion(request):
     payload['chat_template_kwargs']={'enable_thinking':False}
     schema=payload.get('response_format',{}).get('json_schema',{})
     speech=split_speech() and schema.get('name') in ('speech','focus')
+    if schema.get('name')=='dialogue':
+        if not duet():raise web.HTTPServiceUnavailable()
+        speech=True
     backend=(SPEECH if speech else BACKENDS)[key]
     # Prevent a small model from exhausting a whole turn on one repeated string.
     for keyname,field in schema.get('schema',{}).get('properties',{}).items():

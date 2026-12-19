@@ -89,7 +89,7 @@ async def run(room,out,seed,generalize=False):
                     b=person(x,e['from'])['brain']
                     ctx=b.get('context') or {}
                     data['public'].append(dict(name=e['from'],text=e['text'],mode=ctx.get('mode'),heard=ctx.get('message'),
-                        direct=b['receivedAt']==e['at'],seconds=round(time.monotonic()-t,2)))
+                        address=ctx.get('address'),direct=b['receivedAt']==e['at'],seconds=round(time.monotonic()-t,2)))
                 if any(e['name']==listener and e['direct'] and e['mode']=='peer' for e in data['public']): break
         except Exception as exc:
             data['errors'].append(repr(exc))

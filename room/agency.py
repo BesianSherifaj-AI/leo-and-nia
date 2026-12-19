@@ -8,7 +8,7 @@ import math
 from semantic import STATIONS
 
 
-def ground(state, result):
+def ground(state, result, *, generated=False):
     """Check spoken claims without turning silence or a question into consent."""
     senses=state['senses']
     hands={s:(senses.get(s) or {}) for s in ('left','right')}
@@ -39,6 +39,10 @@ def ground(state, result):
             if completed or (pending and (yes and choice!='accept' or no and choice!='decline')):
                 result[field]=''
                 continue
+        # The cloud dialogue model receives the live grip state directly.
+        # Preserve its words, including uncertainty. The physical transaction
+        # and consent checks stay independent of any claim made in speech.
+        if generated and field=='reply':continue
         claim=re.search(r"\b(?:i(?:'m| am| was)? (?:not )?(?:just )?(?:hold(?:ing)?|carry(?:ing)?|grip(?:ping)?|picked up|"
                         r"have nothing in (?:my )?(?:left |right )?(?:hands?|pocket)|"
                         r"empty-handed|"

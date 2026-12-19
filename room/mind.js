@@ -400,6 +400,11 @@ export function createMind(a, other, world) {
     const assigned=assignedLane();
     if(assigned>=0)inbox=inbox.filter(m=>m.human||m.invitation);
     inbox=inbox.filter(m=>m.offerId==null||m.offerId===world.offerFor?.(a)?.id);
+    // A burst from the same speaker is one conversational turn. The earlier
+    // lines stay in chronological memory. Keep requests and offers distinct.
+    const ordinary=m=>!m.human&&!m.invitation&&!m.secret&&m.offerId==null;
+    const latest=inbox.findLast(ordinary);
+    if(latest)inbox=inbox.filter(m=>!ordinary(m)||m===latest||m.from!==latest.from);
     const incoming=inbox[0];
     const mode = !incoming ? 'self' : incoming.secret ? 'private' : incoming.human ? 'room' : 'peer';
     // Continue a private objective privately. Never expose that channel to room turns.
@@ -435,6 +440,12 @@ export function createMind(a, other, world) {
       const memory=recall(history,at,hidden,message,queued,free);
       const request={name:a.name,mode,invitation:incoming?.invitation||false,goal:previous,senses,memory,speaker,message,
         agencyVersion:1,reflection:memoryBook.recall(hidden,message||(!prior?.closed&&prior?.request)||previous,obs)};
+      if(!hidden){
+        request.dialogue=history.filter(e=>e.kind==='chat'&&!e.secret&&!e.overheard&&at-e.at<=150&&
+          !queued.get(e.at)?.has(e.text)).slice(-8).map(e=>[e.from,e.text.slice(0,180)]);
+        if(incoming)request.heardAt=incoming.at;
+        request.listening=!incoming&&at<quietUntil;
+      }
       // Retain exact utterances across replies, movement and role compression.
       // Unprocessed, overheard and other-channel messages stay out.
       if(incoming&&!incoming.invitation){
@@ -531,6 +542,7 @@ export function createMind(a, other, world) {
       delete request.repairs;
       delete request.profile;
       request.models=result.models;
+      if(result.address)request.address=result.address;
       request.selected=result.action;
       if(resume)request.continued=true;
       rememberDecision(incoming,request,result,hidden,previousLane);
@@ -606,13 +618,16 @@ export function createMind(a, other, world) {
       const clean=reply&&!/[{}\[\]]|^(?:Leo|Nia|You|Player|assistant|system)\s*:/i.test(reply);
       // A fresh utterance can arrive while an idle decision is decoding.
       // Don't speak over it with an earlier observation.
-      if(clean && !echo && (incoming || (!inbox.length&&now()>=quietUntil))) {
+      const superseded=mode==='peer'&&ordinary(incoming)&&inbox.some(ordinary);
+      if(clean && !echo && !superseded && (incoming || (!inbox.length&&now()>=quietUntil))) {
         const e=record('chat',reply,a.name,hidden);
         if(incoming&&!incoming.invitation)e.answerTo={from:incoming.from,text:message.slice(0,240)};
         if(idle&&!incoming?.human)e.idle=true;
         quietUntil=now()+12;
         const depth=mode==='peer'?(incoming.depth||0)+1:0;
-        const followUp=mode==='peer'&&depth<3&&/[?？]/.test(reply);
+        // A thought can invite a reply without being a question. Hearing it
+        // gives the listener a choice, including saying nothing.
+        const followUp=mode==='peer'&&(result.dialogue===true||depth<3&&/[?？]/.test(reply));
         const addressedPeer=mode==='room'&&result.address===other.name;
         world.emit(a,reply,hidden,mode==='self'||followUp||addressedPeer,!!e.idle,depth);
       }

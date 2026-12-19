@@ -165,6 +165,29 @@ Run the offline report from the source directory against the extracted evidence.
 python -B room/tests/social_report.py --root results --version C12 --model "Split 9B" --relay relayC12 --dialog dialogStrong --hand strong --speed speedStrong --revised C4 --small-free C3 --small-hand twin12 --small-dialog dialogTwin --small-speed speedTwin --suite socialRetest --exploratory Sample --placement C15 --note "The revised 2B physical run predates the final speech recall adjustment. The split run includes a later fix for footsteps without an identified source."
 ```
 
+#### Overlap conversation and movement
+
+For the new cloud experiment, use the standard split placement above. Also set `SIM_CLOUD_DUET=1` **on the room servers and gateways** before starting them. Each process needs its own matching `SIM_CLOUD_REPLICA` and `SIM_CLOUD_SPEECH=1`. The Linux replica check prevents this route from starting local models.
+
+* On an ordinary public turn, 9B considers recent public speech and current evidence while 2B handles movement, vision and body awareness. Silence is an available model response. Another person can respond to a statement at any depth. Neither a question mark nor a fixed number of turns determines when the exchange ends.
+* During player questions that permit only continuing current work, 9B can answer in the first batch. If it asks for sensory evidence, a further pass sees the new observation. Movement requests, active exchanges and pending offers keep their existing decision and validation paths.
+* Public questions can draw on the last eight audible lines with speaker labels. Private turns use their own history. The answering model gets live hand evidence next to the question. The room no longer writes an inventory answer for it in this mode.
+* The extra coordinate request for free movement keeps contact, clearance, joint limits and visible points. The five-second freshness check still applies. An expired or incomplete response cannot move the body or speak.
+* The renderer commits one complete turn after its freshness, grip, consent and revision checks. The model's draft and its temporary account of a story are discarded. A new public line cannot read the private dialogue lane. No model weights change.
+
+Use six disposable pairs. Run the open observations before directed tests. Use clean pairs for movement, inventory and handoffs before the language probes clear their skills. For the comparison report, use the same language and relay commands above with the suffix `Final`, plus a fresh generalization set with seed 11377. Keep both sets of raw results outside Git.
+
+```bash
+python -B room/tests/cloud_free.py results/freeFinal --seconds 90
+python -B room/tests/cloud_free.py results/againFinal --seconds 90
+python -B room/tests/cloud_free.py results/longLong --seconds 180
+python -B room/tests/cloud_recap.py results/longLong results/recapLong
+python -B room/tests/cloud_reasoning.py results/freshFinal --generalize --seed 11377
+python -B room/tests/duet_report.py results ../social/results watch/duet/index.html
+```
+
+The report reads `speedFinal`, `inventoryFinal`, `handFinal-0` through `handFinal-5`, `logicFinal`, `holdoutFinal`, `novelFinal`, `relayFinal`, `choiceFinal`, `continuityFinal`, `delayedFinal`, and `regressFinal/summary.json`. Use `--tag` to replace the Final suffix and `--extended` to replace Long in the three-minute observation and recall check. It compares equal observation lengths. A reply link requires a matching utterance from the other person. The new observer also records the parent event ID and receipt time. Read the transcripts to assess relevance and factual grounding.
+
 ## What stays local
 
 The save, chat history, private observations, voice bundles, model downloads, captures, test results, local reports and working directories are excluded from version control. Back up the save separately before changing sessions. A clone starts without personal memories.
