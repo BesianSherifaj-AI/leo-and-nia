@@ -191,7 +191,7 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
     }
     world.notice(reason);r=null;
   }
-  function ordinary(a,{type,target,item}){
+  function ordinary(a,{type,target,item,askWhileMoving=false}){
     function reject(reason,code='failed'){
       if(!r&&type==='offer')last={mode:'ordinary',giver:a.name,receiver:target,item,active:false,ok:false,status:reason,code};
       a.brain.event(reason);
@@ -208,11 +208,15 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
       if(!sole(h,item))return reject('Need sole support of the '+item+' in my right hand.');
       if(a.posture!=='stand'||!a.motor.status().version)return reject('Need a stable stance and verified grip.');
       if(!audible(a,b))return reject(b.name+' is out of hearing range.','unheard');
-      if(b.task||occupied(b)||b.sensation.right.grip)return reject('Busy · '+b.name+' is occupied.','busy');
+      const canAsk=askWhileMoving&&!b.brain.hasPlayerRequest&&!b.flight&&!b.challengeMove&&
+        (b.study.active||b.nav.active||b.motion)&&!b.sensation.left.grip;
+      if(b.sensation.right.grip||(!canAsk&&(b.task||occupied(b))))return reject('Busy · '+b.name+' is occupied.','busy');
       r={ordinary:true,giver:a,receiver:b,start:world.clock(),scan:0,obstacles:new Map(),g:{pressure:1},t:{},nav:{explore:true},follow:{},
         info:{mode:'ordinary',item,giver:a.name,receiver:b.name,active:true,code:'pending',status:'Waiting for '+b.name,
           seen:false,grasp:true,shared:0,solo:0,carried:0,retries:0,drops:0,lifts:0}};
       a.task=true;
+      // An old idle draft cannot react to a new offer it never heard.
+      if(!b.brain.hasPlayerRequest&&b.brain.busy)b.brain.cancel();
       b.brain.listen(a,a.name+' offers you the '+item+'.',false,true);
       return true;
     }
@@ -224,6 +228,13 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
       return true;
     }
     const h=physical.state(b).right;
+    if(occupied(a)&&!a.brain.hasPlayerRequest&&!a.flight&&!a.challengeMove&&
+       !a.sensation.right.grip&&!a.sensation.left.grip&&sole(h,item)&&a.posture==='stand'&&
+       a.motor.status().version&&audible(a,b)){
+      a.nav.end('I accepted the handoff.');
+      a.study.finish('I accepted the handoff.');
+      body.halt(a);
+    }
     const busy=occupied(a)||a.sensation.right.grip;
     if(!sole(h,item)||busy||a.posture!=='stand'||!a.motor.status().version||!audible(a,b)){
       const reason=busy?'Busy · '+a.name+' cannot reach now.':!sole(h,item)?

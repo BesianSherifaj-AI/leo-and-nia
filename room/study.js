@@ -180,6 +180,13 @@ export function createStudy(env,body,a){
     if(!r?.active)return;
     const s=physical.state(a),hand=s.right;
     if(++r.frames>60*42+r.extra)return finish('Time limit · stopped');
+    if(r.pick&&!r.exercise&&!r.destination&&!hand.grip&&!r.reach){
+      const near=a.sight?.[tool]?.nearHand;
+      r.occupied=near?(r.occupied||0)+1:0;
+      if(r.occupied>=24)return finish(tool+' appears to be in '+near+'’s hand. Check before trying again.');
+      // Return control to the decision layer instead of chasing a moving target.
+      if(r.raised&&a.distance-r.distance>22)return finish('Could not find a clear path to '+tool);
+    }
     if(r.raisedFruit){
       const step=r.raisedFruit();
       if(step.error)return finish(step.error);
@@ -293,17 +300,21 @@ export function createStudy(env,body,a){
     const state=r.work;
     if(r.inspect){
       gaze(r.patch);
-      r.status='Checking board';
+      r.status=r.recheck?'Changing viewing angle':'Checking board';
       // If the preferred viewing angle is occupied, seek a clear view
       // farther from the board, leaving the working area free for others.
       const cramped=!!r.lifts||!!a.block||r.check>115;
       const goal=r.patch.clone().addScaledVector(r.normal,cramped?-2.15:-1.65)
-        .addScaledVector(r.axis,cramped?-.18:(wipe?-.8:1));
+        .addScaledVector(r.axis,cramped||r.recheck?-.18:(wipe?-.8:1));
       if(go(goal,false)||++r.check>260){
         observe();
         if(!a.sight.board)return finish('View obstructed');
         const n=viewInk();
-        return finish(wipe?(n?'Ink still visible':'No blue ink seen'):(n?'Blue ink seen':'No visible ink'));
+        // A hand or pen can hide a fine stroke even when the board itself
+        // is visible. Try a second angle before reporting a failed mark.
+        // Contact alone is never evidence of visible ink.
+        if(!wipe&&n<5&&!cramped&&!r.recheck){r.recheck=true;r.check=0;return;}
+        return finish(wipe?(n?'Ink still visible':'No blue ink seen'):(n>=5?'Blue ink seen':'No visible ink'));
       }
       return;
     }

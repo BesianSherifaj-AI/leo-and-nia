@@ -13,7 +13,10 @@ export function lowReach(w,a,m,h,seen,partner){
   const knee=a.joints[2],error=w[3]-knee;
   const target=Math.max(0,w[3]*(1-Math.max(0,load-w[5])/(1-w[5])));
   // Damp changes in joint velocity to keep fingertip force within friction limits.
-  const v=Math.max(-3.7,Math.min(3.7,(target-knee)*w[4]));
+  // Standing with a supported load adds upward knee and shoulder travel
+  // to the wrist's own lift. Reserve grip force for that acceleration.
+  const rise=h.holding?2.25:3.7;
+  const v=Math.max(-rise,Math.min(3.7,(target-knee)*w[4]));
   m.speed=(m.speed||0)*.83+v*.17;
   a.flex=joints(w,Math.max(0,Math.min(w[3],knee+m.speed/60)));
   a.posture=a.flex[2]>.02?'crouch':'stand';

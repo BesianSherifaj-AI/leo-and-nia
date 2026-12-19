@@ -16,9 +16,9 @@ export function navigation(a,body,env,clock){
     a.brain.event(target+' · '+message);
     a.brain.outcome(message,ok,'approach');
   }
-  function start(target){
+  function start(target,forConversation=false){
     body.halt(a);
-    job={target,started:clock(),next:0,last:null,prev:null,seen:-1,scanned:0};
+    job={target,forConversation,started:clock(),next:0,last:null,prev:null,seen:-1,scanned:0};
     a.task=true;
 
   }
@@ -32,7 +32,7 @@ export function navigation(a,body,env,clock){
       delete r.recovering;
       r.last=r.prev=r.search=null;r.scanned=0;
     }
-    if(now-r.started>26)return end('Could not get there. Path or view obstructed.');
+    if(now-r.started>42)return end('Could not get there. Path or view obstructed.');
     r.next=now+.095;
     if(a.motion)return;
     const upright=a.posture==='stand'&&Math.abs(a.joints[0])+Math.abs(a.joints[1])+Math.abs(a.joints[2])<.12;
@@ -44,9 +44,13 @@ export function navigation(a,body,env,clock){
       r.last={x:sight.x,z:sight.z,y:sight.y};r.seen=now;r.scanned=0;r.search=null;
     }
     if(r.last&&now-r.seen>2.4)r.last=null;
-    const goal=({blue:1.38,red:1.29,yellow:1.34,board:.94,console:.74})[r.target]||1.18;
+    const goal=({blue:1.38,red:1.29,yellow:1.34,board:.94,console:.74,crate:1.24,bars:1.51,steps:1.31})[r.target]||1.18;
     const dx=r.last?r.last.x-a.pos.x:0,dz=r.last?r.last.z-a.pos.z:0;
     const distance=r.last?Math.hypot(dx,dz):goal;
+    // After an unheard offer, try speaking again once the other person
+    // is clearly visible nearby. Only the exchange can confirm audibility.
+    if(r.forConversation&&sight&&distance<=4&&/^(Leo|Nia)$/.test(r.target))
+      return end('Saw '+r.target+' at '+distance.toFixed(2)+' m. Can try speaking again.',true);
     const error=r.last?wrap(Math.atan2(dx,dz)-a.angle):0;
     const decision=choose(w,+upright,+!!r.last,distance,goal,Math.abs(error)<.045?0:error);
     if(!upright){
@@ -69,7 +73,15 @@ export function navigation(a,body,env,clock){
     }
     if(decision===1||(!sight&&decision===3)){
       if(!sight&&decision===3)r.last=null;
-      const turn=r.last?clip(error,.45):.61;
+      // Only use personal recall to orient the initial scan. Reacquiring an
+      // actual sighting is required before a stride or arrival can count.
+      let turn=r.last?clip(error,.45):.61;
+      if(!r.last&&r.seen<0&&!r.checkedMemory){
+        const hint=a.brain.rememberedBearing?.(r.target);
+        if(Number.isFinite(hint)&&Math.abs(hint)>.08&&r.scanned<Math.PI)
+          turn=clip(hint,.61);
+        else r.checkedMemory=true;
+      }
       if(!r.last)r.scanned+=Math.abs(turn);
 
       body.act(a,{type:'turn',yaw:-turn*180/Math.PI});

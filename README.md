@@ -2,15 +2,15 @@
 
 Leo and Nia share a 3D room. Each resident uses a local vision model, contact sensors and a separate memory. Open the room in a browser to walk around, speak to the residents or inspect what each of them can see and remember.
 
-This branch tracks the isolated Evolution Room. The original Awareness Lab has its own port, save, and LM Studio instance. New sessions start with separate bundled grip policies and empty histories.
+This branch contains the isolated, enlarged Egg. It uses a separate port and save folder. Windows model aliases are shared with the earlier Evolution checkout, so avoid running both simulations against the same local endpoint. The offline replay under `evidence/watch` requires no model or world server. Captures and reports stay outside Git.
 
 ## Open a running room
 
-Open [the room on this computer](http://127.0.0.1:18755/). The server listens on the loopback interface. Click **Leo** or **Nia**, then **Mind** for their last action, four role reports, context use, both eyes and personal map. Use **Settings** for optional personal advice, local models, senses, variation and reflex strength. **Skills** shows practice and model version history. **Overview** shows the whole room. The top status control pauses and resumes the simulation.
+Open [the room on this computer](http://127.0.0.1:18785/). The server listens on the loopback interface. Click **Leo** or **Nia**, then **Mind** for their last action, four role reports, context use, both eyes and personal map. Use **Settings** for optional personal advice, local models, senses, variation and reflex strength. **Skills** shows practice and model version history. **Overview** shows the whole room. The top status control pauses and resumes the simulation.
 
 ## Start a separate checkout on Windows
 
-The current host uses Python 3.11, an NVIDIA driver with NVML, Chromium with Direct3D 11, and LM Studio with the vision-capable Qwen3.5-2B model downloaded. The local LM Studio command is `lms`. The launcher uses port 1234 and checks that port 18755 is free.
+The Windows setup uses Python 3.11, an NVIDIA driver with NVML, Chromium with Direct3D 11, and LM Studio with the vision-capable Qwen3.5-2B model downloaded. The local LM Studio command is `lms`. The launcher uses port 1234 and checks that port 18785 is free. Launching it can load local models.
 
 From the repository root in PowerShell, prepare the Python environment.
 
@@ -30,6 +30,8 @@ Voice transcription requires a separate local voice bundle. Text chat works inde
 
 ## How a turn works
 
+Address either resident privately or speak within earshot. A direct player “Stop now” cancels outstanding work immediately, including an unfinished model call, and preserves an existing grip. It briefly interrupts movement. To freeze the full simulation, use Pause. Other instructions go through the normal decision process. A reach only receives credit for contact with its target. Visible hands next to a visible object help each resident recognize a competing pickup without access to the other's private state.
+
 Each resident has four independent histories per public or private channel. Self reads actual holdings and chooses a focus. Movement suggests an available motion. Decision proposes an intention. Thinking examines the stereo view. All four predictions run concurrently on the same observation. The decision role then integrates the four reports into one validated choice. Numeric actuators can need a final coordinate request. Residents can ignore suggestions, rest or continue what they were doing. Selecting other models in Settings uses the original single decision path. Explicit lab exercises retain their separate consent step.
 
 Each role gets a conservative 8,192-token allowance with a 1,536-token reserve. The client bounds serialized inputs, including image overhead. Old role notes compact at 12 entries or 1,440 bytes in any history. The room drains pending turns, skips a physics tick, preserves recent reports and distinct earlier facts across all four histories in that channel, then resumes. Manual pause is independent. Cancelled, expired, incomplete and superseded turns cannot commit a partial memory. Local saves retain the separate personal map, full chat and selected practice.
@@ -37,6 +39,44 @@ Each role gets a conservative 8,192-token allowance with a 1,536-token reserve. 
 The clothed [Blender rigs](room/avatars/Residents.blend) have articulated joints, fingers, fixed toes and facial controls. Skin and garment response use simplified contact regions and deformation. The [counter](room/avatars/Counter.blend) responds to fingertip contact. Seeing the display requires line of sight. Rebuild with Blender using the scripts in [avatars](room/avatars).
 
 [Candidate reports](room/candidates.py) are supplied by an external evaluator in the private data directory. The room checks owner, rig, held-out comparisons, model availability and regressions before changing versions with hands free. It can roll back after inference failures. Reports must come from a trusted evaluator. This branch does not train or overwrite weights.
+
+## Intentions and physical skills
+
+The room assigns no exploration objective. Each resident can choose a direction or rest. A direct request takes priority until the measured action succeeds, the player cancels, a partner declines or recovery runs out of useful attempts. A request can constrain the available motors. New observations can invalidate stale decisions. Grip, movement and contact readings determine results. A requested offer can be heard during voluntary movement. Transferring an object still needs a separate decision from the listener.
+
+The authoritative save is `data/egg-v1.json`. The server writes `Leo.json` and `Nia.json` next to it as personal views and regenerates them from the save. Each includes personal material. Keep the data directory private. A new checkout has no practice conversations.
+
+The larger room adds three steps, parallel bars and a weighted crate. Try “climb the steps”, “grip the parallel bars”, “push the crate”, “salute”, “point”, “wave” or “jump”. Trained settings in `room/training/motion-*.json` are checked against five unseen layouts per skill and per owner. Use **Skills** to undo a transfer. Set `SIM_MOVEMENT=0` before starting to skip new imports. This keeps existing saved practice.
+
+## Reproduce the cloud tests
+
+Use a disposable checkout with two NVIDIA GPUs, NVML, Vulkan, Node 24, Python 3.12, aiohttp, Playwright Chromium, NumPy and Pillow. The test host used Blender 4.5.3 through its Python module to build the avatars. Use FFmpeg for the silent replay. The Linux room checks both GPUs and requires NVIDIA WebGL. For the tested backend run llama.cpp b13489 with the Qwen3.5-2B Q4_K_M weights and matching F16 multimodal projector. In separate shells run these commands from the checkout with the models and llama-server already available.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 llama-server -m models/Qwen3.5-2B-Q4_K_M.gguf --mmproj models/mmproj-F16.gguf -ngl 99 -np 4 -c 32768 --reasoning off --no-webui --alias evolution-leo --host 127.0.0.1 --port 19130
+CUDA_VISIBLE_DEVICES=1 llama-server -m models/Qwen3.5-2B-Q4_K_M.gguf --mmproj models/mmproj-F16.gguf -ngl 99 -np 4 -c 32768 --reasoning off --no-webui --alias evolution-nia --host 127.0.0.1 --port 19131
+python -B room/cloud_gateway.py
+SIM_PORT=18785 SIM_DATA=trials/pair python -B room/server.py
+```
+
+The adapter accepts only the two configured aliases on loopback port 1234. Keep all ports private. The live scripts reset the target room, so point them only at the disposable server. Run one client at a time. Use a fresh output path per run.
+
+```bash
+mkdir -p results
+python -B room/tests/cloud_observe.py 18785 results/transfer6 --cases Leo-pen,Nia-apple,Leo-apple,Nia-pen,explore --seconds 65
+python -B room/tests/cloud_live.py --first 18785 --pair --speed 2 --timeout 36 --out results/paired3.jsonl --cases salute+jump,wave+point,carry+drop,drop+carry,climb+grip_bars,grip_bars+climb,push+button,button+push,cancel+cancel,jump+salute,point+wave
+python -B room/tests/cloud_view.py 18785 results/view
+python -B room/tests/cloud_reel.py results/view
+python -B room/tests/cloud_observe.py 18785 results/post --cases explore --seconds 55
+python -B room/tests/cloud_observe.py 18785 results/transfer7 --cases Nia-pen,Leo-pen,Nia-apple,Leo-apple
+python -B room/tests/cloud_observe.py 18785 results/transfer8 --cases Nia-pen,Leo-pen,Nia-apple,Leo-apple
+python -B room/tests/train_arena.py Leo --output-dir results/practice
+python -B room/tests/train_arena.py Nia --output-dir results/practice
+```
+
+For paired solo tests start two independent rooms on consecutive ports with different `SIM_DATA` folders, the first with `SIM_SOLO=Leo` and the second with `SIM_SOLO=Nia`. Omit `--pair` and specify the first port. Use `room/tests/cloud_suite.py` with an output directory followed by test filenames. Relative output paths for that runner resolve from `room/`. The arrival and pickup tests require `EGG_SNAPSHOT` pointing to a disposable paired save.
+
+To record chat, pause a disposable room with both residents in their starting positions. Run `python -B room/tests/cloud_chat.py 18785 results/view` and then `ffmpeg -ss 8 -i results/view/chat.mp4 -frames:v 1 results/view/chat.jpg`. The video captures the full browser, including the chat log. Use a clean test room. The report generator assembles the archived study, including earlier trials and restart evidence. To rebuild the archived page, run `python -B room/tests/cloud_report.py --root evidence/export/results` from this checkout.
 
 ## Source map
 
@@ -68,6 +108,20 @@ python -B room/tests/parallel_live.py
 ```
 
 The grip replay compares a collision with the supporting reflex off and on. These controlled motions test capability. Live behavior is stochastic. Residents can repeat a choice, misidentify an object or produce an invalid response. The inspector separates proposals from accepted actions and physical results.
+
+## Run several cloud rooms at once
+
+The Linux-only `SIM_CLOUD_REPLICA` setting selects an isolated gateway and model pair per room. Leave it unset for normal local use. Each pair needs its own two llama-server processes as above. For replica index i from 0 to 5, use port 19130 + 2i for Leo on GPU 0 and 19131 + 2i for Nia on GPU 1. Keep the same two aliases. Set `SIM_CLOUD_REPLICA=$i` on **both** the gateway and the room server. Use port 18800 + i for the room and a different `SIM_DATA` folder for each. The first gateway listens on 1234 and the others on 19200 + i. All interfaces stay on loopback. The replica mode reserves at least 2 GiB on the smaller GPU for headroom. Check actual free memory before starting more model processes.
+
+After the workers are ready, run the benchmark from the checkout. It resets each disposable room, sends three pairs of chat requests per room, samples both GPUs and the gateways, saves physical outcomes and pauses the rooms. Select the number of active rooms and a new results directory for each run.
+
+```bash
+python -B room/tests/cloud_scale.py 1 results/scale/n1
+python -B room/tests/cloud_scale.py 3 results/scale/n3
+python -B room/tests/cloud_scale.py 6 results/scale/n6
+```
+
+Compare verified completions per minute, median decision time, expired responses and errors in `metrics.json`. A single room minimizes contention for a person playing live. Use parallel rooms for repeatable batch tests. Pausing a room leaves its models loaded. Stop the workers and the rental separately after saving the results.
 
 ## What stays local
 

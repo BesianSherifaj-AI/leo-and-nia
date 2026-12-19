@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {gripResponse,gripTarget} from './reflex.js';
 import {restHand,digitNames,makePocket} from './hands.js';
+import {arenaHit,interact,crateState,restoreCrate} from './arena.js';
 
 const V=T.Vector3,Q=T.Quaternion,up=new V(0,1,0),{clamp}=T.MathUtils;
 const sides=['right','left'], axes=['x','y','z','pitch','yaw','roll'];
@@ -70,7 +71,7 @@ function press(hand,pad,material,level,otherVelocity,normal){
 
 // Measure opposed surface normals, not a canned curl or a distance-to-target test.
 // Contact speeds determine the impulse. Nothing parents the object to the wrist.
-function contact(hand,b,dt){
+function contact(hand,b,dt,remaining){
   if(hand.pos.distanceToSquared(b.p)>(b.h+b.r+.20)**2)return;
   const axis=up.clone().applyQuaternion(b.q),hits=[];
   let opposed=0,force=0;
@@ -104,6 +105,11 @@ function contact(hand,b,dt){
     force+=pressure;
   }
   if(!hits.length)return;
+  // A fully extended hand rolling away cannot keep applying squeeze force.
+  // Straight finger pads may still have opposing normals around a large
+  // sphere. They continue to transmit unilateral impulses and sense pressure.
+  const withdrawal=hand.a.hands[hand.side].releaseMotion?.withdraw;
+  if(withdrawal>0)opposed*=Math.max(...hand.arm.state.fingers);
   const capacity=opposed*Math.min(18,4+force*5)*b.mu;
   // A belted object is still touchable. Use the very same opposed contact
   // test, but leave its weight on the belt until the wearer asks to take it.
@@ -121,7 +127,16 @@ function contact(hand,b,dt){
     }
     b.graspers.push(hand);
     b.held=true;
-    const centerV=hand.omega.clone().cross(b.p.clone().sub(hand.pos)).add(hand.v);
+    // Hand pose is sampled at frame end. Recover the wrist pivot at the
+    // start of this substep and integrate its finite rotation as a chord.
+    // A tangent velocity about the final pivot instead adds outward slip
+    // on every turn, even while the contact is well inside static friction.
+    const centerV=hand.v.clone(),speed=hand.omega.length();
+    if(speed>1e-7){
+      const offset=b.p.clone().sub(hand.pos).addScaledVector(hand.v,remaining);
+      const next=offset.clone().applyAxisAngle(hand.omega.clone().divideScalar(speed),speed*dt);
+      centerV.addScaledVector(next.sub(offset),1/dt);
+    }
     // Coulomb-limited change in linear and angular speed. Too little pressure slips.
     b.v.add(centerV.sub(b.v).clampLength(0,dt*capacity/b.mass));
     b.w.add(hand.omega.clone().sub(b.w).clampLength(0,dt*capacity/(b.mass*.085)));
@@ -233,12 +248,19 @@ function populate(scene,objects,kit){
 }
 function skinProbes(a){
   const result=[];
+  const profile=a.contactProfile;
   const add=(node,part,r,x=0,y=0,z=0,material='skin',surface=false)=>{
     if(node)result.push({a,node,part,r,material,surface,offset:new V(x,y,z),p:new V(),v:new V(),ready:false});
   };
   add(a.person,'chest',.165,0,1.225,0,'cloth');
   add(a.person,'waist',.158,0,1.025,0,'cloth');
-  add(a.head,'head',.158);
+  // In the exported rig the origin of the head is at the neck joint.
+  // Centre the skull above this pivot so the collider tracks head turns.
+  if(profile){
+    add(a.head,'head',.143,0,.135,0);
+    add(a.head,'crown',.12,0,.206,-.024,'hair',true);
+    add(a.head,'chin',.061,0,.047,.077,'skin',true);
+  }else add(a.head,'head',.158);
   // Overlapping tactile regions follow the same moving bones. They sense
   // between collision centres without applying the same impulse twice.
   add(a.person,'neck',.074,0,1.435,0,'skin',true);
@@ -246,26 +268,39 @@ function skinProbes(a){
   add(a.person,'back',.129,0,1.166,-.057,'cloth',true);
   for(const side of sides){
     const i=side==='right'?-1:1;
-    add(a.person,side+' shoulder',.094,i*.167,1.316,0,'cloth',true);
+    const arm=a.arms[side];
+    if(profile){
+      const p=arm.shoulder;
+      add(a.person,side+' shoulder',profile.shoulder,p.x,p.y-.017,p.z,'cloth');
+    }else add(a.person,side+' shoulder',.094,i*.167,1.316,0,'cloth',true);
     add(a.person,side+' hip',.096,i*.094,.91,0,'cloth',true);
-    for(const t of [-.31,.31]){
+    if(profile){
+      // A sample at 0 is the proximal joint, 1 is distal. The THREE
+      // cylinder has its origin at the midpoint and local Y in [-.5,.5].
+      for(const [u,r] of profile.upper)
+        add(arm.upper,side+(u===.5?' arm':' upper arm'),r,0,u-.5,0,u<.7?'cloth':'skin',u!==.5);
+      for(const [u,r] of profile.lower)
+        add(arm.lower,side+' forearm',r,0,u-.5,0,'skin',u!==.5);
+    }else for(const t of [-.31,.31]){
       // The upper and lower arm mesh transforms scale a unit-length link.
       add(a.arms[side].upper,side+' upper arm',.054,0,t,0,'cloth',true);
       add(a.arms[side].lower,side+' forearm',.043,0,t,0,'skin',true);
     }
     for(const y of [-.093,-.32]){
-      add(a.bones?.['leg'+i],side+' thigh',.078,0,y,0,'cloth',true);
-      add(a.bones?.['shin'+i],side+' shin',.058,0,y,0,'cloth',true);
+      add(a.bones?.['leg'+i],side+' thigh',.078,profile?i*.018*(-y/.415):0,y,0,'cloth',true);
+      add(a.bones?.['shin'+i],side+' shin',.058,profile?i*.016*(-y/.376):0,y,0,'cloth',true);
     }
-    add(a.bones?.['foot'+i],side+' heel',.064,0,-.054,-.058,'shoe',true);
-    add(a.arms[side].elbow,side+' elbow',.057);
-    add(a.arms[side].lower,side+' forearm',.048);
-    add(a.arms[side].upper,side+' arm',.065);
-    add(a.arms[side].joint,side+' wrist',.036);
-    add(a.bones?.['leg'+i],side+' thigh',.09,0,-.2,0,'cloth');
-    add(a.bones?.['shin'+i],side+' knee',.08,0,0,0,'cloth');
-    add(a.bones?.['shin'+i],side+' shin',.078,0,-.21,0,'cloth');
-    add(a.bones?.['foot'+i],side+' foot',.077,0,-.042,.091,'shoe');
+    add(a.bones?.['foot'+i],side+' heel',.064,0,profile ? -.05 : -.054,profile ? -.05 : -.058,'shoe',true);
+    add(arm.elbow,side+' elbow',profile?.elbow??.057);
+    if(!profile){
+      add(arm.lower,side+' forearm',.048);
+      add(arm.upper,side+' arm',.065);
+    }
+    add(arm.joint,side+' wrist',profile?.wrist??.036);
+    add(a.bones?.['leg'+i],side+' thigh',profile?.thigh??.09,profile ? .009*i : 0,-.2,0,'cloth');
+    add(a.bones?.['shin'+i],side+' knee',profile?.knee??.08,0,0,profile ? .008 : 0,'cloth');
+    add(a.bones?.['shin'+i],side+' shin',profile?.shin??.078,profile ? .009*i : 0,-.21,profile ? -.009 : 0,'cloth');
+    add(a.bones?.['foot'+i],side+' foot',.077,0,profile ? -.037 : -.042,.091,'shoe');
   }
   return result;
 }
@@ -318,7 +353,7 @@ function separate(a,b){
 const inArch=p=>p.z>0&&Math.abs(p.x)<1.35&&p.y<2.15+Math.sqrt(Math.max(0,1.35**2-p.x**2));
 function wallDist(p,section){
   if(!section||inArch(p))return Infinity;
-  return section(clamp(p.y,0,10.61))-Math.hypot(p.x,p.z);
+  return section(Math.max(0,p.y))-Math.hypot(p.x,p.z);
 }
 function onBoard(p,kit){
   const f=kit?.bounds;
@@ -429,6 +464,10 @@ function barriers(b,kit,section,objects){
       b.marking=true;
     }
     if(hit.dist<r)strike(b,hit.normal,r-hit.dist);
+    for(const o of objects)if(o.arena){
+      const contact=arenaHit(o,p,r);
+      if(contact)strike(b,contact.n,contact.depth);
+    }
   }
   for(const o of objects){
     if(o.movable || o.fixture || b.p.y-b.r>o.pos.y+(o.size?.y??1.001)+.067)continue;
@@ -454,16 +493,25 @@ function spray(b,kit,section,nodes,bodies){
 }
 // Resolve hand penetration before sampling speed, keeping a thin layer of pad
 // compression for touch. Re-solve elbow position at the constrained hand centre.
-function constrainHand(a,arm,kit,section){
+function constrainHand(a,arm,kit,section,equipment){
   const center=arm.center(new V()),margin=.20;
   const shell=section && Math.hypot(a.pos?.x||0,a.pos?.z||0)<section(0)+.18;
-  const nearWall=shell && section(clamp(center.y-.21,0,10.61))-Math.hypot(center.x,center.z)<margin;
+  const nearWall=shell && section(Math.max(0,center.y-.21))-Math.hypot(center.x,center.z)<margin;
   const nearBoard=(!section || shell) && kit?.bounds && center.x>kit.bounds.x-margin && Math.abs(center.z)<kit.bounds.w*.5+margin;
-  if(!nearWall&&!nearBoard&&center.y>margin)return;
+  const close=equipment.some(o=>Math.abs(o.pos.x-center.x)<o.size.x*.5+margin&&
+    Math.abs(o.pos.z-center.z)<o.size.z*.5+margin&&center.y<o.size.y+margin);
+  if(!nearWall&&!nearBoard&&!close&&center.y>margin)return;
   const rot=arm.rotation(new Q()),correction=new V(),p=new V();
   for(const pad of arm.pads){
     p.copy(pad.node.position).applyQuaternion(rot).add(center).add(correction);
     const reach=pad.r-.002;
+    if(close)for(const o of equipment){
+      const hit=arenaHit(o,p,pad.r);
+      if(!hit)continue;
+      // Keep the measured compliance used by the finger force model.
+      const allowed=o.key==='crate'?.021:o.key==='bars'?.019:.003;
+      if(hit.depth>allowed)correction.addScaledVector(hit.n,allowed-hit.depth);
+    }
     if(p.y-reach<.016)correction.y+=.016+reach-p.y;
     if(nearBoard && onBoard(p,kit) && p.x+reach>kit.bounds.x)
       correction.x-=p.x+reach-kit.bounds.x;
@@ -604,6 +652,7 @@ function gripFeedback(hand,b){
   sensor.slipSpeed=velocity.distanceTo(b.v);
 }
 export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,section,inner,lower,roof}){
+  const equipment=objects.filter(o=>o.arena),crate=equipment.find(o=>o.key==='crate');
   let practice=null;
   populate(scene,objects,kit);
   kit?.configureWall?.(inner,lower,roof);
@@ -699,7 +748,7 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
         arm.withdraw=Math.max(0,arm.withdraw-dt);
       }
       arm.pose(dt,pose,sensor.pads,speed);
-      if(!practice && dt>0)constrainHand(a,arm,kit,section);
+      if(!practice && dt>0)constrainHand(a,arm,kit,section,equipment);
       arm.velocity=start&&dt>0?start.sub(arm.hand.position).multiplyScalar(-1/dt):null;
     }
   }
@@ -723,6 +772,7 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
     if(!practice){
       measureBody(nodes,dt);
       bodySenses(hands,nodes,kit,section,objects);
+      if(equipment.length)interact(equipment,hands,nodes,press,note,dt,section,[...objects,...people]);
       for(const slot of slots.values()){
         updateSlot(slot,dt,kit,section);
         senseFabric(slot,hands);
@@ -733,11 +783,11 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
     for(let i=0;i<n;i++)for(const b of bodies){
       b.held=false;b.supports.length=0;b.graspers.length=0;b.points.length=0;
       if(b.slot){
-        if(!i)for(const h of hands)contact(h,b,t);
+        if(!i)for(const h of hands)contact(h,b,t,dt);
         continue;
       }
       b.v.y-=9.81*t;
-      for(const h of hands)contact(h,b,t);
+      for(const h of hands)contact(h,b,t,dt-i*t);
       if(b.points.length)wideContact(b,t);
       for(const hand of b.supports){
         const partner=b.supports.find(other=>other.a!==hand.a);
@@ -776,11 +826,13 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
       key:b.o.key,p:b.p.toArray(),q:b.q.toArray(),v:b.v.toArray(),w:b.w.toArray(),
       ...(b.slot?{pocket:b.slot.owner.name,offset:b.slot.offset.toArray(),rotation:b.slot.rotation.toArray()}:{})
     })),inkVersion:revision};
+    if(crate)status.crate=crateState(crate);
     if(includeInk)status.ink=kit?.ink?.slice()||[];
     return status;
   }
   function restore(s){
     if(!s)return;
+    restoreCrate(crate,s.crate,section);
     for(const slot of slots.values())releaseSlot(slot);
     for(const b of bodies){
       b.supports.length=0;b.graspers.length=0;
@@ -818,6 +870,7 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
     }
   }
   function reset(){
+    restoreCrate(crate,null,section);
     for(const b of bodies){b.p.copy(b.start);b.q.copy(b.startQ);}
     practiceReset({pos:new V()});practice=null;
     for(const node of nodes)node.ready=false;

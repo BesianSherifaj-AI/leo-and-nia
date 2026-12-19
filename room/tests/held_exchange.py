@@ -7,7 +7,7 @@ from isolated import fixture, root
 cases = sys.argv[1:] or ['Leo', 'Nia', 'Leo-player', 'Nia-player', 'Leo-floor', 'Nia-floor',
                          'Leo-first-return', 'Nia-first-return', 'Leo-first-floor', 'Nia-first-floor',
                          'Leo-refusal', 'Nia-timeout', 'Leo-reload', 'Nia-interrupt', 'Leo-drop', 'Leo-lab',
-                         'Nia-first-busy']
+                         'Nia-first-busy','Leo-retry','Nia-retry-refuse']
 skills = json.loads((root / 'training/grips.json').read_text())
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu'])
@@ -98,6 +98,18 @@ with sync_playwright() as playwright:
             world.act(b,{type:'approach',target:'You'});
             check(!act(a,'offer')&&!heard.length&&exchange().code==='busy'&&b.nav.active,'Busy actor interrupted');
             b.nav.end('End test navigation');
+          }
+          if(scenario.includes('retry')){
+            world.act(b,{type:'approach',target:'You'});
+            check(!act(a,'offer')&&exchange().code==='busy'&&!heard.length,'First try while moving');
+            check(world.act(a,{type:'offer',target:b.name,item:'apple',askWhileMoving:true}),'Retry missing');
+            check(b.nav.active&&heard.length===1&&world.senses(b).sensedOffer,'Offer interrupted recipient');
+            if(scenario.includes('refuse')){
+              check(act(b,'decline')&&b.nav.active&&exchange().code==='declined','Decline changed navigation');
+            }else{
+              check(act(b,'accept')&&!b.nav.active&&exchange().code==='accepted','Consent while moving');
+            }
+            return {code:exchange().code};
           }
           const before=[...a.pos.toArray(),...b.pos.toArray()];
           check(act(a,'offer'),'Offer failed');

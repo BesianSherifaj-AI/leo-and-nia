@@ -6,6 +6,7 @@ import { makeArms, makeFruit } from './hands.js';
 import { makeBoard } from './board.js';
 import { createPhysical } from './physical.js';
 import {buildCounter} from './console.js';
+import {makeArena} from './arena.js';
 import { mountChat } from './chat.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
@@ -37,17 +38,9 @@ function floorTexture() {
   return texture;
 }
 
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(4096, 4096),
-  new THREE.MeshBasicMaterial({ map: floorTexture() })
-);
-floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
-
-
 // The shell is a tapered surface of revolution, sliced flat at ground level.
 // Both skins share the same arch outline and meet around the opening.
-const radius = 7, center = 4, height = 7, thickness = 0.38, taper = 0.29;
+const radius = 11, center = 5.5, height = 9.5, thickness = 0.38, taper = 0.29;
 const cutHeight = 2.15, halfDoor = 1.35;
 const lower = new THREE.Group(), roof = new THREE.Group();
 scene.add(lower, roof);
@@ -57,13 +50,22 @@ function section(y, inset = 0) {
   return (radius - inset) * Math.sqrt(Math.max(0, 1 - t * t)) * (1 - taper * t);
 }
 
+// The outdoor ground stops at the slab. A huge quad underneath it used to
+// shimmer through both the overhead camera and the residents' near-eye views.
+const outside=new THREE.RingGeometry(section(0)-.04,2048,192,1);
+const xy=outside.attributes.position,uv=outside.attributes.uv;
+for(let i=0;i<xy.count;i++)uv.setXY(i,.5+xy.getX(i)/4096,.5+xy.getY(i)/4096);
+const floor=new THREE.Mesh(outside,new THREE.MeshBasicMaterial({map:floorTexture()}));
+floor.rotation.x=-Math.PI/2;
+scene.add(floor);
+
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const sky = new THREE.HemisphereLight(0xfffcf4, 0xf1ded1, 1.92);
 const sun = new THREE.DirectionalLight(0xfff6ec, 1.96);
 sun.position.set(-17, 15, 8);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left:-13, right:13, bottom:-13, top:13, near:1, far:50 });
 sun.shadow.normalBias = 0.026;
 sun.shadow.bias = -0.00014;
@@ -92,7 +94,7 @@ shadowRing.rotation.x = -Math.PI/2;
 shadowRing.position.y = 0.007;
 scene.add(shadowRing);
 
-const groundShadow = new THREE.Mesh(new THREE.PlaneGeometry(46,46),
+const groundShadow = new THREE.Mesh(new THREE.RingGeometry(section(0)-.02,28,192,1),
   new THREE.ShadowMaterial({ opacity: 0.23, color: 0x213531 }));
 groundShadow.rotation.x = -Math.PI / 2;
 groundShadow.position.y = 0.003;
@@ -165,14 +167,54 @@ const rim = surface(lower, edge, 192, 1, (u, v) => {
 });
 rim.visible = false;
 
-const slab = new THREE.MeshStandardMaterial({ color: 0xe5cba7, vertexColors: true });
-surface(lower, slab, 192, 48, (u, v) => {
+// Broad ash boards and two inlaid arcs make distances easier to read when
+// moving. Use a single baked surface so the trim can't fight the floor depth.
+function timber(){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=1024;
+  const ctx=tile.getContext('2d');
+  for(let j=0;j<16;j++){
+    const y=64*j;
+    ctx.fillStyle='hsl(39 26% '+(94+3*Math.sin(j*7))+'%)';ctx.fillRect(0,y,1024,64);
+    ctx.fillStyle='rgba(82,55,17,.12)';ctx.fillRect(0,y,1024,1);
+    ctx.fillRect((j*383)%1024,y,1,64);ctx.fillRect((j*383+512)%1024,y,1,64);
+    for(let i=0;i<42;i++){
+      const x=(j*123+i*57)%1024,dy=3+((i*29+j*11)%58);
+      ctx.fillStyle='rgba(122,86,42,.042)';
+      ctx.fillRect(x,y+dy,26+(i*139)%260,1);
+    }
+  }
+  const t=new THREE.CanvasTexture(tile);t.colorSpace=THREE.SRGBColorSpace;
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),8);
+  return t;
+}
+const slab = new THREE.MeshStandardMaterial({color:0xe5cba7,vertexColors:true,map:timber(),roughness:.84});
+const deck=surface(lower, slab, 192, 48, (u, v) => {
   const a = -u * Math.PI * 2, r = section(0) * v;
   const x = r * Math.sin(a), z = r * Math.cos(a);
   const distance = Math.max(0, section(0, thickness) - r);
   const shade = z > 0 && Math.abs(x) < halfDoor ? 1 : 1 - 0.31 * Math.exp(-distance * 2.5);
   return [x, 0.016, z, 0, 1, 0, shade];
-}).castShadow = false;
+});
+deck.castShadow=false;
+const deckUV=[];
+for(let i=0,p=deck.geometry.attributes.position;i<p.count;i++)deckUV.push(p.getX(i)/4,p.getZ(i)/4);
+deck.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(deckUV,2));
+for(const [radius,width,color] of [[8.48,.055,0x688f86],[8.62,.014,0xf7dfab]]){
+  const stripe=new THREE.Mesh(new THREE.RingGeometry(radius,radius+width,192),
+    new THREE.MeshStandardMaterial({color,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}));
+  stripe.rotation.x=-Math.PI/2;stripe.position.y=.016;stripe.receiveShadow=true;lower.add(stripe);
+}
+// Recessed bands follow the actual egg section and leave the doorway open.
+for(const [bottom,top,color] of [[.025,.13,0x3e6967],[.13,.16,0xe2b373],[1.91,1.94,0xf4cc86],[1.94,2.06,0x527c77]]){
+  const trim=new THREE.MeshStandardMaterial({color,side:THREE.BackSide,roughness:.58});
+  const band=surface(lower,trim,192,3,(u,v)=>{
+    const y=bottom+(top-bottom)*v,r=section(y,thickness)-.009,gap=Math.asin(halfDoor/r);
+    const a=gap+u*(2*Math.PI-2*gap);
+    return [r*Math.sin(a),y,r*Math.cos(a),Math.sin(a),0,Math.cos(a)];
+  });
+  band.castShadow=false;
+}
 
 // Each rig is built at the same scale. Joints pivot at hips, shoulders and neck.
 function makePerson(name, x0, z0, color, trimColor, complexion, hairColor) {
@@ -369,6 +411,7 @@ const fruit=makeFruit(scene);
 const kit=makeBoard(scene);
 const station=buildCounter(scene);
 objects.push(fruit.base,fruit.apple,kit.board,kit.pen,kit.eraser,station.item);
+const arena=makeArena(scene,objects);
 const physical=createPhysical({scene,people,sims,objects,fruit,kit,section:y=>section(y,thickness),inner,lower,roof});
 const solids = [...objects, ...people];
 const bearing = (a,b) => Math.atan2(b.pos.x-a.pos.x,b.pos.z-a.pos.z);
@@ -379,7 +422,7 @@ function canStand(who,x,z,y=0,clearance=who.radius) {
   const d = Math.hypot(x,z);
   if (d > (y>0?section(y,thickness)-.20:innerLimit) && (!who.human || (d < outerLimit && !(z>0 && Math.abs(x)<halfDoor-.36)))) return false;
   if(Math.abs(z)<1.24+clearance && Math.abs(x-kit.board.pos.x)<.12+clearance)return false;
-  return !solids.some(o=>!o.fixture && !o.movable && o!==who && Math.hypot(o.pos.x-x,o.pos.z-z) < clearance+o.radius);
+  return arena.clear(who,x,z,clearance)&&!solids.some(o=>!o.fixture && !o.movable && o!==who && Math.hypot(o.pos.x-x,o.pos.z-z) < clearance+o.radius);
 }
 function step(a,dx,dz) {
   const {x,z} = a.pos;
@@ -502,7 +545,7 @@ function shell(cut) {
   rim.visible=cut;
   daylight.visible=!cut;
   inner.color.set(cut?0xf7ead7:0xdfcdb9);
-  slab.color.set(cut?0xe4c8a4:0xc4a686);
+  slab.color.set(cut?0xf1d9b9:0xdac4a9);
 }
 function controls() {
   document.body.classList.toggle('sight',!!eye);
@@ -527,7 +570,7 @@ function watch(a) {
   controls();
 }
 function fitOrbit() {
-  return Math.max(21,19/canvasView.aspect);
+  return Math.max(32,30/canvasView.aspect);
 }
 function switchView(mode) {
   release();
@@ -671,7 +714,9 @@ function labels() {
     const center=Math.round((1-labelPoint.y)*innerHeight/2);
     let y=Math.max(innerWidth<790?146:108,center-(topView?15:3));
     const small=tag.lastChild;
-    const state=a.human?'':a.study?.active?a.study.status:a.brain.status;
+    const moving={jump:'Jumping',push:'Pushing',climb:'Climbing',grip_bars:'Gripping bars',
+      wave:'Waving',point:'Pointing',salute:'Saluting'}[a.challengeMove?.type];
+    const state=a.human?'':moving||(a.study?.active?a.study.status:a.brain.status);
     const line=state==='Observing' || topView?'':state.startsWith('Retry')?'Retrying':state;
     if(small.textContent!==line) {small.textContent=line; a.labelWidth=0;}
     // Keep each name clickable even when two heads project to the same spot.

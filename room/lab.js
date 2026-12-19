@@ -74,8 +74,15 @@ function mind(a){
     (b.context?.message?card('Latest request',b.context.message,'',b.context.speaker):'')+
     (!result&&b.context?.recentResult?card('Last result',b.context.recentResult):'')+
     card('Goal',b.goal||'No goal yet','',b.secret?'Private':'')+
+    (b.personal?heading('Personal experience')+
+      (b.personal.intention?card('Chosen interest',b.personal.intention.goal,'',b.personal.intention.state)+
+        card('Last tactic',b.personal.intention.tactic||'Considering a next step','',
+          b.personal.intention.progress+' verified changes'):'')+
+      card('Remembered outcomes',b.personal.total+' recent attempts · '+b.personal.interests+' interests','',
+        b.personal.verified+' verified lessons'):'')+
     (b.objective?card('Request',b.objective.request,'',b.objective.verified?'Verified':b.objective.closed?'Ended':'Open')+
       (b.objective.latest?card('Correction',b.objective.latest):'')+
+      (b.objective.reason?card('Result',b.objective.reason):'')+
       b.objective.events.slice(-4).map(e=>card([e.type,e.target].filter(Boolean).join(' '),e.text,'',e.ok?'Confirmed':'Unconfirmed')).join(''):'')+
     (b.context?.decision?card('Decision model',b.context.decision.policy==='learned'?'Trained CPU model':'Vision and language','',b.verifiedRepairs+' verified corrections'):'')+
     heading('What the model saw')+'<p>Left eye above right eye · '+(b.capturedAt==null?'No capture yet':time(b.capturedAt)+' → '+time(b.receivedAt)+' ('+(b.receivedAt-b.capturedAt).toFixed(2)+' s simulated)')+'</p>'+
@@ -86,6 +93,31 @@ function mind(a){
       v.image?.startsWith('data:image/jpeg;base64,')?'<figure><img loading="lazy" alt="Prior stereo view" src="'+esc(v.image)+'"><figcaption>'+time(v.at)+(v.secret?' · Private':'')+'<br>'+esc(Object.keys(v.seen).join(', ')||'No labels')+'</figcaption></figure>':'').join('')+'</div>':'')+
     heading('Recall at decision time')+(b.context?.memory?.map(x=>card('Recalled',x)).join('')||'No recalled experience')+
     '<details><summary>Full decision context</summary><pre>'+esc(pretty(b.context))+'</pre></details>';
+}
+function movement(a){
+  const s=a.senses?.movementSkill;
+  if(!s)return '';
+  const names={jump:'Jump',push:'Push',climb:'Climb',grip_bars:'Parallel bars',salute:'Salute',point:'Point',wave:'Wave'};
+  const telemetry='<div class="summary">'+metric(Math.round(s.lift*100)+' cm','Elevation')+
+    metric(s.supportN+' N','Rail support')+
+    metric(Math.round((a.senses.left.pushN||0)+(a.senses.right.pushN||0))+' N','Push force')+'</div>';
+  const practice=Object.entries(names).map(([id,name])=>{
+    const p=a.practice?.[id];
+    if(!p?.attempts)return '';
+    const measure=id==='jump'?p.height+' m rise · next take-off '+p.launch.toFixed(2)+' m/s':
+      id==='climb'?p.rise+' m rise · '+p.period.toFixed(2)+' s per step':
+      id==='grip_bars'?p.support+' s under load':
+      id==='push'?p.distance+' m moved':p.tracked+' s in pose';
+    return card(name,measure,'',p.passed+' / '+p.attempts+' passed');
+  }).join('');
+  const verified=a.practice?.imported?.skills;
+  const transfer=verified?.length?card('Verified settings',verified.map(k=>names[k]).join(' · '),
+    'feedback','5 matched trials each'):'';
+  return heading('Movement')+telemetry+transfer+
+    '<button id="switchMovement">'+(verified?.length?'Restore pre-training movement':'Apply verified movement settings')+'</button>'+
+    card(names[s.active]||'Latest movement',s.active?s.grounded?'Feet supported':'Feet lifted':
+      s.last||'No attempts yet. Ask for a wave, a jump or a salute in chat.','feedback')+
+    (s.nearby.length?card('In sight and nearby',s.nearby.join(' · ')):'')+practice;
 }
 function skills(a){
   const m=a.motor,r=m.report,p=r?.evidence?.proposed,l=r?.evidence?.linked;
@@ -103,7 +135,7 @@ function skills(a){
     (e.comparison?card('Latest comparison',e.comparison.wins+' gains · '+e.comparison.losses+' losses · '+e.comparison.total+' trials'):'')+
     (e.latest?card('Latest event',[e.latest.kind,e.latest.side,e.latest.item].filter(Boolean).join(' · '),'',time(e.latest.at)):'')+
     (e.episodes?.length?'<details><summary>Recent practice at last save</summary><pre>'+esc(pretty(e.episodes.slice(-8)))+'</pre></details>':''):'';
-  return archive+floor+pickup+summary+'<div class="summary">'+metric('v'+m.version,'Motor skill')+metric(r?r.before+'/'+r.total:'—','Baseline')+metric(r?r.after+'/'+r.total:'—','Candidate')+'</div>'+
+  return movement(a)+archive+floor+pickup+summary+'<div class="summary">'+metric('v'+m.version,'Motor skill')+metric(r?r.before+'/'+r.total:'—','Baseline')+metric(r?r.after+'/'+r.total:'—','Candidate')+'</div>'+
     card('Pen grip',m.phase!=='Idle'?m.phase+' · '+percent(m.progress)+'%':m.last||'No trial yet')+
     '<meter min="0" max="1" value="'+m.progress+'"></meter>'+
     '<p>A hold requires a 4 cm lift and three seconds of continuous grip. Two unseen sets compare frozen controllers.</p>'+
@@ -149,6 +181,12 @@ export function mountLab(world,sims,watch){
       b.history.slice(-count).reverse().map(e=>card((e.from||e.kind)+(e.secret?' · Private':''),e.text,e.kind,time(e.at))).join('')+
       (b.history.length>count?'<button id="older">Older entries</button>':'');
     html($('facts'),content);
+    const change=$('switchMovement');
+    if(change)change.onclick=()=>{
+      const revert=!!cur.practice?.imported;
+      if(revert&&!confirm('Restore '+cur.name+'’s movement settings from before training? This also removes later movement practice.'))return;
+      send({type:revert?'rollbackMovement':'applyMovement',name:cur.name});
+    };
     if(details&&$('facts').querySelector('details'))$('facts').querySelector('details').open=true;
     if($('older'))$('older').onclick=()=>{count+=150;paint(true);};
   }

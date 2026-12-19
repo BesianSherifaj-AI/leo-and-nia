@@ -367,6 +367,7 @@ export function createMotor(a) {
   function reach({hand='right',point,grip=false,kind=''}) {
     if(!valid(point) || !['left','right'].includes(hand) || (grip&&!compatible()))return false;
     motion=begin(hand,point,grip?policy:zero(),grip,kind);
+    last='Reach interrupted';
     return true;
   }
   function tick(dt) {
@@ -379,7 +380,11 @@ export function createMotor(a) {
       drive(a,motion,dt);
       if(motion.elapsed>=REACH_TIME) {
         const h=a.physical.state(a)[motion.side];
-        last=h.grip?'Grip sensed':h.pressure?'Contact':'No contact';
+        const held=h.grip&&h.holding===motion.kind;
+        const touched=!motion.grip&&h.touching?.includes(motion.kind);
+        last=held?'Grip sensed':touched?'Target touched':
+          h.grip?'Still holding '+h.holding+' · target unconfirmed':
+          h.pressure?'Target contact unconfirmed':'No contact';
         cancel();
       }
     }

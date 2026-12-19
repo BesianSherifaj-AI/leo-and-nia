@@ -1,7 +1,7 @@
 // Initial conditions for the isolated solo acceptance room only. The runtime
 // calls this once after a room reset and before the first physics step.
-export function fixture(env,name,variation=0){
-  const leo=env.sims.find(a=>a.name==='Leo'),you=env.player;
+export function fixture(env,name,variation=0,owner='Leo'){
+  const leo=env.sims.find(a=>a.name===owner),you=env.player;
   const d=[0,-.12,.19,-.21,.08,-.06,.23,-.15,.14,-.24,
            .045,-.105,.155,-.185,.095,-.075,.215,-.125,.115,-.225,
            .062,-.093,.167,-.178,.103,-.052,.209,-.137,.126,-.203,
@@ -25,7 +25,20 @@ export function fixture(env,name,variation=0){
     const p=item.pos;
     place(leo,x,z,Math.atan2(p.x-x,p.z-z)+d*.42);
   }
-  if(name==='hear-near'||name==='hear-far'){
+  if(/^arena-(push|climb|grip_bars|jump|salute|wave|point)$/.test(name)){
+    const key={'arena-push':'crate','arena-climb':'steps','arena-grip_bars':'bars'}[name];
+    const item=key&&object(key);
+    if(key&&!item)return false;
+    if(item){
+      const offset={crate:-1.18,steps:1.37,bars:1.55}[key];
+      face(item,item.pos.x+d,item.pos.z+offset+d*.45);
+      leo.pitch=leo.tilt=key==='steps'?-.73:-.37;
+    }else{
+      place(leo,-3.6+d,4.5+d,d*.45);
+      leo.pitch=leo.tilt=-.10;
+    }
+    leo.aim=leo.neck=0;
+  }else if(name==='hear-near'||name==='hear-far'){
     const x=name==='hear-near'?3.95:4.05;
     place(leo,-x,d,Math.PI/2);
     place(you,x,d,-Math.PI/2);

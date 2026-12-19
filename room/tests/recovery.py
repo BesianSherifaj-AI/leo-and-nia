@@ -58,7 +58,10 @@ with sync_playwright() as pw:
             const trace=[],sample=()=>[a.pos.x,a.pos.z,a.angle,a.pitch,a.neck,...item.pos.toArray(),a.sensation.right.grip,kit.ink.length,a.joints[2]].map(v=>+Number(v).toFixed(4));
             const start=sample();
             let old='',lift=0,held=0,photo=null;
-            world.act(a,{type:a.study.skill});
+            // This is an isolated acquisition and recovery exercise. In the
+            // live room a study skill is only offered once a tool is held.
+            a.study.start(null,null,i?'erase_ink':'draw_circle',true);
+            if(!a.study.active)throw Error('Exercise failed to start: '+a.study.status()?.status);
             for(let j=0;j<6900&&a.study.active;j++){
               advance(1/60);
               if(j%9===0&&a.motor.status().active){scene.updateMatrixWorld();body.sense(a);}

@@ -10,7 +10,7 @@ from urllib.error import URLError
 base = Path(__file__).resolve().parent
 sys.path.insert(0,str(base / 'room'))
 sys.dont_write_bytecode = True
-os.environ.update(SIM_PORT='18755', SIM_SOLO='', SIM_DATA=str(base / 'data'),
+os.environ.update(SIM_PORT='18785', SIM_SOLO='', SIM_DATA=str(base / 'data'),
                   SIM_MODEL='egg-awareness', SIM_VOICE_HOME=str(base / 'data' / 'voice'))
 import gpu_budget as budget
 import server

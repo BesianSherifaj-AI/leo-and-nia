@@ -7,7 +7,7 @@ sys.path.insert(0,str(root))
 from intelligence import think
 
 def skill_copy():
-    f=json.loads((root.parent/'SIM-data/egg-v1.json').read_text('utf-8'))
+    f=json.loads(Path(os.environ.get('EGG_SNAPSHOT',root.parent/'SIM-data/egg-v1.json')).read_text('utf-8'))
     return [a['skill'] for a in f['people'][1:]]
 
 parser=argparse.ArgumentParser()
@@ -20,6 +20,8 @@ with sync_playwright() as pw:
         p=browser.new_page()
         p.on('pageerror',lambda e:print(e.stack))
         p.add_init_script("window.__SIM_ENGINE='isolated'")
+        if os.getenv('EGG_DEDICATED')=='1':
+            p.add_init_script("window.__SIM_MODELS={Leo:'evolution-leo',Nia:'evolution-nia'}")
         p.route('**/*',fixture)
         p.expose_function('localThink',think)
         p.goto('http://sim.test/')
@@ -43,6 +45,7 @@ with sync_playwright() as pw:
             a.brain.listen(player,text,true,true);
             a.brain.tick();
             while(a.brain.busy)await new Promise(r=>setTimeout(r,16));
+            if(!log.length)throw Error('No decision: '+a.brain.status);
             log.at(-1).latency=a.brain.snapshot(false).latency;
           }
           await ask("Can you pick up the blue pen with your right hand and hold it up for me?");

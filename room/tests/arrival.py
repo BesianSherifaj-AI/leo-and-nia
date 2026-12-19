@@ -64,6 +64,9 @@ with sync_playwright() as pw:
               for(const a of sims)if(a.brain.snapshot().queued)a.brain.tick();
               while(sims.some(a=>a.brain.busy))await new Promise(r=>setTimeout(r,15));
             }else{
+              // This motor-only test supplies both actions normally selected
+              // by the planner. Navigation cannot stand up on anyone's behalf.
+              for(const a of actors)if(a.posture!=='stand')world.act(a,{type:'posture',posture:'stand'});
               for(const a of actors)world.act(a,{type:'approach',target});
             }
             const otherMoved=sims.some(a=>!actors.includes(a)&&!!(a.nav.active||a.motion||a.study.active));

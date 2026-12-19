@@ -129,5 +129,12 @@ export function createMap(a,now,signal){
     view=[new Set(),new Set()];
     for(const m of lanes)for(const id of m.keys())if(!fixed(id))m.delete(id);
   }
-  return {survey,sound,touch,save,restore,describe,clearRoom};
+  function rememberedBearing(id,hidden){
+    const lane=+hidden,e=lanes[lane].get(id);
+    if(!e||!e.pos||e.rejected||view[lane].has(id)||confidence(e,now())<.45)return null;
+    const point=e.guess||e.pos;
+    const angle=Math.atan2(point[0]-a.pos.x,point[2]-a.pos.z)-a.angle;
+    return Math.atan2(Math.sin(angle),Math.cos(angle));
+  }
+  return {survey,sound,touch,save,restore,describe,clearRoom,rememberedBearing};
 }

@@ -45,6 +45,8 @@
 !/room/training/*.py
 !/room/training/semantic_base.npz
 !/room/training/loop.json
+!/room/training/motion-Leo.json
+!/room/training/motion-Nia.json
 !/room/training/steering.json
 !/room/training/nav.json
 !/room/training/write.json

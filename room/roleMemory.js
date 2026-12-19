@@ -14,14 +14,15 @@ export function roleMemory(owner){
     const l=lanes[+hidden];
     return {owner,private:!!hidden,turn:l.turn+1,notes:structuredClone(l.notes)};
   }
-  function accept(hidden,report,action,senses){
+  function accept(hidden,report,action,senses,recentResult){
     const l=lanes[+hidden];
     if(!report||report.turn!==l.turn+1||!action||report.model!=='evolution-'+owner.toLowerCase()||
       !roles.every(k=>typeof report.roles?.[k]?.note==='string'))throw Error('Unsynchronized role response');
     const load=['left','right'].map(k=>senses[k]?.grip&&senses[k].holding||'-').join('/');
     const annotations={
       self:'grip L/R '+load+' pocket '+(senses.pocket?.item||'-'),
-      movement:senses.blocked?'blocked '+senses.blocked:(senses.motion||senses.posture||''),
+      movement:senses.blocked?'blocked '+senses.blocked:recentResult?'result '+recentResult:
+        (senses.motion||senses.posture||''),
       decision:'chose '+[action.type,action.target,action.side].filter(Boolean).join(' '),
       thinking:'in view '+Object.keys(senses.visible||{}).slice(0,6).join('/')
     };

@@ -3,6 +3,7 @@ import asyncio
 import ctypes as ct
 import json
 import subprocess
+import sys
 
 ALIAS = 'egg-awareness'
 MODEL = 'qwen3.5-2b'
@@ -15,18 +16,21 @@ RESERVE = 640 * MIB
 LOAD_ALLOWANCE = 3400 * MIB
 
 class Nvidia:
-    def __init__(self):
-        self.api = ct.CDLL('nvml.dll')
+    def __init__(self,index=0):
+        self.api = ct.CDLL('libnvidia-ml.so.1' if sys.platform.startswith('linux') else 'nvml.dll')
         self.device = ct.c_void_p()
-        if self.api.nvmlInit_v2() or self.api.nvmlDeviceGetHandleByIndex_v2(0, ct.byref(self.device)):
+        if self.api.nvmlInit_v2() or self.api.nvmlDeviceGetHandleByIndex_v2(index, ct.byref(self.device)):
             raise OSError('No primary NVIDIA device')
 
-    def used(self):
+    def memory(self):
         info = (ct.c_ulonglong * 3)()
         if self.api.nvmlDeviceGetMemoryInfo(self.device, ct.byref(info)):
             raise OSError('GPU memory unavailable')
         # Includes driver reservations where reported by NVML.
-        return info[2]
+        return info[0],info[2]
+
+    def used(self):
+        return self.memory()[1]
 
     def close(self):
         self.api.nvmlShutdown()

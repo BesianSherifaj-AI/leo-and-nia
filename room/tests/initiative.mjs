@@ -49,16 +49,20 @@ for(const name of ['Leo','Nia']){
   const slots={kind:'task',item:'pen'};
   mind.listen(player,'Pick up the pen');
   await take(rest,{goal:'watch',decision:{slots,pursue:false}});
-  assert(mind.snapshot().objective.closed);
-  assert.equal(mind.snapshot().goal,'watch');
-  const refused=await take(rest);
-  assert(!refused.intent&&!refused.objective);
+  assert(!mind.snapshot().objective.closed);
+  const retry=await take(rest);
+  assert.equal(retry.intent,'Pick up the pen');
+  assert(!retry.objective.closed);
   mind.listen(player,'Pick up the pen');
   await take({type:'posture',posture:'stand'},{decision:{slots,pursue:true}});
   assert(!mind.snapshot().objective.closed);
   const reconsider=await take({type:'turn',yaw:45},{decision:{slots,pursue:false}});
   assert.equal(reconsider.intent,'Pick up the pen');
-  assert(mind.snapshot().objective.closed);
+  assert(!mind.snapshot().objective.closed);
+  mind.listen(player,'Cancel');
+  await take({type:'stop'},{decision:{slots:{kind:'cancel'}}});
+  assert(mind.snapshot().objective.closed&&!mind.snapshot().objective.verified);
+  assert.equal(mind.snapshot().objective.reason,'cancelled');
   mind.roomReset();
   assert.deepEqual(mind.snapshot().glimpses,[[],[]]);
   visible={apple:{eyes:'R'}};
@@ -73,4 +77,4 @@ for(const name of ['Leo','Nia']){
   mind.reset();
   assert.deepEqual(mind.snapshot().glimpses,[[],[]]);
 }
-console.log('Both residents retain voluntary rest, fresh observations, privacy and revocable goals.');
+console.log('Both residents retain voluntary rest, fresh observations, privacy and player cancellation.');

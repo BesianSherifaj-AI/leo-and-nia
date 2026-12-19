@@ -10,22 +10,24 @@ import traceback
 
 from aiohttp import web, WSMsgType
 from playwright.async_api import async_playwright
+from cloud_browser import browser_args
 from intelligence import think
 import speech
 import gpu_budget
+from cloud_replica import replica
 
 ROOT = Path(__file__).resolve().parent
-PORT = int(os.getenv('SIM_PORT', '18755'))
+PORT = int(os.getenv('SIM_PORT', '18785'))
 if PORT in (18742,18749):
     raise RuntimeError('Use a separate port for the awareness build')
 ORIGIN = f'http://127.0.0.1:{PORT}'
 BASE = ROOT.parent / 'data'
-DATA = Path(os.getenv('SIM_DATA', BASE if PORT == 18755 else ROOT.parent / f'trial-{PORT}')).resolve() / 'egg-v1.json'
+DATA = Path(os.getenv('SIM_DATA', BASE if PORT == 18785 else ROOT.parent / f'trial-{PORT}')).resolve() / 'egg-v1.json'
 if not DATA.resolve().is_relative_to(ROOT.parent.resolve()):
     raise RuntimeError('The awareness save must stay in its own workspace')
-SOLO = os.getenv('SIM_SOLO') == 'Leo'
-if SOLO and (PORT != 18743 or DATA.parent == BASE):
-    raise RuntimeError('Use port 18743 and a fresh trial folder for solo runs')
+SOLO = os.getenv('SIM_SOLO') or None
+if SOLO and (SOLO not in ('Leo','Nia') or DATA.parent == BASE):
+    raise RuntimeError('Choose Leo or Nia and a separate trial folder for solo runs')
 os.environ.setdefault('SIM_MODEL','egg-awareness')
 telemetry = {'used': 0, 'peak': 0, 'at': 0, 'samples': 0}
 KEY = secrets.token_urlsafe(32)
@@ -35,8 +37,10 @@ PUBLIC = set(('navigate.js steering.js strideWeights.js scene.js mind.js attenti
 HOST = None
 PUBLIC.update({'profiles.js','console.js','evolution.js','transfers.js','studio.css','roleMemory.js'})
 PUBLIC.update('avatars/'+p.name for p in (ROOT/'avatars').glob('*.js'))
+PUBLIC.update({'experience.js','arena.js','athletics.js'})
 VIEWERS = set()
 saved = None
+in_flight = {}
 last = 0
 MAX = 32 * 1024 * 1024
 
@@ -45,10 +49,12 @@ def version():
     return str(max((ROOT / f).stat().st_mtime_ns for f in PUBLIC if (ROOT / f).is_file()))
 
 
-def write_state(payload):
-    DATA.parent.mkdir(parents=True, exist_ok=True)
-    temp = DATA.with_suffix('.pending')
+def atomic_write(path,payload):
+    path.parent.mkdir(parents=True, exist_ok=True,mode=0o700)
+    temp = path.with_suffix('.pending')
     with temp.open('w', encoding='utf-8') as fp:
+        if os.name=='posix':
+            os.fchmod(fp.fileno(),0o600)
         fp.write(payload)
         fp.flush()
         os.fsync(fp.fileno())
@@ -56,12 +62,29 @@ def write_state(payload):
     # Retry the same atomic rename, keeping the old save intact on a hard error.
     for delay in (.02, .04, .08, .16, .32, None):
         try:
-            os.replace(temp, DATA)
+            os.replace(temp, path)
             return
         except PermissionError:
             if delay is None:
                 raise
             time.sleep(delay)
+
+def projections(state):
+    for person in state['people']:
+        name=person.get('owner')
+        book=person.get('brain',{}).get('experience')
+        if name not in ('Leo','Nia') or not book or (SOLO and name!=SOLO):
+            continue
+        if book.get('owner')!=name or book.get('version')!=1:
+            raise ValueError('Incompatible memory record')
+        record=dict(book,roomSession=state['session'],roomTime=state['now'])
+        yield DATA.parent/(name+'.json'),json.dumps(record,ensure_ascii=False)
+
+def write_state(payload):
+    pending=list(projections(json.loads(payload)))
+    atomic_write(DATA,payload)
+    for path,text in pending:
+        atomic_write(path,text)
 
 
 @web.middleware
@@ -100,17 +123,44 @@ async def static(request):
     return web.FileResponse(ROOT / path)
 
 
+async def resident_turn(data):
+    name=data.get('name')
+    if name not in ('Leo','Nia'):
+        raise ValueError('Unknown resident')
+    prior=in_flight.get(name)
+    if prior and not prior.done():
+        # An interrupted browser fetch cannot cancel the worker thread. Wait
+        # for the slot and let the engine capture a fresh view before retrying.
+        # Never execute two decisions on different snapshots for one owner.
+        await asyncio.wait([prior],timeout=2.5)
+        return None
+    task=asyncio.create_task(asyncio.to_thread(think,data))
+    in_flight[name]=task
+    def release(finished):
+        if in_flight.get(name) is finished:
+            in_flight.pop(name)
+        if not finished.cancelled():
+            finished.exception()  # Also collect errors if the HTTP client went away.
+    task.add_done_callback(release)
+    return await asyncio.shield(task)
+
+
 async def inference(request):
     if not secrets.compare_digest(request.headers.get('X-Engine', ''), KEY):
         raise web.HTTPForbidden()
     try:
         data = await request.json()
-        if SOLO and data.get('name') != 'Leo':
+        if not isinstance(data,dict):
+            raise ValueError('Invalid perception')
+        if SOLO and data.get('name') != SOLO:
             raise web.HTTPForbidden()
         if (time.monotonic() - telemetry['at'] > .5 or
-                not 0 < telemetry['used'] < gpu_budget.LIMIT-gpu_budget.RESERVE):
+                not 0 < telemetry['used'] < telemetry.get('ceiling',gpu_budget.LIMIT-gpu_budget.RESERVE)):
             raise RuntimeError('Waiting for fresh GPU headroom')
-        return web.json_response(await asyncio.to_thread(think, data))
+        result=await resident_turn(data)
+        if result is None:
+            return web.json_response({'refresh':True},status=202)
+        return web.json_response(result)
     except (TypeError, ValueError) as e:
         return web.json_response({'error':str(e)}, status=400)
     except (RuntimeError, TimeoutError) as e:
@@ -161,7 +211,7 @@ async def sync(request):
                     saved = m.data
                     try:
                         await asyncio.to_thread(write_state, saved)
-                    except OSError:
+                    except (OSError,ValueError):
                         traceback.print_exc()
                         await ws.send_json({'type':'saveError'})
                 if VIEWERS:
@@ -176,7 +226,7 @@ async def sync(request):
                 if m.type != WSMsgType.TEXT or len(m.data) > 2048:
                     break
                 cmd = json.loads(m.data)
-                if not isinstance(cmd,dict) or cmd.get('type') not in ('profile','player','pause','chat','practice','challenge','inviteOffer','stopStudy','reset','speed','assist'):
+                if not isinstance(cmd,dict) or cmd.get('type') not in ('profile','player','pause','chat','practice','challenge','inviteOffer','stopStudy','reset','speed','assist','rollbackMovement','applyMovement'):
                     continue
                 if cmd['type']=='profile':
                     # Model files and API destinations are never accepted from a viewer.
@@ -206,25 +256,48 @@ async def sync(request):
     return ws
 
 
+def movement_reports():
+    reports={}
+    if os.getenv('SIM_MOVEMENT','1')=='0':
+        return reports
+    for owner in ([SOLO] if SOLO else ['Leo','Nia']):
+        path=ROOT/'training'/('motion-'+owner+'.json')
+        if not path.exists():
+            continue
+        try:
+            if path.stat().st_size>65536:
+                raise ValueError('Movement report too large')
+            report=json.loads(path.read_text(encoding='utf8'))
+            # Reject NaN and overflow here so a single corrupt report cannot
+            # prevent Chromium startup for either resident.
+            json.dumps(report,allow_nan=False)
+            if isinstance(report,dict) and report.get('owner')==owner:
+                reports[owner]=report
+        except (ValueError,OSError,RecursionError):
+            print('Ignored unreadable movement report for',owner,flush=True)
+    return reports
+
 async def supervise():
     async with async_playwright() as pw:
         while True:
             browser = None
             try:
-                browser = await pw.chromium.launch(headless=True, args=[
-                    '--enable-webgl','--ignore-gpu-blocklist','--disable-background-timer-throttling',
-                    '--disable-renderer-backgrounding','--enable-unsafe-swiftshader','--use-angle=d3d11'])
+                browser = await pw.chromium.launch(headless=True,args=browser_args())
                 page = await browser.new_page(viewport={'width':640,'height':360})
                 page.on('pageerror', lambda e: print('Host exception', e.stack, flush=True))
                 page.on('console', lambda m: print('Host',m.text[:300],flush=True) if m.type in ('error','log') else None)
                 await page.add_init_script('window.__SIM_ENGINE=' + json.dumps(KEY))
-                if not SOLO:
-                    await page.add_init_script('window.__SIM_MODELS='+json.dumps(gpu_budget.RESIDENT_MODELS))
-                    initial=json.loads((ROOT/'training'/'grips.json').read_text('utf8'))
-                    await page.add_init_script('window.__SIM_GRIPS='+json.dumps(initial))
+                await page.add_init_script('window.__SIM_MODELS='+json.dumps(gpu_budget.RESIDENT_MODELS))
+                initial=json.loads((ROOT/'training'/'grips.json').read_text('utf8'))
+                await page.add_init_script('window.__SIM_GRIPS='+json.dumps(initial))
+                await page.add_init_script('window.__SIM_MOVEMENT='+json.dumps(movement_reports(),allow_nan=False))
                 if SOLO:
-                    seed = json.loads((BASE/'egg-v1.json').read_text('utf8'))['people'][1]['skill']
-                    await page.add_init_script("window.__SIM_SOLO='Leo';window.__SIM_SKILL="+json.dumps(seed))
+                    await page.add_init_script("window.__SIM_SOLO="+json.dumps(SOLO))
+                renderer=await page.evaluate("""()=>{const g=document.createElement('canvas').getContext('webgl2');
+                    return g&&g.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)}""")
+                print('Renderer:',renderer,flush=True)
+                if sys.platform.startswith('linux') and (not renderer or 'NVIDIA' not in renderer):
+                    raise RuntimeError('Hardware accelerated cloud WebGL required')
                 await page.goto(ORIGIN)
                 started = time.monotonic()
                 while not page.is_closed() and time.monotonic() - max(started,last) < 24:
@@ -239,15 +312,22 @@ async def supervise():
 
 
 async def monitor():
-    device = gpu_budget.Nvidia()
+    ids=[0,1] if sys.platform.startswith('linux') else [0]
+    devices=[gpu_budget.Nvidia(i) for i in ids]
     try:
+        if replica() is not None:
+            # Paired cloud workers reserve at least 2 GiB on the smaller device.
+            capacity=min(device.memory()[0] for device in devices)
+            telemetry['ceiling']=capacity-max(2048*gpu_budget.MIB,capacity//12)
         while True:
-            used = device.used()
+            telemetry['devices']=[device.used() for device in devices]
+            used = max(telemetry['devices'])
             telemetry.update(used=used, peak=max(telemetry['peak'],used),
                              at=time.monotonic(), samples=telemetry['samples']+1)
             await asyncio.sleep(.05)
     finally:
-        device.close()
+        for device in devices:
+            device.close()
 
 
 async def main():
@@ -256,8 +336,13 @@ async def main():
     from intelligence import available_models
     if DATA.exists():
         saved = DATA.read_text('utf8')
-        if json.loads(saved).get('type') != 'full':
+        state=json.loads(saved)
+        if state.get('type') != 'full':
             raise ValueError('Unrecognized save file')
+        if (state.get('solo') or None)!=SOLO:
+            raise ValueError('Select a separate folder for this roster')
+        for path,text in list(projections(state)):
+            atomic_write(path,text)
     app = web.Application(middlewares=[local],client_max_size=MAX)
     app.add_routes([web.get('/sync',sync), web.post('/api/think',inference),
                     web.post('/transcribe',transcribe), web.get('/{path:.*}',static)])

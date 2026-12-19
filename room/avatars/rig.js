@@ -1,7 +1,7 @@
 // Blender supplies geometry per rigid bone. The existing solver remains the sole
 // owner of joint transforms, finger curls, contact, mass and the two eye poses.
 import * as THREE from 'three';
-import { characters } from './characters.js';
+import * as catalog from './characters.js';
 
 const matte = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.83});
 const bytes = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
@@ -45,9 +45,49 @@ function flexibleSurface(link,radius,region){
   };
 }
 
+// This is the same two-bone shoulder weighting as the editable Blender
+// armature. Rotate the outer sleeve around the actual shoulder socket.
+// The collar edge stays attached to the trunk when an arm rises.
+function shoulderSurface(mesh,arm,side){
+  const {position,normal}=mesh.geometry.attributes;
+  const rest=position.array.slice(),normals=normal.array.slice();
+  const blend=new Float32Array(position.count);
+  for(let i=0;i<blend.length;i++)
+    blend[i]=.72*THREE.MathUtils.smoothstep(position.getX(i)*side,.16,.30);
+  const pivot=arm.shoulder.clone().sub(mesh.position);
+  const down=new THREE.Vector3(0,-1,0),prev=new THREE.Vector3(),dir=new THREE.Vector3();
+  const v=new THREE.Vector3(),p=new THREE.Vector3(),q=new THREE.Quaternion();
+  position.setUsage(THREE.DynamicDrawUsage);
+  normal.setUsage(THREE.DynamicDrawUsage);
+  // Elbow can travel a full arc around the shoulder. Use a conservative
+  // bound for frustum culling and eye raycasts while the cap moves.
+  mesh.geometry.boundingSphere=new THREE.Sphere(pivot.clone(),.15);
+  return ()=>{
+    dir.subVectors(arm.elbow.position,arm.shoulder).normalize();
+    if(dir.distanceToSquared(prev)<1e-8)return;
+    prev.copy(dir);
+    q.setFromUnitVectors(down,dir);
+    for(let i=0;i<blend.length;i++){
+      const w=blend[i];if(!w)continue;
+      p.fromArray(rest,3*i);
+      v.copy(p).sub(pivot).applyQuaternion(q).add(pivot);
+      p.lerp(v,w);
+      position.setXYZ(i,p.x,p.y,p.z);
+      p.fromArray(normals,3*i);
+      v.copy(p).applyQuaternion(q);
+      p.lerp(v,w).normalize();
+      normal.setXYZ(i,p.x,p.y,p.z);
+    }
+    position.needsUpdate=normal.needsUpdate=true;
+  };
+}
+
 export function dress(a){
   const {name,person,bones,arms,head}=a;
-  const data=characters[name],surfaces=[];
+  const data=catalog.characters[name],surfaces=[];
+  const rig=catalog.anatomy?.[name];
+  const anchors=rig?.anchors;
+  a.contactProfile=rig?.contacts;
   function add(id,parent,x=0,y=0,z=0){
     const mesh = new THREE.Mesh(makeGeometry(data[id]),matte);
     mesh.position.set(x,y,z);
@@ -63,9 +103,24 @@ export function dress(a){
   const knot=data.locks?add('locks',head,0,.29,-.11):null;
   const eyes=[],brows=[];
   for (const i of [-1,1]){
-    for(const id of ['leg','shin','foot'])add(id+i,bones[id+i]);
-    add('shoulder'+i,person,0,1.04,0);
     const side=i<0?'right':'left',arm=arms[side];
+    if(anchors){
+      const leg=anchors['leg'+i],shin=anchors['shin'+i],foot=anchors['foot'+i];
+      bones['leg'+i].position.fromArray(leg);
+      bones['shin'+i].position.set(shin[0]-leg[0],shin[1]-leg[1],shin[2]-leg[2]);
+      bones['foot'+i].position.set(foot[0]-shin[0],foot[1]-shin[1],foot[2]-shin[2]);
+      bones['foot'+i].userData.soleX=0;
+      bones['shin'+i].userData.axisX=0;
+      arm.shoulder.fromArray(anchors['upper'+i]);
+      // The trained reach controller assumes this rest chain. Refuse to
+      // load a mismatched edit instead of stretching the visible arm.
+      const elbow=anchors['lower'+i],wrist=anchors['hand'+i];
+      if(Math.abs(arm.shoulder.y-elbow[1]-.304)>.0001||Math.abs(elbow[1]-wrist[1]-.268)>.0001)
+        throw new Error('The arm rig does not match the reach controller');
+    }
+    for(const id of ['leg','shin','foot'])add(id+i,bones[id+i]);
+    const cap=add('shoulder'+i,person,0,1.04,0);
+    if(rig)surfaces.push(shoulderSurface(cap,arm,i));
     // join() points the link's unit Y along the chain and applies the
     // measured length as Y scale. Keep local frames and sensor scale intact.
     for (const [id,radius,length] of [['upper',.067,.304],['lower',.056,.268]]){
@@ -82,7 +137,7 @@ export function dress(a){
   }
   // The motor still uses the same pad radii, wrist origin and joint limits.
   a.bodyVersion='articulated-hand-v1';
-  a.visualVersion='adaptive-rig-v2';
+  a.visualVersion=rig?'adaptive-rig-v3':'adaptive-rig-v2';
   const offset=name==='Leo' ? .38 : 2.49;
   let previous=-1,angle=0,velocity=0;
   a.express=(t)=>{

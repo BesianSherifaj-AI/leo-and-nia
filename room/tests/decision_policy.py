@@ -47,7 +47,8 @@ class Decision(unittest.TestCase):
                 m=ai._menu(ai._actions('Leo',s,{}))[0]
                 self.assertEqual([k for k in m if k.startswith('open_hand')],[] if shared else ['open_hand '+side])
                 if not shared:
-                    self.assertEqual(ai.action(m['open_hand '+side],{}),dict(type='hand',side=side,fingers=[0.]*5))
+                    self.assertEqual(ai.action(m['open_hand '+side],{}),
+                                     dict(type='hand',side=side,fingers=[0.]*5,releaseIntent=True))
         with self.assertRaises(ValueError):
             ai.action({'type':'open_hand','side':'invalid'}, {})
     def test_earshot(self):

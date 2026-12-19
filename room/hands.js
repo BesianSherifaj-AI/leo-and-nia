@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-const V=THREE.Vector3, up=new V(0,1,0);
+const V=THREE.Vector3, up=new V(0,1,0), down=new V(0,-1,0);
+const bindArm=new THREE.Quaternion(1,0,0,0);
 const {clamp,lerp}=THREE.MathUtils;
 const sphere=new THREE.SphereGeometry(1,16,12);
 const tube=new THREE.CylinderGeometry(1,1,1,12);
@@ -22,16 +23,53 @@ function link(parent,material,r1,r2=r1){
   return part(parent,r1===r2?tube:new THREE.CylinderGeometry(r2/r1,1,1,16),material);
 }
 const axis=new V();
-function join(mesh,start,end,r){
+function join(mesh,start,end,r,dressed=false){
   axis.subVectors(end,start);
   mesh.position.copy(start).lerp(end,.5);
   mesh.scale.set(r,axis.length(),r);
-  mesh.quaternion.setFromUnitVectors(up,axis.normalize());
+  // The dressed mesh is authored hanging down. Undo the export's Y/Z
+  // flip around X first and swing from that bind pose. Swinging a cylinder
+  // from +Y instead would spin the elbow details as the arm crossed rest.
+  mesh.quaternion.setFromUnitVectors(dressed?down:up,axis.normalize());
+  if(dressed)mesh.quaternion.multiply(bindArm);
 }
 
 export const digitNames=['thumb','index','middle','ring','little'];
 export function restHand(side){
   return {x:side*.225,y:.704,z:.065,pitch:1.38,yaw:0,roll:0,fingers:[0,0,0,0,0]};
+}
+
+// In the resident's frame, +Z follows the fingers and the palm faces inward.
+// Specify a palm centre and two directions. Remove the offset to the motor's
+// command origin so both hands can use exactly the same physical pose.
+export function gestureHand(name,side,progress=.5){
+  const s=side==='left'?1:-1;
+  let palm,forward,normal,fingers;
+  if(name==='salute'){
+    // Straight fingers together by the outer brow, palm down, thumb tucked.
+    palm=new V(s*.249,1.612,.219);
+    forward=new V(-s*.93,.30,-.21);
+    normal=new V(0,-.93,.37);
+    fingers=[.87,.025,.025,.025,.025];
+  }else if(name==='wave'){
+    const swing=Math.sin(clamp(progress,0,1)*3*Math.PI);
+    palm=new V(s*(.42+.042*swing),1.545,.337);
+    forward=new V(s*.43*swing,1,.26);
+    normal=new V(0,-.26,1);
+    fingers=[.45,.035,.06,.08,.12];
+  }else if(name==='point'){
+    palm=new V(s*.205,1.295,.596);
+    forward=new V(-s*.065,-.028,1);
+    normal=new V(-s,-.18,0);
+    fingers=[.85,.005,.93,.96,.98];
+  }else throw new RangeError('Unknown gesture '+name);
+  forward.normalize();
+  const lateral=normal.addScaledVector(forward,-normal.dot(forward)).normalize().multiplyScalar(-s);
+  const across=new V().crossVectors(forward,lateral);
+  const basis=new THREE.Matrix4().makeBasis(lateral,across,forward);
+  const rot=new THREE.Euler().setFromRotationMatrix(basis,'YXZ');
+  palm.addScaledVector(lateral,-s*.048).addScaledVector(forward,.012);
+  return {x:palm.x,y:palm.y,z:palm.z,pitch:rot.x,yaw:rot.y,roll:rot.z,fingers};
 }
 
 // The command origin is in front of the palm. A wrist pose is expressed in the
@@ -49,6 +87,13 @@ function arm(person,side,skin,shirt,trim,dressed){
   const wrist=at(.047,0,-.084);
   const joint=oval(hand,skin,wrist.x,0,wrist.z,.037,.04,.038);
   const palm=oval(hand,skin,side*.048,0,-.012,.026,.055,.067);
+  if(dressed){
+    // Thenar and hypothenar pads blend the wrist into the metacarpals.
+    oval(hand,skin,side*.039,.02,-.042,.018,.032,.038);
+    oval(hand,skin,side*.05,-.021,-.035,.019,.03,.047);
+    for(const y of [.035,.012,-.011,-.034])
+      oval(hand,skin,side*.053,y,.022,.014,.013,.029);
+  }
   const pads=[{node:palm,r:.026,index:-1}];
   const nail=dressed?paint(skin.color.clone().lerp(new THREE.Color(0xffdfcc),.42),.58):null;
   const fingers=digitNames.map((name,i)=>{
@@ -95,6 +140,11 @@ function arm(person,side,skin,shirt,trim,dressed){
   let ready=false;
   const state=restHand(side),omega=new THREE.Euler(0,0,0,'YXZ');
   const aim=new V(),delta=new V(),pole=new V(),mid=new V(),end=new V(),desired=new V();
+  const guide=new V(),cachedPole=new V(),alongHand=new V();
+  const L=.304,F=.268;
+  // Limit deep flexion to 153 degrees. The stop avoids crossing through
+  // the shoulder on the way up to the face, without changing full reach.
+  const minimum=dressed?Math.sqrt(L*L+F*F+2*L*F*Math.cos(153*Math.PI/180)):.10;
   function pose(dt,target,pressure,speed=1.55){
     const immediate=!ready || dt===0;
     ready=true;
@@ -110,22 +160,40 @@ function arm(person,side,skin,shirt,trim,dressed){
         state.fingers[i]+=clamp(target.fingers[i]-state.fingers[i],-limit*3.8,limit*3.8);
       fingers[i](state.fingers[i],(immediate&&target.pads?target.pads:pressure)?.[i]);
     }
-    // Inverse kinematics only enforces reach. Targets and finger flexion are independent inputs.
+    // Solve the shoulder, elbow and wrist together. Finger curl remains
+    // independent of the aim so a gesture can never fake a grip.
     end.copy(wrist).applyQuaternion(hand.quaternion).add(hand.position);
-    const L=.304,F=.268;
     delta.subVectors(end,shoulder);
-    const d=clamp(delta.length(),.10,L+F-.0002);
+    const d=clamp(delta.length(),minimum,L+F-.0002);
     if(delta.lengthSq()<1e-9)delta.set(0,-1,0);
     delta.normalize();
     aim.copy(shoulder).addScaledVector(delta,d);
-    hand.position.add(aim.clone().sub(end));
+    hand.position.add(guide.subVectors(aim,end));
     const along=(d*d+L*L-F*F)/(2*d);
     pole.set(side*.26,-1,-.72);
-    pole.addScaledVector(delta,-pole.dot(delta)).normalize();
+    if(dressed){
+      // As the hand rises, align the forearm with the hand's long axis
+      // while keeping the elbow outside the ribs. At an axial singularity
+      // reuse the previous bend plane rather than snapping through the arm.
+      const raised=THREE.MathUtils.smoothstep(aim.y,1.17,1.51);
+      alongHand.set(0,0,1).applyQuaternion(hand.quaternion);
+      guide.set(.61*side,-.32,.03).addScaledVector(alongHand,-.84);
+      pole.lerp(guide,raised);
+    }
+    pole.addScaledVector(delta,-pole.dot(delta));
+    if(pole.lengthSq()<.001){
+      pole.copy(cachedPole).addScaledVector(delta,-cachedPole.dot(delta));
+      if(pole.lengthSq()<.001){
+        pole.set(Math.abs(delta.x)<.9?side:0,Math.abs(delta.x)<.9?0:1,0);
+        pole.addScaledVector(delta,-pole.dot(delta));
+      }
+    }
+    pole.normalize();
+    cachedPole.copy(pole);
     mid.copy(shoulder).addScaledVector(delta,along).addScaledVector(pole,Math.sqrt(Math.max(0,L*L-along*along)));
     elbow.position.copy(mid);
-    join(upper,shoulder,mid,.067);
-    join(lower,mid,aim,.056);
+    join(upper,shoulder,mid,.067,dressed);
+    join(lower,mid,aim,.056,dressed);
     if(!dressed){
       const edge=end.copy(shoulder).lerp(mid,.56);
       join(sleeve,shoulder,edge,.084);
@@ -133,7 +201,7 @@ function arm(person,side,skin,shirt,trim,dressed){
     }
     state.x=hand.position.x;state.y=hand.position.y;state.z=hand.position.z;
   }
-  return {pose,hand,joint,elbow,lower,upper,pads,state,reset(){ready=false;},
+  return {pose,hand,joint,elbow,lower,upper,pads,state,shoulder,reset(){ready=false;cachedPole.set(0,0,0);},
     rotation:q=>hand.getWorldQuaternion(q),center:out=>hand.getWorldPosition(out)};
 }
 export function makeArms(person,skin,shirt,trim,dressed=false){

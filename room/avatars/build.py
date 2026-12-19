@@ -5,7 +5,8 @@ The Blender source retains named groups, articulated hands, visible dressing lay
 import bpy
 import runpy
 from pathlib import Path
-from math import sin, cos, pi, exp
+from math import sin, cos, pi, exp, radians
+import json
 from mathutils import Vector as V
 
 ROOT=Path(__file__).resolve().parent
@@ -182,7 +183,13 @@ def lower(s):
       (.46,.077,.077,s*.118,.008),(.491,.079,.082,s*.118,.009),
       (.515,.073,.078,s*.118,.009),(.538,.054,.058,s*.117,.007)],22)
     rings(ink,[(.123,.059,.06,s*.134),(.128,.062,.063,s*.134),(.159,.065,.068,s*.134),(.162,.064,.066,s*.134)])
-    oval(pants,s*.118,.485,.007,.078,.078,.084,n=16)
+    # Close the joint when flexed, with the kneecap just ahead of its hinge.
+    oval(pants,s*.118,.485,.007,.078,.078,.084,n=18)
+    oval(pants,s*.118,.491,.053,.051,.057,.039,n=16)
+    curve(seam,[(s*.071,.473,.072),(s*.117,.451,.094),(s*.163,.473,.072)],(.0004,.002,.0004),n=6)
+    # The inner and outer ankle bones sit at different heights, under the cuff.
+    for t in (-1,1):
+        oval(ink,s*(.134+.052*t),.14-.006*t,-.005,.014,.018,.019,n=10)
     tube(seam,[(s*x,y,.003) for x,y in [(.198,.165),(.201,.195),(.204,.318),(.204,.359),(.196,.419),(.197,.485)]],.002)
     part('foot'+str(s))
     x=s*.134
@@ -206,13 +213,17 @@ def lower(s):
 def upper(s):
     x=.202*s
     part('shoulder'+str(s))
-    oval(shirt,x,1.294,0,.085,.081,.088,n=20,r=13)
+    # The deltoid overlaps the shoulder seam. Its outer portion follows
+    # the upper arm, with the collar side remaining attached to the chest.
+    oval(shirt,x,1.299,0,.086,.082,.089,n=22,r=14)
     part('upper'+str(s))
     if nia:
         end=1.176
     else: end=1.139
     rings(skin,[(.993,.044,.043,x,0,.83),(1.022,.056,.056,x),(1.064,.059,.059,x),
         (1.128,.064,.064,x),(1.197,.065,.066,x,0,.81),(1.284,.066,.066,x,0,.67)])
+    oval(skin,x,1.101,.023,.05,.08,.045,n=16)
+    oval(skin,x+.006*s,1.115,-.021,.047,.09,.047,n=16)
     rings(shirt,[(end,.076,.077,x,0,.91),(end+.022,.081,.082,x),
         (end+.054,.082,.083,x),(end+.064,.08,.081,x),(1.267,.085,.086,x),(1.293,.083,.085,x),
         (1.312,.079,.081,x),(1.331,.065,.067,x),(1.35,.046,.049,x),(1.364,.018,.02,x)])
@@ -222,6 +233,11 @@ def upper(s):
     rings(skin,[(.733,.034,.032,x),(.772,.039,.038,x),(.836,.044,.044,x),
          (.917,.056,.055,x),(.966,.06,.06,x),(.998,.056,.056,x),(1.021,.054,.054,x)])
     oval(skin,x,1.012,0,.056,.057,.057,n=14)
+    # Olecranon, outer forearm ridge and the tendons tapering into the wrist.
+    oval(skin,x,1.015,-.034,.041,.042,.028,n=14)
+    oval(skin,x+s*.021,.947,.008,.04,.08,.05,n=14)
+    for t in (-1,1):
+        oval(skin,x+s*.018,.755,.021*t,.015,.019,.013,n=10)
     if (nia and s==-1) or (not nia and s==1):
         rings(gold if nia else ink,[(.774,.041,.041,x),(.78,.043,.043,x),(.799,.045,.046,x),(.804,.043,.044,x)])
         if not nia:
@@ -231,6 +247,10 @@ def upper(s):
     part('hand'+str(s))
     oval(skin,x,.744,0,.037,.038,.038)
     oval(skin,x,.672,0,.026,.066,.055)
+    oval(skin,x-s*.009,.702,.02,.018,.038,.032)
+    oval(skin,x+s*.002,.695,-.021,.019,.047,.03)
+    for offset in (.035,.012,-.011,-.034):
+        oval(skin,x+s*.005,.638,offset,.014,.029,.013)
     for i in range(5):
         scale=(1,.975,1,.94,.82)[i]
         p=V((x,.716 if i==0 else .619,(.023,.035,.012,-.011,-.034)[i]))
@@ -355,9 +375,9 @@ def bones():
     for s in [-1,1]:
         k=str(s)
         x=.1*s
-        controls['leg'+k]=((x,.905,0),(x,.49,0),'hips')
-        controls['shin'+k]=((x,.49,0),(x,.114,0),'leg'+k)
-        controls['foot'+k]=((x,.114,0),(x,.05,.155),'shin'+k)
+        controls['leg'+k]=((x,.905,0),(.118*s,.49,0),'hips')
+        controls['shin'+k]=((.118*s,.49,0),(.134*s,.114,0),'leg'+k)
+        controls['foot'+k]=((.134*s,.114,0),(.134*s,.05,.155),'shin'+k)
         x=.202*s
         controls['upper'+k]=((x,1.316,0),(x,1.012,0),'chest')
         controls['lower'+k]=((x,1.012,0),(x,.744,0),'upper'+k)
@@ -367,6 +387,30 @@ def bones():
 
 def blender_point(p):
     return (p[0],-p[2],p[1])
+
+def anatomy(rig):
+    """Store room-space contact dimensions on the editable armature.
+
+    Each sample is [fraction of link, radius in metres]. The sleeve and
+    lower arm taper separately. Hand pads are owned by the finger solver.
+    """
+    rig['contact_profiles']=json.dumps({
+        'upper':[[.19,.083],[.5,.076 if nia else .079],[.81,.059]],
+        'lower':[[.19,.059],[.5,.049],[.81,.038]],
+        'shoulder':.085, 'elbow':.057, 'wrist':.037,
+        'thigh':.093, 'knee':.081, 'shin':.075
+    },separators=(',',':'))
+    for s in (-1,1):
+        for bone,lo,hi in [('lower',-153,0),('shin',0,145)]:
+            joint=rig.pose.bones[bone+str(s)]
+            joint.rotation_mode='XYZ'
+            c=joint.constraints.new('LIMIT_ROTATION')
+            c.name='Flexion stop'
+            c.owner_space='LOCAL'
+            c.use_limit_x=c.use_limit_y=c.use_limit_z=True
+            c.min_x,c.max_x=radians(lo),radians(hi)
+            c.min_y=c.max_y=c.min_z=c.max_z=0
+
 def write_rig(name):
     skeleton=bpy.data.armatures.new(name+' · anatomy')
     rig=bpy.data.objects.new(name,skeleton)
@@ -380,8 +424,11 @@ def write_rig(name):
         b=skeleton.edit_bones.new(key)
         b.head=blender_point(start)
         b.tail=blender_point(end)
-        if parent:b.parent=skeleton.edit_bones[parent]
+        if parent:
+            b.parent=skeleton.edit_bones[parent]
+            b.use_connect=(b.head-b.parent.tail).length<.00001
     bpy.ops.object.mode_set(mode='OBJECT')
+    anatomy(rig)
     skeleton.display_type='STICK'
     rig.select_set(False)
     for key,(verts,indices) in pieces.items():
@@ -396,7 +443,17 @@ def write_rig(name):
         scene.collection.objects.link(obj)
         obj.parent=rig
         weight='chest' if key.startswith('shoulder') or key=='underlayer' else key
-        obj.vertex_groups.new(name=weight).add(list(range(len(verts))),1.,'REPLACE')
+        group=obj.vertex_groups.new(name=weight)
+        if key.startswith('shoulder'):
+            s=1 if key=='shoulder1' else -1
+            sleeve=obj.vertex_groups.new(name='upper'+str(s))
+            for i,(p,_) in enumerate(verts):
+                m=max(0,min(1,(s*p[0]-.16)/.14))
+                blend=.72*m*m*(3-2*m)
+                group.add([i],1-blend,'REPLACE')
+                sleeve.add([i],blend,'REPLACE')
+        else:
+            group.add(list(range(len(verts))),1.,'REPLACE')
         obj.modifiers.new('Anatomy','ARMATURE').object=rig
         if key.startswith(('digit.','hand','underlayer')):continue
         obj['runtime_link']=key
@@ -436,7 +493,7 @@ for nia in [False,True]:
         upper(s)
     write_rig(name)
 
-for area in bpy.context.screen.areas:
+for area in getattr(bpy.context.screen,'areas',()):
     if area.type=='VIEW_3D':
         area.spaces.active.shading.color_type='VERTEX'
         area.spaces.active.region_3d.view_location=(0,0,.96)

@@ -1,6 +1,7 @@
 import {supportCorrection} from './reflex.js';
 import {restHand} from './hands.js';
 import {sightFilter} from './sight.js';
+import {athletics,athleticAction} from './athletics.js';
 import * as THREE from 'three';
 const {clamp,degToRad:rad,radToDeg:deg}=THREE.MathUtils;
 const V=THREE.Vector3;
@@ -28,6 +29,7 @@ const poses={
   sit:[.05,-1.55,.01,.159], lie:[-Math.PI/2,-Math.PI/2,0,.225]
 };
 export function createBody({people,sims,objects,physical,kit,canStand,step,scene,clock,assist,lower,roof,section}){
+  const skills=athletics({objects,physical,step});
   const homes=people.map(a=>[a.pos.x,a.pos.z,a.angle,a.pitch]);
   const ray=new THREE.Raycaster(),dir=new V(),origin=new V(),proj=new V();
   const candidates=[...objects,...people],filter=sightFilter();
@@ -36,7 +38,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     a.pos.set(x,.016,z);
     Object.assign(a,{angle,pitch,neck:0,aim:0,tilt:pitch,stride:0,swing:0,footstep:0,distance:0,
       flex:null,posture:'stand',joints:[...poses.stand],block:null,foot:0,kick:null,sight:{},motion:null,
-      adjustment:null,path:null,velocity:0,seenAt:-1});
+      adjustment:null,path:null,velocity:0,seenAt:-1,challengeMove:null,flight:null});
   }
   people.forEach(home);
   function obstructed(a,angle,posture=a.posture,x=a.pos.x,z=a.pos.z){
@@ -75,16 +77,19 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     return true;
   }
   function halt(a){
+    const prior=a.challengeMove?.restore;
     neutralize(a);
     a.carry=null;a.flex=null;a.motor?.cancel();a.path=a.motion=a.kick=null;
     a.aim=a.neck;a.tilt=a.pitch;
     for(const side of ['left','right']){
+      if(a.hands[side]?.releaseMotion)finishRelease(a,side,false,'Release interrupted.');
       const s=a.arms[side].state;
       const old=a.hands[side],touch=a.sensation?.[side];
       const held=old&&touch?.holding&&touch.grip;
       a.hands[side]={...s,fingers:[...(held?old:s).fingers],
         ...(held?{opening:old.opening,releasing:old.releasing}:{})};
     }
+    if(prior)skills.cancel(a);
   }
   function relax(a){
     neutralize(a);
@@ -94,7 +99,44 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
       if(!hand.grip&&!hand.holding)a.hands[side]=restHand(side==='left'?1:-1);
     }
   }
+  function finishRelease(a,side,ok,text){
+    const target=a.hands[side];
+    delete target.releaseMotion;
+    a.brain?.event?.(text);
+    a.brain?.outcome?.(text,ok,'hand',ok?'released':'still-held');
+  }
+  function releaseStep(a,side,dt){
+    const target=a.hands[side],r=target.releaseMotion;
+    if(!r)return;
+    r.age+=dt;
+    const arm=a.arms[side].state,s=a.sensation[side];
+    const spread=arm.fingers.every(f=>f<.025);
+    const contact=s.holding||s.touching?.includes(r.item);
+    r.clear=spread&&!contact?r.clear+dt:0;
+    if(r.clear>=.1)return finishRelease(a,side,true,'Released '+r.item+' from '+side+' hand.');
+    if(r.age>1.65)return finishRelease(a,side,false,'Still in contact with '+r.item+'.');
+    if(!spread||!contact&&r.withdraw===undefined)return;
+    // An open hand can still cradle the load. Turn palm down and slide out
+    // from under it, leaving the object to the normal contact solver.
+    if(r.withdraw===undefined){
+      r.withdraw=0;
+      for(const key of ['x','y','z','pitch','yaw','roll'])r[key]=arm[key];
+    }
+    const sign=side==='left'?1:-1;
+    const u=THREE.MathUtils.smoothstep(r.withdraw+=dt,0,.46);
+    target.x=r.x+sign*.067*u;
+    target.y=r.y-.15*u;
+    target.z=r.z-.132*u;
+    target.pitch=r.pitch+(.72-r.pitch)*u;
+    target.yaw=r.yaw+(sign*.19-r.yaw)*u;
+    target.roll=r.roll+wrap(sign*1.27-r.roll)*u;
+  }
   function act(a,c){
+    if(athleticAction(c.type)){
+      halt(a);sense(a);
+      return skills.start(a,c.type);
+    }
+    if(a.challengeMove&&!['wait','look'].includes(c.type))halt(a);
     if(c.type!=='wait'&&c.type!=='look')a.carry=null;
     if(c.type==='hands'){
       act(a,{...c.left,type:'hand',side:'left'});
@@ -167,6 +209,11 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     if(c.type==='hand'){
       a.manualActiveUntil=performance.now()+1000;
       physical.control(a,c,true);
+      if(c.releaseIntent===true&&c.fingers?.length===5&&c.fingers.every(v=>v===0)){
+        const item=a.sensation[side].holding;
+        if(!item)return finishRelease(a,side,false,'No load sensed in '+side+' hand.');
+        a.hands[side].releaseMotion={item,age:0,clear:0};
+      }
     }
     if(c.type==='stroke')a.path={side,points:c.points.map(p=>[...p]),time:0};
   }
@@ -176,6 +223,8 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     a.neck=approach(a.neck,a.aim,dt*3);
     a.pitch=approach(a.pitch,a.tilt,dt*2.5);
     if(a.block&&clock()-a.block.at>3)a.block=null;
+    for(const side of ['left','right'])if(a.hands[side].releaseMotion)releaseStep(a,side,dt);
+    if(skills.advance(a,dt))return;
     if(m&&m.turn!==undefined){
       // Limit wrist acceleration through a loaded turn, just as the
       // carrying controller does when steering towards a partner.
@@ -246,11 +295,12 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
         a.bones['foot'+i].rotation.x+=solePitch(v.hip,v.knee,v.ankle)-v.hip-v.knee;
       }
     }
+    skills.pose(a);
     physical.pose(a,dt);
     a.root.updateMatrixWorld(true);
     let support;
     const balance=clamp(a.profile?.balanceAssist??1,0,1);
-    if(balance&&!a.human&&!a.kick&&!a.flex&&a.posture==='stand'&&a.swing>.05){
+    if(balance&&!a.human&&!a.kick&&!a.flex&&!a.challengeMove&&a.posture==='stand'&&a.swing>.05){
       support=supportCorrection(soleGaps(a));
       if(support){
         const foot=a.bones['foot'+support.i];
@@ -279,6 +329,13 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
       else if(!o.movable)p.y=o.y||o.mesh?.position.y||.6;
       return {id:o.key||o.name,p,group:o.group||o.person};
     });
+    const rails=targets.find(o=>o.id==='bars');
+    if(rails){
+      const span=candidates.find(o=>o.key==='bars').halfSpan;
+      const center=rails.p;
+      rails.center=center;rails.p=center.clone();rails.p.x+=span;
+      targets.push({...rails,p:center.clone().add(new V(-span,0,0))});
+    }
     // Look for an exposed shoulder or torso when a head is hidden.
     for(const o of targets.slice()){
       if(!['Leo','Nia','You'].includes(o.id))continue;
@@ -368,6 +425,27 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
         entry.handGap=round(Math.max(0,Math.hypot(Math.abs(local[0])-.215,local[1]-1.32,local[2])-.62));
         entry.eyes+=sign===1?'L':'R';
       }
+      // A visible object beside a visible hand is a cue to look again.
+      // Do not read another resident's grip, pressure or private inventory.
+      for(const id of ['pen','apple','spray','eraser','ball']){
+        const item=seen[id];
+        if(!item?.depth||item.nearHand||!item.eyes.includes(sign===1?'L':'R'))continue;
+        for(const peer of sims){
+          if(peer===a||!seen[peer.name])continue;
+          for(const side of ['right','left']){
+            const hand=peer.arms[side].hand,p=hand.getWorldPosition(new V());
+            if(p.distanceToSquared(item.depth)>.16**2)continue;
+            proj.copy(p).project(a.eye);
+            if(Math.abs(proj.x)>1||Math.abs(proj.y)>1||Math.abs(proj.z)>1)continue;
+            const distance=dir.subVectors(p,origin).length();
+            if(distance>range)continue;
+            ray.set(origin,dir.normalize());ray.near=.008;ray.far=distance+.03;
+            let node=first(p)?.object;
+            while(node&&node!==hand)node=node.parent;
+            if(node===hand)item.nearHand=peer.name;
+          }
+        }
+      }
     }
     a.eye.position.x=0;a.eye.updateWorldMatrix(true,false);
     a.sight=seen;a.seenAt=clock();
@@ -388,15 +466,21 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     const point=new V();
     return [1,-1].map(i=>{
       const foot=a.bones['foot'+i];
-      const sole=z=>point.set(.034*i,-.114,z).applyMatrix4(foot.matrixWorld).y-.016;
+      const sole=z=>{
+        point.set(foot.userData.soleX??.034*i,-.114,z).applyMatrix4(foot.matrixWorld);
+        return point.y-skills.floor(point);
+      };
       return {i,heel:sole(-.102),toe:sole(.19)};
     });
   }
   function floorSupport(a){
-    const clearance={},point=new V(),floor=.016;
+    const clearance={},point=new V();
     for(const {i,toe,heel} of soleGaps(a))
       clearance[i===1?'left':'right']=Math.round(1000*Math.min(heel,toe));
-    const low=(y,z)=>Math.round(1000*(point.set(0,y,z).applyMatrix4(a.person.matrixWorld).y-floor));
+    const low=(y,z)=>{
+      point.set(0,y,z).applyMatrix4(a.person.matrixWorld);
+      return Math.round(1000*(point.y-skills.floor(point)));
+    };
     clearance.seat=low(.779,-.005);
     clearance.back=low(1.22,-.142);
     const contacts=Object.entries(clearance).filter(([k,mm])=>mm<=(k==='seat'?36:k==='back'?85:12)).map(([part])=>part);
@@ -407,12 +491,12 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     const dist=a.head.getWorldPosition(new V()).distanceTo(apple.pos);
     const smellRange=clamp(a.profile?.smellRange??1.8,0,4);
     const support=floorSupport(a);
-    const out={...physical.state(a),visible:a.sight,posture:a.posture,
+    const out={...physical.state(a),visible:a.sight,posture:a.posture,movementSkill:skills.senses(a),
       floorGapMm:support.clearance,
       jointsDeg:{spine:Math.round(deg(a.joints[0])),hip:Math.round(deg(a.joints[1])),knee:Math.round(deg(a.joints[2]))},
       pitch:Math.round(deg(a.pitch)),headRight:Math.round(-deg(a.neck)),incline:Math.round(deg(a.joints[0])),
       moving:round(a.velocity),motion:a.motion?'active':a.kick?'leg swinging':a.path?'moving hand':'still',
-      support:support.contacts.join(' + ')||'between contacts',
+      support:a.challengeMove?.supportN?'parallel bars':support.contacts.join(' + ')||'between contacts',
       blocked:a.block?.limb||null,stepBeforeBlock:a.block?.travelled,smell:dist<smellRange?'fruit '+round(1-dist/smellRange):'none'};
     if(assist()){
       out.proximity=[];

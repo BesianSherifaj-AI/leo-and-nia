@@ -44,7 +44,7 @@ with sync_playwright() as pw:
             else:assert r['status']=='No secure floor grip' and r['drops']==1 and r['misses']==5 and not r['lifts']
         else:
             assert r["marks"]==0 and r["contact"]==0
-            if fault=='untrained':assert r['status']=='No verified grip'
+            if fault=='untrained':assert r['status']=='No verified grip yet. Use direct hand control or verify a grip first.'
             if fault=='hide pen':assert r['seen']==0
             if fault=='blank board':assert r['status']=='No blue ink found'
     browser.close()

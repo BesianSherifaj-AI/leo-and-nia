@@ -7,22 +7,23 @@ import { createBody } from './body.js';
 import {profile,perceived} from './profiles.js';
 import {syncRoles} from './roleMemory.js';
 import {createEvolution} from './evolution.js';
+import {applyPractice,rollbackPractice} from './athletics.js';
 
 const channels=['left','right'];
 const copy=v=>structuredClone(v);
 import {fixture} from './fixtures.js';
-const fields=['angle','pitch','neck','stride','swing','posture','joints','adjustment','kick','distance','velocity','motion','aim','tilt','block','path'];
+const fields=['angle','pitch','neck','stride','swing','posture','joints','adjustment','kick','distance','velocity','motion','aim','tilt','block','path','challengeMove','flight','practice'];
 export function runtime(env){
   const {people,sims,player,physical,step,scene,capture,release,station}=env;
   const key=window.__SIM_ENGINE;
-  const solo=!!key&&window.__SIM_SOLO==='Leo';
-  const residents=solo?sims.slice(0,1):sims;
+  const solo=key&&window.__SIM_SOLO||null;
+  const residents=solo?sims.filter(a=>a.name===solo):sims;
   let loadedFixture=null;
   function isolate(){
     if(!solo)return;
-    const peer=sims[1];
+    const peer=sims.find(a=>a.name!==solo);
     peer.pos.set(100,.016,100);peer.person.visible=false;
-    peer.brain.suspend();body.pose(peer,0);rate=1;
+    peer.brain.suspend();body.pose(peer,0);
   }
   let now=0,session=0,rate=1,assist=false,ws,playing=false,save=true,ink=-1,scan=0;
   let actual=0,log=[],serial=0,localAt=-1,sendAt=0,dirty=false,started=performance.now();
@@ -66,6 +67,7 @@ export function runtime(env){
       a.evolution?.choice(c);
       if(c.type==='wait'||c.type==='look')return body.act(a,c);
       station.cancel(a);
+      if(a.challengeMove||channels.some(side=>a.hands?.[side]?.releaseMotion))body.halt(a);
       if(['offer','accept','decline'].includes(c.type)){
         if(challenge){
           a.brain.outcome('Busy · finish the active task first.',false,c.type);
@@ -88,7 +90,7 @@ export function runtime(env){
       if(c.type==='draw_circle'||c.type==='erase_ink')
         return a.study.start(null,null,c.type,challenge?.name===a.name&&challenge.skill===c.type);
       if(c.type==='pickup')return a.study.start(c.target);
-      if(c.type==='approach')return a.nav.start(c.target);
+      if(c.type==='approach')return a.nav.start(c.target,c.forConversation);
       if(c.type==='press_button')return station.press(a,c.side,body);
       return body.act(a,c);
     },capture,paused:false,connected:false,
@@ -126,11 +128,12 @@ export function runtime(env){
       a.speakingUntil=now+Math.min(4,.09*text.length);
       if(distance(a,player)<=hearingRange)say(a.name,text);
       const other=sims.find(b=>b!==a);
-      other.brain.listen(a,text,false,react,false,idle);
+      if(!solo)other.brain.listen(a,text,false,react,false,idle);
     },
     async request(path,data,signal){
       const res=await fetch(path,{method:'POST',body:JSON.stringify(data),signal,
         headers:{'Content-Type':'application/json','X-Engine':key}});
+      if(res.status===202)throw Error('Resident is busy');
       if(!res.ok)throw Error((await res.json().catch(()=>null))?.error||'Model offline');
       return res.json();
     },
@@ -170,10 +173,10 @@ export function runtime(env){
     apply:models=>useProfile(a,profile({...a.profile,...models}))
   });
   function snapshot(full){
-    const payload={type:full?'full':'frame',roleVersion:1,solo:solo?'Leo':null,loadedFixture,session,now,challenge,exchange:exchange.status(),paused:world.paused,rate,actual,assist,serial,
+    const payload={type:full?'full':'frame',roleVersion:1,solo,loadedFixture,session,now,challenge,exchange:exchange.status(),paused:world.paused,rate,actual,assist,serial,
       log:full?log:log.slice(-5),physics:physical.snapshot(full||ink!==physical.inkVersion),station:station.state(),
       people:people.map(a=>{
-        const state={owner:a.name,x:a.pos.x,z:a.pos.z,hands:physical.state(a)};
+        const state={owner:a.name,x:a.pos.x,y:a.pos.y,z:a.pos.z,hands:physical.state(a)};
         for(const k of fields)state[k]=a[k];
         if(full)state.target=a.hands;
         if(!a.human){
@@ -209,12 +212,16 @@ export function runtime(env){
     station.restore(f.station);
     people.forEach((a,i)=>{
       const s=roster[i];
-      if(f.solo&&a.name==='Nia')a.person.visible=false;
+      if(f.solo&&!a.human&&a.name!==f.solo)a.person.visible=false;
       if(!key&&a.human&&localAt>0&&performance.now()-localAt<120)return;
-      a.pos.set(s.x,.016,s.z);
+      a.pos.set(s.x,s.y??.016,s.z);
       for(const k of fields)a[k]=s[k];
       a.hands={};
       for(const side of channels)a.hands[side]=copy(s.hands[side]);
+      if(key&&a.challengeMove?.type==='grip_bars')for(const side of channels){
+        a.sensation[side].onRail=!!s.hands[side].onRail;
+        a.sensation[side].underRail=!!s.hands[side].underRail;
+      }
       body.pose(a,0);
       if(key)a.hands=s.target;
       if(a.human)return;
@@ -224,7 +231,7 @@ export function runtime(env){
         a.profile=profile({...a.profile,thinking:alias,vision:alias});a.revision++;
       }
       if(key){
-        a.nav.restore(s.navigation);a.task=a.nav.active;
+        a.nav.restore(s.navigation);a.task=!!(a.nav.active||a.challengeMove||a.flight);
         a.motor.load(s.skill);a.study.restore(s.study);a.brain.restore(s.brain);a.lastEye=s.image||null;
         a.footstep=a.distance;a.lastVersion=a.motor.status().version;
         a.evolution.restore(s.evolution);
@@ -260,7 +267,8 @@ export function runtime(env){
     if(all){now=0;rate=1;assist=false;measuredTime=0;measuredAt=performance.now();}
     for(const a of sims){
       a.nav.end('Reset');a.study.reset();a.brain.cancelInvitation();a.brain.cancel();a.motor.interrupt();body.halt(a);a.task=false;a.reaching=false;a.manualActiveUntil=0;a.reportAt=0;a.feedback=undefined;
-      if(all||scope==='skills')a.motor.reset();
+      if(all||scope==='skills'){a.motor.reset();a.practice=null;}
+      if(all||scope==='room'){a.challengeMove=null;a.flight=null;}
       a.evolution.reset(scope);
       if(all||scope==='minds')a.brain.reset();
       else a.brain.clearObjectives();
@@ -271,7 +279,7 @@ export function runtime(env){
     if(all||scope==='room'){
       physical.reset();station.restore();people.forEach(body.home);
       for(const item of env.objects){item.prevY=null;item.fall=0;item.noiseAt=0;}
-      loadedFixture=solo&&c.fixture&&fixture(env,c.fixture,c.variation)?[c.fixture,c.variation]:null;
+      loadedFixture=solo&&c.fixture&&fixture(env,c.fixture,c.variation,solo)?[c.fixture,c.variation]:null;
       isolate();
       people.forEach(a=>body.pose(a,0));scan=0;
     }
@@ -296,16 +304,32 @@ export function runtime(env){
           world.notice('Handoff interrupted by engine restart.');
         }
       }
-      if(solo&&!c.state)sims[0].motor.load(window.__SIM_SKILL);
-      if(!solo&&!c.state&&window.__SIM_GRIPS)for(const a of sims){
+      if(!c.state&&window.__SIM_GRIPS)for(const a of residents){
         const skill=window.__SIM_GRIPS.find(g=>g.owner===a.name);
         if(!a.motor.load(skill))world.notice(a.name+' · No compatible grip policy');
       }
       isolate();
+      // A new room may start with reviewed settings. Restored saves always
+      // keep their own practice, including an intentional rollback.
+      if(!c.state)for(const a of residents){
+        const report=window.__SIM_MOVEMENT?.[a.name];
+        if(report){
+          const result=applyPractice(a,report);
+          if(!result.ok)world.notice(a.name+' · Movement settings unchanged · '+result.reason);
+        }
+      }
       playing=true;save=true;started=performance.now();
       measuredAt=started;measuredTime=now;return;
     }
     if(!playing)return;
+    if(c.type==='rollbackMovement'||c.type==='applyMovement'){
+      const a=residents.find(person=>person.name===c.name);
+      if(!a)return;
+      const revert=c.type==='rollbackMovement';
+      const review=revert?rollbackPractice(a):applyPractice(a,window.__SIM_MOVEMENT?.[a.name]);
+      world.notice(a.name+' · '+(review.ok?(revert?'Prior movement restored':'Verified movement applied'):review.reason));
+      save=true;return;
+    }
     if(c.type==='candidate'){
       sims.find(a=>a.name===c.name)?.evolution?.review(c.report);save=true;return;
     }
@@ -331,7 +355,7 @@ export function runtime(env){
     if(c.type==='audience'){watching=c.value;return;}
     if(c.type==='join'){watching=true;save=true;return;}
     if(c.type==='saveError'){if(log.at(-1)?.text!=='Save failed')world.notice('Save failed');return;}
-    if(solo&&(['practice','challenge','inviteOffer','speed'].includes(c.type)||c.to==='Nia'))return;
+    if(solo&&(['challenge','inviteOffer'].includes(c.type)||(c.to&&c.to!==solo)))return;
     if(c.type==='reset'){
       if(solo&&c.fresh&&c.scope==='room')reset('minds');
       return reset(c.scope,c);
@@ -447,11 +471,12 @@ export function runtime(env){
       if(a.reaching&&!active){
         const result=a.motor.status().last;
         a.brain.event('Reach ended · '+result);
-        a.brain.outcome(result,result==='Grip sensed','reach');
+        a.brain.outcome(result,result==='Grip sensed'||result==='Target touched','reach');
       }
       if(a.lastVersion!==a.motor.status().version){a.lastVersion=a.motor.status().version;save=true;}
       a.reaching=active;
-      a.task=!!(a.nav.active||exchange.busy(a)||a.study.active||a.motion||a.path||a.kick||active||performance.now()<a.manualActiveUntil);
+      a.task=!!(a.challengeMove||a.flight||a.nav.active||exchange.busy(a)||a.study.active||a.motion||a.path||a.kick||active||
+        channels.some(side=>a.hands?.[side]?.releaseMotion)||performance.now()<a.manualActiveUntil);
     }
   }
   let accumulator=0;
@@ -477,7 +502,12 @@ export function runtime(env){
         }
         scan=now+.14;
       }
-      if(sync==='ready')for(const a of residents)a.brain.tick();
+      if(sync==='ready')for(const a of residents){
+        a.brain.tick();
+        if(a.brain.experienceRevision!==a.lastExperience){
+          a.lastExperience=a.brain.experienceRevision; save=true;
+        }
+      }
     }
     if(at-measuredAt>=1500){
       actual=Math.round((now-measuredTime)*100000/(at-measuredAt))/100;
