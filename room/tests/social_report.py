@@ -122,7 +122,7 @@ def main(args):
     groups=[before,small,final]
     names=['Measure','Original 2B','Revised 2B',args.model]
     free_details=[]
-    for group,version,title in zip(groups,(args.control,args.revised,args.version),names[1:]):
+    for group,version,title in zip(groups,(args.control,args.small_free or args.revised,args.version),names[1:]):
         group['free'],log=observe(root,version)
         free_details.append(panel('Unprompted activity · '+title,log))
     free_rows=[[title,*[g['free'][key] for g in groups]] for title,key in
@@ -215,6 +215,7 @@ if __name__=='__main__':
     p.add_argument('--small-hand',default='default')
     p.add_argument('--small-dialog',default='dialogDefault')
     p.add_argument('--small-speed',default='speedDefault')
+    p.add_argument('--small-free')
     p.add_argument('--model',required=True)
     p.add_argument('--note',required=True)
     p.add_argument('--hand',default='final')

@@ -141,16 +141,23 @@ def conversation(frame, limit, *, adviser=False):
     if frame.get('channel')=='room':
         others=[s for s in frame.get('recentSpeech',[]) if 's ago Player: ' not in s]
         if others:lines.append('Recent speech in the room, oldest first: '+' / '.join(others[-3:]))
-    if frame.get('recalledTurn') and frame.get('focus') in ('conversation','preference'):
-        lines.append('Earlier exchange with this speaker (your words can be mistaken): '+dump(frame['recalledTurn']))
+    # Source classification is advisory. A social turn can depend on a
+    # previous answer too. Keep the retrieved quote near the question and
+    # separate it from current sensor readings and player instructions.
+    related=[]
+    if frame.get('recalledTurn') and frame.get('focus') in ('conversation','preference','social'):
+        turn=frame['recalledTurn']
+        related=['Related past exchange (history only):',
+                 'They asked: '+dump(turn['heard']),'You replied: '+dump(turn['said'])]
     end=['Latest message: '+current_text]
     if not adviser and not update_scene(frame) and frame.get('focus')=='conversation' and (frame.get('suggestions') or {}).get('decision'):
         end.append('Unverified draft which can be mistaken: '+str(frame['suggestions']['decision'])[:130])
     def render():
         earlier=['Earlier messages from the speaker, oldest first:',*thread,''] if thread else []
-        return '\n'.join(lines+earlier+end)
+        return '\n'.join(lines+earlier+related+end)
     while size(render())>limit and lines:lines.pop()
     while size(render())>limit and thread:thread.pop(0)
+    if size(render())>limit:related.clear()
     return render()
 
 def check_budget(payload):

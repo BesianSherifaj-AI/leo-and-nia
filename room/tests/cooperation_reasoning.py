@@ -177,6 +177,8 @@ assert 'My last answer' not in parallel.conversation(dict(frame,channel='room',l
 assert 'outdated guess' not in parallel.conversation(frame,1000)
 turn=dict(heard='Your pick?',said='Tangerine')
 assert 'Tangerine' in parallel.conversation(dict(frame,recalledTurn=turn),1000)
+social=parallel.conversation(dict(frame,focus='social',recalledTurn=turn),1000)
+assert social.index('It was outside.')<social.index('Tangerine')<social.index('Latest message')
 assert 'Tangerine' not in parallel.conversation(dict(frame,recalledTurn=turn,focus='senses'),1000)
 assert 'Tangerine' not in parallel.conversation(dict(frame,recalledTurn=turn),50)
 schema=ai._obj(action=ai._enum('wait'),see={'type':'string'},goal={'type':'string'},reply={'type':'string'})
