@@ -34,12 +34,17 @@ async def dialogue(ws, room, report):
     x = await frame(ws)
     if x.get('solo'):
         raise ValueError('Pair required')
+    # Reset recollections and scenery separately. "all" also erases learned
+    # grip skills, making the intended pickup and release trials impossible.
     old = x['session']
+    await ws.send_json(dict(type='pause', value=True))
+    await ws.send_json(dict(type='reset', scope='minds'))
+    await ws.send_json(dict(type='reset', scope='room'))
     await ws.send_json(dict(type='pause', value=False))
-    await ws.send_json(dict(type='reset', scope='all'))
     async with asyncio.timeout(12):
-        while x['session'] <= old or x['type'] != 'full':
+        while x['session'] < old+2 or x['type'] != 'full':
             x = await frame(ws)
+    report['reset']=['minds','room']
     items = dict(zip(NAMES, ('pen', 'apple') if room % 2 == 0 else ('apple', 'pen')))
     report.update(session=x['session'], items=items, stages={})
     errors = set()

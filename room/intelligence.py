@@ -710,6 +710,8 @@ def _context(state, senses, visible, choices):
         context["newSpeech"] = _text(state.get("message",""),700)
         if isinstance(state.get("thread"),list):
             context["thread"]=[_text(t,240) for t in state["thread"][-4:]]
+        if state.get("lastSpoken"):
+            context["lastSpoken"]=_text(state["lastSpoken"],180)
     if state.get("agencyVersion")==1 and (mode!="self" or senses.get("sensedOffer") or senses.get("coordination")):
         # Keep a short conversational thread when old visual and motor detail
         # is trimmed. Only use speech from the caller's existing memory lane.
@@ -893,7 +895,7 @@ def think(state):
                 if focus=='preference':
                     system+=' Answer from your own perspective. You may express a personal preference in a few words.'
                 if listeners:
-                    system+=f' Address Player to answer the human. To contact {peer}, choose {peer} in address and say the message directly to them. A report of what someone said is different from asking them a new question.'
+                    system+=f' The listener in address gets the turn to reply. Choose Player to answer a human, or {peer} to talk directly to {peer}.'
                     if focus=='social':
                         system+=' Identify the intended recipient of the message, who may differ from the speaker.'
                 if mode=='peer':

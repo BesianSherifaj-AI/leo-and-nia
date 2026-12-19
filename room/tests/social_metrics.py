@@ -1,5 +1,6 @@
 """Summarize raw measurements without reading or changing a live room."""
 import json, re, argparse
+from statistics import median
 from pathlib import Path
 from collections import Counter
 
@@ -20,6 +21,7 @@ def language(root,*runs):
     answers=[a for x in rows for a in x['answers']]
     selected=[a for a in answers if a['correct']]
     exact=[a for a in selected if re.findall(r'\w+',a['reply'].lower())==[a['expected']]]
+    seconds=[a['seconds'] for a in answers if a.get('reply') and 'seconds' in a]
     dialogue=[]
     for x in rows:
         prompt=next((e for e in x['public'] if e['name']==x['speaker'] and e['mode']=='room'
@@ -28,11 +30,13 @@ def language(root,*runs):
                     and e['direct'] and prompt and e['heard']==prompt['text']
                     and e['seconds']>=prompt['seconds']),None)
         dialogue.append(dict(room=x['room'],prompt=x['prompt'],speaker=x['speaker'],listener=x['listener'],
-                             said=prompt['text'] if prompt else '',answer=reply['text'] if reply else ''))
+                             said=prompt['text'] if prompt else '',answer=reply['text'] if reply else '',
+                             latency=round(reply['seconds']-prompt['seconds'],2) if reply else None))
     return dict(total=len(answers),target=len(selected),exact=len(exact),answered=sum(bool(a.get('reply')) for a in answers),
                 byResident=Counter(a['name'] for a in selected),byKind=Counter(a['kind'] for a in selected),
                 exactByKind=Counter(a['kind'] for a in exact),paired=sum(bool(d['answer']) for d in dialogue),
-                dialogue=dialogue)
+                medianReplySeconds=median(seconds) if seconds else None,
+                exactByResident=Counter(a['name'] for a in exact),dialogue=dialogue)
 
 def transfers(root,run):
     results=[]

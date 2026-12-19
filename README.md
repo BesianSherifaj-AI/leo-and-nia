@@ -125,7 +125,7 @@ Compare verified completions per minute, median decision time, expired responses
 
 ### Conversations and voluntary cooperation
 
-The player can still give physical instructions. During a question the resident can keep moving. Each resident assembles a short history by speaker and channel, distinguishes current observations from reported events, and can update a temporary account of a story before speaking. That account cannot change a held object or issue a movement. Nearby residents can address each other, hear a reply while busy and choose a follow-up. Private exchanges stay in their own lane.
+The player can still give physical instructions. During a question the resident can keep moving. Each resident assembles a short history by speaker and channel, remembers their own recent words and can update a temporary account of a story before speaking. That account cannot change a held object or issue a movement. Nearby residents can address each other, hear a reply while busy and choose a follow-up. Private exchanges stay in their own lane.
 
 An offer has an ID and expires. The receiving resident can accept, decline or wait. Each side sees progress and can withdraw. A stale decision cannot accept a replacement offer. A verbal claim of success cannot transfer a physical object. The existing movement constraints and grip checks remain in force. The test prompts and expected answers live under `room/tests`.
 
@@ -138,13 +138,15 @@ For the optional split configuration, keep six gateways and six independent pair
 Run the following suites one at a time against **six disposable pairs**. Each command drives all six rooms in parallel. The language, relay and inventory tests clear the residents' memories. Use a new output folder for each run.
 
 ```bash
-python -B room/tests/cloud_reasoning.py results/logicC10 --seed 728
-python -B room/tests/cloud_reasoning.py results/holdoutC10 --seed 9317
-python -B room/tests/cloud_reasoning.py results/novelC10 --generalize --seed 3905
-python -B room/tests/cloud_relay.py results/relayC10
-python -B room/tests/cloud_relay.py results/choiceC10 --choose
-python -B room/tests/cloud_dialogue.py 6 results/dialogFinal
-python -B room/tests/social_metrics.py language logicC10 holdoutC10 novelC10
+python -B room/tests/cloud_reasoning.py results/logicC11 --seed 728
+python -B room/tests/cloud_reasoning.py results/holdoutC11 --seed 9317
+python -B room/tests/cloud_reasoning.py results/novelC11 --generalize --seed 3905
+python -B room/tests/cloud_relay.py results/relayC11
+python -B room/tests/cloud_relay.py results/choiceC11 --choose
+python -B room/tests/cloud_continuity.py results/continuityC11 --seed 21143
+# Use new disposable pairs with the initial hand skills for the next command.
+python -B room/tests/cloud_dialogue.py 6 results/dialogFresh
+python -B room/tests/social_metrics.py language logicC11 holdoutC11 novelC11
 ```
 
 The first relay test asks the speaker to pass on a meeting place. In the second, the speaker chooses it. A successful exchange needs a recorded statement, an audible memory and a matching answer. The language tests score the requested word alone and also count answers containing that word with no other candidate. A response to a peer is measured separately from its relevance. Inspect the saved transcripts. The handoff tests use `cloud_observe.py` with fresh pairs and four trials per pair, retaining personal memory between attempts.

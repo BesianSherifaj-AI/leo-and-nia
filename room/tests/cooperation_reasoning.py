@@ -161,6 +161,8 @@ frame=dict(channel='private',current={'left':{},'right':{}},focus='conversation'
            priority={'conversation':True},thread=['It was outside.'],newSpeech='And now?',
            suggestions={'decision':'outdated guess'})
 assert parallel.update_scene(frame)
+assert 'My last answer' in parallel.conversation(dict(frame,lastSpoken='My last answer'),1000)
+assert 'My last answer' not in parallel.conversation(dict(frame,channel='room',lastSpoken='My last answer'),1000)
 assert 'outdated guess' not in parallel.conversation(frame,1000)
 schema=ai._obj(action=ai._enum('wait'),see={'type':'string'},goal={'type':'string'},reply={'type':'string'})
 def predict(extra):

@@ -416,6 +416,8 @@ export function createMind(a, other, world) {
         request.thread=history.filter(e=>e.kind==='chat'&&!e.overheard&&e.secret===hidden&&
           e.from===incoming.from&&at-e.at<=150&&!queued.get(e.at)?.has(e.text))
           .slice(-4).map(e=>e.text.slice(0,240));
+        const ownLine=history.findLast(e=>e.kind==='chat'&&e.secret===hidden&&e.from===a.name&&at-e.at<=150);
+        if(ownLine)request.lastSpoken=ownLine.text.slice(0,180);
       }
       if(free)request.experience=summary;
       request.private=hidden;
@@ -575,7 +577,9 @@ export function createMind(a, other, world) {
       const norm=t=>t.toLowerCase().replace(/[^\p{L}\d]+/gu,' ').trim();
       const echo=!incoming?.human && reply && history.slice(-50).some(e=>e.kind==='chat'&&now()-e.at<60&&norm(e.text)===norm(reply));
       const clean=reply&&!/[{}\[\]]|^(?:Leo|Nia|You|Player|assistant|system)\s*:/i.test(reply);
-      if(clean && !echo && (incoming || now()>=quietUntil)) {
+      // A fresh utterance can arrive while an idle decision is decoding.
+      // Don't speak over it with an earlier observation.
+      if(clean && !echo && (incoming || (!inbox.length&&now()>=quietUntil))) {
         const e=record('chat',reply,a.name,hidden);
         if(idle&&!incoming?.human)e.idle=true;
         quietUntil=now()+12;

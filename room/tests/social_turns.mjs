@@ -45,6 +45,9 @@ for(const [name,partner] of [['Leo','Nia'],['Nia','Leo']]){
   t+=3;mind.listen(player,'Private word?',true);mind.tick();
   await answer({type:'wait'},{reply:'Private answer',address:partner});
   assert(heard.at(-1).hidden&&!heard.at(-1).react);
+  t+=3;mind.listen(player,'What did you reply?',true);mind.tick();
+  assert.equal(calls.at(-1).body.lastSpoken,'Private answer');
+  await answer({type:'wait'});
   t+=3;mind.listen(player,'Ask your friend');mind.tick();
   assert(!JSON.stringify(calls.at(-1).body).includes('Private answer'));
   await answer({type:'wait'},{reply:'What do you think?',address:partner});
@@ -53,6 +56,15 @@ for(const [name,partner] of [['Leo','Nia'],['Nia','Leo']]){
   await answer({type:'wait'},{reply:'Which one?'});
   assert.equal(heard.at(-1).depth,3);
   assert(!heard.at(-1).react);
+  t+=6;mind.tick();
+  assert.equal(calls.at(-1).body.mode,'self');
+  const count=heard.length;
+  mind.listen(peer,'A moment please.',false,true);
+  await answer({type:'wait'},{reply:'Interrupted observation.'});
+  assert.equal(heard.length,count);
+  t+=1;mind.tick();
+  assert.equal(calls.at(-1).body.message,'A moment please.');
+  await answer({type:'wait'});
   t+=3;mind.listen(peer,'The window faces north.',false,true);mind.tick();
   t+=1;mind.listen(player,'What did you just hear?');mind.tick();
   const interrupted=calls.at(-1).body;
