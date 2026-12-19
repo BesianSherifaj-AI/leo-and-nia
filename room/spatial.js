@@ -36,9 +36,9 @@ export function createMap(a,now,signal){
     }
     lanes[lane].set(id,e);
   }
-  function survey(visible,clear,hidden){
+  function survey(visible,clear,hidden,handling=false){
     const lane=+hidden,at=now(),current=new Set();
-    const scanning=!!(a.motion||a.study?.active||a.nav?.active||a.reaching);
+    const scanning=!!(a.motion||a.study?.active||a.nav?.active||a.reaching||handling);
     for(const [id,o] of Object.entries(visible)){
       if(!o.eyes||!valid(id))continue;
       const p=o.depth?.toArray?.()||o.depth;

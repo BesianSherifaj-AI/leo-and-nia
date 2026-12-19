@@ -140,7 +140,8 @@ export function raisedApple({physical,scene,canStand},body,a,initial){
 }
 
 export function createExchange({physical,sims,scene,canStand,objects},body,world){
-  let r=null,last=null;
+  let r=null,last=null,serial=0;
+  const offerWindow=22;
   const penTransfer=createPenTransfer({physical,scene,canStand,body,approach,rotate,attend,bearing,local,finish});
   const obstacles=objects.filter(o=>!o.fixture&&!o.movable&&o.key!=='stand');
   function roomForLoad(a,x,z,yaw){
@@ -164,7 +165,12 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
   const busy=a=>!!r&&(a===r.giver||a===r.receiver&&r.consent);
   const status=()=>r?r.info:last;
   const sensedOffer=a=>r?.ordinary&&r.receiver===a&&!r.consent?
-    {from:r.giver.name,item:r.info.item}:undefined;
+    {from:r.giver.name,item:r.info.item,id:r.id,secondsLeft:Math.max(0,Math.ceil(offerWindow-(world.clock()-r.start)))}:undefined;
+  const coordination=a=>r?.ordinary&&busy(a)?{
+    role:a===r.giver?'giver':'receiver',partner:(a===r.giver?r.receiver:r.giver).name,
+    item:r.info.item,phase:r.consent?'accepted':'offered',progress:r.info.status,
+    seconds:Math.floor(world.clock()-r.start),shared:!!a.sensation?.right?.shared
+  }:undefined;
   function finish(reason,ok=false,code=ok?'completed':'failed'){
     if(!r)return;
     const {giver:a,receiver:b,info}=r;
@@ -191,7 +197,7 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
     }
     world.notice(reason);r=null;
   }
-  function ordinary(a,{type,target,item,askWhileMoving=false}){
+  function ordinary(a,{type,target,item,askWhileMoving=false,offerId}){
     function reject(reason,code='failed'){
       if(!r&&type==='offer')last={mode:'ordinary',giver:a.name,receiver:target,item,active:false,ok:false,status:reason,code};
       a.brain.event(reason);
@@ -211,17 +217,19 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
       const canAsk=askWhileMoving&&!b.brain.hasPlayerRequest&&!b.flight&&!b.challengeMove&&
         (b.study.active||b.nav.active||b.motion)&&!b.sensation.left.grip;
       if(b.sensation.right.grip||(!canAsk&&(b.task||occupied(b))))return reject('Busy · '+b.name+' is occupied.','busy');
-      r={ordinary:true,giver:a,receiver:b,start:world.clock(),scan:0,obstacles:new Map(),g:{pressure:1},t:{},nav:{explore:true},follow:{},
+      r={id:++serial,ordinary:true,giver:a,receiver:b,start:world.clock(),scan:0,obstacles:new Map(),g:{pressure:1},t:{},nav:{explore:true},follow:{},
         info:{mode:'ordinary',item,giver:a.name,receiver:b.name,active:true,code:'pending',status:'Waiting for '+b.name,
           seen:false,grasp:true,shared:0,solo:0,carried:0,retries:0,drops:0,lifts:0}};
       a.task=true;
       // An old idle draft cannot react to a new offer it never heard.
       if(!b.brain.hasPlayerRequest&&b.brain.busy)b.brain.cancel();
-      b.brain.listen(a,a.name+' offers you the '+item+'.',false,true);
+      b.brain.listen(a,a.name+' offers you the '+item+'.',false,true,false,false,r.id);
       return true;
     }
-    if(sensedOffer(a)?.item!==item||r.giver!==b)return reject('No matching offer pending.');
+    if(!r||sensedOffer(a)?.item!==item||r.giver!==b||(offerId!=null&&offerId!==r.id))
+      return reject('No matching offer pending.');
     if(type==='decline'){
+      if(!audible(a,b))return reject('My reply is out of hearing range.','unheard');
       const reason=a.name+' declined the '+item+'.';
       a.brain.outcome?.(reason,true,'decline');
       finish(reason,false,'declined');
@@ -329,7 +337,7 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
     if(r.ordinary&&!r.consent&&!sole(physical.state(a).right,info.item))return finish('Lost sole support of the '+info.item+' before acceptance.',false,'dropped');
     // Allow a separate bounded interval for manipulation after a long
     // visual search. Later sightings cannot extend the deadline again.
-    if(now-(r.found??r.start)>(r.consent?65+info.retries*27:22))return finish('Timed out · '+info.status,false,'timeout');
+    if(now-(r.found??r.start)>(r.consent?65+info.retries*27:offerWindow))return finish('Timed out · '+info.status,false,'timeout');
     if(!r.consent)return;
     if(r.ordinary&&info.item==='pen')return penTransfer(r,now);
     const h=physical.state(a).right,q=physical.state(b).right;
@@ -536,7 +544,7 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
     }else info.solo=0;
     if(now-r.meet>4)return finish('Could not establish independent grip.');
   }
-  return {act,tick,busy,status,finish,sensedOffer,
+  return {act,tick,busy,status,finish,sensedOffer,coordination,
     reset(){r=last=null;},
     restore(report){
       if(report?.mode!=='ordinary')return;

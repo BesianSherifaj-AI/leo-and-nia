@@ -13,5 +13,14 @@ def gateway_port():
     index=replica()
     return 1234 if not index else 19200+index
 
-def model_port(gpu):
-    return 19130+2*(replica() or 0)+gpu
+def split_speech():
+    return replica() is not None and os.getenv('SIM_CLOUD_SPEECH')=='1'
+
+def model_port(gpu, *, speech=False):
+    index=replica()
+    if split_speech():
+        # Three pairs of 8-slot VLMs and one pair of 6-slot speech models.
+        # Each resident still has a single four-request gateway per room.
+        if speech:return 19230+gpu
+        index=index%3
+    return 19130+2*(index or 0)+gpu

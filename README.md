@@ -123,6 +123,32 @@ python -B room/tests/cloud_scale.py 6 results/scale/n6
 
 Compare verified completions per minute, median decision time, expired responses and errors in `metrics.json`. A single room minimizes contention for a person playing live. Use parallel rooms for repeatable batch tests. Pausing a room leaves its models loaded. Stop the workers and the rental separately after saving the results.
 
+### Conversations and voluntary cooperation
+
+The player can still give physical instructions. During a question the resident can keep moving. Each resident assembles a short history by speaker and channel, distinguishes current observations from reported events, and can update a temporary account of a story before speaking. That account cannot change a held object or issue a movement. Nearby residents can address each other, hear a reply while busy and choose a follow-up. Private exchanges stay in their own lane.
+
+An offer has an ID and expires. The receiving resident can accept, decline or wait. Each side sees progress and can withdraw. A stale decision cannot accept a replacement offer. A verbal claim of success cannot transfer a physical object. The existing movement constraints and grip checks remain in force. The test prompts and expected answers live under `room/tests`.
+
+For the optional split configuration, keep six gateways and six independent pairs of residents. Set `SIM_CLOUD_SPEECH=1` and the matching `SIM_CLOUD_REPLICA` on every Linux gateway. Keep these servers on loopback.
+
+* Start only the first three pairs of 2B vision models on ports 19130 through 19135. Use `-np 8 -c 65536`. Rooms with indices i and i+3 share the corresponding pair. They send separate requests.
+* Add two text servers with the same aliases on 19230 and 19231 for evidence selection and speech. The tested model was Qwen3.5-9B Q4_K_M from `unsloth/Qwen3.5-9B-GGUF` revision `3885219b6810b007914f3a7950a8d1b469d598a5`. Use `-np 6 -c 49152 --cache-ram 0` without an image projector. Keep reasoning mode off on both sizes. Each slot has 8,192 tokens with 1,536 reserved.
+* The four roles remain separate and the final decision still goes through the action validator. The gateway leaves the normal two-model setup unchanged when the split option is unset. There is no weight training.
+
+Run the following suites one at a time against **six disposable pairs**. Each command drives all six rooms in parallel. The language, relay and inventory tests clear the residents' memories. Use a new output folder for each run.
+
+```bash
+python -B room/tests/cloud_reasoning.py results/logicC10 --seed 728
+python -B room/tests/cloud_reasoning.py results/holdoutC10 --seed 9317
+python -B room/tests/cloud_reasoning.py results/novelC10 --generalize --seed 3905
+python -B room/tests/cloud_relay.py results/relayC10
+python -B room/tests/cloud_relay.py results/choiceC10 --choose
+python -B room/tests/cloud_dialogue.py 6 results/dialogFinal
+python -B room/tests/social_metrics.py language logicC10 holdoutC10 novelC10
+```
+
+The first relay test asks the speaker to pass on a meeting place. In the second, the speaker chooses it. A successful exchange needs a recorded statement, an audible memory and a matching answer. The language tests score the requested word alone and also count answers containing that word with no other candidate. A response to a peer is measured separately from its relevance. Inspect the saved transcripts. The handoff tests use `cloud_observe.py` with fresh pairs and four trials per pair, retaining personal memory between attempts.
+
 ## What stays local
 
 The save, chat history, private observations, voice bundles, model downloads, captures, test results, local reports and working directories are excluded from version control. Back up the save separately before changing sessions. A clone starts without personal memories.

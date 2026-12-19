@@ -9,24 +9,43 @@ from semantic import STATIONS
 
 
 def ground(state, result):
-    """Verify first-person inventory claims against this turn's sensor readings."""
+    """Check spoken claims without turning silence or a question into consent."""
     senses=state['senses']
     hands={s:(senses.get(s) or {}) for s in ('left','right')}
     holding={s:h['holding'] for s,h in hands.items() if h.get('grip') and h.get('holding')}
     pocket=(senses.get('pocket') or {}).get('item')
-    inventory=('I am holding '+', '.join(f'{item} in my {side} hand' for side,item in holding.items())+'.'
+    inventory=('I am holding '+', '.join(f'{item} in my {side} hand'+
+               (' with shared support' if hands[side].get('shared') else '') for side,item in holding.items())+'.'
                if holding else 'My hands are empty.')
     inventory+=' '+(f'My pocket contains the {pocket}.' if pocket else 'My pocket is empty.')
-    question=state.get('mode') in ('room','private') and re.search(
-        r"\b(?:what (?:are you (?:holding|carrying)|do you have|is in your (?:hands?|pocket))|"
-        r"are you (?:holding|carrying)|is your (?:hand|pocket) empty)\b",
-        (state.get('message') or '').casefold())
+    question=state.get('mode') in ('room','private','peer') and re.search(
+        r"\b(?:what (?:are you (?:holding|carrying)|do you have(?=\s*(?:[?.!]|$|in your))|"
+        r"is in your (?:left |right )?(?:hands?|pocket))|what's in your (?:left |right )?(?:hands?|pocket)|"
+        r"are you (?:holding|carrying)|is your (?:left |right )?(?:hand|pocket) empty)\b",
+        (state.get('message') or '').casefold().replace('’',"'"))
+    pending=senses.get('sensedOffer')
+    social=pending or senses.get('coordination') or (state.get('attention') or {}).get('cooperation')
+    choice=(result.get('action') or {}).get('type')
     for field in ('reply','see'):
-        text=result.get(field,'').casefold().replace('’',"'")
-        claim=re.search(r"\b(?:i(?:'m| am| was)? (?:hold(?:ing)?|carry(?:ing)?|grip(?:ping)?|picked up|"
-                        r"have (?:an? |the )?(?:apple|pen|spray|ball|eraser))|(?:in )?my (?:left |right )?(?:hands?|pocket)"
-                        r"(?: (?:holds?|is|are|contains?|has))?|hands? (?:are )?empty)\b",text)
-        if field=='reply' and question and result.get('action'):
+        text=result.get(field,'').strip().casefold().replace('’',"'")
+        if not text:continue
+        # Speech cannot perform or complete a transfer. A resident can stay
+        # silent, discuss the invitation, decline it or change their mind.
+        if social:
+            completed=re.search(r"\b(?:i(?:'ve| have)? (?:received|handed|gave|got|took|passed) (?:it|the (?:item|object|apple|pen))|"
+                                r"(?:handoff|exchange|transfer) (?:is |was )?(?:complete|done|successful))\b",text)
+            yes=re.search(r"\b(?:i accept|i'll take it|yes,? please)\b",text)
+            no=re.search(r"\b(?:i decline|no[,]? thanks|i don't want it)\b",text)
+            if completed or (pending and (yes and choice!='accept' or no and choice!='decline')):
+                result[field]=''
+                continue
+        claim=re.search(r"\b(?:i(?:'m| am| was)? (?:not )?(?:hold(?:ing)?|carry(?:ing)?|grip(?:ping)?|picked up|"
+                        r"have (?:an? |the )?(?:apple|pen|spray|ball|eraser))|my (?:left |right )?(?:hands?|pocket)"
+                        r" (?:holds?|contains?|has|(?:is|are) (?:empty|full|holding|free))|"
+                        r"(?:is|are|it's) in my (?:left |right )?(?:hands?|pocket)|hands? (?:are )?empty)\b",text)
+        # Preserve a model's choice to withhold an answer or ask for clarity.
+        short_answer=re.fullmatch(r"(?:(?:an?|the) )?(?:apple|pen|spray|ball|eraser|nothing|none|empty|yes|no)[.!]*",text)
+        if field=='reply' and question and result.get('action') and (claim or short_answer):
             result[field]=inventory
         elif claim:
             result[field]=inventory if field=='see' or state.get('mode') in ('room','private') else ''
@@ -112,17 +131,25 @@ def options(state, slots, events, commands):
         return ['stop'],{'player':'Cancel current work. Hold the current grip.'}
     if priority!='task':
         if player and priority=='question':
-            return ['wait'],{'player':'Answer from evidence. Keep the current activity intact.'}
+            return ['wait'],{'player':'Respond to the current speaker while ongoing movement continues.',
+                             'conversation':True}
         senses=state.get('senses') or {}
         offer=senses.get('sensedOffer') or {}
-        if offer and mode=='peer':
+        invitation=None
+        if offer and mode in ('peer','self'):
             # Give the listener one conversational turn. Deferring leaves
             # their current work intact and the next self turn open.
             replies=[key for key,c in commands.items() if c['type'] in ('accept','decline')
                      and c.get('target')==offer.get('from') and c.get('item')==offer.get('item')]
-            if replies:return replies+['wait'],{
-                'invitation':f"{offer['from']} is offering the {offer['item']}.",
-                'choice':'Accept if you want it. Decline if you do not. Wait leaves the other person waiting for your answer.'}
+            if replies:
+                effects={'wait':'Defer without answering. The offer can expire.'}
+                for label in replies:
+                    effects[label]=('Agree to start receiving. Both people coordinate until physical confirmation.'
+                                    if commands[label]['type']=='accept' else
+                                    'Refuse this offer. The giver keeps the object.')
+                invitation={'invitation':f"{offer['from']} is offering the {offer['item']}.",
+                            'effects':effects}
+                if mode=='peer':return replies+['wait'],invitation
         # A refractory period applies only after unsuccessful or unchanged
         # attempts. It never assigns a new interest or prevents resting.
         if active:
@@ -156,7 +183,7 @@ def options(state, slots, events, commands):
             if c['type']=='approach' and c.get('target') in near:return False
             if c['type']=='change_posture' and c.get('posture')==senses.get('posture'):return False
             return True
-        return [key for key,c in commands.items() if useful(key,c)],None
+        return [key for key,c in commands.items() if useful(key,c)],invitation
     prior=state.get('objective') or {}
     needed=_target(slots,events,0 if player else prior.get('step',0))
     goal={'player':(state.get('message') if player else prior.get('request',''))[:220],
@@ -196,6 +223,13 @@ def options(state, slots, events, commands):
         if clue and clue.get('confidence',0)>=45 and clue.get('clue')!='checked empty':
             kind='approach'
             goal['checkMemory']=clue.get('where')
+    # A hand beside an object is evidence of possible interference, not proof
+    # of ownership. After a blocked attempt, reassess while that clue persists.
+    hand=((senses.get('visible') or {}).get(target) or {}).get('nearHand')
+    obstructed=kind=='pickup' and hand and any(
+        e.get('type')=='pickup' and e.get('target')==target and e.get('ok') is False for e in events[-5:])
+    if obstructed:
+        goal['obstacle']=f'{target} is still near a hand ({hand}). Check for clearance before reaching again.'
     if kind in ('pickup','approach','offer','push','climb','jump','grip_bars','salute','wave','point','press_button',
                 'draw_circle','erase_ink') and senses.get('posture','stand')!='stand':
         kind,target='posture',None
@@ -226,7 +260,7 @@ def options(state, slots, events, commands):
         else:
             direct=(k==kind and (not target or c.get('target')==target) and
                     (kind!='offer' or not needed.get('item') or c.get('item')==needed['item']))
-        if direct:wished.append(label)
+        if direct and not (obstructed and k=='pickup'):wished.append(label)
     # The existing semantic classifier sometimes recognizes a request without
     # understanding its arguments. Leave the relevant motors to the model.
     if not needed:

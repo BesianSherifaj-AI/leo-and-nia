@@ -113,7 +113,7 @@ def requested(text, name, predicted):
         return {"kind":"cancel","confidence":1}
     if re.match(r"(?:never |don't |do not |please don't |stop )",phrase):
         return {"kind":"negative","confidence":1}
-    if re.match(r"(?:what|where|why|which|when|who|how|did|are|have|is|do you|see|tell me|describe|explain|say|repeat|remember)\b",phrase):
+    if re.match(r"(?:what|where|why|which|when|who|how|did|are|have|is|do you|see|tell me|describe|explain|say|repeat|remember|ask|tell|discuss)\b",phrase):
         return {"kind":"question","confidence":1}
     if re.search(r"\b(?:not|never|don't|without)\b",phrase):
         return {"kind":"other","confidence":1}

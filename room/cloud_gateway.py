@@ -2,11 +2,12 @@
 import asyncio, json, time
 from aiohttp import ClientSession, ClientTimeout, web
 
-from cloud_replica import gateway_port, model_port
+from cloud_replica import gateway_port, model_port, split_speech
 
 BACKENDS = {alias:f"http://127.0.0.1:{model_port(i)}" for i,alias in
             enumerate(('evolution-leo','evolution-nia'))}
 seats = {k: asyncio.Semaphore(4) for k in BACKENDS}
+SPEECH={name:f"http://127.0.0.1:{model_port(i,speech=True)}" for i,name in enumerate(BACKENDS)}
 active = dict.fromkeys(BACKENDS,0)
 totals = dict.fromkeys(BACKENDS,0)
 peak = 0
@@ -34,8 +35,11 @@ async def completion(request):
         raise web.HTTPBadRequest()
     payload.pop('store',None)
     payload.pop('reasoning_effort',None)
+    if split_speech():payload['cache_prompt']=False
     payload['chat_template_kwargs']={'enable_thinking':False}
     schema=payload.get('response_format',{}).get('json_schema',{})
+    speech=split_speech() and schema.get('name') in ('speech','focus')
+    backend=(SPEECH if speech else BACKENDS)[key]
     # Prevent a small model from exhausting a whole turn on one repeated string.
     for keyname,field in schema.get('schema',{}).get('properties',{}).items():
         if field.get('type')=='string' and 'enum' not in field:
@@ -48,7 +52,7 @@ async def completion(request):
         totals[key]+=1
         started=time.monotonic()
         try:
-            async with request.app['client'].post(BACKENDS[key]+'/v1/chat/completions',json=payload) as res:
+            async with request.app['client'].post(backend+'/v1/chat/completions',json=payload) as res:
                 result=await res.json(content_type=None)
                 if res.status!=200:
                     print(key,res.status,str(result.get('error',{}).get('type','error'))[:70],flush=True)

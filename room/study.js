@@ -182,8 +182,10 @@ export function createStudy(env,body,a){
     if(++r.frames>60*42+r.extra)return finish('Time limit · stopped');
     if(r.pick&&!r.exercise&&!r.destination&&!hand.grip&&!r.reach){
       const near=a.sight?.[tool]?.nearHand;
-      r.occupied=near?(r.occupied||0)+1:0;
-      if(r.occupied>=24)return finish(tool+' appears to be in '+near+'’s hand. Check before trying again.');
+      // Count separate sightings, never repeated physics ticks on one image.
+      if(!near)r.near=null;
+      else if(r.near?.person!==near)r.near={person:near,since:a.seenAt};
+      else if(a.seenAt-r.near.since>=.4)return finish(tool+' is near '+near+'’s hand. I need a clearer view.');
       // Return control to the decision layer instead of chasing a moving target.
       if(r.raised&&a.distance-r.distance>22)return finish('Could not find a clear path to '+tool);
     }

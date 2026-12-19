@@ -94,6 +94,12 @@ export function runtime(env){
       if(c.type==='press_button')return station.press(a,c.side,body);
       return body.act(a,c);
     },capture,paused:false,connected:false,
+    offerFor:a=>exchange.sensedOffer(a),
+    handling:a=>exchange.busy(a)&&exchange.status()?.mode==='ordinary',
+    coordinating:a=>exchange.coordination(a),
+    withdraw(a){
+      if(world.handling(a))exchange.finish(a.name+' withdrew from the handoff.',false,'withdrawn');
+    },
     onAnswer(a,action){
       exchange.answer(a,action);
       if(challenge?.name===a.name&&action?.type!==challenge.skill){
@@ -104,6 +110,7 @@ export function runtime(env){
       body.sense(a);
       const info=perceived(a,body.senses(a)),partner=sims.find(p=>p!==a);
       info.sensedOffer=exchange.sensedOffer(a);
+      info.coordination=exchange.coordination(a);
       info.console=station.read(a);
       if(a.study.active)info.activity=a.study.status().status;
       else if(a.nav.active)info.activity='Navigating';
@@ -123,12 +130,12 @@ export function runtime(env){
         say('SIM','Returned to 1× because a decision took over 3.5 seconds of room time.');
       }
     },
-    emit(a,text,secret,react,idle){
+    emit(a,text,secret,react,idle,depth){
       if(secret)return say(a.name,text,a.name);
       a.speakingUntil=now+Math.min(4,.09*text.length);
       if(distance(a,player)<=hearingRange)say(a.name,text);
       const other=sims.find(b=>b!==a);
-      if(!solo)other.brain.listen(a,text,false,react,false,idle);
+      if(!solo)other.brain.listen(a,text,false,react,false,idle,undefined,depth);
     },
     async request(path,data,signal){
       const res=await fetch(path,{method:'POST',body:JSON.stringify(data),signal,
@@ -190,6 +197,7 @@ export function runtime(env){
           if(full){state.skill=a.motor.save();state.navigation=a.nav.save();}
           state.senses=perceived(a,body.senses(a));
           state.senses.sensedOffer=exchange.sensedOffer(a);
+          state.senses.coordination=exchange.coordination(a);
           state.senses.console=station.read(a);
         }
         return state;

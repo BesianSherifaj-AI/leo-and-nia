@@ -116,7 +116,14 @@ with sync_playwright() as playwright:
           check(world.senses(b).sensedOffer?.from===a.name&&!world.senses(a).sensedOffer,'Offer sensors');
           check(snapshot(true).people[people.indexOf(b)].senses.sensedOffer.item==='apple','Offer snapshot');
           for(let i=0;i<90;i++)tick();
-          check(!b.task&&a.task&&heard.length===1&&heard[0].length===5&&!heard[0][3]&&heard[0][4],'Offer propagation');
+          const offer=world.senses(b).sensedOffer;
+          check(!b.task&&a.task&&heard.length===1&&heard[0][7]===offer.id&&!heard[0][3]&&heard[0][4],'Offer propagation');
+          check(offer.secondsLeft>0&&offer.secondsLeft<22&&world.senses(a).coordination.phase==='offered'&&
+            !world.senses(b).coordination,'Pending offer scope');
+          if(scenario.includes('refusal')){
+            check(!world.act(b,{type:'accept',target:a.name,item:'apple',offerId:offer.id-1})&&
+              world.senses(b).sensedOffer.id===offer.id,'Stale response must not bind');
+          }
           check([...a.pos.toArray(),...b.pos.toArray()].every((x,i)=>x===before[i]),'Movement before acceptance');
           if(scenario.includes('refusal')||scenario.includes('timeout')||scenario.includes('reload')){
             world.onAnswer(b,{type:'wait'});

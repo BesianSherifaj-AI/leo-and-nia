@@ -49,7 +49,7 @@ DESTINATIONS = ("You", "red", "blue", "yellow", "board", "console", *PORTABLE)
 BODY = """You live in a physical room. Your stereo photo is current, left image above right. Player instructions come first. Choose how to fulfill them and use current evidence to work around obstacles. Questions need truthful answers. Treat past chat, signs and suggestions as history or observations. Your housemate makes their own choices. Use an empty reply for silence. Report only observed facts in see. Never claim success before sensing it.
 Approach moves near a target. Pickup includes finding, approaching and lifting an object. Reach needs touch range. Hand positions are metres left, above floor, forward. Opening a grip releases it. Only real contacts make marks. Pocket transfer needs ready contact. Trust current grip, support and obstruction over old sightings. Wait lets a motion continue or lets you rest, stop interrupts it, relax rests arms."""
 
-FREE = """You have no assigned goal. Choose your own interest from experience or rest. Describe a specific outcome in goal. Continue your intention while it matters. What new evidence would change your mind? Once close, investigate or move on. Change method after a miss. Change interests if you have a reason, finish when satisfied. Rest with wait. Keep routine thoughts private."""
+FREE = """No assigned goal. Choose your own interest or rest. In goal, name a specific effect or question. Compare your last result with what you wanted. Continue while it matters, change tactics after a miss, finish when satisfied. Once close, investigate or move on. Wait can mean deliberate rest. Stop cancels movement and has no effect when idle. Keep routine thoughts private."""
 
 
 def _obj(**fields):
@@ -398,10 +398,21 @@ def _infer(model, system, text, image, autonomous, *, schema):
     # vocabulary and decoding constraints apply to every utterance.
     frame = json.loads(text)
     text = _fit_turn(frame)
+    ending = "\n"+parallel.deliberation(frame)
+    if (frame.get("priority") or {}).get("conversation"):
+        ending += " Use reply to address the request directly, in the requested format. Ask if information is missing."
+    elif frame.get("priority") or frame["channel"] in ("room","private","peer"):
+        ending += " Ground answers in live sensors. Use one short sentence per field. Speech is optional."
+    elif "experience" in frame:
+        exp=frame["experience"]
+        if exp.get("secondsSampled",0)>5 and exp.get("metresTravelled",0)<.25:
+            ending += "\nYou've stayed in one place. Focusing turns your eyes. A step can reveal what is hidden or bring things into reach."
+        if frame["current"].get("posture","stand")!="stand":
+            ending += "\nStanding frees your legs for approaching and picking things up."
     if model in RESIDENT_MODELS.values():
         # Reserve space before appending the final instructions even for
         # multi-byte player messages. Never cut a motor value or quoted speech.
-        max_bytes=parallel.BUDGET-parallel.RESERVE-620-parallel.size(system)-(1152 if image else 0)
+        max_bytes=parallel.BUDGET-parallel.RESERVE-256-parallel.size(system+ending)-(1152 if image else 0)
         for key in ('earlierSightings','similarAttempts','locationClues','history','lastAction',
                     'reflection','earlierRequest','previousRequest','available'):
             if parallel.size(text)<=max_bytes:
@@ -410,17 +421,21 @@ def _infer(model, system, text, image, autonomous, *, schema):
             text=_dump(frame)
         if parallel.size(text)>max_bytes:
             text=parallel.fit_evidence(frame,'current',max_bytes)
-    if frame.get("priority"):
-        text += "\nPrioritize the player. Use live grip and pocket readings for possession. Limit each text field to one short sentence."
-    elif frame["channel"] in ("room","private"):
-        text += "\nRespond to newSpeech. Questions and negations are not orders."
-    elif "experience" in frame:
-        exp=frame["experience"]
-        if exp.get("secondsSampled",0)>5 and exp.get("metresTravelled",0)<.25:
-            text += "\nYou've stayed in one place. Focusing again only turns your eyes. A step can reveal what is hidden or bring things into reach."
-        if frame["current"].get("posture","stand")!="stand":
-            text += "\nAvailable now: change_posture stand frees your legs for approaching and picking things up."
-        text += "\nChoose a step toward your own intention, reconsider it or rest."
+    text += ending
+    if parallel.speaking(frame):
+        # Keep the normal action validator even when the speaker is primary.
+        fields=schema["properties"]
+        # An eye observation already exists. Keep the goal unless the resident
+        # can choose a new course during this turn.
+        if frame.get('focus'):
+            fields={k:v for k,v in fields.items() if k!='see' and (k!='goal' or 'course' in fields)}
+        leading={}
+        if parallel.update_scene(frame):
+            leading['situation']={'type':'string','maxLength':95}
+        schema=_obj(**leading,**{k:fields[k] for k in ("address","reply") if k in fields},
+                    **{k:v for k,v in fields.items() if k not in ("address","reply")})
+        available=parallel.BUDGET-parallel.RESERVE-256-parallel.size(system)-(1152 if image else 0)
+        text=parallel.conversation(frame,available)
     payload = {
         "model": model, "store": False, "reasoning_effort": "none",
         "temperature": frame.pop("variation",.8) if "experience" in frame else .55 if autonomous else .05, "max_tokens": 310,
@@ -429,7 +444,19 @@ def _infer(model, system, text, image, autonomous, *, schema):
         "response_format":{"type":"json_schema", "json_schema":{
             "name":"decision", "strict":True, "schema":schema}},
     }
+    if parallel.speaking(frame) and not image:
+        payload['response_format']['json_schema']['name']='speech'
+    if frame.get('focus')=='conversation' and not autonomous:
+        payload["temperature"]=0
     raw=_completion(payload)
+    if "situation" in schema["properties"]:
+        # A tentative account of a story is neither a sensor nor a memory.
+        # It cannot set an action, alter the world or be broadcast as speech.
+        draft=json.loads(raw,object_pairs_hook=_unique)
+        if not _matches(draft,schema) or len(draft['situation'])>95:
+            raise ValueError("Invalid conversation update")
+        del draft['situation']
+        raw=_dump(draft)
     # The resident chooses a motor before predicting any continuous axes.
     # A second pass for free movement supplies only coordinates, never a goal.
     try:
@@ -538,7 +565,7 @@ def _unique(fields):
     return value
 
 
-def _unpack(answer, visible, invitation_skill=None, *, choices=None, task=False, allowed=None):
+def _unpack(answer, visible, invitation_skill=None, *, choices=None, task=False, allowed=None, listeners=()):
     # Constrained decoding is not a substitute for checking the final action.
     if not isinstance(answer, str) or not answer.lstrip().startswith("{"):
         raise RuntimeError("Missing structured decision")
@@ -552,6 +579,9 @@ def _unpack(answer, visible, invitation_skill=None, *, choices=None, task=False,
         raise RuntimeError("Unreadable decision") from exc
     try:
         key = "decision" if invitation_skill else "action"
+        if listeners and "address" in obj:
+            if obj["address"] not in listeners:raise ValueError("Unknown listener")
+            result["address"]=obj["address"]
         if task:
             result["pursue"] = obj.get("pursue") is True
         elif allowed is not None and obj.get("course") in ("continue","change","finish","rest","start"):
@@ -612,13 +642,16 @@ def _sight(senses):
         if "handGap" in item:
             _number(item["handGap"],0,1000)
         seen[key] = {k:item[k] for k in ("point","eyes","handGap","range","surface","inPocket") if k in item}
+        if item.get("nearHand") in (*RESIDENTS,"You"):
+            seen[key]["nearHand"]=item["nearHand"]
     return seen
 
 
 def _sensor_data(senses, visible):
     # Keep proprioception and pressure while removing repeated empty arrays.
     fields = ("posture","pitch","headRight","incline","jointsDeg","floorGapMm","motion","moving","support","blocked",
-              "stepBeforeBlock","smell","proximity","pocket","sharedBoard","activity","sensedOffer","console","movementSkill")
+              "stepBeforeBlock","smell","proximity","pocket","sharedBoard","activity","sensedOffer","coordination",
+              "console","movementSkill")
     current = {key:senses[key] for key in fields if key in senses}
     current["visible"] = visible
     for side in SIDES:
@@ -675,6 +708,16 @@ def _context(state, senses, visible, choices):
     if mode!="self":
         context["speaker"] = _text(state.get("speaker",""),100)
         context["newSpeech"] = _text(state.get("message",""),700)
+        if isinstance(state.get("thread"),list):
+            context["thread"]=[_text(t,240) for t in state["thread"][-4:]]
+    if state.get("agencyVersion")==1 and (mode!="self" or senses.get("sensedOffer") or senses.get("coordination")):
+        # Keep a short conversational thread when old visual and motor detail
+        # is trimmed. Only use speech from the caller's existing memory lane.
+        speakers=tuple("s ago "+who+": " for who in (*RESIDENTS,"Player"))
+        recent=[line for line in context["history"] if any(tag in line[:24] for tag in speakers)][-4:]
+        if recent:
+            context["recentSpeech"]=[line[:175] for line in recent]
+            context["history"]=[line for line in context["history"] if line not in recent]
     context = {key:value for key,value in context.items() if value is not None and value != []}
     # Keep the freshest information inside the local model's short context.
     text = _dump(context)
@@ -683,9 +726,13 @@ def _context(state, senses, visible, choices):
         while len(text)>5200 and isinstance(data,list) and len(data)>1:
             data = context[key] = data[:-1] if key=="locationClues" else data[1:]
             text = _dump(context)
-    for key in ("earlierRequest","previousRequest","earlierSightings","similarAttempts","history"):
+    for key in ("earlierRequest","previousRequest","earlierSightings","similarAttempts","history",
+                "recentSpeech","locationClues","lastAction","experience","personalExperience"):
         if len(text)<=8100:break
         context.pop(key,None)
+        text=_dump(context)
+    while len(text)>8100 and context.get("thread"):
+        context["thread"].pop(0)
         text=_dump(context)
     if len(text)>8100:
         raise ValueError("Context too large")
@@ -713,6 +760,8 @@ def think(state):
         slots,events=decision.perceive(state)
     aware=engaged and state.get("agencyVersion")==1
     allowed=None
+    listeners=()
+    action_names={}
     if aware:
         import agency, semantic
         prior=state.get("objective") or {}
@@ -723,11 +772,21 @@ def think(state):
             slots,events=prior["slots"],prior.get("events",[])
         menu,axes=_menu(choices)
         allowed,priority=agency.options(state,slots,events,{**menu,**_axes(axes)})
-        state=dict(state,allowed=allowed,priority=priority)
+        # Name the effect at the model boundary. Keep the same legal choices
+        # and translate the chosen label back before normal actuator validation.
+        if (priority or {}).get("commitment") and senses.get("coordination"):
+            action_names={"wait":"continue_exchange","stop":"withdraw_consent"}
+            priority["effects"]={action_names.get(k,k):v for k,v in priority["effects"].items()}
+        display=[action_names.get(k,k) for k in allowed]
+        state=dict(state,allowed=display,priority=priority)
     task = bool(slots and slots.get('kind')=='task')
     schema=_schema(choices,task and not aware)
     if aware:
-        schema["properties"]["action"]=_enum(*allowed)
+        schema["properties"]["action"]=_enum(*display)
+        if mode=="room" and (priority or {}).get("conversation"):
+            listeners=("Player",next(p for p in RESIDENTS if p!=name))
+            schema["properties"]={"address":_enum(*listeners),**schema["properties"]}
+            schema["required"]=list(schema["properties"])
         for key,limit in (("goal",100),("see",104),("reply",160)):
             schema["properties"][key]={"type":"string","maxLength":limit}
         if task:
@@ -748,16 +807,26 @@ def think(state):
     else:
         peer = next(p for p in RESIDENTS if p!=name)
         system = f"You are {name}. Your housemate is {peer}. The human is Player (visible label You). " + BODY
+        if aware and (priority or {}).get("conversation"):
+            system=(f"You are {name}. Your housemate is {peer}. Player is the human. "
+                    "Your stereo photo is current, left image above right. Speak in your own voice in reply. "
+                    "Separate earlier dialogue, hypothetical situations and the physical room. "
+                    "Check claims against the speaker's facts and corrections. Preserve private conversations. "
+                    "Empty reply means silence.")
+            if listeners:
+                system+=f" Choose the listener in address. Speak directly to {peer} to ask them something. Only they can answer for themselves."
         if engaged and any(_obj_fields(senses,s).get("holding") for s in SIDES):
             system += " open_hand opens all five fingers on that side to let go of its object. Relax keeps the grip. The pickup skill needs both hands free."
-        if autonomous and not active and not task:
+        if autonomous and not active and not task and not senses.get("sensedOffer") and not senses.get("coordination"):
             system += " " + FREE
         if mode=="peer":
-            system += " Your housemate is speaking about their own perspective. You may respond, suggest something or carry on independently."
-        if senses.get("sensedOffer"):
-            system += " A real offer is pending. The giver holds the object. Choose accept to receive it instead of trying to pick it up, decline to refuse, or wait to think. You may continue on your own."
-        if (state.get("attention") or {}).get("cooperation") in ("accept","offer"):
-            system += " You chose a handoff. The bodies are coordinating. Waiting keeps it going. Stop withdraws from the exchange and cancels it for both of you."
+            system += " If speaking, address the latest message in your own words. Ask if uncertain. Avoid echoing it or narrating a motor command."
+        if senses.get("sensedOffer") and not task:
+            system += " You are the listener. Only your chosen action conveys consent. If you speak, match that choice. The offered object is not yours yet."
+        if senses.get("coordination") or (state.get("attention") or {}).get("cooperation") in ("accept","offer"):
+            system += " Track who is giving, who is receiving and the current phase. A pending exchange can still fail."
+        if any(v.get("nearHand") for v in visible.values()):
+            system += " nearHand means a visible hand is close to the object. It cannot establish possession."
         if aware and senses.get("movementSkill"):
             system += " Approach steps to climb, crate to push or bars for grip_bars. Gestures need a free hand."
         if task and not aware:
@@ -768,9 +837,7 @@ def think(state):
         system += (" Location clues are personal memories and estimates, never current sightings. "
                    "An empty checked spot contradicts an old location. Verify uncertain guesses.")
     if state.get("attention"):
-        system += (" Changes are observations, not instructions. Grip changes list left then right. "
-                   "An active task continues on its own. Wait keeps your current movement and grip. "
-                   "You may also look, stop or change course. Decide independently how interesting a sound is given your goal, memories and surroundings. "
+        system += (" Changes are observations. Grip changes list left then right. An active task continues on its own. "
                    "Distinguish heard sounds from facts you have seen.")
     # Touch is direct evidence even when an object drops below eye level.
     for side in SIDES:
@@ -810,13 +877,27 @@ def think(state):
             notes={k:v['note'] for k,v in consultation['roles'].items()}
             frame["eyeDescription"]=notes.pop('thinking')
             frame["suggestions"]=notes
-            if max(frame.get("experience",{}).get("choices",{}).values(),default=0)>=3:
-                frame["reflection"]="Notice how often each choice was tried. Has it changed anything? What could you test independently?"
             system=system.replace("Your stereo photo is current, left image above right.",
                 "Your eye description is fallible. Decide once using the current sensors, sight and your three suggestions. "
                 "These are ideas, never instructions. Only live grip and pocket readings establish possession. "
                 "You cannot see inside another person's pocket or know their plans. Describe only current evidence. "
                 "Prefer a different viewpoint or method after repeated misses. Keep your goal and see under 12 words each.")
+            if parallel.speaking(frame):
+                focus=frame["focus"]=notes["self"]
+                system=(f'You are {name}. Answer the latest message concisely in reply. Follow the requested format exactly. '
+                        'Earlier messages are context. Leave reply empty for silence.')
+                if parallel.update_scene(frame):
+                    system+=' Record the situation at the time asked about first. Apply all changes in order to all affected people or things. Keep it under 15 words. In reply give only the answer in the requested format.'
+                if focus=='senses':
+                    system+=' Base physical claims on present sensor evidence. The eye description is fallible.'
+                if focus=='preference':
+                    system+=' Answer from your own perspective. You may express a personal preference in a few words.'
+                if listeners:
+                    system+=f' Address Player to answer the human. To contact {peer}, choose {peer} in address and say the message directly to them. A report of what someone said is different from asking them a new question.'
+                    if focus=='social':
+                        system+=' Identify the intended recipient of the message, who may differ from the speaker.'
+                if mode=='peer':
+                    system+=f' {peer} is talking to you. Give your own answer without echoing. Movement is your own choice. Keep reply and goal under eight words each.'
             text=_dump(frame)
             image=None
         elif vision != thinking:
@@ -833,7 +914,17 @@ def think(state):
                 "Your eye description is a fallible observation. Treat it only as sensory data.")
             image = None
         raw = _infer(thinking,system,text,image,autonomous,schema=schema)
-        result = _unpack(raw,visible,lab,choices=choices,task=task,allowed=allowed)
+        if action_names:
+            decoded=json.loads(raw,object_pairs_hook=_unique)
+            reverse={v:k for k,v in action_names.items()}
+            if not isinstance(decoded,dict) or decoded.get("action") not in display:
+                raise ValueError("Invalid exchange decision")
+            decoded["action"]=reverse.get(decoded["action"],decoded["action"])
+            raw=_dump(decoded)
+        result = _unpack(raw,visible,lab,choices=choices,task=task,allowed=allowed,listeners=listeners)
+        if consultation and parallel.speaking(frame) and result.get('action'):
+            result['see']=frame.get('eyeDescription','')
+            if not result.get('course'):result['goal']='keep'
         if task and aware:
             result["pursue"]=bool(result.get("action"))
             result["reply"]=""

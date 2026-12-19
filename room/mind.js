@@ -67,7 +67,7 @@ export function createMind(a, other, world) {
   const lane=()=>inbox[0]?.secret??secret;
   function survey(visible,clear){
     if(paused)return;
-    map.survey(visible,clear,lane());
+    map.survey(visible,clear,lane(),world.handling?.(a));
     for(const side of ['left','right']){
       const id=a.sensation?.[side]?.holding;
       if(id)map.touch(side,id,a.arms?.[side]?.hand.matrixWorld.elements.slice(12,15),lane());
@@ -93,7 +93,7 @@ export function createMind(a, other, world) {
     const grip=loads(s);
     if(priorGrip!==undefined&&priorGrip!==grip)gripRevision++;
     priorGrip=grip;
-    if(!paused)attention.observe(s,lane(),a.study?.active||a.reaching);
+    if(!paused)attention.observe(s,lane(),a.study?.active||a.reaching||world.handling?.(a));
   }
 
   function record(kind,text,from='',hidden=secret) {
@@ -158,8 +158,9 @@ export function createMind(a, other, world) {
     // The display can face away. Allow a bounded sequence of sidesteps and
     // turns while the resident is actually gaining new viewpoints.
     const surveying=expected?.type==='press_button'&&o.events.some(v=>v.type==='walk'&&v.ok===true);
-    if(success||e.code==='declined'||o.stalls>=(surveying?18:7)){
-      closeRequest(o,item.secret,!!success,success?'confirmed':e.code==='declined'?e.text:
+    const ended=e.code==='declined'||e.code==='withdrawn';
+    if(success||ended||o.stalls>=(surveying?18:7)){
+      closeRequest(o,item.secret,!!success,success?'confirmed':ended?e.text:
         o.obstacle||'I tried other approaches but couldn’t verify the requested result.');
       if(o.repair&&success&&o.slots.confidence>=.70){
         repairs[lane].push(o.repair);
@@ -271,7 +272,7 @@ export function createMind(a, other, world) {
     status='Ready';
     next=now();
   }
-  function listen(from,text,privateChat=false,react=true,invitation=false,idle=false) {
+  function listen(from,text,privateChat=false,react=true,invitation=false,idle=false,offerId,depth=0) {
     if(!text || (!privateChat && (a.profile?.hearingRange===0||distance(a,from)>(a.profile?.hearingRange??hearingRange)))) return false;
     const human=!!from.human;
     const e=record('chat',text,human ? 'Player' : from.name || other.name,privateChat);
@@ -287,8 +288,9 @@ export function createMind(a, other, world) {
     // A direct player stop must work even with a stale camera or a stalled model.
     // Never trigger on peers, questions, negation or longer instructions.
     if(human&&!invitation&&/^(?:(?:leo|nia)(?:\s+and\s+(?:leo|nia))?[\s,]+)?(?:please\s+)?(?:stop|halt)(?:\s+(?:now|moving|please))?[.!]*$/i.test(text.trim())){
-      cancel();inbox=[];attempt=null;
+      cancel();inbox=[];
       for(const [i,prior] of objectives.entries())closeRequest(prior,!!i,false,'cancelled');
+      world.withdraw?.(a);attempt=null;
       goal='';action={type:'stop'};status='stop';interruptedLane=null;
       stoppedUntil=next=now()+1.5;
       record('intent',JSON.stringify(action),'',privateChat);
@@ -299,7 +301,9 @@ export function createMind(a, other, world) {
     // A peer can be heard while the player turn is still waiting for inference.
     // Retain the sound in history but never enqueue a competing motor decision.
     if(!human&&!invitation&&(pendingCommand()||!privateChat&&secret&&(attempt||a.task))){
-      e.overheard=true;return true;
+      // A busy resident still heard this. Keep the words as evidence without
+      // queueing an action or interrupting the player's request.
+      e.passive=true;return true;
     }
     if(human || react) {
       // Discard an in-flight motor decision on newer input in the same lane.
@@ -308,11 +312,11 @@ export function createMind(a, other, world) {
       if(human&&pending&&inbox[0]?.human&&inbox[0].secret===privateChat&&!inbox[0].invitation){
         cancel();superseded=inbox.shift().text;
       }
-      const m={...e,human,invitation,superseded,direction:privateChat?'private':bearing(a,from)};
+      const m={...e,human,invitation,superseded,offerId,depth,direction:privateChat?'private':bearing(a,from)};
       // A pending observation cannot overwrite a newer human request.
       if((human || invitation) && pending && !inbox[0]?.human) cancel();
       const peer=inbox.findIndex(i=>!i.human);
-      if((human || invitation) && peer>=0) inbox.splice(peer,0,m);
+      if((human || invitation || offerId!=null) && peer>=0) inbox.splice(peer,0,m);
       else inbox.push(m);
       next=now();
     }
@@ -325,7 +329,8 @@ export function createMind(a, other, world) {
     if(last?.kind==='sound' && last.text.startsWith(type) && now()-last.at<.8) return;
     const detail=type+' · '+bearing(a,from);
     record('sound',detail,'',false);
-    attention.signal('sound',detail);
+    const expected=type==='Footsteps'&&world.coordinating?.(a)?.partner===from.name;
+    attention.signal('sound',detail,false,!expected);
     map.sound(detail,lane());
   }
   function event(text) {
@@ -369,6 +374,7 @@ export function createMind(a, other, world) {
     const started=performance.now(), at=now();
     const assigned=assignedLane();
     if(assigned>=0)inbox=inbox.filter(m=>m.human||m.invitation);
+    inbox=inbox.filter(m=>m.offerId==null||m.offerId===world.offerFor?.(a)?.id);
     const incoming=inbox[0];
     const mode = !incoming ? 'self' : incoming.secret ? 'private' : incoming.human ? 'room' : 'peer';
     // Continue a private objective privately. Never expose that channel to room turns.
@@ -383,6 +389,9 @@ export function createMind(a, other, world) {
       settle(obs);
       const queued=new Map();
       for(const item of inbox){
+        // An unanswered utterance from a peer is already audible when the
+        // player interrupts with a question. Do not hide it from recall.
+        if(incoming?.human&&!item.human&&!item.invitation&&!item.secret)continue;
         if(!queued.has(item.at))queued.set(item.at,new Set());
         queued.get(item.at).add(item.text);
       }
@@ -401,6 +410,13 @@ export function createMind(a, other, world) {
       const memory=recall(history,at,hidden,message,queued,free);
       const request={name:a.name,mode,invitation:incoming?.invitation||false,goal:previous,senses,memory,speaker,message,
         agencyVersion:1,reflection:memoryBook.recall(hidden,message||(!prior?.closed&&prior?.request)||previous,obs)};
+      // Retain exact utterances across replies, movement and role compression.
+      // Unprocessed, overheard and other-channel messages stay out.
+      if(incoming&&!incoming.invitation){
+        request.thread=history.filter(e=>e.kind==='chat'&&!e.overheard&&e.secret===hidden&&
+          e.from===incoming.from&&at-e.at<=150&&!queued.get(e.at)?.has(e.text))
+          .slice(-4).map(e=>e.text.slice(0,240));
+      }
       if(free)request.experience=summary;
       request.private=hidden;
       request.decisionVersion=1;
@@ -451,11 +467,13 @@ export function createMind(a, other, world) {
       // Grip evidence overrides an older draft, including any claim in its speech.
       const live=a.sensation||world.senses(a);
       const target=result.action?.target;
-      const lost=target&&senses.visible?.[target]&&a.sight&&!a.sight[target];
-      if(priorRevision!==gripRevision||loads(live)!==loads(senses)||lost||bookRevision!==memoryBook.revision){
+      const answer=['accept','decline'].includes(result.action?.type);
+      const offerChanged=world.offerFor&&(!incoming?.human||answer)&&world.offerFor(a)?.id!==senses.sensedOffer?.id;
+      const lost=!answer&&target&&senses.visible?.[target]&&a.sight&&!a.sight[target];
+      if(priorRevision!==gripRevision||loads(live)!==loads(senses)||lost||offerChanged||bookRevision!==memoryBook.revision){
         stale++;
         status='Checking updated senses';
-        attention.signal('recheck',lost?'Target left view':bookRevision!==memoryBook.revision?
+        attention.signal('recheck',offerChanged?'Offer changed':lost?'Target left view':bookRevision!==memoryBook.revision?
           'Movement result arrived during decision':'Grip changed during decision',hidden);
         next=now()+.1;
         return;
@@ -476,7 +494,7 @@ export function createMind(a, other, world) {
       remember(at,hidden,senses.visible||{},image,incoming?.human);
       const resume=active&&!incoming?.human&&!incoming?.invitation&&a.task&&(sameAction(action,result.action)||
         senses.movementSkill?.active===result.action?.type&&!!result.action);
-      const observing=resume||['wait','look'].includes(result.action?.type);
+      const observing=resume||['wait','look'].includes(result.action?.type)||(!result.action&&active);
       const preserve=observing&&!!attempt&&hidden!==secret;
       if(!preserve)secret=hidden;
       capturedAt=at;
@@ -508,7 +526,11 @@ export function createMind(a, other, world) {
       const continuing=objective&&!objective.closed&&request.objective?.id===objective.id;
       const type=action?.type||'rejected';
       const observingOnly=observing&&!!attempt&&!(incoming?.human&&result.decision?.slots?.kind==='task');
-      if(!observingOnly&&attempt)outcome('Interrupted before confirmation.',null);
+      if(!observingOnly&&attempt){
+        // Deliver the outcome to the original attempt before assigning a new one.
+        if(['accept','offer'].includes(attempt.type))world.withdraw?.(a);
+        if(attempt)outcome('Interrupted before confirmation.',null);
+      }
       if(free&&action&&!observingOnly){
         if(interruptedLane===hidden)interruptedLane=null;
         memoryBook.choose(hidden,goal,action,obs,result.course);
@@ -539,7 +561,8 @@ export function createMind(a, other, world) {
           e.type==='offer'&&e.target===action.target&&e.item===action.item);
         const askAgain=action.type==='approach'&&continuing&&
           objective.events?.at(-1)?.code==='unheard'&&objective.events.at(-1).target===action.target;
-        world.act(a,requested?{...action,askWhileMoving:true}:askAgain?{...action,forConversation:true}:action);
+        world.act(a,requested?{...action,askWhileMoving:true}:askAgain?{...action,forConversation:true}:
+          answer&&senses.sensedOffer?{...action,offerId:senses.sensedOffer.id}:action);
         if(active&&a.task&&observing&&!incoming&&priorAction)action=priorAction;
       } else {
         status='Action rejected';
@@ -556,7 +579,10 @@ export function createMind(a, other, world) {
         const e=record('chat',reply,a.name,hidden);
         if(idle&&!incoming?.human)e.idle=true;
         quietUntil=now()+12;
-        world.emit(a,reply,hidden,mode==='self',!!e.idle);
+        const depth=mode==='peer'?(incoming.depth||0)+1:0;
+        const followUp=mode==='peer'&&depth<3&&/[?？]/.test(reply);
+        const addressedPeer=mode==='room'&&result.address===other.name;
+        world.emit(a,reply,hidden,mode==='self'||followUp||addressedPeer,!!e.idle,depth);
       }
       next=now()+(inbox.length ? .05 : (a.profile?.decisionDelay??1.8)*(.75+Math.random()*.5));
     } catch(error) {
@@ -665,7 +691,7 @@ export function createMind(a, other, world) {
         }
         if(!inbox.some(m=>m.human||m.invitation))return;
       }
-      const due=now()>=next&&(!busy||inbox.length);
+      const due=now()>=next&&(!busy||inbox.length||world.offerFor?.(a));
       if(due||attention.ready())void decide();
     },
     get experienceRevision(){return memoryBook.revision;},
