@@ -353,7 +353,8 @@ export function createMind(a, other, world) {
     if(last?.kind==='sound' && last.text.startsWith(type) && now()-last.at<.8) return;
     const detail=type+' · '+bearing(a,from);
     record('sound',detail,'',false);
-    const expected=type==='Footsteps'&&world.coordinating?.(a)?.partner===from.name;
+    // An unidentified source cannot be a confirmed partner, even when alone.
+    const expected=type==='Footsteps'&&!!from.name&&world.coordinating?.(a)?.partner===from.name;
     attention.signal('sound',detail,false,!expected);
     map.sound(detail,lane());
   }
