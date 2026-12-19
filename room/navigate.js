@@ -44,7 +44,7 @@ export function navigation(a,body,env,clock){
       r.last={x:sight.x,z:sight.z,y:sight.y};r.seen=now;r.scanned=0;r.search=null;
     }
     if(r.last&&now-r.seen>2.4)r.last=null;
-    const goal=({blue:1.38,red:1.29,yellow:1.34,board:.94})[r.target]||1.18;
+    const goal=({blue:1.38,red:1.29,yellow:1.34,board:.94,console:.74})[r.target]||1.18;
     const dx=r.last?r.last.x-a.pos.x:0,dz=r.last?r.last.z-a.pos.z:0;
     const distance=r.last?Math.hypot(dx,dz):goal;
     const error=r.last?wrap(Math.atan2(dx,dz)-a.angle):0;

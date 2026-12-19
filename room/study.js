@@ -36,7 +36,9 @@ export function createStudy(env,body,a){
     r.exercise=exercise;
     if(!exercise&&a.posture!=='stand')return finish('Need a stable standing stance before grasping');
     if(!pick&&!exercise&&(!skill||!state.right.grip||state.right.holding!==tool))return finish('Tool is not held');
-    if(!a.motor.status().version)return finish('No verified grip');
+    const motor=a.motor.status();
+    if(!motor.version)return finish(motor.compatible===false?'Grip policy is incompatible with this hand rig':
+      'No verified grip yet. Use direct hand control or verify a grip first.');
     if(!pick&&state.right.holding===tool&&!state.left.grip)r.inHand=true;
     else if(state.left.grip||state.right.grip)return finish('Hand occupied');
     a.task=true;

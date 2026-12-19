@@ -2,6 +2,38 @@
 // A reply consumes exactly the changes it saw, never later arrivals.
 const sides=['left','right'];
 export const loads=s=>sides.map(k=>s?.[k]?.holding||'').join('/');
+
+// Compare the resident's own glimpses and choices, never the room inventory
+// or a partner's thoughts. These observations carry no target or instruction.
+export function experience(frames, at, senses, heading, travel){
+  const ids=Object.keys(senses.visible||{}).filter(id=>senses.visible[id].eyes&&!id.endsWith('Hand')).sort();
+  const frame={at,ids,heading,travel,pitch:senses.pitch||0,posture:senses.posture,grip:loads(senses)};
+  const recent=frames.filter(f=>at-f.at<45);
+  const inspected=new Set(recent.flatMap(f=>f.ids));
+  const near=f=>travel-f.travel<.25&&Math.cos(f.heading-heading)>.9&&Math.abs(f.pitch-frame.pitch)<20;
+  let since=at;
+  for(let i=recent.length-1;i>=0;i--){
+    const f=recent[i];
+    if(!near(f)||f.posture!==frame.posture||f.grip!==frame.grip||f.ids.join()!==ids.join())break;
+    since=f.at;
+  }
+  const choices={};
+  for(const f of recent.slice(-8)){
+    const key=f.idle?'at rest':f.choice;
+    choices[key]=(choices[key]||0)+1;
+  }
+  const summary={
+    secondsSampled:Math.round(at-(recent[0]?.at??at)),
+    metresTravelled:Math.round((travel-(recent[0]?.travel??travel))*100)/100,
+    similarViewSeconds:Math.round(at-since),
+    newToRecentView:ids.filter(id=>!inspected.has(id)),
+    choices,
+    directionsNotRecentlyFaced:['left','behind','right'].filter((_,i)=>
+      !recent.some(f=>Math.cos(f.heading-heading-(i+1)*Math.PI/2)>.7))
+  };
+  return {frame,summary};
+}
+
 export function createAttention(now){
   let previous,events=[],revision=0,wake=0,ack=0,last=-Infinity,blockedUntil=0;
   const seen=new Map();

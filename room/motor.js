@@ -5,7 +5,7 @@ import {createPhysical} from './physical.js';
 // A small feedback policy. Each resident optimizes its own coefficients with
 // physical trials. The policy only receives estimated vision and proprioception.
 // Axes are mirrored at the sagittal plane so practice can transfer between hands.
-const DT = 1/60, HOLD = 180, LIFT = .04, REACH_TIME = 1.65;
+const DT = 1/60, HOLD = 180, LIFT = .04, REACH_TIME = 1.65, COHORT_SIZE = 14;
 const clamp = THREE.MathUtils.clamp;
 const zero = () => BOUNDS.map(() => 0);
 // xyz offset, wrist angles, 5 flexion strengths, proximity scale, response gain,
@@ -98,7 +98,10 @@ function benchSight(person,group) {
 function makeBench(tray=false) {
   const person=new THREE.Group(), scene=new THREE.Scene(), group=new THREE.Group();
   const mat=new THREE.MeshBasicMaterial();
-  const a={name:'Practice',pos:person.position,person,arms:makeArms(person,mat,mat,mat),angle:0};
+  // Both verification cohorts are reported as unassisted. Tray trials
+  // retain room collisions, so explicitly disable their grip reflex too.
+  const a={name:'Practice',pos:person.position,person,arms:makeArms(person,mat,mat,mat),angle:0,
+    profile:{gripAssist:0,balanceAssist:0}};
   const pen={key:'pen',group,pos:group.position,movable:true,tip:.147};
   scene.add(person,group);
   const see=benchSight(person,group);
@@ -207,7 +210,7 @@ function probability(wins,losses) {
 }
 async function search(current,trained,seed,update) {
   const rand=randomStream(seed), arena=makeBench();
-  const generations=10, population=18, n=14, each=3, loops=generations*population*each;
+  const generations=10, population=18, n=COHORT_SIZE, each=3, loops=generations*population*each;
   let mean=current.slice(), sd=spread.slice(), champ=null;
   if(!trained)for(let i=6;i<=10;i++)mean[i]=.5;
   if(trained)sd=sd.map(x=>x*.26);
@@ -297,8 +300,31 @@ async function search(current,trained,seed,update) {
     verificationMs:Math.round(performance.now()-verifyStart)}};
 }
 
+// A pending candidate may cross a restart. Recompute its acceptance gate
+// before scheduling a swap, even if a stored report says it passed.
+function verifiedQueue(r,version){
+  if(!r?.accepted||r.discarded||r.deployed||r.assisted!==false||r.sourceVersion!==version||
+    !Array.isArray(r.sets)||r.sets.length!==2)return false;
+  const count=n=>Number.isSafeInteger(n)&&n>=0;
+  let total=0,before=0,after=0;
+  for(const s of r.sets){
+    if(s?.total!==COHORT_SIZE||!count(s.before)||!count(s.after)||s.after<=s.before||s.after>s.total)return false;
+    total+=s.total;before+=s.before;after+=s.after;
+  }
+  if(r.total!==total||r.before!==before||r.after!==after||!count(r.wins)||!count(r.losses)||
+    r.wins+r.losses>total||r.wins-r.losses!==after-before)return false;
+  const old=r.evidence?.base?.clearHolds,next=r.evidence?.proposed?.clearHolds;
+  const p=probability(r.wins,r.losses);
+  return count(old)&&count(next)&&next>=old&&old<=before&&next<=after&&p<=.05&&r.p===p;
+}
+
 export function createMotor(a) {
-  const body='articulated-hand-v1';
+  const bench='articulated-hand-v1';
+  // A numeric generation invalidates an in-flight trial. The saved geometry
+  // signature, in contrast, must be stable across sessions.
+  const rig=()=>typeof a.bodyVersion==='string'&&a.bodyVersion||bench;
+  let body=rig();
+  const compatible=()=>body===rig()&&body===bench;
   let slips=0,lowSkills={};
   // Estimate the chance of success for each verified low reach. Newer
   // experiences count more so a failure can change the very next attempt.
@@ -307,7 +333,7 @@ export function createMotor(a) {
     return options.reduce((best,p)=>estimate(p)>estimate(best)?p:best);
   }
   function learnReach(seed,ok){
-    if(!version)return;
+    if(!version||!compatible())return;
     const skill=lowSkills[seed]??={rate:.5,lifts:0,misses:0};
     skill.rate=.65*skill.rate+.35*Number(ok);
     if(ok)skill.lifts++;else skill.misses++;
@@ -324,26 +350,27 @@ export function createMotor(a) {
     epoch++;cancel();pending=null;running=false;phase='Idle';progress=0;
   }
   function reset() {
-    interrupt();slips=0;lowSkills={};version=0;policy=zero();previous=null;last='';report=null;
+    interrupt();body=rig();slips=0;lowSkills={};version=0;policy=zero();previous=null;last='';report=null;
   }
   function promote() {
     if(!pending || busy())return;
-    if(!fresh(pending.token)){interrupt();last='Stale update discarded';return;}
+    if(!compatible()||!fresh(pending.token)){interrupt();last='Stale update discarded';return;}
     previous=policy;
     report.deployed=true;
     policy=pending.weights;pending=null;version++;phase='Idle';last='Verified grip v'+version;
   }
   function rollback() {
-    if(!previous || busy())return false;
+    if(!compatible() || !previous || busy())return false;
     interrupt();policy=previous;previous=null;version--;last='Prior grip restored';report=null;
     return true;
   }
   function reach({hand='right',point,grip=false,kind=''}) {
-    if(!valid(point) || !['left','right'].includes(hand))return false;
+    if(!valid(point) || !['left','right'].includes(hand) || (grip&&!compatible()))return false;
     motion=begin(hand,point,grip?policy:zero(),grip,kind);
     return true;
   }
   function tick(dt) {
+    if(!compatible()&&(pending||motion||running)){interrupt();last='Hand rig changed';return;}
     if(motion && dt>0) {
       const sensed=a.sight?.[motion.kind]?.point;
       if(!motion.contact && valid(sensed) && !a.physical.state(a)[motion.side].grip)
@@ -359,7 +386,7 @@ export function createMotor(a) {
     promote();
   }
   async function practice({seed=(Math.random()*4294967296)>>>0}={}) {
-    if(running||pending)return null;
+    if(!compatible()||running||pending)return null;
     epoch++;
     const token=identity();
     running=true;progress=0;phase='Practicing';
@@ -396,13 +423,11 @@ export function createMotor(a) {
   function load(data) {
     const validWeights=w=>Array.isArray(w) && w.length===BOUNDS.length &&
       BOUNDS.every((b,i)=>Number.isFinite(w[i]) && Math.abs(w[i])<=b);
-    if(data?.owner!==a.name || data.format!==1 || data.body!==body
+    if(data?.owner!==a.name || data.format!==1 || data.body!==rig() || data.body!==bench
       || !Number.isSafeInteger(data.version) || data.version<0 || !validWeights(data.weights)
       || (data.previous!=null && (!data.version || !validWeights(data.previous))))return false;
     const r=data.report;
-    if(data.queued!=null && (!validWeights(data.queued) || !r?.accepted || r.discarded || r.deployed
-      || r.sourceVersion!==data.version || r.assisted!==false || !(r.p<=.05)
-      || r.sets?.length!==2 || !r.sets.every(s=>s.after>s.before)))return false;
+    if(data.queued!=null&&(!validWeights(data.queued)||!verifiedQueue(r,data.version)))return false;
     reset();slips=Number.isSafeInteger(data.slips)?clamp(data.slips,0,4):0;version=data.version;policy=data.weights.slice();previous=data.previous?.slice()??null;
     if(version)for(const [key,v] of Object.entries(data.lowSkills||{})){
       if(/^\d{1,9}$/.test(key)&&Number.isFinite(v?.rate)&&v.rate>=0&&v.rate<=1&&
@@ -425,12 +450,14 @@ export function createMotor(a) {
       delivered+=skill.lifts;misses+=skill.misses;
     }
     const pickup={delivered,misses,...(lifts||retries?{lifts,retries}:{}),speed:Math.round(100*.83**slips)};
-    return {pickup,version,trained:version>0,running,progress,phase,active:!!motion,last,report};
+    const ok=compatible();
+    return {pickup,body,compatible:ok,version:ok?version:0,trained:ok&&version>0,running,progress,phase,
+      active:!!motion,last:ok?last:'Incompatible hand rig',report};
   }
   return {tick,reach,cancel,interrupt,reset,practice,save,load,status,rollback,prefer,learnReach,
     // Reduce tolerated load velocity following measured drops. Keep the
     // adaptation with the physical skills, independent of narrative memory.
-    get carryGain(){return .83**slips;},
-    slip(){if(version>0)slips=Math.min(4,slips+1);}
+    get carryGain(){return compatible() ? .83**slips : 1;},
+    slip(){if(compatible()&&version>0)slips=Math.min(4,slips+1);}
   };
 }

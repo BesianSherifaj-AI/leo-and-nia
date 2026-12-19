@@ -57,7 +57,7 @@ class Agency(unittest.TestCase):
         send.assert_called_once()
         model,system,text,image,autonomous = send.call_args.args
         self.assertEqual(image, IMAGE)
-        self.assertEqual(autonomous, state["mode"]=="self")
+        self.assertEqual(autonomous, state["mode"] in ("self","peer"))
         self.assertEqual(state, before)
         self.model,self.system,self.text = model,system,json.loads(text)
         self.schema = send.call_args.kwargs["schema"]

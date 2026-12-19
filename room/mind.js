@@ -1,7 +1,8 @@
 // The server renderer owns recall and message routing even with no open viewers.
 // Characters never parse requests into moves. A fresh model decision is required.
 import {createMap} from './spatial.js';
-import {createAttention,loads,continuing as sameAction} from './attention.js';
+import {roleMemory} from './roleMemory.js';
+import {createAttention,experience,loads,continuing as sameAction} from './attention.js';
 export const hearingRange = 8;
 export const distance = (a,b) => Math.hypot(b.pos.x-a.pos.x, b.pos.z-a.pos.z);
 const copy = value => structuredClone(value);
@@ -18,18 +19,20 @@ function bearing(a,b) {
 // entries. An old recollection is always stamped with its age and author.
 const tokenCache=new WeakMap();
 const filler=new Set('the and for this that please what your you are have with can was could our tell may would now just about'.split(' '));
-function recall(history, now, secret, query, queued) {
+function recall(history, now, secret, query, queued, free) {
   // Keep direct speech available even during long bursts of body feedback.
   const tokens=Array.from(words(query)).filter(t=>!filler.has(t));
   const chat=[],feedback=[],hits=[];
   for(let i=history.length-1;i>=0;i--){
     const e=history[i];
     if(e.overheard||(e.secret&&!secret)||e.kind==='error')continue;
+    if(free && now-e.at>20)break;
     if(e.kind!=='chat'){
       if(feedback.length<3 && e.kind!=='intent' && e.kind!=='sight' && !feedback.some(f=>f.text===e.text))feedback.push(e);
       continue;
     }
     if(queued?.get(e.at)?.has(e.text))continue;
+    if(free && e.idle)continue;
     // Keep the complete history for inspection. Model echoes are poor recall cues.
     if(e.from!=='Player'&&(now-e.at>26||/[{}\[\]]|^(Leo|Nia|Player|You)\s*:/i.test(e.text)))continue;
     if(e.from==='Player'&&now-e.at>75&&!tokens.length)continue;
@@ -50,11 +53,13 @@ function recall(history, now, secret, query, queued) {
 }
 
 export function createMind(a, other, world) {
+  const roles=roleMemory(a.name);
   let history=[], inbox=[], next=0, pending=null, failures=0, quietUntil=0;
   let goal='', action=null, context={}, caption='', capturedAt=null, receivedAt=null;
   let status='Ready', latency=0, secret=false, transient=0, expired=0, paused=false;
   const now = () => world.clock();
   const attention=createAttention(now);
+  let glimpses=[[],[]];
   const map=createMap(a,now,attention.signal);
   const lane=()=>inbox[0]?.secret??secret;
   function survey(visible,clear){
@@ -66,10 +71,11 @@ export function createMind(a, other, world) {
     }
   }
   function roomReset(){
+    roles.restore();
     map.clearRoom();visuals=[];context={};caption='';capturedAt=null;
-    attention.reset();reflexes=[];a.lastEye=null;a.caption='';
+    attention.reset();glimpses=[[],[]];reflexes=[];a.lastEye=null;a.caption='';
   }
-  let stale=0,reflexes=[];
+  let stale=0,reflexes=[],gripRevision=0,priorGrip;
   function reflex(kind,item){
     if(paused)return;
     const last=reflexes.at(-1);
@@ -78,6 +84,9 @@ export function createMind(a, other, world) {
     if(reflexes.length>6)reflexes.shift();
   }
   function observe(s){
+    const grip=loads(s);
+    if(priorGrip!==undefined&&priorGrip!==grip)gripRevision++;
+    priorGrip=grip;
     if(!paused)attention.observe(s,lane(),a.study?.active||a.reaching);
   }
 
@@ -112,7 +121,6 @@ export function createMind(a, other, world) {
     // Measure completion. No action is chosen by this journal.
     if(success||(item.type==='offer'&&!['dropped','unheard'].includes(item.code))||o.events.length>=8){
       o.closed=true;o.verified=success;
-      if(secret===item.secret)goal='';
       if(o.repair&&success&&o.slots.confidence>=.70){
         repairs[lane].push(o.repair);
         repairs[lane]=repairs[lane].slice(-32);
@@ -127,7 +135,7 @@ export function createMind(a, other, world) {
     if(m?.human&&!m.invitation){
       if(slots.kind==='task'){
         const correction=slots.correction&&old&&request.objective?.id===old.id&&!request.superseded;
-        const o={id:++generation,request:m.text,slots,events:[],started:now(),closed:false};
+        const o={id:++generation,request:m.text,slots,events:[],started:now(),closed:!d.pursue};
         if(correction){
           o.request=old.request;o.latest=m.text;
           o.repair={utterance:old.request,before:old.slots,after:slots};
@@ -136,7 +144,7 @@ export function createMind(a, other, world) {
         }
         objectives[lane]=o;
       }else if(old&&slots.kind!=='question')old.closed=true;
-    }
+    }else if(old && old.id===request.objective?.id && d.pursue===false)old.closed=true;
     request.decision=d;
     const o=objectives[lane];
     if(o&&!o.closed)request.objective=copy(o);
@@ -166,6 +174,7 @@ export function createMind(a, other, world) {
   function outcome(text,ok,kind,code){
     if(!attempt||(kind&&attempt.type!==kind))return;
     const item={...attempt,code,at:now(),text:String(text).slice(0,110),ok};
+    a.evolution?.outcome(item);
     attempt=null;
     lessons.push(item);
     track(item);
@@ -189,10 +198,11 @@ export function createMind(a, other, world) {
     status='Ready';
     next=now();
   }
-  function listen(from,text,privateChat=false,react=true,invitation=false) {
-    if(!text || (!privateChat && distance(a,from)>hearingRange)) return false;
+  function listen(from,text,privateChat=false,react=true,invitation=false,idle=false) {
+    if(!text || (!privateChat && (a.profile?.hearingRange===0||distance(a,from)>(a.profile?.hearingRange??hearingRange)))) return false;
     const human=!!from.human;
     const e=record('chat',text,human ? 'Player' : from.name || other.name,privateChat);
+    if(!human&&idle)e.idle=true;
     if(human&&!privateChat){
       // A vocative identifies the listener. The rest of the utterance is never
       // converted into an action, including names mentioned as a recipient.
@@ -222,7 +232,7 @@ export function createMind(a, other, world) {
   }
 
   function sound(from,type,radius=3.8) {
-    if(!from?.pos || from===a || distance(a,from)>radius) return;
+    if(!from?.pos || from===a || a.profile?.hearingRange===0 || distance(a,from)>radius*(a.profile?.hearingRange??hearingRange)/hearingRange) return;
     const last=history.at(-1);
     if(last?.kind==='sound' && last.text.startsWith(type) && now()-last.at<.8) return;
     const detail=type+' · '+bearing(a,from);
@@ -243,7 +253,6 @@ export function createMind(a, other, world) {
     const mode = !incoming ? 'self' : incoming.secret ? 'private' : incoming.human ? 'room' : 'peer';
     // Continue a private objective privately. Never expose that channel to room turns.
     const hidden = incoming ? incoming.secret : secret;
-    const previous = hidden===secret ? goal : '';
     const message = incoming?.text || '';
     const speaker = incoming ? incoming.from+' ('+incoming.direction+')' : '';
     status='Observing';
@@ -254,13 +263,22 @@ export function createMind(a, other, world) {
         if(!queued.has(item.at))queued.set(item.at,new Set());
         queued.get(item.at).add(item.text);
       }
-      const memory=recall(history,at,hidden,message,queued);
-      const request={name:a.name,mode,invitation:incoming?.invitation||false,goal:previous,senses,memory,speaker,message};
-      request.private=hidden;
-      request.decisionVersion=1;
+      const active=!!a.task;
       const prior=objectives[+hidden];
       if(prior&&at-prior.started>=180)prior.closed=true;
-      if(prior&&at-prior.started<180&&!incoming?.invitation){
+      const free=!incoming?.human&&!incoming?.invitation&&!active&&!senses.sensedOffer&&(!prior||prior.closed);
+      const frames=glimpses[+hidden];
+      const {frame,summary}=experience(frames,at,senses,(a.angle||0)+(a.neck||0),a.distance||0);
+      // De-emphasize an old goal after repeated inaction or the same fixation.
+      const repeated=free && frames.length>=2 && frames.slice(-2).every(f=>
+        at-f.at<45 && (f.idle || (f.choice===frames.at(-1).choice && summary.similarViewSeconds>=4)));
+      const previous=hidden===secret&&!repeated ? goal : '';
+      const memory=recall(history,at,hidden,message,queued,free);
+      const request={name:a.name,mode,invitation:incoming?.invitation||false,goal:previous,senses,memory,speaker,message};
+      if(free)request.experience=summary;
+      request.private=hidden;
+      request.decisionVersion=1;
+      if(prior&&at-prior.started<180&&!incoming?.invitation&&(!prior.closed||incoming?.human)){
         request.objective=copy(prior);
         if(!prior.closed)request.intent=prior.request;
       }
@@ -268,7 +286,6 @@ export function createMind(a, other, world) {
       if(incoming?.human&&repairs[+hidden].length)request.repairs=repairs[+hidden];
 
       const batch=attention.batch(hidden);
-      const active=!!a.task;
       if(active||batch.items.length)request.attention={active,changes:batch.items};
       const focus=words(message+' '+previous+' '+(request.intent||''));
       const clues=map.describe(hidden).filter(m=>!senses.visible?.[m.id])
@@ -281,19 +298,23 @@ export function createMind(a, other, world) {
       if(attempt?.secret===hidden)request.intent=attempt.request;
       if(incoming?.human)request.lessons=recallAttempts(message,hidden);
       if(secret===hidden){
-        if(context?.private===hidden&&receivedAt!==null&&at-receivedAt<30)request.lastAction=action;
+        if(!repeated&&context?.private===hidden&&receivedAt!==null&&at-receivedAt<30)request.lastAction=action;
         const last=lessons.at(-1);
         if(last&&last.secret===hidden&&at-last.at<30)request.recentResult=last.text;
       }
-      const image=world.capture(a);
+      const image=world.capture(a),priorRevision=gripRevision;
+      if(a.profile)request.profile=a.profile;
       status='Deciding';
-      const result=await world.request('/api/think',{...request,image},controller.signal);
+      const parallel=a.profile?.thinking==='evolution-'+a.name.toLowerCase()&&
+        a.profile.vision===a.profile.thinking&&!request.invitation;
+      const result=await world.request('/api/think',{...request,image,
+        ...(parallel?{roleMemory:roles.view(hidden)}:{})},controller.signal);
       if(controller!==pending || controller.signal.aborted) return;
       latency=Math.round(performance.now()-started);
-      // Normal local decisions are sub-second. Allow a full 2x-speed
-      // round trip, then reacquire sight instead of using stale coordinates.
+      // Check simulation and wall time independently, including at 2x speed.
       if(now()-at>3.5 || latency>3500)world.slowForSenses?.();
       if(now()-at>5 || latency>5000) {
+        a.evolution?.health(false,'Expired view');
         expired++;
         status='View expired';
         next=now()+.15;
@@ -303,14 +324,16 @@ export function createMind(a, other, world) {
       const live=a.sensation||world.senses(a);
       const target=result.action?.target;
       const lost=target&&senses.visible?.[target]&&a.sight&&!a.sight[target];
-      if(loads(live)!==loads(senses)||lost){
+      if(priorRevision!==gripRevision||loads(live)!==loads(senses)||lost){
         stale++;
         status='Checking updated senses';
         attention.signal('recheck',lost?'Target left view':'Grip changed during decision',hidden);
         next=now()+.1;
         return;
       }
+      if(parallel&&result.action)roles.accept(hidden,result.consultation,result.action,senses);
       attention.ack(batch.cut);
+      a.evolution?.health(!!result.action,result.rejected||'');
       if(incoming) inbox.shift();
       remember(at,hidden,senses.visible||{},image,incoming?.human);
       const resume=active&&!incoming&&a.task&&sameAction(action,result.action);
@@ -320,10 +343,14 @@ export function createMind(a, other, world) {
       capturedAt=at;
       receivedAt=now();
       delete request.repairs;
+      delete request.profile;
+      request.models=result.models;
+      request.selected=result.action;
+      if(resume)request.continued=true;
       rememberDecision(incoming,request,result,hidden);
       context=request;
       caption=result.see || '';
-      if(!preserve)goal=result.goal==='keep'||(active&&observing&&!incoming&&previous)?previous:result.goal||'';
+      if(!preserve)goal=result.goal==='keep'?previous:result.goal||'';
       if(resume)result.action={type:'wait'};
       const priorAction=action;
       action=result.action || null;
@@ -334,6 +361,10 @@ export function createMind(a, other, world) {
       a.latency=latency;
       failures=0;
       record('sight',caption,'',hidden);
+      const idle=!active&&['wait','relax','stop'].includes(action?.type);
+      const choice=[action?.type||'rejected',action?.target||action?.posture].filter(Boolean).join(' ');
+      frames.push({...frame,choice,idle});
+      if(frames.length>16)frames.shift();
       const objective=objectives[+hidden];
       const continuing=action&&result.decision&&objective&&!objective.closed&&
         request.objective?.id===objective.id&&['approach','pickup','offer'].includes(action.type);
@@ -348,11 +379,11 @@ export function createMind(a, other, world) {
         }
       }
       if(action) {
-        record('intent',JSON.stringify(action),'',hidden);
-        status=action.type;
+        record('intent',JSON.stringify(request.selected),'',hidden);
+        status=resume?'Continuing '+request.selected.type:action.type;
         world.act(a,action);
         if(active&&a.task&&observing&&!incoming&&priorAction)action=priorAction;
-        if(attempt&&!['approach','offer','accept','offer_apple','receive_apple','pickup','reach','walk','draw_circle','erase_ink'].includes(attempt.type))attempt=null;
+        if(attempt&&!['approach','offer','accept','offer_apple','receive_apple','pickup','reach','walk','draw_circle','erase_ink','press_button'].includes(attempt.type))attempt=null;
       } else {
         status='Action rejected';
         event(result.rejected || 'No valid action');
@@ -364,18 +395,20 @@ export function createMind(a, other, world) {
       const echo=!incoming?.human && reply && history.slice(-50).some(e=>e.kind==='chat'&&now()-e.at<60&&norm(e.text)===norm(reply));
       const clean=reply&&!/[{}\[\]]|^(?:Leo|Nia|You|Player|assistant|system)\s*:/i.test(reply);
       if(clean && !echo && (incoming || now()>=quietUntil)) {
-        record('chat',reply,a.name,hidden);
+        const e=record('chat',reply,a.name,hidden);
+        if(idle&&!incoming?.human)e.idle=true;
         quietUntil=now()+12;
-        world.emit(a,reply,hidden,mode==='self');
+        world.emit(a,reply,hidden,mode==='self',!!e.idle);
       }
-      next=now()+(inbox.length ? .05 : 1.35+Math.random()*.9);
+      next=now()+(inbox.length ? .05 : (a.profile?.decisionDelay??1.8)*(.75+Math.random()*.5));
     } catch(error) {
       if(controller!==pending || controller.signal.aborted) return;
       const reason=String(error.message || error).slice(0,130);
+      a.evolution?.health(false,reason);
       status='Retry · '+reason;
       // A superseded request can still be releasing the resident on the server.
       if(reason==='Resident is busy'){
-        next=now()+.15;return;
+        next=now()+.65;return;
       }
       a.online=false;
       failures++;
@@ -392,9 +425,12 @@ export function createMind(a, other, world) {
   function snapshot(full=true,wire=false) {
     // The runtime serializes immediately and never mutates these records.
     const data={owner:a.name,places:map.describe(secret,true),reflexes,changes:attention.recent(secret),stale,goal,action,caption,context,status,latency,secret,capturedAt,receivedAt,expired,
+      parallel:context?.models?.thinking==='evolution-'+a.name.toLowerCase()&&
+        context.models.vision===context.models.thinking?roles.status(secret):null,
+      ...(full?{roleMemory:roles.save()}:{}),
       queued:inbox.filter(m=>m.human).length,
       objective:objectives[+secret],verifiedRepairs:repairs[+secret].length,
-      ...(full ? {inbox,lessons,attempt,visuals,objectives,repairs,generation,spatial:map.save()} : {}),
+      ...(full ? {inbox,lessons,attempt,visuals,objectives,repairs,generation,glimpses,spatial:map.save()} : {}),
       age:capturedAt===null ? null : Math.max(0,now()-capturedAt), historyCount:history.length,
       history:full?history:history.slice(-12), savedAt:now()};
     return wire?data:copy(data);
@@ -402,8 +438,10 @@ export function createMind(a, other, world) {
   function restore(saved={}) {
     cancel();
     const state=copy(saved?.owner&&saved.owner!==a.name?{}:saved||{});
+    roles.restore(state.roleMemory);
     attention.reset();stale=state.stale||0;reflexes=state.reflexes||[];
     const shift=now()-(state.savedAt ?? now());
+    glimpses=[0,1].map(i=>(state.glimpses?.[i]||[]).slice(-16).map(f=>({...f,at:f.at+shift})));
     history=state.history || [];
     objectives=state.objectives||[null,null];
     repairs=state.repairs||[[],[]];
@@ -450,6 +488,8 @@ export function createMind(a, other, world) {
       const due=now()>=next&&(!a.task||inbox.length);
       if(due||attention.ready())void decide();
     },
+    get needsCompression(){return roles.due();},
+    compress(at){roles.compact(at);},
     get busy(){return !!pending;},
     get status(){return status;}
   };

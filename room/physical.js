@@ -21,7 +21,7 @@ function rigid(o){
 function inHand(a,side){
   const arm=a.arms[side];
   return {a,side,arm,pos:new V(),v:new V(),rot:new Q(),omega:new V(),
-    pads:arm.pads.map(p=>({...p,pos:new V()})),ready:false};
+    pads:arm.pads.map(p=>({...p,pos:new V(),v:new V()})),ready:false};
 }
 function sampleHand(hand,dt){
   const {arm,pos,v,rot,omega}=hand;
@@ -33,21 +33,39 @@ function sampleHand(hand,dt){
     const len=Math.hypot(dq.x,dq.y,dq.z);
     if(len>1e-7)omega.set(dq.x,dq.y,dq.z).multiplyScalar(2*Math.atan2(len,Math.abs(dq.w))*Math.sign(dq.w)/(len*dt)).clampLength(0,12);
   }
-  for(const pad of hand.pads)pad.pos.copy(pad.node.position).applyQuaternion(q).add(here);
+  for(const pad of hand.pads){
+    pad.v.copy(pad.pos);
+    pad.pos.copy(pad.node.position).applyQuaternion(q).add(here);
+    if(hand.ready&&dt>0)pad.v.sub(pad.pos).multiplyScalar(-1/dt).clampLength(0,8);
+    else pad.v.set(0,0,0);
+  }
   pos.copy(here);rot.copy(q);hand.ready=true;
 }
-function note(a,part,material,pressure){
+// Keep the strongest contact per region/material. Resolve its location in
+// the wearer's current frame, including when crouching or turning.
+const inverseBody=new T.Matrix4(),samplePoint=new V(),relative=new V();
+function note(a,part,material,pressure,point,velocity,otherVelocity,normal){
   const t=a.sensation,level=clamp(pressure,0,1);
   const prev=t.contacts.find(c=>c.part===part && c.material===material);
-  if(prev){prev.pressure=Math.max(prev.pressure,level);return;}
-  t.contacts.push({part,material,pressure:level});
+  if(prev&&prev.pressure>=level)return;
+  const hit=prev||{part,material};
+  if(!prev)t.contacts.push(hit);
+  hit.pressure=level;
+  if(!point||!velocity)return;
+  hit.location=samplePoint.copy(point).applyMatrix4(inverseBody.copy(a.person.matrixWorld).invert()).toArray();
+  relative.copy(velocity);
+  if(otherVelocity)relative.sub(otherVelocity);
+  hit.speed=relative.length();
+  const approach=normal?relative.dot(normal):0;
+  hit.motion=hit.speed<.025?'still':approach>.04?'pressing':approach<-.04?'separating':normal?'sliding':'moving';
 }
-function press(hand,pad,material,level){
+function press(hand,pad,material,level,otherVelocity,normal){
   const s=hand.a.sensation[hand.side];
   s.pressure=Math.max(s.pressure,level);
   if(pad.index<0)s.palm=Math.max(s.palm,level);
   else s.pads[pad.index]=Math.max(s.pads[pad.index],level);
-  note(hand.a,hand.side+' '+(pad.index<0?'palm':digitNames[pad.index]),material,level);
+  note(hand.a,hand.side+' '+(pad.index<0?'palm':digitNames[pad.index]),material,level,
+    pad.pos,pad.v,otherVelocity,normal);
 }
 
 // Measure opposed surface normals, not a canned curl or a distance-to-target test.
@@ -63,13 +81,15 @@ function contact(hand,b,dt){
     if(depth<=0)continue;
     n.multiplyScalar(1/Math.max(1e-6,dist));
     const pressure=clamp(depth/.011,0,1);
-    press(hand,pad,b.material,pressure);
+    const toward=n.clone().negate();
+    const skinVelocity=b.w.clone().cross(pad.pos.clone().sub(b.p)).add(b.v);
+    press(hand,pad,b.material,pressure,skinVelocity,toward);
     const sensor=hand.a.sensation[hand.side];
     if(!sensor.touching)sensor.touching=[];
     if(!sensor.touching.includes(b.o.key))sensor.touching.push(b.o.key);
     if(!b.slot && b.o.key==='spray' && pad.index===1 && Math.abs(pad.pos.clone().sub(b.p).dot(axis)-.035)<.022 && pressure>.32){
       b.trigger=Math.max(b.trigger,pressure);
-      note(hand.a,hand.side+' index','trigger',b.trigger);
+      note(hand.a,hand.side+' index','trigger',b.trigger,pad.pos,pad.v,skinVelocity,toward);
     }
     if(b.r>.10){
       if(depth<=pad.r+.022)b.points.push({hand,n,pad,pressure});
@@ -213,14 +233,31 @@ function populate(scene,objects,kit){
 }
 function skinProbes(a){
   const result=[];
-  const add=(node,part,r,x=0,y=0,z=0,material='skin')=>{
-    if(node)result.push({a,node,part,r,material,offset:new V(x,y,z),p:new V(),v:new V(),ready:false});
+  const add=(node,part,r,x=0,y=0,z=0,material='skin',surface=false)=>{
+    if(node)result.push({a,node,part,r,material,surface,offset:new V(x,y,z),p:new V(),v:new V(),ready:false});
   };
   add(a.person,'chest',.165,0,1.225,0,'cloth');
   add(a.person,'waist',.158,0,1.025,0,'cloth');
   add(a.head,'head',.158);
+  // Overlapping tactile regions follow the same moving bones. They sense
+  // between collision centres without applying the same impulse twice.
+  add(a.person,'neck',.074,0,1.435,0,'skin',true);
+  add(a.person,'abdomen',.143,0,1.108,.046,'cloth',true);
+  add(a.person,'back',.129,0,1.166,-.057,'cloth',true);
   for(const side of sides){
     const i=side==='right'?-1:1;
+    add(a.person,side+' shoulder',.094,i*.167,1.316,0,'cloth',true);
+    add(a.person,side+' hip',.096,i*.094,.91,0,'cloth',true);
+    for(const t of [-.31,.31]){
+      // The upper and lower arm mesh transforms scale a unit-length link.
+      add(a.arms[side].upper,side+' upper arm',.054,0,t,0,'cloth',true);
+      add(a.arms[side].lower,side+' forearm',.043,0,t,0,'skin',true);
+    }
+    for(const y of [-.093,-.32]){
+      add(a.bones?.['leg'+i],side+' thigh',.078,0,y,0,'cloth',true);
+      add(a.bones?.['shin'+i],side+' shin',.058,0,y,0,'cloth',true);
+    }
+    add(a.bones?.['foot'+i],side+' heel',.064,0,-.054,-.058,'shoe',true);
     add(a.arms[side].elbow,side+' elbow',.057);
     add(a.arms[side].lower,side+' forearm',.048);
     add(a.arms[side].upper,side+' arm',.065);
@@ -240,13 +277,26 @@ function measureBody(nodes,dt){
     body.p.copy(p);body.ready=true;
   }
 }
-function bump(b,node){
+function bump(b,node,senseOnly=false){
   const sum=b.r+node.r;
-  if(node.p.distanceToSquared(b.p)>sum*sum)return;
+  if(node.p.distanceToSquared(b.p)>(sum+b.h)**2)return;
   const normal=b.p.clone().sub(node.p);
   const depth=sum-normal.length();
+  // Refine only nearby probes against the closest point on a moving
+  // barrel, including ends that can brush a sleeve while held.
+  const toward=normal.clone();
+  if(b.h){
+    const axis=up.clone().applyQuaternion(b.q);
+    toward.addScaledVector(axis,-clamp(normal.dot(axis),-b.h,b.h));
+  }
+  const overlap=sum-toward.length();
+  if(overlap<=0)return;
+  toward.normalize();
+  const point=node.p.clone().addScaledVector(toward,node.r);
+  const speed=b.w.clone().cross(point.clone().sub(b.p)).add(b.v);
+  note(node.a,node.part,b.material,overlap/.016,point,node.v,speed,toward);
+  if(node.surface||senseOnly||depth<=0)return;
   normal.normalize();
-  note(node.a,node.part,b.material,depth/.016);
   const closing=node.v.clone().sub(b.v).dot(normal);
   if(closing>0){
     b.v.addScaledVector(normal,closing*(b.o.key==='ball'?1.46:1.03));
@@ -274,6 +324,10 @@ function onBoard(p,kit){
   const f=kit?.bounds;
   return f && Math.abs(p.z)<f.w/2 && Math.abs(p.y-f.y)<f.h/2;
 }
+function surfaceGap(o,p){
+  if(!o.surfaceGap)return Math.hypot(p.x-o.pos.x,p.z-o.pos.z)-o.radius;
+  return o.surfaceGap(p);
+}
 function bodySenses(hands,nodes,kit,section,objects){
   for(const h of hands){
     const a=h.a;
@@ -286,7 +340,7 @@ function bodySenses(hands,nodes,kit,section,objects){
         press(h,pad,'board',clamp((pad.r-Math.abs(kit.bounds.x-p.x))/.01,0,1));
       for(const o of objects){
         if(o.movable||o.fixture||p.y-pad.r>o.pos.y+(o.size?.y??1.001)+.07)continue;
-        const overlap=pad.r+o.radius-Math.hypot(p.x-o.pos.x,p.z-o.pos.z);
+        const overlap=pad.r-surfaceGap(o,p);
         if(overlap>0)press(h,pad,o.key==='stand'?'wood':'painted surface',clamp(overlap/.012,0,1));
       }
       if(p.y<.016+pad.r)press(h,pad,'floor',clamp((.016+pad.r-p.y)/.01,0,1));
@@ -295,7 +349,9 @@ function bodySenses(hands,nodes,kit,section,objects){
         const d=p.distanceToSquared(n.p);
         if(d>(pad.r+n.r)**2)continue;
         const f=clamp((pad.r+n.r-Math.sqrt(d))/.012,0,1);
-        press(h,pad,n.material,f);note(n.a,n.part,'skin',f);
+        const toward=n.p.clone().sub(p).normalize();
+        press(h,pad,n.material,f,n.v,toward);
+        note(n.a,n.part,'skin',f,p,n.v,pad.v,toward.negate());
       }
     }
     for(const other of hands){
@@ -306,7 +362,14 @@ function bodySenses(hands,nodes,kit,section,objects){
           const d=pad.pos.distanceToSquared(op.pos);
           if(d<(pad.r+op.r)**2){
             const f=clamp((pad.r+op.r-Math.sqrt(d))/.014,0,1);
-            press(h,pad,'skin',f);press(other,op,'skin',f);
+            const toward=op.pos.clone().sub(pad.pos).normalize();
+            press(h,pad,'skin',f,op.v,toward);press(other,op,'skin',f,pad.v,toward.negate());
+            // An open hand can yield to an unexpected, fast-moving touch.
+            // Never use a partner's intent, object identity or location.
+            if(a!==other.a&&f>.05){
+              if(h.v.lengthSq()<.04&&other.v.lengthSq()>.36)a.sensation[h.side].jostled=true;
+              if(other.v.lengthSq()<.04&&h.v.lengthSq()>.36)other.a.sensation[other.side].jostled=true;
+            }
           }
         }
       }
@@ -314,20 +377,27 @@ function bodySenses(hands,nodes,kit,section,objects){
   }
   for(let i=0;i<nodes.length;i++){
     const n=nodes[i],p=n.p;
-    if(p.y-n.r<.018)note(n.a,n.part,'floor',(.018+n.r-p.y)/.02);
-    if(wallDist(p,section)<n.r)note(n.a,n.part,'plaster',.5);
-    if(onBoard(p,kit)&&Math.abs(kit.bounds.x-p.x)<n.r)note(n.a,n.part,'board',.5);
+    if(p.y-n.r<.018){
+      // One floor reading per foot. Its position distinguishes a heel
+      // landing from a loaded forefoot without duplicating quiet contact.
+      const part=n.part.replace(/ heel$/,' foot');
+      note(n.a,part,'floor',(.018+n.r-p.y)/.02,new V(p.x,.016,p.z),n.v,null,new V(0,-1,0));
+    }
+    if(wallDist(p,section)<n.r)note(n.a,n.part,'plaster',.5,p,n.v);
+    if(onBoard(p,kit)&&Math.abs(kit.bounds.x-p.x)<n.r)note(n.a,n.part,'board',.5,p,n.v);
     for(const o of objects){
       if(o.movable||o.fixture)continue;
-      const gap=Math.hypot(p.x-o.pos.x,p.z-o.pos.z)-o.radius-n.r;
+      const gap=surfaceGap(o,p)-n.r;
       if(gap<.025 && p.y-n.r<=o.pos.y+(o.size?.y??1.02)+.07)
-        note(n.a,n.part,o.key==='stand'?'wood':'painted surface',(.025-gap)/.04);
+        note(n.a,n.part,o.key==='stand'?'wood':'painted surface',(.025-gap)/.04,p,n.v);
     }
     for(let j=0;j<i;j++){
       const other=nodes[j];
       if(n.a===other.a || p.distanceToSquared(other.p)>(n.r+other.r)**2)continue;
       const level=clamp((n.r+other.r-p.distanceTo(other.p))/.035,0,1);
-      note(n.a,n.part,other.material,level);note(other.a,other.part,n.material,level);
+      const toward=other.p.clone().sub(p).normalize(),where=p.clone().addScaledVector(toward,n.r);
+      note(n.a,n.part,other.material,level,where,n.v,other.v,toward);
+      note(other.a,other.part,n.material,level,where,other.v,n.v,toward.negate());
     }
   }
 }
@@ -354,7 +424,7 @@ function barriers(b,kit,section,objects){
     const hit=planeHit(p,kit,section);
     const tip=cap && offset===cap;
     if(tip && b.o.key!=='spray' && hit.dist<=.002 && dir.dot(hit.normal)>(erasing?.75:.32)){
-      for(const h of b.graspers)note(h.a,h.side+' tool tip',hit.name==='board'?'board':'plaster',clamp((.003-hit.dist)/.005,0,1));
+      for(const h of b.graspers)note(h.a,h.side+' tool tip',hit.name==='board'?'board':'plaster',clamp((.003-hit.dist)/.005,0,1),p,b.v,null,hit.normal);
       kit?.mark?.(b.o,hit.name,p,erasing?.069:.006);
       b.marking=true;
     }
@@ -431,7 +501,7 @@ function senseFabric(slot,hands){
       if(d>=pad.r)continue;
       const strength=clamp((pad.r-d)/.015,0,1);
       press(hand,pad,'pocket fabric',strength);
-      note(slot.owner,'belt','touch',strength);
+      note(slot.owner,'belt','touch',strength,pad.pos,pad.v);
       slot.fabric.add(hand);
     }
   }
@@ -544,7 +614,10 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
     a.hands={right:restHand(-1),left:restHand(1)};
     a.sensation=partState();
     a.grip=false;a.touch='';a.lastTouch='';
-    for(const side of sides)a.arms[side].reset();
+    for(const side of sides){
+      const arm=a.arms[side];
+      arm.reset();arm.assist=arm.reflexFlex=arm.withdraw=0;
+    }
   }
   for(const a of people){
     init(a);
@@ -581,12 +654,16 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
     return {ok:true,item:b.o.key};
   }
   function control(a,cmd,manual=false){
-    const t=a.hands[cmd.side==='left'?'left':'right'];
+    const side=cmd.side==='left'?'left':'right',t=a.hands[side];
+    a.arms[side].withdraw=0;
+    delete a.sensation[side].jostled;
     if(manual)t.manual=true;
     else delete t.manual;
     for(const k of axes)if(Number.isFinite(cmd[k]))t[k]=clamp(cmd[k],-Math.PI,Math.PI);
     if(Array.isArray(cmd.fingers)){
-      t.releasing=cmd.fingers.some((v,i)=>Number.isFinite(v)&&v<t.fingers[i]-.01);
+      const opening=cmd.fingers.map((v,i)=>Number.isFinite(v)&&v<t.fingers[i]-.01);
+      t.opening=manual?opening:undefined;
+      t.releasing=manual?opening.filter(Boolean).length>=3||cmd.fingers.every(v=>v===0):opening.some(Boolean);
       for(let i=0;i<5;i++)if(Number.isFinite(cmd.fingers[i]))t.fingers[i]=clamp(cmd.fingers[i],0,1);
     }
   }
@@ -604,10 +681,24 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
         speed=Math.min(speed,Math.max(0,along)+dt*accel,Math.sqrt(2*accel*length));
       }
       const start=target.manual?arm.hand.position.clone():null;
-      const prior=arm.assist||0;
-      arm.assist=a.human||practice?0:gripResponse(target,sensor,dt,prior);
+      const gain=a.human||practice?0:clamp(a.profile?.gripAssist??1,0,1);
+      const prior=arm.assist;
+      arm.reflexFlex=gain?gripResponse(target,sensor,dt,arm.reflexFlex):0;
+      arm.assist=gain*arm.reflexFlex;
       if(!prior&&arm.assist)a.brain?.reflex?.(side+' grip',sensor.holding);
-      arm.pose(dt,gripTarget(target,sensor,arm.assist),sensor.pads,speed);
+      let pose=gripTarget(target,sensor,arm.assist);
+      const open=gain&&target.z>.16&&!sensor.grip&&!sensor.holding&&!a.study?.active&&!a.path&&
+        target.fingers.every(f=>f<.04)&&arm.state.fingers.every(f=>f<.04);
+      if(!open)arm.withdraw=0;
+      else if(dt&&sensor.jostled&&!arm.withdraw){
+        arm.withdraw=.17;
+        a.brain?.reflex?.(side+' hand','withdrew from a bump');
+      }
+      if(arm.withdraw>0){
+        pose={...target,z:target.z-.11*gain};
+        arm.withdraw=Math.max(0,arm.withdraw-dt);
+      }
+      arm.pose(dt,pose,sensor.pads,speed);
       if(!practice && dt>0)constrainHand(a,arm,kit,section);
       arm.velocity=start&&dt>0?start.sub(arm.hand.position).multiplyScalar(-1/dt):null;
     }
@@ -652,9 +743,7 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
         const partner=b.supports.find(other=>other.a!==hand.a);
         if(partner)hand.a.sensation[hand.side].shared=partner.a.name;
       }
-      if(!practice && !b.held){
-        for(const node of nodes)bump(b,node);
-      }
+      if(!practice)for(const node of nodes)bump(b,node,b.held);
       b.p.addScaledVector(b.v,t);
       if(b.w.lengthSq()>1e-8)b.q.premultiply(new Q().setFromAxisAngle(b.w.clone().normalize(),b.w.length()*t)).normalize();
       support(b,t,practice,kit,fruit);
@@ -721,6 +810,12 @@ export function createPhysical({scene,people,sims=[],objects=[],fruit,kit,sectio
       kit?.load?.(s.ink,revision);
     }
     for(const node of [...hands,...nodes])node.ready=false;
+    // A snapshot already includes the measured pose. A reflex from the
+    // previous timeline must not withdraw that hand a second time.
+    for(const {a,arm,side} of hands){
+      arm.assist=arm.reflexFlex=arm.withdraw=0;
+      delete a.sensation[side].jostled;
+    }
   }
   function reset(){
     for(const b of bodies){b.p.copy(b.start);b.q.copy(b.startQ);}

@@ -1,3 +1,4 @@
+import {settingsEditor} from './profiles.js';
 const $=id=>document.getElementById(id);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=t=>[Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
@@ -9,6 +10,9 @@ const metric=(x,title)=>'<span class="metric"><b>'+esc(x)+'</b>'+title+'</span>'
 const heading=t=>'<h3>'+t+'</h3>';
 const card=(title,value,kind='',meta='')=>'<div class="pad '+esc(kind)+'"><small>'+esc(meta)+'</small><b>'+esc(title)+'</b><p>'+esc(value)+'</p></div>';
 const pretty=v=>JSON.stringify(v,null,2);
+const angles=pose=>Object.entries(pose).map(([k,v])=>k+' '+(typeof v==='number'?v+'°':angles(v))).join(' · ');
+const touch=c=>[c.material,c.motion,c.location&&c.location.map(x=>x.toFixed(2)).join(' / ')+' m',
+  Number.isFinite(c.speed)?c.speed.toFixed(2)+' m/s':''].filter(Boolean).join(' · ');
 const resets={
   room:'Restore positions, postures, objects and clean surfaces. Keep histories, landmarks and skills. Clear remembered object positions.',
   minds:'Clear both histories, maps, goals and the shared chat. Keep room positions, marks and learned skills.',
@@ -30,30 +34,50 @@ function body(a){
     (s.pocket?heading('Belt pocket')+card(s.pocket.item||'Empty', ['left','right'].map(side=>{
       const h=s.pocket[side];return side+' · '+(h.ready?'ready':h.reason||'out of reach');
     }).join(' / '),'feedback',Math.round(s.pocket.loadKg*1000)+' g'):'')+
-    (s.jointsDeg?card('Spine / hip / knee',Object.values(s.jointsDeg).join('° / ')+'°'):'')+
+    (s.jointsDeg?card('Joint angles',angles(s.jointsDeg)):'')+
     (s.floorGapMm?card('Floor clearance',Object.entries(s.floorGapMm).map(([k,v])=>k+' '+v+' mm').join(' · ')):'')+
-    heading('Touch')+(s.contacts.length?s.contacts.map(c=>card(c.part,c.material,'feedback',percent(c.pressure)+'%')).join(''):'Clear')+
+    heading('Touch')+(s.contacts.length?'<p>Location relative to the body · left, up, forward</p>'+s.contacts.map(c=>card(c.part,touch(c),'feedback',percent(c.pressure)+'%')).join(''):'Clear')+
+    (s.console?card('Control panel',s.console.display,'intent',s.console.reachable?'Within reach':'In view'):'')+
     heading('In sight')+(Object.entries(s.visible).map(([id,v])=>'<span class="chip">'+esc(id)+' · '+v.range.toFixed(1)+' m · '+v.eyes+'</span>').join('')||'No identified objects')+
     heading('Other senses')+card('Smell',s.smell)+(s.proximity?card('Proximity cues',s.proximity.map(v=>v.rightDegrees+'° at '+v.clearance+' m').join(', ')||'Clear'):'')+
     (a.brain.history.filter(e=>e.kind==='sound').slice(-3).map(e=>card('Heard',e.text,'',time(e.at))).join(''));
 }
+function roles(b){
+  const info=b.parallel;
+  if(!info)return '';
+  const names={self:'Self & belongings',movement:'Movement',decision:'Proposed intention',thinking:'Visual observation'};
+  return heading('Parallel inference')+
+    '<p>Turn '+esc(info.turn)+' · '+esc(info.model)+' · '+(b.secret?'Private':'Room')+'</p>'+
+    Object.entries(names).map(([key,title])=>{
+      const r=info.roles[key];
+      return card(title,r.note||'No observation','',r.ms+' ms · '+r.tokens+' tokens');
+    }).join('')+
+    card('Context reserve',info.reserve+' tokens held back per '+info.budget+' token budget. Four histories compact together.\n'+
+      'Largest history · '+Math.round(100*Math.max(...Object.values(info.stored))/info.threshold)+'% to compression'+
+      (info.lastSync!=null?'\nLast synchronized at '+time(info.lastSync):''),'feedback',info.cycles+' compressions');
+}
 function mind(a){
   const b=a.brain,last=b.history.filter(e=>e.kind==='feedback').at(-1);
+  const result=b.history.filter(e=>e.kind==='outcome').at(-1);
   return '<div class="summary">'+metric(b.latency?b.latency+' ms':'—','Last reply')+metric(b.age==null?'—':b.age.toFixed(1)+' s','Image age')+metric(b.expired||0,'Expired')+'</div>'+
+    card('Last model response',b.context?.models?'Thinking · '+b.context.models.thinking+'\nVision · '+b.context.models.vision:'Awaiting a confirmed response','',b.status)+
+    card('Selected action',b.context?.selected?JSON.stringify(b.context.selected):b.receivedAt!=null?'No valid action':'No response yet','intent',b.context?.continued?'Continued in place':'')+
+    (JSON.stringify(b.action)!==JSON.stringify(b.context?.selected)&&b.action?card('Ongoing movement',JSON.stringify(b.action)):'')+
+    (result?card('Last outcome',result.text,'feedback',time(result.at)):'')+
+    roles(b)+
+    (last?card('Latest feedback',last.text,'feedback',time(last.at)):'')+
     heading('Personal map')+
     (b.places?.map(p=>card(p.id,p.where+' · '+p.clue,'',p.current?'In view':p.source+' '+p.secondsAgo+'s ago · '+p.confidence+'%')).join('')||'<p>No remembered places yet.</p>')+
     heading('Attention and reflexes')+
     ([...(b.changes||[]),...(b.reflexes||[])].sort((x,y)=>y.at-x.at).slice(0,5).map(e=>card(e.kind,e.detail||e.item,'',time(e.at))).join('')||'<p>No recent changes.</p>')+
     (b.stale?card('Reconsidered',b.stale+' earlier decisions set aside after a change'):'')+
     (b.context?.message?card('Latest request',b.context.message,'',b.context.speaker):'')+
-    (b.context?.recentResult?card('Last result',b.context.recentResult):'')+
+    (!result&&b.context?.recentResult?card('Last result',b.context.recentResult):'')+
     card('Goal',b.goal||'No goal yet','',b.secret?'Private':'')+
     (b.objective?card('Request',b.objective.request,'',b.objective.verified?'Verified':b.objective.closed?'Ended':'Open')+
       (b.objective.latest?card('Correction',b.objective.latest):'')+
       b.objective.events.slice(-4).map(e=>card([e.type,e.target].filter(Boolean).join(' '),e.text,'',e.ok?'Confirmed':'Unconfirmed')).join(''):'')+
     (b.context?.decision?card('Decision model',b.context.decision.policy==='learned'?'Trained CPU model':'Vision and language','',b.verifiedRepairs+' verified corrections'):'')+
-    card('Chosen action',b.action?JSON.stringify(b.action):'Waiting for a decision','intent')+
-    (last?card('Physical feedback',last.text,'feedback',time(last.at)):'')+
     heading('What the model saw')+'<p>Left eye above right eye · '+(b.capturedAt==null?'No capture yet':time(b.capturedAt)+' → '+time(b.receivedAt)+' ('+(b.receivedAt-b.capturedAt).toFixed(2)+' s simulated)')+'</p>'+
     (a.image?'<img alt="Last decision, left eye then right eye" src="'+a.image+'">':'')+
     card('Description',b.caption||'No description')+
@@ -73,7 +97,13 @@ function skills(a){
     '<div class="summary">'+metric(m.pickup.delivered,'Delivered')+metric(m.pickup.misses,'Misses')+
     metric(m.pickup.speed+'%','Carry speed')+'</div>':'';
   const floor=m.pickup?.lifts||m.pickup?.retries?heading('Floor tools and ball')+'<div class="summary">'+metric(m.pickup.lifts,'Lifts')+metric(m.pickup.retries,'Misses')+'</div>':'';
-  return floor+pickup+summary+'<div class="summary">'+metric('v'+m.version,'Motor skill')+metric(r?r.before+'/'+r.total:'—','Baseline')+metric(r?r.after+'/'+r.total:'—','Candidate')+'</div>'+
+  const e=a.evolution,models=x=>x.thinking+' / '+x.vision;
+  const archive=e?.active?heading('Personal practice')+card(e.status,e.count+' saved events · '+e.rig,'feedback')+
+    card('Thinking / vision',models(e.active)+(e.previous?'\nRollback available · '+models(e.previous):''))+
+    (e.comparison?card('Latest comparison',e.comparison.wins+' gains · '+e.comparison.losses+' losses · '+e.comparison.total+' trials'):'')+
+    (e.latest?card('Latest event',[e.latest.kind,e.latest.side,e.latest.item].filter(Boolean).join(' · '),'',time(e.latest.at)):'')+
+    (e.episodes?.length?'<details><summary>Recent practice at last save</summary><pre>'+esc(pretty(e.episodes.slice(-8)))+'</pre></details>':''):'';
+  return archive+floor+pickup+summary+'<div class="summary">'+metric('v'+m.version,'Motor skill')+metric(r?r.before+'/'+r.total:'—','Baseline')+metric(r?r.after+'/'+r.total:'—','Candidate')+'</div>'+
     card('Pen grip',m.phase!=='Idle'?m.phase+' · '+percent(m.progress)+'%':m.last||'No trial yet')+
     '<meter min="0" max="1" value="'+m.progress+'"></meter>'+
     '<p>A hold requires a 4 cm lift and three seconds of continuous grip. Two unseen sets compare frozen controllers.</p>'+
@@ -84,6 +114,7 @@ function skills(a){
 }
 export function mountLab(world,sims,watch){
   const send=world.send,panel=$('panel'),tabs=[...$('tabs').children];
+  const edit=settingsEditor(world,$('residentSettings'));
   let cur=null,subject=null,tab=0,side=1,reset='',last=0,signature='',count=100;
   const train=a=>send({type:'practice',name:a.name});
   function dismiss(){panel.hidden=true;reset='';$('confirmBox').hidden=true;$('labButton').setAttribute('aria-expanded','false');}
@@ -107,8 +138,10 @@ export function mountLab(world,sims,watch){
     $('train').hidden=tab!==3;
     $('train').disabled=cur.motor.phase!=='Idle';
     $('eyeSelect').hidden=tab!==0;
+    $('facts').hidden=tab===4;$('residentSettings').hidden=tab!==4;
+    if(tab===4){edit(cur,force);return;}
     const sig=[cur.name,tab,tab===0?last:tab===1?b.receivedAt+'-'+Math.floor(b.age):tab===2?b.history.at(-1)?.at:JSON.stringify([cur.motor,cur.study]),count].join('-');
-    if(!force&&signature===sig)return;
+    if(!force&&signature===sig&&tab!==3)return;
     signature=sig;
     const details=$('facts').querySelector('details')?.open;
     const content=tab===0?body(cur):tab===1?mind(cur):tab===3?skills(cur):

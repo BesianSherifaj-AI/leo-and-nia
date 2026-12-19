@@ -7,12 +7,15 @@ import {floorPolicy} from './floorPolicy.js';
 import {muscle} from './dexterity.js';
 import {fruitPolicy} from './fruitPolicy.js';
 import {distance,hearingRange} from './mind.js';
+import {createPenTransfer} from './transfers.js';
 
 const {clamp}=MathUtils,{g,t}=fruitPolicy;
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
 const bearing=(a,p)=>Math.atan2(p.x-a.pos.x,p.z-a.pos.z);
 const local=(a,p)=>a.person.worldToLocal(p.clone());
 const held=h=>h.holding==='apple';
+const sole=(h,item)=>h.holding===item&&h.grip&&!h.shared;
+const audible=(from,to)=>distance(from,to)<=(to.profile?.hearingRange??hearingRange)&&to.profile?.hearingRange!==0;
 export function attend(a,p){
   const q=local(a,p);
   a.aim=clamp(Math.atan2(q.x,q.z),-1.31,1.31);
@@ -138,6 +141,7 @@ export function raisedApple({physical,scene,canStand},body,a,initial){
 
 export function createExchange({physical,sims,scene,canStand,objects},body,world){
   let r=null,last=null;
+  const penTransfer=createPenTransfer({physical,scene,canStand,body,approach,rotate,attend,bearing,local,finish});
   const obstacles=objects.filter(o=>!o.fixture&&!o.movable&&o.key!=='stand');
   function roomForLoad(a,x,z,yaw){
     const [u,,v]=r.load||r.pick;
@@ -160,7 +164,7 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
   const busy=a=>!!r&&(a===r.giver||a===r.receiver&&r.consent);
   const status=()=>r?r.info:last;
   const sensedOffer=a=>r?.ordinary&&r.receiver===a&&!r.consent?
-    {from:r.giver.name,item:'apple'}:undefined;
+    {from:r.giver.name,item:r.info.item}:undefined;
   function finish(reason,ok=false,code=ok?'completed':'failed'){
     if(!r)return;
     const {giver:a,receiver:b,info}=r;
@@ -195,43 +199,45 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
       return false;
     }
     const b=sims.find(p=>p!==a&&p.name===target);
-    if(!b||item!=='apple'||!['offer','accept','decline'].includes(type))return reject('Invalid partner, action or item.');
+    if(!b||!['apple','pen'].includes(item)||!['offer','accept','decline'].includes(type))return reject('Invalid partner, action or item.');
     const occupied=p=>p.study.active||p.nav.active||p.motion||p.path||p.kick||p.motor.status().active;
     if(type==='offer'){
       if(r)return reject('Busy · handoff already in progress.');
       if(occupied(a))return reject('Busy · finish the active task first.','busy');
       const h=physical.state(a).right;
-      if(!held(h)||h.shared)return reject('Need sole support of the apple in my right hand.');
+      if(!sole(h,item))return reject('Need sole support of the '+item+' in my right hand.');
       if(a.posture!=='stand'||!a.motor.status().version)return reject('Need a stable stance and verified grip.');
-      if(distance(a,b)>hearingRange)return reject(b.name+' is out of hearing range.','unheard');
+      if(!audible(a,b))return reject(b.name+' is out of hearing range.','unheard');
       if(b.task||occupied(b)||b.sensation.right.grip)return reject('Busy · '+b.name+' is occupied.','busy');
       r={ordinary:true,giver:a,receiver:b,start:world.clock(),scan:0,obstacles:new Map(),g:{pressure:1},t:{},nav:{explore:true},follow:{},
         info:{mode:'ordinary',item,giver:a.name,receiver:b.name,active:true,code:'pending',status:'Waiting for '+b.name,
           seen:false,grasp:true,shared:0,solo:0,carried:0,retries:0,drops:0,lifts:0}};
       a.task=true;
-      b.brain.listen(a,a.name+' offers you the apple.',false,true);
+      b.brain.listen(a,a.name+' offers you the '+item+'.',false,true);
       return true;
     }
-    if(!sensedOffer(a)||r.giver!==b)return reject('No matching offer pending.');
+    if(sensedOffer(a)?.item!==item||r.giver!==b)return reject('No matching offer pending.');
     if(type==='decline'){
-      const reason=a.name+' declined the apple.';
+      const reason=a.name+' declined the '+item+'.';
       a.brain.outcome?.(reason,true,'decline');
       finish(reason,false,'declined');
       return true;
     }
     const h=physical.state(b).right;
     const busy=occupied(a)||a.sensation.right.grip;
-    if(!held(h)||h.shared||busy||a.posture!=='stand'||!a.motor.status().version||distance(a,b)>hearingRange){
-      const reason=busy?'Busy · '+a.name+' cannot reach now.':!held(h)||h.shared?
-        'Apple no longer supported by giver alone.':'Need a free trained hand and standing support within hearing range.';
+    if(!sole(h,item)||busy||a.posture!=='stand'||!a.motor.status().version||!audible(a,b)){
+      const reason=busy?'Busy · '+a.name+' cannot reach now.':!sole(h,item)?
+        'The '+item+' is no longer supported by giver alone.':'Need a free trained hand and standing support within hearing range.';
       finish(reason,false,busy?'busy':'failed');
       return reject(reason);
     }
-    // Reconstruct the learned controller's neutral point from proprioception.
-    // Preserve the actual wrist orientation of the grip used at pickup.
-    r.release=g.slice();
-    r.release.splice(3,3,h.pitch,h.yaw,h.roll);
-    r.pick=[h.x,h.y,h.z].map((v,i)=>v-g[i]-g[i+12]);
+    if(item==='apple'){
+      // Reconstruct the learned controller's neutral point from proprioception.
+      // Preserve the actual wrist orientation of the grip used at pickup.
+      r.release=g.slice();
+      r.release.splice(3,3,h.pitch,h.yaw,h.roll);
+      r.pick=[h.x,h.y,h.z].map((v,i)=>v-g[i]-g[i+12]);
+    }
     r.consent=true;r.start=world.clock();r.info.code='accepted';
     r.info.status='Looking for '+a.name;
     a.task=true;
@@ -309,11 +315,12 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
       if(!b.study.active)invite();
       return;
     }
-    if(r.ordinary&&!r.consent&&!held(physical.state(a).right))return finish('Apple slipped before acceptance.',false,'dropped');
+    if(r.ordinary&&!r.consent&&!sole(physical.state(a).right,info.item))return finish('Lost sole support of the '+info.item+' before acceptance.',false,'dropped');
     // Allow a separate bounded interval for manipulation after a long
     // visual search. Later sightings cannot extend the deadline again.
     if(now-(r.found??r.start)>(r.consent?65+info.retries*27:22))return finish('Timed out · '+info.status,false,'timeout');
     if(!r.consent)return;
+    if(r.ordinary&&info.item==='pen')return penTransfer(r,now);
     const h=physical.state(a).right,q=physical.state(b).right;
     if(now>=r.scan){
       scene.updateMatrixWorld();
@@ -445,6 +452,7 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
       // Only observed shared pressure may trigger the learned withdrawal.
       physical.control(a,cmd);
     }else physical.control(a,muscle(g,r.g,h,r.pick,h.shared===b.name));
+    if(r.g.accepted&&h.shared===b.name)a.evolution?.handoff('right');
     if(held(h)){
       info.grasp=true;
       r.lost=0;

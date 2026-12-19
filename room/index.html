@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Leo &amp; Nia · Awareness Lab · Isolated</title>
+  <title>Leo &amp; Nia · Evolution Room · Isolated</title>
   <link rel="icon" href="data:,">
   <style>
     body { margin: 0; overflow: hidden; background: #cee7f1; }
@@ -52,6 +52,7 @@
   </style>
   <link rel="stylesheet" href="./room.css">
   <link rel="stylesheet" href="./lab.css">
+  <link rel="stylesheet" href="./studio.css">
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js" } }
   </script>
@@ -78,13 +79,12 @@
       <p>Invite one resident to draw and the other to erase. Both can decline. Your view stays put.</p>
       <p id="toolHint"></p>
       <div class="split"><label>Draw <select id="drawer"><option>Leo</option><option>Nia</option></select></label><button id="challenge">Invite both</button><span id="challengeState"></span></div>
-      <a id="boardReplay" href="/board-run.webm" target="_blank" rel="noopener">▶ Watch recorded trial · 36 s</a>
       <h3>Optional apple handoff</h3>
       <p>Choose who to ask first. Both residents must accept.</p>
       <div class="pair"><button id="offerLeo">Ask Leo</button><button id="offerNia">Ask Nia</button></div>
       <h3>Pen grip practice</h3>
       <div id="practiceRows"></div>
-      <p>A missed grip within reach can trigger another isolated trial. Only verified gains transfer between actions.</p>
+      <p>Practice starts only on request. A missed grip leaves the next choice to the resident.</p>
       <h3>Reset controls</h3>
       <div class="resets">
         <button data-scope="room">Room</button><button data-scope="minds">Minds</button>
@@ -93,9 +93,10 @@
       <div id="confirmBox" hidden><p id="effect"></p><div class="split"><button id="cancelReset">Cancel</button><button id="confirmReset">Confirm reset</button></div></div>
     </div>
     <section id="inspector" hidden>
-      <nav id="tabs"><button>Body</button><button>Mind</button><button>History</button><button>Skills</button></nav>
+      <nav id="tabs"><button>Body</button><button>Mind</button><button>History</button><button>Skills</button><button>Settings</button></nav>
       <div id="eyeSelect" class="split">View through<div class="pair"><button id="leftEye">Left eye</button><button id="rightEye">Right eye</button></div></div>
       <div id="facts"></div>
+      <form id="residentSettings" autocomplete="off" hidden></form>
       <button id="train" hidden>Practice pen grip</button>
     </section>
   </aside>
@@ -110,7 +111,7 @@
     <div id="composer">
       <output id="description"></output>
       <div id="channels" role="group" aria-label="Recipients">
-        <button id="room" title="Speak to everyone within 8 metres"><svg viewBox="0 0 24 24"><path d="M21 11a9 8 0 0 1-9 8 10 10 0 0 1-4-.8L3 20l1.4-4.5A8 8 0 0 1 3 11a9 8 0 0 1 18 0Z"/></svg>Room</button>
+        <button id="room" title="Speak to everyone within their hearing range"><svg viewBox="0 0 24 24"><path d="M21 11a9 8 0 0 1-9 8 10 10 0 0 1-4-.8L3 20l1.4-4.5A8 8 0 0 1 3 11a9 8 0 0 1 18 0Z"/></svg>Room</button>
         <button id="Leo"><i></i>Leo</button><button id="Nia"><i></i>Nia</button>
         <small id="range">2 in range</small>
         <button id="history" title="Conversation history" aria-label="Conversation history" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button>

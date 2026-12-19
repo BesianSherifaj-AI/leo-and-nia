@@ -6,6 +6,9 @@ import subprocess
 
 ALIAS = 'egg-awareness'
 MODEL = 'qwen3.5-2b'
+RESIDENT_MODELS = {'Leo':'evolution-leo', 'Nia':'evolution-nia'}
+CONTEXT = 32768
+SLOTS = 4
 LIMIT = 18_000_000_000
 MIB = 1024 * 1024
 RESERVE = 640 * MIB
@@ -52,6 +55,22 @@ def _cpu():
 
 def placement(used):
     return 'max' if used + LOAD_ALLOWANCE + RESERVE < LIMIT else 'off'
+
+def prepare_residents(device):
+    """Do not replace an already loaded alias, including the older room's instance."""
+    for alias in RESIDENT_MODELS.values():
+        def status():
+            return next((m for m in json.loads(_run('ps','--json')) if m.get('identifier')==alias),None)
+        item=status()
+        if item is None:
+            if placement(device.used())!='max':
+                raise RuntimeError('Insufficient GPU headroom for '+alias)
+            _run('load',MODEL,'--gpu','max','-c',str(CONTEXT),'--parallel',str(SLOTS),'--identifier',alias,'-y')
+            item=status()
+        if not item or (item.get('modelKey'),item.get('vision'),item.get('parallel'),item.get('contextLength')) != (MODEL,True,SLOTS,CONTEXT):
+            raise RuntimeError('Check LM Studio instance '+alias+' (Qwen3.5 2B, 32768 context, 4 parallel). Left untouched.')
+        if not 0 < device.used() < LIMIT-RESERVE:
+            raise RuntimeError('The isolated room needs more GPU headroom')
 
 async def watch():
     # One-way downshift prevents repeated transfers at a fluctuating threshold.

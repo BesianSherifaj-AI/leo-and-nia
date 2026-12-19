@@ -1,0 +1,28 @@
+/* Keep controls within the observer's peripheral view. */
+#panel{box-sizing:border-box;width:min(378px,calc(100vw - 20px));background:#fcfdf9fa;box-shadow:0 18px 50px #102f302a,0 2px 7px #102f3015;border-color:#ffffffcc}
+#panel header{margin-bottom:10px}
+#panel #tabs{position:sticky;top:-1px;z-index:1;box-shadow:0 -13px 0 4px #fcfdf9}
+#panel #tabs button{padding:0 4px;height:30px}
+#tabs button:last-child:not([aria-pressed=true]){color:#126858}
+#panel .summary,#clockFace{background:linear-gradient(112deg,#123a35,#196357);padding:14px 16px}
+#panel .pad{border:1px solid #2967560a}
+#panel .pad.intent{background:#e3eef9}
+#panel .pad.feedback{background:#e1f3e9}
+#panel .pad small{max-width:58%;overflow-wrap:anywhere}
+#residentSettings .signal{margin:12px 0;padding:10px 12px;background:#dff2e9;border-radius:10px;color:#134e40;overflow-wrap:anywhere}
+#residentSettings label{display:block;font-size:13px;font-weight:600;margin-top:10px}
+#residentSettings textarea,#residentSettings select{box-sizing:border-box;display:block;margin-top:6px;border-radius:10px;background:white;width:100%;padding:9px 10px;border:1px solid #cadbd3;font:13px/1.5 "Segoe UI",sans-serif;color:#163f39;resize:vertical}
+#panel :is(input,textarea,select):focus-visible{outline:2px solid #329f85;outline-offset:1px}
+#residentSettings .split h3{margin:0}
+#residentSettings .split{margin-top:16px}
+#residentSettings .adjust{font-weight:500}
+#residentSettings input[type=range]{display:block;accent-color:#14735e;width:100%;margin:6px 0 0;cursor:pointer}
+#residentSettings output{float:right;font-weight:650;color:#126858}
+#residentSettings .apply{position:sticky;bottom:-18px;padding:12px 0 14px;background:#fcfdf9;display:flex;gap:7px;border-top:1px solid #d3e5dc;margin:12px 0 -16px}
+#panel #residentSettings button[type=submit]{background:#126858;color:white;flex:1;height:36px}
+#residentSettings .apply button{height:36px}
+#residentSettings .apply{flex-wrap:wrap}
+#residentSettings .response:not(:empty){flex-basis:100%;font-size:12px;line-height:1.4;color:#135543}
+#residentSettings .response:empty{display:none}
+@media(max-width:380px){#panel #tabs button{font-size:11px;padding:0 2px}#panel .metric b{font-size:16px}}
+@media(max-width:790px){#residentSettings .apply{bottom:-12px}}

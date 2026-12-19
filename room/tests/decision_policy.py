@@ -23,10 +23,19 @@ class Decision(unittest.TestCase):
             self.assertEqual(d.perceive(state)[0]['visit'],'You')
             self.assertEqual(d.perceive(dict(state,message='What are you holding?'))[0]['visit'],None)
     def test_offer(self):
-        for held,grip,shared in [('pen',True,None),('apple',False,None),('apple',True,'Nia'),('apple',True,None)]:
+        for held,grip,shared in [('eraser',True,None),('pen',True,None),('pen',True,'Nia'),('pen',False,None),
+                                 ('apple',False,None),('apple',True,'Nia'),('apple',True,None)]:
             s=dict(skill=dict(exchange=True),right=dict(grip=grip,holding=held,shared=shared))
             menu=ai._menu(ai._actions('Leo',s,{}))[0].values()
-            self.assertEqual(any(a['type']=='offer' for a in menu),held=='apple' and grip and not shared)
+            offered=[a['item'] for a in menu if a['type']=='offer']
+            self.assertEqual(offered,[held] if held in ('apple','pen') and grip and not shared else [])
+        for item in ['apple','pen']:
+            s=dict(skill=dict(exchange=True),sensedOffer={'from':'Leo','item':item})
+            menu=ai._menu(ai._actions('Nia',s,{}))[0].values()
+            self.assertEqual({a['type'] for a in menu if a.get('item')==item},{'accept','decline'})
+            for kind in ('offer','accept','decline'):
+                command=dict(type=kind,target='Leo',item=item)
+                self.assertEqual(ai.action(command,{}),command)
         for response in ['decline','wait','accept',None]:
             act=dict(type=response) if response else None
             result=d.choose(dict(name='Nia'),dict(action=act),dict(sensedOffer={'from':'Leo'}),[],dict(kind='other'),[])

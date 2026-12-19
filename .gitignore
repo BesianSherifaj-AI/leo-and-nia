@@ -21,6 +21,11 @@
 !/room/vendor/
 !/room/tests/
 !/room/training/
+!/room/avatars/
+/room/avatars/*
+!/room/avatars/*.js
+!/room/avatars/*.py
+!/room/avatars/*.blend
 
 /room/vendor/*
 !/room/vendor/LICENSE

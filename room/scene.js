@@ -1,9 +1,11 @@
+import { dress } from './avatars/rig.js';
 import { runtime } from './runtime.js';
 import { mountLab } from './lab.js';
 import { makeArms, makeFruit } from './hands.js';
 
 import { makeBoard } from './board.js';
 import { createPhysical } from './physical.js';
+import {buildCounter} from './console.js';
 import { mountChat } from './chat.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
@@ -175,7 +177,7 @@ surface(lower, slab, 192, 48, (u, v) => {
 // Each rig is built at the same scale. Joints pivot at hips, shoulders and neck.
 function makePerson(name, x0, z0, color, trimColor, complexion, hairColor) {
   const eyeCamera = new THREE.PerspectiveCamera(68, 16/9, .008, 400);
-  const human = name === 'You', nia = name === 'Nia';
+  const human = name === 'You';
   const person = new THREE.Group();
   person.name = name;
   person.position.set(x0, 0.016, z0);
@@ -191,92 +193,98 @@ function makePerson(name, x0, z0, color, trimColor, complexion, hairColor) {
     return part;
   }
   const paint = color => new THREE.MeshStandardMaterial({ color, roughness: 0.84 });
-  const skin = paint(complexion), lip = paint(0x924934);
-  const hair = paint(hairColor), locks = paint(hairColor), eyes = paint(0x211919);
-  const shirt = paint(color), trim = paint(trimColor);
-  const jeans = paint(0x344563), shoes = paint(0x243047), white = paint(0xfffaf2);
-  const round = new THREE.SphereGeometry(1, 24, 16);
-  function piece(geometry, material) {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    part.add(mesh);
-    return mesh;
-  }
-  function oval(material, x, y, z, w, h, d, tilt = 0) {
-    const mesh = piece(round, material);
-    mesh.position.set(x, y, z).sub(part.position);
-    mesh.scale.set(w, h, d);
-    mesh.rotation.z = tilt;
-    return mesh;
-  }
-  // Each cross section sets height, width and depth radii, then optional offsets.
-  function shape(material, rings) {
-    const points = [], faces = [], n = 28;
-    rings.forEach(([y, w, d, x = 0, z = 0], row) => {
-      for (let i = 0; i < n; i++) {
-        const a = 2 * Math.PI * i / n;
-        points.push(x + w*Math.sin(a), y, z + d*Math.cos(a));
-        const j = row*n + i, k = row*n + (i+1)%n;
-        if (row) faces.push(j-n, k-n, j, j, k-n, k);
-      }
-    });
-    const end = (rings.length-1)*n;
-    for (let i = 1; i < n-1; i++) faces.push(0, i+1, i, end, end+i, end+i+1);
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-    geometry.setIndex(faces);
-    geometry.computeVertexNormals();
-    geometry.translate(-part.position.x, -part.position.y, 0);
-    return piece(geometry, material);
-  }
-
-  oval(jeans, 0, .905, -.005, .193, .126, .129);
-  shape(shirt, [[.904,.196,.138],[.93,.202,.141],[1.05,.183,.126],
-    [1.23,.21,.142],[1.327,.219,.13],[1.37,.19,.118],[1.404,.096,.086]]);
-  shape(skin, [[1.37,.078,.074],[1.52,.079,.077]]);
-  oval(trim, 0, 1.396, 0, .118, .023, .098);
-  const head = joint('head', 1.49);
-  shape(skin, [[1.464,.061,.08,0,.03],[1.492,.11,.119,0,.022],
-    [1.556,.151,.148,0,.012],[1.655,.168,.157],[1.738,.15,.148],[1.803,.073,.08]]);
-  oval(hair, 0, 1.687, -.048, .176, .172, .148);
-  for (const s of [-1, 1]) {
-    const x = .134*s;
-    const thigh=joint('leg'+s,.905,.1*s);
-    shape(jeans,[[.47,.081,.09,.118*s,.008],[.69,.095,.107,.108*s],[.905,.103,.123,.092*s]]);
-    const shin=joint('shin'+s,.49,.1*s);
-    shape(jeans,[[.114,.071,.075,x],[.16,.072,.079,x],[.34,.082,.09,.127*s,-.01],[.49,.081,.09,.118*s,.008]]);
-    oval(jeans,.118*s,.49,0,.081,.081,.089);
-    const foot=joint('foot'+s,.114,.1*s);
-    shape(white, [[0,.081,.146,x,.044],[.013,.088,.155,x,.044],[.046,.086,.153,x,.044]]);
-    shape(shoes, [[.044,.085,.149,x,.044],[.079,.083,.139,x,.038],
-      [.106,.077,.103,x,.004],[.14,.076,.082,x,-.007]]);
-    for (let i=0; i<2; i++) oval(white, x, .102+i*.013, .112-i*.027, .049,.006,.009);
-
-    shin.add(foot);foot.position.set(0,-.376,0);
-    thigh.add(shin);shin.position.set(0,-.415,0);
-    part = head;
-    oval(skin, .159*s, 1.593, .004, .033,.049,.031);
-    oval(hair, .151*s, 1.674, .018, .023,.066,.08);
-    const eye = oval(eyes, .062*s, 1.613, .148, .016,.023,.011);
-    eyeCamera.position.addScaledVector(eye.position, 0.5);
-    oval(white, .062*s-.004, 1.621, .158, .0045,.005,.003);
-    oval(hair, .063*s, 1.657, .146, .035,.008,.009,-s*.08);
-  }
-  oval(skin, 0, 1.575, .16, .023,.019,.018);
-  const smile = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.036,1.543,.149),
-    new THREE.Vector3(0,1.518,.16), new THREE.Vector3(.036,1.543,.149));
-  piece(new THREE.TubeGeometry(smile, 14, .004, 6, false), lip).position.y = -head.position.y;
-  oval(hair, 0, 1.76, .008, .177,.103,.163,.05);
-  oval(locks, -.045, 1.758, .109, .134,.061,.071,.24);
-  oval(hair, .109, 1.737, .091, .07,.05,.061,-.55);
-
-  if (nia) {
-    oval(hair, 0, 1.825, -.122, .108,.103,.108);
-    oval(hair, 0, 1.58, -.115, .164,.17,.085);
-    for (const side of [-1,1]) {
-      oval(hair, .15*side, 1.595, -.027, .047,.16,.08);
-      oval(paint(0xe2bb60), .175*side, 1.551, .046, .012,.021,.012);
+  const skin = paint(complexion), shirt=paint(color), trim=paint(trimColor);
+  const head = joint('head',1.49);
+  if (!human) {
+    eyeCamera.position.set(0,.123,.148);
+    for(const s of [-1,1]){
+      const thigh=joint('leg'+s,.905,.1*s);
+      const shin=joint('shin'+s,.49,.1*s);
+      const foot=joint('foot'+s,.114,.1*s);
+      shin.add(foot);foot.position.set(0,-.376,0);
+      thigh.add(shin);shin.position.set(0,-.415,0);
     }
+  } else {
+    // The visitor keeps the original orange shirt and silhouette.
+    part=torso;
+    const lip = paint(0x924934);
+    const hair = paint(hairColor), locks = paint(hairColor), eyes = paint(0x211919);
+    const jeans = paint(0x344563), shoes = paint(0x243047), white = paint(0xfffaf2);
+    const round = new THREE.SphereGeometry(1, 24, 16);
+    function piece(geometry, material) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      part.add(mesh);
+      return mesh;
+    }
+    function oval(material, x, y, z, w, h, d, tilt = 0) {
+      const mesh = piece(round, material);
+      mesh.position.set(x, y, z).sub(part.position);
+      mesh.scale.set(w, h, d);
+      mesh.rotation.z = tilt;
+      return mesh;
+    }
+    // Each cross section sets height, width and depth radii, then optional offsets.
+    function shape(material, rings) {
+      const points = [], faces = [], n = 28;
+      rings.forEach(([y, w, d, x = 0, z = 0], row) => {
+        for (let i = 0; i < n; i++) {
+          const a = 2 * Math.PI * i / n;
+          points.push(x + w*Math.sin(a), y, z + d*Math.cos(a));
+          const j = row*n + i, k = row*n + (i+1)%n;
+          if (row) faces.push(j-n, k-n, j, j, k-n, k);
+        }
+      });
+      const end = (rings.length-1)*n;
+      for (let i = 1; i < n-1; i++) faces.push(0, i+1, i, end, end+i, end+i+1);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+      geometry.setIndex(faces);
+      geometry.computeVertexNormals();
+      geometry.translate(-part.position.x, -part.position.y, 0);
+      return piece(geometry, material);
+    }
+
+    oval(jeans, 0, .905, -.005, .193, .126, .129);
+    shape(shirt, [[.904,.196,.138],[.93,.202,.141],[1.05,.183,.126],
+      [1.23,.21,.142],[1.327,.219,.13],[1.37,.19,.118],[1.404,.096,.086]]);
+    shape(skin, [[1.37,.078,.074],[1.52,.079,.077]]);
+    oval(trim, 0, 1.396, 0, .118, .023, .098);
+    part=head;
+    shape(skin, [[1.464,.061,.08,0,.03],[1.492,.11,.119,0,.022],
+      [1.556,.151,.148,0,.012],[1.655,.168,.157],[1.738,.15,.148],[1.803,.073,.08]]);
+    oval(hair, 0, 1.687, -.048, .176, .172, .148);
+    for (const s of [-1, 1]) {
+      const x = .134*s;
+      const thigh=joint('leg'+s,.905,.1*s);
+      shape(jeans,[[.47,.081,.09,.118*s,.008],[.69,.095,.107,.108*s],[.905,.103,.123,.092*s]]);
+      const shin=joint('shin'+s,.49,.1*s);
+      shape(jeans,[[.114,.071,.075,x],[.16,.072,.079,x],[.34,.082,.09,.127*s,-.01],[.49,.081,.09,.118*s,.008]]);
+      oval(jeans,.118*s,.49,0,.081,.081,.089);
+      const foot=joint('foot'+s,.114,.1*s);
+      shape(white, [[0,.081,.146,x,.044],[.013,.088,.155,x,.044],[.046,.086,.153,x,.044]]);
+      shape(shoes, [[.044,.085,.149,x,.044],[.079,.083,.139,x,.038],
+        [.106,.077,.103,x,.004],[.14,.076,.082,x,-.007]]);
+      for (let i=0; i<2; i++) oval(white, x, .102+i*.013, .112-i*.027, .049,.006,.009);
+
+      shin.add(foot);foot.position.set(0,-.376,0);
+      thigh.add(shin);shin.position.set(0,-.415,0);
+      part = head;
+      oval(skin, .159*s, 1.593, .004, .033,.049,.031);
+      oval(hair, .151*s, 1.674, .018, .023,.066,.08);
+      const eye = oval(eyes, .062*s, 1.613, .148, .016,.023,.011);
+      eyeCamera.position.addScaledVector(eye.position, 0.5);
+      oval(white, .062*s-.004, 1.621, .158, .0045,.005,.003);
+      oval(hair, .063*s, 1.657, .146, .035,.008,.009,-s*.08);
+    }
+    oval(skin, 0, 1.575, .16, .023,.019,.018);
+    const smile = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.036,1.543,.149),
+      new THREE.Vector3(0,1.518,.16), new THREE.Vector3(.036,1.543,.149));
+    piece(new THREE.TubeGeometry(smile, 14, .004, 6, false), lip).position.y = -head.position.y;
+    oval(hair, 0, 1.76, .008, .177,.103,.163,.05);
+    oval(locks, -.045, 1.758, .109, .134,.061,.071,.24);
+    oval(hair, .109, 1.737, .091, .07,.05,.061,-.55);
+
   }
   eyeCamera.rotation.y = Math.PI;
   head.add(eyeCamera);
@@ -304,9 +312,11 @@ function makePerson(name, x0, z0, color, trimColor, complexion, hairColor) {
   person.position.set(0,0,0);person.rotation.y=0;
   for(const child of [...person.children])if(child.userData.shadow)root.add(child);
   root.add(person);scene.add(root);
-  const arms=makeArms(person,skin,shirt,trim);
-  return { name, human, person, bones, arms, head, eye:eyeCamera, root, pos:root.position, radius:.34,
+  const arms=makeArms(person,skin,shirt,trim,!human);
+  const actor={ name, human, person, bones, arms, head, eye:eyeCamera, root, pos:root.position, radius:.34,
     pitch:0, angle:root.rotation.y, stride:0, swing:0, distance:0 };
+  if(!human)dress(actor);
+  return actor;
 
 }
 
@@ -316,8 +326,8 @@ const tau = Math.PI*2;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const player = makePerson('You', 0, -2.02, 0xca652c, 0x9f4823, 0xf1bc90, 0x563323);
 const sims = [
-  makePerson('Leo', 1.12, .46, 0x297ee5, 0x174d9b, 0xf2ad79, 0x41251d),
-  makePerson('Nia', -1.12, .46, 0x19967f, 0x0b655b, 0xbe7754, 0x291b22)
+  makePerson('Leo', 1.12, .46, 0x297ee5, 0x174d9b, 0xecac80, 0x41251d),
+  makePerson('Nia', -1.12, .46, 0x19967f, 0x0b655b, 0xbd7a58, 0x291b22)
 ];
 const people = [player, ...sims];
 player.angle = 0;
@@ -357,7 +367,8 @@ marker('blue','blue triangle',-3.32,2.32,.76,0x155bff,prism,.585).rotation.y=-.5
 marker('yellow','yellow cube',.25,-3.85,.72,0xffbd06,new THREE.BoxGeometry(1,1,1),.5).rotation.y=.24;
 const fruit=makeFruit(scene);
 const kit=makeBoard(scene);
-objects.push(fruit.base,fruit.apple,kit.board,kit.pen,kit.eraser);
+const station=buildCounter(scene);
+objects.push(fruit.base,fruit.apple,kit.board,kit.pen,kit.eraser,station.item);
 const physical=createPhysical({scene,people,sims,objects,fruit,kit,section:y=>section(y,thickness),inner,lower,roof});
 const solids = [...objects, ...people];
 const bearing = (a,b) => Math.atan2(b.pos.x-a.pos.x,b.pos.z-a.pos.z);
@@ -388,6 +399,9 @@ const bytes=new Uint8Array(w*h*4);
 const film=document.createElement('canvas');film.width=w;film.height=h*2;
 const ctx=film.getContext('2d'), pixels=ctx.createImageData(w,h);
 function capture(a){
+  const far=a.eye.far;
+  a.eye.far=a.profile?.visionRange??far;a.eye.updateProjectionMatrix();
+  for(const resident of sims)resident.express(world.clock());
   const cut=!roof.visible;
   shell(false);a.head.visible=false;
   const auto=renderer.shadowMap.autoUpdate;
@@ -407,6 +421,7 @@ function capture(a){
   }finally{
     renderer.shadowMap.autoUpdate=auto;
     renderer.setRenderTarget(null);a.eye.position.x=0;a.head.visible=true;shell(cut);
+    a.eye.far=far;a.eye.updateProjectionMatrix();
   }
   return film.toDataURL('image/jpeg',.86);
 }
@@ -421,7 +436,7 @@ let view='walk', eye=null, walking=false, topView=false, cutaway=false;
 let previous=0, press=null, drag=null, initial=true;
 const keys=new Set();
 function release() { keys.clear(); drag=press=null; }
-const world=runtime({people,sims,player,physical,objects,kit,canStand,step,scene,capture,film,release,section:y=>section(y,thickness),lower,roof});
+const world=runtime({people,sims,player,physical,objects,kit,station,canStand,step,scene,capture,film,release,section:y=>section(y,thickness),lower,roof});
 const host=!!window.__SIM_ENGINE;
 const chat=host?null:mountChat(player,sims,world);
 const lab=host?null:mountLab(world,sims,watch);
@@ -454,10 +469,11 @@ if(!host){
       $('lessonName').textContent=who.name+' · Left eye';
       if(who.image&&$('retina').src!==who.image)$('retina').src=who.image;
       $('lessonStep').textContent=handoff.status;
+      const item=handoff.item==='pen'?'Pen':'Apple';
       $('lessonData').textContent=handoff.shared?'Shared load · '+(handoff.solo/60).toFixed(1)+' s solo grip':
-        handoff.grasp?'Apple held · '+(handoff.lifts?'Floor pickup · ':'')+handoff.carried.toFixed(2)+' m carried':
+        handoff.grasp?item+' held · '+(handoff.lifts?'Floor pickup · ':'')+(handoff.carried??0).toFixed(2)+' m carried':
         handoff.drops?'Grip lost · Recovery attempt '+handoff.retries:
-        handoff.seen?'Apple in visual memory':'Waiting for visual contact';
+        handoff.seen?item+' in visual memory':'Waiting for visual contact';
     }else if(a){
       $('lessonName').textContent=a.name+' · Left eye';
       if(a.image&&$('retina').src!==a.image)$('retina').src=a.image;
@@ -579,7 +595,7 @@ for(const btn of document.querySelectorAll('#steps button')) {
   btn.onlostpointercapture=()=>keys.delete(btn.dataset.key);
 }
 window.addEventListener('keydown',e=>{
-  if(e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.target.tagName==='INPUT')return;
+  if(e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.target.closest?.('input,textarea,select,[contenteditable]'))return;
   if(e.code==='Enter'&&e.target===document.body){e.preventDefault();$('message').focus();return;}
   if(eye){if(e.code==='Escape')watch(null);return;}
   keys.add(e.code);
@@ -697,9 +713,11 @@ function draw(time){
   if(document.hidden) return;
   if(world.connected&&!world.paused&&!eye)movePlayer(dt);
   world.updatePlayer();
+  for(const resident of sims)resident.express(world.clock());
   if(!eye&&!walking)orbit.update();
   const viewpoint=eye?inspect:canvasView;
   const observer=eye || (walking?player:null);
+  if(eye&&inspect.far!==eye.profile.visionRange){inspect.far=eye.profile.visionRange;inspect.updateProjectionMatrix();}
   if(observer){
     observer.eye.position.x=eye?lab.eyeOffset():0;
     observer.eye.getWorldPosition(viewpoint.position);
@@ -729,7 +747,7 @@ function draw(time){
 }
 if(!host){
   window.addEventListener('resize',resize);
-  resize();switchView(location.search.includes('board')?'board':'walk');initial=false;
+  resize();switchView(location.search.includes('board')?'board':'overview');initial=false;
   requestAnimationFrame(draw);
 }else{
   shell(false);initial=false;

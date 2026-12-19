@@ -10,7 +10,7 @@ export function gripResponse(target,s,dt,previous=0){
 export function gripTarget(target,s,amount){
   if(!amount)return target;
   return {...target,fingers:target.fingers.map((f,i)=>
-    f>.08&&s.pads[i]>.01&&s.pads[i]<1?Math.min(1,f+amount):f)};
+    !target.opening?.[i]&&f>.08&&s.pads[i]>.01&&s.pads[i]<1?Math.min(1,f+amount):f)};
 }
 
 // The walking rig is kinematic. Use measured toe and heel clearance to

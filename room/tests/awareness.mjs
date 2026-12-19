@@ -54,6 +54,8 @@ const measured={grip:true,holding:'apple',pads:[.4,.6,0,1,0],slipSpeed:.12};
 const delta=gripResponse(target,measured,1/60);
 assert(delta>0&&delta<=.045);
 const next=gripTarget(target,measured,delta);
+const eased=gripTarget({...target,opening:[true,false,false,false,false]},measured,delta);
+assert.equal(eased.fingers[0],.25);assert(eased.fingers[1]>.5);
 assert(next.fingers[0]>.25);assert.equal(next.fingers[2],.7);
 assert.equal(next.fingers[3],.8);assert.equal(target.fingers[0],.25);
 assert.equal(gripResponse({...target,releasing:true},measured,1/60,delta),0);
@@ -75,6 +77,9 @@ for(const name of ['Leo','Nia']){
  assert.equal(calls.length,2);
  await reply({type:'walk',forward:1});
  assert.deepEqual(choices,['walk','wait']);
+ assert.equal(m.snapshot().status,'Continuing walk');
+ assert.equal(m.snapshot().context.continued,true);
+ assert.equal(JSON.parse(m.snapshot().history.filter(e=>e.kind==='intent').at(-1).text).type,'walk');
  t+=1;m.sound({pos:{x:0,z:1}},'Soft thump');m.tick();
  a.sensation.right={};m.observe(a.sensation);
  await reply({type:'store',side:'right'},'I am holding a pen');

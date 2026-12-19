@@ -15,12 +15,12 @@ import speech
 import gpu_budget
 
 ROOT = Path(__file__).resolve().parent
-PORT = int(os.getenv('SIM_PORT', '18749'))
-if PORT == 18742:
+PORT = int(os.getenv('SIM_PORT', '18755'))
+if PORT in (18742,18749):
     raise RuntimeError('Use a separate port for the awareness build')
 ORIGIN = f'http://127.0.0.1:{PORT}'
 BASE = ROOT.parent / 'data'
-DATA = Path(os.getenv('SIM_DATA', BASE if PORT == 18749 else ROOT.parent / f'trial-{PORT}')).resolve() / 'egg-v1.json'
+DATA = Path(os.getenv('SIM_DATA', BASE if PORT == 18755 else ROOT.parent / f'trial-{PORT}')).resolve() / 'egg-v1.json'
 if not DATA.resolve().is_relative_to(ROOT.parent.resolve()):
     raise RuntimeError('The awareness save must stay in its own workspace')
 SOLO = os.getenv('SIM_SOLO') == 'Leo'
@@ -33,6 +33,8 @@ PUBLIC = set(('navigate.js steering.js strideWeights.js scene.js mind.js attenti
               'dexterity.js lowReach.js floorPolicy.js floorGrip.js toolPolicy.js recover.js exchange.js fruitPolicy.js lab.js study.js workbench.js sight.js retina.js policy.js body.js runtime.js room.css lab.css index.html vendor/OrbitControls.js '
               'vendor/three.core.min.js vendor/three.module.min.js').split())
 HOST = None
+PUBLIC.update({'profiles.js','console.js','evolution.js','transfers.js','studio.css','roleMemory.js'})
+PUBLIC.update('avatars/'+p.name for p in (ROOT/'avatars').glob('*.js'))
 VIEWERS = set()
 saved = None
 last = 0
@@ -83,6 +85,12 @@ async def static(request):
         return web.FileResponse(replay, headers={'Content-Type': 'video/webm'})
     if path == 'memory':
         return web.json_response(telemetry)
+    if path == 'models':
+        from intelligence import available_models
+        try:
+            return web.json_response(await asyncio.to_thread(available_models, True))
+        except RuntimeError as error:
+            return web.json_response({'error':str(error)},status=503)
     if path == 'version':
         return web.Response(text=version())
     if path not in PUBLIC or not (ROOT / path).is_file():
@@ -168,8 +176,15 @@ async def sync(request):
                 if m.type != WSMsgType.TEXT or len(m.data) > 2048:
                     break
                 cmd = json.loads(m.data)
-                if not isinstance(cmd,dict) or cmd.get('type') not in ('player','pause','chat','practice','challenge','inviteOffer','stopStudy','reset','speed','assist'):
+                if not isinstance(cmd,dict) or cmd.get('type') not in ('profile','player','pause','chat','practice','challenge','inviteOffer','stopStudy','reset','speed','assist'):
                     continue
+                if cmd['type']=='profile':
+                    # Model files and API destinations are never accepted from a viewer.
+                    from intelligence import available_models
+                    try:
+                        cmd['catalog']=await asyncio.to_thread(available_models, True)
+                    except RuntimeError:
+                        cmd['catalog']={}
                 if HOST is not None and not HOST.closed:
                     await HOST.send_json(cmd)
                 else:
@@ -203,6 +218,10 @@ async def supervise():
                 page.on('pageerror', lambda e: print('Host exception', e.stack, flush=True))
                 page.on('console', lambda m: print('Host',m.text[:300],flush=True) if m.type in ('error','log') else None)
                 await page.add_init_script('window.__SIM_ENGINE=' + json.dumps(KEY))
+                if not SOLO:
+                    await page.add_init_script('window.__SIM_MODELS='+json.dumps(gpu_budget.RESIDENT_MODELS))
+                    initial=json.loads((ROOT/'training'/'grips.json').read_text('utf8'))
+                    await page.add_init_script('window.__SIM_GRIPS='+json.dumps(initial))
                 if SOLO:
                     seed = json.loads((BASE/'egg-v1.json').read_text('utf8'))['people'][1]['skill']
                     await page.add_init_script("window.__SIM_SOLO='Leo';window.__SIM_SKILL="+json.dumps(seed))
@@ -233,6 +252,8 @@ async def monitor():
 
 async def main():
     global saved
+    from candidates import watch_candidates
+    from intelligence import available_models
     if DATA.exists():
         saved = DATA.read_text('utf8')
         if json.loads(saved).get('type') != 'full':
@@ -247,9 +268,12 @@ async def main():
     if PORT == 18742 or os.environ.get('SIM_WARM_SPEECH')=='1':
         asyncio.create_task(asyncio.to_thread(speech.warmup))
     guard = asyncio.create_task(monitor())
+    reviews = asyncio.create_task(watch_candidates(DATA.parent,lambda:HOST,lambda:available_models(True)))
     try:
         await supervise()
     finally:
+        reviews.cancel()
+        await asyncio.gather(reviews,return_exceptions=True)
         if guard:
             guard.cancel()
             await asyncio.gather(guard,return_exceptions=True)

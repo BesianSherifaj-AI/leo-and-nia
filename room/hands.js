@@ -36,19 +36,21 @@ export function restHand(side){
 
 // The command origin is in front of the palm. A wrist pose is expressed in the
 // person's frame. Bone lengths stay fixed regardless of what is nearby.
-function arm(person,side,skin,shirt,trim){
+function arm(person,side,skin,shirt,trim,dressed){
   const at=(x,y,z)=>new V(x*side,y,z);
   const shoulder=at(.202,1.316,0);
   const upper=link(person,skin,.067,.056), lower=link(person,skin,.056,.037);
   const elbow=oval(person,skin,0,0,0,.057);
-  const sleeve=link(person,shirt,.084,.079), cuff=link(person,trim,.08);
-  oval(person,shirt,shoulder.x,shoulder.y-.018,0,.085,.078,.092);
+  const sleeve=dressed?null:link(person,shirt,.084,.079), cuff=dressed?null:link(person,trim,.08);
+  if(dressed)elbow.visible=false;
+  if(!dressed)oval(person,shirt,shoulder.x,shoulder.y-.018,0,.085,.078,.092);
   const hand=new THREE.Group();
   person.add(hand);
   const wrist=at(.047,0,-.084);
   const joint=oval(hand,skin,wrist.x,0,wrist.z,.037,.04,.038);
   const palm=oval(hand,skin,side*.048,0,-.012,.026,.055,.067);
   const pads=[{node:palm,r:.026,index:-1}];
+  const nail=dressed?paint(skin.color.clone().lerp(new THREE.Color(0xffdfcc),.42),.58):null;
   const fingers=digitNames.map((name,i)=>{
     const thumb=i===0, y=[.023,.035,.012,-.011,-.034][i], r=thumb?.014:.011;
     const base=at(thumb?.048:.05,y,thumb?-.056:.041);
@@ -57,7 +59,8 @@ function arm(person,side,skin,shirt,trim){
     const nodes=Array.from({length:thumb?2:3},()=>oval(hand,skin,0,0,0,r));
     const bones=nodes.map(()=>link(hand,skin,r));
     nodes.forEach((node,k)=>pads.push({node,r,index:i,tip:k===nodes.length-1}));
-    return c=>{
+    const tip=nail?oval(hand,nail,0,0,0,.0026,r*.67,r*.73):null;
+    return (c,force)=>{
       let prev=base;
       for(let k=0;k<nodes.length;k++){
         const next=nodes[k].position;
@@ -71,6 +74,20 @@ function arm(person,side,skin,shirt,trim){
           next.set(prev.x-side*length*Math.sin(angle),prev.y,prev.z+length*Math.cos(angle));
         }
         join(bones[k],prev,next,r);
+        if(tip && k===nodes.length-1){
+          // Flatten just the visible fingertip under measured pressure.
+          // Simulation pad locations and contact radii remain unchanged.
+          const pressure=clamp(force||0,0,1);
+          const angle=Math.atan2(prev.x-next.x,next.z-prev.z);
+          const sign=thumb?-side:side;
+          const pad=nodes[k];
+          pad.rotation.y=-angle;
+          pad.scale.set(r*(1-.14*pressure),r*(1+.07*pressure),r);
+          tip.position.copy(next).lerp(prev,.12);
+          tip.position.x+=sign*Math.cos(angle)*pad.scale.x;
+          tip.position.z+=sign*Math.sin(angle)*pad.scale.x;
+          tip.rotation.y=-angle;
+        }
         prev=next;
       }
     };
@@ -91,7 +108,7 @@ function arm(person,side,skin,shirt,trim){
       // A compressed pad resists further closure. Opening is always possible.
       if(immediate || !(pressure?.[i]>=1 && target.fingers[i]>state.fingers[i]))
         state.fingers[i]+=clamp(target.fingers[i]-state.fingers[i],-limit*3.8,limit*3.8);
-      fingers[i](state.fingers[i]);
+      fingers[i](state.fingers[i],(immediate&&target.pads?target.pads:pressure)?.[i]);
     }
     // Inverse kinematics only enforces reach. Targets and finger flexion are independent inputs.
     end.copy(wrist).applyQuaternion(hand.quaternion).add(hand.position);
@@ -109,16 +126,18 @@ function arm(person,side,skin,shirt,trim){
     elbow.position.copy(mid);
     join(upper,shoulder,mid,.067);
     join(lower,mid,aim,.056);
-    const edge=end.copy(shoulder).lerp(mid,.56);
-    join(sleeve,shoulder,edge,.084);
-    join(cuff,edge,edge.clone().lerp(mid,.145),.08);
+    if(!dressed){
+      const edge=end.copy(shoulder).lerp(mid,.56);
+      join(sleeve,shoulder,edge,.084);
+      join(cuff,edge,edge.clone().lerp(mid,.145),.08);
+    }
     state.x=hand.position.x;state.y=hand.position.y;state.z=hand.position.z;
   }
   return {pose,hand,joint,elbow,lower,upper,pads,state,reset(){ready=false;},
     rotation:q=>hand.getWorldQuaternion(q),center:out=>hand.getWorldPosition(out)};
 }
-export function makeArms(person,skin,shirt,trim){
-  return {right:arm(person,-1,skin,shirt,trim),left:arm(person,1,skin,shirt,trim)};
+export function makeArms(person,skin,shirt,trim,dressed=false){
+  return {right:arm(person,-1,skin,shirt,trim,dressed),left:arm(person,1,skin,shirt,trim,dressed)};
 }
 
 // Raised open collar below the fingers. The frame supplies both the visible

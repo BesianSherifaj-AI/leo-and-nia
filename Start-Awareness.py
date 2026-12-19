@@ -10,7 +10,7 @@ from urllib.error import URLError
 base = Path(__file__).resolve().parent
 sys.path.insert(0,str(base / 'room'))
 sys.dont_write_bytecode = True
-os.environ.update(SIM_PORT='18749', SIM_SOLO='', SIM_DATA=str(base / 'data'),
+os.environ.update(SIM_PORT='18755', SIM_SOLO='', SIM_DATA=str(base / 'data'),
                   SIM_MODEL='egg-awareness', SIM_VOICE_HOME=str(base / 'data' / 'voice'))
 import gpu_budget as budget
 import server
@@ -27,8 +27,7 @@ def running(url, marker):
         raise
 
 def prepare():
-    if not server.DATA.is_file():
-        raise RuntimeError('The isolated save is missing')
+    # A new copy starts with the bundled grip policies and an empty memory.
     api='http://127.0.0.1:1234/v1/models'
     if not running(api,b'"data"'):
         budget._run('daemon','up','--json')
@@ -40,15 +39,12 @@ def prepare():
             budget._run('server','start','--port','1234','--bind','127.0.0.1')
     gpu=budget.Nvidia()
     try:
-        if not budget._existing():
-            budget._load(budget.placement(gpu.used()))
-        if not budget._existing() or not 0 < gpu.used() < budget.LIMIT-budget.RESERVE:
-            raise RuntimeError('The isolated model needs more GPU headroom')
+        budget.prepare_residents(gpu)
     finally:
         gpu.close()
 
 if __name__=='__main__':
-    if running(server.ORIGIN+'/',b'Awareness Lab'):
+    if running(server.ORIGIN+'/',b'Evolution Room'):
         print('Already running at',server.ORIGIN)
     else:
         prepare()

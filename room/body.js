@@ -7,6 +7,21 @@ const V=THREE.Vector3;
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
 const approach=(a,b,d)=>a+clamp(b-a,-d,d);
 const round=x=>Math.round(x*100)/100;
+const limits={spine:[-12,24],hip:[-45,18],knee:[0,72],ankle:[-25,25]};
+const neutral=()=>({spine:0,hip:0,knee:0,ankle:0});
+// Limit a raised foot by the clearance of the same heel and toe probes
+// reported by floorSupport(). The other foot remains on the ground.
+function solePitch(hip,knee,angle){
+  const height=.114+.415*(1-Math.cos(hip))+.376*(1-Math.cos(hip+knee));
+  const clear=t=>height>=.114*Math.cos(t)+(t>0?.19:-.102)*Math.sin(t);
+  if(clear(angle))return angle;
+  let lo=0,hi=angle;
+  for(let i=0;i<10;i++){
+    const mid=(lo+hi)*.5;
+    if(clear(mid))lo=mid;else hi=mid;
+  }
+  return lo;
+}
 const poses={
   // Torso inclination, hip and knee flexion, minimum hip height.
   stand:[0,0,0,.13],bend:[1.04,-.52,.87,.13],crouch:[.55,-1.32,2.48,.16],
@@ -21,7 +36,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     a.pos.set(x,.016,z);
     Object.assign(a,{angle,pitch,neck:0,aim:0,tilt:pitch,stride:0,swing:0,footstep:0,distance:0,
       flex:null,posture:'stand',joints:[...poses.stand],block:null,foot:0,kick:null,sight:{},motion:null,
-      path:null,velocity:0,seenAt:-1});
+      adjustment:null,path:null,velocity:0,seenAt:-1});
   }
   people.forEach(home);
   function obstructed(a,angle,posture=a.posture,x=a.pos.x,z=a.pos.z){
@@ -40,15 +55,39 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     if(!a.motion?.guided)a.brain?.outcome?.(side+' blocked after '+travelled+' m.',false,'walk');
     a.brain?.event(side+' obstructed. Stopped after '+travelled+' m.');
   }
+  function neutralize(a){
+    if(a.adjustment)a.adjustment.target=neutral();
+  }
+  function adjustJoint(a,c){
+    const reject=reason=>{a.brain?.outcome?.(reason,false,'joint');return false;};
+    if(!Object.hasOwn(limits,c.joint)||!Number.isFinite(c.degrees)||
+       (c.joint!=='spine'&&!['right','left'].includes(c.side)))return reject('Unknown joint request.');
+    if(a.posture!=='stand'||a.kick||a.flex||a.motion||a.swing>.05||a.nav?.active||a.study?.active)
+      return reject('Stand still to adjust a joint.');
+    const current=a.adjustment||{side:c.side||'right',target:neutral(),pose:neutral()};
+    const target={...current.target,[c.joint]:rad(clamp(c.degrees,...limits[c.joint]))};
+    const side=c.joint==='spine'?current.side:c.side;
+    if(side!==current.side&&['hip','knee','ankle'].some(k=>current.pose[k]||current.target[k]))
+      return reject('Return the working leg to rest first.');
+    if(obstructed(a,a.angle,[target.spine,target.hip,target.knee,.13]))
+      return reject('That movement is obstructed.');
+    a.adjustment={side,target,pose:current.pose};
+    return true;
+  }
   function halt(a){
+    neutralize(a);
     a.carry=null;a.flex=null;a.motor?.cancel();a.path=a.motion=a.kick=null;
     a.aim=a.neck;a.tilt=a.pitch;
     for(const side of ['left','right']){
       const s=a.arms[side].state;
-      a.hands[side]={...s,fingers:[...s.fingers]};
+      const old=a.hands[side],touch=a.sensation?.[side];
+      const held=old&&touch?.holding&&touch.grip;
+      a.hands[side]={...s,fingers:[...(held?old:s).fingers],
+        ...(held?{opening:old.opening,releasing:old.releasing}:{})};
     }
   }
   function relax(a){
+    neutralize(a);
     a.aim=a.tilt=0;
     for(const side of ['left','right']){
       const hand=a.sensation[side];
@@ -64,6 +103,8 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     }
     const side=c.side==='left'?'left':'right';
     if(c.type==='wait')return;
+    if(c.type==='joint')return adjustJoint(a,c);
+    if(['posture','turn','walk','kick'].includes(c.type))neutralize(a);
     if(c.type==='stop')return halt(a);
     if(c.type==='relax')return relax(a);
     if(c.type==='posture'){
@@ -119,8 +160,6 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
         a.brain.outcome?.('Lost sight of target.',false,'reach');
         return a.brain.event('Lost sight of target.');
       }
-      a.reachTarget=c.target;
-      a.reachGrip=c.grip;
       const gap=a.sight[c.target].handGap;
       if(gap>.05)a.brain.event('Target beyond arm reach by about '+gap+' m.');
       return a.motor.reach({hand:side,point:[...point],grip:c.grip,kind:c.target});
@@ -177,8 +216,14 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
   }
   function pose(a,dt){
     if(dt){
+      if(a.adjustment){
+        if(a.motion||a.kick||a.flex||a.posture!=='stand'||a.study?.active||a.nav?.active)neutralize(a);
+        const {pose,target}=a.adjustment;
+        for(const k of Object.keys(limits))pose[k]=approach(pose[k],target[k],dt*(k==='knee'?4.1:k==='hip'?2.7:2.05));
+        if(Object.values(pose).every(v=>!v))a.adjustment=null;
+      }
       // A continuous joint request uses the same angular limits as a named posture.
-      const target=a.flex||poses[a.posture];
+      const target=a.flex||(a.adjustment&&a.posture==='stand'?[a.adjustment.target.spine,0,0,.13]:poses[a.posture]);
       a.joints=a.joints.map((v,i)=>approach(v,target[i],dt*[2.05,2.7,4.1,.5][i]));
       a.swing=approach(a.swing,a.velocity>.03?1:0,dt*6);
     }
@@ -194,15 +239,22 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
       a.bones['leg'+i].rotation.x=hip-lean+swing*.36-kick*.95;
       a.bones['shin'+i].rotation.x=knee+Math.max(0,swing)*.35;
       a.bones['foot'+i].rotation.x=clamp(-hip-knee,a.posture==='crouch'?-1.62:-.6,.56);
+      if(a.adjustment?.side===(i<0?'right':'left')){
+        const v=a.adjustment.pose;
+        a.bones['leg'+i].rotation.x+=v.hip;
+        a.bones['shin'+i].rotation.x+=v.knee;
+        a.bones['foot'+i].rotation.x+=solePitch(v.hip,v.knee,v.ankle)-v.hip-v.knee;
+      }
     }
     physical.pose(a,dt);
     a.root.updateMatrixWorld(true);
     let support;
-    if(!a.human&&!a.kick&&!a.flex&&a.posture==='stand'&&a.swing>.05){
+    const balance=clamp(a.profile?.balanceAssist??1,0,1);
+    if(balance&&!a.human&&!a.kick&&!a.flex&&a.posture==='stand'&&a.swing>.05){
       support=supportCorrection(soleGaps(a));
       if(support){
         const foot=a.bones['foot'+support.i];
-        foot.rotation.x+=support.pitch;
+        foot.rotation.x+=support.pitch*balance;
         foot.updateMatrixWorld(true);
         if(dt&&!a.balancing)a.brain?.reflex?.('balance',support.i===1?'left foot':'right foot');
       }
@@ -211,6 +263,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
   }
   // Only provide depth for a target when a first-hit ray from an eye reaches its mesh.
   function sense(a){
+    const range=clamp(a.profile?.visionRange??18,1,18);
     const seen={},roots=[...candidates.filter(o=>o!==a).map(o=>o.person||o.group),
       ...a.person.children.filter(o=>o!==a.head)];
     // For two points inside a convex shell, the segment cannot intersect it.
@@ -269,7 +322,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
           ray.setFromCamera({x:sx,y:sy},a.eye);
           if(ray.ray.direction.x<.001)continue;
           const t=(x-origin.x)/ray.ray.direction.x;
-          if(t<=.008||t>3.2)continue;
+          if(t<=.008||t>Math.min(range,3.2))continue;
           const p=ray.ray.at(t,new V());
           if(Math.abs(p.z)>w/2||Math.abs(p.y-y)>h/2)continue;
           ray.near=.008;ray.far=t+.01;
@@ -290,6 +343,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
         proj.copy(p).project(a.eye);
         if(Math.abs(proj.x)>1||Math.abs(proj.y)>1||Math.abs(proj.z)>1)continue;
         const d=dir.subVectors(p,origin).length();
+        if(d>range)continue;
         ray.set(origin,dir.normalize());ray.near=.008;ray.far=d+.03;
         const hit=first(p);
         if(paper&&hit?.object.geometry?.type!=='PlaneGeometry')continue;
@@ -302,6 +356,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
         }
         const local=a.person.worldToLocal((center||p).clone()).toArray().map(round);
         const entry=seen[id]??={point:local,range:round(d),eyes:''};
+        if(id==='console'&&hit.object.userData.display)entry.display=true;
         const wearer=group.userData.pocket;
         if(wearer)entry.inPocket=wearer;
         // Preserve depth precision for motor control without inflating prompt or wire data.
@@ -322,7 +377,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
       if(Math.abs(proj.x)>.92||Math.abs(proj.y)>.92||Math.abs(proj.z)>1)return false;
       a.eye.getWorldPosition(origin);
       const d=dir.subVectors(p,origin).length();
-      if(d<.14)return false;
+      if(d<.14||d>range)return false;
       ray.set(origin,dir.normalize());ray.near=.008;ray.far=d-.015;
       return !first(p);
     });
@@ -350,6 +405,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
   function senses(a){
     const apple=objects.find(o=>o.key==='apple');
     const dist=a.head.getWorldPosition(new V()).distanceTo(apple.pos);
+    const smellRange=clamp(a.profile?.smellRange??1.8,0,4);
     const support=floorSupport(a);
     const out={...physical.state(a),visible:a.sight,posture:a.posture,
       floorGapMm:support.clearance,
@@ -357,7 +413,7 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
       pitch:Math.round(deg(a.pitch)),headRight:Math.round(-deg(a.neck)),incline:Math.round(deg(a.joints[0])),
       moving:round(a.velocity),motion:a.motion?'active':a.kick?'leg swinging':a.path?'moving hand':'still',
       support:support.contacts.join(' + ')||'between contacts',
-      blocked:a.block?.limb||null,stepBeforeBlock:a.block?.travelled,smell:dist<1.8?'fruit '+round(1-dist/1.8):'none'};
+      blocked:a.block?.limb||null,stepBeforeBlock:a.block?.travelled,smell:dist<smellRange?'fruit '+round(1-dist/smellRange):'none'};
     if(assist()){
       out.proximity=[];
       for(let i=0;i<8;i++){
@@ -367,7 +423,14 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
         }
       }
     }
-    out.skill={exchange:!!a.motor?.status().version,penGrip:a.motor?.status().version||0,board:a.motor?.status().version?a.study?.skill:null};
+    const motor=a.motor?.status();
+    if(a.adjustment){
+      const {side,pose:v}=a.adjustment;
+      out.jointsDeg[side]={hip:round(deg(v.hip)),knee:round(deg(v.knee)),
+        ankle:round(deg(solePitch(v.hip,v.knee,v.ankle)))};
+    }
+    out.skill={exchange:!!motor?.version,penGrip:motor?.version||0,board:motor?.version?a.study?.skill:null,
+      pickup:motor?.version?'verified':motor?.compatible===false?'hand rig changed':'direct hand control only'};
     for(const side of ['left','right']){
       const t=a.hands[side],s=out[side];
       if(s.tip&&Number.isFinite(s.tip.x))s.tip=a.person.worldToLocal(new V(s.tip.x,s.tip.y,s.tip.z)).toArray().map(round);
@@ -388,6 +451,6 @@ export function createBody({people,sims,objects,physical,kit,canStand,step,scene
     }
     return sampled;
   }
-  return {home,pose,act,sense,senses,advance,halt,obstructed};
+  return {home,pose,act,adjustJoint,sense,senses,advance,halt,obstructed};
 }
 

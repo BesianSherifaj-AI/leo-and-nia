@@ -1,5 +1,5 @@
 """Run without changing the saved room or any LM Studio instance."""
-import sys, asyncio, unittest
+import sys, asyncio, unittest, json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch,Mock
@@ -13,7 +13,7 @@ class Guard(unittest.TestCase):
         self.assertEqual(g.placement(14000*g.MIB),'off')
         self.assertEqual(g.placement(g.LIMIT),'off')
     def test_alias(self):
-        with patch.object(g,'_run',return_value='[{"identifier":"egg-shared","modelKey":"another"}]') as call:
+        with patch.object(g,'_run',return_value=json.dumps([{"identifier":g.ALIAS,"modelKey":"another"}])) as call:
             self.assertRaises(RuntimeError,g._cpu)
             self.assertEqual(call.call_count,1)
     def test_high(self):

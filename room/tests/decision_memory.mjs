@@ -12,7 +12,7 @@ const goal={kind:'task',visit:'You',item:'apple',recipient:'Nia',confidence:.95,
 async function take(text,type,target,slots=goal,secret=true){
   time+=3;
   if(text)assert(mind.listen(player,text,secret));
-  next={goal:'',action:{type,target},decision:{slots},reply:'',see:''};
+  next={goal:'',action:{type,target},decision:{slots,pursue:true},reply:'',see:''};
   mind.tick();await Promise.resolve();
   assert.equal(mind.snapshot().action.type,type);
 }

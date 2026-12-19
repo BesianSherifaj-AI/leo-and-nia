@@ -34,7 +34,7 @@ export function mountChat(player,sims,world) {
     channels.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===(to?sims.indexOf(to)+1:0))));
     input.placeholder=to?'Message '+to.name+' privately…':'Say something in the room…';
   }
-  function inRange(){return sims.filter(a=>distance(a,player)<=hearingRange);}
+  function inRange(){return sims.filter(a=>distance(a,player)<=(a.profile?.hearingRange??hearingRange));}
   const voice=mountVoice(input,channels,world,notice,()=>{});
   function send(e) {
     e.preventDefault();

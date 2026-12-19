@@ -121,35 +121,18 @@ def perceive(state):
     return None,[]
 
 def choose(state, proposal, sense, menu, slots, events):
-    """The vision model keeps free speech and unconstrained activity.
-    Trained residents also evaluate grounded choices for active requests."""
+    """Attach interpretation and diagnostic scores. Only the resident acts."""
     if slots is None:
         return proposal
     info={'slots':slots,'policy':'vision'}
     proposal['decision']=info
+    if slots.get('kind')=='task':
+        info['pursue']=proposal.pop('pursue',False) is True and bool(proposal.get('action'))
     if os.getenv('SIM_DECISIONS','on')=='off':
         return proposal
-    if not sense.get('sensedOffer') and slots.get('kind')=='other':
+    if sense.get('sensedOffer') or slots.get('kind')=='other':
         return proposal
-    vision=proposal.get('action')
-    # Preserve explicit choices on an offer, including refusal. Never infer
-    # consent from an invalid reply, silence or a free hand.
-    if sense.get('sensedOffer'):
-        info['policy']='vision'
-        return proposal
-    rating=rank(state['name'],slots,sense,events,menu,vision)
-    info.update(policy='learned',scores=[[a['type'],a.get('target'),round(v,3)] for v,a in rating[:3]])
-    best,action=rating[0]
-    if action['type']=='defer':
-        info['policy']='vision'
-        return proposal
-    if not vision or vision!=action:
-        # Avoid attributing dialogue generated for a different physical action.
-        if not vision or action['type']!='wait' or slots['kind']!='question':
-            proposal['reply']=''
-        proposal['action']=action
-        proposal.pop('rejected',None)
-    if slots.get('kind')=='task':
-        proposal['goal']=(state['message'] if state['mode'] in ('room','private') else (state.get('objective') or {}).get('request',''))[:170]
+    rating=rank(state['name'],slots,sense,events,menu,proposal.get('action'))
+    info['scores']=[[a['type'],a.get('target'),round(v,3)] for v,a in rating[:3]]
     return proposal
 
