@@ -20,6 +20,30 @@ function bearing(a,b) {
 // entries. An old recollection is always stamped with its age and author.
 const tokenCache=new WeakMap();
 const filler=new Set('the and for this that please what your you are have with can was could our tell may would now just about'.split(' '));
+// Recover a spoken exchange when a conversation returns to a subject. An
+// answer is attributed to the utterance it actually addressed, even if other
+// voices intervened. Never infer an answer from adjacent log entries.
+function earlierExchange(history,now,name,incoming,thread){
+  const cues=words(incoming.text);
+  for(const w of filler)cues.delete(w);
+  for(const w of words(thread.slice(-2).join(' ')))cues.delete(w);
+  if(!cues.size)return;
+  let best,score=0,seen=0;
+  for(let i=history.length-1;i>=0&&seen<24;i--){
+    const e=history[i];
+    if(now-e.at>600)break;
+    if(e.kind!=='chat'||e.secret!==incoming.secret||e.from!==name||e.answerTo?.from!==incoming.from)continue;
+    seen++;
+    const topics=words(e.answerTo.text+' '+e.text);
+    let weight=0;
+    for(const w of cues)if(topics.has(w))weight+=Math.min(10,w.length);
+    if(weight>score){
+      score=weight;
+      best={heard:e.answerTo.text,said:e.text.slice(0,180)};
+    }
+  }
+  return best;
+}
 function recall(history, now, secret, query, queued, free) {
   // Keep direct speech available even during long bursts of body feedback.
   const tokens=Array.from(words(query)).filter(t=>!filler.has(t));
@@ -418,6 +442,8 @@ export function createMind(a, other, world) {
           .slice(-4).map(e=>e.text.slice(0,240));
         const ownLine=history.findLast(e=>e.kind==='chat'&&e.secret===hidden&&e.from===a.name&&at-e.at<=150);
         if(ownLine)request.lastSpoken=ownLine.text.slice(0,180);
+        const earlier=earlierExchange(history,at,a.name,incoming,request.thread);
+        if(earlier)request.recalledTurn=earlier;
       }
       if(free)request.experience=summary;
       request.private=hidden;
@@ -581,6 +607,7 @@ export function createMind(a, other, world) {
       // Don't speak over it with an earlier observation.
       if(clean && !echo && (incoming || (!inbox.length&&now()>=quietUntil))) {
         const e=record('chat',reply,a.name,hidden);
+        if(incoming&&!incoming.invitation)e.answerTo={from:incoming.from,text:message.slice(0,240)};
         if(idle&&!incoming?.human)e.idle=true;
         quietUntil=now()+12;
         const depth=mode==='peer'?(incoming.depth||0)+1:0;

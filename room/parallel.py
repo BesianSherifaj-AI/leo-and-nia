@@ -141,6 +141,8 @@ def conversation(frame, limit, *, adviser=False):
     if frame.get('channel')=='room':
         others=[s for s in frame.get('recentSpeech',[]) if 's ago Player: ' not in s]
         if others:lines.append('Recent speech in the room, oldest first: '+' / '.join(others[-3:]))
+    if frame.get('recalledTurn') and frame.get('focus') in ('conversation','preference'):
+        lines.append('Earlier exchange with this speaker (your words can be mistaken): '+dump(frame['recalledTurn']))
     end=['Latest message: '+current_text]
     if not adviser and not update_scene(frame) and frame.get('focus')=='conversation' and (frame.get('suggestions') or {}).get('decision'):
         end.append('Unverified draft which can be mistaken: '+str(frame['suggestions']['decision'])[:130])

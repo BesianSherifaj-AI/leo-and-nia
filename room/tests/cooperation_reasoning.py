@@ -82,6 +82,13 @@ for item in ('pen','apple'):
     assert answer['action']['type']=='wait' and not answer['reply']
     answer,trace=decide('peer',accept,'I received it.',senses=pending)
     assert answer['action']['type']=='accept' and not answer['reply']
+    occupied=dict(pending,right=dict(grip=True,holding='pen' if item=='apple' else 'apple'))
+    answer,trace=decide('peer','wait',senses=occupied)
+    assert set(trace['choices'])=={decline,'wait'}
+    occupied['pocket']=dict(right=dict(ready=True))
+    answer,trace=decide('peer','store right',senses=occupied)
+    assert answer['action']==dict(type='store',side='right')
+    assert set(trace['choices'])=={decline,'wait','store right'}
     answer,trace=decide('self',accept)
     assert not answer['action'] and accept not in trace['choices']
     # A genuine player request keeps the existing priority.
@@ -117,6 +124,10 @@ assert answer['reply']=='I would rather not say.'
 answer['reply']='I have the apple.'
 agency.ground(question,answer)
 assert 'shared support' in answer['reply'] and 'apple' not in answer['reply']
+for claim in ('I have nothing in my hands.', "No, I'm just holding an apple.", "I am empty-handed."):
+    answer['reply']=claim
+    agency.ground(question,answer)
+    assert 'shared support' in answer['reply'] and 'apple' not in answer['reply']
 answer['reply']='Could you give me a moment to move my hand?'
 agency.ground(dict(question,message='Ready?'),answer)
 assert answer['reply'].endswith('my hand?')
@@ -164,6 +175,10 @@ assert parallel.update_scene(frame)
 assert 'My last answer' in parallel.conversation(dict(frame,lastSpoken='My last answer'),1000)
 assert 'My last answer' not in parallel.conversation(dict(frame,channel='room',lastSpoken='My last answer'),1000)
 assert 'outdated guess' not in parallel.conversation(frame,1000)
+turn=dict(heard='Your pick?',said='Tangerine')
+assert 'Tangerine' in parallel.conversation(dict(frame,recalledTurn=turn),1000)
+assert 'Tangerine' not in parallel.conversation(dict(frame,recalledTurn=turn,focus='senses'),1000)
+assert 'Tangerine' not in parallel.conversation(dict(frame,recalledTurn=turn),50)
 schema=ai._obj(action=ai._enum('wait'),see={'type':'string'},goal={'type':'string'},reply={'type':'string'})
 def predict(extra):
     def completion(payload):

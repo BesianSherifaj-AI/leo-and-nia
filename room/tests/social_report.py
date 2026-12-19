@@ -3,6 +3,7 @@ from html import escape as esc
 import argparse, json
 from pathlib import Path
 from statistics import median
+from collections import Counter
 from social_metrics import load, language, transfers, inventory
 
 CSS="""*{box-sizing:border-box}body{margin:0;background:#0f1b1b;color:#f3f2e8;font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{width:min(1080px,92%);margin:auto;padding:28px 0 60px}header,footer,summary,.key{display:flex;justify-content:space-between;align-items:center;gap:1em}header,section,footer{border-top:1px solid #35514f;padding:26px 0}header{border:0;padding:0 0 32px}a{color:#9ee4cc;text-underline-offset:4px}h1,h2,strong{letter-spacing:-.035em;margin:0;line-height:1.1}h1{font:500 clamp(38px,6vw,72px)/1.05 Georgia,serif;max-width:860px}h2{font-size:clamp(24px,3vw,34px)}.cap,small,th{font:600 12px/1.5 system-ui;letter-spacing:.07em;text-transform:uppercase;color:#a8c3bf}.cap{color:#91edd2}p{margin:12px 0;color:#c4d1ce;max-width:76ch}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:36px 0}.tile,article{background:#192e2b;border:1px solid #34514b;border-radius:16px;padding:20px}.tile strong{display:block;font-size:clamp(36px,5vw,64px);font-weight:520;color:#9ff1cd;margin:15px 0 6px}.tile span{color:#f1cc92}.tile p{margin-bottom:0;font-size:14px}details{margin-top:14px;border:1px solid #38504e;border-radius:10px;padding:14px}summary{cursor:pointer;font-weight:600}summary::after{content:"+";color:#91edd2}details[open]>summary::after{content:"−"}summary:focus-visible,a:focus-visible{outline:2px solid #f1cc92;outline-offset:4px}table{width:100%;border-collapse:collapse;margin:18px 0;text-align:left;table-layout:fixed}td,th{padding:10px 4px;border-bottom:1px solid #34514b;vertical-align:top;overflow-wrap:anywhere}td:last-child{color:#a4efd1}th:first-child{width:40%}.meter{display:block;height:4px;margin-top:7px;background:#36514c;border-radius:12px}.meter i{display:block;height:4px;background:#9ee4cc;border-radius:12px}td:nth-child(2) i{background:#efc068}.transcript{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}article{min-width:0;overflow-wrap:anywhere}article p{font-size:15px}b{color:#f1cc92}footer{color:#aac3bf;font-size:14px}.note{font-size:14px} @media(max-width:680px){.tiles,.transcript{grid-template-columns:1fr}.tiles{gap:8px;margin:22px 0}.tile{padding:14px}.tile strong{font-size:36px;display:inline-block;margin:4px 10px 4px 0}.tile small{display:block}main{padding-top:16px}th{font-size:10px;letter-spacing:0}td,header{font-size:13px}footer{display:block}article{padding:14px}details{padding:10px}td{padding:8px 3px}}"""
@@ -80,6 +81,25 @@ def continuity(root,version):
             log.append([f"{i+1} · {esc(a['name'])}<br>{esc(a['msg'])}",esc(expected),esc(a['reply'] or 'No matched reply')])
     return scores,table(['Room and question','Expected','Reply'],log)
 
+def observe(root,version):
+    rooms=[load(root/('free'+version)/f'room{i}.json') for i in range(6)]
+    rows=[]
+    types=Counter()
+    for i,trial in enumerate(rooms):
+        assert trial['room']==i and 90<=trial['wall']<100
+        items=[]
+        for name in ('Leo','Nia'):
+            moves=[m['action']['type'] for m in trial['actions'][name] if m['action']]
+            types.update(moves)
+            items.append(esc(', '.join(moves) or 'None recorded'))
+        lines='<br>'.join(esc(e['name']+' · '+e['text']) for e in trial['public'])
+        rows.append([f"Room {i+1} · {trial['simulated']:.0f} s",*items,lines or 'No public speech'])
+    lines=[e for r in rooms for e in r['public']]
+    return dict(attempts=sum(types.values()),types=types,lines=len(lines),
+                replies=sum(e['reply'] for e in lines),
+                pairs=sum(any(e['reply'] for e in r['public']) for r in rooms),
+                errors=sum(len(r['errors']) for r in rooms)),table(['Simulated time','Leo','Nia','Public speech'],rows)
+
 def main(args):
     root=args.root
     before=summarize(root,args.control,'baseline','dialog0','relay'+args.control)
@@ -91,14 +111,23 @@ def main(args):
         group['chosen']=sum(bool(r['place']) for r in selected)
         group['repeated']=sum(r['success'] for r in selected)
         group['continuity'],history=continuity(root,version)
+        group['reshuffled'],reshuffled=continuity(root,'New'+version)
     recall_labels=[('choice','One clear choice'),('immediate','Immediate recall'),('record','Initial booking'),
                    ('correct','Corrected booking'),('prior','Original after correction'),('delayed','Recall after a topic change')]
     recall_rows=[[label,*[bar(g['continuity'][key],12) for g in (small,final)]] for key,label in recall_labels]
+    recall_rows.append(['Delayed recall with fresh options',*[bar(g['reshuffled']['delayed'],12) for g in (small,final)]])
     checks=load(root/'socialFinal'/'summary.json')
     speed=load(root/args.speed/'metrics.json')
-    small_speed=load(root/'speedDefault'/'metrics.json')
+    small_speed=load(root/args.small_speed/'metrics.json')
     groups=[before,small,final]
     names=['Measure','Original 2B','Revised 2B',args.model]
+    free_details=[]
+    for group,version,title in zip(groups,(args.control,args.revised,args.version),names[1:]):
+        group['free'],log=observe(root,version)
+        free_details.append(panel('Unprompted activity · '+title,log))
+    free_rows=[[title,*[g['free'][key] for g in groups]] for title,key in
+               [('Action selections','attempts'),('Public lines','lines'),('Matched replies','replies'),
+                ('Rooms with replies','pairs'),('Recorded errors','errors')]]
     score_rows=[]
     for title,key,n in [('Exact answer','exact',216),('Target word','target',216),('Any answer','answers',216),
                         ('Speaker replied','spoken',18),('Peer response','pairs',18),
@@ -146,7 +175,9 @@ def main(args):
     <section><h2>Do they remember their own choices?</h2>
     <p>Each resident privately chose a kite color. We asked for it again immediately and after a conversation about changing a party reservation. Their first answer defined the correct color. Each score requires a clear answer. If a resident skipped the choice, neither recall question earned a point.</p>
     {table(['Step','Revised 2B',args.model],recall_rows)}
-    {panel('Inspect the 72 follow-up answers',history)}</section>
+    <p>When an earlier topic returns, they can look up a similar question and their own spoken reply in the same channel. The lookup can miss a paraphrase. We repeated the test with fresh options to check whether the result depended on particular colors and locations.</p>
+    {panel('Inspect the first 72 answers',history)}
+    {panel('Inspect 72 answers with fresh options',reshuffled)}</section>
     <section><h2>What actually got through</h2>
     <p>A relay counts when the speaker says the right meeting place, the listener’s memory contains that message, and the listener reports the place back. The player names the place in the public request to the first speaker.</p>
     {panel("Read the 12 relay trials",transcripts(final['relay']))}
@@ -155,6 +186,10 @@ def main(args):
     {table(['Step','Revised 2B',args.model],[[title,bar(small[key],12),bar(final[key],12)] for title,key in [('One clear choice','chosen'),('Correctly relayed','repeated')]])}
     {panel("Read their own choices",transcripts(final['choices']))}
     {panel("Read the 18 conversations",transcripts(final['turns']))}</section>
+    <section><h2>What happens without a request?</h2>
+    <p>Six fresh pairs had 90 seconds of real time each. The observer sent no instructions or questions. A matched reply requires a recorded turn in response to the other person’s words. The counts include pauses and repeated actions. An action selection records an attempt, which can fail. Each room’s clock can run at a different speed.</p>
+    {table(names,free_rows)}
+    {''.join(free_details)}</section>
     <section><h2>From one hand to another</h2>
     <p>Only the giver received an instruction. The receiver could accept, decline or defer. The observer checked both hands for up to 54 seconds. The same pair tried four handoffs in sequence, keeping their memories between attempts. The last row counts only trials where the receiver chose to accept at least once.</p>
     {table(['Outcome',*names[1:]],outcome_rows)}
@@ -179,6 +214,7 @@ if __name__=='__main__':
     p.add_argument('--revised',default='C2')
     p.add_argument('--small-hand',default='default')
     p.add_argument('--small-dialog',default='dialogDefault')
+    p.add_argument('--small-speed',default='speedDefault')
     p.add_argument('--model',required=True)
     p.add_argument('--note',required=True)
     p.add_argument('--hand',default='final')

@@ -214,9 +214,11 @@ export function createExchange({physical,sims,scene,canStand,objects},body,world
       if(!sole(h,item))return reject('Need sole support of the '+item+' in my right hand.');
       if(a.posture!=='stand'||!a.motor.status().version)return reject('Need a stable stance and verified grip.');
       if(!audible(a,b))return reject(b.name+' is out of hearing range.','unheard');
+      // Hearing a request needs no free hand. Recheck the actual grip on
+      // acceptance. Neither an invitation nor a reply can let go for them.
       const canAsk=askWhileMoving&&!b.brain.hasPlayerRequest&&!b.flight&&!b.challengeMove&&
-        (b.study.active||b.nav.active||b.motion)&&!b.sensation.left.grip;
-      if(b.sensation.right.grip||(!canAsk&&(b.task||occupied(b))))return reject('Busy · '+b.name+' is occupied.','busy');
+        (b.study.active||b.nav.active||b.motion||b.sensation.right.grip)&&!b.sensation.left.grip;
+      if(!canAsk&&(b.sensation.right.grip||b.task||occupied(b)))return reject('Busy · '+b.name+' is occupied.','busy');
       r={id:++serial,ordinary:true,giver:a,receiver:b,start:world.clock(),scan:0,obstacles:new Map(),g:{pressure:1},t:{},nav:{explore:true},follow:{},
         info:{mode:'ordinary',item,giver:a.name,receiver:b.name,active:true,code:'pending',status:'Waiting for '+b.name,
           seen:false,grasp:true,shared:0,solo:0,carried:0,retries:0,drops:0,lifts:0}};

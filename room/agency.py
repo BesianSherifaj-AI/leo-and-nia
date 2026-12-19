@@ -39,7 +39,9 @@ def ground(state, result):
             if completed or (pending and (yes and choice!='accept' or no and choice!='decline')):
                 result[field]=''
                 continue
-        claim=re.search(r"\b(?:i(?:'m| am| was)? (?:not )?(?:hold(?:ing)?|carry(?:ing)?|grip(?:ping)?|picked up|"
+        claim=re.search(r"\b(?:i(?:'m| am| was)? (?:not )?(?:just )?(?:hold(?:ing)?|carry(?:ing)?|grip(?:ping)?|picked up|"
+                        r"have nothing in (?:my )?(?:left |right )?(?:hands?|pocket)|"
+                        r"empty-handed|"
                         r"have (?:an? |the )?(?:apple|pen|spray|ball|eraser))|my (?:left |right )?(?:hands?|pocket)"
                         r" (?:holds?|contains?|has|(?:is|are) (?:empty|full|holding|free))|"
                         r"(?:is|are|it's) in my (?:left |right )?(?:hands?|pocket)|hands? (?:are )?empty)\b",text)
@@ -149,6 +151,12 @@ def options(state, slots, events, commands):
                                     'Refuse this offer. The giver keeps the object.')
                 invitation={'invitation':f"{offer['from']} is offering the {offer['item']}.",
                             'effects':effects}
+                if (senses.get('right') or {}).get('grip'):
+                    invitation['constraint']='Your right hand is occupied. Only a free hand can accept later.'
+                    for label,c in commands.items():
+                        if c['type']=='store' and c.get('side')=='right':
+                            effects[label]='Keep your current object in your pocket. The offer remains undecided.'
+                            replies.append(label)
                 if mode=='peer':return replies+['wait'],invitation
         # A refractory period applies only after unsuccessful or unchanged
         # attempts. It never assigns a new interest or prevents resting.

@@ -84,6 +84,13 @@ with sync_playwright() as playwright:
             check(!act(a,'offer')&&exchange().code==='busy'&&!heard.length,'Unrequested handoff');
             for(let i=0;i<90;i++)tick();
             check(a.sensation.right.holding==='apple'&&b.sensation.right.holding==='pen','Forced release while busy');
+            check(world.act(a,{type:'offer',target:b.name,item:'apple',askWhileMoving:true}),'Could not ask busy partner');
+            check(heard.length===1&&world.senses(b).sensedOffer,'Offer unheard while carrying');
+            check(act(b,'decline')&&exchange().code==='declined','Busy hand cannot decline');
+            check(a.sensation.right.holding==='apple'&&b.sensation.right.holding==='pen','Refusal disturbed grip');
+            check(world.act(a,{type:'offer',target:b.name,item:'apple',askWhileMoving:true}),'Second invitation failed');
+            check(!act(b,'accept')&&exchange().code==='busy','Transfer with occupied hand');
+            check(b.sensation.right.holding==='pen','Accept forced release');
             return {code:exchange().code};
           }
           if(scenario.includes('player')){

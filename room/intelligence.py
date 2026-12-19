@@ -712,6 +712,9 @@ def _context(state, senses, visible, choices):
             context["thread"]=[_text(t,240) for t in state["thread"][-4:]]
         if state.get("lastSpoken"):
             context["lastSpoken"]=_text(state["lastSpoken"],180)
+        turn=state.get("recalledTurn")
+        if isinstance(turn,dict) and all(isinstance(turn.get(k),str) for k in ("heard","said")):
+            context["recalledTurn"]={"heard":_text(turn["heard"],240),"said":_text(turn["said"],180)}
     if state.get("agencyVersion")==1 and (mode!="self" or senses.get("sensedOffer") or senses.get("coordination")):
         # Keep a short conversational thread when old visual and motor detail
         # is trimmed. Only use speech from the caller's existing memory lane.
@@ -729,7 +732,7 @@ def _context(state, senses, visible, choices):
             data = context[key] = data[:-1] if key=="locationClues" else data[1:]
             text = _dump(context)
     for key in ("earlierRequest","previousRequest","earlierSightings","similarAttempts","history",
-                "recentSpeech","locationClues","lastAction","experience","personalExperience"):
+                "recentSpeech","locationClues","lastAction","experience","personalExperience","recalledTurn"):
         if len(text)<=8100:break
         context.pop(key,None)
         text=_dump(context)

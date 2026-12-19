@@ -48,6 +48,16 @@ for(const [name,partner] of [['Leo','Nia'],['Nia','Leo']]){
   t+=3;mind.listen(player,'What did you reply?',true);mind.tick();
   assert.equal(calls.at(-1).body.lastSpoken,'Private answer');
   await answer({type:'wait'});
+  for(const topic of ['Rain','Snow']){
+    t+=3;mind.listen(player,topic+' today?',true);mind.tick();
+    await answer({type:'wait'},{reply:'Perhaps'});
+  }
+  t+=3;mind.listen(player,'Which private word?',true);mind.tick();
+  assert.deepEqual(calls.at(-1).body.recalledTurn,{heard:'Private word?',said:'Private answer'});
+  await answer({type:'wait'});
+  t+=3;mind.listen(player,'Which private word?');mind.tick();
+  assert(!JSON.stringify(calls.at(-1).body).includes('Private answer'));
+  await answer({type:'wait'});
   t+=3;mind.listen(player,'Ask your friend');mind.tick();
   assert(!JSON.stringify(calls.at(-1).body).includes('Private answer'));
   await answer({type:'wait'},{reply:'What do you think?',address:partner});
