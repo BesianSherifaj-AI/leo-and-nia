@@ -56,16 +56,19 @@ def transcripts(turns):
         tags.append(f'<article><small>{caption}</small>{text}</article>')
     return '<div class="transcript">'+''.join(tags)+'</div>'
 
-def questions(root,version):
+def questions(root,versions,names):
     groups=[]
     for run,title in [('logic','First set'),('holdout','Reshuffled facts'),('novel','New topics')]:
         rows=[]
-        for path in sorted((root/(run+version)).glob('room*.json')):
-            room=load(path)
-            for trial in room['answers']:
-                rows.append([f"{room['room']+1} · {esc(trial['name'])}<br>{esc(trial['msg'])}",
-                             esc(trial['expected']),esc(trial.get('reply') or 'No matched reply')])
-        groups.append(panel(title+' · 72 answers',table(['Room and question','Expected','Reply'],rows)))
+        for i in range(6):
+            rooms=[load(root/(run+version)/f'room{i}.json') for version in versions]
+            assert all(room['room']==i and len(room['answers'])==12 for room in rooms)
+            for trials in zip(*(r['answers'] for r in rooms)):
+                trial=trials[0]
+                assert all(len({a[key] for a in trials})==1 for key in ('msg','name','expected'))
+                rows.append([f"{i+1} · {esc(trial['name'])}<br>{esc(trial['msg'])}<br><b>Expected · {esc(trial['expected'])}</b>",
+                             *[esc(a.get('reply') or 'No matched reply') for a in trials]])
+        groups.append(panel(title+' · 72 questions',table(['Room and question',*names],rows)))
     return ''.join(groups)
 
 def continuity(root,version):
@@ -100,6 +103,16 @@ def observe(root,version):
                 pairs=sum(any(e['reply'] for e in r['public']) for r in rooms),
                 errors=sum(len(r['errors']) for r in rooms)),table(['Simulated time','Leo','Nia','Public speech'],rows)
 
+def placement(root,version):
+    runs=('logic'+version,'holdout'+version,'novel'+version)
+    scores=language(root,*runs)
+    by_name=Counter(q['name'] for run in runs for f in (root/run).glob('room*.json')
+                    for q in load(f)['answers'] if q.get('reply'))
+    return dict(exact=scores['exact'],target=scores['target'],answered=scores['answered'],
+                Leo=by_name['Leo'],Nia=by_name['Nia'],paired=scores['paired'],
+                given=sum(t['success'] for t in relay(root,'relay'+version)),
+                chosen=sum(t['success'] for t in relay(root,'choice'+version)))
+
 def main(args):
     root=args.root
     before=summarize(root,args.control,'baseline','dialog0','relay'+args.control)
@@ -116,7 +129,7 @@ def main(args):
                    ('correct','Corrected booking'),('prior','Original after correction'),('delayed','Recall after a topic change')]
     recall_rows=[[label,*[bar(g['continuity'][key],12) for g in (small,final)]] for key,label in recall_labels]
     recall_rows.append(['Delayed recall with fresh options',*[bar(g['reshuffled']['delayed'],12) for g in (small,final)]])
-    checks=load(root/'socialFinal'/'summary.json')
+    checks=load(root/args.suite/'summary.json')
     speed=load(root/args.speed/'metrics.json')
     small_speed=load(root/args.small_speed/'metrics.json')
     groups=[before,small,final]
@@ -125,9 +138,33 @@ def main(args):
     for group,version,title in zip(groups,(args.control,args.small_free or args.revised,args.version),names[1:]):
         group['free'],log=observe(root,version)
         free_details.append(panel('Unprompted activity · '+title,log))
+    hardware=''
+    if args.placement:
+        regular=placement(root,args.version)
+        trial=final['placementTrial']=placement(root,args.placement)
+        trial['free'],transcript=observe(root,args.placement)
+        rows=[[label,bar(regular[key],n),bar(trial[key],n)] for key,label,n in (
+          ('Leo','Leo replied',108),('Nia','Nia replied',108),('exact','Exact answers',216),
+          ('target','Target word',216),('paired','Peer response',18),
+          ('given','Given place relayed',12),('chosen','Chosen place relayed',12))]
+        rows.extend([[label,final['free'][key],trial['free'][key]] for key,label in (
+            ('lines','Unprompted public lines'),('replies','Unprompted replies'),('errors','Errors in free play'))])
+        hardware=f"""<section><h2>Does sharing a GPU slow down a conversation?</h2>
+        <p>The first split run put Leo’s models and all six 3D renderers on one card and Nia’s models on the second.
+        In a separate run both speech models shared the second card with one vision server. The first card ran five vision servers and the renderers.
+        We repeated the same questions, time limits and relay exercises. Each run is one sample. The rest of this report uses the first placement.</p>
+        {table(['Measure','One GPU per person','Speech on one GPU'],rows)}
+        <p>In free play the app records a communication error if a resident loses contact with the model server or waits too long for a reply. The deadline for a model request is five seconds. Both setups used the rented machine for inference.</p>
+        {panel('Unprompted activity · Speech on one GPU',transcript)}</section>"""
     free_rows=[[title,*[g['free'][key] for g in groups]] for title,key in
                [('Action selections','attempts'),('Public lines','lines'),('Matched replies','replies'),
                 ('Rooms with replies','pairs'),('Recorded errors','errors')]]
+    if args.exploratory:
+        extra,log=observe(root,args.exploratory)
+        intro=(f'<p>One extra 90-second run used the split setup and a different prompt. It separated private observations from words meant for a housemate. '
+               f'They could choose silence. In six rooms we recorded {extra["lines"]} public lines, {extra["replies"]} matched replies and {extra["errors"]} errors. '
+               'This exploratory run is excluded from the scores above.</p>')
+        free_details.append(panel('Extra trial · Choosing what to share',intro+log))
     score_rows=[]
     for title,key,n in [('Exact answer','exact',216),('Target word','target',216),('Any answer','answers',216),
                         ('Speaker replied','spoken',18),('Peer response','pairs',18),
@@ -153,7 +190,7 @@ def main(args):
     words=table(['Resident','Grip','Reply'],[[f'{w["room"]+1} · {w["name"]}',', '.join(w['held']) or 'Empty',esc(w['text']) or 'No reply'] for w in info['words']])
     tiles=''.join(card(name,before[key],final[key],n,description) for name,key,n,description in (
         ('Reasoning','exact',216,'The requested word alone, ignoring case and punctuation.'),
-        ('Conversation','pairs',18,'A direct response to a housemate’s spoken question.'),
+        ('Conversation','pairs',18,'A matched reply to a housemate within the time limit.'),
         ('Cooperation','delivered',24,'An accepted handoff with the object in the receiving hand.')))
     gpu=' and '.join(f"{int(d['peakMiB']):,} MiB" for d in speed['devices'])
     passed=sum(c['code']==0 for c in checks)
@@ -170,8 +207,8 @@ def main(args):
     <section><h2>Where reasoning breaks down</h2>
     <p>Each resident received different facts. Two runs changed badge meanings and arrival order. A third used drinks, trades and a journey. Each row counts exact answers. Every set started with fresh memories, with earlier messages available within that set.</p>
     {table(['Question',*names[1:]],by_kind)}
-    <p>These are small, synthetic exercises. They measure the entire interaction, including missed replies and formatting. Scores can vary between runs. Inspect the {esc(args.model)} transcripts below.</p>
-    {questions(root,str(args.version))}</section>
+    <p>These are small, synthetic exercises. They measure the entire interaction, including missed replies and formatting. Scores can vary between runs. Compare the replies to each question below.</p>
+    {questions(root,(args.control,args.revised,args.version),names[1:])}</section>
     <section><h2>Do they remember their own choices?</h2>
     <p>Each resident privately chose a kite color. We asked for it again immediately and after a conversation about changing a party reservation. Their first answer defined the correct color. Each score requires a clear answer. If a resident skipped the choice, neither recall question earned a point.</p>
     {table(['Step','Revised 2B',args.model],recall_rows)}
@@ -197,6 +234,7 @@ def main(args):
     {panel("Inspect all 24 handoffs",details)}
     <p>In separate grip tests, the pair made {info['pickups']}/12 pickups and {info['releases']}/{info['eligible']} eligible releases. An object already out of hand cannot count as a release. The app checks inventory claims against hand sensors and can correct the spoken wording. The observer matched {info['matched']}/24 replies and logged {info['errors']} errors.</p>
     {panel("Compare 24 replies with measured grips",words)}</section>
+    {hardware}
     <section><h2>Checks under load</h2>
     <p>{speed['passed']}/{speed['total']} paired movement commands passed across {speed['rooms']} rooms with {esc(args.model)}. The gateways recorded up to {speed['peakRequests']} concurrent requests. Peak device memory reached {gpu}. There were {speed['expired']} expired views and {speed['errors']} reported errors. The revised 2B setup passed {small_speed['passed']}/{small_speed['total']} movement commands with {small_speed['expired']} expired views and {small_speed['errors']} reported errors.</p>
     {panel(f"Review the regression suite · {passed}/{len(checks)} passed",table(['Check','Result','Time'],[[esc(c['test']),'Pass' if not c['code'] else 'Failed',str(c['seconds'])+' s'] for c in checks]))}
@@ -216,6 +254,9 @@ if __name__=='__main__':
     p.add_argument('--small-dialog',default='dialogDefault')
     p.add_argument('--small-speed',default='speedDefault')
     p.add_argument('--small-free')
+    p.add_argument('--suite',default='socialFinal')
+    p.add_argument('--exploratory')
+    p.add_argument('--placement')
     p.add_argument('--model',required=True)
     p.add_argument('--note',required=True)
     p.add_argument('--hand',default='final')

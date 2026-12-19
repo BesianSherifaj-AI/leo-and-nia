@@ -155,6 +155,16 @@ python -B room/tests/social_metrics.py language logicC12 holdoutC12 novelC12
 
 The first relay test asks the speaker to pass on a meeting place. In the second, the speaker chooses it. A successful exchange needs a recorded statement, an audible memory and a matching answer. The language tests score the requested word alone and also count answers containing that word with no other candidate. A response to a peer is measured separately from its relevance. Inspect the saved transcripts. The handoff tests use `cloud_observe.py` with fresh pairs and four trials per pair, retaining personal memory between attempts.
 
+#### Reproduce the six-room comparison
+
+The standard split run places Leo’s servers on GPU 0 and Nia’s on GPU 1. For the alternate placement, keep the same ports, aliases, scene, slots and time limits. Set `CUDA_VISIBLE_DEVICES=0` on the five vision servers on ports 19130 through 19134. Use `CUDA_VISIBLE_DEVICES=1` on port 19135 and the two speech servers. This leaves space for rendering on GPU 0. Check free memory first. Repeat the three language runs, both relays and unprompted observation with fresh pairs and suffix C15. No room code or live player data needs to change.
+
+Run the offline report from the source directory against the extracted evidence. Use the path to the results directory for `--root`. Reports include failed responses and refusals. The extra conversation prompt was evaluated separately.
+
+```bash
+python -B room/tests/social_report.py --root results --version C12 --model "Split 9B" --relay relayC12 --dialog dialogStrong --hand strong --speed speedStrong --revised C4 --small-free C3 --small-hand twin12 --small-dialog dialogTwin --small-speed speedTwin --suite socialRetest --exploratory Sample --placement C15 --note "The revised 2B physical run predates the final speech recall adjustment. The split run includes a later fix for footsteps without an identified source."
+```
+
 ## What stays local
 
 The save, chat history, private observations, voice bundles, model downloads, captures, test results, local reports and working directories are excluded from version control. Back up the save separately before changing sessions. A clone starts without personal memories.
