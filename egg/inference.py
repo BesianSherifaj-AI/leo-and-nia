@@ -1,10 +1,14 @@
-"""Private local inference. Uses the llama.cpp runtime and weights already installed with
-LM Studio. Nothing is downloaded, and LM Studio itself is never contacted or changed."""
+"""Local inference with any model that LM Studio has installed, and several answers at once.
+
+There are two ways to run one. "studio" is LM Studio's own server: use what is running there or
+load a model into it. "private" starts LM Studio's llama.cpp runtime for the Egg alone, which can
+also give eyes to a model whose vision file sits next to it. Nothing is ever downloaded."""
 import atexit
 import base64
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import heapq
 import http.client
 import json
 import os
@@ -15,6 +19,8 @@ import socket
 import subprocess
 import threading
 import time
+
+import studio
 
 _studio = Path.home() / ".lmstudio"
 _backends = _studio / "extensions/backends"
@@ -94,6 +100,15 @@ class _Server:
     device: str
     port: int
     key: str
+    label: str = ""
+    slots: int = 2
+    context: int = 16384
+    sees: bool = True
+    engine: str = "private"
+    pin: dict = field(default_factory=dict)
+
+    def alive(self):
+        return self.process.poll() is None
 
     def request(self, path, payload=None, timeout=1):
         conn = http.client.HTTPConnection(_loopback, self.port, timeout=timeout)
@@ -119,25 +134,133 @@ class _Server:
             self.process.wait(timeout=8)
 
 
-_server: _Server | None = None
-_stats = {"turns": 0, "seconds": 0.0, "last": 0.0}
+@dataclass(repr=False)
+class _Studio:
+    """A model inside LM Studio. `ours` is False when the host loaded it there."""
+    model: str
+    ident: str
+    label: str
+    slots: int
+    context: int
+    sees: bool
+    ours: bool
+    pin: dict = field(default_factory=dict)
+    device: str = "GPU"
+    engine: str = "studio"
+    quiet: bool = True
+    seen: float = 0.0
+
+    def alive(self):
+        # Asking LM Studio costs a moment, so a recent answer counts as well.
+        if time.monotonic() - self.seen > 20:
+            if not any(m["id"] == self.ident for m in studio.running()):
+                return False
+            self.seen = time.monotonic()
+        return True
+
+    def request(self, path, payload=None, timeout=1):
+        payload = {**payload, "model": self.ident}
+        payload.pop("cache_prompt", None)
+        payload.pop("chat_template_kwargs", None)
+        if self.quiet:
+            payload["reasoning_effort"] = "none"
+        try:
+            answer = studio.request(path, payload, timeout)
+        except RuntimeError as exc:
+            if not self.quiet or "reasoning" not in str(exc).lower():
+                raise
+            self.quiet = False
+            payload.pop("reasoning_effort")
+            answer = studio.request(path, payload, timeout)
+        self.seen = time.monotonic()
+        return answer
+
+    def close(self):
+        if self.ours:
+            studio.unload(self.ident)
 
 
-def _launch(model, gpu):
+class _Gate:
+    """As many answers at once as the model has slots. The most important question goes first."""
+
+    def __init__(self):
+        self.ready = threading.Condition()
+        self.line, self.count, self.busy = [], 0, 0
+
+    def enter(self, rank, slots, timeout):
+        with self.ready:
+            self.count += 1
+            me = (rank, self.count)
+            heapq.heappush(self.line, me)
+            if not self.ready.wait_for(lambda: self.busy < slots and self.line[0] == me, timeout):
+                self.line.remove(me)
+                heapq.heapify(self.line)
+                self.ready.notify_all()
+                raise RuntimeError("Too many minds are waiting for this model.")
+            heapq.heappop(self.line)
+            self.busy += 1
+            self.ready.notify_all()
+
+    def leave(self):
+        with self.ready:
+            self.busy -= 1
+            self.ready.notify_all()
+
+
+_server = None
+_gate = _Gate()
+_stats = {"turns": 0, "seconds": 0.0, "last": 0.0, "tokens": 0, "began": 0.0, "recent": []}
+_memory = Path(__file__).resolve().parent / "data" / "mind.json"
+SLOTS, SHARE = (1, 32), (2048, 32768)
+
+
+def remember(folder):
+    """Where the pinned model is written down."""
+    global _memory
+    _memory = Path(folder) / "mind.json"
+
+
+def pinned():
+    try:
+        pin = json.loads(_memory.read_text(encoding="utf-8"))
+        return pin if isinstance(pin, dict) and isinstance(pin.get("model"), str) else None
+    except (OSError, ValueError):
+        return None
+
+
+def pin(choice):
+    if choice:
+        _memory.write_text(json.dumps(choice), encoding="utf-8")
+    else:
+        _memory.unlink(missing_ok=True)
+
+
+def _vision_file(weights):
+    """The vision projector next to these weights, or the one that belongs to the same base model."""
+    near = sorted(Path(weights).parent.glob("mmproj*.gguf"))
+    if near:
+        return near[0]
+    return next((v for w, v in _files.values() if w == Path(weights)), None)
+
+
+def _launch(model, gpu, weights=None, slots=2, share=8192, label=""):
     binary = _runtime(gpu)
     if not binary:
         raise RuntimeError("No matching llama.cpp runtime.")
-    weights, vision = _files[model]
+    if weights:
+        vision = _vision_file(weights)
+    else:
+        weights, vision = _files[model]
     with socket.socket() as sock:
         sock.bind((_loopback, 0))
         port = sock.getsockname()[1]
     key = secrets.token_urlsafe(32)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA", "MTMD_"))}
     env.update(LLAMA_API_KEY=key, CUDA_VISIBLE_DEVICES="0" if gpu else "-1")
-    args = [binary, "--model", weights, "--mmproj", vision, "--alias", "EGG", "--host", _loopback, "--port", str(port),
+    args = [binary, "--model", weights, *(["--mmproj", vision] if vision else []), "--alias", "EGG", "--host", _loopback, "--port", str(port),
             "--offline", "--no-webui", "--no-slots", "--log-disable", "--reasoning", "off",
-            "--parallel", "2", "--ctx-size", "16384", "--threads", "6" if gpu else "5",
-            "--gpu-layers", "99" if gpu else "0", "--image-min-tokens", "1024" if gpu else "256", "--cache-ram", "0"]
+            "--parallel", str(slots), "--ctx-size", str(slots * share), "--threads", "6" if gpu else "5",
+            "--gpu-layers", "99" if gpu else "0", *(["--image-min-tokens", "1024" if gpu else "256"] if vision else []), "--cache-ram", "0"]
     # Below-normal priority keeps a game or an encoder ahead of a CPU model.
     flags = subprocess.CREATE_NO_WINDOW | (0 if gpu else subprocess.BELOW_NORMAL_PRIORITY_CLASS)
     process = subprocess.Popen(args, env=env, cwd=Path(__file__).parent, creationflags=flags,
@@ -148,9 +271,9 @@ def _launch(model, gpu):
         process.terminate()
         process.wait(timeout=8)
         raise
-    server = _Server(process, release, model, "GPU" if gpu else "CPU", port, key)
+    server = _Server(process, release, model, "GPU" if gpu else "CPU", port, key, label or TIERS[model]["label"], slots, slots * share, bool(vision) and gpu)
     try:
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 raise RuntimeError(f"Local runtime exited ({process.returncode}).")
@@ -167,14 +290,14 @@ def _launch(model, gpu):
 
 
 def choices(guard):
-    """Every tier that can run now, best first, with the reason when one cannot."""
+    """The recommended models that can run now, best first."""
     rows = []
     for key in TIERS:
         if key not in _files:
             continue
         need = TIERS[key]["vram"]
         # A model that is already loaded counts its own memory only once.
-        own = TIERS[_server.model]["vram"] if _server and _server.device == "GPU" else 0
+        own = TIERS[_server.model]["vram"] if _server and _server.engine == "private" and _server.device == "GPU" and _server.model in TIERS else 0
         rows.append({"id": key + ":GPU", "label": TIERS[key]["label"] + " · GPU", "need": need,
                      "ok": bool(_runtime(True)) and guard.fits(need - own)})
     if "2B" in _files and _runtime(False):
@@ -183,26 +306,110 @@ def choices(guard):
     return rows
 
 
+def shelf(fresh=False):
+    """Everything the host can pick from in LM Studio, and what is running there."""
+    tiers = {str(w): k for k, (w, _) in _files.items()}
+    return {"models": [{**{k: v for k, v in m.items() if k != "file"}, "eyes": bool(m["file"] and _vision_file(m["file"])), "tier": tiers.get(str(Path(m["file"])), "") if m["file"] else ""}
+                       for m in studio.catalog(fresh)],
+            "running": studio.running(), "pinned": pinned(), "online": studio.online()}
+
+
 def status(guard=None):
     server = _server
-    ready = server is not None and server.process.poll() is None
+    ready = server is not None and server.alive()
     detail = _detail if ready or server is None else "The model stopped. Load it again."
+    now = time.monotonic()
+    recent = [r for r in _stats["recent"] if now - r[0] < 60]
     return {"ready": ready, "model": server.model if ready else "", "device": server.device if ready else "",
-            "label": TIERS[server.model]["label"] if ready else "No model", "vision": ready, "detail": detail,
+            "label": server.label if ready else "No model", "vision": ready and server.sees, "detail": detail,
+            "engine": server.engine if ready else "", "slots": server.slots if ready else 0, "context": server.context if ready else 0,
+            "busy": _gate.busy, "waiting": len(_gate.line), "minute": len(recent), "speed": round(sum(r[1] for r in recent) / 60, 1),
             # Pictures take too long on the processor. There they remember their strokes instead.
-            "sees": ready and server.device == "GPU", "installed": bool(_files),
+            "sees": ready and server.sees, "installed": bool(_files) or bool(studio.catalog()), "pinned": pinned(), "current": server.pin if ready else None,
             "options": choices(guard) if guard else [], "pace": round(_stats["last"], 1), "turns": _stats["turns"]}
 
 
-def start(want, guard):
-    """Load "auto" or an exact tier such as "9B:GPU". Never exceeds the guard's limit."""
+def _whole(value, low, high, default):
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _open(want, guard):
+    """One exact model from LM Studio's shelf."""
+    global _server, _detail
+    engine = "private" if want.get("engine") == "private" else "studio"
+    slots, share = _whole(want.get("slots"), *SLOTS, 4), _whole(want.get("share"), *SHARE, 6144)
+    gpu = want.get("gpu") != "off"
+    choice = {"engine": engine, "model": str(want.get("model", ""))[:200], "slots": slots, "share": share, "gpu": "max" if gpu else "off"}
+    if engine == "studio":
+        live = next((m for m in studio.running() if m["id"] == choice["model"] or m["key"] == choice["model"] and not want.get("fresh")), None)
+        if live and not live["ours"]:
+            # The host's own model in LM Studio. Use it as it is, and leave it there afterwards.
+            stop()
+            studio.wake()
+            _server = _Studio(live["key"], live["id"], live["name"], live["slots"], live["context"], live["vision"], False, {**choice, "slots": live["slots"]}, seen=time.monotonic())
+            _detail = live["name"] + " · running in LM Studio"
+            return
+    row = studio.find(choice["model"])
+    if not row:
+        raise ValueError("LM Studio does not have this model.")
+    if engine == "private" and not row["file"]:
+        raise ValueError("The file of this model was not found. Use LM Studio’s server for it.")
+    share = min(share, row["context"]) if row["context"] else share
+    old = _server
+    _detail = "Loading " + row["name"] + "…"
+    if gpu:
+        need = studio.estimate(row["key"], slots * share, slots) + (1.2 if engine == "private" and _vision_file(row["file"]) else .3)
+        # The present model leaves first, so its memory does not count against the new one.
+        if old and old.device == "GPU" and (old.engine == "private" or old.ours):
+            stop()
+            time.sleep(1.2)
+            guard.sample()
+        if not guard.fits(need):
+            _detail = f"{row['name']} needs about {need:.1f} GB. That is more than the memory limit leaves free right now. Use fewer slots, a smaller model, or raise the limit."
+            raise ValueError(_detail)
+    stop()
+    if engine == "private":
+        server = _launch(row["key"], gpu, Path(row["file"]), slots, share, row["name"])
+    else:
+        studio.load(row["key"], slots * share, slots, "max" if gpu else "off")
+        server = _Studio(row["key"], studio.OURS, row["name"], slots, slots * share, row["vision"], True, seen=time.monotonic(), device="GPU" if gpu else "CPU")
+    server.pin = choice
+    _server = server
+    _detail = row["name"] + (" · LM Studio" if engine == "studio" else " · the Egg’s own runtime") + f" · {slots} minds at once"
+
+
+def start(want, guard, slots=None):
+    """Load "auto", a tier such as "9B:GPU", or a choice {engine, model, slots, share, gpu, pin}.
+    Never exceeds the guard's limit."""
     global _server, _detail
     with _control:
+        if isinstance(want, dict):
+            try:
+                _open(want, guard)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                _detail = f"Could not load this model ({exc})"
+                raise ValueError(_detail) from exc
+            guard.sample()
+            if want.get("pin"):
+                pin(_server.pin)
+            return status(guard)
+        if want == "auto":
+            # First the pinned model, then whatever the host already runs in LM Studio.
+            for choice in filter(None, [pinned(), next(({"engine": "studio", "model": m["id"]} for m in studio.running() if not m["ours"]), None)]):
+                try:
+                    _open(choice, guard)
+                    guard.sample()
+                    return status(guard)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                    _detail = str(exc)[:200]
         rows = choices(guard)
         plan = [r for r in rows if r["ok"]] if want == "auto" else [r for r in rows if r["id"] == want]
         if not plan:
             _detail = ("No model fits the memory budget right now. They rest until there is room." if rows
-                       else "No Qwen3.5 model was found in LM Studio’s models folder. The scripted demo is running.")
+                       else "Pick a model from LM Studio in the Mind menu. Until then the scripted demo is running.")
             if want != "auto":
                 raise ValueError(_detail)
             return status(guard)
@@ -213,8 +420,10 @@ def start(want, guard):
             key, device = row["id"].split(":")
             _detail = "Loading " + row["label"] + "…"
             try:
-                _server = _launch(key, device == "GPU")
-                _detail = row["label"] + " · private and local"
+                _server = _launch(key, device == "GPU", slots=2 if device == "CPU" else slots or 4, share=8192 if device == "CPU" else 6144)
+                _server.pin = {"engine": "private", "model": next((m["key"] for m in studio.catalog() if m["file"] and Path(m["file"]) == _files[key][0]), row["id"]),
+                               "slots": _server.slots, "share": _server.context // _server.slots, "gpu": "max" if device == "GPU" else "off"}
+                _detail = row["label"] + f" · private and local · {_server.slots} minds at once"
                 guard.sample()
                 return status(guard)
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -262,26 +471,44 @@ def _messages(messages):
     return clean
 
 
-def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75):
+def _json(message):
+    """The answer itself. A thinking model may leave it behind its thoughts."""
+    text = message.get("content") or message.get("reasoning_content") or ""
+    text = re.sub(r"^.*</think>", "", text, flags=re.S).strip()
+    if not text.startswith("{"):
+        text = text[text.find("{"):text.rfind("}") + 1]
+    answer = json.loads(text)
+    if not isinstance(answer, dict):
+        raise ValueError("Expected an object from the local model.")
+    return answer
+
+
+def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5):
     """Return one JSON object that follows `schema`. The caller validates its meaning."""
     server = _server
-    if not server or server.process.poll() is not None:
+    if not server or not server.alive():
         raise RuntimeError("Load the local model first.")
+    if not server.sees:
+        messages = [{**m, "content": "\n".join(p["text"] for p in m["content"] if p["type"] == "text")} if isinstance(m["content"], list) else m for m in messages]
+    _gate.enter(rank, server.slots, timeout)
     began = time.monotonic()
-    response = server.request("/v1/chat/completions", {
-        "model": "EGG", "messages": _messages(messages), "max_tokens": tokens, "temperature": temperature,
-        "stream": False, "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False},
-        "response_format": {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": schema}},
-    }, timeout=timeout)
+    try:
+        response = server.request("/v1/chat/completions", {
+            "model": "EGG", "messages": _messages(messages), "max_tokens": tokens, "temperature": temperature,
+            "stream": False, "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": schema}},
+        }, timeout=timeout)
+    finally:
+        _gate.leave()
     if server is not _server:
         raise RuntimeError("The local model changed during this turn.")
     choice = response["choices"][0]
     if choice.get("finish_reason") == "length":
         raise RuntimeError("Model output exceeded this turn’s budget.")
-    answer = json.loads(choice["message"]["content"])
-    if not isinstance(answer, dict):
-        raise ValueError("Expected an object from the local model.")
-    _stats["last"] = time.monotonic() - began
+    answer = _json(choice["message"])
+    now = time.monotonic()
+    _stats["last"] = now - began
     _stats["turns"] += 1
     _stats["seconds"] += _stats["last"]
+    _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [(now, (response.get("usage") or {}).get("completion_tokens", 0))]
     return answer

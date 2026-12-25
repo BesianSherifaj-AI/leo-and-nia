@@ -65,7 +65,9 @@ class Room(ThreadingHTTPServer):
         self.backup_at = 0
         super().__init__((HOST, port), Handler)
         self.origin = f"http://{HOST}:{self.server_port}"
-        self.guard = Guard(vram, ram, self.pressure, self.relief)
+        inference.remember(self.data)
+        kept = self._limits()
+        self.guard = Guard(kept.get("vram", vram), kept.get("ram", ram), self.pressure, self.relief)
         self.voice = Voice()
         self.audience = Audience(lambda kind, data: self.runtime.push(kind, data))
         self.auto_model = "auto"
@@ -83,6 +85,20 @@ class Room(ThreadingHTTPServer):
         key = secrets.token_urlsafe(24)
         path.write_text(json.dumps({"view": key}), encoding="utf-8")
         return key
+
+    def _limits(self):
+        try:
+            kept = json.loads((self.data / "limits.json").read_text(encoding="utf-8"))
+            return {k: float(kept[k]) for k in ("vram", "ram") if 1 <= float(kept[k]) <= 256}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def limit(self, vram, ram):
+        """The host decides how much memory the show may use."""
+        self.guard.vram, self.guard.ram = max(2.0, min(128.0, float(vram))), max(4.0, min(256.0, float(ram)))
+        (self.data / "limits.json").write_text(json.dumps({"vram": self.guard.vram, "ram": self.guard.ram}), encoding="utf-8")
+        self.guard.sample()
+        return self.status()
 
     @property
     def studio_url(self):
@@ -113,6 +129,8 @@ class Room(ThreadingHTTPServer):
         """Give memory back in small steps. A game or the encoder matters more than a bigger model."""
         now = inference.status()
         if now["device"] == "GPU" and state["gpu"] and state["gpu"]["used"] > self.guard.vram:
+            if (inference.pinned() or {}).get("model") == now["model"] and state["gpu"]["used"] < state["gpu"]["total"] - .6:
+                return  # The host pinned this model. It only goes when the card is really full.
             print("GPU memory is over the limit. Moving to a smaller model.", flush=True)
             inference.stop()
             time.sleep(1.5)
@@ -128,6 +146,8 @@ class Room(ThreadingHTTPServer):
         if self.auto_model != "auto":
             return
         rows, now = inference.choices(self.guard), inference.status()
+        if now["ready"] and (now["engine"] == "studio" or inference.pinned()):
+            return
         best = next((r["id"] for r in rows if r["ok"]), None)
         if best and best != f"{now['model']}:{now['device']}":
             inference.start("auto", self.guard)
@@ -315,6 +335,16 @@ def connect_chat(room, data):
     return room.audience.status()
 
 
+def pin_model(room, data):
+    """Keep the model that runs now for every later start, or forget it."""
+    now = inference.status(room.guard)
+    if data.get("on") and not now["current"]:
+        raise ValueError("Load a model first, then pin it.")
+    inference.pin(now["current"] if data.get("on") else None)
+    room.runtime.push("model", room.mind())
+    return room.status()
+
+
 def try_message(room, data):
     """Lets the host test an audience message without going live."""
     return {"result": room.audience.handle(data.get("user") or "host-test", data.get("text"), int(data.get("bits") or 0), True, "test")}
@@ -322,9 +352,10 @@ def try_message(room, data):
 
 API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "turn": turn, "speak": speak, "quit": quit_room,
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
-HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(str(d.get("model") or "auto")),
+HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
-            "chat": connect_chat, "try": try_message}
+            "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),
+            "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
 
 
 def open_window(url, data):
@@ -344,7 +375,7 @@ def main():
     parser = argparse.ArgumentParser(description="Leo & Nia, live in the Egg.")
     parser.add_argument("--port", type=int, default=18960)
     parser.add_argument("--data", default=str(ROOT / "data"), help="folder for the save, backups and window profile")
-    parser.add_argument("--model", default="auto", help='"auto", "none", or a tier such as 9B:GPU, 2B:GPU, 2B:CPU')
+    parser.add_argument("--model", default="auto", help='"auto" (your pinned model), "none", or a tier such as 9B:GPU, 2B:GPU, 2B:CPU')
     parser.add_argument("--vram", type=float, default=22, help="limit for total GPU memory in GB")
     parser.add_argument("--ram", type=float, default=40, help="limit for this app's own memory in GB")
     parser.add_argument("--no-window", action="store_true", help="do not open the studio window")

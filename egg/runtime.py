@@ -8,7 +8,9 @@ from pathlib import Path
 import queue
 import secrets
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
+import life
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
@@ -53,6 +55,8 @@ class Runtime:
         self.windows = set()
         self.pending = []
         self.restarts = 0
+        # Every resident may have a question open at the same time. The model's own slots set the pace.
+        self.minds = ThreadPoolExecutor(48, "mind")
         self.ws = serve(self.handle, "127.0.0.1", 0, origins=[room.origin], compression=None,
                         max_size=24_000_000, close_timeout=1)
         self.url = "ws://127.0.0.1:" + str(self.ws.socket.getsockname()[1])
@@ -64,6 +68,7 @@ class Runtime:
 
     def close(self):
         self.closed.set()
+        self.minds.shutdown(wait=False, cancel_futures=True)
         self.ws.shutdown()
         with self.lock:
             sockets = [self.worker, *(w.conn for w in self.windows)]
@@ -121,8 +126,11 @@ class Runtime:
             conn.send(packet)
         try:
             for packet in conn:
-                # The first character says who may see it: A everyone, H hosts only.
+                # The first character says who may see it: A everyone, H hosts only, T a question for a mind.
                 audience, body = packet[:1], packet[1:]
+                if audience == "T":
+                    self.minds.submit(self.think, conn, body)
+                    continue
                 with self.lock:
                     targets = [w for w in self.windows if audience == "A" or w.host]
                 for window in targets:
@@ -130,6 +138,18 @@ class Runtime:
         finally:
             with self.lock:
                 self.worker = None
+
+    def think(self, conn, body):
+        """A browser allows six requests at a time. A socket has no such limit."""
+        number, kind, context = json.loads(body)
+        try:
+            answer = ["thought", number, life.think(str(kind), context), None]
+        except Exception as exc:
+            answer = ["thought", number, None, str(exc)[:200] or type(exc).__name__]
+        try:
+            conn.send(json.dumps(answer))
+        except (ConnectionClosed, OSError):
+            pass
 
     def window(self, conn, host):
         me = Window(conn, host)
