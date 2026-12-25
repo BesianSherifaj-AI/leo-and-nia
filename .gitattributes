@@ -5,7 +5,11 @@
 *.css -text
 *.html -text
 *.json -text
+*.svg -text
+*.cmd -text
 *.npz binary
 *.safetensors binary
 room/vendor/LICENSE -text
 room/vendor/*.js linguist-vendored
+egg/web/vendor/* -text
+egg/web/vendor/*.js linguist-vendored

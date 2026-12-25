@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>Leo &amp; Nia · Studio</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="bar">
+  <strong>Leo &amp; Nia</strong><span id="link" class="state">Connecting…</span>
+  <div class="grow"></div>
+  <div class="meter" title="Memory used on the whole graphics card, against your limit"><span>GPU memory</span><b id="vramText">–</b><i><u id="vram"></u></i></div>
+  <div class="meter" title="Memory used by this app, against your limit"><span>App memory</span><b id="ramText">–</b><i><u id="ram"></u></i></div>
+  <label class="pick"><span>Mind</span><select id="model"></select></label>
+  <button id="sound" aria-pressed="false">Sound off</button>
+  <button id="pause">Pause</button>
+  <button id="quit">Save and close</button>
+</header>
+<main>
+  <section id="stage">
+    <canvas id="world" tabindex="0" aria-label="The Egg in 3D. Drag to turn, scroll to zoom."></canvas>
+    <div id="views" role="group" aria-label="Camera"></div>
+    <div id="body" hidden>
+      <span>You: W A S D to walk, arrows to look</span>
+      <select id="item" aria-label="Object"></select>
+      <button data-body="take">Take</button><button data-body="drop">Put down</button><button data-body="accept">Accept</button><button data-body="sit">Sit</button><button data-body="stand">Stand</button><button data-body="jump">Jump</button>
+    </div>
+    <p id="caption" aria-live="polite"></p>
+  </section>
+  <section id="panel">
+    <nav role="tablist" id="tabs"><button role="tab" data-tab="chat">Chat</button><button role="tab" data-tab="show">Stream</button><button role="tab" data-tab="minds">Residents</button><button role="tab" data-tab="place">World</button></nav>
+
+    <div class="tab" id="tab-chat">
+      <div class="segments" id="channels"></div>
+      <p class="note" id="channelNote"></p>
+      <div id="messages"></div>
+      <form id="composer"><textarea id="text" rows="2" maxlength="1800" placeholder="Say something, or ask for a drawing, a build, a song…"></textarea><button class="main">Send</button></form>
+    </div>
+
+    <div class="tab" id="tab-show" hidden>
+      <h2>Put it in OBS</h2>
+      <p>Add a Browser source, paste this link and set the size to 1920 × 1080.</p>
+      <div class="row"><input id="liveUrl" readonly aria-label="Stream link"><button id="copy" class="main">Copy link</button></div>
+      <p class="note" id="windows"></p>
+      <h2>Twitch chat</h2>
+      <form class="row" id="twitch"><input id="channel" placeholder="Your channel name" aria-label="Twitch channel" autocomplete="off"><button id="join">Connect</button></form>
+      <p class="note" id="chatState">Read only. No password or login is used.</p>
+      <h2>Requests <span id="queueCount"></span></h2>
+      <ul id="queue"></ul>
+      <form class="row" id="try"><input id="tryText" placeholder="Test a chat message, like !draw a fox" aria-label="Test message"><button>Test</button></form>
+      <label class="switch"><input type="checkbox" data-set="approve"><span>Hold requests until I approve them</span></label>
+      <label class="switch"><input type="checkbox" data-set="voice"><span>Speak out loud with Windows voices</span></label>
+      <label class="field"><span>How often they comment</span><input type="range" min="0" max="1.2" step=".1" data-range="chatty"></label>
+      <label class="field"><span>Start a vote every</span><select data-choice="poll"><option value="0">Never</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></label>
+      <div class="row"><button id="pollNow">Start a vote now</button></div>
+      <h2>On screen</h2>
+      <label class="field"><span>Title</span><input id="showTitle" maxlength="60"></label>
+      <label class="field"><span>Goal</span><input id="goalLabel" maxlength="60" placeholder="Leave empty to hide"></label>
+      <label class="field"><span>Counts</span><select id="goalMode"><option value="builds">Finished builds</option><option value="manual">My own number</option></select></label>
+      <div class="row"><label class="field"><span>Now</span><input id="goalNow" type="number" min="0"></label><label class="field"><span>Target</span><input id="goalTarget" type="number" min="1"></label></div>
+    </div>
+
+    <div class="tab" id="tab-minds" hidden></div>
+
+    <div class="tab" id="tab-place" hidden>
+      <h2>Sky and light</h2>
+      <label class="field"><span>Time of day <b id="hourText"></b></span><input type="range" id="hour" min="0" max="23.9" step=".1"></label>
+      <label class="field"><span>Day length</span><select id="rate"><option value="0">Hold this time</option><option value=".5">48 minutes</option><option value="1">24 minutes</option><option value="3">8 minutes</option></select></label>
+      <div class="chips" id="weather"></div><div class="chips" id="lights"></div>
+      <h2>Gallery</h2><div id="gallery"></div>
+      <h2>The valley</h2><ul id="valley"></ul>
+      <h2>Notebook</h2><div id="notebook"></div>
+      <h2>Start over</h2>
+      <p class="note">Each one clears only what it names. A copy of the save from the last half hour stays in the backups folder.</p>
+      <div class="chips" id="resets"></div>
+    </div>
+  </section>
+</main>
+<div id="toast" role="alert"></div>
+<div id="cover"><p id="coverText">Waking up the Egg…</p></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

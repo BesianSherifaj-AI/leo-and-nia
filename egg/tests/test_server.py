@@ -1,0 +1,240 @@
+"""Server, relay, filter, audience, memory guard and prompt checks. No model and no browser."""
+import http.client
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import decisions
+import inference
+import life
+from audience import Audience, parse_irc
+from guard import Guard
+from safety import allowed, speech, tidy
+import server
+from websockets.sync.client import connect
+
+STATE = {"version": 1, "people": {}, "items": {}, "minds": {}, "session": "s", "chat": []}
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.room = server.Room(0, cls.folder.name, 22, 40)
+        threading.Thread(target=cls.room.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.room.shutdown()
+        cls.room.close_all()
+        cls.folder.cleanup()
+
+    def call(self, path, data=None, key=None, origin=True, host=None, method=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.room.server_port, timeout=8)
+        headers = {"Host": host or f"127.0.0.1:{self.room.server_port}", "Content-Type": "application/json"}
+        if key:
+            headers["X-Room-Key"] = key
+        if origin:
+            headers["Origin"] = self.room.origin if origin is True else origin
+        conn.request(method or ("GET" if data is None else "POST"), path, None if data is None else json.dumps(data), headers)
+        res = conn.getresponse()
+        raw = res.read()
+        conn.close()
+        return res.status, raw, res.headers
+
+    def test_pages_and_paths(self):
+        for path in ("/", "/live?view=x", "/app.js", "/vendor/three.module.min.js"):
+            status, raw, headers = self.call(path)
+            self.assertEqual(status, 200, path)
+            self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+        for path in ("/../server.py", "/server.py", "/data/egg.json", "/%2e%2e/server.py", "/stream.json", "/vendor/../../server.py"):
+            self.assertEqual(self.call(path)[0], 404, path)
+        self.assertEqual(self.call("/", host="evil.example")[0], 404)
+
+    def test_keys_decide_what_a_window_can_do(self):
+        r = self.room
+        host, stream, worker = r.host_key, r.stream_key, r.runtime.worker_key
+        self.assertEqual(self.call("/api/connect", {}, "nope")[0], 403)
+        self.assertEqual(json.loads(self.call("/api/connect", {}, stream)[1])["role"], "stream")
+        for name in ("status", "load", "save", "quit", "model", "unload", "chat", "try", "life", "turn"):
+            self.assertEqual(self.call("/api/" + name, {}, stream)[0], 403, name)
+        for name in ("load", "save", "quit", "turn", "life", "speak"):
+            self.assertEqual(self.call("/api/" + name, {}, host)[0], 403, name)
+        self.assertEqual(self.call("/api/status", {}, host)[0], 200)
+        self.assertEqual(self.call("/api/status", {}, host, origin="http://evil.example")[0], 403)
+        self.assertEqual(self.call("/api/load", {}, worker)[0], 200)
+        # The studio key never appears in anything the stream page can read.
+        self.assertNotIn(host.encode(), self.call("/api/connect", {}, stream)[1])
+
+    def test_save_is_atomic_and_guarded(self):
+        w = self.room.runtime.worker_key
+        now = json.loads(self.call("/api/load", {}, w)[1])["revision"]
+        status, raw, _ = self.call("/api/save", {"revision": now, "state": STATE}, w)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("/api/save", {"revision": now, "state": STATE}, w)[0], 409)
+        self.assertEqual(self.call("/api/save", {"revision": now + 1, "state": {"version": 9}}, w)[0], 400)
+        self.assertEqual(json.loads(self.room.save_file.read_text("utf-8")), STATE)
+        self.assertFalse(list(self.room.data.glob("*.writing")))
+        self.room.save_file.write_text("{broken", encoding="utf-8")
+        self.assertIsNone(json.loads(self.call("/api/load", {}, w)[1])["state"])
+        self.assertEqual(len(list(self.room.data.glob("unreadable-*.json"))), 1)
+
+    def test_stream_window_gets_public_packets_only(self):
+        r, url = self.room, self.room.runtime.url
+        with connect(url, origin=r.origin) as worker, connect(url, origin=r.origin) as host, connect(url, origin=r.origin) as stream:
+            worker.send(r.runtime.worker_key)
+            time.sleep(.2)
+            host.send(r.host_key)
+            stream.send(r.stream_key)
+            got = [worker.recv(timeout=3), worker.recv(timeout=3)]
+            self.assertEqual(got, ['["attach"]'] * 2)
+            time.sleep(.1)
+            worker.send('H{"host":"private"}')
+            worker.send('A{"snap":"public"}')
+            self.assertEqual(host.recv(timeout=3), '{"host":"private"}')
+            self.assertEqual(stream.recv(timeout=3), '{"snap":"public"}')
+            stream.send('["quit"]')
+            stream.send('["reset","Everything"]')
+            host.send('["pause",true]')
+            self.assertEqual(worker.recv(timeout=3), '["pause",true]')
+        with connect(url, origin=r.origin) as bad:
+            bad.send("wrong key")
+            with self.assertRaises(Exception):
+                bad.recv(timeout=3)
+
+    def test_push_bridge(self):
+        seen = []
+        r = self.room
+        old, r.audience.deliver = r.audience.deliver, lambda kind, data: seen.append((kind, data))
+        try:
+            body = {"platform": "youtube", "messages": [{"user": "Ana", "text": "!draw a whale"}, {"user": "Bo", "text": "hello"}, "junk"]}
+            self.assertEqual(self.call("/push", body, origin=False)[0], 403)
+            self.assertEqual(self.call("/push?view=" + r.stream_key, body, origin="https://evil.example")[0], 403)
+            self.assertEqual(self.call("/push?view=" + r.stream_key, body, origin=False)[0], 200)
+        finally:
+            r.audience.deliver = old
+        self.assertEqual([(k, d["idea"], d["user"]) for k, d in seen], [("request", "a whale", "Ana")])
+
+
+class SafetyTest(unittest.TestCase):
+    def test_filter(self):
+        import codecs
+        bad = [codecs.decode(w, "rot13") for w in ("avttre", "s h p x", "fu1g", "cbea", "uvgyre", "shpxvat", "fuvggl", "SHPXREF")]
+        for text in bad + ["visit scam.shop now", "mail me at a@b.com", "+44 7700 900 123 45"]:
+            self.assertFalse(allowed(text), text)
+        for text in ("a class of grapes", "Scunthorpe", "a peacock", "an assassin bug", "cocktail umbrella", "Dickens", "2 cats and 1 dog", "Essex", "raccoon"):
+            self.assertTrue(allowed(text), text)
+        self.assertEqual(tidy("a\u0301\u0301\u0301b\n\n c\u200b", 20).replace("á", "a"), "ab c")
+        self.assertEqual(speech("**Hi** <b>there</b>"), "Hi bthere/b")
+        self.assertEqual(speech(bad[0]), "")
+        self.assertEqual(speech("We did it! \U0001f57a\u2728 \u2764\ufe0f"), "We did it!")
+
+
+class AudienceTest(unittest.TestCase):
+    def setUp(self):
+        self.now, self.out = 0, []
+        self.a = Audience(lambda k, d: self.out.append((k, d)), clock=lambda: self.now)
+
+    def test_twitch_lines(self):
+        line = r"@badges=vip/1;bits=200;display-name=Mia\sR;vip=1 :mia!mia@mia.tmi.twitch.tv PRIVMSG #egg :Cheer200 !build @leo a red bridge"
+        self.assertEqual(parse_irc(line)["tags"]["display-name"], "Mia R")
+        self.a.line(line)
+        self.assertEqual(self.out[0], ("thanks", {"user": "Mia R", "what": "200 bits"}))
+        kind, d = self.out[1]
+        self.assertEqual((d["kind"], d["idea"], d["who"]), ("build", "a red bridge", "Leo"))
+        self.assertGreater(d["weight"], 10)
+        self.a.line("@msg-id=sub;display-name=Kai :tmi.twitch.tv USERNOTICE #egg")
+        self.assertEqual(self.out[-1], ("thanks", {"user": "Kai", "what": "subscribed"}))
+        self.assertEqual(self.a.line("PING :x"), "PONG :x")
+
+    def test_cooldown_votes_and_blocks(self):
+        a = self.a
+        self.assertEqual(a.handle("x", "!draw a cat"), "draw")
+        self.assertEqual(a.handle("x", "!draw a dog"), "cooldown")
+        self.now = 61
+        self.assertEqual(a.handle("x", "!draw a dog"), "draw")
+        self.assertEqual(a.handle("y", "!vote 2"), "vote")
+        self.assertEqual(a.handle("y", "3"), "vote")
+        self.assertIsNone(a.handle("y", "nice stream"))
+        self.assertIsNone(a.handle("y", "!uptime"))
+        self.assertIsNone(a.handle("y", "!draw"))
+        self.assertEqual(a.handle("z", "!draw see evil.com"), "blocked")
+        with self.assertRaises(ValueError):
+            a.connect("not a channel!!")
+
+
+class GuardTest(unittest.TestCase):
+    def test_budget(self):
+        now, used, events = [100.0], [10.0], []
+        g = Guard(22, 1e9, lambda s: events.append("less"), lambda s: events.append("more"),
+                  reader=lambda: {"used": used[0], "total": 24.0, "load": 0}, clock=lambda: now[0])
+        g.state["freeRam"] = 20
+        self.assertTrue(g.fits(10.2))
+        self.assertFalse(g.fits(12.5))
+        used[0] = 22.6
+        g.check(); g.check()
+        self.assertEqual(events, [])
+        if g.check()["freeRam"] > 1.2:
+            self.assertEqual(events, ["less"])
+            self.assertFalse(g.fits(1))
+        used[0] = 9
+        now[0] += 700
+        for _ in range(46):
+            g.check()
+        self.assertEqual(events[-1], "more")
+
+
+class BrainTest(unittest.TestCase):
+    BASE = {"name": "Leo", "peer": "Nia", "persona": "calm", "hour": "10:00", "conversation": [], "options": ["draw", "dance"], "free": [1, 5], "grid": "1 X 3"}
+
+    def setUp(self):
+        self.real = inference.decide
+        self.seen = []
+
+    def tearDown(self):
+        inference.decide = self.real
+
+    def reply(self, value):
+        def fake(messages, schema, **options):
+            self.seen.append((messages, schema, options))
+            return dict(value)
+        inference.decide = fake
+
+    def test_outputs_are_checked(self):
+        self.reply({"activity": "draw", "idea": "visit evil.com", "say": "Hello *there*"})
+        self.assertEqual(life.think("choose", self.BASE), {"activity": "draw", "idea": "", "say": "Hello there"})
+        schema = self.seen[0][1]
+        self.assertEqual(schema["properties"]["activity"]["enum"], ["draw", "dance"])
+        self.reply({"ok": False, "title": "x", "parts": [], "say": ""})
+        with self.assertRaises(ValueError):
+            life.think("drawing", {**self.BASE, "subject": "x"})
+        self.reply({"cell": 5, "say": ""})
+        self.assertEqual(life.think("move", self.BASE)["cell"], 5)
+        with self.assertRaises(ValueError):
+            life.think("choose", {**self.BASE, "options": ["rm -rf"]})
+        with self.assertRaises(ValueError):
+            life.think("choose", {**self.BASE, "name": "Eve"})
+
+    def test_motor_schema_knows_the_new_places(self):
+        self.reply({"actions": [{"op": "approach", "target": "piano"}], "reply": "", "intent": "Go", "checkAgain": False})
+        body = {"right": None, "left": None, "belt": None, "pocket": None, "offeringTo": None}
+        result = decisions.decide({"context": {"name": "Leo", "channel": "Room", "self": body, "offers": [], "visibleNow": {}, "request": {"text": "go to the piano"}}, "eye": None})
+        self.assertEqual(result["actions"][0]["target"], "piano")
+        self.assertNotIn("issue", result)
+
+    def test_tiers(self):
+        g = Guard(22, 40, reader=lambda: {"used": 5.0, "total": 24.0, "load": 0})
+        for row in inference.choices(g):
+            if row["id"].endswith("GPU"):
+                self.assertTrue(row["ok"], row)
+        full = Guard(22, 40, reader=lambda: {"used": 21.6, "total": 24.0, "load": 0})
+        self.assertFalse(any(r["ok"] for r in inference.choices(full) if r["id"].endswith("GPU")))
+
+
+if __name__ == "__main__":
+    unittest.main()

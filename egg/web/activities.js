@@ -1,0 +1,490 @@
+// Everyday activities. Each one is a timed body movement with a measured result.
+// The engine owns collision, grips and walking. No language or rendering here.
+import {solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots} from './places.js'
+import {cellPoint,settle,batchSize} from './build.js'
+
+const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
+const ease=x=>x*x*(3-2*x)
+export const activityOps=['station','hang','blueprint','lay','ship','perform','dance','emote','highfive','plant','water','harvest',
+  'shoot','mark','lights','stargaze','write','nap','eat','weather']
+// The only activities possible from the bench.
+export const seatedOps=['nap','write','eat']
+// Free text and generated arrays are bounded here, before they reach the simulation.
+export function activityStep(a){
+  const step={op:a.op,target:String(a.target||'').slice(0,24),amount:Number.isFinite(a.amount)?clamp(a.amount,-360,360):0}
+  if(residentsOf.has(step.target.toLowerCase()))step.target=residentsOf.get(step.target.toLowerCase())
+  if(a.text)step.text=String(a.text).replace(/\s+/g,' ').trim().slice(0,260)
+  if(a.ask)step.ask=String(a.ask).slice(0,40)
+  if(a.op==='blueprint'){
+    const ok=v=>Array.isArray(v)&&v.length===4&&v.slice(0,3).every(n=>Number.isInteger(n)&&n>=0&&n<plot.cells)&&/^#[0-9a-f]{6}$/i.test(v[3])
+    if(!Array.isArray(a.cells)||!a.cells.length||a.cells.length>1000||!a.cells.every(ok))throw Error('Invalid blueprint.')
+    step.cells=a.cells
+  }
+  if(a.op==='perform'){
+    const ok=v=>Array.isArray(v)&&v.length>=3&&v.every(Number.isFinite)&&v[0]>=0&&v[0]<=60&&v[1]>=28&&v[1]<=100&&v[2]>0&&v[2]<=8
+    if(!Array.isArray(a.notes)||!a.notes.length||a.notes.length>600||!a.notes.every(ok))throw Error('Invalid melody.')
+    step.notes=a.notes
+  }
+  return step
+}
+const residentsOf=new Map(['Leo','Nia','You'].map(n=>[n.toLowerCase(),n]))
+export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
+
+export function freshLife(){
+  return {plot:null,world:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
+    game:{cells:Array(9).fill(''),turn:'Leo',last:null,score:{Leo:0,Nia:0,draw:0}},
+    hoops:{Leo:{shots:0,made:0,run:0},Nia:{shots:0,made:0,run:0},You:{shots:0,made:0,run:0}},
+    tune:null,notes2:[],events:[],heavy:1,
+    sky:{hour:10,rate:1,weather:'clear',lights:'day',until:0}}
+}
+export const freshMood=()=>({energy:82,fun:60,social:60,create:55})
+// Older saves keep their people, chat and drawings. Only missing parts are added.
+export function upgrade(s){
+  const life=freshLife()
+  for(const [k,v] of Object.entries(life))if(s[k]===undefined)s[k]=v
+  for(const m of Object.values(s.minds)){m.mood??=freshMood();m.recent??=[]}
+  return s
+}
+export function record(s,who,kind,text,extra){
+  s.eventId=(s.eventId||0)+1
+  s.events.push({id:s.eventId,at:round(s.time),who,kind,text,...extra})
+  if(s.events.length>80)s.events.splice(0,20)
+}
+function feel(s,n,change){
+  const mood=s.minds[n]?.mood
+  if(mood)for(const [k,v] of Object.entries(change))mood[k]=clamp(mood[k]+v,0,100)
+}
+export function winner(cells){
+  for(const line of wins){const [a,b,c]=line;if(cells[a]&&cells[a]===cells[b]&&cells[a]===cells[c])return {who:cells[a],line}}
+  return cells.every(Boolean)?{who:'draw'}:null
+}
+export const inPlot=(p,margin=0)=>Math.abs(p.x-plot.x)<plot.half+margin&&Math.abs(p.z-plot.z)<plot.half+margin
+export const near=(p,id,r=.42)=>stations[id].some(t=>Math.hypot(p.x-t.x,p.z-t.z)<r)
+
+// Where to stand for the next cells: the closest open edge of the rug.
+function edges(point){
+  const m=plot.half+.36,c=(v,o)=>clamp(v,o-plot.half,o+plot.half)
+  return [
+    {x:plot.x+m,z:c(point.z,plot.z)},{x:c(point.x,plot.x),z:plot.z-m},
+    {x:c(point.x,plot.x),z:plot.z+m},{x:plot.x-m,z:c(point.z,plot.z)}
+  ].sort((a,b)=>Math.hypot(a.x-point.x,a.z-point.z)-Math.hypot(b.x-point.x,b.z-point.z))
+}
+
+export function activity(s,n,p,a,dt,end,k){
+  const {op,target:id}=a,m=s.minds[n],fail=why=>end(false,why)
+  const turn=yaw=>{
+    const d=wrap(yaw-p.yaw)
+    p.yaw=wrap(p.yaw+clamp(d,-dt*4.6,dt*4.6));k.rest(p)
+    return Math.abs(d)<.05
+  }
+  const look=v=>{p.pitch+=clamp(v-p.pitch,-dt*2.4,dt*2.4)}
+  const arm=(side,r,u,f,rate=11)=>{
+    const key=side==='left'?'left':'hand'
+    p[key]=k.mix(p[key],k.local(p,side==='left'?-r:r,u,f),Math.min(1,dt*rate))
+  }
+  // Hands restart from the resting pose on each tick, so ease the whole gesture.
+  const pose=(side,r,u,f,amount)=>{
+    const key=side==='left'?'left':'hand'
+    p[key]=k.mix(p[key],k.local(p,side==='left'?-r:r,u,f),clamp(amount,0,1))
+  }
+  const envelope=(length,edge=.3)=>ease(clamp(Math.min(a.t/edge,(length-a.t)/edge),0,1))
+  switch(op){
+    case 'station':{
+      const list=stations[id]
+      if(!list)return fail('Unknown place')
+      if(!a.spot){
+        const order=id==='game'?(n==='Nia'?[1,0]:[0,1]):list.map((_,i)=>i).sort((x,y)=>
+          Math.hypot(p.x-list[x].x,p.z-list[x].z)-Math.hypot(p.x-list[y].x,p.z-list[y].z))
+        const choice=Number.isInteger(a.amount)&&a.amount>0?[a.amount-1]:order
+        a.spot=choice.map(i=>list[i]).find(t=>t&&!k.blocked(s,n,t.x,t.z,p.y))
+        if(!a.spot)return fail('The '+id+' is taken right now')
+      }
+      if(!a.arrived){
+        const there=k.steer(s,n,p,a,a.spot,.06,dt)
+        if(there===false)return fail(p.touch+'; no clear path to the '+id)
+        if(!there)return
+        a.arrived=true;p.walk=0
+      }
+      look(id==='telescope'?.12:id==='gallery'||id==='hoop'?.12:id==='stage'?-.05:-.42)
+      if(turn(a.spot.yaw))end(true,'At the '+id)
+      return
+    }
+    case 'hang':{
+      if(p.z>-2.6||Math.abs(p.x)>2.8)return fail('Approach board first')
+      if(!s.lines.length)return fail('There is no drawing to hang')
+      turn(0)
+      const u=envelope(1.7,.4)
+      pose('right',.42,1.62,.52,u);pose('left',.42,1.62,.52,u)
+      if(a.t<1.7)return
+      const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
+      const old=slot<0?s.gallery.shift():null
+      const lines=s.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),l[4],l[5]])
+      s.gallery.push({id:++s.serial,slot:old?old.slot:slot,title:a.text||s.boardTitle?.title||'Untitled',
+        by:s.boardTitle?.by||n,ask:s.boardTitle?.ask||null,at:round(s.time),lines:lines.slice(-2600)})
+      s.lines=[];s.boardTitle=null;s.heavy++
+      feel(s,n,{create:6})
+      record(s,n,'gallery','hung “'+s.gallery.at(-1).title+'” in the gallery')
+      return end(true,'Hung the drawing in the gallery')
+    }
+    case 'blueprint':{
+      if(s.plot&&s.plot.done<s.plot.cells.length)return fail('Another build is still in progress')
+      if(!Array.isArray(a.cells)||!a.cells.length)return fail('No blueprint')
+      if(!a.arrived){
+        if(!a.spot){
+          a.spot=edges(p).find(t=>!k.blocked(s,n,t.x,t.z,p.y))
+          if(!a.spot)return fail('No free edge at the building rug')
+        }
+        const there=k.steer(s,n,p,a,a.spot,.1,dt)
+        if(there===false)return fail(p.touch+'; no clear path to the rug')
+        if(!there)return
+        a.arrived=true;p.walk=0
+      }
+      if(!turn(Math.atan2(plot.x-p.x,p.z-plot.z)))return
+      a.reading??=a.t
+      const t=a.t-a.reading,u=ease(clamp(Math.min(t/.3,(1.3-t)/.3),0,1))
+      pose('left',.16,1.22,.42,u);pose('right',.1,1.28,.5,u);look(-.35)
+      if(t<1.3)return
+      if(Object.values(s.people).some(q=>!q.away&&inPlot(q,.16)))return fail('Someone is standing on the building rug')
+      s.plot={name:a.text||'Something new',by:n,ask:a.ask||null,cells:a.cells,done:0,at:round(s.time),helpers:[n]};s.heavy++
+      // Loose props on the rug would be buried. Send them home first.
+      for(const [item,b] of Object.entries(s.items))if(!k.owner(s,item)&&inPlot(b,.1))sendHome(s,item)
+      record(s,n,'build','started building “'+s.plot.name+'”')
+      return end(true,'Blueprint ready, '+a.cells.length+' blocks')
+    }
+    case 'lay':{
+      const q=s.plot
+      if(!q)return fail('Nothing to build')
+      if(q.done>=q.cells.length)return end(true,'All blocks are already placed')
+      const next=q.cells[q.done],point=cellPoint(next)
+      if(!a.dropped&&(!a.spot||a.for!==q.done)){
+        // Two builders can work from different sides on the same structure.
+        const free=edges(point).filter(t=>!k.blocked(s,n,t.x,t.z,p.y))
+        if(!free.length)return fail('No free edge at the building rug')
+        // Keep clear of a partner's elbows. A short reach beats a long walk.
+        const mate=Object.values(s.people).filter(o=>o!==p&&inPlot(o,.9))
+        const cost=t=>Math.hypot(t.x-point.x,t.z-point.z)+.45*Math.hypot(t.x-p.x,t.z-p.z)+(mate.some(o=>Math.hypot(o.x-t.x,o.z-t.z)<1.1)?3:0)
+        a.spot=free.sort((u,v)=>cost(u)-cost(v))[0];a.for=q.done;a.arrived=false;delete a.path;a.replans=0
+      }
+      if(!a.arrived){
+        const there=k.steer(s,n,p,a,a.spot,.1,dt)
+        if(there===false)return fail(p.touch+'; no clear path around the build')
+        if(!there)return
+        a.arrived=true;a.begin=a.t;p.walk=0
+      }
+      if(!turn(Math.atan2(point.x-p.x,p.z-point.z)))return
+      a.laying??=a.t
+      const t=a.t-a.laying,length=1.15,u=ease(clamp(Math.min(t/.4,(length-t)/.35),0,1))
+      const height=clamp(point.y+.12,.3,1.86)
+      p.crouch=clamp(1.02-height,0,.62)*u;look(clamp((height-1.5)*.6,-.7,.25));k.rest(p)
+      const reach=clamp(Math.hypot(point.x-p.x,point.z-p.z),.3,.62)
+      pose('right',.17,height+p.crouch,reach,u);pose('left',.17,height+p.crouch,reach,u)
+      if(!a.dropped&&t>=.5){
+        a.dropped=true
+        // Another builder may have finished this batch while we walked.
+        if(a.for===q.done){
+          q.done=Math.min(q.cells.length,q.done+batchSize(q.cells.length));q.last=round(s.time)
+          if(!q.helpers.includes(n))q.helpers.push(n)
+          k.noise(s,n,p,'blocks clicking together',5)
+        }
+      }
+      if(t<length)return
+      p.crouch=0
+      feel(s,n,{create:1.2,energy:-.5})
+      return end(true,'Placed blocks, '+q.done+' of '+q.cells.length)
+    }
+    case 'ship':{
+      const q=s.plot
+      if(!q||q.done<q.cells.length)return fail('The build is not finished')
+      const u=envelope(2.2,.35),beat=Math.abs(Math.sin(a.t*7))*.12
+      pose('right',.32,1.72+beat,.1,u);pose('left',.32,1.72+beat,.1,u)
+      if(a.t<2.2)return
+      const piece={id:++s.serial,name:q.name,by:q.helpers.length>1?'Leo & Nia':q.by,ask:q.ask,cells:q.cells,at:round(s.time)}
+      const lot=settle(s,piece)
+      s.plot=null;s.heavy++
+      for(const h of q.helpers)feel(s,h,{create:18,fun:10})
+      record(s,n,'world','“'+q.name+'” now stands in the valley',{lot,ask:q.ask})
+      return end(true,'Moved “'+q.name+'” to the valley')
+    }
+    case 'perform':{
+      if(!near(p,'piano'))return fail('Go to the piano first')
+      if(!Array.isArray(a.notes)||!a.notes.length)return fail('No melody to play')
+      turn(-PI/2);look(-.36)
+      if(!a.started){
+        a.started=true;a.length=clamp(a.notes.at(-1)[0]+a.notes.at(-1)[2]+.4,2,32)
+        s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time,length:a.length}
+        s.heavy++
+        record(s,n,'music','is playing “'+s.tune.title+'”')
+        a.limit=a.length+3
+      }
+      // Hands follow the pitch of whichever note is sounding.
+      const now=a.t,sounding=a.notes.filter(([t,,d])=>now>=t&&now<t+Math.max(.16,d))
+      for(const side of ['left','right']){
+        const mine=sounding.find(([,pitch])=>(pitch<60)===(side==='left'))
+        const base=side==='left'?.2:.2,shift=mine?clamp((mine[1]-(side==='left'?52:70))*.018,-.2,.24):0
+        const press=mine&&now-mine[0]<.14?-.035:.02
+        pose(side,side==='left'?base-shift:base+shift,1.0+press,.5,Math.min(1,a.t/.4))
+      }
+      p.crouch=.02+.02*Math.sin(now*3);p.pitch=-.36+.03*Math.sin(now*2.1)
+      if(now<a.length)return
+      p.crouch=0;s.tune.over=true
+      feel(s,n,{create:10,fun:12});for(const o of Object.keys(s.minds))if(o!==n)feel(s,o,{fun:6})
+      return end(true,'Played “'+s.tune.title+'”')
+    }
+    case 'dance':{
+      const style=dances.includes(id)?id:dances[0],length=clamp(a.amount||8,3,20)
+      const b=a.t*PI*2*(style==='robot'?1.1:1.65)/2,u=envelope(length,.4),sway=Math.sin(b)
+      a.home??=p.yaw
+      const j=p.joints??={}
+      if(style==='spin')p.yaw=wrap(a.home+a.t*2.6*u)
+      else p.yaw=wrap(a.home+sway*.22*u)
+      p.crouch=(style==='bounce'?.13:.065)*Math.abs(Math.sin(b))*u
+      j.torsoYaw=sway*(style==='robot'?26*Math.sign(sway):16)*u;j.headYaw=-sway*14*u;k.rest(p)
+      const beat=Math.sin(b*2)
+      if(style==='robot'){
+        const step=Math.floor(a.t*2)%4
+        pose('right',.34,[1.5,1.1,1.5,.95][step],[.2,.44,.12,.3][step],u);pose('left',.34,[1.0,1.5,1.1,1.5][step],[.4,.14,.4,.2][step],u)
+      }else if(style==='wave'){
+        pose('right',.5,1.42+.3*Math.sin(b*2),.12,u);pose('left',.5,1.42-.3*Math.sin(b*2),.12,u)
+      }else if(style==='spin'){
+        pose('right',.56,1.32+.08*beat,.05,u);pose('left',.56,1.32-.08*beat,.05,u)
+      }else{
+        pose('right',.3,1.18+.24*Math.max(0,sway)+.06*beat,.3,u);pose('left',.3,1.18+.24*Math.max(0,-sway)+.06*beat,.3,u)
+      }
+      if(a.t<length)return
+      p.crouch=0;j.torsoYaw=0;j.headYaw=0;k.rest(p)
+      feel(s,n,{fun:16,energy:-4,social:4})
+      return end(true,'Danced the '+style)
+    }
+    case 'emote':{
+      const kind=emotes.includes(id)?id:emotes[0],length={bow:1.9,think:2.6,stretch:2.6,laugh:2}[kind]||1.8,u=envelope(length)
+      const j=p.joints??={},q=a.t
+      if(kind==='cheer'){p.crouch=.09*Math.abs(Math.sin(q*7))*u;k.rest(p);pose('right',.3,1.85,.05,u);pose('left',.3,1.85,.05,u)}
+      if(kind==='clap'){const o=.05+.13*Math.abs(Math.sin(q*13));pose('right',o,1.24,.38,u);pose('left',o,1.24,.38,u)}
+      if(kind==='bow'){j.torsoPitch=-38*u;k.rest(p);pose('right',.1,1.0,.26,u)}
+      if(kind==='laugh'){j.torsoPitch=(8+5*Math.sin(q*19))*u;p.crouch=.02*Math.abs(Math.sin(q*19))*u;k.rest(p);pose('right',.1,1.12,.22,u);pose('left',.1,1.12,.22,u);j.headPitch=14*u}
+      if(kind==='think'){j.headPitch=10*u;j.headYaw=12*u;pose('right',.07,1.5,.17,u);pose('left',.0,1.12,.24,u)}
+      if(kind==='stretch'){j.torsoPitch=12*u;j.headPitch=18*u;k.rest(p);pose('right',.2,1.9,.0,u);pose('left',.2,1.9,.0,u)}
+      if(kind==='facepalm'){j.headPitch=-18*u;pose('right',.02,1.56,.15,u)}
+      if(a.t<length)return
+      for(const key of ['torsoPitch','headPitch','headYaw'])j[key]=0
+      p.crouch=0;k.rest(p);feel(s,n,{fun:2})
+      return end(true,kind+' done')
+    }
+    case 'highfive':{
+      const q=s.people[id]
+      if(!q||q===p)return fail('Choose someone for a high five')
+      const d=Math.hypot(q.x-p.x,q.z-p.z)
+      if(d>1.45)return fail('Too far away for a high five')
+      turn(Math.atan2(q.x-p.x,p.z-q.z))
+      const u=envelope(4.2,.35),side=d<1.3?.12:.2
+      pose('right',side,1.6,Math.min(.55,d*.5),u)
+      const other=q.action?.op==='highfive'&&q.action.target===n&&q.action.t>.35&&a.t>.35
+      if(other&&!a.hit){a.hit=q.action.hit=true;a.done=a.t+.35;q.action.done=q.action.t+.35;k.noise(s,n,p,'high five',6);record(s,n,'fun','high-fived '+id)}
+      if(a.hit&&a.t>=a.done){feel(s,n,{social:12,fun:8});return end(true,'High five with '+id)}
+      if(a.t>=4.2)return end(false,id+' left the high five hanging')
+      return
+    }
+    case 'plant':case 'water':case 'harvest':{
+      const slot=(Number.isInteger(a.amount)?a.amount:1)-1,bed=s.garden[slot]
+      if(!near(p,'garden',.9))return fail('Go to the garden first')
+      if(slot<0||slot>3)return fail('Choose a garden bed from 1 to 4')
+      if(op==='plant'&&bed)return fail('Bed '+(slot+1)+' is already planted')
+      if(op!=='plant'&&!bed)return fail('Bed '+(slot+1)+' is empty')
+      if(op==='harvest'&&bed.grown<1)return fail('The '+bed.seed+' needs more time')
+      const spot=stations.garden[slot]
+      if(!a.arrived){
+        const there=k.steer(s,n,p,a,spot,.05,dt)
+        if(there===false)return fail(p.touch+'; cannot reach that bed')
+        if(!there)return
+        a.arrived=true;a.from=a.t;p.walk=0
+      }
+      turn(PI);look(-.62)
+      const t=a.t-a.from,u=ease(clamp(Math.min(t/.4,(2-t)/.4),0,1))
+      p.crouch=.24*u;k.rest(p)
+      pose('right',.1+(op==='water'?.05*Math.sin(t*8):0),op==='water'?.98:.86,.54,u)
+      if(op==='plant')pose('left',.12,.84,.5,u)
+      if(t<2)return
+      p.crouch=0
+      if(op==='plant'){
+        const seed=seeds.includes(id)?id:seeds[Math.floor(s.time*7)%seeds.length]
+        s.garden[slot]={seed,grown:.04,water:.55,by:n,ask:a.ask||null,at:round(s.time)}
+        record(s,n,'garden','planted a '+seed)
+      }else if(op==='water'){bed.water=1;record(s,n,'garden','watered the '+bed.seed)}
+      else{
+        s.basket++;s.garden[slot]=null
+        record(s,n,'garden','harvested a '+bed.seed)
+      }
+      s.heavy++
+      feel(s,n,{create:4,fun:4,energy:-1})
+      return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1):'Harvested the '+bed.seed)
+    }
+    case 'shoot':{
+      if(p.held!=='ball'&&!a.thrown)return fail('Hold the ball in your right hand first')
+      if(!a.thrown){
+        if(!turn(Math.atan2(hoop.x-p.x,p.z-hoop.z)))return
+        look(.32);a.aim??=a.t
+        const t=a.t-a.aim
+        p.crouch=.17*Math.sin(clamp(t/.55,0,1)*PI);k.rest(p)
+        const up=ease(clamp((t-.18)/.42,0,1))
+        pose('right',.1,1.05+.92*up,.24+.14*up,1);pose('left',.12,1.0+.75*up,.24+.1*up,t<.52?1:.3)
+        if(t<.62)return
+        const b=s.items.ball,start={...p.hand},stats=s.hoops[n],d=Math.hypot(hoop.x-start.x,hoop.z-start.z)
+        // Solve the arc to the middle of the ring, then add human error. Practice helps a little.
+        const vy=Math.max(4.35,Math.sqrt(2*9.81*Math.max(.3,hoop.y+.62-start.y))),fall=vy*vy-2*9.81*(hoop.y-start.y)
+        const time=(vy+Math.sqrt(Math.max(.01,fall)))/9.81
+        const skill=clamp(.165-.0008*stats.made,.115,.165)*(m?.mood?.energy<25?1.35:1),g=()=>(k.random(s)+k.random(s)+k.random(s)-1.5)*2
+        const vx=(hoop.x-start.x)/time,vz=(hoop.z-start.z)/time,scale=1+g()*skill*.62,side=g()*skill*.8
+        k.ungrip(s,p,'held');Object.assign(b,start,{vx:vx*scale-vz*side,vz:vz*scale+vx*side,vy})
+        a.thrown=a.t;stats.shots++;a.score=s.score=null
+        s.flight={by:n,above:true,at:s.time}
+        k.noise(s,n,p,'a shot at the hoop',6)
+        return
+      }
+      k.rest(p);pose('right',.1,1.92,.36,clamp(1.1-(a.t-a.thrown),0,1));look(.3)
+      if(s.score?.by===n){
+        const stats=s.hoops[n];stats.made++;stats.run++;s.score=null;s.flight=null
+        feel(s,n,{fun:14,energy:-2})
+        record(s,n,'score','scored a basket · '+stats.made+' of '+stats.shots)
+        return end(true,'Scored! '+stats.made+' of '+stats.shots)
+      }
+      if(a.t-a.thrown>1.9){
+        s.hoops[n].run=0;s.flight=null;feel(s,n,{fun:4,energy:-2})
+        return end(true,'Missed the hoop')
+      }
+      return
+    }
+    case 'mark':{
+      const g=s.game,cell=a.amount
+      if(!near(p,'game',.5))return fail('Go to the game table first')
+      if(winner(g.cells))return fail('This round is over')
+      if(g.turn!==n)return fail('It is '+g.turn+'’s turn')
+      if(!Number.isInteger(cell)||cell<1||cell>9||g.cells[cell-1])return fail('Choose a free square')
+      const px=solids.game.x+((cell-1)%3-1)*.19,pz=solids.game.z+(Math.floor((cell-1)/3)-1)*.19
+      turn(Math.atan2(solids.game.x-p.x,p.z-solids.game.z));look(-.6)
+      const u=envelope(1.3,.45);p.crouch=.12*u;k.rest(p)
+      p.hand=k.mix(p.hand,{x:px,y:solids.game.top+.05,z:pz},u)
+      if(a.t<1.3)return
+      p.crouch=0;g.cells[cell-1]=n;g.turn=n==='Leo'?'Nia':'Leo';g.last={by:n,cell,at:round(s.time)}
+      const over=winner(g.cells)
+      feel(s,n,{fun:4,social:3})
+      if(over){
+        g.over=round(s.time);g.score[over.who]++
+        if(over.who==='draw')record(s,n,'game','finished a round. It is a draw')
+        else{record(s,over.who,'game','won a round of tic-tac-toe · '+g.score.Leo+' to '+g.score.Nia);feel(s,over.who,{fun:14})}
+      }
+      return end(true,over?(over.who==='draw'?'The round is a draw':over.who+' wins the round'):'Marked square '+cell)
+    }
+    case 'lights':{
+      if(!near(p,'lamp',.6))return fail('Go to the lamp first')
+      const u=envelope(1.2);pose('right',.05,1.46,.5,u);look(-.05)
+      if(a.t<1.2)return
+      s.sky.lights=moods.includes(id)?id:moods[0];s.heavy++
+      record(s,n,'lights','set the lights to '+s.sky.lights);feel(s,n,{fun:3})
+      return end(true,'Lights set to '+s.sky.lights)
+    }
+    case 'weather':{
+      // A wish made at the telescope. The valley answers it.
+      if(!near(p,'telescope',.7))return fail('Go to the telescope first')
+      const u=envelope(1.8);pose('right',.3,1.82,.2,u);pose('left',.3,1.82,.2,u);look(.35)
+      if(a.t<1.8)return
+      s.sky.weather=weathers.includes(id)?id:weathers[0];s.sky.until=s.time+420
+      record(s,n,'weather','called for '+s.sky.weather)
+      return end(true,'The weather turns to '+s.sky.weather)
+    }
+    case 'stargaze':{
+      if(!near(p,'telescope',.6))return fail('Go to the telescope first')
+      const length=clamp(a.amount||6,3,15),u=envelope(length,.6)
+      turn(PI/2);p.crouch=.13*u;p.pitch=.12;k.rest(p);pose('right',.09,1.46,.36,u);pose('left',.1,1.36,.34,u)
+      if(a.t<length)return
+      p.crouch=0;feel(s,n,{create:6,energy:3});record(s,n,'calm','watched the '+(isNight(s)?'stars':'valley')+' through the telescope')
+      return end(true,'Finished looking through the telescope')
+    }
+    case 'write':{
+      const length=3.4,u=envelope(length,.5)
+      look(-.5);pose('left',.09,1.12,.34,u);pose('right',.05+.045*Math.sin(a.t*11),1.17,.36,u)
+      if(a.t<length)return
+      const text=String(a.text||'').trim().slice(0,260)
+      if(!text)return fail('Nothing to write')
+      s.notes2.push({id:++s.serial,by:n,text,at:round(s.time)});s.notes2=s.notes2.slice(-40);s.heavy++
+      feel(s,n,{create:9});record(s,n,'note',text)
+      return end(true,'Wrote a note')
+    }
+    case 'nap':{
+      if(!p.seated)return fail('Sit down first')
+      const length=clamp(a.amount||20,5,60),j=p.joints??={},u=envelope(length,1)
+      j.headPitch=-24*u;p.asleep=u>.8;k.rest(p)
+      if(m)m.mood.energy=clamp(m.mood.energy+dt*1.6,0,100)
+      if(a.t<length)return
+      p.asleep=false;j.headPitch=0
+      return end(true,'Woke up from a nap')
+    }
+    case 'eat':{
+      const food=p.held
+      if(!['apple','orange'].includes(food))return fail('Hold a fruit in your right hand first')
+      const bite=Math.max(0,Math.sin(a.t*3.2)),u=envelope(3.4,.4)
+      pose('right',.03,1.2+.29*bite,.26,u);look(-.05)
+      if(a.t<3.4)return
+      p.held=null;sendHome(s,food);s.items[food].hidden=s.time+45
+      feel(s,n,{energy:14,fun:3});record(s,n,'calm','ate the '+food)
+      return end(true,'Ate the '+food)
+    }
+  }
+  return fail('Unsupported activity')
+}
+
+export function sendHome(s,id){
+  const [x,y,z]=homes[id]
+  Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost
+}
+export const isNight=s=>s.sky.hour<6.2||s.sky.hour>19.6
+
+// Slow changes that continue without anyone acting. Called once per engine step.
+export function lifeStep(s,dt,k){
+  const sky=s.sky
+  // One simulated day takes 24 minutes at rate 1.
+  sky.hour=(sky.hour+dt/60*sky.rate)%24
+  if(s.time>sky.until&&sky.until){sky.weather='clear';sky.until=0}
+  for(const bed of s.garden)if(bed&&bed.grown<1){
+    bed.water=Math.max(0,bed.water-dt/260)
+    const wet=bed.water>.05||sky.weather==='rain'
+    bed.grown=Math.min(1,bed.grown+dt/(wet?200:900))
+  }
+  for(const m of Object.values(s.minds)){
+    const mood=m.mood
+    mood.energy=clamp(mood.energy-dt*.018,5,100);mood.fun=clamp(mood.fun-dt*.035,0,100)
+    mood.social=clamp(mood.social-dt*.03,0,100);mood.create=clamp(mood.create-dt*.03,0,100)
+  }
+  // A new round starts once everyone has seen the result.
+  if(s.game.over&&s.time-s.game.over>14){
+    const first=s.game.first==='Nia'?'Leo':'Nia'
+    Object.assign(s.game,{cells:Array(9).fill(''),turn:first,first,last:null,over:null})
+  }
+  const ball=s.items.ball
+  if(s.flight&&ball){
+    const f=s.flight
+    if(f.y!==undefined&&f.y>=hoop.y&&ball.y<hoop.y){
+      const u=(f.y-hoop.y)/Math.max(1e-6,f.y-ball.y),x=f.x+(ball.x-f.x)*u,z=f.z+(ball.z-f.z)*u
+      if(Math.hypot(x-hoop.x,z-hoop.z)<hoop.r-.045){
+        s.score={by:f.by,at:s.time};ball.vx*=.25;ball.vz*=.25
+        k.noise(s,null,ball,'the ball going through the hoop',9)
+      }
+    }
+    f.x=ball.x;f.y=ball.y;f.z=ball.z
+    if(s.time-f.at>4)s.flight=null
+  }
+  // Props that come to rest out of reach walk themselves home after a while.
+  if((s.tidy=(s.tidy||0)+dt)>2){
+    s.tidy=0
+    for(const [id,b] of Object.entries(s.items)){
+      if(b.hidden&&s.time>b.hidden)delete b.hidden
+      if(k.owner(s,id)||Math.hypot(b.vx||0,b.vz||0)>.05){delete b.lost;continue}
+      const stuck=Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(k.surface(id,b))
+        ||Object.values(solids).some(t=>Math.abs(b.x-t.x)<t.rx+.05&&Math.abs(b.z-t.z)<t.rz+.05)
+        ||b.z<-4.15
+      if(!stuck){delete b.lost;continue}
+      b.lost??=s.time
+      if(s.time-b.lost>9)sendHome(s,id)
+    }
+  }
+}

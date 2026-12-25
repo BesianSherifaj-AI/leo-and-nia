@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>Leo &amp; Nia · Live</title>
+<link rel="stylesheet" href="/live.css">
+</head>
+<body>
+<canvas id="world" aria-label="Live view of the Egg"></canvas>
+<div id="ui" hidden>
+  <header id="place"><strong id="title"></strong><span id="when"></span><span id="mind"></span></header>
+  <aside id="side">
+    <section id="goal"><div><span id="goalName"></span><b id="goalCount"></b></div><i><u id="goalBar"></u></i></section>
+    <section id="poll" hidden><h2>Vote in chat <time id="pollTime"></time></h2><ol id="pollList"></ol></section>
+    <section id="next" hidden><h2>Up next</h2><ul id="nextList"></ul></section>
+    <section id="fans" hidden><h2>In the credits</h2><p id="fanList"></p></section>
+  </aside>
+  <div id="alert" role="status"></div>
+  <div id="caption" aria-live="polite"><b></b><p></p></div>
+  <footer>
+    <div id="cast"></div>
+    <div id="hint"><code></code><span></span></div>
+  </footer>
+</div>
+<div id="wait"><p id="waitText">Waking up the Egg…</p></div>
+<script type="module" src="/live.js"></script>
+</body>
+</html>

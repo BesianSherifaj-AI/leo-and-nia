@@ -1,0 +1,107 @@
+// Sound for a window: the piano in the room, both voices and quiet room effects.
+// Everything is synthesised or spoken locally, so a stream has no music claims.
+import {compose} from './music.js'
+
+export function createSound(key,levels={}){
+  const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
+  let ac,out,bus={},started=false,tuneId=0,cursor=0,last={},voice=null,seen=null,back=null,noise
+  function start(){
+    if(started){ac.resume();return}
+    started=true
+    ac=new AudioContext({latencyHint:'playback'})
+    const limit=ac.createDynamicsCompressor();limit.threshold.value=-10;limit.ratio.value=8;limit.connect(ac.destination)
+    out=ac.createGain();out.connect(limit)
+    for(const k of ['voice','piano','effects','music']){bus[k]=ac.createGain();bus[k].connect(out)}
+    // A small wooden room: short, warm and mostly dry.
+    const n=ac.sampleRate*1.3,ir=ac.createBuffer(2,n,ac.sampleRate)
+    for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**3.4}
+    const room=ac.createConvolver(),wet=ac.createGain();room.buffer=ir;wet.gain.value=.16;room.connect(wet);wet.connect(out)
+    for(const k of ['piano','effects','music'])bus[k].connect(room)
+    noise=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noise.getChannelData(0);let b=0
+    for(let i=0;i<d.length;i++){b=.97*b+.03*(Math.random()*2-1);d[i]=b*7+(Math.random()*2-1)*.12}
+    apply()
+  }
+  function apply(){
+    if(!ac)return
+    out.gain.setTargetAtTime(level.master,ac.currentTime,.05)
+    for(const k in bus)bus[k].gain.setTargetAtTime(level[k],ac.currentTime,.08)
+  }
+  // Struck-string sound: a few partials, each fading faster than the one below.
+  function note(at,midi,length,velocity,to=bus.piano,soft=false){
+    const f=440*2**((midi-69)/12),hold=Math.max(.12,length),ring=Math.min(3.2,1.1+hold*1.1)*(midi>76?.7:1)
+    const g=ac.createGain(),tone=ac.createBiquadFilter();tone.type='lowpass';tone.frequency.value=Math.min(9000,f*(soft?3:5)+velocity*2200)
+    g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(velocity*(soft?.16:.26),at+(soft?.03:.004))
+    g.gain.exponentialRampToValueAtTime(velocity*.07+.0002,at+hold);g.gain.exponentialRampToValueAtTime(.0001,at+hold+ring*.5)
+    g.connect(tone);tone.connect(to)
+    for(const [k,v,type] of soft?[[1,1,'sine'],[2,.18,'sine']]:[[1,1,'triangle'],[2.002,.34,'sine'],[3.006,.13,'sine']]){
+      const o=ac.createOscillator(),p=ac.createGain();o.type=type;o.frequency.value=f*k;p.gain.value=v
+      o.connect(p);p.connect(g);o.start(at);o.stop(at+hold+ring*.5+.05)
+    }
+  }
+  function hush(freq,q,length,gain,type='bandpass',slide=0){
+    const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime
+    src.buffer=noise;src.loop=true;f.type=type;f.frequency.setValueAtTime(freq,t);if(slide)f.frequency.exponentialRampToValueAtTime(slide,t+length)
+    f.Q.value=q;g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length)
+    src.connect(f);f.connect(g);g.connect(bus.effects);src.start(t,Math.random());src.stop(t+length+.02)
+  }
+  const click=()=>{for(let i=0;i<3;i++){const t=ac.currentTime+i*.05,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.setValueAtTime(420+Math.random()*260,t);o.frequency.exponentialRampToValueAtTime(150,t+.05)
+    g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.22,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+.07);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+.09)}}
+  const chime=(notes,gap=.11)=>notes.forEach((m,i)=>note(ac.currentTime+.02+i*gap,m,.3,.5,bus.effects,true))
+  async function speak(row){
+    if(!row?.key||level.voice<=0)return
+    try{
+      const res=await fetch('/voice/'+encodeURIComponent(row.key)+'.wav?k='+encodeURIComponent(key))
+      if(!res.ok)return
+      const buffer=await ac.decodeAudioData(await res.arrayBuffer())
+      voice?.stop()
+      const src=ac.createBufferSource(),pan=ac.createStereoPanner()
+      src.buffer=buffer;pan.pan.value=row.who==='Leo'?-.22:.22;src.connect(pan);pan.connect(bus.voice);src.start();voice=src
+      // Music steps back while somebody talks.
+      const t=ac.currentTime
+      for(const k of ['piano','music']){bus[k].gain.cancelScheduledValues(t);bus[k].gain.setTargetAtTime(level[k]*.35,t,.12);bus[k].gain.setTargetAtTime(level[k],t+buffer.duration,.5)}
+    }catch{}
+  }
+  function rain(on){
+    if(on&&!last.rain){
+      const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();src.buffer=noise;src.loop=true;f.type='lowpass';f.frequency.value=1500
+      g.gain.value=0;g.gain.setTargetAtTime(.11,ac.currentTime,1.5);src.connect(f);f.connect(g);g.connect(bus.effects);src.start();last.rain={src,g}
+    }else if(!on&&last.rain){const r=last.rain;last.rain=null;r.g.gain.setTargetAtTime(0,ac.currentTime,1);r.src.stop(ac.currentTime+5)}
+  }
+  // Call once per animation frame with the current state.
+  function update(s){
+    if(!started||ac.state!=='running'||!s.people)return
+    const now=ac.currentTime,t=s.tune
+    if(t&&!t.over&&s.time<t.at+t.length&&!s.paused){
+      if(tuneId!==t.id){tuneId=t.id;cursor=t.notes.findIndex(k=>k[0]+t.at>=s.time-.05);if(cursor<0)cursor=t.notes.length}
+      while(cursor<t.notes.length&&t.at+t.notes[cursor][0]<s.time+.18){
+        const [a,midi,len,vel=.6]=t.notes[cursor++];note(Math.max(now,now+t.at+a-s.time),midi,len,vel)
+      }
+    }
+    // Optional background music. New each time, and silent while someone plays.
+    const playing=t&&!t.over&&s.time<t.at+t.length
+    if(level.music>0&&!playing&&!s.paused){
+      if(!back||back.done<now-4)back={notes:compose(s.sky?.hour>19||s.sky?.hour<6?'dreamy':'calm').notes,at:now+.4,i:0,done:Infinity}
+      while(back.i<back.notes.length&&back.at+back.notes[back.i][0]*1.15<now+.25){const [a,midi,len,vel]=back.notes[back.i++];note(Math.max(now,back.at+a*1.15),midi-(midi>66?0:0),len*1.6,vel*.6,bus.music,true)}
+      if(back.i>=back.notes.length&&back.done===Infinity)back.done=now+3
+    }else back=null
+    const events=s.events||[],newest=events.at(-1)?.id||0
+    if(seen===null){seen=newest;last={done:s.plot?.done,caption:s.caption?.id,score:s.score?.at};return}
+    for(const e of events)if(e.id>seen){
+      if(e.kind==='world')chime([67,71,74,79])
+      if(e.kind==='gallery')chime([72,76],.14)
+      if(e.kind==='thanks')chime([76,79,83,88],.09)
+      if(e.kind==='poll')chime([69,74],.12)
+    }
+    seen=newest
+    if(s.plot?.done!==last.done){if(s.plot?.done>(last.done||0))click();last.done=s.plot?.done}
+    if(s.score?.at!==last.score){last.score=s.score?.at;hush(5200,.9,.34,.5,'bandpass',1800)}
+    for(const [n,p] of Object.entries(s.people)){
+      const op=p.action?.op;if(op===last[n])continue;last[n]=op
+      if(op==='highfive')setTimeout(()=>hush(1700,.8,.09,1),760)
+      if(op==='water')hush(2600,.6,1.6,.13)
+    }
+    rain(s.sky?.weather==='rain')
+    if(s.caption&&s.caption.id!==last.caption){last.caption=s.caption.id;if(s.time-s.caption.at<4)speak(s.caption)}
+  }
+  return {start,update,set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
+}

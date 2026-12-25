@@ -7,7 +7,16 @@
 !/Start-Awareness.py
 !/Install-Desktop.ps1
 !/LeoNia.ico
+!/Start Leo and Nia.cmd
+!/docs/
 !/room/
+!/egg/
+
+# The live Egg. Its save, chats, backups and stream key stay in egg/data.
+/egg/*
+!/egg/*.py
+!/egg/web/
+!/egg/tests/
 
 /room/*
 !/room/*.js

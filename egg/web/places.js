@@ -1,0 +1,56 @@
+// One floor plan shared by the simulation, the renderer and the resident prompts.
+// Metres, Y up. Yaw 0 looks down -Z and positive yaw turns right.
+const PI=Math.PI
+
+// Axis-aligned footprints. `top` is the height a loose prop can rest on.
+export const solids={
+  piano:{x:-5.45,z:.9,rx:.33,rz:.8,top:1.02},
+  garden:{x:4.3,z:3.4,rx:1.05,rz:.4,top:.52},
+  game:{x:.9,z:3.1,rx:.4,rz:.4,top:.76},
+  lamp:{x:-5.05,z:-2.75,rx:.17,rz:.17,top:1.9},
+  telescope:{x:5.6,z:-.75,rx:.22,rz:.22,top:1.3}
+}
+export const pots=[[-2.95,-4.95,1.35],[2.95,-4.95,1.6],[2.15,5.75,1.05],[-2.15,5.75,1.2]]
+
+// The construction rug. Ten cells a side, ten high. Finished work is moved to
+// the valley outside and drawn at `far` times this size.
+export const plot={x:-3.1,z:3.1,cells:10,size:.24,far:3.1}
+plot.half=plot.cells*plot.size/2
+
+export const hoop={x:4.95,y:2.35,z:-3.05,r:.27}
+const shot=(d,side)=>{
+  const l=Math.hypot(hoop.x,hoop.z),ux=-hoop.x/l,uz=-hoop.z/l
+  return {x:hoop.x+ux*d-uz*side,z:hoop.z+uz*d+ux*side}
+}
+
+const at=(x,z,yaw)=>({x,z,yaw})
+const facing=(p,t)=>({...p,yaw:Math.atan2(t.x-p.x,p.z-t.z)})
+// Free standing spots for each activity, best one first.
+export const stations={
+  piano:[at(-4.78,.9,-PI/2)],
+  garden:[at(3.58,2.68,PI),at(4.06,2.68,PI),at(4.54,2.68,PI),at(5.02,2.68,PI)],
+  game:[at(.17,3.1,PI/2),at(1.63,3.1,-PI/2)],
+  lamp:[at(-4.55,-2.75,-PI/2),at(-5.05,-2.2,0)],
+  telescope:[at(5.02,-.75,PI/2)],
+  hoop:[shot(2.7,0),shot(2.7,.62),shot(2.7,-.62)].map(p=>facing(p,hoop)),
+  gallery:[facing(at(-2.75,-3.05),{x:-4.3,z:-5.4}),facing(at(2.75,-3.0),{x:4.3,z:-5.4})],
+  stage:[at(-.55,1.15,PI),at(.75,1.15,PI),at(-1.7,.6,PI)]
+}
+export const gallerySlots=[-2.36,2.36,-2.54,2.54,-2.72,2.72].map(a=>({a,x:6.72*Math.sin(a),z:6.72*Math.cos(a),y:1.78}))
+
+// Homes used when a prop has rolled somewhere nobody can reach.
+export const homes={apple:[3.1,.89,.85],orange:[2.88,.9,1.2],block:[4.02,.93,1.08],ball:[2.4,.16,-2.2],
+  pen:[-.4,.755,-3.95],eraser:[.02,.79,-3.95],spray:[.43,.82,-3.95],cube:[-1.2,.26,-2.2]}
+
+// Places outside for finished work. Three rings, clear of the entrance path.
+export const lots=[]
+for(const [r,n,skew] of [[17,9,.36],[27,14,.2],[38,18,.15]])for(let i=0;i<n;i++){
+  const a=skew+i*(2*PI-2*skew)/(n-1)
+  lots.push({x:r*Math.sin(a),z:r*Math.cos(a),yaw:a})
+}
+
+export const seeds=['sunflower','tulip','tomato','pumpkin','lavender','strawberry']
+export const weathers=['clear','rain','snow','fireflies','aurora']
+export const moods=['day','cozy','party','ocean','sunset','stars']
+export const dances=['groove','spin','robot','wave','bounce']
+export const emotes=['cheer','clap','bow','laugh','think','stretch','facepalm']

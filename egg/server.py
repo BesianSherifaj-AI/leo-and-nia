@@ -1,0 +1,399 @@
+"""Leo & Nia: the Egg. A private local server for one shared simulation.
+
+    python egg/server.py                  start the show and open the studio
+    python egg/server.py --model none     run on Autopilot without a language model
+"""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+from socketserver import TCPServer
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+import threading
+import time
+from urllib.parse import parse_qs, urlsplit
+import webbrowser
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import decisions
+import inference
+import life
+from audience import Audience
+from guard import Guard
+from runtime import CHROME, Runtime
+from safety import allowed, speech, tidy
+from voice import Voice
+
+HOST = "127.0.0.1"
+WEB = ROOT / "web"
+MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
+STATIC = {"/" + p.relative_to(WEB).as_posix(): p for p in WEB.rglob("*") if p.is_file() and p.suffix in MIME}
+STATIC.update({"/": WEB / "index.html", "/live": WEB / "live.html"})
+
+
+class SaveConflict(ValueError):
+    pass
+
+
+class Room(ThreadingHTTPServer):
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+    def __init__(self, port, data, vram, ram):
+        self.data = Path(data).resolve()
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.save_file = self.data / "egg.json"
+        self.host_key = secrets.token_urlsafe(32)
+        self.stream_key = self._stream_key()
+        self.lock = threading.Lock()
+        self.done = threading.Event()
+        self.revision = 0
+        self.backup_at = 0
+        super().__init__((HOST, port), Handler)
+        self.origin = f"http://{HOST}:{self.server_port}"
+        self.guard = Guard(vram, ram, self.pressure, self.relief)
+        self.voice = Voice()
+        self.audience = Audience(lambda kind, data: self.runtime.push(kind, data))
+        self.auto_model = "auto"
+        self.runtime = Runtime(self)
+
+    # The stream address stays the same between runs, so OBS needs one setup only.
+    def _stream_key(self):
+        path = self.data / "stream.json"
+        try:
+            key = json.loads(path.read_text(encoding="utf-8"))["view"]
+            if re.fullmatch(r"[\w-]{20,60}", key):
+                return key
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        key = secrets.token_urlsafe(24)
+        path.write_text(json.dumps({"view": key}), encoding="utf-8")
+        return key
+
+    @property
+    def studio_url(self):
+        return f"{self.origin}/#{self.host_key}"
+
+    @property
+    def live_url(self):
+        return f"{self.origin}/live?view={self.stream_key}"
+
+    def close_all(self):
+        self.guard.close()
+        self.audience.disconnect()
+        self.runtime.close()
+        inference.stop()
+        self.server_close()
+
+    def status(self):
+        return {**inference.status(self.guard), "memory": {k: v for k, v in self.guard.state.items()},
+                "audience": self.audience.status(), "windows": self.runtime.counts(), "liveUrl": self.live_url,
+                "voices": self.voice.names, "voiceError": self.voice.error}
+
+    def pressure(self, state):
+        """Give memory back in small steps. A game or the encoder matters more than a bigger model."""
+        now = inference.status()
+        if now["device"] == "GPU" and state["gpu"] and state["gpu"]["used"] > self.guard.vram:
+            print("GPU memory is over the limit. Moving to a smaller model.", flush=True)
+            inference.stop()
+            time.sleep(1.5)
+            self.guard.sample()
+            inference.start("auto", self.guard)
+        elif state["freeRam"] < 1.2 or state["ram"] > self.guard.ram:
+            print("System memory is almost full. Continuing on Autopilot.", flush=True)
+            inference.stop()
+        self.runtime.push("model", inference.status())
+
+    def relief(self, state):
+        """Return to a better model after ten calm minutes, if the user left it on automatic."""
+        if self.auto_model != "auto":
+            return
+        rows, now = inference.choices(self.guard), inference.status()
+        best = next((r["id"] for r in rows if r["ok"]), None)
+        if best and best != f"{now['model']}:{now['device']}":
+            inference.start("auto", self.guard)
+            self.runtime.push("model", inference.status())
+
+    def start_model(self, want):
+        self.auto_model = want
+        try:
+            inference.start(want, self.guard)
+        finally:
+            self.runtime.push("model", inference.status())
+        return self.status()
+
+    def load(self):
+        with self.lock:
+            state = None
+            if self.save_file.exists():
+                try:
+                    state = json.loads(self.save_file.read_text(encoding="utf-8"))
+                    check(state)
+                except (ValueError, OSError) as exc:
+                    # Never overwrite a save that could not be read.
+                    broken = self.save_file.with_name(time.strftime("unreadable-%Y%m%d-%H%M%S.json"))
+                    os.replace(self.save_file, broken)
+                    print(f"The save could not be read ({exc}). It is kept as {broken.name}.", flush=True)
+                    state = None
+            return {"revision": self.revision, "state": state}
+
+    def save(self, payload):
+        state = payload["state"]
+        check(state)
+        with self.lock:
+            if payload["revision"] != self.revision:
+                raise SaveConflict("A newer snapshot exists.")
+            content = json.dumps(state, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            if self.save_file.exists() and time.monotonic() - self.backup_at > 1800:
+                self.backup_at = time.monotonic()
+                folder = self.data / "backups"
+                folder.mkdir(exist_ok=True)
+                shutil.copy2(self.save_file, folder / time.strftime("egg-%Y%m%d-%H%M%S.json"))
+                for old in sorted(folder.glob("egg-*.json"))[:-8]:
+                    old.unlink()
+            for attempt in range(6):
+                try:
+                    os.replace(f.name, self.save_file)
+                    break
+                except PermissionError:  # A virus scanner may hold the file for a moment.
+                    if attempt == 5:
+                        raise
+                    time.sleep(.1)
+            self.revision += 1
+            return {"revision": self.revision}
+
+
+def check(state):
+    if not isinstance(state, dict) or state.get("version") != 1 or not all(k in state for k in ("people", "items", "minds", "session", "chat")):
+        raise ValueError("Invalid snapshot")
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def respond(self, result, code=200, kind="application/json", cache="no-store"):
+        raw = result if isinstance(result, bytes) else json.dumps(result, allow_nan=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind + ("" if kind.startswith("audio") else "; charset=utf-8"))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+                         "media-src 'self' blob:; connect-src 'self' " + self.server.runtime.url +
+                         "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+        self.end_headers()
+        try:
+            self.wfile.write(raw)
+        except OSError:
+            pass
+
+    def _local(self):
+        return "http://" + self.headers.get("Host", "") == self.server.origin
+
+    def _key(self, key):
+        """Return host, stream or worker for a valid key."""
+        raw = str(key or "").encode()
+        for role, value in (("host", self.server.host_key), ("stream", self.server.stream_key), ("worker", self.server.runtime.worker_key)):
+            if secrets.compare_digest(raw, value.encode()):
+                return role
+        return None
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if not self._local():
+            return self.respond({}, 404)
+        if url.path.startswith("/voice/"):
+            query = parse_qs(url.query)
+            if self._key((query.get("k") or [""])[0]) not in ("host", "stream"):
+                return self.respond({}, 403)
+            clip = self.server.voice.clip(url.path[7:].removesuffix(".wav"))
+            return self.respond(clip, kind="audio/wav") if clip else self.respond({}, 404)
+        path = STATIC.get(url.path)
+        if not path or not path.is_file():
+            return self.respond({}, 404)
+        vendor = "/vendor/" in url.path
+        self.respond(path.read_bytes(), 200, MIME[path.suffix], "max-age=86400" if vendor else "no-store")
+
+    def do_POST(self):
+        room, url = self.server, urlsplit(self.path)
+        try:
+            size = int(self.headers.get("Content-Length", -1))
+        except ValueError:
+            size = -1
+        if not self._local() or not 0 <= size <= 24_000_000:
+            self.close_connection = True
+            return self.respond({}, 403)
+        body = self.rfile.read(size)
+        try:
+            if url.path == "/push":
+                return self.push(url, body)
+            if self.headers.get("Origin") != room.origin:
+                return self.respond({}, 403)
+            role = self._key(self.headers.get("X-Room-Key"))
+            name = url.path.removeprefix("/api/")
+            if name == "connect" and role in ("host", "stream"):
+                return self.respond({"url": room.runtime.url, "role": role})
+            if role != "worker" and not (role == "host" and name in HOST_API):
+                return self.respond({"error": "Open the studio from its own window."}, 403)
+            data = json.loads(body or b"{}")
+            action = API.get(name) or HOST_API.get(name)
+            if not action:
+                return self.respond({"error": "Unknown operation."}, 404)
+            self.respond(action(room, data))
+        except SaveConflict as exc:
+            self.respond({"error": str(exc), "conflict": True}, 409)
+        except ValueError as exc:
+            self.respond({"error": str(exc)[:200]}, 400)
+        except (KeyError, TypeError, AttributeError, OSError, RuntimeError) as exc:
+            self.respond({"error": f"The operation failed ({type(exc).__name__}: {str(exc)[:120]})."}, 400)
+
+    def push(self, url, body):
+        """Chat from a local bridge: {"platform":"youtube","messages":[{"user":"...","text":"..."}]}"""
+        origin = self.headers.get("Origin", "")
+        if self._key((parse_qs(url.query).get("view") or [self.headers.get("X-Room-Key", "")])[0]) != "stream" or origin.startswith("http") and origin != self.server.origin:
+            return self.respond({"error": "Use the stream key."}, 403)
+        data = json.loads(body)
+        platform = tidy(data.get("platform", "other"), 12).lower()
+        done = 0
+        for row in list(data.get("messages") or [])[:100]:
+            if isinstance(row, dict):
+                self.server.audience.handle(row.get("user"), row.get("text"), 0, bool(row.get("supporter")), platform)
+                done += 1
+        self.respond({"received": done})
+
+
+def turn(room, data):
+    result = decisions.decide(data)
+    if result.get("reply"):
+        result["reply"] = speech(result["reply"], 650) or "Let’s talk about something else."
+    return result
+
+
+def speak(room, data):
+    room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 300))
+    return {"ok": True}
+
+
+def quit_room(room, data):
+    room.done.set()
+    return {"ok": True}
+
+
+def connect_chat(room, data):
+    if data.get("channel"):
+        room.audience.connect(data["channel"])
+    else:
+        room.audience.disconnect()
+    return room.audience.status()
+
+
+def try_message(room, data):
+    """Lets the host test an audience message without going live."""
+    return {"result": room.audience.handle(data.get("user") or "host-test", data.get("text"), int(data.get("bits") or 0), True, "test")}
+
+
+API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "turn": turn, "speak": speak, "quit": quit_room,
+       "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
+HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(str(d.get("model") or "auto")),
+            "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", inference.status()), room.status())[-1],
+            "chat": connect_chat, "try": try_message}
+
+
+def open_window(url, data):
+    """A clean app window. The profile lives with the save, apart from normal browsing."""
+    if CHROME.is_file():
+        try:
+            return subprocess.Popen([str(CHROME), "--app=" + url, "--user-data-dir=" + str(data / "window"), "--no-first-run", "--disable-sync",
+                              "--window-size=1500,940", "--disable-features=Translate,CalculateNativeWinOcclusion"],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+    webbrowser.open(url)
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Leo & Nia, live in the Egg.")
+    parser.add_argument("--port", type=int, default=18960)
+    parser.add_argument("--data", default=str(ROOT / "data"), help="folder for the save, backups and window profile")
+    parser.add_argument("--model", default="auto", help='"auto", "none", or a tier such as 9B:GPU, 2B:GPU, 2B:CPU')
+    parser.add_argument("--vram", type=float, default=22, help="limit for total GPU memory in GB")
+    parser.add_argument("--ram", type=float, default=40, help="limit for this app's own memory in GB")
+    parser.add_argument("--no-window", action="store_true", help="do not open the studio window")
+    args = parser.parse_args()
+    data = Path(args.data).resolve()
+    session = data / "session.json"
+    try:
+        room = Room(args.port, data, args.vram, args.ram)
+    except OSError:
+        # Already running: show the existing studio instead of starting a second world.
+        try:
+            url = json.loads(session.read_text(encoding="utf-8"))["studio"]
+            print("The Egg is already running. Opening its studio.")
+            open_window(url, data)
+            return 0
+        except (OSError, ValueError, KeyError):
+            print(f"Port {args.port} is in use by another program. Try --port 18961.")
+            return 1
+    session.write_text(json.dumps({"studio": room.studio_url}), encoding="utf-8")
+    threading.Thread(target=room.serve_forever, daemon=True).start()
+    room.runtime.start()
+    room.guard.start()
+    print("Leo & Nia are awake.\n\n  Studio (for you)      opens in its own window\n  Stream view (for OBS) " + room.live_url +
+          f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory. Everything stays on this PC.\n  You can close the studio while the show runs. Start again to reopen it.\n  Press Ctrl+C here to save and stop.\n", flush=True)
+    window = None if args.no_window else open_window(room.studio_url, data)
+
+    def load_model():
+        try:
+            print(room.start_model(args.model)["detail"], flush=True)
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(exc, flush=True)
+    if args.model != "none":
+        threading.Thread(target=load_model, daemon=True).start()
+    else:
+        room.auto_model = "none"
+    try:
+        while not room.done.wait(.5):
+            pass
+    except KeyboardInterrupt:
+        print("\nSaving…", flush=True)
+        room.runtime.push("quit")
+        room.done.wait(12)
+    finally:
+        room.shutdown()
+        room.close_all()
+        if window and window.poll() is None:  # Only the window opened above.
+            try:
+                window.wait(2.5)
+            except subprocess.TimeoutExpired:
+                window.terminate()
+        session.unlink(missing_ok=True)
+    print("Saved. Goodnight.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

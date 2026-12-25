@@ -1,0 +1,112 @@
+// The page OBS shows. Options in the address:
+//   ui=full|minimal|none   fps=60   quality=high|medium|low   sound=1|0
+//   voice, piano, effects, music = 0 to 1          cam=auto|wide|Leo|Nia
+import {connect} from './remote.js'
+import {createScene} from './scene.js'
+import {createDirector} from './director.js'
+import {createSound} from './sound.js'
+import {Vector3} from './vendor/three.module.min.js'
+
+const $=id=>document.getElementById(id),q=new URLSearchParams(location.search)
+const amount=(k,d)=>{const v=parseFloat(q.get(k));return Number.isFinite(v)?Math.max(0,Math.min(1,v)):d}
+const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||60))
+const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
+let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
+const scene=createScene($('world'),()=>{},false,null,{tags:false,ratio:tiers[tier][0],pixels:tiers[tier][1]})
+scene.setQuality(...tiers[tier])
+const director=createDirector()
+const sound=createSound(q.get('view')||'',{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
+const muted=q.get('sound')==='0'
+if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
+document.body.className=ui==='minimal'?'minimal':''
+
+const text=(node,value)=>{if(node.textContent!==value)node.textContent=value}
+const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n}
+const sky={clear:'clear',rain:'rain',snow:'snow',fireflies:'fireflies',aurora:'aurora'}
+const hints=[['!draw a fox','they draw it on the board'],['!build a castle','it stays in the valley'],['!play something calm','a new piano piece'],['!ask anything','they answer out loud'],
+  ['!weather snow','change the sky'],['!plant tulips','grow something'],['!dance','no explanation needed'],['!game','tic-tac-toe match']]
+// A short feeling fills the second line when an activity has no title.
+const feeling=m=>m.energy<28?'Getting sleepy':m.create<35?'Itching to make something':m.social<35?'In the mood for company':m.fun<35?'Looking for some fun':m.fun>75?'In a great mood':'Feeling good'
+const plates={}
+function plate(n){
+  const root=el('div',null,'plate'),head=el('header'),name=el('b',n),label=el('span'),title=el('p'),bar=el('i'),fill=el('u')
+  root.style.setProperty('--who','var(--'+n+')');head.append(name,label);bar.append(fill);root.append(head,title,bar);$('cast').append(root)
+  return {label,title,bar,fill}
+}
+const alerts=[];let alertUntil=0,seen=null
+function showAlert(now){
+  if(now<alertUntil)return
+  if(!alerts.length){$('alert').classList.remove('on');return}
+  const [big,small]=alerts.shift();$('alert').replaceChildren(el('b',big),document.createTextNode(small));$('alert').classList.add('on');alertUntil=now+5600
+}
+function slow(s){
+  text($('title'),s.show.title)
+  const h=Math.floor(s.sky.hour),m=Math.floor(s.sky.hour%1*60)
+  text($('when'),String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+', '+(sky[s.sky.weather]||s.sky.weather)+(s.paused?', paused':''))
+  text($('mind'),s.engine.ready?s.engine.label:'Autopilot')
+  const g=s.show.goal
+  $('goal').hidden=!g?.label;text($('goalName'),g.label);text($('goalCount'),g.now+' / '+g.target);$('goalBar').style.width=Math.min(100,100*g.now/g.target)+'%'
+  for(const [n,m] of Object.entries(s.minds)){
+    const p=plates[n]??=plate(n),d=m.doing,building=d?.kind==='build'&&s.plot
+    text(p.label,m.thinking&&!d?'Thinking':m.label)
+    text(p.title,(building?s.plot.name:d?.title||'')+(d?.ask?(d.title||building?' ':'')+'for '+d.ask:'')||feeling(m.mood))
+    const share=building?s.plot.done/s.plot.cells.length:d?.progress
+    p.bar.style.visibility=Number.isFinite(share)?'visible':'hidden';p.fill.style.width=100*Math.min(1,share||0)+'%'
+  }
+  $('next').hidden=!s.requests.length||!!s.poll
+  if(s.requests.length)$('nextList').replaceChildren(...s.requests.slice(0,4).map(r=>{const li=el('li');li.append(el('span',r.idea||r.label),el('small',r.label+(r.user?' for '+r.user:'')));return li}))
+  $('fans').hidden=!s.credits.length||!!s.poll;text($('fanList'),s.credits.slice(0,6).map(c=>c[0]).join(', '))
+  $('poll').hidden=!s.poll
+  if(s.poll){
+    const total=Math.max(1,s.poll.options.reduce((t,o)=>t+o.votes,0))
+    text($('pollTime'),s.poll.done?'Closed':Math.max(0,Math.ceil(s.poll.ends-s.time))+' s')
+    $('pollList').replaceChildren(...s.poll.options.map((o,i)=>{const li=el('li');const u=el('u');u.style.width=100*o.votes/total+'%';li.append(u,el('kbd',String(i+1)),el('span',o.label),el('em',String(o.votes)));if(s.poll.done&&s.poll.winner===o.label)li.className='won';return li}))
+  }
+  const newest=s.events.at(-1)?.id||0
+  if(seen!==null)for(const e of s.events)if(e.id>seen){
+    if(e.kind==='thanks'){const [who,what]=e.text.split(' · ');alerts.push(['Thank you, '+who+'!',what||''])}
+    if(e.kind==='world')alerts.push(['New in the valley',e.text.replace(' now stands in the valley','')+(e.ask?' for '+e.ask:'')])
+  }
+  seen=newest
+}
+function caption(s){
+  const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption')
+  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,c.text);box.style.setProperty('--who','var(--'+c.who+')')}
+  box.classList.toggle('on',on)
+}
+let hint=0
+setInterval(()=>{const [a,b]=hints[hint++%hints.length];$('hint').style.opacity=0;setTimeout(()=>{text($('hint').firstElementChild,a);text($('hint').lastElementChild,b);$('hint').style.opacity=1},400)},9000)
+text($('hint').firstElementChild,hints[0][0]);text($('hint').lastElementChild,hints[0][1]);hint=1
+
+const room=connect(q.get('view')||'',{
+  ready(c){$('ui').hidden=ui==='none';slow(c.s)},
+  change(kind){if(kind!=='host')slow(room.s)},
+  state(v){
+    $('wait').className=v==='live'?'off':room?.s.people?'soft':''
+    text($('waitText'),v==='denied'?'Copy the stream link again from the studio.':v==='live'?'':'Back in a moment…')
+  },
+  closed(){$('wait').className='';text($('waitText'),'The Egg is sleeping. See you soon.')}
+})
+let last=performance.now(),slowFrames=0,frames=0,since=last
+function frame(now){
+  requestAnimationFrame(frame)
+  if(now-last<1000/fps-3)return
+  const dt=Math.min(.1,(now-last)/1000);last=now
+  const s=room.view()
+  if(!s.people)return
+  const view=cam==='auto'?director.update(s,dt,scene.setShot,Vector3):cam==='wide'?'Orbit':cam
+  scene.render(s,view,dt)
+  if(ui!=='none')caption(s)
+  if(!muted)sound.update(s)
+  showAlert(now)
+  // A steady picture matters more than resolution. Step down once if needed.
+  frames++
+  if(now-since>8000){
+    const rate=frames*1000/(now-since);frames=0;since=now
+    slowFrames=rate<fps*.72&&!document.hidden?slowFrames+1:0
+    if(slowFrames>=3&&tier!=='low'){tier=tier==='high'?'medium':'low';scene.setQuality(...tiers[tier]);slowFrames=0}
+    window.rate=Math.round(rate)
+  }
+}
+requestAnimationFrame(frame)
+window.egg={room,scene,director,sound}

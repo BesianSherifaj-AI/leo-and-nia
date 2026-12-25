@@ -1,0 +1,59 @@
+/* Stream overlay. One unit is a pixel on a 1920 wide canvas, so OBS can use any size. */
+:root{--u:calc(100vw/1920);--paper:#fbf5e6;--ink:#24323d;--soft:#6d767b;--line:#e4d9bf;--Leo:#198574;--Nia:#d94c2d;--sun:#f0b62e}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#cfe3ea;color:var(--ink);font:500 calc(20*var(--u))/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+#world{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+[hidden]{display:none!important}
+#ui{position:fixed;inset:calc(40*var(--u)) calc(44*var(--u))}
+#ui>*{position:absolute}
+h2{font:700 calc(18*var(--u))/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;display:flex;justify-content:space-between;margin-bottom:calc(9*var(--u))}
+#place{left:0;top:0;display:flex;align-items:center;background:var(--ink);color:var(--paper);border-radius:calc(26*var(--u));padding:calc(9*var(--u)) calc(22*var(--u));gap:calc(16*var(--u))}
+#place strong{font:700 calc(24*var(--u))/1.3 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.01em}
+#place span{font-size:calc(18*var(--u));color:#c9d2d2;font-variant-numeric:tabular-nums}
+#side{right:0;top:0;width:calc(356*var(--u));display:grid;gap:calc(12*var(--u))}
+#side section{background:var(--paper);border-radius:calc(14*var(--u));padding:calc(15*var(--u)) calc(18*var(--u))}
+#goal div{display:flex;justify-content:space-between;gap:calc(12*var(--u));font-weight:650;font-size:calc(19*var(--u))}
+#goal b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#goal i,.plate i{display:block;height:calc(8*var(--u));border-radius:calc(8*var(--u));background:var(--line);margin-top:calc(9*var(--u));overflow:hidden}
+#goal u,.plate u{display:block;height:100%;width:0;border-radius:inherit;background:var(--sun);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+ol,ul{list-style:none;padding:0;display:grid;gap:calc(8*var(--u))}
+#pollList li{position:relative;display:flex;gap:calc(10*var(--u));padding:calc(7*var(--u)) calc(12*var(--u));border-radius:calc(9*var(--u));background:var(--line);overflow:hidden;font-weight:600}
+#pollList li>*{position:relative}
+#pollList li u{position:absolute;inset:0 auto 0 0;width:0;background:#f6cf73;transition:width .5s}
+#pollList li.won{outline:calc(3*var(--u)) solid var(--ink)}
+#pollList kbd{font:inherit;font-weight:800}
+#pollList em{margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
+#nextList li{display:grid;line-height:1.25;font-weight:600;overflow:hidden}
+#nextList li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nextList small,#fanList{font-size:calc(17*var(--u));font-weight:500;color:var(--soft)}
+#fanList{color:var(--ink)}
+footer{left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end}
+#cast{display:flex;gap:calc(12*var(--u))}
+.plate{width:calc(372*var(--u));background:var(--paper);border-radius:calc(14*var(--u));padding:calc(12*var(--u)) calc(18*var(--u)) calc(15*var(--u));border-bottom:calc(6*var(--u)) solid var(--who)}
+.plate header{display:flex;align-items:baseline;gap:calc(10*var(--u))}
+.plate header b{font:750 calc(25*var(--u))/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;color:var(--who)}
+.plate header span{color:var(--soft);font-size:calc(18*var(--u))}
+.plate p{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.35em}
+.plate u{background:var(--who)}
+#hint{background:var(--ink);color:var(--paper);border-radius:calc(26*var(--u));padding:calc(10*var(--u)) calc(22*var(--u));transition:opacity .4s}
+#hint code{font:700 calc(21*var(--u))/1.3 "Cascadia Mono",Consolas,monospace;color:#ffd774;margin-right:calc(12*var(--u))}
+#caption{left:50%;bottom:calc(142*var(--u));transform:translate(-50%,calc(16*var(--u)));opacity:0;transition:opacity .22s,transform .3s cubic-bezier(.2,.9,.3,1);max-width:calc(1120*var(--u));width:max-content;background:var(--paper);border-radius:calc(20*var(--u));padding:calc(14*var(--u)) calc(30*var(--u)) calc(17*var(--u));text-align:center}
+#caption.on{opacity:1;transform:translate(-50%,0)}
+#caption b{color:var(--who);font-size:calc(19*var(--u));font-weight:750}
+#caption p{font:500 calc(34*var(--u))/1.28 "Sitka Text",Georgia,serif;text-wrap:balance}
+#alert{left:50%;top:0;transform:translate(-50%,-160%);visibility:hidden;transition:transform .5s cubic-bezier(.2,1,.3,1),visibility 0s .5s;background:var(--sun);color:var(--ink);border-radius:calc(16*var(--u));padding:calc(13*var(--u)) calc(30*var(--u));text-align:center;font-size:calc(21*var(--u));font-weight:600;max-width:calc(820*var(--u))}
+#alert.on{transform:translate(-50%,0);visibility:visible;transition-delay:0s}
+#alert b{display:block;font:750 calc(31*var(--u))/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif}
+#wait{position:fixed;inset:0;display:grid;place-items:center;background:var(--ink);color:var(--paper);transition:opacity .6s}
+#wait.off{opacity:0;pointer-events:none}
+#wait.soft{background:none;place-items:end center;padding-bottom:calc(40*var(--u))}
+#wait p{font:600 calc(30*var(--u))/1.4 "Segoe UI Variable Display","Segoe UI",sans-serif}
+#wait.soft p{background:var(--ink);padding:calc(8*var(--u)) calc(24*var(--u));border-radius:calc(30*var(--u));font-size:calc(21*var(--u))}
+.minimal #side,.minimal #hint,.minimal #place{display:none}
+/* A tall canvas for phones and vertical streams. */
+@media (max-aspect-ratio:1/1){
+  :root{--u:calc(100vw/1000)}
+  #side{top:calc(84*var(--u))}#fans,#hint{display:none}
+  .plate{width:calc(444*var(--u))}#caption{width:calc(900*var(--u))}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

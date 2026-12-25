@@ -1,0 +1,202 @@
+"""One hidden simulation worker, any number of windows.
+
+Host windows may control the room. Stream windows only receive the public feed, which
+never contains private chats, guidance, settings or held requests."""
+import json
+import os
+from pathlib import Path
+import queue
+import secrets
+import threading
+
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.server import serve
+
+CHROME = next((p for p in (Path(os.environ.get(k, "")) / "Google/Chrome/Application/chrome.exe"
+                           for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")) if p.is_file()),
+              Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"))
+
+
+class Window:
+    """A viewer with its own outbox, so one slow window cannot stall the others."""
+
+    def __init__(self, conn, host):
+        self.conn, self.host = conn, host
+        self.box = queue.Queue(maxsize=400)
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def put(self, packet):
+        try:
+            self.box.put_nowait(packet)
+        except queue.Full:
+            # Deltas cannot be skipped safely. The page reconnects and receives a full state.
+            threading.Thread(target=self.conn.close, args=(4008, "Too slow"), daemon=True).start()
+
+    def _pump(self):
+        try:
+            while True:
+                packet = self.box.get()
+                if packet is None:
+                    return
+                self.conn.send(packet)
+        except (ConnectionClosed, OSError):
+            pass
+
+
+class Runtime:
+    def __init__(self, room):
+        self.room = room
+        self.worker_key = secrets.token_urlsafe(32)
+        self.lock = threading.RLock()
+        self.closed = threading.Event()
+        self.worker = self.thread = None
+        self.windows = set()
+        self.pending = []
+        self.restarts = 0
+        self.ws = serve(self.handle, "127.0.0.1", 0, origins=[room.origin], compression=None,
+                        max_size=24_000_000, close_timeout=1)
+        self.url = "ws://127.0.0.1:" + str(self.ws.socket.getsockname()[1])
+        threading.Thread(target=self.ws.serve_forever, daemon=True).start()
+
+    def start(self):
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.closed.set()
+        self.ws.shutdown()
+        with self.lock:
+            sockets = [self.worker, *(w.conn for w in self.windows)]
+        for sock in filter(None, sockets):
+            try:
+                sock.close()
+            except Exception:
+                pass
+        if self.thread:
+            self.thread.join(8)
+
+    def push(self, kind, *data):
+        """Send an instruction from the local server to the worker."""
+        packet = json.dumps([kind, *data])
+        with self.lock:
+            worker = self.worker
+            if not worker:
+                self.pending = (self.pending + [packet])[-60:]
+                return
+        try:
+            worker.send(packet)
+        except ConnectionClosed:
+            pass
+
+    def counts(self):
+        with self.lock:
+            return {"host": sum(w.host for w in self.windows), "stream": sum(not w.host for w in self.windows)}
+
+    def handle(self, conn):
+        # Keys travel in the first message, never in a socket address.
+        try:
+            key = conn.recv(timeout=5)
+            if not isinstance(key, str):
+                return
+            raw = key.encode()
+            if secrets.compare_digest(raw, self.worker_key.encode()):
+                self.engine(conn)
+            elif secrets.compare_digest(raw, self.room.host_key.encode()):
+                self.window(conn, True)
+            elif secrets.compare_digest(raw, self.room.stream_key.encode()):
+                self.window(conn, False)
+            else:
+                conn.close(4003, "Invalid key")
+        except (ConnectionClosed, TimeoutError, OSError):
+            pass
+
+    def engine(self, conn):
+        with self.lock:
+            if self.worker or self.closed.is_set():
+                return
+            self.worker = conn
+            waiting, self.pending = self.pending, []
+            watching = bool(self.windows)
+        for packet in waiting + (['["attach"]'] if watching else []):
+            conn.send(packet)
+        try:
+            for packet in conn:
+                # The first character says who may see it: A everyone, H hosts only.
+                audience, body = packet[:1], packet[1:]
+                with self.lock:
+                    targets = [w for w in self.windows if audience == "A" or w.host]
+                for window in targets:
+                    window.put(body)
+        finally:
+            with self.lock:
+                self.worker = None
+
+    def window(self, conn, host):
+        me = Window(conn, host)
+        with self.lock:
+            if self.closed.is_set() or len(self.windows) > 12:
+                return
+            self.windows.add(me)
+            worker = self.worker
+        try:
+            if worker:
+                worker.send('["attach"]')
+            for packet in conn:
+                if not host:
+                    continue  # A stream page cannot control anything.
+                if not isinstance(packet, str) or len(packet) > 12000:
+                    conn.close(4002, "Invalid input")
+                    return
+                with self.lock:
+                    worker = self.worker
+                if worker:
+                    worker.send(packet)
+        finally:
+            me.box.put(None) if not me.box.full() else None
+            with self.lock:
+                self.windows.discard(me)
+                worker, empty = self.worker, not self.windows
+            if worker and empty:
+                try:
+                    worker.send('["detach"]')
+                except ConnectionClosed:
+                    pass
+
+    def run(self):
+        """Keep the worker alive for a long show. Restarts continue from the last save."""
+        from playwright.sync_api import sync_playwright
+        while not self.closed.is_set():
+            try:
+                if not CHROME.is_file():
+                    raise FileNotFoundError("Google Chrome is not installed")
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(executable_path=str(CHROME), headless=True, args=[
+                        "--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps",
+                        "--disable-component-update", "--no-proxy-server", "--disable-features=OptimizationHints",
+                        "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--use-angle=d3d11",
+                        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
+                    try:
+                        context = browser.new_context(service_workers="block", viewport={"width": 512, "height": 360})
+                        context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(self.room.origin + "/") else r.abort())
+                        page = context.new_page()
+                        page.on("pageerror", lambda e: print("Worker:", str(e)[:300], flush=True))
+                        page.goto(self.room.origin + "/worker.html", timeout=20000)
+                        page.evaluate("args=>window.boot(...args)", [self.worker_key, self.url])
+                        began = 0
+                        while not self.closed.wait(.5):
+                            if not page.evaluate("window.healthy()"):
+                                raise RuntimeError("worker stopped")
+                            began += 1
+                            if began == 600:
+                                self.restarts = 0
+                    finally:
+                        browser.close()
+            except Exception as exc:
+                if self.closed.is_set():
+                    return
+                self.restarts += 1
+                print(f"The simulation worker stopped ({type(exc).__name__}: {str(exc)[:160]}). "
+                      + ("Restarting from the last save." if self.restarts < 6 else "Giving up after repeated failures."), flush=True)
+                if self.restarts >= 6:
+                    return
+                self.closed.wait(min(20, 2 ** self.restarts))

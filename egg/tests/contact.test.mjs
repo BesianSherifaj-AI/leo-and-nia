@@ -1,0 +1,182 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,tick,enqueue,halt,move,owner} from '../web/engine.js'
+
+const advance=(s,t)=>{for(let i=0;i<Math.round(t*60);i++)tick(s,1/60)}
+const run=(s,n,a,t=14)=>{enqueue(s,n,a);advance(s,t)}
+const gap=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
+const collect=[{op:'approach',target:'apple'},{op:'take',target:'apple'}]
+function flight(s,id,x,y,z,vx,vy,vz){
+  return Object.assign(s.items[id],{x,y,z,vx,vy,vz})
+}
+
+for(const n of ['Leo','Nia']){
+  const peer=n==='Leo'?'Nia':'Leo'
+  test(n+' lifts and passes the apple continuously with no teleport or duplicate ownership',()=>{
+    let s=createWorld()
+    // Start with the apple on the floor, so the pickup needs a full crouch.
+    Object.assign(s.items.apple,{x:.6,y:.11,z:1.6})
+    let prev={...s.items.apple},lowGrip=false,transferred=false,restored=false
+    enqueue(s,n,[...collect,{op:'approach',target:peer},{op:'give',target:peer}])
+    let accepted=false
+    for(let i=0;i<1500;i++){
+      tick(s,1/60)
+      const p=s.people[n],q=s.people[peer],b=s.items.apple
+      const who=owner(s,'apple')
+      if(who)assert.ok(gap(b,s.people[who].hand)<1e-6)
+      if(who===n&&b.y<.14)lowGrip=true
+      assert.ok(gap(prev,b)<.085,'item discontinuity at time '+s.time)
+      assert.ok(!p.held||!q.held)
+      if(!accepted&&p.offer===peer){
+        accepted=true
+        assert.ok(Math.abs(gap(p.hand,{...q,y:1.12})-gap(p.hand,{...p,y:1.12}))<.001)
+        enqueue(s,peer,[{op:'accept',target:n}])
+      }
+      if(who===peer&&!transferred){
+        transferred=true
+        assert.ok(gap(p.hand,q.hand)<.015)
+      }
+      if(q.action?.lift&&!restored){
+        s=JSON.parse(JSON.stringify(s));restored=true
+      }
+      prev={...b}
+    }
+    assert.ok(lowGrip&&transferred&&restored)
+    assert.equal(s.people[peer].held,'apple')
+    assert.equal(s.skills[peer].accept.ok,1)
+    assert.equal(s.people[n].offer,null)
+  })
+  test(n+' withdrawal during reach cancels transfer and keeps original grip',()=>{
+    const s=createWorld()
+    run(s,n,[...collect,{op:'approach',target:peer},{op:'give',target:peer}])
+    run(s,peer,[{op:'accept',target:n}],.3)
+    halt(s,n);advance(s,1)
+    assert.equal(owner(s,'apple'),n)
+    assert.equal(s.people[peer].held,null)
+    assert.equal(s.skills[peer].accept.fail,1)
+  })
+  for(const [target,top] of [['bench',.5],['tray',.72]]){
+    test(n+' places on a clear section of the '+target+' inside arm reach',()=>{
+      const s=createWorld(),p=s.people[n],b=s.items.apple
+      run(s,n,[...collect,{op:'approach',target},{op:'place',target}])
+      assert.equal(s.skills[n].place?.ok,1)
+      assert.equal(owner(s,'apple'),null)
+      assert.ok(Math.abs(b.y-top-.11)<.001)
+      assert.ok(Math.hypot(b.x-p.x,b.z-p.z)<.91)
+      for(const id of ['pen','eraser','spray'])assert.ok(gap(b,s.items[id])>.19)
+      const held={...b}
+      advance(s,2)
+      assert.deepEqual(b,held)
+    })
+  }
+}
+
+test('a fast loose ball rebounds from the board and the bench side instead of passing through',()=>{
+  const s=createWorld()
+  const ball=flight(s,'ball',.75,1.4,-3.9,0,0,-9)
+  tick(s,.05)
+  assert.ok(ball.z>=-4.09&&ball.vz>0)
+  flight(s,'ball',-3,.16,-.7,0,0,-9)
+  tick(s,.05)
+  assert.ok(ball.z>=-.965&&ball.vz>0&&ball.y===.16)
+})
+
+test('a fast ball transfers lateral momentum to a lighter loose apple',()=>{
+  const s=createWorld()
+  const a=flight(s,'apple',0,.11,-1.2,0,0,0)
+  const ball=flight(s,'ball',-.45,.16,-1.2,9,0,0)
+  tick(s,.045)
+  assert.ok(a.vx>1&&a.x>0)
+  assert.ok(ball.vx<8&&ball.x+.269<=a.x)
+  assert.ok(s.minds.Leo.heard.some(x=>x.what.includes('hit')))
+})
+
+test('a loose apple comes to rest on a cube without penetrating it',()=>{
+  const s=createWorld(),c=s.items.cube
+  const a=flight(s,'apple',c.x,1.45,c.z,0,0,0)
+  advance(s,3)
+  assert.ok(Math.abs(a.y-.63)<.001&&Math.abs(c.y-.26)<.001)
+  assert.equal(a.vy,0)
+})
+
+test('a ball impacts a resident and the collision is felt and heard',()=>{
+  const s=createWorld(),p=s.people.Nia
+  const ball=flight(s,'ball',p.x,1,p.z-1,0,0,9)
+  tick(s,.15)
+  assert.ok(ball.vz<0&&ball.z<p.z)
+  assert.equal(p.touch,'ball contact')
+  assert.ok(s.minds.Leo.heard.some(x=>x.what==='ball impact'))
+})
+
+test('the shell preserves tangential velocity and the path stops a rolling ball',()=>{
+  const s=createWorld()
+  const b=flight(s,'ball',6.72,1,0,8,0,2)
+  tick(s,.02)
+  assert.ok(b.vx<0&&b.vz>0)
+  flight(s,'ball',0,.16,8.8,0,0,7)
+  tick(s,.2)
+  assert.ok(b.z<=9.1&&b.vz<0)
+})
+
+test('a long step cannot tunnel through a person or the bench',()=>{
+  const s=createWorld(),p=s.people.You
+  Object.assign(p,{x:1.35,z:1.5})
+  assert.equal(move(s,'You',0,-2),false)
+  assert.match(p.touch,/Nia/)
+  Object.assign(p,{x:-3,z:0})
+  assert.equal(move(s,'You',0,-3),false)
+  assert.match(p.touch,/bench/)
+})
+
+test('a jump onto the bench lands on the seat, then stepping off resumes gravity',()=>{
+  const s=createWorld(),p=s.people.You
+  Object.assign(p,{x:-3,z:-.8})
+  run(s,'You',[{op:'jump'}],.37)
+  assert.ok(move(s,'You',0,-.6))
+  advance(s,1)
+  assert.equal(p.y,.5)
+  assert.ok(move(s,'You',0,.8))
+  advance(s,1)
+  assert.equal(p.y,0)
+})
+
+test('a 192-point path reaches the motor queue without losing its endpoint',()=>{
+  const s=createWorld(),points=Array.from({length:192},(_,i)=>[.1+i/240,.45])
+  enqueue(s,'Leo',Array.from({length:24},()=>({op:'draw',target:'board',points})))
+  assert.equal(s.people.Leo.queue.length,24)
+  assert.deepEqual(s.people.Leo.queue[23].points,points)
+})
+for(const n of ['Leo','Nia']){
+  test(n+' lifts the tip between strokes and hits each measured endpoint without jumping',()=>{
+    const s=createWorld(),p=s.people[n],pen=s.items.pen
+    run(s,n,[{op:'look',target:'tray'},{op:'approach',target:'pen'},{op:'take',target:'pen'},{op:'approach',target:'board'}])
+    assert.equal(owner(s,'pen'),n)
+    const paths=[[[.15,.9],[.2,.51],[.32,.3]],[[.72,.87],[.815,.65],[.83,.4]]]
+    enqueue(s,n,paths.map(points=>({op:'draw',target:'board',points})))
+    let prev={...pen},retracted=false
+    for(let i=0;i<850;i++){
+      const count=s.lines.length
+      tick(s,1/60)
+      assert.ok(gap(prev,pen)<.09,'pen jumped at '+s.time)
+      prev={...pen}
+      if(s.skills[n].draw?.ok===1&&pen.z> -3.85)retracted=true
+      if(count===s.lines.length)continue
+      const [u,v,x,y]=s.lines.at(-1)
+      assert.ok(Math.hypot(4*(u-x),2*(v-y))<.08)
+      assert.ok(gap({x:4*(x-.5),y:2.65-y*2,z:-4.1},pen)<.001)
+    }
+    assert.equal(s.skills[n].draw.ok,2)
+    assert.ok(retracted)
+    for(const [u,v] of paths.flat())assert.ok(s.lines.some(([, ,x,y])=>Math.hypot((u-x)*4,(v-y)*2)<.001))
+  })
+}
+
+test('throw winds up with the item attached and releases from the hand',()=>{
+  const s=createWorld(),p=s.people.Leo,b=s.items.apple
+  run(s,'Leo',collect)
+  run(s,'Leo',[{op:'throw',amount:5}],.25)
+  assert.ok(p.held==='apple'&&gap(p.hand,b)<.001&&b.y>1.4)
+  for(let i=0;i<22&&p.held;i++)tick(s,1/60)
+  assert.equal(owner(s,'apple'),null)
+  assert.ok(gap(p.hand,b)<.12&&b.vy>2&&Math.hypot(b.vx,b.vz)>4.9)
+})

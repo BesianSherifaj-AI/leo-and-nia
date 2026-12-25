@@ -1,0 +1,140 @@
+// An automatic camera operator for the stream. It looks for whoever is worth
+// watching, holds a shot long enough to enjoy it and never touches the simulation.
+import {solids,lots,gallerySlots} from './places.js'
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=(a,b)=>a+Math.random()*(b-a)
+const RIM=5.95
+const wides=[
+  {pos:[.2,3.15,5.7],target:[0,1.05,-2.2],fov:56},{pos:[5.1,3.0,-2.9],target:[-1.9,.8,1.5],fov:56},
+  {pos:[-4.6,3.05,-3.5],target:[1.5,.75,1.9],fov:56},{pos:[3.0,3.3,4.9],target:[-1.5,.8,-.6],fov:54}
+]
+// Hand-placed views for fixed stations.
+const placed={
+  build:[{pos:[.1,2.3,4.9],target:[-2.95,.9,3.0],fov:44},{pos:[-.75,1.75,.95],target:[-3.1,.95,3.1],fov:46},{pos:[-5.3,2.5,1.1],target:[-3.0,.8,3.2],fov:50}],
+  music:[{pos:[-2.9,1.75,2.9],target:[-4.95,1.02,.7],fov:40},{pos:[-3.3,1.55,-1.0],target:[-5.0,1.1,.85],fov:40}],
+  garden:[{pos:[2.6,1.7,1.2],target:[4.5,.85,3.05],fov:46},{pos:[5.6,1.75,1.5],target:[4.0,.8,3.2],fov:46}],
+  hoops:[{pos:[1.0,1.9,.4],target:[4.0,1.75,-2.5],fov:48},{pos:[4.7,2.9,.6],target:[3.8,1.5,-2.6],fov:52}],
+  game:[{pos:[.9,2.05,.65],target:[.9,.95,3.1],fov:44},{pos:[.9,2.75,1.75],target:[.9,.72,3.12],fov:46}],
+  stargaze:[{pos:[3.2,1.7,.9],target:[5.2,1.15,-.8],fov:40}],weather:[{pos:[3.2,1.7,.9],target:[5.2,1.25,-.8],fov:44}],
+  lights:[{pos:[-2.6,1.8,-.9],target:[-4.8,1.25,-2.7],fov:44}],
+  nap:[{pos:[-1.5,1.5,.7],target:[-3.0,.85,-1.5],fov:38}],write:[{pos:[-1.4,1.55,.5],target:[-3.0,.95,-1.5],fov:36}]
+}
+const interest={draw:5,build:5,music:5,dance:5,game:4.5,hoops:4.5,garden:3.5,talk:4.5,highfive:4,stargaze:2.5,gallery:3,write:2.5,snack:2.5,nap:1.6,lights:3,weather:3,emote:3,stretch:1.5,wander:1}
+
+// A three-quarter view of one or two people that stays inside the room.
+function around(people,close){
+  const mid={x:0,z:0};for(const p of people){mid.x+=p.x/people.length;mid.z+=p.z/people.length}
+  const spread=people.length>1?Math.hypot(people[0].x-people[1].x,people[0].z-people[1].z):0
+  const face=people.length>1?Math.atan2(people[1].x-people[0].x,people[0].z-people[1].z)+Math.PI/2:people[0].yaw
+  const want=clamp((close?2.15:3.1)+spread*.75,2,4.6)
+  let best=null
+  for(const turn of [.6,-.6,.95,-.95,.3,-.3,1.5,-1.5,2.4,-2.4])for(const flip of people.length>1?[0,Math.PI]:[0]){
+    const a=face+turn+flip;let x=mid.x+Math.sin(a)*want,z=mid.z-Math.cos(a)*want
+    const r=Math.hypot(x,z);if(r>RIM){x*=RIM/r;z*=RIM/r}
+    const reach=Math.hypot(x-mid.x,z-mid.z)
+    let score=-Math.abs(turn)*.55-Math.abs(reach-want)*1.4+Math.random()*.5
+    if(reach<1.5)score-=4
+    for(const t of Object.values(solids))if(Math.abs(x-t.x)<t.rx+.3&&Math.abs(z-t.z)<t.rz+.3)score-=2.5
+    if(!best||score>best.score)best={score,pos:[x,rnd(1.45,1.95),z]}
+  }
+  const low=people.some(p=>p.seated)?.92:1.18
+  return {pos:best.pos,target:[mid.x,low,mid.z],fov:close?34:42}
+}
+
+// How much people get in the way of a planned picture.
+function blocked(s,pos,target,subject){
+  let cost=0
+  const dx=target[0]-pos[0],dz=target[2]-pos[2],l=Math.hypot(dx,dz)||1
+  for(const [n,p] of Object.entries(s.people)){
+    if(p.away)continue
+    const along=((p.x-pos[0])*dx+(p.z-pos[2])*dz)/l,off=Math.abs((p.x-pos[0])*dz-(p.z-pos[2])*dx)/l
+    if(along<-.3||along>l+1)continue
+    if(along<1.45&&off<.95)cost+=n===subject?2:3
+    else if(n!==subject&&along<l-.7&&off<.42)cost+=1
+  }
+  return cost
+}
+export function createDirector(){
+  let shot=null,since=0,length=0,seen=null,lastSubject='',lastWide=-99,lastValley=0,lastKey='',clock=0,urgent=null
+  const cut=(next,seconds,key)=>{shot={drift:rnd(-1,1)>0?1:-1,kind:'Live',...next};since=clock;length=seconds;lastKey=key}
+  function reveal(lot,ring){
+    const t=lots[lot],d=Math.hypot(t.x,t.z),u={x:t.x/d,z:t.z/d},side={x:-u.z,z:u.x},s=Math.random()<.5?1:-1
+    // Nearby work is seen from the hills with the Egg behind it.
+    const out=ring<2?d+14.5:d-15,wide=ring<2?6.5:7
+    return {pos:[u.x*out+side.x*wide*s,ring<2?6.6:8.4,u.z*out+side.z*wide*s],target:[t.x-u.x*(ring<2?2.5:-2),3.1,t.z-u.z*(ring<2?2.5:-2)],fov:40,kind:'Valley',orbit:t}
+  }
+  function choose(s){
+    const names=Object.keys(s.minds||{}),kind=n=>s.minds[n].doing?.kind
+    if(urgent){const u=urgent;urgent=null;return cut(u.shot,u.seconds,u.key)}
+    if(clock-lastWide>50){lastWide=clock;return cut({...wides[Math.floor(Math.random()*wides.length)],wide:true},9,'wide')}
+    if(clock-lastValley>210&&s.world?.length>1){lastValley=clock;const a=Math.random()*Math.PI*2;return cut({pos:[Math.sin(a)*34,12,Math.cos(a)*34],target:[0,1.5,0],fov:50,kind:'Valley',orbit:{x:0,z:0}},12,'valley')}
+    // Both together when they share something.
+    const together=names.length>1&&s.minds[names[0]].doing&&kind(names[0])===kind(names[1])
+    const list=names.map(n=>{
+      const k=kind(n),speaking=s.caption?.who===n&&s.time<s.caption.until
+      return {n,w:(interest[k]||1)*(n===lastSubject?.55:1)*(s.minds[n].doing?.ask?1.5:1)*(speaking?1.7:1)*rnd(.75,1.3)}
+    }).sort((a,b)=>b.w-a.w)
+    const {n}=list[0],k=kind(n),p=s.people[n];lastSubject=n
+    if(k==='draw'&&p.z<-2.9&&Math.abs(p.x)<2.6){
+      const q=Math.random()
+      if(q<.45)return cut({pos:[clamp(p.x*.4+(p.x>0?-1.35:1.35),-2,2),1.75,-1.75],target:[p.x*.45,1.42,-4.5],fov:42},11,k)
+      if(q<.7)return cut({pos:[0,1.55,-1.05],target:[0,1.42,-4.6],fov:44},10,k)
+      if(q<.85)return cut({eyes:n},7,'eyes')
+    }
+    const set=placed[k],near=set&&Math.hypot(p.x-set[0].target[0],p.z-set[0].target[2])<2.6
+    if(near){
+      const best=set.map(v=>({v,c:blocked(s,v.pos,v.target,n)+Math.random()*.9})).sort((a,b)=>a.c-b.c)[0]
+      if(best.c<2)return cut({...best.v,subject:n},rnd(8,13),k)
+    }
+    if(together&&['talk','dance','highfive','game'].includes(k))return cut({...around(names.map(m=>s.people[m]),false),follow:names},rnd(8,12),k)
+    if(Math.random()<.07&&!p.asleep)return cut({eyes:n},6,'eyes')
+    cut({...around([p],Math.random()<.45),follow:[n]},rnd(7,12),k||'free')
+  }
+  function watch(s){
+    const newest=s.events?.at(-1)?.id||0
+    if(seen===null){seen=newest;return}
+    for(const e of s.events||[])if(e.id>seen){
+      if(e.kind==='world'&&Number.isInteger(e.lot))urgent={shot:reveal(e.lot,e.lot<9?0:e.lot<23?1:2),seconds:9,key:'reveal'}
+      if(e.kind==='gallery'&&!urgent&&s.gallery?.length){
+        const t=gallerySlots[s.gallery.at(-1).slot]||gallerySlots[0],r=Math.hypot(t.x,t.z)
+        urgent={shot:{pos:[t.x*(r-3.1)/r,1.72,t.z*(r-3.1)/r],target:[t.x,t.y-.05,t.z],fov:44},seconds:6,key:'gallery'}
+      }
+    }
+    seen=newest
+  }
+  // Returns the view name for scene.render and moves the camera a little.
+  function update(s,dt,setShot,V){
+    clock+=dt
+    if(!s.people)return 'Orbit'
+    watch(s)
+    const held=clock-since
+    if(!shot||held>length||urgent&&held>2.2)choose(s)
+    const n=lastSubject&&s.minds?.[lastSubject]?.doing?.kind
+    // Leave a stale station view soon after the resident has walked away.
+    if(shot&&!shot.eyes&&!shot.wide&&!urgent&&held>4&&placed[lastKey]&&n!==lastKey)choose(s)
+    if(shot.eyes)return shot.eyes
+    // Someone walked in front of the lens. Look for a better angle after a moment.
+    if(shot.kind==='Live'&&!shot.wide){
+      shot.hidden=blocked(s,shot.pos,shot.target,shot.subject||lastSubject)>=2?(shot.hidden||0)+dt:0
+      if(shot.hidden>1.1&&held>2)length=0
+    }
+    const t=clock-since,pos=[...shot.pos],target=[...shot.target]
+    if(shot.follow){
+      const list=shot.follow.map(k=>s.people[k]).filter(Boolean)
+      const mid=[0,0];for(const p of list){mid[0]+=p.x/list.length;mid[1]+=p.z/list.length}
+      shot.aim??=[target[0],target[2]]
+      const ease=1-Math.exp(-dt*2.6);shot.aim[0]+=(mid[0]-shot.aim[0])*ease;shot.aim[1]+=(mid[1]-shot.aim[1])*ease
+      target[0]=shot.aim[0];target[2]=shot.aim[1]
+      // Reframe when the subject has left the picture's comfortable range.
+      const far=Math.hypot(shot.aim[0]-pos[0],shot.aim[1]-pos[2])
+      if((far>5.4||far<1.25)&&t>2.5){length=0}
+    }
+    const centre=shot.orbit||{x:target[0],z:target[2]},a=shot.drift*t*(shot.kind==='Valley'?.022:.0125)
+    const dx=pos[0]-centre.x,dz=pos[2]-centre.z,push=1-Math.min(.09,t*.0065)
+    pos[0]=centre.x+(dx*Math.cos(a)-dz*Math.sin(a))*push;pos[2]=centre.z+(dx*Math.sin(a)+dz*Math.cos(a))*push
+    if(shot.kind==='Live'){const r=Math.hypot(pos[0],pos[2]);if(r>6.2){pos[0]*=6.2/r;pos[2]*=6.2/r}}
+    setShot({pos:new V(...pos),target:new V(...target),fov:shot.fov,kind:shot.kind})
+    return 'Live'
+  }
+  return {update,next(){length=0},get label(){return shot?.eyes?shot.eyes+'’s eyes':shot?.kind==='Valley'?'The valley':''}}
+}
