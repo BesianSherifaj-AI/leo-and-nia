@@ -1,0 +1,209 @@
+// The block world outside. Half-metre cells that anyone can place, dig, stand on and wire up.
+// Plain data in `s.grid.cells`, keyed "x,y,z". A cell is [kind, direction, on, data].
+import {land,lots,plot,pond,pitch,boardSpots,campfire,trees} from './places.js'
+
+export const B=.5,TOP=40,REACH=4.6
+// north, east, south, west, up, down
+export const dirs=[[0,0,-1],[1,0,0],[0,0,1],[-1,0,0],[0,1,0],[0,-1,0]]
+export const dirNames=['north','east','south','west','up','down']
+const block=(color,more)=>({color,solid:true,...more})
+export const kinds={
+  white:block('#f4efe4'),cream:block('#ecdcb4'),red:block('#c8402f'),orange:block('#e8862e'),yellow:block('#f0c02e'),green:block('#4c9a4f'),mint:block('#9fd9b9'),teal:block('#1f8a86'),
+  blue:block('#2f74c9'),navy:block('#2b3f73'),purple:block('#7e58b5'),pink:block('#e58fb0'),brown:block('#7c5335'),gray:block('#8b949a'),black:block('#2b2f36'),gold:block('#d9a93a',{shine:.55}),
+  wood:block('#b07b45'),plank:block('#d2a56b'),leaves:block('#5f9e54'),stone:block('#9a9b98'),brick:block('#a9523f'),dirt:block('#7a5a3e'),grass:block('#79a95a'),
+  sand:block('#e2cf98',{falls:true}),ice:block('#bfe6f2',{clear:.72,slick:true}),glass:block('#cfeaf0',{clear:.32}),light:block('#fff1a8',{glow:true}),
+  // Parts that carry, make or use power.
+  wire:{color:'#8c1d1d',part:'carry',about:'carries power along the ground, up to 15 cells'},
+  lever:{color:'#8a6b4a',part:'source',use:true,about:'a switch, stays on or off'},
+  button:{color:'#c7b69a',part:'source',use:true,about:'gives power for one second when pressed'},
+  plate:{color:'#b9b2a3',part:'source',about:'gives power while somebody or something stands on it'},
+  sensor:{color:'#3a6f7c',part:'source',solid:true,about:'gives power while somebody is within 3 metres'},
+  daylight:{color:'#d7c27a',part:'source',solid:true,about:'gives power during the day'},
+  clock:{color:'#a8893c',part:'source',solid:true,about:'switches on and off by itself, data is tenths of a second'},
+  battery:{color:'#b5342a',part:'source',solid:true,about:'always gives power'},
+  torch:{color:'#ff7a45',part:'gate',about:'gives power, but not while the block under it is powered (NOT)'},
+  repeater:{color:'#c9b7ae',part:'gate',dir:true,about:'passes power in its direction with full strength after a delay, data 1 to 4 tenths'},
+  and:{color:'#7fa3b8',part:'gate',dir:true,about:'gives power forward only when both sides have power (AND)'},
+  observer:{color:'#6b7075',part:'gate',dir:true,solid:true,about:'gives a short pulse behind it when the block in front changes'},
+  lamp:{color:'#c78a3e',part:'use',solid:true,about:'shines while it has power'},
+  piston:{color:'#b89a68',part:'use',dir:true,solid:true,about:'pushes up to 12 blocks while it has power'},
+  sticky:{color:'#8fb06a',part:'use',dir:true,solid:true,about:'a piston that also pulls the block back'},
+  door:{color:'#94632f',part:'use',solid:true,use:true,about:'opens with power or by hand'},
+  note:{color:'#8a4f7d',part:'use',solid:true,use:true,about:'plays a tone when power arrives, data is the pitch 0 to 24'},
+  motor:{color:'#5f6b76',part:'use',dir:true,solid:true,about:'turns everything that is attached to its front while it has power'},
+  fan:{color:'#a9c4cf',part:'use',dir:true,solid:true,about:'blows people and balls away while it has power'},
+  belt:{color:'#4a4f55',part:'use',dir:true,solid:true,about:'moves whatever stands on it while it has power'},
+  launcher:{color:'#73675c',part:'use',dir:true,solid:true,about:'shoots a foam ball when power arrives'},
+  rocket:{color:'#d14b62',part:'use',about:'a firework, flies up when power arrives'},
+  spring:{color:'#6fbf73',part:'free',solid:true,about:'throws up whoever steps on it'},
+  // Things that grow or only decorate.
+  sapling:{color:'#5fae4e',plant:true,about:'grows into a tree after some minutes'},
+  flower:{color:'#e86a92',plant:true},torchlight:{color:'#ffb347',glow:true,about:'a small standing light'},
+  ladder:{color:'#a87b48',climb:true,about:'lets people climb up'},head:{color:'#c9ad7c',solid:true,hidden:true}
+}
+for(const [name,k] of Object.entries(kinds))k.name=name
+export const palette=Object.keys(kinds).filter(k=>!kinds[k].hidden)
+export const buildings=palette.filter(k=>!kinds[k].part&&!kinds[k].plant&&!kinds[k].climb&&k!=='torchlight')
+export const powered=palette.filter(k=>kinds[k].part)
+const number=(x,y,z)=>x+256+(z+256)*512+y*262144
+export const key=(x,y,z)=>x+','+y+','+z
+export const spot=k=>k.split(',').map(Number)
+export const cellOf=p=>[Math.floor(p.x/B),Math.floor((p.y||0)/B+1e-6),Math.floor(p.z/B)]
+export const middle=(x,y,z)=>({x:(x+.5)*B,y:(y+.5)*B,z:(z+.5)*B})
+
+// Fast lookups live beside the state, so a save stays plain data.
+const memory=new WeakMap()
+export function index(s){
+  let m=memory.get(s)
+  if(!m||m.cells!==s.grid.cells){
+    m={cells:s.grid.cells,map:new Map(),parts:new Set(),changed:new Set(),dirty:true,falling:new Set(),growing:new Set(),seen:new Set(),all:true}
+    for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=spot(k);note(m,k,x,y,z,c)}
+    memory.set(s,m)
+  }
+  return m
+}
+function note(m,k,x,y,z,c){
+  const n=number(x,y,z)
+  if(c)m.map.set(n,c);else m.map.delete(n)
+  if(c&&kinds[c[0]]?.part)m.parts.add(k);else m.parts.delete(k)
+  if(c&&kinds[c[0]]?.falls)m.falling.add(k)
+  if(c?.[0]==='sapling')m.growing.add(k);else m.growing.delete(k)
+}
+export const freshGrid=()=>({cells:{},makes:[],spin:{},shots:[],darts:[]})
+export const cell=(s,x,y,z)=>index(s).map.get(number(x,y,z))
+export function put(s,x,y,z,c){
+  const m=index(s),k=key(x,y,z)
+  if(c)s.grid.cells[k]=c;else delete s.grid.cells[k]
+  note(m,k,x,y,z,c);m.changed.add(k);m.seen.add(k);m.dirty=true
+  for(const [dx,dy,dz] of dirs)if(kinds[cell(s,x+dx,y+dy,z+dz)?.[0]]?.falls)m.falling.add(key(x+dx,y+dy,z+dz))
+}
+// A state change such as a lamp going on. It is redrawn, but it is not a new block.
+export function touch(s,k){const m=index(s);m.changed.add(k);m.dirty=true}
+export const count=s=>index(s).map.size
+
+// Land where nothing may be placed: the Egg, its terrace, the pond, trees and finished pieces.
+export function reserved(s,x,z){
+  const px=(x+.5)*B,pz=(z+.5)*B,r=Math.hypot(px,pz)
+  if(r>land.edge-1)return 'the end of the land'
+  if(r<land.shell+.6)return 'the Egg'
+  if(pz>6&&pz<land.gate+1&&Math.abs(px)<2.4)return 'the terrace'
+  if(Math.hypot(px-pond.x,pz-pond.z)<pond.r+.2)return 'the pond'
+  if(Math.abs(px-pitch.x)<pitch.rx+1&&Math.abs(pz-pitch.z)<pitch.rz+.6)return 'the football pitch'
+  if(Math.hypot(px-campfire.x,pz-campfire.z)<1)return 'the campfire'
+  if(boardSpots.some(b=>b.id!=='wall'&&Math.hypot(px-b.x,pz-b.z)<2.6))return 'the garden board'
+  if(trees.some((t,i)=>!s.grid.felled?.includes(i)&&Math.hypot(px-t.x,pz-t.z)<.7))return 'a tree'
+  if(s.world.some(w=>Math.hypot(px-lots[w.lot].x,pz-lots[w.lot].z)<5.4))return 'a finished piece'
+  return ''
+}
+const open=c=>c[0]==='door'&&c[2]||c[4]
+export const isSolid=c=>!!c&&!!kinds[c[0]]?.solid&&!open(c)
+// Finished pieces from the rug stand on their lots in bigger blocks. They are solid as well.
+const pieces=new WeakMap()
+function pieceAt(s,x,y,z){
+  if(!s.world.length)return false
+  let list=pieces.get(s)
+  if(!list||list.mark!==s.world.length+'/'+s.world.at(-1)?.id){
+    list=s.world.map(w=>({t:lots[w.lot],set:new Set(w.cells.map(c=>c[0]+c[2]*10+c[1]*100)),tall:Math.max(...w.cells.map(c=>c[1]))+1}))
+    list.mark=s.world.length+'/'+s.world.at(-1)?.id;pieces.set(s,list)
+  }
+  const unit=plot.size*plot.far,half=(plot.cells-1)/2
+  for(const {t,set,tall} of list){
+    const dx=x-t.x,dz=z-t.z
+    if(Math.abs(dx)>5.4||Math.abs(dz)>5.4||y>tall*unit)continue
+    const a=t.yaw+Math.PI,c=Math.cos(a),q=Math.sin(a),i=Math.round((dx*c-dz*q)/unit+half),j=Math.round((dx*q+dz*c)/unit+half)
+    if(i>=0&&i<10&&j>=0&&j<10&&set.has(i+j*10+Math.floor(y/unit)*100))return unit
+  }
+  return false
+}
+export function solidAt(s,x,y,z){
+  if(y<0)return true
+  return isSolid(cell(s,Math.floor(x/B),Math.floor(y/B),Math.floor(z/B)))||!!pieceAt(s,x,y,z)
+}
+const ring=[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2],[0,0]]
+// The highest surface a body at this height can stand on, one block up at most.
+export function floorAt(s,x,z,y){
+  let best=0
+  if(!index(s).map.size&&!s.world.length)return 0
+  for(const [dx,dz] of ring){
+    const i=Math.floor((x+dx)/B),j=Math.floor((z+dz)/B)
+    for(let k=Math.min(TOP-1,Math.floor((y+B+.05)/B)-1);k>=0&&(k+1)*B>best;k--)if(isSolid(cell(s,i,k,j))){best=(k+1)*B;break}
+    const unit=plot.size*plot.far
+    for(let k=Math.floor((y+.3)/unit);k>0&&k*unit>best;k--)if(pieceAt(s,x+dx,(k-.5)*unit,z+dz)){best=k*unit;break}
+  }
+  return best
+}
+// True when a standing body does not fit here, after stepping up onto the floor it would get.
+export function noRoom(s,x,z,y){
+  if(!index(s).map.size&&!s.world.length)return false
+  const base=Math.max(y,floorAt(s,x,z,y))
+  for(const [dx,dz] of ring)for(const up of [.1,.55,1.05,1.55])if(solidAt(s,x+dx,base+up,z+dz))return true
+  return false
+}
+export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y,z)?.[0]]?.climb||kinds[cell(s,x,y+1,z)?.[0]]?.climb)}
+
+// Checks one placement and explains a refusal in words a resident can use.
+export function canPlace(s,x,y,z,kind){
+  if(![x,y,z].every(Number.isInteger))return 'Use whole numbers.'
+  if(!kinds[kind]||kinds[kind].hidden)return 'There is no block called '+kind+'.'
+  if(y<0||y>=TOP)return 'That is too '+(y<0?'low.':'high.')
+  const where=reserved(s,x,z);if(where)return 'Nothing can stand on '+where+'.'
+  if(cell(s,x,y,z))return 'There is already '+cell(s,x,y,z)[0]+' there.'
+  if(y>0&&!dirs.some(([a,b,c])=>cell(s,x+a,y+b,z+c)))return 'It would float. Touch another block.'
+  const k=kinds[kind]
+  if((['wire','plate','repeater','and','torch','rocket','torchlight'].includes(kind)||k.plant)&&y>0&&!isSolid(cell(s,x,y-1,z)))return kind+' needs a block under it.'
+  if(k.solid){
+    const q=middle(x,y,z)
+    for(const [n,p] of Object.entries(s.people))if(!p.away&&Math.abs(p.x-q.x)<B/2+.2&&Math.abs(p.z-q.z)<B/2+.2&&p.y<q.y+B/2-.02&&p.y+1.7>q.y-B/2)return n+' is standing there.'
+  }
+  return ''
+}
+export function place(s,x,y,z,kind,dir=0,data=0){
+  const why=canPlace(s,x,y,z,kind)
+  if(why)return why
+  put(s,x,y,z,[kind,kinds[kind].dir||kind==='lever'?Math.max(0,Math.min(5,dir|0)):0,kind==='torch'||kind==='battery'?1:0,data|0])
+  if(kind==='sapling')s.grid.cells[key(x,y,z)][3]=Math.round(s.time)
+  return ''
+}
+export function dig(s,x,y,z){
+  const c=cell(s,x,y,z)
+  if(!c)return null
+  if(c[0]==='head'){const [a,b,d]=dirs[c[1]],q=cell(s,x-a,y-b,z-d);if(q&&(q[0]==='piston'||q[0]==='sticky'))put(s,x-a,y-b,z-d,null);put(s,x,y,z,null);return q||c}
+  if((c[0]==='piston'||c[0]==='sticky')&&c[2]){const [a,b,d]=dirs[c[1]];if(cell(s,x+a,y+b,z+d)?.[0]==='head')put(s,x+a,y+b,z+d,null)}
+  delete s.grid.spin[key(x,y,z)]
+  put(s,x,y,z,null)
+  // Loose parts on top fall apart with their support.
+  const up=cell(s,x,y+1,z)
+  if(up&&!kinds[up[0]].solid&&!kinds[up[0]].climb)put(s,x,y+1,z,null)
+  return c
+}
+// What somebody can do by hand: flip a lever, press a button, open a door, sound a note.
+export function press(s,x,y,z){
+  const c=cell(s,x,y,z),k=key(x,y,z)
+  if(!c)return 'There is nothing to use.'
+  if(c[0]==='lever'){c[2]=c[2]?0:1;touch(s,k);return 'The lever is '+(c[2]?'on':'off')+'.'}
+  if(c[0]==='button'){c[2]=1;c[5]=Math.round((s.time+1)*100)/100;touch(s,k);return 'Pressed the button.'}
+  if(c[0]==='door'){
+    // Doors are two or three cells tall. The whole column moves together.
+    const to=c[2]?0:1;for(let i=y;cell(s,x,i,z)?.[0]==='door';i++){cell(s,x,i,z)[2]=to;touch(s,key(x,i,z))}
+    for(let i=y-1;cell(s,x,i,z)?.[0]==='door';i--){cell(s,x,i,z)[2]=to;touch(s,key(x,i,z))}
+    return 'The door is '+(to?'open':'closed')+'.'
+  }
+  if(c[0]==='note'){sound(s,k,'note',c[3]);return 'Played a note.'}
+  return 'A '+c[0]+' does nothing by hand.'
+}
+export function sound(s,k,kind,value){
+  const [x,y,z]=spot(k),q=middle(x,y,z)
+  s.grid.shots.push({id:(s.grid.shotId=(s.grid.shotId||0)+1),kind,value,x:q.x,y:q.y,z:q.z,at:Math.round(s.time*100)/100})
+  if(s.grid.shots.length>40)s.grid.shots.splice(0,20)
+}
+// A small text map, layer by layer, so a mind can see what stands on a site.
+const letters=Object.fromEntries(palette.map((k,i)=>[k,'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[i]]));letters.head='='
+export function view(s,ox,oz,w=12,d=12,h=10){
+  const rows=[],used=new Set()
+  for(let y=0;y<h;y++){
+    const layer=[]
+    for(let z=0;z<d;z++){let t='';for(let x=0;x<w;x++){const c=cell(s,ox+x,y,oz+z);if(c)used.add(c[0]);t+=c?letters[c[0]]:'.'}layer.push(t)}
+    if(layer.some(t=>/[^.]/.test(t)))rows.push('y='+y+'\n'+layer.map((t,z)=>'z'+String(z).padStart(2)+' '+t).join('\n'))
+  }
+  return rows.length?rows.join('\n')+'\n'+[...used].map(k=>letters[k]+'='+k).join(' '):''
+}

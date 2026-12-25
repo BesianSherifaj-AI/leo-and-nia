@@ -1,7 +1,8 @@
 // Free time, creations and audience input. No model, browser or server.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,upgrade,tick,enqueue,halt} from '../web/engine.js'
+import {createWorld,upgrade,tick,enqueue,halt,housing} from '../web/engine.js'
+import {addResident} from '../web/cast.js'
 import {createLife,activityRequest,goalFor,honest} from '../web/life.js'
 import {drawings,builds} from '../web/library.js'
 import {strokes} from '../web/drawing.js'
@@ -29,7 +30,7 @@ for(const seed of [1,2,3])test('Autopilot stays busy and fills the world, seed '
   await run(2400,()=>{for(const n of ['Leo','Nia']){
     const p=s.people[n];still[n]=p.action||p.queue.length?0:still[n]+.05;longest=Math.max(longest,still[n])
     if(s.minds[n].doing)kinds.add(s.minds[n].doing.kind)
-    assert.ok(Number.isFinite(p.x+p.y+p.z)&&Math.hypot(p.x,p.z)<9.2)
+    assert.ok(Number.isFinite(p.x+p.y+p.z)&&Math.hypot(p.x,p.z)<62)
   }})
   assert.ok(longest<30,'idle for '+longest.toFixed(1)+' s')
   assert.ok(kinds.size>=9,[...kinds].join())
@@ -120,8 +121,8 @@ test('doing nothing and silence are real choices, and nobody speaks prepared lin
 })
 test('a late decision does not break up a conversation',async()=>{
   let free;const wait=new Promise(r=>free=r)
-  const m=mind({choose:async c=>{if(c.name==='Nia'){await wait;return {activity:'rest',pick:'just stand here',idea:'',say:''}}return {activity:'talk',pick:'',idea:'rain',say:''}},line:{say:'',gesture:'none',then:'keep talking'}})
-  const {s,run}=rig({brain:m.brain});await run(4);assert.equal(s.minds.Nia.doing?.kind,'talk');free();await run(2)
+  const m=mind({choose:async c=>{if(c.name==='Nia'){await wait;return {activity:'rest',pick:'just stand here',idea:'',say:''}}return {activity:'talk',pick:'with Nia',idea:'',say:''}},line:{say:'',gesture:'none',then:'keep talking'}})
+  const {s,run}=rig({brain:m.brain});await run(4);assert.equal(s.minds.Nia.doing?.kind,'talk',s.minds.Leo.error);free();await run(2)
   assert.equal(s.minds.Nia.doing?.kind,'talk');s.minds.Nia.doing=null;await run(1);assert.notEqual(s.minds.Leo.doing?.with,'Nia')
 })
 test('without a mind and without the demo they simply wait, and an answer comes later',async()=>{
@@ -132,13 +133,14 @@ test('without a mind and without the demo they simply wait, and an answer comes 
   assert.equal(s.chat.length,0);assert.equal(s.minds.Leo.doing??null,null);assert.equal(s.requests.length,1)
   on=true;await run(3);assert.ok(s.chat.some(c=>c.text==='Now I am awake.'))
 })
-test('a promise is kept when the board is taken, also without free time',async()=>{
-  const {s,life,run}=rig();for(const m of Object.values(s.minds))m.initiative=false
+test('a promise is kept when both boards are taken, also without free time',async()=>{
+  const {s,life,run}=rig();life.welcome(addResident(s,'Mira',{},housing(s)));for(const m of Object.values(s.minds))m.initiative=false
   life.direct('Leo',goalFor('draw','a boat',{host:true}));await run(12)
   life.direct('Nia',goalFor('draw','a dragon',{host:true}))
-  assert.equal(s.minds.Leo.doing.kind,'draw')
-  await run(150)
-  assert.deepEqual(s.gallery.map(g=>g.by),['Leo','Nia']);assert.equal(s.gallery[1].title,'One Good Dragon');assert.equal(s.requests.length,0)
+  assert.equal(s.minds.Leo.doing.kind,'draw');await run(2)
+  life.direct('Mira',goalFor('draw','a cat',{host:true}));assert.equal(s.minds.Mira.doing??null,null);assert.equal(s.requests.length,1)
+  await run(420)
+  assert.deepEqual(s.gallery.map(g=>g.by).sort(),['Leo','Mira','Nia']);assert.equal(s.gallery.find(g=>g.by==='Nia').title,'One Good Dragon');assert.equal(s.requests.length,0)
 })
 test('a second building waits for the first and then goes up',async()=>{
   const {s,life,run}=rig();for(const m of Object.values(s.minds))m.initiative=false
@@ -159,7 +161,7 @@ test('a viewer request survives an interruption and is credited once',async()=>{
 })
 test('impossible work ends with an honest word',async()=>{
   const {s,life,run}=rig();s.settings.auto=false
-  s.people.You.held='pen';delete s.people.You.away
+  s.people.You.held='pen';delete s.people.You.away;s.people.You.heldLeft='pen2';s.people.You.belt='pen3'
   life.direct('Leo',goalFor('draw','a boat',{host:true}));await run(1400)
   assert.equal(s.requests.length,0);assert.equal(s.gallery.length,0)
   assert.ok(s.chat.some(c=>c.from==='Leo'&&/couldn’t make that work/.test(c.text)))
@@ -199,7 +201,7 @@ test('a wish for a building waits while the other one is still planning theirs',
 })
 test('a late model answer cannot override a newer host command',async()=>{
   let release;const wait=new Promise(r=>release=r)
-  const {s,life,run}=rig({brain:async()=>{await wait;return {activity:'nap',idea:'',say:'late'}}})
+  const {s,life,run}=rig({brain:async kind=>{await wait;return kind==='choose'?{activity:'nap',idea:'',say:'late'}:{say:'',gesture:'none',moves:[{move:'spin',tenths:9}],then:'keep going'}}})
   await run(1);life.direct('Leo',goalFor('dance','robot'))
   release();await run(3)
   assert.equal(s.minds.Leo.doing.kind,'dance')

@@ -4,11 +4,13 @@
 import {plot} from './places.js'
 import {palette} from './build.js'
 
-export const limits={draw:14,build:14,music:7,dance:4,hoops:10,garden:5,talk:16}
+export const limits={draw:16,build:14,music:7,dance:4,hoops:10,garden:5,talk:16,task:14,football:44,invent:3}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 // They draw on the middle of the board, 1.86 by 1.24 m, where an arm reaches everywhere.
 const wide=1.86,tall=1.24,left=.5-wide/8,top=.3
-export const brushWidth=size=>.002+.0026*clamp(size,1,10)
+export const brushWidth=size=>.002+.0026*clamp(size,1,20)
+// Two people at one board get one half each.
+const frame=side=>side==='left'?{wide:1.66,left:.045}:side==='right'?{wide:1.66,left:.54}:{wide,left}
 
 function smooth(p){
   if(p.length<3)return p
@@ -20,8 +22,8 @@ function smooth(p){
   return [...out,p.at(-1)]
 }
 // One decided stroke becomes one or more movements of the pen.
-export function strokeOps({color,brush,hand,points}){
-  const width=brushWidth(brush),line=width*4,p=points.map(([x,y])=>[clamp(x,0,100)/100*wide,clamp(y,0,100)/100*tall])
+export function strokeOps({color,brush,hand,points,tool},side){
+  const {wide,left}=frame(side),width=brushWidth(brush),line=width*4,p=points.map(([x,y])=>[clamp(x,0,100)/100*wide,clamp(y,0,100)/100*tall])
   let x0=Math.min(...p.map(t=>t[0])),x1=Math.max(...p.map(t=>t[0])),y0=Math.min(...p.map(t=>t[1])),y1=Math.max(...p.map(t=>t[1]))
   const dot=([x,y])=>[[x,y],[Math.min(wide,x+.004),y]],round=/round/.test(hand)
   let paths
@@ -45,16 +47,19 @@ export function strokeOps({color,brush,hand,points}){
       paths=[zigzag]
     }
   }
-  return paths.map(path=>({op:'draw',target:'board',color,width,points:path.map(([x,y])=>[+(left+clamp(x,0,wide)/4).toFixed(4),+(top+clamp(y,0,tall)/2).toFixed(4)])}))
+  const style=['chalk','spray','neon','eraser'].includes(tool)?tool:undefined
+  return paths.map(path=>({op:'draw',target:'board',color:style==='eraser'?'#ffffff':color,width,...(style?{style}:{}),points:path.map(([x,y])=>[+(left+clamp(x,0,wide)/4).toFixed(4),+(top+clamp(y,0,tall)/2).toFixed(4)])}))
 }
-export const strokeText=t=>'- '+(t.part||'stroke')+': '+(t.name||t.color)+', brush '+t.brush+', '+t.hand+' '+JSON.stringify(t.points)
+export const strokeText=t=>'- '+(t.part||'stroke')+': '+(t.name||t.color)+(t.tool&&t.tool!=='marker'?' '+t.tool:'')+', brush '+t.brush+', '+t.hand+' '+JSON.stringify(t.points)
 
 // What the resident sees when looking at the drawing: the measured ink and nothing else.
-export function picture(canvas,lines){
-  const c=canvas.getContext('2d'),w=canvas.width=600,h=canvas.height=400
+export function picture(canvas,lines,side){
+  // With a partner they see the whole board, otherwise the part they draw on.
+  const c=canvas.getContext('2d'),w=canvas.width=side?900:600,h=canvas.height=side?330:400,wide_=side?3.64:wide,left_=side?.045:left
   c.fillStyle='#fff';c.fillRect(0,0,w,h);c.lineCap='round'
-  const X=u=>(u-left)*4/wide*w,Y=v=>(v-top)*2/tall*h
-  for(const [a,b,x,y,color,width] of lines){c.strokeStyle=color;c.lineWidth=Math.max(1.5,width*4/wide*w);c.beginPath();c.moveTo(X(a),Y(b));c.lineTo(X(x),Y(y));c.stroke()}
+  if(side){c.strokeStyle='#dddddd';c.lineWidth=1;c.beginPath();c.moveTo(w/2,0);c.lineTo(w/2,h);c.stroke()}
+  const X=u=>(u-left_)*4/wide_*w,Y=v=>(v-top)*2/tall*h
+  for(const [a,b,x,y,color,width] of lines){c.strokeStyle=color;c.lineWidth=Math.max(1.5,width*4/wide_*w);c.beginPath();c.moveTo(X(a),Y(b));c.lineTo(X(x),Y(y));c.stroke()}
   return canvas.toDataURL('image/jpeg',.88)
 }
 

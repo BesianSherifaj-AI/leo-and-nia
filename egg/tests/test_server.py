@@ -227,7 +227,7 @@ class BrainTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             life.think("choose", {**self.BASE, "plans": [{"kind": "rm -rf"}]})
         with self.assertRaises(ValueError):
-            life.think("choose", {**self.BASE, "name": "Eve"})
+            life.think("choose", {**self.BASE, "name": "../x"})
 
     def test_a_stroke_is_their_own_choice_and_quiet_turns_have_no_words(self):
         stroke = {"part": "head", "color": "red", "brush": 7, "hand": "round", "points": [[10, 10], [60, 60]]}
@@ -238,7 +238,7 @@ class BrainTest(unittest.TestCase):
         self.assertEqual((r["say"], r["see"]), ("Big and round.", ""))
         messages, schema, _ = self.seen[-1]
         self.assertEqual([p["type"] for p in messages[1]["content"]], ["image_url", "text"])
-        self.assertEqual(schema["properties"]["strokes"]["items"]["properties"]["brush"], {"type": "integer", "minimum": 1, "maximum": 10})
+        self.assertEqual(schema["properties"]["strokes"]["items"]["properties"]["brush"], {"type": "integer", "minimum": 1, "maximum": 20})
         self.reply({"see": "", "strokes": [dict(stroke)], "then": "finished", "title": "Mine"})
         self.assertEqual(life.think("stroke", {**context, "quiet": True})["say"], "")
         self.assertNotIn("say", self.seen[-1][1]["properties"])

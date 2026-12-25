@@ -42,12 +42,43 @@ export const gallerySlots=[-2.36,2.36,-2.54,2.54,-2.72,2.72].map(a=>({a,x:6.72*M
 export const homes={apple:[3.1,.89,.85],orange:[2.88,.9,1.2],block:[4.02,.93,1.08],ball:[2.4,.16,-2.2],
   pen:[-.4,.755,-3.95],eraser:[.02,.79,-3.95],spray:[.43,.82,-3.95],cube:[-1.2,.26,-2.2]}
 
-// Places outside for finished work. Three rings, clear of the entrance path.
+// Places outside for finished work. Three rings around the open land.
 export const lots=[]
-for(const [r,n,skew] of [[17,9,.36],[27,14,.2],[38,18,.15]])for(let i=0;i<n;i++){
+for(const [r,n,skew] of [[31,13,.24],[42,18,.18],[53,22,.14]])for(let i=0;i<n;i++){
   const a=skew+i*(2*PI-2*skew)/(n-1)
   lots.push({x:r*Math.sin(a),z:r*Math.cos(a),yaw:a})
 }
+
+// ---------- The open land ----------
+// Everything outside stands on one flat level with the Egg's floor. The land ends at `edge`.
+export const land={edge:62,shell:7.35,inner:6.77,gate:11,rail:1.55}
+export const pitch={x:0,z:20,rx:7.5,rz:5,goal:1.6,bar:1.75}
+// The second board stands on the terrace. Each board has its own pose, `yaw` 0 faces +Z.
+export const boardSpots=[{id:'wall',name:'big board',x:0,z:-4.1,yaw:0},{id:'garden',name:'garden board',x:-6.2,z:11.4,yaw:-.62}]
+export const pond={x:17,z:8,r:4.2}
+export const campfire={x:-9.5,z:17.5}
+export const makers={x:-19,z:4,half:8}
+export const landmarks={
+  door:{x:0,z:6.9,near:.5,about:'the way in and out of the Egg'},terrace:{x:0,z:10.2,near:.7,about:'wooden deck in front of the door'},
+  pitch:{x:pitch.x,z:pitch.z,near:1.2,about:'football pitch with two goals'},'red goal':{x:pitch.x-pitch.rx,z:pitch.z,near:1.1,about:'goal on the west side'},'blue goal':{x:pitch.x+pitch.rx,z:pitch.z,near:1.1,about:'goal on the east side'},
+  pond:{x:pond.x,z:pond.z,near:pond.r+.6,about:'small pond'},campfire:{x:campfire.x,z:campfire.z,near:1.5,about:'fire pit to sit around'},
+  field:{x:makers.x,z:makers.z,near:1.2,about:'open field for building with blocks'},quarry:{x:20,z:-11,near:2.6,about:'rocks with stone, sand and power dust'},
+  hilltop:{x:-6,z:-24,near:1.5,about:'quiet spot behind the Egg'}
+}
+// Trees are part of the floor plan, because nobody can walk through one.
+export const trees=[]
+{
+  let seed=90121
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+  const free=(x,z)=>!(Math.abs(x)<3.6&&z>0&&z<58)&&!(Math.abs(x-pitch.x)<pitch.rx+2.4&&Math.abs(z-pitch.z)<pitch.rz+2.4)&&Math.hypot(x-pond.x,z-pond.z)>pond.r+1.6&&
+    !(Math.abs(x-makers.x)<makers.half+2&&Math.abs(z-makers.z)<makers.half+2)&&lots.every(l=>Math.hypot(l.x-x,l.z-z)>6.4)&&[25,36.5,47.5].every(r=>Math.abs(Math.hypot(x,z)-r)>1.7)&&
+    Object.values(landmarks).every(l=>Math.hypot(l.x-x,l.z-z)>3)&&boardSpots.every(b=>Math.hypot(b.x-x,b.z-z)>4)
+  for(let i=0;i<2600&&trees.length<170;i++){
+    const a=rand()*2*PI,r=9.8+Math.sqrt(rand())*50,x=r*Math.sin(a),z=r*Math.cos(a)
+    if(free(x,z)&&trees.every(t=>Math.hypot(t.x-x,t.z-z)>2.3))trees.push({x,z,h:1.7+rand()*2+(r>30?1:0),k:rand()})
+  }
+}
+export const inside=p=>Math.hypot(p.x,p.z)<land.inner+.3&&!(p.z>6.9)
 
 export const seeds=['sunflower','tulip','tomato','pumpkin','lavender','strawberry']
 export const weathers=['clear','rain','snow','fireflies','aurora']

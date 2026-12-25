@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,upgrade,tick,enqueue,halt,housing} from '../web/engine.js'
+import {addResident,removeResident} from '../web/cast.js'
+import {place,cell,B} from '../web/grid.js'
+import {pitch,land,trees,lots,landmarks} from '../web/places.js'
+import {zone} from '../web/nav.js'
+import {removeThing} from '../web/open.js'
+const world=()=>{const s=createWorld();s.people.You.away=true;return s}
+const go=(s,t)=>{let n=Math.round(t*30);while(n--)tick(s,1/30)}
+const until=(s,n,limit=60)=>{const from=s.minds[n].results||0,t0=s.time;while(s.time-t0<limit&&((s.minds[n].results||0)===from||s.people[n].action||s.people[n].queue.length))tick(s,1/30);return s.minds[n].result}
+const does=(s,n,steps,limit)=>{enqueue(s,n,steps);return until(s,n,limit)}
+const near=(p,x,z)=>Math.hypot(p.x-x,p.z-z)
+const step=(...list)=>list
+
+test('A resident walks out of the door, across the land and back in',()=>{
+  const s=world()
+  for(const place of ['pond','field','quarry','pitch','campfire','hilltop','blue goal']){
+    const r=does(s,'Leo',step({op:'go',to:place,run:true}),90);assert.ok(r.ok,place+': '+r.result);assert.equal(zone(s.people.Leo),'out')
+  }
+  const r=does(s,'Leo',step({op:'station',target:'piano'}),90);assert.ok(r.ok,r.result);assert.equal(zone(s.people.Leo),'in')
+})
+test('Follow keeps up with a person who walks away, and stops when told',()=>{
+  const s=world();enqueue(s,'Nia',[{op:'follow',to:'Leo'}]);const r=does(s,'Leo',step({op:'go',to:'pitch'}),60);assert.ok(r.ok);go(s,4)
+  assert.ok(near(s.people.Nia,s.people.Leo.x,s.people.Leo.z)<2.2);assert.equal(s.people.Nia.action.op,'follow');halt(s,'Nia');assert.equal(s.people.Nia.action,null)
+})
+test('Circling counts whole rounds around furniture, people and trees',()=>{
+  const s=world();let r=does(s,'Leo',step({op:'circle',to:'Nia',times:3}),60);assert.ok(r.ok,r.result);assert.match(r.result,/3/)
+  r=does(s,'Leo',step({op:'circle',to:'table',times:2}),90);assert.ok(r.ok,r.result)
+  r=does(s,'Leo',step({op:'circle',to:'pond',times:1,run:true}),90);assert.ok(r.ok,r.result)
+})
+test('Pointing stretches the arm exactly towards the target',()=>{
+  const s=world();enqueue(s,'Leo',[{op:'point',to:'Nia',seconds:3}]);go(s,2)
+  const p=s.people.Leo,q=s.people.Nia,hand=p.pointing&&(p.action.side==='left'?p.left:p.hand),ax=hand.x-p.x,az=hand.z-p.z,bx=q.x-p.x,bz=q.z-p.z
+  const cos=(ax*bx+az*bz)/Math.hypot(ax,az)/Math.hypot(bx,bz);assert.ok(cos>.9,'cos '+cos);assert.ok(until(s,'Leo',10).ok)
+})
+test('A handshake needs two people who both want it',()=>{
+  const s=world();let r=does(s,'Leo',step({op:'greet',to:'Nia',kind:'handshake',seconds:3}),30);assert.equal(r.ok,false);assert.match(r.result,/did not return/);assert.equal(s.minds.Nia.asks[0].kind,'handshake')
+  for(const kind of ['handshake','high five','fist bump','hug']){
+    enqueue(s,'Leo',[{op:'greet',to:'Nia',kind}]);enqueue(s,'Nia',[{op:'greet',to:'Leo',kind}]);let touch=9
+    for(let i=0;i<360;i++){tick(s,1/30);const a=s.people.Leo,b=s.people.Nia;if(a.action?.joined!==undefined&&b.action?.joined!==undefined)touch=Math.min(touch,Math.hypot(a.hand.x-b.hand.x,a.hand.y-b.hand.y,a.hand.z-b.hand.z))}
+    assert.ok(s.minds.Leo.result.ok&&s.minds.Nia.result.ok,kind+' '+s.minds.Leo.result.result);if(kind!=='hug')assert.ok(touch<.06,kind+' '+touch)
+  }
+})
+test('Free body poses follow the joint limits and end neutral',()=>{
+  const s=world(),r=does(s,'Nia',step({op:'body',frames:[{time:.4,joints:{leftShoulder:400,rightElbow:90},crouch:.3},{time:.4,joints:{leftShoulder:0},turn:90},{time:.3,joints:{},jump:true}]}),20)
+  assert.ok(r.ok);assert.deepEqual(s.people.Nia.joints,{});assert.equal(s.people.Nia.y,0)
+})
+test('A real ball is kicked, scores and returns to the middle',()=>{
+  const s=world();let goals=0
+  for(let i=0;i<12&&!goals;i++){const r=does(s,'Leo',step({op:'dribble',to:'blue goal',near:3.4},{op:'kick',to:'blue goal',power:60}),80);go(s,3);goals=s.soccer.red}
+  assert.ok(goals>0,'no goal after twelve tries');assert.equal(s.soccer.goal?.by??'Leo','Leo');go(s,5);assert.ok(Math.abs(s.items.football.x)<1)
+})
+test('A ball can be picked up, thrown to a person and stays on the land',()=>{
+  const s=world();let r=does(s,'Leo',step({op:'go',to:'football'},{op:'take',target:'football',hand:'right'}),60);assert.equal(s.people.Leo.held,'football',r.result)
+  r=does(s,'Leo',step({op:'toss',to:'pond'}),30);assert.ok(r.ok);go(s,6);const b=s.items.football;assert.ok(Math.hypot(b.x,b.z)<land.edge)
+})
+test('Blocks are placed by hand within reach, and stairs can be climbed',()=>{
+  const s=world(),x=-38,z=4;const list=[];for(let i=0;i<4;i++)for(let y=0;y<=i;y++)list.push([x+i,y,z,'stone'],[x+i,y,z+1,'stone'])
+  let r=does(s,'Nia',step({op:'blocks',list}),200);assert.ok(r.ok,r.result);assert.equal(cell(s,x+3,3,z)[0],'stone')
+  r=does(s,'Nia',step({op:'go',to:{x:(x+3.5)*B,z:(z+1)*B},near:.3}),60);assert.ok(r.ok,r.result);assert.ok(s.people.Nia.y>1.9,'height '+s.people.Nia.y)
+  r=does(s,'Nia',step({op:'go',to:'pitch'}),60);assert.ok(r.ok,r.result);go(s,1);assert.equal(s.people.Nia.y,0)
+  r=does(s,'Nia',step({op:'blocks',list:[[x,0,z,'']]}),60);assert.ok(r.ok);assert.equal(cell(s,x,0,z),undefined)
+})
+test('Someone presses a lever and the lamp comes on',()=>{
+  const s=world(),x=-36,z=10;for(const [i,k] of ['lever','wire','wire','lamp'].entries())assert.equal(place(s,x+i,0,z,k),'')
+  const r=does(s,'Leo',step({op:'go',to:'field'},{op:'press',at:[x,0,z]}),60);assert.ok(r.ok,r.result);go(s,1);assert.equal(cell(s,x+3,0,z)[2],1)
+})
+const blaster={name:'Foamy',size:'hand',does:['foam'],parts:[{name:'body',shape:'box',at:[5,5,5],size:[2,3,8],color:'#ff8a3c'}]}
+const cart={name:'Red Car',size:'ride',does:['drive','light'],parts:[{name:'body',shape:'box',at:[5,3,5],size:[5,2,9]},{name:'seat',shape:'box',at:[5,4,6],size:[3,1,3]},...[[2,2],[8,2],[2,8],[8,8]].map(([x,z])=>({name:'wheel',shape:'wheel',at:[x,1.5,z],size:[1,3,3],moves:'roll'}))]}
+test('A gadget is made, held and used on a target',()=>{
+  const s=world();let r=does(s,'Leo',step({op:'make',thing:blaster}),60);assert.ok(r.ok,r.result);const t=s.things[0];assert.ok(s.items[t.id])
+  r=does(s,'Leo',step({op:'go',to:t.id},{op:'take',target:t.id,hand:'right'}),30);assert.equal(s.people.Leo.held,t.id,r.result)
+  r=does(s,'Leo',step({op:'fire',to:'Nia'}),30);assert.ok(r.ok,r.result);assert.match(r.result,/foam/);go(s,2);assert.match(s.people.Nia.touch,/foam/)
+  removeThing(s,t.id);assert.equal(s.people.Leo.held,null)
+})
+test('A car is built, ridden and driven to a place, and stops for people',()=>{
+  const s=world();let r=does(s,'Nia',step({op:'go',to:'pitch'},{op:'make',thing:cart}),90);assert.ok(r.ok,r.result);const t=s.things[0];assert.equal(t.big>2,true)
+  r=does(s,'Nia',step({op:'ride',id:t.id},{op:'drive',to:'field'},{op:'off'}),150);assert.ok(r.ok,r.result);assert.ok(near(t,landmarks.field.x,landmarks.field.z)<5,'car at '+t.x+','+t.z);assert.equal(s.people.Nia.ride,null)
+})
+test('Twenty residents live together, one can leave, and the world keeps running fast',()=>{
+  const s=world();for(let i=0;i<20;i++)addResident(s,'Bot '+String.fromCharCode(65+i),{at:{x:-6+(i%7)*2,z:14+Math.floor(i/7)*2}},housing(s))
+  assert.equal(Object.keys(s.minds).length,22);assert.throws(()=>addResident(s,'leo',{},housing(s)),/already/);assert.throws(()=>addResident(s,'<b>',{},housing(s)),/letter/)
+  const places=['pond','field','quarry','campfire','hilltop','piano'];Object.keys(s.minds).forEach((n,i)=>enqueue(s,n,[{op:i%6===5?'station':'go',...(i%6===5?{target:'stage'}:{to:places[i%5]})}]))
+  const t=performance.now();go(s,40);const ms=performance.now()-t;console.log('22 residents, 40 s of life in',Math.round(ms),'ms');assert.ok(ms<16000)
+  const ok=Object.values(s.minds).filter(m=>m.result?.ok).length;assert.ok(ok>=18,'arrived '+ok)
+  removeResident(s,'Bot A',housing(s));assert.equal(s.people['Bot A'],undefined);go(s,1);JSON.stringify(s)
+})
+test('An older save opens with everything that was in it',()=>{
+  const s=createWorld();for(const k of ['cast','grid','things','soccer','album','boards','open'])delete s[k];delete s.items.pen2;s.minds.Leo.persona='You love trains.'
+  upgrade(s);assert.equal(s.cast.Leo.persona,'You love trains.');assert.ok(s.items.pen2&&s.items.football);go(s,1)
+  assert.ok(trees.length>100);for(const l of lots)for(const t of trees)assert.ok(near(t,l.x,l.z)>5)
+})

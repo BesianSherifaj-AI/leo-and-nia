@@ -1,22 +1,28 @@
 import {build} from './creative.js'
 import {wipePath} from './board.js'
-import {activity,activityOps,activityStep,seatedOps,freshLife,upgrade,lifeStep,inPlot} from './activities.js'
-import {solids,pots,plot,homes,hoop,stations} from './places.js'
+import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade,lifeStep,inPlot} from './activities.js'
+import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside} from './places.js'
+import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
+import {freshCast} from './cast.js'
+import {noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 export {upgrade}
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const residents=['Leo','Nia'], channels=['Room',...residents]
-export const ops=['approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build',...activityOps]
+export const ops=['approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build',...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const mix=(a,b,f)=>pos(...['x','y','z'].map(k=>a[k]+(b[k]-a[k])*clamp(f,0,1)))
 const angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z), round=v=>Math.round(v*100)/100
 const coords=a=>pos(round(a.x),round(a.y),round(a.z))
-const h={apple:.11,pen:.035,eraser:.07,spray:.10,cube:.26,ball:.16,orange:.12,block:.15}
+// Every spare pen is a pen. Small things the residents make are items as well, called t1, t2 …
+export const kindOf=id=>/^t\d+$/.test(id)?'thing':String(id).replace(/\d+$/,'')
+const sized=(table,small)=>new Proxy(table,{get:(o,k)=>typeof k!=='string'?undefined:o[k]??o[kindOf(k)]??(kindOf(k)==='thing'?small:undefined),has:(o,k)=>k in o||kindOf(k)==='thing'})
+const h=sized({apple:.11,pen:.035,eraser:.07,spray:.10,cube:.26,ball:.16,orange:.12,block:.15,football:.13},.12)
 // Floor contacts use the rendered heights. Horizontal footprints also account
 // for a pen lying on its side, a narrow spray can, and the rectangular eraser.
-const width={apple:.11,pen:.15,eraser:.115,spray:.073,cube:.26,ball:.16,orange:.12,block:.15}
-const depth={...width,pen:.063,eraser:.065}
-const mass={apple:.18,pen:.045,eraser:.12,spray:.28,cube:2.8,ball:.38,orange:.24,block:.65}
+const flatSize={apple:.11,pen:.15,eraser:.115,spray:.073,cube:.26,ball:.16,orange:.12,block:.15,football:.13}
+const width=sized(flatSize,.12)
+const depth=sized({...flatSize,pen:.063,eraser:.065},.12)
+const mass=sized({apple:.18,pen:.045,eraser:.12,spray:.28,cube:2.8,ball:.38,orange:.24,block:.65,football:.43},.3)
 const surfaces={
   table:{x:3.45,z:1.05,rx:.95,rz:.5,top:.78},
   bench:{x:-3,z:-1.5,rx:.95,rz:.375,top:.5},
@@ -52,14 +58,14 @@ function gazeAngles(p){
   return {yaw:wrap(p.yaw+((j.torsoYaw||0)+(j.headYaw||0)+(j.eyeYaw||0))*rad),
     pitch:clamp(p.pitch+((j.torsoPitch||0)+(j.headPitch||0)+(j.eyePitch||0))*rad,-1.55,1.55)}
 }
-function body(x,z,yaw){
+export function body(x,z,yaw){
   return {...pos(x,0,z),yaw,pitch:-.18,crouch:0,walk:0,vy:0,held:null,heldLeft:null,belt:null,pocket:null,
-    hand:pos(x,1,z),left:pos(x,1,z),action:null,queue:[],offer:null,touch:'',speaking:false,joints:{},seated:null,seatContact:null,sitProgress:0}
+    hand:pos(x,1,z),left:pos(x,1,z),action:null,queue:[],offer:null,touch:'',speaking:false,joints:{},seated:null,seatContact:null,sitProgress:0,air:false}
 }
 // A fresh staging session waits for requests even after the explicit model load.
-const mind=()=>({map:{},heard:[],practice:[],corrections:[],guidance:'',requests:{},episodes:{Room:[],direct:[]},initiative:false,vision:true,hearing:true,assist:true,rev:0})
+export const mind=()=>({map:{},heard:[],practice:[],corrections:[],guidance:'',requests:{},episodes:{Room:[],direct:[]},initiative:false,vision:true,hearing:true,assist:true,rev:0})
 export function createWorld(options={}){
-  const s={version:1,time:0,serial:0,session:crypto.randomUUID(),people:{Leo:body(-1.35,.15,1.31),Nia:body(1.35,.15,-1.31),You:body(0,5.6,0)},
+  const s={version:1,time:0,serial:0,session:crypto.randomUUID(),cast:freshCast(),people:{Leo:body(-1.35,.15,1.31),Nia:body(1.35,.15,-1.31),You:body(0,5.6,0)},
     items:Object.fromEntries(Object.entries(homes).map(([id,v])=>[id,pos(...v)])),
     minds:{Leo:mind(),Nia:mind()},skills:{Leo:{},Nia:{}},lines:[],paint:[],chat:[],drafts:{Room:'',Leo:'',Nia:''},notes:[]}
   if(options===true||options?.practiceRoom){
@@ -73,6 +79,12 @@ export function createWorld(options={}){
   sense(s)
   return s
 }
+// Everything a new resident needs, for cast.js.
+export const housing=s=>({body,halt,mind:()=>({...mind(),mood:freshMood(),recent:[],tasks:[],book:[]}),free:at=>{
+  const from=at&&Number.isFinite(at.x)&&Number.isFinite(at.z)?at:{x:.4,z:1.2}
+  for(let i=0;i<260;i++){const r=.42*Math.sqrt(i),a=i*2.4,x=from.x+r*Math.sin(a),z=from.z+r*Math.cos(a);if(!blocked(s,'You',x,z,0)&&!Object.values(s.people).some(q=>!q.away&&Math.hypot(q.x-x,q.z-z)<.62))return {x,z,yaw:Math.atan2(-x,z)}}
+  throw Error('There is no free spot to stand there.')
+}})
 function local(p,right,up,forward){
   return pos(p.x+Math.cos(p.yaw)*right+Math.sin(p.yaw)*forward,p.y+up-p.crouch,p.z+Math.sin(p.yaw)*right-Math.cos(p.yaw)*forward)
 }
@@ -111,7 +123,7 @@ function stepFeet(p,dt){
   }
   const moving=speed>.005||Math.abs(spin)>.02
   const bent=sides.filter(k=>j[k+'Hip']||j[k+'Knee'])
-  if(bent.length&&!moving&&!p.vy&&p.y===0&&!p.sitProgress){
+  if(bent.length&&!moving&&!p.air&&!p.sitProgress){
     delete g.swing
     p.knees={}
     for(const side of sides){
@@ -122,14 +134,14 @@ function stepFeet(p,dt){
       const sole=offset(mid,p.yaw,0,-.403*Math.cos(hip-knee)-.104,.403*Math.sin(hip-knee))
       // Floor and balance take priority over joint targets. A second lifted leg
       // would imply flight. Use jump for ballistic movement.
-      if(sole.y<0||side===bent[1]){p.feet[side]=neutral(side);continue}
+      if(sole.y<p.y||side===bent[1]){p.feet[side]=neutral(side);continue}
       p.knees[side]=mid
       p.feet[side]={...sole,yaw:p.yaw}
     }
     return
   }
   delete p.knees
-  if(p.y||p.vy){
+  if(p.air||p.ride){
     delete g.swing
     for(const side of sides)p.feet[side]=neutral(side)
     return
@@ -157,7 +169,7 @@ function stepFeet(p,dt){
   const foot=mix(a.start,a.dest,u)
   foot.y+=Math.min(.089,.015+gap(a.start,a.dest)*.16)*Math.sin(pi*t)
   foot.yaw=wrap(a.start.yaw+wrap(a.dest.yaw-a.start.yaw)*u)
-  if(t>=1){foot.y=0;delete g.swing}
+  if(t>=1){foot.y=p.y;delete g.swing}
   p.feet[a.side]=foot
 }
 function arms(p){
@@ -197,7 +209,7 @@ function noise(s,who,where,what,radius=8){
   }
 }
 function append(s,channel,from,text){
-  if(!channels.includes(channel)||channel!=='Room'&&!s.minds[channel]||!text.trim())throw Error('Check channel and message.')
+  if(channel!=='Room'&&!s.minds[channel]||!text.trim())throw Error('Check channel and message.')
   const msg={id:s.session+'-'+(++s.serial),channel,from,text:text.slice(0,1800),at:round(s.time),date:new Date().toISOString()}
   s.chat.push(msg)
   if(s.chat.length>900)s.chat.splice(0,100)
@@ -225,6 +237,7 @@ export function say(s,name,channel,text){
 }
 // An activity may stop at any moment. Never leave a bent torso or a sleeping face behind.
 function relax(s,p,a){
+  if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=0;return}
   if(!a||!activityOps.includes(a.op))return
   if(a.op==='perform'&&s.tune)s.tune.over=true
   p.asleep=false;p.joints={}
@@ -235,20 +248,31 @@ export function halt(s,name){
 }
 export function reset(s,kind){
   const fresh=createWorld({practiceRoom:s.practiceRoom})
-  if(kind==='Everything'){Object.assign(s,fresh);return}
+  // Whoever lives here stays, with the same looks and voice.
+  const crew=Object.keys(s.minds).filter(n=>!fresh.minds[n]),home=housing(s)
+  const again=()=>{for(const n of crew){const spot=home.free({x:0,z:12});s.people[n]=body(spot.x,spot.z,spot.yaw);rest(s.people[n]);stepFeet(s.people[n],1/60)}}
+  if(kind==='Everything'){
+    const cast=s.cast;Object.assign(s,fresh);s.cast=cast
+    for(const n of crew){s.minds[n]=home.mind();s.skills[n]={};s.drafts[n]='';s.hoops[n]={shots:0,made:0,run:0};s.game.score[n]=0}
+    again();return
+  }
   if(kind==='Environment'){
     for(const key of ['people','items','lines','paint','plot','game','sky','tune'])s[key]=fresh[key]
+    again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??=pos(t.x,t.y+.12,t.z)}
     s.boardTitle=null;s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}
     sense(s)
   }else if(kind==='Minds'){
-    for(const n of Object.keys(s.minds)){halt(s,n);for(const k of ['guidance','initiative','vision','assist','hearing','persona'])fresh.minds[n][k]=s.minds[n][k]}
+    for(const n of Object.keys(s.minds)){halt(s,n);fresh.minds[n]??=home.mind();fresh.drafts[n]??='';for(const k of ['heat','guidance','initiative','vision','assist','hearing','persona'])fresh.minds[n][k]=s.minds[n][k]}
     for(const key of ['session','minds','chat','drafts','notes'])s[key]=fresh[key]
   }else if(kind==='Creations'){
-    for(const key of ['plot','world','history','gallery','garden','basket','hoops','notes2'])s[key]=fresh[key]
+    for(const key of ['plot','world','history','gallery','garden','basket','notes2','grid','album'])s[key]=fresh[key]
+    for(const n of Object.keys(s.hoops))s.hoops[n]={shots:0,made:0,run:0}
+    for(const t of s.things){delete s.items[t.id];for(const p of Object.values(s.people)){for(const k of slots)if(p[k]===t.id)p[k]=null;if(p.ride===t.id)p.ride=null}}
+    s.things=[];s.thingRev=(s.thingRev||0)+1
     s.heavy++
   }else if(kind==='Skills'){
-    s.skills=fresh.skills
+    s.skills=Object.fromEntries(Object.keys(s.minds).map(n=>[n,{}]))
     for(const n of Object.keys(s.minds))s.minds[n].practice=[]
   }else throw Error('Unknown reset')
 }
@@ -330,6 +354,9 @@ export function enqueue(s,name,actions){
   const batch=[]
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
+    if(openOps.includes(a.op)){batch.push(openStep(s,a));continue}
+    // Everything that needs the room starts with the way back through the door.
+    if(!s.practiceRoom&&indoor(a)&&![...p.queue,...batch].some(q=>q.op==='go')&&!inside(p))batch.push(openStep(s,{op:'go',to:{x:0,z:4.7},near:.6}))
     if(activityOps.includes(a.op)){batch.push(activityStep(a));continue}
     if(a.op==='approach'&&stations[String(a.target).toLowerCase()]&&!s.practiceRoom){
       batch.push(activityStep({op:'station',target:String(a.target).toLowerCase()}));continue
@@ -347,7 +374,8 @@ export function enqueue(s,name,actions){
     // Only the explicit wipe operation can clear the entire board.
     batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:fixtures),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
-      color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.003,.03)}:{})})
+      color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
+      ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
   }
   p.queue.push(...batch)
 }
@@ -374,9 +402,34 @@ function finish(s,n,ok,why){
   m.practice.push(row);if(m.practice.length>100)m.practice.shift()
   const counter=s.skills[n][a.op]??={ok:0,fail:0};counter[ok?'ok':'fail']++
 }
-function blocked(s,n,x,z,y){
+// Work at a board happens in the board's own frame, as if it hung at the usual place.
+let frame=null
+const toWorld=(b,x,z)=>({x:b.x+x*Math.cos(b.yaw)-(z+4.1)*Math.sin(b.yaw),z:b.z+x*Math.sin(b.yaw)+(z+4.1)*Math.cos(b.yaw)})
+const toBoard=(b,x,z)=>({x:(x-b.x)*Math.cos(b.yaw)+(z-b.z)*Math.sin(b.yaw),z:-(x-b.x)*Math.sin(b.yaw)+(z-b.z)*Math.cos(b.yaw)-4.1})
+export const standAt=(b,u=.5)=>({...toWorld(b,(u-.5)*4-.2,-3.36),yaw:b.yaw})
+function onBoard(p,a,b,work){
+  const turn=(f,q)=>q&&Object.assign(q,f(b,q.x,q.z)),all=f=>{for(const q of new Set([p,p.hand,p.left,a.origin,...Object.values(p.elbows||{})]))turn(f,q)}
+  all(toBoard);p.yaw=wrap(p.yaw-b.yaw);frame=b
+  try{work()}finally{
+    frame=null;all(toWorld);p.yaw=wrap(p.yaw+b.yaw)
+    if(p.lower?.origin&&p.lower.origin!==p.hand&&!p.lower.turned){turn(toWorld,p.lower.origin);p.lower.turned=true}
+  }
+}
+const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
+function blocked(s,n,x,z,y,ghost){
+  if(frame)({x,z}=toWorld(frame,x,z))
   const r=Math.hypot(x,z)
-  if(s.practiceRoom?r>5.27:(r>6.77&&!(z>0&&Math.abs(x)<1.55))||r>9.1)return 'shell'
+  if(s.practiceRoom){if(r>5.27)return 'shell'}
+  else if(r>land.inner){
+    const way=Math.abs(x)<land.rail&&z>0
+    if(!s.open){if(!way||r>9.1)return 'shell'}
+    else{
+      if(r<land.shell&&!way)return 'shell'
+      if(z>6.9&&z<land.gate&&Math.abs(x)>land.rail&&Math.abs(x)<land.rail+.45)return 'railing'
+      if(r>land.edge)return 'the end of the land'
+    }
+    if(r>land.shell||z>6.9)return outdoors(s,n,x,z,y,ghost)
+  }
   if(!s.practiceRoom&&z< -3.46&&z> -4.9&&Math.abs(x)<2.43)return 'tray'
   const table=surfaces.table
   if(!s.practiceRoom&&table&&Math.abs(x-table.x)<table.rx+.26&&Math.abs(z-table.z)<table.rz+.26&&y<table.top-.01)return 'table'
@@ -391,8 +444,23 @@ function blocked(s,n,x,z,y){
     for(const [px,pz] of pots)if(Math.hypot(x-px,z-pz)<.55&&Math.hypot(me.x-px,me.z-pz)>=.55)return 'plant'
     if(s.plot&&inPlot({x,z},.2)&&!inPlot(me,.2))return 'build'
   }
-  for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&Math.hypot(q.x-x,q.z-z)<.58)return who
+  if(!ghost)for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&!q.ride&&Math.hypot(q.x-x,q.z-z)<.58&&!passing(s,s.people[n],q))return who
   if(s.items.cube&&dist(s.items.cube,{x,z})<.51&&y<.5&&!owner(s,'cube'))return 'cube'
+  return ''
+}
+// Two people who have been in each other's way for a while squeeze past.
+const passing=(s,me,q)=>me&&(me.pass>s.time||Math.hypot(q.x-me.x,q.z-me.z)<.5)
+function outdoors(s,n,x,z,y,ghost){
+  for(let i=0;i<trees.length;i++){const t=trees[i];if(Math.abs(t.x-x)<.42&&Math.abs(t.z-z)<.42&&!s.grid.felled?.includes(i))return 'a tree'}
+  if(Math.hypot(x-pond.x,z-pond.z)<pond.r)return 'the pond'
+  if(Math.hypot(x-campfire.x,z-campfire.z)<.62)return 'the campfire'
+  for(const b of boardSpots){
+    if(b.id==='wall')continue
+    const q=toBoard(b,x,z);if(q.z< -3.5&&q.z> -4.75&&Math.abs(q.x)<2.4)return b.name
+  }
+  for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&Math.hypot(t.x-x,t.z-z)<t.big*.42+.2&&Math.hypot(t.x-s.people[n].x,t.z-s.people[n].z)>=t.big*.42+.2)return t.name
+  if(noRoom(s,x,z,y||0))return 'blocks'
+  if(!ghost)for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&!q.ride&&Math.abs(q.y-(y||0))<1.6&&Math.hypot(q.x-x,q.z-z)<.52&&!passing(s,s.people[n],q))return who
   return ''
 }
 export function move(s,n,dx,dz){
@@ -404,7 +472,9 @@ export function move(s,n,dx,dz){
     if(obstacle){p.touch='Blocked by '+obstacle;return false}
   }
   if(p.offer){p.offer=null;p.touch='Offer withdrawn'}
-  p.x+=dx;p.z+=dz;p.walk+=Math.hypot(dx,dz)*5.6;rest(p);attach(s,p);return true
+  p.x+=dx;p.z+=dz;p.walk+=Math.hypot(dx,dz)*5.6
+  if(!frame&&!s.practiceRoom&&!p.air&&!inside(p)){const up=floorAt(s,p.x,p.z,p.y);if(up>p.y)p.y=up}
+  rest(p);attach(s,p);return true
 }
 function locate(s,n,id){
   if(id==='center')return center
@@ -679,13 +749,13 @@ function completeGrip(p,a,end,why,point='hand'){
 }
 function paintStroke(s,a,u,v){
   const from=a.prev||[u,v]
-  if(a.op!=='wipe')s.lines.push([...from,u,v,a.op==='erase'?'#ffffff':a.color,a.op==='erase'?.058:a.op==='spray'?.035:a.width||.006])
+  if(a.op!=='wipe')sheet(s,a).lines.push([...from,u,v,a.op==='erase'?'#ffffff':a.color,a.op==='erase'?.058:a.op==='spray'?.035:a.width||.006,...(a.style?[a.style]:[])])
   a.prev=[u,v]
 }
 
 function act(s,n,p,dt){
   if(!p.action&&p.queue.length){
-    if(p.offer){p.offer=null;p.touch='Offer withdrawn'}
+    if(p.offer&&p.queue[0].op!=='handover'){p.offer=null;p.touch='Offer withdrawn'}
     delete p.lower
     if(['turn','walk','sidestep','jump','approach','sit','search','look','give'].includes(p.queue[0].op)&&p.joints){
       for(const side of sides)for(const key of ['Hip','Knee','Ankle'])delete p.joints[side+key]
@@ -704,12 +774,14 @@ function act(s,n,p,dt){
   const end=(ok,why)=>finish(s,n,ok,why), fail=why=>end(false,why)
   a.t+=dt
   const f=clamp(a.t/.55,0,1)
-  if(a.t>(a.limit||(op==='wipe'?60:op==='nap'?70:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
+  if(a.t>(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
   if(s.practiceRoom&&!['pose','turn','gaze','tilt','walk','sidestep','jump','crouch','raise','salute','wave','look','approach','rest','hold','stand'].includes(op))
     return fail('No props or other bodies in the practice room')
   if(q?.away)return fail(id+' is not in the room')
   if((p.seated||p.sitProgress)&&!['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look',...seatedOps].includes(op))
     return fail('Stand before moving or interacting')
+  if(openOps.includes(op))return open(s,n,p,a,dt,end,kit)
+  if(p.ride)return fail('Get off first')
   if(activityOps.includes(op))return activity(s,n,p,a,dt,end,kit)
   if(op==='build'){
     const result=build(s,n,id,amount)
@@ -1051,7 +1123,7 @@ function act(s,n,p,dt){
     return
   }
   if(!['draw','erase','spray','wipe'].includes(op))return fail('Unsupported motor request')
-  if(p.held!==({draw:'pen',erase:'eraser',wipe:'eraser',spray:'spray'})[op])return fail('Wrong tool in right hand')
+  if(kindOf(p.held||'')!==({draw:'pen',erase:'eraser',wipe:'eraser',spray:'spray'})[op])return fail('Wrong tool in right hand')
   if(op==='spray'&&id!=='board'){
     const d=Math.hypot(p.x,p.z),t=b||fixtures[id]
     let v
@@ -1063,12 +1135,20 @@ function act(s,n,p,dt){
     if(f===1){s.paint.push({x,y,z,nx,ny,nz,r:.19,color:a.color,item:b?id:null});end(true,'Sprayed '+id)}
     return
   }
+  const stand=a.board&&boardSpots.find(b=>b.id===a.board)
+  if(stand&&stand.id!=='wall')return onBoard(p,a,stand,()=>ink(s,n,p,a,dt,end))
+  ink(s,n,p,a,dt,end)
+}
+function ink(s,n,p,a,dt,end){
+  const {op,target:id}=a,fail=why=>end(false,why),page=sheet(s,a)
+  // Another artist at the same board gets a moment to step aside.
+  const shift2=dx=>{if(move(s,n,dx,0)){a.waited=0;return true}return s.people[p.touch.replace('Blocked by ','')]&&(a.waited=(a.waited||0)+dt)<7?null:false}
   if(op==='wipe'&&!a.reserved){
     if(id&&id!=='board')return fail('Wipe is for the board')
     if(p.z> -2.85||Math.abs(p.x)>2.75)return fail('Approach board first')
-    const path=wipePath(s.lines)
+    const path=wipePath(page.lines)
     if(!path)return fail('Board has marks outside reach')
-    if(!path.length){s.lines=[];return end(true,'Board already clear')}
+    if(!path.length){page.lines=[];return end(true,'Board already clear')}
     a.points=path
   }
   if(!a.points.length)return fail('Supply normalized stroke points')
@@ -1077,13 +1157,13 @@ function act(s,n,p,dt){
       return fail('Path includes a mark above reach. Use v from 0.29 to 0.93. No marks changed.')
     // Reserve enough slots for every segment before touching the board. Avoid
     // partial strokes at the cap, including when two bodies try to draw at once.
-    if(Object.values(s.people).some(o=>o!==p&&o.action?.reserved))return fail('Board already in use')
+    if(op==='wipe'&&Object.values(s.people).some(o=>o!==p&&o.action?.reserved&&(o.action.board||'wall')===(a.board||'wall')))return fail('Board already in use')
     const limit=a.points.reduce((sum,[u,v],i)=>!i?1:
       sum+Math.max(1,Math.ceil(Math.hypot(4*(u-a.points[i-1][0]),2*(v-a.points[i-1][1]))/.05)),0)
     // Erasure is stored as white strokes. Keep a bounded reserve so the pen
     // cannot consume every available segment and strand the eraser.
     a.capacity=op==='erase'?6512:6000
-    if(op!=='wipe'&&s.lines.length+limit>a.capacity)return fail('Too little board space for this path. Use a shorter path or request a whole-board wipe.')
+    if(op!=='wipe'&&page.lines.length+limit>a.capacity)return fail('Too little board space for this path. Use a shorter path or request a whole-board wipe.')
     a.reserved=true
   }
   if(p.z> -2.85||Math.abs(p.x)>2.75)return fail('Approach board first')
@@ -1092,18 +1172,19 @@ function act(s,n,p,dt){
   if(mark.y>2.08)return fail('Mark above reach. Use v between 0.29 and 0.93.')
   function closeStroke(){
     const origin=p.hand,bend=p.crouch
-    if(op==='wipe')s.lines=[]
+    if(op==='wipe')page.lines=[]
     end(true,op==='wipe'?'Board wiped by contact, 0 marks remain':'Board contact recorded, '+a.index+' points')
     p.lower={origin,bend,at:s.time};p.hand=origin
     noise(s,n,p,op+' on board',4)
   }
   if(a.prev){
     // Keep the tip in contact along the actual path, including between distant waypoints.
-    const from=p.hand, next=mix(from,mark,dt*(1.15+(a.width||0)*28)/Math.max(.001,gap(from,mark)))
+    const from=p.hand, next=mix(from,mark,dt*(1.35+Math.min(a.width||0,.03)*32)/Math.max(.001,gap(from,mark)))
     const x=next.x-.2
-    if(!move(s,n,x-p.x,0))return fail(p.touch)
+    const moved=shift2(x-p.x)
+    if(!moved)return moved===null?undefined:fail(p.touch)
     p.hand=next;p.crouch=clamp(1.05-next.y,0,.66);p.pitch=Math.atan2(next.y-(1.6-p.crouch),.86)
-    if(op!=='wipe'&&s.lines.length>=a.capacity)return fail('Board stroke storage full')
+    if(op!=='wipe'&&page.lines.length>=a.capacity)return fail('Board stroke storage full')
     const reached=gap(next,mark)<.001
     if(reached||Math.hypot(4*(next.x/4+.5-a.prev[0]),2*((2.65-next.y)/2-a.prev[1]))>=.05)
       paintStroke(s,a,next.x/4+.5,(2.65-next.y)/2)
@@ -1112,7 +1193,7 @@ function act(s,n,p,dt){
     return
   }
   const from=p.hand,targetX=mark.x-.2,shift=clamp(targetX-p.x,-dt*1.25,dt*1.25)
-  if(Math.abs(shift)>.001&&!move(s,n,shift,0))return fail(p.touch)
+  if(Math.abs(shift)>.001){const moved=shift2(shift);if(!moved)return moved===null?undefined:fail(p.touch)}
   if(p.z> -3.39&&!move(s,n,0,-Math.min(dt,3.39+p.z)))return fail(p.touch)
   p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
   p.pitch=Math.atan2(mark.y-(1.6-p.crouch),.86)
@@ -1122,13 +1203,13 @@ function act(s,n,p,dt){
   if(walking)return
   p.walk=0
   if(gap(p.hand,mark)>.001)return
-  if(op!=='wipe'&&s.lines.length>=a.capacity)return fail('Board stroke storage full')
+  if(op!=='wipe'&&page.lines.length>=a.capacity)return fail('Board stroke storage full')
   paintStroke(s,a,u,v);a.index=(a.index||0)+1
   if(a.index===a.points.length)closeStroke()
 }
 // A bounded substep prevents a fast throw crossing a thin contact in one frame.
 // This is a tabletop model: solid fixture footprints, no simulated spin.
-const bounce=id=>id==='ball'?.64:id==='cube'?.09:.17
+const bounce=id=>id==='ball'?.64:id==='football'?.58:id==='cube'?.09:.17
 function surfaceContact(b,id,box){
   const x=b.x-box.x,z=b.z-box.z,dx=box.rx+width[id]-Math.abs(x),dz=box.rz+depth[id]-Math.abs(z)
   if(dx<=0||dz<=0)return 0
@@ -1138,8 +1219,15 @@ function surfaceContact(b,id,box){
   if(b[v]*sign<0)b[v]*=-bounce(id)
   return 0
 }
-function bounds(b,id){
+function bounds(b,id,px,pz,wide){
   const r=Math.hypot(b.x,b.z),radius=7.01-width[id]
+  if(wide&&(pz>9.1&&b.z>7||Math.hypot(px,pz)>land.shell-.1&&!(Math.abs(px)<1.8&&pz>0&&pz<9.2))){
+    // Outside. The Egg is round and hard, and the land ends in a hedge.
+    const nx=b.x/r,nz=b.z/r,wall=land.shell+width[id],door=Math.abs(b.x)<1.5&&b.z>0
+    if(r<wall&&!door){const v=b.vx*nx+b.vz*nz;b.x=nx*wall;b.z=nz*wall;if(v<0){b.vx-=v*(1+bounce(id))*nx;b.vz-=v*(1+bounce(id))*nz}}
+    if(r>land.edge-.5){const v=b.vx*nx+b.vz*nz;b.x=nx*(land.edge-.5);b.z=nz*(land.edge-.5);if(v>0){b.vx-=v*1.4*nx;b.vz-=v*1.4*nz}}
+    return
+  }
   if(r<=radius)return
   if(b.z>0&&Math.abs(b.x)<1.8){
     // Keep the doorway open. Outside, the path ends at the walking limit.
@@ -1148,7 +1236,7 @@ function bounds(b,id){
       const side=Math.sign(b.x);b.x=side*edge
       if(b.vx*side>0)b.vx*=-bounce(id)
     }
-    if(b.z>end){b.z=end;if(b.vz>0)b.vz*=-bounce(id)}
+    if(b.z>end&&!wide){b.z=end;if(b.vz>0)b.vz*=-bounce(id)}
     return
   }
   const nx=b.x/r,nz=b.z/r,impulse=Math.max(0,b.vx*nx+b.vz*nz)*(1+bounce(id))
@@ -1164,12 +1252,29 @@ function backboard(b,id,px,pz){
   b.x-=(now-face)*ox;b.z-=(now-face)*oz
   if(speed>0){b.vx-=speed*1.5*ox;b.vz-=speed*1.5*oz}
 }
+// Goals, trees and blocks outside stop a ball.
+function outdoorContact(s,b,id,px,pz){
+  const w=width[id]
+  for(let i=0;i<trees.length;i++){
+    const t=trees[i],dx=b.x-t.x,dz=b.z-t.z
+    if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||s.grid.felled?.includes(i))continue
+    const d=Math.hypot(dx,dz)||.01,r=.16+w
+    if(d<r){const nx=dx/d,nz=dz/d,v=b.vx*nx+b.vz*nz;b.x=t.x+nx*r;b.z=t.z+nz*r;if(v<0){b.vx-=1.5*v*nx;b.vz-=1.5*v*nz}}
+  }
+  if(gridIndex(s).map.size&&noRoomFor(s,b.x,b.y,b.z,w)){
+    if(!noRoomFor(s,px,b.y,b.z,w)){b.x=px;b.vx*=-bounce(id)}
+    else if(!noRoomFor(s,b.x,b.y,pz,w)){b.z=pz;b.vz*=-bounce(id)}
+    else{b.x=px;b.z=pz;b.vx*=-.4;b.vz*=-.4}
+  }
+}
+const noRoomFor=(s,x,y,z,w)=>solidAt(s,x+w,y,z)||solidAt(s,x-w,y,z)||solidAt(s,x,y,z+w)||solidAt(s,x,y,z-w)
 function bodyContact(s,b,id){
   if(Math.hypot(b.vx,b.vz,b.vy)<.1)return
   for(const p of Object.values(s.people)){
     // A shot leaves through the shooter's own hands.
     if(p.away||p.action?.op==='shoot')continue
     if(b.y-h[id]>p.y+1.76-p.crouch||b.y+h[id]<p.y)continue
+    if(p.action?.op==='kick'||p.action?.op==='dribble')continue
     const r=.216+width[id],d=dist(p,b)
     if(d>=r)continue
     const nx=d?(b.x-p.x)/d:1,nz=d?(b.z-p.z)/d:0,speed=-(b.vx*nx+b.vz*nz)
@@ -1201,6 +1306,8 @@ function propContact(s,i,a,j,b){
   a[v]+=ratio*impulse;b[v]-=(1-ratio)*impulse
   if(speed>.8)noise(s,null,a,i+' hit '+j,5)
 }
+// The board in the garden has a tray as well.
+const outerTray=(b,id)=>{for(const t of boardSpots)if(t.id!=='wall'&&Math.abs(b.x-t.x)<2.4&&Math.abs(b.z-t.z)<2.4){const q=toBoard(t,b.x,b.z);if(Math.abs(q.x)<2&&Math.abs(q.z+3.97)<.24&&b.y-h[id]>=surfaces.tray.top-.02)return surfaces.tray.top}return 0}
 // While something is being built, loose props bounce off the rug instead of vanishing inside it.
 const rug={x:plot.x,z:plot.z,rx:plot.half,rz:plot.half,top:3}
 function physics(s,dt){
@@ -1215,8 +1322,10 @@ function physics(s,dt){
     for(const [id,b] of loose){
       const px=b.x,pz=b.z
       b.x+=b.vx*dt;b.z+=b.vz*dt
-      bounds(b,id)
-      let floor=Math.max(surfaceContact(b,id,surfaces.tray),surfaceContact(b,id,surfaces.bench),surfaces.table?surfaceContact(b,id,surfaces.table):0,surfaceContact(b,id,board))
+      bounds(b,id,px,pz,s.open&&!s.practiceRoom)
+      const wild=!s.practiceRoom&&!inside(b)
+      if(wild)outdoorContact(s,b,id,px,pz)
+      let floor=wild?Math.max(outerTray(b,id),floorAt(s,b.x,b.z,Math.max(0,b.y-h[id]-.3))):Math.max(surfaceContact(b,id,surfaces.tray),surfaceContact(b,id,surfaces.bench),surfaces.table?surfaceContact(b,id,surfaces.table):0,surfaceContact(b,id,board))
       if(!s.practiceRoom){
         for(const key in solids)floor=Math.max(floor,surfaceContact(b,id,solids[key]))
         if(s.plot)surfaceContact(b,id,rug)
@@ -1228,7 +1337,7 @@ function physics(s,dt){
         b.y=floor
         if(b.vy< -1)noise(s,null,b,id+' impact',6)
         b.vy=b.vy< -1?-b.vy*bounce(id):0
-        const drag=Math.exp(-dt*(id==='ball'?1.65:id==='cube'?4.5:3))
+        const drag=Math.exp(-dt*(id==='football'?.95:id==='ball'?1.65:id==='cube'?4.5:3))
         b.vx*=drag;b.vz*=drag
         if(Math.hypot(b.vx,b.vz)<.006)b.vx=b.vz=0
       }
@@ -1240,23 +1349,28 @@ function physics(s,dt){
   for(const dot of s.paint)if(dot.item){const t=s.items[dot.item];Object.assign(dot,pos(t.x,t.y+h[dot.item]+.01,t.z))}
 }
 // Everything an activity may use. It cannot bypass collision or invent a grip.
-const kit={rest,mix,local,steer,move,blocked,owner,ungrip,noise,surface:surfaceForItem,
+const kit={rest,mix,local,steer,move,blocked,owner,ungrip,noise,surface:surfaceForItem,attach,sheet,standAt,arms,limits:jointLimits,
   random(s){s.rng=(Math.imul(s.rng||20261,1664525)+1013904223)>>>0;return s.rng/4294967296}}
 export function tick(s,seconds){
   let left=clamp(seconds,0,1)
   while(left>1e-6){
     const dt=Math.min(left,1/60);left-=dt;s.time+=dt
     for(const [n,p] of Object.entries(s.people)){
-      if(p.y>0||p.vy){
+      const wild=!s.practiceRoom&&(p.z>6.9||p.y>2||!inside(p))
+      if(p.ride)p.air=false
+      else if(p.y>0||p.vy){
         const bench=!s.practiceRoom&&p.y>=.5&&Math.abs(p.x+3)<1.2&&Math.abs(p.z+1.5)<.63
         const cubeTop=s.items.cube?s.items.cube.y+h.cube:Infinity
         const cube=p.y>=cubeTop&&dist(p,s.items.cube)<.51
         const t=surfaces.table,onTable=!s.practiceRoom&&t&&p.y>=t.top&&Math.abs(p.x-t.x)<t.rx+.26&&Math.abs(p.z-t.z)<t.rz+.26
-        const ground=cube?cubeTop:bench?.5:onTable?t.top:0
+        const ground=wild?floorAt(s,p.x,p.z,p.y-.3):cube?cubeTop:bench?.5:onTable?t.top:0
+        const was=p.vy
         p.vy-=dt*9.81;p.y+=p.vy*dt
         if(p.y<=ground){p.y=ground;p.vy=0}
+        p.air=p.y>ground+.004
+        if(!p.air&&was< -7.5)noise(s,n,p,n+' landed hard',6)
         rest(p)
-      }
+      }else p.air=false
       if(p.offer&&(s.people[p.offer].away||dist(p,s.people[p.offer])>1.65||!validHand(s.people[p.offer],p.hand))){
         p.offer=null;p.touch='Offer withdrawn. Recipient moved out of reach.';rest(p)
       }
@@ -1271,7 +1385,7 @@ export function tick(s,seconds){
       attach(s,p)
     }
     physics(s,dt)
-    if(!s.practiceRoom)lifeStep(s,dt,kit)
+    if(!s.practiceRoom){lifeStep(s,dt,kit);openTick(s,dt,kit)}
     if(!s.sensed||s.time-s.sensed>.125){sense(s);s.sensed=s.time}
   }
 }

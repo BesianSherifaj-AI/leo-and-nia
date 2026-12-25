@@ -109,7 +109,7 @@ test('a ball impacts a resident and the collision is felt and heard',()=>{
 })
 
 test('the shell preserves tangential velocity and the path stops a rolling ball',()=>{
-  const s=createWorld()
+  const s=createWorld();s.open=false
   const b=flight(s,'ball',6.72,1,0,8,0,2)
   tick(s,.02)
   assert.ok(b.vx<0&&b.vz>0)

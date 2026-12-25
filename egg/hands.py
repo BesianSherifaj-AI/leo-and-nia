@@ -10,6 +10,7 @@ BLOCKS = "white cream red orange yellow green mint teal blue navy purple pink br
 HANDS = ["line", "curve", "round", "box", "fill round", "fill box", "dots"]
 MOVES = ["step left", "step right", "step forward", "step back", "turn left", "turn right", "spin", "jump", "crouch", "sway",
          "arms up", "arms wide", "arms down", "right arm up", "left arm up", "arms forward", "clap", "nod", "shake head", "bow", "freeze"]
+TOOLS = ["marker", "chalk", "spray", "neon", "eraser"]
 GESTURES = ["none", "laugh", "clap", "cheer", "think", "bow", "stretch", "facepalm"]
 THEN = ["keep going", "finished", "give up"]
 NOTES = "A3 B3 C4 D4 E4 F4 G4 A4 B4 C5 D5 E5 F5 G5 A5 B5 C6"
@@ -46,7 +47,7 @@ SPEAK = " say: something you say out loud right now, or empty if you would rathe
 CARE = "\nIf a wish is hateful, sexual, gory or mocks a real person, choose give up."
 DRAW = """You stand at a whiteboard with a pen. There is no template and nobody corrects you: this is your own drawing, in your own style. You move your hand a few strokes at a time and look at the board after each turn.
 The board: x runs from 0 (left edge) to 100 (right edge). y runs from 0 (TOP) to 100 (BOTTOM). Draw big: use most of the board.
-A stroke has: part (what it is), color, brush (1 fine line to 10 fat marker), hand (how you move) and points [x,y]:
+A stroke has: part (what it is), color, tool (marker is clean and strong, chalk is rough and soft, spray is a wide mist, neon glows, eraser takes away what is under it), brush (1 hair-fine, 3 a pen, 8 a fat marker, 20 a broad brush for big areas), hand (how you move) and points [x,y]:
 round: a circle or oval. Give 2 points, its top left and its bottom right. box: a rectangle, the same 2 points. fill round, fill box: the same, but coloured in.
 line: straight from point to point, 2 or more points. End at the first point again to close a triangle. curve: one smooth bow through 3 to 9 points. dots: one dab at each point, good for eyes.
 Work like a person who draws. First decide where everything goes, so that the parts fit together: a head sits on a body, a roof sits on walls, both eyes are inside the head. Draw the outline of the biggest shape first, then the outlines of the parts that make it recognizable, then colour and small details. Bodies, heads, wheels and treetops are round. Colouring in covers what is under it, so colour first and draw details on top, in another colour: gray eyes on a gray face cannot be seen. Use a brush of 2 to 4 for outlines and 6 to 10 for colouring in. Use the colours the thing really has, or the ones you feel like. When something looks wrong, improve it with what you add next. Never repeat a stroke that is already there.""" + CARE
@@ -85,10 +86,12 @@ def turn(kind, c, voice, ask):
     speak, say = ("", {}) if c.get("quiet") else (SPEAK, {"say": SAY})
     if kind == "stroke":
         see = "Look at the picture of the board." if c.get("image") else "You remember what you drew."
-        text = (f"You want to draw: {subject or free}.{wish}\nDone so far:\n" + _history(c, "done", "Nothing. The board is empty.") +
+        mate = tidy(c.get("mate"), 20)
+        pair = (f"\nYou draw together with {mate} on one board. The {c.get('side', 'left')} half is yours, {mate} draws on the other half at the same time. Your x 0 to 100 covers only your half. The picture shows the whole board: fit your part to theirs." if mate else "")
+        text = (f"You want to draw: {subject or free}.{wish}{pair}\nDone so far:\n" + _history(c, "done", "Nothing. The board is empty.") +
                 f"\n\n{see} see: what it looks like now and what it needs next, honestly, in a few words. strokes: your next 1 to 3 strokes. "
                 "then: keep going, finished when you are happy with it, or give up. title: your own name for it once it is finished, otherwise empty." + speak + hurry)
-        stroke = obj(part=words(26), color=one(list(INK)), brush=number(1, 10), hand=one(HANDS), points=some(some(number(0, 100), 2, 2), 1, 9))
+        stroke = obj(part=words(26), color=one(list(INK)), brush=number(1, 20), tool=one(TOOLS), hand=one(HANDS), points=some(some(number(0, 100), 2, 2), 1, 9))
         r = ask(voice + "\n" + DRAW, _content(c, text), obj(see=words(110), strokes=some(stroke, 1, 3), then=one(THEN), title=words(46), **say), temperature=.6, tokens=460)
         for s in r["strokes"]:
             s["color"], s["name"], s["part"] = INK[s["color"]], s["color"], tidy(s["part"], 26)

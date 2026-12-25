@@ -1,0 +1,598 @@
+// What a body can do anywhere on the land. Every step is a real movement with a measured
+// result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
+// blocks, press, build a gadget, shoot foam balls, ride and drive.
+import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes} from './places.js'
+import {legs,plan,straight,zone} from './nav.js'
+import {B,REACH,cell,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder} from './grid.js'
+import {powerStep,dart,firework} from './power.js'
+import {checkThing,thingSize} from './things.js'
+
+const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
+export const openOps=['go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover']
+export const greetings=['handshake','high five','fist bump','hug','hold hands']
+// Work that happens inside the Egg. The way there is walked first.
+const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search'])
+export const indoor=a=>a.board&&a.board!=='wall'?false:roomOps.has(a.op)||['draw','erase'].includes(a.op)||a.op==='approach'&&!(/^(leo|nia|you|t\d+|football)$/i.test(a.target)||/^[A-Z]/.test(a.target))
+const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
+const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?clamp(Number(v),a,b):d
+const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)?{x:clamp(v.x,-land.edge,land.edge),z:clamp(v.z,-land.edge,land.edge),...(Number.isFinite(v.yaw)?{yaw:v.yaw}:{})}:null
+export function openStep(s,a){
+  const step={op:a.op,target:'',amount:0}
+  const to=point(a.to)||text(a.to??a.target,40);if(to)step.to=to
+  if(typeof to==='string'&&s.people[to])step.target=to
+  for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
+  for(const k of ['run','left','force','reverse'])if(a[k])step[k]=true
+  if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
+  if(a.op==='body')step.frames=frames(a.frames)
+  if(a.op==='blocks'){
+    if(!Array.isArray(a.list)||!a.list.length||a.list.length>200)throw Error('Name one to two hundred blocks.')
+    step.list=a.list.map(r=>{
+      const [x,y,z,kind,dir,data]=r
+      if(![x,y,z].every(Number.isInteger)||kind&&!kinds[kind])throw Error('Unknown block or place.')
+      return [x,y,z,kind||'',dir|0,data|0]
+    })
+  }
+  if(a.op==='press')step.at=Array.isArray(a.at)&&a.at.length===3&&a.at.every(Number.isInteger)?a.at:null
+  if(a.op==='make')step.thing=checkThing(a.thing)
+  if(['ride','off','fire','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
+  return step
+}
+const joint=(v,lo,hi)=>num(v,lo,hi,0)
+function frames(list){
+  if(!Array.isArray(list)||!list.length||list.length>24)throw Error('A movement has one to 24 poses.')
+  return list.map(f=>({time:num(f.time,.1,6,.6),joints:Object.fromEntries(Object.entries(f.joints||{}).filter(([k,v])=>/^[a-zA-Z]{4,18}$/.test(k)&&Number.isFinite(v))),crouch:joint(f.crouch,0,.8),
+    turn:joint(f.turn,-360,360),step:joint(f.step,-1.5,1.5),side:joint(f.side,-1.5,1.5),jump:!!f.jump}))
+}
+// ---------- Where is it? ----------
+const kindOf=id=>String(id).replace(/\d+$/,'')
+const spotOf=(id,p)=>{const list=stations[id];return list?.map(t=>({...t})).sort((a,b)=>dist(p,a)-dist(p,b))}
+export function whereIs(s,n,ref){
+  if(!ref)return null
+  if(typeof ref==='object')return {...ref,y:0,near:.12,name:'that spot',kind:'spot'}
+  const p=s.people[n],raw=text(ref,40),t=raw.toLowerCase().replace(/^(the|a|an|my|our)\s+/,'').replace(/^(host|me|user|boss)$/,'you')
+  for(const [who,q] of Object.entries(s.people))if(who.toLowerCase()===t)return q.away?null:{x:q.x,y:q.y+1.2-q.crouch,z:q.z,near:.95,name:who,kind:'person',who}
+  if(t==='here'||t==='self')return {x:p.x,y:p.y,z:p.z,near:.5,name:'here',kind:'spot'}
+  const thing=(s.things||[]).filter(g=>g.id===t||g.name.toLowerCase()===t||g.name.toLowerCase().includes(t)&&t.length>3).sort((a,b)=>dist(p,placeOf(s,a))-dist(p,placeOf(s,b)))[0]
+  if(thing){const q=placeOf(s,thing);return {x:q.x,y:q.y+.1,z:q.z,near:thing.big?thing.big*.5+.55:.7,name:thing.name,kind:'thing',id:thing.id}}
+  const ball=/^(soccer ball|football|foot ball)$/.test(t)?'football':/^basket ?ball$/.test(t)?'ball':t==='ball'&&zone(p)!=='in'?'football':t
+  const items=Object.entries(s.items).filter(([id,b])=>!b.hidden&&(id===ball||kindOf(id)===ball)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))
+  if(items.length){const [id,b]=items[0];return {x:b.x,y:b.y,z:b.z,near:.62,name:ball,kind:'item',id}}
+  const make=s.grid.makes.filter(m=>m.name.toLowerCase()===t||m.name.toLowerCase().includes(t)&&t.length>3).at(-1)
+  if(make)return {x:(make.x+make.w/2)*B,y:1,z:(make.z+make.d/2)*B,near:Math.max(make.w,make.d)*B*.5+.7,name:make.name,kind:'make',id:make.id}
+  const mark=landmarks[t]||landmarks[{outside:'terrace',deck:'terrace',goal:'red goal',fire:'campfire','fire pit':'campfire',rocks:'quarry',lake:'pond',water:'pond','football field':'pitch','soccer field':'pitch',meadow:'field'}[t]]
+  if(mark)return {x:mark.x,y:.6,z:mark.z,near:mark.near,name:t,kind:'landmark'}
+  const board=boardSpots.find(b=>b.id===t||b.name===t||t==='board'&&b.id==='wall'||/^(second|other|outdoor) board$/.test(t)&&b.id!=='wall')
+  if(board)return {x:board.x,y:1.6,z:board.z,near:1.5,name:board.name,kind:'board',id:board.id}
+  if(['egg','inside','room','middle','center','home'].includes(t))return {x:0,y:1,z:.4,near:t==='center'||t==='middle'?.3:1.3,name:'the middle of the room',kind:'spot'}
+  if(['table','bench','tray'].includes(t)){const q={table:[3.45,1.05,1.05],bench:[-3,-1.5,1.05],tray:[0,-3.97,.7]}[t];return {x:q[0],y:.7,z:q[1],near:q[2],name:t,kind:'furniture',box:t}}
+  if(stations[t]){const q=solids[t]||spotOf(t,p)[0];return {x:q.x,y:1,z:q.z,near:Math.max(q.rx||.2,q.rz||.2)+.45,name:t,kind:'station',id:t}}
+  if(t==='rug')return {x:-3.1,y:.2,z:3.1,near:1.6,name:t,kind:'furniture'}
+  if(t==='tree'||t==='trees')return null
+  const w=s.world.filter(w=>w.name.toLowerCase().includes(t)&&t.length>3).at(-1)
+  if(w)return {x:lots[w.lot].x,y:1.5,z:lots[w.lot].z,near:5.2,name:w.name,kind:'piece'}
+  const m=t.match(/^\(?\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*\)?$/)
+  if(m)return {...point({x:+m[1],z:+m[2]}),y:0,near:.15,name:t,kind:'spot'}
+  return null
+}
+export const placeOf=(s,t)=>t.big?t:s.items[t.id]||t
+export const byId=(s,id)=>(s.things||[]).find(t=>t.id===id)
+
+// ---------- Walking anywhere ----------
+// Returns true on arrival, false when there is no way, undefined while walking.
+export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
+  if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null}
+  else if(a.legs.length)a.legs[a.legs.length-1]=goal
+  while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null}
+  const leg=a.legs[0],last=a.legs.length===1,close=last?near:leg.pass*.6
+  if(last&&dist(p,goal)<=near+.01){p.walk=0;return true}
+  const free=(x,z,y)=>!k.blocked(s,n,x,z,y,true)
+  if(!a.way){
+    if(straight(s,n,p,leg,(x,z,y)=>Math.hypot(x-leg.x,z-leg.z)<close||free(x,z,y),p.y))a.way=[leg]
+    else{
+      if((a.tries=(a.tries||0)+1)>7)return false
+      const r=plan(s,n,p,leg,close,free)
+      if(!r.path){p.touch='No way on foot to there';return false}
+      a.way=r.path.length?r.path:[leg]
+    }
+  }
+  while(a.way.length>1&&dist(p,a.way[0])<.22)a.way.shift()
+  const next=a.way.length===1&&last?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
+  p.yaw=wrap(p.yaw+clamp(dy,-dt*6,dt*6));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
+  if(Math.abs(dy)>1.1)return
+  const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
+  if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
+  if(k.move(s,n,(next.x-p.x)/d*step,(next.z-p.z)/d*step)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
+  const who=p.touch.replace('Blocked by ','')
+  a.stuck=(a.stuck||0)+dt
+  if(s.people[who]){
+    // Walk around somebody. When both keep dodging, they squeeze past each other.
+    const side=(a.side??=n<who?1:-1)*step
+    if(!k.move(s,n,Math.cos(p.yaw)*side,Math.sin(p.yaw)*side)&&a.stuck>.7)p.pass=s.time+1.4
+    return
+  }
+  // Slide along an edge, then think again.
+  const ex=(next.x-p.x)/d*step,ez=(next.z-p.z)/d*step
+  if(!(Math.abs(ex)>Math.abs(ez)?k.move(s,n,ex,0)||k.move(s,n,0,ez||step*.5):k.move(s,n,0,ez)||k.move(s,n,ex||step*.5,0))||a.stuck>.5){a.way=null;a.stuck=0;if((a.tries=(a.tries||0)+1)>9)return false}
+}
+const face=(p,to,dt,k,rate=5)=>{const d=wrap(angle(p,to)-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*rate,dt*rate));k.rest(p);return Math.abs(d)<.07}
+const lookAt=(p,to,dt)=>{const v=Math.atan2((to.y??1)-(p.y+1.6-p.crouch),Math.max(.3,dist(p,to)));p.pitch+=clamp(clamp(v,-1.2,1)-p.pitch,-dt*3,dt*3)}
+// Which joint angles stretch one arm exactly towards a point.
+export function aimJoints(p,side,to){
+  const sign=side==='left'?-1:1,dx=to.x-p.x,dz=to.z-p.z,c=Math.cos(p.yaw),q=Math.sin(p.yaw)
+  let r=dx*c+dz*q-.21*sign,f=dx*q-dz*c,u=(to.y??1)-(p.y+1.415-p.crouch)
+  const l=Math.hypot(r,f,u)||1;r/=l;f/=l;u/=l
+  const lift=Math.asin(clamp(f,-.86,.999)),out=Math.atan2(Math.max(0,r*sign),-u)
+  return {[side+'Shoulder']:clamp(lift/rad,-60,175),[side+'ShoulderOut']:clamp(out/rad,0,155),[side+'Elbow']:2,[side+'Index']:0,[side+'Thumb']:62,[side+'Middle']:88,[side+'Ring']:88,[side+'Pinky']:88}
+}
+function blend(p,from,to,f){
+  const j=p.joints??={}
+  for(const key of new Set([...Object.keys(from),...Object.keys(to)])){const v=(from[key]||0)+((to[key]||0)-(from[key]||0))*f;if(Math.abs(v)<.05)delete j[key];else j[key]=v}
+}
+const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
+
+export function open(s,n,p,a,dt,end,k){
+  const fail=why=>end(false,why),run=a.run?3.3:1.55
+  if((p.seated||p.sitProgress)&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
+  if(p.ride&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
+  if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false}
+  switch(a.op){
+    case 'go':{
+      const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')
+      if(t.who===n)return fail('That is me')
+      // Furniture has free edges. Walk to the nearest one that is open.
+      if(['station','furniture','board'].includes(t.kind)&&!a.edge){
+        const list=t.kind==='station'?spotOf(t.id,p):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
+        a.edge=list.find(q=>!k.blocked(s,n,q.x,q.z,p.y))||list[0]
+      }
+      const goal=a.edge||t,near=a.edge?.1:a.near||t.near
+      a.lasts??=dist(p,goal)/run*2.2+25;a.limit=a.lasts+2
+      const there=walk(s,n,p,a,goal,near,dt,k,run)
+      if(there===false)return fail('Could not get to '+t.name+'. '+p.touch)
+      if(!there)return
+      lookAt(p,t,dt)
+      if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
+      else if(dist(p,t)>.3&&!face(p,t,dt,k))return
+      return end(true,'Arrived at '+t.name)
+    }
+    case 'follow':{
+      const t=whereIs(s,n,a.to);a.limit=1e9
+      if(!t)return fail('Nobody to follow')
+      const gap=Math.max(.85,a.near||1.25),d=dist(p,t)
+      if(a.seconds&&a.t>a.seconds)return end(true,'Followed '+t.name+' for '+Math.round(a.t)+' seconds')
+      if(d>gap+(a.near2?.35:0)){a.near2=false;if(walk(s,n,p,a,t,gap,dt,k,d>4||a.run?3.4:1.7)===false){a.legs=null;a.tries=0;a.lost=(a.lost||0)+1;if(a.lost>6)return fail('Lost the way to '+t.name)}}
+      else{a.near2=true;p.walk=0;face(p,t,dt,k);lookAt(p,t,dt)}
+      return
+    }
+    case 'circle':{
+      const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+a.to+'” is')
+      const times=a.times||1,way=a.reverse?-1:1,at=(q,r)=>({x:t.x+Math.sin(q)*r,z:t.z+Math.cos(q)*r}),shut=(q,r)=>{const c=at(q,r);return k.blocked(s,n,c.x,c.z,p.y,true)}
+      a.limit=1e9
+      if(!a.on){
+        // The widest open ring near the wished distance.
+        if(!a.ring){
+          const wish=clamp(a.radius||t.near+.35,.75,14)
+          a.ring=[wish,wish-.25,wish+.3,wish+.7,wish-.4,wish+1.2].filter(r=>r>=.72).map((r,i)=>({r,cost:Array.from({length:24},(_,j)=>shut(j*PI/12,r)?1:0).reduce((x,y)=>x+y)+i*.6})).sort((x,y)=>x.cost-y.cost)[0].r
+          const base=Math.atan2(p.x-t.x,p.z-t.z);a.from0=[0,.5,-.5,1,-1,1.6,-1.6,2.4,-2.4,PI].map(o=>base+o).find(q=>!shut(q,a.ring))??base
+        }
+        const there=walk(s,n,p,a,at(a.from0,a.ring),.2,dt,k,run)
+        if(there===false)return fail('Could not get to '+t.name)
+        if(!there)return
+        a.on=true;a.last=Math.atan2(p.x-t.x,p.z-t.z);a.sum=0
+      }
+      const r=a.ring,now=Math.atan2(p.x-t.x,p.z-t.z);a.sum+=wrap(now-a.last)*way;a.last=now
+      if(a.sum>=times*2*PI){p.walk=0;return end(true,'Walked around '+t.name+' '+round(a.sum/2/PI)+' times')}
+      if(a.t>30+times*2*PI*r/run*3)return fail('It took too long. Walked '+round(a.sum/2/PI)+' of '+times+' rounds around '+t.name+'. '+p.touch)
+      if(a.around){
+        // Something stands on the ring. Take the free way past it, then go on circling.
+        const there=walk(s,n,p,a,at(a.around,r),.2,dt,k,run)
+        if(there!==undefined){a.around=null;a.legs=null;a.tries=0;a.last=Math.atan2(p.x-t.x,p.z-t.z);if(there===false&&(a.lost=(a.lost||0)+1)>4)return fail('Something is in the way around '+t.name+'. Walked '+round(a.sum/2/PI)+' of '+times+' rounds. '+p.touch)}
+        return
+      }
+      const ahead=(.35+.25/r)*way,to=at(now+ahead,r)
+      if(shut(now+ahead,r)){for(let o=.5;o<PI;o+=.15)if(!shut(now+o*way,r)&&!shut(now+(o+.12)*way,r)){a.around=now+(o+.1)*way;a.legs=null;a.tries=0;return}}
+      const d=dist(p,to),dy=wrap(angle(p,to)-p.yaw)
+      p.yaw=wrap(p.yaw+clamp(dy,-dt*7,dt*7));k.rest(p)
+      const v=dt*run*(a.speed||1)/Math.max(.01,d)
+      if(k.move(s,n,(to.x-p.x)*v,(to.z-p.z)*v)){a.stuck=Math.max(0,(a.stuck||0)-dt*.5);return}
+      a.stuck=(a.stuck||0)+dt
+      if(s.people[p.touch.replace('Blocked by ','')]){const o={x:(p.x-t.x)/r,z:(p.z-t.z)/r};if(!k.move(s,n,o.x*dt*run,o.z*dt*run)&&a.stuck>.8)p.pass=s.time+1;return}
+      if(a.stuck>.25){a.stuck=0;for(let o=.6;o<PI;o+=.15)if(!shut(now+o*way,r)){a.around=now+(o+.08)*way;a.legs=null;a.tries=0;return}a.around=now+1.2*way}
+      return
+    }
+    case 'point':{
+      const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+a.to+'” is')
+      const length=a.seconds||2.2;a.limit=length+12
+      // Turn only as far as the arm needs.
+      const off=wrap(angle(p,t)-p.yaw)
+      if(!a.on&&Math.abs(off)>.75&&!p.seated&&!p.ground&&!p.ride){p.yaw=wrap(p.yaw+clamp(off,-dt*5,dt*5));k.rest(p);return}
+      a.on??=a.t;const side=a.side??=a.left?'left':p.held&&!p.heldLeft?'left':off<-.5?'left':'right'
+      const f=ease(clamp(Math.min((a.t-a.on)/.35,(length-(a.t-a.on))/.35),0,1)),to=aimJoints(p,side,t)
+      to.headYaw=clamp(off/rad,-60,60)
+      blend(p,{},Object.fromEntries(Object.entries(to).map(([key,v])=>[key,v*f])),1);lookAt(p,t,dt);k.rest(p)
+      p.pointing=t.name
+      if(a.t-a.on>=length){p.joints={};p.pointing=null;k.rest(p);return end(true,'Pointed at '+t.name+' with the '+side+' hand')}
+      return
+    }
+    case 'body':{
+      a.limit=a.frames.reduce((v,f)=>v+f.time,0)+4
+      const i=a.i??=0,f=a.frames[i]
+      if(!f){
+        a.back??={at:a.t,joints:{...p.joints},crouch:p.crouch}
+        const u=ease(clamp((a.t-a.back.at)/.35,0,1));blend(p,a.back.joints,{},u);if(!p.seated)p.crouch=a.back.crouch*(1-u);k.rest(p)
+        if(u<1||p.air)return
+        p.joints={};return end(true,'Did the movement, '+a.frames.length+' poses')
+      }
+      const at=a.at??=a.t
+      if(!a.pose){a.pose={joints:{...p.joints},crouch:p.crouch,yaw:p.yaw};if(f.jump&&!p.vy&&!p.air&&!p.seated)p.vy=3.2;a.goal=Object.fromEntries(Object.entries(f.joints).filter(([key])=>k.limits[key]).map(([key,v])=>[key,clamp(v,...k.limits[key])]))}
+      const u=ease(clamp((a.t-at)/f.time,0,1))
+      blend(p,a.pose.joints,a.goal,u)
+      if(!p.seated&&!p.ground&&!p.ride){
+        p.crouch=a.pose.crouch+(f.crouch-a.pose.crouch)*u
+        if(f.turn)p.yaw=wrap(a.pose.yaw+f.turn*rad*u)
+        if(f.step||f.side){const v=dt/f.time,c=Math.cos(p.yaw),q=Math.sin(p.yaw);k.move(s,n,(q*f.step+c*f.side)*v,(-c*f.step+q*f.side)*v)}
+      }
+      k.rest(p)
+      if(a.t-at>=f.time){a.i++;a.at=null;a.pose=null}
+      return
+    }
+    case 'greet':{
+      const q=s.people[a.to],m=s.minds[a.to];a.limit=60
+      if(!q||q.away||a.to===n)return fail('That person is not here')
+      const gap=a.kind==='hug'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n?q.action:null
+      if(!a.met){
+        // One walks, or both walk towards each other.
+        if(dist(p,q)>gap+.12){
+          if(a.t>40)return fail('Could not reach '+a.to)
+          if(mate&&dist(p,q)<gap+.7&&n>a.to){face(p,q,dt,k);p.walk=0;return}
+          if(walk(s,n,p,a,q,gap+.05,dt,k,1.55)===false)return fail('Could not reach '+a.to)
+          return
+        }
+        a.met=a.t;p.walk=0
+      }
+      const waited=a.t-a.met
+      if(!face(p,q,dt,k)&&!a.joined)return
+      lookAt(p,{x:q.x,y:q.y+1.55,z:q.z},dt)
+      if(!a.asked){a.asked=true;if(m&&!mate){m.asks??=[];m.asks.push({from:n,kind:a.kind,at:s.time});say(s,a.to,n+' is offering you a '+a.kind)}}
+      const ready=mate?.met!==undefined,mid=u=>({x:(p.x+q.x)/2,y:Math.min(p.y,q.y)+u,z:(p.z+q.z)/2})
+      if(!a.joined){
+        // The hand is out. The other one decides whether to take it.
+        const u=ease(clamp(waited/.4,0,1)),hold={'high five':1.7,'hug':1.25}[a.kind]||1.06
+        p.hand=k.mix(p.hand,{...k.local(p,a.kind==='hug'?.3:.1,hold,gap*.46)},u)
+        if(a.kind==='hug')p.left=k.mix(p.left,k.local(p,-.3,hold,gap*.46),u)
+        if(q===s.people.You&&waited>1.2||ready){a.joined=a.t;return}
+        if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}
+        return
+      }
+      const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?2.4:a.kind==='handshake'?2.1:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
+      if(a.kind==='hug'){for(const [key,side] of [['hand',1],['left',-1]])p[key]=k.mix(p[key],{x:q.x+Math.cos(p.yaw)*.13*side+Math.sin(p.yaw)*.1,y:q.y+1.22+.05*side,z:q.z+Math.sin(p.yaw)*.13*side-Math.cos(p.yaw)*.1},u);(p.joints??={}).torsoPitch=-8*u}
+      else if(a.kind==='hold hands')p.hand=k.mix(p.hand,mid(.98),u)
+      else p.hand=k.mix(p.hand,mid(a.kind==='high five'?1.68+(t<.3?0:.02):a.kind==='fist bump'?1.16:1.05+.045*Math.sin(t*11)),u)
+      if(a.kind==='fist bump')Object.assign(p.joints??={},{rightHand:90,rightIndex:90,rightMiddle:90,rightRing:90,rightPinky:90})
+      if((a.kind==='high five'||a.kind==='fist bump')&&!a.clap&&t>.25){a.clap=true;k.noise(s,n,p,'a clap of hands',6);sound(s,'0,0,0','clap',1);Object.assign(s.grid.shots.at(-1),mid(1.5))}
+      if(t<length)return
+      p.joints={};k.rest(p)
+      for(const [x,y] of [[n,a.to]]){const mood=s.minds[x]?.mood;if(mood)mood.social=Math.min(100,mood.social+14)}
+      s.bonds??={};const pair=[n,a.to].sort().join('+');s.bonds[pair]=(s.bonds[pair]||0)+1
+      return end(true,'Shared a '+a.kind+' with '+a.to)
+    }
+    case 'kick':case 'dribble':{
+      const id='football',b=s.items[id];a.limit=40
+      if(!b||b.hidden)return fail('There is no football')
+      const carrier=Object.keys(s.people).find(o=>[s.people[o].held,s.people[o].heldLeft].includes(id))
+      if(carrier)return fail((carrier===n?'I am':carrier+' is')+' holding the football')
+      let to=a.to?whereIs(s,n,a.to):null
+      if(!to)to={x:p.x+Math.sin(p.yaw)*8,z:p.z-Math.cos(p.yaw)*8,name:'ahead'}
+      if(to.name==='red goal'||to.name==='blue goal')to={...to,x:to.x+Math.sign(to.x)*.5,z:to.z+(a.corner??=((s.grid.shotId||0)%3-1)*.9)}
+      // Run to the far side of the ball, seen from the target.
+      const d=dist(b,to)||1,ux=(to.x-b.x)/d,uz=(to.z-b.z)/d,lead=.16
+      const spot={x:b.x+(b.vx||0)*lead-ux*.4,z:b.z+(b.vz||0)*lead-uz*.4},pace=3.3
+      if(a.op==='dribble'){
+        if(d<(a.near||1.1)){p.walk=0;return end(true,'Dribbled the ball to '+to.name)}
+        if(a.t>32)return fail('Lost the ball on the way')
+      }
+      if(!a.swing){
+        const near=dist(p,b),behind=(b.x-p.x)*ux+(b.z-p.z)*uz
+        if(near>.62||behind<.12){
+          // Around the ball first, so that nobody pushes it the wrong way.
+          const side=(b.x-p.x)*uz-(b.z-p.z)*ux,q=behind<.1&&near<1?{x:b.x-ux*.55-uz*Math.sign(side||1)*-.5,z:b.z-uz*.55+ux*Math.sign(side||1)*-.5}:spot
+          const go=dist(p,q)
+          if(go>.09){
+            if(go>5||zone(p)!==zone(b)){if(walk(s,n,p,a,q,.2,dt,k,pace)===false)return fail('Could not get to the ball')}
+            else{const v=Math.min(dt*pace,go)/go,yaw=wrap(angle(p,q)-p.yaw);p.yaw=wrap(p.yaw+clamp(yaw,-dt*9,dt*9));k.rest(p);if(!k.move(s,n,(q.x-p.x)*v,(q.z-p.z)*v)){a.stuck=(a.stuck||0)+dt;if(!k.move(s,n,-(q.z-p.z)*v,(q.x-p.x)*v)&&a.stuck>.6)p.pass=s.time+.8;if(a.stuck>5)return fail('Somebody is in the way. '+p.touch)}}
+            if(a.t>34)return fail('Could not reach the ball')
+            return
+          }
+        }
+        const dy=wrap(Math.atan2(ux,-uz)-p.yaw);p.yaw=wrap(p.yaw+clamp(dy,-dt*11,dt*11));k.rest(p)
+        if(Math.abs(dy)>.16)return
+        a.swing=a.t
+      }
+      const t=a.t-a.swing,light=a.op==='dribble',swing=light?.12:.24
+      p.joints={rightHip:t<swing?-26*(light?.4:1)*Math.sin(PI*t/swing/2):60*(light?.4:1)*Math.max(0,1-(t-swing)/.3),rightKnee:t<swing?44*(light?.5:1):12};k.rest(p)
+      if(!a.hit&&t>=swing){
+        a.hit=true
+        if(dist(p,b)>.95||b.y>.9){a.swing=null;a.hit=false;if((a.misses=(a.misses||0)+1)>4)return fail('Kicked past the ball');return}
+        // The foot meets the ball where the body really stands, so the aim is only as good as the run-up.
+        const power=light?3.4:3+clamp(a.power??55,0,100)*.13,lift=(light?0:a.lift||0)*rad,nx=b.x-p.x,nz=b.z-p.z,nl=Math.hypot(nx,nz)||1
+        const mx=ux*.86+nx/nl*.14,mz=uz*.86+nz/nl*.14,ml=Math.hypot(mx,mz),wob=(k.random(s)-.5)*(light?.05:.1)
+        b.vx=(mx*Math.cos(wob)-mz*Math.sin(wob))/ml*power*Math.cos(lift);b.vz=(mz*Math.cos(wob)+mx*Math.sin(wob))/ml*power*Math.cos(lift);b.vy=power*Math.sin(lift)+(light?0:.4)
+        s.soccer.last={by:n,at:s.time};sound(s,'0,0,0','kick',power);Object.assign(s.grid.shots.at(-1),{x:b.x,y:.1,z:b.z});k.noise(s,n,b,'a kick against the ball',16)
+      }
+      if(light){if(a.hit&&t>.22){a.swing=null;a.hit=false;p.joints={}}return}
+      if(t<.62)return
+      p.joints={};k.rest(p)
+      if(a.t-a.swing<1.6&&!s.soccer.goal)return
+      return end(true,s.soccer.goal&&s.time-s.soccer.goal.at<3?'Goal! The ball went into the '+s.soccer.goal.side+' goal':'Kicked the ball towards '+to.name+'. It is now '+round(dist(b,to))+' m from there')
+    }
+    case 'guard':{
+      // A keeper reads the ball and moves along the line.
+      const goal=whereIs(s,n,a.to||'red goal'),b=s.items.football;a.limit=1e9
+      if(!goal||!b)return fail('No goal to guard')
+      if(a.seconds&&a.t>a.seconds)return end(true,'Guarded the '+goal.name+' for '+Math.round(a.t)+' seconds')
+      const x=goal.x-Math.sign(goal.x)*.55,z=clamp(pitch.z+(b.z+(b.vz||0)*.4-pitch.z)*.55,pitch.z-pitch.goal+.2,pitch.z+pitch.goal-.2),to={x,z},d=dist(p,to)
+      if(d>1.6){if(walk(s,n,p,a,to,.3,dt,k,3.2)===false)return fail('Could not get to the goal');return}
+      if(d>.06)k.move(s,n,(to.x-p.x)/d*Math.min(d,dt*3),(to.z-p.z)/d*Math.min(d,dt*3))
+      const dy=wrap(angle(p,b)-p.yaw);p.yaw=wrap(p.yaw+clamp(dy,-dt*7,dt*7));p.crouch=.14;k.rest(p)
+      p.hand=k.mix(p.hand,k.local(p,.42,1.1,.3),1);p.left=k.mix(p.left,k.local(p,-.42,1.1,.3),1)
+      const fast=Math.hypot(b.vx||0,b.vz||0)
+      if(dist(p,b)<.75&&fast>1.2&&b.y<2.1){b.vx*=-.25;b.vz*=-.25;b.vy=Math.max(0,b.vy||0)*.3;a.saves=(a.saves||0)+1;say(s,n,'you blocked the ball');sound(s,'0,0,0','kick',4);Object.assign(s.grid.shots.at(-1),{x:b.x,y:b.y,z:b.z})}
+      return
+    }
+    case 'toss':{
+      const slot=p.held?'held':p.heldLeft?'heldLeft':null;a.limit=12
+      if(!slot&&!a.done)return fail('My hands are empty')
+      const t=whereIs(s,n,a.to)||{x:p.x+Math.sin(p.yaw)*5,z:p.z-Math.cos(p.yaw)*5,y:.5,name:'ahead'}
+      if(!a.on&&!face(p,t,dt,k))return
+      a.on??=a.t;const u=a.t-a.on,key=slot==='heldLeft'?'left':'hand'
+      if(!a.done){
+        p[key]=u<.35?k.mix(p[key],k.local(p,.36,1.5,-.16),ease(u/.35)):k.mix(k.local(p,.36,1.5,-.16),k.local(p,.14,1.5,.55),ease(clamp((u-.35)/.15,0,1)))
+        if(u<.5)return
+        const id=p[slot],b=k.ungrip(s,p,slot),d=clamp(dist(p,t),.8,22),from=p[key],drop=(t.kind==='person'?1.15:t.y||.2)-from.y
+        // The throw that lands there. More or less power makes it long or short.
+        const arc=(a.lift||38)*rad,q=9.81*d*d/(2*Math.cos(arc)**2*Math.max(.05,d*Math.tan(arc)-drop)),v=Math.min(15,Math.sqrt(q))*(a.power?.6+a.power/125:1)
+        Object.assign(b,{x:from.x,y:from.y,z:from.z,vx:Math.sin(p.yaw)*v*Math.cos(arc),vz:-Math.cos(p.yaw)*v*Math.cos(arc),vy:v*Math.sin(arc)});a.done=id
+        return
+      }
+      if(u<1)return
+      return end(true,'Threw it to '+t.name)
+    }
+    case 'blocks':{
+      a.limit=40+a.list.length*6;const i=a.i??=0
+      if(i>=a.list.length)return end(!!a.ok||!a.why,(a.ok?'Placed or removed '+a.ok+' of '+a.list.length+' blocks':'No block changed')+(a.why?'. '+a.why:''))
+      const [x,y,z,kind,dir,data]=a.list[i],q=middle(x,y,z),eye={x:p.x,y:p.y+1.45,z:p.z},far=Math.hypot(q.x-eye.x,q.y-eye.y,q.z-eye.z)
+      const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0}
+      const mine=Math.abs(p.x-q.x)<B/2+.24&&Math.abs(p.z-q.z)<B/2+.24
+      if(far>REACH-.4||mine&&kind&&kinds[kind].solid||zone(p)==='in'){
+        if(!a.spot){
+          const base=Math.atan2(p.x-q.x,p.z-q.z)
+          for(const r of [1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8]){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
+          if(!a.spot){a.why='No place to stand near '+x+','+y+','+z;return next()}
+        }
+        const there=walk(s,n,p,a,a.spot,.35,dt,k,2.2)
+        if(there===false){a.why='Could not get near '+x+','+y+','+z;return next()}
+        if(!there)return
+        if(Math.hypot(q.x-p.x,q.y-p.y-1.45,q.z-p.z)>REACH+.6){a.why='Out of reach at '+x+','+y+','+z;return next()}
+      }
+      if(!face(p,q,dt,k,9))return
+      lookAt(p,q,dt);p.walk=0;a.at??=a.t
+      const t=a.t-a.at,pace=a.list.length>120?.045:a.list.length>24?.09:.22,u=ease(clamp(t/pace,0,1))
+      const reach=clamp(dist(p,q),.3,.62),up=clamp(q.y-p.y+.1,.35,1.95);p.crouch=clamp(.95-up,0,.55)*u;k.rest(p)
+      p.hand=k.mix(p.hand,k.local(p,.12,up+p.crouch,reach),u)
+      if(t<pace)return
+      let why=''
+      const old=cell(s,x,y,z)
+      if(kind){
+        if(old&&old[0]!==kind&&a.force)dig(s,x,y,z)
+        if(s.settings?.gather&&!(p.bag?.[kind]>0))why='No '+kind+' left in my bag'
+        else{why=place(s,x,y,z,kind,dir,data);if(!why&&s.settings?.gather)p.bag[kind]--}
+      }else{const got=dig(s,x,y,z);why=got?'':'Nothing to remove at '+x+','+y+','+z;if(got){(p.bag??={})[got[0]]=(p.bag[got[0]]||0)+1}}
+      if(why)a.why=why;else{a.ok=(a.ok||0)+1;sound(s,key(x,y,z),kind?'place':'dig',1);const m=s.minds[n]?.mood;if(m)m.create=Math.min(100,m.create+.5)}
+      p.crouch=0
+      return next()
+    }
+    case 'press':{
+      let at=a.at;a.limit=60
+      if(!at){at=a.at=nearest(s,p,c=>kinds[c[0]].use);if(!at)return fail('There is no switch, button or door nearby')}
+      const c=cell(s,...at),q=middle(...at)
+      if(!c)return fail('Nothing is there any more')
+      if(dist(p,q)>1.15||Math.abs(q.y-p.y)>2.6){const there=walk(s,n,p,a,q,1.05,dt,k,run);if(there===false&&dist(p,q)>2.4)return fail('Could not get to the '+c[0]);if(there===undefined)return}
+      if(!face(p,q,dt,k))return
+      a.on??=a.t;const u=ease(clamp((a.t-a.on)/.3,0,1));p.hand=k.mix(p.hand,{x:q.x,y:q.y,z:q.z},u*.8)
+      if(u<1)return
+      const said=press(s,...at);k.rest(p)
+      return end(true,said)
+    }
+    case 'make':{
+      const t=a.thing,size=thingSize(t),big=size>.7,length=clamp(2+t.parts.length*.55,3,14);a.limit=length+60
+      if(!a.spot){
+        if(big&&zone(p)!=='out'){if(walk(s,n,p,a,{x:p.x<0?-5:5,z:13.6},.8,dt,k)===false)return fail('No room for something that big here');return}
+        const q=[0,.7,-.7,1.4,-1.4,2.4,-2.4].map(o=>({x:p.x+Math.sin(p.yaw+o)*(size*.5+.55),z:p.z-Math.cos(p.yaw+o)*(size*.5+.55)})).find(q=>!k.blocked(s,n,q.x,q.z,p.y)&&(!big||zone(q)==='out'))
+        if(!q)return fail('There is no free spot here for it')
+        a.spot=q;a.begin=a.t
+      }
+      if(!face(p,a.spot,dt,k))return
+      const u=clamp((a.t-a.begin)/length,0,1),wave=Math.sin(a.t*9)
+      p.crouch=big?.1:.42*Math.min(1,u*8);k.rest(p)
+      p.hand=k.mix(p.hand,k.local(p,.16+.05*wave,.62+p.crouch,.46),1);p.left=k.mix(p.left,k.local(p,-.16+.05*wave,.62+p.crouch,.46),1)
+      if(!a.id){
+        s.things??=[]
+        const id='t'+(s.thingId=(s.thingId||0)+1);a.id=id
+        const row={...t,id,by:n,at:round(s.time),on:false,done:0,big:big?size:0,x:a.spot.x,y:floorAt(s,a.spot.x,a.spot.z,p.y),z:a.spot.z,yaw:p.yaw+PI,v:0}
+        s.things.push(row);if(!big)s.items[id]={x:row.x,y:row.y+.12,z:row.z,vx:0,vy:0,vz:0}
+        trim(s)
+      }
+      const row=byId(s,a.id);if(!row)return fail('It is gone')
+      row.done=Math.max(row.done,Math.ceil(u*row.parts.length))
+      if(u<1)return
+      row.done=row.parts.length;p.crouch=0;k.rest(p);s.thingRev=(s.thingRev||0)+1
+      return end(true,'Made “'+row.name+'” ('+row.id+'), '+(big?'big enough to ride':'small enough to hold'))
+    }
+    case 'fire':{
+      const t=byId(s,a.id)||byId(s,p.held)||byId(s,p.heldLeft)||(p.ride&&byId(s,p.ride));a.limit=14
+      if(!t)return fail('I am not holding or near a gadget')
+      const held=[p.held,p.heldLeft].includes(t.id),q=placeOf(s,t)
+      if(!held&&p.ride!==t.id&&dist(p,q)>1.5+(t.big||0)*.5){const there=walk(s,n,p,a,q,1+(t.big||0)*.5,dt,k,run);if(there===false)return fail('Could not get to '+t.name);if(!there)return}
+      const goal=a.to?whereIs(s,n,a.to):null
+      if(goal&&held&&!a.on&&Math.abs(wrap(angle(p,goal)-p.yaw))>.06){face(p,goal,dt,k);return}
+      a.on??=a.t;const u=ease(clamp(Math.min((a.t-a.on)/.3,(1.3-(a.t-a.on))/.3),0,1)),side=p.heldLeft===t.id?'left':'right'
+      if(held&&goal){const j=aimJoints(p,side,goal);for(const key of Object.keys(j))if(!/Shoulder|Elbow/.test(key))delete j[key];blend(p,{},Object.fromEntries(Object.entries(j).map(([key,v])=>[key,v*u])),1);k.rest(p)}
+      else if(!held&&p.ride!==t.id)p.hand=k.mix(p.hand,{x:q.x,y:Math.max(.5,q.y+.3),z:q.z},u*.7)
+      if(!a.done&&a.t-a.on>.45){a.done=useThing(s,t,n,goal,k)}
+      if(a.t-a.on<1.3)return
+      p.joints={};k.rest(p)
+      return end(true,a.done)
+    }
+    case 'ride':{
+      const t=byId(s,a.id)||(s.things||[]).find(g=>g.big&&g.name.toLowerCase().includes(String(a.to||'').toLowerCase()));a.limit=60
+      if(!t)return fail('There is nothing like that to ride')
+      if(!t.big||!t.does.includes('drive')&&!t.does.includes('fly'))return fail(t.name+' cannot carry anybody')
+      if(t.rider&&t.rider!==n)return fail(t.rider+' is already riding it')
+      const there=dist(p,t)<=t.big*.5+.75||walk(s,n,p,a,t,t.big*.5+.6,dt,k,run)
+      if(there===false)return fail('Could not get to '+t.name)
+      if(!there)return
+      t.rider=n;p.ride=t.id;p.walk=0
+      return end(true,'Sitting on '+t.name)
+    }
+    case 'drive':{
+      const t=byId(s,p.ride);if(!t)return fail('Get on something first')
+      const goal=whereIs(s,n,a.to);if(!goal)return fail('I do not know where that is')
+      const near=Math.max(a.near||0,goal.near||1,t.big*.5+.8);a.limit=120
+      const d=dist(t,goal);t.on=true
+      if(d<near){t.goal=null;t.v*=.8;if(Math.abs(t.v)<.3){t.v=0;return end(true,'Drove to '+goal.name)}return}
+      const free=(x,z)=>!k.blocked(s,n,x,z,0,true)&&zone({x,z})==='out'
+      if(!a.way||s.time-(a.planned||0)>3){a.planned=s.time;if(straight(s,n,t,goal,(x,z)=>Math.hypot(x-goal.x,z-goal.z)<near||free(x,z)))a.way=[goal];else{const r=plan(s,n,{x:t.x,z:t.z,y:0},goal,near,free);if(!r.path)return fail('No way to drive there');a.way=r.path.length?r.path:[goal]}}
+      while(a.way.length>1&&dist(t,a.way[0])<1.3)a.way.shift()
+      const to=a.way[0],dy=wrap(angle(t,to)-t.yaw),top=(t.speed||5)*(a.speed||1)
+      t.steer=clamp(dy*2,-1,1);t.goalSpeed=clamp(d*.8,1.2,top)*(Math.abs(dy)>.9?.35:1);t.driven=s.time
+      if((a.crash=t.bumped>s.time-.3?(a.crash||0)+dt:Math.max(0,(a.crash||0)-dt))>2.5){t.goalSpeed=0;return fail('Something is in the way of '+t.name)}
+      return
+    }
+    case 'off':{
+      const t=byId(s,p.ride);p.ride=null
+      if(t){t.rider=null;t.goalSpeed=0;for(const o of [PI/2,-PI/2,PI,0]){const q={x:t.x+Math.sin(t.yaw+o)*(t.big*.5+.6),z:t.z-Math.cos(t.yaw+o)*(t.big*.5+.6)};if(!k.blocked(s,n,q.x,q.z,0,true)){p.x=q.x;p.z=q.z;break}}}
+      p.y=floorAt(s,p.x,p.z,1);k.rest(p)
+      return end(true,'Got off')
+    }
+    case 'sitdown':{
+      const u=ease(clamp(a.t/.7,0,1));p.ground=true;p.crouch=.62*u;p.joints={leftHip:0};k.rest(p)
+      if(u===1&&a.t>(a.seconds||.8))return end(true,'Sitting on the ground')
+      return
+    }
+    case 'getup':{const u=ease(clamp(a.t/.6,0,1));p.crouch=.62*(1-u);p.ground=false;k.rest(p);if(u===1)return end(true,'Standing');return}
+    case 'climb':{
+      const t=a.to&&whereIs(s,n,a.to);a.limit=60
+      if(!onLadder(s,p)){const at=nearest(s,p,c=>kinds[c[0]].climb);if(!at)return fail('There is no ladder nearby');const q=middle(at[0],0,at[2]);if(dist(p,q)>.5){const there=walk(s,n,p,a,q,.42,dt,k);if(there===false)return fail('Could not get to the ladder');if(!there)return}p.x=q.x;p.z=q.z}
+      if(onLadder(s,p)){p.vy=0;p.y+=dt*1.6;p.air=false;const w=Math.sin(a.t*8);p.hand=k.local(p,.14,1.5+.18*w,.3);p.left=k.local(p,-.14,1.5-.18*w,.3);a.up=true;return}
+      if(a.up){k.move(s,n,Math.sin(p.yaw)*.34,-Math.cos(p.yaw)*.34);return end(true,'Climbed up to '+round(p.y)+' m')}
+      return
+    }
+    case 'face':{
+      const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+a.to+'” is')
+      a.limit=20;const off=wrap(angle(p,t)-p.yaw)
+      if(p.seated||p.ground||p.ride){(p.joints??={}).headYaw=clamp(off/rad,-70,70)*ease(clamp(a.t/.4,0,1));k.rest(p)}
+      else if(dist(p,t)>.25&&!face(p,t,dt,k))return
+      lookAt(p,t,dt)
+      if(a.t<(a.seconds||1))return
+      if(p.joints)delete p.joints.headYaw
+      return end(true,'Looked at '+t.name)
+    }
+    case 'handover':{
+      // The hand stays out until the other one takes it, or it goes down again.
+      const q=s.people[a.to];a.limit=40
+      if(!q)return fail('That person is not here')
+      a.item??=p.held
+      if(a.item&&[q.held,q.heldLeft,q.belt,q.pocket].includes(a.item))return end(true,'Gave the '+(byId(s,a.item)?.name||kindOf(a.item))+' to '+a.to)
+      const m=s.minds[a.to]
+      if(m&&!a.asked){a.asked=true;(m.asks??=[]).push({from:n,offer:a.item,at:s.time})}
+      if(p.offer!==a.to||a.t>(a.seconds||18)){p.offer=null;k.rest(p);return fail(a.to+' did not take it')}
+      return
+    }
+  }
+  fail('Unknown step')
+}
+function nearest(s,p,test,far=14){
+  let best=null,d=far
+  for(const [t,c] of Object.entries(s.grid.cells))if(test(c)){const q=t.split(',').map(Number),m=middle(...q),e=Math.hypot(m.x-p.x,m.z-p.z)+Math.abs(m.y-p.y-1)*.5;if(e<d){d=e;best=q}}
+  return best
+}
+// ---------- Gadgets ----------
+const LIMIT=60
+function trim(s){while(s.things.length>LIMIT){const i=s.things.findIndex(t=>!t.rider&&!t.keep&&!Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(t.id)));if(i<0)return;removeThing(s,s.things[i].id)}}
+export function removeThing(s,id){
+  s.things=(s.things||[]).filter(t=>t.id!==id);delete s.items[id];s.thingRev=(s.thingRev||0)+1
+  for(const p of Object.values(s.people)){for(const k of ['held','heldLeft','belt','pocket'])if(p[k]===id)p[k]=null;if(p.ride===id)p.ride=null}
+}
+// What happens when somebody uses it. Only the powers its maker gave it.
+export function useThing(s,t,n,goal,k){
+  const p=s.people[n],q=placeOf(s,t),held=p&&[p.held,p.heldLeft].includes(t.id),yaw=held?p.yaw:t.yaw,from={x:q.x+Math.sin(yaw)*(.2+(t.big||0)*.5),y:q.y+(t.big?t.big*.35:.1),z:q.z-Math.cos(yaw)*(.2+(t.big||0)*.5)}
+  const out=[]
+  for(const power of t.does){
+    if(['foam','bubbles','confetti','water'].includes(power)){
+      const count={foam:1,bubbles:9,confetti:26,water:12}[power]
+      let v={x:Math.sin(yaw)*13,y:1.2,z:-Math.cos(yaw)*13}
+      if(goal&&power==='foam'){const dx=goal.x-from.x,dz=goal.z-from.z,d=Math.hypot(dx,dz)||1,time=d/13;v={x:dx/d*13,z:dz/d*13,y:((goal.y??1)-from.y)/Math.max(.1,time)+.5*9.81*.55*time}}
+      for(let i=0;i<count;i++){const w=power==='foam'?.012:power==='confetti'?1:.45,r=()=>(k.random(s)-.5)*w,f=power==='foam'?1:power==='water'?.6:.32;dart(s,from,{x:v.x*f+r()*9,y:v.y*f+(power==='foam'?0:1.6)+r()*7,z:v.z*f+r()*9},power==='water'?'drop':power==='bubbles'?'bubble':power,['#ff8a3c','#59b7ff','#ff5d8f','#7ddc7a','#ffd84d'][(i+(s.grid.shotId||0))%5],n)}
+      sound(s,'0,0,0',power==='foam'?'pop':power==='bubbles'?'bubble':power==='water'?'splash':'pop',1);Object.assign(s.grid.shots.at(-1),from);out.push(power==='foam'?'It shot a foam ball':'It made '+power)
+    }else if(power==='firework'){firework(s,{x:q.x,y:q.y+.3,z:q.z});out.push('A firework went up')}
+    else if(power==='tone'){sound(s,'0,0,0','note',t.tone||12);Object.assign(s.grid.shots.at(-1),{x:q.x,y:q.y,z:q.z});out.push('It played a tone')}
+    else if(power==='jump'){if(!t.big&&!held){const b=s.items[t.id];b.vy=4.5}out.push('It jumped')}
+  }
+  if(t.does.some(d=>['light','motor','drive','fly'].includes(d))){t.on=!t.on;s.thingRev=(s.thingRev||0)+1;out.push(t.name+' is '+(t.on?'on':'off'))}
+  t.used=(t.used||0)+1
+  return out.join('. ')||t.name+' does nothing yet'
+}
+export function extraItems(s){
+  const spare={pen2:[-.75,.755,-3.95],pen3:[-6.45,.755,11.738],eraser2:[-6.108,.79,11.494],football:[pitch.x,.13,pitch.z]}
+  for(const [id,v] of Object.entries(spare)){homes[id]=v;s.items[id]??={x:v[0],y:v[1],z:v[2]}}
+}
+// ---------- Once per engine step ----------
+export function openTick(s,dt,k){
+  powerStep(s,dt)
+  for(const t of s.things||[])drive(s,t,dt,k)
+  football(s,dt)
+}
+function drive(s,t,dt,k){
+  const powered=t.on&&t.does.includes('drive'),fly=t.does.includes('fly')
+  if(!t.big){
+    // A small one rolls or flies by itself while it is switched on and nobody holds it.
+    const b=s.items[t.id];if(!b||k.owner(s,t.id)||!t.on)return
+    if(powered){t.yaw=wrap(t.yaw+(Math.sin(s.time*.7+t.id.length)*.9)*dt);const v=(t.speed||2)*.5;b.vx=Math.sin(t.yaw)*v;b.vz=-Math.cos(t.yaw)*v;t.px??=b.x;t.pz??=b.z;if((t.check=(t.check||0)+dt)>.5){if(Math.hypot(b.x-t.px,b.z-t.pz)<v*.12)t.yaw=wrap(t.yaw+2.3);t.px=b.x;t.pz=b.z;t.check=0}}
+    if(fly){const up=1.6+.3*Math.sin(s.time*1.7),f=floorAt(s,b.x,b.z,b.y);b.vy=clamp((f+up-b.y)*3,-2,2.4)+9.81*dt;t.yaw=wrap(t.yaw+dt*.6);b.vx=Math.sin(t.yaw)*.6;b.vz=-Math.cos(t.yaw)*.6}
+    return
+  }
+  if(t.driven<s.time-.2||!t.rider)t.goalSpeed=t.rider&&t.keys?t.goalSpeed:0
+  const want=t.goalSpeed||0;t.v+=clamp(want-t.v,-dt*6,dt*3.2)
+  if(Math.abs(t.v)>.02){
+    t.yaw=wrap(t.yaw+(t.steer||0)*dt*clamp(Math.abs(t.v)*.9,0,2.2)*Math.sign(t.v))
+    const x=t.x+Math.sin(t.yaw)*t.v*dt,z=t.z-Math.cos(t.yaw)*t.v*dt,who=t.rider||Object.keys(s.people)[0]
+    const nose={x:x+Math.sin(t.yaw)*t.big*.45*Math.sign(t.v),z:z-Math.cos(t.yaw)*t.big*.45*Math.sign(t.v)}
+    const wall=zone(nose)!=='out'?'the Egg':k.blocked(s,who,nose.x,nose.z,t.lift>1.5?t.lift:0)
+    if(wall){t.bumped=s.time;t.v*=-.2;const hit=s.people[wall];if(hit&&!hit.away)say(s,wall,t.name+' stopped right in front of you')}
+    else{t.x=x;t.z=z;t.turned=(t.turned||0)+t.v*dt}
+  }
+  const up=fly&&t.on&&t.rider?1.9+.15*Math.sin(s.time*1.4):0;t.lift=(t.lift||0)+clamp(up-(t.lift||0),-dt*1.6,dt*1.2)
+  t.y=(t.lift>.02?t.lift:floorAt(s,t.x,t.z,.3))
+  if(t.rider){const p=s.people[t.rider];if(!p||p.ride!==t.id)t.rider=null;else{const seat=t.seat||[0,.3,0];p.x=t.x+Math.cos(t.yaw)*seat[0]*t.big+Math.sin(t.yaw)*-seat[2]*t.big;p.z=t.z+Math.sin(t.yaw)*seat[0]*t.big+Math.cos(t.yaw)*seat[2]*t.big;p.y=t.y+seat[1]*t.big;p.yaw=t.yaw;p.crouch=.45;p.vy=0;k.rest(p);p.hand=k.local(p,.18,1.3,.42);p.left=k.local(p,-.18,1.3,.42)}}
+}
+export const freshSoccer=()=>({red:0,blue:0,goal:null,last:null,teams:{}})
+function football(s,dt){
+  const b=s.items.football,m=s.soccer
+  if(!b||!m)return
+  if(m.goal&&s.time-m.goal.at>3.2){m.goal=null;Object.assign(b,{x:pitch.x,y:.13,z:pitch.z,vx:0,vy:0,vz:0})}
+  const held=Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes('football'))
+  if(held||m.goal)return
+  const x=b.x-pitch.x,z=b.z-pitch.z
+  if(Math.abs(x)>pitch.rx&&Math.abs(x)<pitch.rx+1.1&&Math.abs(z)<pitch.goal&&b.y<pitch.bar){
+    // The ball in the red goal is a point for blue.
+    const side=x<0?'red':'blue';m[side==='red'?'blue':'red']++;m.goal={side,by:m.last?.by||null,at:s.time};b.vx*=.15;b.vz*=.3
+    sound(s,'0,0,0','cheer',1);Object.assign(s.grid.shots.at(-1),{x:b.x,y:1,z:b.z})
+    for(const [n,q] of Object.entries(s.people))if(s.minds[n]&&dist(q,b)<26)say(s,n,'goal in the '+side+' goal'+(m.last?.by?' by '+m.last.by:''))
+    m.news={side,by:m.last?.by||null,at:round(s.time)}
+    return
+  }
+  // A ball that nobody wants any more rolls back to the middle.
+  const lost=(Math.abs(x)>pitch.rx+3||Math.abs(z)>pitch.rz+3||Math.hypot(b.x,b.z)<land.shell+.3)&&!Object.values(s.people).some(p=>!p.away&&dist(p,b)<4)
+  m.lost=lost?(m.lost||0)+dt:0
+  if(m.lost>12){m.lost=0;Object.assign(b,{x:pitch.x,y:.13,z:pitch.z,vx:0,vy:0,vz:0})}
+}

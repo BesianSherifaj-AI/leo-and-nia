@@ -1,0 +1,64 @@
+// Finding a way on foot across the whole land: through the door, around things, up a step.
+import {land} from './places.js'
+import {floorAt} from './grid.js'
+
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+export const zone=p=>Math.abs(p.x)<1.8&&p.z>6.75&&p.z<=land.gate+.3?'deck':Math.hypot(p.x,p.z)<land.shell?'in':'out'
+const doorIn={x:0,z:5.9,pass:.45},doorOut={x:0,z:12.1,pass:.6}
+export function legs(from,goal){
+  const a=zone(from),b=zone(goal),list=[]
+  if(a!==b){
+    if(a==='in')list.push(doorIn)
+    if(a==='out')list.push(doorOut)
+    if(b==='out'&&a!=='out')list.push(doorOut)
+    if(b==='in'&&a!=='in')list.push(doorIn)
+  }
+  list.push(goal)
+  return list
+}
+// Walk a straight line in thought. Heights follow the ground, so steps count as walkable.
+export function straight(s,n,a,b,free,y=0){
+  const d=dist(a,b),count=Math.ceil(d/.16)
+  for(let i=1;i<=count;i++){
+    const x=a.x+(b.x-a.x)*i/count,z=a.z+(b.z-a.z)*i/count
+    if(!free(x,z,y))return false
+    y=floorAt(s,x,z,y)
+  }
+  return true
+}
+// A* over half-metre squares. Bounded work: a hopeless goal costs a few milliseconds.
+export function plan(s,n,p,goal,near,free,limit=5200){
+  const size=.5,id=(i,j)=>i*1024+j+524288,ci=v=>Math.floor(v/size),mid=i=>(i+.5)*size
+  const start={i:ci(p.x),j:ci(p.z),x:p.x,z:p.z,y:p.y,g:0},heap=[],best=new Map([[id(start.i,start.j),0]])
+  const push=q=>{let i=heap.push(q)-1;while(i){const u=(i-1)>>1;if(heap[u].f<=q.f)break;heap[i]=heap[u];i=u}heap[i]=q}
+  const pop=()=>{const top=heap[0],q=heap.pop();if(heap.length){let i=0;for(;;){let c=2*i+1;if(c>=heap.length)break;if(c+1<heap.length&&heap[c+1].f<heap[c].f)c++;if(heap[c].f>=q.f)break;heap[i]=heap[c];i=c}heap[i]=q}return top}
+  start.f=dist(p,goal);push(start)
+  let end=null,close=start,count=0
+  while(heap.length&&count++<limit){
+    const here=pop(),d=dist(here,goal)
+    if(here.g>best.get(id(here.i,here.j))+1e-9)continue
+    if(d<dist(close,goal))close=here
+    if(d<=Math.max(near,size*.75)){end=here;break}
+    for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){
+      if(!di&&!dj)continue
+      const i=here.i+di,j=here.j+dj,x=mid(i),z=mid(j),g=here.g+Math.hypot(di,dj)*size,k=id(i,j)
+      if(best.has(k)&&best.get(k)<=g+1e-9)continue
+      if(!free(x,z,here.y))continue
+      const y=floorAt(s,x,z,here.y)
+      if(!free((x+here.x)/2,(z+here.z)/2,Math.max(y,here.y)))continue
+      if(di&&dj&&(!free(mid(here.i+di),here.z,here.y)||!free(here.x,mid(here.j+dj),here.y)))continue
+      best.set(k,g);push({i,j,x,z,y,g,f:g+Math.hypot(x-goal.x,z-goal.z),up:here})
+    }
+  }
+  if(!end)return {path:null,close}
+  const chain=[];for(let q=end;q.up;q=q.up)chain.unshift(q)
+  if(near<.2)chain.push({x:goal.x,z:goal.z,y:chain.at(-1)?.y||0})
+  // Cut corners where the straight way is just as free.
+  const path=[];let from=start
+  while(chain.length){
+    let k=0
+    for(let i=Math.min(chain.length-1,16);i>0;i--)if(straight(s,n,from,chain[i],free,from.y||0)){k=i;break}
+    from=chain[k];path.push({x:from.x,z:from.z});chain.splice(0,k+1)
+  }
+  return {path,close}
+}

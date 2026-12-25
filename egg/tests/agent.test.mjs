@@ -1,0 +1,153 @@
+// Orders, the task list, asking each other and free action. The minds are played by the test.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,tick,housing} from '../web/engine.js'
+import {createLife} from '../web/life.js'
+import {addResident} from '../web/cast.js'
+import {quick} from '../web/orders.js'
+import {movement,compile,surroundings,spread,siteView} from '../web/agent.js'
+import {cell} from '../web/grid.js'
+
+const quiet={gesture:'none',say:'',stay:true,then:'keep going'}
+function rig(answers={},{seed=3,host=true}={}){
+  let q=seed*7919;const random=()=>((q=(Math.imul(q,1664525)+1013904223)>>>0)/4294967296)
+  const s=createWorld(),spoken=[],calls=[];s.rng=seed;s.people.You.away=!host
+  s.settings={auto:false}
+  for(const m of Object.values(s.minds))m.initiative=true
+  const brain=async(kind,c)=>{
+    calls.push([kind,c]);const a=answers[kind];if(a)return typeof a==='function'?a(c,calls.filter(r=>r[0]===kind&&r[1].name===c.name).length):a
+    if(kind==='remark')return {say:'Fine.',gesture:'none'}
+    if(kind==='act')return {think:'done',steps:[],then:'finished'}
+    if(kind==='asked')return {answer:'yes, now',say:''}
+    if(kind==='memo')return {keep:''}
+    throw Error('no answer for '+kind)
+  }
+  const life=createLife(s,{brain,ready:()=>true,demo:()=>false,picture:()=>null,eyes:()=>null,engaged:()=>false,changed(){},speak:r=>spoken.push(r),random})
+  const run=async(seconds,each)=>{for(let t=0;t<seconds;t+=.05){tick(s,.05);life.step();await null;if(each?.())return t}return seconds}
+  return {s,life,run,spoken,calls}
+}
+const order=(steps,task='do it',more={})=>({kind:'order',reply:'Okay.',task,when:'now',steps,finished:true,remember:'',...more})
+
+test('an order is carried out, measured and closed',async()=>{
+  const {s,life,run}=rig({hear:order([{do:'circle',around:'table',times:2},{do:'point',at:'piano',seconds:2}],'walk around the table twice and point at the piano')})
+  life.hear('Leo','Room','umrundet zweimal den Tisch und zeig aufs Klavier','Leo')
+  const t=await run(120,()=>s.minds.Leo.tasks[0]?.status==='done')
+  assert.ok(t<60,JSON.stringify(s.minds.Leo.tasks)+t)
+  assert.match(s.minds.Leo.practice.find(r=>r.op==='circle').result,/around table 2/)
+  assert.match(s.minds.Leo.practice.find(r=>r.op==='point').result,/piano/)
+})
+test('everyday sentences are understood without a model',()=>{
+  const {s}=rig(),ask=t=>quick(s,'Leo',t)?.steps
+  assert.deepEqual(ask('Leo, walk around the table three times'),[{do:'circle',around:'table',times:3,run:false}])
+  assert.deepEqual(ask('follow me please'),[{do:'follow',who:'You',seconds:0}])
+  assert.deepEqual(ask('rotate around the piano twice and then point at Nia'),[{do:'circle',around:'piano',times:2,run:false},{do:'point',at:'Nia',seconds:3}])
+  assert.deepEqual(ask('shake hands with Nia'),[{do:'greet',who:'Nia',how:'handshake'}])
+  assert.deepEqual(ask('give me the apple'),[{do:'take',what:'apple'},{do:'give',who:'You'}])
+  assert.deepEqual(ask('jump 3 times, then wave at me').map(t=>t.do),['jump','body'])
+  assert.deepEqual(ask('go to the pond'),[{do:'go',to:'pond',run:false}])
+  for(const t of ['what are you doing?','build a house','go to the moon','do not follow me','tell me a story','draw a cat and give it to Nia','walk like a robot'])assert.equal(ask(t),undefined,t)
+})
+test('a newer order interrupts long work, and the work goes on afterwards',async()=>{
+  let n=0
+  const {s,life,run}=rig({stroke:()=>({see:'',strokes:[{part:'line '+(++n),name:'red',color:'#d84b3c',brush:4,tool:'marker',hand:'line',points:[[5+n*6,10],[5+n*6,80]]}],then:n>7?'finished':'keep going',title:'Bars',say:''}),
+    hear:c=>/draw/.test(c.text)?order([{do:'start',activity:'draw',idea:'bars',together:'alone'}],'draw bars'):order([{do:'jump',times:2}],'jump twice')})
+  life.hear('Leo','Room','please draw some bars for us','Leo')
+  await run(100,()=>s.lines.length>2);assert.equal(s.minds.Leo.doing.kind,'draw');assert.equal(s.minds.Leo.doing.under.kind,'task')
+  life.hear('Leo','Room','quickly hop a couple of times','Leo');await run(1)
+  assert.deepEqual(s.minds.Leo.tasks.filter(r=>r.must).map(r=>r.status),['active','paused'])
+  await run(200,()=>s.minds.Leo.tasks.every(r=>r.status==='done'))
+  assert.deepEqual(s.minds.Leo.tasks.map(r=>r.status),['done','done'],JSON.stringify(s.minds.Leo.tasks))
+  assert.equal(s.gallery.at(-1)?.title,'Bars');assert.equal(s.skills.Leo.draw.ok,n)
+})
+test('stop means stop, and nothing comes back by itself',async()=>{
+  const {s,life,run}=rig({hear:order([{do:'follow',who:'You',seconds:0}],'follow me')})
+  life.hear('Nia','Room','stay close behind me all the time','Nia');await run(3)
+  assert.equal(s.people.Nia.action?.op,'follow')
+  life.stop('Nia');await run(20)
+  assert.ok(!s.people.Nia.action&&!s.minds.Nia.doing);assert.equal(s.minds.Nia.tasks[0].status,'stopped')
+})
+test('"after that" waits its turn',async()=>{
+  const {s,life,run}=rig({hear:c=>/then/.test(c.text)?order([{do:'jump',times:1}],'jump',{when:'after'}):order([{do:'go',to:'pond',run:false}],'go to the pond')})
+  life.hear('Leo','Room','off to the water with you','Leo');await run(3)
+  life.hear('Leo','Room','then a hop','Leo');await run(2)
+  assert.equal(s.minds.Leo.doing.idea,'go to the pond')
+  await run(90,()=>s.minds.Leo.tasks.every(r=>r.status==='done'))
+  const ops=s.minds.Leo.practice.map(r=>r.op);assert.ok(ops.indexOf('go')<ops.indexOf('jump')&&ops.includes('jump'),ops.join())
+})
+test('residents may refuse each other, but a handshake the host wants happens',async()=>{
+  for(const [answer,ok] of [['no',false],['yes, now',true]]){
+    const {s,life,run}=rig({asked:{answer,say:''}});s.settings.auto=false
+    s.minds.Leo.asks=[];life.order('Leo',{text:'x',steps:[{do:'greet',who:'Nia',how:'handshake'}],fin:true})
+    s.minds.Leo.doing.must=ok
+    await run(40,()=>s.minds.Leo.practice.some(r=>r.op==='greet'))
+    assert.equal(s.minds.Leo.practice.find(r=>r.op==='greet')?.ok,ok,answer)
+  }
+})
+test('a wish from another resident is a choice, and orders of the host go first',async()=>{
+  const {s,life,run,calls}=rig({asked:c=>({answer:c.must?'yes, after this':'yes, now',say:'Sure.'}),act:(c,i)=>i>1?{think:'',steps:[],then:'finished'}:{think:'',steps:[{do:'jump',times:1}],then:'keep going'}})
+  life.order('Nia',{text:'walk to the pond',steps:[{do:'go',to:'pond'}],fin:true})
+  s.minds.Nia.asks.push({from:'Leo',text:'come and jump with me',at:s.time})
+  await run(3)
+  assert.equal(calls.find(r=>r[0]==='asked')[1].must,true)
+  assert.deepEqual(s.minds.Nia.tasks.map(r=>[r.from,r.status]),[['You','active'],['Leo','waiting']])
+  await run(90,()=>s.minds.Nia.tasks.every(r=>r.status==='done'))
+  assert.ok(s.minds.Nia.tasks.every(r=>r.status==='done'),JSON.stringify(s.minds.Nia.tasks))
+})
+test('two draw together, one on each half',async()=>{
+  const n={Leo:0,Nia:0}
+  const {s,life,run}=rig({stroke:c=>({see:'',strokes:[{part:'p'+(++n[c.name]),name:'blue',color:'#2f74c9',brush:12,tool:'chalk',hand:'line',points:[[10,10*n[c.name]],[90,10*n[c.name]]]}],then:n[c.name]>3?'finished':'keep going',title:'Us',say:''})})
+  life.order('Leo',{text:'draw together',steps:[{do:'start',activity:'draw',idea:'two hills',together:'Nia'}],fin:true})
+  await run(170,()=>s.gallery.length)
+  const lines=s.gallery[0]?.lines||[]
+  assert.ok(lines.length>=8,lines.length+JSON.stringify(s.minds.Leo.tasks)+JSON.stringify(s.minds.Nia.tasks))
+  assert.ok(lines.some(l=>l[2]<.48)&&lines.some(l=>l[0]>.52)&&lines.every(l=>l[6]==='chalk'))
+  assert.equal(s.gallery[0].by,'Leo & Nia');assert.equal(s.album.length,1)
+})
+test('they build outside with their own blocks, switch it on and give it a name',async()=>{
+  const {s,life,run,calls}=rig({site:(c,i)=>i===1?{see:'',remove:[],press:[],then:'keep going',title:'',say:'',place:[{part:'hut',kind:'brick',from:[2,0,2],to:[7,4,7],facing:'south',data:0,hollow:true},{part:'lever',kind:'lever',from:[9,0,3],to:[9,0,3],facing:'north',data:0,hollow:false},{part:'wire',kind:'wire',from:[10,0,3],to:[12,0,3],facing:'north',data:0,hollow:false},{part:'lamp',kind:'lamp',from:[13,0,3],to:[13,0,3],facing:'north',data:0,hollow:false}]}
+    :i===2?{see:'',remove:[{from:[4,0,7],to:[5,3,7]}],place:[],press:[9,0,3],then:'keep going',title:'',say:''}:{see:'',remove:[],place:[],press:[],then:'finished',title:'Lamp hut',say:''}})
+  life.order('Leo',{text:'build a hut',steps:[{do:'start',activity:'outside build',idea:'a hut with a lamp',together:'alone'}],fin:true})
+  const t=await run(400,()=>s.minds.Leo.tasks[0].status==='done'),m=s.grid.makes[0]
+  assert.equal(m?.name,'Lamp hut',JSON.stringify(m?.log)+JSON.stringify(s.minds.Leo.tasks))
+  assert.equal(cell(s,m.x+13,0,m.z+3)[2],1);assert.equal(cell(s,m.x+4,1,m.z+7),undefined);assert.ok(cell(s,m.x+2,4,m.z+2))
+  assert.match(calls.filter(r=>r[0]==='site')[2][1].power,/lamp \[13,0,3\] on/)
+  assert.match(siteView(s,m),/Each row runs from x 2/);assert.ok(t<300,t)
+})
+test('an invented gadget is made, picked up and used on somebody',async()=>{
+  const part=(name,shape,at,size)=>({name,shape,at,size,tilt:[0,0,0],color:'#d84b3c',moves:'still',axis:'x',glow:false})
+  const {s,life,run}=rig({invent:{name:'Popper',what:'pops',size:'hand',does:['foam'],speed:5,tone:4,parts:[part('body','box',[5,5,5],[2,2,8]),part('grip','box',[5,3,7],[1,3,1]),part('tip','tube',[5,5,1],[1,2,1])]}})
+  life.order('Leo',{text:'make a toy and use it',steps:[{do:'start',activity:'invent',idea:'a foam popper',together:'alone'},{do:'use',what:'Popper',at:'Nia'}],fin:true})
+  await run(120,()=>s.minds.Leo.tasks[0].status==='done')
+  assert.equal(s.minds.Leo.tasks[0].status,'done',JSON.stringify(s.minds.Leo));assert.equal(s.things[0].name,'Popper');assert.equal(s.things[0].used,1);assert.equal(s.people.Leo.held,'t1')
+})
+test('football is played by decisions, in two teams',async()=>{
+  const {s,life,run}=rig({play:(c,i)=>({move:c.name==='Leo'?{do:'shoot',power:70,lift:4}:{do:'defend',seconds:4},say:'',then:i>7?'finished':'keep playing'})})
+  for(const n of ['Leo','Nia'])life.order(n,{text:'football',steps:[{do:'start',activity:'football',idea:'',together:'alone'}],fin:true})
+  await run(260,()=>['Leo','Nia'].every(n=>s.minds[n].tasks[0].status==='done'))
+  assert.notEqual(s.soccer.teams.Leo,s.soccer.teams.Nia);assert.ok(s.skills.Leo.kick?.ok>=3,JSON.stringify(s.skills.Leo));assert.ok(s.skills.Nia.guard?.ok>=2)
+})
+test('a gift changes hands',async()=>{
+  const {s,life,run}=rig()
+  life.order('Leo',{text:'bring Nia the apple',steps:[{do:'take',what:'apple'},{do:'give',who:'Nia'}],fin:true})
+  await run(70,()=>s.minds.Leo.tasks[0].status==='done')
+  assert.equal(s.people.Nia.held,'apple',JSON.stringify(s.minds.Leo.practice.slice(-4)))
+})
+test('a full notebook is rewritten by its owner',async()=>{
+  const {s,life,run}=rig({condense:{entries:['Leo likes blue.']}})
+  for(let i=0;i<30;i++)life.remember('Leo','line '+i+' '+'x'.repeat(100))
+  await run(2);assert.deepEqual(s.minds.Leo.book.map(r=>r.text),['Leo likes blue.'])
+})
+test('ten residents live together, and one can leave',async()=>{
+  const {s,life,run}=rig({choose:(c,i)=>({activity:'task',pick:'',idea:'walk to the pond',say:''}),act:(c,i)=>({think:'',steps:[{do:'go',to:i%2?'pond':'campfire',run:true}],then:'finished'})})
+  s.settings.auto=true
+  for(const n of ['Mira','Ben','Zoé','Ana','Kai','Lu','Tom','Eva'])life.welcome(addResident(s,n,{},housing(s)))
+  await run(60)
+  assert.ok(Object.keys(s.minds).filter(n=>s.minds[n].practice.some(r=>r.op==='go'&&r.ok)).length>=8,JSON.stringify(Object.keys(s.minds).map(n=>[n,s.minds[n].error,s.minds[n].practice.at(-1)?.result])))
+})
+test('poses become joints, and unknown wishes never break a body',()=>{
+  const f=movement([{right_arm:'wave',left_arm:'on hip',fingers:'open',head:'nod',lean:'forward',legs:'crouch',tenths:12},{right_arm:'up',left_arm:'up',fingers:'peace',head:'up',lean:'none',legs:'jump',tenths:5}])
+  assert.ok(f.length===5&&f.every(t=>t.time>=.15)&&f[4].jump&&f[4].joints.rightRing===90)
+  const s=createWorld()
+  for(const step of [{do:'take',what:'moon'},{do:'use',what:'x',at:'y'},{do:'fly'},{do:'ride',what:'z'},{do:'start',activity:'swim'}])assert.ok(compile(s,'Leo',step).bad,JSON.stringify(step))
+  assert.ok(surroundings(s,'Leo').near.length>5);assert.equal(spread({x:0,z:0,w:24,d:24},{from:[0,0,0],to:[9,3,9],kind:'brick',hollow:true}).length,144)
+})

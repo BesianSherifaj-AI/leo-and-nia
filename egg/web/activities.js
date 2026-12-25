@@ -1,7 +1,10 @@
 // Everyday activities. Each one is a timed body movement with a measured result.
 // The engine owns collision, grips and walking. No language or rendering here.
-import {solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots} from './places.js'
+import {solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
 import {cellPoint,settle,batchSize} from './build.js'
+import {freshCast,member} from './cast.js'
+import {freshGrid} from './grid.js'
+import {freshSoccer,extraItems} from './open.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -15,7 +18,7 @@ export const seatedOps=['nap','write','eat']
 // Free text and generated arrays are bounded here, before they reach the simulation.
 export function activityStep(a){
   const step={op:a.op,target:String(a.target||'').slice(0,24),amount:Number.isFinite(a.amount)?clamp(a.amount,-360,360):0}
-  if(residentsOf.has(step.target.toLowerCase()))step.target=residentsOf.get(step.target.toLowerCase())
+  if(a.board)step.board=String(a.board).slice(0,16)
   if(a.text)step.text=String(a.text).replace(/\s+/g,' ').trim().slice(0,260)
   if(a.ask)step.ask=String(a.ask).slice(0,40)
   if(a.op==='blueprint'){
@@ -39,14 +42,14 @@ export function activityStep(a){
   }
   return step
 }
-const residentsOf=new Map(['Leo','Nia','You'].map(n=>[n.toLowerCase(),n]))
 export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 
 export function freshLife(){
   return {plot:null,world:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
-    game:{cells:Array(9).fill(''),turn:'Leo',last:null,score:{Leo:0,Nia:0,draw:0}},
-    hoops:{Leo:{shots:0,made:0,run:0},Nia:{shots:0,made:0,run:0},You:{shots:0,made:0,run:0}},
-    tune:null,notes2:[],events:[],heavy:1,
+    game:{cells:Array(9).fill(''),turn:null,pair:null,last:null,score:{draw:0}},
+    hoops:{You:{shots:0,made:0,run:0}},
+    tune:null,notes2:[],events:[],heavy:1,open:true,cast:freshCast(),grid:freshGrid(),things:[],soccer:freshSoccer(),bonds:{},album:[],
+    boards:{garden:{lines:[],boardTitle:null}},
     sky:{hour:10,rate:1,weather:'clear',lights:'day',until:0}}
 }
 export const freshMood=()=>({energy:82,fun:60,social:60,create:55})
@@ -54,7 +57,13 @@ export const freshMood=()=>({energy:82,fun:60,social:60,create:55})
 export function upgrade(s){
   const life=freshLife()
   for(const [k,v] of Object.entries(life))if(s[k]===undefined)s[k]=v
-  for(const m of Object.values(s.minds)){m.mood??=freshMood();m.recent??=[]}
+  for(const [n,m] of Object.entries(s.minds)){
+    m.mood??=freshMood();m.recent??=[];m.tasks??=[];m.book??=[]
+    s.cast[n]??=member(n);s.hoops[n]??={shots:0,made:0,run:0};s.game.score[n]??=0
+    // Words the host wrote about a resident in an older save stay with that resident.
+    if(m.persona){s.cast[n].persona=m.persona;delete m.persona}
+  }
+  if(!s.practiceRoom)extraItems(s)
   return s
 }
 export function record(s,who,kind,text,extra){
@@ -83,7 +92,7 @@ function edges(point){
 }
 
 export function activity(s,n,p,a,dt,end,k){
-  const {op,target:id}=a,m=s.minds[n],fail=why=>end(false,why)
+  const {op}=a,id=Object.keys(s.people).find(o=>o.toLowerCase()===a.target.toLowerCase())||a.target.toLowerCase(),m=s.minds[n],fail=why=>end(false,why)
   const turn=yaw=>{
     const d=wrap(yaw-p.yaw)
     p.yaw=wrap(p.yaw+clamp(d,-dt*4.6,dt*4.6));k.rest(p)
@@ -105,7 +114,7 @@ export function activity(s,n,p,a,dt,end,k){
       const list=stations[id]
       if(!list)return fail('Unknown place')
       if(!a.spot){
-        const order=id==='game'?(n==='Nia'?[1,0]:[0,1]):list.map((_,i)=>i).sort((x,y)=>
+        const order=id==='game'&&s.game.pair?.includes(n)?(s.game.pair[1]===n?[1,0]:[0,1]):list.map((_,i)=>i).sort((x,y)=>
           Math.hypot(p.x-list[x].x,p.z-list[x].z)-Math.hypot(p.x-list[y].x,p.z-list[y].z))
         const choice=Number.isInteger(a.amount)&&a.amount>0?[a.amount-1]:order
         a.spot=choice.map(i=>list[i]).find(t=>t&&!k.blocked(s,n,t.x,t.z,p.y))
@@ -122,18 +131,21 @@ export function activity(s,n,p,a,dt,end,k){
       return
     }
     case 'hang':{
-      if(p.z>-2.6||Math.abs(p.x)>2.8)return fail('Approach board first')
-      if(!s.lines.length)return fail('There is no drawing to hang')
-      turn(0)
+      const page=k.sheet(s,a),from=k.standAt(boardSpots.find(b=>b.id===(a.board||'wall')))
+      if(Math.hypot(p.x-from.x,p.z-from.z)>3)return fail('Approach board first')
+      if(!page.lines.length)return fail('There is no drawing to hang')
+      turn(from.yaw)
       const u=envelope(1.7,.4)
       pose('right',.42,1.62,.52,u);pose('left',.42,1.62,.52,u)
       if(a.t<1.7)return
       const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
       const old=slot<0?s.gallery.shift():null
-      const lines=s.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),l[4],l[5]])
-      s.gallery.push({id:++s.serial,slot:old?old.slot:slot,title:a.text||s.boardTitle?.title||'Untitled',
-        by:s.boardTitle?.by||n,ask:s.boardTitle?.ask||null,at:round(s.time),lines:lines.slice(-2600)})
-      s.lines=[];s.boardTitle=null;s.heavy++
+      const lines=page.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03||l[6]).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),...l.slice(4)])
+      s.gallery.push({id:++s.serial,slot:old?old.slot:slot,title:a.text||page.boardTitle?.title||'Untitled',
+        by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),lines:lines.slice(-2600)})
+      // The wall has six places. The album keeps every drawing.
+      s.album.push({...s.gallery.at(-1),slot:undefined});if(s.album.length>120)s.album.shift()
+      page.lines=[];page.boardTitle=null;page.artists=null;s.heavy++
       feel(s,n,{create:6})
       record(s,n,'gallery','hung “'+s.gallery.at(-1).title+'” in the gallery')
       return end(true,'Hung the drawing in the gallery')
@@ -210,7 +222,7 @@ export function activity(s,n,p,a,dt,end,k){
       const u=envelope(2.2,.35),beat=Math.abs(Math.sin(a.t*7))*.12
       pose('right',.32,1.72+beat,.1,u);pose('left',.32,1.72+beat,.1,u)
       if(a.t<2.2)return
-      const piece={id:++s.serial,name:q.name,by:q.helpers.length>1?'Leo & Nia':q.by,ask:q.ask,cells:q.cells,at:round(s.time)}
+      const piece={id:++s.serial,name:q.name,by:q.helpers.slice(0,3).join(' & ')||q.by,ask:q.ask,cells:q.cells,at:round(s.time)}
       const lot=settle(s,piece)
       s.plot=null;s.heavy++
       for(const h of q.helpers)feel(s,h,{create:18,fun:10})
@@ -377,6 +389,14 @@ export function activity(s,n,p,a,dt,end,k){
       const g=s.game,cell=a.amount
       if(!near(p,'game',.5))return fail('Go to the game table first')
       if(winner(g.cells))return fail('This round is over')
+      // Whoever starts plays against the person who stands at the other side.
+      const there=o=>!!s.people[o]&&!s.people[o].away&&near(s.people[o],'game',.9)
+      if(!g.pair||!g.pair.includes(n)&&(!g.cells.some(Boolean)||!g.pair.some(there))||g.pair.includes(n)&&!there(g.pair.find(o=>o!==n))){
+        g.cells=Array(9).fill('')
+        const mate=Object.entries(s.people).filter(([o,q])=>o!==n&&!q.away&&near(q,'game',.9)).map(([o])=>o)[0]
+        if(!mate)return fail('Nobody is here to play with')
+        g.pair=[n,mate];g.turn=n
+      }
       if(g.turn!==n)return fail('It is '+g.turn+'’s turn')
       if(!Number.isInteger(cell)||cell<1||cell>9||g.cells[cell-1])return fail('Choose a free square')
       const px=solids.game.x+((cell-1)%3-1)*.19,pz=solids.game.z+(Math.floor((cell-1)/3)-1)*.19
@@ -384,13 +404,13 @@ export function activity(s,n,p,a,dt,end,k){
       const u=envelope(1.3,.45);p.crouch=.12*u;k.rest(p)
       p.hand=k.mix(p.hand,{x:px,y:solids.game.top+.05,z:pz},u)
       if(a.t<1.3)return
-      p.crouch=0;g.cells[cell-1]=n;g.turn=n==='Leo'?'Nia':'Leo';g.last={by:n,cell,at:round(s.time)}
+      p.crouch=0;g.cells[cell-1]=n;g.turn=g.pair?.find(o=>o!==n)||null;g.last={by:n,cell,at:round(s.time)}
       const over=winner(g.cells)
       feel(s,n,{fun:4,social:3})
       if(over){
-        g.over=round(s.time);g.score[over.who]++
+        g.over=round(s.time);g.score[over.who]=(g.score[over.who]||0)+1
         if(over.who==='draw')record(s,n,'game','finished a round. It is a draw')
-        else{record(s,over.who,'game','won a round of tic-tac-toe · '+g.score.Leo+' to '+g.score.Nia);feel(s,over.who,{fun:14})}
+        else{record(s,over.who,'game','won a round of tic-tac-toe · '+(g.score[over.who]||0)+' to '+(g.score[g.pair.find(o=>o!==over.who)]||0));feel(s,over.who,{fun:14})}
       }
       return end(true,over?(over.who==='draw'?'The round is a draw':over.who+' wins the round'):'Marked square '+cell)
     }
@@ -503,6 +523,7 @@ function ownDance(s,n,p,a,dt,end,k,pose){
 }
 
 export function sendHome(s,id){
+  if(!homes[id])return
   const [x,y,z]=homes[id]
   Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost
 }
@@ -526,8 +547,8 @@ export function lifeStep(s,dt,k){
   }
   // A new round starts once everyone has seen the result.
   if(s.game.over&&s.time-s.game.over>14){
-    const first=s.game.first==='Nia'?'Leo':'Nia'
-    Object.assign(s.game,{cells:Array(9).fill(''),turn:first,first,last:null,over:null})
+    const pair=s.game.pair?.slice().reverse()||null
+    Object.assign(s.game,{cells:Array(9).fill(''),turn:pair?.[0]||null,pair,last:null,over:null})
   }
   const ball=s.items.ball
   if(s.flight&&ball){
@@ -552,12 +573,14 @@ export function lifeStep(s,dt,k){
     for(const [id,b] of Object.entries(s.items)){
       if(b.hidden&&s.time>b.hidden)delete b.hidden
       if(k.owner(s,id)||Math.hypot(b.vx||0,b.vz||0)>.05){delete b.lost;continue}
-      const stuck=Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(k.surface(id,b))
+      // Things outside stay where they were left. After three minutes the Egg's own come home.
+      if(!homes[id]||id==='football'||id==='pen3'||id==='eraser2'){delete b.lost;if(!homes[id]||id==='football'||Math.hypot(b.x-homes[id][0],b.z-homes[id][2])<.4)continue}
+      const away=!inside(b)&&s.open,stuck=away||Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(k.surface(id,b))
         ||Object.values(solids).some(t=>Math.abs(b.x-t.x)<t.rx+.05&&Math.abs(b.z-t.z)<t.rz+.05)
         ||b.z<-4.15
       if(!stuck){delete b.lost;continue}
       b.lost??=s.time
-      if(s.time-b.lost>9)sendHome(s,id)
+      if(s.time-b.lost>(away?180:9))sendHome(s,id)
     }
   }
 }
