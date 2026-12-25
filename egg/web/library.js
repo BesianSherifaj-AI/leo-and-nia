@@ -53,12 +53,20 @@ export const builds=[
 export const seedsFor=text=>['sunflower','tulip','tomato','pumpkin','lavender','strawberry'].find(k=>text.toLowerCase().includes(k))
 
 // Match a short request against the shelves. An honest miss returns null.
+const wordsOf=text=>String(text||'').toLowerCase().match(/[a-z]+/g)||[]
+const nameOf=item=>item.title||item.name
+const filler=new Set('the and for with some something any one our your his her its this that please draw drawing picture sketch paint build building make play song songs tune music piano melody piece nice cute big little small tiny great good cool pretty beautiful funny lovely new really very'.split(' '))
+const holds=(item,w)=>w.length>2&&wordsOf(item.tags+' '+nameOf(item)).some(t=>t===w||t+'s'===w)
+export const score=(item,text)=>wordsOf(text).filter(w=>holds(item,w)&&!filler.has(w)).length
+// The parts of an idea that a built-in piece does not cover.
+export const beyond=(item,text)=>wordsOf(text).filter(w=>w.length>2&&!filler.has(w)&&!(item&&holds(item,w)))
 export function find(list,text,avoid=[]){
-  const words=String(text||'').toLowerCase().match(/[a-z]+/g)||[]
+  const exact=list.find(item=>nameOf(item)===text)
+  if(exact)return exact
+  const words=wordsOf(text)
   let best=null,top=0
   for(const item of list){
-    const hay=(item.tags+' '+(item.title||item.name)).toLowerCase().split(/[^a-z]+/)
-    const score=words.reduce((n,w)=>n+(w.length>2&&hay.some(t=>t===w||t+'s'===w)?1:0),0)
+    const score=words.reduce((n,w)=>n+(holds(item,w)?1:0),0)
     if(score>top&&!avoid.includes(item.title||item.name)){best=item;top=score}
   }
   return best
@@ -73,7 +81,7 @@ const voice={
     Nia:['Building time! “{title}”, and it will be gorgeous.','I want to see “{title}” from the window. So I’m making one.','Hand me that corner. We’re making “{title}”.']},
   join:{Leo:['I’ll take the other side.','Need a second pair of hands? I have exactly two.'],Nia:['Wait, I want to help!','Move over, I’m good at corners.']},
   built:{Leo:['“{title}” is standing. I checked twice.','That’s “{title}”, out in the valley. Solid work.'],Nia:['Look at “{title}” out there! We live next to that now.','“{title}” is officially part of the world.']},
-  music:{Leo:['A slow one. My left hand is still learning.','I wrote something short.'],Nia:['Piano time. Feel free to dance.','I have a tune stuck in my head. Let me get it out.']},
+  music:{Leo:['My left hand is still learning. My right hand is overconfident.','I wrote something short.'],Nia:['Piano time. Feel free to dance.','I have a tune stuck in my head. Let me get it out.']},
   dance:{Leo:['Nobody record this.','I know two moves. Here is the good one.'],Nia:['This floor was made for dancing.','Come on, Leo, use your knees!']},
   hoops:{Leo:['Five shots. I’m calling three.','It’s only physics.'],Nia:['Watch the wrist.','Loser waters the garden.']},
   scored:{Leo:['Nothing but net.','I meant to do that.'],Nia:['Yes! Did you see that?','Too easy.']},
@@ -94,6 +102,8 @@ const voice={
   request:{Leo:['{ask} asked for {idea}. On it.','This one is for {ask}: {idea}.'],Nia:['Ooh, {ask} wants {idea}! Yes!','{ask}, coming right up: {idea}.']},
   thanks:{Leo:['Thank you, {ask}. That means a lot.'],Nia:['{ask}, you are wonderful. Thank you!']},
   instead:{Leo:['I don’t know how to make “{idea}” without my language model. I’ll do “{title}” instead.'],Nia:['“{idea}” is not in my repertoire yet, so {ask} gets “{title}”!']},
+  switched:{Leo:['“{idea}” didn’t work out on paper. “{title}” it is.'],Nia:['My “{idea}” came out wrong, so here comes “{title}”!']},
+  closest:{Leo:['The closest I have is “{title}”.'],Nia:['My version is called “{title}”. Close enough?']},
   heard:{Leo:['I’m listening. I’ll have better words once my language model is loaded.','Noted. Ask me to draw, build or play something and I’m on it.'],
     Nia:['Heard you! I talk better with a language model, but I can still draw, build and dance.','Mm-hm! Give me something to make and watch what happens.']},
   cannot:{Leo:['I need my language model for that one. Building, drawing and music still work.'],Nia:['That one needs a language model. But ask me to draw, build or play!']},
@@ -104,6 +114,8 @@ const voice={
   paused:{Leo:['Stopping. I’m right here.'],Nia:['Okay, hands down. I’m listening.']},
   unsure:{Leo:['Good question, {ask}. I’ll think about it while I work.'],Nia:['Hmm, {ask}, ask me again when I’ve had a snack.']}
 }
+// Subjects for a chat when the small model is in charge.
+export const topics=['the best weather','what the valley needs next','a hidden talent','the perfect snack','whether clouds are lazy','naming the hills','the last thing you built','what makes a good song','a trip outside the Egg','the smallest useful invention','who is better at hoops','what the stars are up to','a rule this room should have','colours that get along','what to plant next','a very bad idea']
 const chats=[
   [['Nia','Do you think the hills keep going past the window?'],['Leo','Until someone builds something in the way, yes.'],['Nia','Then we should build something in the way.']],
   [['Leo','I counted the floorboards.'],['Nia','And?'],['Leo','There are several.'],['Nia','Your best work yet.']],

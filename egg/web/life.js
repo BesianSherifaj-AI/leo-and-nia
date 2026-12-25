@@ -3,7 +3,7 @@
 // is loaded. Autopilot uses moods and the built-in library, and is labelled.
 import {enqueue,halt,say as post} from './engine.js'
 import {catalog,possible,begin,finishDoing,next,peerOf,growing} from './agenda.js'
-import {drawings,builds,find,line,chatter,page,seedsFor} from './library.js'
+import {drawings,builds,find,score,beyond,topics,line,chatter,page,seedsFor} from './library.js'
 import {strokes} from './drawing.js'
 import {expand} from './build.js'
 import {compose,arrange,styleNames} from './music.js'
@@ -54,6 +54,26 @@ export function goalFor(kind,idea='',extra={}){
   if(kind==='gallery')data.piece=Math.floor(Math.random()*12)
   if(kind==='talk'){data.max=4;data.pause=2.6}
   return {kind,idea:text,...extra,data:{...data,...extra.data}}
+}
+
+// Words that give an activity away. A line about something else is not spoken.
+const about={draw:/\b(?:draw\w*|sketch\w*|paint\w*|doodl\w*)\b/i,build:/\b(?:buil[dt]\w*|blocks?|bricks?|stack\w*)\b/i,music:/\b(?:piano|songs?|tunes?|melod\w+|music|compos\w+|play\w* something)\b/i,
+  dance:/\b(?:danc\w+|moves?)\b/i,hoops:/\b(?:hoops?|baskets?|basketball|shots?)\b/i,game:/\b(?:tic\W?tac\W?toe|game|match|three in a row)\b/i,garden:/\b(?:garden\w*|plant\w*|harvest\w*|water\w*|seeds?)\b/i,
+  nap:/\b(?:nap|sleep|rest)\b/i,snack:/\b(?:snack|eat|apple|orange|fruit|hungry)\b/i,lights:/\b(?:lights?|lamps?|glow\w*)\b/i,weather:/\b(?:weather|sky|rain\w*|snow\w*|firefl\w+|aurora|clear)\b/i,
+  stargaze:/\b(?:telescope|stars?|sky)\b/i,gallery:/\b(?:gallery|drawings?|wall|pictures?)\b/i,highfive:/\b(?:high five|up top|hand)\b/i,stretch:/\bstretch\w*\b/i,wander:/\b(?:look\w*|walk\w*|wander\w*|around)\b/i}
+const settings={dance:dances,lights:moods,weather:weathers,garden:seeds,music:styleNames}
+export function honest(plan,text,idea=''){
+  if(!text)return false
+  if(['talk','write'].includes(plan.kind))return true
+  const low=text.toLowerCase(),shelf={draw:drawings,build:builds}[plan.kind],names=k=>new RegExp('\\b'+k.replace(/ies$|y$|s$/,''),'i').test(low)
+  if(shelf&&plan.pick){
+    const own=score(find(shelf,plan.pick),text)
+    return own>0&&shelf.every(t=>score(t,text)<=own)
+  }
+  if(plan.free)return beyond(null,idea).some(w=>low.includes(w.replace(/s$/,'')))
+  if(plan.pick&&settings[plan.kind]&&!names(plan.pick)&&settings[plan.kind].some(names))return false
+  if(about[plan.kind]?.test(low))return true
+  return !!plan.pick&&names(plan.pick)&&!['draw','build','music','dance','hoops','garden','nap'].some(k=>k!==plan.kind&&about[k].test(low))
 }
 
 export function createLife(s,{brain,ready,designs=ready,engaged,speak,changed,random=Math.random}){
@@ -119,7 +139,7 @@ export function createLife(s,{brain,ready,designs=ready,engaged,speak,changed,ra
     if(thinking[n])return
     const stamp=epoch[n],own=thinking[n]={key,at:s.time}
     changed()
-    job().then(r=>{if(stamp===epoch[n])use(r)}).catch(e=>{
+    job().then(r=>{if(stamp===epoch[n]){s.minds[n].error='';use(r)}}).catch(e=>{
       if(stamp!==epoch[n])return
       s.minds[n].error=e.message;fallback()
     }).finally(()=>{if(thinking[n]===own)delete thinking[n];changed()})
@@ -141,7 +161,8 @@ export function createLife(s,{brain,ready,designs=ready,engaged,speak,changed,ra
   const queue=()=>s.requests.filter(r=>r.status==='waiting').sort((a,b)=>b.weight-a.weight||a.at-b.at)
   const drop=id=>{s.requests=s.requests.filter(r=>r.id!==id);changed()}
   // One station holds one resident, and one building goes up at a time.
-  const clash=(n,kind,idea)=>kind==='build'?!!s.plot&&!!idea:['draw','music','hoops','garden','stargaze'].includes(kind)&&s.minds[peerOf(s,n)].doing?.kind===kind
+  const joining=n=>!!s.plot||s.minds[peerOf(s,n)].doing?.kind==='build'&&!s.minds[peerOf(s,n)].doing.cheered
+  const clash=(n,kind,idea)=>kind==='build'?!!idea&&joining(n):['draw','music','hoops','garden','stargaze'].includes(kind)&&s.minds[peerOf(s,n)].doing?.kind===kind
   // The first request this resident could start right now.
   function upcoming(n){
     if(!s.requests.length)return null
@@ -238,6 +259,7 @@ export function createLife(s,{brain,ready,designs=ready,engaged,speak,changed,ra
     if(!a)return
     a.by=words?'model':ready()?'library':'autopilot'
     for(const k of ['host','secret','tries'])if(goal[k])a[k]=goal[k]
+    if(words&&catalog[goal.kind].make)a.said=true
     if(goal.ask){
       if(!goal.credited)s.credits[goal.ask]=(s.credits[goal.ask]||0)+1
       record(s,n,'request',goal.ask+' asked for '+(goal.idea||catalog[goal.kind].label.toLowerCase()),{ask:goal.ask})
@@ -249,19 +271,40 @@ export function createLife(s,{brain,ready,designs=ready,engaged,speak,changed,ra
     if(catalog[goal.kind].make&&ready())design(n,catalog[goal.kind].make)
     changed()
   }
+  // Only things that can really happen. The model picks one and talks about that one.
+  function plans(n){
+    const m=s.minds[n],peer=peerOf(s,n),own=designs(),used=recentTitles(m.recent.map(r=>r.title)),out=[]
+    const some=(list,k=3)=>{const left=[...list],row=[];while(left.length&&row.length<k)row.push(left.splice(Math.floor(random()*left.length),1)[0]);return row}
+    const shelf=list=>{const fresh=list.filter(t=>!used.includes(t.title||t.name));return some(fresh.length?fresh:list).map(t=>({pick:t.title||t.name,about:t.tags.split(' ')[0]}))}
+    const each=list=>some(list).map(pick=>({pick}))
+    const beds=s.garden,ripe=beds.find(b=>b?.grown>=1),dry=beds.find(b=>b&&b.grown<1&&b.water<.4)
+    const rows={
+      draw:()=>own?[{free:true}]:shelf(drawings),
+      build:()=>joining(n)?[{about:s.plot?'help finish “'+s.plot.name+'”':'help '+peer+' with the new building'}]:own?[{free:true}]:shelf(builds),
+      music:()=>own?[{free:true}]:each(styleNames),
+      dance:()=>each(dances),lights:()=>each(moods.filter(k=>k!==s.sky.lights)),weather:()=>each(weathers.filter(k=>k!==s.sky.weather)),
+      garden:()=>[...(ripe?[{about:'harvest the ripe '+ripe.seed}]:dry?[{about:'water the dry '+dry.seed}]:[]),...(beds.some(b=>!b)?each(seeds):[])],
+      talk:()=>own?[{free:true}]:each(topics),write:()=>[own?{free:true}:{}]
+    }
+    for(const kind of possible(s,n))for(const row of rows[kind]?.()||[{}])out.push({kind,...row})
+    return out
+  }
   function choose(n){
     const goal=take(n)
     if(goal)return start(n,goal)
     if(!s.settings.auto||!s.minds[n].initiative)return
     if(!ready())return start(n,autopilot(n))
-    const options=possible(s,n)
-    background(n,'choose',()=>ask(n,'choose',{options}),r=>{
+    const menu=plans(n)
+    background(n,'choose',()=>ask(n,'choose',{plans:menu}),r=>{
       // A request may have arrived while the model was thinking.
       const waiting=take(n)
       if(waiting)return start(n,waiting)
-      const open=possible(s,n)
-      if(!open.includes(r.activity))return start(n,autopilot(n))
-      start(n,goalFor(r.activity,r.idea),r.say||null)
+      const plan=menu.find(p=>p.kind===r.activity&&(p.pick||'')===(r.pick||''))
+      if(!plan||!possible(s,n).includes(plan.kind))return start(n,autopilot(n))
+      // The other one may have started or finished a building in the meantime.
+      if(plan.kind==='build'&&joining(n)!==(!plan.pick&&!plan.free))return start(n,goalFor('build'))
+      const idea=plan.pick||(plan.free?r.idea||'':'')
+      start(n,goalFor(plan.kind,idea),honest(plan,r.say,idea)?r.say:null)
     },()=>start(n,autopilot(n)))
     // Stay alive on screen while deciding.
     if(random()<.5)enqueue(s,n,[{op:'emote',target:pick(['think','stretch'],random)}])
@@ -273,22 +316,24 @@ export function createLife(s,{brain,ready,designs=ready,engaged,speak,changed,ra
     if(!a)return
     a.pending=false
     // Say so when the shelves do not hold what somebody asked for.
-    const shelf={drawing:drawings,blueprint:builds}[kind],missed=shelf&&a.idea&&!find(shelf,a.idea)&&(a.ask||a.host)?a.idea:''
+    const shelf={drawing:drawings,blueprint:builds}[kind],promised=a.idea&&(a.ask||a.host||a.said)
+    const piece=shelf&&a.idea&&find(shelf,a.idea),named=kind==='tune'&&styleNames.some(k=>(a.idea||'').toLowerCase().includes(k))
+    const missed=promised&&(shelf?!piece:kind==='tune'&&!named&&beyond(null,a.idea).length)?a.idea:''
     if(kind==='drawing'){
       const d=a.idea&&find(drawings,a.idea)||pick(drawings.filter(t=>!used.includes(t.title)),random)||pick(drawings,random)
       a.strokes=strokes(d.parts);a.title=d.title;a.source='library'
     }else if(kind==='blueprint'){
       const b=a.idea&&find(builds,a.idea)||pick(builds.filter(t=>!used.includes(t.name)),random)||pick(builds,random)
       a.cells=expand(b);a.title=b.name;a.source='library'
-      if(!missed)tell(n,canned(n,'build',{title:b.name}))
+      if(!missed&&!a.said)tell(n,canned(n,'build',{title:b.name}))
     }else if(kind==='tune'){
       const style=styleNames.find(k=>(a.idea||'').toLowerCase().includes(k))||(isNight(s)?pick(['calm','dreamy','sad'],random):pick(styleNames,random))
       const t=compose(style,random);a.notes=t.notes;a.title=t.title;a.source='composer'
     }else if(kind==='note'){a.text=page(random);a.source='library'}
     if(missed){
-      const words=canned(n,'instead',{idea:missed,title:a.title,ask:a.ask||'our host'})
+      const words=canned(n,ready()?'switched':'instead',{idea:missed,title:a.title,ask:a.ask||'our host'})
       a.secret?post(s,n,n,words):tell(n,words,a.ask)
-    }
+    }else if(promised&&piece&&beyond(piece,a.idea).length)tell(n,canned(n,'closest',{title:a.title}),a.ask)
     changed()
   }
   function design(n,kind){

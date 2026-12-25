@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,upgrade,tick,enqueue,halt} from '../web/engine.js'
-import {createLife,activityRequest,goalFor} from '../web/life.js'
+import {createLife,activityRequest,goalFor,honest} from '../web/life.js'
 import {drawings,builds} from '../web/library.js'
 import {strokes} from '../web/drawing.js'
 import {expand,settle} from '../web/build.js'
@@ -118,6 +118,52 @@ test('a private request never shows its wording to the room',async()=>{
   assert.equal(s.gallery.length,1)
   const open=JSON.stringify([s.chat.filter(c=>c.channel==='Room'),s.gallery,s.minds.Leo.recent,s.events,s.caption])
   assert.ok(!open.includes('zanzibar'));assert.ok(s.chat.some(c=>c.channel==='Leo'&&c.text.includes('zanzibar')))
+})
+test('the small model only picks things that exist, and speaks about the one it picked',async()=>{
+  const menus=[];let words=''
+  const brain=async(kind,c)=>{
+    if(kind!=='choose')return {say:'Sure.',text:'A quiet day.',cell:c.free?.[0]}
+    menus.push(c.plans);const p=c.plans.find(p=>p.kind==='draw'&&p.pick)||c.plans[0]
+    return {activity:p.kind,pick:p.pick||'',idea:'a rainbow',say:words||'I will draw a '+p.about+'!'}
+  }
+  const s=createWorld();for(const m of Object.values(s.minds))m.initiative=true
+  const life=createLife(s,{brain,ready:()=>true,designs:()=>false,engaged:()=>false,changed(){},speak(){}})
+  const run=async t=>{for(let i=0;i<t*20;i++){tick(s,.05);life.step();await null}}
+  await run(3)
+  const a=s.minds.Leo.doing
+  assert.equal(a.kind,'draw');await run(25);assert.ok(drawings.some(d=>d.title===a.title));assert.equal(a.idea,a.title)
+  assert.ok(s.chat.some(c=>c.from==='Leo'&&/I will draw a/.test(c.text)),'a true line is spoken')
+  for(const menu of menus)for(const p of menu){
+    assert.ok(!p.free||p.kind==='talk'||p.kind==='write')
+    if(p.kind==='draw')assert.ok(drawings.some(d=>d.title===p.pick))
+    if(p.kind==='build'&&p.pick)assert.ok(builds.some(b=>b.name===p.pick))
+  }
+  words='Let us draw a rainbow on the sky!';life.cancel('Leo');life.cancel('Nia');await run(60)
+  assert.ok(!s.chat.some(c=>/rainbow/.test(c.text)),'a false line is not')
+})
+test('a line has to fit the plan',()=>{
+  const cat={kind:'draw',pick:'Curious Cat'},bridge={kind:'build',pick:'The Long Way Over'},join={kind:'build',about:'help finish “Stone Keep”'}
+  for(const [plan,text,ok,idea] of [
+    [cat,'I am drawing a cat that wants to know everything.',true],[cat,'Let’s draw a rainbow on the sky!',false],[cat,'A dog next to a rocket and a cat dreaming of fish.',true],[cat,'My turn at the board.',false],
+    [bridge,'A bridge for the river, please.',true],[bridge,'I will build a giant water wheel!',false],[join,'Move over, I’ll stack blocks with you.',true],[join,'Time to play the piano!',false],
+    [{kind:'dance',pick:'robot'},'Robot mode, activated.',true],[{kind:'dance',pick:'robot'},'Let’s dance the wave!',false],[{kind:'weather',pick:'snow'},'Let it snow.',true],[{kind:'weather',pick:'snow'},'Rain, please!',false],
+    [{kind:'hoops'},'Five shots, watch me.',true],[{kind:'hoops'},'I will paint the valley.',false],[{kind:'garden',pick:'tulip'},'Tulips go in this bed.',true],
+    [{kind:'draw',free:true},'A whale in a teacup, obviously.',true,'a whale in a teacup'],[{kind:'draw',free:true},'I will draw a castle.',false,'a whale in a teacup']
+  ])assert.equal(honest(plan,text,idea),ok,plan.kind+': '+text)
+})
+test('they admit when a piece only comes close, or when a design fails',async()=>{
+  const {s,life,run}=rig();s.settings.auto=false
+  life.request({kind:'draw',idea:'a purple dragon',user:'amy',who:'Nia'});life.request({kind:'draw',idea:'a dragon',user:'bo',who:'Nia'});await run(160)
+  assert.equal(s.chat.filter(c=>/closest I have|Close enough/.test(c.text)).length,1)
+  const brain=async kind=>{if(kind==='choose')return {activity:'draw',pick:'',idea:'a whale in a teacup',say:'I am drawing a whale in a teacup.'};throw Error('bad design')}
+  const two=rig({brain,seed:8});await two.run(8)
+  assert.ok(two.s.chat.some(c=>/whale/.test(c.text)&&/didn’t work out|came out wrong/.test(c.text)))
+})
+test('a wish for a building waits while the other one is still planning theirs',async()=>{
+  const {s,life,run}=rig();s.settings.auto=false
+  life.direct('Leo',goalFor('build','a mushroom house',{host:true}));await run(.5);assert.equal(s.plot,null)
+  life.direct('Nia',goalFor('build','a lighthouse',{host:true}));await run(700)
+  assert.deepEqual(s.world.map(w=>w.name),['Mushroom Inn','Harbour Light'])
 })
 test('a late model answer cannot override a newer host command',async()=>{
   let release;const wait=new Promise(r=>release=r)

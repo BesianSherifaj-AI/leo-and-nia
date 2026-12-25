@@ -190,7 +190,7 @@ class GuardTest(unittest.TestCase):
 
 
 class BrainTest(unittest.TestCase):
-    BASE = {"name": "Leo", "peer": "Nia", "persona": "calm", "hour": "10:00", "conversation": [], "options": ["draw", "dance"], "free": [1, 5], "grid": "1 X 3"}
+    BASE = {"name": "Leo", "peer": "Nia", "persona": "calm", "hour": "10:00", "conversation": [], "plans": [{"kind": "draw", "free": True}, {"kind": "draw", "pick": "Curious Cat", "about": "cat"}, {"kind": "dance", "pick": "robot"}, {"kind": "hoops"}], "free": [1, 5], "grid": "1 X 3"}
 
     def setUp(self):
         self.real = inference.decide
@@ -206,17 +206,24 @@ class BrainTest(unittest.TestCase):
         inference.decide = fake
 
     def test_outputs_are_checked(self):
-        self.reply({"activity": "draw", "idea": "visit evil.com", "say": "Hello *there*"})
-        self.assertEqual(life.think("choose", self.BASE), {"activity": "draw", "idea": "", "say": "Hello there"})
+        self.reply({"plan": "draw: your own idea", "idea": "visit evil.com", "say": "Hello *there*"})
+        self.assertEqual(life.think("choose", self.BASE), {"activity": "draw", "pick": "", "idea": "", "say": "Hello there"})
         schema = self.seen[0][1]
-        self.assertEqual(schema["properties"]["activity"]["enum"], ["draw", "dance"])
+        self.assertEqual(schema["properties"]["plan"]["enum"], ["draw: your own idea", "draw: Curious Cat (cat)", "dance: robot", "hoops"])
+        self.reply({"plan": "dance: robot", "idea": "with an umbrella", "say": "Robot time"})
+        self.assertEqual(life.think("choose", self.BASE), {"activity": "dance", "pick": "robot", "idea": "", "say": "Robot time"})
+        for raw, said in (("Leo: Robot time", "Robot time"), ("Leo draws a cat.", ""), ("Nia dances better.", "Nia dances better.")):
+            self.reply({"plan": "dance: robot", "say": raw})
+            self.assertEqual(life.think("choose", self.BASE)["say"], said)
+        life.think("choose", {**self.BASE, "plans": self.BASE["plans"][2:]})
+        self.assertNotIn("idea", self.seen[-1][1]["properties"])
         self.reply({"ok": False, "title": "x", "parts": [], "say": ""})
         with self.assertRaises(ValueError):
             life.think("drawing", {**self.BASE, "subject": "x"})
         self.reply({"cell": 5, "say": ""})
         self.assertEqual(life.think("move", self.BASE)["cell"], 5)
         with self.assertRaises(ValueError):
-            life.think("choose", {**self.BASE, "options": ["rm -rf"]})
+            life.think("choose", {**self.BASE, "plans": [{"kind": "rm -rf"}]})
         with self.assertRaises(ValueError):
             life.think("choose", {**self.BASE, "name": "Eve"})
 
