@@ -14,7 +14,7 @@ const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Mat
 const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const halting=/^\W*(?:(?:please|hey|ok(?:ay)?|now|both|everyone|everybody|all|you|guys|of|two)\W+)*(?:stop|wait|freeze|pause|halt|hold on|enough|ndalo?|ndaluni|prit|mjaft)\b\W*(.*)$/i
 export const settings={
-  auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,
+  auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,captions:Boolean,
   chatty:v=>num(v,0,3,1),poll:v=>Math.round(num(v,0,60,0)),speed:v=>num(v,.1,10,1),book:v=>Math.round(num(v,300,12000,2400)),heat:v=>num(v,.3,2,1),
   language:v=>line(v,24),title:v=>line(v,60),
   goal:v=>({label:line(v?.label,60),target:num(v?.target,1,1e6,1),now:num(v?.now,0,1e6,0),mode:v?.mode==='manual'?'manual':'builds'})
@@ -123,6 +123,8 @@ export function god(s,life){
     const t=s.things.find(t=>t.rider===n);if(t)t.rider=null
     Object.assign(p,{x:free.x,z:free.z,y:floorAt(s,free.x,free.z,num(to?.y,0,30,0)),ride:null,ground:false,asleep:false,crouch:0,seated:false,sitProgress:0,seatAnchor:null,seatContact:null,air:false,vy:0,away:false})
     delete p.feet;delete p.lower
+    // Hands and whatever they hold come along.
+    halt(s,n)
     if(n!=='You'&&s.minds[n].doing){s.minds[n].doing.sent=undefined;s.minds[n].doing.here=false}
   }
   function give(n,id){

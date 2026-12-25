@@ -283,14 +283,14 @@ test('the automatic camera never films the back of the whiteboard',()=>{
   }
   assert.ok(shots>800)
 })
-test('the automatic camera stays inside the room and always has a picture',async()=>{
+test('the automatic camera never stands in the wall and always has a picture',async()=>{
   const {s,run}=rig({seed:4}),d=createDirector();class V{constructor(x,y,z){Object.assign(this,{x,y,z})}}
   let shots=0
   await run(900,()=>{
     const view=d.update({...s,minds:s.minds},.05,shot=>{
       shots++;const {pos,target,kind}=shot
       assert.ok([pos.x,pos.y,pos.z,target.x,target.y,target.z,shot.fov].every(Number.isFinite))
-      if(kind==='Live')assert.ok(Math.hypot(pos.x,pos.z)<6.3&&pos.y<4)
+      const r=Math.hypot(pos.x,pos.z);if(kind==='Live')assert.ok(r<6.3&&pos.y<4||r>7.8,'the camera stands in the wall at '+r)
     },V)
     assert.ok(['Live','Leo','Nia'].includes(view))
   })

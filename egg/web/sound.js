@@ -4,7 +4,7 @@ import {compose} from './music.js'
 
 export function createSound(key,levels={}){
   const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
-  let ac,out,bus={},started=false,tuneId=0,cursor=0,last={},voice=null,seen=null,back=null,noise
+  let ac,out,bus={},started=false,tuneId=0,cursor=0,last={},voice=null,seen=null,heard=null,back=null,noise
   function start(){
     if(started){ac.resume();return}
     started=true
@@ -46,6 +46,13 @@ export function createSound(key,levels={}){
   }
   const click=()=>{for(let i=0;i<3;i++){const t=ac.currentTime+i*.05,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.setValueAtTime(420+Math.random()*260,t);o.frequency.exponentialRampToValueAtTime(150,t+.05)
     g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.22,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+.07);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+.09)}}
+  // Short synthesised sounds for everything that happens on the land.
+  function tap(freq,to,length,gain,type='sine'){const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+length+.02)}
+  const effects={
+    note:v=>note(ac.currentTime+.01,54+(Number(v)||12),.35,.6,bus.effects),pop:()=>{tap(520,130,.09,.4,'triangle');hush(1800,1,.05,.3)},bubble:()=>tap(420,980,.11,.1),splash:()=>hush(1500,.5,.35,.12),
+    burst:()=>{tap(150,38,.7,.5);hush(900,.4,1.5,.5,'lowpass',180);setTimeout(()=>hush(5200,.5,.8,.14),160)},cheer:()=>{chime([72,76,79,84],.08);hush(1300,.4,1.6,.16,'bandpass',900)},clap:()=>hush(1700,.8,.09,.9),
+    kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},place:()=>{tap(330+Math.random()*120,170,.07,.22,'triangle')},dig:()=>hush(700,.8,.11,.4),thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
+  }
   const chime=(notes,gap=.11)=>notes.forEach((m,i)=>note(ac.currentTime+.02+i*gap,m,.3,.5,bus.effects,true))
   async function speak(row){
     if(!row?.key||level.voice<=0)return
@@ -55,7 +62,7 @@ export function createSound(key,levels={}){
       const buffer=await ac.decodeAudioData(await res.arrayBuffer())
       voice?.stop()
       const src=ac.createBufferSource(),pan=ac.createStereoPanner()
-      src.buffer=buffer;pan.pan.value=row.who==='Leo'?-.22:.22;src.connect(pan);pan.connect(bus.voice);src.start();voice=src
+      src.buffer=buffer;pan.pan.value=row.who==='Leo'?-.22:row.who==='Nia'?.22:([...row.who].reduce((n,c)=>n+c.charCodeAt(0),0)%9-4)/14;src.connect(pan);pan.connect(bus.voice);src.start();voice=src
       // Music steps back while somebody talks.
       const t=ac.currentTime
       for(const k of ['piano','music']){bus[k].gain.cancelScheduledValues(t);bus[k].gain.setTargetAtTime(level[k]*.35,t,.12);bus[k].gain.setTargetAtTime(level[k],t+buffer.duration,.5)}
@@ -93,6 +100,10 @@ export function createSound(key,levels={}){
       if(e.kind==='poll')chime([69,74],.12)
     }
     seen=newest
+    const shots=s.shots||[],latest=shots.at(-1)?.id||0
+    if(heard===null)heard=latest
+    for(const q of shots.filter(q=>q.id>heard).slice(-6))effects[q.kind]?.(q.value)
+    heard=Math.max(heard,latest)
     if(s.plot?.done!==last.done){if(s.plot?.done>(last.done||0))click();last.done=s.plot?.done}
     if(s.score?.at!==last.score){last.score=s.score?.at;hush(5200,.9,.34,.5,'bandpass',1800)}
     for(const [n,p] of Object.entries(s.people)){

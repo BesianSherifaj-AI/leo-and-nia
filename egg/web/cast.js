@@ -39,6 +39,7 @@ export function addResident(s,raw,o,make){
   if(spot.y)s.people[name].y=spot.y
   const m=s.minds[name]=make.mind();m.initiative=true
   s.skills[name]={};s.drafts[name]='';s.hoops[name]={shots:0,made:0,run:0};s.game.score[name]=0
+  make.halt(s,name)
   return name
 }
 export function removeResident(s,name,make){

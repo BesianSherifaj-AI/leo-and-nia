@@ -135,7 +135,7 @@ export function open(s,n,p,a,dt,end,k){
   const fail=why=>end(false,why),run=a.run?3.3:1.55
   if((p.seated||p.sitProgress)&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
   if(p.ride&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
-  if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false}
+  if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false;p.crouch=0}
   switch(a.op){
     case 'go':{
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')

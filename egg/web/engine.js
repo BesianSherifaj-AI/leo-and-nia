@@ -237,11 +237,11 @@ export function say(s,name,channel,text){
 }
 // An activity may stop at any moment. Never leave a bent torso or a sleeping face behind.
 function relax(s,p,a){
-  if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=0;return}
+  if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0;return}
   if(!a||!activityOps.includes(a.op))return
   if(a.op==='perform'&&s.tune)s.tune.over=true
   p.asleep=false;p.joints={}
-  if(!p.seated&&!p.sitProgress)p.crouch=0
+  if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0
 }
 export function halt(s,name){
   const p=s.people[name];if(!p)return; p.queue=[];p.walk=0;relax(s,p,p.action);p.action=null;p.offer=null;delete p.lower;rest(p);attach(s,p)

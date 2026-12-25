@@ -3,6 +3,7 @@
 // remember. It never improves, completes or replaces what they decided.
 import {plot} from './places.js'
 import {palette} from './build.js'
+import {ink} from './ink.js'
 
 export const limits={draw:16,build:14,music:7,dance:4,hoops:10,garden:5,talk:16,task:14,football:44,invent:3}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
@@ -59,7 +60,7 @@ export function picture(canvas,lines,side){
   c.fillStyle='#fff';c.fillRect(0,0,w,h);c.lineCap='round'
   if(side){c.strokeStyle='#dddddd';c.lineWidth=1;c.beginPath();c.moveTo(w/2,0);c.lineTo(w/2,h);c.stroke()}
   const X=u=>(u-left_)*4/wide_*w,Y=v=>(v-top)*2/tall*h
-  for(const [a,b,x,y,color,width] of lines){c.strokeStyle=color;c.lineWidth=Math.max(1.5,width*4/wide_*w);c.beginPath();c.moveTo(X(a),Y(b));c.lineTo(X(x),Y(y));c.stroke()}
+  for(const l of lines)ink(c,l,X,Y,w/wide_,'#ffffff',1.5)
   return canvas.toDataURL('image/jpeg',.88)
 }
 

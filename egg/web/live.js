@@ -1,6 +1,7 @@
 // The page OBS shows. Options in the address:
 //   ui=full|minimal|none   fps=60   quality=high|medium|low   sound=1|0
-//   voice, piano, effects, music = 0 to 1          cam=auto|wide|Leo|Nia
+//   voice, piano, effects, music = 0 to 1          cam=auto|wide|the name of a resident
+//   follow=a name: the camera stays with that resident
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
 import {createDirector} from './director.js'
@@ -12,7 +13,8 @@ const amount=(k,d)=>{const v=parseFloat(q.get(k));return Number.isFinite(v)?Math
 const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||60))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const scene=createScene($('world'),()=>{},false,null,{tags:false,ratio:tiers[tier][0],pixels:tiers[tier][1]})
+const scene=createScene($('world'),()=>{},false,null,{ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>s.show.captions===false||ui==='none'})
+if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const director=createDirector()
 const sound=createSound(q.get('view')||'',{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
@@ -23,15 +25,29 @@ document.body.className=ui==='minimal'?'minimal':''
 const text=(node,value)=>{if(node.textContent!==value)node.textContent=value}
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n}
 const sky={clear:'clear',rain:'rain',snow:'snow',fireflies:'fireflies',aurora:'aurora'}
-const hints=[['!draw a fox','they draw it on the board'],['!build a castle','it stays in the valley'],['!play something calm','they make it up at the piano'],['!ask anything','they answer out loud'],
+const hints=[['!draw a fox','they draw it on the board'],['!build a castle','it stays outside for good'],['!make a flying machine','they invent it part by part'],['!football','a match on the pitch'],['!play something calm','they make it up at the piano'],['!ask anything','they answer out loud'],
   ['!weather snow','change the sky'],['!plant tulips','grow something'],['!dance','no explanation needed'],['!game','tic-tac-toe match']]
 // A short feeling fills the second line when an activity has no title.
 const feeling=m=>m.energy<28?'Getting sleepy':m.create<35?'Itching to make something':m.social<35?'In the mood for company':m.fun<35?'Looking for some fun':m.fun>75?'In a great mood':'Feeling good'
 const plates={}
+let shown=[],chosenAt=-99
+// With a big crew only four of them fit. The camera's subject and whoever speaks come first.
+function choose(s,now){
+  const names=Object.keys(s.minds)
+  if(names.length<=4)return names
+  const must=[director.subject,s.caption&&s.time<s.caption.until&&s.caption.who].filter(n=>names.includes(n)),miss=must.some(n=>!shown.includes(n))
+  shown=shown.filter(n=>names.includes(n))
+  if(now-chosenAt<9000&&!miss&&shown.length===4)return shown
+  if(now-chosenAt<9000&&shown.length){for(const n of must)if(!shown.includes(n)){const i=shown.findLastIndex(k=>!must.includes(k));if(shown.length<4)shown.push(n);else if(i>=0)shown[i]=n}return shown}
+  chosenAt=now
+  const rest=names.filter(n=>!must.includes(n)).sort((a,b)=>(s.minds[b].doing?.at||0)-(s.minds[a].doing?.at||0))
+  const next=[...new Set([...must,...rest])].slice(0,4);return shown=[...shown.filter(n=>next.includes(n)),...next.filter(n=>!shown.includes(n))]
+}
+const tone=(s,n)=>{const l=s.cast?.[n]?.look;return l?.tag||l?.shirt||'#4e6db6'}
 function plate(n){
   const root=el('div',null,'plate'),head=el('header'),name=el('b',n),label=el('span'),title=el('p'),mind=el('em'),bar=el('i'),fill=el('u')
-  root.style.setProperty('--who','var(--'+n+')');head.append(name,label);bar.append(fill);root.append(head,title,mind,bar);$('cast').append(root)
-  return {label,title,mind,bar,fill}
+  head.append(name,label);bar.append(fill);root.append(head,title,mind,bar);$('cast').append(root)
+  return {root,label,title,mind,bar,fill}
 }
 const alerts=[];let alertUntil=0,seen=null
 function showAlert(now){
@@ -46,15 +62,18 @@ function slow(s){
   text($('mind'),s.engine.label)
   const g=s.show.goal
   $('goal').hidden=!g?.label;text($('goalName'),g.label);text($('goalCount'),g.now+' / '+g.target);$('goalBar').style.width=Math.min(100,100*g.now/g.target)+'%'
-  for(const [n,m] of Object.entries(s.minds)){
-    const p=plates[n]??=plate(n),d=m.doing,building=d?.kind==='build'&&s.plot
+  const now=choose(s,performance.now())
+  for(const n of Object.keys(plates))if(!s.minds[n]){plates[n].root.remove();delete plates[n]}else plates[n].root.hidden=!now.includes(n)
+  now.forEach((n,i)=>{
+    const m=s.minds[n],p=plates[n]??=plate(n);p.root.style.order=i;p.root.style.setProperty('--who',tone(s,n))
+    const d=m.doing,building=d?.kind==='build'&&s.plot
     text(p.label,m.thinking&&!d?'Thinking':m.label)
     text(p.title,(building?s.plot.name:d?.title||'')+(d?.ask?(d.title||building?' ':'')+'for '+d.ask:'')||feeling(m.mood))
     // What they think of their own work, in their own words.
     text(p.mind,d?.thought||'');p.mind.hidden=!d?.thought
     const share=building&&!s.plot.open?s.plot.done/s.plot.cells.length:building?null:d?.progress
     p.bar.style.visibility=Number.isFinite(share)?'visible':'hidden';p.fill.style.width=100*Math.min(1,share||0)+'%'
-  }
+  })
   $('next').hidden=!s.requests.length||!!s.poll
   if(s.requests.length)$('nextList').replaceChildren(...s.requests.slice(0,4).map(r=>{const li=el('li');li.append(el('span',r.idea||r.label),el('small',r.label+(r.user?' for '+r.user:'')));return li}))
   $('fans').hidden=!s.credits.length||!!s.poll;text($('fanList'),s.credits.slice(0,6).map(c=>c[0]).join(', '))
@@ -72,8 +91,8 @@ function slow(s){
   seen=newest
 }
 function caption(s){
-  const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption')
-  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,c.text);box.style.setProperty('--who','var(--'+c.who+')')}
+  const c=s.caption,on=s.show.captions!==false&&!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption')
+  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,c.text);box.style.setProperty('--who',tone(s,c.who))}
   box.classList.toggle('on',on)
 }
 let hint=0
@@ -96,7 +115,7 @@ function frame(now){
   const dt=Math.min(.1,(now-last)/1000);last=now
   const s=room.view()
   if(!s.people)return
-  const view=cam==='auto'?director.update(s,dt,scene.setShot,Vector3):cam==='wide'?'Orbit':cam
+  const view=cam==='auto'?director.update(s,dt,scene.setShot,Vector3):q.get('follow')||cam==='wide'?'Orbit':cam
   scene.render(s,view,dt)
   if(ui!=='none')caption(s)
   if(!muted)sound.update(s)

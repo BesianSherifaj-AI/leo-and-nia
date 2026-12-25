@@ -91,3 +91,8 @@ test('An older save opens with everything that was in it',()=>{
   upgrade(s);assert.equal(s.cast.Leo.persona,'You love trains.');assert.ok(s.items.pen2&&s.items.football);go(s,1)
   assert.ok(trees.length>100);for(const l of lots)for(const t of trees)assert.ok(near(t,l.x,l.z)>5)
 })
+test('Whoever sits on the ground stays down, and hands come along when a resident is moved',()=>{
+  const s=world(),{Leo}=s.people;assert.ok(does(s,'Leo',step({op:'go',to:'campfire'},{op:'sitdown'}),60).ok);go(s,3);assert.ok(Leo.ground&&Leo.crouch>.6)
+  assert.ok(does(s,'Leo',step({op:'getup'}),9).ok);go(s,1);assert.ok(!Leo.ground&&Leo.crouch<.01)
+  const name=addResident(s,'Mira',{at:{x:20,z:0}},housing(s)),p=s.people[name];assert.ok(near(p.hand,p.x,p.z)<.6&&near(p.left,p.x,p.z)<.6)
+})

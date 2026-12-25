@@ -46,9 +46,17 @@ window.boot=async function(key,url){
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
+  // What the eyes of a resident are drawn from: the real state, never a snapshot.
+  const looked={all:true,n:0,list:new Set(),cells:null}
+  function eyes(n){
+    const g=s.grid;if(looked.cells!==g.cells){looked.cells=g.cells;looked.all=true}
+    for(const k of index(s).changed)looked.list.add(k)
+    const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
+    return scene.capture({...s,blocks:g.cells,news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,t]))},n)
+  }
   const life=createLife(s,{ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
-    picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:n=>model.sees?scene.capture(s,n):null,
+    picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:n=>model.sees?eyes(n):null,
     engaged:()=>false,brain,
     speak:row=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;const v=s.cast[row.who]?.voice||{};api('speak',{id:row.key,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch}).catch(()=>{})}}})
   const host=god(s,life)
@@ -87,7 +95,7 @@ window.boot=async function(key,url){
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
-      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bubbles:s.settings.bubbles},
+      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bubbles:s.settings.bubbles,captions:s.settings.captions!==false},
       engine:{ready:model.ready,label:model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
   }
   function hostView(){
@@ -113,8 +121,8 @@ window.boot=async function(key,url){
       q.sent=lines.length;q.ink=lines.at(-1)
     }
     const grid=index(s)
-    if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;grid.changed.clear()}
-    else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>[k,s.grid.cells[k]||0]);grid.changed.clear()}
+    if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
+    else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
     const shot=s.grid.shots.at(-1)?.id||0
     if(shot!==prev.shot){snap.shots=full?[]:s.grid.shots.filter(q=>q.id>(prev.shot||0));prev.shot=shot}
     heavy(out,snap,'things',s.thingRev||0,()=>({things:s.things.map(({px,pz,check,keys,...t})=>t)}))

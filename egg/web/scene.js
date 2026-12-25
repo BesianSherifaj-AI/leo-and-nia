@@ -1,9 +1,10 @@
 /* SIM • The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
-import {createSight} from './sight.js';
 import {clothingPreview} from './cutaway.js';
 import {createDecor} from './decor.js';
-import {pots} from './places.js';
+import {boardAt} from './outside.js';
+import {pots,boardSpots,land} from './places.js';
+import {looks} from './cast.js';
 import * as T from './vendor/three.module.min.js';
 
 const PI=Math.PI, TAU=2*PI, Y=new T.Vector3(0,1,0), Z=new T.Vector3(0,0,1);
@@ -76,6 +77,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       for(let i=0,n=index?.count??a.position.count;i<n;i++)
         triangles[k++]=base+(index?index.getX(i):i);
       base+=a.position.count;m.removeFromParent();
+      if(![sphere,cube].includes(m.geometry)&&!m.geometry.userData.shared)resources.delete(m.geometry);
     }
     const buf=new T.BufferGeometry();
     for(const [name,a] of [['position',positions],['normal',normals],['color',colours]])
@@ -105,6 +107,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
   scene.background=new T.Color(0xd6edee);
   scene.fog=new T.FogExp2(0xf9eadd,.019);
+  // Frees the geometry of something that was built for one resident or gadget only.
+  function scrap(root){
+    root.traverse(o=>{
+      const g=o.geometry;if(g&&g!==sphere&&g!==cube&&g!==quad&&resources.delete(g))g.dispose();
+      if(o.isSprite){resources.delete(o.material.map);resources.delete(o.material);o.material.map.dispose();o.material.dispose()}
+    });root.removeFromParent();
+  }
   const hemi=new T.HemisphereLight(0xf6fbff,0xf3e9e0,2.01);scene.add(hemi);
   const sun=new T.DirectionalLight(0xffefd9,1.94);
   sun.position.set(-4,8,4);sun.castShadow=true;
@@ -209,40 +218,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   box(table,oak,3.45,.735,1.05,1.9,.084,1);
   for(let j=0;j<5;j++)box(table,j%2?0xe2b179:0xe9ba82,3.45,.778, .65+j*.2,1.9,.004,.199);
   bake(table);
-  // Recessed back panel, frame and shallow tray. The actual drawing surface
-  // is a separate texture so a new stroke never changes the simulation state.
-  const fixtures=group(scene),tray=group(scene);
-  box(fixtures,0xb68e65,0,1.65,-4.49,4.32,2.34,.26);
-  box(fixtures,charcoal,0,1.65,-4.332,4.12,2.12,.135);
-  for(const x of [-1.75,1.75]){
-    box(fixtures,charcoal,x,.22,-4.46,.078,.46,.11);
-    box(fixtures,charcoal,x,.026,-4.43,.23,.052,.45);
-    box(tray,wood,x,.36,-4.06,.094,.72,.25);
-    contact(tray,x,-4.06,.55,.79);
-  }
-  box(tray,oak,0,.672,-3.97,4,.096,.48);
-  box(tray,wood,0,.63,-3.973,4.01,.025,.49);
-  bake(tray);
-  box(fixtures,0xfff6dc,0,2.775,-4.195,3.35,.048,.093);
-  bake(fixtures,true);
-  const white=texture(2048,1024,(ctx,w,h)=>{ctx.fillStyle='white';ctx.fillRect(0,0,w,h)});
-  const boardMat=keep(new T.MeshStandardMaterial({map:white,roughness:.94,emissive:0x535658,emissiveMap:white}));
-  mesh(fixtures,new T.PlaneGeometry(4,2),boardMat,0,1.65,-4.25,false);
-  let painted=null,lastLength=-1,lastStroke;
-  function board(lines){
-    if(lines===painted && lines.length===lastLength && lastStroke===lines.at(-1))return;
-    const c=white.image.getContext('2d');
-    let start=0;
-    if(lines===painted&&lastLength>0&&lines.length>lastLength&&lines[lastLength-1]===lastStroke)start=lastLength;
-    else {c.fillStyle='#fff';c.fillRect(0,0,2048,1024)}
-    c.lineCap='round';
-    for(let i=start;i<lines.length;i++){
-      const [x1,y1,x2,y2,colour,w]=lines[i];
-      c.beginPath();c.moveTo(x1*2048,y1*1024);c.lineTo(x2*2048,y2*1024);
-      c.lineWidth=Math.max(1,w*2048);c.strokeStyle=colour;c.stroke();
-    }
-    painted=lines;lastLength=lines.length;lastStroke=lines.at(-1);white.needsUpdate=true;
-  }
+  const {fixtures,tray,white,paint:board}=boardAt({group,mesh,box,texture,contact,keep,bake},scene);
   const plants=group(scene);
   for(const [x,z,h] of pots){
     const pot=group(plants,x,0,z);
@@ -283,7 +259,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     buildGrid.visible=false;
   }
 
-  const decor=practiceOnly?null:createDecor({gl,scene,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand}});
+  const decor=practiceOnly?null:createDecor({gl,scene,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
   // A separate neutral studio includes only the avatar and a continuous floor.
   // Switching modes hides the whole Egg, including normally unlabelled shadows.
@@ -316,14 +292,15 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     geom.setIndex(ix);geom.computeVertexNormals();return mesh(g,geom,c);
   }
   function label(name,colour){
-    const tex=texture(320,108,c=>{
-      c.beginPath();c.roundRect(14,10,292,88,44);c.fillStyle='#fffcf4';
+    const w=Math.round(160+27*name.length);
+    const tex=texture(w,108,c=>{
+      c.beginPath();c.roundRect(14,10,w-28,88,44);c.fillStyle='#fffcf4';
       c.shadowColor='#1f251f4a';c.shadowBlur=10;c.shadowOffsetY=4;c.fill();c.shadowBlur=0;c.shadowOffsetY=0;
-      c.beginPath();c.arc(65,54,14,0,TAU);c.fillStyle=colour;c.fill();
-      c.font='bold 51px "Segoe UI",sans-serif';c.fillStyle='#20342e';c.textBaseline='middle';c.fillText(name,104,51);
+      c.beginPath();c.arc(60,54,14,0,TAU);c.fillStyle=colour;c.fill();
+      c.font='bold 51px "Segoe UI",sans-serif';c.fillStyle='#20342e';c.textBaseline='middle';c.fillText(name,92,51,w-122);
     });
     const sp=new T.Sprite(keep(new T.SpriteMaterial({map:tex,transparent:true,depthWrite:false,fog:false})));
-    sp.scale.set(.49,.165,1);scene.add(sp);sp.userData.name=name;return sp;
+    sp.userData={name,ratio:w/108};scene.add(sp);return sp;
   }
   function limbSurface(g,c,a,b,rows=1) {
     mesh(g,new T.CylinderGeometry(b,a,1,16,rows),c,0,.5,0);
@@ -394,14 +371,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(changed){pos.needsUpdate=true;geometry.computeVertexNormals();geometry.computeBoundingSphere()}
     };
   }
-  function makeAvatar(name){
-    const nia=name==='Nia', leo=name==='Leo';
-    const root=group(scene), torso=group(root), head=group(root);
-    const skin=nia?0xab6847:leo?0xd99a73:0xbf8058, hair=nia?0x30212b:leo?0x49312b:0x372b27;
-    const shirt=nia?0xd9503e:leo?0x19756c:0x4965a3, trim=nia?0xb83a2f:leo?0x124d49:0x263e6c;
-    const pants=nia?0x435771:leo?0x253748:0x89684b,sole=0xe5d7c3,cream=0xfff5e3,ink=0x30232b;
-    const tag=label(name,nia?'#d94c2d':leo?'#198574':'#4e6db6');
-    const shadow=contact(scene,0,0,1.12,.72);
+  function makeAvatar(name,look){
+    const mix=(c,k,to='#000000')=>'#'+new T.Color(c).lerp(new T.Color(to),k).getHexString();
+    const {skin,hair,shirt,pants,style}=look,soft=['bun','long','bob','curly'].includes(style),size=look.size||1;
+    const root=group(scene), torso=group(root), head=group(root);root.scale.setScalar(size);
+    const trim=mix(shirt,.42),sheen=mix(hair,.16,'#c98a6a'),sole=0xe5d7c3,cream=0xfff5e3,ink=0x30232b;
+    const tag=label(name,look.tag||shirt);
+    const shadow=contact(scene,0,0,1.12*size,.72*size);
 
     // Hip origin. Torso bends independently so the eye position remains exact.
     profile(torso,shirt,[
@@ -413,7 +389,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     profile(torso,trim,[[-.022,.179,.11],[-.014,.183,.119],[.003,.182,.123],[.007,.177,.12]]);
     const throat=limb(root,skin,.065,.057);
     cyl(torso,trim,0,.486,0,.076,.09,.036);
-    if(nia){
+    if(soft){
       pipe(torso,0xf5b967,.006,[[-.089,.464,-.086],[-.052,.401,-.131],[0,.388,-.14],[.059,.406,-.128],[.09,.462,-.086]]);
       oval(torso,0xffc16a,0,.38,-.142,.015,.019,.006);
     }else{
@@ -423,7 +399,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         const collar=box(torso,trim,side*.061,.448,-.098,.081,.054,.013);
         collar.rotation.set(-.48,-side*.28,side*.66);
         pipe(torso,trim,.0021,[[side*.09,.485,-.044],[side*.147,.467,-.038],[side*.207,.431,-.038]]);
-        pipe(torso,0x165d56,.002,[[side*.166,.047,-.037],[side*.135,.062,-.073],[side*.109,.064,-.09]]);
+        pipe(torso,mix(shirt,.28),.002,[[side*.166,.047,-.037],[side*.135,.062,-.073],[side*.109,.064,-.09]]);
       }
       const pocket=group(torso,-.098,.291,-.117);pocket.rotation.y=.37;
       box(pocket,trim,0,0,0,.084,.078,.009);
@@ -441,7 +417,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
 
     const face=group(head),eyes=[];
     // Sculpt the jaw, cheek line and forehead about the midpoint of the eyes.
-    const warm=nia?0x8d4732:0xbf7357,lip=nia?0x813833:0x9f5947;
+    const warm=mix(skin,.34,'#6b1f14'),lip=mix(skin,.5,'#6e2020');
     profile(face,skin,[
       [-.118,0,0,.033],[-.114,.03,.04,.046],[-.105,.049,.058,.058],
       [-.089,.066,.072,.065],[-.066,.073,.081,.071],[-.046,.08,.09,.079],
@@ -452,13 +428,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const d of [-1,1]){
       oval(face,skin,d*.086,-.019,.08,.017,.033,.021);
       oval(face,warm,d*.096,-.017,.074,.008,.021,.012);
-      if(nia)torus(face,0xffc56c,d*.093,-.052,.074,.012,.0027);
+      if(soft)torus(face,0xffc56c,d*.093,-.052,.074,.012,.0027);
       const pair=group(face,d*.034,0,-.001);pair.rotation.y=-d*.29;
       oval(pair,0xf7ebdd,0,0,0,.018,.0086,.0074);
       const pupil=group(head,d*.034,0,-.001);pupil.rotation.y=-d*.29;
       const iris=group(pupil,0,0,-.006);
       oval(iris,0x362b25,0,0,0,.0068,.0068,.0026);
-      oval(iris,nia?0x633d2a:0x53625a,0,0,-.001,.0055,.0055,.0023);
+      oval(iris,soft?0x633d2a:0x53625a,0,0,-.001,.0055,.0055,.0023);
       oval(iris,0x221e1c,0,0,-.0021,.0032,.0032,.0018);
       oval(iris,0xfdfaf1,-.0017,.0025,-.004,.0015);
       bake(iris);eyes.push(iris);
@@ -473,35 +449,62 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
     pipe(face,lip,.0031,[[-.027,-.066,-.005],[-.01,-.066,-.011],[0,-.068,-.012],[.01,-.066,-.011],[.027,-.066,-.005]],10);
     pipe(face,warm,.0041,[[-.024,-.067,-.005],[0,-.074,-.011],[.024,-.067,-.005]],9);
-    pipe(face,0x6a392f,.0017,[[-.026,-.066,-.006],[0,-.070,-.015],[.026,-.066,-.006]],8);
-    profile(face,hair,[[.058,.086,.1,.096],[.074,.097,.113,.093],[.095,.092,.112,.091],[.121,.074,.096,.092],[.139,.047,.057,.096],[.15,0,0,.092]],36);
-    oval(face,hair,0,.05,.149,.094,.104,.068);
-    if(nia){
+    pipe(face,mix(lip,.35),.0017,[[-.026,-.066,-.006],[0,-.070,-.015],[.026,-.066,-.006]],8);
+    if(style!=='bald'){
+      profile(face,hair,[[.058,.086,.1,.096],[.074,.097,.113,.093],[.095,.092,.112,.091],[.121,.074,.096,.092],[.139,.047,.057,.096],[.15,0,0,.092]],36);
+      oval(face,hair,0,.05,.149,.094,.104,.068);
+    }
+    if(style==='bun'){
       for(let j=0;j<21;j++){
         const a=j*TAU/21;
-        oval(face,j%2?0x392734:hair,.075*Math.sin(a),.071+.032*Math.cos(a),.1-.083*Math.cos(a),.032,.049,.04);
+        oval(face,j%2?sheen:hair,.075*Math.sin(a),.071+.032*Math.cos(a),.1-.083*Math.cos(a),.032,.049,.04);
       }
       cyl(face,0xf6b96b,0,.129,.165,.066,.067,.022);
       oval(face,hair,0,.174,.167,.097,.084,.083);
       for(let j=0;j<13;j++){
         const a=j*TAU/13;
-        oval(face,j%2?0x382630:hair,.069*Math.sin(a),.173+.019*Math.sin(3*a),.165+.068*Math.cos(a),.036,.047,.035);
+        oval(face,j%2?sheen:hair,.069*Math.sin(a),.173+.019*Math.sin(3*a),.165+.068*Math.cos(a),.036,.047,.035);
       }
-    }else{
+    }else if(style==='curly'){
+      for(let j=0;j<74;j++){
+        const u=1-j/73*1.45,a=j*2.39996,r=Math.sqrt(Math.max(0,1-u*u)),x=.104*r*Math.sin(a),y=.06+.098*u,z=.1+.112*r*Math.cos(a);
+        if(z<.045&&y<.085)continue;
+        oval(face,j%3?hair:sheen,x,y,z,.031,.031,.031);
+      }
+    }else if(style==='long'||style==='bob'){
+      const low=style==='long'?.24:.1;
+      for(let j=0;j<11;j++){
+        const v=j/10-.5;
+        oval(face,j%3===1?sheen:hair,v*.176,.06-low*.55,.163-.17*v*v,.02,.05+low*.56,.03);
+      }
+      for(const d of [-1,1])for(const [z,l] of [[.05,.8],[.085,1],[.12,1]])oval(face,z===.085?sheen:hair,d*(.092-.02*Math.abs(z-.085)),.05-low*.5*l,z,.013,.045+low*.5*l,.026);
+      for(let j=0;j<8;j++){const v=j/7-.5,lock=oval(face,j%3===1?sheen:hair,v*.15,.092-.05*v*v,.012+.14*v*v,.021,.034,.03);lock.rotation.z=-v*.9-.3}
+    }else if(style==='spiky'){
+      for(let j=0;j<30;j++){
+        const u=1-j/29*.86,a=j*2.39996,r=Math.sqrt(1-u*u),n=vec(r*Math.sin(a),u,r*Math.cos(a));
+        const spike=mesh(face,new T.ConeGeometry(.026,.085,7),j%3?hair:sheen,n.x*.088,.075+n.y*.07,.095+n.z*.1);
+        spike.quaternion.setFromUnitVectors(Y,n.clone().add(vec(0,.45,-.1)).normalize());
+      }
+      for(const d of [-1,1])oval(face,hair,d*.082,.045,.073,.014,.05,.051);
+    }else if(style!=='bald'){
       // Swept locks, close-cropped sides and strand highlights follow the skull.
-      for(let j=0;j<12;j++){
+      if(style==='short')for(let j=0;j<12;j++){
         const v=j/11,x=(v-.5)*.135,offset=Math.abs(v-.5);
-        const lock=oval(face,j%3===1?0x56392f:hair,x,.105-.05*offset,.022+.065*offset,.029,.058,.052);
+        const lock=oval(face,j%3===1?sheen:hair,x,.105-.05*offset,.022+.065*offset,.029,.058,.052);
         lock.rotation.set(-.44,0,-.63);
-        pipe(face,0x634338,.0014,[[x-.013,.072-.032*offset,-.018+.063*offset],[x+.002,.108-.049*offset,-.024+.059*offset],[x+.028,.137-.053*offset,.013+.058*offset]],7);
+        pipe(face,mix(hair,.3,'#c98a6a'),.0014,[[x-.013,.072-.032*offset,-.018+.063*offset],[x+.002,.108-.049*offset,-.024+.059*offset],[x+.028,.137-.053*offset,.013+.058*offset]],7);
       }
       for(const d of [-1,1])oval(face,hair,d*.082,.045,.073,.014,.055,.051);
+      if(style==='cap'){
+        profile(face,shirt,[[.052,.099,.118,.092],[.06,.102,.121,.092],[.1,.096,.115,.093],[.134,.07,.086,.094],[.154,.026,.03,.095],[.159,0,0,.095]],36);
+        oval(face,trim,0,.061,-.052,.075,.007,.075);oval(face,trim,0,.16,.095,.012,.006,.012);
+      }
     }
     bake(face);
     const mouth=oval(head,0x53251f,0,-.071,-.014,.021,.008,.004);
     // Display-only signs of life. The eye camera and the simulation ignore them.
     const lids=[-1,1].map(d=>{const g=group(head,d*.034,0,-.001);g.rotation.y=-d*.29;const lid=oval(g,skin,0,.001,-.0035,.0195,.0105,.0066);oval(g,ink,0,-.0075,-.006,.0165,.0016,.003);g.visible=false;return g});
-    const rhythm=nia?1.7:leo?0:3.1;
+    const rhythm=name==='Leo'?0:name==='Nia'?1.7:name==='You'?3.1:[...name].reduce((n,c)=>(n*31+c.charCodeAt(0))%997,7)/100;
     // A keeps the original sleeve. Extra rings in B let relief taper out
     // partway down the sleeve without shifting its cuff or elbow.
     const links=[],sleeveRadii=[.064,.055];
@@ -535,17 +538,24 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       links.push({side,shoulder,upper,fore,cuff,palm,fingers,thigh,shin,knee,shoe});
     }
     root.traverse(o=>{o.userData.name=name});
+    // A small or tall resident keeps natural arms, and reaches exactly while touching something.
+    let exact=1;
+    const touching=new Set(['take','drop','draw','erase','wipe','spray','give','greet','point','press','blocks','make','place','touch','water','handover','highfive']);
     function update(p) {
       const j=p.joints||{},crouch=p.crouch||0,sitting=p.sitProgress??(p.seated?1:0);
+      const want=size===1||p.action&&(touching.has(p.action.op)||p.lower?.bend!=null)?1:0;
+      exact=clock.alive&&size!==1?exact+(want-exact)*.16:want;
+      const low=!!(p.ground||p.ride);
       const radians=k=>(j[k]||0)*RAD;
-      root.position.copy(xyz(p));root.rotation.y=-p.yaw;
-      const local=world=>xyz(world).sub(root.position).applyAxisAngle(Y,p.yaw);
-      shadow.position.set(p.x,.005,p.z);shadow.visible=p.y<.17;
+      root.position.copy(xyz(p));root.rotation.y=-p.yaw;if(p.ground)root.position.y-=.18*size*clamp(crouch/.62,0,1);
+      const local=(world,k=1)=>xyz(world).sub(root.position).applyAxisAngle(Y,p.yaw).multiplyScalar(k/size+1-k);
+      shadow.position.set(p.x,p.y+.006,p.z);shadow.visible=!p.air&&!p.ride;
       // The support surface touches the lowest point of the pelvis. Keep the
       // pelvis independent of torso twist, including during sit and rise.
       const lower=Math.max(0,crouch-.31*sitting);
       const hip=vec(0,.91-.31*sitting-lower*.72,lower*.3);
-      if(p.seated&&p.seatContact&&sitting>.999)hip.y=p.seatContact.y+.10-p.y;
+      if(p.seated&&p.seatContact&&sitting>.999)hip.y=(p.seatContact.y-p.y)/size+.10;
+      if(low)hip.set(0,.925-crouch,0);
       pelvis.position.copy(hip);
       const yaw=radians('torsoYaw'),bend=radians('torsoPitch');
       const torsoRotation=new T.Quaternion().setFromEuler(new T.Euler(bend,-yaw,0,'YXZ'));
@@ -570,33 +580,33 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         torso.scale.x=torso.scale.z=1+.008*Math.sin(t*1.75);
       }
       for(const iris of eyes)iris.position.set(.016*Math.sin(radians('eyeYaw')),.01*Math.sin(radians('eyePitch')),-.006);
-      tag.position.set(p.x,p.y+head.position.y+(nia?.4:.31),p.z);
+      tag.position.set(p.x,root.position.y+(head.position.y+(style==='bun'?.4:.31))*size,p.z);
       for(const {side,shoulder,upper,fore,cuff,palm,fingers,thigh,shin,knee,shoe} of links){
         const key=side>0?'right':'left',sole=p.feet?.[key];
-        const foot=sole?local(sole):vec(side*.113,0,-.015);
+        const foot=low?vec(side*(p.ground?.17:.13),p.ground?.18:.03,p.ground?-.5:-.4):sole?local(sole):vec(side*.113,0,-.015);
         const ankle=radians(key+'Ankle');
-        const footYaw=sole?p.yaw-sole.yaw:0;
+        const footYaw=sole&&!low?p.yaw-sole.yaw:0;
         shoe.rotation.set(ankle,footYaw-side*.075,0,'YXZ');
         // Pivot a tilted shoe at its grounded edge without dipping below the floor.
         const lift=Math.max(0,Math.sin(ankle)*(ankle>0?.086:-.184));
         shoe.position.copy(foot);shoe.position.y+=lift;
         foot.y+=.104+lift;
         const socket=hip.clone();socket.x=side*.103;
-        const mid=p.knees?.[key]?local(p.knees[key]):hinge(socket,foot,vec(.12*side,0,-1),.403);
+        const mid=p.knees?.[key]&&!low?local(p.knees[key]):hinge(socket,foot,low?vec(.25*side,1,-.3):vec(.12*side,0,-1),.403);
         between(thigh,socket,mid);between(shin,mid,foot);knee.position.copy(mid);
         const a=upperPoint(.196*side,.462);
         const hand=side>0?p.hand:p.left;
-        const b=hand?local(hand):vec(.31*side,.9-crouch,-.12);
+        const b=hand?local(hand,exact):vec(.31*side,.9-crouch,-.12);
         const held=side>0?p.held:p.heldLeft;
-        if(['apple','orange','ball','block'].includes(held)){
-          b.y-={apple:.092,orange:.1,ball:.145,block:.136}[held];
+        if(['apple','orange','ball','block','football'].includes(held)){
+          b.y-={apple:.092,orange:.1,ball:.145,block:.136,football:.118}[held];
           b.z+=.025;
         }else if(held){
           // The instrument occupies the grip centre. Rest the palm outside it.
-          b.x+=side*(held==='spray'?.067:held==='eraser'?.066:.032);
+          b.x+=side*(held==='spray'?.067:/^eraser/.test(held)?.066:.032);
           b.z+=.02;
         }
-        const elbow=p.elbows?.[key]?local(p.elbows[key]):hinge(a,b,vec(side*.38,-.25,.66),.286);
+        const elbow=p.elbows?.[key]?local(p.elbows[key],exact):hinge(a,b,vec(side*.38,-.25,.66),.286);
         const wrist=b.clone().lerp(elbow,.16);
         shoulder.position.copy(a);between(upper,a,elbow);between(fore,elbow,wrist);
         cuff.position.copy(a).lerp(elbow,.9);cuff.quaternion.copy(upper.quaternion);
@@ -605,10 +615,20 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         fingers(j,key,held);
       }
     }
-    return {root,tag,head,throat,shadow,update,torso,pelvis,links,sleeveSource};
+    return {root,tag,head,throat,shadow,update,torso,pelvis,links,sleeveSource,size,get exact(){return exact},drop(){scrap(root);scrap(tag);shadow.removeFromParent()}};
   }
   const clock={t:0,alive:false};
-  const people=Object.fromEntries((practiceOnly?['Leo']:['Leo','Nia','You']).map(name=>[name,makeAvatar(name)]));
+  const people={},worn={};
+  // Residents come, go and change their look at any time.
+  function gather(s){
+    const names=practiceOnly?['Leo']:Object.keys(s.people);
+    for(const name of names){
+      const look=s.cast?.[name]?.look||looks[name]||looks.You,key=JSON.stringify(look);
+      if(worn[name]===key)continue;
+      people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;
+    }
+    for(const name of Object.keys(people))if(!names.includes(name)){people[name].drop();delete people[name];delete worn[name]}
+  }
 
   const objects={};
   function prop(name,r){
@@ -617,7 +637,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     return g;
   }
   if(!practiceOnly){
-    const apple=prop('apple',.11),pen=prop('pen',.035),eraser=prop('eraser',.07);
+    const apple=prop('apple',.11);
     const spray=prop('spray',.10),ball=prop('ball',.16),block=prop('cube',.26);
     const fruit=prop('orange',.12),woodBlock=prop('block',.15);
     oval(fruit,0xf99225,0,0,0,.12,.119,.12);
@@ -634,15 +654,27 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     cyl(apple,0x684126,.008,.109,0,.009,.012,.073).rotation.z=-.35;
     oval(apple,0x438046,.056,.141,0,.055,.013,.031).rotation.z=.39;
     oval(apple,0xf98959,-.047,.051,.091,.013,.021,.004).rotation.y=-.56;
-    cyl(pen,0x184eb6,0,.018,0,.031,.032,.218);
-    cyl(pen,0xf5e5cb,0,-.113,0,.031,.01,.046);
-    cyl(pen,0x12357a,0,-.141,0,.011,.008,.018);
-    cyl(pen,0x122e55,0,.115,0,.035,.035,.067);
-    cyl(pen,0xf1dbb6,0,.078,0,.033,.033,.012);
-    box(pen,0x173879,0,.098,-.036,.022,.067,.012);
-    box(eraser,0x243447,0,-.046,0,.23,.048,.13);
-    box(eraser,0x55acaa,0,.02,0,.222,.098,.126);
-    box(eraser,0xe0dcca,0,.071,0,.147,.002,.064);
+    for(const [id,main,dark,deep] of [['pen',0x184eb6,0x12357a,0x122e55],['pen2',0xc93636,0x8f2020,0x611616],['pen3',0x2b8a4b,0x1b6334,0x124525]]){
+      const pen=prop(id,.035);
+      cyl(pen,main,0,.018,0,.031,.032,.218);
+      cyl(pen,0xf5e5cb,0,-.113,0,.031,.01,.046);
+      cyl(pen,dark,0,-.141,0,.011,.008,.018);
+      cyl(pen,deep,0,.115,0,.035,.035,.067);
+      cyl(pen,0xf1dbb6,0,.078,0,.033,.033,.012);
+      box(pen,dark,0,.098,-.036,.022,.067,.012);
+    }
+    for(const [id,c] of [['eraser',0x55acaa],['eraser2',0xd98b4a]]){
+      const eraser=prop(id,.07);
+      box(eraser,0x243447,0,-.046,0,.23,.048,.13);
+      box(eraser,c,0,.02,0,.222,.098,.126);
+      box(eraser,0xe0dcca,0,.071,0,.147,.002,.064);
+    }
+    const foot=prop('football',.13),q=(1+Math.sqrt(5))/2;
+    mesh(foot,new T.SphereGeometry(.13,28,20),0xf7f7f2);
+    for(const [a,b] of [[1,q],[-1,q],[1,-q],[-1,-q]])for(const n of [[0,a,b],[a,b,0],[b,0,a]]){
+      const v=vec(...n).normalize(),patch=mesh(foot,new T.CylinderGeometry(.036,.04,.012,5),0x23282e,v.x*.1265,v.y*.1265,v.z*.1265);
+      patch.quaternion.setFromUnitVectors(Y,v);
+    }
     cyl(spray,0xe9eff5,0,.001,0,.069,.069,.286);
     cyl(spray,0xc43954,0,-.003,0,.07,.07,.186);
     cyl(spray,0xb8c1c8,0,.159,0,.043,.069,.03);
@@ -705,7 +737,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     dots.instanceMatrix.needsUpdate=true;
     if(dots.instanceColor)dots.instanceColor.needsUpdate=true;
   }
+  const spots=new Map(),wheel=new T.Quaternion(),axle=vec();
   function sync(s) {
+    gather(s);
     const practice=practiceOnly||!!s.practiceRoom;
     if(buildGrid)buildGrid.visible=!practice&&!!s.creative;
     if(practice!==studio.visible){
@@ -722,21 +756,31 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const p=s.items[id];
       if(practice||!p||p.hidden||Object.values(s.people).some(body=>body.pocket===id)){g.visible=shade.visible=false;continue}
       g.visible=true;g.position.copy(xyz(p));
-      const carrier=Object.values(s.people).find(q=>[q.held,q.heldLeft,q.pocket,q.belt].includes(id));
-      const top=Math.abs(p.x)<=2&&Math.abs(p.z+3.97)<.3?.72:
+      const holder=Object.keys(s.people).find(n=>{const q=s.people[n];return q.held===id||q.heldLeft===id||q.belt===id}),carrier=s.people[holder];
+      const wearer=people[holder];
+      if(wearer&&wearer.size!==1){const k=wearer.size+(1-wearer.size)*wearer.exact;g.position.sub(xyz(carrier)).multiplyScalar(k).add(xyz(carrier))}
+      // Which board is this near, and where is it as seen from that board?
+      const desk=boardSpots.find(b=>Math.hypot(p.x-b.x,p.z-b.z)<3.2)||boardSpots[0],dx=p.x-desk.x,dz=p.z-desk.z;
+      const boardX=dx*Math.cos(desk.yaw)+dz*Math.sin(desk.yaw),boardZ=-dx*Math.sin(desk.yaw)+dz*Math.cos(desk.yaw)-4.1;
+      const top=Math.abs(boardX)<=2&&Math.abs(boardZ+3.97)<.3?.72:
                 Math.abs(p.x-3.45)<=.95&&Math.abs(p.z-1.05)<=.5?.78:
                 Math.abs(p.x+3)<=1.02&&Math.abs(p.z+1.5)<.43?.5:0;
       shade.visible=!carrier && p.y-top-r<.28;shade.position.set(p.x,top+.004,p.z);
       // Align the tip with the board during contact and ease it back as the hand retracts.
       const atBoard=carrier?.held===id&&(carrier.lower?.bend!=null||['draw','erase','wipe'].includes(carrier.action?.op))
-      const contact=atBoard?clamp((-3.85-p.z)/.25,0,1):0;
-      if(id==='pen') {
+      const contact=atBoard?clamp((-3.85-boardZ)/.25,0,1):0;
+      if(/^pen/.test(id)) {
         if(carrier)g.rotation.set(.32+(PI/2-.32)*contact,-carrier.yaw,0,'YXZ');
-        else g.rotation.set(0,.22,PI/2);
+        else g.rotation.set(0,.22-desk.yaw,PI/2);
       }
-      if(id==='eraser'){
-        g.rotation.x=contact*PI/2;
-        g.position.z-=.078*contact;
+      if(/^eraser/.test(id)){
+        g.rotation.set(contact*PI/2,-desk.yaw,0,'YXZ');
+        g.position.x+=.078*contact*Math.sin(desk.yaw);g.position.z-=.078*contact*Math.cos(desk.yaw);
+      }
+      if(id==='football'||id==='ball'){
+        const last=spots.get(id);
+        if(last&&!carrier){const mx=p.x-last.x,mz=p.z-last.z,d=Math.hypot(mx,mz);if(d>.0005&&d<1)g.quaternion.premultiply(wheel.setFromAxisAngle(axle.set(mz/d,0,-mx/d),d/r))}
+        spots.set(id,{x:p.x,z:p.z});
       }
       if(id==='spray'){
         g.rotation.set(0,carrier?-carrier.yaw:-.28,0);
@@ -745,6 +789,43 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       paintProp(objects[id],s.paint?.findLast(d=>d.item===id));
     }
     board(s.lines||[]);sprayPaint(practice?[]:s.paint?.filter(d=>!d.item)||[]);
+  }
+
+  // ---------- What somebody is saying, above their head ----------
+  let said={key:'',sprite:null};
+  function speech(s,shown){
+    const c=s.caption,on=shown&&c&&s.show?.bubbles!==false&&s.time>=c.at-.1&&s.time<c.until&&people[c.who]?.root.visible;
+    if(!on){if(said.sprite)said.sprite.visible=false;return}
+    const key=c.id+c.text;
+    if(said.key!==key){
+      if(said.sprite)scrap(said.sprite);
+      const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
+      const rows=[''];
+      for(const w of c.text.slice(0,170).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>470&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
+      if(rows.length>5){rows.length=5;rows[4]+=' …'}
+      const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34;
+      const map=texture(w,h+24,x=>{
+        x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill();
+        x.font='600 34px "Segoe UI",sans-serif';x.fillStyle='#1b2d33';x.textAlign='center';x.textBaseline='middle';rows.forEach((r,i)=>x.fillText(r,w/2,39+i*43));
+      });
+      const sprite=new T.Sprite(keep(new T.SpriteMaterial({map,transparent:true,depthWrite:false,depthTest:false,fog:false})));
+      sprite.center.set(.5,0);sprite.renderOrder=20;sprite.userData={ratio:w/(h+24),rows:(h+24)/43};scene.add(sprite);said={key,sprite};
+    }
+    const {sprite}=said,tag=people[c.who].tag,far=Math.max(1,lastCam?lastCam.position.distanceTo(tag.position)/7:1),k=.125*Math.min(3.2,far)*sprite.userData.rows;
+    sprite.visible=true;sprite.scale.set(k*sprite.userData.ratio,k,1);sprite.position.copy(tag.position);sprite.position.y+=tag.visible?.14*Math.min(3.2,far):-.05;
+  }
+  // ---------- Marks for the host: a chosen resident and the cell under the mouse ----------
+  const ringMat=keep(new T.MeshBasicMaterial({color:0xffc94d,transparent:true,opacity:.85,depthWrite:false}));
+  const chosenRing=mesh(scene,new T.RingGeometry(.42,.52,48),ringMat,0,.02,0,false);chosenRing.rotation.x=-PI/2;chosenRing.visible=false;
+  const ghostMat=keep(new T.MeshBasicMaterial({color:0x7fe3ff,transparent:true,opacity:.28,depthWrite:false})),wireMat=keep(new T.LineBasicMaterial({color:0xffffff}));
+  const ghost=group(scene),ghostBox=mesh(ghost,cube,ghostMat,0,0,0,false),ghostLine=new T.LineSegments(keep(new T.EdgesGeometry(cube)),wireMat);ghost.add(ghostLine);ghost.visible=false;
+  let chosenName=null;
+  function select(name){chosenName=name||null}
+  // Shows a box from cell a to cell b, or nothing.
+  function mark(a,b=a,color='#7fe3ff'){
+    ghost.visible=!!a;if(!a)return;
+    const lo=a.map((v,i)=>Math.min(v,b[i])),hi=a.map((v,i)=>Math.max(v,b[i])+1);
+    ghost.position.set(...lo.map((v,i)=>(v+hi[i])/4));ghost.scale.set(...lo.map((v,i)=>(hi[i]-v)/2+.012));ghostMat.color.set(color);
   }
 
   let azimuth=.047,elevation=practiceOnly?.258:.4,distance=practiceOnly?9.15:11.4,topScale=7.5;
@@ -756,24 +837,33 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   // Free inspection changes the operator display only. A resident's JPEG
   // always uses the measured body transform and its own gaze direction.
   let eyeYaw=0,eyePitch=0,eyeZoom=1;
-  const pan=vec(),panLimit=7;
+  const pan=vec(),panLimit=land.edge+6;
+  let follow=null;
+  // The camera keeps one resident in the middle, or looks at a place.
+  function track(name){follow=name||null}
+  function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,120);invalidate()}
+  // Moves over the ground as seen from the camera.
+  function glide(right,forward,up=0){
+    if(right||forward)follow=null;
+    pan.x=clamp(pan.x+right*Math.cos(azimuth)-forward*Math.sin(azimuth),-panLimit,panLimit);pan.z=clamp(pan.z-right*Math.sin(azimuth)-forward*Math.cos(azimuth),-panLimit,panLimit);pan.y=clamp(pan.y+up,-1.05,14);
+  }
   function resetCamera(){
     azimuth=studio.visible?PI:.047;
     elevation=studio.visible?.105:.4;
     distance=studio.visible?4.65:11.4;
     topScale=studio.visible?2.35:7.5;
-    eyeYaw=eyePitch=0;eyeZoom=1;pan.set(0,0,0);invalidate();
+    eyeYaw=eyePitch=0;eyeZoom=1;follow=null;pan.set(0,0,0);invalidate();
   }
   function adjustCamera(yaw=0,pitch=0,zoom=1,dx=0,dy=0){
     if(![yaw,pitch,zoom,dx,dy].every(Number.isFinite)||zoom<=0)return;
     if(mode==='Orbit'){
       azimuth+=yaw*RAD;
       elevation=clamp(elevation+pitch*RAD,.015,1.5);
-      distance=clamp(distance*zoom,.85,17.8);
-      pan.x+=dx*Math.cos(azimuth);pan.z-=dx*Math.sin(azimuth);
-      pan.y=clamp(pan.y+dy,-1.05,3);
+      distance=clamp(distance*zoom,.85,120);
+      // Dragging slides the ground under the mouse.
+      if(dx||dy)glide(dx,dy/Math.max(.35,Math.sin(elevation)));
     }else if(mode==='Top'){
-      topScale=clamp(topScale*zoom,.8,10);pan.x+=dx+yaw*.035;pan.z-=dy+pitch*.05;
+      topScale=clamp(topScale*zoom,.8,70);if(dx||dy)follow=null;pan.x+=dx+yaw*.035;pan.z-=dy+pitch*.05;
     }else{
       eyeYaw+=yaw*RAD;eyePitch=clamp(eyePitch+pitch*RAD,-1.48,1.48);
       eyeZoom=clamp(eyeZoom*zoom,.43,1.48);
@@ -781,10 +871,15 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     pan.x=clamp(pan.x,-panLimit,panLimit);pan.z=clamp(pan.z,-panLimit,panLimit);
     invalidate();
   }
-  function view(s,chosen,aspect,capture=false){
-    const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',orbit=chosen==='Orbit'||free,top=chosen==='Top';
-    const who=chosen==='Walk'?'You':chosen;
-    const main=s.people.Leo;
+  const focus=vec(),before=vec();
+  function view(s,chosen,aspect,capture=false,dt=0){
+    const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top';
+    const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
+    const orbit=!top&&!own||free;
+    const main=s.people.Leo||Object.values(s.people)[0];
+    if(follow&&!capture&&s.people[follow]&&!s.people[follow].away){
+      const p=s.people[follow],k=dt?1-Math.exp(-dt*5):1;pan.x+=(p.x-.42-pan.x)*k;pan.y+=(p.y-pan.y)*k;pan.z+=(p.z-.15-pan.z)*k;
+    }
     if(practice)target.set(main.x,main.y+.94,main.z);
     else target.set(.42,1.15,.15);
     target.add(pan);
@@ -793,7 +888,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const scale=topScale/Math.min(1,aspect);
       Object.assign(cam,{left:-scale*aspect,right:scale*aspect,top:scale,bottom:-scale});
       const x=practice?target.x:pan.x,z=practice?target.z:pan.z;
-      cam.position.set(x,16,z);cam.up.set(0,0,-1);cam.lookAt(x,0,z);
+      cam.position.set(x,40,z);cam.up.set(0,0,-1);cam.lookAt(x,0,z);
     }else if(free){
       cam.aspect=aspect;cam.fov=aspect<1?Math.min(80,shot.fov*1.45):shot.fov;cam.position.copy(shot.pos);cam.lookAt(shot.target);
     }else if(orbit){
@@ -801,39 +896,44 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       cam.aspect=aspect;
       cam.fov=Math.max(33,T.MathUtils.radToDeg(2*Math.atan(.537/aspect)));
       cam.position.set(radius*Math.sin(azimuth),distance*Math.sin(elevation),radius*Math.cos(azimuth)).add(target);
-      cam.lookAt(target);
+      cam.position.y=Math.max(.12,cam.position.y);cam.lookAt(target);
     }else{
-      const id=s.people[who]?who:'Leo',p=s.people[id],j=p.joints||{};
+      const p=s.people[who],j=p.joints||{};
       cam.aspect=aspect;cam.fov=70*(capture?1:eyeZoom);
-      people[id].head.getWorldPosition(cam.position);
+      people[who].head.getWorldPosition(cam.position);
       const yaw=p.yaw+((j.headYaw||0)+(j.torsoYaw||0)+(j.eyeYaw||0))*RAD;
-      const pitch=p.pitch+((j.headPitch||0)+(j.torsoPitch||0)+(j.eyePitch||0))*RAD;
+      const pitch=(p.pitch||0)+((j.headPitch||0)+(j.torsoPitch||0)+(j.eyePitch||0))*RAD;
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
     }
+    if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
     cam.updateProjectionMatrix();
-    const indoors=Math.hypot(cam.position.x,cam.position.z)<6.7&&cam.position.y<7,bearing=free?Math.atan2(cam.position.x,cam.position.z):azimuth;
-    // From outside, the near side of the shell opens. A valley shot shows the whole Egg.
-    const whole=capture||!orbit||indoors||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
+    const indoors=Math.hypot(cam.position.x,cam.position.z)<6.7&&cam.position.y<7,bearing=free||Math.hypot(pan.x,pan.z)>1?Math.atan2(cam.position.x,cam.position.z):azimuth;
+    // From outside, the near side of the shell opens. A look at the land shows the whole Egg.
+    const abroad=orbit&&!free&&(Math.hypot(target.x,target.z)>8.6||distance>26);
+    const whole=capture||!orbit||indoors||abroad||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
     for(const {g,angle} of spans)g.visible=!practice&&!top&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
     if(plants)plants.visible=!practice;
     if(fixtures)fixtures.visible=!practice&&(whole||cam.position.z> -3.9||Math.cos(bearing)>-.45);
     if(skylight)skylight.visible=!practice&&!top&&whole;
-    decor?.view(free?shot.kind:chosen,indoors);
+    decor?.view(free?shot.kind:abroad?'Valley':chosen,indoors,cam);
+    chosenRing.visible=false;
     if(decor)decor.fx.visible=true;
     for(const [name,{head,root,tag,throat,shadow}] of Object.entries(people)){
       const p=s.people[name];
       if(!p||p.away||(practice&&name!=='Leo'))continue;
       const forward=(p.x-target.x)*Math.sin(azimuth)+(p.z-target.z)*Math.cos(azimuth);
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
-      const blocks=orbit&&!free&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
-      root.visible=!blocks;head.visible=throat.visible=orbit||top||(s.people[who]?who:'Leo')!==name;
-      shadow.visible=p.y<.17&&!blocks;
-      tag.visible=!practice&&(top||orbit)&&!blocks&&!(free&&(options.tags===false||shot.kind==='Valley'||indoors));
+      const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
+      root.visible=!blocks;head.visible=throat.visible=orbit||top||who!==name;
+      if(blocks)shadow.visible=false;
+      tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'));
+      if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
       if(top){
         tag.position.z=p.z-.48;
-        tag.scale.set(1.15,.39,1);
+        const k=.052*topScale;tag.scale.set(k*tag.userData.ratio,k,1);
       }else{
-        tag.scale.set(.62,.209,1);
+        // Far away the name stays readable, so nobody gets lost on the open land.
+        const k=.209*clamp(cam.position.distanceTo(tag.position)/11,1,4.2);tag.scale.set(k*tag.userData.ratio,k,1);
       }
     }
     return cam;
@@ -889,8 +989,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       gl.setPixelRatio(Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
       gl.setSize(w,h,false);
     }
-    mode=chosen;clock.t+=dt;clock.alive=true;sync(state);decor?.animate(state,Math.min(.1,dt),clock.t);
-    lastCam=view(state,mode,w/h);
+    mode=chosen;clock.t+=dt;clock.alive=true;sync(state);
+    lastCam=view(state,mode,w/h,false,dt);
+    decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam);
+    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&shot.kind==='Valley')&&(options.bubbles?options.bubbles(state):true));
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
     displayedOwner=variant!=='A'&&state.people[who]?people[who]:null;
@@ -915,11 +1017,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const buffer=new Uint8Array(512*360*4),out=document.createElement('canvas');
   out.width=512;out.height=360;
   const ctx=out.getContext('2d'),pixels=ctx.createImageData(512,360);
-  const sight=practiceOnly?null:createSight(gl,scene,{people,objects,fixtures,tray,bench,table,plants,spans,floor,parts:decor.parts,effects:decor.fx});
-  function capture(s,name,assist=false){
-    if(!Object.hasOwn(s.people,name)||!Object.hasOwn(people,name))throw Error('Unknown eye position');
-    clock.alive=false;sync(s);decor?.animate(s,.1,s.time);
-    const before=gl.getRenderTarget();
+  function capture(s,name){
+    if(!Object.hasOwn(s.people,name))throw Error('Unknown eye position');
+    clock.alive=false;sync(s);
+    const before=gl.getRenderTarget(),me=s.people[name];
+    if(said.sprite)said.sprite.visible=false;
+    ghost.visible=false;
+    decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye);
     try{
       const camera=view(s,name,512/360,true);
       // The local viewer's comparison controls and drag never enter a decision.
@@ -931,61 +1035,81 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
         ctx.putImageData(pixels,0,0);
-        const image=out.toDataURL('image/jpeg',.88);
-        return assist?{eye:image,visibleNow:s.practiceRoom||practiceOnly?{}:sight.measure(camera,s,name)}:image;
+        return out.toDataURL('image/jpeg',.88);
       });
     }finally{
       gl.setRenderTarget(before);lastCam=view(s,mode,width/height||1);
       invalidate();
     }
   }
-  const ray=new T.Raycaster(),input=new AbortController();
+  const ray=new T.Raycaster(),input=new AbortController(),at2=new T.Vector2();
   let pointer;
   const listen=(event,handler)=>canvas.addEventListener(event,handler,{signal:input.signal,passive:false});
   listen('webglcontextlost',invalidate);
   listen('webglcontextrestored',invalidate);
   window.addEventListener('resize',invalidate,{signal:input.signal});
+  function aim(e){
+    const bounds=canvas.getBoundingClientRect();
+    ray.setFromCamera(at2.set((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);return bounds;
+  }
+  // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
+  function beneath(e){
+    if(!lastCam||!decor)return null;
+    aim(e);const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,200),flat=d.y<-1e-4?-o.y/d.y:Infinity;
+    if(hit&&!hit.ground&&hit.t<=flat+.02)return {kind:'block',cell:hit.cell,next:hit.next,far:hit.t,point:o.clone().addScaledVector(d,hit.t)};
+    if(!Number.isFinite(flat)||flat>220)return null;
+    const point=o.clone().addScaledVector(d,flat);return {kind:'ground',cell:null,next:[Math.floor(point.x*2),0,Math.floor(point.z*2)],far:flat,point};
+  }
+  // Whatever is under the mouse: a resident, a gadget, a loose thing, a board, a block or the ground.
+  function pick(e){
+    if(!lastCam)return null;
+    const under=beneath(e),bounds=aim(e),candidates=[];
+    scene.traverseVisible(m=>{if((m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
+    if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
+      const o=first.object,data=o.userData;
+      if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
+      if(data.thing)return {kind:'thing',id:data.thing,point:first.point,next:under?.next};
+      for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
+      if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
+      if(under?.kind==='ground'&&first.point.y>.12)return {kind:'scenery',point:under.point,next:under.next};
+    }
+    // Seen from far above, an entire person can be smaller than a fingertip.
+    let nearest=18,name=null;
+    for(const [key,o] of Object.entries(people)){
+      if(!o.root.visible)continue;
+      const v=o.root.position.clone().project(lastCam),gap=Math.hypot((v.x+1)*bounds.width/2+bounds.left-e.clientX,(1-v.y)*bounds.height/2+bounds.top-e.clientY);
+      if(gap<nearest){nearest=gap;name=key}
+    }
+    return name?{kind:'resident',name,point:people[name].root.position.clone()}:under;
+  }
+  listen('contextmenu',e=>e.preventDefault());
   listen('pointerdown',e=>{
-    if(e.button!==0)return;
-    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,pan:e.shiftKey,moved:false};
+    if(e.button>2)return;
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,button:e.button,pan:e.shiftKey||e.button>0,moved:false};
     canvas.setPointerCapture(e.pointerId);
   });
   listen('pointermove',e=>{
-    if(pointer?.id!==e.pointerId)return;
+    if(pointer?.id!==e.pointerId){if(!pointer)options.hover?.(e);return}
     const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
     if(Math.hypot(dx,dy)>4)pointer.moved=true;
     if(!pointer.moved)return;
     const x=e.clientX-pointer.px,y=e.clientY-pointer.py;
     pointer.px=e.clientX;pointer.py=e.clientY;
-    if(pointer.pan||mode==='Top'){
+    if(mode!=='Orbit'&&mode!=='Top')adjustCamera(x*.22,y*-.22);
+    else if(pointer.pan||mode==='Top'){
       const scale=(mode==='Top'?2*topScale:distance*.65)/Math.max(1,canvas.clientHeight);
       adjustCamera(0,0,1,-x*scale,y*scale);
-    }else adjustCamera(x*(mode==='Orbit'?-.34:.22),y*(mode==='Orbit'?.29:-.22));
+    }else adjustCamera(x*-.34,y*.29);
   });
   listen('pointercancel',()=>{pointer=null});
   listen('pointerup',e=>{
     if(pointer?.id!==e.pointerId)return;
-    const click=!pointer.moved;pointer=null;
-    if(!lastCam||!click)return;
+    const {moved,button}=pointer;pointer=null;
+    if(!lastCam||moved)return;
     const bounds=canvas.getBoundingClientRect();
     if(probe?.pick((e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height))return;
-    ray.setFromCamera(new T.Vector2((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),lastCam);
-    const candidates=[];
-    scene.traverseVisible(m=>{if(m.isSprite||m.isMesh&&m.material!==shadeMat)candidates.push(m)});
-    let name=relief.during(displayedOwner,lastCam,displayedVariant,()=>
-      ray.intersectObjects(candidates,false)[0]?.object.userData.name);
-    // In cutaway mode an entire person can be smaller than a fingertip.
-    if(!name&&mode==='Top'){
-      let nearest=16;
-      for(const key of ['Leo','Nia']){
-        if(!people[key]?.root.visible)continue;
-        const v=people[key].root.position.clone().project(lastCam);
-        const gap=Math.hypot((v.x+1)*bounds.width/2+bounds.left-e.clientX,
-          (1-v.y)*bounds.height/2+bounds.top-e.clientY);
-        if(gap<nearest){nearest=gap;name=key}
-      }
-    }
-    if(name==='Leo'||name==='Nia')onPick?.(name);
+    onPick?.(pick(e),{button,shift:e.shiftKey,ctrl:e.ctrlKey,x:e.clientX,y:e.clientY});
   });
   listen('wheel',e=>{
     e.preventDefault();
@@ -995,9 +1119,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function dispose(){
     probe?.dispose();decor?.dispose();
     relief.dispose();
-    input.abort();sight?.dispose();dots?.dispose();sun.shadow.dispose();
+    input.abort();dots?.dispose();sun.shadow.dispose();
     for(const r of resources)r.dispose();
     gl.dispose();
   }
-  return {render,capture,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
+  return {render,capture,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
 }

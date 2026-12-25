@@ -17,7 +17,7 @@ function rig(answer,on=true){
   return {s,life,host,run,seen}
 }
 test('a line reaches exactly the residents it is meant for',async()=>{
-  const {s,host,run,seen}=rig();host.add({name:'Mira'});host.add({name:'Leonard'})
+  const {s,host,run,seen}=rig(),heard=()=>seen.filter(r=>r[0]==='hear').at(-1)[1];host.add({name:'Mira'});host.add({name:'Leonard'})
   assert.deepEqual(host.named('Leo and Nia, please dance'),['Leo','Nia'])
   assert.deepEqual(host.named('Leo, give Nia the ball'),['Leo'])
   assert.deepEqual(host.named('come here, Mira'),['Mira'])
@@ -25,11 +25,11 @@ test('a line reaches exactly the residents it is meant for',async()=>{
   assert.deepEqual(host.named('Leonard hello'),['Leonard'])
   assert.equal(host.named('everyone sit down').length,4)
   host.chat('Room','Mira, how are you?','anyone',true);await run(1)
-  assert.deepEqual(seen.map(r=>r[0]+' '+r[1].name),['hear Mira'])
+  assert.deepEqual(seen.filter(r=>r[0]==='hear').map(r=>r[1].name),['Mira'])
   // The next line without a name goes on with the same resident.
-  host.chat('Room','And what will you do today?','anyone',true);await run(1);assert.equal(seen.at(-1)[1].name,'Mira')
-  host.chat('Room','Tell me a joke','Nia',true);await run(1);assert.equal(seen.at(-1)[1].name,'Nia')
-  host.chat('Leo','just between us','',true);await run(1);assert.equal(seen.at(-1)[1].name,'Leo');assert.equal(seen.at(-1)[1].private,true)
+  host.chat('Room','And what will you do today?','anyone',true);await run(1);assert.equal(heard().name,'Mira')
+  host.chat('Room','Tell me a joke','Nia',true);await run(1);assert.equal(heard().name,'Nia')
+  host.chat('Leo','just between us','',true);await run(1);assert.equal(heard().name,'Leo');assert.equal(heard().private,true)
   seen.length=0;host.chat('Room','How are you all?','everyone',true);await run(1);assert.equal(seen.filter(r=>r[0]==='hear').length,4)
   assert.ok(s.chat.filter(c=>c.from==='You').length>=5)
 })

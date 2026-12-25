@@ -56,7 +56,7 @@ export const pitch={x:0,z:20,rx:7.5,rz:5,goal:1.6,bar:1.75}
 // The second board stands on the terrace. Each board has its own pose, `yaw` 0 faces +Z.
 export const boardSpots=[{id:'wall',name:'big board',x:0,z:-4.1,yaw:0},{id:'garden',name:'garden board',x:-6.2,z:11.4,yaw:-.62}]
 export const pond={x:17,z:8,r:4.2}
-export const campfire={x:-9.5,z:17.5}
+export const campfire={x:-12.6,z:16.4}
 export const makers={x:-19,z:4,half:8}
 export const landmarks={
   door:{x:0,z:6.9,near:.5,about:'the way in and out of the Egg'},terrace:{x:0,z:10.2,near:.7,about:'wooden deck in front of the door'},

@@ -28,7 +28,7 @@ ol,ul{list-style:none;padding:0;display:grid;gap:calc(8*var(--u))}
 #nextList small,#fanList{font-size:calc(17*var(--u));font-weight:500;color:var(--soft)}
 #fanList{color:var(--ink)}
 footer{left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end}
-#cast{display:flex;gap:calc(12*var(--u))}
+#cast{display:flex;flex:none;gap:calc(12*var(--u))}
 .plate{width:calc(372*var(--u));background:var(--paper);border-radius:calc(14*var(--u));padding:calc(12*var(--u)) calc(18*var(--u)) calc(15*var(--u));border-bottom:calc(6*var(--u)) solid var(--who)}
 .plate header{display:flex;align-items:baseline;gap:calc(10*var(--u))}
 .plate header b{font:750 calc(25*var(--u))/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;color:var(--who)}
