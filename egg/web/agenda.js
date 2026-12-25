@@ -129,7 +129,7 @@ function hold(s,n,id,a){
   const who=owner(s,id)
   if(who===n)return [{op:'retrieve',target:p.belt===id?'belt':'pocket'}]
   if(who||s.items[id].hidden)return 'wait'
-  return outdoors(s.items[id])?[{op:'go',to:id,near:.5},{op:'take',target:id,hand:'right'}]:[{op:'approach',target:id},{op:'take',target:id,hand:'right'}]
+  return outdoors(s.items[id])?[{op:'go',to:id,near:.7},{op:'take',target:id,hand:'right'}]:[{op:'approach',target:id},{op:'take',target:id,hand:'right'}]
 }
 const atBoard=(p,id='wall')=>{const b=boardSpots.find(b=>b.id===id),c=Math.cos(b.yaw),q=Math.sin(b.yaw),x=(p.x-b.x)*c+(p.z-b.z)*q,z=-(p.x-b.x)*q+(p.z-b.z)*c;return z>0&&z<.95&&Math.abs(x)<2.3}
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s

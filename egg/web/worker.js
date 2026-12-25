@@ -1,17 +1,16 @@
-// The one place where the simulation runs. It owns the save, both residents, their
-// eye camera and the public feed. Windows only send input and draw what they receive.
+// The one place where the simulation runs. It owns the save, all residents, their eyes
+// and the public feed. Windows only send input and draw what they receive.
 import {createScene} from './scene.js'
-import {createWorld,upgrade,tick,move,enqueue,halt,say,pinCorrection} from './engine.js'
-import {controller} from './controller.js'
-import {createLife,activityRequest,goalFor} from './life.js'
-import {goalOf,visualQuestion} from './goals.js'
-import {reflex} from './reflex.js'
-import {catalog,possible} from './agenda.js'
+import {createWorld,upgrade,tick,move,enqueue,halt,reset} from './engine.js'
+import {createLife,goalFor} from './life.js'
+import {catalog} from './agenda.js'
 import {picture} from './own.js'
+import {index} from './grid.js'
+import {god} from './god.js'
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
-const bulky=new Set(['cells','notes','points','strokes','path','script','ops','log','next','options','moves','now','arms'])
+const bulky=new Set(['cells','notes','points','strokes','path','script','ops','log','next','options','moves','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
 const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.has(k)))
 
 window.boot=async function(key,url){
@@ -21,33 +20,40 @@ window.boot=async function(key,url){
     if(!response.ok)throw Object.assign(Error(result.error||'Local server unavailable'),{conflict:result.conflict})
     return result
   }
-  const [record,model]=await Promise.all([api('load'),api('status')])
+  const [record,first]=await Promise.all([api('load'),api('status')])
   const s=record.state?upgrade(record.state):createWorld()
-  if(!record.state){
-    for(const m of Object.values(s.minds))m.initiative=true
-    s.people.You.away=true
-  }
+  if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
-  const residents=Object.keys(s.minds),channels=['Room',...residents]
+  const crew=()=>Object.keys(s.minds)
   const scene=createScene(document.getElementById('eyes'),()=>{})
   for(const p of Object.values(s.people))p.speaking=false
+  let model=first,paused=!!s.paused
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveStatus='Saving…',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
-  let full=true,changed=true,sentLines=0,prevInk,prevPaint='',prevChat='',prevHeavy=-1,prevTune='',prevPlot='',prevFrames='',nextSlow=0
-  let keys=new Set(),heldUntil=0
-  const socket=new WebSocket(url)
+  let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
+  const sheets={wall:{of:()=>s,sent:0,ink:null},garden:{of:()=>s.boards.garden,sent:0,ink:null}}
+
+  // ---- Minds --------------------------------------------------------------
+  // Every thought is one numbered question over the socket, so many can be open at once.
+  const socket=new WebSocket(url),asked=new Map(),times=[]
+  let number=0
   const post=(audience,data)=>{if(watch&&socket.readyState===1)socket.send(audience+JSON.stringify(data,compact))}
-  const c=controller(s,api,(n,assist)=>scene.capture(s,n,assist),touch,(n,text)=>life.caption(n,text))
+  const brain=(kind,context)=>new Promise((resolve,reject)=>{
+    if(socket.readyState!==1)return reject(Error('Not connected'))
+    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();f(v)}
+    const timer=setTimeout(()=>asked.get(id)?.no(Error('The model took too long.')),180000)
+    asked.set(id,{kind,name:context.name,ok:done(resolve),no:done(reject)})
+    socket.send('T'+JSON.stringify([id,kind,context]))
+  })
   const paper=document.createElement('canvas')
-  // On the graphics card they look at their own work. On the processor they remember it.
-  const life=createLife(s,{ready:()=>c.model.ready&&!c.paused,demo:()=>!c.model.ready&&!!c.model.demo,changed:touch,
-    picture:()=>c.model.sees?picture(paper,s.lines):null,eyes:n=>c.model.sees?scene.capture(s,n):null,
-    engaged:c.engaged,
-    brain:(kind,context)=>api('life',{kind,context}),
-    speak:row=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;api('speak',{id:row.key,who:row.who,text:row.text}).catch(()=>{})}}})
-  s.settings.voice??=true;s.settings.goal??={label:'Fill the valley together',target:41,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
-  c.setModel(model)
-  if(s.paused)c.pause(true)
+  const life=createLife(s,{ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
+    // On the graphics card they look at their own work. On the processor they remember it.
+    picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:n=>model.sees?scene.capture(s,n):null,
+    engaged:()=>false,brain,
+    speak:row=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;const v=s.cast[row.who]?.voice||{};api('speak',{id:row.key,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch}).catch(()=>{})}}})
+  const host=god(s,life)
+  s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
+  s.settings.goal??={label:'Fill the valley together',target:41,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
 
   function touch(){changed=dirty=true}
   async function save(){
@@ -55,223 +61,207 @@ window.boot=async function(key,url){
     if(writing){await writing;if(dirty)return save();return}
     if(!dirty)return
     dirty=false;savedAt=performance.now()
-    s.paused=quitting?wasPaused:c.paused
+    s.paused=quitting?wasPaused:paused
     writing=api('save',{revision,state:s}).then(r=>{revision=r.revision;saveStatus='Saved'}).catch(e=>{
       dirty=true;saveStatus='Save failed'
-      if(e.conflict){conflict=true;c.pause(true)}
+      if(e.conflict){conflict=true;paused=true}
       post('H',{error:e.message})
     }).finally(()=>{writing=null;changed=true})
     return writing
   }
 
   // ---- What each window may see -------------------------------------------
-  const person=p=>{const {queue,action,...rest}=p;return {...rest,action:action&&outline(action)}}
+  const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length||Array.isArray(v)&&!v.length
+  const unseen=new Set(['queue','action','gait','lower','seatAnchor','pass','touch','quiet'])
+  const person=p=>{const out={};for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k];out.x=p.x;out.y=p.y;out.z=p.z;out.yaw=p.yaw;out.pitch=p.pitch||0;out.crouch=p.crouch||0;if(p.action)out.action=outline(p.action);if(p.lower)out.lower={bend:p.lower.bend};return out}
+  const task=t=>({id:t.id,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
   function publicLife(){
-    const minds=Object.fromEntries(residents.map(n=>{
+    const minds=Object.fromEntries(crew().map(n=>{
       const m=s.minds[n],a=m.doing,k=a&&catalog[a.kind]
-      return [n,{mood:m.mood,label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n)||(c.busy(n)?'look':null),host:c.engaged(n),
+      return [n,{mood:m.mood,label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n),host:life.listening(n)||!!m.tasks.find(t=>t.must&&t.status==='active'),
         doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
-    const {poll}=s
-    return {minds,caption:s.caption,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,built:s.history.length+s.world.length,
+    const {poll}=s,built=s.history.length+s.world.length+s.grid.makes.filter(m=>m.done).length
+    return {minds,caption:s.caption,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
-      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?s.history.length+s.world.length:s.settings.goal.now},voice:s.settings.voice!==false},
-      engine:{ready:c.model.ready,label:c.model.ready?c.model.label+' · '+c.model.device:c.model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused:c.paused}
+      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bubbles:s.settings.bubbles},
+      engine:{ready:model.ready,label:model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
   }
   function hostView(){
-    return {session:s.session,serial:s.serial,skills:s.skills,drafts:s.drafts,settings:s.settings,minds:Object.fromEntries(residents.map(n=>[n,{...s.minds[n],doing:outline(s.minds[n].doing)}])),requests:s.requests,
-      statuses:Object.fromEntries(residents.map(n=>[n,c.status(n)])),possible:Object.fromEntries(residents.map(n=>[n,possible(s,n)])),
-      model:c.model,saved:saveStatus,inside:!s.people.You.away}
+    const recent=times.filter(t=>performance.now()-t[0]<60000)
+    return {session:s.session,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,inside:!s.people.You.away,
+      load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
+      count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
+      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.slice(-24).map(task),book:m.book,error:m.error||'',
+        held:p.held||null,ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
+  // A big save is sent once. After that only what changed.
+  function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}
   function broadcast(now){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
-    const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:s.items,sky:s.sky,scenery:!!s.scenery,score:s.score||null}
+    const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,scenery:!!s.scenery,score:s.score||null,
+      gear:Object.fromEntries(s.things.map(t=>[t.id,t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
     const out={full,snap}
     // Wipes can clear and replace ink between two consecutive messages.
-    if(full||sentLines>s.lines.length||sentLines&&s.lines[sentLines-1]!==prevInk)snap.lines=s.lines
-    else if(sentLines<s.lines.length)out.ink=s.lines.slice(sentLines)
-    sentLines=s.lines.length;prevInk=s.lines.at(-1)
+    for(const [id,q] of Object.entries(sheets)){
+      const lines=q.of().lines
+      if(full||q.sent>lines.length||q.sent&&lines[q.sent-1]!==q.ink)(out.sheets??={})[id]=lines
+      else if(q.sent<lines.length)(out.inks??={})[id]=lines.slice(q.sent)
+      q.sent=lines.length;q.ink=lines.at(-1)
+    }
+    const grid=index(s)
+    if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;grid.changed.clear()}
+    else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>[k,s.grid.cells[k]||0]);grid.changed.clear()}
+    const shot=s.grid.shots.at(-1)?.id||0
+    if(shot!==prev.shot){snap.shots=full?[]:s.grid.shots.filter(q=>q.id>(prev.shot||0));prev.shot=shot}
+    heavy(out,snap,'things',s.thingRev||0,()=>({things:s.things.map(({px,pz,check,keys,...t})=>t)}))
+    heavy(out,snap,'cast',s.castRev||0,()=>({cast:Object.fromEntries(Object.entries(s.cast).map(([n,c])=>[n,{look:c.look}]))}))
     const slow=full||changed&&now>=nextSlow-250||now>=nextSlow
     if(slow){
       nextSlow=now+400
-      const paint=s.paint.length+JSON.stringify(s.paint.at(-1)||'')
-      if(full||paint!==prevPaint){snap.paint=s.paint;prevPaint=paint}
+      heavy(out,snap,'paint',s.paint.length+JSON.stringify(s.paint.at(-1)||''),()=>({paint:s.paint}))
       Object.assign(snap,publicLife())
     }
     const plot=s.plot?s.plot.at+'/'+s.plot.name+'/'+s.plot.cells.length+'/':'',progress=plot+(s.plot?.done??'')
-    if(full||progress!==prevPlot){
-      snap.plot=s.plot&&(full||!prevPlot.startsWith(plot)||!prevPlot?{...s.plot,log:undefined}:{...s.plot,log:undefined,cells:undefined,total:s.plot.cells.length})
-      prevPlot=progress
+    if(full||progress!==prev.plot){
+      snap.plot=s.plot&&(full||!prev.plot||!prev.plot.startsWith(plot)?{...s.plot,log:undefined}:{...s.plot,log:undefined,cells:undefined,total:s.plot.cells.length})
+      prev.plot=progress
     }
-    const tune=s.tune?s.tune.id+'/'+!!s.tune.over:''
-    if(full||tune!==prevTune){snap.tune=s.tune;prevTune=tune}
-    if(full||s.heavy!==prevHeavy){Object.assign(snap,{world:s.world,gallery:s.gallery,notes2:s.notes2.slice(-12),boardTitle:s.boardTitle||null});prevHeavy=s.heavy}
+    heavy(out,snap,'tune',s.tune?s.tune.id+'/'+!!s.tune.over:'',()=>({tune:s.tune}))
+    heavy(out,snap,'heavy',s.heavy,()=>({world:s.world,gallery:s.gallery,notes2:s.notes2.slice(-12),boardTitle:s.boardTitle||null,gardenTitle:s.boards.garden.boardTitle||null,felled:s.grid.felled||[],makes:s.grid.makes.map(({log,...m})=>m)}))
     post('A',out)
     if(slow){
-      const host=hostView(),chat=s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id
-      if(full||chat!==prevChat){host.chat=s.chat.slice(-260);prevChat=chat}
-      const frames=residents.map(n=>c.frames[n]?.trace?.at+':'+!!c.frames[n]?.trace?.output).join()
-      if(full||frames!==prevFrames){host.frames=c.frames;prevFrames=frames}
-      post('H',{host})
+      const view=hostView()
+      heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
+      heavy(out,view,'album',s.heavy+'/'+s.album.length,()=>({album:s.album}))
+      heavy(out,view,'casting',s.castRev||0,()=>({cast:s.cast}))
+      post('H',{host:view})
       changed=false
     }
     full=false
   }
 
   // ---- Input ----------------------------------------------------------------
-  const quiet=()=>[...residents].sort((a,b)=>(s.people[a].quiet||0)-(s.people[b].quiet||0))[0]
-  function named(text){
-    if(/\b(?:both|you two|everyone|all of you)\b/i.test(text))return residents
-    const found=residents.filter(n=>new RegExp('^\\W*(?:hey|hi|hello|ok|okay|so)?\\W*'+n+'\\b','i').test(text)||new RegExp('[,\\s]'+n+'\\W*$','i').test(text))
-    return found.length?found:residents.filter(n=>new RegExp('\\b'+n+'\\b','i').test(text)).slice(0,1)
-  }
-  // The host's words come first. Talking does not interrupt work, a request does.
-  function chat(channel,text){
-    const who=channel==='Room'?named(text):[channel]
-    const targets=who.length?who:[quiet()]
-    const canned=(n,kind)=>life.express(n,kind,{},null,channel)
-    if(/^\W*(?:(?:leo|nia|both|everyone|please|hey)\W+)*(?:stop|wait|freeze|pause|halt|hold on)\b/i.test(text)){
-      s.chat.push(hostLine(channel,text))
-      for(const n of who.length?who:residents){c.stop(n);life.cancel(n);life.later(n,45);canned(n,'paused')}
-      return
-    }
-    const wish=activityRequest(text)
-    if(wish){
-      s.chat.push(hostLine(channel,text))
-      const list=catalog[wish.kind].duo?targets.slice(0,1):who.length?who:[residents.find(n=>!s.minds[n].doing||catalog[s.minds[n].doing.kind].light)||quiet()]
-      for(const n of list){c.stop(n);c.release(n);life.resume(n);life.direct(n,goalFor(wish.kind,wish.idea,{host:true,secret:channel!=='Room'}));if(channel!=='Room')canned(n,'okay')}
-      return
-    }
-    const goals=targets.map(n=>goalOf(text,n,channel,s.people[n]))
-    const physical=goals.some(Boolean)||visualQuestion(text,'')||reflex(null,text,null)
-    if(physical&&c.model.ready){
-      for(const n of who.length?who:residents)life.cancel(n,true)
-      c.chat(channel,text)
-      return
-    }
-    s.chat.push(hostLine(channel,text))
-    targets.forEach((n,i)=>{
-      const steps=physical&&reflex(goals[i],text,s.people[n])
-      if(steps){life.cancel(n,true);halt(s,n);enqueue(s,n,steps);life.later(n,22);canned(n,'okay')}
-      else if(physical)canned(n,'cannot')
-      else life.converse(n,channel,text)
-    })
-    if(s.chat.length>900)s.chat.splice(0,100)
-  }
-  const hostLine=(channel,text)=>({id:s.session+'-'+(++s.serial),channel,from:'You',text,at:Math.round(s.time*100)/100,date:new Date().toISOString()})
-  const flag=['auto','approve','voice'],settings={
-    chatty:v=>Math.max(0,Math.min(1.2,Number(v)||0)),poll:v=>Math.max(0,Math.min(60,Math.round(Number(v)||0))),title:v=>String(v).slice(0,60),
-    goal:v=>({label:String(v.label||'').slice(0,60),target:Math.max(1,Math.min(1e6,Number(v.target)||1)),now:Math.max(0,Math.min(1e6,Number(v.now)||0)),mode:v.mode==='manual'?'manual':'builds'})}
-
   function walk(dt,now){
     const p=s.people.You,axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
     if(p.away)return
     if(now>heldUntil)keys.clear()
+    const ride=p.ride&&s.things.find(t=>t.id===p.ride)
+    if(ride){
+      const f=axis('KeyW','KeyS')||axis('ArrowUp','ArrowDown'),r=axis('KeyD','KeyA')||axis('ArrowRight','ArrowLeft')
+      ride.keys=true;ride.driven=s.time;ride.goalSpeed=f*(1.2+(ride.speed||5)*.75);ride.steer=r*1.7;if(f&&!ride.on){ride.on=true;s.thingRev++}
+      return
+    }
     if(!keys.size){if(!p.action)p.walk=0;return}
-    const r=axis('KeyD','KeyA'),f=axis('KeyW','KeyS'),speed=dt*2/Math.max(1,Math.hypot(r,f))
+    const r=axis('KeyD','KeyA'),f=axis('KeyW','KeyS'),speed=dt*(keys.has('ShiftLeft')?4.6:2.1)/Math.max(1,Math.hypot(r,f))
     p.pitch=Math.max(-1.4,Math.min(1.4,p.pitch+axis('ArrowUp','ArrowDown')*dt*1.5))
     if(p.seated||p.sitProgress||['stand','sit'].includes(p.action?.op))return
     p.yaw+=axis('ArrowRight','ArrowLeft')*dt*1.9
     if(p.action&&p.action.op!=='jump')halt(s,'You')
     move(s,'You',(Math.sin(p.yaw)*f+Math.cos(p.yaw)*r)*speed,(-Math.cos(p.yaw)*f+Math.sin(p.yaw)*r)*speed)
   }
-  async function input([kind,a,b,d]){
-    if(quitting)return
-    const resident=residents.includes(a)
-    switch(kind){
-      case 'attach':watch=true;full=true;break
-      case 'detach':watch=false;keys.clear();return
-      case 'model':c.setModel(a);break
-      case 'chat':
-        if(!channels.includes(a)||typeof b!=='string'||!b.trim())return
-        s.drafts[a]='';chat(a,b.trim().slice(0,1800))
-        break
-      case 'draft':if(channels.includes(a)&&typeof b==='string')s.drafts[a]=b.slice(0,1800);return
-      // From the audience bridge or from the host's queue.
-      case 'request':try{life.request(a)}catch{return}break
-      case 'vote':life.vote(String(a.user),a.choice);break
-      case 'thanks':life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60));break
-      case 'approve':life.approve(a);break
-      case 'drop':life.drop(a);break
-      case 'poll':if(!s.poll)life.openPoll(60);break
-      case 'direct':
-        if(!resident||!catalog[b])throw Error('Choose a resident and an activity.')
-        c.stop(a);c.release(a);life.resume(a);life.direct(a,goalFor(b,String(d||'').slice(0,120),{host:true}))
-        break
-      case 'stop':if(resident){c.stop(a);life.cancel(a);life.later(a,30)}break
-      case 'setting':
-        if(flag.includes(a))s.settings[a]=!!b
-        else if(settings[a])s.settings[a]=settings[a](b)
-        break
-      case 'persona':if(resident)s.minds[a].persona=String(b).replace(/\s+/g,' ').slice(0,300);break
-      case 'inside':{
-        const p=s.people.You
-        halt(s,'You');for(const hand of ['right','left'])if(p[hand==='right'?'held':'heldLeft'])enqueue(s,'You',[{op:'drop',hand}])
-        if(a)Object.assign(p,{x:0,z:5.6,yaw:0,pitch:-.18});p.away=!a
-        break
-      }
-      case 'sky':
-        if(a.weather)s.sky.weather=a.weather,s.sky.until=a.weather==='clear'?0:s.time+240
-        if(a.lights)s.sky.lights=a.lights,s.heavy++
-        if(Number.isFinite(a.hour))s.sky.hour=(a.hour+24)%24
-        if(Number.isFinite(a.rate))s.sky.rate=Math.max(0,Math.min(20,a.rate))
-        break
-      case 'scenery':s.scenery=!!a;scene.setScenery(s.scenery);break
-      case 'pause':c.pause(Boolean(a));keys.clear();break
-      case 'settings':
-        if(resident){
-          if(b==='guidance')s.minds[a].guidance=String(d).slice(0,800)
-          if(['hearing','vision','assist','initiative'].includes(b))s.minds[a][b]=Boolean(d)
-        }
-        break
-      case 'pin':if(resident)pinCorrection(s,a,b);break
-      case 'unpin':if(resident)s.minds[a].corrections=(s.minds[a].corrections||[]).filter(row=>row.id!==b);break
-      case 'reset':
-        if(!['Minds','Environment','Everything','Skills','Creations'].includes(a))return
-        for(const n of residents)life.cancel(n)
-        {const kept=s.settings,away=s.people.You.away
-        c.change(a)
-        s.settings=kept;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
-        if(a==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
-        s.caption=null;s.lines2=[];full=true;keys.clear();life.reset()}
-        break
-      case 'keys':keys=new Set(a);heldUntil=performance.now()+440;return
-      case 'jump':if(!c.paused&&!s.people.You.away&&!s.people.You.seated&&!s.people.You.sitProgress)enqueue(s,'You',[{op:'jump'}]);break
-      case 'body':
-        if(s.people.You.away)throw Error('Step inside first.')
-        keys.clear();halt(s,'You')
-        if(a!=='stop')enqueue(s,'You',[{op:a,target:a==='sit'?'bench':a==='wipe'?'board':b,
-          ...(a==='take'||a==='drop'?{hand:d}:{})}])
-        break
-      case 'quit':
-        wasPaused=c.paused;quitting=true
-        c.pause(true);dirty=true
-        await save()
-        if(dirty){quitting=false;c.pause(wasPaused);throw Error('The save failed, so the room stays open.')}
-        post('A',{closed:true})
-        await api('quit')
-        return
-      default:return
+  function wipe(kind){
+    if(!['Minds','Environment','Everything','Skills','Creations'].includes(kind))return
+    for(const n of crew())life.cancel(n)
+    const kept=s.settings,away=s.people.You.away
+    reset(s,kind)
+    s.settings=kept;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
+    if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
+    s.caption=null;s.lines2=[];s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
+  }
+  const doors={
+    attach(){watch=true;full=true},
+    detach(){watch=false;keys.clear()},
+    model(v){model=v},
+    thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
+    chat(channel,text,to){host.chat(channel,text,to,model.ready)},
+    // From the audience bridge or from the host's queue.
+    request(a){try{life.request(a)}catch{}},
+    vote(a){life.vote(String(a.user),a.choice)},
+    thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
+    approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},
+    direct(n,kind,idea,extra){
+      if(!s.minds[n]||!catalog[kind])throw Error('Choose a resident and an activity.')
+      life.resume(n);life.direct(n,goalFor(kind,String(idea||'').slice(0,160),{host:true,...(extra?.with&&s.minds[extra.with]?{data:{with:extra.with}}:{})}))
+    },
+    stop(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.stop(k,30)},
+    free(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.resume(k)},
+    setting(k,v){host.set(k,v)},
+    resident(what,a,b){
+      if(what==='add'){const made=host.add(a||{});post('H',{note:made.join(', ')+(made.length>1?' have':' has')+' moved in.'})}
+      else if(what==='drop')host.drop(a)
+      else if(what==='edit')host.edit(a,b)
+      else if(what==='rename')host.rename(a,b)
+      else if(what==='teleport')host.teleport(a,b)
+      else if(what==='give')host.give(a,b)
+    },
+    task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
+    book(...a){host.book(...a)},
+    block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
+    thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
+    item(...a){host.item(...a)},
+    stamp(name,at){host.stamp(name,at)},
+    board(...a){host.board(...a)},
+    album(...a){host.album(...a)},
+    sky(a){host.sky(a)},
+    inside(on,at){
+      const p=s.people.You;halt(s,'You')
+      for(const hand of ['right','left'])if(p[hand==='right'?'held':'heldLeft'])enqueue(s,'You',[{op:'drop',hand}])
+      if(p.ride){const t=s.things.find(t=>t.id===p.ride);if(t)t.rider=null;p.ride=null}
+      if(on){if(at)host.teleport('You',at);else Object.assign(p,{x:0,y:0,z:5.6,yaw:0,pitch:-.18})}
+      p.away=!on
+    },
+    face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
+    scenery(on){s.scenery=!!on;scene.setScenery(s.scenery)},
+    pause(on){paused=!!on;keys.clear()},
+    reset:wipe,
+    save(){dirty=true;return save()},
+    keys(list){keys=new Set(list);heldUntil=performance.now()+440},
+    jump(){const p=s.people.You;if(!paused&&!p.away&&!p.seated&&!p.sitProgress)enqueue(s,'You',[{op:'jump'}])},
+    body(op,a,b){
+      const p=s.people.You;if(p.away)throw Error('Step inside first.')
+      keys.clear();halt(s,'You')
+      if(op==='stop')return
+      const big=s.things.find(t=>t.id===a)
+      const list={ride:[{op:'ride',id:a}],off:[{op:'off'}],fire:[{op:'fire',id:a||p.held,to:b||''}],greet:[{op:'greet',to:a,kind:b||'handshake',seconds:12}],kick:[{op:'kick',to:a||'red goal',power:55,lift:6}],point:[{op:'point',to:a,seconds:3}],
+        take:[...(big||a&&Math.hypot(s.items[a]?.x||0,s.items[a]?.z||0)>7?[{op:'go',to:a,near:.7}]:[{op:'approach',target:a}]),{op:'take',target:a,hand:b||'right'}]}[op]
+      enqueue(s,'You',list||[{op,target:op==='sit'?'bench':op==='wipe'?'board':a,...(op==='drop'?{hand:b}:{})}])
+    },
+    async quit(){
+      wasPaused=paused;quitting=true;paused=true;dirty=true
+      await save()
+      if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
+      post('A',{closed:true})
+      await api('quit')
     }
-    if(kind!=='attach')touch()
+  }
+  const silent=new Set(['keys','face','thought','detach','attach'])
+  async function input([kind,...rest]){
+    if(quitting||!Object.hasOwn(doors,kind))return
+    await doors[kind](...rest)
+    if(!silent.has(kind))touch()
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
+  socket.onclose=()=>{for(const q of [...asked.values()])q.no(Error('Not connected'))}
   window.healthy=()=>quitting||(socket.readyState===1||socket.readyState===0&&performance.now()-connectedAt<8000)&&performance.now()-lastTick<8000
   let publish=0
   setInterval(()=>{
     if(quitting||socket.readyState!==1)return
     const now=performance.now(),dt=Math.max(0,Math.min(.25,(now-lastTick)/1000))
-    if(!conflict&&!c.paused){
-      walk(dt,now);tick(s,dt)
-      c.step();life.step()
+    if(!conflict&&!paused){
+      walk(dt,now)
+      // Faster time runs more engine steps. The residents think as fast as the model allows.
+      for(let left=dt*(s.settings.speed||1);left>1e-6;left-=.25)tick(s,Math.min(.25,left))
+      life.step()
     }
     lastTick=now
-    if(!c.paused)dirty=true
+    if(!paused)dirty=true
     if(now-savedAt>15000)save()
-    if(watch&&now>=publish){broadcast(now);publish=now+(c.paused?300:30)}
+    if(watch&&now>=publish){broadcast(now);publish=now+(paused?300:crew().length>12?45:30)}
   },15)
+  Object.assign(window,{egg:{s,life,host}})
 }

@@ -136,7 +136,7 @@ export function compile(s,n,step){
     if(who===n){const at=slots.find(k=>p[k]===id);return at==='held'||at==='heldLeft'?[]:[{op:'retrieve',target:at}]}
     if(p.held&&p.heldLeft)pre.push({op:'drop',hand:'right'})
     const hand=p.held&&!p.heldLeft?'left':'right',b=s.items[id],room=zone(b)==='in'&&kindOf(id)!=='thing'
-    return [room?{op:'approach',target:id}:{op:'go',to:id,near:.5},{op:'take',target:id,hand}]
+    return [room?{op:'approach',target:id}:{op:'go',to:id,near:.7},{op:'take',target:id,hand}]
   }
   const job=(about,ops)=>({text:about,ops:[...pre,...ops]})
   switch(step.do){

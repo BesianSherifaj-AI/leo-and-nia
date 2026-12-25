@@ -1,0 +1,215 @@
+// Everything the host may do to the world. One function per command, all plain state changes,
+// so the panel, a test and a future remote control use the same way in.
+import {halt,housing,owner} from './engine.js'
+import {addResident,removeResident,look,voice,checkName} from './cast.js'
+import {catalog} from './agenda.js'
+import {goalFor,activityRequest} from './life.js'
+import {quick} from './orders.js'
+import {place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
+import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
+import {removeThing,useThing,whereIs} from './open.js'
+import {landmarks,land,weathers,moods,homes} from './places.js'
+
+const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Math.min(b,Number(v))):d
+const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
+const halting=/^\W*(?:(?:please|hey|ok(?:ay)?|now|both|everyone|everybody|all|you|guys|of|two)\W+)*(?:stop|wait|freeze|pause|halt|hold on|enough|ndalo?|ndaluni|prit|mjaft)\b\W*(.*)$/i
+export const settings={
+  auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,
+  chatty:v=>num(v,0,3,1),poll:v=>Math.round(num(v,0,60,0)),speed:v=>num(v,.1,10,1),book:v=>Math.round(num(v,300,12000,2400)),heat:v=>num(v,.3,2,1),
+  language:v=>line(v,24),title:v=>line(v,60),
+  goal:v=>({label:line(v?.label,60),target:num(v?.target,1,1e6,1),now:num(v?.now,0,1e6,0),mode:v?.mode==='manual'?'manual':'builds'})
+}
+
+export function god(s,life){
+  const crew=()=>Object.keys(s.minds),is=n=>Object.hasOwn(s.minds,n),need=n=>{if(!is(n))throw Error('Choose a resident first.');return n}
+  const cast=()=>{s.castRev=(s.castRev||0)+1}
+  const spotIn=v=>{
+    if(typeof v==='string'){const n=whereIs(s,'You',v);if(!n)throw Error('I do not know where “'+v+'” is.');return {x:n.x,z:n.z}}
+    const x=num(v?.x,-land.edge,land.edge,NaN),z=num(v?.z,-land.edge,land.edge,NaN)
+    if(!Number.isFinite(x+z))throw Error('Choose a place first.')
+    return {x,z,y:num(v?.y,0,30,0)}
+  }
+  // ---------- Talking ----------
+  const whole=/\b(?:both|you two|everyone|everybody|all of you|you all|guys)\b/i
+  function named(text){
+    if(whole.test(text))return crew()
+    const names=crew(),lower=text.toLowerCase(),at=n=>{const m=new RegExp('(?:^|[^\\p{L}\\p{N}])'+n.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'.')+'(?![\\p{L}\\p{N}])','u').exec(lower);return m?m.index+(m[0].length-n.length):-1}
+    const found=names.map(n=>[n,at(n)]).filter(r=>r[1]>=0).sort((a,b)=>a[1]-b[1])
+    if(!found.length)return []
+    // "Leo and Nia, dance" speaks to both. "Leo, give Nia the ball" speaks to Leo.
+    const out=[];let end=0
+    for(const [n,i] of found){
+      const gap=lower.slice(end,i)
+      if(!/^\W*(?:(?:hey|hi|hello|ok|okay|so|yo|dear|and|&|dhe|with)\W*)*$/.test(gap))break
+      out.push(n);end=i+n.length
+    }
+    if(out.length)return out
+    const last=found.at(-1)
+    if(/^\W*(?:please\W*)?$/.test(lower.slice(last[1]+last[0].length))&&/(?:^|[,.!?\s])$/.test(lower.slice(0,last[1]))&&!/\b(?:about|with|to|at|for|from|of|like|is|are|and|or|than|by|around|behind|near|me|follow|meet|find|hug|tell|ask|help|me)\s+$/.test(lower.slice(0,last[1])))return [last[0]]
+    return []
+  }
+  let spoke=null
+  // Who should answer when nobody is named: the one the host is talking with, then somebody free.
+  function listener(){
+    if(spoke&&is(spoke.n)&&s.time-spoke.at<75)return spoke.n
+    const cost=n=>{const a=s.minds[n].doing;return (s.people[n].asleep?50:0)+(a?catalog[a.kind].light?3:12:0)+(s.minds[n].tasks.some(t=>t.must&&t.status==='active')?30:0)+Math.max(0,20-(s.time-(s.people[n].quiet||0)))/10}
+    return crew().sort((a,b)=>cost(a)-cost(b))[0]
+  }
+  const hostLine=(channel,text,to)=>({id:s.session+'-'+(++s.serial),channel,from:'You',text,to,at:Math.round(s.time*100)/100,date:new Date().toISOString()})
+  function chat(channel,raw,to,awake){
+    const text=line(raw,1800)
+    if(!text||channel!=='Room'&&!is(channel))return
+    const names=channel==='Room'?named(text):[]
+    const all=to==='everyone'||channel==='Room'&&whole.test(text)
+    const targets=channel!=='Room'?[channel]:all?crew():names.length?names:is(to)?[to]:null
+    s.drafts[channel]=''
+    if(!crew().length){s.chat.push(hostLine(channel,text));return}
+    const rest=halting.exec(names.length?text.replace(new RegExp('^\\W*(?:(?:hey|hi|ok|okay|and|&|dhe|'+names.map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|')+')\\W+)+','iu'),''):text)?.[1]
+    const list=targets||(rest!==undefined?crew():[listener()])
+    s.chat.push(hostLine(channel,text,channel!=='Room'||all?undefined:list.length===crew().length&&list.length>1?undefined:list.join(', ')))
+    if(s.chat.length>900)s.chat.splice(0,100)
+    if(list.length===1)spoke={n:list[0],at:s.time}
+    if(rest!==undefined){
+      const short=rest.split(/\s+/).filter(Boolean).length<4&&!/\b(?:and|then|come|go|instead)\b/i.test(rest)
+      list.forEach((n,i)=>{life.stop(n,short?45:4);if(short&&i<2)life.express(n,'paused',{},null,channel)})
+      if(short)return
+    }
+    list.forEach((n,i)=>{
+      if(awake)return life.hear(n,channel,text,all?'everyone':list.length>1?list.join(' and '):undefined)
+      // Without a model only plain orders are understood, and the answers are ready-made lines.
+      const fast=quick(s,n,text),wish=fast?null:activityRequest(text)
+      if(fast){life.act(n,fast.steps);if(i<2)life.express(n,'okay',{},null,channel)}
+      else if(wish)life.direct(n,goalFor(wish.kind,wish.idea,{host:true,secret:channel!=='Room'}))
+      else life.converse(n,channel,text)
+    })
+  }
+
+  // ---------- Residents ----------
+  function add(o={}){
+    const many=Math.round(num(o.count,1,29,1)),made=[]
+    for(let i=0;i<many;i++){
+      let {name,persona}=o
+      if(!name||many>1){const free=characters.filter(c=>!s.people[c[0]]);const c=free[Math.floor(Math.random()*free.length)];if(!c)throw Error('No more names are ready. Type one.');[name,persona]=[c[0],many>1||!persona?c[1]:persona]}
+      const n=addResident(s,name,{look:o.look,voice:o.voice,persona,at:o.at?spotIn(o.at):undefined},housing(s));life.welcome(n);made.push(n)
+    }
+    cast();return made
+  }
+  function drop(n){need(n);if(crew().length<2)throw Error('Somebody has to live here.');life.cancel(n);removeResident(s,n,housing(s));life.forget(n);cast()}
+  function rename(old,raw){
+    need(old);const name=checkName(s,raw);life.cancel(old);halt(s,old)
+    // Every place that holds the old name as a key or as a whole value gets the new one.
+    const swap=v=>v===old?name:Array.isArray(v)?(typeof v[0]==='number'?v:v.map(swap)):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k===old?name:k,swap(x)])):v
+    for(const k of ['people','minds','cast','skills','drafts','hoops','game','chat','gallery','album','world','history','events','credits','bonds','things','notes2','soccer','requests'])if(s[k])s[k]=swap(s[k])
+    s.grid.makes=swap(s.grid.makes)
+    life.forget(old);life.welcome(name);s.heavy++;s.thingRev=(s.thingRev||0)+1;cast();return name
+  }
+  function edit(n,o={}){
+    need(n);const c=s.cast[n]
+    if(o.look)c.look=look({...c.look,...o.look})
+    if(o.voice)c.voice=voice({...c.voice,...o.voice})
+    if(o.persona!==undefined)c.persona=line(o.persona,400)
+    const m=s.minds[n]
+    if(o.guidance!==undefined)m.guidance=String(o.guidance).slice(0,800)
+    for(const k of ['initiative','vision','hearing'])if(o[k]!==undefined)m[k]=!!o[k]
+    if(o.heat!==undefined)m.heat=num(o.heat,.3,2,1)
+    if(o.mood)for(const k of Object.keys(m.mood))if(o.mood[k]!==undefined)m.mood[k]=num(o.mood[k],0,100,m.mood[k])
+    cast()
+  }
+  // Pick somebody up and put them down somewhere else.
+  function teleport(n,to){
+    if(n!=='You')need(n)
+    const at=spotIn(to),p=s.people[n];halt(s,n)
+    const free=housing(s).free(at)
+    const t=s.things.find(t=>t.rider===n);if(t)t.rider=null
+    Object.assign(p,{x:free.x,z:free.z,y:floorAt(s,free.x,free.z,num(to?.y,0,30,0)),ride:null,ground:false,asleep:false,crouch:0,seated:false,sitProgress:0,seatAnchor:null,seatContact:null,air:false,vy:0,away:false})
+    delete p.feet;delete p.lower
+    if(n!=='You'&&s.minds[n].doing){s.minds[n].doing.sent=undefined;s.minds[n].doing.here=false}
+  }
+  function give(n,id){
+    const p=s.people[n==='You'?n:need(n)],b=s.items[id];if(!b)throw Error('That cannot be held.')
+    const o=owner(s,id);if(o)for(const k of ['held','heldLeft','belt','pocket'])if(s.people[o][k]===id)s.people[o][k]=null
+    if(p.held){const old=s.items[p.held];if(old)Object.assign(old,{vx:0,vy:0,vz:0})}
+    p.held=id
+  }
+
+  // ---------- The world ----------
+  const cube=v=>{const c=[0,1,2].map(i=>Math.round(Number(v?.[i])));if(!c.every(Number.isInteger))throw Error('Choose a cell first.');return c}
+  function block(what,at,kind,dir,data){
+    if(what==='clear'){s.grid=freshGrid();s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
+    if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;for(let y=0;y<40;y++)for(let x=0;x<m.w;x++)for(let z=0;z<m.d;z++)if(cell(s,m.x+x,y,m.z+z))put(s,m.x+x,y,m.z+z,null);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
+    const [x,y,z]=cube(at)
+    if(what==='place'){const why=place(s,x,y,z,kind,num(dir,0,5,0),num(data,0,99,0));if(why)throw Error(why)}
+    else if(what==='fill'){
+      // `kind` is the other corner here, `dir` the kind of block. The host may fill a lot at once.
+      const [a,b,c]=cube(kind),lo=[Math.min(x,a),Math.min(y,b),Math.min(z,c)],hi=[Math.max(x,a),Math.max(y,b),Math.max(z,c)]
+      if((hi[0]-lo[0]+1)*(hi[1]-lo[1]+1)*(hi[2]-lo[2]+1)>4000)throw Error('That is more than 4000 blocks at once.')
+      let done=0;for(let j=lo[1];j<=hi[1];j++)for(let k=lo[2];k<=hi[2];k++)for(let i=lo[0];i<=hi[0];i++){if(dir==='air'){if(dig(s,i,j,k))done++}else if(!canPlace(s,i,j,k,dir)){place(s,i,j,k,dir,num(data,0,5,0));done++}}
+      return done
+    }
+    else if(what==='dig')dig(s,x,y,z)
+    else if(what==='press')return press(s,x,y,z)
+    else if(what==='tune'){const c=cell(s,x,y,z);if(c){const next=[...c];if(dir!==undefined&&dir!==null)next[1]=num(dir,0,5,c[1]);if(data!==undefined&&data!==null)next[3]=num(data,0,99,c[3]);put(s,x,y,z,next)}}
+  }
+  function thing(what,a,at){
+    if(what==='spawn'){
+      const design=typeof a==='string'?gadgets[a]||s.things.find(t=>t.id===a):a
+      if(!design)throw Error('There is no such gadget.')
+      const p=spotIn(at),big=design.size==='big'||design.size==='ride',free=housing(s).free(p)
+      if(big&&Math.hypot(free.x,free.z)<land.shell+1.2)throw Error('That is too big for the room. Choose a place outside.')
+      return spawnThing(s,design,{...free,y:floorAt(s,free.x,free.z,p.y||0)},0)
+    }
+    const t=s.things.find(t=>t.id===a);if(!t)throw Error('That gadget is gone.')
+    if(what==='drop'){for(const n of Object.keys(s.people))if(s.people[n].ride===a)halt(s,n);removeThing(s,a)}
+    else if(what==='use')return useThing(s,t,'You',null,{random:()=>Math.random()})
+    else if(what==='move'){const p=spotIn(at);Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),v:0});if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0});s.thingRev++}
+    else if(what==='keep')t.keep=!!at
+  }
+  function item(id,at){
+    const b=s.items[id];if(!b)throw Error('There is no such thing.')
+    if(at==='home'){const h=homes[id];if(!h)return;at={x:h[0],y:h[1],z:h[2]}}
+    const o=owner(s,id);if(o)for(const k of ['held','heldLeft','belt','pocket'])if(s.people[o][k]===id)s.people[o][k]=null
+    const p=spotIn(at);Object.assign(b,{x:p.x,y:(p.y||0)+.3,z:p.z,vx:0,vy:0,vz:0,hidden:false})
+  }
+  const page=id=>id==='garden'?s.boards.garden:s
+  function board(what,id,a,b){
+    const q=page(id)
+    if(what==='wipe'){q.lines=[];q.boardTitle=null;q.artists=null;s.heavy++}
+    else if(what==='ink'){
+      // The host draws as well. Points arrive as x, y pairs from 0 to 1.
+      const pts=(Array.isArray(a)?a:[]).slice(0,400).map(p=>[num(p?.[0],0,1,0),num(p?.[1],0,1,0)]),color=/^#[0-9a-f]{6}$/i.test(b?.color)?b.color:'#2b2f36',width=num(b?.width,.002,.08,.01)
+      const row=[];for(let i=1;i<pts.length;i++)row.push([...pts[i-1],...pts[i],color,width,...(b?.style&&b.style!=='marker'?[String(b.style).slice(0,10)]:[])])
+      q.lines=q.lines.concat(row).slice(-6000)
+    }else if(what==='show'){const g=[...s.album,...s.gallery].find(g=>g.id===a);if(g){q.lines=g.lines.map(l=>[...l]);q.boardTitle=null;s.heavy++}}
+  }
+  function album(what,id){
+    const g=s.album.find(g=>g.id===id)||s.gallery.find(g=>g.id===id)
+    if(what==='clear'){s.album=[];s.heavy++;return}
+    if(!g)return
+    if(what==='drop'){s.album=s.album.filter(x=>x.id!==id);s.gallery=s.gallery.filter(x=>x.id!==id)}
+    else if(what==='unhang')s.gallery=s.gallery.filter(x=>x.id!==id)
+    else if(what==='hang'&&!s.gallery.some(x=>x.id===id)){
+      const taken=new Set(s.gallery.map(x=>x.slot));let slot=[0,1,2,3,4,5].find(i=>!taken.has(i))
+      if(slot===undefined){slot=s.gallery[0].slot;s.gallery.shift()}
+      s.gallery.push({...g,slot})
+    }
+    s.heavy++
+  }
+  function sky(a={}){
+    if(weathers.includes(a.weather)){s.sky.weather=a.weather;s.sky.until=a.weather==='clear'?0:s.time+(a.stay?1e9:240)}
+    if(moods.includes(a.lights)){s.sky.lights=a.lights;s.heavy++}
+    if(Number.isFinite(a.hour))s.sky.hour=(a.hour+24)%24
+    if(Number.isFinite(a.rate))s.sky.rate=num(a.rate,0,40,1)
+    if(a.trees==='back'){s.grid.felled=[];s.heavy++}
+  }
+  function book(n,what,i,text){
+    const b=s.minds[need(n)].book,t=line(text,300)
+    if(what==='add'&&t)b.push({text:t,at:Math.round(s.time),host:true})
+    else if(what==='edit'&&b[i]&&t)b[i]={...b[i],text:t}
+    else if(what==='drop')b.splice(i,1)
+    else if(what==='clear')b.length=0
+  }
+  const set=(k,v)=>{if(!Object.hasOwn(settings,k))throw Error('Unknown setting.');s.settings[k]=settings[k](v)}
+  return {chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,stamp:(name,at)=>{const r=stamp(s,name,spotIn(at));if(typeof r==='string')throw Error(r);return r}}
+}
+export const places=Object.keys(landmarks)
+export {gadgets,machines}

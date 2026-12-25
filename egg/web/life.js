@@ -4,7 +4,7 @@
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
 import {catalog,possible,begin,finishDoing,next,peerOf,growing,others,open,around} from './agenda.js'
-import {scene,surroundings,doingText,spread,siteView,siteKinds,powerText,playText,playJob,label as itemName} from './agent.js'
+import {compile,scene,surroundings,doingText,spread,siteView,siteKinds,powerText,playText,playJob,label as itemName} from './agent.js'
 import {quick} from './orders.js'
 import {member} from './cast.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
@@ -161,7 +161,7 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
   function facts(n){
     const m=s.minds[n],peer=peerOf(s,n)
     const level=v=>v<25?'low':v<60?'okay':'high'
-    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:m.heat,hour:Math.floor(s.sky.hour)+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'),night:isNight(s),weather:s.sky.weather,lights:s.sky.lights,
+    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),hour:Math.floor(s.sky.hour)+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'),night:isNight(s),weather:s.sky.weather,lights:s.sky.lights,
       feeling:Object.fromEntries(Object.entries(m.mood).map(([k,v])=>[{create:'creative',fun:'fun',social:'social',energy:'energy'}[k],level(v)])),
       recently:m.recent.slice(-6).map(r=>catalog[r.kind].label+(r.title?' “'+r.title+'”':'')),
       peerDoing:others(s,n).slice(0,8).map(k=>k+': '+doingText(s,k)).join('; '),place:whereShort(n),
@@ -852,5 +852,7 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
   return {step,reset:resetLife,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]?.key||null,
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':'Free'},
+    // Without a model an order that was understood goes straight to the body.
+    act(n,steps){cancel(n);halt(s,n);for(const step of steps){const r=compile(s,n,step);if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))}hold[n]=s.time+1},
     caption,converse,express,hear,order,task,stop,remember,welcome,forget,suspend,listening:n=>thinking[n]?.key==='hear',later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume(n){rest[n]=hold[n]=0}}
 }

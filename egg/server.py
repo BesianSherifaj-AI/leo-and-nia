@@ -318,7 +318,8 @@ def turn(room, data):
 
 
 def speak(room, data):
-    room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 300))
+    number = lambda key: int(data.get(key) or 0) if isinstance(data.get(key), (int, float)) else 0
+    room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 300), str(data.get("name") or ""), number("rate"), number("pitch"))
     return {"ok": True}
 
 
