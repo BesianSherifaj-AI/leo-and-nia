@@ -1,6 +1,7 @@
 // An automatic camera operator for the stream. It looks for whoever is worth
 // watching, holds a shot long enough to enjoy it and never touches the simulation.
-import {solids,lots,gallerySlots} from './places.js'
+import {solids,lots,gallerySlots,plot} from './places.js'
+import {cellPoint} from './build.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=(a,b)=>a+Math.random()*(b-a)
 const RIM=5.95
@@ -21,12 +22,23 @@ const placed={
 }
 const interest={draw:5,build:5,music:5,dance:5,game:4.5,hoops:4.5,garden:3.5,talk:4.5,highfive:4,stargaze:2.5,gallery:3,write:2.5,snack:2.5,nap:1.6,lights:3,weather:3,emote:3,stretch:1.5,wander:1}
 
+// True when the whiteboard or the blocks on the rug stand between the camera and its subject.
+export function hidden(s,pos,target){
+  const d=pos.map((v,i)=>target[i]-v),l=Math.hypot(...d)||1,h=plot.size/2+.03,blocks=s.plot?s.plot.cells.slice(0,s.plot.done).map(cellPoint):[]
+  for(let at=0;at<l-.45;at+=.12){
+    const [x,y,z]=pos.map((v,i)=>v+d[i]*at/l)
+    if(z<-4.2&&z>-4.68&&Math.abs(x)<2.22&&y<2.88)return true
+    if(Math.abs(x-plot.x)<plot.half+.1&&Math.abs(z-plot.z)<plot.half+.1&&blocks.some(b=>Math.abs(b.x-x)<h&&Math.abs(b.y-y)<h&&Math.abs(b.z-z)<h))return true
+  }
+  return false
+}
 // A three-quarter view of one or two people that stays inside the room.
-function around(people,close){
+function around(s,people,close){
   const mid={x:0,z:0};for(const p of people){mid.x+=p.x/people.length;mid.z+=p.z/people.length}
   const spread=people.length>1?Math.hypot(people[0].x-people[1].x,people[0].z-people[1].z):0
   const face=people.length>1?Math.atan2(people[1].x-people[0].x,people[0].z-people[1].z)+Math.PI/2:people[0].yaw
   const want=clamp((close?2.15:3.1)+spread*.75,2,4.6)
+  const low=people.some(p=>p.seated)?.92:1.18
   let best=null
   for(const turn of [.6,-.6,.95,-.95,.3,-.3,1.5,-1.5,2.4,-2.4])for(const flip of people.length>1?[0,Math.PI]:[0]){
     const a=face+turn+flip;let x=mid.x+Math.sin(a)*want,z=mid.z-Math.cos(a)*want
@@ -35,9 +47,10 @@ function around(people,close){
     let score=-Math.abs(turn)*.55-Math.abs(reach-want)*1.4+Math.random()*.5
     if(reach<1.5)score-=4
     for(const t of Object.values(solids))if(Math.abs(x-t.x)<t.rx+.3&&Math.abs(z-t.z)<t.rz+.3)score-=2.5
-    if(!best||score>best.score)best={score,pos:[x,rnd(1.45,1.95),z]}
+    const pos=[x,rnd(1.45,1.95),z]
+    if(hidden(s,pos,[mid.x,low,mid.z]))score-=9
+    if(!best||score>best.score)best={score,pos}
   }
-  const low=people.some(p=>p.seated)?.92:1.18
   return {pos:best.pos,target:[mid.x,low,mid.z],fov:close?34:42}
 }
 
@@ -79,16 +92,17 @@ export function createDirector(){
       const q=Math.random()
       if(q<.45)return cut({pos:[clamp(p.x*.4+(p.x>0?-1.35:1.35),-2,2),1.75,-1.75],target:[p.x*.45,1.42,-4.5],fov:42},11,k)
       if(q<.7)return cut({pos:[0,1.55,-1.05],target:[0,1.42,-4.6],fov:44},10,k)
-      if(q<.85)return cut({eyes:n},7,'eyes')
+      // An empty board fills the whole picture from this close.
+      if(q<.85&&s.lines?.length>40)return cut({eyes:n},7,'eyes')
     }
     const set=placed[k],near=set&&Math.hypot(p.x-set[0].target[0],p.z-set[0].target[2])<2.6
     if(near){
       const best=set.map(v=>({v,c:blocked(s,v.pos,v.target,n)+Math.random()*.9})).sort((a,b)=>a.c-b.c)[0]
       if(best.c<2)return cut({...best.v,subject:n},rnd(8,13),k)
     }
-    if(together&&['talk','dance','highfive','game'].includes(k))return cut({...around(names.map(m=>s.people[m]),false),follow:names},rnd(8,12),k)
-    if(Math.random()<.07&&!p.asleep)return cut({eyes:n},6,'eyes')
-    cut({...around([p],Math.random()<.45),follow:[n]},rnd(7,12),k||'free')
+    if(together&&['talk','dance','highfive','game'].includes(k))return cut({...around(s,names.map(m=>s.people[m]),false),follow:names},rnd(8,12),k)
+    if(Math.random()<.07&&!p.asleep&&k!=='draw')return cut({eyes:n},6,'eyes')
+    cut({...around(s,[p],Math.random()<.45),follow:[n]},rnd(7,12),k||'free')
   }
   function watch(s){
     const newest=s.events?.at(-1)?.id||0
@@ -117,6 +131,8 @@ export function createDirector(){
     if(shot.kind==='Live'&&!shot.wide){
       shot.hidden=blocked(s,shot.pos,shot.target,shot.subject||lastSubject)>=2?(shot.hidden||0)+dt:0
       if(shot.hidden>1.1&&held>2)length=0
+      shot.behind=shot.follow&&hidden(s,shot.pos,shot.aim?[shot.aim[0],shot.target[1],shot.aim[1]]:shot.target)?(shot.behind||0)+dt:0
+      if(shot.behind>.4&&held>1.5)length=0
     }
     const t=clock-since,pos=[...shot.pos],target=[...shot.target]
     if(shot.follow){

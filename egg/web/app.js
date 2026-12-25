@@ -107,7 +107,7 @@ function person(n){
 function residents(){
   for(const n of Object.keys(room.h.minds||{})){
     const p=people[n]??=person(n),m=room.h.minds[n],pub=room.s.minds[n],d=pub.doing
-    text(p.now,(pub.host?'Listening to you: '+room.h.statuses[n].toLowerCase():pub.label)+(d?.title?', '+d.title:'')+(d?.ask?' for '+d.ask:''))
+    text(p.now,(pub.host?'Listening to you: '+room.h.statuses[n].toLowerCase():pub.label)+(d?.title?', '+d.title:'')+(d?.ask?' for '+d.ask:'')+(d?.thought?'. Thinks: '+d.thought:''))
     for(const k in p.bar)p.bar[k].style.width=m.mood[k]+'%'
     if(!editing(p.persona))p.persona.value=m.persona||''
     if(!editing(p.guidance))p.guidance.value=m.guidance||''
@@ -164,7 +164,7 @@ async function poll(){
   meter('ram',m.ram,m.ramLimit)
   if(!editing($('model'))&&!$('model').disabled){
     const now=status.ready?status.model+':'+status.device:'none'
-    $('model').replaceChildren(new Option('Autopilot (no model)','none'),new Option('Best that fits','auto'),...status.options.map(o=>Object.assign(new Option(o.label+(o.ok||o.id===now?'':', needs '+o.need+' GB'),o.id),{disabled:!o.ok&&o.id!==now})))
+    $('model').replaceChildren(new Option('Scripted demo (no AI)','none'),new Option('Best that fits','auto'),...status.options.map(o=>Object.assign(new Option(o.label+(o.ok||o.id===now?'':', needs '+o.need+' GB'),o.id),{disabled:!o.ok&&o.id!==now})))
     $('model').value=now
   }
   $('model').title=status.detail

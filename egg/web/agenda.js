@@ -3,7 +3,8 @@
 // Nothing here teleports an object or marks work as done without the engine.
 import {owner} from './engine.js'
 import {plot,stations} from './places.js'
-import {winner,inPlot,near,record} from './activities.js'
+import {winner,inPlot,near,record,isNight} from './activities.js'
+import {limits} from './own.js'
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const catalog={
@@ -25,7 +26,9 @@ export const catalog={
   weather:{label:'Calling the weather',icon:'☂',need:'fun'},
   stretch:{label:'Stretching',icon:'↕',need:'energy',light:true},
   emote:{label:'Being themselves',icon:'☺',need:'fun',light:true},
-  wander:{label:'Looking around',icon:'◌',need:'energy',light:true}
+  wander:{label:'Looking around',icon:'◌',need:'energy',light:true},
+  rest:{label:'Doing nothing',icon:'–',need:'energy',light:true},
+  watch:{label:'Watching',icon:'◉',need:'social',light:true}
 }
 export const peerOf=(s,n)=>Object.keys(s.minds).find(k=>k!==n)
 const doing=(s,n)=>s.minds[n]?.doing
@@ -47,18 +50,20 @@ export function possible(s,n){
   if(s.gallery.length)out.push('gallery')
   if(s.minds[n].mood.energy<45&&!s.people[peer]?.asleep)out.push('nap')
   if(['apple','orange'].some(id=>!s.items[id].hidden&&(!owner(s,id)||owner(s,id)===n)))out.push('snack')
-  out.push('write','lights','stretch','wander')
-  return out.filter(k=>!(catalog[k].light||['lights','weather','highfive'].includes(k))||!last.includes(k))
+  out.push('write','lights','stretch','wander','rest')
+  if(q&&!q.away&&!q.asleep&&other&&!['watch','rest','highfive','talk'].includes(other.kind))out.push('watch')
+  // Doing nothing is always allowed, also twice in a row.
+  return out.filter(k=>k==='rest'||!(catalog[k].light||['lights','weather','highfive'].includes(k))||!last.includes(k))
 }
 export function begin(s,n,goal){
   const m=s.minds[n],{kind}=goal
   if(!catalog[kind])throw Error('Unknown activity')
-  m.doing={kind,idea:String(goal.idea||'').slice(0,120),ask:goal.ask||null,request:goal.request||null,at:s.time,fails:0,step:0,...(goal.data||{})}
+  m.doing={kind,idea:String(goal.idea||'').slice(0,120),ask:goal.ask||null,request:goal.request||null,at:s.time,fails:0,step:0,...(goal.mine?{mine:true,turn:0,looks:0}:{}),...(goal.data||{})}
   if(catalog[kind].duo&&!goal.guest){
     const peer=peerOf(s,n),o=doing(s,peer)
     if(!o||catalog[o.kind].light){
       // The body stops at its next idle moment. No grip or position changes here.
-      s.minds[peer].doing={kind,idea:m.doing.idea,ask:goal.ask||null,at:s.time,fails:0,step:0,guest:true,with:n}
+      s.minds[peer].doing={kind,idea:m.doing.idea,ask:goal.ask||null,at:s.time,fails:0,step:0,guest:true,with:n,...(goal.mine?{mine:true,turn:0,looks:0}:{})}
     }else return m.doing=null
     m.doing.with=peer
   }
@@ -103,21 +108,27 @@ function made(s,n,a,op){
 }
 const idleBeat=['think','stretch']
 
+// A free, clean board and a pen in the hand come before any drawing.
+function prepare(s,n,a){
+  const p=s.people[n],peer=peerOf(s,n)
+  if(!a.owned){
+    if(doing(s,peer)?.kind==='draw'&&doing(s,peer).owned)return {fail:'The board is in use'}
+    a.owned=true
+  }
+  if(!a.clean){
+    if(!s.lines.length)a.clean=true
+    else if(s.boardTitle)return act([...(atBoard(p)?[]:[{op:'approach',target:'board'}]),{op:'hang'}])
+    else{
+      const h=hold(s,n,'eraser',a)
+      return h==='wait'?wait(1.5):act(h||[{op:'approach',target:'board'},{op:'wipe',target:'board'}])
+    }
+  }
+}
+
 const policies={
   draw(s,n,a){
-    const p=s.people[n],peer=peerOf(s,n)
-    if(!a.owned){
-      if(doing(s,peer)?.kind==='draw'&&doing(s,peer).owned)return {fail:'The board is in use'}
-      a.owned=true
-    }
-    if(!a.clean){
-      if(!s.lines.length)a.clean=true
-      else if(s.boardTitle)return act([...(atBoard(p)?[]:[{op:'approach',target:'board'}]),{op:'hang'}])
-      else{
-        const h=hold(s,n,'eraser',a)
-        return h==='wait'?wait(1.5):act(h||[{op:'approach',target:'board'},{op:'wipe',target:'board'}])
-      }
-    }
+    const p=s.people[n],first=prepare(s,n,a)
+    if(first)return first
     if(!a.finished){
       const h=hold(s,n,'pen',a)
       if(h)return h==='wait'?wait(1.5):act(h)
@@ -274,11 +285,13 @@ const policies={
     const p=s.people[n]
     if(made(s,n,a,'eat'))return done
     if(['apple','orange'].includes(p.held))return act([{op:'eat'}])
-    const id=['apple','orange'].find(k=>!s.items[k].hidden&&!owner(s,k))
+    const id=['apple','orange'].sort((x,y)=>(y===a.pick)-(x===a.pick)).find(k=>!s.items[k].hidden&&!owner(s,k))
     if(!id)return done
     const h=hold(s,n,id,a)
     return h==='wait'?wait(1):act(h||[{op:'eat'}])
   },
+  rest(s,n,a){return a.step++?done:wait(9)},
+  watch(){return done},
   nap(s,n,a){
     const p=s.people[n]
     if(a.step)return down(p)?act([{op:'stand'},{op:'emote',target:'stretch'}]):done
@@ -297,6 +310,193 @@ const policies={
     return act([...(down(s.people[n])?[{op:'stand'}]:[]),{op:'station',target:a.pick||spots[Math.floor(s.time)%spots.length]},{op:'emote',target:idleBeat[Math.floor(s.time)%2]}])
   }
 }
+// The same activities when a mind is awake. Every step waits for a decision: which
+// stroke, which block, which notes. Nothing is taken from the library, and each of
+// them can end the activity whenever they like.
+const stand=p=>down(p)?[{op:'stand'}]:[]
+// Go somewhere, do one thing there, and really look before deciding what to say.
+function visit(s,n,a,moves,where){
+  if(!a.step++)return act(moves)
+  if(!a.looks){a.where=where();return {need:'look'}}
+  return done
+}
+const title=d=>d?.title?' “'+d.title+'”':d?.idea&&!d.secret?' “'+d.idea+'”':''
+const outside=s=>'Outside it is '+(isNight(s)?'night':'day')+', the weather is '+s.sky.weather+(s.world.length?', and in the valley stand '+s.world.slice(-6).map(w=>w.name).join(', '):', and the valley is empty')+'.'
+const own={
+  draw(s,n,a){
+    const p=s.people[n],first=prepare(s,n,a)
+    if(first)return first
+    if(!a.finished){
+      const h=hold(s,n,'pen',a)
+      if(h)return h==='wait'?wait(1.5):act(h)
+      if(!atBoard(p))return act([{op:'approach',target:'board'}])
+      a.ops??=[]
+      const index=made(s,n,a,'draw')
+      if(index<a.ops.length)return act(a.ops.slice(index,index+5))
+      if(!a.then&&a.turn<limits.draw)return {need:'stroke'}
+      a.finished=true
+      if(a.then==='give up'||!a.ops.length){
+        // What is on the board stays there until somebody needs the space.
+        a.title='';record(s,n,'draw','left a drawing unfinished');return wait(.2)
+      }
+      a.title=a.secret?'Untitled':a.name||a.idea||'Untitled'
+      s.boardTitle={title:a.title,by:n,ask:a.ask||null}
+      record(s,n,'draw','finished drawing “'+a.title+'”',{ask:a.ask||null})
+      return act([{op:'walk',amount:-.6}])
+    }
+    if(s.boardTitle)return act([{op:'approach',target:'board'},{op:'hang'}])
+    if(p.held)return act(emptyHand(p,a))
+    return done
+  },
+  build(s,n,a){
+    const p=s.people[n],q=s.plot,peer=peerOf(s,n),mate=doing(s,peer)
+    if(p.held)return act(emptyHand(p,a))
+    if(down(p))return act([{op:'stand'}])
+    if(q){
+      if(!a.on){
+        a.on=q.at;a.join=q.by!==n
+        if(a.cells&&!a.join){Object.assign(q,{log:a.log,turn:a.turn,then:a.then,lastBy:n,idea:a.idea});delete a.cells}
+      }
+      if(q.at!==a.on)return done
+      a.title=q.name
+      if(!q.open)a.progress=q.done/q.cells.length
+      if(q.done<q.cells.length)return act([{op:'lay'},{op:'lay'}])
+      if(q.open&&!q.then&&(q.turn||0)<limits.build){
+        // Two builders take turns with ideas. Nobody waits forever for the other.
+        const both=mate?.kind==='build'&&mate.on===q.at
+        q.restAt??=s.time
+        if(both&&q.asking&&q.asking!==n&&s.time-q.askedAt<90)return wait(.5)
+        if(both&&q.lastBy===n&&q.asking!==n&&s.time-q.restAt<12)return wait(.5)
+        return {need:'blocks'}
+      }
+      // An unfinished building stays on the rug. Either of them can go on later.
+      if(q.then==='give up'){a.left=true;delete q.then;return done}
+      if(q.by===n||doing(s,q.by)?.kind!=='build')return act([{op:'ship'}])
+      return wait(.6)
+    }
+    if(a.on)return a.cheered?done:(a.cheered=true,{say:a.join?null:'built'})
+    if(mate?.kind==='build'&&!a.cells&&(mate.cells||mate.at<a.at||mate.at===a.at&&n!=='Leo'))return wait(.8)
+    if(dist(p,plot)>2.6)return act([{op:'approach',target:'rug'}])
+    if(!a.cells?.length)return a.then==='give up'?done:{need:'blocks'}
+    for(const [who,b] of Object.entries(s.people))if(who!==n&&!b.away&&inPlot(b,.25))return wait(1.2)
+    return act([{op:'blueprint',text:a.name||(a.secret?'':a.idea)||'Something new',ask:a.ask,cells:a.cells,open:true}])
+  },
+  music(s,n,a){
+    const p=s.people[n]
+    if(p.held||down(p))return act(emptyHand(p,a))
+    if(a.next){
+      if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
+      const notes=a.next;a.next=null
+      // A pianist thinks about the next phrase while the hands still play this one.
+      return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}
+    }
+    if(a.then||a.turn>=limits.music)return done
+    if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
+    return {need:'phrase'}
+  },
+  dance(s,n,a){
+    const p=s.people[n]
+    if(p.held||down(p))return act(emptyHand(p,a))
+    if(a.next){
+      const moves=a.next;a.next=null
+      return {act:[...(near(p,'stage',1.6)?[]:[{op:'station',target:'stage'}]),{op:'dance',moves}],ahead:a.then||a.turn>=limits.dance?null:'moves'}
+    }
+    if(a.then||a.turn>=limits.dance)return done
+    if(!near(p,'stage',1.6))return act([{op:'station',target:'stage'}])
+    return {need:'moves'}
+  },
+  hoops(s,n,a){
+    const p=s.people[n],count=made(s,n,a,'shoot'),stats=s.hoops[n]
+    a.madeAt??=stats.made;a.score=stats.made-a.madeAt
+    if(count>(a.told||0)){
+      a.told=count
+      const result=s.minds[n].result?.result||'',t=a.thrown
+      // What they learned stays with them for the next time.
+      if(t)stats.log=[...(stats.log||[]),'- power '+t.power+', arc '+t.arc+', aim '+t.aim+': '+result.replace(/ \d+ of \d+$/,'')].slice(-8)
+      if(/Scored/.test(result))return {say:'scored'}
+    }
+    if(!a.next&&(a.then||a.turn>=limits.hoops))return done
+    const h=hold(s,n,'ball',a)
+    if(h)return h==='wait'?wait(1.2):act(h)
+    if(!near(p,'hoop',.12))return act([{op:'station',target:'hoop'}])
+    if(!a.next)return {need:'shot'}
+    a.thrown=a.next;a.next=null
+    return act([{op:'shoot',throw:a.thrown}])
+  },
+  garden(s,n,a){
+    const p=s.people[n]
+    if(a.seed&&!a.planted)return policies.garden(s,n,a)
+    if(p.held||down(p))return act(emptyHand(p,a))
+    if(!near(p,'garden',.9))return act([{op:'station',target:'garden'}])
+    if(a.next){const step=a.next;a.next=null;return act([step])}
+    if(a.then||a.turn>=limits.garden)return done
+    a.where='You are at the garden. It has four beds.'
+    a.options=[]
+    s.garden.forEach((b,i)=>{
+      const bed=' bed '+(i+1),name=b&&b.seed+(b.grown>=1?', ripe':b.water<.4?', thirsty':', growing')
+      if(!b)for(const seed of ['sunflower','tulip','tomato','pumpkin','lavender','strawberry'])a.options.push({label:'plant '+seed+' in'+bed,act:{op:'plant',target:seed,amount:i+1}})
+      else if(b.grown>=1)a.options.push({label:'harvest'+bed+' ('+name+')',act:{op:'harvest',amount:i+1}})
+      else a.options.push({label:'water'+bed+' ('+name+')',act:{op:'water',amount:i+1}})
+    })
+    return {need:'step'}
+  },
+  talk(s,n,a){
+    const p=s.people[n],host=a.guest?doing(s,a.with):a
+    if(!host||host.kind!=='talk')return done
+    // They talk until one of them has had enough.
+    if(host.then||host.turn>=limits.talk)return s.time-(host.spoke||0)<2.5?wait(.5):down(p)?act([{op:'stand'}]):done
+    if(host.sit){
+      if(p.held&&!down(p))return act(emptyHand(p,a))
+      if(!down(p)&&a.fails<2)return act([{op:'sit',target:'bench'}])
+    }else{
+      if(down(p))return act([{op:'stand'}])
+      if(!a.guest&&!a.met){a.met=true;return act([{op:'approach',target:a.with}])}
+      if(a.guest&&!a.faced){if(!host.met||s.people[a.with].action)return wait(.4);a.faced=true;return act([{op:'look',target:a.with}])}
+    }
+    host.lines??=[]
+    const turn=host.last?(host.last===n?a.with:n):a.guest?a.with:n
+    if(turn!==n||s.time-(host.spoke||0)<(host.pause||0))return wait(.35)
+    return {need:'line'}
+  },
+  rest(s,n,a){
+    const p=s.people[n]
+    if(a.sit&&!down(p)&&a.fails<2)return act(p.held?emptyHand(p,a):[{op:'sit',target:'bench'}])
+    a.since??=s.time
+    if(a.stay===false||s.time-a.since>300)return down(p)?act([{op:'stand'}]):done
+    if(s.time-(a.lookedAt??a.since)<(a.looks?20:12))return wait(1)
+    a.where='You are '+(down(p)?'sitting on the bench':'just standing there')+' and doing nothing, since '+Math.round(s.time-a.since)+' seconds.'
+    return {need:'look'}
+  },
+  watch(s,n,a){
+    const p=s.people[n],peer=peerOf(s,n),q=s.people[peer],other=doing(s,peer)
+    if(!other||q.away||a.stay===false||a.looks>=5||a.fails>2)return done
+    if(down(p))return act([{op:'stand'}])
+    if(dist(p,q)>3.6)return act([{op:'approach',target:peer}])
+    if(a.lookedAt&&s.time-a.lookedAt<12)return wait(1)
+    if(s.time-(a.faced||-99)>6){a.faced=s.time;return act([{op:'look',target:peer}])}
+    a.where='You are watching '+peer+'. What '+peer+' does right now: '+catalog[other.kind].label.toLowerCase()+title(other)+'.'
+    return {need:'look'}
+  },
+  gallery(s,n,a){
+    const piece=s.gallery.find(g=>g.title===a.piece)||s.gallery.at(-1)
+    if(!piece)return done
+    a.title=piece.title
+    return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:'gallery',amount:piece.slot%2?2:1}],()=>'You stand in front of the drawing “'+piece.title+'” that '+(piece.by===n?'you made yourself':piece.by+' made')+'.')
+  },
+  stargaze(s,n,a){
+    const p=s.people[n]
+    if(p.held)return act(emptyHand(p,a))
+    return visit(s,n,a,[...stand(p),{op:'station',target:'telescope'},{op:'stargaze',amount:9}],()=>'You just looked through the telescope. '+outside(s))
+  },
+  wander(s,n,a){
+    return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:a.pick||'stage'}],()=>'You walked over to the '+({stage:'middle of the room',telescope:'big window with the telescope'}[a.pick]||a.pick||'middle of the room')+' and look around. '+outside(s))
+  }
+}
+// A wish without details. They decide the details.
+const settle=(s,n,a,label,options)=>{a.where=label;a.options=options.map(k=>({label:k,pick:k}));return {need:'step'}}
+for(const [kind,label,options] of [['lights','You are at the lamp. Choose a light.',['day','cozy','party','ocean','sunset','stars']],['weather','You can call for weather.',['clear','rain','snow','fireflies','aurora']]])
+  own[kind]=(s,n,a)=>a.open?settle(s,n,a,label,options):policies[kind](s,n,a)
+
 export function next(s,n){
   const m=s.minds[n],a=m.doing
   if(a.sent!==undefined&&m.results!==a.sent){
@@ -307,8 +507,9 @@ export function next(s,n){
     if(a.fails>5)return {fail:a.why}
     if(m.result&&!m.result.ok)return {wait:.8}
   }
-  if(s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
-  const result=policies[a.kind](s,n,a)
+  if(a.with&&doing(s,a.with)?.with!==n)return {fail:'The other one left'}
+  if(s.time-a.at>(a.mine?1500:a.kind==='build'?900:420))return {fail:'It took too long'}
+  const result=(a.mine&&own[a.kind]||policies[a.kind])(s,n,a)
   if(result.act?.length)a.sent=m.results||0
   return result
 }

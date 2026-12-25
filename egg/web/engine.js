@@ -347,7 +347,7 @@ export function enqueue(s,name,actions){
     // Only the explicit wipe operation can clear the entire board.
     batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:fixtures),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
-      color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4'})
+      color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.003,.03)}:{})})
   }
   p.queue.push(...batch)
 }
@@ -679,7 +679,7 @@ function completeGrip(p,a,end,why,point='hand'){
 }
 function paintStroke(s,a,u,v){
   const from=a.prev||[u,v]
-  if(a.op!=='wipe')s.lines.push([...from,u,v,a.op==='erase'?'#ffffff':a.color,a.op==='erase'?.058:a.op==='spray'?.035:.006])
+  if(a.op!=='wipe')s.lines.push([...from,u,v,a.op==='erase'?'#ffffff':a.color,a.op==='erase'?.058:a.op==='spray'?.035:a.width||.006])
   a.prev=[u,v]
 }
 
@@ -1099,7 +1099,7 @@ function act(s,n,p,dt){
   }
   if(a.prev){
     // Keep the tip in contact along the actual path, including between distant waypoints.
-    const from=p.hand, next=mix(from,mark,dt*1.15/Math.max(.001,gap(from,mark)))
+    const from=p.hand, next=mix(from,mark,dt*(1.15+(a.width||0)*28)/Math.max(.001,gap(from,mark)))
     const x=next.x-.2
     if(!move(s,n,x-p.x,0))return fail(p.touch)
     p.hand=next;p.crouch=clamp(1.05-next.y,0,.66);p.pitch=Math.atan2(next.y-(1.6-p.crouch),.86)
@@ -1240,7 +1240,7 @@ function physics(s,dt){
   for(const dot of s.paint)if(dot.item){const t=s.items[dot.item];Object.assign(dot,pos(t.x,t.y+h[dot.item]+.01,t.z))}
 }
 // Everything an activity may use. It cannot bypass collision or invent a grip.
-const kit={rest,mix,local,steer,blocked,owner,ungrip,noise,surface:surfaceForItem,
+const kit={rest,mix,local,steer,move,blocked,owner,ungrip,noise,surface:surfaceForItem,
   random(s){s.rng=(Math.imul(s.rng||20261,1664525)+1013904223)>>>0;return s.rng/4294967296}}
 export function tick(s,seconds){
   let left=clamp(seconds,0,1)

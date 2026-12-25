@@ -1,7 +1,7 @@
 """Leo & Nia: the Egg. A private local server for one shared simulation.
 
     python egg/server.py                  start the show and open the studio
-    python egg/server.py --model none     run on Autopilot without a language model
+    python egg/server.py --model none     run the scripted demo without a language model
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -99,8 +99,13 @@ class Room(ThreadingHTTPServer):
         inference.stop()
         self.server_close()
 
+    def mind(self, guard=None):
+        """The scripted demo runs only when the host picks it, or when there is no model on this PC."""
+        now = inference.status(guard)
+        return {**now, "demo": not now["ready"] and (self.auto_model == "none" or not now["installed"])}
+
     def status(self):
-        return {**inference.status(self.guard), "memory": {k: v for k, v in self.guard.state.items()},
+        return {**self.mind(self.guard), "memory": {k: v for k, v in self.guard.state.items()},
                 "audience": self.audience.status(), "windows": self.runtime.counts(), "liveUrl": self.live_url,
                 "voices": self.voice.names, "voiceError": self.voice.error}
 
@@ -114,9 +119,9 @@ class Room(ThreadingHTTPServer):
             self.guard.sample()
             inference.start("auto", self.guard)
         elif state["freeRam"] < 1.2 or state["ram"] > self.guard.ram:
-            print("System memory is almost full. Continuing on Autopilot.", flush=True)
+            print("System memory is almost full. The model is unloaded and the residents rest.", flush=True)
             inference.stop()
-        self.runtime.push("model", inference.status())
+        self.runtime.push("model", self.mind())
 
     def relief(self, state):
         """Return to a better model after ten calm minutes, if the user left it on automatic."""
@@ -126,14 +131,14 @@ class Room(ThreadingHTTPServer):
         best = next((r["id"] for r in rows if r["ok"]), None)
         if best and best != f"{now['model']}:{now['device']}":
             inference.start("auto", self.guard)
-            self.runtime.push("model", inference.status())
+            self.runtime.push("model", self.mind())
 
     def start_model(self, want):
         self.auto_model = want
         try:
             inference.start(want, self.guard)
         finally:
-            self.runtime.push("model", inference.status())
+            self.runtime.push("model", self.mind())
         return self.status()
 
     def load(self):
@@ -318,7 +323,7 @@ def try_message(room, data):
 API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "turn": turn, "speak": speak, "quit": quit_room,
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
 HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(str(d.get("model") or "auto")),
-            "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", inference.status()), room.status())[-1],
+            "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "chat": connect_chat, "try": try_message}
 
 

@@ -22,12 +22,12 @@ _models = _studio / "models"
 _loopback = "127.0.0.1"
 # VRAM needed in GiB with two decision slots and the vision projector loaded.
 TIERS = {
-    "9B": {"label": "Qwen3.5 9B", "vram": 10.2, "ram": 9.0, "designs": True,
+    "9B": {"label": "Qwen3.5 9B", "vram": 10.2, "ram": 9.0,
            "weights": ["unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf", "**/Qwen3.5-9B-Q4_K_M.gguf"],
            "vision": ["unsloth/Qwen3.5-9B-GGUF/mmproj*.gguf", "lmstudio-community/Qwen3.5-9B-GGUF/mmproj*.gguf", "**/*Qwen3.5-9B*/mmproj*.gguf"]},
-    "4B": {"label": "Qwen3.5 4B", "vram": 6.4, "ram": 6.0, "designs": True,
+    "4B": {"label": "Qwen3.5 4B", "vram": 6.4, "ram": 6.0,
            "weights": ["**/Qwen3.5-4B-Q4_K_M.gguf"], "vision": ["**/*Qwen3.5-4B*/mmproj*.gguf"]},
-    "2B": {"label": "Qwen3.5 2B", "vram": 4.2, "ram": 4.0, "designs": False,
+    "2B": {"label": "Qwen3.5 2B", "vram": 4.2, "ram": 4.0,
            "weights": ["lmstudio-community/Qwen3.5-2B-GGUF/Qwen3.5-2B-Q4_K_M.gguf", "**/Qwen3.5-2B-Q4_K_M.gguf"],
            "vision": ["lmstudio-community/Qwen3.5-2B-GGUF/mmproj*.gguf", "**/*Qwen3.5-2B*/mmproj*.gguf"]},
 }
@@ -188,9 +188,9 @@ def status(guard=None):
     ready = server is not None and server.process.poll() is None
     detail = _detail if ready or server is None else "The model stopped. Load it again."
     return {"ready": ready, "model": server.model if ready else "", "device": server.device if ready else "",
-            "label": TIERS[server.model]["label"] if ready else "Autopilot", "vision": ready, "detail": detail,
-            # Small models talk well but draw and compose poorly. The library helps them out.
-            "designs": ready and TIERS[server.model]["designs"],
+            "label": TIERS[server.model]["label"] if ready else "No model", "vision": ready, "detail": detail,
+            # Pictures take too long on the processor. There they remember their strokes instead.
+            "sees": ready and server.device == "GPU", "installed": bool(_files),
             "options": choices(guard) if guard else [], "pace": round(_stats["last"], 1), "turns": _stats["turns"]}
 
 
@@ -201,8 +201,8 @@ def start(want, guard):
         rows = choices(guard)
         plan = [r for r in rows if r["ok"]] if want == "auto" else [r for r in rows if r["id"] == want]
         if not plan:
-            _detail = ("No tier fits the memory budget right now. Autopilot is running." if rows
-                       else "No Qwen3.5 model was found in LM Studio’s models folder. Autopilot is running.")
+            _detail = ("No model fits the memory budget right now. They rest until there is room." if rows
+                       else "No Qwen3.5 model was found in LM Studio’s models folder. The scripted demo is running.")
             if want != "auto":
                 raise ValueError(_detail)
             return status(guard)

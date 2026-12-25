@@ -1,7 +1,6 @@
-// Original tunes only. A small composer keeps every performance new and free of
+// For the scripted demo only. A small composer keeps every performance new and free of
 // third-party recordings. Notes are [seconds, midi, seconds, velocity].
 const major=[0,2,4,5,7,9,11],minor=[0,2,3,5,7,8,10],penta=[0,2,4,7,9]
-const names={C:0,D:2,E:4,F:5,G:7,A:9,B:11}
 const styles={
   calm:{bpm:74,scale:major,roots:[[0,4,5,3],[0,5,3,4],[3,4,2,5]],rest:.22,words:['Slow Window','Warm Floorboards','Late Light','Tea for Two']},
   happy:{bpm:116,scale:major,roots:[[0,3,4,0],[0,4,5,3],[0,5,1,4]],rest:.12,words:['Skipping Stones','Good Morning, Egg','Bright Side Up','Two Left Feet']},
@@ -46,36 +45,3 @@ export function compose(style,random=Math.random){
   return {title:pick(t.words),notes:finish(out)}
 }
 const finish=list=>list.map(([t,p,d,v])=>[+t.toFixed(3),clamp(p,33,96),+clamp(d,.08,6).toFixed(3),+v.toFixed(2)]).sort((a,b)=>a[0]-b[0]).slice(0,420)
-const midi=text=>{
-  const m=/^([A-Ga-g])([#b♭♯]?)(-?\d)$/.exec(String(text).trim())
-  if(!m)return null
-  return names[m[1].toUpperCase()]+(m[2]==='#'||m[2]==='♯'?1:m[2]?-1:0)+12*(Number(m[3])+1)
-}
-// A model writes note names with beats and one chord per bar. Invalid notes are
-// dropped, and fewer than eight usable ones means the tune is not accepted.
-export function arrange(score){
-  const beat=60/clamp(Number(score.bpm)||100,56,168),out=[]
-  let at=0
-  for(const item of (score.melody||[]).slice(0,96)){
-    const [name,length]=String(item).trim().split(/[\s:]+/),len=clamp(Number(length)||1,.25,4),p=midi(name)
-    if(p!==null)out.push([at*beat,clamp(p,55,91),len*beat*.93,.78])
-    else if(!/^(r|rest|-)$/i.test(name))continue
-    at+=len
-    if(at*beat>26)break
-  }
-  if(out.length<8)throw Error('The melody was too short.')
-  // A stuck model repeats one key. That is not a tune.
-  const count={};for(const n of out)count[n[1]]=(count[n[1]]||0)+1
-  if(Object.keys(count).length<4||Math.max(...Object.values(count))>out.length*.55)throw Error('The melody kept repeating one note.')
-  const bars=Math.ceil(at/4),chords=(score.chords||[]).map(text=>{
-    const m=/^([A-G])([#b]?)(m(?!aj)|min)?/.exec(String(text).trim())
-    if(!m)return null
-    const root=48+(names[m[1]]+(m[2]==='#'?1:m[2]?-1:0)+12)%12
-    return [root,root+(m[3]?3:4),root+7]
-  }).filter(Boolean)
-  if(chords.length)for(let b=0;b<bars;b++){
-    const c=chords[b%chords.length]
-    ;[0,2,1,2].forEach((v,i)=>out.push([(b*4+i)*beat,c[v],beat*.95,v?.32:.46]))
-  }
-  return finish(out)
-}

@@ -7,11 +7,11 @@ import {createLife,activityRequest,goalFor} from './life.js'
 import {goalOf,visualQuestion} from './goals.js'
 import {reflex} from './reflex.js'
 import {catalog,possible} from './agenda.js'
-import {line} from './library.js'
+import {picture} from './own.js'
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
-const bulky=new Set(['cells','notes','points','strokes','path','script'])
+const bulky=new Set(['cells','notes','points','strokes','path','script','ops','log','next','options','moves','now','arms'])
 const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.has(k)))
 
 window.boot=async function(key,url){
@@ -38,7 +38,10 @@ window.boot=async function(key,url){
   const socket=new WebSocket(url)
   const post=(audience,data)=>{if(watch&&socket.readyState===1)socket.send(audience+JSON.stringify(data,compact))}
   const c=controller(s,api,(n,assist)=>scene.capture(s,n,assist),touch,(n,text)=>life.caption(n,text))
-  const life=createLife(s,{ready:()=>c.model.ready&&!c.paused,designs:()=>c.model.ready&&c.model.designs&&!c.paused,changed:touch,
+  const paper=document.createElement('canvas')
+  // On the graphics card they look at their own work. On the processor they remember it.
+  const life=createLife(s,{ready:()=>c.model.ready&&!c.paused,demo:()=>!c.model.ready&&!!c.model.demo,changed:touch,
+    picture:()=>c.model.sees?picture(paper,s.lines):null,eyes:n=>c.model.sees?scene.capture(s,n):null,
     engaged:c.engaged,
     brain:(kind,context)=>api('life',{kind,context}),
     speak:row=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;api('speak',{id:row.key,who:row.who,text:row.text}).catch(()=>{})}}})
@@ -67,7 +70,7 @@ window.boot=async function(key,url){
     const minds=Object.fromEntries(residents.map(n=>{
       const m=s.minds[n],a=m.doing,k=a&&catalog[a.kind]
       return [n,{mood:m.mood,label:life.label(n),icon:k?.icon||'·',thinking:life.thinking(n)||(c.busy(n)?'look':null),host:c.engaged(n),
-        doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.source||a.by,progress:a.progress??null,at:a.at}:null,
+        doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s
@@ -76,7 +79,7 @@ window.boot=async function(key,url){
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
       show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?s.history.length+s.world.length:s.settings.goal.now},voice:s.settings.voice!==false},
-      engine:{ready:c.model.ready,label:c.model.ready?c.model.label+' · '+c.model.device:'Autopilot'},paused:c.paused}
+      engine:{ready:c.model.ready,label:c.model.ready?c.model.label+' · '+c.model.device:c.model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused:c.paused}
   }
   function hostView(){
     return {session:s.session,serial:s.serial,skills:s.skills,drafts:s.drafts,settings:s.settings,minds:Object.fromEntries(residents.map(n=>[n,{...s.minds[n],doing:outline(s.minds[n].doing)}])),requests:s.requests,
@@ -98,9 +101,9 @@ window.boot=async function(key,url){
       if(full||paint!==prevPaint){snap.paint=s.paint;prevPaint=paint}
       Object.assign(snap,publicLife())
     }
-    const plot=s.plot?s.plot.at+'/'+s.plot.name:'',progress=plot+(s.plot?.done??'')
+    const plot=s.plot?s.plot.at+'/'+s.plot.name+'/'+s.plot.cells.length+'/':'',progress=plot+(s.plot?.done??'')
     if(full||progress!==prevPlot){
-      snap.plot=s.plot&&(full||!prevPlot.startsWith(plot)||!prevPlot?s.plot:{...s.plot,cells:undefined,total:s.plot.cells.length})
+      snap.plot=s.plot&&(full||!prevPlot.startsWith(plot)||!prevPlot?{...s.plot,log:undefined}:{...s.plot,log:undefined,cells:undefined,total:s.plot.cells.length})
       prevPlot=progress
     }
     const tune=s.tune?s.tune.id+'/'+!!s.tune.over:''
@@ -129,7 +132,7 @@ window.boot=async function(key,url){
   function chat(channel,text){
     const who=channel==='Room'?named(text):[channel]
     const targets=who.length?who:[quiet()]
-    const canned=(n,kind)=>{const t=line(kind,n);channel==='Room'?life.tell(n,t):say(s,n,channel,t)}
+    const canned=(n,kind)=>life.express(n,kind,{},null,channel)
     if(/^\W*(?:(?:leo|nia|both|everyone|please|hey)\W+)*(?:stop|wait|freeze|pause|halt|hold on)\b/i.test(text)){
       s.chat.push(hostLine(channel,text))
       for(const n of who.length?who:residents){c.stop(n);life.cancel(n);life.later(n,45);canned(n,'paused')}

@@ -1,5 +1,5 @@
-// Original built-in designs. They keep the show going without a language model
-// and act as a safety net when a generated design cannot be used.
+// Original built-in designs and lines for the scripted demo, which runs without a
+// language model. Residents with a mind never use anything from this file.
 const part=(color,d,mode='single',fill=false)=>({color,d,mode,...(fill?{fill:true}:{})})
 const ink='#24323d',red='#d84b3c',orange='#ee8a34',yellow='#f0b62e',green='#3f9a5b',teal='#1f8a86',blue='#2f74c9',navy='#2b3f73',purple='#7e58b5',pink='#e57fa6',brown='#8a5a35'
 
@@ -57,7 +57,6 @@ const wordsOf=text=>String(text||'').toLowerCase().match(/[a-z]+/g)||[]
 const nameOf=item=>item.title||item.name
 const filler=new Set('the and for with some something any one our your his her its this that please draw drawing picture sketch paint build building make play song songs tune music piano melody piece nice cute big little small tiny great good cool pretty beautiful funny lovely new really very'.split(' '))
 const holds=(item,w)=>w.length>2&&wordsOf(item.tags+' '+nameOf(item)).some(t=>t===w||t+'s'===w)
-export const score=(item,text)=>wordsOf(text).filter(w=>holds(item,w)&&!filler.has(w)).length
 // The parts of an idea that a built-in piece does not cover.
 export const beyond=(item,text)=>wordsOf(text).filter(w=>w.length>2&&!filler.has(w)&&!(item&&holds(item,w)))
 export function find(list,text,avoid=[]){
@@ -72,7 +71,7 @@ export function find(list,text,avoid=[]){
   return best
 }
 
-// Spoken lines used by Autopilot and whenever a generated line is unavailable.
+// Spoken lines of the scripted demo. With a model they find their own words.
 const voice={
   draw:{Leo:['I’ll try drawing. Lower your expectations a little.','Board’s free. I have an idea and one pen.','Something small. Something with a straight line in it.'],
     Nia:['The board has been staring at me. My turn.','I’m drawing. Nobody look until it has eyes.','Clean board, fresh pen, zero plan. Perfect.']},
@@ -102,7 +101,6 @@ const voice={
   request:{Leo:['{ask} asked for {idea}. On it.','This one is for {ask}: {idea}.'],Nia:['Ooh, {ask} wants {idea}! Yes!','{ask}, coming right up: {idea}.']},
   thanks:{Leo:['Thank you, {ask}. That means a lot.'],Nia:['{ask}, you are wonderful. Thank you!']},
   instead:{Leo:['I don’t know how to make “{idea}” without my language model. I’ll do “{title}” instead.'],Nia:['“{idea}” is not in my repertoire yet, so {ask} gets “{title}”!']},
-  switched:{Leo:['“{idea}” didn’t work out on paper. “{title}” it is.'],Nia:['My “{idea}” came out wrong, so here comes “{title}”!']},
   closest:{Leo:['The closest I have is “{title}”.'],Nia:['My version is called “{title}”. Close enough?']},
   heard:{Leo:['I’m listening. I’ll have better words once my language model is loaded.','Noted. Ask me to draw, build or play something and I’m on it.'],
     Nia:['Heard you! I talk better with a language model, but I can still draw, build and dance.','Mm-hm! Give me something to make and watch what happens.']},
@@ -114,8 +112,6 @@ const voice={
   paused:{Leo:['Stopping. I’m right here.'],Nia:['Okay, hands down. I’m listening.']},
   unsure:{Leo:['Good question, {ask}. I’ll think about it while I work.'],Nia:['Hmm, {ask}, ask me again when I’ve had a snack.']}
 }
-// Subjects for a chat when the small model is in charge.
-export const topics=['the best weather','what the valley needs next','a hidden talent','the perfect snack','whether clouds are lazy','naming the hills','the last thing you built','what makes a good song','a trip outside the Egg','the smallest useful invention','who is better at hoops','what the stars are up to','a rule this room should have','colours that get along','what to plant next','a very bad idea']
 const chats=[
   [['Nia','Do you think the hills keep going past the window?'],['Leo','Until someone builds something in the way, yes.'],['Nia','Then we should build something in the way.']],
   [['Leo','I counted the floorboards.'],['Nia','And?'],['Leo','There are several.'],['Nia','Your best work yet.']],

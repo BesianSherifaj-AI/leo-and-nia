@@ -49,5 +49,9 @@ def speech(text, limit=240):
     """Model output for the stream, or an empty string when it should not be said."""
     text = re.sub(r"[*_#`<>\[\]{}|]", "", str(text or ""))
     # The voice would read pictures out loud.
-    text = tidy(re.sub("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]", "", text), limit)
+    text = re.sub("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]", "", text)
+    # Now and then a model slips one Chinese word into an English sentence.
+    if re.search("[A-Za-z]{3}", text):
+        text = re.sub("[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+", "", text)
+    text = tidy(text, limit)
     return text if text and allowed(text) else ""

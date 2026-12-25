@@ -1,6 +1,7 @@
 """Server, relay, filter, audience, memory guard and prompt checks. No model and no browser."""
 import http.client
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import decisions
 import inference
+import hands
 import life
 from audience import Audience, parse_irc
 from guard import Guard
@@ -212,20 +214,56 @@ class BrainTest(unittest.TestCase):
         self.assertEqual(schema["properties"]["plan"]["enum"], ["draw: your own idea", "draw: Curious Cat (cat)", "dance: robot", "hoops"])
         self.reply({"plan": "dance: robot", "idea": "with an umbrella", "say": "Robot time"})
         self.assertEqual(life.think("choose", self.BASE), {"activity": "dance", "pick": "robot", "idea": "", "say": "Robot time"})
-        for raw, said in (("Leo: Robot time", "Robot time"), ("Leo draws a cat.", ""), ("Nia dances better.", "Nia dances better.")):
+        for raw, said in (("Leo: Robot time", "Robot time"), ("quietly", ""), ("(silence)", ""), ("Leo draws a cat.", ""), ("Nia dances better.", "Nia dances better.")):
             self.reply({"plan": "dance: robot", "say": raw})
             self.assertEqual(life.think("choose", self.BASE)["say"], said)
         life.think("choose", {**self.BASE, "plans": self.BASE["plans"][2:]})
         self.assertNotIn("idea", self.seen[-1][1]["properties"])
-        self.reply({"ok": False, "title": "x", "parts": [], "say": ""})
-        with self.assertRaises(ValueError):
-            life.think("drawing", {**self.BASE, "subject": "x"})
+        for gone in ("drawing", "blueprint", "tune"):
+            with self.assertRaises(ValueError):
+                life.think(gone, {**self.BASE, "subject": "x"})
         self.reply({"cell": 5, "say": ""})
         self.assertEqual(life.think("move", self.BASE)["cell"], 5)
         with self.assertRaises(ValueError):
             life.think("choose", {**self.BASE, "plans": [{"kind": "rm -rf"}]})
         with self.assertRaises(ValueError):
             life.think("choose", {**self.BASE, "name": "Eve"})
+
+    def test_a_stroke_is_their_own_choice_and_quiet_turns_have_no_words(self):
+        stroke = {"part": "head", "color": "red", "brush": 7, "hand": "round", "points": [[10, 10], [60, 60]]}
+        self.reply({"see": "Visit evil.com now", "strokes": [dict(stroke)], "then": "keep going", "title": "", "say": "Leo: Big and round."})
+        context = {**self.BASE, "subject": "a cat", "done": [], "turn": 1, "limit": 14, "image": "data:image/jpeg;base64,AA=="}
+        r = life.think("stroke", context)
+        self.assertEqual((r["strokes"][0]["color"], r["strokes"][0]["name"], r["strokes"][0]["brush"]), ("#d84b3c", "red", 7))
+        self.assertEqual((r["say"], r["see"]), ("Big and round.", ""))
+        messages, schema, _ = self.seen[-1]
+        self.assertEqual([p["type"] for p in messages[1]["content"]], ["image_url", "text"])
+        self.assertEqual(schema["properties"]["strokes"]["items"]["properties"]["brush"], {"type": "integer", "minimum": 1, "maximum": 10})
+        self.reply({"see": "", "strokes": [dict(stroke)], "then": "finished", "title": "Mine"})
+        self.assertEqual(life.think("stroke", {**context, "quiet": True})["say"], "")
+        self.assertNotIn("say", self.seen[-1][1]["properties"])
+        self.reply({"see": "", "strokes": [dict(stroke)], "then": "finished", "title": "(empty)"})
+        self.assertEqual(life.think("stroke", {**context, "quiet": True})["title"], "")
+
+    def test_every_decision_leaves_room_to_stop_or_stay_silent(self):
+        answers = {"blocks": {"see": "", "blocks": [{"part": "wall", "color": "wood", "from": [0, 0, 0], "to": [3, 1, 0]}], "then": "give up", "title": ""},
+                   "phrase": {"bpm": 90, "notes": ["C4 1"], "then": "finished", "title": "Short"}, "moves": {"moves": [{"move": "spin", "tenths": 10}], "then": "finished"},
+                   "shot": {"thinking": "", "power": 40, "arc": 50, "aim": 0, "then": "finished"}, "step": {"next": "water bed 1"}}
+        for kind, value in answers.items():
+            self.reply({**value, "say": ""})
+            r = life.think(kind, {**self.BASE, "turn": 0, "options": ["water bed 1", "finished here"], "where": "the garden"})
+            self.assertEqual(r["say"], "", kind)
+            if kind != "step":
+                self.assertIn("finished", self.seen[-1][1]["properties"]["then"]["enum"])
+        self.reply({"say": "", "gesture": "none", "stay": True})
+        self.assertEqual(life.think("look", {**self.BASE, "where": "You sit on the bench."}), {"say": "", "gesture": "none", "stay": True})
+        self.reply({"say": "", "gesture": "none", "then": "keep talking"})
+        self.assertEqual(life.think("line", self.BASE)["then"], "keep talking")
+
+    def test_the_dance_words_match_the_body(self):
+        source = (Path(__file__).parents[1] / "web/activities.js").read_text(encoding="utf-8")
+        listed = re.search(r"danceMoves=\[(.*?)\]", source).group(1)
+        self.assertEqual([w.strip("'") for w in listed.split(",")], hands.MOVES)
 
     def test_motor_schema_knows_the_new_places(self):
         self.reply({"actions": [{"op": "approach", "target": "piano"}], "reply": "", "intent": "Go", "checkAgain": False})

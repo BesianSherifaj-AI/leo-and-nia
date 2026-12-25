@@ -6,10 +6,12 @@ import {createLife,activityRequest,goalFor,honest} from '../web/life.js'
 import {drawings,builds} from '../web/library.js'
 import {strokes} from '../web/drawing.js'
 import {expand,settle} from '../web/build.js'
-import {compose,arrange,styleNames} from '../web/music.js'
+import {compose,styleNames} from '../web/music.js'
+import {strokeOps,place,views,phrase} from '../web/own.js'
+import {danceMoves} from '../web/activities.js'
 import {lots,stations,solids} from '../web/places.js'
 import {between} from '../web/remote.js'
-import {createDirector} from '../web/director.js'
+import {createDirector,hidden} from '../web/director.js'
 import {goalOf} from '../web/goals.js'
 import {reflex} from '../web/reflex.js'
 
@@ -17,7 +19,7 @@ function rig({brain,seed=3,ready=!!brain}={}){
   let q=seed*7919;const random=()=>((q=(Math.imul(q,1664525)+1013904223)>>>0)/4294967296)
   const s=createWorld(),spoken=[];s.rng=seed
   for(const m of Object.values(s.minds))m.initiative=true
-  const life=createLife(s,{brain:brain||(async()=>{throw Error('no model')}),ready:()=>ready,engaged:()=>false,changed(){},speak:r=>spoken.push(r),random})
+  const life=createLife(s,{brain:brain||(async()=>{throw Error('no model')}),ready:()=>ready,demo:()=>!ready,picture:()=>'data:image/jpeg;base64,AA==',eyes:()=>null,engaged:()=>false,changed(){},speak:r=>spoken.push(r),random})
   const run=async(seconds,each)=>{for(let t=0;t<seconds;t+=.05){tick(s,.05);life.step();if(brain)await null;each?.();}}
   return {s,life,run,spoken}
 }
@@ -71,14 +73,64 @@ test('one vote per person, and the winner is queued',async()=>{
   assert.equal(s.poll.winner,label)
   await run(9);assert.equal(s.poll,null)
 })
-test('a model design is used, and a broken one falls back without stopping',async()=>{
-  let bad=false
-  const brain=async kind=>kind==='choose'?{activity:'build',idea:'a cube',say:'Building!'}:kind==='blueprint'?(bad?{title:'Bad',parts:[]}:{title:'Model Cube',parts:[{shape:'box',x:3,y:0,z:3,w:4,h:4,d:4,color:'red'}],say:'Here.'}):{say:'Hello there'}
-  const one=rig({brain});await one.run(260)
-  assert.ok(one.s.world.some(w=>w.name==='Model Cube'))
-  bad=true
-  const two=rig({brain,seed:5});await two.run(300)
-  assert.ok(two.s.world.some(w=>builds.some(b=>b.name===w.name)))
+// A small stand-in for a mind. Each test replaces the answers it cares about.
+const mind=answers=>{const asked=[];return {asked,brain:async(kind,c)=>{asked.push([kind,c]);const a=answers[kind];if(!a)return {say:'',gesture:'none',stay:false,then:'finished',text:'Quiet.',cell:c.free?.[0],next:c.options?.at(-1),activity:'rest',pick:'just stand here'};return typeof a==='function'?a(c):a}}}
+test('they draw their own strokes, look again and give the picture their own name',async()=>{
+  const one=[{part:'head',color:'#d84b3c',name:'red',brush:9,hand:'round',points:[[20,20],[80,80]]}],two=[{part:'eyes',color:'#24323d',name:'black',brush:2,hand:'dots',points:[[40,45],[60,45]]}]
+  const m=mind({stroke:c=>c.turn?{see:'It needs eyes.',strokes:two,then:'finished',title:'Round Friend',say:''}:{see:'Empty.',strokes:one,then:'keep going',title:'',say:''}})
+  const {s,life,run}=rig({brain:m.brain});s.settings.auto=false;life.direct('Nia',goalFor('draw','a face',{host:true}));await run(80)
+  const p=s.gallery[0],turns=m.asked.filter(a=>a[0]==='stroke').map(a=>a[1])
+  assert.equal(p?.title,'Round Friend');assert.equal(s.gallery.length,1);assert.ok(!drawings.some(d=>d.title===p.title))
+  assert.deepEqual([...new Set(p.lines.map(l=>l[5].toFixed(4)))],['0.0254','0.0072'],'both brushes reach the board')
+  assert.deepEqual([...new Set(p.lines.map(l=>l[4]))],['#d84b3c','#24323d'])
+  assert.equal(turns.length,2);assert.equal(turns[0].image,undefined);assert.ok(turns[1].image&&/head: red, brush 9/.test(turns[1].done[0]))
+})
+test('every hand movement stays on the part of the board an arm can reach',()=>{
+  for(const hand of ['line','curve','round','box','fill round','fill box','dots'])for(const points of [[[0,0],[100,100]],[[50,50]],[[10,50],[90,50]],[[0,0],[0,100],[100,0],[100,100],[0,0]],[[-20,900],[50,-4]]])for(const brush of [1,10]){
+    const ops=strokeOps({color:'#24323d',brush,hand,points});assert.ok(ops.length)
+    for(const o of ops)assert.ok(o.points.length<=192&&o.points.every(([u,v])=>u>=.26&&u<=.74&&v>=.3&&v<=.92),hand)
+  }
+})
+test('they place their own blocks, nothing floats, and two of them share one building',async()=>{
+  const wall={part:'wall',color:'red',from:[2,0,2],to:[6,2,2]},high={part:'cloud',color:'white',from:[0,8,0],to:[1,8,1]},top={part:'top',color:'wood',from:[4,3,2],to:[4,5,2]}
+  let r=place([],[high,wall,top,wall]);assert.equal(r.added.length,18);assert.match(r.log[0],/float/);assert.match(r.log[3],/already/)
+  assert.match(views(r.added),/y5 \.\.\.\.D/)
+  const m=mind({blocks:c=>c.turn?{see:'Higher.',blocks:[top],then:'finished',title:'Red Thing',say:''}:{see:'Empty.',blocks:[wall],then:'keep going',title:'',say:''}})
+  const {s,life,run}=rig({brain:m.brain});s.settings.auto=false;life.direct('Leo',goalFor('build','a thing',{host:true}));await run(1);life.direct('Nia',goalFor('build','',{host:true}));await run(120)
+  assert.equal(s.world[0]?.name,'Red Thing');assert.equal(s.world[0].cells.length,18);assert.equal(s.world[0].by,'Leo & Nia');assert.equal(s.plot,null)
+  assert.ok(m.asked.filter(a=>a[0]==='blocks').length<=3)
+})
+test('they play their own notes, dance their own moves and learn from their own throws',async()=>{
+  const tune=phrase({bpm:60,notes:['C4 1','C4+E4 2','rest 1','A3# 1','H9 1','G4 .5']});assert.deepEqual(tune.map(t=>[t[0],t[1]]),[[0,60],[1,60],[1,64],[4,67]]);assert.throws(()=>phrase({bpm:90,notes:['zz 1']}))
+  const throws=[{power:0,arc:30,aim:0},{power:90,arc:50,aim:0},{power:46,arc:55,aim:-2}];let i=0
+  const m=mind({phrase:{bpm:120,notes:['C4 1','D4 1','E4 1','F4 1'],then:'finished',title:'Four Steps',say:''},moves:{moves:danceMoves.slice(0,8).map(move=>({move,tenths:6})),then:'finished',say:''},shot:()=>({...throws[i++],then:i>2?'finished':'keep going',say:''})})
+  const {s,life,run}=rig({brain:m.brain});s.settings.auto=false
+  life.direct('Nia',goalFor('music','',{host:true}));life.direct('Leo',goalFor('hoops','',{host:true}));await run(90)
+  assert.equal(s.tune.title,'Four Steps');assert.equal(s.tune.notes.length,4);assert.equal(s.minds.Nia.recent[0].title,'Four Steps')
+  const log=s.hoops.Leo.log;assert.equal(log.length,3);assert.match(log[0],/never got as high/);assert.match(log[1],/power 90, arc 50, aim 0: Missed.*too far/)
+  const shots=m.asked.filter(a=>a[0]==='shot').map(a=>a[1].done.length);assert.deepEqual(shots,[0,1,2])
+  life.direct('Nia',goalFor('dance','',{host:true}));await run(30);assert.match(s.minds.Nia.recent.at(-1).kind,/dance/);assert.ok(Math.hypot(s.people.Nia.x,s.people.Nia.z)<6.4&&!s.people.Nia.asleep)
+})
+test('doing nothing and silence are real choices, and nobody speaks prepared lines',async()=>{
+  const m=mind({look:{say:'',gesture:'none',stay:true},line:{say:'',gesture:'none',then:'keep talking'},choose:c=>({activity:c.name==='Leo'?'rest':'watch',pick:c.name==='Leo'?'sit on the bench':'',idea:'',say:''})})
+  const {s,run,spoken}=rig({brain:m.brain});await run(60)
+  assert.equal(s.minds.Leo.doing.kind,'rest');assert.equal(s.people.Leo.seated,'bench');assert.equal(spoken.length,0)
+  assert.ok(m.asked.some(a=>a[0]==='choose'&&a[1].plans.some(p=>p.kind==='talk')))
+  assert.ok(!m.asked.some(a=>['drawing','blueprint','tune'].includes(a[0])))
+})
+test('a late decision does not break up a conversation',async()=>{
+  let free;const wait=new Promise(r=>free=r)
+  const m=mind({choose:async c=>{if(c.name==='Nia'){await wait;return {activity:'rest',pick:'just stand here',idea:'',say:''}}return {activity:'talk',pick:'',idea:'rain',say:''}},line:{say:'',gesture:'none',then:'keep talking'}})
+  const {s,run}=rig({brain:m.brain});await run(4);assert.equal(s.minds.Nia.doing?.kind,'talk');free();await run(2)
+  assert.equal(s.minds.Nia.doing?.kind,'talk');s.minds.Nia.doing=null;await run(1);assert.notEqual(s.minds.Leo.doing?.with,'Nia')
+})
+test('without a mind and without the demo they simply wait, and an answer comes later',async()=>{
+  const s=createWorld();for(const m of Object.values(s.minds))m.initiative=true
+  let on=false;const life=createLife(s,{brain:async kind=>kind==='reply'?{say:'Now I am awake.'}:{activity:'rest',pick:'just stand here',idea:'',say:''},ready:()=>on,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+  const run=async t=>{for(let i=0;i<t*20;i++){tick(s,.05);life.step();await null}}
+  life.converse('Leo','Room','hello?');life.request({kind:'draw',idea:'a cat',user:'amy'});await run(20)
+  assert.equal(s.chat.length,0);assert.equal(s.minds.Leo.doing??null,null);assert.equal(s.requests.length,1)
+  on=true;await run(3);assert.ok(s.chat.some(c=>c.text==='Now I am awake.'))
 })
 test('a promise is kept when the board is taken, also without free time',async()=>{
   const {s,life,run}=rig();for(const m of Object.values(s.minds))m.initiative=false
@@ -119,45 +171,25 @@ test('a private request never shows its wording to the room',async()=>{
   const open=JSON.stringify([s.chat.filter(c=>c.channel==='Room'),s.gallery,s.minds.Leo.recent,s.events,s.caption])
   assert.ok(!open.includes('zanzibar'));assert.ok(s.chat.some(c=>c.channel==='Leo'&&c.text.includes('zanzibar')))
 })
-test('the small model only picks things that exist, and speaks about the one it picked',async()=>{
-  const menus=[];let words=''
-  const brain=async(kind,c)=>{
-    if(kind!=='choose')return {say:'Sure.',text:'A quiet day.',cell:c.free?.[0]}
-    menus.push(c.plans);const p=c.plans.find(p=>p.kind==='draw'&&p.pick)||c.plans[0]
-    return {activity:p.kind,pick:p.pick||'',idea:'a rainbow',say:words||'I will draw a '+p.about+'!'}
-  }
-  const s=createWorld();for(const m of Object.values(s.minds))m.initiative=true
-  const life=createLife(s,{brain,ready:()=>true,designs:()=>false,engaged:()=>false,changed(){},speak(){}})
-  const run=async t=>{for(let i=0;i<t*20;i++){tick(s,.05);life.step();await null}}
-  await run(3)
-  const a=s.minds.Leo.doing
-  assert.equal(a.kind,'draw');await run(25);assert.ok(drawings.some(d=>d.title===a.title));assert.equal(a.idea,a.title)
-  assert.ok(s.chat.some(c=>c.from==='Leo'&&/I will draw a/.test(c.text)),'a true line is spoken')
-  for(const menu of menus)for(const p of menu){
-    assert.ok(!p.free||p.kind==='talk'||p.kind==='write')
-    if(p.kind==='draw')assert.ok(drawings.some(d=>d.title===p.pick))
-    if(p.kind==='build'&&p.pick)assert.ok(builds.some(b=>b.name===p.pick))
-  }
-  words='Let us draw a rainbow on the sky!';life.cancel('Leo');life.cancel('Nia');await run(60)
-  assert.ok(!s.chat.some(c=>/rainbow/.test(c.text)),'a false line is not')
+test('the menu holds only things that can really happen',async()=>{
+  const m=mind({});const {s,run}=rig({brain:m.brain});await run(3)
+  const menu=m.asked.find(a=>a[0]==='choose')[1].plans
+  assert.ok(menu.some(p=>p.kind==='rest')&&menu.some(p=>p.kind==='draw'&&p.free)&&menu.some(p=>p.kind==='build'&&p.free))
+  assert.ok(!menu.some(p=>drawings.some(d=>d.title===p.pick)||builds.some(b=>b.name===p.pick)))
+  assert.ok(!menu.some(p=>p.kind==='gallery'),'an empty gallery is not offered');assert.ok(s.minds.Leo.doing)
 })
 test('a line has to fit the plan',()=>{
-  const cat={kind:'draw',pick:'Curious Cat'},bridge={kind:'build',pick:'The Long Way Over'},join={kind:'build',about:'help finish “Stone Keep”'}
+  const free=kind=>({kind,free:true}),join={kind:'build',about:'help finish “Stone Keep”'}
   for(const [plan,text,ok,idea] of [
-    [cat,'I am drawing a cat that wants to know everything.',true],[cat,'Let’s draw a rainbow on the sky!',false],[cat,'A dog next to a rocket and a cat dreaming of fish.',true],[cat,'My turn at the board.',false],
-    [bridge,'A bridge for the river, please.',true],[bridge,'I will build a giant water wheel!',false],[join,'Move over, I’ll stack blocks with you.',true],[join,'Time to play the piano!',false],
-    [{kind:'dance',pick:'robot'},'Robot mode, activated.',true],[{kind:'dance',pick:'robot'},'Let’s dance the wave!',false],[{kind:'weather',pick:'snow'},'Let it snow.',true],[{kind:'weather',pick:'snow'},'Rain, please!',false],
-    [{kind:'hoops'},'Five shots, watch me.',true],[{kind:'hoops'},'I will paint the valley.',false],[{kind:'garden',pick:'tulip'},'Tulips go in this bed.',true],
-    [{kind:'draw',free:true},'A whale in a teacup, obviously.',true,'a whale in a teacup'],[{kind:'draw',free:true},'I will draw a castle.',false,'a whale in a teacup']
+    [free('draw'),'A whale in a teacup, obviously.',true,'a whale in a teacup'],[free('draw'),'I want to try the red marker.',true,'a whale'],[free('draw'),'Time to play the piano!',false,'a whale'],
+    [join,'Move over, I’ll stack blocks with you.',true],[join,'Time to play the piano!',false],[{kind:'hoops'},'Five shots, watch me.',true],[{kind:'hoops'},'I will paint the valley.',false],
+    [{kind:'garden'},'The tulips look thirsty.',true],[{kind:'rest',pick:'sit on the bench'},'I will not build anything today.',true],[{kind:'weather',pick:'snow'},'Let it snow.',true]
   ])assert.equal(honest(plan,text,idea),ok,plan.kind+': '+text)
 })
-test('they admit when a piece only comes close, or when a design fails',async()=>{
+test('the demo admits when a piece only comes close',async()=>{
   const {s,life,run}=rig();s.settings.auto=false
   life.request({kind:'draw',idea:'a purple dragon',user:'amy',who:'Nia'});life.request({kind:'draw',idea:'a dragon',user:'bo',who:'Nia'});await run(160)
   assert.equal(s.chat.filter(c=>/closest I have|Close enough/.test(c.text)).length,1)
-  const brain=async kind=>{if(kind==='choose')return {activity:'draw',pick:'',idea:'a whale in a teacup',say:'I am drawing a whale in a teacup.'};throw Error('bad design')}
-  const two=rig({brain,seed:8});await two.run(8)
-  assert.ok(two.s.chat.some(c=>/whale/.test(c.text)&&/didn’t work out|came out wrong/.test(c.text)))
 })
 test('a wish for a building waits while the other one is still planning theirs',async()=>{
   const {s,life,run}=rig();s.settings.auto=false
@@ -205,7 +237,6 @@ test('designs with hostile numbers are bounded',()=>{
   const c=expand({parts:[{shape:'box',x:-9,y:0,z:0,w:99,h:99,d:99,color:'nope'}]})
   assert.throws(()=>expand({parts:[{shape:'box',x:NaN,y:1,z:1,w:2,h:2,d:2,color:'red'}]}),/number/)
   assert.ok(c.length<=430&&c.every(v=>v.slice(0,3).every(n=>n>=0&&n<10)))
-  assert.throws(()=>arrange({bpm:100,melody:Array(30).fill('C5 1'),chords:['C']}))
   for(const k of styleNames){const t=compose(k);assert.ok(t.notes.length>20&&t.notes.every(n=>n.every(Number.isFinite)))}
 })
 test('a full valley keeps growing and remembers what it replaced',()=>{
@@ -234,6 +265,21 @@ test('windows draw smoothly between two snapshots and never slide a teleport',()
   const m=between(a,b,.5)
   assert.ok(Math.abs(m.people.Leo.x-.2)<1e-9&&Math.abs(Math.abs(m.people.Leo.yaw)-Math.PI)<.01)
   assert.equal(m.people.Leo.action.op,'look');assert.equal(m.items.ball.x,5);assert.equal(m.time,1.5)
+})
+test('the automatic camera never films the back of the whiteboard',()=>{
+  const {s}=rig(),d=createDirector();class V{constructor(x,y,z){Object.assign(this,{x,y,z})}}
+  assert.ok(hidden(s,[-.1,1.5,-4.85],[-.2,1.2,-3.4]));assert.ok(!hidden(s,[1,1.6,-1],[-.2,1.2,-3.4]))
+  s.plot={at:1,done:10,cells:Array.from({length:10},(_,y)=>[5,y,5])};const post=[-3,1.4,3.2]
+  assert.ok(hidden(s,[post[0],1.4,post[2]+2],[post[0],1.2,post[2]-2]));s.plot=null
+  let shots=0
+  for(let i=0;i<900;i++){
+    // Everything people do close to the board, besides drawing itself.
+    for(const [n,x] of [['Leo',-1.6+i%33/10],['Nia',1.7-i%29/10]]){Object.assign(s.people[n],{x,z:-3.44+i%5*.15,yaw:i%7-3});s.minds[n].doing={kind:['draw','rest','talk','gallery','watch'][(i+(n==='Leo'))%5]}}
+    d.next();const view=d.update(s,.05,({pos,target,kind})=>{shots++;if(kind==='Live')assert.ok(!hidden(s,[pos.x,pos.y,pos.z],[target.x,target.y,Math.max(-3.7,target.z)]),JSON.stringify([pos,target]))},V)
+    // With nothing on the board, eyes see one flat colour.
+    assert.ok(view==='Live'||s.minds[view].doing.kind!=='draw')
+  }
+  assert.ok(shots>800)
 })
 test('the automatic camera stays inside the room and always has a picture',async()=>{
   const {s,run}=rig({seed:4}),d=createDirector();class V{constructor(x,y,z){Object.assign(this,{x,y,z})}}

@@ -6,6 +6,8 @@ import {cellPoint,settle,batchSize} from './build.js'
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const ease=x=>x*x*(3-2*x)
+// The words a dancer can put together. Arms stay where a move leaves them.
+export const danceMoves=['step left','step right','step forward','step back','turn left','turn right','spin','jump','crouch','sway','arms up','arms wide','arms down','right arm up','left arm up','arms forward','clap','nod','shake head','bow','freeze']
 export const activityOps=['station','hang','blueprint','lay','ship','perform','dance','emote','highfive','plant','water','harvest',
   'shoot','mark','lights','stargaze','write','nap','eat','weather']
 // The only activities possible from the bench.
@@ -19,12 +21,21 @@ export function activityStep(a){
   if(a.op==='blueprint'){
     const ok=v=>Array.isArray(v)&&v.length===4&&v.slice(0,3).every(n=>Number.isInteger(n)&&n>=0&&n<plot.cells)&&/^#[0-9a-f]{6}$/i.test(v[3])
     if(!Array.isArray(a.cells)||!a.cells.length||a.cells.length>1000||!a.cells.every(ok))throw Error('Invalid blueprint.')
-    step.cells=a.cells
+    step.cells=a.cells;if(a.open)step.open=true
   }
   if(a.op==='perform'){
     const ok=v=>Array.isArray(v)&&v.length>=3&&v.every(Number.isFinite)&&v[0]>=0&&v[0]<=60&&v[1]>=28&&v[1]<=100&&v[2]>0&&v[2]<=8
     if(!Array.isArray(a.notes)||!a.notes.length||a.notes.length>600||!a.notes.every(ok))throw Error('Invalid melody.')
-    step.notes=a.notes
+    step.notes=a.notes;if(a.quiet)step.quiet=true
+  }
+  if(a.op==='dance'&&a.moves){
+    if(!Array.isArray(a.moves)||!a.moves.length||a.moves.length>12||!a.moves.every(m=>danceMoves.includes(m?.move)&&Number.isFinite(m.tenths)))throw Error('Invalid dance.')
+    step.moves=a.moves.map(m=>({move:m.move,time:clamp(m.tenths,3,30)/10}))
+  }
+  if(a.op==='shoot'&&a.throw){
+    const {power,arc,aim}=a.throw
+    if(![power,arc,aim].every(Number.isFinite))throw Error('Invalid throw.')
+    step.throw={power:clamp(power,0,100),arc:clamp(arc,30,75),aim:clamp(aim,-20,20)}
   }
   return step
 }
@@ -146,11 +157,11 @@ export function activity(s,n,p,a,dt,end,k){
       pose('left',.16,1.22,.42,u);pose('right',.1,1.28,.5,u);look(-.35)
       if(t<1.3)return
       if(Object.values(s.people).some(q=>!q.away&&inPlot(q,.16)))return fail('Someone is standing on the building rug')
-      s.plot={name:a.text||'Something new',by:n,ask:a.ask||null,cells:a.cells,done:0,at:round(s.time),helpers:[n]};s.heavy++
+      s.plot={name:a.text||'Something new',by:n,ask:a.ask||null,cells:a.cells,done:0,at:round(s.time),helpers:[n],...(a.open?{open:true}:{})};s.heavy++
       // Loose props on the rug would be buried. Send them home first.
       for(const [item,b] of Object.entries(s.items))if(!k.owner(s,item)&&inPlot(b,.1))sendHome(s,item)
       record(s,n,'build','started building “'+s.plot.name+'”')
-      return end(true,'Blueprint ready, '+a.cells.length+' blocks')
+      return end(true,a.open?'The first blocks are ready':'Blueprint ready, '+a.cells.length+' blocks')
     }
     case 'lay':{
       const q=s.plot
@@ -214,7 +225,7 @@ export function activity(s,n,p,a,dt,end,k){
         a.started=true;a.length=clamp(a.notes.at(-1)[0]+a.notes.at(-1)[2]+.4,2,32)
         s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time,length:a.length}
         s.heavy++
-        record(s,n,'music','is playing “'+s.tune.title+'”')
+        if(!a.quiet)record(s,n,'music','is playing “'+s.tune.title+'”')
         a.limit=a.length+3
       }
       // Hands follow the pitch of whichever note is sounding.
@@ -232,6 +243,7 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Played “'+s.tune.title+'”')
     }
     case 'dance':{
+      if(a.moves)return ownDance(s,n,p,a,dt,end,k,pose)
       const style=dances.includes(id)?id:dances[0],length=clamp(a.amount||8,3,20)
       const b=a.t*PI*2*(style==='robot'?1.1:1.65)/2,u=envelope(length,.4),sway=Math.sin(b)
       a.home??=p.yaw
@@ -335,9 +347,15 @@ export function activity(s,n,p,a,dt,end,k){
         const time=(vy+Math.sqrt(Math.max(.01,fall)))/9.81
         const skill=clamp(.165-.0008*stats.made,.115,.165)*(m?.mood?.energy<25?1.35:1),g=()=>(k.random(s)+k.random(s)+k.random(s)-1.5)*2
         const vx=(hoop.x-start.x)/time,vz=(hoop.z-start.z)/time,scale=1+g()*skill*.62,side=g()*skill*.8
-        k.ungrip(s,p,'held');Object.assign(b,start,{vx:vx*scale-vz*side,vz:vz*scale+vx*side,vy})
+        const free={vx:vx*scale-vz*side,vz:vz*scale+vx*side,vy}
+        if(a.throw){
+          // Only the thrower's own numbers, and hands that are never quite exact.
+          const {power,arc,aim}=a.throw,yaw=p.yaw+(aim+g()*.6)*PI/180,rise=arc*PI/180,speed=(3.5+power*.04)*(1+g()*.012)
+          Object.assign(free,{vx:Math.sin(yaw)*Math.cos(rise)*speed,vz:-Math.cos(yaw)*Math.cos(rise)*speed,vy:Math.sin(rise)*speed})
+        }
+        k.ungrip(s,p,'held');Object.assign(b,start,free)
         a.thrown=a.t;stats.shots++;a.score=s.score=null
-        s.flight={by:n,above:true,at:s.time}
+        s.flight={by:n,above:true,at:s.time,from:{x:start.x,z:start.z}}
         k.noise(s,n,p,'a shot at the hoop',6)
         return
       }
@@ -349,8 +367,9 @@ export function activity(s,n,p,a,dt,end,k){
         return end(true,'Scored! '+stats.made+' of '+stats.shots)
       }
       if(a.t-a.thrown>1.9){
+        const why=a.throw?missed(s.flight?.miss):'Missed the hoop'
         s.hoops[n].run=0;s.flight=null;feel(s,n,{fun:4,energy:-2})
-        return end(true,'Missed the hoop')
+        return end(true,why)
       }
       return
     }
@@ -433,6 +452,56 @@ export function activity(s,n,p,a,dt,end,k){
   return fail('Unsupported activity')
 }
 
+// Where the ball came down at the height of the ring, in words.
+export function missed(miss){
+  if(!miss)return 'Missed. The ball never got as high as the hoop'
+  const cm=v=>Math.round(Math.abs(v)*20)*5,parts=[]
+  if(cm(miss.long))parts.push(cm(miss.long)+' cm '+(miss.long<0?'short':'too far'))
+  if(cm(miss.right))parts.push(cm(miss.right)+' cm too far '+(miss.right<0?'left':'right'))
+  return 'Missed. The ball came down '+(parts.join(' and ')||'on the ring')
+}
+// A dance made of single moves. The dancer chose each one and its length. The body
+// only blends them, keeps its balance and stops at walls.
+const neutral=[.2,.96,.06],reach={'arms up':[.24,1.86,.06],'arms wide':[.62,1.42,.06],'arms forward':[.2,1.36,.52]}
+function ownDance(s,n,p,a,dt,end,k,pose){
+  const q=a.now??={right:[...neutral,0],left:[...neutral,0],bend:0,lean:0,twist:0,nod:0,shake:0}
+  const arms=a.arms??={right:null,left:null},j=p.joints??={}
+  let t=a.t,i=0
+  while(i<a.moves.length&&t>=a.moves[i].time)t-=a.moves[i++].time
+  const over=i===a.moves.length,m=over?{move:'arms down',time:.4}:a.moves[i],f=clamp(t/m.time,0,1)
+  if(a.index!==i){
+    a.index=i;a.home=p.yaw
+    if(reach[m.move])arms.right=arms.left=reach[m.move]
+    if(m.move==='arms down')arms.right=arms.left=null
+    if(m.move==='right arm up')arms.right=reach['arms up']
+    if(m.move==='left arm up')arms.left=reach['arms up']
+    if(m.move==='jump'&&!p.vy&&p.y===0)p.vy=2.6
+  }
+  const wave=Math.sin(PI*f),want={bend:m.move==='crouch'?.34*Math.min(1,wave*1.5):m.move==='jump'?0:.02,lean:m.move==='bow'?-36*wave:0,
+    twist:m.move==='sway'?24*Math.sin(t*5.2):0,nod:m.move==='nod'?-16*Math.abs(Math.sin(t*7)):0,shake:m.move==='shake head'?28*Math.sin(t*8):0}
+  if(m.move==='freeze')Object.assign(want,{bend:q.bend,lean:q.lean,twist:q.twist,nod:q.nod,shake:q.shake})
+  const rate=1-Math.exp(-dt*(m.move==='freeze'?1:11))
+  for(const key of Object.keys(want))q[key]+=(want[key]-q[key])*rate
+  const step={'step left':[-1,0],'step right':[1,0],'step forward':[0,1],'step back':[0,-1]}[m.move]
+  if(step){
+    const v=dt*.42/m.time,C=Math.cos(p.yaw),S=Math.sin(p.yaw)
+    k.move(s,n,(C*step[0]+S*step[1])*v,(S*step[0]-C*step[1])*v)
+  }
+  const turn={'turn left':-PI/2,'turn right':PI/2,spin:PI*2}[m.move]
+  if(turn)p.yaw=wrap(a.home+turn*ease(f))
+  p.crouch=q.bend;j.torsoPitch=q.lean;j.torsoYaw=q.twist;j.headPitch=q.nod;j.headYaw=q.shake-q.twist*.5;k.rest(p)
+  for(const side of ['right','left']){
+    const to=m.move==='clap'?[.05+.14*Math.abs(Math.sin(t*9)),1.26,.38]:arms[side],hand=q[side]
+    for(let c=0;c<3;c++)hand[c]+=((to||neutral)[c]-hand[c])*rate
+    hand[3]+=((to?1:0)-hand[3])*rate
+    pose(side,hand[0],hand[1],hand[2],hand[3])
+  }
+  if(!over||t<.4||p.y>0)return
+  for(const key of ['torsoPitch','torsoYaw','headPitch','headYaw'])j[key]=0
+  p.crouch=0;k.rest(p);feel(s,n,{fun:10,energy:-3,social:2})
+  end(true,'Danced '+a.moves.length+' moves')
+}
+
 export function sendHome(s,id){
   const [x,y,z]=homes[id]
   Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost
@@ -465,6 +534,10 @@ export function lifeStep(s,dt,k){
     const f=s.flight
     if(f.y!==undefined&&f.y>=hoop.y&&ball.y<hoop.y){
       const u=(f.y-hoop.y)/Math.max(1e-6,f.y-ball.y),x=f.x+(ball.x-f.x)*u,z=f.z+(ball.z-f.z)*u
+      if(!f.miss&&f.from){
+        const dx=hoop.x-f.from.x,dz=hoop.z-f.from.z,d=Math.hypot(dx,dz)
+        f.miss={long:((x-f.from.x)*dx+(z-f.from.z)*dz)/d-d,right:((z-f.from.z)*dx-(x-f.from.x)*dz)/d}
+      }
       if(Math.hypot(x-hoop.x,z-hoop.z)<hoop.r-.045){
         s.score={by:f.by,at:s.time};ball.vx*=.25;ball.vz*=.25
         k.noise(s,null,ball,'the ball going through the hoop',9)

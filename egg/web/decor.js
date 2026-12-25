@@ -262,7 +262,7 @@ gl_FragColor=vec4(c,1.);
   live.setColorAt(0,col('#ffffff'))
   let plotKey='',pops=[]
   function buildPlot(s){
-    const q=s.plot,key=q?q.at+':'+q.done:''
+    const q=s.plot,key=q?q.at+':'+q.done+':'+q.cells.length:''
     if(key!==plotKey){
       const same=q&&plotKey.startsWith(q.at+':'),old=same?Number(plotKey.split(':')[1]):0
       plotKey=key
