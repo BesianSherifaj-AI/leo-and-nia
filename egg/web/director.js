@@ -1,7 +1,7 @@
 // A viewer owns its edit. Nothing here is written to a resident or the world.
-import {activity,angleKey,anchor,candidates,refuge,reveal} from './shots.js'
+import {activity,angleKey,anchor,candidates,refuge,refresh,reveal} from './shots.js'
 import {songBeat} from './stagebeat.js'
-import {body,distance,fov,mix,safe,side,within} from './framing.js'
+import {background,body,distance,fov,mix,safe,side,within} from './framing.js'
 export {hidden,barred} from './framing.js'
 
 export function lensOf(s,view,subject){
@@ -10,7 +10,9 @@ export function lensOf(s,view,subject){
 }
 
 const styles={documentary:[7.1,9.8,8.3,6.8,10.4],calm:[10.2,11.8,9.6,10.8],lively:[5.4,7.3,6.2,8.4]}
-const work=new Set(['music','print','draw','build','sport','cook','computer','garden'])
+const work=new Set(['music','guitar','drums','print','draw','build','workshop','sport','football','dance','cook','computer','garden'])
+const endings={draw:'paper',computer:'screen',music:'wide',guitar:'medium',drums:'wide',garden:'shoulder',
+  cook:'hands',build:'crane',workshop:'medium',football:'wide',dance:'wide',walk:'window'}
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
 const present=p=>p&&!p.away&&!p.hidden
 const caption=s=>s.caption&&s.time>=s.caption.at&&s.time<s.caption.until?s.caption:null
@@ -33,7 +35,7 @@ function speech(s,dt){
       break
     }
   }
-  return {who:c.who,gap,react:gap&&(strong||seconds-t>=.3&&seconds-t<=.8)}
+  return {who:c.who,gap,soon:seconds-t>.8&&seconds-t<1.7,react:gap&&(strong||seconds-t>=.3&&seconds-t<=.8)}
 }
 function onBar(s,dt){
   const t=songBeat(s)
@@ -76,20 +78,23 @@ function operator(s,v,t,dt,length,last,focusOn){
     cast[i]=body(s,name)
   }
   let at=v.origin
-  if(cast.length)at=anchor(frame)
-  else if(v.hand){
+  if(cast.length)at=v.type==='crane'?v.origin:anchor(frame)
+  else if(v.stride){
+    const p=s.people[v.name];at=[p.x,(p.y||0)+.23,p.z]
+  }else if(v.hand){
     const b=body(s,v.name)
-    at=b.p.heldLeft?b.left:b.hand
+    at=v.finger||b.p.heldLeft?b.left:b.hand
     if(!at)return
-    if(v.both&&b.left)at=mix(b.hand,b.left,.5)
+    if((v.both||v.type==='strings')&&b.left)at=mix(b.hand,b.left,v.type==='strings'?.46:.5)
+    if(v.offset)at=at.map((x,i)=>x+v.offset[i])
   }else if(v.type==='ball'){
     const p=s.items?.football||s.items?.ball
     if(p)at=[p.x,p.y,p.z]
   }
   if(distance(at,v.aim)>1.15)return
-  const u=ease(t/length),slow=v.type==='screen'?0:v.detail?.35:1
+  const u=ease(t/length),slow=v.type==='screen'?0:v.type==='gallery'||v.type==='valley'?1:v.detail?.34:1
   v.aim=mix(v.aim,at,1-Math.exp(-dt*(v.hand?7:5)))
-  const reverse=v.sign,arc=reverse*slow*u*(v.type==='crane'?.21:.052)
+  const reverse=v.sign,arc=reverse*slow*u*(v.type==='valley'?.36:v.type==='crane'?.21:.035)
   const move=v.type==='crane'?1.48*u:Math.sin(t*1.62)*.003*ease(t)*slow
   const target=frame.target
   for(let i=0;i<3;i++)target[i]=v.target[i]+v.aim[i]-v.origin[i]
@@ -110,14 +115,16 @@ function operator(s,v,t,dt,length,last,focusOn){
   const focus=eyes?depth(eyes.eye):d
   if(eyes&&v.focusName!==eyes.n){v.pull=t;v.start=v.focus??focus;v.focusName=eyes.n}
   v.focus=eyes?v.start+(focus-v.start)*ease((t-v.pull)/.72):focus
-  frame.focus=v.focus;frame.blur=focusOn&&v.focus<4.8?1:0
+  frame.focus=v.focus;frame.blur=focusOn&&!v.overhead&&v.focus<4.8?1:0
   return frame
 }
 
-export function createDirector({style='documentary',focus=true,aspect=()=>globalThis.innerWidth/globalThis.innerHeight||16/9}={}){
+export function createDirector({style='documentary',focus=true,canBlur=()=>true,aspect=()=>globalThis.innerWidth/globalThis.innerHeight||16/9}={}){
   const lengths=Object.hasOwn(styles,style)?styles[style]:styles.documentary
+  const ratio=()=>typeof aspect==='function'?aspect():aspect
   const scores=new Map(),history=new Map(),counts=new Map(),first=new Set()
   let clock=0,since=0,length=0,shot,last,serial=0,skip=false,seen,tray,urgent,axis,group=[],pending
+  let reactionAt=-30
   let sky,lightAt=-99,lastListener='',winner='',eventAt=-99,gestureAt=-99,changed=false,said=-99,scan=-1,reply=''
   function watch(s,dt,voice){
     const newest=s.events?.at(-1)?.id||0,done=s.fabrication?.tray
@@ -150,6 +157,12 @@ export function createDirector({style='documentary',focus=true,aspect=()=>global
         if(serial){eventAt=clock;a.boost+=emotion?10:!a.k||a.away?8:a.k!==k?5:3}
         if(!first.has(n+'/'+k)){first.add(n+'/'+k);a.boost+=3}
       }
+      const done=m?.doing?.finished||m?.doing?.progress>=1||['music','guitar','drums'].includes(k)&&s.tune?.by===n&&s.tune.over
+      if(done&&a.k===k&&!a.done&&endings[k]){
+        a.boost+=9;eventAt=clock
+        urgent??={kind:'result',who:n,want:endings[k]}
+      }
+      a.done=done
       if(p.held&&p.held!==a.held&&a.k){a.boost+=5;eventAt=clock}
       a.held=p.held
       if(gesture&&gesture!==a.gesture){gestureAt=clock;if(serial)eventAt=clock}
@@ -169,59 +182,85 @@ export function createDirector({style='documentary',focus=true,aspect=()=>global
   }
 
   function prepare(s,voice){
-    const special=urgent&&urgent.kind!=='print'&&reveal(s,urgent)
+    const special=urgent&&['world','gallery'].includes(urgent.kind)&&reveal(s,urgent,ratio())
     if(special)return {special}
-    let name=urgent?.kind==='print'&&present(s.people[urgent.who])?urgent.who:winner
-    let want=urgent?.kind==='print'?'layers':null
-    const reaction=voice.react&&group.length>1&&!changed&&serial%3!==0
+    let name=urgent&&present(s.people[urgent.who])?urgent.who:winner
+    let want=urgent?.kind==='print'?'layers':urgent?.want
+    const reaction=!urgent&&voice.react&&group.length>1&&!changed&&clock-reactionAt>16
     if(reaction)name=group.find(n=>n!==voice.who&&n!==shot?.name&&n!==lastListener)||group.find(n=>n!==voice.who&&n!==shot?.name)||group.find(n=>n!==voice.who)
     if(!present(s.people[name]))return {}
     const k=activity(s,name),key=name+'/'+k,index=counts.get(key)||0
     if(group.length&&!want){
-      want=changed||!axis?'two':reaction?['bust','close','reverse','close'][serial%4]:['bust','close','two','reverse','medium'][serial%5]
+      want=changed||!axis?'two':reaction?['bust','close'][serial%2]:['bust','close','medium','bust','close','reverse','medium'][serial%7]
       if(want===shot?.type)want=want==='close'?'bust':'close'
     }else if(!want&&clock-said>24&&(serial%9===7||lightAt>since)&&!work.has(k))want='window'
     if(skip&&!group.length&&!work.has(k))want=serial%2?'close':'medium'
-    const options={name,k,group,axis,index,variant:serial,aspect:typeof aspect==='function'?aspect():aspect,want}
-    return {key,index,options,it:candidates(s,options)}
+    const options={name,k,group,axis,index,variant:serial,soft:focus!==false&&focus!=='off'&&canBlur(),aspect:ratio(),want}
+    return {key,index,options,reaction,it:candidates(s,options)}
   }
 
-  function choose(s,voice,immediate){
+  function choose(s,voice,immediate,preview,setShot){
     pending??=prepare(s,voice)
     const job=pending
-    let v=job.special
-    if(job.it){
+    let v=job.choice||job.special
+    if(v&&job.choice&&!preview){
+      v=refresh(s,v)
+      if(!v||v.name&&!present(s.people[v.name])||!safe(s,v)){pending=null;return}
+    }
+    if(!v&&job.it){
       const start=performance.now()
-      for(let i=0;i<56;i++){
+      for(let i=0;i<72;i++){
         const q=job.it.next()
-        if(q.done){v=job.alt||job.reserve;break}
+        if(q.done){v=job.back||job.reserve;break}
         const a=q.value,key=angleKey(a)
+        if(job.back&&a.type!==job.back.type){v=job.back;break}
         if(!safe(s,a)){
           if(!immediate&&performance.now()-start>.14)return
           continue
         }
-        if(clock-(history.get(key)??-200)>=180){v=a;break}
+        if(clock-(history.get(key)??-200)>=180){
+          if(background(a)&&job.options.k!=='watch'){
+            job.back??=a
+            if(!immediate&&performance.now()-start>.14)return
+            continue
+          }
+          v=a;break
+        }
         job.reserve??=a
-        if(!job.alt){
-          const pos=a.pos.slice()
-          pos[1]+=distance(a.pos,a.target)*.22
-          const raised={...a,pos}
-          if(!history.has(angleKey(raised))&&safe(s,raised))job.alt=raised
+        if(!a.detail){
+          for(const tilt of [.145,-.14,.265,-.25,.4]){
+            const pos=a.pos.slice()
+            pos[1]+=distance(a.pos,a.target)*tilt
+            const raised={...a,pos}
+            if(!history.has(angleKey(raised))&&safe(s,raised)){v=raised;break}
+          }
+          if(v)break
+        }
+        if(!a.detail&&a.mm>50){
+          const medium={...a,type:a.type==='close'?'bust':a.type,mm:Math.round(a.mm*.77)}
+          medium.fov=fov(medium.mm)
+          if(!history.has(angleKey(medium))&&safe(s,medium)){v=medium;break}
         }
         if(!immediate&&performance.now()-start>.14)return
       }
     }
     pending=null
-    if(!v)v=job.alt
+    if(!v)v=job.back||job.reserve
     if(!v&&job.options){
-      v=refuge(s,job.options.name,axis)
+      v=refuge(s,job.options.name,axis,job.options.aspect)
       if(!v)for(const n in s.minds){
         if(n===job.options.name||!present(s.people[n]))continue
-        v=refuge(s,n,axis)
+        v=refuge(s,n,axis,job.options.aspect)
         if(v)break
       }
     }
     if(!v)return
+    if(preview){
+      job.choice=v;pending=job
+      setShot.prepare?.(v)
+      return
+    }
+    if(job.reaction)reactionAt=clock
     if(job.key)counts.set(job.key,job.index+1)
     for(const [key,time] of history)if(clock-time>=180)history.delete(key)
     history.set(angleKey(v),clock)
@@ -234,7 +273,8 @@ export function createDirector({style='documentary',focus=true,aspect=()=>global
     if(group.length&&v.name!==voice.who)lastListener=v.name
     const origin=anchor(v)
     shot={...v,origin,aim:origin,sign:serial%2?-1:1,fov:v.fov||fov(v.mm)}
-    length=v.detail?(v.type==='shoulder'?5.3:3.65):lengths[serial%lengths.length]+.62
+    const short=v.detail||['wide','group','two','crane','window','reverse'].includes(v.type)
+    length=v.type==='gallery'?4.8:v.type==='valley'?7.8:job.reaction?2.72:v.type==='two'||v.type==='group'?5.32:short?2.52:lengths[serial%lengths.length]+2.1
     since=clock;serial++;last=null;urgent=null;skip=false;changed=false
   }
 
@@ -246,11 +286,24 @@ export function createDirector({style='documentary',focus=true,aspect=()=>global
     watch(s,dt,voice)
     if(!winner){shot=last=pending=null;return 'Orbit'}
     const t=clock-since,ready=t>=2.5&&clock-gestureAt>.52
-    const cue=changed||urgent||t>=length||voice.react&&t>4.5||eventAt>since&&t>=5.25&&clock-eventAt<1.4
-    const bar=shot?.k!=='music'||onBar(s,dt)
+    const resized=shot&&Math.abs(shot.aspect-ratio())>.08
+    const cue=changed||resized||urgent||t>=length||voice.react&&clock-reactionAt>16&&t>3.5||eventAt>since&&t>=5.25&&clock-eventAt<1.4
+    const bar=!['music','guitar','drums'].includes(shot?.k)||onBar(s,dt)
     // A gallery selection without an event time is a direct preview.
     const preview=urgent?.kind==='gallery'&&urgent.at==null
-    if(!shot||skip||preview||ready&&voice.gap&&bar&&(pending||cue))choose(s,voice,!shot||skip||preview)
+    const due=ready&&voice.gap&&bar&&cue
+    if(pending){
+      const resize=pending.options&&Math.abs(pending.options.aspect-ratio())>.08
+      const expired=pending.reaction&&!voice.react&&!voice.soon&&voice.gap
+      const listen=voice.react&&!pending.reaction&&clock-reactionAt>16&&!changed&&group.length>1
+      if(resize||expired||listen||urgent!==pending.event||pending.speaker!==voice.who||pending.winner!==winner)pending=null
+    }
+    if(!shot||skip||preview||due){
+      choose(s,voice,!shot||skip||preview)
+    }else if(!pending?.choice&&(cue||t>=length-1.25||voice.soon&&clock-reactionAt>16&&t>3.5)){
+      choose(s,voice.soon?{...voice,react:true}:voice,false,true,setShot)
+    }
+    if(pending){pending.speaker=voice.who;pending.winner=winner;pending.event=urgent}
     let v=shot&&operator(s,shot,clock-since,dt,length,last,focus!==false&&focus!=='off')
     if(!v){
       pending=null

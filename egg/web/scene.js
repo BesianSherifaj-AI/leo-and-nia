@@ -847,10 +847,21 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   // Camera path supplied by the live director. Residents never see through it.
   const shot={pos:vec(6,4,9),target:vec(0,1,0),fov:38,kind:'Live'};
   function setShot(next){
+    if(nextRoots.length&&!disposed)picture.prepare(nextRoots.shift()).catch(e=>console.warn('Shot preparation',e.message));
     shot.pos.copy(next.pos);shot.target.copy(next.target);shot.fov=next.fov;
     shot.kind=next.kind||'Live';shot.near=next.near||.04;
     shot.focus=next.focus;shot.blur=next.blur;shot.type=next.type;
   }
+  // Stage one root per frame. prepare() shares the loader's queued promise.
+  const nextRoots=[];
+  setShot.prepare=v=>{
+    nextRoots.length=0;
+    const part=v.station||({music:'piano',print:'fabricator',cook:'kitchen',draw:'board'})[v.k]||v.k||v.type;
+    const fixture=decor?.parts[part];
+    if(fixture?.traverse)nextRoots.push(fixture);
+    for(const root of scene.children)if(root.userData.name&&
+      (root.userData.name===v.name||v.cast.some(b=>b.n===root.userData.name)))nextRoots.push(root);
+  };
   // Only a directed lens owns the focus plane. Keep automatic focus for
   // every other camera, including photographs taken by the residents.
   const autoFocus=light.focusDistance;
@@ -924,7 +935,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       // What stands in front of the lens. The Egg itself is not in the way.
       const a=s.scope.az*RAD,h=clamp(s.scope.alt,-30,89.9)*RAD;cam.aspect=aspect;cam.fov=s.scope.fov/Math.min(1,aspect)*1.06;cam.position.set(5.6,s.scope.alt>2?1.6:2.2,-.75);cam.rotation.set(h,-a,0,'YXZ');
     }else if(free){
-      const vertical=shot.type?(shot.type==='two'||shot.type==='group'?1:1.19):1.45;
+      const vertical=shot.type?1:1.45;
       cam.aspect=aspect;cam.fov=aspect<1?Math.min(80,shot.fov*vertical):shot.fov;cam.position.copy(shot.pos);cam.lookAt(shot.target);
     }else if(orbit){
       const radius=distance*Math.cos(elevation);

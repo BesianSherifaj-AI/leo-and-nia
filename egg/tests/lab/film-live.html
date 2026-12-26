@@ -11,7 +11,7 @@ import {createWorld,snapPose} from '../../web/engine.js'
 import {fixture} from './film-state.mjs'
 import {protectedAreas} from '../../web/framing.js'
 const q=new URLSearchParams(location.search)
-q.set('sound','0');q.set('fps','15')
+q.set('sound','0');q.set('fps',q.has('bench')?'60':'15')
 history.replaceState(null,'','?'+q)
 const html=await (await fetch('../../web/live.html')).text()
 document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML
@@ -27,6 +27,11 @@ s.sky.hour=Number(q.get('hour')||16);s.sky.weather=q.get('weather')||'clear'
 Object.assign(s,{time:2,show:{title:'Leo & Nia',bodies:'real',goal:{label:'Fill the valley',now:3,target:41}},
   engine:{label:'Simulated footage'},events:[],requests:[],credits:[],notes:{},shots:[],gear:{},blocks:{},minds:a.minds,
   caption:{id:1,at:0,until:8,elapsed:2,who:Object.keys(a.people)[0],text:q.get('long')?'I like the way the light moves through the trees in the afternoon. Look at those shadows.':'Look at the light on the glass.'}})
+if(q.has('bench'))s.caption=null
+if(q.has('shared')){
+  s.plot={name:'The Long Way Over',done:3,cells:Array(10).fill([0,0,0])}
+  for(const m of Object.values(s.minds)){m.doing={kind:'build'};m.label='Building'}
+}
 if(q.has('thought'))s.minds.Nia.thought='I could use that blue in my drawing.'
 const get=window.fetch
 window.fetch=(url,...args)=>{
@@ -43,6 +48,7 @@ window.WebSocket=class{
     setTimeout(()=>{this.onopen();send({full:true,snap:s,sheets:a.sheets})},0)
   }
   send(){}
+  close(){this.readyState=3}
 }
 await import('../../web/live.js')
 const {scene,director}=window.egg
@@ -52,18 +58,24 @@ for(let i=0;i<80;i++){
   if(i>9&&Object.keys(a.people).every(n=>scene.bodyReady(n)))break
 }
 if(q.has('close')&&!q.has('finish'))director.next()
-if(q.has('finish'))send({snap:{...s,caption:null,events:[{id:1,kind:'gallery',at:2,who:'Nia'}],gallery:[{id:1,title:'Afternoon light',by:'Nia',slot:0,lines:fixture('draw')(0).sheets.wall}]}})
+if(q.has('finish'))send({snap:{...s,caption:null,events:[{id:1,kind:'gallery',at:2,who:'Nia'}],gallery:[{id:1,title:'Afternoon light',by:'Nia',slot:Number(q.get('slot')||0),lines:fixture('draw')(0).sheets.wall}]}})
 await new Promise(r=>setTimeout(r,q.has('finish')?2900:500))
 window.lab={step(){director.next()},info(){
-  const areas=protectedAreas(s,scene.project),visible=[],covered=[]
+  const frame=document.getElementById('world').getBoundingClientRect()
+  const areas=protectedAreas(s,scene.project,frame.width/frame.height),visible=[],covered=[],fonts=[]
   for(const id of ['place','side','cast','hint','alert','caption']){
     const node=document.getElementById(id),b=node.getBoundingClientRect(),style=getComputedStyle(node)
     if(!b.width||style.visibility==='hidden'||style.opacity==='0'||document.getElementById('ui').hidden)continue
     visible.push(id)
-    if(areas.some(r=>r[0]*innerWidth<b.right&&r[2]*innerWidth>b.left&&r[1]*innerHeight<b.bottom&&r[3]*innerHeight>b.top))covered.push(id)
+    for(const n of node.querySelectorAll('*'))if(n.innerText&&n.offsetWidth)fonts.push(parseFloat(getComputedStyle(n).fontSize))
+    if(areas.some(r=>r[0]*frame.width<b.right-frame.left&&r[2]*frame.width>b.left-frame.left&&r[1]*frame.height<b.bottom-frame.top&&r[3]*frame.height>b.top-frame.top))covered.push(id)
   }
   const box=document.getElementById('caption')
-  return {visible,covered,caption:[box.clientHeight,box.scrollHeight],subject:director.subject,focus:scene.picture.info().post.focus}
+  return {visible,covered,font:Math.min(...fonts),plans:[...document.querySelectorAll('.plate:not([hidden]) p')].map(n=>n.textContent),bottom:box.getBoundingClientRect().bottom/innerHeight,caption:[box.clientHeight,box.scrollHeight],subject:director.subject,focus:scene.picture.info().post.focus}
 }}
+if(q.has('bench')){
+  const {speed}=await import('./film-bench.mjs')
+  window.lab.speed=()=>speed(window.egg)
+}
 document.title='ready'
 </script>
