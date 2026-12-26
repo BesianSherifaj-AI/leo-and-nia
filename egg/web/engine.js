@@ -5,13 +5,19 @@ import {kindOf,h,width,depth,mass} from './item-spec.js'
 export {kindOf}
 import {build} from './creative.js'
 import {wipePath} from './board.js'
-import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade,lifeStep,inPlot} from './activities.js'
+import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
 import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {freshCast} from './cast.js'
 import {noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 import {slope,near as formsNear,formAt} from './forms.js'
-export {upgrade}
+import {owns,support} from './mechanics.js'
+import * as workshop from './workshop.js'
+export function upgrade(s){
+  upgradeLife(s)
+  workshop.init(s)
+  return s
+}
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
 export const ops=['approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build',...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -178,7 +184,7 @@ export function reset(s,kind){
   if(kind==='Everything'){
     const cast=s.cast;Object.assign(s,fresh);s.cast=cast
     for(const n of crew){s.minds[n]=home.mind();s.skills[n]={};s.drafts[n]='';s.hoops[n]={shots:0,made:0,run:0};s.game.score[n]=0}
-    again();return
+    again();workshop.reset(s,kind);return
   }
   if(kind==='Environment'){
     for(const key of ['people','items','lines','paint','plot','game','sky','tune'])s[key]=fresh[key]
@@ -199,6 +205,7 @@ export function reset(s,kind){
     s.skills=Object.fromEntries(Object.keys(s.minds).map(n=>[n,{}]))
     for(const n of Object.keys(s.minds))s.minds[n].practice=[]
   }else throw Error('Unknown reset')
+  workshop.reset(s,kind)
 }
 function rayDistance(start,end,point){
   let t=0,d=0
@@ -623,10 +630,16 @@ export function surfaceForItem(id,b){
 export function restingSurface(s,id){
   const b=s.items[id]
   if(!b||owner(s,id)||Math.hypot(b.vx||0,b.vy||0,b.vz||0)>.035)return null
-  return surfaceForItem(id,b)
+  return id[0]==='t'&&owns(s,id)?support(s,id):surfaceForItem(id,b)
 }
 function clearFloor(s,p,item,t){
-  if(p.y>.01||Math.hypot(t.x,t.z)>6.98-Math.max(width[item],depth[item]))return false
+  if(p.y>.01)return false
+  const radius=Math.max(width[item],depth[item]),r=Math.hypot(t.x,t.z)
+  if(r>6.98-radius){
+    if(s.practiceRoom||r<land.shell+radius||r>land.edge-radius)return false
+    const who=Object.keys(s.people).find(n=>s.people[n]===p)
+    if(!who||blocked(s,who,t.x,t.z,0,true))return false
+  }
   if(Object.values(s.people).some(q=>dist(q,t)<.25+Math.max(width[item],depth[item])))return false
   for(const box of [...Object.values(surfaces),...(s.practiceRoom?[]:Object.values(solids)),board]){
     if(Math.abs(t.x-box.x)<box.rx+width[item]+.03&&Math.abs(t.z-box.z)<box.rz+depth[item]+.03)return false
@@ -1338,7 +1351,7 @@ const outerTray=(b,id)=>{for(const t of boardSpots)if(t.id!=='wall'&&Math.abs(b.
 // While something is being built, loose props bounce off the rug instead of vanishing inside it.
 const rug={x:plot.x,z:plot.z,rx:plot.half,rz:plot.half,top:3}
 function physics(s,dt,events){
-  const loose=Object.entries(s.items).filter(([id,b])=>!owner(s,id)&&!b.hidden&&!(b.fixed>s.time))
+  const loose=Object.entries(s.items).filter(([id,b])=>!(id[0]==='t'&&owns(s,id))&&!owner(s,id)&&!b.hidden&&!(b.fixed>s.time))
   let steps=1
   for(const [,b] of loose){
     b.vx??=0;b.vz??=0;b.vy??=0

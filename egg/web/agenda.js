@@ -570,7 +570,7 @@ const own={
     if(pose)return pose
     if(dist(p,q)>3.6&&!down(p)&&!p.ground&&!p.ride)return act([{op:'go',to:peer,near:2.4}])
     if(a.lookedAt&&s.time-a.lookedAt<12)return wait(1)
-    if(s.time-(a.faced||-99)>6){a.faced=s.time;return act([{op:'look',target:peer}])}
+    if(!a.faced){a.faced=true;return act([{op:'look',target:peer}])}
     a.where='You chose to watch '+peer+'.'
     return {need:'look'}
   },
@@ -619,12 +619,12 @@ const own={
       }
     }
     if(a.next?.do==='leave'){compute(s,n,a,a.next);a.next=null}
-    if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    if(a.then||a.fabricated){if(s.screen?.by===n)s.screen.off=s.time;return done}
     if(p.held)return act(emptyHand(p,a))
     if(down(p))return act([{op:'stand'}])
     if(!near(p,'computer',.3))return act([{op:'station',target:'computer'}])
     if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:Math.min(9,1.2+(a.next.program||'').length/260)}])}
-    if(a.next){const r=a.next;a.next=null;a.typed=false;compute(s,n,a,r);return wait(.4)}
+    if(a.next){const r=a.next;a.next=null;a.typed=false;return compute(s,n,a,r)||wait(.4)}
     return {need:'code'}
   },
   wander(s,n,a){
@@ -657,6 +657,11 @@ function compute(s,n,a,r){
     const result=workApply(s,n,r.workshop)
     const msg=(result.ok?'':'Workshop error: ')+result.text
     a.told=msg
+    if(result.job){
+      const job=result.job,ops=['hand','table'].includes(job.thing.size)?[{op:'station',target:'fabricator'},job]:[job]
+      a.job={text:'build '+job.thing.name,workshop:true,ops}
+      return act(ops)
+    }
     if(s.screen?.work){a.log=[...a.log,msg].slice(-5);return}
     return say(msg,result.faults?.length?JSON.stringify(result.faults):'')
   }
@@ -738,6 +743,12 @@ export function next(s,n){
   const m=s.minds[n],a=m.doing
   if(a.sent!==undefined&&m.results!==a.sent){
     // A failed step changes the plan. Several failures end the activity.
+    if(a.kind==='computer'&&a.job?.workshop){
+      a.told=m.result?.result||'No fabrication result'
+      a.fabricated=!!m.result?.ok
+      settleJob(a,m.result,s);a.sent=undefined
+      return a.fabricated?wait(.05):{fail:a.told}
+    }
     if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(m.result&&!m.result.ok){a.fails++;a.why=m.result.result}
     else if(a.fails)a.fails-=.5

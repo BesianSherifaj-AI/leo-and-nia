@@ -40,9 +40,10 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 ## A mind of their own
 
 * **They know what is true.** Each resident knows that a language model writes their thoughts, where the PC stands, the date and the time. If they do not know something, they are told to say so.
-* **They remember.** Everything they did, said, saw and wrote is in front of them each time they think. With a big context, such as 144,000 tokens in LM Studio, that is a long life. What gets too long is condensed, never cut off.
+* **They choose what to notice.** A resident can focus on a person, an object, a sound, a feeling in the body or a thought. They get a few details, a short account of what else is happening and space for four private notes. A new sound can reach them without turning their head.
 * **They have five senses.** What they see, hear, touch, smell and taste is worked out from what is really around them: the soup, the rain, cold stone, who is near.
-* **They may say no.** Switch from **Order** to **Ask** next to the message box. An order is always done. When you ask, they decide, and they may refuse.
+* **They may say no.** In **Ask** mode they can refuse, stay silent, nod, look away or keep resting. Even the word “stop” is a request. Use the **Stop** button to interrupt them directly.
+* **They can speak with their faces and hands.** A resident can choose a gesture on its own or time it to a spoken word. The mouth follows the recorded voice. Both hands support a heavy cube, and the resident can feel what each hand touches.
 * **Nothing is a prop.** The telescope shows the real stars, planets and Moon phase over your town at this minute. The computer runs real programs. The pot really cooks what they put in, too long and it burns. The machine makes the gadgets they design.
 
 ## What is theirs and what is code
@@ -56,7 +57,7 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 | Big designs | A program for the computer. A flying printer then builds the house, tower or village live, piece by piece | Runs the program, shows its errors, warns about pieces that hang in the air |
 | Cooking | What goes into the pot, for how long, and whether they like it | Heat, taste, smell and the pantry |
 | Telescope | Where to look and how close | The real sky over your place |
-| Inventing | The parts of a gadget, how they move, and what it can do: drive, fly, shine, shoot foam balls, make bubbles and more | Puts the parts together and makes them work |
+| Workshop | The shape of each piece, where it fits, which plugs connect and what the chip runs | Checks the design and simulates power, radio signals, moving parts and contact with the ground |
 | Football | Pass, shoot, dribble, defend, power and height | Ball physics and goals |
 | Music, dance, hoops | Every note, move, angle and power | Sound, blending and physics |
 | Each other | Yes, no or later when somebody asks them for something. Handshakes and hugs too | Brings both bodies together |
@@ -71,7 +72,7 @@ Write in plain words, or speak: click the microphone, or hold **V** while you ta
 
 For example: “Leo, walk around the piano twice, then point at Nia”, “follow me”, “Mira, build a house with a lamp at the flag”, “Nia, drive your car to the pond”, “everybody stop”.
 
-* **Your word comes first.** They stop what they are doing, carry out the order and go back to their own plan. “After that” puts an order at the end of the list. You can see, reorder and delete every order.
+* **Order** gives your instruction priority. A resident can report an obstacle or resume a paused order. A second resident still decides whether to join. The studio labels direct actions and voice tests as host overrides.
 * **Among themselves they choose.** When one resident asks another, the other one may say no or later.
 * Put up the **flag** to show them a place.
 * **The door.** One button at the top locks the Egg, calls everybody in first if you like, and opens it again.
@@ -86,7 +87,7 @@ For example: “Leo, walk around the piano twice, then point at Nia”, “follo
 | Resident | What they feel, want and think, their senses and their life so far. Orders, activities, character, private guidance, notebook, look, voice, what they carry |
 | Build | 62 kinds of blocks, 11 free shapes in 10 materials at any size and angle, box fill, ready machines, the flying printer, undo |
 | Computer | The same computer they use: write a program, run it, let the printer build it, or put it on a chip |
-| Things | Gadgets, vehicles, toys, chests and the pantry. Spawn, use, move, or let somebody invent one |
+| Things | The workshop, shared library, live controls, gadgets, toys and chests |
 | World | The door, the clock of your PC or your own time, your place on Earth, weather, lights, flag, buildings |
 | Boards | Draw on both boards yourself, and look through the album of their work |
 | Mind | Any model from your LM Studio with its full context, how many think at once, how freely they think, order or ask, memory limits |
@@ -96,6 +97,19 @@ For example: “Leo, walk around the piano twice, then point at Nia”, “follo
 **Their eyes** shows the world as one of them sees it, with a display of time, direction, temperature, what they hear, smell and feel, and what they want. **Telescope** shows what is in the lens.
 
 In the picture you can select, move, build, remove and use anything, or step in and walk around with W A S D. Right-click for more. **Blocks** work like in a certain famous game: levers, buttons, plates, sensors, clocks and wires carry power to lamps, doors, pistons, motors, fans, belts, launchers and fireworks, with torches, repeaters and gates for logic. Counters, dials, displays, signs, chests and chips go further: a chip runs a small program ten times a second.
+
+## Make a shape or a machine
+
+Open **Things → Workshop**. Residents use the same tools at the computer. They can read the dimensions, connections and faults. With vision on, they also see the workbench. They choose their own designs.
+
+1. Give a design a name and choose **New solid**. Add a box or a ball, turn an outline around an axis, or pull it along a path. Join pieces or cut one out of another. Click the preview to enlarge it.
+2. **Save design** adds a copy to the shared library with its maker and an ID. Open it to make a new version. Choose **use** to put it inside a new shape, or **custom** to fit it into an assembly. A computer program can also place it in a building with `shape("a1", x, y, z, width, height, depth)`. Replace `a1` with its library ID. The editor uses metres and the building program uses half-metre blocks.
+3. Choose **New assembly**. Add parts, choose two plugs and press **Connect**. Use **Test** to find faults. **Save design** and then **Build** make a physical copy. Use **Chip program and USB** to write a file and transfer it through a cable or a memory stick.
+4. Pick a built machine and press **Inspect** to see its parts, plugs and live readings. A resident can hold a joystick or reach for it. You can drag the same stick or use its arrow keys. Releasing it lets it spring back to centre.
+
+In a radio car, the transmitter sends the stick position to a receiver on the same channel. A chip reads the signal and controls the motors. Axles turn the wheels, and the tyres need grip to move the car. Older vehicles that used a built-in drive still work and are marked **legacy drive**.
+
+Open **Reference and advanced edits** for the current limits. Very thin details can fall between grid points. Moving custom parts use boxes to approximate their surfaces, so small gaps can behave differently in motion.
 
 ## Go live
 
@@ -154,6 +168,8 @@ The simulation runs once, in a hidden worker page. Bodies walk, collide, grip an
 | [egg/mind.py](egg/mind.py) | What every thought begins with: the truth about their world, who they are, and their life so far |
 | [egg/listen.py](egg/listen.py) | Your voice into text, on the processor |
 | [egg/act.py](egg/act.py) | Prompts for your orders, steps with the body, building outside, inventing and football |
+| [egg/resident.py](egg/resident.py), [attention.js](egg/web/attention.js) | What a resident notices and how a decision is checked |
+| [workshop.js](egg/web/workshop.js), [circuits.js](egg/web/circuits.js), [mechanics.js](egg/web/mechanics.js) | Shared designs, power, radio, chips and moving parts |
 | [egg/life.py](egg/life.py), [hands.py](egg/hands.py) | Prompts for free time and talking, and for each stroke, phrase and throw |
 | [egg/audience.py](egg/audience.py), [safety.py](egg/safety.py), [voice.py](egg/voice.py) | Chat input, text filter and Windows voices |
 | [egg/web/engine.js](egg/web/engine.js), [activities.js](egg/web/activities.js) | Bodies, physics and every activity |
@@ -175,12 +191,14 @@ Everything listens on this PC only. The studio key and the stream key are separa
 ## Tests
 
 ```powershell
-node --test egg/tests/
+node egg/tests/drive-world.test.mjs
+node egg/tests/hour.test.mjs
+py -3.11 egg/tests/test_resident.py
 py -3.11 egg/tests/test_server.py
 ```
 
-They need no model, browser or network.
+The first two tests use stand-in decisions. One resident builds and drives a radio car. The other test checks that an hour of chosen rest survives requests, a refusal, a nod and a glance away. The server tests use a temporary local server.
 
 ## License notes
 
-Three.js is included under its [MIT license](egg/web/vendor/LICENSE). The drawings, buildings and tunes of the scripted demo are original, and all music is generated on your PC. The furniture, trees and machine parts were made for this project with Codex and Blender.
+Three.js is included under its [MIT license](egg/web/vendor/LICENSE). Rapier 0.21.0 is included under the [Apache 2.0 license](egg/web/vendor/rapier-LICENSE). The drawings, buildings and tunes of the scripted demo are original, and all music is generated on your PC. The furniture, trees and machine parts were made for this project with Codex and Blender.

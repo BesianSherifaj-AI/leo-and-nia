@@ -3,6 +3,7 @@
 Nothing here is a script. A decision is a short list of small steps that the engine carries out and
 measures. Orders from the host arrive as tasks that must be done. Wishes from other residents are
 offers, and the resident decides."""
+import make
 from hands import INK, CARE, name, number, obj, one, some, words
 from safety import speech, tidy
 
@@ -20,10 +21,11 @@ MATERIALS = ["plain", "wood", "stone", "brick", "metal", "glass", "glow", "cloth
 SHADES = ["white", "cream", "red", "orange", "yellow", "green", "mint", "teal", "blue", "navy", "purple", "pink", "brown", "gray", "black", "gold"]
 ZOOM = {"wide": 25, "middle": 8, "strong": 1, "strongest": .1}
 TOPS = ["table", "piano", "computer", "kitchen", "game table", "bench", "big board", "floor"]
-POWERS = ["drive", "fly", "foam", "bubbles", "confetti", "water", "firework", "light", "motor", "tone", "jump"]
+POWERS = ["fly", "foam", "bubbles", "confetti", "water", "firework", "light", "motor", "tone", "jump"]
 POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
 
-RULES = """A short list of steps is performed in order. You learn what actually happened afterwards. Use only available operation names and targets. The host is You in the lists.
+RULES = """The computer has a workshop for designing shapes, connecting parts and programming chips.
+A short list of steps is performed in order. You learn what actually happened afterwards. Use only available operation names and targets. The host is You in the lists.
 go, circle, follow, walk (forward/right in metres), turn (degrees right), jump, sit, stand, look, point and body (poses timed in tenths) move your body. take, give, greet, use, kick, throw and ride include the approach. put on lays a held thing on a surface. examine approaches and inspects. ask invites a resident, who decides. say contains actual words or brackets. write is a notebook entry. set text is for signs and chips.
 start begins an activity. Choose a partner with together (alone or an invitation), a listed target if needed, and posture keep, sit or stand. idea is descriptive only. wait and follow use seconds. For exact limits, names and other operations use help."""
 ORDER = "Host Order. Only the requested work takes priority, including its counts, timing and sequence. No extra acknowledgment or gesture is owed. A real obstacle can be reported as cannot."
@@ -81,6 +83,9 @@ def _rows(c, key, n, limit=200):
 def scene(c):
     """What a resident knows and perceives right now, in plain lines. The engine measured every one of them."""
     out = [_text(c, "where", 900)]
+    if c.get("controls"):
+        out.append("Controls in reach. Joystick x,y, slider and lever range from −1 to 1. Button range is 0 to 1. "
+                   + ", ".join(p["thing"] + "." + p["part"] + " " + p["kind"] for p in c["controls"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):
         rows = [tidy(t, 160) for t in feel.get(key) or []]
@@ -110,7 +115,7 @@ def steps_schema(c):
     names = lambda key, extra=(): list(dict.fromkeys([tidy(t, 40) for t in c.get(key) or []] + list(extra)))[:90]
     people, places, small, rides = names("people"), names("places"), names("small"), names("rides")
     anything = list(dict.fromkeys(people + small + rides + places + names("heldNames")))
-    rows = []
+    rows = make.controls(c)
 
     def add(kind, **fields):
         if all(field.get("enum") != [] for field in fields.values()):
@@ -188,7 +193,7 @@ Think of a box: x 0 left to 10 right, y 0 bottom to 10 top, z 0 front to 10 back
 shape: plain bodies box, ball, tube, cone, wheel, ring, or finished machine parts, which fill the size you give them: gear, propeller, tyre, rim (they turn around x), spring, pipe, bolt, antenna (upright along y), elbow, seat, wing (points to the right), fin, dish, lens, screen, button, lever, handle, engine, exhaust, tank, grille, chain, hook, bell, bulb, horn, mask, crystal, sail.
 Parts must touch each other, so work out where each one ends: a part at y 5 with height 2 reaches from 4 to 6.
 size: hand (you can hold it), table, big, ride (somebody can sit on it, add a part called seat).
-does: what it can do when it is used, one to three of drive, fly, foam (shoots soft foam balls), bubbles, confetti, water, firework, light, motor (moving parts run), tone, jump. Give it only what its design explains.""" + CARE
+does: what it can do when it is used, one to three of fly, foam (shoots soft foam balls), bubbles, confetti, water, firework, light, motor (moving parts run), tone, jump. Give it only what its design explains.""" + CARE
 CODE = """You sit at a computer and write programs in Python. The computer really runs them and shows you what comes out, also the errors. Nothing is prepared.
 Normal Python: variables, if, for, while, def, lists, dicts, classes, f-strings, math, random, print. So it is also a calculator: print(17*23). save(name, text) and load(name) keep files, data() gives you numbers about the world here (time, weather, people, buildings, garden).
 The computer also supports building designs and chip programs. Use help design or help chip for functions and units.""" + CARE

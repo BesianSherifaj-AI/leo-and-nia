@@ -4,11 +4,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
 
-<<<<<<< here
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=6
-=======
 const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=12
->>>>>>> team 2
 const skins=new Set(['head','neck','arms','skin','nails'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
 const headParts=new Set([...hair,'head','eye','eyel','eyer','iris','pupil','teeth','tongue'])
@@ -54,12 +50,8 @@ function skinLight(shader,folds,scalp){
     `float nl = dot(geometryNormal, directLight.direction);
      float wrap = max(0.,(nl+.42)/1.42);
      vec3 scattered = mix(vec3(dotNL),vec3(wrap),vec3(.59,.23,.15));
-<<<<<<< here
-     scattered += vec3(.65,.085,.028) * thinSkin * pow(max(0.,-nl),2.);
-=======
      float through = max(0.,-dot(geometryViewDir,directLight.direction));
      scattered += vec3(.86,.145,.05) * thinSkin * smoothstep(-.12,.91,-nl) * (.55+.9*through);
->>>>>>> team 2
      reflectedLight.directDiffuse += directLight.color * scattered * BRDF_Lambert(material.diffuseColor);`)
   shader.uniforms.scalpShade=scalp
   shader.uniforms.skinFolds={value:folds}
@@ -78,12 +70,6 @@ function skinLight(shader,folds,scalp){
         roughnessFactor += .045*crease;
       #endif`)
     .replace('#include <opaque_fragment>',`
-<<<<<<< here
-      #ifdef USE_ROUGHNESSMAP
-        vec3 wetRay = inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
-        float skyBand = smoothstep(.04,.42,wetRay.y);
-        outgoingLight += irradiance*film*(.006+.039*skyBand);
-=======
       // The room's hemisphere has almost equal sky and ground intensities.
       // Restore the occlusion of the lower hemisphere by the clothed body.
       vec3 skinN = inverseTransformDirection(normal,viewMatrix);
@@ -97,7 +83,6 @@ function skinLight(shader,folds,scalp){
         float gloss = smoothstep(.42,.65,1.-roughnessFactor);
         float glimmer = pow(pane,10.)*(.004+.022*gloss);
         outgoingLight += irradiance*(film*(.006+.039*skyBand)+glimmer);
->>>>>>> team 2
       #endif
       #include <opaque_fragment>`)
 }
@@ -142,10 +127,6 @@ function eyeLight(shader,up){
 
 function hairLight(shader,complexion){
   shader.uniforms.complexion={value:complexion}
-<<<<<<< here
-  // Coarser mip levels average many filaments into partly covered pixels.
-  // Retain their density with distance without stippling the opaque core.
-=======
   // Follow the combed guides through the same bone transforms as the hair.
   shader.vertexShader='attribute vec3 _strand; varying vec3 vStrand;\n'+shader.vertexShader
     .replace('#include <skinnormal_vertex>',`#include <skinnormal_vertex>
@@ -154,24 +135,10 @@ function hairLight(shader,complexion){
       #else
         vStrand = normalMatrix*_strand;
       #endif`)
->>>>>>> team 2
   const chunk=T.ShaderChunk.lights_physical_pars_fragment.replace(
     'reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',
     `vec3 H = normalize(directLight.direction+geometryViewDir);
      float longitudinal = dot(H,strand);
-<<<<<<< here
-     float sheen = pow(max(0.,1.-longitudinal*longitudinal),17.);
-     vec3 tint = mix(vec3(.055),sqrt(material.diffuseColor),.55);
-     reflectedLight.directSpecular += .058*irradiance*tint*sheen;`)
-  shader.fragmentShader='uniform vec3 complexion;\nvec3 strand;\n'+shader.fragmentShader
-    .replace('#include <lights_physical_pars_fragment>',chunk)
-    .replace('#include <map_fragment>',`#include <map_fragment>
-      vec3 dy = dFdy(vViewPosition)*dFdx(vMapUv.x)-dFdx(vViewPosition)*dFdy(vMapUv.x);
-      strand = dy*inversesqrt(max(1.e-22,dot(dy,dy)));
-      diffuseColor.a *= 1.+1.9*smoothstep(.6,3.,length(vViewPosition));
-      float rim = smoothstep(.755,.988,vMapUv.y)*(1.-step(.25,vMapUv.x));
-      diffuseColor.rgb = mix(diffuseColor.rgb,complexion,.26*rim);`)
-=======
      float sheen = pow(max(0.,1.-longitudinal*longitudinal),14.);
      float shifted = abs(longitudinal)-.14*max(0.,dot(H,geometryNormal));
      sheen += .67*pow(max(0.,1.-shifted*shifted),44.);
@@ -198,7 +165,6 @@ function hairLight(shader,complexion){
       diffuseColor.a *= mix(1.+1.9*distanceFade,.42+.34*distanceFade,edge);
       float rim = pow(smoothstep(.79,.992,vMapUv.y),1.65)*edge;
       diffuseColor.rgb = mix(diffuseColor.rgb,complexion,.71*rim);`)
->>>>>>> team 2
 }
 
 function surface(src,far,folds,up,scalp){
@@ -212,28 +178,15 @@ function surface(src,far,folds,up,scalp){
   if(skin){
     m.roughness=m.roughnessMap?1:role==='nails'?.37:.55
     if(!far){
-<<<<<<< here
-      m.specularIntensity=.67
-      m.onBeforeCompile=s=>skinLight(s,folds,scalp)
-      m.customProgramCacheKey=()=>'skin6'
-=======
       m.specularIntensity=role==='head'?.82:.67
       m.onBeforeCompile=s=>skinLight(s,folds,scalp)
       m.customProgramCacheKey=()=>'skin8'
->>>>>>> team 2
     }
   }else if(strands){
     const small=role==='lash'||role==='brow'
     m.side=T.DoubleSide;m.alphaTest=small?.025:far?.085:.19
     m.alphaToCoverage=false;m.roughness=.59
     m.transparent=small;m.depthWrite=!small;m.forceSinglePass=true
-<<<<<<< here
-    if(!far)m.specularIntensity=.12
-    if(!small&&m.map&&!far){
-      const tone=m.userData.complexion=new T.Color()
-      m.onBeforeCompile=s=>hairLight(s,tone)
-      m.customProgramCacheKey=()=>'hair6'
-=======
     if(m.map)m.map.anisotropy=4
     if(!far)m.specularIntensity=.12
     if(!small&&m.map&&!far){
@@ -241,7 +194,6 @@ function surface(src,far,folds,up,scalp){
       m.defaultAttributeValues={_strand:[0,0,0]}
       m.onBeforeCompile=s=>hairLight(s,tone)
       m.customProgramCacheKey=()=>'hair7'
->>>>>>> team 2
     }
   }else if(eye){
     m.roughness=.16
@@ -263,11 +215,7 @@ function surface(src,far,folds,up,scalp){
   return m
 }
 
-<<<<<<< here
-function tint(m,look){
-=======
 function tint(m,look,who){
->>>>>>> team 2
   const role=roleOf(m)
   if(skins.has(role)){
     m.color.set(look.skin)
@@ -275,12 +223,8 @@ function tint(m,look,who){
     if(role==='nails')m.color.lerp(new T.Color(0xffe4dc).multiplyScalar(m.map?1/.655:1),.20)
   }else if(hair.has(role)){
     m.userData.complexion?.set(look.skin)
-<<<<<<< here
-    m.color.set(role==='lash'?'#261d1d':look.hair)
-=======
     const brown=who==='nia'&&role==='hairlong'&&look.hair===looks.Nia.hair
     m.color.set(role==='lash'?'#261d1d':brown?'#402924':look.hair)
->>>>>>> team 2
     if(m.map)m.color.multiplyScalar(1/.434)
   }else if(role==='shirt'||role==='pants'){
     m.color.set(look[role])
@@ -347,11 +291,7 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
   }
   function setLook(next){
     Object.assign(current,next)
-<<<<<<< here
-    for(const m of materials.values())tint(m,current)
-=======
     for(const m of materials.values())tint(m,current,who)
->>>>>>> team 2
     show()
   }
   // Correct only opposing muscle combinations. Keep the requested weights

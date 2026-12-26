@@ -11,6 +11,19 @@ import {createMotion} from '../web/motion.js'
 import {selfText,start,step} from '../web/express.js'
 import {loadRig} from './rig.mjs'
 
+test('voice preparation counts unpaused seconds at high world speed',()=>{
+  const s=createWorld()
+  const life=createLife(s,{ready:()=>false,demo:()=>false,engaged:()=>false,changed(){},speak:()=>new Promise(()=>{})})
+  s.settings.speed=10
+  life.tell('Leo','Waiting for sound.')
+  s.time+=10;life.step(1)
+  assert.ok(!s.caption)
+  life.step(0)
+  assert.ok(!s.caption)
+  s.time+=50;life.step(5)
+  assert.equal(s.caption.text,'Waiting for sound.')
+})
+
 test('worker shares the clip clock with eyes and viewers across speed changes and stalls',async()=>{
   const s=createWorld(),calls=[],timeline={seconds:2,words:[[0,0,5]],shapes:[[0,21],[.5,1]]}
   const speech=createSpeech(s,async(path,data)=>{calls.push([path,data]);return {ok:true,timeline}})

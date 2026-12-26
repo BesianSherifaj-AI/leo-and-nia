@@ -21,7 +21,7 @@ import {startPrint} from './store.js'
 import {skyText,skyTargets} from './clock.js'
 import {compass} from './sky.js'
 import {start as begin_} from './express.js'
-import {resolve,leanBy} from './cues.js'
+import {resolve} from './cues.js'
 import {zone} from './nav.js'
 import {B} from './grid.js'
 
@@ -61,12 +61,13 @@ export function activityRequest(text){
 export function goalFor(kind,idea='',extra={}){
   return {kind,idea:String(idea),...extra,data:{...extra.data}}
 }
+const weatherFor=text=>has(text,weathers)||(/firefl/i.test(text)?'fireflies':/sun|stop/i.test(text)?'clear':/north|green sky/i.test(text)?'aurora':pick(weathers.slice(1)))
 function demoGoal(kind,idea='',extra={}){
   const text=String(idea),data={}
   if(kind==='dance'){const k=has(text,dances);if(k)data.style=k;else data.styles=[pick(dances),pick(dances)]}
   if(kind==='lights'||kind==='weather')data.open=true
   if(kind==='lights')data.pick=has(text,moods)||(/night|sleep|warm|calm/i.test(text)?'cozy':/disco|dance|club/i.test(text)?'party':pick(moods))
-  if(kind==='weather')data.pick=has(text,weathers)||(/firefl/i.test(text)?'fireflies':/sun|stop/i.test(text)?'clear':/north|green sky/i.test(text)?'aurora':pick(weathers.slice(1)))
+  if(kind==='weather')data.pick=weatherFor(text)
   if(kind==='garden'){const k=seedsFor(text);if(k)data.seed=k;else data.pick=pick(seeds)}
   if(kind==='emote')data.pick=has(text,emotes)||pick(emotes)
   if((kind==='lights'||kind==='weather')&&(has(text,[...moods,...weathers])||/night|sleep|warm|calm|disco|club|firefl|sun|stop|north|green sky/i.test(text)))data.open=false
@@ -128,10 +129,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   if(s.plot)delete s.plot.asking
 
   // The caption is the public voice of the room. Private channels never reach it.
+  let voiceTime=0,lastTime=s.time
   const spoken=new Map(),delivered=new Set(),plain_=t=>typeof t==='string'?t.replace(/\s+/g,' ').trim().slice(0,320):''
   function caption(n,text,ask,by={}){
     const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null},rows=s.lines2??=[]
-    const mine={span,by,since:s.time,demo:demo()};spoken.set(row.id,mine)
+    const mine={span,by,since:voiceTime,demo:demo()};spoken.set(row.id,mine)
     rows.push(row)
     // Prepare audio once. Only this clip can start its cues.
     try{
@@ -151,7 +153,6 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     })
     const r=resolve(s,n,valid)
     if(r.cues.length)playCues(s,n,r.cues,voice)
-    for(const q of r.cues)leanBy(s,n,q,q.after,voice)
     odd.push(...r.missed.map(t=>'find “'+t+'”'))
     if(odd.length)live(s,n,'Your body could not '+odd.join(', ')+'.')
   }
@@ -164,7 +165,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(s.caption&&s.time<=s.caption.until&&s.people[s.caption.who])return
     if(s.caption)for(const n of crew())s.people[n].speaking=false
     const row=s.lines2?.[0],v=row&&spoken.get(row.id)
-    if(!row||v?.busy&&s.time-v.since<6)return
+    if(!row||v?.busy&&voiceTime-v.since<6)return
     s.lines2.shift();spoken.delete(row.id)
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*(s.settings.speed||1)
@@ -311,7 +312,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // Requests from the host or the audience wait here in priority order.
   function request(r){
     // The sky is not in the hands of a resident. A wish of the viewers changes it directly.
-    if(r.kind==='weather'){const w=demoGoal('weather',r.idea||'').data.pick;s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240;record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w);changed();return null}
+    if(r.kind==='weather'){const w=weatherFor(r.idea||'');s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240;record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w);changed();return null}
     const kind=r.kind,row={id:++s.serial,kind,idea:String(r.idea||'').slice(0,120),user:String(r.user||'').slice(0,40)||null,
       who:s.minds[r.who]?r.who:null,weight:Math.max(0,Math.min(100,Number(r.weight)||0)),at:s.time,status:s.settings.approve&&!r.host?'held':'waiting'}
     // Marks for work that was promised before: whose it is, how often it failed, and the build it belongs to.
@@ -743,7 +744,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(r.stay===false){a.stay=false;a.seconds=0;hold[n]=0}
     },{thread,source:'world',valid:()=>s.minds[n].doing===a})
   }
-  function step(){
+  function step(elapsed){
+    // The worker passes real, unpaused seconds. Offline simulations supply only world time.
+    voiceTime+=elapsed??Math.max(0,s.time-lastTime)/(s.settings.speed||1)
+    lastTime=s.time
     if(!demo())for(const n of crew()){
       const m=s.minds[n]
       if(m.doing&&!m.doing.mine){

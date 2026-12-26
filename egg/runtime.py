@@ -176,9 +176,10 @@ class Runtime:
             with self.lock:
                 self.windows.discard(me)
                 worker, empty = self.worker, not self.windows
-            if worker and empty:
+                last_host = host and not any(window.host for window in self.windows)
+            if worker and (empty or last_host):
                 try:
-                    worker.send('["detach"]')
+                    worker.send('["detach"]' if empty else '["releaseControls"]')
                 except ConnectionClosed:
                     pass
 

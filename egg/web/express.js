@@ -126,6 +126,8 @@ function apply(p,track,{cue,turn}){
     set('blink',true);set('breath',true)
     if(p.lean){p.lean.wait=0;p.lean.left=0}
   }
+  // Activate the torso on the same word boundary as the face and hands.
+  if(cue.lean)p.lean={...cue.lean,left:cue.seconds||null,wait:0}
   for(const {part,amount} of cue.moves){
     if(parts.has(part))for(const key of parts.get(part))set(key,amount)
     else if(part==='release lids')set('lids',null)

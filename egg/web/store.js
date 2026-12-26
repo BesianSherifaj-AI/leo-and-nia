@@ -1,7 +1,7 @@
 // Things and blocks that lie in a bag or in a chest, and the machine that prints a design
 // into the land. A bag belongs to a person, a chest stands somewhere and everybody can open it.
 import {B,cell,put,place,dig,reserved,solidAt,sound,key,kinds,contents,spot,touch} from './grid.js'
-import {addForm,dropForm,formsIn,frameOf,hanging} from './forms.js'
+import {addForm,dropForm,formsIn,frameOf,hanging,bindForms} from './forms.js'
 
 export {contents}
 export const ROOM={bag:600,chest:4000,things:12}
@@ -57,6 +57,7 @@ export function spill(s){
 const RATE=26
 export function startPrint(s,{name,by,site,cells,forms,ask}){
   s.prints??=[]
+  bindForms(s,forms)
   const loose=hanging(cells,forms),gone=new Set([...loose.cells,...loose.forms]);if(gone.size){cells=cells.filter(c=>!gone.has(c));forms=forms.filter(f=>!gone.has(f))}
   const list=[...cells.map(c=>({c})),...forms.map(f=>({f}))].sort((a,b)=>(a.c?a.c[1]*B:frameOf({turn:0,tilt:0,roll:0,...a.f}).lo[1])-(b.c?b.c[1]*B:frameOf({turn:0,tilt:0,roll:0,...b.f}).lo[1]))
   const job={id:(s.printId=(s.printId||0)+1),name,by,ask:ask||null,make:site.id,list,i:0,total:list.length,x:(site.x+site.w/2)*B,y:3,z:(site.z+site.d/2)*B,bad:gone.size,why:gone.size?'They hang in the air and touch nothing that stands':''}

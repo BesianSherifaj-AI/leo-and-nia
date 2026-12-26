@@ -356,12 +356,15 @@ function inspect(s,id){
 }
 function report(s,n,d,faults,text,mode){
   const id=(s.screen?.id||0)+1
-  const work={id,by:n,ref:d.kind==='solid'&&d.data.root?'draft':d.base||'',name:d.name,kind:d.kind,
-    mode:mode||d.mode||'orbit',focus:d.focus||'',thing:d.thing,parts:d.data.parts||[],links:d.data.links||[],profile:d.profile,
-    yaw:d.yaw,pitch:d.pitch,faults:d.thing?[]:faults,text}
+  const work=screenFor(id,n,d,faults,text,mode)
   s.screen={id,by:n,title:d.name||'Workshop',text,work,at:s.time||0}
   s.heavy=(s.heavy||0)+1
   s.work.rev++
+}
+function screenFor(id,n,d,faults,text,mode){
+  return {id,by:n,ref:d.kind==='solid'&&d.data.root?'draft':d.base||'',name:d.name,kind:d.kind,
+    mode:mode||d.mode||'orbit',focus:d.focus||'',thing:d.thing,parts:d.data.parts||[],links:d.data.links||[],profile:d.profile,
+    yaw:d.yaw,pitch:d.pitch,faults:d.thing?[]:faults,text}
 }
 const empty=()=>({name:'',kind:'',mode:'four',focus:'',data:{}})
 function focus(d,q){
@@ -481,7 +484,8 @@ export function apply(s,who,reply){
   if(faults.length&&!d.thing)log.push(faults.slice(0,3).map(f=>f.text).join(' · ')+(faults.length>3?' (of '+faults.length+')':''))
   const text=log.join('\n')
   d.rev=rev+1;w.drafts[who]=d
-  if(!physical)report(s,who,d,faults,text,op==='list'||!d.kind?'list':op==='profile'?'profile':null)
+  if(physical)w.rev++
+  else report(s,who,d,faults,text,op==='list'||!d.kind?'list':op==='profile'?'profile':null)
   return {ok:true,rev:d.rev,text:d.thing&&faults.length?[text,...faults.slice(0,3).map(f=>f.text)].join('\n'):text,faults,...(job?{job}:{})}
 }
 function describe(d){
@@ -523,7 +527,9 @@ export function context(s,who,vision=false){
 
 // Host-only catalogue metadata. The viewer never receives firmware or the other drafts.
 export function hostWork(s){
-  return {rev:version(s,'You'),library:Object.values(get(s).shelf).map(({ref,name,by,kind,parent})=>({ref,name,by,kind,parent}))}
+  const d=draftOf(s,'You')
+  const screen=s.screen?.work?.by==='You'?s.screen.work:d?screenFor(0,'You',d,[],describe(d)):null
+  return {rev:version(s,'You'),screen,solids:screen?referenced(s,screen,false):{},library:Object.values(get(s).shelf).map(({ref,name,by,kind,parent})=>({ref,name,by,kind,parent}))}
 }
 
 // Pointer, keyboard and the hand all report a displacement of the same physical control.
@@ -560,11 +566,11 @@ function pad(input,send){
     dot(x,y,30,'#081f29');dot(x,y-4,26,'#83ebd1');dot(x-7,y-12,8,'#e1fff7')
   }
   const keys=new Set(),arrows=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']
-  function release(){
+  function release(event){
     if(drag===null&&!keys.size)return
     drag=null;keys.clear();window.removeEventListener('blur',release)
     const v=stick?{x:0,y:0}:0
-    paint(v);emit(v)
+    paint(v);if(event!==false)emit(v)
   }
   function pointer(e){
     if(e.pointerId!==drag)return
@@ -595,10 +601,14 @@ function pad(input,send){
   return {box,release,update:v=>{if(drag===null&&!keys.size)paint(v)}}
 }
 export function hostPanel(c,room){
-  const controls=h('div',{style:{display:'grid',gap:'18px'}}),library=h('div'),panel=group('Workshop',controls,library)
+  const controls=h('div',{style:{display:'grid',gap:'18px'}}),library=h('div',{style:{display:'grid',gap:'6px'}}),panel=group('Shared library',library,controls)
   const send=(...args)=>room.send(...args)
-  let signature='',entries=[],shelf
+  let signature='',entries=[],shelf,connection=room.connection
   c.bind(()=>{
+    if(connection!==room.connection){
+      for(const row of entries)row.release(false)
+      connection=room.connection
+    }
     const s=room.s,inputs=availableControls(s,'You')
     const next=JSON.stringify(inputs)
     if(next!==signature){
@@ -614,7 +624,7 @@ export function hostPanel(c,room){
         onclick:()=>send('workshop',{rev:room.h.work.rev,ops:[{op:'open',ref:a.ref}]})},
         a.name+' · '+a.ref,h('small',null,a.kind+' by '+a.by+(a.parent?' · from '+a.parent:'')))))
     }
-    panel.hidden=!inputs.length&&!list?.length
+    if(!list?.length)library.textContent='Saved shapes and machines will appear here.'
   })
   return panel
 }

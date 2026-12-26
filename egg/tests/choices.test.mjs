@@ -53,6 +53,8 @@ test('the computer sees the workbench and applies an explicit operation once in 
 })
 test('unavailable workshop, no-op and stale decisions cause no editing or typing',async()=>{
   const s=desk()
+  assert.equal((await workContext(s,who)).workshop.rev,0)
+  delete s.work // Simulate the pre-workshop world for the absent-adapter case.
   assert.deepEqual(await workContext(s,who),{})
   assert.equal(workApply(s,who,{rev:1,ops:[{op:'save'}]}).ok,false)
   s.work={rev:3,requests:[]}

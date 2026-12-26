@@ -23,3 +23,19 @@ export async function loadRig(who,from=new URL('../web/models/',import.meta.url)
   for(const [name,b] of Object.entries(bones))rest[name]={p:b.position.clone(),q:b.quaternion.clone(),at:new T.Vector3().setFromMatrixPosition(b.matrixWorld)}
   return {who,root,model,bones,rest,marks:scene.extras?.marks||{},meshes:[],faces:[]}
 }
+
+// Also check replacement bodies when this helper is run directly.
+if(import.meta.main){
+  const {default:test}=await import('node:test')
+  const {default:assert}=await import('node:assert/strict')
+  for(const who of ['leo','nia'])test(who+' has a usable bind pose for hands, feet and eyes',async()=>{
+    const {bones,rest}=await loadRig(who)
+    for(const name of ['pelvis','head','hand_l','hand_r','eye_l','eye_r','foot_l','foot_r','ball_l','ball_r']){
+      assert.ok(bones[name]?.isBone,name)
+      assert.ok(rest[name].at.toArray().every(Number.isFinite),name)
+      assert.ok(Math.abs(rest[name].q.length()-1)<1e-5,name)
+    }
+    assert.ok(rest.head.at.y>rest.pelvis.at.y)
+    assert.ok(rest.eye_l.at.distanceTo(rest.eye_r.at)>.01)
+  })
+}

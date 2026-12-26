@@ -1,3 +1,4 @@
+import {blockGeometry,detailPieces} from './blocks.js'
 // Everything the residents use and everything they have made, plus sky, weather
 // and light. Procedural and display-only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
@@ -160,6 +161,8 @@ gl_FragColor=vec4(c,1.);
   }
   tufts.frustumCulled=false;tufts.receiveShadow=true;outside.add(tufts)
   // Finished creations. One draw call for every block in the valley.
+  const detailGeo=keep(blockGeometry('rug'))
+  let lotsDetail=[]
   const cubeGeo=keep(new T.BoxGeometry(1,1,1)),blockMat=std(0xffffff,{roughness:.66}),shineMat=basic(0xffffff,{fog:true})
   let valley=null,valleyShine=null,valleyKey='',signs=[]
   const glowing=c=>c==='#fff1a8'
@@ -178,6 +181,7 @@ gl_FragColor=vec4(c,1.);
       outside.add(m);return m
     }
     valley=fill(solid,blockMat);valleyShine=fill(shine,shineMat)
+    lotsDetail=[valley,valleyShine].map(m=>detailPieces(m,detailGeo))
     for(const w of s.world){
       const t=lots[w.lot],top=Math.max(...w.cells.map(c=>c[1]))+1
       const tex=new T.CanvasTexture(document.createElement('canvas')),c=tex.image.getContext('2d');tex.image.width=640;tex.image.height=176;tex.colorSpace=T.SRGBColorSpace
@@ -308,6 +312,7 @@ gl_FragColor=vec4(c,1.);
   const live=new T.InstancedMesh(cubeGeo,blockMat,1000),ghost=new T.InstancedMesh(cubeGeo,keep(new T.MeshBasicMaterial({color:0x6fe0e8,transparent:true,opacity:.085,depthWrite:false})),1000)
   live.castShadow=live.receiveShadow=true;live.count=ghost.count=0;live.frustumCulled=ghost.frustumCulled=false;rug.add(live,ghost)
   live.setColorAt(0,col('#ffffff'))
+  const rugDetail=detailPieces(live,detailGeo)
   let plotKey='',pops=[]
   function buildPlot(s){
     const q=s.plot,key=q?q.at+':'+q.done+':'+q.cells.length:''
@@ -479,6 +484,7 @@ gl_FragColor=vec4(c,1.);
     if(flies.visible){for(let i=0;i<300;i++){const a=i*2.399,r=8.3+(i*37%100)/100*36;flyPos.set([r*Math.sin(a+.12*Math.sin(time*.3+i)),.5+1.5*Math.abs(Math.sin(time*.23+i*1.3)),r*Math.cos(a+.12*Math.cos(time*.27+i))],i*3)}flyGeo.attributes.position.needsUpdate=true;flies.material.opacity=(w==='fireflies'?.95:.45)*(.7+.3*Math.sin(time*2.1))}
 
     buildPlot(s);buildValley(s);placeValley(s);drawFrames(s)
+    rugDetail(camera);for(const update of lotsDetail)update(camera)
     ghost.material.opacity=.075+.03*Math.sin(time*2.2)
     s.garden.forEach((b,i)=>{
       const t=beds[i],id=b?b.seed+b.at:null

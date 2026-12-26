@@ -17,7 +17,7 @@ export function between(a,b,t){
 const moving=snap=>({time:snap.time,caption:snap.caption,people:snap.people,items:snap.items,gear:snap.gear})
 
 export function connect(key,{ready,change,error,note,closed,state}){
-  const c={s:{},h:{},live:false,role:'',send}
+  const c={s:{},h:{},connection:0,live:false,role:'',send}
   let socket,seen=false,stop=false,frames=[],lead=null,wait=700,until=0
   function send(...args){
     if(socket?.readyState===1&&seen)socket.send(JSON.stringify(args))
@@ -69,7 +69,7 @@ export function connect(key,{ready,change,error,note,closed,state}){
       if(response.status===403){state?.('denied');wait=6000;throw Error('denied')}
       const {url,role}=await response.json();c.role=role
       socket=new WebSocket(url)
-      socket.onopen=()=>{socket.send(key);until=performance.now()+25000;wait=700}
+      socket.onopen=()=>{c.connection++;socket.send(key);until=performance.now()+25000;wait=700}
       socket.onmessage=e=>receive(JSON.parse(e.data))
       socket.onclose=retry
     }catch{retry()}

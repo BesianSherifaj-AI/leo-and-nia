@@ -10,6 +10,23 @@ const cue=(part,amount,extra={})=>({at:'start',seconds:0,moves:part?[{part,amoun
 const line=(who,id)=>({who,id,elapsed:0,text:'One two',timeline:{seconds:.8,words:[[.1,0,3],[.5,4,3]]}})
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' vs '+b)
 
+test('each lean starts with its own spoken word and drops with an interrupted clip',()=>{
+  const s=createWorld(),p=s.people.Leo
+  const cues=resolve(s,'Leo',[cue('lean',-8,{at:1}),cue('lean',12,{at:2,after:.1})]).cues
+  s.caption=line('Leo',4)
+  start(s,'Leo',cues,s.caption)
+  assert.equal(p.lean,undefined)
+  s.caption.elapsed=.2;step(s,.2)
+  assert.equal(p.lean.lean,-8)
+  s.caption.elapsed=.55;step(s,.35)
+  assert.equal(p.lean.lean,-8)
+  s.caption.elapsed=.61;step(s,.06)
+  assert.equal(p.lean.lean,12)
+  s.caption=line('Leo',5);start(s,'Leo',cues,s.caption)
+  s.caption=line('Nia',6);step(s,1)
+  assert.equal(p.lean.lean,12)
+})
+
 test('Silent nod beats use independent real seconds through speech, pauses and a JSON save',()=>{
   const s=createWorld()
   start(s,'Leo',[cue('nod',-12,{seconds:.25}),cue('nod',3,{after:.29,seconds:.25}),

@@ -1,3 +1,5 @@
+import {view as benchView} from './workshop.js'
+import {drawWork} from './workview.js'
 // The furniture of the Egg that has moving parts: telescope, computer, chest, machine, clock,
 // kitchen and door. Every movement shows something that really happens in the world.
 import * as T from './vendor/three.module.min.js'
@@ -37,8 +39,9 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
   // ---------- The screens ----------
   let shown='',told='?'
   function drawScreen(s){
-    const q=s.screen,on=q&&!q.off&&s.time-q.at<240,key=on?'p'+q.id:'c'+clockText(s)+!!q;if(key===shown)return
+    const q=s.screen,on=q&&!q.off&&s.time-q.at<240,work=on&&benchView(s),key=on?'p'+q.id+(work?.thing?'/'+Math.floor(s.time*10):''):'c'+clockText(s)+!!q;if(key===shown)return
     shown=key;const c=screen.image.getContext('2d');c.fillStyle='#0b1a1c';c.fillRect(0,0,960,600)
+    if(work){drawWork(c,work);screen.needsUpdate=true;return}
     if(on){
       c.fillStyle='#163034';c.fillRect(0,0,960,54);c.font='600 28px "Segoe UI",sans-serif';c.fillStyle='#ffd58a';c.fillText(q.title.slice(0,40),22,37);c.fillStyle='#7fa7a6';c.textAlign='right';c.fillText(q.by+'  '+clockText(s),938,37);c.textAlign='left'
       c.fillStyle='#0f2426';c.fillRect(0,54,500,546);c.font='19px Consolas,monospace'

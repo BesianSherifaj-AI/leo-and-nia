@@ -9,6 +9,14 @@ import {movement,compile,surroundings,spread,siteView,siteFor} from '../web/agen
 import {cell,B} from '../web/grid.js'
 import {spawnThing} from '../web/kits.js'
 
+test('a resident can choose the cube and lift it with both hands',()=>{
+  const s=createWorld()
+  assert.ok(surroundings(s,'Leo').small.includes('cube'))
+  assert.deepEqual(compile(s,'Leo',{do:'take',what:'cube'}).ops,[
+    {op:'approach',target:'cube'},{op:'take',target:'cube'}
+  ])
+})
+
 const quiet={gesture:'none',say:'',stay:true,then:'keep going'}
 function rig(answers={},{seed=3,host=true}={}){
   let q=seed*7919;const random=()=>((q=(Math.imul(q,1664525)+1013904223)>>>0)/4294967296)

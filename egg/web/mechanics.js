@@ -10,6 +10,25 @@ let R,loading,imports=0,loadError
 const built=t=>isMachine(t)&&t.parts?.length&&t.done>=t.parts.length
 const movable=t=>built(t)&&t.parts.some(p=>['wheel','axle','motor','servo'].includes(p.kind))
 export const owns=(s,id)=>!!movable(s.things?.find(t=>t.id===id))
+// A chassis can sit above its tyres or hang below its origin. Query actual
+// supporting contact instead of subtracting the height of a generic prop.
+export function support(s,id){
+  const w=states.get(s),m=w?.machines.get(id)
+  if(!m||m.held)return null
+  for(const handle of m.colliders.keys()){
+    const col=w.world.getCollider(handle)
+    let on=null
+    w.world.contactPairsWith(col,other=>{
+      const name=w.surfaces.get(other.handle)
+      if(!name)return
+      w.world.contactPair(col,other,(manifold,flipped)=>{
+        if(manifold.numSolverContacts()&&manifold.normal().y*(flipped?1:-1)>.5)on=name
+      })
+    })
+    if(on)return on
+  }
+  return null
+}
 export function ready(s){
   if(!s.things?.some(movable))return Promise.resolve()
   if(!loading){
@@ -185,7 +204,8 @@ function create(s){
   world.timestep=step;world.numSolverIterations=10;world.maxCcdSubsteps=3
   const w={world,events:new R.EventQueue(true),machines:new Map(),parts:new Map(),obstacles:new Map(),
     cells:new Map(),forms:new Map(),lots:new Map(),trees:new Map(),seconds:0}
-  fixed(w,D.cuboid(land.edge+2,.25,land.edge+2),vec(0,-.25,0))
+  const floor=fixed(w,D.cuboid(land.edge+2,.25,land.edge+2),vec(0,-.25,0))
+  w.surfaces=new Map([[floor.handle,'floor']])
   for(const [radius,thick,n] of [[(7+land.shell)/2,(land.shell-7)/2,96],[land.edge,.45,160]]){
     for(let i=0;i<n;i++){
       const a=2*Math.PI*(i+.5)/n,x=radius*Math.sin(a),z=radius*Math.cos(a)
@@ -193,8 +213,10 @@ function create(s){
       fixed(w,D.cuboid((radius+thick)*Math.tan(Math.PI/n),2,thick),vec(x,2,z),axis(Y,a))
     }
   }
-  for(const {x,z,rx,rz,top} of Object.values({...solids,...surfaces}))
-    fixed(w,D.cuboid(rx,top/2,rz),vec(x,top/2,z))
+  for(const [name,{x,z,rx,rz,top}] of Object.entries({...solids,...surfaces})){
+    const col=fixed(w,D.cuboid(rx,top/2,rz),vec(x,top/2,z))
+    w.surfaces.set(col.handle,name)
+  }
   states.set(s,w)
   return w
 }

@@ -76,6 +76,10 @@ class ServerTest(unittest.TestCase):
             status, raw, headers = self.call(path)
             self.assertEqual(status, 200, path)
             self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+            self.assertNotIn("'wasm-unsafe-eval'", headers["Content-Security-Policy"])
+        status, _, headers = self.call("/worker.html")
+        self.assertEqual(status, 200)
+        self.assertIn("'wasm-unsafe-eval'", headers["Content-Security-Policy"])
         for path in ("/../server.py", "/server.py", "/data/egg.json", "/%2e%2e/server.py", "/stream.json", "/vendor/../../server.py"):
             self.assertEqual(self.call(path)[0], 404, path)
         self.assertEqual(self.call("/", host="evil.example")[0], 404)
@@ -126,6 +130,10 @@ class ServerTest(unittest.TestCase):
             stream.send('["reset","Everything"]')
             host.send('["pause",true]')
             self.assertEqual(worker.recv(timeout=3), '["pause",true]')
+            host.close()
+            self.assertEqual(worker.recv(timeout=3), '["releaseControls"]')
+            worker.send('A{"snap":"still watching"}')
+            self.assertEqual(stream.recv(timeout=3), '{"snap":"still watching"}')
         with connect(url, origin=r.origin) as bad:
             bad.send("wrong key")
             with self.assertRaises(Exception):

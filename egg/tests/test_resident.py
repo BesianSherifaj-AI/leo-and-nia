@@ -70,6 +70,17 @@ class ResidentTest(unittest.TestCase):
         json.dumps(r, allow_nan=False)
         return r
 
+    def test_only_reachable_controls_can_be_selected(self):
+        target = dict(thing="t2", part="joy", kind="joystick")
+        step = dict(do="control", thing="t2", part="joy", value=dict(x=-0.2, y=1))
+        raw = dict(steps=[step], then="finished")
+        self.assertEqual(self.turn("act", raw, controls=[target])["steps"], [step])
+        self.assertIn("t2.joy", str(self.calls[-1][0]))
+        with self.assertRaises(ValueError):
+            self.turn("act", raw, controls=[])
+        with self.assertRaises(ValueError):
+            self.turn("act", dict(steps=[{**step, "value": dict(x=0, y=2)}], then="finished"), controls=[target])
+
     def test_normal_controls_and_silent_cues_on_every_kind(self):
         self.assertEqual(set(VALID), set(resident.KINDS))
         for kind, sample in VALID.items():

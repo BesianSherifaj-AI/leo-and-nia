@@ -1,3 +1,5 @@
+import {machineView} from './workview.js'
+import {isMachine} from './things.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
@@ -143,12 +145,23 @@ export function createOutside({scene,parent,fx,make,dot}){
     root.traverse(m=>{m.userData.thing=t.id});return {root,body,moving:spinning,size:thingSize(t),travel:0,turn:0}
   }
   const shared=new Set(Object.values(geos))
-  function forget(id){const o=models.get(id);if(!o)return;const own=[];o.root.traverse(m=>{if(m.isMesh&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
+  function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
   function gadgets(s,dt,time){
     const live=new Set()
     for(const t of s.things||[]){
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
+      if(isMachine(t)){
+        let v=models.get(t.id)
+        if(!v?.update||v.ref!==t.ref){
+          forget(t.id);v=machineView(gear,t,s.work?.solids||s.work?.shelf)
+          v.ref=t.ref;models.set(t.id,v)
+        }
+        const p=t.big?g:s.items[t.id]
+        v.root.visible=!!p&&!p.hidden&&carriers(s,t.id)?.pocket!==t.id
+        if(v.root.visible)v.update({...g,x:p.x,y:p.y,z:p.z})
+        continue
+      }
       let o=models.get(t.id);const mark=done+'/'+t.parts.length+t.name+(ready&&t.parts.some(q=>names.has(q.shape)))
       if(!o||o.mark!==mark){forget(t.id);o=assemble({...t,done});o.mark=mark;models.set(t.id,o)}
       const on=g.on??t.on,p=t.big?g:s.items[t.id],holder=t.big?null:carriers(s,t.id)
@@ -225,7 +238,7 @@ export function createOutside({scene,parent,fx,make,dot}){
   function flutter(time){const a=cloth.geometry.attributes.position;for(let i=0;i<a.count;i++){const x=still[i*3]+.46;a.array[i*3+2]=Math.sin(x*6-time*6)*.09*x}a.needsUpdate=true;cloth.geometry.computeVertexNormals()}
   function animate(s,dt,time,dark,camera){
     pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
-    blocks.animate(s,dt,time);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
+    blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
     ripple.offset.set(time*.013,time*.009)
     flames.forEach((m,i)=>{const f=.82+.18*Math.sin(time*(9+i*2.3)+i)+.12*Math.sin(time*17+i*4);m.scale.set(f,.8+.35*f,f);m.position.x=.05*Math.sin(time*3+i*2);m.position.z=.05*Math.cos(time*2.6+i);m.rotation.y=time*(1+i)})
     fire.intensity=(3+20*dark)*(.86+.14*Math.sin(time*11)+.08*Math.sin(time*23))

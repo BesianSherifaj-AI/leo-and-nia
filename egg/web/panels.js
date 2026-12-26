@@ -1,3 +1,5 @@
+import {hostPanel} from './workshop.js'
+import {editor} from './benchpanel.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
@@ -83,13 +85,13 @@ export function createPanels(app){
     pen.onsubmit=e=>{e.preventDefault();if(fresh.value.trim())send('book',n,'add',null,fresh.value.trim());fresh.value=''}
     const used=h('span');c.bind(()=>text(used,m().book.reduce((a,r)=>a+r.text.length,0)+' of '+(S().book||2400)+' characters'))
     const book=c.list(()=>m().book.length?m().book.map((r,i)=>{const line=h('input',{value:r.text,maxLength:300,'aria-label':'Note '+(i+1)});line.onchange=()=>send('book',n,'edit',i,line.value);return h('li',null,h('div',null,line),small('close',()=>send('book',n,'drop',i),'Remove'))}):h('li.empty',null,'Empty. They write here when something is worth remembering.'),()=>JSON.stringify(m().book))
-    const hold=h('select',{'aria-label':'Object'},things_.map(id=>h('option',{value:id},nameOf(id)))),say=h('input',{placeholder:'They say exactly this out loud',maxLength:240,'aria-label':'Words to say'}),speak=h('form.row',null,say,h('button',null,'Say it'))
+    const hold=h('select',{'aria-label':'Object'},things_.map(id=>h('option',{value:id},nameOf(id)))),say=h('input',{placeholder:'They say exactly this out loud',maxLength:240,'aria-label':'Words to say'}),speak=h('form.row',null,say,h('button',null,'Host override · Say it'))
     speak.onsubmit=e=>{e.preventDefault();if(say.value.trim())send('resident','say',n,say.value);say.value=''}
     const status=app.status(),voices=[['','Windows default'],...(status?.voices||[]).map(v=>[v,v.replace(/^Microsoft /,'')])]
     return [h('h2',{style:{'--who':tone(n)}},h('span.face',null,n[0]),title),
       group('Right now',now,last,h('div.chips',null,button('Stop',()=>send('stop',n)),button('Set free',()=>send('free',n)),button('Follow',()=>app.follow(n)),button('Their eyes',()=>app.look(n)),button('Pick up',()=>app.carry({kind:'resident',id:n})),button('Bring to me',()=>app.bring(n)),button('Send somewhere',()=>app.arm({kind:'send',who:n})))),
       group('Orders and plans',tasks,add,note('They finish your orders from top to bottom and rest or choose freely afterwards.')),
-      group('Start an activity',go),
+      group('Host override · Start an activity',go),
       group('Inner life',c.line('Feels',()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:'In their own words'}),c.line('Wants',()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:'A goal they set themselves'}),(()=>{const t=h('p.note');c.bind(()=>{text(t,m().thought?'Last thought: “'+m().thought+'”':'');t.hidden=!m().thought});return t})()),
       group('Body',h('div.two',null,mood('energy','Energy'),c.slider('Food',{min:0,max:100,get:()=>m().food,set:v=>edit({food:v}),show:v=>Math.round(v)})),(()=>{const t=h('p.note');c.bind(()=>text(t,'Skin '+(m().warm??21)+' °C'+(m().wet>4?', '+m().wet+'% wet':', dry')+'. Bag: '+(Object.entries(m().bag||{}).filter(([,k])=>k>0).map(([k,v])=>v+' '+k).join(', ')||'empty')+'.'));return t})()),
       group(['Life so far',(()=>{const t=h('span');c.bind(()=>text(t,(m().pages||0)+' lines'));return t})()],c.list(()=>[m().past&&h('p.past',null,m().past),...(m().story||[]).map(l=>h('p',null,l))],()=>(m().pages||0)+(m().story||[]).at(-1),'div.story'),note('Everything they remember when they decide. When it gets too long, they write the oldest pages down in their own words.')),
@@ -144,10 +146,10 @@ export function createPanels(app){
     const who=h('select',{'aria-label':'Inventor'}),idea=h('input',{placeholder:'A flying lamp, a robot dog, a catapult…',maxLength:160,'aria-label':'Idea'}),wish=h('form.row',null,idea,h('button.main',null,'Invent'));let names=''
     c.bind(()=>{if(names!==crew().join()){names=crew().join();who.replaceChildren(...crew().map(n=>h('option',{value:n},n)))}})
     wish.onsubmit=e=>{e.preventDefault();if(who.value)send('direct',who.value,'invent',idea.value);idea.value=''}
-    const list=c.list(()=>{const all=[...s().things||[]].reverse();return all.length?all.map(t=>h('li',null,h('div',null,t.name,h('small',null,'by '+(t.by==='You'?'you':t.by)+', '+t.does.join(' and ')+(t.rider?', '+t.rider+' is on it':'')+(t.keep?', kept':''))),
+    const list=c.list(()=>{const all=[...s().things||[]].reverse();return all.length?all.map(t=>h('li',null,h('div',null,t.name,h('small',null,'by '+(t.by==='You'?'you':t.by)+', '+(t.does?.includes('drive')?'legacy drive':t.does?.join(' and ')||'workshop parts')+(t.rider?', '+t.rider+' is on it':'')+(t.keep?', kept':''))),
       small('eye',()=>{const q=t.big?s().gear?.[t.id]:s().items?.[t.id];if(q)app.goTo(q.x,q.z,6)},'Show'),small('play',()=>send('thing','use',t.id),'Switch on or use'),small('move',()=>app.carry({kind:'thing',id:t.id}),'Pick up and move'),small('flag',()=>send('thing','keep',t.id,!t.keep),t.keep?'Let old gadgets make room again':'Always keep this one'),small('close',()=>send('thing','drop',t.id),'Remove'))):h('li.empty',null,'No gadgets yet. Drop one in, or let somebody invent one.')},()=>JSON.stringify((s().things||[]).map(t=>[t.id,t.name,t.on,t.rider,t.keep,t.done])))
     const loose=h('ul.rows',null,things_.map(id=>h('li',null,h('div',null,nameOf(id)),small('eye',()=>{const q=s().items?.[id];if(q)app.goTo(q.x,q.z,5)},'Show'),small('move',()=>app.carry({kind:'item',id}),'Pick up and move'),button('Put back',()=>send('item',id,'home'),'quiet'))))
-    return [h('h2',null,'Things'),group('Let somebody invent it',note('They design it from basic parts with wheels, motors, lights, sounds and more, and then build it.'),who,wish),
+    return [h('h2',null,'Things'),editor(c,room),hostPanel(c,room),group('Host override · Invent a gadget',note('They design it from basic parts with wheels, motors, lights, sounds and more, and then build it.'),who,wish),
       group('Drop a gadget into the world',note('Choose one, then click where it should appear.'),cards),group('Gadgets in the world',list),group('Loose things',loose),group('Chests',c.list(()=>{const all=Object.entries(H().stores||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k==='egg'?'The chest in the Egg':'Chest at '+k.split(',').map(v=>Math.round(v*B)).filter((v,i)=>i!==1).join(', '),h('small',null,[...Object.entries(q.blocks).map(([b,n])=>n+' '+b),...q.things].join(', ')||'empty')))):h('li.empty',null,'Nothing is stored yet.')},()=>JSON.stringify(H().stores||{}))),
       group('Pantry',h('div.two',null,...Object.keys(foods).filter(k=>!['apple','orange','water','salt','sugar','pepper'].includes(k)).map(k=>c.line(cap(k),()=>H().pantry?.[k]||0,v=>send('store','pantry',null,k,v),{type:'number',min:0,max:99}))))]
   }
@@ -228,7 +230,7 @@ export function createPanels(app){
         c.slider('Think at the same time',{min:1,max:32,get:()=>mind.choice.slots,set:v=>{mind.choice.slots=v;app.refresh()},show:v=>v+(v===1?' resident':' residents')}),
         c.pick('Memory for each thought',[[4096,'4,096 tokens, tight'],[6144,'6,144 tokens, good'],[8192,'8,192 tokens, roomy'],[12288,'12,288 tokens'],[16384,'16,384 tokens'],[32768,'32,768 tokens'],[65536,'65,536 tokens'],[131072,'131,072 tokens']],()=>mind.choice.share,v=>{mind.choice.share=Number(v);app.refresh()}),
         c.toggle('Run on the graphics card',()=>mind.choice.gpu,v=>{mind.choice.gpu=v}),hint,load),
-      group('Free will',c.pick('Your words are',[['order','Orders. They do what I say'],['ask','Wishes. They decide and may say no']],()=>S().manner||'order',v=>set('manner',v)),c.pick('Wishes of others and of viewers',[['free','They decide for themselves'],['always','They always do them']],()=>S().wishes||'free',v=>set('wishes',v)),
+      group('Free will',c.pick('Your words are',[['order','Orders. They do what I say'],['ask','Wishes. They decide and may say no']],()=>S().manner||'order',v=>set('manner',v)),
         c.slider('How much of their life they carry',{min:0,max:100,step:5,get:()=>S().memory||0,set:v=>set('memory',v),show:v=>v?v+',000 tokens':'automatic',note:'Uses the context that the model was loaded with. More makes them remember more and answer a little later.'})),
       group('How they think',c.slider('Imagination of everybody',{min:.3,max:2,step:.05,get:()=>S().heat,set:v=>set('heat',v),show:v=>v<.8?'calm':v<1.25?'normal':v<1.6?'wild':'chaotic'}),
         c.slider('How much they comment',{min:0,max:3,step:.1,get:()=>S().chatty,set:v=>set('chatty',v),show:v=>v<.05?'never':v<.7?'rarely':v<1.4?'normal':v<2.2?'often':'all the time'}),

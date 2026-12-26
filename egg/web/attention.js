@@ -39,7 +39,6 @@ function body(s,n){
     facts=facts.filter(Boolean)
     if(facts.length)out.push({id:'body:'+id,label,facts})
   }
-  for(const c of u?.contacts||[])if(c.part&&c.other)add('contact:'+key(c.part,c.other),c.part+' contact',contact(c))
   const angles=pattern=>joints.filter(([k,v])=>pattern.test(k)&&Number.isFinite(v)).map(([k,v])=>k+' '+Math.round(v)+'°').join(', ')
   for(const side of ['right','left']){
     const right=side==='right',item=right?p.held:p.heldLeft
@@ -49,6 +48,7 @@ function body(s,n){
     add(side+'Foot',side+' foot',point(foot),angles(new RegExp('^'+side+'(Hip|Knee|Ankle)')),
       Number.isFinite(foot?.support)?'Support '+foot.support:'')
   }
+  for(const c of u?.contacts||[])if(c.part&&c.other)add('contact:'+key(c.part,c.other),c.part+' contact',contact(c))
   const base=[p.yaw,p.pitch].every(Number.isFinite)?'Base heading '+Math.round(p.yaw*180/Math.PI)+'°, pitch '+Math.round(p.pitch*180/Math.PI)+'°':''
   add('head','head and eyes',base,angles(/^(torso|head|eye)/),Number.isFinite(p.face?.head?.turn)?'Head turn '+p.face.head.turn+'°':'')
   add('torso','torso',angles(/^torso/),Number.isFinite(p.crouch)?'Crouch '+p.crouch.toFixed(2)+' m':'',u?.balance&&'Balance '+u.balance,

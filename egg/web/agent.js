@@ -8,6 +8,7 @@ import {cutOff} from './power.js'
 import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
 import {formsIn} from './forms.js'
+import {availableControls} from './workshop.js'
 import {senses,feelIt} from './senses.js'
 import {seenText,selfText} from './express.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
@@ -146,7 +147,7 @@ export function surroundings(s,n){
   const items={}
   for(const [id,b] of Object.entries(s.items)){
     const kind=kindOf(id),who=carrier(s,id)
-    if(b.hidden||kind==='cube'||who===n)continue
+    if(b.hidden||who===n)continue
     const label=kind==='thing'?thingName(s,byId(s,id)||{name:id,id}):kind==='ball'?'basketball':kind
     if(who&&!s.people[who].away){if(dist(p,b)<14)near.push([dist(p,b)+1,label+': '+who+' has it']);continue}
     if(!items[label]||dist(p,b)<dist(p,items[label]))items[label]=b
@@ -169,7 +170,7 @@ export function surroundings(s,n){
   const others=rest.slice(0,14).map(o=>(o==='You'?'Your host (You)':o)+' is '+metres(dist(p,s.people[o]))+', '+side(p,s.people[o])+(o==='You'?'':', '+doingText(s,o))+(s.people[o].held?', holding '+label(s,s.people[o].held):'')+(o==='You'?'':(t=>t?'. '+t:'')(seenText(s,n,o))))
   near.sort((a,b)=>a[0]-b[0]);behind.sort((a,b)=>a[0]-b[0])
   // What the made things are, not only what they are called. Their own come first.
-  const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does?.length?', can '+t.does?.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t)))+' away'))
+  const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does?.length?', can '+t.does.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t))))+(t.does?.includes('drive')?' (legacy drive)':''))
   const labels=parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name);return {near:near.slice(0,18).map(r=>r[1]),behind:behind.slice(0,14).map(r=>r[1]),labels,others,things,...names,parts}
 }
 export const label=(s,id)=>kindOf(id)==='thing'?byId(s,id)?.name||'a gadget':id==='ball'?'basketball':kindOf(id)
@@ -221,9 +222,9 @@ export function scene(s,n,attention,helpId){
     }
     const names=things.map(t=>thingName(s,t))
     const small=new Set()
-    for(const [id,b] of Object.entries(s.items))if(!b.hidden&&kindOf(id)!=='cube'&&!carrier(s,id)&&visible(b))
+    for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&visible(b))
       small.add(kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id))
-    return {attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n),
+    return {controls:availableControls(s,n),attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n),
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
       people,places:[...places],small:[...small],rides,
@@ -232,7 +233,7 @@ export function scene(s,n,attention,helpId){
       riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
-  return {where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n),made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>id&&(byId(s,id)?.food||['apple','orange'].includes(id))),
+  return {controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n),made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>id&&(byId(s,id)?.food||['apple','orange'].includes(id))),
     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
@@ -267,12 +268,14 @@ export function compile(s,n,step){
   const take=id=>{
     const who=carrier(s,id)
     if(who===n){const at=slots.find(k=>p[k]===id);return at==='held'||at==='heldLeft'?[]:[{op:'retrieve',target:at}]}
+    if(id==='cube')return [{op:'approach',target:id},{op:'take',target:id}]
     const hand=p.held&&!p.heldLeft?'left':'right',b=s.items[id],room=zone(b)==='in'&&kindOf(id)!=='thing'
     // From far away they walk around whoever stands in between. The last step to it goes by eye.
     return [...(room?[...(dist(p,b)>1.3?[{op:'go',to:id}]:[]),{op:'approach',target:id}]:[{op:'go',to:id,near:.7}]),{op:'take',target:id,hand}]
   }
   const job=(about,ops)=>({text:about,ops:[...pre,...ops]})
   switch(step.do){
+    case 'control':return job('control '+step.thing+'.'+step.part,[{op:'control',thing:step.thing,part:step.part,value:step.value}])
     case 'go':{
       // On a vehicle, going somewhere means driving there, except into the Egg.
       const t=p.ride&&byId(s,p.ride),to=t&&t.does?.some(d=>d==='drive'||d==='fly')&&whereIs(s,n,ref(step.to))

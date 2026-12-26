@@ -1,3 +1,4 @@
+import * as bench from './workshop.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
@@ -5,7 +6,7 @@ import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,hom
 import {legs,plan,straight,zone} from './nav.js'
 import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
-import {checkThing,thingSize} from './things.js'
+import {checkThing,thingSize,isMachine} from './things.js'
 import {addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
 import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.js'
 import {program} from './chips.js'
@@ -14,7 +15,7 @@ import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
-export const openOps=['go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+export const openOps=['control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -46,7 +47,8 @@ export function openStep(s,a){
   if(a.op==='label'){step.text=String(a.text??'').slice(0,4000);step.name=text(a.name,30)}
   if(['store','fetch'].includes(a.op)){step.what=text(a.what,40);step.count=num(a.count,0,4000,0)}
   if(['press','label','store','fetch'].includes(a.op))step.at=Array.isArray(a.at)&&a.at.length===3&&a.at.every(Number.isInteger)?a.at:null
-  if(a.op==='make')step.thing=checkThing(a.thing)
+  if(a.op==='make')step.thing=checkThing(a.thing,s.work?.shelf)
+  if(a.op==='control')Object.assign(step,{thing:a.thing,part:a.part,value:a.value})
   if(['ride','off','fire','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
   return step
 }
@@ -152,6 +154,7 @@ function blend(p,from,to,f){
 const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
 
 export function open(s,n,p,a,dt,end,k){
+  if(a.op==='control'){const r=bench.control(s,n,a.thing,a.part,a.value);return end(r.ok,r.text)}
   const fail=why=>end(false,why),run=a.run?3.3:1.55
   if((p.seated||p.sitProgress)&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
   if(p.ride&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
@@ -591,16 +594,16 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.id){
         s.things??=[]
         const id='t'+(s.thingId=(s.thingId||0)+1);a.id=id
-        const row={...t,id,by:n,at:round(s.time),on:false,done:0,big:big?size:0,x:a.spot.x,y:floorAt(s,a.spot.x,a.spot.z,p.y),z:a.spot.z,yaw:p.yaw+PI,v:0}
-        s.things.push(row);if(!big)s.items[id]={x:row.x,y:a.plate?.76:row.y+.12,z:row.z,vx:0,vy:0,vz:0,...(a.plate?{fixed:s.time+a.limit}:{})}
+        const row={...t,id,by:n,at:round(s.time),on:false,done:0,big:big?size:0,x:a.spot.x,y:floorAt(s,a.spot.x,a.spot.z,p.y),z:a.spot.z,yaw:p.yaw+PI,...(isMachine(t)?{speedMps:0}:{v:0})}
+        s.things.push(row);if(isMachine(t))s.thingRev=(s.thingRev||0)+1;if(!big)s.items[id]={x:row.x,y:a.plate?.76:row.y+.12,z:row.z,vx:0,vy:0,vz:0,...(a.plate?{fixed:s.time+a.limit}:{})}
         trim(s)
       }
       const row=byId(s,a.id);if(!row)return fail('It is gone')
-      row.done=Math.max(row.done,Math.ceil(u*row.parts.length))
+      row.done=Math.max(row.done,(isMachine(t)?Math.floor:Math.ceil)(u*row.parts.length))
       if(u<1)return
       row.done=row.parts.length;p.crouch=0;k.rest(p);s.thingRev=(s.thingRev||0)+1
       if(a.plate){const b=s.items[a.id];delete b.fixed;if(!p.held)p.held=a.id;else if(!p.heldLeft)p.heldLeft=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(p.held===a.id||p.heldLeft===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now')}}
-      return end(true,'Made “'+row.name+'” ('+row.id+'), '+(big?'big enough to ride':'small enough to hold'))
+      return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled':big?'big enough to ride':'small enough to hold'))
     }
     case 'fire':{
       const t=byId(s,a.id)||byId(s,p.held)||byId(s,p.heldLeft)||(p.ride&&byId(s,p.ride));a.limit=14
@@ -695,7 +698,7 @@ function nearest(s,p,test,far=14){
 const owned=(s,id)=>Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(id))
 // What somebody finds out when they look closely and touch it. Everything comes from the thing itself.
 function study(s,n,t){
-  if(t.kind==='thing'){const g=byId(s,t.id);return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.on?', and it is running':'')}
+  if(t.kind==='thing'){const g=byId(s,t.id);if(isMachine(g))return g.name+' ('+g.id+'), '+g.parts.map(p=>p.id+' '+p.kind).join(', ');return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.on?', and it is running':'')}
   if(t.kind==='person'){const q=s.people[t.who],m=s.minds[t.who];return t.name+' stands there, '+(q.held?'holding something, ':'')+(q.sense?.wet>.4?'wet from the rain, ':'')+(m?.mood.energy<25?'and looks tired':'and looks awake')}
   if(t.kind==='item'){const f=foods[t.name];return f?'A real '+t.name+', '+f.feel+', it would taste '+tasteText({...f,feel:''}):'It is '+({ball:'a basketball, pebbled rubber, full of air',football:'a football, stitched leather, firm',pen:'a marker pen with ink in it',eraser:'a soft felt eraser',spray:'a spray can, cold metal, it rattles',block:'a wooden block'}[kindOf(t.id)]||'a small thing')}
   if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}
@@ -724,6 +727,7 @@ export function removeThing(s,id){
 }
 // What happens when somebody uses it. Only the powers its maker gave it.
 export function useThing(s,t,n,goal,k){
+  if(isMachine(t))return t.name+' uses its connected controls and chip pins.'
   const p=s.people[n],q=placeOf(s,t),held=p&&[p.held,p.heldLeft].includes(t.id),yaw=held?p.yaw:t.yaw,from={x:q.x+Math.sin(yaw)*(.2+(t.big||0)*.5),y:q.y+(t.big?t.big*.35:.1),z:q.z-Math.cos(yaw)*(.2+(t.big||0)*.5)}
   const out=[]
   for(const power of t.does){
@@ -748,7 +752,8 @@ export function extraItems(s){
 // ---------- Once per engine step ----------
 export function openTick(s,dt,k){
   powerStep(s,dt)
-  for(const t of s.things||[])drive(s,t,dt,k)
+  bench.step(s,dt,k)
+  for(const t of s.things||[])if(!isMachine(t))drive(s,t,dt,k)
   football(s,dt)
   if(s.spilled?.length)spill(s)
   if(s.prints?.length)printStep(s,dt)

@@ -73,7 +73,7 @@ export function god(s,life){
     const targets=channel!=='Room'?[channel]:all?crew():names.length?names:is(to)?[to]:null
     s.drafts[channel]=''
     if(!crew().length){s.chat.push(hostLine(channel,text));return}
-    const rest=halting.exec(names.length?text.replace(new RegExp('^\\W*(?:(?:hey|hi|ok|okay|and|&|dhe|'+names.map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|')+')\\W+)+','iu'),''):text)?.[1]
+    const rest=awake&&s.settings.manner==='ask'?undefined:halting.exec(names.length?text.replace(new RegExp('^\\W*(?:(?:hey|hi|ok|okay|and|&|dhe|'+names.map(n=>n.replace(/[^\p{L}\p{N} ]/gu,'.')).join('|')+')\\W+)+','iu'),''):text)?.[1]
     const list=targets||(rest!==undefined?crew():[listener()])
     s.chat.push(hostLine(channel,text,channel!=='Room'||all?undefined:list.length===crew().length&&list.length>1?undefined:list.join(', ')))
     if(s.chat.length>900)s.chat.splice(0,100)
