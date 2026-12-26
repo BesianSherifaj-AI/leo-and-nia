@@ -793,7 +793,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const [name,avatar] of Object.entries(people)){
       const p=s.people[name];
       if(p&&!p.away&&(!practice||name==='Leo')){
-        const mouth=heard?.(name);
+        const mouth=heard?.(name,lastCam);
         avatar.root.visible=avatar.tag.visible=true;avatar.update(p,mouth);
         bodies?.update(name,p,avatar,{on:lifelike(s),t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth});
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}

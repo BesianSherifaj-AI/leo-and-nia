@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Voice lab</title><link rel="icon" href="data:,">
+<style>body{margin:0;overflow:hidden}canvas{display:block}output{position:fixed;bottom:16px;left:16px;background:#15191be6;color:white;font:22px monospace;padding:10px 16px;border-radius:5px}</style>
+<canvas></canvas><output></output>
+<script type="module">
+import {mouthAt} from '../../web/voiceplay.js'
+await import('./lab.js')
+const q=new URLSearchParams(location.search),who=q.get('who')==='nia'?'Nia':'Leo'
+const decode=k=>decodeURIComponent(q.get(k).replaceAll('+',' '))
+const mouth=mouthAt(JSON.parse(decode('line')),Number(q.get('t')))
+window.lab.mouth[who]=mouth
+const {camera,T,people}=window.lab
+const head=people[0].body.bones.head.getWorldPosition(new T.Vector3()).project(camera)
+camera.setViewOffset(innerWidth,innerHeight,innerWidth*head.x/2,0,innerWidth,innerHeight)
+window.lab.step(0)
+document.querySelector('output').textContent=decode('label')
+document.title='ready'
+</script>

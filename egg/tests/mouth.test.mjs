@@ -11,6 +11,32 @@ const pose=(id,t=.12)=>mouthAt({seconds:.32,shapes:[[0,0],[.1,id],[.2,0]]},t)?.s
 const fixtures=new URL('../../../share/voice/',import.meta.url)
 const pcm=(data,sampleRate=22050)=>({getChannelData:()=>data,sampleRate,duration:data.length/sampleRate})
 
+test('first audible PCM sample versus the rendered face channel',{skip:!existsSync(fixtures)},t=>{
+  let worst=0,count=0
+  for(const file of readdirSync(fixtures).filter(x=>x.endsWith('.json'))){
+    const {events,bytes}=JSON.parse(readFileSync(new URL(file,fixtures)))
+    const wav=readFileSync(new URL(file.replace('.json','.wav'),fixtures))
+    const samples=Float32Array.from(new Int16Array(wav.buffer,wav.byteOffset+44,bytes/2),x=>x/32768)
+    const audio=pcm(samples),onset=samples.findIndex(x=>Math.abs(x)>.001)/audio.sampleRate
+    const line={seconds:audio.duration,shapes:events.filter(e=>e[0]==='viseme').map(e=>[Number(e[2])/44100,e[6]])}
+    const id=line.shapes.find(e=>e[1])[1],key='viseme_'+primary[id],target=pose(id)[key]*(id===21?.98:.5)
+    let drawn=0
+    const face=createFace({bones:{},shape(k,w){if(k===key)drawn=w}})
+    for(const fps of [30,60,120])for(let phase=0;phase<10;phase++){
+      let frame=phase/10
+      for(;frame/fps<.21;frame++){
+        drawn=0
+        face.update({joints:{}},{alive:false,mouth:mouthAt(line,frame/fps,audio)})
+        if(drawn>=target)break
+      }
+      const error=Math.abs(frame/fps-onset)
+      assert.ok(error<=.040,`${file} at ${fps} Hz, error ${error}`)
+      count++;worst=Math.max(worst,error)
+    }
+  }
+  t.diagnostic(`${count} PCM-to-face onsets, worst ${(1000*worst).toFixed(2)} ms at -60 dBFS`)
+})
+
 test('all SAPI targets, silence, energy and complete seals',()=>{
   for(let id=0;id<22;id++){
     const shapes=pose(id)
@@ -105,7 +131,7 @@ test('recorded SAPI events against real WAV sample positions',{skip:!existsSync(
           if(id?weight>=threshold:weight<=threshold)break
         }
         const error=Math.abs(frame/fps-at)
-        assert.ok(error<.06,`${file} ${at}s id ${id} ${fps} Hz error ${error}`)
+        assert.ok(error<=.040,`${file} ${at}s id ${id} ${fps} Hz error ${error}`)
         offsets.push(error)
         worst=Math.max(error,worst);transitions++
       }

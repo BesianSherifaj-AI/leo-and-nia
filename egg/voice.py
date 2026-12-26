@@ -1,5 +1,6 @@
-"""Local Windows voices. CPU only, no download and no online service."""
+"""One serial CPU speech queue. Optional local neural voices, then Windows SAPI."""
 from collections import OrderedDict
+from pathlib import Path
 import queue
 import re
 import struct
@@ -7,10 +8,12 @@ import threading
 import time
 from xml.sax.saxutils import escape
 import zlib
+from uuid import uuid4
 
 PREFER = {"Leo": ("mark", "david", "guy", "ryan"), "Nia": ("zira", "jenny", "aria", "hazel", "susan")}
 RATE = {"Leo": 0, "Nia": 1}
 TIMEOUT = 5
+VOICE_ROOT = Path(__file__).resolve().parent / "data" / "voice"
 
 
 def character(who, names, name="", rate=0, pitch=0):
@@ -89,6 +92,8 @@ class Voice:
         self.jobs = queue.Queue(maxsize=24)
         self.pending = {}
         self.clips = OrderedDict()
+        self.groups = OrderedDict()
+        self.bytes = 0
         self.ready = threading.Condition()
         self.keep = keep
         self.names = []
@@ -97,14 +102,14 @@ class Voice:
         self.started = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
 
-    def say(self, key, who, text, name="", rate=0, pitch=0, tone=None):
+    def say(self, key, who, text, name="", rate=0, pitch=0, tone=None, age=30, size=1):
         key = str(key)
-        job = (key, str(who), text, name, rate, pitch, tone)
+        job = (key, str(who), text, name, rate, pitch, tone, age, size)
         with self.ready:
-            if self._offline:
+            if self._offline and not any(isinstance(t, dict) and "sound" in t for t in tone or []):
                 return
             # A restored session can reuse a caption number. Retire both halves together.
-            self.clips.pop(key, None)
+            self._discard(key)
             self.pending[key] = job
             try:
                 self.jobs.put_nowait(job)
@@ -120,20 +125,43 @@ class Voice:
 
     def _get(self, key, wait):
         with self.ready:
-            self.ready.wait_for(lambda: key in self.clips or self._offline, wait)
+            self.ready.wait_for(lambda: key in self.clips or self._offline and not self.pending, wait)
             return self.clips.get(key, (None, None))
 
-    def _publish(self, job, data, timeline):
-        key = job[0]
+    def _discard(self, root):
+        for key in self.groups.pop(root, []):
+            self.bytes -= len(self.clips.pop(key, (None,))[0] or b"")
+
+    def _publish(self, job, data, timeline, key=None, more=False):
+        root = job[0]
+        key = key or root
         with self.ready:
-            if self.pending.get(key) is not job:
-                return  # Superseded while SAPI was working.
-            del self.pending[key]
+            if self.pending.get(root) is not job:
+                return False
+            if not more:
+                del self.pending[root]
+            self.groups.setdefault(root, []).append(key)
+            self.bytes += len(data or b"")
             self.clips[key] = (data, timeline)
-            self.clips.move_to_end(key)
-            while len(self.clips) > self.keep:
-                self.clips.popitem(last=False)
+            while len(self.groups) > max(1, self.keep) or self.bytes > 24_000_000 and len(self.groups) > 1:
+                self._discard(next(iter(self.groups)))
             self.ready.notify_all()
+            return True
+
+    def _stream(self, job, parts):
+        key = job[0]
+        try:
+            for data, line, more in parts:
+                if more:
+                    line["next"] = uuid4().hex
+                if not self._publish(job, data, line, key, more):
+                    return
+                key = line.get("next")
+        except Exception as exc:
+            if key == job[0]:
+                raise
+            self.error = "Voice stopped: " + type(exc).__name__
+            self._publish(job, None, None, key)
 
     def _run(self):
         # Capture even callbacks delivered inside Speak, before it returns the stream number.
@@ -151,6 +179,8 @@ class Voice:
                 if stream not in ended:
                     events.append((stream, position, char, length))
 
+        engine = neural = None
+        voices = {}
         try:
             import pythoncom
             import win32com.client
@@ -158,23 +188,47 @@ class Voice:
             engine = win32com.client.DispatchWithEvents("SAPI.SpVoice", Events)
             engine.EventInterests = 33790
             voices = {v.GetDescription(): v for v in engine.GetVoices()}
-            self.names = list(voices)
         except Exception as exc:
             self.error = type(exc).__name__
-            with self.ready:
-                self._offline = True
-                self.started.set()
-                self.ready.notify_all()
-            return
-        self.started.set()
+            engine = None
+        root = VOICE_ROOT
+        if root.is_dir():
+            try:
+                from tts.engine import Engine
+                neural = Engine(root)
+                if neural.models["en"]:
+                    neural.prepare("en")
+                self.error = ""
+            except Exception as exc:
+                self.error = "Voice setup: " + type(exc).__name__
+        self.names = (neural.names if neural else []) + list(voices)
+        with self.ready:
+            self._offline = not engine and not neural
+            self.started.set()
+            self.ready.notify_all()
         while True:
             job = self.jobs.get()
-            _, who, text, name, rate, pitch, tone = job
+            _, who, text, name, rate, pitch, tone, age, size = job
+            sound = any(isinstance(t, dict) and "sound" in t for t in tone or [])
+            warning = ""
+            if neural and name not in voices or sound and not text:
+                try:
+                    from tts.engine import Engine
+                    renderer = neural or Engine(root)
+                    self.error = ""
+                    self._stream(job, renderer.clips(who, text, name, rate, pitch, tone, age, size))
+                    continue
+                except Exception as exc:
+                    warning = "Neural voice unavailable: " + type(exc).__name__
+            if not engine or not text:
+                self.error = warning or self.error or "No voice"
+                self._publish(job, None, None)
+                continue
             try:
                 stream = win32com.client.Dispatch("SAPI.SpMemoryStream")
                 stream.Format.Type = 22  # 22 kHz, 16 bit, mono
                 engine.AudioOutputStream = stream
-                name, rate, pitch = character(who, self.names, name, rate, pitch)
+                name, rate, pitch = character(who, list(voices), name, rate, pitch)
                 if name:
                     engine.Voice = voices[name]
                 engine.Rate = rate
@@ -197,7 +251,13 @@ class Voice:
                 timeline = _timeline(pcm, spans, events, number)
                 data = (b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " +
                         struct.pack("<IHHIIHH", 16, 1, 1, 22050, 44100, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
-                self.error = ""
+                if sound or any(isinstance(t, dict) and ("style" in t or "stress" in t) for t in tone or []):
+                    try:
+                        from tts.fallback import enhance
+                        data, timeline = enhance(who, text, tone, pcm, timeline)
+                    except Exception as exc:
+                        warning = "Voice cue unavailable: " + type(exc).__name__
+                self.error = warning
             except Exception as exc:
                 self.error = type(exc).__name__
                 data = timeline = None

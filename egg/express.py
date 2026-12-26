@@ -6,14 +6,14 @@ What stands in square brackets is what the body does, from the next word on. Not
 words themselves: without brackets the face stays calm. The result is a checked list of cues for express.js."""
 import re
 
-RULES = """Choose your own expression or none. Breathing, blinking and lip sync happen by themselves. You choose what to show, hide or mix. Plain speech never chooses a face. Silence, refusing and doing nothing are fine. Put choices in square brackets before a word, or alone for a silent answer. A comma combines choices. Consecutive brackets play in order. Direct repeats count once. [relax] lets go of everything. Example: "[left brow up] Really? [look at Mia, lips pressed 2s] I wonder."
+RULES = """Choose an expression or none. Breathing, blinking and lips are automatic. Silence, refusing and doing nothing are fine. Use square brackets before words or alone. Commas combine, brackets play in order, direct repeats count once. [relax] releases all. [look at Mia, lips pressed 2s] Really?
 Choose a face by name if you wish. Smile, genuine smile, polite smile, grin, smirk, laugh (with breath and shoulders), sadness, anger, fear, disgust, surprise, pride (chin up), shyness (chin down and tilted), boredom, tiredness, concentration, doubt (one brow raised), relief. Mix with + as in [sadness .4 + genuine smile .6]. Use suppressed before a face to hold it back.
 Or move muscles. Brows up or down, inner brows up, eyes wide or closed, heavy lids, squint, lower lids up, eye corners tightened, cheeks up or puffed, nose wrinkled, dimples, mouth corners up, down or tightened, mouth stretched or closed, mouth left or right, lips pressed, rounded or pushed out, upper lip up, lower lip down, upper or lower lip raised or rolled in, chin tightened, jaw open, left, right or forward, tongue out. Also blink, wink, frown, pout, bite lip, kiss, yawn.
 Paired controls include inner brow lifts, brows knitted, lower lids lifted, heavy lids, upper lids raised, nose creases, laughing cheeks, corners tightened, corners drooped and chin lifts. For one side use the singular, as in [left laughing cheek].
 Add slightly, strongly or 0 to 1 for strength, left or right for a paired muscle, 2s for duration (up to 30s), keep to hold. Slowly eases in. [change to relief over 3s] blends away the previous face.
 Effort and heat can bring blush and sweat, cold can turn skin pale and light affects pupils. Choose blush, pale, sweat, pupils (0 small to 1 large), watery eyes or tears. Add auto to give control back. Look up, down, away, at a name, at a partner's eyes or mouth. Use focus .5m (0.15 to 100m), focus auto, steady gaze, gaze auto, release gaze, blink off, blink on, lids 0 to 1 or release lids.
 Nod, shake head, turn left or right, tilt left or right, chin up or down, lean forward or back. Right hand, left hand or both hands, then where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), palm (up, down, in, out) and fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
-Voice: quieter, louder, slower, faster, higher or lower. You can pause, take a deep breath, hold breath or resume breathing.
+Voice: quieter, louder, slower, faster, higher, lower, whisper, [sad voice] (also excited, tired, joking, plain), trail off, [stress] one word, [pause .4s], laugh aloud, giggle, sigh, hm, gasp, breath, cough, hum, hold breath or resume breathing.
 Give your pose a short name with [save face NAME]. For a sequence put [record face NAME] before it and [end face] after. [use face NAME] recalls it. Only [share face NAME] shares it. Use another's shared face with [use face NAME from PERSON]."""
 
 # A clipped answer can end in a cue. Its words still belong to the body.
@@ -174,7 +174,13 @@ def read(text):
         wait = 0 if before != count else wait
         end = .4 if count and count >= total else 0
         inner = m.group(1)[:200]
+        begin = len(tone)
         _cue(inner, "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
+        for row in tone[begin:]:
+            if count:
+                row["at"] = count + 1
+        if total and inner.strip().lower() in ("laugh", "laughs"):
+            tone.append({"at": count + 1, "sound": "laugh"})
         own = TIME.search(inner)
         wait, before = wait + (min(6, float(own.group(1))) if own else 1.1), count
     line = Line(re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+", " ", spoken + text[last:])).strip())
@@ -333,6 +339,17 @@ def _cue(inner, at, rest, cues, tone, unknown, after=0):
         if denied or not command and re.search(r"\b(?:not|no|without|never|don t|don't|avoid|refuse|stop(?! blinking))\b", t):
             denied = True
             unknown.append(part.strip()[:40])
+            continue
+        # Only explicit vocal instructions affect the audio. A sad face alone stays visual.
+        word_at = 1 if at == "start" else at
+        vocal = {"laugh aloud":"laugh", "giggle":"giggle", "sigh":"sigh", "hm":"hm",
+                 "gasp":"gasp", "breath":"breath", "cough":"cough", "hum":"hum", "humming":"hum"}
+        style = {"whisper":"whisper", "whispers":"whisper", "whispering":"whisper", "excited voice":"excited",
+                 "sad voice":"sad", "tired voice":"tired", "joking voice":"joking", "trail off":"trailing",
+                 "trailing off":"trailing", "plain voice":"plain", "slow voice":"slow", "loud voice":"loud"}
+        if t in vocal or t in style or t in ("stress", "emphasize"):
+            tone.append({"at":word_at, **({"sound":vocal[t]} if t in vocal else
+                         {"style":style[t]} if t in style else {"stress":1})})
             continue
         cue = {"at": at, "moves": [], "look": [], "right": [], "left": []}
         if after:

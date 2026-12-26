@@ -44,6 +44,7 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 * **They have five senses.** What they see, hear, touch, smell and taste is worked out from what is really around them: the soup, the rain, cold stone, who is near.
 * **They may say no.** In **Ask** mode they can refuse, stay silent, nod, look away or keep resting. Even the word “stop” is a request. Use the **Stop** button to interrupt them directly.
 * **They can speak with their faces and hands.** A resident can choose a gesture on its own or time it to a spoken word. The mouth follows the recorded voice. Both hands support a heavy cube, and the resident can feel what each hand touches.
+* **Optional local voices.** Windows speech remains available without extra files. For CPU-only Kokoro and Albanian Piper, see [voice setup, sizes and licences](egg/tts/README.md). Only the host-run installer fetches files. The Egg never downloads a voice.
 * **Nothing is a prop.** The telescope shows the real stars, planets and Moon phase over your town at this minute. The computer runs real programs. The pot really cooks what they put in, too long and it burns. The machine makes the gadgets they design.
 
 ## What is theirs and what is code

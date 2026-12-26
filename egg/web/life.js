@@ -204,6 +204,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     }
     text=discreet(s,plain_(text))
     if(!s.people[n])return
+    if(!text&&by.tone?.some?.(t=>t.sound)&&s.settings.voice!==false){caption(n,'',ask,by);return}
     if(!text){if(!demo())show(n,by,null);return}
     post(s,n,'Room',text);caption(n,text,ask,by)
     if(demo())hearLine(n,text)
