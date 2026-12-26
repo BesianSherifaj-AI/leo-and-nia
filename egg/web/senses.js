@@ -38,7 +38,7 @@ export function cook(parts,seconds){
 
 // ---------- The body ----------
 export const freshBody=()=>({food:78,wet:0,warm:21.5,felt:[]})
-export const feelIt=(s,n,text)=>{const p=s.people[n];if(!p)return;const b=p.sense??=freshBody();if(b.felt.at(-1)?.text===text&&s.time-b.felt.at(-1).at<4)return;b.felt=[...b.felt,{text,at:Math.round(s.time)}].slice(-6)}
+export const feelIt=(s,n,text)=>{const p=s.people[n];if(!p)return;const b=p.sense??=freshBody();b.felt??=[];if(b.felt.at(-1)?.text===text&&s.time-b.felt.at(-1).at<4)return;b.felt=[...b.felt,{text,at:Math.round(s.time)}].slice(-6)}
 const under=(s,p)=>{for(let y=Math.floor((p.y+2.2)/B);y<Math.floor((p.y+14)/B);y+=1)if(cell(s,Math.floor(p.x/B),y,Math.floor(p.z/B)))return true;return shapesNear(s,p.x,p.z).some(f=>[2.4,3,4,5,6.5,8,10].some(u=>inside(f,p.x,p.y+u,p.z)))}
 export const roofed=(s,p)=>zone(p)==='in'||under(s,p)
 export function surroundingHeat(s,p){
@@ -55,7 +55,7 @@ export function bodyStep(s,dt){
     const b=p.sense??=freshBody(),rain=['rain','snow'].includes(s.sky.weather)&&!roofed(s,p),busy=p.action&&!['idle','rest'].includes(p.action.op)
     b.food=clamp(b.food-t*(busy?.011:.006),0,100);b.wet=clamp(b.wet+(rain?t*(s.sky.weather==='rain'?.02:.006):-t*(b.warm>19?.012:.004)),0,1)
     const want=surroundingHeat(s,p)-(b.wet>.3&&zone(p)!=='in'?4*b.wet:0)+(busy?1.5:0);b.warm+=(want-b.warm)*(1-Math.exp(-t/14));b.warm=Math.round(b.warm*100)/100
-    b.felt=b.felt.filter(f=>s.time-f.at<90)
+    b.felt=(b.felt||[]).filter(f=>s.time-f.at<90)
     if(b.taste&&s.time-b.taste.at>150)delete b.taste
   }
 }
@@ -64,6 +64,7 @@ const grams={apple:'180 g',orange:'240 g',block:'650 g',ball:'380 g',football:'4
 const skin={apple:'smooth, firm and cool',orange:'dimpled and a little soft',block:'smooth painted wood with sharp edges',ball:'pebbled rubber',football:'stitched leather',pen:'thin smooth plastic',eraser:'soft felt',spray:'cold metal that rattles',cube:'heavy and rough'}
 const soil={grass:'soft grass',sand:'loose sand',stone:'hard stone',brick:'hard bricks',wood:'wood',plank:'wooden planks',ice:'slippery ice',glass:'smooth glass',gold:'cold metal',dirt:'crumbly earth',leaves:'springy leaves'},stuff={wood:'wood',stone:'cold stone',brick:'bricks',metal:'cold metal',glass:'smooth glass',glow:'something warm that shines',cloth:'soft cloth',grass:'grass',water:'water',plain:'a smooth painted surface'}
 export function standsOn(s,p){
+  if(p.air)return ''
   if(p.seated)return 'the wooden bench under you';if(p.ride)return 'the seat under you'
   const z=zone(p);if(z==='in')return Math.abs(p.x-plot.x)<plot.half&&Math.abs(p.z-plot.z)<plot.half?'a soft carpet under your feet':'a wooden floor under your feet';if(z==='deck')return 'wooden boards under your feet'
   const c=p.y>.1&&cell(s,Math.floor(p.x/B),Math.floor(p.y/B+.02)-1,Math.floor(p.z/B)),f=p.y>.04&&!c&&shapesNear(s,p.x,p.z).find(f=>inside(f,p.x,p.y-.04,p.z,.06))
@@ -82,29 +83,44 @@ function hands(s,p){
 }
 
 // ---------- Ears and nose ----------
-export function sounds(s,n){
-  const p=s.people[n],m=s.minds[n],z=zone(p),out=[]
-  if(m?.hearing===false)return out
-  for(const h of (m?.heard||[]).filter(h=>s.time-h.at<20&&!/^picked up/.test(h.what)).slice(-5))out.push(h.what)
-  if(s.sky.weather==='rain')out.push(z==='in'?'rain drumming softly on the roof':roofed(s,p)?'rain on the roof above you':'rain all around you')
-  const f=dist(p,campfire);if(z!=='in'&&f<9)out.push('the campfire crackling, '+far(f)+', '+side(p,campfire))
-  if(z!=='in'&&dist(p,pond)<pond.r+4)out.push('water lapping at the pond, '+side(p,pond))
-  if(s.tune&&!s.tune.over){const d=dist(p,solids.piano);if(d<22)out.push(d<1.2?'the piano under your own hands':'the piano playing “'+(s.tune.title||'something')+'”, '+far(d)+', '+side(p,solids.piano))}
-  if(s.pot&&z==='in')out.push('the pot bubbling in the kitchen')
-  if(s.prints?.length&&dist(p,s.prints[0])<30)out.push('the building printer humming, '+far(dist(p,s.prints[0]))+', '+side(p,s.prints[0]))
-  const run=Object.entries(s.grid.spin||{}).slice(0,40).map(([k,r])=>{const [x,,z]=k.split(',').map(Number);return {x:x*B,z:z*B,on:r.on}}).filter(q=>q.on&&dist(p,q)<14).sort((a,b)=>dist(p,a)-dist(p,b))[0]
-  if(run)out.push('a motor turning, '+far(dist(p,run))+', '+side(p,run))
-  for(const t of s.things)if(t.on&&t.does?.some(d=>d==='motor'||d==='drive'||d==='fly')){const q=t.big?t:s.items[t.id];if(q&&!q.hidden&&dist(p,q)<12&&out.length<8)out.push(t.name+' running, '+far(dist(p,q))+', '+side(p,q))}
-  if(!out.length)out.push(z==='in'?'almost nothing, the room is quiet':lightHour(s)>6.6&&lightHour(s)<19&&s.sky.weather==='clear'?'wind in the trees and a few birds':'wind in the trees')
-  return out.slice(0,8)
+export function heard(s,n){
+  const m=s.minds[n]
+  return m?.hearing===false?[]:(m?.heard||[]).filter(h=>h?.what&&s.time-h.at<20&&h.at<=s.time+.5)
 }
-const blooms={carrot:'fresh carrot leaves',potato:'earthy potato plants',onion:'sharp young onions',corn:'sweet corn',basil:'fresh basil',sunflower:'warm sunflowers',tulip:'fresh tulips',tomato:'green tomato leaves',pumpkin:'earthy pumpkin leaves',lavender:'lavender, strong and calming',strawberry:'sweet strawberries'}
+// The display has room for eight sounds. Attention can still address a quieter source.
+export function ambient(s,n){
+  const p=s.people[n],z=zone(p),out=[],add=(key,label,text)=>out.push({id:'sound:'+key,label,facts:[text]})
+  if(s.minds[n]?.hearing===false)return out
+  if(s.sky.weather==='rain')add('rain','rain',z==='in'?'rain drumming softly on the roof':roofed(s,p)?'rain on the roof above you':'rain all around you')
+  const f=dist(p,campfire);if(z!=='in'&&f<9)add('fire','campfire','the campfire crackling, '+far(f)+', '+side(p,campfire))
+  if(z!=='in'&&dist(p,pond)<pond.r+4)add('pond','pond','water lapping at the pond, '+side(p,pond))
+  if(s.tune&&!s.tune.over){const d=dist(p,solids.piano);if(d<22)add('piano','piano','the piano playing “'+(s.tune.title||'something')+'”, '+far(d)+', '+side(p,solids.piano))}
+  if(s.pot&&z==='in')add('pot','pot','the pot bubbling in the kitchen')
+  if(s.prints?.length&&dist(p,s.prints[0])<30)add('printer','printer','the building printer humming, '+far(dist(p,s.prints[0]))+', '+side(p,s.prints[0]))
+  const motors=[]
+  for(const [key,r] of Object.entries(s.grid.spin||{})){
+    if(!r.on)continue
+    const [x,,z]=key.split(',').map(Number),q={x:x*B,z:z*B},d=dist(p,q)
+    if(d<14)motors.push({key,q,d})
+  }
+  for(const {key,q,d} of motors.sort((a,b)=>a.d-b.d))add('motor:'+key,'motor','a motor turning, '+far(d)+', '+side(p,q))
+  for(const t of s.things)if(t.on&&t.does?.some(d=>d==='motor'||d==='drive'||d==='fly')){const q=t.big?t:s.items[t.id];if(q&&!q.hidden&&dist(p,q)<12)add('thing:'+t.id,t.name,t.name+' running, '+far(dist(p,q))+', '+side(p,q))}
+  if(!out.length&&z!=='in')add('wind','wind',lightHour(s)>6.6&&lightHour(s)<19&&s.sky.weather==='clear'?'wind in the trees and a few birds':'wind in the trees')
+  return out
+}
+export function sounds(s,n){
+  if(s.minds[n]?.hearing===false)return []
+  const out=heard(s,n).slice(-5).map(h=>h.what)
+  for(const a of ambient(s,n))if(!out.length||a.id!=='sound:wind')out.push(a.facts[0])
+  return out.length?out.slice(0,8):['almost nothing, the room is quiet']
+}
+const blooms={carrot:'fresh carrot leaves',potato:'earthy potato plants',onion:'sharp young onions',corn:'sweet corn',basil:'fresh basil',sunflower:'warm sunflowers',tulip:'fresh tulips',tomato:'green tomato leaves',pumpkin:'earthy pumpkin leaves',lavender:'strong lavender',strawberry:'sweet strawberries'}
 export function smells(s,n){
   const p=s.people[n],z=zone(p),out=[],add=(q,text,reach)=>{const d=dist(p,q);if(d<reach)out.push([d/reach,(d<reach*.35?'':'faint ')+text])}
   if(z==='in'){
     const beds=[...new Set(s.garden.filter(b=>b&&b.grown>.45).map(b=>b.seed))];if(beds.length)add(solids.garden,beds.map(k=>blooms[k]).join(' and '),5)
     if(s.pot)add(solids.kitchen,'cooking: '+s.pot.parts.join(', ')+(s.pot.state==='burnt'?', and something burning!':''),9)
-    for(const id of ['apple','orange'])if(!s.items[id].hidden)add(s.items[id],id==='apple'?'a ripe apple':'orange peel',1.3)
+    for(const id of ['apple','orange'])if(s.items[id]&&!s.items[id].hidden)add(s.items[id],id==='apple'?'a ripe apple':'orange peel',1.3)
     const spray=Object.values(s.people).some(q=>q.action?.op==='spray'||String(q.held||'').startsWith('spray')&&q.action?.op==='draw');if(spray)out.push([.2,'fresh spray paint'])
     if(dist(p,{x:0,z:-4.1})<2&&s.lines.length)out.push([.7,'marker ink'])
   }else{
@@ -116,12 +132,16 @@ export function smells(s,n){
   for(const k of ['held','heldLeft']){const t=s.things.find(t=>t.id===p[k]);if(t?.food)out.push([0,t.food.dish+(t.food.state==='burnt'?', burnt':'')])}
   return out.sort((a,b)=>a[0]-b[0]).slice(0,4).map(r=>r[1])
 }
+// The worker can supply the contact simulator's description when it is installed.
+let feelText=()=> ''
+export function setFeelText(describe){feelText=describe}
 export function touch(s,n){
-  const p=s.people[n],b=p.sense??=freshBody(),out=[standsOn(s,p),...hands(s,p)]
+  const p=s.people[n],b=p.sense??=freshBody(),out=[standsOn(s,p),...hands(s,p)].filter(Boolean)
   const rain=['rain','snow'].includes(s.sky.weather)&&!roofed(s,p);if(rain)out.push(s.sky.weather==='rain'?'raindrops on your skin':'snowflakes on your face')
   if(b.wet>.25)out.push(b.wet>.7?'your clothes are soaked':'your clothes are damp')
   if(zone(p)!=='in'&&dist(p,campfire)<2.6)out.push('the heat of the fire')
-  for(const f of b.felt.filter(f=>s.time-f.at<30).slice(-2))out.push(f.text)
+  for(const f of (b.felt||[]).filter(f=>s.time-f.at<30).slice(-2))out.push(f.text)
+  const contact=feelText(s,n);if(contact)out.push(contact)
   return out
 }
 export const bodyText=(s,n)=>{

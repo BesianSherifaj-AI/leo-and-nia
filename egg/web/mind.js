@@ -3,7 +3,8 @@
 // for the model, its owner writes the oldest pages down as a memory.
 import {clockText,dateText} from './clock.js'
 
-export const freshInner=()=>({feeling:'',goal:'',thought:'',past:'',story:[]})
+export const freshInner=()=>({feeling:'',goal:'',thought:'',past:'',story:[],
+  focus:null,working:['','','',''],attentionPage:0,pending:[]})
 const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 export function live(s,n,text,max=420){
   const m=s.minds[n];text=clean(text,max)
@@ -56,7 +57,7 @@ export function recall(s){
     for(const m of Object.values(s.minds)){
       const old=(m.story||[]).length;if(!old)continue
       m.story=m.story.filter(l=>!/It did not work: .*The other one left$/.test(l))
-      if(m.story.length<old){m.story.push(m.story.at(-1).slice(0,5)+' You learned: many things you tried lately failed at once because of a fault in the Egg, not because of you or anybody else. It is repaired. They work now.');m.lastFail='';m.storyRev=(m.storyRev||0)+1}
+      if(m.story.length<old){m.story.push((m.story.at(-1)?.slice(0,5)||clockText(s))+' You learned: the system reported a fault in the Egg that caused some earlier joint actions to fail. That fault was repaired.');m.lastFail='';m.storyRev=(m.storyRev||0)+1}
     }
   }
   const two=v=>String(v).padStart(2,'0'),day=d=>['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()]+', '+d.getDate()+' '+['January','February','March','April','May','June','July','August','September','October','November','December'][d.getMonth()]+' '+d.getFullYear()

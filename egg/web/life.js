@@ -3,9 +3,10 @@
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
-import {catalog,possible,begin,finishDoing,next,peerOf,growing,others,open,around} from './agenda.js'
+import {catalog,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf} from './agenda.js'
 import {compile,scene,surroundings,doingText,spread,ground,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
-import {quick} from './orders.js'
+import {attention,applyAttention,interrupts} from './attention.js'
+import {workContext} from './workbench.js'
 import {member} from './cast.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
 import {strokes} from './drawing.js'
@@ -13,13 +14,12 @@ import {expand} from './build.js'
 import {compose,styleNames} from './music.js'
 import {limits,strokeOps,strokeText,place,views,phrase} from './own.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
-import {isNight,winner,wins,record} from './activities.js'
+import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet} from './mind.js'
 import {runProgram} from './chips.js'
 import {startPrint} from './store.js'
-import {skyText,skyTargets,clockText} from './clock.js'
+import {skyText,skyTargets} from './clock.js'
 import {compass} from './sky.js'
-import {chipsOf} from './agenda.js'
 import {start as begin_} from './express.js'
 import {resolve,leanBy} from './cues.js'
 import {zone} from './nav.js'
@@ -56,8 +56,12 @@ export function activityRequest(text){
     .replace(/^(?:please\s+)?(?:build|construct|draw|sketch|doodle|paint|illustrate|compose|play|make|plant|write)\s+(?:me\s+|us\s+)?/i,'').replace(/\s+/g,' ').replace(/[.!?]+$/,'').trim().slice(0,120)
   return {kind:hit[0],idea}
 }
-// Turn a request or a model's choice into arguments the planner understands.
+// Direct host selections and residents' choices use only explicit fields. The
+// demo may use its library to fill in details when nobody is thinking.
 export function goalFor(kind,idea='',extra={}){
+  return {kind,idea:String(idea),...extra,data:{...extra.data}}
+}
+function demoGoal(kind,idea='',extra={}){
   const text=String(idea),data={}
   if(kind==='dance'){const k=has(text,dances);if(k)data.style=k;else data.styles=[pick(dances),pick(dances)]}
   if(kind==='lights'||kind==='weather')data.open=true
@@ -90,62 +94,71 @@ export function honest(plan,text,idea=''){
 
 // What just happened, in plain facts. The resident finds the words, or stays quiet.
 const moments={
-  request:d=>d.ask+' asked you to do this: '+d.idea+'. You said yes and start with it yourself right now. Tell '+d.ask+' by name.',
-  thanks:d=>d.ask+' just supported the stream'+(d.what?' ('+d.what+')':'')+'. Thank them by name.',
+  request:d=>d.ask+' requested '+d.idea+'.',
+  thanks:d=>d.ask+' supported the stream'+(d.what?' ('+d.what+')':'')+'.',
   built:d=>'The building “'+d.title+'” is finished. It now stands outside in the valley.',
   scored:()=>'Your last throw went through the hoop.',
   won:d=>'You just won a round of tic-tac-toe against '+d.peer+'.',lost:d=>'You just lost a round of tic-tac-toe against '+d.peer+'.',
-  gaveUp:d=>'You tried to do what '+(d.ask||'your host')+' asked for'+(d.what?' ('+d.what+')':'')+', and it did not work'+(d.why?', because: '+d.why:'')+'. Say so honestly, and say why.',
-  did:d=>'You just finished what your host asked for: '+d.what+'. Tell your host briefly that it is done.',
-  nextTurn:d=>'Your host asked you for something, but '+d.peer+' is using that place right now. You will do it right after.',
-  nextBuild:()=>'Your host asked you for a new building. The one on the rug has to be finished first, then you start it.',
-  paused:()=>'Your host told you to stop. You stopped at once and stay where you are.',okay:d=>'Your host asked you to do this: '+(d.idea||'a small thing')+'. You start with it yourself right now.'
+  gaveUp:d=>'The attempt did not work'+(d.why?' because '+d.why:'')+'.',
+  did:d=>'The work ended. '+d.what,
+  nextTurn:d=>d.peer+' is using the station.',
+  nextBuild:()=>'There is already a building on the rug.',
+  paused:()=>'Your host stopped the activity.',okay:d=>'Request received: '+d.idea
 }
-// Where and with what, so that nobody talks about clay and string.
-const tools={draw:' You do it with a pen on the whiteboard.',build:' You do it with coloured blocks on the building rug.',music:' You do it at the piano.',dance:' You do it on the free floor in the middle of the room.'}
-const optional=['built','scored','won','lost']
 
 // The names of activities as a mind reads them.
 export const named={draw:'draw',build:'build a small model',site:'outside build',computer:'computer',invent:'invent',music:'piano',dance:'dance',hoops:'hoops',game:'tic-tac-toe',football:'football',garden:'garden',cook:'cook',stargaze:'telescope',talk:'talk',watch:'watch somebody',gallery:'gallery',write:'write in the notebook',snack:'eat fruit',nap:'nap',lights:'change the light',outside:'walk outside',task:'own steps',rest:'nothing'}
 // Questions that need the whole scene. The others are about the work in the hands.
 const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky'])
 
-export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),picture,eyes,engaged,speak,changed,random=Math.random}){
-  const thinking={},hold={},rest={},last={},epoch={},waiting={}
+export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,engaged,speak,changed,random=Math.random,playCues=begin_}){
+  const thinking={},hold={},rest={},epoch={},waiting={},heard={}
+  let wasDemo=demo()
   const crew=()=>Object.keys(s.minds)
   s.requests??=[];s.credits??={};s.settings={auto:true,poll:0,approve:false,chatty:1,manner:'order',wishes:'free',...s.settings}
   const roomy=()=>(model()?.room||0)>=13000
   // A resident who moves in, or who is back after a restart.
   function welcome(n){
     const m=s.minds[n];s.cast[n]??=member(n);epoch[n]??=0
-    for(const k of ['tasks','book','asks','recent'])m[k]??=[]
+    for(const k of ['tasks','book','asks','recent','pending'])m[k]??=[]
+    m.focus??=null;m.working??=['','','','']
     for(let a=m.doing;a;a=a.under){a.sent=undefined;delete a.pending}
   }
   crew().forEach(welcome)
   if(s.plot)delete s.plot.asking
 
   // The caption is the public voice of the room. Private channels never reach it.
-  function caption(n,text,ask,by){
-    // One voice at a time. A second speaker's line starts after the first one ends.
+  const spoken=new Map(),delivered=new Set(),plain_=t=>typeof t==='string'?t.replace(/\s+/g,' ').trim().slice(0,320):''
+  function caption(n,text,ask,by={}){
     const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null},rows=s.lines2??=[]
-    const before=Math.max(s.time,(s.caption?.until||0)+.15)+rows.reduce((t,q)=>t+(spoken.get(q.id)?.span||3)+.15,0)
-    const mine={span,by,since:s.time};spoken.set(row.id,mine)
-    s.people[n].quiet=before+span
+    const mine={span,by,since:s.time,demo:demo()};spoken.set(row.id,mine)
     rows.push(row)
-    while(rows.length>4)spoken.delete(rows.shift().id)
-    // The voice is made first. Then the words, the lips and the cues begin together.
-    const made=speak?.(row,by.tone)
-    if(made?.then){mine.busy=true;made.then(v=>{if(v?.timeline?.seconds)mine.timeline=v.timeline,mine.span=v.timeline.seconds+.2}).catch(()=>{}).finally(()=>{mine.busy=false})}
+    // Prepare audio once. Only this clip can start its cues.
+    try{
+      const made=speak?.(row,Array.isArray(by.tone)?by.tone:undefined)
+      const ready=v=>{if(v?.timeline?.seconds>0){mine.timeline=v.timeline;mine.span=v.timeline.seconds+.2}}
+      if(made?.then){mine.busy=true;made.then(ready).catch(()=>{}).finally(()=>{mine.busy=false})}
+      else ready(made)
+    }catch(e){s.minds[n].error=e.message}
     utter();changed()
   }
-  // Names in brackets become places. What a body cannot do is told, so it can be said another way.
-  function show(s,n,cues,voice,unknown=[]){
-    const r=resolve(s,n,cues),odd=[...unknown,...r.missed.map(t=>'to find “'+t+'”')]
-    begin_(s,n,r.cues,voice)
-    for(const q of r.cues)leanBy(s,n,q,q.after)
-    if(odd.length)live(s,n,'Your body did not know how to do this: '+odd.join(', ')+'.')
+  function show(n,by,voice){
+    const odd=[...(by.unknown||[])],words=voice?.text.split(/\s+/).filter(t=>/[\p{L}\p{N}]/u.test(t)).length||0
+    const valid=(by.express||[]).filter(q=>{
+      if(q.at==='start')return true
+      if(Number.isInteger(q.at)&&q.at>0&&q.at<=words&&voice?.timeline)return true
+      odd.push('time a movement at word '+q.at);return false
+    })
+    const r=resolve(s,n,valid)
+    if(r.cues.length)playCues(s,n,r.cues,voice)
+    for(const q of r.cues)leanBy(s,n,q,q.after,voice)
+    odd.push(...r.missed.map(t=>'find “'+t+'”'))
+    if(odd.length)live(s,n,'Your body could not '+odd.join(', ')+'.')
   }
-  const spoken=new Map()
+  function cancelVoice(n){
+    s.lines2=(s.lines2||[]).filter(row=>{if(row.who!==n)return true;spoken.delete(row.id);return false})
+    if(s.caption?.who===n){s.caption=null;if(s.people[n])s.people[n].speaking=false}
+  }
   // The next line begins when the last one is over and its voice is ready.
   function utter(){
     if(s.caption&&s.time<=s.caption.until&&s.people[s.caption.who])return
@@ -156,66 +169,53 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*(s.settings.speed||1)
     s.caption={...row,at:s.time,until,elapsed:0};s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
-    if(v?.by?.express)show(s,row.who,v.by.express,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null},v.by.unknown)
+    if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
     changed()
   }
-  // What a mind chose for its face, eyes and hands, next to the words it belongs to.
-  const chosen={},plain_=t=>String(t||'').replace(/\s+/g,' ').trim().slice(0,320)
-  const noted=(n,r)=>{if(r&&(r.express?.length||r.tone?.length||r.unknown?.length))chosen[n]={text:plain_(r.say||r.reply||r.text),express:r.express||[],tone:r.tone,unknown:r.unknown};else delete chosen[n]}
-  // Without words, or in private, only the body speaks.
-  const wear=n=>{const c=chosen[n];delete chosen[n];if(c?.express&&s.people[n]&&!demo())show(s,n,c.express.map(q=>({...q,at:'start'})),null,c.unknown)}
-  function tell(n,text,ask){
-    const by=chosen[n]?.text===plain_(text)?chosen[n]:{}
+  function tell(n,text,ask,by={}){
+    if(by.id!==undefined){
+      const id=n+'#'+by.id
+      if(delivered.has(id))return
+      delivered.add(id)
+      if(delivered.size>256)delivered.delete(delivered.keys().next().value)
+    }
     text=discreet(s,plain_(text))
-    if(!text||!s.people[n])return
-    if(last[n]?.text===text&&s.time-last[n].at<240)return
-    if(by===chosen[n])delete chosen[n]
-    last[n]={text,at:s.time}
+    if(!s.people[n])return
+    if(!text){if(!demo())show(n,by,null);return}
     post(s,n,'Room',text);caption(n,text,ask,by)
     live(s,n,'You said: “'+text+'”')
-    // Whoever is close enough hears it. Somebody who does nothing may answer.
     const p=s.people[n]
     for(const k of others(s,n)){
       const q=s.people[k],m=s.minds[k],d=Math.hypot(p.x-q.x,p.z-q.z)
       if(q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
-      live(s,k,n+' said'+(text.includes(k)?' to you':'')+': “'+text+'”')
-      if((text.toLowerCase().includes(k.toLowerCase())||random()<.35*s.settings.chatty)&&(!m.doing||m.doing.kind==='rest')){if(m.doing)m.doing.seconds=1;rest[k]=0;hold[k]=Math.max(hold[k]||0,s.time+1+text.length*.05)}
+      const what=n+' said: “'+text+'”'
+      if(!demo())m.heard=[...(m.heard||[]),{what,at:s.time,from:{x:p.x,y:p.y,z:p.z}}].slice(-12)
+      else if((text.toLowerCase().includes(k.toLowerCase())||random()<.35*s.settings.chatty)&&(!m.doing||m.doing.kind==='rest')){if(m.doing)m.doing.seconds=1;rest[k]=0;hold[k]=Math.max(hold[k]||0,s.time+1+text.length*.05)}
+      live(s,k,what)
     }
+  }
+  function deliver(n,channel,text,by={},viewer){
+    if(channel==='Room')return tell(n,text,viewer,by)
+    if(channel!==n||!plain_(text))return
+    post(s,n,n,plain_(text));live(s,n,'You answered your host, private: “'+plain_(text)+'”');changed()
   }
   // Something happened in the world that everybody notices.
   function happen(text,but){for(const k of crew())if(k!==but){live(s,k,text);const m=s.minds[k];m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)}}
   // Conversation that needs no eyes or hands. The current activity continues.
-  function converse(n,channel,text){
-    const reply=t=>{
-      if(channel==='Room')tell(n,t)
-      else{post(s,n,channel,t);live(s,n,'You answered your host, private: “'+t+'”');changed()}
-    }
-    const history=s.chat.filter(c=>c.channel===channel).slice(-7,-1).map(c=>(c.from==='You'?'Host':c.from)+': '+c.text.slice(0,200))
-    if(demo())return reply(canned(n,'heard')||'I hear you.')
-    let again=false
-    const fallback=()=>{if(again)return reply('Sorry, I lost my thread. Say that again?');again=true;waiting[n].push(row)}
-    const job=()=>ask(n,'reply',{text,history,private:channel!=='Room',guidance:s.minds[n].guidance||''})
-    // Do not lose a message because the resident is choosing what to do.
-    const row={job,use:r=>r.say?reply(r.say):r.express?.length?null:fallback(),fallback}
-    ;(waiting[n]??=[]).push(row);waiting[n]=waiting[n].slice(-4)
-  }
   const canned=(n,kind,data)=>line(kind,n,data,random)
-  const alone=n=>{const p=s.people[n];return !p.action&&!p.queue.length&&!p.asleep}
-  // The body part of an answer: a laugh, a nod to think, or nothing.
-  const gesture=(n,kind)=>{if(kind&&kind!=='none'&&alone(n)&&!s.people[n].seated&&!s.people[n].sitProgress&&!s.people[n].air)enqueue(s,n,[{op:'emote',target:kind}])}
-  // Whether this is a moment to work without words. More talk with a higher setting.
-  const hush=(n,a)=>!!a?.secret||s.time<(s.people[n].quiet||0)+15/Math.max(.05,s.settings.chatty)
-  // React to something. A mind gets the facts and may stay silent. Only the demo has lines.
-  function express(n,kind,data={},ask,channel='Room'){
-    const out=t=>{if(t)channel==='Room'?tell(n,t,ask):(post(s,n,channel,t),changed())}
-    if(demo())return out(canned(n,kind,{...data,ask:data.ask||ask}))
-    const free=optional.includes(kind)
-    if(!moments[kind]||free&&(hush(n)||waiting[n]?.length))return
-    const job=()=>question(n,'remark',{spot:moments[kind]({peer:peerOf(s,n),ask,...data})+(tools[data.kind]||''),optional:free})
-    // Words that somebody waits for get a second try.
-    const row={job,use:r=>{out(r.say);gesture(n,r.gesture)},fallback:()=>{if(!free&&!row.again){row.again=true;waiting[n].push(row)}}}
-    ;(waiting[n]??=[]).push(row)
-    waiting[n]=waiting[n].slice(-4)
+  function history(n,channel){
+    return s.chat.filter(c=>c.channel===channel&&(c.from==='You'||c.from===n)).slice(-8,-1)
+      .map(c=>(c.from==='You'?'Host':n)+': '+c.text.slice(0,200))
+  }
+  function converse(n,channel,text,thread){
+    if(demo())return deliver(n,channel,canned(n,'heard')||'I hear you.')
+    offer(n,'reply',{text,history:history(n,channel)},null,{source:'host',channel,thread})
+  }
+  function express(n,kind,data={},viewer,channel='Room'){
+    if(demo())return deliver(n,channel,canned(n,kind,{...data,ask:data.ask||viewer}),{},viewer)
+    if(!moments[kind])return
+    const spot=moments[kind]({peer:peerOf(s,n),ask:viewer,...data})
+    offer(n,'remark',{spot,optional:true},null,{channel,viewer,source:viewer?'viewer':'world'})
   }
 
   // Who thinks: their nature, their life so far and what they carry in themselves.
@@ -224,27 +224,94 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self:selfFacts(s,model()),plain:siteKinds.plain,roomy:roomy(),
       past:m.past||'',crew:others(s,n).length+1,story:m.story||[],feeling:m.feeling||'',goal:m.goal||''}
   }
-  async function ask(n,kind,data){
-    const stamp=epoch[n]
-    const m=s.minds[n],result=await brain(kind,{...facts(n),...(wide.has(kind)?{...scene(s,n),news:(m.news||[]).filter(q=>s.time-q.at<400).map(q=>q.text)}:{}),...data})
-    if(stamp!==epoch[n])throw Error('superseded')
-    return result
-  }
-  const question=ask
+  // Internal summaries cannot write speech, move the body or edit attention.
+  const ask=(n,kind,data)=>brain(kind,{...facts(n),...data})
   function background(n,key,job,use,fallback){
     if(thinking[n])return
     const stamp=epoch[n],own=thinking[n]={key,at:s.time}
     changed()
-    job().then(r=>{if(stamp===epoch[n]){s.minds[n].error='';noted(n,r);use(r);wear(n)}}).catch(e=>{
-      if(stamp!==epoch[n])return
-      s.minds[n].error=e.message;fallback()
-    }).finally(()=>{if(thinking[n]===own)delete thinking[n];changed()})
+    const current=()=>stamp===epoch[n]&&thinking[n]===own&&s.minds[n]
+    ;(async()=>{
+      try{const r=await job();if(current()){s.minds[n].error='';use(r)}}
+      catch(e){if(current()){s.minds[n].error=e.message;fallback(e)}}
+      finally{if(thinking[n]===own)delete thinking[n];changed()}
+    })()
+  }
+  // One way into the mind, including narrow work turns. A delayed question
+  // carries its own sender and authority. None of these come from the answer.
+  function offer(n,kind,data,use,opts={}){
+    const t={kind,data,use,source:'self',channel:'Room',...opts}
+    if(!ready()||thinking[n])return void (waiting[n]??=[]).push(t)
+    dispatch(n,t)
+  }
+  function dispatch(n,t){
+    const m=s.minds[n],{kind,data,channel,source,work,thread}=t
+    const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
+    if(!valid())return
+    let c
+    const job=async()=>{
+      const stamp=epoch[n],bench=kind==='code'?await workContext(s,n,!!model()?.sees&&m.vision!==false):{}
+      if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
+      const att=attention(s,n),help=thread?.help
+      c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
+        agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
+        help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
+      if(['hear','act','choose'].includes(kind)){c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named}
+      // Passive sound reports in the story must not bypass selective hearing.
+      if(att.focus||m.hearing===false){
+        const reports=(m.heard||[]).filter(q=>s.time-q.at<30).map(q=>q.what)
+        c.story=c.story.filter(line=>!reports.some(text=>line.endsWith(text)))
+      }
+      const workImage=['stroke','sky','code'].includes(kind)||kind==='look'&&work?.show
+      if(m.vision===false||model()?.sees===false||att.focus&&!workImage)delete c.image
+      return brain(kind,c)
+    }
+    const end=(reason,error)=>{
+      if(work)abandon(n,work,reason,error)
+      else t.end?.(reason,error)
+      if(kind==='choose')rest[n]=s.time+45
+    }
+    background(n,kind,job,r=>{
+      if(!valid())return
+      if(!ready()||demo()){if(work)work.pending=false;else (waiting[n]??=[]).push(t);return}
+      if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
+      const mode=r.mode||(Object.keys(r).length?'':'pass')
+      if(mode&&!['pass','decline','help','think','attend','later'].includes(mode))throw Error('Unknown choice')
+      const issues=applyAttention(s,n,r.edits||[],c.attention)
+      if(issues.length)m.error=issues.join(' ')
+      if(mode&&mode!=='pass'&&mode!=='decline'){
+        const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
+        const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
+          help:mode==='help'?plain_(r.text):undefined,feedback:m.error||c.feedback}
+        if(work){
+          work.pending=false;work.revisit=revisit;work.plan=revisit.plan
+          if(s.plot?.asking===n)delete s.plot.asking
+        }else{
+          if(m.pending.length>=4)throw Error('Four questions are already pending.')
+          const original=t.original||data
+          m.pending.push({...revisit,id:thread?.id||++s.serial,source,from:original.from||t.viewer||(source==='host'?'You':n),
+            channel,must:!!t.must,viewer:t.viewer,data:original})
+        }
+      }else if(mode)end(mode)
+      else if(t.use)t.use(r,c)
+      deliver(n,channel,kind==='hear'&&!mode?r.reply:r.say,r,t.viewer)
+    },e=>{if(valid())end(e.message,true)})
+  }
+  // Re-open a question once, with a fresh scene. A choice to keep thinking
+  // is not a completed work turn. The saved state contains only plain data.
+  function resumeQuestion(n,t){
+    const d=t.data
+    if(t.kind==='hear')return hear(n,t.channel,d.text,d.to,t)
+    if(t.kind==='asked')return asked(n,d,t)
+    if(t.kind==='choose')return choose(n,t)
+    if(t.kind==='look'&&d.resting)return notice(n,d,t)
+    offer(n,t.kind,d,null,{channel:t.channel,source:t.source,viewer:t.viewer,thread:t})
   }
 
   // Requests from the host or the audience wait here in priority order.
   function request(r){
     // The sky is not in the hands of a resident. A wish of the viewers changes it directly.
-    if(r.kind==='weather'){const w=goalFor('weather',r.idea||'').data.pick;s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240;record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w);changed();return null}
+    if(r.kind==='weather'){const w=demoGoal('weather',r.idea||'').data.pick;s.sky.weather=w;s.sky.until=w==='clear'?0:s.time+240;record(s,null,'weather',(r.user||'Chat')+' changed the weather: '+w);changed();return null}
     const kind=r.kind,row={id:++s.serial,kind,idea:String(r.idea||'').slice(0,120),user:String(r.user||'').slice(0,40)||null,
       who:s.minds[r.who]?r.who:null,weight:Math.max(0,Math.min(100,Number(r.weight)||0)),at:s.time,status:s.settings.approve&&!r.host?'held':'waiting'}
     // Marks for work that was promised before: whose it is, how often it failed, and the build it belongs to.
@@ -272,19 +339,20 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   }
   function take(n){
     // Orders come first, then promises to others, then the audience.
-    const list=s.minds[n].tasks,job=list.find(r=>r.must&&ripe(r)&&can(n,r))||list.find(r=>r.from&&ripe(r)&&can(n,r))
+    const list=s.minds[n].tasks,job=list.find(r=>r.must&&!r.manual&&ripe(r)&&can(n,r))||list.find(r=>r.from&&!r.manual&&ripe(r)&&can(n,r))
     if(job&&!demo())return {row:job}
+    if(!demo())return null
     const row=upcoming(n)
-    if(row&&(demo()||row.own||s.settings.wishes==='always')){
+    if(row){
       drop(row.id)
-      return goalFor(row.kind,row.idea,{ask:row.user,request:row.id,host:row.own,secret:row.secret,tries:row.tries,credited:row.credited})
+      return demoGoal(row.kind,row.idea,{ask:row.user,request:row.id,host:row.own,secret:row.secret,tries:row.tries,credited:row.credited})
     }
     // A new building is wanted, so somebody has to finish the one on the rug.
-    if(s.plot&&!users(n,'build').length&&(queue().some(r=>r.kind==='build'&&(!r.who||r.who===n))||s.minds[n].tasks.some(r=>ripe(r)&&r.goal?.kind==='build')))return goalFor('build')
+    if(demo()&&s.plot&&!users(n,'build').length&&(queue().some(r=>r.kind==='build'&&(!r.who||r.who===n))||s.minds[n].tasks.some(r=>ripe(r)&&r.goal?.kind==='build')))return goalFor('build')
     return null
   }
   // What viewers wish for. The resident reads it and decides.
-  const wishes=n=>demo()||s.settings.wishes==='always'?[]:queue().filter(r=>r.kind!=='ask'&&!r.own&&(!r.who||r.who===n)&&!r.no?.includes(n)&&!clash(n,r.kind,r.idea)).slice(0,3)
+  const wishes=n=>demo()?[]:queue().filter(r=>r.kind!=='ask'&&!r.own&&(!r.who||r.who===n)&&!r.no?.includes(n)&&!clash(n,r.kind,r.idea)).slice(0,3)
   // Promised work goes back in line instead of being forgotten.
   function again(n,a,failed){
     if(!a||a.under||a.row||a.guest||!a.host&&!a.ask||a.finished||a.cheered||a.left||a.kind==='music'&&(a.step||a.then))return
@@ -294,21 +362,20 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     request({kind:a.kind,idea:plot?'':a.idea,user:a.ask,who:n,weight:a.host?100:60,host:true,own:!!a.host,secret:a.secret,tries,credited:true,plot})
   }
   function answer(){
-    // Speaking needs no hands, so questions are answered during other work.
     const row=queue().find(r=>r.kind==='ask');if(!row||s.time<(hold.ask||0)||!demo()&&!ready())return
-    const n=row.who||crew().filter(k=>!thinking[k]&&!s.people[k].asleep).sort((a,b)=>(s.people[a].quiet||0)-(s.people[b].quiet||0))[0]
-    if(!n||thinking[n]||engaged(n)||s.time<(s.caption?.until||0))return
+    const n=row.who||crew().find(k=>!thinking[k]&&!s.people[k].asleep)
+    if(!n||thinking[n]||engaged(n)||s.people[n].asleep)return
     drop(row.id);hold.ask=s.time+4
-    if(!row.again)record(s,n,'ask',row.user+' asks: '+row.idea)
-    const fallback=()=>{if(demo())tell(n,canned(n,'unsure',{ask:row.user}),row.user);else if(!row.again)s.requests.push({...row,again:true})}
-    if(ready())background(n,'answer',()=>ask(n,'answer',{viewer:row.user,question:row.idea}),r=>r.say&&tell(n,r.say,row.user),fallback)
-    else fallback()
+    record(s,n,'ask',row.user+' asks: '+row.idea)
+    if(demo())tell(n,canned(n,'unsure',{ask:row.user}),row.user)
+    else offer(n,'answer',{viewer:row.user,question:row.idea},null,{source:'viewer',viewer:row.user})
   }
   function thank(user,what){
-    const n=pick(crew(),random)
+    const n=demo()?pick(crew(),random):null
     s.credits[user]=(s.credits[user]||0)+1
     record(s,n,'thanks',user+(what?' · '+what:''),{ask:user})
-    express(n,'thanks',{what},user)
+    if(n)express(n,'thanks',{what},user)
+    else happen(moments.thanks({ask:user,what}))
   }
 
   // Audience votes. One vote per person, and the winner joins the queue.
@@ -356,68 +423,76 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     })
     let r=random()*scored.reduce((t,[,w])=>t+w,0)
     const kind=(scored.find(([,w])=>(r-=w)<=0)||scored[0])[0]
-    return goalFor(kind)
+    return demoGoal(kind)
   }
-  function start(n,goal,words){
+  function start(n,goal){
     if(goal.row)return perform(n,goal.row)
     const mine=!demo(),a=begin(s,n,{...goal,mine})
     if(!a)return
-    if(['draw','site','football','build'].includes(a.kind)&&a.with){a.mate=a.with;delete a.with}
+    if(shared.has(a.kind)&&a.with){a.mate=a.with;delete a.with}
     a.by=mine?'mind':'demo';a.roomy=roomy()
     for(const k of ['host','secret','tries'])if(goal[k])a[k]=goal[k]
-    if(goal.ask&&!goal.data?.answered){
+    if(goal.ask){
       if(!goal.credited)s.credits[goal.ask]=(s.credits[goal.ask]||0)+1
       record(s,n,'request',goal.ask+' asked for '+(goal.idea||catalog[goal.kind].label.toLowerCase()),{ask:goal.ask})
-      express(n,'request',{kind:goal.kind,ask:goal.ask==='chat'?'Chat':goal.ask,idea:goal.idea?goal.idea+(goal.kind==='lights'&&!/light/i.test(goal.idea)?' lights':''):catalog[goal.kind].label.toLowerCase()},goal.ask)
-    }else if(words)tell(n,words)
-    else if(mine){if(goal.host&&!goal.secret&&!goal.tries&&goal.kind!=='talk')express(n,'okay',{idea:(['draw','build','music','dance'].includes(goal.kind)?goal.kind.replace('music','play')+' ':'')+(a.idea||catalog[goal.kind].label.toLowerCase())+(goal.kind==='watch'?' '+peerOf(s,n):catalog[goal.kind].duo?' with '+peerOf(s,n):''),kind:goal.kind})}
-    else if(!['build','gallery','talk'].includes(goal.kind)&&random()<(catalog[goal.kind].light?.45:.8)*s.settings.chatty)tell(n,canned(n,goal.kind))
+      if(!mine)express(n,'request',{kind:goal.kind,ask:goal.ask==='chat'?'Chat':goal.ask,idea:goal.idea?goal.idea+(goal.kind==='lights'&&!/light/i.test(goal.idea)?' lights':''):catalog[goal.kind].label.toLowerCase()},goal.ask)
+    }else if(!mine&&!['build','gallery','talk'].includes(goal.kind)&&random()<(catalog[goal.kind].light?.45:.8)*s.settings.chatty)tell(n,canned(n,goal.kind))
     if(!goal.idea&&a.idea==='')delete a.idea
-    // The first idea may come while the resident is still walking over.
-    const early={draw:'stroke',build:'blocks',music:'phrase',dance:'moves',write:'note',task:'act',invent:'invent',computer:'code',cook:'cook'}[goal.kind]
-    if(mine&&(goal.ask||goal.host||a.jobs?.length))return changed()
-    if(mine&&early&&!(goal.kind==='build'&&joining(n)))need(n,early)
     changed()
+    return a
   }
-  // Free time. They get the whole situation and say what is in them and what they do with it.
-  // Any activity, any steps of their own, going on with something old, or nothing.
-  function choose(n){
+  function selection(n,kind,r){
+    const mate=r.with&&r.with!==n&&s.minds[r.with]?r.with:null
+    const posture=['sit','stand'].includes(r.posture)?r.posture:'keep',data={posture}
+    if(posture==='keep')data.keep=true
+    if(posture==='sit')data.sit=true
+    if(r.target){
+      if(!targetsByActivity(s,n)[kind]?.includes(r.target))throw Error('The selected target is no longer available.')
+      data.pick=r.target
+    }
+    if(kind==='rest')data.seconds=Math.min(1800,Math.max(0,Number(r.minutes)||0)*60)
+    if(kind==='watch')data.who=mate||data.pick
+    if(mate&&(catalog[kind].duo||shared.has(kind)))data.with=mate
+    if(kind==='draw'&&mate)data.side='left'
+    return data
+  }
+  function choose(n,thread){
     if(!demo()&&!ready())return
     const goal=take(n)
     if(goal)return start(n,goal)
-    if(s.time<(rest[n]||0)||!s.settings.auto||!s.minds[n].initiative)return
+    if(!thread&&(s.time<(rest[n]||0)||!s.settings.auto||!s.minds[n].initiative))return
     if(demo())return start(n,autopilot(n))
     const m=s.minds[n],can=possible(s,n).filter(k=>named[k]),old=m.tasks.filter(q=>ripe(q)&&!q.from).slice(-3),open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
     const options=[...can.map(k=>named[k]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
     const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')'),list=wishes(n)
-    background(n,'choose',()=>ask(n,'choose',{options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),thought:m.thought||'',quiet:hush(n),image:glance(n)}),r=>{
-      if(m.doing)return
-      inner(n,r)
-      // An order may have arrived while they were thinking.
-      const waiting=take(n);if(waiting)return start(n,waiting)
+    const data={options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind),image:glance(n)}
+    offer(n,'choose',data,r=>{
       const wish=r.wish&&list[r.wish-1]
-      if(wish&&s.requests.includes(wish)){
-        if(r.accept){drop(wish.id);live(s,n,(wish.user||'A viewer')+' wished for “'+named[wish.kind]+' '+wish.idea+'” and you said yes.');tell(n,r.say,wish.user);return start(n,goalFor(wish.kind,wish.idea,{ask:wish.user,request:wish.id,data:{answered:true}}))}
-        wish.no=[...(wish.no||[]),n];live(s,n,'You turned down a wish of '+(wish.user||'a viewer')+': '+named[wish.kind]+' '+wish.idea);record(s,n,'declined','turned down a wish of '+(wish.user||'a viewer'));if(crew().every(k=>wish.no.includes(k)))drop(wish.id)
+      if(wish&&(!s.requests.includes(wish)||wish.status!=='waiting'))throw Error('The wish is no longer available.')
+      if(wish&&r.accept===false){
+        wish.no=[...(wish.no||[]),n]
+        live(s,n,'You turned down a wish of '+(wish.user||'a viewer')+': '+named[wish.kind]+' '+wish.idea)
+        if(crew().every(k=>wish.no.includes(k)))drop(wish.id)
       }
-      const kind=Object.keys(named).find(k=>named[k]===r.do),row=old.find(q=>'go on with: '+q.text===r.do),make=open_.find(q=>'go on building “'+(q.name||q.idea)+'”'===r.do)
-      live(s,n,'You decided: '+r.do+(r.idea&&kind!=='rest'?' – '+r.idea:'')+(r.with?' with '+r.with:''))
-      if(row){tell(n,r.say);return perform(n,row)}
-      if(make)return start(n,goalFor('site',make.name||make.idea,{data:{join:make.id}}),r.say)
-      if(!kind||!possible(s,n).includes(kind)){tell(n,r.say);return}
-      if(kind==='rest')return start(n,goalFor('rest','',{data:{seconds:Math.max(15,(r.minutes||0)*60),...(/\b(?:sit|bench|bank)\b/i.test(r.idea||'')?{sit:true}:{keep:true})}}),r.say)
-      if(kind==='build'&&joining(n))return start(n,goalFor('build'),r.say)
-      const mate=r.with&&s.minds[r.with]&&r.with!==n?r.with:null,duo=catalog[kind].duo
-      start(n,goalFor(kind,['talk','game','watch','nap'].includes(kind)?'':r.idea,{data:{...(mate&&(duo||shared.has(kind))?{with:mate}:{}),...(mate&&kind==='watch'?{who:mate}:{}),...(kind==='draw'&&mate?{side:'left'}:{})}}),r.say)
-      if(kind==='talk'&&m.doing)m.doing.idea=r.idea
-      if(mate&&m.doing&&shared.has(kind))invite(n,mate,kind,r.idea,false,false)
-    },()=>{hold[n]=s.time+4})
+      const accepted=wish&&r.accept===true,kind=accepted?wish.kind:can.find(k=>named[k]===r.do)
+      const row=old.find(q=>'go on with: '+q.text===r.do),make=open_.find(q=>'go on building “'+(q.name||q.idea)+'”'===r.do)
+      inner(n,r)
+      if(!accepted&&row&&m.tasks.includes(row)&&ripe(row))return perform(n,row)
+      if(!accepted&&make&&options.includes(r.do))return start(n,goalFor('site',make.name||make.idea,{data:{join:make.id}}))
+      if(!kind||!possible(s,n).includes(kind)){rest[n]=s.time+45;return}
+      const args=selection(n,kind,r),idea=accepted?wish.idea:r.idea||''
+      const goal=goalFor(kind,idea,{data:args,...(accepted?{ask:wish.user,request:wish.id}:{})})
+      if(accepted)drop(wish.id)
+      if(catalog[kind].duo)return pair(n,goal)
+      start(n,goal)
+      if(args.with&&m.doing&&shared.has(kind))invite(n,args.with,kind,idea)
+    },{thread,original:{},valid:()=>!m.doing&&!m.pair&&!m.tasks.some(q=>q.must&&!q.manual&&ripe(q)&&(!q.goal||q.state||!clash(n,q.goal.kind,q.goal.idea)))})
   }
   // What goes on inside stays with them. The words are theirs.
   function inner(n,r){
     const m=s.minds[n]
-    if(r.thought&&r.thought!==m.thought)live(s,n,'You thought: '+(m.thought=r.thought))
-    if(r.feeling&&r.feeling!==m.feeling){m.feeling=r.feeling;live(s,n,'You felt '+r.feeling+'.')}
+    if(typeof r.thought==='string'&&r.thought!==m.thought){m.thought=r.thought;if(r.thought)live(s,n,'You thought: '+r.thought)}
+    if(typeof r.feeling==='string'&&r.feeling!==m.feeling){m.feeling=r.feeling;if(r.feeling)live(s,n,'You felt '+r.feeling+'.')}
     if(r.goal!==undefined&&r.goal!==m.goal){if(r.goal)live(s,n,(m.goal?'Your new goal: ':'You set yourself a goal: ')+r.goal);m.goal=r.goal}
   }
   const recentTitles=list=>[...s.gallery.map(g=>g.title),...s.world.map(w=>w.name),...list]
@@ -455,11 +530,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
     act:(n,a)=>[{image:glance(n),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n)},r=>{
-      a.jobs=r.steps;a.see=r.think
-      if(r.then==='cannot'){if(a.must&&!a.trouble&&(a.turn||0)<2)a.log.push('- You have not really tried yet. Try it.');else{a.reason=r.think;a.jobs=[];r.then='give up'}}
-      else if(r.then!=='keep going'){a.fin=true;r.then='keep going'}
-      else if(!r.steps.length&&(a.idle=(a.idle||0)+1)>2)a.fin=true
-      if(r.then==='give up')r.then='cannot'
+      if(!Array.isArray(r.steps))throw Error('No checked steps')
+      a.jobs=r.steps
+      if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
+      else if(r.then==='finished')a.fin=true
     }],
     site:(n,a)=>{
       const q=s.grid.makes.find(m=>m.id===a.make),mates=others(s,n).filter(k=>s.minds[k].doing?.make===a.make&&s.minds[k].doing.kind==='site')
@@ -477,7 +551,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
         for(const f of r.shapes||[])jobs.push({text:(f.part||f.shape)+': '+f.shape+' at ['+f.at+'] size ['+f.size+']'+(f.turn||f.tilt||f.roll?' turned '+[f.turn,f.tilt,f.roll]:''),ops:[{op:'forms',list:[whole(f)],make:q.id}],keep:true})
         if(r.program?.trim()){
           const res=runProgram(s,n,r.program,{files:s.files||{}}),cells=[...res.design.cells.values()].filter(c=>c[0]<q.w&&c[2]<q.d).map(([x,y,z,k,dir,num])=>[q.x+x,y,q.z+z,k,dir,num]).filter(([x,y,z,k])=>s.grid.cells[x+','+y+','+z]?.[0]!==k),forms=res.design.forms.map(f=>({...f,x:f.x+q.x*B,z:f.z+q.z*B})),out=res.out?' It printed: '+res.out.slice(0,200):''
-          if(res.error){q.log.push('- your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.');r.then='keep going'}
+          if(res.error){q.log.push('- your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.');if(r.then==='finished')a.failure=res.error}
           else if(!cells.length&&!forms.length)q.log.push('- your program placed nothing new.'+out)
           else if(cells.length+forms.length*6>500){const p=startPrint(s,{name:q.name||a.idea||'the building',by:n,site:q,cells,forms});a.print=p.id;q.log.push('- your program: the flying printer lays '+cells.length+' blocks and '+forms.length+' shapes.'+out)}
           else{const low=cells.sort((x,y)=>x[1]-y[1]);if(low.length)jobs.push({text:'your program: '+low.length+' blocks'+out,ops:cut(low),keep:true});for(let i=0;i<forms.length;i+=40)jobs.push({text:'your program: '+Math.min(40,forms.length-i)+' shapes',ops:[{op:'forms',list:forms.slice(i,i+40),make:q.id}],keep:true})}
@@ -485,11 +559,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
         }
         if(r.press.length===3)jobs.push({text:'pressed '+JSON.stringify(r.press),ops:[{op:'press',at:[q.x+r.press[0],r.press[1],q.z+r.press[2]]}],keep:true},{wait:1.4})
         q.turn++;a.jobs=jobs;if(r.title&&!a.secret)a.name=r.title
-        q.empty=jobs.length||r.program?.trim()?0:(q.empty||0)+1;if(q.empty>2)r.then='finished'
         s.heavy++
       }]
     },
-    code:(n,a)=>[{must:!!a.must,program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{a.next=r;a.see=r.think;if(r.do==='leave'&&!a.turn)r.do='run'}],
+    code:(n,a)=>[{program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{a.next=r}],
     cook:(n,a)=>{
       const pantry=Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k])=>k),fruit=['apple','orange'].filter(k=>!s.items[k].hidden&&!pantry.includes(k))
       return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:s.kitchen||[]},r=>{a.next=r;a.see=r.think}]
@@ -499,17 +572,19 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
       return [{must:!!a.must,sky:skyText(s),up:up.map(t=>t.name),where_up:up.map(t=>t.name+' ('+compass(t.az)+', '+Math.round(t.alt)+'° high)'),land,image:a.turn&&s.minds[n].vision!==false?eyes?.(n,s.scope)||undefined:undefined},r=>{
         a.see=r.think;if(r.then==='leave'){a.then='finished';return}
         // After each look they see the picture and decide again.
-        r.then='keep going'
         const t=up.find(t=>t.name===r.look);a.aim=t?{az:t.az,alt:t.alt,fov:r.fov,name:t.name}:land.includes(r.look)?{to:r.look,fov:r.fov,name:r.look}:{az:r.az,alt:r.alt,fov:r.fov,name:'direction '+r.az+'°, '+r.alt+'° high'}
       }]
     },
-    invent:(n,a)=>[{must:!!a.must,exists:s.things.map(t=>t.name)},r=>{a.title=r.name;a.see=r.what;a.jobs=[{text:'put “'+r.name+'” together',ops:[{op:'make',thing:r}]}]}],
-    play:(n,a)=>[playText(s,n),r=>{a.jobs=[playJob(s,n,r.move)];if(r.then!=='finished')r.then='keep going'}],
+    invent:(n,a)=>[{must:!!a.must,exists:s.things.map(t=>t.name)},r=>{
+      const {name,what,size,does,speed,parts}=r
+      a.title=name;a.jobs=[{text:'put “'+name+'” together',ops:[{op:'make',thing:{name,what,size,does,speed,parts,tone:r.gadgetTone??r.tone}}]}]
+    }],
+    play:(n,a)=>[playText(s,n),r=>{a.jobs=[playJob(s,n,r.move)]}],
     stroke:(n,a)=>[{image:(a.turn||a.mate)&&s.minds[n].vision!==false?picture?.(sheet(a),a.side)||undefined:undefined,mate:a.mate||undefined,side:a.side||undefined},r=>{
       const fresh=[]
-      for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}else a.again=(a.again||0)+1}
+      for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}}
       a.ops=[...(a.ops||[]),...fresh].slice(0,160);if(r.title)a.name=r.title
-      if(a.again>4&&!fresh.length)r.then='finished'
+      if(!fresh.length&&r.strokes.length)a.log.push('- No new strokes were drawn.')
     }],
     blocks:(n,a)=>{
       const q=s.plot&&s.plot.at===a.on?s.plot:null
@@ -521,65 +596,65 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
         const {added,log:said}=place(now?now.cells:a.cells||[],r.blocks)
         if(now){
           now.cells=[...now.cells,...added];now.log=[...log,...said].slice(-40);now.turn=(now.turn||0)+1;now.lastBy=n;delete now.asking;delete now.restAt
-          now.empty=added.length?0:(now.empty||0)+1
-          if(r.then!=='keep going')now.then=r.then
-          if(now.empty>2)now.then='finished'
+          if(!added.length&&r.blocks.length)now.log.push('- No new blocks were placed.')
+          // Leaving is individual. Only a decision to finish belongs to the shared plot.
+          if(r.then==='finished')now.then=r.then
           if(now.then==='finished'&&r.title&&!a.secret)now.name=r.title
           s.heavy++
         }else{a.cells=[...(a.cells||[]),...added];a.log.push(...said);if(r.title&&!a.secret)a.name=r.title}
       }]
     },
-    phrase:(n,a)=>[{},r=>{if(r.then!=='give up')a.next=phrase(r);a.log.push('- at '+r.bpm+' bpm: '+r.notes.join(', '));if(r.then==='finished'&&r.title&&!a.secret)a.title=r.title}],
+    phrase:(n,a)=>[{},r=>{if(r.then!=='give up'&&r.notes?.length){a.next=phrase(r);a.log.push('- at '+r.bpm+' bpm: '+r.notes.join(', '))}if(r.then==='finished'&&r.title&&!a.secret)a.title=r.title}],
     moves:(n,a)=>[{music:s.tune&&!s.tune.over?s.tune.title:''},r=>{a.next=r.moves;a.log.push('- '+r.moves.map(m=>m.move+' '+m.tenths).join(', '))}],
     shot:(n,a)=>[{done:s.hoops[n].log||[],distance:Math.hypot(s.people[n].x-hoop.x,s.people[n].z-hoop.z).toFixed(1)},r=>{a.next={power:r.power,arc:r.arc,aim:r.aim}}],
     step:(n,a)=>{
       const options=a.options,leave='finished here'
-      return [{spot:a.where,options:[...options.map(o=>o.label),...(a.turn?[leave]:[])]},r=>{
+      return [{spot:a.where,options:[...options.map(o=>o.label),leave]},r=>{
         const o=options.find(o=>o.label===r.next)
+        if(!o&&r.next!==leave)throw Error('That option is no longer available.')
         if(!o)r.then='finished'
         else{a.log.push('- '+o.label);if(o.act)a.next={...o.act,ask:a.ask};else{a.pick=o.pick;a.open=false}}
       }]
     },
     look:(n,a)=>[{spot:a.where,image:a.show&&s.minds[n].vision!==false?picture?.(s.gallery.find(g=>g.id===a.show)?.lines||[])||undefined:seen(n)},r=>{a.looks=(a.looks||0)+1;a.stay=r.stay;a.lookedAt=s.time}]
   }
+  function workTurn(n,a,kind,data,use){
+    if(a.pending||thinking[n]||!ready())return
+    const task=root(a),must=!!task.must,secret=!!task.secret
+    const thread=a.revisit;delete a.revisit
+    a.pending=true
+    offer(n,kind,data,r=>{
+      a.pending=false
+      use(r)
+    },{work:a,thread,must,source:must?'host':'self',viewer:a.ask,channel:secret?n:'Room'})
+  }
   function decide(n,kind){
     const a=s.minds[n].doing
-    if(!a||thinking[n]||!ready())return
+    if(!a||a.pending||thinking[n]||!ready())return
     a.log??=[]
     const [context,use]=turns[kind](n,a)
-    a.pending=true
-    background(n,kind,()=>ask(n,kind,{subject:a.idea||'',viewer:a.ask||undefined,done:a.log.slice(),turn:a.turn||0,limit:a.must?30:limits[a.kind],quiet:hush(n,a),feeling:s.minds[n].feeling||'',...context}),r=>{
-      if(s.minds[n].doing!==a)return
-      a.pending=false
-      try{
-        use(r);a.turn=(a.turn||0)+1;a.misses=0
-        a.see=a.secret?'':r.see||''
-        if(!a.idea&&r.title&&!a.secret&&a.kind!=='music')a.idea=r.title
-        if(r.then&&r.then!=='keep going')a.then=r.then
-        if(r.say&&!a.secret)tell(n,r.say,a.ask)
-        gesture(n,r.gesture)
-      }catch(e){s.minds[n].error=e.message;stumble(n,a)}
-    },()=>{if(s.minds[n].doing===a){a.pending=false;stumble(n,a)}})
+    workTurn(n,a,kind,{subject:a.idea||'',viewer:a.ask||undefined,done:a.log.slice(),turn:a.turn||0,limit:a.must?30:limits[a.kind],...context},r=>{
+      use(r);a.turn=(a.turn||0)+1
+      a.see=a.secret?'':r.see||''
+      if(!a.idea&&r.title&&!a.secret&&a.kind!=='music')a.idea=r.title
+      if(r.think)a.plan=plain_(r.think)
+      if(r.then&&!['keep going','keep playing','keep looking','look'].includes(r.then)&&!(kind==='act'&&a.fin))a.then=r.then
+    })
   }
-  // An unusable answer is asked for again. After three they simply let it go.
-  function stumble(n,a){
+  // A skipped or unusable turn never becomes a successful job. Preserve an
+  // unfinished order for explicit resumption without asking again on a loop.
+  function abandon(n,a,why,error){
+    const m=s.minds[n],top=root(a),row=m.tasks.find(r=>r.id===top.row)
     if(s.plot?.asking===n)delete s.plot.asking
-    a.misses=(a.misses||0)+1;hold[n]=s.time+1.5
-    if(a.misses>2){a.then='give up';a.stay=false;a.looks=(a.looks||0)+1;a.open=false;if(s.plot?.open&&s.plot.at===a.on)s.plot.then='give up'}
-  }
-  function note(n){
-    const a=s.minds[n].doing
-    if(!a||thinking[n]||!ready())return
-    a.pending=true
-    background(n,'note',()=>ask(n,'note',{subject:a.idea||''}),r=>{if(s.minds[n].doing===a){a.pending=false;a.text=r.text}},()=>{if(s.minds[n].doing===a){a.pending=false;finishDoing(s,n,false)}})
-  }
-  // A mind woke up while the demo was busy. The rest of the activity becomes its own.
-  function adopt(a){
-    a.mine=true;a.turn=a.looks=0;a.log=[]
-    for(const k of ['strokes','cells','notes','text','styles','style','script','title','from_draw','had_draw','next','then'])delete a[k]
-    if(a.kind==='draw'&&!a.finished){a.clean=false;a.ops=[]}
-    if(a.kind==='talk'){a.lines=[];a.turn=0}
-    if(typeof a.piece==='number')delete a.piece
+    a.pending=false
+    const reason=error?'Decision failed: '+why:why==='decline'?'Declined':'Stopped for now'
+    if(row&&top.must&&!a.with){
+      suspend(n);row.manual=true;row.result=reason
+    }else{
+      while(m.doing)finishDoing(s,n,false)
+      if(row)closeRow(n,row.id,error?'failed':'stopped',reason)
+    }
+    live(s,n,reason+'.');rest[n]=s.time+45
   }
   function reflexMove(n){
     // Win, then block, then something human. It is beatable on purpose.
@@ -593,31 +668,28 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   }
   function need(n,what){
     const a=s.minds[n].doing
-    if(a.mine&&what!=='move'&&what!=='line')return what==='note'?note(n):decide(n,what)
+    if(a.mine&&what==='note')return workTurn(n,a,what,{subject:a.idea||''},r=>{if(!r.text)throw Error('No note written');a.text=r.text})
+    if(a.mine&&what!=='move'&&what!=='line')return decide(n,what)
     if(what==='move'){
       if(demo()){a.move=reflexMove(n);return}
       if(!ready())return
       const free=s.game.cells.map((c,i)=>c?0:i+1).filter(Boolean)
       const grid=[0,3,6].map(r=>s.game.cells.slice(r,r+3).map((c,i)=>c?(c===n?'X':'O'):String(r+i+1)).join(' ')).join(' / ')
-      background(n,'move',()=>ask(n,'move',{grid,free}),r=>{
-        if(s.minds[n].doing!==a)return
-        a.move=free.includes(r.cell)?r.cell:null;if(r.say&&!hush(n))tell(n,r.say)
-      },()=>{hold[n]=s.time+1.5})
+      workTurn(n,a,'move',{grid,free},r=>{
+        if(!free.includes(r.cell)||s.game.cells[r.cell-1])throw Error('That square is unavailable.')
+        a.move=r.cell
+      })
       return
     }
     if(what==='line'){
       const host=a.guest?s.minds[a.with].doing:a
       if(a.mine){
         if(!ready())return
-        background(n,'line',()=>ask(n,'line',{topic:host.sit?'':host.idea||'',conversation:host.lines.map(l=>l.who+': '+l.text)}),r=>{
-          if(s.minds[n].doing!==a)return
-          // Saying nothing is a turn too. The pause is then a little longer.
+        workTurn(n,a,'line',{topic:host.idea||'',conversation:(host.lines||[]).map(l=>l.who+': '+l.text)},r=>{
           host.turn=(host.turn||0)+1;host.last=n;host.spoke=s.time;host.pause=r.say?1+Math.min(5,r.say.length*.055):6
-          if(r.say){host.lines=[...host.lines,{who:n,text:r.say}].slice(-12);tell(n,r.say)}
-          // It ends when both have had enough, or when one insists after a while.
-          if(r.then==='finished'){if(host.turn>4||host.tired&&host.tired!==n)host.then='finished';host.tired=n}
-          gesture(n,r.gesture)
-        },()=>{host.misses=(host.misses||0)+1;hold[n]=s.time+1.5;if(host.misses>2)host.then='finished'})
+          if(r.say)host.lines=[...(host.lines||[]),{who:n,text:r.say}].slice(-12)
+          if(r.then==='finished')host.then='finished'
+        })
         return
       }
       const add=text=>{
@@ -631,7 +703,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
       const row=host.script[host.lines.length];host.max=host.script.length
       return add(row?row[1]:'Hm.')
     }
-    if(!a.pending)fromLibrary(n,what)
+    if(demo()&&!a.pending)fromLibrary(n,what)
   }
 
   // One line of life for everything they did, with what really came of it.
@@ -644,7 +716,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   function tidyStory(n){
     const m=s.minds[n],limit=budget(s,model());if(thinking[n]||s.time<(m.turned||0)||size(m)<=limit)return
     const count=oldPages(m,limit);m.turned=s.time+90;if(count<4)return
-    background(n,'chapter',()=>ask(n,'chapter',{until:m.story[count-1].slice(0,150)}),r=>turnPage(m,count,r.past),()=>{if(size(m)>limit*1.3)turnPage(m,count,m.past)})
+    background(n,'chapter',()=>ask(n,'chapter',{until:m.story[count-1].slice(0,150)}),r=>turnPage(m,count,r.past),()=>{})
   }
   // Changes in the world that nobody has to look for.
   const known={}
@@ -664,20 +736,56 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     if(lines.length<4)return
     ;(waiting[n]??=[]).push({job:()=>ask(n,'memo',{from:mate,lines:lines.map(l=>l.who+': '+l.text)}),use:r=>remember(n,r.keep),fallback(){}})
   }
+  function notice(n,data,thread){
+    const a=s.minds[n].doing
+    if(a?.kind!=='rest'||a.at!==data.restAt)return
+    offer(n,'look',data,r=>{
+      if(r.stay===false){a.stay=false;a.seconds=0;hold[n]=0}
+    },{thread,source:'world',valid:()=>s.minds[n].doing===a})
+  }
   function step(){
-    world();pollStep();answer()
-    utter()
-    if(demo()||ready())for(const n of crew())if(waiting[n]?.length&&!thinking[n]){const w=waiting[n].shift();background(n,'reply',w.job,w.use,w.fallback)}
+    if(!demo())for(const n of crew()){
+      const m=s.minds[n]
+      if(m.doing&&!m.doing.mine){
+        halt(s,n);m.doing=null
+        m.asks=m.asks.filter(q=>!q.kind&&!q.offer)
+      }
+      if(wasDemo){cancelVoice(n);hold[n]=rest[n]=0}
+    }
+    wasDemo=demo()
+    world();pollStep();answer();utter()
+    if(!demo()&&!ready())return
     for(const n of crew()){
       const m=s.minds[n],p=s.people[n]
-      if(!demo()&&ready()&&!engaged(n)){asked(n);tidyBook(n);tidyStory(n)}
+      if(!demo()&&!engaged(n)){
+        if(!thinking[n]){
+          const due=m.pending.findIndex(q=>s.time>=q.due&&(q.kind!=='choose'||!m.doing))
+          if(due>=0)resumeQuestion(n,m.pending.splice(due,1)[0])
+          else if(waiting[n]?.length){
+            const w=waiting[n].shift()
+            if(w.job)background(n,'memo',w.job,w.use,w.fallback)
+            else dispatch(n,w)
+          }
+        }
+        asked(n)
+        if(m.pair){join(n);if(m.pair)continue}
+        if(m.doing?.kind==='rest'&&!thinking[n]&&!m.pending.some(q=>q.data?.resting)){
+          const reports=interrupts(s,n),event=reports.find(q=>q.at>=m.doing.at&&!heard[n]?.includes(q.id))
+          if(event){
+            heard[n]=[...(heard[n]||[]),...reports.map(q=>q.id)].slice(-16)
+            notice(n,{spot:event.text,resting:true,restAt:m.doing.at})
+          }
+        }
+        tidyBook(n);tidyStory(n)
+        if(m.pending.some(q=>q.must)||thinking[n]?.key==='hear'&&thinking[n].must)continue
+      }
       // Something came in between, a handshake for example. The interrupted step is done again.
       if(m.aside&&!p.action&&!p.queue.length){m.aside=false;if(m.doing?.sent!==undefined)m.doing.sent=m.results||0}
-      if(m.doing&&!m.doing.mine&&!demo()&&ready())adopt(m.doing)
+      if(m.doing?.pending||m.doing?.revisit?.due>s.time||demo()&&m.doing?.mine)continue
       if(engaged(n)||p.action||p.queue.length||p.air||p.lower||s.time<(hold[n]||0))continue
       if(p.offer)continue
       if(!m.doing){
-        if(!thinking[n]){
+        if(!thinking[n]&&!m.pending.some(q=>q.kind==='choose')&&!crew().some(k=>s.minds[k].pair?.mate===n&&s.minds[k].pair.accepted)){
           hold[n]=s.time+.5
           choose(n)
         }
@@ -685,42 +793,51 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
       }
       // Somebody with nothing to do steps aside when they stand in the way.
       const way=m.result?.ok===false&&/Blocked by ([^.;,]+)/.exec(m.result.result)?.[1]
-      if(s.minds[way]&&way!==n&&(!s.minds[way].doing||['rest','watch'].includes(s.minds[way].doing.kind))&&!s.people[way].seated&&!thinking[way]&&!engaged(way)&&!s.people[way].action&&!s.people[way].queue.length&&s.time>=(rest[way]||0)){if(s.minds[way].doing)finishDoing(s,way);start(way,goalFor('wander','stage'))}
+      if(demo()&&s.minds[way]&&way!==n&&(!s.minds[way].doing||['rest','watch'].includes(s.minds[way].doing.kind))&&!s.people[way].seated&&!thinking[way]&&!engaged(way)&&!s.people[way].action&&!s.people[way].queue.length&&s.time>=(rest[way]||0)){if(s.minds[way].doing)finishDoing(s,way);start(way,goalFor('wander','stage'))}
       // An order that had to wait for a free place goes on as soon as it can.
       const late=!demo()&&!root(m.doing).must&&m.tasks.find(q=>q.soon&&ripe(q)&&can(n,q))
       if(late){suspend(n);perform(n,late);continue}
-      // The host does not wait for free time to end, and a generous supporter does not wait for a stroll.
-      if(!m.doing.ask&&!m.doing.host&&!m.doing.guest){
+      if(demo()&&!m.doing.ask&&!m.doing.host&&!m.doing.guest){
         const row=upcoming(n)
-        if(row&&(row.own||row.weight>0&&catalog[m.doing.kind].light&&(demo()||s.settings.wishes==='always'||!row.no?.includes(n)&&s.time-m.doing.at>8))){finishDoing(s,n);continue}
+        if(row&&(row.own||row.weight>0&&catalog[m.doing.kind].light)){finishDoing(s,n);continue}
       }
+      if(m.doing.revisit){need(n,m.doing.revisit.kind);continue}
       let r
-      try{r=next(s,n)}catch(e){m.error=e.message;finishDoing(s,n,false);continue}
+      try{r=m.doing.failure?{fail:m.doing.failure}:next(s,n)}catch(e){m.error=e.message;r={fail:e.message}}
+      if(r.pause){
+        const a=m.doing;suspend(n)
+        const row=m.tasks.find(q=>q.state===a)
+        if(row){row.manual=true;row.result=r.pause}
+        live(s,n,r.pause);continue
+      }
       if(r.done){
         const a=m.doing,row=m.tasks.find(q=>q.id===a.row)
         if(a.later&&!a.mine)tell(n,canned(n,a.later,{title:a.title}))
         if(a.mine&&a.kind==='music'&&s.tune)record(s,n,'music','finished playing'+(a.title?' “'+a.title+'”':''))
         remembered(n,a,true)
-        finishDoing(s,n);hold[n]=s.time+(m.doing?.1:.6+random()*1.6)
+        finishDoing(s,n);hold[n]=s.time+(m.doing?.1:demo()?.6+random()*1.6:.6)
         if(!m.doing&&row){
           closeRow(n,row.id,'done',a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
           if(row.small)m.tasks=m.tasks.filter(q=>q!==row)
-          else if(row.must&&s.time-a.at>25&&!/^- said/.test(a.log?.at(-1)||''))express(n,'did',{what:row.text+(a.told?'. '+a.told:'')},null,row.secret?n:'Room')
         }
         if(a.kind==='talk'&&a.mine&&!demo()&&!a.guest)for(const k of [n,a.with])if(s.minds[k])keepTalk(k,k===n?a.with:n,a.lines||[])
         changed();continue
       }
       if(r.fail){
         const a=m.doing,row=m.tasks.find(q=>q.id===a.row);m.lastFail=a.why=r.fail;remembered(n,a,false);finishDoing(s,n,false);hold[n]=s.time+(m.doing?.2:1)
-        if(row&&!m.doing){closeRow(n,row.id,'failed',r.fail);if(row.must)express(n,'gaveUp',{what:row.secret?'':row.text,why:r.fail},null,row.secret?n:'Room')}
-        else again(n,a,true)
+        if(row&&!m.doing)closeRow(n,row.id,'failed',r.fail)
+        else if(demo())again(n,a,true)
         changed();continue
       }
-      if(r.tell||r.show){noted(n,r.show?{...r.show,say:r.tell}:null);if(r.tell){if(root(m.doing).secret)post(s,n,n,r.tell);else tell(n,r.tell)}wear(n)}
+      const secret=!!root(m.doing).secret
+      if(r.ask){
+        if(secret){m.error='Cannot send a private instruction to a peer.';m.doing.log?.push('- '+m.error)}
+        else{tell(n,r.ask,null,r.show);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
+      }else if(r.tell||r.show)deliver(n,secret?n:'Room',r.tell,r.show)
       if(r.write)remember(n,r.write)
-      if(r.ask){tell(n,r.ask);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
       if(r.begin){nest(n,r.begin);hold[n]=s.time+.1;changed();continue}
-      if(r.say)m.doing.mine?express(n,r.say,{title:m.doing.title||'it'}):tell(n,canned(n,r.say,{title:m.doing.title||m.doing.idea||'it'}))
+      if(r.say&&demo())tell(n,canned(n,r.say,{title:m.doing.title||m.doing.idea||'it'}))
+      else if(r.say&&moments[r.say])live(s,n,moments[r.say]({title:m.doing.title||'it',peer:peerOf(s,n)}))
       if(r.later)m.doing.later=r.later
       if(r.need){need(n,r.need);hold[n]=s.time+.3;if(!m.doing?.mine&&m.doing?.pending&&s.time-(m.doing.mused||0)>7){m.doing.mused=s.time;enqueue(s,n,[{op:'emote',target:'think'}])}continue}
       if(r.wait){hold[n]=s.time+r.wait;continue}
@@ -763,27 +880,36 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   function suspend(n,forget){
     const m=s.minds[n],a=m.doing
     preempt(n);halt(s,n)
+    if(m.pair)leavePair(n,'An interruption ended the invitation.')
     if(!a)return
     const top=root(a),row=m.tasks.find(r=>r.id===top.row)
-    const keep=!forget&&(a.under||longer.includes(a.kind))&&!(a.kind==='music'&&!top.row)&&!(a.guest&&!top.row)
+    const keep=!forget&&!!(row||a.under||longer.includes(a.kind)||a.mine&&!a.guest)
     if(a.with||!keep){while(m.doing){const b=m.doing;finishDoing(s,n,false);if(b.with&&m.doing&&keep)break}}
     const state=m.doing;m.doing=null
     if(!state){if(row)closeRow(n,row.id,'stopped','Something newer came first');return}
     for(let b=state;b;b=b.under){b.sent=undefined;b.fails=0;if(b.kind==='draw'){b.owned=false;b.wish=b.board}}
     if(row){row.status='paused';row.state=state;row.left=s.time}
-    else if(a.ask)again(n,a)
+    else if(a.ask&&demo())again(n,a)
     else addRow(n,{text:catalog[state.kind].label.toLowerCase()+(state.title||state.idea?' “'+(state.title||state.idea)+'”':''),status:'paused',state,left:s.time})
   }
   function perform(n,row){
     const m=s.minds[n]
-    row.status='active';delete row.soon
+    row.status='active';delete row.soon;delete row.manual
     if(row.state){
       const a=row.state;delete row.state
-      for(let b=a;b;b=b.under){b.at+=s.time-(row.left||s.time);delete b.here}
+      for(let b=a;b;b=b.under){
+        const elapsed=s.time-(row.left??s.time)
+        b.at+=elapsed;if(b.since!=null)b.since+=elapsed;delete b.here
+      }
       m.doing=a;root(a).row=row.id
     }else if(row.goal){
-      start(n,{...row.goal,host:row.must,secret:row.secret,ask:row.ask,data:{...row.goal.data,must:row.must}})
-      if(!m.doing){row.status='waiting';row.tries=(row.tries||0)+1;hold[n]=s.time+3;if(row.tries>6){closeRow(n,row.id,'failed','Nobody had time');express(n,'gaveUp',{what:row.secret?'':row.text,why:'nobody had time'})}return}
+      const goal={...row.goal,host:row.must,secret:row.secret,ask:row.ask,data:{...row.goal.data,must:row.must,row:row.id}}
+      if(catalog[goal.kind].duo&&!goal.data.authorizedPeer){
+        if(!goal.data.with||goal.secret)return closeRow(n,row.id,'failed','A partner must agree to start together.')
+        return pair(n,goal)
+      }
+      start(n,goal)
+      if(!m.doing)return closeRow(n,row.id,'failed','Activity unavailable')
       m.doing.row=row.id
     }else start(n,{kind:'task',idea:row.text,host:row.must,tries:1,secret:row.secret,data:{must:row.must,from:row.from&&row.from!=='You'?row.from:null,row:row.id,jobs:row.plan||[],fin:!!row.fin,log:[]}})
     delete row.plan;changed()
@@ -791,12 +917,12 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   // The host's word. It goes first, unless the host wants it afterwards.
   function order(n,{text,steps,fin,when='now',secret,goal,soft}){
     const m=s.minds[n],row=addRow(n,{text,from:'You',must:!soft,plan:steps,fin,secret,goal})
-    rest[n]=hold[n]=0;m.asks=[]
+    rest[n]=hold[n]=0
     if(when==='after'&&(m.doing||m.tasks.some(r=>r!==row&&r.must&&ripe(r)))){return row}
     m.tasks.splice(m.tasks.indexOf(row),1);m.tasks.unshift(row)
     if(goal&&clash(n,goal.kind,goal.idea)){
       row.soon=true
-      express(n,goal.kind==='build'?'nextBuild':'nextTurn',{peer:users(n,goal.kind)[0]||peerOf(s,n)})
+      live(s,n,'That place is in use. The request is waiting.')
       return row
     }
     suspend(n);perform(n,row)
@@ -806,90 +932,125 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   // not made for two, a companion is only somebody nearby and nothing depends on them.
   const shared=new Set(['draw','site','football','build'])
   // Places for one person. Naming somebody here never sends them there as well.
-  const single=new Set(['watch','computer','stargaze','cook','invent','nap','snack','lights','write','rest','gallery','hoops','wander','stretch'])
   // One activity as a step of a bigger task. The task goes on when it is over.
-  function nest(n,{kind,idea,with:mate}){
-    const m=s.minds[n],parent=m.doing,must=!!root(parent).must,duo=catalog[kind].duo
-    const back=why=>{m.doing=parent;parent.log.push('- '+catalog[kind].label.toLowerCase()+': not possible now. '+why);parent.jobs=[];parent.fin=false}
+  function nest(n,r){
+    const {kind,idea}=r,m=s.minds[n],parent=m.doing,must=!!root(parent).must
+    const back=why=>{m.doing=parent;parent.log.push('- '+catalog[kind].label.toLowerCase()+': not possible now. '+why);parent.jobs=[];parent.fin=false;parent.then=null}
     parent.spent=s.time-parent.at;parent.sent=undefined
-    if(mate&&!s.minds[mate])mate=null
-    if(clash(n,kind,'x'))return back('Somebody is using that place')
-    if(duo){
-      if(!mate)mate=around(s,n).find(k=>open(s,k))||(must?around(s,n)[0]:null)
-      if(!mate)return back('Nobody has time')
-      if(!open(s,mate)){if(!must||root(s.minds[mate].doing)?.must)return back(mate+' has no time');suspend(mate)}
-    }
+    if(clash(n,kind,idea))return back('Somebody is using that place')
+    let data
+    try{data=selection(n,kind,r)}catch(e){return back(e.message)}
+    const goal=goalFor(kind,idea,{host:must,secret:parent.secret,data:{...data,must}})
+    if(data.with&&goal.secret)return back('A private instruction cannot be sent to another person.')
+    if(catalog[kind].duo){if(!data.with)return back('A partner was not selected.');return pair(n,goal)}
     m.doing=null
-    start(n,goalFor(kind,idea,{host:must,tries:1,secret:parent.secret,data:{must,...(mate&&(duo||['draw','site','football'].includes(kind))?{with:mate}:{}),...(kind==='draw'&&mate?{side:'left'}:{}),...(kind==='watch'&&mate?{who:mate}:{})}}))
-    if(!m.doing)return back('It could not start')
+    if(!start(n,goal))return back('It could not start')
     m.doing.under=parent
-    if(mate&&!duo&&!single.has(kind))invite(n,mate,kind,idea,must,parent.secret)
+    if(data.with&&shared.has(kind))invite(n,data.with,kind,idea)
   }
-  function invite(n,mate,kind,idea,must,secret){
+  function invite(n,mate,kind,idea){
     const text=catalog[kind].label.toLowerCase()+(idea?' “'+idea+'”':'')+' together with '+n
-    const goal=goalFor(kind,idea,{data:{...(['draw','site','football'].includes(kind)?{with:n}:{}),...(kind==='draw'?{side:'right'}:{}),...(kind==='site'?{guest:true}:{})}})
-    if(must&&!root(s.minds[mate].doing)?.must)order(mate,{text,goal,secret})
-    else s.minds[mate].asks.push({from:n,at:s.time,text,goal})
+    const goal=goalFor(kind,idea,{data:{with:n,...(kind==='draw'?{side:'right'}:{}),...(kind==='site'?{guest:true}:{})}})
+    s.minds[mate].asks.push({from:n,at:s.time,text,goal})
+  }
+  // A duo has no first step until both have opted in. Keep only an id on
+  // the invitation, so a late yes cannot start a different activity.
+  function pair(n,goal){
+    const mate=goal.data?.with
+    if(!mate||!s.minds[mate]||mate===n||goal.secret)throw Error('A partner is required for this activity.')
+    const id=++s.serial
+    s.minds[n].pair={id,goal,mate}
+    s.minds[mate].asks.push({from:n,at:s.time,pair:id,text:catalog[goal.kind].label+' with '+n+(goal.idea?' — '+goal.idea:'')})
+  }
+  function leavePair(n,reason){
+    const m=s.minds[n],id=m.pair?.goal.data.row
+    delete m.pair
+    if(id)closeRow(n,id,'stopped',reason)
+    else if(m.doing){
+      const a=m.doing;a.log??=[];a.log.push('- '+reason);a.jobs=[];a.fin=false;a.then=null
+    }else rest[n]=s.time+45
+    live(s,n,reason)
+  }
+  function join(n){
+    const m=s.minds[n],{mate,goal,accepted}=m.pair,other=s.minds[mate]
+    if(!other)return leavePair(n,'The invited resident is no longer here.')
+    if(!accepted||other.doing||thinking[mate]||!open(s,mate))return
+    const parent=m.doing
+    delete m.pair
+    const a=start(n,{...goal,data:{...goal.data,authorizedPeer:true}})
+    if(a&&parent)a.under=parent
+    if(!a){
+      m.doing=parent
+      if(goal.data.row)closeRow(n,goal.data.row,'failed','Could not start together.')
+      live(s,n,'Could not start together.')
+    }
   }
   // ---------- Listening ----------
-  function hear(n,channel,text,to){
-    const secret=channel!=='Room',free=s.settings.manner==='ask',reply=t=>{if(!t)return;if(secret){post(s,n,channel,t);live(s,n,'You answered your host, private: “'+t+'”');changed()}else tell(n,t)}
-    live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
-    // Plain everyday orders are understood at once. Everything else is thought about first.
-    const fast=!free&&quick(s,n,text)
-    if(fast){
-      order(n,{text,steps:fast.steps,fin:true,secret})
-      return express(n,'okay',{idea:text},null,channel)
+  function hear(n,channel,text,to,thread){
+    if(!s.minds[n]||channel!=='Room'&&channel!==n)return
+    const secret=channel!=='Room',must=thread?thread.must:s.settings.manner!=='ask',m=s.minds[n]
+    if(!thread)live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
+    if(!thread&&thinking[n]&&(must||thinking[n].key==='choose'||thinking[n].key==='hear'&&thinking[n].channel===channel&&!thinking[n].must))preempt(n)
+    const end=(why,failed)=>{
+      if(!must)return
+      const row=addRow(n,{text,from:'You',must:true,secret,status:'paused'})
+      row.manual=true;row.result=failed?'No decision: '+why:'Pending an executable plan'
     }
-    // What the host said a moment ago and nobody has answered yet is still open.
-    const open_=thinking[n]?.key==='hear'&&thinking[n].channel===channel?thinking[n].text:''
-    preempt(n)
-    if(open_)text=(open_+'\n'+text).slice(-1600)
-    const m=s.minds[n],history=s.chat.filter(c=>c.channel===channel).slice(-9,-1).map(c=>(c.from==='You'?'Host':c.from)+': '+c.text.slice(0,200))
-    const job=()=>ask(n,'hear',{text,to,free,private:secret,doing:m.doing?doingText(s,n):'',history,queue:queued(n),must:true,image:glance(n)})
-    const again=()=>{
-      // The answer was unusable twice. A plain activity wish still works without it.
-      const wish=activityRequest(text)
-      if(wish)return void order(n,{text,goal:goalFor(wish.kind,wish.idea),secret})
-      reply('Sorry, I did not get that. Say it again in other words?')
-    }
-    const use=r=>{
+    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),image:glance(n)}
+    offer(n,'hear',data,r=>{
+      if(!must&&r.kind==='order')throw Error('An Ask cannot authorize an Order.')
       if(r.remember)remember(n,r.remember)
-      reply(r.reply)
-      if(r.kind==='stop')return void stop(n)
-      if(r.kind==='no')return void record(s,n,'declined','said no to the host')
-      if(r.kind==='order')return void order(n,{text:r.task||text,steps:r.steps,fin:r.finished,when:r.when,secret,soft:free})
-      if(r.steps.length&&!m.doing&&!s.people[n].action)addRow(n,{text:'a small gesture',plan:r.steps.slice(0,2),fin:true}).small=true,perform(n,m.tasks.at(-1))
-    }
-    background(n,'hear',job,use,()=>background(n,'hear',job,use,again))
-    if(thinking[n])Object.assign(thinking[n],{text,channel})
+      if(r.kind==='stop'){if(must)stop(n);return}
+      if(r.kind==='cannot'){
+        if(must){const row=addRow(n,{text,from:'You',must:true,secret});closeRow(n,row.id,'failed',r.reason||r.reply||'Unable to carry this out')}
+        return
+      }
+      if(r.kind==='no'){if(must)end('No plan');return}
+      if(r.kind==='order'||r.kind==='yes'){
+        const when=!must&&root(m.doing)?.must?'after':r.when
+        return order(n,{text:r.task||text,steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must})
+      }
+    },{channel,must,source:'host',original:{text,to},thread,end})
+    if(thinking[n]?.key==='hear')Object.assign(thinking[n],{channel,must})
   }
-  // Somebody wants something: a hand, a gift, or help. The answer is their own.
-  function asked(n){
+  function asked(n,resuming,thread){
     const m=s.minds[n],p=s.people[n]
-    m.asks=(m.asks||[]).filter(q=>s.time-q.at<(q.text?60:16)&&s.people[q.from])
-    const q=m.asks[0]
-    if(!q||p.asleep||thinking[n]&&!['choose','look','remark'].includes(thinking[n].key))return
-    const giver=s.people[q.from],mine=root(m.doing),must=!!mine?.must
-    if(q.kind&&(giver.action?.op!=='greet'||giver.action.to!==n||p.action?.op==='greet'&&p.action.to===q.from))return void m.asks.shift()
-    if(q.offer&&giver.offer!==n&&giver.action?.op!=='handover')return void m.asks.shift()
-    const agree=r=>{
-      if(!s.minds[q.from])return
-      if(q.kind){if(/^yes/.test(r.answer))interject(n,[{op:'greet',to:q.from,kind:q.kind,seconds:9}])}
-      else if(q.offer){if(/^yes/.test(r.answer))interject(n,[...(p.held?[{op:'drop',hand:'right'}]:[]),{op:'accept',target:q.from}])}
-      else if(/^yes/.test(r.answer)){
-        const row=addRow(n,{text:q.text,from:q.from,goal:q.goal})
-        if(r.answer==='yes, now'&&!must){suspend(n);perform(n,row)}
-      }else if(q.goal){const a=s.minds[q.from].doing;if(a?.mate===n){a.mate=null;if(!a.turn)a.side=null}}
-      if(r.say)tell(n,r.say)
-      const note='- '+n+' answered: '+r.answer+(r.say?' “'+r.say+'”':''),a=root(s.minds[q.from].doing)
-      if(q.text&&a?.log)a.log.push(note)
+    if(!resuming)m.asks=m.asks.filter(q=>s.people[q.from]&&(q.text||s.time-q.at<16))
+    const q=resuming||m.asks[0]
+    if(!q||p.asleep||thinking[n]&&thinking[n].key!=='choose')return
+    const valid=()=>{
+      const giver=s.people[q.from],sender=s.minds[q.from]
+      if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
+      if(q.kind&&(giver.action?.op!=='greet'||giver.action.to!==n||p.action?.op==='greet'&&p.action.to===q.from))return false
+      if(q.offer&&giver.offer!==n&&giver.action?.op!=='handover')return false
+      return true
     }
-    m.asks.shift()
-    // The host wants these two to do it, so there is nothing to think about.
-    if(root(s.minds[q.from].doing)?.must&&!q.text)return agree({answer:'yes, now'})
-    preempt(n)
-    background(n,'asked',()=>ask(n,'asked',{from:q.from,greeting:q.kind,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing&&!(catalog[m.doing.kind].light)?doingText(s,n):'',must}),agree,()=>agree({answer:'no'}))
+    if(!resuming)m.asks.shift()
+    if(!valid())return
+    const end=(why,error)=>{
+      const other=s.minds[q.from],a=other?.doing
+      if(q.goal&&a?.mate===n){a.mate=null;if(!a.turn)a.side=null}
+      if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
+    }
+    if(thinking[n])preempt(n)
+    const data={from:q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!root(m.doing)?.must}
+    offer(n,'asked',data,r=>{
+      const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=!!root(m.doing)?.must
+      if(!yes){end(r.answer==='no'?'decline':'pass')}
+      else if(q.kind||q.offer){
+        if(!now||busy||q.offer&&p.held){live(s,n,'Could not accept now: '+(p.held?'right hand occupied.':'busy.'));return}
+        interject(n,[q.kind?{op:'greet',to:q.from,kind:q.kind,seconds:9}:{op:'accept',target:q.from}])
+      }else if(q.pair){
+        if(now&&!busy&&m.doing)suspend(n)
+        s.minds[q.from].pair.accepted=true
+        join(q.from)
+      }else{
+        const row=addRow(n,{text:q.text,from:q.from,goal:q.goal})
+        if(now&&!busy){suspend(n);perform(n,row)}
+      }
+      const a=root(s.minds[q.from].doing)
+      if(q.text&&a?.log&&r.answer)a.log.push('- '+n+' answered: '+r.answer+(r.say?' “'+r.say+'”':''))
+    },{source:'peer',thread,original:q,valid,end})
   }
   function interject(n,ops){
     const p=s.people[n],m=s.minds[n]
@@ -910,19 +1071,21 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     const m=s.minds[n],size=m.book.reduce((a,r)=>a+r.text.length,0),limit=s.settings.book||2400
     if(size<=limit||thinking[n]||s.time<(m.booked||0))return
     m.booked=s.time+60
-    background(n,'condense',()=>ask(n,'condense',{book:m.book.map(r=>r.text)}),r=>{if(r.entries.length)m.book=r.entries.map(text=>({text,at:Math.round(s.time)}))},()=>{while(m.book.length>1&&m.book.reduce((a,r)=>a+r.text.length,0)>limit)m.book.shift()})
+    background(n,'condense',()=>ask(n,'condense',{book:m.book.map(r=>r.text)}),r=>{if(r.entries.length)m.book=r.entries.map(text=>({text,at:Math.round(s.time)}))},()=>{})
   }
   // ---------- Commands ----------
   // With keep, a promised piece of work continues later. "Stop" does not keep it.
   function cancel(n,keep){
     const a=s.minds[n].doing
-    preempt(n);waiting[n]=[]
+    preempt(n);waiting[n]=[];s.minds[n].pending=[];cancelVoice(n)
+    if(s.minds[n].pair)leavePair(n,'Stopped')
+    for(const k of others(s,n))if(s.minds[k].pair?.mate===n)leavePair(k,'The invitation ended.')
     if(!keep)s.requests=s.requests.filter(r=>!(r.own&&r.who===n))
     if(a){
       const top=root(a)
-      halt(s,n);for(let b=a;b;b=b.under)b.log=[];while(s.minds[n].doing)finishDoing(s,n,false)
+      halt(s,n);while(s.minds[n].doing)finishDoing(s,n,false)
       if(top.row)closeRow(n,top.row,'stopped','Stopped')
-      if(keep)again(n,a)
+      if(keep&&demo())again(n,a)
     }
     changed()
   }
@@ -934,6 +1097,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   }
   function direct(n,goal){
     if(!demo())return void order(n,{text:catalog[goal.kind].label+(goal.idea?': '+goal.idea:''),goal,secret:goal.secret})
+    goal=demoGoal(goal.kind,goal.idea,goal)
     const peer=peerOf(s,n),old=s.minds[n].doing
     // A newer wish from the host replaces the older ones.
     s.requests=s.requests.filter(r=>!(r.own&&r.who===n))
@@ -959,13 +1123,35 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     changed()
   }
   const hearOrder=(n,text,when)=>text.trim()&&order(n,{text,when})
+  // A pending conversation can be reopened or dismissed by its reference.
+  // An order remains under host control and is stopped through the task list.
+  function dismiss(n,id){
+    const m=s.minds[n],i=m.pending.findIndex(t=>t.id===id&&!t.must)
+    if(i<0)return false
+    const [t]=m.pending.splice(i,1)
+    if(t.data.pair&&s.minds[t.from]?.pair?.id===t.data.pair)leavePair(t.from,'The invitation ended.')
+    changed();return true
+  }
+  function resume(n,id){
+    if(id!==undefined){
+      const q=s.minds[n]?.pending.find(t=>t.id===id)
+      if(!q)return false
+      q.due=s.time;changed();return true
+    }
+    rest[n]=hold[n]=0
+    const a=s.minds[n]?.doing
+    if(a?.kind==='rest'){a.stay=false;a.seconds=0}
+  }
   // After a reset the world object has new minds. Forget everything tied to the old ones.
-  function resetLife(){for(const n of crew()){welcome(n);s.minds[n].doing=null;waiting[n]=[];rest[n]=hold[n]=0;delete last[n]}hold.poll=s.time;hold.ask=0;changed()}
-  function forget(n){epoch[n]=(epoch[n]||0)+1;for(const box of [thinking,hold,rest,last,waiting])delete box[n]}
+  function resetLife(){
+    for(const n of crew()){forget(n);welcome(n);s.minds[n].doing=null;s.minds[n].pending=[];delete s.minds[n].pair}
+    hold.poll=s.time;hold.ask=0;changed()
+  }
+  function forget(n){epoch[n]=(epoch[n]||0)+1;cancelVoice(n);for(const box of [thinking,hold,rest,heard,waiting])delete box[n]}
   return {step,reset:resetLife,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]?.key||null,
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
     act(n,steps){cancel(n);halt(s,n);for(const step of steps){const r=compile(s,n,step);if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))}hold[n]=s.time+1},
-    caption,converse,express,happen,wishes,hear,order,task,stop,remember,welcome,forget,suspend,listening:n=>thinking[n]?.key==='hear',later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume(n){rest[n]=hold[n]=0}}
+    caption,converse,express,happen,wishes,hear,order,task,stop,remember,welcome,forget,suspend,listening:n=>thinking[n]?.key==='hear',later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume,dismiss}
 }

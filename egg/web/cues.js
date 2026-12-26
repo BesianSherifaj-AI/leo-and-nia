@@ -15,7 +15,12 @@ export function whereIs(s,n,name){
   if(!t)return null
   const who=/^(?:host|you|viewer|camera|audience|everyone|chat)$/.test(t)?'You':Object.keys(s.people).find(k=>k!==n&&plain(k)===t)||Object.keys(s.people).find(k=>k!==n&&t.split(' ').includes(plain(k)))
   if(who&&s.people[who]&&!s.people[who].away)return ()=>s.people[who]&&!s.people[who].away?eye(s.people[who]):null
-  if(/^(?:him|her|them|other|friend|partner)$/.test(t)){const near=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away).sort((a,b)=>Math.hypot(s.people[a].x-p.x,s.people[a].z-p.z)-Math.hypot(s.people[b].x-p.x,s.people[b].z-p.z))[0];return near?()=>s.people[near]&&eye(s.people[near]):null}
+  if(/^(?:him|her|them|other|friend|partner)$/.test(t)){
+    const others=Object.keys(s.minds).filter(k=>k!==n&&!s.people[k].away)
+    const peer=s.minds[n]?.doing?.with||(others.length===1?others[0]:null)
+    if(!peer)return null
+    return ()=>s.people[peer]&&!s.people[peer].away?eye(s.people[peer]):null
+  }
   if(/^(?:floor|ground|feet|shoes)$/.test(t))return ()=>({x:p.x+Math.sin(p.yaw)*.7,y:p.y||0,z:p.z-Math.cos(p.yaw)*.7})
   if(/^(?:ceiling|sky|stars|clouds|sun|moon)$/.test(t))return ()=>({x:p.x+Math.sin(p.yaw)*3,y:(p.y||0)+5.5,z:p.z-Math.cos(p.yaw)*3})
   if(/^(?:(?:right |left )?hands?|palms?)$/.test(t))return ()=>t.startsWith('left')?p.left:p.hand
@@ -32,7 +37,7 @@ export function whereIs(s,n,name){
 export function resolve(s,n,cues){
   const p=s.people[n],missed=[],out=[]
   for(const cue of cues){
-    const q={...cue,moves:[...cue.moves],look:[...cue.look],right:[...cue.right],left:[...cue.left]}
+    const q={...cue,moves:[...(cue.moves||[])],look:[...(cue.look||[])],right:[...(cue.right||[])],left:[...(cue.left||[])]}
     const look=q.look[0]
     if(look?.at){
       const at=whereIs(s,n,look.at)?.()
@@ -40,6 +45,9 @@ export function resolve(s,n,cues){
     }else if(look?.turn!==undefined)q.look=[{yaw:wrap(p.yaw+look.turn),pitch:look.pitch}]
     for(const side of ['right','left']){
       const hand=q[side][0]
+      if(hand&&hand!=='release'&&(side==='right'?p.held:p.heldLeft)){
+        missed.push('a free '+side+' hand');q[side]=[];continue
+      }
       if(!hand?.point)continue
       const at=whereIs(s,n,hand.point)?.()
       if(!at){missed.push(hand.point);q[side]=[];continue}
@@ -75,4 +83,10 @@ export function follow(s,dt){
     if(over&&still){delete p.lean;delete j.torsoPitch;delete j.torsoYaw}
   }
 }
-export const leanBy=(s,n,cue,wait)=>{const p=s.people[n];if(cue.lean&&p)p.lean={...cue.lean,left:cue.seconds||null,wait:wait||0}}
+export function leanBy(s,n,cue,wait,voice){
+  const p=s.people[n]
+  if(!cue.lean||!p)return
+  const word=voice?.timeline?.words?.[cue.at-1]
+  const offset=!cue.at||cue.at==='start'?0:typeof word==='number'?word:word?.at??word?.start??word?.[0]
+  if(Number.isFinite(offset))p.lean={...cue.lean,left:cue.seconds||null,wait:(wait||0)+offset}
+}

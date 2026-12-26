@@ -113,7 +113,7 @@ test('they play their own notes, dance their own moves and learn from their own 
   life.direct('Nia',goalFor('dance','',{host:true}));await run(30);assert.match(s.minds.Nia.recent.at(-1).kind,/dance/);assert.ok(Math.hypot(s.people.Nia.x,s.people.Nia.z)<6.4&&!s.people.Nia.asleep)
 })
 test('doing nothing and silence are real choices, and nobody speaks prepared lines',async()=>{
-  const m=mind({look:{say:'',gesture:'none',stay:true},line:{say:'',gesture:'none',then:'keep talking'},choose:c=>({do:c.name==='Leo'?'nothing':'watch somebody',idea:c.name==='Leo'?'sit on the bench for a while':'',with:c.name==='Leo'?null:'Leo',minutes:9,say:''})})
+  const m=mind({look:{say:'',gesture:'none',stay:true},line:{say:'',gesture:'none',then:'keep talking'},choose:c=>({do:c.name==='Leo'?'nothing':'watch somebody',idea:c.name==='Leo'?'sit on the bench for a while':'',posture:c.name==='Leo'?'sit':'keep',with:c.name==='Leo'?null:'Leo',minutes:9,say:''})})
   const {s,run,spoken}=rig({brain:m.brain});await run(60)
   assert.equal(s.minds.Leo.doing.kind,'rest');assert.equal(s.people.Leo.seated,'bench');assert.equal(spoken.length,0)
   assert.ok(m.asked.some(a=>a[0]==='choose'&&a[1].options.includes('talk')))
@@ -121,7 +121,7 @@ test('doing nothing and silence are real choices, and nobody speaks prepared lin
 })
 test('a late decision does not break up a conversation',async()=>{
   let free;const wait=new Promise(r=>free=r)
-  const m=mind({choose:async c=>{if(c.name==='Nia'){await wait;return {do:'nothing',idea:'',say:'',minutes:1}}return {do:'talk',with:'Nia',idea:'the weather',say:''}},line:{say:'',gesture:'none',then:'keep talking'}})
+  const m=mind({choose:async c=>{if(c.name==='Nia'){await wait;return {do:'nothing',idea:'',say:'',minutes:1}}return {do:'talk',with:'Nia',idea:'the weather',say:''}},asked:{answer:'yes, now',say:''},line:{say:'',gesture:'none',then:'keep talking'}})
   const {s,run}=rig({brain:m.brain});await run(4);assert.equal(s.minds.Nia.doing?.kind,'talk',s.minds.Leo.error);free();await run(2)
   assert.equal(s.minds.Nia.doing?.kind,'talk');s.minds.Nia.doing=null;await run(1);assert.notEqual(s.minds.Leo.doing?.with,'Nia')
 })

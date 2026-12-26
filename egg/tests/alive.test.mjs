@@ -122,7 +122,7 @@ test('naming a companion never ends an activity: nobody "left" who was never par
 test('whoever chooses the orange eats the orange',async()=>{
   for(const [fruit,idea] of [['orange','Take the orange and eat it'],['apple','Take the apple and eat it'],['orange','There is an orange to the right and an apple to the left. The orange is closer.']]){
     const s=createWorld();s.people.You.away=true;s.people.Nia.away=true;let asked=0
-    const life=createLife(s,{brain:async(k,c)=>k==='choose'&&!asked++?{thought:'',feeling:'',goal:'',do:c.options.find(o=>/fruit|snack|eat/i.test(o)),idea,with:'alone',minutes:0,say:''}:new Promise(()=>{}),model:()=>({room:36000,slots:4}),ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+    const life=createLife(s,{brain:async(k,c)=>k==='choose'&&!asked++?{thought:'',feeling:'',goal:'',do:c.options.find(o=>/fruit|snack|eat/i.test(o)),target:fruit,idea,with:'alone',minutes:0,say:''}:new Promise(()=>{}),model:()=>({room:36000,slots:4}),ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
     s.minds.Leo.initiative=true
     for(let i=0;i<2400&&!s.items[fruit].hidden;i++){tick(s,.05);life.step();if(i%5===0)await null;const held=s.people.Leo.held;assert.ok(!held||held===fruit||!['apple','orange'].includes(held),'took the '+held)}
     assert.ok(s.items[fruit].hidden,fruit+' was eaten')

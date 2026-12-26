@@ -2,8 +2,9 @@
 // the body is idle it looks at the measured world and proposes the next moves.
 // Nothing here teleports an object or marks work as done without the engine.
 import {owner,kindOf} from './engine.js'
-import {plot,stations,landmarks,boardSpots,seeds} from './places.js'
-import {settle as settleJob,openPolicies,clearing} from './agent.js'
+import {plot,stations,landmarks,boardSpots,seeds,moods,emotes} from './places.js'
+import {settle as settleJob,openPolicies} from './agent.js'
+import {workApply} from './workbench.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
 import {runProgram,describe,settleDesign,program as chipProgram} from './chips.js'
@@ -64,6 +65,18 @@ export const boardFor=(s,n,a)=>{
 }
 export const growing=s=>s.garden.some(b=>!b||b.grown>=1||b.water<.35)
 
+// The concrete options belong to the same snapshot as the question. Keep their
+// identifiers out of free text so a passing mention never selects a destination.
+const pictureKey=g=>String(g.id)+' · '+String(g.title||'Untitled').slice(0,70)
+export function targetsByActivity(s,n){
+  return {
+    snack:['apple','orange'].filter(id=>!s.items[id]?.hidden&&(!owner(s,id)||owner(s,id)===n)),
+    lights:[...moods],emote:[...emotes],wander:['garden','telescope','stage','gallery','piano','lamp'],
+    watch:others(s,n).filter(k=>!s.people[k].away&&!s.people[k].asleep),
+    outside:Object.keys(landmarks),gallery:s.gallery.slice(-16).map(pictureKey)
+  }
+}
+
 // Activities that make physical sense right now.
 export function possible(s,n){
   const p=s.people[n],free=others(s,n).some(k=>open(s,k)),full=k=>busy(s,n,k).length>=room[k]
@@ -91,12 +104,21 @@ export function possible(s,n){
 export function begin(s,n,goal){
   const m=s.minds[n],{kind}=goal
   if(!catalog[kind])throw Error('Unknown activity')
+  if(goal.mine&&catalog[kind].duo){
+    const peer=goal.data?.with
+    if(!goal.data?.authorizedPeer||peer===n||!s.minds[peer]||!open(s,peer)||doing(s,peer)?.must)return null
+  }
   m.doing={kind,idea:String(goal.idea||'').slice(0,kind==='task'?300:120),ask:goal.ask||null,request:goal.request||null,at:s.time,fails:0,step:0,...(goal.mine?{mine:true,turn:0,looks:0}:{}),...(goal.data||{})}
+  if(goal.mine){
+    if(m.doing.posture==='sit')m.doing.sit=true
+    if(m.doing.pick)m.doing.open=false
+    if(kind==='watch'&&m.doing.who)m.doing.pick=m.doing.who
+  }
   if(catalog[kind].duo&&!goal.guest){
     const wish=goal.data?.with,peer=wish&&s.minds[wish]&&wish!==n?wish:around(s,n).find(k=>open(s,k)),o=peer&&doing(s,peer)
     if(peer&&(!o||catalog[o.kind].light)&&!s.people[peer].asleep){
       // The body stops at its next idle moment. No grip or position changes here.
-      s.minds[peer].doing={kind,idea:m.doing.idea,ask:goal.ask||null,at:s.time,fails:0,step:0,guest:true,with:n,...(goal.mine?{mine:true,turn:0,looks:0}:{})}
+      s.minds[peer].doing={kind,idea:goal.secret?'':m.doing.idea,ask:goal.ask||null,at:s.time,fails:0,step:0,guest:true,with:n,...(goal.mine?{mine:true,turn:0,looks:0,secret:!!goal.secret}:{})}
     }else return m.doing=null
     m.doing.with=peer
   }
@@ -112,7 +134,8 @@ export function finishDoing(s,n,ok=true){
   // It was one step of something bigger. That goes on now, and knows how this went.
   if(a.under){
     const u=m.doing=a.under
-    u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')));if(!ok)u.jobs=[]
+    u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
+    if(!ok){u.jobs=[];u.fin=false;u.then=null;u.failure=a.why||'The chosen activity did not finish.'}
   }
 }
 
@@ -162,7 +185,12 @@ const far=(s,a,id)=>{const b=boardSpots.find(b=>b.id===(a.board||'wall'));return
 function prepare(s,n,a){
   const p=s.people[n]
   if(!a.owned){
-    const id=boardFor(s,n,a)
+    let id=boardFor(s,n,a)
+    // Never erase somebody's unfinished work as a side effect of starting a drawing.
+    if(a.mine&&id&&!a.mate&&!a.clean&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle){
+      id=boardSpots.map(b=>b.id).find(k=>!sheet(s,{board:k}).lines.length&&boardFor(s,n,{wish:k})===k)
+      if(!id)return {fail:'The available boards have unfinished drawings. Clear one explicitly or continue a drawing.'}
+    }
     if(!id)return {fail:'Both boards are in use'}
     a.board=id;a.owned=true
   }
@@ -170,6 +198,7 @@ function prepare(s,n,a){
   if(!a.clean){
     if(!page.lines.length||shared)a.clean=true
     else if(page.boardTitle)return act([...(atBoard(p,a.board)?[]:[toBoard(a)]),{op:'hang',board:a.board}])
+    else if(a.mine)return {fail:'This board already has an unfinished drawing.'}
     else{
       const e=pen(s,n,a,'eraser'),h=e?hold(s,n,e,a):'wait'
       return h==='wait'?wait(1.5):act(h||[toBoard(a),{op:'wipe',target:'board',board:a.board}])
@@ -280,6 +309,7 @@ const policies={
     const p=s.people[n],g=s.game,over=g.over?winner(g.cells):null
     if(p.held||down(p))return act(emptyHand(p,a))
     if(over&&a.played){
+      if(a.mine){a.told=over.who==='draw'?'Draw':over.who+' won';return done}
       if(a.step)return done
       a.step=1
       return {act:[{op:'emote',target:over.who===n?'cheer':over.who==='draw'?'think':'facepalm'}],say:over.who===n?'won':over.who==='draw'?null:'lost'}
@@ -376,24 +406,36 @@ function visit(s,n,a,moves,where){
   if(!a.looks){a.where=where();return {need:'look'}}
   return done
 }
-const title=d=>d?.title?' “'+d.title+'”':d?.idea&&!d.secret?' “'+d.idea+'”':''
 const outside=s=>'Outside it is '+(isNight(s)?'night':'day')+', the weather is '+s.sky.weather+(s.world.length?', and in the valley stand '+s.world.slice(-6).map(w=>w.name).join(', '):', and the valley is empty')+'.'
+function chosenPosture(p,a){
+  if(a.posture==='stand'){
+    if(p.ground)return act([{op:'getup'}])
+    if(p.ride)return act([{op:'off'}])
+    if(down(p))return act([{op:'stand'}])
+  }
+  if(a.sit&&!down(p)&&!p.ground&&!p.ride){
+    if(p.held)return {fail:'Sitting on the bench needs a free right hand.'}
+    if(a.fails>=2)return {fail:a.why||'The bench is unavailable.'}
+    return act([{op:'sit',target:'bench'}])
+  }
+}
 const own={
   draw(s,n,a){
     const p=s.people[n],first=prepare(s,n,a)
     if(first)return first
     if(!a.finished){
       const ink=pen(s,n,a),h=ink?hold(s,n,ink,a):'wait'
+      if(ink&&h&&h!=='wait'&&h.some(op=>op.op==='take'))a.tool=ink
       if(h)return h==='wait'?wait(1.5):act(h)
       if(!atBoard(p,a.board))return act([toBoard(a)])
       a.ops??=[]
       const index=made(s,n,a,'draw')
       if(index<a.ops.length)return act(a.ops.slice(index,index+5))
-      if(!a.then&&a.turn<limits.draw)return {need:'stroke'}
+      if(!a.then)return {need:'stroke'}
       a.finished=true
       if(a.then==='give up'||!a.ops.length){
         // What is on the board stays there until somebody needs the space.
-        a.title='';record(s,n,'draw','left a drawing unfinished');return wait(.2)
+        a.title='';record(s,n,'draw','left a drawing unfinished');return {fail:'Drawing left unfinished'}
       }
       a.title=a.secret?'Untitled':a.name||a.idea||'Untitled'
       const mate=a.mate&&doing(s,a.mate),both=mate?.kind==='draw'&&mate.board===a.board
@@ -404,7 +446,7 @@ const own={
       return act([{op:'walk',amount:-.6}])
     }
     if(sheet(s,a).boardTitle)return act([toBoard(a),{op:'hang',board:a.board}])
-    if(p.held)return act(emptyHand(p,a))
+    if(p.held===a.tool&&p.held)return act(emptyHand(p,a))
     return done
   },
   build(s,n,a){
@@ -420,7 +462,7 @@ const own={
       a.title=q.name
       if(!q.open)a.progress=q.done/q.cells.length
       if(q.done<q.cells.length)return act([{op:'lay'},{op:'lay'}])
-      if(q.open&&!q.then&&(q.turn||0)<limits.build){
+      if(q.open&&!q.then){
         // Two builders take turns with ideas. Nobody waits forever for the other.
         const both=busy(s,n,'build').some(k=>doing(s,k).on===q.at)
         q.restAt??=s.time
@@ -429,14 +471,14 @@ const own={
         return {need:'blocks'}
       }
       // An unfinished building stays on the rug. Either of them can go on later.
-      if(q.then==='give up'){a.left=true;delete q.then;return done}
+      if(q.then==='give up'){a.left=true;delete q.then;return {fail:'Building left unfinished on the rug'}}
       if(q.by===n||doing(s,q.by)?.kind!=='build')return builder(s,n,q)||act([{op:'ship'}])
       return wait(.6)
     }
-    if(a.on)return a.cheered?done:(a.cheered=true,{say:a.join?null:'built'})
+    if(a.on)return done
     if(!a.cells&&planner(s,n,a))return wait(.8)
     if(dist(p,plot)>2.6)return act([{op:'approach',target:'rug'}])
-    if(!a.cells?.length)return a.then==='give up'?done:{need:'blocks'}
+    if(!a.cells?.length)return a.then?{fail:'No blocks placed'}:{need:'blocks'}
     for(const [who,b] of Object.entries(s.people))if(who!==n&&!b.away&&inPlot(b,.25))return wait(1.2)
     return act([{op:'blueprint',text:a.name||(a.secret?'':a.idea)||'Something new',ask:a.ask,cells:a.cells,open:true}])
   },
@@ -449,7 +491,7 @@ const own={
       // A pianist thinks about the next phrase while the hands still play this one.
       return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}
     }
-    if(a.then||a.turn>=limits.music)return done
+    if(a.then)return done
     if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
     return {need:'phrase'}
   },
@@ -460,7 +502,7 @@ const own={
       const moves=a.next;a.next=null
       return {act:[...(near(p,'stage',1.6)?[]:[{op:'station',target:'stage'}]),{op:'dance',moves}],ahead:a.then||a.turn>=limits.dance?null:'moves'}
     }
-    if(a.then||a.turn>=limits.dance)return done
+    if(a.then)return done
     if(!near(p,'stage',1.6))return act([{op:'station',target:'stage'}])
     return {need:'moves'}
   },
@@ -472,9 +514,8 @@ const own={
       const result=s.minds[n].result?.result||'',t=a.thrown
       // What they learned stays with them for the next time.
       if(t)stats.log=[...(stats.log||[]),'- power '+t.power+', arc '+t.arc+', aim '+t.aim+': '+result.replace(/ \d+ of \d+$/,'')].slice(-8)
-      if(/Scored/.test(result))return {say:'scored'}
     }
-    if(!a.next&&(a.then||a.turn>=limits.hoops))return done
+    if(!a.next&&a.then)return done
     const h=hold(s,n,'ball',a)
     if(h)return h==='wait'?wait(1.2):act(h)
     if(!near(p,'hoop',.12))return act([{op:'station',target:'hoop'}])
@@ -484,18 +525,16 @@ const own={
   },
   garden(s,n,a){
     const p=s.people[n]
-    if(a.seed&&!a.planted)return policies.garden(s,n,a)
     if(p.held||down(p))return act(emptyHand(p,a))
     if(!near(p,'garden',.9))return act([{op:'station',target:'garden'}])
     if(a.next){const step=a.next;a.next=null;return act([step])}
-    if(a.then||a.turn>=limits.garden)return done
+    if(a.then)return done
     a.where='You are at the garden. It has four beds.'
     a.options=[]
-    // What they thought of themselves stands first in the list. New seeds go into the next free bed.
-    const wish=String(a.idea||'').toLowerCase(),kinds_=[...seeds].sort((x,y)=>wish.includes(y.slice(0,5))-wish.includes(x.slice(0,5))),empty=s.garden.findIndex(b=>!b)
+    const empty=s.garden.findIndex(b=>!b)
     s.garden.forEach((b,i)=>{
       const bed=' bed '+(i+1),name=b&&b.seed+(b.grown>=1?', ripe':b.water<.4?', thirsty':', growing')
-      if(!b){if(i===empty)for(const seed of kinds_)a.options.push({label:'plant '+seed+' in'+bed,act:{op:'plant',target:seed,amount:i+1}})}
+      if(!b){if(i===empty)for(const seed of seeds)a.options.push({label:'plant '+seed+' in'+bed,act:{op:'plant',target:seed,amount:i+1}})}
       else if(b.grown>=1)a.options.push({label:'harvest'+bed+' ('+name+')',act:{op:'harvest',amount:i+1}})
       else a.options.push({label:'water'+bed+' ('+name+')',act:{op:'water',amount:i+1}})
     })
@@ -505,45 +544,39 @@ const own={
     const p=s.people[n],host=a.guest?doing(s,a.with):a
     if(!host||host.kind!=='talk')return done
     // They talk until one of them has had enough.
-    if(host.then||host.turn>=limits.talk)return s.time-(host.spoke||0)<2.5?wait(.5):down(p)?act([{op:'stand'}]):done
-    if(host.sit){
-      if(p.held&&!down(p))return act(emptyHand(p,a))
-      if(!down(p)&&a.fails<2)return act([{op:'sit',target:'bench'}])
-    }else{
-      if(down(p))return act([{op:'stand'}])
-      if(!a.guest&&!a.met){a.met=true;return act([{op:'go',to:a.with,near:1.05}])}
-      if(a.guest&&!a.faced){if(!host.met||s.people[a.with].action)return wait(.4);a.faced=true;return act([{op:'look',target:a.with}])}
-    }
+    if(host.then)return done
+    const pose=chosenPosture(p,a)
+    if(pose)return pose
+    if(!a.guest&&!a.met&&dist(p,s.people[a.with])>3.6&&!down(p)&&!p.ground&&!p.ride){a.met=true;return act([{op:'go',to:a.with,near:1.05}])}
     host.lines??=[]
     const turn=host.last?(host.last===n?a.with:n):a.guest?a.with:n
     if(turn!==n||s.time-(host.spoke||0)<(host.pause||0))return wait(.35)
     return {need:'line'}
   },
   rest(s,n,a){
-    const p=s.people[n],up=()=>{a.over=true;return down(p)&&!a.keep?act([{op:'stand'}]):done}
-    // Once it is over they get up, and nothing makes them sit down again.
-    if(a.over)return down(p)&&!a.keep&&a.fails<2?act([{op:'stand'}]):done
-    if(a.sit&&!down(p)&&a.fails<2)return act(p.held?emptyHand(p,a):[{op:'sit',target:'bench'}])
+    const p=s.people[n]
+    const pose=chosenPosture(p,a)
+    if(pose)return pose
     a.since??=s.time
-    if(a.stay===false||s.time-a.since>300)return up()
-    if(a.seconds){if(s.time-a.since<a.seconds)return wait(1);return up()}
-    if(s.time-(a.lookedAt??a.since)<(a.looks?20:12))return wait(1)
-    a.where='You are '+(down(p)?'sitting on the bench':'just standing there')+' and doing nothing, since '+Math.round(s.time-a.since)+' seconds.'
-    return {need:'look'}
+    if(!a.seconds&&a.stay!==false)return wait(1)
+    if(a.seconds&&s.time-a.since<a.seconds)return wait(Math.min(1,a.seconds-(s.time-a.since)))
+    return done
   },
   watch(s,n,a){
-    const peer=a.who??=peerOf(s,n),p=s.people[n],q=s.people[peer],other=doing(s,peer)
-    if(!other||q.away||a.stay===false||a.looks>=5||a.fails>2)return done
-    if(down(p))return act([{op:'stand'}])
-    if(dist(p,q)>3.6)return act([{op:'go',to:peer,near:2.4}])
+    const peer=a.pick,p=s.people[n],q=s.people[peer]
+    if(!q||q.away)return {fail:'That person is no longer here'}
+    if(a.stay===false)return done
+    const pose=chosenPosture(p,a)
+    if(pose)return pose
+    if(dist(p,q)>3.6&&!down(p)&&!p.ground&&!p.ride)return act([{op:'go',to:peer,near:2.4}])
     if(a.lookedAt&&s.time-a.lookedAt<12)return wait(1)
     if(s.time-(a.faced||-99)>6){a.faced=s.time;return act([{op:'look',target:peer}])}
-    a.where='You are watching '+peer+'. What '+peer+' does right now: '+catalog[other.kind].label.toLowerCase()+title(other)+'.'
+    a.where='You chose to watch '+peer+'.'
     return {need:'look'}
   },
   gallery(s,n,a){
-    const piece=s.gallery.find(g=>g.title===a.piece)||s.gallery.at(-1)
-    if(!piece)return done
+    const piece=s.gallery.find(g=>pictureKey(g)===a.pick)
+    if(!piece)return {fail:'That picture is no longer in the gallery'}
     a.title=piece.title;a.show=piece.id
     return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:'gallery',amount:piece.slot%2?2:1}],()=>'You stand in front of the drawing “'+piece.title+'” that '+(piece.by===n?'you made yourself':piece.by+' made')+'.')
   },
@@ -555,7 +588,7 @@ const own={
     if(!near(p,'telescope',.3)&&!a.turn)return act([{op:'station',target:'telescope'}])
     if(a.aim){const q=a.aim;a.aim=null;a.asked=q.name;return act([{op:'scope',...q}])}
     if(a.asked){const r=s.minds[n].result;a.log.push('- '+a.asked+': '+(r?.result||'nothing'));a.title=a.asked;a.told=(r?.result||'').slice(0,300);a.asked=null;record(s,n,'calm','looked at '+a.title+' through the telescope')}
-    if(a.then||a.turn>=limits.stargaze)return done
+    if(a.then)return done
     return {need:'sky'}
   },
   cook(s,n,a){
@@ -576,16 +609,41 @@ const own={
   // A real computer with real programs. The screen is all they get to see.
   computer(s,n,a){
     const p=s.people[n];a.log??=[]
+    if(a.next?.do==='workshop'){
+      const ops=a.next.workshop?.ops
+      if(!ops?.length||ops.length===1&&['refuse','nothing','leave'].includes(ops[0].op)){
+        const op=ops?.[0]?.op
+        a.next=null
+        if(op==='refuse')return {fail:'Declined the workshop edit'}
+        return done
+      }
+    }
+    if(a.next?.do==='leave'){compute(s,n,a,a.next);a.next=null}
+    if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
     if(p.held)return act(emptyHand(p,a))
     if(down(p))return act([{op:'stand'}])
-    if(!near(p,'computer',.3)&&!a.next)return act([{op:'station',target:'computer'}])
+    if(!near(p,'computer',.3))return act([{op:'station',target:'computer'}])
     if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:Math.min(9,1.2+(a.next.program||'').length/260)}])}
     if(a.next){const r=a.next;a.next=null;a.typed=false;compute(s,n,a,r);return wait(.4)}
-    if(a.then||a.turn>=limits.computer){if(s.screen?.by===n)s.screen.off=s.time;return done}
     return {need:'code'}
   },
   wander(s,n,a){
-    return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:a.pick||'stage'}],()=>'You walked over to the '+({stage:'middle of the room',telescope:'big window with the telescope'}[a.pick]||a.pick||'middle of the room')+' and look around. '+outside(s))
+    return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:a.pick}],()=>'You walked over to the '+a.pick+'.')
+  },
+  snack(s,n,a){
+    if(made(s,n,a,'eat'))return done
+    if(!targetsByActivity(s,n).snack.includes(a.pick))return {fail:'The selected fruit is no longer available'}
+    const h=hold(s,n,a.pick,a)
+    return h==='wait'?wait(1):act(h||[{op:'eat'}])
+  },
+  write(s,n,a){
+    if(a.step)return done
+    if(!a.text)return {need:'note'}
+    a.step=1
+    return act([{op:'write',text:a.text}])
+  },
+  nap(s,n,a){
+    return a.step?done:policies.nap(s,n,a)
   }
 }
 Object.assign(own,openPolicies({act,wait,done,down,stand,emptyHand,doing,others,visit,outside,record}))
@@ -594,25 +652,43 @@ export const worldData=(s,n)=>({date:dateText(s),clock:clockText(s),hour:Math.ro
   buildings:s.grid.makes.filter(m=>m.name).map(m=>({name:m.name,by:m.by||'',x:m.x,z:m.z,width:m.w,depth:m.d})),blocks:Object.keys(s.grid.cells).length,pantry:{...s.pantry},garden:s.garden.map(b=>b?{plant:b.seed,grown:Math.round(b.grown*100),water:Math.round(b.water*100)}:null),score:{red:s.soccer.red,blue:s.soccer.blue}})
 function compute(s,n,a,r){
   const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);s.screen={id:(s.screen?.id||0)+1,by:n,title:a.name||a.title||'Program',program:String(a.program||'').slice(0,1400),text:(head+'\n'+body).slice(0,900),at:s.time};s.heavy++}
+  if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
+  if(r.do==='workshop'){
+    const result=workApply(s,n,r.workshop)
+    const msg=(result.ok?'':'Workshop error: ')+result.text
+    a.told=msg
+    if(s.screen?.work){a.log=[...a.log,msg].slice(-5);return}
+    return say(msg,result.faults?.length?JSON.stringify(result.faults):'')
+  }
+  if(r.do==='open a file'){
+    const id=Object.keys(files).find(k=>k.toLowerCase()===String(r.name||'').toLowerCase())
+    if(!id)return say('No file with that name.')
+    a.program=files[id].text;a.name=id;return say('Opened “'+id+'”.')
+  }
+  if(!['run','save it','put it on the chip','build it'].includes(r.do))return say('Unknown computer command. Nothing ran.')
   if(r.name)a.name=r.name
   if(r.program?.trim())a.program=r.program
-  if(r.do==='open a file'){const id=Object.keys(files).find(k=>k.toLowerCase()===String(r.name||'').toLowerCase())||Object.keys(files)[0];if(!id)return say('There are no files yet.');a.program=files[id].text;a.name=id;return say('Opened “'+id+'”.')}
-  if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   if(!a.program?.trim())return say('There is no program yet.')
+  if(r.do==='save it'){
+    const id=a.name||'Program '+(Object.keys(files).length+1)
+    if(!Object.hasOwn(files,id)&&Object.keys(files).length>=60)return say('The library is full. No files changed.')
+    if(a.program.length>8000)return say('The program exceeds the 8000-character file limit. Nothing was saved.')
+    Object.defineProperty(files,id,{value:{text:a.program,by:n,at:Math.round(s.time)},writable:true,enumerable:true,configurable:true})
+    return say('Saved as “'+id+'”.')
+  }
   if(r.do==='put it on the chip'){const part=surroundings(s,n).parts.find(o=>o.name===r.chip)||chipsOf(s).find(o=>o.name===r.chip);if(!part)return say('There is no such chip.');const q=chipProgram(s,part.at.join(','),a.name||'Program',a.program,n);a.told=q.text;return say(q.text)}
   const res=runProgram(s,n,a.program,{files,data:worldData(s,n)}),picture=describe(res.design)
   for(const id of res.wrote||[])files[id].at=Math.round(s.time)
   const show=(res.out?res.out+'\n':'')+(res.error?'ERROR '+res.error+'\n':'')+picture
-  if(r.do==='save it'){const id=a.name||'Program '+(Object.keys(files).length+1);files[id]={text:a.program.slice(0,8000),by:n,at:Math.round(s.time)};for(const old of Object.keys(files).slice(0,-60))delete files[old];return say('Saved as “'+id+'”.',show)}
   if(r.do==='build it'){
     if(res.error)return say('Nothing was built, the program has an error.',show)
     if(!res.design.cells.size&&!res.design.forms.length)return say('Nothing was built. The program places no blocks and no shapes.',show)
     if(a.sentOut===a.program)return say('Exactly this design is already with the flying printer. It does not need to be sent twice.')
     if((s.prints||[]).length>3)return say('The printer still has '+s.prints.length+' jobs. Try again later.',show)
-    const size=settleDesign(res.design),from=s.flag||s.people.You&&!s.people.You.away&&Math.hypot(s.people.You.x,s.people.You.z)>10&&s.people.You||{x:0,z:22},g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3))
+    const size=settleDesign(res.design),from=s.flag||s.people[n],g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3),true)
     if(!g)return say('There is no free ground outside for something that is '+size.w+' by '+size.d+' blocks.',show)
     const name=a.name||a.idea||'Design',site={id:(s.grid.makeId=(s.grid.makeId||0)+1),name:a.secret?'Something new':name.slice(0,40),by:n,at:Math.round(s.time),...g,open:true,printed:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null}
-    s.grid.makes.push(site);const cut=clearing(s,site);if(cut.length)(s.grid.felled??=[]).push(...cut);s.heavy++
+    s.grid.makes.push(site);s.heavy++
     const job=startPrint(s,{name:site.name,by:n,site,ask:a.ask,...settleDesign(res.design,site)})
     a.sentOut=a.program;a.built=site.name;a.told='The flying printer is building “'+site.name+'” outside now, '+job.total+' pieces';record(s,n,'site','sent “'+site.name+'” to the flying printer',{ask:a.ask||null})
     return say('The flying printer starts to build “'+site.name+'” outside, '+job.total+' pieces.',show)
@@ -620,16 +696,49 @@ function compute(s,n,a,r){
   say(res.error?'It stopped with an error.':'It ran.',show)
 }
 export const chipsOf=s=>{const out=[];for(const [k,c] of Object.entries(s.grid.cells))if(c[0]==='chip')out.push({name:'chip '+(out.length+1),at:k.split(',').map(Number)});return out.slice(0,20)}
-// A wish without details. They decide the details.
-const settle=(s,n,a,label,options)=>{a.where=label;a.options=options.map(k=>({label:k,pick:k}));return {need:'step'}}
-for(const [kind,label,options] of [['lights','You are at the lamp. Choose a light.',['day','cozy','party','ocean','sunset','stars']]])
-  own[kind]=(s,n,a)=>a.open?settle(s,n,a,label,options):policies[kind](s,n,a)
+// Only explicitly selected activities may share these mechanical substeps
+// with the demo. A new demo policy can never become a resident default.
+for(const kind of ['game','highfive','stretch','lights','emote'])own[kind]=policies[kind]
+const needsTarget=new Set(['lights','emote','watch','wander','outside','gallery','snack'])
+function selected(s,n,a){
+  if(a.then==='give up'||a.then==='stop')return {fail:'Left unfinished'}
+  const run=own[a.kind]
+  if(!run)return {fail:'Unknown activity: '+a.kind}
+  if(needsTarget.has(a.kind)&&!a.targetChecked){
+    if(a.then==='finished')return done
+    const choices=targetsByActivity(s,n)[a.kind]
+    if(!choices.length)return {fail:'No available target for '+a.kind}
+    if(!a.pick){
+      a.where='Available choices for '+a.kind+'.'
+      a.options=choices.map(pick=>({label:pick,pick}));a.open=true
+      return {need:'step'}
+    }
+    if(!choices.includes(a.pick))return {fail:'That target is no longer available'}
+    a.targetChecked=true
+  }
+  const result=run(s,n,a)
+  // A free hand may be required to use a tool. Its previous contents are
+  // never a license to discard or move another possession.
+  if(a.kind!=='task'&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&s.people[n].held!==a.tool){
+    return {fail:'The right hand is occupied. Choose what to do with its contents first.'}
+  }
+  if(result.need){
+    const turns=a.kind==='site'?s.grid.makes.find(m=>m.id===a.make)?.turn:
+      a.kind==='build'&&s.plot?.at===a.on?s.plot?.turn:a.kind==='talk'&&a.guest?doing(s,a.with)?.turn:a.turn
+    const limit=a.kind==='site'?(a.must?26:18):a.must?30:limits[a.kind]
+    if(limit&&turns-(a.windowStart||0)>=limit){
+      a.windowStart=turns
+      return {pause:'Reached the '+limit+'-turn limit for this session. The work is unfinished.'}
+    }
+  }
+  return result
+}
 
 export function next(s,n){
   const m=s.minds[n],a=m.doing
   if(a.sent!==undefined&&m.results!==a.sent){
     // A failed step changes the plan. Several failures end the activity.
-    if(a.job){settleJob(a,m.result);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
+    if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(m.result&&!m.result.ok){a.fails++;a.why=m.result.result}
     else if(a.fails)a.fails-=.5
     a.sent=undefined
@@ -637,8 +746,9 @@ export function next(s,n){
     if(m.result&&!m.result.ok)return {wait:.8}
   }
   if(a.with&&doing(s,a.with)?.with!==n)return {fail:'The other one left'}
-  if(s.time-a.at>(a.endless?1e9:a.mine?1500:a.kind==='build'?900:420))return {fail:'It took too long'}
-  const result=(a.mine&&own[a.kind]||policies[a.kind])(s,n,a)
+  if(a.mine&&a.kind!=='rest'&&!a.endless&&s.time-a.at>1500){a.at=s.time;return {pause:'Session time limit reached. The work is unfinished.'}}
+  if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
+  const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)
   if(result.act?.length)a.sent=m.results||0
   return result
 }

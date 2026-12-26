@@ -35,7 +35,10 @@ test('a line reaches exactly the residents it is meant for',async()=>{
   assert.ok(s.chat.filter(c=>c.from==='You').length>=5)
 })
 test('stop is obeyed at once by the ones it is said to, in every state',async()=>{
-  const {s,host,run}=rig()
+  const {s,host,run}=rig((kind,c)=>kind==='hear'?{
+    kind:'order',task:c.text,reply:'',finished:true,when:'now',
+    steps:c.name==='Leo'?[{do:'follow',who:'You',seconds:0}]:[{do:'circle',around:'lamp',times:9}]
+  }:undefined)
   host.chat('Room','Leo, follow me','',true);host.chat('Room','Nia, walk around the lamp 9 times','',true);await run(4)
   assert.ok(s.people.Nia.action)
   host.chat('Room','Leo stop','',true);await run(.2);assert.equal(s.people.Leo.action,null);assert.ok(s.people.Nia.action)

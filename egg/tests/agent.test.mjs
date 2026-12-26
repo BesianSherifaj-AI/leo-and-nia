@@ -85,11 +85,13 @@ test('residents may refuse each other, but a handshake the host wants happens',a
   }
 })
 test('a wish from another resident is a choice, and orders of the host go first',async()=>{
-  const {s,life,run,calls}=rig({asked:c=>({answer:c.must?'yes, after this':'yes, now',say:'Sure.'}),act:(c,i)=>i>1?{think:'',steps:[],then:'finished'}:{think:'',steps:[{do:'jump',times:1}],then:'keep going'}})
+  const {s,life,run,calls}=rig({asked:c=>({answer:c.orderActive?'yes, after this':'yes, now',say:'Sure.'}),act:(c,i)=>i>1?{think:'',steps:[],then:'finished'}:{think:'',steps:[{do:'jump',times:1}],then:'keep going'}})
   life.order('Nia',{text:'walk to the pond',steps:[{do:'go',to:'pond'}],fin:true})
   s.minds.Nia.asks.push({from:'Leo',text:'come and jump with me',at:s.time})
   await run(3)
-  assert.equal(calls.find(r=>r[0]==='asked')[1].must,true)
+  const peer=calls.find(r=>r[0]==='asked')[1]
+  assert.equal(peer.orderActive,true)
+  assert.equal(peer.must,false,'a peer does not inherit the host’s authority')
   assert.deepEqual(s.minds.Nia.tasks.map(r=>[r.from,r.status]),[['You','active'],['Leo','waiting']])
   await run(90,()=>s.minds.Nia.tasks.every(r=>r.status==='done'))
   assert.ok(s.minds.Nia.tasks.every(r=>r.status==='done'),JSON.stringify(s.minds.Nia.tasks))

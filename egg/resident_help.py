@@ -1,0 +1,105 @@
+"""Read-only help built from the same operations and observations offered this turn."""
+import act
+import hands
+from safety import tidy
+
+UNITS = {"seconds": "s", "tenths": "tenths of a second", "degrees": "degrees right", "forward": "m forward", "right": "m right"}
+NEEDS = {
+    "take": "A free hand and an available object are needed.",
+    "give": "A held item and a recipient are needed. They decide whether to accept.",
+    "throw": "Requires a held item.",
+    "drop": "Requires a held item.",
+    "put on": "A held item and a supporting surface are needed.",
+    "eat": "Requires held food.",
+    "ride": "Requires an available vehicle.",
+    "drive": "Requires riding a vehicle.",
+    "get off": "Requires riding a vehicle.",
+    "kick": "Requires the football.",
+    "use": "Requires an accessible control or gadget. Power and connections determine the result.",
+    "set text": "Requires a listed sign, chip or display.",
+    "follow": "Requires a person. Duration 0 follows until stopped.",
+    "ask": "Requires another resident and a public channel. Consent is theirs.",
+    "greet": "Requires a person and their consent.",
+    "start": "A shared station must be free. A partner must accept. Choose a listed target where required.",
+    "examine": "Approach and inspect an available target.",
+}
+STATIONS = {"computer": "computer", "piano": "music", "kitchen": "cook", "telescope": "telescope", "hoop": "hoops",
+            "big board": "draw", "rug": "build", "game table": "tic-tac-toe", "garden": "garden"}
+TOOLS = {"stroke": hands.DRAW, "blocks": hands.BUILD, "phrase": hands.PLAY, "moves": hands.DANCE, "shot": hands.HOOP,
+         "cook": act.COOK, "sky": act.SKY, "play": act.PLAY, "invent": act.INVENT}
+
+
+def _spec(key, field):
+    if "enum" in field:
+        return "/".join(map(str, field["enum"]))
+    if "minimum" in field:
+        return f"{field['minimum']}–{field['maximum']} {UNITS.get(key, '')}".rstrip()
+    if field.get("type") == "array":
+        return f"{field['minItems']}–{field['maxItems']} entries: " + _spec(key, field["items"])
+    if field.get("type") == "object":
+        return ", ".join(k + "=" + _spec(k, v) for k, v in field["properties"].items())
+    if "maxLength" in field:
+        return f"up to {field['maxLength']} characters"
+    return field.get("type", "listed options")
+
+
+def _usage(row, target=None):
+    props = row["properties"]
+    args = ", ".join(k + "=" + (target if target and target in v.get("enum", []) else _spec(k, v))
+                     for k, v in props.items() if k != "do")
+    return props["do"]["enum"][0] + (" (" + args + ")" if args else "")
+
+
+def help_for(c, target):
+    """Unknown names never fall through to a different target or to execution."""
+    key = str(target or "").strip()
+    rows = {row["properties"]["do"]["enum"][0]: row for row in act.steps_schema(c)["anyOf"]}
+    if key in rows:
+        return (_usage(rows[key]) + ". " + NEEDS.get(key, "")).strip()
+    if key in NEEDS:
+        return key + " unavailable. " + NEEDS[key] + (" Both hands are full." if key == "take" and c.get("full") else "")
+    if key in ("code", "run", "program"):
+        result = c.get("feedback") or (c.get("done") or [""])[-1]
+        return ("At the computer: run executes Python (program up to 6000 characters). Omit program to keep it. "
+                "print shows output. save(name, text), load(name) and data() access Egg files and data. "
+                "Build it requests construction. Leave is available immediately." +
+                ("\nLast result: " + str(result)[-700:] if result else ""))
+    if key == "design":
+        return act.SITE_PROGRAM if c.get("w") and c.get("d") else act.DESIGN
+    if key == "chip":
+        return act.CHIP
+    if key == "power":
+        return act.POWER
+    if key in TOOLS:
+        return TOOLS[key]
+    if key in ("operations", "steps"):
+        return "Available steps: " + ", ".join(rows) + ". Ask help for one operation to see its parameters."
+    if key == "workshop":
+        return ("At the computer use ops. list what=parts, pins, library, devices, files, code or limits. Units are metres and degrees."
+                if c.get("workshop") is not None else "Workshop unavailable here.")
+    att = c.get("attention") or {}
+    targets = {x["id"]: x["label"] for x in att.get("targets") or []}
+    fact = (c.get("helpByTarget") or {}).get(key)
+    name = (c.get("helpName") if c.get("help") == key else "") or targets.get(key) or key
+    if name.startswith("thing:") and name[len("thing:"):] in (c.get("heldNames") or []):
+        name = name[len("thing:"):]
+    if name.startswith("thing:place:"):
+        name = name[len("thing:place:"):]
+    lines = []
+    if fact:
+        lines.append(tidy(fact, 600))
+    elif att.get("focus") == key:
+        lines.extend(tidy(v, 200) for v in att.get("detail") or [])
+    if name in STATIONS:
+        lines.append("start activity=" + STATIONS[name] + ". " + NEEDS["start"])
+    if name in (c.get("heldNames") or []):
+        lines.append("Already held. " + "; ".join(_usage(rows[verb]) for verb in ("give", "put on", "drop", "throw", "eat") if verb in rows))
+    for verb in ("take", "use", "set text", "ride", "ask", "examine", "go", "look"):
+        row = rows.get(verb)
+        if row and any(name in field.get("enum", []) for k, field in row["properties"].items() if k in ("what", "who", "to", "at") and not (verb == "use" and k == "at")):
+            lines.append(_usage(row, name))
+    if name in c.get("small", []) and "take" not in rows:
+        lines.append("take unavailable. " + ("Both hands are full." if c.get("full") else NEEDS["take"]))
+    if not lines and key in targets:
+        lines.append("Available for focus. No other operation confirmed.")
+    return (key + ": " + "\n".join(lines)) if lines else "Unavailable or unknown id: " + tidy(key, 96)

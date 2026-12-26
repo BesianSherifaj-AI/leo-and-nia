@@ -1,0 +1,298 @@
+"""Offline contract tests. No model discovery, worker, saved world or server."""
+import copy
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+EGG = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(EGG))
+import act
+import express
+import hands
+import mind
+import resident
+
+fake = SimpleNamespace()
+with patch.dict(sys.modules, inference=fake):
+    import life
+
+BASE = dict(agency=2, name="Leo", peer="Nia", cast=["Nia"], persona="curious", people=["Nia", "You"],
+            source="self", options=["draw", "nothing"], places=["computer", "piano"], small=["pen"], usable=["switch"],
+            activityNames={"draw": "draw", "rest": "nothing"}, targetsByActivity={"draw": ["board:a"], "rest": ["bench"]},
+            kinds=["wood"], plain=["wood"], free=[1, 3, 7], grid="1 O 3 X X O 7 O X", pantry=["apple"], stock="1 apple",
+            attention=dict(targets=[dict(id="thing:pen", label="pen"), dict(id="page:1", label="more")], focus="thing:pen",
+                           detail=["A blue cap"], fringe=["A sound"], interrupts=[dict(id="sound:1", at=50, text="clunk")],
+                           working=["A thought", "", "", ""]), **{"from": "Nia"})
+PICTURE = "data:image/jpeg;base64,AA=="
+PART = dict(name="shell", shape="ball", at=[1, 1, 1], size=[2, 2, 2], tilt=[0, 0, 0], color="red", moves="still", axis="x", glow=False)
+VALID = {
+    "hear": dict(kind="yes", task="wait", steps=[dict(do="wait", seconds=4)], when="after", finished=True),
+    "act": dict(steps=[dict(do="look", at="piano")], then="finished"),
+    "choose": {"do": "draw", "with": "alone", "target": "board:a", "posture": "keep"},
+    "asked": dict(answer="yes, now"), "site": dict(then="finished", place=[], title="Mine"),
+    "invent": dict(name="Mine", size="hand", does=["light"], speed=1, tone=5, parts=[dict(PART) for _ in range(3)]),
+    "play": dict(move=dict(do="defend", seconds=2), then="finished"), "code": dict(do="leave"),
+    "cook": dict(put=["apple"], seconds=30, then="eat it"), "sky": dict(then="leave"),
+    "stroke": dict(strokes=[dict(part="sky", color="blue", brush=2, tool="marker", hand="line", points=[[2, 2], [3, 3]])], then="finished"),
+    "blocks": dict(blocks=[{"part": "post", "color": "wood", "from": [0, 0, 0], "to": [0, 1, 0]}], then="finished"),
+    "phrase": dict(notes=["rest 1"], bpm=90, then="finished"), "moves": dict(moves=[dict(move="freeze", tenths=8)], then="finished"),
+    "shot": dict(aim=0, power=40, arc=45, then="finished"), "step": dict(next="draw"), "look": dict(stay=True),
+    "remark": {}, "line": dict(then="finished"), "note": dict(text="My own note."),
+    "reply": {}, "answer": {}, "move": dict(cell=3),
+}
+
+
+class ResidentTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.room = 4096
+        self.mock = patch.object(life, "inference", SimpleNamespace(room=lambda: self.room, decide=self.decide))
+        self.mock.start()
+        self.addCleanup(self.mock.stop)
+
+    def decide(self, messages, schema, **options):
+        self.calls.append((messages, schema, options))
+        return self.raw
+
+    def turn(self, kind, raw, **extra):
+        self.raw = raw
+        ctx = {**BASE, **extra}
+        if kind == "hear" and "source" not in extra:
+            ctx["source"] = "host"
+        before = copy.deepcopy((ctx, raw))
+        count = len(self.calls)
+        r = life.think(kind, ctx)
+        self.assertEqual(len(self.calls), count + 1)
+        self.assertEqual((ctx, raw), before)
+        json.dumps(r, allow_nan=False)
+        return r
+
+    def test_normal_controls_and_silent_cues_on_every_kind(self):
+        self.assertEqual(set(VALID), set(resident.KINDS))
+        for kind, sample in VALID.items():
+            with self.subTest(kind=kind):
+                key = "reply" if kind == "hear" else "say"
+                r = self.turn(kind, {**sample, key: "[smile] Hi [quieter, left hand up] there."})
+                self.assertEqual(r[key], "Hi there.")
+                self.assertEqual([cue["at"] for cue in r["express"]], ["start", 2])
+                self.assertTrue(r["tone"])
+                self.assertNotIn("mode", r)
+                if kind == "invent":
+                    self.assertEqual(r["gadgetTone"], 5)
+                schema = self.calls[-1][1]
+                self.assertEqual(schema["required"], [])
+                self.assertNotIn("express", schema["properties"])
+                self.assertNotIn("gesture", schema["properties"])
+                self.assertIn("mind", schema["properties"])
+                self.assertIn("focus", schema["properties"])
+                empty = self.turn(kind, {})
+                self.assertEqual(empty["mode"], "pass")
+                self.assertEqual(empty["say"], "")
+                cue = self.turn(kind, {key: "[shake head]"})
+                self.assertEqual(cue["say"], "")
+                self.assertTrue(cue["express"])
+                for cmd in ("pass", "decline", "think Check units", "later 600", "help use", "attend"):
+                    out = self.turn(kind, dict(mind=cmd, focus="thing:pen"))
+                    self.assertEqual(out["mode"], cmd.split()[0])
+                    self.assertEqual(out["edits"], [{"focus": "thing:pen"}])
+                    self.assertEqual(out["say"], "")
+                    self.assertEqual(out["seconds"], 600 if cmd == "later 600" else 0)
+                self.assertEqual(self.turn(kind, {key: "[nod]", "mind": "decline"})["mode"], "decline")
+
+    def test_context_size_identity_history_and_prompt_order(self):
+        heads = []
+        for room in (4096, 12999, 13000, 48000):
+            self.room = room
+            for picture in (True, False):
+                self.turn("hear", dict(mind="pass"), text="What causes tides?", image=PICTURE, vision=picture,
+                          history=["The earlier question"], story=["history " + str(n) + " waves" * 60 for n in range(190)],
+                          guidance="Ask about a lighthouse", feedback="Test failure", plan="Check the coast", private=True)
+                messages, schema, options = self.calls[-1]
+                head, body = [m["content"] for m in messages]
+                heads.append(head)
+                for expected in ("Leo", "Nia", "general knowledge", "Silence", "refusing", "doing nothing", "host Order", "Private channel", "suggestion", act.RULES, express.RULES):
+                    self.assertIn(expected, head)
+                self.assertNotIn(act.SITE[:60], head)
+                self.assertNotIn(hands.DRAW[:60], head)
+                self.assertNotIn(act.CODE[:60], head)
+                self.assertNotIn("What causes tides?", head)
+                if picture:
+                    self.assertEqual([p["type"] for p in body], ["text", "image_url", "text"])
+                    self.assertEqual(body[1]["image_url"]["url"], PICTURE)
+                    self.assertIn("history 189", body[0]["text"])
+                    body = body[-1]["text"]
+                else:
+                    self.assertIsInstance(body, str)
+                    self.assertNotIn("history 0 ", body)
+                for word in ("What causes tides?", "The earlier question", "A blue cap", "A thought", "A sound", "clunk", "Test failure", "Check the coast"):
+                    self.assertIn(word, body)
+                if room == 4096:
+                    self.assertLess(len(head) + len(body), 9500)
+        self.assertEqual(len(set(heads)), 1)
+        self.turn("choose", {})
+        self.assertLessEqual(self.calls[-1][2]["tokens"], 240)
+
+    def test_explicit_permission_and_counts(self):
+        accepted = dict(kind="yes", steps=[dict(do="jump", times=3)], when="after", finished=True, reply="")
+        r = self.turn("hear", accepted, text="Say why then do it now.")
+        self.assertEqual((r["kind"], r["when"], r["finished"]), ("yes", "after", True))
+        ordered = {**accepted, "kind": "order"}
+        for extra in ({}, {"source": "viewer", "must": True}, {"source": "peer", "must": True}, {"must": False, "free": True}):
+            with self.assertRaises(ValueError):
+                self.turn("hear", ordered, text="Order: jump 3 times", **extra)
+        out = self.turn("hear", ordered, must=True)
+        self.assertEqual(out["steps"][0]["times"], 3)
+        self.assertEqual(self.turn("hear", dict(mind="help jump"), must=True)["mode"], "help")
+        self.assertEqual(self.turn("hear", dict(kind="cannot"), must=True)["kind"], "cannot")
+        with self.assertRaises(ValueError):
+            self.turn("asked", dict(answer="yes, now"), orderActive=True)
+        with self.assertRaises(ValueError):
+            self.turn("asked", dict(answer="yes, after this"), offer=True)
+        with self.assertRaises(ValueError):
+            self.turn("act", dict(steps=[dict(do="ask", who="Nia", text="anything")], then="finished"), private=True)
+        self.assertEqual(self.turn("reply", dict(say=""), private=True)["say"], "")
+
+    def test_explicit_rest_and_targeted_invitation(self):
+        r = self.turn("choose", dict(do="nothing", minutes=0, posture="keep"))
+        self.assertEqual(r["minutes"], 0)
+        self.assertIn("open-ended", self.calls[-1][0][1]["content"])
+        self.assertIs(self.turn("look", dict(stay=False), resting=True)["stay"], False)
+        self.assertNotIn("stay", self.turn("look", {}, resting=True))
+        r = self.turn("choose", dict(wish=1, accept=True, target="board:a"), wishKinds=["draw"], wishIds=[1])
+        self.assertNotIn("do", r)
+        with self.assertRaises(ValueError):
+            self.turn("choose", dict(wish=1, accept=True, target="bench"), wishKinds=["draw"], wishIds=[1])
+        with self.assertRaises(ValueError):
+            self.turn("asked", dict(answer="yes, after this"), pair=True)
+
+    def test_small_context_limits_and_disabled_senses(self):
+        for kind in ("site", "code", "hear"):
+            self.turn(kind, {}, story=["History " * 75] * 300, history=["quote " * 60] * 8, book=["entry " * 60] * 40,
+                      done=["reading " * 120] * 18, program="print(1)\n" * 500, view="b.. " * 3000,
+                      image=PICTURE, vision=False, near=["hidden color"], heard=["hidden words"],
+                      text="Which one?", subject="A private question", feedback="Last measured value was 3.")
+            m, _, options = self.calls[-1]
+            text = m[1]["content"]
+            self.assertLess(len(m[0]["content"]) + len(text), 10500)
+            self.assertLessEqual(options["tokens"], 900)
+            self.assertNotIn("hidden", text)
+            self.assertIn("Last measured value was 3.", text)
+            self.assertIn("A private question", text)
+            self.assertIn("Which one?" if kind == "hear" else "[partial view]", text)
+
+    def test_self_written_memory_and_followup(self):
+        plan = self.turn("code", dict(mind="think Check the index", focus="page:1"))
+        self.assertEqual(plan["edits"], [dict(focus="page:1")])
+        out = self.turn("code", dict(mind="remember 4 Index starts at 0.", do="run", program="print(values[0])"),
+                        subject="Find the first value", feedback="IndexError: out of range", plan=plan["text"], help="run")
+        body = self.calls[-1][0][1]["content"]
+        for word in ("Find the first value", "IndexError: out of range", "Check the index", "6000"):
+            self.assertIn(word, body)
+        self.assertEqual(out["edits"], [dict(slot=3, text="Index starts at 0.")])
+        self.assertEqual(self.turn("code", dict(mind="remember 1", focus=""))["edits"], [dict(focus=""), dict(slot=0, text="")])
+        self.assertEqual(self.turn("code", dict(do="leave"), turn=0)["do"], "leave")
+        self.assertEqual(self.turn("act", dict(steps=[], then="stop"), turn=0)["then"], "stop")
+        r = self.turn("choose", dict(feeling=""))
+        self.assertNotIn("thought", r)
+        self.assertNotIn("goal", r)
+        self.assertNotIn("do", r)
+
+    def test_invalid_fields_and_bounds(self):
+        for raw in (dict(focus="unknown"), dict(focus=None), dict(mind="remember 5 hi"), dict(mind="remember 0"),
+                    dict(mind="remember 3 " + "x" * 121), dict(mind="remember 1 hi\nthere"), dict(mind="later 1801"),
+                    dict(mind="later -1"), dict(mind="help"), dict(mind="order"), dict(mind="pass", do="draw"),
+                    dict(edits=[]), dict(expo="bogus"), dict(say="[smile]"*7), dict(do="draw", target="bench"),
+                    dict(do="draw", posture="lie"), dict(minutes=True), {"with": "You"}, dict(must=True)):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                self.turn("choose", raw)
+        for step in (dict(do="jump", times=0), dict(do="take", what="book"), dict(do="turn", degrees=700),
+                     dict(do="start", activity="draw", together="alone", target="bench"), dict(do="go", to="piano")):
+            with self.assertRaises(ValueError):
+                self.turn("act", dict(steps=[step], then="finished"))
+        with self.assertRaises(ValueError):
+            self.turn("move", dict(cell=2))
+        with self.assertRaises(ValueError):
+            self.turn("act", dict(steps=[dict(do="take", what="pen")], then="finished"), full=True)
+
+    def test_steps_cues_and_stream_filter(self):
+        steps = [dict(do="say", text="Tell me more. [brows up] Now?"), dict(do="say", text="[nod]"),
+                 dict(do="start", activity="draw", together="Nia", target="board:a", posture="keep")]
+        r = self.turn("act", dict(steps=steps, then="finished"))
+        self.assertEqual(r["steps"][0]["text"], "Tell me more. Now?")
+        self.assertEqual(r["steps"][0]["express"][0]["at"], 4)
+        self.assertEqual(r["steps"][1]["text"], "")
+        self.assertTrue(r["steps"][1]["express"])
+        self.assertEqual(r["steps"][2]["target"], "board:a")
+        self.assertEqual(r["then"], "finished")
+        self.assertEqual(self.turn("answer", dict(say="Visit https://example.com"))["say"], "")
+        self.assertTrue(self.turn("choose", dict(say="[not a movement]"))["unknown"])
+        self.assertEqual(self.turn("answer", dict(mind="pass", say="How about apples?"))["say"], "How about apples?")
+
+    def test_help_is_read_only_and_tracks_available_operations(self):
+        for key, detail, extra, checks in (
+            ("thing:pen", "pen is in your right hand.", dict(heldNames=["pen"], holding=True, small=[]), ("right hand", "give", "throw", "power=10–100", "examine")),
+            ("thing:place:computer", "computer is in use by Nia.", dict(helpName="computer"), ("in use", "start activity=computer", "free")),
+            ("thing:part:1,2,3", "switch is unpowered.", dict(helpName="switch"), ("unpowered", "use (what=switch")),
+            ("run", "", dict(feedback="NameError: undefined variable"), ("NameError", "6000", "run")),
+            ("missing", "", {}, ("Unavailable or unknown id",)),
+        ):
+            c = {**BASE, "help": key, "helpByTarget": {key: detail}, **extra}
+            before = copy.deepcopy(c)
+            text = resident.help_for(c, key)
+            self.assertEqual(c, before)
+            for token in checks:
+                self.assertIn(token, text)
+        self.assertIn("Both hands are full", resident.help_for({**BASE, "full": True}, "take"))
+        self.assertIn("-360", resident.help_for(BASE, "turn"))
+        self.assertIn("degrees", resident.help_for(BASE, "turn"))
+
+    def test_workshop_contract_and_absence(self):
+        calls = []
+        def fields(c):
+            calls.append(("fields", c))
+            return hands.obj(ops=hands.some(hands.obj(op=hands.one(["test", "nothing", "refuse", "leave"])), 0, 6), say=hands.words(150))
+        def parse(raw, c):
+            calls.append(("parse", c))
+            return {**raw, "rev": c["rev"]}
+        adapter = SimpleNamespace(fields=fields, parse=parse, RULES="TEST WORKBENCH")
+        context = dict(rev=77, kind="solid", summary="A live draft.")
+        with patch.object(resident, "make", adapter):
+            out = self.turn("code", dict(ops=[dict(op="test")], say="[nod]"), workshop=context)
+            self.assertEqual(out["workshop"], {"rev": 77, "ops": [dict(op="test")]})
+            self.assertEqual(calls, [("fields", context), ("parse", context)])
+            self.assertIn("TEST WORKBENCH", self.calls[-1][0][0]["content"])
+            self.assertIn("A live draft.", self.calls[-1][0][1]["content"])
+            self.assertTrue(out["express"])
+            for op in ("nothing", "leave", "refuse"):
+                out = self.turn("code", dict(ops=[dict(op=op)]), workshop=context)
+                self.assertNotIn("workshop", out)
+            with self.assertRaises(ValueError):
+                self.turn("code", dict(ops=[], do="run"), workshop=context)
+            with self.assertRaises(ValueError):
+                self.turn("choose", dict(ops=[]), workshop=context)
+        with patch.object(resident, "make", None):
+            self.turn("code", dict(do="leave"), workshop=context)
+            self.assertIn("operation parser is missing", str(self.calls[-1][0]))
+            self.assertNotIn("ops", self.calls[-1][1]["properties"])
+            self.turn("code", dict(do="leave"), workError="Workshop unavailable. Missing revision.")
+            self.assertIn("Missing revision", str(self.calls[-1][0]))
+            with self.assertRaises(ValueError):
+                self.turn("code", dict(ops=[]))
+
+    @unittest.skipUnless(resident.make, "Team 5 workshop absent")
+    def test_installed_workshop(self):
+        out = self.turn("code", dict(ops=[dict(op="test")], say="[nod]"), workshop=dict(rev=42, kind="solid", summary="Box."))
+        self.assertEqual(out["workshop"], {"rev": 42, "ops": [{"op": "test"}]})
+        self.assertTrue(out["express"])
+
+    def test_internal_memory_has_no_controls(self):
+        for kind, r in (("chapter", dict(past="My memories")), ("memo", dict(keep="")), ("condense", dict(entries=["One"]))):
+            self.assertEqual(self.turn(kind, r, book=["Some text"]), r)
+            self.assertNotIn("mind", self.calls[-1][1]["properties"])
+
+
+if __name__ == "__main__":
+    unittest.main()

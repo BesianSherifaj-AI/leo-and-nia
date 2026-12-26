@@ -7,7 +7,7 @@ import {B,cell,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isS
 import {cutOff} from './power.js'
 import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
-import {formsIn,formAt} from './forms.js'
+import {formsIn} from './forms.js'
 import {senses,feelIt} from './senses.js'
 import {seenText,selfText} from './express.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
@@ -60,7 +60,7 @@ export const indoors={table:[3.45,1.05],bench:[-3,-1.5],'big board':[0,-4.1],pia
 const official={'game table':'game',machine:'fabricator',oven:'kitchen',stove:'kitchen',pc:'computer'}
 export const thingName=(s,t)=>s.things.filter(o=>o.name===t.name).length>1?t.name+' '+t.id:t.name
 const partNames=new Set(['lever','button','door','note','dial','counter','toggle','chip','chest','sign'])
-export function nearParts(s,p,far=16){
+export function nearParts(s,p,far=16,limit=12){
   const out=[]
   for(const [key,c] of Object.entries(s.grid.cells)){
     if(!partNames.has(c[0]))continue
@@ -69,16 +69,64 @@ export function nearParts(s,p,far=16){
   }
   out.sort((a,b)=>a.d-b.d);const count={}
   for(const o of out)o.name=o.kind+' '+(count[o.kind]=(count[o.kind]||0)+1)
-  return out.slice(0,12)
+  return out.slice(0,limit)
 }
 // Really in view: not behind the back, and nothing solid in between.
 export function inView(s,p,q){
-  const d=dist(p,q);if(d<1.3)return true
-  const a=wrap(Math.atan2(q.x-p.x,p.z-q.z)-p.yaw);if(Math.abs(a)>PI*.53)return false
+  if(!q||p.asleep||p.face?.lids>=.98)return false
+  const d=dist(p,q),j=p.joints||{},head=p.face?.head
+  const yaw=p.yaw+((j.torsoYaw||0)+(j.headYaw||0)+(j.eyeYaw||0)+(head?.turn||0))*PI/180
+  const a=wrap(Math.atan2(q.x-p.x,p.z-q.z)-yaw);if(d>.25&&Math.abs(a)>PI*.53)return false
   if((zone(p)==='in')!==(zone(q)==='in')&&Math.abs(q.x)>1.6)return false
-  const y=p.y+1.55,end=(q.y||0)+.7,steps=Math.min(90,Math.ceil(d/.4))
-  for(let i=1;i<steps-2;i++){const f=i/steps,x=p.x+(q.x-p.x)*f,z=p.z+(q.z-p.z)*f,h=y+(end-y)*f;if(solidAt(s,Math.floor(x/B),Math.floor(h/B),Math.floor(z/B))||formAt(s,x,h,z))return false}
+  const y=p.y+1.60-(p.crouch||0),end=q.y??.8,steps=Math.min(200,Math.ceil(d/.2))
+  for(let i=1;i<steps;i++){
+    const f=i/steps,x=p.x+(q.x-p.x)*f,z=p.z+(q.z-p.z)*f,h=y+(end-y)*f
+    if(Math.floor(x/B)===Math.floor(q.x/B)&&Math.floor(h/B)===Math.floor(end/B)&&Math.floor(z/B)===Math.floor(q.z/B))continue
+    if(solidAt(s,x,h,z))return false
+  }
   return true
+}
+
+// Stable world IDs survive sorting, repeated names and a moving observer. Only the
+// chosen entry's facts cross the mind boundary. Never expose another mind's task text.
+export function candidates(s,n){
+  const p=s.people[n],out=[]
+  if(!p||s.minds[n]?.vision===false||p.asleep)return out
+  const add=(id,name,q,extra)=>{
+    if(!q||dist(p,q)>40||!inView(s,p,q))return
+    const d=dist(p,q)
+    out.push({id,label:name,d,facts:[name+' is '+metres(d)+', '+side(p,q),...extra(d)].filter(Boolean)})
+  }
+  for(const [who,b] of Object.entries(s.people)){
+    if(who===n||b.away)continue
+    add('person:'+who,who,{x:b.x,y:b.y+1.6-(b.crouch||0),z:b.z},d=>[
+      b.seated?'Seated':b.ground?'Sitting on the ground':b.ride?'Riding':b.air?'In the air':'',
+      d<10&&[b.held,b.heldLeft].filter(Boolean).map(id=>'Holding '+label(s,id)).join(', '),
+      who==='You'?'':seenText(s,n,who)])
+  }
+  for(const [id,b] of Object.entries(s.items)){
+    if(b.hidden||carrier(s,id))continue
+    const t=kindOf(id)==='thing'&&byId(s,id)
+    if(t?.big)continue
+    add('thing:'+id,t?thingName(s,t):label(s,id),b,()=>[
+      liesOn(b)?'On '+liesOn(b):'',t&&text(t.what,120),t?.on?'Switched on':''])
+  }
+  for(const t of s.things)if(t.big)add('thing:'+t.id,thingName(s,t),t,()=>[text(t.what,120),t.rider&&'Rider: '+t.rider,t.on?'Switched on':''])
+  for(const [name,[x,z]] of Object.entries(indoors))add('thing:place:'+name,name,{x,z},()=>[])
+  for(const [name,q] of Object.entries(landmarks))add('thing:place:'+name,name,q,()=>[q.about])
+  if(s.flag)add('thing:flag','flag',s.flag,()=>['The host’s flag'])
+  for(const b of boardSpots)if(b.id!=='wall')add('thing:board:'+b.id,b.id+' board',b,()=>[])
+  for(const m of s.grid.makes)if(m.name)add('thing:site:'+m.id,m.name,{x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},()=>[m.by&&'Built by '+m.by])
+  for(const o of nearParts(s,p,16,Infinity)){
+    const key=o.at.join(',')
+    add('thing:part:'+key,o.name,o.q,d=>{
+      if(o.kind==='sign')return d<=4?[text(s.grid.notes?.[key],120)||'Blank sign']:['Too far to read']
+      if(o.kind==='chest')return ['Closed contents require examination']
+      if(o.kind==='chip')return [s.grid.code?.[key]?.error?'The chip reports an error':'']
+      return [o.kind==='dial'||o.kind==='counter'?'Reading '+o.n:o.on?'On':'Off']
+    })
+  }
+  return out.sort((a,b)=>a.d-b.d).map(({d,...row})=>row)
 }
 export function doingText(s,n){
   const p=s.people[n],a=s.minds[n]?.doing
@@ -107,7 +155,7 @@ export function surroundings(s,n){
   // What lies in the chest of the Egg, and fruit that was eaten and is growing back.
   for(const t of storeAt(s,'egg').things){names.small.push(t.name);near.push([6,t.name+': in the chest in the Egg'])}
   for(const [id,b] of Object.entries(s.items))if(b.hidden&&b.hidden<1e12&&b.hidden>s.time&&['apple','orange'].includes(id))near.push([6,id+': eaten, there is a new one on the table in '+Math.ceil(b.hidden-s.time)+' seconds'])
-  for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t)}
+  for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t)}
   for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t))
   for(const [label,[x,z]] of Object.entries(indoors)){names.places.push(official[label]||label);if(place!=='out')add(label,{x,z})}
   for(const [label,t] of Object.entries(landmarks)){names.places.push(label);if(place!=='in'||label==='door')add(label,t)}
@@ -121,7 +169,7 @@ export function surroundings(s,n){
   const others=rest.slice(0,14).map(o=>(o==='You'?'Your host (You)':o)+' is '+metres(dist(p,s.people[o]))+', '+side(p,s.people[o])+(o==='You'?'':', '+doingText(s,o))+(s.people[o].held?', holding '+label(s,s.people[o].held):'')+(o==='You'?'':(t=>t?'. '+t:'')(seenText(s,n,o))))
   near.sort((a,b)=>a[0]-b[0]);behind.sort((a,b)=>a[0]-b[0])
   // What the made things are, not only what they are called. Their own come first.
-  const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does.length?', can '+t.does.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t)))+' away'))
+  const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does?.length?', can '+t.does?.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t)))+' away'))
   const labels=parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name);return {near:near.slice(0,18).map(r=>r[1]),behind:behind.slice(0,14).map(r=>r[1]),labels,others,things,...names,parts}
 }
 export const label=(s,id)=>kindOf(id)==='thing'?byId(s,id)?.name||'a gadget':id==='ball'?'basketball':kindOf(id)
@@ -133,8 +181,57 @@ export function whereText(s,n){
   return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockText(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
     (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')
 }
-export function scene(s,n){
-  const p=s.people[n],m=s.minds[n],around=surroundings(s,n)
+function helpState(s,n,id,around){
+  const p=s.people[n],name=String(id).toLowerCase()
+  const obj=Object.entries(s.items).find(([k,b])=>!b.hidden&&('thing:'+k===name||k===name||label(s,k).toLowerCase()===name))
+  if(obj){
+    const [key,b]=obj,who=carrier(s,key),shown=s.minds[n].vision!==false&&inView(s,p,b)
+    if(who===n)return label(s,key)+' is in your '+({held:'right hand',heldLeft:'left hand',pocket:'pocket',belt:'belt'})[slots.find(k=>p[k]===key)]+'.'
+    if(!shown)return 'Current location unconfirmed.'
+    return who?'Held by '+who+'. It must be released or offered first.':p.held&&p.heldLeft?'Both hands are full.':'Visible, at '+metres(dist(p,b))+'.'
+  }
+  const station=name.replace(/^thing:place:/,''),kind={computer:'computer',piano:'music',kitchen:'cook',telescope:'stargaze',hoop:'hoops'}[station]
+  if(kind){
+    const busy=Object.keys(s.minds).some(k=>k!==n&&s.minds[k].doing?.kind===kind)
+    return station+(busy?' is in use.':' is available.')+(station==='computer'&&s.screen?.by===n?' Last screen: '+text(s.screen.text,250):'')
+  }
+  const part=around.parts.find(o=>o.name===name||'thing:part:'+o.at.join(',')===name)
+  if(part&&s.minds[n].vision!==false&&inView(s,p,part.q))return part.name+' is '+(part.on?'on':'off')+'.'
+  const site=s.grid.makes.find(m=>m.by===n&&('thing:site:'+m.id===name||m.name?.toLowerCase()===name))
+  return site?powerText(s,site):''
+}
+export function scene(s,n,attention,helpId){
+  const p=s.people[n],m=s.minds[n]
+  if(attention){
+    // A roster and fixed destinations are known even in the dark. Don't read
+    // the unrestricted HUD or reveal the names of unseen new constructions.
+    const visible=q=>m.vision!==false&&q&&dist(p,q)<=40&&inView(s,p,q)
+    const held=[p.held,p.heldLeft].filter(Boolean),parts=nearParts(s,p,16,Infinity).filter(o=>visible(o.q))
+    const help=helpId&&helpState(s,n,helpId,{parts})
+    const people=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away)
+    const places=new Set([...Object.keys(indoors).map(k=>official[k]||k),...Object.keys(landmarks),'garden board'])
+    if(s.flag)places.add('flag')
+    for(const site of s.grid.makes)if(site.name&&(site.by===n||visible({x:(site.x+site.w/2)*B,z:(site.z+site.d/2)*B})))places.add(site.name)
+    for(const w of s.world.slice(-5))if(w.by===n||visible(lots[w.lot]))places.add(w.name)
+    const things=s.things.filter(t=>held.includes(t.id)||t.by===n||visible(placeOf(s,t)))
+    const rides=[]
+    for(const t of things)if(t.big){
+      if(t.does?.some(d=>d==='drive'||d==='fly'))rides.push(thingName(s,t))
+      else places.add(thingName(s,t))
+    }
+    const names=things.map(t=>thingName(s,t))
+    const small=new Set()
+    for(const [id,b] of Object.entries(s.items))if(!b.hidden&&kindOf(id)!=='cube'&&!carrier(s,id)&&visible(b))
+      small.add(kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id))
+    return {attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n),
+      feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
+      heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
+      people,places:[...places],small:[...small],rides,
+      labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...names,...parts.map(o=>o.name)],
+      food:held.some(id=>byId(s,id)?.food||['apple','orange'].includes(id)),holding:!!held.length,full:held.length===2,
+      riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
+  }
+  const around=surroundings(s,n)
   return {where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n),made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>id&&(byId(s,id)?.food||['apple','orange'].includes(id))),
     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
@@ -166,10 +263,10 @@ export function compile(s,n,step){
   }
   const ref=v=>{const f=find(v);return f.part?{x:f.part.q.x,z:f.part.q.z}:f.thing?f.thing.id:f.id||(named(v)==='game table'?'game':named(v))}
   // Taking something works the same inside and outside. A full right hand uses the left one.
+  const full=()=>({text:step.do+' '+step.what,ops:[],result:'Both hands are occupied. Choose what to put down or store first.',bad:true})
   const take=id=>{
     const who=carrier(s,id)
     if(who===n){const at=slots.find(k=>p[k]===id);return at==='held'||at==='heldLeft'?[]:[{op:'retrieve',target:at}]}
-    if(p.held&&p.heldLeft)pre.push({op:'drop',hand:'right'})
     const hand=p.held&&!p.heldLeft?'left':'right',b=s.items[id],room=zone(b)==='in'&&kindOf(id)!=='thing'
     // From far away they walk around whoever stands in between. The last step to it goes by eye.
     return [...(room?[...(dist(p,b)>1.3?[{op:'go',to:id}]:[]),{op:'approach',target:id}]:[{op:'go',to:id,near:.7}]),{op:'take',target:id,hand}]
@@ -178,7 +275,7 @@ export function compile(s,n,step){
   switch(step.do){
     case 'go':{
       // On a vehicle, going somewhere means driving there, except into the Egg.
-      const t=p.ride&&byId(s,p.ride),to=t&&t.does.some(d=>d==='drive'||d==='fly')&&whereIs(s,n,ref(step.to))
+      const t=p.ride&&byId(s,p.ride),to=t&&t.does?.some(d=>d==='drive'||d==='fly')&&whereIs(s,n,ref(step.to))
       if(to&&zone(to)==='out')return job('drive to '+step.to,[{op:'drive',to:ref(step.to)}])
       up()}return job('go to '+step.to,[{op:'go',to:ref(step.to),run:!!step.run}])
     case 'follow':up();return {...job('follow '+step.who,[{op:'follow',to:named(step.who),seconds:step.seconds||0}]),endless:!step.seconds}
@@ -194,7 +291,8 @@ export function compile(s,n,step){
     case 'look':return job('look at '+step.at,[{op:'face',to:ref(step.at),seconds:1.2}])
     case 'point':return job('point at '+step.at,[{op:'point',to:ref(step.at),seconds:clamp(step.seconds||2,1,20)}])
     case 'take':{up();const f=find(step.what),kept=!f.id&&storeAt(s,'egg').things.find(t=>t.name.toLowerCase()===named(step.what).toLowerCase())
-      if(kept)return job('take the '+step.what+' out of the chest',[...(p.held&&p.heldLeft?[{op:'drop',hand:'right'}]:[]),...(zone(p)==='in'?[]:[{op:'go',to:'chest'}]),{op:'fetch',what:kept.name,count:1}])
+      if(p.held&&p.heldLeft&&p.held!==f.id&&p.heldLeft!==f.id)return full()
+      if(kept)return job('take the '+step.what+' out of the chest',[...(zone(p)==='in'?[]:[{op:'go',to:'chest'}]),{op:'fetch',what:kept.name,count:1}])
       if(!f.id)return {text:'take '+step.what,ops:[],result:'There is no '+step.what+' to take',bad:true};if(f.thing?.big)return {text:'take '+step.what,ops:[],result:'It is too big to carry',bad:true};const ops=take(f.id);return ops.length?job('take the '+step.what,ops):{text:'take the '+step.what,ops:[],result:'Already in the hand'}}
     case 'drop':return job('put it down',[...(p.held?[{op:'drop',hand:'right'}]:[]),...(p.heldLeft?[{op:'drop',hand:'left'}]:[])])
     case 'put on':{
@@ -206,13 +304,14 @@ export function compile(s,n,step){
       up();if(!p.held&&!p.heldLeft)return {text:'give',ops:[],result:'My hands are empty',bad:true}
       return job('give the '+label(s,p.held||p.heldLeft)+' to '+step.who,[...(p.held?[]:[{op:'swap'}]),{op:'go',to:named(step.who),near:.95},{op:'give',target:named(step.who)},{op:'handover',to:named(step.who)}])
     }
-    case 'throw':up();return job('throw at '+step.at,[{op:'toss',to:ref(step.at),power:step.power||50}])
+    case 'throw':up();return job('throw at '+step.at,[{op:'toss',to:ref(step.at),power:step.power??50}])
     case 'kick':up();return job('kick the football to '+step.to,[{op:'kick',to:ref(step.to),power:step.power??50,lift:step.power>70?14:4}])
     case 'use':{
       const f=find(step.what),at=step.at&&step.at!=='nothing'?ref(step.at):''
       if(f.part){up();return job('use '+step.what,[{op:'press',at:f.part.at}])}
       if(!f.thing)return {text:'use '+step.what,ops:[],result:'There is nothing like that here',bad:true}
       const small=!f.thing.big&&at&&![p.held,p.heldLeft].includes(f.id);if(!p.ride)up()
+      if(small&&p.held&&p.heldLeft)return full()
       return job('use '+f.thing.name+(at?' at '+step.at:''),[...(small?take(f.id):[]),{op:'fire',id:f.id,to:at}])
     }
     case 'ride':{const f=find(step.what);if(!f.thing)return {text:'ride',ops:[],result:'There is nothing like that to ride',bad:true};if(p.ride===f.id)return {text:'ride '+step.what,ops:[],result:'Already on it'};up();return job('get on '+f.thing.name,[{op:'ride',id:f.id}])}
@@ -223,10 +322,13 @@ export function compile(s,n,step){
     case 'put in chest':case 'take from chest':up();return job(step.do+': '+(step.count||'all')+' '+step.what,[{op:step.do==='put in chest'?'store':'fetch',what:named(step.what),count:step.count||0}])
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}
     case 'say':return {say:text(step.text,300),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
-    case 'ask':return {ask:text(step.text,200),who:named(step.who)}
+    case 'ask':return {ask:text(step.text,200),who:named(step.who),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
     case 'write':return {write:text(step.text,260)}
     case 'wait':return {wait:clamp(step.seconds||1,.5,60)}
-    case 'start':{const kind=begins[step.activity];return kind?{begin:{kind,idea:text(step.idea,240),with:step.together&&step.together!=='alone'?named(step.together):null}}:{text:'start '+step.activity,ops:[],result:'Unknown activity',bad:true}}
+    case 'start':{
+      const kind=begins[step.activity],peer=step.together||step.with
+      return kind?{begin:{kind,idea:text(step.idea,240),with:peer&&peer!=='alone'?named(peer):null,target:text(step.target,96),posture:step.posture||'keep'}}:{text:'start '+step.activity,ops:[],result:'Unknown activity',bad:true}
+    }
   }
   return {text:text(step.do,20),ops:[],result:'I do not know how to do that',bad:true}
 }
@@ -235,9 +337,14 @@ export const begins={draw:'draw',build:'build','outside build':'site',invent:'in
 // ---------- Jobs: one step after another, each with its measured result ----------
 // Everything that happened in an activity, for its owner to read. The number only grows, the list stays short.
 const note=(a,line)=>{a.log=[...a.log,line].slice(-40);a.lines=(a.lines||0)+1}
-export function settle(a,r){
+export function settle(a,r,s){
   const j=a.job;a.job=null;a.fails=0
   note(a,'- '+j.text+': '+(r?.ok?'':'did not work. ')+text(r?.result||'done',170))
+  if(s&&a.kind==='site'){
+    // The engine can succeed on only part of a batch. Read the actual cells,
+    // never the wording of the error or the resident's description.
+    if(!r?.ok||j.ops.some(op=>op.op==='blocks'&&op.list.some(([x,y,z,kind])=>(cell(s,x,y,z)?.[0]||'')!==(kind||''))))a.incomplete=true
+  }
   a.good=r?.ok?(a.good||0)+1:a.good||0
   if(!r?.ok){a.trouble=(a.trouble||0)+1;if(!j.keep){a.jobs=[];a.fin=false;a.then=null}}
 }
@@ -250,11 +357,11 @@ function work(s,n,a,k){
   const step=a.jobs?.shift()
   if(!step)return null
   const j=step.do?compile(s,n,step):step
-  if(j.show&&!j.say)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
+  if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
   if(j.write)return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}
   if(j.wait)return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}
-  if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,wait:1}
+  if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,show:j.show,wait:1}
   if(j.begin)return {begin:j.begin}
   if(!j.ops.length){a.job=j;settle(a,{ok:!j.bad,result:j.result||'done'});return k.wait(.2)}
   if(j.endless)a.endless=true
@@ -265,11 +372,11 @@ function work(s,n,a,k){
 // ---------- Building outside ----------
 export const SITE=24,SIZES=[40,32,24]
 // Free ground for a new project, close to where the resident is.
-export function siteFor(s,p,sizes=[SITE]){
-  for(const n of sizes){const r=freeGround(s,p,n,n);if(r)return r}
+export function siteFor(s,p,sizes=[SITE],keepTrees=false){
+  for(const n of sizes){const r=freeGround(s,p,n,n,keepTrees);if(r)return r}
   return null
 }
-export function freeGround(s,p,W,D){
+export function freeGround(s,p,W,D,keepTrees=false){
   const from=zone(p)==='out'?p:makers,near=(x,z)=>Math.hypot((x+W/2)*B-from.x,(z+D/2)*B-from.z)
   const spots=[]
   for(let x=-116;x<=116-W;x+=4)for(let z=-116;z<=116-D;z+=4)spots.push([near(x,z),x,z])
@@ -283,7 +390,7 @@ export function freeGround(s,p,W,D){
     let bad=false
     for(let i=0;i<=W&&!bad;i+=3)for(let j=0;j<=D&&!bad;j+=3)bad=!!wall(x+i,z+j)||!!cell(s,x+i,0,z+j)
     if(!bad&&formsIn(s,{x0:x*B,x1:(x+W)*B,y0:-1,y1:40,z0:z*B,z1:(z+D)*B}).length)bad=true
-    if(!bad)return {x,z,w:W,d:D}
+    if(!bad&&(!keepTrees||!clearing(s,{x,z,w:W,d:D}).length))return {x,z,w:W,d:D}
   }
   return null
 }
@@ -359,52 +466,64 @@ export function openPolicies(k){
       if(job)return job
       if(a.then==='cannot')return {fail:a.reason||'It is not possible here'}
       if(a.then||a.fin)return done
-      if(a.turn>=(a.must?30:14))return a.must&&!a.good?{fail:'It did not work after many tries'}:done
       return {need:'act'}
     },
     site(s,n,a){
       const p=s.people[n];a.jobs??=[];a.log??=[]
-      if(p.held&&!a.job)return act([...loose(p),{op:'drop',hand:'right'}])
+      if(p.held&&!a.job)return {fail:'Building needs a free right hand. Decide where to put the held item first.'}
       let m=s.grid.makes.find(q=>q.id===a.make)
       if(!m){
         if(a.make)return {fail:'The building ground is gone'}
         const with_=a.mate&&doing(s,a.mate)
         if(a.guest&&with_?.kind==='site'){if(!with_.make)return wait(.6);a.make=with_.make;return wait(.1)}
         const old=a.join&&s.grid.makes.find(q=>q.id===a.join||q.name===a.join)
-        if(old){a.make=old.id;old.open=true;return wait(.1)}
-        // The host's flag marks where the next building belongs.
-        const spot=siteFor(s,s.flag&&(/\b(?:flag|there|here)\b/i.test(a.idea||'')||a.host)?s.flag:p,a.roomy?SIZES:[SITE])
+        if(old?.open){a.make=old.id;return wait(.1)}
+        if(a.join)return {fail:'That project is no longer open'}
+        const spot=siteFor(s,s.flag&&(a.pick==='flag'||a.host)?s.flag:p,a.roomy?SIZES:[SITE],true)
         if(!spot)return {fail:'There is no free building ground left'}
         const id=(s.grid.makeId=(s.grid.makeId||0)+1);a.make=id
         s.grid.makes.push(m={id,name:'',by:n,at:Math.round(s.time),...spot,open:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null});s.heavy++
       }
       const middle_={x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},edge={x:middle_.x+(p.x>middle_.x?1:-1)*(m.w*B/2+.8),z:clamp(p.z,m.z*B,(m.z+m.d)*B)}
       if(!a.here){a.here=true;return act([...loose(p),{op:'go',to:edge,near:1.2,run:true}])}
-      if(!m.cleared){m.cleared=true;const cut=clearing(s,m);if(cut.length){(s.grid.felled??=[]).push(...cut);s.heavy++}}
       if(a.print){if((s.prints||[]).some(q=>q.id===a.print))return wait(1);a.print=null}
       const job=work(s,n,a,k),fresh=(a.lines||0)-(a.copied||0)
       if(fresh>0){m.log=[...m.log,...a.log.slice(-fresh)].slice(-24);a.copied=a.lines}
       if(job)return job
-      // Finished means that it stands. When something went wrong they look at it once more.
-      const dead=a.then==='finished'&&!m.done?cutOff(s,m):[]
-      if(dead.length&&(a.dark=(a.dark||0)+1)<3&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not finished yet: '+dead.slice(0,4).map(([k,...at])=>k+' ['+at+']').join(', ')+' can never work, no power source is connected.')}
-      if(a.then==='finished'&&!m.done&&(a.lines||0)>(a.mark||0)&&a.log.slice((a.mark||0)-a.lines).some(l=>/did not work|[Oo]ut of reach|not get near|would float|needs a block|standing there/.test(l))&&(a.redo=(a.redo||0)+1)<4&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not everything worked, so it is not finished yet.')}
-      // Whoever wants to stop after placing something sees the result first, once.
-      if(a.then==='finished'&&!m.done&&!a.checked&&(a.lines||0)>(a.mark||0)&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Everything you planned is placed. Now look at it: is it really what was wanted, with every part that was named?')}
-      if(!a.then&&(a.lines||0)>(a.mark||0))a.checked=true
+      // A failed placement or a disconnected circuit is evidence. Only work
+      // ordered by the host must stay open for another decision about a fault.
+      const closing=a.then==='finished'&&!m.done,dead=closing?cutOff(s,m):[]
+      const empty=closing&&!Object.keys(s.grid.cells).some(key=>{
+        const [x,,z]=key.split(',').map(Number)
+        return x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d
+      })&&!shapesText(s,m)
+      if(closing&&(empty||dead.length||a.incomplete)){
+        const reason=empty?'The site is empty.':dead.length?dead.slice(0,4).map(([k,...at])=>k+' ['+at+']').join(', ')+' can never work on the present circuit, no power source is connected.':'Some placements failed, the requested work is not finished yet.'
+        m.log.push('- '+reason)
+        if(!a.must)return {fail:reason}
+        a.then=null;a.incomplete=false
+      }
       a.title=m.name
-      if(a.then||m.done||m.turn>=(a.must?26:18)){
-        if(!m.done&&a.then!=='give up'){m.done=true;m.open=false;m.name||=text(a.name||(a.secret?'':a.idea),40)||'Something new';a.title=m.name;a.told='“'+m.name+'” now stands outside';s.heavy++;record(s,n,'site','finished “'+m.name+'” outside',{ask:a.ask||null});return {act:[],say:'built',...wait(.2)}}
+      if(a.then==='finished'||m.done){
+        if(!m.done){
+          m.done=true;m.open=false;m.name||=text(a.name||(a.secret?'':a.idea),40)||'Something new'
+          a.title=m.name;a.told='“'+m.name+'” now stands outside';s.heavy++
+          record(s,n,'site','finished “'+m.name+'” outside',{ask:a.ask||null})
+        }
         return done
       }
       return {need:'site'}
     },
     invent(s,n,a){
       const p=s.people[n];a.jobs??=[];a.log??=[]
-      if(p.held&&!a.job)return act([...loose(p),...emptyHand(p,a)])
       const job=work(s,n,a,k)
       if(job)return job
-      if(a.good){const t=s.things.find(t=>t.by===n&&t.at>=a.at-1&&t.name===a.title);a.told='It is called “'+a.title+'”'+(t?.big?' and stands here outside':' and lies on the ground here')+', it can '+(t?.does||[]).join(', ');record(s,n,'invent','made “'+a.title+'”',{ask:a.ask||null});return done}
+      if(a.good){
+        const t=s.things.find(t=>t.by===n&&t.at>=a.at-1&&t.name===a.title)
+        a.told='Made “'+a.title+'”. '+(t&&[p.held,p.heldLeft].includes(t.id)?'In your hand. ':'')+(t?.does||[]).join(', ')
+        record(s,n,'invent','made “'+a.title+'”',{ask:a.ask||null});return done
+      }
+      if(p.held)return {fail:'The right hand is occupied. Choose where to put its contents first.'}
       if(a.then==='give up')return {fail:'No working design'}
       if(!a.moved&&(p.seated||p.ride||p.ground)){a.moved=true;return act(loose(p))}
       if(a.trouble>2)return {fail:'It could not be put together here'}
@@ -420,14 +539,13 @@ export function openPolicies(k){
       if(p.held&&!a.job)return act([...loose(p),...emptyHand(p,a)])
       const job=work(s,n,a,k)
       if(job)return job
-      if(a.then||a.turn>=44)return done
+      if(a.then)return done
       if(dist(p,{x:pitch.x,z:pitch.z})>pitch.rx+6)return act([...loose(p),{op:'go',to:'pitch',near:4,run:true}])
       return {need:'play'}
     },
     outside(s,n,a){
-      const spots=Object.keys(landmarks).filter(t=>!['door','terrace','red goal','blue goal'].includes(t))
-      const to=a.pick||spots[Math.floor(s.time*7)%spots.length];a.pick=to
-      return visit(s,n,a,[...loose(s.people[n]),{op:'go',to}],()=>whereText(s,n)+' You went for a walk to the '+to+'. Around you: '+surroundings(s,n).near.slice(0,6).join('; ')+'.')
+      const to=a.pick
+      return visit(s,n,a,[...loose(s.people[n]),{op:'go',to}],()=>whereText(s,n)+' Your destination was '+to+'.')
     }
   }
 }
