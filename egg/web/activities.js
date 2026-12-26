@@ -4,7 +4,7 @@ import {larder,tops,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes
 import {cellPoint,settle,batchSize} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
-import {playingHands} from './fingering.js'
+import {layouts} from './fingering.js'
 import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
@@ -31,7 +31,7 @@ export function activityStep(a){
     step.cells=a.cells;if(a.open)step.open=true
   }
   if(a.op==='perform'){
-    const ok=v=>Array.isArray(v)&&v.length>=3&&v.every(Number.isFinite)&&v[0]>=0&&v[0]<=60&&v[1]>=28&&v[1]<=100&&v[2]>0&&v[2]<=8
+    const ok=v=>Array.isArray(v)&&v.length>=3&&v.every(Number.isFinite)&&v[0]>=0&&v[0]<=60&&Number.isInteger(v[1])&&v[1]>=layouts.piano.min&&v[1]<=layouts.piano.max&&v[2]>0&&v[2]<=8
     if(!Array.isArray(a.notes)||!a.notes.length||a.notes.length>600||!a.notes.every(ok))throw Error('Invalid melody.')
     if(Number.isFinite(a.bpm)&&a.bpm>=20&&a.bpm<=300)step.bpm=a.bpm
     step.notes=a.notes;if(a.quiet)step.quiet=true
@@ -243,15 +243,12 @@ export function activity(s,n,p,a,dt,end,k){
       turn(-PI/2);look(-.36)
       if(!a.started){
         a.started=true;a.length=clamp(a.notes.at(-1)[0]+a.notes.at(-1)[2]+.4,2,32)
-        s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time,length:a.length,bpm:a.bpm}
+        s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time+Math.max(0,.31-a.notes[0][0]),length:a.length,bpm:a.bpm}
         s.heavy++
         if(!a.quiet)record(s,n,'music','is playing “'+s.tune.title+'”')
         a.limit=a.length+3
       }
-      const now=s.time-s.tune.at,hands=playingHands(s,n)
-      if(hands.left)p.left=hands.left
-      if(hands.right)p.hand=hands.right
-      p.crouch=.02+.02*Math.sin(now*3);p.pitch=-.36+.03*Math.sin(now*2.1)
+      const now=s.time-s.tune.at
       if(now<a.length)return
       p.crouch=0;s.tune.over=true
       feel(s,n,{create:10,fun:12});for(const o of Object.keys(s.minds))if(o!==n)feel(s,o,{fun:6})

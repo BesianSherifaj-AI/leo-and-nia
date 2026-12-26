@@ -1,9 +1,9 @@
-import {applyMusicPose} from './fingering.js'
 // Positions and velocities live in the resident's frame (right, up, forward).
 // Keeping the path here lets a turn or a moving seat carry the arm along.
 import {solids,tops,surfaces} from './places.js'
 import {B,cell,index,isSolid} from './grid.js'
 import {mass,width,depth,h as halfHeight} from './item-spec.js'
+import {writingPose} from './motion/nib.js'
 import {grasp} from './motion/grip.js'
 
 const histories=new WeakMap(),rad=Math.PI/180
@@ -55,6 +55,7 @@ const oneHand=new Set(['catch','give','accept','push','stow','retrieve','throw',
 function working(p,side){
   const right=side==='right',a=p.action
   if(right?p.held||p.lower||p.offer:p.heldLeft||p.brace==='left')return true
+  if(p.motor?.[side]?.keyed!=null)return true
   if(p.ride&&!p.goals?.[side]&&!p.gesture?.[side])return true
   if(!a)return false
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
@@ -94,9 +95,9 @@ function resting(p,sign,floor){
   // The wrist hangs below the shoulder with a small carrying angle. Loading
   // a leg drops the shoulder above it, leaving the other arm a little freer.
   const tension=.62-relax
-  const free=v(sign*(.238+.021*tension+.012*drive)+(m.shift||0),
-    .810+.031*tension-.011*weight+.92*swing*swing+.18*swing+.021*drive-(m.drop||0),
-    .054+.036*tension-.012*weight+swing+.026*drive+.17*(m.lean||0))
+  const free=v(sign*(.220+.016*tension+.006*drive)+(m.shift||0),
+    .802+.021*tension-.011*weight+.92*swing*swing+.18*swing+.021*drive-(m.drop||0),
+    .064+.026*tension-.012*weight+swing+.026*drive+.17*(m.lean||0))
   // Rotate the forearm about the elbow, retaining the stride's signed swing.
   if(flex){
     free.y+=.29*(Math.cos(.24)-Math.cos(.24+flex))
@@ -314,11 +315,13 @@ export function solveHands(s,n,dt){
     // A large one-handed object rests on the open palm. The engine attaches
     // its grip point there, so publish how far the centre is above that point.
     const action=p.action,grip=work?grasp(s,id,action,side,p):null
-    // The item centre is the engine's palm landmark. Rotate the wrist
-    // across the marker while its tip approaches the board.
-    if(id&&/^pen\d*$/.test(id)&&side==='right'&&action?.op==='draw')
-      h.writing=smooth(action.t/.19)
-    else if(h.writing)h.writing=p.lower?.writing?1-smooth((s.time-p.lower.at)/.29):0
+    const pen=id&&/^pen\d*$/.test(id)&&side==='right'
+    const writing=pen&&action?.op==='draw'&&(!action.strokes||action.nib)
+    const leaving=pen&&(p.lower?.nib||p.lower?.writing)
+    if(writing||leaving){
+      const u=writing?smooth(action.t/.205):1-smooth((s.time-p.lower.at)/.31)
+      h.nib=writingPose(p,writing?action:p.lower,u)
+    }else if(h.nib)delete h.nib
     const cradle=grip?.pose.up
     let lift=1
     if(cradle&&action&&(action.hand||'right')===side){
@@ -326,10 +329,10 @@ export function solveHands(s,n,dt){
       else if(['place','drop','throw','stow'].includes(action.op))lift=clamp((.55-action.t)/.22,0,1)
     }
     h.gripHeight=cradle&&id?((halfHeight[id]??0)+.005)*lift:0
-    const normal=h.keyNormal?f.turn(h.keyNormal):p.brace?v(-sign):cradle?directions.up:
+    const normal=h.nib?f.turn(h.nib.normal):h.keyNormal?f.turn(h.keyNormal):p.brace?v(-sign):cradle?directions.up:
       arc(f.rotate(direction(g,j,side,sign)),directions.down,support)
     const handle=h.rung??(p.ride&&busy?1:null)
-    const curl=grip?.pose.curl??g?.fingers??fingers.map((d,i)=>{
+    const curl=h.nib?[.57,.46,.52,.47,.56]:grip?.pose.curl??g?.fingers??fingers.map((d,i)=>{
       if(handle!=null)return .18+handle*(i===0?.58:.53)
       const angle=j[side+d[0].toUpperCase()+d.slice(1)]??j[side+'Hand']
       return angle==null?relaxed[i]*(1-.88*support):clamp(angle/90,0,1)
@@ -348,7 +351,7 @@ export function solveHands(s,n,dt){
     // Prepare only a commanded reach. At peak aperture the thumb and index
     // are open. The outer fingers start wrapping a little earlier.
     const preparing=grip&&!id,phase=preparing?grip.reach:t
-    const shape=preparing?smooth(phase/.57):g&&!requested?smooth(t/.84):u
+    const shape=preparing?smooth(phase/.57):g&&!requested?smooth(p.speaking?(t-.17)/.83:t/.84):u
     const close=preparing?smooth((phase-.53)/.47):1
     c.normal=arc(c.fromNormal,normal,preparing?smooth(phase/.78):u);h.normal=f.turn(c.normal)
     const aperture=spread+(1-close)*.23*(1-spread)
@@ -360,7 +363,8 @@ export function solveHands(s,n,dt){
       }
       return h.curl[fingers[i]]=c.fromCurl[i]+(a-c.fromCurl[i])*shape
     })
-    applyMusicPose(s,n,side,h)
+    // Start a chosen cue at the shoulder. The fingers finish at the stroke.
+    h.prepare=g&&!requested?.023*Math.sin(Math.PI*smooth(t/.64)):0
     c.active=busy||!!g||requested||t<1
     if(busy){
       h.follow=0

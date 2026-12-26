@@ -2,6 +2,7 @@
 // The note map is shared with the worker and the hand rig.
 import * as T from './vendor/three.module.min.js'
 import {layouts,placement} from './fingering.js'
+import {musicianSeat} from './motion/props.js'
 
 const pi=Math.PI,up=new T.Vector3(0,1,0)
 const ebony=0x211c1a,ivory=0xeee5d2,brass=0xbb8c47,silver=0xbab6ae,walnut=0x855134,dark=0x56301c,red=0x872729
@@ -146,6 +147,7 @@ function keyboard(root,id,mats,keep){
   return update
 }
 function* upright({box,rod,add}){
+  musicianSeat(box,.69,.70)
   const timber=(...args)=>box(...args,'wood')
   // Case, floating lower panel, soundboard, key bed and fallboard.
   timber(dark,0,.63,-.303,1.416,1.19,.048)
@@ -368,6 +370,7 @@ function accordion({box,rod}){
   }
 }
 function drums({rod,box}){
+  musicianSeat(box,.57,.35)
   const at=m=>layouts.drums.notes[m][0].at
   function tripod(x,y,z){
     rod(silver,[x,.115,z],[x,y,z],.008)

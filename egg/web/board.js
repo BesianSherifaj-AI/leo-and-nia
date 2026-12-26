@@ -25,6 +25,7 @@ export function wipePath(lines){
   return out
 }
 
+import {paperPalm} from './motion/nib.js'
 import {openDesk} from './deskstate.js'
 import {box,pathsFor} from './strokes.js'
 
@@ -54,8 +55,8 @@ export function surface(m){
 }
 export function contact(m,[x,y]){
   const f=surface(m),u=(x-75)*f.w/150,v=(y-50)*f.w/150
-  if(f.desk)return {x:f.x+v,y:f.y+.15,z:f.z-u}
-  return f.flat?{x:f.x+u,y:f.y+.15,z:f.z+v}:{x:f.x+u,y:f.y-v,z:f.z+.15}
+  if(f.desk)return paperPalm({x:f.x+v,y:f.y,z:f.z-u},-Math.PI/2)
+  return f.flat?paperPalm({x:f.x+u,y:f.y,z:f.z+v},0):{x:f.x+u,y:f.y-v,z:f.z+.15}
 }
 const plans=new WeakMap()
 export function travel(m){
@@ -79,7 +80,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
       const there=steer(s,n,p,a,goal,.035,dt)
       if(!there)return there===false?fail('No route to the '+m.place):undefined
     }else if(p.z> -2.1||Math.abs(p.x)>2.75)return fail('Approach the drawing surface first.')
-    a.started=true;a.reserved=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.medium=m.tool;a.pigment=m.fill||m.color
+    a.started=true;a.reserved=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.paperGrip=!!f.flat;a.medium=m.tool;a.pigment=m.fill||m.color
   }
   const {paths,rows}=travel(m),path=paths[a.row],point=path[a.vertex],dest=contact(m,point)
   a.pigment=a.row<rows?m.fill:m.color
@@ -130,7 +131,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
   if(done){
     const origin=p.hand,bend=p.crouch
     end(true,'Drew '+(m.part||'stroke')+' with '+paths.length+' pen paths.')
-    p.lower={origin,bend,at:s.time,nib:a.nib,medium:a.medium,pigment:a.pigment};p.hand=origin
+    p.lower={origin,bend,at:s.time,nib:a.nib,paperGrip:a.paperGrip,medium:a.medium,pigment:a.pigment};p.hand=origin
   }
 }
 

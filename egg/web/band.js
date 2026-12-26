@@ -1,6 +1,7 @@
 // The worker owns the songbook and the clock. Views and audio only read them.
 import {parseABC,reviseABC,summary,phrase,instruments,triad} from './notes.js'
-import {fingering,layouts,playingHands} from './fingering.js'
+import {fingering,layouts} from './fingering.js'
+import {playHands} from './motion/keys.js'
 import {patch} from './instruments.js'
 import {openDesk} from './deskstate.js'
 
@@ -197,9 +198,7 @@ export function stepBand(s){
   for(const n of t.players){
     const p=s.people[n]
     if(!p||p.away||p.asleep||p.action&&p.action.op!=='idle')continue
-    const hands=playingHands(s,n)
-    if(hands.left)p.left=hands.left
-    if(hands.right)p.hand=hands.right
+    if(p.gait?.keysPose?.at!==s.time)playHands(s,n,1/60)
   }
 }
 

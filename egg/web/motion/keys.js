@@ -1,24 +1,17 @@
+// The score owns timing, instrument geometry and fingering. This is the only
+// place that converts a contact into a wrist, knuckles and independent pads.
+import {playingFingers,placement,worldPoint,layouts} from '../fingering.js'
 import {typingKey,keyPosition} from '../deskkeys.js'
 import {ease5} from '../gait.js'
 
 const unit=t=>Math.max(0,Math.min(1,t)),sides=['left','right']
 const flat={x:0,y:-1,z:0},digits=['thumb','index','middle','ring','pinky']
-const point=q=>Number.isFinite(q?.x)&&Number.isFinite(q.y)&&Number.isFinite(q.z)
 const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t})
+const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const letters=[' ','45rtfgvb67yuhjnm','3edc8ik,','2wsx9ol.','1qaz0p;/']
-const map=[0,.5,1,1.5,2,3,3.5,4,4.5,5,5.5,6]
-// Old keyboard in decor.js. Black and white keys have different depths.
-export function pianoKey(midi,down=true){
-  if(!Number.isInteger(midi)||midi<36||midi>83)return null
-  const i=7*Math.floor((midi-36)/12)+map[midi%12],black=i%1!==0
-  return {x:-5.45+(black?.15:.21),y:(black?.96:.94)-(down?.016:0),z:1.64-(i+.5)*1.48/28}
-}
 function keyboard(s,n,a,t){
-  if(s.desk?.doc?.typing&&(!s.desk.by||s.desk.by===n)){
-    const key=typingKey(s)
-    if(key)return key
-    return null
-  }
+  if(s.desk?.doc?.typing&&(!s.desk.by||s.desk.by===n))return typingKey(s)
+  if(s.monitor?.key&&s.desk?.by===n)return typingKey(s)
   const text=a.script||a.text
   if(!text)return null
   const rate=Math.min(9,text.length/Math.max(.2,(a.seconds||2)-.38))
@@ -29,104 +22,205 @@ function keyboard(s,n,a,t){
   return key
 }
 function fingerFor(key){
-  if(key==='Space')return 'thumb'
+  if(key==='Space')return 1
   const i=letters.findIndex(row=>row.includes(key.toLowerCase()))
-  return i<0?'pinky':digits[i]
+  return i<0?5:i+1
 }
-const tipOffsets={thumb:[.054,.046,.037],index:[.026,.090,.044],middle:[0,.100,.048],ring:[-.019,.082,.043],pinky:[-.037,.062,.034]}
-// A hand tracks the next note before its attack. Retain a sounding note
-// over a merely anticipated one, and never invent a pitch or a keystroke.
-function music(a,now){
-  const pair={left:[],right:[]},source=a.playing?.notes||a.notes||[]
-  for(const e of source){
-    const legacy=Array.isArray(e),t=legacy?e[0]:e.at,d=legacy?e[2]:e.duration
-    if(!Number.isFinite(t)||!Number.isFinite(d)||now<t-.32||now>t+d+.075)continue
-    const pos=legacy?pianoKey(e[1],now>=t&&now<t+d):e.position
-    if(!point(pos))continue
-    const side=legacy?(e[1]<60?'left':'right'):e.hand
-    if(!sides.includes(side))continue
-    const layer=pair[side],attack=ease5(unit((now-t+.095)/.095)),release=ease5(unit((t+d+.075-now)/.075))
-    const press=attack*release
-    const lane=legacy?Math.round((e[1]-(side==='left'?53:67))*(side==='left'?-1:1)*.52)+2:1
-    let finger=digits.includes(e.finger)?e.finger:digits[Math.max(1,Math.min(4,lane))]
-    if(layer.some(o=>o.finger===finger&&o.press>0&&Math.abs(o.at-t)<.045))finger=digits.find(k=>!layer.some(o=>o.finger===k))||finger
-    layer.push({pos,press,finger,at:t,end:t+d,normal:e.normal,grip:e.grip})
+const forward=p=>({x:Math.sin(p.yaw),y:0,z:-Math.cos(p.yaw)})
+const across=(a,f,r,y,d)=>({x:a.x-f.z*r+f.x*d,y:a.y+y,z:a.z+f.x*r+f.z*d})
+const offsets=[.052,.024,0,-.022,-.041]
+const reach=[.053,.089,.108,.086,.066]
+function keysGoal(rows,sign,f,scale,desk){
+  // Plan one palm for the chord. A held key owns its finger until release.
+  const active=rows.filter(q=>q.down>0),layer=active.length?active:rows.filter(q=>q.t===rows[0].t)
+  const out={x:0,y:0,z:0}
+  let total=0
+  for(const q of layer){
+    const i=q.finger-1,w=.1+q.down
+    const d=layer.length>1?.064:reach[i]
+    const rise=desk?.043:layer.length>1?.036:i===2?.056:.045
+    const level=desk?0:.045*(1-q.down)
+    const at=across(q.point,f,sign*offsets[i]*scale,rise*scale-level+.008*(1-q.down),-d*scale)
+    for(const k of ['x','y','z'])out[k]+=w*at[k]
+    total+=w
   }
-  for(const side of sides){
-    const layer=pair[side]
-    layer.sort((a,b)=>a.at-b.at)
-    // Release a distant key early enough to cross to the next attack.
-    for(let i=0;i<layer.length-1;i++){
-      const cur=layer[i],next=layer[i+1]
-      if(next.at-cur.at<.045)continue
-      const gap=Math.hypot(cur.pos.x-next.pos.x,cur.pos.y-next.pos.y,cur.pos.z-next.pos.z)
-      const leave=next.at-Math.min(.26,.047+gap/1.95)
-      cur.press*=ease5(unit((leave+.04-now)/.065))
-      if(now>=leave)cur.done=true
+  for(const k of ['x','y','z'])out[k]/=total
+  return out
+}
+function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
+  const p=s.people[n],m=p.motor[side],right=side==='right',sign=right?1:-1,slot=right?'hand':'left'
+  if(!m||p[right?'held':'heldLeft']||p.brace)return
+  const look=s.cast?.[n]?.look,small=look?.body?look.body==='woman':n==='Nia'
+  const scale=(look?.size||1)*(small?.887:1),at=desk?null:placement(s,kind,n)
+  const keys=kind==='piano'||kind==='synth'
+  const f=keys?{x:-Math.sin(at[3]),y:0,z:-Math.cos(at[3])}:forward(p)
+  const q=rows.find(r=>r.down>0)||rows[0]
+  const stick=kind==='marimba'||kind==='drums',strings=kind==='bass'||kind==='guitar'
+  p[slot]??=across({x:p.x,y:p.y||0,z:p.z},f,sign*.21,.85,.04)
+  const start=state[side]??={origin:{...p[slot]},last:{...p[slot]}}
+  let goal=start.last,normal=flat,axis=f
+  if(desk||keys){
+    if(q)goal=keysGoal(rows,sign,f,scale,desk)
+    else if(desk)goal=across(keyPosition(right?'k':'d'),f,0,.055,-.084*scale)
+    else if(!start.hover||s.time>=start.until)goal=worldPoint([sign*.128,kind==='piano'?.836:.92,kind==='piano'?.34:.20],at)
+    else goal=start.hover
+    // The fingers point along the forearm, slightly inwards at the home row.
+    const lateral=(goal.x-p.x)*(-f.z)+(goal.z-p.z)*f.x
+    const angle=Math.max(-.48,Math.min(.48,(lateral-sign*.171)*2.55))
+    const c=Math.cos(angle),sn=Math.sin(angle)
+    if(desk||!q||rows.length===1&&q.finger===3)
+      axis={x:f.x*c-f.z*sn,y:0,z:f.z*c+f.x*sn}
+    else if(rows.length>1){
+      const turn=angle*.42
+      axis={x:f.x*Math.cos(turn)-f.z*Math.sin(turn),y:0,z:f.z*Math.cos(turn)+f.x*Math.sin(turn)}
     }
-    layer.sort((a,b)=>Number(!!a.done)-Number(!!b.done)||b.press-a.press||a.at-b.at)
+    if(desk&&p.seated==='computer'&&!mouse)normal={x:f.x*.116,y:-1,z:f.z*.116}
+    if(mouse&&right){
+      // Crown and switches of the exported mouse in the computer frame.
+      goal={x:-5.666,y:.829,z:-1.392}
+      axis={x:-.99,y:0,z:-.13}
+    }
+  }else if(strings||kind==='accordion'){
+    const local=kind==='accordion'?(right?[.211,.71,.15]:[-.21,.76,.11]):right?[.05,0,.065]:[-.30,0,.065]
+    const a=q?.point||worldPoint(local,at)
+    normal={x:-f.x,y:0,z:-f.z}
+    if(kind==='accordion'){
+      // Reach in from the outside edges so the forearms clear the bellows.
+      axis=across({x:0,y:0,z:0},f,sign*-.95,-.31,0)
+      goal=across(a,f,sign*.062,.013,.031)
+    }else{
+      // Come around the lower edge of the neck with the forearm, keeping
+      // the wrist on the player's side of the frets. Pick across the strings.
+      const zero={x:0,y:0,z:0}
+      normal=across(zero,f,right?-.19:-.51,right?-.19:.50,right?-.96:-.68)
+      axis=across(zero,f,right?-.80:-.67,right?-.54:.26,right?.26:.70)
+      const lift=q?1-q.down:0
+      goal=across(a,f,right?.041:.057,(right?.041:-.045)-.037*lift,(right?.041:-.04)+.008*lift)
+    }
+  }else if(stick){
+    const tip=q?.point||worldPoint([sign*.17,kind==='drums'?.82:1.02,.14],at)
+    const h=.07+.047*(1-(q?.down||0)),length=kind==='drums'?.28:.29
+    normal=across({x:0,y:0,z:0},f,-.69*sign,-.72,0)
+    axis=across({x:0,y:0,z:0},f,-.14*sign,.134,.98)
+    goal=across(tip,f,0,h,-Math.sqrt(length*length-h*h))
+    m.stick={...tip,instrument:kind}
+  }else if(q){
+    goal=q.point;normal={x:sign*f.z,y:0,z:-sign*f.x};axis={x:0,y:1,z:0}
   }
-  return pair
-}
-function palmAt(p,sign,k){
-  if(k.grip)return k.pos
-  const [across,front,up]=tipOffsets[k.finger],c=Math.cos(p.yaw),s=Math.sin(p.yaw)
-  return {x:k.pos.x+sign*across*c-front*s,y:k.pos.y+up+.009*(1-k.press),z:k.pos.z+sign*across*s+front*c}
-}
-function strokes(p,a,side,k,origin,dt,entry){
-  const sign=side==='right'?1:-1,slot=sign===1?'hand':'left',motor=p.motor[side]
-  if(!motor||p[sign===1?'held':'heldLeft']||p.brace)return
-  const layer=k[side],active=layer[0],keys=a.keysPose??={}
-  const desk=a.op==='type'
-  const custom=a.playing?.instrument&&a.playing.instrument!=='piano'
-  const home=custom?(keys[side]?.last||origin):desk?{x:-5.61,y:.85,z:-1.15-sign*.068}:{x:-5.144,y:1.006,z:.9-sign*.152}
-  const state=keys[side]??={from:{...origin},last:home}
-  const goal=active?palmAt(p,sign,active):home
-  const dist=Math.hypot(goal.x-state.last.x,goal.y-state.last.y,goal.z-state.last.z)
-  state.last=mix(state.last,goal,Math.min(1,dt*(active?2.15:.51)/Math.max(.00001,dist)))
-  p[slot]=mix(state.from,state.last,entry)
-  p[slot].y+=.078*Math.sin(Math.PI*entry)
-  const kind=a.playing?.instrument
-  const stick=active?.grip||kind==='mallets'||kind==='drums'||kind==='accordion'
-  motor.keyed=entry
-  motor.axis={x:Math.sin(p.yaw),y:0,z:-Math.cos(p.yaw)}
-  motor.keyNormal=point(active?.normal)?active.normal:flat
-  motor.fingers=stick?{thumb:.79,index:.63,middle:.76,ring:.77,pinky:.8}:
-    {thumb:.30,index:.19,middle:.23,ring:.27,pinky:.31}
-  motor.pads={}
-  if(stick)return
-  for(const note of layer){
-    if(note.done||note.press<=0||motor.pads[note.finger])continue
-    motor.fingers[note.finger]+=.15*note.press
-    motor.pads[note.finger]={x:note.pos.x,y:note.pos.y,z:note.pos.z,weight:entry*note.press}
+  if(q&&keys){start.until=s.time+.055;start.hover={...goal,y:goal.y+.009}}
+  const speed=stick?5.8:strings?3.4:2.6
+  const distance=gap(goal,start.last)
+  start.last=entry<1?goal:mix(start.last,goal,Math.min(1,dt*speed/Math.max(.00001,distance)))
+  p[slot]=mix(start.origin,start.last,entry)
+  p[slot].y+=.046*Math.sin(Math.PI*entry)
+  if(stick){
+    // During a transfer the tip must travel with the hand. Do not telescope
+    // a stick to reach a new bar before the forearm has caught up.
+    for(const k of ['x','y','z'])m.stick[k]+=p[slot][k]-goal[k]
   }
+  m.keyed=entry;m.axis=axis;m.keyNormal=normal;m.pads={}
+  if(keys&&q)m.musicAim=axis
+  m.fingers=stick?{thumb:.76,index:.58,middle:.72,ring:.78,pinky:.80}:
+    {thumb:.21,index:.27,middle:.29,ring:.33,pinky:.37}
+  if(stick||kind==='clap')return
+  if(mouse&&right){
+    const weight=unit(1-gap(p[slot],goal)/.035)
+    m.pads.index={x:-5.731,y:.799,z:-1.38,weight}
+    m.pads.middle={x:-5.73,y:.799,z:-1.399,weight}
+    return
+  }
+  for(const r of rows){
+    const digit=digits[r.finger-1]
+    if(!digit||r.down<=0||m.pads[digit])continue
+    const point=r.point
+    m.pads[digit]={x:point.x,y:point.y,z:point.z,weight:r.down*entry}
+  }
+  if(desk&&!m.pads.thumb){
+    const space=keyPosition(' ')
+    space.z-=sign*.018;space.y+=.009
+    m.hover={thumb:{x:space.x,y:space.y,z:space.z,weight:.86*entry*unit((.119-gap(space,p[slot]))/.038)}}
+  }
+}
+function clear(h){
+  if(h?.keyed==null)return
+  delete h.pads;delete h.hover;delete h.keyed;delete h.axis;delete h.keyNormal
+  delete h.fingers;delete h.stick;delete h.musicAim
 }
 export function playHands(s,n,dt){
-  const p=s.people[n],a=p.action,m=p.motor
-  for(const side of sides){
-    const h=m[side]
-    if(h?.keyed!=null){
-      delete h.pads;delete h.keyed;delete h.axis;delete h.keyNormal;delete h.fingers
+  const p=s.people[n],tune=s.tune
+  let a=p.action
+  const m=p.motor??={left:{},right:{}}
+  const g=p.gait??={x:p.x,y:p.y,z:p.z,yaw:p.yaw,next:'left'}
+  clear(m.left);clear(m.right)
+  // Live app input can arrive while seated between type actions. Only the
+  // operator of this desk follows it. A still pointer is not a fresh action.
+  if(p.seated==='computer'&&s.desk?.by===n&&(!a||a.op==='idle')&&!p.away&&!p.asleep){
+    const cursor=s.monitor?.mouse,k=s.monitor?.key
+    const input=g.input??={on:0,t:0,until:0}
+    const moved=cursor&&(cursor.down||input.cursor&&(cursor.x!==input.cursor.x||cursor.y!==input.cursor.y))
+    if(cursor)input.cursor={x:cursor.x,y:cursor.y}
+    if(moved||k&&k.until>s.time){
+      if(input.until<=s.time)input.on=s.time
+      input.until=s.time+.52
+      if(moved)input.pointer=s.time+.48
+    }
+    input.t=s.time
+    if(s.time<input.until)a=input
+  }else if(g.input)delete g.input
+  const desk=(a?.op==='type'&&a.on!=null)||(!!a&&a===g.input)
+  const live=tune&&!tune.over&&!tune.studio&&(tune.by===n||tune.players?.includes(n))
+    &&(!a||a.op==='idle'||a.op==='perform')&&!p.away&&!p.asleep
+  if(!desk&&!live){
+    delete g.keysPose;delete m.instrument;delete m.pedal
+    return
+  }
+  const id=desk?'desk':tune.id??tune.at
+  if(g.keysPose?.id!==id||desk&&a.t===a.on)g.keysPose={id,since:s.time}
+  const state=g.keysPose
+  state.at=s.time
+  const t=desk?a.t-a.on:s.time-tune.at
+  const notes=desk?[]:playingFingers(s,n)
+  if(!desk&&!notes.length&&tune.notes?.length){
+    // Start crossing the neck or keyboard before a distant first contact.
+    // Sampling the same score ahead preserves its voice and finger choices.
+    const ahead=playingFingers({tune,time:s.time+.105,people:s.people,instruments:s.instruments},n)
+    for(const q of ahead)if(q.t>t+.115&&q.down===0)notes.push(q)
+  }
+  if(!desk&&!state.kind){
+    const first=tune.notes?.find(e=>!e[6]?.studio&&!e[6]?.count&&(e[6]?.by||tune.by)===n)
+    if(first){
+      state.kind=first[4]||'piano'
+      state.attack=Math.max(dt,Math.min(.28,first[0]-t+dt))
     }
   }
-  const desk=a?.op==='type'&&a.on!=null
-  if(!desk&&!(a?.op==='perform'&&(a.started||a.playing)))return
-  // The score's own fingering places the hands until both share one controller.
-  if(!desk&&!a.playing&&(s.tune?.players?.includes(n)||s.tune?.by===n)&&!s.tune.over)return
-  const t=desk?a.t-a.on:a.playing?.time??a.t
-  const entry=ease5(unit((desk?t:a.t)/.32))
-  const keys=desk?{left:[],right:[]}:music(a,t)
+  const kind=desk?'desk':notes[0]?.instrument||state.kind
+  if(!desk&&(!layouts[kind]||kind==='voice')){delete m.instrument;delete m.pedal;return}
+  state.kind=kind;m.instrument=kind
+  const entry=ease5(unit((s.time-state.since+dt)/(desk?.31:state.attack||.28)))
+  let mouse=false
   if(desk){
     const k=keyboard(s,n,a,t)
-    if(k)keys[k.hand].push({pos:k,press:unit(k.depth/.0035),finger:fingerFor(k.key)})
-    // Look down to locate a newly reached key group and return to the display.
-    const across=k&&a.lastKey?Math.abs(a.lastKey.z-k.z):0
-    if(k&&(!a.lastKey||across>.145))a.checkKeys=t
+    const cursor=s.monitor?.mouse
+    if(cursor&&s.desk?.by===n){
+      if(a.pointer>s.time)state.mouseUntil=a.pointer-a.on
+      if(cursor.down||state.cursor&&(cursor.x!==state.cursor.x||cursor.y!==state.cursor.y))state.mouseUntil=t+.48
+      state.cursor={x:cursor.x,y:cursor.y}
+      mouse=!k&&t<state.mouseUntil
+    }
+    if(k)notes.push({point:k,down:unit(k.depth/.0035),finger:fingerFor(k.key),hand:k.hand})
+    if(k&&(!a.lastKey||Math.abs(a.lastKey.z-k.z)>.145))a.checkKeys=t
     if(k)a.lastKey=k
     const down=a.checkKeys!=null?unit(1-(t-a.checkKeys)/.47):0
     a.neck??=p.pitch
-    a.neck+=Math.max(-dt*2,Math.min(dt*2,-.26-.48*down-a.neck))
+    a.neck+=Math.max(-dt*2,Math.min(dt*2,-.23-.46*down-a.neck))
     if(!p.face?.gaze)p.pitch=a.neck
   }
-  for(const side of sides)strokes(p,a,side,keys,side==='left'?p.left:p.hand,dt,entry)
+  if(kind==='piano'){
+    state.pedals??=tune.notes.filter(e=>e[6]?.pedal&&!e[6].studio&&!e[6].count&&(e[4]||'piano')==='piano')
+      .map(e=>[e[0]+e[2],e[0]+e[2]+e[6].pedal])
+    const pedal=state.pedals.some(([start,end])=>t>=start&&t<end)
+    m.pedal=worldPoint([.076,.078-(pedal?.009:0),.113],placement(s,kind,n))
+  }else if(kind==='drums')m.pedal=notes.find(q=>q.hand==='foot')?.point||null
+  else delete m.pedal
+  for(const side of sides)perform(s,n,side,state,notes.filter(q=>q.hand===side),dt,entry,kind,desk,mouse)
 }

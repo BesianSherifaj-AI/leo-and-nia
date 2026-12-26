@@ -1,3 +1,4 @@
+import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands} from './motion/keys.js'
 import {travel,ease5} from './gait.js'
 import {stepFeet} from './stride.js'
@@ -1517,6 +1518,7 @@ export function tick(s,seconds,stage){
     const events=[]
     for(const [n,p] of Object.entries(s.people)){
       const m=p.motor??={}
+      releaseTracking(p)
       m.landing=0
       const wild=!s.practiceRoom&&(p.z>6.9||p.y>2||!inside(p))
       if(p.ride)p.air=false
@@ -1548,8 +1550,9 @@ export function tick(s,seconds,stage){
       }
       if(!p.lower&&p.fall?.phase!=='falling')act(s,n,p,dt)
       moves.resolveGoals(p)
-      stepFeet(s,n,dt,balance(s,n,dt))
+      stanceInConversation(s,n,p,dt)
       playHands(s,n,dt)
+      stepFeet(s,n,dt,balance(s,n,dt))
       if(p.action?.state?.hands)moves.resolveGoals(p)
       solveHands(s,n,dt)
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})

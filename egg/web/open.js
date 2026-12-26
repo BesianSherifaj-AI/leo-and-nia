@@ -117,7 +117,10 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
     }
   }
   while(a.way.length>1&&dist(p,a.way[0])<.22)a.way.shift()
-  const next=a.way.length===1&&last?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
+  // The planned meeting point can be on this side of a table. Replacing it
+  // with the other person's centre sends the last step back into the table.
+  const meeting=goal.who&&!a.way[0].who&&dist(a.way[0],goal)<=near
+  const next=a.way.length===1&&last&&!meeting?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   p.yaw=wrap(p.yaw+clamp(dy,-dt*6,dt*6));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
