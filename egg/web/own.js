@@ -18,7 +18,7 @@ export function workImage(view){
   return crop.toDataURL('image/jpeg',.92)
 }
 
-export const limits={draw:16,build:14,music:7,dance:4,hoops:10,garden:5,talk:16,task:14,football:44,invent:3,computer:14,stargaze:7,cook:2}
+export const limits={draw:16,build:14,music:7,dance:4,hoops:10,garden:5,talk:16,task:20,football:44,invent:3,computer:24,stargaze:7,cook:2}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 // They draw on the middle of the board, 1.86 by 1.24 m, where an arm reaches everywhere.
 const wide=1.86,tall=1.24,left=.5-wide/8,top=.3

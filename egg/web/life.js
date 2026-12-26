@@ -163,6 +163,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const r=resolve(s,n,valid)
     if(r.cues.length)playCues(s,n,r.cues,voice)
     odd.push(...r.missed.map(t=>'find “'+t+'”'))
+    for(const side of r.busy){
+      const held=itemName(s,side==='right'?s.people[n].held:s.people[n].heldLeft)
+      live(s,n,'Your '+side+' hand is fine, it holds the '+held+'. Gestures with that hand are left out until you put the '+held+' down.')
+    }
     if(odd.length)live(s,n,'Your body could not '+odd.join(', ')+'.'+(r.missed.length?' Brackets move only your own body. Things are moved with own steps.':''))
   }
   function cancelVoice(n){
@@ -537,7 +541,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(!thread&&(s.time<(rest[n]||0)||!s.settings.auto||!s.minds[n].initiative))return
     if(demo())return start(n,autopilot(n))
     const m=s.minds[n],can=possible(s,n).filter(k=>named[k]),old=m.tasks.filter(q=>ripe(q)&&!q.from).slice(-3),open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
-    const options=[...can.map(k=>named[k]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
+    // Full hands stop some work. Putting the thing down is a choice like any other.
+    const p=s.people[n],full=[p.held,p.heldLeft].filter(Boolean),putDown=full.length?'put down '+full.map(id=>itemName(s,id)).join(' and '):''
+    const options=[...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
     const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')'),list=wishes(n)
     const data={options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)}
     offer(n,'choose',data,r=>{
@@ -552,6 +558,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       const row=old.find(q=>'go on with: '+q.text===r.do),make=open_.find(q=>'go on building “'+(q.name||q.idea)+'”'===r.do)
       inner(n,r)
       if(!accepted&&row&&m.tasks.includes(row)&&ripe(row))return perform(n,row)
+      if(!accepted&&putDown&&r.do===putDown)return start(n,goalFor('task',putDown,{data:{jobs:[{do:'drop'}],fin:true}}))
       if(!accepted&&make&&options.includes(r.do))return start(n,goalFor('site',make.name||make.idea,{data:{join:make.id}}))
       if(!kind||!possible(s,n).includes(kind)){rest[n]=s.time+45;return}
       const args=selection(n,kind,r),idea=accepted?wish.idea:r.idea||''

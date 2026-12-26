@@ -136,12 +136,18 @@ export function release(s,who){
     grips.get(s).delete(key)
   }
 }
+// A new machine does nothing until somebody moves a control. That is no fault of its wires.
+export function untouched(t){
+  const c=(t.parts||[]).filter(p=>['joystick','button','slider','lever'].includes(p.kind))
+  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(c[0].kind==='joystick'?'{x:0,y:1}':1):''
+}
 export function availableControls(s,who){
   const out=[]
   for(const t of s.things||[])if(done(t))for(const p of t.parts){
     if(!['joystick','button','slider','lever'].includes(p.kind))continue
     try{reachable(s,who,t.id,p.id)}catch{continue}
-    out.push({thing:t.id,name:t.name,part:p.id,kind:p.kind})
+    const at=s.work?.devices?.[t.id]?.controls?.[p.id]
+    out.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(p.kind==='joystick'?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{})})
   }
   return out
 }

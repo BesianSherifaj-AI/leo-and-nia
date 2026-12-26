@@ -175,6 +175,12 @@ export function surroundings(s,n){
   const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does?.length?', can '+t.does.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t))))+(t.does?.includes('drive')?' (legacy drive)':''))
   const labels=parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name);return {near:near.slice(0,18).map(r=>r[1]),behind:behind.slice(0,14).map(r=>r[1]),labels,others,things,...names,parts}
 }
+// Why a lamp is dark, measured: no power, no signal wire, or a signal that is still 0.
+export function darkness(t,id,pin){
+  if(!pin?.powered)return 'no power'
+  const wire=(t.links||[]).find(l=>l.a===id+'.in'||l.b===id+'.in')
+  return wire?'it has power, '+(wire.a===id+'.in'?wire.b:wire.a)+' gives 0':'it has power but no wire to '+id+'.in'
+}
 export const label=(s,id)=>kindOf(id)==='thing'?byId(s,id)?.name||'a gadget':id==='ball'?'basketball':kindOf(id)
 export function whereText(s,n){
   const p=s.people[n],place=zone(p),t=s.sky.hour,hold=['held','heldLeft'].filter(k=>p[k]).map(k=>'the '+label(s,p[k])+' in your '+(k==='held'?'right':'left')+' hand'),away=['belt','pocket'].filter(k=>p[k]).map(k=>label(s,p[k])+' in your '+k)
@@ -225,16 +231,23 @@ export function scene(s,n,attention,helpId){
     const controls=availableControls(s,n)
     const machines=things.filter(t=>t.v===2&&t.done===t.parts.length).slice(-5).map(t=>{
       const known=t.id+' '+thingName(s,t)
-      if(!held.includes(t.id)&&!visible(placeOf(s,t)))return known+' (out of sight)'
+      if(!held.includes(t.id)&&!visible(placeOf(s,t))){
+        // They know where their own machine is and what they could move there, not how it stands now.
+        if(t.by===n&&!s.items?.[t.id]?.hidden&&!carrier(s,t.id))for(const p of t.parts)
+          if(['button','joystick','lever','slider'].includes(p.kind)&&!controls.some(c=>c.thing===t.id&&c.part===p.id))
+            controls.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,approach:true})
+        return known+' (out of sight, you can still walk there)'
+      }
       const g=gear(s,t.id),readings=[]
       for(const p of t.parts){
         const pin=g.signals?.[p.id]
-        if(p.kind==='lamp')readings.push(p.id+' brightness '+(pin?.lit??0).toFixed(2))
+        if(p.kind==='lamp')readings.push(p.id+(pin?.lit>.005?' lit, brightness '+pin.lit.toFixed(2):' dark, '+darkness(t,p.id,pin)))
         if(p.kind==='chip')readings.push(p.id+(s.work?.devices?.[t.id]?.firmware?.[p.id]?' programmed':' needs a program'))
         if(['button','joystick','lever','slider'].includes(p.kind)){
-          readings.push(p.id+' '+p.kind)
+          const at=s.work?.devices?.[t.id]?.controls?.[p.id]
+          readings.push(p.id+' '+p.kind+(at==null?' never moved yet, at 0':' at '+(typeof at==='object'?at.x+','+at.y:Number(at))))
           if(!s.items?.[t.id]?.hidden&&!carrier(s,t.id)&&!controls.some(c=>c.thing===t.id&&c.part===p.id))
-            controls.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,approach:true})
+            controls.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(p.kind==='joystick'?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{}),approach:true})
         }
       }
       return [known,held.includes(t.id)?'held':metres(dist(p,placeOf(s,t))),g.physics==='running'?(g.v||0).toFixed(2)+' m/s':'',
@@ -506,7 +519,7 @@ export function openPolicies(k){
     },
     site(s,n,a){
       const p=s.people[n];a.jobs??=[];a.log??=[]
-      if(p.held&&!a.job)return {fail:'Building needs a free right hand. Decide where to put the held item first.'}
+      if(p.held&&!a.job)return {fail:'Building needs a free right hand, and it holds the '+label(s,p.held)+'. Put it down first, then start again.'}
       let m=s.grid.makes.find(q=>q.id===a.make)
       if(!m){
         if(a.make)return {fail:'The building ground is gone'}
@@ -559,7 +572,7 @@ export function openPolicies(k){
         a.told='Made “'+a.title+'”. '+(t&&[p.held,p.heldLeft].includes(t.id)?'In your hand. ':'')+(t?.does||[]).join(', ')
         record(s,n,'invent','made “'+a.title+'”',{ask:a.ask||null});return done
       }
-      if(p.held)return {fail:'The right hand is occupied. Choose where to put its contents first.'}
+      if(p.held)return {fail:'The right hand is occupied: '+label(s,p.held)+'. Put it down first, then start again.'}
       if(a.then==='give up')return {fail:'No working design'}
       if(!a.moved&&(p.seated||p.ride||p.ground)){a.moved=true;return act(loose(p))}
       if(a.trouble>2)return {fail:'It could not be put together here'}

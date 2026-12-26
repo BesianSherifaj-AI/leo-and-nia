@@ -188,6 +188,12 @@ class FaceBrackets(unittest.TestCase):
         self.assertEqual(len(line.express), 32)
         self.assertIn("movements after cue 32", line.unknown)
 
+    def test_focus_and_a_name_is_a_look(self):
+        for text, at in (("focus computer", "computer"), ("focus on Nia", "nia")):
+            self.assertEqual(self.cues(text)[0]["look"], [{"at": at}])
+        for text, amount in (("focus .5m", .5), ("focus auto", -1), ("release focus", -1)):
+            self.assertEqual(self.cues(text)[0]["moves"], [{"part": "focus", "amount": amount}])
+
 
 if __name__ == "__main__":
     unittest.main()

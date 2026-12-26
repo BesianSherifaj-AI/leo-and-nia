@@ -160,8 +160,9 @@ def scene(c):
     if c.get("machines"):
         out.append("Machines: " + _rows(c, "machines", 5, 260))
     if c.get("controls"):
-        out.append("Machine inputs require do control with separate thing and part IDs and value. Joystick {x,y}, slider and lever −1..1. Button 1 pressed, 0 released. It walks over and reaches if needed: "
-                   + ", ".join(p["thing"] + "." + p["part"] + " " + p["kind"] + " (thing=" + p["thing"] + ", part=" + p["part"] + ")" for p in c["controls"]))
+        out.append("Machine inputs are moved with the step control, like " + _control_form(c["controls"][0]) + ". Joystick {x,y}, slider and lever −1..1. Button 1 pressed, 0 released. "
+                   "A machine does nothing until its input is moved. It walks over and reaches if needed: "
+                   + ", ".join(p["thing"] + "." + p["part"] + " " + p["kind"] + (f" at {p['at']:g}" if isinstance(p.get("at"), (int, float)) else "") + (", nobody has moved it yet" if p.get("fresh") else "") for p in c["controls"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):
         rows = [tidy(t, 160) for t in feel.get(key) or []]
@@ -313,6 +314,21 @@ def _resolve(c, op, field, value, choices):
     raise UnresolvedReference(reason + " Never substitute another target.")
 
 
+def _control_form(p):
+    """How the step for this machine input is written, as an example to read."""
+    return '{"do":"control","thing":"%s","part":"%s","value":%s}' % (p["thing"], p["part"], '{"x":0,"y":1}' if p["kind"] == "joystick" else "1")
+
+
+def _input_named(c, what):
+    """A lever or button named in use is an input. They hear how it is moved and choose the value themselves."""
+    word = _key(tidy(what, 96))
+    if not word or _matches(what or "", c.get("usable") or []):
+        return
+    for p in c.get("controls") or []:
+        if word.startswith(_key(p["thing"] + "." + p["part"])) or word in (_key(p["part"]), _key(p["part"] + " " + p["kind"]), _key(p["kind"])):
+            raise UnresolvedReference(f"{p['thing']}.{p['part']} is a machine input, use does not reach it. The step control moves it: " + _control_form(p) + ".")
+
+
 def _check_references(c, steps):
     rows = {row["properties"]["do"]["enum"][0]: row["properties"]
             for row in steps_schema(c, listed=True)["anyOf"]}
@@ -320,6 +336,8 @@ def _check_references(c, steps):
     edible = c.get("foodNames", ["apple", "orange"])
     for step in steps:
         op = step["do"]
+        if op == "use":
+            _input_named(c, step.get("what"))
         if op in ("take from chest", "put in chest"):
             continue  # Inventory is checked by the engine at the chest.
         for field in step.keys() & REFERENCES:
@@ -430,9 +448,11 @@ def request(kind, c):
     """Expose the current task and feasible operations, without choosing any of them."""
     order = c.get("must")
     if kind == "hear":
-        kinds = ["order", "cannot", "talk", "stop"] if order else ["yes", "no", "talk"]
+        # Without work in progress a stop would end nothing. It would only be words that sound like an action.
+        busy = bool(c.get("doing") or c.get("orderActive"))
+        kinds = ["order", "cannot", "talk", *(["stop"] if busy else [])] if order else ["yes", "no", "talk"]
         text = ("Message from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900] + "\n" +
-                ("kind order does it with steps, cannot for a real obstacle, stop for an explicit stop, talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
+                ("kind order does it with steps, cannot for a real obstacle, " + ("stop for an explicit stop, " if busy else "") + "talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
                  "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
                 " reply is optional, talk without a reply is silence. task carries the details of accepted work. when now or after current work. "
                 "Your reply is heard before your steps. Speak from what has happened so far. A say step can speak after an action. "

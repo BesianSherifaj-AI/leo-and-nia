@@ -387,8 +387,9 @@ def turn(kind, c, voice, ask, said, identity=""):
     if order and kind == "hear":
         text += ("\nAn answer is conversation and ends this turn immediately. For work, include your words in reply "
                  "alongside quick or kind order with steps. For a project the start step opens its tools now. "
-                 'No future action follows a promise by itself. Only {"kind":"stop","reply":"..."} '
-                 'cancels an activity. It also works when you are idle. Reply in your own words.')
+                 'No future action follows a promise by itself. ' +
+                 ('Only {"kind":"stop","reply":"..."} cancels an activity. ' if "stop" in fields["kind"]["enum"] else '') +
+                 'Reply in your own words.')
     image = c.get("image") if c.get("vision") is not False else None
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
     options.setdefault("tokens", 240)

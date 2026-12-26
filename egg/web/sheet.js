@@ -6,6 +6,8 @@ const num=v=>{
   if(v==null||!Number.isFinite(Number(v)))throw Error('Expected a number, got '+(v??'nothing'))
   return Number(v)
 }
+// What people call pieces that are written in another way.
+const flat=/^(?:planks?|boards?|wood|panels?|beams?|plates?|base|sides?|legs?|walls?|shelf|rods?|bars?)$/i,cord=/^(?:wires?|cables?|cords?)$/i
 const faces={left:[0,-1],right:[0,1],bottom:[1,-1],top:[1,1],front:[2,-1],back:[2,1]}
 function faceOffset(base,part,face,u=0,v=0){
   if(!Object.hasOwn(faces,face))throw Error('Face must be '+Object.keys(faces).join(', '))
@@ -47,7 +49,7 @@ export function lines(text,previous){
 export function sheet(rows,initial){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
   function find(id){
-    if(!parts.has(id))throw Error('No part '+id+'. Available: '+[...parts.keys()].join(' '))
+    if(!parts.has(id))throw Error('No part '+id+'. '+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
     return parts.get(id)
   }
   let links=(initial?.data.links||[]).slice()
@@ -138,7 +140,7 @@ export function sheet(rows,initial){
         const kindFirst=Object.hasOwn(catalogue,id)&&!Object.hasOwn(catalogue,type.split('.')[0])
         if(kindFirst)[id,type]=[type,id]
         const [kind,pin,...extra]=type.split('.')
-        if(!Object.hasOwn(catalogue,kind))throw Error('Unknown kind '+kind+'. Use add ID KIND. Kinds: '+Object.keys(catalogue).join(' '))
+        if(!Object.hasOwn(catalogue,kind))throw Error('Unknown kind '+kind+'. '+(flat.test(kind)?'Flat and long pieces are frames: frame ID W H D X Y Z in metres. ':cord.test(kind)?'Wires are no parts: wire PART.PIN PART.PIN. ':'')+'Use add ID KIND. Kinds: '+Object.keys(catalogue).join(' '))
         if(parts.has(id))throw Error('Part '+id+' already exists. Use a unique ID.')
         if(tokens[0]==='shaft'&&catalogue[kind].ports.shaft)word()
         if(pin&&(!Object.hasOwn(partSpec({id,kind}).ports,pin)||extra.length))throw Error('Unknown port '+type)

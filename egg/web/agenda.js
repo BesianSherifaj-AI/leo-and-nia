@@ -10,7 +10,7 @@ import {limits} from './own.js'
 import {moveReceipt} from './moves.js'
 import {runProgram,describe,settleDesign,program as chipProgram} from './chips.js'
 import {startPrint} from './store.js'
-import {freeGround,surroundings,pantryText} from './agent.js'
+import {freeGround,surroundings,pantryText,label as itemName} from './agent.js'
 import {skyText,skyTargets,clockText,dateText,airTemperature} from './clock.js'
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -744,7 +744,8 @@ function selected(s,n,a){
   // A free hand may be required to use a tool. Its previous contents are
   // never a license to discard or move another possession.
   if(!kit&&a.kind!=='task'&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&p.held!==a.tool){
-    return {fail:'The right hand is occupied: '+(kindOf(p.held)||'something')+'. Put it down with own steps first (drop, or put on a place), then start again.'}
+    const held=itemName(s,p.held)
+    return {fail:'The right hand is occupied: '+held+'. Put it down first (choose put down '+held+', or the step drop), then start again.'}
   }
   if(result.need){
     const turns=a.kind==='site'?s.grid.makes.find(m=>m.id===a.make)?.turn:

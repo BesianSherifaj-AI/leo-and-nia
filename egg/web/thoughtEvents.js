@@ -50,7 +50,12 @@ function changed(s,n,before,m,reply,{targetsOnly=false,repositioned=targetsOnly,
   for(const step of steps){
     const op=step?.do
     if(!op)continue
-    if(op==='control'&&!availableControls(s,n).some(c=>c.thing===step.thing&&c.part===step.part))return 'The selected control is no longer in reach.'
+    // The body walks to a control by itself, so it only has to exist and be in nobody else's hands.
+    if(op==='control'&&!availableControls(s,n).some(c=>c.thing===step.thing&&c.part===step.part)){
+      const t=s.things?.find(t=>t.id===step.thing)
+      if(!t?.parts?.some(q=>q.id===step.part)||s.items?.[t.id]?.hidden)return 'The selected control is gone.'
+      if(Object.entries(s.people).some(([k,q])=>k!==n&&[q.held,q.heldLeft].includes(t.id)))return 'Someone else holds that machine now.'
+    }
     if(!usedHands&&grip.has(op)&&hands.some(k=>before[k]!==p[k]))return 'The contents of your hands changed.'
     if(!repositioned&&relative.has(op)&&!before.moving&&(flat(before,p)>.35||Math.abs(angle(p.yaw-before.yaw))>.5))return 'Your starting position or heading changed.'
     for(const key of ['who','to','at','around','what','target','together','with']){

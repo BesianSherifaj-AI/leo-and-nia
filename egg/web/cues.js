@@ -34,8 +34,9 @@ export function whereIs(s,n,name){
 }
 
 // The same cues with real places. `missed` names what does not exist here, so it can be told.
+// `busy` names the hands that hold something, their gestures are left out.
 export function resolve(s,n,cues){
-  const p=s.people[n],missed=[],out=[]
+  const p=s.people[n],missed=[],busy=new Set,out=[]
   for(const cue of cues){
     const q={...cue,moves:[...(cue.moves||[])],look:[...(cue.look||[])],right:[...(cue.right||[])],left:[...(cue.left||[])]}
     const look=q.look[0]
@@ -46,7 +47,7 @@ export function resolve(s,n,cues){
     for(const side of ['right','left']){
       const hand=q[side][0]
       if(hand&&hand!=='release'&&(side==='right'?p.held:p.heldLeft)){
-        missed.push('a free '+side+' hand');q[side]=[];continue
+        busy.add(side);q[side]=[];continue
       }
       if(!hand?.point)continue
       const at=whereIs(s,n,hand.point)?.()
@@ -60,7 +61,7 @@ export function resolve(s,n,cues){
     if(lean.length){q.moves=q.moves.filter(m=>!lean.includes(m));q.lean=Object.fromEntries(lean.map(m=>[m.part,m.amount]))}
     out.push(q)
   }
-  return {cues:out,missed}
+  return {cues:out,missed,busy:[...busy]}
 }
 
 // Once per step of the world: eyes stay on what moves, and a lean comes and goes.

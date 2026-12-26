@@ -168,9 +168,13 @@ test('only changed preconditions invalidate a pending physical choice',()=>{
   s.items.apple=apple;p.held='apple'
   assert.equal(after(at).stale(step('examine',{what:'apple'}),{targetsOnly:true}),'')
 })
-test('a selected control must stay in reach and workbench version belongs to its author',()=>{
+test('a selected control must still exist and be free, distance is no obstacle, and workbench version belongs to its author',()=>{
   const {s,mark,after}=room(),at=mark()
-  assert.match(after(at).stale(step('control',{thing:'gone',part:'slider'})),/reach/)
+  assert.match(after(at).stale(step('control',{thing:'gone',part:'slider'})),/gone/)
+  s.things=[...(s.things||[]),{v:2,id:'t9',name:'Far',parts:[{id:'slider',kind:'slider',at:[0,0,0]}],links:[],done:1,big:0,x:6,y:0,z:6,yaw:0}]
+  assert.equal(after(at).stale(step('control',{thing:'t9',part:'slider'})),'')
+  assert.match(after(at).stale(step('control',{thing:'t9',part:'knob'})),/gone/)
+  s.people.Nia.held='t9';assert.match(after(at).stale(step('control',{thing:'t9',part:'slider'})),/Someone else holds/);s.people.Nia.held=null
   const cmd={workshop:{rev:4}}
   s.work={rev:4}
   assert.equal(after(at).stale(cmd),'')

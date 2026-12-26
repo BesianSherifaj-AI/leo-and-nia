@@ -108,6 +108,26 @@ class ResidentTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.turn("act", dict(steps=[{**step, "value": dict(x=0, y=2)}], then="finished"), controls=[target])
 
+    def test_stop_needs_something_to_stop(self):
+        stop = dict(kind="stop", reply="Right. Flip the levers.")
+        self.assertEqual(self.turn("hear", stop, must=True, text="Stop that", doing="drawing")["kind"], "stop")
+        self.assertIn('"kind":"stop"', str(self.calls[-1][0]))
+        with self.assertRaises(ValueError):
+            self.turn("hear", stop, must=True, text="Switch on the lamps")
+        self.assertNotIn('"kind":"stop"', str(self.calls[-1][0]))
+        self.assertEqual(self.turn("hear", dict(kind="talk", reply="No."), must=True, text="Switch on the lamps")["reply"], "No.")
+
+    def test_using_a_lever_explains_the_step_that_moves_it(self):
+        rows = [dict(thing="t10", part="lever", kind="lever", at=0, fresh=True), dict(thing="t2", part="joy", kind="joystick")]
+        use = lambda what: self.turn("act", dict(steps=[dict(do="use", what=what, at="nothing")], then="finished"), controls=rows)
+        for what, form in (("t10.lever lever", '{"do":"control","thing":"t10","part":"lever","value":1}'), ("lever", '"part":"lever"'), ("t2.joy", '"value":{"x":0,"y":1}')):
+            with self.assertRaises(ValueError) as problem:
+                use(what)
+            self.assertIn(form, str(problem.exception))
+            self.assertIn("could not be used", str(self.calls[-1][0]))  # They were asked again and could choose.
+        self.assertEqual(use("switch")["steps"][0]["do"], "use")
+        self.assertIn("nobody has moved it yet", str(self.calls[-1][0]))
+
     def test_normal_controls_and_silent_cues_on_every_kind(self):
         self.assertEqual(set(VALID), set(resident.KINDS))
         for kind, sample in VALID.items():
