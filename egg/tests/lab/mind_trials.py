@@ -1,4 +1,4 @@
-﻿"""Fictional before/after trials. No CLI, server boot, model or setting changes.
+"""Fictional before/after trials. No CLI, server boot, model or setting changes.
 
 py -3.11 -B -X utf8 egg/tests/lab/mind_trials.py [--before] [--live] [--run name]
 Without --live, only measure prompts with fixtures. Live batches automatically
@@ -113,6 +113,8 @@ def main(args):
         for file in (results, raw):
             file.write_text("", "utf8")
     pending = [case for case in cases(not args.live) if not any(r["id"] == case for r in previous)]
+    if args.only:
+        pending = [case for case in pending if case in args.only.split(",") or case.split("-")[0] in args.only.split(",")]
     if not pending:
         print("No trials left.")
         return 0
@@ -165,6 +167,7 @@ if __name__ == "__main__":
     parser.add_argument("--before", action="store_true")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--run", default="mind-live", type=lambda s: s if re.fullmatch("[A-Za-z0-9_-]{1,40}",s) and s!="mind-offline" else parser.error("Choose a simple live run name."))
+    parser.add_argument("--only", default="", help="Case ids or kinds, separated by commas, like music,drawing-0")
     args = parser.parse_args()
     if args.live and not os.environ.get("EGG_MIND_BATCH"):
         env = dict(os.environ, EGG_MIND_BATCH="1")
