@@ -1,3 +1,4 @@
+import {createInstruments} from './instrumentview.js'
 import {blockGeometry,detailPieces} from './blocks.js'
 // Everything the residents use and everything they have made, plus sky, weather
 // and light. Procedural and display-only. It reads the state and never edits it.
@@ -213,24 +214,7 @@ gl_FragColor=vec4(c,1.);
   }
 
   // ---------- Room stations ----------
-  const piano=parts.piano=group(room,solids.piano.x,0,solids.piano.z)
-  {
-    const walnut=0x5b3a2a,dark=0x3e281e
-    box(piano,walnut,-.17,.62,0,.3,1.24,1.62);box(piano,dark,-.17,1.255,0,.36,.035,1.68)
-    box(piano,walnut,.12,.86,0,.36,.09,1.56);box(piano,dark,.13,.4,0,.03,.74,1.5)
-    for(const z of [-.77,.77]){box(piano,walnut,.13,.92,z,.4,.14,.07);box(piano,dark,.24,.42,z,.07,.84,.07)}
-    box(piano,0xc9a46d,-.005,1.13,0,.02,.2,.62);box(piano,cream,.012,1.14,-.12,.008,.18,.15);box(piano,cream,.012,1.14,.06,.008,.18,.15)
-    for(const z of [-.62,.62]){cyl(piano,brass,-.05,1.3,z,.02,.045,.07,12);cyl(piano,cream,-.05,1.4,z,.022,.022,.14,12)}
-    bake(piano);contact(piano,-.05,0,1.4,2.6)
-  }
-  const whiteKeys=new T.InstancedMesh(cubeGeo,std(0xfffaf0,{roughness:.35}),28),blackKeys=new T.InstancedMesh(cubeGeo,std(0x1b1d22,{roughness:.35}),20)
-  // Keyboard: left hand of a player facing -X is towards +Z.
-  const steps=[0,2,4,5,7,9,11],keys=new Map()
-  {let b=0;for(let i=0;i<28;i++){const z=.74-(i+.5)*(1.48/28),m=36+12*Math.floor(i/7)+steps[i%7];keys.set(m,{mesh:whiteKeys,i,x:.17,y:.925,z,s:[.2,.03,.049]});if([0,1,3,4,5].includes(i%7)&&b<20)keys.set(m+1,{mesh:blackKeys,i:b++,x:.13,y:.945,z:z-.0264,s:[.12,.03,.026]})}}
-  piano.add(whiteKeys,blackKeys)
-  function placeKey(k,down){dummy.rotation.set(0,0,0);dummy.position.set(k.x,k.y-(down?.016:0),k.z);dummy.scale.set(...k.s);dummy.updateMatrix();k.mesh.setMatrixAt(k.i,dummy.matrix);k.down=down;k.mesh.instanceMatrix.needsUpdate=true}
-  for(const k of keys.values())placeKey(k,false)
-  const pianoGlow=glow(fx,'#ffbe6e',solids.piano.x+.1,1.45,solids.piano.z,1.6)
+  const updateInstruments=createInstruments({room,parts,keep,contact})
 
   const bedBox=parts.garden=group(room,solids.garden.x,0,solids.garden.z)
   {
@@ -493,10 +477,7 @@ gl_FragColor=vec4(c,1.);
     })
     const over=winner(s.game.cells)
     s.game.cells.forEach((c,i)=>{const m=marks[i],won=over?.line?.includes(i);m.x.visible=!!c&&c===(s.game.pair?.[0]||'Leo');m.o.visible=!!c&&!m.x.visible;m.g.position.y=.775+(won?.03+.02*Math.sin(time*6+i):0);m.g.rotation.y=won?time*1.4:0})
-    const tune=s.tune,at=tune&&!tune.over?s.time-tune.at:-1,down=new Set(at>=0?tune.notes.filter(([t,,d])=>at>=t&&at<t+Math.max(.1,d*.9)).map(n=>n[1]):[])
-    for(const [m,k] of keys){const on=down.has(m)||m===96&&false;if(on!==k.down)placeKey(k,on)}
-    pianoGlow.material.opacity=down.size?.24:.0
-    if(down.size&&time-state.noteAt>.42){state.noteAt=time;floatUp('note',{x:solids.piano.x+.1,y:1.4,z:solids.piano.z+(Math.random()-.5)},['#ffd27a','#ff9c8a','#8fe0d2','#c9b2ff'][Math.floor(Math.random()*4)])}
+    updateInstruments(s)
     can.visible=book.visible=pour.visible=false
     for(const [n,p] of Object.entries(s.people)){
       if(p.asleep&&time-state.zedAt>.9){state.zedAt=time;floatUp('zed',{x:p.x+.1,y:p.y+1.55-p.crouch,z:p.z},'#dfe9ff')}

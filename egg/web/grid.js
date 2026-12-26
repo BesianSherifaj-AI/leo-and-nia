@@ -187,6 +187,7 @@ export function dig(s,x,y,z){
   const k=key(x,y,z);delete s.grid.spin[k]
   // A chest that breaks leaves its contents to whoever took it apart.
   const box=s.grid.stores?.[k];if(box){(s.spilled??=[]).push({at:[x,y,z],...box});delete s.grid.stores[k]}
+  delete s.grid.blockSounds?.[k]
   delete s.grid.notes?.[k];if(s.grid.code?.[k]){delete s.grid.code[k];s.heavy++}
   put(s,x,y,z,null)
   // Loose parts on top fall apart with their support.
@@ -217,6 +218,8 @@ export function press(s,x,y,z){
 }
 export function sound(s,k,kind,value){
   const [x,y,z]=spot(k),q=middle(x,y,z)
+  const patch=s.grid.blockSounds?.[k]
+  if(patch&&kind==='note'&&typeof value==='number')value={instrument:'synth',midi:54+value,patch}
   s.grid.shots.push({id:(s.grid.shotId=(s.grid.shotId||0)+1),kind,value,x:q.x,y:q.y,z:q.z,at:Math.round(s.time*100)/100})
   if(s.grid.shots.length>40)s.grid.shots.splice(0,20)
 }

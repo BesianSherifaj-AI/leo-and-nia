@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Offline audio test</title>
+<link rel="icon" href="data:,">
+<style>body{margin:0;background:#101b23;color:#ffffff}canvas{width:100vw;height:100vh;display:block}</style>
+<canvas width="1280" height="720"></canvas>
+<script type="module">
+import {renderWav} from '../web/instruments.js'
+const canvas=document.querySelector('canvas'),g=canvas.getContext('2d')
+const q=new URLSearchParams(location.search)
+const label=(s,x,y,size=18,color='#d0e3e4',maxWidth=1228)=>{
+  g.fillStyle=color;g.font=size+'px system-ui';g.fillText(s,x,y,maxWidth)
+}
+window.metrics=[]
+// Exercise the real host routing silently. OfflineAudioContext supplies the
+// clock, including key-up while a note is sustaining.
+async function checkHost(){
+  const {createSound,studioLive}=await import('../web/sound.js')
+  const ac=new OfflineAudioContext(2,44100,44100),Native=window.AudioContext
+  window.AudioContext=class{constructor(){return ac}}
+  try{
+    const host=createSound('')
+    const start=performance.now()
+    studioLive(60,.8,'synth',{patch:{wave:'triangle',attack:'fast'}})
+    const build=performance.now()-start
+    const release=ac.suspend(.2).then(()=>{studioLive(60,0,'synth');return ac.resume()})
+    const play=ac.suspend(.52).then(()=>{
+      host.live(60,95,'piano')
+      return ac.resume()
+    })
+    const stop=ac.suspend(.68).then(()=>{host.allOff();return ac.resume()})
+    const buffer=await ac.startRendering()
+    await Promise.all([release,play,stop])
+    const pcm=buffer.getChannelData(0)
+    function energy(t){
+      const frame=pcm.slice(Math.floor(t*44100),Math.floor((t+.07)*44100))
+      return +(10*Math.log10(frame.reduce((a,b)=>a+b*b,0)/frame.length+1e-12)).toFixed(1)
+    }
+    const synth=energy(.07),released=energy(.39),piano=energy(.58),silent=energy(.91)
+    const ok=synth>-40&&piano>-40&&released<synth-25&&silent<piano-25
+    metrics.push({ok,synth,released,piano,silent,buildMs:+build.toFixed(2)})
+    label('Host input   /   '+(ok?'Pass':'Check levels'),52,72,32)
+    for(const [i,value] of [synth,released,piano,silent].entries()){
+      label(['Synth key','Released','Piano MIDI','All off'][i]+'    '+value+' dBFS',52,i*120+176,23)
+      g.fillStyle='#71d7c8';g.fillRect(52,i*120+200,Math.max(0,120+value)*9,15)
+    }
+  }finally{window.AudioContext=Native}
+}
+async function bounce(){
+  const port=Number(q.get('port')),receipt=q.get('receipt')
+  if(!(port>0&&port<65536)||!/^[a-f0-9]{32}$/.test(receipt))throw Error('Run audio_render.py with a score.')
+  const address='http://127.0.0.1:'+port+'/'+receipt
+  const scores=await (await fetch(address)).json()
+  label('Offline mix',52,56,30);label('STEREO     /     44.1 kHz     /     PCM 16',915,54,17,'#77caba')
+  const h=600/scores.length,w=1176
+  for(const [i,score] of scores.entries()){
+    const notes=score.notes??score,start=performance.now()
+    const blob=await renderWav(notes,score.levels)
+    const elapsed=Math.round(performance.now()-start)
+    const data=await blob.arrayBuffer(),samples=new Int16Array(data,44)
+    const frames=samples.length/2,seconds=frames/44100
+    let peak=0,energy=0,clipped=0
+    for(let j=0;j<samples.length;j++){
+      const v=samples[j]/32768
+      peak=Math.max(peak,Math.abs(v));energy+=v*v
+      if(Math.abs(v)>=.99996)clipped++
+    }
+    const db=x=>Math.round(200*Math.log10(Math.max(.000001,x)))/10
+    const row={seconds:+seconds.toFixed(2),notes:notes.length,peak:db(peak),rms:db(Math.sqrt(energy/samples.length)),clipped,ms:elapsed}
+    metrics.push(row)
+    const y=95+i*h
+    label((score.title??[...new Set(notes.map(n=>n[4]??'piano'))].join(' / ')).slice(0,100),52,y+13,18,'#d0e3e4',775)
+    label(row.seconds+' s      Peak '+row.peak+' dBFS      RMS '+row.rms+' dBFS',852,y+13,17,'#abc5ce')
+    for(let c=0;c<2;c++){
+      const mid=y+32+(h-54)*(.25+.5*c)
+      g.fillStyle='#345260';g.fillRect(52,mid,w,1)
+      g.fillStyle=c?'#edbb7d':'#79d9c8'
+      for(let x=0;x<w;x++){
+        let lo=0,hi=0
+        for(let k=Math.floor(x*frames/w);k<Math.floor((x+1)*frames/w);k++){
+          const v=(h-54)*samples[2*k+c]/(4*32768)
+          lo=Math.min(lo,v);hi=Math.max(hi,v)
+        }
+        g.fillRect(x+52,mid-hi,1,hi-lo)
+      }
+    }
+    const response=await fetch(address+'/'+i,{method:'POST',body:data})
+    if(!response.ok)throw Error('Local WAV transfer '+response.status)
+  }
+}
+try{await (q.has('smoke')?checkHost():bounce())}
+catch(e){metrics.push({error:e.stack});label(e.message,52,100,20)}
+document.title='ready'
+</script>

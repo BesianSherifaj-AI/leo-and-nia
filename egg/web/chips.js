@@ -2,6 +2,7 @@
 // Egg runs them on demand. Residents write them themselves, see the real output and the real errors.
 import {compile,createRun,evaluate} from './code.js'
 import {hooks} from './power.js'
+import {soundNote} from './band.js'
 import {B,TOP,cell,put,place,dig,touch,key,spot,dirs,kinds,sound,palette} from './grid.js'
 import {shapes,colours,materials,frameOf,hanging,bindForms,copyFormBinding} from './forms.js'
 import {compileSolid} from './solids.js'
@@ -33,7 +34,10 @@ function api(s,k,q,box){
     show:a=>{const t=a.map(words).join(' ').slice(0,60);if(q.text!==t){q.text=t;(s.grid.notes??={})[k]=t;for(const [a_,b,c] of dirs){const n=key(x+a_,y+b,z+c);if(cell(s,x+a_,y+b,z+c)?.[0]==='display')s.grid.notes[n]=t}s.noteRev=(s.noteRev||0)+1}return null},
     time:()=>Math.round((s.time-box.began)*10)/10,hour:()=>Math.round(s.sky.hour*100)/100,ticks:()=>box.ticks,
     people:([r=4])=>Object.entries(s.people).filter(([,p])=>!p.away&&Math.hypot(p.x-(x+.5)*B,p.z-(z+.5)*B,p.y-y*B)<=Math.min(30,need(r,'the distance'))).map(([n])=>n),
-    play:([note=12])=>{sound(s,k,'note',Math.max(0,Math.min(24,Math.round(need(note,'the note')))));return null},
+    play:([note=12,name])=>{
+      const pitch=Math.max(0,Math.min(24,Math.round(need(note,'the note'))))
+      sound(s,k,'note',name?soundNote(s,name,54+pitch):pitch);return null
+    },
     send:([name,value=1])=>{(s.grid.radio??={})[words(name).slice(0,24)]=value;const all=Object.keys(s.grid.radio);if(all.length>60)delete s.grid.radio[all[0]];return null},
     receive:([name])=>s.grid.radio?.[words(name).slice(0,24)]??0,
     look:([dx=0,dy=0,dz=0])=>cell(s,x+far(dx),y+far(dy),z+far(dz))?.[0]||'',

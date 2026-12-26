@@ -16,7 +16,8 @@ import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.
 import {strokes} from './drawing.js'
 import {expand} from './build.js'
 import {compose,styleNames} from './music.js'
-import {limits,strokeOps,strokeText,place,views,phrase} from './own.js'
+import {limits,strokeOps,strokeText,place,views} from './own.js'
+import {musicContext,musicTurn,stepBand,leaveBand} from './band.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes} from './mind.js'
@@ -405,7 +406,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // One station holds one resident, and one building goes up at a time.
   const users=(n,kind)=>others(s,n).filter(k=>s.minds[k].doing?.kind===kind)
   const joining=n=>!!s.plot||users(n,'build').some(k=>!s.minds[k].doing.cheered)
-  const clash=(n,kind,idea)=>kind==='build'?!!idea&&joining(n):kind==='draw'?users(n,'draw').length>1:['music','hoops','stargaze'].includes(kind)?users(n,kind).length>0:kind==='garden'&&users(n,kind).length>1
+  const clash=(n,kind,idea)=>kind==='build'?!!idea&&joining(n):kind==='draw'?users(n,'draw').length>1:['hoops','stargaze'].includes(kind)?users(n,kind).length>0:kind==='garden'&&users(n,kind).length>1
   // The first request this resident could start right now.
   function upcoming(n){
     if(!s.requests.length)return null
@@ -684,7 +685,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }else{a.cells=[...(a.cells||[]),...added];a.log.push(...said);if(r.title&&!a.secret)a.name=r.title}
       }]
     },
-    phrase:(n,a)=>[{},r=>{if(r.then!=='give up'&&r.notes?.length){a.next=phrase(r);a.nextBpm=r.bpm;a.log.push('- at '+r.bpm+' bpm: '+r.notes.join(', '))}if(r.then==='finished'&&r.title&&!a.secret)a.title=r.title}],
+    phrase:(n,a)=>[musicContext(s,n),r=>musicTurn(s,n,a,r)],
     moves:(n,a)=>{
       const {image,...movement}=moveTurn(s,n,!!model()?.sees&&eyesOpen(s,n))
       movement.peers=Object.keys(s.minds).filter(k=>k!==n&&!s.people[k]?.away)
@@ -832,6 +833,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     },{thread,source:'world',valid:()=>s.minds[n].doing===a})
   }
   function step(elapsed){
+    stepBand(s)
     // The worker passes real, unpaused seconds. Offline simulations supply only world time.
     voiceTime+=elapsed??Math.max(0,s.time-lastTime)/pace(s)
     lastTime=s.time
@@ -922,7 +924,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(r.done){
         const a=m.doing,row=m.tasks.find(q=>q.id===a.row)
         if(a.later&&!a.mine)tell(n,canned(n,a.later,{title:a.title}))
-        if(a.mine&&a.kind==='music'&&s.tune)record(s,n,'music','finished playing'+(a.title?' “'+a.title+'”':''))
+        if(a.mine&&a.kind==='music'&&(a.playing||a.begun)&&s.tune)record(s,n,'music','finished playing'+(a.title?' “'+a.title+'”':''))
         remembered(n,a,true)
         finishDoing(s,n);hold[n]=s.time+(m.doing?.1:demo()?.6+random()*1.6:.6)
         if(!m.doing&&row){
@@ -1039,7 +1041,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // Several can do these side by side, each with a plan of their own. In everything else that is
   // not made for two, a companion is only somebody nearby and nothing depends on them.
-  const shared=new Set(['draw','site','football','build'])
+  const shared=new Set(['draw','site','football','build','music'])
   // Places for one person. Naming somebody here never sends them there as well.
   // One activity as a step of a bigger task. The task goes on when it is over.
   function nest(n,r){
@@ -1188,6 +1190,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // ---------- Commands ----------
   // With keep, a promised piece of work continues later. "Stop" does not keep it.
   function cancel(n,keep){
+    leaveBand(s,n)
     const a=s.minds[n].doing
     preempt(n);waiting[n]=[];s.minds[n].pending=[];cancelVoice(n)
     if(s.minds[n].pair)leavePair(n,'Stopped')

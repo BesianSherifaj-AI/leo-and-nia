@@ -23,3 +23,18 @@ export function createBeat(){
     return true
   }
 }
+
+export function nowPlaying(s){
+  const t=s.tune
+  if(!t||t.over||s.time>=t.at+t.length)return ''
+  const credit=t.credits?.findLast(c=>c.turn&&c.at<=s.time-t.at)
+  const title=credit?.title||t.title,author=credit?.author||t.author||t.by
+  return title?'♪ '+title+(author?'  ·  '+author:''):''
+}
+// Physical dance and the visible metronome use the current part's tempo.
+export function songBeat(s){
+  const t=s.tune
+  if(!t||t.over||s.time>=t.at+t.length)return null
+  const current=t.bars?.findLast(b=>b.at<=s.time-t.at)
+  return {at:t.at+(current?.at||0),bpm:current?.bpm??t.bpm??null}
+}

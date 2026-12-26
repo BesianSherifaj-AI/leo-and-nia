@@ -2,6 +2,7 @@
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
 import {campfire,pond,solids,landmarks,plot,boardSpots,surfaces,land,trees} from './places.js'
 import {zone} from './nav.js'
+import {hearing} from './band.js'
 import {B,cell,kinds,solidAt} from './grid.js'
 import {gazeAngles} from './express.js'
 import {near as shapesNear,topAt,inside} from './forms.js'
@@ -95,7 +96,10 @@ export function ambient(s,n){
   if(s.sky.weather==='rain')add('rain','rain',z==='in'?'rain drumming softly on the roof':roofed(s,p)?'rain on the roof above you':'rain all around you')
   const f=dist(p,campfire);if(z!=='in'&&f<9)add('fire','campfire','the campfire crackling, '+far(f)+', '+side(p,campfire))
   if(z!=='in'&&dist(p,pond)<pond.r+4)add('pond','pond','water lapping at the pond, '+side(p,pond))
-  if(s.tune&&!s.tune.over){const d=dist(p,solids.piano);if(d<22)add('piano','piano','the piano playing “'+(s.tune.title||'something')+'”, '+far(d)+', '+side(p,solids.piano))}
+  if(s.tune&&!s.tune.over){
+    const q=s.tune.studio?solids.computer:s.tune.players?s.people[s.tune.by]||solids.piano:solids.piano,d=dist(p,q)
+    if(d<22)add('piano',s.tune.players?'music':'piano',(s.tune.players?hearing(s):'the piano playing “'+(s.tune.title||'something')+'”')+', '+far(d)+', '+side(p,q))
+  }
   if(s.pot&&z==='in')add('pot','pot','the pot bubbling in the kitchen')
   if(s.prints?.length&&dist(p,s.prints[0])<30)add('printer','printer','the building printer humming, '+far(dist(p,s.prints[0]))+', '+side(p,s.prints[0]))
   const motors=[]

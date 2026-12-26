@@ -4,6 +4,7 @@ import {larder,tops,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes
 import {cellPoint,settle,batchSize} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
+import {playingHands} from './fingering.js'
 import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
@@ -247,14 +248,9 @@ export function activity(s,n,p,a,dt,end,k){
         if(!a.quiet)record(s,n,'music','is playing “'+s.tune.title+'”')
         a.limit=a.length+3
       }
-      // Hands follow the pitch of whichever note is sounding.
-      const now=a.t,sounding=a.notes.filter(([t,,d])=>now>=t&&now<t+Math.max(.16,d))
-      for(const side of ['left','right']){
-        const mine=sounding.find(([,pitch])=>(pitch<60)===(side==='left'))
-        const base=side==='left'?.2:.2,shift=mine?clamp((mine[1]-(side==='left'?52:70))*.018,-.2,.24):0
-        const press=mine&&now-mine[0]<.14?-.035:.02
-        pose(side,side==='left'?base-shift:base+shift,1.0+press,.5,Math.min(1,a.t/.4))
-      }
+      const now=s.time-s.tune.at,hands=playingHands(s,n)
+      if(hands.left)p.left=hands.left
+      if(hands.right)p.hand=hands.right
       p.crouch=.02+.02*Math.sin(now*3);p.pitch=-.36+.03*Math.sin(now*2.1)
       if(now<a.length)return
       p.crouch=0;s.tune.over=true

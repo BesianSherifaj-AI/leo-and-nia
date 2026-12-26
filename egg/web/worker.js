@@ -5,6 +5,7 @@ import {createScene} from './scene.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {createStageRoom} from './stageroom.js'
 import {createLife,goalFor} from './life.js'
+import {musicCommand,musicIndex} from './band.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
 import {index} from './grid.js'
@@ -203,6 +204,8 @@ window.boot=async function(key,url){
       snap.plot=s.plot&&(full||!prev.plot||!prev.plot.startsWith(plot)?{...s.plot,log:undefined}:{...s.plot,log:undefined,cells:undefined,total:s.plot.cells.length})
       prev.plot=progress
     }
+    heavy(out,snap,'musicKeys',s.musicKeys?.at(-1)?.id||0,()=>({musicKeys:s.musicKeys||[]}))
+    heavy(out,snap,'musicRoom',s.musicRev||0,()=>({musicIndex:musicIndex(s),instruments:s.instruments||{},musicLevels:s.musicLevels||{}}))
     heavy(out,snap,'tune',s.tune?s.tune.id+'/'+!!s.tune.over:'',()=>({tune:s.tune}))
     heavy(out,snap,'heavy',s.heavy,()=>({world:s.world,gallery:s.gallery,notes2:s.notes2.slice(-12),boardTitle:s.boardTitle||null,gardenTitle:s.boards.garden.boardTitle||null,felled:s.grid.felled||[],makes:s.grid.makes.map(({log,...m})=>m)}))
     post('A',out)
@@ -246,6 +249,7 @@ window.boot=async function(key,url){
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
+    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.expressions;speech.reset()
@@ -263,6 +267,7 @@ window.boot=async function(key,url){
       for(const n in s.people)limbs.release(n)
     },
     stage(op,data){stage.command(op,data)},
+    music(data){const note=musicCommand(s,'You',data);if(note)post('H',{note})},
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
     workshop(reply){
       const r=bench.apply(s,'You',reply)

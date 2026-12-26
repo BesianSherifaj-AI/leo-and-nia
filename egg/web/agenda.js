@@ -9,6 +9,7 @@ import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
+import {musicTask} from './band.js'
 import {moveReceipt} from './moves.js'
 import {describe,settleDesign,program as chipProgram} from './chips.js'
 import {startPrint} from './store.js'
@@ -24,7 +25,7 @@ export const catalog={
   football:{label:'Playing football',icon:'⚽',need:'fun'},
   task:{label:'Busy',icon:'➜',need:'fun'},
   outside:{label:'Out for a walk',icon:'❧',need:'energy',light:true},
-  music:{label:'At the piano',icon:'♪',make:'tune',need:'fun'},
+  music:{label:'Making music',icon:'♪',make:'tune',need:'fun'},
   dance:{label:'Dancing',icon:'✦',need:'fun'},
   hoops:{label:'Shooting hoops',icon:'◍',need:'fun'},
   game:{label:'Tic-tac-toe',icon:'⌗',need:'social',duo:true},
@@ -58,7 +59,7 @@ export function peerOf(s,n){
   const list=around(s,n);return list.find(k=>open(s,k))||list[0]
 }
 // How many can use one place at the same time.
-const room={music:1,hoops:1,garden:2,stargaze:1,weather:1,computer:1,cook:1,lights:1,gallery:2,snack:2,nap:1}
+const room={music:22,hoops:1,garden:2,stargaze:1,weather:1,computer:1,cook:1,lights:1,gallery:2,snack:2,nap:1}
 export const boardFor=(s,n,a)=>{
   // With the door locked, a board on the other side of it is no choice.
   const p=s.people[n],near=q=>Math.hypot(q.x,q.z)<7,shut=id=>s.locked&&p&&near(boardSpots.find(b=>b.id===id))!==near(p)
@@ -495,7 +496,8 @@ const own={
   },
   music(s,n,a){
     const p=s.people[n]
-    if(p.held||down(p))return act(emptyHand(p,a))
+    if(a.composing)return musicTask(s,n,a)
+    if(p.held||a.next&&down(p))return act(emptyHand(p,a))
     if(a.next){
       if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
       const notes=a.next;a.next=null
@@ -503,7 +505,6 @@ const own={
       return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,bpm:a.nextBpm,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}
     }
     if(a.then)return done
-    if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
     return {need:'phrase'}
   },
   dance(s,n,a){

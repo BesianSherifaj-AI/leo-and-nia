@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Music desktop test</title>
+<link rel="icon" href="data:,">
+<style>html,body{margin:0;background:#111c29}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas width="1920" height="938"></canvas>
+<script type="module">
+import music,{midiMessage} from '../web/apps/music.js'
+import {createSound} from '../web/sound.js'
+import {musicDoc,musicCommand} from '../web/band.js'
+const s={time:0}
+const cmd=(action,r)=>musicCommand(s,'Tester',{action,...r})
+// A silent alignment chart. Never stored in a resident's room.
+const abc='Q:108\nK:Am\nV:RH\n"Am"!mf![Ace]2 z2 c z c2 | "Am"z2 [Ace]4 z2 |\nV:LH instrument=bass\nA,,4 z4 | A,,2 z6 |\nV:Kit instrument=drums\n[C,,^F,,]2 [D,,F,,]2 [C,,F,,]2 [D,,F,,]2 | C,,2 D,,2 C,,2 [D,,^F,,]2 |'
+for(const title of ['Signal test','Sound check','Take 03']){
+  cmd('write',{abc,title});cmd('save',{})
+}
+cmd('mix',{instrument:'piano',level:.83})
+cmd('mix',{instrument:'bass',level:.61})
+cmd('mix',{instrument:'drums',level:.48})
+cmd('studio',{})
+const params=new URLSearchParams(location.search)
+const ctx=document.querySelector('canvas').getContext('2d')
+const doc=params.has('empty')?{}:musicDoc(s,'Tester')
+const draw=()=>music.draw(ctx,{w:1920,h:938,t:+params.get('t')||1.65,active:true},doc)
+draw()
+const start=performance.now()
+for(let i=0;i<5;i++)draw()
+window.metrics={ms:(performance.now()-start)/5,notes:doc.notes?.length}
+if(params.has('live')){
+  const native=window.AudioContext,ac=new OfflineAudioContext(2,22050,44100),input=[]
+  window.AudioContext=class{constructor(){return ac}}
+  try{
+    createSound('')
+    const send=(type,e)=>input.push([e.midi,e.velocity])
+    music.host.key({type:'keydown',key:'a'},doc,send)
+    const resume=ac.suspend(.15).then(()=>{
+      music.host.key({type:'keyup',key:'a'},doc,send)
+      midiMessage({data:[144,60,70]})
+      return ac.resume()
+    })
+    const second=ac.suspend(.28).then(()=>{midiMessage({data:[128,60,0]});return ac.resume()})
+    const audio=await ac.startRendering()
+    await Promise.all([resume,second])
+    window.metrics.events=input
+    window.metrics.peak=Math.max(...audio.getChannelData(0))
+  }finally{window.AudioContext=native}
+}
+document.title='ready'
+</script>
+
