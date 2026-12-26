@@ -30,7 +30,7 @@ export function residentLook(name,look){
   })
   return {...look,face}
 }
-export function createBodies(scene,{quality='high'}={}){
+export function createBodies(scene,{quality='high',prepare}={}){
   const all=new Map()
   function drop(name){
     const o=all.get(name);if(!o)return
@@ -39,16 +39,40 @@ export function createBodies(scene,{quality='high'}={}){
   }
   function wear(name,look){
     look=residentLook(name,look)
-    const who=bodyOf(name,look),prev=all.get(name)
-    if(prev?.who===who){prev.look=look;prev.body?.setLook(look);return prev.pending}
-    drop(name);const o={look,who};all.set(name,o)
-    o.pending=loadHuman(who,look,{quality}).then(body=>{
-      if(o.gone)return body.dispose()
-      o.body=body
+    const who=bodyOf(name,look),o=all.get(name)||{}
+    o.look=look
+    if(o.who===who){
+      if(o.body?.who===who)o.body.setLook(look)
+      return o.pending
+    }
+    // Keep the current resident live while the replacement compiles.
+    const ticket={}
+    o.ticket=ticket;o.who=who;all.set(name,o)
+    if(o.body?.who===who){
+      o.body.setLook(look)
+      return o.pending=Promise.resolve()
+    }
+    o.pending=loadHuman(who,look,{quality}).then(async body=>{
+      if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
-      o.motion=createMotion(body);o.soft=createSoft(body,{firm:body.who==='leo'});o.face=createFace(body,{name})
-      body.root.visible=false;body.root.traverse(m=>{m.userData.name=name});scene.add(body.root)
-    }).catch(e=>{o.body?.dispose();o.body=null;if(!o.gone)console.warn('Using the simple figure for '+name+': '+e.message)})
+      try{
+        const motion=createMotion(body),soft=createSoft(body,{firm:body.who==='leo'}),face=createFace(body,{name})
+        // Soft tissue installs shader hooks. Compile the finished material.
+        await prepare?.(body.root)
+        if(o.gone||o.ticket!==ticket)return body.dispose()
+        if(o.look!==look)body.setLook(o.look)
+        const old=o.body
+        body.root.visible=!!old?.root.visible
+        body.root.traverse(m=>{m.userData.name=name})
+        scene.add(body.root)
+        Object.assign(o,{body,motion,soft,face})
+        old?.dispose()
+      }catch(error){body.dispose();throw error}
+    }).catch(e=>{
+      if(o.gone||o.ticket!==ticket)return
+      o.who=o.body?.who
+      console.warn('Keeping the current figure for '+name+': '+e.message)
+    })
     return o.pending
   }
   // Which of the two figures is drawn. The camera only sees layer 0, the mouse finds both.

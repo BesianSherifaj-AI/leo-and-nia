@@ -11,6 +11,7 @@ def verify(path):
     g,get,buf=readglb(path)
     err,names=skeleton(g,get)
     gpu=dict(attributes=0,morphs=0,textures=0,palette=0)
+    gpu['yarn']=2*sum((256>>i)**2*4 for i in range(9))
     gpu['palette']=16*(4*int(np.ceil(np.sqrt(4*len(names))/4)))**2
     count={'Near':0,'Far':0}
     panels={}
@@ -46,7 +47,7 @@ def verify(path):
             px=len(p)*(2 if any('NORMAL' in v for v in channels.values()) else 1)
             # Three r180 expands sparse geometry targets to RGBA32F layers.
             if px>16384:px=((px+16383)//16384)*16384
-            gpu['morphs']+=px*16*len(channels)
+            gpu['morphs']+=px*16*max(len(channels),24 if mesh['name']=='Near_Shirt' else 0)
         for v in channels.values():
             for i in v.values():assert np.isfinite(get(i)).all()
         if level=='Far':assert all(k.startswith('outfit_') for k in channels)

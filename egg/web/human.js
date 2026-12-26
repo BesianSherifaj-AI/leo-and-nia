@@ -5,7 +5,8 @@ import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds} from './cloth.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=26
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=28
+let tones
 const skins=new Set(['head','neck','arms','skin','nails','collarskin'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
 const headParts=new Set([...hair,'head','eye','eyel','eyer','iris','pupil','teeth','tongue'])
@@ -473,22 +474,30 @@ function ribClearance(bones,skeletons,who,parts){
       }
     }
     let active=false
+    function apply(select){
+      // B * inverse' = turn * B * inverse, with B the current joint matrix.
+      for(const slot of slots){
+        const {bone,source,dest}=slot
+        work.multiplyMatrices(select(slot),bone.matrixWorld)
+        dest.copy(bone.matrixWorld).invert().multiply(work).multiply(source)
+      }
+      active=true
+    }
+    const uniform=()=>turn
+    const segment=({bone})=>bone.name.startsWith('hinge_')?kneeShift:
+      bone.name.includes('thigh')?upperSwing:lowerSwing
     return {
       reset(){
         if(active)for(const slot of slots)slot.dest.copy(slot.source)
         active=false
       },
+      bend(){apply(segment)},
       swivel(origin,angle){
         normal.transformDirection(chest)
         turn.makeRotationAxis(normal,angle)
         a.setFromMatrixPosition(origin.matrixWorld)
         turn.setPosition(pivot.copy(a).applyMatrix4(turn).negate().add(a))
-        // B * inverse' = turn * B * inverse, with B the current joint matrix.
-        for(const {bone,source,dest} of slots){
-          work.multiplyMatrices(turn,bone.matrixWorld)
-          dest.copy(bone.matrixWorld).invert().multiply(work).multiply(source)
-        }
-        active=true
+        apply(uniform)
       }
     }
   }
@@ -509,7 +518,10 @@ function ribClearance(bones,skeletons,who,parts){
       // forward instead of sideways, tapering off outside the rib cage.
       const cross=(1-smooth(sign*hand.x,-.066,.068))*(1-smooth(hand.z,-.155,-.038))*
         (1-smooth(Math.abs(b.y),.18,.345))*(1-smooth(side,.088,.193))
-      ribs(near*(1-cross)*smooth(radius-side,.009,.034))
+      // A bent arm broadens above the elbow as the forearm lifts.
+      const flex=.010*smooth(hand.y-b.y,.012,.096)
+      const depth=radius-side+flex+(who==='nia'?.023:.008)
+      ribs(near*(1-cross)*smooth(depth,-.002,.027))
       front(cross*(1-smooth(-b.z,.17,.26)))
       let overlap=Math.max(0,radius-side)*near
       if(hand.y<.07&&side>.068){
@@ -546,9 +558,52 @@ function ribClearance(bones,skeletons,who,parts){
   // A raised, outward knee can trap the thumb under the thigh. Let the
   // trouser leg turn a few degrees inward about the hip-to-ankle axis.
   // Neither foot, the hip nor any contact point moves with this turn.
+  // In a recline both knee poles can pass through the opposite leg.
+  // Swing the two segments separately to avoid twisting the ankle cuff.
+  const upperSwing=new T.Matrix4(),lowerSwing=new T.Matrix4(),kneeShift=new T.Matrix4()
+  const rot=new T.Quaternion(),target=b.clone(),lateral=b.clone(),other=b.clone()
+  function swing(matrix,joint){
+    rot.setFromUnitVectors(probe.subVectors(b,joint).normalize(),out.subVectors(target,joint).normalize())
+    matrix.makeRotationFromQuaternion(rot)
+    matrix.setPosition(pivot.copy(joint).applyMatrix4(matrix).negate().add(joint))
+  }
   function trouser(key,sign){
     const thigh=bones['thigh'+key],knee=bones['calf'+key],ankle=bones['foot'+key]
     const skin=palette(key,['thigh','calf','soft_thigh','soft_calf','hinge_knee'])
+    const opposite=key==='_l'?'_r':'_l'
+    function uncross(){
+      a.setFromMatrixPosition(thigh.matrixWorld)
+      hand.setFromMatrixPosition(ankle.matrixWorld)
+      axis.subVectors(hand,a).normalize()
+      if(Math.abs(axis.y)>.42)return false
+      other.setFromMatrixPosition(bones['thigh'+opposite].matrixWorld)
+      lateral.subVectors(a,other)
+      const width=lateral.length()
+      if(width<1e-6)return false
+      const extended=smooth(hand.distanceTo(a)/width,3.15,3.47)
+      if(!extended)return false
+      lateral.multiplyScalar(1/width)
+      other.setFromMatrixPosition(bones['foot'+opposite].matrixWorld)
+      const apart=smooth(probe.subVectors(hand,other).dot(lateral)/width,.81,.96)
+      if(!apart)return false
+      b.setFromMatrixPosition(knee.matrixWorld)
+      other.setFromMatrixPosition(bones['calf'+opposite].matrixWorld)
+      const separation=probe.subVectors(b,other).dot(lateral)/width
+      const mix=extended*apart*(1-smooth(separation,.53,.86))*(1-smooth(Math.abs(axis.y),.18,.42))
+      if(mix===0)return false
+      // The circle about the hip-to-ankle line keeps both lengths fixed.
+      leg.subVectors(b,a).projectOnPlane(axis)
+      const radius=leg.length()
+      if(radius<1e-5)return false
+      target.set(0,1,0).addScaledVector(lateral,-.14).projectOnPlane(axis).setLength(radius)
+      target.lerp(leg,1-mix).setLength(radius).sub(leg)
+      kneeShift.makeTranslation(target)
+      target.add(b)
+      swing(upperSwing,a)
+      swing(lowerSwing,hand)
+      skin.bend()
+      return true
+    }
     const sites=['hand','thumb_03','middle_01','index_03','middle_03','pinky_03','lowerarm'].map(n=>bones[n+key])
     const upper=bones['upperarm'+key],shoulder=a.clone()
     function clearance(from,radius){
@@ -571,6 +626,7 @@ function ribClearance(bones,skeletons,who,parts){
     }
     return ()=>{
       skin.reset()
+      if(uncross())return
       b.setFromMatrixPosition(knee.matrixWorld).applyMatrix4(toChest)
       const spread=smooth(sign*b.x,.105,.156)
       if(!spread)return
@@ -625,21 +681,55 @@ async function createPart(factory,args,label){
   return null
 }
 
+// Three specializes its shader by morph count. Both residents can use
+// the same program if the smaller palette has zero-weight trailing slots.
+function alignPrograms(o){
+  const g=o.geometry,weights=o.morphTargetInfluences
+  if(!weights||o.name.startsWith('Far_'))return
+  const count={Near_Neck:24,Near_Shirt:24}[o.name]
+  if(!count||weights.length>=count)return
+  for(const layers of Object.values(g.morphAttributes)){
+    while(layers.length<count)layers.push(layers[0])
+  }
+  while(weights.length<count)weights.push(0)
+}
+
+function coversChest(part){
+  if(!part)return false
+  if(part.coversChest!=null)return part.coversChest
+  const neck=part.meshes.find(m=>m.name==='Near_Neck')
+  if(part.meshes.some(m=>/chest/i.test(m.name)))return true
+  if(!neck)return false
+  const g=neck.geometry
+  if(!g.boundingBox)g.computeBoundingBox()
+  return g.boundingBox.min.y<1.42
+}
+
 export async function loadHuman(who,look={},options={}){
   const {quality='high',from=base}=options,release=[]
   const url=String(from).replace(/\/?$/,'/')+who+'.glb?v='+revision
   const bodyURL=String(from).replace(/\/?$/,'/')+'body-'+who+'.glb?v='+revision
   const custom=from!==base
-  const [file,createHead,createHair,skinMaterial]=await Promise.all([
+  const [file,createHead,createHair,skinMaterial,swatches]=await Promise.all([
     custom?acquire(url,quality,release):
       acquire(bodyURL,quality,release).catch(()=>acquire(url,quality,release)),
     optional(options.createHead,()=>import('./head.js'),'createHead'),
     optional(options.createHair,()=>import('./hair.js'),'createHair'),
-    optional(options.skinMaterial,()=>import('./skin.js'),'skinMaterial')
+    optional(options.skinMaterial,()=>import('./skin.js'),'skinMaterial'),
+    options.skinMaterial!==undefined?{}:tones??=fetch(base+'tone.json').then(r=>r.json()).catch(()=>({}))
   ])
   const model=clone(file.scene),root=new T.Group()
   // File +Z becomes Egg -Z. Bone-local landmarks are unchanged.
   model.rotation.y=Math.PI;root.add(model);root.updateMatrixWorld(true)
+  // The eye bones and the hair chains inherit this once. Skin weights
+  // fade the change into the neck without moving the collar or shoulders.
+  const skull=model.getObjectByName('head')
+  const headScale=who==='nia'?1.16:1.012,headDrop=who==='nia'?.012:.003
+  if(skull){
+    skull.scale.setScalar(headScale)
+    skull.position.add(new T.Vector3(0,-headDrop,0).applyQuaternion(skull.parent.getWorldQuaternion(new T.Quaternion()).invert()))
+    root.updateMatrixWorld(true)
+  }
   const bones={},rest={},faces=[],meshes=[],parts=[],materials=new Map(),skeletons=new Map()
   const scalp={value:0},folds=new Float32Array(10),up=new T.Vector3(0,1,0)
   const marks=model.userData.marks||{},current={...looks[who==='nia'?'Nia':'Leo']}
@@ -647,15 +737,16 @@ export async function loadHuman(who,look={},options={}){
   model.traverse(o=>{
     if(o.isBone){
       bones[o.name]=o
-      rest[o.name]={p:o.position.clone(),q:o.quaternion.clone(),at:root.worldToLocal(o.getWorldPosition(new T.Vector3()))}
+      rest[o.name]={p:o.position.clone(),q:o.quaternion.clone(),scale:o.scale.clone(),at:root.worldToLocal(o.getWorldPosition(new T.Vector3()))}
     }
   })
   const first=model.getObjectByProperty('isSkinnedMesh',true)
   const skeleton=first.skeleton
-  Object.assign(skeleton,{byName:bones,rest,marks,model,root})
+  Object.assign(skeleton,{byName:bones,rest,marks,model,root,headScale,headDrop})
   Object.assign(current,look)
   const args={who,look:current,quality,skeleton}
   const portrait=await createPart(createHead,args,'head')
+  const hasChest=coversChest(portrait)
   const headInfo=portrait||{meshes:[],faces:[],shapes:[]}
   // Give hair the same attachment points even when only the old head exists.
   const anchor=Object.isExtensible(headInfo)?headInfo:{...headInfo}
@@ -686,10 +777,18 @@ export async function loadHuman(who,look={},options={}){
   }
   const unused=[],owned=new Set(attached.flatMap(p=>p.meshes))
   const skinParts=new Map()
+  const skinVariation=()=>1+.33*T.MathUtils.clamp(Number(current.face?.tone??current.face?.[9])||0,-1,1)
+  function skinTone(){
+    const native=looks[who==='nia'?'Nia':'Leo'].skin
+    const color=current.skin===native?swatches[who]||native:current.skin
+    // The fine and distant arm maps share a neutral sRGB midpoint of 212.
+    return new T.Color(color).multiplyScalar(skinVariation()/.658)
+  }
   function makeSkin(src,role){
-    const maps={map:src.map,normalMap:src.normalMap,roughnessMap:src.roughnessMap}
+    const maps={name:src.name,map:src.map,normalMap:src.normalMap,roughnessMap:src.roughnessMap}
     try{
-      const m=skinMaterial({maps,tone:current.skin,quality,who,role})
+      const tone=options.skinMaterial?current.skin:skinTone()
+      const m=skinMaterial({maps,tone,quality,who,role})
       if(m?.isMaterial){m.name=src.name;return m}
     }catch(e){console.warn('Using the original skin material',e)}
   }
@@ -698,14 +797,14 @@ export async function loadHuman(who,look={},options={}){
     const far=o.name.startsWith('Far_')||o.parent.name.startsWith('Far_')
     hasFar||=far
     const src=o.material,role=roleOf(src),id=src.uuid+far
-    if((portrait&&partOf(role)==='head')||(groom&&isHair(role))){
+    if((portrait&&partOf(role)==='head')||(hasChest&&role==='collarskin')||(groom&&isHair(role))){
       unused.push(o);return
     }
     if(!materials.has(id)){
       let m
       if(skinMaterial&&!far&&['arms','nails','collarskin'].includes(role)){
         m=makeSkin(src,role)
-        if(m)skinParts.set(id,{src,role,tone:current.skin,meshes:[]})
+        if(m)skinParts.set(id,{src,role,tone:current.skin,variation:skinVariation(),meshes:[]})
       }
       materials.set(id,m||surface(src,far,folds,up,scalp))
     }
@@ -726,6 +825,7 @@ export async function loadHuman(who,look={},options={}){
     meshes.push(mesh)
   }
   if(portrait)faces.push(...portrait.faces||[])
+  for(const mesh of meshes)alignPrograms(mesh)
   const face=parts.find(p=>p.role==='head'&&!p.far)?.o
   if(face?.morphTargetDictionary)face.onBeforeRender=()=>updateFolds(face,folds)
   // The pose controllers own the principal joints. Propagate the supporting
@@ -769,11 +869,16 @@ export async function loadHuman(who,look={},options={}){
     // changes that tone, never multiply it by the legacy tint a second time.
     for(const [id,m] of materials){
       const skin=skinParts.get(id)
-      if(!skin){tint(m,current,who);continue}
-      if(skin.tone===current.skin)continue
+      if(!skin){
+        if(portrait&&swatches[who]&&['arms','collarskin'].includes(roleOf(m)))m.color.copy(skinTone())
+        else tint(m,current,who)
+        continue
+      }
+      if(skin.tone===current.skin&&skin.variation===skinVariation())continue
       const next=makeSkin(skin.src,skin.role)
       if(!next)continue
       skin.tone=current.skin
+      skin.variation=skinVariation()
       for(const mesh of skin.meshes)mesh.material=next
       materials.set(id,next)
       if(m!==next)m.dispose()
@@ -804,7 +909,7 @@ export async function loadHuman(who,look={},options={}){
   }
   setLook(look)
   for(const p of attached)p.setDetail?.('near')
-  return {who,root,model,bones,rest,marks,skeleton,faces,meshes,look:current,shapes,shape,setLook,
+  const body={who,root,model,bones,rest,marks,skeleton,faces,meshes,look:current,shapes,shape,setLook,
     update(dt,p,info){portrait?.update?.(info);groom?.update?.(dt,p,info)},
     setDetail(level){if(near!==(level!=='far')){near=level!=='far';for(const p of attached)p.setDetail?.(level);show()}},
     setHead(visible){if(head!==visible){head=visible;show()}},
@@ -816,4 +921,7 @@ export async function loadHuman(who,look={},options={}){
       for(const s of new Set(skeletons.values()))s.dispose()
       for(const free of release)free()
     }}
+  try{await options.prepare?.(body.root)}
+  catch(error){body.dispose();throw error}
+  return body
 }

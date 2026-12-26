@@ -107,6 +107,10 @@ if(cam==='face'){target=W('eye_l').lerp(W('eye_r'),.5);target.y-=.024;distance=.
 if(cam==='profile'){target=W('eye_l').lerp(W('eye_r'),.5);target.z+=.063;target.y-=.017;distance=.77}
 if(cam==='hands'){target=mark('hand_l','palm_l');distance=.56}
 if(cam==='chest'){target=W('upperarm_l').lerp(W('upperarm_r'),.5);target.y-=.12;distance=1.55}
+if(cam==='tee'){target=W('spine_03');target.y-=.065;distance=.98}
+if(cam==='denim'){target=W('thigh_l').lerp(W('calf_l'),.36);distance=.61}
+if(cam==='sleeve'){target=W('upperarm_l').lerp(W('lowerarm_l'),.54);distance=.71}
+if(cam==='jeans'){target=W('thigh_l').lerp(W('thigh_r'),.5);target.y-=.125;distance=1.24}
 if(cam==='feet'){target=W('foot_l');distance=.72}
 if(cam==='knee'){target=W('calf_l');distance=1.14}
 // Two adjacent 768 px tiles share a full-length camera and ground plane.
@@ -124,7 +128,7 @@ if(cam==='figure'||cam==='catalogue'){
   floor.rotation.x=-Math.PI/2
   floor.position.y=-.001
   floor.receiveShadow=true
-  scene.add(floor)
+  if(!query.has('mask'))scene.add(floor)
 }
 const angle=+get('angle',12)*Math.PI/180,pitch=+get('pitch',0)*Math.PI/180
 if(cam==='palm'||cam==='nails'){
@@ -136,12 +140,58 @@ if(cam==='palm'||cam==='nails'){
   camera.position.copy(target).addScaledVector(normal,cam==='palm'?distance:-distance)
 }else camera.position.copy(target).addScaledVector(V(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),-Math.cos(angle)*Math.cos(pitch)),distance)
 camera.lookAt(target)
-if(picture){
+if(query.has('mask')){
+  scene.background=new T.Color(0xffffff)
+  scene.overrideMaterial=new T.MeshBasicMaterial({color:0,side:T.DoubleSide})
+  gl.render(scene,camera)
+}else if(picture){
   const hour=({day:10,warm:17.5,night:23})[get('light','day')]
   picture.light.set({s:{sky:{hour,weather:'clear'}},focus:target})
   picture.resize(innerWidth,innerHeight,1)
   picture.render(scene,camera,0)
 }else gl.render(scene,camera)
 window.review={body,gl,scene,camera,mark}
-window.lab={step(){},info:()=>({calls:gl.info.render.calls,error:gl.getContext().getError()})}
+function profile(){
+  const p=V(),point=V()
+  let chin=0,top=innerHeight,sole=0
+  for(const mesh of body.meshes){
+    if(!mesh.visible||!mesh.isSkinnedMesh)continue
+    const face=mesh.name==='Near_Head',hair=/Hair|Scalp/i.test(mesh.name)
+    const feet=mesh.name==='Near_Shoes'
+    if(!face&&!hair&&!feet)continue
+    const pos=mesh.geometry.attributes.position
+    for(let i=0;i<pos.count;i++){
+      p.fromBufferAttribute(pos,i)
+      if(face&&(p.z<.109||Math.abs(p.x)>.023))continue
+      mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld).project(camera)
+      const y=innerHeight*(1-point.y)/2
+      if(face)chin=Math.max(chin,y)
+      if(hair)top=Math.min(top,y)
+      if(feet)sole=Math.max(sole,y)
+    }
+  }
+  return {who,chin,top,sole,ratio:(chin-top)/(sole-top)}
+}
+async function programs(){
+  const other=await loadHuman(who==='leo'?'nia':'leo')
+  const {createSoft}=await import('../../../web/soft.js')
+  createSoft(other,{firm:other.who==='leo'})
+  const ids=b=>Object.fromEntries(b.meshes.filter(o=>o.visible&&o.isMesh)
+    .map(o=>[o.name,gl.properties.get(o.material).currentProgram?.id]))
+  gl.render(scene,camera)
+  const count=gl.info.programs.length
+  scene.add(other.root)
+  gl.render(scene,camera)
+  const first=ids(body),next=ids(other),all=gl.info.programs.length
+  const changes={}
+  for(const name of Object.keys(first)){
+    if(next[name]==null||first[name]===next[name])continue
+    const key=id=>gl.info.programs.find(p=>p.id===id)?.cacheKey.split(',')||[]
+    const a=key(first[name]),b=key(next[name])
+    changes[name]=a.flatMap((v,i)=>v===b[i]?[]:[[i,v,b[i]]]).slice(0,6)
+  }
+  other.dispose()
+  return {changes,count,all}
+}
+window.lab={step(){},profile,programs,info:()=>({calls:gl.info.render.calls,error:gl.getContext().getError()})}
 document.title='ready'

@@ -849,7 +849,7 @@ def fabric(role,who,size=512):
             seam -= 1.4*bead((v-.897)*512,2)
             # The folded band casts a fine shadow against the sleeve. Keep
             # a bright roll at the turned edge and a dark return inside it.
-            c += 16*bead(v-.804,.006)-34*bead(v-.743,.006)-23*bead(v-.886,.005)
+            c += 16*bead(v-.804,.006)-(5 if size>512 else 34)*bead(v-.743,.006)-23*bead(v-.886,.005)
             h += .72*bead(v-.802,.007)-.54*bead(v-.744,.006)
             side = (abs(x/size-.5)-.25-.035*((v-.55)/.19)**2)*512
             seam += (thread(side+1.8,y)-bead(side,1.25))*ramp(v,.35,.4)*ramp(v,.706,.675)
@@ -857,8 +857,8 @@ def fabric(role,who,size=512):
             cap = .177+.050*ramp(v,.158,.373)
             join = (abs(x/size-.503)-cap)*512
             stitch = ramp(v,.071,.149)*ramp(v,.396,.342)
-            seam += (thread(join-2,y)-1.48*bead(join,1.18))*stitch
-            c -= (19*bead(join,5)+7*ramp(join,0,6))*stitch
+            seam += (thread(join-2,y)-1.06*bead(join,1.18))*stitch*(.34 if size>512 else 1.)
+            c -= (19*bead(join,5)+7*ramp(join,0,6))*stitch*(.14 if size>512 else 1.)
             # Sleeve ease forms a few short arcs below the armhole.
             pull = ramp(join,-4,18)*ramp(join,85,48)*ramp(v,.33,.25)*ramp(v,.05,.15)
             wrinkles = np.sin(.152*join+13*v+4*np.cos(v*19))
@@ -876,7 +876,7 @@ def fabric(role,who,size=512):
             # The red-blue difference marks copper hardware and warm yarn
             # for the casual shader. Green carries neutral cloth for all cuts.
             def twill(d,run):
-                return bead(d,1.02)*(.75+.25*np.cos(run*1.42))
+                return bead(d,.64)*(.61+.39*np.cos(run*1.42))
             down = ramp(v,.252,.28)
             edge = abs(u-.5)
             seam = (thread((edge-.007)*512,y)-1.1*bead(edge*512,1.2))*down

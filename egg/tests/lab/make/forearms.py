@@ -297,6 +297,23 @@ def _skin_maps(arm,J,leo):
     veins += .76*bell(s+15+.12*f+3*np.cos(f*.056),1.6)
     veins += .45*bell(s+2-.42*f+2*np.cos(f*.065),1.24)*bell(f-31,44)
     veins *= back*bell(f+10,109)*fade(f,95,66)*(1 if leo else .61)
+    # Project elbow flexion lines and the shallow forearm veins into the
+    # actual bone frame. Stop above the wrist so the hand atlas is unchanged.
+    joint=J['lowerarm_l']*1000
+    axis=unit(J['hand_l']-J['lowerarm_l'])
+    span=unit(np.cross(axis,[0.,0.,1.]))
+    face=unit(np.cross(span,axis))
+    def coord(v):return (x-joint[0])*v[0]+(y-joint[1])*v[1]+(z-joint[2])*v[2]
+    shaft,across,depth=coord(axis),coord(span),coord(face)
+    arm=fade(shaft,-97,-35)*fade(shaft,214,170)*fade(x,194,300)
+    inner=fade(depth,2,26)*arm
+    crease=shaft+4.6*np.sin(.066*across+.3)-.22*across
+    elbow=(line(crease-7,1.7)+.64*line(crease+1,.98)+.41*line(crease-13,1.3))*inner*bell(across,26)
+    folds+=.88*elbow
+    redness+=arm*bell(shaft,27)*(.41+.58*fade(depth,8,-19))
+    vein=bell(across+8-.076*shaft+3.4*np.sin(.043*shaft),1.8)
+    vein+=.48*bell(across-10+.115*shaft+2*np.cos(.087*shaft),1.4)
+    veins+=vein*arm*fade(shaft,-14,42)*(.82 if leo else .45)
     grain = noise(rng,f.shape)
     rose = redness+.62*pads+.13*noise(rng,f.shape,25)
     collar = fade(y,1330,1377)
@@ -304,6 +321,18 @@ def _skin_maps(arm,J,leo):
                          (np.arange(height,dtype='f')[:,None]+.5)/height-.15),.116,.138)
     base = 212+1.72*grain+2.15*noise(rng,f.shape,9)+1.58*noise(rng,f.shape,42)
     base += detail*(.96 if leo else .75)-17.5*folds
+    if leo:
+        # Fine tapered strokes change direction as they wrap around the
+        # radius. Deterministic cells avoid mirrored comb-like lines.
+        angle=np.arctan2(across,depth)*36
+        q=(angle+.14*shaft)/3.85
+        k=shaft/6.9
+        seed=np.floor(q)*17.37+np.floor(k)*41.69
+        phase=np.mod(np.sin(seed)*1831.42,1.)
+        linepos=q%1-.23-.5*phase+.19*(k%1-.5)+.052*np.sin(k%1*4.6)
+        hairs=bell(linepos,.059)*bell(k%1-.49,.245)*arm*fade(shaft,-29,12)
+        hairs*=fade(depth,25,-9)*(.34+.66*phase)
+        base-=61*hairs
     base *= 1+collar*(throat(x,y,z,leo)*(1-.102*binding)-1)
     color = np.stack([base+4*rose-8*veins+15*palm,
                       base-15*rose-4*veins+9*palm,
