@@ -6,12 +6,23 @@ What stands in square brackets is what the body does, from the next word on. Not
 words themselves: without brackets the face stays calm. The result is a checked list of cues for express.js."""
 import re
 
+<<<<<<< here
 RULES = """Choose your own expression or none. Only breathing, blinking and lip sync happen by themselves. Optional cues in square brackets precede the word they start on. Brackets alone are silent. Example: "[left brow up] Really? [look at Mia, lips pressed 2s] I wonder."
 Face: brows up, inner brows up, brows down, eyes wide, squint, eyes closed, wink, smile, grin, mouth corners down, lips pressed, pout, jaw open, nose wrinkled, cheeks puffed, tongue out, bite lip, laugh, yawn, or any other muscle in plain words.
 Head, eyes and upper body: nod, shake head, turn left, tilt right, chin up, chin down, look at a name, look up, look down, look away, lean forward, lean back.
 Hands: right hand, left hand or both hands, where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), the palm (up, down, in, out) and the fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
 Voice: quieter, louder, slower, faster, higher, lower, pause. Breath: deep breath, hold breath.
 Add slightly, strongly or a number from 0 to 1 for how much, left or right for one side, 2s for how long, keep to hold it until you change it. relax lets go of everything."""
+=======
+RULES = """You choose what to show, hide or mix. Plain speech never chooses a face. Silence, refusing and doing nothing are fine. Put choices in square brackets before a word, or alone for a silent answer. A comma combines choices. Consecutive brackets play in order. [relax] lets go.
+Choose a face by name if you wish. Smile, genuine smile, polite smile, grin, smirk, laugh (with breath and shoulders), sadness, anger, fear, disgust, surprise, pride (chin up), shyness (chin down and tilted), boredom, tiredness, concentration, doubt (one brow raised), relief. Mix with + as in [sadness .4 + genuine smile .6]. Use suppressed before a face to hold it back.
+Or move muscles. Brows up or down, inner brows up, eyes wide or closed, heavy lids, squint, lower lids up, eye corners tightened, cheeks up or puffed, nose wrinkled, dimples, mouth corners up, down or tightened, mouth stretched or closed, mouth left or right, lips pressed, rounded or pushed out, upper lip up, lower lip down, upper or lower lip raised or rolled in, chin tightened, jaw open, left, right or forward, tongue out. Also blink, wink, frown, pout, bite lip, kiss, yawn.
+Add slightly, strongly or 0 to 1 for strength, left or right for a paired muscle, 2s for duration (up to 30s), keep to hold. Slowly eases in. [change to relief over 3s] blends away the previous face.
+Effort and heat can bring blush and sweat, cold can turn skin pale and light affects pupils. Choose blush, pale, sweat, pupils (0 small to 1 large), watery eyes or tears. Add auto to give control back. Look up, down, away, at a name, at a partner's eyes or mouth. Use focus .5m (0.15 to 100m), focus auto, steady gaze, gaze auto, release gaze, blink off, blink on, lids 0 to 1 or release lids.
+Nod, shake head, turn left or right, tilt left or right, chin up or down, lean forward or back. Right hand, left hand or both hands, then where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), palm (up, down, in, out) and fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
+Voice: quieter, louder, slower, faster, higher or lower. You can pause, take a deep breath, hold breath or resume breathing.
+Give your pose a short name with [save face NAME]. For a sequence put [record face NAME] before it and [end face] after. [use face NAME] recalls it. Only [share face NAME] shares it. Use another's shared face with [use face NAME from PERSON]."""
+>>>>>>> team 3
 
 # A clipped answer can end in a cue. Its words still belong to the body.
 SPOKEN = re.compile(r"\[([^\[\]]*)(?:\]|(?=\[)|\Z)")
@@ -28,13 +39,50 @@ FACE = {
     "jaw tight": {"lips pressed": .5, "jaw forward": .2}, "nose wrinkled": {"nose wrinkled": 1}, "sneer": {"nose wrinkled": .7, "upper lip up": .6}, "upper lip up": {"upper lip up": 1},
     "lower lip down": {"lower lip down": 1}, "cheeks puffed": {"cheeks puffed": 1}, "tongue out": {"tongue out": 1, "jaw open": .35}, "bite lip": {"lower lip rolled in": .9}, "dimples": {"dimples": 1},
     "lips rolled in": {"upper lip rolled in": .8, "lower lip rolled in": .8}, "mouth stretched": {"mouth stretched": 1}, "mouth left": {"mouth left": 1}, "mouth right": {"mouth right": 1},
-    "laugh": {"mouth corners up": .9, "cheeks up": .7, "jaw open": .45, "squint": .45, "upper lip up": .3}, "yawn": {"jaw open": 1, "eyes closed": .8, "brows up": .4},
+    "laugh": {"mouth corners up": .9, "cheeks up": .8, "jaw open": .45, "squint": .45, "upper lip up": .3, "eye corners tightened": .7, "lower lids up": .55, "laugh": 1},
+    "yawn": {"jaw open": 1, "eyes closed": .8, "brows up": .4},
+    "lower lids up": {"lower lids up": 1}, "lower lid up": {"lower lids up": 1},
+    "eye corners tightened": {"eye corners tightened": 1}, "eye corner tightened": {"eye corners tightened": 1},
+    "heavy lids": {"heavy lids": 1}, "heavy lid": {"heavy lids": 1}, "chin tightened": {"chin tightened": 1},
+    "mouth corners tightened": {"mouth corners tightened": 1}, "mouth corner tightened": {"mouth corners tightened": 1},
+    "inner brow up": {"inner brows up": 1}, "dimple": {"dimples": 1}, "mouth closed": {"mouth closed": 1},
+    "upper lip rolled in": {"upper lip rolled in": 1}, "lower lip rolled in": {"lower lip rolled in": 1},
+    "upper lip raised": {"upper lip raised": 1}, "lower lip raised": {"lower lip raised": 1},
+}
+# Optional poses, invoked only by an explicit bracket. They describe what to move,
+# never what anyone is feeling. No expression name reaches the observer.
+POSES = {
+    "genuine smile": {"mouth corners up": 1, "cheeks up": .82, "lower lids up": .58, "eye corners tightened": .73, "squint": .27},
+    "polite smile": {"mouth corners up": .58, "mouth corners tightened": .18, "lips pressed": .12},
+    "sadness": {"inner brows up": 1, "brows down": .42, "mouth corners down": .93, "lower lip raised": .22, "chin tightened": .48, "heavy lids": .24},
+    "anger": {"brows down": 1, "eyes wide": .43, "lower lids up": .64, "nose wrinkled": .24, "lips pressed": .86, "jaw forward": .29},
+    "fear": {"inner brows up": .94, "brows up": .74, "brows down": .38, "eyes wide": 1, "lower lids up": .38, "mouth stretched": .84, "jaw open": .48},
+    "disgust": {"nose wrinkled": 1, "upper lip up": .81, "cheeks up": .38, "squint": .48, "lower lip raised": .42, "mouth corners down": .34},
+    "surprise": {"inner brows up": .87, "brows up": 1, "eyes wide": 1, "jaw open": .8, "lips rounded": .24},
+    "pride": {"mouth corners up": .58, "dimples": .55, "lower lids up": .36, "brows up": .32, "mouth closed": .34, "nod": 13},
+    "shyness": {"mouth corners up": .38, "cheeks up": .46, "eyes closed": .32, "lips pressed": .58, "lower lip rolled in": .33, "nod": -16, "tilt": 9},
+    "boredom": {"heavy lids": .89, "mouth corners down": .28, "mouth stretched": .17, "lower lip down": .23},
+    "tiredness": {"heavy lids": 1, "eyes closed": .27, "inner brows up": .28, "brows down": .14, "jaw open": .32, "mouth corners down": .23},
+    "concentration": {"brows down": .63, "squint": .55, "lower lids up": .3, "lips pressed": .44, "mouth stretched": .11},
+    "doubt": {"brows up": 1, "inner brows up": .72, "dimples": .52, "mouth corners down": .38},
+    "relief": {"inner brows up": .24, "eyes closed": .36, "cheeks up": .32, "mouth corners up": .44, "jaw open": .26},
+}
+ALIASES = {
+    "smile genuinely": "genuine smile", "smile politely": "polite smile", "sad": "sadness", "angry": "anger",
+    "afraid": "fear", "scared": "fear", "fearful": "fear", "disgusted": "disgust", "surprised": "surprise",
+    "proud": "pride", "shy": "shyness", "bored": "boredom", "tired": "tiredness", "sleepy": "tiredness",
+    "concentrate": "concentration", "focused": "concentration", "doubtful": "doubt", "skeptical": "doubt",
+    "sceptical": "doubt", "relieved": "relief",
 }
 PAIRED = {"brows up": "brow up", "brows down": "brow down", "eyes wide": "eye wide", "squint": "squint", "eyes closed": "eye closed", "cheeks up": "cheek up", "mouth corners up": "mouth corner up",
+          "inner brows up": "inner brow up", "lower lids up": "lower lid up", "eye corners tightened": "eye corner tightened",
+          "heavy lids": "heavy lid", "chin tightened": "chin tightened", "mouth corners tightened": "mouth corner tightened",
           "mouth corners down": "mouth corner down", "lips pressed": "lips pressed", "nose wrinkled": "nose wrinkled", "mouth stretched": "mouth stretched", "dimples": "dimple", "upper lip up": "upper lip up", "lower lip down": "lower lip down"}
 # How a body says the same thing in other words.
 SAME = [(r"\beye ?brow", "brow"), (r"\bmouth corners? lifted\b|\blips? curl(?:ed)? up\b|\bcorners? of (?:the |your |my )?mouth up\b", "mouth corners up"), (r"\bcorners? of (?:the |your |my )?mouth down\b", "mouth corners down"),
-        (r"\b(?:raise[sd]?|lift(?:s|ed)?|arch(?:es|ed)?) (?:an? |one |the |my |your |both )?((?:left |right |inner )?(?:brows?|cheeks?))\b", r"\1 up"), (r"\b(?:lower(?:s|ed)?|furrow(?:s|ed)?|knit) (?:the |my |your )?(brows?)\b", r"\1 down"),
+        (r"\b(?:raise[sd]?|lift(?:s|ed)?) (?:the |my |both )?((?:left |right )?lower (?:eye)?lids?)\b", r"\1 up"), (r"\blower eyelid", "lower lid"),
+        (r"\btighten(?:s|ed)? (?:the |my |both )?((?:left |right )?eye corners?)\b|\b(eye corners?) tight\b", r"\1\2 tightened"),
+        (r"\b(?:raise[sd]?|lift(?:s|ed)?|arch(?:es|ed)?) (?:an? |one |the |my |your |both )?((?:left |right )?(?:inner )?(?:brows?|cheeks?))\b", r"\1 up"), (r"\b(?:lower(?:s|ed)?|furrow(?:s|ed)?|knit) (?:the |my |your )?((?:left |right )?brows?)\b", r"\1 down"),
         (r"\bfurrowed brows?\b|\bbrows? (?:furrowed|knit|together)\b", "brows down"), (r"\bbrows? (?:raised|lifted|arched)\b", "brows up"), (r"\braised brows?\b", "brows up"),
         (r"\b(?:widen(?:s|ed)?) (?:the |my |your )?eyes\b|\bwide eyes\b|\beyes widen(?:ed)?\b", "eyes wide"), (r"\b(?:close[sd]?|shut)s? (?:the |my |your |both )?eyes\b|\beyes shut\b", "eyes closed"),
         (r"\b(?:narrow(?:s|ed)?) (?:the |my |your )?eyes\b|\beyes narrow(?:ed)?\b|\bsquint(?:s|ing|ed)?\b", "squint"), (r"\bsmil(?:es|ing|ed)\b", "smile"), (r"\bgrin(?:s|ning|ned)\b", "grin"), (r"\bsmirk(?:s|ing|ed)\b", "smirk"),
@@ -55,6 +103,34 @@ INWARD = {"heart": "back", "chin": "back", "cheek": "in", "mouth": "back", "head
 FINGERS = {"thumb up": (0, 1, 1, 1, 1), "thumbs up": (0, 1, 1, 1, 1), "peace": (.8, 0, 0, 1, 1), "point": (.7, 0, 1, 1, 1), "pointing": (.7, 0, 1, 1, 1), "finger": (.7, 0, 1, 1, 1), "fist": (.8, 1, 1, 1, 1), "pinch": (.45, .5, .3, .25, .2),
            "ok": (.45, .5, .1, .08, .05), "open": (0, 0, 0, 0, 0), "spread": (0, 0, 0, 0, 0), "flat": (.1, 0, 0, 0, 0), "relaxed": (.25, .3, .35, .4, .45)}
 QUICK = {"wink": .28, "blink": .18}
+NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+TIME = re.compile(r"(?<![\w.])(" + NUMBER + r")\s*s(?:ecs?|econds?)?\b", re.I)
+STRENGTH = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?\s*%|\d*\.\d+|[01])(?![\w.])")
+CHANGE = re.compile(r"\b(?:change|blend|fade|ease|shift|morph) (?:face )?(?:in)?to\b")
+OVER = re.compile(r"\bover\s+" + TIME.pattern)
+STORAGE = re.compile(r"^(save|record|end|use|recall|share) (?:my )?(?:face|expression)\b")
+PARTS = re.compile(r"(&|\band\b|\bthen\b|\bwhile\b|(?<!eye contact )\bwith\b(?! palm))")
+SLOW = re.compile(r"\b(?:slowly|gradually|slow)\b")
+SUPPRESS = re.compile(r"\b(?:suppress(?:ed|ing)?|hold(?:ing)? back|restrained|stifled)\b")
+AUTOMATIC = r"\b(?:auto|automatic|natural|normal)\b"
+SKIN = {
+    "blush": "blush", "blushing": "blush", "flush": "blush", "pale": "pale", "paleness": "pale", "go pale": "pale",
+    "sweat": "sweat", "sweating": "sweat", "tears": "tears", "tear up": "tears", "cry": "tears",
+    "watery": "watery", "watery eyes": "watery", "teary eyes": "watery", "eyes water": "watery", "pupil": "pupil", "pupils": "pupil",
+    "pupil size": "pupil", "dilate pupils": "pupil", "constrict pupils": "pupil",
+}
+SWITCHES = {
+    "blink off": ("blink", 0), "stop blinking": ("blink", 0), "blink on": ("blink", 1), "resume blinking": ("blink", 1),
+    "steady gaze": ("steady", 1), "hold gaze": ("steady", 1), "steady eyes": ("steady", 1), "gaze auto": ("steady", 0),
+    "resume breathing": ("breath", 1), "breathe normally": ("breath", 1), "release lids": ("release lids", 0),
+    "release focus": ("focus", -1), "blink auto": ("blink", 1),
+}
+# Keep the old loose grammar for physical acts. Poses need an explicit name.
+MUSCLES = [(key, re.compile(r"\b" + key.replace(" ", r"(?: \w+)? ") + r"\b"))
+           for key in sorted(FACE, key=len, reverse=True)]
+MUSCLE_NAMES = {part for pose in (*FACE.values(), *POSES.values()) for part in pose}
+MUSCLE_NAMES.difference_update(("nod", "tilt"))  # Head controls are in degrees.
+MUSCLE_NAMES.update(side + " " + one for one in PAIRED.values() for side in ("left", "right"))
 
 
 def _words(text):
@@ -96,75 +172,252 @@ def read(text):
         # Brackets in a row happen one after the other, like they are read.
         wait = 0 if before != count else wait
         end = .4 if count and count >= total else 0
+<<<<<<< here
         inner = m.group(1)[:200]
         _cue(inner, "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
         own = re.search(r"(\d+(?:\.\d+)?) ?s(?:ec|econds?)?\b", inner)
+=======
+        _cue(m.group(1), "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
+        own = TIME.search(m.group(1))
+>>>>>>> team 3
         wait, before = wait + (min(6, float(own.group(1))) if own else 1.1), count
     line = Line(re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+", " ", spoken + text[last:])).strip())
-    line.express, line.tone, line.unknown = cues[:8], tone[:6], unknown[:4]
+    if len(cues) > 32:
+        unknown.append("movements after cue 32")
+    if len(tone) > 6:
+        unknown.append("voice changes after 6")
+    line.express, line.tone, line.unknown = cues[:32], tone[:6], unknown[:4]
     return line
+
+
+def _strength(match):
+    raw = match.group(1)
+    return min(1., float(raw.rstrip("% ")) / (100 if "%" in raw else 1))
+
+
+def _stored(t, cue):
+    match = STORAGE.match(t)
+    verb = match.group(1)
+    name = t[match.end():].strip()
+    if verb == "end":
+        cue["end"] = True
+        return not name
+    if verb in ("use", "recall"):
+        verb = "use"
+        strength = re.search(r"(?<=\s)" + STRENGTH.pattern + "$", name)
+        if strength:
+            cue["strength"] = _strength(strength)
+            name = name[:strength.start()].strip()
+        name, sep, author = name.partition(" from ")
+        if sep:
+            if not re.fullmatch(r"[\w'-][\w' .-]{0,47}", author):
+                return False
+            cue["by"] = author
+    name = name.removeprefix("as ").removeprefix("called ")
+    if name.startswith('"') and name.endswith('"'):
+        name = name[1:-1]
+    if not name[:1].isalnum() or not re.fullmatch(r"[\w' .-]{1,48}", name):
+        return False
+    cue[verb] = name
+    return True
+
+
+def _control(t, amount, cue):
+    # Match a whole control so that "look at Nia's eyes" cannot become a skin or eyelid command.
+    clean = re.sub(r"\b(?:keep|stay|for|slowly|gradually)\b", "", t)
+    clean = " ".join(clean.split())
+    auto = bool(re.search(AUTOMATIC, clean))
+    key = re.sub(AUTOMATIC, "", clean).strip()
+    if clean in SWITCHES:
+        part, value = SWITCHES[clean]
+    elif clean in ("release gaze", "release look"):
+        part, value = "release gaze", 0
+    elif key == "focus" and auto:
+        part, value = "focus", -1
+    elif match := re.fullmatch(r"focus (?:at )?(" + NUMBER + r") *(m|cm|metres?|meters?)", clean):
+        part, value = "focus", float(match.group(1)) / (100 if match.group(2) == "cm" else 1)
+        if not .15 <= value <= 100:
+            return False
+    elif key in ("lids", "eyelids") and (amount is not None or auto):
+        part, value = ("release lids", 0) if auto else ("lids", amount)
+    else:
+        key = re.sub(LOTS + "|" + LITTLE, "", key).strip()
+        if key not in SKIN:
+            return None
+        part, value = SKIN[key], .65 if amount is None else amount
+        if key == "dilate pupils":
+            value = 1 if amount is None else amount
+        elif key == "constrict pupils":
+            value = 0 if amount is None else amount
+        if auto:
+            value = -1
+    cue["moves"].append({"part": part, "amount": value})
+    return True
+
+
+def _combine(rows, cue, mix):
+    # A saved pose must see preceding movements, even at the same timestamp.
+    if rows:
+        last = rows[-1]
+        actions = ("save", "use", "record", "share", "end")
+        if (not any(k in cue or k in last for k in actions) and not cue.get("replace")
+                and all(last.get(k) == cue.get(k) for k in ("seconds", "after", "ease"))):
+            moves = {m["part"]: m["amount"] for m in last["moves"]}
+            for move in cue["moves"]:
+                key, value = move["part"], move["amount"]
+                if mix and key in moves and key in MUSCLE_NAMES:
+                    value = round(min(1., value + moves[key]), 3)
+                moves.pop(key, None)
+                moves[key] = value
+            last["moves"] = [{"part": k, "amount": v} for k, v in moves.items()]
+            for key in ("look", "right", "left"):
+                last[key] = cue[key] or last[key]
+            if cue["look"]:
+                last.pop("feature", None)
+                if "feature" in cue:
+                    last["feature"] = cue["feature"]
+            return
+    rows.append(cue)
+
+
+def _parts(inner):
+    for clause in re.split("([,;])", inner):
+        # Names may contain ordinary words such as "and".
+        if STORAGE.match(clause.strip()):
+            yield clause
+            continue
+        if re.match(r"\s*mix(?:ed)?\b", clause):
+            clause = re.sub(r"&|\b(?:and|with)\b", "+", clause)
+        for phrase in PARTS.split(clause):
+            if "+" not in phrase:
+                yield phrase
+                continue
+            # A slow transition of a mixture moves all its muscles together.
+            over = OVER.search(phrase)
+            ease = over.group() if over else "over 1.2s" if SLOW.search(phrase) or CHANGE.search(phrase) else ""
+            times = TIME.findall(OVER.sub("", phrase))
+            duration = times[0] + "s" if len(times) == 1 else ""
+            keep = "keep" if re.search(r"\bkeep\b", phrase) else ""
+            for i, term in enumerate(phrase.split("+")):
+                if i:
+                    yield "+"
+                if ease and not OVER.search(term):
+                    term += " " + ease
+                if duration and not TIME.search(OVER.sub("", term)):
+                    term += " " + duration
+                yield term + " " + keep
 
 
 def _cue(inner, at, rest, cues, tone, unknown, after=0):
     # A movement without its own time relaxes a moment after the words it belongs to.
     usual = round(min(12, max(2.2, rest * .36 + 1.2)), 1)
-    extra, groups, looked = [], {}, False
+    rows, looked, mix, denied = [], False, False, False
+    inner = inner.lower().replace("’", "'")
     whole = bool(re.search(r",\s*(?:keep|hold)(?: it)?\s*$", inner))
     inner = re.sub(r",\s*(?:keep|hold)(?: it)?\s*$", "", inner)
     # A time on its own belongs to the movement before it.
-    inner, began = re.sub(r"[,;]\s*(?:for )?(\d+(?:\.\d+)?) ?(s|sec|secs|seconds?)\b", r" \1\2", inner), after
-    for part in re.split(r"([,;+&]|\band\b|\bthen\b|\bwhile\b|\bwith\b(?! palm))", inner):
-        if part.strip().lower() == "then":
+    inner = re.sub(r"[,;]\s*(?:for )?(" + NUMBER + r") ?(s|sec|secs|seconds?)\b", r" \1\2", inner)
+    for part in _parts(inner):
+        if part == "then":
             after = round(after + .8, 2)
+            mix = denied = False
             continue
-        if re.fullmatch(r"\s*(?:[,;+&]|and|while|with)\s*", part, re.I):
+        if part in (",", ";", "+", "&", "and", "while", "with"):
+            mix = part == "+"
+            if part in (",", ";"):
+                denied = False
             continue
-        t = " " + re.sub(r"[^\w\s.'%°-]", " ", part.lower()).strip() + " "
-        if not t.strip():
+        if not part.strip():
             continue
+        t = " ".join(part.split())
+        command = STORAGE.match(t)
+        if not command and re.match(r"^(?:save|record|share|recall|use)\b", t):
+            unknown.append(part.strip()[:40])
+            continue
+        if denied or not command and re.search(r"\b(?:not|no|without|never|don t|don't|avoid|refuse|stop(?! blinking))\b", t):
+            denied = True
+            unknown.append(part.strip()[:40])
+            continue
+        cue = {"at": at, "moves": [], "look": [], "right": [], "left": []}
+        if after:
+            cue["after"] = after
+        # Parse names before rewriting natural language. "My raised-eyebrow look" is a name.
+        stored = command and command.group(1) not in ("use", "recall")
+        if not stored and (over := OVER.search(t)):
+            cue["ease"] = min(29.8, float(over.group(1)))
+            t = t.replace(over.group(), " ")
+        if not command and (CHANGE.search(t) or SLOW.search(t)):
+            cue.setdefault("ease", 1.2)
+            if CHANGE.search(t):
+                cue["replace"] = True
+                t = CHANGE.sub(" ", t)
+            if t not in ("slow", "slowly") and "voice" not in t:
+                t = SLOW.sub(" ", t).strip()
+        time = None if stored else TIME.search(t)
+        seconds = min(30.0, float(time.group(1))) if time else None
+        if time:
+            t = (t[:time.start()] + " " + t[time.end():]).strip()
+            t = re.sub(r"\bfor\s*$", "", t).strip()
+        keep = whole or bool(re.search(r"\bkeep\b|\bhold\b(?! breath| back)|\bstay\b", t))
+        if command:
+            if not stored:
+                t = re.sub(r"\s+(?:keep|hold|stay)$", "", t)
+            if not _stored(t, cue):
+                unknown.append(part.strip()[:40])
+                continue
+            cue["seconds"] = 0 if stored or keep else seconds or max(usual, cue.get("ease", 0) + .2)
+            if "use" in cue and not keep and not seconds:
+                cue["natural"] = True  # A line's default hold must not retime a recording.
+            rows.append(cue)
+            continue
+        t = " " + re.sub(r"[^\w\s.'%°-]", " ", t).strip() + " "
         # "look left, then right" goes on looking.
         if looked and re.fullmatch(r"\s*(?:to the )?(?:left|right|up|down|away|back)\s*", t):
             t = " look" + t
-        for pattern, word in SAME:
-            t = re.sub(pattern, word, t)
-        looked = " look " in t
-        time = re.search(r"(\d+(?:\.\d+)?) ?(?:s|sec|secs|seconds?)\b", t)
-        t = t.replace(time.group(0), " ") if time else t
-        keep = whole or bool(re.search(r"\bkeep\b|\bhold\b(?! breath)|\bstay\b", t))
         turn = re.search(r"(\d+(?:\.\d+)?) ?(?:°|deg(?:rees)?\b)", t)
         t = t.replace(turn.group(0), " ") if turn else t
-        much = re.search(r"(?<![\w.])(\d*\.\d+|[01]|\d+ ?%)(?![\w.])", t)
+        much = None if t.startswith(" focus ") else STRENGTH.search(t)
         amount = None
         if much:
-            amount = float(much.group(1).rstrip("% ")) / (100 if "%" in much.group(1) else 1)
+            amount = _strength(much)
             t = t.replace(much.group(0), " ")
         elif re.search(LOTS, t):
             amount = 1
         elif re.search(LITTLE, t):
             amount = .35
-        level = max(0.0, min(1.0, .65 if amount is None else amount))
+        level = .65 if amount is None else amount
         side = "left" if re.search(r"\bleft\b", t) else "right" if re.search(r"\bright\b", t) else ""
-        t = re.sub(r"\s+", " ", t)
-        seconds = min(30.0, float(time.group(1))) if time else None
-        if re.search(r"\b(?:not|no|without|never|don t|don't)\b", t):
-            unknown.append(part.strip()[:40])
-            continue
-        cue = {"at": at, "moves": [], "look": [], "right": [], "left": []}
-        before = len(extra)
-        done = _part(t, side, level, amount, turn and min(75.0, float(turn.group(1))), at, seconds, keep, cue, extra, tone)
+        extra = []
+        done = _control(t, amount, cue)
+        if done is None:
+            for pattern, word in SAME:
+                t = re.sub(pattern, word, t)
+            t = re.sub(r"\s+", " ", t)
+            done = _part(t, side, level, amount, turn and min(75.0, float(turn.group(1))), at, seconds, keep, cue, extra, tone)
+        elif done and (re.search(AUTOMATIC, t) or t.strip() in ("release lids", "release focus", "release gaze", "release look", "blink on", "resume breathing", "resume blinking", "breathe normally")):
+            keep = seconds is None
+        looked = bool(cue["look"])
         if not done:
             unknown.append(part.strip()[:40])
             continue
-        # Movements of the same length are one cue.
-        length = 0 if keep else seconds or (done if isinstance(done, float) else usual)
-        group = groups.setdefault((length, after), {**cue, "seconds": length, "moves": [], **({"after": after} if after else {})})
-        group["moves"] = (group["moves"] + cue["moves"])[:12]
-        for slot in ("look", "right", "left"):
-            group[slot] = cue[slot] or group[slot]
-        for row in extra[before:]:
+        if cue["moves"] or cue["look"] or cue["right"] or cue["left"]:
+            length = done if isinstance(done, float) else usual
+            cue["seconds"] = 0 if keep else seconds or max(length, round(cue.get("ease", 0) + .2, 2))
+            _combine(rows, cue, mix)
+        for row in extra:
             if after:
                 row["after"] = round(row.get("after", 0) + after, 2)
-    cues.extend([g for g in groups.values() if g["moves"] or g["look"] or g["right"] or g["left"]] + extra)
+            if "ease" in cue:
+                row["ease"] = cue["ease"]
+            rows.append(row)
+    # Split only after mixing so a large blend keeps every muscle and each
+    # optional hand, target or transition is applied exactly once.
+    for row in rows:
+        moves = row["moves"]
+        cues.append({**row, "moves": moves[:12]})
+        for start in range(12, len(moves), 12):
+            timing = {k: row[k] for k in ("at", "after", "seconds", "ease") if k in row}
+            cues.append({**timing, "moves": moves[start:start + 12], "look": [], "right": [], "left": []})
 
 
 def _name(text):
@@ -175,10 +428,35 @@ def span_of(degrees, usual):
     return round(min(40.0, degrees if degrees is not None else usual), 1)
 
 
+def _target(cue, text):
+    # cues.resolve follows names and rewrites look[0] to world coordinates.
+    # The feature stays on the cue so we can still aim below the eye line.
+    name = _name(text)
+    if match := re.fullmatch(r"(?:(.+?)(?:'s|')? )?(eyes|mouth|lips)", name):
+        name, feature = match.groups()
+    elif match := re.fullmatch(r"(eyes|mouth|lips) of (?:the )?(.+)", name):
+        feature, name = match.groups()
+    else:
+        feature = None
+    if feature:
+        cue["feature"] = "eyes" if feature == "eyes" else "mouth"
+        name = {"his": "him", "their": "them", "your": "you"}.get(name, name or "partner")
+    if not name:
+        return False
+    cue["look"] = [{"at": name}]
+    return True
+
+
+def _pose(t):
+    words = re.sub(LOTS + "|" + LITTLE + r"|\b(?:left|right|side|on|only|for|keep|hold|stay|a|an|my|the|mixed|mix|show|look|face|expression)\b", " ", SUPPRESS.sub(" ", t))
+    words = " ".join(words.split())
+    return POSES.get(ALIASES.get(words, words))
+
+
 def _part(t, side, level, amount, degrees, at, seconds, keep, cue, extra, tone):
     has = lambda pattern: re.search(r"\b(?:" + pattern + r")\b", t)
     if has("relax|neutral|let go|calm face|release") and not has("hand|hands|fingers"):
-        extra.append({"at": at, "seconds": 0, "moves": [{"part": "relax", "amount": 0}], "look": ["release"], "right": ["release"], "left": ["release"]})
+        extra.append({"at": at, "seconds": 0, "moves": [{"part": "relax", "amount": 0}], "look": [], "right": ["release"], "left": ["release"]})
         return True
     if has("hold breath|holds breath"):
         cue["moves"].append({"part": "breath", "amount": 0})
@@ -219,10 +497,16 @@ def _part(t, side, level, amount, degrees, at, seconds, keep, cue, extra, tone):
     if has("turn|turns") and not has("look"):
         cue["moves"].append({"part": "turn", "amount": round((span or 14 + 26 * level) * (-1 if side == "left" else 1), 1)})
         return True
-    if has("look|eyes on|eye contact") or has("eyes up|eyes down|eyes left|eyes right"):
-        name = re.search(r"\b(?:look (?:back )?(?:at|to|toward|towards|into)|eyes on|eye contact with) (?:the |my |your )?(.+?) *$", t)
+    face, _, target = t.partition(" at ")
+    pose = _pose(face)
+    if not pose and re.search(r"\b(?:genuine|genuinely|polite|politely)\b", face) and "smile" in face:
+        return False
+    if not pose and (has("look|eyes on|eye contact") or has("eyes up|eyes down|eyes left|eyes right")):
+        name = re.search(r"\b(?:look (?:back )?(?:at|to|toward|towards|into)|eyes on|eye contact with) (?:the |my )?(.+?) *$", t)
         if name and name.group(1).strip() not in ("up", "down", "left", "right", "away"):
-            cue["look"] = [{"at": _name(name.group(1))}]
+            return _target(cue, name.group(1))
+        elif has("eye contact"):
+            return _target(cue, "partner's eyes")
         elif has("away"):
             cue["look"] = [{"turn": -.6 if side == "left" else .6, "pitch": -.12}]
         elif has("around"):
@@ -237,8 +521,9 @@ def _part(t, side, level, amount, degrees, at, seconds, keep, cue, extra, tone):
             return False
         return True
     # The face: the longest name that fits, then its muscles
-    name = max((k for k in FACE if re.search(r"\b" + k.replace(" ", r"(?: \w+)? ") + r"\b", re.sub(r"\b(?:left|right) ", "", t))), key=len, default="")
-    if not name:
+    plain = re.sub(r"(?<!jaw )(?<!mouth )\b(?:left|right) ", "", face)
+    name = next((key for key, pattern in MUSCLES if pattern.search(plain)), "")
+    if not name and not pose:
         # The voice
         if len(t.split()) > 4:
             return False
@@ -253,19 +538,29 @@ def _part(t, side, level, amount, degrees, at, seconds, keep, cue, extra, tone):
             tone.append({"at": 1 if at == "start" else at, "ms": int(max(50, min(2000, (seconds or .6) * 1000)))})
             return True
         return False
+    muscles = pose or FACE[name]
+    if pose is POSES["doubt"] and not side:
+        # The default has two contrasting brows. A chosen side moves only that side.
+        muscles = {**muscles, "left brow down": .64, "left squint": .48}
+        side = "right"
     if name in ("smirk", "wink") and not side:
         side = "right"
-    if name in QUICK or name in ("tongue out", "yawn", "eyes closed"):
+    if name in QUICK or name in ("tongue out", "yawn", "eyes closed", "eye closed"):
         level = 1 if amount is None else level
-    target = re.search(r"\bat (?:the |my |your )?(\w[\w ]*?) *$", t)
     if target:
-        cue["look"] = [{"at": _name(target.group(1))}]
-    for muscle, share in FACE[name].items():
+        _target(cue, target)
+    if SUPPRESS.search(t):
+        # A guarded mouth and a trace of the chosen movement. No full laugh pulse.
+        muscles = {k: v * .32 for k, v in muscles.items() if k not in ("jaw open", "laugh")}
+        muscles["lips pressed"] = .64
+    for muscle, share in muscles.items():
         part = side + " " + PAIRED[muscle] if side and muscle in PAIRED else muscle
+        if muscle == "tilt" and side == "left":
+            share = -share
         cue["moves"].append({"part": part, "amount": round(level * share, 2)})
     if name in QUICK and not seconds and not keep:
         # A wink must not end a smile that stands in the same brackets.
-        quick, cue["moves"] = cue["moves"][-len(FACE[name]):], cue["moves"][:-len(FACE[name])]
+        quick, cue["moves"] = cue["moves"], []
         extra.append({"at": at, "seconds": QUICK[name], "moves": quick, "look": [], "right": [], "left": []})
     return True
 

@@ -1,5 +1,6 @@
 import {solidAt} from './grid.js'
 import {solids,surfaces,trees,boardSpots} from './places.js'
+import {stepComplexion} from './complexion.js'
 
 // The worker and renderer use the same anatomical limits and direction conventions.
 const rad=Math.PI/180, clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x))
@@ -11,8 +12,47 @@ const eyes=(s,n)=>{
   return at
 }
 
+// cues.follow owns the named point. Keep the offset separate so following
+// someone a second time never adds another mouth-height correction.
+export function gazePoint(p){
+  const g=p.face?.gaze
+  return g?.point??g
+}
+
+function trackFeature(s,p){
+  const g=p.face?.gaze
+  if(!g?.feature||!g.of)return
+  const q=s.people[g.who]
+  if(!q||q.away){delete g.point;return}
+  const at=eyes(s,g.who),size=s.cast?.[g.who]?.look?.size||1
+  const {headYaw:y,headPitch:a}=gazeAngles(q,at)
+  // Revision 13 eyes sit 116–126 mm forward of the root, teeth ~67 mm
+  // below them. Aim just in front of the incisors for the lips.
+  const mouth=g.feature==='mouth', roll=(q.face?.head?.tilt||0)*rad
+  const down=mouth ? .067*size : 0, reach=(mouth ? .146 : .121)*size
+  const side=-down*Math.sin(roll), drop=down*Math.cos(roll)
+  const forward=reach*Math.cos(a)+drop*Math.sin(a)
+  g.point={x:at.x+forward*Math.sin(y)+side*Math.cos(y),
+    y:at.y+reach*Math.sin(a)-drop*Math.cos(a),
+    z:at.z-forward*Math.cos(y)+side*Math.sin(y)}
+}
+
+function featureTarget(s,n,look,feature){
+  if(!look.of||!['eyes','mouth'].includes(feature))return look
+  const name=look.of.toLowerCase()
+  let who=Object.keys(s.people).find(k=>k!==n&&k.toLowerCase()===name)
+  if(/^(you|host|viewer|camera|audience|everyone|chat)$/.test(name))who='You'
+  if(!who){
+    // Resolve a pronoun only when the original resolver located this person.
+    const matches=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away&&
+      Math.hypot(s.people[k].x-look.x,s.people[k].z-look.z)<.001)
+    if(matches.length===1)who=matches[0]
+  }
+  return who?{...look,feature,who}:look
+}
+
 export function gazeAngles(p,eye=eyeOf(p)){
-  const j=p.joints||{}, head=p.face?.head||{}, goal=p.face?.gaze
+  const j=p.joints||{}, head=p.face?.head||{}, goal=gazePoint(p)
   const yaw=(p.yaw||0)+(j.torsoYaw||0)*rad, pitch=(p.pitch||0)+(j.torsoPitch||0)*rad
   let aim=goal
   if(goal?.x!=null){
@@ -32,7 +72,11 @@ export function gazeAngles(p,eye=eyeOf(p)){
 // Keep bilateral controls on the same individual channels as their one-sided forms.
 const paired=[
   ['brows up','brow up','browOuterUp'],['brows down','brow down','browDown'],
+  ['inner brows up','inner brow up','browInnerUp'],
   ['eyes wide','eye wide','eyeWide'],['squint','squint','eyeSquint'],
+  ['lower lids up','lower lid up','lowerLid'],['eye corners tightened','eye corner tightened','eyeCorner'],
+  ['heavy lids','heavy lid','eyeHeavy'],['chin tightened','chin tightened','chinRaise'],
+  ['mouth corners tightened','mouth corner tightened','mouthCornerTighten'],
   ['eyes closed','eye closed','eyeBlink'],['cheeks up','cheek up','cheekSquint'],
   ['mouth corners up','mouth corner up','mouthSmile'],['mouth corners down','mouth corner down','mouthFrown'],
   ['lips pressed','lips pressed','mouthPress'],['nose wrinkled','nose wrinkled','noseSneer'],
@@ -40,7 +84,7 @@ const paired=[
   ['upper lip up','upper lip up','mouthUpperUp'],['lower lip down','lower lip down','mouthLowerDown']
 ]
 const single={
-  'inner brows up':'browInnerUp','lips pushed out':'mouthPucker','lips rounded':'mouthFunnel',
+  'lips pushed out':'mouthPucker','lips rounded':'mouthFunnel',
   'mouth closed':'mouthClose','cheeks puffed':'cheekPuff','tongue out':'tongueOut',
   'jaw open':'jawOpen','jaw left':'jawLeft','jaw right':'jawRight','jaw forward':'jawForward',
   'mouth left':'mouthLeft','mouth right':'mouthRight','upper lip rolled in':'mouthRollUpper',
@@ -72,10 +116,117 @@ function wordTimes(voice){
 }
 
 const ease=.16, sides=['right','left'], axes=['turn','nod','tilt']
-const controls=['lids','blink','breath','gaze']
+const skin=['blush','pale','sweat','tears','watery','pupil']
+const controls=['lids','blink','breath','gaze','steady','focus',...skin]
 const destination=(p,key)=>sides.includes(key)?p.gesture:axes.includes(key)?p.face.head:
-  controls.includes(key)?p.face:p.face.v
+  controls.includes(key)||key==='laugh'?p.face:p.face.v
 const mix=(a,b,t)=>a+(b-a)*t
+
+// Store the resident's voluntary channels, never a line of speech, the
+// object they were watching, a reflex or the face they saw on somebody else.
+const recordable=new Set([...parts.values()].flat().concat(axes,skin,['lids','laugh','browInnerUp']))
+function chosen(p,track){
+  const values={}
+  for(const key of recordable){
+    const c=track.channels[key],v=c?c.stack.at(-1).value:destination(p,key)[key]
+    if(Number.isFinite(v)&&(v!==0||skin.includes(key)||key==='lids'))values[key]=v
+  }
+  return values
+}
+
+function recordChanges(track,at,values,fade=ease){
+  const rec=track.recording
+  if(!rec||rec.full)return
+  const t=Math.max(0,Math.round((at-rec.start)*1000)/1000)
+  // Two muscles can start together but finish at different speeds. Keep
+  // separate keys in authored order with an optional easing time in seconds.
+  let frame=rec.keys.at(-1)
+  if(frame?.t!==t||(frame.values.ease??ease)!==fade)frame=null
+  if(!frame){
+    if(rec.keys.length>=128){rec.full=true;return}
+    rec.keys.push(frame={t,values:fade===ease?{}:{ease:fade}})
+  }
+  Object.assign(frame.values,values)
+}
+
+function putFace(m,key,clip){
+  const list=m[key]??=[],i=list.findIndex(f=>f.name===clip.name)
+  if(i<0)list.push(clip)
+  else list[i]=clip
+}
+
+function rememberFace(s,n,track,cue){
+  const m=s.minds?.[n]
+  if(!m)return
+  if(cue.record){
+    if(track.recording){m.faceNote='Already recording a face. End it first.';return}
+    track.recording={name:cue.record,start:track.time,keys:[]}
+    recordChanges(track,track.time,chosen(s.people[n],track))
+    m.faceNote='Recording face “'+cue.record+'”.'
+  }
+  if(cue.save||cue.end){
+    const rec=cue.end?track.recording:{name:cue.save,keys:[{t:0,values:chosen(s.people[n],track)}]}
+    if(!rec){m.faceNote='No face recording to end.';return}
+    if(cue.end){
+      // An empty final key preserves the duration of a deliberately held pose.
+      const t=Math.round((track.time-rec.start)*1000)/1000
+      if(t>rec.keys.at(-1).t&&rec.keys.length<128)rec.keys.push({t,values:{}})
+      delete track.recording
+    }
+    if(rec.full){m.faceNote='Over 128 changes. The recording was not saved.';return}
+    putFace(m,'faces',{name:rec.name,by:n,keys:rec.keys.sort((a,b)=>a.t-b.t)})
+    m.faceNote='Saved face “'+rec.name+'” privately.'
+  }
+  if(cue.share){
+    const clip=m.faces?.find(f=>f.name===cue.share)
+    if(!clip){m.faceNote='No saved face “'+cue.share+'” of your own.';return}
+    // Sharing publishes a copy. Later edits stay private until shared again.
+    putFace(m,'sharedFaces',{...clip,keys:clip.keys.map(k=>({t:k.t,values:{...k.values}}))})
+    m.faceNote='Shared face “'+cue.share+'”.'
+  }
+}
+
+function sharedWith(s,n){
+  return Object.entries(s.minds||{}).flatMap(([by,m])=>by===n?[]:m.sharedFaces||[])
+}
+
+function recall(s,n,track,cue,turn){
+  const m=s.minds?.[n]
+  if(!m)return
+  const by=cue.by?.toLowerCase(), matches=f=>f.name===cue.use&&(!by||f.by.toLowerCase()===by)
+  const own=m.faces?.find(matches)
+  const list=own?[own]:sharedWith(s,n).filter(matches)
+  if(list.length!==1){
+    m.faceNote=list.length?'More than one “'+cue.use+'”. Specify the author.':'No available face “'+cue.use+'”.'
+    return
+  }
+  const clip=list[0],frames=clip.keys,span=frames.at(-1).t
+  const length=span+(Object.keys(frames.at(-1).values).length?ease:0)
+  const seconds=cue.natural?Math.max(cue.seconds,length):cue.seconds
+  const speed=seconds&&span&&!cue.natural?seconds/length:1
+  const strength=cue.strength??1
+  const events=frames.flatMap(({t,values},i)=>{
+    const targets={}
+    for(const [key,v] of Object.entries(values)){
+      if(recordable.has(key)&&(v===null||Number.isFinite(v)))targets[key]=v==null?null:v*strength
+    }
+    if(i&&!Object.keys(targets).length)return []
+    const fade=cue.ease??(values.ease>0?values.ease*speed:undefined)
+    return {turn,at:track.time+t*speed,cue:{moves:[],targets,replace:i===0,ease:fade,
+      seconds:seconds?Math.max(.001,seconds-t*speed):0}}
+  })
+  track.pending.unshift(...events)
+  track.pending.sort((a,b)=>a.at-b.at||a.turn-b.turn)
+  m.faceNote='Used “'+clip.name+'” by '+clip.by+'.'
+}
+
+export function faceMemory(s,n){
+  const m=s.minds?.[n]
+  if(!m)return ''
+  const own=m.faces?.map(f=>f.name), shared=sharedWith(s,n).map(f=>f.name+' from '+f.by)
+  return [m.faceNote,own?.length?'Own faces: '+own.join(', '):'',shared.length?'Shared faces: '+shared.join(', '):'']
+    .filter(Boolean).join(' ')
+}
 
 function render(p,key,c,now){
   const target=destination(p,key), value=c.stack.at(-1).value
@@ -96,7 +247,8 @@ function advance(p,track,now){
       const end=c.stack.at(-1).end
       render(p,key,c,end)
       c.stack=c.stack.filter(a=>a.end==null||a.end>end)
-      c.from=destination(p,key)[key]; c.at=end; c.duration=ease
+      c.from=destination(p,key)[key]; c.at=end; c.duration=c.release||ease
+      if(track.recording&&recordable.has(key))recordChanges(track,end,{[key]:c.stack.at(-1).value},c.duration)
     }
     render(p,key,c,now)
     if(c.stack.length===1&&now>=c.at+c.duration)delete track.channels[key]
@@ -104,16 +256,13 @@ function advance(p,track,now){
   track.time=now
 }
 
-function apply(p,track,{cue,turn}){
+function apply(s,n,p,track,{cue,turn}){
+  if(cue.use)recall(s,n,track,cue,turn)
   const at=track.time, relax=cue.moves.some(m=>m.part==='relax')
-  const seconds=relax?0:cue.seconds
+  const seconds=relax?0:cue.seconds, fade=cue.ease>0?cue.ease:ease
+  const changes=new Map()
   function set(key,value){
-    const target=destination(p,key), from=target[key]===undefined?0:target[key]
-    const stack=seconds?(track.channels[key]?.stack||[{value:from}]):[]
-    stack.push(seconds?{value,end:at+seconds}:{value})
-    const duration=seconds?Math.min(ease,.5*seconds):ease
-    const c=track.channels[key]={at,from,duration,stack}
-    render(p,key,c,at)
+    changes.set(key,value)
   }
   if(relax){
     // Drop old holds, including unfinished beats, but keep choices after this
@@ -121,23 +270,43 @@ function apply(p,track,{cue,turn}){
     track.channels={}
     track.pending=track.pending.filter(e=>e.turn>=turn)
     if(track.row?.turn<turn)track.row=null
-    for(const key of [...Object.keys(p.face.v),...axes])set(key,0)
     for(const key of ['lids','gaze',...sides])set(key,null)
     set('blink',true);set('breath',true)
     if(p.lean){p.lean.wait=0;p.lean.left=0}
   }
+  if(relax||cue.replace){
+    for(const key of Object.keys(p.face.v))set(key,0)
+    for(const key of axes)set(key,0)
+    if(p.face.laugh||track.channels.laugh)set('laugh',0)
+    for(const key of ['lids',...skin])if(p.face[key]!=null)set(key,null)
+    if(relax){set('steady',false);set('focus',null)}
+  }
+  if(cue.targets)for(const [key,value] of Object.entries(cue.targets))if(recordable.has(key))set(key,value)
   // Activate the torso on the same word boundary as the face and hands.
   if(cue.lean)p.lean={...cue.lean,left:cue.seconds||null,wait:0}
   for(const {part,amount} of cue.moves){
     if(parts.has(part))for(const key of parts.get(part))set(key,amount)
     else if(part==='release lids')set('lids',null)
-    else if(part==='blink'||part==='breath')set(part,!!amount)
-    else if(part==='lids'||axes.includes(part))set(part,amount)
+    else if(part==='release gaze')set('gaze',null)
+    else if(part==='blink'||part==='breath'||part==='steady')set(part,!!amount)
+    else if(part==='focus'||skin.includes(part))set(part,amount<0?null:amount)
+    else if(part==='lids'||part==='laugh'||axes.includes(part))set(part,amount)
   }
   for(const slot of ['look',...sides])if(cue[slot]?.length){
     const value=cue[slot][0]
-    set(slot==='look'?'gaze':slot,value==='release'?null:value)
+    set(slot==='look'?'gaze':slot,value==='release'?null:slot==='look'?featureTarget(s,n,value,cue.feature):value)
   }
+  for(const [key,value] of changes){
+    if(skin.includes(key))p.face.skinEase=cue.ease||0
+    const target=destination(p,key),from=target[key]===undefined?(controls.includes(key)?null:0):target[key]
+    const stack=seconds?(track.channels[key]?.stack||[{value:from}]):[]
+    stack.push(seconds?{value,end:at+seconds}:{value})
+    const duration=seconds?Math.min(fade,seconds*(cue.ease ? .95 : .5)):fade
+    const c=track.channels[key]={at,from,duration,release:fade,stack}
+    render(p,key,c,at)
+    if(track.recording&&recordable.has(key))recordChanges(track,at,{[key]:value},duration)
+  }
+  if(cue.record||cue.save||cue.end||cue.share)rememberFace(s,n,track,cue)
 }
 
 // A word that has already sounded can have a beat after the end of the clip.
@@ -150,12 +319,12 @@ function endVoice(track){
   track.row=null
 }
 
-function playUntil(p,track,now){
+function playUntil(s,n,p,track,now){
   track.pending.sort((a,b)=>a.at-b.at||a.turn-b.turn)
   while(track.pending.length&&track.pending[0].at<=now+1e-9){
     const e=track.pending.shift()
     advance(p,track,Math.max(track.time,Math.min(now,e.at)))
-    apply(p,track,e)
+    apply(s,n,p,track,e)
   }
   advance(p,track,now)
 }
@@ -181,13 +350,40 @@ export function start(s,n,cues,voice=null){
     while(pending.length&&pending[0].at<=elapsed)track.pending.push({...pending.shift(),at:track.time})
     if(pending.length)track.row={id:voice.id,key:voice.key,bound:!!s.caption,turn,elapsed,pending}
   }else for(const e of pending)track.pending.push({...e,at:track.time+e.at})
-  playUntil(p,track,track.time)
+  playUntil(s,n,p,track,track.time)
+  trackFeature(s,p)
   return {estimatedWords:[...estimated].filter(i=>cues.some(c=>c.at===i))}
 }
 
+// A chosen laugh exhales in short groups. Move the thorax through the same
+// joint used by the engine, before arm solving, so a grip stays in the hand.
+function exhale(p,track){
+  const f=p.face,j=p.joints??={},last=track.chest
+  if(last&&j.torsoPitch===last.written){
+    if(last.base==null)delete j.torsoPitch
+    else j.torsoPitch=last.base
+  }
+  delete track.chest
+  if(!f.laugh||f.breath===false||p.asleep){
+    delete track.exhale
+    if(f.pulse)f.pulse=0
+    return
+  }
+  track.exhale??=track.time
+  const t=(track.time-track.exhale)%1.58
+  const phase=2*Math.PI*(4.9*t-.36*t*t)
+  const group=Math.max(0,Math.min(1,(1.28-t)*3.4))
+  const pulse=group*f.laugh*(.5-.5*Math.cos(phase))**2
+  f.pulse=pulse
+  if(p.lean||p.action?.op==='pose'||!pulse)return
+  const base=j.torsoPitch,written=Math.max(-45,(base||0)-2.15*pulse)
+  track.chest={base,written}
+  j.torsoPitch=written
+}
+
 export function step(s,dt){
-  if(!(dt>0&&Number.isFinite(dt))||!s.expressions)return
-  for(const [n,track] of Object.entries(s.expressions)){
+  if(!(dt>0&&Number.isFinite(dt)))return
+  for(const [n,track] of Object.entries(s.expressions||{})){
     const p=s.people[n]
     if(!p?.face||!p.gesture){delete s.expressions[n];continue}
     track.pending??=[]
@@ -206,8 +402,13 @@ export function step(s,dt){
         if(!row.pending.length)track.row=null
       }
     }
-    playUntil(p,track,now)
-    if(!track.row&&!track.pending.length&&!Object.keys(track.channels).length)delete s.expressions[n]
+    playUntil(s,n,p,track,now)
+    if(p.face.laugh||track.chest||track.exhale!=null)exhale(p,track)
+    if(!track.row&&!track.pending.length&&!track.recording&&!p.face.laugh&&!Object.keys(track.channels).length)delete s.expressions[n]
+  }
+  for(const p of Object.values(s.people)){
+    if(p.face?.gaze?.feature)trackFeature(s,p)
+    stepComplexion(s,p,dt)
   }
 }
 
@@ -229,16 +430,28 @@ function movements(p,threshold){
     else{add('left '+one,a);add('right '+one,b)}
   }
   for(const [name,key] of Object.entries(single))add(name,v[key])
+  if(v.browInnerUp)add('inner brows up',v.browInnerUp) // Bilateral values in earlier saves.
+  const surface=p.face?.skin
+  if(surface){
+    add('cheeks flushed',surface.blush)
+    add('skin pale',surface.pale)
+    add('sweat visible',surface.sweat)
+    add('eyes wet',surface.watery)
+    add('tears visible',surface.tears)
+  }
+  if(p.face?.pulse)add('shoulders moving with breath',p.face.pulse)
   return out
 }
 
 const handOps=new Set(['take','give','accept','place','throw','push','drop','draw','erase','spray','wipe','stow','retrieve','build'])
-export function selfText(s,n){
+export function selfText(s,n,includeMemory=true){
   const p=s.people[n]
   if(!p)return ''
   const out=movements(p,.03)
   if(p.face?.blink===false)out.push('automatic blinking off')
   if(p.face?.breath===false)out.push('holding breath')
+  if(p.face?.steady)out.push('gaze held steady')
+  if(p.face?.focus>0)out.push('focus '+p.face.focus+' m')
   if(p.face?.gaze&&!closed(p)){
     const {yaw,pitch}=gazeAngles(p,eyes(s,n))
     out.push('looking at yaw '+yaw.toFixed(2)+', pitch '+pitch.toFixed(2)+' radians')
@@ -254,7 +467,10 @@ export function selfText(s,n){
     out.push(side+' hand'+(why?' gesture blocked, '+why:'')+
       (xyz(actual)?' at world ('+fixed(actual)+') m':why?'':' gesture requested'))
   }
-  return out.join(', ')
+  // Older callers supply a single private observation field. A split prompt
+  // can request only the visible posture and fetch faceMemory separately.
+  const memory=includeMemory&&faceMemory(s,n)
+  return [memory&&'Your face library (private). '+memory,out.join(', ')].filter(Boolean).join(' ')
 }
 
 const fixtures=[...Object.values(solids),...Object.values(surfaces)]

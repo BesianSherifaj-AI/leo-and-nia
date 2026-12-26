@@ -3,14 +3,16 @@
 <canvas></canvas>
 <script type="module">
 // Drive the normal lab with a real timeline in the query, without opening
-// an audio device. Use @times to see successive poses through the viewer API.
+// an audio device. Use at=<seconds> to seek, @times for successive poses,
+// and cam=face&lips=1 to inspect the lip edge and the teeth up close.
 import './lab/lab.js'
 import {createSound} from '../web/sound.js'
 const {lab}=window,draw=lab.step,sound=createSound('')
-const timeline=JSON.parse(new URLSearchParams(location.search).get('timeline')||'null')
+const q=new URLSearchParams(location.search),timeline=JSON.parse(q.get('timeline')||'null')
 if(timeline){
   const who=lab.people[0].n
-  lab.s.caption={who,id:1,timeline,elapsed:0}
+  if(q.get('lips')==='1')lab.camera.setViewOffset(512,512,171,321,200,200)
+  lab.s.caption={who,id:1,timeline,elapsed:Number(q.get('at'))||0}
   lab.step=(seconds=0)=>{
     lab.s.caption.elapsed+=seconds
     sound.update(lab.s)

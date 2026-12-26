@@ -3,12 +3,12 @@
 import {compose} from './music.js'
 import {createBeat} from './stagebeat.js'
 
-// SAPI 0..21. Most consonants barely change the lip opening. The vowel
-// targets already move the jaw, so only a small extra excursion follows RMS.
+// English SAPI 0..21. For L (14) the tongue rises behind the incisors.
+// Borrow part of the dental shape to bring it forward, further for TH (17).
 const poses=[
-  {},{aa:.38},{aa:.53},{oh:.61,aa:.10},{E:.41},{RR:.41,E:.12},{ih:.42},{ou:.76},
-  {oh:.73,ou:.20},{aa:.41,ou:.21},{oh:.52,ih:.14},{aa:.40,ih:.18},{aa:.15},{RR:.44},
-  {nn:.40},{SS:.43},{CH:.51},{TH:.46},{FF:.96},{DD:.39},{kk:.35},{PP:1}
+  {},{aa:.38},{aa:.53},{oh:.61,aa:.10},{E:.41},{RR:.41,E:.12},{ih:.42},{ou:.87},
+  {oh:.60,ou:.29},{aa:.41,ou:.21},{oh:.52,ih:.14},{aa:.40,ih:.18},{aa:.15},{RR:.44},
+  {nn:.70,TH:.41},{SS:.43},{CH:.51},{TH:.97},{FF:.96},{DD:.39},{kk:.35},{PP:1}
 ]
 const smooth=x=>x*x*(3-2*x)
 function energy(buffer,time){
@@ -17,7 +17,9 @@ function energy(buffer,time){
   let sum=0
   const end=Math.min(data.length,i+r)
   for(let j=Math.max(0,i-r);j<end;j++)sum+=data[j]*data[j]
-  return Math.min(1,Math.sqrt(sum/(2*r))*6)
+  // Keep some range for stressed vowels instead of flattening loud peaks.
+  const rms=Math.sqrt(sum/(2*r))
+  return Math.min(1,8*rms/(1+5*rms))
 }
 
 // All times are seconds into this particular clip. Sample absolutely so
@@ -37,7 +39,11 @@ export function mouthAt(timeline,time,buffer){
   function transition(i){
     const [at,id]=events[i],prev=events[i-1],span=at-(prev?.[0]??0)
     // Some stops last just 35 ms. Keep a full 30 Hz frame inside the seal.
-    const early=prev?.[1]===21?Math.min(.036,span*.38,Math.max(0,span-.034)):Math.min(.066,span*.69)
+    // The halfway point of a blend is earlier by half its lead, so limit
+    // that lead on short syllables too. Hold L/TH contact to the midpoint.
+    const from=prev?.[1]
+    const early=from===21?Math.min(.036,span*.38,Math.max(0,span-.034)):
+      Math.min(.066,span*(from===14||from===17 ? .50 : .69),Math.max(.012,2*(span-.034)))
     const late=id===21?0:Math.min(.014,((events[i+1]?.[0]??end)-at)*.26)
     if(time>=at+late)return 1
     if(time<=at-early)return 0
@@ -54,7 +60,9 @@ export function mouthAt(timeline,time,buffer){
       const key='viseme_'+k
       shapes[key]=(shapes[key]||0)+poses[id][k]*w
     }
-    if(id!==21)jaw+=w*(id<4 ? .068 : id<=12 ? .043 : .024)
+    // The visemes already move the jaw. Keep the extra travel small for
+    // consonants so the tongue can still meet the teeth.
+    if(id!==21)jaw+=w*(id<4 ? .09 : id<=12 ? .058 : .024)
   }
   add(events[i-1]?.[1],1-mix)
   add(events[i][1],mix)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Bone,Group,Quaternion,Vector3} from '../web/vendor/three.module.min.js'
 import {createFace} from '../web/face.js'
+import {start,step as play,gazePoint} from '../web/express.js'
 
 const rad=Math.PI/180, q=b=>b.getWorldQuaternion(new Quaternion()).normalize()
 const position=b=>b.getWorldPosition(new Vector3())
@@ -46,7 +47,7 @@ function rig(name='leo',far=false){
     root.position.set(p.x,p.y,p.z);root.rotation.y=-p.yaw
     face.update(p,{t:t+=dt,dt,alive,mouth,name})
   }
-  return {p,root,bones,head,eyes,ray,rotation,step,weights}
+  return {p,root,bones,head,eyes,ray,rotation,step,weights,shapes}
 }
 
 for(const hz of [30,60,120]){
@@ -181,6 +182,22 @@ test('large shifts recruit a blink, independent wink, lids and sleep override it
   near(w.eyeBlinkLeft,1);near(w.eyeBlinkRight,1);near(w.eyeWideRight,0)
 })
 
+test('an involuntary blink returns to a chosen half-lidded expression',()=>{
+  const {p,step,weights:w}=rig()
+  p.face={v:{eyeBlinkLeft:.45,eyeBlinkRight:.45}}
+  step(0)
+  p.face.gaze={yaw:.6,pitch:0}
+  let peak=0
+  for(let i=0;i<30;i++){
+    step(1/60)
+    peak=Math.max(peak,w.eyeBlinkLeft)
+    assert.ok(w.eyeBlinkLeft>=.45)
+  }
+  assert.ok(peak>.98)
+  near(w.eyeBlinkLeft,.45)
+  near(w.eyeBlinkRight,.45)
+})
+
 test('a gradual engine gaze also recruits a blink, crossing ±π alone does not',()=>{
   const {p,step,weights}=rig()
   p.yaw=Math.PI-.01;step(0)
@@ -192,6 +209,171 @@ test('a gradual engine gaze also recruits a blink, crossing ±π alone does not'
     step(1/60);peak=Math.max(peak,weights.eyeBlinkLeft)
   }
   assert.ok(peak>.96)
+})
+
+test('both rays meet at the chosen depth regardless of heading, scale and head roll',()=>{
+  let worst=0
+  for(const name of ['leo','nia'])for(const hz of [30,60,120]){
+    const {p,eyes,ray,step,root}=rig(name)
+    root.scale.setScalar(name==='leo'?1.08:.91)
+    p.face={steady:true,head:{tilt:12},gaze:{yaw:.49,pitch:.18}}
+    const aim=forward(.49,.18)
+    step(0)
+    for(const distance of [.15,.4,2,100,null]){
+      const previous=ray(eyes[0]).angleTo(ray(eyes[1]))
+      p.face.focus=distance
+      step(1/hz)
+      // A big depth change cannot cross the eyes in a single frame.
+      if(distance===.15){
+        const moving=ray(eyes[0]).angleTo(ray(eyes[1]))
+        assert.ok(moving>previous&&moving<.12)
+        const before=eyes.map(ray)
+        step(.7,false)
+        eyes.forEach((b,i)=>assert.ok(ray(b).distanceTo(before[i])<1e-9))
+      }
+      for(let i=1;i<hz;i++)step(1/hz)
+      const centre=position(eyes[0]).lerp(position(eyes[1]),.5)
+      for(const eye of eyes){
+        const target=distance?centre.clone().addScaledVector(aim,distance).sub(position(eye)):aim
+        const error=ray(eye).angleTo(target)/rad
+        assert.ok(error<.001,name+' at '+distance+'m: '+error)
+        worst=Math.max(worst,error)
+      }
+    }
+  }
+  console.log('30/60/120 Hz worst focus angle '+worst.toFixed(6)+'°')
+})
+
+test('chosen eye or mouth landmarks follow a partner and never switch by themselves',()=>{
+  const {p,eyes,ray,step}=rig('nia')
+  const other={x:.16,y:0,z:-1.1,yaw:Math.PI,pitch:0,joints:{}}
+  const s={people:{Nia:p,Leo:other},cast:{Leo:{look:{size:.98}}}}
+  const follow=feature=>start(s,'Nia',[{at:'start',seconds:0,moves:[{part:'steady',amount:1}],
+    feature,look:[{x:other.x,y:1.6,z:other.z,of:'Leo'}]}])
+  function settle(){
+    for(let i=0;i<60;i++){play(s,1/60);step(1/60)}
+    const goal=new Vector3().copy(gazePoint(p))
+    for(const eye of eyes)assert.ok(ray(eye).angleTo(goal.clone().sub(position(eye)))/rad<.001)
+    return elevation(ray(eyes[0]))
+  }
+  follow('eyes')
+  const eyesUp=settle()
+  follow('mouth')
+  const mouthDown=settle(),gap=(eyesUp-mouthDown)/rad
+  assert.ok(gap>3&&gap<8)
+  other.x=-.3;other.crouch=.12;other.joints.headPitch=-10
+  other.speaking=true
+  assert.ok(settle()<mouthDown-.06)
+  assert.equal(p.face.gaze.feature,'mouth')
+  assert.ok(heading(ray(eyes[0]))<0)
+  console.log('partner eye-to-mouth pitch change '+gap.toFixed(2)+'°')
+})
+
+test('small fixation jumps are binocular, bounded, pausable and independently suppressible',()=>{
+  const {p,step,eyes,ray,weights}=rig()
+  let events=0,above=false,previous=forward(),peak=0
+  const hz=120
+  for(let i=0;i<15*hz;i++){
+    step(1/hz)
+    const dir=ray(eyes[0]),speed=dir.angleTo(previous)/rad*hz
+    peak=Math.max(peak,dir.angleTo(forward())/rad)
+    assert.ok(dir.distanceTo(ray(eyes[1]))<1e-6)
+    if(speed>1&&!above)events++
+    above=speed>1
+    previous=dir
+  }
+  assert.ok(events>=10&&events<=34)
+  assert.ok(peak>.1&&peak<.20)
+  step(1,false)
+  assert.ok(previous.distanceTo(ray(eyes[0]))<1e-9)
+  p.face.steady=true
+  let blink=0
+  for(let i=0;i<6*hz;i++){
+    step(1/hz)
+    assert.ok(ray(eyes[0]).distanceTo(forward())<1e-6)
+    blink=Math.max(blink,weights.eyeBlinkLeft)
+  }
+  assert.ok(blink>.95)
+  console.log('15 s fixation: '+events+' corrections, peak '+peak.toFixed(3)+'°')
+})
+
+test('lid lift, outer corner, gaze and chosen exhalation blend independently with speech',()=>{
+  const {p,weights:w,step,shapes}=rig()
+  const choice={lowerLidLeft:.68,eyeCornerRight:.81,cheekSquintRight:.2,mouthSmileLeft:.6}
+  p.face={v:{...choice},steady:true}
+  step(0,false)
+  assert.ok(w.eyeSquintLeft>w.eyeSquintRight&&w.eyeSquintRight>0)
+  if(shapes.includes('eyeSmileRight')){
+    assert.ok(w.eyeSmileRight>w.eyeSmileLeft&&w.eyeSmileLeft>0)
+    assert.ok(w.cheekSquintRight+w.eyeSmileRight>.2&&w.cheekSquintRight<.2)
+    assert.ok(!w.eyeLookOutRight)
+  }else{
+    assert.ok(w.cheekSquintRight>.2&&!w.cheekSquintLeft)
+    assert.ok(w.eyeLookOutRight>0&&!w.eyeLookOutLeft)
+  }
+  assert.ok(!w.jawOpen)
+  p.face.pulse=.8
+  step(0,false)
+  assert.ok(w.jawOpen>.15&&w.cheekSquintLeft>0)
+  step(0,false,{shapes:{viseme_PP:1}})
+  near(w.jawOpen,0);near(w.mouthSmileLeft,.6)
+  assert.deepEqual(p.face.v,choice)
+  p.face={v:{},blink:false}
+  p.joints={eyeYaw:16,eyePitch:-11}
+  step(0,false)
+  assert.ok(w.eyeLookInLeft>.2&&w.eyeLookOutRight>.2&&w.eyeLookDownRight>.2)
+  near(w.eyeSquintLeft,0);near(w.cheekSquintRight,0);near(w.eyeLookUpLeft,0)
+  p.face.lids=0;step(0,false)
+  near(w.eyeLookDownRight,0);near(w.eyeBlinkLeft,0)
+})
+
+test('sided inner brows, corrugator, lid opening, nose and laugh adapt to the available rig',()=>{
+  const {p,step,weights:w,shapes}=rig('nia')
+  const choice={browInnerUpLeft:.9,browDownRight:.8,noseSneerRight:.7,
+    eyeWideLeft:.8,mouthSmileLeft:.72,mouthSmileRight:.66}
+  p.face={v:{...choice},laugh:.8,pulse:.63,blink:false}
+  step(0,false)
+  if(shapes.includes('browInnerUpLeft')){
+    near(w.browInnerUpLeft,.9);near(w.browInnerUpRight,0)
+    assert.ok(!w.browInnerUp&&w.browKnitRight>.3&&w.browDownRight<.8)
+    assert.ok(w.noseWrinkleRight>.3&&w.noseSneerRight<.7)
+    assert.ok(w.eyeStartleLeft>0&&w.eyeWideLeft<.8)
+    assert.ok(w.mouthLaughLeft>0&&w.mouthSmileLeft<.72)
+    p.face.v.browInnerUp=.35
+    step(0,false)
+    near(w.browInnerUpLeft,.9);near(w.browInnerUpRight,.35)
+    assert.ok(!w.browInnerUp)
+    delete p.face.v.browInnerUp
+  }else{
+    near(w.browInnerUp,.45);near(w.browDownRight,.8);near(w.noseSneerRight,.7)
+    near(w.eyeWideLeft,.8);near(w.mouthSmileLeft,.72)
+  }
+  step(0,false,{shapes:{viseme_PP:1}})
+  near(w.mouthSmileLeft,.72);near(w.mouthSmileRight,.66);near(w.jawOpen,0)
+  assert.ok(!w.mouthLaughLeft&&!w.mouthLaughRight)
+  assert.deepEqual(p.face.v,choice)
+  p.face.v.mouthClose=1
+  step(0,false)
+  assert.ok(!w.mouthLaughLeft&&!w.mouthLaughRight)
+})
+
+test('heavy lids, chin and lip corners act on the chosen side and have old-rig equivalents',()=>{
+  for(const name of ['leo','nia']){
+    const {p,weights:w,step,shapes}=rig(name)
+    p.face={v:{eyeHeavyLeft:.6,chinRaiseRight:.4,mouthCornerTightenLeft:.7,mouthFrownRight:.8}}
+    step(0,false)
+    if(shapes.includes('eyeHeavyLeft')){
+      near(w.eyeHeavyLeft,.6);near(w.chinRaiseRight,.4);near(w.mouthCornerTightenLeft,.7)
+      near(w.mouthFrownRight,.24);near(w.mouthSorrowRight,.608)
+    }else{
+      near(w.eyeBlinkLeft,.336);near(w.mouthShrugLower,.232);near(w.mouthDimpleLeft,.7)
+      near(w.mouthFrownRight,.8)
+    }
+    assert.ok(!w.eyeHeavyRight&&!w.chinRaiseLeft&&!w.mouthCornerTightenRight&&!w.mouthSorrowLeft)
+    p.face.v={}
+    step(0,false)
+    assert.ok(Object.values(w).every(x=>!x))
+  }
 })
 
 test('chosen muscles survive direct audio timing, lip seal and release, including frozen captures',()=>{

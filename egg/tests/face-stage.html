@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>Face stage</title><link rel="icon" href="data:,">
+<style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas></canvas>
+<script>
+// Exercise a new shared loader in the lab without replacing the installed one.
+if(new URLSearchParams(location.search).has('sharedLoader')){
+  const map=document.createElement('script')
+  map.type='importmap'
+  map.textContent=JSON.stringify({imports:{'../web/human.js':'/bodies/human.js',
+    '/bodies/vendor/':'../web/vendor/','/bodies/cast.js':'../web/cast.js'}})
+  document.head.appendChild(map)
+}
+</script>
+<script type="module">
+// The standard stage takes a state. This variant also runs the worker clock
+// for parsed, bracketed turns, so a pose can be inspected through a transition.
+import './lab/lab.js'
+import {start,step} from '../web/express.js'
+import {resolve,follow} from '../web/cues.js'
+import {snapPose} from '../web/engine.js'
+import {mouthAt} from '../web/sound.js'
+const q=new URLSearchParams(location.search),{lab}=window,{s,people}=lab,draw=lab.step
+const cues=JSON.parse(q.get('cues')||'[]'),clip=JSON.parse(q.get('clip')||'null')
+if(q.has('lips'))lab.camera.setViewOffset(512,512,171,321,200,200)
+if(clip)s.caption={...clip,id:1,who:people[0].n,elapsed:0}
+for(const [i,{n}] of people.entries()){
+  const p=s.people[n]
+  if(q.has('pair')){p.x=i ? .298 : -.148;snapPose(s,n)}
+  p.pitch=0
+  const input=i&&q.has('second')?JSON.parse(q.get('second')):cues
+  const parsed=resolve(s,n,input)
+  if(parsed.missed.length)throw Error('Unresolved target '+parsed.missed.join(', '))
+  start(s,n,parsed.cues,i?null:s.caption)
+}
+lab.step=(seconds=0)=>{
+  const ticks=Math.round(seconds*60)
+  if(!ticks)draw(0)
+  for(let i=0;i<ticks;i++){
+    if(clip){
+      s.caption.elapsed+=1/60
+      lab.mouth[s.caption.who]=mouthAt(clip.timeline,s.caption.elapsed)
+    }
+    step(s,1/60)
+    follow(s,1/60)
+    draw(1/60)
+  }
+}
+lab.step()
+</script>
