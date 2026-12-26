@@ -83,7 +83,7 @@ function makeLeg(body,sign,bind){
         tmp.addScaledVector(axis,-tmp.dot(axis))
         // A new floor contact publishes folded-knee hints even while the leg is almost straight.
         // Keep the planted orientation through that singularity, then follow the bend as it loads.
-        const t=floor?clamp((p.crouch||0)/.19):1
+        const t=floor||p.sitProgress?clamp((p.crouch||0)/.19):1
         if(tmp.lengthSq()>1e-6)pole.normalize().lerp(tmp.normalize(),t*t*(3-2*t))
       }
       if(pole.lengthSq()<1e-6)pole.copy(previous).addScaledVector(axis,-previous.dot(axis))
@@ -124,6 +124,8 @@ export function createMotion(body){
       breath+=dt*(1.42+.52*(m.drive||0)+.23*(m.left?.effort||0)+.23*(m.right?.effort||0))
       volume=Math.sin(breath)-.12*Math.sin(2*breath)
     }
+    info.breathVolume=volume
+    const cycle=m.cycle
     const seat=p.sitProgress||0,crouch=p.crouch||0,lean=m.lean||0
     const fall=clamp(m.fall||0),tip=m.fallRoll||0,pose=m.pose
     // The worker already blends out the standing weight bias while moving or doing precise work.
@@ -134,7 +136,10 @@ export function createMotion(body){
     if(!p.brace&&!seat&&!p.ground){
       for(const side of ['left','right']){
         const sign=side==='right'?1:-1,hand=sign>0?p.hand:p.left
-        if(!finite(hand)||!(sign>0?p.held||p.lower:p.heldLeft))continue
+        // The shoulder must already be forward when the fingers close.
+        // Starting this solve only at ownership transfer jerks both knees.
+        const taking=p.action?.op==='take'&&!p.action.both&&(p.action.hand||'right')===side
+        if(!finite(hand)||!taking&&!(sign>0?p.held||p.lower:p.heldLeft))continue
         toLocal(tmp,hand)
         const d=Math.hypot(tmp.x-sign*.19,tmp.y-1.39+crouch,tmp.z)
         const need=clamp((d-.62)/.30)*clamp((-tmp.z-.29)/.26)
@@ -145,8 +150,8 @@ export function createMotion(body){
     const back=p.ground||p.ride||p.action?.op==='getup'?0:clamp(crouch/.64)*(.194*(1-seat))
     // The supporting hip is high, the free knee folds and the shoulders counter-rotate.
     // Under a push the pelvis follows the falling trunk, then levels against the ground.
-    const hipPitch=-(.24+.23*fall)*lean-.045*loose
-    const hipRoll=-.82*shift*(1-fall)+.14*weight-.30*tip
+    const hipPitch=-(.24+.23*fall+.65*(p.recline||0))*lean-.045*loose
+    const hipRoll=-.82*shift*(1-fall)+.14*weight-.30*tip+(cycle?.bank||0)
     hipQ.setFromEuler(euler.set(hipPitch,spin,hipRoll)).multiply(bind.pelvis)
     origin.copy(base);origin.x+=shift;origin.y-=crouch+drop
     origin.z+=back-.18*Math.abs(reach)-(m.advance||0)+.0015*volume*loose
@@ -156,8 +161,8 @@ export function createMotion(body){
     pelvis.position.copy(origin).sub(base).applyQuaternion(parentInv).add(rest.pelvis.p)
     pelvis.quaternion.multiplyQuaternions(parentInv,hipQ)
     for(const leg of legs)leg.pose(p,toLocal,hipQ,origin)
-    const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)
-    const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach
+    const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)+(cycle?.nod||0)-(cycle?.reach||0)
+    const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach+(cycle?.twist||0)
     const roll=shift*1.25*(1-fall)-.16*weight-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012
     prevQ.copy(hipQ)
     for(let i=0;i<3;i++){
