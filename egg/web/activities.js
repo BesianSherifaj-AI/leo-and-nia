@@ -1,6 +1,6 @@
 // Everyday activities. Each one is a timed body movement with a measured result.
 // The engine owns collision, grips and walking. No language or rendering here.
-import {larder,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
+import {larder,tops,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
 import {cellPoint,settle,batchSize} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
@@ -582,11 +582,12 @@ export function lifeStep(s,dt,k){
     for(const [id,b] of Object.entries(s.items)){
       if(b.hidden&&s.time>b.hidden)delete b.hidden
       if(k.owner(s,id)||Math.hypot(b.vx||0,b.vz||0)>.05){delete b.lost;continue}
+      // Whatever somebody put on the furniture stays there.
       // Things outside stay where they were left. After three minutes the Egg's own come home.
       if(!homes[id]||id==='football'||id==='pen3'||id==='eraser2'){delete b.lost;if(!homes[id]||id==='football'||Math.hypot(b.x-homes[id][0],b.z-homes[id][2])<.4)continue}
-      const away=!inside(b)&&s.open,stuck=away||Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(k.surface(id,b))
+      const away=!inside(b)&&s.open,stuck=away||!tops[k.surface(id,b)]&&(Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(k.surface(id,b))
         ||Object.values(solids).some(t=>Math.abs(b.x-t.x)<t.rx+.05&&Math.abs(b.z-t.z)<t.rz+.05)
-        ||b.z<-4.15
+        ||b.z<-4.15)
       if(!stuck){delete b.lost;continue}
       b.lost??=s.time
       if(s.time-b.lost>(away?180:9))sendHome(s,id)

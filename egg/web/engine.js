@@ -1,7 +1,7 @@
 import {build} from './creative.js'
 import {wipePath} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade,lifeStep,inPlot} from './activities.js'
-import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside} from './places.js'
+import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {freshCast} from './cast.js'
 import {noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
@@ -24,11 +24,7 @@ const flatSize={apple:.11,pen:.15,eraser:.115,spray:.073,cube:.26,ball:.16,orang
 const width=sized(flatSize,.12)
 const depth=sized({...flatSize,pen:.063,eraser:.065},.12)
 const mass=sized({apple:.18,pen:.045,eraser:.12,spray:.28,cube:2.8,ball:.38,orange:.24,block:.65,football:.43},.3)
-const surfaces={
-  table:{x:3.45,z:1.05,rx:.95,rz:.5,top:.78},
-  bench:{x:-3,z:-1.5,rx:.95,rz:.375,top:.5},
-  tray:{x:0,z:-3.97,rx:2,rz:.24,top:.72}
-}
+const flat={...surfaces,...tops}
 const board={x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}
 const slots=['held','heldLeft','belt','pocket']
 // A navigation landmark, never an object label in the eye image.
@@ -373,7 +369,7 @@ export function enqueue(s,name,actions){
       Array.isArray(t)&&t.length===2&&t.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
     if(a.op==='pose'&&(!Object.hasOwn(jointLimits,a.joint)||!Number.isFinite(a.amount)))throw Error('Pose requires a valid joint and degree amount')
     // Only the explicit wipe operation can clear the entire board.
-    batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:fixtures),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
+    batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
@@ -690,7 +686,7 @@ function ungrip(s,p,slot='held'){
 // Keep the candidate stable while the arm moves, then recheck for interference.
 export function surfaceForItem(id,b){
   if(!b||!h[id])return null
-  for(const [name,t] of Object.entries(surfaces)){
+  for(const [name,t] of Object.entries(flat)){
     if(Math.abs(b.x-t.x)<=t.rx&&Math.abs(b.z-t.z)<=t.rz&&Math.abs(b.y-h[id]-t.top)<.015)return name
   }
   return Math.abs(b.y-h[id])<.015?'floor':null
@@ -703,7 +699,7 @@ export function restingSurface(s,id){
 function clearFloor(s,p,item,t){
   if(p.y>.01||Math.hypot(t.x,t.z)>6.98-Math.max(width[item],depth[item]))return false
   if(Object.values(s.people).some(q=>dist(q,t)<.25+Math.max(width[item],depth[item])))return false
-  for(const box of [...Object.values(surfaces),board]){
+  for(const box of [...Object.values(surfaces),...(s.practiceRoom?[]:Object.values(solids)),board]){
     if(Math.abs(t.x-box.x)<box.rx+width[item]+.03&&Math.abs(t.z-box.z)<box.rz+depth[item]+.03)return false
   }
   return freeSpace(s,item,t)
@@ -714,7 +710,7 @@ function freeSpace(s,item,t){
     Math.abs(t.y-b.y)<h[item]+h[id])
 }
 function placePoint(s,p,id){
-  const box=surfaces[id],item=p.held
+  const box=flat[id],item=p.held
   if(id==='floor'){
     // A floor placement lowers the hand to clear ground. Dropping vertically
     // beside the whiteboard can instead deposit the object on the tray.
@@ -922,8 +918,8 @@ function act(s,n,p,dt){
         point=a.edge??=edgeGoal(s,n,surfaces[id])
         if(!point)return fail('No clear edge of '+id)
         near=.055
-      }else if(surface==='table'||surface==='bench'){
-        const position=a.edge??=reachPoint(s,n,surfaces[surface],goal)
+      }else if(surface==='table'||surface==='bench'||tops[surface]){
+        const position=a.edge??=reachPoint(s,n,solids[surface]||surfaces[surface],goal)
         if(position){point=position;near=.015}
         else near=.8
       }
@@ -1094,7 +1090,7 @@ function act(s,n,p,dt){
     }
     if(op==='place'){
       const t=a.place??=placePoint(s,p,id)
-      if(!t)return fail(id==='floor'?'No clear floor within reach. Move away from furniture.':'No clear reach. Approach a free edge of '+(id||'the requested surface')+'.')
+      if(!t)return fail(id==='floor'?'No clear floor within reach. Move away from furniture.':flat[id]&&dist(p,flat[id])<1.3?'There is no free space left there for this':'No clear reach. Approach a free edge of '+(id||'the requested surface')+'.')
       const yaw=wrap(angle(p,t)-a.yaw)
       p.yaw=wrap(a.yaw+ease(f)*yaw)
       p.crouch=a.bend+(clamp(1.02-t.y,0,.8)-a.bend)*f;rest(p)
@@ -1332,6 +1328,7 @@ function physics(s,dt){
       let floor=wild?Math.max(outerTray(b,id),floorAt(s,b.x,b.z,Math.max(0,b.y-h[id]-.3),true)):Math.max(surfaceContact(b,id,surfaces.tray),surfaceContact(b,id,surfaces.bench),surfaces.table?surfaceContact(b,id,surfaces.table):0,surfaceContact(b,id,board))
       if(!s.practiceRoom){
         for(const key in solids)floor=Math.max(floor,surfaceContact(b,id,solids[key]))
+        for(const key in tops)floor=Math.max(floor,surfaceContact(b,id,tops[key]))
         if(s.plot)surfaceContact(b,id,rug)
         backboard(b,id,px,pz)
       }

@@ -1,7 +1,7 @@
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
-import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes} from './places.js'
+import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom} from './places.js'
 import {legs,plan,straight,zone} from './nav.js'
 import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
@@ -69,7 +69,7 @@ export function whereIs(s,n,ref){
   if(thing){const q=placeOf(s,thing);return {x:q.x,y:q.y+.1,z:q.z,near:thing.big?thing.big*.5+.55:.7,name:thing.name,kind:'thing',id:thing.id}}
   const ball=/^(soccer ball|football|foot ball)$/.test(t)?'football':/^basket ?ball$/.test(t)?'ball':t==='ball'&&zone(p)!=='in'?'football':t
   const items=Object.entries(s.items).filter(([id,b])=>!b.hidden&&(id===ball||kindOf(id)===ball)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))
-  if(items.length){const [id,b]=items[0];return {x:b.x,y:b.y,z:b.z,near:.62,name:ball,kind:'item',id}}
+  if(items.length){const [id,b]=items[0];return {x:b.x,y:b.y,z:b.z,near:liesOn(b)?.86:.62,name:ball,kind:'item',id}}
   if((t==='flag'||t==='marker')&&s.flag)return {...s.flag,y:.8,near:.6,name:'flag',kind:'landmark'}
   const make=s.grid.makes.filter(m=>m.name.toLowerCase()===t||m.name.toLowerCase().includes(t)&&t.length>3).at(-1)
   if(make)return {x:(make.x+make.w/2)*B,y:1,z:(make.z+make.d/2)*B,near:Math.max(make.w,make.d)*B*.5+.7,name:make.name,kind:'make',id:make.id}
@@ -167,7 +167,12 @@ export function open(s,n,p,a,dt,end,k){
         const list=t.kind==='station'?spotOf(t.id,p):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
         a.edge=list.find(q=>!k.blocked(s,n,q.x,q.z,p.y))||list[0]
       }
-      const goal=a.edge||t,near=a.edge?.1:a.near||t.near
+      // Something on a table is reached from the edge, on whichever side nobody stands.
+      if(t.kind==='item'&&liesOn(s.items[t.id])&&(!a.edge||a.free&&dist(p,a.edge)>.2&&k.blocked(s,n,a.edge.x,a.edge.z,p.y))){
+        const q=reachFrom(s.items[t.id]).filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
+        if(q&&(!a.edge||dist(q,a.edge)>.05)){a.edge=q;a.free=true;a.legs=null}
+      }
+      const goal=a.edge||t,near=a.edge?a.free?.06:.1:a.near||t.near
       a.lasts??=dist(p,goal)/run*2.2+25;a.limit=a.lasts+2
       const there=walk(s,n,p,a,goal,near,dt,k,run)
       if(there===false)return fail('Could not get to '+t.name+'. '+p.touch)

@@ -12,6 +12,8 @@ import {veil,discreet} from '../web/mind.js'
 import {runProgram} from '../web/chips.js'
 import {solidAt,cell} from '../web/grid.js'
 import {formAt} from '../web/forms.js'
+import {compile,surroundings} from '../web/agent.js'
+import {liesOn,solids,surfaces} from '../web/places.js'
 
 function rig(){
   const s=createWorld();s.people.You.away=true;for(const m of Object.values(s.minds))m.initiative=false
@@ -125,4 +127,43 @@ test('whoever chooses the orange eats the orange',async()=>{
     for(let i=0;i<2400&&!s.items[fruit].hidden;i++){tick(s,.05);life.step();if(i%5===0)await null;const held=s.people.Leo.held;assert.ok(!held||held===fruit||!['apple','orange'].includes(held),'took the '+held)}
     assert.ok(s.items[fruit].hidden,fruit+' was eaten')
   }
+})
+
+// One step of a resident, done by the body from beginning to end.
+async function body(r,n,step,t=70){
+  const job=compile(r.s,n,step),p=r.s.people[n];if(job.bad)return {ok:false,result:job.result}
+  const from=r.s.minds[n].results||0;let ok=true,last
+  for(const op of job.ops){p.queue=[];enqueue(r.s,n,[op]);tick(r.s,.02);await r.run(t,()=>!p.action&&!p.queue.length);last=r.s.minds[n].result;ok&&=last?.ok;if(!last?.ok)break}
+  assert.ok((r.s.minds[n].results||0)>from);return {ok,result:last.result}
+}
+test('what they put on the piano, the desk or in the kitchen really lies there, and stays',async()=>{
+  for(const [where,said] of [['piano',/on the piano/],['computer',/on the desk by the computer/],['kitchen',/on the kitchen counter/],['game table',/on the game table/],['table',/on the table/],['bench',/on the bench/]])for(const what of ['orange','apple']){
+    const r=rig(),{s}=r,b=s.items[what];s.people.Nia.away=true
+    let q=await body(r,'Leo',{do:'take',what});assert.ok(q.ok,what+': '+q.result)
+    q=await body(r,'Leo',{do:'put on',where});assert.ok(q.ok,what+' on '+where+': '+q.result);assert.equal(s.people.Leo.held,null)
+    const at=[b.x,b.y,b.z];assert.match('on '+liesOn(b),said)
+    assert.ok(surroundings(s,'Leo').near.concat(surroundings(s,'Leo').behind).some(l=>l.startsWith(what)&&said.test(l)),'they see where it is')
+    await r.run(300);assert.ok(Math.hypot(b.x-at[0],b.y-at[1],b.z-at[2])<.02,what+' stays on the '+where)
+    q=await body(r,'Leo',{do:'take',what});assert.ok(q.ok&&s.people.Leo.held===what,'taken from the '+where+' again: '+q.result)
+  }
+})
+test('no room, empty hands and a walk in from outside: putting something down is honest',async()=>{
+  const r=rig(),{s}=r;s.people.Nia.away=true
+  assert.equal((await body(r,'Leo',{do:'put on',where:'piano'}).catch(()=>({ok:false}))).ok,false,'nothing in the hands')
+  assert.ok((await body(r,'Leo',{do:'take',what:'orange'})).ok);assert.ok((await body(r,'Leo',{do:'go',to:'pond'})).ok)
+  assert.equal(zone(s.people.Leo),'out');const q=await body(r,'Leo',{do:'put on',where:'computer'},120);assert.ok(q.ok,q.result);assert.match(liesOn(s.items.orange),/desk/)
+  assert.ok((await body(r,'Leo',{do:'take',what:'apple'})).ok);const full=await body(r,'Leo',{do:'put on',where:'computer'});assert.equal(full.ok,false);assert.match(full.result,/no free space/);assert.equal(s.people.Leo.held,'apple')
+  const floor=await body(r,'Leo',{do:'put on',where:'floor'});assert.equal(liesOn(s.items.apple),'');assert.equal(s.people.Leo.held===null,floor.ok,floor.result)
+})
+
+test('they get to the fruit on the table from everywhere, also when somebody stands in the way',async()=>{
+  const free=(x,z)=>Math.hypot(x+3.1,z-3.1)>2&&Object.values({...solids,...surfaces}).every(t=>Math.abs(x-t.x)>t.rx+.28||Math.abs(z-t.z)>t.rz+.28)
+  let n=0
+  for(let i=0;i<30;i++){
+    const angle=i/30*Math.PI*2,far=i%2?1.9:4.1,x=Math.sin(angle)*far,z=Math.cos(angle)*far;if(!free(x,z))continue
+    const r=rig(),{s}=r,what=i%4>1?'orange':'apple';Object.assign(s.people.Nia,{x,z,yaw:i});Object.assign(s.people.Leo,{x:2.24,z:1.2})
+    if(i%3===0){const g=await body(r,'Nia',{do:'go',to:what});assert.ok(g.ok,'go from '+x.toFixed(1)+','+z.toFixed(1)+': '+g.result)}
+    const q=await body(r,'Nia',{do:'take',what});assert.ok(q.ok&&s.people.Nia.held===what,'take from '+x.toFixed(1)+','+z.toFixed(1)+': '+q.result);n++
+  }
+  assert.ok(n>=18,'only '+n+' places tried')
 })

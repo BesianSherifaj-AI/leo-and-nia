@@ -14,6 +14,31 @@ export const solids={
   kitchen:{x:3.2,z:5.2,rx:.6,rz:.28,top:.92},
   chest:{x:-3.4,z:5.3,rx:.4,rz:.25,top:.56}
 }
+// Free places on top of the furniture, where they are to be seen: the lid of the piano, the desk
+// beside the keyboard, the cutting board in the kitchen.
+export const tops={
+  piano:{x:-5.62,z:.9,rx:.18,rz:.5,top:1.273},
+  computer:{x:-5.73,z:-.71,rx:.17,rz:.2,top:.765},
+  kitchen:{x:3.175,z:5.2,rx:.17,rz:.21,top:.94},
+  game:{x:.9,z:3.1,rx:.28,rz:.28,top:.765}
+}
+export const surfaces={
+  table:{x:3.45,z:1.05,rx:.95,rz:.5,top:.78},
+  bench:{x:-3,z:-1.5,rx:.95,rz:.375,top:.5},
+  tray:{x:0,z:-3.97,rx:2,rz:.24,top:.72}
+}
+// What something at this place lies on, in plain words.
+const called={piano:'the piano',computer:'the desk by the computer',kitchen:'the kitchen counter',game:'the game table',table:'the table',bench:'the bench',tray:'the tray of the big board'}
+const under=b=>Object.entries({...surfaces,...tops}).find(([,t])=>Math.abs(b.x-t.x)<=t.rx&&Math.abs(b.z-t.z)<=t.rz&&b.y>t.top&&b.y<t.top+.3)?.[0]
+export const liesOn=b=>called[under(b)]||''
+// The places on the floor from where a hand gets to something that lies on furniture.
+export function reachFrom(b){
+  const k=under(b),t=solids[k]||surfaces[k],out=[]
+  if(t&&k!=='tray')for(const [u,v] of [['x','z'],['z','x']])for(const sign of [-1,1])for(const shift of [0,-.2,.2,-.4,.4,-.55,.55]){
+    const q={[u]:t[u]+sign*(t['r'+u]+.31),[v]:b[v]+shift};if(Math.hypot(q.x-b.x,q.z-b.z)<=.78)out.push(q)
+  }
+  return out
+}
 export const pots=[[-2.95,-4.95,1.35],[2.95,-4.95,1.6],[2.15,5.75,1.05],[-2.15,5.75,1.2]]
 
 // The construction rug. Ten cells a side, ten high. Finished work is moved to

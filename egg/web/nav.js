@@ -38,7 +38,8 @@ export function plan(s,n,p,goal,near,free,limit=5200,exact=free){
     const here=pop(),d=dist(here,goal)
     if(here.g>best.get(id(here.i,here.j))+1e-9)continue
     if(d<dist(close,goal))close=here
-    if(d<=Math.max(near,size*.75)){end=here;break}
+    // An exact place beside something may lie between the squares. It counts when the last step to it is free.
+    if(d<=Math.max(near,size*.75)||near<.2&&d<size*1.7&&straight(s,n,here,goal,exact,here.y||0)){end=here;break}
     for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){
       if(!di&&!dj)continue
       const i=here.i+di,j=here.j+dj,x=mid(i),z=mid(j),g=here.g+Math.hypot(di,dj)*size,k=id(i,j)

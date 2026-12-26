@@ -1,7 +1,7 @@
 // From a decision to a moving body, and back to plain facts. A mind names small steps
 // ("circle the table three times"). This file turns each one into engine work, writes down
 // what was measured, and describes the surroundings for the next decision.
-import {land,landmarks,pitch,boardSpots,stations,trees,campfire,pond,makers,lots} from './places.js'
+import {land,landmarks,pitch,boardSpots,stations,trees,campfire,pond,makers,lots,liesOn} from './places.js'
 import {zone} from './nav.js'
 import {B,cell,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
 import {cutOff} from './power.js'
@@ -102,7 +102,7 @@ export function surroundings(s,n){
     if(who&&!s.people[who].away){if(dist(p,b)<14)near.push([dist(p,b)+1,label+': '+who+' has it']);continue}
     if(!items[label]||dist(p,b)<dist(p,items[label]))items[label]=b
   }
-  for(const [label,b] of Object.entries(items)){names.small.push(label);if(dist(p,b)<16||zone(b)===place)add(label,b)}
+  for(const [label,b] of Object.entries(items)){names.small.push(label);if(dist(p,b)<16||zone(b)===place)add(label,b,liesOn(b)?', on '+liesOn(b):'')}
   for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t)}
   for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t))
   for(const [label,[x,z]] of Object.entries(indoors)){names.places.push(official[label]||label);if(place!=='out')add(label,{x,z})}
@@ -167,7 +167,8 @@ export function compile(s,n,step){
     if(who===n){const at=slots.find(k=>p[k]===id);return at==='held'||at==='heldLeft'?[]:[{op:'retrieve',target:at}]}
     if(p.held&&p.heldLeft)pre.push({op:'drop',hand:'right'})
     const hand=p.held&&!p.heldLeft?'left':'right',b=s.items[id],room=zone(b)==='in'&&kindOf(id)!=='thing'
-    return [room?{op:'approach',target:id}:{op:'go',to:id,near:.7},{op:'take',target:id,hand}]
+    // From far away they walk around whoever stands in between. The last step to it goes by eye.
+    return [...(room?[...(dist(p,b)>1.3?[{op:'go',to:id}]:[]),{op:'approach',target:id}]:[{op:'go',to:id,near:.7}]),{op:'take',target:id,hand}]
   }
   const job=(about,ops)=>({text:about,ops:[...pre,...ops]})
   switch(step.do){
@@ -190,6 +191,11 @@ export function compile(s,n,step){
     case 'point':return job('point at '+step.at,[{op:'point',to:ref(step.at),seconds:clamp(step.seconds||2,1,20)}])
     case 'take':{up();const f=find(step.what);if(!f.id)return {text:'take '+step.what,ops:[],result:'There is no '+step.what+' to take',bad:true};if(f.thing?.big)return {text:'take '+step.what,ops:[],result:'It is too big to carry',bad:true};const ops=take(f.id);return ops.length?job('take the '+step.what,ops):{text:'take the '+step.what,ops:[],result:'Already in the hand'}}
     case 'drop':return job('put it down',[...(p.held?[{op:'drop',hand:'right'}]:[]),...(p.heldLeft?[{op:'drop',hand:'left'}]:[])])
+    case 'put on':{
+      up();const to={'game table':'game','big board':'tray',ground:'floor'}[named(step.where)]||named(step.where)
+      if(!p.held&&!p.heldLeft)return {text:'put something on the '+step.where,ops:[],result:'My hands are empty. Take it first',bad:true}
+      return job('put the '+label(s,p.held||p.heldLeft)+' on the '+step.where,[...(p.held?[]:[{op:'swap'}]),...(to==='floor'?[]:[{op:'approach',target:to}]),{op:'place',target:to}])
+    }
     case 'give':{
       up();if(!p.held&&!p.heldLeft)return {text:'give',ops:[],result:'My hands are empty',bad:true}
       return job('give the '+label(s,p.held||p.heldLeft)+' to '+step.who,[...(p.held?[]:[{op:'swap'}]),{op:'go',to:named(step.who),near:.95},{op:'give',target:named(step.who)},{op:'handover',to:named(step.who)}])

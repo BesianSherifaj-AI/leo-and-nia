@@ -22,6 +22,7 @@ SHAPES = ["box", "ball", "tube", "cone", "pyramid", "dome", "ramp", "roof", "sta
 MATERIALS = ["plain", "wood", "stone", "brick", "metal", "glass", "glow", "cloth", "grass", "water"]
 SHADES = ["white", "cream", "red", "orange", "yellow", "green", "mint", "teal", "blue", "navy", "purple", "pink", "brown", "gray", "black", "gold"]
 ZOOM = {"wide": 25, "middle": 8, "strong": 1, "strongest": .1}
+TOPS = ["table", "piano", "computer", "kitchen", "game table", "bench", "big board", "floor"]
 POWERS = ["drive", "fly", "foam", "bubbles", "confetti", "water", "firework", "light", "motor", "tone", "jump"]
 POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
 
@@ -31,15 +32,15 @@ go: walk all the way to something or someone, also through the door (run: true t
 walk: only for a few metres without a target, forward and right, negative is back or left. turn: degrees, positive is right. jump: so many times. look, point: at something or someone.
 body: move your own limbs, one pose after the other, with tenths of a second for each. Use it to wave, mime, signal or show a feeling. Change the pose each time, or nothing moves.
 greet: a handshake, high five, fist bump, hug or holding hands with a person.
-take: pick something up. give: bring it to a person. drop, throw. use: press a switch or door, or use a gadget, optionally at a target. kick: play the football somewhere, power 0 to 100.
+take: pick something up. put on: lay what you hold on top of furniture or on the floor, where it then stays. On, above, onto or next to the computer or the piano means this. give: bring it to a person. drop, throw. use: press a switch or door, or use a gadget, optionally at a target. kick: play the football somewhere, power 0 to 100.
 ride: get on a vehicle, then drive it somewhere, then get off.
 say: speak out loud, the real words. Never plan to say what you see, taste or find out before it happened: leave it out, choose keep going, and you are asked again when you know it. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
 examine: go to something and feel, smell and study it closely, also a person's work. eat: the food in your hand.
-put in chest, take from chest: blocks from your bag or a thing from your hand, and back. set text: write words on a sign, or a program on a chip.
+put in chest, take from chest: only to store things out of sight. Blocks from your bag or a thing from your hand, and back. set text: write words on a sign, or a program on a chip.
 start: a longer activity that you then do yourself until it is finished. draw (a picture on a board), build (a small model on the rug), outside build (houses, towers, bridges, places, anything big, by hand, with working doors, levers, lamps, motors and chips), computer (write programs, calculate, design something big with code and let the flying printer build it outside), invent (a new gun, tool, robot, car, plane or other gadget that does not exist yet), football, music (the piano), dance, hoops, tic-tac-toe, garden (plant, water, harvest), cook, telescope (the real sky, or things far away), talk, nap, snack (fruit), gallery, lights (the light in the room), walk (outside), rest (do nothing), watch (somebody). Put every detail into idea. It brings you to the right place by itself, so nothing comes before it.
 wait: seconds. sit (on the bench), stand, sit on the ground.
 take, give, greet, use, kick, throw and ride also walk there by themselves. Use only names from the lists. Left and right are seen from your own body.
-Examples: "go twice around the lamp": circle lamp 2. "bring Mia the pen": take pen, give Mia. "make a toy gun and shoot Tom": start invent "toy gun that shoots foam", and when it exists, use it at Tom. "drive your car to the pond": ride the vehicle that the list marks as yours, then drive to the pond. "build a house with a lamp": start outside build "house with a lamp"."""
+Examples: "go twice around the lamp": circle lamp 2. "bring Mia the pen": take pen, give Mia. "put the pen above the piano": take pen, put on piano. "make a toy gun and shoot Tom": start invent "toy gun that shoots foam", and when it exists, use it at Tom. "drive your car to the pond": ride the vehicle that the list marks as yours, then drive to the pond. "build a house with a lamp": start outside build "house with a lamp"."""
 
 ORDER = """This is an order from your host. You do it, now and completely, exactly as they said it, in the right order and as often as they said. No excuses, no discussion, nothing else first. Counts and times matter."""
 
@@ -102,6 +103,8 @@ def steps_schema(c):
             add("take", what=one(small))
         if c.get("food"):
             add("eat")
+        if small or c.get("holding"):
+            add("put on", where=one(TOPS))
         add("put in chest", what=words(24), count=number(0, 600))
         add("take from chest", what=words(24), count=number(0, 600))
         add("examine", what=one(anything))
