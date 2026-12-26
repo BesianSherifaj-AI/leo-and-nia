@@ -184,6 +184,31 @@ export function contactFolds(bones,parts){
 
 // Use the portrait shader's own transmission term. The binding shadow is
 // measured in the same unposed frame as the cloth, so it follows a turn.
+// Leo's forearm hair is finer than a texel of the arm map, so it is drawn here:
+// three sparse layers of curved strokes in the rest pose, in millimetres.
+const forearmHair=`
+      const vec3 shaft=vec3(.5066,-.4817,.7150);
+      const vec3 span=vec3(-.6891,-.7247,0.);
+      const vec3 outer=vec3(.5182,-.4927,-.6991);
+      vec3 onArm=vec3(abs(skinRest.x),skinRest.y+1600.,skinRest.z)-vec3(380.,1175.9,18.3);
+      vec2 ring=vec2(dot(onArm,span),dot(onArm,outer));
+      vec2 coat=vec2(dot(onArm,shaft),atan(ring.x,ring.y)*38.+57.*step(0.,skinRest.x));
+      float grain=max(length(dFdx(coat)),length(dFdy(coat)));
+      float bed=smoothstep(-40.,20.,coat.x)*(1.-smoothstep(200.,258.,coat.x))*smoothstep(-24.,8.,ring.y);
+      float hairs=0.;
+      for(int i=0;i<3;i++){
+        float turn=.37*float(i)-.22;
+        vec2 g=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*coat/vec2(12.,2.3)+float(i)*vec2(7.31,3.17);
+        vec2 cell=floor(g),at=g-cell;
+        vec4 own=fract(sin(dot(cell,vec2(12.9898,78.233))+4.1*float(i))*vec4(43758.5453,22578.146,19642.349,8121.77));
+        float size=.52+.44*own.x,s=(at.x-(1.-size)*own.y)/size;
+        float path=.5+.5*(own.z-.5)+.32*(own.w-.5)*(4.*(s-.5)*(s-.5)-.5);
+        float wide=.052*(1.-.55*s),soft=max(wide,.55*grain);
+        hairs=max(hairs,step(.24,fract(own.x*7.+own.w*3.))*(1.-smoothstep(.5*soft,1.5*soft,abs(at.y-path)*2.3))
+          *wide/soft*smoothstep(0.,.05,s)*(1.-smoothstep(.7,1.,s)));
+      }
+      diffuseColor.rgb*=1.-bed*hairs*(1.-smoothstep(.75,1.5,grain))*vec3(.58,.66,.72);
+`
 export function skinFinish(m,role,who){
   if(!m||!['arms','neck','nails'].includes(role))return
   const compile=m.onBeforeCompile,key=m.customProgramCacheKey()
@@ -210,6 +235,7 @@ export function skinFinish(m,role,who){
       float fingers=smoothstep(445.,548.,abs(skinRest.x));
       skinThin=max(skinThin,.71*fingers);
       roughnessFactor+=.044*fingers;
+      ${who==='leo'?forearmHair:''}
     `
     if(role==='neck'){
       shader.uniforms.collarDrop={value:who==='leo'?-168:-191}
@@ -218,5 +244,5 @@ export function skinFinish(m,role,who){
     shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',
       fragment+'\n#include <metalnessmap_fragment>')
   }
-  m.customProgramCacheKey=()=>key+'-binding1-'+role
+  m.customProgramCacheKey=()=>key+'-binding2-'+role+(role==='arms'?who:'')
 }

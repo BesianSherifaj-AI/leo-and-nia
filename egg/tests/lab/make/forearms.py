@@ -341,18 +341,6 @@ def _skin_maps(arm,J,leo):
                          (np.arange(height,dtype='f')[:,None]+.5)/height-.15),.116,.138)
     base = 212+1.72*grain+2.15*noise(rng,f.shape,9)+1.58*noise(rng,f.shape,42)
     base += detail*(.96 if leo else .75)-17.5*folds
-    if leo:
-        # Fine tapered strokes change direction as they wrap around the
-        # radius. Deterministic cells avoid mirrored comb-like lines.
-        angle=np.arctan2(across,depth)*36
-        q=(angle+.14*shaft)/3.85
-        k=shaft/6.9
-        seed=np.floor(q)*17.37+np.floor(k)*41.69
-        phase=np.mod(np.sin(seed)*1831.42,1.)
-        linepos=q%1-.23-.5*phase+.19*(k%1-.5)+.052*np.sin(k%1*4.6)
-        hairs=bell(linepos,.059)*bell(k%1-.49,.245)*arm*fade(shaft,-29,12)
-        hairs*=fade(depth,25,-9)*(.34+.66*phase)
-        base-=77*hairs
     base *= 1+collar*(throat(x,y,z,leo)*(1-.102*binding)-1)
     color = np.stack([base+4*rose-8*veins+15*palm,
                       base-15*rose-4*veins+9*palm,
