@@ -1,8 +1,10 @@
 // No renderer or saved state. Check the director against independent Three.js mesh hits.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {BoxGeometry,DoubleSide,Euler,Mesh,MeshBasicMaterial,Raycaster,Vector3} from '../web/vendor/three.module.min.js'
-import {barred,createDirector,hidden} from '../web/director.js'
+import {BoxGeometry,DoubleSide,Euler,Mesh,MeshBasicMaterial,PerspectiveCamera,Raycaster,Vector3} from '../web/vendor/three.module.min.js'
+import {barred,createDirector,hidden,lensOf} from '../web/director.js'
+import {body,protectedAreas} from '../web/framing.js'
+import {fixture} from './lab/film-state.mjs'
 import {boardSpots,gallerySlots,lots} from '../web/places.js'
 
 function box(x,y,z,w,h,d,yaw=0){
@@ -100,4 +102,83 @@ test('a thin rotated wall and a finished building block exterior rays',()=>{
   const at=v=>[x+.372*c+v*u,1,z-.372*u+v*c]
   assert.ok(!barred({},at(-1),at(1)))
   assert.ok(barred({world:[{lot:0,cells:[[5,1,5]]}]},at(-1),at(1)))
+})
+
+function frameAt(d,s,dt=1/60){
+  let v
+  assert.equal(d.update(s,dt,a=>v=a,Vector3),'Live')
+  return v
+}
+
+test('the view is read only, film lenses respect working distance and focus can be disabled',()=>{
+  const s=fixture('talk')(0),copy=structuredClone(s),d=createDirector({focus:'off'})
+  const first=frameAt(d,s)
+  assert.equal(first.type,'two')
+  d.next()
+  const v=frameAt(d,s)
+  assert.equal(v.type,'close')
+  assert.equal(v.blur,0);assert.ok(v.focus>=1.2)
+  assert.ok(v.mm>=70&&v.mm<=85)
+  assert.ok(v.pos.distanceTo(new Vector3(...body(s,v.subject).eye))>=1.2)
+  const cam=new PerspectiveCamera(v.fov,16/9,.04,320)
+  cam.position.copy(v.pos);cam.lookAt(v.target);cam.updateMatrixWorld()
+  const pt=new Vector3(...body(s,v.subject).eye).project(cam)
+  assert.ok(pt.y>.18&&pt.y<.43)
+  assert.deepEqual(s,copy)
+})
+
+test('stay on the same side, react in a gap and leave a beginning gesture intact',()=>{
+  const d=createDirector(),step=fixture('talk')
+  let last,side,react=false,at=0
+  for(let i=0;i<1800;i++){
+    const t=i/60,s=step(t),c=s.caption
+    if(t>=5.2&&t<5.8)s.people.Leo.gesture={kind:'wave',at:5.2}
+    const v=frameAt(d,s),sign=Math.sign(1.74*v.pos.z-.21*(v.pos.x+.87))
+    assert.equal(sign,side??sign);side=sign
+    if(v.cut!==last){
+      if(last)assert.ok(t-at>=2.5)
+      if(c)assert.ok(!c.words.some(w=>w.start<c.elapsed&&c.elapsed<w.end))
+      assert.ok(t<5.2||t>5.7)
+      if(c&&c.who!==v.subject&&c.seconds-c.elapsed>=.3&&c.seconds-c.elapsed<=.8)react=true
+      at=t;last=v.cut
+    }
+  }
+  assert.ok(react)
+})
+
+test('public state yields real screen, keyboard, artwork, nozzle and crane coverage',()=>{
+  for(const [k,need] of Object.entries({computer:['screen','keys'],draw:['paper','hands'],print:['nozzle','layers'],music:['keys','above'],build:['crane','wide'],group:['group']})){
+    const d=createDirector(),step=fixture(k),found=new Set()
+    for(let i=0;i<1250;i++){
+      const v=frameAt(d,step(i*.05),.05)
+      assert.ok(v.mm>=24&&v.mm<=85);found.add(v.type)
+    }
+    for(const name of need)assert.ok(found.has(name),k+' missing '+name)
+  }
+})
+test('camera focus moves between people without snapping and protected areas follow seated eyes',()=>{
+  const s=fixture('talk')(0),d=createDirector(),v=frameAt(d,s)
+  assert.equal(v.blur,1)
+  s.caption.who='Nia'
+  const start=frameAt(d,s)
+  assert.equal(start.focus,v.focus)
+  let end
+  for(let i=0;i<60;i++)end=frameAt(d,s)
+  assert.ok(Math.abs(start.focus-end.focus)>.001)
+  const seated=fixture('computer')(0)
+  const areas=protectedAreas(seated,(x,y)=>({x:.5,y:1-y/2}))
+  assert.ok(areas.length===3&&areas[0][1]<.39&&areas[0][3]>.39)
+  assert.deepEqual(protectedAreas(seated,()=>null),[])
+})
+test('styles change hold times and only a live stargazer borrows the telescope',()=>{
+  const step=fixture('build')
+  function untilCut(style){
+    const d=createDirector({style})
+    for(let i=0;i<300;i++)if(frameAt(d,step(i*.05),.05).cut>1)return i
+  }
+  assert.ok(untilCut('calm')>untilCut('lively'))
+  const s={time:2,minds:{Nia:{doing:{kind:'stargaze'}}},scope:{at:1,by:'Nia'}}
+  assert.equal(lensOf(s,'Live','Nia'),'Scope')
+  assert.equal(lensOf(s,'Leo','Nia'),'Leo')
+  assert.equal(lensOf({},'Scope'),'Orbit')
 })
