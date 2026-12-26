@@ -32,7 +32,7 @@ say: speak out loud. ask: ask another resident to do something, they decide them
 start: a longer activity that you then do yourself until it is finished: draw (on a board), build (small model on the rug), outside build (houses, towers, bridges, anything big, with working doors, levers, lamps and motors), invent (make a new gun, tool, robot, car, plane or other gadget that does not exist yet), football, music, dance, hoops, tic-tac-toe, garden, talk, nap, snack, stargaze, gallery, rest, watch. Put every detail into idea. It brings you to the right place by itself, so nothing comes before it.
 wait: seconds. sit (on the bench), stand, sit on the ground.
 take, give, greet, use, kick, throw and ride also walk there by themselves. Use only names from the lists. Left and right are seen from your own body.
-Examples: "go twice around the lamp": circle lamp 2. "bring Mia the pen": take pen, give Mia. "make a toy gun and shoot Tom": start invent "toy gun that shoots foam", and when it exists, use it at Tom. "drive your car to the pond" and the lists show your car "Blue Comet": ride Blue Comet, drive to the pond. "build a house with a lamp": start outside build "house with a lamp"."""
+Examples: "go twice around the lamp": circle lamp 2. "bring Mia the pen": take pen, give Mia. "make a toy gun and shoot Tom": start invent "toy gun that shoots foam", and when it exists, use it at Tom. "drive your car to the pond": ride the vehicle that the list marks as yours, then drive to the pond. "build a house with a lamp": start outside build "house with a lamp"."""
 
 ORDER = """This is an order from your host. You do it, now and completely, exactly as they said it, in the right order and as often as they said. No excuses, no discussion, nothing else first. Counts and times matter."""
 
@@ -156,7 +156,7 @@ def act(kind, c, voice, ask, said):
                 "kind: order when the host wants you to do something. stop when you should only stop, wait or leave it. talk when it is a question or a chat.\n"
                 "reply: what you say back, short and natural. For an order just confirm it in a few words. Never claim that something is already done. Answer questions truthfully from what you know here.\n"
                 "task: for an order, the complete order in your own words with every detail, name and number, otherwise empty.\n"
-                "when: now, or after when the host clearly wants it after what you are doing.\n"
+                "when: now. after when the host clearly wants it after what you are doing, or when it needs the thing that you are making right now and that is not finished yet.\n"
                 "steps: for an order the first steps of doing it, and only what the order needs, for talk usually none or a small gesture. finished: true when nothing is left to do for this order after these steps.\n"
                 "remember: one line for your notebook when your host told you something that matters later, such as a name, a rule or a wish, otherwise empty.")
         r = _call(ask, voice + "\n" + RULES + "\nYour host is called You in the lists. When the host says me or here, that is You. What your host asks for always comes first, and you always do it.", text,

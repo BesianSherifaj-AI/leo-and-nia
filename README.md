@@ -6,7 +6,7 @@ Leo and Nia live there from the start. Add as many others as your model can carr
 
 Nothing they make is prepared. A drawing is one decision at a time: which board, which colour, which brush, where the hand goes. Then they look at it and decide again. The results are clumsy, and they are their own.
 
-![A lighthouse and a car that the residents made outside](docs/images/land.jpg)
+![Leo's lighthouse. He chose every block, and found out himself why the lamp stayed dark at first](docs/images/land.jpg)
 
 It runs on one Windows PC with a local language model. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
 
