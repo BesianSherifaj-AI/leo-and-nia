@@ -72,7 +72,18 @@ const sources=`
 varying vec2 uv0;
 uniform vec2 px;
 uniform sampler2D hdr;
+uniform bool spread;
 void main(){
+  if(spread){
+    vec3 sum=texture2D(hdr,uv0).rgb;
+    for(int j=0;j<12;j++){
+      float f=float(j),ang=2.399963*f;
+      vec2 offset=vec2(cos(ang),sin(ang))*px*(3.+f*1.65);
+      sum+=texture2D(hdr,uv0+offset).rgb;
+    }
+    gl_FragColor=vec4(sum/13.,1.);
+    return;
+  }
   vec3 light=vec3(0.);
   for(int j=0;j<4;j++){
     vec2 off=vec2((j%2==0)?-1.:1.,j<2?-1.:1.);
@@ -81,22 +92,10 @@ void main(){
   }
   gl_FragColor=vec4(light*.25,1.);
 }`
-const spread=`
-varying vec2 uv0;
-uniform sampler2D lights;
-uniform vec2 px;
-void main(){
-  vec3 sum=texture2D(lights,uv0).rgb;
-  for(int j=0;j<12;j++){
-    float f=float(j),ang=2.399963*f;
-    vec2 offset=vec2(cos(ang),sin(ang))*px*(3.+f*1.65);
-    sum+=texture2D(lights,uv0+offset).rgb;
-  }
-  gl_FragColor=vec4(sum/13.,1.);
-}`
 const output=depth+`
 uniform sampler2D hdr,contact,halo;
 uniform bool glow,cutout;
+uniform float soften;
 uniform float focusDistance;
 uniform float exposure;
 uniform int curve;
@@ -142,9 +141,21 @@ vec3 lens(vec3 sharp,float z){
   }
   return mix(sharp,sum.rgb/sum.w,smoothstep(.55,1.6,radius));
 }
+// Resolve subpixel contrast within this frame. No history can cross an
+// occlusion or leave behind a lip, moving fingertip or strand of hair.
+vec3 resolveEdge(vec3 centre){
+  if(soften<=0.)return centre;
+  vec3 x=textureLod(hdr,uv0+vec2(px.x,0.),0.).rgb+textureLod(hdr,uv0-vec2(px.x,0.),0.).rgb;
+  vec3 y=textureLod(hdr,uv0+vec2(0.,px.y),0.).rgb+textureLod(hdr,uv0-vec2(0.,px.y),0.).rgb;
+  vec3 luma=vec3(.22,.7,.08);
+  vec2 lap=abs(vec2(dot(x-2.*centre,luma),dot(y-2.*centre,luma)));
+  float contrast=max(lap.x,lap.y)/(.07+dot(centre,luma));
+  vec3 stripe=mix(y,x,smoothstep(-.04,.04,lap.x-lap.y))*.5;
+  return mix(centre,stripe,soften*smoothstep(.14,1.2,contrast));
+}
 void main(){
   float z=distanceAt(uv0);
-  vec3 c=lens(texture2D(hdr,uv0).rgb,z);
+  vec3 c=lens(resolveEdge(texture2D(hdr,uv0).rgb),z);
   float coverage=cutout?texture2D(hdr,uv0).a:1.;
   if(cutout)c/=max(.0001,coverage);
   if(useAO)c*=mix(1.,visibility(z),.82);
@@ -167,19 +178,19 @@ export function pass(fragmentShader,uniforms){
   }))
   mesh.frustumCulled=false
   const camera=new T.Camera()
-  return {draw(gl,target){gl.setRenderTarget(target);gl.render(mesh,camera)},
+  return {mesh,camera,draw(gl,target){gl.setRenderTarget(target);gl.render(mesh,camera)},
     dispose(){mesh.material.dispose();mesh.geometry.dispose()}}
 }
 
 export function createPost(gl,cutout=false){
   const u={cutout:{value:cutout},px:{value:new T.Vector2()},clip:{value:new T.Vector2()},projection:{value:new T.Vector2()},
     hdr:{value:null},zMap:{value:null},contact:{value:null},ortho:{value:false},slices:{value:3},
-    lights:{value:null},halo:{value:null},glow:{value:false},focusDistance:{value:0},
+    spread:{value:false},soften:{value:0},halo:{value:null},glow:{value:false},focusDistance:{value:0},
     useAO:{value:true},toneMappingExposure:{value:1},exposure:{value:1},curve:{value:0}}
-  const ao=pass(horizon,u),final=pass(output,u),emitters=pass(sources,u),blur=pass(spread,u)
+  const ao=pass(horizon,u),final=pass(output,u),emitters=pass(sources,u)
   const float=gl.extensions.has('EXT_color_buffer_float')||gl.extensions.has('EXT_color_buffer_half_float')
   const type=float?T.HalfFloatType:T.UnsignedByteType
-  let target,half,eyes,bright,halo
+  let target,half,eyes,bright,halo,resolve=true
   function frame(w,h,q,capture){
     const samples=Math.min(q.samples,gl.capabilities.maxSamples)
     let rt=capture?eyes:target
@@ -209,19 +220,24 @@ export function createPost(gl,cutout=false){
       u.contact.value=half.texture
     }else if(!dest&&half){half.dispose();half=null;u.contact.value=null}
     u.focusDistance.value=focus
+    u.soften.value=resolve&&!cutout?(q.slices===0?.35:q.slices===2?.28:.19):0
     u.glow.value=q.probe&&float
     if(u.glow.value){
       const quarter=()=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false})
       bright??=quarter();halo??=quarter()
       for(const t of [bright,halo])t.setSize(Math.ceil(w/4),Math.ceil(h/4))
-      u.lights.value=bright.texture;u.halo.value=halo.texture
-      run('bloom',()=>{emitters.draw(gl,bright);blur.draw(gl,halo)})
+      u.halo.value=halo.texture
+      run('bloom',()=>{
+        u.spread.value=false;emitters.draw(gl,bright)
+        u.spread.value=true;u.hdr.value=bright.texture;emitters.draw(gl,halo)
+        u.hdr.value=input.texture
+      })
     }else if(!dest&&bright){
-      bright.dispose();halo.dispose();bright=halo=null;u.lights.value=u.halo.value=null
+      bright.dispose();halo.dispose();bright=halo=null;u.halo.value=null
     }
     run('finish',()=>final.draw(gl,dest))
   }
-  return {frame,finish,setCurve(name){u.curve.value=({agx:1,aces:2,neutral:3})[name]||0},
+  return {frame,finish,passes:[ao,emitters,final],setResolve(on){resolve=!!on},setCurve(name){u.curve.value=({agx:1,aces:2,neutral:3})[name]||0},
     info(){return {hdr:float,samples:target?.samples??eyes?.samples??0,focus:u.focusDistance.value,bytes:[target,eyes,half,bright,halo].reduce((n,t)=>n+(t?t.width*t.height*(t===half?4:t===bright||t===halo?8:(float?12:8)*(1+t.samples)):0),0)}},
-    dispose(){target?.dispose();eyes?.dispose();half?.dispose();bright?.dispose();halo?.dispose();emitters.dispose();blur.dispose();ao.dispose();final.dispose()}}
+    dispose(){target?.dispose();eyes?.dispose();half?.dispose();bright?.dispose();halo?.dispose();emitters.dispose();ao.dispose();final.dispose()}}
 }

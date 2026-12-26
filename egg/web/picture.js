@@ -1,9 +1,10 @@
 import * as T from './vendor/three.module.min.js'
 import {createLight,litRender} from './light.js'
 import {createPost} from './post.js'
+import {createPreparation} from './picture-prepare.js'
 
 export const tiers={
-  low:{samples:0,slices:0,shadow:768,far:0,probe:false,budget:2.5},
+  low:{samples:2,slices:0,shadow:768,far:0,probe:false,budget:2.5},
   medium:{samples:2,slices:2,shadow:1280,far:0,probe:false,budget:5},
   high:{samples:4,slices:3,shadow:2048,far:1024,probe:true,budget:9},
   cinema:{samples:4,slices:4,shadow:3072,far:1536,probe:true,budget:16}
@@ -92,7 +93,7 @@ function timers(gl,onResult){
     const gpu={}
     for(const k of new Set(log.flatMap(r=>Object.keys(r))))gpu[k]=round(log.reduce((a,b)=>a+(b[k]||0),0)/log.length)
     const sorted=log.map(r=>r.total).sort((a,b)=>a-b)
-    const quantile=q=>sorted.length?round(sorted[Math.floor((sorted.length-1)*q)]):null
+    const quantile=q=>sorted.length?round(sorted[Math.max(0,Math.ceil(sorted.length*q)-1)]):null
     return {gpuMs:log.length?gpu:null,medianMs:quantile(.5),p95Ms:quantile(.95),queries:log.length,timerAvailable:!!ext,
       jsSubmitMs:round(cpu.reduce((a,b)=>a+b,0)/n),maxSubmitMs:round(Math.max(...cpu)),frames:n}
   }
@@ -121,6 +122,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   const gl=new T.WebGLRenderer({canvas,antialias:false,alpha:false,preserveDrawingBuffer:preserve,powerPreference:'high-performance'})
   gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFShadowMap
   const light=createLight(gl),post=createPost(gl),control=governor(eyes?'low':quality)
+  const prep=createPreparation(gl,light,post)
   const timer=timers(gl,ms=>{if(auto&&!eyes)control.measure(ms)})
   const shadows=gl.shadowMap.render
   let main=false,renderStats={},lastW,lastH,lastRatio
@@ -135,6 +137,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     gl.setDrawingBufferSize(w,h,ratio)
   }
   function render(scene,camera,dt=1/60,dest=null){
+    if(prep.initial(scene,camera,dest))return
     const before=gl.getRenderTarget(),q=tiers[dest?'low':control.tier]
     const w=dest?.width??gl.domElement.width,h=dest?.height??gl.domElement.height
     const input=post.frame(w,h,q,!!dest)
@@ -156,11 +159,11 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   }
   function info(){
     const q=tiers[control.tier]
-    return {quality:control.tier,ceiling:control.ceiling,render:renderStats,memory:{...gl.info.memory},
+    return {...prep.info(),quality:control.tier,ceiling:control.ceiling,render:renderStats,memory:{...gl.info.memory},
       gpuMs:timer.last,post:post.info(),light:light.info(),shadowBytes:8*(q.shadow**2+q.far**2)}
   }
-  return {gl,light,post,render,resize,info,ready:light.ready,
+  return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,settled:prep.settled,
     async speed(draw,n){const timing=await timer.speed(draw,n);return {...info(),...timing}},
     setQuality(name){control.set(eyes?'low':name)},
-    dispose(){timer.dispose();light.dispose();post.dispose();gl.dispose()}}
+    dispose(){prep.dispose();timer.dispose();light.dispose();post.dispose();gl.dispose()}}
 }

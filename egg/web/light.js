@@ -17,14 +17,14 @@ export function direction(sky,out=v()){
 }
 export function daylight(y,overcast,inside){
   const day=smooth(y,-.16,.28),sun=smooth(y,-.02,.32),warm=1-smooth(y,.025,.53)
-  const strength=lerp(.09,4.7,sun)*(1-.94*overcast)
+  const strength=lerp(.155,4.7,sun)*(1-.94*overcast)
   const exposure=lerp(1.48,lerp(.77,.98,inside),day)*(1+.11*overcast)
   return {day,warm,strength,exposure}
 }
 
 // A small blocker search estimates separation in light space. Widen only the
 // penumbra, leaving contact points sharp. Stable Poisson taps stay on the light grid.
-const soft=`
+export const soft=`
 float daylightShadow(sampler2D map,DirectionalLightShadow light,vec4 sc){
   vec3 p=sc.xyz/sc.w;
   if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;
@@ -51,12 +51,20 @@ float daylightShadow(sampler2D map,DirectionalLightShadow light,vec4 sc){
   return mix(1.,value/12.,light.shadowIntensity);
 }`
 const original=T.ShaderChunk.lights_fragment_begin
-const cascades=original.replace(/directLight\.color \*= .*?getShadow\( directionalShadowMap.*?;/,`
+// This renderer has no shadowed point lights. Keep a compact loop and
+// skip unpowered lamps before evaluating the skin or cloth BRDF.
+const localLights=original.replace(/#pragma unroll_loop_start\s+for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/,`
+  for(int i=0;i<NUM_POINT_LIGHTS;i++){
+    if(max(max(pointLights[i].color.r,pointLights[i].color.g),pointLights[i].color.b)<=0.)continue;
+    getPointLightInfo(pointLights[i],geometryPosition,directLight);
+    if(directLight.visible)RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+  }`)
+const cascades=localLights.replace(/directLight\.color \*= .*?getShadow\( directionalShadowMap.*?;/,`
 #if NUM_DIR_LIGHT_SHADOWS == 2
   #if UNROLLED_LOOP_INDEX == 0
     if(receiveShadow){
       vec2 edge=abs(vDirectionalShadowCoord[0].xy-.5);
-      float blend=smoothstep(.39,.49,max(edge.x,edge.y));
+      float blend=directionalLightShadows[1].shadowMapSize.x<16.?0.:smoothstep(.39,.49,max(edge.x,edge.y));
       float a=blend<1.?daylightShadow(directionalShadowMap[0],directionalLightShadows[0],vDirectionalShadowCoord[0]):1.;
       float b=blend>0.?daylightShadow(directionalShadowMap[1],directionalLightShadows[1],vDirectionalShadowCoord[1]):1.;
       directLight.color*=mix(a,b,blend);
@@ -151,7 +159,7 @@ async function atlas(name){
   return t
 }
 function environment(gl){
-  const u={forest:{value:null},sunset:{value:null},night:{value:null},room:{value:null},
+  const u={roomReady:{value:0},forest:{value:null},sunset:{value:null},night:{value:null},room:{value:null},
     weights:{value:v()},tint:{value:colour(0xffffff)},interior:{value:0}}
   const mixer=pass(blend,u),maps=['forest','sunset','night']
   const target=new T.WebGLRenderTarget(384,512,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,depthBuffer:false})
@@ -176,7 +184,7 @@ function environment(gl){
     }
     scene.environment=target.texture
     age+=dt
-    if(!probe||indoor<.2)return
+    if(!probe)return
     if(index<0&&last!==key&&(!complete||age>3)){
       last=key;index=0;age=0
       if(!cube){
@@ -187,22 +195,22 @@ function environment(gl){
     }
     if(index<0||!scene.children.find(l=>l.isDirectionalLight&&l.castShadow)?.shadow.map)return
     run('probe',()=>{
-      const old=gl.shadowMap.autoUpdate
-      gl.shadowMap.autoUpdate=false
+      const old=gl.shadowMap.autoUpdate,pending=gl.shadowMap.needsUpdate
+      gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=false
       cube.texture.generateMipmaps=index===5
       try{
         gl.setRenderTarget(cube,index)
         gl.render(scene,rig.children[index])
-      }finally{gl.shadowMap.autoUpdate=old}
+      }finally{gl.shadowMap.autoUpdate=old;gl.shadowMap.needsUpdate=pending}
       if(++index===6){
         index=-1
         const spare=published
         published=cube;cube=spare
-        u.room.value=published.texture;dirty=true;complete=true;captures++
+        u.room.value=published.texture;u.roomReady.value=1;dirty=true;complete=true;captures++
       }
     })
   }
-  return {update,ready,info:()=>({loaded,captures,interior:u.interior.value}),
+  return {update,ready,room:u.room,roomReady:u.roomReady,texture:target.texture,mixer,info:()=>({loaded,captures,interior:u.interior.value}),
     dispose(){disposed=true;for(const k of maps)u[k].value?.dispose();mixer.dispose();target.dispose();cube?.dispose();published?.dispose()}}
 }
 
@@ -221,6 +229,16 @@ function atmosphere(dome){
     vec3 scatter=(1.-extinction)*phase*vec3(.43,.635,1.);
     float beam=smoothstep(-.1,.12,sunDir.y)*(1.-min(.96,k))*clamp(1.22-cloud,.02,1.);
     float mie=.012/pow(max(.018,1.79-1.78*cosine),1.42);
+    if(night>.01&&disc<.5){
+      vec3 equator=frame*q;
+      vec2 tile=vec2(atan(equator.z,equator.x),asin(clamp(equator.y,-1.,1.)))*145.;
+      vec2 id=floor(tile);
+      float star=h(id+71.);
+      float d=length(fract(tile)-.18-.64*vec2(h(id),h(id+43.)));
+      float width=clamp(.5*length(fwidth(tile)),.058,.36);
+      float visibility=smoothstep(-.01,.18,q.y)*(1.-k)*night;
+      c+=vec3(.42,.58,.95)*visibility*smoothstep(.981,1.,star)*exp(-d*d/(width*width));
+    }
     if(disc<.5)c+=scatter*(1.-night)*.62+sunCol*beam*(mie+9.*smoothstep(.999978,.999995,cosine));
     gl_FragColor=vec4(c,1.-beam*smoothstep(.99993,.999995,cosine));`)
   mat.needsUpdate=true
@@ -286,16 +304,44 @@ export function createLight(gl){
   const rim=new T.DirectionalLight(),buildings=buildingLights(),env=environment(gl),roomMix={value:0}
   const dir=v(),spot=v(),front=v(),offset=v(),sunset=colour(0xffac6a),noon=colour(0xffefda),moon=colour(0xa1bfff)
   const lights=[sun,far,hemi,rim,...buildings.lamps]
+  const windowAt=v().set(-5.1,2.42,4.32),bounceAt=v().set(.9,1.96,5.05)
+  const windowTone=colour(0xfff4e0),evening=colour(0xffdcba)
+  const dark={value:0},roomLights=[],glows=[]
+  let windowLight,bounce
   // Only cutout hair or leaves benefit from sample coverage. Blended
   // eyelashes and labels need their own transparency untouched.
   const cutouts=new Set()
-  let msaa=false
+  let msaa=true
   function coverage(m){
     if(m.alphaToCoverage!==msaa){m.alphaToCoverage=msaa;m.needsUpdate=true}
+  }
+  const eyes=new WeakSet()
+  function cornea(m){
+    if(eyes.has(m)||!m.customProgramCacheKey().includes('wet-eye'))return
+    eyes.add(m)
+    const previous=m.onBeforeCompile
+    m.onBeforeCompile=function(s,r){
+      previous.call(this,s,r)
+      s.uniforms.windowAt={value:windowAt};s.uniforms.bounceAt={value:bounceAt};s.uniforms.nightfall=dark
+      s.fragmentShader='uniform vec3 windowAt,bounceAt;uniform float nightfall;\n'+s.fragmentShader.replace(
+        /outgoingLight\+=room\*mix\(lid,[^;]+;/,`
+        vec3 origin=cameraPosition-vViewPosition*mat3(viewMatrix);
+        vec3 panel=normalize(windowAt-origin);
+        vec3 lamp=normalize(bounceAt-origin);
+        float footprint=clamp(length(fwidth(ray)),.03,.42);
+        float a=distance(ray,panel),b=distance(ray,lamp);
+        // A small eye spreads its highlight over a pixel. The light in it stays the same, so it must fade.
+        float windowGleam=(1.-smoothstep(.12,.21+.49*footprint,a))*pow(.165/(.165+.245*footprint),2.)*mix(1.,.34,nightfall);
+        float lampGleam=(1.-smoothstep(.035,.075+.37*footprint,b))*pow(.055/(.055+.185*footprint),2.);
+        outgoingLight+=mix(lid,1.,.75)*clamp(.65+room,.65,1.3)*
+          (vec3(1.,.93,.8)*windowGleam*1.68+vec3(1.,.79,.57)*lampGleam*.72);
+        `)
+    }
   }
   function added({child}){
     child.traverse(o=>{
       const m=o.material
+      if(m?.isMeshPhysicalMaterial&&m.name==='Eye')cornea(m)
       if(m?.alphaTest>0&&!m.transparent&&!cutouts.has(m)){
         cutouts.add(m);coverage(m)
         const remove=()=>{cutouts.delete(m);m.removeEventListener('dispose',remove)}
@@ -305,25 +351,36 @@ export function createLight(gl){
   }
   const visible=createVisibility()
   let world,frame=0,cloud,exposure,sceneState={},skyMesh,room=false,pendant
-  const lastSpot=v().setScalar(Infinity),lastNear=v()
+  const lastSpot=v().setScalar(Infinity),lastNear=v(),lastBeam=v()
   let shadowAge=0,lastRevision,lastGeometry=0
   function attach(scene,decor){
     if(scene!==world){
       world?.removeEventListener('childadded',added);cutouts.clear()
-      world=scene;scene.add(...lights);added({child:scene})
+      world=scene;scene.environment=env.texture;sun.castShadow=far.castShadow=true
+      scene.add(...lights);added({child:scene})
       scene.addEventListener('childadded',added)
     }
     if(decor){
       room=true
       visible.set(decor.outside)
-      pendant=decor.room?.children.find(o=>o.isPointLight&&o.position.y>4.3)
+      for(const lamp of [...(decor.room?.children||[])])if(lamp.isPointLight){
+        roomLights.push(lamp)
+        scene.add(lamp)
+      }
+      // The highest lamp that shines is the one over the room, wherever the house hangs it.
+      pendant=roomLights.filter(o=>o.intensity>0).sort((a,b)=>b.position.y-a.position.y)[0]
+      ;[windowLight,bounce]=roomLights.filter(o=>o.intensity===0)
+      // Large additive sprites turn into opaque-looking discs seen edge on.
+      for(const o of decor.fx?.children||[])if(o.isSprite&&o.material.blending===T.AdditiveBlending&&o.scale.x>.5){
+        o.scale.multiplyScalar(.26);glows.push(o)
+      }
       skyMesh=decor.outside?.children.find(o=>o.userData.sky)
       atmosphere(skyMesh)
     }
   }
   function prepare(scene,camera,dt,q,run){
     if(world!==scene)attach(scene)
-    if(msaa!==!!q.samples){msaa=!!q.samples;cutouts.forEach(coverage)}
+    // Capture and viewer pages both have coverage samples, including low.
     const {s={},focus,practice=false,lens=false}=sceneState
     const sky=practice?{hour:10}:s.sky||{hour:10}
     dt=clamp(dt||1/60,.001,.12)
@@ -333,6 +390,7 @@ export function createLight(gl){
     const inside=room&&!practice?1-smooth(Math.hypot(cam.x,cam.z,Math.max(0,cam.y-3)*1.45),5.9,8.7):0
     direction(sky,dir)
     const y=dir.y,{day,warm,strength,exposure:ev}=daylight(y,cloud,inside)
+    dark.value=1-day
     const desired=practice?.89:ev
     exposure=lerp(exposure??desired,desired,1-Math.exp(-dt*(desired>exposure?.62:1.12)))
     if(skyMesh?.material.uniforms?.sunDir)skyMesh.material.uniforms.sunDir.value.copy(dir)
@@ -351,12 +409,28 @@ export function createLight(gl){
     sun.intensity=strength*(studio?.78:1)*(1-.28*inside)*beam
     hemi.color.setRGB(.77,.865,1).lerp(moon,.54*(1-day))
     hemi.groundColor.setRGB(.81,.66,.51).lerp(colour(0x8493bd),1-day)
-    hemi.intensity=lerp(.145,.85,day)+.26*cloud*day
-    rim.position.set(-.48,.42,1).applyQuaternion(camera.quaternion)
-    rim.color.setRGB(1,.917,.826).lerp(moon,(1-day)*.5)
-    if(pendant&&!practice)pendant.intensity*=lerp(.63,1,day)
-    rim.intensity=lerp(.12+.47*inside,.22,day)
-    if(studio)rim.intensity+=.26
+    hemi.intensity=lerp(.055,.84,day)+.26*cloud*day
+    // The direction is tied to the rear glazing, never to the camera.
+    rim.position.set(4.35,3.45,-4.6)
+    rim.color.setRGB(.96,.92,.84).lerp(moon,(1-day)*.82)
+    rim.intensity=studio?.58:lerp(.054,.29,day)
+    if(practice)for(const lamp of roomLights)lamp.intensity=0
+    else if(pendant){
+      pendant.intensity*=lerp(.55,1,day)
+      if(!['party','ocean'].includes(sky.lights)){
+        if(windowLight){
+          windowLight.position.copy(windowAt)
+          windowLight.color.copy(windowTone).lerp(sunset,warm*day*.65).lerp(evening,1-day)
+          windowLight.intensity=lerp(Math.min(7.6,pendant.intensity*.44),6.45,day)*(1-.23*cloud)
+        }
+        if(bounce){
+          bounce.position.copy(bounceAt)
+          bounce.color.copy(pendant.color)
+          bounce.intensity=lerp(pendant.intensity*.43,3.6,day)
+        }
+      }
+      for(const sprite of glows)sprite.material.opacity=Math.min(sprite.material.opacity,.115)
+    }
     camera.getWorldDirection(front)
     spot.copy(focus||cam)
     if(!focus)spot.addScaledVector(front,2.4)
@@ -369,25 +443,30 @@ export function createLight(gl){
       if(distance<.6||distance>10||distance>=best||offset.dot(front)<distance*.76)continue
       spot.set(p.x,p.y+1,p.z);best=distance
     }
-    sun.castShadow=true;far.castShadow=!!q.far
+    sun.castShadow=far.castShadow=true
     // An idle standing pose has only slow cloth and breathing motion.
     // Camera drift inside the padded frustum does not change light space.
     shadowAge+=dt
-    const changed=visible.reframe(camera,dir)||frame===0||!room||practice||lens||lastRevision!==s.news?.n||
-      lastGeometry!==gl.info.memory.geometries||lastNear.distanceToSquared(spot)>.000002||
-      Object.values(s.people||{}).some(p=>!p.away&&(p.action||p.air||p.gesture||p.walk||p.held||p.heldLeft||p.ride))
-    const redraw=changed||shadowAge>=(q.probe?.064:.09)
+    const changed=frame===0||!room||practice||lens||lastRevision!==s.news?.n||
+      lastGeometry!==gl.info.memory.geometries||lastNear.distanceToSquared(spot)>.04||
+      lastBeam.distanceToSquared(dir)>.000016
+    const moving=Object.values(s.people||{}).some(p=>!p.away&&
+      (p.action||p.air||p.gesture||p.walk||p.held||p.heldLeft||p.ride))
+    const redraw=changed||shadowAge>=(moving?.028:q.probe?.079:.094)
     if(redraw){
       lastRevision=s.news?.n;lastGeometry=gl.info.memory.geometries;shadowAge=0
-      lastNear.copy(spot)
+      lastNear.copy(spot);lastBeam.copy(dir)
     }
-    cascade(sun,dir,spot,studio?2.65:q.far?3.65:11,q.shadow,redraw)
+    const span=studio?2.65:q.far?3.65:best<3.5?5.1:11
+    cascade(sun,dir,spot,span,q.shadow,redraw)
     if(q.far){
-      const at=focus||spot,refresh=frame%8===0||at.distanceToSquared(lastSpot)>9||changed&&frame%3===0
+      const at=focus||spot,refresh=frame%20===0||at.distanceToSquared(lastSpot)>9||changed&&frame%8===0
       cascade(far,dir,at,22,q.far,refresh)
       if(refresh)lastSpot.copy(at)
     }
-    else if(far.shadow.map){far.shadow.dispose();far.shadow.map=null}
+    else cascade(far,dir,spot,22,1,false)
+    gl.shadowMap.autoUpdate=false
+    gl.shadowMap.needsUpdate=sun.shadow.needsUpdate||far.shadow.needsUpdate
     buildings.illuminate(s,camera,day,dt)
     if(room&&scene.fog&&!practice){
       scene.fog.density*=1+.62*cloud+.52*(1-day)
@@ -395,12 +474,14 @@ export function createLight(gl){
         const {top,low}=skyMesh.material.uniforms
         top.value.lerp(colour(0x6c7a88),cloud*day*.78)
         low.value.lerp(colour(0xaab5bd),cloud*day*.65)
+        top.value.lerp(colour(0x02091c),1-day)
+        low.value.lerp(colour(0x142b46),1-day)
         scene.fog.color.copy(low.value)
       }
     }
     const key=[Math.floor((sky.light??sky.hour)*3),sky.weather,sky.lights,s.news?.n,s.world?.length,
       s.lines?.length,s.paint?.length,Math.floor(gl.info.memory.geometries/40)].join('/')
-    env.update(scene,day,warm,cloud,inside,room&&!practice&&!lens&&q.probe,key,dt,run)
+    env.update(scene,day,warm,cloud,inside,room&&!practice&&!lens&&q.probe&&(inside>.2||day<.55&&cam.lengthSq()<1225),key,dt,run)
     roomMix.value=env.info().interior
     frame++
     return exposure
@@ -417,8 +498,8 @@ export function createLight(gl){
     }
     return Math.max(.25,d)
   }
-  return {sun,hemi,rim,roomMix,attach,prepare,focusDistance,ready:env.ready,
-    draw(camera,render){return visible.draw(camera,dir,render)},
+  return {sun,hemi,rim,roomMix,dark,room:env.room,roomReady:env.roomReady,prepareObject:child=>added({child}),windowAt,bounceAt,attach,prepare,focusDistance,ready:env.ready,mixer:env.mixer,get scene(){return world},
+    draw(camera,render){return visible.draw(camera,dir,render,sceneState.closed)},
     cut(){exposure=undefined;frame=0},set(state){sceneState=state},info:()=>({...env.info(),exposure,cloud,culledTriangles:visible.skipped}),
     dispose(){world?.removeEventListener('childadded',added);cutouts.clear();env.dispose();for(const l of lights){l.removeFromParent();l.dispose?.()}}}
 }

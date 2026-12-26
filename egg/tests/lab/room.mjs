@@ -39,6 +39,7 @@ await room.ready
 // Start loads before the warm-up timer. Slow shader compilation must never
 // turn a real-body comparison into a picture of the temporary figures.
 draw(1/60)
+await room.picture.settled()
 const start=performance.now(),until=start+Number(q.get('wait')||450)
 const ready=()=>!!s.practiceRoom||Object.keys(s.people).every(n=>s.people[n].away||room.bodyReady(n))
 for(let i=0;i<150;i++){
@@ -47,7 +48,8 @@ for(let i=0;i<150;i++){
   draw(1/60)
   if(i>=7&&performance.now()>until&&(ready()||performance.now()>start+18000))break
 }
-window.lab={s,room,engine,info:()=>({...report,bodiesReady:ready(),bytes:bytes?.(),picture:room.picture.info(),...room.info().render,memory:room.info().memory}),step(t){
+const samples=q.has('glide')?await (await import('./room-samples.mjs')).glide(room,s,series[0],voices):null
+window.lab={s,room,engine,samples,profile:async()=>(await import('./room-samples.mjs')).drawProfile(room,draw),info:()=>({...report,bodiesReady:ready(),bytes:bytes?.(),picture:room.picture.info(),...room.info().render,memory:room.info().memory}),step(t){
     if(series){
       if(t){index=Math.min(series.length-1,index+1);room.picture.light.cut()}
       draw(1/60)

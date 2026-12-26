@@ -50,7 +50,7 @@ test('all radiance files are complete RGB9_E5 atlases, each under one MB',()=>{
   }
 })
 
-import {inFrame,createVisibility} from '../web/visibility.js'
+import {inFrame,createVisibility,behindWall} from '../web/visibility.js'
 test('drift accumulates, while zoom and sun changes immediately refresh visibility',()=>{
   const c=new T.PerspectiveCamera(40,1,.1,200),sun=direction({hour:14}),v=createVisibility()
   function changed(){c.updateMatrixWorld();return v.reframe(c,sun)}
@@ -61,6 +61,18 @@ test('drift accumulates, while zoom and sun changes immediately refresh visibili
   c.rotation.y=.014;assert.ok(changed())
   c.fov++;c.updateProjectionMatrix();assert.ok(changed())
   direction({hour:15},sun);assert.ok(changed())
+})
+test('only views fully covered by the solid rear wall suppress distant batches',()=>{
+  const c=new T.PerspectiveCamera(40,16/9,.1,200)
+  c.position.set(0,1.57,1.83)
+  c.lookAt(0,1.37,.15);c.updateMatrixWorld()
+  assert.ok(behindWall(c))
+  c.lookAt(1.2,1.37,.15);c.updateMatrixWorld()
+  assert.ok(!behindWall(c))
+  c.lookAt(0,4,0);c.updateMatrixWorld()
+  assert.ok(!behindWall(c))
+  c.lookAt(0,1.4,6);c.updateMatrixWorld()
+  assert.ok(!behindWall(c))
 })
 test('offscreen objects casting a visible shadow survive frustum culling',()=>{
   const camera=new T.OrthographicCamera(-1,1,1,-1,.1,30)
@@ -89,4 +101,56 @@ test('compaction restores instance and colour buffers even when the draw fails',
   assert.equal(m.count,12)
   assert.equal(m.instanceMatrix.array,original)
   assert.equal(m.instanceColor.array,colours)
+})
+
+import {compactShader,variant} from '../web/picture-prepare.js'
+import {packLayer,activeShapes} from '../web/picture-shapes.js'
+import {simple} from '../web/picture-paint.js'
+
+test('a missing nested feature preserves its fallback and explicit authored flags',()=>{
+  const src='#define STANDARD\n#define USE_MAP\n'+' '.repeat(25000)+
+    '\n#ifdef USE_ICE\n#if FOO\nfloat missing;\n#endif // nested\n#else\nfloat fallback;\n#endif\n#ifdef USE_MAP\nfloat mapped;\n#endif\n'
+  const out=compactShader(src)
+  assert.doesNotMatch(out,/missing/)
+  assert.match(out,/fallback/)
+  assert.match(out,/mapped/)
+  assert.equal(compactShader('vanilla'), 'vanilla')
+})
+test('near and far faces sharing a material prepare distinct inputs',()=>{
+  const m=new T.MeshPhysicalMaterial(),g=new T.BufferGeometry()
+  m.name='Neck'
+  const attr=new T.Float32BufferAttribute([.1,.2,.3],3)
+  g.morphAttributes.position=[attr]
+  const a=new T.SkinnedMesh(g,m),b=new T.SkinnedMesh(new T.BufferGeometry(),m)
+  a.morphTargetInfluences[0]=.61
+  assert.notEqual(variant(a,m),variant(b,m))
+  assert.equal(g.morphAttributes.position[0],attr)
+  assert.equal(a.morphTargetInfluences.length,1)
+  assert.equal(a.morphTargetInfluences.reduce((x,y)=>x+y,0),.61)
+})
+test('expression palettes retain negative and very small nonzero shapes',()=>{
+  const out=new Float32Array(8)
+  assert.equal(activeShapes([0,-.5,0,.25,0],out),2)
+  assert.deepEqual([...out.slice(0,4)],[1,-.5,3,.25])
+  assert.equal(activeShapes([.000001],out),1)
+  assert.ok(out[1]>0)
+  assert.equal(activeShapes([],out),0)
+})
+test('pose packing preserves signed millimetres and interleaved normal offsets',()=>{
+  const values=new Uint16Array(16)
+  packLayer(values,0,new T.Float32BufferAttribute([.001,-.035,0,.003,.001,.005],3),8,T.DataUtils.toHalfFloat)
+  packLayer(values,4,new T.Float32BufferAttribute([0,.5,0,-1,0,0],3),8,T.DataUtils.toHalfFloat)
+  assert.ok(Math.abs(T.DataUtils.fromHalfFloat(values[1])+.035)<.00004)
+  assert.equal(T.DataUtils.fromHalfFloat(values[12]),-1)
+  assert.ok(Math.abs(T.DataUtils.fromHalfFloat(values[8])-.003)<.000004)
+  assert.equal(values[7],0)
+})
+test('ordinary paint never replaces a custom finish, skin or a normal map',()=>{
+  const m=new T.MeshStandardMaterial(),o=new T.Mesh(new T.BoxGeometry(),m)
+  assert.ok(simple(m,o))
+  m.normalMap=new T.Texture()
+  assert.ok(!simple(m,o))
+  m.normalMap=null;m.onBeforeCompile=()=>{}
+  assert.ok(!simple(m,o))
+  assert.ok(!simple(new T.MeshPhysicalMaterial(),new T.SkinnedMesh()))
 })

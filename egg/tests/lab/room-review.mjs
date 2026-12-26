@@ -8,6 +8,8 @@ export const views={
   computer:[[-4.38,1.37,-.77],[-5.88,1.08,-1.14],45],
   kitchen:[[1.85,1.42,3.82],[3.22,.98,5.24],47],
   people:[[0,1.57,1.83],[0,1.37,.15],40],
+  window:[[-3.84,1.57,3.55],[-3.84,1.51,2.35],40],
+  dusk:[[10.7,3.15,18.75],[0,2.92,0],36,'Valley'],
   meadow:[[10.6,4.45,17.1],[0,2.89,0],39,'Valley'],
   village:[[.7,8.4,14.6],[10,2.6,30.7],48],
   glass:[[5.57,2.76,-.24],[6.47,4.38,-.6],54],
@@ -51,6 +53,12 @@ export async function checkCapture(room,s){
   return {width:c.width,height:c.height,green:Math.round(green*4/bytes.length),glError:room.picture.gl.getContext().getError()}
 }
 export function fixture(s,list,engine){
+  if(list.includes('window')){
+    for(const [name,dx] of [['Leo',-.35],['Nia',.35]]){
+      Object.assign(s.people[name],{x:-3.84+dx,z:2.35,yaw:Math.PI+dx*.51})
+      engine.snapPose(s,name)
+    }
+  }
   if(list.includes('village')){
     // The stock world has no saved buildings. Use only the existing cell
     // format, including actual emissive window blocks. Never publish a save.

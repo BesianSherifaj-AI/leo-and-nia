@@ -74,7 +74,7 @@ export function layer(name) {
 
 // Textures have one shared owner per page. All compiled materials reference the
 // same mutable bindings, so changing tier never rebuilds the shader or meshes.
-const resolution = Object.freeze({low:128, medium:256, high:512, cinema:512})
+const resolution = Object.freeze({low:128, medium:256, high:256, cinema:512})
 const details = ['oak','marble']
 const active = {value:false}
 const bindings = names.map((_,i)=>({base:{value:null}, normal:{value:null}, index:{value:i}}))
@@ -96,7 +96,7 @@ function textures({base,normal,size,depth}) {
 }
 function install(next) {
   for (const [i,b] of bindings.entries()) {
-    const hi = next?.detail ? details.indexOf(names[i]) : -1
+    const hi = next?.detail ? next.quality==='high' ? (i<8?i:-1) : details.indexOf(names[i]) : -1
     const maps = hi>=0 ? next.detail : next
     b.base.value=maps?.base ?? null
     b.normal.value=maps?.normal ?? null
@@ -126,25 +126,40 @@ export function setMaterialQuality(q,gl) {
   quality=Object.hasOwn(resolution,q) ? q : 'high'
   return bank || job ? loadMaterials() : Promise.resolve(null)
 }
-// WebGL stores 48 slices per array. Submitting the full pair in one call
-// can stall the main thread even after off-thread decoding. Three handles
-// storage, mipmaps, unpack state and renderer caches for each partial upload.
+// Reserve through Three so it owns the sampler and disposal. Upload bounded
+// row ranges and generate the mip chain once, not after every layer.
 async function prewarm(next,worker) {
   if (!renderer || renderer.getContext().isContextLost()) return
   for (const pair of [next,next.detail]) {
     if (!pair) continue
     for (const map of [pair.base,pair.normal]) {
-      const {depth,width}=map.image
-      const count=Math.max(1,Math.floor(4*1024*1024/(4*width*width)))
-      for (let start=0;start<depth;start+=count) {
-        if (job?.worker!==worker) return
-        if (depth>count) {
-          for (let i=start;i<Math.min(depth,start+count);i++) map.addLayerUpdate(i)
-          map.needsUpdate=true
+      if (job?.worker!==worker) return
+      const {depth,width,height,data}=map.image,ctx=renderer.getContext()
+      const state=renderer.state,kind=ctx.TEXTURE_2D_ARRAY
+      map.source.dataReady=false
+      try{renderer.initTexture(map)}finally{map.source.dataReady=true}
+      const handle=renderer.properties.get(map).__webglTexture
+      if(!handle)throw Error('No texture storage')
+      let start=performance.now(),total=0
+      const rows=Math.min(height,Math.floor(524288/(4*width)))
+      for(let layer=0;layer<depth;layer++)for(let y=0;y<height;y+=rows){
+        // Yield even on a fast host, to cap bytes outstanding in the driver.
+        if(total>=1572864||performance.now()-start>=2.2){
+          await new Promise(resolve=>setTimeout(resolve,3))
+          if(job?.worker!==worker)return
+          total=0;start=performance.now()
         }
-        renderer.initTexture(map)
-        await new Promise(resolve=>setTimeout(resolve,3))
+        state.activeTexture(ctx.TEXTURE0)
+        state.bindTexture(kind,handle,ctx.TEXTURE0)
+        ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL,false)
+        ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
+        const h=Math.min(height-y,rows)
+        ctx.texSubImage3D(kind,0,0,y,layer,width,h,1,ctx.RGBA,ctx.UNSIGNED_BYTE,data,(layer*height+y)*width*4)
+        total+=h*width*4
       }
+      ctx.generateMipmap(kind)
+      state.unbindTexture()
+      await new Promise(resolve=>setTimeout(resolve,3))
     }
   }
 }
@@ -176,7 +191,9 @@ export function loadMaterials(q=quality) {
     }
     worker.onerror=e=>finished(e.message || 'Cannot start surface decoder')
     worker.onmessage=({data})=>finished(data.error,data)
-    worker.postMessage({size:resolution[quality],depth:names.length,detail:quality==='cinema'})
+    // Keep wood and the two most common stones sharp at arm's length.
+    // A full second 512px bank in studio and stream costs 192 MiB extra.
+    worker.postMessage({size:resolution[quality],depth:names.length,detail:quality==='cinema',close:quality==='high'})
   })
   if (job) job.promise=promise
   return promise

@@ -3,7 +3,7 @@
 import * as T from './vendor/three.module.min.js'
 
 const weather=`
-uniform float water,seconds;
+uniform float water,seconds,darkness;
 varying vec3 worldWet;
 float phaseAt(vec2 k){
   vec3 p=fract(k.xyx*vec3(.1031,.11369,.13787));
@@ -40,7 +40,7 @@ function install(m,uniforms,glass){
     shader.vertexShader='varying vec3 worldWet;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
       worldWet=(modelMatrix*vec4(transformed,1.)).xyz;`)
-    let code=weather+(glass?droplets:'')+shader.fragmentShader
+    let code=weather+(glass?'uniform samplerCube roomImage;\nuniform float roomReady;\n'+droplets:'')+shader.fragmentShader
     if(glass){
       code=code.replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
@@ -59,6 +59,15 @@ function install(m,uniforms,glass){
             vec3 sheen=textureCubeUV(envMap,envMapRotation*ray,.09).rgb;
             outgoingLight=mix(outgoingLight,sheen,.68);
           #endif
+          // A weak double reflection through the opposite pane. The probe
+          // is always the last complete cube, never the face being drawn.
+          float outside=smoothstep(7.,10.,length(cameraPosition.xz));
+          if(roomReady*darkness*outside>.01){
+            vec3 through=inverseTransformDirection(-normalize(vViewPosition),viewMatrix);
+            vec3 inside=textureLod(roomImage,through,1.75).rgb;
+            outgoingLight+=min(inside,vec3(2.))*(.34+.24*grazing)*outside*darkness;
+          }
+          diffuseColor.a+=darkness*.037;
           outgoingLight+=vec3(.65,.77,.88)*drop.z*max(.0,drop.y);
           #include <opaque_fragment>`)
     }else{
@@ -79,14 +88,26 @@ function install(m,uniforms,glass){
           float r=length(centre);
           float wave=sin(66.*r-27.*age)*exp(-26.*abs(r-age*.43))*(1.-age);
           normal=normalize(normal+mat3(viewMatrix)*vec3(centre.x,0.,centre.y)*wave*puddle*.23);
-        }`)
+        }`).replace('#include <opaque_fragment>',`
+        if(darkness>.001){
+          float distanceFromWall=max(0.,length(worldWet.xz)-6.94);
+          float a=atan(worldWet.x,worldWet.z);
+          float openings=1.-smoothstep(2.19,2.41,abs(a));
+          float rib=smoothstep(.04,.24,abs(sin(12.*a)));
+          float penumbra=mix(.37+.63*rib,1.,smoothstep(.1,3.,distanceFromWall));
+          float pool=openings*exp(-distanceFromWall*.68)*penumbra;
+          float footpath=exp(-distanceFromWall*.4)*exp(-19.*a*a);
+          outgoingLight*=mix(vec3(1.),vec3(.13,.26,.56),darkness);
+          outgoingLight+=darkness*diffuseColor.rgb*vec3(1.,.33,.1)*(.55*pool+.15*footpath);
+        }
+        #include <opaque_fragment>`)
     }
     shader.fragmentShader=code
   }
   m.needsUpdate=true
 }
-export function createWeather(){
-  const u={water:{value:0},seconds:{value:0}}
+export function createWeather(darkness={value:0},roomImage={value:null},roomReady={value:0}){
+  const u={darkness,roomImage,roomReady,water:{value:0},seconds:{value:0}}
   let first=true
   return {
     glass(m){m.envMapIntensity=2.1;m.forceSinglePass=true;install(m,u,true)},

@@ -61,7 +61,7 @@ globalThis.Worker=class {
   terminate() { this.done=true }
   complete() {
     const pair=(size,depth)=>({size,depth,base:new Uint8Array(4),normal:new Uint8Array(4)})
-    this.onmessage({data:{main:pair(this.params.size,this.params.depth),extra:this.params.detail?pair(1024,2):null}})
+    this.onmessage({data:{main:pair(this.params.size,this.params.depth),extra:this.params.detail?pair(1024,2):this.params.close?pair(512,8):null}})
   }
 }
 try {
@@ -94,6 +94,15 @@ try {
   assert.equal(ready.base.image.width,256)
   assert.equal(material('marble').surfaceUniforms.surfaceLayer.value,layer('marble'))
   assert.equal(shader.uniforms.surfaceBase.value,ready.base)
+  const high=setMaterialQuality('high')
+  workers[3].complete()
+  const close=await high
+  assert.equal(close.base.image.depth,48)
+  assert.equal(close.detail.base.image.width,512)
+  assert.equal(close.detail.base.image.depth,8)
+  assert.equal(material('plank').surfaceUniforms.surfaceBase.value,close.detail.base)
+  assert.equal(material('plank').surfaceUniforms.surfaceLayer.value,layer('plank'))
+  assert.equal(material('marble').surfaceUniforms.surfaceBase.value,close.base)
   disposeMaterials()
   assert.equal(shader.uniforms.surfaceReady.value,false)
   assert.equal(shader.uniforms.surfaceBase.value,null)

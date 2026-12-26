@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Isolated Egg test</title>
+<script>
+// Enter the temporary local Room started by room_service.py. Only the
+// dedicated test port and a one-time test path are accepted.
+const key=new URLSearchParams(location.search).get('run')
+if(/^[a-f0-9]{32}$/.test(key))location.replace('http://127.0.0.1:18981/lab/'+key)
+</script>
