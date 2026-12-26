@@ -37,7 +37,7 @@ from voice import Voice
 HOST = "127.0.0.1"
 WEB = ROOT / "web"
 MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".glb": "model/gltf-binary"}
-MIME.update({".rgb9": "application/octet-stream", ".webp": "image/webp"})
+MIME.update({".rgb9": "application/octet-stream", ".webp": "image/webp", ".json": "application/json"})
 STATIC = {"/" + p.relative_to(WEB).as_posix(): p for p in WEB.rglob("*") if p.is_file() and p.suffix in MIME}
 STATIC.update({"/": WEB / "index.html", "/live": WEB / "live.html"})
 
