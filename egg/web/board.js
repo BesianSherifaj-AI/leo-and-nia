@@ -2,7 +2,12 @@
 // traverse these rows. The caller commits a clear only after the last contact.
 export function wipePath(lines){
   let x0=1,x1=0,y0=1,y1=0,ink=false
-  for(const [u,v,x,y,color,width] of lines){
+  for(const l of lines){
+    let [u,v,x,y,color,width,,m]=l
+    if(m?.shape){
+      const [a,b,c,d]=box(m.shape)
+      ;[u,v]=uv(m,[a,b]);[x,y]=uv(m,[c,d]);color='pigment'
+    }
     if(/^#(?:fff|ffffff)$/i.test(color))continue
     if(![u,v,x,y,width].every(Number.isFinite)||Math.min(v,y)<.285||Math.max(v,y)>1)return null
     ink=true
@@ -18,4 +23,124 @@ export function wipePath(lines){
     out.push([i%2?x1:x0,v],[i%2?x0:x1,v])
   }
   return out
+}
+
+import {openDesk} from './deskstate.js'
+import {box,pathsFor} from './strokes.js'
+
+// The board coordinates remain useful to legacy consumers. Keep a whole
+// stroke as one immutable record, even when it took hundreds of motor ticks.
+export function frameFor(side){
+  const w=side?1.65:1.86
+  return {w,x:side==='left'?-.99:side==='right'?.99:0,y:1.43}
+}
+export function uv(m,[x,y]){
+  const f=frameFor(m.side)
+  return [.5+(f.x+(x-75)*f.w/150)/4,(2.65-f.y+(y-50)*f.w/150)/2]
+}
+export function record(m){
+  const start=m.shape[0][0],finish=m.trace?.slice(2)||m.shape.at(-1).at(-1)
+  return [...uv(m,start),...uv(m,finish),m.color||m.fill,m.width*frameFor(m.side).w/600,m.tool,m]
+}
+export function surface(m){
+  const f=frameFor(m.side)
+  switch(m.place){
+    case 'easel':return {...f,w:1.2,z:-3.80}
+    case 'table':return {w:.51,x:3.45,y:.787,z:1.34,flat:true}
+    case 'floor':return {w:.75,x:f.x,y:.009,z:-3.05,flat:true}
+    case 'tablet':return {w:.285,x:-5.72,y:.804,z:-1.61,flat:true,desk:true}
+    default:return {...f,z:-4.25}
+  }
+}
+export function contact(m,[x,y]){
+  const f=surface(m),u=(x-75)*f.w/150,v=(y-50)*f.w/150
+  if(f.desk)return {x:f.x+v,y:f.y+.15,z:f.z-u}
+  return f.flat?{x:f.x+u,y:f.y+.15,z:f.z+v}:{x:f.x+u,y:f.y-v,z:f.z+.15}
+}
+const plans=new WeakMap()
+export function travel(m){
+  let plan=plans.get(m)
+  if(!plan){plan=pathsFor(m);plans.set(m,plan)}
+  return plan
+}
+const distance=(p,q)=>Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
+// Travel, pen lifts and contact all use the same surface as the mesh.
+// Only the reached prefix is visible, including after interruption or reload.
+export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
+  const m=a.strokes,f=surface(m),fail=why=>end(false,why)
+  if(m.by!==n||!Array.isArray(m.shape)||!m.shape.length)return fail('Invalid drawing or author.')
+  if(!a.started){
+    if(Object.values(s.people).some(other=>other!==p&&other.action?.op==='wipe'&&(other.action.board||'wall')===(a.board||'wall')))return fail('Wait until the board is wiped.')
+    if(page.lines.length>=6000)return fail('The sheet is full. Save it before adding a stroke.')
+    if(a.board==='garden'&&['table','tablet'].includes(m.place))return fail('The table and tablet are indoors.')
+    const goal=f.desk?{x:-5.22,z:-1.40}:m.place==='table'?{x:3.25,z:1.84}:null
+    if(goal){
+      const there=steer(s,n,p,a,goal,.035,dt)
+      if(!there)return there===false?fail('No route to the '+m.place):undefined
+    }else if(p.z> -2.1||Math.abs(p.x)>2.75)return fail('Approach the drawing surface first.')
+    a.started=true;a.reserved=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.medium=m.tool;a.pigment=m.fill||m.color
+  }
+  const {paths,rows}=travel(m),path=paths[a.row],point=path[a.vertex],dest=contact(m,point)
+  a.pigment=a.row<rows?m.fill:m.color
+  const speed=clamp(s.drawSpeed||1,.25,3),from=p.hand
+  if(!f.flat||m.place==='floor'){
+    const z=m.place==='floor'?-2.56:m.place==='easel'?-3.18:-3.44
+    const dx=dest.x-.2-p.x,dz=z-p.z,step=dt*Math.min(2.1,1.45*speed)
+    const shift=clamp(dx,-step,step)
+    if(!move(s,n,shift,clamp(dz,-step,step))){
+      if(s.people[p.touch?.replace('Blocked by ','')]&&(a.waited=(a.waited||0)+dt)<6)return
+      return fail(p.touch)
+    }
+    a.waited=0
+  }
+  p.yaw=f.desk?-Math.PI/2:0
+  p.crouch+=clamp(clamp(1.15-dest.y,0,.85)-p.crouch,-2*dt,2*dt)
+  p.pitch=Math.atan2(dest.y-(1.6-p.crouch),.72)
+  const free=!a.vertex,span=distance(from,dest)
+  const rate=(free?1.65:a.row<rows?1.24:.78)*speed*Math.min(1,f.w/.86)
+  const reach=Math.hypot(dest.x-p.x,dest.z-p.z)
+  const t=Math.min(1,rate*dt/Math.max(span,.000001))
+  if(free&&reach>.84){p.hand=mix(from,{x:p.x+.2,y:1.12,z:p.z-.36},t);return}
+  if(!free&&reach>.9){p.hand=from;if((a.stuck=(a.stuck||0)+dt)>2)return fail('Move closer to reach this mark.');return}
+  a.stuck=0
+  p.hand=mix(from,dest,t)
+  if(free&&t<1){
+    const lift=Math.min(.028,span*.3)
+    if(f.flat)p.hand.y+=lift*t
+    else p.hand.z+=lift*t
+    return
+  }
+  const tip=t===1?point:point.map((v,i)=>v+(a.tip[i]-v)*(1-t))
+  a.tip=tip
+  const trace=[a.row,a.vertex,...tip.map(v=>Math.round(v*1e4)/1e4)]
+  if(t===1&&++a.vertex===path.length){a.row++;a.vertex=0;delete a.tip}
+  const done=a.row===paths.length
+  if(!a.paintId){a.paintId=s.drawSerial=(s.drawSerial||0)+1;a.began=Math.round(s.time*1000)/1000}
+  const line=record({...m,id:a.paintId,at:a.began,...(done?{}:{trace})})
+  let i=page.lines.findLastIndex(l=>l[7]?.id===a.paintId)
+  if(i===-1&&a.put)return fail('The drawing was lifted from the board during the stroke.')
+  if(i===-1){if(page.lines.length>=6000)return fail('The sheet is full.');i=page.lines.length;a.put=true}
+  page.lines[i]=line
+  dirty.set(page.lines,Math.min(dirty.get(page.lines)??i,i))
+  if(f.desk&&!a.opened){
+    a.opened=true
+    openDesk(s,'paint',{},n,'Paint')
+  }
+  if(done){
+    const origin=p.hand,bend=p.crouch
+    end(true,'Drew '+(m.part||'stroke')+' with '+paths.length+' pen paths.')
+    p.lower={origin,bend,at:s.time,nib:a.nib,medium:a.medium,pigment:a.pigment};p.hand=origin
+  }
+}
+
+// The working tail may contain both artists. Edits replace the array,
+// causing one full refresh even when its length and last mark are unchanged.
+const dirty=new WeakMap()
+export function publishInk(out,id,q,full){
+  const lines=q.of().lines,start=dirty.get(lines)
+  if(full||q.rows!==lines||q.sent>lines.length)(out.sheets??={})[id]=lines
+  else if(start!=null&&start<q.sent)(out.inkTail??={})[id]=[start,lines.slice(start)]
+  else if(q.sent<lines.length)(out.inks??={})[id]=lines.slice(q.sent)
+  q.rows=lines;q.sent=lines.length;dirty.delete(lines)
 }

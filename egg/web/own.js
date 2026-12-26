@@ -3,7 +3,8 @@
 // remember. It never improves, completes or replaces what they decided.
 import {plot} from './places.js'
 import {palette} from './build.js'
-import {ink} from './ink.js'
+import {compile} from './strokes.js'
+export {lookBack as picture,drawTurn,seeDrawing} from './sketchbook.js'
 import {drawWork} from './workview.js'
 
 // The worker asks for this crop only when the resident can see the computer.
@@ -36,7 +37,9 @@ function smooth(p){
   return [...out,p.at(-1)]
 }
 // One decided stroke becomes one or more movements of the pen.
-export function strokeOps({color,brush,hand,points,tool},side){
+export function strokeOps(t,side,by){
+  if(t.d||t.group)return compile([t],{side,by})
+  const {color,brush,hand,points,tool}=t
   const {wide,left}=frame(side),width=brushWidth(brush),line=width*4,p=points.map(([x,y])=>[clamp(x,0,100)/100*wide,clamp(y,0,100)/100*tall])
   let x0=Math.min(...p.map(t=>t[0])),x1=Math.max(...p.map(t=>t[0])),y0=Math.min(...p.map(t=>t[1])),y1=Math.max(...p.map(t=>t[1]))
   const dot=([x,y])=>[[x,y],[Math.min(wide,x+.004),y]],round=/round/.test(hand)
@@ -64,18 +67,7 @@ export function strokeOps({color,brush,hand,points,tool},side){
   const style=['chalk','spray','neon','eraser'].includes(tool)?tool:undefined
   return paths.map(path=>({op:'draw',target:'board',color:style==='eraser'?'#ffffff':color,width,...(style?{style}:{}),points:path.map(([x,y])=>[+(left+clamp(x,0,wide)/4).toFixed(4),+(top+clamp(y,0,tall)/2).toFixed(4)])}))
 }
-export const strokeText=t=>'- '+(t.part||'stroke')+': '+(t.name||t.color)+(t.tool&&t.tool!=='marker'?' '+t.tool:'')+', brush '+t.brush+', '+t.hand+' '+JSON.stringify(t.points)
-
-// What the resident sees when looking at the drawing: the measured ink and nothing else.
-export function picture(canvas,lines,side){
-  // With a partner they see the whole board, otherwise the part they draw on.
-  const c=canvas.getContext('2d'),w=canvas.width=side?900:600,h=canvas.height=side?330:400,wide_=side?3.64:wide,left_=side?.045:left
-  c.fillStyle='#fff';c.fillRect(0,0,w,h);c.lineCap='round'
-  if(side){c.strokeStyle='#dddddd';c.lineWidth=1;c.beginPath();c.moveTo(w/2,0);c.lineTo(w/2,h);c.stroke()}
-  const X=u=>(u-left_)*4/wide_*w,Y=v=>(v-top)*2/tall*h
-  for(const l of lines)ink(c,l,X,Y,w/wide_,'#ffffff',1.5)
-  return canvas.toDataURL('image/jpeg',.88)
-}
+export const strokeText=t=>t.d?'- '+(t.part||'stroke')+' '+t.d:'- '+(t.part||'stroke')+': '+(t.name||t.color)+(t.tool&&t.tool!=='marker'?' '+t.tool:'')+', brush '+t.brush+', '+t.hand+' '+JSON.stringify(t.points)
 
 // Blocks obey two rules: one block per place, and nothing floats.
 export function place(cells,blocks,limit=430){

@@ -220,6 +220,8 @@ export function god(s,life){
   const page=id=>id==='garden'?s.boards.garden:s
   function board(what,id,a,b){
     const q=page(id)
+    if(what==='speed'){s.drawSpeed=num(a,.25,3,1);return}
+    if(what==='feature'){s.artShow=s.album.some(g=>g.id===a)?a:0;return}
     if(what==='wipe'){q.lines=[];q.boardTitle=null;q.artists=null;s.heavy++}
     else if(what==='ink'){
       // The host draws as well. Points arrive as x, y pairs from 0 to 1.
@@ -228,7 +230,7 @@ export function god(s,life){
       q.lines=q.lines.concat(row).slice(-6000)
     }else if(what==='keep'){
       if(!q.lines.length)throw Error('This board is empty.')
-      s.album.push({id:++s.serial,title:line(a,60)||q.boardTitle?.title||'Untitled',by:q.boardTitle?.by||(q.artists||[])[0]||'You',ask:null,at:Math.round(s.time),lines:q.lines.slice(-2600).map(l=>[...l])});if(s.album.length>120)s.album.shift();s.heavy++
+      s.album.push({id:++s.serial,title:line(a,60)||q.boardTitle?.title||'Untitled',by:q.boardTitle?.by||(q.artists||[])[0]||'You',ask:null,at:Math.round(s.time),lines:q.lines.map(l=>[...l])});if(s.album.length>120)s.album.shift();s.heavy++
     }else if(what==='show'){const g=[...s.album,...s.gallery].find(g=>g.id===a);if(g){q.lines=g.lines.map(l=>[...l]);q.boardTitle=null;s.heavy++}}
   }
   function flag(at){s.flag=at?(({x,z})=>({x,z}))(spotIn(at)):null}
@@ -238,6 +240,7 @@ export function god(s,life){
   }
   function album(what,id){
     const g=s.album.find(g=>g.id===id)||s.gallery.find(g=>g.id===id)
+    if(what==='clear'||what==='drop'&&s.artShow===id)s.artShow=0
     if(what==='clear'){s.album=[];s.heavy++;return}
     if(!g)return
     if(what==='drop'){s.album=s.album.filter(x=>x.id!==id);s.gallery=s.gallery.filter(x=>x.id!==id)}

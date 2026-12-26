@@ -8,6 +8,7 @@ import {createLife,goalFor} from './life.js'
 import {musicCommand,musicIndex} from './band.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
+import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {god} from './god.js'
 import {senses,setFeelText} from './senses.js'
@@ -81,7 +82,7 @@ window.boot=async function(key,url){
   const printer=()=>{const q=s.prints?.[0];return q?{name:q.name,by:q.by,x:q.x,y:q.y,z:q.z,to:q.to||null,done:q.i,total:q.total,more:s.prints.length-1}:null}
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
-    picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
+    picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
@@ -107,7 +108,7 @@ window.boot=async function(key,url){
   // ---- What each window may see -------------------------------------------
   const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length||Array.isArray(v)&&!v.length
   const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet'])
-  const person=p=>{const out={};for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k];out.x=p.x;out.y=p.y;out.z=p.z;out.yaw=p.yaw;out.pitch=p.pitch||0;out.crouch=p.crouch||0;if(p.action)out.action=outline(p.action);if(p.lower)out.lower={bend:p.lower.bend};return out}
+  const person=p=>{const out={};for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k];out.x=p.x;out.y=p.y;out.z=p.z;out.yaw=p.yaw;out.pitch=p.pitch||0;out.crouch=p.crouch||0;if(p.action)out.action=outline(p.action);if(p.lower)out.lower={bend:p.lower.bend,nib:p.lower.nib,medium:p.lower.medium,pigment:p.lower.pigment};return out}
   const task=t=>({id:t.id,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
   function publicLife(){
     const minds=Object.fromEntries(crew().map(n=>{
@@ -158,14 +159,12 @@ window.boot=async function(key,url){
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
       gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
     snap.caption=speech.caption()
-    snap.paused=paused
+    snap.paused=paused;snap.artShow=s.artShow||0;snap.drawSpeed=s.drawSpeed||1
     const out={full,snap}
+    heavy(out,snap,'feature',s.artShow||0,()=>({featured:s.album.find(g=>g.id===s.artShow)||null}))
     // Wipes can clear and replace ink between two consecutive messages.
     for(const [id,q] of Object.entries(sheets)){
-      const lines=q.of().lines
-      if(full||q.sent>lines.length||q.sent&&lines[q.sent-1]!==q.ink)(out.sheets??={})[id]=lines
-      else if(q.sent<lines.length)(out.inks??={})[id]=lines.slice(q.sent)
-      q.sent=lines.length;q.ink=lines.at(-1)
+      publishInk(out,id,q,full)
     }
     const grid=index(s)
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}

@@ -8,7 +8,7 @@ export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth,mass} from './item-spec.js'
 export {kindOf}
 import {build} from './creative.js'
-import {wipePath} from './board.js'
+import {wipePath,drawPath} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
 import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
@@ -317,6 +317,7 @@ export function enqueue(s,name,actions){
     // Only the explicit wipe operation can clear the entire board.
     batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
+      ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
@@ -1205,6 +1206,7 @@ function act(s,n,p,dt){
 }
 function ink(s,n,p,a,dt,end){
   const {op,target:id}=a,fail=why=>end(false,why),page=sheet(s,a)
+  if(op==='draw'&&a.strokes)return drawPath(s,n,p,a,page,dt,end,{move,steer,mix})
   // Another artist at the same board gets a moment to step aside.
   const shift2=dx=>{if(move(s,n,dx,0)){a.waited=0;return true}return s.people[p.touch.replace('Blocked by ','')]&&(a.waited=(a.waited||0)+dt)<7?null:false}
   if(op==='wipe'&&!a.reserved){

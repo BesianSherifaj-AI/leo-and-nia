@@ -5,6 +5,7 @@ import {clockText,dateText} from './clock.js'
 import code from './apps/code.js'
 import games from './apps/games.js'
 import music from './apps/music.js'
+import paint from './apps/paint.js'
 import files from './apps/files.js'
 import workshop from './apps/workshop.js'
 import {sky,calculator,notes,camera,printer} from './apps/utilities.js'
@@ -15,7 +16,7 @@ export function registerApp(app){
   if(!app?.id||typeof app.draw!=='function')throw Error('Desktop app needs id and draw().')
   programs.set(app.id,app)
 }
-for(const app of [code,workshop,files,notes,calculator,games,music,camera,sky,printer])registerApp(app)
+for(const app of [code,workshop,files,notes,calculator,games,music,paint,camera,sky,printer])registerApp(app)
 export const apps=()=>[...programs.values()]
 export const clock=s=>s.sky?clockText(s):'--:--'
 export function activity(s){

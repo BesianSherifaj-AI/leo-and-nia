@@ -7,6 +7,7 @@ import {gazeAngles} from './express.js';
 import {createDecor} from './decor.js';
 import {createStageView} from './stageview.js';
 import {boardAt} from './outside.js';
+import {fitNib} from './boardview.js';
 import {pots,boardSpots,land} from './places.js';
 import {looks} from './cast.js';
 import * as T from './vendor/three.module.min.js';
@@ -794,7 +795,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const atBoard=carrier?.held===id&&(carrier.lower?.bend!=null||['draw','erase','wipe'].includes(carrier.action?.op))
       const contact=atBoard?clamp((-3.85-boardZ)/.25,0,1):0;
       if(/^pen/.test(id)) {
-        if(carrier)g.rotation.set(.32+(PI/2-.32)*contact,-carrier.yaw,0,'YXZ');
+        const artist=carrier?.held===id?carrier:null,nib=artist?.action?.nib||artist?.lower?.nib;
+        fitNib(g,artist,keep);if(nib)g.position.copy(xyz(p));
+        if(carrier)g.rotation.set(nib==='down'?0:nib==='front'?PI/2:.32+(PI/2-.32)*contact,-carrier.yaw,0,'YXZ');
         else g.rotation.set(0,.22-desk.yaw,PI/2);
       }
       if(/^eraser/.test(id)){

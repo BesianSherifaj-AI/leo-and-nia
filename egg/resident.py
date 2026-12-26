@@ -392,6 +392,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                  'Reply in your own words.')
     image = c.get("image") if c.get("vision") is not False else None
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
+    if kind == "stroke" and image and c.get("reference"):
+        content.insert(1, {"type": "image_url", "image_url": {"url": c["reference"]}})
     options.setdefault("tokens", 240)
     if act.compact(c):
         options["tokens"] = min(options["tokens"], 900)
