@@ -1,4 +1,18 @@
 {
   "nia": "#dea18c",
-  "leo": "#d39d80"
+  "leo": "#d39d80",
+  "regions": {
+    "nia": {
+      "face": "#dea18c",
+      "neck": "#dba18c",
+      "forearm": "#d99e89",
+      "hand": "#dc9e8a"
+    },
+    "leo": {
+      "face": "#d39d80",
+      "neck": "#d09d80",
+      "forearm": "#ce9a7d",
+      "hand": "#d19a7e"
+    }
+  }
 }

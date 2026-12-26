@@ -313,7 +313,7 @@ function tint(m,look,who){
   const role=roleOf(m)
   if(skins.has(role)){
     m.color.set(look.skin)
-    if(who==='nia'&&look.skin===looks.Nia.skin)m.color.multiply(new T.Color(1.13,1.25,1.32))
+    if(who==='nia'&&look.skin===looks.Nia.skin&&role!=='arms')m.color.multiply(new T.Color(1.13,1.25,1.32))
     if(m.map)m.color.multiplyScalar(1/.655)
     if(role==='nails')m.color.lerp(new T.Color(0xffe4dc).multiplyScalar(m.map?1/.655:1),.20)
   }else if(hair.has(role)){
@@ -698,7 +698,7 @@ export async function loadHuman(who,look={},options={}){
     const far=o.name.startsWith('Far_')||o.parent.name.startsWith('Far_')
     hasFar||=far
     const src=o.material,role=roleOf(src),id=src.uuid+far
-    if((portrait&&partOf(role)==='head')||(groom&&isHair(role))){
+    if((portrait&&(partOf(role)==='head'||role==='collarskin'))||(groom&&isHair(role))){
       unused.push(o);return
     }
     if(!materials.has(id)){
@@ -730,7 +730,7 @@ export async function loadHuman(who,look={},options={}){
   if(face?.morphTargetDictionary)face.onBeforeRender=()=>updateFolds(face,folds)
   // The pose controllers own the principal joints. Propagate the supporting
   // rotations and corrective weights before the shadow and colour passes.
-  const correct=createCorrectives(bones,rest,parts),propagate=model.updateMatrixWorld
+  const correct=createCorrectives(bones,rest,parts.concat(portrait?.seams||[])),propagate=model.updateMatrixWorld
   const pressure=contactFolds(bones,parts)
   const clear=bones.hinge_elbow_l?ribClearance(bones,skeletons,who,parts):null
   model.updateMatrixWorld=function(force){
@@ -779,6 +779,7 @@ export async function loadHuman(who,look={},options={}){
       if(m!==next)m.dispose()
     }
     for(const p of attached)p.setLook?.(current)
+    portrait?.setBodySkin?.(materials)
     show()
   }
   // Correct only opposing muscle combinations. Keep the requested weights
@@ -804,7 +805,7 @@ export async function loadHuman(who,look={},options={}){
   }
   setLook(look)
   for(const p of attached)p.setDetail?.('near')
-  return {who,root,model,bones,rest,marks,skeleton,faces,meshes,look:current,shapes,shape,setLook,
+  return {who,root,model,bones,rest,marks,skeleton,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
     update(dt,p,info){portrait?.update?.(info);groom?.update?.(dt,p,info)},
     setDetail(level){if(near!==(level!=='far')){near=level!=='far';for(const p of attached)p.setDetail?.(level);show()}},
     setHead(visible){if(head!==visible){head=visible;show()}},

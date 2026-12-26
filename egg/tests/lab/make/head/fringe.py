@@ -80,7 +80,7 @@ def _lashes(head, rng, leo, sign, ring, upper):
         turn = pitch.get(name.removesuffix(suffix), 0.)
         offset = arc(turn)-base if turn else np.zeros_like(base)
         shapes[name] = attach(delta)[:, None] + offset
-    width = (.000247 if upper else .000114)*rng.uniform(.66, 1.24, n)
+    width = (.000265 if upper else .000142)*rng.uniform(.66, 1.24, n)
     side = np.stack([np.cos(fan), rng.normal(0, .16, n), -np.sin(fan)], axis=1)
     return _ribbons(attach(head['p'])[:, None]+base, side, width, shapes)
 
@@ -115,8 +115,9 @@ def _brows(head, origin, rng, leo, sign, path):
     x, y = np.asarray(path, float).T
     if len(x) < 2 or not np.all(np.diff(x) > 0) or not np.isfinite([x, y]).all():
         raise ValueError('Brow centreline needs at least two points with increasing x')
-    n = 39 if leo else 32
+    n = 96 if leo else 58
     u = (np.arange(n)+rng.random(n))/n
+    if leo:u=1-(1-u)**1.16
     root = x[0]+(x[-1]-x[0])*u
     # Short upright inner hairs turn to follow the arch and lie down at the
     # tail. The photograph supplies the dense body beneath this sparse layer.
@@ -141,7 +142,7 @@ def _brows(head, origin, rng, leo, sign, path):
     axis = p[:, -1]-p[:, 0]
     side = np.stack([-axis[:, 1], axis[:, 0], np.zeros(n)], axis=-1)
     side /= np.linalg.norm(side, axis=1, keepdims=True)
-    return _ribbons(p, side, rng.uniform(.000093, .00015, n),
+    return _ribbons(p, side, rng.uniform(.000096, .000164, n),
                     {k: sample(d) for k, d in head['d'].items()})
 
 

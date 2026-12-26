@@ -78,8 +78,8 @@ test('head and hair can arrive separately and own their update and disposal',asy
     const head=mode!=='hair',hair=mode!=='head'
     const b=await loadHuman('leo',{}, {createHead:head?createHead:null,createHair:hair?createHair:null,skinMaterial})
     assert.equal(!!find(b,'Near_Head'),!head)
-    // The collar piece stays until the neck of the head reaches below the collar.
-    assert.ok(find(b,'Near_CollarSkin'))
+    assert.equal(!!find(b,'Near_CollarSkin'),!head)
+    assert.equal(!!find(b,'Far_CollarSkin'),!head)
     assert.equal(!!find(b,'Near_HairShort'),!hair)
     b.setHead(false);b.setDetail('far');b.update(.1,{x:3},{t:7});b.shape('blink',2)
     if(head){
@@ -114,6 +114,33 @@ test('the shared skin factory owns tone and only rebuilds on a skin change',asyn
   assert.equal(freed,1)
   assert.deepEqual(tones,['#dab192','#9d6f54'])
   b.dispose()
+})
+test('portrait keeps the dressed neck through outfit, tint and detail changes',async()=>{
+  for(const who of ['nia','leo']){
+    const b=await loadHuman(who,{}, {quality:'low',createHair:null})
+    const neck=b.head.meshes.find(o=>o.material.name==='Neck')
+    const face=b.head.meshes.find(o=>o.material.name==='Head')
+    const arm=find(b,'Near_Arms')
+    assert.ok(!find(b,'Near_CollarSkin')&&!find(b,'Far_CollarSkin'))
+    for(const [outfit,skin] of [['sporty','#5c3626'],['evening','#f6cdbc']]){
+      b.setLook({outfit,skin,face:{tone:0}})
+      const base=[face,neck,arm].map(o=>o.material.color.clone())
+      assert.ok(base[0].equals(base[1]))
+      for(const cut of ['sporty','evening']){
+        const i=neck.morphTargetDictionary['outfit_'+cut]
+        assert.equal(neck.morphTargetInfluences[i],Number(cut===outfit))
+      }
+      for(const level of ['far','near']){
+        b.setDetail(level)
+        b.setHead(level==='near')
+        b.setLook({face:{tone:.5}})
+        assert.ok(neck.visible)
+        for(const [i,o] of [face,neck,arm].entries())
+          assert.ok(o.material.color.equals(base[i].clone().multiplyScalar(1.165)))
+      }
+    }
+    b.dispose()
+  }
 })
 test('explicit build and working grips survive a change in height',()=>{
   assert.equal(bodyOf('Someone',{body:'woman',style:'short'}),'nia')

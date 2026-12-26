@@ -15,13 +15,16 @@ import numpy as np
 from PIL import Image
 from rig import fit,readglb
 from faces import sculpt,masks,LID_L,LID_R
-from geometry import anatomy,eyes,refine,simplify,splitneck,subset
+from geometry import anatomy,eyes,refine,simplify,subset
 from glb import export, unit
+from surface import relax,soft_normals
+from neck import neckline
+from auricle import sculpt_ears
 from paint import webp,fade
 from tissue import gingiva,expression,oral_cavity
 from optics import optics
 from fringe import fringe
-from photos import bake
+from photos import bake,regions
 from register import bundle
 from points import points
 from recast import recast,chosen
@@ -35,7 +38,9 @@ def update_tone(path,who,webp):
         cheeks=[np.asarray(image.crop((int(x*w),int(.425*h),int(y*w),int(.495*h))).convert('RGB'))
                 for x,y in ((.24,.33),(.67,.76))]
     values=json.loads(path.read_text('utf8')) if path.exists() else {}
-    values[who]='#%02x%02x%02x'%tuple(np.vstack(cheeks).mean((0,1)).round().astype(int))
+    measured=np.vstack(cheeks).mean((0,1)).round().astype(int)
+    values.setdefault('regions',{})[who]=regions(who,measured)
+    values[who]=values['regions'][who]['face']
     tmp=path.with_suffix('.building.json')
     tmp.write_text(json.dumps(values,indent=2)+'\n',encoding='utf8',newline='\n')
     tmp.replace(path)
@@ -84,19 +89,26 @@ def build(who,portrait,path,size=2048):
     near={k:parts[k] for k in ['Head','Teeth','Tongue','Lash','Brow']}
     for key,obj in near.items():
         obj['p']=warp(obj['p'])
+    sculpt_ears(who,head)
     near['Eye']=eye_mesh(who,J,40,24)
     maps['Eye']={'map':optics(who,rgb,centers)}
     maps['Teeth']={'map':gingiva(near['Teeth'])}
     y,x=np.mgrid[:128,:128].astype('f')/127
     shade=(.19+.81*fade(y,.18,.89))*(1-.28*fade(abs(x-.5),.27,.5))
     near['Tongue']=oral_cavity(near['Tongue'],who)
-    shade[:6]=.067
-    maps['Tongue']={'map':webp(shade[:,:,None]*np.array([178,73,79],'f'))}
+    shade[:6]=.36
+    maps['Tongue']={'map':webp(shade[:,:,None]*np.array([188,79,84],'f'))}
     # Adaptive curvature refinement keeps original indices and all shape channels.
     refine(head,5550,face=True)
     refine(head,2970,face=True)
+    relax(who,head)
     maps['Head']=maps['Neck']=maps['Scalp']=bake(who,head,views,rgb,size)
-    splitneck(near)
+    p,t=head['p'],head['t']
+    head['n']=soft_normals(head)
+    # Keep the full throat visible in first person, including its front.
+    above=(p[t,1].mean(1)>1.493)|((p[t,2].mean(1)>.071)&(p[t,1].mean(1)>1.479))
+    near['Neck']=neckline(MODELS/('body-'+who+'.glb'),subset(head,t[~above]))
+    near['Head']=subset(head,t[above])
     h=near['Head']
     # Do not spend 87 layers of morph storage on the cranium. Triangles that
     # touch a moving point stay on the dynamic side of the partition.
@@ -104,7 +116,8 @@ def build(who,portrait,path,size=2048):
     motion=live[h['t']].any(1)
     near['Scalp']=subset(h,h['t'][~motion]);near['Scalp']['d']={}
     near['Head']=subset(h,h['t'][motion])
-    far={'Head':simplify(h,2300),'Neck':simplify(near['Neck'],250),'Eye':eye_mesh(who,J,12,8)}
+    # The cut of the neckline must stay identical through the LOD transition.
+    far={'Head':simplify(h,2300),'Eye':eye_mesh(who,J,12,8)}
     joints,frames,parents=skeleton(who,J)
     tmp=path.with_suffix('.building.glb')
     class HeadParts(dict):

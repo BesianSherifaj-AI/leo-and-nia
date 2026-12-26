@@ -11,7 +11,7 @@ function weights(key){
 const who=q.get('who')||'nia',quality=q.get('quality')||'high',canvas=document.querySelector('canvas')
 const scene=new T.Scene()
 let camera=new T.PerspectiveCamera(12,innerWidth/innerHeight,.03,25)
-const body=await loadHuman(who,{face:weights('face')},{quality})
+const body=await loadHuman(who,{face:weights('face'),...weights('look')},{quality})
 if(!body.head)throw Error('missing head')
 scene.add(body.root)
 body.model.rotation.y=0
@@ -22,7 +22,14 @@ const info={t:0,dt:0,alive:false,s:{sky:{hour}},name:who}
 face.update({face:{v,blink:false},joints:{}},info)
 for(const [k,w] of Object.entries(v))body.shape(k,w)
 body.head.update(info)
-const focus=new T.Vector3(0,1.58,.104)
+if(q.has('surface')){
+  // Separate colour errors from specular highlights or shadow-map edges.
+  const colour=q.get('surface')==='colour'
+  for(const o of body.head.meshes)if(['Head','Neck','Scalp'].includes(o.material.name)){
+    o.material=colour?new T.MeshBasicMaterial({map:o.material.map}):new T.MeshStandardMaterial({color:0xb6a495,roughness:.86})
+  }
+}
+const focus=new T.Vector3(0,Number(q.get('focus')||1.58),.104)
 const yaw=Number(q.get('yaw')||0)*Math.PI/180,distance=Number(q.get('distance')||1.36)
 camera.position.set(Math.sin(yaw)*distance,Number(q.get('height')||1.6),Math.cos(yaw)*distance+.104)
 camera.lookAt(focus)
@@ -57,7 +64,21 @@ if(!rig){
   await picture.ready
   picture.resize(innerWidth,innerHeight,1)
 }
-const step=()=>picture.render(scene,camera,0)
+const take=q.has('take')?weights('take'):null
+let index=0
+function step(dt){
+  if(take){
+    if(dt)index=Math.min(index+1,take.length-1)
+    for(const k of body.shapes)body.shape(k,0)
+    for(const [k,w] of Object.entries(take[index])){
+      if(!body.shapes.includes(k))throw Error('Missing control '+k)
+      body.shape(k,w)
+    }
+    body.head.update(info)
+    picture.light?.cut()
+  }
+  picture.render(scene,camera,0)
+}
 function verify(){
   const h=body.head,visible=()=>h.meshes.filter(m=>m.visible)
   const value=key=>h.faces[0].morphTargetInfluences[h.faces[0].morphTargetDictionary[key]]
@@ -66,7 +87,7 @@ function verify(){
   check(visible().every(m=>m.material.name==='Neck'))
   body.setHead(true)
   body.setDetail('far')
-  check(visible().length===3&&visible().every(m=>!m.morphTargetDictionary))
+  check(visible().length===3&&visible().every(m=>m.material.name==='Neck'||!m.morphTargetDictionary))
   body.setDetail('near')
   body.shape('jawOpen',.8);body.shape('mouthClose',1);check(!value('jawOpen'))
   body.shape('mouthClose',0);check(value('jawOpen')===.8)
@@ -78,6 +99,27 @@ function verify(){
     body.shape(k,0)
   }
   for(const [k,w] of Object.entries(v))body.shape(k,w)
+  const original={...body.look}
+  const neck=h.meshes.find(m=>m.material.name==='Neck')
+  const arms=body.meshes.find(m=>m.name==='Near_Arms')
+  check(neck&&arms&&!body.meshes.some(m=>/CollarSkin/.test(m.name)))
+  const skin=[neck.material,h.faces[0].material]
+  for(const [outfit,colour] of [['sporty','#5c3626'],['evening','#f6cdbc']]){
+    body.setLook({skin:colour,outfit,face:{tone:0}})
+    const neutral=[...skin,arms.material].map(m=>m.color.clone())
+    check(neutral[0].equals(neutral[1]))
+    for(const cut of ['sporty','evening']){
+      const id=neck.morphTargetDictionary['outfit_'+cut]
+      check(neck.morphTargetInfluences[id]===Number(cut===outfit))
+    }
+    // A second UI update must not compound the previous exposure.
+    for(let i=0;i<2;i++){
+      body.setLook({face:{tone:.5}})
+      for(const [j,m] of [...skin,arms.material].entries())
+        check(m.color.equals(neutral[j].clone().multiplyScalar(1.165)))
+    }
+  }
+  body.setLook(original)
   body.setDetail(q.get('detail')||'near');body.head.update(info)
   return {visible:visible().length,channels:h.shapes.length,verified:true}
 }
