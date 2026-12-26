@@ -16,6 +16,7 @@ import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
 import {boardSpots,land} from './places.js';
 import {looks} from './cast.js';
+import {h as half,width as reach} from './item-spec.js';
 import * as blockSurfaces from './materials.js';
 import {useBlockMaterials} from './blockfinish.js';
 import * as T from './vendor/three.module.min.js';
@@ -526,11 +527,11 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         const b=hand?local(hand,exact):vec(.31*side,.9-crouch,-.12);
         const held=side>0?p.held:p.heldLeft;
         if(['apple','orange','ball','block','football'].includes(held)){
-          b.y-={apple:.092,orange:.1,ball:.145,block:.136,football:.118}[held];
+          b.y-=half[held]*.9;
           b.z+=.025;
         }else if(held){
           // The instrument occupies the grip centre. Rest the palm outside it.
-          b.x+=side*(held==='spray'?.067:/^eraser/.test(held)?.066:.032);
+          b.x+=side*(held==='spray'?.038:/^eraser/.test(held)?.036:.02);
           b.z+=.02;
         }
         const elbow=p.elbows?.[key]?local(p.elbows[key],exact):hinge(a,b,vec(side*.38,-.25,.66),.286);
@@ -565,16 +566,14 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const objects={};
   function prop(name,r){
     const g=group(scene);
-    objects[name]={g,r,shade:contact(scene,0,0,r*4.3,r*3.5)};
+    const w=Math.min(r,reach[name]);
+    objects[name]={g,r,shade:contact(scene,0,0,w*4.3,w*3.5)};
     return g;
   }
   if(!practiceOnly){
-    const apple=prop('apple',.11);
-    const spray=prop('spray',.10),ball=prop('ball',.16),block=prop('cube',.26);
-    const fruit=prop('orange',.12),woodBlock=prop('block',.15);
-    oval(fruit,0xf99225,0,0,0,.12,.119,.12);
-    cyl(fruit,0x6a853d,0,.118,0,.019,.024,.012);
-    oval(fruit,0x5a893d,.035,.127,.006,.046,.009,.021).rotation.z=.16;
+    const spray=prop('spray',half.spray),block=prop('cube',half.cube),woodBlock=prop('block',half.block);
+    // Fruit and balls get their form, skin and seams in finishProps. Here they only need a body to paint on.
+    for(const id of ['apple','orange','ball','football'])oval(prop(id,half[id]),0xffffff,0,0,0,half[id]);
     box(woodBlock,0xbb824c,0,0,0,.3,.3,.3);
     for(const side of [-1,1]){
       box(woodBlock,0xd9a46a,side*.15,0,0,.001,.268,.268);
@@ -582,41 +581,30 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       box(woodBlock,0xe6bb89,0,side*.15,0,.27,.001,.27);
       for(let n=0;n<3;n++)oval(woodBlock,0xa96b36,(n-1)*.064,0,side*.152,.015,.015,.002);
     }
-    profile(apple,0xdc2a24,[[-.11,0,0],[-.104,.058,.058],[-.07,.092,.092],[.011,.114,.114],[.063,.108,.108],[.097,.076,.077],[.101,.044,.044],[.082,0,0]]);
-    cyl(apple,0x684126,.008,.109,0,.009,.012,.073).rotation.z=-.35;
-    oval(apple,0x438046,.056,.141,0,.055,.013,.031).rotation.z=.39;
-    oval(apple,0xf98959,-.047,.051,.091,.013,.021,.004).rotation.y=-.56;
     for(const [id,main,dark,deep] of [['pen',0x184eb6,0x12357a,0x122e55],['pen2',0xc93636,0x8f2020,0x611616],['pen3',0x2b8a4b,0x1b6334,0x124525]]){
-      const pen=prop(id,.035);
-      cyl(pen,main,0,.018,0,.031,.032,.218);
-      cyl(pen,0xf5e5cb,0,-.113,0,.031,.01,.046);
-      cyl(pen,dark,0,-.141,0,.011,.008,.018);
-      cyl(pen,deep,0,.115,0,.035,.035,.067);
-      cyl(pen,0xf1dbb6,0,.078,0,.033,.033,.012);
-      box(pen,dark,0,.098,-.036,.022,.067,.012);
+      const pen=prop(id,.008);
+      cyl(pen,main,0,-.0025,0,.008,.008,.097);
+      cyl(pen,0xf5e5cb,0,-.054,0,.008,.003,.006);
+      cyl(pen,dark,0,-.0585,0,.003,.001,.003);
+      cyl(pen,deep,0,.053,0,.008,.008,.014);
+      cyl(pen,0xf1dbb6,0,.0445,0,.0082,.0082,.003);
+      box(pen,dark,0,.038,-.008,.004,.027,.002);
     }
+    // 13 by 5.2 by 4 cm, felt below.
     for(const [id,c] of [['eraser',0x55acaa],['eraser2',0xd98b4a]]){
-      const eraser=prop(id,.07);
-      box(eraser,0x243447,0,-.046,0,.23,.048,.13);
-      box(eraser,c,0,.02,0,.222,.098,.126);
-      box(eraser,0xe0dcca,0,.071,0,.147,.002,.064);
+      const eraser=prop(id,half.eraser);
+      box(eraser,0x243447,0,-.0135,0,.13,.013,.052);
+      box(eraser,c,0,.0055,0,.126,.026,.049);
+      box(eraser,0xe0dcca,0,.019,0,.083,.001,.026);
     }
-    const foot=prop('football',.13),q=(1+Math.sqrt(5))/2;
-    mesh(foot,new T.SphereGeometry(.13,28,20),0xf7f7f2);
-    for(const [a,b] of [[1,q],[-1,q],[1,-q],[-1,-q]])for(const n of [[0,a,b],[a,b,0],[b,0,a]]){
-      const v=vec(...n).normalize(),patch=mesh(foot,new T.CylinderGeometry(.036,.04,.012,5),0x23282e,v.x*.1265,v.y*.1265,v.z*.1265);
-      patch.quaternion.setFromUnitVectors(Y,v);
-    }
-    cyl(spray,0xe9eff5,0,.001,0,.069,.069,.286);
-    cyl(spray,0xc43954,0,-.003,0,.07,.07,.186);
-    cyl(spray,0xb8c1c8,0,.159,0,.043,.069,.03);
-    cyl(spray,0x24324b,0,.184,0,.027,.027,.032);
-    cyl(spray,0x495362,0,-.139,0,.072,.072,.017);
-    box(spray,0xf1ca54,0,.185,-.025,.023,.018,.025);
-    torus(spray,0xfde1ca,0,0,.07,.027,.008);
-    oval(ball,0xe86b23,0,0,0,.16);
-    torus(ball,0xffed9c,0,0,0,.156,.009).rotation.x=.58;
-    torus(ball,0xffed9c,0,0,0,.156,.009).rotation.y=1.45;
+    // A 20 cm can with its nozzle towards -Z.
+    cyl(spray,0xe9eff5,0,-.012,0,.0325,.0325,.166);
+    cyl(spray,0xc43954,0,-.012,0,.033,.033,.108);
+    cyl(spray,0xb8c1c8,0,.077,0,.02,.0325,.014);
+    cyl(spray,0x24324b,0,.091,0,.0125,.0125,.015);
+    cyl(spray,0x495362,0,-.095,0,.0338,.0338,.009);
+    box(spray,0xf1ca54,0,.0925,-.0115,.011,.0085,.012);
+    torus(spray,0xfde1ca,0,-.012,.033,.0125,.0035);
     const rounded=new T.BoxGeometry(.52,.52,.52,6,6,6),a=rounded.attributes.position;
     for(let i=0;i<a.count;i++){
       const v=vec().fromBufferAttribute(a,i),t=v.clone().clampScalar(-.22,.22);
@@ -711,13 +699,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const contact=atBoard?clamp((-3.85-boardZ)/.25,0,1):0;
       if(/^pen/.test(id)) {
         const artist=carrier?.held===id?carrier:null,nib=artist?.action?.nib||artist?.lower?.nib;
-        fitNib(g,artist,keep);if(nib)g.position.copy(xyz(p));
         if(carrier)g.rotation.set(nib==='down'?0:nib==='front'?PI/2:.32+(PI/2-.32)*contact,-carrier.yaw,0,'YXZ');
         else g.rotation.set(0,.22-desk.yaw,PI/2);
+        fitNib(g,artist,keep);
       }
       if(/^eraser/.test(id)){
         g.rotation.set(contact*PI/2,-desk.yaw,0,'YXZ');
-        g.position.x+=.078*contact*Math.sin(desk.yaw);g.position.z-=.078*contact*Math.cos(desk.yaw);
+        g.position.x+=.03*contact*Math.sin(desk.yaw);g.position.z-=.03*contact*Math.cos(desk.yaw);
       }
       if(id==='football'||id==='ball'){
         const last=spots.get(id);
@@ -726,7 +714,6 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       }
       if(id==='spray'){
         g.rotation.set(0,carrier?-carrier.yaw:-.28,0);
-        if(!carrier)g.position.y+=.048;
       }
       paintProp(objects[id],s.paint?.findLast(d=>d.item===id));
     }

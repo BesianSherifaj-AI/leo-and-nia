@@ -4,6 +4,7 @@ import {compileSolid} from './solids.js'
 import {near,formAt} from './forms.js'
 import {B,index,isSolid,spot,solidAt} from './grid.js'
 import {land,solids,surfaces,lots,plot,trees} from './places.js'
+import {h as half} from './item-spec.js'
 
 const states=new WeakMap(),passive=new WeakMap(),step=1/60,rad=Math.PI/180
 let R,loading,imports=0,loadError
@@ -343,7 +344,7 @@ function surroundings(s,w){
   for(const [name,p] of Object.entries(s.people||{}))if(!p.away&&!p.ride)
     obstacle('person.'+name,vec(p.x,(p.y||0)+.85,p.z),()=>D.capsule(.63,.22))
   for(const [id,p] of Object.entries(s.items||{}))if(!p.hidden&&!w.machines.has(id)&&!w.stored.has(id))
-    obstacle(id,p,()=>D.ball(({cube:.26,football:.13,ball:.16,apple:.11})[id]||.1))
+    obstacle(id,p,()=>D.ball(half[id]||.1))
   for(const t of s.things||[])if(!movable(t)&&t.big&&t.done===t.parts?.length)
     obstacle(t.id,vec(t.x,t.y+t.big/2,t.z),()=>D.cuboid(t.big/2,t.big/2,t.big/2))
   for(const [id,b] of w.obstacles)if(!alive.has(id)){w.world.removeRigidBody(b);w.obstacles.delete(id)}

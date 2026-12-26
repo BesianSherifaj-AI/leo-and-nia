@@ -72,8 +72,8 @@ export const stations={
 export const gallerySlots=[-2.36,2.36,-2.54,2.54,-2.72,2.72].map(a=>({a,x:6.72*Math.sin(a),z:6.72*Math.cos(a),y:1.78}))
 
 // Homes used when a prop has rolled somewhere nobody can reach.
-export const homes={apple:[3.1,.89,.85],orange:[2.88,.9,1.2],block:[4.02,.93,1.08],ball:[2.4,.16,-2.2],
-  pen:[-.4,.755,-3.95],eraser:[.02,.79,-3.95],spray:[.43,.82,-3.95],cube:[-1.2,.26,-2.2]}
+export const homes={apple:[3.1,.822,.85],orange:[2.88,.825,1.2],block:[4.02,.93,1.08],ball:[2.4,.12,-2.2],
+  pen:[-.4,.728,-3.95],eraser:[.02,.74,-3.95],spray:[.43,.82,-3.95],cube:[-1.2,.26,-2.2]}
 
 // Places outside for finished work. Three rings around the open land.
 export const lots=[]

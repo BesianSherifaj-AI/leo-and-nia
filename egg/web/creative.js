@@ -1,3 +1,4 @@
+import {h,width} from './item-spec.js'
 // Explicit, simulated rearrangement of two existing materials. No new item IDs
 // are created and this is never counted as a physical grip or release.
 export function build(s,name,id,slot){
@@ -14,11 +15,10 @@ export function build(s,name,id,slot){
     if(p.action?.target===id&&['push','take'].includes(p.action.op))return reject('Material is in use')
   }
   const x=[2.87,3.45,4.03][(slot-1)%3],z=slot<=3?.82:1.28
-  const r=id==='block'?.15:.12
-  const radii={orange:.12,block:.15,pen:.15,apple:.11,ball:.16,cube:.26,eraser:.115,spray:.073}
+  const r=h[id]
   for(const [key,obj] of Object.entries(s.items)){
     if(key===id)continue
-    const rr=radii[key]??.26
+    const rr=width[key]??.26
     if(Math.abs(obj.x-x)<r+rr+.01&&Math.abs(obj.z-z)<r+rr+.01&&Math.abs(obj.y-(.78+r))<r+rr+.01)
       return reject('Occupied table cell')
     if(Math.abs(obj.x-b.x)<r+rr&&Math.abs(obj.z-b.z)<r+rr&&obj.y>b.y+r)

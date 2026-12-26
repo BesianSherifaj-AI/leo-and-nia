@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createWorld,enqueue,tick} from '../web/engine.js'
 import {createEvents} from '../web/thoughtEvents.js'
 import {put} from '../web/grid.js'
+import {h} from '../web/item-spec.js'
 import {feelIt,freshBody} from '../web/senses.js'
 
 function room(){
@@ -22,9 +23,9 @@ const lines=r=>r.lines.join('\n')
 
 test('a visible pickup, release and fall use observed hand, time and distance',()=>{
   const {s,q,apple,mark,sample,after}=room(),at=mark()
-  q.heldLeft='apple';apple.y=1.1;sample(.5)
+  q.heldLeft='apple';apple.y=1+h.apple;sample(.5)
   assert.match(lines(after(at)),/Nia picked up the apple \(left hand\)/)
-  q.heldLeft=null;apple.y=.11;sample(.5)
+  q.heldLeft=null;apple.y=h.apple;sample(.5)
   const r=after(at)
   assert.equal(r.important,true)
   assert.match(r.critical,/fell 1.0 m/)

@@ -1,6 +1,7 @@
 import {solidAt} from './grid.js'
 import {solids,surfaces,trees,boardSpots} from './places.js'
 import {stepComplexion} from './complexion.js'
+import {h as half} from './item-spec.js'
 
 // The worker and renderer use the same anatomical limits and direction conventions.
 const rad=Math.PI/180, clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x))
@@ -496,7 +497,6 @@ export function selfText(s,n,includeMemory=true){
 }
 
 const fixtures=[...Object.values(solids),...Object.values(surfaces)]
-const radii={apple:.11,pen:.035,eraser:.07,spray:.10,cube:.26,ball:.16,orange:.12,block:.15,football:.13}
 function clearRay(s,viewer,other,a,b,d){
   // A torso hit in m.seen is insufficient. Trace the actual eye-to-face segment
   // through the worker's current collision world, including the viewer's hands.
@@ -514,7 +514,7 @@ function clearRay(s,viewer,other,a,b,d){
       for(let y=top;y>=p.y;y-=.27)if(hit({x:p.x,y,z:p.z},.19))return false
     }
   }
-  for(const [id,q] of Object.entries(s.items))if(!q.hidden&&hit(q,radii[id.replace(/\d+$/,'')]??.12))return false
+  for(const [id,q] of Object.entries(s.items))if(!q.hidden&&hit(q,half[id]??.12))return false
   if(!s.practiceRoom){
     for(const t of s.things||[])if(t.big&&hit(t,t.big*.55))return false
     for(let i=0;i<trees.length;i++){

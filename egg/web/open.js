@@ -789,7 +789,7 @@ export function useThing(s,t,n,goal,k){
   return out.join('. ')||t.name+' does nothing yet'
 }
 export function extraItems(s){
-  const spare={pen2:[-.75,.755,-3.95],pen3:[-6.45,.755,11.738],eraser2:[-6.108,.79,11.494],football:[pitch.x,.13,pitch.z]}
+  const spare={pen2:[-.75,.728,-3.95],pen3:[-6.45,.728,11.738],eraser2:[-6.108,.74,11.494],football:[pitch.x,.11,pitch.z]}
   for(const [id,v] of Object.entries(spare)){homes[id]=v;s.items[id]??={x:v[0],y:v[1],z:v[2]}}
 }
 // ---------- Once per engine step ----------

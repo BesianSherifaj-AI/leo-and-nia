@@ -169,39 +169,4 @@ export function galleryAt(make,room,slots){
   }}
 }
 
-// Local -Y is always the point of contact, 150 mm from the grip centre.
-// Share the prop's existing transform and restore it after the working pose.
-const fitted=new WeakMap()
-export function fitNib(g,carrier,keep){
-  const a=carrier?.action?.nib?carrier.action:carrier?.lower
-  let kit=fitted.get(g)
-  if(!a?.nib&&!kit)return
-  if(!kit){
-    const group=new T.Group(),original=[...g.children]
-    g.add(group)
-    const part=(shape,color,metalness=0)=>{
-      const b=new T.Mesh(keep(shape),std(keep,{color,metalness,roughness:metalness?.29:.61}))
-      group.add(b);return b
-    }
-    const shaft=part(new T.CylinderGeometry(1,1,1,12),0x554232)
-    const collar=part(new T.CylinderGeometry(1,1,1,14),0xb9ae95,.68)
-    const point=part(new T.CylinderGeometry(1,.16,1,12),0x303335)
-    const flat=part(new T.BoxGeometry(1,1,1),0x35302a)
-    const band=part(new T.CylinderGeometry(1,1,1,14),0xbc9c68,.38)
-    kit={original,group,shaft,collar,point,flat,band};fitted.set(g,kit)
-  }
-  const {original,group,shaft,collar,point,flat,band}=kit
-  const working=!!a?.nib
-  if(working!==kit.active){for(const o of original)o.visible=!working;group.visible=working;kit.active=working}
-  if(!working)return
-  const tool=a.medium||'ink',chisel=['knife','pastel','chalk','charcoal','eraser','acrylic'].includes(tool)
-  const brush=['oil','watercolour','acrylic'].includes(tool),r=brush?.009:tool==='spray'?.029:tool==='marker'?.015:.008
-  const set=(o,r,y,h)=>{o.scale.set(r,h,r);o.position.y=y}
-  set(shaft,r,-.007,.194);set(collar,r*1.1,-.104,.03);set(band,r*1.08,.075,.009)
-  shaft.material.color.setHex(brush?0x754832:tool==='knife'?0x443328:0x3c4950)
-  point.visible=!chisel;flat.visible=chisel
-  set(point,brush?.014:r,-.1345,.031)
-  flat.scale.set(tool==='knife'?.039:brush?.024:.019,.031,tool==='knife'?.002:.011)
-  flat.position.y=-.1345
-  for(const o of [point,flat,band])o.material.color.set(a.pigment||'#40332a')
-}
+export {fitWritingTool as fitNib} from './motion/props.js'

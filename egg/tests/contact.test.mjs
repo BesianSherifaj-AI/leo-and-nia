@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,tick,enqueue,halt,move,owner} from '../web/engine.js'
+import {h} from '../web/item-spec.js'
 
 const advance=(s,t)=>{for(let i=0;i<Math.round(t*60);i++)tick(s,1/60)}
 const run=(s,n,a,t=14)=>{enqueue(s,n,a);advance(s,t)}
@@ -15,7 +16,7 @@ for(const n of ['Leo','Nia']){
   test(n+' lifts and passes the apple continuously with no teleport or duplicate ownership',()=>{
     let s=createWorld()
     // Start with the apple on the floor, so the pickup needs a full crouch.
-    Object.assign(s.items.apple,{x:.6,y:.11,z:1.6})
+    Object.assign(s.items.apple,{x:.6,y:h.apple,z:1.6})
     let prev={...s.items.apple},lowGrip=false,transferred=false,restored=false
     enqueue(s,n,[...collect,{op:'approach',target:peer},{op:'give',target:peer}])
     let accepted=false
@@ -61,7 +62,7 @@ for(const n of ['Leo','Nia']){
       run(s,n,[...collect,{op:'approach',target},{op:'place',target}])
       assert.equal(s.skills[n].place?.ok,1)
       assert.equal(owner(s,'apple'),null)
-      assert.ok(Math.abs(b.y-top-.11)<.001)
+      assert.ok(Math.abs(b.y-top-h.apple)<.001)
       assert.ok(Math.hypot(b.x-p.x,b.z-p.z)<.91)
       for(const id of ['pen','eraser','spray'])assert.ok(gap(b,s.items[id])>.19)
       const held={...b}
@@ -76,18 +77,18 @@ test('a fast loose ball rebounds from the board and the bench side instead of pa
   const ball=flight(s,'ball',.75,1.4,-3.9,0,0,-9)
   tick(s,.05)
   assert.ok(ball.z>=-4.09&&ball.vz>0)
-  flight(s,'ball',-3,.16,-.7,0,0,-9)
+  flight(s,'ball',-3,h.ball,-.7,0,0,-9)
   tick(s,.05)
-  assert.ok(ball.z>=-.965&&ball.vz>0&&ball.y===.16)
+  assert.ok(ball.z>=-1.005&&ball.vz>0&&ball.y===h.ball)
 })
 
 test('a fast ball transfers lateral momentum to a lighter loose apple',()=>{
   const s=createWorld()
-  const a=flight(s,'apple',0,.11,-1.2,0,0,0)
-  const ball=flight(s,'ball',-.45,.16,-1.2,9,0,0)
+  const a=flight(s,'apple',0,h.apple,-1.2,0,0,0)
+  const ball=flight(s,'ball',-.45,h.ball,-1.2,9,0,0)
   tick(s,.045)
   assert.ok(a.vx>1&&a.x>0)
-  assert.ok(ball.vx<8&&ball.x+.269<=a.x)
+  assert.ok(ball.vx<8&&ball.x+h.ball+h.apple-.001<=a.x)
   assert.ok(s.minds.Leo.heard.some(x=>x.what.includes('hit')))
 })
 
@@ -95,7 +96,7 @@ test('a loose apple comes to rest on a cube without penetrating it',()=>{
   const s=createWorld(),c=s.items.cube
   const a=flight(s,'apple',c.x,1.45,c.z,0,0,0)
   advance(s,3)
-  assert.ok(Math.abs(a.y-.63)<.001&&Math.abs(c.y-.26)<.001)
+  assert.ok(Math.abs(a.y-2*h.cube-h.apple)<.001&&Math.abs(c.y-h.cube)<.001)
   assert.equal(a.vy,0)
 })
 
@@ -110,10 +111,10 @@ test('a ball impacts a resident and the collision is felt and heard',()=>{
 
 test('the shell preserves tangential velocity and the path stops a rolling ball',()=>{
   const s=createWorld();s.open=false
-  const b=flight(s,'ball',6.72,1,0,8,0,2)
+  const b=flight(s,'ball',6.88-h.ball,1,0,8,0,2)
   tick(s,.02)
   assert.ok(b.vx<0&&b.vz>0)
-  flight(s,'ball',0,.16,8.8,0,0,7)
+  flight(s,'ball',0,h.ball,8.8,0,0,7)
   tick(s,.2)
   assert.ok(b.z<=9.1&&b.vz<0)
 })

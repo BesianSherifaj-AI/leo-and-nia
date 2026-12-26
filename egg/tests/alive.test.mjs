@@ -13,7 +13,8 @@ import {runProgram} from '../web/chips.js'
 import {solidAt,cell} from '../web/grid.js'
 import {formAt} from '../web/forms.js'
 import {compile,surroundings} from '../web/agent.js'
-import {liesOn,solids,surfaces} from '../web/places.js'
+import {liesOn,solids,surfaces,tops} from '../web/places.js'
+import {h} from '../web/item-spec.js'
 
 function rig(){
   const s=createWorld();s.people.You.away=true;for(const m of Object.values(s.minds))m.initiative=false
@@ -152,6 +153,8 @@ test('no room, empty hands and a walk in from outside: putting something down is
   assert.equal((await body(r,'Leo',{do:'put on',where:'piano'}).catch(()=>({ok:false}))).ok,false,'nothing in the hands')
   assert.ok((await body(r,'Leo',{do:'take',what:'orange'})).ok);assert.ok((await body(r,'Leo',{do:'go',to:'pond'})).ok)
   assert.equal(zone(s.people.Leo),'out');const q=await body(r,'Leo',{do:'put on',where:'computer'},120);assert.ok(q.ok,q.result);assert.match(liesOn(s.items.orange),/desk/)
+  // A wooden block fills the free part of the desk. An apple alone would still find a place beside the orange.
+  Object.assign(s.items.block,{x:tops.computer.x,y:tops.computer.top+h.block,z:tops.computer.z,vx:0,vy:0,vz:0});s.items.orange.hidden=1e13
   assert.ok((await body(r,'Leo',{do:'take',what:'apple'})).ok);const full=await body(r,'Leo',{do:'put on',where:'computer'});assert.equal(full.ok,false);assert.match(full.result,/no free space/);assert.equal(s.people.Leo.held,'apple')
   const floor=await body(r,'Leo',{do:'put on',where:'floor'});assert.equal(liesOn(s.items.apple),'');assert.equal(s.people.Leo.held===null,floor.ok,floor.result)
 })

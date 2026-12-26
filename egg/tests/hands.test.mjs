@@ -122,7 +122,7 @@ test('a prop transfers its measured change of momentum to the contacted body',()
   const s=createWorld(),p=s.people.Leo
   Object.assign(p,{x:0,z:0,yaw:0});snapPose(s,'Leo')
   // Catch the forearm below the elbow of the hanging arm.
-  const ball=Object.assign(s.items.ball,{x:.39,y:1.10,z:0,vx:-2,vy:0,vz:0})
+  const ball=Object.assign(s.items.ball,{x:.35,y:1.10,z:0,vx:-2,vy:0,vz:0})
   tick(s,dt)
   const hit=p.sense.body.contacts.find(q=>q.part==='body'&&q.other==='ball')
   near(hit.forceN,(ball.vx+2)*.38/dt,.051)
