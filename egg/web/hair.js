@@ -155,12 +155,10 @@ function mount(bundle,head,quality,group,pigment,chestBind){
     if(!mesh)continue
     mesh.name=mesh.material.name
     mesh.receiveShadow=true;mesh.frustumCulled=false
-    if(mesh===detail&&!facial&&style!=='bun'){
-      // Screen-space occlusion treats each change in fibre depth as a
-      // crease. Let the scalp and inner locks supply the continuous depth
-      // surface. Test the outer fibres against it after opaque geometry.
-      mesh.material.depthWrite=false
-    }
+    // Fibres write their depth, or the lens would blur them with the landscape behind. Screen-space
+    // occlusion takes every step between two fibres for a crease, so an alpha of 0 tells it to skip hair.
+    Object.assign(mesh.material,{blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.ZeroFactor,
+      blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.ZeroFactor})
     mesh.raycast=()=>{}
     layer.add(mesh)
     const u=mesh.material.uniforms
@@ -254,7 +252,7 @@ export async function createHair({who,look={},quality='high',head}){
   const current={style:person==='nia'?'long':'short',...look}
   function tint(){
     const hex=current.hair
-    pigment.set(!hex||hex===(person==='nia'?'#30212b':'#49312b')?(person==='nia'?'#553223':'#39271e'):hex)
+    pigment.set(!hex||hex===(person==='nia'?'#30212b':'#49312b')?(person==='nia'?'#3c281e':'#201713'):hex)
     for(const part of parts)part.color()
     if(cap)cap.children[0].material.color.set(current.shirt||'#374448')
   }

@@ -158,7 +158,8 @@ void main(){
   vec3 c=lens(resolveEdge(texture2D(hdr,uv0).rgb),z);
   float coverage=cutout?texture2D(hdr,uv0).a:1.;
   if(cutout)c/=max(.0001,coverage);
-  if(useAO)c*=mix(1.,visibility(z),.82);
+  // Hair leaves an alpha of 0 behind, see hair.js.
+  if(useAO)c*=mix(1.,visibility(z),cutout?.82:.08+.74*smoothstep(.06,.55,texture2D(hdr,uv0).a));
   if(glow)c+=texture2D(halo,uv0).rgb*.105;
   c=max(c*exposure,vec3(0.));
   if(curve==1)c=AgXToneMapping(c);
