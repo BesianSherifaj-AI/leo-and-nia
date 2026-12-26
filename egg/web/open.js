@@ -31,7 +31,7 @@ export function openStep(s,a){
   const to=point(a.to)||text(a.to??a.target,40);if(to)step.to=to
   if(typeof to==='string'&&s.people[to])step.target=to
   for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
-  for(const k of ['run','left','force','reverse'])if(a[k])step[k]=true
+  for(const k of ['run','left','force','reverse','standing'])if(a[k])step[k]=true
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
   if(a.op==='body')step.frames=frames(a.frames)
   if(a.op==='collect')step.id=a.id

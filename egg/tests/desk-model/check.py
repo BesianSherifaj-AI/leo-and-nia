@@ -45,6 +45,7 @@ for name,w,h in [('screen',.7084,.3985),('portrait',.30375,.54)]:
         close(norm,(0,0,1))
 for i,a in enumerate((.33,.33,.33-math.pi/2)):
     close(nodes['fan_'+str(i)]['rotation'],(0,math.sin(a/2),0,math.cos(a/2)))
+close(nodes['chair']['translation'],(0,0,.70))
 assert any(m['name']=='activity' and m.get('emissiveFactor') for m in model['materials'])
 assert all('bufferView' in image for image in model['images'])
 triangles=sum(model['accessors'][p['indices']]['count']//3 for name in nodes for p in primitives(name))

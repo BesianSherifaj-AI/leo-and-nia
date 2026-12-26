@@ -91,6 +91,25 @@ test('desk seat uses the real station and releases both feet on standing',()=>{
   tick(s,1);enqueue(s,'Nia',[{op:'stand'}]);tick(s,1)
   assert.equal(p.seated,null);assert.equal(p.sitProgress,0)
 })
+test('the desk chair makes room for somebody who stands and waits under somebody who sits',()=>{
+  const s=createWorld(),p=s.people.Nia,at=stations.computer[0]
+  s.people.Leo.away=s.people.You.away=true
+  assert.equal(chairWish(s.people),0,'nobody there')
+  Object.assign(p,at);snapPose(s,'Nia');assert.equal(chairWish(s.people),1,'standing')
+  enqueue(s,'Nia',[{op:'sit',target:'computer'}]);tick(s,.1);assert.equal(chairWish(s.people),0,'sitting down')
+  tick(s,1);assert.equal(chairWish(s.people),0,'seated')
+  enqueue(s,'Nia',[{op:'stand'}]);tick(s,.1);assert.equal(chairWish(s.people),0,'the seat still carries');tick(s,1);assert.equal(chairWish(s.people),1)
+  // First back, then aside: while it passes beside the legs, its seat is behind them.
+  for(let u=0;u<=1;u+=.02){const c=chairPlace(u);if(c.x>.1&&c.x<.46)assert.ok(c.z-.70>.28,'clear of the legs at '+u.toFixed(2)+', '+(c.z-.70).toFixed(2))}
+})
+test('typing on the feet keeps the seat free, typing on the chair does not',()=>{
+  for(const standing of [true,false]){
+    const s=createWorld(),p=s.people.Leo;s.people.Nia.away=s.people.You.away=true
+    Object.assign(p,stations.computer[0]);snapPose(s,'Leo')
+    enqueue(s,'Leo',[{op:'type',seconds:2,standing}]);for(let i=0;i<60;i++)tick(s,1/60)
+    assert.equal(p.action.op,'type');assert.equal((p.motor.stool||0)>.9,!standing)
+  }
+})
 test('only a finished physical screen may be connected',()=>{
   const s=state()
   s.things=[{v:2,id:'t1',done:0,parts:[{kind:'screen',id:'p'}]}]
@@ -99,6 +118,7 @@ test('only a finished physical screen may be connected',()=>{
   assert.equal(s.displayLink,'t1.p');connectDisplay(s,'off');assert.equal(s.displayLink,undefined)
 })
 import {createLife} from '../web/life.js'
+import {chairWish,chairPlace} from '../web/desk.js'
 import {god} from '../web/god.js'
 import {workContext} from '../web/workbench.js'
 test('worker decisions, clock, eye context and studio all reach the same running program',async()=>{

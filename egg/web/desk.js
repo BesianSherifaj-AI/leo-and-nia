@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.js'
 import {loadModel} from './glb.js'
 import {createDesktop,portrait,activity,clock} from './desktop.js'
 import {typingKey} from './deskkeys.js'
+import {stations} from './places.js'
 
 // One draw for all keycaps. Upload only the vertices of keys that actually move.
 function keyboard(nodes,root,keep){
@@ -42,13 +43,29 @@ function monitor(keep,w,h){
   Object.assign(map,{flipY:false,colorSpace:T.SRGBColorSpace,anisotropy:8,minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true})
   return map
 }
+// Somebody who stands at the desk has the chair beside them. It rolls there in a curve
+// behind their legs, and back under them when they sit down.
+export function chairWish(people){
+  const at=stations.computer[0]
+  let wish=0
+  for(const p of Object.values(people||{})){
+    if(p.away)continue
+    const near=Math.hypot(p.x-at.x,p.z-at.z)<.92
+    if(p.seated==='computer'||p.seatAnchor?.desk&&(p.action?.op!=='stand'||p.sitProgress>.45)||near&&p.motor?.stool>.02)return 0
+    if(near)wish=1
+  }
+  return wish
+}
+export function chairPlace(u){
+  return {x:.64*u,z:.70+.5*Math.sin(Math.PI*u**.8)-.03*u,turn:-.75*u}
+}
 export function createDesk({holder,keep}){
   const main=monitor(keep,1920,1080),side=monitor(keep,540,960),desktop=createDesktop(main.image)
   const mean=new T.Color('#405573'),light=new T.PointLight(0xb6d5ff,.08,1.45,2)
   const lamp=new T.PointLight(0xffce92,.09,1.24,2)
   light.position.set(0,1.10,.005);lamp.position.set(.405,1.409,.074);holder.add(light,lamp)
   holder.userData.screenMean=mean
-  let press,led,last,sideKey,reading=false,nextRead=-1
+  let press,led,last,sideKey,chair,aside,reading=false,nextRead=-1
   const fans=[],sample=document.createElement('canvas');sample.width=12;sample.height=7
   const ctx=sample.getContext('2d',{willReadFrequently:true})
   // Asynchronous downsampling avoids a full GPU readback on the render thread.
@@ -64,19 +81,19 @@ export function createDesk({holder,keep}){
       light.color.copy(mean).multiplyScalar(3);light.intensity=.34
     }).catch(()=>{}).finally(()=>{reading=false})
   }
-  const done=loadModel('/models/computer.glb?v=7',keep).then(({root,nodes})=>{
+  const done=loadModel('/models/computer.glb?v=8',keep).then(({root,nodes})=>{
     holder.add(root)
     for(const [name,map] of [['screen',main],['portrait',side]]){
       const mesh=nodes[name].children.find(m=>m.isMesh)
       mesh.material=keep(new T.MeshBasicMaterial({map,toneMapped:false,color:new T.Color(1.3,1.3,1.3)}))
       mesh.castShadow=false
     }
-    press=keyboard(nodes,root,keep)
+    press=keyboard(nodes,root,keep);chair=nodes.chair
     for(const name of ['fan_0','fan_1','fan_2'])fans.push(nodes[name])
     root.traverse(m=>{if(m.material?.name==='activity')led=m.material})
   })
   function update(s){
-    const t=s.time||0,dt=last===undefined?0:Math.max(0,Math.min(.1,t-last))
+    const t=s.time||0,since=last===undefined?0:Math.max(0,Math.min(2,t-last)),dt=Math.min(.1,since)
     last=t
     const busy=activity(s)!=='Idle'
     if(led){
@@ -85,6 +102,11 @@ export function createDesk({holder,keep}){
     }
     if(!s.paused)for(const fan of fans)fan.rotateZ(-dt*(busy?4.4:1.8))
     press?.(typingKey(s))
+    if(chair){
+      const wish=chairWish(s.people)
+      aside=aside===undefined?wish:Math.abs(wish-aside)<.002?wish:aside+(wish-aside)*(1-Math.exp(-since*6.5))
+      const c=chairPlace(aside);chair.position.set(c.x,0,c.z);chair.rotation.y=c.turn
+    }
     if(desktop.update(s)){main.needsUpdate=true;measure(t)}
     const id=[clock(s),s.screen?.id,s.printer?.done,busy,s.monitor?.error,s.monitor?.out,s.monitor?.running?Math.floor(t*3):0].join('/')
     if(id!==sideKey){sideKey=id;portrait(side.image,s);side.needsUpdate=true}

@@ -663,8 +663,12 @@ const own={
     if(p.held)return act(emptyHand(p,a))
     if(down(p)&&p.seated!=='computer')return act([{op:'stand'}])
     if(!near(p,'computer',.12))return act([{op:'station',target:'computer'}])
-    if(['sit','stand'].includes(a.next?.do)){const op=a.next.do;a.next=null;return act([op==='sit'?{op,target:'computer'}:{op}])}
-    if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:startTyping(s,n,a,a.next)}])}
+    if(['sit','stand'].includes(a.next?.do)){const op=a.next.do;a.next=null;a.upright=op==='stand';return act([op==='sit'?{op,target:'computer'}:{op}])}
+    // Desk work starts on the chair, as it starts with the steps to get there. Whoever prefers to stand says so.
+    if(!a.upright&&!down(p)&&(a.seats||0)<2&&!Object.entries(s.people).some(([who,q])=>who!==n&&!q.away&&dist(q,p)<.5)){
+      a.seats=(a.seats||0)+1;return act([{op:'sit',target:'computer'}])
+    }
+    if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:startTyping(s,n,a,a.next),standing:!!a.upright}])}
     if(a.next){const r=a.next;a.next=null;a.typed=false;return compute(s,n,a,r)||wait(.4)}
     return {need:'code'}
   },

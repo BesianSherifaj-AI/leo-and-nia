@@ -156,7 +156,7 @@ export function stepFeet(s,n,dt,correction){
   }
   // Playing and typing borrow the seat for the duration of that work.
   // A deliberate sit at the computer has its own persistent seat anchor.
-  const working=m.instrument==='piano'||m.instrument==='desk'||m.instrument==='drums'
+  const working=m.instrument==='piano'||m.instrument==='desk'&&!p.action?.standing||m.instrument==='drums'
   const sit=working&&!p.sitProgress&&!p.ground&&!p.ride&&!p.air&&!p.fall&&speed<.3
   g.settle=unit((g.settle||0)+(sit?1:-1)*dt/.43)
   m.stool=p.sitProgress||p.ground||p.fall?0:ease5(g.settle)

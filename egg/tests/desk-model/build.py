@@ -188,7 +188,7 @@ def desk():
 
 def chair():
     # Low lumbar back, rounded woven seat with piping, die-cast swivel base.
-    with at((0,0,.70)):
+    with at((0,0,.70),name='chair'):
         for i in range(5):
             with at((0,0,0),Y(i*2*pi/5+.26)):
                 tube(black,[(0,.137,0),(.103,.126,0),(.241,.082,0),(.273,.073,0)],.017,8,2)
