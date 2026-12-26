@@ -4,9 +4,26 @@ import math
 from hands import obj, one, some, words
 from safety import speech
 
-RULES = """You are at the workbench. You choose what to make, if anything. Give 0 to 6 short ops in order. Use your own short IDs. Distances are metres, [right,up,back], angles in degrees.
-new starts a solid or assembly. list asks for parts, a part's pins, library, devices, files, code or limits. open uses a saved ID. look shows the actual result. test checks it. Change only what you want. save gives a shared ID. build requests a physical assembly. Do not claim it worked before seeing the result.
-A batch of edits succeeds together. Put a physical action last. Silence (empty say), no action (empty ops), leave and refuse are always choices."""
+RULES = """Respond with just the command fields. No narration needed. Silence is fine. Failed sheets change nothing. Alternate ops: 6 edits, list parts, pins, library, code, usb, devices or limits. [] does nothing. Leaving and refusing are options."""
+
+
+SHEET = """WORKSHOP. sheet is one string of commands separated by semicolons. One design at a time. Short IDs, metres, X right Y up Z back. Capitals are placeholders:
+Machine editor (choose only essential parts and use their default sizes): {"sheet":"commands"}
+new assembly NAME (default table, portable up to .62 m. Optional hand .34 m, big 1.5 m on site)
+add ID KIND [X Y Z] (centre, default origin) or add ID KIND on FRAME_ID top|bottom|left|right|front|back [U V] (mounts too). Options: size W H D, yaw DEGREES, channel N
+KINDS (pin names in parentheses): frame (structural box), battery (3A), lamp(in), button(out), joystick(x y), slider(out), lever(out), transmitter(in in2), receiver(out out2), chip(in in2 out out2 usb), usbCable(a b), motor(in shaft), axle(a b), wheel(shaft), servo(in shaft).
+mount FRAME_ID OTHER_ID ... (bare IDs only. Only frame holds multiple mounts. Axle mount is a bearing)
+power BATTERY_ID LOAD_ID ... (wire a battery to ALL electronics including inputs, controls and radios)
+wire ID.PIN ID.PIN ... (one output to many inputs. Each input takes ONE wire)
+fit ID.PIN ID.PIN (move second shaft to first and couple. Motor fits wheel directly. Each shaft takes ONE connection. Rigid mounts lock wheels.)
+move ID X Y Z | rotate ID X Y Z | remove ID | disconnect ID (all links) or disconnect ID.PIN ID.PIN
+Signals -1..1. Joystick has x,y outputs. A motor body needs support, its shaft turns ONE load about X, yaw 180 reverses direction. Wheel diameter .12 m, mount locks rotation. Ground contact matters. Radio connects separate devices on matching channels. Held objects cannot roll. Chips need a program transferred via usbCable.
+End machine sheet with test; save; build to fabricate. Body steps follow.
+Solid editor (no machine parts):
+For a surface of revolution use {"saveTurn":"NAME","profile":[[radius,height], ...]} to revolve, test and save your own closed polygon. 3 to 12 pairs in metres. Follow the boundary once. At radius 0 you touch the axis.
+Complex solids via sheet: new solid NAME; turn ID R,Y R,Y R,Y ... or box/ball ID W H D X Y Z; join NEW_ID A B or cut NEW_ID A B. Last node wins. End with test; save (no build).
+After saving a solid, use the building printer: do "build it", program in Python using shape("ID",x,y,z,w,h,d), fill("wood",x1,y1,z1,x2,y2,z2), place("brick",x,y,z). Half-metre blocks, Y up, shape at base centre. Ground y=0."""
+
 
 SOLID = ("box and ball use full size. profile takes a closed outline of [x,y] points. "
          "turn spins that outline about Y, pull follows a path of [x,y,z] points. "
@@ -35,6 +52,12 @@ def controls(c):
             for p in c.get("controls", []) if p.get("kind") in types]
 
 
+def revolved(name, profile):
+    """A named command for the same five explicit editor operations."""
+    return [dict(op="new", kind="solid", name=name), dict(op="profile", points=profile),
+            dict(op="turn", id="outline", angle=360), dict(op="test"), dict(op="save", name=name)]
+
+
 def fields(c):
     w = _work(c)
     rows = []
@@ -47,6 +70,7 @@ def fields(c):
     name, key, pin = words(40), words(20), words(48)
     size = {"anyOf": [one(["small", "medium", "large"]), xyz]}
     add("leave refuse nothing test build")
+    add("sheet", text=words(6000))
     add("new", kind=one(["solid", "assembly"]), name=name)
     add("open", ref=name)
     add("list", what=words(60))
@@ -115,7 +139,7 @@ def parse(reply, c):
         op = {**op, "op": op["op"].strip().lower()}
         if not _fits(op, schema["ops"]["items"]):
             raise ValueError(f"Operation {i} has unknown or missing fields for {op['op'][:20]}")
-        if op["op"] in ("leave", "refuse", "nothing") and len(ops) != 1:
+        if op["op"] in ("sheet", "leave", "refuse", "nothing") and len(ops) != 1:
             raise ValueError(f"Use {op['op']} alone. Nothing changed.")
         checked.append(op)
     return {"rev": _work(c).get("rev", 0), "ops": checked, "say": speech(reply["say"], 150)}

@@ -154,7 +154,50 @@ function blend(p,from,to,f){
 const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
 
 export function open(s,n,p,a,dt,end,k){
-  if(a.op==='control'){const r=bench.control(s,n,a.thing,a.part,a.value);return end(r.ok,r.text)}
+  if(a.op==='control'){
+    const {thing:id,part,value}=a,t=byId(s,id)
+    const set=()=>bench.control(s,n,id,part,value)
+    if(!a.reaching&&bench.availableControls(s,n).some(c=>c.thing===id&&c.part===part)){
+      const r=set();return end(r.ok,r.text)
+    }
+    if(!t||s.items?.[id]?.hidden||!t.parts.some(q=>q.id===part&&['button','joystick','slider','lever'].includes(q.kind)))
+      return end(false,'No available control '+id+'.'+part)
+    if(p.held&&p.heldLeft||p.ride||p.seated||p.sitProgress)return end(false,'Stand with a free hand to reach '+id+'.'+part)
+    if(Object.values(s.people).some(q=>q!==p&&(q.held===id||q.heldLeft===id)))return end(false,'Someone else holds '+id)
+    const q=bench.controlPoint(s,t,part)
+    a.limit=60
+    if(a.pressed==null){
+      // A fixed machine can block the route to its own centre. Approach a
+      // free point beside the selected part, within the normal pickup reach.
+      if(t.big&&(!a.edge||dist(a.edge,q)>.83)){
+        const places=[]
+        for(const r of [.5,.68,.8])for(let i=0;i<16;i++){
+          const spot={x:q.x+r*Math.sin(i*PI/8),z:q.z+r*Math.cos(i*PI/8)}
+          if(!k.blocked(s,n,spot.x,spot.z,p.y,true))places.push(spot)
+        }
+        a.edge=places.sort((u,v)=>dist(p,u)-dist(p,v))[0]
+        if(!a.edge)return end(false,'No free space within reach of '+id+'.'+part)
+      }
+      const there=walk(s,n,p,a,a.edge||q,a.edge?.045:.5,dt,k)
+      if(there===false)return end(false,'No way to '+id+'.'+part)
+      if(!there||!face(p,q,dt,k))return
+      if(q.y-p.y>1.92||q.y-p.y<-.1)return end(false,id+'.'+part+' is too high or low to reach.')
+      a.reaching??=a.t;a.bend??=p.crouch||0
+      a.side=p.held?'left':'right'
+      const side=p.held?'left':'hand',u=ease(clamp((a.t-a.reaching)/.45,0,1))
+      p.crouch=a.bend+clamp(1.02-(q.y-p.y)-a.bend,0,.8)*u;k.rest(p)
+      p[side]=k.mix(p[side],{x:q.x,y:q.y,z:q.z},u)
+      if(u<1)return
+      if(Math.hypot(dist(p,q),p.y+1.24-p.crouch-q.y)>=1.01)return end(false,'Cannot reach '+id+'.'+part)
+      const r=set()
+      if(!r.ok){p.crouch=a.bend;return end(false,r.text)}
+      a.pressed=a.t;a.result=r.text
+    }
+    // Keep the hand where it made contact. Moving beyond reach releases springs.
+    if(a.t-a.pressed<.8)return
+    p.crouch=a.bend
+    return end(true,a.result)
+  }
   const fail=why=>end(false,why),run=a.run?3.3:1.55
   if((p.seated||p.sitProgress)&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
   if(p.ride&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
@@ -529,7 +572,8 @@ export function open(s,n,p,a,dt,end,k){
       if(dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to the computer');if(!there)return}
       if(!a.on&&!face(p,solids.computer,dt,k))return
       a.on??=a.t;const t=a.t-a.on,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
-      p.hand=k.mix(p.hand,k.local(p,.13+.03*Math.sin(t*7),.92+.018*Math.sin(t*19),.42),u);p.left=k.mix(p.left,k.local(p,-.13+.03*Math.sin(t*6+1),.92+.018*Math.sin(t*17+2),.42),u)
+      p.hand=k.mix(p.hand,k.local(p,.13+.03*Math.sin(t*7),.92+.018*Math.sin(t*19),.42),u)
+      if(!p.heldLeft)p.left=k.mix(p.left,k.local(p,-.13+.03*Math.sin(t*6+1),.92+.018*Math.sin(t*17+2),.42),u)
       if(Math.floor(t*6)!==Math.floor((t-dt)*6)&&k.random(s)<.6){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:-5.9,y:.8,z:-1.15})}
       if(t<(a.seconds||2))return
       return end(true,'Typed it in')

@@ -110,7 +110,7 @@ function lathe(p,angle=360){
   const a=angle*rad,c=Math.cos(a),s=Math.sin(a),extrema=[0,a]
   for(let i=90;i<angle;i+=90)extrema.push(i*rad)
   const bounds=enclosing(p.points.flatMap(([r,y])=>extrema.map(t=>[r*Math.cos(t),y,-r*Math.sin(t)])))
-  return {bounds,feature:p.thickness,field(x,y,z){
+  return {bounds,revolution:angle===360?p:null,feature:p.thickness,field(x,y,z){
     const d=p.distance(Math.sqrt(x*x+z*z),y)
     return angle===360?d:both(d,(angle>180?Math.min:Math.max)(z,-x*s-z*c))
   }}
@@ -274,7 +274,11 @@ function plan(solids,ref){
       }else if(op==='cells')a=cellField(n.cells,n.unit)
       else fail('Unknown solid operation '+op+' at '+id+'.')
       if(work>512)fail('Expanded profiles need '+work+' edge tests per sample. Limit 512.')
-      return ()=>place(a,at,R)
+      return ()=>{
+        const solid=place(a,at,R)
+        if(a.revolution&&!R)solid.revolution=a.revolution
+        return solid
+      }
     }
     const roots=assembly?[...map.keys()].map(id=>node(id,depth)):[node(data.root,depth)]
     for(const id of map.keys())if(!seen.has(id))node(id,depth)
@@ -285,6 +289,64 @@ function plan(solids,ref){
 }
 
 const permutations=[[0,1,2],[1,2,0],[2,0,1],[0,2,1],[2,1,0],[1,0,2]]
+// A complete turn already has an ordered boundary. Stitch rings directly so
+// fine walls don't require a dense 3D grid. Each axis point is one vertex.
+function revolvedSurface({bounds,revolution:p},detail,cell){
+  const count=4*Math.ceil(detail/2),step=2*Math.PI/count,points=[],faces=[]
+  const [cx,cy,cz]=bounds.center,low=Math.min(...p.points.map(q=>q[1])),dy=bounds.lo[1]-low
+  const rings=p.points.map(([r,y])=>{
+    const row=[]
+    for(let i=0;i<(r?count:1);i++){
+      row.push(points.length/3)
+      points.push(cx+r*Math.cos(i*step),y+dy,cz-r*Math.sin(i*step))
+    }
+    return row
+  })
+  const area=p.points.reduce((s,[r,y],i)=>{
+    const [u,v]=p.points[(i+1)%p.points.length]
+    return s+r*v-u*y
+  },0)
+  function face(a,b,c){
+    if(a===b||a===c||b===c)return
+    if(area>0)faces.push(a,b,c)
+    else faces.push(a,c,b)
+  }
+  for(const [j,a] of rings.entries()){
+    const b=rings[(j+1)%rings.length]
+    for(let i=0;i<count;i++){
+      const u=a[i%a.length],v=a[(i+1)%a.length],w=b[(i+1)%b.length]
+      face(u,v,w);face(u,w,b[i%b.length])
+    }
+  }
+  const {mesh}=checkedMesh(bounds,points,faces)
+  // Use the same polygonal radius as the render mesh, including between vertices.
+  function inside(x,y,z){
+    const a=Math.atan2(z,x),offset=a-(Math.floor(a/step)+.5)*step
+    const r=Math.hypot(x,z)*bounds.size[0]*Math.cos(offset)/Math.cos(step/2)
+    return p.distance(r,cy-dy+y*bounds.size[1])<=cell*1e-8
+  }
+  // Intersect the finite segment with both sides of the actual triangles.
+  function first(start,delta){
+    if(inside(...start))return 0
+    const v=mesh.positions
+    let found=Infinity
+    for(let i=0;i<faces.length;i+=3){
+      const a=3*faces[i],b=3*faces[i+1],c=3*faces[i+2]
+      const e=axes.map(j=>v[b+j]-v[a+j]),f=axes.map(j=>v[c+j]-v[a+j])
+      const h=cross(delta,f),det=dot(e,h)
+      if(Math.abs(det)<1e-14)continue
+      const s=axes.map(j=>start[j]-v[a+j]),u=dot(s,h)/det
+      if(u < -1e-8||u>1.00000001)continue
+      const q=cross(s,e),w=dot(delta,q)/det
+      if(w < -1e-8||u+w>1.00000001)continue
+      const t=dot(f,q)/det
+      if(t>=0&&t<=1&&t<found)found=t
+    }
+    return Number.isFinite(found)?found:null
+  }
+  return {bounds,inside,first,mesh:{...mesh,detail,cell}}
+}
+
 function sample(solid,detail){
   if(solid.fitted&&(detail===normalDetail||solid.fitted.mesh.detail>normalDetail&&detail<=solid.fitted.mesh.detail))return solid.fitted
   // Narrow hardware may need more samples than the usual preview. Retain
@@ -295,6 +357,7 @@ function sample(solid,detail){
   if(!Number.isFinite(cell)||Math.min(...size)<1e-7)fail('Solid has an empty or invalid extent.')
   const n=size.map(v=>Math.max(3,Math.ceil(v/cell-1e-8))),step=size.map((v,i)=>v/n[i])
   if(solid.feature<Math.min(...step)*.8)fail('Feature '+fmt(solid.feature)+' m is thinner than the grid can hold ('+fmt(cell)+' m cells).')
+  if(solid.revolution)return revolvedSurface(solid,detail,cell)
   // A half-cell margin puts flat faces between samples rather than on
   // lattice vertices, and gives every outer crossing a neighbour.
   const origin=lo.map((v,i)=>v-step[i]/2),[w,h,d]=n.map(v=>v+2),stride=[1,w,w*h],values=new Float32Array(w*h*d)
@@ -398,7 +461,10 @@ function triangulate(values,w,h,d,origin,step,stride){
     }
   }
   if(!faces.length)fail('Solid is empty at this grid size. Check the cut and wall thickness.')
-  const bounds=box(low,high),positions=new Float32Array(points.length),normals=new Float32Array(points.length)
+  return checkedMesh(box(low,high),points,faces,edges)
+}
+function checkedMesh(bounds,points,faces,edges=new Map()){
+  const positions=new Float32Array(points.length),normals=new Float32Array(points.length)
   for(let i=0;i<points.length;i++)positions[i]=(points[i]-bounds.center[i%3])/bounds.size[i%3]
   // Every shared edge must have exactly one forward and one reverse use.
   edges.clear()

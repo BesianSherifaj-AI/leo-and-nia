@@ -70,6 +70,31 @@ class ResidentTest(unittest.TestCase):
         json.dumps(r, allow_nan=False)
         return r
 
+    def test_sheet_uses_checked_workshop_path_and_stable_prefix(self):
+        sheet = "new solid Lens; ball body .1 .2 .1; test; save"
+        screen = dict(rev=4, summary="Desk")
+        heads = []
+        for person in ("Leo", "Nia"):
+            r = self.turn("code", dict(sheet=sheet), name=person, workshop=screen, persona="Maker " + person)
+            self.assertEqual(r["workshop"], dict(rev=4, ops=[dict(op="sheet", text=sheet)]))
+            messages, schema, _ = self.calls[-1]
+            self.assertIn(["sheet"], [option["required"] for option in schema["anyOf"]])
+            heads.append(messages[0]["content"].split("You are " + person + ".")[0])
+            self.assertIn("Machine editor", heads[-1])
+        self.assertEqual(*heads)
+        r = self.turn("code", dict(sheet=sheet, mind="think inspect it"), workshop=screen)
+        self.assertEqual(r["think"], "inspect it")
+        self.assertEqual(r["workshop"]["ops"][0]["text"], sheet)
+        profile = [[0, 0], [.04, .05], [0, .1]]
+        r = self.turn("code", dict(saveTurn="Bead", profile=profile), workshop=screen)
+        self.assertEqual(r["workshop"]["ops"][1]["points"], profile)
+        self.assertEqual(r["workshop"]["ops"][-1]["name"], "Bead")
+        with self.assertRaises(ValueError):
+            self.turn("code", dict(sheet=sheet, do="run"), workshop=screen)
+        self.assertIn("could not be used", str(self.calls[-1][0]))
+        with self.assertRaises(ValueError):
+            self.turn("code", dict(sheet=sheet))
+
     def test_only_reachable_controls_can_be_selected(self):
         target = dict(thing="t2", part="joy", kind="joystick")
         step = dict(do="control", thing="t2", part="joy", value=dict(x=-0.2, y=1))

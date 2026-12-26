@@ -170,7 +170,7 @@ def _normal(kind, c, raw, said):
     return raw
 
 
-def turn(kind, c, voice, ask, said):
+def turn(kind, c, voice, ask, said, identity=""):
     """One inference, no fallback action or speculative second pass."""
     v2 = c.get("agency") == 2
     order = ordered(kind, c)
@@ -183,8 +183,24 @@ def turn(kind, c, voice, ask, said):
         c.pop("workshop", None)
     if workshop is not None:
         fields["ops"] = make.fields(workshop)["properties"]["ops"]
+        if hasattr(make, "SHEET"):
+            fields["sheet"] = words(6000)
+            if workshop.get("kind") != "assembly":
+                fields["saveTurn"] = words(40)
+                fields["profile"] = hands.some(hands.some({"type": "number"}, 2, 2), 3, 12)
+            rules = make.SHEET
+            task = ('Use the fewest parts or points needed. For revolved shapes prefer saveTurn. '
+                    'For machines use sheet ending in test; save; build. Inspect via ops. Python commands: '
+                    + ", ".join(fields["do"]["enum"][:-1]) + '. Leave exits this session.\n')
+            if c.get("files"):
+                task += "Computer files: " + c["files"][:400] + "\n"
+            if c.get("program"):
+                task += "Current Python: " + act.excerpt(c["program"], 700) + "\n"
         rules += "\n" + make.RULES
-        task += "\nFor workshop operations use ops alone, without do or program.\n"
+        if any("=chip" in line for line in workshop.get("summary", "").splitlines()):
+            task += ('Machine chip at 10 Hz. Sheet: program FILE def tick():|STATEMENT|STATEMENT ; '
+                     'transfer FILE DEVICE.CABLE DEVICE.CHIP . Use | for indented lines. '
+                     'read("in"/"in2") and write("out"/"out2",value). Cable .a or .b must be wired to chip.usb and within 2 m of computer.\n')
         task += make.words_for(workshop).removeprefix(make.RULES) if hasattr(make, "words_for") else str(workshop.get("summary") or "")
     spoken = "reply" if kind == "hear" else "say"
     if not c.get("muted") and (v2 or not c.get("quiet")):
@@ -194,6 +210,11 @@ def turn(kind, c, voice, ask, said):
         ids = [t["id"] for t in (c.get("attention") or {}).get("targets") or [] if len(t["id"]) <= 96]
         fields = {"focus": one([""] + ids), "mind": words(206), **fields}
     schema = {**obj(**fields), "required": ["steps"] if kind == "act" else ["answer"] if kind == "asked" else []}
+    if kind == "act":
+        # The dispatcher needs both the steps and what to do once they finish.
+        schema["anyOf"] = [{**obj(**fields), "required": ["steps", "then"]}]
+    if kind == "choose":
+        schema.update(act.choice_schema(c, fields))
     if kind == "hear":
         # First what kind of answer it is. Only an answer that acts has steps, everything else is optional.
         work = [k for k in fields["kind"]["enum"] if k in ("yes", "order")]
@@ -203,16 +224,49 @@ def turn(kind, c, voice, ask, said):
             {**obj(**{**rest, "kind": one([k for k in fields["kind"]["enum"] if k not in work])}), "required": ["kind"]}])
     if kind == "code":
         # At the computer an answer works in the workshop, works with a program or uses mind. Leaving is a choice too.
-        desk = {k: v for k, v in fields.items() if k != "ops"}
+        desk = {k: v for k, v in fields.items() if k not in ("ops", "sheet", "saveTurn", "profile")}
         plain = {k: v for k, v in desk.items() if k in ("focus", "mind", "say")}
-        ways = [("ops", {**plain, "ops": fields["ops"]})] if "ops" in fields else []
-        ways += [("do", desk)] + ([("mind", plain)] if "mind" in plain else [])
+        ways = [(k, {k: fields[k], **plain}) for k in ("sheet", "ops") if k in fields]
+        if "mind" in plain:
+            ways.append(("mind", plain))
         schema["anyOf"] = [{**obj(**f), "required": [k]} for k, f in ways]
+        if "saveTurn" in fields:
+            branch = {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}
+            schema["anyOf"].append({**obj(**branch), "required": ["saveTurn", "profile"]})
+        actions = desk["do"]["enum"]
+        for needs_program in (True, False):
+            allowed = [op for op in actions if (op not in ("leave", "open a file") and not c.get("program")) == needs_program]
+            if allowed:
+                branch = {**desk, "do": one(allowed)}
+                schema["anyOf"].append({**obj(**branch), "required": ["do", "program"] if needs_program else ["do"]})
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
     channel = "Private channel. Any reply goes only to your host." if c.get("private") else "Public channel."
     source = c.get("source")
     origin = " Source: " + source + "." if source in ("host", "viewer", "peer", "world", "self") else ""
-    system = voice + ("\n" + rules if rules else "") + "\n" + heading + origin + " " + channel
+    system = "\n".join(filter(None, (voice, rules, identity, heading + origin + " " + channel)))
+    if workshop is not None:
+        if workshop.get("kind") == "assembly":
+            task += '\nThis is a draft. Use {"sheet":"save; build"} to fabricate it, or edit further.'
+        if workshop.get("kind") == "solid":
+            ref = workshop.get("saved")
+            if ref:
+                task += ('\nSolid already saved as ' + ref + '. Reuse it in a building via {"do":"build it","program":"..."} '
+                         'using shape("' + ref + '",x,y,z,w,h,d) once per copy. Each dimension is 0.1 to 48 blocks. '
+                         'One metre = 2 blocks. Build structures with fill(material,x1,y1,z1,x2,y2,z2,hollow=True) '
+                         'using integer coordinates. Walls need hollow interiors. A person is 4 blocks tall. '
+                         'Place objects inside on the floor, clear of walls. Only library IDs and primitives like box work in shape().')
+            else:
+                task += '\nUse sheet "save" for a library ID.'
+        if c.get("task"):
+            task += "\nCurrent task: " + c["task"]
+            if c.get("subject") == c["task"]:
+                c.pop("subject")
+        # The current screen and feedback already include the most recent result.
+        c.pop("done", None)
+        if c.get("feedback"):
+            result = c.pop("feedback")
+            if result not in task:
+                task += "\nLatest result: " + act.excerpt(result, 700)
     text = _evidence(c) + "\n\n" + task
     if spoken in fields:
         text += "\nOptional words or bracket cues go in " + spoken + "."
@@ -238,12 +292,23 @@ def _read(kind, c, raw, schema, spoken, workshop, said):
     supplied = spoken in raw
     line = _spoken(raw.pop(spoken, ""), said)
     mode, text, seconds, edits = _control(raw)
+    plan = ""
+    if mode == "think" and workshop is not None and raw.keys() & {"ops", "sheet", "saveTurn"}:
+        plan, mode = text, ""
     if mode == "think" and raw:
         # They thought and chose in one go. Both count.
         own = next((k for k in ("thought", "think") if k in schema["properties"] and k not in raw), None)
         if own:
             raw[own] = text
         mode = ""
+    if "saveTurn" in raw or ("profile" in raw and workshop is not None):
+        if workshop is None or raw.keys() != {"saveTurn", "profile"} or not raw["saveTurn"].strip():
+            raise ValueError("Give a solid name in saveTurn and radius-height pairs in profile.")
+        raw = {"ops": make.revolved(raw["saveTurn"], raw["profile"])}
+    if "sheet" in raw:
+        if workshop is None or len(raw) != 1 or not isinstance(raw["sheet"], str) or not raw["sheet"].strip():
+            raise ValueError("Use a nonempty design sheet alone at the computer.")
+        raw = {"ops": [dict(op="sheet", text=raw["sheet"])]}
     if mode and kind == "hear" and raw.keys() == {"kind"}:
         raw.pop("kind")  # Pausing, passing or thinking first is an answer of its own.
     if mode and raw:
@@ -267,6 +332,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said):
     else:
         out = _normal(kind, c, raw, lambda t: _spoken(t, said))
         out[spoken] = line
+    if plan:
+        out["think"] = plan
     if edits:
         out["edits"] = edits
     for row in [out, *out.get("steps", [])]:

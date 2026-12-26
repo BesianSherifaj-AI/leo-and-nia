@@ -43,4 +43,4 @@ def think(kind, c):
     if kind in act.INTERNAL:
         return act.memory(kind, c, mind.identity(c, interactive=False), _ask)
     limit = 420 if kind == "reply" else 320
-    return resident.turn(kind, c, mind.identity(c), _ask, lambda t: _said(c, t, limit))
+    return resident.turn(kind, c, mind.identity(c, personal=False), _ask, lambda t: _said(c, t, limit), mind.who(c))

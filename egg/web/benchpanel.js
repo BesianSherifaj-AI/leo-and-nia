@@ -100,7 +100,7 @@ export function editor(c,room){
   const inspect=select('Built machine'),devices=row(inspect,action('Inspect',()=>send({op:'inspect',thing:inspect.value})))
   const file=input('File name','','Computer file'),via=input('Transfer from','','Device.part or pc'),target=input('Transfer to','','Device.part or eject')
   const program=h('textarea.code',{rows:6,maxLength:6000,'aria-label':'Chip source',placeholder:'Program text'})
-  const extra=h('textarea.code',{rows:4,'aria-label':'Workshop operations',placeholder:'One operation or an array of up to six'})
+  const extra=h('textarea.code',{rows:4,'aria-label':'Workshop operations',placeholder:'Sheet commands separated by semicolons, or up to six JSON operations'})
   const help=select('Reference',['limits','pins','parts','code','design','links','library','devices','files','imports'])
   const repair=action('Replace selected part',()=>send({op:'replace',thing:current.thing,part:selected()}))
   let current,ids=[],last,deviceKey,lastFrame=-Infinity
@@ -165,5 +165,9 @@ export function editor(c,room){
       action('Write file',()=>send({op:'program',file:file.value,text:program.value})),via,target,
       action('Transfer',()=>send({op:'transfer',file:file.value,via:via.value,target:target.value}))),
     fold('Reference and advanced edits',row(help,action('Read',()=>send({op:'list',what:help.value}))),extra,
-      action('Apply operations',()=>{const ops=JSON.parse(extra.value);send(...(Array.isArray(ops)?ops:[ops]))}))))
+      action('Apply operations',()=>{
+        const text=extra.value.trim()
+        if(!/^[{[]/.test(text))return send({op:'sheet',text})
+        const ops=JSON.parse(text);send(...(Array.isArray(ops)?ops:[ops]))
+      }))))
 }

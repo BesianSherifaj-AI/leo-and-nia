@@ -85,7 +85,7 @@ export function partSpec(p){
 }
 
 // Local XYZ Euler angles, matching Three's default order.
-function rotate(v,rot){
+export function rotate(v,rot){
   const p=[...v]
   for(const i of [2,1,0]){
     const a=rot[i]*Math.PI/180,c=Math.cos(a),s=Math.sin(a),j=(i+1)%3,k=(i+2)%3

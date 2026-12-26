@@ -42,7 +42,7 @@ function working(p,side){
   if(!a)return false
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
   if(['raise','wave','salute'].includes(a.op))return (a.target==='left'?'left':'right')===side
-  if(a.op==='point')return a.side===side
+  if(a.op==='point'||a.op==='control')return a.side===side
   if(a.op==='greet')return !!a.met&&(right||a.kind==='hug')
   return twoHands.has(a.op)||right&&oneHand.has(a.op)
 }

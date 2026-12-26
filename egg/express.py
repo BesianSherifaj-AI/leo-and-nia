@@ -6,15 +6,15 @@ What stands in square brackets is what the body does, from the next word on. Not
 words themselves: without brackets the face stays calm. The result is a checked list of cues for express.js."""
 import re
 
-RULES = """Your face, eyes, hands and voice belong to you. By themselves you only breathe and blink, and your lips follow your voice. Everything else you do yourself, or not at all. You may also hide what you feel.
-Write it in square brackets inside your words, right before the word where it begins. Example: "[left brow up] Really? [look at Mia, lips pressed 2s] I do not think so." Brackets without any words are a silent answer: "[shake head]". One to three brackets are plenty, and none is fine.
+RULES = """Choose your own expression or none. Only breathing, blinking and lip sync happen by themselves. Optional cues in square brackets precede the word they start on. Brackets alone are silent. Example: "[left brow up] Really? [look at Mia, lips pressed 2s] I wonder."
 Face: brows up, inner brows up, brows down, eyes wide, squint, eyes closed, wink, smile, grin, mouth corners down, lips pressed, pout, jaw open, nose wrinkled, cheeks puffed, tongue out, bite lip, laugh, yawn, or any other muscle in plain words.
 Head, eyes and upper body: nod, shake head, turn left, tilt right, chin up, chin down, look at a name, look up, look down, look away, lean forward, lean back.
-Hands: right hand, left hand or both hands, then where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), the palm (up, down, in, out) and the fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name. Example: "both hands out palm up".
+Hands: right hand, left hand or both hands, where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), the palm (up, down, in, out) and the fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
 Voice: quieter, louder, slower, faster, higher, lower, pause. Breath: deep breath, hold breath.
 Add slightly, strongly or a number from 0 to 1 for how much, left or right for one side, 2s for how long, keep to hold it until you change it. relax lets go of everything."""
 
-SPOKEN = re.compile(r"\[([^\[\]]{1,200})\]")
+# A clipped answer can end in a cue. Its words still belong to the body.
+SPOKEN = re.compile(r"\[([^\[\]]*)(?:\]|(?=\[)|\Z)")
 # Every movement is made of muscles. The names on the right are those of express.js.
 FACE = {
     "inner brows up": {"inner brows up": 1}, "brows up": {"brows up": 1}, "brows down": {"brows down": 1}, "brow up": {"brows up": 1}, "brow down": {"brows down": 1},
@@ -81,8 +81,9 @@ def read(text):
         # Brackets in a row happen one after the other, like they are read.
         wait = 0 if before != count else wait
         end = .4 if count and count >= total else 0
-        _cue(m.group(1), "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
-        own = re.search(r"(\d+(?:\.\d+)?) ?s(?:ec|econds?)?\b", m.group(1))
+        inner = m.group(1)[:200]
+        _cue(inner, "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
+        own = re.search(r"(\d+(?:\.\d+)?) ?s(?:ec|econds?)?\b", inner)
         wait, before = wait + (min(6, float(own.group(1))) if own else 1.1), count
     line = Line(re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+", " ", spoken + text[last:])).strip())
     line.express, line.tone, line.unknown = cues[:8], tone[:6], unknown[:4]

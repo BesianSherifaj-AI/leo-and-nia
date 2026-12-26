@@ -9,6 +9,7 @@ import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setContro
 import {sample,advance,dispose} from './mechanics.js'
 import {workImage} from './own.js'
 import {h,group} from './ui.js'
+import {sheet,lines} from './sheet.js'
 
 const fresh=()=>({v:1,rev:0,next:1,shelf:{},drafts:{},devices:{}})
 const get=s=>s.work??=fresh()
@@ -86,6 +87,14 @@ export function reset(s,kind){
   if(s.screen?.work)s.screen=null
   init(s)
 }
+// Match the part transform used by workview, including devices without moving bodies.
+export function controlPoint(s,t,part){
+  const pose=s.work?.devices?.[t.id]?.pose?.[part]
+  if(pose)return pose
+  const at=s.items?.[t.id]||t,[x,y,z]=t.parts.find(p=>p.id===part).at
+  const c=Math.cos(t.yaw||0),sn=Math.sin(t.yaw||0)
+  return {x:at.x+x*c-z*sn,y:at.y+y,z:at.z+x*sn+z*c}
+}
 function reachable(s,n,id,part){
   const t=built(s,id)
   if(!t||s.items?.[id]?.hidden)fail(id+' is not a reachable built device.')
@@ -95,7 +104,7 @@ function reachable(s,n,id,part){
   const p=s.people?.[n]
   if(!p||p.away)fail('You are away from '+id+'.')
   if(p.held===id||p.heldLeft===id)return
-  const position=s.work?.devices?.[id]?.pose?.[part]||s.items?.[id]||t
+  const position=controlPoint(s,t,part)
   const distance=Math.min(...[p.hand,p.left].filter(Boolean).map(h=>Math.hypot(h.x-position.x,h.y-position.y,h.z-position.z)))
   if(!(distance<=.16))fail('Hand '+(Number.isFinite(distance)?distance.toFixed(2)+' m away from ':'not at ')+id+'.'+part+'. Touch within 0.16 m or hold the device.',{part})
 }
@@ -390,10 +399,24 @@ function perform(s,who,q){
   return transfer(s,who,q.file??'',q.via,q.target)
 }
 
+// Rejected text can be amended explicitly. Never execute it automatically,
+// persist it in a save or share it with another maker.
+const rejected=new WeakMap()
+function previous(w,n){
+  const record=rejected.get(w)?.get(n)
+  return record?.rev===(w.drafts[n]?.rev||0)?record.rows:null
+}
 // A failed edit cannot leave half a cable, a saved revision or a file behind.
 export function apply(s,who,reply){
-  const w=get(s),rev=version(s,who),ops=reply?.ops
-  const reject=(text,faults=[])=>({ok:false,text,rev,faults})
+  const w=get(s),rev=version(s,who)
+  let ops=reply?.ops,rows
+  const reject=(text,faults=[])=>{
+    if(rows){
+      if(!rejected.has(w))rejected.set(w,new Map())
+      rejected.get(w).set(who,{rows,rev})
+    }
+    return {ok:false,text,rev,faults}
+  }
   if(!Array.isArray(ops)||ops.length>6)return reject('Expected 0 to 6 operations, got '+(ops?.length??'none')+'.')
   if(!ops.length||ops.length===1&&noActions.includes(ops[0]?.op)){
     const action=ops[0]?.op||'nothing'
@@ -403,6 +426,12 @@ export function apply(s,who,reply){
   const physical=ops.length===1&&['control','replace','transfer'].includes(ops[0]?.op)
   if(!physical&&!atDesk(s,who))return reject('The workbench is at the computer.')
   if(typeof who!=='string'||who in Object.prototype||!has(s.people||{},who)&&who!=='You')return reject('Unknown maker.')
+  if(ops.length===1&&ops[0]?.op==='sheet'){
+    try{
+      rows=lines(ops[0].text,previous(w,who))
+      ops=sheet(rows,draftOf(s,who))
+    }catch(e){return reject(e.message)}
+  }
   const temp={...s,work:{...w},files:{...s.files}}
   let d=clone(draftOf(s,who)||empty()),op,i=0,faults=[],job,effect,files=false,changed=false
   const log=[]
@@ -431,6 +460,8 @@ export function apply(s,who,reply){
       else if(op==='look'||op==='orbit'){focus(d,q);log.push('View '+d.mode+(d.focus?' · '+d.focus:'')+'.')}
       else if(op==='test'){
         faults=check(temp,d,true)
+        if(rows&&faults.length&&ops.slice(i).some(q=>q.op==='build'))
+          fail('Test stopped build: '+faults.slice(0,5).map(f=>f.text).join('. '),faults[0])
         log.push(d.thing?'Read '+d.thing+'.':d.kind==='solid'?'Bounds '+dims(d.dim)+' m.':'Checked '+d.data.links.length+' links without power.')
       }else if(op==='program'){
         const file=label(q.file,30)
@@ -473,7 +504,13 @@ export function apply(s,who,reply){
       log.push(r.text)
     }
   }catch(e){
-    const text='Operation '+i+' '+op+': '+e.message
+    // Expanded mounts and power pairs may produce many operations on one line.
+    // Point back to the maker's source, never to an internal operation number.
+    const at=rows&&e.part&&e.code==='size'&&ops.slice(0,i).findLast(q=>q.id===e.part&&['add','move','rotate','resize'].includes(q.op))
+    const line=at?.line||ops[i-1]?.line
+    const where=rows&&line?'Line '+line+' ('+rows[line-1].slice(0,70)+')':'Operation '+i+' '+op
+    const hint=rows&&e.code==='size'&&e.message.includes('span')?' Change dimensions or the assembly size in new.':''
+    const text=where+': '+e.message+hint
     const faults=[{part:e.part||'',port:e.port||'',code:e.code||'edit',text}]
     if(!physical&&e.part&&draftOf(s,who))report(s,who,{...draftOf(s,who),mode:'pins',focus:e.part+(e.port?'.'+e.port:'')},faults,text)
     return reject(text,faults)
@@ -482,7 +519,9 @@ export function apply(s,who,reply){
   if(files)s.files=temp.files
   if(changed&&!log.length)log.push(describe(d))
   if(faults.length&&!d.thing)log.push(faults.slice(0,3).map(f=>f.text).join(' · ')+(faults.length>3?' (of '+faults.length+')':''))
+  if(faults.some(f=>f.code==='open'))log.push('Use sheet "power BATTERY_ID LOAD_ID ..." for both supply and return on unpowered electronics.')
   const text=log.join('\n')
+  rejected.get(w)?.delete(who)
   d.rev=rev+1;w.drafts[who]=d
   if(physical)w.rev++
   else report(s,who,d,faults,text,op==='list'||!d.kind?'list':op==='profile'?'profile':null)
@@ -498,6 +537,10 @@ function describe(d){
 export function context(s,who,vision=false){
   if(!atDesk(s,who))return {rev:version(s,who),choices:noActions,summary:'The workbench is at the computer.'}
   const d=draftOf(s,who)||empty(),summary=[describe(d)],choices=common.filter(op=>op!=='back'||d.thing)
+  const pending=previous(s.work,who)
+  if(pending)summary.push('Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.map((q,i)=>(i+1)+' '+q).join('\n'))
+  const devices=(s.things||[]).filter(done).slice(-6)
+  if(devices.length)summary.push('Built: '+devices.map(t=>t.id+' '+t.name+' '+t.parts.map(p=>p.id+'='+p.kind).join(' ')).join('; '))
   if(d.thing)summary.push('Inspecting '+d.thing+'. Use back to return to the prior draft.')
   if(d.kind!=='solid')choices.push(...assemblyOps)
   if(d.kind!=='assembly')choices.push('profile',...shapeOps)
@@ -517,7 +560,7 @@ export function context(s,who,vision=false){
       for(const f of current.faults.slice(0,6))summary.push(f.text)
     }
   }
-  const c={kind:d.kind,inspecting:!!d.thing,rev:d.rev||0,choices,summary:summary.join('\n')}
+  const c={kind:d.kind,saved:d.dirty?null:d.base,inspecting:!!d.thing,rev:d.rev||0,choices,summary:summary.join('\n')}
   if(current&&vision&&s.minds?.[who]?.vision!==false){
     try{const image=workImage(current);if(image)c.image=image}
     catch(e){c.summary+='\nPicture unavailable. '+e.message}

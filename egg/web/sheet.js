@@ -1,0 +1,230 @@
+// A compact notation for the same editable parts and links. No implicit parts,
+// programs or networks. Every mount, supply and connection is named by the maker.
+import {parts as catalogue,partSpec,rotate} from './circuits.js'
+
+const num=v=>{
+  if(v==null||!Number.isFinite(Number(v)))throw Error('Expected a number, got '+(v??'nothing'))
+  return Number(v)
+}
+const faces={left:[0,-1],right:[0,1],bottom:[1,-1],top:[1,1],front:[2,-1],back:[2,1]}
+function faceOffset(base,part,face,u=0,v=0){
+  if(!Object.hasOwn(faces,face))throw Error('Face must be '+Object.keys(faces).join(', '))
+  const [axis,sign]=faces[face],a=partSpec(base).size,b=partSpec(part).size
+  const pos=[num(u),num(v)]
+  pos.splice(axis,0,sign*(a[axis]+b[axis])/2)
+  return rotate(pos,base.rot).map((x,i)=>x+base.at[i])
+}
+function fit(a,pinA,b,pinB){
+  const endpoint=(p,name)=>{
+    const {ports}=partSpec(p),port=ports[name]
+    if(port?.type!=='shaft')throw Error(p.id+'.'+name+' needs a shaft pin. Available: '+Object.keys(ports).join(' '))
+    return rotate(port.at,p.rot)
+  }
+  const x=endpoint(a,pinA),y=endpoint(b,pinB)
+  return x.map((v,i)=>a.at[i]+v-y[i])
+}
+
+export function lines(text,previous){
+  if(typeof text!=='string'||text.length>6000)throw Error('Sheet limit is 6000 characters.')
+  let rows=text.split(/[;\n]/).map(t=>t.trim()).filter(Boolean)
+  if(previous&&/^\d+\s+/.test(rows[0]))rows.unshift('revise')
+  if(rows[0]==='revise'){
+    if(!previous?.length)throw Error('No rejected sheet at this revision.')
+    const next=previous.slice()
+    for(const edit of rows.slice(1)){
+      const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
+      if(!m){next.push(edit);continue}
+      const index=m[1]==='+'?next.length:Number(m[1])-1
+      if(index<0||index>next.length)throw Error('Unknown line '+m[1])
+      next[index]=/^(delete|remove|-)$/i.test(m[2])?'':m[2]
+    }
+    rows=next.filter(Boolean)
+  }
+  if(rows.join(';').length>6000)throw Error('Sheet limit is 6000 characters.')
+  if(!rows.length||rows.length>80)throw Error('Use 1 to 80 commands.')
+  return rows
+}
+export function sheet(rows,initial){
+  const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
+  function find(id){
+    if(!parts.has(id))throw Error('No part '+id+'. Available: '+[...parts.keys()].join(' '))
+    return parts.get(id)
+  }
+  let links=(initial?.data.links||[]).slice()
+  function pin(name){
+    const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
+    if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', '))
+    return ports[key]
+  }
+  function connect(a,b){
+    // Repeating a physical connection in a sheet does not create a second wire.
+    if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
+    const x=pin(a),y=pin(b)
+    if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir))
+      throw Error(a+' ('+x.type+' '+x.dir+') cannot connect to '+b+' ('+y.type+' '+y.dir+'). Signals need one output and one input.')
+    for(const [name,port] of [[a,x],[b,y]]){
+      const mount=port.type==='mount'&&find(name.split('.')[0]).kind!=='frame'
+      if(mount||port.type==='shaft'||port.type==='signal'&&port.dir==='in'||port.type==='usb'){
+        const old=links.find(l=>l.a===name||l.b===name)
+        if(old)throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.')
+      }
+    }
+    if(a===b)throw Error('Cannot connect '+a+' to itself. Remove the repeated ID.')
+    links.push({a,b});ops.push({op:'connect',a,b})
+  }
+  for(const [i,line] of rows.entries()){
+    const start=ops.length
+    const tokens=line.replace(/[\[\]]/g,' ').trim().split(/[,\s]+/),op=tokens.shift().toLowerCase()
+    const word=()=>{if(!tokens.length)throw Error('Missing argument');return tokens.shift()}
+    const vector=()=>[num(word()),num(word()),num(word())]
+    try{
+      if(op.startsWith('saveturn(')||op.startsWith('{')){
+        const json=op.startsWith('{')
+        const value=json?JSON.parse(line):JSON.parse('['+line.slice(line.indexOf('(')+1,-1)+']')
+        const [name,profile]=json?[value.saveTurn,value.profile]:value
+        if(Object.keys(value).length!==2||!json&&!line.endsWith(')')||typeof name!=='string'||!Array.isArray(profile))
+          throw Error('Use saveTurn("NAME",[[radius,height],...])')
+        parts.clear();links=[];tokens.length=0
+        ops.push({op:'new',kind:'solid',name},{op:'turn',id:'outline',angle:360,profile},{op:'test'},{op:'save'})
+      }else if(op==='program'){
+        const file=word(),source=line.split(/\s+/).slice(2).join(' ')
+        if(!source)throw Error('Name a file and supply its source. Use | between source lines.')
+        ops.push({op,file,text:source.replace(/\s*\|\s*/g,'\n    ')})
+        tokens.length=0
+      }else if(op==='transfer'){
+        ops.push({op,file:word(),via:word(),target:word()})
+      }else if(op==='new'){
+        if(ops.findLastIndex(q=>q.op==='new')>ops.findLastIndex(q=>q.op==='save'))
+          throw Error('New would discard your earlier design. Save each one first. Only the last can be built in this sheet.')
+        if(tokens.length<2)throw Error('Use new solid NAME or new assembly NAME SIZE.')
+        if(!['assembly','solid'].includes(tokens[0]))throw Error('Use new assembly NAME SIZE or new solid NAME.')
+        const kind=word(),sizes={hand:.34,table:.62,big:1.5,ride:2.4}
+        let size='table'
+        if(kind==='assembly'&&tokens.length>1){
+          if(tokens.at(-1)==='m'&&Number.isFinite(Number(tokens.at(-2))))tokens.pop()
+          const values=[]
+          while(tokens.length>1&&values.length<3&&Number.isFinite(Number(tokens.at(-1))))values.push(num(tokens.pop()))
+          if(values.length){
+            if(values.some(x=>x<=0))throw Error('Spans must be positive.')
+            size=Object.keys(sizes).find(k=>sizes[k]>=Math.max(...values))
+            if(!size)throw Error('Span exceeds the largest machine size of 2.4 m.')
+          }
+          if(tokens.length>1&&Object.hasOwn(sizes,tokens.at(-1))){
+            const named=tokens.pop()
+            if(values.length&&Math.max(...values)>sizes[named])throw Error('Span exceeds '+named+' size.')
+            size=named
+          }
+        }
+        const name=tokens.splice(0).join(' ').replace(/^["']|["']$/g,'')
+        parts.clear();links=[];ops.push({op,kind,name,size})
+      }else if(op==='turn'){
+        const id=word(),profile=[]
+        if(tokens.length%2||tokens.length<6)throw Error('turn '+id+' needs at least 3 radius-height pairs. Got '+tokens.length+' numbers.')
+        while(tokens.length)profile.push([num(word()),num(word())])
+        ops.push({op,id,profile,angle:360})
+      }else if(op==='box'||op==='ball'){
+        const id=word(),size=vector(),at=tokens.length?vector():[0,0,0]
+        ops.push({op,id,size,at})
+      }else if(op==='join'||op==='cut'){
+        if(tokens.length!==3||tokens.slice(1).includes(tokens[0]))throw Error(op+' NEW_ID FIRST_ID SECOND_ID needs 3 IDs, result first. Give it a fresh ID.')
+        ops.push({op,id:word(),a:word(),b:word()})
+      }else if(op==='frame'){
+        const id=word(),size=vector(),at=tokens.length?vector():[0,0,0]
+        if(parts.has(id))throw Error('Part '+id+' already exists. Use a unique ID.')
+        const part={op:'add',id,kind:'frame',size,at,rot:[0,0,0]}
+        partSpec(part);parts.set(id,part);ops.push(part)
+      }else if(op==='add'){
+        let id=word(),type=word()
+        const kindFirst=Object.hasOwn(catalogue,id)&&!Object.hasOwn(catalogue,type.split('.')[0])
+        if(kindFirst)[id,type]=[type,id]
+        const [kind,pin,...extra]=type.split('.')
+        if(!Object.hasOwn(catalogue,kind))throw Error('Unknown kind '+kind+'. Use add ID KIND. Kinds: '+Object.keys(catalogue).join(' '))
+        if(parts.has(id))throw Error('Part '+id+' already exists. Use a unique ID.')
+        if(tokens[0]==='shaft'&&catalogue[kind].ports.shaft)word()
+        if(pin&&(!Object.hasOwn(partSpec({id,kind}).ports,pin)||extra.length))throw Error('Unknown port '+type)
+        const p={op,id,kind,at:[0,0,0],rot:[0,0,0],size:'medium'}
+        // In the alternate KIND ID W H D X Y Z form dimensions come first, like box/ball.
+        if(tokens[0]==='size'){
+          word();p.size=Number.isFinite(Number(tokens[0]))?vector():word()
+        }else if(tokens.length>=6&&tokens.slice(0,6).every(n=>Number.isFinite(Number(n)))){
+          const lengths=v=>v.every(n=>Number(n)>=.001&&Number(n)<=2.4)
+          if(lengths(tokens.slice(0,3))&&(kindFirst||!lengths(tokens.slice(3,6))))p.size=vector()
+        }
+        let base,face,u,v
+        if(tokens[0]==='on'){
+          word();base=find(word());face=word()
+          if(Number.isFinite(Number(tokens[0]))){u=num(word());v=num(word())}
+        }else if(Number.isFinite(Number(tokens[0])))p.at=vector()
+        if(kind==='axle'&&Number.isFinite(Number(tokens[0]))&&!Number.isFinite(Number(tokens[1]))){
+          p.size=partSpec(p).size;p.size[0]=num(word())
+        }else if(Number.isFinite(Number(tokens[0])))p.size=vector()
+        while(tokens.length){
+          const key=word()
+          if(key==='size')p.size=Number.isFinite(Number(tokens[0]))?vector():word()
+          else if(key==='shaft'&&catalogue[kind].ports.shaft)continue
+          else if(key==='rot')p.rot=vector()
+          else if(key==='yaw')p.rot[1]=num(word())
+          else if(['kg','grip','channel'].includes(key))(p.params??={})[key]=num(word())
+          else if(key==='ref')p.ref=word()
+          else if(['small','medium','large'].includes(key))p.size=key
+          else throw Error('Unknown add option '+key)
+        }
+        partSpec(p)
+        if(base)p.at=faceOffset(base,p,face,u,v)
+        parts.set(id,p);ops.push(p)
+        if(base)connect(base.id+'.mount',id+'.mount')
+      }else if(op==='wire'||op==='connect'||op==='disconnect'){
+        const a=word()
+        if(op==='disconnect'&&!tokens.length&&!a.includes('.')){
+          find(a)
+          const hasId=l=>l.a.startsWith(a+'.')||l.b.startsWith(a+'.')
+          for(const l of links.filter(hasId))ops.push({op,a:l.a,b:l.b})
+          links=links.filter(l=>!hasId(l))
+        }else if(!tokens.length)throw Error('Name both ends of a wire.')
+        while(tokens.length){
+          const b=word()
+          if(op==='disconnect'){
+            links=links.filter(l=>!(l.a===a&&l.b===b||l.a===b&&l.b===a))
+            ops.push({op,a,b})
+          }else connect(a,b)
+        }
+      }else if(op==='power'||op==='mount'){
+        const a=word()
+        if(!tokens.length)throw Error('Name the parts to connect.')
+        if([a,...tokens].some(t=>t.includes('.')))throw Error(op+' takes bare IDs only, no pins. Couple shafts with fit ID.PIN ID.PIN.')
+        if(op==='power'&&find(a).kind!=='battery')throw Error(a+' is a '+find(a).kind+'. First ID must be a battery.')
+        while(tokens.length){
+          const b=word()
+          for(const pin of op==='power'?['plus','minus']:['mount'])connect(a+'.'+pin,b+'.'+pin)
+        }
+      }else if(op==='fit'){
+        const shaft=name=>!name.includes('.')&&partSpec(find(name)).ports.shaft?name+'.shaft':name
+        const a=shaft(word()),b=shaft(word()),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
+        const at=fit(find(first),pinA,part,pinB)
+        // Keep the original add unchanged so transforms occur in command order.
+        parts.set(second,{...part,at})
+        ops.push({op:'move',id:second,at});connect(a,b)
+      }else if(op==='remove'){
+        const id=word(),attached=links.filter(l=>l.a.startsWith(id+'.')||l.b.startsWith(id+'.'))
+        if(attached.length)throw Error('Use disconnect '+id+' first. Still connected: '+attached.slice(0,5).map(l=>l.a+' to '+l.b).join(', '))
+        parts.delete(id);ops.push({op,id})
+      }
+      else if(['move','rotate','resize'].includes(op)){
+        const id=word(),key={move:'at',rotate:'rot',resize:'size'}[op],values=vector()
+        if(parts.has(id))parts.set(id,{...find(id),[key]:values})
+        ops.push({op,id,[key]:values})
+      }else if(op==='set')ops.push({op,id:word(),key:word(),value:num(word())})
+      else if(op==='size')ops.push({op,size:word()})
+      else if(op==='save')ops.push({op,name:tokens.shift()})
+      else if(op==='test'||op==='build'){
+        if(op==='build'&&tokens[0]==='it')word()
+        ops.push({op})
+      }
+      else throw Error('Unknown command '+op)
+      if(tokens.length)throw Error('Extra words: '+tokens.join(' '))
+      if(ops.length>320)throw Error('Sheet exceeds 320 edits.')
+      for(let j=start;j<ops.length;j++)ops[j].line=i+1
+    }catch(e){throw Error('Line '+(i+1)+' ('+line.slice(0,70)+'): '+e.message)}
+  }
+  return ops
+}

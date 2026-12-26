@@ -8,7 +8,7 @@ import {cutOff} from './power.js'
 import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
 import {formsIn} from './forms.js'
-import {availableControls} from './workshop.js'
+import {availableControls,gear} from './workshop.js'
 import {senses,feelIt} from './senses.js'
 import {seenText,selfText} from './express.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
@@ -220,14 +220,32 @@ export function scene(s,n,attention,helpId){
       if(t.does?.some(d=>d==='drive'||d==='fly'))rides.push(thingName(s,t))
       else places.add(thingName(s,t))
     }
-    const names=things.map(t=>thingName(s,t))
+    const controls=availableControls(s,n)
+    const machines=things.filter(t=>t.v===2&&t.done===t.parts.length).slice(-5).map(t=>{
+      const known=t.id+' '+thingName(s,t)
+      if(!held.includes(t.id)&&!visible(placeOf(s,t)))return known+' (out of sight)'
+      const g=gear(s,t.id),readings=[]
+      for(const p of t.parts){
+        const pin=g.signals?.[p.id]
+        if(p.kind==='lamp')readings.push(p.id+' brightness '+(pin?.lit??0).toFixed(2))
+        if(p.kind==='chip')readings.push(p.id+(s.work?.devices?.[t.id]?.firmware?.[p.id]?' programmed':' needs a program'))
+        if(['button','joystick','lever','slider'].includes(p.kind)){
+          readings.push(p.id+' '+p.kind)
+          if(!s.items?.[t.id]?.hidden&&!carrier(s,t.id)&&!controls.some(c=>c.thing===t.id&&c.part===p.id))
+            controls.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,approach:true})
+        }
+      }
+      return [known,held.includes(t.id)?'held':metres(dist(p,placeOf(s,t))),g.physics==='running'?(g.v||0).toFixed(2)+' m/s':'',
+        ...readings,...(g.faults||[]).slice(0,2).map(f=>f.text)].filter(Boolean).join(', ')
+    })
+    const names=things.filter(t=>t.v!==2).map(t=>thingName(s,t))
     const small=new Set()
     for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&visible(b))
       small.add(kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id))
-    return {controls:availableControls(s,n),attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n),
+    return {controls,attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n),
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
-      people,places:[...places],small:[...small],rides,
+      people,places:[...places],small:[...small],rides,machines,
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...names,...parts.map(o=>o.name)],
       food:held.some(id=>byId(s,id)?.food||['apple','orange'].includes(id)),holding:!!held.length,full:held.length===2,
       riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
@@ -275,7 +293,9 @@ export function compile(s,n,step){
   }
   const job=(about,ops)=>({text:about,ops:[...pre,...ops]})
   switch(step.do){
-    case 'control':return job('control '+step.thing+'.'+step.part,[{op:'control',thing:step.thing,part:step.part,value:step.value}])
+    case 'control':
+      if(!availableControls(s,n).some(c=>c.thing===step.thing&&c.part===step.part))up()
+      return job('control '+step.thing+'.'+step.part,[{op:'control',thing:step.thing,part:step.part,value:step.value}])
     case 'go':{
       // On a vehicle, going somewhere means driving there, except into the Egg.
       const t=p.ride&&byId(s,p.ride),to=t&&t.does?.some(d=>d==='drive'||d==='fly')&&whereIs(s,n,ref(step.to))
@@ -329,8 +349,8 @@ export function compile(s,n,step){
     case 'write':return {write:text(step.text,260)}
     case 'wait':return {wait:clamp(step.seconds||1,.5,60)}
     case 'start':{
-      const kind=begins[step.activity],peer=step.together||step.with
-      return kind?{begin:{kind,idea:text(step.idea,240),with:peer&&peer!=='alone'?named(peer):null,target:text(step.target,96),posture:step.posture||'keep'}}:{text:'start '+step.activity,ops:[],result:'Unknown activity',bad:true}
+      const kind=begins[step.activity],peer=step.together??step.with
+      return kind?{begin:{kind,idea:text(step.idea,240),with:peer==='alone'?null:peer&&named(peer),target:text(step.target,96),posture:step.posture||'keep'}}:{text:'start '+step.activity,ops:[],result:'Unknown activity',bad:true}
     }
   }
   return {text:text(step.do,20),ops:[],result:'I do not know how to do that',bad:true}

@@ -1,7 +1,8 @@
 // An automatic camera operator for the stream. It looks for whoever is worth
 // watching, holds a shot long enough to enjoy it and never touches the simulation.
-import {solids,lots,gallerySlots,plot,pitch,trees} from './places.js'
+import {solids,surfaces,pots,boardSpots,lots,gallerySlots,plot,pitch,trees} from './places.js'
 import {B} from './grid.js'
+import {formAt} from './forms.js'
 import {cellPoint} from './build.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=(a,b)=>a+Math.random()*(b-a)
@@ -29,39 +30,102 @@ export function lensOf(s,view,subject){
   if(view==='Scope')return s.scope?'Scope':'Orbit'
   const q=s.scope;return view==='Live'&&q&&q.by===subject&&s.minds?.[subject]?.doing?.kind==='stargaze'&&s.time-q.at<6?'Scope':view
 }
-// True when the whiteboard or the blocks on the rug stand between the camera and its subject.
+// Clip the whole sight line against a box, including the last few centimetres.
+// Keep some room beside the lens so a nearby panel can't fill half the frame.
+function crosses(a,b,box){
+  let lo=0,hi=1,near=true
+  for(let i=0;i<3;i++){
+    const x=a[i],d=b[i]-x,l=box[i],r=box[i+3]
+    if(x<l-.15||x>r+.15)near=false
+    if(!d){if(x<l||x>r)hi=-1;continue}
+    const u=(l-x)/d,v=(r-x)/d
+    lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v))
+  }
+  return near||lo<=hi
+}
+const box=(x,z,rx,rz,top,bottom=0)=>[x-rx-.035,bottom-.035,z-rz-.035,x+rx+.035,top+.035,z+rz+.035]
+const furniture=[...Object.values(solids),...Object.values(surfaces)].map(t=>box(t.x,t.z,t.rx,t.rz,t.top))
+furniture.push(box(-5.62,.9,.18,.84,1.273),box(-6,-1.15,.15,.48,1.48),...pots.map(([x,z,h])=>box(x,z,.28,.28,h)))
+// boardAt in outside.js builds both frames in the same local coordinates.
+const panels=[box(0,-4.435,2.16,.185,2.82,.48),box(0,-4.195,1.68,.05,2.8,2.75)]
+const garden=boardSpots.find(t=>t.id==='garden')
+function localBoard([x,y,z]){
+  const c=Math.cos(garden.yaw),u=Math.sin(garden.yaw)
+  x-=garden.x;z-=garden.z
+  return [x*c+z*u,y,z*c-x*u-4.1]
+}
+const outdoorPanels=[...panels,box(0,-3.97,2,.24,.72),box(0,-4.2,2.45,.63,3.31,3)]
 export function hidden(s,pos,target){
-  const d=pos.map((v,i)=>target[i]-v),l=Math.hypot(...d)||1,h=plot.size/2+.03,blocks=s.plot?s.plot.cells.slice(0,s.plot.done).map(cellPoint):[]
-  for(let at=0;at<l-.45;at+=.12){
-    const [x,y,z]=pos.map((v,i)=>v+d[i]*at/l)
-    if(z<-4.2&&z>-4.68&&Math.abs(x)<2.22&&y<2.88)return true
-    if(Math.abs(x-plot.x)<plot.half+.1&&Math.abs(z-plot.z)<plot.half+.1&&blocks.some(b=>Math.abs(b.x-x)<h&&Math.abs(b.y-y)<h&&Math.abs(b.z-z)<h))return true
+  if(panels.some(q=>crosses(pos,target,q))||furniture.some(q=>crosses(pos,target,q)))return true
+  if(s.plot&&crosses(pos,target,box(plot.x,plot.z,plot.half,plot.half,plot.size*plot.cells))){
+    const h=plot.size/2
+    for(let i=0;i<s.plot.done;i++){
+      const p=cellPoint(s.plot.cells[i])
+      if(crosses(pos,target,box(p.x,p.z,h,h,p.y+h,p.y-h)))return true
+    }
   }
   return false
 }
 // Trees, blocks and the Egg itself between a camera on the open land and its subject.
 export function barred(s,pos,target){
   const d=pos.map((v,i)=>target[i]-v),l=Math.hypot(...d)||1,cells=s.blocks||s.grid?.cells||{}
-  for(let at=0;at<l-.7;at+=.22){
-    const [x,y,z]=pos.map((v,i)=>v+d[i]*at/l)
-    if(Math.hypot(x,z)<7.4&&y<7.8)return true
-    if(cells[Math.floor(x/B)+','+Math.floor(y/B)+','+Math.floor(z/B)])return true
+  const a=localBoard(pos),b=localBoard(target)
+  if(outdoorPanels.some(q=>crosses(a,b,q)))return true
+  if(s.forms?.length){
+    const n=Math.ceil(l/.08)
+    for(let j=0;j<=n;j++)if(formAt(s,pos[0]+d[0]*j/n,pos[1]+d[1]*j/n,pos[2]+d[2]*j/n,.045))return true
+  }
+  // Finished rug buildings are rotated and scaled up on their lots.
+  const unit=plot.size*plot.far,half=(plot.cells-1)/2
+  for(const w of s.world||[]){
+    const t=lots[w.lot]
+    if(!t||Math.hypot(pos[0]-t.x,pos[2]-t.z)>l+5.5)continue
+    const c=Math.cos(t.yaw+Math.PI),u=Math.sin(t.yaw+Math.PI)
+    const local=([x,y,z])=>[(x-t.x)*c-(z-t.z)*u,y+.02,(x-t.x)*u+(z-t.z)*c]
+    const from=local(pos),to=local(target)
+    for(const [x,y,z] of w.cells)if(crosses(from,to,box((x-half)*unit,(z-half)*unit,unit/2,unit/2,(y+1)*unit,y*unit)))return true
+  }
+  // Visit every crossed half-metre cell. A fixed step skips corners of thin walls.
+  const cell=pos.map(x=>Math.floor(x/B)),step=d.map(Math.sign)
+  const next=cell.map((v,i)=>step[i]?((v+(step[i]>0?1:0))*B-pos[i])/d[i]:Infinity)
+  for(let t=0;t<=1;){
+    if(cells[cell.join(',')])return true
+    const i=next[0]<next[1]?(next[0]<next[2]?0:2):(next[1]<next[2]?1:2)
+    t=next[i];cell[i]+=step[i];next[i]+=B/Math.abs(d[i])
   }
   const felled=s.felled||s.grid?.felled||[],flat=d[0]*d[0]+d[2]*d[2]||1
+  const foot=clamp(-(pos[0]*d[0]+pos[2]*d[2])/flat,0,1)
+  if(Math.hypot(pos[0]+d[0]*foot,pos[2]+d[2]*foot)<7.1&&pos[1]+d[1]*foot<7.8)return true
   return trees.some((t,i)=>{
     if(Math.abs(t.x-pos[0])>l+2||Math.abs(t.z-pos[2])>l+2||felled.includes(i))return false
     const u=clamp(((t.x-pos[0])*d[0]+(t.z-pos[2])*d[2])/flat,0,.93),off=Math.hypot(pos[0]+d[0]*u-t.x,pos[2]+d[2]*u-t.z),y=pos[1]+d[1]*u
     return off<(y>t.h*.42?t.h*.5:.3)
   })
 }
+// Match scene.js's upperPoint rotation, including a bent or seated torso.
+function landmarks(s,name){
+  const p=s.people[name],scale=s.cast?.[name]?.look?.size||p.size||1,crouch=p.crouch||0
+  const yaw=(p.yaw||0)+(p.joints?.torsoYaw||0)*Math.PI/180,bend=(p.joints?.torsoPitch||0)*Math.PI/180
+  const hip=.925-crouch-(p.ground?.18*clamp(crouch/.62,0,1):0)
+  return [[0,.675,.08],[-.196,.462,0],[.196,.462,0]].map(([x,y,z])=>{
+    const back=y*Math.sin(bend)+z*Math.cos(bend)
+    return [p.x+scale*(x*Math.cos(yaw)-back*Math.sin(yaw)),(p.y||0)+scale*(hip+y*Math.cos(bend)-z*Math.sin(bend)),p.z+scale*(x*Math.sin(yaw)+back*Math.cos(yaw))]
+  })
+}
+function clear(s,pos,points,room){
+  const hit=room?hidden:barred
+  return points.every(p=>!hit(s,pos,p))
+}
 // A three-quarter view of one or two people. Indoors it stays inside the room.
-function around(s,people,close){
+function around(s,follow,close){
+  const people=follow.map(n=>s.people[n]),points=follow.flatMap(n=>landmarks(s,n))
   const mid={x:0,z:0};for(const p of people){mid.x+=p.x/people.length;mid.z+=p.z/people.length}
   const spread=people.length>1?Math.hypot(people[0].x-people[1].x,people[0].z-people[1].z):0,room=people.every(within)
-  const face=people.length>1?Math.atan2(people[1].x-people[0].x,people[0].z-people[1].z)+Math.PI/2:people[0].yaw
+  const face=people.length>1?Math.atan2(people[1].x-people[0].x,people[0].z-people[1].z)+Math.PI/2:people[0].yaw||0
   const want=room?clamp((close?2.15:3.1)+spread*.75,2,4.6):clamp((close?2.8:4.6)+spread*.8+(people[0].ride?2:0),2.6,13)
   const base=people.reduce((n,p)=>n+(p.y||0)/people.length,0),low=base+(people.some(p=>p.seated||p.ground)?.8:1.14)
   let best=null
+  const target=[mid.x,low,mid.z]
   for(const turn of [.6,-.6,.95,-.95,.3,-.3,1.5,-1.5,2.4,-2.4])for(const flip of people.length>1?[0,Math.PI]:[0]){
     const a=face+turn+flip;let x=mid.x+Math.sin(a)*want,z=mid.z-Math.cos(a)*want
     const r=Math.hypot(x,z)||1;if(room&&r>RIM){x*=RIM/r;z*=RIM/r}
@@ -69,13 +133,19 @@ function around(s,people,close){
     const reach=Math.hypot(x-mid.x,z-mid.z),pos=[x,base+(room?rnd(1.45,1.95):rnd(1.5,1.9)+want*.16),z]
     let score=-Math.abs(turn)*.55-Math.abs(reach-want)*1.4+Math.random()*.5
     if(reach<1.5)score-=4
-    if(room){
-      for(const t of Object.values(solids))if(Math.abs(x-t.x)<t.rx+.3&&Math.abs(z-t.z)<t.rz+.3)score-=2.5
-      if(hidden(s,pos,[mid.x,low,mid.z]))score-=9
-    }else if(barred(s,pos,[mid.x,low,mid.z]))score-=9
-    if(!best||score>best.score)best={score,pos}
+    if(best&&score<=best.score)continue
+    if(clear(s,pos,[target,...points],room))best={score,pos}
   }
-  return {pos:best.pos,target:[mid.x,low,mid.z],fov:close?34:42,room}
+  if(best)return {pos:best.pos,target,fov:close?34:42,room,follow}
+  // A partition may separate the two residents. Try the main subject alone,
+  // then a higher, closer angle on their side of the obstacle.
+  if(follow.length>1)return around(s,[follow[0]],false)
+  for(let i=0;i<12;i++){
+    const a=face+i*Math.PI/6,pos=[mid.x+1.4*Math.sin(a),base+3.45,mid.z-1.4*Math.cos(a)]
+    const r=Math.hypot(pos[0],pos[2])
+    if((room?r<=6.2:r>=7.9)&&clear(s,pos,points,room))return {pos,target,fov:48,room,follow}
+  }
+  return {...wides[0],wide:true}
 }
 
 // How much people get in the way of a planned picture.
@@ -120,8 +190,8 @@ export function createDirector(){
     const mate=names.filter(m=>m!==n&&(kind(m)===k||k==='talk')&&within(s.people[m])===within(p)).map(m=>({m,d:Math.hypot(s.people[m].x-p.x,s.people[m].z-p.z)})).filter(q=>q.d<4.5).sort((a,b)=>a.d-b.d)[0]?.m
     if(k==='draw'&&p.z<-2.9&&Math.abs(p.x)<2.6){
       const q=Math.random()
-      if(q<.45)return cut({pos:[clamp(p.x*.4+(p.x>0?-1.35:1.35),-2,2),1.75,-1.75],target:[p.x*.45,1.42,-4.5],fov:42},11,k)
-      if(q<.7)return cut({pos:[0,1.55,-1.05],target:[0,1.42,-4.6],fov:44},10,k)
+      if(q<.45)return cut({pos:[clamp(p.x*.4+(p.x>0?-1.35:1.35),-2,2),1.75,-1.75],target:[p.x*.45,1.42,-4.5],fov:42,subject:n},11,k)
+      if(q<.7)return cut({pos:[0,1.55,-1.05],target:[0,1.42,-4.6],fov:44,subject:n},10,k)
       // An empty board fills the whole picture from this close.
       if(q<.85&&(s.sheets?.wall||s.lines)?.length>40)return cut({eyes:n},7,'eyes')
     }
@@ -130,11 +200,11 @@ export function createDirector(){
       const best=set.map(v=>({v,c:blocked(s,v.pos,v.target,n)+Math.random()*.9})).sort((a,b)=>a.c-b.c)[0]
       if(best.c<2)return cut({...best.v,subject:n},rnd(8,13),k)
     }
-    if(mate&&['talk','dance','highfive','game','task','football','outside','rest'].includes(k))return cut({...around(s,[p,s.people[mate]],false),follow:[n,mate]},rnd(8,12),k)
+    if(mate&&['talk','dance','highfive','game','task','football','outside','rest'].includes(k))return cut(around(s,[n,mate],false),rnd(8,12),k)
     // Building outside needs room for what is growing.
-    if((k==='site'||k==='invent')&&!within(p))return cut({...around(s,[p],false),follow:[n],fov:50},rnd(8,13),k)
+    if((k==='site'||k==='invent')&&!within(p))return cut({...around(s,[n],false),fov:50},rnd(8,13),k)
     if(Math.random()<.07&&!p.asleep&&k!=='draw')return cut({eyes:n},6,'eyes')
-    cut({...around(s,[p],Math.random()<.45),follow:[n]},rnd(7,12),k||'free')
+    cut(around(s,[n],Math.random()<.45),rnd(7,12),k||'free')
   }
   function watch(s){
     const newest=s.events?.at(-1)?.id||0
@@ -163,9 +233,6 @@ export function createDirector(){
     if(shot.kind==='Live'&&!shot.wide){
       shot.hidden=blocked(s,shot.pos,shot.target,shot.subject||lastSubject)>=2?(shot.hidden||0)+dt:0
       if(shot.hidden>1.1&&held>2)length=0
-      const seen=shot.aim?[shot.aim[0],shot.target[1],shot.aim[1]]:shot.target
-      shot.behind=shot.follow&&(shot.room===false?barred(s,shot.pos,seen):hidden(s,shot.pos,seen))?(shot.behind||0)+dt:0
-      if(shot.behind>.4&&held>1.5)length=0
     }
     const t=clock-since,pos=[...shot.pos],target=[...shot.target]
     if(shot.ball&&s.items?.football){
@@ -193,7 +260,25 @@ export function createDirector(){
       if(!out&&r>6.2){pos[0]*=6.2/r;pos[2]*=6.2/r}
       if(out&&r<7.9&&pos[1]<8){pos[0]*=7.9/r;pos[2]*=7.9/r}
     }
-    setShot({pos:new V(...pos),target:new V(...target),fov:shot.fov,kind:shot.kind})
+    // Test the final lens position after the glide, orbit and rim clamp. A
+    // station can be safe at the cut and blocked a frame later.
+    const names=shot.follow||(shot.subject?[shot.subject]:[])
+    let replacement
+    if(names.length){
+      const present=names.filter(n=>s.people[n]&&!s.people[n].away),room=shot.room!==false
+      if(present.length!==names.length||present.some(n=>within(s.people[n])!==room)||!clear(s,pos,present.flatMap(n=>landmarks(s,n)),room)){
+        const sameSide=present.filter(n=>within(s.people[n])===within(s.people[present[0]]))
+        replacement=sameSide.length?around(s,sameSide,false):{...wides[0],wide:true}
+      }
+    }else if(lastKey==='gallery'&&hidden(s,pos,target)){
+      // The innermost frames are behind the board. Look from beside it.
+      const side=[Math.sign(target[0])*4.35,2.15,-4.05]
+      replacement=hidden(s,side,target)?{...wides[0],wide:true}:{pos:side,target,fov:44}
+    }else if(shot.ball&&barred(s,pos,target)&&s.people[lastSubject]){
+      replacement=around(s,[lastSubject],false)
+    }
+    if(replacement)cut(replacement,8,lastKey)
+    setShot({pos:new V(...(replacement?.pos||pos)),target:new V(...(replacement?.target||target)),fov:shot.fov,kind:shot.kind})
     return 'Live'
   }
   return {update,next(){length=0},get subject(){return lastSubject},get label(){return shot?.eyes?shot.eyes+'’s eyes':shot?.kind==='Valley'?'The valley':''}}

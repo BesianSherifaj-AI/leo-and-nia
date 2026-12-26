@@ -443,7 +443,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     return a
   }
   function selection(n,kind,r){
-    const mate=r.with&&r.with!==n&&s.minds[r.with]?r.with:null
+    const available=others(s,n).filter(k=>!s.people[k]?.away)
+    const mate=r.with&&r.with!==n&&s.minds[r.with]?r.with:
+      r.with===undefined&&catalog[kind]?.duo&&available.length===1?available[0]:null
     const posture=['sit','stand'].includes(r.posture)?r.posture:'keep',data={posture}
     if(posture==='keep')data.keep=true
     if(posture==='sit')data.sit=true
@@ -624,6 +626,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const task=root(a),must=!!task.must,secret=!!task.secret
     const thread=a.revisit;delete a.revisit
     a.pending=true
+    if(task!==a&&task.idea)data.task=task.idea
     offer(n,kind,data,r=>{
       a.pending=false
       use(r)

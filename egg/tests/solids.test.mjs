@@ -190,3 +190,16 @@ test('same-ref instances share geometry and an unresolved reference never draws 
   assert.equal(group.children[0].geometry.index.count,compileSolid(s.work.shelf,a.ref).mesh().indices.length)
   layer.dispose();assert.equal(group.children.length,0)
 })
+test('a full revolution preserves thin walls, end faces and the axis with bounded geometry',()=>{
+  for(const reverse of [false,true]){
+    const profile=[[0,0],[.032,0],[.035,.088],[.037,.09],[.034,.09],[.032,.088],[.029,.003],[0,.003]]
+    const s=build({op:'turn',id:'wall',profile:reverse?profile.reverse():profile})
+    manifold(s)
+    assert.ok(s.mesh().indices.length<10000)
+    assert.ok(!s.inside(0,0,0))
+    assert.ok(s.inside(0,-.49,0))
+    assert.ok(radial(s,.032,.044,0))
+    near(s.first([0,1,0],[0,-2,0]),(1.5-.003/.09)/2,1e-5)
+    assert.equal(s.first([0,1,0],[0,-1,0]),null)
+  }
+})

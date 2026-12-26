@@ -620,6 +620,8 @@ const own={
     }
     if(a.next?.do==='leave'){compute(s,n,a,a.next);a.next=null}
     if(a.then||a.fabricated){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    // A portable device can be carried to the desk for a real cable transfer.
+    if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&t.v===2))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
     if(down(p))return act([{op:'stand'}])
     if(!near(p,'computer',.3))return act([{op:'station',target:'computer'}])

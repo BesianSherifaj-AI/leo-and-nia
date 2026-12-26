@@ -24,15 +24,13 @@ TOPS = ["table", "piano", "computer", "kitchen", "game table", "bench", "big boa
 POWERS = ["fly", "foam", "bubbles", "confetti", "water", "firework", "light", "motor", "tone", "jump"]
 POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
 
-RULES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
-go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: a few metres forward and right, negative is back and left. turn: degrees, positive is right. jump: so many times. sit (bench), stand, sit on the ground. look, point: at something or someone.
-body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
-greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
-take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
-ride: get on a vehicle, then drive it to a target, then get off.
-say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (board), build (small model on the rug), outside build (houses, towers, anything big, by hand), computer (programs, calculations, and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test machines), invent (a quick ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
-take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
+RULES = """Body steps run in sequence. You see real results afterwards.
+go to a place or person (run to hurry), circle, follow (0 seconds until stopped), walk metres forward/right (negative back/left), turn degrees (+right), jump, sit, stand, sit on the ground, look, point.
+body poses in tenths of seconds. greet offers a handshake, high five, fist bump, hug or holding hands. They decide.
+take, give, put on furniture or floor, drop, throw, kick (power 0-100), use a switch, door or gadget, eat held food, examine, put in chest, take from chest, set text on sign or chip. ride, drive, get off.
+say words or brackets, ask a resident, write a note, wait seconds.
+start opens an activity and takes you there: draw (board), build (small model on rug), outside build (by hand), computer (Python, building printer and workshop to design, test and fabricate your own 3D shapes and machines with parts, chips, plugs, motors, wheels and joysticks), invent (ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. Optional idea, together (alone or person), listed target, posture keep/sit/stand.
+take, give, greet, use, kick, throw and ride approach automatically. Use listed names. The host is You. Your own left and right. Ask for help for limits."""
 ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
 START_KEYS = {"outside build": "site", "tic-tac-toe": "game", "telescope": "stargaze", "walk": "outside"}
@@ -43,32 +41,77 @@ def activity_key(c, value):
     return next((k for k, label in labels.items() if label == value), START_KEYS.get(value, value))
 
 
-def targets(c):
-    return list(dict.fromkeys([""] + [t for group in (c.get("targetsByActivity") or {}).values() for t in group]))
+def _targets(c, value):
+    choices = c.get("targetsByActivity") or {}
+    return choices.get(activity_key(c, value), choices.get(value)) or []
 
 
-def target_fields(c):
-    if c.get("agency") != 2:
+def _groups(c, activities):
+    # Share one schema branch between activities with exactly the same targets.
+    groups = {}
+    for value in activities:
+        ids = tuple(_targets(c, value)) if c.get("agency") == 2 else ()
+        groups.setdefault(ids, []).append(value)
+    return groups
+
+
+def choice_schema(c, fields):
+    if "target" not in fields:
         return {}
-    return {"target": one(targets(c)), "posture": one(POSTURE)}
+    plain = {k: v for k, v in fields.items() if k != "target"}
+    branches = []
+    for ids, options in _groups(c, fields.get("do", {}).get("enum", [])).items():
+        branch = {**plain, "do": one(options)}
+        if ids:
+            branch["target"] = one(list(ids))
+        branches.append({**obj(**branch), "required": ["do"]})
+    # Silence, reflection and wish decisions are possible without starting an activity.
+    free = {k: v for k, v in plain.items() if k != "do"}
+    branches.append({**obj(**free), "required": []})
+    for wish, kind in zip(c.get("wishIds") or [], c.get("wishKinds") or []):
+        ids = _targets(c, kind)
+        if ids:
+            branches.append({**obj(**{**free, "wish": {"type": "integer", "enum": [wish]},
+                                       "accept": {"type": "boolean", "enum": [True]}, "target": one(ids)}),
+                             "required": ["wish", "accept"]})
+    return {"anyOf": branches}
 
 
 def check_target(c, value, row):
-    key = activity_key(c, value)
     target = row.get("target")
-    choices = c.get("targetsByActivity") or {}
     if not target:
         return
-    known = choices.get(key, choices.get(value)) or []
+    known = _targets(c, value)
     if not known:
         row.pop("target")  # This activity has no targets, so the word changes nothing.
     elif target not in known:
         raise ValueError(f"{value} has no target {target}. Its targets: " + ", ".join(known) + ".")
 
 
-def _activities(c):
-    labels = c.get("activityNames") or {}
-    return "\n".join(f"{labels.get(k, k)} ({k}): {', '.join(ids)}" for k, ids in (c.get("targetsByActivity") or {}).items() if ids)
+DUO = {"talk", "game", "highfive"}
+
+
+def _partners(c):
+    return [p for p in names_(c, "people") if p not in ("You", c.get("name"))]
+
+
+def _partner(c, value, row, field):
+    if activity_key(c, value) in DUO and not c.get("private") and field not in row:
+        people = _partners(c)
+        if len(people) == 1:
+            row[field] = people[0]
+        elif len(people) > 1:
+            raise ValueError(f"For {value} specify {field}: " + ", ".join(people) + ".")
+
+
+def _activities(c, options=START, field="together"):
+    lines = [f"{value} target: {', '.join(ids)}" for value in options if (ids := _targets(c, value))]
+    pairs = [v for v in options if activity_key(c, v) in DUO]
+    people = _partners(c)
+    if pairs and people and not c.get("private"):
+        partner = f"invite {people[0]} if {field} omitted" if len(people) == 1 else f"specify {field}: " + ", ".join(people)
+        lines.append(", ".join(pairs) + " need a partner: " + partner + ".")
+    return "\n".join(lines)
 
 
 
@@ -93,9 +136,11 @@ def _rows(c, key, n, limit=200):
 def scene(c):
     """What a resident knows and perceives right now, in plain lines. The engine measured every one of them."""
     out = [_text(c, "where", 900)]
+    if c.get("machines"):
+        out.append("Machines: " + _rows(c, "machines", 5, 260))
     if c.get("controls"):
-        out.append("Controls in reach. Joystick x,y, slider and lever range from −1 to 1. Button range is 0 to 1. "
-                   + ", ".join(p["thing"] + "." + p["part"] + " " + p["kind"] for p in c["controls"]))
+        out.append("Machine inputs require do control with separate thing and part IDs and value. Joystick {x,y}, slider and lever −1..1. Button 1 pressed, 0 released. It walks over and reaches if needed: "
+                   + ", ".join(p["thing"] + "." + p["part"] + " " + p["kind"] + " (thing=" + p["thing"] + ", part=" + p["part"] + ")" for p in c["controls"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):
         rows = [tidy(t, 160) for t in feel.get(key) or []]
@@ -166,9 +211,13 @@ def steps_schema(c):
             add("kick", to=one(anything), power=number(0, 100))
         if rides:
             add("ride", what=one(rides))
-        row = obj(do=one(["start"]), activity=one(START), idea=words(160), together=one(["alone"] + [p for p in people if p != "You"]), **target_fields(c))
-        row["required"] = ["do", "activity", "together"]
-        rows.append(row)
+        for ids, options in _groups(c, START).items():
+            fields = dict(do=one(["start"]), activity=one(options), idea=words(160), together=one(["alone"] + _partners(c)))
+            if ids:
+                fields["target"] = one(list(ids))
+            if c.get("agency") == 2:
+                fields["posture"] = one(POSTURE)
+            rows.append({**obj(**fields), "required": ["do", "activity"]})
     add("body", poses=some(obj(**POSE, tenths=number(2, 30)), 1, 6))
     add("look", at=one(anything))
     add("point", at=one(anything), seconds=number(1, 20))
@@ -251,7 +300,8 @@ def request(kind, c):
                 ("kind order does it with steps, cannot for a real obstacle, stop for an explicit stop, talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
                  "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
                 " reply is optional, talk without a reply is silence. task carries the details of accepted work. when now or after current work. "
-                "finished means nothing remains after them. remember adds a notebook entry.\n" + _activities(c))
+                "finished means nothing remains after them. Each start opens a whole session with further decisions and results. "
+                "Start only once. The full request follows you. No planning here. Omit idea, task and reply when redundant.\n" + _activities(c))
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
         return RULES, text, fields, dict(temperature=.35 if order else .7, tokens=560)
     if kind == "act":
@@ -262,14 +312,20 @@ def request(kind, c):
         return RULES, text, fields, dict(temperature=.45 if order else .8, tokens=520)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
-        people = [p for p in names_(c, "people") if p != "You"]
+        people = _partners(c)
         wishes = [int(w) for w in c.get("wishIds") or []][:4]
+        activities = list(dict.fromkeys(options + (c.get("wishKinds") or [])))
         text = ("Your time. Optional private thought, feeling and goal. do: " + "; ".join(options) +
                 ". own steps uses idea to describe work. nothing pauses for 1–30 minutes, or minutes 0 stays open-ended until an interruption or another choice. "
                 "with: alone or someone to invite. Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
                 ("\nUnavailable: " + _text(c, "taken", 300) if c.get("taken") else "") +
-                ("\nTo answer a viewer wish, specify wish number and accept true or false." if wishes else "") + "\n" + _activities(c))
-        fields = {"thought": words(260), "feeling": words(40), "goal": words(160), "idea": words(260), "with": one(["alone"] + people), "minutes": number(0, 30), **target_fields(c)}
+                ("\nTo answer a viewer wish, specify wish number and accept true or false." if wishes else "") + "\n" + _activities(c, activities, "with"))
+        fields = {"thought": words(260), "feeling": words(40), "goal": words(160), "idea": words(260), "with": one(["alone"] + people), "minutes": number(0, 30)}
+        if c.get("agency") == 2:
+            fields["posture"] = one(POSTURE)
+            targets = list(dict.fromkeys(t for v in activities for t in _targets(c, v)))
+            if targets:
+                fields["target"] = one([""] + targets)
         if options:
             fields = {"do": one(options), **fields}
         if wishes:
@@ -354,6 +410,7 @@ def checked(kind, c, r, said):
             op = step["do"]
             if op == "start":
                 check_target(c, step["activity"], step)
+                _partner(c, step["activity"], step, "together")
                 if "idea" in step:
                     step["idea"] = tidy(step["idea"], 160)
             if op in ("say", "ask"):
@@ -366,6 +423,7 @@ def checked(kind, c, r, said):
         if r.get("accept") and r.get("wish") and c.get("wishKinds"):
             selected = c["wishKinds"][c["wishIds"].index(r["wish"])]
         check_target(c, selected, r)
+        _partner(c, selected, r, "with")
         if r.get("wish") and "accept" not in r:
             raise ValueError("A wish needs an explicit decision.")
         if "thought" in r:
