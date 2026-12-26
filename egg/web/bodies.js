@@ -55,7 +55,7 @@ export function createBodies(scene,{quality='high'}={}){
       const o=all.get(name);if(!o)return
       dress(o,avatar,!!(on&&o.body));if(!o.real)return
       const size=avatar.size||1,q=bodyPose(p,size),info={t,dt,alive,s,name,mouth:mouth||null}
-      o.body.root.scale.setScalar(size);o.motion.update(q,info);o.face.update(q,info);o.soft.update(dt,q,info)
+      o.body.root.scale.setScalar(size);o.motion.update(q,info);o.face.update(q,info);o.soft.update(dt,q,info);o.body.update?.(dt,q,info)
     },
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
     view(name,avatar,camera,{head,many}){

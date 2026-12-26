@@ -39,7 +39,7 @@ function look(){
 }
 function draw(dt){
   const w=innerWidth,h=innerHeight;gl.setPixelRatio(1);gl.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();look()
-  for(const o of people){const p=s.people[o.n],info={t:clock.t,dt,alive:true,s,name:o.n,mouth:window.lab?.mouth?.[o.n]||null};o.motion.update(p,info);o.face.update(p,info);o.soft.update(dt,p,info)}
+  for(const o of people){const p=s.people[o.n],info={t:clock.t,dt,alive:true,s,name:o.n,mouth:window.lab?.mouth?.[o.n]||null};o.motion.update(p,info);o.face.update(p,info);o.soft.update(dt,p,info);o.body.update?.(dt,p,info)}
   gl.render(scene,camera)
 }
 function step(seconds=0){let left=Math.round(seconds*60);if(!left)draw(0);while(left-->0){tick(s,1/60);for(const n of names)deep(s.people[n],over);clock.t+=1/60;draw(1/60)}gl.getContext().finish()}

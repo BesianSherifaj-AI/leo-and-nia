@@ -573,12 +573,16 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
       o.onBeforeRender=(renderer,scene,camera)=>up.copy(axis).transformDirection(bones.head.matrixWorld).transformDirection(camera.matrixWorldInverse)
     }
   }
+  // Optional on older installations. Keep the original hair if loading fails.
+  const groom=await import('./hair.js').then(m=>m.createHair({who,look:{...current,...look},quality,
+    head:{bone:bones.head,bones,model,root,skeleton:{marks}}})).catch(e=>{console.warn('Using original hair',e);return null})
   function show(){
+    groom?.setVisible(head);groom?.setDetail(near?'near':'far')
     const style=current.style,cut=['long','bob','bun','curly'].includes(style)?'hairlong':'hairshort'
     scalp.value=style==='bald'?-1:cut==='hairlong'?.13:0
     for(const {o,far,role,isHead} of parts){
       const scalp=role==='hairshort'||role==='hairlong'||role==='hair'
-      o.visible=(!hasFar||far!==near)&&(head||!isHead)&&(!scalp||style!=='bald'&&(role==='hair'||role===cut))
+      o.visible=(!hasFar||far!==near)&&(head||!isHead)&&(!scalp||!groom&&style!=='bald'&&(role==='hair'||role===cut))
     }
   }
   function setLook(next){
@@ -591,6 +595,7 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
         if(i!=null)o.morphTargetInfluences[i]=Number(current.outfit===cut)
       }
     }
+    groom?.setLook(current)
     for(const m of materials.values())tint(m,current,who)
     show()
   }
@@ -616,11 +621,12 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
   }
   setLook(look)
   return {who,root,model,bones,rest,marks,faces,meshes,look:current,shapes,shape,setLook,
+    update(dt,p,info){groom?.update(dt,p,info)},
     setDetail(level){if(near!==(level!=='far')){near=level!=='far';show()}},
     setHead(visible){if(head!==visible){head=visible;show()}},
     dispose(){
       if(disposed)return
-      disposed=true;root.removeFromParent()
+      disposed=true;groom?.dispose();root.removeFromParent()
       for(const m of materials.values())m.dispose()
       for(const s of new Set(meshes.map(o=>o.skeleton)))s.dispose()
       if(!--entry.users){files.delete(key);file.dispose()}
