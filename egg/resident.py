@@ -33,8 +33,11 @@ _MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("notes",), "m
 
 def _ways(kind, fields, thought):
     """Either a piece of the work, or an explicit end, or a private thought first. All of them are the resident's own choice."""
-    # Words come before the work, so somebody who starts with talking can still go on and do it.
-    fields = {**{k: fields[k] for k in ("focus", "mind", "say") if k in fields}, **fields}
+    # Words can accompany work. At a building site, examine the view first.
+    if kind != "site":
+        fields = {**{k: fields[k] for k in ("focus", "mind", "say") if k in fields}, **fields}
+    else:
+        fields = {**{k: fields[k] for k in ("see", "mind") if k in fields}, **fields}
     own = {k: v for k, v in fields.items() if k in ("focus", "mind")}
     ways, base = [], [k for k in _REQUIRED.get(kind, ()) if k in fields]
     if kind == "choose":
@@ -45,6 +48,10 @@ def _ways(kind, fields, thought):
         if main in fields:
             full = {**fields[main], "minItems": 1} if fields[main].get("type") == "array" else fields[main]
             work = {**{k: v for k, v in fields.items() if k not in mains[:i]}, main: full}
+            if kind == "site":
+                # Put the observation and the chosen operation together. Optional
+                # focus or memory fields first can obscure the placement itself.
+                work = {"see": fields["see"], main: full, **work}
             if "give up" in (work.get("then") or {}).get("enum", []):
                 work["then"] = one([k for k in work["then"]["enum"] if k != "give up"])  # Giving up has its own answer without a new piece.
             extra = {"phrase": ["bpm"], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"]}.get(kind, [])
@@ -230,10 +237,21 @@ def turn(kind, c, voice, ask, said, identity=""):
             if c.get("program"):
                 task += "Current Python: " + act.excerpt(c["program"], 700) + "\n"
         rules += "\n" + make.RULES
+<<<<<<< here
         if any("=chip" in line for line in workshop.get("summary", "").splitlines()):
             task += ('Machine chip at 10 Hz. Sheet: program FILE def tick():|STATEMENT|STATEMENT ; '
                      'transfer FILE DEVICE.CABLE DEVICE.CHIP . Use | for indented lines. '
                      'read("in"/"in2") and write("out"/"out2",value). Cable .a or .b must be wired to chip.usb and within 2 m of computer.\n')
+=======
+        if not workshop.get("kind") and hasattr(make, "SOLID") and hasattr(make, "MACHINE"):
+            # A new, empty editor offers both vocabularies. Its first operation
+            # determines which of them will work for the rest of this batch.
+            rules += "\nSolid tools: " + make.SOLID + "\nAssembly tools: " + make.MACHINE
+        if workshop.get("kind") != "assembly" and hasattr(make, "SOLID"):
+            rules += ("\nA solid box takes id, size and at. There is no colour field. "
+                      "set changes assembly ratings only. For four views use look, mode four, focus an ID or an empty string.")
+        task += "\nFor workshop operations use ops alone, without do or program.\n"
+>>>>>>> team 6
         task += make.words_for(workshop).removeprefix(make.RULES) if hasattr(make, "words_for") else str(workshop.get("summary") or "")
     spoken = "reply" if kind == "hear" else "say"
     if not c.get("muted") and (v2 or not c.get("quiet")):
@@ -243,13 +261,36 @@ def turn(kind, c, voice, ask, said, identity=""):
         ids = [t["id"] for t in (c.get("attention") or {}).get("targets") or [] if len(t["id"]) <= 96]
         fields = {"focus": one([""] + ids), "mind": words(206), **fields}
     schema = {**obj(**fields), "required": ["steps", "then"] if kind == "act" else ["answer"] if kind == "asked" else []}
+    quick = None
     if kind == "hear":
-        # First what kind of answer it is. Only an answer that acts has steps, everything else is optional.
+        # The host's work and a conversation are distinct answers. Only the
+        # resident can decide whether success will require a further turn.
         work = [k for k in fields["kind"]["enum"] if k in ("yes", "order")]
         rest = {k: v for k, v in fields.items() if k not in ("task", "when", "steps", "finished")}
+        action = {**fields, "kind": one(work)}
+        if v2:
+            action["steps"] = {**fields["steps"], "minItems": 1}
+            rules += "\n" + act.SHORT
+            task += "\nIf these steps succeed, finished true completes the request. Use false to decide again with the results."
         schema.update(required=["kind"], anyOf=[
-            {**obj(**{**fields, "kind": one(work)}), "required": ["kind", "steps"]},
+            {**obj(**action), "required": ["kind", "steps", "finished"] if v2 else ["kind", "steps"]},
             {**obj(**{**rest, "kind": one([k for k in fields["kind"]["enum"] if k not in work])}), "required": ["kind"]}])
+        if v2:
+            step_rule, aliases = act.quick_step(fields["steps"])
+            extras = {k: v for k, v in fields.items() if k in ("focus", "mind", "reply", "when", "remember")}
+            short = {**obj(quick=step_rule, **extras), "required": ["quick"]}
+            schema["anyOf"].insert(0, short)
+            quick = (short, aliases, work[0])
+            if "reply" in fields:
+                # A question about a past event needs no physical step or task.
+                answer = obj(answer=fields["reply"], **{k: fields[k] for k in ("focus", "mind", "remember")})
+                schema["anyOf"].insert(0, {**answer, "required": ["answer"]})
+                task += ('\nFor a question or conversation, {"answer":"..."} gives just your words or brackets, '
+                         'including {"answer":""} for silence. No steps are needed to answer what you saw.')
+    elif v2 and kind == "act":
+        private = {k: v for k, v in fields.items() if k in ("focus", "mind", "say")}
+        schema["anyOf"] = [{**obj(**fields), "required": ["steps", "then"]},
+                           {**obj(**private), "required": ["mind"]}]
     # After one thought comes the work or its end. More thoughts still fit beside the work.
     thought = kind != "choose" and bool(c.get("plan") or c.get("help"))
     if kind == "code":
@@ -315,7 +356,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     options.setdefault("tokens", 240)
     if act.compact(c):
         options["tokens"] = min(options["tokens"], 900)
-    read = lambda raw: _read(kind, c, raw, schema, spoken, workshop, said)
+    read = lambda raw: _read(kind, c, raw, schema, spoken, workshop, said, quick)
     raw = ask(system, content, schema, **options)
     try:
         return read(raw)
@@ -325,8 +366,19 @@ def turn(kind, c, voice, ask, said, identity=""):
         return read(ask(system, [content[0], {"type": "text", "text": told}] if image else told, schema, **options))
 
 
-def _read(kind, c, raw, schema, spoken, workshop, said):
+def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     raw = deepcopy(raw)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected a decision object.")
+    if quick and "answer" in raw:
+        if "reply" not in schema["properties"] or raw.keys() - {"answer", "focus", "mind", "remember"}:
+            raise ValueError("An answer cannot contain work.")
+        raw.update(kind="talk", reply=raw.pop("answer"))
+    if quick and "quick" in raw:
+        short, aliases, accept = quick
+        if not _fits(raw, short):
+            raise ValueError("quick is one available step that completes the whole request.")
+        raw.update(kind=accept, steps=[act.expand_step(raw.pop("quick"), aliases)], finished=True)
     if c.get("agency") == 2 and not _fits(raw, dict(type="object", properties=schema["properties"], required=[])):
         raise ValueError("Invalid choice or unavailable target.")
     supplied = spoken in raw

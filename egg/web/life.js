@@ -6,6 +6,9 @@ import {enqueue,halt,say as post} from './engine.js'
 import {catalog,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf} from './agenda.js'
 import {compile,scene,surroundings,doingText,spread,ground,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
+import {createEvents} from './thoughtEvents.js'
+import {createEyeMemory,motionSettings} from './eye-memory.js'
+import {eyesOpen} from './senses.js'
 import {workContext} from './workbench.js'
 import {member} from './cast.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
@@ -15,8 +18,12 @@ import {compose,styleNames} from './music.js'
 import {limits,strokeOps,strokeText,place,views,phrase} from './own.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
+<<<<<<< here
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet} from './mind.js'
 import {pace} from './stagebeat.js'
+=======
+import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes} from './mind.js'
+>>>>>>> team 6
 import {runProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {skyText,skyTargets} from './clock.js'
@@ -112,9 +119,13 @@ const moments={
 export const named={draw:'draw',build:'build a small model',site:'outside build',computer:'computer',invent:'invent',music:'piano',dance:'dance',hoops:'hoops',game:'tic-tac-toe',football:'football',garden:'garden',cook:'cook',stargaze:'telescope',talk:'talk',watch:'watch somebody',gallery:'gallery',write:'write in the notebook',snack:'eat fruit',nap:'nap',lights:'change the light',outside:'walk outside',task:'own steps',rest:'nothing'}
 // Questions that need the whole scene. The others are about the work in the hands.
 const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky'])
+const roomView=new Set(['choose','look','hear','act','site'])
 
 export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,engaged,speak,changed,random=Math.random,playCues=begin_}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={}
+  // Transient observations live here, never in a save or viewer message.
+  const events=createEvents(s),memory=createEyeMemory(s,eyes)
+  const previous=new Map(),guards=new WeakMap()
   let wasDemo=demo()
   const crew=()=>Object.keys(s.minds)
   s.requests??=[];s.credits??={};s.settings={auto:true,poll:0,approve:false,chatty:1,manner:'order',wishes:'free',...s.settings}
@@ -171,6 +182,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*pace(s)
     s.caption={...row,at:s.time,until,elapsed:0};s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
+    if(!demo())hearLine(row.who,row.text)
     if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
     changed()
   }
@@ -185,11 +197,15 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(!s.people[n])return
     if(!text){if(!demo())show(n,by,null);return}
     post(s,n,'Room',text);caption(n,text,ask,by)
+    if(demo())hearLine(n,text)
+  }
+  // A line waiting for another speaker or for synthesis has not been heard.
+  function hearLine(n,text){
     live(s,n,'You said: “'+text+'”')
     const p=s.people[n]
     for(const k of others(s,n)){
       const q=s.people[k],m=s.minds[k],d=Math.hypot(p.x-q.x,p.z-q.z)
-      if(q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
+      if(q.away||q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
       const what=n+' said: “'+text+'”'
       if(!demo())m.heard=[...(m.heard||[]),{what,at:s.time,from:{x:p.x,y:p.y,z:p.z}}].slice(-12)
       else if((text.toLowerCase().includes(k.toLowerCase())||random()<.35*s.settings.chatty)&&(!m.doing||m.doing.kind==='rest')){if(m.doing)m.doing.seconds=1;rest[k]=0;hold[k]=Math.max(hold[k]||0,s.time+1+text.length*.05)}
@@ -211,6 +227,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   function converse(n,channel,text,thread){
     if(demo())return deliver(n,channel,canned(n,'heard')||'I hear you.')
+    if(!thread)events.noteHost(n)
     offer(n,'reply',{text,history:history(n,channel)},null,{source:'host',channel,thread})
   }
   function express(n,kind,data={},viewer,channel='Room'){
@@ -250,22 +267,47 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const m=s.minds[n],{kind,data,channel,source,work,thread}=t
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
-    let c
+    let c,started
     const job=async()=>{
       const stamp=epoch[n],bench=kind==='code'?await workContext(s,n,!!model()?.sees&&m.vision!==false):{}
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
-      const att=attention(s,n),help=thread?.help
+      const att=attention(s,n),help=thread?.help,prior=previous.get(n)
+      const before=events.since(n,prior),{mode}=motionSettings(s)
+      started=events.mark(n)
+      previous.set(n,started)
       c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
       if(['hear','act','choose'].includes(kind)){c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named}
+      if(!c.private)c.story=c.story.filter(line=>!/^\d{1,2}:\d{2} (?:Your host told only you, private|You answered your host, private):/.test(line))
       // Passive sound reports in the story must not bypass selective hearing.
       if(att.focus||m.hearing===false){
         const reports=(m.heard||[]).filter(q=>s.time-q.at<30).map(q=>q.what)
         c.story=c.story.filter(line=>!reports.some(text=>line.endsWith(text)))
       }
       const workImage=['stroke','sky','code'].includes(kind)||kind==='look'&&work?.show
-      if(m.vision===false||model()?.sees===false||att.focus&&!workImage)delete c.image
+      const visible=eyesOpen(s,n)&&model()?.sees!==false
+      const change=thread?.recheck||0
+      const lines=mode==='both'||mode==='list'||change?before.lines.filter(row=>kind!=='hear'||!row.endsWith('Your host addressed you.')):[]
+      // Focus suppresses peripheral detail. The explicit interruption list
+      // and any failed precondition still reach the resident.
+      const motion={lines:att.focus?[]:lines,during:!!prior,recheck:!!change}
+      if(!visible||att.focus&&!workImage)delete c.image
+      else if(!workImage&&roomView.has(kind)&&mode!=='list'&&(kind!=='site'||data.turn)&&
+        (kind==='look'||crew().length<=4)){
+        const image=eyes?.(n)||undefined
+        if(mode==='off')c.image=image
+        else if(image&&memory.has(n)){
+          const view=await memory.view(n,image,prior?.at)
+          if(stamp!==epoch[n]||!valid()||!ready())throw Error('Superseded decision')
+          if(m.vision!==false&&model()?.sees!==false){
+            c.image=view.image
+            if(view.legend)motion.legend=view.legend
+          }
+        }else{memory.keep(n,image);c.image=image}
+      }
+      if(motion.lines.length||motion.legend||change)c.motion=motion
+      if(c.book?.length)c.book=recallNotes(c,model()?.room||4096)
       return brain(kind,c)
     }
     const end=(reason,error)=>{
@@ -279,6 +321,35 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
       const mode=r.mode||(Object.keys(r).length?'':'pass')
       if(mode&&!['pass','decline','help','think','attend','later'].includes(mode))throw Error('Unknown choice')
+      // No speech, cues, edits or work from a superseded observation. Rebuild
+      // the original question from current facts, keeping its actual sender.
+      const messageOnly=['remark','answer','reply'].includes(kind)||kind==='hear'&&['talk','no','cannot'].includes(r.kind)
+      const acts=r.say||r.reply||r.express?.length||!mode&&!messageOnly&&r.kind!=='stop'
+      if(acts){
+        const now=events.since(n,started)
+        const reason=now.stale(r)||(now.important?now.critical||'An important event occurred during this decision.':'')
+        if(reason){
+          const recheck=(thread?.recheck||0)+1
+          if(recheck>2)throw Error(reason+' Nothing was carried out.')
+          const retry={kind,at:s.time,due:s.time,recheck,feedback:reason,plan:c.plan,help:c.help}
+          if(work){
+            work.pending=false;work.revisit=retry
+            if(s.plot?.asking===n)delete s.plot.asking
+          }else{
+            const next={...retry,channel,source,must:!!t.must,viewer:t.viewer,data:t.original||data}
+            ;(waiting[n]??=[]).push({retry:next,valid})
+          }
+          return
+        }
+        // Plans can wait for another task or for the preceding step. Only
+        // the first step depends on the original pose and hand contents.
+        let repositioned=false,usedHands=false
+        for(const step of r.steps||[]){
+          guards.set(step,{started,repositioned,usedHands})
+          if(!['say','ask','wait','look','write','remember'].includes(step.do))repositioned=true
+          if(['take','give','throw','put on','put in chest','take from chest','drop','eat','start','use'].includes(step.do))usedHands=true
+        }
+      }
       const issues=applyAttention(s,n,r.edits||[],c.attention)
       if(issues.length)m.error=issues.join(' ')
       if(mode&&mode!=='pass'&&mode!=='decline'){
@@ -290,7 +361,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           if(s.plot?.asking===n)delete s.plot.asking
         }else{
           if(m.pending.length>=4)throw Error('Four questions are already pending.')
-          const original=t.original||data
+          const {image,motion,...original}=t.original||data
           m.pending.push({...revisit,id:thread?.id||++s.serial,source,from:original.from||t.viewer||(source==='host'?'You':n),
             channel,must:!!t.must,viewer:t.viewer,data:original})
         }
@@ -469,7 +540,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const m=s.minds[n],can=possible(s,n).filter(k=>named[k]),old=m.tasks.filter(q=>ripe(q)&&!q.from).slice(-3),open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
     const options=[...can.map(k=>named[k]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
     const taken=['music','draw','hoops','computer','cook','stargaze'].filter(k=>!can.includes(k)&&users(n,k).length).map(k=>named[k]+' ('+users(n,k).join(', ')+')'),list=wishes(n)
-    const data={options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind),image:glance(n)}
+    const data={options,taken:taken.join(', ')+(s.locked?(taken.length?'; ':'')+'the door of the Egg is locked, nobody can go '+(zone(s.people[n])==='in'?'out':'in'):''),wishes:list.map((r,i)=>(i+1)+'. '+(r.user||'A viewer')+' wishes: '+named[r.kind]+(r.idea?', '+r.idea:'')),wishIds:list.map((r,i)=>i+1),wishKinds:list.map(r=>r.kind)}
     offer(n,'choose',data,r=>{
       const wish=r.wish&&list[r.wish-1]
       if(wish&&(!s.requests.includes(wish)||wish.status!=='waiting'))throw Error('The wish is no longer available.')
@@ -527,13 +598,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // One decision for the work in hand. `use` turns the answer into movement and keeps
   // a plain record, because that is all they can remember of it.
-  const seen=n=>s.minds[n].vision===false?undefined:eyes?.(n)||undefined
-  const glance=n=>crew().length<=4?seen(n):undefined
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
   const jobText=r=>(r.part||r.kind)+': '+r.kind+' '+JSON.stringify(r.from)+' to '+JSON.stringify(r.to)+(r.hollow?' hollow':'')
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
-    act:(n,a)=>[{image:glance(n),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n)},r=>{
+    act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n)},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       a.jobs=r.steps
       if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
@@ -541,7 +610,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     }],
     site:(n,a)=>{
       const q=s.grid.makes.find(m=>m.id===a.make),mates=others(s,n).filter(k=>s.minds[k].doing?.make===a.make&&s.minds[k].doing.kind==='site')
-      return [{kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),shapes:shapesText(s,q),w:q.w,d:q.d,image:q.turn?glance(n):undefined,power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
+      return [{kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),shapes:shapesText(s,q),w:q.w,d:q.d,power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
         with:mates.length?'You build this together with '+mates.join(', ')+'. '+mates.map(k=>k+' works on: '+(s.minds[k].doing.see||'nothing yet')).join('. '):''},r=>{
         const jobs=[],taken=new Set(Object.keys(s.grid.cells)),busy=new Set(Object.entries(s.grid.cells).filter(([,c])=>c[0]!=='wire'&&siteKinds.parts.has(c[0])).map(([k])=>k));a.mark=a.lines||0
         for(const w of r.remove){const list=spread(q,{...w,kind:''}).filter(([x,y,z])=>s.grid.cells[x+','+y+','+z]);for(const c of list){const k=c.slice(0,3).join();taken.delete(k);busy.delete(k)};if(list.length)jobs.push({text:'took away '+JSON.stringify(w.from)+' to '+JSON.stringify(w.to),ops:cut(list),keep:true})}
@@ -620,7 +689,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         else{a.log.push('- '+o.label);if(o.act)a.next={...o.act,ask:a.ask};else{a.pick=o.pick;a.open=false}}
       }]
     },
-    look:(n,a)=>[{spot:a.where,image:a.show&&s.minds[n].vision!==false?picture?.(s.gallery.find(g=>g.id===a.show)?.lines||[])||undefined:seen(n)},r=>{a.looks=(a.looks||0)+1;a.stay=r.stay;a.lookedAt=s.time}]
+    look:(n,a)=>[{spot:a.where,image:a.show&&s.minds[n].vision!==false?picture?.(s.gallery.find(g=>g.id===a.show)?.lines||[])||undefined:undefined},r=>{a.looks=(a.looks||0)+1;a.stay=r.stay;a.lookedAt=s.time}]
   }
   function workTurn(n,a,kind,data,use){
     if(a.pending||thinking[n]||!ready())return
@@ -761,6 +830,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(wasDemo){cancelVoice(n);hold[n]=rest[n]=0}
     }
     wasDemo=demo()
+    const residents=crew(),moving=new Set()
+    if(ready()&&!demo()){
+      for(const n of residents)if(events.sample(n).motion)moving.add(n)
+      memory.tick(model()?.sees?residents:[],moving)
+    }else if(demo()||!model()?.ready){
+      memory.clear();events.reset();previous.clear()
+    }
     world();pollStep();answer();utter()
     if(!demo()&&!ready())return
     for(const n of crew()){
@@ -771,7 +847,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           if(due>=0)resumeQuestion(n,m.pending.splice(due,1)[0])
           else if(waiting[n]?.length){
             const w=waiting[n].shift()
-            if(w.job)background(n,'memo',w.job,w.use,w.fallback)
+            if(w.retry){if(w.valid())resumeQuestion(n,w.retry)}
+            else if(w.job)background(n,'memo',w.job,w.use,w.fallback)
             else dispatch(n,w)
           }
         }
@@ -810,6 +887,16 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(row&&(row.own||row.weight>0&&catalog[m.doing.kind].light)){finishDoing(s,n);continue}
       }
       if(m.doing.revisit){need(n,m.doing.revisit.kind);continue}
+      const a=m.doing,job=a.jobs?.[0],guard=job&&guards.get(job)
+      if(guard&&!a.job&&a.sent===undefined){
+        const reason=events.since(n,guard.started).stale({steps:[job]},guard)
+        if(reason){
+          a.jobs=[];a.fin=false;a.then=null
+          ;(a.log??=[]).push('- '+reason+' Remaining steps were not carried out.')
+          a.revisit={kind:'act',at:s.time,due:s.time,feedback:reason,recheck:1}
+          continue
+        }
+      }
       let r
       try{r=m.doing.failure?{fail:m.doing.failure}:next(s,n)}catch(e){m.error=e.message;r={fail:e.message}}
       if(r.pause){
@@ -996,17 +1083,25 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // ---------- Listening ----------
   function hear(n,channel,text,to,thread,stage){
     if(!s.minds[n]||channel!=='Room'&&channel!==n)return
+<<<<<<< here
     const secret=channel!=='Room',must=thread?thread.must:stage?stage.mode==='order':s.settings.manner!=='ask',m=s.minds[n]
     const viewer=thread?.viewer||stage?.user
     const wish=thread?.data?.wish||stage?.text
     if(!thread)live(s,n,viewer?text:'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
+=======
+    const secret=channel!=='Room',must=thread?thread.must:s.settings.manner!=='ask',m=s.minds[n]
+    if(!thread){
+      events.noteHost(n)
+      live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
+    }
+>>>>>>> team 6
     if(!thread&&thinking[n]&&(must||thinking[n].key==='choose'||thinking[n].key==='hear'&&thinking[n].channel===channel&&!thinking[n].must))preempt(n)
     const end=(why,failed)=>{
       if(!must)return
       const row=addRow(n,{text,from:'You',must:true,secret,status:'paused'})
       row.manual=true;row.result=failed?'No decision: '+why:'Pending an executable plan'
     }
-    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),image:glance(n)}
+    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n)}
     offer(n,'hear',data,r=>{
       if(!must&&r.kind==='order')throw Error('An Ask cannot authorize an Order.')
       if(r.remember)remember(n,r.remember)
@@ -1154,10 +1249,15 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // After a reset the world object has new minds. Forget everything tied to the old ones.
   function resetLife(){
+    memory.clear();events.reset();previous.clear()
     for(const n of crew()){forget(n);welcome(n);s.minds[n].doing=null;s.minds[n].pending=[];delete s.minds[n].pair}
     hold.poll=s.time;hold.ask=0;changed()
   }
-  function forget(n){epoch[n]=(epoch[n]||0)+1;cancelVoice(n);for(const box of [thinking,hold,rest,heard,waiting])delete box[n]}
+  function forget(n){
+    epoch[n]=(epoch[n]||0)+1;cancelVoice(n)
+    memory.clear(n);events.forget(n);previous.delete(n)
+    for(const box of [thinking,hold,rest,heard,waiting])delete box[n]
+  }
   return {step,reset:resetLife,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]?.key||null,
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},

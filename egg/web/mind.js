@@ -31,6 +31,30 @@ export function oldPages(m,limit){
   return i
 }
 export function turnPage(m,count,past){m.story=m.story.slice(count);m.past=clean(past,4600);m.storyRev=(m.storyRev||0)+1}
+// A private question can bring an earlier notebook entry back into view. The
+// notebook stays in its owner's words, in time order, including later revisions.
+// Public turns and the small one-line context keep their existing reading window.
+export function recallNotes(c,room=4096){
+  const book=c.book
+  if(c.private!==true||room<7000||!Array.isArray(book)||book.length<=4)return book
+  const terms=t=>new Set(String(t).normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]{4,}/gu)||[])
+  const query=terms([c.text,c.subject,c.task,c.topic,c.plan,c.feedback,c.goal].filter(Boolean).join(' '))
+  if(!query.size)return book
+  const notes=book.map(terms),frequency=new Map()
+  for(const row of notes)for(const k of row)if(query.has(k))frequency.set(k,(frequency.get(k)||0)+1)
+  // Shared rare terms carry more information than ones repeated on every page.
+  const ranked=[]
+  for(const [index,row] of notes.entries()){
+    let weight=0
+    for(const k of row)if(frequency.has(k))weight+=Math.log((1+notes.length)/(1+frequency.get(k)))
+    if(weight>0)ranked.push({index,weight:weight/Math.sqrt(6+row.size)})
+  }
+  if(!ranked.length)return book
+  ranked.sort((a,b)=>b.weight-a.weight||b.index-a.index)
+  const keep=new Set(ranked.slice(0,2).map(r=>r.index))
+  for(let i=book.length-1;keep.size<4;i--)keep.add(i)
+  return book.filter((_,i)=>keep.has(i))
+}
 // Facts about themselves that hardly ever change.
 export const selfFacts=(s,model)=>({model:model?.ready?String(model.label||model.model||''):'',place:s.place?.name||'',hide:s.settings?.hidePlace!==false,sync:!!s.sky.sync})
 // The same for a whole packet to the windows, as a last fence.

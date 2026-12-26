@@ -186,32 +186,40 @@ class _Gate:
 
     def __init__(self):
         self.ready = threading.Condition()
-        self.line, self.count, self.busy = [], 0, 0
+        self.line, self.count, self.busy, self.urgent = [], 0, 0, 0
 
     def enter(self, rank, slots, timeout):
         with self.ready:
             self.count += 1
             me = (rank, self.count)
             heapq.heappush(self.line, me)
-            room = slots if rank < 1 else slots - (slots >= 3) * max(1, slots // 5)
-            if not self.ready.wait_for(lambda: self.busy < room and self.line[0] == me, timeout):
+            # Reserve capacity for Orders. A running Order already occupies its
+            # reservation, so a four-slot model can still serve three residents.
+            ordinary = slots - (max(1, slots // 5) if slots >= 3 else 0)
+            def ready():
+                return (self.line[0] == me and self.busy < slots and
+                        (rank < 1 or self.busy - self.urgent < ordinary))
+            if not self.ready.wait_for(ready, timeout):
                 self.line.remove(me)
                 heapq.heapify(self.line)
                 self.ready.notify_all()
                 raise RuntimeError("Too many minds are waiting for this model.")
             heapq.heappop(self.line)
             self.busy += 1
+            self.urgent += int(rank < 1)
             self.ready.notify_all()
 
-    def leave(self):
+    def leave(self, rank=5):
         with self.ready:
             self.busy -= 1
+            self.urgent -= int(rank < 1)
             self.ready.notify_all()
 
 
 _server = None
 _gate = _Gate()
-_stats = {"turns": 0, "seconds": 0.0, "last": 0.0, "tokens": 0, "began": 0.0, "recent": []}
+_stats = {"turns": 0, "last": 0.0, "recent": []}
+_stat_lock = threading.Lock()
 _memory = Path(__file__).resolve().parent / "data" / "mind.json"
 SLOTS, SHARE = (1, 32), (2048, 32768)
 
@@ -326,14 +334,29 @@ def status(guard=None):
     ready = server is not None and server.alive()
     detail = _detail if ready or server is None else "The model stopped. Load it again."
     now = time.monotonic()
-    recent = [r for r in _stats["recent"] if now - r[0] < 60]
+    with _stat_lock:
+        recent = [r for r in _stats["recent"] if now - r[0] < 60]
+        last, turns = _stats["last"], _stats["turns"]
+    latency = _latency(recent)
     return {"ready": ready, "model": server.model if ready else "", "device": server.device if ready else "",
             "label": server.label if ready else "No model", "vision": ready and server.sees, "detail": detail,
             "engine": server.engine if ready else "", "slots": server.slots if ready else 0, "context": server.context if ready else 0,
             "room": room() if ready else 0, "busy": _gate.busy, "waiting": len(_gate.line), "minute": len(recent), "speed": round(sum(r[1] for r in recent) / 60, 1),
             # Pictures take too long on the processor. There they remember their strokes instead.
             "sees": ready and server.sees, "installed": bool(_files) or bool(studio.catalog()), "pinned": pinned(), "current": server.pin if ready else None,
-            "options": choices(guard) if guard else [], "pace": round(_stats["last"], 1), "turns": _stats["turns"]}
+            "options": choices(guard) if guard else [], "pace": round(last, 1), "turns": turns, "latency": latency}
+
+
+def _latency(recent):
+    """Last minute of completed model calls. Keep only counts and timings, never prompts or pictures."""
+    if not recent:
+        return {"samples": 0}
+    n = len(recent)
+    elapsed = sorted(r[3] + r[4] for r in recent)
+    return {"samples": n, "promptTokens": sum(r[2] for r in recent), "outputTokens": sum(r[1] for r in recent),
+            "meanQueueMs": round(sum(r[3] for r in recent) * 1000 / n),
+            "meanModelMs": round(sum(r[4] for r in recent) * 1000 / n),
+            "p50Ms": round(elapsed[(n - 1) // 2] * 1000), "p95Ms": round(elapsed[(95 * n - 1) // 100] * 1000)}
 
 
 def room():
@@ -503,8 +526,45 @@ def _json(message):
 
 
 def _wire(schema):
-    """Engines read either the fields or the alternatives of an object. The alternatives are the stricter ones."""
-    return {"type": "object", "anyOf": schema["anyOf"]} if "anyOf" in schema and "properties" in schema else schema
+    """Only the alternatives go to the decoder. Retain the unabridged schema for local checks."""
+    if "anyOf" not in schema or "properties" not in schema:
+        return schema
+    # Factor shared names, block lists and shapes within this one turn. A
+    # definition always contains the original grammar, never another ref.
+    root = {"type": "object", "anyOf": schema["anyOf"]}
+    groups, definitions = {}, {}
+
+    def collect(rule):
+        if rule.get("type") == "array" or len(rule.get("enum", ())) > 5:
+            key = json.dumps(rule, ensure_ascii=False, separators=(",", ":"))
+            if len(key) > 120 and '"$ref"' not in key:
+                groups.setdefault(key, []).append(rule)
+        for item in rule.get("anyOf", ()):
+            collect(item)
+        for item in rule.get("properties", {}).values():
+            collect(item)
+        if "items" in rule:
+            collect(rule["items"])
+
+    collect(root)
+    links = {id(rule): "shared" + str(i) for i, group in enumerate(groups.values()) if len(group) > 1 for rule in group}
+    if not links:
+        return root
+
+    def pack(rule):
+        if name := links.get(id(rule)):
+            definitions[name] = rule
+            return {"$ref": "#/$defs/" + name}
+        out = dict(rule)
+        if "anyOf" in rule:
+            out["anyOf"] = [pack(v) for v in rule["anyOf"]]
+        if "properties" in rule:
+            out["properties"] = {k: pack(v) for k, v in rule["properties"].items()}
+        if "items" in rule:
+            out["items"] = pack(rule["items"])
+        return out
+
+    return {**pack(root), "$defs": definitions}
 
 
 def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5):
@@ -514,25 +574,31 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5)
         raise RuntimeError("Load the local model first.")
     if not server.sees:
         messages = [{**m, "content": "\n".join(p["text"] for p in m["content"] if p["type"] == "text")} if isinstance(m["content"], list) else m for m in messages]
+    # Validate pictures and construct the grammar before occupying a prediction slot.
+    payload = {
+        "model": "EGG", "messages": _messages(messages), "max_tokens": tokens, "temperature": temperature,
+        "stream": False, "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False},
+        "response_format": {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": _wire(schema)}},
+    }
+    queued = time.monotonic()
     _gate.enter(rank, server.slots, timeout)
-    began = time.monotonic()
     try:
-        response = server.request("/v1/chat/completions", {
-            "model": "EGG", "messages": _messages(messages), "max_tokens": tokens, "temperature": temperature,
-            "stream": False, "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False},
-            "response_format": {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": _wire(schema)}},
-        }, timeout=timeout)
+        began = time.monotonic()
+        if server is not _server:
+            raise RuntimeError("The local model changed while this turn was waiting.")
+        response = server.request("/v1/chat/completions", payload, timeout=timeout)
+        now = time.monotonic()
     finally:
-        _gate.leave()
+        _gate.leave(rank)
     if server is not _server:
         raise RuntimeError("The local model changed during this turn.")
+    usage = response.get("usage") or {}
+    receipt = (now, usage.get("completion_tokens") or 0, usage.get("prompt_tokens") or 0, began - queued, now - began)
+    with _stat_lock:
+        _stats["last"] = now - queued
+        _stats["turns"] += 1
+        _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [receipt]
     choice = response["choices"][0]
     if choice.get("finish_reason") == "length":
         raise RuntimeError("Model output exceeded this turn’s budget.")
-    answer = _json(choice["message"])
-    now = time.monotonic()
-    _stats["last"] = now - began
-    _stats["turns"] += 1
-    _stats["seconds"] += _stats["last"]
-    _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [(now, (response.get("usage") or {}).get("completion_tokens", 0))]
-    return answer
+    return _json(choice["message"])

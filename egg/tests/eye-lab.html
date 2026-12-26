@@ -1,0 +1,195 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<style>body { margin:0; background:#222 } canvas { display:block }</style>
+<canvas id="frames"></canvas>
+<script type="module">
+// Fixed poses and paths seen through the production eye camera. Synthetic world
+// only, with no host save, sockets, model calls, viewer overlays or real clock.
+import {createWorld,snapPose} from '../web/engine.js'
+import {createScene} from '../web/scene.js'
+import {createEyeMemory,stitchEyes} from '../web/eye-memory.js'
+// The photo service serves each checkout below /wN/, unlike the installed Egg.
+const read=window.fetch.bind(window)
+window.fetch=(path,init)=>read(typeof path==='string'&&path.startsWith('/models/')?new URL('../web'+path,location.href):path,init)
+const params=new URLSearchParams(location.search),canvas=document.querySelector('#frames')
+canvas.width=innerWidth;canvas.height=innerHeight
+const ctx=canvas.getContext('2d'),camera=document.createElement('canvas')
+camera.width=512;camera.height=360
+const scene=createScene(camera,()=>{},false,null,{eyes:true}),s=createWorld()
+const {Leo:l,Nia:n,You:u}=s.people
+u.away=true
+s.settings={bodies:'real'}
+s.sky.hour=12
+Object.assign(s,{blocks:s.grid.cells,notes:{},gear:{},sheets:{wall:s.lines,garden:s.boards.garden.lines},news:{all:true,n:0,list:[]},shots:[]})
+const clamp=x=>Math.max(0,Math.min(1,x))
+function stage(kind,i){
+  s.time=i*.5
+  Object.assign(n,{x:0,z:1.5,yaw:0,pitch:-.27,joints:{},away:false})
+  Object.assign(l,{x:0,z:-.18,yaw:Math.PI,pitch:0,joints:{},away:kind!=='pickup',held:null})
+  const ball=s.items.ball,fruit=s.items.orange
+  Object.assign(ball,{x:2.4,y:.16,z:-2.2,hidden:true})
+  Object.assign(fruit,{x:3.3,y:.9,z:.95,hidden:true})
+  let who='Nia'
+  if(kind==='pickup'){
+    const raised=clamp((i-7)/5)*clamp((33-i)/5)
+    if(i>=7&&i<=33){fruit.hidden=false;l.held='orange'}
+    l.joints={rightShoulder:raised*62,rightElbow:raised*43,rightShoulderOut:raised*8}
+  }else if(kind==='ball'){
+    n.pitch=-.56
+    const u=clamp((i-5)/25)
+    Object.assign(ball,{x:-1.65+3.3*u,y:.16+.25*Math.abs(Math.sin(Math.PI*u*3))*(1-u),z:-.52+.12*Math.sin(u*Math.PI),hidden:false})
+  }else if(kind==='entrant'){
+    who='Leo';Object.assign(l,{x:0,z:1.5,yaw:0,pitch:-.25,away:false})
+    const fraction=clamp((i-4)/22)
+    Object.assign(n,{x:-3.8+4*fraction,z:-.65,yaw:(.5+.5*fraction)*Math.PI,pitch:0})
+  }else if(kind==='dance'){
+    who='Leo';n.away=true;Object.assign(l,{x:0,z:1.5,yaw:0,pitch:-.57,away:false})
+    const beat=Math.floor(i/10),hand=['right','left','left','left'][beat]
+    const height=(i<10?1:clamp((i%10)/2))*(i>=30?1:clamp((9-i%10)/2))
+    l.joints={[hand+'Shoulder']:83*height,[hand+'Elbow']:10*height}
+  }
+  snapPose(s,'Nia');snapPose(s,'Leo')
+  return who
+}
+function capture(who){
+  s.news={all:false,n:s.news.n+1,list:[]}
+  const tags=[]
+  for(const [name,p] of Object.entries(s.people))if(name!==who&&!p.away){
+    const viewer=s.people[who],d=Math.hypot(p.x-viewer.x,p.z-viewer.z)
+    tags.push({x:p.x,z:p.z,y:p.y+1.85,name,kind:'person',d})
+  }
+  return scene.capture(s,who,null,{list:tags,corner:'12:00  looking north'})
+}
+async function tile(kind,i,x,y,w,h){
+  const img=new Image()
+  img.src=capture(stage(kind,i));await img.decode()
+  ctx.drawImage(img,x,y,w,h)
+}
+const kinds=['pickup','ball','entrant','dance']
+async function drawSheet(sheet){
+  const img=new Image()
+  img.src=sheet.image;await img.decode()
+  const scale=Math.min(1,innerWidth/img.width,innerHeight/img.height)
+  ctx.drawImage(img,0,0,img.width*scale,img.height*scale)
+  return [img.width,img.height,sheet.image.length]
+}
+async function profile(){
+  const names=['Leo','Nia'],moving=new Set(names),cold=[]
+  // Include real scene initialisation in its own measurement. The decoder and
+  // sheet must leave texture counts unchanged once both views are loaded.
+  stage('pickup',12)
+  for(let i=0;i<3;i++){
+    await new Promise(r=>setTimeout(r,150))
+    for(const n of names){const start=performance.now();capture(n);cold.push(performance.now()-start)}
+  }
+  const before={...scene.info().memory}
+  const rate=60,duration=20,frames=duration*rate,latencies=[]
+  const mode=params.get('test'),realTime=params.has('wall')
+  s.settings.motion={mode:'both',tiles:Number(params.get('tiles')||6),width:208,cadence:mode==='fixed'?'fixed':'change'}
+  let base=performance.now(),clock=base,stepStart=base,measured=0
+  const now=()=>realTime?performance.now():clock+performance.now()-stepStart
+  const eyes=createEyeMemory(s,capture,{now})
+  const wall=performance.now()
+  for(let i=0;i<frames;i++){
+    if(realTime)await new Promise(resolve=>setTimeout(resolve,Math.max(0,wall+i*1000/rate-performance.now())))
+    stage('pickup',mode==='idle'?12:i/30)
+    s.time=i/rate
+    clock=base+i*1000/rate;stepStart=performance.now()
+    eyes.tick(names,mode==='idle'?undefined:moving)
+    const dt=performance.now()-stepStart
+    if(dt>1)latencies.push(dt)
+    measured+=dt
+  }
+  const elapsed=performance.now()-wall
+  const start=performance.now()
+  const sheet=await eyes.view('Nia',capture('Nia'),0)
+  const sheetMs=performance.now()-start,dimensions=await drawSheet(sheet)
+  window.score={mode,ticks:frames,cold,elapsed,measured,meanMs:measured/frames,worstMs:Math.max(...latencies),sheetMs,
+    dimensions,before,after:{...scene.info().memory},...eyes.stats()}
+}
+async function variants(){
+  const kind=params.get('samples'),marks=params.get('marks')||'none',rows=[]
+  for(let i=0;i<40;i++)rows.push({at:i*.5,image:capture(stage(kind,i))})
+  const variants=[]
+  for(const tiles of [4,6,9,12,20,40]){
+    const start=performance.now(),sheet=await stitchEyes(rows,{marks,tiles,width:208,cadence:params.get('cadence')||'fixed'})
+    const ms=performance.now()-start
+    const img=new Image()
+    img.src=sheet.image;await img.decode()
+    if(tiles===Number(params.get('tiles')||6))await drawSheet(sheet)
+    variants.push({tiles,ms,w:img.width,h:img.height,chars:sheet.image.length})
+  }
+  window.score=variants
+}
+async function finalSheet(){
+  const kind=params.get('final'),first=stage(kind,0)
+  const {createEvents}=await import('../web/thoughtEvents.js')
+  const events=createEvents(s),eyes=createEyeMemory(s,capture)
+  s.settings.motion={mode:'both',tiles:Number(params.get('tiles')||6),width:208,cadence:'fixed'}
+  for(let i=0;i<40;i++){
+    const who=stage(kind,i)
+    events.sample(who)
+    if(i<39)eyes.keep(who,capture(who))
+  }
+  const sheet=await eyes.view(first,capture(first),0)
+  const dimensions=await drawSheet(sheet)
+  window.score={kind,who:first,legend:sheet.legend,dimensions,lines:events.since(first).lines,...eyes.stats()}
+}
+// Full worker decision path. Only the model and socket are replaced here.
+async function interval(){
+  const {createLife}=await import('../web/life.js')
+  const who=stage('pickup',0),turns=[],captures=[]
+  let release
+  Object.assign(s.settings,{auto:false,manner:'ask'})
+  const life=createLife(s,{ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},
+    eyes:n=>{
+      const at=performance.now(),image=capture(n)
+      captures.push([n,s.time,Math.round(performance.now()-at)])
+      return image
+    },model:()=>({ready:true,sees:true,room:48000}),
+    brain:(kind,c)=>{
+      turns.push(c)
+      if(turns.length===1)return new Promise(resolve=>{release=resolve})
+      return {kind:'talk',reply:''}
+    }})
+  life.hear(who,who,'I have a question.')
+  for(let i=1;i<=39;i++){
+    stage('pickup',i)
+    life.step(.5)
+    await new Promise(r=>setTimeout(r,165))
+  }
+  release({kind:'talk',reply:''})
+  await new Promise(r=>setTimeout(r,10))
+  life.hear(who,who,'What was Leo holding?')
+  for(let i=0;i<100&&turns.length<2;i++)await new Promise(r=>setTimeout(r,20))
+  const c=turns[1]
+  if(!c?.motion?.legend||!c.motion.lines.some(l=>l.includes('orange'))||
+    !c.private||JSON.stringify(s.minds).includes('base64,'))throw Error('Invalid memory handoff')
+  const dimensions=await drawSheet(c)
+  window.score={dimensions,legend:c.motion.legend,lines:c.motion.lines,questions:turns.length,captures}
+}
+let page=0
+window.lab={async step(){
+  if(params.has('interval'))return interval()
+  if(params.has('final'))return finalSheet()
+  if(params.has('test'))return profile()
+  if(params.has('samples'))return variants()
+  if(params.has('proof')){
+    for(let k=0;k<4;k++)for(let j=0;j<3;j++)await tile(kinds[k],[2,15,25][j],j*256,k*180,256,180)
+    return
+  }
+  if(params.has('scene')){
+    ctx.clearRect(0,0,innerWidth,innerHeight)
+    for(let j=0;j<10;j++)await tile(params.get('scene'),page*10+j,j%3*512,Math.floor(j/3)*360,512,360)
+    page++
+  }
+}}
+capture(stage('pickup',0))
+for(let i=0;i<80;i++){
+  await new Promise(r=>setTimeout(r,80));capture('Nia')
+  if(scene.people.Leo.root.layers.mask===2&&scene.people.Nia.root.layers.mask===2)break
+}
+window.real=[scene.people.Leo.root.layers.mask,scene.people.Nia.root.layers.mask]
+document.title='ready'
+</script>

@@ -46,21 +46,51 @@ def story(c, limit):
     return ("YOUR LIFE SO FAR\n" + "\n".join(reversed(kept)) + "\n\nRIGHT NOW\n") if kept else ""
 
 
+<<<<<<< here
 def identity(c, interactive=True, personal=True):
+=======
+def identity(c, interactive=True):
+    # Keep the longest identical prefix across residents and model slots. The
+    # private identity still precedes every task, picture and piece of history.
+>>>>>>> team 6
     parts = [TRUTH, INDEX]
     if interactive:
         if c.get("agency") == 2:
             parts.append(CONTROLS)
         parts.append(express.RULES)
+<<<<<<< here
     if personal:
         parts.append(who(c))
+=======
+    parts.append(who(c))
+>>>>>>> team 6
     return "\n\n".join(parts)
+
+
+def motion(c, picture, room):
+    evidence = c.get("motion")
+    if not isinstance(evidence, dict):
+        return ""
+    rows = []
+    if picture and evidence.get("legend"):
+        rows.append(tidy(evidence["legend"], 250))
+    limit = 4 if room < 7000 else 8
+    lines = evidence.get("lines")
+    if isinstance(lines, list) and lines:
+        rows.append("While you were thinking:" if evidence.get("during") else "Recent observations:")
+        rows.extend(tidy(line, 160) for line in lines[-limit:] if isinstance(line, str))
+    if evidence.get("recheck"):
+        rows.append("Your previous answer was not carried out. Review the current evidence before deciding.")
+    return "\n".join(rows)
 
 
 def compose(c, system, user, room):
     """Keep the same rules at every context size. Bound history before adding the active task."""
     text = user if isinstance(user, str) else next(p["text"] for p in user if p["type"] == "text")
     pictures = [] if isinstance(user, str) else [p for p in user if p["type"] != "text"]
+    observed = motion(c, bool(pictures), room)
+    if observed:
+        text = observed + "\n\n" + text
     limit = 900 if room < 7000 else 2600 if room < FULL else min(48000, room)
     # The normal dispatcher supplies identity once. Keep direct callers' task instructions too.
     head = system if system.startswith(TRUTH) else identity(c) + "\n\n" + system

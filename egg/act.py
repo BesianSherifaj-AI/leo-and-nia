@@ -25,6 +25,7 @@ TOPS = ["table", "piano", "computer", "kitchen", "game table", "bench", "big boa
 POWERS = ["fly", "foam", "bubbles", "confetti", "water", "firework", "light", "motor", "tone", "jump"]
 POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
 
+<<<<<<< here
 RULES = """Body steps run in sequence. You see real results afterwards.
 go to a place or person (run to hurry), circle, follow (0 seconds until stopped), walk metres forward/right (negative back/left), turn degrees (+right), jump, sit, stand, sit on the ground, look, point.
 body poses in tenths of seconds. greet offers a handshake, high five, fist bump, hug or holding hands. They decide.
@@ -32,6 +33,17 @@ take, give, put on furniture or floor, drop, throw, kick (power 0-100), use a sw
 say words or brackets, ask a resident, write a note, wait seconds.
 start opens an activity and takes you there: draw (board), build (small model on rug), outside build (by hand), computer (Python, building printer and workshop to design, test and fabricate your own 3D shapes and machines with parts, chips, plugs, motors, wheels and joysticks), invent (ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. Optional idea, together (alone or person), listed target, posture keep/sit/stand.
 take, give, greet, use, kick, throw and ride approach automatically. Use listed names. The host is You. Your own left and right. Ask for help for limits."""
+=======
+RULES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
+go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: metres forward and right, negative is back and left. For sideways only, forward is 0. For straight ahead, right is 0. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. look, point: at something or someone.
+body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
+greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
+take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
+ride: get on a vehicle, then drive it to a target, then get off.
+say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
+start: a longer activity of your own. draw (board), build (small model on the rug), outside build (houses, towers, anything big, by hand), computer (programs, calculations, and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test machines), invent (a quick ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
+>>>>>>> team 6
 ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
 START_KEYS = {"outside build": "site", "tic-tac-toe": "game", "telescope": "stargaze", "walk": "outside"}
@@ -234,6 +246,41 @@ def steps_schema(c):
     return {"anyOf": rows}
 
 
+def quick_step(steps):
+    """A single, complete step. The full grammar remains available for sequences and projects."""
+    choices, aliases, bare = [], {}, []
+    for row in steps["items"]["anyOf"]:
+        fields = row["properties"]
+        verb = fields["do"]["enum"][0]
+        args = [k for k in fields if k != "do"]
+        if not args:
+            bare.append(verb)
+        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "say"):
+            aliases[verb] = (verb, args[0])
+            choices.append(obj(**{verb: fields[args[0]]}))
+        elif verb == "walk":
+            aliases["sidestep"] = (verb, "right")
+            choices.append(obj(sidestep=fields["right"]))
+    if bare:
+        choices.append(one(bare))
+    return {"anyOf": choices}, aliases
+
+
+def expand_step(row, aliases):
+    """Translate a checked quick step into the same operation as the long form."""
+    if isinstance(row, str):
+        return {"do": row}
+    key, value = next(iter(row.items()))
+    verb, param = aliases[key]
+    step = {"do": verb, param: value}
+    if key == "sidestep":
+        step["forward"] = 0
+    return step
+
+
+SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. For several steps or a project use kind and steps instead, each step has do. Counts belong on one step. A longer project starts with {"do":"start","activity":"computer","idea":"...","together":"alone"} or another activity."""
+
+
 SITE = """You build outside, life-size and by hand, with blocks of half a metre and with free shapes. You decide everything, and look at it again after each turn.
 A site has x from 0 in the west, z from 0 in the north, and y 0 is the ground. How big it is stands in the question. A block at x 3 reaches from 3 to 4. People are 4 blocks tall, so a door is 2 wide and 4 high, and a room needs 5 or more in height.
 Blocks. A placement has: kind, from [x,y,z] and to [x,y,z], which fills everything between the two corners, facing (where the front points) and data (a number that some parts use, otherwise 0). hollow: true makes only the walls and leaves the inside empty. The walls of a house or tower always need hollow: true, otherwise it is solid and nobody can go in. A later placement replaces what was in that place, so doors and windows go straight into a finished wall. A block needs support or a neighbour. remove takes blocks away.
@@ -372,7 +419,12 @@ def request(kind, c):
         text = (f"Site x 0–{wide-1}, z 0–{deep-1}, y 0–39. Layers from ground up, dot is empty.\n" +
                 excerpt(str(c.get("view") or ""), 1200 if compact(c) else 9000 if big else 5200) + "\n" + _text(c, "shapes", 320 if compact(c) else 1600) + "\n" + _text(c, "power", 400) +
                 "\nplace or remove areas, add shapes, unshape by id (f12), press a switch at [x,y,z] or use a program.")
-        return (SITE if c.get("_room", 48000) < 13000 else manual.SITE), text, fields, dict(temperature=.5, tokens=2600 if big else 1100, timeout=150)
+        plain = [k for k in c["plain"] if k in kinds] if isinstance(c.get("plain"), list) else []
+        rules = SITE if c.get("_room", 48000) < 13000 else manual.SITE.replace("{blocks}", ", ".join(plain) or "none listed")
+        text += ("\nFor an edit, start with see (what is here before the edit), then the operation and then. "
+                 "place takes a list of {part, kind, from, to, facing, data, hollow}. A single block has equal corners. "
+                 "Only site results show what was placed. A note changes no blocks.")
+        return rules, text, fields, dict(temperature=.5, tokens=2600 if big else 1100, timeout=150)
     if kind == "invent":
         part = obj(name=words(18), shape=one(PIECES), at=some(number(0, 10), 3, 3), size=some(number(1, 10), 3, 3), tilt=some(number(-180, 180), 3, 3),
                    color=one(list(INK) + ["white", "silver", "gold"]), moves=one(["still", "spin", "roll", "swing", "bob", "blink"]), axis=one(["x", "y", "z"]), glow={"type": "boolean"})

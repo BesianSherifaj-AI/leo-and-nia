@@ -1,0 +1,160 @@
+"""Offline checks for one-turn decisions, grammar equivalence and slot use."""
+import copy
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+EGG = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(EGG))
+with patch.dict(os.environ, USERPROFILE=str(EGG.parent / "work"), PATH=""):
+    import inference
+    import life
+    import resident
+
+BASE = dict(name="Leo", agency=2, source="host", must=True, people=["Nia"], places=["table"],
+            small=["orange"], attention=dict(targets=[], working=[]))
+
+
+def expand(rule, definitions):
+    if isinstance(rule, dict):
+        if "$ref" in rule:
+            ref = rule["$ref"]
+            assert ref.startswith("#/$defs/")
+            return definitions[ref.split("/")[-1]]
+        return {k: expand(v, definitions) for k, v in rule.items() if k != "$defs"}
+    if isinstance(rule, list):
+        return [expand(v, definitions) for v in rule]
+    return rule
+
+
+class QuickTest(unittest.TestCase):
+    def turn(self, raw, kind="hear", **options):
+        self.schema = None
+        before = copy.deepcopy(raw)
+        def decide(messages, schema, **kw):
+            self.schema = schema
+            self.messages = messages
+            return raw
+        with patch.object(inference, "room", return_value=48000), patch.object(inference, "decide", side_effect=decide) as ask:
+            result = life.think(kind, dict(BASE, **options))
+        self.assertEqual(ask.call_count, 1)
+        self.assertEqual(raw, before)
+        self.assertTrue(resident._fits(raw, self.schema))
+        return result
+
+    def test_only_one_explicit_step_and_the_same_checks_as_a_long_plan(self):
+        for short, step in (({"jump": 3}, dict(do="jump", times=3)),
+                            ({"look": "Nia"}, dict(do="look", at="Nia")),
+                            ({"sidestep": -1}, dict(do="walk", forward=0, right=-1)),
+                            ({"turn": 90}, dict(do="turn", degrees=90)),
+                            ("stand", dict(do="stand")),
+                            ({"take": "orange"}, dict(do="take", what="orange"))):
+            fast = self.turn({"quick": short})
+            full = self.turn(dict(kind="order", steps=[step], finished=True))
+            self.assertEqual(fast, full)
+            self.assertFalse(resident._fits(dict(kind="order", steps=[step]), self.schema))
+        for raw in (dict(quick={"jump": 0}), dict(quick={"sidestep": 7}), dict(quick="eat"),
+                    dict(quick={"look": "absent"}), dict(quick={"look": "Nia", "jump": 3}),
+                    dict(quick={"jump": 1}, finished=False), dict(quick="stand", kind="order"),
+                    dict(quick="stand", mind="pass"), dict(answer="yes", steps=[])):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                self.turn(raw)
+        with self.assertRaises(ValueError):
+            self.turn({"quick": {"take": "orange"}}, full=True)
+
+    def test_speech_silence_private_cues_and_authority(self):
+        for must in (True, False):
+            r = self.turn(dict(quick={"look": "Nia"}, reply="[nod]", when="after"), must=must)
+            self.assertEqual(r["kind"], "order" if must else "yes")
+            self.assertTrue(r["finished"] and r["express"])
+            self.assertEqual(r["when"], "after")
+        self.assertEqual(self.turn(dict(quick="stand"), source="viewer")["kind"], "yes")
+        for line in ("", "Nia.", "[nod]"):
+            r = self.turn(dict(answer=line), must=False, free=True, private=True)
+            self.assertEqual((r["kind"], r["steps"]), ("talk", []))
+            self.assertEqual(r["reply"], line if line != "[nod]" else "")
+            self.assertEqual(bool(r.get("express")), line == "[nod]")
+        with self.assertRaises(ValueError):
+            self.turn(dict(answer="Private"), muted=True)
+        self.assertEqual(self.turn(dict(mind="decline"), kind="act")["mode"], "decline")
+        r = self.turn(dict(kind="order", steps=[dict(do="jump", times=2)], finished=False))
+        self.assertFalse(r["finished"])
+
+    def test_only_local_single_level_grammar_references(self):
+        targets = [dict(id="thing:place:station-" + str(i), label="station") for i in range(10)]
+        for kind, raw in (("hear", dict(quick="stand")), ("site", dict(then="give up")),
+                          ("act", dict(steps=[], then="finished")), ("choose", dict(do="nothing")),
+                          ("code", dict(do="leave"))):
+            self.turn(raw, kind=kind, attention=dict(targets=targets), places=["table " + str(i) for i in range(60)],
+                      options=["nothing", "draw"], kinds=["wood", "stone"], workshop=dict(rev=1, kind="solid"))
+            initial = copy.deepcopy(self.schema)
+            wire = inference._wire(self.schema)
+            self.assertEqual(self.schema, initial)
+            self.assertNotIn('"$ref"', json.dumps(wire["$defs"]))
+            canonical = {"type": "object", "anyOf": initial["anyOf"]}
+            self.assertEqual(expand(wire, wire["$defs"]), canonical)
+            self.assertLess(len(json.dumps(wire)), len(json.dumps(canonical)))
+        self.turn(dict(quick="stand"), places=["door"])
+        self.assertNotIn("station-1", json.dumps(inference._wire(self.schema)))
+
+    def test_work_keeps_the_full_tool_manual_and_observation_first(self):
+        self.turn(dict(then="give up"), kind="site", kinds=["blue", "lamp"], plain=["blue", "pink"],
+                  view="", shapes="")
+        head, current = (m["content"] for m in self.messages)
+        self.assertIn("Plain blocks: blue.", head)
+        self.assertNotIn("{blocks}", head)
+        self.assertIn("A single block has equal corners", current)
+        edit = next(w for w in self.schema["anyOf"] if "place" in w["required"])
+        self.assertEqual(list(edit["properties"])[:2], ["see", "place"])
+        self.turn(dict(do="leave"), kind="code", workshop=dict(rev=0, kind="", summary="Empty editor."))
+        head = self.messages[0]["content"]
+        self.assertIn("Solid tools:", head)
+        self.assertIn("Assembly tools:", head)
+        self.assertIn("Normal Python:", head)
+
+
+class SlotsTest(unittest.TestCase):
+    def test_a_running_order_already_uses_the_reserved_slot(self):
+        gate = inference._Gate()
+        for _ in range(3):
+            gate.enter(6, 4, 0)
+        with self.assertRaises(RuntimeError):
+            gate.enter(6, 4, 0)
+        gate.enter(-3, 4, 0)
+        gate.leave(6)
+        gate.enter(5, 4, 0)
+        self.assertEqual((gate.busy, gate.urgent, gate.line), (4, 1, []))
+        with self.assertRaises(RuntimeError):
+            gate.enter(-3, 4, 0)
+        gate.leave(-3)
+        with self.assertRaises(RuntimeError):
+            gate.enter(6, 4, 0)
+        for _ in range(3):
+            gate.leave(6)
+        self.assertEqual((gate.busy, gate.urgent, gate.line), (0, 0, []))
+
+    def test_aggregate_timings_and_token_counts(self):
+        rows = [(1, 10, 200, .25, .75), (2, 12, 210, 0, 2)]
+        self.assertEqual(inference._latency(rows),
+                         dict(samples=2, promptTokens=410, outputTokens=22, meanQueueMs=125,
+                              meanModelMs=1375, p50Ms=1000, p95Ms=2000))
+        self.assertEqual(inference._latency([]), {"samples": 0})
+
+    def test_retired_backend_never_receives_a_waiting_prompt(self):
+        class Retire(inference._Gate):
+            def enter(self, *args):
+                super().enter(*args)
+                inference._server = None
+        with patch.object(inference, "_server") as server, patch.object(inference, "_gate", Retire()):
+            server.slots = 4
+            with self.assertRaisesRegex(RuntimeError, "while this turn was waiting"):
+                inference.decide([dict(role="user", content="synthetic")], {}, rank=0)
+            server.request.assert_not_called()
+            self.assertEqual((inference._gate.busy, inference._gate.urgent), (0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

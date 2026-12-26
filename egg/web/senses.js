@@ -1,8 +1,9 @@
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
-import {campfire,pond,solids,landmarks,plot} from './places.js'
+import {campfire,pond,solids,landmarks,plot,boardSpots,surfaces,land,trees} from './places.js'
 import {zone} from './nav.js'
-import {B,cell,kinds} from './grid.js'
+import {B,cell,kinds,solidAt} from './grid.js'
+import {gazeAngles} from './express.js'
 import {near as shapesNear,topAt,inside} from './forms.js'
 import {airTemperature,lightHour} from './clock.js'
 
@@ -38,7 +39,7 @@ export function cook(parts,seconds){
 
 // ---------- The body ----------
 export const freshBody=()=>({food:78,wet:0,warm:21.5,felt:[]})
-export const feelIt=(s,n,text)=>{const p=s.people[n];if(!p)return;const b=p.sense??=freshBody();b.felt??=[];if(b.felt.at(-1)?.text===text&&s.time-b.felt.at(-1).at<4)return;b.felt=[...b.felt,{text,at:Math.round(s.time)}].slice(-6)}
+export const feelIt=(s,n,text)=>{const p=s.people[n];if(!p)return;const b=p.sense??=freshBody();b.felt??=[];if(b.felt.at(-1)?.text===text&&s.time-b.felt.at(-1).at<4)return;b.felt=[...b.felt,{text,at:Math.round(s.time*100)/100}].slice(-6)}
 const under=(s,p)=>{for(let y=Math.floor((p.y+2.2)/B);y<Math.floor((p.y+14)/B);y+=1)if(cell(s,Math.floor(p.x/B),y,Math.floor(p.z/B)))return true;return shapesNear(s,p.x,p.z).some(f=>[2.4,3,4,5,6.5,8,10].some(u=>inside(f,p.x,p.y+u,p.z)))}
 export const roofed=(s,p)=>zone(p)==='in'||under(s,p)
 export function surroundingHeat(s,p){
@@ -152,4 +153,60 @@ export const bodyText=(s,n)=>{
 export function senses(s,n){
   const b=s.people[n].sense??=freshBody()
   return {hear:sounds(s,n),touch:touch(s,n),smell:smells(s,n),taste:b.taste?[b.taste.text]:[],body:bodyText(s,n),warm:Math.round(surroundingHeat(s,s.people[n])),food:Math.round(b.food),wet:Math.round(b.wet*100)}
+}
+
+// Between photographs, use the eye camera's angular limits and measured scene
+// geometry. This is a line of sight to a point, never a read of a peer's mind.
+const furniture=[...Object.values(solids),...Object.values(surfaces)]
+const boards=boardSpots.map(b=>({...b,c:Math.cos(b.yaw),u:Math.sin(b.yaw)}))
+export function eyesOpen(s,n){
+  const p=s.people[n],m=s.minds[n],v=p?.face?.v
+  return !!(p&&m&&!p.asleep&&!p.away&&m.vision!==false&&
+    !(p.face?.lids>=.92||v?.eyeBlinkLeft>=.92&&v?.eyeBlinkRight>=.92))
+}
+export function sightLine(s,n){
+  const p=s.people[n],size=s.cast?.[n]?.look?.size||1
+  const eye={x:p.x,y:p.y+(1.6-(p.crouch||0))*size+(1-size)*(p.sitProgress||0)*((p.seatContact?.y??.5)-p.y),z:p.z}
+  const {yaw,pitch}=gazeAngles(p,eye),open=eyesOpen(s,n)
+  const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch)
+  const hour=s.practiceRoom?12:s.sky?.light??s.sky?.hour??12,far=clamp(Math.min(hour-4,22-hour)*6,8,24)
+  function sees(q,name){
+    if(!open||!q)return false
+    const dx=q.x-eye.x,dy=q.y-eye.y,dz=q.z-eye.z,d2=dx*dx+dy*dy+dz*dz
+    const ahead=dx*sy-dz*cy,depth=ahead*cp+dy*sp
+    if(!(depth>.08&&d2<=far*far)||Math.abs(dx*cy+dz*sy)>depth*.98||Math.abs(dy*cp-ahead*sp)>depth*.7)return false
+    function blocked(b,r,tall){
+      const u=b.x-eye.x,w=b.z-eye.z,f=(u*dx+w*dz)/(dx*dx+dz*dz)
+      if(!(f>0&&f<1))return false
+      const y=eye.y+dy*f
+      return y>b.y&&y<b.y+tall&&(dx*f-u)**2+(dz*f-w)**2<r*r
+    }
+    for(const k in s.people){
+      const b=s.people[k]
+      if(k!==n&&k!==name&&!b.away&&blocked(b,.19,1.72-(b.crouch||0)))return false
+    }
+    if(!s.practiceRoom&&Math.max(eye.x**2+eye.z**2,q.x**2+q.z**2)>land.shell**2){
+      for(let i=0;i<trees.length;i++){
+        const t=trees[i]
+        if(!s.grid.felled?.includes(i)&&blocked({x:t.x,y:0,z:t.z},.22,3.5))return false
+      }
+    }
+    const steps=Math.ceil(Math.sqrt(d2)/.11)
+    let inside=eye.x*eye.x+eye.z*eye.z<land.shell**2
+    for(let i=1;i<=steps;i++){
+      const f=i/steps,x=eye.x+dx*f,y=eye.y+dy*f,z=eye.z+dz*f
+      if(i<steps&&solidAt(s,x,y,z))return false
+      if(s.practiceRoom)continue
+      const here=x*x+z*z<land.shell**2
+      if(inside!==here&&(s.locked||Math.abs(x)>1.5||z<0))return false
+      inside=here
+      if(i===steps)break
+      if(here&&y<1.92)for(const a of furniture)if(y<a.top&&Math.abs(x-a.x)<a.rx&&Math.abs(z-a.z)<a.rz)return false
+      if(y>.68&&y<2.82)for(const a of boards){
+        if(Math.abs((x-a.x)*a.c+(z-a.z)*a.u)<2.16&&Math.abs(-(x-a.x)*a.u+(z-a.z)*a.c+.335)<.185)return false
+      }
+    }
+    return true
+  }
+  return {open,yaw,pitch,sees}
 }
