@@ -104,22 +104,4 @@ export function views(cells){
   return 'From the front, x 0 to 9:\n'+front+'\nFrom the right side, z 0 to 9:\n'+right+'\n'+[...new Set(cells.map(c=>nameOf[c[3]]).filter(Boolean))].map(k=>letters[k]+' '+k).join(', ')
 }
 
-const semitone={C:0,D:2,E:4,F:5,G:7,A:9,B:11}
-export function key(text){
-  const m=/^([A-Ga-g])([#b♭♯]?)(-?\d)$/.exec(String(text).trim())
-  return m?semitone[m[1].toUpperCase()]+(m[2]==='#'||m[2]==='♯'?1:m[2]?-1:0)+12*(Number(m[3])+1):null
-}
-// "E4 1" is a note, "C4+E4 2" is two keys at once, "rest 1" is silence.
-export function phrase({bpm,notes}){
-  const beat=60/clamp(Number(bpm)||90,50,170),out=[];let at=0
-  for(const item of notes.slice(0,24)){
-    const [names,length]=String(item).trim().split(/[\s:]+/),beats=clamp(Number(length)||1,.25,4)
-    const keys=[...new Set(names.split('+').map(key).filter(k=>k!==null&&k>=33&&k<=96))].slice(0,5)
-    if(!keys.length&&!/^(?:r|rest|-)$/i.test(names))continue
-    for(const k of keys)out.push([+(at*beat).toFixed(3),k,+Math.max(.08,beats*beat*.94).toFixed(3),.74])
-    at+=beats
-    if(at*beat>24)break
-  }
-  if(!out.length)throw Error('There were no playable notes.')
-  return out
-}
+export {key,phrase} from './notes.js'

@@ -29,7 +29,7 @@ _REQUIRED = {
 
 BRACKETS = 14
 # What a turn of work is made of. Any one of these is a piece of real work.
-_MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("notes",), "moves": ("moves",), "shot": ("power",), "play": ("move",),
+_MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("action", "notes"), "moves": ("moves",), "shot": ("power",), "play": ("move",),
          "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "program", "remove", "unshape", "press"), "invent": ("parts",)}
 
 
@@ -56,7 +56,7 @@ def _ways(kind, fields, thought):
                 work = {"see": fields["see"], main: full, **work}
             if "give up" in (work.get("then") or {}).get("enum", []):
                 work["then"] = one([k for k in work["then"]["enum"] if k != "give up"])  # Giving up has its own answer without a new piece.
-            extra = {"phrase": ["bpm"], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"], "moves": ["see"]}.get(kind, [])
+            extra = {"phrase": ["bpm"] if main == "notes" else [], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"], "moves": ["see"]}.get(kind, [])
             need = tuple(dict.fromkeys([main, *base, *extra]))
             if kind == "site" and work.get("say") is not None:
                 # Keep see and the edit adjacent. A resident who starts with

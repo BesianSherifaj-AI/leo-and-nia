@@ -8,6 +8,7 @@ import {createStageCast} from './stagecast.js'
 import {createScene} from './scene.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
+import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
 
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search)
@@ -63,7 +64,7 @@ function slow(s){
   text($('title'),s.show.title)
   const h=Math.floor(s.sky.hour),m=Math.floor(s.sky.hour%1*60)
   text($('when'),String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+', '+(sky[s.sky.weather]||s.sky.weather)+(s.paused?', paused':''))
-  text($('mind'),s.engine.label)
+  text($('mind'),nowPlaying(s)||s.engine.label)
   const g=s.show.goal
   $('goal').hidden=!g?.label;text($('goalName'),g.label);text($('goalCount'),g.now+' / '+g.target);$('goalBar').style.width=Math.min(100,100*g.now/g.target)+'%'
   const now=choose(s,performance.now())

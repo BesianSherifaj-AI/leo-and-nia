@@ -162,6 +162,7 @@ function makeArm(body,side,sign){
       handDir.addScaledVector(tmp,.38-handDir.length())
     }
     handDir.normalize()
+    if(finite(motor?.musicAim))handDir.copy(motor.musicAim)
     // End-on targets can ask the wrist to bend past a right angle. Give up
     // some of that palm tilt before moving a contact point or stretching a link.
     const limit=.85+.10*(motor?.support||0)

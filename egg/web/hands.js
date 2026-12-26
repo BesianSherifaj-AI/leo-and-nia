@@ -1,3 +1,4 @@
+import {applyMusicPose} from './fingering.js'
 // Positions and velocities live in the resident's frame (right, up, forward).
 // Keeping the path here lets a turn or a moving seat carry the arm along.
 import {solids,tops,surfaces} from './places.js'
@@ -315,6 +316,7 @@ export function solveHands(s,n,dt){
     c.normal=arc(c.fromNormal,normal,u);h.normal=f.turn(c.normal)
     c.spread=h.spread=c.fromSpread+(spread-c.fromSpread)*u
     c.curl=curl.map((a,i)=>h.curl[fingers[i]]=c.fromCurl[i]+(a-c.fromCurl[i])*u)
+    applyMusicPose(s,n,side,h)
     c.active=busy||!!g||requested||t<1
     if(busy){
       c.point=goal;c.world=p[key];c.velocity=v();c.hint=null

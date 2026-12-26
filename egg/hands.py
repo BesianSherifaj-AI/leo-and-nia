@@ -77,7 +77,8 @@ def request(kind, c):
         view = str(c.get("views") or "")[:1600]
         return (manual.BUILD if roomy(c) else BUILD), "Now up to 4 placements. keep going gives you the next ones after you have looked, for as many turns as you want." + LOOK + _aim(c, "build") + " Dot is empty.\n" + view, dict(see=words(110), blocks=some(block, 0, 4), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
     if kind == "phrase":
-        return PLAY, "Now a phrase of up to 16 entries. keep going continues the piece for as long as you want. finished ends the piece successfully after these notes or after the last phrase. give up reports the task as unfinished.", dict(bpm=number(50, 170), notes=some(words(22), 0, 16), then=one(THEN), title=words(46)), dict(temperature=.85, tokens=320)
+        from ability_music import request as music_request
+        return music_request(c)
     if kind == "moves":
         num = {"type": "number"}
         joints = "headYaw headPitch eyeYaw eyePitch torsoYaw torsoPitch step side turn crouch weight lean relax soft".split()
@@ -138,6 +139,9 @@ def checked(kind, r):
         r["see"] = speech(r["see"], 110)
     if "title" in r:
         r["title"] = name(r["title"])
+    if kind == "phrase":
+        from ability_music import checked as music_checked
+        return music_checked(r)
     if kind == "moves":
         # Reject malformed keyframes before dispatch so the resident can
         # correct the same turn. The body still measures and reports reach.

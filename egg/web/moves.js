@@ -274,8 +274,9 @@ export function moveAction(a){
 }
 // The music bus gives a live tune priority over the stage pulse. An
 // unmeasured tune never borrows the tempo of the muted metronome.
+import {songBeat} from './stagebeat.js'
 function playingBeat(s){
-  if(s.tune&&!s.tune.over)return {at:s.tune.at,bpm:s.tune.bpm??null}
+  if(s.tune&&!s.tune.over)return songBeat(s)
   return s.stage?.active&&s.stage.beat?{at:0,bpm:s.stage.bpm??null}:null
 }
 export function moveInfo(s,n){

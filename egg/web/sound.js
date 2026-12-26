@@ -1,7 +1,7 @@
-// Sound for a window: the piano in the room, both voices and quiet room effects.
-// Everything is synthesised or spoken locally, so a stream has no music claims.
+// Sound for one window. Speech retains a separate bus and its own clock.
+import {instruments,limiter,roomSend,transport} from './instruments.js'
 import {compose} from './music.js'
-import {createBeat} from './stagebeat.js'
+import {createBeat,pace} from './stagebeat.js'
 
 // English SAPI 0..21. For L (14) the tongue rises behind the incisors.
 // Borrow part of the dental shape to bring it forward, further for TH (17).
@@ -79,21 +79,28 @@ function outputTime(ac){
   return ac.currentTime-(ac.outputLatency||0)-(ac.baseLatency||0)
 }
 
+// The input window monitors immediately. Other windows hear the worker's key events.
+export const studioSource=String(performance.timeOrigin)
+let studio
+export function studioLive(midi,velocity,instrument='piano',options={}){
+  if(!studio&&!velocity)return
+  return (studio??createSound('')).live(midi,velocity,instrument,options)
+}
+
 export function createSound(key,levels={}){
   const beat=createBeat()
+  let keySerial=0,keySession
   const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
-  let ac,out,bus={},started=false,tuneId=0,cursor=0,last={},voice=null,seen=null,heard=null,back=null,noise
+  let ac,out,bus={},started=false,rack,schedule,backRack,effectRack,last={},voice=null,seen=null,heard=null,back=null,noise
   function start(){
     if(started){ac.resume();return}
     started=true
-    ac=new AudioContext({latencyHint:'playback'})
-    const limit=ac.createDynamicsCompressor();limit.threshold.value=-10;limit.ratio.value=8;limit.connect(ac.destination)
+    ac=new AudioContext({latencyHint:'interactive'})
+    const limit=limiter(ac)
     out=ac.createGain();out.connect(limit)
     for(const k of ['voice','piano','effects','music']){bus[k]=ac.createGain();bus[k].connect(out)}
-    // A small wooden room: short, warm and mostly dry.
-    const n=ac.sampleRate*1.3,ir=ac.createBuffer(2,n,ac.sampleRate)
-    for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**3.4}
-    const room=ac.createConvolver(),wet=ac.createGain();room.buffer=ir;wet.gain.value=.16;room.connect(wet);wet.connect(out)
+    rack=instruments(ac,bus.piano);schedule=transport(ac,rack)
+    const room=roomSend(ac,out)
     for(const k of ['piano','effects','music'])bus[k].connect(room)
     noise=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noise.getChannelData(0);let b=0
     for(let i=0;i<d.length;i++){b=.97*b+.03*(Math.random()*2-1);d[i]=b*7+(Math.random()*2-1)*.12}
@@ -104,17 +111,15 @@ export function createSound(key,levels={}){
     out.gain.setTargetAtTime(level.master,ac.currentTime,.05)
     for(const k in bus)bus[k].gain.setTargetAtTime(level[k],ac.currentTime,.08)
   }
-  // Struck-string sound: a few partials, each fading faster than the one below.
-  function note(at,midi,length,velocity,to=bus.piano,soft=false){
-    const f=440*2**((midi-69)/12),hold=Math.max(.12,length),ring=Math.min(3.2,1.1+hold*1.1)*(midi>76?.7:1)
-    const g=ac.createGain(),tone=ac.createBiquadFilter();tone.type='lowpass';tone.frequency.value=Math.min(9000,f*(soft?3:5)+velocity*2200)
-    g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(velocity*(soft?.16:.26),at+(soft?.03:.004))
-    g.gain.exponentialRampToValueAtTime(velocity*.07+.0002,at+hold);g.gain.exponentialRampToValueAtTime(.0001,at+hold+ring*.5)
-    g.connect(tone);tone.connect(to)
-    for(const [k,v,type] of soft?[[1,1,'sine'],[2,.18,'sine']]:[[1,1,'triangle'],[2.002,.34,'sine'],[3.006,.13,'sine']]){
-      const o=ac.createOscillator(),p=ac.createGain();o.type=type;o.frequency.value=f*k;p.gain.value=v
-      o.connect(p);p.connect(g);o.start(at);o.stop(at+hold+ring*.5+.05)
-    }
+  function live(midi,velocity,instrument='piano',options={}){
+    if(velocity&&(!started||ac.state!=='running'))start()
+    rack?.live(midi,velocity,instrument,options)
+  }
+  function note(at,midi,length,velocity,to,soft=false){
+    const player=to===bus.music?(backRack??=instruments(ac,to)):(effectRack??=instruments(ac,to))
+    const options=typeof midi==='object'?midi:{midi}
+    return player.play([at,options.midi,options.length??length,options.velocity??velocity,
+      options.instrument??(soft?'marimba':'piano'),'effect',options],at)
   }
   function hush(freq,q,length,gain,type='bandpass',slide=0){
     const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime
@@ -127,7 +132,7 @@ export function createSound(key,levels={}){
   // Short synthesised sounds for everything that happens on the land.
   function tap(freq,to,length,gain,type='sine'){const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+length+.02)}
   const effects={
-    note:v=>note(ac.currentTime+.01,54+(Number(v)||12),.35,.6,bus.effects),pop:()=>{tap(520,130,.09,.4,'triangle');hush(1800,1,.05,.3)},bubble:()=>tap(420,980,.11,.1),splash:()=>hush(1500,.5,.35,.12),
+    note:v=>note(ac.currentTime+.01,v&&typeof v==='object'?v:54+(Number(v)||12),.35,.6,bus.effects),pop:()=>{tap(520,130,.09,.4,'triangle');hush(1800,1,.05,.3)},bubble:()=>tap(420,980,.11,.1),splash:()=>hush(1500,.5,.35,.12),
     burst:()=>{tap(150,38,.7,.5);hush(900,.4,1.5,.5,'lowpass',180);setTimeout(()=>hush(5200,.5,.8,.14),160)},cheer:()=>{chime([72,76,79,84],.08);hush(1300,.4,1.6,.16,'bandpass',900)},clap:()=>hush(1700,.8,.09,.9),
     kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},place:()=>{tap(330+Math.random()*120,170,.07,.22,'triangle')},dig:()=>hush(700,.8,.11,.4),thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
   }
@@ -196,15 +201,16 @@ export function createSound(key,levels={}){
   function update(s){
     speech(s)
     if(!started||ac.state!=='running'||!s.people)return
-    const now=ac.currentTime,t=s.tune
-    if(t&&!t.over&&s.time<t.at+t.length&&!s.paused){
-      if(tuneId!==t.id){tuneId=t.id;cursor=t.notes.findIndex(k=>k[0]+t.at>=s.time-.05);if(cursor<0)cursor=t.notes.length}
-      while(cursor<t.notes.length&&t.at+t.notes[cursor][0]<s.time+.18){
-        const [a,midi,len,vel=.6]=t.notes[cursor++];note(Math.max(now,now+t.at+a-s.time),midi,len,vel)
+    const now=ac.currentTime,playing=schedule(s,pace(s),outputTime(ac))
+    if(s.session!==keySession){keySession=s.session;keySerial=0;rack.silence()}
+    const eventsIn=s.musicKeys
+    if(eventsIn?.length&&eventsIn.at(-1).id>keySerial){
+      for(const e of eventsIn)if(e.id>keySerial){
+        keySerial=e.id
+        if(e.source!==studioSource&&(!e.velocity||!s.paused&&Math.abs(s.time-e.at)<.6))rack.live(e.midi,e.velocity,e.instrument)
       }
     }
     // Optional background music. New each time, and silent while someone plays.
-    const playing=t&&!t.over&&s.time<t.at+t.length
     if(level.music>0&&!playing&&!beat(s,ac,bus.music)&&!s.paused){
       if(!back||back.done<now-4)back={notes:compose(s.sky?.hour>19||s.sky?.hour<6?'dreamy':'calm').notes,at:now+.4,i:0,done:Infinity}
       while(back.i<back.notes.length&&back.at+back.notes[back.i][0]*1.15<now+.25){const [a,midi,len,vel]=back.notes[back.i++];note(Math.max(now,back.at+a*1.15),midi-(midi>66?0:0),len*1.6,vel*.6,bus.music,true)}
@@ -232,5 +238,5 @@ export function createSound(key,levels={}){
     }
     rain(s.sky?.weather==='rain')
   }
-  return {start,update,mouth,set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
+  return studio={start,update,mouth,live,allOff(){rack?.silence()},set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
 }
