@@ -1,0 +1,112 @@
+// Isolated rig fixtures for checking seams before the live pose controllers are available.
+import * as T from '../../../web/vendor/three.module.min.js'
+import {loadHuman} from '../../../web/human.js'
+const query=new URLSearchParams(location.search),get=(key,d)=>query.get(key)??d
+function options(key){
+  const raw=get(key,'{}')
+  return JSON.parse(raw.startsWith('%')?decodeURIComponent(raw.replaceAll('+',' ')):raw)
+}
+const who=get('who','leo'),pose=get('pose','stand'),t=+get('t',1),cam=get('cam','body')
+const gl=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true})
+gl.setSize(innerWidth,innerHeight)
+gl.shadowMap.enabled=true
+gl.shadowMap.type=T.PCFSoftShadowMap
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(28,innerWidth/innerHeight,.01,50)
+const lights={day:[2.01,0xffefd9,1.94,1.26],warm:[1.1,0xffb46a,2.4,.7],night:[.7,0x8fb0ff,.8,.5]}[get('light','day')]
+scene.background=new T.Color(lights[0]<1?0x141a28:0xd8d3ca)
+const sun=new T.DirectionalLight(lights[1],lights[2]),rim=new T.DirectionalLight(0xd9f3ff,lights[3])
+sun.position.set(-4,8,4);rim.position.set(5,4,-6)
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048)
+Object.assign(sun.shadow.camera,{left:-2.5,right:2.5,top:2.5,bottom:-2.5,near:.1,far:24})
+sun.shadow.normalBias=.01
+scene.add(sun,rim,new T.HemisphereLight(0xf6fbff,0xf3e9e0,lights[0]))
+const body=await loadHuman(who,{}, {quality:get('quality','high'),from:query.get('models')||undefined})
+scene.add(body.root)
+if(query.has('look'))body.setLook(options('look'))
+body.setDetail(get('detail','near'))
+body.setHead(!query.has('hide'))
+for(const [k,v] of Object.entries(options('shapes')))body.shape(k,v)
+const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z), B=body.bones, W=k=>B[k].getWorldPosition(V())
+const Q=o=>o.getWorldQuaternion(new T.Quaternion())
+const rot=(k,q)=>{
+  const o=B[k],parent=Q(o.parent)
+  o.quaternion.premultiply(parent.clone().invert().multiply(q).multiply(parent))
+  o.updateWorldMatrix(true,true)
+}
+function aim(k,end,dir,f=1){
+  const a=W(end).sub(W(k)).normalize(),b=dir.clone().normalize()
+  const arc=new T.Quaternion().setFromUnitVectors(a,b)
+  rot(k,new T.Quaternion().slerp(arc,f))
+}
+function bend(k,axis,deg){rot(k,new T.Quaternion().setFromAxisAngle(axis.normalize(),deg*Math.PI/180))}
+const forward=V(0,0,-1),up=V(0,1,0)
+for(const [s,sign] of [['l',-1],['r',1]]){
+  const thigh='thigh_'+s,knee='calf_'+s,foot='foot_'+s,arm='upperarm_'+s,elbow='lowerarm_'+s,hand='hand_'+s
+  const swing=pose==='walk'?sign*Math.cos(t*Math.PI*2):0
+  const footQ=Q(B[foot])
+  let leg=0,ankle=0
+  if(pose==='sit'){leg=90*t}
+  if(pose==='crouch'){leg=77*t;ankle=-37*t}
+  if(pose==='walk'){leg=swing*25;ankle=leg-10-18*Math.max(0,-swing)}
+  const dir=a=>V(0,-Math.cos(a*Math.PI/180),-Math.sin(a*Math.PI/180))
+  aim(thigh,knee,dir(leg));aim(knee,foot,dir(ankle))
+  rot(foot,footQ.multiply(Q(B[foot]).invert()))
+  let shoulder=V(.11*sign,-1,.3*swing),forearm=V(.05*sign,-1,-.22+.35*swing)
+  if(pose==='up'){shoulder=V(.32*sign,.95,-.18);forearm=V(.02*sign,1,-.22)}
+  if(pose==='face'){shoulder=V(.05*sign,-.36,-.92);forearm=V(-.39*sign,.84,.35)}
+  if(pose==='sit'){shoulder=V(.12*sign,-1,-.12);forearm=V(-.33*sign,-.22,-1)}
+  if(pose==='crouch'){shoulder=V(.3*sign,-.7,-.85);forearm=V(.14*sign,.47,-.9)}
+  if(pose==='elbow'){shoulder=V(.4*sign,-.96,-.14);forearm=V(-.05*sign,.64,-.77)}
+  if(pose!=='bind'&&pose!=='fist'){
+    const mix=['up','face','elbow'].includes(pose)?t:1
+    aim(arm,elbow,shoulder,mix);aim(elbow,hand,forearm,mix)
+  }
+  if(cam==='figure'&&pose==='stand'){
+    const across=W('index_01_'+s).sub(W('pinky_01_'+s)).normalize().multiplyScalar(-sign)
+    for(const [digit,curl] of [['index',10],['middle',14],['ring',18],['pinky',21]]){
+      for(let i=1;i<=3;i++)bend(digit+'_0'+i+'_'+s,across,curl*[0,.65,1,.47][i])
+    }
+  }
+  if(pose==='fist'||pose==='elbow'){
+    const across=W('index_01_'+s).sub(W('pinky_01_'+s)).normalize().multiplyScalar(-sign)
+    for(const finger of ['index','middle','ring','pinky','thumb']){
+      for(let i=1;i<=3;i++)bend(finger+'_0'+i+'_'+s,across,t*(finger==='thumb'?22:[0,58,79,47][i]))
+    }
+    const axis=W(hand).sub(W(elbow)).normalize()
+    bend(hand,axis,80*sign*t);bend('lowerarm_twist_'+s,axis,40*sign*t)
+  }
+}
+if(pose==='crouch')bend('spine_01',V(1,0,0),-23*t)
+if(pose==='turn')bend('head',up,42*t)
+const mark=(bone,key)=>V(...body.marks[key]).applyMatrix4(B[bone].matrixWorld)
+body.root.position.y-=Math.min(...['l','r'].map(s=>mark('foot_'+s,'sole_'+s).y))
+body.root.updateMatrixWorld(true)
+let target=V(0,pose==='sit'?.71:pose==='crouch'?.65:pose==='up'?1.05:.9,0),distance=pose==='up'?4.64:3.95
+if(cam==='face'){target=W('eye_l').lerp(W('eye_r'),.5);target.y-=.024;distance=.72}
+if(cam==='profile'){target=W('eye_l').lerp(W('eye_r'),.5);target.z+=.063;target.y-=.017;distance=.77}
+if(cam==='hands'){target=mark('hand_l','palm_l');distance=.56}
+if(cam==='chest'){target=W('upperarm_l').lerp(W('upperarm_r'),.5);target.y-=.12;distance=1.55}
+if(cam==='feet'){target=W('foot_l');distance=.72}
+if(cam==='knee'){target=W('calf_l');distance=1.14}
+// Two adjacent 768 px tiles share a full-length camera and ground plane.
+// This lets the queued renderer put complete figures beside portrait pairs.
+if(cam==='figure'){
+  target.y=.885
+  distance=3.98
+  camera.setViewOffset(innerWidth,2*innerHeight,0,+get('tile',0)*innerHeight,innerWidth,innerHeight)
+  const shadow=new T.ShadowMaterial({opacity:.19})
+  shadow.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <tonemapping_fragment>',
+      'gl_FragColor.a *= smoothstep(.0,.23,gl_FragCoord.x/'+innerWidth+'.0);\n#include <tonemapping_fragment>')
+  }
+  const floor=new T.Mesh(new T.PlaneGeometry(12,12),shadow)
+  floor.rotation.x=-Math.PI/2
+  floor.position.y=-.001
+  floor.receiveShadow=true
+  scene.add(floor)
+}
+const angle=+get('angle',12)*Math.PI/180,pitch=+get('pitch',0)*Math.PI/180
+camera.position.copy(target).addScaledVector(V(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),-Math.cos(angle)*Math.cos(pitch)),distance)
+camera.lookAt(target);gl.render(scene,camera)
+window.review={body,gl,scene,camera,mark}
+document.title='ready'
