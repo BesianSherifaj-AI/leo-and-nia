@@ -28,7 +28,7 @@ _REQUIRED = {
 
 
 BRACKETS = 14
-CONVERSATION = """Speak to the person, in your own voice. What caught your interest in their last words or in something you both witnessed? Let that matter. Skip stock openings, paraphrases and automatic praise. A fragment, a longer story, dry humour, a real question, disagreement, changing subject or comfortable silence can all fit. No need to perform or end with a question."""
+CONVERSATION = """Speak to the person, in your own voice. What caught your interest in their last words or in something you both witnessed? Let that matter. Skip stock openings, paraphrases and automatic praise. A fragment, a longer story, dry humour, a real question, disagreement, changing subject or comfortable silence can all fit. No need to perform or end with a question. They know what they just said, so do not hand it back. Bring something of your own: what you see, remember, doubt or want. Write numbers the way you say them."""
 # What a turn of work is made of. Any one of these is a piece of real work.
 _MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("action", "notes"), "moves": ("moves",), "shot": ("power",), "play": ("move",),
          "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "program", "remove", "unshape", "press"), "invent": ("parts",)}
@@ -89,7 +89,8 @@ def _request(kind, c):
         members = [tidy(n, 16) for n in (c.get("members") or [])[:6] if n != c["name"]]
         invitees = [tidy(n, 16) for n in (c.get("invitees") or [])[:20]]
         fields = dict(gesture=one(hands.GESTURES), then=one(["keep talking", "finished"]))
-        text = "With " + (", ".join(members) or tidy(c.get("peer"), 30)) + "."
+        near = ", ".join(members) or tidy(c.get("peer"), 30)
+        text = "Face to face with " + near + "."
         if not c.get("turn") and c.get("topic"):
             text += " Opening subject: " + tidy(c.get("topic"), 120)
         if members:
@@ -109,11 +110,9 @@ def _request(kind, c):
             fields["pause"] = hands.number(0, 30)
             text += " With two, then finished ends the talk for both. Omit say for silence, pause sets seconds."
         text += (" Speaking or passing gives the other person a turn. Only finished or decline leaves."
-                 " Nothing moves during a line. A plan you discuss is still a plan. If ready to act, finish the talk first."
-                 " Talk directly to each other. Leave their words in their voice.")
-        if c.get("conversation"):
-            text += "\nHeard here, latest last:\n"
-        return CONVERSATION, text + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330), fields, dict(temperature=.95)
+                 " Talking moves nothing, so a plan stays a plan. To really do it, say so, choose then finished and do it next. "
+                 + near + (" hear" if len(members) > 1 else " hears") + " exactly these words: say you to them, never he or she.")
+        return CONVERSATION, text, fields, dict(temperature=.95)
     if kind == "reply":
         return CONVERSATION, "Host message: " + tidy(c.get("text"), 900), {}, dict(temperature=.7)
     if kind == "answer":
@@ -518,6 +517,9 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
                  "Check every requested output after moving inputs. Ask the host only if the ambiguity remains.")
     text += "\n\nRIGHT NOW\n" + _evidence(c, kind, labels)
+    if kind == "line" and c.get("conversation"):
+        # What was just said comes last. It is what a line answers.
+        text += "\nHeard here, latest last:\n" + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330) + "\nYour turn."
     image = c.get("image") if c.get("vision") is not False else None
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
     if kind == "stroke" and image and c.get("reference"):

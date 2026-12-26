@@ -38,6 +38,33 @@ def verify_binding(who,uv,p,shapes):
             assert .015<=ease.min() and ease.max()<=.025,(who,cut,sign,ease)
 
 
+def verify_lay(who,p,faces,shapes):
+    """No course of the shoulder may double back under or through the next."""
+    from neckband import CUTS
+    from glb import unit
+    knot=np.unique(p.round(6),axis=0,return_inverse=True)[1].ravel()
+    corner=knot[faces]
+    for cut in CUTS:
+        q=p+shapes.get('outfit_'+cut,0)
+        a,b,c=q[faces].transpose(1,0,2)
+        flat=np.cross(b-a,c-a)
+        area=np.linalg.norm(flat,axis=1)*.5e6
+        broad=np.zeros((knot.max()+1,3))
+        for k in range(3):np.add.at(broad,corner[:,k],flat)
+        broad=unit(broad+1e-20)
+        for _ in range(3):
+            wide=broad.copy()
+            for i,j in ((0,1),(1,2),(2,0)):
+                np.add.at(wide,corner[:,i],broad[corner[:,j]])
+                np.add.at(wide,corner[:,j],broad[corner[:,i]])
+            broad=unit(wide)
+        middle=(a+b+c)/3
+        turned=(np.einsum('ij,ij->i',flat,broad[corner].mean(1))<0)&(area>.02)
+        turned&=(middle[:,1]>1.34)&(abs(middle[:,0])<.2)
+        print(who,cut,'folded cloth at the shoulders mm2',round(float(area[turned].sum()),1))
+        assert area[turned].sum()<20
+
+
 def verify(path):
     g,get,buf=readglb(path)
     err,names=skeleton(g,get)
@@ -95,6 +122,7 @@ def verify(path):
             panels[role]=(p,w,{k:get(v['POSITION']) for k,v in channels.items()})
             if role=='Shirt':
                 verify_binding(path.stem.split('-')[-1],get(a['TEXCOORD_0']),p,panels[role][2])
+                verify_lay(path.stem.split('-')[-1],p.astype(float),faces.astype(int),panels[role][2])
     assert count['Near']<=60000 and count['Far']<=6000
     assert path.stat().st_size<=14000000 and sum(gpu.values())<=80000000
     print(path.name,count,'disk',path.stat().st_size,'GPU',sum(gpu.values()),gpu,'max rest error mm',round(err,4))

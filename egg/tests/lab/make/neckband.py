@@ -3,6 +3,8 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import splu
 from rig import readglb
 from dress import ramp
 from glb import unit
@@ -110,8 +112,62 @@ def band(who,cut,p,t):
     return np.array(ring),normal
 
 
+def web(o):
+    """The cloth as one net: seam copies share a node, edges join neighbours."""
+    knot=np.unique(o['p'].round(6),axis=0,return_inverse=True)[1].ravel()
+    e=knot[o['t'][:,[[0,1],[1,2],[2,0]]].reshape(-1,2)]
+    e=np.unique(np.sort(e,axis=1),axis=0)
+    return knot,e[e[:,0]!=e[:,1]]
+
+
+def spread(push,net,rounds=9):
+    # One point alone that is moved clear of the skin turns the cloth over
+    # itself. Let its neighbours come along, never by less than they need.
+    knot,(a,b)=net[0],net[1].T
+    need=np.zeros(knot.max()+1)
+    np.maximum.at(need,knot,push)
+    count=np.maximum(np.bincount(a,minlength=len(need))+np.bincount(b,minlength=len(need)),1)
+    move=need
+    for _ in range(rounds):
+        around=np.bincount(a,move[b],len(need))+np.bincount(b,move[a],len(need))
+        move=np.maximum(need,around/count)
+    return move[knot]
+
+
+def lay(q,rows,target,net,reach=.19):
+    """Carry the yoke along when the neckline moves, fading out over the shoulder."""
+    knot,(a,b)=net[0],net[1].T
+    count=knot.max()+1
+    at=np.zeros((count,3))
+    at[knot]=q
+    move=np.zeros((count,3))
+    move[knot[rows]]=target-q[rows]
+    held=np.ones(count,bool)
+    held[cKDTree(at[knot[rows[-1]]]).query(at)[0]<reach]=False
+    held|=at[:,1]<1.30
+    held[knot[rows]]=True
+    stiff=1/np.maximum(np.linalg.norm(at[a]-at[b],axis=1),.002)
+    link=coo_matrix((np.r_[stiff,stiff],(np.r_[a,b],np.r_[b,a])),(count,count)).tocsr()
+    free=np.flatnonzero(~held)
+    pull=link[free]
+    system=coo_matrix((np.asarray(link.sum(1)).ravel()[free],(np.arange(len(free)),)*2)).tocsc()-pull[:,free].tocsc()
+    move[free]=splu(system).solve(pull[:,held]@move[held])
+    # The first courses under the tape were drafted for a tighter neck.
+    # Space them evenly, less and less towards the shoulder.
+    now=at+move
+    ease=.6*ramp(cKDTree(now[knot[rows[-1]]]).query(now)[0],.075,.022)
+    ease[held]=0
+    near=np.flatnonzero(ease)
+    flat=coo_matrix((np.ones(2*len(a)),(np.r_[a,b],np.r_[b,a])),(count,count)).tocsr()
+    sides=np.asarray(flat.sum(1)).ravel()[near,None]
+    for _ in range(24):
+        now[near]+=ease[near,None]*(flat[near]@now/sides-now[near])
+    return (now-at)[knot]
+
+
 def fit(who,shirt,patch):
     p,t,w,d=surface(who)
+    net=web(shirt)
     q=shirt['p']
     uv=shirt['uv']
     ids=np.flatnonzero((abs(uv[:,1]-.995)<.0001)&(q[:,1]>1.3))
@@ -148,39 +204,27 @@ def fit(who,shirt,patch):
         body=p+d.get(name,0)
         ring,_=band(who,cut,body,t) if cut!='casual' else (ref,norm)
         result=original+shirt['d'].get(name,0)
-        result[rows]=ring[[0,1,2,3,4,5,5]]
-        # Run the shoulder slope into the seam, never across the band.
-        edge=ring[-1]
-        f=np.arange(count)*50/(count-1)
-        lo=np.minimum(f.astype(int),49)
-        near=edge[lo]+(edge[lo+1]-edge[lo])*(f-lo)[:,None]
+        target=ring[[0,1,2,3,4,5,5]]
+        result+=lay(result,rows,target,net)
+        result[rows]=target
         x,y,z=result.T.copy()
         u=abs(x)
         # The upper chest below the join may be wider than the neck.
-        # Pull the front panel over it before interpolating the yoke.
-        # Relocate the lower front neckline on the pattern itself.
-        # A wider neck needs a lower yoke or its first course doubles back.
-        drop=.021 if who=='nia' and cut=='casual' else .005
-        front=ramp(z,.030,.084)*ramp(u,.116,.029)
-        pull=front*ramp(y,1.292,1.402)
-        pull[rows]=0
-        result[:,1]-=drop*pull
-        result[:,2]+=(drop*.62+.0027)*pull
         mask=(y>1.30)&(y<1.46)&(u<.153)&(z>.018)
         mask[rows]=False
         vec=unit(np.column_stack((x,np.zeros(len(q)),z-.017)))
-        depth=lift(result[mask],vec[mask],body,t)
-        result[mask]+=vec[mask]*np.maximum(0,depth+.007)[:,None]
-        boundary=result[span[2]]
-        for a,r in zip((.32,.666),span):
-            result[r]=near*(1-a)+boundary*a
+        push=np.zeros(len(q))
+        push[mask]=np.maximum(0,lift(result[mask],vec[mask],body,t)+.007)
+        push=spread(push,net)
+        push[rows]=0
+        result+=vec*push[:,None]
         if cut=='casual':
             q[:]=result
             patch['p'][100:]=ring[0,:-1]
         else:
             shirt['d'][name]=result-q
             patch['d'][name][100:]=ring[0,:-1]-patch['p'][100:]
-    support(shirt,p,t,w,d,rows,span)
+    support(shirt,p,t,w,d,rows,span,net)
     # The sleeve raises the shoulder end of the tape under tension.
     # Keep the throat and centre front independent of the two sleeves.
     x,y,z=q.T
@@ -206,7 +250,7 @@ def fit(who,shirt,patch):
         a[50:100]=.5*a[100:]
 
 
-def support(o,p,t,w,d,rows,span):
+def support(o,p,t,w,d,rows,span,net):
     # Cloth touching the throat travels with the closest skin. Fade to
     # free cloth on the shoulder and chest, where the two separate.
     q=o['p']
@@ -236,9 +280,11 @@ def support(o,p,t,w,d,rows,span):
         n=unit(np.column_stack((x,.042+.095*ramp(y,1.404,1.466),z-.021)))
         n[:,1]*=1-.6*front
         n=unit(n)
-        gap=lift(v[active],n[active],src,t)
-        h=np.maximum(gap+.009,0)
-        v[active]+=n[active]*h[:,None]
+        push=np.zeros(len(q))
+        push[active]=np.maximum(lift(v[active],n[active],src,t)+.009,0)
+        push=spread(push,net)
+        push[rows]=0
+        v+=n*push[:,None]
         # Round the flanks of the binding, leaving the front course flat.
         ease=ramp(abs(x),.052,.087)*ramp(abs(x),.154,.114)*ramp(y,1.402,1.439)
         ease*=ramp(abs(z-.014),.064,.033)
