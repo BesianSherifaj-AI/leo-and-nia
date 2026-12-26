@@ -50,4 +50,4 @@ const info=()=>({picture:picture.info(),triangles:picture.info().render.triangle
 // How long one picture takes, with the graphics card made to finish it.
 function cost(n=60){const c=gl.getContext(),px=new Uint8Array(4),a=performance.now();for(let i=0;i<n;i++){draw(1/60);c.readPixels(0,0,1,1,c.RGBA,c.UNSIGNED_BYTE,px)}return +((performance.now()-a)/n).toFixed(2)}
 for(const n of names)deep(s.people[n],over)
-window.lab={s,people,step,info,cost,picture,speed:n=>picture.speed(draw,n),clock,T,scene,camera,mouth:{}};step(0);document.title='ready'
+window.lab={s,people,step,info,cost,picture,speed:n=>picture.speed(draw,n),clock,T,scene,camera,mouth:{}};step(0);await picture.settled();step(0);document.title='ready'

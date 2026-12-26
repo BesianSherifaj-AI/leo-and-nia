@@ -179,7 +179,10 @@ function strips(marks){
 }
 
 export function createStageView(scene,eyes=false){
-  let root,floor,base,marks,rim,screen,key,last,soles
+  let root,floor,base,marks,rim,screen,last,soles
+  // Keep the light count stable when the stage is folded away.
+  const key=new T.PointLight(0xffe6cf,0,5.6,1.7)
+  key.position.set(-.85,3.15,centre+2.45);scene.add(key)
   const sole=new T.Object3D()
   function paint(w,h,draw){
     const canvas=document.createElement('canvas')
@@ -211,8 +214,6 @@ export function createStageView(scene,eyes=false){
     soles=new T.InstancedMesh(new T.PlaneGeometry(.31,.49).rotateX(-Math.PI/2),
       new T.MeshBasicMaterial({map:shade,transparent:true,depthWrite:false}),4)
     soles.frustumCulled=false;root.add(soles)
-    key=new T.PointLight(0xffe6cf,0,5.6,1.7)
-    key.position.set(-.85,3.15,2.45);root.add(key)
   }
   function shadows(s){
     let count=0
@@ -232,7 +233,7 @@ export function createStageView(scene,eyes=false){
   }
   function update(s,cam,shot,practice){
     const a=s.stage
-    if(practice||!a?.active){if(root)root.visible=false;return}
+    if(practice||!a?.active){key.intensity=0;if(root)root.visible=false;return}
     if(!root)build()
     root.visible=true
     const light=clamp(a.light??.7,0,1),night=a.backdrop==='tide'
@@ -253,12 +254,13 @@ export function createStageView(scene,eyes=false){
     screen.material.color.setScalar(.73+.27*light)
   }
   function dispose(){
+    key.removeFromParent();key.dispose()
     if(!root)return
     root.removeFromParent()
     for(const m of [floor,base,rim,marks,screen,soles]){
       m.material.map?.dispose();m.material.dispose();m.geometry.dispose()
     }
-    key.dispose();soles.dispose();root=null;last=undefined
+    soles.dispose();root=null;last=undefined
   }
   return {update,dispose}
 }

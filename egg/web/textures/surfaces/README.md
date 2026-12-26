@@ -2,7 +2,7 @@
 
 Import `{material, names, layer, loadMaterials, setMaterialQuality}` from `./materials.js` in a web module. Select the tier with `setMaterialQuality('high', gl)`. A call to `material('brass', {scale: .7, seed: 4, wear: .3})` immediately returns a pooled physical material. Clone before changing properties. Scale is the repeat distance in metres. A colour replaces the nominal albedo. The shared textures arrive asynchronously. Call `await loadMaterials()` when a lab needs them first.
 
-For block batches, `layer('oak')` indexes the returned `base` and `normal` DataArrayTextures. Sample RGB as sRGB albedo and A as roughness. The other texture stores tangent-space normal XYZ, remapped to [0,1], with ambient occlusion in A. Unknown names map to plaster. Levels are 128, 256, 512 and 512 px. Cinema also has a separate 1024 px oak and marble array. Keep numeric layer IDs stable.
+For block batches, `layer('oak')` indexes the returned `base` and `normal` DataArrayTextures. Sample RGB as sRGB albedo and A as roughness. The other texture stores tangent-space normal XYZ, remapped to [0,1], with ambient occlusion in A. Unknown names map to plaster. The full arrays are 128 px on low, 256 px on medium and high and 512 px on cinema. High adds 512 px close views of layers 0 through 7. Cinema adds 1024 px oak and marble. The material helper selects the detail array automatically. Keep numeric layer IDs stable.
 
 | Layer | Name | Layer | Name | Layer | Name |
 |---:|---|---:|---|---:|---|

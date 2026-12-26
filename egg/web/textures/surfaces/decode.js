@@ -49,10 +49,10 @@ async function decode(depth, size, detail=false) {
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  self.onmessage = async ({data:{depth,size,detail}}) => {
+  self.onmessage = async ({data:{depth,size,detail,close}}) => {
     try {
       const main = await decode(depth,size)
-      const extra = detail ? await decode(2,1024,true) : null
+      const extra = detail ? await decode(2,1024,true) : close ? await decode(8,512) : null
       const transfer = [main.base.buffer,main.normal.buffer]
       if (extra) transfer.push(extra.base.buffer,extra.normal.buffer)
       self.postMessage({main, extra}, transfer)

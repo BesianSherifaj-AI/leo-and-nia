@@ -1,6 +1,7 @@
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
+import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
 import {createPicture} from './picture.js';
 import {roomReflection} from './light.js';
@@ -28,12 +29,21 @@ const RAD=PI/180;
 
 export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
   const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve});
-  const {gl,light,post}=picture,weather=createWeather();
+  const {gl,light,post}=picture,weather=createWeather(light.dark,light.room,light.roomReady);
   const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl).catch(e=>console.warn(e.message));
   surfaces(options.quality||'high');
   post.setCurve(options.curve);
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
   const stageView=createStageView(scene,options.eyes);
+  scene.matrixAutoUpdate=false;
+  // Three normally visits even the hidden cutaway, practice room and
+  // retired stand-ins. A forced update still walks every branch for tools.
+  const updateWorld=scene.updateMatrixWorld;
+  scene.updateMatrixWorld=function(force){
+    if(force||this.matrixWorldNeedsUpdate)updateWorld.call(this,force);
+    else for(const o of this.children)if(o.visible&&!o.userData.skipPose)o.updateMatrixWorld();
+    if(this===scene)updateContacts();
+  };
   const overhead=new T.OrthographicCamera(-6,6,6,-6,.05,80);
   const eye=new T.PerspectiveCamera(70,512/360,.025,320);
   const resources=new Set(), mats=new Map();
@@ -104,9 +114,16 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   let seed=341929;
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   function texture(w,h,draw) {
-    const c=document.createElement('canvas');c.width=w;c.height=h;
-    const ctx=c.getContext('2d'); draw?.(ctx,w,h);
+    const c=document.createElement('canvas');
+    // The eye camera is only 512 pixels wide. Keep the full coordinates
+    // for the landscape painter and leave all live drawing surfaces alone.
+    const scale=options.eyes&&draw&&w===h&&w>=3072?1/3:1;
+    c.width=w*scale;c.height=h*scale;
+    // Keep the paint source on the CPU. WebGL already holds its mip chain.
+    const ctx=c.getContext('2d',{willReadFrequently:true});
+    ctx.scale(scale,scale);draw?.(ctx,w,h);
     const t=keep(new T.CanvasTexture(c));t.colorSpace=T.SRGBColorSpace;
+    t.userData.paintSource=true;
     t.anisotropy=Math.min(8,gl.capabilities.getMaxAnisotropy());
     return t;
   }
@@ -117,9 +134,30 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   });
   const shadeMat=keep(new T.MeshBasicMaterial({map:footMap,transparent:true,depthWrite:false}));
   const quad=keep(new T.PlaneGeometry(1,1));
+  // The feet, furniture and loose objects share one translucent print.
+  // Keep the local transforms so moving parents still drive their contacts.
+  const prints=new Set(),contacts=keep(new T.InstancedMesh(quad,shadeMat,256));
+  contacts.count=0;contacts.frustumCulled=false;contacts.raycast=()=>{};scene.add(contacts);
+  function updateContacts(){
+    let n=0;
+    for(const m of prints){
+      let p=m;
+      while(p&&p!==scene&&p.visible)p=p.parent;
+      if(!p){prints.delete(m);continue}
+      if(p===scene)contacts.setMatrixAt(n++,m.matrixWorld);
+    }
+    contacts.count=n;contacts.visible=n>0;
+    if(n){
+      contacts.instanceMatrix.clearUpdateRanges();
+      contacts.instanceMatrix.addUpdateRange(0,n*16);
+      contacts.instanceMatrix.needsUpdate=true;
+    }
+  }
   function contact(g,x,z,w,d) {
     const m=mesh(g,quad,shadeMat,x,.004,z,false);
-    m.rotation.x=-PI/2;m.scale.set(w,d,1);m.receiveShadow=false;return m;
+    m.rotation.x=-PI/2;m.scale.set(w,d,1);m.receiveShadow=false;
+    if(prints.size<contacts.instanceMatrix.count){m.layers.set(2);prints.add(m)}
+    return m;
   }
   scene.background=new T.Color(0xd6edee);
   scene.fog=new T.FogExp2(0xf9eadd,.019);
@@ -175,6 +213,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const sheet=mesh(g,geo,c,0,0,0,c!==pane);
     if(c===pane)sheet.raycast=()=>{}; // Keep the host's through-glass picking.
   }
+  const flutes=keep(new T.MeshStandardMaterial({color:0xe3c8a3,roughness:.74,side:T.DoubleSide}));
+  flutes.userData.flutes=true;
   for(let i=0;i<24;i++){
     const a=(i-12)*step,b=a+step,mid=a+step*.5;
     const g=group(scene),rib=0xcca677,plaster=0xf3ece1;
@@ -195,17 +235,30 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     else ribPts.splice(0,2);
     pipe(g,rib,.052,ribPts,28);
     if(arch>0)pipe(g,rib,.047,[point(a,arch),point(mid,arch),point(b,arch)],5);
-    if(Math.abs(mid)>2.31){
-      for(let j=0;j<14;j++){
-        const angle=a+step*(j+.5)/14;
-        const slat=box(g,j%2?0xdec29b:0xe7ccaa,6.928*Math.sin(angle),1.57,6.928*Math.cos(angle),.108,3.14,.065);
-        slat.rotation.y=angle;
-      }
-    }
     bake(g,true);
+    // The narrow grooves have analytic pixel coverage in the paint shader.
+    if(Math.abs(mid)>2.31){
+      const strip=new T.CylinderGeometry(6.895,6.895,3.14,14,1,true,a,step);
+      strip.translate(0,1.57,0);mesh(g,strip,flutes,0,0,0);
+    }
     if(windowed)panel(g,pane,a,b,-1.77,arch,4,3);
     if(clear){panel(g,pane,a,b,arch,1.34,4,12);for(const u of [.6,.95])pipe(g,rib,.03,[point(a,u),point(mid,u),point(b,u)],5)}
     spans.push({g,angle:mid});
+  }
+  // Keep separate spans for the operator's cutaway. In a complete Egg,
+  // the same rigid pieces need just one draw per finish and shadow map.
+  const shell=group(scene),batches=new Map();
+  for(const {g} of spans)for(const m of g.children){
+    if(!m.isMesh)continue;
+    const parts=batches.get(m.material)||[];
+    parts.push(m.geometry);batches.set(m.material,parts);
+  }
+  for(const [finish,parts] of batches){
+    const joined=mesh(shell,mergeGeometries(parts),finish,0,0,0,finish!==pane);
+    if(finish===pane)joined.raycast=()=>{};
+  }
+  for(const g of [shell,...spans.map(s=>s.g)]){
+    g.updateMatrixWorld(true);g.traverse(o=>o.matrixAutoUpdate=false);
   }
   const skylight=torus(scene,0xd4aa72,0,7.605,0,1.6,.095);
   skylight.rotation.x=PI/2;skylight.castShadow=false;
@@ -244,9 +297,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
   }
   bake(plants);
-  return {floor,podium,spans,fixtures,tray,bench,table,plants,skylight,white,board};
+  return {floor,podium,spans,shell,fixtures,tray,bench,table,plants,skylight,white,board};
   }
-  const {floor,podium,spans,fixtures,tray,bench,table,plants,skylight,white,board}=practiceOnly?
+  const {floor,podium,spans,shell,fixtures,tray,bench,table,plants,skylight,white,board}=practiceOnly?
     {spans:[],white:{image:document.createElement('canvas')},board:()=>{}}:buildEgg();
 
   // These areas are printed on the tabletop in creative mode. They have no
@@ -269,11 +322,26 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     buildGrid.visible=false;
   }
 
+  if(!practiceOnly)for(const g of [floor,podium,skylight,plants,table,bench]){
+    if(!g)continue;
+    g.updateMatrixWorld(true);g.traverse(o=>o.matrixAutoUpdate=false);
+  }
   const decor=practiceOnly?null:createDecor({gl,scene,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
   light.attach(scene,decor);
   weather.ground(decor?.outside);
   let disposed=false;
+  // The model loaders attach glTF groups and then set the display maps in
+  // the same turn. Prepare that final tree before the next visible frame.
+  function mounted({child}){
+    if(!child.isGroup)return;
+    queueMicrotask(()=>{
+      if(!disposed&&child.parent)picture.prepare(child).catch(e=>console.warn('Furniture preparation:',e.message));
+    });
+  }
+  const holders=['telescope','computer','fabricator','kitchen','chest','entrance','clock','piano']
+    .map(k=>decor?.parts[k]).filter(Boolean);
+  for(const g of holders)g.addEventListener('childadded',mounted);
   decor?.furniture?.done?.then(()=>{
     if(disposed)return;
     // Retain the exact live canvas and overlay a subtle reflection on the coating.
@@ -574,7 +642,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     // A small or tall resident keeps natural arms, and reaches exactly while touching something.
     let exact=1;
     const touching=new Set(['take','drop','draw','erase','wipe','spray','give','greet','point','press','blocks','make','place','touch','water','handover','highfive']);
-    function update(p,sample) {
+    function update(p,sample,markersOnly=false) {
       const j=p.joints||{},crouch=p.crouch||0,sitting=p.sitProgress??(p.seated?1:0);
       const want=size===1||p.held||p.heldLeft||p.lower||p.action&&touching.has(p.action.op)?1:0;
       exact=want||!clock.alive?want:exact*Math.exp(-12*clock.dt);
@@ -619,6 +687,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(alive&&f.breath!==false)torso.scale.x=torso.scale.z=1+.008*Math.sin(t*1.75);
       for(const iris of eyes)iris.position.set(.016*Math.sin(aim.yaw-aim.headYaw),.01*Math.sin(aim.pitch-aim.headPitch),-.006);
       tag.position.set(p.x,root.position.y+(head.position.y+(style==='bun'?.4:.31))*size,p.z);
+      if(markersOnly)return;
       for(const {side,shoulder,upper,fore,cuff,palm,fingers,thigh,shin,knee,shoe} of links){
         const key=side>0?'right':'left',sole=p.feet?.[key];
         const foot=low?vec(side*(p.ground?.17:.13),p.ground?.18:.03,p.ground?-.5:-.4):sole?local(sole):vec(side*.113,0,-.015);
@@ -658,7 +727,32 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const clock={t:0,alive:false,dt:0};
   const people={},worn={};
   // Realistic bodies, unless the host chose the simple ones. `heard` gives the lips of whoever speaks aloud.
-  const bodies=practiceOnly?null:createBodies(scene,{quality:options.eyes||options.quality==='low'?'low':'high'});
+  // The joined loader also works before the body team's prepare hook lands.
+  const dressing=new Map(),debut=new Map();
+  let nextLoad=0;
+  // Starting both large GLBs together can deliver their parse callbacks
+  // in the very same browser frame. Keep a simple avatar during the wait.
+  function dressLater(name,look){
+    if(!bodies)return;
+    if(options.eyes||bodies.ready(name)){bodies.wear(name,look);return}
+    const now=performance.now(),after=Math.max(0,nextLoad-now);
+    nextLoad=now+after+155;
+    const job=setTimeout(()=>{
+      debut.delete(name);
+      if(!disposed&&people[name])bodies.wear(name,look);
+    },after);
+    debut.set(name,job);
+  }
+  const bodyScene={add(root){
+    const name=root.userData.name;
+    scene.add(root);
+    const job=picture.prepare(root);
+    dressing.set(name,job);
+    job.catch(e=>console.warn('Body preparation:',e.message)).finally(()=>{
+      if(dressing.get(name)===job)dressing.delete(name);
+    });
+  }};
+  const bodies=practiceOnly?null:createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
   let heard=options.mouth;
   const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple';
   // Residents come, go and change their look at any time.
@@ -668,7 +762,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const look=s.cast?.[name]?.look||looks[name]||looks.You,real=lifelike(s)&&!s.people[name]?.away,key=JSON.stringify(look)+real;
       if(worn[name]===key)continue;
       people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;
-      if(real)bodies?.wear(name,look);else bodies?.drop(name);
+      clearTimeout(debut.get(name));debut.delete(name);
+      if(real)dressLater(name,look);else bodies?.drop(name);
     }
     for(const name of Object.keys(people))if(!names.includes(name)){people[name].drop();bodies?.drop(name);delete people[name];delete worn[name]}
   }
@@ -794,8 +889,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const p=s.people[name];
       if(p&&!p.away&&(!practice||name==='Leo')){
         const mouth=heard?.(name);
-        avatar.root.visible=avatar.tag.visible=true;avatar.update(p,mouth);
-        bodies?.update(name,p,avatar,{on:lifelike(s),t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth});
+        const real=lifelike(s)&&!dressing.has(name);
+        avatar.root.visible=avatar.tag.visible=true;
+        avatar.root.userData.skipPose=real&&bodies?.ready(name)&&!probe;
+        avatar.update(p,mouth,avatar.root.userData.skipPose);
+        bodies?.update(name,p,avatar,{on:real,t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth});
+        if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
     for(const [id,{g,r,shade}] of Object.entries(objects)) {
@@ -973,7 +1072,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     // From outside, the near side of the shell opens. A look at the land shows the whole Egg.
     const abroad=orbit&&!free&&(Math.hypot(target.x,target.z)>8.6||distance>26);
     const whole=capture||!orbit||indoors||abroad||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
-    for(const {g,angle} of spans)g.visible=!practice&&!top&&!scoped&&!screened&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
+    const wallVisible=!practice&&!top&&!scoped&&!screened;
+    if(shell)shell.visible=wallVisible&&whole&&!probe;
+    for(const {g,angle} of spans)g.visible=wallVisible&&!shell.visible&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
     // Door, glass and wall clock belong to the front wall.
     if(decor?.parts.porch)decor.parts.porch.visible=!practice&&!top&&(whole||Math.cos(bearing)<(high?-.1:.15));
     if(fixtures)fixtures.visible=fixtures.visible&&(whole||cam.position.z> -3.9||Math.cos(bearing)>-.45);
@@ -1024,6 +1125,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     probe?.stale();
   }
   if(practiceOnly)picture.ready.then(invalidate);
+  let waitingForPaint=false;
   function compare(name){
     variant=name==='B'||name==='C'?name:'A';
     invalidate();
@@ -1034,7 +1136,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     invalidate();
   }
   // Local viewer only. The probe sees the same camera and already-posed geometry.
-  probe=makeProbe?.({gl,scene,canvas,people,objects,
+  probe=makeProbe?.({gl,scene,canvas,people,objects,prepare:picture.prepare,
     room:{floor,podium,spans,fixtures,tray,bench,table,plants,skylight},
     invalidate,resetCamera,matchDrag,compare});
   function signature(s,chosen){
@@ -1069,7 +1171,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     lastCam=view(state,mode,w/h,false,dt);
     weather.update(state,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
-    light.set({s:state,focus,practice:practiceOnly||state.practiceRoom,lens:mode==='Scope',shot:mode==='Live'?shot:null});
+    light.set({s:state,focus,closed:shell?.visible,practice:practiceOnly||state.practiceRoom,lens:mode==='Scope',shot:mode==='Live'?shot:null});
     speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage'))&&(options.bubbles?options.bubbles(state):true));
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
@@ -1086,6 +1188,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     relief.during(displayedOwner,lastCam,displayedVariant,()=>{
       if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))picture.render(scene,lastCam,dt);
     });
+    if(!decor&&!waitingForPaint&&picture.info().preparing){
+      waitingForPaint=true;
+      picture.settled().then(()=>{waitingForPaint=false;invalidate()});
+    }
     displayed=ticket;
     prevFrame=key;prevLines=state.lines;prevPaint=state.paint;
   }
@@ -1126,7 +1232,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     try{
       const camera=view(s,as,512/360,true);
       weather.update(s,0);
-      light.set({s,focus,practice:practiceOnly||s.practiceRoom,lens:!!scope});
+      light.set({s,focus,closed:shell?.visible,practice:practiceOnly||s.practiceRoom,lens:!!scope});
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
       return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>{
@@ -1171,6 +1277,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function pick(e){
     if(!lastCam)return null;
     const under=beneath(e),bounds=aim(e),candidates=[];
+    // Refresh the simple picking proxies only when the host actually clicks.
+    for(const [name,avatar] of Object.entries(people))if(avatar.root.visible&&bodies?.ready(name)){
+      avatar.update(latest.people[name],heard?.(name));avatar.root.updateMatrixWorld(true);
+    }
     scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
@@ -1224,6 +1334,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     adjustCamera(0,0,f);
   });
   function dispose(){
+    for(const job of debut.values())clearTimeout(job);
+    for(const g of holders)g.removeEventListener('childadded',mounted);
     disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
     relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();
