@@ -1,5 +1,6 @@
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
+import {larder} from './places.js'
 import {createScene} from './scene.js'
 import {createWorld,upgrade,tick,move,enqueue,halt,reset} from './engine.js'
 import {createLife,goalFor} from './life.js'
@@ -69,7 +70,7 @@ window.boot=async function(key,url){
     engaged:()=>false,brain,
     speak:row=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;const v=s.cast[row.who]?.voice||{};api('speak',{id:row.key,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch}).catch(()=>{})}}})
   const host=god(s,life)
-  s.place??=homePlace();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
+  s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'Fill the valley together',target:41,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
 
@@ -115,7 +116,9 @@ window.boot=async function(key,url){
     for(const [k,q] of Object.entries(s.people))if(k!==n&&!q.away)see(k==='You'?'Host':k,q,'person',1.85)
     for(const t of s.things){const q=t.big?t:s.items[t.id];if(q&&!q.hidden)see(t.name,q,'thing',.35)}
     for(const q of s.grid.makes)if(q.name)see(q.name,{x:(q.x+q.w/2)*.5,z:(q.z+q.d/2)*.5},'building',2.6)
-    return near.sort((a,b)=>a.d-b.d).slice(0,12)
+    // A name never covers somebody who stands in front of the thing.
+    const people=near.filter(q=>q.kind==='person'),covered=q=>people.some(k=>{const t=((k.x-p.x)*(q.x-p.x)+(k.z-p.z)*(q.z-p.z))/(q.d*q.d||1);return t<.95&&Math.hypot(p.x+(q.x-p.x)*t-k.x,p.z+(q.z-p.z)*t-k.z)<.42})
+    return near.filter(q=>q.kind==='person'||!covered(q)).sort((a,b)=>a.d-b.d).slice(0,12)
   }
   // The display in the eyes of the resident that the host is looking through.
   let peek=null,shown=null

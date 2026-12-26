@@ -154,13 +154,15 @@ export function noRoom(s,x,z,y){
 export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y,z)?.[0]]?.climb||kinds[cell(s,x,y+1,z)?.[0]]?.climb)}
 
 // Checks one placement and explains a refusal in words a resident can use.
-export function canPlace(s,x,y,z,kind){
+// Corners and edges hold a block too. `held` is for a design that was checked as a whole before.
+const around=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)around.push([x,y,z])
+export function canPlace(s,x,y,z,kind,held){
   if(![x,y,z].every(Number.isInteger))return 'Use whole numbers.'
   if(!kinds[kind]||kinds[kind].hidden)return 'There is no block called '+kind+'.'
   if(y<0||y>=TOP)return 'That is too '+(y<0?'low.':'high.')
   const where=reserved(s,x,z);if(where)return 'Nothing can stand on '+where+'.'
   if(cell(s,x,y,z))return 'There is already '+cell(s,x,y,z)[0]+' there.'
-  if(y>0&&!dirs.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
+  if(y>0&&!held&&!around.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
   const k=kinds[kind]
   if((['wire','plate','repeater','and','torch','rocket','torchlight','dial','compare'].includes(kind)||k.plant)&&y>0&&!isSolid(cell(s,x,y-1,z))&&!formAt(s,(x+.5)*B,y*B-.06,(z+.5)*B,.05))return kind+' needs a block under it.'
   if(k.solid){
@@ -169,8 +171,8 @@ export function canPlace(s,x,y,z,kind){
   }
   return ''
 }
-export function place(s,x,y,z,kind,dir=0,data=0){
-  const why=canPlace(s,x,y,z,kind)
+export function place(s,x,y,z,kind,dir=0,data=0,held=false){
+  const why=canPlace(s,x,y,z,kind,held)
   if(why)return why
   put(s,x,y,z,[kind,kinds[kind].dir||kind==='lever'?Math.max(0,Math.min(5,dir|0)):0,kind==='torch'||kind==='battery'?1:0,data|0])
   if(kind==='sapling')s.grid.cells[key(x,y,z)][3]=Math.round(s.time)

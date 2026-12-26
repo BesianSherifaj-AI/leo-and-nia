@@ -1,5 +1,6 @@
 // Original built-in designs and lines for the scripted demo, which runs without a
 // language model. Residents with a mind never use anything from this file.
+import {seeds} from './places.js'
 const part=(color,d,mode='single',fill=false)=>({color,d,mode,...(fill?{fill:true}:{})})
 const ink='#24323d',red='#d84b3c',orange='#ee8a34',yellow='#f0b62e',green='#3f9a5b',teal='#1f8a86',blue='#2f74c9',navy='#2b3f73',purple='#7e58b5',pink='#e57fa6',brown='#8a5a35'
 
@@ -50,7 +51,7 @@ export const builds=[
   {name:'Giant Present',tags:'present gift box holiday birthday',parts:[v('hollow',1,0,1,8,6,8,'purple'),v('box',1,6,1,8,1,8,'purple'),v('box',4,0,1,2,7,8,'gold'),v('box',1,0,4,8,7,2,'gold'),v('box',2,7,4,2,2,2,'gold'),v('box',6,7,4,2,2,2,'gold')]},
   {name:'Quiet Garden Gate',tags:'gate torii shrine garden arch',parts:[v('box',1,0,4,2,7,2,'red'),v('box',7,0,4,2,7,2,'red'),v('box',2,5,4,6,1,2,'red'),v('box',0,7,3,10,1,4,'navy'),v('box',4,6,4,2,1,2,'gold'),v('box',0,0,1,1,2,1,'stone'),v('box',9,0,1,1,2,1,'stone'),v('box',0,2,1,1,1,1,'light'),v('box',9,2,1,1,1,1,'light')]}
 ]
-export const seedsFor=text=>['sunflower','tulip','tomato','pumpkin','lavender','strawberry'].find(k=>text.toLowerCase().includes(k))
+export const seedsFor=text=>seeds.find(k=>text.toLowerCase().includes(k.replace(/y$/,'')))
 
 // Match a short request against the shelves. An honest miss returns null.
 const wordsOf=text=>String(text||'').toLowerCase().match(/[a-z]+/g)||[]

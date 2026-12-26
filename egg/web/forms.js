@@ -126,3 +126,31 @@ export function dropForm(s,id){const i=(s.forms||[]).findIndex(f=>f.id===id);if(
 export function formsIn(s,box){return (s.forms||[]).filter(f=>f.x>=box.x0&&f.x<=box.x1&&f.y>=box.y0&&f.y<=box.y1&&f.z>=box.z0&&f.z<=box.z1)}
 // Distance from a person to the nearest side, so a long wall can be placed from its end.
 export function distanceTo(f,p){const {lo,hi}=frameOf(f);return Math.hypot(Math.max(lo[0]-p.x,0,p.x-hi[0]),Math.max(lo[2]-p.z,0,p.z-hi[2]))}
+
+// Which pieces of a design hang in the air. Everything that touches, corners count too, holds together,
+// and something of it has to reach the ground. Returns the loose blocks and shapes.
+export function hanging(cells,forms,ground=0){
+  const U=.5,id=(x,y,z)=>x+','+y+','+z,at=new Map(cells.map(c=>[id(c[0],c[1],c[2]),c])),boxes=forms.map(f=>frameOf(f)),held=new Map(),fixed=new Set(),todo=[]
+  const span=(b,i)=>[Math.floor((b.lo[i]-.05)/U),Math.floor((b.hi[i]+.05)/U)]
+  const touching=boxes.map(b=>{
+    const [x0,x1]=span(b,0),[y0,y1]=span(b,1),[z0,z1]=span(b,2),out=[]
+    if((x1-x0+1)*(y1-y0+1)*(z1-z0+1)>at.size){for(const c of cells)if(c[0]>=x0&&c[0]<=x1&&c[1]>=y0&&c[1]<=y1&&c[2]>=z0&&c[2]<=z1)out.push(c)}
+    else for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){const c=at.get(id(x,y,z));if(c)out.push(c)}
+    return out
+  })
+  touching.forEach((list,i)=>{for(const c of list){if(!held.has(c))held.set(c,[]);held.get(c).push(i)}})
+  const hold=k=>{if(!fixed.has(k)){fixed.add(k);todo.push(k)}}
+  for(const c of cells)if(c[1]<=ground)hold(c)
+  boxes.forEach((b,i)=>{if(b.lo[1]<=ground*U+.08)hold(i)})
+  while(todo.length){
+    const k=todo.pop()
+    if(typeof k==='number'){
+      touching[k].forEach(hold);const a=boxes[k]
+      boxes.forEach((b,i)=>{if(!fixed.has(i)&&[0,1,2].every(q=>a.lo[q]<=b.hi[q]+.06&&b.lo[q]<=a.hi[q]+.06))hold(i)})
+    }else{
+      for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++){const c=at.get(id(k[0]+x,k[1]+y,k[2]+z));if(c)hold(c)}
+      for(const i of held.get(k)||[])hold(i)
+    }
+  }
+  return {cells:cells.filter(c=>!fixed.has(c)),forms:forms.filter((f,i)=>!fixed.has(i))}
+}

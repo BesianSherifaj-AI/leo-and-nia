@@ -508,7 +508,7 @@ export function open(s,n,p,a,dt,end,k){
       const r=cook(a.put,a.seconds),name=a.dish||a.put.filter(q=>q!=='water')[0]+' dish',taste=tasteText(r.taste);s.pot=null;s.heavy++
       s.kitchen=[...(s.kitchen||[]),'- '+name+' from '+a.put.join(', ')+', '+a.seconds+' s: '+r.state+', '+taste].slice(-10)
       const id='t'+(s.thingId=(s.thingId||0)+1),food={dish:name,parts:a.put,state:r.state,taste:r.taste,text:taste,hot:s.time+150,fill:Math.min(46,10+a.put.filter(q=>!['water','salt','sugar','pepper'].includes(q)).length*11)}
-      const tint={tomato:'#d8553c',pumpkin:'#e58a35',strawberry:'#d8405a',apple:'#e6d28a',orange:'#f0a03c',lavender:'#9a86c8',sunflower:'#e3c04a',tulip:'#d77ba8'}[a.put.find(q=>!['water','salt','sugar','pepper'].includes(q))]||'#cfe0e4'
+      const tint={carrot:'#ef8a3a',potato:'#e2cd95',onion:'#e9dcc0',corn:'#f0cf5a',basil:'#7fae62',tomato:'#d8553c',pumpkin:'#e58a35',strawberry:'#d8405a',apple:'#e6d28a',orange:'#f0a03c',lavender:'#9a86c8',sunflower:'#e3c04a',tulip:'#d77ba8'}[a.put.find(q=>!['water','salt','sugar','pepper'].includes(q))]||'#cfe0e4'
       s.things.push({id,name,what:'food: '+a.put.join(', '),by:n,at:round(s.time),on:false,done:3,big:0,does:[],size:'hand',food,x:p.x,y:1,z:p.z,yaw:p.yaw,v:0,parts:[{name:'bowl',shape:'dome',at:[5,1.6,5],size:[7,3.2,7],tilt:[180,0,0],color:'#e9e2d3',moves:'still',axis:'y'},{name:'food',shape:'tube',at:[5,3.1,5],size:[6.4,.7,6.4],tilt:[0,0,0],color:r.state==='burnt'?'#2b2420':tint,moves:'still',axis:'y'},{name:'spoon',shape:'tube',at:[7,4.4,5],size:[.5,5,.5],tilt:[0,0,-38],color:'#b9c1c7',moves:'still',axis:'y'}]})
       s.items[id]={x:p.hand.x,y:p.hand.y,z:p.hand.z,vx:0,vy:0,vz:0};trim(s);s.thingRev=(s.thingRev||0)+1
       if(!p.held)p.held=id;else if(!p.heldLeft)p.heldLeft=id;k.attach(s,p)
@@ -537,11 +537,13 @@ export function open(s,n,p,a,dt,end,k){
         if(Math.abs(gap)>.06&&!a.stuck){const v=now+clamp(gap,-dt*1.5,dt*1.5),x=eye.x+Math.sin(v)*.62,z=eye.z+Math.cos(v)*.62,bx=p.x,bz=p.z;if(k.blocked(s,n,x,z,p.y,true))a.stuck=true;else{k.step?k.step(p,x-bx,z-bz):Object.assign(p,{x,z});if(!a.stuck)return}}
         if(!face(p,{x:p.x+Math.sin(a.az*rad),z:p.z-Math.cos(a.az*rad)},dt,k))return
       }
-      a.on??=a.t;const u=ease(clamp((a.t-a.on)/.8,0,1)),q=s.scope??={az:90,alt:20,fov:8}
+      const aim=()=>{if(goal||!a.name||!s.place)return;refreshSky(s);const q=inSky(s,a.name);if(q){a.az=q.az;a.alt=q.alt}}
+      if(a.on===undefined){a.on=a.t;aim()}
+      const u=ease(clamp((a.t-a.on)/.8,0,1)),q=s.scope??={az:90,alt:20,fov:8}
       const v=1-Math.exp(-dt*3.2);q.az=(q.az+wrap((a.az-q.az)*rad)/rad*v+360)%360;q.alt+=(a.alt-q.alt)*v;q.fov+=(a.fov-q.fov)*v;q.by=n;q.at=s.time;q.name=a.name||''
       p.crouch=.13*u;p.pitch=clamp(a.alt*rad*.5,-.4,.9)*u;k.rest(p);p.hand=k.mix(p.hand,k.local(p,.09,1.46,.36),u);p.left=k.mix(p.left,k.local(p,-.1,1.36,.34),u)
       if(a.t-a.on<3.4)return
-      Object.assign(q,{az:a.az,alt:a.alt,fov:a.fov});p.crouch=0;follow(s)
+      aim();Object.assign(q,{az:a.az,alt:a.alt,fov:a.fov});p.crouch=0;follow(s)
       const r=goal?null:telescope(s,a.az,a.alt,a.fov)
       return end(true,r&&!r.land?r.text:landView(s,n,eye,a.az,a.alt,a.fov,goal))
     }

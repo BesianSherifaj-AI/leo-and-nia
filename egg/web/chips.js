@@ -3,7 +3,7 @@
 import {compile,createRun,evaluate} from './code.js'
 import {hooks} from './power.js'
 import {B,TOP,cell,put,place,dig,touch,key,spot,dirs,kinds,sound,palette} from './grid.js'
-import {shapes,colours,materials,frameOf} from './forms.js'
+import {shapes,colours,materials,frameOf,hanging} from './forms.js'
 
 export {evaluate}
 const back=d=>[2,3,0,1,5,4][d]
@@ -116,7 +116,9 @@ export function describe(design,wide=44){
     for(const [x,y,z,k] of cells){const i=x-lo[0],j=hi[1]-y,id=i+','+j;if(deep[id]===undefined||z>deep[id]){deep[id]=z;front[j][i]=mark(k)}}
     art='\nSeen from the south:\n'+front.map(r=>r.join('')).join('\n')+'\n'+Object.entries(sign).map(([k,v])=>v+' '+k).join(', ')
   }
-  return 'The design is '+w+' wide, '+d+' deep and '+h+' high, '+cells.length+' blocks'+(forms.length?' and '+forms.length+' shapes':'')+' ('+Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).concat(Object.entries(forms.reduce((a,f)=>(a[f.shape]=(a[f.shape]||0)+1,a),{})).map(([k,v])=>v+' '+k)).join(', ')+').'+art
+  const loose=hanging(cells,forms,Math.max(0,lo[1])),n=loose.cells.length+loose.forms.length,c=loose.cells[0],f=loose.forms[0]
+  const warn=n?' ATTENTION: '+n+(n===1?' piece hangs':' pieces hang')+' in the air and touch nothing that stands, for example '+(c?c[3]+' at '+c.slice(0,3).join(', '):f.shape+' at '+[f.x/B,f.y/B-f.h/B/2,f.z/B].map(v=>Math.round(v*10)/10).join(', '))+'. The printer leaves them out, so connect them first.':''
+  return 'The design is '+w+' wide, '+d+' deep and '+h+' high, '+cells.length+' blocks'+(forms.length?' and '+forms.length+' shapes':'')+' ('+Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).concat(Object.entries(forms.reduce((a,f)=>(a[f.shape]=(a[f.shape]||0)+1,a),{})).map(([k,v])=>v+' '+k)).join(', ')+').'+warn+art
 }
 // The design moved to a place on the land, its lowest corner on the ground.
 export function settleDesign(design,site){

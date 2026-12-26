@@ -96,7 +96,7 @@ export function createHeavens(parent,{texture,keep,dot}){
       aimAt(k.moon.az,k.moon.alt,dir);const r=FAR*.2591*RAD*(close?1:2.6);moon.position.copy(dir).multiplyScalar(FAR*.98);moon.scale.setScalar(r)
       moon.up.copy(pole);moon.lookAt(root.position)
       const away=sunAt.clone().addScaledVector(dir,-sunAt.dot(dir)).normalize(),lit=k.moon.lit??.5,a=Math.acos(T.MathUtils.clamp(2*lit-1,-1,1));moonMat.uniforms.light.value.copy(dir).multiplyScalar(-Math.cos(a)).addScaledVector(away,Math.sin(a)).normalize()
-      moonMat.uniforms.power.value=clear*(.42+.75*dark)*(close?1.15:1.25);halo.position.copy(moon.position);halo.scale.setScalar(r*(close?0:11));halo.material.opacity=night*.26*lit
+      moonMat.uniforms.power.value=clear*(.42+.75*dark)*(close?.92:1.25);halo.position.copy(moon.position);halo.scale.setScalar(r*(close?0:11));halo.material.opacity=night*.26*lit
     }
     for(const [name,g] of Object.entries(planets)){
       const q=k.planets?.find(p=>p.name===name),{star,body,r}=g.userData,seen=q&&q.alt>-1&&clear>.02&&(night>.05||q.mag<-3.5);g.visible=!!seen;if(!seen)continue

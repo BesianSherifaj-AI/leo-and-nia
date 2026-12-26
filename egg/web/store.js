@@ -1,7 +1,7 @@
 // Things and blocks that lie in a bag or in a chest, and the machine that prints a design
 // into the land. A bag belongs to a person, a chest stands somewhere and everybody can open it.
 import {B,cell,put,place,dig,reserved,solidAt,sound,key,kinds,contents,spot,touch} from './grid.js'
-import {addForm,dropForm,formsIn,frameOf} from './forms.js'
+import {addForm,dropForm,formsIn,frameOf,hanging} from './forms.js'
 
 export {contents}
 export const ROOM={bag:600,chest:4000,things:12}
@@ -57,8 +57,9 @@ export function spill(s){
 const RATE=26
 export function startPrint(s,{name,by,site,cells,forms,ask}){
   s.prints??=[]
+  const loose=hanging(cells,forms),gone=new Set([...loose.cells,...loose.forms]);if(gone.size){cells=cells.filter(c=>!gone.has(c));forms=forms.filter(f=>!gone.has(f))}
   const list=[...cells.map(c=>({c})),...forms.map(f=>({f}))].sort((a,b)=>(a.c?a.c[1]*B:frameOf({turn:0,tilt:0,roll:0,...a.f}).lo[1])-(b.c?b.c[1]*B:frameOf({turn:0,tilt:0,roll:0,...b.f}).lo[1]))
-  const job={id:(s.printId=(s.printId||0)+1),name,by,ask:ask||null,make:site.id,list,i:0,total:list.length,x:(site.x+site.w/2)*B,y:3,z:(site.z+site.d/2)*B,bad:0}
+  const job={id:(s.printId=(s.printId||0)+1),name,by,ask:ask||null,make:site.id,list,i:0,total:list.length,x:(site.x+site.w/2)*B,y:3,z:(site.z+site.d/2)*B,bad:gone.size,why:gone.size?'They hang in the air and touch nothing that stands':''}
   s.prints.push(job);return job
 }
 export function printStep(s,dt){
@@ -67,8 +68,8 @@ export function printStep(s,dt){
   while(job.wait>=1&&job.i<job.list.length){
     const {c,f,again}=job.list[job.i++];let why=''
     if(c){const [x,y,z,kind,dir,data]=c,old=cell(s,x,y,z);job.wait-=1;job.to=[(x+.5)*B,(y+.5)*B,(z+.5)*B]
-      if(!kind){if(old)dig(s,x,y,z)}else if(old?.[0]!==kind){if(old)dig(s,x,y,z);why=place(s,x,y,z,kind,dir,data);if(!why&&job.i%5===0)sound(s,key(x,y,z),'place',1)}}
-    else{job.wait-=6;job.to=[f.x,f.y,f.z];const r=addForm(s,{...f,by:job.by,make:job.make},formTools(s));if(typeof r==='string')why=r;else{sound(s,'0,0,0','place',1);Object.assign(s.grid.shots.at(-1),{x:f.x,y:f.y,z:f.z})}}
+      if(!kind){if(old)dig(s,x,y,z)}else if(old?.[0]!==kind){if(old)dig(s,x,y,z);why=place(s,x,y,z,kind,dir,data,true);if(!why&&job.i%5===0)sound(s,key(x,y,z),'place',1)}}
+    else{job.wait-=6;job.to=[f.x,f.y,f.z];const r=addForm(s,{...f,by:job.by,make:job.make},formTools(s),true);if(typeof r==='string')why=r;else{sound(s,'0,0,0','place',1);Object.assign(s.grid.shots.at(-1),{x:f.x,y:f.y,z:f.z})}}
     if(why&&/float|needs a block|standing/.test(why)&&!again)job.list.push({c,f,again:true})
     else if(why){job.bad++;job.why=why}
   }

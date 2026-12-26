@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {addForm,checkForm,inside,topAt,whyNot,frameOf,shapes} from '../web/forms.js'
 import {floorAt,noRoom,solidAt,put,place,cell,reserved,press} from '../web/grid.js'
 import {createWorld,tick,enqueue} from '../web/engine.js'
+import {runProgram,describe} from '../web/chips.js'
 
 const world=()=>{const s=createWorld();s.people.You.away=true;s.forms??=[];return s}
 const tools=s=>({solid:(x,y,z)=>solidAt(s,x,y,z),closed:(x,z)=>reserved(s,Math.floor(x/.5),Math.floor(z/.5))})
@@ -62,4 +63,10 @@ test('dials, comparers, counters and toggles count and compare',()=>{
   const w=z+8,r=(dx,k,d=1,data=0)=>assert.equal(place(s,x+dx,0,w,k,d,data),'',k)
   r(0,'button');r(1,'toggle',1);r(2,'lamp');press(s,x,0,w);run(16);assert.equal(cell(s,x+2,0,w)[2],1,'stays on');press(s,x,0,w);run(16);assert.equal(cell(s,x+2,0,w)[2],0)
   const v=z+12;place(s,x,0,v,'dial',0,11);place(s,x+1,0,v,'display',2);run();assert.equal(cell(s,x+1,0,v)[2],11)
+})
+
+test('a design holds at its corners, and loose pieces are named before anything is built',()=>{
+  const r=runProgram(createWorld(),'You','cylinder("stone",32,0,32,3,6,hollow=True)\ncylinder("stone",32,6,32,4,1,hollow=True)\nsphere("red",32,8,32,3)\nshape("ball",32.5,11,32.5,1,1,1)\nplace("gold",50,9,50)',{files:{}}),text=describe(r.design)
+  assert.equal(r.error,'');assert.match(text,/1 piece hangs in the air/);assert.match(text,/gold at 50, 9, 50/)
+  assert.doesNotMatch(describe(runProgram(createWorld(),'You','fill("wood",1,0,1,4,3,4)',{files:{}}).design),/ATTENTION/)
 })

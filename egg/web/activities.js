@@ -1,6 +1,6 @@
 // Everyday activities. Each one is a timed body movement with a measured result.
 // The engine owns collision, grips and walking. No language or rendering here.
-import {solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
+import {larder,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
 import {cellPoint,settle,batchSize} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
@@ -52,7 +52,7 @@ export function freshLife(){
     game:{cells:Array(9).fill(''),turn:null,pair:null,last:null,score:{draw:0}},
     hoops:{You:{shots:0,made:0,run:0}},
     tune:null,notes2:[],events:[],heavy:1,open:true,cast:freshCast(),grid:freshGrid(),things:[],soccer:freshSoccer(),bonds:{},album:[],
-    boards:{garden:{lines:[],boardTitle:null}},forms:[],formRev:0,pantry:{},files:{},prints:[],place:homePlace(),
+    boards:{garden:{lines:[],boardTitle:null}},forms:[],formRev:0,pantry:larder(),files:{},prints:[],place:homePlace(),
     sky:{hour:10,rate:1,weather:'clear',lights:'day',until:0}}
 }
 export const freshMood=()=>({energy:82,fun:60,social:60,create:55})
@@ -341,7 +341,7 @@ export function activity(s,n,p,a,dt,end,k){
         record(s,n,'garden','planted a '+seed)
       }else if(op==='water'){bed.water=1;record(s,n,'garden','watered the '+bed.seed)}
       else{
-        s.basket++;s.garden[slot]=null;const many={tomato:4,strawberry:6,pumpkin:2,sunflower:2}[bed.seed]||2;(s.pantry??={})[bed.seed]=(s.pantry[bed.seed]||0)+many;a.got=many
+        s.basket++;s.garden[slot]=null;const many={tomato:4,strawberry:6,pumpkin:2,sunflower:2,carrot:5,potato:5,onion:4,corn:4,basil:3}[bed.seed]||2;(s.pantry??={})[bed.seed]=(s.pantry[bed.seed]||0)+many;a.got=many
         record(s,n,'garden','harvested a '+bed.seed)
       }
       s.heavy++

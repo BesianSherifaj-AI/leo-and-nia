@@ -1,12 +1,12 @@
 # Leo & Nia
 
-AI residents live in a glass-walled Egg and on the open land around it. They draw, build with blocks, wire up machines, invent gadgets, play football, make music, talk, or do nothing at all. You can watch, step in, or be their boss: what you ask for always comes first.
+AI residents live in a glass-walled Egg and on the open land around it. They know that they are simulated, that they run on your PC, and what time it is where you are. They draw, cook, write programs, look at the real sky, build houses and whole places, invent gadgets, play football, make music, talk, or do nothing at all. You can watch, look through their eyes, talk to them with your voice, step in, or be their boss.
 
 Leo and Nia live there from the start. Add as many others as your model can carry. More than twenty have run on one small model.
 
 Nothing they make is prepared. A drawing is one decision at a time: which board, which colour, which brush, where the hand goes. Then they look at it and decide again. The results are clumsy, and they are their own.
 
-![Leo's lighthouse. He chose every block, and found out himself why the lamp stayed dark at first](docs/images/land.jpg)
+![A house Leo built when he was asked for one: stone walls, a pointed roof from a free shape, a chimney, and a fence that came out a little heavy](docs/images/house.jpg)
 
 It runs on one Windows PC with a local language model. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
 
@@ -18,16 +18,32 @@ It runs on one Windows PC with a local language model. There is a studio for you
    py -3.11 -m pip install -r requirements.txt
    ```
 
+   To give orders with your voice, add one more package and fetch its speech model once. After that it works without the internet:
+
+   ```powershell
+   py -3.11 -m pip install faster-whisper
+   py -3.11 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu')"
+   ```
+
 2. Double-click **`Start Leo and Nia.cmd`**, or run `py -3.11 egg/server.py`.
 
-The studio opens in its own window. You need Google Chrome, and [LM Studio](https://lmstudio.ai) with at least one model. Qwen3.5 9B and 2B are tested.
+The studio opens in its own window. You need Google Chrome, and [LM Studio](https://lmstudio.ai) with at least one model. Qwen 35B A3B, Qwen3.5 9B and Qwen3.5 2B are tested.
 
 Without a model there is a **scripted demo** with built-in drawings, buildings and tunes. It runs only when you pick it, or when no model is installed, and the screen says so. While a model loads, the residents rest.
 
 | | |
 | --- | --- |
 | ![Nia draws a robot that waters plants](docs/images/drawing.jpg) | ![Leo builds a small house out of blocks](docs/images/building.jpg) |
-| ![Nia plays the piano](docs/images/piano.jpg) | ![Nia makes up a tune while Leo draws a cottage](docs/images/room.jpg) |
+| ![The computer. Every program really runs](docs/images/computer.jpg) | ![The kitchen, with something on the stove](docs/images/kitchen.jpg) |
+| ![The Moon in the telescope, with its phase of that evening](docs/images/moon.jpg) | ![What a resident sees: the view from their own eyes, with names, distances, time and direction](docs/images/eyes.jpg) |
+
+## A mind of their own
+
+* **They know what is true.** Each resident knows that a language model writes their thoughts, where the PC stands, the date and the time. If they do not know something, they are told to say so.
+* **They remember.** Everything they did, said, saw and wrote is in front of them each time they think. With a big context, such as 144,000 tokens in LM Studio, that is a long life. What gets too long is condensed, never cut off.
+* **They have five senses.** What they see, hear, touch, smell and taste is worked out from what is really around them: the soup, the rain, cold stone, who is near.
+* **They may say no.** Switch from **Order** to **Ask** next to the message box. An order is always done. When you ask, they decide, and they may refuse.
+* **Nothing is a prop.** The telescope shows the real stars, planets and Moon phase over your town at this minute. The computer runs real programs. The pot really cooks what they put in, too long and it burns. The machine makes the gadgets they design.
 
 ## What is theirs and what is code
 
@@ -36,7 +52,10 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 | Free time | What to do, or to do nothing, watch somebody, or just talk. When to stop | Lists what is possible right now |
 | Body | Which pose each arm, hand, leg and the head takes, and for how long. That is how they wave, mime, point or show a feeling | Keeps joints and balance possible |
 | Drawing | One of two boards, every stroke, brush, tool, colour, title, and when it is done | Moves the arm along the points they gave |
-| Building | Every block, wall, wire, lamp, door and motor | Gravity, reach and power. It tells them what failed |
+| Building | Every block, wall, wire, lamp, door and motor, and free shapes of any size, turned to any angle | Gravity, reach and power. It tells them what failed |
+| Big designs | A program for the computer. A flying printer then builds the house, tower or village live, piece by piece | Runs the program, shows its errors, warns about pieces that hang in the air |
+| Cooking | What goes into the pot, for how long, and whether they like it | Heat, taste, smell and the pantry |
+| Telescope | Where to look and how close | The real sky over your place |
 | Inventing | The parts of a gadget, how they move, and what it can do: drive, fly, shine, shoot foam balls, make bubbles and more | Puts the parts together and makes them work |
 | Football | Pass, shoot, dribble, defend, power and height | Ball physics and goals |
 | Music, dance, hoops | Every note, move, angle and power | Sound, blending and physics |
@@ -48,11 +67,14 @@ Walking, gripping and balance are code, like a body. A small model makes small m
 
 ## Tell them what to do
 
-Write in plain words: “Leo, walk around the piano twice, then point at Nia”, “follow me”, “Mira, build a house with a lamp at the flag”, “Nia, drive your car to the pond”, “everybody stop”.
+Write in plain words, or speak: click the microphone, or hold **V** while you talk. Your voice is turned into text on your own processor and never leaves the PC.
+
+For example: “Leo, walk around the piano twice, then point at Nia”, “follow me”, “Mira, build a house with a lamp at the flag”, “Nia, drive your car to the pond”, “everybody stop”.
 
 * **Your word comes first.** They stop what they are doing, carry out the order and go back to their own plan. “After that” puts an order at the end of the list. You can see, reorder and delete every order.
 * **Among themselves they choose.** When one resident asks another, the other one may say no or later.
 * Put up the **flag** to show them a place.
+* **The door.** One button at the top locks the Egg, calls everybody in first if you like, and opens it again.
 
 ## The studio
 
@@ -61,16 +83,19 @@ Write in plain words: “Leo, walk around the piano twice, then point at Nia”,
 | Tab | What you control |
 | --- | --- |
 | Chat | Everything said and done, quick orders, private messages |
-| Resident | Orders, activities, feelings, character, private guidance, notebook, look, voice, what they hold, moving in and out |
-| Build | 26 kinds of blocks, box fill, ready machines, undo |
-| Things | Gadgets, vehicles, toys. Spawn, use, move, or let somebody invent one |
-| World | Time, weather, lights, places, flag, buildings |
+| Resident | What they feel, want and think, their senses and their life so far. Orders, activities, character, private guidance, notebook, look, voice, what they carry |
+| Build | 62 kinds of blocks, 11 free shapes in 10 materials at any size and angle, box fill, ready machines, the flying printer, undo |
+| Computer | The same computer they use: write a program, run it, let the printer build it, or put it on a chip |
+| Things | Gadgets, vehicles, toys, chests and the pantry. Spawn, use, move, or let somebody invent one |
+| World | The door, the clock of your PC or your own time, your place on Earth, weather, lights, flag, buildings |
 | Boards | Draw on both boards yourself, and look through the album of their work |
-| Mind | Any model from your LM Studio, how many think at once, how freely they think, memory limits |
-| Stream | OBS link, Twitch, requests, votes, goal |
-| Settings | Window, sound, keys, save and reset |
+| Mind | Any model from your LM Studio with its full context, how many think at once, how freely they think, order or ask, memory limits |
+| Stream | OBS link, Twitch, requests, votes, goal, and whether viewers can read their thoughts |
+| Settings | Window, sound, microphone, keys, save and reset |
 
-In the picture you can select, move, build, remove and use anything, or step in and walk around with W A S D. Right-click for more. **Blocks** work like in a certain famous game: levers, buttons, plates, sensors, clocks and wires carry power to lamps, doors, pistons, motors, fans, belts, launchers and fireworks, with torches, repeaters and gates for logic.
+**Their eyes** shows the world as one of them sees it, with a display of time, direction, temperature, what they hear, smell and feel, and what they want. **Telescope** shows what is in the lens.
+
+In the picture you can select, move, build, remove and use anything, or step in and walk around with W A S D. Right-click for more. **Blocks** work like in a certain famous game: levers, buttons, plates, sensors, clocks and wires carry power to lamps, doors, pistons, motors, fans, belts, launchers and fireworks, with torches, repeaters and gates for logic. Counters, dials, displays, signs, chests and chips go further: a chip runs a small program ten times a second.
 
 ## Go live
 
@@ -100,7 +125,7 @@ Options for the stream link: `&ui=minimal` or `&ui=none`, `&quality=high` or `lo
 
 ## Models and memory
 
-Open **Mind**, pick any model from your LM Studio and turn on **Always start with this model**. The Egg loads it again at every start. It can run the model in LM Studio itself or in its own private copy. It never unloads a model that you loaded.
+Open **Mind**, pick any model from your LM Studio and turn on **Always start with this model**. The Egg loads it again at every start. It can run the model in LM Studio itself or in its own private copy. It never unloads a model that you loaded, and it uses the context you gave it there.
 
 **Many at once.** One loaded model can answer several residents in parallel. Choose the number of places and how much each one may read. One place in five stays free for your orders.
 
@@ -126,6 +151,8 @@ The simulation runs once, in a hidden worker page. Bodies walk, collide, grip an
 | --- | --- |
 | [egg/server.py](egg/server.py), [runtime.py](egg/runtime.py) | Local server, save, and the link between the worker and its windows |
 | [egg/inference.py](egg/inference.py), [guard.py](egg/guard.py) | Private model process and the memory budget |
+| [egg/mind.py](egg/mind.py) | What every thought begins with: the truth about their world, who they are, and their life so far |
+| [egg/listen.py](egg/listen.py) | Your voice into text, on the processor |
 | [egg/act.py](egg/act.py) | Prompts for your orders, steps with the body, building outside, inventing and football |
 | [egg/life.py](egg/life.py), [hands.py](egg/hands.py) | Prompts for free time and talking, and for each stroke, phrase and throw |
 | [egg/audience.py](egg/audience.py), [safety.py](egg/safety.py), [voice.py](egg/voice.py) | Chat input, text filter and Windows voices |
@@ -133,13 +160,17 @@ The simulation runs once, in a hidden worker page. Bodies walk, collide, grip an
 | [egg/web/life.js](egg/web/life.js), [agenda.js](egg/web/agenda.js) | Free time, requests, votes and step-by-step plans |
 | [egg/web/agent.js](egg/web/agent.js), [own.js](egg/web/own.js) | Their decisions into movements, blocks and notes |
 | [egg/web/open.js](egg/web/open.js), [grid.js](egg/web/grid.js), [power.js](egg/web/power.js), [things.js](egg/web/things.js) | Open land, blocks, power and gadgets |
+| [egg/web/forms.js](egg/web/forms.js), [store.js](egg/web/store.js) | Free shapes, bags, chests and the flying printer |
+| [egg/web/code.js](egg/web/code.js), [chips.js](egg/web/chips.js) | The Python of the Egg, for the computer and for chips |
+| [egg/web/sky.js](egg/web/sky.js), [clock.js](egg/web/clock.js), [heavens.js](egg/web/heavens.js) | Real stars, planets, Sun and Moon, and the clock |
+| [egg/web/senses.js](egg/web/senses.js) | Hearing, touch, smell, taste, warmth and cooking |
 | [egg/web/god.js](egg/web/god.js), [app.js](egg/web/app.js), [panels.js](egg/web/panels.js) | Everything the studio can do |
 | [egg/web/library.js](egg/web/library.js), [drawing.js](egg/web/drawing.js), [music.js](egg/web/music.js) | Content of the scripted demo |
 | [egg/web/scene.js](egg/web/scene.js), [decor.js](egg/web/decor.js), [director.js](egg/web/director.js) | The picture and the automatic camera |
 | [egg/web/live.html](egg/web/live.html), [index.html](egg/web/index.html) | Pages of the stream view and the studio |
 | [room](room) | The earlier research room, described in [docs/ROOM-LAB.md](docs/ROOM-LAB.md) |
 
-Everything listens on this PC only. The studio key and the stream key are separate, and the stream key can only watch. Saves, chats, backups and keys live in `egg/data`, which Git ignores. The worker saves every 15 seconds and keeps the last eight half-hour backups.
+Everything listens on this PC only. The studio key and the stream key are separate, and the stream key can only watch. The name of your town is kept out of the stream unless you allow it. Saves, chats, backups and keys live in `egg/data`, which Git ignores. The worker saves every 15 seconds and keeps the last eight half-hour backups.
 
 ## Tests
 
@@ -152,4 +183,4 @@ They need no model, browser or network.
 
 ## License notes
 
-Three.js is included under its [MIT license](egg/web/vendor/LICENSE). The drawings, buildings and tunes of the scripted demo are original, and all music is generated on your PC.
+Three.js is included under its [MIT license](egg/web/vendor/LICENSE). The drawings, buildings and tunes of the scripted demo are original, and all music is generated on your PC. The furniture, trees and machine parts were made for this project with Codex and Blender.

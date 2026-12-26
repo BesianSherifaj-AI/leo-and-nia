@@ -140,7 +140,7 @@ export function createBlocks(parent,{texture,keep}){
         if(climb)put('part:rise',turned(d),colour,k+'^'+d)
       }
     }
-    else if(K.part||K.plant||K.climb||kind==='torchlight'||kind==='head'){
+    else if(K.part||K.plant||K.climb||['torchlight','head','sign'].includes(kind)){
       let name=kind,d=K.dir||kind==='lever'||kind==='head'?dir:0,state=on?1:0,colour=white
       if(kind==='lever'&&d>3)d=0
       if((kind==='piston'||kind==='sticky'))name=on?'piston out':kind,state=0

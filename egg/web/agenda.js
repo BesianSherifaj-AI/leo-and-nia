@@ -2,7 +2,7 @@
 // the body is idle it looks at the measured world and proposes the next moves.
 // Nothing here teleports an object or marks work as done without the engine.
 import {owner,kindOf} from './engine.js'
-import {plot,stations,landmarks,boardSpots} from './places.js'
+import {plot,stations,landmarks,boardSpots,seeds} from './places.js'
 import {settle as settleJob,openPolicies,clearing} from './agent.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
@@ -491,9 +491,11 @@ const own={
     if(a.then||a.turn>=limits.garden)return done
     a.where='You are at the garden. It has four beds.'
     a.options=[]
+    // What they thought of themselves stands first in the list. New seeds go into the next free bed.
+    const wish=String(a.idea||'').toLowerCase(),kinds_=[...seeds].sort((x,y)=>wish.includes(y.slice(0,5))-wish.includes(x.slice(0,5))),empty=s.garden.findIndex(b=>!b)
     s.garden.forEach((b,i)=>{
       const bed=' bed '+(i+1),name=b&&b.seed+(b.grown>=1?', ripe':b.water<.4?', thirsty':', growing')
-      if(!b)for(const seed of ['sunflower','tulip','tomato','pumpkin','lavender','strawberry'])a.options.push({label:'plant '+seed+' in'+bed,act:{op:'plant',target:seed,amount:i+1}})
+      if(!b){if(i===empty)for(const seed of kinds_)a.options.push({label:'plant '+seed+' in'+bed,act:{op:'plant',target:seed,amount:i+1}})}
       else if(b.grown>=1)a.options.push({label:'harvest'+bed+' ('+name+')',act:{op:'harvest',amount:i+1}})
       else a.options.push({label:'water'+bed+' ('+name+')',act:{op:'water',amount:i+1}})
     })
@@ -603,13 +605,14 @@ function compute(s,n,a,r){
   if(r.do==='build it'){
     if(res.error)return say('Nothing was built, the program has an error.',show)
     if(!res.design.cells.size&&!res.design.forms.length)return say('Nothing was built. The program places no blocks and no shapes.',show)
+    if(a.sentOut===a.program)return say('Exactly this design is already with the flying printer. It does not need to be sent twice.')
     if((s.prints||[]).length>3)return say('The printer still has '+s.prints.length+' jobs. Try again later.',show)
     const size=settleDesign(res.design),from=s.flag||s.people.You&&!s.people.You.away&&Math.hypot(s.people.You.x,s.people.You.z)>10&&s.people.You||{x:0,z:22},g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3))
     if(!g)return say('There is no free ground outside for something that is '+size.w+' by '+size.d+' blocks.',show)
     const name=a.name||a.idea||'Design',site={id:(s.grid.makeId=(s.grid.makeId||0)+1),name:a.secret?'Something new':name.slice(0,40),by:n,at:Math.round(s.time),...g,open:true,printed:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null}
     s.grid.makes.push(site);const cut=clearing(s,site);if(cut.length)(s.grid.felled??=[]).push(...cut);s.heavy++
     const job=startPrint(s,{name:site.name,by:n,site,ask:a.ask,...settleDesign(res.design,site)})
-    a.built=site.name;a.told='The flying printer is building “'+site.name+'” outside now, '+job.total+' pieces';record(s,n,'site','sent “'+site.name+'” to the flying printer',{ask:a.ask||null})
+    a.sentOut=a.program;a.built=site.name;a.told='The flying printer is building “'+site.name+'” outside now, '+job.total+' pieces';record(s,n,'site','sent “'+site.name+'” to the flying printer',{ask:a.ask||null})
     return say('The flying printer starts to build “'+site.name+'” outside, '+job.total+' pieces.',show)
   }
   say(res.error?'It stopped with an error.':'It ran.',show)

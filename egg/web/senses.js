@@ -15,6 +15,7 @@ const far=d=>d<1.2?'very close':d<4?'close by':d<12?'some way off':'far away'
 // sweet, sour, salty, bitter, savoury, hot
 export const foods={
   apple:{sweet:.6,sour:.35,feel:'crisp and juicy'},orange:{sweet:.6,sour:.55,bitter:.05,feel:'soft and very juicy'},tomato:{sweet:.25,sour:.4,savoury:.55,feel:'soft'},pumpkin:{sweet:.45,savoury:.3,feel:'smooth and thick'},
+  carrot:{sweet:.45,savoury:.15,feel:'firm'},potato:{savoury:.4,sweet:.1,feel:'soft and filling'},onion:{savoury:.6,sweet:.2,hot:.25,feel:'silky'},corn:{sweet:.5,savoury:.25,feel:'juicy little kernels'},basil:{savoury:.35,bitter:.12,feel:'fresh herbs'},
   strawberry:{sweet:.75,sour:.35,feel:'soft with tiny seeds'},lavender:{bitter:.4,sweet:.1,feel:'dry and flowery'},sunflower:{savoury:.35,bitter:.1,feel:'nutty and crunchy'},tulip:{bitter:.55,feel:'leafy'},water:{feel:'thin'},salt:{salty:1},sugar:{sweet:1},pepper:{hot:.9}
 }
 const strength=v=>v<.12?'':v<.3?'a hint of ':v<.62?'':'very '
@@ -97,7 +98,7 @@ export function sounds(s,n){
   if(!out.length)out.push(z==='in'?'almost nothing, the room is quiet':lightHour(s)>6.6&&lightHour(s)<19&&s.sky.weather==='clear'?'wind in the trees and a few birds':'wind in the trees')
   return out.slice(0,8)
 }
-const blooms={sunflower:'warm sunflowers',tulip:'fresh tulips',tomato:'green tomato leaves',pumpkin:'earthy pumpkin leaves',lavender:'lavender, strong and calming',strawberry:'sweet strawberries'}
+const blooms={carrot:'fresh carrot leaves',potato:'earthy potato plants',onion:'sharp young onions',corn:'sweet corn',basil:'fresh basil',sunflower:'warm sunflowers',tulip:'fresh tulips',tomato:'green tomato leaves',pumpkin:'earthy pumpkin leaves',lavender:'lavender, strong and calming',strawberry:'sweet strawberries'}
 export function smells(s,n){
   const p=s.people[n],z=zone(p),out=[],add=(q,text,reach)=>{const d=dist(p,q);if(d<reach)out.push([d/reach,(d<reach*.35?'':'faint ')+text])}
   if(z==='in'){

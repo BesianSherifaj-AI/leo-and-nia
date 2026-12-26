@@ -268,6 +268,8 @@ export function god(s,life){
     if(what==='forget'){delete s.files[title];return {text:'Deleted “'+title+'”.'}}
     if(what==='chip'){const q=chipProgram(s,cube(at).join(','),title,text,'You');return {text:q.text,bad:!q.ok}}
     const r=runProgram(s,'You',text,{files:s.files,data:worldData(s,'You')}),out=[r.out,r.error&&'ERROR '+r.error].filter(Boolean).join('\n')
+    // It is the computer in the room, so everybody can read it there too.
+    s.screen={id:(s.screen?.id||0)+1,by:'You',title,program:text.slice(0,1400),text:((r.error?'It stopped with an error.':'It ran.')+'\n'+out).slice(0,900),at:s.time};s.heavy++
     if(what==='build'&&!r.error&&(r.design.cells.size||r.design.forms.length)){
       const size=settleDesign(r.design),p=s.people.You,from=at||s.flag||(!p.away&&Math.hypot(p.x,p.z)>9?p:{x:0,z:22}),g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3));if(!g)return {text:'There is no free ground for something that big.',bad:true}
       const site={id:(s.grid.makeId=(s.grid.makeId||0)+1),name:title,by:'You',at:Math.round(s.time),...g,open:true,printed:true,log:[],turn:0,idea:'',ask:null};s.grid.makes.push(site);s.heavy++
