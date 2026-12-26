@@ -87,6 +87,13 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.call(path)[0], 404, path)
         self.assertEqual(self.call("/", host="evil.example")[0], 404)
 
+    def test_every_picture_model_and_table_the_pages_load_is_served(self):
+        # A file type the server does not know answers 404, and the page quietly falls back to something older.
+        kept = [p for p in server.WEB.rglob("*") if p.is_file() and p.suffix != ".md" and "LICENSE" not in p.name]
+        self.assertGreater(len(kept), 100)
+        self.assertEqual([p.name for p in kept if p.suffix not in server.MIME], [])
+        self.assertTrue(self.call("/models/head-stubble.png")[2]["Content-Type"].startswith("image/png"))
+
     def test_keys_decide_what_a_window_can_do(self):
         r = self.room
         host, stream, worker = r.host_key, r.stream_key, r.runtime.worker_key

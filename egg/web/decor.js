@@ -321,7 +321,7 @@ gl_FragColor=vec4(c,1.);
     hemi.color.copy(mixed.sky).lerp(now.hang,(1-now.room)*.42);hemi.groundColor.set('#f3e9e0').lerp(now.lamp,(1-now.room)*.4)
     hemi.intensity=lerp(a.fill,b.fill,f)*lerp(1,now.room,.72)*(1-grey*.18)
     rim.intensity=lerp(1.26,.42,dark)*lerp(1,now.room,.5);rim.color.copy(mixed.sky)
-    hang.color.copy(now.hang).lerp(tmp.set(0xffbc76),dark*.74);hang.intensity=now.hangPower*(.08+1.33*Math.max(dark,1-now.room))
+    hang.color.copy(now.hang).lerp(tmp.set(0xffd3a2),dark*.74);hang.intensity=now.hangPower*(.08+1.33*Math.max(dark,1-now.room))
     lampLight.color.copy(now.lamp);lampLight.intensity=now.lampPower*(.35+.65*Math.max(dark,1-now.room))
     shadeMat.emissive.copy(now.lamp);shadeMat.emissiveIntensity=.12+.69*dark;lampGlow.material.color.copy(now.lamp);lampGlow.visible=dark>.26;lampGlow.material.opacity=.15*smooth(dark,.26,.9)
     globeMat.emissive.copy(now.hang);globeMat.emissiveIntensity=.75+1.95*Math.max(dark,1-now.room);strip.color.copy(now.ring).multiplyScalar(.55+.6*Math.max(dark*.8,1-now.room))
