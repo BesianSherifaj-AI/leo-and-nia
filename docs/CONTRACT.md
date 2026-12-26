@@ -84,3 +84,50 @@ Parts are muscles and plain body acts (smile, wink, nod), never finished feeling
 - The resident works at the Egg's computer, sees the workbench picture with its own eyes and gets the same facts as text. What they build is their own idea; the workshop never proposes a design. Knowledge about ports, units and limits is given on request, short and exact.
 - Everything a resident saves is in one shared library with its author, for both residents and the host, usable as a building shape, as part of a machine and inside other shapes, in any size.
 - Limits must be told, never silently applied: "this wall is thinner than the grid can hold" is good feedback.
+
+## 9. The mega update (wins over everything above where they differ, except section 1)
+
+**Aim.** Ten times better in everything a viewer sees and hears, and in everything the residents can do. People who look like filmed people, in a place that looks like a photographed place, who move, speak, play, draw, build and compute well by their own decisions. No toy look: no plastic colours, no round cartoon trees, no flat boxes. The style is a real, warm, modern home of glass and wood in a real landscape.
+
+**Limits.** Measured on the host's RTX 4090 while the language model is thinking (it takes half of the card):
+- Stream picture 1920×1080, both people close: at most 9 ms of graphics time in `high`, 5 in `medium`, 2.5 in `low` (the small pictures the residents see with). At most 4 ms JavaScript per picture on one thread for everything together, and no single stall over 25 ms (load and build things in slices or in a web worker).
+- Graphics memory of all pages of the Egg together at most 1.5 GB. Every texture has a reason for its size. 8-bit formats, mipmaps, shared textures.
+- New files for the repository together at most 130 MB: head 14 MB each, body 12 MB each, hair 2 MB each, materials 25 MB, sounds 25 MB, room and land 20 MB, motion 3 MB, the rest small. No file above 25 MB. Speech models stay out of the repository (`egg/data/`).
+- Old saves must load. Old drawings, buildings, programs, gadgets, songs and memories must look and work at least as well as before.
+
+**Owners.** One team per file. `*` means new.
+| Team | Files |
+|---|---|
+| 1 Light | `web/picture.js*`, `web/light.js*`, `web/post.js*`, `web/materials.js*`, `web/textures/*`, `web/scene.js`, `web/stageview.js`, `tests/lab/lab.js`, `tests/lab/room.*` |
+| 2 Faces | `web/head.js*`, `web/skin.js*`, `web/face.js`, `web/complexion.js`, `web/models/head-*.glb*`, `tests/lab/make/head/*` |
+| 3 Hair | `web/hair.js*`, `web/models/hair-*.bin*`, `tests/lab/make/hair/*` |
+| 4 Bodies | `web/human.js`, `web/bodies.js`, `web/cloth.js*`, `web/models/body-*.glb*`, `web/cast.js` (outfits), the other files in `tests/lab/make/` |
+| 5 Moving | `web/motion.js, stride.js, hands.js, arms.js, soft.js, touch.js, moves.js, reflex.js, engine.js`, `web/gait.js*`, `web/motion/*` |
+| 6 Voice | `voice.py`, `tts/*` (Python package), `web/voiceplay.js*` (the speech half of `sound.js`), `web/speech.js, lines.js, cues.js, express.js`, `express.py` |
+| 7 Computer | `web/desk.js*` (its 3D model and screen, taken out of `furniture.js`), `web/desktop.js*`, `web/apps/*` (code, files, workshop, games), `web/workview.js, workbench.js, benchpanel.js, code.js, shelf.js, workshop.js, circuits.js, mechanics.js, sheet.js, shapes3d.js, solids.js`, `web/models/computer.glb` |
+| 8 Blocks and printer | `web/grid.js, blocks.js, forms.js, power.js, build.js, chips.js, kits.js, things.js, library.js`, `web/blockkit.js*`, `web/printer.js*`, `web/printerview.js*` (taken out of `furniture.js`), `web/apps/blocks.js*`, `web/models/fabricator.glb, parts.glb` |
+| 9 Music | `web/music.js`, `web/sound.js` (without the speech half), `web/notes.js*` (takes `phrase` and `key` out of `own.js`), `web/instruments.js*`, `web/instrumentview.js*`, `web/band.js*`, `web/stagebeat.js`, `web/apps/music.js*`, `web/samples/*`, `ability_music.py*` |
+| 10 Drawing | `web/own.js` (strokes and look-back), `web/ink.js, board.js, drawing.js`, `web/strokes.js*`, `web/media.js*`, `web/boardview.js*` (boards, easel, frames, taken out of `decor.js`/`outside.js`), `web/apps/paint.js*`, `ability_draw.py*` |
+| 11 Mind and talk | `act.py, hands.py, manual.py, mind.py, resident.py, inference.py, life.py, decisions.py`, `web/life.js, agenda.js, agent.js, goals.js, mind.js, attention.js, thoughtEvents.js, moments.js, activities.js, open.js, worker.js`, `server.py` |
+| 12 Place | `web/decor.js, outside.js, furniture.js` (what is left), `web/cutaway.js, places.js, heavens.js, sky.js`, `web/land.js*`, `web/models/` (the rest) |
+
+You may put a few lines into a file of another team when your part needs a hook there: as few as possible, close together, marked in your report. Anything larger goes as an exact edit into `WISHES.md`.
+
+**Picture (team 1).** `createPicture({canvas, quality, eyes}) → {gl, scene?, light, post, render(scene, camera, dt), resize(w, h, ratio), setQuality(name), info()}`. Every page that shows the world uses it: studio, stream, the residents' eyes, the lab. Colours are physically plausible: white paint at most 0.8, wood 0.2 to 0.5, sun about 5 to 10 times the sky inside. `quality` is `cinema | high | medium | low`.
+`material(name, {color, scale, seed, wear}) → THREE.Material` gives shared real materials; names are plain words (`oak`, `walnut`, `concrete`, `linen`, `brass`, …). `layer(name)` gives the index in the shared texture arrays for team 8. Until team 1 has delivered, use `MeshStandardMaterial` with sensible values and leave one place to switch.
+Team 1 puts tested versions into `../share/light/` with a line in its `STATUS.md`. Copy them into your folder without changing them.
+
+**A person (teams 2, 3, 4).** `loadHuman(who, look, options)` in `human.js` stays the only entrance and keeps what it returns. Inside it joins three parts on one skeleton (names and rest pose of section 3, unchanged):
+- `head.js`: `createHead({who, look, quality, skeleton}) → {meshes, faces, shapes, shape(name, v), setLook, setDetail, setVisible, update(info), dispose}`: skin of head, neck and upper chest down to 7 cm below the collar bones (hidden by the collar), eyes, lashes, brows, stubble, teeth, tongue. The 52 + 15 shapes keep their names.
+- `hair.js`: `createHair({who, look, quality, head}) → {meshes, setLook, setDetail, setVisible, update(dt, p, info), dispose}`.
+- `skin.js` (team 2): `skinMaterial({maps, tone, quality})`, also for hands and arms, so that the skin fits together. Mean skin colour of each person in `web/models/tone.json`.
+- `human.js`: body, hands, clothes, shoes. If a part is missing, the old one is used, so everybody can work at once.
+Measures of the engine stay. Nobody is copied from a real person. Always dressed, everyday clothes, nothing sexual, no nude mesh, texture or picture.
+The chosen fictional faces are `../share/faces/nia.png` and `leo.png`. The host may choose other ones later, so everything made from them must run again by script with another picture.
+Every other resident gets an own face and hair from sliders (`look.face`, numbers from the name), not a twin.
+
+**Programs on the computer (team 7).** One file per program in `web/apps/`: `export default {id, title, icon, draw(g, {w, h, t, active}, doc, ui), host:{pointer, key, wheel}}`. `g` is a 2D canvas context, `doc` plain JSON from the public state (`s.desk = {app, title, doc, by, at, caret, windows}`), `ui` the shared kit of `desktop.js` (text, panels, lists, code colours, plots, piano roll, 3D view box). Teams 8, 9, 10 write their own program file, team 7 the desktop, code, files, workshop and games. The same file draws the 3D screen, the crop the resident sees, and the host's panel.
+
+**Decisions of residents.** A new ability has four parts: what they are told (`ability_*.py` or `manual.py`), the answer form (`hands.py`/`act.py`), what the code does with it, and an honest result in words. Use notations the models already know: SVG paths for lines, ABC for music, Python for programs, plain words for materials. Required fields for what must happen, optional ones come back empty. Short names. Every new text costs waiting time: it is read once per kind of work, not in every question. Team 11 tests all of it with the real model.
+
+**Real model.** LM Studio on 127.0.0.1:1234 belongs to the host. Never load, unload, stop or change a model, never change its settings. Only through `../tools/slot.py model -- …`, one question at a time, only teams 6 to 11, at most about 15 minutes in one go.
