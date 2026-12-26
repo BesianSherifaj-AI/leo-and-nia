@@ -4,12 +4,12 @@ import * as T from './vendor/three.module.min.js'
 import {createPreview} from './picture.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
-import {blockGeometry} from './blocks.js'
+import {material} from './materials.js'
+import {acquireHardware} from './machinehardware.js'
 
 const rad=Math.PI/180, pi=Math.PI, zero=[0,0,0], xyz=['x','y','z']
-const steel=0xb7c9d2,brass=0xeab355,rubber=0x253440,ink=0x122634,red=0xe76545,blue=0x237f99,mint=0x49b4a3
+const steel=0xb7c9d2,brass=0xeab355,rubber=0x253440,red=0xe76545,blue=0x237f99,mint=0x49b4a3
 const portColor={power:red,return:rubber,signal:brass,usb:blue,shaft:steel,mount:steel}
-const axisX=[0,0,-pi/2],axisZ=[pi/2,0,0]
 const pick=(x,min,max)=>Math.max(min,Math.min(max,x))
 const vector=a=>new T.Vector3(...a)
 function solidGeo(def){
@@ -21,135 +21,20 @@ function solidGeo(def){
   return geo
 }
 
-// Bake the moulding, metalwork and contacts into a single indexed draw per rigid part.
-// Only the controls, lamp lens and screen need to move or light independently.
-function model(shapes,p,spec){
-  const pos=[],nor=[],rgb=[],ix=[],m=new T.Matrix4(),n=new T.Matrix3(),v=new T.Vector3()
-  function put(shape,color,at,size,rot=zero){
-    const g=shapes[shape],base=pos.length/3,c=new T.Color(color)
-    m.compose(vector(at),new T.Quaternion().setFromEuler(new T.Euler(...rot)),vector(size))
-    n.getNormalMatrix(m)
-    for(let i=0;i<g.attributes.position.count;i++){
-      v.fromBufferAttribute(g.attributes.position,i).applyMatrix4(m);pos.push(v.x,v.y,v.z)
-      v.fromBufferAttribute(g.attributes.normal,i).applyMatrix3(n).normalize();nor.push(v.x,v.y,v.z)
-      rgb.push(c.r,c.g,c.b)
-    }
-    for(const i of g.index.array)ix.push(base+i)
-  }
-  const box=(...q)=>put('case',...q),bar=(...q)=>put('box',...q),tube=(...q)=>put('tube',...q)
-  const kind=p.kind
-  if(kind==='wheel'){
-    tube(rubber,zero,[.96,.91,.96],axisX)
-    for(let i=0;i<28;i++){
-      const a=i*pi/14,c=Math.cos(a),s=Math.sin(a)
-      bar(0x34434d,[0,.48*c,.48*s],[.83,.035,.059],[a,0,0])
-    }
-    for(const side of [-1,1]){
-      const x=side*.46
-      tube(steel,[x,0,0],[.62,.047,.62],axisX)
-      tube(ink,[x*1.035,0,0],[.54,.03,.54],axisX)
-      for(let i=0;i<6;i++){
-        const a=i*pi/3
-        bar(steel,[x*1.049,.17*Math.cos(a),.17*Math.sin(a)],[.022,.205,.061],[a,0,0])
-      }
-      tube(brass,[x*1.048,0,0],[.245,.036,.245],axisX)
-      tube(ink,[x*1.06,0,0],[.105,.026,.105],axisX)
-    }
-  }else if(kind==='axle'){
-    tube(steel,zero,[.64,1,.64],axisX)
-    for(const x of [-.38,.38])tube(brass,[x,0,0],[1,.08,1],axisX)
-  }else if(kind==='motor'){
-    tube(steel,[-.09,0,0],[.92,.8,.92],axisX)
-    tube(ink,[-.41,0,0],[.98,.16,.98],axisX)
-    tube(blue,[.22,0,0],[.97,.2,.97],axisX)
-    tube(brass,[.347,0,0],[.47,.083,.47],axisX)
-    tube(steel,[.42,0,0],[.23,.16,.23],axisX)
-    for(let i=0;i<9;i++){
-      const a=i*2*pi/9
-      bar(rubber,[-.115,.46*Math.cos(a),.46*Math.sin(a)],[.28,.012,.061],[a,0,0])
-    }
-  }else if(kind==='servo'){
-    box(blue,[0,-.085,0],[1,.83,1]);box(ink,[0,.27,0],[1,.15,1])
-    tube(brass,[0,.42,0],[.32,.16,.46])
-  }else if(kind==='frame'){
-    box(0x37778a,zero,[1,.87,1])
-    for(const x of [-.455,.455]){
-      box(steel,[x,.446,0],[.063,.102,.978])
-      for(const z of [-.43,-.21,0,.21,.43])tube(ink,[x,.498,z],[.034,.004,.019])
-    }
-  }else if(kind==='battery'){
-    box(ink,[0,-.02,0],[1,.96,1]);box(0xdd8240,[0,-.04,0],[1.004,.48,1.004])
-    box(rubber,[0,.412,0],[.996,.171,.994])
-    for(const z of [-.393,.393])bar(brass,[0,.496,z],[.84,.01,.028])
-  }else if(kind==='receiver'||kind==='transmitter'||kind==='chip'||kind==='tilt'){
-    box(0x21756e,[0,-.31,0],[1,.38,1])
-    const chip=kind==='chip'
-    box(chip?ink:steel,[0,.06,0],[.43,.355,.51])
-    for(let i=-2;i<=2;i++)for(const side of [-1,1]){
-      bar(brass,[side*.25,-.04,i*.095],[.083,.092,.044])
-      bar(mint,[side*.34,-.108,i*.095],[.123,.026,.02])
-    }
-    if(chip)bar(mint,[0,.24,0],[.19,.019,.048])
-    else for(let i=0;i<4;i++)bar(brass,[-.3+i*.19,-.103,-.37],[.12,.04,.053])
-  }else if(kind==='usbCable'){
-    tube(rubber,zero,[.375,.87,.375],axisX)
-    for(const x of [-.4,.4]){
-      box(ink,[x*.88,0,0],[.13,1,1]);bar(steel,[x*1.14,0,0],[.085,.64,.86])
-    }
-  }else if(kind.startsWith('usb')){
-    box(blue,[-.15,0,0],[.7,1,1]);bar(steel,[.35,0,0],[.3,.685,.72])
-    bar(kind==='usbSocket'?ink:brass,[.5,0,0],[.007,.41,.55])
-    for(const z of [-.16,.16])bar(rubber,[.342,.343,z],[.072,.01,.116])
-  }else if(kind==='screen'){
-    box(rubber,zero,[1,1,.995]);bar(ink,[0,0,-.498],[.91,.84,.003])
-  }else if(kind==='speaker'){
-    box(rubber,[0,-.09,0],[1,.82,1]);tube(steel,[0,.355,0],[.83,.11,.83])
-    tube(ink,[0,.421,0],[.76,.065,.76]);tube(rubber,[0,.46,0],[.37,.075,.37])
-  }else if(kind==='distance'){
-    box(blue,[0,0,.157],[1,1,.68])
-    for(const x of [-.238,.238]){
-      tube(steel,[x,0,-.29],[.42,.41,.68],axisZ)
-      tube(ink,[x,0,-.49],[.36,.019,.55],axisZ)
-    }
-  }else{
-    const low=kind==='lamp'||kind==='joystick'||kind==='lever'
-    box(blue,[0,low?-.335:-.185,0],[1,low?.33:.63,1])
-    if(kind==='slider')box(ink,[0,.15,0],[.88,.06,.18])
-    else tube(rubber,[0,low?-.13:.166,0],[.7,.112,.7])
-  }
-  for(const pin of Object.values(spec.ports)){
-    if(['mount','shaft'].includes(pin.type))continue
-    const a=pin.at.map((v,i)=>v/spec.size[i]-.045*pin.axis[i])
-    const rot=pin.axis[0]?axisX:pin.axis[2]?axisZ:zero
-    // Some pins are on a raised header, above the PCB or control housing.
-    // Keep the exposed contact exactly at the electrical model's endpoint.
-    const board=['receiver','transmitter','chip','tilt'].includes(kind)
-    if(board||['joystick','lever','button','slider','lamp'].includes(kind)){
-      const y=board?-.137:-.21
-      const z=pick(a[2],-.435,.435),x=pick(a[0],-.435,.435)
-      box(rubber,[x,(y+a[1])/2,z],[.123,a[1]-y,.124])
-      if(pin.type==='power'||pin.type==='return')tube(steel,[x,a[1]-.07,z],[.16,.065,.16])
-    }
-    tube(ink,a,[.154,.068,.154],rot)
-    tube(portColor[pin.type],a,[.103,.09,.103],rot)
-  }
-  const geo=new T.BufferGeometry()
-  for(const [key,array] of [['position',pos],['normal',nor],['color',rgb]])geo.setAttribute(key,new T.Float32BufferAttribute(array,3))
-  geo.setIndex(ix);return geo
-}
-
-function moving(node,kind,shapes,own){
+function moving(node,kind,geometry,finish,own){
   if(!['joystick','lever','button','slider','lamp','screen'].includes(kind))return
   const pivot=new T.Group()
   node.add(pivot)
-  function piece(g,color,at,size){
-    const mesh=new T.Mesh(g,own(new T.MeshStandardMaterial({color,roughness:.45})))
-    mesh.position.set(...at);mesh.scale.set(...size);mesh.castShadow=true;pivot.add(mesh);return mesh
-  }
-  if(kind==='lamp'){
-    const lens=piece(shapes.ball,0xffdc8a,[0,.123,0],[.78,.75,.78])
-    lens.material.emissive.set(0xffbc50)
-    return signal=>{lens.material.emissiveIntensity=3*(signal.lit||0)}
+  if(kind!=='screen'){
+    const surface=kind==='lamp'?own(finish.clone()):finish
+    const mesh=new T.Mesh(geometry,surface)
+    mesh.castShadow=mesh.receiveShadow=true
+    pivot.add(mesh)
+    if(kind==='lamp'){
+      surface.emissive.set(0xffbc50)
+      surface.roughness=.23
+      return signal=>{surface.emissiveIntensity=3*(signal.lit||0)}
+    }
   }
   if(kind==='screen'&&typeof document!=='undefined'){
     const canvas=document.createElement('canvas');canvas.width=256;canvas.height=128
@@ -172,18 +57,10 @@ function moving(node,kind,shapes,own){
       ctx.fillText(s,128,77,243);map.needsUpdate=true
     }
   }
-  if(kind==='button'){
-    piece(shapes.tube,red,[0,.35,0],[.623,.293,.623])
-    return (_,value)=>{pivot.position.y=value?-.13:0}
-  }
-  if(kind==='slider'){
-    piece(shapes.case,brass,[0,.332,0],[.163,.319,.68])
-    return (_,value)=>{pivot.position.x=.36*value}
-  }
+  if(kind==='button')return (_,value)=>{pivot.position.y=value?-.13:0}
+  if(kind==='slider')return (_,value)=>{pivot.position.x=.36*value}
   if(kind==='screen')return
   pivot.position.y=-.123
-  piece(shapes.tube,steel,[0,.237,0],[.107,.515,.107])
-  piece(shapes.ball,red,[0,.486,0],[.287,.277,.287])
   return (_,v)=>{
     pivot.rotation.x=-(v.y??0)*.6
     pivot.rotation.z=-(typeof v==='number'?v:v.x??0)*.6
@@ -195,20 +72,41 @@ function moving(node,kind,shapes,own){
 export function machineView(parent,t,solids={}){
   const resources=new Set(),own=g=>{resources.add(g);return g}
   const root=new T.Group(),records=new Map(),errors=[],cache=new Map()
-  const shapes={box:own(new T.BoxGeometry()),case:own(blockGeometry('smooth')),tube:own(new T.CylinderGeometry(.5,.5,1,24)),ball:own(new T.SphereGeometry(.5,20,12))}
-  const body=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.49,metalness:.17}))
+  // All finishes share the existing surface program and texture bank. Keep
+  // our vertex-colour flags and preview reflectance local to these clones.
+  const finishes=new Map()
+  function finish(name){
+    if(!finishes.has(name)){
+      const m=own(material(name,{color:0xffffff,scale:.163,wear:.065}).clone())
+      m.vertexColors=true
+      if(name==='aluminum')m.metalness=.6
+      finishes.set(name,m)
+    }
+    return finishes.get(name)
+  }
   const paint=own(new T.MeshStandardMaterial({color:blue,roughness:.56,metalness:.1}))
   const burnt=own(new T.MeshStandardMaterial({color:0x623a33,roughness:.86}))
   const add=(part,i)=>{
     const custom=part.kind==='custom',spec=custom&&t.kind==='solid'?{size:part.size,ports:{}}:partSpec(part)
     const key=custom?'solid:'+part.ref:part.kind
-    if(!cache.has(key))cache.set(key,own(custom?solidGeo(compileSolid(solids,part.ref)):model(shapes,part,spec)))
-    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),custom?paint:body)
+    if(!cache.has(key)){
+      const set=custom?{body:own(solidGeo(compileSolid(solids,part.ref)))}:acquireHardware(part.kind,spec,own)
+      cache.set(key,set)
+    }
+    const {body,metal,handle}=cache.get(key)
+    const surface=part.kind==='wheel'?'rubber':part.kind==='axle'?'aluminum':'plastic'
+    const node=new T.Group(),mesh=new T.Mesh(body,custom?paint:finish(surface))
     mesh.castShadow=mesh.receiveShadow=true
+    let trim
+    if(metal){
+      trim=new T.Mesh(metal,finish('aluminum'))
+      trim.castShadow=trim.receiveShadow=true
+      mesh.add(trim)
+    }
     node.name=part.id;node.add(mesh);node.scale.set(...spec.size);root.add(node)
-    const change=moving(node,part.kind,shapes,own)
+    const change=moving(node,part.kind,handle,handle&&finish('plastic'),own)
     const q=new T.Quaternion().setFromEuler(new T.Euler(...(part.rot||zero).map(a=>rad*a)))
-    records.set(part.id,{node,mesh,change,spec,part,i,q,normal:mesh.material})
+    records.set(part.id,{node,mesh,change,spec,part,i,q,normal:mesh.material,trim,alloy:trim?.material})
   }
   for(const [i,p] of (t.parts||[]).entries())try{add(p,i)}catch(e){errors.push({part:p.id,text:e.message})}
   const ports=new Map()
@@ -295,6 +193,7 @@ export function machineView(parent,t,solids={}){
         node.quaternion.multiplyQuaternions(turn,r.q)
       }
       mesh.material=g.damage?.[id]||signal.smoke?burnt:r.normal
+      if(r.trim)r.trim.material=mesh.material===burnt?burnt:r.alloy
       if(r.cloud||g.smoke?.[id]!=null)plume(r,g.smoke?.[id])
       r.change?.(g.display?.part===id?{frame:g.display.frame}:signal,g.controls?.[id]??0)
     }

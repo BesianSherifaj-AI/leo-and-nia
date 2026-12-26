@@ -146,8 +146,24 @@ function keyboard(root,id,mats,keep){
   update()
   return update
 }
+// The seat top is also an IK landmark. Round the cushion inward, retaining the exact height.
+function upholsteredSeat(box,rod,add,z,w){
+  musicianSeat((color,x,y,at,a,h,d,kind)=>{
+    if(kind==='wood')return box(color,x,y,at,a,h,d,kind)
+    const seat=moulding(.025,.24,.059,.74)
+    add('satin',seat,0x482f26,x,y,at,a,h,d)
+    seat.dispose()
+    for(const side of [-1,1]){
+      const x1=side*(a/2-.003),z1=at+side*(d/2-.003)
+      rod(0x865c43,[-a/2+.017,y,z1],[a/2-.017,y,z1],.0027,'satin')
+      rod(0x865c43,[x1,y,at-d/2+.02],[x1,y,at+d/2-.02],.0027,'satin')
+      box(0x6b422c,side*(a/2-.055),.148,at,.03,.034,.232,'wood')
+      for(const j of [-1,1])box(brass,side*(a/2-.055),.021,at+j*.108,.046,.028,.046,'metal')
+    }
+  },z,w)
+}
 function* upright({box,rod,add}){
-  musicianSeat(box,.69,.70)
+  upholsteredSeat(box,rod,add,.69,.70)
   const timber=(...args)=>box(...args,'wood')
   // Case, floating lower panel, soundboard, key bed and fallboard.
   timber(dark,0,.63,-.303,1.416,1.19,.048)
@@ -369,8 +385,8 @@ function accordion({box,rod}){
     rod(ebony,[s*.161,.561,-.24],[s*.18,.907,-.118],.016,'satin')
   }
 }
-function drums({rod,box}){
-  musicianSeat(box,.57,.35)
+function drums({rod,box,add}){
+  upholsteredSeat(box,rod,add,.57,.35)
   const at=m=>layouts.drums.notes[m][0].at
   function tripod(x,y,z){
     rod(silver,[x,.115,z],[x,y,z],.008)
@@ -388,7 +404,11 @@ function drums({rod,box}){
     for(const j of [y-h,y-.016])rod(silver,[x,j,z],[x,j+.015,z],r+.003,'metal',true)
     for(let i=0;i<8;i++){
       const xx=x+r*Math.cos(i*pi/4),zz=z+r*Math.sin(i*pi/4)
-      rod(silver,[xx,y-h,zz],[xx,y,zz],.006)
+      rod(silver,[xx,y-h,zz],[xx,y,zz],.004)
+      for(const y1 of [y-.038,y-h+.025]){
+        rod(ebony,[xx,y1-.009,zz],[xx,y1+.009,zz],.008,'satin')
+        rod(silver,[xx,y1-.006,zz],[xx,y1+.006,zz],.009)
+      }
     }
   }
   rod(0x783f29,[0,.254,-.27],[0,.254,.074],.246,'wood',true)

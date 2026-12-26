@@ -11,6 +11,10 @@ export function createFittings({scene,make:{keep,contact}}){
   const oak=wood(),iron=dark(),walnut=material('walnut',{wear:.12})
   {
     const {box,rod,finish}=workshop(bench,keep),{x,z,rx,rz,top}=surfaces.bench
+    for(const side of [-1,1])for(const u of [x-(rx-.045),x+(rx-.045)]){
+      const z1=z+side*.301
+      rod(iron,[u,top-.003,z1],[u,top,z1],.008,.007,6)
+    }
     // Breadboard ends and a through-tenon stretcher under the slatted seat.
     for(const side of [-1,1]){
       const u=x+side*.73
@@ -154,12 +158,12 @@ export function makeClock(root,keep){
   rod(wood(),[0,0,-.06],[0,0,.011],.374,.377,64)
   rod(face,[0,0,.011],[0,0,.02],.357,.357,64)
   add(rim,new T.TorusGeometry(.364,.014,8,72),0,0,.021)
-  add(rim,new T.TorusGeometry(.279,.0015,4,72),0,0,.021)
+  add(rim,new T.TorusGeometry(.279,.0015,4,56),0,0,.021)
   for(let i=0;i<60;i++){
     const major=i%5===0
     box(major?rim:ink,0,major?.311:.328,.023,major?.021:.005,major?.054:.019,.005).rotateZ(i*PI/30)
   }
-  rod(rim,[0,0,.022],[0,0,.068],.021,.018,18)
+  rod(rim,[0,0,.022],[0,0,.068],.021,.018,12)
   finish()
   function hand(finish,width,length,z){
     const g=group(root,0,0,z),b=workshop(g,keep)
@@ -189,13 +193,32 @@ export function makeChest(root,keep){
     rod(trim,[side*.254,.498,-.244],[side*.329,.498,-.244],.011)
   }
   box(trim,0,.451,.253,.087,.09,.012,.004)
-  rod(dark(),[0,.439,.257],[0,.439,.262],.011)
+  const iron=dark()
+  rod(iron,[0,.427,.257],[0,.427,.272],.011)
+  for(const side of [-1,1]){
+    for(const y of [.117,.296,.462]){
+      rod(iron,[side*.379,y,.248],[side*.379,y,.253],.006,.005,6)
+      rod(iron,[side*.379,y,-.248],[side*.379,y,-.253],.006,.005,6)
+    }
+    for(const z of [-.071,.071]){
+      box(iron,side*.395,.346,z,.008,.072,.044)
+      rod(trim,[side*.393,.349,z],[side*.412,.349,z],.01,.01,6)
+    }
+    box(iron,side*.41,.312,0,.013,.012,.148)
+    for(const z of [-.071,.071])box(iron,side*.41,.329,z,.012,.041,.012)
+  }
   finish()
   const lid=group(root,0,.5,-.244),cap=workshop(lid,keep)
   cap.box(walnut,0,.028,.244,.8,.056,.5,.009)
   cap.box(wood(),0,.054,.244,.71,.012,.41,.004)
   for(const side of [-1,1])cap.box(trim,side*.292,.027,.244,.025,.062,.504,.002)
   cap.box(trim,0,-.015,.505,.061,.089,.01,.004)
+  for(const side of [-1,1]){
+    for(const z of [.073,.208,.362,.456])cap.rod(iron,[side*.292,.058,z],[side*.292,.06,z],.006,.005,6)
+    cap.rod(iron,[side*.02,-.018,.509],[side*.02,-.018,.512],.004,.004,6)
+  }
+  cap.rod(trim,[-.034,-.035,.516],[.034,-.035,.516],.007)
+  cap.add(iron,new T.TorusGeometry(.018,.004,5,14),0,-.054,.517)
   cap.finish()
   return {lid}
 }

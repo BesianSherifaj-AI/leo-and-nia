@@ -1,3 +1,4 @@
+import {handheld} from './accessories.js'
 // Light fittings, botanical prints and hand-sized objects. No simulation state here.
 import * as T from './vendor/three.module.min.js'
 import {material} from './materials.js'
@@ -13,7 +14,7 @@ export function porchFrame(porch,make,pane){
     for(const y of [.078,3.075])frame.box(bronze,sign*1.407,y,6.866,.556,.1,.08,.003)
     const sheet=make.mesh(porch,new T.PlaneGeometry(.545,2.936),pane,sign*1.407,1.57,6.878,false)
     sheet.receiveShadow=false
-    frame.rod(bronze,[sign*.098,3.25,6.776],[sign*.098,3.66,6.435],.014)
+    frame.rod(bronze,[sign*.098,3.25,6.776],[sign*.098,3.66,6.598],.014)
   }
   frame.finish()
 }
@@ -99,6 +100,7 @@ function produce(r,apple){
 }
 
 export function finishProps(objects,keep){
+  handheld(objects,keep)
   // The carry cube keeps its original rounded edges, pivot and paint grid.
   const cube=objects.cube?.surface
   if(cube){
@@ -122,8 +124,8 @@ export function finishProps(objects,keep){
     mat.customProgramCacheKey=()=> 'prop-'+id
     mat.onBeforeCompile=s=>{
       s.vertexShader='varying vec3 peel;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\npeel=position;')
-      s.fragmentShader='varying vec3 peel;\n'+s.fragmentShader.replace('#include <roughnessmap_fragment>',`
-        #include <roughnessmap_fragment>
+      s.fragmentShader='varying vec3 peel;\n'+s.fragmentShader.replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
         ${id==='football'?panels:id==='ball'?channels:''}
         vec3 v=floor(peel*740.);
         float grain=fract(dot(fract(v*.1031),vec3(41.,23.,37.)));
@@ -152,14 +154,25 @@ const panels=`
   float seam=1.-smoothstep(.001,.006+fwidth(gap),gap);
   vec3 albedo=hMax>pMax+.012?vec3(.78,.76,.69):vec3(.023,.026,.029);
   diffuseColor.rgb*=albedo*(1.-.67*seam);
-  roughnessFactor=.48+.28*seam;
+  float leather=fract(sin(dot(floor(peel*890.),vec3(12.9,78.2,40.1)))*4581.);
+  diffuseColor.rgb*=1.-.24*seam-.085*leather;
+  roughnessFactor=.46+.24*seam+.09*leather;
 `
 const channels=`
   vec3 b=abs(normalize(peel));
   float joint=min(min(b.x,b.y),abs(b.z-.47-.31*b.y*b.y));
   float line=smoothstep(.009,.015+fwidth(joint)*.44,joint);
   diffuseColor.rgb*=mix(vec3(.022,.012,.008),vec3(.52,.105,.022),line);
-  roughnessFactor=.74;
+  // Small offset rows of moulded rubber pebbling. Fade out before they alias.
+  vec2 uv=vec2(atan(peel.z,peel.x)*.117,asin(clamp(peel.y/.12,-1.,1.))*.12)/.00245;
+  uv.x+=.5*mod(floor(uv.y),2.);
+  float pit=length(fract(uv)-.5);
+  float detail=(1.-smoothstep(.00036,.002,length(fwidth(peel))))*line;
+  float pebbles=smoothstep(.28,.5,pit)*detail;
+  diffuseColor.rgb*=1.-.24*pebbles;
+  roughnessFactor=.65+.16*pebbles;
+  float relief=detail*(1.-smoothstep(.05,.48,pit));
+  normal=normalize(normal+vec3(-dFdx(relief),-dFdy(relief),0.)*.37);
 `
 
 // A short wool throw sits at the outer end of the bench. The seat and its

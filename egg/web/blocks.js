@@ -4,15 +4,25 @@ import * as T from './vendor/three.module.min.js'
 import {B,kinds,dirs,key,spot} from './grid.js'
 import {createBuildFX} from './buildfx.js'
 import {bindTypes} from './blockkit.js'
-import {architecture,joinPieces,profile,splitFaces} from './masonry.js'
+import {architecture,joinPieces,profile,splitFaces,surfaceDetail} from './masonry.js'
 import {machinePieces,machineGeometry} from './machineparts.js'
 import {finishes} from './blockfinish.js'
+import {createDrives,drives} from './blockmotion.js'
 export {machineGeometry}
 
 
 const PI=Math.PI,col=c=>new T.Color(c)
 const turns=[[0,0,0],[0,-PI/2,0],[0,PI,0],[0,PI/2,0],[PI/2,0,0],[-PI/2,0,0]].map(r=>new T.Quaternion().setFromEuler(new T.Euler(...r)))
 const machines=k=>k&&!k.version&&((k.part||k.plant||k.climb)&&k.form==='cube'||['torchlight','head','sign','chest'].includes(k.name))
+function machineFinish(name){
+  if(['ladder','sign','chest','door drive','lever drive','rocket'].includes(name))return 'wood'
+  if(['sapling','flower'].includes(name))return 'leaf'
+  if(['dot','arm','rise'].includes(name))return 'wire'
+  if(['lamp base','door base','clock','torchlight'].includes(name))return 'brass'
+  if(['button drive','plate','sensor','daylight','repeater','and','compare','chip','note','toggle','counter','display','battery','observer'].includes(name))return 'enamel'
+  if(name==='cleats')return 'rubber'
+  return 'trim'
+}
 export function blockGeometry(kind,detail='near'){
   const k=kinds[kind]
   if(!k)return legacyGeometry(kind,detail)
@@ -115,7 +125,7 @@ export function createBlocks(parent,{texture,keep}){
   const shared=new Map()
   // Batches using the same geometry can share the GPU buffers even with different finishes.
   function architectureList(k,near,mask,open){
-    const signature=[k.assets?k.id:k.voxels||k.form,k.family==='floor',k.name==='grass',profile(k),/plank|deck|parquet|floor/.test(k.name),near,mask,open].join('/')
+    const signature=[k.assets?k.id:k.voxels||k.form,k.family==='floor',surfaceDetail(k),profile(k),/plank|deck|parquet|floor/.test(k.name),near,mask,open].join('/')
     let pieces=shared.get(signature)
     if(!pieces){
       pieces=architecture(k,near,mask,open)
@@ -145,8 +155,8 @@ export function createBlocks(parent,{texture,keep}){
     if(type==='arch')list.push(...architectureList(kinds[decodeURIComponent(name)],state==='1',Number(mask),open==='1'))
     else{
       const [body,glow]=machinePieces(name,state==='1')
-      if(body)list.push([keep(body),finish(['ladder','sign','chest','door'].includes(name)?'wood':['sapling','flower'].includes(name)?'leaf':'trim'),name==='arm'||name==='dot'||name==='rise'?white:null])
-      if(glow)list.push([keep(glow),lit])
+      if(body)list.push([keep(body),finish(machineFinish(name)),name==='flower'||name==='arm'||name==='dot'||name==='rise'?white:null])
+      if(glow)list.push([keep(glow),name==='flower'?finish('leaf'):lit])
     }
     b={id,list,keys:[],at:new Map(),room:0,meshes:[],fresh:false};buckets.set(id,b);return b
   }
@@ -172,7 +182,7 @@ export function createBlocks(parent,{texture,keep}){
   }
 
   // ---------- Which model a cell shows ----------
-  const worn=new Map(),glows=new Map(),fans=new Map(),p=new T.Vector3(),one=new T.Vector3(B,B,B),tint=new Map()
+  const drive=createDrives(buckets),worn=new Map(),glows=new Map(),fans=new Map(),p=new T.Vector3(),one=new T.Vector3(B,B,B),tint=new Map()
   const cubes=new Map(),eye=new T.Vector3(Infinity,Infinity,Infinity)
   const detailed=(x,y,z)=>(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2<16**2
   let cells={}
@@ -199,7 +209,8 @@ export function createBlocks(parent,{texture,keep}){
   function wear(k){
     for(const id of worn.get(k)||[])drop(id[0],id[1])
     worn.delete(k);glows.delete(k);fans.delete(k);cubes.delete(k)
-    const c=cells[k];if(!c)return
+    const c=cells[k];if(!drives.has(c?.[0]))drive.forget(k)
+    if(!c)return
     const [x,y,z]=spot(k),[kind,dir=0,on=0]=c,K=kinds[kind];if(!K)return
     let hidden=0
     if(full(c))for(let i=0;i<6;i++){
@@ -224,13 +235,23 @@ export function createBlocks(parent,{texture,keep}){
     else if(machines(K)){
       let name=kind,d=K.dir||kind==='lever'||kind==='head'?dir:0,state=on?1:0,colour=white
       if(kind==='lever'&&d>3)d=0
-      if((kind==='piston'||kind==='sticky'))name=on?'piston out':kind,state=0
-      if(kind==='head'){const [a,b,e]=dirs[dir];name=at(x-a,y-b,z-e)?.[0]==='sticky'?'head sticky':'head';state=0}
+      if(drives.has(kind))name=kind+' base',state=Number(!!on&&(kind==='piston'||kind==='sticky'))
+      if(kind==='head'){
+        const [a,b,e]=dirs[dir],base=at(x-a,y-b,z-e)
+        // A paired head moves with its own piston. Orphaned saved heads still draw.
+        if(base?.[2]&&base[1]===dir&&['piston','sticky'].includes(base[0])){worn.set(k,[]);return}
+        name=base?.[0]==='sticky'?'head sticky':'head';state=0
+      }
       if(kind==='door')d=solid(at(x+1,y,z))||solid(at(x-1,y,z))?0:solid(at(x,y,z+1))||solid(at(x,y,z-1))?1:0
       if(kind==='ladder')d=[0,1,2,3].find(q=>solid(at(x-dirs[q][0],y,z-dirs[q][2])))??0
       if(kind==='flower')colour=col(['#e86a92','#ffd25a','#8fb7ff','#ffffff'][(x*5+z*3)&3])
       if(kind==='note')colour=white
       put('part:'+name+':'+state,turned(d),colour)
+      if(drives.has(kind)){
+        const id='part:'+kind+' drive:'+Number(!!on&&(kind==='lever'||kind==='button'))
+        put(id,turned(d))
+        drive.bind(k,kind,Number(!!on),id,matrix)
+      }
       const motion=({fan:'blades',motor:'spindle',belt:'cleats'})[kind]
       if(motion){const id='part:'+motion+':0';put(id,turned(d),white,k+'*');if(on)fans.set(k,{q:turns[d],at:p.clone(),id,motion})}
       if(on&&['lamp','torch'].includes(kind)||kind==='torchlight')glows.set(k,[p.x,p.y+(kind==='lamp'?0:.05),p.z,kind==='torch'?'#ff5a3c':'#ffcf87',kind==='lamp'?1.1:kind==='torch'?.42:.8])
@@ -318,10 +339,11 @@ export function createBlocks(parent,{texture,keep}){
     if(moving.size)for(const [mark,v] of rest)if(!now.has(v.k))rest.delete(mark)
     for(const k of angles.keys())if(!s.spin?.[k])angles.delete(k)
     moving=now
+    drive.step(dt,now)
     for(const [k,f] of fans)if(!now.has(k)){
       const b=buckets.get(f.id),i=b.at.get(k+'*')
       if(f.motion==='cleats'){
-        p.set(0,0,-(time*.76%.125)).applyQuaternion(f.q).add(f.at)
+        p.set(0,0,.0625-time*.76%.125).applyQuaternion(f.q).add(f.at)
         result.compose(p,f.q,one)
       }else{
         q.setFromAxisAngle(axis.set(0,0,1),time*(f.motion==='blades'?16:7)).premultiply(f.q)

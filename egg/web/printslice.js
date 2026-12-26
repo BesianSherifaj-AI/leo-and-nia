@@ -1,3 +1,4 @@
+import {pattern,craft} from './crafted.js'
 // One coloured mesh serves on the machine, on the tray and in a hand. The
 // slice is taken from its actual triangles, including holes and separate parts.
 import * as T from './vendor/three.module.min.js'
@@ -9,39 +10,8 @@ import {machineView} from './workview.js'
 import {isMachine} from './things.js'
 
 const pi=Math.PI,unit=[1,1,1],v3=(...p)=>new T.Vector3(...p)
-export function batch(){
-  const arrays=[],v=v3(),n=v3(),c=new T.Color()
-  let vertices=0,elements=0
-  function add(g,tint,at=[0,0,0],size=unit,rot=[0,0,0],matrix){
-    const m=matrix||new T.Matrix4().compose(v3(...at),new T.Quaternion().setFromEuler(new T.Euler(...rot)),v3(...size))
-    const {position,normal,color}=g.attributes
-    if(!position||!normal)return
-    arrays.push({position,normal,color,tint:new T.Color(tint),index:g.index?.array,m})
-    vertices+=position.count;elements+=g.index?.count||position.count
-  }
-  function bake(){
-    const g=new T.BufferGeometry(),p=new Float32Array(vertices*3),norm=new Float32Array(vertices*3),rgb=new Float32Array(vertices*3)
-    const indices=vertices>65535?new Uint32Array(elements):new Uint16Array(elements)
-    let a=0,b=0
-    for(const {position,normal,color,tint,index,m} of arrays){
-      const nm=new T.Matrix3().getNormalMatrix(m)
-      for(let i=0;i<position.count;i++){
-        const offset=(a+i)*3
-        v.fromBufferAttribute(position,i).applyMatrix4(m).toArray(p,offset)
-        n.fromBufferAttribute(normal,i).applyNormalMatrix(nm).toArray(norm,offset)
-        if(color)c.fromBufferAttribute(color,i).multiply(tint).toArray(rgb,offset)
-        else tint.toArray(rgb,offset)
-      }
-      if(index)for(let i=0;i<index.length;i++)indices[b++]=a+index[i]
-      else for(let i=0;i<position.count;i++)indices[b++]=a+i
-      a+=position.count
-    }
-    for(const [name,array] of [['position',p],['normal',norm],['color',rgb]])g.setAttribute(name,new T.BufferAttribute(array,3))
-    g.setIndex(new T.BufferAttribute(indices,1))
-    return g
-  }
-  return {add,bake}
-}
+import {batch} from './model-batch.js'
+export {batch}
 
 function relief(lines,add){
   // Rasterise erasers as well as strokes, then turn horizontal runs of
@@ -102,6 +72,12 @@ export function printGeometry(a,kit={},span=a.span){
     machine.root.updateMatrixWorld(true)
     machine.root.traverseVisible(m=>{if(m.isMesh)add(m.geometry,m.material.color,null,null,null,m.matrixWorld)})
     machine.dispose()
+  }else if(pattern(a.thing)){
+    const key=pattern(a.thing)
+    for(const [i,p] of a.thing.parts.entries()){
+      const rot=p.tilt.map(x=>x*pi/180)
+      for(const [,g] of craft(key,a.thing,i))add(g,0xffffff,p.at,unit,rot)
+    }
   }else for(const p of a.thing.parts){
     const rot=p.tilt.map(x=>x*pi/180),[w,h,d]=p.size
     const shape=p.shape==='wheel'&&h<Math.min(w,d)*.5?'tube':p.shape

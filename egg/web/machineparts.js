@@ -1,31 +1,23 @@
 // Parts look north. Sizes and offsets are fractions of a cell, rotations in degrees.
 import * as T from './vendor/three.module.min.js'
 import {easedBox,joinPieces} from './masonry.js'
+import {plant} from './blockplants.js'
+import {controls} from './blockcontrols.js'
+import {drives,pose} from './blockmotion.js'
 const PI=Math.PI
 const F=-.5,grey='#6b7075',iron='#b6bdc2',dark='#33383d',red='#ff5a3c',off='#5a1d18',warm='#ffd98a'
-const post=(on,x,z)=>[[['box',[x,F+.27,z],[.09,.26,.09],'#8a6b4a']],[['box',[x,F+.43,z],[.12,.12,.12],on?red:off]]]
+const post=(on,x,z)=>[[
+  ['tube',[x,F+.174,z],[.155,.068,.155],'#33383d'],
+  ['tube',[x,F+.284,z],[.073,.196,.073],'#8a6b4a'],
+  ['tube',[x,F+.377,z],[.125,.063,.125],'#c69d5c']
+],[['ball',[x,F+.43,z],[.118,.116,.118],on?red:off]]]
 // Each entry returns [body parts, glowing parts] for off and on.
 const parts={
-  lever:on=>[[['box',[0,F+.08,0],[.34,.16,.44],'#7a7f83'],['box',[0,F+.34,on?-.15:.15],[.09,.52,.09],'#8a6b4a',[on?-32:32,0,0]]],[['ball',[0,F+.58,on?-.3:.3],[.15,.15,.15],on?red:'#7c3b33']]],
-  button:on=>[[['box',[0,F+.05,0],[.5,.1,.5],grey],['box',[0,F+(on?.1:.16),0],[.3,on?.08:.16,.3],'#c7b69a']],on?[['box',[0,F+.145,0],[.2,.02,.2],red]]:[]],
-  plate:on=>[[['box',[0,F+(on?.02:.05),0],[.86,on?.04:.1,.86],on?'#97907f':'#b9b2a3']],[]],
-  daylight:on=>[[['box',[0,-.2,0],[1,.6,1],'#8a6b4a'],['box',[0,.13,0],[.9,.06,.9],'#2f4f86']],on?[['box',[0,.17,0],[.62,.02,.62],'#9fd1ff']]:[]],
-  clock:on=>[[['box',[0,0,0],[1,1,1],'#a8893c'],['tube',[0,0,-.49],[.74,.06,.74],'#f4efe4',[90,0,0]],['box',[0,.12,-.53],[.05,.28,.03],dark],['box',[.1,0,-.53],[.22,.05,.03],dark]],[['ball',[0,.5,0],[.2,.2,.2],on?warm:'#4a3a16']]],
-  torch:on=>[[['box',[0,F+.26,0],[.1,.52,.1],'#8a6b4a']],[['ball',[0,F+.58,0],[.2,.24,.2],on?red:off]]],
   repeater:on=>{const a=post(on,0,-.26),b=post(on,0,.18);return [[['box',[0,F+.07,0],[.94,.14,.94],'#c9b7ae'],['cone',[0,F+.15,-.02],[.2,.24,.05],'#8c1d1d',[-90,0,0]],...a[0],...b[0]],[...a[1],...b[1]]]},
   and:on=>{const a=post(on,0,-.28),b=post(on,-.28,.12),c=post(on,.28,.12);return [[['box',[0,F+.07,0],[.94,.14,.94],'#7fa3b8'],...a[0],...b[0],...c[0]],[...a[1],...b[1],...c[1]]]},
-  observer:on=>[[['box',[0,0,0],[1,1,1],grey],['box',[0,.04,-.49],[.8,.62,.06],dark],['box',[-.2,.14,-.53],[.18,.14,.03],iron],['box',[.2,.14,-.53],[.18,.14,.03],iron]],[['box',[0,0,.505],[.24,.24,.02],on?red:off]]],
-  door:on=>[on?[['box',[-.44,0,.42],[.14,1,.9],'#94632f'],['box',[-.35,0,.72],[.05,.1,.1],'#d9a93a']]:[['box',[0,0,0],[1,1,.14],'#94632f'],['box',[0,.02,0],[.6,.6,.16],'#a9763d'],['box',[.38,0,-.1],[.1,.1,.06],'#d9a93a'],['box',[.38,0,.1],[.1,.1,.06],'#d9a93a']],[]],
-  note:on=>[[['box',[0,0,0],[1,1,1],'#8a4f7d'],['box',[0,.49,0],[.84,.04,.84],'#5e3355'],['box',[.12,.53,-.06],[.05,.04,.42],'#f4efe4'],['ball',[.02,.53,.14],[.22,.06,.16],'#f4efe4']],on?[['box',[0,.52,0],[.9,.01,.9],'#ff9be4']]:[]],
-  rocket:()=>[[['box',[.1,F+.3,0],[.04,.6,.04],'#8a6b4a'],['tube',[0,F+.42,0],[.2,.44,.2],'#d14b62'],['cone',[0,F+.72,0],[.26,.2,.26],'#f0c02e']],[]],
-  dial:on=>[[['box',[0,F+.06,0],[.72,.12,.72],'#3b4854'],['tube',[0,F+.17,0],[.5,.1,.5],'#d9dee2'],['box',[0,F+.23,-.13],[.07,.04,.2],red]],on?[['tube',[0,F+.13,0],[.6,.03,.6],'#7ff6ff']]:[]],
   compare:on=>{const a=post(on,0,-.28);return [[['box',[0,F+.07,0],[.94,.14,.94],'#8d7fb8'],['cone',[0,F+.16,.14],[.4,.06,.36],'#f4efe4',[-90,0,0]],...a[0]],a[1]]},
-  counter:on=>[[['box',[0,0,0],[1,1,1],'#3e6f5a'],['box',[0,.06,.5],[.84,.6,.03],'#10201a'],['box',[0,.06,-.5],[.3,.3,.03],on?red:off]],[]],
-  toggle:on=>[[['box',[0,0,0],[1,1,1],'#a86f4e'],['box',[0,.5,0],[.7,.04,.4],'#4b3b2c'],['box',[on?.16:-.16,.55,0],[.24,.1,.3],'#f4efe4']],[['box',[0,0,-.505],[.24,.24,.02],on?red:off]]],
   chest:on=>[[['box',[0,-.16,.02],[.92,.56,.72],'#9a6a35'],['box',[0,-.16,.02],[.95,.08,.75],'#5c3d1e'],['box',[-.34,-.16,.02],[.09,.58,.76],'#c9a24a'],['box',[.34,-.16,.02],[.09,.58,.76],'#c9a24a'],...(on?[['box',[0,.36,.42],[.94,.7,.16],'#a87540',[-14,0,0]],['box',[-.34,.36,.42],[.1,.72,.18],'#c9a24a',[-14,0,0]],['box',[.34,.36,.42],[.1,.72,.18],'#c9a24a',[-14,0,0]]]:[['box',[0,.2,.02],[.94,.18,.74],'#a87540'],['box',[-.34,.2,.02],[.1,.2,.77],'#c9a24a'],['box',[.34,.2,.02],[.1,.2,.77],'#c9a24a'],['box',[0,.08,-.36],[.16,.2,.06],'#f0d27a']])],[]],
   sign:()=>[[['box',[0,-.3,0],[.08,.42,.08],'#7c5335'],['box',[0,.14,0],[.98,.62,.07],'#c79a63'],['box',[0,.44,0],[1,.05,.09],'#7c5335'],['box',[0,-.16,0],[1,.05,.09],'#7c5335']],[]],
-  sapling:()=>[[['box',[0,F+.25,0],[.07,.5,.07],'#7c5335'],['ball',[0,F+.62,0],[.5,.4,.5],'#5fae4e'],['ball',[.16,F+.42,.08],[.28,.22,.28],'#79c465']],[]],
-  flower:()=>[[['box',[0,F+.24,0],[.04,.48,.04],'#4c9a4f'],['ball',[.09,F+.18,0],[.2,.05,.1],'#5fae4e'],...[0,72,144,216,288].map(a=>['ball',[.11*Math.cos(a*PI/180),F+.54,.11*Math.sin(a*PI/180)],[.17,.07,.17],'#ffffff'])],[['ball',[0,F+.57,0],[.12,.1,.12],'#ffd23c']]],
   ladder:()=>[[['box',[-.34,0,.42],[.09,1,.09],'#a87b48'],['box',[.34,0,.42],[.09,1,.09],'#a87b48'],...[-.36,-.12,.12,.36].map(y=>['box',[0,y,.42],[.68,.07,.07],'#c1935b'])],[]],
 }
 
@@ -41,17 +33,20 @@ function pistonBase(out){
   return [box([0,0,.371],[.989,.99,.257],edge),disk(.064,.79,.394,metal),disk(-.159,.873,.121,edge),
     ...[-.17,.16].map(z=>ring(z,.86,.024,bronze)),
     ...radial(4,(x,y)=>disk(.041,.096,.508,steel,(x+y)*.386,(x-y)*.386)),
-    disk(-.223,.634,.048,bronze),disk(-.247,.381,.07,rubber),...(out?[disk(-.378,.263,.253,steel)]:[])]
+    disk(-.223,.634,.048,bronze),disk(-.247,.381,.07,rubber),...(out?[disk(-.374,.263,.252,steel)]:[])]
 }
 function pistonFace(sticky,extended){
   return [box([0,0,-.345],[.962,.961,.158],metal),box([0,0,-.43],[.875,.875,.043],edge),
     ...hardware(-.433),
     ...[-.278,-.139,0,.139,.278].map(y=>box([0,y,-.473],[.729,.098,.05],sticky?'#729575':bronze)),
-    ...(extended?[disk(.11,.263,.785,steel),ring(-.204,.193,.042,edge)]:[])]
+    ...(extended?[disk(.11,.263,.78,steel),ring(-.204,.193,.042,edge)]:[])]
 }
-Object.assign(parts,{
-  piston:()=>[[...pistonBase(false),...pistonFace(false,false)],[]],
-  sticky:()=>[[...pistonBase(false),...pistonFace(true,false)],[]],
+import {instruments} from './blockinstruments.js'
+Object.assign(parts,controls,instruments,{
+  'piston base':on=>[pistonBase(on),[]],
+  'sticky base':on=>[pistonBase(on),[]],
+  'piston drive':()=>[pistonFace(false,true),[]],
+  'sticky drive':()=>[pistonFace(true,true),[]],
   'piston out':()=>[pistonBase(true),[]],
   head:()=>[pistonFace(false,true),[]],
   'head sticky':()=>[pistonFace(true,true),[]],
@@ -103,7 +98,7 @@ Object.assign(parts,{
     ...[-1,1].flatMap(s=>[box([.455*s,.348,0],[.081,.301,1],metal),...[-.34,0,.34].map(z=>['tube',[.458*s,.333,z],[.126,.083,.126],bronze,[0,0,90]])]),
     ...hardware(-.499,.352)
   ],[]],
-  cleats:()=>[[...Array.from({length:8},(_,i)=>box([0,.474,(i-3.5)/8],[.832,.029,.037],i%4===0?bronze:'#545d61'))],[]],
+  cleats:()=>[[...Array.from({length:7},(_,i)=>box([0,.474,(i-3)/8],[.832,.029,.037],'#545d61'))],[]],
   launcher:()=>[[
     box([0,0,.267],[.991,.99,.462],edge),...hardware(.016),
     disk(-.103,.779,.291,metal),...[-.082,-.16,-.238].map(z=>ring(z,.777,.024,edge)),
@@ -121,12 +116,6 @@ Object.assign(parts,{
     ...[-.4,.4].flatMap(x=>[-.4,.4].map(z=>['tube',[x,.443,z],[.061,.044,.061],steel])),
     ...[-.19,-.063,.063,.19].map(x=>box([x,.485,0],[.023,.012,.29],edge))
   ],[box([.378,.461,-.235],[.058,.033,.092],on?'#80ffe5':'#983d22')]],
-  lamp:on=>[[
-    ...[-1,1].flatMap(s=>[['tube',[0,.433*s,0],[.748,.12,.748],edge],['tube',[0,.341*s,0],[.682,.075,.682],bronze]]),
-    ...radial(10,(x,y)=>['tube',[.317*x,0,.317*y],[.023,.716,.023],edge]),
-    ...[-.257,.257].map(y=>['ring',[0,y,0],[.652,.023,.652],bronze,[90,0,0]]),
-    ...(on?[]:[['tube',[0,0,0],[.559,.658,.559],'#b38c56']])
-  ],on?[['tube',[0,0,0],[.559,.658,.559],'#ffe8b0']]:[]],
   spring:()=>[[
     ...[-.399,.399].map(y=>box([0,y,0],[.97,.199,.97],'#476b56')),
     ['coil',[0,0,0],[.53,.60,.53],steel]
@@ -137,6 +126,16 @@ Object.assign(parts,{
 })
 
 export function machinePieces(kind,on=false){
+  if(kind==='sapling'||kind==='flower')return plant(kind==='flower',joinPieces)
+  if(drives.has(kind)){
+    const body=machinePieces(kind+' base',on),moving=machinePieces(kind+' drive',on)
+    if(kind==='lamp'&&!on)moving[1].attributes.color.array.forEach((v,i,a)=>{a[i]=v*.095})
+    const m=pose(kind,Number(on))
+    return [0,1].map(i=>{
+      const g=moving[i]?.applyMatrix4(m)
+      return body[i]&&g?joinPieces([[body[i]],[g]]):body[i]||g
+    })
+  }
   const list=parts[kind]?.(on)
   if(!list)return []
   const bake=rows=>rows.length?joinPieces(rows.map(([shape,pos,[w,h,d],color,rot=[0,0,0]])=>{
