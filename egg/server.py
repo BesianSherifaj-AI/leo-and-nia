@@ -257,6 +257,10 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(url.query)
             if self._key((query.get("k") or [""])[0]) not in ("host", "stream"):
                 return self.respond({}, 403)
+            if url.path.endswith(".json"):
+                # When which mouth shape and which word comes, for the lips and for gestures on a word.
+                line = self.server.voice.timeline(url.path[7:].removesuffix(".json"))
+                return self.respond(line) if line else self.respond({}, 404)
             clip = self.server.voice.clip(url.path[7:].removesuffix(".wav"))
             return self.respond(clip, kind="audio/wav") if clip else self.respond({}, 404)
         path = STATIC.get(url.path)

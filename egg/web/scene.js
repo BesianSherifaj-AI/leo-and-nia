@@ -2,6 +2,7 @@
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
+import {createBodies} from './bodies.js';
 import {createDecor} from './decor.js';
 import {boardAt} from './outside.js';
 import {pots,boardSpots,land} from './places.js';
@@ -622,17 +623,21 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
     return {root,tag,head,throat,shadow,update,torso,pelvis,links,sleeveSource,size,get exact(){return exact},drop(){scrap(root);scrap(tag);shadow.removeFromParent()}};
   }
-  const clock={t:0,alive:false};
+  const clock={t:0,alive:false,dt:0};
   const people={},worn={};
+  // Realistic bodies, unless the host chose the simple ones. `heard` gives the lips of whoever speaks aloud.
+  const bodies=practiceOnly?null:createBodies(scene,{quality:options.eyes?'low':'high'});
+  let heard=null;
+  const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple';
   // Residents come, go and change their look at any time.
   function gather(s){
     const names=practiceOnly?['Leo']:Object.keys(s.people);
     for(const name of names){
       const look=s.cast?.[name]?.look||looks[name]||looks.You,key=JSON.stringify(look);
       if(worn[name]===key)continue;
-      people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;
+      people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;bodies?.wear(name,look);
     }
-    for(const name of Object.keys(people))if(!names.includes(name)){people[name].drop();delete people[name];delete worn[name]}
+    for(const name of Object.keys(people))if(!names.includes(name)){people[name].drop();bodies?.drop(name);delete people[name];delete worn[name]}
   }
 
   const objects={};
@@ -754,8 +759,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
     for(const [name,avatar] of Object.entries(people)){
       const p=s.people[name];
-      if(p&&!p.away&&(!practice||name==='Leo')){avatar.root.visible=avatar.tag.visible=true;avatar.update(p)}
-      else avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;
+      if(p&&!p.away&&(!practice||name==='Leo')){
+        avatar.root.visible=avatar.tag.visible=true;avatar.update(p);
+        bodies?.update(name,p,avatar,{on:lifelike(s),t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth:heard?.(name)});
+      }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
     for(const [id,{g,r,shade}] of Object.entries(objects)) {
       const p=s.items[id];
@@ -930,6 +937,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     decor?.view(free?shot.kind:abroad?'Valley':chosen,indoors,cam);
     chosenRing.visible=false;
     if(decor)decor.fx.visible=true;
+    const crowd=Object.values(s.people).filter(p=>!p.away&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<30).length;
     for(const [name,{head,root,tag,throat,shadow}] of Object.entries(people)){
       const p=s.people[name];
       if(!p||p.away||(practice&&name!=='Leo'))continue;
@@ -938,6 +946,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
       root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name;
+      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'));
       if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
@@ -1002,13 +1011,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       gl.setPixelRatio(Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
       gl.setSize(w,h,false);
     }
-    mode=chosen;latest=state;clock.t+=dt;clock.alive=true;sync(state);
+    mode=chosen;latest=state;clock.t+=dt;clock.dt=dt;clock.alive=true;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
     speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&shot.kind==='Valley')&&(options.bubbles?options.bubbles(state):true));
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
-    displayedOwner=variant!=='A'&&state.people[who]?people[who]:null;
+    displayedOwner=variant!=='A'&&state.people[who]&&!bodies?.ready(who)?people[who]:null;
     // Turn the actual render selection into a one-use object shared by the
     // ID pass, presentation and readback. Never infer it from a button label.
     const ticket=Object.freeze({
@@ -1052,7 +1061,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
   function capture(s,name,scope,tags){
     if(!Object.hasOwn(s.people,name))throw Error('Unknown eye position');
-    clock.alive=false;sync(s);
+    clock.alive=false;clock.dt=0;sync(s);
     const before=gl.getRenderTarget(),me=s.people[name];
     if(said.sprite)said.sprite.visible=false;
     ghost.visible=plan.visible=false;
@@ -1062,7 +1071,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const camera=view(s,as,512/360,true);
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
-      return relief.during(people[name],camera,'B',()=>{
+      return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>{
         gl.setRenderTarget(frame);
         gl.render(scene,camera);
         gl.readRenderTargetPixels(frame,0,0,512,360,buffer);
@@ -1078,7 +1087,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       invalidate();
     }
   }
-  const ray=new T.Raycaster(),input=new AbortController(),at2=new T.Vector2();
+  const ray=new T.Raycaster(),input=new AbortController(),at2=new T.Vector2();ray.layers.enable(1);
   let pointer;
   const listen=(event,handler)=>canvas.addEventListener(event,handler,{signal:input.signal,passive:false});
   listen('webglcontextlost',invalidate);
@@ -1105,7 +1114,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function pick(e){
     if(!lastCam)return null;
     const under=beneath(e),bounds=aim(e),candidates=[];
-    scene.traverseVisible(m=>{if((m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
       const o=first.object,data=o.userData;
@@ -1159,10 +1168,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   });
   function dispose(){
     probe?.dispose();decor?.dispose();
-    relief.dispose();
+    relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();sun.shadow.dispose();
     for(const r of resources)r.dispose();
     gl.dispose();
   }
-  return {render,capture,project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
+  return {render,capture,hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
 }

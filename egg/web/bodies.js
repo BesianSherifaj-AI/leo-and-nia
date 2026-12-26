@@ -1,0 +1,50 @@
+// The realistic bodies inside a scene. The simple figures of scene.js stay underneath: they carry the
+// name, the eyes, the shadow spot and the mouse, and they show up again when real bodies are off or not loaded.
+import {loadHuman} from './human.js'
+import {createMotion} from './motion.js'
+import {createSoft} from './soft.js'
+import {createFace} from './face.js'
+
+const women=new Set(['bun','long','bob','curly'])
+export const bodyOf=(name,look)=>look.body==='man'?'leo':look.body==='woman'?'nia':name==='Leo'?'leo':name==='Nia'?'nia':women.has(look.style)?'nia':'leo'
+// Everything a hand, foot or knee reaches is a point in the world. A smaller or taller person reaches it
+// exactly while touching something, and otherwise moves like their own size.
+const points=(p,k)=>{
+  if(Math.abs(k-1)<1e-4)return p
+  const to=v=>v&&{...v,x:p.x+(v.x-p.x)*k,y:p.y+(v.y-p.y)*k,z:p.z+(v.z-p.z)*k},pair=o=>o&&{left:to(o.left),right:to(o.right)}
+  return {...p,hand:to(p.hand),left:to(p.left),elbows:pair(p.elbows),knees:pair(p.knees),feet:pair(p.feet)}
+}
+export function createBodies(scene,{quality='high'}={}){
+  const all=new Map();let failed=false
+  function drop(name){const o=all.get(name);if(!o)return;o.gone=true;o.body?.dispose();all.delete(name)}
+  function wear(name,look){
+    drop(name);const o={look};all.set(name,o)
+    if(failed)return
+    loadHuman(bodyOf(name,look),look,{quality}).then(body=>{
+      if(o.gone)return body.dispose()
+      o.body=body;o.motion=createMotion(body);o.soft=createSoft(body,{firm:body.who==='leo'});o.face=createFace(body,{name})
+      body.root.visible=false;body.root.traverse(m=>{m.userData.name=name});scene.add(body.root)
+    }).catch(e=>{failed=true;console.warn('The realistic bodies could not be loaded: '+e.message)})
+  }
+  // Which of the two figures is drawn. The camera only sees layer 0, the mouse finds both.
+  function dress(o,avatar,real){
+    if(o.real===real&&o.on===avatar)return
+    o.real=real;o.on=avatar;avatar.root.traverse(m=>m.layers.set(real?1:0));o.body&&(o.body.root.visible=real)
+  }
+  return {wear,drop,
+    ready:name=>!!all.get(name)?.real,
+    update(name,p,avatar,{on,t,dt,alive,s,mouth}){
+      const o=all.get(name);if(!o)return
+      dress(o,avatar,!!(on&&o.body));if(!o.real)return
+      const size=avatar.size||1,q=points(p,size+(1-size)*avatar.exact),info={t,dt,alive,s,name,mouth:mouth||null}
+      o.body.root.scale.setScalar(size);o.motion.update(q,info);o.face.update(q,info);o.soft.update(dt,q,info)
+    },
+    // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
+    view(name,avatar,camera,{head,many}){
+      const o=all.get(name);if(!o?.real)return
+      o.body.root.visible=avatar.root.visible;o.body.setHead?.(head)
+      o.body.setDetail(many>4||camera.position.distanceTo(o.body.root.position)>8*Math.min(1,45/(camera.fov||45))?'far':'near')
+    },
+    hide(name){const o=all.get(name);if(o?.body)o.body.root.visible=false},
+    dispose(){for(const n of [...all.keys()])drop(n)}}
+}

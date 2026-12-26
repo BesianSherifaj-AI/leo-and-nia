@@ -18,6 +18,7 @@ if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const director=createDirector()
 const sound=createSound(q.get('view')||'',{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
+scene.hear(n=>sound.mouth?.(n)||null)
 const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''

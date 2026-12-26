@@ -21,6 +21,7 @@ const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const halting=/^\W*(?:(?:please|hey|ok(?:ay)?|now|both|everyone|everybody|all|you|guys|of|two)\W+)*(?:stop|wait|freeze|pause|halt|hold on|enough|ndalo?|ndaluni|prit|mjaft)\b\W*(.*)$/i
 export const settings={
   auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,captions:Boolean,
+  bodies:v=>v==='simple'?'simple':'real',
   hidePlace:Boolean,gather:Boolean,figures:Boolean,thoughts:Boolean,
   manner:v=>v==='ask'?'ask':'order',wishes:v=>v==='always'?'always':'free',printer:v=>num(v,.2,12,1),memory:v=>Math.round(num(v,0,100,0)),
   chatty:v=>num(v,0,3,1),poll:v=>Math.round(num(v,0,60,0)),speed:v=>num(v,.1,10,1),book:v=>Math.round(num(v,300,12000,2400)),heat:v=>num(v,.3,2,1),

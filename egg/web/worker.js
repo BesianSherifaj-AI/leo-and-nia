@@ -33,7 +33,7 @@ window.boot=async function(key,url){
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
   const crew=()=>Object.keys(s.minds)
-  const scene=createScene(document.getElementById('eyes'),()=>{})
+  const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true})
   for(const p of Object.values(s.people))p.speaking=false
   let model=first,paused=!!s.paused
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
@@ -71,7 +71,7 @@ window.boot=async function(key,url){
     speak:row=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;const v=s.cast[row.who]?.voice||{};api('speak',{id:row.key,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch}).catch(()=>{})}}})
   const host=god(s,life)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
-  s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
+  s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'Fill the valley together',target:41,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
 
   function touch(){changed=dirty=true}
@@ -106,7 +106,7 @@ window.boot=async function(key,url){
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
-      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures},
+      show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures},
       engine:{ready:model.ready,label:model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
   }
   // Names and distances of whatever a resident can see from where they stand.

@@ -26,6 +26,8 @@ const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(t
 const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000,4096]}
 const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pixels:2_600_000,hover:e=>{mouse=e}})
 const director=createDirector(),sound=createSound(key,{music:0})
+// The lips of the realistic bodies follow the voice that is really playing.
+scene.hear(n=>sound.mouth?.(n)||null)
 let mouse=null
 
 // ---------- What the panels may use ----------
