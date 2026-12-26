@@ -7,7 +7,7 @@ import {looks} from './cast.js'
 const cache=new Map()
 let tones
 const skin=new Set(['Head','Neck','Scalp'])
-const original=new Set(['head','neck','lash','brow','eye','eyel','eyer','pupil','iris','tongue','teeth'])
+const original=new Set(['head','neck','collarskin','lash','brow','eye','eyel','eyer','pupil','iris','tongue','teeth'])
 const role=o=>o.material.name.replace(/\.\d+$/,'')
 const unit=v=>Number.isFinite(v)?T.MathUtils.clamp(v,0,1):0
 const controls=['jaw','cheeks','nose','lips','eyes','spacing','brow','chin','age','tone','freckles','beard']
@@ -42,10 +42,17 @@ async function read(who,quality){
     }
   }))
   tones??=fetch(new URL('./models/tone.json',import.meta.url)).then(r=>r.json()).catch(()=>({}))
-  const [{scene},swatch]=await Promise.all([
-    loader.loadAsync(new URL('./models/head-'+who+'.glb?v=4',import.meta.url).href),tones
+  const [{scene},swatch,stubble]=await Promise.all([
+    loader.loadAsync(new URL('./models/head-'+who+'.glb?v=7',import.meta.url).href),tones,
+    who==='leo'&&quality!=='low'&&typeof document!=='undefined'
+      ?new T.TextureLoader().loadAsync(new URL('./models/head-stubble.png',import.meta.url).href):null
   ])
   const assets=new Set(),sources=[]
+  if(stubble){
+    stubble.wrapS=stubble.wrapT=T.RepeatWrapping
+    stubble.anisotropy=4
+    assets.add(stubble)
+  }
   scene.traverse(o=>{
     if(!o.isSkinnedMesh)return
     const g=o.geometry,m=o.material
@@ -66,13 +73,13 @@ async function read(who,quality){
       }
     }
   })
-  return {sources,tone:swatch[who],dispose(){for(const a of assets)a.dispose()}}
+  return {sources,stubble,tone:swatch[who],dispose(){for(const a of assets)a.dispose()}}
 }
 
-function material(src,quality){
+function material(src,quality,stubble){
   const name=role(src),m=src.material
   let dst
-  if(skin.has(name))dst=skinMaterial({maps:m,quality})
+  if(skin.has(name))dst=skinMaterial({maps:m,quality,stubble:name==='Head'||name==='Scalp'?stubble:null})
   else if(name==='Eye')dst=eyeMaterial(m.map)
   else{
     dst=m.clone()
@@ -80,7 +87,26 @@ function material(src,quality){
       dst.side=T.DoubleSide;dst.alphaTest=0;dst.roughness=.77
     }else{
       dst.roughness=name==='Teeth'?.32:.41
-      if(name==='Tongue'){
+      if(name==='Teeth'){
+        const aperture=dst.userData.aperture={value:0}
+        dst.onBeforeCompile=s=>{
+          s.uniforms.aperture=aperture
+          s.vertexShader='varying vec2 arch;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            arch=vec2(abs(position.x)*1000.,position.y*1000.-1535.);`)
+          s.fragmentShader='varying vec2 arch; uniform float aperture;\n'+s.fragmentShader
+            .replace('#include <roughnessmap_fragment>',`
+              #include <roughnessmap_fragment>
+              roughnessFactor=mix(.37,.285,step(.75,vMapUv.x));`)
+            .replace('#include <opaque_fragment>',`
+              float rim=1.-smoothstep(1.+5.*aperture,9.+6.*aperture,arch.y);
+              float depth=1.-.68*smoothstep(7.,24.,arch.x);
+              outgoingLight*=depth*mix(.59,1.,rim);
+              outgoingLight+=.085*depth*diffuseColor.rgb*min(1.,length(irradiance));
+              #include <opaque_fragment>`)
+        }
+        dst.customProgramCacheKey=()=>'enamel-v2'
+      }else if(name==='Tongue'){
         dst.color.multiplyScalar(1.42)
         // The tongue base and throat never see a direct sky reflection.
         dst.onBeforeCompile=shader=>{
@@ -88,6 +114,7 @@ function material(src,quality){
             float tongueTip=smoothstep(.08,.87,vMapUv.y);
             outgoingLight=mix(.64*(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse),
               outgoingLight,tongueTip*.73);
+            outgoingLight+=vec3(.028,.0045,.0055)*(1.-.8*tongueTip)*min(1.,.3+length(irradiance)*.3);
             #include <opaque_fragment>`)
         }
         dst.customProgramCacheKey=()=>'tongue-base-v1'
@@ -101,25 +128,42 @@ function material(src,quality){
 function identityShader(m){
   const base=m.onBeforeCompile,key=m.customProgramCacheKey()
   const values=m.userData.identity=new Float32Array(8)
+  const age=m.userData.maturity={value:0}
   m.onBeforeCompile=s=>{
     base.call(m,s)
     s.uniforms.proportions={value:values}
-    s.vertexShader='uniform vec4 proportions[2];\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    s.uniforms.maturity=age
+    s.vertexShader='uniform vec4 proportions[2]; uniform float maturity;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vec3 mm=position*1000.-vec3(0.,1600.,0.);
       float ax=abs(mm.x);
       float side=sign(mm.x);
       vec4 a=proportions[0],b=proportions[1];
       float front=smoothstep(43.,105.,mm.z);
-      float jaw=exp(-pow(abs(mm.y+72.)/28.,2.))*smoothstep(16.,50.,ax);
+      float jaw=exp(-pow(abs(mm.y+72.)/26.,2.))*smoothstep(16.,50.,ax);
       float cheek=exp(-dot((vec2(ax,mm.y)-vec2(45.,-26.))/24.,(vec2(ax,mm.y)-vec2(45.,-26.))/24.));
       float nose=exp(-pow(ax/15.,2.)-pow(abs(mm.y+32.)/19.,2.));
       float lip=exp(-pow(ax/26.,4.)-pow(abs(mm.y+64.)/12.,2.));
       float orbit=1.-smoothstep(13.,24.,length(vec2(ax-30.,mm.y)));
       float brow=exp(-pow(abs(mm.y-16.)/7.,2.))*smoothstep(3.,15.,ax);
       float chin=exp(-pow(abs(mm.y+97.)/13.,2.)-pow(ax/28.,2.));
-      transformed+=.001*front*vec3(side*(3.8*a.x*jaw+2.*a.y*cheek+1.5*a.z*nose+2.1*a.w*lip+1.55*b.y*orbit),
-        b.x*mm.y*.105*orbit+2.7*b.z*brow-3.*b.w*chin,2.6*a.y*cheek+3.8*a.z*nose+1.6*a.w*lip+2.*b.w*chin);`)
+      float rim=(1.-smoothstep(5.,16.,abs(ax-30.)))*(1.-smoothstep(4.,12.,abs(mm.y)));
+      float slope=ax*.034*b.z*brow;
+      float width=smoothstep(0.,13.,ax)*(2.3*a.z*nose+3.45*a.w*lip);
+      transformed+=.001*front*vec3(side*(6.7*a.x*jaw+3.5*a.y*cheek+width+2.3*b.y*orbit),
+        b.x*mm.y*.145*rim+2.45*b.z*brow+slope-4.7*b.w*chin+1.9*a.y*cheek
+        +1.6*a.z*nose+.12*a.w*(mm.y+64.)*lip,
+        3.45*a.y*cheek+5.1*a.z*nose+1.9*a.w*lip+3.7*b.w*chin);
+      if(maturity>0.){
+        // Move volume from the high cheek towards the jaw. Leave the wet
+        // edge of the lips, eyelid aperture and skeleton pivots in place.
+        vec2 q=(vec2(ax,mm.y)-vec2(39.,-69.))/vec2(16.,21.);
+        float jowl=exp(-dot(q,q));
+        float pad=cheek*smoothstep(7.,23.,-mm.y);
+        transformed+=.001*front*maturity*vec3(side*(2.7*jowl-1.7*pad),
+          -3.2*pad-2.2*jowl-1.55*nose-.14*(mm.y+64.)*lip-.88*brow,
+          2.25*jowl-3.4*pad+.82*nose-1.12*lip);
+      }`)
   }
   m.customProgramCacheKey=()=>key+'-proportions'
 }
@@ -145,7 +189,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
       axis.transformDirection(src.skeleton.boneInverses[i])
     }
     if(!materials.has(name)){
-      const m=material(src,quality)
+      const m=material(src,quality,library.stubble)
       identityShader(m)
       materials.set(name,m)
     }
@@ -161,6 +205,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
     o.morphTargetInfluences=src.morphTargetInfluences.slice()
     faces.push(o)
     for(const [k,i] of Object.entries(o.morphTargetDictionary)){
+      if(k.startsWith('body_')||k.startsWith('outfit_'))continue
       if(!slots.has(k))slots.set(k,[])
       slots.get(k).push([o.morphTargetInfluences,i])
     }
@@ -182,6 +227,8 @@ export async function createHead({who,look={},quality='high',skeleton}){
   }
   function update(){
     const folds=materials.get('Head').userData.folds,lid=materials.get('Eye').userData.lid
+    materials.get('Teeth').userData.aperture.value=Math.max(values.jawOpen||0,values.viseme_aa||0,
+      values.mouthLaughLeft||0,values.mouthLaughRight||0,values.mouthUpperUpLeft||0,values.mouthUpperUpRight||0)
     for(let i=0;i<2;i++){
       const side=i?'Left':'Right'
       const w=k=>values[k+side]||0
@@ -193,13 +240,31 @@ export async function createHead({who,look={},quality='high',skeleton}){
       lid.setComponent(i,Math.max(w('eyeBlink'),.44*w('eyeHeavy')))
     }
   }
-  let defaults={},current=look
+  const seams=meshes.filter(o=>o.material.name==='Neck').map(o=>({o,far:false}))
+  let defaults={},current=look,bodySkin=[],exposure=1
+  const baseColours=new WeakMap()
+  function setBodySkin(materials){
+    bodySkin=[]
+    for(const mat of materials.values()){
+      if(!/^(arms|nails)(\.\d+)?$/i.test(mat.name))continue
+      const cached=baseColours.get(mat)
+      if(!cached||cached.skin!==current.skin)baseColours.set(mat,{skin:current.skin,colour:mat.color.clone()})
+      mat.color.copy(baseColours.get(mat).colour).multiplyScalar(exposure)
+      bodySkin.push(mat)
+    }
+  }
   function setLook(next){
     current=next
     const f=next.face||defaults
     const v=controls.map((k,i)=>T.MathUtils.clamp(Number(f[k]??f[i])||0,-1,1))
+    exposure=1+.33*v[9]
+    for(const {o} of seams)for(const cut of ['sporty','evening']){
+      const index=o.morphTargetDictionary?.['outfit_'+cut]
+      if(index!=null)o.morphTargetInfluences[index]=Number(cut===next.outfit)
+    }
     for(const [name,m] of materials){
       m.userData.identity.set(v.slice(0,8))
+      m.userData.maturity.value=Math.max(0,v[8])
       if(!skin.has(name))continue
       m.userData.variation.set([Math.max(0,v[8]),v[10],v[11],0])
       m.color.setScalar(1)
@@ -207,15 +272,15 @@ export async function createHead({who,look={},quality='high',skeleton}){
         const tone=new T.Color(library.tone||native.skin),c=new T.Color(next.skin)
         m.color.setRGB(c.r/tone.r,c.g/tone.g,c.b/tone.b)
       }
-      m.color.multiplyScalar(1+.33*v[9])
+      m.color.multiplyScalar(exposure)
     }
   }
   function show(){
-    for(const o of meshes)o.visible=o.userData.far!==near&&(visible||o.material.name==='Neck')
+    for(const o of meshes)o.visible=o.material.name==='Neck'||(o.userData.far!==near&&visible)
   }
   setLook(look);show()
-  return {meshes,faces,shapes,shape,update,setLook,
-    setIdentity(name){defaults=faceSliders(name);setLook(current)},
+  return {meshes,faces,seams,shapes,shape,update,setLook,setBodySkin,
+    setIdentity(name){defaults=faceSliders(name);setLook(current);setBodySkin(bodySkin)},
     setVisible(v){visible=v;show()},
     setDetail(level){near=level!=='far';show()},
     dispose(){
@@ -234,22 +299,6 @@ export async function attachHead(body,quality){
   let portrait
   try{portrait=await createHead({who:body.who,look:body.look,quality,skeleton:body.bones})}
   catch(e){console.warn('Keeping the original head',e);return body}
-  // The old painted chest has a darker binding along the shared edge.
-  // Limit this compensation to that body, well below the moving jaw.
-  for(const mat of new Set(portrait.meshes.map(o=>o.material))){
-    if(!skin.has(mat.name))continue
-    const compile=mat.onBeforeCompile,key=mat.customProgramCacheKey()
-    mat.onBeforeCompile=s=>{
-      compile.call(mat,s)
-      s.vertexShader='varying float binding;\n'+s.vertexShader.replace('#include <begin_vertex>',`
-        #include <begin_vertex>
-        binding=1.-smoothstep(1.465,1.492,position.y);`)
-      s.fragmentShader='varying float binding;\n'+s.fragmentShader.replace('#include <map_fragment>',`
-        #include <map_fragment>
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.65,.56,.51),binding);`)
-    }
-    mat.customProgramCacheKey=()=>key+'-original-collar'
-  }
   const keep=[]
   for(const o of body.meshes){
     if(original.has(role(o).toLowerCase()))o.removeFromParent()

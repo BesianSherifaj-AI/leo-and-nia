@@ -84,6 +84,48 @@ def bundle(who,head,refs=None):
             chin=np.exp(-(x/21)**2-((y+101)/12)**2)*fade(z,83,118)
             d[:,1]-=chin*1.63
             d[:,0]+=chin*.58
+            # The 3/4 outlines show the lower malar pad well in front of
+            # the jaw. Restore its volume across the cheek, not at a point.
+            cheek=np.exp(-((y+50)/30)**2)*fade(z,46,94)
+            d[:,0]+=np.sign(x)*cheek*fade(a,28,56)*2.25
+            d[:,2]+=cheek*np.exp(-((a-37)/17)**2)*3.05
+            # Support the lower arc at half chin height and just behind
+            # the lip corners. Keep the back of the jaw clear of the ear.
+            pad=np.exp(-((y+84)/19)**2)*fade(a,10,34)*fade(z,40,79)
+            d[:,0]+=np.sign(x)*(pad*4.65+1.32*cheek*fade(a,35,57))
+            d[:,1]-=np.exp(-((y+99)/16)**2)*fade(a,47,27)*fade(z,71,107)*1.45
+            # Lower the high central ridge. Support the paired alar
+            # cartilages and roll the columella up into a shorter soft tip.
+            ridge=np.exp(-(x/7.7)**2-((y+19)/18)**2)*fade(z,132,147)
+            bulb=np.exp(-((y+36)/9.7)**2)*fade(z,136,154)
+            d[:,2]-=ridge*2.45
+            d[:,2]+=bulb*(2.61*np.exp(-((a-7)/5.5)**2)+.71*np.exp(-(a/5.3)**2))
+            d[:,0]+=.92*np.tanh(x/4)*np.exp(-((a-6)/8)**2-((y+25)/19)**2)*fade(z,132,146)
+            d[:,1]+=np.exp(-(x/12)**2-((y+41)/10.7)**2)*fade(z,131,150)*1.57
+            d[:,1]-=wing*1.14
+            d[:,2]-=wing*.84
+            # Match the profile at the tip, underneath the septum and over
+            # the forehead without changing the nasal root or orbital rims.
+            apex=np.exp(-(x/11)**2-((y+38)/8.8)**2)*fade(z,136,152)
+            d[:,2]+=apex*1.9
+            d[:,1]-=apex*.53
+            # Bring the underside forward with the tip. The silhouette
+            # rolls under before it meets the straight upper philtrum.
+            under=np.exp(-(x/9)**2-((y+42)/4.4)**2)*fade(z,145,152)
+            d[:,2]+=under*1.41
+            d[:,1]-=under*.98
+            d[:,0]+=np.tanh(x/6)*wing*.66
+            d[:,2]-=np.exp(-(x/11)**2-((y+50)/5.9)**2)*fade(z,129,145)*1.65
+            d[:,2]-=np.exp(-(x/27)**2-((y-24)/17)**2)*fade(z,105,125)*3.18
+            # Reduce resting lip bulk without moving the tooth roots or
+            # separating the two sides of the wet line.
+            muzzle=fade(z,111,134)*fade(a,35,23)*np.exp(-((y+63)/14)**2)
+            d[:,0]-=.081*x*muzzle
+            d[:,1]+=muzzle*(.11-.112*(y+63.2))+.42*corner
+            d[:,2]-=muzzle*.85+corner*1.15
+            d[:,2]-=np.exp(-(x/16)**2-((y+56)/6.5)**2)*fade(z,135,148)*1.18
+            d[:,2]-=corner*1.95+muzzle*.88
+            d[:,1]-=1.29*muzzle+1.86*np.exp(-((y+70)/4.6)**2)*muzzle
         return xyz+d*.001
     fitted=warp(head['p'])*1000-ORIGIN
     report={}; samples={}

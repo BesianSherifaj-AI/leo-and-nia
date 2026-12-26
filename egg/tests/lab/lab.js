@@ -37,6 +37,9 @@ const over=json('state',{}),deep=(a,b)=>{for(const k in b)b[k]&&typeof b[k]==='o
 const views={face:[.05,1.60,.62,1.585],side:[.62,1.6,.05,1.585],three:[.42,1.62,.55,1.57],bust:[.35,1.5,1.62,1.425],body:[.9,1.25,3.9,.92],left:[-3.9,1.2,.3,.92],back:[-.7,1.3,-3.9,.92],hands:[.5,1.15,1.15,.95],feet:[.7,.45,1.3,.15]}
 function look(){
   const p=s.people[names[0]],mid=names.length>1?(s.people[names[0]].x+s.people[names[1]].x)/2:p.x,[a,b,c,h]=views[cam]||views.three,wide=names.length>1?1.5:1
+  // Portraits follow the head. A relaxed stance puts it a hand's breadth beside the feet.
+  const head=['face','side','three','bust'].includes(cam)&&people[0]?.body.bones.head
+  if(head){head.getWorldPosition(focus);camera.position.set(focus.x+a,focus.y+b-1.545,focus.z-.03-c);camera.lookAt(focus.x,focus.y+h-1.545,focus.z-.03);return}
   camera.position.set(mid+a*wide,b+p.y,p.z-c*wide);camera.lookAt(focus.set(mid,h+p.y,p.z))
 }
 function draw(dt){

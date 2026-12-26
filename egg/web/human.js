@@ -314,7 +314,7 @@ function tint(m,look,who){
   const role=roleOf(m)
   if(skins.has(role)){
     m.color.set(look.skin)
-    if(who==='nia'&&look.skin===looks.Nia.skin)m.color.multiply(new T.Color(1.13,1.25,1.32))
+    if(who==='nia'&&look.skin===looks.Nia.skin&&role!=='arms')m.color.multiply(new T.Color(1.13,1.25,1.32))
     if(m.map)m.color.multiplyScalar(1/.655)
     if(role==='nails')m.color.lerp(new T.Color(0xffe4dc).multiplyScalar(m.map?1/.655:1),.20)
   }else if(hair.has(role)){
@@ -694,17 +694,6 @@ function alignPrograms(o){
   while(weights.length<count)weights.push(0)
 }
 
-function coversChest(part){
-  if(!part)return false
-  if(part.coversChest!=null)return part.coversChest
-  const neck=part.meshes.find(m=>m.name==='Near_Neck')
-  if(part.meshes.some(m=>/chest/i.test(m.name)))return true
-  if(!neck)return false
-  const g=neck.geometry
-  if(!g.boundingBox)g.computeBoundingBox()
-  return g.boundingBox.min.y<1.42
-}
-
 export async function loadHuman(who,look={},options={}){
   const {quality='high',from=base}=options,release=[]
   const url=String(from).replace(/\/?$/,'/')+who+'.glb?v='+revision
@@ -746,7 +735,6 @@ export async function loadHuman(who,look={},options={}){
   Object.assign(current,look)
   const args={who,look:current,quality,skeleton}
   const portrait=await createPart(createHead,args,'head')
-  const hasChest=coversChest(portrait)
   const headInfo=portrait||{meshes:[],faces:[],shapes:[]}
   // Give hair the same attachment points even when only the old head exists.
   const anchor=Object.isExtensible(headInfo)?headInfo:{...headInfo}
@@ -777,18 +765,12 @@ export async function loadHuman(who,look={},options={}){
   }
   const unused=[],owned=new Set(attached.flatMap(p=>p.meshes))
   const skinParts=new Map()
-  const skinVariation=()=>1+.33*T.MathUtils.clamp(Number(current.face?.tone??current.face?.[9])||0,-1,1)
-  function skinTone(){
-    const native=looks[who==='nia'?'Nia':'Leo'].skin
-    const color=current.skin===native?swatches[who]||native:current.skin
-    // The fine and distant arm maps share a neutral sRGB midpoint of 212.
-    return new T.Color(color).multiplyScalar(skinVariation()/.658)
-  }
+  // The portrait owns the tone curve and lights head and arms alike in setBodySkin.
+  const skinTone=()=>current.skin===looks[who==='nia'?'Nia':'Leo'].skin?swatches[who]||current.skin:current.skin
   function makeSkin(src,role){
     const maps={name:src.name,map:src.map,normalMap:src.normalMap,roughnessMap:src.roughnessMap}
     try{
-      const tone=options.skinMaterial?current.skin:skinTone()
-      const m=skinMaterial({maps,tone,quality,who,role})
+      const m=skinMaterial({maps,tone:skinTone(),quality,who,role})
       if(m?.isMaterial){m.name=src.name;return m}
     }catch(e){console.warn('Using the original skin material',e)}
   }
@@ -797,14 +779,14 @@ export async function loadHuman(who,look={},options={}){
     const far=o.name.startsWith('Far_')||o.parent.name.startsWith('Far_')
     hasFar||=far
     const src=o.material,role=roleOf(src),id=src.uuid+far
-    if((portrait&&partOf(role)==='head')||(hasChest&&role==='collarskin')||(groom&&isHair(role))){
+    if((portrait&&(partOf(role)==='head'||role==='collarskin'))||(groom&&isHair(role))){
       unused.push(o);return
     }
     if(!materials.has(id)){
       let m
       if(skinMaterial&&!far&&['arms','nails','collarskin'].includes(role)){
         m=makeSkin(src,role)
-        if(m)skinParts.set(id,{src,role,tone:current.skin,variation:skinVariation(),meshes:[]})
+        if(m)skinParts.set(id,{src,role,tone:current.skin,meshes:[]})
       }
       materials.set(id,m||surface(src,far,folds,up,scalp))
     }
@@ -830,7 +812,7 @@ export async function loadHuman(who,look={},options={}){
   if(face?.morphTargetDictionary)face.onBeforeRender=()=>updateFolds(face,folds)
   // The pose controllers own the principal joints. Propagate the supporting
   // rotations and corrective weights before the shadow and colour passes.
-  const correct=createCorrectives(bones,rest,parts),propagate=model.updateMatrixWorld
+  const correct=createCorrectives(bones,rest,parts.concat(portrait?.seams||[])),propagate=model.updateMatrixWorld
   const pressure=contactFolds(bones,parts)
   const clear=bones.hinge_elbow_l?ribClearance(bones,skeletons,who,parts):null
   model.updateMatrixWorld=function(force){
@@ -870,20 +852,21 @@ export async function loadHuman(who,look={},options={}){
     for(const [id,m] of materials){
       const skin=skinParts.get(id)
       if(!skin){
-        if(portrait&&swatches[who]&&['arms','collarskin'].includes(roleOf(m)))m.color.copy(skinTone())
+        // The maps of the distant arms share a neutral midtone of sRGB 212.
+        if(portrait&&roleOf(m)==='arms')m.color.set(skinTone()).multiplyScalar(.96/.6584)
         else tint(m,current,who)
         continue
       }
-      if(skin.tone===current.skin&&skin.variation===skinVariation())continue
+      if(skin.tone===current.skin)continue
       const next=makeSkin(skin.src,skin.role)
       if(!next)continue
       skin.tone=current.skin
-      skin.variation=skinVariation()
       for(const mesh of skin.meshes)mesh.material=next
       materials.set(id,next)
       if(m!==next)m.dispose()
     }
     for(const p of attached)p.setLook?.(current)
+    portrait?.setBodySkin?.(materials)
     show()
   }
   // Correct only opposing muscle combinations. Keep the requested weights
@@ -909,7 +892,7 @@ export async function loadHuman(who,look={},options={}){
   }
   setLook(look)
   for(const p of attached)p.setDetail?.('near')
-  const body={who,root,model,bones,rest,marks,skeleton,faces,meshes,look:current,shapes,shape,setLook,
+  const body={who,root,model,bones,rest,marks,skeleton,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
     update(dt,p,info){portrait?.update?.(info);groom?.update?.(dt,p,info)},
     setDetail(level){if(near!==(level!=='far')){near=level!=='far';for(const p of attached)p.setDetail?.(level);show()}},
     setHead(visible){if(head!==visible){head=visible;show()}},

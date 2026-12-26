@@ -9,12 +9,19 @@ node egg/tests/head.test.mjs
 ```
 
 The builder takes joint frames from the original clothed `web/models/{who}.glb`.
-Keep that file and the parent directory's rig generators available for rebuilds.
+It takes the 50-point collar cut and outfit/pose deltas from the joined
+`web/models/body-{who}.glb`. Keep both and the parent directory's rig generators
+available for rebuilds. The neck stays visible at both detail levels and in
+first person. The body supplies its fallback collar only without a portrait.
 It writes `egg/web/models/head-{who}.glb` after the size check and refreshes
-that resident's cheek colour in `tone.json`. Use
+that resident's cheek colour in `tone.json`. The top-level name is the skin
+swatch used by the cast. `regions[name]` gives the diffuse targets for the
+face, neck, forearm and hand before scene lighting. Use
 `--output work/trial.glb` for experiments. The default colour plate is 4096 px.
 `--no-cinema` bakes at 2048. The loader limits high to 2048, medium to 1024
 and low to 512. The size test estimates GPU allocations for Three r180.
+To regenerate the shared 512-pixel beard detail tile, run
+`py -3.11 egg/tests/lab/make/head/follicles.py` once. It uses a fixed seed.
 
 The WebP studies are generated views of the selected fictional adults.
 `points.py` stores landmarks in the full plate coordinates. The front, turns
@@ -51,3 +58,13 @@ orthographic view pass `basis` as two flattened rows of the fitted camera,
 its two translation values, then crop centre x, centre y and width in pixels.
 The verification call exercises visibility, both detail levels, opposing
 weights and finiteness of all morph channels. Inspect the pictures separately.
+It also checks outfit and skin changes across the neck and arms while the
+same head is attached. `focus` sets target height in metres.
+
+For the shared shot service run `py -3.11 egg/tests/lab/make/head/review.py nia`.
+The stages are `nia`, `leo`, `controls`, `collar`, `cast`, `matched` and `room`.
+`matched` needs the fitted cameras from both builds and the selected portraits
+in `../share/faces/`. Images,
+expression labels, slider presets and the service log go to `work/r2/`.
+Each sheet uses at most four views. Room order is 1.5 m and 3 m by day,
+then the same at night. Cast ages are design targets for the age control.
