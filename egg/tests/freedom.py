@@ -215,7 +215,7 @@ def audit():
         empty = turn()
         text, schema = calls[0]
         fields = schema["properties"]
-        require(schema["required"] == [] and empty.get("mode") == "pass" and empty.get("say") == ""
+        require(schema["required"] in ([], ["kind"], ["steps"], ["answer"]) and empty.get("mode") == "pass" and empty.get("say") == ""
                 and not empty.get("express") and not empty.get("steps") and not empty.get("do"),
                 "empty choice did not remain silent and inactive")
         require("doing nothing" in text and "refusing" in text and "decline" in text and "Free choice." in text,

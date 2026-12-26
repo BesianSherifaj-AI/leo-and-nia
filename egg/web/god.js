@@ -52,7 +52,11 @@ export function god(s,life){
       if(!/^\W*(?:(?:hey|hi|hello|ok|okay|so|yo|dear|and|&|dhe|with)\W*)*$/.test(gap))break
       out.push(n);end=i+n.length
     }
-    if(out.length)return out
+    if(out.length){
+      // "Leo, sit down. Nia, jump." speaks to both, each in an own sentence.
+      for(const n of names)if(!out.includes(n)&&new RegExp('[.!?;\\n]\\s*(?:(?:and|then|dhe)\\s+)?'+n.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'.')+'\\s*[,:]','u').test(lower))out.push(n)
+      return out
+    }
     const last=found.at(-1)
     if(/^\W*(?:please\W*)?$/.test(lower.slice(last[1]+last[0].length))&&/(?:^|[,.!?\s])$/.test(lower.slice(0,last[1]))&&!/\b(?:about|with|to|at|for|from|of|like|is|are|and|or|than|by|around|behind|near|me|follow|meet|find|hug|tell|ask|help|me)\s+$/.test(lower.slice(0,last[1])))return [last[0]]
     return []

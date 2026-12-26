@@ -502,6 +502,11 @@ def _json(message):
     return answer
 
 
+def _wire(schema):
+    """Engines read either the fields or the alternatives of an object. The alternatives are the stricter ones."""
+    return {"type": "object", "anyOf": schema["anyOf"]} if "anyOf" in schema and "properties" in schema else schema
+
+
 def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5):
     """Return one JSON object that follows `schema`. The caller validates its meaning."""
     server = _server
@@ -515,7 +520,7 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5)
         response = server.request("/v1/chat/completions", {
             "model": "EGG", "messages": _messages(messages), "max_tokens": tokens, "temperature": temperature,
             "stream": False, "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False},
-            "response_format": {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": schema}},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": _wire(schema)}},
         }, timeout=timeout)
     finally:
         _gate.leave()

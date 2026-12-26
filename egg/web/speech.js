@@ -1,6 +1,7 @@
 // The worker keeps the full recording timings. Viewers get a clip key and a
 // real-time playhead, even when the host changes the speed of the world.
 import {mouthAt} from './sound.js'
+import {piece} from './lines.js'
 
 export function createSpeech(s,api){
   const clips=new Map()
@@ -37,7 +38,8 @@ export function createSpeech(s,api){
   function caption(){
     if(!s.caption)return null
     const {id,key,who,text,ask,at,until,elapsed}=s.caption
-    return {id,key,who,text,ask,at,until,elapsed}
+    const clip=clips.get(key),speed=s.settings.speed||1
+    return {id,key,who,text,ask,at,until,elapsed,part:piece(text,elapsed||0,clip?.seconds||(until-at)/speed-.9,clip?.words)}
   }
   function mouth(n){
     const c=s.caption

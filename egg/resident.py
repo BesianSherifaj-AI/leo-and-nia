@@ -1,4 +1,5 @@
 """One resident decision. Optional private controls are checked before any action is interpreted."""
+import json
 import math
 from copy import deepcopy
 from pathlib import Path
@@ -22,6 +23,9 @@ _REQUIRED = {
     "stroke": ("then",), "blocks": ("then",), "phrase": ("then",), "moves": ("then",),
     "shot": ("power", "arc", "aim", "then"), "step": ("next",), "move": ("cell",),
 }
+
+
+BRACKETS = 14
 
 
 def ordered(kind, c):
@@ -109,9 +113,10 @@ def _control(raw):
     seconds = 0
     if mode == "remember":
         slot, _, text = arg.partition(" ")
-        if slot not in ("1", "2", "3", "4") or len(text) > 120 or not text.isprintable():
+        if slot not in ("1", "2", "3", "4") or not text.isprintable():
             raise ValueError("Use a working slot from 1 to 4 with up to 120 characters.")
-        edits.append({"slot": int(slot) - 1, "text": text})
+        # A long note keeps its beginning. They see in the slot what was kept.
+        edits.append({"slot": int(slot) - 1, "text": text if len(text) <= 120 else text[:119].rsplit(" ", 1)[0] + "…"})
         mode = ""
     elif mode == "later":
         if not arg.isascii() or not arg.isdigit() or not 0 <= int(arg) <= 1800:
@@ -126,11 +131,14 @@ def _control(raw):
 
 
 def _spoken(text, said):
-    if len(express.SPOKEN.findall(text)) > 6:
-        raise ValueError("Use at most 6 brackets per line.")
+    cues = list(express.SPOKEN.finditer(text))
+    if len(cues) > BRACKETS:
+        text = text[:cues[BRACKETS].start()] + express.SPOKEN.sub("", text[cues[BRACKETS].start():])
     line = said(text)
     if not isinstance(line, express.Line):
         return line
+    if len(cues) > BRACKETS:
+        line.unknown = [*line.unknown, f"everything after bracket {BRACKETS}"]
     count = sum(any(ch.isalnum() for ch in word) for word in line.split())
     # Filtering a word cannot move its gesture onto a different word or speaker.
     line.express = [cue for cue in line.express if cue["at"] == "start" or 1 <= cue["at"] <= count]
@@ -185,7 +193,21 @@ def turn(kind, c, voice, ask, said):
         fields.pop("gesture", None)  # All live gestures belong to the bracketed line.
         ids = [t["id"] for t in (c.get("attention") or {}).get("targets") or [] if len(t["id"]) <= 96]
         fields = {"focus": one([""] + ids), "mind": words(206), **fields}
-    schema = {**obj(**fields), "required": []}
+    schema = {**obj(**fields), "required": ["steps"] if kind == "act" else ["answer"] if kind == "asked" else []}
+    if kind == "hear":
+        # First what kind of answer it is. Only an answer that acts has steps, everything else is optional.
+        work = [k for k in fields["kind"]["enum"] if k in ("yes", "order")]
+        rest = {k: v for k, v in fields.items() if k not in ("task", "when", "steps", "finished")}
+        schema.update(required=["kind"], anyOf=[
+            {**obj(**{**fields, "kind": one(work)}), "required": ["kind", "steps"]},
+            {**obj(**{**rest, "kind": one([k for k in fields["kind"]["enum"] if k not in work])}), "required": ["kind"]}])
+    if kind == "code":
+        # At the computer an answer works in the workshop, works with a program or uses mind. Leaving is a choice too.
+        desk = {k: v for k, v in fields.items() if k != "ops"}
+        plain = {k: v for k, v in desk.items() if k in ("focus", "mind", "say")}
+        ways = [("ops", {**plain, "ops": fields["ops"]})] if "ops" in fields else []
+        ways += [("do", desk)] + ([("mind", plain)] if "mind" in plain else [])
+        schema["anyOf"] = [{**obj(**f), "required": [k]} for k, f in ways]
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
     channel = "Private channel. Any reply goes only to your host." if c.get("private") else "Public channel."
     source = c.get("source")
@@ -199,14 +221,33 @@ def turn(kind, c, voice, ask, said):
     options.setdefault("tokens", 240)
     if act.compact(c):
         options["tokens"] = min(options["tokens"], 900)
-    raw = deepcopy(ask(system, content, schema, **options))
-    if v2 and not _fits(raw, schema):
+    read = lambda raw: _read(kind, c, raw, schema, spoken, workshop, said)
+    raw = ask(system, content, schema, **options)
+    try:
+        return read(raw)
+    except ValueError as e:
+        # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
+        told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened. Choose again, the same thing or another."
+        return read(ask(system, [content[0], {"type": "text", "text": told}] if image else told, schema, **options))
+
+
+def _read(kind, c, raw, schema, spoken, workshop, said):
+    raw = deepcopy(raw)
+    if c.get("agency") == 2 and not _fits(raw, dict(type="object", properties=schema["properties"], required=[])):
         raise ValueError("Invalid choice or unavailable target.")
     supplied = spoken in raw
     line = _spoken(raw.pop(spoken, ""), said)
     mode, text, seconds, edits = _control(raw)
+    if mode == "think" and raw:
+        # They thought and chose in one go. Both count.
+        own = next((k for k in ("thought", "think") if k in schema["properties"] and k not in raw), None)
+        if own:
+            raw[own] = text
+        mode = ""
+    if mode and kind == "hear" and raw.keys() == {"kind"}:
+        raw.pop("kind")  # Pausing, passing or thinking first is an answer of its own.
     if mode and raw:
-        raise ValueError("A private control cannot also select work.")
+        raise ValueError("mind " + mode + " means no action, but an action was chosen too. Use one of them.")
     if mode or (not raw and (not supplied or kind not in ("reply", "answer", "remark"))):
         out = dict(mode=mode or "pass", text=text, seconds=seconds, say=line)
     elif "ops" in raw:

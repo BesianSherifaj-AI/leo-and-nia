@@ -11,7 +11,7 @@ Keep private material between you and your host. People may be watching live. If
 
 INDEX = """The Egg has windows, a south door and land outside. You can move, handle things, ask others, write, draw, build, program at the computer, invent, garden, cook, make music, play, use a telescope or rest. Current options and measured constraints decide what is available here."""
 
-CONTROLS = """Omit unused fields. {} does nothing. Include parameters and then where the chosen action needs them. Speech may be empty. A bracket alone is silent. At most 6 brackets per line.
+CONTROLS = """Omit unused fields. {} does nothing. Include parameters and then where the chosen action needs them. Speech may be empty. A bracket alone is silent. Few brackets are plenty.
 Private focus: a listed id (including a page), "" clears. It changes attention, never your gaze. mind: "pass", "decline", "later 600" (0–1800 seconds), "attend" (fresh detail), "help <id or operation>", or "think <short plan>" (reconsider with the result). These replace action fields. A pending Order remains through a pause or lookup.
 For a design, hard question, conflict or repair, a plan may help. No explanation is required. To store your own words alongside any action use mind "remember 1 <text>" (slots 1–4, 120 characters each, omit text to erase). Omission leaves memory and focus unchanged."""
 

@@ -230,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                         "media-src 'self' blob:; script-src 'self'" + (" 'wasm-unsafe-eval'" if self.path.split("?")[0] == "/worker.html" else "") + "; connect-src 'self' " + self.server.runtime.url +
+                         "media-src 'self' blob:; script-src 'self'" + (" 'wasm-unsafe-eval'" if self.path.split("?")[0] == "/worker.html" else "") + "; connect-src 'self' blob: " + self.server.runtime.url +
                          "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
         self.end_headers()
         try:

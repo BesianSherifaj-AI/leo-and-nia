@@ -94,7 +94,7 @@ class ResidentTest(unittest.TestCase):
                 if kind == "invent":
                     self.assertEqual(r["gadgetTone"], 5)
                 schema = self.calls[-1][1]
-                self.assertEqual(schema["required"], [])
+                self.assertEqual(schema["required"], ["kind"] if kind == "hear" else ["steps"] if kind == "act" else ["answer"] if kind == "asked" else [])
                 self.assertNotIn("express", schema["properties"])
                 self.assertNotIn("gesture", schema["properties"])
                 self.assertIn("mind", schema["properties"])
@@ -213,9 +213,9 @@ class ResidentTest(unittest.TestCase):
 
     def test_invalid_fields_and_bounds(self):
         for raw in (dict(focus="unknown"), dict(focus=None), dict(mind="remember 5 hi"), dict(mind="remember 0"),
-                    dict(mind="remember 3 " + "x" * 121), dict(mind="remember 1 hi\nthere"), dict(mind="later 1801"),
+                    dict(mind="remember 1 hi\nthere"), dict(mind="later 1801"),
                     dict(mind="later -1"), dict(mind="help"), dict(mind="order"), dict(mind="pass", do="draw"),
-                    dict(edits=[]), dict(expo="bogus"), dict(say="[smile]"*7), dict(do="draw", target="bench"),
+                    dict(edits=[]), dict(expo="bogus"), dict(do="draw", target="bench"),
                     dict(do="draw", posture="lie"), dict(minutes=True), {"with": "You"}, dict(must=True)):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 self.turn("choose", raw)
@@ -227,6 +227,30 @@ class ResidentTest(unittest.TestCase):
             self.turn("move", dict(cell=2))
         with self.assertRaises(ValueError):
             self.turn("act", dict(steps=[dict(do="take", what="pen")], then="finished"), full=True)
+
+    def test_small_slips_lose_nothing(self):
+        r = self.turn("choose", dict(mind="remember 3 " + "word " * 30))
+        self.assertLessEqual(len(r["edits"][0]["text"]), 120)
+        r = self.turn("choose", dict(say="[smile] Hi. " * 20))
+        self.assertIn("everything after bracket 14", r["unknown"])
+        self.assertNotIn("[", r["say"])
+        r = self.turn("choose", {"mind": "think Something calm.", "do": "draw", "with": "alone"})
+        self.assertEqual((r["do"], r["thought"]), ("draw", "Something calm."))
+        r = self.turn("choose", dict(do="nothing", target="board:a"), targetsByActivity={"draw": ["board:a"]})
+        self.assertNotIn("target", r)
+        self.assertEqual(self.turn("hear", dict(kind="talk", mind="later 60"))["mode"], "later")
+
+    def test_an_answer_that_cannot_work_is_told_and_chosen_again(self):
+        answers = [dict(do="draw", target="bench"), dict(do="nothing")]
+        self.mock.stop()
+        def decide(messages, schema, **options):
+            self.calls.append((messages, schema, options))
+            return answers.pop(0)
+        with patch.object(life, "inference", SimpleNamespace(room=lambda: 4096, decide=decide)):
+            r = life.think("choose", dict(BASE))
+        self.mock.start()
+        self.assertEqual(r["do"], "nothing")
+        self.assertIn("draw has no target bench. Its targets: board:a.", self.calls[-1][0][1]["content"])
 
     def test_steps_cues_and_stream_filter(self):
         steps = [dict(do="say", text="Tell me more. [brows up] Now?"), dict(do="say", text="[nod]"),

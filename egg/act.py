@@ -24,11 +24,16 @@ TOPS = ["table", "piano", "computer", "kitchen", "game table", "bench", "big boa
 POWERS = ["fly", "foam", "bubbles", "confetti", "water", "firework", "light", "motor", "tone", "jump"]
 POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
 
-RULES = """The computer has a workshop for designing shapes, connecting parts and programming chips.
-A short list of steps is performed in order. You learn what actually happened afterwards. Use only available operation names and targets. The host is You in the lists.
-go, circle, follow, walk (forward/right in metres), turn (degrees right), jump, sit, stand, look, point and body (poses timed in tenths) move your body. take, give, greet, use, kick, throw and ride include the approach. put on lays a held thing on a surface. examine approaches and inspects. ask invites a resident, who decides. say contains actual words or brackets. write is a notebook entry. set text is for signs and chips.
-start begins an activity. Choose a partner with together (alone or an invitation), a listed target if needed, and posture keep, sit or stand. idea is descriptive only. wait and follow use seconds. For exact limits, names and other operations use help."""
-ORDER = "Host Order. Only the requested work takes priority, including its counts, timing and sequence. No extra acknowledgment or gesture is owed. A real obstacle can be reported as cannot."
+RULES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
+go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: a few metres forward and right, negative is back and left. turn: degrees, positive is right. jump: so many times. sit (bench), stand, sit on the ground. look, point: at something or someone.
+body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
+greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
+take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
+ride: get on a vehicle, then drive it to a target, then get off.
+say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
+start: a longer activity of your own. draw (board), build (small model on the rug), outside build (houses, towers, anything big, by hand), computer (programs, calculations, and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test machines), invent (a quick ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
+ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
 START_KEYS = {"outside build": "site", "tic-tac-toe": "game", "telescope": "stargaze", "walk": "outside"}
 
@@ -52,8 +57,13 @@ def check_target(c, value, row):
     key = activity_key(c, value)
     target = row.get("target")
     choices = c.get("targetsByActivity") or {}
-    if target and target not in choices.get(key, choices.get(value, [])):
-        raise ValueError("That target is unavailable for this activity.")
+    if not target:
+        return
+    known = choices.get(key, choices.get(value)) or []
+    if not known:
+        row.pop("target")  # This activity has no targets, so the word changes nothing.
+    elif target not in known:
+        raise ValueError(f"{value} has no target {target}. Its targets: " + ", ".join(known) + ".")
 
 
 def _activities(c):
@@ -238,15 +248,15 @@ def request(kind, c):
     if kind == "hear":
         kinds = ["order", "cannot", "talk", "stop"] if order else ["yes", "no", "talk"]
         text = ("Message from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900] + "\n" +
-                ("kind order for work, cannot for a real obstacle, stop for an explicit stop, talk for conversation." if order else
-                 "This is an Ask. kind yes accepts work voluntarily, no refuses, talk is conversation.") +
-                " reply is optional. task carries the details of accepted work. when now or after current work. "
-                "steps may be empty. finished means nothing remains after them. remember adds a notebook entry.\n" + _activities(c))
+                ("kind order does it with steps, cannot for a real obstacle, stop for an explicit stop, talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
+                 "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
+                " reply is optional, talk without a reply is silence. task carries the details of accepted work. when now or after current work. "
+                "finished means nothing remains after them. remember adds a notebook entry.\n" + _activities(c))
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
         return RULES, text, fields, dict(temperature=.35 if order else .7, tokens=560)
     if kind == "act":
         text = ("Task: " + _text(c, "task", 300) +
-                "\nUp to 5 steps. then keep going for another decision with results, finished if complete, " +
+                "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
                 ("cannot for an obstacle." if order else "stop to leave.") + "\n" + _activities(c))
         fields = dict(think=words(150), steps=some(steps_schema(c), 0, 5), then=one(["keep going", "finished", "cannot" if order else "stop"]))
         return RULES, text, fields, dict(temperature=.45 if order else .8, tokens=520)
@@ -272,7 +282,7 @@ def request(kind, c):
         if c.get("orderActive"):
             answers.remove("yes, now")
         text = tidy(c.get("from"), 20) + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
-        return "", text + "\nYour choice: " + ", ".join(answers), dict(answer=one(answers)), dict(temperature=.85)
+        return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", dict(answer=one(answers)), dict(temperature=.85)
     if kind == "code":
         chips = names_(c, "chips")
         does = ["run", "build it"] + (["put it on the chip"] if chips else []) + ["save it"] + (["open a file"] if c.get("files") else []) + ["leave"]
@@ -326,8 +336,12 @@ def checked(kind, c, r, said):
     """Keep the resident's choices intact. An omitted operation is never synthesized."""
     if kind in ("hear", "act"):
         if kind == "hear":
+            if r.get("steps") and r.get("kind") == "talk":
+                # They talk and act. The steps are their own, written by nobody else.
+                r["kind"] = "order" if c.get("must") else "yes"
+                r.setdefault("finished", True)
             if r.get("steps") and r.get("kind") not in ("yes", "order"):
-                raise ValueError("Work requires an explicit acceptance.")
+                raise ValueError("The kind " + str(r.get("kind")) + " does no work, but steps were given too. Use one of them.")
             if r.get("kind") == "order" and not c.get("must"):
                 raise ValueError("Only a host Order can authorize work.")
             if "task" in r:
