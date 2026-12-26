@@ -215,7 +215,10 @@ export async function createHair({who,look={},quality='high',head}){
   const url=new URL('./models/hair-'+person+'.bin?v=3',import.meta.url).href
   const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color()
   group.name='Strand hair'
-  const bind=bone.matrixWorld.clone().invert().multiply(head.model.matrixWorld)
+  // Take the bone as it was when the groom was made. The body sizes the head afterwards, and hair that
+  // measures the enlarged bone keeps its old size while the skull grows through it.
+  const at=head.skeleton?.bones.indexOf(bone)??-1
+  const bind=at<0?bone.matrixWorld.clone().invert().multiply(head.model.matrixWorld):head.skeleton.boneInverses[at].clone()
   const chest=head.bones.spine_03||head.model
   const chestRest=chest.matrixWorld.clone().invert().multiply(head.model.matrixWorld)
   bone.add(group)
