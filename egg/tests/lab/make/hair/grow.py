@@ -30,9 +30,9 @@ def hairline(a, long):
     # Angles around the forehead, temple notch, ear arch and taper at the nape.
     d = abs(np.degrees(a))
     edge = np.interp(d, [0, 11, 24, 33, 42, 50, 56, 64, 69, 83, 94, 106, 116, 141, 180],
-                     [60, 59, 59, 58, 65, 73, 85, 103, 89, 83, 84, 99, 115, 132, 136])
+                     [55, 54, 53, 54, 59, 68, 79, 94, 85, 79, 81, 94, 110, 125, 130])
     edge += .68*sin(11*a+.4)+.46*sin(24*a)+.28*sin(49*a-1.7)
-    edge += (2.4 if long else -1.1)*np.exp(-((d-34)/15)**2)
+    edge += (.7 if long else -.7)*np.exp(-((d-34)/15)**2)
     return np.radians(edge)
 
 
@@ -84,7 +84,7 @@ def roots(n, long, rng):
     k = 64
     rows = 12
     a = np.tile(np.linspace(-pi, pi, k, endpoint=False), rows)
-    inset = .091 if long else .091-.055*ease((abs(a)-1.7)/.54)
+    inset = .069+.04*ease((abs(a)-1.35)/.62)
     v = np.repeat(np.linspace(.001,1,rows),k)*(hairline(a,long)-inset)
     v[:k] = .001
     a = np.r_[a,rng.uniform(-pi,pi,n-len(a))]
@@ -94,15 +94,16 @@ def roots(n, long, rng):
     w = rng.random(len(extra))
     tilt = np.arccos(1-w*(1-cos(end)))
     rim = rng.random(len(w)) < .125
-    tilt[rim] = end[rim]+rng.normal(-.021,.041,rim.sum())
+    tilt[rim] = end[rim]+rng.normal(-.055,.049,rim.sum())
     if long:
         # Give the narrow part its own supply of roots. The banks travel in
-        # opposite directions, emerging almost vertically before turning.
+        # opposite directions and lift gradually to either side.
         m = len(tilt)//6
-        arc = rng.uniform(-.49,1.05,m)
+        arc = rng.uniform(-.38,.94,m)
+        arc[:52] = rng.uniform(.72,.951,52)
         split = .043+.042*sin(arc)+.015*sin(sin(arc)*10)
         sides = rng.choice([-1,1],m)
-        x = split+sides*rng.uniform(.009,.11,m)
+        x = split+sides*rng.uniform(.001,.095,m)
         a[-m:] = np.arctan2(x,sin(arc))
         tilt[-m:] = np.arccos(cos(arc)*np.sqrt(1-x*x))
     else:
@@ -161,13 +162,16 @@ def comb(s, style, n, points, seed):
     long = style in ('long','curly','bob','bun')
     a,v = roots(n,long,rng)
     v[:768] = np.maximum(.001,v[:768])
-    if style=='short':
+    if style in ('short','spiky','cap'):
         # Each visible neck hair needs a spread of independent neighbours.
         # A handful of fans here reads as a row of teeth in a rear close-up.
-        edge = rng.uniform(pi-1.08,pi+1.08,236)
+        edge = rng.uniform(pi-1.34,pi+1.34,420)
+        edge[:230] = rng.uniform(pi-.97,pi+.97,230)
         edge = np.where(edge>pi,edge-2*pi,edge)
         a = np.r_[a,edge]
-        v = np.r_[v,hairline(edge,False)-rng.uniform(.017,.26,len(edge))]
+        extra = hairline(edge,False)-rng.uniform(.023,.79,len(edge))
+        extra[:230] = rng.uniform(.55,1.88,230)
+        v = np.r_[v,extra]
         n = len(a)
     if not long:
         mask = np.arange(n)>=768
@@ -175,7 +179,9 @@ def comb(s, style, n, points, seed):
     base = polar(a,v)
     x,y,z = base.T
     part = .043+.042*z+.015*sin(z*10)
-    side = np.where(x>part,1,-1)
+    # A few millimetres of interleaving at the part keep the root line
+    # soft even where the locks are pulled in opposite directions.
+    side = np.where(x>part+.021*sin(29*z+7*x)+.015*sin(127*z+43*x),1,-1)
     # Wide waves, secondary locks, then a small curl shared by neighbouring roots.
     az = np.arctan2(abs(x-part),z)
     coarse = np.round(az*5+.9*side)/5
@@ -184,214 +190,243 @@ def comb(s, style, n, points, seed):
     r = rng.normal(size=n)
     phase = 9*coarse+1.6*side+1.25*sin(lock*16)+.24*sin(47*fine)+.14*r
     rim = hairline(a,long)-v
-    baby = (rim<.04)&(rng.random(n)<.42)&(z>-.25)
-    loose = rng.random(n)<.044
-    t = np.linspace(0,1,points)[None,:]
+    edge_fade = ease((rim+.006)/.153)
+    baby = (rng.random(n) < .87*ease((.114-rim)/.122))&(z>-.44)
+    loose = rng.random(n)<.032
+    if long: baby &= (abs(x-part)>.12)|(z<.68)
+    else: baby |= (rim<.06)&(z>.44)
+    samples = 2*points-1 if long else points
+    t = np.linspace(0,1,samples)[None,:]
     normal = base[:,None,:]
     roots3 = base*(s.cast(base)-.52)[:,None]
-    over = az < (1.09+.28*side+.13*sin(v*5)+.06*r)
+    over = az < (.99+.27*side+.12*sin(v*5)+.055*r)
     if style in ('long','curly','bob'):
         # Crown roots part into two banks. The whorl behind the part fans
         # over the occiput instead of sending everything down the sides.
-        angle = np.clip(.78+.71*az+.21*ease((az-1.9)*2)+.069*sin(8*lock),.76,pi)
-        angle += .08*sin(phase)+.036*r
-        angle = side*np.minimum(angle,pi)
-        sweep = np.arccos(np.clip((base*polar(angle,1.64)).sum(1),-1,1))
-        cross = np.clip(.15+.18*sweep,.17,.49)
-        if style=='bob':cross = np.minimum(.66,cross*1.54)
+        angle = .86+.67*az+.20*ease((az-2.05)*2)+.065*sin(8*lock)
+        angle = side*np.minimum(angle+.064*sin(phase)+.024*r,pi)
+        edge = np.maximum(1.55,v+.14)
+        # Part the tresses before the ear. A late change from the back to
+        # the clavicle would make a diagonal strap in profile.
+        angle = np.where(over,side*np.minimum(abs(angle),1.22+.12*sin(phase)),angle)
+        target = polar(angle,edge)
+        sweep = np.arccos(np.clip((base*target).sum(1),-1,1))
+        cross = np.clip(.135+.18*sweep,.16,.46)
+        if style=='bob':cross = np.minimum(.68,cross*1.51)
         u = np.minimum(1,t/cross[:,None])
-        h = (t-cross[:,None])/(1-cross[:,None])
-        h = np.maximum(0,h)
+        h = np.maximum(0,(t-cross[:,None])/(1-cross[:,None]))
         arc = sin(pi*u)
-        target = polar(angle,np.maximum(1.61,v+.12))
         d = (1-u[:,:,None])*normal+u[:,:,None]*target[:,None,:]
-        d[:,:,0] += side[:,None]*arc*.115
-        d[:,:,1] += arc*(.12+.13*ease(z))[:,None]
-        d[:,:,2] += arc*(.15*ease(z)-.12*ease(-z))[:,None]
-        loft = 13+6*y+3.1*sin(phase)+2.3*sin(34*lock)+1.9*r+6*loose
-        lift = (1-np.exp(-5*u))*(loft[:,None]+arc*(3+6*z[:,None])+3*sin(phase[:,None]+7*u))
-        crest = np.exp(-((x-part)/.23)**2)*ease((z+.35)*2.6)
-        rise = (5.2+2.5*side+3*sin(phase))*crest
-        lift += rise[:,None]*sin(pi*ease(u*1.7))
-        d[:,:,1] += (crest*.20)[:,None]*sin(pi*ease(u*1.95))
-        q = s.project(unit(d),lift)
+        # Roots behind the part comb over the whorl. Alternate a few
+        # crossing locks so there is no straight line of exposed skin.
+        crown = ease((.33-z)/.44)*ease((y-.53)/.36)
+        d[:,:,0] += side[:,None]*arc*(.088-crown[:,None]*.19)
+        d[:,:,0] += arc*(.046*sin(phase)+.09*crown*sin(11*lock))[:,None]
+        d[:,:,2] -= .15*crown[:,None]*arc
+        turn = np.exp(-((x-part)/.40)**2)*ease((z-.35)/.42)
+        d[:,:,1] += arc*(.08+.13*ease(z))[:,None]+turn[:,None]*sin(pi*ease(2.25*u))*.094
+        d[:,:,2] += arc*(.075*ease(z)-.08*ease(-z))[:,None]
+        d = unit(d)
+        # Locks leave the part almost tangent to the scalp. Keep the ridge
+        # rounded by limiting the height above the skull near its apex.
+        gap = abs(d[:,:,0]-.043-.042*d[:,:,2]-.015*sin(10*d[:,:,2]))
+        split = ease(gap/.31)*ease((d[:,:,2]+.45)*2.8)
+        loft = 13.4+3.8*y+2.4*sin(phase)+1.4*sin(34*lock)+.75*np.clip(r,-2,2)
+        lift = (1-np.exp(-7*u))*(loft[:,None]+arc*(1.8+4*z[:,None])+2.5*sin(phase[:,None]+6*u))
+        lift *= 1-.50*(1-split)*ease((d[:,:,2]+.35)*3.1)
+        tuft = np.exp(-((x-part)/.15)**2)
+        lift += (tuft*(4.5+1.1*sin(phase)))[:,None]*sin(pi*ease(3.4*u))
+        lift += turn[:,None]*sin(pi*ease(2.35*u))*3.6+arc*crown[:,None]*3.5
+        q = s.project(d,lift)
+        cap = 114+2.4*sin(phase[:,None]+3*u)+1.3*side[:,None]-q[:,:,0]**2/280
+        q[:,:,1] -= ease((d[:,:,1]-.64)/.25)*np.maximum(0,q[:,:,1]-cap)*.88
         # Broad, uneven S waves. Vary the phase along the lock, not at every point.
-        depth = np.where(over,379+30*side,451)+35*sin(phase)+28*r+23*y
-        depth -= 82*ease((z-.52)/.33)*ease((.42-abs(x))/.38)
+        depth = np.where(over,354+36*side,435)+31*sin(phase)+22*r+14*y
+        depth -= 53*ease((z-.52)/.33)*ease((.42-abs(x))/.38)
         if style=='bob':depth = 165+13*sin(phase)+8*r+12*z
         if style=='curly':depth *= .79
         drop = h*depth[:,None]
-        wave = drop*(.034 if style!='curly' else .079)+phase[:,None]+.32*sin(drop*.021)
-        bend = ease(h*6)
+        wave = drop*(.033 if style!='curly' else .079)+phase[:,None]+.36*sin(drop*.021)+.75
+        bend = ease((h+.07)*6)
         amp = (17 if style=='curly' else 15)+2*r+3.1*sin(phase)+2.5*sin(5*coarse)
         q[:,:,1] -= drop
         q[:,:,0] += bend*(amp[:,None]*sin(wave)+7*sin(wave*.51))
-        q[:,:,0] += side[:,None]*sin(pi*u)*sin(phase[:,None]+8*u)*5.3
+        q[:,:,0] += side[:,None]*sin(pi*u)*sin(phase[:,None]+8*u)*3.6
         q[:,:,2] += bend*(amp[:,None]*cos(wave*.90)+4*sin(wave*.67))
+        if style=='long':
+            # Nearby locks share a wave before their individual tips fork.
+            # Offset its phase around the head to avoid a scalloped hem.
+            group = .047*drop+(.8*side+2.2*coarse+.46*sin(phase))[:,None]
+            gather = ease((drop+4)/80)
+            q[:,:,0] += gather*(11.7*sin(group)+4.8*sin(group*.64))
+            q[:,:,2] += gather*(7.6*cos(group)+2.9*sin(group*.73))
         # Some front tresses fall over the clavicle. Others lie on the back.
-        fold = ease((drop-28-20*sin(phase[:,None]))/173)
-        frontZ = 61+69*ease((drop-135)/105)+14*cos(angle[:,None])+9*r[:,None]
-        backZ = -143+33*(1-abs(cos(angle[:,None])))+8*r[:,None]+19*ease((drop-260)/160)
-        q[:,:,2] += fold*(np.where(over[:,None],frontZ,backZ)-target[:,2:3]*114)
-        q[:,:,0] += fold*side[:,None]*(np.where(over, -12, 11)[:,None]+8*sin(phase[:,None])-
-                                        17*ease((h-.58)/.42))
-        if style=='bob':q[:,:,0] -= side[:,None]*12*ease((h-.7)/.3)
+        fold = ease((drop-19-9*sin(phase[:,None]))/166)
+        # Keep a broad footprint over the collar. Locks near the temples
+        # land farther out than the shorter lengths that frame the cheeks.
+        spread = np.clip(.7*az+.13*sin(phase)+.07*r,0,1)
+        frontX = 68+62*spread+7*sin(phase)+4*r
+        frontZ = 46+61*ease((drop-97)/140)+13*cos(angle[:,None])+6*r[:,None]
+        backZ = -141+34*(1-abs(cos(angle[:,None])))+8*r[:,None]+17*ease((drop-260)/160)
+        q[:,:,2] += fold*(np.where(over[:,None],frontZ,backZ)-target[:,2:3]*112)
+        drift = np.where(over,frontX-abs(target[:,0])*101,9+5*sin(phase))
+        q[:,:,0] += fold*side[:,None]*(drift[:,None]-8*ease((h-.70)/.30))
+        if style=='long':
+            # Just below the temples keep the outer envelope continuous.
+            # This limits isolated strands floating outside the main locks.
+            span = 111+23*ease((drop-26)/112)+18*ease((drop-130)/154)
+            q[:,:,0] -= np.sign(q[:,:,0])*np.maximum(abs(q[:,:,0])-span,0)*.74
+        if style=='bob':
+            q[:,:,0] -= side[:,None]*9*ease((h-.7)/.3)
+            q[:,:,2] += fold*(target[:,2:3]*100-np.where(over[:,None],frontZ,backZ))*.53
     elif style=='bun':
-        u = np.minimum(1,t/.65)
-        d = (1-u[:,:,None])*normal+u[:,:,None]*np.array([0,.56,-.83])
-        d[:,:,0] += (.31*side*ease((z+1)*1.9))[:,None]*sin(pi*u)
-        d[:,:,1] += .49*sin(pi*u)
-        q = s.project(unit(d),ease(u*6)*(11+2*r[:,None]+2*sin(phase[:,None]+5*u)))
-        h = np.maximum(0,(t-.65)/.35)
-        theta = phase[:,None]+h*8
-        radius = (35+4*r[:,None])*sin(pi*h)**.55
-        q[:,:,0] += radius*cos(theta)
-        q[:,:,1] += radius*sin(theta)+22*h
-        q[:,:,2] -= h*57
-    else:
-        top = ease((y-.29)/.62)
-        crest = ease((z+.5)*1.1)*top
-        taper = ease((rim+.05)/.32)
-        vol = (4.5+7*ease((y+.36)/.99)+10*top+7*crest+2.1*sin(phase)+1.2*r)*(.44+.56*taper)
-        length = (12+20*ease((y+.26)/.81)+30*top+15*crest+6*sin(phase)+4*r)*(.32+.68*taper)
-        # Roll out from a whorl and curl up again over the forehead.
-        flow = np.stack([-.68*top+.31*sin(phase)+.14*x,
-                         -1+top*(1.36+.5*z),.75*top-.39+.35*sin(phase*.8)],axis=1)
-        # Fill the high temple before the front wave folds across it.
-        flow[:,0] -= .44*x*ease((y-.17)/.54)*(1-top)
-        flow[:,2] += .29*ease(z+.3)
-        flow = unit(flow-base*(flow*base).sum(1,keepdims=True))
-        if style=='spiky':length *= .47;vol *= 1.67
-        if style=='cap':length *= .68;vol *= .48
-        sway = phase[:,None]+t*5.7
-        d = normal+flow[:,None,:]*(length[:,None]*t/88)[:,:,None]
-        curl = .065*ease((y+.38)/.61)+.009
-        d += np.cross(base,flow)[:,None,:]*(curl[:,None]*(sin(sway)-sin(phase[:,None]))*t)[:,:,None]
-        loft = np.maximum(2,vol+loose*7)[:,None]
-        lift = loft*(sin(t*pi*.83)**.86+.15*t)+t*(1.8*sin(sway)+1.15*r[:,None])
+        u = np.minimum(1,t/.68)
+        # Every latitude converges on the tie, including the underside.
+        knot = unit(np.array([.012,.47,-.885]))
+        arc = np.arccos(np.clip(base@knot,-.99999,.99999))[:,None]
+        d = (sin((1-u)*arc)[:,:,None]*normal+sin(u*arc)[:,:,None]*knot)/sin(arc)[:,:,None]
+        d[:,:,0] += ((.035*sin(phase)+.022)*ease((z+.84)*1.4))[:,None]*sin(pi*u)
+        d[:,:,1] += (.33*ease(z+.52))[:,None]*sin(pi*u)
+        lift = (1-np.exp(-9*u))*(13+1.7*r[:,None]+1.8*sin(phase[:,None]+5*u))
         q = s.project(unit(d),lift)
-        # A barbered neckline follows the occiput without loose rear curls.
-        nape = (y<-.41)&(z<0)
-        q[nape] = .39*q[nape]+.61*(roots3[nape,None,:]+t[:,:,None]*np.array([0,-5,-3]))
-        near_ear = (abs(x)>.63)&(abs(z)<.47)&(y<.3)
-        # Avoid curling around the bottom of the ear or growing on its rim.
-        q[near_ear,:,1] += 7*t
-        # The helix protrudes farther than the scalp under it. Comb away
-        # from the ear instead of fitting hair to the outermost ear surface.
-        ear = (abs(q[:,:,0])>57)&(abs(q[:,:,2]+7)<23)&(q[:,:,1]<-1)
-        q[:,:,1] = np.where(ear, np.maximum(q[:,:,1],-2-(q[:,:,2]+7)**2*.029),q[:,:,1])
-        fringe = (z>.61)&(y>.24)
-        q[fringe,:,1] += 10*ease(t*1.8)
-        q[fringe,:,2] -= 15*ease(t*.95)
+        h = np.maximum(0,(t-.68)/.32)
+        theta = phase[:,None]+h*8
+        radius = (37+3*r[:,None])*sin(pi*h)**.55
+        q[:,:,0] += radius*cos(theta)
+        q[:,:,1] += radius*sin(theta)+16*h
+        q[:,:,2] -= h*64
+    elif style in ('short','spiky','cap'):
+        # Project a smooth comb field onto the scalp. Forelock, crown and
+        # lower fade use the same field with a continuous length transition.
+        upper = ease((y-.21)/.49)*ease((.98-abs(x))/.42)
+        front = ease((z-.03)/.56)
+        whorl = np.arctan2(x-.14,z+.28)
+        cluster = np.round((x+.15*z)*6)/6
+        wave = 12*cluster+3.4*whorl+.60*sin(11*z)+.115*r
+        fade = ease((rim+.015)/.17)
+        length = (6.5+7.8*ease((y+.5)/.85)+upper*(39+6*front+3.6*sin(wave)))*(.64+.36*fade)
+        length *= np.clip(1+.065*r,.82,1.17)
+        sideFlow = np.stack([-.16*x-.07*sin(whorl),-np.ones(n),-.45+.42*ease(-z)],axis=1)
+        topFlow = np.stack([-.72+.40*sin(wave),.18+.56*front,-.41-.34*front],axis=1)
+        direction = sideFlow+(topFlow-sideFlow)*upper[:,None]
+        # Sweep the hair just above the temples away from the forehead.
+        direction[:,2] -= .31*front
+        occiput = ease((-z-.22)/.41)
+        direction[:,1] -= 1.13*occiput
+        length += 9.5*occiput*ease((y+.41)/.45)*(1-upper)
+        direction[:,0] += .29*ease((-z-.20)/.42)*sin(4*whorl)
+
+        direction[:,1] += front*ease((y-.19)/.26)*.65
+        flow = unit(direction-base*(direction*base).sum(1,keepdims=True))
+        around = np.cross(base,flow)
+        dist = t*length[:,None]/95
+        d = normal*cos(dist)[:,:,None]+flow[:,None,:]*sin(dist)[:,:,None]
+        curl = (sin(t*5.85+wave[:,None])-sin(wave[:,None]))*sin(pi*t*.88)
+        d += around[:,None,:]*(curl*(.012+.089*upper[:,None]))[:,:,None]
+        lift = (3.2+3.4*fade+upper*(11+4.7*sin(wave)+2.1*front)+2.2*ease(-z)+.52*r)[:,None]
+        lift = lift*(sin(t*pi*.81)**.83+.15*t)+(.46+3.5*upper[:,None])*curl
+        q = s.project(unit(d),lift)
+        # At the ears the straight down stroke becomes a short sideburn.
+        ear = (abs(x)>.65)&(abs(z+.04)<.37)&(y<.26)
+        q[ear,:,1] += 4*t
+        # Hold the underside of the fade against the head and comb down.
+        nape = (z<-.42)&(y<.08)
+        q[nape,:,1] -= (2.6*fade[nape])[:,None]*t
+        q[nape,:,2] -= 1.5*sin(2.5*t)
         if style=='spiky':
-            # Cluster the tips on the scalp, then rake the longer spikes up.
-            cell = unit(np.round(base*4)/4)
-            peak = (9+top*26+10*crest+6*sin(phase)+3*r)*(.48+.52*taper)
-            target = s.project(cell,peak)
-            target[:,1] += top*7
-            target[:,2] -= top*10
-            q = (.14*q+.86*(roots3[:,None,:]*(1-t[:,:,None])+target[:,None,:]*t[:,:,None]))
-        if style=='short':
-            turn = ease((q[:,:,2]-85)/26)*ease(t*1.65)
-            q[:,:,1] += turn*9
-            q[:,:,2] -= turn*13
-            # Loose temple hair should never cross an eyebrow.
-            brow = ease((q[:,:,2]-59)/29)*ease((abs(q[:,:,0])-19)/22)
-            q[:,:,1] += np.maximum(0,37-q[:,:,1])*brow*ease(t*4)
+            # Cluster only the longer upper tips. Keep the cropped neck.
+            cell = unit(np.round(base*4.7)/4.7)
+            target = s.project(cell,14+upper*(24+4*sin(phase)+1.7*r))
+            target[:,1] += upper*6
+            target[:,2] -= upper*12
+            crest = (upper[:,None]*ease(1.2*t)*.91)[:,:,None]
+            tip = roots3[:,None,:]+t[:,:,None]*(target-roots3)[:,None,:]
+            q += (tip-q)*crest
     q[:,0] = roots3
     # A fine transition in front of the main hairline.
     if baby.any():
         f = base[baby]
-        vec = np.stack([side[baby]*.76, -.22+r[baby]*.23, -.58*np.ones(baby.sum())],axis=1)
+        vec = np.stack([side[baby]*(.58+.21*r[baby]), .79+.19*r[baby], -.75*np.ones(baby.sum())],axis=1)
+        if style in ('short','spiky','cap'):
+            vec[:,0] = -.69+.41*r[baby]
+            vec[:,1] = .84+.14*r[baby]
+            vec[f[:,1]<.28] = [0,-.8,-.45]
         vec = unit(vec-f*(f*vec).sum(1,keepdims=True))
-        d = unit(f[:,None,:]+vec[:,None,:]*t[:,:,None]*(.132+.047*r[baby,None,None]))
-        q[baby] = s.project(d, 2.7*sin(t*2.7)+t*1.1)
+        d = unit(f[:,None,:]+vec[:,None,:]*t[:,:,None]*np.clip(.126+.038*r[baby,None,None],.055,.19))
+        q[baby] = s.project(d, 2.1*sin(t*2.6)+t*.6)
         q[baby,0] = roots3[baby]
     settle(s,q,long and style!='bun',over)
-    if not long:
-        neck = (q[:,:,1]<-44)&(q[:,:,2]<-20)
-        q[:,:,1] = np.where(neck,np.maximum(-77+abs(q[:,:,0])*.34,q[:,:,1]),q[:,:,1])
-        q[:,0] = roots3
-        lower = (y<-.43)&(z<-.34)
-        # Short back hairs lie along the head and thin towards the neckline.
-        f = base[lower]
-        fall = np.stack([-.06*f[:,0],-np.ones(len(f)),.27*f[:,1]],axis=1)
-        drift = unit(fall-f*np.sum(f*fall,axis=1,keepdims=True))
-        short = (.025+.085*ease((rim[lower]+.05)/.39)+.012*r[lower])
-        direction = unit(f[:,None,:]+drift[:,None,:]*(t*short[:,None])[:,:,None])
-        q[lower] = s.project(direction,sin(t*2.6)*(4+1.3*r[lower,None]))
-        q[lower,0] = roots3[lower]
     # Subdivide the guide implicitly. Avoid straight chords over the crest by
     # reallocating samples according to both local bend and arc length.
-    for line in q:
+    result = np.empty((n,points,3))
+    for line,out in zip(q,result):
         dp = np.diff(line, axis=0)
         tangent = unit(dp)
         corner = np.linalg.norm(np.diff(tangent, axis=0), axis=1)
-        weight = np.linalg.norm(dp,axis=1)+8*np.r_[corner,0]+8*np.r_[0,corner]
+        weight = np.linalg.norm(dp,axis=1)+17*np.r_[corner,0]+17*np.r_[0,corner]
         u = np.r_[0,weight.cumsum()]
-        f = np.interp(np.linspace(0,u[-1],points),u,np.arange(points))
-        i = np.minimum(f.astype(int),points-2)
+        f = np.interp(np.linspace(0,u[-1],points),u,np.arange(samples))
+        i = np.minimum(f.astype(int),samples-2)
         t0 = (f-i)[:,None]
         a0,b0 = line[i], line[i+1]
         m0 = .5*(b0-line[np.maximum(0,i-1)])
-        m1 = .5*(line[np.minimum(points-1,i+2)]-a0)
-        line[:] = a0+(m0+t0*(3*(b0-a0)-2*m0-m1+t0*(2*(a0-b0)+m0+m1)))*t0
-    if long and style!='bun':
-        # Roots at the part need a longer lifted section than a simple
-        # radial projection or their first chord cuts through the crown.
-        crown = np.exp(-((x-part)/.21)**2)*ease((z+.45)*2)*ease((y-.18)*3)
-        q[:,:,1] += (crown*(8+2.8*side+2*sin(phase)))[:,None]*sin(pi*np.minimum(t*4,1))
-        q[:,:,2] += (crown*4*sin(phase))[:,None]*sin(pi*np.minimum(t*3,1))
-        q[:,:,0] -= (side*crown)[:,None]*8*sin(pi*np.minimum(t*5,1))
+        m1 = .5*(line[np.minimum(samples-1,i+2)]-a0)
+        out[:] = a0+(m0+t0*(3*(b0-a0)-2*m0-m1+t0*(2*(a0-b0)+m0+m1)))*t0
+    q = result
     # Use the actual vertex grid to fit the inner roots between the rays.
     # Sparse, long triangles at the back need a little more lift.
     r0 = q[:768,0]
-    raised = unit(r0)*np.where(r0[:,2:3]<-32,1.65,.18)
+    raised = unit(r0)*np.where(r0[:,2:3]<-32,.46,.28)
     q[:768,0] += raised
     attr = np.stack([np.where(baby,1,0)+2*loose+4*over,
-                     np.clip(125+36*sin(phase)+24*r,0,255),np.clip(118+63*y+19*r,0,255),
+                     np.clip(126+25*sin(phase)+14*r,0,255),np.clip(255*edge_fade,0,255),
                      (rng.random(n)*255)],axis=1).astype('u1')
     return q,attr
 
 
 def beard(s):
     rng = np.random.default_rng(431)
-    # Select visible skin on cheeks, jaw, chin and philtrum. Rays start
-    # outside the face so teeth, nostrils and the inside of lips never root.
-    pts = []
-    for x,y in rng.uniform([-72,-118],[72,-20],(17000,2)):
-        u = abs(x)
-        moustache = 50+.13*u < -y < 56+.27*u and 1.8<u<27
-        goatee = u<31 and -y > 84+10*np.exp(-((u-12)/7)**2)
-        cheek = (u>26+rng.normal(0,1.7) and -y > 107-1.17*u+rng.normal(0,4.5))
-        sideburn = u>61+rng.normal(0,1.4) and -y<62
-        if not (moustache or goatee or cheek or sideburn):continue
-        point, norm, _, _ = s.tree.ray_cast(Vector(s.center+[x,y,200]),Vector((0,0,-1)),192)
+    # Cast from the visible half of a cylinder. Each follicle has a skin
+    # normal so its children can spread in the local tangent plane.
+    pts,attr = [],[]
+    for a,y in rng.uniform([-1.49,-117],[1.49,-18],(37000,2)):
+        ray = np.array([sin(a),0,cos(a)])
+        origin = s.center+[0,y,12]+ray*171
+        point, norm, _, _ = s.tree.ray_cast(Vector(origin),Vector(-ray),165)
         if point is None:continue
         root = np.array(point)-s.center
-        if root[2] < max(16,74-.8*max(0,u-20)) or -y>116-.006*u*u:continue
-        if norm.z<.025 or (u<26 and root[2]<76):continue
-        if moustache and root[2]>103:continue
+        x,_,z = root
+        u = abs(x)
+        lip = 51+.17*u < -y < 56+.26*u and 1.8<u<26 and z<105
+        chin = u<29 and -y>85+7*np.exp(-((u-12)/7)**2)
+        cheek = u>25+rng.normal(0,1.4) and -y>101-.99*u+rng.normal(0,3.7)
+        sideburn = u>58 and 24<z<51 and -y<67
+        if not (lip or chin or cheek or sideburn):continue
+        if z<max(23,79-.92*max(0,u-17)) or -y>116-.0056*u*u:continue
         out = np.array(norm)
-        if moustache:
-            d = unit(out*.44+[np.sign(x)*(.86+rng.normal(0,.22)),-.61+rng.normal(0,.14),0])
-            span = 5.7+.058*u
-        else:
-            d = unit(out*.5+[np.sign(x)*(-.11+rng.normal(0,.13)),-.96,.06])
-            span = 13*(.42+.58*ease((-y-25)/66))
+        if np.dot(out,ray)<.18:continue
+        # Whiskers point out of the skin first, then bend along the jaw.
+        aim = np.array([np.sign(x)*(.75 if lip else -.23),-.78,.18])
+        slope = unit(aim-out*np.dot(aim,out))
+        tangent = np.cross(out,slope)
+        tilt = rng.normal(0,.18)
+        d = slope*cos(tilt)+tangent*sin(tilt)
+        span = rng.uniform(.72,1.16)*(6.7 if lip else 14*(.6+.4*ease((-y-33)/58)))
         t = np.linspace(0,1,5)[:,None]
-        pts.append(root-.2*out+t*d*span*rng.uniform(.65,1.25)+sin(pi*t)*out*.86)
-        if len(pts)==1640:break
-    return np.stack(pts),rng.integers(0,256,(len(pts),4),dtype='u1')
+        path = root-.085*out+span*(t*d*.88+(.24*t+.24*(1-np.exp(-4*t)))*out)
+        pts.append(path+.26*sin(t*pi)*tangent*rng.normal())
+        attr.append([int(lip),*np.clip(np.rint(127+127*out),0,254)])
+        if len(pts)==2950:break
+    return np.stack(pts),np.array(attr,dtype='u1')
 
 
 def bake(who,args):
-    old = MODELS/f'{who}.glb'
+    head = MODELS/f'head-{who}.glb'
     body = MODELS/f'body-{who}.glb'
-    s = Scalp(args.head or old,args.material,args.body or (body if body.exists() else old))
+    s = Scalp(args.head or head,args.material,args.body or body)
     output = args.out or MODELS/f'hair-{who}.bin'
     cuts = [('long',2632,24),('short',2552,15),('bob',1656,17),('curly',1760,24),
-            ('bun',1632,20),('spiky',1712,11),('cap',1440,10),('beard',1640,5)]
+            ('bun',1632,20),('spiky',2224,11),('cap',2240,10),('beard',2950,5)]
     with output.open('wb') as f:
         f.write(struct.pack('<4s3fI',b'EGH3',*(s.center*.001),len(cuts)))
         for i,(name,n,k) in enumerate(cuts):

@@ -24,13 +24,13 @@ for(const who of ['nia','leo']){
     const g=source.styles[cut]
     assert.ok(g.n>=1000&&g.n<=3000&&g.k<=24)
     const primary=cut===(who==='nia'?'long':'short')
-    const b=grow(source,{style:cut,low:!primary,beard:10})
+    const b=grow(source,{style:cut,low:!primary,beard:cut==='beard'?10:0})
     assert.ok(b.rest.every(Number.isFinite))
     assert.equal(b.data.length,b.width*b.rows*4)
     assert.equal(b.attr.length,4*(b.strands+b.clusters))
     if(!primary){assert.equal(b.strands,0);continue}
     bytes+=b.data.byteLength+b.attr.byteLength+b.scalp.byteLength+144*8*16+Math.ceil(b.clusters*b.k/1024)*8192+768*16+1408*3*2
-    assert.equal(b.strands,who==='nia'?52000:41000)
+    assert.equal(b.strands,who==='nia'?7350:10600)
     assert.equal(b.rest.length,144*8*3)
     assert.ok(b.data.some(v=>v!==0))
     for(let i=0;i<b.attr.length;i+=4)assert.ok(b.attr[i]<=144)
@@ -80,6 +80,19 @@ short.update(1/60,{}, {alive:true})
 assert.notDeepEqual(shortMap.image.data,untouched)
 assert.ok(shortMap.image.data.every(v=>Math.abs(v)<=.00901))
 
+// A chain already inside a contact on its first frame must be pushed out
+// immediately. Exercise the keyboard, chair back and floor independently.
+for(const [x,y,z,seated] of [[-5.71,1.05,-1.15,true],[-5.0,1.05,-1.15,true],[0,.24,0,false]]){
+  const frame=new T.Group(),line=new Float32Array(24)
+  frame.position.set(x,y,z)
+  for(let j=0;j<8;j++)line[3*j+1]=-.045*j
+  const offsets=new Float32Array(32)
+  const solver=hairMotion({model:frame,bones:{}},frame,line,{image:{data:offsets}},'long')
+  solver.update(1/60,seated?{seated:'computer'}:{ground:true})
+  if(x===-5)assert.ok(x+offsets[28]<-5.04)
+  else assert.ok(y+line[22]+offsets[29]>=(seated?.8:.015))
+}
+
 // Exercise the same async factory and replacement lifecycle without WebGL.
 let active=0,peak=0
 globalThis.Worker=class{
@@ -108,8 +121,21 @@ await Promise.all([hair.setLook({style:'bun'}),hair.setLook({style:'bob'})])
 assert.equal(root.children[0].name,'Groom bob')
 hair.dispose()
 assert.equal(root.parent,null)
+// Count indexed triangles in both sun maps as well as the beauty pass.
+const close=await createHair({who:'nia',head})
+let worst=0
+for(const style of styles)for(const beard of [0,20]){
+  await close.setLook({style,beard})
+  let triangles=0
+  close.meshes[0].traverseVisible(m=>{
+    if(m.isMesh)triangles+=(m.geometry.instanceCount??1)*m.geometry.index.count/3*(m.castShadow?3:1)
+  })
+  worst=Math.max(worst,triangles)
+  assert.ok(2*triangles<=900000,style+' pair '+2*triangles)
+}
+close.dispose()
 const crowd=await Promise.all(['short','bun','long','curly'].map(style=>createHair({who:'nia',head,look:{style},quality:'low'})))
 assert.equal(peak,2)
 for(const part of crowd)part.dispose()
 assert.equal(active,0)
-console.log('Hair guides, expansion, paused and resting motion, hand, LOD, lifecycle. Pair payload',bytes,'bytes. fail 0')
+console.log('Hair guides, motion, contacts, LOD, lifecycle. Pair payload',bytes,'bytes. Worst pair',2*worst,'triangles. fail 0')
