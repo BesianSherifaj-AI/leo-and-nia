@@ -32,7 +32,7 @@ export function cook(parts,seconds){
   const state=x<.35?'raw':x<.75?'still hard':x<=1.7?'done just right':x<=2.6?'overcooked':'burnt'
   if(x>.35)out.sour*=.75;if(x>1.7)out.bitter+=.25*(x-1.7);if(state==='burnt'){out.bitter+=.6;out.sweet*=.3}
   for(const k in out)out[k]=clamp(Math.round(out[k]*100)/100,0,1)
-  out.feel=(x<.35?[...new Set(feels)].join(' and '):x<=1.7?(parts.includes('water')?'warm and soupy':'warm and soft'):x<=2.6?'mushy':'dry and black')
+  out.feel=(x<.35?[...new Set(feels)].join(' and '):x<.75?'hot outside but still hard inside':x<=1.7?(parts.includes('water')?'warm and soupy':'warm and soft'):x<=2.6?'mushy':'dry and black')
   return {taste:out,state}
 }
 

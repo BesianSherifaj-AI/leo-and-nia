@@ -816,7 +816,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const sprite=new T.Sprite(keep(new T.SpriteMaterial({map,transparent:true,depthWrite:false,depthTest:false,fog:false})));
       sprite.center.set(.5,0);sprite.renderOrder=20;sprite.userData={ratio:w/(h+24),rows:(h+24)/43};scene.add(sprite);said={key,sprite};
     }
-    const {sprite}=said,tag=people[c.who].tag,far=Math.max(1,lastCam?lastCam.position.distanceTo(tag.position)/7:1),k=.125*Math.min(3.2,far)*sprite.userData.rows;
+    const {sprite}=said,tag=people[c.who].tag,far=lastCam?Math.max(.42,lastCam.position.distanceTo(tag.position)*Math.tan((lastCam.fov||45)*PI/360)/2.9):1,k=.125*Math.min(3.2,far)*sprite.userData.rows;
     sprite.visible=true;sprite.scale.set(k*sprite.userData.ratio,k,1);sprite.position.copy(tag.position);sprite.position.y+=tag.visible?.14*Math.min(3.2,far):-.05;
   }
   // ---------- Marks for the host: a chosen resident and the cell under the mouse ----------

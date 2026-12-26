@@ -5,7 +5,7 @@ import {cellPoint,settle,batchSize} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
 import {freshSoccer,extraItems} from './open.js'
-import {freshInner} from './mind.js'
+import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 
@@ -60,6 +60,7 @@ export const freshMood=()=>({energy:82,fun:60,social:60,create:55})
 export function upgrade(s){
   const life=freshLife()
   for(const [k,v] of Object.entries(life))if(s[k]===undefined)s[k]=v
+  recall(s)
   for(const [n,m] of Object.entries(s.minds)){
     m.mood??=freshMood();m.recent??=[];m.tasks??=[];m.book??=[]
     for(const [k,v] of Object.entries(freshInner()))m[k]??=v

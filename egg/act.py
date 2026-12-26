@@ -33,7 +33,7 @@ body: move your own limbs, one pose after the other, with tenths of a second for
 greet: a handshake, high five, fist bump, hug or holding hands with a person.
 take: pick something up. give: bring it to a person. drop, throw. use: press a switch or door, or use a gadget, optionally at a target. kick: play the football somewhere, power 0 to 100.
 ride: get on a vehicle, then drive it somewhere, then get off.
-say: speak out loud. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
+say: speak out loud, the real words. Never plan to say what you see, taste or find out before it happened: leave it out, choose keep going, and you are asked again when you know it. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
 examine: go to something and feel, smell and study it closely, also a person's work. eat: the food in your hand.
 put in chest, take from chest: blocks from your bag or a thing from your hand, and back. set text: write words on a sign, or a program on a chip.
 start: a longer activity that you then do yourself until it is finished. draw (a picture on a board), build (a small model on the rug), outside build (houses, towers, bridges, places, anything big, by hand, with working doors, levers, lamps, motors and chips), computer (write programs, calculate, design something big with code and let the flying printer build it outside), invent (a new gun, tool, robot, car, plane or other gadget that does not exist yet), football, music (the piano), dance, hoops, tic-tac-toe, garden (plant, water, harvest), cook, telescope (the real sky, or things far away), talk, nap, snack (fruit), gallery, lights (the light in the room), walk (outside), rest (do nothing), watch (somebody). Put every detail into idea. It brings you to the right place by itself, so nothing comes before it.
@@ -142,7 +142,9 @@ def _steps(r, said):
         for key in ("text", "idea"):
             if key in step:
                 step[key] = said(step[key]) if key == "text" else tidy(step[key], 200)
-        if "text" in step and not step["text"]:
+        # A note to oneself, such as "describe what I see", is not something to say out loud.
+        if "text" in step and (not step["text"] or step.get("do") == "say" and re.match(r"(?:describe|tell (?:you|him|her|them|my|the|your)|report|explain|say)\b", step["text"], re.I)):
+            r["finished"], r["then"] = False, "keep going" if r.get("then") == "finished" else r.get("then")
             continue
         out.append(step)
     return out
@@ -195,10 +197,16 @@ def act(kind, c, voice, ask, said):
                 "reply: what you say back, short and natural. For something you will do just confirm it in a few words. Never claim that something is already done. Answer questions truthfully from what you know here, and say it when you do not know.\n"
                 "task: when you do it, the complete task in your own words with every detail, name and number, otherwise empty.\n"
                 "when: now. after when it is clearly meant for after what you are doing, or when it needs the thing that you are making right now and that is not finished yet.\n"
-                "steps: when you do it, the first steps, and only what the task needs, for talk usually none or a small gesture. finished: true when nothing is left to do for it after these steps.\n"
+                "steps: when you do it, the first steps, and only what the task needs, for talk usually none or a small gesture. finished: true when nothing is left to do for it after these steps, false when you still have to tell something that you only learn on the way.\n"
                 "remember: one line for your notebook when your host told you something that matters later, such as a name, a rule or a wish, otherwise empty.")
         r = _call(ask, voice + "\n" + RULES + "\nYour host is called You in the lists. When the host says me or here, that is You." + ("" if free else " What your host orders always comes first, and you always do it."), text,
                   obj(kind=one(["yes", "no", "talk", "stop"] if free else ["order", "talk", "stop"]), reply=words(320), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120)), c, temperature=.6 if free else .35, tokens=1100)
+        # An order starts at once. It only waits when the host said so.
+        if not free and not re.search(r"\b(?:after|afterwards|then|later|next|once|when|finish\w*|done|until|before)\b", str(c.get("text") or ""), re.I):
+            r["when"] = "now"
+        # Whoever asks to be told about it gets an answer after it happened.
+        if re.search(r"\b(?:tell|describe|report|let me know|say)\b", str(c.get("text") or ""), re.I) and any(q.get("do") in ("start", "examine", "eat") for q in r["steps"]):
+            r["finished"] = False
         return {"kind": {"yes": "order"}.get(r["kind"], r["kind"]), "reply": said(r["reply"]), "task": tidy(r["task"], 260), "when": r["when"], "steps": _steps(r, said), "finished": bool(r["finished"]), "remember": speech(r["remember"], 120)}
     if kind == "act":
         order, turn, limit = bool(c.get("must")), c.get("turn", 0), c.get("limit", 14)
@@ -239,10 +247,10 @@ def act(kind, c, voice, ask, said):
         up, land = [tidy(t, 40) for t in c.get("up") or []], [tidy(t, 40) for t in c.get("land") or []]
         text = (scene(c) + "\n\nYou stand at the telescope" + (". " + ORDER + "\nThe order: " if c.get("must") else ". ") + (_text(c, "subject", 160) or "You can look at whatever you like.") + "\n" + _text(c, "sky", 400) +
                 ("\nThe picture is what you see through it right now." if c.get("image") else "") + "\nWhat you saw so far:\n" + (_rows(c, "done", 8, 700) or "Nothing yet, you have not looked.") +
-                "\n\nWhat you can point it at: " + (", ".join(up) or "nothing by name in the sky right now") + ". On the ground: " + ", ".join(land[:20]) + ". Or choose own direction with direction and height in degrees.\n"
-                "think: what you notice and what you wonder about, honestly. look: where you point it now. zoom. then: look when you want to see that, or leave when you have seen enough. say: something out loud about what you really saw, or empty.")
-        r = _call(ask, voice + "\n" + SKY, text, obj(think=words(200), look=one(list(dict.fromkeys(up + land + ["own direction"]))), direction=number(0, 359), height=number(0, 90), zoom=one(list(ZOOM)), then=one(["look", "leave"] if c.get("turn") else ["look"]), say=words(170)), c, temperature=.7, tokens=260)
-        return {"think": speech(r["think"], 200), "look": r["look"], "az": r["direction"], "alt": r["height"], "fov": ZOOM[r["zoom"]], "then": r["then"], "say": said(r["say"])}
+                "\n\nWhat you can point it at: " + (", ".join(tidy(t, 60) for t in c.get("where_up") or up) or "nothing by name in the sky right now") + ". On the ground: " + ", ".join(land[:20]) + ". Or choose own direction with direction and height in degrees.\n"
+                "think: what you notice and what you wonder about, honestly. look: where you point it now. zoom. then: look when you want to see that, or leave when you have seen enough." + (" say: something out loud about what you really saw, or empty." if c.get("turn") else ""))
+        r = _call(ask, voice + "\n" + SKY, text, obj(think=words(200), look=one(list(dict.fromkeys(up + land + ["own direction"]))), direction=number(0, 359), height=number(0, 90), zoom=one(list(ZOOM)), then=one(["look", "leave"] if c.get("turn") else ["look"]), **({"say": words(170)} if c.get("turn") else {})), c, temperature=.7, tokens=260)
+        return {"think": speech(r["think"], 200), "look": r["look"], "az": r["direction"], "alt": r["height"], "fov": ZOOM[r["zoom"]], "then": r["then"], "say": said(r.get("say") or "")}
     if kind == "asked":
         busy = _text(c, "doing", 140)
         order = bool(c.get("must"))

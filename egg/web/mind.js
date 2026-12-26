@@ -46,3 +46,21 @@ export function discreet(s,text){
   for(const w of name.split(/[,/]/).map(t=>t.trim()).filter(t=>t.length>2))out=out.replace(new RegExp('(^|[^\\p{L}])(?:in |from |near )?'+w.replace(/[^\p{L}\p{N} ]/gu,'.')+'(?![\\p{L}])','giu'),'$1here')
   return out.replace(/\bhere(?:[, ]+here)+\b/g,'here')
 }
+// A life from before the story was kept. What was said and made is still in the save, so it
+// becomes the beginning of the story, with its real days and times.
+export function recall(s){
+  const two=v=>String(v).padStart(2,'0'),day=d=>['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()]+', '+d.getDate()+' '+['January','February','March','April','May','June','July','August','September','October','November','December'][d.getMonth()]+' '+d.getFullYear()
+  for(const [n,m] of Object.entries(s.minds)){
+    if(m.story!==undefined||!(s.chat||[]).some(c=>c.from===n))continue
+    m.story=[];let last=''
+    for(const c of s.chat.filter(c=>c.channel==='Room'||c.channel===n).slice(-160)){
+      const d=new Date(c.date),secret=c.channel===n;if(!Number.isFinite(d.getTime()))continue
+      if(day(d)!==last)m.story.push('— '+(last=day(d))+' —')
+      m.story.push(two(d.getHours())+':'+two(d.getMinutes())+' '+(c.from===n?'You said':c.from==='You'?'Your host '+(secret?'told only you, private':'said'):c.from+' said')+': “'+clean(c.text,260)+'”')
+    }
+    m.day=last
+    const made=(list,name)=>[...new Set(list.filter(q=>String(q.by||'').split(' & ').includes(n)&&q[name]).map(q=>q[name]))].slice(-14).join(', ')
+    const parts=[['built outside or on the rug',made([...(s.history||[]),...(s.grid?.makes||[])],'name')],['drew',made(s.gallery||[],'title')],['invented',made(s.things||[],'name')]].filter(([,v])=>v)
+    if(parts.length)m.past=clean('In the time before, you '+parts.map(([k,v])=>k+': '+v).join('. You ')+'.',1800)
+  }
+}

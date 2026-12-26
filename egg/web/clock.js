@@ -60,6 +60,8 @@ export const inSky=(s,name)=>{const w=String(name||'').toLowerCase().trim();retu
 export const LENS=[.1,1,8,25]
 const clear=s=>!['rain','snow'].includes(s.sky.weather)
 // The sky through the eyepiece: only what really stands there now, at this place on Earth.
+// What the lens shows of a planet when it is close enough to be more than a point.
+const discs={Mercury:'a tiny grey disc',Venus:'a bright white disc without details',Mars:'a small rusty disc with darker patches',Jupiter:'a round disc with light and brown cloud bands',Saturn:'a yellowish disc with its rings around it',Uranus:'a very small pale green disc',Neptune:'a very small blue disc'}
 export function telescope(s,az,alt,fov=8){
   az=((az%360)+360)%360;alt=clamp(alt,-10,90);fov=clamp(fov,.05,40)
   const k=s.sky,dark=(k.sun?.alt??-20)<-6,ms=moment(s).getTime(),where='Direction '+compass(az)+' ('+Math.round(az)+'°), '+Math.round(alt)+'° high, field '+fov+'° wide. '
@@ -67,7 +69,7 @@ export function telescope(s,az,alt,fov=8){
   if(!clear(s))return {az,alt,fov,list:[],text:where+'Clouds. The '+k.weather+' hides the sky completely.'}
   const all=inView(ms,s.place?.lat??45,s.place?.lon??0,az,alt,fov),limit=dark?fov<5?9:7.5:(k.sun?.alt??0)>0?-3:2,list=all.filter(o=>o.kind==='moon'||o.kind==='sun'||(o.mag??9)<=limit).slice(0,14)
   const side=o=>{const x=Math.abs(o.dx)<fov*.08?'':o.dx>0?'right':'left',y=Math.abs(o.dy)<fov*.08?'':o.dy>0?'above':'below';return x||y?[y,x].filter(Boolean).join(' '):'in the middle'}
-  const say=o=>o.name+(o.kind==='star'||o.name.toLowerCase().includes(o.kind)?'':', '+o.kind)+(Number.isFinite(o.mag)&&o.kind!=='moon'&&o.kind!=='sun'?', magnitude '+o.mag.toFixed(1):'')+(o.kind==='moon'?', '+Math.round((k.moon?.lit??o.lit??0)*100)+'% lit':'')+', '+side(o)
+  const say=o=>o.name+(o.kind==='star'||o.name.toLowerCase().includes(o.kind)?'':', '+o.kind)+(Number.isFinite(o.mag)&&o.kind!=='moon'&&o.kind!=='sun'?', magnitude '+o.mag.toFixed(1):'')+(fov<=1&&discs[o.name]?', '+discs[o.name]:'')+(o.kind==='moon'?', '+Math.round((k.moon?.lit??o.lit??0)*100)+'% lit':'')+', '+side(o)
   return {az,alt,fov,list,text:where+(list.length?'You really see: '+list.map(say).join('; ')+'.':dark?'Only very faint stars without a name here.':'The sky is too bright, no stars can be seen'+((k.sun?.alt??0)>0?' by day':' in the twilight')+'.')}
 }
 // What is worth a look right now, brightest first, as things to point the telescope at.

@@ -2,7 +2,7 @@
 // that follows the sky, chests, cooking, and a town name that stays private.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,tick,enqueue} from '../web/engine.js'
+import {createWorld,tick,enqueue,upgrade} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {god} from '../web/god.js'
 import {zone} from '../web/nav.js'
@@ -77,4 +77,15 @@ test('the town never leaves the room while it is private',()=>{
   const packet=JSON.stringify({chat:'I live in Testtown.',board:'testtown rocks',by:'NOWHERE'});const out=veil(s,packet);assert.doesNotMatch(out,/testtown|nowhere/i);assert.doesNotThrow(()=>JSON.parse(out))
   assert.doesNotMatch(discreet(s,'We are in Testtown, Nowhere right now'),/testtown|nowhere/i)
   s.settings.hidePlace=false;assert.equal(veil(s,packet),packet)
+})
+
+test('a life from before the story was kept comes along, once',()=>{
+  const s=createWorld();for(const m of Object.values(s.minds))delete m.story
+  s.chat=[{id:1,channel:'Room',from:'You',text:'Hello you two',at:1,date:'2026-05-01T10:00:00.000Z'},{id:2,channel:'Room',from:'Leo',text:'Hello back',at:2,date:'2026-05-01T10:01:00.000Z'},{id:3,channel:'Nia',from:'You',text:'A secret',at:3,date:'2026-05-02T10:01:00.000Z'},{id:4,channel:'Nia',from:'Nia',text:'I keep it',at:4,date:'2026-05-02T10:02:00.000Z'}]
+  s.gallery=[{title:'Boat',by:'Leo',lines:[]}]
+  upgrade(s);const leo=s.minds.Leo,nia=s.minds.Nia
+  assert.match(leo.story[0],/1 May 2026/);assert.match(leo.story[1],/Your host said: “Hello you two”/);assert.match(leo.story[2],/You said: “Hello back”/)
+  assert.ok(!leo.story.join().includes('secret'),'private words stay private');assert.ok(nia.story.join().includes('told only you, private: “A secret”'))
+  assert.match(leo.past,/drew: Boat/)
+  const before=JSON.stringify(leo.story);upgrade(s);assert.equal(JSON.stringify(leo.story),before)
 })

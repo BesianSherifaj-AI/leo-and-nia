@@ -18,6 +18,7 @@ import {live,budget,size,oldPages,turnPage,selfFacts,discreet} from './mind.js'
 import {runProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {skyText,skyTargets,clockText} from './clock.js'
+import {compass} from './sky.js'
 import {chipsOf} from './agenda.js'
 import {zone} from './nav.js'
 import {B} from './grid.js'
@@ -458,9 +459,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
       return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:s.kitchen||[]},r=>{a.next=r;a.see=r.think}]
     },
     sky:(n,a)=>{
-      const up=skyTargets(s),land=surroundings(s,n).places.filter(k=>!['table','bench','big board','piano','garden','game','lamp','telescope','hoop','gallery','rug','computer','machine','kitchen','chest','door','game table'].includes(k))
-      return [{must:!!a.must,sky:skyText(s),up:up.map(t=>t.name),land,image:a.turn&&s.minds[n].vision!==false?eyes?.(n,s.scope)||undefined:undefined},r=>{
+      const up=skyTargets(s),land=surroundings(s,n).places.filter(k=>!['table','bench','big board','piano','garden','game','lamp','telescope','hoop','gallery','rug','computer','machine','kitchen','chest','door','game table','terrace','fabricator'].includes(k))
+      return [{must:!!a.must,sky:skyText(s),up:up.map(t=>t.name),where_up:up.map(t=>t.name+' ('+compass(t.az)+', '+Math.round(t.alt)+'° high)'),land,image:a.turn&&s.minds[n].vision!==false?eyes?.(n,s.scope)||undefined:undefined},r=>{
         a.see=r.think;if(r.then==='leave'){a.then='finished';return}
+        // After each look they see the picture and decide again.
+        r.then='keep going'
         const t=up.find(t=>t.name===r.look);a.aim=t?{az:t.az,alt:t.alt,fov:r.fov,name:t.name}:land.includes(r.look)?{to:r.look,fov:r.fov,name:r.look}:{az:r.az,alt:r.alt,fov:r.fov,name:'direction '+r.az+'°, '+r.alt+'° high'}
       }]
     },
