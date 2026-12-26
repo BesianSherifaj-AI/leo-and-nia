@@ -5,6 +5,7 @@ import {feelText} from './touch.js'
 import {feelIt} from './senses.js'
 
 const sides=['left','right'],digits=['Thumb','Index','Middle','Ring','Pinky']
+import {trackFlight,movementReport} from './movementReport.js'
 export const jointLimits={headYaw:[-75,75],headPitch:[-50,50],eyeYaw:[-28,28],eyePitch:[-25,25],torsoYaw:[-48,48],torsoPitch:[-45,25]}
 for(const side of sides)for(const [part,range] of Object.entries({
   Shoulder:[-60,175],ShoulderOut:[0,155],Elbow:[0,145],Wrist:[-80,80],Hand:[0,90],
@@ -412,7 +413,7 @@ function apply(s,n,p,a,dt,kit){
   const keys=v.draft.keys
   for(let i=v.next;i<keys.length&&keys[i].t<=t+1e-7;i++)if(keys[i].values.jump){
     if(p.air||p.vy||p.seated||p.ground||p.ride)issue(v,'Jump needs grounded feet')
-    else p.vy=3.95
+    else{p.vy=3.95;v.flight={at:s.time,y:p.y,height:0}}
   }
   kit.rest(p)
 }
@@ -452,7 +453,8 @@ export function advanceMove(s,n,p,a,dt,kit,end){
     }
     const v=a.state
     if(v.done){
-      if(settle(p,v,dt,kit)){
+      // Feet are solved after the action tick. Observe the landing first.
+      if(settle(p,v,dt,kit)&&!p.motor?.landing){
         const report=completeMove(s,n,p,a)
         end(report.ok,report.text)
       }
@@ -528,6 +530,7 @@ function measureKey(p,v,key){
 // sample still gets its measured values, even on a long multi-part routine.
 export function observeMove(s,n,p,a){
   const v=a.state,b=p.sense?.body,r=v.report
+  trackFlight(s,p,v)
   if(s.time<v.zero-v.lead-1e-7)return
   if(b?.balance&&b.balance!==v.balance){
     v.balance=b.balance
@@ -549,6 +552,7 @@ export function observeMove(s,n,p,a){
 }
 export function completeMove(s,n,p,a,interrupted){
   const v=a.state,r=v.report
+  trackFlight(s,p,v)
   if(interrupted){
     issue(v,interrupted)
     for(const side in v.hands){
@@ -558,18 +562,10 @@ export function completeMove(s,n,p,a,interrupted){
       r.maxMiss=Math.max(r.maxMiss,miss)
     }
   }
-  const label=t=>t+(r.bpm?' beat':'s')
-  const balance=r.balance.filter(e=>e.state==='lost'||e.state==='correcting')
-  const event=balance.find(e=>e.state==='lost')||balance[0]
-  r.ok=!r.limits.length&&!interrupted
+  movementReport(v,interrupted)
   r.finished=s.time
   r.feel=feelText(s,n)
   r.fatigue={...p.sense?.body?.fatigue}
-  r.text=[r.name+'.',event?label(event.t)+' '+(event.state==='lost'?'lost balance':'corrected balance')+
-    (event.cause?' after '+event.cause:'')+'.':'',
-    ...r.limits.slice(0,4).map(i=>label(i.t)+' '+i.what+'.'),
-    r.limits.length>4?'And '+(r.limits.length-4)+' more limits.':'',
-    r.ok?'Reached '+r.samples.length+' keys.':'',r.feel].filter(Boolean).join(' ')
   feelIt(s,n,r.text.slice(0,240))
   if(s.minds[n]?.vision===false)v.frames=[]
   if(p.fall&&s.minds[n]?.vision!==false){
@@ -642,6 +638,6 @@ export function moveTurn(s,n,see=true){
   const sample=items=>indices?indices.map(i=>items[i]).filter(Boolean):items?.slice(0,8)
   return copy({...info,mine:info.mine.slice(-24),lessons:info.lessons.slice(-12),
     keys:sample(trial?.draft.keys),actual:sample(r?.samples),total:trial?.draft.keys.length||0,
-    limits:r?.limits,completedAsRequested:r?.ok,libraryStatus:moveReceipt(s,n),
+    result:r?.text,limits:r?.limits.slice(0,2),completedAsRequested:r?.ok,libraryStatus:moveReceipt(s,n),
     balance:r?.balance.filter(x=>x.state!=='stable').slice(-4),image:see?reviewImage(s,n):undefined})
 }

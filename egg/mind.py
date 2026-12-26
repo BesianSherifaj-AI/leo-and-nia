@@ -14,11 +14,11 @@ ABILITIES = "Move, handle things, talk, teach, write, draw and paint, build with
 CONSTRAINTS = """Current options and measured constraints decide what is available here. Leave out fields you do not need. Only report results you observed."""
 INDEX = " ".join((ROOM, ABILITIES, CONSTRAINTS))
 
-CONTROLS = """Speech may be empty. Brackets alone are silent. Optional focus: listed id or page, "" clears attention without turning your eyes. Optional mind instead of action: pass, decline, later SECONDS (0–1800), attend, help ID, think PLAN. Pauses preserve Orders. Alongside any action: mind "remember 1 TEXT" (slots 1–4, 120 characters, omit text to erase). Omitted focus and memory stay unchanged."""
+CONTROLS = """Speech may be empty. Brackets alone are silent. Optional focus: listed id or page, "" clears attention without turning your eyes. Use wait instead of an action: pass, decline, later SECONDS (0–1800), attend, help ID, think PLAN. Pauses preserve Orders. Optional private note beside any action (120 characters). Plain text uses a free slot. "1 TEXT" replaces slot 1 of 4. A slot number alone erases it."""
 
 # Spoken examples in the long reference can become a repeated line of
 # dialogue. Keep the controls visible and the complete reference on demand.
-CUES = """Choose expression or none. Optional square brackets before a word or alone move your face, eyes, head or hands. Combine with commas, strength 0–1, duration in seconds. [relax] releases. You can look at a person or thing, move a brow, blink, nod, lean, point, change breath or use a saved face. Voice: quieter, louder, slower, faster, higher, lower, pause. For the full list use mind "help expression"."""
+CUES = """Choose expression or none. Optional square brackets before a word or alone move your face, eyes, head or hands. Combine with commas, strength 0–1, duration in seconds. [relax] releases. You can look at a person or thing, move a brow, blink, nod, lean, point, change breath or use a saved face. Voice: quieter, louder, slower, faster, higher, lower, pause. For the full list use wait "help expression"."""
 
 
 def who(c):
@@ -99,6 +99,9 @@ def compose(c, system, user, room):
     """Keep the same rules at every context size. Bound history before adding the active task."""
     text = user if isinstance(user, str) else next(p["text"] for p in user if p["type"] == "text")
     pictures = [] if isinstance(user, str) else [p for p in user if p["type"] != "text"]
+    # Keep stable choices ahead of the diary and changing observations.
+    lead, marker, current = text.partition("\n\nRIGHT NOW\n")
+    lead, text = (lead+"\n\n", current) if marker else ("", text)
     observed = motion(c, bool(pictures), room)
     if observed:
         text = observed + "\n\n" + text
@@ -112,7 +115,7 @@ def compose(c, system, user, room):
     # Small rooms can still spend 900 tokens on the answer. Reserve those
     # tokens and the message wrappers before fitting optional history.
     reserve = 3 * 900 + 160 if room < 7000 else 1500
-    available = max(0, (room or 4096) * 3 - len(head) - len(text) - reserve)
-    before = story(c, min(limit, available), text) if available else ""
+    available = max(0, (room or 4096) * 3 - len(head) - len(lead) - len(text) - reserve)
+    before = lead + ((story(c, min(limit, available), text) if available else "") or ("RIGHT NOW\n" if marker else ""))
     body = [{"type": "text", "text": before or "RIGHT NOW\n"}, *pictures, {"type": "text", "text": text}] if pictures else before + text
     return [{"role": "system", "content": head}, {"role": "user", "content": body}]

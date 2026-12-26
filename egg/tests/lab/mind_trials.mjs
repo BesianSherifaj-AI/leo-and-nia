@@ -3,6 +3,7 @@ import {createInterface} from 'node:readline'
 import {setImmediate as flush} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
+import {briefs,evidence} from './mind_creative.mjs'
 
 const input=createInterface({input:process.stdin,crlfDelay:Infinity})[Symbol.asyncIterator]()
 async function read(){const r=await input.next();if(r.done)throw Error('Driver closed');return JSON.parse(r.value)}
@@ -11,6 +12,7 @@ const opt=await read(),web=file=>import(pathToFileURL(resolve(opt.egg,'web/'+fil
 const {createWorld,tick,sense}=await web('engine'),{createLife}=await web('life'),{begin}=await web('agenda')
 const {sheet,lines}=await web('sheet'),{runDevices}=await web('circuits'),{refreshSky}=await web('clock')
 const {step:express}=await web('express'),{follow}=await web('cues')
+const {runComputer,stepProgram}=await web('deskprogram')
 const wishes={
   computer:['computer','Run a tiny program that prints 7.'],
   blocks:['site','Build a small outdoor structure using two different materials.'],
@@ -20,8 +22,8 @@ const wishes={
 }
 const topics=[
   ['Rain came just as the terrace dried.', 'rain','terrace'],
-  ['We hung Blue Peak on the gallery wall.', 'clear','Blue Peak'],
-  ['We saw the room lights turn ocean blue.', 'clear','ocean']
+  ['Sot varëm tablonë tonë të parë në mur.', 'clear','Piktura jonë'],
+  ['We saw the room lights turn ocean blue.', 'clear','Should the lights stay blue?']
 ]
 function machine(s){
   const q=sheet(lines('new assembly Kite; frame frame .2 .025 .28; add bat battery on frame top 0 .08; add lamp lamp on frame top 0 0; add lever lever on frame top 0 -.08; power bat lamp lever; wire lever.out lamp.in'))
@@ -34,26 +36,29 @@ function machine(s){
 }
 async function trial(id){
   const [kind,index]=id.split('-'),i=Number(index),n=kind==='jump'?'Nia':'Leo'
-  const s=createWorld(),m=s.minds[n],requests=[],calls=[],words=[],seen=new Set()
+  const s=createWorld(),m=s.minds[n],requests=[],calls=[],words=[],seen=new Set(),programs=[]
+  const brief=briefs[kind]?.[i]
   Object.assign(s,{time:3600,session:'fiction',rng:17,place:{lat:45,lon:0,name:''}})
   Object.assign(s.sky,{sync:false,hour:14,rate:0,weather:'clear'})
   Object.assign(s.settings??={},{manner:'order',auto:false,voice:false,heat:1,speed:1,language:'English',wishes:'free'})
   for(const v of Object.values(s.minds))v.initiative=false
   for(const p of Object.values(s.people))p.away=false
   s.people.You.away=true
-  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:false,label:opt.model}),ready:()=>true,demo:()=>false,
+  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:kind==='drawing'&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
     brain:(kind,c,first)=>new Promise((resolve,reject)=>requests.push({kind,c:structuredClone(c),first,resolve,reject})),
-    picture:()=>null,eyes:()=>null,engaged:()=>false,changed(){}})
+    picture:lines=>lines,eyes:()=>null,engaged:()=>false,changed(){}})
   if(kind==='talk'){
     const [fact,weather,topic]=topics[i]
     s.sky.weather=weather
     if(i===1)s.gallery.push({id:1,title:topic,by:'Leo & Nia',slot:0,lines:[[0,0,1,1]]})
-    if(i===2)s.sky.lights=topic
+    if(i===1)s.settings.language='Albanian'
+    if(i===2){
+      s.sky.lights='ocean'
+      for(const who of ['Leo','Nia'])s.minds[who].book.push({text:who==='Leo'?'I like blue light for reading.':'Blue light makes it hard for me to read.',at:3550})
+    }
     life.happen(fact)
-    // An already agreed conversation. Extend the old 16-turn measurement
-    // window equally in both profiles. Anyone can still leave immediately.
-    begin(s,'Leo',{kind:'talk',mine:true,idea:topic,data:{with:'Nia',authorizedPeer:true,windowStart:4}})
-    s.minds.Nia.doing.windowStart=4
+    // Both residents have agreed to meet. Anyone can still leave immediately.
+    begin(s,'Leo',{kind:'talk',mine:true,idea:topic,data:{with:'Nia',authorizedPeer:true}})
   }else if(kind==='reply'){
     const questions=['Which part of this place would you change, and why?','What might we learn from a shadow?',
       'When did you last change your mind?','What would make a good experiment for us?']
@@ -69,41 +74,74 @@ async function trial(id){
       life.tell(n,'Flipping it.');s.time+=60
       life.order(n,{text:'Light the lamp on my machine.',soft:true,from:null})
     }else life.hear(n,'Room','Switch on the lamps of your machine.',n)
+  }else if(brief){
+    if(kind==='computer'&&i===2){
+      const src='values = [4,8,12]\nprint(sum(values) / len(value))'
+      const bad=runComputer(s,n,src)
+      m.book.push({text:'My program was '+src+' and stopped with '+bad.error,at:3590})
+    }
+    life.hear(n,'Room',brief,n)
   }else{
     const [activity,idea]=wishes[kind]
     life.request({kind:activity,who:n,user:'Visitor',idea})
     m.initiative=s.settings.auto=true
   }
   refreshSky(s);sense(s)
-  const beginTime=s.time,limit=kind==='talk'?20:kind==='jump'||kind==='lever'?4:12
+  const beginTime=s.time,limit=kind==='talk'?32:kind==='jump'||kind==='lever'?4:16
+  let firstAct,score,peakLight=0,speed=0,lastCommand='',repeats=0
+  const feedback=[],keys=[]
   let stop='world limit',selected=false
   function step(){
     express(s,.1);follow(s,.1);tick(s,.1);life.step(.1)
+    if(s.monitor?.running)stepProgram(s,.1)
+    if(s.monitor?.key&&keys.at(-1)?.until!==s.monitor.key.until)keys.push({...s.monitor.key})
+    if(kind==='workshop')for(const t of s.things){
+      speed=Math.max(speed,Math.abs(t.speedMps||0),Math.hypot(s.items[t.id]?.vx||0,s.items[t.id]?.vz||0))
+      for(const v of Object.values(s.work?.devices?.[t.id]?.signals||{}))peakLight=Math.max(peakLight,v.lit||0)
+    }
+    if(s.tune?.notes?.length&&(!score||s.tune.notes.length>score.notes.length))score=structuredClone(s.tune)
+    if(firstAct==null&&(s.people[n].action||s.monitor?.serial>(kind==='computer'&&i===2?1:0)||s.tune?.notes?.length||kind==='talk'&&s.caption))firstAct=s.time-beginTime
     if(s.caption&&!seen.has(s.caption.id)){
       seen.add(s.caption.id)
       words.push({who:s.caption.who,text:s.caption.text,at:+(s.caption.at-beginTime).toFixed(2),
         until:+(s.caption.until-beginTime).toFixed(2)})
     }
   }
-  while(s.time-beginTime<360){
+  while(s.time-beginTime<600){
     if(requests.length){
       const q=requests.shift()
-      if(q.kind==='memo'||calls.length>=limit){stop='turn limit';break}
+      const result=q.c.done?.at(-1)
+      if(result&&feedback.at(-1)!==result)feedback.push(result)
+      if(repeats>=3){stop='same command and result three times';break}
+      if(q.kind==='memo'||calls.length>=limit||kind==='talk'&&calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=20){stop='turn limit';break}
       if(q.kind==='choose'){
         if(selected){stop='one free choice';break}
         selected=true;s.settings.auto=false
       }
-      send({id,kind:q.kind,c:q.c})
+      const marks=q.kind==='stroke'&&Array.isArray(q.c.image)?q.c.image:undefined
+      if(marks)delete q.c.image
+      send({id,kind:q.kind,c:q.c,lines:marks})
       const r=await read()
       if(r.stop)return null
-      let preview=r.preview
+      const previews=r.previews||[],first=previews[0]?.ms
       for(let j=0;j<Math.round(r.ms/100);j++){
-        if(preview&&j*100>=preview.ms){q.first?.(preview.text);preview=null}
+        while(previews.length&&j*100>=previews[0].ms)q.first?.(previews.shift().text)
         step()
       }
-      if(preview)q.first?.(preview.text)
-      calls.push({kind:q.kind,name:q.c.name,ms:r.ms,first:r.preview?.ms,reply:r.reply,error:r.error})
-      if(r.error){q.reject(Error(r.error));stop='invalid answer';await flush();break}
+      for(const preview of previews)q.first?.(preview.text)
+      calls.push({kind:q.kind,name:q.c.name,ms:r.ms,first,reply:structuredClone(r.reply),error:r.error})
+      if(r.reply?.program)programs.push(r.reply.program)
+      if(r.error){
+        q.reject(Error(r.error));await flush()
+        if(kind==='talk'&&m.doing&&calls.slice(-3).filter(c=>c.error).length<3)continue
+        stop='invalid answer';break
+      }
+      if(['code','site','phrase'].includes(q.kind)){
+        const {say,think,see,edits,...work}=r.reply
+        const command=JSON.stringify([work,result])
+        repeats=command===lastCommand?repeats+1:1
+        lastCommand=command
+      }
       q.resolve(r.reply);await flush()
     }
     step()
@@ -114,6 +152,7 @@ async function trial(id){
     }
     if(m.doing?.kind==='rest'&&!m.doing.seconds&&s.time-beginTime>10){stop='open rest';break}
   }
+  if(kind==='talk')for(let j=0;j<400&&(s.caption||s.lines2?.length);j++)step()
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
   const proof={jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
@@ -121,8 +160,9 @@ async function trial(id){
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),
     printer:s.grid.makes.some(a=>a.by===n&&a.printed&&a.done)&&cells.length>0&&!s.prints?.length,
-    music:has('perform'),talk:calls.filter(q=>q.kind==='line').length===20,reply:calls.some(q=>q.kind==='reply')}
-  return {id,kind,stop,proof:proof[kind],lit,blocks:cells.length,ops,words,calls,errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
+    music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=20,reply:calls.some(q=>q.kind==='reply')}
+  return {id,kind,stop,proof:brief?null:proof[kind],brief,firstAct,total:s.time-beginTime,lit,blocks:cells.length,ops,words,calls,feedback,keys,peakLight,speed,
+    tasks:m.tasks.map(t=>[t.status,t.result]),artifact:evidence(kind,i,s,n,ops,programs,score),errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
 }
 for(const id of opt.cases){
   const result=await trial(id)

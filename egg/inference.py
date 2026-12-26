@@ -639,5 +639,9 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
         _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [receipt]
     choice = response["choices"][0]
     if choice.get("finish_reason") == "length":
+        if schema.get("properties", {}).keys() & (streaming.LISTS | {"abc"}):
+            part = streaming.partial(choice["message"].get("content") or "")
+            if part:
+                return part
         raise RuntimeError("Model output exceeded this turn’s budget.")
     return _json(choice["message"])

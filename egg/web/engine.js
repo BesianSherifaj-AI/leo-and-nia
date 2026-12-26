@@ -4,6 +4,7 @@ import {stepFeet} from './stride.js'
 import {solveHands,restPalm} from './hands.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
 import * as moves from './moves.js'
+import {jumpStart,jumpResult} from './movementReport.js'
 import {jointLimits} from './moves.js'
 export {jointLimits,createStage,hold,release,reviewMove,readMove,moveInfo,setPosture} from './moves.js'
 export {applyImpulse} from './touch.js'
@@ -952,8 +953,11 @@ function act(s,n,p,dt){
       const t=clamp(a.t/.155,0,1)
       p.crouch=a.bend+Math.min(.105,.8-a.bend)*Math.sin(pi*t)**2
       rest(p)
-      if(t===1){p.crouch=a.bend;p.vy=3.95;a.started=true}
-    }else if(!p.vy)end(true,'Landed')
+      if(t===1){p.crouch=a.bend;jumpStart(s,p,a);p.vy=3.95;a.started=true}
+    }else{
+      const landed=jumpResult(s,p,a)
+      if(!p.vy&&!p.motor?.landing)end(true,landed||'Landed')
+    }
     return
   }
   if(op==='crouch'){p.crouch=a.bend+(clamp(amount,0,.8)-a.bend)*f;rest(p);if(f===1)end(true,'Height changed');return}

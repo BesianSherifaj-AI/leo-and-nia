@@ -19,6 +19,7 @@ import {expand} from './build.js'
 import {compose,styleNames} from './music.js'
 import {limits,strokeOps,strokeText,drawTurn,seeDrawing,place,views} from './own.js'
 import {musicContext,musicTurn,stepBand,leaveBand} from './band.js'
+import {workStream} from './workStream.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
@@ -33,6 +34,7 @@ import {resolve} from './cues.js'
 import {zone} from './nav.js'
 import {B} from './grid.js'
 import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
+import {blockForms} from './blockcatalog.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const has=(text,list)=>list.find(k=>text.toLowerCase().includes(k))
@@ -117,7 +119,22 @@ const moments={
 }
 
 // The names of activities as a mind reads them.
-export const named={draw:'draw',build:'build a small model',site:'outside build',computer:'computer',invent:'invent',music:'piano',dance:'dance',hoops:'hoops',game:'tic-tac-toe',football:'football',garden:'garden',cook:'cook',stargaze:'telescope',talk:'talk',watch:'watch somebody',gallery:'gallery',write:'write in the notebook',snack:'eat fruit',nap:'nap',lights:'change the light',outside:'walk outside',task:'own steps',rest:'nothing'}
+// Match the foreground document chosen by desktop.js, including older saves.
+export function activeApp(s){
+  const d=s.desk,q=s.screen
+  if(d&&(!q||d.screen===q.id||d.at>=q.at))return d.app
+  if(!q||q.off)return 'sky'
+  return q.work||s.work?.screen?'workshop':'code'
+}
+
+export const named={
+  draw:'drawing or painting',build:'small model with blocks',site:'outside build (houses, custom blocks and printer)',
+  computer:'computer (programs, games and machine workshop)',invent:'invent a gadget',music:'music',
+  dance:'dance or practise body movements',hoops:'basketball',game:'tic-tac-toe',football:'football',
+  garden:'tend the garden',cook:'cook',stargaze:'telescope',talk:'talk',watch:'watch somebody',
+  gallery:'visit the gallery',write:'write in the notebook',snack:'eat fruit',nap:'nap',
+  lights:'change the lights',outside:'walk outside',task:'own steps',rest:'nothing'
+}
 // Questions that need the whole scene. The others are about the work in the hands.
 const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky'])
 const roomView=new Set(['choose','look','hear','act','site'])
@@ -287,6 +304,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
     let c,started,opening='',part,complete=false
+    const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const job=async()=>{
       const stamp=epoch[n],bench=kind==='code'?await workContext(s,n,!!model()?.sees&&m.vision!==false):{}
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
@@ -297,7 +315,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
-      if(work&&thread?.considered)c.considered=true
+      if(thread?.considered)c.considered=true
+      if(thread?.unfinished)c.unfinished=thread.unfinished
       if(['hear','act','choose'].includes(kind)){
         c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named;c.explicitPause=true
       }
@@ -340,6 +359,12 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(motion.lines.length||motion.legend||change)c.motion=motion
       if(c.book?.length)c.book=recallNotes(c,model()?.room||4096)
       const first=packet=>{
+        if(packet?.piece){
+          if(!stream||complete||stamp!==epoch[n]||!valid()||!ready()||demo()||c.private)return
+          const now=events.since(n,started)
+          if(!now.important&&!now.stale({}))stream.take(packet)
+          return
+        }
         const words=typeof packet==='string'?packet:packet?.text
         if(complete||opening||stamp!==epoch[n]||!valid()||!ready()||demo()||c.private||c.muted||c.must||
           !['reply','line','answer','hear'].includes(kind)||typeof words!=='string'||!words)return
@@ -353,6 +378,17 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       try{return await brain(kind,c,first)}finally{complete=true}
     }
     const end=(reason,error)=>{
+      if(error&&kind==='line'&&work&&roomFor(s,n)){
+        work.pending=false
+        ;(work.log??=[]).push('Turn interrupted. '+reason)
+        passFloor(roomFor(s,n),n,{say:opening},s.time)
+        return
+      }
+      if(error&&stream?.started){
+        work.pending=false
+        work.log.push('Stream stopped. Check what already reached the room. '+reason)
+        return
+      }
       if(work)abandon(n,work,reason,error)
       else t.end?.(reason,error)
       if(kind==='choose')rest[n]=s.time+45
@@ -372,7 +408,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const reason=now.stale(r)||(now.important?now.critical||'An important event occurred during this decision.':'')
         if(reason){
           // An audible sentence cannot be undone or replayed on a retry.
-          if(opening)return end(reason,true)
+          if(opening||stream?.started)return end(reason,true)
           const recheck=(thread?.recheck||0)+1
           if(recheck>2)throw Error(reason+' Nothing was carried out.')
           const retry={kind,at:s.time,due:s.time,recheck,feedback:reason,plan:c.plan,help:c.help,considered:c.considered}
@@ -394,30 +430,41 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           if(['take','give','throw','put on','put in chest','take from chest','drop','eat','start','use'].includes(step.do))usedHands=true
         }
       }
+      if(!mode)stream?.finish(r)
       const issues=applyAttention(s,n,r.edits||[],c.attention)
+      if(r.cut){
+        const receipt='Received '+r.cut.count+' complete '+r.cut.field+'. The rest was cut.'+
+          (r.problem?' Nothing submitted. '+r.problem:' Check the results before continuing.')
+        live(s,n,receipt)
+        if(work)(work.log??=[]).push(receipt)
+        if(work?.make)s.grid.makes.find(q=>q.id===work.make)?.log.push(receipt)
+        if(work?.kind==='build'&&s.plot?.log)s.plot.log.push(receipt)
+        c.feedback=receipt
+      }
       if(issues.length)m.error=issues.join(' ')
       if(!c.private&&typeof r.nextStep==='string')m.nextStep=r.nextStep.slice(0,160)
       if(mode&&mode!=='pass'&&mode!=='decline'){
         const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
-          help:mode==='help'?plain_(r.text):undefined,feedback:m.error||c.feedback}
+          help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||c.feedback,unfinished:r.unfinished}
         if(work){
           revisit.considered=true
           const room=kind==='line'&&roomFor(s,n)
-          if(room&&room.members.length>2&&mode==='later'){
+          if(room&&(r.say||room.members.length>2&&mode==='later')){
             revisit.yielded=true
             passFloor(room,n,r,s.time)
-            r.talk={id:room.id}
+            r.talk={id:room.id,to:room.to,keep:r.keep}
           }
           work.pending=false;work.revisit=revisit;work.plan=revisit.plan
           if(s.plot?.asking===n)delete s.plot.asking
         }else{
           if(m.pending.length>=4)throw Error('Four questions are already pending.')
           const {image,motion,...original}=t.original||data
-          m.pending.push({...revisit,id:thread?.id||++s.serial,source,from:original.from||t.viewer||(source==='host'?'You':n),
+          m.pending.push({...revisit,considered:true,id:thread?.id||++s.serial,source,from:original.from||t.viewer||(source==='host'?'You':n),
             channel,must:!!t.must,viewer:t.viewer,data:original})
         }
-      }else if(mode)end(mode)
+      }else if(kind==='line'&&mode==='pass')t.use?.(r,c)
+      else if(mode)end(mode)
       else if(t.use)t.use(r,c)
       let words=kind==='hear'&&!mode?r.reply:r.say
       if(opening){
@@ -678,7 +725,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!!(a.good||a.recorded)},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       a.jobs=r.steps
-      if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
+      if(r.closeFromRecord&&(a.good||a.recorded)&&a.log.length){
+        a.fin=true
+        a.told='Two invalid closing answers. Closed on the measured record: '+a.log.slice(-3).join(' ')
+      }else if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
       else if(r.then==='finished'){
         a.fin=true
         if(r.unmeasured)a.told='closed without a measured result'
@@ -688,7 +738,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     }],
     site:(n,a)=>{
       const q=s.grid.makes.find(m=>m.id===a.make),mates=others(s,n).filter(k=>s.minds[k].doing?.make===a.make&&s.minds[k].doing.kind==='site')
-      return [{...siteKit(s,n,q,model()?.sees&&s.minds[n].vision!==false&&eyesOpen(s,n)),kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),shapes:shapesText(s,q),w:q.w,d:q.d,power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
+      return [{...siteKit(s,n,q,model()?.sees&&s.minds[n].vision!==false&&eyesOpen(s,n)),blockForms,
+        kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),shapes:shapesText(s,q),w:q.w,d:q.d,power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
         with:mates.length?'You build this together with '+mates.join(', ')+'. '+mates.map(k=>k+' works on: '+(s.minds[k].doing.see||'nothing yet')).join('. '):''},r=>{
         const jobs=[],taken=new Set(Object.keys(s.grid.cells)),busy=new Set(Object.entries(s.grid.cells).filter(([,c])=>c[0]!=='wire'&&siteKinds.parts.has(c[0])).map(([k])=>k));a.mark=a.lines||0
         prepareTurn(s,n,q,r,jobs)
@@ -714,7 +765,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         s.heavy++
       }]
     },
-    code:(n,a)=>[{program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{if(r.do==='take picture')r.photoResult=takePhoto(s,n,r.name,eyes);a.next=r}],
+    code:(n,a)=>[{app:activeApp(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{if(r.do==='take picture')r.photoResult=takePhoto(s,n,r.name,eyes);a.next=r}],
     cook:(n,a)=>{
       const pantry=Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k])=>k),fruit=['apple','orange'].filter(k=>!s.items[k].hidden&&!pantry.includes(k))
       return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:s.kitchen||[]},r=>{a.next=r;a.see=r.think}]
@@ -757,7 +808,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }else{a.cells=[...(a.cells||[]),...added];a.log.push(...said);if(r.title&&!a.secret)a.name=r.title}
       }]
     },
-    phrase:(n,a)=>[musicContext(s,n),r=>musicTurn(s,n,a,r)],
+    phrase:(n,a)=>[musicContext(s,n),r=>{if(!r.streamingScore)musicTurn(s,n,a,r)}],
     moves:(n,a)=>{
       const {image,...movement}=moveTurn(s,n,!!model()?.sees&&eyesOpen(s,n))
       movement.peers=Object.keys(s.minds).filter(k=>k!==n&&!s.people[k]?.away)
@@ -967,7 +1018,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       // Something came in between, a handshake for example. The interrupted step is done again.
       if(m.aside&&!p.action&&!p.queue.length){m.aside=false;if(m.doing?.sent!==undefined)m.doing.sent=m.results||0}
-      if(m.doing?.pending||m.doing?.revisit?.due>s.time||demo()&&m.doing?.mine)continue
+      const receiving=m.doing?.kind==='draw'&&m.doing.ops?.length||m.doing?.kind==='music'&&m.doing.musicJob
+      if(m.doing?.pending&&!receiving||m.doing?.revisit?.due>s.time||demo()&&m.doing?.mine)continue
       if(engaged(n)||p.action||p.queue.length||p.air||p.lower||s.time<(hold[n]||0))continue
       if(p.offer)continue
       if(!m.doing){

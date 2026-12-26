@@ -15,23 +15,28 @@ import subprocess
 import sys
 import time
 import zipfile
+from mind_render import render
 
 ROOT = Path(__file__).resolve().parents[3]
 LAB = Path(__file__).resolve().parent
 WORK = ROOT / "work"
-BASE = "ac5793517812526ed90f7fe4196939109b161b5c"
+BASE = "54be2f93952e481596a5d766e02d24fface32f2b"
+MODEL = "qwen4-35b-a3b-uncensored"
 PY = [sys.executable, "-B", "-X", "utf8"]
-TOOLS = ["computer", "blocks", "printer", "drawing", "music"]
+TOOLS = ["computer", "blocks", "building", "workshop", "drawing", "music"]
 
 
 def prepare():
     # Only source and the two JS dependencies. No room data, models or settings.
-    archive = WORK / "before.zip"
+    folder = WORK / BASE[:8]
+    if (folder/"egg/web/life.js").exists():
+        return folder/"egg"
+    archive = WORK / (BASE[:8]+".zip")
     subprocess.run(["git", "archive", "-o", str(archive), BASE, "--", "egg/*.py", "egg/web/*.js",
                     ":!egg/tests", ":!egg/web/vendor/rapier*"], cwd=ROOT, check=True)
     with zipfile.ZipFile(archive) as z:
-        z.extractall(WORK / "before")
-    return WORK / "before/egg"
+        z.extractall(folder)
+    return folder / "egg"
 
 
 def cases(offline):
@@ -51,21 +56,21 @@ def main(args):
     import inference
     import studio
 
-    deadline = time.monotonic() + 760
+    deadline = time.monotonic() + 680
     room, model = 16384, "offline"
     if args.live:
         def loaded():
             return [m for m in studio.request("/api/v0/models").get("data", [])
-                    if m.get("state") == "loaded" and m.get("type") in ("llm", "vlm")]
+                    if m.get("id") == MODEL and m.get("state") == "loaded" and m.get("type") in ("llm", "vlm")]
         running = loaded()
         if not running:
             print("No loaded local language model. No questions sent.")
             return 2
         model = running[0]["id"]
-        room = int(running[0].get("loaded_context_length") or 0)
+        room = min(48000, int(running[0].get("loaded_context_length") or 0))
         if not model or room < 1:
             raise RuntimeError("Cannot confirm loaded instance or context")
-        server = inference._Studio(model, model, model, 1, room, False, False, seen=time.monotonic())
+        server = inference._Studio(model, model, model, 1, room, running[0]["type"] == "vlm", False, seen=time.monotonic())
         server.alive = lambda: any(m.get("id") == model for m in loaded())
         inference._server = server
         request = server.request
@@ -118,17 +123,31 @@ def main(args):
     if not pending:
         print("No trials left.")
         return 0
+    # Reconstruct only unfinished fictional cases. The original packets, order
+    # and elapsed times are part of the record and cost no new model calls.
+    resume = {}
+    if args.live and raw.exists():
+        for line in raw.read_text("utf8").splitlines():
+            saved = json.loads(line)
+            if saved["id"] in pending and saved.get("replayVersion")==1:
+                resume.setdefault(saved["id"], []).append(saved)
     seen = 0
     with subprocess.Popen(["node", "--max-old-space-size=480", str(LAB / "mind_trials.mjs")],
                           cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf8", text=True) as node:
         def send(obj):
             node.stdin.write(json.dumps(obj, allow_nan=False)+"\n")
             node.stdin.flush()
-        send(dict(egg=str(egg), model=model, room=room, cases=pending))
+        send(dict(egg=str(egg), model=model, room=room, cases=pending, sees=args.live and server.sees))
+        last_page = None
         for line in node.stdout:
             row = json.loads(line)
             if "result" in row:
                 result = dict(row["result"], model=model, room=room, live=args.live)
+                if args.live and result["kind"] == "drawing" and result["artifact"].get("lines"):
+                    render(result["artifact"]["lines"], folder/(result["id"]+".jpg"), True)
+                screen = result["artifact"].get("monitor") or {}
+                if args.live and screen.get("ops"):
+                    render({k:screen[k] for k in ("ops","w","h","bg")},folder/(result["id"]+".jpg"),True)
                 with results.open("a", encoding="utf8") as out:
                     print(json.dumps(result), file=out)
                 seen += 1
@@ -136,15 +155,34 @@ def main(args):
             if time.monotonic() > deadline-35:
                 send(dict(stop=True))
                 break
+            if history := resume.get(row["id"]):
+                prior = history.pop(0)
+                if (prior["model"],prior["kind"],prior["name"]) != (model,row["kind"],row["c"]["name"]):
+                    send(dict(stop=True))
+                    raise RuntimeError("Trial replay diverged. Preserve this trace and choose a new run name.")
+                send({k:prior[k] for k in ("reply","previews","ms","error") if k in prior})
+                continue
             traces = []
             start = time.monotonic()
             response = {}
+            if args.live and server.sees and row.get("lines"):
+                if last_page != row["lines"]:
+                    path = folder/(row["id"]+"-view-"+str(time.time_ns())+".jpg")
+                    image = render(row["lines"], path)
+                    last_page = row["lines"]
+                row["c"]["image"] = image
+                response["view"] = path.name
             def first(text):
-                response["preview"] = dict(text=text, ms=round(1000*(time.monotonic()-start)))
+                response.setdefault("previews", []).append(dict(text=text, ms=round(1000*(time.monotonic()-start))))
             try:
                 options = dict(first=first) if "first" in inspect.signature(life.think).parameters else {}
                 response["reply"] = life.think(row["kind"], row["c"], **options)
-            except (TimeoutError, OSError, RuntimeError):
+            except RuntimeError as error:
+                if "turn’s budget" not in str(error):
+                    send(dict(stop=True))
+                    raise
+                response["error"]=str(error)
+            except (TimeoutError, OSError):
                 send(dict(stop=True))
                 raise
             except (KeyError, ValueError, TypeError) as error:
@@ -154,7 +192,7 @@ def main(args):
             response["ms"] = round(1000*(time.monotonic()-start))
             with raw.open("a", encoding="utf8") as out:
                 print(json.dumps(dict(id=row["id"], kind=row["kind"], name=row["c"]["name"], live=args.live,
-                                      model=model, traces=traces, **response), allow_nan=False), file=out)
+                                      model=model, replayVersion=1, traces=traces, **response), allow_nan=False), file=out)
             send(response)
         if node.wait(timeout=15):
             raise RuntimeError("World driver failed")
@@ -166,7 +204,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", action="store_true")
     parser.add_argument("--live", action="store_true")
-    parser.add_argument("--run", default="mind-live", type=lambda s: s if re.fullmatch("[A-Za-z0-9_-]{1,40}",s) and s!="mind-offline" else parser.error("Choose a simple live run name."))
+    parser.add_argument("--run", default="live", type=lambda s: s if re.fullmatch("[A-Za-z0-9_-]{1,40}",s) and s!="mind-offline" else parser.error("Choose a simple live run name."))
     parser.add_argument("--only", default="", help="Case ids or kinds, separated by commas, like music,drawing-0")
     args = parser.parse_args()
     if args.live and not os.environ.get("EGG_MIND_BATCH"):

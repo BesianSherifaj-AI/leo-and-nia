@@ -5,6 +5,86 @@ import re
 import time
 
 
+LISTS = {"steps", "poses", "strokes", "moves", "blocks", "notes", "parts", "ops",
+         "place", "remove", "shapes", "unshape", "keys", "changes"}
+
+
+class Partial(dict):
+    """Complete JSON values only. Missing fields never become instructions."""
+    def __init__(self, data, field, count):
+        super().__init__(data)
+        self.cut = {"field": field, "count": count}
+
+
+def partial(draft, *, nested=False):
+    """Walk an unfinished object, retaining only individually closed entries."""
+    decoder = json.JSONDecoder()
+    left, row, last = draft.lstrip(), {}, None
+    if not left.startswith("{"):
+        return
+    left = left[1:].lstrip()
+    while left.startswith('"'):
+        try:
+            key, end = decoder.raw_decode(left)
+            left = left[end:].lstrip()
+            if key in row or not left.startswith(":"):
+                return
+            left = left[1:].lstrip()
+        except ValueError:
+            break
+        if key in LISTS and left.startswith("["):
+            items = row[key] = []
+            left = left[1:].lstrip()
+            while not left.startswith("]"):
+                try:
+                    value, end = decoder.raw_decode(left)
+                except ValueError:
+                    if not nested and key in ("steps", "moves"):
+                        child = partial(left, nested=True)
+                        if child and child.cut["field"] in ("poses", "keys", "changes"):
+                            items.append(dict(child))
+                            return Partial(row, child.cut["field"], child.cut["count"])
+                    break
+                if isinstance(value, (str, dict, list)):
+                    items.append(value)
+                else:
+                    return
+                left = left[end:].lstrip()
+                if not left.startswith(","):
+                    break
+                left = left[1:].lstrip()
+            if items:
+                last = (key,len(items))
+            if not left.startswith("]"):
+                if not items:
+                    row.pop(key)
+                break
+            left = left[1:]
+        else:
+            try:
+                row[key], end = decoder.raw_decode(left)
+                left = left[end:]
+            except ValueError:
+                if key == "abc" and left.startswith('"'):
+                    # Only a closed bar can be considered for playback.
+                    end = left.rfind("|")
+                    if end>0:
+                        try:
+                            row[key] = json.loads(left[:end+1]+'"')
+                            last = ("bars",len(re.findall(r"\|+",row[key])))
+                        except ValueError:
+                            pass
+                break
+            if key == "abc" and isinstance(row[key],str) and "|" in row[key]:
+                last = ("bars",len(re.findall(r"\|+",row[key])))
+        left = left.lstrip()
+        if not left.startswith(","):
+            break
+        left = left[1:].lstrip()
+    if last:
+        return Partial(row,*last)
+
+
 _END = re.compile(r"""(?<!\b[^\W\d_])(?<!\bMr)(?<!\bMs)(?<!\bDr)(?<!\bMrs)[.!?]+["'”’»]*(?=\s|$|\[)""")
 _CUES = re.compile(r"(?:\s*\[[^\[\]]*\])*\s*")
 

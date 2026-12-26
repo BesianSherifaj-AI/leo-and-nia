@@ -28,13 +28,13 @@ POWERS = ["fly", "foam", "bubbles", "confetti", "water", "firework", "light", "m
 POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
 
 RULES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
-go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: metres forward and right, negative is back and left. For sideways only, forward is 0. For straight ahead, right is 0. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. look, point: at something or someone.
+go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: metres forward and right, negative is back and left. For sideways only, forward is 0. For straight ahead, right is 0. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
 body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
 greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (board), build (small model on the rug), outside build (houses, custom blocks, printing), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and the only place to design, print, collect, place and test custom blocks), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
 ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
@@ -127,7 +127,7 @@ def _activities(c, options=START, field="together"):
                      "review, keep, perform and teach your own moves. Invent opens a gadget fabricator. "
                      "Use go to reach a place and body or dance for physical acting. A spoken description cannot move you.")
         if not c.get("riding"):
-            lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(names_(c, "small")) or "none in view") + ".")
+            lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in names_(c, "small")) or "none in view") + ".")
         lines.append("To change your own clothes use do wear with outfit " + ", ".join(OUTFITS) + ".")
         if c.get("explicitPause"):
             lines.append("For start rest include minutes (1–30, or 0 to stay indefinitely).")
@@ -168,7 +168,7 @@ def scene(c):
     if c.get("controls"):
         out.append("Machine inputs are moved with the step control, like " + _control_form(c["controls"][0]) + ". Joystick {x,y}, slider and lever −1..1. Button 1 pressed, 0 released. "
                    "A machine does nothing until its input is moved. It walks over and reaches if needed: "
-                   + ", ".join(p["thing"] + "." + p["part"] + " " + p["kind"] + (f" at {p['at']:g}" if isinstance(p.get("at"), (int, float)) else "") + (", nobody has moved it yet" if p.get("fresh") else "") for p in c["controls"]))
+                   + ", ".join((f"{p['name']} ({p['thing']})" if p.get("name") else p["thing"]) + "." + p["part"] + " " + p["kind"] + (f" at {p['at']:g}" if isinstance(p.get("at"), (int, float)) else "") + (", nobody has moved it yet" if p.get("fresh") else "") for p in c["controls"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):
         rows = [tidy(t, 160) for t in feel.get(key) or []]
@@ -206,6 +206,10 @@ def steps_schema(c, *, listed=False):
     people, places, small, rides = names("people"), names("places"), names("small"), names("rides")
     anything = list(dict.fromkeys(people + small + rides + places + names("heldNames")))
     rows = make.controls(c)
+    for row in rows:
+        field = row["properties"]["thing"]
+        ident = field["enum"][0]
+        field["enum"] = _names_for(c, ident)
 
     def add(kind, **fields):
         if not listed:
@@ -226,11 +230,15 @@ def steps_schema(c, *, listed=False):
         add("sit")
         add("stand")
         add("sit on the ground")
+        add("lie down")
         if people:
             add("follow", who=one(people), seconds=number(0, 600))
             add("greet", who=one(people), how=one(GREET))
         if not c.get("full"):
             add("take", what=one(small))
+            catchable = [v for v in small if v in ("ball", "basketball", "football", "apple", "orange")]
+            if catchable:
+                add("catch", what=one(catchable))
         if c.get("food") or (not listed and not c.get("full")):
             add("eat")
         if small or c.get("holding"):
@@ -313,10 +321,43 @@ class UnresolvedReference(ValueError):
     """The chosen step cannot use that name in the current scene."""
 
 
+def _display(c, label):
+    for ident, (name, actual) in _objects(c).items():
+        if label == actual:
+            return f"{name} ({ident})"
+    return label
+
+
+def _objects(c):
+    known = {t["id"][6:]: (t["label"],t["label"]) for t in (c.get("attention") or {}).get("targets", [])
+             if re.fullmatch(r"thing:t[0-9]+", t["id"]) and t.get("label")}
+    known.update({p["thing"]: (p["name"], p["name"]) for p in c.get("controls", []) if p.get("name")})
+    known.update({p["id"]: (p["name"], p.get("label", p["name"])) for p in c.get("objects", [])})
+    return known
+
+
+def _names_for(c, ident):
+    known = _objects(c)
+    if ident not in known:
+        return [ident]
+    name, label = known[ident]
+    forms = [ident, f"{name} ({ident})"]
+    if sum(_key(n) == _key(name) for n, _ in known.values()) == 1:
+        forms.append(name)
+    if label != name:
+        forms.append(label)
+    return forms
+
+
 def _resolve(c, op, field, value, choices):
     value = tidy(value, 96)
     label = next((t["label"] for t in (c.get("attention") or {}).get("targets", [])
                   if t.get("id") == value and t.get("label")), value)
+    objects = _objects(c)
+    ids = [i for i in objects if any(_key(v) == _key(value) for v in _names_for(c, i))]
+    if len(ids) == 1:
+        ident = ids[0]
+        label = ident if ident in choices else objects[ident][1]
     matches = _matches(label, choices)
     if len(matches) == 1:
         return matches[0]
@@ -353,6 +394,9 @@ def _check_references(c, steps):
     edible = c.get("foodNames", ["apple", "orange"])
     for step in steps:
         op = step["do"]
+        if op == "control":
+            ids = list(dict.fromkeys(p["thing"] for p in c.get("controls", []) if p["part"] == step["part"]))
+            step["thing"] = _resolve(c, op, "thing", step["thing"], ids)
         if op == "use":
             _input_named(c, step.get("what"))
         if op in ("take from chest", "put in chest"):
@@ -485,12 +529,12 @@ def request(kind, c):
         # Without work in progress a stop would end nothing. It would only be words that sound like an action.
         busy = bool(c.get("doing") or c.get("orderActive"))
         kinds = ["order", "cannot", "talk", *(["stop"] if busy else [])] if order else ["yes", "no", "talk"]
-        text = ("Message from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900] + "\n" +
-                ("kind order does it with steps, cannot for a real obstacle, " + ("stop for an explicit stop, " if busy else "") + "talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
+        text = (("kind order does it with steps, cannot for a real obstacle, " + ("stop for an explicit stop, " if busy else "") + "talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
                  "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
                 " Optional reply comes before steps. A say step speaks later. task names the work. when now or after current work. "
                 "finished true if successful steps fulfil the entire request, false to decide again from results. "
-                "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c))
+                "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c) +
+                "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
         return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
@@ -559,11 +603,10 @@ def request(kind, c):
         if pc.get("displays"):
             does.append("display")
         does.append("leave")
-        text = ("At the computer. do: " + ", ".join(does) + ". Leave is available immediately. "
+        text = ("At the computer. do: " + ", ".join(does) + ". Leave returns to the task. "
                 "program replaces the source unless omitted. name identifies a file or building. " +
                 ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. replace uses old text, a line of --- and new text. "
                  "test appends your assertions for one run. undo restores editor text. " if c.get("program") else "") +
-                "open app uses name code/files/notes/calculator/camera/sky/printer/games/workshop; program holds note or expression in x. Pictures are public. " +
                 ("key name e.g. left presses for .35s. mouse name e.g. 20 40 click. " if pc.get("running") else "") +
                 ("display name off or " + ", ".join(pc["displays"]) if pc.get("displays") else "") +
                 ("\nFiles: " + _text(c, "files", 400) if c.get("files") else "") +
@@ -571,7 +614,7 @@ def request(kind, c):
                 ("\nCurrent program" + (" " + _text(c, "file", 40) if c.get("file") else "") + ":\n" +
                  excerpt(str(c["program"]), 1500 if compact(c) else 6000) if c.get("program") else "\nNo program open."))
         fields = dict(do=one(does), think=words(200), program=words(6000), name=words(36), chip=one(chips or ["none"]))
-        return (CODE if c.get("_room", 48000) < 13000 else manual.CODE), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
+        return manual.program(c.get("app") or ("workshop" if c.get("workshop") is not None else "code")), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
     if kind == "cook":
         there = names_(c, "pantry")
         fields = dict(think=words(120), put=some(one(there), 1, 6), seconds=number(5, 120), dish=words(30), then=one(["eat it", "take it along"])) if there else {}
@@ -601,10 +644,25 @@ def request(kind, c):
         rules = SITE if c.get("_room", 48000) < 13000 else manual.SITE.replace("{blocks}", labels)
         if c.get("kit"):
             rules += BLOCKS if not compact(c) else ' In program use one JSON command with op list, design, print, queue, take or undo. Ask for {"op":"list","family":"design"} for fields.'
+            if c.get("blockForms"):
+                rules += ("\nAllowed form values: " + ", ".join(names_(c, "blockForms")) + ". "
+                          "A new design can use any listed form. Only custom needs the ref of a saved workshop solid. "
+                          "Carved needs voxels, 512 digits of 1 or 0, eight 8 by 8 layers from bottom up.")
         text += "\n" + _text(c, "kit", 1500)
+        if c.get("ownBlocks"):
+            text += ("\nYour own block names for kind: " + ", ".join(names_(c, "ownBlocks")) +
+                     '. The printer does not place blocks. Use the top-level place array beside see. '
+                     'Omit program on that turn. There is no op place. press is also a top-level field.')
         text += ("\nFor an edit, start with see (what is here before the edit), then the operation and then. "
                  "place takes a list of {part, kind, from, to, facing, data, hollow}. A single block has equal corners. "
-                 "Only site results show what was placed. A note changes no blocks.")
+                 "Only site results show what was placed. A note changes no blocks. "
+                 "For a house, plan walls and a four-block-high entrance above the floor. A hollow wall ring has no roof. "
+                 "Check overhead cover, windows and a clear route through the door before finishing. "
+                 "Keep programs short. A cut program cannot run. Use keep going to inspect each pass. "
+                 "Use one fill per wall or hollow shell. Large loops beat listing individual cells. "
+                 "For custom blocks stay here through printing, collection and placement. Material is the surface, such as wood, stone or glass. "
+                 "Use press on the placed coordinates to try a touch rule. program is a string, for example "
+                 r'"{\"op\":\"queue\"}". Read the tray before taking a stack.')
         return rules, text, fields, dict(temperature=.5, tokens=2600 if big else 1100, timeout=150)
     if kind == "invent":
         part = obj(name=words(18), shape=one(PIECES), at=some(number(0, 10), 3, 3), size=some(number(1, 10), 3, 3), tilt=some(number(-180, 180), 3, 3),
@@ -626,7 +684,7 @@ def checked(kind, c, r, said):
     """Keep the resident's choices intact. An omitted operation is never synthesized."""
     if kind in ("hear", "act"):
         if kind == "hear":
-            if r.get("steps") and type(r.get("finished")) is not bool:
+            if r.get("steps") and type(r.get("finished")) is not bool and not c.get("_cut"):
                 raise ValueError("Include finished with the plan. True ends after successful steps, false requests another decision.")
             if r.get("steps") and r.get("kind") == "talk":
                 # They talk and act. The steps are their own, written by nobody else.

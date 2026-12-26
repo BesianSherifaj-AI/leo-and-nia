@@ -7,6 +7,16 @@ import {createWorld,tick,enqueue} from '../web/engine.js'
 import {drySeconds} from '../web/media.js'
 import paint from '../web/apps/paint.js'
 
+test('a fill that keeps making progress survives the 24 second motor timeout',()=>{
+  const s=createWorld(),p=s.people.Leo
+  Object.assign(p,{x:-.2,z:-3.34,held:'pen'})
+  enqueue(s,'Leo',compile([{d:'rect 1 1 148 36',fill:'orange',color:'none'}],{by:'Leo'}))
+  for(let j=0;j<2400&&(p.action||p.queue.length);j++)tick(s,.05)
+  assert.ok(s.time>24)
+  assert.ok(s.minds.Leo.result?.ok,s.minds.Leo.result?.result)
+  assert.equal(s.lines.at(-1)[7].trace,undefined)
+})
+
 test('strict SVG, primitive conventions, compact arc flags and original pen lettering',()=>{
   assert.equal(pigment('SeaGreen'),'#2e8b57')
   assert.deepEqual(box(geometry('rect 1 2 30 15')),[1,2,31,17])

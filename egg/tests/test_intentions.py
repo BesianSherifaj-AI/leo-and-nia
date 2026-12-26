@@ -14,6 +14,64 @@ import resident
 
 
 class IntentTest(unittest.TestCase):
+    def test_plain_note_survives_speech_without_a_slot_number(self):
+        for row in [dict(say="Twice a day is generous.",note="Terrace drying interrupted by rain"),
+                    dict(say="The blue is new.",pause=30,note="Sitting in ocean blue before turning it back.")]:
+            turn = self.ask("line", [row])
+            self.assertEqual(turn["say"], row["say"])
+            self.assertEqual(turn["edits"], [{"note":row["note"]}])
+        self.assertEqual(self.ask("choose",[dict(note="Try drawing tomorrow.")])["mode"],"attend")
+        old=self.ask("choose",[dict(mind="remember Try drawing tomorrow.")])
+        self.assertEqual(old["mode"],"attend")
+        self.assertEqual(old["edits"],[dict(note="Try drawing tomorrow.")])
+
+    def test_names_and_ids_are_the_same_visible_machine(self):
+        scene = dict(places=["Kite"], objects=[dict(id="t1",name="Kite",label="Kite")],
+                     controls=[dict(thing="t1",name="Kite",part="switch",kind="lever")])
+        for label in ("Kite", "Kite (t1)", "t1"):
+            row = dict(steps=[dict(do="control",thing=label,part="switch",value=1),
+                              dict(do="look",at=label)],then="finished")
+            actions = self.ask("act", [row], **scene)["steps"]
+            self.assertEqual(actions[0]["thing"], "t1")
+            self.assertEqual(actions[1]["at"], "Kite")
+        self.assertIn("Kite (t1)", act.scene(scene))
+        focus = dict(targets=[dict(id="thing:t1",label="Kite")])
+        for alias in ("Kite", "t1", "Kite (t1)"):
+            r=self.ask("act",[dict(focus=alias,then="stop",steps=[])],attention=focus,**scene)
+            self.assertIn(dict(focus="thing:t1"),r["edits"])
+        scene["objects"].append(dict(id="t2",name="Kite",label="Kite t2"))
+        self.assertNotIn("Kite",act._names_for(scene,"t1"))
+        with self.assertRaises(act.UnresolvedReference):
+            act._resolve(scene,"look","at","t3",["Kite"])
+
+    def test_bad_closing_is_retried_once_and_does_not_undo_work(self):
+        bad = dict(then="finished", steps=[dict(do="look",at="missing")])
+        good = dict(then="finished", steps=[])
+        c = dict(stepSucceeded=True,done=["The lamps are on."])
+        self.assertEqual(self.ask("act", [bad,good], **c)["then"],"finished")
+        self.assertEqual(self.ask("act", [bad,bad], **c),dict(closeFromRecord=True,steps=[]))
+        self.assertEqual(self.brain.call_count,2)
+        with self.assertRaises(ValueError):
+            self.ask("act",[bad,bad],stepSucceeded=False,done=["No lever here."])
+
+    def test_floor_and_catch_are_available_only_with_the_right_body(self):
+        steps = [dict(do="catch",what="football"),dict(do="lie down")]
+        self.assertEqual(self.ask("act",[dict(steps=steps,then="finished")],small=["football"])["steps"],steps)
+        self.assertNotIn('"catch"',__import__("json").dumps(act.steps_schema(dict(full=True,small=["football"]))))
+
+    def test_line_does_not_require_an_exit_decision(self):
+        for raw in (dict(say="Still raining?"), dict(focus=""), dict(say="")):
+            result = self.ask("line", [raw], members=["Leo","Nia"])
+            self.assertNotIn("mode", result)
+            self.assertEqual(result["say"], raw.get("say",""))
+        self.assertEqual(self.ask("line", [dict(then="finished")])["then"], "finished")
+        for mode in ("pass","decline"):
+            self.assertEqual(self.ask("line", [dict(mind=mode)])["mode"], mode)
+        reply = self.ask("line",[dict(say="On what grounds?",wait="pass",pause=6,note="1 The terrace")])
+        self.assertEqual((reply["mode"],reply["say"],reply["pause"]),("pass","On what grounds?",6))
+        self.assertEqual(self.ask("line",[dict(say="Are you there?",wait="")])["say"],"Are you there?")
+        self.assertEqual(self.ask("line",[dict(say="Wait.",wait="10")])["seconds"],10)
+
     def ask(self, kind, replies, **data):
         context = dict(name="Leo", agency=2, source="self", explicitPause=True, options=["own steps", "nothing"],
                        people=["Nia"], activityNames={"rest": "nothing"}, **data)
@@ -27,7 +85,7 @@ class IntentTest(unittest.TestCase):
         self.assertEqual(self.brain.call_count, 2)
         schema = self.brain.call_args.args[1]
         self.assertFalse(resident._fits(dict(do="nothing"), schema))
-        for choice in [dict(do="nothing", minutes=30), dict(do="own steps"), dict(mind="pass")]:
+        for choice in [dict(do="nothing", minutes=30), dict(do="own steps"), dict(wait="pass")]:
             self.assertTrue(resident._fits(choice, schema))
         self.assertTrue(resident._fits(dict(do="nothing", minutes=3, target="bench"),
                         act.choice_schema(dict(agency=2, explicitPause=True, targetsByActivity={"nothing":["bench"]}),
@@ -99,12 +157,16 @@ class IntentTest(unittest.TestCase):
         inventory = prompts()
         self.assertEqual(set(inventory), set(resident.KINDS + act.INTERNAL))
         for kind, body in inventory.items():
+            self.assertEqual("Write the answer as one line of compact JSON, without line breaks or extra spaces." in body,
+                             kind in ("choose","act","stroke","phrase","code"), kind)
             self.assertNotRegex(body, r"thought:report:|Interruption |Focus: none|thing:place:game table game table", kind)
             self.assertLessEqual(body.count("One post stands."), 1, kind)
             self.assertLessEqual(body.count("It began to rain."), 1, kind)
         self.assertEqual(inventory["line"].count("It began to rain."), 1)
         self.assertNotIn("thing:", inventory["line"])
         self.assertEqual(inventory["choose"].count("thing:place:game table"), 1)
+        self.assertLess(inventory["choose"].index("Your time."),inventory["choose"].index("14:00"))
+        self.assertGreater(inventory["act"].index("One post stands."),inventory["act"].index("14:00"))
         self.assertNotIn("What you want over a longer time: blue", inventory["play"])
         key = "thought:report:abc-xyz"
         att = dict(targets=[dict(id=key, label="World report 0s ago")],

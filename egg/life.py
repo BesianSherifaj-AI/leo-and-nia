@@ -4,6 +4,7 @@ import zlib
 
 import act
 import express
+import hands
 import inference
 import mind
 import resident
@@ -38,6 +39,7 @@ def think(kind, c, first=None):
     rank = RANK.get(kind, 5) - (3 if resident.ordered(kind, c) else 0)
     heat, room = c.get("heat"), inference.room()
     sent = None
+    progress = 0
     key = "answer" if kind == "hear" else "say"
     limit = 420 if kind == "reply" else 320
 
@@ -57,11 +59,52 @@ def think(kind, c, first=None):
         return True
 
     def _ask(system, user, schema, **options):
-        if sent:
+        if sent or progress:
             raise ValueError("The opening sentence was sent. No further decision was applied.")
         if first and kind in ("line", "reply", "answer", "hear") and c.get("agency") == 2 and not (
                 c.get("private") or c.get("muted") or c.get("must") or c.get("channel") != "Room"):
             options["draft"] = preview
+        if first and c.get("agency")==2 and c.get("channel")=="Room" and not c.get("private") and (
+                kind=="phrase" or kind=="stroke" and c.get("studio")):
+            def piece(draft):
+                nonlocal progress
+                if not any(ch in draft[-16:] for ch in ("}","]","|")):
+                    return False
+                partial = streaming.partial(draft)
+                if (not partial or partial.cut["count"]<=progress or "wait" in partial
+                        or partial.get("then")=="give up"):
+                    return False
+                if not resident._fits(partial,dict(type="object",properties=schema["properties"],required=[])):
+                    return False
+                if kind=="stroke" and "strokes" in partial:
+                    settings = {k:partial[k] for k in ("paper","place","shared") if k in partial}
+                    for item in partial["strokes"][progress:]:
+                        if "d" not in item:
+                            break
+                        try:
+                            row = hands.checked(kind,dict(strokes=[item]))["strokes"][0]
+                        except ValueError:
+                            break
+                        first(dict(piece=kind,index=progress,stroke=row,settings=settings))
+                        progress+=1
+                if kind=="phrase" and partial.get("action") in ("play","studio") and partial.get("abc"):
+                    # Saving, inspecting and writing a draft never play it.
+                    abc=partial["abc"]
+                    if not abc.rstrip().endswith("|"):
+                        return False
+                    voices = set(re.findall(r"(?im)(?:^\s*|\[)V: *([\w.-]+)", abc))
+                    if voices and (len(voices)<2 or partial["action"]!="studio"):
+                        return False
+                    row={k:partial[k] for k in ("action","abc","instrument","title","simplify","count",
+                                                "voice","part","sound") if k in partial}
+                    try:
+                        hands.checked(kind,row)
+                    except ValueError:
+                        return False
+                    progress=partial.cut["count"]
+                    first(dict(piece=kind,bars=progress,voices=len(voices),score=row))
+                return False
+            options["draft"]=piece
         if isinstance(heat, (int, float)):
             options["temperature"] = max(0.0, min(1.5, options.get("temperature", .6) * float(heat)))
         options.setdefault("tokens", 448)
