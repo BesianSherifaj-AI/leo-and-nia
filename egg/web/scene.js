@@ -1,5 +1,9 @@
-/* SIM • The Egg. All scenery, character meshes and materials are procedural.
+/* SIM â€¢ The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
+import {createWeather} from './weather.js';
+import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
+import {createPicture} from './picture.js';
+import {roomReflection} from './light.js';
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
@@ -18,9 +22,11 @@ const xyz=p=>vec(p.x,p.y,p.z);
 const RAD=PI/180;
 
 export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
-  const gl=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-  gl.shadowMap.enabled=true;
-  gl.shadowMap.type=T.PCFSoftShadowMap;
+  const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve});
+  const {gl,light,post}=picture,weather=createWeather();
+  const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl).catch(e=>console.warn(e.message));
+  surfaces(options.quality||'high');
+  post.setCurve(options.curve);
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
   const stageView=createStageView(scene,options.eyes);
   const overhead=new T.OrthographicCamera(-6,6,6,-6,.05,80);
@@ -60,7 +66,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const inverse=g.matrixWorld.clone().invert(),v=vec(),parts=[];
     let vertices=0,indices=0;
     g.traverse(m=>{
-      if(!m.isMesh || m.material.map || m.material.vertexColors || m.material.transparent) return;
+      if(!m.isMesh || m.material.map || m.material.vertexColors || m.material.transparent || m.material.userData.surface!==undefined) return;
       const {attributes:a,index}=m.geometry;
       if(!a.normal)return;
       vertices+=a.position.count;indices+=index?.count??a.position.count;
@@ -119,53 +125,35 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(o.isSprite){resources.delete(o.material.map);resources.delete(o.material);o.material.map.dispose();o.material.dispose()}
     });root.removeFromParent();
   }
-  const hemi=new T.HemisphereLight(0xf6fbff,0xf3e9e0,2.01);scene.add(hemi);
-  const sun=new T.DirectionalLight(0xffefd9,1.94);
-  sun.position.set(-4,8,4);sun.castShadow=true;
-  Object.assign(sun.shadow.camera,{left:-8,right:8,bottom:-8,top:8,near:.1,far:24});
-  sun.shadow.mapSize.set(1536,1536);sun.shadow.normalBias=.015;sun.shadow.bias=-.00028;
-  sun.shadow.radius=2;scene.add(sun);
-  const rim=new T.DirectionalLight(0xd9f3ff,1.26);
-  rim.position.set(5,4,-6);scene.add(rim);
-  // A soft, unshadowed window above the lens. Let daylight do most of the work.
-  const fill=new T.DirectionalLight(0xfff2e7,.11);scene.add(fill);
-  function lightView(cam){
-    fill.position.set(-.46,.32,1).applyQuaternion(cam.quaternion);
-    fill.intensity=.11+.98*(1-T.MathUtils.smoothstep(hemi.intensity,.3,1.96));
-  }
+  const {sun,rim,hemi}=light;
+  light.attach(scene);
 
   function buildEgg(){
-  const floorMap=texture(2048,2048,(c,w,h)=>{
+  const floorMap=texture(1024,1024,(c,w,h)=>{
+    c.scale(.5,.5);w*=2;h*=2;
     c.fillStyle='#e8e1d2';c.fillRect(0,0,w,h);
-    for(let i=0;i<45000;i++){
+    for(let i=0;i<7200;i++){
       c.fillStyle=['#d3bba0','#fbf9ed','#beb4a7','#decfbb'][i%4];
       c.beginPath();c.ellipse(rand()*w,rand()*h,.5+rand()*2,rand()*4,rand()*PI,0,TAU);c.fill();
     }
-    c.translate(w/2,h/2);c.save();c.beginPath();c.arc(0,0,840,0,TAU);c.clip();
-    c.rotate(.36);
-    for(let y=-860;y<=850;y+=43){
-      for(let x=-1360+rand()*430;x<860;x+=430) {
-        c.fillStyle=['#e8cfac','#e6cca8','#e1c49d','#eed5b3','#e9ceab'][Math.floor(5*rand())];
-        c.fillRect(x,y,430,43);c.strokeStyle='#bd987650';c.lineWidth=1.25;c.strokeRect(x,y,430,43);
-        for(let i=0;i<30;i++){
-          const a=x+rand()*235,b=y+rand()*40;
-          c.beginPath();c.moveTo(a,b);c.bezierCurveTo(a+60,b+5,a+120,b-3,a+180,b);
-          c.strokeStyle=i%3?'#fff9e81b':'#83512d0f';c.lineWidth=.75+rand();c.stroke();
-        }
-      }
-    }
-    c.restore();
+    c.translate(w/2,h/2);
+    c.fillStyle='#fffaf1';c.beginPath();c.arc(0,0,840,0,TAU);c.fill();
     for(const [r,line] of [[840,7],[855,2],[975,2]]){
       c.beginPath();c.arc(0,0,r,0,TAU);c.strokeStyle='#ba9061';c.lineWidth=line;c.stroke();
     }
   });
-  const floor=mesh(scene,new T.CircleGeometry(7,144),keep(new T.MeshStandardMaterial({map:floorMap,roughness:.7})),0,0,0,false);
+  // The inlay is unique. The planks and their relief use the shared atlas.
+  const varnish=keep(material('plank',{color:0xaf8d70,scale:2.94,seed:5}).clone());
+  varnish.map=floorMap;varnish.roughness=.32;
+  varnish.surfaceUniforms={...varnish.surfaceUniforms,surfaceAngle:{value:new T.Vector2(Math.cos(.36),Math.sin(.36))}};
+  const floor=mesh(scene,new T.CircleGeometry(7,144),varnish,0,0,0,false);
   floor.rotation.x=-PI/2;
   const podium=cyl(scene,0xe8dacf,0,-.15,0,7,6.94,.295,144);podium.castShadow=false;
 
   // Elliptical shell, broad arches with open views over the planting, and
   // a doorless entrance centred on +Z. The camera-facing span can be cut away.
   const spans=[], step=TAU/24,pane=keep(new T.MeshStandardMaterial({color:0xdff2f5,transparent:true,opacity:.16,roughness:.05,metalness:.2,side:T.DoubleSide,depthWrite:false}));
+  weather.glass(pane);
   const point=(a,t,r=7)=>[r*Math.cos(t)*Math.sin(a),2.3+5.45*Math.sin(t),r*Math.cos(t)*Math.cos(a)];
   function panel(g,c,a,b,lo,hi,n=3,m=1) {
     const pos=[],indices=[];
@@ -179,7 +167,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
     geo.setIndex(indices);geo.computeVertexNormals();
-    mesh(g,geo,c);
+    const sheet=mesh(g,geo,c,0,0,0,c!==pane);
+    if(c===pane)sheet.raycast=()=>{}; // Keep the host's through-glass picking.
   }
   for(let i=0;i<24;i++){
     const a=(i-12)*step,b=a+step,mid=a+step*.5;
@@ -194,7 +183,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(windowed)pipe(g,rib,.051,[point(a,0),point(mid,0),point(b,0)].map(([x,_,z])=>[x,.53,z]),4);
     }
     // Above the telescope the shell is glass.
-    const clear=mid>1.4&&mid<2;
+    const clear=(mid>1.4&&mid<2)||windowed&&i%3!==1;
     if(!clear)panel(g,plaster,a,b,arch,1.34,4,12);
     const ribPts=Array.from({length:15},(_,j)=>point(a,1.34*j/14,6.965));
     if(Math.abs(a)>.01)ribPts.unshift([6.965*Math.sin(a),0,6.965*Math.cos(a)]);
@@ -208,7 +197,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         slat.rotation.y=angle;
       }
     }
-    bake(g,false);
+    bake(g,true);
+    if(windowed)panel(g,pane,a,b,-1.77,arch,4,3);
     if(clear){panel(g,pane,a,b,arch,1.34,4,12);for(const u of [.6,.95])pipe(g,rib,.03,[point(a,u),point(mid,u),point(b,u)],5)}
     spans.push({g,angle:mid});
   }
@@ -230,8 +220,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     contact(table,x,z,.52,.48);
   }
   box(table,wood,3.45,.669,1.05,1.72,.091,.81);
-  box(table,oak,3.45,.735,1.05,1.9,.084,1);
-  for(let j=0;j<5;j++)box(table,j%2?0xe2b179:0xe9ba82,3.45,.778, .65+j*.2,1.9,.004,.199);
+  box(table,material('oak',{color:0xb48a64,scale:1.2,wear:.5}),3.45,.735,1.05,1.9,.084,1);
+  for(let j=0;j<5;j++)box(table,material('oak',{color:j%2?0xc99665:0xd1a174,seed:j,wear:.28}),3.45,.778,.65+j*.2,1.9,.004,.199);
   bake(table);
   const {fixtures,tray,white,paint:board}=boardAt({group,mesh,box,texture,contact,keep,bake},scene);
   const plants=group(scene);
@@ -276,6 +266,27 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
 
   const decor=practiceOnly?null:createDecor({gl,scene,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
+  light.attach(scene,decor);
+  weather.ground(decor?.outside);
+  let disposed=false;
+  decor?.furniture?.done?.then(()=>{
+    if(disposed)return;
+    // Retain the exact live canvas and overlay a subtle reflection on the coating.
+    for(const node of [decor.furniture.nodes?.computer?.screen,decor.furniture.nodes?.fabricator?.panel]){
+      const display=node?.children.find(m=>m.isMesh);
+      if(!display?.material.isMeshBasicMaterial||!display.material.map)continue;
+      const screen=keep(new T.MeshStandardMaterial({color:0x111215,emissive:0xffffff,
+        emissiveMap:display.material.map,emissiveIntensity:.95,roughness:.29}));
+      roomReflection(screen,light.roomMix);display.material=screen;
+    }
+  });
+  if(floor)roomReflection(floor.material,light.roomMix);
+  decor?.parts.piano?.traverse(m=>{
+    if(m.material!==clay)return;
+    m.material=keep(material('walnut',{color:0xf9ece1,scale:1.38}).clone());
+    m.material.vertexColors=true;m.material.roughness=.27;
+    roomReflection(m.material,light.roomMix);
+  });
   // A separate neutral studio includes only the avatar and a continuous floor.
   // Switching modes hides the whole Egg, including normally unlabelled shadows.
   const egg=scene.children.filter(o=>!o.isLight);
@@ -392,7 +403,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const root=group(scene), torso=group(root), head=group(root);root.scale.setScalar(size);
     const trim=mix(shirt,.42),sheen=mix(hair,.16,'#c98a6a'),sole=0xe5d7c3,cream=0xfff5e3,ink=0x30232b;
     const tag=label(name,look.tag||shirt);
-    const shadow=contact(scene,0,0,1.12*size,.72*size);
+    const shadow=group(scene);
+    const soles=['left','right'].map(()=>contact(shadow,0,0,.285*size,.43*size));
+    contact(shadow,0,0,1.01*size,.64*size);
 
     // Hip origin. Torso bends independently so the eye position remains exact.
     profile(torso,shirt,[
@@ -564,7 +577,15 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const radians=k=>(j[k]||0)*RAD;
       root.position.copy(xyz(p));root.rotation.y=-p.yaw;if(p.ground)root.position.y-=.18*size*clamp(crouch/.62,0,1);
       const local=(world,k=1)=>xyz(world).sub(root.position).applyAxisAngle(Y,p.yaw).multiplyScalar(k/size+1-k);
-      shadow.position.set(p.x,p.y+.006,p.z);shadow.visible=!p.air&&!p.ride;
+      shadow.position.set(p.x,p.y+.001,p.z);shadow.visible=!p.air&&!p.ride;
+      for(let i=0;i<2;i++){
+        const foot=p.feet?.[i?'right':'left'],m=soles[i];
+        m.visible=!!foot&&foot.y-p.y<.13;
+        if(!m.visible)continue;
+        const a=foot.yaw??p.yaw,spread=1+Math.max(0,foot.y-p.y)*4;
+        m.position.set(foot.x-p.x+.044*Math.sin(a),.005,foot.z-p.z-.044*Math.cos(a));
+        m.rotation.z=-a;m.scale.set(.285*size*spread,.43*size*spread,1);
+      }
       // The support surface touches the lowest point of the pelvis. Keep the
       // pelvis independent of torso twist, including during sit and rise.
       const lower=Math.max(0,crouch-.31*sitting);
@@ -632,7 +653,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const clock={t:0,alive:false,dt:0};
   const people={},worn={};
   // Realistic bodies, unless the host chose the simple ones. `heard` gives the lips of whoever speaks aloud.
-  const bodies=practiceOnly?null:createBodies(scene,{quality:options.eyes?'low':'high'});
+  const bodies=practiceOnly?null:createBodies(scene,{quality:options.eyes||options.quality==='low'?'low':'high'});
   let heard=options.mouth;
   const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple';
   // Residents come, go and change their look at any time.
@@ -826,7 +847,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
       const rows=[''];
       for(const w of c.text.slice(0,170).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>470&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
-      if(rows.length>5){rows.length=5;rows[4]+=' …'}
+      if(rows.length>5){rows.length=5;rows[4]+=' â€¦'}
       const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34;
       const map=texture(w,h+24,x=>{
         x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill();
@@ -901,7 +922,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
     // The opaque backdrop hides the room. Leave the open-air shot and eye cameras intact.
     const screened=free&&shot.kind==='Stage'&&s.stage?.active&&s.stage.backdrop!=='open';
-    if(decor)decor.room.visible=!scoped&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
+    if(decor)decor.room.visible=!practice&&!scoped&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
     const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
@@ -947,13 +968,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const whole=capture||!orbit||indoors||abroad||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
     for(const {g,angle} of spans)g.visible=!practice&&!top&&!scoped&&!screened&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
     // Door, glass and wall clock belong to the front wall.
-    if(decor?.parts.porch)decor.parts.porch.visible=!top&&(whole||Math.cos(bearing)<(high?-.1:.15));
+    if(decor?.parts.porch)decor.parts.porch.visible=!practice&&!top&&(whole||Math.cos(bearing)<(high?-.1:.15));
     if(fixtures)fixtures.visible=fixtures.visible&&(whole||cam.position.z> -3.9||Math.cos(bearing)>-.45);
     if(skylight)skylight.visible=skylight.visible&&!top&&whole;
     decor?.view(free?shot.kind:abroad?'Valley':chosen,indoors,cam);
     stageView.update(s,cam,free&&shot.kind==='Stage',!!practice);
     chosenRing.visible=false;
-    if(decor)decor.fx.visible=true;
+    if(decor)decor.fx.visible=!practice;
     cam.updateMatrixWorld();
     const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
     const bounds=new T.Sphere();
@@ -995,6 +1016,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     displayed=null;
     probe?.stale();
   }
+  if(practiceOnly)picture.ready.then(invalidate);
   function compare(name){
     variant=name==='B'||name==='C'?name:'A';
     invalidate();
@@ -1033,13 +1055,14 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     invalidate();
     if(w!==width||h!==height){
       width=w;height=h;
-      gl.setPixelRatio(Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
-      gl.setSize(w,h,false);
+      picture.resize(w,h,Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
+
     }
     mode=chosen;latest=state;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
+    weather.update(state,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
-    lightView(lastCam);
+    light.set({s:state,focus,practice:practiceOnly||state.practiceRoom,lens:mode==='Scope',shot:mode==='Live'?shot:null});
     speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage'))&&(options.bubbles?options.bubbles(state):true));
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
@@ -1054,14 +1077,14 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         state.lines===prevLines&&state.paint===prevPaint&&key===signature(state,chosen)
     });
     relief.during(displayedOwner,lastCam,displayedVariant,()=>{
-      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))gl.render(scene,lastCam);
+      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))picture.render(scene,lastCam,dt);
     });
     displayed=ticket;
     prevFrame=key;prevLines=state.lines;prevPaint=state.paint;
   }
   // Render directly into an isolated framebuffer. The display's aspect, orbit,
   // labels, and composited browser UI never enter the resident's image.
-  const frame=keep(new T.WebGLRenderTarget(512,360,{samples:2,colorSpace:T.SRGBColorSpace}));
+  const frame=keep(new T.WebGLRenderTarget(512,360,{samples:0,colorSpace:T.SRGBColorSpace}));
   const buffer=new Uint8Array(512*360*4),out=document.createElement('canvas');
   out.width=512;out.height=360;
   const ctx=out.getContext('2d'),pixels=ctx.createImageData(512,360);
@@ -1095,12 +1118,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
       const camera=view(s,as,512/360,true);
-      lightView(camera);
+      weather.update(s,0);
+      light.set({s,focus,practice:practiceOnly||s.practiceRoom,lens:!!scope});
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
       return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>{
-        gl.setRenderTarget(frame);
-        gl.render(scene,camera);
+        picture.render(scene,camera,1/60,frame);
         gl.readRenderTargetPixels(frame,0,0,512,360,buffer);
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
@@ -1194,11 +1217,19 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     adjustCamera(0,0,f);
   });
   function dispose(){
-    probe?.dispose();decor?.dispose();stageView.dispose();
+    disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
     relief.dispose();bodies?.dispose();
-    input.abort();dots?.dispose();sun.shadow.dispose();
+    input.abort();dots?.dispose();
     for(const r of resources)r.dispose();
-    gl.dispose();
+    disposeMaterials();picture.dispose();
   }
-  return {render,capture,hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
+  return {render,capture,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+    setQuality(ratio,pixels,shadow){
+      if(typeof ratio==='string')picture.setQuality(ratio);
+      else{
+        options.ratio=ratio;options.pixels=pixels;
+        picture.setQuality(shadow>=4096?'cinema':shadow>=2048?'high':shadow>=1536?'medium':'low');
+      }
+      surfaces(picture.info().ceiling);width=0;
+    },info:()=>({...gl.info,...picture.info()}),boardCanvas:white.image,showBoard:board,probe};
 }
