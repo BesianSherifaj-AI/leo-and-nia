@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -133,6 +134,19 @@ class QuickTest(unittest.TestCase):
         self.assertIn("Solid tools:", head)
         self.assertIn("Assembly tools:", head)
         self.assertIn("Normal Python:", head)
+
+
+class RoomTest(unittest.TestCase):
+    def test_the_own_model_gets_room_for_the_full_instructions_when_memory_is_free(self):
+        file = Path("model.gguf")
+        rows = [dict(key="nine", file=str(file))]
+        size = lambda key, context, slots: context / 32768
+        for free, wanted in ((11.6, [16384, 6144]), (11.0, [6144])):
+            with patch.dict(inference._files, {"9B": (file, None)}, clear=True), \
+                 patch.object(inference.studio, "catalog", return_value=rows), patch.object(inference.studio, "estimate", size):
+                self.assertEqual(inference._shares("9B", 4, SimpleNamespace(fits=lambda need: need <= free)), wanted)
+        with patch.dict(inference._files, {"9B": (file, None)}, clear=True), patch.object(inference.studio, "catalog", side_effect=OSError):
+            self.assertEqual(inference._shares("9B", 4, SimpleNamespace(fits=lambda need: True)), [6144])
 
 
 class SlotsTest(unittest.TestCase):

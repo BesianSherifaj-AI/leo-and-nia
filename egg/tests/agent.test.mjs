@@ -54,6 +54,26 @@ test('words at the start of a plan are spoken once, also when a drawing follows'
     assert.deepEqual(s.chat.filter(c=>c.from==='Nia'&&c.text==='Fine. Drawing.').length,1,'step '+step)
   }
 })
+test('a pen in the hand goes back by itself when they go to the piano, other things stay their decision',async()=>{
+  const phrase=()=>({notes:[[60,0,1,80]],bpm:90,title:'Calm',then:'finished',say:''}),play={do:'start',activity:'music',idea:'calm',together:'alone'}
+  const pen=rig({phrase,hear:order([play],'go play piano',{reply:''})})
+  pen.s.people.Leo.held='pen';pen.life.hear('Leo','Room','go play piano','Leo')
+  await pen.run(60,()=>pen.calls.some(c=>c[0]==='phrase'))
+  assert.equal(pen.s.people.Leo.held,null);assert.ok(pen.calls.some(c=>c[0]==='phrase'),JSON.stringify(pen.s.minds.Leo.tasks))
+  const seen=[],apple=rig({phrase,hear:order([play],'go play piano',{reply:''}),act:(c,times)=>{seen.push(JSON.stringify(c));return times===1?{steps:[{do:'drop'},play],then:'finished'}:{steps:[],then:'finished'}}})
+  apple.s.people.Leo.held='apple';apple.life.hear('Leo','Room','go play piano','Leo')
+  await apple.run(60,()=>apple.calls.some(c=>c[0]==='phrase'))
+  assert.match(seen[0]||'',/hand is occupied: apple/)
+  assert.ok(apple.calls.some(c=>c[0]==='phrase'),JSON.stringify(apple.s.minds.Leo.tasks))
+})
+test('the second failure of a chosen activity ends the order honestly',async()=>{
+  const play={do:'start',activity:'music',idea:'calm',together:'alone'}
+  const {s,life,run,calls}=rig({hear:order([play],'go play piano',{reply:''}),act:()=>({steps:[play],then:'finished'})})
+  s.people.Leo.held='apple';life.hear('Leo','Room','go play piano','Leo')
+  await run(60,()=>s.minds.Leo.tasks[0]?.status==='failed')
+  assert.equal(s.minds.Leo.tasks[0].status,'failed');assert.match(s.minds.Leo.tasks[0].result,/hand is occupied: apple/)
+  assert.equal(calls.filter(c=>c[0]==='act').length,1);assert.equal(s.people.Leo.held,'apple')
+})
 test('everyday sentences are understood without a model',()=>{
   const {s}=rig(),ask=t=>quick(s,'Leo',t)?.steps
   assert.deepEqual(ask('Leo, walk around the table three times'),[{do:'circle',around:'table',times:3,run:false}])

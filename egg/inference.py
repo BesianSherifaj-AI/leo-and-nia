@@ -426,6 +426,18 @@ def _open(want, guard):
     _detail = row["name"] + (" · LM Studio" if engine == "studio" else " · the Egg’s own runtime") + f" · {slots} minds at once"
 
 
+def _shares(key, slots, guard):
+    """Tokens per mind to try, most first. The full instructions need 13,000, below that they get a short version."""
+    small, tier = 6144, TIERS[key]["vram"]
+    try:
+        row = next((m for m in studio.catalog() if m["file"] and Path(m["file"]) == _files[key][0]), None)
+        if row and guard.fits(tier + max(0, studio.estimate(row["key"], slots * 16384, slots) - studio.estimate(row["key"], slots * small, slots))):
+            return [16384, small]
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    return [small]
+
+
 def start(want, guard, slots=None):
     """Load "auto", a tier such as "9B:GPU", or a choice {engine, model, slots, share, gpu, pin}.
     Never exceeds the guard's limit."""
@@ -460,12 +472,17 @@ def start(want, guard, slots=None):
             return status(guard)
         if want != "auto" and not plan[0]["ok"]:
             raise ValueError(plan[0]["label"] + " needs about %.1f GB more than the budget allows." % plan[0]["need"])
+        if _server and _server.device == "GPU":
+            stop()
+            time.sleep(1.2)  # Its memory is free a moment later.
+            guard.sample()
         stop()
-        for row in plan:
+        tries = [(row, share) for row in plan for share in ([8192] if row["id"].endswith(":CPU") else _shares(row["id"].split(":")[0], slots or 4, guard))]
+        for row, share in tries:
             key, device = row["id"].split(":")
             _detail = "Loading " + row["label"] + "…"
             try:
-                _server = _launch(key, device == "GPU", slots=2 if device == "CPU" else slots or 4, share=8192 if device == "CPU" else 6144)
+                _server = _launch(key, device == "GPU", slots=2 if device == "CPU" else slots or 4, share=share)
                 _server.pin = {"engine": "private", "model": next((m["key"] for m in studio.catalog() if m["file"] and Path(m["file"]) == _files[key][0]), row["id"]),
                                "slots": _server.slots, "share": _server.context // _server.slots, "gpu": "max" if device == "GPU" else "off"}
                 _detail = row["label"] + f" · private and local · {_server.slots} minds at once"

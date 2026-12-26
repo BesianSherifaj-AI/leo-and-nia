@@ -215,9 +215,14 @@ def attach(row):
 def _once(row):
     """The same sentence as reply and as a step of the plan is spoken once, in the step."""
     bare = lambda v: re.sub(r"\W+", " ", str(v or "")).strip().lower()
-    reply = bare(row.get("reply"))
-    if reply and any(s.get("do") == "say" and bare(s.get("text")) == reply for s in row.get("steps") or []):
-        row["reply"] = ""
+    for key in ("reply", "say"):
+        words = bare(row.get(key))
+        step = next((s for s in row.get("steps") or [] if s.get("do") == "say" and bare(s.get("text")) == words), None) if words else None
+        if step:
+            # Gestures written beside the words are kept, whichever of the two had them.
+            if getattr(row[key], "express", None) and not getattr(step["text"], "express", None):
+                step["text"] = row[key]
+            row[key] = ""
     return row
 
 
@@ -230,7 +235,7 @@ def _normal(kind, c, raw, said):
     if missing:
         raise ValueError("Missing choice: " + ", ".join(missing))
     if kind in act.KINDS:
-        return _once(act.checked(kind, c, raw, said))
+        return act.checked(kind, c, raw, said)
     if kind in hands.KINDS:
         return hands.checked(kind, raw)
     if kind == "note":
@@ -469,6 +474,7 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     else:
         out = _normal(kind, c, raw, lambda t: _spoken(t, said))
         out[spoken] = line
+        _once(out)
     if plan:
         out["think"] = plan
     if edits:

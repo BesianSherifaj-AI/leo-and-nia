@@ -138,7 +138,9 @@ export function finishDoing(s,n,ok=true){
   if(a.under){
     const u=m.doing=a.under
     u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
-    if(!ok){u.jobs=[];u.fin=false;u.then=null;u.failure=a.why||'The chosen activity did not finish.'}
+    if(!ok){u.jobs=[];u.fin=false;u.then=null;
+      // The first time they hear why and decide how to go on. A second failure ends the work.
+      if(!u.mine||(u.misses=(u.misses||0)+1)>1)u.failure=a.why||'The chosen activity did not finish.'}
   }
 }
 
@@ -734,11 +736,15 @@ function selected(s,n,a){
     if(!choices.includes(a.pick))return {fail:'That target is no longer available'}
     a.targetChecked=true
   }
+  // Pen, eraser and spray can belong to the boards. Going on to other work includes putting them back,
+  // like standing up before walking.
+  const p=s.people[n],kit=['pen','eraser','spray'].includes(kindOf(p.held||''))
+  if(kit&&!a.job&&(a.kind==='site'||a.kind==='invent'))return act(emptyHand(p,a))
   const result=run(s,n,a)
   // A free hand may be required to use a tool. Its previous contents are
   // never a license to discard or move another possession.
-  if(a.kind!=='task'&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&s.people[n].held!==a.tool){
-    return {fail:'The right hand is occupied. Choose what to do with its contents first.'}
+  if(!kit&&a.kind!=='task'&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&p.held!==a.tool){
+    return {fail:'The right hand is occupied: '+(kindOf(p.held)||'something')+'. Put it down with own steps first (drop, or put on a place), then start again.'}
   }
   if(result.need){
     const turns=a.kind==='site'?s.grid.makes.find(m=>m.id===a.make)?.turn:

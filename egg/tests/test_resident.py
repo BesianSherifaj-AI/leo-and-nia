@@ -326,6 +326,16 @@ class ResidentTest(unittest.TestCase):
         for real in ("Nothing.", "Nothing much, you?", "None of them.", "no"):
             self.assertEqual(str(life._said(dict(name="Leo", agency=2), real)), real)
 
+    def test_a_whole_answer_to_the_host_speaks_each_sentence_once(self):
+        c = {**BASE, "source": "host", "must": True, "text": "go draw"}
+        steps = [dict(do="say", text="Piano. E mirë."), dict(do="start", activity="draw", idea="calm")]
+        for reply, spoken in (("[smile] Piano, e mirë!", ""), ("Coming.", "Coming.")):
+            raw = dict(kind="order", reply=reply, steps=steps, finished=True)
+            out = resident.turn("hear", dict(c), "", lambda *a, **o: raw, lambda t: life._said(c, t))
+            self.assertEqual(str(out["reply"]), spoken)
+            self.assertEqual([s["do"] for s in out["steps"]], ["say", "start"])
+        self.assertTrue(out["steps"][0]["text"])
+
     def test_the_same_sentence_twice_in_one_plan_is_spoken_once(self):
         say = dict(do="say", text="Fine. Drawing.")
         self.assertEqual(resident._once(dict(reply="Fine, drawing!", steps=[say]))["reply"], "")

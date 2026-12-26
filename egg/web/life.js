@@ -163,7 +163,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const r=resolve(s,n,valid)
     if(r.cues.length)playCues(s,n,r.cues,voice)
     odd.push(...r.missed.map(t=>'find “'+t+'”'))
-    if(odd.length)live(s,n,'Your body could not '+odd.join(', ')+'.')
+    if(odd.length)live(s,n,'Your body could not '+odd.join(', ')+'.'+(r.missed.length?' Brackets move only your own body. Things are moved with own steps.':''))
   }
   function cancelVoice(n){
     s.lines2=(s.lines2||[]).filter(row=>{if(row.who!==n)return true;spoken.delete(row.id);return false})
