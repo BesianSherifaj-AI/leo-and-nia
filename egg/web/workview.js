@@ -1,6 +1,7 @@
 ﻿// The desk picture and the physical model use the same parts, plugs and metre coordinates.
 import {drawPixels} from './pixels.js'
 import * as T from './vendor/three.module.min.js'
+import {createPreview} from './picture.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {blockGeometry} from './blocks.js'
@@ -314,7 +315,7 @@ export function machineView(parent,t,solids={}){
 // No screenshot or Three object enters the world's saved state.
 let bench
 function studio(){
-  const gl=new T.WebGLRenderer({alpha:true,antialias:true}),scene=new T.Scene()
+  const {gl,render}=createPreview(),scene=new T.Scene()
   const camera=new T.OrthographicCamera(),key=new T.DirectionalLight(0xfff6dd,2.6)
   const fill=new T.DirectionalLight(0xc9eeff,1.45)
   scene.add(new T.HemisphereLight(0xf5fbff,0xf2d6b8,1.77),key,fill)
@@ -360,7 +361,7 @@ function studio(){
     const rw=Math.round(width*factor),rh=Math.round(height*factor)
     if(gl.domElement.width!==rw||gl.domElement.height!==rh)gl.setSize(rw,rh,false)
     gl.clippingPlanes=section?[new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(),mid)]:[]
-    gl.render(scene,camera)
+    render(scene,camera)
     ctx.drawImage(gl.domElement,cx-width/2,cy-height/2,width,height)
     return p=>{
       const q=p.clone().project(camera)

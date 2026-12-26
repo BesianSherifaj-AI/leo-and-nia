@@ -199,10 +199,10 @@ export function createStageView(scene,eyes=false){
     base=add(new T.PlaneGeometry(8.4,5.2),new T.MeshStandardMaterial({map:paint(1024,512,apron),roughness:.65}),.0006)
     base.rotation.x=-Math.PI/2;base.receiveShadow=true
     const map=paint(1024,1024,parquet);map.anisotropy=4
-    floor=add(new T.CircleGeometry(radius,144),new T.MeshStandardMaterial({map,roughness:.61}),.0015)
+    floor=add(new T.CircleGeometry(radius,144),new T.MeshStandardMaterial({map,roughness:.39}),.0015)
     floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
     marks=add(strips(true),new T.MeshBasicMaterial({color:0xffedc4}),.0035)
-    rim=add(strips(false),new T.MeshBasicMaterial(),.0035)
+    rim=add(strips(false),new T.MeshStandardMaterial({color:0x342c27,emissive:0xffffff,roughness:.32}),.0035)
     screen=add(screenGeometry(),new T.MeshBasicMaterial(),0)
     const shade=paint(64,64,c=>{
       c.fillStyle=gradient(c.createRadialGradient(32,32,0,32,32,32),['#190f21bc','#130c1d76','#110c1800'])
@@ -241,7 +241,7 @@ export function createStageView(scene,eyes=false){
     const h=s.sky?.light??s.sky?.hour??12,dark=clamp((Math.abs(h-12)-4)/3,0,1)
     key.intensity=light*(10+dark*15)
     key.color.setHex(night?0xfff2e5:0xffe4cb)
-    rim.material.color.setHex(night?0x83e4f6:0xffc16a).multiplyScalar(.42+light*.36+pulse*.83)
+    rim.material.emissive.setHex(night?0x83e4f6:0xffc16a).multiplyScalar(.42+light*.8+pulse*1.3)
     marks.visible=a.marks!==false;shadows(s)
     screen.visible=a.backdrop!=='open'&&(shot||cam.position.z>centre-1.7&&cam.position.y<5)
     base.visible=screen.visible

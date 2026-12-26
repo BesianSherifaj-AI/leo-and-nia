@@ -1,0 +1,227 @@
+// Linear HDR until the last pass, including the resident's offscreen JPEG.
+import * as T from './vendor/three.module.min.js'
+
+const vertexShader=`varying vec2 uv0;
+void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`
+const depth=`
+varying vec2 uv0;
+uniform sampler2D zMap;
+uniform vec2 px,clip,projection;
+uniform bool ortho;
+float distanceAt(vec2 uv){
+  float z=textureLod(zMap,uv,0.).x;
+  return ortho?mix(clip.x,clip.y,z):clip.x*clip.y/(clip.y-z*(clip.y-clip.x));
+}
+vec3 surface(vec2 uv){
+  float z=distanceAt(uv);
+  return vec3((uv*2.-1.)*projection*(ortho?1.:z),-z);
+}`
+
+// Integrate the visible arc in each view-aligned slice. The shorter depth
+// derivative avoids inventing normals between the silhouette and the wall.
+const horizon=depth+`
+uniform int slices;
+vec3 slope(vec3 p,vec2 uv,vec2 stepUV){
+  vec3 a=p-surface(uv-stepUV),b=surface(uv+stepUV)-p;
+  return abs(a.z)<abs(b.z)?a:b;
+}
+float arc(float h,float a){
+  return .25*(cos(a)+2.*h*sin(a)-cos(2.*h-a));
+}
+void main(){
+  vec2 uv=(floor(uv0/px)+.5)*px;
+  vec3 p=surface(uv);
+  float z=-p.z;
+  if(z>min(clip.y*.99,80.)){gl_FragColor=vec4(1.,z,0.,1.);return;}
+  vec3 n=normalize(cross(slope(p,uv,vec2(px.x,0.)),slope(p,uv,vec2(0.,px.y))));
+  vec3 v=ortho?vec3(0.,0.,1.):normalize(-p);
+  float radius=clamp(z*.083,.075,.44);
+  float span=clamp(radius/(2.*px.y*projection.y*(ortho?1.:z)),4.,92.);
+  // A fixed interleaved pattern has no temporal noise or history trails.
+  float j=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float sum=0.;
+  for(int i=0;i<4;i++){
+    if(i>=slices)break;
+    float phi=(float(i)+j)*3.14159265/float(slices);
+    vec2 axis=vec2(cos(phi),sin(phi));
+    vec3 b=normalize(cross(vec3(axis,0.),v)),t=cross(v,b);
+    vec3 q=n-b*dot(n,b);
+    float a=atan(dot(q,t),max(1e-5,dot(q,v)));
+    vec2 h=vec2(-1.);
+    for(int k=0;k<4;k++){
+      float f=(float(k)+.65+.35*j)*.25;
+      vec2 d=round(axis*(1.25+span*f*f))*px;
+      for(int side=0;side<2;side++){
+        vec2 s=uv+(side==0?-d:d);
+        vec3 l=surface(s)-p;
+        float r2=dot(l,l);
+        float c=dot(l,v)*inversesqrt(max(r2,1e-8));
+        float fade=smoothstep(.08,1.,r2/(radius*radius));
+        h[side]=max(h[side],mix(c-.035,-1.,fade));
+      }
+    }
+    vec2 angle=acos(clamp(h,-1.,1.));
+    sum+=length(q)*(arc(max(-angle.x,a-1.570796),a)+arc(min(angle.y,a+1.570796),a));
+  }
+  gl_FragColor=vec4(clamp(sum/float(slices),.12,1.),z,0.,1.);
+}`
+
+// Downsample actual emitters. A white wall, face or drawing alone has no
+// energy in this pass. Filter at quarter resolution to keep the blur cheap.
+const sources=`
+varying vec2 uv0;
+uniform vec2 px;
+uniform sampler2D hdr;
+void main(){
+  vec3 light=vec3(0.);
+  for(int j=0;j<4;j++){
+    vec2 off=vec2((j%2==0)?-1.:1.,j<2?-1.:1.);
+    vec4 c=texture2D(hdr,uv0+px*off);
+    light+=min(c.rgb,vec3(8.))*max(0.,1.-c.a)*smoothstep(.45,1.35,max(c.r,max(c.g,c.b)));
+  }
+  gl_FragColor=vec4(light*.25,1.);
+}`
+const spread=`
+varying vec2 uv0;
+uniform sampler2D lights;
+uniform vec2 px;
+void main(){
+  vec3 sum=texture2D(lights,uv0).rgb;
+  for(int j=0;j<12;j++){
+    float f=float(j),ang=2.399963*f;
+    vec2 offset=vec2(cos(ang),sin(ang))*px*(3.+f*1.65);
+    sum+=texture2D(lights,uv0+offset).rgb;
+  }
+  gl_FragColor=vec4(sum/13.,1.);
+}`
+const output=depth+`
+uniform sampler2D hdr,contact,halo;
+uniform bool glow,cutout;
+uniform float focusDistance;
+uniform float exposure;
+uniform int curve;
+uniform bool useAO;
+#include <tonemapping_pars_fragment>
+float visibility(float z){
+  vec2 at=uv0/(2.*px)-.5,base=floor(at),f=fract(at);
+  vec2 acc=vec2(0.);
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec2 i=vec2(float(x),float(y));
+    vec2 p=texture2D(contact,(base+i+.5)*2.*px).rg;
+    vec2 delta=i-f;
+    float dz=(p.y-z)/max(.009,z*.018);
+    float w=exp2(-1.05*dot(delta,delta)-dz*dz);
+    acc+=vec2(p.x,1.)*w;
+  }
+  return (acc.x+.002)/(acc.y+.002);
+}
+// A straight midsection keeps wood and skin hue stable. Ease the brightest
+// channel into a shoulder before gradually losing chroma at paper white.
+vec3 printFilm(vec3 c){
+  c=max(c,vec3(0.));
+  float peak=max(max(c.r,c.g),c.b);
+  float d=max(0.,peak-.38);
+  float white=.38+.61*d/(.61+d);
+  if(peak>.38)c=mix(c*(white/peak),vec3(white),d/(d+3.5));
+  return c*(.86+.16*smoothstep(0.,.26,c))+.00165;
+}
+vec3 lens(vec3 sharp,float z){
+  if(focusDistance<=0.)return sharp;
+  // A bounded circle of confusion in sensor space. Reject foreground
+  // samples while blurring behind a face so its outline stays clean.
+  float power=1.-smoothstep(2.2,4.8,focusDistance);
+  float coc=max(0.,abs(focusDistance-z)-.16)/z*.0054*power;
+  float radius=min(8.,coc/px.y);
+  if(radius<.55)return sharp;
+  vec4 sum=vec4(sharp,1.);
+  for(int i=0;i<12;i++){
+    float a=2.399963*float(i);
+    vec2 p=uv0+px*vec2(cos(a),sin(a))*radius*sqrt((float(i)+.5)/12.);
+    float w=smoothstep(.65,.92,distanceAt(p)/z);
+    sum+=vec4(textureLod(hdr,p,0.).rgb,1.)*w;
+  }
+  return mix(sharp,sum.rgb/sum.w,smoothstep(.55,1.6,radius));
+}
+void main(){
+  float z=distanceAt(uv0);
+  vec3 c=lens(texture2D(hdr,uv0).rgb,z);
+  float coverage=cutout?texture2D(hdr,uv0).a:1.;
+  if(cutout)c/=max(.0001,coverage);
+  if(useAO)c*=mix(1.,visibility(z),.82);
+  if(glow)c+=texture2D(halo,uv0).rgb*.105;
+  c=max(c*exposure,vec3(0.));
+  if(curve==1)c=AgXToneMapping(c);
+  else if(curve==2)c=ACESFilmicToneMapping(c);
+  else if(curve==3)c=NeutralToneMapping(c);
+  else c=printFilm(c);
+  float l=dot(c,vec3(.2126,.7152,.0722));
+  c=mix(vec3(l),c,.975)+vec3(.003,.001,-.002)*smoothstep(.28,.84,l);
+  gl_FragColor=vec4(c,coverage);
+  #include <colorspace_fragment>
+  if(cutout)gl_FragColor.rgb*=coverage;
+}`
+
+export function pass(fragmentShader,uniforms){
+  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    vertexShader,fragmentShader,uniforms,depthWrite:false,depthTest:false,toneMapped:false
+  }))
+  mesh.frustumCulled=false
+  const camera=new T.Camera()
+  return {draw(gl,target){gl.setRenderTarget(target);gl.render(mesh,camera)},
+    dispose(){mesh.material.dispose();mesh.geometry.dispose()}}
+}
+
+export function createPost(gl,cutout=false){
+  const u={cutout:{value:cutout},px:{value:new T.Vector2()},clip:{value:new T.Vector2()},projection:{value:new T.Vector2()},
+    hdr:{value:null},zMap:{value:null},contact:{value:null},ortho:{value:false},slices:{value:3},
+    lights:{value:null},halo:{value:null},glow:{value:false},focusDistance:{value:0},
+    useAO:{value:true},toneMappingExposure:{value:1},exposure:{value:1},curve:{value:0}}
+  const ao=pass(horizon,u),final=pass(output,u),emitters=pass(sources,u),blur=pass(spread,u)
+  const float=gl.extensions.has('EXT_color_buffer_float')||gl.extensions.has('EXT_color_buffer_half_float')
+  const type=float?T.HalfFloatType:T.UnsignedByteType
+  let target,half,eyes,bright,halo
+  function frame(w,h,q,capture){
+    const samples=Math.min(q.samples,gl.capabilities.maxSamples)
+    let rt=capture?eyes:target
+    if(!rt||rt.samples!==samples){
+      rt?.dispose()
+      rt=new T.WebGLRenderTarget(w,h,{type,samples,depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)})
+      if(capture)eyes=rt
+      else target=rt
+    }
+    rt.setSize(w,h)
+    return rt
+  }
+  function finish(input,camera,q,exposure,dest,run,focus=0){
+    const {width:w,height:h}=input
+    u.px.value.set(1/w,1/h)
+    u.clip.value.set(camera.near,camera.far)
+    u.ortho.value=!!camera.isOrthographicCamera
+    const m=camera.projectionMatrix.elements
+    u.projection.value.set(1/m[0],1/m[5])
+    u.hdr.value=input.texture;u.zMap.value=input.depthTexture
+    u.exposure.value=exposure;u.slices.value=q.slices
+    u.useAO.value=!!q.slices&&float
+    if(u.useAO.value){
+      half??=new T.WebGLRenderTarget(1,1,{type,format:T.RGFormat,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
+      half.setSize(Math.ceil(w/2),Math.ceil(h/2))
+      run('gtao',()=>ao.draw(gl,half))
+      u.contact.value=half.texture
+    }else if(!dest&&half){half.dispose();half=null;u.contact.value=null}
+    u.focusDistance.value=focus
+    u.glow.value=q.probe&&float
+    if(u.glow.value){
+      const quarter=()=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false})
+      bright??=quarter();halo??=quarter()
+      for(const t of [bright,halo])t.setSize(Math.ceil(w/4),Math.ceil(h/4))
+      u.lights.value=bright.texture;u.halo.value=halo.texture
+      run('bloom',()=>{emitters.draw(gl,bright);blur.draw(gl,halo)})
+    }else if(!dest&&bright){
+      bright.dispose();halo.dispose();bright=halo=null;u.lights.value=u.halo.value=null
+    }
+    run('finish',()=>final.draw(gl,dest))
+  }
+  return {frame,finish,setCurve(name){u.curve.value=({agx:1,aces:2,neutral:3})[name]||0},
+    info(){return {hdr:float,samples:target?.samples??eyes?.samples??0,focus:u.focusDistance.value,bytes:[target,eyes,half,bright,halo].reduce((n,t)=>n+(t?t.width*t.height*(t===half?4:t===bright||t===halo?8:(float?12:8)*(1+t.samples)):0),0)}},
+    dispose(){target?.dispose();eyes?.dispose();half?.dispose();bright?.dispose();halo?.dispose();emitters.dispose();blur.dispose();ao.dispose();final.dispose()}}
+}

@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Offscreen workshop preview</title>
+<link rel="icon" href="data:,">
+<style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style>
+<canvas width="960" height="600"></canvas>
+<script type="module">
+import {drawWork} from '../../web/workview.js'
+const ctx=document.querySelector('canvas').getContext('2d')
+const result=drawWork(ctx,{name:'Material preview',mode:'four',kind:'assembly',parts:[
+  {id:'cell',kind:'battery',at:[0,0,0]},{id:'drive',kind:'motor',at:[.17,0,0]}
+],links:[]})
+window.lab={info:()=>result}
+document.title='ready'
+</script>
