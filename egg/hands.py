@@ -1,8 +1,9 @@
 """What the residents do with their own hands, one decision at a time. The model sees the real
 state, says where its hand goes, and looks again. There are no templates here."""
 import json
+from importlib import import_module
+from pathlib import Path
 import manual
-import ability_draw
 import re
 
 from safety import speech, tidy
@@ -48,10 +49,23 @@ def some(item, lo, hi):
 CARE = "\nDo not make hateful, sexual or gory content or mock a real person."
 DRAW = """On the whiteboard x runs from 0 left to 100 right, y from 0 top to 100 bottom. Each stroke has a part label, color, tool, brush width 1–20, hand and [x,y] points. Markers are clean, chalk rough, spray soft, neon glows and eraser removes. Round and box use two opposite corners. Fill covers what lies beneath. A line joins points, a curve bends through 3–9, dots mark individual points.""" + CARE
 BUILD = """The rug grid has 10 blocks on each axis. x 0 left to 9 right, y 0 ground to 9 top, z 0 front to 9 back. A placement fills every block between from and to inclusive. Each block needs ground or an existing neighbour. Occupied blocks cannot be replaced or removed.""" + CARE
-PLAY = f"""At the piano you can compose original music. Never play an existing song. Each entry contains one note or chord and one duration, with no further notes after the duration. Each note is "NOTE beats" or "rest beats". Keys: {NOTES}, # for sharps, + joins simultaneous keys. Beats 0.25–4, bpm 50–170."""
+PLAY = f"""At the piano, compose your own music instead of copying an existing song. Each entry is "NOTE beats" or "rest beats", one note or chord per duration. Keys: {NOTES}, # for sharps, + joins simultaneous keys. Beats 0.25–4, bpm 50–170."""
 DANCE = manual.DANCE
 HOOP = """The hoop is 2.35 m high. A throw takes power 0–100, arc 30–75 degrees upwards and aim -20 left to 20 right. The engine measures where the ball goes."""
 KINDS = ("stroke", "blocks", "phrase", "moves", "shot", "step", "look", "remark")
+
+# Optional editor adapters are installed alongside this file. An absent
+# editor keeps the existing tools, including support for old work in saves.
+ADAPTERS = {}
+for kind, module in (("stroke", "ability_draw"), ("phrase", "ability_music")):
+    if Path(__file__).with_name(module + ".py").is_file():
+        adapter = import_module(module)
+        if callable(getattr(adapter, "request", None)) and callable(getattr(adapter, "checked", None)):
+            ADAPTERS[kind] = adapter
+
+
+def summaries():
+    return " ".join(tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values()).strip()
 
 
 LOOK = " see: what is there now and what it needs next, honestly, in a few words. part: what the piece is, like roof or left eye. title: your name for it when it is finished."
@@ -67,21 +81,18 @@ def roomy(c):
 
 def request(kind, c):
     """Rules, present task, fields and inference options for one voluntary turn."""
-    if kind == "stroke" and c.get("studio"):
-        return ability_draw.request(c)
+    if kind in ADAPTERS and (kind != "stroke" or c.get("studio")):
+        return ADAPTERS[kind].request(c)
     if kind == "stroke":
         mate = tidy(c.get("mate"), 20)
         pair = (f" Shared board with {mate}. Your x 0–100 spans the {tidy(c.get('side'), 12)} half of the whole board." if mate else "")
         stroke = obj(part=words(26), color=one(list(INK)), brush=number(1, 20), tool=one(TOOLS), hand=one(HANDS), points=some(some(number(0, 100), 2, 2), 1, 9))
-        return (manual.DRAW + CARE if roomy(c) else DRAW), "Now up to 3 strokes. After that you see the picture again, and keep going gives you the next strokes, for as many turns as you want." + LOOK + _aim(c, "draw") + pair, dict(see=words(110), strokes=some(stroke, 0, 3), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
+        return (manual.DRAW + CARE if roomy(c) else DRAW), "Draw your own picture instead of copying an existing character. Up to 3 strokes, then look again. keep going offers another turn." + LOOK + _aim(c, "draw") + pair, dict(see=words(110), strokes=some(stroke, 0, 3), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
     if kind == "blocks":
         corner = some(number(0, 9), 3, 3)
         block = obj(part=words(26), color=one(BLOCKS), **{"from": corner, "to": corner})
         view = str(c.get("views") or "")[:1600]
         return (manual.BUILD if roomy(c) else BUILD), "Now up to 4 placements. keep going gives you the next ones after you have looked, for as many turns as you want." + LOOK + _aim(c, "build") + " Dot is empty.\n" + view, dict(see=words(110), blocks=some(block, 0, 4), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
-    if kind == "phrase":
-        from ability_music import request as music_request
-        return music_request(c)
     if kind == "moves":
         num = {"type": "number"}
         joints = "headYaw headPitch eyeYaw eyePitch torsoYaw torsoPitch step side turn crouch weight lean relax soft".split()
@@ -107,7 +118,7 @@ def request(kind, c):
         choices += [command("posture", weight=num, lean=num, relax=num), command("getup|reset posture")]
         item = {"anyOf": choices}
         state = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-        text = "Your movement record " + state + "\nMusic: " + tidy(c.get("music"), 60)
+        text = "Your movement record " + state + ("\nMusic: " + tidy(c["music"], 60) if c.get("music") else "")
         if record.get("draft"):
             save = dict(cmd="keep", name=record["draft"], replace=False)
             text += ("\nYour saved move names are " + json.dumps(record.get("mine", []), ensure_ascii=False) +
@@ -142,9 +153,9 @@ def checked(kind, r):
         r["see"] = speech(r["see"], 110)
     if "title" in r:
         r["title"] = name(r["title"])
-    if kind == "phrase":
-        from ability_music import checked as music_checked
-        return music_checked(r)
+    # Old boards still use point lists. The studio owns SVG and its commands.
+    if kind in ADAPTERS and not (kind == "stroke" and any("points" in row for row in r["strokes"])):
+        return ADAPTERS[kind].checked(r)
     if kind == "moves":
         # Reject malformed keyframes before dispatch so the resident can
         # correct the same turn. The body still measures and reports reach.
@@ -161,8 +172,6 @@ def checked(kind, r):
                     if any(abs(v) > 10 for v in values.get(side, [])):
                         raise ValueError(f"{side} takes three chest offsets in metres, each within -10 to 10. "
                                          f"Use {side}Shoulder, {side}ShoulderOut and {side}Elbow for angles.")
-    if kind == "stroke" and any("d" in row for row in r["strokes"]):
-        return ability_draw.checked(r)
     if kind == "stroke":
         for row in r.get("strokes", []):
             row["color"], row["name"], row["part"] = INK[row["color"]], row["color"], tidy(row["part"], 26)

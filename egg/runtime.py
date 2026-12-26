@@ -143,7 +143,8 @@ class Runtime:
         """A browser allows six requests at a time. A socket has no such limit."""
         number, kind, context = json.loads(body)
         try:
-            answer = ["thought", number, life.think(str(kind), context), None]
+            first = lambda words: conn.send(json.dumps(["sentence", number, words]))
+            answer = ["thought", number, life.think(str(kind), context, first), None]
         except Exception as exc:
             answer = ["thought", number, None, str(exc)[:200] or type(exc).__name__]
         try:

@@ -3,7 +3,7 @@ import json
 
 INSTRUMENTS = "piano guitar bass drums marimba accordion synth clap voice".split()
 ACTIONS = "write append edit voice inspect open save play solo studio join turn listen stop take put sound mix".split()
-RULES = """Original music only. Silence, listening, doing nothing and giving up are choices. A small motif can invite an answer. Contrast in rhythm, register or loudness, a bass line, space and a deliberate ending can give it shape.
+RULES = """Make your own music instead of copying an existing song. Silence, listening, doing nothing and giving up are choices. A small motif can invite an answer. Contrast in rhythm, register or loudness, a bass line, space and a deliberate ending can give it shape.
 ABC, up to 16 written bars per voice. Defaults M:4/4 L:1/8 Q:96 K:C. Each 4/4 bar totals 8 eighths. Check totals before writing. Form only, one chord and rest:
 K:C
 [CE]2 z6 |

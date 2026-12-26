@@ -1,0 +1,173 @@
+﻿"""Fictional before/after trials. No CLI, server boot, model or setting changes.
+
+py -3.11 -B -X utf8 egg/tests/lab/mind_trials.py [--before] [--live] [--run name]
+Without --live, only measure prompts with fixtures. Live batches automatically
+obtain the model slot. Repeat the same command after a capped batch to resume.
+"""
+import argparse
+import inspect
+import json
+import os
+from pathlib import Path
+import random
+import re
+import subprocess
+import sys
+import time
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[3]
+LAB = Path(__file__).resolve().parent
+WORK = ROOT / "work"
+BASE = "ac5793517812526ed90f7fe4196939109b161b5c"
+PY = [sys.executable, "-B", "-X", "utf8"]
+TOOLS = ["computer", "blocks", "printer", "drawing", "music"]
+
+
+def prepare():
+    # Only source and the two JS dependencies. No room data, models or settings.
+    archive = WORK / "before.zip"
+    subprocess.run(["git", "archive", "-o", str(archive), BASE, "--", "egg/*.py", "egg/web/*.js",
+                    ":!egg/tests", ":!egg/web/vendor/rapier*"], cwd=ROOT, check=True)
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(WORK / "before")
+    return WORK / "before/egg"
+
+
+def cases(offline):
+    skills = [f"{key}-{i}" for key in TOOLS for i in range(1 if offline else 5)]
+    random.Random(5427).shuffle(skills)
+    return ([f"{key}-{i}" for i in range(1 if offline else 12) for key in ("jump", "lever")] +
+            [f"talk-{i}" for i in range(1 if offline else 3)] +
+            [f"order-{i}" for i in range(1 if offline else 12)] + skills +
+            [f"reply-{i}" for i in range(1 if offline else 16)])
+
+
+def main(args):
+    WORK.mkdir(exist_ok=True)
+    egg = prepare() if args.before else ROOT / "egg"
+    sys.path.insert(0, str(egg))
+    import life
+    import inference
+    import studio
+
+    deadline = time.monotonic() + 760
+    room, model = 16384, "offline"
+    if args.live:
+        def loaded():
+            return [m for m in studio.request("/api/v0/models").get("data", [])
+                    if m.get("state") == "loaded" and m.get("type") in ("llm", "vlm")]
+        running = loaded()
+        if not running:
+            print("No loaded local language model. No questions sent.")
+            return 2
+        model = running[0]["id"]
+        room = int(running[0].get("loaded_context_length") or 0)
+        if not model or room < 1:
+            raise RuntimeError("Cannot confirm loaded instance or context")
+        server = inference._Studio(model, model, model, 1, room, False, False, seen=time.monotonic())
+        server.alive = lambda: any(m.get("id") == model for m in loaded())
+        inference._server = server
+        request = server.request
+
+        def checked(path, payload, timeout, **kwargs):
+            if path != "/v1/chat/completions" or not server.alive():
+                raise RuntimeError("Loaded model changed")
+            left = deadline-time.monotonic()
+            if left < 15:
+                raise TimeoutError("Slot limit")
+            answer = request(path, payload, min(timeout, left), **kwargs)
+            traces.append(dict(raw=answer["choices"][0]["message"].get("content"), usage=answer.get("usage", {})))
+            return answer
+        server.request = checked
+    else:
+        inference.room = lambda: room
+
+        def measure(messages, schema, **kw):
+            # Exercise the prompt boundary. Never count fixture choices as live decisions.
+            traces.append(dict(chars=sum(len(m["content"]) for m in messages),
+                               head=len(messages[0]["content"]), grammar=len(json.dumps(inference._wire(schema)))))
+            kind, case = row["kind"], row["id"].split("-")[0]
+            if kind == "choose":
+                return dict(wish=1, accept=True) if case in TOOLS else dict(do="nothing", minutes=1)
+            if kind == "line":
+                return dict(then="finished")
+            if kind == "code":
+                return dict(do="leave")
+            if kind in ("stroke", "phrase", "site"):
+                return dict(then="give up")
+            return dict(mind="pass")
+        inference.decide = measure
+
+    profile = "before" if args.before else "after"
+    folder = WORK / (args.run if args.live else "mind-offline") / profile
+    folder.mkdir(parents=True, exist_ok=True)
+    results = folder / "results.jsonl"
+    raw = folder / "raw.jsonl"
+    previous = []
+    if args.live and results.is_file():
+        previous = [json.loads(line) for line in results.read_text("utf8").splitlines()]
+        if any(r["model"] != model or r["room"] != room for r in previous):
+            raise RuntimeError("Use a new run name for another model or context")
+    if not args.live:
+        for file in (results, raw):
+            file.write_text("", "utf8")
+    pending = [case for case in cases(not args.live) if not any(r["id"] == case for r in previous)]
+    if not pending:
+        print("No trials left.")
+        return 0
+    seen = 0
+    with subprocess.Popen(["node", "--max-old-space-size=480", str(LAB / "mind_trials.mjs")],
+                          cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf8", text=True) as node:
+        def send(obj):
+            node.stdin.write(json.dumps(obj, allow_nan=False)+"\n")
+            node.stdin.flush()
+        send(dict(egg=str(egg), model=model, room=room, cases=pending))
+        for line in node.stdout:
+            row = json.loads(line)
+            if "result" in row:
+                result = dict(row["result"], model=model, room=room, live=args.live)
+                with results.open("a", encoding="utf8") as out:
+                    print(json.dumps(result), file=out)
+                seen += 1
+                continue
+            if time.monotonic() > deadline-35:
+                send(dict(stop=True))
+                break
+            traces = []
+            start = time.monotonic()
+            response = {}
+            def first(text):
+                response["preview"] = dict(text=text, ms=round(1000*(time.monotonic()-start)))
+            try:
+                options = dict(first=first) if "first" in inspect.signature(life.think).parameters else {}
+                response["reply"] = life.think(row["kind"], row["c"], **options)
+            except (TimeoutError, OSError, RuntimeError):
+                send(dict(stop=True))
+                raise
+            except (KeyError, ValueError, TypeError) as error:
+                if not args.live:
+                    raise
+                response["error"] = str(error)[:200]
+            response["ms"] = round(1000*(time.monotonic()-start))
+            with raw.open("a", encoding="utf8") as out:
+                print(json.dumps(dict(id=row["id"], kind=row["kind"], name=row["c"]["name"], live=args.live,
+                                      model=model, traces=traces, **response), allow_nan=False), file=out)
+            send(response)
+        if node.wait(timeout=15):
+            raise RuntimeError("World driver failed")
+    print(profile, model, seen, "completed,", len(pending)-seen, "remaining")
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--before", action="store_true")
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--run", default="mind-live", type=lambda s: s if re.fullmatch("[A-Za-z0-9_-]{1,40}",s) and s!="mind-offline" else parser.error("Choose a simple live run name."))
+    args = parser.parse_args()
+    if args.live and not os.environ.get("EGG_MIND_BATCH"):
+        env = dict(os.environ, EGG_MIND_BATCH="1")
+        sys.exit(subprocess.run([*PY, "../tools/slot.py", "model", "--", *PY, str(Path(__file__).resolve()),
+                                 *sys.argv[1:]], cwd=ROOT, env=env).returncode)
+    sys.exit(main(args))

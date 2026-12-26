@@ -21,6 +21,7 @@ import threading
 import time
 
 import studio
+import streaming
 
 _studio = Path.home() / ".lmstudio"
 _backends = _studio / "extensions/backends"
@@ -110,7 +111,14 @@ class _Server:
     def alive(self):
         return self.process.poll() is None
 
-    def request(self, path, payload=None, timeout=1):
+    def request(self, path, payload=None, timeout=1, draft=None):
+        if draft:
+            answer = streaming.post(_loopback, self.port, path, payload, timeout, draft,
+                                    {"Authorization": "Bearer " + self.key})
+            if answer is not None:
+                return answer
+            payload = {**payload, "stream": False}
+            payload.pop("stream_options", None)
         conn = http.client.HTTPConnection(_loopback, self.port, timeout=timeout)
         try:
             headers = {"Authorization": "Bearer " + self.key, "Content-Type": "application/json"}
@@ -158,20 +166,29 @@ class _Studio:
             self.seen = time.monotonic()
         return True
 
-    def request(self, path, payload=None, timeout=1):
+    def request(self, path, payload=None, timeout=1, draft=None):
         payload = {**payload, "model": self.ident}
         payload.pop("cache_prompt", None)
         payload.pop("chat_template_kwargs", None)
         if self.quiet:
             payload["reasoning_effort"] = "none"
+        def send():
+            if draft and payload.get("stream"):
+                result = streaming.post(studio.HOST, studio.PORT, path, payload, timeout, draft)
+                if result is not None:
+                    return result
+                payload["stream"] = False
+                payload.pop("stream_options", None)
+            return studio.request(path, payload, timeout)
+
         try:
-            answer = studio.request(path, payload, timeout)
+            answer = send()
         except RuntimeError as exc:
             if not self.quiet or "reasoning" not in str(exc).lower():
                 raise
             self.quiet = False
             payload.pop("reasoning_effort")
-            answer = studio.request(path, payload, timeout)
+            answer = send()
         self.seen = time.monotonic()
         return answer
 
@@ -587,7 +604,7 @@ def _wire(schema):
     return {**pack(root), "$defs": definitions}
 
 
-def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5):
+def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5, draft=None):
     """Return one JSON object that follows `schema`. The caller validates its meaning."""
     server = _server
     if not server or not server.alive():
@@ -601,12 +618,14 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5)
         "response_format": {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": _wire(schema)}},
     }
     queued = time.monotonic()
+    if draft:
+        payload.update(stream=True, stream_options={"include_usage": True})
     _gate.enter(rank, server.slots, timeout)
     try:
         began = time.monotonic()
         if server is not _server:
             raise RuntimeError("The local model changed while this turn was waiting.")
-        response = server.request("/v1/chat/completions", payload, timeout=timeout)
+        response = server.request("/v1/chat/completions", payload, timeout=timeout, **({"draft": draft} if draft else {}))
         now = time.monotonic()
     finally:
         _gate.leave(rank)

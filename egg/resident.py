@@ -28,6 +28,7 @@ _REQUIRED = {
 
 
 BRACKETS = 14
+CONVERSATION = """Speak to the person, in your own voice. What caught your interest in their last words or in something you both witnessed? Let that matter. Skip stock openings, paraphrases and automatic praise. A fragment, a longer story, dry humour, a real question, disagreement, changing subject or comfortable silence can all fit. No need to perform or end with a question."""
 # What a turn of work is made of. Any one of these is a piece of real work.
 _MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("action", "notes"), "moves": ("moves",), "shot": ("power",), "play": ("move",),
          "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "program", "remove", "unshape", "press"), "invent": ("parts",)}
@@ -45,7 +46,8 @@ def _ways(kind, fields, thought):
     if kind == "choose":
         ways = [(("do",), fields)] if "do" in fields else []
         ways += [(("wish", "accept"), fields)] if "wish" in fields else []
-    mains = [k for k in _MAIN.get(kind, ()) if k in fields]
+    adapter = hands.ADAPTERS.get(kind)
+    mains = [k for k in getattr(adapter, "MAIN", _MAIN.get(kind, ())) if k in fields]
     for i, main in enumerate(mains):
         if main in fields:
             full = {**fields[main], "minItems": 1} if fields[main].get("type") == "array" else fields[main]
@@ -56,7 +58,8 @@ def _ways(kind, fields, thought):
                 work = {"see": fields["see"], main: full, **work}
             if "give up" in (work.get("then") or {}).get("enum", []):
                 work["then"] = one([k for k in work["then"]["enum"] if k != "give up"])  # Giving up has its own answer without a new piece.
-            extra = {"phrase": ["bpm"] if main == "notes" else [], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"], "moves": ["see"]}.get(kind, [])
+            extra = {"phrase": ["bpm"] if main=="notes" else [], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"], "moves": ["see"]}.get(kind, [])
+            extra = getattr(adapter, "NEED", {}).get(main, extra)
             need = tuple(dict.fromkeys([main, *base, *extra]))
             if kind == "site" and work.get("say") is not None:
                 # Keep see and the edit adjacent. A resident who starts with
@@ -88,11 +91,34 @@ def _request(kind, c):
     if kind == "note":
         return "", "text is a private notebook entry, if you want one.", dict(text=words(250)), dict(temperature=.9)
     if kind == "line":
-        text = ("With " + tidy(c.get("peer"), 20) + ". Topic: " + tidy(c.get("topic"), 100) + "\n" +
-                act._rows(c, "conversation", 6) + "\nthen finished leaves now, keep talking continues.")
-        return "", text, dict(gesture=one(hands.GESTURES), then=one(["keep talking", "finished"])), dict(temperature=.95)
+        members = [tidy(n, 16) for n in (c.get("members") or [])[:6] if n != c["name"]]
+        invitees = [tidy(n, 16) for n in (c.get("invitees") or [])[:20]]
+        fields = dict(gesture=one(hands.GESTURES), then=one(["keep talking", "finished"]))
+        text = "With " + (", ".join(members) or tidy(c.get("peer"), 30)) + "."
+        if not c.get("turn") and c.get("topic"):
+            text += " Opening subject: " + tidy(c.get("topic"), 120)
+        if members:
+            fields.update(to=one(["everyone"] + members), keep=one(["question", "agreement", "idea"]))
+            text += (" Optional to offers the next turn. keep marks a spoken question, idea or mutual agreement.")
+            if invitees:
+                fields["invite"] = one(invitees)
+                text += " invite asks one nearby person to join: " + ", ".join(invitees) + "."
+        if len(members) > 1:
+            fields.update(listen=hands.number(0, 1800), cutIn={"type": "boolean"})
+            if listening := [n for n in members if n in (c.get("listening") or [])]:
+                text += " Listening: " + ", ".join(listening) + "."
+            text += (" With three or more, then finished leaves only you. Others continue until fewer than two remain. "
+                     "Silence passes the turn now. mind later delays only you. Set listen to seconds to listen until "
+                     "addressed, named or time is up (0 waits for an address or name). cutIn true asks for the floor on return.")
+        else:
+            fields["pause"] = hands.number(0, 30)
+            text += " With two, then finished ends the talk for both. Omit say for silence, pause sets seconds."
+        text += " Choose keep talking to stay."
+        if c.get("conversation"):
+            text += "\nHeard here, latest last:\n"
+        return CONVERSATION, text + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330), fields, dict(temperature=.95)
     if kind == "reply":
-        return "", "Host message: " + tidy(c.get("text"), 900), {}, dict(temperature=.7)
+        return CONVERSATION, "Host message: " + tidy(c.get("text"), 900), {}, dict(temperature=.7)
     if kind == "answer":
         return "", "Viewer " + tidy(c.get("viewer"), 26) + " wrote: " + tidy(c.get("question"), 200), {}, dict(temperature=.8)
     if kind == "move":
@@ -103,28 +129,74 @@ def _request(kind, c):
     raise ValueError("Unknown request.")
 
 
-def _evidence(c):
+def _focus(c, kind):
+    """Short local names point back to the original, revalidated source."""
+    a = c.get("attention") or {}
+    quiet = kind == "line" and not (c.get("considered") or (c.get("motion") or {}).get("lines"))
+    ids, labels = {}, []
+    for t in a.get("targets") or []:
+        key, label = t["id"], tidy(t["label"], 80)
+        if len(key)>96 or quiet and key != a.get("focus"):
+            continue
+        alias = key
+        if re.fullmatch(r"(?:thought|body|sound):(?:\w+:)?[a-z0-9]+-[a-z0-9]+", key):
+            alias = "source " + str(len(ids)+1)
+            label = label.replace("World report", "news").replace(" 0s ago", " just now")
+            if key.startswith("thought:report:") and key != a.get("focus"):
+                label = next((tidy(e["text"], 220) for e in a.get("interrupts") or []
+                              if e["id"] == key and e["text"] != c.get("spot")), label)
+        ids[alias] = key
+        if quiet:
+            continue
+        name = key.split(":")[-1].replace(" ", "").lower()
+        labels.append(alias if name == label.replace(" ", "").lower() else f"{alias} ({label})")
+    return ids, labels
+
+
+def _evidence(c, kind, labels):
     small = act.compact(c)
-    lines = [act.scene(c)]
+    lines = [act.scene({**c, "goal": ""} if kind=="play" else c)]
     a = c.get("attention") or {}
     if a:
-        lines.append("Attention targets: " + " | ".join(t["id"] + " " + tidy(t["label"], 80) for t in a.get("targets") or []))
-        lines.append("Focus: " + str(a.get("focus") or "none") + ". " + " ".join(tidy(t, 320) for t in (a.get("detail") or [])[:4]))
-        lines.extend("Fringe: " + tidy(t, 220) for t in (a.get("fringe") or [])[:3])
-        lines.extend(f"Interruption {t['id']} at {t['at']}: " + tidy(t["text"], 220) for t in (a.get("interrupts") or [])[:2])
+        if labels:
+            lines.append("For focus: " + " | ".join(labels))
+        elif kind=="line":
+            lines.append('Use mind "attend" to see focus options.')
+        for t in (a.get("detail") or [])[:4]:
+            lines.append(re.sub(r"^World report [0-9]+s ago — ", "", tidy(t, 320)))
+        lines.extend(tidy(t, 220) for t in (a.get("fringe") or [])[:3]
+                     if kind!="line" or not t.startswith(("Also in view", "Other sounds")))
+        for event in (a.get("interrupts") or [])[:2]:
+            notice = tidy(event["text"], 220)
+            if event["id"] == a.get("focus") or notice in lines or notice == c.get("spot") or any(notice in t for t in labels):
+                continue
+            if kind=="line" and notice=="You heard something." and c.get("conversation"):
+                continue
+            lines.append(notice)
         lines.extend(f"Private slot {i}: {t}" for i, t in enumerate((a.get("working") or [])[:4], 1) if t)
     if c.get("history"):
         lines.append("Earlier messages:\n" + act._rows(c, "history", 2 if small else 6, 160 if small else 240))
+    if c.get("record"):
+        lines.append(tidy(c["record"], 360 if small else 650))
+    if c.get("nextStep"):
+        lines.append("Your open intention, yours to keep, change or drop: " + tidy(c["nextStep"], 160))
+    if c.get("talkNotes"):
+        lines.append("Earlier remarks, labelled by the speaker (check what still holds):\n" +
+                     act._rows(c, "talkNotes", 1 if small else 4, 180))
     for key, label, limit in (("doing", "In progress", 180), ("subject", "Subject", 300), ("with", "Working with", 200),
                               ("from", "From", 20), ("viewer", "Viewer", 26),
                               ("plan", "Your private plan", 240), ("feedback", "Latest result", 900),
                               ("workError", "Computer", 220)):
+        if key=="feedback" and c.get("done") and c["done"][-1]==c.get(key):
+            continue
+        if (kind, key) in (("asked", "from"), ("answer", "viewer")) or key=="subject" and c.get(key)==c.get("task"):
+            continue
         if c.get(key):
             lines.append(label + ": " + act.excerpt(str(c[key]), min(350, limit) if small else limit))
     if c.get("done"):
         lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(480 if small else 2800):])
     if c.get("help"):
-        lines.append("Requested help:\n" + help_for(c, c["help"]))
+        lines.append("Requested help:\n" + (express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
     return "\n".join(t for t in lines if t)
 
 
@@ -179,7 +251,7 @@ def _control(raw):
     return mode, arg if mode in ("think", "help") else "", seconds, edits
 
 
-_OWN = [" ".join(s.split()).lower() for s in re.split(r"(?<=[.?!])\s+", mind.TRUTH + " " + mind.INDEX + " " + mind.CONTROLS) if len(s) > 45]
+_OWN = [" ".join(s.split()).lower() for s in re.split(r"(?<=[.?!])\s+", " ".join((mind.TRUTH, mind.INDEX, mind.CONTROLS, mind.CUES, CONVERSATION))) if len(s) > 45]
 
 
 def _recited(text):
@@ -247,8 +319,10 @@ def turn(kind, c, voice, ask, said, identity=""):
     """One inference, no fallback action or speculative second pass."""
     v2 = c.get("agency") == 2
     order = ordered(kind, c)
-    c = {**c, "must": order}
+    c = {**c, "must": order, "_explained": False}
     rules, task, fields, options = _request(kind, c)
+    if kind in ("choose", "act", "hear") and (summary := hands.summaries()):
+        rules += "\n" + summary
     workshop = c.get("workshop") if kind == "code" and make else None
     if kind == "code" and c.get("workshop") is not None and make is None:
         c["workError"] = "Workshop unavailable. The operation parser is missing."
@@ -265,10 +339,6 @@ def turn(kind, c, voice, ask, said, identity=""):
             task += ('\nUse the fewest parts or points needed. For revolved shapes prefer saveTurn. '
                     'For machines use sheet ending in test; save; build. Inspect via ops. Python commands: '
                     + ", ".join(fields["do"]["enum"][:-1]) + '. Leave exits this session.\n')
-            if c.get("files"):
-                task += "Computer files: " + c["files"][:400] + "\n"
-            if c.get("program"):
-                task += "Current Python: " + act.excerpt(c["program"], 700) + "\n"
         rules += "\n" + make.RULES
         if not workshop.get("kind") and hasattr(make, "SOLID") and hasattr(make, "MACHINE"):
             # A new, empty editor offers both vocabularies. Its first operation
@@ -286,10 +356,16 @@ def turn(kind, c, voice, ask, said, identity=""):
     spoken = "reply" if kind == "hear" else "say"
     if not c.get("muted") and (v2 or not c.get("quiet")):
         fields[spoken] = words(580 if kind == "reply" else 480 if kind == "hear" else 360)
+    ids, labels = _focus(c, kind)
+    c["_focusIds"] = ids
     if v2:
         fields.pop("gesture", None)  # All live gestures belong to the bracketed line.
-        ids = [t["id"] for t in (c.get("attention") or {}).get("targets") or [] if len(t["id"]) <= 96]
-        fields = {"focus": one([""] + ids), "mind": words(206), **fields}
+        fields = {"focus": one(["", *ids]), "mind": words(206), **fields}
+        if kind in ("choose", "act", "line") and not c.get("private"):
+            fields["nextStep"] = words(160)
+            task += '\nOptional private nextStep keeps an intention across days. Omit to retain, "" to clear. It starts no work.'
+            if kind == "choose":
+                task += " You can pick up a project, learn from a failure, teach someone or ask your host if a decision matters."
     if spoken in fields:
         fields = {**{k: fields[k] for k in ("focus", "mind", spoken) if k in fields}, **fields}
     schema = {**obj(**fields), "required": ["steps", "then"] if kind == "act" else ["answer"] if kind == "asked" else []}
@@ -333,8 +409,10 @@ def turn(kind, c, voice, ask, said, identity=""):
         if "saveTurn" in fields:
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
+        # Desktop actions such as opening an app need no source code.
+        runs = ("run", "build it", "save it", "put it on the chip")
         for needs_program in (True, False):
-            allowed = [op for op in actions if (op not in ("leave", "open a file") and not c.get("program")) == needs_program]
+            allowed = [op for op in actions if (op in runs and not c.get("program")) == needs_program]
             if allowed:
                 ways.append((("do", "program") if needs_program else ("do",), {**desk, "do": one(allowed)}))
         if "mind" in plain and not thought:
@@ -342,7 +420,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":
         ways = _ways(kind, fields, thought)
-        if kind == "choose" and "target" in fields:
+        if kind == "choose" and ("target" in fields or c.get("explicitPause")):
             # Each activity comes with its own targets only.
             first = {**{k: fields[k] for k in ("focus", "mind", "say") if k in fields}, **fields}
             aimed = [w for w in act.choice_schema(c, first)["anyOf"] if w["required"]]
@@ -379,17 +457,20 @@ def turn(kind, c, voice, ask, said, identity=""):
             result = c.pop("feedback")
             if result not in task:
                 task += "\nLatest result: " + act.excerpt(result, 700)
-    if kind in _MAIN and c.get("task") and c["task"] != c.get("subject"):
+    if kind in _MAIN and c.get("task"):
         task += "\nOriginal task: " + act.excerpt(c["task"], 900)
-    text = _evidence(c) + "\n\n" + task
+    text = _evidence(c, kind, labels) + "\n\n" + task
+    if order and c.get("instruction") and c["instruction"] != c.get("task"):
+        text += "\nOriginal host Order (preserve every part): " + tidy(c["instruction"], 900)
     if spoken in fields:
         text += "\nOptional words or bracket cues go in " + spoken + "."
     if order and kind == "hear":
-        text += ("\nAn answer is conversation and ends this turn immediately. For work, include your words in reply "
-                 "alongside quick or kind order with steps. For a project the start step opens its tools now. "
-                 'No future action follows a promise by itself. ' +
+        text += ("\nAn answer ends this turn. A promise does no work. Use quick or kind order with steps. " +
                  ('Only {"kind":"stop","reply":"..."} cancels an activity. ' if "stop" in fields["kind"]["enum"] else '') +
                  'Reply in your own words.')
+    if order and kind in ("hear", "act") and c.get("controls"):
+        text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
+                 "Check every requested output after moving inputs. Ask the host only if the ambiguity remains.")
     image = c.get("image") if c.get("vision") is not False else None
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
     if kind == "stroke" and image and c.get("reference"):
@@ -403,6 +484,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         return read(raw)
     except ValueError as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
+        c["_explained"] = isinstance(e, act.NoReading)
         told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
@@ -412,7 +494,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                          'Use the actual choices above. No observation or memory can put a missing object in your hand.')
         else:
             told += " Choose again, the same thing or another."
-        return read(ask(system, [content[0], {"type": "text", "text": told}] if image else told, schema, **options))
+        return read(ask(system, [*content[:-1], {"type": "text", "text": told}] if image else told, schema, **options))
 
 
 def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
@@ -428,12 +510,19 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         if not _fits(raw, short):
             raise ValueError("quick is one available step that completes the whole request.")
         raw.update(kind=accept, steps=[act.expand_step(raw.pop("quick"), aliases)], finished=True)
+    # A made-up citation is never a reading, even when they insist on closing.
+    if (kind == "act" and act._needs_receipt(c) and raw.get("then") == "finished" and raw.get("steps") == []
+            and "verified" in raw and raw["verified"] not in schema["properties"].get("verified", {}).get("enum", [])):
+        raw.pop("verified")
     if c.get("agency") == 2 and not _fits(raw, dict(type="object", properties=schema["properties"], required=[])):
         raise ValueError("Invalid choice or unavailable target.")
-    if any(_recited(raw.get(k)) for k in (spoken, "thought", "think", "goal", "idea", "mind")):
+    if any(_recited(raw.get(k)) for k in (spoken, "thought", "think", "goal", "idea", "mind", "nextStep")):
         raise ValueError("Those are your private instructions. Use your own words, or leave them out.")
     supplied = spoken in raw
     line = _spoken(raw.pop(spoken, ""), said)
+    intention = raw.pop("nextStep", None)
+    if raw.get("focus"):
+        raw["focus"] = c["_focusIds"].get(raw["focus"], raw["focus"])
     mode, text, seconds, edits = _control(raw)
     plan = ""
     if mode == "think" and workshop is not None and raw.keys() & {"ops", "sheet", "saveTurn"}:
@@ -480,6 +569,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         _once(out)
     if plan:
         out["think"] = plan
+    if intention is not None:
+        out["nextStep"] = tidy(intention, 160)
     if edits:
         out["edits"] = edits
     for row in [out, *out.get("steps", [])]:

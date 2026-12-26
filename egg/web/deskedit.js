@@ -127,7 +127,7 @@ export function deskAction(s,n,a,r,say){
         if(['run','build it','put it on the chip'].includes(r.do)&&r.program?.trim())change(a,checkSource(r.program))
         return false
     }
-  }catch(e){say(e.message)}
+  }catch(e){a.computerError=e.message;say(e.message)}
   return true
 }
 export function recordScreen(s,a,by,head,body,run){

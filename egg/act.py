@@ -61,14 +61,18 @@ def _groups(c, activities):
 
 
 def choice_schema(c, fields):
-    if "target" not in fields:
-        return {}
     plain = {k: v for k, v in fields.items() if k != "target"}
     branches = []
     for ids, options in _groups(c, fields.get("do", {}).get("enum", [])).items():
         branch = {**plain, "do": one(options)}
         if ids:
             branch["target"] = one(list(ids))
+        if c.get("explicitPause") and "nothing" in options:
+            branches.append({**obj(**{**branch, "do": one(["nothing"])}), "required": ["do", "minutes"]})
+            options = [v for v in options if v != "nothing"]
+            if not options:
+                continue
+            branch["do"] = one(options)
         branches.append({**obj(**branch), "required": ["do"]})
     # Silence, reflection and wish decisions are possible without starting an activity.
     free = {k: v for k, v in plain.items() if k != "do"}
@@ -125,8 +129,10 @@ def _activities(c, options=START, field="together"):
         if not c.get("riding"):
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(names_(c, "small")) or "none in view") + ".")
         lines.append("To change your own clothes use do wear with outfit " + ", ".join(OUTFITS) + ".")
+        if c.get("explicitPause"):
+            lines.append("For start rest include minutes (1–30, or 0 to stay indefinitely).")
     elif "own steps" in options:
-        lines.append("You can change your outfit through own steps.")
+        lines.append("Own steps opens movement, looking, handling things, machine controls, changing clothes and asking a peer.")
     pairs = [v for v in options if activity_key(c, v) in DUO]
     people = _partners(c)
     if pairs and people and not c.get("private"):
@@ -185,7 +191,7 @@ def scene(c):
             out.append(head + ":\n" + rows)
     if c.get("book"):
         count = 1 if compact(c) else 4 if c.get("agency") == 2 else 40
-        out.append("Your notebook:\n" + "\n".join("- " + tidy(t, 260) for t in c["book"][-count:]))
+        out.append("Your notebook (past beliefs, check against today's view):\n" + "\n".join("- " + tidy(t, 260) for t in c["book"][-count:]))
     inner = [("Your feeling", _text(c, "feeling", 60)), ("What you want over a longer time", _text(c, "goal", 200)), ("Your last private thought", _text(c, "thought", 240))]
     out += [head + ": " + v for head, v in inner if v]
     return "\n".join(t for t in out if t)
@@ -250,6 +256,13 @@ def steps_schema(c, *, listed=False):
                 fields["target"] = one(list(ids))
             if c.get("agency") == 2:
                 fields["posture"] = one(POSTURE)
+            if c.get("explicitPause") and "rest" in options:
+                rows.append({**obj(**{**fields, "activity": one(["rest"]), "minutes": number(0, 30)}),
+                             "required": ["do", "activity", "minutes"]})
+                options = [v for v in options if v != "rest"]
+                if not options:
+                    continue
+                fields["activity"] = one(options)
             rows.append({**obj(**fields), "required": ["do", "activity"]})
     add("body", poses=some(obj(**POSE, tenths=number(2, 30)), 1, 6))
     add("look", at=one(anything))
@@ -290,6 +303,10 @@ def _matches(value, choices):
     # A bare noun may omit a qualifier. Never discard a requested qualifier or
     # accept a substring of another word, and never pick between two matches.
     return [name for name, norm in names.items() if norm.endswith(" " + key)]
+
+
+class NoReading(ValueError):
+    """One chance to reconsider an unmeasured finish."""
 
 
 class UnresolvedReference(ValueError):
@@ -424,6 +441,7 @@ def memory(kind, c, voice, ask):
     if kind == "chapter":
         # The oldest pages of a long life become a memory. Its owner decides what stays.
         r = ask(voice, "Your memory gets too long. Everything in your life so far up to the line \"" + _text(c, "until", 160) + "\" will be forgotten word by word. Write down what of it, and of what you remember from even earlier, should stay with you: people, promises, feelings, what you made and where, what you learned, what your host wants. "
+                  "Keep unresolved questions, the last verified stage of each project and what failed. Separate intentions and hearsay from outcomes. "
                   "past: first person, plain and concrete, at most 25 sentences.", obj(past=words(4200)), temperature=.5, tokens=1300, timeout=110)
         return {"past": tidy(r["past"], 4200)}
     if kind == "memo":
@@ -442,6 +460,24 @@ def names_(c, key):
     return list(dict.fromkeys(tidy(t, 40) for t in c.get(key) or []))[:60]
 
 
+def _observations(c):
+    """An empty finish can cite a reading the resident actually received."""
+    evidence = {}
+    if c.get("where"):
+        evidence["here"] = _text(c, "where", 900)
+    if c.get("image") and c.get("vision") is not False:
+        evidence["view"] = "the current view"
+    for i, row in enumerate((c.get("machines") or [])[-5:], 1):
+        evidence["machine " + str(i)] = tidy(row, 260)
+    for i, row in enumerate(((c.get("attention") or {}).get("detail") or [])[:4], 1):
+        evidence["focus " + str(i)] = tidy(row, 320)
+    return evidence
+
+
+def _needs_receipt(c):
+    return c.get("explicitPause") and not c.get("stepSucceeded", bool(c.get("done")))
+
+
 def request(kind, c):
     """Expose the current task and feasible operations, without choosing any of them."""
     order = c.get("must")
@@ -452,28 +488,34 @@ def request(kind, c):
         text = ("Message from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900] + "\n" +
                 ("kind order does it with steps, cannot for a real obstacle, " + ("stop for an explicit stop, " if busy else "") + "talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
                  "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
-                " reply is optional, talk without a reply is silence. task carries the details of accepted work. when now or after current work. "
-                "Your reply is heard before your steps. Speak from what has happened so far. A say step can speak after an action. "
-                "Set finished true when successful completion of the listed steps fulfils the whole request. "
-                "Set it false only if you need another decision after seeing the results. Completed steps stay done. Each start opens a whole session with further decisions and results. "
-                "Start it only once, as the last step. A second start opens a separate session. Put the whole idea in one step. The full request follows you there. remember adds a notebook entry.\n" + _activities(c))
+                " Optional reply comes before steps. A say step speaks later. task names the work. when now or after current work. "
+                "finished true if successful steps fulfil the entire request, false to decide again from results. "
+                "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c))
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
         return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
-        text = ("Task: " + _text(c, "task", 300) +
+        text = ("Task: " + _text(c, "task", 900) +
                 "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
-                ("cannot for an obstacle." if order else "stop to leave.") +
-                " Check the measured results. Plan only what is still needed. If the task is complete, steps [] "
-                "with then finished closes it. If no duration was requested you choose when a performance is complete. "
+                ("cannot for an obstacle, " if order else "") + "stop to leave unfinished." +
+                " Words in say move nothing. Check each part against results. finished closes after successful steps, "
+                "or [] if results already show completion. If no duration was requested you choose when a performance is complete. "
                 "A body step can hold up to six poses. You can request another turn after seeing how these went.\n" + _activities(c))
-        fields = dict(think=words(150), steps=some(steps_schema(c), 0, 5), then=one(["keep going", "finished", "cannot" if order else "stop"]))
+        fields = dict(think=words(150), steps=some(steps_schema(c), 0, 5),
+                      then=one(["keep going", "finished", "stop"] + (["cannot"] if order else [])))
+        if _needs_receipt(c):
+            evidence = _observations(c)
+            text += "\nNo successful step recorded. Words alone cannot finish physical work."
+            if evidence:
+                fields["verified"] = one(list(evidence))
+                text += " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
         return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.45 if order else .8, tokens=2100)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
         wishes = [int(w) for w in c.get("wishIds") or []][:4]
         activities = list(dict.fromkeys(options + (c.get("wishKinds") or [])))
         text = ("Your time. Optional private thought, feeling and goal. do: " + "; ".join(options) +
-                ". own steps uses idea to describe work. nothing pauses for 1–30 minutes, or minutes 0 stays open-ended until an interruption or another choice. "
+                ". say is speech only. To act choose the activity, or do 'own steps' with your idea to start real work. "
+                "For nothing always give minutes: 1–30, or explicitly 0 for an open-ended pause until interrupted. "
                 "with: alone or someone to invite. Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
                 ("\nUnavailable: " + _text(c, "taken", 300) if c.get("taken") else "") +
                 ("\nTo answer a viewer wish, specify wish number and accept true or false." if wishes else "") + "\n" + _activities(c, activities, "with"))
@@ -490,12 +532,16 @@ def request(kind, c):
         return "", text, fields, dict(temperature=.95)
     if kind == "asked":
         answers = ["yes, now", "no"]
-        if not (c.get("greeting") or c.get("offer") or c.get("pair")):
+        if not (c.get("greeting") or c.get("offer") or c.get("pair") or c.get("talk")):
             answers.insert(1, "yes, after this")
         if c.get("orderActive"):
             answers.remove("yes, now")
         text = tidy(c.get("from"), 20) + " offers or asks: " + (_text(c, "greeting", 30) or _text(c, "text", 240))
-        return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", dict(answer=one(answers)), dict(temperature=.85)
+        fields = dict(answer=one(answers))
+        if c.get("talk") and "yes, now" in answers:
+            fields["cutIn"] = {"type": "boolean"}
+            text += " With yes, now you can request the next turn (cutIn true), or listen."
+        return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
         chips = names_(c, "chips")
         pc = c.get("computer") or {}
@@ -514,13 +560,16 @@ def request(kind, c):
             does.append("display")
         does.append("leave")
         text = ("At the computer. do: " + ", ".join(does) + ". Leave is available immediately. "
-                "program replaces the source unless omitted. name identifies a file or building. "
-                "edit lines uses name 3-5 or 3 and program as replacement, empty deletes. replace uses old text, a line of --- and new text. "
-                "test appends your assertions for one run. undo restores editor text. open app uses name code/files/notes/calculator/camera/sky/printer/games/workshop; program holds note or expression in x. Pictures are public. " +
+                "program replaces the source unless omitted. name identifies a file or building. " +
+                ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. replace uses old text, a line of --- and new text. "
+                 "test appends your assertions for one run. undo restores editor text. " if c.get("program") else "") +
+                "open app uses name code/files/notes/calculator/camera/sky/printer/games/workshop; program holds note or expression in x. Pictures are public. " +
                 ("key name e.g. left presses for .35s. mouse name e.g. 20 40 click. " if pc.get("running") else "") +
                 ("display name off or " + ", ".join(pc["displays"]) if pc.get("displays") else "") +
-                "\nFiles: " + _text(c, "files", 400) + "\nChips: " + ", ".join(chips) +
-                "\nCurrent program " + _text(c, "file", 40) + ":\n" + excerpt(str(c.get("program") or ""), 1500 if compact(c) else 6000))
+                ("\nFiles: " + _text(c, "files", 400) if c.get("files") else "") +
+                ("\nChips: " + ", ".join(chips) if chips else "") +
+                ("\nCurrent program" + (" " + _text(c, "file", 40) if c.get("file") else "") + ":\n" +
+                 excerpt(str(c["program"]), 1500 if compact(c) else 6000) if c.get("program") else "\nNo program open."))
         fields = dict(do=one(does), think=words(200), program=words(6000), name=words(36), chip=one(chips or ["none"]))
         return (CODE if c.get("_room", 48000) < 13000 else manual.CODE), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
     if kind == "cook":
@@ -560,7 +609,7 @@ def request(kind, c):
     if kind == "invent":
         part = obj(name=words(18), shape=one(PIECES), at=some(number(0, 10), 3, 3), size=some(number(1, 10), 3, 3), tilt=some(number(-180, 180), 3, 3),
                    color=one(list(INK) + ["white", "silver", "gold"]), moves=one(["still", "spin", "roll", "swing", "bob", "blink"]), axis=one(["x", "y", "z"]), glow={"type": "boolean"})
-        text = "Existing: " + ", ".join(names_(c, "exists")[-12:]) + "\nA gadget uses 3–14 parts. speed 1–9, tone 0–24."
+        text = ("Existing: " + ", ".join(names_(c, "exists")[-12:]) + "\n" if c.get("exists") else "") + "A gadget uses 3–14 parts. speed 1–9, tone 0–24."
         fields = dict(name=words(28), what=words(80), size=one(["hand", "table", "big", "ride"]), does=some(one(POWERS), 1, 3), speed=number(1, 9), tone=number(0, 24), parts=some(part, 3, 14))
         return INVENT, text, fields, dict(temperature=.6, tokens=1500, timeout=110)
     if kind == "play":
@@ -590,12 +639,23 @@ def checked(kind, c, r, said):
                 r["task"] = tidy(r["task"], 260)
             if "remember" in r:
                 r["remember"] = speech(r["remember"], 120)
-        elif "think" in r:
-            r["think"] = speech(r["think"], 150)
+        else:
+            if "think" in r:
+                r["think"] = speech(r["think"], 150)
+            if _needs_receipt(c) and r.get("then") == "finished" and not r.get("steps"):
+                reading = _observations(c).get(r.get("verified"))
+                if reading:
+                    r["verified"] = reading
+                elif c.get("_explained"):
+                    r["unmeasured"] = True
+                else:
+                    raise NoReading("No successful step is recorded. Give steps, cite a current observation, stop, or confirm finished to close without a measured result.")
         _check_references(c, r.setdefault("steps", []))
         for step in r["steps"]:
             op = step["do"]
             if op == "start":
+                if c.get("explicitPause") and step["activity"] == "rest" and "minutes" not in step:
+                    raise ValueError("Choose rest minutes, including 0 only for an open-ended pause.")
                 check_target(c, step["activity"], step)
                 _partner(c, step["activity"], step, "together")
                 if "idea" in step:
@@ -607,6 +667,8 @@ def checked(kind, c, r, said):
         return r
     if kind == "choose":
         selected = r.get("do")
+        if c.get("explicitPause") and selected == "nothing" and "minutes" not in r:
+            raise ValueError("Choose minutes for nothing: 1–30, or 0 for an open-ended pause.")
         if r.get("accept") and r.get("wish") and c.get("wishKinds"):
             selected = c["wishKinds"][c["wishIds"].index(r["wish"])]
         check_target(c, selected, r)
