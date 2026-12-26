@@ -8,11 +8,13 @@ import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
 import {gazeAngles} from './express.js';
+import {buildHouse} from './conservatory.js';
+import {finishProps} from './house-details.js';
 import {createDecor} from './decor.js';
 import {createStageView} from './stageview.js';
 import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
-import {pots,boardSpots,land} from './places.js';
+import {boardSpots,land} from './places.js';
 import {looks} from './cast.js';
 import * as blockSurfaces from './materials.js';
 import {useBlockMaterials} from './blockfinish.js';
@@ -133,121 +135,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const {sun,rim,hemi}=light;
   light.attach(scene);
 
-  function buildEgg(){
-  const floorMap=texture(1024,1024,(c,w,h)=>{
-    c.scale(.5,.5);w*=2;h*=2;
-    c.fillStyle='#e8e1d2';c.fillRect(0,0,w,h);
-    for(let i=0;i<7200;i++){
-      c.fillStyle=['#d3bba0','#fbf9ed','#beb4a7','#decfbb'][i%4];
-      c.beginPath();c.ellipse(rand()*w,rand()*h,.5+rand()*2,rand()*4,rand()*PI,0,TAU);c.fill();
-    }
-    c.translate(w/2,h/2);
-    c.fillStyle='#fffaf1';c.beginPath();c.arc(0,0,840,0,TAU);c.fill();
-    for(const [r,line] of [[840,7],[855,2],[975,2]]){
-      c.beginPath();c.arc(0,0,r,0,TAU);c.strokeStyle='#ba9061';c.lineWidth=line;c.stroke();
-    }
-  });
-  // The inlay is unique. The planks and their relief use the shared atlas.
-  const varnish=keep(material('plank',{color:0xaf8d70,scale:2.94,seed:5}).clone());
-  varnish.map=floorMap;varnish.roughness=.32;
-  varnish.surfaceUniforms={...varnish.surfaceUniforms,surfaceAngle:{value:new T.Vector2(Math.cos(.36),Math.sin(.36))}};
-  const floor=mesh(scene,new T.CircleGeometry(7,144),varnish,0,0,0,false);
-  floor.rotation.x=-PI/2;
-  const podium=cyl(scene,0xe8dacf,0,-.15,0,7,6.94,.295,144);podium.castShadow=false;
-
-  // Elliptical shell, broad arches with open views over the planting, and
-  // a doorless entrance centred on +Z. The camera-facing span can be cut away.
-  const spans=[], step=TAU/24,pane=keep(new T.MeshStandardMaterial({color:0xdff2f5,transparent:true,opacity:.16,roughness:.05,metalness:.2,side:T.DoubleSide,depthWrite:false}));
-  weather.glass(pane);
-  const point=(a,t,r=7)=>[r*Math.cos(t)*Math.sin(a),2.3+5.45*Math.sin(t),r*Math.cos(t)*Math.cos(a)];
-  function panel(g,c,a,b,lo,hi,n=3,m=1) {
-    const pos=[],indices=[];
-    for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
-      const h=lo+(hi-lo)*j/m;
-      const q=point(a+(b-a)*i/n,Math.max(0,h));
-      if(h<0)q[1]+=h;
-      pos.push(...q);
-      if(j&&i){const l=j*(n+1)+i; indices.push(l-n-2,l-1,l,l-n-2,l,l-n-1)}
-    }
-    const geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    geo.setIndex(indices);geo.computeVertexNormals();
-    const sheet=mesh(g,geo,c,0,0,0,c!==pane);
-    if(c===pane)sheet.raycast=()=>{}; // Keep the host's through-glass picking.
-  }
-  for(let i=0;i<24;i++){
-    const a=(i-12)*step,b=a+step,mid=a+step*.5;
-    const g=group(scene),rib=0xcca677,plaster=0xf3ece1;
-    const door=Math.abs(mid)<step;
-    const easel=mid>1.8 && mid<2.27;
-    const windowed=!door && !easel && Math.abs(mid)<2.31;
-    const arch=door?.16:windowed?.29:0;
-    if(!door){
-      panel(g,plaster,a,b,-2.19,windowed?-1.77:0);
-      panel(g,0xc39a70,a,b,-2.3,-2.19);
-      if(windowed)pipe(g,rib,.051,[point(a,0),point(mid,0),point(b,0)].map(([x,_,z])=>[x,.53,z]),4);
-    }
-    // Above the telescope the shell is glass.
-    const clear=(mid>1.4&&mid<2)||windowed&&i%3!==1;
-    if(!clear)panel(g,plaster,a,b,arch,1.34,4,12);
-    const ribPts=Array.from({length:15},(_,j)=>point(a,1.34*j/14,6.965));
-    if(Math.abs(a)>.01)ribPts.unshift([6.965*Math.sin(a),0,6.965*Math.cos(a)]);
-    else ribPts.splice(0,2);
-    pipe(g,rib,.052,ribPts,28);
-    if(arch>0)pipe(g,rib,.047,[point(a,arch),point(mid,arch),point(b,arch)],5);
-    if(Math.abs(mid)>2.31){
-      for(let j=0;j<14;j++){
-        const angle=a+step*(j+.5)/14;
-        const slat=box(g,j%2?0xdec29b:0xe7ccaa,6.928*Math.sin(angle),1.57,6.928*Math.cos(angle),.108,3.14,.065);
-        slat.rotation.y=angle;
-      }
-    }
-    bake(g,true);
-    if(windowed)panel(g,pane,a,b,-1.77,arch,4,3);
-    if(clear){panel(g,pane,a,b,arch,1.34,4,12);for(const u of [.6,.95])pipe(g,rib,.03,[point(a,u),point(mid,u),point(b,u)],5)}
-    spans.push({g,angle:mid});
-  }
-  const skylight=torus(scene,0xd4aa72,0,7.605,0,1.6,.095);
-  skylight.rotation.x=PI/2;skylight.castShadow=false;
-
-  const bench=group(scene);
-  const wood=0xbf8856,oak=0xd9ab70,charcoal=0x344640;
-  for(const x of [-3.73,-2.27]){
-    box(bench,charcoal,x,.22,-1.5,.075,.44,.6);
-    contact(bench,x,-1.5,.55,1.3);
-  }
-  for(let j=0;j<5;j++)box(bench,j%2?oak:0xe4b37b,-3,.452,-1.8+j*.15,1.9,.096,.139);
-  bake(bench);
-  const table=group(scene);
-  for(const x of [2.64,4.26])for(const z of [.68,1.42]){
-    cyl(table,charcoal,x,.347,z,.048,.035,.694,12);
-    cyl(table,wood,x,.034,z,.038,.039,.063,12);
-    contact(table,x,z,.52,.48);
-  }
-  box(table,wood,3.45,.669,1.05,1.72,.091,.81);
-  box(table,material('oak',{color:0xb48a64,scale:1.2,wear:.5}),3.45,.735,1.05,1.9,.084,1);
-  for(let j=0;j<5;j++)box(table,material('oak',{color:j%2?0xc99665:0xd1a174,seed:j,wear:.28}),3.45,.778,.65+j*.2,1.9,.004,.199);
-  bake(table);
-  const {fixtures,tray,white,paint:board}=boardAt({group,mesh,box,texture,contact,keep,bake},scene);
-  const plants=group(scene);
-  for(const [x,z,h] of pots){
-    const pot=group(plants,x,0,z);
-    cyl(pot,0xe1b9a0,0,.31,0,.37,.275,.62);
-    cyl(pot,0x785442,0,.617,0,.34,.34,.015);
-    torus(pot,0xeecbb2,0,.615,0,.361,.026).rotation.x=PI/2;
-    contact(plants,x,z,1.52,1.52);
-    for(let i=0;i<14;i++){
-      const stem=group(pot,0,.56,0);stem.rotation.y=i*2.4;
-      const blade=group(stem);blade.rotation.z=.22+rand()*.95;
-      const length=h*(.37+rand()*.38);
-      oval(blade,[0x2d7963,0x639464,0x487e53,0x719d66][i%4],0,length*.51,0,.036,length*.58,.106);
-    }
-  }
-  bake(plants);
-  return {floor,podium,spans,fixtures,tray,bench,table,plants,skylight,white,board};
-  }
   const {floor,podium,spans,fixtures,tray,bench,table,plants,skylight,white,board}=practiceOnly?
-    {spans:[],white:{image:document.createElement('canvas')},board:()=>{}}:buildEgg();
+    {spans:[],white:{image:document.createElement('canvas')},board:()=>{}}:buildHouse({scene,boardAt,weather,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand}});
 
   // These areas are printed on the tabletop in creative mode. They have no
   // collision bodies and belong to the table in the visibility pass.
@@ -269,7 +158,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     buildGrid.visible=false;
   }
 
-  const decor=practiceOnly?null:createDecor({gl,scene,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
+  const decor=practiceOnly?null:createDecor({gl,scene,quality:options.eyes?'low':options.quality,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
   light.attach(scene,decor);
   weather.ground(decor?.outside);
@@ -735,6 +624,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
     rounded.computeVertexNormals();mesh(block,rounded,0xf1b018);
     for(const obj of Object.values(objects))obj.surface=bake(obj.g);
+    finishProps(objects,keep);
   }
   const dotShape=keep(new T.CircleGeometry(1,26));
   const stipple=texture(128,128,c=>{

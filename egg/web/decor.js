@@ -3,14 +3,19 @@ import {blockGeometry,detailPieces} from './blocks.js'
 // Everything the residents use and everything they have made, plus sky, weather
 // and light. Procedural and display-only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
-import {solids,plot,hoop,gallerySlots,lots,trees,land as area,pitch,pond,makers,campfire,boardSpots,landmarks} from './places.js'
+import {solids,plot,hoop,gallerySlots,lots} from './places.js'
 import {createOutside} from './outside.js'
 import {galleryAt} from './boardview.js'
 import {cellPoint} from './build.js'
 import {winner} from './activities.js'
 import {createFurniture} from './furniture.js'
 import {createHeavens,aimAt} from './heavens.js'
-import {loadModel,pieces} from './glb.js'
+import {createOrchard} from './orchard.js'
+import {porchFrame,shades} from './house-details.js'
+import {updateHouse,windowGlass} from './conservatory.js'
+import {material} from './materials.js'
+import {cropGeometry,makePlanter} from './crops.js'
+import {createLand} from './land.js'
 
 const PI=Math.PI,TAU=PI*2,clamp=T.MathUtils.clamp,lerp=T.MathUtils.lerp,smooth=T.MathUtils.smoothstep
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
@@ -30,7 +35,7 @@ const looks={
 }
 for(const l of Object.values(looks))for(const k of ['lamp','hang','ring'])l[k]=col(l[k])
 
-export function createDecor({gl,scene,sun,rim,hemi,make}){
+export function createDecor({gl,scene,quality='high',sun,rim,hemi,make}){
   const {group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}=make
   const wood=0xbf8856,oak=0xd9ab70,charcoal=0x344640,brass=0xd9a94e,cream=0xf6ecd8
   const room=group(scene),outside=group(scene),fx=group(scene)
@@ -56,8 +61,12 @@ float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n(p);p=p*2.03+7.1;a*=.5;}return s;}
 void main(){vec3 q=normalize(d);float y=max(q.y,0.);vec3 c=mix(low,top,pow(smoothstep(0.,.62,y),.72));
 float s=max(dot(q,sunDir),0.);c+=sunCol*((disc>.5?0.:pow(s,900.)*1.6)+pow(s,24.)*.16*(1.-night*.6));if(disc>.5){float r=length(cross(q,sunDir))/.00465;if(s>0.&&r<1.)c=vec3(1.,.93,.78)*(.55+.45*sqrt(1.-r*r));}
-vec2 u=q.xz/(y+.16);float k=smoothstep(.52,.86,fbm(u*1.15+time*.006))*cloud*smoothstep(.02,.2,y);
-c=mix(c,mix(vec3(1.),low,.25)*(1.-night*.78),k*.72);
+vec2 u=q.xz/(y+.16);float vapour=fbm(u*1.89+time*.008);
+float k=clamp(smoothstep(.44,.76,vapour)*cloud*1.36,0.,1.)*smoothstep(.03,.18,y);
+vec3 vapourLight=mix(low*.75,vec3(1.32,1.28,1.19),smoothstep(.45,.57,vapour)-.42*smoothstep(.63,.81,vapour));
+float overcast=smoothstep(.68,1.12,cloud);
+c=mix(c,vapourLight*(1.-night*.94)*(1.-.55*max(cloud-.56,0.)),k*.93);
+c=mix(c,vec3(.38,.413,.43)*(.41+.52*vapour)*(1.-night*.95),overcast*.88);
 if(night>.01){vec3 e=frame*q;vec3 gp=vec3(-.8676,-.1981,.4560),gc=vec3(-.0549,-.8734,-.4838);float b=dot(e,gp),l=dot(e,gc);float w=.1+.07*max(l,0.);
 vec2 mu=vec2(atan(dot(e,cross(gp,gc)),l)*3.,b*7.);float cl=fbm(mu*1.7+3.),du=fbm(mu*3.1+11.);float m=exp(-b*b/(w*w))*(.35+.65*smoothstep(-.6,1.,l))*smoothstep(.2,.8,cl)*(1.-.75*smoothstep(.42,.7,du)*exp(-b*b/.004));
 c+=night*(1.-k)*m*vec3(.115,.12,.15)*smoothstep(-.02,.25,q.y);}
@@ -66,101 +75,27 @@ float r=.55+.45*n(a*30.+vec2(w*9.,time*.5));c+=aurora*b*r*mix(vec3(.12,.95,.55),
 gl_FragColor=vec4(c,1.);
 #include <colorspace_fragment>
 }`}))
-  const dome=new T.Mesh(keep(new T.SphereGeometry(150,40,24)),skyMat);dome.frustumCulled=false;dome.renderOrder=-10;dome.userData.sky=true;outside.add(dome)
+  const dome=new T.Mesh(keep(new T.SphereGeometry(292,40,24)),skyMat);dome.frustumCulled=false;dome.renderOrder=-10;dome.userData.sky=true;outside.add(dome)
 
-  const wide=area.edge+2,rings=[25,36.5,47.5]
-  const ground0=texture(3072,3072,(c,w)=>{
-    const k=w/(wide*2),at=(x,z)=>[w/2+x*k,w/2+z*k]
-    c.fillStyle='#9fc08a';c.fillRect(0,0,w,w)
-    for(let i=0;i<14000;i++){c.globalAlpha=.10;c.fillStyle=['#7fa873','#bcd3a0','#8db77f','#cadbab'][i%4];const r=4+rand()*42;c.beginPath();c.ellipse(rand()*w,rand()*w,r,r*(.4+rand()*.5),rand()*PI,0,TAU);c.fill()}
-    c.globalAlpha=1;c.lineCap=c.lineJoin='round'
-    const walks=[[[0,8],[0,14.4]],[[0,11.6],[-3.4,13],[-5.4,13.6],[-8.6,14.8],[-12,16]],[[-3.6,13],[-8,10.2],[-11,6.5]],[[0,11.8],[5,12.4],[10,10.6],[12.6,9.2]],[[12.4,8.8],[14.4,2],[17,-6],[18.6,-9.4]],[[18.6,-9.4],[8,-16],[-2,-21],[-6,-23.6]],[[-12.6,17],[-14,19.6],[-15.2,20]],[[-6,-24],[-7,-24.4]],[[0,25.6],[0,60]]]
-    const line=points=>{c.beginPath();points.forEach(([x,z],i)=>{const q=at(x,z);if(!i)return c.moveTo(...q);const p=points[i+1];if(!p)return c.lineTo(...q);const m=at((x+p[0])/2,(z+p[1])/2);c.quadraticCurveTo(...q,...m)});c.stroke()}
-    const road=(color,width)=>{
-      c.strokeStyle=color;c.lineWidth=width*k
-      for(const r of rings){c.beginPath();c.arc(w/2,w/2,r*k,0,TAU);c.stroke()}
-      for(const p of walks)line(p)
-      for(const l of lots){const r=Math.hypot(l.x,l.z),q=rings.findLast(v=>v<r);line([[l.x/r*q,l.z/r*q],[l.x/r*(r-4.4),l.z/r*(r-4.4)]])}
+  const valleyLand=createLand({parent:outside,make,quality})
+  const deck=group(outside),deckOak=material('teak',{color:0xb4926e,scale:2.4})
+  const boards=new T.InstancedMesh(keep(new T.BoxGeometry(3.32,.115,.148)),deckOak,28)
+  const tread=new T.Matrix4()
+  for(let j=0;j<28;j++)boards.setMatrixAt(j,tread.makeTranslation(0,-.058,6.85+j*.152))
+  boards.receiveShadow=true;deck.add(boards)
+  const rails=group(deck)
+  const beacons=basic(0xeee0b8)
+  for(const x of [-1.75,1.75]){
+    for(let i=0;i<4;i++){
+      const z=7.2+i*1.25
+      cyl(rails,0x493e33,x,.26,z,.031,.04,.6,12)
+      cyl(rails,0x4c4237,x,.644,z,.052,.052,.019,12)
+      cyl(deck,beacons,x,.602,z,.039,.039,.074,12)
     }
-    road('#c9b58f',1.7);road('#e9dcbd',1.25)
-    for(const l of lots){
-      c.save();c.translate(...at(l.x,l.z));c.rotate(-l.yaw)
-      c.fillStyle='#d9cfb1';c.beginPath();c.roundRect(-4.3*k,-4.3*k,8.6*k,8.6*k,1.2*k);c.fill()
-      c.strokeStyle='#f3ead0';c.lineWidth=.16*k;c.setLineDash([.5*k,.42*k]);c.beginPath();c.roundRect(-3.85*k,-3.85*k,7.7*k,7.7*k,.9*k);c.stroke();c.restore()
-    }
-    // The open field, with a light grid where the blocks go.
-    const h=makers.half,[fx0,fz0]=at(makers.x-h,makers.z-h)
-    c.fillStyle='#b7c896';c.beginPath();c.roundRect(fx0-.7*k,fz0-.7*k,(2*h+1.4)*k,(2*h+1.4)*k,1.2*k);c.fill();c.strokeStyle='#ffffff30';c.lineWidth=.03*k
-    for(let i=0;i<=h*2;i++){c.beginPath();c.moveTo(fx0+i*k,fz0);c.lineTo(fx0+i*k,fz0+2*h*k);c.moveTo(fx0,fz0+i*k);c.lineTo(fx0+2*h*k,fz0+i*k);c.stroke()}
-    const patch=(x,z,r,color)=>{const [a,b]=at(x,z),g=c.createRadialGradient(a,b,r*.55*k,a,b,r*k);g.addColorStop(0,color);g.addColorStop(1,color+'00');c.fillStyle=g;c.beginPath();c.arc(a,b,r*k,0,TAU);c.fill()}
-    patch(campfire.x,campfire.z,3,'#c2a77f');patch(landmarks.quarry.x,landmarks.quarry.z,4.4,'#b9b4a4');for(const b of boardSpots.slice(1))patch(b.x-Math.sin(b.yaw)*1.2,b.z+Math.cos(b.yaw)*1.2,2.8,'#e0d3b2')
-  })
-  const groundMat=std(0xffffff,{map:ground0,roughness:1})
-  // Fine grain up close, so the grass does not turn to mush next to the camera.
-  groundMat.onBeforeCompile=s=>{
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vGrain;').replace('#include <begin_vertex>','#include <begin_vertex>\nvGrain=(modelMatrix*vec4(position,1.)).xz;')
-    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vGrain;float gh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y);}')
-      .replace('#include <map_fragment>','#include <map_fragment>\nfloat near=clamp(1.-length(vViewPosition)/34.,0.,1.);diffuseColor.rgb*=1.+near*(.26*(gn(vGrain*vec2(23.,9.))*gn(vGrain*vec2(7.,31.))-.27)+.12*(gn(vGrain*1.7)-.5));')
+    for(const y of [.48,.21])box(rails,0x6d5840,x,y,9.05,.016,.016,3.8)
   }
-  const ground=mesh(outside,new T.CircleGeometry(wide,128),groundMat,0,-.02,0,false);ground.rotation.x=-PI/2
-  // The painted land is a circle, so its texture has to follow the full square.
-  const farMat=std(0x9fc08a,{roughness:1})
-  const apron=mesh(outside,new T.RingGeometry(wide-.5,190,72),farMat,0,-.05,0,false);apron.rotation.x=-PI/2
-  const deck=group(outside)
-  for(let i=0;i<7;i++)box(deck,i%2?0xe4d3b4:0xdac6a3,0,-.13,6.98+i*.62,3.32,.26,.6)
-  for(const x of [-1.75,1.75]){for(let i=0;i<4;i++){cyl(deck,0x8f6b48,x,.24,7.2+i*1.25,.035,.04,.76,8);oval(deck,0xffe2a0,x,.67,7.2+i*1.25,.07)}box(deck,0xb58a5c,x,.5,9.05,.04,.05,3.8)}
-  bake(deck,false)
-
-  const hillMat=std(0x8fb3a8,{roughness:1}),hill=new T.InstancedMesh(keep(new T.SphereGeometry(1,24,12)),hillMat,34)
-  for(let i=0;i<34;i++){
-    const a=i*TAU/34+rand()*.1,r=i%2?92:116
-    dummy.position.set(r*Math.sin(a),-2.6,r*Math.cos(a));dummy.scale.set(17+rand()*10,(i%2?9:17)+rand()*11,14+rand()*6);dummy.rotation.set(0,a,0);dummy.updateMatrix();hill.setMatrixAt(i,dummy.matrix)
-    hill.setColorAt(i,col(['#8fb3a8','#9dbfae','#86aaa6','#a9c6b4'][i%4]))
-  }
-  hill.frustumCulled=false;outside.add(hill)
-  const blob=keep(new T.IcosahedronGeometry(1,2)),leafMat=std(0xffffff,{roughness:1})
-  // Five kinds of trees and two kinds of bushes from real models. A felled tree disappears.
-  let grown='?',wood_=null,cut=[]
-  const spare=[],few=(t,n)=>Math.min(n-1,Math.floor(t*n))
-  function instanced(node,list,shadow=true){
-    return pieces(node).map(({geometry,material})=>{
-      const m=new T.InstancedMesh(geometry,material,Math.max(1,list.length));m.castShadow=shadow;m.receiveShadow=true;m.frustumCulled=false
-      list.forEach((q,i)=>{dummy.rotation.set(q.lean||0,q.turn||0,0);dummy.position.set(q.x,q.y||0,q.z);dummy.scale.set(q.w,q.h,q.w);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(q.tint&&/leaf|leaves|foli|needle|petal/i.test(material.name))m.setColorAt(i,q.tint)})
-      m.count=list.length;outside.add(m);spare.push(m);return m
-    })
-  }
-  function plantTrees(felled=[]){
-    cut=felled;const key=felled.join();if(key===grown||!wood_)return
-    grown=key;const gone=new Set(felled)
-    for(const {meshes,ids} of wood_)for(const m of meshes){ids.forEach((id,i)=>{const t=trees[id],k=gone.has(id)?0:1,h=t.h*1.55;dummy.rotation.set(0,t.k*TAU,0);dummy.position.set(t.x,-.03,t.z);dummy.scale.set(h*.92*k,h*k,h*.92*k);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)});m.instanceMatrix.needsUpdate=true}
-  }
-  const leaves=[]
-  const models=Promise.all([loadModel('/models/trees.glb',keep),loadModel('/models/rocks.glb',keep)]).then(([{nodes:t},{nodes:r}])=>{
-    for(const m of [...pieces(t.tree1),...pieces(t.tree2),...pieces(t.tree3),...pieces(t.tree4),...pieces(t.tree5),...pieces(t.bush1),...pieces(t.bush2)])if(!/bark|trunk|wood/i.test(m.material.name)&&!leaves.includes(m.material)){m.material.userData.own=m.material.color.clone();leaves.push(m.material)}
-    const kinds=[[],[],[],[],[]];trees.forEach((q,i)=>kinds[[0,1,0,3,1,2,4,0,3,1][few((q.k*7.31)%1,10)]].push(i))
-    wood_=kinds.map((ids,i)=>({ids,meshes:instanced(t['tree'+(i+1)],ids.map(()=>({x:0,y:-9,z:0,w:.001,h:.001})))}));plantTrees(cut)
-    // Bushes, rocks and flowers around the Egg and along the edge of the land.
-    let seed=4711;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647),open=(x,z,d=1)=>!(Math.abs(x)<2.6+d&&z>0)&&!(Math.abs(x-pitch.x)<pitch.rx+d&&Math.abs(z-pitch.z)<pitch.rz+d)&&Math.hypot(x-pond.x,z-pond.z)>pond.r+d&&!(Math.abs(x-makers.x)<makers.half+d&&Math.abs(z-makers.z)<makers.half+d)&&rings.every(q=>Math.abs(Math.hypot(x,z)-q)>1+d*.4)&&lots.every(l=>Math.hypot(l.x-x,l.z-z)>4.8+d)&&Object.values(landmarks).every(l=>Math.hypot(l.x-x,l.z-z)>1.6+d)
-    const scatter=(n,r0,r1,d,make)=>{const out=[];for(let i=0;i<n*6&&out.length<n;i++){const a=rnd()*TAU,r=r0+Math.sqrt(rnd())*(r1-r0),x=r*Math.sin(a),z=r*Math.cos(a);if(open(x,z,d))out.push({x,z,turn:rnd()*TAU,...make()})}return out}
-    for(const [k,n] of [['bush1',34],['bush2',22]])instanced(t[k],[...scatter(n*.35,7.6,9.6,.1,()=>{const w=.5+rnd()*.5;return {w,h:w}}),...scatter(n,11,60,.8,()=>{const w=.8+rnd()*1.1;return {w,h:w*(.8+rnd()*.3)}})])
-    for(const [k,n] of [['rock1',26],['rock2',12],['rock3',14],['rock4',9],['crystal1',5]])instanced(r[k],scatter(n,12,61,.6,()=>{const w=.5+rnd()*rnd()*2.4;return {w,h:w*(.8+rnd()*.4),y:-.04}}))
-    instanced(r.mushroom1,scatter(40,9,60,.2,()=>{const w=.4+rnd()*.6;return {w,h:w}}))
-    for(const [k,n] of [['flower1',90],['flower2',90],['flower3',80],['flower4',90]])instanced(r[k],[...scatter(n*.3,7.6,10,.05,()=>{const w=.8+rnd()*.5;return {w,h:w}}),...scatter(n,10,60,.1,()=>{const w=.8+rnd()*.7;return {w,h:w}})],false)
-    instanced(r.grass1,scatter(420,7.7,58,.05,()=>{const w=.6+rnd()*.7;return {w,h:w*(.6+rnd()*.5)}}),false)
-  }).catch(e=>console.warn(e.message))
-  // Grass and small flowers, away from everything that is walked or played on.
-  const blades=keep(new T.BufferGeometry());{
-    const pos=[],nor=[];for(let i=0;i<7;i++){const a=i*2.4,r=.18+.1*(i%3),x=r*Math.sin(a),z=r*Math.cos(a),l=.2+.1*(i%2),w=.075;pos.push(x-w*Math.cos(a),-.5,z+w*Math.sin(a),x+w*Math.cos(a),-.5,z-w*Math.sin(a),x+l*Math.sin(a),.5-.12*(i%3),z+l*Math.cos(a));for(let k=0;k<3;k++)nor.push(0,1,0)}
-    blades.setAttribute('position',new T.Float32BufferAttribute(pos,3));blades.setAttribute('normal',new T.Float32BufferAttribute(nor,3))
-  }
-  const tufts=new T.InstancedMesh(blades,std(0xffffff,{roughness:1,side:T.DoubleSide}),5200)
-  for(let i=0;i<5200;){
-    const a=rand()*TAU,r=8.4+Math.sqrt(rand())*(area.edge-9),x=r*Math.sin(a),z=r*Math.cos(a)
-    if(Math.abs(x-pitch.x)<pitch.rx+1.2&&Math.abs(z-pitch.z)<pitch.rz+1.2||Math.abs(x)<2.2&&z>0||Math.hypot(x-pond.x,z-pond.z)<pond.r+.7||Math.abs(x-makers.x)<makers.half+.8&&Math.abs(z-makers.z)<makers.half+.8||rings.some(q=>Math.abs(r-q)<1)||lots.some(l=>Math.hypot(l.x-x,l.z-z)<5.2))continue
-    const h=.09+rand()*.13,f=i%13===0;dummy.rotation.set((rand()-.5)*.5,rand()*3,(rand()-.5)*.5);dummy.position.set(x,h*.42-.02,z);dummy.scale.set(f?.11:.24+rand()*.2,f?.1:h,f?.11:.24+rand()*.2);if(f)dummy.position.y=.05;dummy.updateMatrix();tufts.setMatrixAt(i,dummy.matrix)
-    tufts.setColorAt(i++,col(f?['#f2d35e','#f4f0e6','#e58fae','#9fb4f0'][Math.floor(rand()*4)]:['#8db877','#98c081','#84b070','#a6c78a'][i%4]))
-  }
-  tufts.frustumCulled=false;tufts.receiveShadow=true;outside.add(tufts)
+  bake(rails,false)
+  const grove=createOrchard({parent:outside,keep,quality})
   // Finished creations. One draw call for every block in the valley.
   const detailGeo=keep(blockGeometry('rug'))
   let lotsDetail=[]
@@ -217,43 +152,23 @@ gl_FragColor=vec4(c,1.);
   const updateInstruments=createInstruments({room,parts,keep,contact})
 
   const bedBox=parts.garden=group(room,solids.garden.x,0,solids.garden.z)
-  {
-    const {rx,rz}=solids.garden
-    for(const z of [-rz,rz])for(let j=0;j<3;j++)box(bedBox,j%2?0xb98756:0xc7965f,0,.1+j*.165,z,rx*2,.155,.05)
-    for(const x of [-rx,rx])for(let j=0;j<3;j++)box(bedBox,j%2?0xb98756:0xc7965f,x,.1+j*.165,0,.05,.155,rz*2)
-    for(const x of [-rx,rx])for(const z of [-rz,rz])box(bedBox,0x8c6240,x,.27,z,.085,.56,.085)
-    box(bedBox,0x5c4032,0,.44,0,rx*2-.06,.06,rz*2-.06)
-    for(let i=0;i<60;i++)oval(bedBox,i%3?0x6d4c3a:0x4c3428,(rand()-.5)*1.96,.472,(rand()-.5)*.68,.03+rand()*.03,.013,.03)
-    for(let i=1;i<4;i++)box(bedBox,0xa97a4d,-.98+i*.49,.48,0,.022,.05,rz*2-.08)
-    bake(bedBox);contact(bedBox,0,0,3,1.7)
-  }
+  makePlanter(bedBox,keep)
+  contact(bedBox,0,0,3,1.7)
   const beds=Array.from({length:4},(_,i)=>({g:group(bedBox,-.72+i*.48,.47,-.02),seed:null,wet:mesh(bedBox,keep(new T.PlaneGeometry(.44,.66)),keep(new T.MeshBasicMaterial({color:0x2c1a12,transparent:true,opacity:0,depthWrite:false})),-.72+i*.48,.492,0,false)}))
   for(const b of beds)b.wet.rotation.x=-PI/2
+  const botanical=std(0xffffff,{roughness:.69,vertexColors:true,side:T.DoubleSide})
   function plantModel(g,seed){
-    const leaf=0x4f9a57,leaf2=0x77b562
-    const stem=(x,z,h,c=0x5a9a50)=>cyl(g,c,x,h/2,z,.012,.016,h,7)
-    if(seed==='sunflower')for(const [x,z,h] of [[-.08,.05,.95],[.09,-.09,.75]]){stem(x,z,h);for(let i=0;i<13;i++){const a=i*TAU/13,p=oval(g,0xf6bd31,x+.09*Math.cos(a),h+.09*Math.sin(a),z-.02,.052,.022,.012);p.rotation.z=a}oval(g,0x6b4226,x,h,z-.03,.062,.062,.028);for(const y of [.3,.52])oval(g,leaf,x+(y>.4?.07:-.07),h*y,z,.075,.018,.036)}
-    if(seed==='carrot')for(let i=0;i<9;i++){const x=(i%3-1)*.13,z=(Math.floor(i/3)-1)*.18;oval(g,0xf08530,x,.025,z,.034,.042,.034);for(let j=0;j<5;j++){const a=j*TAU/5+i,q=oval(g,j%2?leaf:leaf2,x+.034*Math.cos(a),.15,z+.034*Math.sin(a),.012,.1,.018);q.rotation.z=-.3*Math.cos(a);q.rotation.x=.3*Math.sin(a)}}
-    if(seed==='potato'){for(let i=0;i<14;i++){const a=i*2.4,r=.045+.013*i;oval(g,i%2?leaf:0x3f8a4c,r*Math.cos(a),.2-.008*i,r*1.25*Math.sin(a),.07,.028,.055)}for(let i=0;i<5;i++)oval(g,i%2?0xd9b777:0xc9a25f,.15*Math.cos(i*1.26),.035,.23*Math.sin(i*1.26),.05,.036,.04);oval(g,0xf6f0ff,.03,.27,.02,.022)}
-    if(seed==='onion')for(let i=0;i<9;i++){const x=(i%3-1)*.13,z=(Math.floor(i/3)-1)*.18;oval(g,i%3===1?0xb0527e:0xe0ad62,x,.04,z,.045,.05,.045);for(let j=0;j<4;j++){const a=j*TAU/4+i,q=oval(g,j%2?leaf:leaf2,x+.02*Math.cos(a),.2,z+.02*Math.sin(a),.009,.13,.009);q.rotation.z=-.16*Math.cos(a);q.rotation.x=.16*Math.sin(a)}}
-    if(seed==='corn')for(const [x,z,h] of [[-.1,-.14,.86],[.1,-.05,.95],[-.08,.07,.9],[.09,.18,.82]]){stem(x,z,h,0x7fae4e);for(let j=0;j<6;j++){const a=j*2.4+x*9,q=oval(g,j%2?leaf:leaf2,x+.075*Math.cos(a),.2+j*.1,z+.075*Math.sin(a),.1,.012,.022);q.rotation.y=-a;q.rotation.z=.5}oval(g,0xf5cf45,x+.03,h*.56,z-.03,.03,.085,.03).rotation.z=-.2;oval(g,0x9cc06a,x+.022,h*.49,z-.02,.034,.06,.034).rotation.z=-.2;for(let j=0;j<4;j++)oval(g,0xe6cf8c,x+.02*Math.cos(j*1.6),h+.04,z+.02*Math.sin(j*1.6),.006,.05,.006)}
-    if(seed==='basil')for(let i=0;i<40;i++){const a=i*2.4,r=.018*Math.sqrt(i)*1.7,q=oval(g,[0x3f9a4a,0x58b04f,0x77c35a][i%3],r*Math.cos(a),.24-.9*r*r*3+.02*(i%3),r*1.35*Math.sin(a),.042,.014,.03);q.rotation.y=-a}
-    if(seed==='tulip')for(let i=0;i<6;i++){const x=(i%3-1)*.13,z=(i<3?-.12:.12),h=.36+i%2*.07;stem(x,z,h);const c=[0xe2526b,0xf2a03c,0xb56bd1][i%3];for(let j=0;j<3;j++){const a=j*TAU/3;oval(g,c,x+.02*Math.cos(a),h+.045,z+.02*Math.sin(a),.032,.062,.032)}oval(g,leaf,x+.035,.13,z,.017,.13,.034).rotation.z=-.22}
-    if(seed==='tomato'){for(const x of [-.1,.1]){cyl(g,0xb58b5a,x,.38,.02,.009,.009,.76,6);for(let i=0;i<7;i++)oval(g,i%2?leaf:leaf2,x+.07*Math.cos(i*2.1),.14+i*.09,.02+.07*Math.sin(i*2.1),.075,.05,.06)}for(let i=0;i<8;i++)oval(g,0xe04330,(i%2?-.1:.1)+.09*Math.cos(i*1.7),.16+i*.07,-.03+.08*Math.sin(i*1.7)-.05,.042)}
-    if(seed==='pumpkin'){for(let i=0;i<9;i++){const a=i*TAU/9;oval(g,i%2?leaf:leaf2,.17*Math.cos(a),.07,.2*Math.sin(a),.085,.022,.07)}for(let i=0;i<8;i++){const a=i*TAU/8;oval(g,i%2?0xef8b2c:0xe57a1e,.055*Math.cos(a),.12,.055*Math.sin(a),.075,.115,.075)}cyl(g,0x6f8d45,0,.25,0,.014,.022,.07,7)}
-    if(seed==='lavender')for(let i=0;i<13;i++){const x=(rand()-.5)*.36,z=(rand()-.5)*.46,h=.34+rand()*.14;stem(x,z,h,0x7fa070);for(let j=0;j<4;j++)oval(g,j%2?0x9d7fd6:0x8568c4,x,h+j*.03,z,.019,.021,.019)}
-    if(seed==='strawberry')for(let i=0;i<8;i++){const x=(i%3-1)*.13+(rand()-.5)*.05,z=(Math.floor(i/3)-1)*.17,b=oval(g,i%2?leaf:leaf2,x,.09,z,.08,.03,.075);b.rotation.y=i;oval(g,0xe3334a,x+.05,.055,z-.06,.026,.034,.026)}
-    bake(g)
+    mesh(g,cropGeometry(seed),botanical)
   }
 
   const ring=parts.hoop=group(room,hoop.x,hoop.y,hoop.z)
   {
     const yaw=Math.atan2(hoop.x,-hoop.z);ring.rotation.y=-yaw // local -Z points at the wall
     const back=hoop.r+.13
-    box(ring,0xf7f7f2,0,.36,-back,1.16,.8,.035);box(ring,0xd9503e,0,.36,-back+.02,.52,.38,.004);box(ring,0xf7f7f2,0,.36,-back+.022,.45,.31,.005)
-    for(const [x,y,w,h] of [[0,.755,1.18,.03],[0,-.035,1.18,.03],[-.575,.36,.03,.8],[.575,.36,.03,.8]])box(ring,0x2f4a63,x,y,-back+.005,w,h,.05)
-    box(ring,charcoal,0,.3,-back-.24,.1,.1,.46);box(ring,0xe2622c,0,0,-back+.07,.12,.05,.14)
-    const r=torus(ring,0xe2622c,0,0,0,hoop.r,.017);r.rotation.x=PI/2
+    box(ring,0xd7d4c6,0,.36,-back,1.16,.8,.035);box(ring,0xb9482e,0,.36,-back+.02,.52,.38,.004);box(ring,0xd7d4c6,0,.36,-back+.022,.45,.31,.005)
+    for(const [x,y,w,h] of [[0,.755,1.18,.03],[0,-.035,1.18,.03],[-.575,.36,.03,.8],[.575,.36,.03,.8]])box(ring,0x47362b,x,y,-back+.005,w,h,.05)
+    box(ring,charcoal,0,.3,-back-.24,.1,.1,.46);box(ring,0xbd4828,0,0,-back+.07,.12,.05,.14)
+    const r=torus(ring,0xbd4828,0,0,0,hoop.r,.017);r.rotation.x=PI/2
     bake(ring)
     const net=[],n=12
     for(let i=0;i<n;i++)for(const d of [-1,1]){let a=i*TAU/n,rr=hoop.r,y=0;for(let j=0;j<4;j++){const b=a+d*TAU/n/2,r2=hoop.r*(1-.13*(j+1)),y2=y-.1;net.push(rr*Math.cos(a),y,rr*Math.sin(a),r2*Math.cos(b),y2,r2*Math.sin(b));a=b;rr=r2;y=y2}}
@@ -263,36 +178,47 @@ gl_FragColor=vec4(c,1.);
 
   const game=parts.game=group(room,solids.game.x,0,solids.game.z)
   {
-    cyl(game,wood,0,.035,0,.24,.27,.07,28);cyl(game,charcoal,0,.38,0,.045,.06,.66,16);cyl(game,oak,0,.735,0,.42,.41,.05,48)
-    bake(game);contact(game,0,0,1.25,1.25)
-    const map=texture(256,256,c=>{c.fillStyle='#22404a';c.beginPath();c.roundRect(4,4,248,248,26);c.fill();c.strokeStyle='#f3e4bf';c.lineWidth=5;c.lineCap='round';for(const t of [87,169]){c.beginPath();c.moveTo(t,24);c.lineTo(t,232);c.moveTo(24,t);c.lineTo(232,t);c.stroke()}})
+    const base=material('walnut')
+    cyl(game,base,0,.035,0,.24,.27,.07,36)
+    cyl(game,material('brass'),0,.38,0,.032,.054,.66,24)
+    cyl(game,base,0,.719,0,.399,.365,.058,56)
+    cyl(game,material('oak'),0,.75,0,.42,.415,.02,64)
+    contact(game,0,0,1.25,1.25)
+    const map=texture(256,256,c=>{c.fillStyle='#2f4943';c.beginPath();c.roundRect(4,4,248,248,26);c.fill();c.strokeStyle='#f3e4bf';c.lineWidth=5;c.lineCap='round';for(const t of [87,169]){c.beginPath();c.moveTo(t,24);c.lineTo(t,232);c.moveTo(24,t);c.lineTo(232,t);c.stroke()}})
     const face=mesh(game,new T.PlaneGeometry(.58,.58),std(0xffffff,{map,transparent:true}),0,.7625,0,false);face.rotation.x=-PI/2
   }
   const marks=Array.from({length:9},(_,i)=>{
     const g=group(game,(i%3-1)*.19,.775,(Math.floor(i/3)-1)*.19),x=group(g),o=group(g)
-    for(const r of [PI/4,-PI/4])box(x,0x35b3a4,0,0,0,.155,.024,.034).rotation.y=r
-    const t=torus(o,0xf0654f,0,0,0,.052,.016);t.rotation.x=PI/2
+    for(const r of [PI/4,-PI/4])box(x,0x287864,0,0,0,.155,.024,.034).rotation.y=r
+    const t=torus(o,0xc45639,0,0,0,.052,.016);t.rotation.x=PI/2
     x.visible=o.visible=false
     return {g,x,o}
   })
 
   const lamp=parts.lamp=group(room,solids.lamp.x,0,solids.lamp.z)
   cyl(lamp,charcoal,0,.02,0,.16,.17,.04,28);cyl(lamp,brass,0,.8,0,.014,.016,1.54,10);contact(lamp,0,0,.8,.8);bake(lamp)
-  const shadeMat=std(0xfff1d8,{emissive:0xffc27a,emissiveIntensity:.9,side:T.DoubleSide})
+  const shadeMat=keep(material('linen',{color:0xe2d2b5,scale:.34}).clone())
+  shadeMat.side=T.DoubleSide;shadeMat.emissiveIntensity=.29
   cyl(lamp,shadeMat,0,1.68,0,.13,.215,.3,32)
   const lampGlow=glow(fx,'#ffb870',solids.lamp.x,1.68,solids.lamp.z,2.1)
   const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx})
-  for(const x of [-1,1]){const g=group(parts.porch,0,0,0);box(g,wood,x*1.7,1.6,6.8,.09,3.2,.12);for(const y of [.05,1.1])box(g,wood,x*1.42,y,6.84,.56,.08,.1);if(x>0)box(g,wood,0,3.2,6.82,3.5,.12,.16);bake(g);const p=mesh(parts.porch,new T.PlaneGeometry(.56,3.05),std(0xdff2f5,{transparent:true,opacity:.18,roughness:.05,metalness:.2,side:T.DoubleSide,depthWrite:false}),x*1.42,1.58,6.84,false);p.receiveShadow=false}
+  const pane=windowGlass(scene)
+  porchFrame(parts.porch,make,pane)
+  furniture.done.then(()=>parts.entrance.traverse(m=>{
+    if(m.material?.name==='Surface / glass')m.material=pane
+  }))
   const heavens=createHeavens(outside,{texture,keep,dot})
 
   const rugMap=texture(1024,1024,(c,w)=>{
-    c.fillStyle='#234d57';c.beginPath();c.roundRect(6,6,w-12,w-12,46);c.fill();c.strokeStyle='#f0c56b';c.lineWidth=11;c.beginPath();c.roundRect(26,26,w-52,w-52,34);c.stroke()
-    const a=62,b=w-62,q=(b-a)/plot.cells;c.lineWidth=2.4;c.strokeStyle='#76b6b266'
+    c.fillStyle='#77452f';c.beginPath();c.roundRect(6,6,w-12,w-12,46);c.fill();c.strokeStyle='#d8b887';c.lineWidth=11;c.beginPath();c.roundRect(26,26,w-52,w-52,34);c.stroke()
+    const a=62,b=w-62,q=(b-a)/plot.cells;c.lineWidth=2.4;c.strokeStyle='#f8d9ab77'
     for(let i=0;i<=plot.cells;i++){c.beginPath();c.moveTo(a+i*q,a);c.lineTo(a+i*q,b);c.moveTo(a,a+i*q);c.lineTo(b,a+i*q);c.stroke()}
-    c.fillStyle='#f0c56b';for(const [x,y] of [[a,a],[b,a],[a,b],[b,b]]){c.beginPath();c.arc(x,y,9,0,TAU);c.fill()}
+    c.fillStyle='#d8b887';for(const [x,y] of [[a,a],[b,a],[a,b],[b,b]]){c.beginPath();c.arc(x,y,9,0,TAU);c.fill()}
   })
   const rug=parts.build=group(room)
-  const carpet=mesh(rug,new T.PlaneGeometry(plot.half*2.13,plot.half*2.13),std(0xffffff,{map:rugMap,transparent:true,roughness:.95,polygonOffset:true,polygonOffsetFactor:-1}),plot.x,.007,plot.z,false);carpet.rotation.x=-PI/2
+  const woven=keep(material('wool',{color:0xffffff,scale:.43}).clone())
+  Object.assign(woven,{map:rugMap,alphaTest:.45,roughness:.98,polygonOffset:true,polygonOffsetFactor:-1})
+  const carpet=mesh(rug,new T.PlaneGeometry(plot.half*2.13,plot.half*2.13),woven,plot.x,.007,plot.z,false);carpet.rotation.x=-PI/2
   const live=new T.InstancedMesh(cubeGeo,blockMat,1000),ghost=new T.InstancedMesh(cubeGeo,keep(new T.MeshBasicMaterial({color:0x6fe0e8,transparent:true,opacity:.085,depthWrite:false})),1000)
   live.castShadow=live.receiveShadow=true;live.count=ghost.count=0;live.frustumCulled=ghost.frustumCulled=false;rug.add(live,ghost)
   live.setColorAt(0,col('#ffffff'))
@@ -329,13 +255,12 @@ gl_FragColor=vec4(c,1.);
 
   // ---------- Light ----------
   const lampLight=new T.PointLight(0xffc27a,8,9,1.7);lampLight.position.set(solids.lamp.x+.12,1.72,solids.lamp.z+.1);room.add(lampLight)
-  const hang=new T.PointLight(0xffe9c8,20,14,1.6);hang.position.set(0,4.4,.4);room.add(hang)
+  const hang=new T.PointLight(0xffdaab,20,14,1.6);hang.position.set(0,3.46,0);room.add(hang)
   const accents=[0,1].map(()=>{const l=new T.PointLight(0xffffff,0,9,1.6);room.add(l);return l})
-  const strip=basic(0xffe6bd,{fog:false}),stripRing=torus(room,strip,0,.045,0,6.83,.017);stripRing.rotation.x=PI/2;stripRing.castShadow=false
+  const strip=basic(0xffe6bd,{fog:false})
   const crown=torus(room,strip,0,7.5,0,1.52,.03);crown.rotation.x=PI/2;crown.castShadow=false
-  const pendant=group(room,0,0,.4),globeMat=std(0xffffff,{emissive:0xffe2b0,emissiveIntensity:1.15,roughness:.3}),globes=[]
-  for(const [x,y,z,r] of [[0,4.55,0,.17],[.42,4.95,.2,.12],[-.36,5.1,-.22,.13]]){pipe(pendant,0x3a3f45,.006,[[x,7.45,z],[x,(7.45+y)/2,z],[x,y,z]],2);cyl(pendant,brass,x,y+r,z,.035,.05,.06,14);globes.push(mesh(pendant,keep(new T.SphereGeometry(r,24,16)),globeMat,x,y,z,false));glow(fx,'#ffdca8',x,y,z+.4,r*6).material.opacity=.32}
-
+  const pendant=group(room,0,0,.4),globeMat=std(0xffffff,{emissive:0xffe2b0,emissiveIntensity:1.15,roughness:.3})
+  shades(pendant,keep,globeMat)
   // ---------- Weather and small particles ----------
   const many=3200,span=52,drops=new Float32Array(many*3),home=new Float32Array(many*2),speed=new Float32Array(many)
   for(let i=0;i<many;i++){home[i*2]=rand()*span;home[i*2+1]=rand()*span;drops[i*3+1]=rand()*19;speed[i]=.7+rand()*.6}
@@ -370,9 +295,8 @@ gl_FragColor=vec4(c,1.);
   const streamPos=new Float32Array(30*3),streamGeo=keep(new T.BufferGeometry());streamGeo.setAttribute('position',new T.BufferAttribute(streamPos,3))
   const pour=new T.Points(streamGeo,keep(new T.PointsMaterial({map:dot,color:0xaee3f5,size:.05,transparent:true,depthWrite:false})));pour.frustumCulled=false;fx.add(pour)
 
-  const frost=new T.Color('#8fa0cc')
   const state={hour:null,snowy:0,wet:0,aurora:0,cloud:.4,look:{room:1,lamp:col('#ffd9a0'),lampPower:7,hang:col('#fff0d8'),hangPower:18,ring:col('#ffe6bd')},lastEvent:null,noteAt:0,zedAt:0,swish:9}
-  const mixed={top:col(0),low:col(0),sun:col(0),sky:col(0)},summer=col('#ffffff'),winter=col('#ffffff'),tmp=col(0)
+  const mixed={top:col(0),low:col(0),sun:col(0),sky:col(0)},tmp=col(0)
   const spotAt=v3(),texel=v3()
   function light(s,dt,snap,focus,reach){
     const h=(((s.sky.light??s.sky.hour)%24)+24)%24;let i=skies.findIndex(k=>k.h>h);i=i<1?skies.length-1:i
@@ -400,16 +324,12 @@ gl_FragColor=vec4(c,1.);
     hemi.color.copy(mixed.sky).lerp(now.hang,(1-now.room)*.42);hemi.groundColor.set('#f3e9e0').lerp(now.lamp,(1-now.room)*.4)
     hemi.intensity=lerp(a.fill,b.fill,f)*lerp(1,now.room,.72)*(1-grey*.18)
     rim.intensity=lerp(1.26,.42,dark)*lerp(1,now.room,.5);rim.color.copy(mixed.sky)
-    hang.color.copy(now.hang);hang.intensity=now.hangPower*(.12+.88*Math.max(dark,1-now.room))
+    hang.color.copy(now.hang).lerp(tmp.set(0xffbc76),dark*.74);hang.intensity=now.hangPower*(.08+1.33*Math.max(dark,1-now.room))
     lampLight.color.copy(now.lamp);lampLight.intensity=now.lampPower*(.35+.65*Math.max(dark,1-now.room))
-    shadeMat.emissive.copy(now.lamp);lampGlow.material.color.copy(now.lamp);lampGlow.material.opacity=.16+.34*Math.max(dark,1-now.room)
-    globeMat.emissive.copy(now.hang);globeMat.emissiveIntensity=.5+.8*Math.max(dark,1-now.room);strip.color.copy(now.ring).multiplyScalar(.55+.6*Math.max(dark*.8,1-now.room))
+    shadeMat.emissive.copy(now.lamp);shadeMat.emissiveIntensity=.12+.69*dark;lampGlow.material.color.copy(now.lamp);lampGlow.material.opacity=.16+.34*Math.max(dark,1-now.room)
+    globeMat.emissive.copy(now.hang);globeMat.emissiveIntensity=.75+1.95*Math.max(dark,1-now.room);strip.color.copy(now.ring).multiplyScalar(.55+.6*Math.max(dark*.8,1-now.room))
     scene.fog.color.copy(skyMat.uniforms.low.value);scene.fog.density=(.0085+state.wet*.007+state.snowy*.005)/(1+reach/26)
-    const hush=1-dark*.18
-    groundMat.color.copy(summer).multiplyScalar(hush).lerp(frost,state.snowy*.7);winter.set('#dfe9f2')
-    for(const [m,base] of [[farMat,'#9fc08a'],[hillMat,'#ffffff'],[leafMat,'#ffffff']])m.color.set(base).lerp(winter,m===hillMat?state.snowy*.4:state.snowy*.72)
-    groundMat.emissive.set('#dfe6f4');groundMat.emissiveIntensity=state.snowy*.4*(1-dark*.7);leafMat.emissive.set('#eef4f8');leafMat.emissiveIntensity=state.snowy*.3*(1-dark*.7)
-    for(const m of leaves){m.color.copy(m.userData.own).lerp(winter,state.snowy*.72);m.emissive.set('#eef4f8');m.emissiveIntensity=state.snowy*.25*(1-dark*.7)}
+    beacons.color.copy(now.hang).multiplyScalar(.65+2.2*dark)
     shineMat.color.setScalar(1);state.dark=dark
   }
   const held=(p,side='hand')=>v3(p[side].x,p[side].y,p[side].z)
@@ -418,7 +338,10 @@ gl_FragColor=vec4(c,1.);
   // `lens` is set while somebody looks through the telescope.
   function animate(s,dt,time,focus=spotAt,reach=11,camera=null,lens=0){
     furniture.animate(s,dt,time);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
-    light(s,dt,state.hour===null,focus,reach);plantTrees(s.felled);wild.animate(s,dt,time,state.dark,camera?.position);if(camera)dome.position.set(camera.position.x,0,camera.position.z);
+    light(s,dt,state.hour===null,focus,reach);grove.update(s.felled,camera,time,state.snowy)
+    valleyLand.update(camera,time,state,scene.fog.color)
+    updateHouse(scene,time,state.snowy,s.gallery)
+    wild.animate(s,dt,time,state.dark,camera?.position);if(camera)dome.position.set(camera.position.x,0,camera.position.z);
     state.hour=s.sky.light??s.sky.hour
     skyMat.uniforms.time.value=time
     const w=s.sky.weather,lit=s.sky.lights
@@ -499,6 +422,6 @@ gl_FragColor=vec4(c,1.);
     pendant.visible=!(kind==='Top');crown.visible=kind!=='Top'
     dome.visible=outside.visible
   }
-  function dispose(){wild.dispose();for(const m of [valley,valleyShine,live,ghost,bits,whiteKeys,blackKeys,hill,tufts,...spare])m?.dispose()}
-  return {parts,room,outside,fx,wild,furniture,heavens,animate,view,dispose,burst,get busy(){return true}}
+  function dispose(){wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,whiteKeys,blackKeys,boards])m?.dispose()}
+  return {parts,room,outside,fx,wild,furniture,heavens,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true}}
 }
