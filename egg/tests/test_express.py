@@ -29,6 +29,24 @@ class Brackets(unittest.TestCase):
         self.assertEqual(part("[closes both eyes]"), {"eyes closed"})
         self.assertEqual(part("[smiles slightly]"), {"mouth corners up", "cheeks up"})
         self.assertEqual(part("[head tilting left]"), {"tilt"})
+        self.assertEqual(part("[brow lifts slightly]"), {"brows up"})
+        self.assertEqual(part("[head slightly to the left]"), {"turn"})
+        self.assertEqual(part("[buz\u00ebqesh pak]"), {"mouth corners up", "cheeks up"})
+        for text in ("[eyes to Leo]", "[head slightly toward Leo]", "[back to Leo]", "[look Leo]", "[kthehem te Leo]"):
+            line = express.read(text)
+            self.assertEqual((line.express[0]["look"], list(line.unknown)), ([{"at": "leo"}], []), text)
+
+    def test_numbers_belong_to_the_movement_before_them(self):
+        line = express.read("[brows up, 0.4, 2] Hm. [turn left, 30, 2] There.")
+        self.assertEqual([(c["moves"][0]["amount"], c["seconds"]) for c in line.express], [(.4, 2), (-30, 2)])
+        self.assertFalse(line.unknown)
+
+    def test_a_vague_movement_is_explained_and_never_guessed(self):
+        line = express.read("[head, 0.4, 2] Hm.")
+        self.assertFalse(line.express)
+        self.assertEqual(len(line.unknown), 1)
+        self.assertIn("shake head", line.unknown[0])
+        self.assertFalse(express.read("[brow soft] Hm.").unknown)
 
     def test_silent_unknown_and_denied(self):
         line = express.read("[nod]")

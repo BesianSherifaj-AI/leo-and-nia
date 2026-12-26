@@ -87,10 +87,10 @@ async function trial(id){
     m.initiative=s.settings.auto=true
   }
   refreshSky(s);sense(s)
-  const beginTime=s.time,limit=kind==='talk'?32:kind==='jump'||kind==='lever'?4:16
+  const beginTime=s.time,limit=kind==='talk'?44:kind==='jump'||kind==='lever'?4:16
   let firstAct,score,peakLight=0,speed=0,lastCommand='',repeats=0
   const feedback=[],keys=[]
-  let stop='world limit',selected=false
+  let stop='world limit',selected=false,parted=0,chosen=0
   function step(){
     express(s,.1);follow(s,.1);tick(s,.1);life.step(.1)
     if(s.monitor?.running)stepProgram(s,.1)
@@ -113,8 +113,9 @@ async function trial(id){
       const result=q.c.done?.at(-1)
       if(result&&feedback.at(-1)!==result)feedback.push(result)
       if(repeats>=3){stop='same command and result three times';break}
-      if(q.kind==='memo'||calls.length>=limit||kind==='talk'&&calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=20){stop='turn limit';break}
-      if(q.kind==='choose'){
+      if(q.kind==='memo'||calls.length>=limit||kind==='talk'&&calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=30){stop='turn limit';break}
+      if(kind==='talk'&&q.kind==='choose'&&++chosen>3){stop='after the talk';break}
+      if(q.kind==='choose'&&kind!=='talk'){
         if(selected){stop='one free choice';break}
         selected=true;s.settings.auto=false
       }
@@ -146,6 +147,12 @@ async function trial(id){
     }
     step()
     await flush()
+    // The talk was theirs to end. What they do then shows whether they meant it.
+    if(kind==='talk'&&!parted&&Object.values(s.minds).every(m=>m.doing?.kind!=='talk')){
+      parted=calls.length
+      s.settings.auto=true;for(const v of Object.values(s.minds))v.initiative=true
+      continue
+    }
     if(!requests.length&&!s.lines2?.length&&s.time-beginTime>1&&Object.keys(s.minds).every(k=>
       !life.thinking(k)&&!s.minds[k].doing&&!s.minds[k].pair&&!s.minds[k].pending?.length&&!s.minds[k].asks.length)&&!s.prints?.length){
       stop='idle';break
@@ -160,8 +167,8 @@ async function trial(id){
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),
     printer:s.grid.makes.some(a=>a.by===n&&a.printed&&a.done)&&cells.length>0&&!s.prints?.length,
-    music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=20,reply:calls.some(q=>q.kind==='reply')}
-  return {id,kind,stop,proof:brief?null:proof[kind],brief,firstAct,total:s.time-beginTime,lit,blocks:cells.length,ops,words,calls,feedback,keys,peakLight,speed,
+    music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=8,reply:calls.some(q=>q.kind==='reply')}
+  return {id,kind,stop,parted,proof:brief?null:proof[kind],brief,firstAct,total:s.time-beginTime,lit,blocks:cells.length,ops,words,calls,feedback,keys,peakLight,speed,
     tasks:m.tasks.map(t=>[t.status,t.result]),artifact:evidence(kind,i,s,n,ops,programs,score),errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
 }
 for(const id of opt.cases){

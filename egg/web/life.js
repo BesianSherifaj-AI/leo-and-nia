@@ -179,7 +179,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     utter();changed()
   }
   function show(n,by,voice){
-    const odd=[...(by.unknown||[])],words=voice?.text.split(/\s+/).filter(t=>/[\p{L}\p{N}]/u.test(t)).length||0
+    const told=(s.minds[n].story||[]).slice(-14).join(' ')
+    // What the body does not know is told once, with the words it does know.
+    const odd=(by.unknown||[]).map(t=>'do “'+t.replace(/ \((.+)\)$/,'” ($1)')+(/ \(.+\)$/.test(t)?'':'”')).filter(t=>!told.includes(t)),words=voice?.text.split(/\s+/).filter(t=>/[\p{L}\p{N}]/u.test(t)).length||0
     const valid=(by.express||[]).filter(q=>{
       if(q.at==='start')return true
       if(Number.isInteger(q.at)&&q.at>0&&q.at<=words&&voice?.timeline)return true

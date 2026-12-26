@@ -5,7 +5,7 @@ import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=30
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=31
 let tones
 const skins=new Set(['head','neck','arms','skin','nails','collarskin'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])

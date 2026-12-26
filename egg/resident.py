@@ -88,7 +88,9 @@ def _request(kind, c):
     if kind == "line":
         members = [tidy(n, 16) for n in (c.get("members") or [])[:6] if n != c["name"]]
         invitees = [tidy(n, 16) for n in (c.get("invitees") or [])[:20]]
-        fields = dict(gesture=one(hands.GESTURES), then=one(["keep talking", "finished"]))
+        # Asked to choose between the two on every line, a small model leaves after the first.
+        # As an option it talks on, and leaves when a talk is over (tests/lab/leave.py).
+        fields = dict(gesture=one(hands.GESTURES), then=one(["listen", "leave"]))
         near = ", ".join(members) or tidy(c.get("peer"), 30)
         text = "Face to face with " + near + "."
         if not c.get("turn") and c.get("topic"):
@@ -103,14 +105,14 @@ def _request(kind, c):
             fields.update(listen=hands.number(0, 1800), cutIn={"type": "boolean"})
             if listening := [n for n in members if n in (c.get("listening") or [])]:
                 text += " Listening: " + ", ".join(listening) + "."
-            text += (" With three or more, then finished leaves only you. Others continue until fewer than two remain. "
+            text += (" With three or more, then leave takes only you out. Others continue until fewer than two remain. "
                      "Silence passes the turn now. wait later delays only you. Set listen to seconds to listen until "
                      "addressed, named or time is up (0 waits for an address or name). cutIn true asks for the floor on return.")
         else:
             fields["pause"] = hands.number(0, 30)
-            text += " With two, then finished ends the talk for both. Omit say for silence, pause sets seconds."
-        text += (" Speaking or passing gives the other person a turn. Only finished or decline leaves."
-                 " Talking moves nothing, so a plan stays a plan. To really do it, say so, choose then finished and do it next. "
+            text += " With two, then leave ends the talk for both. Omit say for silence, pause sets seconds."
+        text += (" Then listen gives the other person a turn. Talking moves nothing, so a plan stays a plan."
+                 " When enough is said, or you want to go and do it, say so with then leave and do it next. "
                  + near + (" hear" if len(members) > 1 else " hears") + " exactly these words: say you to them, never he or she.")
         return CONVERSATION, text, fields, dict(temperature=.95)
     if kind == "reply":
@@ -271,8 +273,12 @@ def _recited(text):
     return any(s[:60] in text for s in _OWN)
 
 
+# A clipped quotation mark can pull the rest of the form, or the name of a choice, into the spoken words.
+_LEAK = re.compile(r'[\s",{]*"(?:type|say|focus|then|nextStep|note|wait|to|keep|pause|gesture|invite|listen|cutIn|thought|idea|reply|answer)"\s*:.*$|(?<=[.!?…])\s*(?:finished|keep talking|listen|leave)\.?\s*$', re.S)
+
+
 def _spoken(text, said):
-    text = express.distinct_cues(text)
+    text = express.distinct_cues(_LEAK.sub("", text))
     cues = list(express.SPOKEN.finditer(text))
     if len(cues) > BRACKETS:
         text = text[:cues[BRACKETS].start()] + express.SPOKEN.sub("", text[cues[BRACKETS].start():])
@@ -405,7 +411,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                 task += " You can pick up a project, learn from a failure, teach someone or ask your host if a decision matters."
     if spoken in fields:
         fields = {**{k: fields[k] for k in ("focus", spoken) if k in fields}, **fields}
-    schema = {**obj(**fields), "required": ["steps", "then"] if kind == "act" else ["answer"] if kind == "asked" else []}
+    schema = {**obj(**fields), "required": {"act": ["steps", "then"], "asked": ["answer"]}.get(kind, [])}
     quick = None
     if kind == "hear":
         # The host's work and a conversation are distinct answers. Only the
@@ -519,7 +525,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     text += "\n\nRIGHT NOW\n" + _evidence(c, kind, labels)
     if kind == "line" and c.get("conversation"):
         # What was just said comes last. It is what a line answers.
-        text += "\nHeard here, latest last:\n" + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330) + "\nYour turn."
+        text += "\nHeard here, latest last:\n" + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330) + "\nYour turn. Add something of your own, be silent, or leave."
     image = c.get("image") if c.get("vision") is not False else None
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
     if kind == "stroke" and image and c.get("reference"):
@@ -609,6 +615,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     supplied = spoken in raw
     line = _spoken(raw.pop(spoken, ""), said)
     intention = raw.pop("nextStep", None)
+    if kind == "line" and raw.get("then") in ("listen", "leave"):
+        raw["then"] = "finished" if raw["then"] == "leave" else "keep talking"
     if raw.get("focus"):
         raw["focus"] = c["_focusIds"].get(raw["focus"], raw["focus"])
     if wait:

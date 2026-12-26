@@ -79,8 +79,32 @@ for plural, singular in (
 ):
     PAIRED[plural] = singular
     FACE[plural] = FACE[singular] = {plural: 1}
+# Residents who speak Albanian sometimes write their movements in it too.
+ALBANIAN = [(r"\bpo me kok[ëe]\b|\bpoho(?:j|n|jmë)\b", "nod"), (r"\bjo me kok[ëe]\b|\b(?:tund|tundi|tunde) kok[ëe]n\b", "shake head"),
+            (r"\b(?:ngre|ngrej|ngren) (vetull(?:at|a|ën|en)|supet)\b", r"\1 lart"), (r"\bsupet lart\b", "shrug"), (r"\b(?:mbyll|mbylli) sy(?:të|te)\b|\bsy(?:të|te) (?:e )?mbyllur\b", "eyes closed"),
+            (r"\bbuz[ëe]qesh(?:je|ja|i|in|ur)?\b", "smile"), (r"\bqesh(?:je|i|in|ur)?\b", "laugh"), (r"\bps?h?er[ëe]t(?:i|in|ij)\b", "sigh"), (r"\bp[ëe]shp[ëe]ri(?:t|s|ma)\b", "whisper"), (r"\bpauz[ëe]\b", "pause"),
+            (r"\bfrym[ëe] (?:e |të |te )?thell[ëe]\b", "deep breath"), (r"\b(?:qet[ëe]sohem|qet[ëe]sohet|lirohem|i qet[ëe]|e qet[ëe])\b", "relax"), (r"\b(?:anohe[mt]|p[ëe]rkule[mt])\b", "lean"),
+            (r"\b(?:po )?(?:shiko(?:j|n)?|v[ëe]shtro(?:j|n)?|kthehe[mt]|kthej|kthen(?:ca)?)(?: sy(?:të|te))?(?: (?:nga|te|tek|drejt|kah|n[ëe]))?\b", "look at"),
+            (r"\bkok(?:a|ën|en|ë)\b", "head"), (r"\bsy(?:të|te|ve)\b", "eyes"), (r"\bvetull(?:at|a|ën|en)\b", "brows"), (r"\bbuz[ëe]t?\b", "lips"), (r"\bduart\b", "both hands"), (r"\bdor(?:a|ën|en|ë)\b", "hand"),
+            (r"\b(?:(?:e|të|te|së|se) )?majt(?:as|ë|e|ën|en)\b", "left"), (r"\b(?:(?:e|të|te|së|se) )?djatht(?:as|ë|e|ën|en)\b", "right"), (r"\blart\b", "up"), (r"\bposht[ëe]\b", "down"),
+            (r"\bp[ëe]rpara\b", "forward"), (r"\bm?brapa\b", "back"), (r"\banash\b", "to one side"), (r"\b(?:pak|leht[ëe])\b", "slightly"), (r"\bshum[ëe]\b", "strongly"), (r"\bngadal[ëe]\b", "slowly"),
+            (r"\b(?:nj[ëe]|p[ëe]r nj[ëe]) (?:çast|cast|moment)\b", ""), (r"\b(?:at[ëe]|atij|asaj|ty|partner(?:in|en|it)?)\b", "partner"),
+            (r"\bdritar(?:ja|en|e)\b", "window"), (r"\bder(?:a|ën|en)\b", "door"), (r"\btavolin(?:a|ën|en|ë)\b", "table"), (r"\bkub(?:i|in)\b", "cube"), (r"\bqiell(?:i|in)\b", "sky"),
+            (r"\bdyshem(?:eja|en[ëe])\b", "floor"), (r"\btavan(?:i|in)\b", "ceiling"), (r"\btabel(?:a|ën|en)\b", "board"), (r"\bpiano(?:ja|n)\b", "piano"), (r"\bkompjuter(?:i|in)\b", "computer")]
+SHQIP = re.compile(r"\b(?:kok[aëe]n?|sy(?:të|te)|vetull\w+|buz[ëe]\w*|dor(?:a|ën|en|ë)|duart|supet|frym[ëe]|shiko[jn]?|v[ëe]shtro[jn]?|kthe\w+|qesh\w*|poho[jn]|ps?h?er[ëe]t\w+|p[ëe]shp[ëe]r\w+|qet[ëe]\w*|lirohem|anohe[mt]|p[ëe]rkule[mt]|pauz[ëe])\b")
+_FEEL = "|".join(sorted((*POSES, *ALIASES), key=len, reverse=True))
+_ASIDE = r"(?:left|right|up|down|away|back|forward|around|one side|the side|side|partner's|his|her|their)\b"
 # How a body says the same thing in other words.
-SAME = [(r"\beye ?brow", "brow"), (r"\bmouth corners? lifted\b|\blips? curl(?:ed)? up\b|\bcorners? of (?:the |your |my )?mouth up\b", "mouth corners up"), (r"\bcorners? of (?:the |your |my )?mouth down\b", "mouth corners down"),
+SAME = [(r"(?<!inner )\b((?:eye ?)?brows?)( \w+)? (?:lift(?:s|ing|ed)?|lart|ris(?:e|es|ing)|rais(?:e|es|ing|ed)|arch(?:es|ing|ed)?)\b", r"\1 up\2"),
+        (r"\b((?:eye ?)?brows?)( \w+)? (?:lower(?:s|ing|ed)?|drop(?:s|ping|ped)?|furrow(?:s|ing)?)\b", r"\1 down\2"),
+        (r"\beyes( \w+)? narrow(?:s|ing)?\b|\beyes narrow(?:s|ing)?\b", r"squint\1"),
+        (r"\bhead( \w+)? to (?:one|the) side\b", r"tilt\1"), (r"\bhead( \w+)?(?: to)?(?: the)? (left|right)\b(?! hand)", r"turn \2\1"),
+        (r"\b(?:head|face|eyes?|gaze|(?:turn(?:s|ing|ed)?)(?: (?:the |my |your )?(?:head|face|eyes|gaze|body))?)((?: (?:slightly|slight|a bit|a little|softly|gently|slowly|briefly|back|again))*) (?:to|towards?|at|on|onto) (?:the |my |your )?(?!" + _ASIDE + r")(?=[^\W\d])", " look at "),
+        (r"\b(?:head|look) (?=(?:north|south|east|west|outside)\b)", "look at "), (r"^ ?(?:look )?back (?:to|at|on) (?:the )?(?=[^\W\d])|^ ?at (?=[^\W\d])", " look at "), (r"^ ?look back ?$", " look at partner "),
+        (r"^ ?look (?!(?:at|to|towards?|into|over|slightly|slight|softly|gently|slowly|briefly|again|a|very|" + _FEEL + r")\b|" + _ASIDE + r")(?=[^\W\d])", " look at "),
+        (r"\b(?:shift(?:s|ing|ed)? (?:the |my )?weight|weight shift(?:s|ing|ed)?|weight)(?: (?:on)?to (?:the |my |one )?(left|right)?)?(?: ?(?:foot|leg|side|hip))?", lambda m: "lean " + (m.group(1) or "right") + " slightly"),
+        (r"^ ?(?:calm(?:s|ly|ing)?(?: down)?|settle[sd]?|settling|at ease|breath(?:ing)? (?:settles?|calms?|eases?)) ?$", " relax "), (r"^ ?soft(?:ly)? ?$", " quieter "),
+        (r"\beye ?brow", "brow"), (r"\bmouth corners? lifted\b|\blips? curl(?:ed)? up\b|\bcorners? of (?:the |your |my )?mouth up\b", "mouth corners up"), (r"\bcorners? of (?:the |your |my )?mouth down\b", "mouth corners down"),
         (r"\b(?:raise[sd]?|lift(?:s|ed)?) (?:the |my |both )?((?:left |right )?lower (?:eye)?lids?)\b", r"\1 up"), (r"\blower eyelid", "lower lid"),
         (r"\btighten(?:s|ed)? (?:the |my |both )?((?:left |right )?eye corners?)\b|\b(eye corners?) tight\b", r"\1\2 tightened"),
         (r"\b(?:raise[sd]?|lift(?:s|ed)?|arch(?:es|ed)?) (?:an? |one |the |my |your |both )?((?:left |right )?(?:inner )?(?:brows?|cheeks?))\b", r"\1 up"), (r"\b(?:lower(?:s|ed)?|furrow(?:s|ed)?|knit) (?:the |my |your )?((?:left |right )?brows?)\b", r"\1 down"),
@@ -126,6 +150,35 @@ SWITCHES = {
     "resume breathing": ("breath", 1), "breathe normally": ("breath", 1), "release lids": ("release lids", 0),
     "release focus": ("focus", -1), "blink auto": ("blink", 1),
 }
+# What a vague word could have meant. The resident is told and can say it exactly the next time.
+HINTS = [(re.compile(p), t) for p, t in (
+    (r"\b(?:picks?|takes?|grabs?|puts?|places?|opens?|press|pulls?|push|walks?|go|goes|steps?|sits?|stands?|jumps?|merr|marr|vë)\b", "brackets move only your face, head and hands, own steps do the rest"),
+    (r"\bhead\b", "say nod, shake head, tilt left or right, turn left or right, chin up or down"),
+    (r"\b(?:eye ?)?brows?\b", "say brows up, brows down or left brow up"),
+    (r"\b(?:eyes?|look|gaze|lids?)\b", "say look at a name, look up, down or away, squint, eyes wide or eyes closed"),
+    (r"\b(?:mouth|lips?|face)\b", "say smile, frown, lips pressed, mouth corners up or down"),
+    (r"\bbreath", "say deep breath, sigh or hold breath"), (r"\bvoice\b", "say quieter, louder, slower, faster, higher or lower"))]
+
+
+def _lost(part):
+    word = " ".join(re.sub(r"(?<![\w.])" + NUMBER + r" ?(?:s|%)?(?!\w)", " ", part).split())[:40] or part.strip()[:40]
+    return word + next((" (" + hint + ")" for pattern, hint in HINTS if pattern.search(word)), "")
+
+
+def _numbers(match):
+    """[nod, 0.4, 2] is one movement with its strength and its seconds."""
+    text = match.group(1)
+    for raw in re.findall(NUMBER, match.group(2)):
+        if float(raw) <= 1 and not STRENGTH.search(TIME.sub(" ", text)):
+            text += " " + raw
+        elif float(raw) > 5 and re.search(r"\b(?:turn|tilt|lean|nod|chin|head)", text):
+            text += " " + raw + " degrees"
+        elif not TIME.search(text):
+            text += " " + raw + "s"
+    return text
+
+
+LONELY = re.compile(r"([^,;]*[^\W\d_][^,;]*)((?:[,;]\s*" + NUMBER + r"\s*(?=[,;]|$)){1,3})")
 # Keep the old loose grammar for physical acts. Poses need an explicit name.
 MUSCLES = [(key, re.compile(r"\b" + key.replace(" ", r"(?: \w+)? ") + r"\b"))
            for key in sorted(FACE, key=len, reverse=True)]
@@ -319,6 +372,11 @@ def _cue(inner, at, rest, cues, tone, unknown, after=0):
     inner = re.sub(r",\s*(?:keep|hold)(?: it)?\s*$", "", inner)
     # A time on its own belongs to the movement before it.
     inner = re.sub(r"[,;]\s*(?:for )?(" + NUMBER + r") ?(s|sec|secs|seconds?)\b", r" \1\2", inner)
+    if not STORAGE.match(inner.strip()):
+        inner = LONELY.sub(_numbers, inner)
+        if SHQIP.search(inner):
+            for pattern, word in ALBANIAN:
+                inner = re.sub(pattern, word, inner)
     for part in _parts(inner):
         if part == "then":
             after = round(after + .8, 2)
@@ -406,12 +464,14 @@ def _cue(inner, at, rest, cues, tone, unknown, after=0):
             for pattern, word in SAME:
                 t = re.sub(pattern, word, t)
             t = re.sub(r"\s+", " ", t)
+            if not side and t.startswith((" lean ", "lean ")) and (way := re.search(r"\b(left|right) slightly\b", t)):
+                side, level = way.group(1), .1
             done = _part(t, side, level, amount, turn and min(75.0, float(turn.group(1))), at, seconds, keep, cue, extra, tone)
         elif done and (re.search(AUTOMATIC, t) or t.strip() in ("release lids", "release focus", "release gaze", "release look", "blink on", "resume breathing", "resume blinking", "breathe normally")):
             keep = seconds is None
         looked = bool(cue["look"])
         if not done:
-            unknown.append(part.strip()[:40])
+            unknown.append(_lost(part))
             continue
         if cue["moves"] or cue["look"] or cue["right"] or cue["left"]:
             length = done if isinstance(done, float) else usual
@@ -468,6 +528,8 @@ def _pose(t):
 
 def _part(t, side, level, amount, degrees, at, seconds, keep, cue, extra, tone):
     has = lambda pattern: re.search(r"\b(?:" + pattern + r")\b", t)
+    if re.fullmatch(r"\s*(?:(?:the|my|your) )?(?:brows?|eyes?|gaze|jaw|mouth|lips|shoulders?|breath(?:ing)?|head|voice) (?:is |are |stays? )?(?:soft|steady|still|calm|even|easy|level)(?: again)?\s*", t):
+        return True  # That is how it already is.
     if has("relax|neutral|let go|calm face|release") and not has("hand|hands|fingers"):
         extra.append({"at": at, "seconds": 0, "moves": [{"part": "relax", "amount": 0}], "look": [], "right": ["release"], "left": ["release"]})
         return True

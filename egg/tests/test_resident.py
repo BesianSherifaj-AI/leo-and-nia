@@ -42,7 +42,7 @@ VALID = {
     "phrase": dict(notes=["rest 1"], bpm=90, then="finished"),
     "moves": dict(see="I am standing.", moves=[dict(name="Lift", keys=[dict(t=.8, values=dict(leftElbow=45))])], then="finished"),
     "shot": dict(aim=0, power=40, arc=45, then="finished"), "step": dict(next="draw"), "look": dict(stay=True),
-    "remark": {}, "line": dict(then="finished"), "note": dict(text="My own note."),
+    "remark": {}, "line": dict(then="leave"), "note": dict(text="My own note."),
     "reply": {}, "answer": {}, "move": dict(cell=3),
 }
 

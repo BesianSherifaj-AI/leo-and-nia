@@ -64,7 +64,8 @@ class IntentTest(unittest.TestCase):
             result = self.ask("line", [raw], members=["Leo","Nia"])
             self.assertNotIn("mode", result)
             self.assertEqual(result["say"], raw.get("say",""))
-        self.assertEqual(self.ask("line", [dict(then="finished")])["then"], "finished")
+        self.assertEqual(self.ask("line", [dict(then="leave")])["then"], "finished")
+        self.assertEqual(self.ask("line", [dict(say="Go on.", then="listen")])["then"], "keep talking")
         for mode in ("pass","decline"):
             self.assertEqual(self.ask("line", [dict(mind=mode)])["mode"], mode)
         reply = self.ask("line",[dict(say="On what grounds?",wait="pass",pause=6,note="1 The terrace")])
@@ -144,11 +145,11 @@ class IntentTest(unittest.TestCase):
     def test_floor_choices_match_group_size(self):
         for others in (["Nia"], ["Nia","Mia"]):
             group = len(others)>1
-            raw = dict(then="keep talking", **(dict(listen=0, cutIn=True) if group else dict(pause=25)))
+            raw = dict(then="listen", **(dict(listen=0, cutIn=True) if group else dict(pause=25)))
             result = self.ask("line", [raw], members=["Leo", *others])
-            self.assertTrue(raw.items() <= result.items())
+            self.assertTrue({**raw, "then": "keep talking"}.items() <= result.items())
             prompt, schema = self.brain.call_args.args[:2]
-            self.assertIn("leaves only you" if group else "ends the talk for both", str(prompt))
+            self.assertIn("takes only you out" if group else "ends the talk for both", str(prompt))
             self.assertEqual("pause" in schema["properties"], not group)
             self.assertEqual("listen" in schema["properties"], group)
 
@@ -171,7 +172,7 @@ class IntentTest(unittest.TestCase):
         key = "thought:report:abc-xyz"
         att = dict(targets=[dict(id=key, label="World report 0s ago")],
                    interrupts=[dict(id=key, at=100, text="It began to rain.")])
-        result = self.ask("line", [dict(focus="source 1", then="keep talking")], attention=att, considered=True)
+        result = self.ask("line", [dict(focus="source 1", then="listen")], attention=att, considered=True)
         self.assertEqual(result["edits"], [{"focus":key}])
         self.assertNotIn(key, str(self.brain.call_args.args))
 

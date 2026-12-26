@@ -15,7 +15,7 @@ export function whereIs(s,n,name){
   if(!t)return null
   const who=/^(?:host|you|viewer|camera|audience|everyone|chat)$/.test(t)?'You':Object.keys(s.people).find(k=>k!==n&&plain(k)===t)||Object.keys(s.people).find(k=>k!==n&&t.split(' ').includes(plain(k)))
   if(who&&s.people[who]&&!s.people[who].away)return ()=>s.people[who]&&!s.people[who].away?eye(s.people[who]):null
-  if(/^(?:him|her|them|other|friend|partner)$/.test(t)){
+  if(/^(?:him|her|them|each other|other|friend|partner)$/.test(t)){
     const others=Object.keys(s.minds).filter(k=>k!==n&&!s.people[k].away)
     const peer=s.minds[n]?.doing?.with||(others.length===1?others[0]:null)
     if(!peer)return null
@@ -24,13 +24,21 @@ export function whereIs(s,n,name){
   if(/^(?:floor|ground|feet|shoes)$/.test(t))return ()=>({x:p.x+Math.sin(p.yaw)*.7,y:p.y||0,z:p.z-Math.cos(p.yaw)*.7})
   if(/^(?:ceiling|sky|stars|clouds|sun|moon)$/.test(t))return ()=>({x:p.x+Math.sin(p.yaw)*3,y:(p.y||0)+5.5,z:p.z-Math.cos(p.yaw)*3})
   if(/^(?:(?:right |left )?hands?|palms?)$/.test(t))return ()=>t.startsWith('left')?p.left:p.hand
+  const compass=/^(north|south|east|west)\b/.exec(t)?.[1]
+  if(compass&&!/door/.test(t)){const [x,z]={north:[0,-1],south:[0,1],east:[1,0],west:[-1,0]}[compass];return ()=>({x:p.x+x*7,y:(p.y||0)+1.5,z:p.z+z*7})}
   const like=k=>{const q=plain(k);return q===t||q.length>2&&(t.includes(q)||q.includes(t)&&t.length>2)}
   const thing=(s.things||[]).filter(o=>like(o.name)).at(-1);if(thing)return ()=>{const q=placeOf(s,thing);return q&&{x:q.x,y:(q.y||0)+(thing.big?.6:0),z:q.z}}
   const item=Object.keys(s.items).find(k=>!s.items[k].hidden&&like(k==='ball'?'basketball':k));if(item)return ()=>s.items[item]
   const made=s.grid?.makes?.filter(m=>m.name&&like(m.name)).at(-1);if(made)return ()=>({x:(made.x+made.w/2)*B,y:2,z:(made.z+made.d/2)*B})
   const inside=Object.entries(indoors).find(([k])=>like(k));if(inside)return ()=>({x:inside[1][0],y:1,z:inside[1][1]})
   const board=/board/.test(t)&&boardSpots?.find(b=>/garden/.test(t)?b.id==='garden':b.id!=='garden');if(board)return ()=>({x:board.x,y:1.5,z:board.z})
-  const land=Object.entries(landmarks).find(([k])=>like(k));return land?()=>({x:land[1].x,y:(land[1].y||0)+1,z:land[1].z}):null
+  const land=Object.entries(landmarks).find(([k])=>like(k))
+  // The walls are glass. A window is the nearest way to look out.
+  if(!land&&/^(?:windows?|glass|outside|view|rain|weather|landscape|horizon|hills?)$/.test(t)){
+    const far=Math.hypot(p.x,p.z),x=far>1?p.x/far:Math.sin(p.yaw),z=far>1?p.z/far:-Math.cos(p.yaw)
+    return ()=>({x:p.x+x*9,y:(p.y||0)+1.5,z:p.z+z*9})
+  }
+  return land?()=>({x:land[1].x,y:(land[1].y||0)+1,z:land[1].z}):null
 }
 
 // The same cues with real places. `missed` names what does not exist here, so it can be told.
