@@ -26,6 +26,36 @@ _REQUIRED = {
 
 
 BRACKETS = 14
+# What a turn of work is made of. Any one of these is a piece of real work.
+_MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("notes",), "moves": ("moves",), "shot": ("power",), "play": ("move",),
+         "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "program", "remove", "unshape", "press"), "invent": ("parts",)}
+
+
+def _ways(kind, fields, thought):
+    """Either a piece of the work, or an explicit end, or a private thought first. All of them are the resident's own choice."""
+    # Words come before the work, so somebody who starts with talking can still go on and do it.
+    fields = {**{k: fields[k] for k in ("focus", "mind", "say") if k in fields}, **fields}
+    own = {k: v for k, v in fields.items() if k in ("focus", "mind")}
+    ways, base = [], [k for k in _REQUIRED.get(kind, ()) if k in fields]
+    if kind == "choose":
+        ways = [(("do",), fields)] if "do" in fields else []
+        ways += [(("wish", "accept"), fields)] if "wish" in fields else []
+    mains = [k for k in _MAIN.get(kind, ()) if k in fields]
+    for i, main in enumerate(mains):
+        if main in fields:
+            full = {**fields[main], "minItems": 1} if fields[main].get("type") == "array" else fields[main]
+            work = {**{k: v for k, v in fields.items() if k not in mains[:i]}, main: full}
+            if "give up" in (work.get("then") or {}).get("enum", []):
+                work["then"] = one([k for k in work["then"]["enum"] if k != "give up"])  # Giving up has its own answer without a new piece.
+            extra = {"phrase": ["bpm"], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"]}.get(kind, [])
+            ways.append((tuple(dict.fromkeys([main, *base, *extra])), work))
+    ends = [k for k in (fields.get("then") or {}).get("enum") or [] if k in ("finished", "give up", "leave")]
+    if ends and kind != "choose":
+        rest = {k: v for k, v in fields.items() if k in ("focus", "mind", "say", "title", "see", "think")}
+        ways.append((("then",), {**rest, "then": one(ends)}))
+    if "mind" in own and not thought:
+        ways.append((("mind",), own))
+    return [{**obj(**f), "required": list(need)} for need, f in ways]
 
 
 def ordered(kind, c):
@@ -126,7 +156,10 @@ def _control(raw):
         if not arg.strip() or not arg.isprintable() or len(arg) > (96 if mode == "help" else 200):
             raise ValueError("A plan or a help target is missing or too long.")
     elif command not in ("", "pass", "decline", "attend"):
-        raise ValueError("Unknown private command.")
+        # Anything else written here is simply a thought.
+        if not command.isprintable():
+            raise ValueError("Unknown private command.")
+        mode, arg = "think", command[:200]
     return mode, arg if mode in ("think", "help") else "", seconds, edits
 
 
@@ -209,12 +242,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         fields.pop("gesture", None)  # All live gestures belong to the bracketed line.
         ids = [t["id"] for t in (c.get("attention") or {}).get("targets") or [] if len(t["id"]) <= 96]
         fields = {"focus": one([""] + ids), "mind": words(206), **fields}
-    schema = {**obj(**fields), "required": ["steps"] if kind == "act" else ["answer"] if kind == "asked" else []}
-    if kind == "act":
-        # The dispatcher needs both the steps and what to do once they finish.
-        schema["anyOf"] = [{**obj(**fields), "required": ["steps", "then"]}]
-    if kind == "choose":
-        schema.update(act.choice_schema(c, fields))
+    schema = {**obj(**fields), "required": ["steps", "then"] if kind == "act" else ["answer"] if kind == "asked" else []}
     if kind == "hear":
         # First what kind of answer it is. Only an answer that acts has steps, everything else is optional.
         work = [k for k in fields["kind"]["enum"] if k in ("yes", "order")]
@@ -222,23 +250,35 @@ def turn(kind, c, voice, ask, said, identity=""):
         schema.update(required=["kind"], anyOf=[
             {**obj(**{**fields, "kind": one(work)}), "required": ["kind", "steps"]},
             {**obj(**{**rest, "kind": one([k for k in fields["kind"]["enum"] if k not in work])}), "required": ["kind"]}])
+    # After one thought comes the work or its end. More thoughts still fit beside the work.
+    thought = kind != "choose" and bool(c.get("plan") or c.get("help"))
     if kind == "code":
         # At the computer an answer works in the workshop, works with a program or uses mind. Leaving is a choice too.
-        desk = {k: v for k, v in fields.items() if k not in ("ops", "sheet", "saveTurn", "profile")}
-        plain = {k: v for k, v in desk.items() if k in ("focus", "mind", "say")}
-        ways = [(k, {k: fields[k], **plain}) for k in ("sheet", "ops") if k in fields]
-        if "mind" in plain:
-            ways.append(("mind", plain))
-        schema["anyOf"] = [{**obj(**f), "required": [k]} for k, f in ways]
+        # Words come first in every form, so somebody who starts with talking can still go on and do it.
+        plain = {k: fields[k] for k in ("focus", "mind", "say") if k in fields}
+        desk = {**plain, **{k: v for k, v in fields.items() if k not in ("ops", "sheet", "saveTurn", "profile")}}
+        ways = [((k,), {**plain, k: fields[k]}) for k in ("sheet", "ops") if k in fields]
         if "saveTurn" in fields:
-            branch = {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}
-            schema["anyOf"].append({**obj(**branch), "required": ["saveTurn", "profile"]})
+            ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
         for needs_program in (True, False):
             allowed = [op for op in actions if (op not in ("leave", "open a file") and not c.get("program")) == needs_program]
             if allowed:
-                branch = {**desk, "do": one(allowed)}
-                schema["anyOf"].append({**obj(**branch), "required": ["do", "program"] if needs_program else ["do"]})
+                ways.append((("do", "program") if needs_program else ("do",), {**desk, "do": one(allowed)}))
+        if "mind" in plain and not thought:
+            ways.append((("mind",), {k: v for k, v in plain.items() if k != "say"}))
+        schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
+    if kind in _MAIN or kind == "choose":
+        ways = _ways(kind, fields, thought)
+        if kind == "choose" and "target" in fields:
+            # Each activity comes with its own targets only.
+            first = {**{k: fields[k] for k in ("focus", "mind", "say") if k in fields}, **fields}
+            aimed = [w for w in act.choice_schema(c, first)["anyOf"] if w["required"]]
+            for w in ways:
+                w["properties"].pop("target", None)
+            ways = aimed + [w for w in ways if "do" not in w["required"]]
+        schema["anyOf"] = ways
+        task += "\nWords alone do no work and end nothing." if kind in _MAIN else ""
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
     channel = "Private channel. Any reply goes only to your host." if c.get("private") else "Public channel."
     source = c.get("source")
@@ -313,6 +353,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said):
         raw.pop("kind")  # Pausing, passing or thinking first is an answer of its own.
     if mode and raw:
         raise ValueError("mind " + mode + " means no action, but an action was chosen too. Use one of them.")
+    if not mode and not raw and (line or edits) and (kind in _MAIN or kind == "code"):
+        mode = "attend"  # They spoke or noted something. That ends no work, they are asked again.
     if mode or (not raw and (not supplied or kind not in ("reply", "answer", "remark"))):
         out = dict(mode=mode or "pass", text=text, seconds=seconds, say=line)
     elif "ops" in raw:
