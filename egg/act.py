@@ -6,7 +6,6 @@ offers, and the resident decides."""
 import json
 import re
 
-import express
 from hands import INK, CARE, name, number, obj, one, some, words
 from safety import speech, tidy
 
@@ -31,11 +30,11 @@ RULES = """You control your own body, one short plan at a time. After each plan 
 Steps, done in this order:
 go: walk all the way to something or someone, also through the door (run: true to hurry). circle: walk around something or someone, so many times. follow: stay with a person, seconds 0 means until told otherwise.
 walk: only for a few metres without a target, forward and right, negative is back or left. turn: degrees, positive is right. jump: so many times. look, point: at something or someone.
-body: move your own limbs, one pose after the other, with tenths of a second for each. Use it to wave, mime, signal or show a feeling. Change the pose each time, or nothing moves.
+body: move your whole body, one pose after the other, with tenths of a second for each. Use it to wave, mime, bow, stretch or play something. Change the pose each time, or nothing moves. For face, eyes and small gestures the brackets in what you say are enough.
 greet: a handshake, high five, fist bump, hug or holding hands with a person.
 take: pick something up. put on: lay what you hold on top of furniture or on the floor, where it then stays. On, above, onto or next to the computer or the piano means this. give: bring it to a person. drop, throw. use: press a switch or door, or use a gadget, optionally at a target. kick: play the football somewhere, power 0 to 100.
 ride: get on a vehicle, then drive it somewhere, then get off.
-say: speak out loud, the real words. express: only move your face, eyes, head or hands, without words. Never plan to say what you see, taste or find out before it happened: leave it out, choose keep going, and you are asked again when you know it. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
+say: speak out loud, the real words. Only brackets and no words: your body answers silently. Never plan to say what you see, taste or find out before it happened: leave it out, choose keep going, and you are asked again when you know it. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
 examine: go to something and feel, smell and study it closely, also a person's work. eat: the food in your hand.
 put in chest, take from chest: only to store things out of sight. Blocks from your bag or a thing from your hand, and back. set text: write words on a sign, or a program on a chip.
 start: a longer activity that you then do yourself until it is finished. draw (a picture on a board), build (a small model on the rug), outside build (houses, towers, bridges, places, anything big, by hand, with working doors, levers, lamps, motors and chips), computer (write programs, calculate, design something big with code and let the flying printer build it outside), invent (a new gun, tool, robot, car, plane or other gadget that does not exist yet), football, music (the piano), dance, hoops, tic-tac-toe, garden (plant, water, harvest), cook, telescope (the real sky, or things far away), talk, nap, snack (fruit), gallery, lights (the light in the room), walk (outside), rest (do nothing), watch (somebody). Put every detail into idea. It brings you to the right place by itself, so nothing comes before it.
@@ -130,9 +129,7 @@ def steps_schema(c):
     usable = names("usable")
     if usable:
         add("use", what=one(usable), at=one(["nothing"] + anything))
-    shown = express.fields(c)
-    add("say", text=words(180), **shown)
-    add("express", express=shown["express"])
+    add("say", text=words(330))
     if [p for p in people if p != "You"]:
         add("ask", who=one([p for p in people if p != "You"]), text=words(140))
     add("write", text=words(220))
@@ -147,14 +144,13 @@ def _steps(r, said):
             step["text"] = str(step["text"])[:1500]
             out.append(step)
             continue
-        if step.get("do") in ("say", "express"):
-            cues = express.parse({"say": said(step.get("text", "")), "express": step.pop("express", []), "tone": step.pop("tone", [])})
-            step.update({k: v for k, v in cues.items() if v})
-            if step["do"] == "express" and not cues["express"]:
-                continue
         for key in ("text", "idea"):
             if key in step:
                 step[key] = said(step[key]) if key == "text" else tidy(step[key], 200)
+        # Without words, only the body speaks.
+        if step.get("do") == "say" and not step["text"] and step["text"].express:
+            out.append(step)
+            continue
         # A note to oneself, such as "describe what I see", is not something to say out loud.
         if "text" in step and (not step["text"] or step.get("do") == "say" and re.match(r"(?:describe|tell (?:you|him|her|them|my|the|your)|report|explain|say)\b", step["text"], re.I)):
             r["finished"], r["then"] = False, "keep going" if r.get("then") == "finished" else r.get("then")

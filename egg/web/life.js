@@ -20,7 +20,8 @@ import {startPrint} from './store.js'
 import {skyText,skyTargets,clockText} from './clock.js'
 import {compass} from './sky.js'
 import {chipsOf} from './agenda.js'
-import {start as show} from './express.js'
+import {start as begin_} from './express.js'
+import {resolve,leanBy} from './cues.js'
 import {zone} from './nav.js'
 import {B} from './grid.js'
 
@@ -137,6 +138,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     if(made?.then){mine.busy=true;made.then(v=>{if(v?.timeline?.seconds)mine.timeline=v.timeline,mine.span=v.timeline.seconds+.2}).catch(()=>{}).finally(()=>{mine.busy=false})}
     utter();changed()
   }
+  // Names in brackets become places. What a body cannot do is told, so it can be said another way.
+  function show(s,n,cues,voice,unknown=[]){
+    const r=resolve(s,n,cues),odd=[...unknown,...r.missed.map(t=>'to find “'+t+'”')]
+    begin_(s,n,r.cues,voice)
+    for(const q of r.cues)leanBy(s,n,q,q.after)
+    if(odd.length)live(s,n,'Your body did not know how to do this: '+odd.join(', ')+'.')
+  }
   const spoken=new Map()
   // The next line begins when the last one is over and its voice is ready.
   function utter(){
@@ -148,14 +156,14 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*(s.settings.speed||1)
     s.caption={...row,at:s.time,until,elapsed:0};s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
-    if(v?.by?.express)show(s,row.who,v.by.express,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
+    if(v?.by?.express)show(s,row.who,v.by.express,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null},v.by.unknown)
     changed()
   }
   // What a mind chose for its face, eyes and hands, next to the words it belongs to.
   const chosen={},plain_=t=>String(t||'').replace(/\s+/g,' ').trim().slice(0,320)
-  const noted=(n,r)=>{if(r&&(r.express?.length||r.tone?.length))chosen[n]={text:plain_(r.say||r.reply||r.text),express:r.express,tone:r.tone};else delete chosen[n]}
+  const noted=(n,r)=>{if(r&&(r.express?.length||r.tone?.length||r.unknown?.length))chosen[n]={text:plain_(r.say||r.reply||r.text),express:r.express||[],tone:r.tone,unknown:r.unknown};else delete chosen[n]}
   // Without words, or in private, only the body speaks.
-  const wear=n=>{const c=chosen[n];delete chosen[n];if(c?.express?.length&&s.people[n]&&!demo())show(s,n,c.express.map(q=>({...q,at:'start'})),null)}
+  const wear=n=>{const c=chosen[n];delete chosen[n];if(c?.express&&s.people[n]&&!demo())show(s,n,c.express.map(q=>({...q,at:'start'})),null,c.unknown)}
   function tell(n,text,ask){
     const by=chosen[n]?.text===plain_(text)?chosen[n]:{}
     text=discreet(s,plain_(text))
@@ -188,7 +196,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     const fallback=()=>{if(again)return reply('Sorry, I lost my thread. Say that again?');again=true;waiting[n].push(row)}
     const job=()=>ask(n,'reply',{text,history,private:channel!=='Room',guidance:s.minds[n].guidance||''})
     // Do not lose a message because the resident is choosing what to do.
-    const row={job,use:r=>r.say?reply(r.say):fallback(),fallback}
+    const row={job,use:r=>r.say?reply(r.say):r.express?.length?null:fallback(),fallback}
     ;(waiting[n]??=[]).push(row);waiting[n]=waiting[n].slice(-4)
   }
   const canned=(n,kind,data)=>line(kind,n,data,random)

@@ -16,6 +16,7 @@ import {contents} from './store.js'
 import {inView} from './agent.js'
 import {veil} from './mind.js'
 import {step as express} from './express.js'
+import {follow} from './cues.js'
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
@@ -318,7 +319,7 @@ window.boot=async function(key,url){
       // Faster time runs more engine steps. The residents think as fast as the model allows.
       for(let left=dt*(s.settings.speed||1);left>1e-6;left-=.25)tick(s,Math.min(.25,left))
       if(s.caption&&s.time<=s.caption.until)s.caption.elapsed=(s.caption.elapsed||0)+dt
-      life.step();host.step();express(s,dt)
+      life.step();host.step();express(s,dt);follow(s,dt)
     }
     lastTick=now
     if(!paused)dirty=true

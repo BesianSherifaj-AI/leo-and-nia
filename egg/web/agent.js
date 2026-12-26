@@ -56,7 +56,7 @@ const side=(p,q)=>{
   return Math.abs(a)<28?'ahead':Math.abs(a)>150?'behind you':(Math.abs(a)>100?'behind you to the ':Math.abs(a)<62?'ahead to the ':'to the ')+(a>0?'right':'left')
 }
 const metres=d=>d<1?'right next to you':(d<10?d.toFixed(1):Math.round(d))+' m away'
-const indoors={table:[3.45,1.05],bench:[-3,-1.5],'big board':[0,-4.1],piano:[-5.45,.9],garden:[4.3,3.4],'game table':[.9,3.1],lamp:[-5.05,-2.75],telescope:[5.6,-.75],computer:[-5.92,-1.15],machine:[5.95,1.25],kitchen:[3.2,5.2],chest:[-3.4,5.3],hoop:[4.95,-3.05],gallery:[-4.3,-5.4],rug:[-3.1,3.1]}
+export const indoors={table:[3.45,1.05],bench:[-3,-1.5],'big board':[0,-4.1],piano:[-5.45,.9],garden:[4.3,3.4],'game table':[.9,3.1],lamp:[-5.05,-2.75],telescope:[5.6,-.75],computer:[-5.92,-1.15],machine:[5.95,1.25],kitchen:[3.2,5.2],chest:[-3.4,5.3],hoop:[4.95,-3.05],gallery:[-4.3,-5.4],rug:[-3.1,3.1]}
 const official={'game table':'game',machine:'fabricator',oven:'kitchen',stove:'kitchen',pc:'computer'}
 export const thingName=(s,t)=>s.things.filter(o=>o.name===t.name).length>1?t.name+' '+t.id:t.name
 const partNames=new Set(['lever','button','door','note','dial','counter','toggle','chip','chest','sign'])
@@ -222,8 +222,7 @@ export function compile(s,n,step){
     case 'examine':{if(!p.ride)up();return job('examine '+step.what,[{op:'examine',to:ref(step.what),name:named(step.what)}])}
     case 'put in chest':case 'take from chest':up();return job(step.do+': '+(step.count||'all')+' '+step.what,[{op:step.do==='put in chest'?'store':'fetch',what:named(step.what),count:step.count||0}])
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}
-    case 'say':return {say:text(step.text,300),show:{express:step.express,tone:step.tone}}
-    case 'express':return {show:{express:step.express}}
+    case 'say':return {say:text(step.text,300),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
     case 'ask':return {ask:text(step.text,200),who:named(step.who)}
     case 'write':return {write:text(step.text,260)}
     case 'wait':return {wait:clamp(step.seconds||1,.5,60)}
@@ -251,8 +250,8 @@ function work(s,n,a,k){
   const step=a.jobs?.shift()
   if(!step)return null
   const j=step.do?compile(s,n,step):step
+  if(j.show&&!j.say)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
-  if(j.show)return note(a,'- moved your face or hands as you wanted'),{show:j.show,wait:.6}
   if(j.write)return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}
   if(j.wait)return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}
   if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,wait:1}

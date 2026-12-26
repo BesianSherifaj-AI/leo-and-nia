@@ -47,7 +47,11 @@ Budgets: near version up to 45,000 triangles each, far version up to 9,000 witho
 
 ## 5. Cues: how a resident controls face and hands
 
-Next to `say`, a reply may hold `express`: up to 6 cues `{at, seconds, moves:[{part, amount}], look, right, left}`. `at` is `start` or a word number of the own sentence, `seconds` 0 means until I change it. Parts are movements of muscles in plain words (brows up, inner brows up, brows down, eyes wide, squint, cheeks up, mouth corners up, mouth corners down, lips pressed, lips pushed out, jaw open, nose wrinkled, cheeks puffed, tongue out, one-sided versions, …), never finished emotions. Everything may stay empty: a calm face is fine. A normal reply spends at most about 90 tokens on it. What they did and what they see in the faces of others is described as measured movement ("corners of the mouth up strongly, looking at you"), never as an interpreted feeling.
+Measured with the loaded 35B model: nested cue objects cost 10 to 20 seconds per answer and were filled with nonsense. So a resident writes what it does **in square brackets inside its own words**: `[left brow up] Really? [look at Mia, lips pressed 2s] I do not think so.` Two to three seconds, natural, and different every time.
+
+`egg/express.py` (Claude): `RULES` for the prompt, `read(text) -> Line` = the spoken words with `.express` (cues), `.tone`, `.unknown`. `life.think` hands them on as `express`, `tone`, `unknown` next to `say`/`reply`/`text`. Brackets without words are a silent answer. No brackets: a calm face. What the body does not know is told to them.
+A cue: `{at: "start" or word number from 1, after: extra seconds, seconds: 0 = until changed, moves: [{part, amount}], look: [], right: [], left: []}`. `web/cues.js` (Claude) turns names into places (`look at Leo` follows Leo, `point at the piano`) and leans the upper body; `web/express.js` (team 3) plays them on the clock of the voice. The part `relax` lets go of everything.
+Parts are muscles and plain body acts (smile, wink, nod), never finished feelings. What they did and what they see in the faces of others is described as measured movement, never as an interpreted feeling.
 
 ## 6. Tests
 

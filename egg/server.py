@@ -24,7 +24,6 @@ import webbrowser
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import decisions
-import express
 import inference
 import listen
 import life
@@ -330,7 +329,7 @@ def turn(room, data):
 
 def speak(room, data):
     number = lambda key: int(data.get(key) or 0) if isinstance(data.get(key), (int, float)) else 0
-    tone = express.parse({"say": tidy(data.get("text"), 320), "tone": data.get("tone") or []})["tone"]
+    tone = [t for t in data.get("tone") or [] if isinstance(t, dict) and all(k in ("rate", "pitch", "volume", "at", "ms") and isinstance(v, int) for k, v in t.items())][:6]
     room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 320), str(data.get("name") or ""), number("rate"), number("pitch"), tone)
     # The mouth shapes and the length of the clip. The words wait for it, so both begin together.
     return {"ok": True, "timeline": room.voice.timeline(data["id"], 4)}
