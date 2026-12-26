@@ -20,6 +20,69 @@ function rig(reply){
   return {s,calls,clips,life,run,tones,gestures}
 }
 {
+  const {s,life,run,calls}=rig((kind,c)=>{
+    if(kind!=='act')return {mode:'pass'}
+    return c.considered?{steps:[],then:'stop'}:{mode:'attend',edits:[{slot:0,text:'Check the roof'}]}
+  })
+  life.order('Leo',{text:'Inspect the roof',steps:[],fin:false})
+  await run(1)
+  const acts=calls.filter(([k])=>k==='act')
+  assert.equal(acts.length,2)
+  assert.equal(acts[1][1].attention.working[0],'Check the roof')
+  assert.equal(s.minds.Leo.working[0],'Check the roof')
+}
+{
+  const room={members:['Leo','Nia']}
+  for(const seconds of [3,6,12,24,30,30]){
+    passFloor(room,floor(room),{},0)
+    assert.equal(room.pause,seconds)
+  }
+  passFloor(room,'Leo',{say:'Rain.'},0)
+  assert.equal(room.pause,0)
+  passFloor(room,'Nia',{},0)
+  assert.equal(room.pause,3)
+}
+{
+  const turns=[]
+  const {s,run}=rig((kind,c,first)=>{
+    if(kind!=='line')return {mode:'pass'}
+    turns.push(c.name)
+    if(turns.length===1){first('Once.');throw Error('Bad tail')}
+    return {say:'I heard that.',then:'finished'}
+  })
+  s.minds.Leo.doing={kind:'talk',mine:true,with:'Nia',at:s.time,idea:'rain'}
+  s.minds.Nia.doing={kind:'talk',mine:true,with:'Leo',at:s.time,guest:true}
+  await run(10)
+  assert.deepEqual(turns,['Leo','Nia'])
+}
+{
+  const turns=[]
+  const {s,run}=rig((kind,c)=>{
+    if(kind!=='line')return {mode:'pass'}
+    turns.push(c.name)
+    return turns.length===1?{say:'Do you hear it?',mode:'attend'}:{say:'Rain.',then:'finished'}
+  })
+  s.minds.Leo.doing={kind:'talk',mine:true,with:'Nia',at:s.time,idea:'rain'}
+  s.minds.Nia.doing={kind:'talk',mine:true,with:'Leo',at:s.time,guest:true}
+  await run(10)
+  assert.deepEqual(turns,['Leo','Nia'])
+}
+{
+  const turns=[]
+  const {s,life,run}=rig((kind,c)=>{
+    if(kind!=='line')return {mode:'pass'}
+    turns.push(c.name)
+    return [{say:'Rain?'},{mode:'pass'},{edits:[{focus:''}]},{mode:'decline'},{then:'finished'},{then:'finished'}][turns.length-1]
+  })
+  for(const name of ['Mia','Ari'])god(s,life).add({name,persona:'Visitor'})
+  s.minds.Leo.doing={kind:'talk',mine:true,with:'Nia',at:s.time,idea:'rain'}
+  s.minds.Nia.doing={kind:'talk',mine:true,with:'Leo',at:s.time,guest:true}
+  for(const name of ['Mia','Ari'])assert.ok(joinTalk(s,name,roomFor(s,'Leo'),false))
+  await run(10)
+  assert.deepEqual(turns,['Leo','Nia','Mia','Ari','Leo','Nia'])
+  assert.ok(Object.values(s.minds).every(m=>!m.doing))
+}
+{
   const {s,life,run,calls}=rig(k=>k==='hear'?{kind:'order',task:'short',steps:[{do:'start',activity:'rest',minutes:1}],finished:false}:{steps:[],then:'finished'})
   life.tell('Leo','Watch this.')
   assert.match(bodyRecord(s,'Leo'),/Watch this.*body results: none/)

@@ -1,5 +1,6 @@
 import {pivot,stance,knob} from './eyepiece.js'
 import {typeHands} from './deskpose.js'
+import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
@@ -293,16 +294,24 @@ export function open(s,n,p,a,dt,end,k){
       return
     }
     case 'body':{
+      const landed=jumpResult(s,p,a)
       a.limit=a.frames.reduce((v,f)=>v+f.time,0)+4
       const i=a.i??=0,f=a.frames[i]
       if(!f){
         a.back??={at:a.t,joints:{...p.joints},crouch:p.crouch}
         const u=ease(clamp((a.t-a.back.at)/.35,0,1));blend(p,a.back.joints,{},u);if(!p.seated)p.crouch=a.back.crouch*(1-u);k.rest(p)
-        if(u<1||p.air)return
-        p.joints={};return end(true,'Did the movement, '+a.frames.length+' poses')
+        if(u<1||p.air||p.motor?.landing)return
+        p.joints={}
+        const missed=a.frames.filter(f=>f.jump).length-(a.report?.flights?.length||0)
+        return end(!missed,(landed||'Did the movement, '+a.frames.length+' poses.')+
+          (missed?' '+missed+' jump(s) did not take off.':''))
       }
       const at=a.at??=a.t
-      if(!a.pose){a.pose={joints:{...p.joints},crouch:p.crouch,yaw:p.yaw};if(f.jump&&!p.vy&&!p.air&&!p.seated)p.vy=3.2;a.goal=Object.fromEntries(Object.entries(f.joints).filter(([key])=>k.limits[key]).map(([key,v])=>[key,clamp(v,...k.limits[key])]))}
+      if(!a.pose){
+        a.pose={joints:{...p.joints},crouch:p.crouch,yaw:p.yaw}
+        if(f.jump&&!p.vy&&!p.air&&!p.seated){jumpStart(s,p,a);p.vy=3.2}
+        a.goal=Object.fromEntries(Object.entries(f.joints).filter(([key])=>k.limits[key]).map(([key,v])=>[key,clamp(v,...k.limits[key])]))
+      }
       const u=ease(clamp((a.t-at)/f.time,0,1))
       blend(p,a.pose.joints,a.goal,u)
       if(!p.seated&&!p.ground&&!p.ride){

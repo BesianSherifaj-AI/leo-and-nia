@@ -99,7 +99,7 @@ class QuickTest(unittest.TestCase):
             self.assertEqual(bool(r.get("express")), line == "[nod]")
         with self.assertRaises(ValueError):
             self.turn(dict(answer="Private"), muted=True)
-        self.assertEqual(self.turn(dict(mind="decline"), kind="act")["mode"], "decline")
+        self.assertEqual(self.turn(dict(wait="decline"), kind="act")["mode"], "decline")
         r = self.turn(dict(kind="order", steps=[dict(do="jump", times=2)], finished=False))
         self.assertFalse(r["finished"])
 
@@ -142,11 +142,23 @@ class QuickTest(unittest.TestCase):
         self.assertIn("A single block has equal corners", current)
         edit = next(w for w in self.schema["anyOf"] if "place" in w["required"])
         self.assertEqual(list(edit["properties"])[:2], ["see", "place"])
+        self.turn(dict(then="give up"),kind="site",kit="Tray empty.",blockForms=["arch","slab","custom"])
+        self.assertIn("Allowed form values: arch, slab, custom.",self.messages[0]["content"])
+        self.turn(dict(then="give up"),kind="site",ownBlocks=["Spoke"])
+        self.assertIn("There is no op place",self.messages[-1]["content"])
         self.turn(dict(do="leave"), kind="code", workshop=dict(rev=0, kind="", summary="Empty editor."))
         head = self.messages[0]["content"]
         self.assertIn("Solid tools:", head)
         self.assertIn("Assembly tools:", head)
-        self.assertIn("Normal Python:", head)
+        self.assertNotIn("Normal Python:", head)
+        for app,shown,hidden in [("code","Normal Python:", "Machine editor"),
+                                 ("games","def frame(dt)", "Design example:"),
+                                 ("printer","Design example:","def frame(dt)"),
+                                 ("workshop","Machine editor","def frame(dt)")]:
+            self.turn(dict(do="leave"), kind="code", app=app,workshop=dict(rev=0,kind="",summary="Empty editor."))
+            head=self.messages[0]["content"]
+            self.assertIn(shown,head)
+            self.assertNotIn(hidden,head)
 
 
 class RoomTest(unittest.TestCase):

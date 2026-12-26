@@ -231,7 +231,7 @@ export function scene(s,n,attention,helpId){
     }
     const controls=availableControls(s,n)
     const machines=things.filter(t=>t.v===2&&t.done===t.parts.length).slice(-5).map(t=>{
-      const known=t.id+' '+thingName(s,t)
+      const known=t.name+' ('+t.id+')'
       if(!held.includes(t.id)&&!visible(placeOf(s,t))){
         // They know where their own machine is and what they could move there, not how it stands now.
         if(t.by===n&&!s.items?.[t.id]?.hidden&&!carrier(s,t.id))for(const p of t.parts)
@@ -266,6 +266,7 @@ export function scene(s,n,attention,helpId){
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
       people,places:[...places],small:[...small],rides,machines,
+      objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...names,...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
       riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
@@ -296,7 +297,8 @@ export function compile(s,n,step){
   const p=s.people[n],pre=[],named=v=>text(v,40),up=()=>{if(p.seated||p.sitProgress)pre.push({op:'stand'});if(p.ground)pre.push({op:'getup'});if(p.ride)pre.push({op:'off'})}
   const find=v=>{
     const t=named(v).toLowerCase(),part=nearParts(s,p,30).find(o=>o.name===t);if(part)return {part}
-    const thing=s.things.find(o=>o.id===t||thingName(s,o).toLowerCase()===t)||s.things.filter(o=>o.name.toLowerCase()===t).at(-1);if(thing)return {thing,id:thing.id}
+    const thing=s.things.find(o=>o.id===t||thingName(s,o).toLowerCase()===t||(o.name+' ('+o.id+')').toLowerCase()===t)
+    if(thing)return {thing,id:thing.id}
     const kind=t==='basketball'?'ball':t,list=Object.keys(s.items).filter(id=>(id===kind||kindOf(id)===kind)&&!s.items[id].hidden).sort((a,b)=>(carrier(s,a)===n?-9:0)-(carrier(s,b)===n?-9:0)||dist(p,s.items[a])-dist(p,s.items[b]))
     return list.length?{id:list.find(id=>!carrier(s,id)||carrier(s,id)===n)||list[0]}:{}
   }
@@ -313,9 +315,11 @@ export function compile(s,n,step){
   }
   const job=(about,ops)=>({text:about,ops:[...pre,...ops]})
   switch(step.do){
-    case 'control':
-      if(!availableControls(s,n).some(c=>c.thing===step.thing&&c.part===step.part))up()
-      return job('control '+step.thing+'.'+step.part,[{op:'control',thing:step.thing,part:step.part,value:step.value}])
+    case 'control':{
+      const thing=find(step.thing).thing?.id||step.thing
+      if(!availableControls(s,n).some(c=>c.thing===thing&&c.part===step.part))up()
+      return job('control '+thing+'.'+step.part,[{op:'control',thing,part:step.part,value:step.value}])
+    }
     case 'go':{
       // On a vehicle, going somewhere means driving there, except into the Egg.
       const t=p.ride&&byId(s,p.ride),to=t&&t.does?.some(d=>d==='drive'||d==='fly')&&whereIs(s,n,ref(step.to))
@@ -329,6 +333,10 @@ export function compile(s,n,step){
     case 'sit':if(p.seated)return {text:'sit',ops:[],result:'Already sitting'};up();return job('sit on the bench',[{op:'sit',target:'bench'}])
     case 'stand':if(!p.seated&&!p.sitProgress&&!p.ground&&!p.ride)return {text:'stand',ops:[],result:'Standing'};up();return job('stand up',[])
     case 'sit on the ground':up();return job('sit down on the ground',[{op:'sitdown'}])
+    case 'lie down':
+      if(!p.ground)up()
+      return job('lie down on the floor',p.ground?[{op:'lie'}]:[{op:'sitdown'},{op:'lie'}])
+    case 'catch':up();return job('catch '+step.what,[{op:'catch',target:ref(step.what),amount:2}])
     case 'greet':up();return job('offer '+step.who+' a '+step.how,[{op:'greet',to:named(step.who),kind:step.how,seconds:14}])
     case 'body':return job('move the body, '+step.poses.length+' poses',[{op:'body',frames:movement(step.poses)}])
     case 'look':return job('look at '+step.at,[{op:'face',to:ref(step.at),seconds:1.2}])
@@ -473,6 +481,27 @@ export function ground(s,m,list,taken){
   return {list:out,down}
 }
 // What stands on the site, cut to the part that is in use, with rulers.
+// A project title can describe an intention. Count the actual blockwork
+// separately, without deciding what the builder meant to make.
+export function siteReading(s,m){
+  let count=0,doors=0,glass=0
+  const overhead=new Set()
+  for(const [key,[kind]] of Object.entries(s.grid.cells)){
+    const [x,y,z]=key.split(',').map(Number)
+    if(x<m.x||x>=m.x+m.w||z<m.z||z>=m.z+m.d)continue
+    count++
+    if(kind==='door'||kind==='gate')doors++
+    if(kinds[kind]?.clear||kind==='window'||kind==='pane')glass++
+    if(y<4||!kinds[kind]?.solid)continue
+    let gap=0
+    while(gap<4&&!cell(s,x,y-gap-1,z))gap++
+    if(gap===4)overhead.add(x+','+z)
+  }
+  const cells=(n,label)=>n+' '+label+'cell'+(n===1?'':'s')
+  return 'Block count '+count+', including '+cells(doors,'door or gate ')+' and '+cells(glass,'clear or window ')+
+    '. Four empty spaces below a solid block in '+overhead.size+' column'+(overhead.size===1?'.':'s.')
+}
+
 export function siteView(s,m){
   let x0=99,x1=-1,z0=99,z1=-1,top=-1;const used=new Set()
   for(let y=0;y<40;y++)for(let z=0;z<m.d;z++)for(let x=0;x<m.w;x++){const c=cell(s,m.x+x,y,m.z+z);if(c){used.add(c[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);top=y}}
@@ -487,7 +516,7 @@ export function siteView(s,m){
     if(now!==last){flush(y);last=now;from=y}
   }
   flush(top+1)
-  return 'Each row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+[...used].map(k=>letters[k]+' '+blockLabel(k)).join(', ')
+  return siteReading(s,m)+'\nEach row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+[...used].map(k=>letters[k]+' '+blockLabel(k)).join(', ')
 }
 // The free shapes on a site, in the same block units that place them.
 export function shapesText(s,m){
@@ -558,7 +587,7 @@ export function openPolicies(k){
       if(a.then==='finished'||m.done){
         if(!m.done){
           m.done=true;m.open=false;m.name||=text(a.name||(a.secret?'':a.idea),40)||'Something new'
-          a.title=m.name;a.told='“'+m.name+'” now stands outside';s.heavy++
+          a.title=m.name;a.told='Closed “'+m.name+'”. '+siteReading(s,m);s.heavy++
           record(s,n,'site','finished “'+m.name+'” outside',{ask:a.ask||null})
         }
         return done

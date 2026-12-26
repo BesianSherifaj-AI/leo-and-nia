@@ -5,6 +5,8 @@ from safety import tidy
 
 UNITS = {"seconds": "s", "tenths": "tenths of a second", "degrees": "degrees right", "forward": "m forward", "right": "m right"}
 NEEDS = {
+    "lie down": "You need enough clear floor to stretch out.",
+    "catch": "Reach for a moving ball or fruit for two seconds with your right hand free.",
     "take": "A free hand and an available object are needed.",
     "give": "A held item and a recipient are needed. They decide whether to accept.",
     "throw": "Requires a held item.",

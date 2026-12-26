@@ -1,0 +1,21 @@
+﻿<!doctype html>
+<meta charset="utf-8"><title>Resident drawing</title>
+<link rel="icon" href="data:,">
+<style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style>
+<script type="module">
+import {patternCanvas} from '../../web/ink.js'
+const q=new URLSearchParams(location.search).get('marks')
+const data=q?new Response(new Blob([Uint8Array.from(atob(q.replaceAll('-','+').replaceAll('_','/')),ch=>ch.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))):null
+const field=data?await data.json():[]
+if(Array.isArray(field))document.body.append(patternCanvas(field,innerWidth))
+else{
+  const {drawPixels}=await import('../../web/pixels.js')
+  const canvas=document.createElement('canvas')
+  canvas.width=innerWidth;canvas.height=innerHeight
+  drawPixels(canvas.getContext('2d'),field,innerWidth,innerHeight)
+  document.body.append(canvas)
+}
+window.lab={step(){},time(){}}
+document.title='ready'
+</script>
+<body></body>

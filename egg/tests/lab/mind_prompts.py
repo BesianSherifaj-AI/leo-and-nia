@@ -14,10 +14,9 @@ import inference
 import resident
 
 
-def prompts():
+def contexts():
     source = subprocess.check_output(["node", str(LAB/"mind_prompts.mjs")], cwd=ROOT, encoding="utf8")
     base = json.loads(source)
-    result = {}
     for kind in (*resident.KINDS, *act.INTERNAL):
         c = dict(base, peer="Nia", **{"from":"Nia"}, subject="A garden shelter", doing="planning a garden shelter",
                  text="How can we keep the seedlings dry?", topic="rain", spot="Water hit the roof.",
@@ -42,6 +41,14 @@ def prompts():
         if kind not in {"note","act","code",*resident._MAIN}:
             for key in ("subject","feedback","done"):
                 c.pop(key,None)
+        if kind=="stroke":
+            c.update(studio="Blank board.")
+        yield kind,c
+
+
+def prompts():
+    result = {}
+    for kind,c in contexts():
         def capture(messages,schema,**options):
             result[kind]="\n".join(m["content"] for m in messages)
             raise StopIteration

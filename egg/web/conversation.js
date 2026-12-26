@@ -30,7 +30,7 @@ export function depart(s,n,room){
   // Transfer only the shared floor. Orders, pending questions and work
   // underneath the conversation belong to the individual.
   if(next!==room){
-    for(const key of ['id','idea','lines','last','to','jumpIn','spoke','pause','turn','voiceId','listeners','leaving'])
+    for(const key of ['id','idea','lines','last','to','jumpIn','spoke','pause','quiet','turn','voiceId','listeners','leaving'])
       if(key in room)next[key]=room[key]
     delete next.guest
     next.met=true
@@ -62,7 +62,8 @@ export function passFloor(room,n,r,now){
   room.to=r.to!==n&&room.members.includes(r.to)?r.to:null
   room.spoke=now
   const group=room.members.length>2
-  room.pause=group||r.say?0:Math.min(30,Math.max(0,r.pause??3))
+  room.quiet=group||r.say?0:Math.min(30,room.quiet?room.quiet*2:3)
+  room.pause=group||r.say?0:Math.min(30,Math.max(0,r.pause??room.quiet))
   if(room.listeners){
     delete room.listeners[n]
     if(room.listeners[room.to])room.listeners[room.to].until=0

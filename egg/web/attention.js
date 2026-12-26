@@ -124,6 +124,12 @@ export function applyAttention(s,n,edits,offered){
       if(/^page:\d+$/.test(focus)&&Number(focus.slice(5))<=lastPage(all))patch.attentionPage=Number(focus.slice(5))
       else if(all.has(focus))patch.focus=focus
       else issues.push('That focus is no longer available.')
+    }else if(fields.length===1&&typeof edit.note==='string'&&[...edit.note].length<=120){
+      patch.working??=slots(m)
+      const free=patch.working.indexOf('')
+      if(patch.working.includes(edit.note))continue
+      if(free<0)issues.push('All four private slots are full. Name a slot to replace its note.')
+      else patch.working[free]=edit.note
     }else if(fields.length===2&&fields.includes('slot')&&fields.includes('text')&&Number.isInteger(slot)&&slot>=0&&slot<4&&typeof text==='string'&&[...text].length<=120){
       if(written.has(slot))issues.push('Only one edit per working slot is possible.')
       written.add(slot)

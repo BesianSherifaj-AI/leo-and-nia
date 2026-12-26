@@ -50,12 +50,36 @@ for x in range(4):
     place("brick",x,0,0)
 Block x east and z south 0..63, y up 0..39. fill, sphere, cylinder, shape and chip tick are also available. Build it sends your design to the printer. Ask for design or chip help for details."""
 
+def program(app):
+    """Desktop commands work from any window. Detail follows the open one."""
+    python, _, more = CODE.partition("A picture uses ")
+    screen, _, design = more.partition("Design example:")
+    guides = {
+        "sky": "The sky is the idle screen. Open a window to see its commands.",
+        "code": python + 'Run with do "run" and program, then check output. Save does not run. A successful run can be followed by leave.',
+        "games": "Python picture and key input. Use do run with program. A picture uses " + screen,
+        "printer": "Building in Python. Use do build it with program. Design example:" + design,
+        "workshop": "This is the live machine editor. Write a sheet or ops directly. Reopening this window changes nothing.",
+        "files": "Use open a file with name to see or run its source. Saving a file keeps it between sessions.",
+        "blocks": "This window displays the block library. To design, print, collect and place a custom block, leave and start outside build.",
+        "notes": "Use open app, name notes and program for the note text.",
+        "calculator": "Use open app, name calculator and program for a numerical expression.",
+        "camera": "Take picture uses the current view and name for a title. Pictures are public.",
+    }
+    return ("Open now: " + app + ". Use do \"open app\" with name to switch once. An open window is ready. {\"do\":\"leave\"} returns to the task.\n"
+            "code runs Python and saves files. For pictures or keys, open games to see screen and frame(dt). printer makes buildings from code.\n"
+            + ('' if app == "workshop" else 'For a machine, switch with {"do":"open app","name":"workshop"}. There is no Python workshop module.\n') +
+            "blocks is a viewer. Only outside build can make custom blocks.\n"
+            "files, notes, calculator, camera and sky have their own windows. paint and music show the studios.\n" +
+            guides.get(app, ""))
+
+
 ABILITIES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
-go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: a few metres forward and right, negative is back and left. turn: degrees, positive is right. jump: so many times. sit (bench), stand, sit on the ground. look, point: at something or someone.
+go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: a few metres forward and right, negative is back and left. turn: degrees, positive is right. jump: so many times. sit (bench), stand, sit on the ground. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
 body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
 greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (board), build (small model on the rug), outside build (houses, custom blocks, printing), computer (programs, calculations, and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test machines), invent (a quick ready gadget), football, music (piano), dance (your body, including creating, trying, keeping and performing moves where you stand), hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and the only place to design, print, collect, place and test custom blocks), computer (programs, calculations, and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test machines), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance (your body, including creating, trying, keeping and performing moves where you stand), hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. If what somebody asked for is not in them, say so honestly, and never take something else in its place. The host is You. Left and right are your own. For exact limits use help."""

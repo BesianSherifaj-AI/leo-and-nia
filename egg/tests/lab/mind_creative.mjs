@@ -1,0 +1,29 @@
+// Only goals are supplied. The resident chooses the tools and makes every edit.
+const themes=['a windy morning','a guessing game','rain on glass','a long walk','a spring festival']
+const homes=['garden cottage','tiny stone house','woodland cabin','brick home','seaside retreat']
+export const briefs={
+  drawing:['Draw a house at sunset.','Paint Nia’s face.','Draw a cat.','Draw something of your own choosing.',
+    'I would like a picture of a small sailing boat at night.'],
+  computer:['Make a tiny original game with a picture and arrow keys. Run it and test a key.',
+    'Write and run a program to find how many whole 8 cm squares fit on a 95 by 60 cm sheet. Show the answer.',
+    'Repair your earlier program after its error, then run it. It should print the average of 4, 8 and 12.',
+    'Make and run your own little picture game that responds to the space bar. Try it.',
+    'Write and run a program that tells me the total length of boards for 7 frames measuring 2 by 3 metres.'],
+  music:themes.map(t=>'Compose and play a short original song about '+t+'. Give it a rhythm, at least two instruments and a melody that comes back.'),
+  blocks:['garden','reading room','kitchen','front door','terrace'].map(t=>'Design a new block for the '+t+' with your own shape, material, colour and a working effect. Print it, collect it, place it and try its effect.'),
+  building:homes.map(t=>'Build a walk-in '+t+' outside. It needs walls, a roof, a usable door and a window.'),
+  workshop:['Make a table lamp with a working switch.','Build a small vehicle with a motor and lever. Drive it.',
+    'Make and test a lamp with a lever.','Build a powered cart with a lever. Show it driving.',
+    'Make a reading light with two lamps controlled by one switch. Test it.']
+}
+
+export function evidence(kind,i,s,n,ops,programs,score){
+  const cells=s.grid.cells,things=s.things.filter(t=>t.by===n),types=Object.values(s.grid.types||{})
+  const art=s.gallery.at(-1)?.lines||[s.lines,...Object.values(s.boards||{}).map(b=>b.lines)].filter(Boolean).sort((a,b)=>b.length-a.length)[0]
+  if(kind==='drawing')return {lines:art,gallery:s.gallery.map(g=>g.title)}
+  if(kind==='music')return {score,songs:s.songbook?.songs}
+  if(kind==='computer')return {programs,monitor:s.monitor,files:s.files}
+  if(kind==='blocks'||kind==='building')return {cells,types,makes:s.grid.makes,bag:s.people[n].bag,printer:s.grid.fabricator,forms:s.grid.forms}
+  if(kind==='workshop')return {things,devices:s.work?.devices,items:things.map(t=>s.items[t.id])}
+  return {}
+}

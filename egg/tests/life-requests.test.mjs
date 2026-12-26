@@ -50,7 +50,8 @@ test('a private request never shows its wording to the room',async()=>{
 test('the menu holds only things that can really happen',async()=>{
   const m=mind({});const {s,run}=rig({brain:m.brain});await run(3)
   const menu=m.asked.find(a=>a[0]==='choose')[1].options
-  for(const k of ['nothing','own steps','draw','outside build','computer','cook','telescope'])assert.ok(menu.includes(k),k)
+  for(const k of ['nothing','own steps','drawing or painting','outside build (houses, custom blocks and printer)',
+    'computer (programs, games and machine workshop)','music','cook','telescope'])assert.ok(menu.includes(k),k)
   assert.ok(!menu.some(p=>drawings.some(d=>d.title===p)||builds.some(b=>b.name===p)))
   assert.ok(!menu.includes('gallery'),'an empty gallery is not offered');assert.ok(!menu.some(p=>/weather/.test(p)),'nobody can order the weather');assert.ok(s.minds.Leo.doing)
 })

@@ -168,6 +168,25 @@ test('a chosen jump has one impulse, an actual landing and no hovering on comple
   }
   assert.equal(count,1);assert.ok(high>.5&&impact>3)
   assert.ok(!p.action&&!p.air);close(p.y,0)
+  const report=reviewMove(s,'Leo').report
+  assert.equal(report.ok,true,report.text)
+  assert.ok(Math.abs(report.flights[0].height-high)<.01)
+  assert.match(report.text,/You jumped \d+ cm high, 0\.\d+ s in the air, landed on both feet/)
+})
+test('a hand limit does not erase a measured jump',()=>{
+  const s=createWorld(true)
+  play(s,{keys:[key(.2,{jump:1,right:[.9,.6,.8]}),key(.6,{headPitch:5})]})
+  const r=reviewMove(s,'Leo').report
+  assert.ok(r.ok&&r.limits.length&&!r.exact,r.text)
+  assert.ok(r.text.startsWith('You jumped')&&r.text.split('. ').length<=3)
+})
+test('ordinary jumps and body poses report their own measured flights',()=>{
+  for(const row of [{op:'jump'},{op:'body',frames:[{time:.2,jump:true,joints:{}}]}]){
+    const s=createWorld()
+    const result=play(s,row)
+    assert.equal(result.ok,true,result.result)
+    assert.match(result.result,/You jumped \d+ cm high, 0\.\d+ s in the air, landed on both feet/)
+  }
 })
 test('stop restores the pre-trial body, a mid-move save resumes, blind review stays nonvisual',()=>{
   const s=createWorld(true),p=s.people.Leo

@@ -115,6 +115,8 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
   const tip=t===1?point:point.map((v,i)=>v+(a.tip[i]-v)*(1-t))
   a.tip=tip
   const trace=[a.row,a.vertex,...tip.map(v=>Math.round(v*1e4)/1e4)]
+  // A large fill can need many passes. Renew the motor timeout on progress.
+  if(t===1)a.limit=Math.max(a.limit||0,a.t+24)
   if(t===1&&++a.vertex===path.length){a.row++;a.vertex=0;delete a.tip}
   const done=a.row===paths.length
   if(!a.paintId){a.paintId=s.drawSerial=(s.drawSerial||0)+1;a.began=Math.round(s.time*1000)/1000}
