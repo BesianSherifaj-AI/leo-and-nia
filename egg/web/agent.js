@@ -1,14 +1,15 @@
+import {isMachine} from './circuits.js'
 // From a decision to a moving body, and back to plain facts. A mind names small steps
 // ("circle the table three times"). This file turns each one into engine work, writes down
 // what was measured, and describes the surroundings for the next decision.
 import {land,landmarks,pitch,boardSpots,stations,trees,campfire,pond,makers,lots,liesOn} from './places.js'
 import {zone} from './nav.js'
 import {blockLabel} from './blockkit.js'
-import {mapLetter,B,cell,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
+import {mapLetter,B,cell,index,spot,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
 import {cutOff} from './power.js'
 import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
-import {formsIn} from './forms.js'
+import {formsIn,frameOf} from './forms.js'
 import {availableControls,gear} from './workshop.js'
 import {senses,feelIt} from './senses.js'
 import {seenText,selfText,faceMemory} from './express.js'
@@ -230,7 +231,7 @@ export function scene(s,n,attention,helpId){
       else places.add(thingName(s,t))
     }
     const controls=availableControls(s,n)
-    const machines=things.filter(t=>t.v===2&&t.done===t.parts.length).slice(-5).map(t=>{
+    const machines=things.filter(t=>isMachine(t)&&t.done===t.parts.length).slice(-5).map(t=>{
       const known=t.name+' ('+t.id+')'
       if(!held.includes(t.id)&&!visible(placeOf(s,t))){
         // They know where their own machine is and what they could move there, not how it stands now.
@@ -468,6 +469,7 @@ export function spread(m,r,limit=700){
     // Hollow means walls all around, without floor and roof when it is taller than two.
     if(r.hollow&&x>lo[0]&&x<hi[0]&&z>lo[2]&&z<hi[2]&&!(hi[1]-lo[1]<2))continue
     out.push([m.x+x,y,m.z+z,r.kind||'',facing(r.facing),r.data|0])
+      if(out.length===limit)return out
   }
   return out.slice(0,limit)
 }
@@ -483,12 +485,17 @@ export function ground(s,m,list,taken){
 // What stands on the site, cut to the part that is in use, with rulers.
 // A project title can describe an intention. Count the actual blockwork
 // separately, without deciding what the builder meant to make.
-export function siteReading(s,m){
-  let count=0,doors=0,glass=0
-  const overhead=new Set()
+function siteMetrics(s,m){
+  let count=0,doors=0,glass=0,x0=m.w,x1=-1,z0=m.d,z1=-1,top=-1
+  const overhead=new Set(),first=new Map()
+  index(s) // Bind the resident's own materials before testing their properties.
   for(const [key,[kind]] of Object.entries(s.grid.cells)){
     const [x,y,z]=key.split(',').map(Number)
     if(x<m.x||x>=m.x+m.w||z<m.z||z>=m.z+m.d)continue
+    // Keep the same y, z, x legend order even if the wall was built backwards.
+    const i=x-m.x,j=z-m.z,rank=(y*m.d+j)*m.w+i
+    if(rank<(first.get(kind)??Infinity))first.set(kind,rank)
+    x0=Math.min(x0,i);x1=Math.max(x1,i);z0=Math.min(z0,j);z1=Math.max(z1,j);top=Math.max(top,y)
     count++
     if(kind==='door'||kind==='gate')doors++
     if(kinds[kind]?.clear||kind==='window'||kind==='pane')glass++
@@ -498,14 +505,16 @@ export function siteReading(s,m){
     if(gap===4)overhead.add(x+','+z)
   }
   const cells=(n,label)=>n+' '+label+'cell'+(n===1?'':'s')
-  return 'Block count '+count+', including '+cells(doors,'door or gate ')+' and '+cells(glass,'clear or window ')+
+  const text='Block count '+count+', including '+cells(doors,'door or gate ')+' and '+cells(glass,'clear or window ')+
     '. Four empty spaces below a solid block in '+overhead.size+' column'+(overhead.size===1?'.':'s.')
+  return {text,x0,x1,z0,z1,top,first}
 }
+export const siteReading=(s,m)=>siteMetrics(s,m).text
 
 export function siteView(s,m){
-  let x0=99,x1=-1,z0=99,z1=-1,top=-1;const used=new Set()
-  for(let y=0;y<40;y++)for(let z=0;z<m.d;z++)for(let x=0;x<m.w;x++){const c=cell(s,m.x+x,y,m.z+z);if(c){used.add(c[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);top=y}}
+  const {text,x0,x1,z0,z1,top,first}=siteMetrics(s,m)
   if(top<0)return ''
+  const used=[...first.keys()].sort((a,b)=>first.get(a)-first.get(b))
   const letters=Object.fromEntries([...used].map((k,i)=>[k,mapLetter(i)]))
   const rows=[];let last='',from=0
   const flush=y=>{if(last)rows.push('y '+(from===y-1?from:from+' to '+(y-1))+':\n'+last)}
@@ -516,21 +525,39 @@ export function siteView(s,m){
     if(now!==last){flush(y);last=now;from=y}
   }
   flush(top+1)
-  return siteReading(s,m)+'\nEach row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+[...used].map(k=>letters[k]+' '+blockLabel(k)).join(', ')
+  return text+'\nEach row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+used.map(k=>letters[k]+' '+blockLabel(k)).join(', ')
 }
 // The free shapes on a site, in the same block units that place them.
 export function shapesText(s,m){
   const list=formsIn(s,{x0:m.x*B,x1:(m.x+m.w)*B,y0:-1,y1:60,z0:m.z*B,z1:(m.z+m.d)*B});if(!list.length)return ''
   const n=v=>Math.round(v*10)/10
-  return 'Free shapes that stand there: '+list.slice(-26).map(f=>f.id+' '+f.shape+' at ['+[n(f.x/B-m.x),n((f.y-f.h/2)/B),n(f.z/B-m.z)]+'] size ['+[n(f.w/B),n(f.h/B),n(f.d/B)]+']'+(f.turn||f.tilt||f.roll?' turned '+[f.turn,f.tilt,f.roll].map(Math.round):'')+' '+f.color+' '+f.mat).join('; ')+'.'
+  return 'Free shapes that stand there: '+list.slice(-26).map(f=>{
+    const pos=[n(f.x/B-m.x),n((f.y-f.h/2)/B),n(f.z/B-m.z)]
+    const size=[n(f.w/B),n(f.h/B),n(f.d/B)]
+    let turn=''
+    if(f.turn||f.tilt||f.roll){
+      // Source dimensions alone can conceal a short side after a quarter turn.
+      const {lo,hi}=frameOf(f)
+      turn=' turned '+[f.turn||0,f.tilt||0,f.roll||0].map(Math.round)+
+        ' bounds x '+n(lo[0]/B-m.x)+'..'+n(hi[0]/B-m.x)+' z '+n(lo[2]/B-m.z)+'..'+n(hi[2]/B-m.z)
+    }
+    return f.id+' '+f.shape+' at ['+pos+'] size ['+size+']'+turn+' '+f.color+' '+f.mat
+  }).join('; ')+'.'
 }
 export function powerText(s,m){
   const out=[]
-  for(let y=0;y<40&&out.length<16;y++)for(let z=0;z<m.d;z++)for(let x=0;x<m.w;x++){
-    const c=cell(s,m.x+x,y,m.z+z)
-    if(c&&kinds[c[0]].part&&!['wire','battery'].includes(c[0])&&out.length<16)out.push(c[0]+' ['+[x,y,z]+'] '+(c[0]==='door'?(c[2]?'open':'closed'):c[2]?'on':'off'))
+  const parts=[]
+  for(const key of index(s).parts){
+    const [i,y,j]=spot(key),x=i-m.x,z=j-m.z
+    if(x>=0&&x<m.w&&z>=0&&z<m.d&&y>=0&&y<40)parts.push([x,y,z])
   }
-  const dead=cutOff(s,m);return out.length?'Working parts right now: '+out.join(', ')+'.'+(dead.length?' Without any power source: '+dead.slice(0,6).map(([k,...at])=>k+' ['+at+']').join(', ')+'.':''):''
+  for(const [x,y,z] of parts.sort((a,b)=>a[1]-b[1]||a[2]-b[2]||a[0]-b[0])){
+    if(out.length===16)break
+    const c=cell(s,m.x+x,y,m.z+z)
+    if(c&&!['wire','battery'].includes(c[0]))out.push(c[0]+' ['+[x,y,z]+'] '+(c[0]==='door'?(c[2]?'open':'closed'):c[2]?'on':'off'))
+  }
+  if(!out.length)return ''
+  const dead=cutOff(s,m);return 'Working parts right now: '+out.join(', ')+'.'+(dead.length?' Without any power source: '+dead.slice(0,6).map(([k,...at])=>k+' ['+at+']').join(', ')+'.':'')
 }
 export const siteKinds={plain:buildings,all:palette,parts:new Set(palette.filter(k=>kinds[k].part))}
 

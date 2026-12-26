@@ -23,7 +23,7 @@ export function evidence(kind,i,s,n,ops,programs,score){
   if(kind==='drawing')return {lines:art,gallery:s.gallery.map(g=>g.title)}
   if(kind==='music')return {score,songs:s.songbook?.songs}
   if(kind==='computer')return {programs,monitor:s.monitor,files:s.files}
-  if(kind==='blocks'||kind==='building')return {cells,types,makes:s.grid.makes,bag:s.people[n].bag,printer:s.grid.fabricator,forms:s.grid.forms}
+  if(kind==='blocks'||kind==='building')return {cells,types,makes:s.grid.makes,bag:s.people[n].bag,printer:s.grid.fabricator,forms:s.forms}
   if(kind==='workshop')return {things,devices:s.work?.devices,items:things.map(t=>s.items[t.id])}
   return {}
 }

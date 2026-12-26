@@ -72,6 +72,29 @@ class ResidentTest(unittest.TestCase):
         json.dumps(r, allow_nan=False)
         return r
 
+    def test_site_block_is_the_residents_unmodified_command(self):
+        command = dict(op="design", name="Clay", form="slab", material="brick", color="#c58040")
+        context = dict(kit="Tray empty.", blockForms=["slab", "carved", "custom"])
+        r = self.turn("site", dict(block=command, see="No stack.", then="keep going"), **context)
+        self.assertEqual(json.loads(r["program"]), command)
+        self.assertEqual((r["place"], r["shapes"], r["press"]), ([], [], []))
+        self.assertNotIn("block", r)
+        with self.assertRaises(ValueError):
+            act.checked("site", context, dict(block=command, program="print(1)"), None)
+
+    def test_talk_explicit_exit_does_not_start_work(self):
+        r = self.turn("line", dict(say="Mirupafshim! [leave]"), language="Albanian")
+        self.assertEqual(r["then"], "finished")
+        self.assertEqual(r["say"], "Mirupafshim!")
+        self.assertNotIn("steps", r)
+        self.assertIn("përballë", str(self.calls[-1][0]))
+
+    def test_editor_reports_output_and_preserves_the_file_on_leave(self):
+        r = self.turn("code", dict(do="leave"), program="print(7)", app="code", monitor="Finished. Output 7.")
+        self.assertEqual(r["do"], "leave")
+        self.assertFalse(r["program"])
+        self.assertIn("Finished. Output 7.", str(self.calls[-1][0]))
+
     def test_sheet_uses_checked_workshop_path_and_stable_prefix(self):
         sheet = "new solid Lens; ball body .1 .2 .1; test; save"
         screen = dict(rev=4, summary="Desk")

@@ -1,3 +1,4 @@
+import {drawingError} from './recovery.js'
 import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
 import {printGeometry} from './printslice.js'
@@ -136,19 +137,27 @@ export function createOutside({scene,parent,fx,make,dot}){
     root.traverse(m=>{m.userData.thing=t.id});return {root,body,moving:spinning,size:thingSize(t),travel:0,turn:0}
   }
   const shared=new Set(Object.values(geos))
+  const rejected=new WeakSet()
+  // A loader can attach a root before it encounters a broken part.
+  function attach(build){
+    const start=gear.children.length
+    try{return build()}catch(e){
+      for(const root of gear.children.slice(start))root.removeFromParent()
+      throw e
+    }
+  }
   function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
-  const broken=new Set()
   function gadgets(s,dt,time){
     const live=new Set(),building=s.fabrication?.legacy?.id||(s.grid&&onBed(s)?.id)
     // One damaged thing must never blank the whole picture.
     for(const t of s.things||[])try{
-      if(building===t.id)continue
+      if(rejected.has(t)||building===t.id)continue
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
       if(isMachine(t)){
         let v=models.get(t.id)
         if(!v?.update||v.ref!==t.ref){
-          forget(t.id);v=machineView(gear,t,s.work?.solids||s.work?.shelf)
+          forget(t.id);v=attach(()=>machineView(gear,t,s.work?.solids||s.work?.shelf))
           v.ref=t.ref;models.set(t.id,v)
         }
         const p=t.big?g:s.items[t.id]
@@ -157,7 +166,7 @@ export function createOutside({scene,parent,fx,make,dot}){
         continue
       }
       let o=models.get(t.id);const mark=done+'/'+t.parts.length+t.name+(ready&&t.parts.some(q=>names.has(q.shape)))
-      if(!o||o.mark!==mark){forget(t.id);o=assemble({...t,done});o.mark=mark;models.set(t.id,o)}
+      if(!o||o.mark!==mark){forget(t.id);o=attach(()=>assemble({...t,done}));o.mark=mark;models.set(t.id,o)}
       const on=g.on??t.on,p=t.big?g:s.items[t.id],holder=t.big?null:carriers(s,t.id)
       if(!p||p.x===undefined||p.hidden||holder?.pocket===t.id){o.root.visible=false;continue}
       o.root.visible=true;o.root.position.set(p.x,t.big?p.y:p.y-.12,p.z)
@@ -177,8 +186,9 @@ export function createOutside({scene,parent,fx,make,dot}){
         if(q.moves==='blink'||q.glow)m.material=paint(q.color,(on||!t.does?.includes('light'))&&(q.moves!=='blink'||Math.sin(o.turn*3+k*2)>0))
       }
     }catch(e){
-      if(!broken.has(t.id)){broken.add(t.id);console.warn('Thing '+t.id+' is not drawn: '+e.message)}
-      const o=models.get(t.id);if(o?.root)o.root.visible=false
+      drawingError('Thing '+t?.id,e)
+      if(t&&typeof t==='object')rejected.add(t)
+      const o=models.get(t?.id);if(o?.root)o.root.visible=false
     }
     for(const id of [...models.keys()])if(!live.has(id))forget(id)
   }

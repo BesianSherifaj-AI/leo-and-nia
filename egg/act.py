@@ -4,6 +4,7 @@ Nothing here is a script. A decision is a short list of small steps that the eng
 measures. Orders from the host arrive as tasks that must be done. Wishes from other residents are
 offers, and the resident decides."""
 import re
+import json
 
 import manual
 import make
@@ -603,8 +604,10 @@ def request(kind, c):
         if pc.get("displays"):
             does.append("display")
         does.append("leave")
-        text = ("At the computer. do: " + ", ".join(does) + ". Leave returns to the task. "
-                "program replaces the source unless omitted. name identifies a file or building. " +
+        text = ("At the computer. Available do values: " + ", ".join(does) + ". "
+                "run executes Python directly from any window. program replaces the source unless omitted. "
+                "name identifies a file or building. leave returns to the task. "
+                "An open app command only switches windows. It never runs, repairs or saves a program. " +
                 ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. replace uses old text, a line of --- and new text. "
                  "test appends your assertions for one run. undo restores editor text. " if c.get("program") else "") +
                 ("key name e.g. left presses for .35s. mouse name e.g. 20 40 click. " if pc.get("running") else "") +
@@ -641,28 +644,37 @@ def request(kind, c):
         from ability_blocks import FAMILIES, BLOCKS
         plain = [k for k in c.get("plain") or [] if k in kinds]
         labels = ", ".join(plain) if 0 < len(plain) <= 12 else FAMILIES
-        rules = SITE if c.get("_room", 48000) < 13000 else manual.SITE.replace("{blocks}", labels)
+        rules = SITE + "\n" + SITE_PROGRAM + "Plain blocks: " + labels + "."
+        rules += ("\nA door, gate, pane or window is a block kind. A gable roof is a shape. "
+                  "Shape color is a colour, material is a surface. A doorway needs four clear cells vertically "
+                  "above the floor. A raised entrance needs a way up. Press opens one door column at a time. "
+                  "A hollow wall ring leaves the top open. Turning a shape 90 degrees swaps its width and depth on the ground. "
+                  "The next edit sees earlier edits in this turn. Each place or remove area holds up to 700 cells. "
+                  "A failed program places nothing. A successful one adds to this site. "
+                  "Use help power for switches, lamps, sensors and wiring.")
         if c.get("kit"):
-            rules += BLOCKS if not compact(c) else ' In program use one JSON command with op list, design, print, queue, take or undo. Ask for {"op":"list","family":"design"} for fields.'
-            if c.get("blockForms"):
-                rules += ("\nAllowed form values: " + ", ".join(names_(c, "blockForms")) + ". "
-                          "A new design can use any listed form. Only custom needs the ref of a saved workshop solid. "
-                          "Carved needs voxels, 512 digits of 1 or 0, eight 8 by 8 layers from bottom up.")
+            rules += BLOCKS
+            forms = names_(c, "blockForms")
+            if forms:
+                rules += ("\nAllowed form values: " + ", ".join(forms) + ". Any form can be a new named block with your own effect. "
+                          "The form called custom specifically imports a saved workshop solid by ref. "
+                          "Carved uses voxels, 8 layers of 8 rows of 8 binary digits, bottom first.")
+                # A structured command avoids asking the decoder to escape JSON inside JSON.
+                fields["block"] = {**obj(op=one(["design","preview","print","queue","take","list","undo","rotate"]),
+                    name=words(32), form=one(forms), material=words(36), color=words(12), glow=words(12),
+                    rules=some(words(64),0,6), count=number(1,64), family=words(36), ref=words(48), voxels=words(512)),
+                    "required":["op"]}
         text += "\n" + _text(c, "kit", 1500)
+        if not c.get("view") and not c.get("shapes"):
+            text += "\nSite empty. No blocks or shapes yet."
         if c.get("ownBlocks"):
-            text += ("\nYour own block names for kind: " + ", ".join(names_(c, "ownBlocks")) +
-                     '. The printer does not place blocks. Use the top-level place array beside see. '
-                     'Omit program on that turn. There is no op place. press is also a top-level field.')
-        text += ("\nFor an edit, start with see (what is here before the edit), then the operation and then. "
-                 "place takes a list of {part, kind, from, to, facing, data, hollow}. A single block has equal corners. "
-                 "Only site results show what was placed. A note changes no blocks. "
-                 "For a house, plan walls and a four-block-high entrance above the floor. A hollow wall ring has no roof. "
-                 "Check overhead cover, windows and a clear route through the door before finishing. "
-                 "Keep programs short. A cut program cannot run. Use keep going to inspect each pass. "
-                 "Use one fill per wall or hollow shell. Large loops beat listing individual cells. "
-                 "For custom blocks stay here through printing, collection and placement. Material is the surface, such as wood, stone or glass. "
-                 "Use press on the placed coordinates to try a touch rule. program is a string, for example "
-                 r'"{\"op\":\"queue\"}". Read the tray before taking a stack.')
+            text += ("\nOwn block names for kind: " + ", ".join(names_(c, "ownBlocks")) +
+                     ". Printing leaves a stack on the tray. After collection use place on this site. There is no op place. "
+                     "press at the placed coordinates tests a touch rule.")
+        text += ("\nUse see for a brief observation. No need to copy the map or describe future edits. "
+                 "place is a list of {part, kind, from, to, facing, data, hollow}. A single block has equal corners. "
+                 "Only measured site results show what stands here. Use keep going to check the result. "
+                 "To close a completed site use then finished alone. Giving up, silence and doing nothing remain possible.")
         return rules, text, fields, dict(temperature=.5, tokens=2600 if big else 1100, timeout=150)
     if kind == "invent":
         part = obj(name=words(18), shape=one(PIECES), at=some(number(0, 10), 3, 3), size=some(number(1, 10), 3, 3), tilt=some(number(-180, 180), 3, 3),
@@ -763,6 +775,10 @@ def checked(kind, c, r, said):
         return r
     if kind == "site":
         r["see"], r["title"] = speech(r.get("see"), 160), name(r.get("title"))
+        if "block" in r:
+            if r.get("program"):
+                raise ValueError("Use either block or program this turn.")
+            r["program"] = json.dumps(r.pop("block"), ensure_ascii=False, separators=(",", ":"))
         r.setdefault("program", "")
         for key in ("place", "shapes", "remove", "unshape", "press"):
             r.setdefault(key, [])

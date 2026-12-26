@@ -1,3 +1,4 @@
+import {drawingError} from './recovery.js'
 // Draws the block world. Every kind of block is one instanced mesh, and only cells that
 // changed are touched, so thousands of blocks with running machines stay cheap.
 import * as T from './vendor/three.module.min.js'
@@ -197,6 +198,9 @@ export function createBlocks(parent,{texture,keep}){
     return amount
   }
   function wear(k){
+    try{drawCell(k)}catch(e){drawingError('Block '+k,e)}
+  }
+  function drawCell(k){
     for(const id of worn.get(k)||[])drop(id[0],id[1])
     worn.delete(k);glows.delete(k);fans.delete(k);cubes.delete(k)
     const c=cells[k];if(!c)return

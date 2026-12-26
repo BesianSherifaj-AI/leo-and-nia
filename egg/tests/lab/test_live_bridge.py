@@ -60,7 +60,9 @@ def fake_child(mode):
     studio.running, studio.request = running, request
     if mode in ("deadline", "capped"):
         fake_clock = iter((0, 0, 160, 160) if mode == "deadline" else (0, 0, 150, 150, 168))
-        live_bridge.time = type("FakeClock", (), {"monotonic": lambda: next(fake_clock)})
+        # The borrowed adapter checks its own monotonic clock for stale metadata.
+        base = live_bridge.time.monotonic()
+        live_bridge.time = type("FakeClock", (), {"monotonic": lambda: base + next(fake_clock)})
     with patch.object(studio, "run", side_effect=AssertionError("unexpected lms command")), \
             patch("socket.socket", side_effect=AssertionError("network")):
         code = live_bridge.main(variant=mode == "variant")

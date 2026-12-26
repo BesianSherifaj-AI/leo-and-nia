@@ -1,0 +1,7 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fresh studio and live stream</title>
+<script>
+const q=new URLSearchParams(location.search),key=q.get('run')
+if(/^[a-f0-9]{32}$/.test(key))location.replace('http://127.0.0.1:17617/lab/'+key+'?seconds='+Number(q.get('seconds')))
+</script>

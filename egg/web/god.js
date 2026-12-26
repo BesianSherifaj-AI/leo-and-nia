@@ -1,3 +1,4 @@
+import {isMachine} from './circuits.js'
 // Everything the host may do to the world. One function per command, all plain state changes,
 // so the panel, a test and a future remote control use the same way in.
 import {halt,housing,owner,snapPose,ungrip} from './engine.js'
@@ -5,7 +6,7 @@ import {addResident,removeResident,look,voice,checkName} from './cast.js'
 import {catalog} from './agenda.js'
 import {goalFor,activityRequest} from './life.js'
 import {quick} from './orders.js'
-import {place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
+import {kinds,place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
 import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
 import {removeThing,useThing,whereIs} from './open.js'
 import {landmarks,land,weathers,moods,homes} from './places.js'
@@ -208,14 +209,26 @@ export function god(s,life){
     const t=s.things.find(t=>t.id===a);if(!t)throw Error('That gadget is gone.')
     if(what==='drop'){for(const n of Object.keys(s.people))if(s.people[n].ride===a)halt(s,n);removeThing(s,a)}
     else if(what==='use')return useThing(s,t,'You',null,{random:()=>Math.random()})
-    else if(what==='move'){const p=spotIn(at);Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),...(Array.isArray(t.links)?{v:2,speedMps:0}:{v:0})});if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0});s.thingRev++}
+    else if(what==='move'){
+      const p=spotIn(at),machine=isMachine(t)
+      releaseItem(a)
+      Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),...(machine?{v:2,speedMps:0}:{v:0})})
+      if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0})
+      resetPose(a)
+      s.thingRev=(s.thingRev||0)+1
+    }
     else if(what==='keep')t.keep=!!at
+  }
+  // Mechanics caches rigid bodies by device identity. A move invalidates only the pose.
+  function resetPose(id){
+    const devices=s.work?.devices,d=devices?.[id]
+    if(d)devices[id]={...d,body:{},pose:{}}
   }
   function item(id,at){
     const b=s.items[id];if(!b)throw Error('There is no such thing.')
     if(at==='home'){const h=homes[id];if(!h)return;at={x:h[0],y:h[1],z:h[2]}}
     releaseItem(id)
-    const p=spotIn(at);Object.assign(b,{x:p.x,y:(p.y||0)+.3,z:p.z,vx:0,vy:0,vz:0,hidden:false})
+    const p=spotIn(at);Object.assign(b,{x:p.x,y:(p.y||0)+.3,z:p.z,vx:0,vy:0,vz:0,hidden:false});resetPose(id)
   }
   const page=id=>id==='garden'?s.boards.garden:s
   function board(what,id,a,b){

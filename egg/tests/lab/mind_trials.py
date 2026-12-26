@@ -96,7 +96,7 @@ def main(args):
             if kind == "choose":
                 return dict(wish=1, accept=True) if case in TOOLS else dict(do="nothing", minutes=1)
             if kind == "line":
-                return dict(then="finished")
+                return dict(then="leave")
             if kind == "code":
                 return dict(do="leave")
             if kind in ("stroke", "phrase", "site"):

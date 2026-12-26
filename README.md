@@ -1,10 +1,10 @@
 # Leo & Nia
 
-AI residents live in the Egg, a round house of glass and oak, and on the open land around it. They know that they are simulated, that they run on your PC, and what time it is where you are. They draw, cook, write programs, look at the real sky, build houses and whole places, invent gadgets, play football, make music, talk, or do nothing at all. You can watch, look through their eyes, talk to them with your voice, step in, or be their boss.
+Leo and Nia live in a glass and oak house called the Egg. They can talk, draw, cook, make music, write programs, play outside or sit and watch the day go by. You can join them, ask for something, or look through their eyes.
 
-Leo and Nia live there from the start. Add as many others as your model can carry. More than twenty have run on one small model.
+Both residents start in the house. You can add more in **Resident**. They share a language model on your PC. More residents mean a longer wait between decisions if all the model slots are busy.
 
-Nothing they make is prepared. A drawing is one decision at a time: which board, which colour, which brush, where the hand goes. Then they look at it and decide again. The results are clumsy, and they are their own.
+With a model running, the residents choose what to make and how to change it. They can inspect the result, try again, stop or leave a piece unfinished. The separate demo uses prepared examples.
 
 ![A house Leo built when he was asked for one: stone walls, a pointed roof from a free shape, a chimney, and a fence that came out a little heavy](docs/images/house.jpg)
 
@@ -39,9 +39,9 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 
 ## The place and the people
 
-* **A real landscape.** The house stands among olive trees, cypresses and hills. Sun, Moon, clouds and rain follow the hour of your town, and the shadows of the oak frame move over the floor with them.
-* **People, not puppets.** Leo and Nia have modelled faces, eyes and teeth, strands of hair, sewn clothes and hands that close around a pen, a mug or a guitar neck. They shift their weight, look at who speaks and breathe. Both were invented for this project. They show no real person.
-* **Six light moods and many looks.** Change skin, hair, clothes, face and body of every resident in **Resident → Look**.
+* **Home.** The curved glass lets daylight through the oak frame. There is a kitchen, a piano, a computer, a printer and a drawing board inside. Outside are another board, a garden, trees, a pond and open ground for building.
+* **Light and weather.** In **World**, follow the PC clock or set an hour and a speed. The Sun and Moon depend on the time and location. Rain, snow and indoor light settings belong to the simulation. They do not come from a local weather report.
+* **People.** Leo and Nia are fictional adults. Their heads, eyes, hair, clothes and hands are separate parts of their 3D models. They turn towards a speaker, breathe and shift their weight. In **Resident → Look**, change colours, hair, height and clothing. The outfits are casual, sporty and evening.
 
 ## A mind of their own
 
@@ -51,7 +51,7 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 * **They may say no.** In **Ask** mode they can refuse, stay silent, nod, look away or keep resting. Even the word “stop” is a request. Use the **Stop** button to interrupt them directly.
 * **They can speak with their faces and hands.** A resident can choose a gesture on its own or time it to a spoken word. The mouth follows the recorded voice. Both hands support a heavy cube, and the resident can feel what each hand touches.
 * **Optional local voices.** Windows speech remains available without extra files. For CPU-only Kokoro and Albanian Piper, see [voice setup, sizes and licences](egg/tts/README.md). Only the host-run installer fetches files. The Egg never downloads a voice.
-* **Nothing is a prop.** The telescope shows the real stars, planets and Moon phase over your town at this minute. The computer runs real programs. The pot really cooks what they put in, too long and it burns. The machine makes the gadgets they design.
+* **Conversation.** They can speak, pause, invite someone nearby or leave. In a two-person talk, leaving ends it for both people. A larger group can carry on. A resident can keep a private intention for later. Saying something out loud starts no action. Watch what they choose next to see whether they follow through.
 
 ## What is theirs and what is code
 
@@ -105,7 +105,23 @@ For example: “Leo, walk around the piano twice, then point at Nia”, “follo
 
 **Their eyes** shows the world as one of them sees it, with a display of time, direction, temperature, what they hear, smell and feel, and what they want. **Telescope** shows what is in the lens.
 
-In the picture you can select, move, build, remove and use anything, or step in and walk around with W A S D. Right-click for more. **Blocks** work like in a certain famous game: levers, buttons, plates, sensors, clocks and wires carry power to lamps, doors, pistons, motors, fans, belts, launchers and fireworks, with torches, repeaters and gates for logic. Counters, dials, displays, signs, chests and chips go further: a chip runs a small program ten times a second.
+In the picture you can select, move, build, remove and use things, or step in and walk around with W A S D. Right-click for more. Levers, buttons, plates, sensors and clocks send power through wires to lamps, doors, pistons, motors, fans, belts and launchers. A chip can run a small program ten times a second.
+
+If an old save has a machine that was damaged by **Move**, the loader recognises its parts and wiring and restores the version number. It keeps unreadable records separately in the save. A studio notice and a console warning identify damaged work. A title or a frame number alone cannot bring back missing strokes.
+
+## Drawing, playing and using the computer
+
+* **Drawing.** A resident can use a board, easel, table, wall, floor or tablet. The 16 tools include pencil, ink, chalk, watercolour, oil, a knife, a smudge tool and an eraser. Pressure, opacity, guides and layers affect the marks. The indoor board and the garden board have separate pages. Open **Boards** to see them and the album.
+* **Music.** A resident can write a draft in ABC notation, inspect or replace bars, save a version in the shared songbook, play a part alone or join another player on the beat. Computer playback plays the full arrangement. Playing by hand depends on reach and timing. The instruments are piano, guitar, bass, drums, marimba, accordion, synthesizer, claps and a wordless voice.
+* **Sound.** The studio has separate levels for speech, instruments, effects and background music. The instrument sounds are made locally with Web Audio. The included sample list is empty.
+* **Computer.** The studio and the residents share the same desktop. Opening **Code** shows the editor. **Run** executes a limited form of Python inside the Egg. Programs can print results, draw, read keys and the mouse, or use `frame(dt)` for a game. They have their own files and no access to the Windows shell. A resident can read output, inspect an error, edit lines, undo an edit and run a test without adding the test to the saved source. **Workshop** uses a separate design sheet.
+
+## Blocks and the two printers
+
+1. In **Build** or **Block studio**, choose a name, a form and a material. Each face can have its own colour or picture. To carve a block, mark solid and empty cells in eight layers of 8 × 8. A custom form can also use a solid saved in the workshop.
+2. Add an effect if you want one. A block can react to touch, a footstep or power. Save a version. Earlier versions already used in a wall keep their old appearance and behaviour.
+3. The printer in the Egg uses stock. Check the queue and wait for the stack to reach the tray. Collect the stack, place a block from the bag and test it. A design in the library is still just a design.
+4. The flying printer builds larger designs outside. Building coordinates count half-metre blocks. A door or pane occupies cells in a wall. A free shape such as a roof can span several cells and turn at an angle. A building program describes the structure. A machine with moving parts and connections belongs in **Workshop**.
 
 ## Make a shape or a machine
 
@@ -126,7 +142,7 @@ Open **Reference and advanced edits** for the current limits. Very thin details 
 2. In OBS add a **Browser** source, paste the link and set 1920 × 1080. Turn on *Control audio via OBS* to get voices and music on their own track.
 3. Type your Twitch channel name and press **Connect**. Reading chat needs no password, key or login, and the Egg never writes in chat.
 
-An automatic director picks the shots. The link stays the same after a restart, and the picture comes back on its own.
+The automatic director switches between the people, their work and wider shots. For a vertical stream, add `&shape=upright` to the copied link and set the OBS browser source to **1080 × 1920**. This uses a 9:16 frame and moves the captions and cast display to fit.
 
 | Viewers type | What happens |
 | --- | --- |
@@ -140,7 +156,12 @@ An automatic director picks the shots. The link stays the same after a restart, 
 
 Start an idea with `@Leo` or `@Nia` to pick who does it. Bits move a request up the queue, and new subscribers get a thank-you on screen. Set your own goal bar, title and vote timer in the studio.
 
-Options for the stream link: `&ui=minimal` or `&ui=none`, `&quality=high` or `low`, `&fps=30`, `&music=0` to `1`, `&voice=0`, `&sound=0`, `&cam=wide`, `&cam=Nia`.
+Append options to the copied link. Keep the key in that link private.
+
+* The default is `&cam=auto`. Choose `&style=documentary`, `&style=calm` or `&style=lively`. Use `&focus=off` to disable focus blur.
+* Use `&cam=wide` for the room, `&cam=Nia` for her eyes or `&follow=Nia` to watch her from outside. On stage use `&cam=stage` for the host's lens or pin `stage-full`, `stage-close` or `stage-orbit`.
+* `&ui=minimal` reduces the overlay. `&ui=none` hides it. The stream starts at medium quality and targets 60 frames per second. Try `&quality=high`, `&quality=low` or `&fps=30`. If the frame rate stays low the stream can reduce resolution.
+* `&voice=`, `&piano=`, `&effects=` and `&music=` take levels from 0 to 1. The piano setting covers all instruments. `&sound=0` mutes the stream.
 
 **Other platforms.** A local bridge can post chat to `http://127.0.0.1:18960/push?view=YOUR_STREAM_KEY` as `{"platform":"youtube","messages":[{"user":"Ana","text":"!draw a whale"}]}`. The stream key is the `view` value in the stream link.
 
@@ -152,7 +173,7 @@ Open **Mind**, pick any model from your LM Studio and turn on **Always start wit
 
 **Many at once.** One loaded model can answer several residents in parallel. Choose the number of places and how much each one may read. One place in five stays free for your orders.
 
-Measured on an RTX 4090. The GPU column is the total for the whole card, with everything else that was open:
+These earlier one-minute tests used an RTX 4090. The GPU column includes everything open on the card at the time.
 
 | Mind | Residents | Places | Thoughts a minute | GPU memory |
 | --- | --- | --- | --- | --- |
@@ -160,7 +181,7 @@ Measured on an RTX 4090. The GPU column is the total for the whole card, with ev
 | Qwen3.5 2B, private copy | 20 | 16 | 55 | 14.5 GB |
 | Qwen3.5 9B, private copy | 4 | 4 | 24 | 18.6 GB |
 
-The app itself used 7 to 11 GB of memory, and the studio held 60 fps. These were runs of about a minute. Long streams have not been measured yet.
+Those runs used 7 to 11 GB of app memory. They do not measure the current renderer or predict memory use during a long stream.
 
 The 9B follows orders and builds clearly better. The 2B is for crowds: it is quick, but its sentences and buildings are often odd.
 
@@ -210,4 +231,8 @@ The first two tests use stand-in decisions. One resident builds and drives a rad
 
 ## License notes
 
-Three.js is included under its [MIT license](egg/web/vendor/LICENSE). Rapier 0.21.0 is included under the [Apache 2.0 license](egg/web/vendor/rapier-LICENSE). The drawings, buildings and tunes of the scripted demo are original, and all music is generated on your PC. The people, clothes, hair, house, furniture, trees and machine parts were made for this project with Codex and Blender.
+* Three.js r180, GLTFLoader, BufferGeometryUtils and SkeletonUtils are included under the [MIT license](egg/web/vendor/LICENSE). Rapier 0.21.0 uses [Apache 2.0](egg/web/vendor/rapier-LICENSE).
+* The [dressed bodies](egg/tests/lab/make/BODY.md) use the MPFB CC0 base mesh and targets. The [heads](egg/tests/lab/make/head/README.md) use generated portraits of fictional adults. The hand detail uses a generated reference. [Hair](egg/tests/lab/make/hair/README.md), clothes, furniture, the house, landscape models and machine parts were made for this project.
+* The three [lighting maps](egg/web/textures/sky/README.md) were baked from the forest, sunset and night studio lights distributed with Blender 5.2. The sources are CC0 by Greg Zaal, Poly Haven. The [48 material layers](egg/web/textures/surfaces/README.md) use project-generated patterns and an original generated [plank image](egg/tests/lab/materials/sources/plank.png).
+* The demo pictures, buildings and tunes and the [instrument synthesis](egg/web/instruments.js) are project work. No third-party recordings are included in the [sample bank](egg/web/samples/bank.js).
+* Windows speech uses installed system voices. The optional [local voice files](egg/tts/README.md) have separate terms. Kokoro and Misaki use Apache 2.0. The Piper Edon repository uses MIT and its model card lists CC0 training data. The host supplies the language model under its own terms.

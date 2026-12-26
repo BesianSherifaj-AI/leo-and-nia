@@ -1,10 +1,12 @@
+import {programInfo} from './deskprogram.js'
+import {planCells} from './site-turn.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf} from './agenda.js'
-import {compile,scene,surroundings,doingText,spread,ground,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
+import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
 import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
@@ -721,7 +723,6 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // One decision for the work in hand. `use` turns the answer into movement and keeps
   // a plain record, because that is all they can remember of it.
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
-  const jobText=r=>(r.part||r.kind)+': '+r.kind+' '+JSON.stringify(r.from)+' to '+JSON.stringify(r.to)+(r.hollow?' hollow':'')
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
     act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!!(a.good||a.recorded)},r=>{
@@ -743,19 +744,16 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       return [{...siteKit(s,n,q,model()?.sees&&s.minds[n].vision!==false&&eyesOpen(s,n)),blockForms,
         kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),shapes:shapesText(s,q),w:q.w,d:q.d,power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
         with:mates.length?'You build this together with '+mates.join(', ')+'. '+mates.map(k=>k+' works on: '+(s.minds[k].doing.see||'nothing yet')).join('. '):''},r=>{
-        const jobs=[],taken=new Set(Object.keys(s.grid.cells)),busy=new Set(Object.entries(s.grid.cells).filter(([,c])=>c[0]!=='wire'&&siteKinds.parts.has(c[0])).map(([k])=>k));a.mark=a.lines||0
+        const jobs=[]
+        a.mark=a.lines||0
         prepareTurn(s,n,q,r,jobs)
-        for(const w of r.remove){const list=spread(q,{...w,kind:''}).filter(([x,y,z])=>s.grid.cells[x+','+y+','+z]);for(const c of list){const k=c.slice(0,3).join();taken.delete(k);busy.delete(k)};if(list.length)jobs.push({text:'took away '+JSON.stringify(w.from)+' to '+JSON.stringify(w.to),ops:cut(list),keep:true})}
-        const once=new Set();for(const w of r.place){const same=JSON.stringify([w.kind,w.from,w.to,w.facing,w.data]);if(once.has(same))continue;once.add(same);let all=spread(q,w);
-          // A wire runs along things and never eats its way through them.
-          if(w.kind==='wire')all=all.filter(c=>!taken.has(c.slice(0,3).join()));
-          if(!all.length){if(w.kind==='wire')q.log.push('- '+jobText(w)+': other blocks are in that place already, wire needs its own free place');continue}const g=ground(s,q,all,taken),part=siteKinds.parts.has(w.kind),list=g.list.filter(([x,y,z,k])=>s.grid.cells[x+','+y+','+z]?.[0]!==k&&!(k==='wire'&&busy.has(x+','+y+','+z)));if(part&&w.kind!=='wire')for(const c of g.list)busy.add(c.slice(0,3).join());if(list.length)jobs.push({text:jobText(w)+(g.down?' (it sank '+g.down+' down onto what is below)':''),ops:cut(list),keep:true});else q.log.push('- '+jobText(w)+': stands there already')}
+        const planned=planCells(s,q,r,jobs,cut,a)
         // Free shapes, given in the blocks of this site. y is the bottom of the shape.
         if(r.unshape?.length)jobs.push({text:'took away '+r.unshape.join(', '),ops:[{op:'unform',ids:r.unshape}],keep:true})
         const whole=(f,i=0)=>({shape:f.shape,x:(q.x+f.at[0])*B,y:(f.at[1]+Math.max(.1,f.size[1])/2)*B,z:(q.z+f.at[2])*B,w:f.size[0]*B,h:f.size[1]*B,d:f.size[2]*B,turn:f.turn,tilt:f.tilt,roll:f.roll,color:f.color,mat:f.material})
         for(const f of r.shapes||[])jobs.push({text:(f.part||f.shape)+': '+f.shape+' at ['+f.at+'] size ['+f.size+']'+(f.turn||f.tilt||f.roll?' turned '+[f.turn,f.tilt,f.roll]:''),ops:[{op:'forms',list:[whole(f)],make:q.id}],keep:true})
         if(r.program?.trim()){
-          const res=runProgram(s,n,r.program,{files:s.files||{}}),cells=[...res.design.cells.values()].filter(c=>c[0]<q.w&&c[2]<q.d).map(([x,y,z,k,dir,num])=>[q.x+x,y,q.z+z,k,dir,num]).filter(([x,y,z,k])=>s.grid.cells[x+','+y+','+z]?.[0]!==k),forms=res.design.forms.map(f=>({...f,x:f.x+q.x*B,z:f.z+q.z*B})),out=res.out?' It printed: '+res.out.slice(0,200):''
+          const res=runProgram(s,n,r.program,{files:s.files||{}}),cells=[...res.design.cells.values()].filter(c=>c[0]<q.w&&c[2]<q.d).map(([x,y,z,k,dir,num])=>[q.x+x,y,q.z+z,k,dir,num]).filter(([x,y,z,k])=>planned(x,y,z)!==k),forms=res.design.forms.map(f=>({...f,x:f.x+q.x*B,z:f.z+q.z*B})),out=res.out?' It printed: '+res.out.slice(0,200):''
           if(res.error){q.log.push('- your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.');if(r.then==='finished')a.failure=res.error}
           else if(!cells.length&&!forms.length)q.log.push('- your program placed nothing new.'+out)
           else if(cells.length+forms.length*6>500&&!cells.some(c=>s.grid.types?.[c[3]])){const p=startPrint(s,{name:q.name||a.idea||'the building',by:n,site:q,cells,forms});a.print=p.id;q.log.push('- your program: the flying printer lays '+cells.length+' blocks and '+forms.length+' shapes.'+out)}
@@ -767,7 +765,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         s.heavy++
       }]
     },
-    code:(n,a)=>[{app:activeApp(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{if(r.do==='take picture')r.photoResult=takePhoto(s,n,r.name,eyes);a.next=r}],
+    code:(n,a)=>[{app:activeApp(s),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{if(r.do==='take picture')r.photoResult=takePhoto(s,n,r.name,eyes);a.next=r}],
     cook:(n,a)=>{
       const pantry=Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k])=>k),fruit=['apple','orange'].filter(k=>!s.items[k].hidden&&!pantry.includes(k))
       return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:s.kitchen||[]},r=>{a.next=r;a.see=r.think}]

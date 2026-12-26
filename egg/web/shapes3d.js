@@ -1,3 +1,4 @@
+import {drawingError} from './recovery.js'
 // Draws the free shapes. One instanced mesh per outline and material. The pattern of wood,
 // stone or brick is laid on in real size, so a small knob and a long wall both look right.
 import * as T from './vendor/three.module.min.js'
@@ -75,7 +76,8 @@ export function createShapes(parent,{texture,keep}){
   function build(s){
     const groups=new Map(),used=new Set(),shelf=s.work?.shelf||s.work?.solids
     glows.clear();errors.clear()
-    for(const f of s.forms||[]){
+    for(const f of s.forms||[])try{
+      if(!f||typeof f.shape!=='string')throw Error('missing shape')
       let shape=f.shape==='stairs'?'stairs#'+Math.max(2,Math.min(40,Math.round(f.h/.25))):f.shape
       if(shape==='custom'){
         shape+='@'+f.ref
@@ -87,15 +89,16 @@ export function createShapes(parent,{texture,keep}){
               const g=solidGeometry(shelf,f.ref)
               old?.g.dispose()
               custom.set(shape,{g,row,signature:JSON.stringify(row)})
-            }catch(e){errors.set(f.ref,e.message);continue}
+            }catch(e){errors.set(f.ref,e.message);drawingError('Shape '+f.id+' ('+f.ref+')',e);continue}
           }
           used.add(shape)
         }
       }
       const k=shape+'|'+(mats[f.mat]?f.mat:'plain')
       if(!groups.has(k))groups.set(k,[])
+      frameOf(f)
       groups.get(k).push(f)
-    }
+    }catch(e){drawingError('Shape '+f?.id,e)}
     for(const [key,entry] of custom)if(!used.has(key)){entry.g.dispose();custom.delete(key)}
     for(const [k,b] of buckets)if(!groups.has(k)){b.removeFromParent();b.dispose();buckets.delete(k)}
     for(const [k,list] of groups){

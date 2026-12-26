@@ -31,7 +31,7 @@ BRACKETS = 14
 CONVERSATION = """Speak to the person, in your own voice. What caught your interest in their last words or in something you both witnessed? Let that matter. Skip stock openings, paraphrases and automatic praise. A fragment, a longer story, dry humour, a real question, disagreement, changing subject or comfortable silence can all fit. No need to perform or end with a question. They know what they just said, so do not hand it back. Bring something of your own: what you see, remember, doubt or want. Write numbers the way you say them."""
 # What a turn of work is made of. Any one of these is a piece of real work.
 _MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("action", "notes"), "moves": ("moves",), "shot": ("power",), "play": ("move",),
-         "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "program", "remove", "unshape", "press"), "invent": ("parts",)}
+         "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "block", "program", "remove", "unshape", "press"), "invent": ("parts",)}
 
 
 def _ways(kind, fields, thought=False):
@@ -49,6 +49,12 @@ def _ways(kind, fields, thought=False):
         if main in fields:
             full = {**fields[main], "minItems": 1} if fields[main].get("type") == "array" else fields[main]
             work = {**{k: v for k, v in fields.items() if k not in mains[:i]}, main: full}
+            if kind == "phrase":
+                # Legacy notes have their own tempo. ABC carries tempo in the score.
+                for key in (("notes","bpm") if main=="action" else ("abc",)):
+                    work.pop(key,None)
+            if kind == "site" and main=="block":
+                work.pop("program",None)
             if kind == "site":
                 # Put the observation and the chosen operation together. Optional
                 # focus or memory fields first can obscure the placement itself.
@@ -114,6 +120,9 @@ def _request(kind, c):
         text += (' Without it the other person has a turn. Talking moves nothing, so a plan stays a plan.'
                  ' When enough is said, or you want to go and do it, add "then":"leave" after your words and do it next. '
                  + near + (" hear" if len(members) > 1 else " hears") + " exactly these words: say you to them, never he or she.")
+        if str(c.get("language", "")).casefold() in ("albanian", "shqip", "sq"):
+            text += (" Fol shqip, me fjali të shkurtra e të natyrshme. Drejtoju personit përballë me ti. "
+                     "Mos përsërit atë që sapo dëgjove. Mund edhe të heshtësh ose të largohesh.")
         return CONVERSATION, text, fields, dict(temperature=.95)
     if kind == "reply":
         return CONVERSATION, "Host message: " + tidy(c.get("text"), 900), {}, dict(temperature=.7)
@@ -178,6 +187,8 @@ def _evidence(c, kind, labels):
                 continue
             lines.append(notice)
         lines.extend(f"Private slot {i}: {t}" for i, t in enumerate((a.get("working") or [])[:4], 1) if t)
+        if len(a.get("working") or []) >= 4 and all(a["working"][:4]):
+            lines.append("All slots are full. Omit note to keep them. To replace one, begin note with its number and a space.")
     if c.get("history"):
         lines.append("Earlier messages:\n" + act._rows(c, "history", 2 if small else 6, 160 if small else 240))
     if c.get("unfinished"):
@@ -208,8 +219,12 @@ def _evidence(c, kind, labels):
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
     if kind == "code" and c.get("app"):
-        lines.append("Current window: " + c["app"] + ". Already open. Use its tools directly. "
-                     'When the result answers your task, {"do":"leave"} closes the session.')
+        lines.append("Current window: " + c["app"] + ". Already open. Opening it again runs nothing.")
+        if c["app"] == "workshop":
+            lines.append('The machine command field is sheet. A Python run cannot read a sheet.')
+        if c.get("monitor"):
+            lines.append("Current output: " + act.excerpt(c["monitor"], 650))
+        lines.append('When the result answers your task, {"do":"leave"} closes the session.')
     return "\n".join(t for t in lines if t)
 
 
@@ -321,6 +336,8 @@ def _normal(kind, c, raw, said):
         missing.remove("then")
     if kind == "sky" and raw.get("then") == "look":
         missing.extend(k for k in ("look", "zoom") if k not in raw)
+    if kind == "phrase" and raw.get("notes") and raw.get("action"):
+        raise ValueError("Choose ABC action or legacy notes with bpm, not both.")
     if kind == "phrase" and raw.get("notes") and "bpm" not in raw:
         missing.append("bpm")
     if missing:
@@ -354,8 +371,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         fields = {k:fields[k] for k in ("action","instrument","title","count","simplify","voice","part","sound","abc") if k in fields} | fields
         task += (' Set performance options before abc. Play or studio can start on the first complete bar.'
                  ' For several instruments use studio. For early sound write one bar per voice in turn, then the next bar.'
-                 ' Start with a pulse, bring a short tune back,'
-                 ' then add colour. Put V:name instrument=bass on its own line before that part. Use only abc or notes.')
+                 ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
     if kind in ("choose", "act", "hear") and (summary := hands.summaries()):
         rules += "\n" + summary
     workshop = c.get("workshop") if kind == "code" and make else None
@@ -446,12 +462,21 @@ def turn(kind, c, voice, ask, said, identity=""):
         if "saveTurn" in fields:
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
-        # Desktop actions such as opening an app need no source code.
         runs = ("run", "build it", "save it", "put it on the chip")
-        for needs_program in (True, False):
-            allowed = [op for op in actions if (op in runs and not c.get("program")) == needs_program]
+        # Keep file names, input and source tied to the action that consumes them.
+        for group, names, extra in (
+            (runs, ("program","name","chip"), [] if c.get("program") else ["program"]),
+            (("edit lines",), ("name","program"), ["name","program"]),
+            (("test","replace"), ("program",), ["program"]),
+            (("open a file","mouse","key","display"), ("name",), ["name"]),
+            (("open app",), ("name","program"), []),
+            (("take picture","leave","stand","sit","stop","undo"), ("name",), [])):
+            allowed = [op for op in actions if op in group]
             if allowed:
-                ways.append((("do", "program") if needs_program else ("do",), {**desk, "do": one(allowed)}))
+                option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}
+                if group == ("open app",) and "name" in option:
+                    option["name"] = one("code files workshop games notes calculator camera sky printer paint music blocks".split())
+                ways.append((("do", *extra), option))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":
         ways = _ways(kind, fields)
@@ -525,7 +550,9 @@ def turn(kind, c, voice, ask, said, identity=""):
     text += "\n\nRIGHT NOW\n" + _evidence(c, kind, labels)
     if kind == "line" and c.get("conversation"):
         # What was just said comes last. It is what a line answers.
-        text += "\nHeard here, latest last:\n" + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330) + "\nYour turn. Add something of your own, be silent, or leave."
+        text += "\nHeard here, latest last:\n" + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330)
+        text += ("\nYour turn. Speak directly to the person here. A fresh detail, silence or leaving can replace an echo. "
+                 "If you want to act on a plan, nextStep can retain your own part. Talking alone starts nothing.")
     image = c.get("image") if c.get("vision") is not False else None
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
     if kind == "stroke" and image and c.get("reference"):
@@ -613,10 +640,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if any(_recited(raw.get(k)) for k in (spoken, "thought", "think", "goal", "idea", "mind", "nextStep")):
         raise ValueError("Those are your private instructions. Use your own words, or leave them out.")
     supplied = spoken in raw
+    if kind == "line" and "then" not in raw and re.search(r"\[leave\]\s*$", str(raw.get(spoken) or "")):
+        raw["then"], raw[spoken] = "leave", raw[spoken][:raw[spoken].rindex("[")]
     line = _spoken(raw.pop(spoken, ""), said)
     intention = raw.pop("nextStep", None)
-    if kind == "line" and "then" not in raw and re.search(r"\[leave\]\s*$", str(raw.get(spoken) or "")):
-        raw["then"], raw[spoken] = "leave", raw[spoken][:raw[spoken].rindex("[")]  # The choice itself, put into brackets.
     if kind == "line" and raw.get("then") in ("listen", "leave"):
         raw["then"] = "finished" if raw["then"] == "leave" else "keep talking"
     if raw.get("focus"):

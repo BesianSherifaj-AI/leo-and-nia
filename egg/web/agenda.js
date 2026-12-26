@@ -1,3 +1,4 @@
+import {isMachine} from './circuits.js'
 // What a resident is busy with. Each activity is a small reactive policy: when
 // the body is idle it looks at the measured world and proposes the next moves.
 // Nothing here teleports an object or marks work as done without the engine.
@@ -397,6 +398,11 @@ const policies={
     return h==='wait'?wait(1):act(h||[{op:'eat'}])
   },
   rest(s,n,a){return a.step++?done:wait(9)},
+  computer(s,n,a){
+    // A demo visit can reach the desk. There is no author for a new program.
+    const step=own.computer(s,n,a)
+    return step.need==='code'?done:step
+  },
   watch(){return done},
   nap(s,n,a){
     const p=s.people[n]
@@ -659,7 +665,7 @@ const own={
     }
     if(a.then||a.fabricated){if(s.screen?.by===n)s.screen.off=s.time;return done}
     // A portable device can be carried to the desk for a real cable transfer.
-    if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&t.v===2))return act([{op:'swap'}])
+    if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&isMachine(t)))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
     if(down(p)&&p.seated!=='computer')return act([{op:'stand'}])
     if(!near(p,'computer',.12))return act([{op:'station',target:'computer'}])
@@ -815,6 +821,7 @@ export function next(s,n){
   if(a.with&&doing(s,a.with)?.with!==n&&!(a.guest&&roomFor(s,n)))return {fail:'The other one left'}
   if(a.mine&&a.kind!=='rest'&&!a.endless&&s.time-a.at>1500){a.at=s.time;return {pause:'Session time limit reached. The work is unfinished.'}}
   if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
+  if(!a.mine&&!Object.hasOwn(policies,a.kind))return {fail:'This activity needs a language model.'}
   const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)
   if(result.act?.length)a.sent=m.results||0
   return result

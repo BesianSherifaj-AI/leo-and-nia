@@ -1,3 +1,4 @@
+import {drawingError,validInk} from './recovery.js'
 // How a line looks on paper. One file for the boards, the frames, the album and the
 // picture that a resident gets to see, so everybody looks at the same drawing.
 const seed=(a,b)=>{let q=(Math.round(a*4096)*73856093^Math.round(b*4096)*19349663)>>>0;return ()=>((q=(Math.imul(q,1664525)+1013904223)>>>0)/4294967296)}
@@ -50,7 +51,16 @@ import {frameFor} from './board.js'
 import {layers} from './strokes.js'
 
 const pictures=new WeakMap()
-const modern=l=>!!l[7]?.shape
+const modern=l=>!!l?.[7]?.shape
+function readable(lines){
+  if(!Array.isArray(lines))throw Error('Missing strokes')
+  if(lines.every(validInk))return lines
+  return lines.filter((l,i)=>{
+    if(validInk(l))return true
+    drawingError('Stroke '+(l?.[7]?.id??i),Error('invalid stroke'))
+    return false
+  })
+}
 function viewBox(mode,side,zoom){
   if(mode==='board')return [-2,0,4,2]
   if(side&&!zoom)return [-1.88,.61,3.76,1.22]
@@ -69,7 +79,7 @@ export function paintPage(canvas,lines,{mode='piece',side='',zoom,paper='#fffdf6
   const k=Math.min(w/wide,h/tall),X=x=>w/2+(x-left-wide/2)*k,Y=y=>h/2+(y-top-tall/2)*k
   const stock=new Map()
   const buckets=layers.map(()=>[])
-  for(const l of lines){
+  for(const l of readable(lines)){
     const m=l[7]
     if(m?.shape)stock.set(m.side,mode==='board'&&m.place==='floor'?'clear':m.paper)
     buckets[modern(l)?layers.indexOf(m.layer):1].push(l)
@@ -91,7 +101,7 @@ export function paintPage(canvas,lines,{mode='piece',side='',zoom,paper='#fffdf6
       const l=sorted[i]
       if(modern(l)){
         matrix(g,frameFor(l[7].side),k,X,Y)
-        lay(g,l[7],wet)
+        try{lay(g,l[7],wet)}catch(e){drawingError('Stroke '+(l[7].id??i),e)}
       }else{
         g.resetTransform();g.lineCap='round'
         ink(g,l,u=>X(4*u-2),v=>Y(v*2),k,'#ffffff',1)
@@ -110,12 +120,14 @@ export function paintPage(canvas,lines,{mode='piece',side='',zoom,paper='#fffdf6
 }
 export function paintBoard(canvas,lines,from=0){
   if(lines.some(modern))return paintPage(canvas,lines,{mode:'board',paper:'#fff'})
+  const good=readable(lines)
+  if(good!==lines){lines=good;from=0}
   if(pictures.delete(canvas))from=0
   oldBoard(canvas,lines,from)
 }
 export function paintPiece(canvas,lines,paper='#fffdf6'){
-  if(!lines.some(modern)){pictures.delete(canvas);return oldPiece(canvas,lines,paper)}
-  const paired=lines.some(l=>l[7]?.side)
+  if(!lines.some(modern)){pictures.delete(canvas);return oldPiece(canvas,readable(lines),paper)}
+  const paired=lines.some(l=>l?.[7]?.side)
   paintPage(canvas,lines,{mode:'piece',paper,side:paired?'both':''})
 }
 export function patternCanvas(lines,width=1024){
@@ -145,7 +157,7 @@ export function showOnStream(piece){
   }
   showcase.hidden=false
   if(showcase.dataset.id!==String(piece.id)){
-    paintPiece(showcase,piece.lines)
+    try{paintPiece(showcase,piece.lines)}catch(e){showcase.hidden=true;drawingError('Featured '+piece.id+' '+piece.title,e);return}
     showcase.dataset.id=String(piece.id)
   }
 }

@@ -66,11 +66,11 @@ def program(app):
         "calculator": "Use open app, name calculator and program for a numerical expression.",
         "camera": "Take picture uses the current view and name for a title. Pictures are public.",
     }
-    return ("Open now: " + app + ". Use do \"open app\" with name to switch once. An open window is ready. {\"do\":\"leave\"} returns to the task.\n"
-            "code runs Python and saves files. For pictures or keys, open games to see screen and frame(dt). printer makes buildings from code.\n"
-            + ('' if app == "workshop" else 'For a machine, switch with {"do":"open app","name":"workshop"}. There is no Python workshop module.\n') +
-            "blocks is a viewer. Only outside build can make custom blocks.\n"
-            "files, notes, calculator, camera and sky have their own windows. paint and music show the studios.\n" +
+    return ("You are in " + app + ". Use the current tools directly. "
+            "Switch windows with open app and name only when changing tools. "
+            "Use code for Python, games for frame(dt) and keys. The printer lays static blocks. "
+            "Moving parts and wired devices use the workshop sheet field. Python cannot run machine commands. "
+            "Other windows are files, notes, calculator, camera, sky, blocks, paint and music.\n" +
             guides.get(app, ""))
 
 

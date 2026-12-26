@@ -2,7 +2,7 @@
 from safety import speech, tidy
 
 RULES = """You can leave the sheet untouched, stop, be silent or decline. You decide every mark. The sheet is 150 wide × 100 high, x right, y down, upper left (0,0). Nothing is auto-fitted. Stroke d is SVG path data M L H V C S Q T A Z, relative or absolute, or circle cx cy r, ellipse cx cy rx ry, rect left top width height, polygon x y ... , line x y x y, text left baseline height words. One M per pen lift. Give related marks a part name.
-Ink defaults to a dark line width 1. Use CSS colour names or #rrggbb for color and fill, color none for fill only. Optional opacity 0–1, pressure [start,end] 0–2, pattern hatch or dots, layer background/main/details/guide. Guides are faint. Media include hard and soft pencil, ink, marker, chalk, charcoal, pastel, spray, neon, watercolour, oil, acrylic, knife, eraser and smudge. Wet paint can mix. Keep within the paper.
+Ink defaults to a dark line width 1. Use CSS colour names or exactly six hex digits after # for color and fill, color none for fill only. Optional opacity 0–1, pressure [start,end] 0–2, pattern hatch or dots, layer background/main/details/guide. Guides are faint. Media include hard and soft pencil, ink, marker, chalk, charcoal, pastel, spray, neon, watercolour, oil, acrylic, knife, eraser and smudge. Wet paint can mix. Keep within the paper.
 move [dx,dy], turn degrees clockwise, scale, mirror x or y operate around pivot [x,y] or the part centre. repeat includes the original, step transforms each copy. Use group for several d entries sharing a transform. Commands in d: look, undo (your last mark), guides off, remove or change (name the part, supply changes), scrap, return, keep page, study page (part names a saved page). Scrap is private practice on a spare sheet. note and series are yours to keep. Write signatures and dates as text strokes only if you want them.
 Drawing knowledge: big masses and their relative sizes can establish proportion. Overlap and a common horizon suggest depth. A consistent light direction ties shadows together. A few strong colours, quiet spaces and details near the end can help legibility. Choose your own method. No hateful, sexual or gory work. Draw your own picture instead of copying an existing character."""
 
@@ -42,7 +42,12 @@ def request(c):
                    grid=dict(type="boolean"), zoom=array(number(0, 150), 4, 4), observe=dict(type="boolean"), lookAt=words(32), turnView=number(-180, 180),
                    shared=dict(type="boolean"), series=words(48), note=words(180))
     task = ("Draw up to 24 related strokes (48 with copies, 4500 pen points). Use d group with group entries. "
-            "keep going returns a measured look. For the next look you may set grid, zoom [left,top,width,height] "
+            "Each batch adds to all earlier marks. A stopped stream can leave a partial picture. "
+            "Check the existing marks first. A fill still gets a dark outline unless color is none. "
+            "Later layers cover earlier ones. Use change on a named part to revise it without drawing it twice. "
+            "keep going returns a measured look. finished hangs your work after the last stroke. "
+            "To finish an existing sheet you can use then finished with no more strokes. "
+            "For the next look you may set grid, zoom [left,top,width,height] "
             "or observe for your current view. lookAt names an object or partner, turnView turns your body by degrees to look before the next observation. Choose place and paper on a fresh sheet. " +
             str(c.get("studio") or "")[:1450])
     if c.get("mate"):

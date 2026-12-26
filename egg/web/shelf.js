@@ -1,3 +1,4 @@
+import {isMachine} from './circuits.js'
 // The catalogue stores checked expressions and their authors, never meshes,
 // rendering objects, live circuits or a mutable pointer to somebody's draft.
 import {compileSolid,partNode} from './solids.js'
@@ -108,7 +109,7 @@ export function importSolid(s,kind,id){
     const t=s.things?.find(match)
     if(!t?.parts?.length)throw Error('No gadget '+id+'.')
     if(t.done!=null&&t.done<t.parts.length)throw Error('Gadget '+id+' has only '+t.done+' of '+t.parts.length+' parts.')
-    const assembly=t.v===2&&Array.isArray(t.links)
+    const assembly=isMachine(t)
     for(const [i,p] of t.parts.entries())nodes.push(assembly?partNode(p,'p'+i):oldPart(t,p,'p'+i))
   }else throw Error('Unknown import '+kind+'.')
   const data=unite(nodes)

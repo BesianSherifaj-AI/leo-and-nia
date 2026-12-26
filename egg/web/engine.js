@@ -1,3 +1,4 @@
+import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands} from './motion/keys.js'
 import {travel,ease5} from './gait.js'
@@ -23,6 +24,7 @@ import {owns,support} from './mechanics.js'
 import {deskSeat} from './deskpose.js'
 import * as workshop from './workshop.js'
 export function upgrade(s){
+  recoverSaved(s)
   upgradeLife(s)
   workshop.init(s)
   moves.initMoves(s)

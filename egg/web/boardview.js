@@ -1,3 +1,4 @@
+import {drawingError} from './recovery.js'
 // Furniture and sheet share contact coordinates with the worker. Static
 // fittings are batched separately from the changeable art and the wood.
 import * as T from './vendor/three.module.min.js'
@@ -117,19 +118,20 @@ export function boardAt(make,parent,id='wall'){
   function paint(lines){
     if(lines===painted&&length===lines.length&&tail.every(([i,l])=>lines[i]===l)&&last===lines.at(-1))return
     const more=length&&lines.length>length&&lines[length-1]===last
-    update(lines,more?length:0)
+    try{update(lines,more?length:0)}catch(e){drawingError(id+' board',e);return}
     for(const g of stations.values())g.visible=false
     let onBoard=!lines.length
     tail=[]
     for(let i=0;i<lines.length;i++){
-      const m=lines[i][7]
+      const m=lines[i]?.[7]
       if(m?.trace)tail.push([i,lines[i]])
       if(!m||['board','wall'].includes(m.place)){onBoard=true;continue}
       const key=m.place+m.side
-      if(!stations.has(key))stations.set(key,support(m))
+        if(!stations.has(key))try{stations.set(key,support(m))}
+        catch(e){drawingError(id+' drawing '+(m.id??i),e);continue}
       stations.get(key).visible=true
     }
-    masonry.visible=id==='garden'&&lines.some(l=>l[7]?.place==='wall')
+    masonry.visible=id==='garden'&&lines.some(l=>l?.[7]?.place==='wall')
     sheet.material=onBoard?mat:blank
     painted=lines;length=lines.length;last=lines.at(-1)
   }
@@ -155,11 +157,12 @@ export function galleryAt(make,room,slots){
   })
   return {frames,drawFrames(s){
     canvases.forEach((f,i)=>{
-      const piece=s.gallery.find(g=>g.slot===i),id=piece?.id||0
+      const piece=s.gallery.find(g=>g?.slot===i),id=piece?.id||0
       if(f.id===id)return
       f.id=id;f.g.visible=!!piece
       if(!piece)return
-      paintPiece(f.map.image,piece.lines);f.map.needsUpdate=true
+      try{paintPiece(f.map.image,piece.lines);f.map.needsUpdate=true}
+      catch(e){f.g.visible=false;drawingError('Gallery '+id+' '+piece.title,e);return}
       const c=f.label.image.getContext('2d')
       c.fillStyle='#d5bd8a';c.fillRect(0,0,512,70);c.fillStyle='#2b221c';c.textAlign='center'
       c.font='bold 31px Georgia';c.fillText(piece.title,256,32,488)

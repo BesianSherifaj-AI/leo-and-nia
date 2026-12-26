@@ -315,8 +315,17 @@ function refresh(){
   text($('tools').lastElementChild.querySelector('span'),room.h.inside?'Step out':'Step in')
   if(prefs.side)panels.refresh()
 }
+window.addEventListener('drawing-error',e=>toast(e.detail))
 room=connect(key,{
-  ready(){show(current||prefs.panel);if(!prefs.side)shut(true);poll();refresh()},change(kind,data){if(kind==='ran')return panels.ran(data);if(!current)return;refresh()},error:toast,note:toast,
+  ready(){show(current||prefs.panel);if(!prefs.side)shut(true);poll();refresh()},
+  change(kind,data){
+    if(kind==='host'&&data?.damaged?.length){
+      const message='Damaged entries kept aside: '+data.damaged.join(', ')
+      console.warn(message);toast(message)
+    }
+    if(kind==='ran')return panels.ran(data)
+    if(current)refresh()
+  },error:toast,note:toast,
   state(v){
     $('cover').className=v==='live'?'off':''
     text($('coverText'),v==='denied'?'This window belongs to an earlier session. Close it and start the Egg again.':v==='live'?'':'Reconnecting…')

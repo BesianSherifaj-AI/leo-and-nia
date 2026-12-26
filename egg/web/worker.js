@@ -217,6 +217,7 @@ window.boot=async function(key,url){
     post('A',out)
     if(slow){
       const view=hostView()
+      if(full)view.damaged=Object.keys(s.damaged||{})
       view.stage=stage.host()
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
       heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))

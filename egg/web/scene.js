@@ -1,3 +1,4 @@
+import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
@@ -622,8 +623,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function gather(s){
     const names=practiceOnly?['Leo']:Object.keys(s.people);
     for(const name of names){
-      const look=s.cast?.[name]?.look||looks[name]||looks.You,real=lifelike(s)&&!s.people[name]?.away,key=JSON.stringify(look)+real;
+      let look=s.cast?.[name]?.look||looks[name]||looks.You;
+      const real=lifelike(s)&&!s.people[name]?.away,key=JSON.stringify(look)+real;
       if(worn[name]===key)continue;
+      if(!validLook(look)){drawingError('Look '+name,Error('invalid appearance'));look=looks[name]||looks.You}
       people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;
       clearTimeout(debut.get(name));debut.delete(name);
       if(real)dressLater(name,look);else bodies?.drop(name);
@@ -727,6 +730,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(dots.instanceColor)dots.instanceColor.needsUpdate=true;
   }
   const spots=new Map(),wheel=new T.Quaternion(),axle=vec();
+  const props=Object.entries(objects),heldBy=new Map(),pockets=new Set(),painted=new Map();
+  let paintPage,paintLength,paintTail;
   function sync(s) {
     gather(s);
     const practice=practiceOnly||!!s.practiceRoom;
@@ -736,23 +741,40 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       studio.visible=practice;
       resetCamera();
     }
+    heldBy.clear();pockets.clear();
     for(const [name,avatar] of Object.entries(people)){
       const p=s.people[name];
+      if(p){
+        if(p.pocket)pockets.add(p.pocket);
+        if(p.held)heldBy.set(p.held,name);
+        if(p.heldLeft)heldBy.set(p.heldLeft,name);
+        if(p.belt)heldBy.set(p.belt,name);
+      }
       if(p&&!p.away&&(!practice||name==='Leo')){
         const mouth=heard?.(name,lastCam);
         const real=lifelike(s)&&!dressing.has(name);
         avatar.root.visible=avatar.tag.visible=true;
         avatar.root.userData.skipPose=real&&bodies?.ready(name)&&!probe;
         avatar.update(p,mouth,avatar.root.userData.skipPose);
-        bodies?.update(name,p,avatar,{on:real,t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth});
+        try{bodies?.update(name,p,avatar,{on:real,t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth})}
+        catch(e){bodies?.drop(name);avatar.update(p,mouth,false);drawingError('Look '+name,e)}
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
-    for(const [id,{g,r,shade}] of Object.entries(objects)) {
+    // Spray records are appended or the entire page is replaced by the worker.
+    const page=practice?null:s.paint;
+    if(page!==paintPage||page?.length!==paintLength||page?.at(-1)!==paintTail){
+      const free=[];
+      painted.clear();
+      for(const dot of page||[])if(dot?.item)painted.set(dot.item,dot);else if(dot)free.push(dot);
+      sprayPaint(free);
+      paintPage=page;paintLength=page?.length;paintTail=page?.at(-1);
+    }
+    for(const [id,{g,r,shade}] of props) {
       const p=s.items[id];
-      if(practice||!p||p.hidden||Object.values(s.people).some(body=>body.pocket===id)){g.visible=shade.visible=false;continue}
+      if(practice||!p||p.hidden||pockets.has(id)){g.visible=shade.visible=false;continue}
       g.visible=true;g.position.copy(xyz(p));
-      const holder=Object.keys(s.people).find(n=>{const q=s.people[n];return q.held===id||q.heldLeft===id||q.belt===id}),carrier=s.people[holder];
+      const holder=heldBy.get(id),carrier=s.people[holder];
       const wearer=people[holder];
       if(wearer&&wearer.size!==1){const k=wearer.size+(1-wearer.size)*wearer.exact;g.position.sub(xyz(carrier)).multiplyScalar(k).add(xyz(carrier))}
       if(carrier&&bodies?.ready(holder)&&carrier.belt!==id){
@@ -787,9 +809,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(id==='spray'){
         g.rotation.set(0,carrier?-carrier.yaw:-.28,0);
       }
-      paintProp(objects[id],s.paint?.findLast(d=>d.item===id));
+      paintProp(objects[id],painted.get(id));
     }
-    board(s.lines||[]);sprayPaint(practice?[]:s.paint?.filter(d=>!d.item)||[]);
+    board(s.lines||[]);
   }
 
   // ---------- What somebody is saying, above their head ----------
