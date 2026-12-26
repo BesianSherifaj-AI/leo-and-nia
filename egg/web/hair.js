@@ -44,25 +44,37 @@ function strip(bundle,shell){
   }
   geo.setAttribute('position',new T.Float32BufferAttribute(points,3))
   geo.setAttribute('fiber',new T.InstancedBufferAttribute(shell?attr.subarray(0,clusters*4):attr.subarray(clusters*4),4))
-  if(!shell){
-    for(let j=0;j<2*max;j+=4)indices.push(j,j+1,j+4,j+4,j+1,j+5)
-    geo.setDrawRange(0,max*6)
-  }
   geo.setIndex(indices)
   geo.instanceCount=shell?clusters:strands
   return geo
 }
 
-function scalp(points){
+function scalp(points,style){
   const geo=new T.BufferGeometry(),ids=[]
   for(let i=0;i<points.length/3-64;i++){
     const j=i%64===63?i-63:i+1
     ids.push(i,j,i+64,i+64,j,j+64)
   }
   const shade=new Float32Array(points.length/3*4)
+  const parted=['long','bob','curly'].includes(style)
+  const crop=['short','spiky','cap'].includes(style)
+  const edge=[1,.92,.55,.025],nape=[.99,.76,.43,.03]
   for(let i=0;i<points.length/3;i++){
-    const v=.89+.09*Math.sin(i*5.81)+.02*Math.cos(i*2.17)
-    shade.set([v,v,v,i>=704?.06:1],4*i)
+    let v=.89+.09*Math.sin(i*5.81)+.02*Math.cos(i*2.17)
+    if(parted){
+      // A slight root highlight in the narrow part where skin would
+      // scatter light back through the first few millimetres of hair.
+      const x=points[3*i],z=points[3*i+2]
+      const part=.0043+.042*z+.0015*Math.sin(100*z)
+      v+=.81*Math.exp(-(((x-part)/.006)**2))*smooth(z,-.023,.032)
+    }
+    const rear=crop&&points[3*i+2]<-.033
+    // Let the short strokes show against a gradually lighter nape.
+    const fall=rear?smooth(-points[3*i+1],-.030,.049):0
+    v*=1+2.8*fall*fall
+    const band=Math.max(0,Math.floor(i/64)-8)
+    const breakup=.08*fall*Math.sin(i*2.87)
+    shade.set([v,v,v,clamp((rear?nape:edge)[band]-breakup,0,1)],4*i)
   }
   geo.setAttribute('color',new T.BufferAttribute(shade,4))
   geo.setAttribute('position',new T.BufferAttribute(points,3))
@@ -101,13 +113,16 @@ function clothCap(group,color){
 
 function shaders(bundle,offsets,paths,pigment,shell){
   const {style,k,clusters}=bundle
-  const wide=style==='beard'?.004:['long','bob','curly'].includes(style)?.014:.011
+  const wide=style==='beard'?.00065:['long','bob','curly'].includes(style)?.014:.011
   const uniforms=Object.assign(T.UniformsUtils.clone(T.UniformsLib.lights),{
     paths:{value:paths},offsets:{value:offsets},first:{value:shell?0:clusters},knots:{value:k},
     pixels:{value:1080},widthScale:{value:shell?wide:1},pigment:{value:pigment},
-    msaa:{value:1},fullness:{value:1},curveMix:{value:1}
+    msaa:{value:1},fullness:{value:1},sampleEnd:{value:0}
   })
-  const mat=new T.ShaderMaterial({uniforms,defines:shell?{UNDERCOAT:1}:{},lights:true,
+  const defines=shell?{UNDERCOAT:1}:{}
+  if(style==='beard')defines.BEARD=1
+  else if(['short','spiky','cap'].includes(style))defines.CROP=1
+  const mat=new T.ShaderMaterial({uniforms,defines,lights:true,
     vertexShader:fibreVertex,fragmentShader:fibreFragment,side:T.DoubleSide,alphaToCoverage:true})
   mat.name=shell?'Inner locks':'Hair fibres'
   return mat
@@ -140,6 +155,12 @@ function mount(bundle,head,quality,group,pigment,chestBind){
     if(!mesh)continue
     mesh.name=mesh.material.name
     mesh.receiveShadow=true;mesh.frustumCulled=false
+    if(mesh===detail&&!facial&&style!=='bun'){
+      // Screen-space occlusion treats each change in fibre depth as a
+      // crease. Let the scalp and inner locks supply the continuous depth
+      // surface. Test the outer fibres against it after opaque geometry.
+      mesh.material.depthWrite=false
+    }
     mesh.raycast=()=>{}
     layer.add(mesh)
     const u=mesh.material.uniforms
@@ -155,20 +176,19 @@ function mount(bundle,head,quality,group,pigment,chestBind){
       const dist=center.setFromMatrixPosition(mesh.matrixWorld).distanceTo(camera.position)/mesh.matrixWorld.getMaxScaleOnAxis()
       const fade=far||low?1:smooth(dist,6,8)
       if(mesh===detail){
-        const ratio=(1-fade)/(1+4.3*smooth(dist,2.95,5.6))
-        // Retain all resolvable fibres. Below a pixel, sample the same
-        // distribution with a smaller prefix, conserving projected width.
-        const px=.00010*u.pixels.value*camera.projectionMatrix.elements[5]/(2*Math.max(.05,dist))
-        const resolved=quality==='cinema'?1:clamp((px/.405)**2,.10,1)
-        const scale=resolved*(quality==='medium'?.53:1)
-        // Both index grids use the same strand texture.
-        const full=(k-1)*6
-        u.curveMix.value=smooth(px,.163,.21)
-        if(px>.163)mesh.geometry.setDrawRange(0,full)
-        else mesh.geometry.setDrawRange(full,full/2)
-        mesh.geometry.instanceCount=Math.floor(strands*ratio*scale)
-        u.widthScale.value=Math.min(18,1/Math.max(.04,ratio*scale))
-      }else u.fullness.value=far||low?1:smooth(dist,2.45,4.2)
+        // The upper bound applies even to a full-screen face. The last
+        // band fades continuously when its instances leave the draw.
+        const fraction=(1-fade)/(1+3.8*smooth(dist,2.8,5.6))
+        const scale=fraction*(quality==='medium'?.70:1)
+        u.sampleEnd.value=strands*scale
+        mesh.geometry.instanceCount=Math.ceil(u.sampleEnd.value)
+        u.widthScale.value=Math.min(5,1/Math.max(.16,scale))
+      }else{
+        // Alpha-to-coverage reuses sample masks on overlapping fibres.
+        // Fill the interior as their projected width falls below a pixel.
+        const px=2*dist/(u.pixels.value*camera.projectionMatrix.elements[5])
+        u.fullness.value=far||low?1:Math.max(fade,facial?smooth(dist,2.45,4.2):smooth(px,.00042,.00095))
+      }
     }
   }
   // The lower-density inner layer also casts the moving silhouette.
@@ -182,12 +202,20 @@ function mount(bundle,head,quality,group,pigment,chestBind){
       .replace('#include <common>','#include <common>\nvarying vec2 vHighPrecisionZW;')
   }
   if(!facial){
-    const roots=new T.Mesh(scalp(bundle.scalp),new T.MeshStandardMaterial({roughness:.98,side:T.DoubleSide,vertexColors:true,alphaToCoverage:true,alphaTest:.26}))
+    const roots=new T.Mesh(scalp(bundle.scalp,style),new T.MeshStandardMaterial({roughness:.98,side:T.DoubleSide,vertexColors:true,alphaTest:.26}))
+    // Blend this continuous edge over the head before drawing fibres.
+    // Four discrete sample masks otherwise leave bands at the nape.
+    roots.renderOrder=1
+    shell.renderOrder=2
+    if(detail)detail.renderOrder=3
+    Object.assign(roots.material,{blending:T.CustomBlending,
+      blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
+      blendSrcAlpha:T.OneFactor,blendDstAlpha:T.OneMinusSrcAlphaFactor})
     roots.material.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`
-        float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-        if(diffuseColor.a<.55 && diffuseColor.a<.55*noise)discard;
-        #include <alphatest_fragment>`)
+        if(diffuseColor.a<.06)discard;
+        diffuseColor.a=smoothstep(.02,1.,diffuseColor.a);
+      `).replace('#include <opaque_fragment>', 'gl_FragColor=vec4(outgoingLight,diffuseColor.a);')
     }
     roots.name='Hair roots'
     roots.castShadow=roots.receiveShadow=true
@@ -196,7 +224,7 @@ function mount(bundle,head,quality,group,pigment,chestBind){
   }
   group.add(layer)
   return {
-    color(){baseColor.copy(pigment).multiplyScalar(.62)},
+    color(){baseColor.copy(pigment).multiplyScalar(.70)},
     setDetail(level){
       const next=level==='far'
       if(next&&!far&&paths)paths.dispose()
@@ -212,7 +240,7 @@ function mount(bundle,head,quality,group,pigment,chestBind){
 
 export async function createHair({who,look={},quality='high',head}){
   const person=who.toLowerCase()==='nia'?'nia':'leo'
-  const url=new URL('./models/hair-'+person+'.bin?v=3',import.meta.url).href
+  const url=new URL('./models/hair-'+person+'.bin?v=5',import.meta.url).href
   const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color()
   group.name='Strand hair'
   const bind=bone.matrixWorld.clone().invert().multiply(head.model.matrixWorld)
@@ -223,7 +251,7 @@ export async function createHair({who,look={},quality='high',head}){
   const current={style:person==='nia'?'long':'short',...look}
   function tint(){
     const hex=current.hair
-    pigment.set(!hex||hex===(person==='nia'?'#30212b':'#49312b')?(person==='nia'?'#442b1e':'#30211a'):hex)
+    pigment.set(!hex||hex===(person==='nia'?'#30212b':'#49312b')?(person==='nia'?'#553223':'#39271e'):hex)
     for(const part of parts)part.color()
     if(cap)cap.children[0].material.color.set(current.shirt||'#374448')
   }
@@ -241,7 +269,7 @@ export async function createHair({who,look={},quality='high',head}){
     Object.assign(current,next)
     tint()
     const style=styles.includes(current.style)?current.style:'short'
-    const beard=current.beard===true?14:clamp(Number(current.beard)||0,0,54)
+    const beard=current.beard===true?14:clamp(Number(current.beard)||0,0,20)
     const face=JSON.stringify(current.face||{})
     const seed=current.face?Array.from(face).reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619),13):0
     const id=[style,beard,seed].join('/')

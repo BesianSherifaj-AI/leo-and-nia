@@ -1,4 +1,5 @@
 import {Matrix4,Vector3,MathUtils} from './vendor/three.module.min.js'
+import {solids} from './places.js'
 
 const clamp=MathUtils.clamp
 const smooth=MathUtils.smoothstep
@@ -15,6 +16,7 @@ export function hairMotion(head,group,rest,map,style,chestBind){
   const left=head.bones.hand_l,right=head.bones.hand_r
   const prev=mat(),inHead=mat(),inChest=mat(),frame=mat(),delta=mat()
   const force=vec(),wind=vec(),point=vec(),goal=vec(),contact=vec(),axis=vec()
+  const desk=solids.computer
   const hands=[vec(),vec()],last=[vec(),vec()]
   group.updateWorldMatrix(true,false)
   chest.updateWorldMatrix(true,false)
@@ -40,6 +42,22 @@ export function hairMotion(head,group,rest,map,style,chestBind){
     axis.subVectors(point,center)
     const d=axis.lengthSq()
     if(d<r*r&&d>1e-10)point.addScaledVector(axis,r/Math.sqrt(d)-1)
+  }
+  function furniture(seated){
+    contact.copy(point).applyMatrix4(group.matrixWorld)
+    let floor=.016
+    if(seated){
+      // Desk-local bounds of the keyboard and the curved chair back.
+      const x=contact.x-desk.x,z=Math.abs(contact.z-desk.z)
+      if(z<desk.rz&&x>=-desk.rx&&x<desk.rx+.018)
+        floor=desk.top+(z<.18&&x>.13?.051:.018)
+      if(z<.245&&contact.y<.897&&contact.y>.49&&x>.78&&x<1.02){
+        const back=.783+.14*(contact.y-.50)+.047*(1-z/.245)
+        contact.x=Math.min(contact.x,desk.x+back)
+      }
+    }
+    contact.y=Math.max(contact.y,floor)
+    point.copy(contact).applyMatrix4(inHead)
   }
   function collide(side){
     if(hasHands){push(hands[0],.067);push(hands[1],.067)}
@@ -92,6 +110,8 @@ export function hairMotion(head,group,rest,map,style,chestBind){
     else wind.set(air?.x||0,air?.y||0,air?.z||0)
     if(!Number.isFinite(wind.lengthSq()))wind.set(0,0,0)
     const speed=Math.min(4,wind.length())
+    const seated=p?.seated==='computer'||p?.seatAnchor?.desk
+    const roomContact=long&&(seated||p?.ground||p?.recline>0)
     if(speed>0)wind.transformDirection(inHead).multiplyScalar(speed)
     if(!first&&move<1e-6&&!speed&&asleep)return
     const h=clamp(dt,1/240,1/30),decay=Math.exp(-h*(long?12:24))
@@ -128,6 +148,7 @@ export function hairMotion(head,group,rest,map,style,chestBind){
       if(d>1e-7)point.addScaledVector(axis,.74*(clamp(d,.92*s,1.055*s)/d-1))
       if(n>=2&&(long&&y<-.015||hasHands)){
         collide(rest[b+(7-n)*3+2]>-.019?1:-1)
+        if(roomContact)furniture(seated)
         if(!long){
           // A hand can flatten a short curl only as far as the scalp.
           axis.set(point.x-x,point.y-y,point.z-z).clampLength(0,.009*w/.08)

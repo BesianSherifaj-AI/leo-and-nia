@@ -24,9 +24,22 @@ def surface(path, role):
     for mesh in scene['meshes']:
         for p in mesh['primitives']:
             label = scene['materials'][p['material']].get('name', '').lower()
-            if role.lower() in (label, mesh.get('name','').lower()):
+            name = mesh.get('name','').lower()
+            if role.lower() == 'head':
+                # Both halves of the face and the scalp share a bind frame.
+                if name.startswith('far') or label not in ('head','scalp'):continue
+            elif role.lower() not in (label,name):
+                continue
+            if 'indices' in p:
                 points = array(p['attributes']['POSITION'], 3).astype(float)*1000
                 choices.append((points, array(p['indices'], 1).reshape(-1, 3)))
     if not choices:
         raise ValueError(f'{path} has no {role} material. Supply --material with the new skin material name.')
-    return max(choices, key=lambda pair: len(pair[0]))
+    if role.lower()!='head':return max(choices, key=lambda pair: len(pair[0]))
+    points, faces = [], []
+    offset = 0
+    for xyz, tri in choices:
+        points.append(xyz)
+        faces.append(tri.astype('i4')+offset)
+        offset += len(xyz)
+    return np.concatenate(points),np.concatenate(faces)

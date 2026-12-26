@@ -69,7 +69,11 @@ function tangent(data,j,lo,hi){
 export function grow(groom,{style,seed=0,low=false,beard=0}){
   const g=groom.styles[style],{n,k,xyz,info}=g
   const facial=style==='beard',long=['long','curly','bob'].includes(style)
-  const count=facial?10900:long?52000:41000,clusters=facial?55:long?136:style==='cap'?145:165
+  // Reserve a per-person share of the close pair budget for whiskers,
+  // the lining and both shadow passes, even for two long-haired beards.
+  const limit=beard>2?(style==='bun'?9400:long?6190:10600):10600
+  const count=facial?9000:Math.min(long?7350:10600,limit)
+  const clusters=facial?55:long?136:style==='cap'?145:165
   const strands=low?0:count,random01=random(93251+seed),rand=()=>random01()*2-1
   // Shuffle once, then add one child per guide per pass. A prefix is a
   // representative sample at any distance or render budget.
@@ -78,61 +82,75 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
     const j=Math.floor(random01()*(i+1)),v=order[i];order[i]=order[j];order[j]=v
   }
   const {rest,links}=facial?{rest:new Float32Array(24),links:new Uint8Array(n)}:bindChains(g,order,144)
-  const steps=facial?k:2*k-1
+  // Add curvature in the worker. The GPU still needs one fetch per
+  // vertex. The 24-knot file remains the source for the motion field.
+  const steps=long?(style==='bob'?23:30):k
   const width=1024,rows=Math.ceil((strands+clusters)*steps/width)
   const data=new Int16Array(rows*width*4),attr=new Uint8Array((strands+clusters)*4)
   const scalp=new Float32Array(facial?0:768*3)
   for(let i=0;i<scalp.length;i+=3){
     const root=i*k
-    const back=style==='short'&&xyz[root+2]<-960&&xyz[root+1]<-950
+    const back=xyz[root+2]<-960
     const part=long&&xyz[root+1]>1680&&Math.abs(xyz[root])<900
-    const liftScale=back?1.007:part?1.014:i<1920?1.025:1.02
+    // A chord lies inside the curved skull. Compensate for the greater
+    // spacing between the rear rows without burying the short nape.
+    const rear=1.016+.017*clamp((xyz[root+1]+1050)/920,0,1)
+    const liftScale=back?rear:part?(xyz[root+2]<800?1.022:1.011):i<1920?1.020:1.012
     for(let c=0;c<3;c++){
       const p=xyz[root+c],lift=xyz[root+3+c]-p
       scalp[i+c]=(p*liftScale+.018*lift)/32000
     }
   }
-  const spread=facial?1.58:long?4.9:4.1
+  const spread=facial?1.58:long?4.9:4.4
   const stroke=new Float32Array(k*3),curve=new Float32Array(k*3),clumps=[]
   for(let i=0;i<n;i++)if(!(info[i*4]&1)&&i>=768&&!facial)clumps.push(i)
   for(let i=0;i<strands+clusters;i++){
     const shell=i<clusters,idx=shell&&!facial?clumps[Math.floor(random01()*clumps.length)]:order[(i+clusters)%order.length]
     const root=idx*k*3,flags=facial?0:info[idx*4],baby=flags&1
-    const nape=style==='short'&&xyz[root+1]<-1200&&xyz[root+2]<-960
+    const neck=!long&&!facial&&xyz[root+2]<-960?clamp((-xyz[root+1]-465)/1390,0,1):0
+    const nape=neck>.42
     const trim=nape||(!long&&!facial&&xyz[root+1]<520&&Math.abs(xyz[root])>1580)
-    const loose=!shell&&!facial&&random01()<(trim||baby?.002:(flags&2)?.18:.014)
-    const theta=rand()*Math.PI,radius=shell?0:Math.sqrt(random01())*spread*(trim?.65:1)
+    const loose=!shell&&!facial&&!trim&&!baby&&random01()<((flags&2)?.43:.034)
+    const rim=facial?1:info[idx*4+2]/255
+    const theta=rand()*Math.PI,radius=shell?0:Math.sqrt(random01())*spread*(trim?.80:.52+.48*rim)
     const r=Math.cos(theta)*radius,s=Math.sin(theta)*radius
     const x=xyz[root],y=xyz[root+1],z=xyz[root+2]
-    const nx=facial?0:x,ny=facial?0:y,nz=facial?1:z
+    const nx=facial?info[idx*4+1]-127:x,ny=facial?info[idx*4+2]-127:y,nz=facial?info[idx*4+3]-127:z
     const norm=Math.hypot(nx,ny,nz)||1,flat=Math.hypot(nx,nz)||1
     const dx=r*nz/flat-s*nx*ny/(flat*norm),dy=s*flat/norm,dz=-r*nx/flat-s*ny*nz/(flat*norm)
-    const fine=(idx%9)*2.4,phase=rand()*3.14,frizz=shell?0:loose?1.45:facial?.42:(.37+random01()*.52)*(trim||baby?.48:1)
-    const bend=loose?(long?4:2)+random01()*(long?8:5):0
-    const length=facial?clamp(beard/14,.19,y>-2080?.95:3.8):1
-    const end=shell?.965:nape?.90-random01()*.36:1-random01()*(long?.046:.112)
-    const gain=facial?.63:info[idx*4+1]/255
+    const fine=(idx%9)*2.4,phase=rand()*3.14
+    const frizz=shell?0:loose?1.45:facial?.42:(.37+random01()*.52)*(trim||baby?.48:1)
+    // Lift just a short curved section away from the mass, not a parallel
+    // copy of a whole guide. Save the fine taper for the exposed tip.
+    const bend=loose?3+random01()*10:0
+    const peel=loose?.22+random01()*.76:1
+    const length=facial?clamp(beard/14,.20,info[idx*4]?.96:1.43):1
+    const end=shell?.965:loose?peel:nape?.94-random01()*.30:1-random01()*(long?.046:.112)
+    const gain=facial?.58:info[idx*4+1]/255
     attr[4*i]=baby?144:links[idx]
-    attr[4*i+1]=clamp(46+gain*138+rand()*53+(baby?28:0)+(i%29===7?36:0),0,255)
-    attr[4*i+2]=shell?Math.floor(random01()*256):clamp((facial?141:baby?81:nape?133:loose?90:190)+rand()*49,20,255)
+    attr[4*i+1]=clamp(65+gain*119+rand()*17+(baby||loose?42:0)+(i%31===7?21:0),0,255)
+    attr[4*i+2]=shell?Math.floor(random01()*256):clamp((facial?167:baby?82:loose?63:190-86*neck)+rand()*23,20,255)
     attr[4*i+3]=facial?128:(flags&4?128:0)+Math.floor(info[idx*4+2]/2)
     for(let l=0;l<k;l++){
       const t=l/(k-1),u=t*end*(k-1),a=Math.floor(u),b=Math.min(k-1,a+1)
       const f=u-a,env=Math.sin(t*Math.PI),wave=Math.sin(fine+8*t),wiggle=Math.sin(phase+t*(long?16:6))
-      const fuzz=frizz*t,drift=bend*env,held=style==='spiky'?1-.71*t:1-.34*env+.35*t
+      const fuzz=frizz*t*(facial?.35:1)
+      const drift=bend*Math.max(0,1-(1-t)/(long?.037:.31))**1.5
+      const held=facial?1:style==='spiky'&&y>800?1-.71*t:1-.36*env+.21*t
       for(let c=0;c<3;c++){
         const base=xyz[root+c]
         let p=base+(xyz[root+3*a+c]*(1-f)+xyz[root+3*b+c]*f-base)*length
         if(shell&&!facial){
-          const inset=long?12:9
+          const inset=long?9:4
           const down=clamp((-xyz[root+3*a+1]/32-55)/100,0,1)
           const axis=c===0?p/3100:c===1?p/3500*(1-down):p/4000
           p-=32*inset*clamp(axis,-1,1)*Math.min(1,t*8)
         }
         const offset=c===0?dx:c===1?dy:dz
+        if(facial)p+=32*(t*length*(c===0?r:c===1?s*.28:-r*.39)+.13*[nx,ny,nz][c]/norm)
         const sway=c===0?wave:c===1?-wave*.51:Math.cos(fine+t*7)
         const w=c===0?wiggle:c===1?Math.cos(phase+t*7):Math.sin(phase+t*9)
-        p+=32*(offset*held+fuzz*(sway+w+rand()*.13)+drift*((c===0?nx:c===1?ny:nz)/norm+w*.42))
+        p+=32*(offset*held+fuzz*(sway+w+rand()*.055)+drift*((c===0?nx:c===1?ny:nz)/norm+w*.42))
         stroke[3*l+c]=p
       }
       if(style==='cap'&&stroke[3*l+1]>640){
@@ -147,13 +165,14 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
     for(let m=0;m<k*3;m++){
       curve[m]=m>=3&&m<k*3-3?(stroke[m-3]+stroke[m]*3+stroke[m+3])*.2:stroke[m]
     }
-    // Cubic midpoints remove polygonal corners from the sparse guide.
     for(let l=0;l<steps;l++){
-      const j=(i*steps+l)*4,m=(steps===k?l:l>>1)*3
+      const j=(i*steps+l)*4
+      const u=l*(k-1)/(steps-1),m=Math.min(k-2,Math.floor(u)),t=u-m
       for(let c=0;c<3;c++){
-        const a=m+c
-        data[j+c]=steps!==k&&(l&1)?
-          (9*(curve[a]+curve[a+3])-curve[Math.max(0,m-3)+c]-curve[Math.min(k*3-3,m+6)+c])*.0625:curve[a]
+        const a=curve[3*m+c],b=curve[3*m+3+c]
+        const da=.5*(b-curve[3*Math.max(m-1,0)+c])
+        const db=.5*(curve[3*Math.min(m+2,k-1)+c]-a)
+        data[j+c]=a+t*(da+t*(3*(b-a)-2*da-db+t*(2*(a-b)+da+db)))
       }
       if(l>0)data[j-1]=tangent(data,j-4,i*steps*4,j)
       if(l===steps-1)data[j+3]=tangent(data,j,i*steps*4,j)

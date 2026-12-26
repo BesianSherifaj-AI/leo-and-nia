@@ -5,7 +5,7 @@ export const fibreVertex=`
 #include <shadowmap_pars_vertex>
 uniform highp isampler2D paths;
 uniform sampler2D offsets;
-uniform float pixels, widthScale, fullness, curveMix;
+uniform float pixels, widthScale, fullness, sampleEnd;
 uniform int knots, first;
 #ifdef DRAPED
 uniform mat4 inChest,fromChest;
@@ -42,12 +42,12 @@ vec3 shine(vec3 L,vec3 T,vec3 V,vec3 N,vec3 tint,float phase,float seed){
   // Surface reflection and the broader coloured internal reflection
   // lie on opposite sides of the cuticle tilt.
   vec2 lobe=vec2(a-.072+phase*.042,a+.128+phase*.058);
-  vec2 weight=exp(-lobe*lobe*vec2(158.,58.));
+  vec2 weight=exp(-lobe*lobe*vec2(97.,35.));
   float edge=pow2(1.-max(0.,dot(N,V)));
   float back=pow2(max(0.,-dot(L,V)))*(.26+.74*edge);
-  float glint=.69+.87*seed*seed;
-  return tint*(.268*sinTL*wrap+.26*back)+
-      (vec3(.034,.033,.031)*weight.x+sqrt(tint)*.17*weight.y)*glint*(.14+.86*wrap)*sinTL;
+  float glint=.87+.31*seed*seed;
+  return tint*(.31*sinTL*wrap+.48*back*vec3(1.18,.92,.66))+
+      (vec3(.033,.031,.028)*weight.x+sqrt(tint)*.21*weight.y)*glint*(.14+.86*wrap)*sinTL;
 }
 #endif
 varying vec4 vHair;
@@ -68,13 +68,6 @@ void main(){
   ivec4 packedPoint=texelFetch(paths,ivec2(idx&1023,idx>>10),0);
   vec3 p=vec3(packedPoint.xyz)/32000.;
   vec3 tangent=octa(packedPoint.w);
-  #ifndef UNDERCOAT
-    if(curveMix<1. && (int(t*float(knots-1)+.5)&1)==1){
-      ivec3 left=texelFetch(paths,ivec2((idx-1)&1023,(idx-1)>>10),0).xyz;
-      ivec3 right=texelFetch(paths,ivec2((idx+1)&1023,(idx+1)>>10),0).xyz;
-      p=mix(vec3(left+right)/64000.,p,curveMix);
-    }
-  #endif
   vec3 shift=texture(offsets,vec2((7.*t+.5)/8.,(fiber.x+.5)/144.)).xyz;
   if(fiber.x<144.)p+=shift;
   #ifdef DRAPED
@@ -85,12 +78,19 @@ void main(){
       float sideOfBody=fiber.w>=128.?1.:-1.;
       float y=-q.y;
       float flank=sqrt(max(0.,1.-pow2(q.x/.235)));
-      float front=(.058+.12*smoothstep(.163,.334,y)-.037*smoothstep(.372,.5,y))*flank;
+      float front=(.047+.115*smoothstep(.183,.32,y)-.037*smoothstep(.372,.5,y))*flank;
+      front-=.013*smoothstep(.08,.16,abs(q.x))*smoothstep(.16,.25,y);
       float rear=(.112+.014*smoothstep(.19,.27,y)-.014*smoothstep(.31,.44,y))*flank;
       float tilt=1.-abs(normalize(mat3(modelMatrix)*fromChest[1].xyz).y);
       float gap=(sideOfBody>0.?front:rear)+.005*tilt;
       float delta=gap-sideOfBody*(q.z+.019);
       float amount=.5*(delta+sqrt(delta*delta+.00012))*smoothstep(.12,.19,y);
+      // Let the front lengths rest on the shirt as the chest rises.
+      // Keep free space for the jaw and release the ends on a bow.
+      float drape=smoothstep(.105,.201,y)*(1.-smoothstep(.25,.75,tilt));
+      float spread=.001+.032*pow2(.5+.5*sin(fiber.x*7.43));
+      float excess=max(0.,-delta-spread);
+      if(sideOfBody>0.)amount-=drape*.76*excess;
       p+=fromChest[2].xyz*(sideOfBody*amount);
     }
   #endif
@@ -107,15 +107,66 @@ void main(){
   #ifdef UNDERCOAT
     radius=widthScale*(.65+.65*fiber.z/255.)*(.85+.17*sin(t*3.14))*mix(.065,1.,fade);
     coverage=fullness;
+    #if defined(HAIR_DEPTH) || defined(CROP) || defined(DRAPED)
+      // Keep the wide interior ribbons from stamping a block on the
+      // forehead as they appear at room distance or cast on the brow.
+      float brow=smoothstep(.012,.06,p.z)*smoothstep(-.04,.04,p.y);
+      #if defined(HAIR_DEPTH) && defined(DRAPED)
+        radius*=1.-.78*brow;
+        viewPos=(modelViewMatrix*vec4(p*(1.-.11*brow),1.)).xyz;
+      #elif !defined(HAIR_DEPTH)
+        radius*=1.-.73*brow;
+        viewPos=(modelViewMatrix*vec4(p*(1.-.05*brow),1.)).xyz;
+      #endif
+    #endif
   #else
-    radius=.000045*widthScale*(.28+fiber.z/255.)*(.15+.85*fade);
-    float diameter=2.*radius*scale/px;
-    coverage=min(1.,diameter)*mix(.53,1.,smoothstep(95.,160.,fiber.z));
-    radius=max(.53*px/scale,radius);
+    float fine=smoothstep(75.,170.,fiber.z);
+    #ifdef BEARD
+      float width=.000077*(.62+.63*fiber.z/255.);
+    #elif defined(CROP)
+      float width=mix(.000065,.00030,fine);
+    #else
+      float width=mix(.000065,.00037,fine);
+    #endif
+    #ifndef BEARD
+      float hairline=mod(fiber.w,128.)/127.;
+      float emerge=smoothstep(0.,.135,t);
+      width*=mix(.04+.52*hairline,1.,emerge);
+      width*=mix(.53,1.,hairline);
+      fine=mix(.75,1.,fine);
+    #else
+      fine=1.;
+    #endif
+    float diameter=width*widthScale*(.13+.87*fade)*scale/px;
+    coverage=min(1.,diameter*1.05)*fine;
+    #ifndef BEARD
+      // Keep a populated core behind the soft filter as the projected
+      // fibres get smaller. The fine hairline and tips retain their taper.
+      float dense=smoothstep(95.,163.,fiber.z);
+      coverage=max(coverage,.91*dense*fade*mix(.20,1.,hairline));
+      coverage*=mix(.24+.61*hairline,1.,smoothstep(0.,.064,t));
+      coverage*=mix(.37,1.,hairline+emerge*(1.-hairline));
+    #endif
+    coverage*=smoothstep(0.,min(192.,sampleEnd*.25+.01),sampleEnd-float(gl_InstanceID));
+    radius=(.72+.41*diameter)*px/scale;
+    #ifdef BEARD
+      coverage*=1.43;
+    #endif
   #endif
   vec3 localN=vec3(p.x,max(-.065,p.y),p.z*.77);
   if(p.y<-.08)localN.y*=.23;
   vec3 N=normalize(normalMatrix*localN);
+  #if !defined(UNDERCOAT) && !defined(BEARD)
+    // Grazing fibres need a finer outline than the locks in the interior.
+    float grazing=smoothstep(.04,.38,abs(dot(N,V)));
+    coverage*=mix(.84,1.,grazing);
+    radius*=mix(.87,1.,grazing);
+    #ifdef DRAPED
+      float outline=smoothstep(.097,.123,abs(p.x))*(1.-smoothstep(.07,.19,-p.y));
+      coverage*=1.-.46*outline;
+      radius*=1.-.23*outline;
+    #endif
+  #endif
   vHair=vec4(fiber.y/255.,t,coverage,seed);
   vEdge=vec2(position.x,length(localN));
   viewPos+=side*(position.x*radius*scale);
@@ -126,12 +177,15 @@ void main(){
   #ifndef HAIR_DEPTH
   // Interpolate lighting along each fine fibre. Discarding a subpixel
   // sample must not also waste four shadow taps and all the light lobes.
-  float value=.45+1.42*vHair.x;
+  float value=.61+1.02*vHair.x;
   float depth=mix(.58,1.,smoothstep(.067,.119,vEdge.y));
-  float root=mix(.52,1.09,smoothstep(.0,.57,t));
+  float root=mix(.82,1.30,smoothstep(.0,.82,t));
   float pale=smoothstep(.055,.54,max(max(pigment.r,pigment.g),pigment.b));
   vec3 tint=pigment*mix(value*value,.62*value,pale)*root;
   tint*=mix(1.,.65+.35*smoothstep(.0,.42,t),pale);
+  #ifdef CROP
+    tint*=mix(1.38,1.,smoothstep(-.065,.055,p.y));
+  #endif
   float phase=2.*seed-1.;
   vec3 sky=ambientLightColor;
   #if NUM_HEMI_LIGHTS > 0
@@ -139,7 +193,7 @@ void main(){
   #endif
   float band=dot(T,normalize(V+normalize(vec3(-.44,.74,.31))));
   float broad=exp(-18.*pow2(band-.10+.07*phase));
-  vec3 radiance=sky*(tint*.54+.004+broad*(.006+.066*sqrt(tint))*(.50+seed));
+  vec3 radiance=sky*(tint*.62+.003+broad*(.005+.09*sqrt(tint))*(.82+.36*seed));
   #if NUM_DIR_LIGHTS > 0
     float vis;
     #pragma unroll_loop_start
@@ -147,7 +201,7 @@ void main(){
       vis=1.;
       #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && UNROLLED_LOOP_INDEX == 0
         DirectionalLightShadow sh=directionalLightShadows[0];
-        vis=.25+.75*sunShadow(directionalShadowMap[0],sh,vDirectionalShadowCoord[0]);
+        vis=.42+.58*sunShadow(directionalShadowMap[0],sh,vDirectionalShadowCoord[0]);
       #endif
       radiance+=directionalLights[i].color*vis*shine(directionalLights[i].direction,T,V,N,tint,phase,seed);
     }
@@ -161,7 +215,7 @@ void main(){
     }
   #endif
   #ifdef UNDERCOAT
-    radiance*=.86;
+    radiance*=.97;
   #endif
   vLit=radiance*depth;
   #endif
@@ -173,12 +227,8 @@ uniform float msaa;
 varying vec3 vLit;
 varying vec4 vHair;
 varying vec2 vEdge;
-float strandNoise(vec2 p){
-  return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));
-}
 void main(){
   float coverage=vHair.z;
-  float noise=strandNoise(gl_FragCoord.xy);
   #ifdef UNDERCOAT
     float strands=fract((vEdge.x+.024*sin(vHair.y*28.+vHair.w*19.))*17.);
     float breaking=smoothstep(.65,1.,vHair.y)*(.35+.65*strands);
@@ -186,16 +236,17 @@ void main(){
     coverage*=1.-smoothstep(.5,1.,abs(vEdge.x)+.25*strands);
     coverage=vHair.z<.001?0.:smoothstep(vHair.w-.12,vHair.w+.12,coverage);
   #else
-    // Stable subpixel extinction. Offset the MSAA thresholds between
-    // neighbouring fibres so overlapping fine hairs can fill every sample.
-    coverage=clamp((coverage-.18*vHair.w)*1.21,0.,1.);
-    coverage=smoothstep(vHair.w-.28,vHair.w+.28,coverage);
+    // Filter across the ribbon in pixel units. No screen-space random
+    // threshold or end-on hard line when the camera moves.
+    float aa=max(.001,fwidth(vEdge.x));
+    float lateral=1.-smoothstep(max(.0,1.-aa),1.,abs(vEdge.x));
+    coverage*=lateral;
+    coverage=clamp(coverage*(1.19+.14*vHair.w),0.,1.);
   #endif
-  if(msaa<.5){if(coverage<noise)discard;coverage=1.;}
-  else if(coverage<.09)discard;
+  if(coverage<(msaa<.5?.30:.065))discard;
   vec3 light=vLit;
   #ifdef UNDERCOAT
-    light*=.53+.43*strands;
+    light*=.83+.15*strands;
   #endif
   gl_FragColor=vec4(light,coverage);
   #include <tonemapping_fragment>
