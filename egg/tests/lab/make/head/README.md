@@ -1,0 +1,53 @@
+# Portrait heads
+
+Run from the working copy root with the existing character build environment.
+
+```powershell
+py -3.11 egg/tests/lab/make/head/run.py --who nia --portrait ../share/faces/nia.png
+py -3.11 egg/tests/lab/make/head/run.py --who leo --portrait ../share/faces/leo.png
+node egg/tests/head.test.mjs
+```
+
+The builder takes joint frames from the original clothed `web/models/{who}.glb`.
+Keep that file and the parent directory's rig generators available for rebuilds.
+It writes `egg/web/models/head-{who}.glb` after the size check and refreshes
+that resident's cheek colour in `tone.json`. Use
+`--output work/trial.glb` for experiments. The default colour plate is 4096 px.
+`--no-cinema` bakes at 2048. The loader limits high to 2048, medium to 1024
+and low to 512. The size test estimates GPU allocations for Three r180.
+
+The WebP studies are generated views of the selected fictional adults.
+`points.py` stores landmarks in the full plate coordinates. The front, turns
+and closed eyes share a neutral sheet. The angle sheet provides depth cues.
+The detail sheet supplies lips and ears. The original supplies fine pigment
+and the iris. The fitted camera parameters go into `work/{who}-cameras.json`
+if the work directory exists. The fit log measures mesh controls in projection.
+Check rendered silhouettes and the visible edges of the eyes and lips separately.
+
+## Trying another fictional portrait
+
+Give the same command a centred frontal picture with both eyes visible.
+Choose the closest draft with `--who`. A new image uses eye registration and
+optical flow from that draft. It retains the draft's unseen anatomy. If the fit
+needs guidance, add `trial.points.json` beside `trial.png`. Use pixel coordinates
+after scaling the picture to 1086 by 1448. Put the image-left iris first.
+Each centre includes the iris radius. The optional `portrait` keys match
+`points.py`. Replace the example values with measurements from the new picture.
+
+```json
+{"centers":[[432,515,23],[669,493,23]],"portrait":{"tip":[579,661],"chin":[591,915]}}
+```
+
+## Browser check
+
+```powershell
+py -3.11 ../tools/shot.py . work/check.jpg --size 1024 --page tests/lab/make/head/portrait.html --js "window.lab.verify()" "who=nia&light=day" "who=leo&yaw=30&light=warm"
+```
+
+The lab uses the shared lighting module when present. Add `&studio` for the
+standalone lights. `v` accepts a URL-encoded JSON object of expression weights.
+`face` accepts the twelve named controls from `web/head.js`. For a matched
+orthographic view pass `basis` as two flattened rows of the fitted camera,
+its two translation values, then crop centre x, centre y and width in pixels.
+The verification call exercises visibility, both detail levels, opposing
+weights and finiteness of all morph channels. Inspect the pictures separately.
