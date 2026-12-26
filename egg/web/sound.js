@@ -2,6 +2,74 @@
 // Everything is synthesised or spoken locally, so a stream has no music claims.
 import {compose} from './music.js'
 
+// SAPI 0..21. Most consonants barely change the lip opening. The vowel
+// targets already move the jaw, so only a small extra excursion follows RMS.
+const poses=[
+  {},{aa:.38},{aa:.53},{oh:.61,aa:.10},{E:.41},{RR:.41,E:.12},{ih:.42},{ou:.76},
+  {oh:.73,ou:.20},{aa:.41,ou:.21},{oh:.52,ih:.14},{aa:.40,ih:.18},{aa:.15},{RR:.44},
+  {nn:.40},{SS:.43},{CH:.51},{TH:.46},{FF:.96},{DD:.39},{kk:.35},{PP:1}
+]
+const smooth=x=>x*x*(3-2*x)
+function energy(buffer,time){
+  if(!buffer)return .45
+  const data=buffer.getChannelData(0),i=Math.round(time*buffer.sampleRate),r=Math.round(.016*buffer.sampleRate)
+  let sum=0
+  const end=Math.min(data.length,i+r)
+  for(let j=Math.max(0,i-r);j<end;j++)sum+=data[j]*data[j]
+  return Math.min(1,Math.sqrt(sum/(2*r))*6)
+}
+
+// All times are seconds into this particular clip. Sample absolutely so
+// dropped frames, scrubbing and a late join don't change the lip trajectory.
+export function mouthAt(timeline,time,buffer){
+  const end=timeline?.seconds??buffer?.duration,events=timeline?.shapes
+  if(!(time>=0&&time<end))return null
+  if(!events?.length)return buffer?{shapes:{jawOpen:.13*energy(buffer,time)}}:null
+  let lo=0,hi=events.length
+  while(lo<hi){
+    const mid=(lo+hi)>>1
+    if(events[mid][0]<=time)lo=mid+1
+    else hi=mid
+  }
+  // Neighbouring sounds meet slightly before the acoustic change. A seal
+  // for p/b/m reaches full closure by onset and lasts past its midpoint.
+  function transition(i){
+    const [at,id]=events[i],prev=events[i-1],span=at-(prev?.[0]??0)
+    // Some stops last just 35 ms. Keep a full 30 Hz frame inside the seal.
+    const early=prev?.[1]===21?Math.min(.036,span*.38,Math.max(0,span-.034)):Math.min(.066,span*.69)
+    const late=id===21?0:Math.min(.014,((events[i+1]?.[0]??end)-at)*.26)
+    if(time>=at+late)return 1
+    if(time<=at-early)return 0
+    return smooth((time-at+early)/(early+late))
+  }
+  let i=lo-1
+  if(lo<events.length&&transition(lo)>0)i=lo
+  if(i<0)return null
+  const mix=transition(i),shapes={}
+  let jaw=0
+  function add(id,w){
+    if(!id||!w||!poses[id])return
+    for(const k in poses[id]){
+      const key='viseme_'+k
+      shapes[key]=(shapes[key]||0)+poses[id][k]*w
+    }
+    if(id!==21)jaw+=w*(id<4 ? .068 : id<=12 ? .043 : .024)
+  }
+  add(events[i-1]?.[1],1-mix)
+  add(events[i][1],mix)
+  if(jaw)shapes.jawOpen=jaw*energy(buffer,time+.016)
+  return Object.keys(shapes).length?{shapes}:null
+}
+
+function outputTime(ac){
+  const stamp=ac.getOutputTimestamp?.()
+  if(stamp?.performanceTime>0){
+    const now=stamp.contextTime+(performance.now()-stamp.performanceTime)/1000
+    return Math.min(ac.currentTime,now)
+  }
+  return ac.currentTime-(ac.outputLatency||0)-(ac.baseLatency||0)
+}
+
 export function createSound(key,levels={}){
   const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
   let ac,out,bus={},started=false,tuneId=0,cursor=0,last={},voice=null,seen=null,heard=null,back=null,noise
@@ -54,19 +122,59 @@ export function createSound(key,levels={}){
     kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},place:()=>{tap(330+Math.random()*120,170,.07,.22,'triangle')},dig:()=>hush(700,.8,.11,.4),thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
   }
   const chime=(notes,gap=.11)=>notes.forEach((m,i)=>note(ac.currentTime+.02+i*gap,m,.3,.5,bus.effects,true))
-  async function speak(row){
-    if(!row?.key||level.voice<=0)return
+  async function load(v,type){
     try{
-      const res=await fetch('/voice/'+encodeURIComponent(row.key)+'.wav?k='+encodeURIComponent(key))
-      if(!res.ok)return
-      const buffer=await ac.decodeAudioData(await res.arrayBuffer())
-      voice?.stop()
-      const src=ac.createBufferSource(),pan=ac.createStereoPanner()
-      src.buffer=buffer;pan.pan.value=row.who==='Leo'?-.22:row.who==='Nia'?.22:([...row.who].reduce((n,c)=>n+c.charCodeAt(0),0)%9-4)/14;src.connect(pan);pan.connect(bus.voice);src.start();voice=src
-      // Music steps back while somebody talks.
-      const t=ac.currentTime
-      for(const k of ['piano','music']){bus[k].gain.cancelScheduledValues(t);bus[k].gain.setTargetAtTime(level[k]*.35,t,.12);bus[k].gain.setTargetAtTime(level[k],t+buffer.duration,.5)}
-    }catch{}
+      const res=await fetch('/voice/'+encodeURIComponent(v.key)+'.'+type+'?k='+encodeURIComponent(key),{signal:v.abort.signal})
+      if(!res.ok||v!==voice)return
+      if(type==='json')v.timeline=await res.json()
+      else v.buffer=await ac.decodeAudioData(await res.arrayBuffer())
+    }catch{} // An evicted clip must not interrupt the room.
+  }
+  function stopVoice(){
+    if(!voice?.src)return
+    voice.src.stop();voice.src=null
+    for(const k of ['piano','music']){
+      bus[k].gain.cancelScheduledValues(ac.currentTime)
+      bus[k].gain.setTargetAtTime(level[k],ac.currentTime,.08)
+    }
+  }
+  function speech(s){
+    const row=s.caption
+    if(voice&&(voice.key!==row?.key||voice.id!==row?.id||voice.who!==row?.who||voice.session!==s.session)){
+      voice.abort.abort();stopVoice();voice=null
+    }
+    if(!row||(!row.key&&!row.timeline))return
+    const elapsed=row.elapsed??(s.time-row.at)
+    if(!voice){
+      voice={key:row.key,id:row.id,who:row.who,session:s.session,abort:new AbortController()}
+      if(!row.timeline)load(voice,'json')
+    }
+    const v=voice
+    if(row.timeline)v.timeline=row.timeline
+    v.elapsed=elapsed
+    v.expired=elapsed>=(v.timeline?.seconds??v.buffer?.duration??Infinity)||
+      (row.elapsed==null&&s.time>=row.until)
+    if(v.expired||s.paused||ac?.state!=='running'||level.master<=0||level.voice<=0){
+      stopVoice();return
+    }
+    if(!v.loading&&v.key){v.loading=true;load(v,'wav')}
+    if(!v.buffer||v.src||v.done||!(elapsed>=0&&elapsed<v.buffer.duration))return
+    const src=ac.createBufferSource(),pan=ac.createStereoPanner()
+    src.buffer=v.buffer;pan.pan.value=v.who==='Leo'?-.22:v.who==='Nia'?.22:([...v.who].reduce((n,c)=>n+c.charCodeAt(0),0)%9-4)/14
+    src.connect(pan);pan.connect(bus.voice)
+    const t=ac.currentTime
+    v.src=src;v.start=t-elapsed
+    src.onended=()=>{if(v.src===src){v.src=null;v.done=true}}
+    src.start(t,elapsed)
+    for(const k of ['piano','music']){
+      bus[k].gain.cancelScheduledValues(t);bus[k].gain.setTargetAtTime(level[k]*.35,t,.12)
+      bus[k].gain.setTargetAtTime(level[k],t+v.buffer.duration-elapsed,.5)
+    }
+  }
+  function mouth(name){
+    if(!voice||voice.who!==name||voice.expired)return null
+    const v=voice,time=v.src?outputTime(ac)-v.start:v.elapsed
+    return mouthAt(v.timeline,time,v.buffer)
   }
   function rain(on){
     if(on&&!last.rain){
@@ -76,6 +184,7 @@ export function createSound(key,levels={}){
   }
   // Call once per animation frame with the current state.
   function update(s){
+    speech(s)
     if(!started||ac.state!=='running'||!s.people)return
     const now=ac.currentTime,t=s.tune
     if(t&&!t.over&&s.time<t.at+t.length&&!s.paused){
@@ -92,7 +201,7 @@ export function createSound(key,levels={}){
       if(back.i>=back.notes.length&&back.done===Infinity)back.done=now+3
     }else back=null
     const events=s.events||[],newest=events.at(-1)?.id||0
-    if(seen===null){seen=newest;last={done:s.plot?.done,caption:s.caption?.id,score:s.score?.at};return}
+    if(seen===null){seen=newest;last={done:s.plot?.done,score:s.score?.at};return}
     for(const e of events)if(e.id>seen){
       if(e.kind==='world')chime([67,71,74,79])
       if(e.kind==='gallery')chime([72,76],.14)
@@ -112,7 +221,6 @@ export function createSound(key,levels={}){
       if(op==='water')hush(2600,.6,1.6,.13)
     }
     rain(s.sky?.weather==='rain')
-    if(s.caption&&s.caption.id!==last.caption){last.caption=s.caption.id;if(s.time-s.caption.at<4)speak(s.caption)}
   }
-  return {start,update,set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
+  return {start,update,mouth,set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
 }

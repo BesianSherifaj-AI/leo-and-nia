@@ -1,13 +1,16 @@
 """Local Windows voices. CPU only, no download and no online service."""
 from collections import OrderedDict
 import queue
+import re
 import struct
 import threading
+import time
 from xml.sax.saxutils import escape
 import zlib
 
 PREFER = {"Leo": ("mark", "david", "guy", "ryan"), "Nia": ("zira", "jenny", "aria", "hazel", "susan")}
 RATE = {"Leo": 0, "Nia": 1}
+TIMEOUT = 5
 
 
 def character(who, names, name="", rate=0, pitch=0):
@@ -23,6 +26,64 @@ def character(who, names, name="", rate=0, pitch=0):
     return chosen, max(-10, min(10, int(rate))), max(-10, min(10, int(pitch)))
 
 
+def _speech(text, rate, pitch, tone):
+    """Build SAPI XML and map each text fragment back to the clean caption."""
+    settings, pauses = {}, {}
+    for item in tone[:6] if isinstance(tone, list) else ():
+        if not isinstance(item, dict) or not all(type(v) is int for v in item.values()):
+            continue
+        if item.keys() == {"at", "ms"} and 1 <= item["ms"] <= 2000:
+            pauses[item["at"]] = item["ms"]
+        elif len(item) == 1:
+            key, value = next(iter(item.items()))
+            if (key in ("rate", "pitch") and -10 <= value <= 10) or (key == "volume" and 0 <= value <= 100):
+                settings[key] = value
+
+    tags = [("pitch", "absmiddle", pitch)]
+    for key, attr, base in (("rate", "speed", rate), ("volume", "level", 0), ("pitch", "middle", pitch)):
+        if key in settings:
+            value = settings[key]
+            if key != "volume":
+                value = max(-10, min(10, base + value)) - base
+            tags.append((key, attr, value))
+    xml = "".join(f'<{key} {attr}="{value}">' for key, attr, value in tags)
+    words = (m.start() for m in re.finditer(r"\S+", text) if any(c.isalnum() for c in m[0]))
+    breaks = [(i, pauses[n]) for n, i in enumerate(words, 1) if n in pauses]
+    spans = []
+    start = plain = 0
+    for end, ms in breaks + [(len(text), 0)]:
+        part = text[start:end]
+        # SAPI counts XML up to the fragment, then decoded UTF-16 within it (&amp; is one unit).
+        size = len(part.encode("utf-16-le")) // 2
+        spans.append((len(xml.encode("utf-16-le")) // 2, plain, size))
+        xml += escape(part)
+        if ms:
+            xml += f'<silence msec="{ms}"/>'
+        start, plain = end, plain + size
+    return xml + "".join(f"</{key}>" for key, _, _ in reversed(tags)), spans
+
+
+def _timeline(pcm, spans, events, stream):
+    seconds = len(pcm) / 44100
+    shapes, words = [], []
+    for source, position, value, length in events:
+        if source != stream:
+            continue
+        onset = float(position) / 44100
+        if not 0 <= onset <= seconds:
+            continue
+        if length is None:
+            if 0 <= value <= 21:
+                shapes.append([onset, value])
+        elif length > 0:
+            for xml, plain, size in spans:
+                if xml <= value and value + length <= xml + size:
+                    words.append([onset, plain + value - xml, length])
+                    break
+    return {"seconds": seconds, "shapes": sorted(shapes, key=lambda e: e[0]),
+            "words": sorted(words, key=lambda e: e[0])}
+
+
 class Voice:
     def __init__(self, keep=36):
         self.jobs = queue.Queue(maxsize=24)
@@ -31,39 +92,78 @@ class Voice:
         self.keep = keep
         self.names = []
         self.error = ""
+        self._offline = False
         self.started = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
 
     def say(self, key, who, text, name="", rate=0, pitch=0, tone=None):
+<<<<<<< here
+=======
+        if self._offline:
+            return
+>>>>>>> team 3
         try:
-            self.jobs.put_nowait((str(key), str(who), text, name, rate, pitch))
+            self.jobs.put_nowait((str(key), str(who), text, name, rate, pitch, tone))
         except queue.Full:
-            pass
+            self.error = "Full"
+            self._publish(str(key), None, None)
 
     def clip(self, key, wait=5):
+        return self._get(str(key), wait)[0]
+
+    def timeline(self, key, wait=5):
+        return self._get(str(key), wait)[1]
+
+    def _get(self, key, wait):
         with self.ready:
-            self.ready.wait_for(lambda: key in self.clips, wait)
-            return self.clips.get(key)
+            self.ready.wait_for(lambda: key in self.clips or self._offline, wait)
+            return self.clips.get(key, (None, None))
+
+    def _publish(self, key, data, timeline):
+        with self.ready:
+            self.clips[key] = (data, timeline)
+            self.clips.move_to_end(key)
+            while len(self.clips) > self.keep:
+                self.clips.popitem(last=False)
+            self.ready.notify_all()
 
     def timeline(self, key, wait=5):
         return None
 
     def _run(self):
+        # Capture even callbacks delivered inside Speak, before it returns the stream number.
+        events, ended = [], set()
+
+        class Events:
+            def OnEndStream(self, stream, position):
+                ended.add(stream)
+
+            def OnViseme(self, stream, position, duration, next_id, feature, current):
+                if stream not in ended:
+                    events.append((stream, position, current, None))
+
+            def OnWord(self, stream, position, char, length):
+                if stream not in ended:
+                    events.append((stream, position, char, length))
+
         try:
             import pythoncom
             import win32com.client
             pythoncom.CoInitialize()
-            engine = win32com.client.Dispatch("SAPI.SpVoice")
+            engine = win32com.client.DispatchWithEvents("SAPI.SpVoice", Events)
+            engine.EventInterests = 33790
             voices = {v.GetDescription(): v for v in engine.GetVoices()}
             self.names = list(voices)
         except Exception as exc:
             self.error = type(exc).__name__
-            self.started.set()
+            with self.ready:
+                self._offline = True
+                self.started.set()
+                self.ready.notify_all()
             return
         self.started.set()
         while True:
-            key, who, text, name, rate, pitch = self.jobs.get()
-            data = b""
+            key, who, text, name, rate, pitch, tone = self.jobs.get()
             try:
                 stream = win32com.client.Dispatch("SAPI.SpMemoryStream")
                 stream.Format.Type = 22  # 22 kHz, 16 bit, mono
@@ -72,15 +172,27 @@ class Voice:
                 if name:
                     engine.Voice = voices[name]
                 engine.Rate = rate
-                # The only markup is the pitch. Everything that was said is escaped.
-                engine.Speak(f'<pitch absmiddle="{pitch}">{escape(text)}</pitch>', 8)
+                xml, spans = _speech(text, rate, pitch, tone)
+                events.clear()
+                ended.clear()
+                number = engine.Speak(xml, 8 | 1)
+                deadline = time.monotonic() + TIMEOUT
+                while number not in ended:
+                    pythoncom.PumpWaitingMessages()
+                    if number in ended:
+                        break
+                    if time.monotonic() >= deadline:
+                        engine.Speak("", 2 | 1)  # Purge the stalled utterance before reusing SAPI.
+                        raise TimeoutError
+                    time.sleep(.002)
                 pcm = bytes(stream.GetData())
+                if not pcm or len(pcm) % 2:
+                    raise ValueError("Invalid 16-bit speech data")
+                timeline = _timeline(pcm, spans, events, number)
                 data = (b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " +
                         struct.pack("<IHHIIHH", 16, 1, 1, 22050, 44100, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
+                self.error = ""
             except Exception as exc:
                 self.error = type(exc).__name__
-            with self.ready:
-                self.clips[key] = data
-                while len(self.clips) > self.keep:
-                    self.clips.popitem(last=False)
-                self.ready.notify_all()
+                data = timeline = None
+            self._publish(key, data, timeline)

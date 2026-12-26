@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Mouth lab</title><link rel="icon" href="data:,">
+<style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas></canvas>
+<script type="module">
+// Drive the normal lab with a real timeline in the query, without opening
+// an audio device. Use @times to see successive poses through the viewer API.
+import './lab/lab.js'
+import {createSound} from '../web/sound.js'
+const {lab}=window,draw=lab.step,sound=createSound('')
+const timeline=JSON.parse(new URLSearchParams(location.search).get('timeline')||'null')
+if(timeline){
+  const who=lab.people[0].n
+  lab.s.caption={who,id:1,timeline,elapsed:0}
+  lab.step=(seconds=0)=>{
+    lab.s.caption.elapsed+=seconds
+    sound.update(lab.s)
+    lab.mouth[who]=sound.mouth(who)
+    draw(seconds)
+  }
+  lab.step()
+}
+</script>
