@@ -181,8 +181,12 @@ export function resolvePairs(s,dt){
         const other=person===p?q:p,sgn=person===p?1:-1
         for(const side of sides){
           const r=side==='left'?-.191:.187,up=side==='left'?1.37:1.115
-          const reach=d-.055,dx=sgn*x,dz=sgn*z
-          meet(person,side,{x:person.x+dx*reach-dz*r,y:other.y+up,z:person.z+dz*reach+dx*r},
+          // Open outside the shoulders, wrap in only after clearing the
+          // flank. End on the rear quadrant of the partner's torso.
+          const around=clamp((u-.51)/.49),wrap=around*around*(3-2*around)
+          const reach=d-.09+.172*wrap,dx=sgn*x,dz=sgn*z
+          const lateral=Math.sign(r)*(.29-.118*wrap)
+          meet(person,side,{x:person.x+dx*reach-dz*lateral,y:other.y+up,z:person.z+dz*reach+dx*lateral},
             {x:.8*dz*Math.sign(r)-.6*dx,y:0,z:-.8*dx*Math.sign(r)-.6*dz},dt)
           person.elbows??={}
           person.elbows[side]={x:person.x+dx*.31-dz*r*2.2,y:person.y+up-.04,z:person.z+dz*.31+dx*r*2.2}
@@ -190,7 +194,10 @@ export function resolvePairs(s,dt){
       }
     }else if(a.kind==='handshake'||a.kind==='high five'||a.kind==='hold hands'){
       const vertical=a.kind==='high five',nx=vertical?x:z,nz=vertical?z:-x
-      const cx=(p.x+q.x)*.5,cz=(p.z+q.z)*.5,cy=(p.hand.y+q.hand.y)*.5
+      const cx=(p.x+q.x)*.5,cz=(p.z+q.z)*.5
+      const t=Math.min(a.t-a.joined,q.action.t-q.action.joined)
+      const stroke=a.kind==='handshake'?.036*Math.sin(13*t)*Math.sin(Math.PI*clamp(t/1.84))**2:0
+      const cy=a.kind==='handshake'?Math.min(p.y,q.y)+1.05+stroke:(p.hand.y+q.hand.y)*.5
       meet(p,'right',{x:cx-.016*nx,y:cy,z:cz-.016*nz},{x:nx,y:0,z:nz},dt)
       meet(q,'right',{x:cx+.016*nx,y:cy,z:cz+.016*nz},{x:-nx,y:0,z:-nz},dt)
       if(!vertical)for(const person of [p,q]){

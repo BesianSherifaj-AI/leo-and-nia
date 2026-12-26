@@ -1,3 +1,5 @@
+import {playHands} from './motion/keys.js'
+import {travel,ease5} from './gait.js'
 import {stepFeet} from './stride.js'
 import {solveHands,restPalm} from './hands.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
@@ -24,7 +26,7 @@ export function upgrade(s){
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const ops=['approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture',...activityOps,...openOps]
+export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture',...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const mix=(a,b,f)=>pos(...['x','y','z'].map(k=>a[k]+(b[k]-a[k])*clamp(f,0,1)))
@@ -167,6 +169,7 @@ export function say(s,name,channel,text){
 }
 // An activity may stop at any moment. Never leave a bent torso or a sleeping face behind.
 function relax(s,p,a){
+  if(a?.lead){delete p.joints.eyeYaw;delete p.joints.headYaw}
   if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0;return}
   if(!a||!activityOps.includes(a.op))return
   if(a.op==='perform'&&s.tune)s.tune.over=true
@@ -296,7 +299,12 @@ export function enqueue(s,name,actions){
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
     if(moves.isScore(a)){batch.push(moves.moveAction(a));continue}
-    if(openOps.includes(a.op)){batch.push(openStep(s,a));continue}
+    if(openOps.includes(a.op)){
+      const step=openStep(s,a)
+      // Keep the input out of public animation snapshots. Only the selected key is visible.
+      if(a.op==='type'&&typeof a.text==='string')step.script=a.text.slice(0,4096)
+      batch.push(step);continue
+    }
     // Everything that needs the room starts with the way back through the door.
     if(!s.practiceRoom&&indoor(a)&&![...p.queue,...batch].some(q=>q.op==='go')&&!inside(p))batch.push(openStep(s,{op:'go',to:{x:0,z:4.7},near:.6}))
     if(activityOps.includes(a.op)){batch.push(activityStep(a));continue}
@@ -515,7 +523,10 @@ function steer(s,n,p,a,goal,near,dt){
   const dyaw=wrap(angle(p,turn)-p.yaw)
   p.yaw=wrap(p.yaw+clamp(dyaw,-dt*4,dt*4));rest(p)
   if(Math.abs(dyaw)>.07)return
-  const step=Math.min(dt*1.55,Math.max(0,d-(turn===goal?near:0)))
+  const remaining=Math.max(0,d-(turn===goal?near:0))
+  const pace=1.55/(1+.085*((p.held?mass[p.held]:0)+(p.heldLeft?mass[p.heldLeft]:0)))
+  a.paceNow=Math.min(pace,(a.paceNow||0)+dt*6,Math.sqrt(10*remaining))
+  const step=Math.min(dt*a.paceNow,remaining)
   const sx=(turn.x-p.x)*step/d,sz=(turn.z-p.z)*step/d
   if(move(s,n,sx,sz))return
   // A planned path may graze a corner by a millimetre. Slide past it instead of replanning forever.
@@ -766,12 +777,13 @@ function placePoint(s,p,id){
 }
 function completeGrip(p,a,end,why,point='hand'){
   // Resume from measured contact rather than teleporting from the ground or a giver.
-  if(!a.lift){a.lift={at:a.t,hand:{...p[point]},bend:p.crouch};return}
-  const t=clamp((a.t-a.lift.at)/.46,0,1),u=t*t*(3-2*t)
+  if(!a.lift){a.lift={at:a.t,hand:{...p[point]},bend:p.crouch,pitch:p.pitch};return}
+  const t=clamp((a.t-a.lift.at)/(.46+.63*a.lift.bend),0,1),u=ease5(t)
   p.crouch=a.lift.bend*(1-u)
+  if(a.op==='take'&&Number.isFinite(a.lift.pitch))p.pitch=a.lift.pitch+(a.pitch-a.lift.pitch)*u
   rest(p)
   p[point]=mix(a.lift.hand,p[point],u)
-  p[point].y+=.09*Math.sin(pi*u)
+  p[point].y+=.09*Math.sin(pi*u)+.053*a.lift.bend*Math.sin(2*pi*u)
   if(p.elbows&&t<1)delete p.elbows[point==='left'?'left':'right']
   if(t===1)end(true,why)
 }
@@ -811,6 +823,8 @@ function act(s,n,p,dt){
     a.rising=requestRise(p)
     return
   }
+  if(p.recline&&op!=='getup'&&!['lie','hold','gaze','look','tilt'].includes(op))
+    return fail('Get up before moving')
   if(op==='move'||op==='posture')return moves.advanceMove(s,n,p,a,dt,kit,end)
   if(s.practiceRoom&&!['pose','turn','gaze','tilt','walk','sidestep','jump','crouch','raise','salute','wave','look','approach','rest','hold','stand'].includes(op))
     return fail('No props or other bodies in the practice room')
@@ -819,6 +833,28 @@ function act(s,n,p,dt){
     return fail('Stand before moving or interacting')
   if(p.brace&&!['walk','sidestep','turn','tilt','gaze','hold','drop','stand'].includes(op)&&!(op==='take'&&a.lift))
     return fail('Both hands support the cube. Drop it first.')
+  if(op==='lie'||op==='getup'&&p.recline){
+    if(p.held||p.heldLeft||p.ride||p.air||p.vy)return fail('Need the floor and free hands')
+    if(op==='lie'&&(!p.ground||p.crouch<.61))return fail('Sit down on the ground first')
+    if(a.fromLie==null){
+      if(op==='lie')for(const d of [-.88,-.47,.44,.87]){
+        const q=local(p,0,0,d)
+        if(blocked(s,n,q.x,q.z,p.y))return fail('Need clear floor space to lie down')
+      }
+      a.fromLie=p.recline||0
+      if(op==='lie'&&!a.fromLie)p.beforeLie=p.pitch
+    }
+    const t=clamp(a.t/1.26,0,1)
+    p.recline=a.fromLie+((op==='lie'?1:0)-a.fromLie)*ease5(t)
+    const base=p.beforeLie??-.045
+    p.pitch=base+(1.45-base)*p.recline
+    p.crouch=.62;p.ground=true;rest(p)
+    if(t===1){
+      if(op==='lie')return end(true,'Lying on the floor')
+      delete p.recline;delete p.beforeLie;a.t=0
+    }
+    return
+  }
   if(openOps.includes(op))return open(s,n,p,a,dt,end,kit)
   if(p.ride)return fail('Get off first')
   if(activityOps.includes(op))return activity(s,n,p,a,dt,end,kit)
@@ -876,14 +912,28 @@ function act(s,n,p,dt){
   }
   if(op==='walk'||op==='sidestep'){
     if(!amount)return fail('Supply a nonzero distance in metres')
-    const to=p.yaw+(op==='sidestep'?pi/2:0), left=Math.abs(amount)- (a.travel||0),d=Math.min(dt*1.55,left)
-    if(left<.001)return end(true,'Moved '+round(a.travel||0)+' m')
+    const to=p.yaw+(op==='sidestep'?pi/2:0),left=Math.abs(amount)-(a.travel||0)
+    const load=(p.held?mass[p.held]:0)+(p.heldLeft?mass[p.heldLeft]:0)
+    a.pace??=(op==='sidestep'?1.02:amount<0?1.15:1.55)/(1+.085*load)
+    const d=Math.max(0,travel(a,a.t)-(a.travel||0))
+    if(left<1e-7)return end(true,'Moved '+round(a.travel||0)+' m')
     if(!move(s,n,Math.sin(to)*d*Math.sign(amount),-Math.cos(to)*d*Math.sign(amount)))return fail(p.touch)
     a.travel=(a.travel||0)+d;return
   }
   if(op==='turn'||op==='tilt'){
-    const progress=clamp(a.t/Math.max(.25,Math.abs(amount)/150),0,1)
+    const duration=Math.max(.32,Math.abs(amount)/139+.14)
+    const progress=ease(clamp((a.t-(op==='turn'?.085:0))/duration,0,1))
     if(op==='turn'){
+      // Turn the eyes and head into an ordered turn, unless either has
+      // a resident-specified orientation. Withdraw only our own offsets.
+      const j=p.joints??={}
+      a.lead??=j.eyeYaw==null&&j.headYaw==null&&!p.face?.gaze
+      if(a.lead){
+        const head=ease(clamp((a.t-.047)/Math.max(.25,duration-.067),0,1))
+        const eye=ease(clamp(a.t/Math.max(.18,duration-.14),0,1))
+        j.headYaw=clamp((head-progress)*amount,-31,31)
+        j.eyeYaw=clamp((eye-head)*amount,-21,21)
+      }
       const yaw=wrap(a.yaw+amount*rad*progress)
       if(p.brace&&cubeBlock(s,n,carryPoint({...p,yaw})))return fail('Not enough room to turn with the cube.')
       p.yaw=yaw
@@ -919,7 +969,7 @@ function act(s,n,p,dt){
     // opposite arm or its grip, even if it is currently carrying a prop.
     const high=clamp((amount-1.6)/.34,0,1)
     const target=local(p,sign*(.39-.12*high),amount,.25-.19*high)
-    const progress=ease(clamp(Math.min(a.t/.48,(1.9-a.t)/.42),0,1))
+    const progress=ease5(clamp(Math.min(a.t/.52,(1.9-a.t)/.49),0,1))
     if(p.elbows)delete p.elbows[id]
     p[key]=mix(a.startHand,target,progress)
     if(high)p[key]=offset(p[key],p.yaw,0,0,.72*high*progress*(1-progress))
@@ -1033,6 +1083,26 @@ function act(s,n,p,dt){
     end(true,(op==='approach'?'Reached ':'Faced ')+id+(a.searched?' after scanning':''))
     return
   }
+  if(op==='catch'){
+    if(!b||!['ball','football','orange','apple'].includes(kindOf(id)))return fail('Name a catchable object')
+    if(p.held||owner(s,id)||b.hidden)return fail('Need a free hand and a loose object')
+    if(a.t>clamp(amount||2,.35,5))return fail('Missed '+id)
+    // Track the incoming position under gravity. Possession changes only
+    // at measured contact, never at the predicted interception point.
+    const speed=Math.hypot(b.vx||0,b.vy||0,b.vz||0)
+    if(speed<.15&&b.y<=h[id]+.02)return fail('Use Take for a stationary object')
+    const lead=clamp((dist(p,b)-.48)/Math.max(.2,speed),0,.19)
+    const aim=pos(b.x+(b.vx||0)*lead,b.y+(b.vy||0)*lead-4.905*lead*lead,b.z+(b.vz||0)*lead)
+    const shoulder=local(p,.21,1.415,0)
+    const target=mix(shoulder,aim,.572/Math.max(.001,gap(shoulder,aim)))
+    p.hand=mix(p.hand,target,dt*2.7/Math.max(.001,gap(p.hand,target)))
+    if(gap(p.hand,b)<=.033&&gap(shoulder,b)<.61&&speed<9){
+      p.held=id;p.hand=pos(b.x,b.y,b.z)
+      const origin={...p.hand}
+      end(true,'Caught '+id);p.lower={origin,at:s.time};p.hand=origin
+    }
+    return
+  }
   if(op==='take'){
     if(id==='cube')return takeCube(s,n,p,a,b,dt,end)
     if(!b)return fail('Not graspable')
@@ -1045,11 +1115,18 @@ function act(s,n,p,dt){
     if(owner(s,id))return fail('The '+id+' is already carried or stored.')
     const check=a.reach=pickupReach(p,b)
     if(!check.ok)return fail('Outside pickup reach at '+check.distance.toFixed(3)+' m horizontally. Approach '+id+' again.')
-    p.crouch=a.bend+(check.bend-a.bend)*f;turnTo(p,b)
+    const duration=.55+.78*Math.max(0,check.bend-a.bend)
+    const t=clamp(a.t/duration,0,1)
+    a.gripProgress=ease5(clamp((t-.07)/.93,0,1))
+    p.crouch=a.bend+(check.bend-a.bend)*ease(t)
+    if(!p.face?.gaze)p.pitch=a.pitch+(clamp(Math.atan2(b.y-p.y-1.6+p.crouch,check.distance),-1.2,.85)-a.pitch)*ease5(clamp(t/.48,0,1))
+    const dyaw=wrap(angle(p,b)-a.yaw)
+    p.yaw=wrap(a.yaw+dyaw*ease(clamp(t/.72,0,1)))
     rest(p)
-    p[point]=mix(a.origin,b,f)
+    p[point]=mix(a.origin,b,a.gripProgress)
+    p[point].y+=(.044+.092*check.bend)*Math.sin(pi*a.gripProgress)
     if(p.elbows)delete p.elbows[a.hand]
-    if(f===1){
+    if(t===1){
       if(!validHand(p,b)||gap(p[point],b)>.015)return fail(label+' hand missed contact')
       if(Math.hypot(b.vx||0,b.vz||0,b.vy||0)>1.3)return fail('Item moving too fast to grip')
       p[slot]=id;p.touch=label+' hand gripped '+id;noise(s,n,b,'picked up '+id,2)
@@ -1140,7 +1217,7 @@ function act(s,n,p,dt){
     turnTo(p,q)
     const mid=mix(local(p,0,1.12,0),local(q,0,1.12,0),.5)
     if(!validHand(p,mid)||!validHand(q,mid))return fail('No shared hand reach')
-    const reach=clamp((a.t-(a.extendAt||0))/.55,0,1)
+    const reach=ease5(clamp((a.t-(a.extendAt||0))/.55,0,1))
     p.hand=mix(a.origin,mid,reach)
     if(reach===1){p.offer=id;end(true,'Offering '+p.held+' to '+id+'. Waiting for acceptance.');noise(s,n,p,'offer for '+id,2.2)}
     return
@@ -1149,7 +1226,9 @@ function act(s,n,p,dt){
     const item=p[grip.slot]
     if(op==='throw'){
       const cocked=local(p,.36,1.45,-.14)
-      p.hand=f<.46?mix(a.origin,cocked,f/.46):mix(cocked,local(p,.12,1.4,.6),(f-.46)/.54)
+      const swing=clamp((f-.52)/.48,0,1)
+      p.hand=f<.52?mix(a.origin,cocked,ease5(f/.52)):mix(cocked,local(p,.12,1.4,.6),swing*swing)
+      p.hand.y+=.074*Math.sin(pi*swing)
     }
     if(op==='place'){
       const t=a.place??=placePoint(s,p,id)
@@ -1166,7 +1245,10 @@ function act(s,n,p,dt){
       if(op==='throw'){const speed=clamp(amount||4,1,9);thing.vx=Math.sin(p.yaw)*speed;thing.vz=-Math.cos(p.yaw)*speed;thing.vy=2.9}
       const origin=p.hand,bend=p.crouch
       p.crouch=a.bend
-      if(op==='throw')end(true,'Released '+item)
+      if(op==='throw'){
+        end(true,'Released '+item)
+        p.lower={origin,at:s.time,follow:true};p.hand=origin
+      }
       else{
         Object.assign(thing,{vx:0,vy:0,vz:0})
         a.release={item,at:s.time}
@@ -1236,14 +1318,17 @@ function ink(s,n,p,a,dt,end){
     const origin=p.hand,bend=p.crouch
     if(op==='wipe')page.lines=[]
     end(true,op==='wipe'?'Board wiped by contact, 0 marks remain':'Board contact recorded, '+a.index+' points')
-    p.lower={origin,bend,at:s.time};p.hand=origin
+    p.lower={origin,bend,at:s.time,writing:op==='draw'};p.hand=origin
     noise(s,n,p,op+' on board',4)
   }
   if(a.prev){
     // Keep the tip in contact along the actual path, including between distant waypoints.
     const from=p.hand, next=mix(from,mark,dt*(1.35+Math.min(a.width||0,.03)*32)/Math.max(.001,gap(from,mark)))
-    const x=next.x-.2
-    const moved=shift2(x-p.x)
+    // Small strokes pivot at the wrist. Step only as the working
+    // envelope approaches its edge, without moving the pen off its line.
+    const dx=next.x-.20-p.x
+    const room=.078-.063*clamp((next.y-1.59)/.33,0,1)
+    const moved=Math.abs(dx)<room||shift2(dx-Math.sign(dx)*room)
     if(!moved)return moved===null?undefined:fail(p.touch)
     p.hand=next;p.crouch=clamp(1.05-next.y,0,.66);p.pitch=Math.atan2(next.y-(1.6-p.crouch),.86)
     if(op!=='wipe'&&page.lines.length>=a.capacity)return fail('Board stroke storage full')
@@ -1254,7 +1339,7 @@ function ink(s,n,p,a,dt,end){
     if(a.index===a.points.length)closeStroke()
     return
   }
-  const from=p.hand,targetX=mark.x-.2,shift=clamp(targetX-p.x,-dt*1.25,dt*1.25)
+  const from=p.hand,targetX=Math.abs(mark.x-.2-p.x)<.095?p.x:mark.x-.2,shift=clamp(targetX-p.x,-dt*1.25,dt*1.25)
   if(Math.abs(shift)>.001){const moved=shift2(shift);if(!moved)return moved===null?undefined:fail(p.touch)}
   if(p.z> -3.39&&!move(s,n,0,-Math.min(dt,3.39+p.z)))return fail(p.touch)
   p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
@@ -1452,12 +1537,14 @@ export function tick(s,seconds,stage){
       if(p.lower&&!p.fall){
         const t=clamp((s.time-p.lower.at)/.36,0,1)
         if(p.lower.bend!=null)p.crouch=p.lower.bend*(1-t)+(p.lower.returnBend||0)*t
-        rest(p);p.hand=mix(p.lower.origin,p.hand,t)
+        rest(p);p.hand=mix(p.lower.origin,p.hand,ease(t))
+        if(p.lower.follow)p.hand=offset(p.hand,p.yaw,-.10*Math.sin(pi*t),-.07*Math.sin(pi*t),.10*Math.sin(pi*t))
         if(t===1)delete p.lower
       }
       if(!p.lower&&p.fall?.phase!=='falling')act(s,n,p,dt)
       moves.resolveGoals(p)
       stepFeet(s,n,dt,balance(s,n,dt))
+      playHands(s,n,dt)
       if(p.action?.state?.hands)moves.resolveGoals(p)
       solveHands(s,n,dt)
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})

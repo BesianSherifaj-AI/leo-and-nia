@@ -86,6 +86,14 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
     if(!tuning[part])continue
     const s=spring(bone.parent,rest[name].p,tuning[part],firm&&part!=='cloth')
     s.bone=bone
+    if(part==='chest'||part==='belly'){
+      // Expand in the dressed model's bind frame. Store in parent space
+      // once, so even a bent or turning torso breathes along its own axes.
+      const local=new Matrix4().copy(bone.parent.matrixWorld).invert().multiply(root.matrixWorld)
+      s.tidal=part==='belly'?vec().set(0,0,-.00135):
+        vec().set(side==='l'?-.0004:.0004,.0006,-.0016)
+      s.tidal.applyMatrix3(new Matrix3().setFromMatrix4(local))
+    }
     if(!['upperarm','thigh','calf'].includes(part))continue
     s.side=side==='r'?'right':'left'
     s.arm=part==='upperarm'
@@ -248,15 +256,21 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
     }
   }
 
-  let lastDt=0,paused=false,wasAir=false,fall=0,contact=false,hold=0,lastSize=0
+  let lastDt=0,paused=false,wasAir=false,fall=0,contact=false,hold=0,lastSize=0,volume=0
   function update(dt,p={},info={}){
     if(!(dt>0)||!Number.isFinite(dt)||info.alive===false){
-      if(info.alive===false)paused=true
+      paused=true
       return
     }
+    // The spine owns the phase. Holding a breath keeps the current expansion.
+    if(p.face?.breath!==false&&Number.isFinite(info.breathVolume))
+      volume=Math.max(-1.05,Math.min(1.05,info.breathVolume))
     root.updateWorldMatrix(true,false)
     for(const parent of parents)parent.updateWorldMatrix(false,false)
     const size=root.scale.x,reset=!lastDt||dt>.12||size!==lastSize
+    // As in touch.js, mass scales with size cubed. With support stiffness
+    // proportional to area, frequency scales as sqrt(area / mass).
+    const tissueSize=Math.max(.7,Math.min(1.25,size)),rate=1/Math.sqrt(tissueSize)
     const speed=p.motor?.landing||0,grounded=!p.air
     const hit=(!contact&&speed>0)||(wasAir&&grounded)
     const landing=hit&&!reset&&!paused&&hold<=0?Math.min(6,Math.max(speed,fall)):0
@@ -271,7 +285,7 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
       if(!s.ready||rebase||paused)acc.set(0,0,0)
       // The landing velocity includes the vertical stop already seen by the
       // anchor. Consume that impulse once, even across blended snapshots.
-      if(hold>0)acc.y=0
+      if(landing||hold>0)acc.y=0
       s.last.copy(pos)
       s.velocity.copy(vel)
       s.ready=!rebase&&!paused
@@ -307,8 +321,11 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
       }
       // Contraction changes both stiffness and damping (Wakeling & Nigg,
       // doi:10.1152/jappl.2001.90.2.412). Gains here are animation tuning.
-      const w=2*Math.PI*s.hz*(1+.14*s.drive),l=s.decay*(1+.22*s.drive),k=w*w+l*l
-      force.set(0,-9.81,0).applyMatrix3(inverse).sub(acc).multiplyScalar(1/k)
+      const tempo=s.hair?1:rate
+      const w=2*Math.PI*s.hz*(1+.14*s.drive)*tempo,l=s.decay*(1+.22*s.drive)*tempo,k=w*w+l*l
+      // Keep the calibrated static sag in world metres across scales.
+      const gravity=9.81*tempo*tempo
+      force.set(0,-gravity,0).applyMatrix3(inverse).sub(acc).multiplyScalar(1/k)
       if(rebase){
         s.x.copy(force)
         s.v.set(0,0,0)
@@ -328,9 +345,13 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
       if(s.offset){
         // The bind surface already hangs under gravity. Apply only its
         // transient relative motion, leaving the authored pose exact at rest.
-        s.offset.set(0,9.81/k,0).applyMatrix3(inverse).add(s.x).clampLength(0,s.limit).applyMatrix3(s.toMesh)
+        s.offset.set(0,gravity/k,0).applyMatrix3(inverse).add(s.x).clampLength(0,s.limit).applyMatrix3(s.toMesh)
       }else if(s.hair)s.x.clampLength(0,s.limit)
-      else s.bone.position.copy(s.x).clampLength(0,s.limit).add(s.bind)
+      else{
+        const offset=s.bone.position.copy(s.x)
+        if(s.tidal)offset.addScaledVector(s.tidal,volume)
+        offset.clampLength(0,s.limit).add(s.bind)
+      }
     }
     if(strands.length)comb()
     hold=landing?.055:hold-dt
