@@ -45,7 +45,8 @@ float daylightShadow(sampler2D map,DirectionalLightShadow light,vec4 sc){
     float b=unpackRGBAToDepth(textureLod(map,p.xy+texel*taps[k]*3.,0.));
     if(b<p.z-.0004){gap+=p.z-b;count+=1.;}
   }
-  float width=.92+min(3.7,gap/max(1.,count)*light.shadowRadius);
+  // The wide map (1024) needs a filter broader than its own steps, or they show as teeth on a wall.
+  float width=(light.shadowMapSize.x<=1100.?2.6:.92)+min(3.7,gap/max(1.,count)*light.shadowRadius);
   float value=0.;
   for(int k=0;k<12;k++)value+=step(p.z,unpackRGBAToDepth(textureLod(map,p.xy+texel*width*taps[k],0.)));
   return mix(1.,value/12.,light.shadowIntensity);
@@ -66,7 +67,9 @@ const cascades=localLights.replace(/directLight\.color \*= .*?getShadow\( direct
       vec2 edge=abs(vDirectionalShadowCoord[0].xy-.5);
       float blend=directionalLightShadows[1].shadowMapSize.x<16.?0.:smoothstep(.39,.49,max(edge.x,edge.y));
       float a=blend<1.?daylightShadow(directionalShadowMap[0],directionalLightShadows[0],vDirectionalShadowCoord[0]):1.;
-      float b=blend>0.?daylightShadow(directionalShadowMap[1],directionalLightShadows[1],vDirectionalShadowCoord[1]):1.;
+      // The wide map has 4 cm steps. Light that only grazes a wall would stretch them into a comb, so let it go out there.
+      float b=blend>0.?daylightShadow(directionalShadowMap[1],directionalLightShadows[1],vDirectionalShadowCoord[1])*
+        smoothstep(.02,.18,dot(geometryNormal,directLight.direction)):1.;
       directLight.color*=mix(a,b,blend);
     }
   #endif

@@ -85,7 +85,8 @@ float shade(vec3 n){
   if(t<1.)visibility=daylightShadow(directionalShadowMap[0],directionalLightShadows[0],a);
   if(t>0.){
     vec4 b=directionalShadowMatrix[1]*vec4(P+n*directionalLightShadows[1].shadowNormalBias,1.);
-    visibility=mix(visibility,daylightShadow(directionalShadowMap[1],directionalLightShadows[1],b),t);
+    visibility=mix(visibility,daylightShadow(directionalShadowMap[1],directionalLightShadows[1],b)*
+      smoothstep(.02,.18,dot(mat3(viewMatrix)*n,directionalLights[0].direction)),t);
   }
   return visibility;
 }
