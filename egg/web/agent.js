@@ -5,7 +5,7 @@ import {land,landmarks,pitch,boardSpots,stations,trees,campfire,pond,makers,lots
 import {zone} from './nav.js'
 import {B,cell,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
 import {cutOff} from './power.js'
-import {placeOf,byId} from './open.js'
+import {placeOf,byId,whereIs} from './open.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -144,7 +144,11 @@ export function compile(s,n,step){
   }
   const job=(about,ops)=>({text:about,ops:[...pre,...ops]})
   switch(step.do){
-    case 'go':up();return job('go to '+step.to,[{op:'go',to:ref(step.to),run:!!step.run}])
+    case 'go':{
+      // On a vehicle, going somewhere means driving there, except into the Egg.
+      const t=p.ride&&byId(s,p.ride),to=t&&t.does.some(d=>d==='drive'||d==='fly')&&whereIs(s,n,ref(step.to))
+      if(to&&zone(to)==='out')return job('drive to '+step.to,[{op:'drive',to:ref(step.to)}])
+      up()}return job('go to '+step.to,[{op:'go',to:ref(step.to),run:!!step.run}])
     case 'follow':up();return {...job('follow '+step.who,[{op:'follow',to:named(step.who),seconds:step.seconds||0}]),endless:!step.seconds}
     case 'circle':up();return job('walk around '+step.around+' '+(step.times||1)+' times',[{op:'circle',to:ref(step.around),times:step.times||1,run:!!step.run}])
     case 'walk':up();return job('walk '+(step.forward||0)+' m forward, '+(step.right||0)+' m right',[step.forward&&{op:'walk',amount:step.forward},step.right&&{op:'sidestep',amount:step.right}].filter(Boolean))
@@ -222,8 +226,11 @@ export function siteFor(s,p){
   const spots=[]
   for(let x=-110;x<=86;x+=4)for(let z=-110;z<=86;z+=4)spots.push([near(x,z),x,z])
   spots.sort((a,b)=>a[0]-b[0])
+  // The flag stays reachable, so a building goes next to it and never around it.
+  const fx=s.flag?s.flag.x/B:1e9,fz=s.flag?s.flag.z/B:1e9
   const wall=(x,z)=>{const why=reserved(s,x,z);return why&&why!=='a tree'}
   for(const [,x,z] of spots){
+    if(fx>x-3&&fx<x+SITE+3&&fz>z-3&&fz<z+SITE+3)continue
     if(s.grid.makes.some(m=>x<m.x+m.w+2&&x+SITE+2>m.x&&z<m.z+m.d+2&&z+SITE+2>m.z))continue
     let bad=false
     for(let i=0;i<=SITE&&!bad;i+=3)for(let j=0;j<=SITE&&!bad;j+=3)bad=!!wall(x+i,z+j)||!!cell(s,x+i,0,z+j)
@@ -325,7 +332,10 @@ export function openPolicies(k){
       // Finished means that it stands. When something went wrong they look at it once more.
       const dead=a.then==='finished'&&!m.done?cutOff(s,m):[]
       if(dead.length&&(a.dark=(a.dark||0)+1)<3&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not finished yet: '+dead.slice(0,4).map(([k,...at])=>k+' ['+at+']').join(', ')+' can never work, no power source is connected.')}
-      if(a.then==='finished'&&!m.done&&(a.lines||0)>(a.mark||0)&&a.log.slice((a.mark||0)-a.lines).some(l=>/did not work|[Oo]ut of reach|not get near|would float/.test(l))&&(a.redo=(a.redo||0)+1)<4&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not everything worked, so it is not finished yet.')}
+      if(a.then==='finished'&&!m.done&&(a.lines||0)>(a.mark||0)&&a.log.slice((a.mark||0)-a.lines).some(l=>/did not work|[Oo]ut of reach|not get near|would float|needs a block|standing there/.test(l))&&(a.redo=(a.redo||0)+1)<4&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not everything worked, so it is not finished yet.')}
+      // Whoever wants to stop after placing something sees the result first, once.
+      if(a.then==='finished'&&!m.done&&!a.checked&&(a.lines||0)>(a.mark||0)&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Everything you planned is placed. Now look at it: is it really what was wanted, with every part that was named?')}
+      if(!a.then&&(a.lines||0)>(a.mark||0))a.checked=true
       a.title=m.name
       if(a.then||m.done||m.turn>=(a.must?26:18)){
         if(!m.done&&a.then!=='give up'){m.done=true;m.open=false;m.name||=text(a.name||(a.secret?'':a.idea),40)||'Something new';a.title=m.name;a.told='“'+m.name+'” now stands outside';s.heavy++;record(s,n,'site','finished “'+m.name+'” outside',{ask:a.ask||null});return {act:[],say:'built',...wait(.2)}}

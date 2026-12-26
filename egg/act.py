@@ -128,7 +128,7 @@ Working parts, all driven by power:
 sources: lever (switch), button (1 second), plate (somebody stands on it), sensor (somebody is near), daylight, clock (on and off, data tenths of a second), battery (always).
 wire carries power 15 blocks along the ground, one step up or down, never straight up a wall. Put parts right next to a wire or a source, never into the same place. High up, put the source up there too: a lamp on top of a clock blinks, a lamp on top of a battery always shines.
 logic: torch gives power unless the block under it is powered (NOT). and gives power forward when both sides have it. repeater passes power on in its facing with a delay, data 1 to 4. observer pulses when the block in front changes.
-machines: lamp shines. door opens. piston pushes the block in front, sticky also pulls it back. motor turns everything attached to its front, data 1 slow to 20 fast. fan blows. belt carries. launcher shoots a foam ball. rocket is a firework. note plays a tone, data 0 to 24. spring throws people up.
+machines: lamp shines. door is a real door (kind door, not a plain block), people open it by hand and power opens it too. piston pushes the block in front, sticky also pulls it back. motor turns everything attached to its front, data 1 slow to 20 fast. fan blows. belt carries. launcher shoots a foam ball. rocket is a firework. note plays a tone, data 0 to 24. spring throws people up.
 Also: ladder, sapling (grows into a tree), flower, torchlight.
 Example of a working lamp: lever at [2,0,2], wire from [3,0,2] to [5,0,2], lamp at [6,0,2].""" + CARE
 INVENT = """You invent a gadget and build it from simple parts. No template, your own design. It is really made and really works.

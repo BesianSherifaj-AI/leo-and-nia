@@ -5,8 +5,8 @@ import {createWorld,tick,housing} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {addResident} from '../web/cast.js'
 import {quick} from '../web/orders.js'
-import {movement,compile,surroundings,spread,siteView} from '../web/agent.js'
-import {cell} from '../web/grid.js'
+import {movement,compile,surroundings,spread,siteView,siteFor} from '../web/agent.js'
+import {cell,B} from '../web/grid.js'
 import {spawnThing} from '../web/kits.js'
 
 const quiet={gesture:'none',say:'',stay:true,then:'keep going'}
@@ -132,12 +132,13 @@ test('a plan that starts in the air or walls the builder in still becomes a whol
   assert.ok(t<200,'took '+t)
 })
 test('a building is not called finished while parts of it failed',async()=>{
-  const {s,life,run,calls}=rig({site:(c,i)=>({see:'',remove:[],press:[],title:'Bits',say:'',then:'finished',place:i===1?[{part:'base',kind:'stone',from:[3,0,3],to:[5,0,5],facing:'south',data:0,hollow:false},{part:'flower',kind:'wire',from:[3,3,3],to:[3,3,3],facing:'south',data:0,hollow:false},{part:'high',kind:'plate',from:[8,2,8],to:[8,2,8],facing:'south',data:0,hollow:false},{part:'under',kind:'stone',from:[8,1,8],to:[8,1,8],facing:'south',data:0,hollow:false}]:[]})})
+  const at=(kind,from,to)=>({part:kind,kind,from,to,facing:'south',data:0,hollow:false}),none={see:'',remove:[],press:[],title:'Bits',say:'',then:'finished'}
+  const {s,life,run,calls}=rig({site:(c,i)=>({...none,place:i===1?[at('stone',[3,0,3],[5,0,5]),at('plate',[3,1,3],[6,1,3])]:i===2?[at('stone',[6,0,3],[6,0,3]),at('plate',[6,1,3],[6,1,3])]:[]})})
   life.order('Leo',{text:'build bits',steps:[{do:'start',activity:'outside build',idea:'bits',together:'alone'}],fin:true})
   await run(200,()=>s.minds.Leo.tasks[0].status==='done')
-  const log=JSON.stringify(s.grid.makes[0].log),looks=calls.filter(r=>r[0]==='site').length
-  assert.equal(s.minds.Leo.tasks[0].status,'done',log)
-  assert.equal(/did not work/.test(log),looks>1,looks+' looks '+log)
+  const m=s.grid.makes[0],looks=calls.filter(r=>r[0]==='site')
+  assert.equal(s.minds.Leo.tasks[0].status,'done');assert.equal(looks.length,2,JSON.stringify(m.log))
+  assert.match(looks[1][1].done.join(),/3 of 4 blocks.*needs a block under it.*not finished yet/);assert.equal(cell(s,m.x+6,1,m.z+3)?.[0],'plate')
 })
 test('a wire never swallows a lamp, and a lamp on a clock blinks',async()=>{
   const at=(part,kind,from,to,data=0)=>({part,kind,from,to,facing:'south',data,hollow:false})
@@ -155,6 +156,16 @@ test('a lamp without power is noticed, and they repair it themselves',async()=>{
   const looks=calls.filter(r=>r[0]==='site'),m=s.grid.makes[0]
   assert.equal(looks.length,2,JSON.stringify(m.log));assert.match(looks[1][1].power,/Without any power source: lamp \[5,1,5\]\./)
   assert.match(looks[1][1].done.join(),/can never work/);for(let i=0;i<30;i++)tick(s,1/30);assert.equal(cell(s,m.x+5,1,m.z+5)[2],1)
+})
+test('buildings leave the flag free, and going somewhere in a car means driving there',()=>{
+  const {s}=rig();for(const f of [{x:-14,z:4},{x:14,z:-16},{x:-24,z:20}]){
+    s.flag=f;const q=siteFor(s,f),inX=f.x/B>q.x-2&&f.x/B<q.x+q.w+2,inZ=f.z/B>q.z-2&&f.z/B<q.z+q.d+2
+    assert.ok(!(inX&&inZ),JSON.stringify([f,q]));assert.ok(Math.hypot((q.x+q.w/2)*B-f.x,(q.z+q.d/2)*B-f.z)<17,JSON.stringify([f,q]))
+  }
+  spawnThing(s,{name:'Zip',what:'a car',size:'ride',does:['drive'],speed:5,tone:3,parts:[{name:'body',shape:'box',at:[5,4,5],size:[4,2,8],tilt:[0,0,0],color:'#2f74c9',moves:'still',axis:'x',glow:false}]},{x:0,z:16,y:0},0)
+  assert.deepEqual(compile(s,'Leo',{do:'go',to:'pond'}).ops.map(o=>o.op),['go'])
+  s.people.Leo.ride=s.things[0].id;assert.deepEqual(compile(s,'Leo',{do:'go',to:'pond'}).ops.map(o=>o.op),['drive'])
+  assert.deepEqual(compile(s,'Leo',{do:'go',to:'piano'}).ops.map(o=>o.op),['off','go'])
 })
 test('residents know what their things are, not only their names',()=>{
   const {s}=rig();spawnThing(s,{name:'Blue Comet',what:'a blue race car',size:'ride',does:['drive'],speed:5,tone:3,parts:[{name:'body',shape:'box',at:[5,4,5],size:[4,2,8],tilt:[0,0,0],color:'#2f74c9',moves:'still',axis:'x',glow:false}]},{x:0,z:14,y:0},0);s.things[0].by='Nia'
