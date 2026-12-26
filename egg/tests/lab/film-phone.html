@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Upright stream review</title>
+<link rel="icon" href="data:,">
+<style>
+  body{margin:0;background:#161916;overflow:hidden}
+  iframe{border:none;transform-origin:0 0}
+</style>
+<iframe width="1080" height="1920" title="Upright stream"></iframe>
+<script type="module">
+// Keep a native phone viewport when the contact service limits height to 1440.
+const frame=document.querySelector('iframe')
+frame.style.transform='scale('+Math.min(innerWidth/1080,innerHeight/1920)+')'
+frame.src='film-live.html'+location.search+'&shape=upright'
+await new Promise(resolve=>frame.onload=resolve)
+const phone=frame.contentWindow
+while(phone.document.title!=='ready')await new Promise(r=>setTimeout(r,90))
+window.lab={info:()=>({size:[phone.innerWidth,phone.innerHeight],...phone.lab.info()})}
+document.title='ready'
+</script>

@@ -1,5 +1,5 @@
 /* One uninterrupted picture. Content is placed in safe gaps by live.js. */
-:root{--paper:#fff9ec;--muted:#e3ded4;--gold:#ffd79a;--glass:rgba(27,29,27,.82);--line:#fff4d733;--u:clamp(12px,min(1.08vw,2vh),24px)}
+:root{--paper:#fff9ec;--muted:#e3ded4;--gold:#ffd79a;--glass:rgba(27,29,27,.86);--line:#fff4d733;--u:clamp(12px,min(1.08vw,2vh),24px)}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%;overflow:hidden;background:#222622;color:var(--paper);font:500 var(--u)/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 #world,#ui,#wait,#tube{position:fixed;inset:0}
@@ -35,7 +35,7 @@ ol,ul{list-style:none;padding:0;display:grid;gap:.38rem}
 #cast{display:flex;gap:.52rem;align-items:end;max-width:72vw}
 .plate{min-width:0;max-width:16.5rem;padding:.44rem .78rem .52rem}
 .plate header{display:flex;align-items:baseline;gap:.53rem}
-.plate header b,#caption b{font-weight:700;color:color-mix(in srgb,var(--who) 42%,white)}
+.plate header b,#caption b{font-weight:700;color:color-mix(in srgb,var(--who) 34%,white)}
 .plate header span,.plate p{font-size:.91rem}
 .plate em{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:italic .95rem/1.28 Georgia,serif;color:var(--muted);margin-top:.2rem}
 .plate u{background:color-mix(in srgb,var(--who) 75%,white)}
@@ -71,3 +71,18 @@ body:not(.on-stage) #caption{max-height:calc(2.61em + .97rem)}
   #cast{max-width:62vw}.plate em{-webkit-line-clamp:1}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Keep a portrait programme centred in a landscape preview as well. */
+:root[data-shape=upright]{--frame:min(100vw,56.25vh);--u:clamp(13px,calc(var(--frame)*.025),30px)}
+[data-shape=upright] :is(#world,#ui,#wait,#tube){
+  width:var(--frame);height:calc(var(--frame)*16/9);margin:auto;overflow:hidden
+}
+[data-shape=upright] #caption{max-width:calc(var(--frame)*.825);font-size:clamp(17px,calc(var(--frame)*.04),52px)}
+[data-shape=upright] :is(#cast,#place,#alert){max-width:calc(var(--frame)*.83)}
+[data-shape=upright] :is(#side,.plate,#hint){max-width:calc(var(--frame)*.4)}
+[data-shape=upright] .plate:only-child{max-width:calc(var(--frame)*.8)}
+[data-shape=upright] #ui:has(#caption.on) #hint{display:none}
+@media(min-height:1080px) and (min-width:1080px){
+  :root{--u:clamp(22px,min(1.16vw,2.08vh),32px)}
+  #mind,#when,#nextList small,#fanList,#hint,#hint code,#alert,.plate header span,.plate p,#side section,.plate em{font-size:max(20px,.92rem)}
+}

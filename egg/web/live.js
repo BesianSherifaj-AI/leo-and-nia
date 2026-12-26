@@ -17,12 +17,15 @@ import {Vector3} from './vendor/three.module.min.js'
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search)
 const amount=(k,d)=>{const v=parseFloat(q.get(k));return Number.isFinite(v)?Math.max(0,Math.min(1,v)):d}
 const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||60))
+const upright=q.get('shape')==='upright'
+if(upright)document.documentElement.dataset.shape='upright'
+const viewport=()=>$('world').clientWidth/$('world').clientHeight
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
 const scene=createScene($('world'),()=>{},false,null,{ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:false})
 if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
-const director=createDirector({style:q.get('style'),focus:q.get('focus')!=='off'})
+const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
 const sound=createSound(q.get('view')||'',{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
 scene.hear(sound.mouth)
 const muted=q.get('sound')==='0'
@@ -41,7 +44,7 @@ let shown=[],chosenAt=-99
 // With a big crew only four of them fit. The camera's subject and whoever speaks come first.
 function choose(s,now){
   const names=Object.keys(s.minds)
-  const small=innerWidth<=950||innerWidth<=innerHeight
+  const small=upright||innerWidth<=950||innerWidth<=innerHeight
   if(names.length<=(small?2:4))return names
   const must=[director.subject,s.caption&&s.time<s.caption.until&&s.caption.who].filter(n=>names.includes(n)),miss=must.some(n=>!shown.includes(n))
   if(small)return [...new Set([...must,...names])].slice(0,2)
@@ -56,7 +59,7 @@ const tone=(s,n)=>{const l=s.cast?.[n]?.look;return l?.tag||l?.shirt||'#4e6db6'}
 function plate(n){
   const root=el('div',null,'plate'),head=el('header'),name=el('b',n),label=el('span'),title=el('p'),mind=el('em'),bar=el('i'),fill=el('u')
   head.append(name,label);bar.append(fill);root.append(head,title,mind,bar);$('cast').append(root)
-  return {root,label,title,mind,bar,fill}
+  return {root,name,label,title,mind,bar,fill}
 }
 const alerts=[];let alertUntil=0,seen=null,trayId
 function showAlert(now){
@@ -74,13 +77,26 @@ function slow(s){
   if(!$('goal').hidden){text($('goalName'),g.label);text($('goalCount'),g.now+' / '+g.target);$('goalBar').style.width=Math.min(100,100*g.now/g.target)+'%'}
   const now=choose(s,performance.now())
   for(const n of Object.keys(plates))if(!s.minds[n]){plates[n].root.remove();delete plates[n]}else plates[n].root.hidden=!now.includes(n)
+  // A plot has one plan and one completion fraction, even with several makers.
+  const workId=n=>{
+    const d=s.minds[n].doing
+    if(d?.kind==='build'&&s.plot?.name&&(!d.on||d.on===s.plot.at))return 'plot'
+    if(d?.kind==='site'&&d.make!=null)return 'site/'+d.make
+  }
   now.forEach((n,i)=>{
     const m=s.minds[n],p=plates[n]??=plate(n);p.root.style.order=i;p.root.style.setProperty('--who',tone(s,n))
     const d=m.doing,building=d?.kind==='build'&&s.plot
+    const id=workId(n),crew=id?now.filter(k=>workId(k)===id):[n]
+    p.root.hidden=n!==crew[0]
+    if(p.root.hidden)return
+    const shared=crew.length>1
+    text(p.name,shared?crew.join(' & '):n)
     text(p.label,m.thinking&&!d?'Thinking':m.label)
     text(p.title,(building?s.plot.name:d?.title||'')+(d?.ask?(d.title||building?' ':'')+'for '+d.ask:'')||m.feeling&&m.feeling[0].toUpperCase()+m.feeling.slice(1)||feeling(m.mood))
     // What they think of their own work, in their own words.
-    text(p.mind,d?.thought||m.thought||'');p.mind.hidden=!p.mind.textContent
+    const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]
+    const thought=voice.doing?.thought||voice.thought||''
+    text(p.mind,shared&&thought?speaker+'  '+thought:thought);p.mind.hidden=!p.mind.textContent
     const share=building&&!s.plot.open?s.plot.done/s.plot.cells.length:building?null:d?.progress
     p.bar.hidden=!Number.isFinite(share);p.fill.style.width=100*Math.min(1,share||0)+'%'
   })
@@ -197,6 +213,7 @@ const positions={
   place:[[0,0],[1,0],[0,1]],side:[[1,0],[1,1],[0,0]],
   cast:[[0,1],[0,.84],[0,0],[1,1],[1,.8]],hint:[[1,1],[1,.88],[1,0],[0,1]]
 }
+const phoneSlots=[[.5,.94],[.5,1],[.5,.86],[.5,.76],[0,.96],[1,.96],[.5,.68]]
 const boxes=Object.entries(positions).map(([id,slots])=>({id,slots,node:$(id)}))
 const observe=new ResizeObserver(entries=>{
   for(const e of entries){
@@ -207,16 +224,18 @@ const observe=new ResizeObserver(entries=>{
 for(const b of boxes)observe.observe(b.node)
 const overlaps=(a,b)=>a[0]<b[2]+.008&&a[2]>b[0]-.008&&a[1]<b[3]+.012&&a[3]>b[1]-.012
 function placeOverlay(s){
-  const used=protectedAreas(s,scene.project)
-  const w=innerWidth,h=innerHeight
+  const w=$('world').clientWidth,h=$('world').clientHeight,portrait=w<h
+  const used=protectedAreas(s,scene.project,w/h)
   for(const b of boxes){
     if(!b.w||!b.h||['caption','alert'].includes(b.id)&&!b.node.classList.contains('on'))continue
     const dx=b.w/w,dy=b.h/h
+    const slots=portrait&&b.id==='caption'?phoneSlots:b.slots
     let found=false
-    for(let i=-1;i<b.slots.length;i++){
-      const slot=i<0?b.last:b.slots[i]
+    for(let i=-1;i<slots.length;i++){
+      const slot=i<0?(b.layout===slots?b.last:null):slots[i]
       if(!slot)continue
-      const x=.035+slot[0]*(.93-dx),y=.048+slot[1]*(.904-dy)
+      const x=.04+slot[0]*((portrait?.835:.92)-dx)
+      const y=portrait?.055+slot[1]*(.735-dy):.048+slot[1]*(.904-dy)
       const rect=[x,y,x+dx,y+dy]
       if(used.some(r=>overlaps(rect,r)))continue
       used.push(rect)
@@ -225,7 +244,7 @@ function placeOverlay(s){
         b.node.style.setProperty('--y',Math.round(y*h)+'px')
         b.x=x;b.y=y
       }
-      b.last=slot;found=true;break
+      b.last=slot;b.layout=slots;found=true;break
     }
     if(b.visible!==found){b.node.classList.toggle('yield',!found);b.visible=found}
   }

@@ -16,9 +16,10 @@ export const side=(a,b,v)=>(b.x-a.x)*(v[2]-a.z)-(b.z-a.z)*(v[0]-a.x)
 // Keep some room beside the lens so a nearby panel can't fill half the frame.
 function crosses(a,b,box){
   let lo=0,hi=1,near=true
+  const margin=box.clearance??.15
   for(let i=0;i<3;i++){
     const x=a[i],d=b[i]-x,l=box[i],r=box[i+3]
-    if(x<l-.15||x>r+.15)near=false
+    if(x<l-margin||x>r+margin)near=false
     if(!d){if(x<l||x>r)hi=-1;continue}
     const u=(l-x)/d,v=(r-x)/d
     lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v))
@@ -26,10 +27,26 @@ function crosses(a,b,box){
   return near||lo<=hi
 }
 const box=(x,z,rx,rz,top,bottom=0)=>[x-rx-.035,bottom-.035,z-rz-.035,x+rx+.035,top+.035,z+rz+.035]
-const furniture=[...Object.entries(solids),...Object.entries(surfaces)].map(([station,t])=>Object.assign(box(t.x,t.z,t.rx,t.rz,t.top),{station}))
-furniture.push(box(-5.62,.9,.18,.84,1.273),Object.assign(box(-6.105,-1.15,.036,.48,1.34,.86),{station:'computer'}),...pots.map(([x,z,h])=>box(x,z,.28,.28,h)))
+const furniture=[...Object.entries(solids),...Object.entries(surfaces)].map(([station,t])=>Object.assign(box(t.x,t.z,t.rx,t.rz,station==='piano'?.74:t.top),{station}))
+furniture.push(Object.assign(box(-5.61,.9,.19,.81,1.29),{station:'piano'}),Object.assign(box(-6.105,-1.15,.036,.48,1.34,.86),{station:'computer'}),...pots.flatMap(([x,z,h])=>[
+  box(x,z,.34,.34,.68),box(x,z,.4,.46,.8+h,.97)
+]),box(-5.05,-2.75,.22,.22,1.91,1.52),box(-4.96,-1.15,.065,.25,1.06,.47),
+  box(-5,3.71,.52,.52,.95),box(-4.267,4.522,.46,.46,.83),
+  box(-1.19,6.16,.54,.23,.98),box(-5.76,2.24,.23,.43,1.17),
+  box(4.95,-3.05,.43,.35,2.96,2.13))
+// The lens stays inside the glazing. Include the folds beside the posts.
+for(let i=0;i<24;i++){
+  const a=i*Math.PI/12
+  furniture.push(box(6.96*Math.sin(a),6.96*Math.cos(a),.065,.065,3.8))
+}
+for(const i of [1.5,5.5,8.5,-1.5,-5.5,-8.5]){
+  const a=i*Math.PI/12,k=-Math.sign(i)*.354
+  furniture.push(box(6.74*Math.sin(a)+k*Math.cos(a),6.74*Math.cos(a)-k*Math.sin(a),.34,.34,2.3))
+}
 // boardAt in outside.js builds both frames in the same local coordinates.
 const panels=[box(0,-4.435,2.16,.185,2.82,.48),box(0,-4.195,1.68,.05,2.8,2.75)]
+panels[0].clearance=.04
+const scenery=[...panels,...furniture]
 const garden=boardSpots.find(t=>t.id==='garden')
 function localBoard([x,y,z]){
   const c=Math.cos(garden.yaw),u=Math.sin(garden.yaw)
@@ -54,6 +71,21 @@ export function hidden(s,pos,target,station){
     for(let i=0;i<s.plot.done&&i<s.plot.cells.length;i++)if(crosses(pos,target,cellBox(s.plot.cells[i],false)))return true
   }
   return false
+}
+// Typical lenses only see the trees in one neighbourhood. The cache
+// holds indices so a newly felled tree disappears immediately.
+const groves=new Map()
+function grove(pos,length){
+  if(length>8)return trees.keys()
+  const x=Math.floor(pos[0]/8),z=Math.floor(pos[2]/8),key=x+z*1024
+  if(!groves.has(key)){
+    const local=[]
+    trees.forEach((t,i)=>{
+      if(Math.abs(t.x-x*8-4)<15&&Math.abs(t.z-z*8-4)<15)local.push(i)
+    })
+    groves.set(key,local)
+  }
+  return groves.get(key)
 }
 // Trees, blocks and the Egg itself between a camera on the open land and its subject.
 export function barred(s,pos,target,station){
@@ -85,11 +117,13 @@ export function barred(s,pos,target,station){
   const felled=s.felled||s.grid?.felled||[],flat=d[0]*d[0]+d[2]*d[2]||1
   const foot=clamp(-(pos[0]*d[0]+pos[2]*d[2])/flat,0,1)
   if(Math.hypot(pos[0]+d[0]*foot,pos[2]+d[2]*foot)<7.1&&pos[1]+d[1]*foot<7.8)return true
-  return trees.some((t,i)=>{
-    if(Math.abs(t.x-pos[0])>l+2||Math.abs(t.z-pos[2])>l+2||felled.includes(i))return false
+  for(const i of grove(pos,l)){
+    const t=trees[i]
+    if(Math.abs(t.x-pos[0])>l+2||Math.abs(t.z-pos[2])>l+2||felled.includes(i))continue
     const u=clamp(((t.x-pos[0])*d[0]+(t.z-pos[2])*d[2])/flat,0,.93),off=Math.hypot(pos[0]+d[0]*u-t.x,pos[2]+d[2]*u-t.z),y=pos[1]+d[1]*u
-    return y<t.h+.4&&off<(y>t.h*.42?t.h*.5:.3)
-  })
+    if(y<t.h+.4&&off<(y>t.h*.42?t.h*.5:.3))return true
+  }
+  return false
 }
 
 // Tilt about the hip before applying body scale. Keep the back of the head
@@ -103,8 +137,9 @@ export function body(s,n){
     return [p.x+size*(x*v-back*u),(p.y||0)+size*(hip+y*Math.cos(b)-z*Math.sin(b)),p.z+size*(x*u+back*v)]
   }
   const eye=upper(0,.675,-.075),aim=gazeAngles(p,{x:eye[0],y:eye[1],z:eye[2]})
-  return {n,p,size,eye,yaw:aim.headYaw,look:aim.yaw,hand:point(p.hand),left:point(p.left),
-    points:[eye,upper(0,.675,.08),upper(-.196,.462),upper(.196,.462)]}
+  return {n,p,size,eye,yaw:aim.headYaw,pitch:aim.headPitch,look:aim.yaw,hand:point(p.hand),left:point(p.left),
+    points:[eye,upper(0,.675,.08),upper(-.196,.462),upper(.196,.462),
+      upper(.105,.69),upper(-.105,.69),upper(0,.815),upper(0,.55),upper(-.245,.435),upper(.245,.435)]}
 }
 
 // Close to a head a missed centre ray is not enough clearance for the lens.
@@ -123,6 +158,101 @@ function personInWay(people,a,b,except){
   return false
 }
 
+// Use the shooting lens, not a top down radius. A leaf at the lens and a
+// distant head can spoil the same frame for quite different reasons.
+function viewfinder(v){
+  const {pos:a,target:t}=v,x=t[0]-a[0],y=t[1]-a[1],z=t[2]-a[2]
+  const d=Math.hypot(x,y,z),l=Math.hypot(x,z)||1,c=-z/l,u=x/l
+  const h=10.125/v.mm,w=h*(v.aspect||16/9)
+  function project(p){
+    const i=p[0]-a[0],j=p[1]-a[1],k=p[2]-a[2],depth=(x*i+y*j+z*k)/d
+    return [(i*c+k*u)/depth,(j*d-y*depth)/(l*depth),depth]
+  }
+  function ray(i,j,depth){
+    const dx=w*i,dy=h*j
+    return [a[0]+depth*(x/d+c*dx-u*y/d*dy),a[1]+depth*(y+l*dy)/d,a[2]+depth*(z/d+u*dx+c*y/d*dy)]
+  }
+  return {d,w,h,project,ray}
+}
+const features=[[-5.05,1.68,-2.75,.22],[4.95,2.55,-3.05,.42],[5.6,1.44,-.75,.21],
+  ...pots.map(([x,z,h])=>[x,.56+h*.77,z,.46])]
+function separate(s,v,f){
+  const b=v.cast.find(b=>b.n===v.name)||v.cast[0]
+  if(!b||v.overhead)return true
+  const [x,y,z]=f.project(b.eye)
+  const gap=.27*b.size/z
+  for(const n in s.people){
+    const p=s.people[n]
+    if(p.away||p.hidden||n===b.n||p.x===b.p.x&&p.z===b.p.z)continue
+    const [i,j,d]=f.project(body(s,n).eye)
+    if(d>0&&Math.hypot(i-x,j-y)<Math.max(gap,.25/d))return false
+    if(v.cast.length===1&&v.type!=='reverse'&&d>.1&&Math.abs(i)<f.w+.035/d&&
+      j+.13/d>f.h&&j-.64/d<f.h)return false
+    if(v.cast.length===1&&v.type!=='reverse'&&d<z*.85){
+      if(d>.1&&Math.abs(i)<f.w+.14/d&&Math.abs(j)<f.h+.18/d)return false
+      const chest=(p.y||0)+1.16-(p.crouch||0)
+      const [u,t,r]=f.project([p.x,chest,p.z])
+      if(r>.05&&Math.abs(u)<f.w+.23/r&&Math.abs(t)<f.h+.36/r)return false
+    }
+  }
+  if(v.room&&v.cast.length===1&&v.k&&v.k!=='watch')for(const p of features){
+    const [i,j,d]=f.project(p)
+    if(d>z&&Math.hypot(i-x,j-y)<.13*b.size/z+p[3]/d)return false
+  }
+  return true
+}
+
+// Foreground occupies at most two of twenty four cells. The outline checks
+// below are independent of this allowance. Only soft peripheral edges qualify.
+function clearFrame(s,v,f,hit){
+  const a=v.pos,d=f.d,far=d*(v.type==='gallery'?.67:v.detail?.89:.8)
+  let boxes
+  if(v.room){
+    const pad=far*Math.hypot(f.w,f.h)+.06
+    boxes=[]
+    for(const q of scenery){
+      if(v.station&&q.station===v.station||v.type==='paper'&&q.station==='tray')continue
+      if(q[0]>Math.max(a[0],v.target[0])+pad||q[3]<Math.min(a[0],v.target[0])-pad||
+         q[2]>Math.max(a[2],v.target[2])+pad||q[5]<Math.min(a[2],v.target[2])-pad||
+         q[1]>Math.max(a[1],v.target[1])+pad||q[4]<Math.min(a[1],v.target[1])-pad)continue
+      boxes.push(q)
+    }
+    if(!boxes.length&&!s.plot?.done)return true
+  }
+  let count=0
+  for(let j=-3;j<=3;j+=2)for(let i=-5;i<=5;i+=2){
+    const end=f.ray(i/6,j/4,far)
+    let occupied=false
+    if(!v.room||s.plot?.done)occupied=hit(s,a,end,v.station)
+    else for(const q of boxes)if(crosses(a,end,q)){occupied=true;break}
+    if(occupied&&(!v.soft||v.detail||d>4.8||++count>2))return false
+  }
+  return true
+}
+function cropped(s,v,f){
+  if(!v.detail||v.pov||v.type==='shoulder'||v.type==='paper'||v.type==='gallery'||v.type==='valley')return false
+  for(const n in s.people){
+    const p=s.people[n]
+    if(p.away||p.hidden)continue
+    const b=body(s,n),head=f.project(b.eye)
+    if(head[2]>0&&Math.abs(head[0])<f.w&&Math.abs(head[1])+.12/head[2]<f.h)continue
+    if(v.hand&&['guitar','build','workshop','garden','drums','draw'].includes(v.k)&&head[2]>0&&Math.abs(head[0])<f.w+.09/head[2]&&Math.abs(head[1])<f.h+.11/head[2])return true
+    for(const drop of [.3,.54,.76]){
+      const [x,y,d]=f.project([p.x,b.eye[1]-drop*b.size,p.z])
+      if(d>.02&&Math.abs(x)<f.w+.09/d&&Math.abs(y)<f.h+.07/d)return true
+    }
+  }
+  return false
+}
+
+export function background(v){
+  if(!v.room||v.detail||v.cast.length!==1)return 0
+  const a=v.pos,e=v.cast[0].eye
+  const back=mix(a,e,1+10/distance(a,e))
+  return panels.some(q=>crosses(e,back,q))?1:0
+}
+
+
 export function safe(s,v,previous){
   const a=v.pos,hit=v.room?hidden:barred,r=Math.hypot(a[0],a[2])
   if(a[1]<.12||(v.room?r>6.28||a[1]>=4:r<7.83&&a[1]<8))return false
@@ -131,20 +261,37 @@ export function safe(s,v,previous){
     const x=s.people[l],y=s.people[r]
     if(x&&y&&Math.hypot(x.x-y.x,x.z-y.z)>.05&&sign*side(x,y,a)<.02)return false
   }
-  if(previous&&(hit(s,previous,a)||personInWay(s.people,previous,a,v.pov?v.name:null)))return false
+  if(previous&&(hit(s,previous,a)||personInWay(s.people,previous,a,v.pov||v.stride?v.name:null)))return false
   if(hit(s,a,v.target,v.station))return false
-  if((v.detail||!v.cast.length)&&personInWay(s.people,a,v.target,v.pov?v.name:null))return false
+  if((v.detail||!v.cast.length)&&personInWay(s.people,a,v.target,v.pov||v.stride?v.name:null))return false
+  const f=viewfinder(v)
+  if(!separate(s,v,f)||cropped(s,v,f))return false
   for(const b of v.cast){
-    if(b.p.away||within(b.p)!==v.room||distance(a,b.eye)<1.2)return false
+    if(b.p.away||within(b.p)!==v.room||distance(a,b.eye)<(v.type==='medium'&&v.mm<=33?.89:1.2))return false
     if(personInWay(s.people,a,b.eye,b.n))return false
     for(const point of b.points)if(hit(s,a,point))return false
+    for(const p of [b.hand,b.left])if(p){
+      const [x,y,d]=f.project(p)
+      if(d>0&&Math.abs(x)<f.w+.06/d&&Math.abs(y)<f.h+.06/d&&hit(s,a,p,v.k==='music'?'piano':v.k==='print'?'fabricator':v.station))return false
+    }
   }
-  return true
+  if(v.type==='gallery'){
+    const [x,y,z]=v.target,r=Math.hypot(x,z)
+    for(const i of [-.51,.51])for(const j of [-.28,.35]){
+      if(hit(s,a,[x+i*z/r,y+j,z-i*x/r]))return false
+    }
+  }
+  if(v.hand||v.type==='screen'){
+    for(const i of [-.76,.76])for(const j of [-.66,.66]){
+      if(hit(s,a,f.ray(i,j,f.d*.91),v.station))return false
+    }
+  }
+  return clearFrame(s,v,f,hit)
 }
 
 // Fractional screen boxes use the renderer’s actual projection, including
 // manual views, the stage and portrait camera. Ignore points behind the lens.
-export function protectedAreas(s,project){
+export function protectedAreas(s,project,aspect=globalThis.innerWidth/globalThis.innerHeight||16/9){
   const out=[]
   for(const n in s.people){
     const p=s.people[n]
@@ -155,7 +302,7 @@ export function protectedAreas(s,project){
       const pt=project(...at)
       if(!pt)continue
       const r=at===b.eye?.19*b.size:.115,edge=project(at[0],at[1]+r,at[2])
-      const dy=Math.max(.02,Math.abs((edge?.y??pt.y)-pt.y)),dx=dy*(globalThis.innerHeight/globalThis.innerWidth||.5625)
+      const dy=Math.max(.02,Math.abs((edge?.y??pt.y)-pt.y)),dx=dy/aspect
       if(pt.x+dx>0&&pt.x-dx<1&&pt.y+dy>0&&pt.y-dy<1)out.push([pt.x-dx,pt.y-dy,pt.x+dx,pt.y+dy])
     }
   }

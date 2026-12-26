@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {BoxGeometry,DoubleSide,Euler,Mesh,MeshBasicMaterial,PerspectiveCamera,Raycaster,Vector3} from '../web/vendor/three.module.min.js'
 import {barred,createDirector,hidden,lensOf} from '../web/director.js'
-import {body,protectedAreas} from '../web/framing.js'
+import {body,protectedAreas,safe} from '../web/framing.js'
 import {fixture} from './lab/film-state.mjs'
 import {boardSpots,gallerySlots,lots} from '../web/places.js'
 
@@ -181,4 +181,88 @@ test('styles change hold times and only a live stargazer borrows the telescope',
   assert.equal(lensOf(s,'Live','Nia'),'Scope')
   assert.equal(lensOf(s,'Leo','Nia'),'Leo')
   assert.equal(lensOf({},'Scope'),'Orbit')
+})
+
+test('a clear centre ray still rejects an olive canopy across the picture',()=>{
+  const s={people:{}},pos=[3.8,1.55,-3.5],target=[3.8,1.55,-5.92]
+  assert.equal(hidden(s,pos,target),false)
+  assert.equal(safe(s,{pos,target,room:true,mm:34,detail:true,cast:[]}),false)
+  assert.equal(safe(s,{pos:[0,1.55,1],target:[0,1.55,-1.42],room:true,mm:34,detail:true,cast:[]}),true)
+})
+test('a distant head behind a speaking face spoils the single',()=>{
+  const s={people:{Leo:{x:0,z:0,yaw:Math.PI},Nia:{x:.17,z:-1.6,yaw:Math.PI}}}
+  const mark={name:'Leo',pos:[0,1.6,1.65],target:[0,1.54,0],room:true,mm:70,cast:[body(s,'Leo')]}
+  assert.equal(safe(s,mark),false)
+  s.people.Nia.x=.94
+  assert.equal(safe(s,mark),true)
+})
+test('upright pair is staged in depth and both eyes have room inside the frame',()=>{
+  const s=fixture('talk')(0),v=frameAt(createDirector({aspect:9/16}),s)
+  assert.equal(v.type,'two')
+  const cam=new PerspectiveCamera(v.fov,9/16,.04,320)
+  cam.position.copy(v.pos);cam.lookAt(v.target);cam.updateMatrixWorld()
+  const eyes=v.cast.map(n=>new Vector3(...body(s,n).eye))
+  assert.ok(Math.abs(cam.position.distanceTo(eyes[0])-cam.position.distanceTo(eyes[1]))>1)
+  for(const e of eyes){
+    e.project(cam);assert.ok(Math.abs(e.x)<.72&&e.y>.15&&e.y<.62)
+  }
+})
+test('automatic edit offers the next camera to the renderer before its cut',()=>{
+  const d=createDirector(),take=fixture('computer'),prepared=[]
+  let i=0,cut
+  const receive=v=>{
+    if(cut!=null&&cut!==v.cut)assert.ok(prepared.some(([type,t])=>type===v.type&&i-t>=3))
+    cut=v.cut
+  }
+  receive.prepare=v=>prepared.push([v.type,i])
+  for(;i<300;i++)d.update(take(i/60),1/60,receive,Vector3)
+  assert.ok(cut>=2)
+})
+
+test('a moving marker is reframed when the queued detail is actually taken',()=>{
+  const d=createDirector(),take=fixture('draw')
+  let v
+  for(let i=0;i<1100;i++){
+    const s=take(i/60)
+    v=frameAt(d,s)
+    if(v.type==='hands'){
+      const h=s.people.Nia.hand
+      assert.ok(v.target.distanceTo(new Vector3(h.x,h.y,h.z))<.01)
+      assert.ok(v.focus<.95)
+      return
+    }
+  }
+  assert.fail('No hand detail')
+})
+test('a completed board can trigger a look at the work before the next regular cut',()=>{
+  const d=createDirector(),take=fixture('draw')
+  let seen=false
+  for(let i=0;i<480;i++){
+    const s=take(i/60)
+    if(i===360)s.minds.Nia.doing.finished=true
+    const v=frameAt(d,s)
+    if(i>=360&&v.type==='paper')seen=true
+  }
+  assert.ok(seen)
+})
+
+test('the complete raised block stays in a moving detail in both formats',()=>{
+  for(const aspect of [16/9,9/16])for(const k of ['build','workshop']){
+    const d=createDirector({aspect}),take=fixture(k),cam=new PerspectiveCamera(40,aspect,.04,320)
+    let seen=0
+    for(let i=0;i<750;i++){
+      const s=take(i/60),p=Object.values(s.people)[0],h=p.hand
+      p.motor={right:{gripHeight:.155}}
+      const v=frameAt(d,s)
+      if(v.type!=='hands')continue
+      seen++
+      cam.position.copy(v.pos);cam.lookAt(v.target);cam.fov=v.fov
+      cam.updateProjectionMatrix();cam.updateMatrixWorld()
+      for(const x of [-.15,.15])for(const z of [-.15,.15])for(const y of [.005,.305]){
+        const pt=new Vector3(h.x+x,h.y+y,h.z+z).project(cam)
+        assert.ok(Math.max(Math.abs(pt.x),Math.abs(pt.y))<.94&&pt.z<1)
+      }
+    }
+    assert.ok(seen>=145)
+  }
 })
