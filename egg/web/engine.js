@@ -1,3 +1,8 @@
+import {stepFeet} from './stride.js'
+import {solveHands} from './hands.js'
+import {balance,resolvePairs,stepTouch} from './touch.js'
+import {kindOf,h,width,depth,mass} from './item-spec.js'
+export {kindOf}
 import {build} from './creative.js'
 import {wipePath} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade,lifeStep,inPlot} from './activities.js'
@@ -14,16 +19,6 @@ const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)
 const mix=(a,b,f)=>pos(...['x','y','z'].map(k=>a[k]+(b[k]-a[k])*clamp(f,0,1)))
 const angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z), round=v=>Math.round(v*100)/100
 const coords=a=>pos(round(a.x),round(a.y),round(a.z))
-// Every spare pen is a pen. Small things the residents make are items as well, called t1, t2 …
-export const kindOf=id=>/^t\d+$/.test(id)?'thing':String(id).replace(/\d+$/,'')
-const sized=(table,small)=>new Proxy(table,{get:(o,k)=>typeof k!=='string'?undefined:o[k]??o[kindOf(k)]??(kindOf(k)==='thing'?small:undefined),has:(o,k)=>k in o||kindOf(k)==='thing'})
-const h=sized({apple:.11,pen:.035,eraser:.07,spray:.10,cube:.26,ball:.16,orange:.12,block:.15,football:.13},.12)
-// Floor contacts use the rendered heights. Horizontal footprints also account
-// for a pen lying on its side, a narrow spray can, and the rectangular eraser.
-const flatSize={apple:.11,pen:.15,eraser:.115,spray:.073,cube:.26,ball:.16,orange:.12,block:.15,football:.13}
-const width=sized(flatSize,.12)
-const depth=sized({...flatSize,pen:.063,eraser:.065},.12)
-const mass=sized({apple:.18,pen:.045,eraser:.12,spray:.28,cube:2.8,ball:.38,orange:.24,block:.65,football:.43},.3)
 const flat={...surfaces,...tops}
 const board={x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}
 const slots=['held','heldLeft','belt','pocket']
@@ -72,7 +67,7 @@ export function createWorld(options={}){
     s.drafts={Room:'',Leo:''}
   }
   upgrade(s)
-  for(const p of Object.values(s.people)){rest(p);stepFeet(p,1/60)}
+  for(const n in s.people)snapPose(s,n)
   sense(s)
   return s
 }
@@ -89,86 +84,6 @@ function offset(origin,yaw,r,u,f){
   return pos(origin.x+Math.cos(yaw)*r+Math.sin(yaw)*f,origin.y+u,origin.z+Math.sin(yaw)*r-Math.cos(yaw)*f)
 }
 const ease=x=>x*x*(3-2*x)
-function stepFeet(p,dt){
-  const j=p.joints||{},g=p.gait??={x:p.x,z:p.z,yaw:p.yaw,next:'left'}
-  const dx=p.x-g.x,dz=p.z-g.z,speed=Math.hypot(dx,dz)/dt
-  const spin=wrap(p.yaw-g.yaw)/dt
-  g.x=p.x;g.z=p.z;g.yaw=p.yaw
-  const neutral=(side,lead=0)=>{
-    const yaw=p.yaw+clamp(spin*lead,-.46,.46)
-    const sign=side==='left'?-1:1
-    return {...offset(p,yaw,.113*sign,0,.015),yaw}
-  }
-  if(!p.feet||Math.hypot(dx,dz)>.48){
-    p.feet={left:neutral('left'),right:neutral('right')};delete g.swing
-  }
-  if(p.sitProgress&&p.seatAnchor){
-    delete g.swing
-    // Keep soles at the point of approach. Solve the two-link knee triangle
-    // as the pelvis moves back over the seat, including on the way up.
-    p.knees={}
-    for(const side of sides){
-      const sign=side==='left'?-1:1
-      const hip=offset(p,p.yaw,.105*sign,.91-p.crouch,0)
-      const sole=offset(p.seatAnchor,pi,.113*sign,0,.015)
-      p.feet[side]={...sole,yaw:pi}
-      const dx=sole.z-hip.z,dy=hip.y-sole.y-.104,length=Math.max(.001,Math.hypot(dx,dy))
-      const extra=Math.sqrt(Math.max(0,.403**2-length**2/4))
-      p.knees[side]=pos(hip.x,(hip.y+sole.y+.104)/2+extra*dx/length,(hip.z+sole.z)/2+extra*dy/length)
-    }
-    return
-  }
-  const moving=speed>.005||Math.abs(spin)>.02
-  const bent=sides.filter(k=>j[k+'Hip']||j[k+'Knee'])
-  if(bent.length&&!moving&&!p.air&&!p.sitProgress){
-    delete g.swing
-    p.knees={}
-    for(const side of sides){
-      const sign=side==='left'?-1:1,hip=(j[side+'Hip']||0)*rad,knee=(j[side+'Knee']||0)*rad
-      if(!bent.includes(side)){p.feet[side]=neutral(side);continue}
-      const socket=offset(p,p.yaw,.103*sign,.91-p.crouch*.72,0)
-      const mid=offset(socket,p.yaw,0,-.403*Math.cos(hip),.403*Math.sin(hip))
-      const sole=offset(mid,p.yaw,0,-.403*Math.cos(hip-knee)-.104,.403*Math.sin(hip-knee))
-      // Floor and balance take priority over joint targets. A second lifted leg
-      // would imply flight. Use jump for ballistic movement.
-      if(sole.y<p.y||side===bent[1]){p.feet[side]=neutral(side);continue}
-      p.knees[side]=mid
-      p.feet[side]={...sole,yaw:p.yaw}
-    }
-    return
-  }
-  delete p.knees
-  if(p.air||p.ride){
-    delete g.swing
-    for(const side of sides)p.feet[side]=neutral(side)
-    return
-  }
-  // One support sole remains fixed in world space. The other follows a short
-  // arc to a predicted landing. Turning steps and final settling use the same rule.
-  if(!g.swing){
-    const error=side=>{
-      const t=neutral(side),b=p.feet[side]
-      return gap(t,b)+.12*Math.abs(wrap(t.yaw-b.yaw))
-    }
-    const side=moving?g.next:(error('left')>error('right')?'left':'right')
-    if(!moving&&error(side)<.004)return
-    const duration=moving?clamp(.28/Math.max(speed,1),.15,.23):.18
-    const lead=moving?duration*1.28:0,dest=neutral(side,lead)
-    dest.x+=clamp(dx/dt*lead,-.38,.38);dest.z+=clamp(dz/dt*lead,-.38,.38)
-    g.swing={side,start:{...p.feet[side]},dest,elapsed:0,duration,moving}
-    g.next=side==='left'?'right':'left'
-  }
-  const a=g.swing
-  if(!moving&&a.moving){
-    a.moving=false;a.dest=neutral(a.side);a.start={...p.feet[a.side]};a.elapsed=0;a.duration=.14
-  }
-  const t=clamp((a.elapsed+=dt)/a.duration,0,1),u=ease(t)
-  const foot=mix(a.start,a.dest,u)
-  foot.y+=Math.min(.089,.015+gap(a.start,a.dest)*.16)*Math.sin(pi*t)
-  foot.yaw=wrap(a.start.yaw+wrap(a.dest.yaw-a.start.yaw)*u)
-  if(t>=1){foot.y=p.y;delete g.swing}
-  p.feet[a.side]=foot
-}
 function arms(p){
   const j=p.joints||{}
   const yaw=p.yaw+(j.torsoYaw||0)*rad,pitch=(j.torsoPitch||0)*rad
@@ -187,13 +102,25 @@ function arms(p){
   }
 }
 function rest(p){
+  if(p.brace==='left'){
+    delete p.elbows
+    brace(p,carryPoint(p))
+    return
+  }
   if(!p.offer)p.hand=local(p,.31,p.held?1.05:.9,p.held?.36:.12)
   p.left=local(p,-.31,p.heldLeft?1.05:.9,p.heldLeft?.36:.12)
   arms(p)
 }
+// Rebase a spawn or teleport without advancing a clock or taking an action.
+export function snapPose(s,n){
+  const p=s.people[n]
+  delete p.gait;delete p.motor
+  rest(p);stepFeet(s,n,0);solveHands(s,n,0);attach(s,p)
+}
 export function owner(s,id){return Object.keys(s.people).find(n=>slots.some(k=>s.people[n][k]===id))||null}
 function attach(s,p){
-  for(const [k,loc] of [['held',p.hand],['heldLeft',p.left],['belt',local(p,-.23,.93,0)],['pocket',local(p,.20,.78,0)]])
+  const grip=p.brace==='left'?mix(p.hand,p.left,.5):p.hand
+  for(const [k,loc] of [['held',grip],['heldLeft',p.left],['belt',local(p,-.23,.93,0)],['pocket',local(p,.20,.78,0)]])
     if(p[k]) Object.assign(s.items[p[k]],loc,{vx:0,vy:0,vz:0})
 }
 function noise(s,who,where,what,radius=8){
@@ -247,7 +174,7 @@ export function reset(s,kind){
   const fresh=createWorld({practiceRoom:s.practiceRoom})
   // Whoever lives here stays, with the same looks and voice.
   const crew=Object.keys(s.minds).filter(n=>!fresh.minds[n]),home=housing(s)
-  const again=()=>{for(const n of crew){const spot=home.free({x:0,z:12});s.people[n]=body(spot.x,spot.z,spot.yaw);rest(s.people[n]);stepFeet(s.people[n],1/60)}}
+  const again=()=>{for(const n of crew){const spot=home.free({x:0,z:12});s.people[n]=body(spot.x,spot.z,spot.yaw);snapPose(s,n)}}
   if(kind==='Everything'){
     const cast=s.cast;Object.assign(s,fresh);s.cast=cast
     for(const n of crew){s.minds[n]=home.mind();s.skills[n]={};s.drafts[n]='';s.hoops[n]={shots:0,made:0,run:0};s.game.score[n]=0}
@@ -370,7 +297,8 @@ export function enqueue(s,name,actions){
     if(a.op==='pose'&&(!Object.hasOwn(jointLimits,a.joint)||!Number.isFinite(a.amount)))throw Error('Pose requires a valid joint and degree amount')
     // Only the explicit wipe operation can clear the entire board.
     batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
-      ...(handed?{hand}:{}),amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
+      ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
+      amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
   }
@@ -467,7 +395,8 @@ export function move(s,n,dx,dz){
   if(p.seated||p.sitProgress){p.touch='Stand before moving';return false}
   if(!Number.isFinite(steps)||steps>300)return false
   for(let i=1;i<=steps;i++){
-    const obstacle=blocked(s,n,p.x+dx*i/steps,p.z+dz*i/steps,p.y)
+    const x=p.x+dx*i/steps,z=p.z+dz*i/steps
+    const obstacle=blocked(s,n,x,z,p.y)||p.brace&&cubeBlock(s,n,carryPoint({...p,x,z}))
     if(obstacle){p.touch='Blocked by '+obstacle;return false}
   }
   if(p.offer){p.offer=null;p.touch='Offer withdrawn'}
@@ -679,7 +608,7 @@ export function pickupReach(p,b){
 }
 function ungrip(s,p,slot='held'){
   const item=s.items[p[slot]];p[slot]=null
-  if(slot==='held')p.offer=null
+  if(slot==='held'){p.offer=null;delete p.brace}
   return item
 }
 // A release needs actual free space on a reachable portion of the surface.
@@ -708,6 +637,76 @@ function freeSpace(s,item,t){
   return !Object.entries(s.items).some(([id,b])=>id!==item&&
     Math.abs(t.x-b.x)<width[item]+width[id]+.008&&Math.abs(t.z-b.z)<depth[item]+depth[id]+.008&&
     Math.abs(t.y-b.y)<h[item]+h[id])
+}
+// The prop solver keeps boxes axis aligned. At a turn, slide both contact
+// points along the faces without moving the centre or changing ownership.
+function brace(p,b){
+  const r=width.cube/Math.max(Math.abs(Math.cos(p.yaw)),Math.abs(Math.sin(p.yaw)))
+  p.hand=offset(b,p.yaw,r,0,0);p.left=offset(b,p.yaw,-r,0,0)
+}
+function carryPoint(p){
+  const low=clamp(p.crouch/.78,0,1)
+  return local(p,0,1.14-.10*low,.51+.03*low)
+}
+function cubeBlock(s,n,t){
+  const r=width.cube
+  if(t.y<r-.001)return 'floor'
+  for(const [id,b] of [...Object.entries(surfaces),...Object.entries(solids),...Object.entries(tops),['board',board]]){
+    if(t.y-r<b.top-.001&&Math.abs(t.x-b.x)<b.rx+r&&Math.abs(t.z-b.z)<b.rz+r)return id
+  }
+  for(const [other,q] of Object.entries(s.people)){
+    if(other===n||q.away||t.y-r>q.y+1.76-q.crouch||t.y+r<q.y)continue
+    if(Math.hypot(Math.max(0,Math.abs(t.x-q.x)-r),Math.max(0,Math.abs(t.z-q.z)-r))<.216)return other
+  }
+  if(!freeSpace(s,'cube',t))return 'another item'
+  if(!inside(t)){
+    for(const y of [t.y-r+.001,t.y,t.y+r])if(noRoomFor(s,t.x,y,t.z,r))return 'blocks'
+  }else if(Math.hypot(t.x,t.z)>land.inner&&!(Math.abs(t.x)<land.rail-r&&t.z>0))return 'shell'
+  return ''
+}
+function takeCube(s,n,p,a,b,dt,end){
+  const fail=why=>end(false,why)
+  if(!a.both||p.heldLeft||p.held&&!p.brace)return fail('The cube needs both hands free. Take it without choosing a side.')
+  if(a.lift){
+    const t=clamp((a.t-a.lift)/.74,0,1)
+    p.crouch=.78*(1-ease(t));rest(p)
+    if(t===1)end(true,'Both hands hold the cube.')
+    return
+  }
+  if(!b||owner(s,'cube')||p.air||Math.abs(b.y-p.y-h.cube)>.01)return fail('Need a loose cube on level ground.')
+  if(Math.hypot(b.vx||0,b.vy||0,b.vz||0)>.12)return fail('Cube moving too fast to grip.')
+  if(!a.face){
+    if(dist(p,b)>.82)return fail('Approach the cube first.')
+    a.face=[0,pi/2,pi,-pi/2].map(yaw=>({...offset(b,yaw,0,0,-.54),yaw}))
+      .filter(q=>!blocked(s,n,q.x,q.z,p.y)).sort((q,r)=>dist(p,q)-dist(p,r))[0]
+    if(!a.face)return fail('No clear face of the cube.')
+    a.centre={...b}
+  }
+  if(gap(b,a.centre)>.01)return fail('The cube moved away.')
+  if(!a.reachAt){
+    const arrived=steer(s,n,p,a,a.face,.001,dt)
+    if(arrived===false)return fail('No clear approach to a cube face.')
+    if(!arrived)return
+    const turn=wrap(a.face.yaw-p.yaw)
+    p.yaw=wrap(p.yaw+clamp(turn,-dt*4,dt*4));rest(p)
+    if(Math.abs(turn)>.001)return
+    a.reachAt=a.t;a.right={...p.hand};a.left={...p.left}
+  }
+  const t=clamp((a.t-a.reachAt)/.76,0,1),u=ease(t)
+  p.crouch=a.bend+(.78-a.bend)*u;delete p.elbows
+  brace(p,b)
+  // Approach outside the corners, then close the palms on opposite faces.
+  const arc=.085*Math.sin(pi*u)
+  p.hand=offset(mix(a.right,p.hand,u),p.yaw,arc,0,0)
+  p.left=offset(mix(a.left,p.left,u),p.yaw,-arc,0,0)
+  if(t<1)return
+  for(let i=0;i<=12;i++){
+    const obstacle=cubeBlock(s,n,carryPoint({...p,crouch:.78*(1-i/12)}))
+    if(obstacle)return fail('Cannot lift the cube past '+obstacle+'.')
+  }
+  if(gap(mix(p.hand,p.left,.5),b)>.005||!validHand(p,p.hand)||!validHand(p,p.left))return fail('Missed the cube.')
+  p.held='cube';p.brace='left';a.lift=a.t
+  noise(s,n,b,'picked up cube',2)
 }
 function placePoint(s,p,id){
   const box=flat[id],item=p.held
@@ -779,6 +778,8 @@ function act(s,n,p,dt){
   if(q?.away)return fail(id+' is not in the room')
   if((p.seated||p.sitProgress)&&!['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look',...seatedOps].includes(op))
     return fail('Stand before moving or interacting')
+  if(p.brace&&!['walk','sidestep','turn','tilt','gaze','hold','drop','stand'].includes(op)&&!(op==='take'&&a.lift))
+    return fail('Both hands support the cube. Drop it first.')
   if(openOps.includes(op))return open(s,n,p,a,dt,end,kit)
   if(p.ride)return fail('Get off first')
   if(activityOps.includes(op))return activity(s,n,p,a,dt,end,kit)
@@ -843,13 +844,26 @@ function act(s,n,p,dt){
   }
   if(op==='turn'||op==='tilt'){
     const progress=clamp(a.t/Math.max(.25,Math.abs(amount)/150),0,1)
-    if(op==='turn')p.yaw=wrap(a.yaw+amount*rad*progress)
+    if(op==='turn'){
+      const yaw=wrap(a.yaw+amount*rad*progress)
+      if(p.brace&&cubeBlock(s,n,carryPoint({...p,yaw})))return fail('Not enough room to turn with the cube.')
+      p.yaw=yaw
+    }
     else p.pitch=clamp(a.pitch+amount*rad*progress,-1.42,1.34)
     rest(p)
     if(progress===1)end(true,'Turned to '+round((op==='turn'?p.yaw:p.pitch)/rad)+'°')
     return
   }
-  if(op==='jump'){if(!a.started){p.vy=3.95;a.started=true}else if(!p.vy)end(true,'Landed');return}
+  if(op==='jump'){
+    if(!a.started){
+      // Compress and extend while grounded. Leave the ballistic arc unchanged.
+      const t=clamp(a.t/.155,0,1)
+      p.crouch=a.bend+Math.min(.105,.8-a.bend)*Math.sin(pi*t)**2
+      rest(p)
+      if(t===1){p.crouch=a.bend;p.vy=3.95;a.started=true}
+    }else if(!p.vy)end(true,'Landed')
+    return
+  }
   if(op==='crouch'){p.crouch=a.bend+(clamp(amount,0,.8)-a.bend)*f;rest(p);if(f===1)end(true,'Height changed');return}
   if(op==='raise'){
     // Anatomical sides, independent of viewer orientation. A saved queue
@@ -869,6 +883,7 @@ function act(s,n,p,dt){
     const progress=ease(clamp(Math.min(a.t/.48,(1.9-a.t)/.42),0,1))
     if(p.elbows)delete p.elbows[id]
     p[key]=mix(a.startHand,target,progress)
+    if(high)p[key]=offset(p[key],p.yaw,0,0,.72*high*progress*(1-progress))
     r.leftPeak=Math.max(r.leftPeak,height(p.left))
     r.rightPeak=Math.max(r.rightPeak,height(p.hand))
     if(a.t>=.48&&a.t<=1.48)r.reached=height(p[key])
@@ -975,12 +990,13 @@ function act(s,n,p,dt){
       return end(true,'Reached '+id+' at '+metres+'. Within pickup range. '+
         (free?'Free hand(s) · '+free+'.':'Both hands occupied.')+(a.searched?' Located by scanning.':''))
     }
-    if(op==='approach'&&id==='cube')return end(true,'Reached cube. Push only. Take is unavailable.')
+    if(op==='approach'&&id==='cube')return end(true,'Reached cube. Push, or take with both hands free.')
     end(true,(op==='approach'?'Reached ':'Faced ')+id+(a.searched?' after scanning':''))
     return
   }
   if(op==='take'){
-    if(!b||id==='cube')return fail('Not graspable')
+    if(id==='cube')return takeCube(s,n,p,a,b,dt,end)
+    if(!b)return fail('Not graspable')
     if(b.hidden)return fail('The '+id+' has been eaten. A new one grows soon.')
     const {slot,point,label}=grip
     const lift=()=>completeGrip(p,a,end,label+' hand holds '+id,point)
@@ -1061,7 +1077,7 @@ function act(s,n,p,dt){
   }
   if(a.release){
     const r=a.release,now=restingSurface(s,r.item)
-    const released='Released '+r.item+' from '+(a.hand||'right')+' hand.'
+    const released=r.item==='cube'?'Released cube from both hands.':'Released '+r.item+' from '+(a.hand||'right')+' hand.'
     if(now!==r.support){r.support=now;r.since=s.time}
     if(now&&s.time-r.since>=.25){
       const hit=op==='drop'||id===now
@@ -1069,6 +1085,14 @@ function act(s,n,p,dt){
       return end(hit,released+' Settled on '+now+(hit?'.':'. Requested '+id+'.'))
     }
     if(s.time-r.at>=4||owner(s,r.item))return end(op==='drop',released+' Resting surface unconfirmed.')
+    return
+  }
+  if(p.brace&&op==='drop'){
+    if(f===1){
+      const cube=ungrip(s,p)
+      Object.assign(cube,mix(p.hand,p.left,.5),{vx:0,vy:0,vz:0})
+      a.release={item:'cube',at:s.time};p.touch='Released cube from both hands.'
+    }
     return
   }
   if(!p[grip.slot])return fail(grip.label+' hand empty')
@@ -1268,9 +1292,10 @@ function outdoorContact(s,b,id,px,pz){
   }
 }
 const noRoomFor=(s,x,y,z,w)=>solidAt(s,x+w,y,z)||solidAt(s,x-w,y,z)||solidAt(s,x,y,z+w)||solidAt(s,x,y,z-w)
-function bodyContact(s,b,id){
+function bodyContact(s,b,id,events){
   if(Math.hypot(b.vx,b.vz,b.vy)<.1)return
-  for(const p of Object.values(s.people)){
+  for(const name in s.people){
+    const p=s.people[name]
     // A shot leaves through the shooter's own hands.
     if(p.away||p.action?.op==='shoot')continue
     if(b.y-h[id]>p.y+1.76-p.crouch||b.y+h[id]<p.y)continue
@@ -1282,6 +1307,8 @@ function bodyContact(s,b,id){
     if(speed<=0)continue
     const impulse=speed*(1+bounce(id)*.65)
     b.vx+=impulse*nx;b.vz+=impulse*nz
+    const reaction=-impulse*mass[id]
+    events.push({name,part:'body',other:id,impulseNs:pos(reaction*nx,0,reaction*nz)})
     if(speed>.6){p.touch=id+' contact';noise(s,null,b,id+' impact',4)}
   }
 }
@@ -1310,7 +1337,7 @@ function propContact(s,i,a,j,b){
 const outerTray=(b,id)=>{for(const t of boardSpots)if(t.id!=='wall'&&Math.abs(b.x-t.x)<2.4&&Math.abs(b.z-t.z)<2.4){const q=toBoard(t,b.x,b.z);if(Math.abs(q.x)<2&&Math.abs(q.z+3.97)<.24&&b.y-h[id]>=surfaces.tray.top-.02)return surfaces.tray.top}return 0}
 // While something is being built, loose props bounce off the rug instead of vanishing inside it.
 const rug={x:plot.x,z:plot.z,rx:plot.half,rz:plot.half,top:3}
-function physics(s,dt){
+function physics(s,dt,events){
   const loose=Object.entries(s.items).filter(([id,b])=>!owner(s,id)&&!b.hidden&&!(b.fixed>s.time))
   let steps=1
   for(const [,b] of loose){
@@ -1344,7 +1371,7 @@ function physics(s,dt){
         const lean=wild&&s.forms?.length&&slope(s,b.x,b.z,b.y-h[id]);if(lean&&(['ball','football','orange','apple'].includes(id)||Math.hypot(...lean)>.7)){b.vx-=lean[0]*6.6*dt;b.vz-=lean[1]*6.6*dt}
         if(Math.hypot(b.vx,b.vz)<.006)b.vx=b.vz=0
       }
-      bodyContact(s,b,id)
+      bodyContact(s,b,id,events)
     }
     for(let i=0;i<loose.length;i++)for(let j=0;j<i;j++)
       propContact(s,loose[i][0],loose[i][1],loose[j][0],loose[j][1])
@@ -1358,18 +1385,24 @@ export function tick(s,seconds){
   let left=clamp(seconds,0,1)
   while(left>1e-6){
     const dt=Math.min(left,1/60);left-=dt;s.time+=dt
+    const events=[]
     for(const [n,p] of Object.entries(s.people)){
+      const m=p.motor??={}
+      m.landing=0
       const wild=!s.practiceRoom&&(p.z>6.9||p.y>2||!inside(p))
       if(p.ride)p.air=false
       else if(p.y>0||p.vy){
         const bench=!s.practiceRoom&&p.y>=.5&&Math.abs(p.x+3)<1.2&&Math.abs(p.z+1.5)<.63
-        const cubeTop=s.items.cube?s.items.cube.y+h.cube:Infinity
+        const cubeTop=s.items.cube&&!owner(s,'cube')?s.items.cube.y+h.cube:Infinity
         const cube=p.y>=cubeTop&&dist(p,s.items.cube)<.51
         const t=surfaces.table,onTable=!s.practiceRoom&&t&&p.y>=t.top&&Math.abs(p.x-t.x)<t.rx+.26&&Math.abs(p.z-t.z)<t.rz+.26
         const ground=wild?floorAt(s,p.x,p.z,p.y-.3):cube?cubeTop:bench?.5:onTable?t.top:0
         const was=p.vy
         p.vy-=dt*9.81;p.y+=p.vy*dt
-        if(p.y<=ground){p.y=ground;p.vy=0}
+        if(p.y<=ground){
+          if(was<0||p.air)m.landing=Math.max(0,-p.vy)
+          p.y=ground;p.vy=0
+        }
         p.air=p.y>ground+.004
         if(!p.air&&was< -7.5)noise(s,n,p,n+' landed hard',6)
         rest(p)
@@ -1384,11 +1417,19 @@ export function tick(s,seconds){
         if(t===1)delete p.lower
       }
       if(!p.lower)act(s,n,p,dt)
-      stepFeet(p,dt)
-      attach(s,p)
+      stepFeet(s,n,dt,balance(s,n,dt))
+      solveHands(s,n,dt)
+      for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
     }
-    physics(s,dt)
-    if(!s.practiceRoom){lifeStep(s,dt,kit);openTick(s,dt,kit)}
+    resolvePairs(s,dt)
+    for(const p of Object.values(s.people))attach(s,p)
+    physics(s,dt,events)
+    stepTouch(s,dt,events)
+    if(!s.practiceRoom){
+      lifeStep(s,dt,kit);openTick(s,dt,kit)
+      // Vehicles publish the rider's final position in openTick, after the ordinary walking pass.
+      for(const n in s.people)if(s.people[n].ride)stepFeet(s,n,0)
+    }
     if(!s.sensed||s.time-s.sensed>.125){sense(s);s.sensed=s.time}
   }
 }

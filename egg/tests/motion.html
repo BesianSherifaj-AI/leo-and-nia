@@ -1,0 +1,122 @@
+<!doctype html><meta charset="utf-8"><title>Motion checks</title>
+<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style><canvas></canvas>
+<script type="module">
+import * as T from '../web/vendor/three.module.min.js'
+import * as engine from '../web/engine.js'
+import {loadHuman} from '../web/human.js'
+import {createMotion} from '../web/motion.js'
+import {createFace} from '../web/face.js'
+import {createSoft} from '../web/soft.js'
+import {stepFeet} from '../web/stride.js'
+import {solveHands} from '../web/hands.js'
+import {balance,resolvePairs,stepTouch} from '../web/touch.js'
+
+const q=new URLSearchParams(location.search),test=(q.get('case')||'walk').replace('highfive','high five'),cam=q.get('cam')||'three'
+const pair=['handshake','high five','hug','both'].includes(test)
+const names=pair?['Leo','Nia']:[q.get('who')==='nia'?'Nia':'Leo']
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(32,innerWidth/innerHeight,.04,45)
+const gl=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true})
+gl.setSize(innerWidth,innerHeight)
+gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap
+scene.background=new T.Color(0xc7d0d2)
+scene.add(new T.HemisphereLight(0xfff7e8,0xa39e97,1.6))
+const sun=new T.DirectionalLight(0xfff4de,2.1)
+sun.position.set(2,5,-4);sun.castShadow=true
+Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.1,far:19})
+sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.012;scene.add(sun)
+const rim=new T.DirectionalLight(0xc8e1ff,1.4);rim.position.set(-3,2,3);scene.add(rim)
+function box(w,h,d,x,y,z,color){
+  const o=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}))
+  o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;scene.add(o);return o
+}
+box(25,.1,25,0,-.05,0,0xbabab4)
+const s=engine.createWorld(),people=[],chair=['sit','stand','nap'].includes(test)
+if(chair){
+  box(1.9,.09,.75,-3,.455,-1.5,0x9e6946)
+  for(const x of [-3.8,-2.2])box(.1,.41,.62,x,.205,-1.5,0x63432f)
+}
+const cube=test==='carry'?box(.52,.52,.52,0,0,0,0xc18c43):null
+const pen=test==='board'?box(.035,.035,.19,0,0,0,0x214584):null
+if(pen)box(4.12,2.1,.05,0,1.65,-4.22,0x536771)
+if(cube)Object.assign(s.items.cube,{x:0,y:.26,z:-.54})
+for(const [n,p] of Object.entries(s.people)){
+  const i=names.indexOf(n)
+  if(i<0){Object.assign(p,{x:4,z:4+i,away:true});continue}
+  const spacing=test==='hug'?.297:.424
+  if(!pen)Object.assign(p,chair?{x:-3,z:-.835,yaw:Math.PI}:pair&&test!=='both'?{x:i?spacing:-spacing,z:0,yaw:i?-Math.PI/2:Math.PI/2}:{x:pair?i-.5:0,z:cube?0:2,yaw:0})
+  engine.snapPose?.(s,n)
+  const body=await loadHuman(n.toLowerCase(),{},q.has('models')?{from:q.get('models')}:{})
+  scene.add(body.root)
+  people.push({n,body,motion:createMotion(body),face:createFace(body,{name:n}),soft:createSoft(body,{firm:n==='Leo'})})
+}
+engine.tick(s,1/60)
+for(const {n} of people){
+  const p=s.people[n]
+  const queue={
+    walk:[{op:'walk',amount:3}],both:[{op:'walk',amount:3}],turn:[{op:'turn',amount:180}],
+    run:[{op:'go',to:{x:0,z:-2},run:true,near:.1}],jump:[{op:'jump'}],
+    carry:[{op:'take',target:'cube'},{op:'walk',amount:1.5}],
+    board:[{op:'look',target:'tray'},{op:'approach',target:'pen'},{op:'take',target:'pen'},
+      {op:'approach',target:'board'},{op:'draw',target:'board',points:[[.35,.49],[.4,.58],[.32,.41],[.61,.3],[.48,.57]]}],
+    sit:[{op:'sit',target:'bench'}],stand:[{op:'sit',target:'bench'},{op:'hold',amount:.35},{op:'stand'}],
+    nap:[{op:'sit',target:'bench'},{op:'nap',amount:6}],ground:[{op:'sitdown'}],
+    crouch:[{op:'crouch',amount:.45}],raise:[{op:'raise',target:'right',amount:1.93}]
+  }
+  if(test==='gesture')p.gesture={right:{at:[.32,.18,.41],palm:'forward',fingers:[.2,0,.6,.9,.95],spread:.5},ease:.45}
+  const jobs=queue[test]|| (pair?[{op:'greet',to:n==='Nia'?'Leo':'Nia',kind:test}]:[])
+  if(jobs.length)engine.enqueue(s,n,jobs)
+}
+function pose(dt,face=true){
+  for(const o of people){
+    const p=s.people[o.n],info={s,t:s.time,dt,alive:true,name:o.n,mouth:null}
+    o.motion.update(p,info);if(face)o.face.update(p,info);o.soft.update(dt,p,info)
+  }
+}
+function step(seconds=0){
+  const steps=Math.round(seconds*60)
+  if(!steps)pose(0)
+  for(let i=0;i<steps;i++){engine.tick(s,1/60);pose(1/60)}
+  const p=s.people[names[0]],x=pair?0:p.x,z=p.z
+  const high=test==='raise'||pen,side=cam==='side',close=cam==='feet'||cam==='hands',wide=test==='jump'?1.39:pair||high?1.15:1
+  const h=cam==='feet'?.24:cam==='hands'?1.22:test==='jump'?1.22:high?1.045:.92
+  const view=cam==='front'?[0,-1]:cam==='back'?[0,1]:side?[1,0]:pair?[.32,-1]:[.6,-.85]
+  const d=close?1.59:3.47*wide
+  camera.position.set(x+d*view[0],h+(close?.19:.41),z+d*view[1]);camera.lookAt(x,h,z)
+  if(cube)cube.position.copy(s.items.cube)
+  if(pen)pen.position.copy(s.items.pen)
+  gl.render(scene,camera)
+}
+function cost(count=1200){
+  const dt=1/60,work=[],view=[],batch=20,poses=[]
+  // Replay actual moving poses during timing. Exclude snapshot copies and unrelated prop physics.
+  for(let i=0;i<120;i++){
+    engine.tick(s,dt)
+    poses.push(people.map(o=>structuredClone(s.people[o.n])))
+  }
+  for(let i=-200;i<count;i+=batch){
+    let a=performance.now()
+    for(let j=0;j<batch;j++){
+      s.time+=dt
+      for(const {n} of people){
+        const angle=s.time*1.55,p=s.people[n]
+        p.x=Math.cos(angle)+(n==='Leo'?-.5:.5);p.z=-Math.sin(angle);p.yaw=-angle
+        stepFeet(s,n,dt,balance(s,n,dt));solveHands(s,n,dt)
+      }
+      resolvePairs(s,dt);stepTouch(s,dt)
+    }
+    const b=performance.now()
+    for(let j=0;j<batch;j++)for(let k=0;k<people.length;k++){
+      const o=people[k],p=poses[(i+j+240)%poses.length][k],info={s,t:(i+j+200)*dt,dt,alive:true,name:o.n}
+      o.motion.update(p,info);o.soft.update(dt,p,info)
+    }
+    const c=performance.now()
+    if(i>=0){work.push((b-a)/batch);view.push((c-b)/batch)}
+  }
+  const stats=a=>({mean:a.reduce((s,v)=>s+v,0)/a.length,p95:a.sort((a,b)=>a-b)[Math.ceil(.95*a.length)-1]})
+  const total=work.map((v,i)=>v+view[i])
+  return {bodies:people.length,count,worker:stats(work),motionSoft:stats(view),total:stats(total)}
+}
+function info(){return people.map(({n})=>{const p=s.people[n];return {n,op:p.action?.op,y:p.y,seat:p.sitProgress,held:p.held,touch:p.touch,contacts:p.sense?.body?.contacts}})}
+window.lab={s,people,step,info,cost,T,scene,camera}
+step();document.title='ready'
+</script>
