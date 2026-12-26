@@ -81,7 +81,16 @@ const paired=[
   ['mouth corners up','mouth corner up','mouthSmile'],['mouth corners down','mouth corner down','mouthFrown'],
   ['lips pressed','lips pressed','mouthPress'],['nose wrinkled','nose wrinkled','noseSneer'],
   ['mouth stretched','mouth stretched','mouthStretch'],['dimples','dimple','mouthDimple'],
-  ['upper lip up','upper lip up','mouthUpperUp'],['lower lip down','lower lip down','mouthLowerDown']
+  ['upper lip up','upper lip up','mouthUpperUp'],['lower lip down','lower lip down','mouthLowerDown'],
+  ['brows knitted','brow knitted','browKnit'],['lower lids lifted','lower lid lifted','eyeSmile'],
+  ['upper lids raised','upper lid raised','eyeStartle'],['nose creases','nose crease','noseWrinkle'],
+  ['laughing cheeks','laughing cheek','mouthLaugh'],['corners drooped','corner drooped','mouthSorrow']
+]
+// Accept alternate names without reporting one visible movement twice.
+const aliases=[
+  ['inner brow lifts','inner brow lift','browInnerUp'],
+  ['corners tightened','corner tightened','mouthCornerTighten'],
+  ['chin lifts','chin lift','chinRaise']
 ]
 const single={
   'lips pushed out':'mouthPucker','lips rounded':'mouthFunnel',
@@ -91,7 +100,7 @@ const single={
   'lower lip rolled in':'mouthRollLower','upper lip raised':'mouthShrugUpper','lower lip raised':'mouthShrugLower'
 }
 const parts=new Map(Object.entries(single).map(([word,key])=>[word,[key]]))
-for(const [both,one,key] of paired){
+for(const [both,one,key] of [...paired,...aliases]){
   parts.set(both,[key+'Left',key+'Right'])
   parts.set('left '+one,[key+'Left'])
   parts.set('right '+one,[key+'Right'])

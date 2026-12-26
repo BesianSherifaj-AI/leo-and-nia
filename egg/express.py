@@ -6,23 +6,15 @@ What stands in square brackets is what the body does, from the next word on. Not
 words themselves: without brackets the face stays calm. The result is a checked list of cues for express.js."""
 import re
 
-<<<<<<< here
-RULES = """Choose your own expression or none. Only breathing, blinking and lip sync happen by themselves. Optional cues in square brackets precede the word they start on. Brackets alone are silent. Example: "[left brow up] Really? [look at Mia, lips pressed 2s] I wonder."
-Face: brows up, inner brows up, brows down, eyes wide, squint, eyes closed, wink, smile, grin, mouth corners down, lips pressed, pout, jaw open, nose wrinkled, cheeks puffed, tongue out, bite lip, laugh, yawn, or any other muscle in plain words.
-Head, eyes and upper body: nod, shake head, turn left, tilt right, chin up, chin down, look at a name, look up, look down, look away, lean forward, lean back.
-Hands: right hand, left hand or both hands, where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), the palm (up, down, in, out) and the fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
-Voice: quieter, louder, slower, faster, higher, lower, pause. Breath: deep breath, hold breath.
-Add slightly, strongly or a number from 0 to 1 for how much, left or right for one side, 2s for how long, keep to hold it until you change it. relax lets go of everything."""
-=======
-RULES = """You choose what to show, hide or mix. Plain speech never chooses a face. Silence, refusing and doing nothing are fine. Put choices in square brackets before a word, or alone for a silent answer. A comma combines choices. Consecutive brackets play in order. [relax] lets go.
+RULES = """Choose your own expression or none. Breathing, blinking and lip sync happen by themselves. You choose what to show, hide or mix. Plain speech never chooses a face. Silence, refusing and doing nothing are fine. Put choices in square brackets before a word, or alone for a silent answer. A comma combines choices. Consecutive brackets play in order. Direct repeats count once. [relax] lets go of everything. Example: "[left brow up] Really? [look at Mia, lips pressed 2s] I wonder."
 Choose a face by name if you wish. Smile, genuine smile, polite smile, grin, smirk, laugh (with breath and shoulders), sadness, anger, fear, disgust, surprise, pride (chin up), shyness (chin down and tilted), boredom, tiredness, concentration, doubt (one brow raised), relief. Mix with + as in [sadness .4 + genuine smile .6]. Use suppressed before a face to hold it back.
 Or move muscles. Brows up or down, inner brows up, eyes wide or closed, heavy lids, squint, lower lids up, eye corners tightened, cheeks up or puffed, nose wrinkled, dimples, mouth corners up, down or tightened, mouth stretched or closed, mouth left or right, lips pressed, rounded or pushed out, upper lip up, lower lip down, upper or lower lip raised or rolled in, chin tightened, jaw open, left, right or forward, tongue out. Also blink, wink, frown, pout, bite lip, kiss, yawn.
+Paired controls include inner brow lifts, brows knitted, lower lids lifted, heavy lids, upper lids raised, nose creases, laughing cheeks, corners tightened, corners drooped and chin lifts. For one side use the singular, as in [left laughing cheek].
 Add slightly, strongly or 0 to 1 for strength, left or right for a paired muscle, 2s for duration (up to 30s), keep to hold. Slowly eases in. [change to relief over 3s] blends away the previous face.
 Effort and heat can bring blush and sweat, cold can turn skin pale and light affects pupils. Choose blush, pale, sweat, pupils (0 small to 1 large), watery eyes or tears. Add auto to give control back. Look up, down, away, at a name, at a partner's eyes or mouth. Use focus .5m (0.15 to 100m), focus auto, steady gaze, gaze auto, release gaze, blink off, blink on, lids 0 to 1 or release lids.
 Nod, shake head, turn left or right, tilt left or right, chin up or down, lean forward or back. Right hand, left hand or both hands, then where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), palm (up, down, in, out) and fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
 Voice: quieter, louder, slower, faster, higher or lower. You can pause, take a deep breath, hold breath or resume breathing.
 Give your pose a short name with [save face NAME]. For a sequence put [record face NAME] before it and [end face] after. [use face NAME] recalls it. Only [share face NAME] shares it. Use another's shared face with [use face NAME from PERSON]."""
->>>>>>> team 3
 
 # A clipped answer can end in a cue. Its words still belong to the body.
 SPOKEN = re.compile(r"\[([^\[\]]*)(?:\]|(?=\[)|\Z)")
@@ -78,6 +70,15 @@ PAIRED = {"brows up": "brow up", "brows down": "brow down", "eyes wide": "eye wi
           "inner brows up": "inner brow up", "lower lids up": "lower lid up", "eye corners tightened": "eye corner tightened",
           "heavy lids": "heavy lid", "chin tightened": "chin tightened", "mouth corners tightened": "mouth corner tightened",
           "mouth corners down": "mouth corner down", "lips pressed": "lips pressed", "nose wrinkled": "nose wrinkled", "mouth stretched": "mouth stretched", "dimples": "dimple", "upper lip up": "upper lip up", "lower lip down": "lower lip down"}
+for plural, singular in (
+    ("inner brow lifts", "inner brow lift"), ("brows knitted", "brow knitted"),
+    ("lower lids lifted", "lower lid lifted"), ("upper lids raised", "upper lid raised"),
+    ("nose creases", "nose crease"), ("laughing cheeks", "laughing cheek"),
+    ("corners tightened", "corner tightened"), ("corners drooped", "corner drooped"),
+    ("chin lifts", "chin lift"),
+):
+    PAIRED[plural] = singular
+    FACE[plural] = FACE[singular] = {plural: 1}
 # How a body says the same thing in other words.
 SAME = [(r"\beye ?brow", "brow"), (r"\bmouth corners? lifted\b|\blips? curl(?:ed)? up\b|\bcorners? of (?:the |your |my )?mouth up\b", "mouth corners up"), (r"\bcorners? of (?:the |your |my )?mouth down\b", "mouth corners down"),
         (r"\b(?:raise[sd]?|lift(?:s|ed)?) (?:the |my |both )?((?:left |right )?lower (?:eye)?lids?)\b", r"\1 up"), (r"\blower eyelid", "lower lid"),
@@ -86,7 +87,7 @@ SAME = [(r"\beye ?brow", "brow"), (r"\bmouth corners? lifted\b|\blips? curl(?:ed
         (r"\bfurrowed brows?\b|\bbrows? (?:furrowed|knit|together)\b", "brows down"), (r"\bbrows? (?:raised|lifted|arched)\b", "brows up"), (r"\braised brows?\b", "brows up"),
         (r"\b(?:widen(?:s|ed)?) (?:the |my |your )?eyes\b|\bwide eyes\b|\beyes widen(?:ed)?\b", "eyes wide"), (r"\b(?:close[sd]?|shut)s? (?:the |my |your |both )?eyes\b|\beyes shut\b", "eyes closed"),
         (r"\b(?:narrow(?:s|ed)?) (?:the |my |your )?eyes\b|\beyes narrow(?:ed)?\b|\bsquint(?:s|ing|ed)?\b", "squint"), (r"\bsmil(?:es|ing|ed)\b", "smile"), (r"\bgrin(?:s|ning|ned)\b", "grin"), (r"\bsmirk(?:s|ing|ed)\b", "smirk"),
-        (r"\blaugh(?:s|ing|ed)\b|\bchuckles?\b|\bgiggles?\b", "laugh"), (r"\bfrown(?:s|ing|ed)\b", "frown"), (r"\bwink(?:s|ing|ed)\b", "wink"), (r"\bpout(?:s|ing|ed)\b", "pout"), (r"\byawn(?:s|ing|ed)\b", "yawn"),
+        (r"\blaugh(?:s|ing(?! cheeks?\b)|ed)\b|\bchuckles?\b|\bgiggles?\b", "laugh"), (r"\bfrown(?:s|ing|ed)\b", "frown"), (r"\bwink(?:s|ing|ed)\b", "wink"), (r"\bpout(?:s|ing|ed)\b", "pout"), (r"\byawn(?:s|ing|ed)\b", "yawn"),
         (r"\b(?:press|presses|purse|purses|pursed) (?:the |my |your )?lips\b|\blips tight\b", "lips pressed"), (r"\bwrinkles? (?:the |my |your )?nose\b", "nose wrinkled"), (r"\bpuffs? (?:out )?(?:the |my |your )?cheeks\b", "cheeks puffed"),
         (r"\b(?:sticks? (?:the |my |your )?)tongue out\b|\btongue\b(?! out)", "tongue out"), (r"\bbit(?:es|ing) (?:the |my |your )?(?:lower )?lip\b|\bbite (?:the |my |your )?(?:lower )?lip\b", "bite lip"), (r"\bjaw (?:drops?|dropped)\b|\bdrops? (?:the |my |your )?jaw\b|\bopen mouth\b", "jaw open"),
         (r"\bnod(?:s|ding|ded)\b", "nod"), (r"\bshak(?:es|ing) (?:the |my |your )?head\b|\bshake (?:the |my |your )head\b|\bhead ?shake\b", "shake head"), (r"\bshrug(?:s|ging|ged)\b", "shrug"),
@@ -172,14 +173,9 @@ def read(text):
         # Brackets in a row happen one after the other, like they are read.
         wait = 0 if before != count else wait
         end = .4 if count and count >= total else 0
-<<<<<<< here
         inner = m.group(1)[:200]
         _cue(inner, "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
-        own = re.search(r"(\d+(?:\.\d+)?) ?s(?:ec|econds?)?\b", inner)
-=======
-        _cue(m.group(1), "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
-        own = TIME.search(m.group(1))
->>>>>>> team 3
+        own = TIME.search(inner)
         wait, before = wait + (min(6, float(own.group(1))) if own else 1.1), count
     line = Line(re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+", " ", spoken + text[last:])).strip())
     if len(cues) > 32:

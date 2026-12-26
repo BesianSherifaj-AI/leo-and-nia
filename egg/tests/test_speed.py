@@ -45,6 +45,25 @@ class QuickTest(unittest.TestCase):
         self.assertTrue(resident._fits(raw, self.schema))
         return result
 
+    def test_face_library_has_its_own_private_prompt_line(self):
+        self.turn(dict(answer=""), shows="chin up", faceMemory="Own faces: private wink")
+        context = self.messages[-1]["content"]
+        self.assertIn("What others can see on you: chin up", context)
+        self.assertIn("Your private face library. Own faces: private wink", context)
+        self.assertNotIn("private wink", next(line for line in context.splitlines() if "What others can see" in line))
+
+    def test_missing_completion_flag_retries_before_any_step_is_dispatched(self):
+        for must, kind in ((True, "order"), (False, "yes")):
+            plan = dict(kind=kind, steps=[dict(do="jump", times=1), dict(do="turn", degrees=90),
+                                          dict(do="jump", times=1)])
+            with patch.object(inference, "room", return_value=48000), patch.object(
+                    inference, "decide", side_effect=[plan, dict(plan, finished=True)]) as ask:
+                result = life.think("hear", dict(BASE, must=must, free=not must))
+            self.assertEqual(ask.call_count, 2)
+            self.assertEqual(result["steps"], plan["steps"])
+            self.assertIs(result["finished"], True)
+            self.assertIn("Include finished", str(ask.call_args.args[0]))
+
     def test_only_one_explicit_step_and_the_same_checks_as_a_long_plan(self):
         for short, step in (({"jump": 3}, dict(do="jump", times=3)),
                             ({"look": "Nia"}, dict(do="look", at="Nia")),
@@ -125,7 +144,9 @@ class SlotsTest(unittest.TestCase):
             gate.enter(6, 4, 0)
         gate.enter(-3, 4, 0)
         gate.leave(6)
-        gate.enter(5, 4, 0)
+        with self.assertRaises(RuntimeError):
+            gate.enter(5, 4, 0)  # A daydream waits while the host is being heard.
+        gate.enter(2, 4, 0)  # Work that already runs goes on.
         self.assertEqual((gate.busy, gate.urgent, gate.line), (4, 1, []))
         with self.assertRaises(RuntimeError):
             gate.enter(-3, 4, 0)

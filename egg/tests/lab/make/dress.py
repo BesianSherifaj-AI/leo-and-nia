@@ -661,10 +661,11 @@ def outfits(who, parts, joints):
                 offset = mix(offset,radius-np.hypot(dx,dz),.82*hem)
                 dp[:,1] -= .011*blend*hem
             dp += out*(offset*blend)[:,None]
-    for o,base,sport,formal in zip((shirt,arms,pants),*cuts.values()):
+        # Each cut follows its own cuff supports in the exported channel order.
+        for o,base,variant in zip((shirt,arms,pants),cuts['casual'],cuts[cut]):
+            o['d']['outfit_'+cut] = variant-base
+    for o,base in zip((shirt,arms,pants),cuts['casual']):
         o['p'] += base
-        o['d']['outfit_sporty'] = sport-base
-        o['d']['outfit_evening'] = formal-base
 
 
 def shoes(who, parts, joints, far=False):

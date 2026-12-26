@@ -33,16 +33,19 @@ def fake_child(mode):
         calls.append("post")
         if mode in ("baseline", "variant"):
             schema = payload["response_format"]["json_schema"]["schema"]
-            work, other = schema["anyOf"]
+            branches = schema["anyOf"]
+            work, = [b for b in branches if "steps" in b["required"]]
+            other, = [b for b in branches if b["required"] == ["kind"]]
+            assert any(b["required"] == ["quick"] for b in branches)
+            assert any(b["required"] == ["answer"] for b in branches)
             order = calls.count("post") == 1
             assert work["properties"]["kind"]["enum"] == (["order"] if order else ["yes"])
-            assert work["required"] == ["kind", "steps"] + (["finished"] if mode == "variant" else [])
+            assert work["required"] == ["kind", "steps", "finished"]
             assert other["required"] == ["kind"] and "finished" not in other["properties"]
             assert "talk" in other["properties"]["kind"]["enum"]
             assert ("cannot" if order else "no") in other["properties"]["kind"]["enum"]
             answer = {"kind": "order" if order else "yes", "steps": [{"do": "sit"}]}
-            if mode == "variant":
-                answer["finished"] = order
+            answer["finished"] = order
             return {"choices": [{"message": {"content": json.dumps(answer)}}]}
         if mode == "fail":
             raise RuntimeError("LM Studio HTTP 400. SECRET_SERVER_DATA")
@@ -109,7 +112,7 @@ def test_bridge():
         for row, order in zip(rows, (True, False)):
             assert row["ok"] and row["reply"]["kind"] == ("order" if order else "yes"), row
             assert row["reply"]["steps"] == [{"do": "sit"}]
-            assert row["reply"].get("finished") is (order if mode == "variant" else None)
+            assert row["reply"]["finished"] is order
     print("Offline bridge: 9 subprocess scenarios passed")
 
 

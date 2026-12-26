@@ -1,12 +1,14 @@
 """One resident decision. Optional private controls are checked before any action is interpreted."""
 import json
 import math
+import re
 from copy import deepcopy
 from pathlib import Path
 
 import act
 import express
 import hands
+import mind
 from hands import obj, one, words
 from resident_help import help_for
 from safety import speech, tidy
@@ -112,7 +114,7 @@ def _evidence(c):
         lines.extend(f"Interruption {t['id']} at {t['at']}: " + tidy(t["text"], 220) for t in (a.get("interrupts") or [])[:2])
         lines.extend(f"Private slot {i}: {t}" for i, t in enumerate((a.get("working") or [])[:4], 1) if t)
     if c.get("history"):
-        lines.append("Earlier messages:\n" + act._rows(c, "history", 2 if small else 6, 240))
+        lines.append("Earlier messages:\n" + act._rows(c, "history", 2 if small else 6, 160 if small else 240))
     for key, label, limit in (("doing", "In progress", 180), ("subject", "Subject", 300), ("with", "Working with", 200),
                               ("from", "From", 20), ("viewer", "Viewer", 26),
                               ("plan", "Your private plan", 240), ("feedback", "Latest result", 900),
@@ -177,6 +179,15 @@ def _control(raw):
     return mode, arg if mode in ("think", "help") else "", seconds, edits
 
 
+_OWN = [" ".join(s.split()).lower() for s in re.split(r"(?<=[.?!])\s+", mind.TRUTH + " " + mind.INDEX + " " + mind.CONTROLS) if len(s) > 45]
+
+
+def _recited(text):
+    """Small models sometimes read their instructions out loud."""
+    text = " ".join(text.split()).lower() if isinstance(text, str) else ""
+    return any(s[:60] in text for s in _OWN)
+
+
 def _spoken(text, said):
     text = express.distinct_cues(text)
     cues = list(express.SPOKEN.finditer(text))
@@ -201,6 +212,15 @@ def attach(row):
         row.update({k: list(v) for k, v in (("express", line.express), ("tone", line.tone), ("unknown", line.unknown)) if v})
 
 
+def _once(row):
+    """The same sentence as reply and as a step of the plan is spoken once, in the step."""
+    bare = lambda v: re.sub(r"\W+", " ", str(v or "")).strip().lower()
+    reply = bare(row.get("reply"))
+    if reply and any(s.get("do") == "say" and bare(s.get("text")) == reply for s in row.get("steps") or []):
+        row["reply"] = ""
+    return row
+
+
 def _normal(kind, c, raw, said):
     missing = [key for key in _REQUIRED.get(kind, ()) if key not in raw]
     if kind == "sky" and raw.get("then") == "look":
@@ -210,7 +230,7 @@ def _normal(kind, c, raw, said):
     if missing:
         raise ValueError("Missing choice: " + ", ".join(missing))
     if kind in act.KINDS:
-        return act.checked(kind, c, raw, said)
+        return _once(act.checked(kind, c, raw, said))
     if kind in hands.KINDS:
         return hands.checked(kind, raw)
     if kind == "note":
@@ -278,9 +298,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         if v2:
             action["steps"] = {**fields["steps"], "minItems": 1}
             rules += "\n" + act.SHORT
-            task += "\nIf these steps succeed, finished true completes the request. Use false to decide again with the results."
         schema.update(required=["kind"], anyOf=[
-            {**obj(**action), "required": ["kind", "steps", "finished"] if v2 else ["kind", "steps"]},
+            {**obj(**action), "required": ["kind", "steps", "finished"]},
             {**obj(**{**rest, "kind": one([k for k in fields["kind"]["enum"] if k not in work])}), "required": ["kind"]}])
         if v2:
             step_rule, aliases = act.quick_step(fields["steps"])
@@ -403,6 +422,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         raw.update(kind=accept, steps=[act.expand_step(raw.pop("quick"), aliases)], finished=True)
     if c.get("agency") == 2 and not _fits(raw, dict(type="object", properties=schema["properties"], required=[])):
         raise ValueError("Invalid choice or unavailable target.")
+    if any(_recited(raw.get(k)) for k in (spoken, "thought", "think", "goal", "idea", "mind")):
+        raise ValueError("Those are your private instructions. Use your own words, or leave them out.")
     supplied = spoken in raw
     line = _spoken(raw.pop(spoken, ""), said)
     mode, text, seconds, edits = _control(raw)

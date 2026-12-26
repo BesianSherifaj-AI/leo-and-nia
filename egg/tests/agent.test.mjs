@@ -45,6 +45,15 @@ test('an order is carried out, measured and closed',async()=>{
   assert.match(s.minds.Leo.practice.find(r=>r.op==='circle').result,/around table 2/)
   assert.match(s.minds.Leo.practice.find(r=>r.op==='point').result,/piano/)
 })
+test('words at the start of a plan are spoken once, also when a drawing follows',async()=>{
+  const draw={see:'empty',strokes:[{part:'line',name:'red',color:'#d84b3c',brush:4,tool:'marker',hand:'line',points:[[10,10],[60,80]]}],then:'finished',title:'Cat'}
+  for(const step of [.05,.5]){
+    const {s,life}=rig({stroke:()=>draw,hear:order([{do:'say',text:'Fine. Drawing.'},{do:'start',activity:'draw',idea:'a cat',together:'alone'}],'draw a cat',{reply:''})})
+    life.hear('Nia','Room','draw a cat','Nia')
+    for(let t=0;t<40;t+=step){for(let k=0;k<step/.05;k++)tick(s,.05);life.step();await null}
+    assert.deepEqual(s.chat.filter(c=>c.from==='Nia'&&c.text==='Fine. Drawing.').length,1,'step '+step)
+  }
+})
 test('everyday sentences are understood without a model',()=>{
   const {s}=rig(),ask=t=>quick(s,'Leo',t)?.steps
   assert.deepEqual(ask('Leo, walk around the table three times'),[{do:'circle',around:'table',times:3,run:false}])

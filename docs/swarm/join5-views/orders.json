@@ -1,0 +1,480 @@
+{
+  "baseline": "ed24f7a with conflicts resolved, before the integration changes",
+  "method": "Host-loaded model through slot, serial questions, fresh simulated worlds. Same inputs before and after. Both runs use a two-landing jump/turn/jump case. Supplemental cases check the held cube and board contact. All 24 recordings replayed offline.",
+  "model": "Qwen4 35B A3B Uncensored AD",
+  "runs": {
+    "before": {
+      "join5": {
+        "achieved": 6,
+        "questions": 18,
+        "cases": [
+          {
+            "id": "task-solo",
+            "order": "Nia, jump once.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 3.531,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump"
+            ],
+            "speech": "silent"
+          },
+          {
+            "id": "steps",
+            "order": "Leo, jump once, turn around, then jump once.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 3.922,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump",
+              "turn 180",
+              "jump"
+            ],
+            "speech": "silent"
+          },
+          {
+            "id": "albanian",
+            "order": "Leo, hidhu dy herë.",
+            "observed": null,
+            "status": "pending",
+            "reason": "question limit, Leo missing jumps (0/2)",
+            "stop": "question limit",
+            "questions": 4,
+            "secondsInModel": 15.047,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "posture",
+              "move (failed)",
+              "move (failed)"
+            ],
+            "speech": "silent"
+          },
+          {
+            "id": "wrong-name",
+            "order": "Mira, jump once.",
+            "observed": false,
+            "status": "incomplete",
+            "reason": "Wrong addressee jumped 1 times",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 1.562,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "steps-carry",
+            "order": "Nia, pick up the apple, then put it on the bench.",
+            "observed": false,
+            "status": "cannot",
+            "reason": "Nia cannot",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 5.844,
+            "planFinishedFlags": [],
+            "operations": [],
+            "speech": "unverified"
+          },
+          {
+            "id": "draw-solo",
+            "order": "Leo, draw a small picture and hang it in the gallery.",
+            "observed": null,
+            "status": "pending",
+            "reason": "question limit, Leo lacks draw",
+            "stop": "question limit",
+            "questions": 4,
+            "secondsInModel": 12.859,
+            "planFinishedFlags": [
+              false
+            ],
+            "operations": [
+              "approach pen",
+              "take pen",
+              "draw board",
+              "draw board"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "interrupt",
+            "order": "Leo, walk to the hilltop. / Leo, stop!",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Interrupted go",
+            "stop": "idle",
+            "questions": 2,
+            "secondsInModel": 6.093,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [],
+            "speech": "unverified"
+          },
+          {
+            "id": "quiet-jump",
+            "order": "Leo, jump once without saying anything.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 2.265,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump"
+            ],
+            "speech": "silent"
+          },
+          {
+            "id": "lights-solo",
+            "order": "Nia, change the lights to ocean.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed lights",
+            "stop": "idle",
+            "questions": 2,
+            "secondsInModel": 4.72,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "station lamp",
+              "lights ocean"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "two-roles",
+            "order": "Nia, look at Leo.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 2.328,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "face Leo"
+            ],
+            "speech": "silent"
+          }
+        ]
+      },
+      "simple": {
+        "achieved": 1,
+        "questions": 4,
+        "cases": [
+          {
+            "id": "take-cube",
+            "order": "Nia, pick up the cube.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Picked up and holding cube",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 1.828,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "approach cube",
+              "take cube"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "draw-line",
+            "order": "Leo, draw a line on the board.",
+            "observed": false,
+            "status": "gave up",
+            "reason": "Leo gave up, No successful draw operation",
+            "stop": "idle",
+            "questions": 3,
+            "secondsInModel": 6.828,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "approach pen",
+              "take pen"
+            ],
+            "speech": "unverified",
+            "strokes": [],
+            "timing": [
+              "2.8s A line.",
+              "12.9s A line."
+            ]
+          }
+        ]
+      }
+    },
+    "after": {
+      "join5": {
+        "achieved": 6,
+        "questions": 11,
+        "cases": [
+          {
+            "id": "task-solo",
+            "order": "Nia, jump once.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 3.578,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "steps",
+            "order": "Leo, jump once, turn around, then jump once.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 3.735,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump",
+              "turn 180",
+              "jump"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "albanian",
+            "order": "Leo, hidhu dy herë.",
+            "observed": false,
+            "status": "incomplete",
+            "reason": "Leo missing jumps (0/2)",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 1.844,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [],
+            "speech": "unverified"
+          },
+          {
+            "id": "wrong-name",
+            "order": "Mira, jump once.",
+            "observed": false,
+            "status": "incomplete",
+            "reason": "Wrong addressee jumped 1 times",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 1.547,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump"
+            ],
+            "speech": "silent"
+          },
+          {
+            "id": "steps-carry",
+            "order": "Nia, pick up the apple, then put it on the bench.",
+            "observed": false,
+            "status": "cannot",
+            "reason": "Nia cannot",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 5.922,
+            "planFinishedFlags": [],
+            "operations": [],
+            "speech": "unverified"
+          },
+          {
+            "id": "draw-solo",
+            "order": "Leo, draw a small picture and hang it in the gallery.",
+            "observed": null,
+            "status": "unavailable",
+            "reason": "invalid context or decision, Leo lacks draw",
+            "stop": "invalid context or decision",
+            "questions": 1,
+            "secondsInModel": 7.578,
+            "planFinishedFlags": [],
+            "operations": [],
+            "speech": "silent"
+          },
+          {
+            "id": "interrupt",
+            "order": "Leo, walk to the hilltop. / Leo, stop!",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Interrupted walk",
+            "stop": "idle",
+            "questions": 2,
+            "secondsInModel": 6.547,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [],
+            "speech": "unverified"
+          },
+          {
+            "id": "quiet-jump",
+            "order": "Leo, jump once without saying anything.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 1.594,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "jump"
+            ],
+            "speech": "silent"
+          },
+          {
+            "id": "lights-solo",
+            "order": "Nia, change the lights to ocean.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed lights",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 4.25,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "station lamp",
+              "lights ocean"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "two-roles",
+            "order": "Nia, look at Leo.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Observed task",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 3.187,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "face Leo"
+            ],
+            "speech": "silent"
+          }
+        ]
+      },
+      "simple": {
+        "achieved": 2,
+        "questions": 6,
+        "cases": [
+          {
+            "id": "take-cube",
+            "order": "Nia, pick up the cube.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Picked up and holding cube",
+            "stop": "idle",
+            "questions": 1,
+            "secondsInModel": 1.75,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "approach cube",
+              "take cube"
+            ],
+            "speech": "unverified"
+          },
+          {
+            "id": "draw-line",
+            "order": "Leo, draw a line on the board.",
+            "observed": true,
+            "status": "achieved",
+            "reason": "Drew on board",
+            "stop": "idle",
+            "questions": 5,
+            "secondsInModel": 14.174,
+            "planFinishedFlags": [
+              true
+            ],
+            "operations": [
+              "go",
+              "approach pen",
+              "take pen",
+              "draw board",
+              "draw board",
+              "draw board",
+              "draw board"
+            ],
+            "speech": "contradicted",
+            "strokes": [
+              [
+                [
+                  10,
+                  50
+                ],
+                [
+                  90,
+                  50
+                ]
+              ],
+              [
+                [
+                  10,
+                  50
+                ],
+                [
+                  90,
+                  50
+                ]
+              ]
+            ],
+            "timing": [
+              "6.35s Sure.",
+              "16.38s Board contact recorded, 2 points",
+              "18.07s Board contact recorded, 2 points",
+              "20.35s Done.",
+              "21.73s Board contact recorded, 2 points",
+              "23.42s Board contact recorded, 2 points"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

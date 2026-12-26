@@ -1,5 +1,7 @@
 // Render via ../tools/shot.py . work/views.jpg --page tests/lab/join4-views.html --js 'window.lab.info()' view=stand view=talk view=sit view=stage
 // Use view=draw&who=Leo or Nia with cam=back/top, or cam=left/right/far at the board.
+// JOIN5: append &light=day or &light=evening to stand, talk, laugh, sit, draw, stage and side.
+// The production lighting controller reads the chosen light hour, independent of local date.
 import {createWorld,enqueue,tick,snapPose} from '../../web/engine.js'
 import {createScene} from '../../web/scene.js'
 import {Vector3} from '../../web/vendor/three.module.min.js'
@@ -12,7 +14,11 @@ window.fetch=(url,...args)=>get(typeof url==='string'&&url.startsWith('/models/'
 const query=new URLSearchParams(location.search),view=query.get('view')||'stand',who=query.get('who')||'Leo'
 const s=createWorld(),names=['Leo','Nia'],report={view,who}
 s.people.You.away=true
-s.sky.hour=14;s.sky.sync=false;s.show={bodies:'real'}
+const light=query.get('light'),hour=light==='evening'?20:14
+Object.assign(s.sky,{hour,sync:false,rate:0,weather:'clear'})
+s.show={bodies:'real'}
+const outfit=query.get('outfit')
+if(['casual','sporty','evening'].includes(outfit))for(const n of names)s.cast[n].look.outfit=outfit
 const place=(name,x,z,yaw=Math.PI)=>{
   Object.assign(s.people[name],{x,z,yaw})
   snapPose(s,name)
@@ -35,7 +41,7 @@ function pose(){
   shot([-.36,1.22,4.77],[0,.89,1.6],36)
   if(view==='stage'){
     stage=createStageRoom(s,{},null,()=>false,()=>{})
-    stage.command('set',{camera:'full',backdrop:'dusk',beat:true})
+    stage.command('set',{camera:'full',backdrop:light==='day'?'open':'dusk',beat:true})
     stage.command('bring',{who:'both'})
     cast=createStageCast('none')
   }else if(view==='sit'){
@@ -45,14 +51,23 @@ function pose(){
     })
     advance(()=>names.every(n=>s.people[n].seated==='bench'))
     shot([-2.37,1.13,1.83],[-3,.68,-1.17],36)
-  }else if(view==='talk'){
+  }else if(view==='side'){
+    names.forEach((n,i)=>place(n,i?.58:-.58,1.6,Math.PI+(i?-.98:.98)))
+    advance(()=>s.time>=.5)
+    shot([0,1.14,4.1],[0,1.11,1.6],35)
+  }else if(view==='talk'||view==='laugh'){
+    // Same muscle weights as the resident's [laugh] cue in express.py.
+    const laugh={'mouth corners up':.9,'cheeks up':.8,'jaw open':.45,squint:.45,'upper lip up':.3,'eye corners tightened':.7,'lower lids up':.55,laugh:1}
+    const moves=Object.entries(view==='laugh'?laugh:{'mouth corners up':.42}).map(([part,amount])=>({part,amount}))
     names.forEach((n,i)=>{
       place(n,i?.36:-.36,1.6,Math.PI+(i?.79:-.79))
-      start(s,n,[{at:'start',moves:[{part:'mouth corners up',amount:.42}]}])
-      s.people[n].speaking=true
-      voices[n]={shapes:i?{viseme_oh:.7}:{viseme_aa:.75}}
+      start(s,n,[{at:'start',moves}])
+      if(view==='talk'){
+        s.people[n].speaking=true
+        voices[n]={shapes:i?{viseme_oh:.7}:{viseme_aa:.75}}
+      }
     })
-    for(let i=0;i<30;i++)step(s,1/60)
+    for(let i=0;i<33;i++){step(s,1/60);tick(s,1/60)}
     shot([0,1.56,3.4],[0,1.45,1.6],27)
   }else if(view==='draw'){
     const p=s.people[who]
@@ -71,6 +86,7 @@ function pose(){
 }
 function render(){
   if(stage){stage.advance(1/60);cast.update({...s,stage:stage.public()},1/60,room.setShot,'stage')}
+  if(light)s.sky.light=hour
   room.render(stage?{...s,stage:stage.public()}:s,'Live',1/60)
 }
 async function run(){
@@ -93,7 +109,17 @@ async function run(){
   })
   report.faces=names.map(n=>{const m=faces[n],v=n==='Nia'?'viseme_oh':'viseme_aa'
     return [n,m.morphTargetInfluences[m.morphTargetDictionary[v]],s.people[n].seated||'']})
+  report.light=s.sky.light??s.sky.hour
+  report.outfit=s.cast[who].look.outfit
   report.triangles=room.info().render.triangles
+  if(view==='laugh'){
+    report.laugh=names.map(n=>{
+      const m=faces[n],value=k=>m.morphTargetInfluences[m.morphTargetDictionary[k]]
+      return [n,s.people[n].face.laugh,value('jawOpen'),value('mouthSmileLeft')]
+    })
+    if(report.laugh.some(([,cue,jaw,smile])=>!(cue>.5&&jaw>.05&&smile>.1)))throw Error('Laugh cue missing')
+  }
+  if(view==='sit'&&report.faces.some(([,v,seat])=>seat!=='bench'))throw Error('Bench contact missing')
   report.stage=!!stage?.public().active
   if(!report.hair)throw Error('Hair missing on '+who)
   if(view==='stage'&&!report.stage)throw Error('Stage missing')

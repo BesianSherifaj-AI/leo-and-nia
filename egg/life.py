@@ -16,6 +16,9 @@ def _said(c, text, limit=240):
     # Some write down that they are quiet instead of being quiet.
     if c.get("agency") != 2 and (re.fullmatch(r"\W*(?:quiet(?:ly)?|empty|none|nothing|silen(?:ce|t)|no words|n/?a)?\W*", words, re.I) or re.match(re.escape(c["name"]) + r"\s+\w+s\b", words)):
         words = ""
+    # A bare label for silence is silence. "Nothing." as a real answer keeps its capital or full stop.
+    if re.fullmatch(r"quiet|empty|none|nothing|silence|silent|no words|n/?a|null", words):
+        words = ""
     out = express.Line(speech(words, limit))
     out.express, out.tone, out.unknown = line.express, line.tone, line.unknown
     return out
@@ -43,4 +46,4 @@ def think(kind, c):
     if kind in act.INTERNAL:
         return act.memory(kind, c, mind.identity(c, interactive=False), _ask)
     limit = 420 if kind == "reply" else 320
-    return resident.turn(kind, c, mind.identity(c, personal=False), _ask, lambda t: _said(c, t, limit), mind.who(c))
+    return resident.turn(kind, c, mind.identity(c, personal=False, detailed_actions=kind in ("hear", "act")), _ask, lambda t: _said(c, t, limit), mind.who(c))

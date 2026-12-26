@@ -8,7 +8,7 @@ import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,bus
 import {catalog} from './agenda.js'
 import {kinds,palette,B} from './grid.js'
 import {gadgets,machines} from './kits.js'
-import {styles,MOST} from './cast.js'
+import {styles,outfits,MOST} from './cast.js'
 import {weathers,moods,landmarks,lots} from './places.js'
 import {shapes,materials,colours,about as shapeAbout} from './forms.js'
 import {HELP} from './chips.js'
@@ -120,6 +120,7 @@ export function createPanels(app){
         c.toggle('Free time',()=>m().initiative,v=>edit({initiative:v}),'Chooses what to do, or to do nothing'),c.toggle('Can see',()=>m().vision,v=>edit({vision:v}),'Looks at pictures of the world and of own drawings'),c.toggle('Can hear',()=>m().hearing,v=>edit({hearing:v}),'Notices what happens nearby')),
       group(['Notebook',used],book,pen,button('Clear the notebook',()=>send('book',n,'clear'),'quiet')),
       group('Look',h('div.chips',null,paint('skin','Skin'),paint('hair','Hair'),paint('shirt','Top'),paint('pants','Trousers'),paint('tag','Name')),
+        c.pick('Outfit',outfits.map(v=>[v,cap(v)]),()=>cast().look.outfit||'casual',v=>edit({look:{outfit:v}})),
         c.pick('Body',[['',n==='Leo'||n==='Nia'?'Original':'By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick('Hair style',styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider('Size',{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
       group('Voice',c.pick('Windows voice',voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider('Speed',{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider('Pitch',{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak),
       group('Hands',hands,row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),

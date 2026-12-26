@@ -39,7 +39,7 @@ export function resolve(s,n,cues){
   for(const cue of cues){
     const q={...cue,moves:[...(cue.moves||[])],look:[...(cue.look||[])],right:[...(cue.right||[])],left:[...(cue.left||[])]}
     const look=q.look[0]
-    if(look?.at){
+    if(typeof look?.at==='string'&&look.at){
       const at=whereIs(s,n,look.at)?.()
       if(at)q.look=[{x:at.x,y:at.y,z:at.z,of:look.at}];else{missed.push(look.at);q.look=[]}
     }else if(look?.turn!==undefined)q.look=[{yaw:wrap(p.yaw+look.turn),pitch:look.pitch}]

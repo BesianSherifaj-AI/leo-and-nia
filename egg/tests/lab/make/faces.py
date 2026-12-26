@@ -143,7 +143,7 @@ def _portrait(p, tri, leo, lining):
         # The central tubercle dips between the two lateral lobes. A slight
         # rise towards the corners remains independent of the smile shapes.
         ay = my + (.49 if leo else .64)*np.sin(np.pi*abs(u))**2
-        ay += (.62 if leo else .77)*u*u + (.08 if leo else -.14)*u
+        ay += (.62 if leo else 1.32)*u*u + (.08 if leo else -.14)*u
         contact = _fade(abs(u), 1.03, .82)
         upper = (np.minimum(np.arange(38), 38-np.arange(38)) <= 11)
         overlap = .44 if n == 0 else (.15 if leo else .23)
@@ -236,7 +236,11 @@ def _balance(p, leo, lining):
     cupid = _gauss(a, 5.8, 3.45)
     corner = _gauss(a, 23, 6.5)
     p[:, 1] += mouth*(.28*cupid - .12*_gauss(a, 0, 3.1)
-                       + (.15 + (.32 if leo else -.29)*side)*corner)
+                       + ((.15 if leo else 1.47) + (.32 if leo else -.33)*side)*corner)
+    if not leo:
+        # Blend the oral commissure into the cheek. Both rolls move together.
+        p[:, 1] += skin*.95*brush(30, my+3, 10, 9)
+        p[:, 2] += skin*(1.28*brush(32, -37, 14, 14)-.65*brush(24, my+1, 6, 4))
     p[:, 2] += mouth*((.65 if leo else .38)*cupid + .48*_gauss(a, 0, 10) + .21*corner)
     for row, f in enumerate((0, 0, .15, .42, .78, 1., .88, .54, .1)):
         upper = LIP[row, np.r_[0:11, 28:38]]

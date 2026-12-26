@@ -92,9 +92,10 @@ function resting(p,sign,floor){
   const swing=-sign*clamp((m.turn||0)*1.85,-.22,.22)
   // The wrist hangs below the shoulder with a small carrying angle. Loading
   // a leg drops the shoulder above it, leaving the other arm a little freer.
-  const free=v(sign*(.264-.021*relax+.028*drive)+(m.shift||0),
-    .829-.031*relax-.011*weight+1.08*swing*swing+.18*swing+.055*drive-(m.drop||0),
-    .068-.036*relax-.012*weight+swing+.32*(m.lean||0))
+  const tension=.62-relax
+  const free=v(sign*(.238+.021*tension+.042*drive)+(m.shift||0),
+    .810+.031*tension-.011*weight+.92*swing*swing+.28*swing+.120*drive-(m.drop||0),
+    .054+.036*tension-.012*weight+swing+.026*drive+.17*(m.lean||0))
   if(m.fall){
     // A free arm plants ahead of the falling shoulder, palm towards the floor.
     const side=sign*(m.fallSide||0),front=m.fallForward||0,away=Math.max(0,-side)

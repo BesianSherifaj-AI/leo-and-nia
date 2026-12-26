@@ -68,6 +68,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(order, [0])
         for _ in range(4):
             gate.leave()
+        self.assertEqual(order, [0])  # All slots share one reading speed, so daydreams wait for the host.
+        for _ in range(3):
+            gate.leave(0)
         waiting[0].join(3)
         self.assertEqual(order, [0, 7])
 

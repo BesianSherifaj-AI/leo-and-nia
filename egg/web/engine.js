@@ -57,7 +57,7 @@ function gazeAngles(p){
     pitch:clamp(p.pitch+((j.torsoPitch||0)+(j.headPitch||0)+(j.eyePitch||0))*rad,-1.55,1.55)}
 }
 export function body(x,z,yaw){
-  return {...pos(x,0,z),yaw,pitch:-.18,crouch:0,walk:0,vy:0,held:null,heldLeft:null,belt:null,pocket:null,
+  return {...pos(x,0,z),yaw,pitch:-.045,crouch:0,walk:0,vy:0,held:null,heldLeft:null,belt:null,pocket:null,
     hand:pos(x,1,z),left:pos(x,1,z),action:null,queue:[],offer:null,touch:'',speaking:false,joints:{},seated:null,seatContact:null,sitProgress:0,air:false}
 }
 // A fresh staging session waits for requests even after the explicit model load.

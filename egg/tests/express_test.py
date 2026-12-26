@@ -80,7 +80,11 @@ class Controls(unittest.TestCase):
         self.assertNotIn("express", row)
         self.assertEqual(row["say"], "Hello.")
         self.assertNotIn("express", self.turn("[not smiling] Hello."))
-        long = self.turn("[left brow up] " * 15)
+        repeated = self.turn("[left brow up] " * 15)
+        self.assertEqual(len(repeated["express"]), 1)
+        self.assertFalse(repeated.get("unknown"))
+        long = self.turn("[left brow up] [right brow up] " * 7 + "[left brow up]")
+        self.assertEqual(len(long["express"]), 14)
         self.assertTrue(any("14" in note for note in long["unknown"]))
 
     def test_from_brackets_to_private_memory_and_shared_replay(self):

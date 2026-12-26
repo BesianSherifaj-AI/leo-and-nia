@@ -41,7 +41,7 @@ export function god(s,life){
     return {x,z,y:num(v?.y,0,30,0)}
   }
   // ---------- Talking ----------
-  const whole=/\b(?:both|you two|everyone|everybody|all of you|you all|guys)\b/i
+  const whole=/\b(?:both|you two|everyone|everybody|all of you|you all|guys)\b|^\W*all\b/i
   function named(text){
     if(whole.test(text))return crew()
     const names=crew(),lower=text.toLowerCase(),at=n=>{const m=new RegExp('(?:^|[^\\p{L}\\p{N}])'+n.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'.')+'(?![\\p{L}\\p{N}])','u').exec(lower);return m?m.index+(m[0].length-n.length):-1}

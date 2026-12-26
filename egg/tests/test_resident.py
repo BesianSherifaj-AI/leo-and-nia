@@ -318,6 +318,20 @@ class ResidentTest(unittest.TestCase):
             self.assertFalse(fits(dict(moves=piece["moves"], then="keep going")))
             self.assertFalse(fits(dict(see="", moves=[dict(move="freeze", tenths=8)], then="finished")))
 
+    def test_instructions_and_silence_labels_are_never_spoken(self):
+        self.assertTrue(resident._recited("You are a simulated resident of the Egg, thinking with a language model on your host's PC. Never claim to be human."))
+        self.assertFalse(resident._recited("I am a simulated resident, and I like it here."))
+        for label in ("nothing", "none", "silence"):
+            self.assertEqual(str(life._said(dict(name="Leo", agency=2), label)), "")
+        for real in ("Nothing.", "Nothing much, you?", "None of them.", "no"):
+            self.assertEqual(str(life._said(dict(name="Leo", agency=2), real)), real)
+
+    def test_the_same_sentence_twice_in_one_plan_is_spoken_once(self):
+        say = dict(do="say", text="Fine. Drawing.")
+        self.assertEqual(resident._once(dict(reply="Fine, drawing!", steps=[say]))["reply"], "")
+        self.assertEqual(resident._once(dict(reply="Okay.", steps=[say]))["reply"], "Okay.")
+        self.assertEqual(resident._once(dict(kind="talk", reply="Hello.")), dict(kind="talk", reply="Hello."))
+
     def test_small_slips_lose_nothing(self):
         r = self.turn("phrase", dict(mind="keep going"))
         self.assertEqual((r["mode"], r["text"]), ("think", "keep going"))

@@ -1039,12 +1039,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     mode=chosen;latest=state;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
-<<<<<<< here
-    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage'))&&(options.bubbles?options.bubbles(state):true));
-=======
     lightView(lastCam);
-    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&shot.kind==='Valley')&&(options.bubbles?options.bubbles(state):true));
->>>>>>> team 2
+    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage'))&&(options.bubbles?options.bubbles(state):true));
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
     displayedOwner=variant!=='A'&&state.people[who]&&!bodies?.ready(who)?people[who]:null;

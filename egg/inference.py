@@ -197,8 +197,11 @@ class _Gate:
             # reservation, so a four-slot model can still serve three residents.
             ordinary = slots - (max(1, slots // 5) if slots >= 3 else 0)
             def ready():
+                # All slots share one reading speed. While the host is being heard, nobody starts a daydream,
+                # and a crowd answers two by two, so the first answers come early.
                 return (self.line[0] == me and self.busy < slots and
-                        (rank < 1 or self.busy - self.urgent < ordinary))
+                        (self.urgent < max(2, slots // 2) if rank < 1 else
+                         self.busy - self.urgent < ordinary and not (rank >= 5 and self.urgent)))
             if not self.ready.wait_for(ready, timeout):
                 self.line.remove(me)
                 heapq.heapify(self.line)

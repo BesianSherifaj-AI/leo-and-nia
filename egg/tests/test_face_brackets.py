@@ -77,6 +77,17 @@ class FaceBrackets(unittest.TestCase):
         self.assertEqual(self.moves("jaw left keep"), {"jaw left": .65})
         self.assertEqual(self.cues("left genuine smile, keep")[0]["seconds"], 0)
 
+    def test_new_head_controls_are_independent_of_expressions(self):
+        for word in ("inner brow lifts", "brows knitted", "lower lids lifted", "heavy lids",
+                     "upper lids raised", "nose creases", "laughing cheeks", "corners tightened",
+                     "corners drooped", "chin lifts"):
+            self.assertIn(word, express.RULES)
+            self.assertEqual(self.moves(word + " .4"), {word: .4})
+        line = express.read("[laughing cheeks .5s][laughing cheeks .5s][laugh]")
+        self.assertEqual(len(line.express), 2)
+        self.assertEqual(line.express[1]["after"], .5)
+        self.assertIn("laugh", {m["part"] for m in line.express[1]["moves"]})
+
     def test_control_of_every_pair(self):
         for one in express.PAIRED.values():
             for side in ("left", "right"):
@@ -171,7 +182,9 @@ class FaceBrackets(unittest.TestCase):
             self.assertFalse(line.express)
 
     def test_overflow_is_reported(self):
-        line = express.read("[shake head]" * 9)
+        self.assertEqual(len(express.read("[shake head]" * 9).express), 4)
+        # Nine distinct adjacent cues yield 36 movements before clipping.
+        line = express.read("[shake head][shake head slightly]" * 4 + "[shake head]")
         self.assertEqual(len(line.express), 32)
         self.assertIn("movements after cue 32", line.unknown)
 

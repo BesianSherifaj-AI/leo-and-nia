@@ -19,7 +19,7 @@ for(const name of ['leo','nia']){
   const file=readFileSync(new URL(models+name+'.glb',import.meta.url))
   rigs[name]=JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)))
 }
-function rig(name='leo',far=false){
+function rig(name='leo',far=false,detailed=false){
   const doc=rigs[name],root=new Group(),model=new Group(),bones={},weights={}
   const nodes=doc.nodes.map(n=>{
     const b=new Bone()
@@ -33,6 +33,7 @@ function rig(name='leo',far=false){
   for(const i of doc.scenes[doc.scene||0].nodes)model.add(nodes[i])
   root.add(model);model.rotation.y=Math.PI
   const shapes=far?[]:doc.meshes.flatMap(m=>m.extras?.targetNames||[])
+  if(detailed)shapes.push(...Object.keys(doc.meshes.find(m=>m.name==='Near_Head').extras.eggDeformations))
   const body={root,bones,shapes,shape(k,x){
     assert.ok(shapes.includes(k),k);assert.ok(x>=0&&x<=1,k)
     weights[k]=x
@@ -393,4 +394,25 @@ test('chosen muscles survive direct audio timing, lip seal and release, includin
   const far=rig('nia',true)
   far.p.face.v=choice;far.step(1/60,true,{shapes:{viseme_aa:.45}})
   assert.deepEqual(far.weights,{})
+})
+
+test('both detailed heads accept separate muscle controls and seal the lips for a bilabial',()=>{
+  const parts={'left inner brow lift':'browInnerUpLeft','right brow knitted':'browKnitRight',
+    'left lower lid lifted':'eyeSmileLeft','right heavy lid':'eyeHeavyRight',
+    'left upper lid raised':'eyeStartleLeft','right nose crease':'noseWrinkleRight',
+    'left laughing cheek':'mouthLaughLeft','right corner tightened':'mouthCornerTightenRight',
+    'left corner drooped':'mouthSorrowLeft','right chin lift':'chinRaiseRight'}
+  for(const name of ['leo','nia']){
+    const {p,step,weights:w}=rig(name,false,true),s={people:{[name]:p}}
+    const moves=Object.keys(parts).map(part=>({part,amount:.6}))
+    start(s,name,[{at:'start',seconds:0,moves}])
+    play(s,.4)
+    step(0,false)
+    for(const key of Object.values(parts))near(w[key],.6)
+    assert.ok(!p.face.laugh)
+    step(0,false,{shapes:{viseme_PP:1}})
+    near(w.mouthLaughLeft,0);near(w.noseWrinkleRight,0)
+    step(0,false)
+    near(w.mouthLaughLeft,.6);near(w.noseWrinkleRight,.6)
+  }
 })

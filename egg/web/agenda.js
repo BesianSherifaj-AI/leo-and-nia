@@ -58,7 +58,9 @@ export function peerOf(s,n){
 // How many can use one place at the same time.
 const room={music:1,hoops:1,garden:2,stargaze:1,weather:1,computer:1,cook:1,lights:1,gallery:2,snack:2,nap:1}
 export const boardFor=(s,n,a)=>{
-  const taken=id=>others(s,n).filter(k=>{const d=doing(s,k);return d?.kind==='draw'&&d.owned&&!d.finished&&(d.board||'wall')===id})
+  // With the door locked, a board on the other side of it is no choice.
+  const p=s.people[n],near=q=>Math.hypot(q.x,q.z)<7,shut=id=>s.locked&&p&&near(boardSpots.find(b=>b.id===id))!==near(p)
+  const taken=id=>shut(id)?[id]:others(s,n).filter(k=>{const d=doing(s,k);return d?.kind==='draw'&&d.owned&&!d.finished&&(d.board||'wall')===id})
   const mate=a?.mate&&doing(s,a.mate)
   if(mate?.kind==='draw'&&mate.mate===n&&mate.board)return taken(mate.board).every(k=>k===a.mate)?mate.board:null
   if(a?.wish&&!taken(a.wish).length)return a.wish
@@ -190,9 +192,13 @@ function prepare(s,n,a){
     // Never erase somebody's unfinished work as a side effect of starting a drawing.
     if(a.mine&&id&&!a.mate&&!a.clean&&sheet(s,{board:id}).lines.length&&!sheet(s,{board:id}).boardTitle){
       id=boardSpots.map(b=>b.id).find(k=>!sheet(s,{board:k}).lines.length&&boardFor(s,n,{wish:k})===k)
-      if(!id)return {fail:'The available boards have unfinished drawings. Clear one explicitly or continue a drawing.'}
+      if(!id){
+        // No empty sheet left. The unfinished one goes to the gallery as it is, so nothing is lost and nobody is stuck.
+        id=boardSpots.map(b=>b.id).find(k=>boardFor(s,n,{wish:k})===k)
+        const page=sheet(s,{board:id});page.boardTitle={title:'Unfinished',by:(page.artists||[])[0]||n,ask:null}
+      }
     }
-    if(!id)return {fail:'Both boards are in use'}
+    if(!id)return {fail:s.locked?'Every board you can reach with the locked door is in use':'Both boards are in use'}
     a.board=id;a.owned=true
   }
   const page=sheet(s,a),mate=a.mate&&doing(s,a.mate),shared=mate?.kind==='draw'&&mate.board===a.board&&mate.clean

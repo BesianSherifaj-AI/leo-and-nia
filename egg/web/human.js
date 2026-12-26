@@ -4,7 +4,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=19
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=21
 const skins=new Set(['head','neck','arms','skin','nails'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
 const headParts=new Set([...hair,'head','eye','eyel','eyer','iris','pupil','teeth','tongue'])

@@ -249,7 +249,7 @@ function detail(v,f,available,sample){
   }
 }
 
-const opening=/^(jawOpen|tongueOut|mouth(LowerDown|UpperUp|Stretch|Funnel|Pucker|Shrug)|viseme_(?!PP|sil))/
+const opening=/^(jawOpen|tongueOut|noseWrinkle|mouth(Laugh|LowerDown|UpperUp|Stretch|Funnel|Pucker|Shrug)|viseme_(?!PP|sil))/
 function articulate(v,sample){
   if(!sample)return
   // The soundtrack is already coarticulated. Only duck the competing

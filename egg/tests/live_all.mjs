@@ -99,8 +99,10 @@ async function run(c,profile,saved,original,prefix){
   function checkRecording(row){
     assert.equal(cursor,saved.length,c.id+' unused decisions')
     assert.equal(round(s.time-begin),row.elapsed,c.id+' changed duration')
+    // Compare the same JSON representation that was recorded. Some operations
+    // have an undefined target, which is omitted when written to JSONL.
     for(const key of ['ops','words','events','errors'])
-      assert.deepEqual(log[key],row[key],c.id+' changed '+key)
+      assert.deepEqual(JSON.parse(JSON.stringify(log[key])),row[key],c.id+' changed '+key)
     assert.deepEqual(pendingNow(),row.pending,c.id+' changed pending queue')
   }
   let verified=!prefix

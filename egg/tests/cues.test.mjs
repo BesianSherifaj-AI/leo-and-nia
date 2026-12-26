@@ -3,6 +3,11 @@ import test from 'node:test';import assert from 'node:assert/strict'
 import {createWorld} from '../web/engine.js'
 import {resolve,follow,whereIs,leanBy} from '../web/cues.js'
 const cue=q=>({at:'start',seconds:2,moves:[],look:[],right:[],left:[],...q})
+test('a gaze release stays a release rather than a place name',()=>{
+  const {cues,missed}=resolve(createWorld(),'Leo',[cue({look:['release']})])
+  assert.deepEqual(missed,[])
+  assert.deepEqual(cues[0].look,['release'])
+})
 test('a look at somebody follows them',()=>{
   const s=createWorld(),p=s.people.Leo,{cues,missed}=resolve(s,'Leo',[cue({look:[{at:'nia'}]})])
   assert.deepEqual(missed,[]);assert.equal(cues[0].look[0].x,s.people.Nia.x)

@@ -49,8 +49,9 @@ def require_finished(schema):
         return schema
     result = copy.deepcopy(schema)
     for branch in result["anyOf"]:
-        if branch.get("required") == ["kind", "steps"] and "finished" in branch["properties"]:
-            branch["required"].append("finished")
+        if {"kind", "steps"} <= set(branch.get("required", ())) and "finished" in branch["properties"]:
+            if "finished" not in branch["required"]:
+                branch["required"].append("finished")
             return result
     raise BridgeError("unexpected hear schema")
 

@@ -84,7 +84,7 @@ test('blindness, closed lids, turning away, and a solid wall remove visual evide
   p.face={lids:1};assert.match(details(s),/Unavailable/)
   p.face={head:{turn:180}};assert.match(details(s),/Unavailable/)
   p.face.head.turn=0;p.joints.headYaw=-30;p.joints.eyePitch=8
-  focus(s,'body:head');assert.match(details(s),/heading 75°, pitch -10°.*headYaw -30°.*eyePitch 8°/)
+  focus(s,'body:head');assert.match(details(s),/heading 75°, pitch -3°.*headYaw -30°.*eyePitch 8°/)
   focus(s,'person:Nia');m.vision=false
   assert.match(details(s),/Unavailable/);assert.doesNotMatch(JSON.stringify(view(s)),/Seated|enamel/)
   assert.ok(!view(s).targets.some(t=>/^(thing|person):/.test(t.id)))

@@ -111,6 +111,9 @@ def _partner(c, value, row, field):
             raise ValueError(f"For {value} specify {field}: " + ", ".join(people) + ".")
 
 
+OUTFITS = ["casual", "sporty", "evening"]
+
+
 def _activities(c, options=START, field="together"):
     lines = [f"{value} target: {', '.join(ids)}" for value in options if (ids := _targets(c, value))]
     if options is START:
@@ -121,6 +124,9 @@ def _activities(c, options=START, field="together"):
                      "Use go to reach a place and body or dance for physical acting. A spoken description cannot move you.")
         if not c.get("riding"):
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(names_(c, "small")) or "none in view") + ".")
+        lines.append("To change your own clothes use do wear with outfit " + ", ".join(OUTFITS) + ".")
+    elif "own steps" in options:
+        lines.append("You can change your outfit through own steps.")
     pairs = [v for v in options if activity_key(c, v) in DUO]
     people = _partners(c)
     if pairs and people and not c.get("private"):
@@ -165,6 +171,10 @@ def scene(c):
         out.append(tidy(feel["body"], 220))
     if c.get("shows"):
         out.append("What others can see on you: " + _text(c, "shows", 240))
+    if c.get("faceMemory"):
+        out.append("Your private face library. " + _text(c, "faceMemory", 640))
+    if c.get("outfit") in OUTFITS:
+        out.append("You are wearing the " + c["outfit"] + " outfit.")
     for key, head, n in (("near", "In front of your eyes", 18), ("behind", "Not in view, but you know it is there", 14), ("things", "Gadgets and vehicles that somebody made", 8), ("others", "The others", 24), ("made", "What stands and hangs here because you made it", 8), ("news", "News", 6),
                          ("wishes", "Wishes of viewers", 4), ("queue", "Waiting for you", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 8)):
         if c.get("attention") and key not in ("wishes", "queue", "news"):
@@ -250,6 +260,7 @@ def steps_schema(c, *, listed=False):
         add("say", text=words(330))
     if not c.get("private") and [p for p in people if p != "You"]:
         add("ask", who=one([p for p in people if p != "You"]), text=words(140))
+    add("wear", outfit=one(OUTFITS))
     add("write", text=words(220))
     add("wait", seconds=number(1, 60))
     return {"anyOf": rows}
@@ -425,7 +436,8 @@ def request(kind, c):
                  "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
                 " reply is optional, talk without a reply is silence. task carries the details of accepted work. when now or after current work. "
                 "Your reply is heard before your steps. Speak from what has happened so far. A say step can speak after an action. "
-                "finished means nothing remains after them. Each start opens a whole session with further decisions and results. "
+                "Set finished true when successful completion of the listed steps fulfils the whole request. "
+                "Set it false only if you need another decision after seeing the results. Completed steps stay done. Each start opens a whole session with further decisions and results. "
                 "Start it only once, as the last step. A second start opens a separate session. Put the whole idea in one step. The full request follows you there. remember adds a notebook entry.\n" + _activities(c))
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
         return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
@@ -524,10 +536,11 @@ def checked(kind, c, r, said):
     """Keep the resident's choices intact. An omitted operation is never synthesized."""
     if kind in ("hear", "act"):
         if kind == "hear":
+            if r.get("steps") and type(r.get("finished")) is not bool:
+                raise ValueError("Include finished with the plan. True ends after successful steps, false requests another decision.")
             if r.get("steps") and r.get("kind") == "talk":
                 # They talk and act. The steps are their own, written by nobody else.
                 r["kind"] = "order" if c.get("must") else "yes"
-                r.setdefault("finished", True)
             if r.get("steps") and r.get("kind") not in ("yes", "order"):
                 raise ValueError("The kind " + str(r.get("kind")) + " does no work, but steps were given too. Use one of them.")
             if r.get("kind") == "order" and not c.get("must"):

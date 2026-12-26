@@ -268,7 +268,7 @@ def portrait(who, part, rng, joints):
     lip *= 1-.39*turn
     upper = fade(dy,-.7,1.8)
     groove = lip*bell(np.sin(2.9*x+.035*dy*x+1.23*streak),.37)
-    pigment(lip,-7 if leo else 3,-30 if leo else -40,-12 if leo else 12)
+    pigment(lip,-7 if leo else 3,-30 if leo else -36,-12 if leo else 5)
     pigment(lip*upper,-14,-14,-13)
     pigment(lip*bell(dy+4.7,3.1)*bell(a,16),7 if leo else 12,10,10)
     pigment(groove,-9,-11,-10)
