@@ -3,7 +3,7 @@
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
 import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes} from './places.js'
 import {legs,plan,straight,zone} from './nav.js'
-import {B,REACH,cell,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder} from './grid.js'
+import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
 import {checkThing,thingSize} from './things.js'
 
@@ -402,7 +402,11 @@ export function open(s,n,p,a,dt,end,k){
       if(kind){
         if(old&&old[0]!==kind&&a.force)dig(s,x,y,z)
         if(s.settings?.gather&&!(p.bag?.[kind]>0))why='No '+kind+' left in my bag'
-        else{why=place(s,x,y,z,kind,dir,data);if(!why&&s.settings?.gather)p.bag[kind]--}
+        else{
+          why=place(s,x,y,z,kind,dir,data);if(!why&&s.settings?.gather)p.bag[kind]--
+          // What stood there before stays when the new block does not hold.
+          if(why&&old&&!cell(s,x,y,z))put(s,x,y,z,old)
+        }
       }else{const got=dig(s,x,y,z);why=got?'':'Nothing to remove at '+x+','+y+','+z;if(got){(p.bag??={})[got[0]]=(p.bag[got[0]]||0)+1}}
       // Whatever still hangs in the air, or has somebody in its place, gets a second chance at the end.
       if(kind&&/^It would float|is standing there/.test(why)&&!a.list[i][6]){a.list.push([x,y,z,kind,dir,data,1]);p.crouch=0;return next()}

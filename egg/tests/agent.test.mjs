@@ -142,10 +142,10 @@ test('a building is not called finished while parts of it failed',async()=>{
 })
 test('a wire never swallows a lamp, and a lamp on a clock blinks',async()=>{
   const at=(part,kind,from,to,data=0)=>({part,kind,from,to,facing:'south',data,hollow:false})
-  const {s,life,run}=rig({site:(c,i)=>({see:'',remove:[],press:[],title:'Beacon',say:'',then:'finished',place:i===1?[at('tower','brick',[5,0,5],[5,3,5]),at('clock','clock',[5,4,5],[5,4,5],8),at('lamp','lamp',[5,5,5],[5,5,5]),at('wire','wire',[5,5,5],[5,4,5])]:[]})})
+  const {s,life,run}=rig({site:(c,i)=>({see:'',remove:[],press:[],title:'Beacon',say:'',then:'finished',place:i===1?[at('tower','brick',[5,0,5],[5,3,5]),at('clock','clock',[5,4,5],[5,4,5],8),at('lamp','lamp',[5,5,5],[5,5,5]),at('wire','wire',[5,0,5],[5,5,5])]:[]})})
   life.order('Leo',{text:'build a beacon',steps:[{do:'start',activity:'outside build',idea:'a beacon',together:'alone'}],fin:true})
   await run(120,()=>s.minds.Leo.tasks[0].status==='done')
-  const m=s.grid.makes[0],lamp=()=>cell(s,m.x+5,5,m.z+5);assert.equal(lamp()?.[0],'lamp',JSON.stringify(m.log))
+  const m=s.grid.makes[0],lamp=()=>cell(s,m.x+5,5,m.z+5);assert.equal(lamp()?.[0],'lamp',JSON.stringify(m.log));for(let y=0;y<4;y++)assert.equal(cell(s,m.x+5,y,m.z+5)?.[0],'brick')
   const seen=new Set();for(let i=0;i<120;i++){tick(s,1/30);seen.add(lamp()[2])}assert.equal(seen.size,2)
 })
 test('a lamp without power is noticed, and they repair it themselves',async()=>{

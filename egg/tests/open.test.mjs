@@ -92,6 +92,10 @@ test('A car is built where it can drive away, also next to the terrace',()=>{
     r=does(s,'Nia',step({op:'ride',id:s.things[0].id},{op:'drive',to:'pitch'}),120);assert.ok(r.ok,[x,z,r.result,s.things[0].x,s.things[0].z].join(' '))
   }
 })
+test('A block that cannot be replaced stays where it was',()=>{
+  const s=world(),x=-38,z=4;for(const [a,y] of [[0,0],[0,1],[1,1]])assert.equal(place(s,x+a,y,z,'stone'),'')
+  const r=does(s,'Nia',step({op:'blocks',list:[[x+1,1,z,'plate',0,0]],force:true}),60);assert.equal(r.ok,false);assert.match(r.result,/needs a block under it/);assert.equal(cell(s,x+1,1,z)?.[0],'stone')
+})
 test('Somebody on top of a wall can still do everything',()=>{
   for(const [name,ops] of [['sit',[{op:'sit',target:'sofa'}]],['table',[{op:'station',target:'piano'}]],['take',[{op:'approach',target:'apple'},{op:'take',target:'apple',hand:'right'}]],['jump',[{op:'jump'}]],['wave',[{op:'emote',target:'wave'}]],['rest',[{op:'sitdown'}]]]){
     const s=world(),p=s.people.Leo,x=-38,z=4;for(let i=0;i<4;i++)for(let y=0;y<=i;y++)for(const d of [0,1])assert.equal(place(s,x+i,y,z+d,'stone'),'')
