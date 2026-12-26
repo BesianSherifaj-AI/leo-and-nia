@@ -98,7 +98,7 @@ _ASIDE = r"(?:left|right|up|down|away|back|forward|around|one side|the side|side
 SAME = [(r"(?<!inner )\b((?:eye ?)?brows?)( \w+)? (?:lift(?:s|ing|ed)?|lart|ris(?:e|es|ing)|rais(?:e|es|ing|ed)|arch(?:es|ing|ed)?)\b", r"\1 up\2"),
         (r"\b((?:eye ?)?brows?)( \w+)? (?:lower(?:s|ing|ed)?|drop(?:s|ping|ped)?|furrow(?:s|ing)?)\b", r"\1 down\2"),
         (r"\beyes( \w+)? narrow(?:s|ing)?\b|\beyes narrow(?:s|ing)?\b", r"squint\1"),
-        (r"\bhead( \w+)? to (?:one|the) side\b", r"tilt\1"), (r"\bhead( \w+)?(?: to)?(?: the)? (left|right)\b(?! hand)", r"turn \2\1"),
+        (r"\bhead( \w+)? to (?:one|the) side\b", r"tilt\1"), (r"\bhead( (?!tilt|turn|sh|nod|lean)\w+)?(?: to)?(?: the)? (left|right)\b(?! hand)", r"turn \2\1"),
         (r"\b(?:head|face|eyes?|gaze|(?:turn(?:s|ing|ed)?)(?: (?:the |my |your )?(?:head|face|eyes|gaze|body))?)((?: (?:slightly|slight|a bit|a little|softly|gently|slowly|briefly|back|again))*) (?:to|towards?|at|on|onto) (?:the |my |your )?(?!" + _ASIDE + r")(?=[^\W\d])", " look at "),
         (r"\b(?:head|look) (?=(?:north|south|east|west|outside)\b)", "look at "), (r"^ ?(?:look )?back (?:to|at|on) (?:the )?(?=[^\W\d])|^ ?at (?=[^\W\d])", " look at "), (r"^ ?look back ?$", " look at partner "),
         (r"^ ?look (?!(?:at|to|towards?|into|over|slightly|slight|softly|gently|slowly|briefly|again|a|very|" + _FEEL + r")\b|" + _ASIDE + r")(?=[^\W\d])", " look at "),
