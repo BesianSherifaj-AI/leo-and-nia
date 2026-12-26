@@ -747,7 +747,7 @@ export async function loadHuman(who,look={},options={}){
   }
   function show(){
     portrait?.setVisible?.(head)
-    groom?.setVisible?.(head&&current.style!=='bald')
+    groom?.setVisible?.(head)
     const style=current.style,cut=['long','bob','bun','curly'].includes(style)?'hairlong':'hairshort'
     scalp.value=style==='bald'?-1:cut==='hairlong'?.13:0
     for(const {o,far,role,isHead} of parts){
