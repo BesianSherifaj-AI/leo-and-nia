@@ -18,12 +18,9 @@ import {compose,styleNames} from './music.js'
 import {limits,strokeOps,strokeText,place,views,phrase} from './own.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
-<<<<<<< here
-import {live,budget,size,oldPages,turnPage,selfFacts,discreet} from './mind.js'
-import {pace} from './stagebeat.js'
-=======
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes} from './mind.js'
->>>>>>> team 6
+import {pace} from './stagebeat.js'
+import {moveTurn} from './moves.js'
 import {runProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {skyText,skyTargets} from './clock.js'
@@ -278,6 +275,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
+      if(work&&thread?.considered)c.considered=true
       if(['hear','act','choose'].includes(kind)){c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named}
       if(!c.private)c.story=c.story.filter(line=>!/^\d{1,2}:\d{2} (?:Your host told only you, private|You answered your host, private):/.test(line))
       // Passive sound reports in the story must not bypass selective hearing.
@@ -285,7 +283,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const reports=(m.heard||[]).filter(q=>s.time-q.at<30).map(q=>q.what)
         c.story=c.story.filter(line=>!reports.some(text=>line.endsWith(text)))
       }
-      const workImage=['stroke','sky','code'].includes(kind)||kind==='look'&&work?.show
+      const workImage=['stroke','sky','code','moves'].includes(kind)||kind==='look'&&work?.show
       const visible=eyesOpen(s,n)&&model()?.sees!==false
       const change=thread?.recheck||0
       const lines=mode==='both'||mode==='list'||change?before.lines.filter(row=>kind!=='hear'||!row.endsWith('Your host addressed you.')):[]
@@ -331,7 +329,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(reason){
           const recheck=(thread?.recheck||0)+1
           if(recheck>2)throw Error(reason+' Nothing was carried out.')
-          const retry={kind,at:s.time,due:s.time,recheck,feedback:reason,plan:c.plan,help:c.help}
+          const retry={kind,at:s.time,due:s.time,recheck,feedback:reason,plan:c.plan,help:c.help,considered:c.considered}
           if(work){
             work.pending=false;work.revisit=retry
             if(s.plot?.asking===n)delete s.plot.asking
@@ -357,6 +355,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
           help:mode==='help'?plain_(r.text):undefined,feedback:m.error||c.feedback}
         if(work){
+          revisit.considered=true
           work.pending=false;work.revisit=revisit;work.plan=revisit.plan
           if(s.plot?.asking===n)delete s.plot.asking
         }else{
@@ -677,8 +676,15 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }else{a.cells=[...(a.cells||[]),...added];a.log.push(...said);if(r.title&&!a.secret)a.name=r.title}
       }]
     },
-    phrase:(n,a)=>[{},r=>{if(r.then!=='give up'&&r.notes?.length){a.next=phrase(r);a.log.push('- at '+r.bpm+' bpm: '+r.notes.join(', '))}if(r.then==='finished'&&r.title&&!a.secret)a.title=r.title}],
-    moves:(n,a)=>[{music:s.tune&&!s.tune.over?s.tune.title:''},r=>{a.next=r.moves;a.log.push('- '+r.moves.map(m=>m.move+' '+m.tenths).join(', '))}],
+    phrase:(n,a)=>[{},r=>{if(r.then!=='give up'&&r.notes?.length){a.next=phrase(r);a.nextBpm=r.bpm;a.log.push('- at '+r.bpm+' bpm: '+r.notes.join(', '))}if(r.then==='finished'&&r.title&&!a.secret)a.title=r.title}],
+    moves:(n,a)=>{
+      const {image,...movement}=moveTurn(s,n,!!model()?.sees&&eyesOpen(s,n))
+      movement.peers=Object.keys(s.minds).filter(k=>k!==n&&!s.people[k]?.away)
+      movement.grounded=!!s.people[n].ground
+      const last=s.minds[n].result
+      if(a.turn&&last&&['move','posture','getup'].includes(last.op))a.log.push('- '+last.result)
+      return [{image,movement,music:s.tune&&!s.tune.over?s.tune.title:''},r=>{a.next=r.then!=='give up'&&r.moves?.length?r.moves:null}]
+    },
     shot:(n,a)=>[{done:s.hoops[n].log||[],distance:Math.hypot(s.people[n].x-hoop.x,s.people[n].z-hoop.z).toFixed(1)},r=>{a.next={power:r.power,arc:r.arc,aim:r.aim}}],
     step:(n,a)=>{
       const options=a.options,leave='finished here'
@@ -1083,18 +1089,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // ---------- Listening ----------
   function hear(n,channel,text,to,thread,stage){
     if(!s.minds[n]||channel!=='Room'&&channel!==n)return
-<<<<<<< here
     const secret=channel!=='Room',must=thread?thread.must:stage?stage.mode==='order':s.settings.manner!=='ask',m=s.minds[n]
     const viewer=thread?.viewer||stage?.user
     const wish=thread?.data?.wish||stage?.text
+    if(!thread&&!viewer)events.noteHost(n)
     if(!thread)live(s,n,viewer?text:'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
-=======
-    const secret=channel!=='Room',must=thread?thread.must:s.settings.manner!=='ask',m=s.minds[n]
-    if(!thread){
-      events.noteHost(n)
-      live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
-    }
->>>>>>> team 6
     if(!thread&&thinking[n]&&(must||thinking[n].key==='choose'||thinking[n].key==='hear'&&thinking[n].channel===channel&&!thinking[n].must))preempt(n)
     const end=(why,failed)=>{
       if(!must)return

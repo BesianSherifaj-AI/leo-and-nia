@@ -46,24 +46,16 @@ def story(c, limit):
     return ("YOUR LIFE SO FAR\n" + "\n".join(reversed(kept)) + "\n\nRIGHT NOW\n") if kept else ""
 
 
-<<<<<<< here
 def identity(c, interactive=True, personal=True):
-=======
-def identity(c, interactive=True):
-    # Keep the longest identical prefix across residents and model slots. The
-    # private identity still precedes every task, picture and piece of history.
->>>>>>> team 6
+    # All residents share the same prefix. The dispatcher can append the
+    # personal identity after the activity rules, before any history or task.
     parts = [TRUTH, INDEX]
     if interactive:
         if c.get("agency") == 2:
             parts.append(CONTROLS)
         parts.append(express.RULES)
-<<<<<<< here
     if personal:
         parts.append(who(c))
-=======
-    parts.append(who(c))
->>>>>>> team 6
     return "\n\n".join(parts)
 
 

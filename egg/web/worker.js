@@ -2,7 +2,7 @@
 // and the public feed. Windows only send input and draw what they receive.
 import {larder} from './places.js'
 import {createScene} from './scene.js'
-import {createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
+import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {createStageRoom} from './stageroom.js'
 import {createLife,goalFor} from './life.js'
 import {catalog} from './agenda.js'
@@ -27,7 +27,7 @@ setFeelText(feelText)
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
-const bulky=new Set(['cells','notes','points','strokes','path','script','ops','log','next','options','moves','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
+const bulky=new Set(['cells','notes','points','strokes','path','script','ops','log','next','options','moves','keys','changes','routine','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
 const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.has(k)))
 
 window.boot=async function(key,url){
@@ -147,7 +147,7 @@ window.boot=async function(key,url){
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
       minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.slice(-24).map(task),book:m.book,error:m.error||'',feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
-        held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
+        movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}
@@ -244,10 +244,16 @@ window.boot=async function(key,url){
     for(const p of Object.values(s.people)){delete p.face;delete p.gesture;delete p.lean;p.speaking=false}
     s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
   }
+  const limbs=createStage(s)
   const doors={
+    hold(n,part,point){limbs.hold(n,part,point)},
+    release(n,part){limbs.release(n,part)},
     attach(){watch=true;full=true},
     detach(){watch=false;doors.releaseControls()},
-    releaseControls(){keys.clear();bench.release(s,'You');stage.disconnect()},
+    releaseControls(){
+      keys.clear();bench.release(s,'You');stage.disconnect()
+      for(const n in s.people)limbs.release(n)
+    },
     stage(op,data){stage.command(op,data)},
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
     workshop(reply){

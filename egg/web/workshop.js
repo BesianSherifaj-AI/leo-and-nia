@@ -341,7 +341,7 @@ function check(s,d,required=false){
     return gear(s,d.thing).faults
   }
   if(d.kind==='assembly'){
-    const {parts,links,faults}=checkAssembly(d.data,s.work.shelf)
+    const {parts,links,faults}=checkAssembly(d.data,s.work.shelf,true)
     if(required&&!parts.length)fail('The assembly has no parts.')
     Object.assign(d.data,{parts,links})
     return faults
@@ -404,7 +404,7 @@ function perform(s,who,q){
 const rejected=new WeakMap()
 function previous(w,n){
   const record=rejected.get(w)?.get(n)
-  return record?.rev===(w.drafts[n]?.rev||0)?record.rows:null
+  return record?.rev===(w.drafts[n]?.rev||0)?record:null
 }
 // A failed edit cannot leave half a cable, a saved revision or a file behind.
 export function apply(s,who,reply){
@@ -413,7 +413,7 @@ export function apply(s,who,reply){
   const reject=(text,faults=[])=>{
     if(rows){
       if(!rejected.has(w))rejected.set(w,new Map())
-      rejected.get(w).set(who,{rows,rev})
+      rejected.get(w).set(who,{rows,rev,text})
     }
     return {ok:false,text,rev,faults}
   }
@@ -428,7 +428,7 @@ export function apply(s,who,reply){
   if(typeof who!=='string'||who in Object.prototype||!has(s.people||{},who)&&who!=='You')return reject('Unknown maker.')
   if(ops.length===1&&ops[0]?.op==='sheet'){
     try{
-      rows=lines(ops[0].text,previous(w,who))
+      rows=lines(ops[0].text,previous(w,who)?.rows)
       ops=sheet(rows,draftOf(s,who))
     }catch(e){return reject(e.message)}
   }
@@ -460,8 +460,9 @@ export function apply(s,who,reply){
       else if(op==='look'||op==='orbit'){focus(d,q);log.push('View '+d.mode+(d.focus?' · '+d.focus:'')+'.')}
       else if(op==='test'){
         faults=check(temp,d,true)
-        if(rows&&faults.length&&ops.slice(i).some(q=>q.op==='build'))
-          fail('Test stopped build: '+faults.slice(0,5).map(f=>f.text).join('. '),faults[0])
+        const blocking=faults.find(f=>f.code!=='spare')
+        if(rows&&blocking&&ops.slice(i).some(q=>q.op==='build'))
+          fail('Test stopped build. Place connections before test.\n'+faults.map(f=>f.text).join('\n'),{...blocking,issues:faults})
         log.push(d.thing?'Read '+d.thing+'.':d.kind==='solid'?'Bounds '+dims(d.dim)+' m.':'Checked '+d.data.links.length+' links without power.')
       }else if(op==='program'){
         const file=label(q.file,30)
@@ -511,21 +512,20 @@ export function apply(s,who,reply){
     const where=rows&&line?'Line '+line+' ('+rows[line-1].slice(0,70)+')':'Operation '+i+' '+op
     const hint=rows&&e.code==='size'&&e.message.includes('span')?' Change dimensions or the assembly size in new.':''
     const text=where+': '+e.message+hint
-    const faults=[{part:e.part||'',port:e.port||'',code:e.code||'edit',text}]
+    const faults=e.issues||[{part:e.part||'',port:e.port||'',code:e.code||'edit',text}]
     if(!physical&&e.part&&draftOf(s,who))report(s,who,{...draftOf(s,who),mode:'pins',focus:e.part+(e.port?'.'+e.port:'')},faults,text)
     return reject(text,faults)
   }
   w.shelf=temp.work.shelf;w.next=temp.work.next
   if(files)s.files=temp.files
   if(changed&&!log.length)log.push(describe(d))
-  if(faults.length&&!d.thing)log.push(faults.slice(0,3).map(f=>f.text).join(' · ')+(faults.length>3?' (of '+faults.length+')':''))
-  if(faults.some(f=>f.code==='open'))log.push('Use sheet "power BATTERY_ID LOAD_ID ..." for both supply and return on unpowered electronics.')
+  if(faults.length&&!d.thing)log.push(faults.map(f=>f.text).join('\n'))
   const text=log.join('\n')
   rejected.get(w)?.delete(who)
   d.rev=rev+1;w.drafts[who]=d
   if(physical)w.rev++
   else report(s,who,d,faults,text,op==='list'||!d.kind?'list':op==='profile'?'profile':null)
-  return {ok:true,rev:d.rev,text:d.thing&&faults.length?[text,...faults.slice(0,3).map(f=>f.text)].join('\n'):text,faults,...(job?{job}:{})}
+  return {ok:true,rev:d.rev,text:d.thing&&faults.length?[text,...faults.map(f=>f.text)].join('\n'):text,faults,...(job?{job}:{})}
 }
 function describe(d){
   const data=d.data
@@ -538,7 +538,7 @@ export function context(s,who,vision=false){
   if(!atDesk(s,who))return {rev:version(s,who),choices:noActions,summary:'The workbench is at the computer.'}
   const d=draftOf(s,who)||empty(),summary=[describe(d)],choices=common.filter(op=>op!=='back'||d.thing)
   const pending=previous(s.work,who)
-  if(pending)summary.push('Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.map((q,i)=>(i+1)+' '+q).join('\n'))
+  if(pending)summary.push(pending.text,'Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.rows.map((q,i)=>(i+1)+' '+q).join('\n'))
   const devices=(s.things||[]).filter(done).slice(-6)
   if(devices.length)summary.push('Built: '+devices.map(t=>t.id+' '+t.name+' '+t.parts.map(p=>p.id+'='+p.kind).join(' ')).join('; '))
   if(d.thing)summary.push('Inspecting '+d.thing+'. Use back to return to the prior draft.')
@@ -550,14 +550,14 @@ export function context(s,who,vision=false){
   }
   const current=view(s,who)
   if(current){
-    if(current.text)summary.push(current.text)
+    if(current.text&&!summary.includes(current.text))summary.push(current.text)
     if(current.thing){
       const dev=s.work.devices[current.thing]
       summary.push(current.thing+' '+(dev?.physics||'')+(dev?.restarted?' · Chip restarted after reload.':''))
       const id=d.focus.split('.')[0]
       const readings=Object.entries(current.signals||{}).filter(([k])=>!id||k===id).slice(0,8)
       if(readings.length)summary.push(readings.map(([k,v])=>k+' '+values({...v,...current.readings?.[k]})).join(' · '))
-      for(const f of current.faults.slice(0,6))summary.push(f.text)
+      for(const f of current.faults)summary.push(f.text)
     }
   }
   const c={kind:d.kind,saved:d.dirty?null:d.base,inspecting:!!d.thing,rev:d.rev||0,choices,summary:summary.join('\n')}

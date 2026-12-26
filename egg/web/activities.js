@@ -32,6 +32,7 @@ export function activityStep(a){
   if(a.op==='perform'){
     const ok=v=>Array.isArray(v)&&v.length>=3&&v.every(Number.isFinite)&&v[0]>=0&&v[0]<=60&&v[1]>=28&&v[1]<=100&&v[2]>0&&v[2]<=8
     if(!Array.isArray(a.notes)||!a.notes.length||a.notes.length>600||!a.notes.every(ok))throw Error('Invalid melody.')
+    if(Number.isFinite(a.bpm)&&a.bpm>=20&&a.bpm<=300)step.bpm=a.bpm
     step.notes=a.notes;if(a.quiet)step.quiet=true
   }
   if(a.op==='dance'&&a.moves){
@@ -241,7 +242,7 @@ export function activity(s,n,p,a,dt,end,k){
       turn(-PI/2);look(-.36)
       if(!a.started){
         a.started=true;a.length=clamp(a.notes.at(-1)[0]+a.notes.at(-1)[2]+.4,2,32)
-        s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time,length:a.length}
+        s.tune={id:++s.serial,title:a.text||'Untitled tune',by:n,ask:a.ask||null,notes:a.notes,at:s.time,length:a.length,bpm:a.bpm}
         s.heavy++
         if(!a.quiet)record(s,n,'music','is playing “'+s.tune.title+'”')
         a.limit=a.length+3
@@ -465,15 +466,17 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Woke up from a nap')
     }
     case 'eat':{
-      const food=p.held,dish=s.things.find(t=>t.id===food)?.food
-      if(!['apple','orange'].includes(food)&&!dish)return fail('There is nothing to eat in my right hand')
+      // Keep the other grip intact, and never switch food halfway through a bite.
+      a.food??=[p.held,p.heldLeft].find(id=>id&&(['apple','orange'].includes(id)||s.things.some(t=>t.id===id&&t.food)))
+      const food=a.food,slot=p.held===food?'held':'heldLeft',dish=s.things.find(t=>t.id===food)?.food
+      if(!food||p[slot]!==food||(!['apple','orange'].includes(food)&&!dish))return fail('The food must be in my hand')
       const bite=Math.max(0,Math.sin(a.t*3.2)),u=envelope(3.4,.4)
-      pose('right',.03,1.2+.29*bite,.26,u);look(-.05)
+      pose(slot==='held'?'right':'left',.03,1.2+.29*bite,.26,u);look(-.05)
       if(a.t<3.4)return
       // The taste stays on the tongue for a while.
       const b=p.sense??=freshBody(),taste=dish?dish.text+(dish.state==='burnt'?', and burnt':dish.hot>s.time?', still hot':''):tasteText(foods[food]),name=dish?.dish||food
       b.taste={text:name+': '+taste,at:Math.round(s.time)};b.food=clamp(b.food+(dish?.fill||22),0,100)
-      p.held=null
+      p[slot]=null
       if(dish){s.things=s.things.filter(t=>t.id!==food);delete s.items[food];s.thingRev=(s.thingRev||0)+1}else{sendHome(s,food);s.items[food].hidden=s.time+45}
       feel(s,n,{energy:dish?20:10,fun:3});record(s,n,'calm','ate '+(dish?'“'+name+'”':'the '+food))
       return end(true,'Ate '+(dish?'“'+name+'”':'the '+food)+'. It tasted '+taste)

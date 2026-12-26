@@ -1,5 +1,6 @@
 import {hostPanel} from './workshop.js'
 import {stagePanel} from './stagepanel.js'
+import {motionSettings} from './eye-memory.js'
 import {editor} from './benchpanel.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
@@ -22,6 +23,14 @@ const facings=[['away','Away'],['right','Right'],['towards','Towards me'],['left
 
 export function createPanels(app){
   const {room}=app,s=()=>room.s,H=()=>room.h,send=(...a)=>room.send(...a),set=(k,v)=>send('setting',k,v),S=()=>H().settings||{}
+  const motion=()=>motionSettings({settings:S()})
+  const tune=patch=>set('motion',{...motion(),...patch})
+  const motionPanel=c=>group('Motion memory',
+    c.pick('Recent events',[['both','Pictures and changes'],['list','Changes only'],['sheet','Pictures only'],['off','Current picture only']],()=>motion().mode,v=>tune({mode:v})),
+    c.pick('Views per sheet',[4,6,9,12,20,40].map(n=>[String(n),String(n)]),()=>String(motion().tiles),v=>tune({tiles:Number(v)})),
+    c.pick('Picture width',[128,208,320].map(n=>[String(n),n+' px']),()=>String(motion().width),v=>tune({width:Number(v)})),
+    c.pick('Sampling',[['fixed','Even intervals'],['change','More detail during movement']],()=>motion().cadence,v=>tune({cadence:v})),
+    c.pick('Movement marks',[['none','None'],['diff','Changed areas'],['arrows','Estimated arrows']],()=>motion().marks,v=>tune({marks:v})))
   const crew=()=>Object.keys(H().minds||{}),tone=n=>app.tone(n)
   const make={}
   make.stage=c=>stagePanel(c,app)
@@ -82,6 +91,14 @@ export function createPanels(app){
     const go=h('form',{style:{display:'grid',gap:'6px'}},row(what,mate),row(idea,h('button.main',null,'Start')));go.onsubmit=e=>{e.preventDefault();send('direct',n,what.value,idea.value,mate.value?{with:mate.value}:undefined);idea.value=''}
     const mood=(k,label)=>c.slider(label,{min:0,max:100,get:()=>m().mood?.[k],set:v=>edit({mood:{[k]:v}}),show:v=>Math.round(v)})
     const paint=(k,label)=>c.color(label,()=>cast().look[k],v=>edit({look:{[k]:v}}))
+    const moves=c.list(()=>{
+      const {mine=[],lessons=[],last}=m().movement||{}
+      const rows=mine.map(name=>h('li',null,h('div',null,name),
+        button(S().manner==='ask'?'Ask to play':'Order to play',()=>send('chat',n,'Perform your saved move '+JSON.stringify(name)+'.'))))
+      for(const lesson of lessons)rows.push(h('li',null,lesson.name+' · offered by '+lesson.by))
+      if(last)rows.push(h('li',null,h('small',null,last)))
+      return rows.length?rows:h('li.empty',null,'No saved moves or lessons yet.')
+    },()=>JSON.stringify([m().movement,S().manner]))
     // The notebook they read and write themselves.
     const fresh=h('input',{placeholder:'Write something into the notebook',maxLength:300,'aria-label':'New note'}),pen=h('form.row',null,fresh,h('button',null,'Add'))
     pen.onsubmit=e=>{e.preventDefault();if(fresh.value.trim())send('book',n,'add',null,fresh.value.trim());fresh.value=''}
@@ -94,6 +111,7 @@ export function createPanels(app){
       group('Right now',now,last,h('div.chips',null,button('Stop',()=>send('stop',n)),button('Set free',()=>send('free',n)),button('Follow',()=>app.follow(n)),button('Their eyes',()=>app.look(n)),button('Pick up',()=>app.carry({kind:'resident',id:n})),button('Bring to me',()=>app.bring(n)),button('Send somewhere',()=>app.arm({kind:'send',who:n})))),
       group('Orders and plans',tasks,add,note('They finish your orders from top to bottom and rest or choose freely afterwards.')),
       group('Host override · Start an activity',go),
+      group('Own moves',moves),
       group('Inner life',c.line('Feels',()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:'In their own words'}),c.line('Wants',()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:'A goal they set themselves'}),(()=>{const t=h('p.note');c.bind(()=>{text(t,m().thought?'Last thought: “'+m().thought+'”':'');t.hidden=!m().thought});return t})()),
       group('Body',h('div.two',null,mood('energy','Energy'),c.slider('Food',{min:0,max:100,get:()=>m().food,set:v=>edit({food:v}),show:v=>Math.round(v)})),(()=>{const t=h('p.note');c.bind(()=>text(t,'Skin '+(m().warm??21)+' °C'+(m().wet>4?', '+m().wet+'% wet':', dry')+'. Bag: '+(Object.entries(m().bag||{}).filter(([,k])=>k>0).map(([k,v])=>v+' '+k).join(', ')||'empty')+'.'));return t})()),
       group(['Life so far',(()=>{const t=h('span');c.bind(()=>text(t,(m().pages||0)+' lines'));return t})()],c.list(()=>[m().past&&h('p.past',null,m().past),...(m().story||[]).map(l=>h('p',null,l))],()=>(m().pages||0)+(m().story||[]).at(-1),'div.story'),note('Everything they remember when they decide. When it gets too long, they write the oldest pages down in their own words.')),
@@ -234,6 +252,7 @@ export function createPanels(app){
         c.toggle('Run on the graphics card',()=>mind.choice.gpu,v=>{mind.choice.gpu=v}),hint,load),
       group('Free will',c.pick('Your words are',[['order','Orders. They do what I say'],['ask','Wishes. They decide and may say no']],()=>S().manner||'order',v=>set('manner',v)),
         c.slider('How much of their life they carry',{min:0,max:100,step:5,get:()=>S().memory||0,set:v=>set('memory',v),show:v=>v?v+',000 tokens':'automatic',note:'Uses the context that the model was loaded with. More makes them remember more and answer a little later.'})),
+      motionPanel(c),
       group('How they think',c.slider('Imagination of everybody',{min:.3,max:2,step:.05,get:()=>S().heat,set:v=>set('heat',v),show:v=>v<.8?'calm':v<1.25?'normal':v<1.6?'wild':'chaotic'}),
         c.slider('How much they comment',{min:0,max:3,step:.1,get:()=>S().chatty,set:v=>set('chatty',v),show:v=>v<.05?'never':v<.7?'rarely':v<1.4?'normal':v<2.2?'often':'all the time'}),
         c.slider('Size of a notebook',{min:300,max:12000,step:100,get:()=>S().book,set:v=>set('book',v),show:v=>v.toLocaleString('en')+' characters',note:'They read their whole notebook before every decision.'}),
@@ -272,6 +291,7 @@ export function createPanels(app){
     const reset=(id,label,what)=>h('li',null,h('div',null,label,h('small',null,what)),sure('Clear',()=>{send('reset',id);app.toast(label+' cleared.')},'Really?'))
     const key=(k,v)=>[h('dt',null,k),h('dd',null,v)]
     return [h('h2',null,'Settings'),
+      motionPanel(c),
       group('This window',c.pick('Picture quality',[['low','Light, for streaming and gaming'],['mid','Good'],['high','Best']],()=>p.quality,v=>{keep('quality',v);app.quality()}),c.toggle('Name tags here',()=>p.tags,v=>{keep('tags',v);app.quality()})),
       group('Speaking to them',c.pick('My language',[['','Find out by itself'],['en','English'],['sq','Albanian'],['de','German'],['it','Italian'],['es','Spanish'],['fr','French']],()=>p.speech||'',v=>{keep('speech',v);room.speech=v}),c.toggle('Send at once',()=>p.sayNow,v=>keep('sayNow',v),'Off: the words wait in the message box, so that you can change them'),note('Click the microphone next to the message box, or hold V while you speak. The recording stays on this PC.')),
       group('Sound in this window',volume('master','Everything'),volume('voice','Voices'),volume('piano','Piano'),volume('effects','World sounds'),volume('music','Background music')),

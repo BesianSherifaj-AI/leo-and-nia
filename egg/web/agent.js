@@ -19,6 +19,7 @@ const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const kindOf=id=>/^t\d+$/.test(id)?'thing':String(id).replace(/\d+$/,'')
 const slots=['held','heldLeft','belt','pocket']
 const carrier=(s,id)=>Object.keys(s.people).find(n=>slots.some(k=>s.people[n][k]===id))||null
+const edible=(s,id)=>!!id&&(['apple','orange'].includes(id)||!!byId(s,id)?.food)
 
 // ---------- The body ----------
 // Shoulder forwards, shoulder sideways, elbow. Everything else is a mix of these.
@@ -239,19 +240,22 @@ export function scene(s,n,attention,helpId){
         ...readings,...(g.faults||[]).slice(0,2).map(f=>f.text)].filter(Boolean).join(', ')
     })
     const names=things.filter(t=>t.v!==2).map(t=>thingName(s,t))
-    const small=new Set()
-    for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&visible(b))
-      small.add(kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id))
+    const small=new Set(),foodNames=[]
+    for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&visible(b)){
+      const name=kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id)
+      small.add(name)
+      if(edible(s,id))foodNames.push(name)
+    }
     return {controls,attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n),
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
       people,places:[...places],small:[...small],rides,machines,
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...names,...parts.map(o=>o.name)],
-      food:held.some(id=>byId(s,id)?.food||['apple','orange'].includes(id)),holding:!!held.length,full:held.length===2,
+      foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
       riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
-  return {controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n),made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>id&&(byId(s,id)?.food||['apple','orange'].includes(id))),
+  return {controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n),made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',

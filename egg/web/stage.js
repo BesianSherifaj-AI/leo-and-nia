@@ -1,17 +1,18 @@
 // Host inputs live in the worker. Only the library and Keep survive a restart.
-import {enqueue,halt,jointLimits,move,snapPose} from './engine.js'
+import {createStage as bindLimbs,enqueue,halt,jointLimits,move,snapPose} from './engine.js'
 import {danceMoves} from './activities.js'
-import {dances,emotes} from './places.js'
+import {dances,emotes,stageRing as ring} from './places.js'
 import {noRoom,floorAt} from './grid.js'
+import {chestPoint} from './hands.js'
 
-const ring={x:0,z:9.18,radius:1.18},names=['Leo','Nia'],sides=['left','right']
+const names=['Leo','Nia'],sides=['left','right']
 const parts=['leftHand','rightHand','leftFoot','rightFoot','head']
 const motors=['walk','sidestep','turn','tilt','crouch','raise','pose','gaze','hold','salute','wave','rest','jump','dance','emote','body']
 export const stageMoves=[...new Set(['wave','salute','dance','spin','jump',...danceMoves,...dances,...emotes,'rest'])]
 const on=p=>!!p&&!p.away&&Math.hypot(p.x,p.z-ring.z)<=ring.radius+1e-6
 const valid=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
-const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),rad=Math.PI/180
+const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x))
 const require=(v,msg)=>{if(!v)throw Error(msg)}
 const label=v=>{
   require(typeof v==='string'&&v.trim()&&v.length<=40&&!/[\u0000-\u001f\u007f]/.test(v),'Use a name of 1–40 characters.')
@@ -80,9 +81,6 @@ function motor(step){
 const point=(x=0,y=0,z=0)=>({x,y,z})
 const add=(a,b,k=1)=>point(a.x+k*b.x,a.y+k*b.y,a.z+k*b.z)
 const sub=(a,b)=>add(a,b,-1)
-const len=a=>Math.hypot(a.x,a.y,a.z)
-const unit=a=>add(point(),a,1/(len(a)||1))
-const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z
 // The local right/up/forward basis is its own inverse.
 function turn(q,yaw){
   const c=Math.cos(yaw),s=Math.sin(yaw)
@@ -138,61 +136,23 @@ function gripPoint(p,part){
   const side=sideOf(part)
   return part.endsWith('Hand')?p[palm(side)]:p.feet[side]
 }
-// Project a dragged endpoint to its two-link reach and solve the pole on the bend circle.
-function pull(p,g,dt){
-  const arm=g.part.endsWith('Hand'),side=sideOf(g.part),sign=side==='left'?-1:1
-  const goal=g.returning?gripPoint(p,g.part):add(g.start,g.offset)
-  if(g.part==='head'){
-    if(!g.returning){
-      const v=turn(g.offset,p.yaw)
-      goal.x=g.start.x+v.x*150;goal.y=g.start.y+v.y*120-v.z*65
-    }
-    const x=clamp(goal.x,...jointLimits.headYaw),y=clamp(goal.y,...jointLimits.headPitch)
-    const q=spring(g,point(x,y),dt)
-    p.joints={...p.joints,headYaw:clamp(q.x,...jointLimits.headYaw),headPitch:clamp(q.y,...jointLimits.headPitch)}
-    return x!==goal.x||y!==goal.y?'Neck limit':''
+// Only head angles are an overlay. The motor solves every dragged limb
+// before contact, balance and attachment, just like a resident's own goal.
+function pullHead(p,g,dt){
+  const goal=gripPoint(p,'head')
+  if(!g.returning){
+    const v=turn(g.offset,p.yaw)
+    goal.x=g.start.x+v.x*150;goal.y=g.start.y+v.y*120-v.z*65
   }
-  const m=p.motor,j=p.joints||{},length=arm?.29:.403
-  const pitch=(j.torsoPitch||0)*rad-(m.lean||0),twist=(j.torsoYaw||0)*rad+(m.turn||0)
-  const socket=arm?turn(point(sign*.21,.925+.49*Math.cos(pitch),-.49*Math.sin(pitch)),twist):point(sign*.103,.91)
-  // turn() reflects the forward axis. The torso frame here is still local.
-  if(arm)socket.z*=-1
-  socket.x+=m.shift||0;socket.y-=p.crouch+(m.drop||0)
-  const offset=arm?0:.104,aim=local(p,goal)
-  aim.y+=offset
-  const safe=q=>{
-    q.y=Math.max(q.y,offset)
-    if(arm){
-      const near=Math.abs(q.z-socket.z)<.19&&q.y<socket.y+.4
-      if(near)q.x=sign*Math.max(.25,sign*q.x)
-      q.z=Math.max(q.z,socket.z-.32)
-    }else{
-      q.x=sign*clamp(sign*q.x,.055,.57)
-      q.y=Math.min(q.y,socket.y+.1)
-      q.z=clamp(q.z,-.45,.73)
-    }
-    const v=sub(q,socket),d=len(v),axis=d>1e-6?unit(v):point(0,-1)
-    const end=add(socket,axis,clamp(d,arm?.18:.31,2*length))
-    end.y=Math.max(offset,end.y)
-    return end
-  }
-  const target=safe({...aim}),wanted=world(p,add(target,point(0,-offset)))
-  const q=safe(add(local(p,spring(g,wanted,dt)),point(0,offset)))
-  const axis=unit(sub(q,socket)),d=len(sub(q,socket))
-  const pole=arm?point(.64*sign,-.98,-.7):point(sign*.1,0,1)
-  const bend=unit(add(pole,axis,-dot(pole,axis)))
-  const hinge=add(add(socket,axis,d*.5),bend,Math.sqrt(Math.max(0,length**2-d*d/4)))
-  const k=arm?'elbows':'knees'
-  p[k]={...p[k],[side]:world(p,hinge)}
-  const end=world(p,add(q,point(0,-offset)))
-  if(arm)p[palm(side)]=end
-  else p.feet={...p.feet,[side]:{...p.feet[side],...end,support:end.y<=p.y+.002?1:0,roll:0,pivot:0}}
-  return len(sub(aim,target))>.002?(arm?'Arm reach or body contact':'Leg reach or floor'):''
+  const x=clamp(goal.x,...jointLimits.headYaw),y=clamp(goal.y,...jointLimits.headPitch)
+  const q=spring(g,point(x,y),dt)
+  p.joints={...p.joints,headYaw:clamp(q.x,...jointLimits.headYaw),headPitch:clamp(q.y,...jointLimits.headPitch)}
+  return x!==goal.x||y!==goal.y?'Neck limit':''
 }
 
 export function createStage(s,life,notify=()=>{},now=()=>performance.now()/1000){
   const book=s.stageControls??={people:{},poses:[],routines:[]}
-  const controls={}
+  const controls={},limbs=bindLimbs(s)
   for(const n of names){
     const saved=book.people[n]??={}
     if(saved.keep)saved.keep={...ring}
@@ -250,6 +210,7 @@ export function createStage(s,life,notify=()=>{},now=()=>performance.now()/1000)
   function stop(n,release=false){
     const c=controls[n],p=s.people[n]
     uncover(n)
+    if(p&&c.grab&&c.grab.part!=='head')limbs.release(n,c.grab.part)
     if(p&&(c.drive||c.mirror||c.run))p.walk=0
     if(c.run?.start&&p===c.person){
       Object.assign(p,c.run.start)
@@ -401,8 +362,10 @@ export function createStage(s,life,notify=()=>{},now=()=>performance.now()/1000)
           break
         case 'drop':
           if(c.grab&&!c.grab.returning){
-            c.grab.returning=true;c.grab.remaining=.38;c.limit=''
-            note(n,'The host let go of your '+human(c.grab.part)+'.')
+            const part=c.grab.part
+            if(part==='head'){c.grab.returning=true;c.grab.remaining=.38;c.limit=''}
+            else stop(n)
+            note(n,'The host let go of your '+human(part)+'.')
           }
           break
         case 'freeze':case 'pose':{
@@ -432,6 +395,19 @@ export function createStage(s,life,notify=()=>{},now=()=>performance.now()/1000)
       if(!available(n)){stop(n,true);continue}
       if(c.drive?.until<t){stop(n);note(n,'The host movement control ended.')}
       if(c.grab?.until<t&&!c.grab.returning)command('drop',{who:n})
+      const g=c.grab
+      if(g&&g.part!=='head'){
+        let goal=add(g.start,g.offset)
+        g.limit=''
+        if(g.part.endsWith('Hand')){
+          // Dragging beyond the edge of the picture should extend an arm,
+          // not pull the entire torso several metres off balance.
+          const shoulder=chestPoint(p,[g.part==='leftHand'?-.21:.21,.11,0])
+          const d=sub(goal,shoulder),distance=Math.hypot(d.x,d.y,d.z)
+          if(distance>.58){goal=add(shoulder,d,.58/distance);g.limit='Arm reach'}
+        }
+        limbs.hold(n,g.part,spring(g,goal,dt))
+      }
       if(c.mirror&&(!available(c.mirror.name)||s.people[c.mirror.name].away)){
         stop(n);note(n,'Your partner is gone. Mirroring stopped.')
       }
@@ -482,9 +458,13 @@ export function createStage(s,life,notify=()=>{},now=()=>performance.now()/1000)
         Object.assign(p,c.park);c.park=null
       }
       if(c.mirror||!c.grab&&!c.frozen&&!task?.frame)continue
+      if(c.grab&&c.grab.part!=='head'){
+        c.limit=limbs.inspect(n,c.grab.part).reason||c.grab.limit
+        continue
+      }
       cover(n)
       if(c.grab){
-        const limit=pull(p,c.grab,dt)
+        const limit=pullHead(p,c.grab,dt)
         if(!c.grab.returning)c.limit=limit
       }else{
         applyPose(p,c.frozen||task.frame)

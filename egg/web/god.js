@@ -15,11 +15,13 @@ import {runProgram,program as chipProgram,describe,settleDesign} from './chips.j
 import {freeGround} from './agent.js'
 import {zone} from './nav.js'
 import {worldData} from './agenda.js'
+import {motionSettings} from './eye-memory.js'
 
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Math.min(b,Number(v))):d
 const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const halting=/^\W*(?:(?:please|hey|ok(?:ay)?|now|both|everyone|everybody|all|you|guys|of|two)\W+)*(?:stop|wait|freeze|pause|halt|hold on|enough|ndalo?|ndaluni|prit|mjaft)\b\W*(.*)$/i
 export const settings={
+  motion:v=>motionSettings({settings:{motion:v}}),
   auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,captions:Boolean,
   bodies:v=>v==='simple'?'simple':'real',
   hidePlace:Boolean,gather:Boolean,figures:Boolean,thoughts:Boolean,

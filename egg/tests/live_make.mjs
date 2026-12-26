@@ -8,8 +8,15 @@ import {gear,hostWork} from '../web/workshop.js'
 import {diagnostics,ready,dispose} from '../web/mechanics.js'
 import {step as express} from '../web/express.js'
 import {follow} from '../web/cues.js'
+import {moveInfo} from '../web/moves.js'
+import {stageRing} from '../web/places.js'
 
 const tasks={
+  cat:'Draw a cat on the board over several turns.',
+  house:'Build a small house outside.',
+  tune:'Play an original tune.',
+  move:'Invent a move of your own, try it and keep it.',
+  robot:'Go on the stage and act like a robot.',
   car:'Make a small toy car with a joystick that really drives. Drive it.',
   lamp:'Make a lamp with a button and use the button to light it.',
   cup:'Design your own small 3D cup, save it in the shared library and use it in a building.'
@@ -31,9 +38,11 @@ function decide(request,left){
   }
 }
 async function trial(prompt,limit,prefix=[]){
-  const s=createWorld(),who='Leo',m=s.minds[who],end=Date.now()+720000
+  const s=createWorld(),who='Leo',m=s.minds[who],end=Date.now()+Math.min(155000,Number(process.env.EGG_TRIAL_MS)||155000)
   s.settings={auto:false,manner:'order'}
   const records=[],travel={},seen=new Map(),peak={},powered={},tyres={}
+  const body=s.people[who],actions=[]
+  let previous
   let model,stopped='',pending,loaded=false,idle=0
   function report(result){
     if(!pending)return
@@ -42,6 +51,9 @@ async function trial(prompt,limit,prefix=[]){
   }
   function state(){
     return {time:+s.time.toFixed(2),activity:m.doing?.kind,task:m.tasks[0]?.status,
+      actions:actions.slice(-20),stageDistance:+Math.hypot(body.x-stageRing.x,body.z-stageRing.z).toFixed(2),
+      movement:moveInfo(s,who),lines:s.lines.length,garden:s.boards.garden.lines.length,gallery:s.gallery.map(a=>[a.title,a.lines.length]),
+      sites:s.grid.makes.map(a=>a.name),tune:s.tune&&{title:s.tune.title,bpm:s.tune.bpm,notes:s.tune.notes.length,over:s.tune.over},
       feedback:m.error||m.doing?.told||m.doing?.log?.at(-1)||m.result?.result||m.tasks[0]?.result,
       library:hostWork(s).library.map(a=>a.ref+' '+a.name),forms:s.forms?.length,placed:s.forms?.filter(f=>f.ref).map(f=>f.ref),blocks:Object.keys(s.grid.cells).length,
       peak,powered,tyres,printing:s.prints?.length||0,
@@ -63,7 +75,7 @@ async function trial(prompt,limit,prefix=[]){
     model=answer.model
     for(const call of answer.calls){
       report('Rejected by dispatcher. The next request includes the reason.')
-      pending={number:records.length+1,kind,...call}
+      pending={number:records.length+1,kind,...call,decision:call===answer.calls.at(-1)?structuredClone(answer.result):undefined}
       records.push(pending)
     }
     if(answer.error){stopped=answer.error;report(answer.error);throw Error(stopped)}
@@ -77,6 +89,10 @@ async function trial(prompt,limit,prefix=[]){
   try{
     for(let i=0;i<24000&&!stopped&&Date.now()<end;i++){
       express(s,.05);follow(s,.05);tick(s,.05);life.step(.05)
+      if(body.action!==previous){
+        previous=body.action
+        if(previous)actions.push([+s.time.toFixed(2),previous.op,previous.cmd||previous.target||previous.name||previous.to])
+      }
       await new Promise(done=>setImmediate(done))
       if(!loaded&&diagnostics(s).imports){await ready(s);loaded=true}
       for(const t of s.things){

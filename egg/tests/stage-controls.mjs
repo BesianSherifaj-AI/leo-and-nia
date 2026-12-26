@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,enqueue,snapPose,tick} from '../web/engine.js'
+import {chestPoint} from '../web/hands.js'
 import {createStage,stageMoves} from '../web/stage.js'
 import {createLife} from '../web/life.js'
 
@@ -82,6 +83,8 @@ test('springs move both palms and soles with constrained reach, free the body on
     const get=()=>arm?p[left?'left':'hand']:p.feet[side]
     const start={...get()},delta={part,x:left?.18:-.18,y:.46,z:.19}
     command('pull',delta);run()
+    const key=arm?side:part
+    assert.ok(p.goals[key].live)
     assert.ok(get().y>start.y&&get().y<start.y+.04)
     run(24)
     assert.ok(get().y-start.y>.41,part);assert.equal(status().pull,part)
@@ -91,7 +94,11 @@ test('springs move both palms and soles with constrained reach, free the body on
     assert.ok(dist(mid,get())<.003,'refresh does not accumulate its offset')
     command('pull',{...delta,x:left?4:-4,y:4,z:4});run(30)
     assert.match(status().limit,/reach/)
-    const socket={x:p.x+(left?1:-1)*(arm?.21:.103),y:arm?1.415:.91,z:p.z}
+    // On this mark yaw is pi. Lifting a sole shifts the pelvis onto the
+    // supporting leg, and the shoulders follow the moving chest.
+    const {shift,advance,drop}=p.motor
+    const socket=arm?chestPoint(p,[left?-.21:.21,.11,0]):
+      {x:p.x+(left?.103:-.103)-shift,y:p.y+.91-p.crouch-drop,z:p.z+advance}
     const hinge=(arm?p.elbows:p.knees)[side],end={...get(),y:get().y+(arm?0:.104)}
     const length=arm?.29:.403
     assert.ok(Math.abs(dist(socket,hinge)-length)<1e-5,part)
@@ -100,6 +107,7 @@ test('springs move both palms and soles with constrained reach, free the body on
     if(arm)command('drop')
     run(60)
     assert.equal(status().pull,'');assert.equal(stage.active(),false)
+    assert.equal(p.goals?.[key],undefined)
     assert.ok(dist(get(),start)<.02)
   }
 })

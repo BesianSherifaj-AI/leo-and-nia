@@ -91,7 +91,9 @@ export const boardSpots=[{id:'wall',name:'big board',x:0,z:-4.1,yaw:0},{id:'gard
 export const pond={x:17,z:8,r:4.2}
 export const campfire={x:-12.6,z:16.4}
 export const makers={x:-19,z:4,half:8}
+export const stageRing={x:0,z:9.18,radius:1.18}
 export const landmarks={
+  stage:{x:stageRing.x,z:stageRing.z,near:.35,about:'performance circle on the terrace just outside the door'},
   door:{x:0,z:6.9,near:.5,about:'the way in and out of the Egg'},terrace:{x:0,z:10.2,near:.7,about:'wooden deck in front of the door'},
   pitch:{x:pitch.x,z:pitch.z,near:1.2,about:'football pitch with two goals'},'red goal':{x:pitch.x-pitch.rx,z:pitch.z,near:1.1,about:'goal on the west side'},'blue goal':{x:pitch.x+pitch.rx,z:pitch.z,near:1.1,about:'goal on the east side'},
   pond:{x:pond.x,z:pond.z,near:pond.r+.6,about:'small pond'},campfire:{x:campfire.x,z:campfire.z,near:1.5,about:'fire pit to sit around'},

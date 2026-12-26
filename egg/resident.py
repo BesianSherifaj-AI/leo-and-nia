@@ -54,8 +54,15 @@ def _ways(kind, fields, thought):
                 work = {"see": fields["see"], main: full, **work}
             if "give up" in (work.get("then") or {}).get("enum", []):
                 work["then"] = one([k for k in work["then"]["enum"] if k != "give up"])  # Giving up has its own answer without a new piece.
-            extra = {"phrase": ["bpm"], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"]}.get(kind, [])
-            ways.append((tuple(dict.fromkeys([main, *base, *extra])), work))
+            extra = {"phrase": ["bpm"], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"], "moves": ["see"]}.get(kind, [])
+            need = tuple(dict.fromkeys([main, *base, *extra]))
+            if kind == "site" and work.get("say") is not None:
+                # Keep see and the edit adjacent. A resident who starts with
+                # words can make the same edit without giving up that turn.
+                ways.append((need, {k: v for k, v in work.items() if k != "say"}))
+                ways.append((("say", *need), {"say": fields["say"], **work}))
+            else:
+                ways.append((need, work))
     ends = [k for k in (fields.get("then") or {}).get("enum") or [] if k in ("finished", "give up", "leave")]
     if ends and kind != "choose":
         rest = {k: v for k, v in fields.items() if k in ("focus", "mind", "say", "title", "see", "think")}
@@ -171,6 +178,7 @@ def _control(raw):
 
 
 def _spoken(text, said):
+    text = express.distinct_cues(text)
     cues = list(express.SPOKEN.finditer(text))
     if len(cues) > BRACKETS:
         text = text[:cues[BRACKETS].start()] + express.SPOKEN.sub("", text[cues[BRACKETS].start():])
@@ -228,8 +236,8 @@ def turn(kind, c, voice, ask, said, identity=""):
             if workshop.get("kind") != "assembly":
                 fields["saveTurn"] = words(40)
                 fields["profile"] = hands.some(hands.some({"type": "number"}, 2, 2), 3, 12)
-            rules = make.SHEET
-            task = ('Use the fewest parts or points needed. For revolved shapes prefer saveTurn. '
+            rules += "\n" + make.SHEET
+            task += ('\nUse the fewest parts or points needed. For revolved shapes prefer saveTurn. '
                     'For machines use sheet ending in test; save; build. Inspect via ops. Python commands: '
                     + ", ".join(fields["do"]["enum"][:-1]) + '. Leave exits this session.\n')
             if c.get("files"):
@@ -237,12 +245,6 @@ def turn(kind, c, voice, ask, said, identity=""):
             if c.get("program"):
                 task += "Current Python: " + act.excerpt(c["program"], 700) + "\n"
         rules += "\n" + make.RULES
-<<<<<<< here
-        if any("=chip" in line for line in workshop.get("summary", "").splitlines()):
-            task += ('Machine chip at 10 Hz. Sheet: program FILE def tick():|STATEMENT|STATEMENT ; '
-                     'transfer FILE DEVICE.CABLE DEVICE.CHIP . Use | for indented lines. '
-                     'read("in"/"in2") and write("out"/"out2",value). Cable .a or .b must be wired to chip.usb and within 2 m of computer.\n')
-=======
         if not workshop.get("kind") and hasattr(make, "SOLID") and hasattr(make, "MACHINE"):
             # A new, empty editor offers both vocabularies. Its first operation
             # determines which of them will work for the rest of this batch.
@@ -251,7 +253,10 @@ def turn(kind, c, voice, ask, said, identity=""):
             rules += ("\nA solid box takes id, size and at. There is no colour field. "
                       "set changes assembly ratings only. For four views use look, mode four, focus an ID or an empty string.")
         task += "\nFor workshop operations use ops alone, without do or program.\n"
->>>>>>> team 6
+        if any("=chip" in line for line in workshop.get("summary", "").splitlines()):
+            task += ('Machine chip at 10 Hz. Sheet: program FILE def tick():|STATEMENT|STATEMENT ; '
+                     'transfer FILE DEVICE.CABLE DEVICE.CHIP . Use | for indented lines. '
+                     'read("in"/"in2") and write("out"/"out2",value). Cable .a or .b must be wired to chip.usb and within 2 m of computer.\n')
         task += make.words_for(workshop).removeprefix(make.RULES) if hasattr(make, "words_for") else str(workshop.get("summary") or "")
     spoken = "reply" if kind == "hear" else "say"
     if not c.get("muted") and (v2 or not c.get("quiet")):
@@ -260,6 +265,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         fields.pop("gesture", None)  # All live gestures belong to the bracketed line.
         ids = [t["id"] for t in (c.get("attention") or {}).get("targets") or [] if len(t["id"]) <= 96]
         fields = {"focus": one([""] + ids), "mind": words(206), **fields}
+    if spoken in fields:
+        fields = {**{k: fields[k] for k in ("focus", "mind", spoken) if k in fields}, **fields}
     schema = {**obj(**fields), "required": ["steps", "then"] if kind == "act" else ["answer"] if kind == "asked" else []}
     quick = None
     if kind == "hear":
@@ -278,13 +285,13 @@ def turn(kind, c, voice, ask, said, identity=""):
         if v2:
             step_rule, aliases = act.quick_step(fields["steps"])
             extras = {k: v for k, v in fields.items() if k in ("focus", "mind", "reply", "when", "remember")}
-            short = {**obj(quick=step_rule, **extras), "required": ["quick"]}
+            short = {**obj(**extras, quick=step_rule), "required": ["quick"]}
             schema["anyOf"].insert(0, short)
             quick = (short, aliases, work[0])
             if "reply" in fields:
                 # A question about a past event needs no physical step or task.
                 answer = obj(answer=fields["reply"], **{k: fields[k] for k in ("focus", "mind", "remember")})
-                schema["anyOf"].insert(0, {**answer, "required": ["answer"]})
+                schema["anyOf"].append({**answer, "required": ["answer"]})
                 task += ('\nFor a question or conversation, {"answer":"..."} gives just your words or brackets, '
                          'including {"answer":""} for silence. No steps are needed to answer what you saw.')
     elif v2 and kind == "act":
@@ -292,7 +299,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         schema["anyOf"] = [{**obj(**fields), "required": ["steps", "then"]},
                            {**obj(**private), "required": ["mind"]}]
     # After one thought comes the work or its end. More thoughts still fit beside the work.
-    thought = kind != "choose" and bool(c.get("plan") or c.get("help"))
+    thought = kind != "choose" and bool(c.get("considered") or c.get("plan") or c.get("help"))
     if kind == "code":
         # At the computer an answer works in the workshop, works with a program or uses mind. Leaving is a choice too.
         # Words come first in every form, so somebody who starts with talking can still go on and do it.
@@ -348,9 +355,16 @@ def turn(kind, c, voice, ask, said, identity=""):
             result = c.pop("feedback")
             if result not in task:
                 task += "\nLatest result: " + act.excerpt(result, 700)
+    if kind in _MAIN and c.get("task") and c["task"] != c.get("subject"):
+        task += "\nOriginal task: " + act.excerpt(c["task"], 900)
     text = _evidence(c) + "\n\n" + task
     if spoken in fields:
         text += "\nOptional words or bracket cues go in " + spoken + "."
+    if order and kind == "hear":
+        text += ("\nAn answer is conversation and ends this turn immediately. For work, include your words in reply "
+                 "alongside quick or kind order with steps. For a project the start step opens its tools now. "
+                 'No future action follows a promise by itself. Only {"kind":"stop","reply":"..."} '
+                 'cancels an activity. It also works when you are idle. Reply in your own words.')
     image = c.get("image") if c.get("vision") is not False else None
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
     options.setdefault("tokens", 240)
@@ -362,7 +376,15 @@ def turn(kind, c, voice, ask, said, identity=""):
         return read(raw)
     except ValueError as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
-        told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened. Choose again, the same thing or another."
+        told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
+        if isinstance(e, act.UnresolvedReference):
+            told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
+                     "or report the obstacle truthfully.")
+            if order and kind == "hear":
+                told += (' If there is no way to do it now, {"kind":"cannot","reply":"..."} explains why. '
+                         'Use the actual choices above. No observation or memory can put a missing object in your hand.')
+        else:
+            told += " Choose again, the same thing or another."
         return read(ask(system, [content[0], {"type": "text", "text": told}] if image else told, schema, **options))
 
 

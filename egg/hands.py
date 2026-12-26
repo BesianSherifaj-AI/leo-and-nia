@@ -1,5 +1,6 @@
 """What the residents do with their own hands, one decision at a time. The model sees the real
 state, says where its hand goes, and looks again. There are no templates here."""
+import json
 import manual
 import re
 
@@ -46,8 +47,8 @@ def some(item, lo, hi):
 CARE = "\nDo not make hateful, sexual or gory content or mock a real person."
 DRAW = """On the whiteboard x runs from 0 left to 100 right, y from 0 top to 100 bottom. Each stroke has a part label, color, tool, brush width 1–20, hand and [x,y] points. Markers are clean, chalk rough, spray soft, neon glows and eraser removes. Round and box use two opposite corners. Fill covers what lies beneath. A line joins points, a curve bends through 3–9, dots mark individual points.""" + CARE
 BUILD = """The rug grid has 10 blocks on each axis. x 0 left to 9 right, y 0 ground to 9 top, z 0 front to 9 back. A placement fills every block between from and to inclusive. Each block needs ground or an existing neighbour. Occupied blocks cannot be replaced or removed.""" + CARE
-PLAY = f"""At the piano you can compose original music. Never play an existing song. Each note is "NOTE beats" or "rest beats". Keys: {NOTES}, # for sharps, + joins simultaneous keys. Beats 0.25–4, bpm 50–170."""
-DANCE = "Moves last 3–30 tenths of a second each. Freeze holds still."
+PLAY = f"""At the piano you can compose original music. Never play an existing song. Each entry contains one note or chord and one duration, with no further notes after the duration. Each note is "NOTE beats" or "rest beats". Keys: {NOTES}, # for sharps, + joins simultaneous keys. Beats 0.25–4, bpm 50–170."""
+DANCE = manual.DANCE
 HOOP = """The hoop is 2.35 m high. A throw takes power 0–100, arc 30–75 degrees upwards and aim -20 left to 20 right. The engine measures where the ball goes."""
 KINDS = ("stroke", "blocks", "phrase", "moves", "shot", "step", "look", "remark")
 
@@ -76,9 +77,46 @@ def request(kind, c):
         view = str(c.get("views") or "")[:1600]
         return (manual.BUILD if roomy(c) else BUILD), "Now up to 4 placements. keep going gives you the next ones after you have looked, for as many turns as you want." + LOOK + _aim(c, "build") + " Dot is empty.\n" + view, dict(see=words(110), blocks=some(block, 0, 4), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
     if kind == "phrase":
-        return PLAY, "Now a phrase of up to 16 entries. keep going continues the piece for as long as you want.", dict(bpm=number(50, 170), notes=some(words(22), 0, 16), then=one(THEN), title=words(46)), dict(temperature=.85, tokens=320)
+        return PLAY, "Now a phrase of up to 16 entries. keep going continues the piece for as long as you want. finished ends the piece successfully after these notes or after the last phrase. give up reports the task as unfinished.", dict(bpm=number(50, 170), notes=some(words(22), 0, 16), then=one(THEN), title=words(46)), dict(temperature=.85, tokens=320)
     if kind == "moves":
-        return (manual.DANCE if roomy(c) else DANCE), "Now up to 8 moves. keep going continues for as long as you want. Music: " + tidy(c.get("music"), 60), dict(moves=some(obj(move=one(MOVES), tenths=number(3, 30)), 0, 8), then=one(THEN[:2])), dict(temperature=.95, tokens=300)
+        num = {"type": "number"}
+        joints = "headYaw headPitch eyeYaw eyePitch torsoYaw torsoPitch step side turn crouch weight lean relax soft".split()
+        parts = "Shoulder ShoulderOut Elbow Wrist Hand Hip Knee Ankle Thumb Index Middle Ring Pinky".split()
+        joints.extend(side + part for side in ("left", "right") for part in parts)
+        vals = obj(**dict.fromkeys(joints, num), left=some(num, 3, 3), right=some(num, 3, 3), jump=number(0, 1))
+        keys = some(obj(t=num, values={**vals, "required": []}), 1, 8)
+        title = words(40)
+        def command(names, **fields):
+            return obj(cmd=one(names.split("|")), **fields)
+        record = c.get("movement") or {}
+        choices = [obj(name=title, keys=keys)]
+        # Older rooms may omit the draft field. A known empty library or
+        # missing draft cannot supply keys for a command that depends on them.
+        if record.get("draft", True):
+            choices += [command("edit", changes=keys), command("review"),
+                        command("keep", name=title, replace={"type": "boolean"})]
+        if record.get("mine", True):
+            choices += [command("play|sync", name=title), command("teach", name=title, to=title),
+                        command("routine", name=title, routine=some(title, 1, 12), bpm=number(20, 300))]
+        if record.get("lessons", True):
+            choices.append(command("learn", by=title, name=title, **{"as": title}))
+        choices += [command("posture", weight=num, lean=num, relax=num), command("getup|reset posture")]
+        item = {"anyOf": choices}
+        state = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        text = "Your movement record " + state + "\nMusic: " + tidy(c.get("music"), 60)
+        if record.get("draft"):
+            save = dict(cmd="keep", name=record["draft"], replace=False)
+            text += ("\nYour saved move names are " + json.dumps(record.get("mine", []), ensure_ascii=False) +
+                     ". Only a successful keep adds a draft to that list. It can be kept even if some joints fell short. "
+                     "To add it to your move library use moves: [" + json.dumps(save, ensure_ascii=False) +
+                     "]. Choose a free name, or replace true to overwrite your own move. "
+                     "A memory note saves no keys. Finished alone leaves the library unchanged. "
+                     "Only libraryStatus confirms a save. You can also revise, try another move or stop.")
+        else:
+            text += ("\nNo draft yet. A first trial takes name and keys, then keep going lets you review it and decide about keeping it. "
+                     "Time starts in the present pose. Allow time before the first target.")
+        fields = dict(see=words(110), moves=some(item, 0, 1), then=one(THEN))
+        return DANCE, text, fields, dict(temperature=.6, tokens=1200)
     if kind == "shot":
         return (manual.HOOP if roomy(c) else HOOP), "Distance (m): " + tidy(c.get("distance"), 20), dict(thinking=words(90), power=number(0, 100), arc=number(30, 75), aim=number(-20, 20), then=one(THEN[:2])), dict(temperature=.4)
     if kind == "step":
@@ -100,6 +138,22 @@ def checked(kind, r):
         r["see"] = speech(r["see"], 110)
     if "title" in r:
         r["title"] = name(r["title"])
+    if kind == "moves":
+        # Reject malformed keyframes before dispatch so the resident can
+        # correct the same turn. The body still measures and reports reach.
+        for move in r["moves"]:
+            previous = -1
+            for key in move.get("keys", move.get("changes", [])):
+                t, values = key["t"], key["values"]
+                if not 0 <= t <= 90 or t <= previous:
+                    raise ValueError("Move times must increase from 0 to 90 seconds.")
+                previous = t
+                if not values.keys() - {"soft"} or not 0 <= values.get("soft", 0) <= 1:
+                    raise ValueError("Each key needs a movement. Softness must be between 0 and 1.")
+                for side in ("left", "right"):
+                    if any(abs(v) > 10 for v in values.get(side, [])):
+                        raise ValueError(f"{side} takes three chest offsets in metres, each within -10 to 10. "
+                                         f"Use {side}Shoulder, {side}ShoulderOut and {side}Elbow for angles.")
     if kind == "stroke":
         for row in r.get("strokes", []):
             row["color"], row["name"], row["part"] = INK[row["color"]], row["color"], tidy(row["part"], 26)

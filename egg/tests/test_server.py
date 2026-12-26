@@ -279,7 +279,8 @@ class BrainTest(unittest.TestCase):
 
     def test_every_decision_leaves_room_to_stop_or_stay_silent(self):
         answers = {"blocks": {"see": "", "blocks": [{"part": "wall", "color": "wood", "from": [0, 0, 0], "to": [3, 1, 0]}], "then": "give up", "title": ""},
-                   "phrase": {"bpm": 90, "notes": ["C4 1"], "then": "finished", "title": "Short"}, "moves": {"moves": [{"move": "spin", "tenths": 10}], "then": "finished"},
+                   "phrase": {"bpm": 90, "notes": ["C4 1"], "then": "finished", "title": "Short"},
+                   "moves": {"see": "I am standing.", "moves": [{"name": "Turn", "keys": [{"t": 1, "values": {"turn": 30}}]}], "then": "finished"},
                    "shot": {"thinking": "", "power": 40, "arc": 50, "aim": 0, "then": "finished"}, "step": {"next": "water bed 1"}}
         for kind, value in answers.items():
             self.reply({**value, "say": ""})

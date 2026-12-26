@@ -66,11 +66,26 @@ class Line(str):
     express, tone, unknown = (), (), ()
 
 
+def distinct_cues(text):
+    """Collapse adjacent repeats before counting brackets or scheduling movements."""
+    previous, end = None, 0
+
+    def keep(match):
+        nonlocal previous, end
+        key = " ".join(match.group(1).casefold().split())
+        repeated = key == previous and not text[end:match.start()].strip()
+        previous, end = key, match.end()
+        return "" if repeated else match.group()
+
+    return SPOKEN.sub(keep, text)
+
+
 def read(text):
     """Splits a line into the spoken words and the cues. Brackets nobody understands are reported, not guessed."""
     text, spoken, cues, tone, unknown, last, wait, before = str(text or ""), "", [], [], [], 0, 0, None
     if "[" not in text:
         return Line(text)
+    text = distinct_cues(text)
     total = _words(SPOKEN.sub(" ", text))
     for m in SPOKEN.finditer(text):
         spoken += text[last:m.start()] + " "

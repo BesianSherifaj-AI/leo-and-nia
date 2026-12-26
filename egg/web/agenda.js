@@ -7,6 +7,7 @@ import {settle as settleJob,openPolicies} from './agent.js'
 import {workApply} from './workbench.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
+import {moveReceipt} from './moves.js'
 import {runProgram,describe,settleDesign,program as chipProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {freeGround,surroundings,pantryText} from './agent.js'
@@ -489,21 +490,24 @@ const own={
       if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
       const notes=a.next;a.next=null
       // A pianist thinks about the next phrase while the hands still play this one.
-      return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}
+      return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,bpm:a.nextBpm,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}
     }
     if(a.then)return done
     if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
     return {need:'phrase'}
   },
   dance(s,n,a){
-    const p=s.people[n]
-    if(p.held||down(p))return act(emptyHand(p,a))
-    if(a.next){
-      const moves=a.next;a.next=null
-      return {act:[...(near(p,'stage',1.6)?[]:[{op:'station',target:'stage'}]),{op:'dance',moves}],ahead:a.then||a.turn>=limits.dance?null:'moves'}
+    if(a.next?.length){
+      const list=a.next,first=list[0];a.next=null
+      if(first.move)return act([{op:'dance',moves:list}])
+      const {cmd,weight,lean,relax}=first
+      if(cmd==='getup')return act([{op:'getup'}])
+      if(cmd==='posture'||cmd==='reset posture')
+        return act([{op:'posture',posture:cmd==='posture'?{weight,lean,relax}:null}])
+      if(cmd==='sync')return act([{op:'move',cmd:'play',name:first.name,sync:true}])
+      return act([{...first,op:'move'}])
     }
-    if(a.then)return done
-    if(!near(p,'stage',1.6))return act([{op:'station',target:'stage'}])
+    if(a.then){a.told=moveReceipt(s,n);return done}
     return {need:'moves'}
   },
   hoops(s,n,a){
@@ -630,7 +634,8 @@ const own={
     return {need:'code'}
   },
   wander(s,n,a){
-    return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:a.pick}],()=>'You walked over to the '+a.pick+'.')
+    const go=a.pick==='stage'?{op:'go',to:a.pick}:{op:'station',target:a.pick}
+    return visit(s,n,a,[...stand(s.people[n]),go],()=>'You walked over to the '+a.pick+'.')
   },
   snack(s,n,a){
     if(made(s,n,a,'eat'))return done
@@ -752,6 +757,7 @@ export function next(s,n){
       return a.fabricated?wait(.05):{fail:a.told}
     }
     if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
+    if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
     if(m.result&&!m.result.ok){a.fails++;a.why=m.result.result}
     else if(a.fails)a.fails-=.5
     a.sent=undefined

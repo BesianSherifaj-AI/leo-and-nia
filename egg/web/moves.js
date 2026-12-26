@@ -272,12 +272,18 @@ export function moveAction(a){
   if(a.beatAt!=null){check(finite(a.beatAt)&&Math.abs(a.beatAt)<1e12,'Expected a beat time in world seconds');job.beatAt=a.beatAt}
   return job
 }
+// The music bus gives a live tune priority over the stage pulse. An
+// unmeasured tune never borrows the tempo of the muted metronome.
+function playingBeat(s){
+  if(s.tune&&!s.tune.over)return {at:s.tune.at,bpm:s.tune.bpm??null}
+  return s.stage?.active&&s.stage.beat?{at:0,bpm:s.stage.bpm??null}:null
+}
 export function moveInfo(s,n){
   const p=resident(s,n),t=s.moveTrials?.[n]
   return {mine:(s.moves||[]).filter(m=>m.by===n).map(m=>m.name),
     lessons:(s.moveLessons||[]).filter(l=>l.to===n).map(l=>({name:l.name,by:l.by})),
     posture:p.posture?{...p.posture}:null,last:t?.report?.text||'',draft:t?.draft?.name||null,
-    beat:s.tune&&!s.tune.over?{at:s.tune.at,bpm:s.tune.bpm??null}:null}
+    beat:playingBeat(s)}
 }
 export function reviewMove(s,n){
   resident(s,n)
@@ -312,7 +318,7 @@ function issue(state,what,time=state.time){
     report.limits.push({t:round(time),what})
 }
 function start(s,n,p,a,dt){
-  const draft=scoreFor(s,n,a),tune=a.sync&&!s.tune?.over?s.tune:null
+  const draft=scoreFor(s,n,a),tune=a.sync?playingBeat(s):null
   const bpm=a.bpm??tune?.bpm,anchor=a.beatAt??tune?.at
   if(a.sync||a.beatAt!=null){
     check(finite(bpm)&&bpm>=20&&bpm<=300,'No measured tempo. Supply bpm')
@@ -621,11 +627,20 @@ export function reviewImage(s,n){
 }
 // Keep a full resident-authored draft private. Limit model context even for a
 // long combined routine. The complete, inspectable record remains in the save.
+// Finishing a performance and storing its keys are separate operations.
+export function moveReceipt(s,n){
+  const draft=s.moveTrials?.[n]?.draft
+  if(!draft)return 'No move has been tried yet.'
+  const keys=JSON.stringify(draft.keys)
+  const saved=(s.moves||[]).filter(m=>m.by===n&&JSON.stringify(m.keys)===keys).map(m=>m.name)
+  return saved.length?'Latest trial saved as '+saved.join(', ')+'.':'Latest trial "'+draft.name+'" is a draft only. Its keys are not saved.'
+}
 export function moveTurn(s,n,see=true){
   const info=moveInfo(s,n),trial=s.moveTrials?.[n],r=trial?.report
   const indices=r?.samples.length>8?[0,1,2,3,r.samples.length-4,r.samples.length-3,r.samples.length-2,r.samples.length-1]:null
   const sample=items=>indices?indices.map(i=>items[i]).filter(Boolean):items?.slice(0,8)
   return copy({...info,mine:info.mine.slice(-24),lessons:info.lessons.slice(-12),
     keys:sample(trial?.draft.keys),actual:sample(r?.samples),total:trial?.draft.keys.length||0,
+    limits:r?.limits,completedAsRequested:r?.ok,libraryStatus:moveReceipt(s,n),
     balance:r?.balance.filter(x=>x.state!=='stable').slice(-4),image:see?reviewImage(s,n):undefined})
 }

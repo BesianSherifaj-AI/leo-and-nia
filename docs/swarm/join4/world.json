@@ -1,0 +1,438 @@
+{
+  "method": "Live LM Studio through the shared model slot. One response at a time in a fresh simulated world, text and measured state, no camera or audio output. No replayed decisions. Gallery and construction geometry independently checked by replaying these runs.",
+  "cases": [
+    {
+      "prompt": "Draw a cat on the board over several turns.",
+      "model": "qwen4-35b-a3b-uncensored",
+      "task": "done",
+      "stopped": "Finished",
+      "answers": [
+        {
+          "kind": "hear",
+          "seconds": 2.11,
+          "steps": [
+            {
+              "do": "start",
+              "activity": "draw"
+            }
+          ],
+          "feedback": "Right hand holds pen"
+        },
+        {
+          "kind": "stroke",
+          "seconds": 3.02,
+          "private": "attend",
+          "feedback": "Right hand holds pen"
+        },
+        {
+          "kind": "stroke",
+          "seconds": 3.89,
+          "then": "keep going",
+          "say": "Cat. Head first.",
+          "parts": [
+            "head",
+            "left ear",
+            "right ear"
+          ],
+          "feedback": "- right ear: gray, brush 6, line [[63,22],[70,6],[52,16],[63,22]]",
+          "boardSegments": 79
+        },
+        {
+          "kind": "stroke",
+          "seconds": 3.89,
+          "then": "keep going",
+          "say": "Eyes and nose.",
+          "parts": [
+            "left eye",
+            "right eye",
+            "nose"
+          ],
+          "feedback": "- nose: pink, brush 4, line [[48,35],[52,35],[50,38],[48,35]]",
+          "boardSegments": 182
+        },
+        {
+          "kind": "stroke",
+          "seconds": 5.89,
+          "then": "finished",
+          "say": "Whiskers and a mouth. Face is done.",
+          "parts": [
+            "whiskers",
+            "whiskers",
+            "mouth"
+          ],
+          "feedback": "- drawing “Cat on the Board”: finished"
+        },
+        {
+          "kind": "act",
+          "seconds": 2.97,
+          "then": "finished",
+          "steps": [
+            {
+              "do": "look"
+            },
+            {
+              "do": "examine"
+            }
+          ],
+          "feedback": "It is big board, solid and real"
+        }
+      ],
+      "gallery": [
+        [
+          "Cat on the Board",
+          219
+        ]
+      ]
+    },
+    {
+      "prompt": "Build a small house outside.",
+      "model": "qwen4-35b-a3b-uncensored",
+      "task": "done",
+      "stopped": "Finished",
+      "answers": [
+        {
+          "kind": "hear",
+          "seconds": 1.64,
+          "steps": [
+            {
+              "do": "start",
+              "activity": "outside build"
+            }
+          ],
+          "feedback": "Arrived at that spot"
+        },
+        {
+          "kind": "site",
+          "seconds": 20.58,
+          "then": "finished",
+          "say": "Here. Open ground. Good enough.",
+          "feedback": "- your program: 1 shapes: Put up 1 of 1 shapes",
+          "blocks": 199
+        },
+        {
+          "kind": "site",
+          "seconds": 22.56,
+          "then": "finished",
+          "say": "The window's not right. Glass on the wrong side, and the wall's still solid behind it.",
+          "feedback": "Placed or removed 6 of 6 blocks",
+          "blocks": 203
+        }
+      ],
+      "blocks": {
+        "stone": 54,
+        "wire": 10,
+        "cream": 120,
+        "door": 2,
+        "battery": 1,
+        "glass": 16
+      },
+      "shapes": [
+        "roof"
+      ],
+      "log": [
+        "- your program: 200 blocks: Placed or removed 199 of 200 blocks. It would float. Touch another block.",
+        "- your program: 1 shapes: Put up 1 of 1 shapes",
+        "- Some placements failed, the requested work is not finished yet.",
+        "- your program: 6 blocks: Placed or removed 6 of 6 blocks"
+      ]
+    },
+    {
+      "prompt": "Play an original tune.",
+      "model": "qwen4-35b-a3b-uncensored",
+      "task": "done",
+      "stopped": "Finished",
+      "answers": [
+        {
+          "kind": "hear",
+          "seconds": 2.17,
+          "steps": [
+            {
+              "do": "start",
+              "activity": "music"
+            }
+          ],
+          "feedback": "At the piano"
+        },
+        {
+          "kind": "phrase",
+          "seconds": 5.03,
+          "private": "attend",
+          "feedback": "At the piano"
+        },
+        {
+          "kind": "phrase",
+          "seconds": 3.55,
+          "then": "keep going",
+          "entries": 15,
+          "feedback": "- at 66 bpm: rest 1, D4 1, F4 0.5 E4 0.5, D4 1, A4 1.5 F4 0.5, E4 1, D4 1, rest 1, D4 1, F4 0.5 G4 0.5, A4 1, G4 0.5 F4 0.5, E4 1, D4 1.5, rest 0.5"
+        },
+        {
+          "kind": "phrase",
+          "seconds": 2.67,
+          "then": "finished",
+          "entries": 9,
+          "feedback": "- at the piano “An original tune: a slow, simple melody in D minor over a steady left-hand pattern. The right hand plays a short phrase ”: finished"
+        },
+        {
+          "kind": "act",
+          "seconds": 3.73,
+          "then": "finished",
+          "feedback": "Played “An original tune: a slow, simple melody in D minor over a steady left-hand pattern. The right hand plays a short phrase”"
+        }
+      ],
+      "lastPhrase": {
+        "title": "An original tune: a slow, simple melody in D minor over a steady left-hand pattern. The right hand plays a short phrase",
+        "bpm": 66,
+        "notes": 6,
+        "over": true
+      },
+      "actions": [
+        [
+          0.3,
+          "station",
+          "piano"
+        ],
+        [
+          3.8,
+          "perform",
+          null
+        ],
+        [
+          16.4,
+          "perform",
+          null
+        ]
+      ]
+    },
+    {
+      "prompt": "Invent and keep one simple move of your own. Tell me how it went after you save it.",
+      "model": "qwen4-35b-a3b-uncensored",
+      "task": "done",
+      "stopped": "Finished",
+      "answers": [
+        {
+          "kind": "hear",
+          "seconds": 30.5,
+          "steps": [
+            {
+              "do": "say",
+              "text": "A simple move of my own. I'll use the dance editor — try a few things, keep what feels right."
+            },
+            {
+              "do": "start",
+              "activity": "dance"
+            }
+          ]
+        },
+        {
+          "kind": "moves",
+          "seconds": 12.76,
+          "private": "attend"
+        },
+        {
+          "kind": "moves",
+          "seconds": 15.97,
+          "then": "keep going",
+          "move": {
+            "name": "sweep"
+          },
+          "keys": 5,
+          "feedback": "- sweep. 0.3s leftElbow reached 68.075 of 70. 0.3s right arm missed by 26 mm (elbow). 0.3s rightElbow reached 68.075 of 70. 1s right arm missed by 110 mm (elbow). And 1 m"
+        },
+        {
+          "kind": "moves",
+          "seconds": 3.94,
+          "private": "attend",
+          "feedback": "- sweep. 0.3s leftElbow reached 68.075 of 70. 0.3s right arm missed by 26 mm (elbow). 0.3s rightElbow reached 68.075 of 70. 1s right arm missed by 110 mm (elbow). And 1 m"
+        },
+        {
+          "kind": "moves",
+          "seconds": 3.81,
+          "then": "finished",
+          "move": {
+            "cmd": "keep",
+            "name": "sweep",
+            "replace": false
+          },
+          "keys": 0,
+          "feedback": "- dancing “A simple signature move: start with both hands clasped low at the waist, then sweep the right hand up and out to the sid”: finished. Latest trial saved as swee",
+          "saved": [
+            "sweep"
+          ]
+        },
+        {
+          "kind": "act",
+          "seconds": 16.06,
+          "then": "finished",
+          "say": "Done. I kept it as \"sweep.\" Both hands clasped low at the waist, then the right hand sweeps up and out to the side, and I settle back. That's the whole thing. Simple. Feels like mine.",
+          "feedback": "Saved sweep",
+          "saved": [
+            "sweep"
+          ]
+        }
+      ],
+      "library": [
+        "sweep"
+      ],
+      "actions": [
+        [
+          1.6,
+          "move",
+          "try"
+        ]
+      ],
+      "limits": "sweep. 0.3s leftElbow reached 68.075 of 70. 0.3s right arm missed by 26 mm (elbow). 0.3s rightElbow reached 68.075 of 70. 1s right arm missed by 110 mm (elbow). And 1 more limits.",
+      "afterReload": {
+        "library": [
+          "sweep"
+        ],
+        "keys": [
+          5
+        ]
+      }
+    },
+    {
+      "prompt": "Go on the stage and act like a robot.",
+      "model": "qwen4-35b-a3b-uncensored",
+      "task": "done",
+      "stopped": "Finished",
+      "answers": [
+        {
+          "kind": "hear",
+          "seconds": 19.69,
+          "reply": "Robot.",
+          "steps": [
+            {
+              "do": "go",
+              "to": "stage"
+            },
+            {
+              "do": "body",
+              "poses": 6
+            },
+            {
+              "do": "body",
+              "poses": 6
+            },
+            {
+              "do": "body",
+              "poses": 6
+            }
+          ],
+          "feedback": "Did the movement, 6 poses"
+        }
+      ],
+      "metresFromStageCentre": 0.34,
+      "actions": [
+        [
+          0.15,
+          "go",
+          "stage"
+        ],
+        [
+          6.65,
+          "body",
+          null
+        ],
+        [
+          8.45,
+          "body",
+          null
+        ],
+        [
+          10.25,
+          "body",
+          null
+        ]
+      ]
+    },
+    {
+      "prompt": "Invent a move of your own, try it and keep it.",
+      "model": "qwen4-35b-a3b-uncensored",
+      "task": "paused",
+      "stopped": "Finished",
+      "answers": [
+        {
+          "kind": "hear",
+          "seconds": 6.47,
+          "reply": "A move of my own. I want something with a rhythm to it — a stomp, a clap, a spin. I'll work it out in the editor.",
+          "steps": [
+            {
+              "do": "say",
+              "text": "A move of my own. I want something with a rhythm to it — a stomp, a clap, a spin. I'll work it out in the editor."
+            },
+            {
+              "do": "start",
+              "activity": "dance"
+            }
+          ]
+        },
+        {
+          "kind": "moves",
+          "seconds": 4.7,
+          "private": "attend"
+        },
+        {
+          "kind": "moves",
+          "seconds": 18.5,
+          "then": "keep going",
+          "move": {
+            "name": "stomp-clap-spin-freeze"
+          },
+          "keys": 8,
+          "feedback": "- stomp-clap-spin-freeze. 0s rightHip limited by foot support. 0s rightKnee limited by foot support. 0s rightAnkle limited by ground contact. 0s right palm missed by 35 m"
+        },
+        {
+          "kind": "moves",
+          "seconds": 4.48,
+          "private": "attend",
+          "feedback": "- stomp-clap-spin-freeze. 0s rightHip limited by foot support. 0s rightKnee limited by foot support. 0s rightAnkle limited by ground contact. 0s right palm missed by 35 m"
+        },
+        {
+          "kind": "moves",
+          "seconds": 5.59,
+          "then": "keep going",
+          "say": "The right arm never came through. The stomp landed, the claps were there, but the shoulder, elbow, all of it — blocked by foot support the whole time. I was trying to stomp and raise the arm at once, and the body said no.",
+          "move": {
+            "cmd": "keep",
+            "name": "stomp-clap-spin-freeze",
+            "replace": false
+          },
+          "keys": 0,
+          "feedback": "- Saved stomp-clap-spin-freeze",
+          "saved": [
+            "stomp-clap-spin-freeze"
+          ]
+        },
+        {
+          "kind": "moves",
+          "seconds": 2.19,
+          "private": "pass",
+          "feedback": "Saved stomp-clap-spin-freeze",
+          "saved": [
+            "stomp-clap-spin-freeze"
+          ]
+        }
+      ],
+      "library": [
+        "stomp-clap-spin-freeze"
+      ],
+      "actions": [
+        [
+          1.6,
+          "move",
+          "try"
+        ]
+      ],
+      "limits": "stomp-clap-spin-freeze. 0s rightHip limited by foot support. 0s rightKnee limited by foot support. 0s rightAnkle limited by ground contact. 0s right palm missed by 35 mm (timing). And 6 more limits.",
+      "afterReload": {
+        "library": [
+          "stomp-clap-spin-freeze"
+        ],
+        "keys": [
+          8
+        ]
+      }
+    }
+  ]
+}

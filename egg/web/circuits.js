@@ -114,7 +114,7 @@ function checkFit(a,b){
 }
 const powerPin=p=>p.type==='power'||p.type==='return'
 const required=new Set(['motor','servo','lamp','speaker','screen','transmitter'])
-function inspect(data,shelf){
+function inspect(data,shelf,showSpare=false){
   if(!Array.isArray(data?.parts)||data.parts.length>64)bad('','','count','expected up to 64 parts, got '+data?.parts?.length)
   if(!Array.isArray(data.links)||data.links.length>256)bad('','','count','expected up to 256 links, got '+data.links?.length)
   if(data.does?.length)bad('','','legacy','built machines take no ready-made powers')
@@ -162,13 +162,23 @@ function inspect(data,shelf){
     }
     return {a,b}
   })
-  const faults=[]
-  for(const p of list)if(required.has(p.kind)&&!inputs.has(p.id+'.in'))faults.push(fault(p.id,'in','signal','No signal wire on '+p.id+'.in'))
+  const faults=[],sources=[]
+  for(const [name,{port}] of pins)if(port.type==='signal'&&port.dir==='out')sources.push(name)
+  for(const [name,{p,pin,port}] of pins){
+    if(port.type!=='signal'||port.dir!=='in'||inputs.has(name))continue
+    const optional=pin!=='in'||!required.has(p.kind)
+    if(optional&&!showSpare)continue
+    // Show valid sheet syntax without making a connection or prescribing a circuit.
+    const other=sources.filter(src=>!src.startsWith(p.id+'.'))
+    const source=(pin==='in2'&&other[1])||other[0]||sources[0]
+    const hint=source?'Example: wire '+source+' '+name:'Add a signal output first, then wire ID.PIN '+name
+    faults.push(fault(p.id,pin,optional?'spare':'signal',name+' has no signal wire'+(optional?' (optional)':'')+'. '+hint))
+  }
   const nets=powerNets(list,connected,specs,faults)
   return {parts:list,links,faults,inputs,connected,specs,nets}
 }
-export function checkAssembly(data,shelf={}){
-  const {parts,links,faults}=inspect(data,shelf)
+export function checkAssembly(data,shelf={},showSpare=false){
+  const {parts,links,faults}=inspect(data,shelf,showSpare)
   return {parts,links,faults}
 }
 
@@ -202,8 +212,10 @@ function powerNets(list,connected,specs,faults){
     const pin=supply?'minus':'plus'
     if(reversed)reversed.reversed.push(p)
     else if(supply)supply.open.push(p)
+    const cell=(supply||groups.find(q=>q.neg===neg)||groups[0])?.cells[0]
+    const hint=cell?'Example: power '+cell.id+' '+p.id:'Add a battery first, then power BATTERY_ID '+p.id
     faults.push(reversed?fault(p.id,'plus','polarity',p.id+'.plus has reversed polarity'):
-      fault(p.id,pin,'open',p.id+'.'+pin+' open '+(pin==='minus'?'return':'supply')+', no complete battery circuit'))
+      fault(p.id,pin,'open',p.id+'.'+pin+' open '+(pin==='minus'?'return':'supply')+', no complete battery circuit. '+hint))
   }
   return groups
 }

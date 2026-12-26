@@ -39,7 +39,8 @@ VALID = {
     "cook": dict(put=["apple"], seconds=30, then="eat it"), "sky": dict(then="leave"),
     "stroke": dict(strokes=[dict(part="sky", color="blue", brush=2, tool="marker", hand="line", points=[[2, 2], [3, 3]])], then="finished"),
     "blocks": dict(blocks=[{"part": "post", "color": "wood", "from": [0, 0, 0], "to": [0, 1, 0]}], then="finished"),
-    "phrase": dict(notes=["rest 1"], bpm=90, then="finished"), "moves": dict(moves=[dict(move="freeze", tenths=8)], then="finished"),
+    "phrase": dict(notes=["rest 1"], bpm=90, then="finished"),
+    "moves": dict(see="I am standing.", moves=[dict(name="Lift", keys=[dict(t=.8, values=dict(leftElbow=45))])], then="finished"),
     "shot": dict(aim=0, power=40, arc=45, then="finished"), "step": dict(next="draw"), "look": dict(stay=True),
     "remark": {}, "line": dict(then="finished"), "note": dict(text="My own note."),
     "reply": {}, "answer": {}, "move": dict(cell=3),
@@ -262,15 +263,60 @@ class ResidentTest(unittest.TestCase):
                 self.turn(kind, {**piece, "say": "Hi."})
                 ways = self.calls[-1][1]["anyOf"]
                 self.assertTrue(all(way["required"] for way in ways))
+                for way in ways:
+                    keys = list(way["properties"])
+                    if "say" in keys:
+                        for operation in set(resident._MAIN[kind]).intersection(keys):
+                            self.assertLess(keys.index("say"), keys.index(operation))
                 self.assertTrue(any(resident._fits({**piece, "say": "Hi."}, way) for way in ways))
                 self.assertFalse(any(resident._fits({"say": "I draw now."}, way) for way in ways))
                 self.assertTrue(any(resident._fits({"mind": "pass"}, way) for way in ways))
+                self.turn(kind, piece, considered=True)
+                self.assertFalse(any(resident._fits({"mind": "remember 1 goal"}, way)
+                                     for way in self.calls[-1][1]["anyOf"]))
                 self.turn(kind, {**piece, "say": "Hi."}, plan="Start low.")
                 self.assertFalse(any(resident._fits({"mind": "think Again."}, way) for way in self.calls[-1][1]["anyOf"]))
         self.turn("stroke", dict(then="give up"))
         self.assertTrue(any(resident._fits(dict(then="give up"), way) for way in self.calls[-1][1]["anyOf"]))
         self.turn("choose", dict(do="nothing"))
         self.assertTrue(any(resident._fits(dict(do="nothing"), way) for way in self.calls[-1][1]["anyOf"]))
+
+    def test_move_keys_report_invalid_units_before_dispatch(self):
+        for bad in ([dict(t=0, values=dict(left=[120, 30, 20]))],
+                    [dict(t=1, values=dict(soft=.2))],
+                    [dict(t=1, values=dict(headYaw=1)), dict(t=0, values=dict(headYaw=3))]):
+            with self.assertRaises(ValueError):
+                self.turn("moves", dict(see="Standing", moves=[dict(name="Test", keys=bad)], then="keep going"))
+
+    def test_only_available_move_commands_are_offered(self):
+        piece = VALID["moves"]
+        for state, can_keep in ((dict(draft=None, mine=[], lessons=[]), False),
+                                (dict(draft="Lift", mine=[], lessons=[]), True)):
+            self.turn("moves", piece, movement=state)
+            schema = self.calls[-1][1]
+            self.assertTrue(resident._fits(piece, schema))
+            def offered(cmd):
+                return resident._fits(dict(see="Standing", moves=[cmd], then="finished"), schema)
+            self.assertEqual(offered(dict(cmd="keep", name="Lift", replace=False)), can_keep)
+            self.assertFalse(offered(dict(cmd="play", name="Lift")))
+
+    def test_move_choices_include_measured_state_and_keep_work_separate_from_stopping(self):
+        piece = VALID["moves"]
+        state = dict(mine=["Lift"], last="Left palm missed by 0.12 m.", beat=dict(bpm=None))
+        for self.room in (4096, 13000):
+            r = self.turn("moves", piece, movement=state)
+            self.assertEqual(r["moves"], piece["moves"])
+            messages, schema, _ = self.calls[-1]
+            self.assertIn(state["last"], str(messages))
+            ways = schema["anyOf"]
+            def fits(value):
+                return any(resident._fits(value, way) for way in ways)
+            self.assertTrue(fits(dict(then="give up")))
+            self.assertTrue(fits(dict(then="finished")))
+            self.assertTrue(fits(dict(see="Done.", moves=[dict(cmd="keep", name="Lift", replace=False)], then="finished")))
+            self.assertFalse(fits(dict(see="", moves=piece["moves"] * 2, then="finished")))
+            self.assertFalse(fits(dict(moves=piece["moves"], then="keep going")))
+            self.assertFalse(fits(dict(see="", moves=[dict(move="freeze", tenths=8)], then="finished")))
 
     def test_small_slips_lose_nothing(self):
         r = self.turn("phrase", dict(mind="keep going"))
