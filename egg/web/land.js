@@ -15,7 +15,7 @@ function random(seed){
   return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
 }
 function survey(c,w){
-  // Red is gravel coverage, green is cleared ground, blue marks the survey paint.
+  // Red is gravel coverage, green is cleared ground, blue is short grass.
   const k=w/128
   c.translate(w/2,w/2);c.scale(k,k);c.fillStyle='#000';c.fillRect(-64,-64,128,128)
   c.lineCap='round';c.lineJoin='round'
@@ -53,17 +53,10 @@ function survey(c,w){
   }
   for(const l of lots){
     c.save();c.translate(l.x,l.z);c.rotate(-l.yaw)
-    c.fillStyle='#56ff00';c.beginPath();c.roundRect(-4.3,-4.3,8.6,8.6,1.2);c.fill()
-    c.strokeStyle='#56ff98';c.lineWidth=.13;c.setLineDash([.5,.42])
-    c.beginPath();c.roundRect(-3.85,-3.85,7.7,7.7,.9);c.stroke();c.restore()
+    c.fillStyle='#04ffce';c.beginPath();c.roundRect(-4.3,-4.3,8.6,8.6,1.2);c.fill();c.restore()
   }
   const h=makers.half
-  c.fillStyle='#1eff00';c.beginPath();c.roundRect(makers.x-h-.6,makers.z-h-.6,2*h+1.2,2*h+1.2,1.2);c.fill()
-  c.strokeStyle='#1eff82';c.lineWidth=.052
-  for(let i=0;i<=h*2;i++){
-    route([[makers.x-h+i,makers.z-h],[makers.x-h+i,makers.z+h]])
-    route([[makers.x-h,makers.z-h+i],[makers.x+h,makers.z-h+i]])
-  }
+  c.fillStyle='#04ffed';c.beginPath();c.roundRect(makers.x-h-.44,makers.z-h-.44,2*h+.88,2*h+.88,.64);c.fill()
   function patch({x,z},r,colour){
     const g=c.createRadialGradient(x,z,r*.7,x,z,r)
     g.addColorStop(0,colour);g.addColorStop(1,colour+'00')
@@ -71,7 +64,7 @@ function survey(c,w){
   }
   patch(campfire,3.35,'#d7ff00');patch(landmarks.quarry,4.4,'#baff00')
   patch(landmarks.hilltop,2.2,'#3dff00');patch(boardSpots[1],3.2,'#d1ff00')
-  patch(pond,pond.r+1.36,'#acff00')
+  patch(pond,pond.r+.83,'#71ff00')
   c.fillStyle='#04ff00'
   c.fillRect(pitch.x-pitch.rx-1,pitch.z-pitch.rz-1,2*pitch.rx+2,2*pitch.rz+2)
   c.fillRect(-1.95,6.6,3.9,4.6)
@@ -79,7 +72,7 @@ function survey(c,w){
 }
 
 const noise=`
-uniform sampler2D grain, survey, sward;
+uniform sampler2D grain, survey, sward, pitchLawn;
 uniform float windTime, wet, snowCover;
 float fleck(vec2 p){return texture2D(grain,p).r;}
 vec2 mapPath(vec2 p){
@@ -108,9 +101,25 @@ function turf(uniforms,keep){
       grass=mix(grass,grassTips*vec3(.54,.91,.57),.57);
       grass*=.63+.48*clump+.31*chaff+.18*(flint-.5);
       vec3 gravel=mix(vec3(.095,.061,.026),vec3(.47,.358,.217),grit);
-      diffuseColor.rgb=mix(grass,gravel,path);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.81,.88)*(.89+.18*chaff),snowCover*(1.-.26*path));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.7,.51),mask.b);
+      vec3 lawn=grassTips*vec3(.48,.76,.45)+vec3(.028,.052,.016);
+      diffuseColor.rgb=mix(mix(grass,gravel,path),lawn*(.91+.14*clump),mask.b);
+      vec2 fieldPos=p-vec2(${pitch.x}.0,${pitch.z}.0);
+      vec2 outer=abs(fieldPos)-vec2(${pitch.rx},${pitch.rz}.0);
+      float fringe=max(outer.x,outer.y);
+      if(fringe<1.)diffuseColor.rgb=mix(texture2D(pitchLawn,.5+fieldPos/vec2(17.,-12.)).rgb,
+        diffuseColor.rgb,smoothstep(.16,1.,fringe+.25*(grit-.55)));
+      float fire=distance(p,vec2(${campfire.x},${campfire.z}))+.28*(grit-.52);
+      diffuseColor.rgb=mix(vec3(.043,.039,.035)*(.44+grit),diffuseColor.rgb,smoothstep(.57,1.09,fire));
+      vec2 quarry=p-vec2(${landmarks.quarry.x}.0,${landmarks.quarry.z}.0);
+      if(dot(quarry,quarry)<15.){
+        float bed=length((quarry-vec2(0.,.03))*vec2(.74,1.))+.58*(grit-.53);
+        diffuseColor.rgb=mix(gravel*vec3(1.23,1.28,1.39),diffuseColor.rgb,smoothstep(.87,2.58,bed));
+        float sand=distance(quarry,vec2(-1.9,1.4))+.49*(grit-.54);
+        float oxide=distance(quarry,vec2(1.9,1.7))+.45*(grit-.54);
+        diffuseColor.rgb=mix(vec3(.64,.48,.28)*(.49+grit),diffuseColor.rgb,smoothstep(.47,1.13,sand));
+        diffuseColor.rgb=mix(vec3(.183,.034,.018)*(.49+grit),diffuseColor.rgb,smoothstep(.44,1.04,oxide));
+      }
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.81,.88)*(.89+.18*chaff),snowCover*(1.-.26*path-.30*(1.-smoothstep(.16,1.,fringe))));
       diffuseColor.rgb*=.84+.21*drift(p);
     `).replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
@@ -143,11 +152,11 @@ export function meadowTile(){
     const dry=rng()
     for(let j=0;j<10;j++){
       const a=tau*rng(),vx=cos(a),vz=sin(a),r=Math.sqrt(rng())*.178
-      const x=px+r*vx,z=pz+r*vz,h=.03+(stem-.03)*rng(),w=.005+rng()*.006,lean=r*.26
+      const x=px+r*vx,z=pz+r*vz,h=.03+(stem-.03)*rng(),w=.0038+rng()*.004,lean=r*.29
       colour.set(dry<.31?0x597234:dry<.73?0x7b8b42:dry<.87?0xb7a45b:0x899448)
-      vertex(x-w*vz,0,z+w*vx,colour,.36)
-      vertex(x+w*vz,0,z-w*vx,colour,.36)
-      vertex(x+vx*lean,h,z+vz*lean,colour,1.42)
+      vertex(x-w*vz,0,z+w*vx,colour,.68)
+      vertex(x+w*vz,0,z-w*vx,colour,.68)
+      vertex(x+vx*lean,h,z+vz*lean,colour,1.36)
     }
   }
   // Small drifts of daisies, poppies and pollen-heavy dry seed spikes.
@@ -189,6 +198,7 @@ function meadow(parent,uniforms,keep,quality){
     s.fragmentShader='varying float lightness;\n'+s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       diffuseColor.rgb*=lightness;
+      totalEmissiveRadiance+=diffuseColor.rgb*.019;
     `).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);')
   }
   const tiles=[tile,thin].map(g=>{
@@ -270,7 +280,7 @@ function drystone(parent,keep){
 }
 
 function groundMap(name,keep){
-  const map=keep(new T.TextureLoader().load(new URL('./models/'+name+'.webp',import.meta.url).href))
+  const map=keep(new T.TextureLoader().load(new URL(name+'.webp',import.meta.url).href))
   map.colorSpace=T.SRGBColorSpace
   map.wrapS=map.wrapT=T.MirroredRepeatWrapping
   map.anisotropy=4
@@ -345,9 +355,10 @@ export function createLand({parent,make,quality,sun}){
   grain.wrapS=grain.wrapT=T.RepeatWrapping
   grain.magFilter=T.LinearFilter;grain.minFilter=T.LinearMipmapLinearFilter
   grain.generateMipmaps=true;grain.needsUpdate=true
-  const sward=groundMap('sward',keep)
+  const sward=groundMap('./models/sward',keep)
   const uniforms={sward:{value:sward},grain:{value:grain},survey:{value:mask},windTime:{value:0},wet:{value:0},snowCover:{value:0}}
-  const vista=groundMap('hill-country',keep)
+  uniforms.pitchLawn={value:groundMap('./textures/park-turf',keep)}
+  const vista=groundMap('./models/hill-country',keep)
   const background=horizon(parent,make,vista,sward,sun),birds=swifts(parent,make)
   const ground=mesh(parent,new T.CircleGeometry(64,160).rotateX(-Math.PI/2),turf(uniforms,keep),0,-.018,0,false)
   const grass=meadow(parent,uniforms,keep,quality),wall=drystone(parent,keep)

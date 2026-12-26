@@ -1,15 +1,21 @@
 import {drawingError} from './recovery.js'
+import {landscape} from './landscape.js'
+import {boundaries} from './boundaries.js'
+import {createPond} from './pondview.js'
+import {quarryGeometry} from './quarry.js'
+import {createHearth} from './hearth.js'
+import {surface} from './fieldstone.js'
+import {createPitch,createDetails} from './park.js'
 import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
 import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
-import {material} from './materials.js'
 import {machineView} from './workview.js'
 import {isMachine} from './things.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
-import {pitch,pond,campfire,boardSpots,landmarks,makers} from './places.js'
+import {pitch,boardSpots,landmarks} from './places.js'
 import {thingSize} from './things.js'
 import {createBlocks} from './blocks.js'
 import {createShapes} from './shapes3d.js'
@@ -19,38 +25,16 @@ import {createLabels} from './labels.js'
 import {loadModel,pieces} from './glb.js'
 import {kit} from './things.js'
 
-const PI=Math.PI,TAU=PI*2,clamp=T.MathUtils.clamp,RAD=PI/180
+const PI=Math.PI,TAU=PI*2,RAD=PI/180
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
 
 export function createOutside({scene,parent,fx,make,dot}){
-  const {group,mesh,box,oval,cyl,torus,pipe,bake,texture,keep,rand,scrap}=make
+  const {group,mesh,cyl,bake,texture,keep,rand,scrap}=make
   const std=(c,o={})=>keep(new T.MeshStandardMaterial({color:c,roughness:.8,...o})),basic=(c,o={})=>keep(new T.MeshBasicMaterial({color:c,...o}))
-  const flat=(g,geo,mat,x,y,z)=>{const m=mesh(g,geo,mat,x,y,z,false);m.rotation.x=-PI/2;return m}
-  const site=group(parent),parts={}
+  const site=group(parent),parts={},guides=boundaries(parent,make)
 
   // ---------- Football ----------
-  const grass=texture(1024,768,(c,w,h)=>{
-    const W=pitch.rx*2+2,H=pitch.rz*2+2,k=w/W,X=x=>w/2+x*k,Y=z=>h/2+z*h/H
-    for(let i=0;i<12;i++){c.fillStyle=i%2?'#77834b':'#808b52';c.fillRect(i*w/12,0,w/12+1,h)}
-    for(let i=0;i<5000;i++){c.fillStyle=i%2?'#ffffff0d':'#1b3a1a12';c.fillRect(rand()*w,rand()*h,2,4)}
-    c.strokeStyle='#eee9d7c9';c.lineWidth=.09*k;c.strokeRect(X(-pitch.rx),Y(-pitch.rz),pitch.rx*2*k,pitch.rz*2*h/H)
-    c.beginPath();c.moveTo(X(0),Y(-pitch.rz));c.lineTo(X(0),Y(pitch.rz));c.stroke();c.beginPath();c.arc(X(0),Y(0),1.5*k,0,TAU);c.stroke();c.fillStyle='#fff';c.beginPath();c.arc(X(0),Y(0),.12*k,0,TAU);c.fill()
-    for(const d of [-1,1])c.strokeRect(d<0?X(-pitch.rx):X(pitch.rx-1.9),Y(-2.6),1.9*k,5.2*h/H)
-  })
-  const turf=keep(material('grass',{color:0xe2e9d9,scale:1.27}).clone())
-  Object.assign(turf,{map:grass,roughness:1,polygonOffset:true,polygonOffsetFactor:-2})
-  flat(site,new T.PlaneGeometry(pitch.rx*2+2,pitch.rz*2+2),turf,pitch.x,-.005,pitch.z)
-  const lineMat=keep(new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.5}))
-  for(const [d,c] of [[-1,0xd9503e],[1,0x2f74c9]]){
-    const g=group(site,pitch.x+d*pitch.rx,0,pitch.z)
-    for(const z of [-pitch.goal,pitch.goal]){cyl(g,0xffffff,0,pitch.bar/2,z,.05,.05,pitch.bar,12);pipe(g,c,.028,[[0,pitch.bar,z],[d*.75,pitch.bar*.9,z],[d*1.05,0,z]],8)}
-    const bar=cyl(g,0xffffff,0,pitch.bar,0,.05,.05,pitch.goal*2+.1,12);bar.rotation.x=PI/2
-    pipe(g,c,.028,[[d*1.05,.02,-pitch.goal],[d*1.05,.02,pitch.goal]],2);bake(g)
-    const pts=[],at=(u,z)=>u<.45?[d*.75*u/.45,pitch.bar*(1-.1*u/.45),z]:[d*(.75+.3*(u-.45)/.55),pitch.bar*.9*(1-(u-.45)/.55),z]
-    for(let i=0;i<=14;i++){const z=-pitch.goal+i*pitch.goal*2/14;for(let j=0;j<8;j++)pts.push(...at(j/8,z),...at((j+1)/8,z))}
-    for(let j=1;j<9;j++)pts.push(...at(j/9,-pitch.goal),...at(j/9,pitch.goal))
-    const geo=keep(new T.BufferGeometry());geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));g.add(new T.LineSegments(geo,lineMat))
-  }
+  const play=createPitch(site,make)
   const score=texture(512,192),board=group(site,pitch.x+3.4,0,pitch.z+pitch.rz+1.5)
   fieldScore(board,keep)
   mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,.056,false)
@@ -68,39 +52,23 @@ export function createOutside({scene,parent,fx,make,dot}){
   }
 
   // ---------- Water ----------
-  const ripple=texture(256,256,c=>{c.fillStyle='#8f8fff';c.fillRect(0,0,256,256);for(let i=0;i<240;i++){const x=rand()*256,y=rand()*256,r=8+rand()*22,g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,i%2?'rgba(150,130,255,.5)':'rgba(110,140,255,.5)');g.addColorStop(1,'rgba(143,143,255,0)');c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,TAU);c.fill()}})
-  ripple.colorSpace=T.NoColorSpace;ripple.wrapS=ripple.wrapT=T.RepeatWrapping;ripple.repeat.set(3,3)
-  flat(site,new T.CircleGeometry(pond.r+.55,48),std(0xa89168,{roughness:1,polygonOffset:true,polygonOffsetFactor:-1}),pond.x,-.012,pond.z)
-  const water=flat(site,new T.CircleGeometry(pond.r,48),keep(new T.MeshStandardMaterial({color:0x386460,roughness:.07,metalness:.18,normalMap:ripple,normalScale:new T.Vector2(.24,.24),transparent:true,opacity:.92,polygonOffset:true,polygonOffsetFactor:-3})),pond.x,.012,pond.z)
-  const rim=group(site,pond.x,0,pond.z)
-  for(let i=0;i<34;i++){const a=i*TAU/34+rand()*.1,r=pond.r+.12+rand()*.3;oval(rim,[0x9a9b98,0xb4b2aa,0x83857f][i%3],r*Math.sin(a),.03,r*Math.cos(a),.16+rand()*.16,.1+rand()*.09,.14+rand()*.12)}
-  for(let i=0;i<30;i++){const a=2.2+rand()*1.9,r=pond.r-.1-rand()*.5,h=.5+rand()*.6;cyl(rim,0x5f8f4e,r*Math.sin(a),h/2,r*Math.cos(a),.012,.02,h,5);if(i%3===0)oval(rim,0x6b4a2c,r*Math.sin(a),h,r*Math.cos(a),.03,.09,.03)}
-  for(let i=0;i<7;i++){const a=i*1.7,r=1+rand()*2.4;const pad=cyl(rim,0x4f9a57,r*Math.sin(a),.022,r*Math.cos(a),.24,.24,.012,14);if(i%3===0)oval(rim,0xf2a9c4,r*Math.sin(a),.08,r*Math.cos(a),.09,.06,.09)}
-  bake(rim);parts.pond=rim
+  const terrain=landscape(make),finish={...surface(keep),batch:terrain.batch}
+  const bank=createPond(site,make,finish),water=bank.water
+  parts.pond=bank.rim
 
   // ---------- Fire ----------
-  const pit=group(site,campfire.x,0,campfire.z)
-  for(let i=0;i<13;i++){const a=i*TAU/13;oval(pit,i%2?0x8b8c88:0x71736f,.62*Math.sin(a),.07,.62*Math.cos(a),.15,.11,.13)}
-  for(let i=0;i<5;i++){const a=i*TAU/5,m=cyl(pit,0x5b3b26,.18*Math.sin(a),.2,.18*Math.cos(a),.05,.06,.7,8);m.rotation.set(.75*Math.cos(a),0,-.75*Math.sin(a))}
-  for(const [a,l] of [[.35,1.5],[3.5,1.5],[4.9,1.6]]){const m=cyl(pit,0x7a5437,2.05*Math.sin(a),.2,2.05*Math.cos(a),.2,.21,l,12);m.rotation.set(PI/2,0,-a+PI/2,'YXZ')}
-  bake(pit);parts.campfire=pit
-  const flames=[0,1,2,3].map(i=>{const m=mesh(pit,new T.ConeGeometry(.2-.03*i,.7-.1*i,9),basic([0xff7a2a,0xffa53a,0xffd35a,0xff5a2a][i],{transparent:true,opacity:.85,blending:T.AdditiveBlending,depthWrite:false}),0,.38,0,false);return m})
-  const fire=new T.PointLight(0xff9a4a,0,13,1.7);fire.position.set(campfire.x,1,campfire.z);site.add(fire)
+  const hearth=createHearth(site,make,finish)
+  parts.campfire=hearth.pit
 
   // ---------- Quarry and hill ----------
   const rocks=group(site,landmarks.quarry.x,0,landmarks.quarry.z)
-  for(let i=0;i<26;i++){const a=rand()*TAU,r=.6+rand()*2,q=.25+rand()*.7*(1-r/4);const m=mesh(rocks,new T.DodecahedronGeometry(1,0),[0x9a9b98,0x86888a,0xaeb0aa,0x6e7276][i%4],r*Math.sin(a),q*.5,r*Math.cos(a));m.scale.set(q,q*.9,q*.95);m.rotation.set(rand()*3,rand()*3,0)}
-  for(const [x,z,c] of [[-1.9,1.4,0xe2cf98],[1.9,1.7,0xb8322a]])mesh(rocks,new T.ConeGeometry(.75,.6,18),c,x,.28,z)
-  bake(rocks);parts.quarry=rocks
-  const picnic=group(site,landmarks.hilltop.x,0,landmarks.hilltop.z);box(picnic,0xd9503e,0,.012,0,2,.02,1.5);for(let i=-2;i<=2;i++)box(picnic,0xfff5e3,i*.4,.015,0,.1,.02,1.5);cyl(picnic,0xb98756,.6,.16,.3,.24,.2,.3,14);bake(picnic)
-  const stake=group(site,makers.x+makers.half+.6,0,makers.z);cyl(stake,0x8f6b48,0,.6,0,.05,.06,1.2,8);const sign=texture(512,160,c=>{c.fillStyle='#c79a63';c.fillRect(0,0,512,160);c.strokeStyle='#7c5335';c.lineWidth=14;c.strokeRect(0,0,512,160);c.fillStyle='#3b2718';c.font='700 70px "Segoe UI",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('Build here',256,84)})
-  bake(stake);for(const [a,z] of [[PI/2,.04],[-PI/2,-.04]]){const m=mesh(stake,new T.PlaneGeometry(1.3,.4),std(0xffffff,{map:sign}),a>0?.06:-.06,1.05,0);m.rotation.y=a}
+  terrain.batch('quarry',rocks,finish.mat,quarryGeometry);terrain.start()
+  parts.quarry=rocks
   const d=new T.Object3D()
   // ---------- The second board ----------
   const spot=boardSpots.find(b=>b.id==='garden'),frame=group(site,spot.x,0,spot.z);frame.rotation.y=-spot.yaw
   const inner=group(frame,0,0,4.1),garden=boardAt(make,inner,'garden')
-  for(const x of [-2.2,2.2]){cyl(inner,0x8f6b48,x,1.55,-4.45,.06,.07,3.1,10)}
-  const roof=box(inner,0xa9523f,0,3.16,-4.2,4.9,.07,1.25);roof.rotation.x=.16;parts.garden=inner
+  createDetails(site,inner,make);parts.garden=inner
 
   // ---------- Blocks and gadgets ----------
   const blocks=createBlocks(site,{texture,keep}),shapes=createShapes(site,{texture,keep}),gear=group(scene),models=new Map()
@@ -246,14 +214,9 @@ export function createOutside({scene,parent,fx,make,dot}){
   function animate(s,dt,time,dark,camera){
     pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
     blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
-    ripple.offset.set(time*.013,time*.009)
-    const snow=s.sky.weather==='snow'
-    turf.color.set(snow?0xd7deed:0xe2e9d9)
-    turf.emissive.set(snow?0x9fa6b6:0x000000)
-    turf.emissiveIntensity=.45*(1-dark)
-    water.material.roughness=snow?.41:.074
-    flames.forEach((m,i)=>{const f=.82+.18*Math.sin(time*(9+i*2.3)+i)+.12*Math.sin(time*17+i*4);m.scale.set(f,.8+.35*f,f);m.position.x=.05*Math.sin(time*3+i*2);m.position.z=.05*Math.cos(time*2.6+i);m.rotation.y=time*(1+i)})
-    fire.intensity=(3+20*dark)*(.86+.14*Math.sin(time*11)+.08*Math.sin(time*23))
+    bank.update(s);guides(s.people)
+    play(s,dt,time,dark,camera)
+    finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
 }
