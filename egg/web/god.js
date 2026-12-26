@@ -208,7 +208,7 @@ export function god(s,life){
     const t=s.things.find(t=>t.id===a);if(!t)throw Error('That gadget is gone.')
     if(what==='drop'){for(const n of Object.keys(s.people))if(s.people[n].ride===a)halt(s,n);removeThing(s,a)}
     else if(what==='use')return useThing(s,t,'You',null,{random:()=>Math.random()})
-    else if(what==='move'){const p=spotIn(at);Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),v:0});if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0});s.thingRev++}
+    else if(what==='move'){const p=spotIn(at);Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),...(Array.isArray(t.links)?{v:2,speedMps:0}:{v:0})});if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0});s.thingRev++}
     else if(what==='keep')t.keep=!!at
   }
   function item(id,at){

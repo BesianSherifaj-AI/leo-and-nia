@@ -222,7 +222,8 @@ function powerNets(list,connected,specs,faults){
 
 const worlds=new WeakMap()
 const empty=()=>({drives:{},signals:{},faults:{}})
-export const isMachine=t=>t?.v===2&&Array.isArray(t.links)
+// Older saves can hold a machine whose version was overwritten when the host moved it. Its links and part kinds still tell.
+export const isMachine=t=>Array.isArray(t?.links)&&(t.v===2||!!t.parts?.length&&t.parts.every(q=>q.kind))
 const builds=s=>(s.things??[]).filter(t=>isMachine(t)&&Array.isArray(t.parts)&&t.parts.length&&t.done>=t.parts.length&&!s.items?.[t.id]?.hidden)
 const built=(s,id)=>builds(s).find(t=>t.id===id)
 const place=(s,t)=>s.items?.[t.id]??t

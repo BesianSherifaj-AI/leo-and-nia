@@ -138,9 +138,11 @@ export function createOutside({scene,parent,fx,make,dot}){
   const shared=new Set(Object.values(geos))
   function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
+  const broken=new Set()
   function gadgets(s,dt,time){
     const live=new Set(),building=s.fabrication?.legacy?.id||(s.grid&&onBed(s)?.id)
-    for(const t of s.things||[]){
+    // One damaged thing must never blank the whole picture.
+    for(const t of s.things||[])try{
       if(building===t.id)continue
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
       if(isMachine(t)){
@@ -174,6 +176,9 @@ export function createOutside({scene,parent,fx,make,dot}){
         else if(q.moves==='bob')h.position[a==='x'||a==='z'?a:'y']=home[a==='x'||a==='z'?a:'y']+(on?.6*wave:0)
         if(q.moves==='blink'||q.glow)m.material=paint(q.color,(on||!t.does?.includes('light'))&&(q.moves!=='blink'||Math.sin(o.turn*3+k*2)>0))
       }
+    }catch(e){
+      if(!broken.has(t.id)){broken.add(t.id);console.warn('Thing '+t.id+' is not drawn: '+e.message)}
+      const o=models.get(t.id);if(o?.root)o.root.visible=false
     }
     for(const id of [...models.keys()])if(!live.has(id))forget(id)
   }
