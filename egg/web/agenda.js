@@ -3,9 +3,13 @@
 // Nothing here teleports an object or marks work as done without the engine.
 import {owner,kindOf} from './engine.js'
 import {plot,stations,landmarks,boardSpots} from './places.js'
-import {settle as settleJob,openPolicies} from './agent.js'
+import {settle as settleJob,openPolicies,clearing} from './agent.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
+import {runProgram,describe,settleDesign,program as chipProgram} from './chips.js'
+import {startPrint} from './store.js'
+import {freeGround,surroundings,pantryText} from './agent.js'
+import {skyText,skyTargets,clockText,dateText,airTemperature} from './clock.js'
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const catalog={
@@ -23,13 +27,14 @@ export const catalog={
   garden:{label:'Gardening',icon:'❀',need:'create'},
   talk:{label:'Talking',icon:'❝',need:'social',duo:true},
   highfive:{label:'High five',icon:'✋',need:'social',duo:true},
+  computer:{label:'At the computer',icon:'⌨',need:'create'},
+  cook:{label:'Cooking',icon:'♨',need:'energy'},
   stargaze:{label:'At the telescope',icon:'☾',need:'energy',light:true},
   gallery:{label:'In the gallery',icon:'▣',need:'create',light:true},
   write:{label:'Writing',icon:'✐',make:'note',need:'create',light:true},
   snack:{label:'Having a snack',icon:'●',need:'energy',light:true},
   nap:{label:'Napping',icon:'☁',need:'energy',light:true},
   lights:{label:'Changing the lights',icon:'☀',need:'fun'},
-  weather:{label:'Calling the weather',icon:'☂',need:'fun'},
   stretch:{label:'Stretching',icon:'↕',need:'energy',light:true},
   emote:{label:'Being themselves',icon:'☺',need:'fun',light:true},
   wander:{label:'Looking around',icon:'◌',need:'energy',light:true},
@@ -49,7 +54,7 @@ export function peerOf(s,n){
   const list=around(s,n);return list.find(k=>open(s,k))||list[0]
 }
 // How many can use one place at the same time.
-const room={music:1,hoops:1,garden:2,stargaze:1,weather:1,lights:1,gallery:2,snack:2,nap:1}
+const room={music:1,hoops:1,garden:2,stargaze:1,weather:1,computer:1,cook:1,lights:1,gallery:2,snack:2,nap:1}
 export const boardFor=(s,n,a)=>{
   const taken=id=>others(s,n).filter(k=>{const d=doing(s,k);return d?.kind==='draw'&&d.owned&&!d.finished&&(d.board||'wall')===id})
   const mate=a?.mate&&doing(s,a.mate)
@@ -62,7 +67,7 @@ export const growing=s=>s.garden.some(b=>!b||b.grown>=1||b.water<.35)
 // Activities that make physical sense right now.
 export function possible(s,n){
   const p=s.people[n],free=others(s,n).some(k=>open(s,k)),full=k=>busy(s,n,k).length>=room[k]
-  const out=[],last=s.minds[n].recent.slice(-3).map(r=>r.kind),{energy}=s.minds[n].mood
+  const out=[]
   if(boardFor(s,n))out.push('draw')
   out.push('build')
   if(!full('music'))out.push('music')
@@ -71,15 +76,17 @@ export function possible(s,n){
   out.push('dance')
   if(free&&!busy(s,n,'game').length)out.push('game')
   if(free)out.push('talk','highfive')
-  if(!full('stargaze')&&!full('weather'))out.push('stargaze','weather')
+  if(!full('stargaze'))out.push('stargaze')
+  if(!s.locked||Math.hypot(p.x,p.z)<7){if(!full('computer'))out.push('computer');if(!full('cook')&&!s.pot)out.push('cook')}
   if(s.gallery.length&&!full('gallery'))out.push('gallery')
-  if(energy<45&&!full('nap')&&!Object.values(s.people).some(q=>q.seated&&q!==p))out.push('nap')
+  if(!full('nap')&&!Object.values(s.people).some(q=>q.seated&&q!==p))out.push('nap')
   if(['apple','orange'].some(id=>!s.items[id].hidden&&(!owner(s,id)||owner(s,id)===n)))out.push('snack')
   out.push('write','lights','stretch','wander','rest')
   if(others(s,n).some(k=>{const d=doing(s,k);return d&&!s.people[k].away&&!s.people[k].asleep&&!['watch','rest','highfive','talk'].includes(d.kind)}))out.push('watch')
-  if(s.open)out.push('site','invent','football','task','outside')
+  if(s.open)out.push('invent','task')
+  if(s.open&&(!s.locked||Math.hypot(p.x,p.z)>7))out.push('site','football','outside')
   // Doing nothing is always allowed, also twice in a row.
-  return out.filter(k=>['rest','task'].includes(k)||!(catalog[k].light||['lights','weather','highfive'].includes(k))||!last.includes(k))
+  return out
 }
 export function begin(s,n,goal){
   const m=s.minds[n],{kind}=goal
@@ -351,7 +358,6 @@ const policies={
     return act([{op:'nap',amount:a.seconds||24}])
   },
   lights(s,n,a){return a.step++?done:act([...(down(s.people[n])?[{op:'stand'}]:[]),{op:'station',target:'lamp'},{op:'lights',target:a.pick||'cozy'}])},
-  weather(s,n,a){return a.step++?done:act([...(down(s.people[n])?[{op:'stand'}]:[]),{op:'station',target:'telescope'},{op:'weather',target:a.pick||'snow'}])},
   stretch(s,n,a){return a.step++?done:act([...(down(s.people[n])?[{op:'stand'}]:[]),{op:'emote',target:'stretch'}])},
   emote(s,n,a){return a.step++?done:act([...(down(s.people[n])?[{op:'stand'}]:[]),{op:'emote',target:a.pick||'cheer'}])},
   wander(s,n,a){
@@ -516,6 +522,7 @@ const own={
     if(a.sit&&!down(p)&&a.fails<2)return act(p.held?emptyHand(p,a):[{op:'sit',target:'bench'}])
     a.since??=s.time
     if(a.stay===false||s.time-a.since>300)return down(p)?act([{op:'stand'}]):done
+    if(a.seconds){if(s.time-a.since<a.seconds)return wait(1);return down(p)&&!a.keep?act([{op:'stand'}]):done}
     if(s.time-(a.lookedAt??a.since)<(a.looks?20:12))return wait(1)
     a.where='You are '+(down(p)?'sitting on the bench':'just standing there')+' and doing nothing, since '+Math.round(s.time-a.since)+' seconds.'
     return {need:'look'}
@@ -536,19 +543,81 @@ const own={
     a.title=piece.title;a.show=piece.id
     return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:'gallery',amount:piece.slot%2?2:1}],()=>'You stand in front of the drawing “'+piece.title+'” that '+(piece.by===n?'you made yourself':piece.by+' made')+'.')
   },
+  // They point it wherever they like and see what is really there.
   stargaze(s,n,a){
-    const p=s.people[n]
+    const p=s.people[n];a.log??=[]
     if(p.held)return act(emptyHand(p,a))
-    return visit(s,n,a,[...stand(p),{op:'station',target:'telescope'},{op:'stargaze',amount:9}],()=>'You just looked through the telescope. '+outside(s))
+    if(down(p))return act([{op:'stand'}])
+    if(!near(p,'telescope',.3)&&!a.turn)return act([{op:'station',target:'telescope'}])
+    if(a.aim){const q=a.aim;a.aim=null;a.asked=q.name;return act([{op:'scope',...q}])}
+    if(a.asked){const r=s.minds[n].result;a.log.push('- '+a.asked+': '+(r?.result||'nothing'));a.title=a.asked;a.told=(r?.result||'').slice(0,300);a.asked=null;record(s,n,'calm','looked at '+a.title+' through the telescope')}
+    if(a.then||a.turn>=limits.stargaze)return done
+    return {need:'sky'}
+  },
+  cook(s,n,a){
+    const p=s.people[n];a.log??=[]
+    if(p.held&&!a.next&&!a.served)return act(emptyHand(p,a))
+    if(down(p))return act([{op:'stand'}])
+    if(a.next){const r=a.next;a.next=null;a.served=r;a.title=r.dish||'a dish';return act([{op:'cook',put:r.put,seconds:r.seconds,dish:r.dish}])}
+    if(a.served){
+      const r=a.served,res=s.minds[n].result
+      if(!a.ate&&/^Cooked/.test(res?.result||'')){a.told=res.result;record(s,n,'cook','cooked “'+a.title+'”',{ask:a.ask||null});if(r.then==='eat it'){a.ate=true;return act([{op:'eat'}])}}
+      else if(a.ate&&/^Ate/.test(res?.result||''))a.told+='. '+res.result
+      return done
+    }
+    if(!near(p,'kitchen',.4))return act([{op:'station',target:'kitchen'}])
+    if(a.misses>1)return {fail:'Nothing came to mind'}
+    return {need:'cook'}
+  },
+  // A real computer with real programs. The screen is all they get to see.
+  computer(s,n,a){
+    const p=s.people[n];a.log??=[]
+    if(p.held)return act(emptyHand(p,a))
+    if(down(p))return act([{op:'stand'}])
+    if(!near(p,'computer',.3)&&!a.next)return act([{op:'station',target:'computer'}])
+    if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:Math.min(9,1.2+(a.next.program||'').length/260)}])}
+    if(a.next){const r=a.next;a.next=null;a.typed=false;compute(s,n,a,r);return wait(.4)}
+    if(a.then||a.turn>=limits.computer){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    return {need:'code'}
   },
   wander(s,n,a){
     return visit(s,n,a,[...stand(s.people[n]),{op:'station',target:a.pick||'stage'}],()=>'You walked over to the '+({stage:'middle of the room',telescope:'big window with the telescope'}[a.pick]||a.pick||'middle of the room')+' and look around. '+outside(s))
   }
 }
 Object.assign(own,openPolicies({act,wait,done,down,stand,emptyHand,doing,others,visit,outside,record}))
+// What the screen shows after a command. Errors come back exactly as they are.
+export const worldData=(s,n)=>({date:dateText(s),clock:clockText(s),hour:Math.round(s.sky.hour*100)/100,weather:s.sky.weather,temperature:airTemperature(s),people:Object.keys(s.people).filter(k=>!s.people[k].away),
+  buildings:s.grid.makes.filter(m=>m.name).map(m=>({name:m.name,by:m.by||'',x:m.x,z:m.z,width:m.w,depth:m.d})),blocks:Object.keys(s.grid.cells).length,pantry:{...s.pantry},garden:s.garden.map(b=>b?{plant:b.seed,grown:Math.round(b.grown*100),water:Math.round(b.water*100)}:null),score:{red:s.soccer.red,blue:s.soccer.blue}})
+function compute(s,n,a,r){
+  const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);s.screen={id:(s.screen?.id||0)+1,by:n,title:a.name||a.title||'Program',program:String(a.program||'').slice(0,1400),text:(head+'\n'+body).slice(0,900),at:s.time};s.heavy++}
+  if(r.name)a.name=r.name
+  if(r.program?.trim())a.program=r.program
+  if(r.do==='open a file'){const id=Object.keys(files).find(k=>k.toLowerCase()===String(r.name||'').toLowerCase())||Object.keys(files)[0];if(!id)return say('There are no files yet.');a.program=files[id].text;a.name=id;return say('Opened “'+id+'”.')}
+  if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
+  if(!a.program?.trim())return say('There is no program yet.')
+  if(r.do==='put it on the chip'){const part=surroundings(s,n).parts.find(o=>o.name===r.chip)||chipsOf(s).find(o=>o.name===r.chip);if(!part)return say('There is no such chip.');const q=chipProgram(s,part.at.join(','),a.name||'Program',a.program,n);a.told=q.text;return say(q.text)}
+  const res=runProgram(s,n,a.program,{files,data:worldData(s,n)}),picture=describe(res.design)
+  for(const id of res.wrote||[])files[id].at=Math.round(s.time)
+  const show=(res.out?res.out+'\n':'')+(res.error?'ERROR '+res.error+'\n':'')+picture
+  if(r.do==='save it'){const id=a.name||'Program '+(Object.keys(files).length+1);files[id]={text:a.program.slice(0,8000),by:n,at:Math.round(s.time)};for(const old of Object.keys(files).slice(0,-60))delete files[old];return say('Saved as “'+id+'”.',show)}
+  if(r.do==='build it'){
+    if(res.error)return say('Nothing was built, the program has an error.',show)
+    if(!res.design.cells.size&&!res.design.forms.length)return say('Nothing was built. The program places no blocks and no shapes.',show)
+    if((s.prints||[]).length>3)return say('The printer still has '+s.prints.length+' jobs. Try again later.',show)
+    const size=settleDesign(res.design),from=s.flag||s.people.You&&!s.people.You.away&&Math.hypot(s.people.You.x,s.people.You.z)>10&&s.people.You||{x:0,z:22},g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3))
+    if(!g)return say('There is no free ground outside for something that is '+size.w+' by '+size.d+' blocks.',show)
+    const name=a.name||a.idea||'Design',site={id:(s.grid.makeId=(s.grid.makeId||0)+1),name:a.secret?'Something new':name.slice(0,40),by:n,at:Math.round(s.time),...g,open:true,printed:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null}
+    s.grid.makes.push(site);const cut=clearing(s,site);if(cut.length)(s.grid.felled??=[]).push(...cut);s.heavy++
+    const job=startPrint(s,{name:site.name,by:n,site,ask:a.ask,...settleDesign(res.design,site)})
+    a.built=site.name;a.told='The flying printer is building “'+site.name+'” outside now, '+job.total+' pieces';record(s,n,'site','sent “'+site.name+'” to the flying printer',{ask:a.ask||null})
+    return say('The flying printer starts to build “'+site.name+'” outside, '+job.total+' pieces.',show)
+  }
+  say(res.error?'It stopped with an error.':'It ran.',show)
+}
+export const chipsOf=s=>{const out=[];for(const [k,c] of Object.entries(s.grid.cells))if(c[0]==='chip')out.push({name:'chip '+(out.length+1),at:k.split(',').map(Number)});return out.slice(0,20)}
 // A wish without details. They decide the details.
 const settle=(s,n,a,label,options)=>{a.where=label;a.options=options.map(k=>({label:k,pick:k}));return {need:'step'}}
-for(const [kind,label,options] of [['lights','You are at the lamp. Choose a light.',['day','cozy','party','ocean','sunset','stars']],['weather','You can call for weather.',['clear','rain','snow','fireflies','aurora']]])
+for(const [kind,label,options] of [['lights','You are at the lamp. Choose a light.',['day','cozy','party','ocean','sunset','stars']]])
   own[kind]=(s,n,a)=>a.open?settle(s,n,a,label,options):policies[kind](s,n,a)
 
 export function next(s,n){

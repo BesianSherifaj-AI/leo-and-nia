@@ -1,6 +1,7 @@
 // The block world outside. Half-metre cells that anyone can place, dig, stand on and wire up.
 // Plain data in `s.grid.cells`, keyed "x,y,z". A cell is [kind, direction, on, data].
 import {land,lots,plot,pond,pitch,boardSpots,campfire,trees} from './places.js'
+import {formAt,topAt,near as formsNear} from './forms.js'
 
 export const B=.5,TOP=40,REACH=4.6
 // north, east, south, west, up, down
@@ -36,6 +37,16 @@ export const kinds={
   launcher:{color:'#73675c',part:'use',dir:true,solid:true,about:'shoots a foam ball when power arrives'},
   rocket:{color:'#d14b62',part:'use',about:'a firework, flies up when power arrives'},
   spring:{color:'#6fbf73',part:'free',solid:true,about:'throws up whoever steps on it'},
+  // Numbers. A wire carries 0 to 15 and loses one with every step, these parts work with the number itself.
+  dial:{color:'#4a5a6a',part:'source',use:true,about:'gives a number from 0 to 15, using it adds one, data is the number'},
+  compare:{color:'#8d7fb8',part:'gate',dir:true,about:'gives power forward when the number behind it is at least data (IF)'},
+  counter:{color:'#3e6f5a',part:'gate',dir:true,solid:true,use:true,about:'counts pulses from any side but its front and shows them, gives power forward from data on, by hand back to 0'},
+  toggle:{color:'#a86f4e',part:'gate',dir:true,solid:true,use:true,about:'a memory: every pulse turns it on or off'},
+  display:{color:'#1d2a33',part:'use',dir:true,solid:true,about:'shows the number it gets, or a text from a chip next to it'},
+  chip:{color:'#234b3f',part:'gate',dir:true,solid:true,use:true,about:'a small computer that runs a program, written at the computer or by the builder'},
+  // Useful things.
+  chest:{color:'#9a6a35',solid:true,use:true,dir:true,about:'a box with a lid for things and blocks'},
+  sign:{color:'#c79a63',use:true,dir:true,about:'a board with words on it'},
   // Things that grow or only decorate.
   sapling:{color:'#5fae4e',plant:true,about:'grows into a tree after some minutes'},
   flower:{color:'#e86a92',plant:true},torchlight:{color:'#ffb347',glow:true,about:'a small standing light'},
@@ -69,7 +80,7 @@ function note(m,k,x,y,z,c){
   if(c&&kinds[c[0]]?.falls)m.falling.add(k)
   if(c?.[0]==='sapling')m.growing.add(k);else m.growing.delete(k)
 }
-export const freshGrid=()=>({cells:{},makes:[],spin:{},shots:[],darts:[]})
+export const freshGrid=()=>({cells:{},makes:[],spin:{},shots:[],darts:[],stores:{},notes:{},code:{}})
 export const cell=(s,x,y,z)=>index(s).map.get(number(x,y,z))
 export function put(s,x,y,z,c){
   const m=index(s),k=key(x,y,z)
@@ -115,15 +126,14 @@ function pieceAt(s,x,y,z){
   }
   return false
 }
-export function solidAt(s,x,y,z){
-  if(y<0)return true
-  return isSolid(cell(s,Math.floor(x/B),Math.floor(y/B),Math.floor(z/B)))||!!pieceAt(s,x,y,z)
-}
+const blockAt=(s,x,y,z)=>isSolid(cell(s,Math.floor(x/B),Math.floor(y/B),Math.floor(z/B)))||!!pieceAt(s,x,y,z)
+export const solidAt=(s,x,y,z)=>y<0||blockAt(s,x,y,z)||!!formAt(s,x,y,z)
 const ring=[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2],[0,0]]
 // The highest surface a body at this height can stand on, one block up at most.
-export function floorAt(s,x,z,y){
-  let best=0
-  if(!index(s).map.size&&!s.world.length)return 0
+export function floorAt(s,x,z,y,thin){
+  const shapes=!!s.forms?.length
+  let best=shapes?thin?topAt(s,x,z,y):Math.max(topAt(s,x,z,y),...[[.16,0],[-.16,0],[0,.16],[0,-.16]].map(([a,b])=>topAt(s,x+a,z+b,y))):0
+  if(!index(s).map.size&&!s.world.length)return best
   for(const [dx,dz] of ring){
     const i=Math.floor((x+dx)/B),j=Math.floor((z+dz)/B)
     for(let k=Math.min(TOP-1,Math.floor((y+B+.05)/B)-1);k>=0&&(k+1)*B>best;k--)if(isSolid(cell(s,i,k,j))){best=(k+1)*B;break}
@@ -134,9 +144,11 @@ export function floorAt(s,x,z,y){
 }
 // True when a standing body does not fit here, after stepping up onto the floor it would get.
 export function noRoom(s,x,z,y){
-  if(!index(s).map.size&&!s.world.length)return false
+  const shapes=!!formsNear(s,x,z).length
+  if(!index(s).map.size&&!s.world.length&&!shapes)return false
   const base=Math.max(y,floorAt(s,x,z,y))
-  for(const [dx,dz] of ring)for(const up of [.1,.55,1.05,1.55])if(solidAt(s,x+dx,base+up,z+dz))return true
+  if(shapes&&[.34,.8,1.2,1.52].some(up=>formAt(s,x,base+up,z,.19)))return true
+  for(const [dx,dz] of ring)for(const up of [.1,.55,1.05,1.55])if(base+up<0||blockAt(s,x+dx,base+up,z+dz))return true
   return false
 }
 export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y,z)?.[0]]?.climb||kinds[cell(s,x,y+1,z)?.[0]]?.climb)}
@@ -148,9 +160,9 @@ export function canPlace(s,x,y,z,kind){
   if(y<0||y>=TOP)return 'That is too '+(y<0?'low.':'high.')
   const where=reserved(s,x,z);if(where)return 'Nothing can stand on '+where+'.'
   if(cell(s,x,y,z))return 'There is already '+cell(s,x,y,z)[0]+' there.'
-  if(y>0&&!dirs.some(([a,b,c])=>cell(s,x+a,y+b,z+c)))return 'It would float. Touch another block.'
+  if(y>0&&!dirs.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
   const k=kinds[kind]
-  if((['wire','plate','repeater','and','torch','rocket','torchlight'].includes(kind)||k.plant)&&y>0&&!isSolid(cell(s,x,y-1,z)))return kind+' needs a block under it.'
+  if((['wire','plate','repeater','and','torch','rocket','torchlight','dial','compare'].includes(kind)||k.plant)&&y>0&&!isSolid(cell(s,x,y-1,z))&&!formAt(s,(x+.5)*B,y*B-.06,(z+.5)*B,.05))return kind+' needs a block under it.'
   if(k.solid){
     const q=middle(x,y,z)
     for(const [n,p] of Object.entries(s.people))if(!p.away&&Math.abs(p.x-q.x)<B/2+.2&&Math.abs(p.z-q.z)<B/2+.2&&p.y<q.y+B/2-.02&&p.y+1.7>q.y-B/2)return n+' is standing there.'
@@ -162,6 +174,7 @@ export function place(s,x,y,z,kind,dir=0,data=0){
   if(why)return why
   put(s,x,y,z,[kind,kinds[kind].dir||kind==='lever'?Math.max(0,Math.min(5,dir|0)):0,kind==='torch'||kind==='battery'?1:0,data|0])
   if(kind==='sapling')s.grid.cells[key(x,y,z)][3]=Math.round(s.time)
+  if(kind==='dial')s.grid.cells[key(x,y,z)][2]=Math.max(0,Math.min(15,data|0))
   return ''
 }
 export function dig(s,x,y,z){
@@ -169,7 +182,10 @@ export function dig(s,x,y,z){
   if(!c)return null
   if(c[0]==='head'){const [a,b,d]=dirs[c[1]],q=cell(s,x-a,y-b,z-d);if(q&&(q[0]==='piston'||q[0]==='sticky'))put(s,x-a,y-b,z-d,null);put(s,x,y,z,null);return q||c}
   if((c[0]==='piston'||c[0]==='sticky')&&c[2]){const [a,b,d]=dirs[c[1]];if(cell(s,x+a,y+b,z+d)?.[0]==='head')put(s,x+a,y+b,z+d,null)}
-  delete s.grid.spin[key(x,y,z)]
+  const k=key(x,y,z);delete s.grid.spin[k]
+  // A chest that breaks leaves its contents to whoever took it apart.
+  const box=s.grid.stores?.[k];if(box){(s.spilled??=[]).push({at:[x,y,z],...box});delete s.grid.stores[k]}
+  delete s.grid.notes?.[k];if(s.grid.code?.[k]){delete s.grid.code[k];s.heavy++}
   put(s,x,y,z,null)
   // Loose parts on top fall apart with their support.
   const up=cell(s,x,y+1,z)
@@ -189,6 +205,12 @@ export function press(s,x,y,z){
     return 'The door is '+(to?'open':'closed')+'.'
   }
   if(c[0]==='note'){sound(s,k,'note',c[3]);return 'Played a note.'}
+  if(c[0]==='dial'){c[2]=(c[2]+1)%16;touch(s,k);return 'The dial shows '+c[2]+'.'}
+  if(c[0]==='counter'){c[5]=0;c[2]=0;touch(s,k);return 'The counter is back at 0.'}
+  if(c[0]==='toggle'){c[2]=c[2]?0:1;touch(s,k);return 'It is '+(c[2]?'on':'off')+'.'}
+  if(c[0]==='chip'){const q=s.grid.code?.[k];if(!q)return 'This chip has no program yet.';q.restart=true;return 'The program “'+q.name+'” starts again.'+(q.error?' Last error: '+q.error:'')}
+  if(c[0]==='chest'){const q=s.grid.stores?.[k];c[2]=1;c[5]=Math.round(s.time+4);touch(s,k);return 'In the chest: '+contents(q)+'.'}
+  if(c[0]==='sign')return 'The sign says: “'+(s.grid.notes?.[k]||'nothing')+'”'
   return 'A '+c[0]+' does nothing by hand.'
 }
 export function sound(s,k,kind,value){
@@ -197,7 +219,7 @@ export function sound(s,k,kind,value){
   if(s.grid.shots.length>40)s.grid.shots.splice(0,20)
 }
 // A small text map, layer by layer, so a mind can see what stands on a site.
-const letters=Object.fromEntries(palette.map((k,i)=>[k,'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[i]]));letters.head='='
+const letters=Object.fromEntries(palette.map((k,i)=>[k,'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+*#@&%$~^'[i]]));letters.head='='
 export function view(s,ox,oz,w=12,d=12,h=10){
   const rows=[],used=new Set()
   for(let y=0;y<h;y++){
@@ -207,3 +229,6 @@ export function view(s,ox,oz,w=12,d=12,h=10){
   }
   return rows.length?rows.join('\n')+'\n'+[...used].map(k=>letters[k]+'='+k).join(' '):''
 }
+
+// What lies in a box or a bag, in words.
+export const contents=q=>{const list=[...Object.entries(q?.blocks||{}).filter(([,n])=>n>0).map(([k,n])=>n+' '+k),...(q?.things||[]).map(t=>t.name||t.id)];return list.join(', ')||'nothing'}

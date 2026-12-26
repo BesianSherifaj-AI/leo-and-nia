@@ -1,0 +1,128 @@
+// Free shapes for building: any size, any angle, any place, each with its own true outline.
+// A ball rolls down a ramp, a person walks through an arch and up a stair. Plain data in
+// `s.forms`, metres, middle of the shape. Turn is to the right, tilt lifts the front, roll leans left.
+const RAD=Math.PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
+const steps=h=>clamp(Math.round(h/.25),2,40)
+// Every test works on the unit shape from -.5 to .5. The front looks north (-Z).
+export const shapes={
+  box:()=>true,
+  ball:(u,v,t)=>u*u+v*v+t*t<=.25,
+  tube:(u,v,t)=>u*u+t*t<=.25,
+  cone:(u,v,t)=>Math.hypot(u,t)<=.5*(.5-v),
+  pyramid:(u,v,t)=>Math.max(Math.abs(u),Math.abs(t))<=.5*(.5-v),
+  dome:(u,v,t)=>u*u+t*t+(v+.5)*(v+.5)/4<=.25,
+  ramp:(u,v,t)=>v<=-t,
+  roof:(u,v)=>v+.5<=1-2*Math.abs(u),
+  stairs:(u,v,t,f)=>v+.5<=Math.ceil((.5-t)*steps(f.h)-1e-6)/steps(f.h)+1e-9,
+  arch:(u,v)=>!(Math.abs(u)<.34&&(v<.06||(u/.34)**2+((v-.06)/.3)**2<1)),
+  ring:(u,v,t)=>((Math.hypot(u,v)-.4)/.1)**2+(t/.5)**2<=1
+}
+export const about={box:'plain block, wall, plate or beam',ball:'ball or egg',tube:'column, pipe or disc, stands upright',cone:'pointed round top',pyramid:'pointed square top',dome:'half ball',ramp:'slope, high at its front',roof:'gable roof, its ridge runs from front to back',stairs:'steps to walk up, high at the front',arch:'gate to walk through from front to back',ring:'upright ring, round gate or wheel'}
+export const materials=['plain','wood','stone','brick','metal','glass','glow','cloth','grass','water']
+export const colours={white:'#f4efe4',cream:'#ecdcb4',red:'#c8402f',orange:'#e8862e',yellow:'#f0c02e',green:'#4c9a4f',mint:'#9fd9b9',teal:'#1f8a86',blue:'#2f74c9',sky:'#8cc6ec',navy:'#2b3f73',purple:'#7e58b5',pink:'#e58fb0',brown:'#7c5335',tan:'#c99a62',gray:'#8b949a',black:'#2b2f36',silver:'#b9c1c7',gold:'#d9a93a'}
+export const LIMIT=2400,SMALL=.04,BIG=24
+
+// ---------- One shape ----------
+const cache=new WeakMap()
+// Rotation matrix by rows, and the box that surely contains the shape.
+export function frameOf(f){
+  let m=cache.get(f);if(m&&m.k===f.turn+'/'+f.tilt+'/'+f.roll+'/'+f.w+'/'+f.h+'/'+f.d+'/'+f.x+'/'+f.y+'/'+f.z)return m
+  const [a,b,c]=[-(f.turn||0)*RAD,(f.tilt||0)*RAD,(f.roll||0)*RAD],[A,B,C]=[a,b,c].map(Math.cos),[p,q,r]=[a,b,c].map(Math.sin)
+  // turn about Y, then tilt about X, then roll about Z
+  const R=[A*C+p*q*r,-A*r+p*q*C,p*B, B*r,B*C,-q, -p*C+A*q*r,p*r+A*q*C,A*B]
+  const half=[0,1,2].map(i=>(Math.abs(R[i*3])*f.w+Math.abs(R[i*3+1])*f.h+Math.abs(R[i*3+2])*f.d)/2)
+  m={k:f.turn+'/'+f.tilt+'/'+f.roll+'/'+f.w+'/'+f.h+'/'+f.d+'/'+f.x+'/'+f.y+'/'+f.z,R,lo:[f.x-half[0],f.y-half[1],f.z-half[2]],hi:[f.x+half[0],f.y+half[1],f.z+half[2]]}
+  cache.set(f,m);return m
+}
+// Is this point inside? `pad` makes the shape thicker on every side.
+export function inside(f,x,y,z,pad=0){
+  const {R,lo,hi}=frameOf(f)
+  if(x<lo[0]-pad||x>hi[0]+pad||y<lo[1]-pad||y>hi[1]+pad||z<lo[2]-pad||z>hi[2]+pad)return false
+  const a=x-f.x,b=y-f.y,c=z-f.z,u=(a*R[0]+b*R[3]+c*R[6])/(f.w+2*pad),v=(a*R[1]+b*R[4]+c*R[7])/(f.h+2*pad),t=(a*R[2]+b*R[5]+c*R[8])/(f.d+2*pad)
+  return Math.abs(u)<=.5&&Math.abs(v)<=.5&&Math.abs(t)<=.5&&(shapes[f.shape]||shapes.box)(u,v,t,f)
+}
+
+// ---------- All shapes, found by place ----------
+const SQUARE=2,tables=new WeakMap(),id=(i,j)=>i*4096+j
+function table(s){
+  let m=tables.get(s)
+  if(!m||m.list!==s.forms||m.rev!==(s.formRev||0)||m.count!==s.forms.length){
+    m={list:s.forms,rev:s.formRev||0,count:s.forms.length,map:new Map()}
+    for(const f of s.forms){
+      const {lo,hi}=frameOf(f)
+      for(let i=Math.floor((lo[0]-.3)/SQUARE);i<=Math.floor((hi[0]+.3)/SQUARE);i++)for(let j=Math.floor((lo[2]-.3)/SQUARE);j<=Math.floor((hi[2]+.3)/SQUARE);j++){const k=id(i,j);if(!m.map.has(k))m.map.set(k,[]);m.map.get(k).push(f)}
+    }
+    tables.set(s,m)
+  }
+  return m
+}
+const none=[]
+export const near=(s,x,z)=>s.forms?.length?table(s).map.get(id(Math.floor(x/SQUARE),Math.floor(z/SQUARE)))||none:none
+export const formAt=(s,x,y,z,pad=0,skip)=>near(s,x,z).find(f=>f!==skip&&inside(f,x,y,z,pad))||null
+// The highest surface here that lies at most `reach` above y. Something taller is a wall, not a floor.
+export function topAt(s,x,z,y,reach=.55){
+  let best=0
+  for(const f of near(s,x,z)){
+    const {lo,hi}=frameOf(f)
+    if(x<lo[0]||x>hi[0]||z<lo[2]||z>hi[2]||lo[1]>y+reach||hi[1]<=best)continue
+    let up=Math.min(hi[1]-1e-4,y+reach)
+    if(hi[1]>y+reach&&inside(f,x,up,z))continue
+    while(up>best&&!inside(f,x,up,z))up-=.05
+    if(up<=best)continue
+    let a=up,b=up+.05;for(let i=0;i<6;i++){const c=(a+b)/2;if(inside(f,x,c,z))a=c;else b=c}
+    best=Math.max(best,Math.min(a,hi[1]))
+  }
+  return best
+}
+// How the ground leans here, for things that roll.
+export function slope(s,x,z,y){
+  if(!near(s,x,z).length)return null
+  const e=.07,a=topAt(s,x+e,z,y,.1),b=topAt(s,x-e,z,y,.1),c=topAt(s,x,z+e,y,.1),d=topAt(s,x,z-e,y,.1),gx=(a-b)/(2*e),gz=(c-d)/(2*e)
+  return Math.abs(gx)>1.6||Math.abs(gz)>1.6||!gx&&!gz?null:[gx,gz]
+}
+
+// ---------- Making and changing ----------
+const num=(v,lo,hi,d)=>Number.isFinite(Number(v))&&v!==''&&v!==null?clamp(Number(v),lo,hi):d,fine=v=>Math.round(v*1000)/1000
+export function checkForm(r){
+  if(!r||!shapes[r.shape])throw Error('There is no shape called '+String(r?.shape).slice(0,20)+'.')
+  const f={shape:r.shape,x:fine(num(r.x,-80,80,0)),y:fine(num(r.y,-10,40,0)),z:fine(num(r.z,-80,80,0)),w:fine(num(r.w,SMALL,BIG,.5)),h:fine(num(r.h,SMALL,BIG,.5)),d:fine(num(r.d,SMALL,BIG,.5)),
+    turn:fine(num(r.turn,-3600,3600,0)%360),tilt:fine(num(r.tilt,-3600,3600,0)%360),roll:fine(num(r.roll,-3600,3600,0)%360),color:colours[r.color]?r.color:'white',mat:materials.includes(r.mat)?r.mat:'plain'}
+  for(const k of ['by','make'])if(r[k]!==undefined&&r[k]!==null)f[k]=r[k]
+  return f
+}
+// Points spread over the skin of a shape, to see what it touches.
+function skin(f,gap){
+  const {R}=frameOf(f),out=[],n=4
+  for(let i=0;i<=n;i++)for(let j=0;j<=n;j++)for(let k=0;k<=n;k++){
+    if(i%n&&j%n&&k%n)continue
+    const p=[(i/n-.5)*(f.w+gap*2),(j/n-.5)*(f.h+gap*2),(k/n-.5)*(f.d+gap*2)]
+    out.push([f.x+p[0]*R[0]+p[1]*R[1]+p[2]*R[2],f.y+p[0]*R[3]+p[1]*R[4]+p[2]*R[5],f.z+p[0]*R[6]+p[1]*R[7]+p[2]*R[8]])
+  }
+  return out
+}
+// A refusal in words, or nothing when it may stand there. `solid` tells whether something else is at a point.
+export function whyNot(s,f,{solid,closed},free){
+  if(s.forms.length>=LIMIT)return 'The land holds no more shapes. Take some away first.'
+  const {lo,hi}=frameOf(f)
+  if(hi[1]<=.01)return 'It would be under the ground.'
+  for(let x=lo[0];;x=Math.min(hi[0],x+.5)){for(let z=lo[2];;z=Math.min(hi[2],z+.5)){const w=closed(x,z);if(w&&(w!=='a tree'||lo[1]<3.5))return 'It would touch '+w+'.';if(z>=hi[2])break}if(x>=hi[0])break}
+  if(!free&&lo[1]>.08&&!skin(f,.05).some(([x,y,z])=>solid(x,y,z)||formAt(s,x,y,z,.03,f))){
+    // The other way round as well: a big shape may hold the corner of a small one, or touch it from outside.
+    const mine=near(s,f.x,f.z).concat(near(s,lo[0],lo[2]),near(s,hi[0],hi[2]));if(!mine.some(o=>o!==f&&skin(o,.04).some(([x,y,z])=>inside(f,x,y,z,.03))))return 'It would float. It has to touch the ground or something that stands.'
+  }
+  for(const [n,p] of Object.entries(s.people))if(!p.away&&!p.ride&&[.25,.8,1.4].some(u=>inside(f,p.x,p.y+u,p.z,.17)))return n+' is standing there.'
+  return ''
+}
+export function addForm(s,r,tools,free){
+  s.forms??=[]
+  const f=checkForm(r),why=whyNot(s,f,tools,free);if(why)return why
+  // The same shape in the same place only changes its colour and material.
+  const twin=near(s,f.x,f.z).find(o=>o.shape===f.shape&&['x','y','z','w','h','d','turn','tilt','roll'].every(k=>Math.abs((o[k]||0)-(f[k]||0))<.005))
+  if(twin){twin.color=f.color;twin.mat=f.mat;s.formRev=(s.formRev||0)+1;return twin}
+  f.id='f'+(s.formId=(s.formId||0)+1);s.forms.push(f);s.formRev=(s.formRev||0)+1
+  return f
+}
+export function dropForm(s,id){const i=(s.forms||[]).findIndex(f=>f.id===id);if(i<0)return null;s.formRev=(s.formRev||0)+1;return s.forms.splice(i,1)[0]}
+export function formsIn(s,box){return (s.forms||[]).filter(f=>f.x>=box.x0&&f.x<=box.x1&&f.y>=box.y0&&f.y<=box.y1&&f.z>=box.z0&&f.z<=box.z1)}
+// Distance from a person to the nearest side, so a long wall can be placed from its end.
+export function distanceTo(f,p){const {lo,hi}=frameOf(f);return Math.hypot(Math.max(lo[0]-p.x,0,p.x-hi[0]),Math.max(lo[2]-p.z,0,p.z-hi[2]))}

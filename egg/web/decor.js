@@ -6,6 +6,9 @@ import {createOutside} from './outside.js'
 import {paintPiece} from './ink.js'
 import {cellPoint} from './build.js'
 import {winner} from './activities.js'
+import {createFurniture} from './furniture.js'
+import {createHeavens,aimAt} from './heavens.js'
+import {loadModel,pieces} from './glb.js'
 
 const PI=Math.PI,TAU=PI*2,clamp=T.MathUtils.clamp,lerp=T.MathUtils.lerp,smooth=T.MathUtils.smoothstep
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
@@ -43,18 +46,19 @@ export function createDecor({gl,scene,sun,rim,hemi,make}){
 
   // ---------- Sky, ground and valley ----------
   const skyMat=keep(new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
-    uniforms:{top:{value:col(0)},low:{value:col(0)},sunDir:{value:v3(0,1,0)},sunCol:{value:col(0xffffff)},night:{value:0},aurora:{value:0},cloud:{value:.4},time:{value:0}},
+    uniforms:{top:{value:col(0)},low:{value:col(0)},sunDir:{value:v3(0,1,0)},sunCol:{value:col(0xffffff)},night:{value:0},frame:{value:new T.Matrix3()},disc:{value:0},aurora:{value:0},cloud:{value:.4},time:{value:0}},
     vertexShader:'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`varying vec3 d;uniform vec3 top,low,sunDir,sunCol;uniform float night,aurora,cloud,time;
+    fragmentShader:`varying vec3 d;uniform vec3 top,low,sunDir,sunCol;uniform mat3 frame;uniform float night,aurora,cloud,time,disc;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n(p);p=p*2.03+7.1;a*=.5;}return s;}
 void main(){vec3 q=normalize(d);float y=max(q.y,0.);vec3 c=mix(low,top,pow(smoothstep(0.,.62,y),.72));
-float s=max(dot(q,sunDir),0.);c+=sunCol*(pow(s,900.)*1.6+pow(s,24.)*.16*(1.-night*.6));
+float s=max(dot(q,sunDir),0.);c+=sunCol*((disc>.5?0.:pow(s,900.)*1.6)+pow(s,24.)*.16*(1.-night*.6));if(disc>.5){float r=length(cross(q,sunDir))/.00465;if(s>0.&&r<1.)c=vec3(1.,.93,.78)*(.55+.45*sqrt(1.-r*r));}
 vec2 u=q.xz/(y+.16);float k=smoothstep(.52,.86,fbm(u*1.15+time*.006))*cloud*smoothstep(.02,.2,y);
 c=mix(c,mix(vec3(1.),low,.25)*(1.-night*.78),k*.72);
-vec2 g=vec2(atan(q.x,q.z)*60.,q.y*70.);vec2 ce=floor(g);float st=h(ce);vec2 off=vec2(h(ce+3.),h(ce+9.))*.6+.2;
-c+=night*(1.-k)*step(.972,st)*smoothstep(.16,.0,length(fract(g)-off))*(.55+.45*sin(time*1.7+st*400.))*smoothstep(.0,.18,y);
+if(night>.01){vec3 e=frame*q;vec3 gp=vec3(-.8676,-.1981,.4560),gc=vec3(-.0549,-.8734,-.4838);float b=dot(e,gp),l=dot(e,gc);float w=.1+.07*max(l,0.);
+vec2 mu=vec2(atan(dot(e,cross(gp,gc)),l)*3.,b*7.);float cl=fbm(mu*1.7+3.),du=fbm(mu*3.1+11.);float m=exp(-b*b/(w*w))*(.35+.65*smoothstep(-.6,1.,l))*smoothstep(.2,.8,cl)*(1.-.75*smoothstep(.42,.7,du)*exp(-b*b/.004));
+c+=night*(1.-k)*m*vec3(.115,.12,.15)*smoothstep(-.02,.25,q.y);}
 if(aurora>.01){vec2 a=normalize(q.xz+1e-5);float w=fbm(a*2.6+vec2(time*.03,time*.05));float b=smoothstep(.0,.09,y-.13-w*.22)*smoothstep(.6,.0,y-.13-w*.22);
 float r=.55+.45*n(a*30.+vec2(w*9.,time*.5));c+=aurora*b*r*mix(vec3(.12,.95,.55),vec3(.55,.25,.95),smoothstep(.2,.6,y))*.85;}
 gl_FragColor=vec4(c,1.);
@@ -112,22 +116,36 @@ gl_FragColor=vec4(c,1.);
     hill.setColorAt(i,col(['#8fb3a8','#9dbfae','#86aaa6','#a9c6b4'][i%4]))
   }
   hill.frustumCulled=false;outside.add(hill)
-  const blob=keep(new T.IcosahedronGeometry(1,2)),trunk=keep(new T.CylinderGeometry(.55,1,1,7)),leafMat=std(0xffffff,{roughness:1}),barkMat=std(0x8a674b,{roughness:1})
-  const stems=new T.InstancedMesh(trunk,barkMat,trees.length),crowns=new T.InstancedMesh(blob,leafMat,trees.length*3)
-  stems.castShadow=crowns.castShadow=true;stems.frustumCulled=crowns.frustumCulled=false
-  let grown='?'
-  function plantTrees(felled=[]){
-    const key=felled.join();if(key===grown)return
-    grown=key;const gone=new Set(felled)
-    trees.forEach((t,i)=>{
-      const k=gone.has(i)?0:1
-      dummy.rotation.set(0,t.k*TAU,0);dummy.position.set(t.x,t.h*.32,t.z);dummy.scale.set(.13*k,t.h*.8*k,.13*k);dummy.updateMatrix();stems.setMatrixAt(i,dummy.matrix)
-      const tint=['#5d9a72','#76ad72','#8dba74','#4f8d74','#a5bf6d','#d7a25c'][Math.floor(t.k*5.35)]
-      for(let j=0;j<3;j++){dummy.position.set(t.x+[0,.52,-.42][j]*t.h*.35,t.h*[.98,.76,.7][j],t.z+[0,.2,-.32][j]*t.h*.4);dummy.scale.setScalar(t.h*[.44,.33,.31][j]*k);dummy.scale.y*=1.16;dummy.updateMatrix();crowns.setMatrixAt(i*3+j,dummy.matrix);crowns.setColorAt(i*3+j,col(tint).offsetHSL(0,0,(j-1)*.025))}
+  const blob=keep(new T.IcosahedronGeometry(1,2)),leafMat=std(0xffffff,{roughness:1})
+  // Five kinds of trees and two kinds of bushes from real models. A felled tree disappears.
+  let grown='?',wood_=null,cut=[]
+  const spare=[],few=(t,n)=>Math.min(n-1,Math.floor(t*n))
+  function instanced(node,list,shadow=true){
+    return pieces(node).map(({geometry,material})=>{
+      const m=new T.InstancedMesh(geometry,material,Math.max(1,list.length));m.castShadow=shadow;m.receiveShadow=true;m.frustumCulled=false
+      list.forEach((q,i)=>{dummy.rotation.set(q.lean||0,q.turn||0,0);dummy.position.set(q.x,q.y||0,q.z);dummy.scale.set(q.w,q.h,q.w);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(q.tint&&/leaf|leaves|foli|needle|petal/i.test(material.name))m.setColorAt(i,q.tint)})
+      m.count=list.length;outside.add(m);spare.push(m);return m
     })
-    stems.instanceMatrix.needsUpdate=crowns.instanceMatrix.needsUpdate=true
   }
-  plantTrees()
+  function plantTrees(felled=[]){
+    cut=felled;const key=felled.join();if(key===grown||!wood_)return
+    grown=key;const gone=new Set(felled)
+    for(const {meshes,ids} of wood_)for(const m of meshes){ids.forEach((id,i)=>{const t=trees[id],k=gone.has(id)?0:1,h=t.h*1.55;dummy.rotation.set(0,t.k*TAU,0);dummy.position.set(t.x,-.03,t.z);dummy.scale.set(h*.92*k,h*k,h*.92*k);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)});m.instanceMatrix.needsUpdate=true}
+  }
+  const leaves=[]
+  const models=Promise.all([loadModel('/models/trees.glb',keep),loadModel('/models/rocks.glb',keep)]).then(([{nodes:t},{nodes:r}])=>{
+    for(const m of [...pieces(t.tree1),...pieces(t.tree2),...pieces(t.tree3),...pieces(t.tree4),...pieces(t.tree5),...pieces(t.bush1),...pieces(t.bush2)])if(!/bark|trunk|wood/i.test(m.material.name)&&!leaves.includes(m.material)){m.material.userData.own=m.material.color.clone();leaves.push(m.material)}
+    const kinds=[[],[],[],[],[]];trees.forEach((q,i)=>kinds[[0,1,0,3,1,2,4,0,3,1][few((q.k*7.31)%1,10)]].push(i))
+    wood_=kinds.map((ids,i)=>({ids,meshes:instanced(t['tree'+(i+1)],ids.map(()=>({x:0,y:-9,z:0,w:.001,h:.001})))}));plantTrees(cut)
+    // Bushes, rocks and flowers around the Egg and along the edge of the land.
+    let seed=4711;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647),open=(x,z,d=1)=>!(Math.abs(x)<2.6+d&&z>0)&&!(Math.abs(x-pitch.x)<pitch.rx+d&&Math.abs(z-pitch.z)<pitch.rz+d)&&Math.hypot(x-pond.x,z-pond.z)>pond.r+d&&!(Math.abs(x-makers.x)<makers.half+d&&Math.abs(z-makers.z)<makers.half+d)&&rings.every(q=>Math.abs(Math.hypot(x,z)-q)>1+d*.4)&&lots.every(l=>Math.hypot(l.x-x,l.z-z)>4.8+d)&&Object.values(landmarks).every(l=>Math.hypot(l.x-x,l.z-z)>1.6+d)
+    const scatter=(n,r0,r1,d,make)=>{const out=[];for(let i=0;i<n*6&&out.length<n;i++){const a=rnd()*TAU,r=r0+Math.sqrt(rnd())*(r1-r0),x=r*Math.sin(a),z=r*Math.cos(a);if(open(x,z,d))out.push({x,z,turn:rnd()*TAU,...make()})}return out}
+    for(const [k,n] of [['bush1',34],['bush2',22]])instanced(t[k],[...scatter(n*.35,7.6,9.6,.1,()=>{const w=.5+rnd()*.5;return {w,h:w}}),...scatter(n,11,60,.8,()=>{const w=.8+rnd()*1.1;return {w,h:w*(.8+rnd()*.3)}})])
+    for(const [k,n] of [['rock1',26],['rock2',12],['rock3',14],['rock4',9],['crystal1',5]])instanced(r[k],scatter(n,12,61,.6,()=>{const w=.5+rnd()*rnd()*2.4;return {w,h:w*(.8+rnd()*.4),y:-.04}}))
+    instanced(r.mushroom1,scatter(40,9,60,.2,()=>{const w=.4+rnd()*.6;return {w,h:w}}))
+    for(const [k,n] of [['flower1',90],['flower2',90],['flower3',80],['flower4',90]])instanced(r[k],[...scatter(n*.3,7.6,10,.05,()=>{const w=.8+rnd()*.5;return {w,h:w}}),...scatter(n,10,60,.1,()=>{const w=.8+rnd()*.7;return {w,h:w}})],false)
+    instanced(r.grass1,scatter(420,7.7,58,.05,()=>{const w=.6+rnd()*.7;return {w,h:w*(.6+rnd()*.5)}}),false)
+  }).catch(e=>console.warn(e.message))
   // Grass and small flowers, away from everything that is walked or played on.
   const blades=keep(new T.BufferGeometry());{
     const pos=[],nor=[];for(let i=0;i<7;i++){const a=i*2.4,r=.18+.1*(i%3),x=r*Math.sin(a),z=r*Math.cos(a),l=.2+.1*(i%2),w=.075;pos.push(x-w*Math.cos(a),-.5,z+w*Math.sin(a),x+w*Math.cos(a),-.5,z-w*Math.sin(a),x+l*Math.sin(a),.5-.12*(i%3),z+l*Math.cos(a));for(let k=0;k<3;k++)nor.push(0,1,0)}
@@ -141,11 +159,6 @@ gl_FragColor=vec4(c,1.);
     tufts.setColorAt(i++,col(f?['#f2d35e','#f4f0e6','#e58fae','#9fb4f0'][Math.floor(rand()*4)]:['#8db877','#98c081','#84b070','#a6c78a'][i%4]))
   }
   tufts.frustumCulled=false;tufts.receiveShadow=true;outside.add(tufts)
-  outside.add(stems,crowns)
-  const petals=new T.InstancedMesh(blob,std(0xffffff,{roughness:1}),240)
-  for(let i=0;i<240;i++){let a,r,x,z;do{a=rand()*TAU;r=7.7+rand()*3;x=r*Math.sin(a);z=r*Math.cos(a)}while(Math.abs(x)<2.4&&z>0);dummy.rotation.set(0,0,0);dummy.position.set(x,.03+(i%3?0:.05),z);const q=i%3?.16+rand()*.2:.05;dummy.scale.set(q,q*(i%3?.72:1),q);dummy.updateMatrix();petals.setMatrixAt(i,dummy.matrix);petals.setColorAt(i,col(i%3?['#6ea274','#83b37b','#5d9569'][i%4%3]:['#f4c95d','#f08a8a','#fff3dc','#c79be0'][i/3%4|0]))}
-  outside.add(petals)
-
   // Finished creations. One draw call for every block in the valley.
   const cubeGeo=keep(new T.BoxGeometry(1,1,1)),blockMat=std(0xffffff,{roughness:.66}),shineMat=basic(0xffffff,{fog:true})
   let valley=null,valleyShine=null,valleyKey='',signs=[]
@@ -275,16 +288,9 @@ gl_FragColor=vec4(c,1.);
   const shadeMat=std(0xfff1d8,{emissive:0xffc27a,emissiveIntensity:.9,side:T.DoubleSide})
   cyl(lamp,shadeMat,0,1.68,0,.13,.215,.3,32)
   const lampGlow=glow(fx,'#ffb870',solids.lamp.x,1.68,solids.lamp.z,2.1)
-
-  const scope=parts.telescope=group(room,solids.telescope.x,0,solids.telescope.z)
-  {
-    for(let i=0;i<3;i++){const a=i*TAU/3+.5;pipe(scope,wood,.017,[[0,1.08,0],[.12*Math.cos(a),.54,.12*Math.sin(a)],[.24*Math.cos(a),0,.24*Math.sin(a)]],4)}
-    oval(scope,charcoal,0,1.13,0,.05)
-    const tube=group(scope,0,1.2,0);tube.rotation.z=.42
-    for(const [c,x,r,l] of [[0x2e5266,.1,.062,.66],[brass,.42,.068,.04],[brass,-.23,.064,.03],[0x22303a,-.33,.03,.2],[brass,-.43,.034,.03]]){const m=cyl(tube,c,x,0,0,r,r,l,24);m.rotation.z=PI/2}
-    const lens=cyl(tube,0xaadcf0,.444,0,0,.056,.056,.004,24);lens.rotation.z=PI/2
-    bake(scope);contact(scope,0,0,1,1)
-  }
+  const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx})
+  for(const x of [-1,1]){const g=group(parts.porch,0,0,0);box(g,wood,x*1.7,1.6,6.8,.09,3.2,.12);for(const y of [.05,1.1])box(g,wood,x*1.42,y,6.84,.56,.08,.1);if(x>0)box(g,wood,0,3.2,6.82,3.5,.12,.16);bake(g);const p=mesh(parts.porch,new T.PlaneGeometry(.56,3.05),std(0xdff2f5,{transparent:true,opacity:.18,roughness:.05,metalness:.2,side:T.DoubleSide,depthWrite:false}),x*1.42,1.58,6.84,false);p.receiveShadow=false}
+  const heavens=createHeavens(outside,{texture,keep,dot})
 
   const rugMap=texture(1024,1024,(c,w)=>{
     c.fillStyle='#234d57';c.beginPath();c.roundRect(6,6,w-12,w-12,46);c.fill();c.strokeStyle='#f0c56b';c.lineWidth=11;c.beginPath();c.roundRect(26,26,w-52,w-52,34);c.stroke()
@@ -393,19 +399,19 @@ gl_FragColor=vec4(c,1.);
   const mixed={top:col(0),low:col(0),sun:col(0),sky:col(0)},summer=col('#ffffff'),winter=col('#ffffff'),tmp=col(0)
   const spotAt=v3(),texel=v3()
   function light(s,dt,snap,focus,reach){
-    const h=((s.sky.hour%24)+24)%24;let i=skies.findIndex(k=>k.h>h);i=i<1?skies.length-1:i
+    const h=(((s.sky.light??s.sky.hour)%24)+24)%24;let i=skies.findIndex(k=>k.h>h);i=i<1?skies.length-1:i
     const a=skies[i-1],b=skies[i],f=smooth(h,a.h,b.h)
     for(const k of ['top','low','sun','sky'])mixed[k].copy(a[k]).lerp(b[k],f)
     const ease=snap?1:1-Math.exp(-dt*1.1),toward=(k,v)=>{state[k]+=(v-state[k])*ease}
-    toward('snowy',s.sky.weather==='snow'?1:0);toward('wet',s.sky.weather==='rain'?1:0);toward('aurora',s.sky.weather==='aurora'?1:0);toward('cloud',{rain:1.25,snow:1.05,aurora:.1}[s.sky.weather]??.42)
+    toward('snowy',s.sky.weather==='snow'?1:0);toward('wet',s.sky.weather==='rain'?1:0);toward('aurora',s.sky.weather==='aurora'?1:0);toward('cloud',{rain:1.25,snow:1.05,aurora:.1}[s.sky.weather]??(state.dark>.6?.16:.42))
     const want=looks[s.sky.lights]||looks.day,now=state.look
     for(const k of ['room','lampPower','hangPower'])now[k]+=(want[k]-now[k])*ease
     for(const k of ['lamp','hang','ring'])now[k].lerp(want[k],ease)
     const dark=1-clamp((lerp(a.fill,b.fill,f)-.62)/1.2,0,1),grey=Math.max(state.wet*.55,state.snowy*.28)
     tmp.set('#8d9aa5').multiplyScalar(1-dark*.75)
     skyMat.uniforms.top.value.copy(mixed.top).lerp(tmp,grey);skyMat.uniforms.low.value.copy(mixed.low).lerp(tmp,grey*.8)
-    const arc=(h-6)/12*PI,day=h>5.6&&h<19.2,dir=day?v3(-Math.cos(arc)*.8,Math.max(.12,Math.sin(arc)),.55):v3(.5,.72,.48);dir.normalize()
-    skyMat.uniforms.sunDir.value.copy(dir);skyMat.uniforms.sunCol.value.copy(mixed.sun);skyMat.uniforms.night.value=smooth(dark,.45,.95);skyMat.uniforms.aurora.value=state.aurora;skyMat.uniforms.cloud.value=state.cloud
+    const arc=(h-6)/12*PI,day=h>5.6&&h<19.2,q=s.sky.sun,dir=q?(q.alt>-1.5?aimAt(q.az,q.alt):s.sky.moon?.alt>8?aimAt(s.sky.moon.az,s.sky.moon.alt):v3(.5,.72,.48)):day?v3(-Math.cos(arc)*.8,Math.max(.12,Math.sin(arc)),.55):v3(.5,.72,.48);dir.normalize()
+    skyMat.uniforms.sunDir.value.copy(q?aimAt(q.az,q.alt):dir);skyMat.uniforms.frame.value.copy(heavens.frame);dir.y=Math.max(.14,dir.y);dir.normalize();skyMat.uniforms.sunCol.value.copy(mixed.sun);skyMat.uniforms.night.value=smooth(dark,.45,.95);skyMat.uniforms.aurora.value=state.aurora;skyMat.uniforms.cloud.value=state.cloud
     // The room stays readable at every hour. Outside may go properly dark.
     // The shadow box follows what is being looked at and grows with the distance.
     const box=focus.x*focus.x+focus.z*focus.z<36&&reach<15?8:clamp(reach*.75,12,34),cam=sun.shadow.camera,cell=box/8
@@ -427,14 +433,17 @@ gl_FragColor=vec4(c,1.);
     groundMat.color.copy(summer).multiplyScalar(hush).lerp(frost,state.snowy*.7);winter.set('#dfe9f2')
     for(const [m,base] of [[farMat,'#9fc08a'],[hillMat,'#ffffff'],[leafMat,'#ffffff']])m.color.set(base).lerp(winter,m===hillMat?state.snowy*.4:state.snowy*.72)
     groundMat.emissive.set('#dfe6f4');groundMat.emissiveIntensity=state.snowy*.4*(1-dark*.7);leafMat.emissive.set('#eef4f8');leafMat.emissiveIntensity=state.snowy*.3*(1-dark*.7)
+    for(const m of leaves){m.color.copy(m.userData.own).lerp(winter,state.snowy*.72);m.emissive.set('#eef4f8');m.emissiveIntensity=state.snowy*.25*(1-dark*.7)}
     shineMat.color.setScalar(1);state.dark=dark
   }
   const held=(p,side='hand')=>v3(p[side].x,p[side].y,p[side].z)
   // Runs for every displayed frame. `time` is the viewer's clock, not the simulation's.
   const wild=createOutside({scene,parent:outside,fx,make,dot})
-  function animate(s,dt,time,focus=spotAt,reach=11,camera=null){
+  // `lens` is set while somebody looks through the telescope.
+  function animate(s,dt,time,focus=spotAt,reach=11,camera=null,lens=0){
+    furniture.animate(s,dt,time);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
     light(s,dt,state.hour===null,focus,reach);plantTrees(s.felled);wild.animate(s,dt,time,state.dark,camera?.position);if(camera)dome.position.set(camera.position.x,0,camera.position.z);
-    state.hour=s.sky.hour
+    state.hour=s.sky.light??s.sky.hour
     skyMat.uniforms.time.value=time
     const w=s.sky.weather,lit=s.sky.lights
     accents.forEach((l,i)=>{
@@ -516,6 +525,6 @@ gl_FragColor=vec4(c,1.);
     pendant.visible=!(kind==='Top');crown.visible=kind!=='Top'
     dome.visible=outside.visible
   }
-  function dispose(){wild.dispose();for(const m of [valley,valleyShine,live,ghost,bits,whiteKeys,blackKeys,hill,stems,crowns,petals,tufts])m?.dispose()}
-  return {parts,room,outside,fx,wild,animate,view,dispose,burst,get busy(){return true}}
+  function dispose(){wild.dispose();for(const m of [valley,valleyShine,live,ghost,bits,whiteKeys,blackKeys,hill,tufts,...spare])m?.dispose()}
+  return {parts,room,outside,fx,wild,furniture,heavens,animate,view,dispose,burst,get busy(){return true}}
 }

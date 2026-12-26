@@ -1,0 +1,48 @@
+// The inner life of a resident: a feeling and a goal in their own words, the last private
+// thought, and the story of their life. The story only grows at its end. When it gets too long
+// for the model, its owner writes the oldest pages down as a memory.
+import {clockText,dateText} from './clock.js'
+
+export const freshInner=()=>({feeling:'',goal:'',thought:'',past:'',story:[]})
+const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
+export function live(s,n,text,max=420){
+  const m=s.minds[n];text=clean(text,max)
+  if(!m||!text)return
+  m.story??=[]
+  if(m.story.slice(-3).some(l=>l.slice(6)===text))return
+  const day=dateText(s);if(m.day!==day){m.day=day;m.story.push('— '+day+' —')}
+  m.story.push(clockText(s)+' '+text);m.storyRev=(m.storyRev||0)+1
+}
+export const size=m=>(m.past||'').length+(m.story||[]).reduce((a,l)=>a+l.length+1,0)
+// How many characters of life one mind may carry. A few residents get a long memory. When more
+// of them share the model than it has slots, each one has to be read again, so it is shorter.
+export function budget(s,model){
+  const crew=Math.max(1,Object.keys(s.minds).length),room=model?.room||8000,slots=model?.slots||1
+  if(room<13000)return room<7000?1400:4200
+  const want=Number(s.settings?.memory)||0,most=Math.max(2000,room-13500)
+  const fair=crew<=slots?18000:Math.max(1500,18000*(slots/crew)**1.6)
+  return Math.round(Math.min(most,want?want*1000:fair)*3.4)
+}
+// Everything in front of `from` becomes a memory.
+export function oldPages(m,limit){
+  let left=size(m)-limit*.55,i=0
+  while(i<(m.story||[]).length-12&&left>0)left-=m.story[i++].length+1
+  return i
+}
+export function turnPage(m,count,past){m.story=m.story.slice(count);m.past=clean(past,4600);m.storyRev=(m.storyRev||0)+1}
+// Facts about themselves that hardly ever change.
+export const selfFacts=(s,model)=>({model:model?.ready?String(model.label||model.model||''):'',place:s.place?.name||'',hide:s.settings?.hidePlace!==false,sync:!!s.sky.sync})
+// The same for a whole packet to the windows, as a last fence.
+export function veil(s,text){
+  const name=s.place?.name;if(!name||s.settings?.hidePlace===false)return text
+  let out=text
+  for(const w of name.split(/[,/]/).map(t=>t.trim()).filter(t=>t.length>2))if(out.toLowerCase().includes(w.toLowerCase()))out=out.replace(new RegExp('(?<!\\p{L})'+w.replace(/[^\p{L}\p{N} ]/gu,'.')+'(?!\\p{L})','giu'),'home')
+  return out
+}
+// The name of the town does not leave the room while the show can be seen by others.
+export function discreet(s,text){
+  const name=s.place?.name;if(!name||s.settings?.hidePlace===false)return text
+  let out=text
+  for(const w of name.split(/[,/]/).map(t=>t.trim()).filter(t=>t.length>2))out=out.replace(new RegExp('(^|[^\\p{L}])(?:in |from |near )?'+w.replace(/[^\p{L}\p{N} ]/gu,'.')+'(?![\\p{L}])','giu'),'$1here')
+  return out.replace(/\bhere(?:[, ]+here)+\b/g,'here')
+}

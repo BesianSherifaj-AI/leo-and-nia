@@ -4,7 +4,11 @@ import * as T from './vendor/three.module.min.js'
 import {land,pitch,pond,campfire,boardSpots,landmarks,makers} from './places.js'
 import {thingSize} from './things.js'
 import {createBlocks} from './blocks.js'
+import {createShapes} from './shapes3d.js'
 import {paintBoard} from './ink.js'
+import {createLabels} from './labels.js'
+import {loadModel,pieces} from './glb.js'
+import {kit} from './things.js'
 
 const PI=Math.PI,TAU=PI*2,clamp=T.MathUtils.clamp,RAD=PI/180
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
@@ -110,16 +114,25 @@ export function createOutside({scene,parent,fx,make,dot}){
   const roof=box(inner,0xa9523f,0,3.16,-4.2,4.9,.07,1.25);roof.rotation.x=.16;parts.garden=inner
 
   // ---------- Blocks and gadgets ----------
-  const blocks=createBlocks(site,{texture,keep}),gear=group(scene),models=new Map()
+  const blocks=createBlocks(site,{texture,keep}),shapes=createShapes(site,{texture,keep}),gear=group(scene),models=new Map()
   const geos={box:keep(new T.BoxGeometry(1,1,1)),ball:keep(new T.SphereGeometry(.5,20,14)),tube:keep(new T.CylinderGeometry(.5,.5,1,22)),cone:keep(new T.ConeGeometry(.5,1,22)),ring:keep(new T.TorusGeometry(.4,.1,10,28)),wheel:(()=>{const g=keep(new T.CylinderGeometry(.5,.5,1,24));g.rotateZ(PI/2);return g})()}
   for(const g of Object.values(geos))g.userData.shared=true
+  const names=new Set(kit);let ready=null;loadModel('/models/parts.glb',keep).then(({nodes})=>{ready=Object.fromEntries(kit.map(k=>[k,pieces(nodes[k==='mask'?'skull_free_mask':k])]))}).catch(e=>console.warn(e.message))
+  const labels=createLabels(site,{keep})
   const tones=new Map(),paint=(c,glow)=>{const k=c+glow;if(!tones.has(k))tones.set(k,keep(glow?new T.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.9,roughness:.5}):new T.MeshStandardMaterial({color:c,roughness:.55,metalness:/^#(b9c1c7|d9a93a|8b949a)$/i.test(c)?.45:.02})));return tones.get(k)}
   function assemble(t){
     const root=group(gear),body=group(root),still=group(body),spinning=[],scale=thingSize(t)/10
     body.scale.setScalar(scale)
     t.parts.slice(0,t.done??99).forEach((q,i)=>{
       const mover=q.moves!=='still'||q.glow,g=mover?group(body,q.at[0]-5,q.at[1],q.at[2]-5):still
-      const m=mesh(g,geos[q.shape]||geos.box,paint(q.color,q.glow),...(mover?[0,0,0]:[q.at[0]-5,q.at[1],q.at[2]-5]))
+      const spot=mover?[0,0,0]:[q.at[0]-5,q.at[1],q.at[2]-5]
+      // Finished machine parts keep their metal, rubber and glass. Only the painted area gets the colour.
+      if(ready?.[q.shape]){
+        const h=group(g,...spot);h.scale.set(...q.size);h.rotation.set(...q.tilt.map(a=>a*RAD));let main
+        for(const {geometry,material} of ready[q.shape]){const own=material.name==='paint',m=mesh(h,geometry,own?paint(q.color,q.glow):material);if(own)main=m}
+        if(mover)spinning.push({q,g,m:main||{},home:g.position.clone(),k:i});return
+      }
+      const m=mesh(g,geos[q.shape]||geos.box,paint(q.color,q.glow),...spot)
       // A flat round part is a disc whichever way its maker described it.
       const [w,h,l]=q.size;m.scale.set(w,h,q.shape==='ring'?Math.max(w,h)*.9:l)
       if(q.shape==='wheel'&&h<w*.5&&h<l*.5)m.geometry=geos.tube
@@ -136,7 +149,7 @@ export function createOutside({scene,parent,fx,make,dot}){
     const live=new Set()
     for(const t of s.things||[]){
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
-      let o=models.get(t.id);const mark=done+'/'+t.parts.length+t.name
+      let o=models.get(t.id);const mark=done+'/'+t.parts.length+t.name+(ready&&t.parts.some(q=>names.has(q.shape)))
       if(!o||o.mark!==mark){forget(t.id);o=assemble({...t,done});o.mark=mark;models.set(t.id,o)}
       const on=g.on??t.on,p=t.big?g:s.items[t.id],holder=t.big?null:carriers(s,t.id)
       if(!p||p.x===undefined||p.hidden||holder?.pocket===t.id){o.root.visible=false;continue}
@@ -190,10 +203,21 @@ export function createOutside({scene,parent,fx,make,dot}){
     sparkGeo.setDrawRange(0,sparks.length);sparkle.visible=!!sparks.length;if(sparks.length){sparkGeo.attributes.position.needsUpdate=true;sparkGeo.attributes.color.needsUpdate=true}
     // Lit lamps glow softly, and the three nearest ones really light their surroundings.
     let i=0;const near=[]
-    for(const g of blocks.glows.values()){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*(.18+.82*dark));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
+    for(const g of [...blocks.glows.values(),...shapes.glows.values()]){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*(.18+.82*dark));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
     haloGeo.setDrawRange(0,i);halo.visible=i>0;if(i){haloGeo.attributes.position.needsUpdate=true;haloGeo.attributes.color.needsUpdate=true}
     const c=camera||v3();near.sort((x,y)=>(x[0]-c.x)**2+(x[2]-c.z)**2-(y[0]-c.x)**2-(y[2]-c.z)**2)
     lamps.forEach((l,j)=>{const g=near[j];l.intensity=g?(2+9*dark)*g[4]:0;if(g){l.position.set(g[0],g[1]+.2,g[2]);l.color.set(g[3])}})
+  }
+  // The flying printer. It hangs over the place where the next piece goes and sets it down.
+  const printer=group(site),blades=[];printer.visible=false
+  {const shell=group(printer);oval(shell,0xf4efe4,0,0,0,.42,.17,.42);cyl(shell,0x1f8a86,0,-.12,0,.3,.2,.14,24);cyl(shell,0xd9a94e,0,-.24,0,.09,.03,.14,16);for(let i=0;i<4;i++){const a=PI/4+i*PI/2,x=.62*Math.sin(a),z=.62*Math.cos(a);pipe(shell,0x344640,.03,[[.2*Math.sin(a),.03,.2*Math.cos(a)],[x*.8,.07,z*.8],[x,.08,z]],3);torus(shell,0x2f74c9,x,.1,z,.24,.022).rotation.x=PI/2}bake(shell)
+    for(let i=0;i<4;i++){const a=PI/4+i*PI/2,g=group(printer,.62*Math.sin(a),.11,.62*Math.cos(a));box(g,0x2b2f36,0,0,0,.42,.012,.05);blades.push(g)}}
+  const beam=mesh(site,new T.CylinderGeometry(.018,.07,1,12,1,true),basic(0x8fe8ff,{transparent:true,opacity:.55,blending:T.AdditiveBlending,depthWrite:false}),0,0,0,false),head=v3()
+  function print(s,dt,time){
+    const q=s.printer;printer.visible=beam.visible=!!q;if(!q)return
+    if(!printer.userData.on)head.set(q.x,q.y+1,q.z);printer.userData.on=true;const v=1-Math.exp(-dt*9);head.x+=(q.x-head.x)*v;head.y+=(q.y-head.y)*v;head.z+=(q.z-head.z)*v
+    printer.position.set(head.x,head.y+.05*Math.sin(time*2.3),head.z);printer.rotation.set(.05*Math.sin(time*1.7),time*.2,.05*Math.cos(time*1.4));for(const b of blades)b.rotation.y=time*34
+    const t=q.to||[q.x,q.y-1,q.z],a=printer.position.clone().add(v3(0,-.3,0)),b=v3(...t),l=a.distanceTo(b);beam.position.copy(a).lerp(b,.5);beam.scale.set(1,l,1);beam.quaternion.setFromUnitVectors(v3(0,1,0),a.sub(b).normalize());beam.material.opacity=.4+.2*Math.sin(time*40)
   }
   // The host's flag, planted wherever they want something to happen.
   const pole=group(site,0,0,0);cyl(pole,0x7c5335,0,1.05,0,.028,.035,2.1,8);const cloth=new T.Mesh(keep(new T.PlaneGeometry(.92,.56,14,4)),keep(new T.MeshStandardMaterial({color:0xf0b62e,side:T.DoubleSide,roughness:.8})));cloth.position.set(.48,1.78,0);cloth.castShadow=true;pole.add(cloth);pole.visible=false
@@ -201,10 +225,10 @@ export function createOutside({scene,parent,fx,make,dot}){
   function flutter(time){const a=cloth.geometry.attributes.position;for(let i=0;i<a.count;i++){const x=still[i*3]+.46;a.array[i*3+2]=Math.sin(x*6-time*6)*.09*x}a.needsUpdate=true;cloth.geometry.computeVertexNormals()}
   function animate(s,dt,time,dark,camera){
     pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
-    blocks.animate(s,dt,time);gadgets(s,dt,time);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
+    blocks.animate(s,dt,time);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
     ripple.offset.set(time*.013,time*.009)
     flames.forEach((m,i)=>{const f=.82+.18*Math.sin(time*(9+i*2.3)+i)+.12*Math.sin(time*17+i*4);m.scale.set(f,.8+.35*f,f);m.position.x=.05*Math.sin(time*3+i*2);m.position.z=.05*Math.cos(time*2.6+i);m.rotation.y=time*(1+i)})
     fire.intensity=(3+20*dark)*(.86+.14*Math.sin(time*11)+.08*Math.sin(time*23))
   }
-  return {site,gear,parts,animate,blocks,garden,models,burst,water,dispose(){blocks.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble,hedge])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble,hedge])m.dispose()}}
 }

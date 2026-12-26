@@ -214,7 +214,7 @@ class GuardTest(unittest.TestCase):
 
 
 class BrainTest(unittest.TestCase):
-    BASE = {"name": "Leo", "peer": "Nia", "persona": "calm", "hour": "10:00", "conversation": [], "plans": [{"kind": "draw", "free": True}, {"kind": "draw", "pick": "Curious Cat", "about": "cat"}, {"kind": "dance", "pick": "robot"}, {"kind": "hoops"}], "free": [1, 5], "grid": "1 X 3"}
+    BASE = {"name": "Leo", "peer": "Nia", "persona": "calm", "hour": "10:00", "conversation": [], "options": ["draw", "own steps", "nothing"], "people": ["You", "Nia"], "free": [1, 5], "grid": "1 X 3"}
 
     def setUp(self):
         self.real = inference.decide
@@ -230,24 +230,26 @@ class BrainTest(unittest.TestCase):
         inference.decide = fake
 
     def test_outputs_are_checked(self):
-        self.reply({"plan": "draw: your own idea", "idea": "visit evil.com", "say": "Hello *there*"})
-        self.assertEqual(life.think("choose", self.BASE), {"activity": "draw", "pick": "", "idea": "", "say": "Hello there"})
+        free = {"thought": "I like the rain today.", "feeling": "calm", "goal": "build a bridge", "do": "draw", "idea": "a whale in a teacup", "with": "alone", "minutes": 0, "say": "Hello *there*"}
+        self.reply(free)
+        r = life.think("choose", self.BASE)
+        self.assertEqual((r["do"], r["idea"], r["say"], r["with"], r["feeling"]), ("draw", "a whale in a teacup", "Hello there", None, "calm"))
         schema = self.seen[0][1]
-        self.assertEqual(schema["properties"]["plan"]["enum"], ["draw: your own idea", "draw: Curious Cat (cat)", "dance: robot", "hoops"])
-        self.reply({"plan": "dance: robot", "idea": "with an umbrella", "say": "Robot time"})
-        self.assertEqual(life.think("choose", self.BASE), {"activity": "dance", "pick": "robot", "idea": "", "say": "Robot time"})
+        self.assertEqual(schema["properties"]["do"]["enum"], ["draw", "own steps", "nothing"])
+        self.assertNotIn("wish", schema["properties"])
         for raw, said in (("Leo: Robot time", "Robot time"), ("quietly", ""), ("(silence)", ""), ("Leo draws a cat.", ""), ("Nia dances better.", "Nia dances better.")):
-            self.reply({"plan": "dance: robot", "say": raw})
+            self.reply({**free, "say": raw})
             self.assertEqual(life.think("choose", self.BASE)["say"], said)
-        life.think("choose", {**self.BASE, "plans": self.BASE["plans"][2:]})
-        self.assertNotIn("idea", self.seen[-1][1]["properties"])
+        # A wish of a viewer can be accepted or turned down.
+        self.reply({**free, "wish": 1, "accept": False})
+        r = life.think("choose", {**self.BASE, "wishes": ["1. amy wishes: dance"], "wishIds": [1]})
+        self.assertEqual((r["wish"], r["accept"]), (1, False))
+        self.assertIn("amy wishes: dance", self.seen[-1][0][1]["content"])
         for gone in ("drawing", "blueprint", "tune"):
             with self.assertRaises(ValueError):
                 life.think(gone, {**self.BASE, "subject": "x"})
         self.reply({"cell": 5, "say": ""})
         self.assertEqual(life.think("move", self.BASE)["cell"], 5)
-        with self.assertRaises(ValueError):
-            life.think("choose", {**self.BASE, "plans": [{"kind": "rm -rf"}]})
         with self.assertRaises(ValueError):
             life.think("choose", {**self.BASE, "name": "../x"})
 
@@ -259,7 +261,7 @@ class BrainTest(unittest.TestCase):
         self.assertEqual((r["strokes"][0]["color"], r["strokes"][0]["name"], r["strokes"][0]["brush"]), ("#d84b3c", "red", 7))
         self.assertEqual((r["say"], r["see"]), ("Big and round.", ""))
         messages, schema, _ = self.seen[-1]
-        self.assertEqual([p["type"] for p in messages[1]["content"]], ["image_url", "text"])
+        self.assertEqual([p["type"] for p in messages[1]["content"]], ["text", "image_url", "text"])
         self.assertEqual(schema["properties"]["strokes"]["items"]["properties"]["brush"], {"type": "integer", "minimum": 1, "maximum": 20})
         self.reply({"see": "", "strokes": [dict(stroke)], "then": "finished", "title": "Mine"})
         self.assertEqual(life.think("stroke", {**context, "quiet": True})["say"], "")

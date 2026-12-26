@@ -58,3 +58,5 @@ footer{left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-
   .plate{width:calc(444*var(--u))}#caption{width:calc(900*var(--u))}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#tube{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0 46vmin,#05080c 47.5vmin)}#tube span{position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);color:#d9e6ff;font:600 24px "Segoe UI",sans-serif}

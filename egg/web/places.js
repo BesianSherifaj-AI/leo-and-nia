@@ -8,7 +8,11 @@ export const solids={
   garden:{x:4.3,z:3.4,rx:1.05,rz:.4,top:.52},
   game:{x:.9,z:3.1,rx:.4,rz:.4,top:.76},
   lamp:{x:-5.05,z:-2.75,rx:.17,rz:.17,top:1.9},
-  telescope:{x:5.6,z:-.75,rx:.22,rz:.22,top:1.3}
+  telescope:{x:5.6,z:-.75,rx:.22,rz:.22,top:1.3},
+  computer:{x:-5.92,z:-1.15,rx:.31,rz:.65,top:.76},
+  fabricator:{x:5.95,z:1.25,rx:.4,rz:.5,top:1.5},
+  kitchen:{x:3.2,z:5.2,rx:.6,rz:.28,top:.92},
+  chest:{x:-3.4,z:5.3,rx:.4,rz:.25,top:.56}
 }
 export const pots=[[-2.95,-4.95,1.35],[2.95,-4.95,1.6],[2.15,5.75,1.05],[-2.15,5.75,1.2]]
 
@@ -32,6 +36,10 @@ export const stations={
   game:[at(.17,3.1,PI/2),at(1.63,3.1,-PI/2)],
   lamp:[at(-4.55,-2.75,-PI/2),at(-5.05,-2.2,0)],
   telescope:[at(5.02,-.75,PI/2)],
+  computer:[at(-5.22,-1.15,-PI/2)],
+  fabricator:[at(5.12,1.25,PI/2)],
+  kitchen:[at(3.2,4.56,PI)],
+  chest:[at(-3.4,4.72,PI)],
   hoop:[shot(2.7,0),shot(2.7,.62),shot(2.7,-.62)].map(p=>facing(p,hoop)),
   gallery:[facing(at(-2.75,-3.05),{x:-4.3,z:-5.4}),facing(at(2.75,-3.0),{x:4.3,z:-5.4})],
   stage:[at(-.55,1.15,PI),at(.75,1.15,PI),at(-1.7,.6,PI)]

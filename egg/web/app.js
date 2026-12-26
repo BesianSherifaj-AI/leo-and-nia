@@ -2,20 +2,23 @@
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
-import {createDirector} from './director.js'
+import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
 import {createPanels,nameOf} from './panels.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
+import {createHud} from './hud.js'
+import {createMic} from './mic.js'
+import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
 
 const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v)}catch{return null}}
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true}
+const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true}
 try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
 
 let status=null,view='Orbit',loading=false,room,toastTimer
@@ -27,7 +30,7 @@ let mouse=null
 
 // ---------- What the panels may use ----------
 const app={
-  who:null,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3,corner:null},prefs,toast,
+  who:null,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3,corner:null},form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'},prefs,toast,
   get room(){return room},
   keep(){box(localStorage,'egg',JSON.stringify(prefs))},
   status:()=>status,loading:()=>loading,poll,
@@ -94,20 +97,35 @@ function joinBox(){
   $('join-box').replaceChildren(go);$('join-box').showModal();name.focus()
 }
 
+// ---------- The door ----------
+$('door').onclick=()=>{
+  const b=$('door').getBoundingClientRect(),s=room.s
+  menu(b.left,b.bottom+4,s.locked?'The door is locked':'The door is open',s.locked?[['Open the door',()=>room.send('lock',false)]]:[['Call everybody in, then lock',()=>room.send('lock',true,true)],['Lock it now',()=>room.send('lock',true)]])
+}
+function door(){const on=!!room.s.locked,b=$('door');if(b.dataset.on===String(on))return;b.dataset.on=on;b.replaceChildren(icon(on?'lock':'unlock'),h('span',null,on?'Door locked':'Door open'))}
+// Order: they do what you say. Ask: they hear a wish and decide for themselves.
+for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask','They hear it as a wish and may say no']])$('manner').append(button(t,()=>room.send('setting','manner',v),'',{value:v,title}))
+
+// ---------- Speaking ----------
+$('mic').append(icon('mic'))
+const mic=createMic({api:(...a)=>room.api(...a),button:$('mic'),fail:toast,
+  state(v){$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];$('say').placeholder=on||'Tell them what to do, or just talk'},
+  done(words){const box_=$('say'),all=(box_.value.trim()?box_.value.trim()+' ':'')+words;if(prefs.sayNow){app.order(all);box_.value='';toast('You said: '+all)}else{box_.value=all;box_.focus()}}})
+
 // ---------- Talking ----------
 function secret(){const named=!['','everyone'].includes($('to').value);$('private').disabled=!named;if(!named)$('private').checked=false}
 $('to').onchange=()=>{secret();$('say').focus()}
 $('command').onsubmit=e=>{e.preventDefault();const v=$('say').value.trim();if(!v)return;app.order(v);$('say').value=''}
 
 // ---------- Camera ----------
-const camList=[['Orbit','Free'],['Live','Director'],['Top','From above'],['follow','Follow'],['eyes','Eyes']]
+const camList=[['Orbit','Free'],['Live','Director'],['Top','From above'],['follow','Follow'],['eyes','Their eyes'],['Scope','Telescope']]
 for(const [id,label] of camList)$('cams').append(button(label,()=>{
   if(id==='follow'||id==='eyes'){const n=app.who||Object.keys(room.s.minds)[0];if(!app.who)app.select(n,false);return id==='eyes'?look(view===n?'Orbit':n):app.follow(n)}
   if(id==='Orbit'&&view==='Orbit'){scene.resetCamera()}
   look(id)
 },'',{value:id}))
 function cams(){for(const b of $('cams').children)b.setAttribute('aria-pressed',b.value==='follow'?view==='Orbit'&&!!scene.following:b.value==='eyes'?!!room?.s.minds?.[view]:b.value===view&&!(view==='Orbit'&&scene.following))}
-function look(id){if(id!=='Orbit')scene.track(null);view=id;if(id!=='Walk')document.exitPointerLock?.();cams()}
+function look(id){if(id!=='Orbit')scene.track(null);view=id;const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
 
 // ---------- Tools ----------
 const tools=[['select','Select','Choose, and right-click for more'],['move','Move','Pick anybody or anything up and put it down'],['build','Build','Place blocks'],['dig','Remove','Take blocks and gadgets away'],['use','Use','Press switches and start gadgets'],['walk','Step in','Walk through the world yourself']]
@@ -122,7 +140,7 @@ function hint(more){
   const t=app.tool,b=app.brush,n=cap(b.block)
   const line=(more??({build:b.shape==='box'?(b.corner?'Now click the opposite corner. Esc starts again.':'Click the first corner of the box of '+n+'.'):n+(kinds[b.block]?.dir?', facing '+faceWord[b.face]+' (R turns it)':'')+'. Click to place, right-click to take away.',dig:b.shape==='box'?(b.corner?'Now click the opposite corner.':'Click the first corner of what should go.'):'Click a block or a gadget to take it away.',
     move:'Click somebody or something to pick it up.',use:'Click a switch, a door or a gadget.',stamp:cap(t.name||'')+': click where it should stand.',spawn:(gadgets[t.name]?.name||'')+': click where it should appear.',carry:t.what&&'Click where '+(t.what.kind==='resident'?t.what.id:t.what.kind==='thing'?room.s.things?.find(q=>q.id===t.what.id)?.name||'it':nameOf(t.what.id))+' should go.',
-    send:t.who+' walks to where you click.',flag:'Click where the flag should stand.'})[t.kind])||''
+    send:t.who+' walks to where you click.',flag:'Click where the flag should stand.',form:'Click where the '+app.form.shape+' should stand. Hold Shift for exact places. Right-click takes a shape away.'})[t.kind])||''
   text($('hint'),line);$('hint').hidden=!line
 }
 const facing=()=>{
@@ -141,6 +159,8 @@ function picked(hit,{button:which,x,y,shift}){
   if(hit?.kind==='resident'&&hit.name==='You')hit=scene.ground({clientX:x,clientY:y})
   const t=app.tool,b=app.brush,send=(...a)=>room.send(...a)
   if(!hit)return
+  if(t.kind==='form'){if(which===2)return hit.kind==='form'?send('form','drop',hit.id):undefined;return send('form','add',planned(hit,shift))}
+  if(hit.kind==='form'&&t.kind==='dig')return send('form','drop',hit.id)
   if(t.kind==='build'||t.kind==='dig'){
     const away=t.kind==='dig'||which===2,cell=hit.kind==='block'?hit.cell:null
     if(away){
@@ -169,6 +189,7 @@ function picked(hit,{button:which,x,y,shift}){
   if(t.kind==='use'){if(hit.kind==='thing')send('thing','use',hit.id);return}
   if(hit.kind==='resident')return app.select(hit.name)
   if(hit.kind==='board'){panels.make.boards.pick(hit.id);return show('boards')}
+  if(hit.kind==='form'&&t.kind!=='use')return menu(x,y,...menuFor(hit))
   if(hit.kind==='thing'||hit.kind==='item')return menu(x,y,...menuFor(hit))
   if(app.who&&['ground','scenery'].includes(hit.kind))app.select(null,false)
 }
@@ -182,7 +203,14 @@ function touch(hit){
 }
 const residentMenu=n=>[n,[['Open',()=>app.select(n)],['Talk to '+n,()=>{app.select(n,false);$('say').focus()}],['Stop',()=>room.send('stop',n)],['Set free',()=>room.send('free',n)],...(room.h.inside?[['Shake hands',()=>room.send('body','greet',n,'handshake')],['High five',()=>room.send('body','greet',n,'high five')],['Point at '+n,()=>room.send('body','point',n)]]:[]),['Follow with the camera',()=>app.follow(n)],['See through their eyes',()=>look(n)],['Pick up',()=>app.carry({kind:'resident',id:n})],['Send somewhere',()=>app.arm({kind:'send',who:n})]]]
 const groundMenu=hit=>{const at=spot(hit);return ['Here',[...(app.who?[['Send '+app.who+' here',()=>room.send('walk',app.who,at)]]:[]),['Everyone, come here',()=>room.send('walk','everyone',at,true)],['Put the flag here',()=>room.send('flag',at)],['Step in here',()=>room.send('inside',true,at)],['Build here',()=>{show('build');app.arm({kind:'build'})}],['Gadgets',()=>show('things')],['Look here',()=>app.goTo(at.x,at.z,10)]]]}
+// The free shape at the place under the mouse, resting on whatever is there.
+function planned(hit,exact){
+  const f=checkForm({...app.form,x:0,y:0,z:0}),{lo,hi}=frameOf(f),snap=v=>exact?v:Math.round(v*4)/4,p=hit.point,q=[p.x,p.y,p.z]
+  if(hit.kind==='block'&&hit.next&&hit.cell){const i=hit.next.findIndex((v,k)=>v!==hit.cell[k]);if(i>=0&&i!==1){const side=Math.sign(hit.next[i]-hit.cell[i]);q[i]+=side*(hi[i]-lo[i])/2;return {...f,x:i===0?q[0]:snap(q[0]),y:exact?q[1]:Math.max(-lo[1],snap(q[1])),z:i===2?q[2]:snap(q[2])}}}
+  return {...f,x:snap(q[0]),y:q[1]-lo[1],z:snap(q[2])}
+}
 function menuFor(hit){
+  if(hit.kind==='form'){const f=hit.form;return [cap(f.shape)+(f.by?' by '+(f.by==='You'?'you':f.by):''),[['Take away',()=>room.send('form','drop',hit.id)],['Build with this one',()=>{for(const k of ['shape','w','h','d','turn','tilt','roll','color','mat'])app.form[k]=f[k];show('build');app.arm({kind:'form'})}],...groundMenu(hit)[1].slice(0,2)]]}
   if(hit.kind==='resident')return residentMenu(hit.name)
   if(hit.kind==='thing'){const t=room.s.things.find(q=>q.id===hit.id);return [t?.name||'Gadget',[['Switch on or use',()=>room.send('thing','use',hit.id)],['Pick up',()=>app.carry({kind:'thing',id:hit.id})],[t?.keep?'Do not keep it':'Always keep it',()=>room.send('thing','keep',hit.id,!t?.keep)],...(app.who&&!t?.big?[['Give it to '+app.who,()=>room.send('resident','give',app.who,hit.id)]]:[]),['Remove',()=>room.send('thing','drop',hit.id)]]]}
   if(hit.kind==='item')return [nameOf(hit.id),[['Pick up',()=>app.carry({kind:'item',id:hit.id})],...(app.who?[['Give it to '+app.who,()=>room.send('resident','give',app.who,hit.id)]]:[]),['Put it back in its place',()=>room.send('item',hit.id,'home')]]]
@@ -203,6 +231,8 @@ addEventListener('pointerdown',e=>{if(!$('menu').contains(e.target))$('menu').hi
 // The box or block under the mouse, drawn before anything is placed.
 function preview(){
   const t=app.tool,b=app.brush,walk=view==='Walk'
+  if(t.kind==='form'){scene.mark(null);const hit=(mouse||walk)&&scene.ground(walk?middle():mouse);return scene.sketch(hit?planned(hit,held.has('ShiftLeft')):null)}
+  scene.sketch(null)
   if(!['build','dig','stamp'].includes(t.kind)||!mouse&&!walk)return scene.mark(null)
   const hit=scene.ground(walk?middle():mouse);if(!hit)return scene.mark(null)
   if(t.kind==='stamp'){const [w,d]=machineSize(t.name),[x,y,z]=hit.next;return scene.mark([x,y,z],[x+w-1,y,z+d-1],'#f4b942')}
@@ -237,6 +267,7 @@ addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
   if(e.repeat)return
+  if(e.code==='KeyV'){e.preventDefault();speaking=performance.now();return mic.start()}
   if(e.code==='Space'){if(e.target.tagName==='BUTTON')return;e.preventDefault();return room.h.inside?room.send('jump'):room.send('pause',!room.s.paused)}
   if(e.key==='Enter'){if(e.target.tagName==='BUTTON')return;e.preventDefault();document.exitPointerLock?.();return $('say').focus()}
   if(/^Digit[1-6]$/.test(e.code))return choose(tools[Number(e.code[5])-1][0])
@@ -244,7 +275,8 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF')return app.follow(app.who||Object.keys(room.s.minds)[0])
   if(e.code==='KeyH')return clean(!document.body.classList.contains('clean'))
 })
-addEventListener('keyup',e=>{if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
+let speaking=0
+addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
 function clean(on){document.body.classList.toggle('clean',on);if(on)toast('Press H to bring the panels back.')}
@@ -264,21 +296,22 @@ async function poll(){
   const m=status.memory
   if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),'none')
   meter('ram',m.ram,m.ramLimit)
-  if(!loading){mindText(status.ready?status.label+' · '+status.minute+' thoughts a minute':status.detail||'No model');$('mind').firstElementChild.className='dot '+(status.ready?'on':'off')}else mindText(status.detail||'Loading the model…')
+  if(!loading){mindText(status.ready?status.label+' · '+status.minute+' thoughts a minute':status.demo?'No model. They follow a simple script':status.detail||'No model');$('mind').firstElementChild.className='dot '+(status.ready?'on':'off')}else mindText(status.detail||'Loading the model…')
   refresh()
 }
 setInterval(poll,3000)
 function refresh(){
   if(!room?.s.minds||!room.h.minds)return
-  const s=room.s;crew();inside();cams()
-  text($('clock'),(s.sky.hour>=6&&s.sky.hour<19.5?'Day ':'Night ')+String(Math.floor(s.sky.hour)).padStart(2,'0')+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'))
+  const s=room.s;crew();inside();cams();door()
+  for(const b of $('manner').children)b.setAttribute('aria-pressed',b.value===(room.h.settings.manner||'order'))
+  $('clock').title=(room.h.sky||'')+(s.sky.sync?' The clock runs with your PC.':'');text($('clock'),((s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5)?'Day ':'Night ')+String(Math.floor(s.sky.hour)).padStart(2,'0')+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'))
   const speed=room.h.settings.speed||1;for(const b of $('pace').children)b.setAttribute('aria-pressed',b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
   for(const b of $('tools').children)b.setAttribute('aria-pressed',b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
   text($('tools').lastElementChild.querySelector('span'),room.h.inside?'Step out':'Step in')
   if(prefs.side)panels.refresh()
 }
 room=connect(key,{
-  ready(){show(current||prefs.panel);if(!prefs.side)shut(true);poll();refresh()},change(){if(!current)return;refresh()},error:toast,note:toast,
+  ready(){show(current||prefs.panel);if(!prefs.side)shut(true);poll();refresh()},change(kind,data){if(kind==='ran')return panels.ran(data);if(!current)return;refresh()},error:toast,note:toast,
   state(v){
     $('cover').className=v==='live'?'off':''
     text($('coverText'),v==='denied'?'This window belongs to an earlier session. Close it and start the Egg again.':v==='live'?'':'Reconnecting…')
@@ -290,6 +323,7 @@ panels=createPanels(app)
 for(const [id,label,pic] of panels.list){const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab'});b.append(icon(pic),label);$('tabs').append(b)}
 app.quality();hint();cams()
 
+const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
 let last=performance.now(),looked=0
 function frame(now){
   requestAnimationFrame(frame)
@@ -304,7 +338,9 @@ function frame(now){
   }
   if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
   if(app.who&&!s.people[app.who])scene.select(null)
-  scene.render(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,dt)
+  const lens=lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
+  scene.render(s,lens,dt);hud.update(view,room.h.hud,s)
+  const tube=$('tube');tube.hidden=lens!=='Scope'||!s.scope;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
   preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(c[0]):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),c.who+': '+c.text);$('caption').classList.toggle('on',on)

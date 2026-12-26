@@ -24,6 +24,11 @@ const placed={
 }
 const interest={draw:5,build:5,music:5,dance:5,game:4.5,hoops:4.5,garden:3.5,talk:4.5,highfive:4,stargaze:2.5,gallery:3,write:2.5,snack:2.5,nap:1.6,lights:3,weather:3,emote:3,stretch:1.5,wander:1,site:5,invent:5,football:5,task:4.5,outside:2.4,rest:1.2,watch:1.4}
 
+// While somebody looks through the telescope, the viewers get to look through it as well.
+export function lensOf(s,view,subject){
+  if(view==='Scope')return s.scope?'Scope':'Orbit'
+  const q=s.scope;return view==='Live'&&q&&q.by===subject&&s.minds?.[subject]?.doing?.kind==='stargaze'&&s.time-q.at<6?'Scope':view
+}
 // True when the whiteboard or the blocks on the rug stand between the camera and its subject.
 export function hidden(s,pos,target){
   const d=pos.map((v,i)=>target[i]-v),l=Math.hypot(...d)||1,h=plot.size/2+.03,blocks=s.plot?s.plot.cells.slice(0,s.plot.done).map(cellPoint):[]

@@ -222,6 +222,11 @@ def remember(folder):
     _memory = Path(folder) / "mind.json"
 
 
+def borrowed():
+    """True while the residents think with a model that the host loaded in LM Studio."""
+    return bool(_server and _server.engine == "studio" and not _server.ours)
+
+
 def pinned():
     try:
         pin = json.loads(_memory.read_text(encoding="utf-8"))
@@ -325,10 +330,22 @@ def status(guard=None):
     return {"ready": ready, "model": server.model if ready else "", "device": server.device if ready else "",
             "label": server.label if ready else "No model", "vision": ready and server.sees, "detail": detail,
             "engine": server.engine if ready else "", "slots": server.slots if ready else 0, "context": server.context if ready else 0,
-            "busy": _gate.busy, "waiting": len(_gate.line), "minute": len(recent), "speed": round(sum(r[1] for r in recent) / 60, 1),
+            "room": room() if ready else 0, "busy": _gate.busy, "waiting": len(_gate.line), "minute": len(recent), "speed": round(sum(r[1] for r in recent) / 60, 1),
             # Pictures take too long on the processor. There they remember their strokes instead.
             "sees": ready and server.sees, "installed": bool(_files) or bool(studio.catalog()), "pinned": pinned(), "current": server.pin if ready else None,
             "options": choices(guard) if guard else [], "pace": round(_stats["last"], 1), "turns": _stats["turns"]}
+
+
+def room():
+    """How many tokens one mind can use. All of them share the context of the model."""
+    server = _server
+    if not server:
+        return 0
+    return int(server.context / max(1, min(server.slots, max(1, minds)))) if server.engine == "studio" else int(server.context / max(1, server.slots))
+
+
+# Residents that think at the same time. The world tells how many live in it.
+minds = 2
 
 
 def _whole(value, low, high, default):

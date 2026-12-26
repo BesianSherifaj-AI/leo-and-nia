@@ -1,6 +1,7 @@
 // Gadgets: small machines that a resident designs part by part and that really do something.
 // A design is plain data in a ten by ten by ten box. x left to right, y up, z front (0) to back.
-export const shapes=['box','ball','tube','cone','wheel','ring']
+export const kit=['gear', 'propeller', 'tyre', 'rim', 'spring', 'pipe', 'elbow', 'seat', 'wing', 'fin', 'antenna', 'dish', 'lens', 'screen', 'button', 'lever', 'handle', 'engine', 'exhaust', 'tank', 'grille', 'bolt', 'chain', 'hook', 'bell', 'bulb', 'horn', 'mask', 'crystal', 'sail']
+export const shapes=['box','ball','tube','cone','wheel','ring',...kit]
 export const motions=['still','spin','roll','swing','bob','blink']
 export const powers=['drive','fly','foam','bubbles','confetti','water','firework','light','motor','tone','jump']
 export const sizes={hand:.34,table:.62,big:1.5,ride:2.4}

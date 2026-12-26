@@ -75,7 +75,7 @@ test('one vote per person, and the winner is queued',async()=>{
   await run(9);assert.equal(s.poll,null)
 })
 // A small stand-in for a mind. Each test replaces the answers it cares about.
-const mind=answers=>{const asked=[];return {asked,brain:async(kind,c)=>{asked.push([kind,c]);const a=answers[kind];if(!a)return {say:'',gesture:'none',stay:false,then:'finished',text:'Quiet.',cell:c.free?.[0],next:c.options?.at(-1),activity:'rest',pick:'just stand here'};return typeof a==='function'?a(c):a}}}
+const mind=answers=>{const asked=[];return {asked,brain:async(kind,c)=>{asked.push([kind,c]);const a=answers[kind];if(!a)return {say:'',gesture:'none',stay:false,then:'finished',text:'Quiet.',cell:c.free?.[0],next:c.options?.at(-1),do:'nothing',minutes:0};return typeof a==='function'?a(c):a}}}
 test('they draw their own strokes, look again and give the picture their own name',async()=>{
   const one=[{part:'head',color:'#d84b3c',name:'red',brush:9,hand:'round',points:[[20,20],[80,80]]}],two=[{part:'eyes',color:'#24323d',name:'black',brush:2,hand:'dots',points:[[40,45],[60,45]]}]
   const m=mind({stroke:c=>c.turn?{see:'It needs eyes.',strokes:two,then:'finished',title:'Round Friend',say:''}:{see:'Empty.',strokes:one,then:'keep going',title:'',say:''}})
@@ -113,21 +113,21 @@ test('they play their own notes, dance their own moves and learn from their own 
   life.direct('Nia',goalFor('dance','',{host:true}));await run(30);assert.match(s.minds.Nia.recent.at(-1).kind,/dance/);assert.ok(Math.hypot(s.people.Nia.x,s.people.Nia.z)<6.4&&!s.people.Nia.asleep)
 })
 test('doing nothing and silence are real choices, and nobody speaks prepared lines',async()=>{
-  const m=mind({look:{say:'',gesture:'none',stay:true},line:{say:'',gesture:'none',then:'keep talking'},choose:c=>({activity:c.name==='Leo'?'rest':'watch',pick:c.name==='Leo'?'sit on the bench':'',idea:'',say:''})})
+  const m=mind({look:{say:'',gesture:'none',stay:true},line:{say:'',gesture:'none',then:'keep talking'},choose:c=>({do:c.name==='Leo'?'nothing':'watch somebody',idea:c.name==='Leo'?'sit on the bench for a while':'',with:c.name==='Leo'?null:'Leo',minutes:9,say:''})})
   const {s,run,spoken}=rig({brain:m.brain});await run(60)
   assert.equal(s.minds.Leo.doing.kind,'rest');assert.equal(s.people.Leo.seated,'bench');assert.equal(spoken.length,0)
-  assert.ok(m.asked.some(a=>a[0]==='choose'&&a[1].plans.some(p=>p.kind==='talk')))
+  assert.ok(m.asked.some(a=>a[0]==='choose'&&a[1].options.includes('talk')))
   assert.ok(!m.asked.some(a=>['drawing','blueprint','tune'].includes(a[0])))
 })
 test('a late decision does not break up a conversation',async()=>{
   let free;const wait=new Promise(r=>free=r)
-  const m=mind({choose:async c=>{if(c.name==='Nia'){await wait;return {activity:'rest',pick:'just stand here',idea:'',say:''}}return {activity:'talk',pick:'with Nia',idea:'',say:''}},line:{say:'',gesture:'none',then:'keep talking'}})
+  const m=mind({choose:async c=>{if(c.name==='Nia'){await wait;return {do:'nothing',idea:'',say:'',minutes:1}}return {do:'talk',with:'Nia',idea:'the weather',say:''}},line:{say:'',gesture:'none',then:'keep talking'}})
   const {s,run}=rig({brain:m.brain});await run(4);assert.equal(s.minds.Nia.doing?.kind,'talk',s.minds.Leo.error);free();await run(2)
   assert.equal(s.minds.Nia.doing?.kind,'talk');s.minds.Nia.doing=null;await run(1);assert.notEqual(s.minds.Leo.doing?.with,'Nia')
 })
 test('without a mind and without the demo they simply wait, and an answer comes later',async()=>{
   const s=createWorld();for(const m of Object.values(s.minds))m.initiative=true
-  let on=false;const life=createLife(s,{brain:async kind=>kind==='reply'?{say:'Now I am awake.'}:{activity:'rest',pick:'just stand here',idea:'',say:''},ready:()=>on,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+  let on=false;const life=createLife(s,{brain:async kind=>kind==='reply'?{say:'Now I am awake.'}:{do:'nothing',idea:'',say:'',minutes:5},ready:()=>on,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
   const run=async t=>{for(let i=0;i<t*20;i++){tick(s,.05);life.step();await null}}
   life.converse('Leo','Room','hello?');life.request({kind:'draw',idea:'a cat',user:'amy'});await run(20)
   assert.equal(s.chat.length,0);assert.equal(s.minds.Leo.doing??null,null);assert.equal(s.requests.length,1)
@@ -175,10 +175,10 @@ test('a private request never shows its wording to the room',async()=>{
 })
 test('the menu holds only things that can really happen',async()=>{
   const m=mind({});const {s,run}=rig({brain:m.brain});await run(3)
-  const menu=m.asked.find(a=>a[0]==='choose')[1].plans
-  assert.ok(menu.some(p=>p.kind==='rest')&&menu.some(p=>p.kind==='draw'&&p.free)&&menu.some(p=>p.kind==='build'&&p.free))
-  assert.ok(!menu.some(p=>drawings.some(d=>d.title===p.pick)||builds.some(b=>b.name===p.pick)))
-  assert.ok(!menu.some(p=>p.kind==='gallery'),'an empty gallery is not offered');assert.ok(s.minds.Leo.doing)
+  const menu=m.asked.find(a=>a[0]==='choose')[1].options
+  for(const k of ['nothing','own steps','draw','outside build','computer','cook','telescope'])assert.ok(menu.includes(k),k)
+  assert.ok(!menu.some(p=>drawings.some(d=>d.title===p)||builds.some(b=>b.name===p)))
+  assert.ok(!menu.includes('gallery'),'an empty gallery is not offered');assert.ok(!menu.some(p=>/weather/.test(p)),'nobody can order the weather');assert.ok(s.minds.Leo.doing)
 })
 test('a line has to fit the plan',()=>{
   const free=kind=>({kind,free:true}),join={kind:'build',about:'help finish “Stone Keep”'}
@@ -201,14 +201,14 @@ test('a wish for a building waits while the other one is still planning theirs',
 })
 test('a late model answer cannot override a newer host command',async()=>{
   let release;const wait=new Promise(r=>release=r)
-  const {s,life,run}=rig({brain:async kind=>{await wait;return kind==='choose'?{activity:'nap',idea:'',say:'late'}:{say:'',gesture:'none',moves:[{move:'spin',tenths:9}],then:'keep going'}}})
+  const {s,life,run}=rig({brain:async kind=>{await wait;return kind==='choose'?{do:'nap',idea:'',say:'late'}:{say:'',gesture:'none',moves:[{move:'spin',tenths:9}],then:'keep going'}}})
   await run(1);life.direct('Leo',goalFor('dance','robot'))
   release();await run(3)
   assert.equal(s.minds.Leo.doing.kind,'dance')
   assert.ok(!s.chat.some(c=>c.from==='Leo'&&c.text==='late'))
 })
 test('private conversation never becomes a caption',async()=>{
-  const {s,life,run,spoken}=rig({brain:async(kind,c)=>kind==='reply'?{say:c.private?'private words':'public words'}:{activity:'dance',idea:'',say:''}})
+  const {s,life,run,spoken}=rig({brain:async(kind,c)=>kind==='reply'?{say:c.private?'private words':'public words'}:{do:'nothing',minutes:9,idea:'',say:''}})
   s.chat.push({id:'1',channel:'Leo',from:'You',text:'hi',at:0})
   life.converse('Leo','Leo','hi');life.converse('Nia','Room','hi');await run(20)
   assert.ok(s.chat.some(c=>c.channel==='Leo'&&c.text==='private words'))

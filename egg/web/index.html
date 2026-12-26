@@ -11,6 +11,7 @@
   <button id="toggleCrew" class="bare" title="Show or hide the residents (H hides everything)"></button>
   <strong id="brand">The Egg</strong>
   <span id="clock" title="Time in the world"></span>
+  <button id="door" class="bare" title="Lock or open the door of the Egg"></button>
   <div id="pace" class="segments" role="group" aria-label="Speed of time"></div>
   <div class="grow"></div>
   <button id="mind" class="bare" title="The model they think with"><i class="dot"></i><span id="mindText">Connecting…</span></button>
@@ -27,6 +28,8 @@
 <section id="stage">
   <canvas id="world" tabindex="0" aria-label="The world in 3D. Drag to turn, right-drag to move, scroll to zoom."></canvas>
   <div id="cams" class="segments" role="group" aria-label="Camera"></div>
+  <div id="hud" hidden></div>
+  <i id="tube" hidden><span></span></i>
   <p id="hint" hidden></p>
   <i id="cross" hidden></i>
   <div id="dock">
@@ -34,9 +37,11 @@
     <div id="body" hidden></div>
     <div id="tools" role="toolbar" aria-label="Tools"></div>
     <form id="command">
+      <div id="manner" class="segments" role="group" aria-label="How your words count"></div>
       <select id="to" aria-label="Who should hear this"></select>
       <input id="say" maxlength="1800" autocomplete="off" placeholder="Tell them what to do, or just talk" aria-label="Message">
       <label id="secret" title="Only this resident hears it, and the stream never shows it"><input type="checkbox" id="private"><span>Private</span></label>
+      <button type="button" id="mic" title="Speak instead of typing. Click to start and stop, or hold V"></button>
       <button class="main">Send</button>
     </form>
   </div>

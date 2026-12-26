@@ -3,16 +3,21 @@
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
 import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes} from './places.js'
 import {legs,plan,straight,zone} from './nav.js'
-import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder} from './grid.js'
+import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
 import {checkThing,thingSize} from './things.js'
+import {addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
+import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.js'
+import {program} from './chips.js'
+import {cook,tasteText,feelIt,foods} from './senses.js'
+import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
-export const openOps=['go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover']
+export const openOps=['go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
-const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search'])
+const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
 export const indoor=a=>a.board&&a.board!=='wall'?false:roomOps.has(a.op)||['draw','erase'].includes(a.op)||a.op==='approach'&&!(/^(leo|nia|you|t\d+|football)$/i.test(a.target)||/^[A-Z]/.test(a.target))
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?clamp(Number(v),a,b):d
@@ -33,7 +38,14 @@ export function openStep(s,a){
       return [x,y,z,kind||'',dir|0,data|0]
     })
   }
-  if(a.op==='press')step.at=Array.isArray(a.at)&&a.at.length===3&&a.at.every(Number.isInteger)?a.at:null
+  if(a.op==='forms'){if(!Array.isArray(a.list)||!a.list.length||a.list.length>80)throw Error('Name one to eighty shapes.');step.list=a.list.map(checkForm);if(a.make)step.make=a.make}
+  if(a.op==='examine')step.name=text(a.name,40)
+  if(a.op==='cook'){step.put=(Array.isArray(a.put)?a.put:[]).map(k=>text(k,16)).filter(k=>foods[k]).slice(0,6);if(!step.put.length)throw Error('Nothing for the pot.');step.dish=text(a.dish,30);step.seconds=num(a.seconds,5,120,30);step.eat=!!a.eat}
+  if(a.op==='scope'){step.az=num(a.az,0,360,0);step.alt=num(a.alt,-10,90,20);step.fov=num(a.fov,.05,40,8);step.name=text(a.name,40)}
+  if(a.op==='unform')step.ids=(a.ids||[]).slice(0,200).map(String)
+  if(a.op==='label'){step.text=String(a.text??'').slice(0,4000);step.name=text(a.name,30)}
+  if(['store','fetch'].includes(a.op)){step.what=text(a.what,40);step.count=num(a.count,0,4000,0)}
+  if(['press','label','store','fetch'].includes(a.op))step.at=Array.isArray(a.at)&&a.at.length===3&&a.at.every(Number.isInteger)?a.at:null
   if(a.op==='make')step.thing=checkThing(a.thing)
   if(['ride','off','fire','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
   return step
@@ -84,6 +96,7 @@ export const byId=(s,id)=>(s.things||[]).find(t=>t.id===id)
 export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
   if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null}
   else if(a.legs.length)a.legs[a.legs.length-1]=goal
+  if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){p.touch='The door of the Egg is locked, the host has closed it';return false}
   while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null}
   const leg=a.legs[0],last=a.legs.length===1,close=last?near:leg.pass*.6
   if(last&&dist(p,goal)<=near+.01){p.walk=0;return true}
@@ -414,6 +427,124 @@ export function open(s,n,p,a,dt,end,k){
       p.crouch=0
       return next()
     }
+    case 'forms':{
+      // Shapes go up one by one, and whoever builds walks along with them.
+      a.limit=60+a.list.length*20;const i=a.i??=0,f=a.list[i]
+      if(!f)return end(!!a.ok||!a.why,(a.ok?'Put up '+a.ok+' of '+(a.count||a.ok)+' shapes':'No shape stands')+(a.why?'. '+a.why:''))
+      a.count??=a.list.length
+      const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
+      if(!a.arm&&(distanceTo(f,p)>3.6||zone(p)==='in')){
+        if(!a.spot){
+          const {lo,hi}=frameOf(f),mx=(lo[0]+hi[0])/2,mz=(lo[2]+hi[2])/2,base=Math.atan2(p.x-mx,p.z-mz),r=Math.hypot(hi[0]-lo[0],hi[2]-lo[2])/2+1.1
+          for(const e of [0,.8,1.8])for(const o of [0,.5,-.5,1.1,-1.1,1.8,-1.8,2.6,-2.6,PI]){const c={x:mx+Math.sin(base+o+(a.sides||0))*(r+e),z:mz+Math.cos(base+o+(a.sides||0))*(r+e)};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
+          if(!a.spot){a.why='No place to stand near the '+f.shape;return next()}
+        }
+        const there=walk(s,n,p,a,a.spot,.4,dt,k,2.4)
+        if(there===false){a.legs=null;a.spot=null;a.tries=0;a.stuck=0;if((a.sides=(a.sides||0)+1)<3)return;if(zone(p)==='in'||distanceTo(f,p)>10){a.why='Could not get near the '+f.shape;return next()}a.arm=true;return}
+        if(!there)return
+      }
+      if(dist(p,f)>.3&&!face(p,f,dt,k,9))return
+      lookAt(p,f,dt);p.walk=0;a.at??=a.t
+      const u=ease(clamp((a.t-a.at)/.34,0,1)),up=clamp(f.y-p.y,.4,1.95);p.crouch=clamp(.9-up,0,.5)*u;k.rest(p)
+      p.hand=k.mix(p.hand,k.local(p,.14,up+p.crouch,.5),u);p.left=k.mix(p.left,k.local(p,-.14,up+p.crouch,.5),u)
+      if(a.t-a.at<.34)return
+      p.crouch=0
+      const r=addForm(s,{...f,by:n,make:a.make},formTools(s))
+      if(typeof r==='string'){if(/float|standing/.test(r)&&!f.again){a.list.push({...f,again:true});return next()}a.why=f.shape+': '+r}
+      else{a.ok=(a.ok||0)+1;sound(s,'0,0,0','place',1);Object.assign(s.grid.shots.at(-1),{x:f.x,y:f.y,z:f.z});const m=s.minds[n]?.mood;if(m)m.create=Math.min(100,m.create+1.5)}
+      return next()
+    }
+    case 'unform':{
+      a.limit=20;if(a.t<.5){k.rest(p);p.hand=k.mix(p.hand,k.local(p,.2,1.2,.6),ease(a.t/.5));return}
+      const gone=a.ids.filter(id=>dropForm(s,id)).length;return end(gone>0,gone?'Took '+gone+' shapes away':'There was no such shape')
+    }
+    case 'label':case 'store':case 'fetch':{
+      // Writing on a sign, giving a program to a chip, and using a chest.
+      a.limit=60;const indoorBox=a.op!=='label'&&!a.at&&zone(p)==='in',want=a.op==='label'?c=>['sign','chip','display'].includes(c[0]):c=>c[0]==='chest'
+      if(!a.at&&!indoorBox){a.at=nearest(s,p,want,60);if(!a.at){if(a.op!=='label')a.home=true;else return fail('There is no sign or chip here')}}
+      const inBox=indoorBox||a.home,t=inBox?stations.chest[0]:middle(...a.at)
+      if(!inBox&&!want(cell(s,...a.at)||[]))return fail('There is nothing like that at this place')
+      if(dist(p,t)>(inBox?.25:1.3)){const there=walk(s,n,p,a,t,inBox?.1:1.2,dt,k,run);if(there===false&&dist(p,t)>2.6)return fail('Could not get there');if(there===undefined)return}
+      if(!face(p,inBox?solids.chest:t,dt,k))return
+      a.on??=a.t;const u=ease(clamp((a.t-a.on)/.5,0,1));p.crouch=.3*u;k.rest(p);p.hand=k.mix(p.hand,k.local(p,.14,.95+.1*Math.sin(a.t*9),.5),u);p.left=k.mix(p.left,k.local(p,-.14,.95,.5),u)
+      if(a.op!=='label'){if(inBox)s.boxOpen=s.time+1.5;else{const c=cell(s,...a.at);if(!c[2]){c[2]=1;touch(s,key(...a.at))}c[5]=Math.round(s.time+3)}}
+      if(a.t-a.on<(a.op==='label'?1.6:.9))return
+      p.crouch=0;k.rest(p)
+      if(a.op==='label'){
+        const id=key(...a.at),c=cell(s,...a.at)
+        if(c[0]==='chip'){const r=program(s,id,a.name||'Program',a.text,n);return end(r.ok,r.text)}
+        ;(s.grid.notes??={})[id]=text(a.text,120);s.noteRev=(s.noteRev||0)+1;return end(true,'It now says “'+text(a.text,120)+'”')
+      }
+      const r=(a.op==='store'?putIn:takeOut)(s,n,inBox?'egg':key(...a.at),a.what,a.count);k.attach(s,p)
+      return end(r.ok,r.text)
+    }
+    case 'examine':{
+      // Close enough to touch it, then every sense tells what it finds.
+      const t=whereIs(s,n,a.to);a.limit=60
+      if(!t)return fail('I do not know where “'+(a.name||'that')+'” is')
+      if(dist(p,t)>Math.max(t.near||.8,.8)+.25){const there=walk(s,n,p,a,t,Math.max(t.near||.8,.75),dt,k,run);if(there===false&&dist(p,t)>(t.near||1)+1.6)return fail('Could not get to it. '+(p.touch||''));if(there===undefined)return}
+      if(dist(p,t)>.3&&!face(p,t,dt,k))return
+      lookAt(p,t,dt);a.on??=a.t;const u=ease(clamp(Math.min((a.t-a.on)/.5,(2.4-a.t+a.on)/.5),0,1))
+      if(t.kind!=='person'){p.hand=k.mix(p.hand,{x:p.x+(t.x-p.x)*Math.min(1,.55/Math.max(.1,dist(p,t))),y:clamp(t.y??1,p.y+.4,p.y+1.7),z:p.z+(t.z-p.z)*Math.min(1,.55/Math.max(.1,dist(p,t)))},u*.9)}
+      if(a.t-a.on<2.4)return
+      const said=study(s,n,t);feelIt(s,n,'you just touched '+(t.name||'it'))
+      return end(true,said)
+    }
+    case 'cook':{
+      const at=stations.kitchen[0];a.limit=190
+      if(dist(p,at)>.12&&!a.began){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to the kitchen');if(!there)return}
+      if(!a.began&&!face(p,solids.kitchen,dt,k))return
+      if(!a.began){
+        if(s.pot)return fail('Somebody is using the pot')
+        const need={};for(const q of a.put)if(!['water','salt','sugar','pepper'].includes(q))need[q]=(need[q]||0)+1
+        for(const [q,c] of Object.entries(need)){const fruit=['apple','orange'].includes(q)&&s.items[q]&&!s.items[q].hidden&&!owned(s,q)?1:0;if((s.pantry?.[q]||0)+fruit<c)return fail('There is not enough '+q+' in the kitchen')}
+        for(const [q,c] of Object.entries(need))for(let i=0;i<c;i++){if(s.pantry?.[q]>0)s.pantry[q]--;else s.items[q].hidden=s.time+240}
+        a.began=a.t;s.pot={parts:a.put,by:n,at:s.time,seconds:a.seconds,state:'raw'};s.heavy++
+      }
+      const t=a.t-a.began,w=Math.sin(t*3.4);p.pitch+=clamp(-.55-p.pitch,-dt*2,dt*2)
+      p.hand=k.mix(p.hand,k.local(p,.12+.07*w,1.12,.46+.07*Math.cos(t*3.4)),Math.min(1,t*2));p.left=k.mix(p.left,k.local(p,-.24,1.02,.42),Math.min(1,t*2))
+      s.pot.state=cook(a.put,t).state
+      if(t<a.seconds)return
+      const r=cook(a.put,a.seconds),name=a.dish||a.put.filter(q=>q!=='water')[0]+' dish',taste=tasteText(r.taste);s.pot=null;s.heavy++
+      s.kitchen=[...(s.kitchen||[]),'- '+name+' from '+a.put.join(', ')+', '+a.seconds+' s: '+r.state+', '+taste].slice(-10)
+      const id='t'+(s.thingId=(s.thingId||0)+1),food={dish:name,parts:a.put,state:r.state,taste:r.taste,text:taste,hot:s.time+150,fill:Math.min(46,10+a.put.filter(q=>!['water','salt','sugar','pepper'].includes(q)).length*11)}
+      const tint={tomato:'#d8553c',pumpkin:'#e58a35',strawberry:'#d8405a',apple:'#e6d28a',orange:'#f0a03c',lavender:'#9a86c8',sunflower:'#e3c04a',tulip:'#d77ba8'}[a.put.find(q=>!['water','salt','sugar','pepper'].includes(q))]||'#cfe0e4'
+      s.things.push({id,name,what:'food: '+a.put.join(', '),by:n,at:round(s.time),on:false,done:3,big:0,does:[],size:'hand',food,x:p.x,y:1,z:p.z,yaw:p.yaw,v:0,parts:[{name:'bowl',shape:'dome',at:[5,1.6,5],size:[7,3.2,7],tilt:[180,0,0],color:'#e9e2d3',moves:'still',axis:'y'},{name:'food',shape:'tube',at:[5,3.1,5],size:[6.4,.7,6.4],tilt:[0,0,0],color:r.state==='burnt'?'#2b2420':tint,moves:'still',axis:'y'},{name:'spoon',shape:'tube',at:[7,4.4,5],size:[.5,5,.5],tilt:[0,0,-38],color:'#b9c1c7',moves:'still',axis:'y'}]})
+      s.items[id]={x:p.hand.x,y:p.hand.y,z:p.hand.z,vx:0,vy:0,vz:0};trim(s);s.thingRev=(s.thingRev||0)+1
+      if(!p.held)p.held=id;else if(!p.heldLeft)p.heldLeft=id;k.attach(s,p)
+      return end(true,'Cooked “'+name+'”. It is '+r.state+' and in my hand now')
+    }
+    case 'type':{
+      const at=stations.computer[0];a.limit=60
+      if(dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to the computer');if(!there)return}
+      if(!a.on&&!face(p,solids.computer,dt,k))return
+      a.on??=a.t;const t=a.t-a.on,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
+      p.hand=k.mix(p.hand,k.local(p,.13+.03*Math.sin(t*7),.92+.018*Math.sin(t*19),.42),u);p.left=k.mix(p.left,k.local(p,-.13+.03*Math.sin(t*6+1),.92+.018*Math.sin(t*17+2),.42),u)
+      if(Math.floor(t*6)!==Math.floor((t-dt)*6)&&k.random(s)<.6){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:-5.9,y:.8,z:-1.15})}
+      if(t<(a.seconds||2))return
+      return end(true,'Typed it in')
+    }
+    case 'scope':{
+      const at=stations.telescope[0];a.limit=70
+      if(!a.came){const there=dist(p,at)<=.14||walk(s,n,p,a,at,.1,dt,k,run);if(there===false&&dist(p,at)>.5)return fail('Could not get to the telescope');if(there===undefined)return;a.came=true}
+      const goal=a.to&&whereIs(s,n,a.to),eye={x:solids.telescope.x,y:1.45,z:solids.telescope.z}
+      if(goal){a.az=((Math.atan2(goal.x-eye.x,eye.z-goal.z)*180/PI)+360)%360;a.alt=Math.atan2((goal.y||0)+.6-eye.y,Math.max(.5,dist(eye,goal)))*180/PI}
+      if(!a.on){
+        // The sky has moved on while they were thinking. A name is found where it stands now.
+        if(!a.found&&!goal){a.found=true;if(s.place)refreshSky(s);const q=inSky(s,a.name);if(q){a.az=q.az;a.alt=q.alt}}
+        // The eyepiece is at the far end of the tube, so they walk around it.
+        const now=Math.atan2(p.x-eye.x,p.z-eye.z),want=Math.atan2(-Math.sin(a.az*rad),Math.cos(a.az*rad)),gap=wrap(want-now)
+        if(Math.abs(gap)>.06&&!a.stuck){const v=now+clamp(gap,-dt*1.5,dt*1.5),x=eye.x+Math.sin(v)*.62,z=eye.z+Math.cos(v)*.62,bx=p.x,bz=p.z;if(k.blocked(s,n,x,z,p.y,true))a.stuck=true;else{k.step?k.step(p,x-bx,z-bz):Object.assign(p,{x,z});if(!a.stuck)return}}
+        if(!face(p,{x:p.x+Math.sin(a.az*rad),z:p.z-Math.cos(a.az*rad)},dt,k))return
+      }
+      a.on??=a.t;const u=ease(clamp((a.t-a.on)/.8,0,1)),q=s.scope??={az:90,alt:20,fov:8}
+      const v=1-Math.exp(-dt*3.2);q.az=(q.az+wrap((a.az-q.az)*rad)/rad*v+360)%360;q.alt+=(a.alt-q.alt)*v;q.fov+=(a.fov-q.fov)*v;q.by=n;q.at=s.time;q.name=a.name||''
+      p.crouch=.13*u;p.pitch=clamp(a.alt*rad*.5,-.4,.9)*u;k.rest(p);p.hand=k.mix(p.hand,k.local(p,.09,1.46,.36),u);p.left=k.mix(p.left,k.local(p,-.1,1.36,.34),u)
+      if(a.t-a.on<3.4)return
+      Object.assign(q,{az:a.az,alt:a.alt,fov:a.fov});p.crouch=0;follow(s)
+      const r=goal?null:telescope(s,a.az,a.alt,a.fov)
+      return end(true,r&&!r.land?r.text:landView(s,n,eye,a.az,a.alt,a.fov,goal))
+    }
     case 'press':{
       let at=a.at;a.limit=60
       if(!at){at=a.at=nearest(s,p,c=>kinds[c[0]].use);if(!at)return fail('There is no switch, button or door nearby')}
@@ -437,26 +568,29 @@ export function open(s,n,p,a,dt,end,k){
           if(!a.room)return fail('No room for something that big here')
         }
         if(big&&!a.near){const c=size*.5+.75,d=dist(p,a.room);if(d>c+.25||d<c-.35){const u=d>.1?{x:(p.x-a.room.x)/d,z:(p.z-a.room.z)/d}:{x:0,z:1},there=walk(s,n,p,a,{x:a.room.x+u.x*c,z:a.room.z+u.z*c},.2,dt,k);if(there===false)return fail('No way to the free spot for it');if(!there)return}a.near=true;a.spot=a.room;a.begin=a.t}
-        if(!big){
+        // Small things are made on the plate of the machine, when somebody stands at it.
+        if(!big&&dist(p,stations.fabricator[0])<.45){a.plate=true;a.spot={x:solids.fabricator.x,z:solids.fabricator.z};a.begin=a.t}
+        else if(!big){
         const q=[0,.7,-.7,1.4,-1.4,2.4,-2.4].map(o=>({x:p.x+Math.sin(p.yaw+o)*(size*.5+.55),z:p.z-Math.cos(p.yaw+o)*(size*.5+.55)})).find(q=>!k.blocked(s,n,q.x,q.z,p.y))
         if(!q)return fail('There is no free spot here for it')
         a.spot=q;a.begin=a.t}
       }
       if(!face(p,a.spot,dt,k))return
       const u=clamp((a.t-a.begin)/length,0,1),wave=Math.sin(a.t*9)
-      p.crouch=big?.1:.42*Math.min(1,u*8);k.rest(p)
+      p.crouch=big?.1:a.plate?.04:.42*Math.min(1,u*8);k.rest(p)
       p.hand=k.mix(p.hand,k.local(p,.16+.05*wave,.62+p.crouch,.46),1);p.left=k.mix(p.left,k.local(p,-.16+.05*wave,.62+p.crouch,.46),1)
       if(!a.id){
         s.things??=[]
         const id='t'+(s.thingId=(s.thingId||0)+1);a.id=id
         const row={...t,id,by:n,at:round(s.time),on:false,done:0,big:big?size:0,x:a.spot.x,y:floorAt(s,a.spot.x,a.spot.z,p.y),z:a.spot.z,yaw:p.yaw+PI,v:0}
-        s.things.push(row);if(!big)s.items[id]={x:row.x,y:row.y+.12,z:row.z,vx:0,vy:0,vz:0}
+        s.things.push(row);if(!big)s.items[id]={x:row.x,y:a.plate?.76:row.y+.12,z:row.z,vx:0,vy:0,vz:0,...(a.plate?{fixed:s.time+a.limit}:{})}
         trim(s)
       }
       const row=byId(s,a.id);if(!row)return fail('It is gone')
       row.done=Math.max(row.done,Math.ceil(u*row.parts.length))
       if(u<1)return
       row.done=row.parts.length;p.crouch=0;k.rest(p);s.thingRev=(s.thingRev||0)+1
+      if(a.plate){const b=s.items[a.id];delete b.fixed;if(!p.held)p.held=a.id;else if(!p.heldLeft)p.heldLeft=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(p.held===a.id||p.heldLeft===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now')}}
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(big?'big enough to ride':'small enough to hold'))
     }
     case 'fire':{
@@ -549,6 +683,29 @@ function nearest(s,p,test,far=14){
   for(const [t,c] of Object.entries(s.grid.cells))if(test(c)){const q=t.split(',').map(Number),m=middle(...q),e=Math.hypot(m.x-p.x,m.z-p.z)+Math.abs(m.y-p.y-1)*.5;if(e<d){d=e;best=q}}
   return best
 }
+const owned=(s,id)=>Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(id))
+// What somebody finds out when they look closely and touch it. Everything comes from the thing itself.
+function study(s,n,t){
+  if(t.kind==='thing'){const g=byId(s,t.id);return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.on?', and it is running':'')}
+  if(t.kind==='person'){const q=s.people[t.who],m=s.minds[t.who];return t.name+' stands there, '+(q.held?'holding something, ':'')+(q.sense?.wet>.4?'wet from the rain, ':'')+(m?.mood.energy<25?'and looks tired':'and looks awake')}
+  if(t.kind==='item'){const f=foods[t.name];return f?'A real '+t.name+', '+f.feel+', it would taste '+tasteText({...f,feel:''}):'It is '+({ball:'a basketball, pebbled rubber, full of air',football:'a football, stitched leather, firm',pen:'a marker pen with ink in it',eraser:'a soft felt eraser',spray:'a spray can, cold metal, it rattles',block:'a wooden block'}[kindOf(t.id)]||'a small thing')}
+  if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}
+    const forms=(s.forms||[]).filter(f=>f.x>=m.x*B&&f.x<=(m.x+m.w)*B&&f.z>=m.z*B&&f.z<=(m.z+m.d)*B);return '“'+m.name+'”'+(m.by?', built by '+m.by:'')+', '+(high*B).toFixed(1)+' m high, of '+(Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).join(', ')||'no blocks')+(forms.length?' and '+forms.length+' free shapes':'')}
+  return {telescope:'The telescope, cool brass on a wooden stand. It points at the real sky',computer:'The computer. Its screen shows '+(s.screen?'“'+text(s.screen.title,60)+'”':'an empty prompt'),fabricator:'The machine. It makes gadgets, and its flying printer builds designs outside',kitchen:'The kitchen: a stove, a pot, a tap. In the pantry: '+(Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k,c])=>c+' '+k).join(', ')||'nothing'),chest:'A wooden chest with iron bands. In it: '+contents(storeAt(s,'egg')),
+    piano:'The piano. Its keys are smooth and a little cold',pond:'The water is cold and clear',campfire:'The fire is hot, sparks fly up, better not touch it'}[t.id||t.name]||'It is '+t.name+', solid and real'
+}
+// What the telescope shows of the land: whatever really stands and happens in that direction.
+function landView(s,n,eye,az,alt,fov,goal){
+  const seen=[],add=(name,q,r=1)=>{const d=dist(eye,q);if(d<2)return;const off=Math.abs(wrap(Math.atan2(q.x-eye.x,eye.z-q.z)-az*rad))/rad;if(off<fov/2+Math.atan2(r,d)/rad)seen.push([d,name+', '+Math.round(d)+' m away'])}
+  for(const [name,q] of Object.entries(landmarks))add('the '+name,q,name==='pond'?4:1.5)
+  for(const m of s.grid.makes)if(m.name)add('“'+m.name+'”'+(m.by?' by '+m.by:''),{x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},m.w*B/2)
+  for(const w of s.world)add('the model “'+w.name+'”',lots[w.lot],3)
+  for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&zone(q)!=='in')add(who+' '+(q.action?'busy there':'standing there'),q,.6)
+  for(const t of s.things)if(t.big)add(t.name,t,t.big/2)
+  if(s.prints?.length)add('the flying printer at work',s.prints[0])
+  seen.sort((a,b)=>a[0]-b[0]);const dark=(s.sky.sun?.alt??20)<-6
+  return (goal?'Looking at '+goal.name+'. ':'Looking over the land. ')+(dark?'It is dark, only outlines and lights can be seen. ':'')+(seen.length?'In the field of view: '+seen.slice(0,8).map(r=>r[1]).join('; '):'Only grass, trees and the horizon')+'.'
+}
 // ---------- Gadgets ----------
 const LIMIT=60
 function trim(s){while(s.things.length>LIMIT){const i=s.things.findIndex(t=>!t.rider&&!t.keep&&!Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(t.id)));if(i<0)return;removeThing(s,s.things[i].id)}}
@@ -584,6 +741,10 @@ export function openTick(s,dt,k){
   powerStep(s,dt)
   for(const t of s.things||[])drive(s,t,dt,k)
   football(s,dt)
+  if(s.spilled?.length)spill(s)
+  if(s.prints?.length)printStep(s,dt)
+  // Lids fall shut again.
+  if((s.lids=(s.lids||0)+dt)>1){s.lids=0;for(const id in s.grid.stores||{}){if(id==='egg')continue;const at=id.split(',').map(Number),c=cell(s,...at);if(c?.[2]&&s.time>(c[5]||0)){c[2]=0;touch(s,id)}}}
 }
 function drive(s,t,dt,k){
   const powered=t.on&&t.does.includes('drive'),fly=t.does.includes('fly')

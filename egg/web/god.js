@@ -9,12 +9,20 @@ import {place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
 import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
 import {removeThing,useThing,whereIs} from './open.js'
 import {landmarks,land,weathers,moods,homes} from './places.js'
+import {addForm,dropForm,checkForm} from './forms.js'
+import {formTools,clearSite,startPrint,storeAt} from './store.js'
+import {runProgram,program as chipProgram,describe,settleDesign} from './chips.js'
+import {freeGround} from './agent.js'
+import {zone} from './nav.js'
+import {worldData} from './agenda.js'
 
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Math.min(b,Number(v))):d
 const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const halting=/^\W*(?:(?:please|hey|ok(?:ay)?|now|both|everyone|everybody|all|you|guys|of|two)\W+)*(?:stop|wait|freeze|pause|halt|hold on|enough|ndalo?|ndaluni|prit|mjaft)\b\W*(.*)$/i
 export const settings={
   auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,captions:Boolean,
+  hidePlace:Boolean,gather:Boolean,figures:Boolean,thoughts:Boolean,
+  manner:v=>v==='ask'?'ask':'order',wishes:v=>v==='always'?'always':'free',printer:v=>num(v,.2,12,1),memory:v=>Math.round(num(v,0,100,0)),
   chatty:v=>num(v,0,3,1),poll:v=>Math.round(num(v,0,60,0)),speed:v=>num(v,.1,10,1),book:v=>Math.round(num(v,300,12000,2400)),heat:v=>num(v,.3,2,1),
   language:v=>line(v,24),title:v=>line(v,60),
   goal:v=>({label:line(v?.label,60),target:num(v?.target,1,1e6,1),now:num(v?.now,0,1e6,0),mode:v?.mode==='manual'?'manual':'builds'})
@@ -107,6 +115,8 @@ export function god(s,life){
     need(n);const c=s.cast[n]
     if(o.look)c.look=look({...c.look,...o.look})
     if(o.voice)c.voice=voice({...c.voice,...o.voice})
+    for(const k of ['feeling','goal'])if(o[k]!==undefined)s.minds[n][k]=line(o[k],k==='goal'?160:60)
+    if(o.food!==undefined&&s.people[n].sense)s.people[n].sense.food=num(o.food,0,100,80)
     if(o.persona!==undefined)c.persona=line(o.persona,400)
     const m=s.minds[n]
     if(o.guidance!==undefined)m.guidance=String(o.guidance).slice(0,800)
@@ -148,13 +158,14 @@ export function god(s,life){
   }
   function undo(){
     const rows=journal.pop();if(!rows)throw Error('There is nothing to take back.')
+    if(rows.form){dropForm(s,rows.form);return 1}
     for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],then?.[0]))put(s,...k.split(',').map(Number),was)
     return rows.length
   }
   const block=(what,...a)=>['press','undo'].includes(what)?what==='undo'?void undo():change(what,...a):track(()=>change(what,...a))
   function change(what,at,kind,dir,data){
-    if(what==='clear'){s.grid=freshGrid();s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
-    if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;for(let y=0;y<40;y++)for(let x=0;x<m.w;x++)for(let z=0;z<m.d;z++)if(cell(s,m.x+x,y,m.z+z))put(s,m.x+x,y,m.z+z,null);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
+    if(what==='clear'){s.grid=freshGrid();s.prints=[];if(s.forms?.length){s.forms=[];s.formRev=(s.formRev||0)+1}s.noteRev=(s.noteRev||0)+1;s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
+    if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;clearSite(s,m);s.prints=(s.prints||[]).filter(q=>q.make!==m.id);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
     const [x,y,z]=cube(at)
     if(what==='place'){const why=place(s,x,y,z,kind,num(dir,0,5,0),num(data,0,99,0));if(why)throw Error(why)}
     else if(what==='fill'){
@@ -223,9 +234,51 @@ export function god(s,life){
   function sky(a={}){
     if(weathers.includes(a.weather)){s.sky.weather=a.weather;s.sky.until=a.weather==='clear'?0:s.time+(a.stay?1e9:240)}
     if(moods.includes(a.lights)){s.sky.lights=a.lights;s.heavy++}
+    if(a.sync!==undefined){s.sky.sync=!!a.sync;s.sky.seen=-99}
+    if(Number.isFinite(a.hour)||Number.isFinite(a.rate))s.sky.sync=false
     if(Number.isFinite(a.hour))s.sky.hour=(a.hour+24)%24
     if(Number.isFinite(a.rate))s.sky.rate=num(a.rate,0,40,1)
     if(a.trees==='back'){s.grid.felled=[];s.heavy++}
+  }
+  // ---------- Door, place, shapes and programs ----------
+  // The host locks the door at once, or first calls everybody inside.
+  function lock(on,call){
+    if(!on){s.locked=false;s.calling=null;return}
+    if(!call){s.locked=true;s.calling=null;return}
+    s.calling={at:s.time}
+    for(const n of crew())if(zone(s.people[n])!=='in'){const a=Math.random()*6.28,r=1+Math.random()*2;life.resume(n);life.act(n,[{do:'go',to:(Math.sin(a)*r).toFixed(1)+', '+(1+Math.cos(a)*r).toFixed(1),run:true}])}
+  }
+  function step(){
+    const q=s.calling;if(!q)return
+    if(crew().every(n=>zone(s.people[n])==='in')||s.time-q.at>90){s.calling=null;s.locked=true}
+  }
+  function place_(a={}){
+    const lat=num(a.lat,-89,89,s.place.lat),lon=num(a.lon,-180,180,s.place.lon)
+    s.place={name:a.name===undefined?s.place.name:line(a.name,60),lat,lon};s.sky.seen=-99
+  }
+  function form(what,a,b){
+    if(what==='add'){const r=addForm(s,{...checkForm(a),by:'You'},formTools(s),true);if(typeof r==='string')throw Error(r);journal.push({form:r.id});return}
+    if(what==='drop'){dropForm(s,a);return}
+    if(what==='clear'){s.forms=[];s.formRev=(s.formRev||0)+1}
+  }
+  // The host uses the same computer as the residents: run a program, let the printer build it, put it on a chip.
+  function program(what,src,name,at){
+    const text=String(src||'').slice(0,8000),title=line(name,40)||'My program';s.files??={}
+    if(what==='save'){s.files[title]={text,by:'You',at:Math.round(s.time)};return {text:'Saved as “'+title+'”.'}}
+    if(what==='forget'){delete s.files[title];return {text:'Deleted “'+title+'”.'}}
+    if(what==='chip'){const q=chipProgram(s,cube(at).join(','),title,text,'You');return {text:q.text,bad:!q.ok}}
+    const r=runProgram(s,'You',text,{files:s.files,data:worldData(s,'You')}),out=[r.out,r.error&&'ERROR '+r.error].filter(Boolean).join('\n')
+    if(what==='build'&&!r.error&&(r.design.cells.size||r.design.forms.length)){
+      const size=settleDesign(r.design),p=s.people.You,from=at||s.flag||(!p.away&&Math.hypot(p.x,p.z)>9?p:{x:0,z:22}),g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3));if(!g)return {text:'There is no free ground for something that big.',bad:true}
+      const site={id:(s.grid.makeId=(s.grid.makeId||0)+1),name:title,by:'You',at:Math.round(s.time),...g,open:true,printed:true,log:[],turn:0,idea:'',ask:null};s.grid.makes.push(site);s.heavy++
+      const job=startPrint(s,{name:title,by:'You',site,...settleDesign(r.design,site)});return {text:(out?out+'\n':'')+'The flying printer builds “'+title+'” now, '+job.total+' pieces.',at:{x:(site.x+site.w/2)/2,z:(site.z+site.d/2)/2}}
+    }
+    return {text:(out?out+'\n':'')+(r.design.cells.size||r.design.forms.length?describe(r.design):''),bad:!!r.error}
+  }
+  // What lies in a chest, or in the pantry of the kitchen.
+  function store(what,k,name,count){
+    if(what==='pantry'){(s.pantry??={})[line(name,20)]=Math.round(num(count,0,99,0));s.storeRev=(s.storeRev||0)+1;return}
+    const q=storeAt(s,k);if(kinds[name])q.blocks[name]=Math.round(num(count,0,4000,0));if(!q.blocks[name])delete q.blocks[name];s.storeRev=(s.storeRev||0)+1
   }
   function book(n,what,i,text){
     const b=s.minds[need(n)].book,t=line(text,300)
@@ -235,7 +288,7 @@ export function god(s,life){
     else if(what==='clear')b.length=0
   }
   const set=(k,v)=>{if(!Object.hasOwn(settings,k))throw Error('Unknown setting.');s.settings[k]=settings[k](v)}
-  return {chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)));if(typeof r==='string')throw Error(r);return r}}
+  return {lock,step,place:place_,form,program,store,chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)));if(typeof r==='string')throw Error(r);return r}}
 }
 export const places=Object.keys(landmarks)
 export {gadgets,machines}

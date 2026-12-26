@@ -36,6 +36,7 @@ export function connect(key,{ready,change,error,note,closed,state}){
   function receive(packet){
     if(packet.closed){stop=true;c.live=false;closed?.();return}
     if(packet.error){error?.(packet.error);return}
+    if(packet.ran){change?.('ran',packet.ran);return}
     if(packet.note){(note||error)?.(packet.note);return}
     if(packet.host){Object.assign(c.h,packet.host);if(seen)change?.('host',packet.host);return}
     const {snap}=packet
@@ -45,6 +46,7 @@ export function connect(key,{ready,change,error,note,closed,state}){
     // Progress updates leave the cells of a running build out.
     if(snap.plot&&!snap.plot.cells)snap.plot.cells=c.s.plot?.cells||[]
     blocks(packet)
+    if(packet.forms){const [add,drop]=packet.forms,gone=new Set([...drop,...add.map(f=>f.id)]);c.s.forms=(c.s.forms||[]).filter(f=>!gone.has(f.id)).concat(add);c.s.formRev=(c.s.formRev||0)+1}
     if(snap.shots){c.s.shots=[...(c.s.shots||[]),...snap.shots].slice(-60);delete snap.shots}
     Object.assign(c.s,snap)
     const sheets=c.s.sheets??={wall:[],garden:[]}
@@ -89,7 +91,9 @@ export function connect(key,{ready,change,error,note,closed,state}){
     if(!b||b.time<=a.time)return {...c.s,...a}
     return {...c.s,...between(a,b,Math.max(0,Math.min(1,(t-a.time)/(b.time-a.time))))}
   }
+  // A recording goes out as it is, everything else as JSON.
   c.api=async(path,data={})=>{
+    if(data instanceof Blob){const names=Object.keys(c.s.minds||{}).join(),r=await fetch('/api/'+path+'?names='+encodeURIComponent(names)+(c.speech?'&lang='+c.speech:''),{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/octet-stream'},body:data}),q=await r.json();if(!r.ok)throw Error(q.error||'The local server did not answer.');return q}
     const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data)})
     const result=await response.json()
     if(!response.ok)throw Error(result.error||'The local server did not answer.')

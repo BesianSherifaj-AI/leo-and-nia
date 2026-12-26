@@ -1,0 +1,80 @@
+// What makes the Egg real: the door, the computer, the flying printer, the senses, the telescope
+// that follows the sky, chests, cooking, and a town name that stays private.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,tick,enqueue} from '../web/engine.js'
+import {createLife} from '../web/life.js'
+import {god} from '../web/god.js'
+import {zone} from '../web/nav.js'
+import {senses,cook} from '../web/senses.js'
+import {refreshSky,skyTargets,clockText,timeStep} from '../web/clock.js'
+import {veil,discreet} from '../web/mind.js'
+import {runProgram} from '../web/chips.js'
+import {solidAt,cell} from '../web/grid.js'
+import {formAt} from '../web/forms.js'
+
+function rig(){
+  const s=createWorld();s.people.You.away=true;for(const m of Object.values(s.minds))m.initiative=false
+  s.place={name:'Testtown, Nowhere',lat:45,lon:15};s.sky.sync=false;s.sky.rate=0
+  const life=createLife(s,{brain:async()=>({}),ready:()=>false,demo:()=>false,engaged:()=>false,changed(){},speak(){}}),host=god(s,life)
+  const run=async(t,until=()=>false)=>{for(let i=0;i<t*20&&!until();i++){tick(s,.05);life.step();host.step();await null}}
+  const act=async(n,op,t=90)=>{const p=s.people[n];p.queue=[];enqueue(s,n,[op]);tick(s,.02);await run(t,()=>!p.action&&!p.queue.length);return s.minds[n].result||p.result||p.last||{}}
+  return {s,life,host,run,act}
+}
+test('a locked door keeps everybody inside, and it opens again',async()=>{
+  const {s,host,act}=rig();host.lock(true);assert.equal(s.locked,true)
+  await act('Leo',{op:'go',to:'pond'},40);assert.equal(zone(s.people.Leo),'in')
+  host.lock(false);await act('Leo',{op:'go',to:'pond'},60);assert.equal(zone(s.people.Leo),'out')
+  host.lock(true,true);assert.equal(!!s.locked,false,'it waits until everybody is in')
+})
+test('the host calls everybody in and the door locks behind the last one',async()=>{
+  const {s,host,run}=rig();host.teleport('Leo',{x:0,z:20});host.teleport('Nia',{x:6,z:16});host.lock(true,true)
+  await run(70,()=>s.locked);assert.equal(s.locked,true);assert.deepEqual(['Leo','Nia'].map(n=>zone(s.people[n])),['in','in'])
+})
+test('the computer calculates, reports the line of an error and never hangs',()=>{
+  const {s,host}=rig()
+  assert.equal(host.program('run','print(17*23)').text.trim(),'391')
+  const bad=host.program('run','x=1\nprint(y)');assert.equal(bad.bad,true);assert.match(bad.text,/line 2/);assert.match(bad.text,/y/)
+  const loop=runProgram(s,'You','while True:\n  pass',{steps:60000});assert.equal(loop.ok,false);assert.match(loop.error,/never ends/)
+  host.program('save','print("hi")','Greeting');assert.equal(s.files.Greeting.text,'print("hi")');host.program('forget','','Greeting');assert.equal(s.files.Greeting,undefined)
+})
+test('the flying printer builds a program outside, block by block',async()=>{
+  const {s,host,run}=rig();s.settings.printer=2
+  const r=host.program('build','for y in range(4):\n  fill("brick",0,y,0,5,y,5,hollow=True)\nshape("ball",3,0,3,2,2,2,color="red")','Tower',{x:30,z:30});assert.ok(r.at,r.text)
+  await run(1);const half=Object.keys(s.grid.cells).length;assert.ok(half>0&&half<80,'it grows step by step: '+half)
+  await run(60,()=>!s.prints.length);assert.equal(Object.values(s.grid.cells).filter(c=>c[0]==='brick').length,80);assert.equal(s.forms.length,1)
+  const m=s.grid.makes.at(-1);assert.equal(m.name,'Tower');assert.ok(!m.open)
+  host.block('make',m.id);assert.equal(s.forms.length,0,'taking it down takes the shapes too')
+})
+test('free shapes stand, carry, refuse a taken place and can be taken back',()=>{
+  const {s,host}=rig();host.form('add',{shape:'box',x:-26.5,y:1,z:10,w:4,h:2,d:.4,turn:30});assert.equal(s.forms.length,1);assert.ok(formAt(s,-26.5,1,10))
+  assert.throws(()=>host.form('add',{shape:'box',x:0,y:1,z:22,w:4,h:2,d:1}),/pitch/);assert.throws(()=>host.form('add',{shape:'dragon',x:0,y:1,z:30}))
+  host.undo?.()??host.block('undo');assert.equal(s.forms.length,0)
+})
+test('the telescope finds a star where it stands now and then follows it',async()=>{
+  const {s,act}=rig();s.sky.hour=22;s.sky.weather='clear';refreshSky(s)
+  const star=skyTargets(s,40).find(t=>t.alt>30&&t.alt<75);assert.ok(star,'something stands high at 22:00')
+  await act('Leo',{op:'scope',az:star.az,alt:star.alt,fov:8,name:star.name},70)
+  assert.ok(s.scope,'somebody looked');assert.ok(Math.abs(s.scope.alt-star.alt)<1.5)
+  assert.match(JSON.stringify([s.minds.Leo,s.people.Leo]),new RegExp(star.name.split(' ')[0]))
+  const before={...s.scope};s.sky.hour=23;refreshSky(s);const now=skyTargets(s,60).find(t=>t.name===star.name)
+  assert.ok(Math.abs(before.az-s.scope.az)+Math.abs(before.alt-s.scope.alt)>3,'the sky has turned')
+  if(now)assert.ok(Math.abs(now.alt-s.scope.alt)<.8,'still in the middle: '+now.alt+' '+s.scope.alt)
+})
+test('the clock runs with the PC when the host wants that',()=>{
+  const {s,host}=rig();host.sky({sync:true});timeStep(s,.1);const d=new Date(),h=d.getHours()+d.getMinutes()/60;assert.ok(Math.abs(s.sky.hour-h)<.05);assert.match(clockText(s),/^\d\d:\d\d$/)
+  host.sky({hour:5});assert.equal(s.sky.sync,false);assert.equal(s.sky.hour,5)
+})
+test('all five senses report what is really there',async()=>{
+  const {s,run}=rig();await run(1);const q=senses(s,'Leo');assert.ok(q.touch.length,'something under the feet');assert.ok(Array.isArray(q.hear)&&Array.isArray(q.smell)&&Array.isArray(q.taste));assert.match(q.body,/°C|awake|air/)
+  s.sky.weather='rain';s.people.Leo.x=0;s.people.Leo.z=24;await run(25);assert.ok(senses(s,'Leo').wet>5,'rain makes wet');assert.match(senses(s,'Leo').hear.join(),/rain/i)
+})
+test('cooking tastes of what goes in',()=>{
+  const soup=cook(['tomato','salt'],60),cake=cook(['strawberry','sugar'],60);assert.notDeepEqual(soup,cake);assert.match(JSON.stringify(soup),/salt|savour/i);assert.match(JSON.stringify(cake),/sweet/i)
+})
+test('the town never leaves the room while it is private',()=>{
+  const {s}=rig();s.settings.hidePlace=true
+  const packet=JSON.stringify({chat:'I live in Testtown.',board:'testtown rocks',by:'NOWHERE'});const out=veil(s,packet);assert.doesNotMatch(out,/testtown|nowhere/i);assert.doesNotThrow(()=>JSON.parse(out))
+  assert.doesNotMatch(discreet(s,'We are in Testtown, Nowhere right now'),/testtown|nowhere/i)
+  s.settings.hidePlace=false;assert.equal(veil(s,packet),packet)
+})

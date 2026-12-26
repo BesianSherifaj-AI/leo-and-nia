@@ -3,6 +3,8 @@
 import {B,TOP,kinds,dirs,index,cell,put,touch,key,spot,middle,isSolid,sound,solidAt,floorAt} from './grid.js'
 import {lots} from './places.js'
 
+// The part that runs programs is put in from outside, see chips.js.
+export const hooks={chip:null}
 const STEP=.1,PUSH=12,GROUP=120
 const back=d=>[2,3,0,1,5,4][d]
 const flat=[0,1,2,3]
@@ -13,6 +15,9 @@ const conducts=c=>c&&kinds[c[0]].solid&&!kinds[c[0]].part&&kinds[c[0]].clear===u
 // Which cells give power right now, how strong, and to which side.
 function feeds(c,d){
   switch(c[0]){
+    case 'dial':return c[2]
+    case 'compare':case 'counter':case 'toggle':return d===c[1]&&(c[0]==='counter'?!!c[6]:!!c[2])
+    case 'chip':return c[7]?.[d]||0
     case 'lever':case 'button':case 'plate':case 'sensor':case 'daylight':case 'clock':case 'battery':return !!c[2]
     case 'torch':return !!c[2]&&d!==5
     case 'repeater':case 'and':return !!c[2]&&d===c[1]
@@ -20,6 +25,8 @@ function feeds(c,d){
   }
   return false
 }
+// Most sources are fully on or off. Dials and chips give a number.
+const amount=v=>v===true?15:Math.max(0,Math.min(15,Number(v)||0))
 // Strong power reaches through a plain block, for example a lever on the other side of a wall.
 function field(s,m){
   const wires=new Map(),strong=new Set(),weak=new Set(),queue=[]
@@ -27,9 +34,9 @@ function field(s,m){
     const c=here(s,k)
     if(!c||kinds[c[0]].part==='use')continue
     for(let d=0;d<6;d++){
-      if(!feeds(c,d))continue
+      const give=amount(feeds(c,d));if(!give)continue
       const t=at(k,d),q=here(s,t)
-      if(q?.[0]==='wire'){if((wires.get(t)||0)<15){wires.set(t,15);queue.push(t)}}
+      if(q?.[0]==='wire'){if((wires.get(t)||0)<give){wires.set(t,give);queue.push(t)}}
       else if(conducts(q)&&(['repeater','and','observer'].includes(c[0])||c[0]==='torch'&&d===4||['lever','button','plate'].includes(c[0])&&d===5||c[0]==='lever'||c[0]==='button'))strong.add(t)
     }
   }
@@ -58,10 +65,11 @@ function gets(s,f,k,d){
   const t=at(k,d),c=here(s,t)
   if(!c)return 0
   if(c[0]==='wire')return f.wires.get(t)||0
-  if(feeds(c,back(d)))return 15
+  const give=amount(feeds(c,back(d)));if(give)return give
   return f.strong.has(t)||f.weak.has(t)?15:0
 }
 const any=(s,f,k,skip=-1)=>{for(let d=0;d<6;d++)if(d!==skip&&gets(s,f,k,d))return true;return false}
+const most=(s,f,k,skip=-1)=>{let v=0;for(let d=0;d<6;d++)if(d!==skip)v=Math.max(v,gets(s,f,k,d));return v}
 
 // Machines that nothing could ever switch on, because no source is connected to them.
 const needs=new Set(['lamp','motor','fan','belt','piston','sticky','launcher','rocket'])
@@ -173,12 +181,13 @@ export function powerStep(s,dt){
     if(kind==='button')on=c[2]&&s.time<(c[5]||0)?1:0
     else if(kind==='plate')on=standing(s,middle(...spot(k)),.36,.4,.35)?1:0
     else if(kind==='sensor'){const q=middle(...spot(k));on=Object.values(s.people).some(p=>!p.away&&Math.hypot(p.x-q.x,p.z-q.z,p.y+.9-q.y)<3)?1:0}
-    else if(kind==='daylight')on=s.sky.hour>6.5&&s.sky.hour<19?1:0
+    else if(kind==='daylight')on=(s.sky.light??s.sky.hour)>6.5&&(s.sky.light??s.sky.hour)<19?1:0
     else if(kind==='clock')on=Math.floor(step/Math.max(1,Math.min(100,c[3]||5)))%2
     else if(kind==='observer'){
       if(seen.has(at(k,c[1])))c[5]=step+2
       on=step<(c[5]||0)?1:0
     }else if(kind==='belt'||kind==='fan'||kind==='spring'){effects(s,k,c);continue}
+    else if(kind==='chip'){hooks.chip?.(s,k,c,step,m);continue}
     else continue
     if(on!==c[2]){c[2]=on;touch(s,k)}
   }
@@ -202,6 +211,11 @@ export function powerStep(s,dt){
       case 'torch':{const u=at(k,5),q=here(s,u);later(conducts(q)&&(f.strong.has(u)||f.weak.has(u)||any(s,f,u,4))||q&&feeds(q,4)?0:1,1);break}
       case 'repeater':later(gets(s,f,k,back(d))?1:0,Math.max(1,Math.min(4,c[3]||1)));break
       case 'and':{const [l,r]=d%2?[0,2]:[1,3];later(gets(s,f,k,l)&&gets(s,f,k,r)?1:0,1);break}
+      case 'compare':later(gets(s,f,k,back(d))>=Math.max(1,Math.min(15,c[3]||1))?1:0,1);break
+      case 'counter':{const on=any(s,f,k,d)?1:0;if(on&&!c[7]){c[5]=(c[5]||0)+1;m.changed.add(k);m.dirty=true}c[7]=on;c[2]=Math.min(9999,c[5]||0);const full=c[3]>0&&(c[5]||0)>=c[3]?1:0;if(full!==(c[6]||0)){c[6]=full;touch(s,k)}break}
+      case 'toggle':{const on=any(s,f,k,d)?1:0,was=c[5]||0;c[5]=on;if(on&&!was)set(c[2]?0:1);break}
+      case 'display':{const v=most(s,f,k);if(v!==c[2])set(v);break}
+      case 'chip':{const now=[0,1,2,3,4,5].map(e=>gets(s,f,k,e)),q=s.grid.code?.[k];if(q&&JSON.stringify(q.in)!==JSON.stringify(now)){q.in=now;q.fresh=true}break}
       case 'lamp':set(any(s,f,k)?1:0);break
       case 'fan':case 'belt':set(any(s,f,k)?1:0);break
       case 'door':{const on=any(s,f,k)||here(s,at(k,5))?.[0]==='door'&&any(s,f,at(k,5))||here(s,at(k,4))?.[0]==='door'&&any(s,f,at(k,4))?1:0;if(on!==(c[5]||0)){c[5]=on;set(on)}break}

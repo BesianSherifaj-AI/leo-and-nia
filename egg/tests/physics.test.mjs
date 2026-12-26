@@ -69,7 +69,7 @@ test('chat routing and repeated draws do not alter the other body',()=>{
   const s=createWorld(),start={...s.people.Nia}
   run(s,'Leo',[...reach('pen'),{op:'draw',points:[[.25,.45],[.8,.32]]}],3)
   halt(s,'Leo');advance(s,3)
-  assert.deepEqual(start,s.people.Nia)
+  const {sense,...now}=s.people.Nia;assert.ok(sense.food<78,'time passes for everybody');assert.deepEqual(start,now)
 })
 test('moving away revokes an offer, with no duplicate ownership',()=>{
   const s=createWorld()

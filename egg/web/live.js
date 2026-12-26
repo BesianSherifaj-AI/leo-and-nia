@@ -4,7 +4,7 @@
 //   follow=a name: the camera stays with that resident
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
-import {createDirector} from './director.js'
+import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
 import {Vector3} from './vendor/three.module.min.js'
 
@@ -28,7 +28,7 @@ const sky={clear:'clear',rain:'rain',snow:'snow',fireflies:'fireflies',aurora:'a
 const hints=[['!draw a fox','they draw it on the board'],['!build a castle','it stays outside for good'],['!make a flying machine','they invent it part by part'],['!football','a match on the pitch'],['!play something calm','they make it up at the piano'],['!ask anything','they answer out loud'],
   ['!weather snow','change the sky'],['!plant tulips','grow something'],['!dance','no explanation needed'],['!game','tic-tac-toe match']]
 // A short feeling fills the second line when an activity has no title.
-const feeling=m=>m.energy<28?'Getting sleepy':m.create<35?'Itching to make something':m.social<35?'In the mood for company':m.fun<35?'Looking for some fun':m.fun>75?'In a great mood':'Feeling good'
+const feeling=m=>m.energy<28?'Getting sleepy':''
 const plates={}
 let shown=[],chosenAt=-99
 // With a big crew only four of them fit. The camera's subject and whoever speaks come first.
@@ -68,9 +68,9 @@ function slow(s){
     const m=s.minds[n],p=plates[n]??=plate(n);p.root.style.order=i;p.root.style.setProperty('--who',tone(s,n))
     const d=m.doing,building=d?.kind==='build'&&s.plot
     text(p.label,m.thinking&&!d?'Thinking':m.label)
-    text(p.title,(building?s.plot.name:d?.title||'')+(d?.ask?(d.title||building?' ':'')+'for '+d.ask:'')||feeling(m.mood))
+    text(p.title,(building?s.plot.name:d?.title||'')+(d?.ask?(d.title||building?' ':'')+'for '+d.ask:'')||m.feeling&&m.feeling[0].toUpperCase()+m.feeling.slice(1)||feeling(m.mood))
     // What they think of their own work, in their own words.
-    text(p.mind,d?.thought||'');p.mind.hidden=!d?.thought
+    text(p.mind,d?.thought||m.thought||'');p.mind.hidden=!p.mind.textContent
     const share=building&&!s.plot.open?s.plot.done/s.plot.cells.length:building?null:d?.progress
     p.bar.style.visibility=Number.isFinite(share)?'visible':'hidden';p.fill.style.width=100*Math.min(1,share||0)+'%'
   })
@@ -116,7 +116,7 @@ function frame(now){
   const s=room.view()
   if(!s.people)return
   const view=cam==='auto'?director.update(s,dt,scene.setShot,Vector3):q.get('follow')||cam==='wide'?'Orbit':cam
-  scene.render(s,view,dt)
+  const lens=lensOf(s,view,director.subject);scene.render(s,lens,dt);$('tube').hidden=lens!=='Scope';if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
   if(ui!=='none')caption(s)
   if(!muted)sound.update(s)
   showAlert(now)

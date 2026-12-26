@@ -5,6 +5,7 @@ import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {freshCast} from './cast.js'
 import {noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
+import {slope,near as formsNear,formAt} from './forms.js'
 export {upgrade}
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
 export const ops=['approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build',...activityOps,...openOps]
@@ -423,8 +424,10 @@ function blocked(s,n,x,z,y,ghost){
   else if(r>land.inner){
     const way=Math.abs(x)<land.rail&&z>0
     if(!s.open){if(!way||r>9.1)return 'shell'}
+    else if(s.locked&&way&&z>6.3&&z<7.25&&!(s.people[n]?.z>6.3&&s.people[n]?.z<7.25&&Math.abs(s.people[n].x)<1.8))return 'the locked door'
     else{
       if(r<land.shell&&!way)return 'shell'
+      if(way&&z>6.6&&z<7.2&&Math.abs(x)>.84&&Math.abs(x)>=Math.abs(s.people[n]?.x??0))return 'door frame'
       if(z>6.9&&z<land.gate&&Math.abs(x)>land.rail&&Math.abs(x)<land.rail+.45)return 'railing'
       if(r>land.edge)return 'the end of the land'
     }
@@ -1219,11 +1222,11 @@ function surfaceContact(b,id,box){
   if(b[v]*sign<0)b[v]*=-bounce(id)
   return 0
 }
-function bounds(b,id,px,pz,wide){
+function bounds(b,id,px,pz,wide,locked){
   const r=Math.hypot(b.x,b.z),radius=7.01-width[id]
   if(wide&&(pz>9.1&&b.z>7||Math.hypot(px,pz)>land.shell-.1&&!(Math.abs(px)<1.8&&pz>0&&pz<9.2))){
     // Outside. The Egg is round and hard, and the land ends in a hedge.
-    const nx=b.x/r,nz=b.z/r,wall=land.shell+width[id],door=Math.abs(b.x)<1.5&&b.z>0
+    const nx=b.x/r,nz=b.z/r,wall=land.shell+width[id],door=!locked&&Math.abs(b.x)<1.5&&b.z>0
     if(r<wall&&!door){const v=b.vx*nx+b.vz*nz;b.x=nx*wall;b.z=nz*wall;if(v<0){b.vx-=v*(1+bounce(id))*nx;b.vz-=v*(1+bounce(id))*nz}}
     if(r>land.edge-.5){const v=b.vx*nx+b.vz*nz;b.x=nx*(land.edge-.5);b.z=nz*(land.edge-.5);if(v>0){b.vx-=v*1.4*nx;b.vz-=v*1.4*nz}}
     return
@@ -1261,7 +1264,8 @@ function outdoorContact(s,b,id,px,pz){
     const d=Math.hypot(dx,dz)||.01,r=.16+w
     if(d<r){const nx=dx/d,nz=dz/d,v=b.vx*nx+b.vz*nz;b.x=t.x+nx*r;b.z=t.z+nz*r;if(v<0){b.vx-=1.5*v*nx;b.vz-=1.5*v*nz}}
   }
-  if(gridIndex(s).map.size&&noRoomFor(s,b.x,b.y,b.z,w)){
+  const lean=formsNear(s,b.x,b.z).length
+  if((gridIndex(s).map.size||lean)&&noRoomFor(s,b.x,b.y+(lean?.06:0),b.z,lean?w*.8:w)){
     if(!noRoomFor(s,px,b.y,b.z,w)){b.x=px;b.vx*=-bounce(id)}
     else if(!noRoomFor(s,b.x,b.y,pz,w)){b.z=pz;b.vz*=-bounce(id)}
     else{b.x=px;b.z=pz;b.vx*=-.4;b.vz*=-.4}
@@ -1311,7 +1315,7 @@ const outerTray=(b,id)=>{for(const t of boardSpots)if(t.id!=='wall'&&Math.abs(b.
 // While something is being built, loose props bounce off the rug instead of vanishing inside it.
 const rug={x:plot.x,z:plot.z,rx:plot.half,rz:plot.half,top:3}
 function physics(s,dt){
-  const loose=Object.entries(s.items).filter(([id,b])=>!owner(s,id)&&!b.hidden)
+  const loose=Object.entries(s.items).filter(([id,b])=>!owner(s,id)&&!b.hidden&&!(b.fixed>s.time))
   let steps=1
   for(const [,b] of loose){
     b.vx??=0;b.vz??=0;b.vy??=0
@@ -1322,10 +1326,10 @@ function physics(s,dt){
     for(const [id,b] of loose){
       const px=b.x,pz=b.z
       b.x+=b.vx*dt;b.z+=b.vz*dt
-      bounds(b,id,px,pz,s.open&&!s.practiceRoom)
+      bounds(b,id,px,pz,s.open&&!s.practiceRoom&&(!s.locked||Math.hypot(px,pz)>land.shell-.1),s.locked)
       const wild=!s.practiceRoom&&!inside(b)
       if(wild)outdoorContact(s,b,id,px,pz)
-      let floor=wild?Math.max(outerTray(b,id),floorAt(s,b.x,b.z,Math.max(0,b.y-h[id]-.3))):Math.max(surfaceContact(b,id,surfaces.tray),surfaceContact(b,id,surfaces.bench),surfaces.table?surfaceContact(b,id,surfaces.table):0,surfaceContact(b,id,board))
+      let floor=wild?Math.max(outerTray(b,id),floorAt(s,b.x,b.z,Math.max(0,b.y-h[id]-.3),true)):Math.max(surfaceContact(b,id,surfaces.tray),surfaceContact(b,id,surfaces.bench),surfaces.table?surfaceContact(b,id,surfaces.table):0,surfaceContact(b,id,board))
       if(!s.practiceRoom){
         for(const key in solids)floor=Math.max(floor,surfaceContact(b,id,solids[key]))
         if(s.plot)surfaceContact(b,id,rug)
@@ -1339,6 +1343,8 @@ function physics(s,dt){
         b.vy=b.vy< -1?-b.vy*bounce(id):0
         const drag=Math.exp(-dt*(id==='football'?.95:id==='ball'?1.65:id==='cube'?4.5:3))
         b.vx*=drag;b.vz*=drag
+        // On a slope it rolls, the steeper the faster. Boxes and pens stay where they are until it gets steep.
+        const lean=wild&&s.forms?.length&&slope(s,b.x,b.z,b.y-h[id]);if(lean&&(['ball','football','orange','apple'].includes(id)||Math.hypot(...lean)>.7)){b.vx-=lean[0]*6.6*dt;b.vz-=lean[1]*6.6*dt}
         if(Math.hypot(b.vx,b.vz)<.006)b.vx=b.vz=0
       }
       bodyContact(s,b,id)

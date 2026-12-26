@@ -1,0 +1,129 @@
+// Programs. A chip in the block world runs one ten times a second, and the computer in the
+// Egg runs them on demand. Residents write them themselves, see the real output and the real errors.
+import {compile,createRun,evaluate} from './code.js'
+import {hooks} from './power.js'
+import {B,TOP,cell,put,place,dig,touch,key,spot,dirs,kinds,sound,palette} from './grid.js'
+import {shapes,colours,materials,frameOf} from './forms.js'
+
+export {evaluate}
+const back=d=>[2,3,0,1,5,4][d]
+const sides=(d=0)=>({front:d,back:back(d),right:d<4?(d+1)%4:1,left:d<4?(d+3)%4:3,up:4,down:5})
+const words=v=>typeof v==='string'?v:v===null||v===undefined?'':v===true?'True':v===false?'False':typeof v==='object'?JSON.stringify(v):String(v)
+const pick=(args,kw,names)=>Object.fromEntries(names.map((k,i)=>[k,args[i]!==undefined?args[i]:kw?.[k]]))
+const need=(v,what)=>{const n=Number(v);if(!Number.isFinite(n))throw Error(what+' must be a number');return n}
+const running=new WeakMap()
+const runs=s=>{if(!running.has(s))running.set(s,new Map());return running.get(s)}
+
+// ---------- Chips ----------
+export function program(s,k,name,src,by){
+  const q=compile(src)
+  s.grid.code??={}
+  s.grid.code[k]={name:name||'Program',src:String(src).slice(0,4000),by:by||null,log:[],error:q.ok?'':'line '+q.line+': '+q.message,in:[0,0,0,0,0,0]}
+  runs(s).delete(k);s.heavy++
+  const c=cell(s,...spot(k));if(c){c[7]=[0,0,0,0,0,0];c[2]=0;touch(s,k)}
+  return q.ok?{ok:true,text:'The program “'+(name||'Program')+'” runs on the chip'}:{ok:false,text:'The program has an error in line '+q.line+': '+q.message}
+}
+function api(s,k,q,box){
+  const me=()=>cell(s,...spot(k))||[],where=side=>{const d=sides(me()[1])[String(side)];if(d===undefined)throw Error('side must be front, back, left, right, up or down');return d}
+  const [x,y,z]=spot(k),far=v=>{v=Math.round(need(v,'the place'));if(Math.abs(v)>16)throw Error('a chip reaches 16 blocks far');return v}
+  return {
+    read:([side='back'])=>q.in?.[where(side)]||0,
+    write:([side,value=15])=>{const c=me(),d=where(side),v=value===true?15:value===false?0:Math.max(0,Math.min(15,Math.round(need(value,'the value'))));c[7]??=[0,0,0,0,0,0];if(c[7][d]!==v){c[7][d]=v;touch(s,k)}return null},
+    show:a=>{const t=a.map(words).join(' ').slice(0,60);if(q.text!==t){q.text=t;(s.grid.notes??={})[k]=t;for(const [a_,b,c] of dirs){const n=key(x+a_,y+b,z+c);if(cell(s,x+a_,y+b,z+c)?.[0]==='display')s.grid.notes[n]=t}s.noteRev=(s.noteRev||0)+1}return null},
+    time:()=>Math.round((s.time-box.began)*10)/10,hour:()=>Math.round(s.sky.hour*100)/100,ticks:()=>box.ticks,
+    people:([r=4])=>Object.entries(s.people).filter(([,p])=>!p.away&&Math.hypot(p.x-(x+.5)*B,p.z-(z+.5)*B,p.y-y*B)<=Math.min(30,need(r,'the distance'))).map(([n])=>n),
+    play:([note=12])=>{sound(s,k,'note',Math.max(0,Math.min(24,Math.round(need(note,'the note')))));return null},
+    send:([name,value=1])=>{(s.grid.radio??={})[words(name).slice(0,24)]=value;const all=Object.keys(s.grid.radio);if(all.length>60)delete s.grid.radio[all[0]];return null},
+    receive:([name])=>s.grid.radio?.[words(name).slice(0,24)]??0,
+    look:([dx=0,dy=0,dz=0])=>cell(s,x+far(dx),y+far(dy),z+far(dz))?.[0]||'',
+    place:(a,kw)=>{const {kind,x:dx,y:dy,z:dz,data}=pick(a,kw,['kind','x','y','z','data']);const why=place(s,x+far(dx),y+far(dy),z+far(dz),String(kind),0,Math.round(Number(data)||0));if(why)throw Error(why);return {wait:.06}},
+    remove:([dx,dy,dz])=>{const at=[x+far(dx),y+far(dy),z+far(dz)];if(at.join()===k)throw Error('a chip cannot remove itself');dig(s,...at);return {wait:.06}}
+  }
+}
+hooks.chip=(s,k,c,step,m)=>{
+  const q=s.grid.code?.[k];if(!q||q.error&&!q.restart)return
+  let r=runs(s).get(k)
+  if(!r||q.restart){
+    const p=compile(q.src);delete q.restart;q.error=p.ok?'':'line '+p.line+': '+p.message;if(!p.ok)return
+    r={began:s.time,ticks:0,until:0};r.run=createRun(p.program,{api:api(s,k,q,r),print:t=>{const w=String(t).trimEnd().slice(0,120);if(w)q.log=[...(q.log||[]),w].slice(-8)},random:Math.random});runs(s).set(k,r);if(c[2]!==1){c[2]=1;touch(s,k)}
+  }
+  if(r.until>s.time)return
+  let state=r.state
+  if(state==='waiting'){r.run.wake();state='running'}
+  if(state==='done'){if(!r.run.has('tick'))return;r.ticks++;r.run.call('tick',[])}
+  state=r.state=r.run.step(1500)
+  if(state==='waiting')r.until=s.time+Math.max(.05,r.run.waitFor||0)
+  if(state==='error'){q.error='line '+r.run.error.line+': '+r.run.error.message;c[2]=0;c[7]=[0,0,0,0,0,0];touch(s,k);s.heavy++}
+}
+export const forgetRuns=s=>running.delete(s)
+
+// ---------- The computer ----------
+export const ROOM={w:64,h:40,d:64}
+export const HELP='print, len, range, math, random and everything usual in Python. sum and round as always, so it is also a calculator. '+
+  'place(kind, x, y, z), fill(kind, x1,y1,z1, x2,y2,z2, hollow=False), clear(x1,y1,z1, x2,y2,z2), line(kind, x1,y1,z1, x2,y2,z2), sphere(kind, x,y,z, radius, hollow=False), cylinder(kind, x,y,z, radius, height, hollow=False), get(x,y,z). '+
+  'shape(name, x,y,z, w,h,d, turn=0, tilt=0, roll=0, color="white", material="plain") puts a free shape with the middle of its base at x,y,z, all in blocks, decimals allowed. x goes east, y up, z south, 0 to 63.'
+export function runProgram(s,n,source,{files={},steps=400000,data={}}={}){
+  const design={cells:new Map(),forms:[]},out=[],p=compile(source)
+  let size=0,wrote=[]
+  const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
+  if(!p.ok)return {ok:false,error:'line '+p.line+': '+p.message,out:'',design}
+  const at=(v,max,what)=>{v=Math.round(need(v,what));if(v<0||v>=max)throw Error(what+' must be from 0 to '+(max-1)+', not '+v);return v}
+  const kind=k=>{k=String(k).toLowerCase();if(k==='air'||k==='')return '';if(!kinds[k]||kinds[k].hidden)throw Error('there is no block called '+k);return k}
+  const set=(k,x,y,z,dir=0,num=0)=>{if(x<0||y<0||z<0||x>=ROOM.w||y>=ROOM.h||z>=ROOM.d)return;const id=key(x,y,z);if(!k)design.cells.delete(id);else{if(design.cells.size>=16000)throw Error('a design holds 16000 blocks at most');design.cells.set(id,[x,y,z,k,dir,num])}}
+  const facing=v=>v===undefined||v===null?0:typeof v==='number'?v:Math.max(0,['north','east','south','west','up','down'].indexOf(String(v)))
+  const area=(k,[x1,y1,z1,x2,y2,z2],hollow,dir,num)=>{
+    const a=[at(x1,ROOM.w,'x'),at(y1,ROOM.h,'y'),at(z1,ROOM.d,'z')],b=[at(x2??x1,ROOM.w,'x'),at(y2??y1,ROOM.h,'y'),at(z2??z1,ROOM.d,'z')],lo=a.map((v,i)=>Math.min(v,b[i])),hi=a.map((v,i)=>Math.max(v,b[i]))
+    for(let y=lo[1];y<=hi[1];y++)for(let z=lo[2];z<=hi[2];z++)for(let x=lo[0];x<=hi[0];x++)if(!(hollow&&x>lo[0]&&x<hi[0]&&z>lo[2]&&z<hi[2]))set(k,x,y,z,dir,num)
+    return null
+  }
+  const world={
+    place:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
+    fill:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
+    clear:(a,kw)=>{const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);return area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])},
+    line:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2']),k=kind(o.kind),p=[o.x1,o.y1,o.z1].map(v=>need(v,'the place')),q=[o.x2,o.y2,o.z2].map(v=>need(v,'the place')),m=Math.max(1,...p.map((v,i)=>Math.abs(q[i]-v)));if(m>200)throw Error('that line is too long');for(let i=0;i<=m;i++)set(k,...p.map((v,j)=>Math.round(v+(q[j]-v)*i/m)));return null},
+    sphere:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let i=-Math.ceil(r);i<=r;i++)for(let j=-Math.ceil(r);j<=r;j++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,j,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},
+    cylinder:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','height','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),h=Math.min(ROOM.h,need(o.height,'the height')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let j=0;j<h;j++)for(let i=-Math.ceil(r);i<=r;i++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},
+    get:([x,y,z])=>design.cells.get(key(Math.round(x),Math.round(y),Math.round(z)))?.[3]||'',
+    shape:(a,kw)=>{
+      const o=pick(a,kw,['name','x','y','z','w','h','d','turn','tilt','roll','color','material']);if(!shapes[o.name])throw Error('there is no shape '+words(o.name)+'. There are: '+Object.keys(shapes).join(', '))
+      if(design.forms.length>=600)throw Error('a design holds 600 shapes at most')
+      const [w,h,d]=[o.w??1,o.h??o.w??1,o.d??o.w??1].map(v=>Math.max(.1,Math.min(48,need(v,'the size')))),y=need(o.y??0,'y')
+      design.forms.push({shape:o.name,x:need(o.x,'x')*B,y:(y+h/2)*B,z:need(o.z,'z')*B,w:w*B,h:h*B,d:d*B,turn:Number(o.turn)||0,tilt:Number(o.tilt)||0,roll:Number(o.roll)||0,color:colours[o.color]?o.color:'white',mat:materials.includes(o.material)?o.material:'plain'});return null
+    },
+    blocks:()=>palette.slice(),shapes:()=>Object.keys(shapes),colors:()=>Object.keys(colours),
+    save:([name,text])=>{name=words(name).slice(0,30);files[name]={text:words(text).slice(0,8000),by:n};wrote.push(name);return null},
+    load:([name])=>{const f=files[words(name)];if(!f)throw Error('there is no file '+words(name));return f.text},
+    files:()=>Object.keys(files),data:()=>JSON.parse(JSON.stringify(data)),
+    input:()=>{throw Error('nobody is at the keyboard while it runs, put the value into the program')}
+  }
+  const run=createRun(p.program,{api:world,print,random:Math.random})
+  let left=steps,state='running'
+  while(left>0&&(state==='running'||state==='waiting')){if(state==='waiting')run.wake();state=run.step(Math.min(left,20000));left-=20000}
+  const error=state==='error'?'line '+run.error.line+': '+run.error.message:state!=='done'?'It ran for too long and was stopped. Maybe a loop never ends.':''
+  return {ok:!error,error,out:out.join('\n').slice(0,3000),design,wrote,steps:steps-left}
+}
+// A design in words and as two small drawings, so its maker can judge it before it is printed.
+export function describe(design,wide=44){
+  const cells=[...design.cells.values()],forms=design.forms;if(!cells.length&&!forms.length)return ''
+  const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9],grow=(p,q)=>{for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],p[i]);hi[i]=Math.max(hi[i],q[i])}}
+  for(const c of cells)grow(c,c)
+  for(const f of forms){const b=frameOf(f);grow(b.lo.map(v=>Math.floor(v/B+.01)),b.hi.map(v=>Math.ceil(v/B-.01)-1))}
+  const count={};for(const c of cells)count[c[3]]=(count[c[3]]||0)+1
+  const [w,h,d]=[0,1,2].map(i=>hi[i]-lo[i]+1),sign={},mark=k=>sign[k]??=(('#%@O+*=xoXsw&$')[Object.keys(sign).length]||'?')
+  let art=''
+  if(w<=wide&&h<=30&&cells.length){
+    const front=Array.from({length:h},()=>Array(w).fill('.')),deep={}
+    for(const [x,y,z,k] of cells){const i=x-lo[0],j=hi[1]-y,id=i+','+j;if(deep[id]===undefined||z>deep[id]){deep[id]=z;front[j][i]=mark(k)}}
+    art='\nSeen from the south:\n'+front.map(r=>r.join('')).join('\n')+'\n'+Object.entries(sign).map(([k,v])=>v+' '+k).join(', ')
+  }
+  return 'The design is '+w+' wide, '+d+' deep and '+h+' high, '+cells.length+' blocks'+(forms.length?' and '+forms.length+' shapes':'')+' ('+Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).concat(Object.entries(forms.reduce((a,f)=>(a[f.shape]=(a[f.shape]||0)+1,a),{})).map(([k,v])=>v+' '+k)).join(', ')+').'+art
+}
+// The design moved to a place on the land, its lowest corner on the ground.
+export function settleDesign(design,site){
+  const cells=[...design.cells.values()],forms=design.forms,lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9]
+  for(const c of cells)for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],c[i]);hi[i]=Math.max(hi[i],c[i]+1)}
+  for(const f of forms){const b=frameOf(f);for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],Math.floor(b.lo[i]/B+.01));hi[i]=Math.max(hi[i],Math.ceil(b.hi[i]/B-.01))}}
+  const size={w:hi[0]-lo[0],h:hi[1]-lo[1],d:hi[2]-lo[2]};if(!site)return size
+  const ox=site.x+Math.floor((site.w-size.w)/2)-lo[0],oz=site.z+Math.floor((site.d-size.d)/2)-lo[2],oy=-Math.max(0,lo[1])
+  return {cells:cells.filter(c=>c[1]+oy>=0&&c[1]+oy<TOP).map(([x,y,z,k,dir,num])=>[x+ox,y+oy,z+oz,k,dir,num]),forms:forms.map(f=>({...f,x:f.x+ox*B,y:f.y+oy*B,z:f.z+oz*B}))}
+}

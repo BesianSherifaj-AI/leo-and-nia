@@ -1,5 +1,6 @@
 /* SIM • The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
+import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createDecor} from './decor.js';
 import {boardAt} from './outside.js';
@@ -154,7 +155,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
 
   // Elliptical shell, broad arches with open views over the planting, and
   // a doorless entrance centred on +Z. The camera-facing span can be cut away.
-  const spans=[], step=TAU/24;
+  const spans=[], step=TAU/24,pane=keep(new T.MeshStandardMaterial({color:0xdff2f5,transparent:true,opacity:.16,roughness:.05,metalness:.2,side:T.DoubleSide,depthWrite:false}));
   const point=(a,t,r=7)=>[r*Math.cos(t)*Math.sin(a),2.3+5.45*Math.sin(t),r*Math.cos(t)*Math.cos(a)];
   function panel(g,c,a,b,lo,hi,n=3,m=1) {
     const pos=[],indices=[];
@@ -182,7 +183,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       panel(g,0xc39a70,a,b,-2.3,-2.19);
       if(windowed)pipe(g,rib,.051,[point(a,0),point(mid,0),point(b,0)].map(([x,_,z])=>[x,.53,z]),4);
     }
-    panel(g,plaster,a,b,arch,1.34,4,12);
+    // Above the telescope the shell is glass.
+    const clear=mid>1.4&&mid<2;
+    if(!clear)panel(g,plaster,a,b,arch,1.34,4,12);
     const ribPts=Array.from({length:15},(_,j)=>point(a,1.34*j/14,6.965));
     if(Math.abs(a)>.01)ribPts.unshift([6.965*Math.sin(a),0,6.965*Math.cos(a)]);
     else ribPts.splice(0,2);
@@ -195,7 +198,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         slat.rotation.y=angle;
       }
     }
-    bake(g,false); spans.push({g,angle:mid});
+    bake(g,false);
+    if(clear){panel(g,pane,a,b,arch,1.34,4,12);for(const u of [.6,.95])pipe(g,rib,.03,[point(a,u),point(mid,u),point(b,u)],5)}
+    spans.push({g,angle:mid});
   }
   const skylight=torus(scene,0xd4aa72,0,7.605,0,1.6,.095);
   skylight.rotation.x=PI/2;skylight.castShadow=false;
@@ -829,6 +834,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
 
   let azimuth=.047,elevation=practiceOnly?.258:.4,distance=practiceOnly?9.15:11.4,topScale=7.5;
+  let latest=null;
   let lastCam,mode='Orbit',width=0,height=0;
   const target=vec(0,1.15,-.26);
   // Camera path supplied by the live director. Residents never see through it.
@@ -873,7 +879,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
   const focus=vec(),before=vec();
   function view(s,chosen,aspect,capture=false,dt=0){
-    const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top';
+    const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
+    if(decor)decor.room.visible=!scoped;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice;
     const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
@@ -889,6 +896,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       Object.assign(cam,{left:-scale*aspect,right:scale*aspect,top:scale,bottom:-scale});
       const x=practice?target.x:pan.x,z=practice?target.z:pan.z;
       cam.position.set(x,40,z);cam.up.set(0,0,-1);cam.lookAt(x,0,z);
+    }else if(scoped){
+      // What stands in front of the lens. The Egg itself is not in the way.
+      const a=s.scope.az*RAD,h=clamp(s.scope.alt,-30,89.9)*RAD;cam.aspect=aspect;cam.fov=s.scope.fov/Math.min(1,aspect)*1.06;cam.position.set(5.6,s.scope.alt>2?1.6:2.2,-.75);cam.rotation.set(h,-a,0,'YXZ');
     }else if(free){
       cam.aspect=aspect;cam.fov=aspect<1?Math.min(80,shot.fov*1.45):shot.fov;cam.position.copy(shot.pos);cam.lookAt(shot.target);
     }else if(orbit){
@@ -905,16 +915,18 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const pitch=(p.pitch||0)+((j.headPitch||0)+(j.torsoPitch||0)+(j.eyePitch||0))*RAD;
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
     }
-    if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
+    if(scoped)focus.set(5.6+Math.sin(s.scope.az*RAD)*25,0,-.75-Math.cos(s.scope.az*RAD)*25);else if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
     cam.updateProjectionMatrix();
     const indoors=Math.hypot(cam.position.x,cam.position.z)<6.7&&cam.position.y<7,bearing=free||Math.hypot(pan.x,pan.z)>1?Math.atan2(cam.position.x,cam.position.z):azimuth;
     // From outside, the near side of the shell opens. A look at the land shows the whole Egg.
     const abroad=orbit&&!free&&(Math.hypot(target.x,target.z)>8.6||distance>26);
     const whole=capture||!orbit||indoors||abroad||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
-    for(const {g,angle} of spans)g.visible=!practice&&!top&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
-    if(plants)plants.visible=!practice;
-    if(fixtures)fixtures.visible=!practice&&(whole||cam.position.z> -3.9||Math.cos(bearing)>-.45);
-    if(skylight)skylight.visible=!practice&&!top&&whole;
+    for(const {g,angle} of spans)g.visible=!practice&&!top&&!scoped&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
+    // Door, glass and wall clock belong to the front wall.
+    if(decor?.parts.porch)decor.parts.porch.visible=!top&&(whole||Math.cos(bearing)<(high?-.1:.15));
+    if(plants)plants.visible=!practice&&!scoped;
+    if(fixtures)fixtures.visible=!practice&&!scoped&&(whole||cam.position.z> -3.9||Math.cos(bearing)>-.45);
+    if(skylight)skylight.visible=!practice&&!top&&!scoped&&whole;
     decor?.view(free?shot.kind:abroad?'Valley':chosen,indoors,cam);
     chosenRing.visible=false;
     if(decor)decor.fx.visible=true;
@@ -990,9 +1002,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       gl.setPixelRatio(Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
       gl.setSize(w,h,false);
     }
-    mode=chosen;clock.t+=dt;clock.alive=true;sync(state);
+    mode=chosen;latest=state;clock.t+=dt;clock.alive=true;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
-    decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam);
+    decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
     speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&shot.kind==='Valley')&&(options.bubbles?options.bubbles(state):true));
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
@@ -1018,15 +1030,36 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const buffer=new Uint8Array(512*360*4),out=document.createElement('canvas');
   out.width=512;out.height=360;
   const ctx=out.getContext('2d'),pixels=ctx.createImageData(512,360);
-  function capture(s,name){
+  // A place in the world as a place in the picture, from 0 to 1. Nothing when it is behind the camera.
+  const spotIn=vec();
+  function project(x,y,z,cam=lastCam){if(!cam)return null;spotIn.set(x,y,z).applyMatrix4(cam.matrixWorldInverse);if(spotIn.z>-.2)return null;spotIn.applyMatrix4(cam.projectionMatrix);return {x:(spotIn.x+1)/2,y:(1-spotIn.y)/2}}
+  // The outline of a free shape before the host puts it down.
+  const plan=new T.LineSegments(keep(new T.EdgesGeometry(cube)),wireMat),planFill=new T.Mesh(cube,ghostMat);plan.add(planFill);plan.visible=false;plan.matrixAutoUpdate=false;scene.add(plan);
+  function sketch(f){
+    plan.visible=!!f;if(!f)return;const {R}=frameOf(f);ghostMat.color.set('#f4b942');
+    plan.matrix.set(R[0]*f.w,R[1]*f.h,R[2]*f.d,f.x,R[3]*f.w,R[4]*f.h,R[5]*f.d,f.y,R[6]*f.w,R[7]*f.h,R[8]*f.d,f.z,0,0,0,1);plan.matrixWorldNeedsUpdate=true;
+  }
+  // What a resident knows about the things in view stands next to them in the picture.
+  function note(camera,tags,corner){
+    ctx.font='600 13px "Segoe UI",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';const used=[];
+    for(const q of tags){
+      const p=project(q.x,q.y,q.z,camera);if(!p||p.x<.04||p.x>.96||p.y<.05||p.y>.95)continue;
+      const words=q.name+' '+(q.d<10?q.d.toFixed(1):Math.round(q.d))+' m',w=ctx.measureText(words).width+10,x=Math.max(w/2+2,Math.min(510-w/2,p.x*512));let y=Math.max(30,p.y*360);
+      for(const u of used)if(Math.abs(u[0]-x)<(u[2]+w)/2&&Math.abs(u[1]-y)<19)y=u[1]+19;if(y>350)continue;
+      used.push([x,y,w]);ctx.fillStyle='rgba(12,24,30,.72)';ctx.fillRect(x-w/2,y-9,w,18);ctx.fillStyle=q.kind==='person'?'#ffe2a0':'#eafff8';ctx.fillText(words,x,y+.5);
+    }
+    ctx.textAlign='left';ctx.fillStyle='rgba(12,24,30,.72)';const w=ctx.measureText(corner).width+12;ctx.fillRect(0,0,w,20);ctx.fillStyle='#fff';ctx.fillText(corner,6,10.5);
+  }
+  function capture(s,name,scope,tags){
     if(!Object.hasOwn(s.people,name))throw Error('Unknown eye position');
     clock.alive=false;sync(s);
     const before=gl.getRenderTarget(),me=s.people[name];
     if(said.sprite)said.sprite.visible=false;
-    ghost.visible=false;
-    decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye);
+    ghost.visible=plan.visible=false;
+    // Through the telescope the picture is round and shows exactly the chosen field.
+    const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
-      const camera=view(s,name,512/360,true);
+      const camera=view(s,as,512/360,true);
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
       return relief.during(people[name],camera,'B',()=>{
@@ -1036,6 +1069,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
         ctx.putImageData(pixels,0,0);
+        if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
+        else if(tags)note(camera,tags.list,tags.corner);
         return out.toDataURL('image/jpeg',.88);
       });
     }finally{
@@ -1057,6 +1092,11 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function beneath(e){
     if(!lastCam||!decor)return null;
     aim(e);const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,200),flat=d.y<-1e-4?-o.y/d.y:Infinity;
+    // Free shapes: walk along the line of sight until it is inside one of them.
+    if(latest?.forms?.length){
+      const far=Math.min(120,flat,hit&&!hit.ground?hit.t:Infinity);let step=.12;
+      for(let t=.2;t<far;t+=step){const x=o.x+d.x*t,y=o.y+d.y*t,z=o.z+d.z*t;if(y>42)continue;const f=formAt(latest,x,y,z);if(f){let a=t-step;for(let k=0;k<5;k++){const m=(a+t)/2;if(formAt(latest,o.x+d.x*m,o.y+d.y*m,o.z+d.z*m))t=m;else a=m}const point=o.clone().addScaledVector(d,a);return {kind:'form',id:f.id,form:f,cell:null,next:[Math.floor(point.x*2),Math.max(0,Math.floor(point.y*2)),Math.floor(point.z*2)],far:t,point}}}
+    }
     if(hit&&!hit.ground&&hit.t<=flat+.02)return {kind:'block',cell:hit.cell,next:hit.next,far:hit.t,point:o.clone().addScaledVector(d,hit.t)};
     if(!Number.isFinite(flat)||flat>220)return null;
     const point=o.clone().addScaledVector(d,flat);return {kind:'ground',cell:null,next:[Math.floor(point.x*2),0,Math.floor(point.z*2)],far:flat,point};
@@ -1124,5 +1164,5 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const r of resources)r.dispose();
     gl.dispose();
   }
-  return {render,capture,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
+  return {render,capture,project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
 }

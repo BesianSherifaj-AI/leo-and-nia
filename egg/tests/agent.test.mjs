@@ -196,7 +196,7 @@ test('a full notebook is rewritten by its owner',async()=>{
   await run(2);assert.deepEqual(s.minds.Leo.book.map(r=>r.text),['Leo likes blue.'])
 })
 test('ten residents live together, and one can leave',async()=>{
-  const {s,life,run}=rig({choose:(c,i)=>({activity:'task',pick:'',idea:'walk to the pond',say:''}),act:(c,i)=>({think:'',steps:[{do:'go',to:i%2?'pond':'campfire',run:true}],then:'finished'})})
+  const {s,life,run}=rig({choose:(c,i)=>({do:'own steps',idea:'walk to the pond',say:'',with:null,minutes:0,thought:'Water is nice, thought '+i,feeling:'calm',goal:'see the pond'}),act:(c,i)=>({think:'',steps:[{do:'go',to:i%2?'pond':'campfire',run:true}],then:'finished'})})
   s.settings.auto=true
   for(const n of ['Mira','Ben','Zoé','Ana','Kai','Lu','Tom','Eva'])life.welcome(addResident(s,n,{},housing(s)))
   await run(60)

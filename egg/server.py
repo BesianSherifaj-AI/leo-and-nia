@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import decisions
 import inference
+import listen
 import life
 from audience import Audience
 from guard import Guard
@@ -34,7 +35,7 @@ from voice import Voice
 
 HOST = "127.0.0.1"
 WEB = ROOT / "web"
-MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
+MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".glb": "model/gltf-binary"}
 STATIC = {"/" + p.relative_to(WEB).as_posix(): p for p in WEB.rglob("*") if p.is_file() and p.suffix in MIME}
 STATIC.update({"/": WEB / "index.html", "/live": WEB / "live.html"})
 
@@ -127,6 +128,8 @@ class Room(ThreadingHTTPServer):
 
     def pressure(self, state):
         """Give memory back in small steps. A game or the encoder matters more than a bigger model."""
+        if inference.borrowed():
+            return  # The host's own model in LM Studio is theirs. The studio shows the full meter, nothing more.
         now = inference.status()
         if now["device"] == "GPU" and state["gpu"] and state["gpu"]["used"] > self.guard.vram:
             if (inference.pinned() or {}).get("model") == now["model"] and state["gpu"]["used"] < state["gpu"]["total"] - .6:
@@ -225,7 +228,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
                          "media-src 'self' blob:; connect-src 'self' " + self.server.runtime.url +
                          "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
@@ -259,7 +262,7 @@ class Handler(BaseHTTPRequestHandler):
         path = STATIC.get(url.path)
         if not path or not path.is_file():
             return self.respond({}, 404)
-        vendor = "/vendor/" in url.path
+        vendor = "/vendor/" in url.path or path.suffix == ".glb"
         self.respond(path.read_bytes(), 200, MIME[path.suffix], "max-age=86400" if vendor else "no-store")
 
     def do_POST(self):
@@ -283,6 +286,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"url": room.runtime.url, "role": role})
             if role != "worker" and not (role == "host" and name in HOST_API):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
+            if name == "listen":
+                query = parse_qs(url.query)
+                return self.respond(listen.hear(body, (query.get("lang") or [""])[0][:5], [tidy(n, 16) for n in (query.get("names") or [""])[0].split(",") if n][:12]))
             data = json.loads(body or b"{}")
             action = API.get(name) or HOST_API.get(name)
             if not action:
@@ -356,7 +362,7 @@ API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d)
 HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),
-            "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
+            "listen": None, "listening": lambda room, d: listen.warm(), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
 
 
 def open_window(url, data):

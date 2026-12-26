@@ -103,7 +103,7 @@ test('the host can take building back, plant a flag and send people by a click',
   assert.ok(Math.hypot(s.people.Leo.x-2,s.people.Leo.z-3)<1.2,JSON.stringify([s.people.Leo.x,s.people.Leo.z]))
 })
 test('an unfinished plan of their own is offered again when they choose freely',async()=>{
-  const {s,run,seen}=rig(kind=>kind==='choose'?{kind:'rest',idea:'',say:''}:undefined)
+  const {s,run,seen}=rig(kind=>kind==='choose'?{do:'nothing',idea:'',say:'',minutes:5}:undefined)
   s.minds.Leo.initiative=true;s.minds.Leo.tasks.push({id:9001,text:'building “a stone bridge”',status:'paused',from:null,at:0,goal:{kind:'build',idea:'a stone bridge',data:{}}})
   await run(12,()=>seen.some(r=>r[0]==='choose'&&r[1].name==='Leo'))
   const choice=seen.find(r=>r[0]==='choose'&&r[1].name==='Leo');assert.ok(choice,'Leo was asked what to do next');assert.match(JSON.stringify(choice[1]),/stone bridge/)

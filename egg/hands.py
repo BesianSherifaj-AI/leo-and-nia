@@ -60,9 +60,14 @@ PLAY = f"""You sit at a piano and make up your own music, one phrase at a time. 
 notes: strings "NOTE beats", like "E4 1", "G4 0.5", "rest 1". Notes you can reach: {NOTES}, with # for sharps. Play several keys at once with +, like "C4+E4+G4 2". Beats: 0.25 to 4.
 Listen to what you played before. Repeat an idea, change it, answer it, and come to rest at the end."""
 DANCE = """You are free to dance with your own body. You choose every move and how long it takes. Nothing is prepared. Repeat a move when it feels good, and give your dance a start and an end."""
-HOOP = """You throw a basketball at a hoop. The hoop is 2.35 m high and {distance} m away. Nobody helps your aim: where the ball goes depends only on your numbers.
+HOOP = """You throw a basketball at a hoop. The hoop is 2.35 m high. Nobody helps your aim: where the ball goes depends only on your numbers.
 power 0 to 100: how hard you throw. arc 30 to 75: the angle upwards in degrees. aim -20 to 20: a little to the left is negative, a little to the right is positive.
 Learn from what happened before. Short means more power, long means less. Change one thing at a time, and change it less when you are close."""
+
+
+def act_scene(c):
+    import act
+    return act.scene(c)
 
 
 def _history(c, key, empty):
@@ -117,24 +122,24 @@ def turn(kind, c, voice, ask):
         r = ask(voice + "\n" + DANCE, text, obj(moves=some(obj(move=one(MOVES), tenths=number(3, 30)), 3, 8), then=one(THEN[:2]), **say), temperature=.95, tokens=300)
         return {"moves": r["moves"], "then": r["then"], "say": r.get("say", "")}
     if kind == "shot":
-        text = ("Your last throws:\n" + _history(c, "done", "None yet. Try something and see what happens.") +
+        text = (f"You throw the basketball. The hoop is {c.get('distance', 2.8)} m away.\nYour last throws:\n" + _history(c, "done", "None yet. Try something and see what happens.") +
                 "\n\nthinking: what you change and why, in a few words. Then power, arc and aim for the next throw. then: keep going, or finished when you have had enough after this throw." + speak)
-        r = ask(voice + "\n" + HOOP.format(distance=c.get("distance", 2.8)), text, obj(thinking=words(90), power=number(0, 100), arc=number(30, 75), aim=number(-20, 20), then=one(THEN[:2]), **say), temperature=.4, tokens=150)
+        r = ask(voice + "\n" + HOOP, text, obj(thinking=words(90), power=number(0, 100), arc=number(30, 75), aim=number(-20, 20), then=one(THEN[:2]), **say), temperature=.4, tokens=150)
         return {"power": r["power"], "arc": r["arc"], "aim": r["aim"], "then": r["then"], "say": r.get("say", "")}
     if kind == "step":
         options = [tidy(t, 60) for t in c["options"]][:24]
-        text = (f"You are here: {tidy(c.get('where'), 160)}{wish}\nDone so far:\n" + _history(c, "done", "Nothing yet.") + "\n\nWhat do you do next? next: copy one option exactly." + speak +
+        text = (act_scene(c) + f"\n\n{tidy(c.get('spot'), 160)}{wish}\nDone so far:\n" + _history(c, "done", "Nothing yet.") + "\n\nWhat do you do next? next: copy one option exactly." + speak +
                 "\nOptions:\n" + "\n".join("- " + t for t in options))
         r = ask(voice, text, obj(next=one(options), **say), temperature=.8, tokens=90)
         return {"next": r["next"], "say": r.get("say", "")}
     if kind == "look":
         sight = "\nThe picture is what your own eyes see right now." if c.get("image") else ""
-        text = (tidy(c.get("where"), 420) + sight + "\n\nsay: what you honestly notice, think or feel right now, about something real and specific, or empty when you would rather be quiet. "
+        text = (act_scene(c) + "\n" + tidy(c.get("spot"), 420) + sight + "\n\nsay: what you honestly notice, think or feel right now, about something real and specific, or empty when you would rather be quiet. "
                 "gesture: what your body does, or none. stay: true to go on like this for a while, false to get on with something else.")
         r = ask(voice, _content(c, text), obj(say=SAY, gesture=one(GESTURES), stay={"type": "boolean"}), temperature=.85, tokens=110)
         return r
     if kind == "remark":
-        text = ("What just happened: " + tidy(c.get("where"), 420) + "\n\nsay: your own spontaneous words about it" + (", or empty if it is not worth a word" if c.get("optional") else "") +
+        text = (act_scene(c) + "\n\nWhat just happened: " + tidy(c.get("spot"), 420) + "\n\nsay: your own spontaneous words about it" + (", or empty if it is not worth a word" if c.get("optional") else "") +
                 ". Stay with these facts. gesture: what your body does, or none.")
         r = ask(voice, text, obj(say=SAY, gesture=one(GESTURES)), temperature=.9, tokens=100)
         return r

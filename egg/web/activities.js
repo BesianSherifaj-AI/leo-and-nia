@@ -5,6 +5,9 @@ import {cellPoint,settle,batchSize} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
 import {freshSoccer,extraItems} from './open.js'
+import {freshInner} from './mind.js'
+import {timeStep,homePlace,lightHour} from './clock.js'
+import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -49,7 +52,7 @@ export function freshLife(){
     game:{cells:Array(9).fill(''),turn:null,pair:null,last:null,score:{draw:0}},
     hoops:{You:{shots:0,made:0,run:0}},
     tune:null,notes2:[],events:[],heavy:1,open:true,cast:freshCast(),grid:freshGrid(),things:[],soccer:freshSoccer(),bonds:{},album:[],
-    boards:{garden:{lines:[],boardTitle:null}},
+    boards:{garden:{lines:[],boardTitle:null}},forms:[],formRev:0,pantry:{},files:{},prints:[],place:homePlace(),
     sky:{hour:10,rate:1,weather:'clear',lights:'day',until:0}}
 }
 export const freshMood=()=>({energy:82,fun:60,social:60,create:55})
@@ -59,10 +62,12 @@ export function upgrade(s){
   for(const [k,v] of Object.entries(life))if(s[k]===undefined)s[k]=v
   for(const [n,m] of Object.entries(s.minds)){
     m.mood??=freshMood();m.recent??=[];m.tasks??=[];m.book??=[]
+    for(const [k,v] of Object.entries(freshInner()))m[k]??=v
     s.cast[n]??=member(n);s.hoops[n]??={shots:0,made:0,run:0};s.game.score[n]??=0
     // Words the host wrote about a resident in an older save stay with that resident.
     if(m.persona){s.cast[n].persona=m.persona;delete m.persona}
   }
+  for(const [k,v] of Object.entries(freshGrid()))s.grid[k]??=v
   if(!s.practiceRoom)extraItems(s)
   return s
 }
@@ -336,12 +341,12 @@ export function activity(s,n,p,a,dt,end,k){
         record(s,n,'garden','planted a '+seed)
       }else if(op==='water'){bed.water=1;record(s,n,'garden','watered the '+bed.seed)}
       else{
-        s.basket++;s.garden[slot]=null
+        s.basket++;s.garden[slot]=null;const many={tomato:4,strawberry:6,pumpkin:2,sunflower:2}[bed.seed]||2;(s.pantry??={})[bed.seed]=(s.pantry[bed.seed]||0)+many;a.got=many
         record(s,n,'garden','harvested a '+bed.seed)
       }
       s.heavy++
       feel(s,n,{create:4,fun:4,energy:-1})
-      return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1):'Harvested the '+bed.seed)
+      return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1):'Harvested '+a.got+' '+bed.seed+', now in the pantry of the kitchen')
     }
     case 'shoot':{
       if(p.held!=='ball'&&!a.thrown)return fail('Hold the ball in your right hand first')
@@ -459,14 +464,18 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Woke up from a nap')
     }
     case 'eat':{
-      const food=p.held
-      if(!['apple','orange'].includes(food))return fail('Hold a fruit in your right hand first')
+      const food=p.held,dish=s.things.find(t=>t.id===food)?.food
+      if(!['apple','orange'].includes(food)&&!dish)return fail('There is nothing to eat in my right hand')
       const bite=Math.max(0,Math.sin(a.t*3.2)),u=envelope(3.4,.4)
       pose('right',.03,1.2+.29*bite,.26,u);look(-.05)
       if(a.t<3.4)return
-      p.held=null;sendHome(s,food);s.items[food].hidden=s.time+45
-      feel(s,n,{energy:14,fun:3});record(s,n,'calm','ate the '+food)
-      return end(true,'Ate the '+food)
+      // The taste stays on the tongue for a while.
+      const b=p.sense??=freshBody(),taste=dish?dish.text+(dish.state==='burnt'?', and burnt':dish.hot>s.time?', still hot':''):tasteText(foods[food]),name=dish?.dish||food
+      b.taste={text:name+': '+taste,at:Math.round(s.time)};b.food=clamp(b.food+(dish?.fill||22),0,100)
+      p.held=null
+      if(dish){s.things=s.things.filter(t=>t.id!==food);delete s.items[food];s.thingRev=(s.thingRev||0)+1}else{sendHome(s,food);s.items[food].hidden=s.time+45}
+      feel(s,n,{energy:dish?20:10,fun:3});record(s,n,'calm','ate '+(dish?'“'+name+'”':'the '+food))
+      return end(true,'Ate '+(dish?'“'+name+'”':'the '+food)+'. It tasted '+taste)
     }
   }
   return fail('Unsupported activity')
@@ -527,13 +536,12 @@ export function sendHome(s,id){
   const [x,y,z]=homes[id]
   Object.assign(s.items[id],{x,y,z,vx:0,vy:0,vz:0});delete s.items[id].lost
 }
-export const isNight=s=>s.sky.hour<6.2||s.sky.hour>19.6
+export const isNight=s=>s.sky.sun?s.sky.sun.alt<-1:lightHour(s)<6.2||lightHour(s)>19.6
 
 // Slow changes that continue without anyone acting. Called once per engine step.
 export function lifeStep(s,dt,k){
   const sky=s.sky
-  // One simulated day takes 24 minutes at rate 1.
-  sky.hour=(sky.hour+dt/60*sky.rate)%24
+  timeStep(s,dt);bodyStep(s,dt)
   if(s.time>sky.until&&sky.until){sky.weather='clear';sky.until=0}
   for(const bed of s.garden)if(bed&&bed.grown<1){
     bed.water=Math.max(0,bed.water-dt/260)
