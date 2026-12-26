@@ -120,6 +120,19 @@ class QuickTest(unittest.TestCase):
         self.turn(dict(quick="stand"), places=["door"])
         self.assertNotIn("station-1", json.dumps(inference._wire(self.schema)))
 
+    def test_each_kind_of_question_starts_with_its_own_words_for_every_resident(self):
+        heads = {}
+        for kind, raw in (("hear", dict(quick="stand")), ("act", dict(steps=[], then="finished")), ("choose", dict(do="nothing", minutes=1))):
+            for name, peer in (("Leo", "Nia"), ("Nia", "Leo")):
+                self.turn(raw, kind=kind, name=name, people=[peer], persona="Persona of " + name, options=["nothing", "draw"])
+                heads.setdefault(kind, []).append(self.messages[0]["content"])
+        first = {kind: rows[0].splitlines()[0] for kind, rows in heads.items()}
+        self.assertEqual(len(set(first.values())), 3)
+        for kind, (leo, nia) in heads.items():
+            self.assertTrue(first[kind].startswith("Guide " + kind))
+            # Only the person at the end differs, so both residents reuse one text.
+            self.assertEqual(leo.split("You are Leo.")[0], nia.split("You are Nia.")[0])
+
     def test_work_keeps_the_full_tool_manual_and_observation_first(self):
         self.turn(dict(then="give up"), kind="site", kinds=["blue", "lamp"], plain=["blue", "pink"],
                   view="", shapes="")

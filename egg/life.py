@@ -1,5 +1,6 @@
 """Creative free-time decisions. Short prompts, strict schemas and checked output."""
 import re
+import zlib
 
 import act
 import express
@@ -64,7 +65,14 @@ def think(kind, c, first=None):
         if isinstance(heat, (int, float)):
             options["temperature"] = max(0.0, min(1.5, options.get("temperature", .6) * float(heat)))
         options.setdefault("tokens", 448)
-        raw = inference.decide(mind.compose(c, system, user, room), schema, rank=rank, **options)
+        messages = mind.compose(c, system, user, room)
+        # The model server keeps texts it has read, but it only keeps two of them apart when they
+        # differ from the first word. Otherwise hearing and acting erase each other, and every
+        # order waits three more seconds. The person comes last, so all residents share a guide.
+        head = messages[0]["content"]
+        guide = head.partition(mind.who(c))[0]
+        messages[0]["content"] = f"Guide {kind}-{zlib.crc32(guide.encode()) & 0xffff:04x}.\n{head}"
+        raw = inference.decide(messages, schema, rank=rank, **options)
         if sent and (not isinstance(raw, dict) or key not in raw):
             raise ValueError("The opening sentence was sent but the speech field changed.")
         return raw
