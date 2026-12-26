@@ -327,7 +327,7 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
   function plans(n){
     const peer=peerOf(s,n),beds=s.garden,out=[],free=around(s,n).filter(k=>open(s,k)).slice(0,4)
     const some=(list,k)=>{const left=[...list],row=[];while(left.length&&row.length<k)row.push(left.splice(Math.floor(random()*left.length),1)[0]);return row}
-    const each=list=>list.map(pick=>({pick})),ripe=beds.filter(b=>b?.grown>=1).length,dry=beds.filter(b=>b&&b.grown<1&&b.water<.4).length
+    const each=list=>list.map(pick=>({pick})),grown=beds.filter(b=>b?.grown>=1).length,dry=beds.filter(b=>b&&b.grown<1&&b.water<.4).length
     const rows={
       draw:()=>[{free:true}],music:()=>[{free:true}],dance:()=>[{free:true}],write:()=>[{free:true}],
       build:()=>joining(n)?[{about:s.plot?(s.plot.open?'go on with “':'help finish “')+s.plot.name+'”':'help '+peer+' with the new building'}]:[{free:true}],
@@ -336,7 +336,7 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
       watch:()=>others(s,n).filter(k=>s.minds[k].doing&&!['watch','rest','talk'].includes(s.minds[k].doing.kind)).slice(0,3).map(k=>({pick:k,with:k,about:doingText(s,k)})),
       task:()=>[{free:true}],invent:()=>[{free:true}],site:()=>[{free:true},...s.grid.makes.filter(q=>q.name||q.open).slice(-3).map(q=>({pick:q.name||q.idea||'the open building ground',join:q.id,about:'go on building it'}))],
       football:()=>[{about:users(n,'football').length?users(n,'football').join(', ')+' already play':'nobody plays yet'}],outside:()=>each(some(['pond','campfire','hilltop','quarry','field','terrace'],3)),rest:()=>[{pick:'just stand here'},{pick:'sit on the bench'}],
-      garden:()=>[{about:[ripe&&ripe+' ripe',dry&&dry+' thirsty',beds.filter(b=>!b).length+' empty'].filter(Boolean).join(', ')}],
+      garden:()=>[{about:[grown&&grown+' ripe',dry&&dry+' thirsty',beds.filter(b=>!b).length+' empty'].filter(Boolean).join(', ')}],
       lights:()=>each(moods.filter(k=>k!==s.sky.lights)),weather:()=>each(weathers.filter(k=>k!==s.sky.weather)),
       gallery:()=>each(some([...new Set(s.gallery.map(g=>g.title))],3)),wander:()=>each(['garden','telescope','stage','piano']),
       snack:()=>each(['apple','orange'].filter(k=>!s.items[k].hidden))

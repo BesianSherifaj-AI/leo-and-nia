@@ -49,6 +49,28 @@ class ServerTest(unittest.TestCase):
         conn.close()
         return res.status, raw, res.headers
 
+    def test_the_host_never_waits_behind_the_crowd(self):
+        import threading
+        gate = inference._Gate()
+        for _ in range(8):
+            gate.enter(6, 10, 1)
+        with self.assertRaises(RuntimeError):
+            gate.enter(6, 10, .05)
+        gate.enter(0, 10, .5)
+        gate.enter(-1, 10, .5)
+        self.assertEqual(gate.busy, 10)
+        order = []
+        waiting = [threading.Thread(target=lambda r=r: (gate.enter(r, 10, 3), order.append(r))) for r in (7, 0)]
+        for one in waiting:
+            one.start()
+        gate.leave()
+        waiting[1].join(3)
+        self.assertEqual(order, [0])
+        for _ in range(4):
+            gate.leave()
+        waiting[0].join(3)
+        self.assertEqual(order, [0, 7])
+
     def test_pages_and_paths(self):
         for path in ("/", "/live?view=x", "/app.js", "/vendor/three.module.min.js"):
             status, raw, headers = self.call(path)

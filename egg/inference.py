@@ -181,7 +181,8 @@ class _Studio:
 
 
 class _Gate:
-    """As many answers at once as the model has slots. The most important question goes first."""
+    """As many answers at once as the model has slots. The most important question goes first,
+    and one slot in five stays free for the host, so an order never waits behind a daydream."""
 
     def __init__(self):
         self.ready = threading.Condition()
@@ -192,7 +193,8 @@ class _Gate:
             self.count += 1
             me = (rank, self.count)
             heapq.heappush(self.line, me)
-            if not self.ready.wait_for(lambda: self.busy < slots and self.line[0] == me, timeout):
+            room = slots if rank < 1 else slots - (slots >= 3) * max(1, slots // 5)
+            if not self.ready.wait_for(lambda: self.busy < room and self.line[0] == me, timeout):
                 self.line.remove(me)
                 heapq.heapify(self.line)
                 self.ready.notify_all()
