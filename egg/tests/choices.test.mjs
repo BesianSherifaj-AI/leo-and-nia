@@ -72,6 +72,8 @@ test('unavailable workshop, no-op and stale decisions cause no editing or typing
   s.screen={by:who,work:{revision:3}}
   const a=start(s,'computer',{typed:true,next:{do:'workshop',workshop:{rev:3,ops:[{op:'save'}]}}})
   next(s,who)
+  assert.deepEqual(next(s,who).act,[{op:'sit',target:'computer'}],'the body takes the chair before the next thought')
+  s.people[who].seated='computer'
   assert.equal(next(s,who).need,'code')
   assert.match(a.log.at(-1),/No confirmation/)
   assert.equal(calls,1);assert.equal(s.screen.work.revision,3)

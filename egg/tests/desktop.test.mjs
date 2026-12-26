@@ -102,6 +102,16 @@ test('the desk chair makes room for somebody who stands and waits under somebody
   // First back, then aside: while it passes beside the legs, its seat is behind them.
   for(let u=0;u<=1;u+=.02){const c=chairPlace(u);if(c.x>.1&&c.x<.46)assert.ok(c.z-.70>.28,'clear of the legs at '+u.toFixed(2)+', '+(c.z-.70).toFixed(2))}
 })
+test('a step that needs the legs starts with getting up from the desk chair',()=>{
+  const s=createWorld(),p=s.people.Nia;s.people.Leo.away=s.people.You.away=true
+  Object.assign(p,stations.computer[0]);snapPose(s,'Nia')
+  enqueue(s,'Nia',[{op:'sit',target:'computer'}]);tick(s,1);assert.equal(p.seated,'computer')
+  enqueue(s,'Nia',[{op:'wave'}]);tick(s,.2);assert.equal(p.seated,'computer','a wave needs no legs')
+  for(let i=0;i<200&&p.action;i++)tick(s,.05)
+  enqueue(s,'Nia',[{op:'go',to:'table'}]);tick(s,.2);assert.equal(p.action.op,'stand')
+  for(let i=0;i<200;i++)tick(s,.05)
+  assert.ok(Math.hypot(p.x-stations.computer[0].x,p.z-stations.computer[0].z)>2,p.touch);assert.equal(p.sitProgress,0)
+})
 test('typing on the feet keeps the seat free, typing on the chair does not',()=>{
   for(const standing of [true,false]){
     const s=createWorld(),p=s.people.Leo;s.people.Nia.away=s.people.You.away=true

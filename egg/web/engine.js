@@ -798,8 +798,11 @@ function paintStroke(s,a,u,v){
 }
 
 const libraryAction=a=>a.op==='move'&&['review','keep','teach','learn'].includes(a.cmd)
+const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look','type','point','body','fire','face','move','posture',...seatedOps])
 function act(s,n,p,dt){
   if(!p.action&&p.queue.length){
+    // From the desk chair the body gets up by itself for a step that needs its legs, as it does from the floor.
+    if(p.seatAnchor?.desk&&p.sitProgress&&!whileSeated.has(p.queue[0].op))p.queue.unshift({op:'stand',target:'',amount:0,points:[]})
     if(p.offer&&p.queue[0].op!=='handover'&&!libraryAction(p.queue[0])){p.offer=null;p.touch='Offer withdrawn'}
     delete p.lower
     if(['turn','walk','sidestep','jump','approach','sit','search','look','give'].includes(p.queue[0].op)&&p.joints){
