@@ -1,0 +1,87 @@
+"""Check the actual body files without loading WebGL or the simulation tools."""
+from pathlib import Path
+import io
+import numpy as np
+from PIL import Image
+from rig import readglb
+from check import skeleton
+
+
+def verify(path):
+    g,get,buf=readglb(path)
+    err,names=skeleton(g,get)
+    gpu=dict(attributes=0,morphs=0,textures=0,palette=0)
+    gpu['palette']=16*(4*int(np.ceil(np.sqrt(4*len(names))/4)))**2
+    count={'Near':0,'Far':0}
+    panels={}
+    for im in g['images']:
+        v=g['bufferViews'][im['bufferView']]
+        start=v['byteOffset']
+        img=Image.open(io.BytesIO(buf[start:start+v['byteLength']]))
+        img.load()
+        x,y=img.size
+        assert max(x,y)<=2048
+        while True:
+            gpu['textures']+=x*y*4
+            if x==y==1:break
+            x,y=max(1,x//2),max(1,y//2)
+    for mesh in g['meshes']:
+        level,role=mesh['name'].split('_',1)
+        assert role in ['Arms','Nails','Shirt','Pants','CollarSkin','Shoes']
+        prim,=mesh['primitives']
+        a=prim['attributes']
+        p=get(a['POSITION'])
+        faces=get(prim['indices']).reshape(-1,3)
+        assert np.isfinite(p).all() and faces.max()<len(p)
+        assert np.isfinite(get(a['NORMAL'])).all()
+        assert np.isfinite(get(a['TEXCOORD_0'])).all()
+        gpu['attributes']+=sum(get(i).nbytes for i in [*a.values(),prim['indices']])
+        count[level]+=len(faces)
+        skin=get(a['JOINTS_0'])
+        weights=get(a['WEIGHTS_0'])
+        assert skin.max()<len(names) and np.allclose(weights.sum(1),1,atol=1e-6)
+        channels=mesh.get('extras',{}).get('eggDeformations',{})
+        if channels:
+            assert all(k.startswith(('body_','outfit_')) for k in channels)
+            px=len(p)*(2 if any('NORMAL' in v for v in channels.values()) else 1)
+            # Three r180 expands sparse geometry targets to RGBA32F layers.
+            if px>16384:px=((px+16383)//16384)*16384
+            gpu['morphs']+=px*16*len(channels)
+        for v in channels.values():
+            for i in v.values():assert np.isfinite(get(i)).all()
+        if level=='Far':assert all(k.startswith('outfit_') for k in channels)
+        if role in ['Shirt','Arms','Pants']:assert {'outfit_evening','outfit_sporty'}<=channels.keys()
+        if role=='Shoes':assert abs(p[:,1].min())<1.e-6
+        if role=='Arms':
+            assert np.min(abs(p[:,0]))>.18
+            if level=='Near':
+                used={names[k] for k in np.unique(skin[weights>.001])}
+                assert sum(k.startswith(('thumb_','index_','middle_','ring_','pinky_')) for k in used)==30
+        if level=='Near':
+            w=np.zeros((len(p),len(names)),'f')
+            np.add.at(w,(np.arange(len(p))[:,None],skin),weights)
+            panels[role]=(p,w,{k:get(v['POSITION']) for k,v in channels.items()})
+    assert count['Near']<=60000 and count['Far']<=6000
+    assert path.stat().st_size<=12000000 and sum(gpu.values())<=80000000
+    print(path.name,count,'disk',path.stat().st_size,'GPU',sum(gpu.values()),gpu,'max rest error mm',round(err,4))
+    # Compare skin weights, cuts and pose channels along every sewn edge.
+    from scipy.spatial import cKDTree
+    sp,sw,sd=panels['Shirt']
+    for role,minimum in [('Arms',58),('Pants',39),('CollarSkin',51)]:
+        p,w,d=panels[role]
+        dist,b=cKDTree(p).query(sp)
+        a=np.flatnonzero(dist<.000005)
+        b=b[a]
+        assert len(a)>=minimum,(role,len(a))
+        assert np.max(abs(sw[a]-w[b]))<1.e-5,role
+        for key in sd.keys()|d.keys():
+            left=sd[key][a] if key in sd else 0
+            right=d[key][b] if key in d else 0
+            mm=np.max(abs(left-right))*1000
+            assert mm<.02,(role,key,mm)
+        print(role,len(a),'seam samples')
+
+
+if __name__=='__main__':
+    for who in ('leo','nia'):
+        verify(Path(__file__).resolve().parents[3]/'web/models'/('body-'+who+'.glb'))

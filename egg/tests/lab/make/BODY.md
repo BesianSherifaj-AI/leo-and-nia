@@ -1,0 +1,25 @@
+# Body assets
+
+Run from the working copy in PowerShell. The first pass samples real engine poses and emits sewn garment surfaces. Blender runs offline under the shared CPU slot. The last pass bakes the fitted meshes, both levels of detail, all three garment patterns, joint correctives and neutral texture maps into the body GLBs.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+py -3.11 egg/tests/lab/make/body.py both --prepare
+py -3.11 ../tools/bl.py egg/tests/lab/make/fall.py work/drape/leo.npz work/drape/nia.npz
+py -3.11 egg/tests/lab/make/body.py both
+py -3.11 egg/tests/lab/make/check_body.py
+node egg/tests/body.test.mjs
+```
+
+The source is the archived fully dressed MPFB draft in this folder, using the CC0 base mesh and targets. The old dressed GLBs supply the exact fallback throat seam and hair guide pivots. The head and hair geometry is separate. No hidden skin, unclothed intermediate, third-party image, downloaded asset or runtime simulation is required.
+
+The hands use an original generated reference. The small grayscale `pore-field.png` stores only high-pass contrast for reproducible baking without the source photo. To replace it, set `EGG_HANDS_SOURCE` to a square flat-lit image with the forearm vertical and fingers down, back of hand on the left, palm on the right. Adjust the registration in `forearms.py` for a different layout. Shoes and cloth maps are procedural. All remain tintable. Defaults use pine and red jersey, host-specified colours are preserved.
+
+`fall.py` uses nine unique poses. The shirt has six samples and the trousers have four, both including relaxed standing. The fit is constrained by graded pin weights on sewn clothes, with no body collider. The normal component of the settled displacement enters the garment and its sparse corrective targets. The casual block supplies the base folds. Sport and evening use separate shape deltas for necklines, cuffs, panel fit and trouser profiles. Physical contact compresses two areas on each trouser leg. No resident decision, wrist pose or grip point is changed.
+
+Each resident has a private skinning palette. An elbow can swivel around the shoulder and wrist when the sleeve presses into the chest. Similarly, a raised trouser leg can turn inward by up to 0.18 radians around the hip and ankle. The endpoints stay fixed. The near shirt compresses at the ribs and chest. The fallback collar follows the clavicle. The solver reads pose matrices and never writes to the engine.
+
+For visual tests use `tests/lab/make/review.html` with `who=leo|nia`, `pose=engine`, `cam=catalogue|feet|chest`, `light=day|warm|night`, `outfit=casual|sporty|evening` and optional `film=1` with team 1's picture modules. For an unobstructed 40 cm hand inspection use `pose=bind&cam=palm` or `pose=bind&cam=nails`.
+
+`tests/lab/make/poses.html?page=0` through `page=7` exercises 32 fixtures on both people from four sides. Add `cloth=1` for CPU triangle crossings and inspect `window.lab.info()`. Cross-body reach and key contact supply explicit targets only to the lab. The keyboard is a test surface. Contact errors cover the whole motion. Triangle crossings are measured on the final frame of each pose.
