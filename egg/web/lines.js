@@ -1,7 +1,8 @@
 // A long line is shown piece by piece, always the piece that is being spoken.
 const cache=new Map()
 export function pieces(text,size=96){
-  if(cache.has(text))return cache.get(text)
+  const key=size+' '+text
+  if(cache.has(key))return cache.get(key)
   const out=[];let from=0
   while(from<text.length){
     let to=text.length
@@ -13,14 +14,14 @@ export function pieces(text,size=96){
     out.push([from,to]);from=to
   }
   if(cache.size>60)cache.clear()
-  cache.set(text,out);return out
+  cache.set(key,out);return out
 }
 export function piece(text,elapsed,seconds,words){
   const all=pieces(text)
   if(all.length<2)return text
   // Word times of the real voice are [seconds, first letter, length]. Without a voice the letters share the time evenly.
   let at=0
-  if(words?.length)for(const [t,i] of words){if(t>elapsed+.12)break;at=i}
+  if(words?.length)for(const [t,i] of words){if(t>elapsed+.025)break;at=i}
   else at=text.length*Math.min(.999,Math.max(0,elapsed/Math.max(.1,seconds)))
   const hit=all.find(([,to])=>at<to)||all.at(-1)
   return text.slice(...hit).trim()

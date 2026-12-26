@@ -124,6 +124,18 @@ function wordTimes(voice){
   return {times,estimated}
 }
 
+// A later clause can arrive after the caption and its first gestures have begun.
+export function retime(s,caption,timeline){
+  const row=s.expressions?.[caption.who]?.row
+  if(!row||row.key!==caption.key||row.id!==caption.id)return
+  const {times,estimated}=wordTimes({text:caption.text,timeline})
+  for(const e of row.pending)if(Number.isInteger(e.cue.at)){
+    const i=e.cue.at
+    e.at=(timeline.next&&estimated.has(i)?timeline.seconds+4:times[i-1])+(e.cue.after||0)
+  }
+  row.pending.sort((a,b)=>a.at-b.at)
+}
+
 const ease=.16, sides=['right','left'], axes=['turn','nod','tilt']
 const skin=['blush','pale','sweat','tears','watery','pupil']
 const controls=['lids','blink','breath','gaze','steady','focus',...skin]
@@ -352,7 +364,8 @@ export function start(s,n,cues,voice=null){
   track.pending??=[]
   const turn=track.turn=(track.turn||0)+1
   const {times,estimated}=voice?wordTimes(voice):{times:[],estimated:new Set()}, elapsed=voice?.elapsed??0
-  const pending=cues.map(cue=>({cue,turn,at:(!voice||cue.at==='start'?0:times[cue.at-1])+(cue.after||0)}))
+  const pending=cues.map(cue=>({cue,turn,at:(!voice||cue.at==='start'?0:
+    voice.timeline?.next&&estimated.has(cue.at)?voice.timeline.seconds+4:times[cue.at-1])+(cue.after||0)}))
     .filter(row=>Number.isFinite(row.at)).sort((a,b)=>a.at-b.at)
   if(voice){
     endVoice(track)

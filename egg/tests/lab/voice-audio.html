@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><title>Voice audio</title><link rel="icon" href="data:,">
+<pre></pre>
+<script type="module">
+// Browser-only check of the real Web Audio filters, delays, panning and scheduled joins.
+// Render into memory. Never open a sound device.
+import {createVoice} from '../../web/voiceplay.js'
+const sr=24000,frames=sr*.2
+function pulse(){
+  const data=new ArrayBuffer(44+2*frames),v=new DataView(data)
+  const string=(i,s)=>[...s].forEach((c,j)=>v.setUint8(i+j,c.charCodeAt(0)))
+  string(0,'RIFF');v.setUint32(4,36+2*frames,true);string(8,'WAVEfmt ')
+  for(const [i,n] of [[16,16],[24,sr],[28,2*sr],[40,2*frames]])v.setUint32(i,n,true)
+  for(const [i,n] of [[20,1],[22,1],[32,2],[34,16]])v.setUint16(i,n,true)
+  string(36,'data')
+  for(let i=0;i<240;i++)v.setInt16(44+2*(i+480),12000*Math.sin(2*Math.PI*6500*i/sr)*Math.sin(Math.PI*i/240)**2,true)
+  return data
+}
+async function render(person,camera){
+  const ac=new OfflineAudioContext(2,sr*.5,sr)
+  const context=new Proxy(ac,{get(target,k){
+    if(k==='state')return 'running'
+    const value=target[k]
+    return typeof value==='function'?value.bind(target):value
+  }})
+  const level={master:1,voice:1},bus={voice:ac.createGain()}
+  bus.voice.connect(ac.destination)
+  const voice=createVoice('offline',level,()=>context,bus)
+  const s={people:{A:person},caption:{id:1,key:'one',who:'A',elapsed:0}}
+  let resolve,count=0
+  const loaded=new Promise(done=>resolve=done)
+  const decode=ac.decodeAudioData.bind(ac)
+  ac.decodeAudioData=async bytes=>{
+    const buffer=await decode(bytes)
+    if(++count===2)resolve()
+    return buffer
+  }
+  voice.speech(s)
+  await loaded
+  await new Promise(done=>setTimeout(done,0))
+  voice.speech(s)
+  voice.mouth('A',{position:camera,matrixWorld:{elements:[1,0,0]}})
+  const buffer=await ac.startRendering()
+  const l=buffer.getChannelData(0),r=buffer.getChannelData(1)
+  const energy=(x,a,b)=>x.slice(Math.round(a*sr),Math.round(b*sr)).reduce((s,n)=>s+n*n,0)
+  const first=t=>l.findIndex((x,i)=>i>=t*sr&&Math.abs(x)>.0001)
+  return {left:energy(l,0,.04),right:energy(r,0,.04),reflection:energy(l,.04,.14),join:(first(.18)-first(0))/sr}
+}
+const original=window.fetch
+try{
+  window.fetch=async url=>({ok:true,arrayBuffer:async()=>pulse(),json:async()=>({
+    next:url.includes('one.json')?'two':undefined,source:'en',seconds:.2,shapes:[[0,1]]})})
+  const inside=await render({x:2,z:0},{x:0,y:1.55,z:0})
+  const outside=await render({x:12,z:0},{x:10,y:1.55,z:0})
+  const glass=await render({x:8,z:0},{x:6,y:1.55,z:0})
+  const pass=inside.right>inside.left&&inside.reflection>0&&outside.reflection<1e-8&&
+    glass.right<outside.right*.1&&[inside,outside,glass].every(v=>Math.abs(v.join-.2)<1/sr)
+  window.results={pass,inside,outside,glass}
+}catch(e){window.results={error:e.message}}
+finally{window.fetch=original}
+document.querySelector('pre').textContent=JSON.stringify(window.results,null,2)
+document.title='ready'
+</script>

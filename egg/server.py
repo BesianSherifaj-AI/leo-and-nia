@@ -333,11 +333,15 @@ def turn(room, data):
 
 
 def speak(room, data):
+    from tts.plan import checked
+    if data.get("continuation"):
+        line = room.voice.timeline(data["continuation"], 4)
+        return {"ok": line is not None, "timeline": line}
     number = lambda key: int(data.get(key) or 0) if isinstance(data.get(key), (int, float)) else 0
-    rows = data.get("tone")
-    tone = [t for t in rows if isinstance(t, dict) and set(t) in ({"rate"}, {"pitch"}, {"volume"}, {"at", "ms"})
-            and all(type(v) is int for v in t.values())][:6] if isinstance(rows, list) else []
-    room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 320), str(data.get("name") or ""), number("rate"), number("pitch"), tone)
+    tone = checked(data.get("tone"))
+    size = data.get("size")
+    room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 320), str(data.get("name") or ""), number("rate"), number("pitch"), tone,
+                   max(18, min(100, number("age") or 30)), max(.6, min(1.5, size)) if type(size) in (int, float) else 1)
     # The mouth shapes and the length of the clip. The words wait for it, so both begin together.
     line = room.voice.timeline(data["id"], 4)
     return {"ok": line is not None, "timeline": line}

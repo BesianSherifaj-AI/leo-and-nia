@@ -1,20 +1,44 @@
 // The worker keeps the full recording timings. Viewers get a clip key and a
 // real-time playhead, even when the host changes the speed of the world.
-import {mouthAt} from './sound.js'
+import {mouthAt} from './voiceplay.js'
+import {retime} from './express.js'
 import {piece} from './lines.js'
 import {pace as worldPace} from './stagebeat.js'
 
 export function createSpeech(s,api){
   const clips=new Map()
   let current,pace
+  async function follow(id,clip){
+    while(clip.next&&clips.get(id)===clip){
+      const reply=await api('speak',{continuation:clip.next}).catch(()=>null)
+      if(clips.get(id)!==clip)return
+      const part=reply?.timeline
+      if(part){
+        for(const k of ['words','shapes','phones']){
+          if(!part[k])continue
+          const events=clip[k]??=[]
+          for(const [at,...detail] of part[k])events.push([at+clip.seconds,...detail])
+        }
+        clip.seconds+=part.seconds
+      }
+      clip.next=part?.next
+      if(s.caption?.key===id)retime(s,s.caption,clip)
+    }
+  }
   function speak(row,tone){
     if(s.settings.voice===false)return
     const id=s.session.slice(0,8)+'-'+row.id,v=s.cast[row.who]?.voice||{}
-    return api('speak',{id,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch,tone}).then(result=>{
+    const member=s.cast[row.who]
+    return api('speak',{id,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch,tone,
+      age:member?.age,size:member?.look?.size}).then(result=>{
       // A late or unavailable recording must not begin halfway through a silent caption.
       if(result.ok&&result.timeline&&s.lines2?.includes(row)){
         row.key=id
         clips.set(id,result.timeline)
+        if(result.timeline.next){
+          result.timeline.stream=true
+          follow(id,result.timeline)
+        }
       }
       return result
     })
@@ -26,13 +50,20 @@ export function createSpeech(s,api){
       for(const key of clips.keys())if(c?.key!==key&&!s.lines2?.some(q=>q.key===key))clips.delete(key)
     }
     if(c&&s.time<=c.until){
-      if(pace&&speed!==pace||dt!==simulated){
+      const clip=clips.get(c.key)
+      if(clip?.stream){
+        const previous=c.until,remaining=clip.seconds-(c.elapsed||0)
+        const left=clip.next?Math.max(.5,remaining+.2):remaining+.2
+        c.until=s.time+(left-(dt-simulated))*speed
+        if(s.people[c.who]?.quiet===previous)s.people[c.who].quiet=c.until
+      }else if(pace&&speed!==pace||dt!==simulated){
         const previous=c.until
         c.until=s.time+((previous-s.time)/(pace||speed)-(dt-simulated))*speed
         const p=s.people[c.who]
         if(p?.quiet===previous)p.quiet=c.until
       }
       c.elapsed=(c.elapsed||0)+dt
+      if(clip?.next)c.elapsed=Math.min(c.elapsed,clip.seconds)
     }
     pace=speed
   }
@@ -40,7 +71,8 @@ export function createSpeech(s,api){
     if(!s.caption)return null
     const {id,key,who,text,ask,at,until,elapsed}=s.caption
     const clip=clips.get(key),speed=worldPace(s)
-    return {id,key,who,text,ask,at,until,elapsed,part:piece(text,elapsed||0,clip?.seconds||(until-at)/speed-.9,clip?.words)}
+    const word=clip?.words?.findLast(w=>w[0]<=elapsed)
+    return {id,key,who,text,ask,at,until,elapsed,word:word?.slice(1),part:piece(text,elapsed||0,clip?.seconds||(until-at)/speed-.9,clip?.words)}
   }
   function mouth(n){
     const c=s.caption
