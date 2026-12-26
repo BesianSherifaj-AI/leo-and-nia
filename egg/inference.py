@@ -161,7 +161,11 @@ class _Studio:
     def alive(self):
         # Asking LM Studio costs a moment, so a recent answer counts as well.
         if time.monotonic() - self.seen > 20:
-            if not any(m["id"] == self.ident for m in studio.running()):
+            rows = studio.loaded()
+            if rows is None:
+                self.seen = time.monotonic() - 12  # Busy, not gone. Ask again soon.
+                return True
+            if not any(m["id"] == self.ident for m in rows):
                 return False
             self.seen = time.monotonic()
         return True
@@ -406,7 +410,10 @@ def _open(want, guard):
     gpu = want.get("gpu") != "off"
     choice = {"engine": engine, "model": str(want.get("model", ""))[:200], "slots": slots, "share": share, "gpu": "max" if gpu else "off"}
     if engine == "studio":
-        live = next((m for m in studio.running() if m["id"] == choice["model"] or m["key"] == choice["model"] and not want.get("fresh")), None)
+        rows = studio.loaded()
+        if rows is None:
+            raise RuntimeError("LM Studio is busy and did not answer. Try again in a moment.")
+        live = next((m for m in rows if m["id"] == choice["model"] or m["key"] == choice["model"] and not want.get("fresh")), None)
         if live and not live["ours"]:
             # The host's own model in LM Studio. Use it as it is, and leave it there afterwards.
             stop()
@@ -472,7 +479,17 @@ def start(want, guard, slots=None):
             return status(guard)
         if want == "auto":
             # First the pinned model, then whatever the host already runs in LM Studio.
-            for choice in filter(None, [pinned(), next(({"engine": "studio", "model": m["id"]} for m in studio.running() if not m["ours"]), None)]):
+            for wait in (1, 3, 0):
+                live = studio.loaded()
+                if live is not None or borrowed():
+                    break
+                time.sleep(wait)
+            if live is None:
+                # Never a second model beside one that LM Studio may still hold.
+                if not borrowed():
+                    _detail = "LM Studio is busy and did not answer. The next try comes by itself."
+                return status(guard)
+            for choice in filter(None, [pinned(), next(({"engine": "studio", "model": m["id"]} for m in live if not m["ours"]), None)]):
                 try:
                     _open(choice, guard)
                     guard.sample()

@@ -90,15 +90,33 @@ def find(key):
     return next((m for m in catalog() if m["key"] == key), None)
 
 
-def running():
-    """What is in memory in LM Studio right now, whoever loaded it."""
+def loaded():
+    """What is in memory in LM Studio right now, whoever loaded it. None while it cannot say:
+    on a busy PC its answer may come too late, and that never means that the host's model is gone."""
+    late = False
     try:
-        rows = json.loads(run("ps", "--json", timeout=8)[1] or "[]")
+        return [{"id": i["id"], "key": m["key"], "name": m.get("display_name") or m["key"],
+                 "slots": int(i["config"].get("parallel") or 1), "context": int(i["config"].get("context_length") or 0),
+                 "vision": bool((m.get("capabilities") or {}).get("vision")), "ours": i["id"].startswith(OURS)}
+                for m in request("/api/v1/models", timeout=4)["models"] if m.get("type", "llm") == "llm" for i in m["loaded_instances"]]
+    except TimeoutError:
+        late = True
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # Its server is off, or an older LM Studio. The command line tool knows as well.
+    try:
+        rows = json.loads(run("ps", "--json", timeout=12)[1] or "[]")
+        return [{"id": m.get("identifier") or m.get("modelKey"), "key": m.get("modelKey") or m.get("identifier"), "name": m.get("displayName") or m.get("modelKey"),
+                 "slots": int(m.get("parallel") or 1), "context": int(m.get("contextLength") or 0), "vision": bool(m.get("vision")), "ours": str(m.get("identifier", "")).startswith(OURS)}
+                for m in rows if m.get("type", "llm") == "llm"]
+    except subprocess.TimeoutExpired:
+        late = True
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-        return []
-    return [{"id": m.get("identifier") or m.get("modelKey"), "key": m.get("modelKey") or m.get("identifier"), "name": m.get("displayName") or m.get("modelKey"),
-             "slots": int(m.get("parallel") or 1), "context": int(m.get("contextLength") or 0), "vision": bool(m.get("vision")), "ours": str(m.get("identifier", "")).startswith(OURS)}
-            for m in rows if m.get("type", "llm") == "llm"]
+        pass
+    return None if late else []
+
+
+def running():
+    return loaded() or []
 
 
 def estimate(key, context, slots):
