@@ -369,7 +369,7 @@ const policies={
   stargaze(s,n,a){
     const p=s.people[n]
     if(p.held||down(p))return act(emptyHand(p,a))
-    return a.step++?done:act([{op:'station',target:'telescope'},{op:'stargaze',amount:9}])
+    return a.step++?done:act([{op:'station',target:'telescope'},{op:'scope',az:s.scope?.az??112,alt:s.scope?.alt??24,fov:s.scope?.fov??8},{op:'stargaze',amount:4}])
   },
   gallery(s,n,a){
     if(!s.gallery.length)return done

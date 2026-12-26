@@ -399,8 +399,8 @@ function blocked(s,n,x,z,y,ghost){
     // Someone already inside a new footprint may always walk out of it.
     const me=s.people[n]
     for(const id in solids){
-      const t=solids[id]
-      if(Math.abs(x-t.x)<t.rx+.24&&Math.abs(z-t.z)<t.rz+.24&&!(Math.abs(me.x-t.x)<t.rx+.24&&Math.abs(me.z-t.z)<t.rz+.24))return id
+      const t=solids[id],within=q=>t.round?Math.hypot(q.x-t.x,q.z-t.z)<t.rx+.24:Math.abs(q.x-t.x)<t.rx+.24&&Math.abs(q.z-t.z)<t.rz+.24
+      if(within({x,z})&&!within(me))return id
     }
     for(const [px,pz] of pots)if(Math.hypot(x-px,z-pz)<.55&&Math.hypot(me.x-px,me.z-pz)>=.55)return 'plant'
     if(s.plot&&inPlot({x,z},.2)&&!inPlot(me,.2))return 'build'

@@ -1,3 +1,4 @@
+import {pivot,corner,slant,eyecup} from './eyepiece.js'
 import * as T from './vendor/three.module.min.js'
 import {pots,surfaces} from './places.js'
 import {material} from './materials.js'
@@ -201,7 +202,9 @@ export function makeChest(root,keep){
 
 export function makeTelescope(root,keep){
   const iron=dark(),bronze=brass(),oak=wood(),white=material('brass',{color:0xb08a51,wear:.21})
-  const {rod,finish}=workshop(root,keep)
+  // The tripod is as tall as an observer needs it, see eyepiece.js.
+  const head=pivot.y-.214,stand=group(root,0,0,0);stand.scale.y=head/1.086
+  const {rod,finish}=workshop(stand,keep)
   const radial=(a,r,y)=>[Math.sin(a)*r,y,Math.cos(a)*r]
   for(let i=0;i<3;i++){
     const a=i*2*PI/3
@@ -215,7 +218,7 @@ export function makeTelescope(root,keep){
   rod(iron,[0,1.014,0],[0,1.073,0],.106,.105,24)
   rod(bronze,[0,1.072,0],[0,1.086,0],.102,.102,24)
   finish()
-  const pan=group(root,0,1.086,0),cradle=workshop(pan,keep)
+  const pan=group(root,0,head,0),cradle=workshop(pan,keep)
   cradle.rod(iron,[0,0,0],[0,.034,0],.105,.105,24)
   for(const sign of [-1,1]){
     cradle.box(iron,sign*.095,.12,0,.027,.221,.073,.01)
@@ -231,7 +234,13 @@ export function makeTelescope(root,keep){
   sleeve(iron,-.263,-.219,.046,.071)
   sleeve(bronze,-.294,-.263,.03)
   sleeve(iron,-.338,-.294,.023)
-  sleeve(iron,-.344,-.323,.032)
+  // A diagonal turns the light up to the eye, half way between along the tube and across it.
+  const along=d=>[0,Math.sin(slant)*d,corner-Math.cos(slant)*d]
+  scope.rod(iron,[-.026,0,corner],[.026,0,corner],.027,.027,24)
+  scope.rod(bronze,[-.0275,0,corner],[.0275,0,corner],.017,.017,24)
+  scope.rod(bronze,along(.018),along(.047),.0165,.0165,24)
+  scope.rod(iron,along(.044),along(.066),.021,.0225,24)
+  scope.rod(iron,along(.066),along(eyecup),.0235,.0195,24)
   sleeve(iron,.266,.345,.074,.086)
   sleeve(bronze,.34,.353,.087)
   sleeve(material('tile',{color:0x233d49}),.353,.356,.076)

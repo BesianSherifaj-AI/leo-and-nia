@@ -434,9 +434,10 @@ export function activity(s,n,p,a,dt,end,k){
     case 'stargaze':{
       if(!near(p,'telescope',.6))return fail('Go to the telescope first')
       const length=clamp(a.amount||6,3,15),u=envelope(length,.6)
-      turn(PI/2);p.crouch=.13*u;p.pitch=.12;k.rest(p);pose('right',.09,1.46,.36,u);pose('left',.1,1.36,.34,u)
+      // After a look through the eyepiece, a while with the bare eye.
+      p.pitch=.35*u;k.rest(p)
       if(a.t<length)return
-      p.crouch=0;feel(s,n,{create:6,energy:3});record(s,n,'calm','watched the '+(isNight(s)?'stars':'valley')+' through the telescope')
+      feel(s,n,{create:6,energy:3});record(s,n,'calm','watched the '+(isNight(s)?'stars':'valley')+' through the telescope')
       return end(true,'Finished looking through the telescope')
     }
     case 'write':{

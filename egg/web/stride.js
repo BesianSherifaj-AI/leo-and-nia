@@ -215,6 +215,8 @@ export function stepFeet(s,n,dt,correction){
   }else if(g.rideSpeed!=null){
     delete g.brake;delete g.rideSpeed;delete g.corner
   }
+  // At the eyepiece the trunk is exactly where the eye needs it, see eyepiece.js.
+  if(task==='scope'&&p.action.bow!=null){effort=sideReach=0;m.lean+=(p.action.bow-m.lean)*p.action.bowed}
   if(task==='type'||task==='perform'||p.brace)sideReach=0
   const incline=task==='type'?.29:task==='perform'?.18:task==='draw'?.085:.083
   g.workLean=(g.workLean||0)+(incline*effort*(1-squat)-(g.workLean||0))*follow

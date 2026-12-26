@@ -8,7 +8,7 @@ export const solids={
   garden:{x:4.3,z:3.4,rx:1.05,rz:.4,top:.52},
   game:{x:.9,z:3.1,rx:.4,rz:.4,top:.76},
   lamp:{x:-5.05,z:-2.75,rx:.17,rz:.17,top:1.9},
-  telescope:{x:5.6,z:-.75,rx:.22,rz:.22,top:1.3},
+  telescope:{x:5.6,z:-.75,rx:.22,rz:.22,top:1.5,round:true},
   computer:{x:-5.92,z:-1.15,rx:.31,rz:.65,top:.76},
   fabricator:{x:5.95,z:1.25,rx:.4,rz:.5,top:1.5},
   kitchen:{x:3.2,z:5.2,rx:.6,rz:.28,top:.92},

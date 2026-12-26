@@ -1,3 +1,4 @@
+import {pivot,stance,knob} from './eyepiece.js'
 import {typeHands} from './deskpose.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
@@ -578,22 +579,28 @@ export function open(s,n,p,a,dt,end,k){
     case 'scope':{
       const at=stations.telescope[0];a.limit=70
       if(!a.came){const there=dist(p,at)<=.14||walk(s,n,p,a,at,.1,dt,k,run);if(there===false&&dist(p,at)>.5)return fail('Could not get to the telescope');if(there===undefined)return;a.came=true}
-      const goal=a.to&&whereIs(s,n,a.to),eye={x:solids.telescope.x,y:1.45,z:solids.telescope.z}
+      const goal=a.to&&whereIs(s,n,a.to),eye=pivot,size=p.size||s.cast?.[n]?.look?.size||1
       if(goal){a.az=((Math.atan2(goal.x-eye.x,eye.z-goal.z)*180/PI)+360)%360;a.alt=Math.atan2((goal.y||0)+.6-eye.y,Math.max(.5,dist(eye,goal)))*180/PI}
       if(!a.on){
         // The sky has moved on while they were thinking. A name is found where it stands now.
         if(!a.found&&!goal){a.found=true;if(s.place)refreshSky(s);const q=inSky(s,a.name);if(q){a.az=q.az;a.alt=q.alt}}
         // The eyepiece is at the far end of the tube, so they walk around it.
         const now=Math.atan2(p.x-eye.x,p.z-eye.z),want=Math.atan2(-Math.sin(a.az*rad),Math.cos(a.az*rad)),gap=wrap(want-now)
-        if(Math.abs(gap)>.06&&!a.stuck){const v=now+clamp(gap,-dt*1.5,dt*1.5),x=eye.x+Math.sin(v)*.62,z=eye.z+Math.cos(v)*.62,bx=p.x,bz=p.z;if(k.blocked(s,n,x,z,p.y,true))a.stuck=true;else{k.step?k.step(p,x-bx,z-bz):Object.assign(p,{x,z});if(!a.stuck)return}}
+        const far=dist(p,eye),feet=stance(a.alt,size).distance,r=Math.abs(gap)>.3?Math.max(.6,far-dt*.5):far+clamp(feet-far,-dt*.5,dt*.5)
+        if((Math.abs(gap)>.01||Math.abs(feet-far)>.006)&&!a.stuck){const v=now+clamp(gap,-dt*1.5,dt*1.5),x=eye.x+Math.sin(v)*r,z=eye.z+Math.cos(v)*r,bx=p.x,bz=p.z;if(k.blocked(s,n,x,z,p.y,true))a.stuck=true;else{k.step?k.step(p,x-bx,z-bz):Object.assign(p,{x,z});if(!a.stuck)return}}
         if(!face(p,{x:p.x+Math.sin(a.az*rad),z:p.z-Math.cos(a.az*rad)},dt,k))return
       }
       const aim=()=>{if(goal||!a.name||!s.place)return;refreshSky(s);const q=inSky(s,a.name);if(q){a.az=q.az;a.alt=q.alt}}
       if(a.on===undefined){a.on=a.t;aim()}
       const u=ease(clamp((a.t-a.on)/.8,0,1)),q=s.scope??={az:90,alt:20,fov:8}
       const v=1-Math.exp(-dt*3.2);q.az=(q.az+wrap((a.az-q.az)*rad)/rad*v+360)%360;q.alt+=(a.alt-q.alt)*v;q.fov+=(a.fov-q.fov)*v;q.by=n;q.at=s.time;q.name=a.name||''
-      p.crouch=.13*u;p.pitch=clamp(a.alt*rad*.5,-.4,.9)*u;k.rest(p);p.hand=k.mix(p.hand,k.local(p,.09,1.46,.36),u);p.left=k.mix(p.left,k.local(p,-.1,1.36,.34),u)
-      if(a.t-a.on<3.4)return
+      // The eye goes to the eyepiece, the hands to the focus knobs. Both follow the tube while it swings.
+      const up=1-ease(clamp((a.t-a.on-3.4)/.45,0,1)),w=u*up,q0=stance(q.alt,size),far=dist(p,eye)
+      p.crouch=q0.bend*w;p.pitch=q0.pitch*w;a.bow=q0.bow;a.bowed=w;k.rest(p)
+      for(const [part,side] of [['hand',1],['left',-1]])if(!(side>0?p.held:p.heldLeft)){
+        const h=knob(q.alt,side);p[part]=k.mix(p[part],{...k.local(p,h.side,0,far-h.back),y:p.y+h.y},w)
+      }
+      if(a.t-a.on<3.85)return
       aim();Object.assign(q,{az:a.az,alt:a.alt,fov:a.fov});p.crouch=0;follow(s)
       const r=goal?null:telescope(s,a.az,a.alt,a.fov)
       return end(true,r&&!r.land?r.text:landView(s,n,eye,a.az,a.alt,a.fov,goal))
