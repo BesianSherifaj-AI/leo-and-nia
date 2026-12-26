@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,tick,enqueue,halt,owner,snapPose,move} from '../web/engine.js'
+import {createWorld,tick,enqueue,halt,owner,snapPose,move,createStage,reviewMove} from '../web/engine.js'
 import {surfaces,solids} from '../web/places.js'
+import {chestOffset,chestPoint,restPalm,solveHands} from '../web/hands.js'
 
 const dt=1/60,gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<tol,a+' vs '+b)
@@ -120,7 +121,8 @@ test('walking towards furniture leaves a reaching palm on its near face',()=>{
 test('a prop transfers its measured change of momentum to the contacted body',()=>{
   const s=createWorld(),p=s.people.Leo
   Object.assign(p,{x:0,z:0,yaw:0});snapPose(s,'Leo')
-  const ball=Object.assign(s.items.ball,{x:.39,y:1.32,z:0,vx:-2,vy:0,vz:0})
+  // Catch the forearm below the elbow of the hanging arm.
+  const ball=Object.assign(s.items.ball,{x:.39,y:1.10,z:0,vx:-2,vy:0,vz:0})
   tick(s,dt)
   const hit=p.sense.body.contacts.find(q=>q.part==='body'&&q.other==='ball')
   near(hit.forceN,(ball.vx+2)*.38/dt,.051)
@@ -138,7 +140,127 @@ test('free arms swing opposite their advancing feet and settle when walking ends
     arms+=a*a;legs+=b*b;cross+=a*b
   })
   assert.ok(cross/Math.sqrt(arms*legs)<-.5)
-  near(p.hand.z,p.z-.12,.002);near(p.left.z,p.z-.12,.002)
+  for(const [sign,q] of [[1,p.hand],[-1,p.left]]){
+    near(gap(q,restPalm(p,sign)),0,.002)
+    assert.ok(q.y>.77&&q.y<.84&&p.z-q.z>.02&&p.z-q.z<.08)
+  }
+})
+
+test('chest and world coordinates round trip through torso, balance, advance and fall',()=>{
+  const s=createWorld(true),p=s.people.Leo
+  Object.assign(p,{x:.24,z:-1.42,y:.18,yaw:1.17,crouch:.28,joints:{torsoPitch:-17,torsoYaw:22}})
+  Object.assign(p.motor,{lean:.13,turn:.08,shift:.11,advance:.09,drop:.06,fallRoll:-.31})
+  for(const a of [[0,0,0],[-.24,.31,.27],[.34,-.27,-.16]]){
+    const b=chestOffset(p,chestPoint(p,a))
+    a.forEach((x,i)=>near(b[i],x))
+  }
+  delete p.motor
+  for(const x of Object.values(restPalm(p,-1)))assert.ok(Number.isFinite(x))
+})
+
+test('world goals track samples, keep fingers independent and yield to working hands',()=>{
+  const s=createWorld(true),p=s.people.Leo
+  p.joints={rightShoulder:32}
+  p.gesture={right:cue([.37,.08,.23]),left:cue([-.22,.12,.4])}
+  const right={x:.32,y:1.29,z:-.36,palm:'down',fingers:[.6,.2,.3,.5,.9],spread:.8,ease:0}
+  p.goals={right}
+  const h=p.motor.right
+  for(let i=0;i<90;i++){
+    const prev=p.hand
+    right.x=.31+.065*Math.sin(.13*i)
+    solveHands(s,'Leo',dt)
+    near(h.error,gap(p.hand,right));assert.ok(gap(p.hand,prev)<=dt*2+1e-7)
+    if(i>55)near(h.error,0)
+  }
+  near(h.normal.y,-1,.001);near(h.curl.thumb,.6);near(h.curl.pinky,.9);near(h.spread,.8)
+  near(gap(p.left,chestPoint(p,p.gesture.left.at)),0)
+  const grip=p.hand={x:.27,y:1.15,z:-.35}
+  p.held='pen';solveHands(s,'Leo',dt)
+  assert.equal(h.clipped,'working');assert.equal(p.hand,grip);near(h.error,gap(right,grip))
+  p.held=null;p.joints={};delete p.goals
+  for(let i=0;i<75;i++)solveHands(s,'Leo',dt)
+  near(gap(p.hand,chestPoint(p,p.gesture.right.at)),0)
+  assert.equal(h.clipped,null);near(h.error,0)
+})
+
+test('a world elbow guides a bounded arm, and reports incompatible targets and obstructions',()=>{
+  const s=createWorld(true),p=s.people.Leo,h=p.motor.right
+  Object.assign(p.motor,{turn:0,lean:0,shift:0,drop:0})
+  const run=()=>{for(let i=0;i<80;i++)solveHands(s,'Leo',dt)}
+  const shoulder={x:.21,y:1.415,z:0}
+  const pole={x:.21+.29*.6,y:1.415-.29*.8,z:0},hand={...pole,z:-.29}
+  p.goals={right:hand,rightElbow:pole};run()
+  near(h.error,0);near(h.elbowError,0);near(gap(shoulder,p.elbows.right),.29)
+  near(gap(p.elbows.right,p.hand),.29)
+  p.goals.rightElbow={x:.7,y:1.6,z:-.2};run()
+  near(h.error,0);near(h.elbowError,gap(p.goals.rightElbow,p.elbows.right))
+  assert.equal(h.clipped,'elbow')
+  delete p.goals.rightElbow
+  p.goals.right={x:.26,y:2.46,z:-.15};run()
+  near(gap(shoulder,p.hand),.58);near(h.error,gap(p.goals.right,p.hand))
+  assert.equal(h.clipped,'reach')
+  // A reach down from overhead first encounters the head.
+  p.goals.right={x:0,y:1.29,z:0};run()
+  assert.equal(h.clipped,'head');assert.ok(h.error>.16)
+  const safe=p.hand;p.goals.right={x:NaN,y:.95,z:0};run()
+  near(gap(p.hand,safe),0);assert.equal(h.clipped,'invalid')
+})
+
+test('an elbow can lead without fixing the palm and a free hand braces during a fall',()=>{
+  const s=createWorld(true),p=s.people.Leo
+  p.goals={leftElbow:{x:-.49,y:1.22,z:-.14}}
+  for(let i=0;i<80;i++)solveHands(s,'Leo',dt)
+  assert.ok(p.elbows.left.x<-.38&&p.left.y<p.elbows.left.y-.25)
+  near(p.motor.left.elbowError,gap(p.goals.leftElbow,p.elbows.left))
+  delete p.goals
+  Object.assign(p,{ground:true,crouch:.62,fall:{phase:'down'}})
+  Object.assign(p.motor,{fall:1,fallSide:.85,fallForward:.53,fallRoll:.357,lean:.54,drop:.247,shift:.051})
+  for(let i=0;i<80;i++)solveHands(s,'Leo',dt)
+  near(p.hand.y,.042,.004);assert.ok(p.left.y>p.hand.y+.1)
+  near(p.motor.right.normal.y,-1);assert.ok(p.motor.right.curl.middle<.08)
+  delete p.fall
+  Object.assign(p.motor,{fall:0,fallRoll:0,shift:0,lean:.22})
+  for(let i=0;i<80;i++)solveHands(s,'Leo',dt)
+  near(p.hand.y,.042,.002);near(p.left.y,.042,.002)
+})
+
+test('an authored sweep crosses in front of the ribs at limited speed, on either side',()=>{
+  for(const [name,side,sign,key] of [['Nia','right',1,'hand'],['Leo','left',-1,'left']]){
+    const s=createWorld(),p=s.people[name]
+    Object.assign(p,{x:0,z:2.2,yaw:.96});snapPose(s,name)
+    const keys=[
+      {t:0,values:{torsoYaw:-18*sign,torsoPitch:6,[side]:[-.18*sign,.08,.28],soft:.65}},
+      {t:.45,values:{torsoYaw:12*sign,torsoPitch:-2,[side]:[.32*sign,.2,.38],soft:.55}},
+      {t:.9,values:{torsoYaw:22*sign,torsoPitch:0,[side]:[.45*sign,.28,.42],soft:.5}}
+    ]
+    enqueue(s,name,[{op:'move',name:'sweep',keys}])
+    let previous=p[key]
+    step(s,170,()=>{
+      assert.ok(gap(p[key],previous)<=dt*2+1e-7)
+      previous=p[key]
+      const [x,y,z]=chestOffset(p,p[key])
+      assert.ok((x/.211)**2+((y+.39)/.22)**2+(z/.185)**2>=1)
+      assert.ok((x/.222)**2+((y+.105)/.302)**2+(z/.191)**2>=1)
+      assert.equal(p.motor[side].blocked,null)
+    })
+    const {report}=reviewMove(s,name)
+    assert.ok(report.ok&&report.samples.length===3&&report.maxMiss<.015,report.text)
+  }
+})
+
+test('stage hold, retarget, inspect and release use the physical hand',()=>{
+  const s=createWorld(true),p=s.people.Leo,stage=createStage(s)
+  const at={x:.31,y:1.32,z:-.37,palm:'up',spread:.64}
+  stage.hold('Leo','right',at);step(s,60)
+  near(gap(p.hand,at),0);near(stage.inspect('Leo','right').error,0)
+  near(p.motor.right.spread,.64);near(p.motor.right.normal.y,1)
+  const high={...at,y:2.46}
+  stage.hold('Leo','right',high);step(s,60)
+  const status=stage.inspect('Leo','right')
+  near(status.error,gap(high,p.hand));assert.equal(status.reason,'reach')
+  stage.release('Leo','right');step(s,95)
+  assert.equal(stage.inspect('Leo','right').active,false)
+  near(gap(p.hand,restPalm(p,1)),0,.002)
 })
 
 for(const yaw of [0,Math.PI/2])test('at '+yaw+' the cube stays between two palms through lift, travel, save and drop',()=>{

@@ -1,6 +1,10 @@
 import {stepFeet} from './stride.js'
-import {solveHands} from './hands.js'
-import {balance,resolvePairs,stepTouch} from './touch.js'
+import {solveHands,restPalm} from './hands.js'
+import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
+import * as moves from './moves.js'
+import {jointLimits} from './moves.js'
+export {jointLimits,createStage,hold,release,reviewMove,readMove,moveInfo,setPosture} from './moves.js'
+export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth,mass} from './item-spec.js'
 export {kindOf}
 import {build} from './creative.js'
@@ -16,10 +20,11 @@ import * as workshop from './workshop.js'
 export function upgrade(s){
   upgradeLife(s)
   workshop.init(s)
+  moves.initMoves(s)
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const ops=['approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build',...activityOps,...openOps]
+export const ops=['approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture',...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const mix=(a,b,f)=>pos(...['x','y','z'].map(k=>a[k]+(b[k]-a[k])*clamp(f,0,1)))
@@ -46,11 +51,6 @@ const grips={
   right:{slot:'held',point:'hand',label:'Right'},
   left:{slot:'heldLeft',point:'left',label:'Left'}
 }
-export const jointLimits={headYaw:[-75,75],headPitch:[-50,50],eyeYaw:[-28,28],eyePitch:[-25,25],torsoYaw:[-48,48],torsoPitch:[-45,25]}
-for(const side of sides)for(const [part,range] of Object.entries({
-  Shoulder:[-60,175],ShoulderOut:[0,155],Elbow:[0,145],Wrist:[-80,80],Hand:[0,90],
-  Hip:[-38,110],Knee:[0,135],Ankle:[-35,35],...Object.fromEntries(digits.map(k=>[k,[0,90]]))
-}))jointLimits[side+part]=range
 function gazeAngles(p){
   const j=p.joints||{}
   return {yaw:wrap(p.yaw+((j.torsoYaw||0)+(j.headYaw||0)+(j.eyeYaw||0))*rad),
@@ -113,15 +113,15 @@ function rest(p){
     brace(p,carryPoint(p))
     return
   }
-  if(!p.offer)p.hand=local(p,.31,p.held?1.05:.9,p.held?.36:.12)
-  p.left=local(p,-.31,p.heldLeft?1.05:.9,p.heldLeft?.36:.12)
+  if(!p.offer)p.hand=p.held?local(p,.31,1.05,.36):restPalm(p,1)
+  p.left=p.heldLeft?local(p,-.31,1.05,.36):restPalm(p,-1)
   arms(p)
 }
 // Rebase a spawn or teleport without advancing a clock or taking an action.
 export function snapPose(s,n){
   const p=s.people[n]
   delete p.gait;delete p.motor
-  rest(p);stepFeet(s,n,0);solveHands(s,n,0);attach(s,p)
+  rest(p);moves.resolveGoals(p);stepFeet(s,n,0);solveHands(s,n,0);attach(s,p)
 }
 export function owner(s,id){return Object.keys(s.people).find(n=>slots.some(k=>s.people[n][k]===id))||null}
 function attach(s,p){
@@ -174,7 +174,10 @@ function relax(s,p,a){
   if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0
 }
 export function halt(s,name){
-  const p=s.people[name];if(!p)return; p.queue=[];p.walk=0;relax(s,p,p.action);p.action=null;p.offer=null;delete p.lower;rest(p);attach(s,p)
+  const p=s.people[name];if(!p)return
+  if(p.action?.op==='move'&&p.action.state)moves.completeMove(s,name,p,p.action,'Interrupted')
+  p.queue=[];p.walk=0;relax(s,p,p.action);p.action=null;p.offer=null;delete p.lower
+  moves.resolveGoals(p);rest(p);attach(s,p)
 }
 export function reset(s,kind){
   const fresh=createWorld({practiceRoom:s.practiceRoom})
@@ -196,6 +199,12 @@ export function reset(s,kind){
     for(const n of Object.keys(s.minds)){halt(s,n);fresh.minds[n]??=home.mind();fresh.drafts[n]??='';for(const k of ['heat','guidance','initiative','vision','assist','hearing','persona'])fresh.minds[n][k]=s.minds[n][k]}
     for(const key of ['session','minds','chat','drafts','notes'])s[key]=fresh[key]
   }else if(kind==='Creations'){
+    for(const n in s.people){
+      const p=s.people[n]
+      if(p.action?.op==='move')halt(s,n)
+      else p.queue=p.queue.filter(a=>a.op!=='move')
+    }
+    s.moves=[];s.moveTrials={};s.moveLessons=[]
     for(const key of ['plot','world','history','gallery','garden','basket','notes2','grid','album'])s[key]=fresh[key]
     for(const n of Object.keys(s.hoops))s.hoops[n]={shots:0,made:0,run:0}
     for(const t of s.things){delete s.items[t.id];for(const p of Object.values(s.people)){for(const k of slots)if(p[k]===t.id)p[k]=null;if(p.ride===t.id)p.ride=null}}
@@ -272,6 +281,7 @@ export function context(s,n,channel){
   return {name:n,channel,creative:!!s.creative,...(s.practiceRoom?{practiceRoom:true}:{}),...(corrections.length?{userCorrections:corrections}:{}),seconds:round(s.time),self:{...coords(p),heading:round(p.yaw/rad),pitch:round(p.pitch/rad),right:p.held,offeringTo:p.offer,left:p.heldLeft,belt:p.belt,pocket:p.pocket,touch:p.touch,crouch:round(p.crouch),busy:p.action?.op||null,
       seated:p.seated||null,seatContact:p.seatContact?coords(p.seatContact):null,joints:{...p.joints},lastTransfer:p.lastTransfer,
       gaze:{heading:round(gaze.yaw/rad),pitch:round(gaze.pitch/rad)},feet:p.feet?{left:coords(p.feet.left),right:coords(p.feet.right)}:undefined},
+    ...(s.moveTrials?.[n]||s.moves?.length||s.moveLessons?.length||p.posture?{movement:moves.moveInfo(s,n)}:{}),
     offers:Object.entries(s.people).filter(([,q])=>q.offer===n&&q.held&&dist(q,p)<1.65).map(([from,q])=>({from,item:q.held})),
     visibleNow:m.assist?m.seen:undefined,lastSeen:m.assist?Object.fromEntries(Object.entries(m.map).filter(([k])=>!m.seen[k]).map(([k,v])=>[k,{...coords(v),at:v.at}])):undefined,
     sounds:m.heard.filter(x=>s.time-x.at<12),practice:m.practice.slice(-5),guidance:m.guidance,
@@ -285,6 +295,7 @@ export function enqueue(s,name,actions){
   const batch=[]
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
+    if(moves.isScore(a)){batch.push(moves.moveAction(a));continue}
     if(openOps.includes(a.op)){batch.push(openStep(s,a));continue}
     // Everything that needs the room starts with the way back through the door.
     if(!s.practiceRoom&&indoor(a)&&![...p.queue,...batch].some(q=>q.op==='go')&&!inside(p))batch.push(openStep(s,{op:'go',to:{x:0,z:4.7},near:.6}))
@@ -313,6 +324,7 @@ export function enqueue(s,name,actions){
 }
 function finish(s,n,ok,why){
   const p=s.people[n],a=p.action,m=s.minds[n]
+  if(a.op==='move'&&a.state)why=moves.completeMove(s,n,p,a,why).text
   if(!ok&&['take','push','place'].includes(a.op))p.crouch=a.bend
   p.touch=why;p.walk=0;relax(s,p,a);p.action=null
   if(!ok)p.queue=[]
@@ -403,6 +415,7 @@ function outdoors(s,n,x,z,y,ghost){
 }
 export function move(s,n,dx,dz){
   const p=s.people[n],steps=Math.ceil(Math.hypot(dx,dz)/.08)
+  if(p.fall){p.touch='Get up before moving';return false}
   if(p.seated||p.sitProgress){p.touch='Stand before moving';return false}
   if(!Number.isFinite(steps)||steps>300)return false
   for(let i=1;i<=steps;i++){
@@ -768,9 +781,10 @@ function paintStroke(s,a,u,v){
   a.prev=[u,v]
 }
 
+const libraryAction=a=>a.op==='move'&&['review','keep','teach','learn'].includes(a.cmd)
 function act(s,n,p,dt){
   if(!p.action&&p.queue.length){
-    if(p.offer&&p.queue[0].op!=='handover'){p.offer=null;p.touch='Offer withdrawn'}
+    if(p.offer&&p.queue[0].op!=='handover'&&!libraryAction(p.queue[0])){p.offer=null;p.touch='Offer withdrawn'}
     delete p.lower
     if(['turn','walk','sidestep','jump','approach','sit','search','look','give'].includes(p.queue[0].op)&&p.joints){
       for(const side of sides)for(const key of ['Hip','Knee','Ankle'])delete p.joints[side+key]
@@ -790,6 +804,14 @@ function act(s,n,p,dt){
   a.t+=dt
   const f=clamp(a.t/.55,0,1)
   if(a.t>(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
+  if(a.rising){if(!p.fall)end(true,'Back on my feet');return}
+  if(libraryAction(a))return moves.advanceMove(s,n,p,a,dt,kit,end)
+  if(p.fall){
+    if(op!=='stand'&&op!=='getup')return fail('On the ground. Get up before moving')
+    a.rising=requestRise(p)
+    return
+  }
+  if(op==='move'||op==='posture')return moves.advanceMove(s,n,p,a,dt,kit,end)
   if(s.practiceRoom&&!['pose','turn','gaze','tilt','walk','sidestep','jump','crouch','raise','salute','wave','look','approach','rest','hold','stand'].includes(op))
     return fail('No props or other bodies in the practice room')
   if(q?.away)return fail(id+' is not in the room')
@@ -1427,14 +1449,16 @@ export function tick(s,seconds,stage){
       if(p.offer&&(s.people[p.offer].away||dist(p,s.people[p.offer])>1.65||!validHand(s.people[p.offer],p.hand))){
         p.offer=null;p.touch='Offer withdrawn. Recipient moved out of reach.';rest(p)
       }
-      if(p.lower){
+      if(p.lower&&!p.fall){
         const t=clamp((s.time-p.lower.at)/.36,0,1)
         if(p.lower.bend!=null)p.crouch=p.lower.bend*(1-t)+(p.lower.returnBend||0)*t
         rest(p);p.hand=mix(p.lower.origin,p.hand,t)
         if(t===1)delete p.lower
       }
-      if(!p.lower)act(s,n,p,dt)
+      if(!p.lower&&p.fall?.phase!=='falling')act(s,n,p,dt)
+      moves.resolveGoals(p)
       stepFeet(s,n,dt,balance(s,n,dt))
+      if(p.action?.state?.hands)moves.resolveGoals(p)
       solveHands(s,n,dt)
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
     }
@@ -1443,6 +1467,16 @@ export function tick(s,seconds,stage){
     for(const p of Object.values(s.people))attach(s,p)
     physics(s,dt,events)
     stepTouch(s,dt,events)
+    for(const n in s.people){
+      const p=s.people[n]
+      if(p.action?.op==='move'&&p.action.state)moves.observeMove(s,n,p,p.action)
+      if(p.fall?.phase==='falling'){
+        const bend=p.crouch
+        delete p.lower
+        if(p.action)finish(s,n,false,'Fell after '+p.fall.cause)
+        p.crouch=bend
+      }
+    }
     if(!s.practiceRoom){
       lifeStep(s,dt,kit);openTick(s,dt,kit)
       // Vehicles publish the rider's final position in openTick, after the ordinary walking pass.

@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {Group,Bone,Vector3,Quaternion} from '../web/vendor/three.module.min.js'
+import {Group,Bone,Vector3,Quaternion,Euler,Ray,ShaderLib} from '../web/vendor/three.module.min.js'
 import {GLTFLoader} from '../web/vendor/GLTFLoader.js'
 import {createSoft} from '../web/soft.js'
 
@@ -12,7 +12,7 @@ async function rig(who){
   // Keep the real skin, inverse binds and hierarchy, omit browser image decoding.
   const bytes=data.readUInt32LE(12),json=JSON.parse(data.subarray(20,20+bytes))
   if(json.materials){
-    json.materials=json.materials.map(()=>({}))
+    json.materials=json.materials.map(({name})=>({name}))
     data.fill(32,20,20+bytes)
     data.write(JSON.stringify(json),20,bytes,'utf8')
   }
@@ -179,6 +179,136 @@ test('quiet breathing comes from the spine, left arm loading and elbow work stay
   assert.ok(chest.position.distanceTo(stopped)<1e-9)
 })
 
+test('push-off loads only the supporting calf and thigh, and releases in flight or on a seat',()=>{
+  const body=bodies[1],soft=start(body,false),{bones}=body
+  const p={motor:{drive:.8},feet:{right:{support:1,roll:-.32},left:{support:0}}}
+  const settle=()=>{for(let i=0;i<90;i++)soft.update(1/60,p)}
+  for(const mode of ['air','seatContact','ground','ride']){
+    settle()
+    for(const part of ['calf','thigh']){
+      const a=bones['soft_'+part+'_r'].scale,b=bones['soft_'+part+'_l'].scale
+      assert.ok(Math.max(...a)>1.01&&Math.abs(a.x*a.y*a.z-1)<1e-9)
+      assert.deepEqual(b.toArray(),[1,1,1])
+    }
+    p[mode]=true
+    settle()
+    for(const part of ['calf','thigh'])assert.ok(Math.max(...bones['soft_'+part+'_r'].scale)<1.000001)
+    delete p[mode]
+  }
+  p.feet.left.support=1
+  p.motor={left:{legEffort:.8},right:{legEffort:.1}}
+  settle()
+  assert.ok(Math.max(...bones.soft_thigh_l.scale)>Math.max(...bones.soft_thigh_r.scale)+.02)
+})
+
+function layers(body){
+  const results=[]
+  for(const m of body.meshes){
+    const weight=m.geometry.getAttribute('softWeight')
+    if(!weight)continue
+    const shader={vertexShader:ShaderLib.physical.vertexShader,uniforms:{}}
+    m.material.onBeforeCompile(shader)
+    const {vertexShader:src}=shader
+    const deform=src.indexOf('transformed += softWeight')
+    assert.ok(deform>src.indexOf('#include <morphtarget_vertex>')&&deform<src.indexOf('#include <skinning_vertex>'))
+    assert.equal(src.match(/attribute vec2 softWeight/g).length,1,'one hook per material')
+    results.push({m,weight,offsets:shader.uniforms.softOffset.value})
+  }
+  return results
+}
+test('cheeks, outer hips and hem lag independently without copying geometry or overwriting a face',()=>{
+  for(const [id,body] of bodies.entries()){
+    const geometry=body.meshes.map(m=>m.geometry)
+    const pants=body.meshes.find(m=>m.name==='Near_Pants')
+    const seam=pants.geometry.attributes.position
+    let seamTop=0
+    start(body,!id)
+    for(let i=0;i<seam.count;i++)seamTop=Math.max(seamTop,vec().fromBufferAttribute(seam,i).applyMatrix4(pants.matrixWorld).y)
+    const surfaces=layers(body)
+    assert.equal(surfaces.length,3)
+    const head=surfaces.find(({m})=>m.material.name==='Head').m
+    const morphs=[]
+    for(const {m} of surfaces){
+      if(!m.morphTargetDictionary)continue
+      const weights=m.morphTargetInfluences,original=weights.slice()
+      for(const name of ['mouthSmileLeft','outfit_sporty','body_waist','body_sit_r']){
+        const index=m.morphTargetDictionary[name]
+        if(index!=null)weights[index]=.73
+      }
+      morphs.push({weights,original,expected:weights.slice()})
+    }
+    let bytes=0
+    for(const {m,weight} of surfaces){
+      bytes+=weight.array.byteLength
+      let l=0,r=0
+      for(let i=0;i<weight.count;i++){
+        const a=weight.getX(i),b=weight.getY(i)
+        assert.ok(a+b<=1)
+        if(!a&&!b)continue
+        l+=Number(a>0);r+=Number(b>0)
+        const v=vec().fromBufferAttribute(m.geometry.attributes.position,i).applyMatrix4(m.matrixWorld)
+        if(m===head)assert.ok(Math.abs(v.x)>.030&&v.y<1.58&&v.y>1.53,'eye and lip centres stay fixed')
+        else if(m.material.name==='Shirt')assert.ok(v.y>seamTop&&v.y<seamTop+.072,'sewn hem stays on the trousers')
+        else assert.ok(Math.abs(v.x)>.12&&v.y<.95&&v.y>.77,'outer hips only')
+      }
+      assert.ok(l>10&&r>10)
+    }
+    const offsets=surfaces.flatMap(o=>o.offsets)
+    function run(hz){
+      const soft=start(body,!id),frames=[]
+      for(let i=0;i<=3*hz;i++){
+        const t=Math.min(i/hz,1),turn=1-Math.cos(t*2*Math.PI)
+        body.root.rotation.y=.4*turn
+        body.root.position.x=.16*turn
+        soft.update(1/hz)
+        if(i*144%hz===0)frames[i*144/hz]=offsets.map(v=>v.clone())
+      }
+      assert.ok(offsets.every(v=>v.length()<1e-9))
+      return frames
+    }
+    const ref=run(144)
+    let error=0
+    for(const hz of rates.slice(0,-1))run(hz).forEach((frame,i)=>{error=Math.max(error,distance(frame,ref[i]))})
+    const peaks=surfaces.map(({m},j)=>{
+      const max=Math.max(...ref.map(frame=>Math.max(frame[2*j].length(),frame[2*j+1].length())))
+      assert.ok(max>.0001&&max<={Head:.001801,Shirt:.004501,Pants:.004001}[m.material.name])
+      return m.material.name+' '+mm(max)
+    })
+    assert.ok(error<.001&&bytes<25000)
+    for(const {weights,original,expected} of morphs){
+      assert.deepEqual(weights,expected,'face, clothing and joint correctives stay independent')
+      weights.splice(0,weights.length,...original)
+    }
+    assert.ok(body.meshes.every((m,i)=>m.geometry===geometry[i]))
+    assert.ok(layers(body).every((v,i)=>v.weight===surfaces[i].weight))
+    console.log('surface bytes',bytes,'peak offsets mm',peaks.join(', '),'common-time error mm',mm(error))
+  }
+})
+
+test('authored cheek, hip and cloth joints take precedence over surface offsets',async()=>{
+  const body=await rig('nia')
+  for(const [part,parent] of [['cheek','head'],['hip','pelvis'],['cloth','spine_01']]){
+    for(const side of ['l','r']){
+      const b=new Bone()
+      b.name='soft_'+part+'_'+side
+      body.bones[parent].add(b)
+      b.position.set(side==='l'?.05:-.05,.03,0)
+      body.bones[b.name]=b
+      body.rest[b.name]={p:b.position.clone(),q:b.quaternion.clone(),at:b.getWorldPosition(vec())}
+    }
+  }
+  const soft=start(body,false)
+  assert.equal(layers(body).length,0)
+  soft.update(1/60)
+  const extra=helpers(body).filter(b=>/^soft_(cheek|hip|cloth)_/.test(b.name))
+  const before=extra.map(b=>b.position.clone())
+  for(let i=0;i<7;i++){
+    body.root.position.x=.003*i*i
+    soft.update(1/60)
+  }
+  assert.ok(extra.every((b,i)=>b.position.distanceTo(before[i])>.0001))
+})
+
 function synthetic(){
   const root=new Group(),bones={},rest={}
   function add(name,parent,x,y,z){
@@ -201,6 +331,7 @@ function checkHair(body,firm=false){
   const {root,bones,rest}=body,chain=Object.values(bones).filter(b=>/^hair_/.test(b.name))
   if(!chain.length)return
   let maxError=0,angle=0,clearance=Infinity,scalp=Infinity
+  const moved=new Set()
   for(const hz of rates){
     const soft=start(body,firm),dt=1/hz
     const skull=bones.head.worldToLocal(rest.head.at.clone().add(vec().set(0,.05,0)))
@@ -217,7 +348,9 @@ function checkHair(body,firm=false){
         const point=vec().setFromMatrixPosition(b.matrixWorld)
         const q=b.quaternion,d=point.distanceTo(vec().setFromMatrixPosition(b.parent.matrixWorld))
         maxError=Math.max(maxError,Math.abs(d-rest[b.name].p.length())/Math.max(.001,rest[b.name].p.length()))
-        angle=Math.max(angle,q.angleTo(rest[b.name].q))
+        const bend=q.angleTo(rest[b.name].q)
+        angle=Math.max(angle,bend)
+        if(bend>.005)moved.add(b.name)
         assert.ok(Number.isFinite(q.lengthSq())&&Math.abs(q.lengthSq()-1)<1e-5)
         if(b.parent===bones.head)continue
         scalp=Math.min(scalp,point.distanceTo(center))
@@ -234,9 +367,56 @@ function checkHair(body,firm=false){
   }
   console.log(chain.length,'hair joints, peak local bend degrees',(angle*180/Math.PI).toFixed(2),'length error',maxError,'shoulder axis mm',mm(clearance))
   assert.ok(clearance>.065&&scalp>.086)
+  assert.equal(moved.size,chain.length,'all exported hair guides move')
   assert.ok(maxError<.01&&angle>.005)
 }
 test('synthetic hair tracks head and root acceleration without stretching',()=>checkHair(synthetic()))
+
+test('sample the actual long hair against both sides of the shirt during head yaw, nod and tilt',()=>{
+  let samples=0,worst=0
+  for(const [id,body] of bodies.entries()){
+    const soft=start(body,!id),{root,bones,meshes}=body
+    const hair=meshes.find(m=>m.name==='Near_HairLong'),shirt=meshes.find(m=>m.name==='Near_Shirt')
+    const at=(m,i)=>m.getVertexPosition(i,vec()).applyMatrix4(m.matrixWorld)
+    const ids=[]
+    for(let i=0;i<hair.geometry.attributes.position.count;i+=3){
+      const p=at(hair,i)
+      if(p.y<1.435)ids.push([i,Math.sign(p.z)])
+    }
+    // Hold the torso still. Index triangles by height to test only the
+    // small strip of fabric a horizontal ray from the strand could hit.
+    soft.update(1/60)
+    root.updateMatrixWorld(true)
+    const bins=[],index=shirt.geometry.index,points=Array.from({length:shirt.geometry.attributes.position.count},(_,i)=>at(shirt,i))
+    for(let i=0;i<index.count;i+=3){
+      const tri=[0,1,2].map(j=>points[index.getX(i+j)]),rows=tri.map(p=>Math.floor(p.y*100))
+      for(let j=Math.min(...rows);j<=Math.max(...rows);j++)(bins[j]??=[]).push(tri)
+    }
+    const world=b=>b.getWorldQuaternion(new Quaternion()),neck=bones.neck_01,head=bones.head
+    const spineInv=world(neck.parent).invert(),neckRest=world(neck),headRest=world(head)
+    const ray=new Ray(),hit=vec()
+    for(let frame=0;frame<=120;frame++){
+      const t=frame*Math.PI/60
+      const turn=new Quaternion().setFromEuler(new Euler(.49*Math.sin(t*2),1.12*Math.sin(t),.23*Math.sin(t*3),'YXZ'))
+      const partial=new Quaternion().slerp(turn,.36).multiply(neckRest)
+      neck.quaternion.copy(spineInv).multiply(partial)
+      head.quaternion.copy(partial).invert().multiply(turn).multiply(headRest)
+      soft.update(1/60)
+      if(frame%3)continue
+      root.updateMatrixWorld(true)
+      for(const [i,sign] of ids){
+        ray.origin.copy(at(hair,i))
+        ray.direction.set(0,0,sign)
+        for(const [a,b,c] of bins[Math.floor(ray.origin.y*100)]||[]){
+          if(ray.intersectTriangle(a,b,c,false,hit))worst=Math.max(worst,hit.distanceTo(ray.origin))
+        }
+        samples++
+      }
+    }
+  }
+  console.log('hair/shirt vertex samples',samples,'max intrusion mm',mm(worst))
+  assert.ok(samples>10000&&worst<.0005)
+})
 
 function skin(body){
   const points=[],weighted=new Set()

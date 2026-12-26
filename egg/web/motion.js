@@ -10,6 +10,32 @@ function mark(value,fallback){
   return Array.isArray(value)?V().fromArray(value):finite(value)?V().copy(value):fallback
 }
 
+// The same skeleton can wear different trousers. Sample the front and back of the
+// hip at bind time so a folded leg can settle against the floor without clipping it.
+function floorSupport(body){
+  const mesh=body.meshes?.find(o=>/^Near_Pants/.test(o.name))
+  if(!mesh)return null
+  const points=mesh.geometry.attributes.position,hip=body.rest.pelvis.at
+  const bind=body.root.matrixWorld.clone().invert().multiply(mesh.matrixWorld)
+  const samples=[],depth=[]
+  for(let i=0;i<points.count;i++){
+    tmp.fromBufferAttribute(points,i).applyMatrix4(bind).sub(hip)
+    if(Math.abs(tmp.x)>=.21||tmp.y<-.16||tmp.y>=.02)continue
+    const row=Math.floor((tmp.y+.16)/.03),col=Math.floor((tmp.x+.21)/.07)
+    const k=(row*6+col)*2+(tmp.z>0?1:0)
+    if(Math.abs(tmp.z)>(depth[k]||0)){samples[k]=i;depth[k]=Math.abs(tmp.z)}
+  }
+  const indices=samples.filter(Number.isInteger)
+  return ()=>{
+    body.bones.pelvis.updateWorldMatrix(true,true)
+    mesh.parent.updateWorldMatrix(true,false)
+    mesh.updateMatrixWorld(true) // also refresh the inverse bind on a newly placed or resized resident
+    let y=body.root.position.y
+    for(const i of indices)y=Math.min(y,mesh.getVertexPosition(i,tmp).applyMatrix4(mesh.matrixWorld).y)
+    return (body.root.position.y-y)/body.root.scale.x
+  }
+}
+
 // All solves below are in the root's unscaled frame. Bone rolls come from the file, never a presumed local axis.
 function makeLeg(body,sign,bind){
   const side=sign>0?'right':'left',k=sign>0?'_r':'_l'
@@ -46,11 +72,20 @@ function makeLeg(body,sign,bind){
       axis.subVectors(ankle,socket)
       const d=clamp(axis.length(),Math.abs(a-b)+.001,reach)
       axis.normalize()
-      const hint=p.knees?.[side],out=p.ground?.54:clamp(p.crouch||0)*.29
+      const hint=p.knees?.[side],floor=p.ground||p.action?.op==='getup'
+      // Only turn the knees out as they fold. A change of contact state must not twist a straight leg.
+      const out=clamp((p.crouch||0)/.62)*(floor?.54:.18)
       planeQ.identity().slerp(yawQ,.65).multiply(delta.setFromAxisAngle(Y,-sign*out))
-      if(finite(hint))toLocal(pole,hint).sub(socket)
-      else pole.set(sign*.045,0,-1).applyQuaternion(planeQ)
+      pole.set(sign*.045,0,-1).applyQuaternion(planeQ)
       pole.addScaledVector(axis,-pole.dot(axis))
+      if(finite(hint)){
+        toLocal(tmp,hint).sub(socket)
+        tmp.addScaledVector(axis,-tmp.dot(axis))
+        // A new floor contact publishes folded-knee hints even while the leg is almost straight.
+        // Keep the planted orientation through that singularity, then follow the bend as it loads.
+        const t=floor?clamp((p.crouch||0)/.19):1
+        if(tmp.lengthSq()>1e-6)pole.normalize().lerp(tmp.normalize(),t*t*(3-2*t))
+      }
       if(pole.lengthSq()<1e-6)pole.copy(previous).addScaledVector(axis,-previous.dot(axis))
       previous.copy(pole.normalize())
       const along=(a*a-b*b+d*d)/(2*d),depth=Math.sqrt(Math.max(0,a*a-along*along))
@@ -72,11 +107,12 @@ export function createMotion(body){
   for(const [name,b] of Object.entries(bones))bind[name]=b.getWorldQuaternion(Q()).premultiply(rootInv)
   const pelvis=bones.pelvis,parent=pelvis.parent
   const parentInv=parent.getWorldQuaternion(Q()).premultiply(rootInv).invert()
-  const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body)
+  const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body),support=floorSupport(body)
   const origin=V(),hipQ=Q(),spineQ=Q(),prevQ=Q(),base=rest.pelvis.at
   const spine=['spine_01','spine_02','spine_03'].map(name=>bones[name])
   const local=Q()
-  let scale=1,breath=body.who==='leo'?1.8:0,volume=0
+  const firm=body.who==='leo'
+  let scale=1,breath=firm?1.8:0,volume=0
   function toLocal(v,w){return v.copy(w).sub(root.position).applyQuaternion(local).multiplyScalar(1/scale)}
   function update(p,info={}){
     const dt=clamp(info.dt||0,0,.1),m=p.motor||{},j=p.joints||{}
@@ -84,11 +120,15 @@ export function createMotion(body){
     root.rotation.y=-p.yaw;scale=root.scale.x||1
     local.copy(root.quaternion).invert()
     // Small tidal expansion in the upper spine. Holding the breath freezes its current volume.
-    if(info.alive!==false&&p.face?.breath!==false){
+    if(dt&&info.alive!==false&&p.face?.breath!==false){
       breath+=dt*(1.42+.52*(m.drive||0)+.23*(m.left?.effort||0)+.23*(m.right?.effort||0))
       volume=Math.sin(breath)-.12*Math.sin(2*breath)
     }
-    const seat=p.sitProgress||0,crouch=p.crouch||0,lean=m.lean||0,spin=m.turn||0
+    const seat=p.sitProgress||0,crouch=p.crouch||0,lean=m.lean||0
+    const fall=clamp(m.fall||0),tip=m.fallRoll||0,pose=m.pose
+    // The worker already blends out the standing weight bias while moving or doing precise work.
+    const weight=pose?.weight||0,loose=(pose?.relax||0)*(pose?.stance||0)
+    const spin=(m.turn||0)-.055*weight
     // A distant working palm draws its shoulder forward. Keep both feet bound to their world contacts.
     let reach=0
     if(!p.brace&&!seat&&!p.ground){
@@ -103,25 +143,43 @@ export function createMotion(body){
     }
     const shift=m.shift||0,drop=m.drop||0
     const back=p.ground||p.ride||p.action?.op==='getup'?0:clamp(crouch/.64)*(.194*(1-seat))
-    const hipPitch=-.24*lean,hipRoll=-.82*shift
+    // The supporting hip is high, the free knee folds and the shoulders counter-rotate.
+    // Under a push the pelvis follows the falling trunk, then levels against the ground.
+    const hipPitch=-(.24+.23*fall)*lean-.045*loose
+    const hipRoll=-.82*shift*(1-fall)+.14*weight-.30*tip
     hipQ.setFromEuler(euler.set(hipPitch,spin,hipRoll)).multiply(bind.pelvis)
-    origin.copy(base);origin.x+=shift;origin.z+=back-.18*Math.abs(reach);origin.y-=crouch+drop
+    origin.copy(base);origin.x+=shift;origin.y-=crouch+drop
+    origin.z+=back-.18*Math.abs(reach)-(m.advance||0)+.0015*volume*loose
     // Lower the hip before solving either knee, so the longer stride can never pull the other foot loose.
     const left=legs[0].prepare(p,toLocal,hipQ,origin),right=legs[1].prepare(p,toLocal,hipQ,origin)
     origin.y=Math.min(origin.y,left,right)
     pelvis.position.copy(origin).sub(base).applyQuaternion(parentInv).add(rest.pelvis.p)
     pelvis.quaternion.multiplyQuaternions(parentInv,hipQ)
     for(const leg of legs)leg.pose(p,toLocal,hipQ,origin)
-    const forward=(j.torsoPitch||0)*rad-lean-.24*Math.abs(reach),yaw=-(j.torsoYaw||0)*rad-spin+.32*reach
-    const roll=shift*1.25-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012
+    const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)
+    const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach
+    const roll=shift*1.25*(1-fall)-.16*weight-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012
     prevQ.copy(hipQ)
     for(let i=0;i<3;i++){
       const b=spine[i],t=(i+1)/3
-      spineQ.setFromEuler(euler.set(hipPitch+(forward-hipPitch)*t+.012*volume*t,
-        spin+(yaw-spin)*t,hipRoll+(roll-hipRoll)*t)).multiply(bind[b.name])
+      // Distribute the curve around the lower back and rib cage, leaving the neck free for gaze.
+      const arch=i===0?1:i===1?.54:0
+      const pitch=hipPitch+(forward-hipPitch)*t+loose*((firm?.082:.102)*arch-.046*t)
+      const bank=hipRoll+(roll-hipRoll)*t+.078*weight*arch
+      spineQ.setFromEuler(euler.set(pitch+.012*volume*t,
+        spin+(yaw-spin)*t,bank)).multiply(bind[b.name])
       b.quaternion.copy(prevQ).invert().multiply(spineQ)
       b.position.copy(rest[b.name].p)
       prevQ.copy(spineQ)
+    }
+    if(support&&origin.y<.13&&(p.ground||fall||p.action?.op==='getup')){
+      // Stop at cloth contact or full leg extension. Keep the feet bound on the second solve.
+      const lift=Math.min(support(),.045,left-origin.y,right-origin.y)
+      if(lift>0){
+        origin.y+=lift
+        pelvis.position.copy(origin).sub(base).applyQuaternion(parentInv).add(rest.pelvis.p)
+        for(const leg of legs)leg.pose(p,toLocal,hipQ,origin)
+      }
     }
     spine[2].updateWorldMatrix(true,false)
     arms.update(p,info)

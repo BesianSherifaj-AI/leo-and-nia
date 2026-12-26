@@ -1,9 +1,11 @@
 import {test,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {pathToFileURL} from 'node:url'
-import {Vector3 as V} from '../web/vendor/three.module.min.js'
+import {Vector3 as V,Quaternion,Euler} from '../web/vendor/three.module.min.js'
 import {loadRig} from './rig.mjs'
 import {createMotion} from '../web/motion.js'
+import {createFace} from '../web/face.js'
+import {applyImpulse} from '../web/touch.js'
 import {createWorld,enqueue,tick,snapPose} from '../web/engine.js'
 import {between} from '../web/remote.js'
 import {stepFeet} from '../web/stride.js'
@@ -15,8 +17,11 @@ const peaks={}
 after(()=>console.log('Maximum errors in mm',Object.fromEntries(Object.entries(peaks).map(([k,v])=>[k,+(1000*v).toFixed(4)]))))
 const local=(bone,mark)=>new V().fromArray(mark).applyMatrix4(bone.matrixWorld)
 const at=b=>new V().setFromMatrixPosition(b.matrixWorld)
-function probe(body){
+function probe(body,withHead=false){
   const solve=createMotion(body),bones=body.bones,rest=body.rest
+  // The CPU rig has the real head and eye bones, but no morph meshes.
+  if(withHead)body.shapes=[]
+  const face=withHead?createFace(body,{name:body.who}):null
   const feet={},palms={},planted={}
   for(const k of ['_l','_r']){
     const foot=bones['foot'+k],p=rest[foot.name].at.clone()
@@ -27,6 +32,7 @@ function probe(body){
   const errors={sole:0,palm:0,slide:0,sink:0,stretch:0}
   function update(p,t,dt=frame,alive=true){
     solve.update(p,{t,dt,alive})
+    face?.update(p,{t,dt,alive})
     body.root.updateMatrixWorld(true)
     for(const [side,k,point] of [['left','_l','left'],['right','_r','hand']]){
       const f=p.feet[side],foot=local(bones['foot'+k],feet[k]),hand=local(bones['hand'+k],palms[k])
@@ -70,6 +76,73 @@ function check(e,label){
 }
 for(const name of ['Leo','Nia']){
   const rig=()=>loadRig(name.toLowerCase(),from)
+  test(name+' enters in a supported stance and transfers weight without losing gaze or contact',async()=>{
+    const {s,p}=scene(name),b=await rig(),r=probe(b,true),bones=b.bones
+    const bind=bones.head.getWorldQuaternion(new Quaternion())
+    const sign=name==='Leo'?1:-1,deg=Math.PI/180
+    const height=(part,k)=>at(bones[part+'_'+k]).y
+    const bend=k=>{
+      const hip=at(bones['thigh_'+k]),knee=at(bones['calf_'+k]),ankle=at(bones['foot_'+k])
+      return hip.sub(knee).angleTo(knee.sub(ankle))/deg
+    }
+    function standing(side){
+      const load=side>0?'r':'l',free=side>0?'l':'r'
+      assert.ok(side*at(bones.pelvis).x>.03)
+      assert.ok(bend(load)>3&&bend(load)<18&&bend(free)>bend(load)+3)
+      assert.ok(height('thigh',load)>height('thigh',free))
+      assert.ok(height('upperarm',load)<height('upperarm',free)-.004)
+      for(const k of ['l','r']){
+        const shoulder=at(bones['upperarm_'+k]),wrist=at(bones['hand_'+k])
+        assert.ok(shoulder.y-wrist.y>.45&&Math.abs(shoulder.x-wrist.x)<.115)
+      }
+    }
+    r.update(p,0,0,false)
+    standing(sign)
+    // Voluntary head offsets stay in world orientation while shoulders and hips reverse their slope.
+    p.posture={weight:-sign*.9,lean:.08,relax:.78}
+    p.face={head:{turn:14,nod:5,tilt:-6},blink:false,breath:false}
+    const wanted=new Quaternion().setFromEuler(new Euler(p.pitch+5*deg,-14*deg,6*deg,'YXZ')).multiply(bind).normalize()
+    let prior=at(bones.pelvis)
+    for(let i=0;i<60;i++){
+      tick(s,frame);r.update(p,s.time)
+      const hip=at(bones.pelvis)
+      assert.ok(hip.distanceTo(prior)<.025)
+      assert.ok(bones.head.getWorldQuaternion(new Quaternion()).normalize().angleTo(wanted)<.001)
+      prior=hip
+    }
+    standing(-sign)
+    check(r.errors,'posture')
+  })
+  test(name+' folds under an impulse, stays down, then rises through the same contact solve',async()=>{
+    const {s,p}=scene(name),b=await rig(),r=probe(b,true),bones=b.bones,side=name==='Leo'?1:-1
+    const path=['pelvis','head','calf_l','calf_r','foot_l','foot_r']
+    const joints=()=>path.map(k=>at(bones[k]))
+    r.update(p,0,0)
+    let previous=joints(),rising=false,descending=false
+    applyImpulse(s,name,{x:200*side,z:-90})
+    for(let i=0;i<165;i++){
+      if(i===60){
+        assert.equal(p.sense.body.balance,'down')
+        assert.ok(p.ground&&previous[0].y<.08&&previous[0].y>.02)
+        assert.ok(side*(previous[1].x-previous[0].x)>.10)
+        enqueue(s,name,[{op:'getup'}])
+      }
+      tick(s,frame);r.update(p,s.time)
+      const next=joints()
+      // No first-frame knee flip, last-frame snap to standing, or sliding a foot across half a metre at impact.
+      for(let k=0;k<path.length;k++){
+        const step=next[k].distanceTo(previous[k])
+        assert.ok(step<.10,path[k]+' moved '+step+' m at frame '+i)
+      }
+      if(p.motor.fall>.15&&p.motor.fall<.85){
+        rising||=next[0].y>previous[0].y
+        descending||=next[0].y<previous[0].y
+      }
+      previous=next
+    }
+    assert.ok(descending&&rising&&!p.ground&&previous[0].y>.87)
+    check(r.errors,'fall and rise')
+  })
   for(const [key,actions,seconds] of [
     ['walk',[{op:'walk',amount:2},{op:'sidestep',amount:.6},{op:'walk',amount:-1}],3.4],
     ['turn',[{op:'turn',amount:180},{op:'turn',amount:90}],2.4],

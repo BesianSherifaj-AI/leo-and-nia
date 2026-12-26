@@ -1,0 +1,128 @@
+<!doctype html><meta charset="utf-8"><title>Move review</title>
+<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style><canvas></canvas>
+<script type="module">
+import * as T from '../web/vendor/three.module.min.js'
+import {loadHuman} from '../web/human.js'
+import {createWorld,enqueue,reviewMove,snapPose,tick} from '../web/engine.js'
+import {moveTurn} from '../web/moves.js'
+import {createMotion} from '../web/motion.js'
+import {createFace} from '../web/face.js'
+import {createSoft} from '../web/soft.js'
+
+const query=new URLSearchParams(location.search),canvas=document.querySelector('canvas')
+const gl=canvas.getContext('webgl2',{antialias:true,preserveDrawingBuffer:true})
+// Count WebGL allocations requested during first render, including morph
+// texture arrays and bone textures. No driver overhead or desktop estimate.
+let bytes=0
+const record=(name,count)=>{
+  const send=gl[name].bind(gl)
+  gl[name]=(...args)=>{bytes+=count(...args);return send(...args)}
+}
+record('bufferData',(_,data)=>data?.byteLength??data??0)
+function storage(levels,format,w,h,d=1){
+  const size=format===gl.RGBA32F?16:format===gl.RGBA16F?8:4
+  let n=0
+  for(let i=0;i<levels;i++)n+=Math.max(w>>i,1)*Math.max(h>>i,1)
+  return n*d*size
+}
+record('texStorage2D',(_,levels,...params)=>storage(levels,...params))
+record('texStorage3D',(_,levels,...params)=>storage(levels,...params))
+record('texImage2D',(_,l,f,w,h,...rest)=>rest.length===1?storage(1,f,rest[0]?.width||1,rest[0]?.height||1):storage(1,f,w,h))
+record('texImage3D',(_,l,f,w,h,d)=>storage(1,f,w,h,d))
+const renderer=new T.WebGLRenderer({canvas,context:gl,antialias:true,preserveDrawingBuffer:true})
+renderer.setSize(innerWidth,innerHeight)
+renderer.shadowMap.enabled=true
+renderer.shadowMap.type=T.PCFSoftShadowMap
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(31,innerWidth/innerHeight,.05,30)
+scene.background=new T.Color(0xc3ced0)
+const sun=new T.DirectionalLight(0xfff4e8,2.1),fill=new T.DirectionalLight(0xcde5ff,1.3)
+sun.position.set(2.6,4,-3);fill.position.set(-2,3,2)
+sun.castShadow=true;sun.shadow.mapSize.set(1024,1024)
+Object.assign(sun.shadow.camera,{left:-2.1,right:2.1,bottom:-2.1,top:2.1,near:.1,far:12})
+sun.shadow.normalBias=.012
+scene.add(sun,fill,new T.HemisphereLight(0xfff8f1,0xb8b4ae,1.55))
+const floor=new T.Mesh(new T.PlaneGeometry(18,18),new T.MeshStandardMaterial({color:0xa6b1b4}))
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor)
+camera.position.set(.22,1.23,query.has('close')?-2.38:-3.56)
+camera.lookAt(0,query.has('close')?1.19:.91,0)
+renderer.render(scene,camera)
+const base=bytes
+
+// Verbatim keyframes from two model trials. They are fixtures for this
+// isolated test page only. No application imports this file.
+const bloom={name:'bloom',keys:[
+  {t:0,values:{torsoYaw:0,right:[.24,0,.2]}},
+  {t:.5,values:{torsoYaw:20,right:[.32,.12,.28],soft:.8}},
+  {t:1,values:{torsoYaw:0,right:[.24,0,.2]}}
+]}
+const sweep={name:'sweep',keys:[
+  {t:0,values:{torsoYaw:-18,torsoPitch:6,right:[-.18,.08,.28],soft:.65}},
+  {t:.45,values:{torsoYaw:12,torsoPitch:-2,right:[.32,.2,.38],soft:.55}},
+  {t:.9,values:{torsoYaw:22,torsoPitch:0,right:[.45,.28,.42],soft:.5}}
+]}
+const s=createWorld(),people=[]
+for(const n of ['Leo','Nia']){
+  const p=s.people[n],score=n==='Leo'?bloom:sweep
+  Object.assign(p,{x:n==='Leo'?.48:-.48,yaw:0,z:0})
+  snapPose(s,n)
+  const body=await loadHuman(n.toLowerCase(),{},query.has('models')?{from:query.get('models')}:{})
+  scene.add(body.root)
+  people.push({n,p,body,score,motion:createMotion(body),face:createFace(body,{name:n}),soft:createSoft(body,{firm:n==='Leo'})})
+  enqueue(s,n,[{op:'dance',moves:[score]}])
+}
+function pose(o,p,dt,t=s.time){
+  const info={s,t,dt,alive:true,name:o.n,mouth:null}
+  o.motion.update(p,info);o.face.update(p,info);o.soft.update(dt,p,info)
+}
+function paint(){renderer.render(scene,camera)}
+function review(index){
+  for(const o of people){
+    const f=o.trial.frames[index]
+    if(!f)throw Error('Missing measured pose')
+    pose(o,f,0,f.t)
+  }
+  paint()
+}
+let index=0
+if(query.has('review')){
+  for(let i=0;i<200;i++)tick(s,1/60)
+  for(const o of people)o.trial=reviewMove(s,o.n)
+}
+function step(seconds=0){
+  if(query.has('review'))return review(index=Math.min(2,index+Math.round(seconds)))
+  const steps=Math.round(seconds*60)
+  if(!steps)for(const o of people)pose(o,o.p,0)
+  for(let i=0;i<steps;i++){
+    tick(s,1/60)
+    for(const o of people)pose(o,o.p,1/60)
+  }
+  paint()
+}
+step()
+const bodyBytes=bytes-base
+function cost(count=60){
+  if(query.has('review'))throw Error('Time live motion without review mode')
+  const px=new Uint8Array(4),times=[]
+  const sync=()=>gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)
+  sync()
+  for(let i=-10;i<count;i++){
+    const at=performance.now()
+    step(1/60);sync()
+    if(i>=0)times.push(performance.now()-at)
+  }
+  const avg=times.reduce((a,b)=>a+b,0)/times.length
+  times.sort((a,b)=>a-b)
+  return {count,width:canvas.width,height:canvas.height,ms:avg,p95:times[Math.ceil(count*.95)-1],
+    fps:1000/avg,bodyBytes,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}
+}
+const info=()=>people.map(o=>({name:o.n,move:o.score.name,miss:o.trial?.report.maxMiss,result:o.trial?.report.text}))
+function evidence(n='Nia'){
+  const turn=moveTurn(s,n),old=s.minds[n].vision
+  s.minds[n].vision=false
+  const hidden=moveTurn(s,n)
+  s.minds[n].vision=old
+  return {actual:turn.actual,chart:turn.image?.startsWith('data:image/png'),hidden:!hidden.image}
+}
+window.lab={s,people,step,cost,review,info,evidence}
+document.title='ready'
+</script>

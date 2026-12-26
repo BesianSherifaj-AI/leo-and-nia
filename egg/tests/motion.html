@@ -9,10 +9,14 @@ import {createFace} from '../web/face.js'
 import {createSoft} from '../web/soft.js'
 import {stepFeet} from '../web/stride.js'
 import {solveHands} from '../web/hands.js'
-import {balance,resolvePairs,stepTouch} from '../web/touch.js'
+import {applyImpulse,balance,resolvePairs,stepTouch} from '../web/touch.js'
 
 const q=new URLSearchParams(location.search),test=(q.get('case')||'walk').replace('highfive','high five'),cam=q.get('cam')||'three'
-const pair=['handshake','high five','hug','both'].includes(test)
+const greeting=['handshake','high five','hug'].includes(test)
+const pair=greeting||test==='both'||test==='rests'
+const falling=test==='fall'||test==='recover'
+const number=(key,fallback)=>q.has(key)&&Number.isFinite(+q.get(key))?+q.get(key):fallback
+const posture=Object.fromEntries(['weight','lean','relax'].filter(k=>q.has(k)).map(k=>[k,number(k,0)]))
 const names=pair?['Leo','Nia']:[q.get('who')==='nia'?'Nia':'Leo']
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(32,innerWidth/innerHeight,.04,45)
 const gl=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true})
@@ -43,13 +47,15 @@ for(const [n,p] of Object.entries(s.people)){
   const i=names.indexOf(n)
   if(i<0){Object.assign(p,{x:4,z:4+i,away:true});continue}
   const spacing=test==='hug'?.297:.424
-  if(!pen)Object.assign(p,chair?{x:-3,z:-.835,yaw:Math.PI}:pair&&test!=='both'?{x:i?spacing:-spacing,z:0,yaw:i?-Math.PI/2:Math.PI/2}:{x:pair?i-.5:0,z:cube?0:2,yaw:0})
+  if(!pen)Object.assign(p,chair?{x:-3,z:-.835,yaw:Math.PI}:greeting?{x:i?spacing:-spacing,z:0,yaw:i?-Math.PI/2:Math.PI/2}:{x:pair?i-.5:0,z:cube?0:2,yaw:0})
+  if(test!=='shift'&&Object.keys(posture).length)p.posture={...p.posture,...posture}
   engine.snapPose?.(s,n)
   const body=await loadHuman(n.toLowerCase(),{},q.has('models')?{from:q.get('models')}:{})
   scene.add(body.root)
   people.push({n,body,motion:createMotion(body),face:createFace(body,{name:n}),soft:createSoft(body,{firm:n==='Leo'})})
 }
-engine.tick(s,1/60)
+// Inspect the actual spawn on the first still, before a simulation tick could repair it.
+if(!['rests','posture','shift'].includes(test))engine.tick(s,1/60)
 for(const {n} of people){
   const p=s.people[n]
   const queue={
@@ -63,7 +69,8 @@ for(const {n} of people){
     crouch:[{op:'crouch',amount:.45}],raise:[{op:'raise',target:'right',amount:1.93}]
   }
   if(test==='gesture')p.gesture={right:{at:[.32,.18,.41],palm:'forward',fingers:[.2,0,.6,.9,.95],spread:.5},ease:.45}
-  const jobs=queue[test]|| (pair?[{op:'greet',to:n==='Nia'?'Leo':'Nia',kind:test}]:[])
+  if(test==='shift')p.posture={...p.posture,weight:n==='Leo'?-.95:.95,...posture}
+  const jobs=queue[test]|| (greeting?[{op:'greet',to:n==='Nia'?'Leo':'Nia',kind:test}]:[])
   if(jobs.length)engine.enqueue(s,n,jobs)
 }
 function pose(dt,face=true){
@@ -72,13 +79,26 @@ function pose(dt,face=true){
     o.motion.update(p,info);if(face)o.face.update(p,info);o.soft.update(dt,p,info)
   }
 }
+// The lab supplies an external impact and an explicit command to stand. The worker owns the reaction.
+let pushed=false,stood=false
 function step(seconds=0){
   const steps=Math.round(seconds*60)
   if(!steps)pose(0)
-  for(let i=0;i<steps;i++){engine.tick(s,1/60);pose(1/60)}
-  const p=s.people[names[0]],x=pair?0:p.x,z=p.z
-  const high=test==='raise'||pen,side=cam==='side',close=cam==='feet'||cam==='hands',wide=test==='jump'?1.39:pair||high?1.15:1
-  const h=cam==='feet'?.24:cam==='hands'?1.22:test==='jump'?1.22:high?1.045:.92
+  for(let i=0;i<steps;i++){
+    if(falling&&!pushed){
+      const angle=number('angle',65)*Math.PI/180,force=number('impulse',220)
+      applyImpulse(s,names[0],{x:force*Math.sin(angle),z:-force*Math.cos(angle)})
+      pushed=true
+    }
+    if(test==='recover'&&!stood&&s.time>=number('rise',1.1)&&s.people[names[0]].ground){
+      engine.enqueue(s,names[0],[{op:'getup'}]);stood=true
+    }
+    engine.tick(s,1/60);pose(1/60)
+  }
+  const p=s.people[names[0]],low=falling||test==='ground'?Math.min(1,p.crouch/.62):0
+  const x=pair?0:p.x+.18*low*Math.sin(p.yaw),z=p.z-.18*low*Math.cos(p.yaw)
+  const high=test==='raise'||pen,side=cam==='side',close=cam==='feet'||cam==='hands',wide=test==='jump'?1.39:pair||high?1.15:falling?1.12:1
+  const h=cam==='feet'?.24:cam==='hands'?1.22:test==='jump'?1.22:high?1.045:.92-.31*low
   const view=cam==='front'?[0,-1]:cam==='back'?[0,1]:side?[1,0]:pair?[.32,-1]:[.6,-.85]
   const d=close?1.59:3.47*wide
   camera.position.set(x+d*view[0],h+(close?.19:.41),z+d*view[1]);camera.lookAt(x,h,z)
@@ -116,7 +136,8 @@ function cost(count=1200){
   const total=work.map((v,i)=>v+view[i])
   return {bodies:people.length,count,worker:stats(work),motionSoft:stats(view),total:stats(total)}
 }
-function info(){return people.map(({n})=>{const p=s.people[n];return {n,op:p.action?.op,y:p.y,seat:p.sitProgress,held:p.held,touch:p.touch,contacts:p.sense?.body?.contacts}})}
+function info(){return people.map(({n})=>{const p=s.people[n];return {n,op:p.action?.op,y:p.y,seat:p.sitProgress,held:p.held,touch:p.touch,
+  pose:p.motor?.pose,fall:p.motor?.fall,balance:p.sense?.body?.balance,contacts:p.sense?.body?.contacts}})}
 window.lab={s,people,step,info,cost,T,scene,camera}
 step();document.title='ready'
 </script>

@@ -115,8 +115,7 @@ function makeArm(body,side,sign){
 
   return p=>{
     const point=sign>0?p.hand:p.left
-    if(!finite(point))return
-    target.copy(point);hint=p.elbows?.[side]
+    hint=p.elbows?.[side]
     const motor=p.motor?.[side],j=p.joints,held=sign>0?p.held:p.heldLeft||(p.brace===side&&p.held)
     supination=clamp(motor?.normal?.y||0)
     const yaw=(p.yaw||0)+(j?.torsoYaw||0)*rad+(p.motor?.turn||0)
@@ -129,10 +128,19 @@ function makeArm(body,side,sign){
     unit.copy(shoulder).applyQuaternion(clavQ).normalize()
     const width=shoulder.length()*scale
     socket.copy(base).addScaledVector(unit,width)
+    if(finite(point))target.copy(point)
+    else{
+      target.copy(socket).addScaledVector(right,.054*scale).addScaledVector(back,-.025*scale)
+      target.y-=.572*scale
+    }
     // Protraction and elevation move the scapula before the arm reaches full extension.
     axis.subVectors(target,socket).divideScalar(scale)
+    // The shoulder girdle settles under a hanging arm. Release that depression
+    // progressively on the way up, including when a working hand takes over.
+    const hang=clamp((-axis.y-.22)/.30),relax=clamp(p.motor?.pose?.relax??p.posture?.relax??.62)
     clavDir.copy(unit).multiplyScalar(width).addScaledVector(back,-scale*.10*clamp(-axis.dot(back),-.08,.52))
-    clavDir.y+=scale*.078*clamp(axis.y+.25,0,.80)
+    clavDir.addScaledVector(back,-scale*.009*hang*relax)
+    clavDir.y+=scale*(.078*clamp(axis.y+.25,0,.80)-(.005+.019*relax)*hang)
     clavDir.normalize()
     socket.copy(base).addScaledVector(clavDir,width)
     solve(target,b+palm.length()*scale)
@@ -156,8 +164,9 @@ function makeArm(body,side,sign){
     handDir.normalize()
     // End-on targets can ask the wrist to bend past a right angle. Give up
     // some of that palm tilt before moving a contact point or stretching a link.
-    if(Math.abs(alignment)>.85){
-      const delta=Math.asin(clamp(alignment,-1,1))-Math.sign(alignment)*Math.asin(.85)
+    const limit=.85+.10*(motor?.support||0)
+    if(Math.abs(alignment)>limit){
+      const delta=Math.asin(clamp(alignment,-1,1))-Math.sign(alignment)*Math.asin(limit)
       spin.setFromAxisAngle(tmp.crossVectors(handDir,palmN).normalize(),delta)
       palmN.applyQuaternion(spin);handDir.applyQuaternion(spin)
     }

@@ -28,6 +28,60 @@ function measure({bones,rest,root,marks},p){
 }
 
 for(const who of ['leo','nia']){
+  test(who+' · lowered shoulders, soft elbows and gravity at rest, even before the first tick',async t=>{
+    const b=await loadRig(who,from),motion=createMotion(b),s=createWorld(),name=who==='leo'?'Leo':'Nia'
+    const p=s.people[name],bends=[]
+    Object.assign(p,{x:0,z:2.2,yaw:0});snapPose(s,name)
+    function pose(){
+      motion.update(p,{dt:0,alive:false,s,name})
+      b.root.updateMatrixWorld(true)
+      return keys.map(k=>{
+        const a=at(b.bones['upperarm'+k]),e=at(b.bones['lowerarm'+k]),w=at(b.bones['hand'+k])
+        const upper=e.clone().sub(a),lower=w.clone().sub(e)
+        assert.ok(a.y-e.y>.25&&e.y-w.y>.19,'arm must hang down from the shoulder')
+        assert.ok(Math.abs(w.x-a.x)<.10,'wrist should stay near the thigh')
+        return {height:a.y,bend:upper.angleTo(lower)*180/Math.PI}
+      })
+    }
+    for(const {height,bend} of pose()){
+      assert.ok(height<1.38&&height>1.33)
+      assert.ok(bend>8&&bend<34,'elbow flexion '+bend)
+      bends.push(bend.toFixed(1))
+    }
+    assert.ok(measure(b,p)<.015)
+    t.diagnostic('resting elbow flexion in degrees, left and right '+bends.join(', '))
+    const rest=relax=>{
+      p.posture={weight:0,lean:0,relax};snapPose(s,name)
+      return pose()[0]
+    }
+    const upright=rest(0),loose=rest(1)
+    assert.ok(upright.height-loose.height>.012)
+    assert.ok(upright.bend>loose.bend)
+    delete p.hand;delete p.left
+    pose()
+  })
+
+  test(who+' · a palm without an orientation follows the forearm across the chest',async t=>{
+    const b=await loadRig(who,from),motion=createMotion(b),s=createWorld(true),p=s.people.Leo
+    enqueue(s,'Leo',[{op:'move',name:'across',keys:[
+      {t:0,values:{torsoYaw:-18,right:[-.18,.08,.28]}},
+      {t:.5,values:{torsoYaw:12,right:[.32,.2,.38]}}
+    ]}])
+    let worst=0,turn=0,previous,crossed=false
+    for(let i=0;i<105;i++){
+      tick(s,dt);motion.update(p,{dt,alive:true,s,name:'Leo'})
+      assert.ok(measure(b,p)<.015)
+      const arm=b.bones.lowerarm_r,hand=b.bones.hand_r,w=at(hand)
+      const angle=w.clone().sub(at(arm)).angleTo(at(b.bones.middle_01_r).sub(w))
+      const q=hand.getWorldQuaternion(new Quaternion())
+      if(previous)turn=Math.max(turn,q.angleTo(previous))
+      previous=q;worst=Math.max(worst,angle)
+      if(p.hand.x<-.16)crossed=true
+    }
+    assert.ok(crossed&&worst<.75&&turn<.48,'bend '+worst+' turn '+turn)
+    t.diagnostic('max wrist bend '+(worst*180/Math.PI).toFixed(1)+' degrees')
+  })
+
   test(who+' · real worker gait, two reaches, gesture, release and crouch',async t=>{
     const b=await loadRig(who,from),motion=createMotion(b),s=createWorld(true),p=s.people.Leo
     let max=0,frames=0,left=0,right=0
