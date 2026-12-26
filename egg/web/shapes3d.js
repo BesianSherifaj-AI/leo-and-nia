@@ -2,6 +2,7 @@
 // stone or brick is laid on in real size, so a small knob and a long wall both look right.
 import * as T from './vendor/three.module.min.js'
 import {frameOf,colours} from './forms.js'
+import {compileSolid} from './solids.js'
 
 const PI=Math.PI,col=c=>new T.Color(c)
 function prism(points,depth=1){
@@ -25,6 +26,16 @@ const geometry={
   roof:()=>prism([[-.5,-.5],[.5,-.5],[0,.5]]),
   arch:()=>{const p=[[-.5,-.5],[-.34,-.5],[-.34,.06]];for(let i=1;i<24;i++){const a=PI-i*PI/24;p.push([.34*Math.cos(a),.06+.3*Math.sin(a)])}p.push([.34,.06],[.34,-.5],[.5,-.5],[.5,.5],[-.5,.5]);return soft(prism(p),.5)},
   ring:()=>{const g=new T.TorusGeometry(.4,.1,18,56);g.scale(1,1,5);return g}
+}
+export function solidGeometry(solids,ref,detail){
+  const {positions,normals,indices}=compileSolid(solids,ref).mesh(detail)
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.BufferAttribute(positions,3))
+  g.setAttribute('normal',new T.BufferAttribute(normals,3))
+  g.setIndex(new T.BufferAttribute(indices,1))
+  g.computeBoundingBox();g.computeBoundingSphere()
+  g.userData.shared=true
+  return g
 }
 export function createShapes(parent,{texture,keep}){
   const shade=(c,a)=>{c.fillStyle='rgba(24,26,32,'+a+')'},light=(c,a)=>{c.fillStyle='rgba(255,255,255,'+a+')'},R=Math.random
@@ -55,16 +66,40 @@ export function createShapes(parent,{texture,keep}){
     water:keep(new T.MeshStandardMaterial({transparent:true,opacity:.74,roughness:.05,metalness:.2,depthWrite:false})),glow:keep(new T.MeshBasicMaterial({toneMapped:false}))}
   const shapes_=new Map(),geo=k=>{if(!shapes_.has(k)){const [name,n]=k.split('#');const g=keep(n?stairs(+n):(geometry[name]||geometry.box)());g.userData.shared=true;shapes_.set(k,g)}return shapes_.get(k)}
   const buckets=new Map(),m=new T.Matrix4(),glows=new Map(),white=col('#fff'),tint=col('#fff')
+  const custom=new Map(),errors=new Map()
   let mark=null
   function build(s){
-    const groups=new Map();glows.clear()
-    for(const f of s.forms||[]){const k=(f.shape==='stairs'?'stairs#'+Math.max(2,Math.min(40,Math.round(f.h/.25))):f.shape)+'|'+(mats[f.mat]?f.mat:'plain');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(f)}
+    const groups=new Map(),used=new Set(),shelf=s.work?.shelf||s.work?.solids
+    glows.clear();errors.clear()
+    for(const f of s.forms||[]){
+      let shape=f.shape==='stairs'?'stairs#'+Math.max(2,Math.min(40,Math.round(f.h/.25))):f.shape
+      if(shape==='custom'){
+        shape+='@'+f.ref
+        if(errors.has(f.ref))continue
+        if(!used.has(shape)){
+          const row=shelf?.[f.ref],old=custom.get(shape)
+          if(!row||!old||old.row!==row&&old.signature!==JSON.stringify(row)){
+            try{
+              const g=solidGeometry(shelf,f.ref)
+              old?.g.dispose()
+              custom.set(shape,{g,row,signature:JSON.stringify(row)})
+            }catch(e){errors.set(f.ref,e.message);continue}
+          }
+          used.add(shape)
+        }
+      }
+      const k=shape+'|'+(mats[f.mat]?f.mat:'plain')
+      if(!groups.has(k))groups.set(k,[])
+      groups.get(k).push(f)
+    }
+    for(const [key,entry] of custom)if(!used.has(key)){entry.g.dispose();custom.delete(key)}
     for(const [k,b] of buckets)if(!groups.has(k)){b.removeFromParent();b.dispose();buckets.delete(k)}
     for(const [k,list] of groups){
       let b=buckets.get(k)
-      if(!b||b.room<list.length){
-        b?.removeFromParent();b?.dispose();const [shape,mat]=k.split('|'),room=Math.max(16,2**Math.ceil(Math.log2(list.length+1)))
-        b=new T.InstancedMesh(geo(shape),mats[mat],room);b.room=room;b.frustumCulled=false;b.castShadow=!mats[mat].transparent&&mat!=='glow';b.receiveShadow=mat!=='glow';b.setColorAt(0,white);b.userData.forms=[];parent.add(b);buckets.set(k,b)
+      const [shape,mat]=k.split('|'),geometry=custom.get(shape)?.g||geo(shape)
+      if(!b||b.room<list.length||b.geometry!==geometry){
+        b?.removeFromParent();b?.dispose();const room=Math.max(16,2**Math.ceil(Math.log2(list.length+1)))
+        b=new T.InstancedMesh(geometry,mats[mat],room);b.room=room;b.frustumCulled=false;b.castShadow=!mats[mat].transparent&&mat!=='glow';b.receiveShadow=mat!=='glow';b.setColorAt(0,white);b.userData.forms=[];parent.add(b);buckets.set(k,b)
       }
       list.forEach((f,i)=>{
         const {R}=frameOf(f);m.set(R[0]*f.w,R[1]*f.h,R[2]*f.d,f.x,R[3]*f.w,R[4]*f.h,R[5]*f.d,f.y,R[6]*f.w,R[7]*f.h,R[8]*f.d,f.z,0,0,0,1)
@@ -74,5 +109,13 @@ export function createShapes(parent,{texture,keep}){
       b.userData.forms=list.map(f=>f.id);b.count=list.length;b.instanceMatrix.needsUpdate=true;b.instanceColor.needsUpdate=true;b.computeBoundingSphere()
     }
   }
-  return {glows,buckets,animate(s){const now=(s.formRev||0)+'/'+(s.forms?.length||0);if(now===mark&&s.forms===this.list)return false;mark=now;this.list=s.forms;build(s);return true},dispose(){for(const b of buckets.values())b.dispose()}}
+  return {glows,buckets,errors,animate(s){
+    const now=(s.formRev||0)+'/'+(s.forms?.length||0)+'/'+(s.work?.rev||0)
+    if(now===mark&&s.forms===this.list&&(!errors.size||this.lastWork===s.work))return false
+    mark=now;this.list=s.forms;this.lastWork=s.work;build(s);return true
+  },dispose(){
+    for(const b of buckets.values()){b.removeFromParent();b.dispose()}
+    for(const {g} of custom.values())g.dispose()
+    custom.clear();buckets.clear()
+  }}
 }

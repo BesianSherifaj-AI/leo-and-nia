@@ -1,6 +1,7 @@
 // Free shapes for building: any size, any angle, any place, each with its own true outline.
 // A ball rolls down a ramp, a person walks through an arch and up a stair. Plain data in
 // `s.forms`, metres, middle of the shape. Turn is to the right, tilt lifts the front, roll leans left.
+import {compileSolid} from './solids.js'
 const RAD=Math.PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 const steps=h=>clamp(Math.round(h/.25),2,40)
 // Every test works on the unit shape from -.5 to .5. The front looks north (-Z).
@@ -23,7 +24,30 @@ export const colours={white:'#f4efe4',cream:'#ecdcb4',red:'#c8402f',orange:'#e88
 export const LIMIT=2400,SMALL=.04,BIG=24
 
 // ---------- One shape ----------
-const cache=new WeakMap()
+const cache=new WeakMap(),bindings=new WeakMap()
+const library=s=>s.work?.shelf||s.work?.solids
+export function bindForms(s,forms=s.forms||[],strict=true){
+  const shelf=library(s),batch=new Map()
+  for(const f of forms)if(f.shape==='custom'){
+    try{
+      const solid=batch.get(f.ref)||compileSolid(shelf,f.ref)
+      batch.set(f.ref,solid)
+      if(bindings.get(f)!==solid){bindings.set(f,solid);cache.delete(f)}
+    }catch(err){
+      bindings.delete(f);cache.delete(f)
+      if(strict)throw err
+    }
+  }
+  return forms
+}
+export function copyFormBinding(from,to){
+  if(bindings.has(from)&&from.ref===to.ref)bindings.set(to,bindings.get(from))
+  return to
+}
+function vertex(f,R,p,i){
+  const x=p[i]*f.w,y=p[i+1]*f.h,z=p[i+2]*f.d
+  return [f.x+x*R[0]+y*R[1]+z*R[2],f.y+x*R[3]+y*R[4]+z*R[5],f.z+x*R[6]+y*R[7]+z*R[8]]
+}
 // Rotation matrix by rows, and the box that surely contains the shape.
 export function frameOf(f){
   let m=cache.get(f);if(m&&m.k===f.turn+'/'+f.tilt+'/'+f.roll+'/'+f.w+'/'+f.h+'/'+f.d+'/'+f.x+'/'+f.y+'/'+f.z)return m
@@ -32,12 +56,35 @@ export function frameOf(f){
   const R=[A*C+p*q*r,-A*r+p*q*C,p*B, B*r,B*C,-q, -p*C+A*q*r,p*r+A*q*C,A*B]
   const half=[0,1,2].map(i=>(Math.abs(R[i*3])*f.w+Math.abs(R[i*3+1])*f.h+Math.abs(R[i*3+2])*f.d)/2)
   m={k:f.turn+'/'+f.tilt+'/'+f.roll+'/'+f.w+'/'+f.h+'/'+f.d+'/'+f.x+'/'+f.y+'/'+f.z,R,lo:[f.x-half[0],f.y-half[1],f.z-half[2]],hi:[f.x+half[0],f.y+half[1],f.z+half[2]]}
+  if(f.shape==='custom'&&bindings.has(f)&&(a||b||c)){
+    const p=bindings.get(f).mesh().positions
+    m.lo.fill(Infinity);m.hi.fill(-Infinity)
+    for(let i=0;i<p.length;i+=3){
+      const v=vertex(f,R,p,i)
+      for(let j=0;j<3;j++){m.lo[j]=Math.min(m.lo[j],v[j]);m.hi[j]=Math.max(m.hi[j],v[j])}
+    }
+  }
   cache.set(f,m);return m
 }
 // Is this point inside? `pad` makes the shape thicker on every side.
+const directions=[]
+for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
+  const l=Math.hypot(i,j,k)
+  if(l)directions.push([i/l,j/l,k/l])
+}
+function local(f,R,x,y,z){
+  return [(x*R[0]+y*R[3]+z*R[6])/f.w,(x*R[1]+y*R[4]+z*R[7])/f.h,(x*R[2]+y*R[5]+z*R[8])/f.d]
+}
 export function inside(f,x,y,z,pad=0){
   const {R,lo,hi}=frameOf(f)
   if(x<lo[0]-pad||x>hi[0]+pad||y<lo[1]-pad||y>hi[1]+pad||z<lo[2]-pad||z>hi[2]+pad)return false
+  if(f.shape==='custom'){
+    const shape=bindings.get(f)
+    if(!shape)return false
+    const [u,v,w]=local(f,R,x-f.x,y-f.y,z-f.z)
+    if(shape.inside(u,v,w))return true
+    return pad>0&&directions.some(([a,b,c])=>shape.inside(u+a*pad/f.w,v+b*pad/f.h,w+c*pad/f.d))
+  }
   const a=x-f.x,b=y-f.y,c=z-f.z,u=(a*R[0]+b*R[3]+c*R[6])/(f.w+2*pad),v=(a*R[1]+b*R[4]+c*R[7])/(f.h+2*pad),t=(a*R[2]+b*R[5]+c*R[8])/(f.d+2*pad)
   return Math.abs(u)<=.5&&Math.abs(v)<=.5&&Math.abs(t)<=.5&&(shapes[f.shape]||shapes.box)(u,v,t,f)
 }
@@ -46,8 +93,9 @@ export function inside(f,x,y,z,pad=0){
 const SQUARE=2,tables=new WeakMap(),id=(i,j)=>i*4096+j
 function table(s){
   let m=tables.get(s)
-  if(!m||m.list!==s.forms||m.rev!==(s.formRev||0)||m.count!==s.forms.length){
-    m={list:s.forms,rev:s.formRev||0,count:s.forms.length,map:new Map()}
+  if(!m||m.list!==s.forms||m.rev!==(s.formRev||0)||m.count!==s.forms.length||m.library!==library(s)){
+    bindForms(s,s.forms,false)
+    m={list:s.forms,rev:s.formRev||0,count:s.forms.length,library:library(s),map:new Map()}
     for(const f of s.forms){
       const {lo,hi}=frameOf(f)
       for(let i=Math.floor((lo[0]-.3)/SQUARE);i<=Math.floor((hi[0]+.3)/SQUARE);i++)for(let j=Math.floor((lo[2]-.3)/SQUARE);j<=Math.floor((hi[2]+.3)/SQUARE);j++){const k=id(i,j);if(!m.map.has(k))m.map.set(k,[]);m.map.get(k).push(f)}
@@ -65,6 +113,14 @@ export function topAt(s,x,z,y,reach=.55){
   for(const f of near(s,x,z)){
     const {lo,hi}=frameOf(f)
     if(x<lo[0]||x>hi[0]||z<lo[2]||z>hi[2]||lo[1]>y+reach||hi[1]<=best)continue
+    if(f.shape==='custom'){
+      const solid=bindings.get(f),up=Math.min(hi[1],y+reach),bottom=Math.max(best,lo[1])
+      if(!solid||up<bottom||hi[1]>y+reach&&inside(f,x,up,z))continue
+      const {R}=frameOf(f),p=local(f,R,x-f.x,up-f.y,z-f.z),delta=local(f,R,0,bottom-up,0)
+      const t=solid.first(p,delta)
+      if(t!==null)best=Math.max(best,up+t*(bottom-up))
+      continue
+    }
     let up=Math.min(hi[1]-1e-4,y+reach)
     if(hi[1]>y+reach&&inside(f,x,up,z))continue
     while(up>best&&!inside(f,x,up,z))up-=.05
@@ -84,15 +140,32 @@ export function slope(s,x,z,y){
 // ---------- Making and changing ----------
 const num=(v,lo,hi,d)=>Number.isFinite(Number(v))&&v!==''&&v!==null?clamp(Number(v),lo,hi):d,fine=v=>Math.round(v*1000)/1000
 export function checkForm(r){
-  if(!r||!shapes[r.shape])throw Error('There is no shape called '+String(r?.shape).slice(0,20)+'.')
+  if(!r||r.shape!=='custom'&&!Object.hasOwn(shapes,r.shape))throw Error('There is no shape called '+String(r?.shape).slice(0,20)+'.')
+  if(r.shape==='custom'){
+    if(typeof r.ref!=='string'||!/^[\w-]{1,64}$/.test(r.ref))throw Error('A custom shape needs a saved reference.')
+    for(const [k,lo,hi] of [['w',SMALL,BIG],['h',SMALL,BIG],['d',SMALL,BIG],['x',-80,80],['z',-80,80],['y',-10,40],['turn',-3600,3600],['tilt',-3600,3600],['roll',-3600,3600]]){
+      if(r[k]!=null&&(!Number.isFinite(+r[k])||+r[k]<lo||+r[k]>hi))throw Error(k+' is '+r[k]+'. Use '+lo+' to '+hi+'.')
+    }
+  }
   const f={shape:r.shape,x:fine(num(r.x,-80,80,0)),y:fine(num(r.y,-10,40,0)),z:fine(num(r.z,-80,80,0)),w:fine(num(r.w,SMALL,BIG,.5)),h:fine(num(r.h,SMALL,BIG,.5)),d:fine(num(r.d,SMALL,BIG,.5)),
     turn:fine(num(r.turn,-3600,3600,0)%360),tilt:fine(num(r.tilt,-3600,3600,0)%360),roll:fine(num(r.roll,-3600,3600,0)%360),color:colours[r.color]?r.color:'white',mat:materials.includes(r.mat)?r.mat:'plain'}
   for(const k of ['by','make'])if(r[k]!==undefined&&r[k]!==null)f[k]=r[k]
+  if(f.shape==='custom'){f.ref=r.ref;copyFormBinding(r,f)}
   return f
 }
 // Points spread over the skin of a shape, to see what it touches.
 function skin(f,gap){
   const {R}=frameOf(f),out=[],n=4
+  if(f.shape==='custom'){
+    const m=bindings.get(f)?.mesh()
+    if(!m)return out
+    const {positions:p,normals:v}=m,step=3*Math.max(1,Math.floor(p.length/4500))
+    for(let i=0;i<p.length;i+=step){
+      const q=vertex(f,R,p,i),a=v[i]/f.w,b=v[i+1]/f.h,c=v[i+2]/f.d,k=gap/Math.hypot(a,b,c)
+      out.push(q.map((x,j)=>x+k*(a*R[j*3]+b*R[j*3+1]+c*R[j*3+2])))
+    }
+    return out
+  }
   for(let i=0;i<=n;i++)for(let j=0;j<=n;j++)for(let k=0;k<=n;k++){
     if(i%n&&j%n&&k%n)continue
     const p=[(i/n-.5)*(f.w+gap*2),(j/n-.5)*(f.h+gap*2),(k/n-.5)*(f.d+gap*2)]
@@ -103,6 +176,7 @@ function skin(f,gap){
 // A refusal in words, or nothing when it may stand there. `solid` tells whether something else is at a point.
 export function whyNot(s,f,{solid,closed},free){
   if(s.forms.length>=LIMIT)return 'The land holds no more shapes. Take some away first.'
+  if(f.shape==='custom')try{bindForms(s,[f])}catch(e){return e.message}
   const {lo,hi}=frameOf(f)
   if(hi[1]<=.01)return 'It would be under the ground.'
   for(let x=lo[0];;x=Math.min(hi[0],x+.5)){for(let z=lo[2];;z=Math.min(hi[2],z+.5)){const w=closed(x,z);if(w&&(w!=='a tree'||lo[1]<3.5))return 'It would touch '+w+'.';if(z>=hi[2])break}if(x>=hi[0])break}
@@ -117,7 +191,7 @@ export function addForm(s,r,tools,free){
   s.forms??=[]
   const f=checkForm(r),why=whyNot(s,f,tools,free);if(why)return why
   // The same shape in the same place only changes its colour and material.
-  const twin=near(s,f.x,f.z).find(o=>o.shape===f.shape&&['x','y','z','w','h','d','turn','tilt','roll'].every(k=>Math.abs((o[k]||0)-(f[k]||0))<.005))
+  const twin=near(s,f.x,f.z).find(o=>o.shape===f.shape&&o.ref===f.ref&&['x','y','z','w','h','d','turn','tilt','roll'].every(k=>Math.abs((o[k]||0)-(f[k]||0))<.005))
   if(twin){twin.color=f.color;twin.mat=f.mat;s.formRev=(s.formRev||0)+1;return twin}
   f.id='f'+(s.formId=(s.formId||0)+1);s.forms.push(f);s.formRev=(s.formRev||0)+1
   return f
@@ -132,11 +206,25 @@ export function distanceTo(f,p){const {lo,hi}=frameOf(f);return Math.hypot(Math.
 export function hanging(cells,forms,ground=0){
   const U=.5,id=(x,y,z)=>x+','+y+','+z,at=new Map(cells.map(c=>[id(c[0],c[1],c[2]),c])),boxes=forms.map(f=>frameOf(f)),held=new Map(),fixed=new Set(),todo=[]
   const span=(b,i)=>[Math.floor((b.lo[i]-.05)/U),Math.floor((b.hi[i]+.05)/U)]
-  const touching=boxes.map(b=>{
+  const samples=new Map()
+  function points(f){
+    if(!samples.has(f))samples.set(f,skin(f,0))
+    return samples.get(f)
+  }
+  function joins(a,b){
+    if(a.shape!=='custom'&&b.shape!=='custom')return true
+    return points(a).some(p=>inside(b,...p,.06))||points(b).some(p=>inside(a,...p,.06))
+  }
+  function onCell(f,c){
+    for(let x=0;x<=2;x++)for(let y=0;y<=2;y++)for(let z=0;z<=2;z++)
+      if(inside(f,(c[0]+x/2)*U,(c[1]+y/2)*U,(c[2]+z/2)*U,.05))return true
+    return points(f).some(p=>p.every((v,i)=>v>=c[i]*U-.05&&v<=(c[i]+1)*U+.05))
+  }
+  const touching=boxes.map((b,i)=>{
     const [x0,x1]=span(b,0),[y0,y1]=span(b,1),[z0,z1]=span(b,2),out=[]
     if((x1-x0+1)*(y1-y0+1)*(z1-z0+1)>at.size){for(const c of cells)if(c[0]>=x0&&c[0]<=x1&&c[1]>=y0&&c[1]<=y1&&c[2]>=z0&&c[2]<=z1)out.push(c)}
     else for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){const c=at.get(id(x,y,z));if(c)out.push(c)}
-    return out
+    return forms[i].shape==='custom'?out.filter(c=>onCell(forms[i],c)):out
   })
   touching.forEach((list,i)=>{for(const c of list){if(!held.has(c))held.set(c,[]);held.get(c).push(i)}})
   const hold=k=>{if(!fixed.has(k)){fixed.add(k);todo.push(k)}}
@@ -146,7 +234,7 @@ export function hanging(cells,forms,ground=0){
     const k=todo.pop()
     if(typeof k==='number'){
       touching[k].forEach(hold);const a=boxes[k]
-      boxes.forEach((b,i)=>{if(!fixed.has(i)&&[0,1,2].every(q=>a.lo[q]<=b.hi[q]+.06&&b.lo[q]<=a.hi[q]+.06))hold(i)})
+      boxes.forEach((b,i)=>{if(!fixed.has(i)&&[0,1,2].every(q=>a.lo[q]<=b.hi[q]+.06&&b.lo[q]<=a.hi[q]+.06)&&joins(forms[k],forms[i]))hold(i)})
     }else{
       for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++){const c=at.get(id(k[0]+x,k[1]+y,k[2]+z));if(c)hold(c)}
       for(const i of held.get(k)||[])hold(i)

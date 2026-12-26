@@ -58,8 +58,8 @@ export function stamp(s,name,at,by='You'){
 }
 // A gadget appears at once, without anybody building it.
 export function spawnThing(s,design,at,yaw=0,by='You'){
-  const t=checkThing(design),big={big:1.5,ride:2.4}[t.size]||0,id='t'+(s.thingId=(s.thingId||0)+1)
-  const thing={...t,id,by,at:Math.round(s.time*100)/100,on:false,done:t.parts.length,big,x:at.x,y:at.y||0,z:at.z,yaw,v:0}
+  const t=checkThing(design,s.work?.shelf),big={big:1.5,ride:2.4}[t.size]||0,id='t'+(s.thingId=(s.thingId||0)+1)
+  const thing={...t,id,by,at:Math.round(s.time*100)/100,on:false,done:t.parts.length,big,x:at.x,y:at.y||0,z:at.z,yaw,...(t.v===2?{speedMps:0}:{v:0})}
   s.things.push(thing);if(!big)s.items[id]={x:at.x,y:(at.y||0)+.2,z:at.z,vx:0,vy:0,vz:0}
   s.thingRev=(s.thingRev||0)+1
   return thing

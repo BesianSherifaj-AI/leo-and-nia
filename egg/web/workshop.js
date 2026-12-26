@@ -1,0 +1,620 @@
+// One editor per resident. Only the worker commits edits and advances the devices.
+import {stations} from './places.js'
+import {checkThing,sizes} from './things.js'
+import {compileSolid} from './solids.js'
+import {saveAsset,resolve,importSolid} from './shelf.js'
+import {bindForms} from './forms.js'
+import {runProgram} from './chips.js'
+import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,transfer,replacePart} from './circuits.js'
+import {sample,advance,dispose} from './mechanics.js'
+import {workImage} from './own.js'
+import {h,group} from './ui.js'
+
+const fresh=()=>({v:1,rev:0,next:1,shelf:{},drafts:{},devices:{}})
+const get=s=>s.work??=fresh()
+const clone=v=>structuredClone(v)
+const has=(obj,key)=>Object.hasOwn(obj,key)
+const done=t=>isMachine(t)&&t.parts?.length&&t.done===t.parts.length
+const built=(s,id)=>s.things?.find(t=>t.id===id&&done(t))
+const atDesk=(s,n)=>{
+  if(n==='You')return true
+  const p=s.people?.[n],q=stations.computer[0]
+  return p&&!p.away&&Math.hypot(p.x-q.x,p.z-q.z)<=.35
+}
+function fail(text,details={}){throw Object.assign(Error(text),details)}
+const label=(v,max=40)=>{
+  if(typeof v!=='string'||!v.trim())fail('Give a name or ID.')
+  const t=v.trim()
+  if(t.length>max||/[\u0000-\u001f]/.test(t))fail('Name length '+t.length+', use 1 to '+max+' printable characters.')
+  if(['__proto__','constructor','prototype'].includes(t))fail('Reserved name '+t+'.')
+  return t
+}
+const num=(x,what)=>{if(!Number.isFinite(x))fail(what+' needs a finite number.');return x}
+function vector(v,k='Position',n=3){
+  if(!Array.isArray(v)||v.length!==n)fail(k+' needs '+n+' numbers.')
+  return v.map(x=>num(x,k))
+}
+function points(list,n,name){
+  const min=n===2?3:2
+  if(!Array.isArray(list)||list.length<min||list.length>32)fail(name+' needs '+min+' to 32 points, got '+(list?.length||0)+'.')
+  return list.map(p=>vector(p,name,n))
+}
+function canonical(list,name,what){
+  const key=label(name),match=list.filter(k=>k.toLowerCase()===key.toLowerCase())
+  if(list.includes(key))return key
+  if(match.length===1)return match[0]
+  fail((match.length?'Ambiguous ':'Unknown ')+what+' '+key+'.')
+}
+function lookup(s,name){
+  const shelf=get(s).shelf
+  if(has(shelf,name))return resolve(s,name)
+  const matches=Object.values(shelf).filter(a=>a.name.toLowerCase()===label(name).toLowerCase())
+  if(matches.length===1)return matches[0]
+  if(matches.length)fail(name+' has '+matches.length+' versions. Use a library ID.')
+  fail('No saved object '+name+'. Ask for library.')
+}
+const draftOf=(s,n)=>has(get(s).drafts,n)?s.work.drafts[n]:null
+const version=(s,n)=>draftOf(s,n)?.rev||0
+const runtime=new WeakMap(),grips=new WeakMap()
+
+// The file contains physical state and source. JS continuations and hand pressure cannot survive reload.
+export function init(s){
+  const w=get(s)
+  if(w.v!==1)fail('Workshop save version '+w.v+' is unsupported.')
+  if(runtime.get(s)===w)return w
+  runtime.set(s,w)
+  for(const [id,d] of Object.entries(w.devices)){
+    if(!built(s,id)){delete w.devices[id];continue}
+    d.controls={};d.signals={}
+    if(Object.keys(d.firmware||{}).length)d.restarted=true
+  }
+  bindForms(s)
+  return w
+}
+export function reset(s,kind){
+  if(!s.work)return
+  dispose(s);resetDevices(s);runtime.delete(s);grips.delete(s)
+  if(kind==='Everything')s.work=fresh()
+  else if(kind==='Creations'){
+    // Surviving placed forms still need their immutable definitions.
+    const shelf=referenced(s,null,false)
+    s.work={...fresh(),next:s.work.next,rev:s.work.rev+1,shelf}
+  }else{
+    if(kind==='Environment')for(const d of Object.values(s.work.devices))delete d.body
+    s.work.rev++
+  }
+  if(s.screen?.work)s.screen=null
+  init(s)
+}
+function reachable(s,n,id,part){
+  const t=built(s,id)
+  if(!t||s.items?.[id]?.hidden)fail(id+' is not a reachable built device.')
+  const piece=t.parts.find(q=>q.id===part)
+  if(!piece)fail('No part '+part+' on '+id+'.',{part})
+  if(n==='You')return
+  const p=s.people?.[n]
+  if(!p||p.away)fail('You are away from '+id+'.')
+  if(p.held===id||p.heldLeft===id)return
+  const position=s.work?.devices?.[id]?.pose?.[part]||s.items?.[id]||t
+  const distance=Math.min(...[p.hand,p.left].filter(Boolean).map(h=>Math.hypot(h.x-position.x,h.y-position.y,h.z-position.z)))
+  if(!(distance<=.16))fail('Hand '+(Number.isFinite(distance)?distance.toFixed(2)+' m away from ':'not at ')+id+'.'+part+'. Touch within 0.16 m or hold the device.',{part})
+}
+export function control(s,who,id,part,value){
+  try{
+    reachable(s,who,id,part)
+    const r=setControl(s,id,part,value)
+    if(r.ok){
+      const kind=built(s,id).parts.find(p=>p.id===part).kind
+      if(kind==='button'||kind==='joystick'){
+        if(!grips.has(s))grips.set(s,new Map())
+        const key=id+'.'+part,map=grips.get(s)
+        if(kind==='button'?value:value.x||value.y)map.set(key,{who,id,part,kind})
+        else map.delete(key)
+      }
+    }
+    return r
+  }
+  catch(e){return {ok:false,text:e.message}}
+}
+// A spring returns when the hand leaves. A slider or lever stays where it was set.
+export function release(s,who){
+  for(const [key,g] of grips.get(s)||[]){
+    if(who!==undefined&&g.who!==who)continue
+    if(who===undefined){
+      try{reachable(s,g.who,g.id,g.part);continue}catch{}
+    }
+    setControl(s,g.id,g.part,g.kind==='button'?0:{x:0,y:0})
+    grips.get(s).delete(key)
+  }
+}
+export function availableControls(s,who){
+  const out=[]
+  for(const t of s.things||[])if(done(t))for(const p of t.parts){
+    if(!['joystick','button','slider','lever'].includes(p.kind))continue
+    try{reachable(s,who,t.id,p.id)}catch{continue}
+    out.push({thing:t.id,name:t.name,part:p.id,kind:p.kind})
+  }
+  return out
+}
+export function step(s,dt,k){
+  if(!(dt>0)||!Number.isFinite(dt)||s.paused||s.practiceRoom)return
+  if(!s.things?.some(done)&&!Object.keys(s.work?.devices||{}).length)return
+  const w=get(s)
+  if(grips.get(s)?.size)release(s)
+  const {drives}=runDevices(s,dt,sample(s))
+  advance(s,dt,k,drives)
+  for(const id of Object.keys(w.devices))if(!built(s,id))delete w.devices[id]
+}
+export function gear(s,id){
+  const t=s.things?.find(t=>t.id===id)
+  if(!isMachine(t))return {}
+  const p=t.big?t:s.items?.[id]||t,d=s.work?.devices?.[id]||{}
+  const smoke={}
+  for(const [part,at] of Object.entries(d.burnedAt||{}))if(s.time-at<2)smoke[part]=s.time-at
+  return {x:p.x,y:p.y,z:p.z,yaw:t.yaw||0,v:t.speedMps||0,done:t.done,on:!!t.on,pose:d.pose||{},smoke,
+    controls:d.controls||{},damage:d.damage||{},signals:d.signals||{},physics:d.physics,readings:sample(s)[id]||{},
+    faults:[...(d.faults||[]),...(d.physicsFaults||[])]}
+}
+
+// Send only the dependency closure used by the viewer. No files, VM state or other drafts.
+function referenced(s,screen,things=true){
+  const shelf=get(s).shelf,solids={}
+  function visit(ref){
+    if(!ref||has(solids,ref)||!has(shelf,ref))return
+    const a=solids[ref]=shelf[ref]
+    for(const node of a.data.nodes||a.data.parts||[])visit(node.ref)
+  }
+  for(const f of s.forms||[])visit(f.ref)
+  if(things)for(const t of s.things||[])if(isMachine(t))for(const p of t.parts)visit(p.ref)
+  if(screen){
+    for(const p of screen.parts||[])visit(p.ref)
+    const d=draftOf(s,screen.by)
+    if(screen.kind==='solid'&&d?.data?.root&&screen.ref==='draft'){
+      solids.draft={kind:'solid',name:d.name,by:screen.by,ref:'draft',data:d.data}
+      for(const node of d.data.nodes)visit(node.ref)
+    }else if(screen.kind==='solid')visit(screen.ref)
+  }
+  return solids
+}
+export function publicWork(s){
+  const screen=s.screen&&!s.screen.off?s.screen.work||null:null
+  return {rev:get(s).rev,solids:referenced(s,screen),screen}
+}
+export function view(s,n){
+  const w=s.work
+  if(!w)return null
+  const {screen,solids}=w.shelf?publicWork(s):w
+  if(!screen||n&&screen.by!==n||s.screen?.off)return null
+  const g=screen.thing&&(s.gear?.[screen.thing]||gear(s,screen.thing))
+  return {...screen,...(g||{}),yaw:screen.yaw,heading:g?.yaw||0,solids,faults:[...(screen.faults||[]),...(g?.faults||[])]}
+}
+
+const numberText=n=>Number.isFinite(n)?String(Math.round(n*10000)/10000):String(n)
+const values=o=>Object.entries(o||{}).map(([k,v])=>k+'='+numberText(v)).join(' ')
+const dims=a=>a.map(numberText).join('×')
+function brief(q){
+  if(q.kind)return q.id+' '+q.kind+' at '+q.at.join(',')+(q.ref?' '+q.ref:'')
+  return q.id+' '+q.op+(q.a?' '+q.a+(q.b?' '+q.b:''):'')+(q.ref?' '+q.ref:'')
+}
+function page(rows,index=1){
+  if(!rows.length)return 'None.'
+  const count=Math.ceil(rows.length/10)
+  if(index<1||index>count)fail('Page '+index+' is outside 1 to '+count+'.')
+  return rows.slice((index-1)*10,index*10).join(' · ')+(count>1?' (page '+index+'/'+count+')':'')
+}
+function knowledge(s,d,query){
+  const m=String(query||'').trim().match(/^(.*?)(?:\s+(\d+))?$/),topic=m[1],key=topic.toLowerCase(),i=Number(m[2]||1)
+  const rows=list=>page(list,i)
+  switch(key){
+    case 'parts':return Object.keys(parts).join(', ')+'. Ask for one kind or ID to see its pins and sizes.'
+    case 'devices':return rows((s.things||[]).filter(t=>done(t)||t.does?.includes('drive')).map(t=>t.id+' '+t.name+' by '+t.by+(isMachine(t)?' ['+t.ref+']':' (legacy drive)')+(s.items?.[t.id]?.hidden?' (stored)':'')))
+    case 'files':return rows(Object.entries(s.files||{}).map(([name,f])=>name+' by '+f.by))
+    case 'library':case '':return rows(Object.values(get(s).shelf).reverse().map(a=>a.ref+' '+a.name+' ('+a.kind+', '+a.by+(a.parent?', from '+a.parent:'')+')'))
+    case 'imports':return rows([...(s.plot?['plot, current rug']:[]),...(s.world||[]).map(w=>'build '+w.id+' '+w.name),...(s.grid?.makes||[]).filter(m=>m.done).map(m=>'site '+m.id+' '+m.name),...(s.forms||[]).map(f=>'form '+f.id+' '+f.shape),...(s.things||[]).map(t=>'thing '+t.id+' '+t.name)])
+    case 'design':return rows((d?.data.nodes||d?.data.parts||[]).map(brief))
+    case 'links':return rows((d?.data.links||[]).map(l=>l.a+' ↔ '+l.b))
+    case 'code':return 'Computer file, then run for a solid or transfer for a chip. Solid IDs come from box(size,at), ball(size,at), turn(profile,angle), pull(profile,path), join(a,b), cut(a,b), rounding(a,r), use(ref,at,size). shape(ref,x,y,z,w,h,d) places a saved object in half-metre blocks. Powered chips run def tick() at 10 Hz. read("in") or read("in2"), write("out" or "out2", −1 to 1). send(value), show(text), play(0 to 24) use out. receive() reads in.'
+    case 'pins':return 'Give part.pin at both ends. Supply needs plus and minus. Signals go out to in. Radio channel 1 to 99. Wheel grip 0 to 2. Frame or custom mass 0.001 to 1000 kg. Joystick x and y, slider and lever −1 to 1, button 0 to 1. Ask for any part ID for pin positions.'
+    case 'usb':return 'Use thing.part names and a powered chip. Attach one cable end to chip.usb, leave one free by the PC. Transfer file via cable to chip. For a stick, use file, via pc and target stick. Eject with via stick, target eject. Read with via stick and target chip. Use an empty file name for eject or read.'
+    case 'limits':return '6 operations. Solid up to 64 nodes, depth 8, 64 grid cells along the longest side. Moving custom shapes approximate contact with up to 192 boxes on a 16³ grid. 64 parts and 256 links. Metres, XYZ degrees. '+values(sizes)+'. Library 256 objects, 2 MB. Add a page number to list more.'
+  }
+  const part=d?.data.parts?.find(q=>q.id===topic.split('.')[0])
+  const kind=part?.kind||canonical(Object.keys(parts),topic,'part kind')
+  const spec=part?partSpec(part):parts[kind]
+  const pins=Object.entries(spec.ports).filter(([k])=>!topic.includes('.')||topic.split('.')[1]===k)
+  if(!pins.length&&topic.includes('.'))fail('No pin '+topic+'.')
+  return kind+' '+numberText(spec.kg)+' kg. '+(part?dims(part.size):Object.entries(spec.sizes).map(([k,v])=>k+' '+dims(v)).join(', '))+' m. '+values(spec.ratings)+'. '+pins.map(([k,p])=>k+' '+p.type+' '+p.dir+' at '+p.at.map(numberText).join(',')+' '+values(p.limits)).join(' · ')
+}
+
+const noActions=['nothing','leave','refuse']
+const effects=['build','transfer','replace','control']
+const shapeOps=['box','ball','turn','pull','join','cut','round','root']
+const assemblyOps=['add','size','set','connect','disconnect']
+const transform=['move','rotate','resize']
+const common=['new','open','list','import','look','orbit','save','program','run','inspect','back','remove','use','test',...transform,...effects,...noActions]
+function draft(kind,name,size='table'){
+  if(!['solid','assembly'].includes(kind))fail('Choose solid or assembly.')
+  if(!has(sizes,size))fail('Unknown assembly size '+size+'.')
+  return {name:label(name),kind,base:null,focus:'',mode:kind==='solid'?'four':'orbit',
+    data:kind==='solid'?{nodes:[],root:''}:{size,parts:[],links:[]}}
+}
+const nameOf=q=>label(q.id,20)
+function element(d,id){
+  const list=d.data.parts||d.data.nodes
+  const q=list.find(p=>p.id===id)
+  if(!q)fail('No '+(d.kind==='solid'?'node ':'part ')+id+'.')
+  return q
+}
+function shape(s,d,q){
+  const {op}=q,id=nameOf(q)
+  if(op==='root'){d.data.root=element(d,id).id;return}
+  const node={id,op}
+  if(op==='box'||op==='ball'||op==='use'){
+    if(op==='use')node.ref=lookup(s,q.ref).ref
+    if(q.size||op!=='use')node.size=vector(q.size,'Size')
+  }else if(op==='pull'||op==='turn'){
+    if(!q.profile&&!d.profile)fail('Draw a profile before '+op+'.')
+    node.profile=points(q.profile||d.profile,2,'Profile')
+    if(op==='turn')node.angle=num(q.angle??360,'Turn angle')
+    else node.path=points(q.path,3,'Path')
+  }else if(op==='round'||op==='join'||op==='cut'){
+    node.a=element(d,q.a).id
+    if(op==='round')node.r=num(q.r,'Radius')
+    else node.b=element(d,q.b).id
+  }else fail('Unknown solid operation '+op+'.')
+  if(q.at)node.at=vector(q.at)
+  if(q.rot)node.rot=vector(q.rot,'Rotation')
+  if(d.data.nodes.some(p=>p.id===id))fail('Node '+id+' already exists. Choose a new ID.')
+  d.data.nodes.push(node)
+  d.data.root=id
+}
+function assembly(s,d,q){
+  const {op}=q,data=d.data
+  if(op==='size'){
+    if(!has(sizes,q.size))fail('Unknown size '+q.size+'.')
+    data.size=q.size
+  }else if(op==='add'||op==='use'){
+    const kind=op==='use'?'custom':canonical(Object.keys(parts),q.kind,'part')
+    const p={id:nameOf(q),kind,at:vector(q.at??[0,0,0]),rot:vector(q.rot??[0,0,0],'Rotation'),size:q.size??'medium'}
+    if(kind==='custom')p.ref=lookup(s,q.ref).ref
+    if(q.params)p.params=clone(q.params)
+    data.parts.push(p)
+  }else if(op==='set'){
+    if(!['channel','kg','grip'].includes(q.key))fail('Unknown setting '+q.key+'.')
+    const p=element(d,q.id)
+    p.params={...p.params,[q.key]:num(q.value,q.key)}
+  }else if(op==='connect'||op==='disconnect'){
+    const rows=q.links??[[q.a,q.b]]
+    if(!Array.isArray(rows)||rows.length<1||rows.length>12)fail('Give 1 to 12 pairs of pins.')
+    for(const pair of rows){
+      if(!Array.isArray(pair)||pair.length!==2)fail('Each connection needs two part.pin names.')
+      const [a,b]=pair.map(v=>label(v,48))
+      if(op==='connect')data.links.push({a,b})
+      else{
+        const i=data.links.findIndex(l=>l.a===a&&l.b===b||l.a===b&&l.b===a)
+        if(i<0)fail(a+' and '+b+' are not connected.')
+        data.links.splice(i,1)
+      }
+    }
+  }else fail('Unknown assembly operation '+op+'.')
+}
+function edit(s,d,q){
+  const {op}=q
+  if(!d.kind)fail('Choose new or open a saved object first.')
+  if(d.thing)fail('Inspecting '+d.thing+'. Use back for your previous draft or open the library ID to edit a copy.')
+  if(op==='profile'){
+    if(d.kind!=='solid')fail('A profile belongs to a solid.')
+    d.profile=points(q.points,2,'Profile')
+    return
+  }
+  if(transform.includes(op)||op==='remove'){
+    const {parts,nodes,links}=d.data,list=parts||nodes,p=element(d,q.id)
+    if(op==='remove'){
+      if(nodes?.some(r=>r.a===p.id||r.b===p.id))fail('Another node still uses '+p.id+'.')
+      if(links?.some(l=>[l.a,l.b].some(x=>x.startsWith(p.id+'.'))))fail('Disconnect '+p.id+' before removing it.')
+      list.splice(list.indexOf(p),1)
+      if(nodes&&d.data.root===p.id)d.data.root=''
+      if(d.focus.split('.')[0]===p.id)d.focus=''
+    }else{
+      if(['join','cut','round'].includes(p.op))fail('Transform the inputs, or save this result and use it at a new size and angle.')
+      if(op==='resize'&&nodes&&!['box','ball','form','use'].includes(p.op))fail('Resize a primitive or use a saved object.')
+      if(op==='move')p.at=vector(q.at)
+      if(op==='rotate')p.rot=vector(q.rot,'Rotation')
+      if(op==='resize')p.size=vector(q.size,'Size')
+    }
+  }else if(d.kind==='solid')shape(s,d,q)
+  else assembly(s,d,q)
+  d.dirty=true;delete d.dim
+}
+function check(s,d,required=false){
+  if(d.thing){
+    if(!built(s,d.thing))fail(d.thing+' is no longer built.')
+    return gear(s,d.thing).faults
+  }
+  if(d.kind==='assembly'){
+    const {parts,links,faults}=checkAssembly(d.data,s.work.shelf)
+    if(required&&!parts.length)fail('The assembly has no parts.')
+    Object.assign(d.data,{parts,links})
+    return faults
+  }
+  if(d.kind==='solid'&&d.data.root){
+    if(d.dim)return []
+    const solid=compileSolid({...s.work.shelf,draft:d},'draft')
+    const mesh=solid.mesh()
+    d.dim=solid.bounds.size
+    d.resolution=mesh.cell
+    return []
+  }
+  delete d.dim
+  if(required)fail('Nothing to test or save. Choose a solid root or add parts.')
+  return []
+}
+function inspect(s,id){
+  const t=built(s,id)
+  if(!t||s.items?.[id]?.hidden)fail('No built device '+id+' in view.')
+  return {name:t.name,kind:'assembly',base:t.ref,thing:id,mode:'pins',focus:'',data:{size:t.size,parts:t.parts,links:t.links}}
+}
+function report(s,n,d,faults,text,mode){
+  const id=(s.screen?.id||0)+1
+  const work={id,by:n,ref:d.kind==='solid'&&d.data.root?'draft':d.base||'',name:d.name,kind:d.kind,
+    mode:mode||d.mode||'orbit',focus:d.focus||'',thing:d.thing,parts:d.data.parts||[],links:d.data.links||[],profile:d.profile,
+    yaw:d.yaw,pitch:d.pitch,faults:d.thing?[]:faults,text}
+  s.screen={id,by:n,title:d.name||'Workshop',text,work,at:s.time||0}
+  s.heavy=(s.heavy||0)+1
+  s.work.rev++
+}
+const empty=()=>({name:'',kind:'',mode:'four',focus:'',data:{}})
+function focus(d,q){
+  const mode=q.mode||d.mode
+  if(!['four','orbit','exploded','pins','front','right','back','left'].includes(mode))fail('Unknown view '+mode+'.')
+  d.mode=mode
+  if(q.focus!==undefined){
+    const target=String(q.focus).trim()
+    if(target){
+      const [id,pin,...extra]=target.split('.'),p=element(d,id)
+      if(extra.length||pin!==undefined&&(!p.kind||!has(partSpec(p).ports,pin)))fail('No pin '+target+'.',{part:id,port:pin})
+    }
+    d.focus=target
+  }
+  if(q.op==='orbit'){
+    d.mode='orbit';d.yaw=num(q.yaw,'Yaw');d.pitch=num(q.pitch,'Pitch')
+    if(Math.abs(d.pitch)>90)fail('Pitch '+d.pitch+'° exceeds ±90°.')
+  }
+}
+function perform(s,who,q){
+  if(q.op==='control')return control(s,who,q.thing,q.part,q.value)
+  if(q.op==='replace'){reachable(s,who,q.thing,q.part);return replacePart(s,q.thing,q.part)}
+  return transfer(s,who,q.file??'',q.via,q.target)
+}
+
+// A failed edit cannot leave half a cable, a saved revision or a file behind.
+export function apply(s,who,reply){
+  const w=get(s),rev=version(s,who),ops=reply?.ops
+  const reject=(text,faults=[])=>({ok:false,text,rev,faults})
+  if(!Array.isArray(ops)||ops.length>6)return reject('Expected 0 to 6 operations, got '+(ops?.length??'none')+'.')
+  if(!ops.length||ops.length===1&&noActions.includes(ops[0]?.op)){
+    const action=ops[0]?.op||'nothing'
+    return {ok:true,rev,text:'',faults:[],action}
+  }
+  if(reply.rev!==rev)return reject('Draft revision '+reply.rev+' is stale. Current revision '+rev+'.')
+  const physical=ops.length===1&&['control','replace','transfer'].includes(ops[0]?.op)
+  if(!physical&&!atDesk(s,who))return reject('The workbench is at the computer.')
+  if(typeof who!=='string'||who in Object.prototype||!has(s.people||{},who)&&who!=='You')return reject('Unknown maker.')
+  const temp={...s,work:{...w},files:{...s.files}}
+  let d=clone(draftOf(s,who)||empty()),op,i=0,faults=[],job,effect,files=false,changed=false
+  const log=[]
+  try{
+    for(const q of ops){
+      i++;op=q?.op
+      if(typeof op!=='string'||!common.includes(op)&&!assemblyOps.includes(op)&&!shapeOps.includes(op)&&op!=='profile')fail('Unknown operation '+op+'.')
+      if(noActions.includes(op))fail('Use '+op+' on its own.')
+      if(effects.includes(op)&&i!==ops.length)fail('Put '+op+' last, after all edits.')
+      if(op==='new'){d=draft(q.kind,q.name,q.size);changed=true}
+      else if(op==='open'){
+        const a=lookup(temp,q.ref)
+        d={...draft(a.kind,a.name),base:a.ref,data:clone(a.data)}
+        log.push('Opened '+a.ref+' by '+a.by+'.');changed=true
+      }else if(op==='import'){
+        d={...draft('solid',q.name||q.kind+' '+(q.id||'copy')),data:importSolid(temp,q.kind,q.id),dirty:true}
+        changed=true
+      }else if(op==='inspect'){
+        const previous=d.thing?d.previous:d
+        d={...inspect(temp,q.thing),previous};changed=true
+      }else if(op==='back'){
+        if(!d.thing)fail('No inspection to leave.')
+        d=d.previous||empty();changed=true
+      }
+      else if(op==='list')log.push(knowledge(temp,d,q.what))
+      else if(op==='look'||op==='orbit'){focus(d,q);log.push('View '+d.mode+(d.focus?' · '+d.focus:'')+'.')}
+      else if(op==='test'){
+        faults=check(temp,d,true)
+        log.push(d.thing?'Read '+d.thing+'.':d.kind==='solid'?'Bounds '+dims(d.dim)+' m.':'Checked '+d.data.links.length+' links without power.')
+      }else if(op==='program'){
+        const file=label(q.file,30)
+        if(typeof q.text!=='string'||q.text.length>6000)fail('File needs at most 6000 characters, got '+q.text?.length+'.')
+        if(!has(temp.files,file)&&Object.keys(temp.files).length>=60)fail('Computer has 60 files. Choose an existing file to replace.')
+        temp.files[file]={text:q.text,by:who,at:s.time||0};files=true
+        log.push('Wrote '+file+' on the computer.')
+      }else if(op==='run'){
+        const file=label(q.file,30)
+        if(!has(temp.files,file))fail('No computer file '+file+'.')
+        const r=runProgram(temp,who,temp.files[file].text,{files:temp.files})
+        if(!r.ok)fail(r.error)
+        if(!r.draft)fail('This file returned no solid. Use the computer for other programs.')
+        d={...draft('solid',file),data:r.draft.data,dirty:true};files=true;changed=true
+        if(r.out)log.push(r.out)
+      }else if(op==='save'){
+        if(d.thing)fail('Open the library reference to save a copy.')
+        faults=check(temp,d,true)
+        const a=saveAsset(temp,who,{...d,name:label(q.name||d.name)})
+        d.base=a.ref;d.name=a.name;d.dirty=false
+        log.push('Saved '+a.ref+' “'+a.name+'” by '+who+'.')
+      }else if(op==='build'){
+        if(d.kind!=='assembly'||d.thing)fail('Build an assembly. Use a saved solid with shape(ref,…) on the computer.')
+        if(!d.base||d.dirty)fail('Save this revision before building. Save and build can share one turn.')
+        const a=resolve(temp,d.base)
+        job={op:'make',thing:checkThing({...a.data,v:2,ref:a.ref,name:a.name,does:[]},temp.work.shelf)}
+        log.push('Requested '+a.name+'. Await placement.')
+      }else if(effects.includes(op))effect=q
+      else{edit(temp,d,q);changed=true}
+    }
+    faults=check(temp,d)
+    if(effect){
+      // The device VM cache is keyed by the real world. A write on the staged
+      // copy would leave the previous chip program running until reload.
+      const before=s.files
+      if(files)s.files=temp.files
+      let r
+      try{r=perform(s,who,effect)}finally{if(files)s.files=before}
+      if(!r.ok)fail(r.text,r.faults?.[0])
+      log.push(r.text)
+    }
+  }catch(e){
+    const text='Operation '+i+' '+op+': '+e.message
+    const faults=[{part:e.part||'',port:e.port||'',code:e.code||'edit',text}]
+    if(!physical&&e.part&&draftOf(s,who))report(s,who,{...draftOf(s,who),mode:'pins',focus:e.part+(e.port?'.'+e.port:'')},faults,text)
+    return reject(text,faults)
+  }
+  w.shelf=temp.work.shelf;w.next=temp.work.next
+  if(files)s.files=temp.files
+  if(changed&&!log.length)log.push(describe(d))
+  if(faults.length&&!d.thing)log.push(faults.slice(0,3).map(f=>f.text).join(' · ')+(faults.length>3?' (of '+faults.length+')':''))
+  const text=log.join('\n')
+  d.rev=rev+1;w.drafts[who]=d
+  if(!physical)report(s,who,d,faults,text,op==='list'||!d.kind?'list':op==='profile'?'profile':null)
+  return {ok:true,rev:d.rev,text:d.thing&&faults.length?[text,...faults.slice(0,3).map(f=>f.text)].join('\n'):text,faults,...(job?{job}:{})}
+}
+function describe(d){
+  const data=d.data
+  if(!d.kind)return 'No open design.'
+  const prefix=d.name+(d.base?' ['+d.base+']':'')+(d.dirty?' (edited)':'')
+  if(d.kind==='solid')return prefix+' · '+data.nodes.length+' nodes'+(data.root?' · root '+data.root+' · '+dims(d.dim)+' m':d.profile?' · '+d.profile.length+' profile points':'')
+  return prefix+' · '+data.size+' · '+data.parts.length+' parts, '+data.links.length+' links.'
+}
+export function context(s,who,vision=false){
+  if(!atDesk(s,who))return {rev:version(s,who),choices:noActions,summary:'The workbench is at the computer.'}
+  const d=draftOf(s,who)||empty(),summary=[describe(d)],choices=common.filter(op=>op!=='back'||d.thing)
+  if(d.thing)summary.push('Inspecting '+d.thing+'. Use back to return to the prior draft.')
+  if(d.kind!=='solid')choices.push(...assemblyOps)
+  if(d.kind!=='assembly')choices.push('profile',...shapeOps)
+  if(d.kind){
+    const list=d.data.nodes||d.data.parts
+    if(list.length)summary.push(list.slice(-8).map(brief).join(' · ')+(list.length>8?' · list design for more':''))
+  }
+  const current=view(s,who)
+  if(current){
+    if(current.text)summary.push(current.text)
+    if(current.thing){
+      const dev=s.work.devices[current.thing]
+      summary.push(current.thing+' '+(dev?.physics||'')+(dev?.restarted?' · Chip restarted after reload.':''))
+      const id=d.focus.split('.')[0]
+      const readings=Object.entries(current.signals||{}).filter(([k])=>!id||k===id).slice(0,8)
+      if(readings.length)summary.push(readings.map(([k,v])=>k+' '+values({...v,...current.readings?.[k]})).join(' · '))
+      for(const f of current.faults.slice(0,6))summary.push(f.text)
+    }
+  }
+  const c={kind:d.kind,inspecting:!!d.thing,rev:d.rev||0,choices,summary:summary.join('\n')}
+  if(current&&vision&&s.minds?.[who]?.vision!==false){
+    try{const image=workImage(current);if(image)c.image=image}
+    catch(e){c.summary+='\nPicture unavailable. '+e.message}
+  }
+  return c
+}
+
+// Host-only catalogue metadata. The viewer never receives firmware or the other drafts.
+export function hostWork(s){
+  return {rev:version(s,'You'),library:Object.values(get(s).shelf).map(({ref,name,by,kind,parent})=>({ref,name,by,kind,parent}))}
+}
+
+// Pointer, keyboard and the hand all report a displacement of the same physical control.
+function pad(input,send){
+  const stick=input.kind==='joystick',name=input.name+' · '+input.part
+  const box=h('div',{style:{display:'grid',gap:'6px','justify-items':'center'}})
+  const label=h('strong',null,name),out=h('output'),emit=value=>send('control',input.thing,input.part,value)
+  let drag=null,last='',draw
+  const paint=value=>{
+    const val=stick?(value||{x:0,y:0}):value||0
+    const key=stick?'X '+val.x.toFixed(2)+'  Y '+val.y.toFixed(2):val.toFixed(2)
+    if(last===key)return
+    out.textContent=last=key
+    draw(val)
+  }
+  if(['lever','slider'].includes(input.kind)){
+    const range=h('input',{type:'range',min:-1,max:1,step:.01,'aria-label':name})
+    draw=v=>{range.value=v}
+    range.oninput=()=>{const v=Number(range.value);paint(v);emit(v)}
+    box.append(label,range,out)
+    return {box,update:paint,release:()=>{}}
+  }
+  const el=stick?h('canvas',{width:320,height:320,role:'group',tabindex:0,'aria-label':name+' joystick. Drag or use arrow keys.',
+    style:{width:'160px',height:'160px',cursor:'crosshair','touch-action':'none'}}):h('button',{type:'button','aria-label':name,style:{'touch-action':'none'}},'Press')
+  draw=v=>{
+    if(!stick){el.setAttribute('aria-pressed',v?'true':'false');return}
+    const c=el.getContext('2d')
+    c.clearRect(0,0,320,320);c.lineWidth=3
+    const dot=(x,y,r,color)=>{c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fillStyle=color;c.fill()}
+    dot(160,160,157,'#112f39');dot(160,160,136,'#204753')
+    c.strokeStyle='#749099';c.beginPath();c.moveTo(160,25);c.lineTo(160,295);c.moveTo(25,160);c.lineTo(295,160);c.stroke()
+    const x=160+126*v.x,y=160-126*v.y
+    c.lineWidth=10;c.strokeStyle='#102b36';c.beginPath();c.moveTo(160,160);c.lineTo(x,y);c.stroke()
+    dot(x,y,30,'#081f29');dot(x,y-4,26,'#83ebd1');dot(x-7,y-12,8,'#e1fff7')
+  }
+  const keys=new Set(),arrows=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']
+  function release(){
+    if(drag===null&&!keys.size)return
+    drag=null;keys.clear();window.removeEventListener('blur',release)
+    const v=stick?{x:0,y:0}:0
+    paint(v);emit(v)
+  }
+  function pointer(e){
+    if(e.pointerId!==drag)return
+    const r=el.getBoundingClientRect(),x=(e.clientX-r.left-r.width/2)*320/r.width,y=(r.top+r.height/2-e.clientY)*320/r.height
+    const scale=Math.max(126,Math.hypot(x,y)),v=stick?{x:x/scale,y:y/scale}:1
+    paint(v);emit(v)
+  }
+  el.onpointerdown=e=>{
+    if(drag!==null||e.button!==0)return
+    e.preventDefault();el.focus();drag=e.pointerId
+    if(el.hasPointerCapture?.(drag)||e.isTrusted)el.setPointerCapture(drag)
+    window.addEventListener('blur',release);pointer(e)
+  }
+  el.onpointermove=e=>{if(stick)pointer(e)}
+  el.onpointercancel=el.onlostpointercapture=el.onpointerup=e=>{if(e.pointerId===drag)release()}
+  el.onblur=release
+  el.onkeydown=el.onkeyup=e=>{
+    if(!(stick?arrows:['Space','Enter']).includes(e.code))return
+    e.preventDefault();e.stopPropagation()
+    if(e.repeat)return
+    if(e.type==='keydown'){keys.add(e.code);window.addEventListener('blur',release)}
+    else if(keys.has(e.code)&&keys.size===1){release();return}
+    else keys.delete(e.code)
+    const v=stick?{x:+keys.has('ArrowRight')-keys.has('ArrowLeft'),y:+keys.has('ArrowUp')-keys.has('ArrowDown')}:1
+    paint(v);emit(v)
+  }
+  box.append(label,el,out)
+  return {box,release,update:v=>{if(drag===null&&!keys.size)paint(v)}}
+}
+export function hostPanel(c,room){
+  const controls=h('div',{style:{display:'grid',gap:'18px'}}),library=h('div'),panel=group('Workshop',controls,library)
+  const send=(...args)=>room.send(...args)
+  let signature='',entries=[],shelf
+  c.bind(()=>{
+    const s=room.s,inputs=availableControls(s,'You')
+    const next=JSON.stringify(inputs)
+    if(next!==signature){
+      for(const row of entries)row.release()
+      entries=inputs.map(a=>pad(a,send));signature=next
+      controls.replaceChildren(...entries.map(e=>e.box))
+    }
+    inputs.forEach(({thing,part},i)=>entries[i].update(s.gear?.[thing]?.controls?.[part]))
+    const list=room.h?.work?.library
+    if(list!==shelf){
+      shelf=list
+      library.replaceChildren(...(list||[]).map(a=>h('button',{type:'button',title:'Open '+a.ref+' at the computer',
+        onclick:()=>send('workshop',{rev:room.h.work.rev,ops:[{op:'open',ref:a.ref}]})},
+        a.name+' · '+a.ref,h('small',null,a.kind+' by '+a.by+(a.parent?' · from '+a.parent:'')))))
+    }
+    panel.hidden=!inputs.length&&!list?.length
+  })
+  return panel
+}

@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Workshop worker check</title>
+<link rel="icon" href="data:,">
+<style>body { margin:0 } iframe { display:block; border:none; width:100vw; height:100vh }</style>
+<iframe title="Local simulated worker"></iframe>
+<script type="module">
+  // Keep the photo harness's evaluation in its own page, outside the worker CSP.
+  const frame=document.querySelector('iframe')
+  addEventListener('message',e=>{
+    if(e.source!==frame.contentWindow||e.origin!==location.origin)return
+    window.metrics=e.data
+    document.title='ready'
+  })
+  frame.src='workshop-worker.html'
+</script>

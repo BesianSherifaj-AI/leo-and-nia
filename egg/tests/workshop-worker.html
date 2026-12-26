@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:">
+<title>Isolated workbench</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; font:15px system-ui; background:#162f39; color:#f2f7f6 }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 212px; align-items:center; min-height:100vh }
+  #desk { width:100%; display:block }
+  section { padding:16px; text-align:center }
+  h3 { margin:0 0 14px; color:#8ce5d4 }
+  output { font-variant-numeric:tabular-nums; color:#90e9d6; font-size:13px }
+  button { margin-top:8px; background:#244752; border:1px solid #365f6b; color:inherit; border-radius:5px; width:100%; padding:7px }
+  small { display:block; color:#b0cbc9 }
+</style>
+<main><img id="desk" alt="Resident’s workbench view"></main>
+<script type="module" src="workshop-flow.js"></script>

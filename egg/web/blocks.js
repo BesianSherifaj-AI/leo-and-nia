@@ -7,6 +7,96 @@ const PI=Math.PI,col=c=>new T.Color(c)
 const turns=[[0,0,0],[0,-PI/2,0],[0,PI,0],[0,PI/2,0],[PI/2,0,0],[-PI/2,0,0]].map(r=>new T.Quaternion().setFromEuler(new T.Euler(...r)))
 const looks={wood:'log',plank:'plank',brick:'brick',stone:'stone',dirt:'soil',grass:'soil',sand:'soil',leaves:'leaf',gold:'metal'}
 
+// A unit block for an entire instanced batch. Keep the simple six faces at a distance.
+// The middle panel sits below its rim. Grooves change both depth and silhouette lighting.
+export function blockGeometry(kind,detail='near'){
+  if(!detail||detail==='far')return new T.BoxGeometry()
+  const wood=['rug','lot','plank','wood','log'].includes(kind),brick=kind==='brick'
+  const pos=[],uv=[],index=[],edges=[],r=wood?.037:.026,lip=.5-r
+  for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){
+    const face=pos.length/3,u=axis===0?2:0,v=axis===1?2:1,hand=axis===2?sign:-sign
+    const grain=wood
+    const xs=grain?[-.5,-lip,-.422,-.14,.17,.422,lip,.5]:brick?[-.5,-lip,-.44,.44,lip,.5]:[-.5,-lip,lip,.5]
+    const rows=[[-.5,0],[-lip,0]]
+    if(grain){
+      rows.push([-.422,.009])
+      for(const [y,d,w] of [[-.281,.003,.008],[-.085,.002,.007],[.217,.004,.011]]){
+        for(const s of [-1,0,1])rows.push([y+w*s,.009+(s?0:d),y,-s*d/(2*w)])
+      }
+      rows.push([.422,.009])
+    }else if(brick)for(const y of [-.25,0,.25])rows.push([y-.02,0],[y,.018],[y+.02,0])
+    rows.push([lip,0],[.5,0])
+    for(const [j,[y,depth,line,slope]] of rows.entries())for(const [i,x] of xs.entries()){
+      const a=Math.abs(x)===.5,b=Math.abs(y)===.5,t=r/Math.sqrt(1+Number(a)+Number(b))
+      const cut=Math.abs(x)>=lip?0:depth
+      const wave=line===undefined?0:.014*Math.sin(x*7+line*29)+.006*Math.cos(x*17-line*14)
+      const p=[0,0,0],n=[0,0,0],k=face+j*xs.length+i
+      p[axis]=sign*(lip+t-cut);p[u]=hand*(a?Math.sign(x)*(lip+t):x);p[v]=b?Math.sign(y)*(lip+t):y+wave
+      pos.push(...p);uv.push(x+.5,y+.5)
+      if(a||b){
+        n[axis]=sign;n[u]=a?hand*Math.sign(x):0;n[v]=b?Math.sign(y):0
+        edges.push([k,...n.map(q=>q*t/r)])
+      }else if(slope&&Math.abs(x)<=.422){
+        // The narrow groove and the wide flat next to it should not share an
+        // area-weighted normal: use their mean slope at the lip of the cut.
+        n[axis]=sign;n[v]=slope
+        edges.push([k,...n.map(q=>q/Math.hypot(1,slope))])
+      }
+      if(i&&j)index.push(k-xs.length-1,k-xs.length,k,k-xs.length-1,k,k-1)
+    }
+  }
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(index);geo.computeVertexNormals()
+  for(const [i,x,y,z] of edges)geo.attributes.normal.setXYZ(i,x,y,z)
+  return geo
+}
+
+// Keep the source order intact: decor animates newly placed pieces by instance index.
+// One near and one far batch suffice even when a mesh contains several distant lots.
+export function detailPieces(mesh,nearGeometry){
+  const farGeometry=mesh.geometry,layers=mesh.layers.mask
+  const eye=new T.Vector3(),previous=new T.Vector3(Infinity,0,0),m=new T.Matrix4(),color=new T.Color()
+  const near=[],far=[],batches=[]
+  let version=-1,tint=-1,count=-1
+  function batch(geo){
+    const b=new T.InstancedMesh(geo,mesh.material,mesh.instanceMatrix.count)
+    b.castShadow=mesh.castShadow;b.receiveShadow=mesh.receiveShadow;b.frustumCulled=false
+    b.layers.mask=layers;mesh.add(b);batches.push(b)
+  }
+  function fill(b,list){
+    b.visible=true;b.count=list.length
+    for(const [i,k] of list.entries()){
+      mesh.getMatrixAt(k,m);b.setMatrixAt(i,m)
+      if(mesh.instanceColor){mesh.getColorAt(k,color);b.setColorAt(i,color)}
+    }
+    b.instanceMatrix.needsUpdate=true
+    if(b.instanceColor)b.instanceColor.needsUpdate=true
+  }
+  mesh.addEventListener('dispose',()=>{
+    for(const b of batches){b.removeFromParent();b.dispose()}
+  })
+  return camera=>{
+    if(!camera)return
+    mesh.worldToLocal(eye.copy(camera.position||camera)).floor().addScalar(.5)
+    if(eye.equals(previous)&&version===mesh.instanceMatrix.version&&tint===mesh.instanceColor?.version&&count===mesh.count)return
+    previous.copy(eye);version=mesh.instanceMatrix.version;tint=mesh.instanceColor?.version;count=mesh.count
+    const a=mesh.instanceMatrix.array
+    near.length=far.length=0
+    for(let i=0;i<count;i++){
+      const j=16*i+12,d=(a[j]-eye.x)**2+(a[j+1]-eye.y)**2+(a[j+2]-eye.z)**2
+      ;(d<64?near:far).push(i)
+    }
+    if(!near.length||!far.length){
+      mesh.layers.mask=layers;mesh.geometry=near.length?nearGeometry:farGeometry
+      for(const b of batches)b.visible=false
+    }else{
+      if(!batches.length){batch(nearGeometry);batch(farGeometry)}
+      mesh.layers.mask=0;fill(batches[0],near);fill(batches[1],far)
+    }
+  }
+}
+
 export function createBlocks(parent,{texture,keep}){
   // ---------- Surfaces ----------
   const surface=(draw,clear)=>texture(128,128,c=>{if(!clear){c.fillStyle='#fff';c.fillRect(0,0,128,128)}draw(c)})
@@ -92,6 +182,7 @@ export function createBlocks(parent,{texture,keep}){
     let b=buckets.get(id);if(b)return b
     const [type,name,state]=id.split(':'),list=[]
     if(type==='cube')list.push([cube,mats[name]])
+    else if(type==='near')list.push([keep(blockGeometry(name)),mats[name]])
     else if(type==='glow')list.push([cube,shine])
     else{const [body,glow]=parts[name](state==='1').map(model);if(body)list.push([body,painted]);if(glow)list.push([glow,lit])}
     b={id,list,keys:[],at:new Map(),room:0,meshes:[],fresh:false};buckets.set(id,b);return b
@@ -119,13 +210,15 @@ export function createBlocks(parent,{texture,keep}){
 
   // ---------- Which model a cell shows ----------
   const worn=new Map(),glows=new Map(),fans=new Map(),p=new T.Vector3(),one=new T.Vector3(B,B,B),tint=new Map()
+  const cubes=new Map(),eye=new T.Vector3(Infinity,Infinity,Infinity)
+  const detailed=(x,y,z)=>(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2<16**2
   let cells={}
   const at=(x,y,z)=>cells[key(x,y,z)],solid=c=>c&&kinds[c[0]]?.solid
   const live=['#3a0c0e','#ff3a26'].map(col)
   function shadeOf(kind,x,y,z){const q=(x*7+y*13+z*5&3),id=kind+q;if(!tint.has(id))tint.set(id,col(kinds[kind].color).offsetHSL(0,0,(q-1.5)*.012));return tint.get(id)}
   function wear(k){
     for(const id of worn.get(k)||[])drop(id[0],id[1])
-    worn.delete(k);glows.delete(k);fans.delete(k)
+    worn.delete(k);glows.delete(k);fans.delete(k);cubes.delete(k)
     const c=cells[k];if(!c)return
     const [x,y,z]=spot(k),[kind,dir=0,on=0]=c,K=kinds[kind];if(!K)return
     p.set((x+.5)*B,(y+.5)*B,(z+.5)*B)
@@ -154,7 +247,11 @@ export function createBlocks(parent,{texture,keep}){
       if(on&&['lamp','torch'].includes(kind)||kind==='torchlight')glows.set(k,[p.x,p.y+(kind==='lamp'?0:.05),p.z,kind==='torch'?'#ff5a3c':'#ffcf87',kind==='lamp'?1.1:kind==='torch'?.42:.8])
     }
     else if(kind==='glass'||kind==='ice')put('cube:'+kind,turned(0),shadeOf(kind,x,y,z))
-    else put('cube:'+(looks[kind]||'smooth'),turned(0),shadeOf(kind,x,y,z))
+    else{
+      const near=detailed(x,y,z)
+      put((near?'near:':'cube:')+(looks[kind]||'smooth'),turned(0),shadeOf(kind,x,y,z))
+      cubes.set(k,{x,y,z,near})
+    }
     worn.set(k,ids)
   }
   let seen=0
@@ -175,7 +272,18 @@ export function createBlocks(parent,{texture,keep}){
   // ---------- Every frame ----------
   const angles=new Map(),q=new T.Quaternion(),axis=new T.Vector3(),centre=new T.Vector3(),turn=new T.Matrix4(),back=new T.Matrix4(),result=new T.Matrix4(),rest=new Map()
   let moving=new Set()
-  function animate(s,dt,time){
+  function animate(s,dt,time,camera){
+    // Crossing a metre boundary only transfers cells in the changed distance band.
+    if(camera){
+      const {x,y,z}=camera.position||camera
+      const a=Math.floor(x)/B+.5,b=Math.floor(y)/B+.5,c=Math.floor(z)/B+.5
+      if(a!==eye.x||b!==eye.y||c!==eye.z){
+        eye.set(a,b,c)
+        const changed=[]
+        for(const [k,r] of cubes)if(detailed(r.x,r.y,r.z)!==r.near)changed.push(k)
+        for(const k of changed)wear(k)
+      }
+    }
     refresh(s)
     const now=new Set()
     for(const [k,r] of Object.entries(s.spin||{})){

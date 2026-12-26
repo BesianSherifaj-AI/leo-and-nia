@@ -4,6 +4,19 @@
 import {plot} from './places.js'
 import {palette} from './build.js'
 import {ink} from './ink.js'
+import {drawWork} from './workview.js'
+
+// The worker asks for this crop only when the resident can see the computer.
+let crop
+export function workImage(view){
+  if(!view||view.vision===false||typeof document==='undefined')return ''
+  if(!crop){
+    crop=document.createElement('canvas')
+    crop.width=960;crop.height=600
+  }
+  drawWork(crop.getContext('2d'),view,crop.width,crop.height)
+  return crop.toDataURL('image/jpeg',.92)
+}
 
 export const limits={draw:16,build:14,music:7,dance:4,hoops:10,garden:5,talk:16,task:14,football:44,invent:3,computer:14,stargaze:7,cook:2}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))

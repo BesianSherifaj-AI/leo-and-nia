@@ -3,7 +3,8 @@
 import {compile,createRun,evaluate} from './code.js'
 import {hooks} from './power.js'
 import {B,TOP,cell,put,place,dig,touch,key,spot,dirs,kinds,sound,palette} from './grid.js'
-import {shapes,colours,materials,frameOf,hanging} from './forms.js'
+import {shapes,colours,materials,frameOf,hanging,bindForms,copyFormBinding} from './forms.js'
+import {compileSolid} from './solids.js'
 
 export {evaluate}
 const back=d=>[2,3,0,1,5,4][d]
@@ -61,9 +62,36 @@ export const forgetRuns=s=>running.delete(s)
 export const ROOM={w:64,h:40,d:64}
 export const HELP='print, len, range, math, random and everything usual in Python. sum and round as always, so it is also a calculator. '+
   'place(kind, x, y, z), fill(kind, x1,y1,z1, x2,y2,z2, hollow=False), clear(x1,y1,z1, x2,y2,z2), line(kind, x1,y1,z1, x2,y2,z2), sphere(kind, x,y,z, radius, hollow=False), cylinder(kind, x,y,z, radius, height, hollow=False), get(x,y,z). '+
-  'shape(name, x,y,z, w,h,d, turn=0, tilt=0, roll=0, color="white", material="plain") puts a free shape with the middle of its base at x,y,z, all in blocks, decimals allowed. x goes east, y up, z south, 0 to 63.'
+  'shape(name, x,y,z, w,h,d, turn=0, tilt=0, roll=0, color="white", material="plain") puts a free shape or saved ref with the middle of its base at x,y,z, all in blocks, decimals allowed. x goes east, y up, z south, 0 to 63. '+
+  'In metres, box(size), ball(size), turn(profile,angle), pull(profile,path), join(a,b), cut(a,b), rounding(a,r) and use(ref,at,size) return solid IDs. The last is your draft. Save it explicitly.'
+// Give programs the same bounded solid language as the workshop. These functions
+// return IDs, never meshes, writable shelf entries or access to the world.
+function solidTools(nodes){
+  function operation(op,names){
+    return (args,kw)=>{
+      if(nodes.length>=64)throw Error('Solid would have '+(nodes.length+1)+' nodes. Limit 64')
+      if(args.length>names.length||Object.keys(kw).some(name=>!names.includes(name)))throw Error(op+' takes '+names.join(', '))
+      const id='n'+(nodes.length+1),node={id,op}
+      for(const [name,v] of Object.entries(pick(args,kw,names)))if(v!==undefined){
+        if(name==='profile'||name==='path'){
+          const n=name==='profile'?2:3,limit=n===2?33:32
+          if(!Array.isArray(v)||v.length>limit||!v.every(pt=>Array.isArray(pt)&&pt.length===n&&pt.every(Number.isFinite)))throw Error(name+' needs at most '+limit+' points of '+n+' numbers')
+        }else if(Array.isArray(v)){
+          if(!['size','rot','at'].includes(name)||v.length!==3||!v.every(Number.isFinite))throw Error(name+' needs three numbers')
+        }else if(typeof v!=='number'&&(typeof v!=='string'||v.length>64))throw Error('Invalid '+name+' in '+op)
+        node[name]=v
+      }
+      nodes.push(node)
+      return id
+    }
+  }
+  const primitive=['size','at','rot']
+  return {box:operation('box',primitive),ball:operation('ball',primitive),turn:operation('turn',['profile','angle','at','rot']),
+    pull:operation('pull',['profile','path','at','rot']),join:operation('join',['a','b']),cut:operation('cut',['a','b']),
+    rounding:operation('round',['a','r']),use:operation('use',['ref','at','size','rot'])}
+}
 export function runProgram(s,n,source,{files={},steps=400000,data={}}={}){
-  const design={cells:new Map(),forms:[]},out=[],p=compile(source)
+  const design={cells:new Map(),forms:[]},out=[],p=compile(source),nodes=[],shelf=s?.work?.shelf??{}
   let size=0,wrote=[]
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
   if(!p.ok)return {ok:false,error:'line '+p.line+': '+p.message,out:'',design}
@@ -77,6 +105,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={}}={}){
     return null
   }
   const world={
+    ...solidTools(nodes),
     place:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
     fill:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
     clear:(a,kw)=>{const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);return area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])},
@@ -85,10 +114,18 @@ export function runProgram(s,n,source,{files={},steps=400000,data={}}={}){
     cylinder:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','height','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),h=Math.min(ROOM.h,need(o.height,'the height')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let j=0;j<h;j++)for(let i=-Math.ceil(r);i<=r;i++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},
     get:([x,y,z])=>design.cells.get(key(Math.round(x),Math.round(y),Math.round(z)))?.[3]||'',
     shape:(a,kw)=>{
-      const o=pick(a,kw,['name','x','y','z','w','h','d','turn','tilt','roll','color','material']);if(!shapes[o.name])throw Error('there is no shape '+words(o.name)+'. There are: '+Object.keys(shapes).join(', '))
+      const o=pick(a,kw,['name','x','y','z','w','h','d','turn','tilt','roll','color','material'])
+      const saved=typeof o.name==='string'&&Object.hasOwn(shelf,o.name)
+      if(!saved&&(!Object.hasOwn(shapes,o.name)||o.name==='custom'))throw Error('there is no shape '+words(o.name)+'. There are: '+Object.keys(shapes).join(', '))
       if(design.forms.length>=600)throw Error('a design holds 600 shapes at most')
-      const [w,h,d]=[o.w??1,o.h??o.w??1,o.d??o.w??1].map(v=>Math.max(.1,Math.min(48,need(v,'the size')))),y=need(o.y??0,'y')
-      design.forms.push({shape:o.name,x:need(o.x,'x')*B,y:(y+h/2)*B,z:need(o.z,'z')*B,w:w*B,h:h*B,d:d*B,turn:Number(o.turn)||0,tilt:Number(o.tilt)||0,roll:Number(o.roll)||0,color:colours[o.color]?o.color:'white',mat:materials.includes(o.material)?o.material:'plain'});return null
+      const [w,h,d]=[o.w??1,o.h??o.w??1,o.d??o.w??1].map(v=>{
+        const size=need(v,'the size')
+        if(saved&&(size<.1||size>48))throw Error('Size '+size+' blocks must be from 0.1 to 48')
+        return Math.max(.1,Math.min(48,size))
+      }),y=need(o.y??0,'y')
+      const f={shape:saved?'custom':o.name,x:need(o.x,'x')*B,y:(y+h/2)*B,z:need(o.z,'z')*B,w:w*B,h:h*B,d:d*B,turn:Number(o.turn)||0,tilt:Number(o.tilt)||0,roll:Number(o.roll)||0,color:colours[o.color]?o.color:'white',mat:materials.includes(o.material)?o.material:'plain'}
+      if(saved){f.ref=o.name;bindForms(s,[f])}
+      design.forms.push(f);return null
     },
     blocks:()=>palette.slice(),shapes:()=>Object.keys(shapes),colors:()=>Object.keys(colours),
     save:([name,text])=>{name=words(name).slice(0,30);files[name]={text:words(text).slice(0,8000),by:n};wrote.push(name);return null},
@@ -99,8 +136,13 @@ export function runProgram(s,n,source,{files={},steps=400000,data={}}={}){
   const run=createRun(p.program,{api:world,print,random:Math.random})
   let left=steps,state='running'
   while(left>0&&(state==='running'||state==='waiting')){if(state==='waiting')run.wake();state=run.step(Math.min(left,20000));left-=20000}
-  const error=state==='error'?'line '+run.error.line+': '+run.error.message:state!=='done'?'It ran for too long and was stopped. Maybe a loop never ends.':''
-  return {ok:!error,error,out:out.join('\n').slice(0,3000),design,wrote,steps:steps-left}
+  let error=state==='error'?'line '+run.error.line+': '+run.error.message:state!=='done'?'It ran for too long and was stopped. Maybe a loop never ends.':'',draft=null
+  if(!error&&nodes.length){
+    const data={nodes,root:nodes.at(-1).id}
+    try{compileSolid({...shelf,$program:data},'$program');draft={name:'Program',kind:'solid',data}}
+    catch(e){error=e.message}
+  }
+  return {ok:!error,error,out:out.join('\n').slice(0,3000),design,wrote,draft,steps:steps-left}
 }
 // A design in words and as two small drawings, so its maker can judge it before it is printed.
 export function describe(design,wide=44){
@@ -127,5 +169,9 @@ export function settleDesign(design,site){
   for(const f of forms){const b=frameOf(f);for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],Math.floor(b.lo[i]/B+.01));hi[i]=Math.max(hi[i],Math.ceil(b.hi[i]/B-.01))}}
   const size={w:hi[0]-lo[0],h:hi[1]-lo[1],d:hi[2]-lo[2]};if(!site)return size
   const ox=site.x+Math.floor((site.w-size.w)/2)-lo[0],oz=site.z+Math.floor((site.d-size.d)/2)-lo[2],oy=-Math.max(0,lo[1])
-  return {cells:cells.filter(c=>c[1]+oy>=0&&c[1]+oy<TOP).map(([x,y,z,k,dir,num])=>[x+ox,y+oy,z+oz,k,dir,num]),forms:forms.map(f=>({...f,x:f.x+ox*B,y:f.y+oy*B,z:f.z+oz*B}))}
+  return {cells:cells.filter(c=>c[1]+oy>=0&&c[1]+oy<TOP).map(([x,y,z,k,dir,num])=>[x+ox,y+oy,z+oz,k,dir,num]),forms:forms.map(f=>offsetForm(f,ox,oy,oz))}
+}
+function offsetForm(f,ox,oy,oz){
+  const q={...f,x:f.x+ox*B,y:f.y+oy*B,z:f.z+oz*B}
+  return f.shape==='custom'?copyFormBinding(f,q):q
 }
