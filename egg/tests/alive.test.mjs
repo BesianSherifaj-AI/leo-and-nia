@@ -99,3 +99,30 @@ test('a rest on the bench ends: they get up once and go on with their day',()=>{
     assert.ok(chosen,'they decide something new');assert.ok(ups<=1,'got up '+ups+' times')
   }
 })
+
+test('naming a companion never ends an activity: nobody "left" who was never part of it',async()=>{
+  const labels={},tried=[]
+  for(let i=0;i<60;i++){
+    const s=createWorld();s.people.You.away=true;let options=null,mine=0
+    const life=createLife(s,{brain:async(k,c)=>{
+      if(k!=='choose'||c.name!=='Leo'||mine++)return new Promise(()=>{})
+      options=c.options;const left=options.filter(o=>!labels[o]&&!/^(nothing|go on)/.test(o));if(!left.length)return new Promise(()=>{})
+      labels[left[0]]=true;tried.push(left[0]);return {thought:'',feeling:'',goal:'',do:left[0],idea:'the orange, right next to Nia',with:'Nia',minutes:1,say:''}
+    },model:()=>({room:36000,slots:4}),ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+    s.minds.Leo.initiative=true;s.minds.Nia.initiative=true
+    const before=tried.length
+    for(let t=0;t<500;t++){tick(s,.05);life.step();if(t%5===0)await null;assert.notEqual(s.minds.Leo.lastFail,'The other one left',tried.at(-1)+' ended at once')}
+    if(tried.length===before)break
+  }
+  assert.ok(tried.length>=15,'tried only '+tried.join(', '))
+})
+
+test('whoever chooses the orange eats the orange',async()=>{
+  for(const [fruit,idea] of [['orange','Take the orange and eat it'],['apple','Take the apple and eat it'],['orange','There is an orange to the right and an apple to the left. The orange is closer.']]){
+    const s=createWorld();s.people.You.away=true;s.people.Nia.away=true;let asked=0
+    const life=createLife(s,{brain:async(k,c)=>k==='choose'&&!asked++?{thought:'',feeling:'',goal:'',do:c.options.find(o=>/fruit|snack|eat/i.test(o)),idea,with:'alone',minutes:0,say:''}:new Promise(()=>{}),model:()=>({room:36000,slots:4}),ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+    s.minds.Leo.initiative=true
+    for(let i=0;i<2400&&!s.items[fruit].hidden;i++){tick(s,.05);life.step();if(i%5===0)await null;const held=s.people.Leo.held;assert.ok(!held||held===fruit||!['apple','orange'].includes(held),'took the '+held)}
+    assert.ok(s.items[fruit].hidden,fruit+' was eaten')
+  }
+})

@@ -25,6 +25,8 @@ import {B} from './grid.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const has=(text,list)=>list.find(k=>text.toLowerCase().includes(k))
+// The one that is named first, when somebody mentions several.
+const first=(text,list)=>{const t=text.toLowerCase();return list.filter(k=>t.includes(k)).sort((a,b)=>t.indexOf(a)-t.indexOf(b))[0]}
 const words=[
   ['build',/\b(?:build|construct|make (?:me |us )?an? (?:house|castle|tower|bridge|city|temple|tree ?house|statue|lighthouse|spaceship)|lay (?:some )?blocks?)\b/i],
   ['draw',/\b(?:draw|sketch|doodle|paint(?! can)|illustrate)\b/i],
@@ -66,7 +68,7 @@ export function goalFor(kind,idea='',extra={}){
   if(kind==='talk'){data.max=4;data.pause=1.2;if(/sit|bench/i.test(text))data.sit=true}
   if(kind==='rest'&&/sit|bench/i.test(text))data.sit=true
   if(kind==='outside'&&text)data.pick=text
-  if(['snack','wander'].includes(kind)&&text)data.pick=has(text,['apple','orange','garden','telescope','stage','gallery','piano','lamp'])||undefined
+  if(['snack','wander'].includes(kind)&&text)data.pick=first(text,['apple','orange','garden','telescope','stage','gallery','piano','lamp'])||undefined
   return {kind,idea:text,...extra,data:{...data,...extra.data}}
 }
 
@@ -372,9 +374,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
       if(kind==='rest')return start(n,goalFor('rest','',{data:{seconds:Math.max(15,(r.minutes||0)*60),...(/\b(?:sit|bench|bank)\b/i.test(r.idea||'')?{sit:true}:{keep:true})}}),r.say)
       if(kind==='build'&&joining(n))return start(n,goalFor('build'),r.say)
       const mate=r.with&&s.minds[r.with]&&r.with!==n?r.with:null,duo=catalog[kind].duo
-      start(n,goalFor(kind,['talk','game','watch','nap'].includes(kind)?'':r.idea,{data:{...(mate?{[kind==='watch'?'who':'with']:mate}:{}),...(kind==='draw'&&mate?{side:'left'}:{})}}),r.say)
+      start(n,goalFor(kind,['talk','game','watch','nap'].includes(kind)?'':r.idea,{data:{...(mate&&(duo||shared.has(kind))?{with:mate}:{}),...(mate&&kind==='watch'?{who:mate}:{}),...(kind==='draw'&&mate?{side:'left'}:{})}}),r.say)
       if(kind==='talk'&&m.doing)m.doing.idea=r.idea
-      if(mate&&m.doing&&['draw','site','football'].includes(kind))invite(n,mate,kind,r.idea,false,false)
+      if(mate&&m.doing&&shared.has(kind))invite(n,mate,kind,r.idea,false,false)
     },()=>{hold[n]=s.time+4})
   }
   // What goes on inside stays with them. The words are theirs.
@@ -770,6 +772,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     suspend(n);perform(n,row)
     return row
   }
+  // Several can do these side by side, each with a plan of their own. In everything else that is
+  // not made for two, a companion is only somebody nearby and nothing depends on them.
+  const shared=new Set(['draw','site','football','build'])
   // Places for one person. Naming somebody here never sends them there as well.
   const single=new Set(['watch','computer','stargaze','cook','invent','nap','snack','lights','write','rest','gallery','hoops','wander','stretch'])
   // One activity as a step of a bigger task. The task goes on when it is over.
