@@ -38,13 +38,14 @@ export function stepComplexion(s,p,dt){
 function eye(shader,state){
   const sample=/texture2D\(\s*map\s*,\s*refracted\s*\+\s*\.5\s*\)/
   if(!sample.test(shader.fragmentShader))return
+  const edge=shader.fragmentShader.includes('uniform vec2 closure;')?'.118':'.106'
   shader.uniforms.eyeFilm={value:state}
   shader.fragmentShader=`uniform vec4 eyeFilm;
     vec2 pupilUv(vec2 p){
       float r = length(p*vec2(2.,1.));
       float edge = mix(.024,.077,eyeFilm.x);
-      float source = r<edge ? .048*r/edge : .048+(r-edge)*(.106-.048)/(.106-edge);
-      return .5 + p*(r>=.106 ? 1. : source/max(.00001,r));
+      float source = r<edge ? .048*r/edge : .048+(r-edge)*(${edge}-.048)/(${edge}-edge);
+      return .5 + p*(r>=${edge} ? 1. : source/max(.00001,r));
     }
   `+shader.fragmentShader.replace(sample,'texture2D(map,pupilUv(refracted))')
     .replace('#include <opaque_fragment>',`

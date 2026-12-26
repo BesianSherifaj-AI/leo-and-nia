@@ -615,7 +615,7 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
     if(affected[name])for(const k of affected[name])apply(k)
   }
   setLook(look)
-  return {who,root,model,bones,rest,marks,faces,meshes,look:current,shapes,shape,setLook,
+  const body={who,root,model,bones,rest,marks,faces,meshes,look:current,shapes,shape,setLook,
     setDetail(level){if(near!==(level!=='far')){near=level!=='far';show()}},
     setHead(visible){if(head!==visible){head=visible;show()}},
     dispose(){
@@ -625,4 +625,6 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
       for(const s of new Set(meshes.map(o=>o.skeleton)))s.dispose()
       if(!--entry.users){files.delete(key);file.dispose()}
     }}
+  if(from!==base)return body
+  return (await import('./head.js')).attachHead(body,quality)
 }

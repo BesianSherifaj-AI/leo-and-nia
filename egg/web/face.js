@@ -271,6 +271,7 @@ function articulate(v,sample){
 }
 
 export function createFace(body,{name=''}={}){
+  body.head?.setIdentity?.(name)
   const available=body.shapes&&new Set(body.shapes)
   const steer=aimBones(body),blink=eyelids(name,available),skin=createComplexion(body)
   let last={}
@@ -286,6 +287,7 @@ export function createFace(body,{name=''}={}){
       body.shape(key,unit(v[key]))
     }
     skin.update(p,info,v)
+    body.head?.update?.(info)
     last=v
   }}
 }
