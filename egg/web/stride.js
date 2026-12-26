@@ -146,7 +146,7 @@ export function stepFeet(s,n,dt,correction){
   const stagger=(natural[n]?.weight||0)*(1-unit(speed/.8))
   const neutral=(side,lead=0)=>{
     const yaw=p.yaw+clamp(spin*lead,-.66,.66),sign=side==='left'?-1:1
-    const q=point(p,yaw,sign*(.103-.026*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.076)
+    const q=point(p,yaw,sign*(.078-.001*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.044)
     q.yaw=yaw+sign*(.055+Math.max(0,-sign*stagger)*.135)
     return q
   }
@@ -154,7 +154,13 @@ export function stepFeet(s,n,dt,correction){
     p.feet={left:sole(neutral('left')),right:sole(neutral('right'))}
     delete g.swing;g.drive=g.shift=g.turn=0
   }
-  const run=unit((speed-1.9)/1.2),seat=p.sitProgress||0
+  // Playing and typing borrow the seat for the duration of that work.
+  // A deliberate sit at the computer has its own persistent seat anchor.
+  const working=m.instrument==='piano'||m.instrument==='desk'||m.instrument==='drums'
+  const sit=working&&!p.sitProgress&&!p.ground&&!p.ride&&!p.air&&!p.fall&&speed<.3
+  g.settle=unit((g.settle||0)+(sit?1:-1)*dt/.43)
+  m.stool=p.sitProgress||p.ground||p.fall?0:ease5(g.settle)
+  const run=unit((speed-1.9)/1.2),seat=p.sitProgress||m.stool
   const cycle=m.cycle??={arm:0,bank:0,elbow:0,nod:0,twist:0}
   let sample=null
   const look=s.cast?.[n]?.look
@@ -164,11 +170,11 @@ export function stepFeet(s,n,dt,correction){
   g.drive=(g.drive||0)+(unit(speed/1.65)- (g.drive||0))*follow
   m.drive=g.drive
   m.close=0
-  const chair=seat>0&&p.seatAnchor
+  const chair=seat>0&&(p.seatAnchor||m.stool&&p)
   const floor=p.ground||p.action?.op==='getup'
   const squat=seat||floor||p.ride?0:unit((p.crouch||0)/.65)
   // Stand by shifting the chest over the feet before unloading the seat.
-  const transfer=seat?Math.sin(Math.PI*(p.action?.op==='stand'?seat**1.52:seat**.82)):0
+  const transfer=seat&&!m.stool?Math.sin(Math.PI*(p.action?.op==='stand'?seat**1.52:seat**.82)):0
   const impact=m.landing||0
   if(impact>0)g.impact=clamp(impact*.051,0,.22)
   g.impact=(g.impact||0)*Math.exp(-dt*8)
@@ -216,6 +222,11 @@ export function stepFeet(s,n,dt,correction){
   cycle.reach=g.workLean
   const sittingDrop=n==='Nia'?.238:.247
   m.drop=g.compression+(floor?sittingDrop*unit(p.crouch/.62):0)-fold*.85+.008*pose.stance*pose.relax
+  if(p.seated==='computer'&&m.instrument==='desk')m.lean+=.057*(m.right?.keyed||0)
+  if(m.stool){
+    m.drop+=((small?.305:.274)-(p.crouch||0))*m.stool
+    m.lean+=.084*m.stool+.13*Math.sin(Math.PI*m.stool)
+  }else if(m.instrument==='guitar'||m.instrument==='bass')m.lean+=.087
   const recline=p.recline||0
   if(recline){
     m.lean+=(-1.64-m.lean)*recline
@@ -299,6 +310,15 @@ export function stepFeet(s,n,dt,correction){
         smooth(unit((progress-(sign<0?.08:.54))/.46))
       const foot=point(chair||p,yaw,sign*(floor?.203:.103),surfaces.bench.top*hang,floor?.542+sign*.07:.012-.485*hang)
       foot.yaw=yaw+sign*(floor?.275:.055)
+      if(m.stool){
+        const start=neutral(side),end=point(p,yaw,sign*.113,0,.319+sign*.022)
+        if(side==='right'&&finite(m.pedal)){
+          const target=point(m.pedal,yaw,0,0,-.154)
+          if(gap(target,p)<.75){Object.assign(end,target);foot.yaw=yaw}
+        }
+        Object.assign(foot,{x:start.x+(end.x-start.x)*seat,z:start.z+(end.z-start.z)*seat,
+          y:start.y+(end.y-start.y)*seat+.045*Math.sin(Math.PI*seat)})
+      }
       if(floor){
         const from=fall?.phase==='falling'?fall.feet[side]:neutral(side)
         foot.x=from.x+(foot.x-from.x)*u;foot.z=from.z+(foot.z-from.z)*u
@@ -311,7 +331,7 @@ export function stepFeet(s,n,dt,correction){
         foot.x+=(extended.x-foot.x)*recline;foot.z+=(extended.z-foot.z)*recline
         foot.yaw-=sign*.14*recline
       }
-      p.feet[side]=sole(foot,hang||u>0&&u<1||recline?0:1,1.1*recline,-.058)
+      p.feet[side]=sole(foot,hang||u>0&&u<1||recline||m.stool&&(seat<1||foot.y>p.y+.005)?0:1,1.1*recline,-.058)
       const hip=point(p,yaw,sign*.103,.91-p.crouch-m.drop,0)
       const f=(foot.x-hip.x)*Math.sin(yaw)-(foot.z-hip.z)*Math.cos(yaw)
       const y=hip.y-foot.y-.104,d=Math.max(.001,Math.hypot(y,f))
@@ -373,7 +393,7 @@ export function stepFeet(s,n,dt,correction){
         const duration=dt>0&&dt<=.025?Math.round(span/dt)*dt:span
         const lead=moving?duration+timing*(.472-.199*run)-dt*.65:0,dest=neutral(side,lead)
         if(planned&&first){
-          const fix=point(dest,p.yaw,0,0,-Math.abs(stagger)*.031+(side==='left'?-1:1)*stagger*.076)
+          const fix=point(dest,p.yaw,0,0,-Math.abs(stagger)*.031+(side==='left'?-1:1)*stagger*.044)
           dest.x=fix.x;dest.z=fix.z
         }
         const remaining=planned?travel(action,action.t+lead)-action.travel:speed*lead
@@ -470,6 +490,7 @@ export function stepFeet(s,n,dt,correction){
   // joint frame, or stationary arm cue supplies no extra beat.
   if(task==='dance'&&!p.air&&!p.posture&&(!p.action.moves||p.action.moves[p.action.index]?.move==='sway'))
     sway+=clamp((j.torsoYaw||0)*.0024,-.057,.057)
+  if(g.tracking)sway+=g.tracking.shift
   if(g.holdStep&&g.edgeStep&&!g.swing){
     const dx=(p.feet.left.x+p.feet.right.x)*.5-p.x,dz=(p.feet.left.z+p.feet.right.z)*.5-p.z
     sway=clamp((dx*Math.cos(p.yaw)+dz*Math.sin(p.yaw))*1.18,-.12,.12)
@@ -483,7 +504,7 @@ export function stepFeet(s,n,dt,correction){
   smoothCycle('elbow',.87*run)
   smoothCycle('bank',(sample?.bank||0)-(g.corner||0))
   smoothCycle('nod',(sample?.nod||0)+.006*pose.stance*Math.sin(g.idle*1.16))
-  smoothCycle('twist',g.workTurn-clamp(spin*.046,-.135,.135))
+  smoothCycle('twist',g.workTurn-(g.tracking?.turn||0)-clamp(spin*.046,-.135,.135))
   let lower=0
   if(live){
     const q=p.goals[free+'Foot']

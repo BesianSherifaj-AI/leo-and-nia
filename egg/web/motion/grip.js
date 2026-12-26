@@ -6,6 +6,12 @@ import {kindOf,width,depth,h} from '../item-spec.js'
 const grip=(curl,spread,span=0,up=false)=>({curl,spread,span,up})
 const shapes={
   pen:grip([.78,.70,.63,.74,.81],.05),
+  brush:grip([.61,.47,.51,.57,.67],.12),
+  chalk:grip([.71,.54,.48,.66,.76],.08),
+  spray:grip([.62,.18,.54,.61,.63],.08,.059),
+  eraser:grip([.52,.38,.41,.45,.51],.16,.061),
+  spoon:grip([.68,.50,.54,.59,.64],.12,.017),
+  tool:grip([.77,.63,.72,.77,.8],.07,.033),
   cup:grip([.66,.41,.49,.53,.48],.12,.082),
   ball:grip([.48,.22,.25,.28,.32],.68,.26,true),
   box:grip([.55,.32,.39,.43,.47],.19,.11),
@@ -17,8 +23,8 @@ const shapes={
   handle:grip([.83,.75,.83,.86,.82],.04,.036),
   cube:grip([.08,.01,.015,.02,.025],.45)
 }
-const aliases={apple:'ball',orange:'ball',football:'ball',sphere:'ball',spray:'cup',
-  tube:'cup',cylinder:'cup',eraser:'box',dish:'plate',joystick:'lever',slider:'cable',wire:'cable'}
+const aliases={apple:'ball',orange:'ball',football:'ball',sphere:'ball',pencil:'pen',marker:'pen',
+  tube:'cup',cylinder:'cup',dish:'plate',joystick:'lever',slider:'cable',wire:'cable'}
 export function gripFor(type,span){
   const key=kindOf(type),name=Object.hasOwn(aliases,key)?aliases[key]:key
   const base=Object.hasOwn(shapes,name)?shapes[name]:shapes.box

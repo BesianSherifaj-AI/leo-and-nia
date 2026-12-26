@@ -1,4 +1,5 @@
 import {Vector3,Quaternion,Euler} from './vendor/three.module.min.js'
+import {createBeaters} from './motion/props.js'
 import {createArms} from './arms.js'
 
 const V=()=>new Vector3(),Q=()=>new Quaternion(),rad=Math.PI/180
@@ -110,6 +111,7 @@ export function createMotion(body){
   const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body),support=floorSupport(body)
   const origin=V(),hipQ=Q(),spineQ=Q(),prevQ=Q(),base=rest.pelvis.at
   const spine=['spine_01','spine_02','spine_03'].map(name=>bones[name])
+  const beaters=createBeaters(body)
   const local=Q()
   const firm=body.who==='leo'
   let scale=1,breath=firm?1.8:0,volume=0
@@ -126,7 +128,7 @@ export function createMotion(body){
     }
     info.breathVolume=volume
     const cycle=m.cycle
-    const seat=p.sitProgress||0,crouch=p.crouch||0,lean=m.lean||0
+    const seat=p.sitProgress||m.stool||0,crouch=p.crouch||0,lean=m.lean||0
     const fall=clamp(m.fall||0),tip=m.fallRoll||0,pose=m.pose
     // The worker already blends out the standing weight bias while moving or doing precise work.
     const weight=pose?.weight||0,loose=(pose?.relax||0)*(pose?.stance||0)
@@ -188,6 +190,7 @@ export function createMotion(body){
     }
     spine[2].updateWorldMatrix(true,false)
     arms.update(p,info)
+    beaters(p)
   }
   return {update}
 }

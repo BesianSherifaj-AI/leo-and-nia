@@ -1,0 +1,141 @@
+<!doctype html><meta charset="utf-8"><title>Movement studies</title><link rel="icon" href="data:,"><style>body{margin:0;overflow:hidden}canvas{display:block}</style><canvas></canvas>
+<script type="module">
+import './lab/lab.js'
+import {tick,snapPose,enqueue} from '../web/engine.js'
+import {stations} from '../web/places.js'
+import {compile} from '../web/strokes.js'
+import {createInstruments} from '../web/instrumentview.js'
+import {layouts} from '../web/fingering.js'
+import {fitWritingTool} from '../web/motion/props.js'
+const lab=window.lab,{s,scene,T,clock,camera,step:draw,people}=lab,n=people[0].n,p=s.people[n]
+const params=new URLSearchParams(location.search),mode=params.get('study'),keep=r=>r
+document.title='preparing'
+for(const [id,other] of Object.entries(s.people))if(!people.some(o=>o.n===id))other.away=true
+function box(x,y,z,w,h,d,color){
+  const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}))
+  mesh.position.set(x,y,z);mesh.receiveShadow=mesh.castShadow=true;scene.add(mesh);return mesh
+}
+const pt=(x,y,z)=>new T.Vector3(x,y,z)
+let at=()=>pt(p.x,.92,p.z),view=pt(.09,.12,-1),angle=81,update=()=>{},ops=[],after=()=>{}
+if(mode==='walk'){ops=[{op:'walk',amount:3}];view=pt(.69,.16,-.79)}
+if(mode==='idle'||mode==='walk')angle=mode==='walk'?91:84
+if(mode==='talk'){
+  const l=s.people.Leo,r=s.people.Nia
+  Object.assign(l,{x:-.49,z:2.2,yaw:1.12,speaking:true})
+  Object.assign(r,{x:.49,z:2.2,yaw:-1.13})
+  s.minds.Leo.doing={kind:'talk',mine:true,met:true,with:'Nia',members:['Leo','Nia'],to:'Nia',voiceId:17}
+  s.minds.Nia.doing={kind:'talk',mine:true,with:'Leo',guest:true}
+  s.caption={id:17,who:'Leo',at:0,until:1.63}
+  at=()=>pt(0,1.29,2.2);view=pt(.07,.06,-1);angle=65
+  after=()=>{
+    if(s.time>.16&&s.time<.98)l.gesture??={right:{at:[.27,.05,.35],palm:'up',fingers:[.25,.09,.13,.24,.29]},ease:.59}
+    if(s.time>=.98)l.gesture=null
+  }
+}
+if(mode==='keys'||mode==='mouse'){
+  Object.assign(p,stations.computer[0])
+  const holder=new T.Group();holder.position.set(-5.92,0,-1.15);holder.rotation.y=Math.PI/2;scene.add(holder)
+  const {createDesk}=await import('../web/desk.js')
+  const fetchModel=window.fetch.bind(window)
+  window.fetch=(url,opts)=>fetchModel(typeof url==='string'&&url.startsWith('/models/')?'../web'+url:url,opts)
+  const desk=createDesk({holder,keep})
+  try{await desk.done}finally{window.fetch=fetchModel}
+  if(params.has('seated')){
+    snapPose(s,n)
+    enqueue(s,n,[{op:'sit',target:'computer'}]);tick(s,.85)
+  }
+  const start=s.time
+  s.desk={at:start+.42,by:n,app:'code',title:'Untitled',rev:1,doc:mode==='keys'?{typing:{head:'',tail:'',text:'desk home row',rate:5}}:{},windows:['code']}
+  s.monitor={...s.monitor,mouse:{x:0,y:0}}
+  if(mode==='keys'||!params.has('seated'))ops=[{op:'type',seconds:3}]
+  after=()=>{if(mode==='mouse'&&s.time-start>.56)s.monitor.mouse={x:131,y:42,down:s.time-start<1.04}}
+  update=()=>desk.update(s)
+  at=()=>pt(-5.48,.95,-1.15);view=pt(.12,.49,-1);angle=39
+}
+if(layouts[mode]){
+  const music=new T.Group();scene.add(music)
+  const parts={},install=createInstruments({room:music,parts,keep,contact(){}})
+  for(let i=0;i<22;i++)install({})
+  for(const g of music.children)g.visible=g===parts[mode]
+  const [x,,z,r]=layouts[mode].home
+  if(mode==='synth'){
+    music.children[music.children.indexOf(parts.synth)+1].visible=true
+    Object.assign(p,{x:x+.46*Math.sin(r),z:z+.46*Math.cos(r),yaw:-r})
+  }else if(layouts[mode].portable){
+    Object.assign(p,{x:0,z:2.2,yaw:0})
+    s.instruments={[mode]:{by:n}}
+  }else Object.assign(p,{x:x+Math.sin(r)*.57,z:z+Math.cos(r)*.57,yaw:-r})
+  const line=(t,key,d=.25,hand)=>[t,key,d,.6,mode,'1',{hand}]
+  let notes
+  if(mode==='piano'){
+    Object.assign(p,stations.piano[0])
+    notes=[line(.49,48,.52,'left'),line(.49,55,.52,'left'),line(.49,60,.28,'right'),line(.49,64,.28,'right'),line(.49,67,.28,'right'),line(1.12,65,.28,'right')]
+    notes[0][6].pedal=.42
+    at=()=>pt(-5.131,.862,.97);view=pt(.27,.79,-1);angle=29
+    if(params.has('wide')){at=()=>pt(-5.03,.77,.90);view=pt(.45,.24,-1);angle=72}
+  }else if(mode==='guitar'||mode==='bass'){
+    notes=[line(.43,mode==='guitar'?54:34,.36),line(.89,mode==='guitar'?57:38,.28),line(1.3,mode==='guitar'?62:43,.31)]
+    at=()=>pt(-.11,1.07,1.95);view=pt(.19,.11,-1);angle=60
+  }else if(mode==='drums'||mode==='marimba'){
+    const drums=mode==='drums'
+    notes=[line(.43,drums?38:55,.1),line(.68,drums?36:60,.1),line(.92,drums?47:72,.1),line(1.27,drums?42:64,.1)]
+    at=()=>pt(x+.16*Math.sin(r),1.02,z+.16*Math.cos(r));view=pt(-.17,.65,-1);angle=61
+  }else{
+    notes=[line(.43,62,.27),line(.88,65,.26),line(1.28,69,.28)]
+    if(mode==='synth'){at=()=>pt(x,1.18,z);view=pt(.48,.31,.86);angle=63}
+    else{at=()=>pt(p.x,1.12,p.z-.23);view=pt(.39,.19,-1);angle=57}
+  }
+  s.tune={id:33,at:0,by:n,players:[n],notes,length:2}
+  update=()=>install(s)
+}
+if(['board','table','brush'].includes(mode)){
+  const table=mode==='table',tip=new T.Group();scene.add(tip)
+  if(table){
+    Object.assign(p,{x:3.25,z:1.84,yaw:0,held:'pen'})
+    box(3.45,.74,1.3,1.3,.08,.81,0x935c35)
+    box(3.45,.784,1.34,.51,.006,.34,0xf5f4e9)
+  }else{
+    Object.assign(p,{x:-.42,z:-3.44,yaw:0,held:'pen'})
+    box(0,1.43,-4.26,2.5,1.24,.02,0xf2f1e8)
+  }
+  ops=compile([{d:'M60 53 Q65 43 70 53 L74 46 Q80 57 87 48',tool:table?'pencil':mode==='brush'?'oil':'marker',width:2,color:'navy'}],{by:n,place:table?'table':'board'})
+  let prev=null
+  after=()=>{
+    const h=p.motor.right
+    if(s.lines.at(-1)&&h.nib){
+      const v=h.nib.tip
+      if(prev&&(p.action?.nib||p.lower?.nib&&s.time===p.lower.at)){
+        const a=pt(prev.x,prev.y,prev.z),d=pt(v.x,v.y,v.z).sub(a)
+        if(d.length()>.00001&&d.length()<.1){
+          const seg=box(a.x+d.x*.5,a.y+d.y*.5+.0006,a.z+d.z*.5+.0006,.0034,d.length(),.0034,0x12284f)
+          seg.quaternion.setFromUnitVectors(pt(0,1,0),d.normalize())
+        }
+      }
+      prev=v
+    }
+  }
+  update=()=>fitWritingTool(tip,p)
+  if(table){at=()=>pt(3.454,.83,1.37);view=params.has('over')?pt(.65,1.21,-.34):pt(-.56,.75,-.61);angle=17}
+  else{at=()=>pt(p.x+.185,1.46,-4.16);view=pt(.79,.25,.52);angle=21}
+}
+for(const o of people)if(!s.people[o.n].seated)snapPose(s,o.n)
+enqueue(s,n,ops)
+const look=camera.lookAt.bind(camera)
+camera.lookAt=()=>{
+  const a=at()
+  camera.position.copy(view).normalize().multiplyScalar(1.2).add(a)
+  camera.fov=angle;camera.updateProjectionMatrix();look(a)
+}
+lab.step=(seconds=0)=>{
+  for(let i=0;i<Math.round(seconds*60);i++){
+    tick(s,1/60);clock.t+=1/60;after()
+    for(const o of people){
+      const info={s,name:o.n,t:clock.t,dt:1/60,alive:true},person=s.people[o.n]
+      o.motion.update(person,info);o.face.update(person,info);o.soft.update(info.dt,person,info)
+    }
+  }
+  update();draw(0)
+}
+lab.step()
+document.title='ready'
+</script>

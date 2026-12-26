@@ -5,10 +5,14 @@ import {stepFeet} from '../web/stride.js'
 import {loadRig} from './rig.mjs'
 import {createMotion} from '../web/motion.js'
 import {createSoft} from '../web/soft.js'
-import {Vector3} from '../web/vendor/three.module.min.js'
+import {Group,Vector3} from '../web/vendor/three.module.min.js'
 import {stations} from '../web/places.js'
-import {playHands,pianoKey} from '../web/motion/keys.js'
+import {playingFingers,layouts} from '../web/fingering.js'
+import {playHands} from '../web/motion/keys.js'
 import {keyPosition} from '../web/deskkeys.js'
+import {compile} from '../web/strokes.js'
+import {surface} from '../web/board.js'
+import {fitWritingTool} from '../web/motion/props.js'
 
 const dt=1/60
 function scene(name='Leo',at={x:0,z:2.2,yaw:0}){
@@ -55,11 +59,11 @@ for(const name of ['Leo','Nia']){
     p.face={breath:false};motion.update(p,info);assert.equal(info.breathVolume,volume)
     t.diagnostic('1.35 m/s, slide '+(slide*1000).toFixed(3)+' mm, peak knee '+peak.toFixed(1)+'°, thigh '+low.toFixed(1)+' to '+high.toFixed(1)+'°')
   })
-  for(const kind of ['computer','piano'])test(name+' finger pads reach actual '+kind+' keys and release',{todo:kind==='piano'?'the 88 real keys and one hand controller, team 5 round 2':false},async t=>{
+  for(const kind of ['computer','piano'])test(name+' finger pads reach actual '+kind+' keys and release',async t=>{
     const {s,p}=scene(name,stations[kind][0]),b=await loadRig(name.toLowerCase()),motion=createMotion(b)
     const desk=kind==='computer'
     enqueue(s,name,[desk?{op:'type',text:'asdf jkl;zxcv',seconds:3}:
-      {op:'perform',notes:[[.43,55,.24],[.81,65,.34],[1.15,60,.21],[1.46,67,.24]]}])
+      {op:'perform',notes:[[0,55,.24],[.81,66,.34],[1.15,60,.21],[1.46,67,.24]]}])
     const fingers=new Set()
     let worst=0,count=0
     for(let i=0;i<200;i++){
@@ -73,7 +77,11 @@ for(const name of ['Leo','Nia']){
           if(desk){
             const key=keyPosition(p.action.lastKey.key)
             assert.ok(Math.abs(key.z-goal.z)<1e-6&&goal.y<key.y)
-          }else assert.ok(p.action.notes.some(([at,m,d])=>pad.distanceTo(pianoKey(m,p.action.t>=at&&p.action.t<at+d))<.004))
+          }else{
+            const note=playingFingers(s,name).find(q=>q.hand===side&&q.down>.98&&['thumb','index','middle','ring','pinky'][q.finger-1]===digit)
+            assert.ok(note&&note.key===note.midi-20&&Object.keys(layouts.piano.notes).length===88)
+            assert.ok(pad.distanceTo(note.point)<.004, name+' '+note.midi+' '+pad.distanceTo(note.point))
+          }
           worst=Math.max(worst,pad.distanceTo(goal));count++;fingers.add(side+digit)
         }
       }
@@ -148,19 +156,19 @@ test('steering and braking follow actual vehicle motion only while seated',()=>{
   delete p.ride;stepFeet(s,'Leo',dt)
   assert.equal(p.gait.corner,undefined)
 })
-test('external score can specify string contacts and separate stick grips',()=>{
-  const {s,p}=scene(),position={x:.18,y:1.1,z:1.9}
-  const note={position,hand:'right',finger:'ring',normal:{x:0,y:0,z:1},at:.4,duration:.21}
-  const playing={instrument:'guitar',notes:[note],time:.47}
-  p.action={op:'perform',t:.5,playing}
-  playHands(s,'Leo',dt)
-  assert.deepEqual(p.motor.right.pads.ring,{...position,weight:1})
-  assert.deepEqual(p.motor.right.keyNormal,note.normal)
-  playing.instrument='mallets';note.grip='handle'
-  playHands(s,'Leo',dt)
-  assert.deepEqual(p.motor.right.pads,{})
-  assert.ok(p.motor.right.fingers.middle>.6)
-  p.action=null;playHands(s,'Leo',dt)
+test('band hands follow real fret, pluck and mallet roles, with no studio gestures',()=>{
+  const {s,p}=scene()
+  s.instruments={guitar:{by:'Leo'}}
+  s.tune={id:1,at:0,by:'Leo',notes:[[.4,54,.25,.6,'guitar']]}
+  for(let i=0;i<30;i++){s.time+=dt;playHands(s,'Leo',dt)}
+  for(const q of playingFingers(s,'Leo')){
+    const h=p.motor[q.hand],digit=['thumb','index','middle','ring','pinky'][q.finger-1]
+    assert.equal(h.pads[digit].x,q.point.x)
+  }
+  s.tune={id:2,at:0,by:'Leo',notes:[[.8,72,.16,.6,'marimba']]}
+  for(let i=0;i<19;i++){s.time+=dt;playHands(s,'Leo',dt)}
+  assert.ok(p.motor.right.stick&&p.motor.right.fingers.middle>.6)
+  s.tune.studio=true;playHands(s,'Leo',dt)
   assert.equal(p.motor.right.keyed,undefined)
 })
 
@@ -188,13 +196,139 @@ for(const name of ['Leo','Nia'])test(name+' marker follows the ink, fingers clos
     assert.ok(Math.hypot(pen.x-4*(u-.5),pen.y-2.65+2*v,pen.z+4.1)<.001)
     assert.ok(Math.hypot(p.hand.x-pen.x,p.hand.y-pen.y,p.hand.z-pen.z)<1e-6)
     motion.update(p,{dt,name,s});rig.root.updateMatrixWorld(true)
-    for(const digit of ['thumb','index','middle','ring','pinky']){
+    for(const digit of ['thumb','index','middle']){
       const tip=rig.bones[digit+'_03_r']
       const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
-      const radius=Math.hypot(pad.x-pen.x,pad.y-pen.y)
-      assert.ok(radius>.032&&radius<.044,digit+' radius '+radius)
+      const nib=p.motor.right.nib
+      const error=pad.distanceTo(nib.pads[digit])
+      assert.ok(error<.005,digit+' grip error '+error)
+      assert.ok(Math.abs(nib.tip.z+4.25)<.001&&nib.length===.12&&nib.radius===.008)
+      const along=pad.sub(nib.tip).dot(nib.axis)
+      assert.ok(along>.03&&along<(digit==='thumb'?.09:.065))
     }
     checks++
   }
   assert.ok(checks>=12&&!p.motor.right.writing)
 })
+
+test('a seated operator tracks actual app inputs and releases the mouse at rest',()=>{
+  const {s,p}=scene('Nia',stations.computer[0])
+  enqueue(s,'Nia',[{op:'sit',target:'computer'}])
+  tick(s,.9)
+  s.desk={by:'Nia',at:s.time,app:'games',doc:{}}
+  s.monitor={mouse:{x:20,y:14}}
+  tick(s,dt)
+  assert.ok(!p.motor.instrument)
+  s.monitor.mouse.x+=14
+  tick(s,.36)
+  assert.ok(p.motor.right.pads.index&&Math.abs(p.hand.z+1.392)<.001)
+  s.monitor.key={until:s.time+.2,name:'j'}
+  tick(s,.15)
+  assert.equal(p.motor.right.pads.index.z,keyPosition('j').z)
+  tick(s,.68)
+  assert.ok(!p.motor.instrument&&!p.motor.right.keyed)
+  s.desk.by='Leo';s.monitor.mouse.down=true
+  tick(s,.1)
+  assert.ok(!p.motor.instrument)
+})
+
+test('legacy perform reaches key 1 through 88 on the instrument map',()=>{
+  const {s,p}=scene('Leo',stations.piano[0])
+  const notes=Array.from({length:88},(_,i)=>[.42+i*.32,21+i,.1])
+  enqueue(s,'Leo',[{op:'perform',notes}])
+  tick(s,.02)
+  for(const [at,midi] of notes){
+    s.time=s.tune.at+at+.01
+    playHands(s,'Leo',dt)
+    const [q]=playingFingers(s,'Leo')
+    assert.equal(q.key,midi-20)
+    const h=p.motor[q.hand],pad=h.pads[['thumb','index','middle','ring','pinky'][q.finger-1]]
+    assert.deepEqual(pad,{...q.point,weight:1})
+  }
+})
+
+test('approaching a person keeps the last free waypoint around a table',()=>{
+  const {s,p}=scene('Leo',{x:1.65,z:3.1,yaw:-Math.PI/2}),q=s.people.Nia
+  Object.assign(q,{x:.163,z:3.037,away:false});snapPose(s,'Nia')
+  enqueue(s,'Leo',[{op:'go',to:'Nia',near:1.05}])
+  for(let i=0;i<240;i++){
+    tick(s,dt)
+    assert.ok(Math.abs(p.x-.9)>=.64||Math.abs(p.z-3.1)>=.64)
+    if(!p.action)break
+  }
+  assert.ok(Math.hypot(p.x-q.x,p.z-q.z)<=1.06)
+  assert.equal(p.touch,'Arrived at Nia')
+})
+
+test('a conversation needs a real speaker, yields to a chosen gaze and never adds a gesture',()=>{
+  const {s,p}=scene('Leo',{x:-.5,z:2.2,yaw:1.12})
+  Object.assign(s.people.Nia,{x:.5,z:2.2,away:false})
+  s.minds.Leo.doing={kind:'talk',mine:true,with:'Nia',voiceId:7}
+  s.caption={id:7,who:'Leo',until:1.7}
+  tick(s,.1)
+  assert.equal(p.gait.tracking,undefined)
+  p.speaking=true;tick(s,.32)
+  assert.ok(p.gait.tracking.turn>0&&p.joints.headYaw>0&&p.joints.eyeYaw>0)
+  assert.ok(!p.gesture)
+  p.joints.headYaw=-13;tick(s,dt)
+  assert.equal(p.gait.tracking,undefined)
+  assert.equal(p.joints.headYaw,-13)
+  assert.equal(p.joints.eyeYaw,undefined)
+})
+
+for(const name of ['Leo','Nia']){
+  test(name+' plays a two-hand chord on the first beat and lifts the pedal',async()=>{
+    const {s,p}=scene(name,stations.piano[0]),b=await loadRig(name.toLowerCase()),motion=createMotion(b)
+    const notes=[48,55,60,64,67].map(m=>[0,m,.32,.6,'piano','1',{hand:m<60?'left':'right',pedal:.22}])
+    s.tune={at:.45,id:12,by:name,players:[name],notes,length:1.5}
+    let first,down=false,up=false
+    for(let i=0;i<66;i++){
+      tick(s,dt);motion.update(p,{s,name,dt});b.root.updateMatrixWorld(true)
+      const t=s.time-s.tune.at
+      const taps=playingFingers(s,name).filter(q=>q.down===1)
+      if(taps.length===5){
+        first??=t
+        for(const q of taps){
+          const digit=['thumb','index','middle','ring','pinky'][q.finger-1]
+          const tip=b.bones[digit+'_03'+(q.hand==='left'?'_l':'_r')]
+          const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
+          assert.ok(pad.distanceTo(q.point)<.004,q.midi+' pad error '+pad.distanceTo(q.point))
+        }
+      }
+      if(t>.35){
+        const foot=p.feet.right,goal=p.motor.pedal
+        const toe=new Vector3(foot.x+.154*Math.sin(foot.yaw),foot.y,foot.z-.154*Math.cos(foot.yaw))
+        assert.ok(toe.distanceTo(goal)<.001)
+        if(goal.y<.075)down=true
+        else if(down)up=true
+      }
+    }
+    assert.ok(first>=0&&first<.04&&down&&up)
+  })
+
+  test(name+' pencil starts at the traced point and three pads surround its barrel',async()=>{
+    const {s,p}=scene(name,{x:3.25,z:1.84,yaw:0,held:'pen'})
+    const rig=await loadRig(name.toLowerCase()),motion=createMotion(rig),tool=new Group()
+    enqueue(s,name,compile([{d:'M60 53 Q65 43 70 53 L74 46 Q80 57 87 48',tool:'pencil',width:2,color:'navy'}],{by:name,place:'table'}))
+    let samples=0
+    for(let i=0;i<80;i++){
+      tick(s,dt)
+      const line=s.lines.at(-1)?.[7],nib=p.motor.right.nib
+      if(!line?.trace||!nib)continue
+      const f=surface(line),[,,x,y]=line.trace
+      const mark=new Vector3(f.x+(x-75)*f.w/150,f.y,f.z+(y-50)*f.w/150)
+      motion.update(p,{s,name,dt});rig.root.updateMatrixWorld(true)
+      fitWritingTool(tool,p)
+      assert.ok(tool.position.distanceTo(mark)<.00001)
+      assert.equal(nib.length,.17);assert.equal(nib.radius,.004)
+      assert.ok(p.hand.y-f.y<.045)
+      for(const digit of ['thumb','index','middle']){
+        const tip=rig.bones[digit+'_03_r']
+        const pad=new Vector3(0,tip.position.length()*.73,0).applyMatrix4(tip.matrixWorld)
+        assert.ok(pad.distanceTo(nib.pads[digit])<.004)
+      }
+      samples++
+    }
+    assert.ok(samples>=12)
+  })
+}
