@@ -216,17 +216,6 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const holders=['telescope','computer','fabricator','kitchen','chest','entrance','clock','piano']
     .map(k=>decor?.parts[k]).filter(Boolean);
   for(const g of holders)g.addEventListener('childadded',mounted);
-  decor?.furniture?.done?.then(()=>{
-    if(disposed)return;
-    // Retain the exact live canvas and overlay a subtle reflection on the coating.
-    for(const node of [decor.furniture.nodes?.computer?.screen,decor.furniture.nodes?.fabricator?.panel]){
-      const display=node?.children.find(m=>m.isMesh);
-      if(!display?.material.isMeshBasicMaterial||!display.material.map)continue;
-      const screen=keep(new T.MeshStandardMaterial({color:0x111215,emissive:0xffffff,
-        emissiveMap:display.material.map,emissiveIntensity:.95,roughness:.29}));
-      roomReflection(screen,light.roomMix);display.material=screen;
-    }
-  });
   if(floor)roomReflection(floor.material,light.roomMix);
   decor?.parts.piano?.traverse(m=>{
     if(m.material!==clay)return;

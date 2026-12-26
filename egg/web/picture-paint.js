@@ -71,7 +71,7 @@ uniform sampler2D albedo,emission,environment;
 uniform mat4 viewMatrix;
 uniform vec3 glow,haze;
 uniform float density,opacity,rough,metal,cut,night;
-uniform bool unlit,receiveShadow,early,flutes;
+uniform bool unlit,receiveShadow,early;
 in vec3 P,V,N,C;
 in vec2 UV;
 out vec4 result;
@@ -114,17 +114,6 @@ void main(){
   vec3 outColor=base;
   if(!unlit){
     n=normalize(N)*(gl_FrontFacing?1.:-1.);
-    if(flutes){
-      float u=atan(P.x,P.z)*(336./6.283185307);
-      float pixel=max(fwidth(u),.0001);
-      float f=fract(u)-.5;
-      float groove=1.-smoothstep(.414-.5*pixel,.414+.5*pixel,abs(f));
-      float edge=smoothstep(.28,.49,abs(f))*sign(f);
-      float detail=1.-smoothstep(.42,1.28,pixel);
-      vec3 tangent=mat3(viewMatrix)*normalize(vec3(P.z,0.,-P.x));
-      n=normalize(n+.31*edge*detail*tangent);
-      base*=mix(.933,.64+.36*groove+.026*cos(3.14159265*(u-.5)),detail);
-    }
     eye=normalize(V);
     float r=clamp(rough+.3*length(fwidth(n)),.09,1.);
     a2=r*r*r*r;
@@ -253,7 +242,7 @@ export function createPaint(dark){
     if(pair[i])return pair[i]
     const p=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,
       defines:i===2?{BONES:1}:{},lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),
-        night:dark,flutes:value(!!m.userData.flutes),batch:value(i===1),vertexTint:value(!!m.vertexColors),early:value(false),
+        night:dark,batch:value(i===1),vertexTint:value(!!m.vertexColors),early:value(false),
         albedo:value(white),emission:value(white),environment:value(null),tint:value(m.color),chart:value(identity),
         rough:value(1),metal:value(0),opacity:value(1),cut:value(0),glow:value(new T.Color()),unlit:value(!!m.isMeshBasicMaterial),
         haze:value(black),density:value(0)}})
