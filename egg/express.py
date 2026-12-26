@@ -68,7 +68,7 @@ class Line(str):
 
 def read(text):
     """Splits a line into the spoken words and the cues. Brackets nobody understands are reported, not guessed."""
-    text, spoken, cues, tone, unknown, last = str(text or ""), "", [], [], [], 0
+    text, spoken, cues, tone, unknown, last, wait, before = str(text or ""), "", [], [], [], 0, 0, None
     if "[" not in text:
         return Line(text)
     total = _words(SPOKEN.sub(" ", text))
@@ -78,7 +78,12 @@ def read(text):
         count = _words(spoken)
         rest = max(0, total - count)
         # After the last word there is nothing to wait for but its end.
-        _cue(m.group(1), "start" if not count else min(count + 1, total), rest, cues, tone, unknown, .4 if count and count >= total else 0)
+        # Brackets in a row happen one after the other, like they are read.
+        wait = 0 if before != count else wait
+        end = .4 if count and count >= total else 0
+        _cue(m.group(1), "start" if not count else min(count + 1, total), rest, cues, tone, unknown, round(end + wait, 2))
+        own = re.search(r"(\d+(?:\.\d+)?) ?s(?:ec|econds?)?\b", m.group(1))
+        wait, before = wait + (min(6, float(own.group(1))) if own else 1.1), count
     line = Line(re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+", " ", spoken + text[last:])).strip())
     line.express, line.tone, line.unknown = cues[:8], tone[:6], unknown[:4]
     return line

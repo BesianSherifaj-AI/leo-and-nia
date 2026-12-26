@@ -266,7 +266,8 @@ export function open(s,n,p,a,dt,end,k){
     case 'greet':{
       const q=s.people[a.to],m=s.minds[a.to];a.limit=60
       if(!q||q.away||a.to===n)return fail('That person is not here')
-      const gap=a.kind==='hug'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n?q.action:null
+      if(p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
+      const gap=a.kind==='hug'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
       if(!a.met){
         // One walks, or both walk towards each other.
         if(dist(p,q)>gap+.12){
@@ -287,7 +288,7 @@ export function open(s,n,p,a,dt,end,k){
         const u=ease(clamp(waited/.4,0,1)),hold={'high five':1.7,'hug':1.25}[a.kind]||1.06
         p.hand=k.mix(p.hand,{...k.local(p,a.kind==='hug'?.3:.1,hold,gap*.46)},u)
         if(a.kind==='hug')p.left=k.mix(p.left,k.local(p,-.3,hold,gap*.46),u)
-        if(q===s.people.You&&waited>1.2||ready){a.joined=a.t;return}
+        if(ready){a.joined=a.t;return}
         if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}
         return
       }
@@ -296,9 +297,10 @@ export function open(s,n,p,a,dt,end,k){
       else if(a.kind==='hold hands')p.hand=k.mix(p.hand,mid(.98),u)
       else p.hand=k.mix(p.hand,mid(a.kind==='high five'?1.68+(t<.3?0:.02):a.kind==='fist bump'?1.16:1.05+.045*Math.sin(t*11)),u)
       if(a.kind==='fist bump')Object.assign(p.joints??={},{rightHand:90,rightIndex:90,rightMiddle:90,rightRing:90,rightPinky:90})
-      if((a.kind==='high five'||a.kind==='fist bump')&&!a.clap&&t>.25){a.clap=true;k.noise(s,n,p,'a clap of hands',6);sound(s,'0,0,0','clap',1);Object.assign(s.grid.shots.at(-1),mid(1.5))}
+      if((a.kind==='high five'||a.kind==='fist bump')&&n<a.to&&a.contact&&!a.clap&&t>.25){a.clap=true;k.noise(s,n,p,'a clap of hands',6);sound(s,'0,0,0','clap',1);Object.assign(s.grid.shots.at(-1),mid(1.5))}
       if(t<length)return
       p.joints={};k.rest(p)
+      if(!a.contact)return fail('No shared contact')
       for(const [x,y] of [[n,a.to]]){const mood=s.minds[x]?.mood;if(mood)mood.social=Math.min(100,mood.social+14)}
       s.bonds??={};const pair=[n,a.to].sort().join('+');s.bonds[pair]=(s.bonds[pair]||0)+1
       return end(true,'Shared a '+a.kind+' with '+a.to)

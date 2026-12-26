@@ -1,6 +1,6 @@
 // Everything the host may do to the world. One function per command, all plain state changes,
 // so the panel, a test and a future remote control use the same way in.
-import {halt,housing,owner} from './engine.js'
+import {halt,housing,owner,snapPose,ungrip} from './engine.js'
 import {addResident,removeResident,look,voice,checkName} from './cast.js'
 import {catalog} from './agenda.js'
 import {goalFor,activityRequest} from './life.js'
@@ -135,14 +135,23 @@ export function god(s,life){
     Object.assign(p,{x:free.x,z:free.z,y:floorAt(s,free.x,free.z,num(to?.y,0,30,0)),ride:null,ground:false,asleep:false,crouch:0,seated:false,sitProgress:0,seatAnchor:null,seatContact:null,air:false,vy:0,away:false})
     delete p.feet;delete p.lower
     // Hands and whatever they hold come along.
-    halt(s,n)
+    snapPose(s,n)
     if(n!=='You'&&s.minds[n].doing){s.minds[n].doing.sent=undefined;s.minds[n].doing.here=false}
+  }
+  function releaseItem(id){
+    const o=owner(s,id);if(!o)return
+    const p=s.people[o]
+    for(const k of ['held','heldLeft','belt','pocket'])if(p[k]===id)ungrip(s,p,k)
+    snapPose(s,o)
   }
   function give(n,id){
     const p=s.people[n==='You'?n:need(n)],b=s.items[id];if(!b)throw Error('That cannot be held.')
-    const o=owner(s,id);if(o)for(const k of ['held','heldLeft','belt','pocket'])if(s.people[o][k]===id)s.people[o][k]=null
-    if(p.held){const old=s.items[p.held];if(old)Object.assign(old,{vx:0,vy:0,vz:0})}
+    if(id==='cube'&&p.heldLeft&&p.heldLeft!==id)throw Error('The cube needs both hands free.')
+    releaseItem(id)
+    if(p.held){const old=ungrip(s,p);if(old)Object.assign(old,{vx:0,vy:0,vz:0})}
     p.held=id
+    if(id==='cube')p.brace='left'
+    snapPose(s,n)
   }
 
   // ---------- The world ----------
@@ -197,7 +206,7 @@ export function god(s,life){
   function item(id,at){
     const b=s.items[id];if(!b)throw Error('There is no such thing.')
     if(at==='home'){const h=homes[id];if(!h)return;at={x:h[0],y:h[1],z:h[2]}}
-    const o=owner(s,id);if(o)for(const k of ['held','heldLeft','belt','pocket'])if(s.people[o][k]===id)s.people[o][k]=null
+    releaseItem(id)
     const p=spotIn(at);Object.assign(b,{x:p.x,y:(p.y||0)+.3,z:p.z,vx:0,vy:0,vz:0,hidden:false})
   }
   const page=id=>id==='garden'?s.boards.garden:s

@@ -4,7 +4,12 @@ import {solids,surfaces,trees,boardSpots} from './places.js'
 // The worker and renderer use the same anatomical limits and direction conventions.
 const rad=Math.PI/180, clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x))
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x))
-const eyeOf=p=>({x:p.x,y:(p.y??0)+1.6-(p.crouch??0),z:p.z})
+const eyeOf=(p,size=p.size||1)=>({x:p.x,y:(p.y??0)+(1.6-(p.crouch??0))*size,z:p.z})
+const eyes=(s,n)=>{
+  const p=s.people[n],size=s.cast?.[n]?.look?.size||1,at=eyeOf(p,size)
+  at.y+=(1-size)*(p.sitProgress||0)*((p.seatContact?.y??.5)-(p.y??0))
+  return at
+}
 
 export function gazeAngles(p,eye=eyeOf(p)){
   const j=p.joints||{}, head=p.face?.head||{}, goal=p.face?.gaze
@@ -99,15 +104,27 @@ function advance(p,track,now){
   track.time=now
 }
 
-function apply(p,track,cue){
-  const at=track.time
+function apply(p,track,{cue,turn}){
+  const at=track.time, relax=cue.moves.some(m=>m.part==='relax')
+  const seconds=relax?0:cue.seconds
   function set(key,value){
     const target=destination(p,key), from=target[key]===undefined?0:target[key]
-    const stack=cue.seconds?(track.channels[key]?.stack||[{value:from}]):[]
-    stack.push(cue.seconds?{value,end:at+cue.seconds}:{value})
-    const duration=cue.seconds?Math.min(ease,.5*cue.seconds):ease
+    const stack=seconds?(track.channels[key]?.stack||[{value:from}]):[]
+    stack.push(seconds?{value,end:at+seconds}:{value})
+    const duration=seconds?Math.min(ease,.5*seconds):ease
     const c=track.channels[key]={at,from,duration,stack}
     render(p,key,c,at)
+  }
+  if(relax){
+    // Drop old holds, including unfinished beats, but keep choices after this
+    // release in the same utterance. Ease the muscles and hands back to rest.
+    track.channels={}
+    track.pending=track.pending.filter(e=>e.turn>=turn)
+    if(track.row?.turn<turn)track.row=null
+    for(const key of [...Object.keys(p.face.v),...axes])set(key,0)
+    for(const key of ['lids','gaze',...sides])set(key,null)
+    set('blink',true);set('breath',true)
+    if(p.lean){p.lean.wait=0;p.lean.left=0}
   }
   for(const {part,amount} of cue.moves){
     if(parts.has(part))for(const key of parts.get(part))set(key,amount)
@@ -121,21 +138,48 @@ function apply(p,track,cue){
   }
 }
 
+// A word that has already sounded can have a beat after the end of the clip.
+// Discard unreached words when their caption is replaced or interrupted.
+function endVoice(track){
+  const row=track.row
+  if(!row)return
+  for(const e of row.pending)if(e.at-(e.cue.after||0)<=row.elapsed+1e-9)
+    track.pending.push({...e,at:track.time+e.at-row.elapsed})
+  track.row=null
+}
+
+function playUntil(p,track,now){
+  track.pending.sort((a,b)=>a.at-b.at||a.turn-b.turn)
+  while(track.pending.length&&track.pending[0].at<=now+1e-9){
+    const e=track.pending.shift()
+    advance(p,track,Math.max(track.time,Math.min(now,e.at)))
+    apply(p,track,e)
+  }
+  advance(p,track,now)
+}
+
 // Start once on activation, after queue retiming. Never use p.speaking as a clock.
 export function start(s,n,cues,voice=null){
   const p=s.people[n]
   if(!p||!cues?.length)return
+  if(cues[0]==='release')cues=[{at:'start',moves:[{part:'relax'}]}]
   // A previously saved face may have only some of the controls.
   p.face={ease,gaze:null,lids:null,blink:true,breath:true,...p.face,v:p.face?.v||{},
     head:{turn:0,nod:0,tilt:0,...p.face?.head}}
   p.gesture={right:null,left:null,ease,...p.gesture}
   const tracks=s.expressions??={}
   const track=tracks[n]??={time:0,channels:{}}
+  track.pending??=[]
+  const turn=track.turn=(track.turn||0)+1
   const {times,estimated}=voice?wordTimes(voice):{times:[],estimated:new Set()}, elapsed=voice?.elapsed??0
-  const pending=cues.map(cue=>({cue,at:cue.at==='start'?0:times[cue.at-1]}))
+  const pending=cues.map(cue=>({cue,turn,at:(!voice||cue.at==='start'?0:times[cue.at-1])+(cue.after||0)}))
     .filter(row=>Number.isFinite(row.at)).sort((a,b)=>a.at-b.at)
-  while(pending.length&&pending[0].at<=elapsed)apply(p,track,pending.shift().cue)
-  if(voice)track.row=pending.length?{id:voice.id,key:voice.key,bound:!!s.caption,elapsed,pending}:null
+  if(voice){
+    endVoice(track)
+    while(pending.length&&pending[0].at<=elapsed)track.pending.push({...pending.shift(),at:track.time})
+    if(pending.length)track.row={id:voice.id,key:voice.key,bound:!!s.caption,turn,elapsed,pending}
+  }else for(const e of pending)track.pending.push({...e,at:track.time+e.at})
+  playUntil(p,track,track.time)
   return {estimatedWords:[...estimated].filter(i=>cues.some(c=>c.at===i))}
 }
 
@@ -144,24 +188,24 @@ export function step(s,dt){
   for(const [n,track] of Object.entries(s.expressions)){
     const p=s.people[n]
     if(!p?.face||!p.gesture){delete s.expressions[n];continue}
+    track.pending??=[]
     const now=track.time+dt, row=track.row
     if(row){
       const caption=s.caption
-      if(caption===null||row.bound&&!caption||caption&&((row.id!=null&&caption.id!==row.id)||
-          (row.key&&caption.key&&caption.key!==row.key)||(caption.who&&caption.who!==n)))track.row=null
+      if(row.bound&&!caption||caption&&((row.id!=null&&caption.id!==row.id)||
+          (row.key&&caption.key&&caption.key!==row.key)||(caption.who&&caption.who!==n)))endVoice(track)
       else{
         const elapsed=caption?.elapsed??row.elapsed+dt
         while(row.pending.length&&row.pending[0].at<=elapsed+1e-9){
-          const {at,cue}=row.pending.shift()
-          advance(p,track,Math.max(track.time,Math.min(now,now-(elapsed-at))))
-          apply(p,track,cue)
+          const e=row.pending.shift()
+          track.pending.push({...e,at:now-(elapsed-e.at)})
         }
         row.elapsed=elapsed
         if(!row.pending.length)track.row=null
       }
     }
-    advance(p,track,now)
-    if(!track.row&&!Object.keys(track.channels).length)delete s.expressions[n]
+    playUntil(p,track,now)
+    if(!track.row&&!track.pending.length&&!Object.keys(track.channels).length)delete s.expressions[n]
   }
 }
 
@@ -194,7 +238,7 @@ export function selfText(s,n){
   if(p.face?.blink===false)out.push('automatic blinking off')
   if(p.face?.breath===false)out.push('holding breath')
   if(p.face?.gaze&&!closed(p)){
-    const {yaw,pitch}=gazeAngles(p)
+    const {yaw,pitch}=gazeAngles(p,eyes(s,n))
     out.push('looking at yaw '+yaw.toFixed(2)+', pitch '+pitch.toFixed(2)+' radians')
   }
   for(const key of axes){
@@ -202,9 +246,9 @@ export function selfText(s,n){
     if(degrees)out.push('head '+key+' '+degrees+'°')
   }
   for(const side of sides)if(p.gesture?.[side]){
-    const right=side==='right', held=right?p.held:p.heldLeft, actual=right?p.hand:p.left, a=p.action
-    const busy=handOps.has(a?.op)&&(a.hand||'right')===side
-    const why=held?'holding '+held:busy?'working on '+a.op:''
+    const right=side==='right', held=right?p.held:p.heldLeft||(p.brace==='left'&&p.held), actual=right?p.hand:p.left, a=p.action
+    const motor=p.motor?.[side],busy=motor?.busy||handOps.has(a?.op)&&(a.hand||'right')===side
+    const why=held?'holding '+held:busy?a?'working on '+a.op:'already in use':motor?.blocked?'touching '+motor.blocked:''
     out.push(side+' hand'+(why?' gesture blocked, '+why:'')+
       (xyz(actual)?' at world ('+fixed(actual)+') m':why?'':' gesture requested'))
   }
@@ -226,7 +270,7 @@ function clearRay(s,viewer,other,a,b,d){
   for(const [name,p] of Object.entries(s.people))if(!p.away){
     if(hit(p.hand,.075)||hit(p.left,.075))return false
     if(name!==viewer&&name!==other){
-      const top=eyeOf(p).y
+      const top=eyes(s,name).y
       for(let y=top;y>=p.y;y-=.27)if(hit({x:p.x,y,z:p.z},.19))return false
     }
   }
@@ -255,7 +299,7 @@ function clearRay(s,viewer,other,a,b,d){
 export function seenText(s,viewer,other){
   const p=s.people[viewer], q=s.people[other], mind=s.minds?.[viewer]
   if(!p||!q||p===q||p.away||q.away||!mind||mind.vision===false||closed(p))return ''
-  const a=eyeOf(p), b=eyeOf(q)
+  const a=eyes(s,viewer), b=eyes(s,other)
   if(!xyz(a)||!xyz(b)||!Number.isFinite(p.yaw)||!Number.isFinite(q.yaw))return ''
   const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,d=Math.hypot(dx,dy,dz)
   if(d<.08||d>8)return ''

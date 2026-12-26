@@ -3,6 +3,7 @@
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
+import {gazeAngles} from './express.js';
 import {createDecor} from './decor.js';
 import {boardAt} from './outside.js';
 import {pots,boardSpots,land} from './places.js';
@@ -547,10 +548,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     // A small or tall resident keeps natural arms, and reaches exactly while touching something.
     let exact=1;
     const touching=new Set(['take','drop','draw','erase','wipe','spray','give','greet','point','press','blocks','make','place','touch','water','handover','highfive']);
-    function update(p) {
+    function update(p,sample) {
       const j=p.joints||{},crouch=p.crouch||0,sitting=p.sitProgress??(p.seated?1:0);
-      const want=size===1||p.action&&(touching.has(p.action.op)||p.lower?.bend!=null)?1:0;
-      exact=clock.alive&&size!==1?exact+(want-exact)*.16:want;
+      const want=size===1||p.held||p.heldLeft||p.lower||p.action&&touching.has(p.action.op)?1:0;
+      exact=want||!clock.alive?want:exact*Math.exp(-12*clock.dt);
       const low=!!(p.ground||p.ride);
       const radians=k=>(j[k]||0)*RAD;
       root.position.copy(xyz(p));root.rotation.y=-p.yaw;if(p.ground)root.position.y-=.18*size*clamp(crouch/.62,0,1);
@@ -568,24 +569,21 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const upperPoint=(x,y,z=0)=>vec(x,y,z).applyQuaternion(torsoRotation).add(vec(0,.925-crouch,0));
       const neck=upperPoint(0,.526,.012);
       between(torso,hip,neck);torso.scale.y/=.539;torso.rotateY(-yaw);
-      head.rotation.set(clamp((p.pitch||0)+radians('headPitch')+bend,-1.44,1.4),-yaw-radians('headYaw'),0,'YXZ');
+      const aim=gazeAngles(p),f=p.face||{},v=f.v||{};
+      head.rotation.set(aim.headPitch,p.yaw-aim.headYaw,-(f.head?.tilt||0)*RAD,'YXZ');
       // Rotate around the skull rather than translating the nose through the neck.
       const pivot=upperPoint(0,.675,.08);
       head.position.copy(pivot).sub(vec(0,0,.08).applyQuaternion(head.quaternion));
       const jaw=vec(0,-.052,.079).applyQuaternion(head.quaternion).add(head.position);
       between(throat,neck.clone().lerp(hip,.11),jaw);
       const t=clock.t+rhythm*3.7,alive=clock.alive;
-      mouth.visible=!!p.speaking;
-      if(alive&&p.speaking)mouth.scale.y=.0025+.0085*Math.abs(Math.sin(t*9.3)*Math.sin(t*5.1+1));
-      const shut=!!p.asleep||alive&&(t%(3.4+rhythm*.45)<.13||t%11.3<.1);
-      for(const lid of lids)lid.visible=shut;
-      if(alive&&!p.asleep){
-        // Breathing and small glances. Large, deliberate movements come from the engine.
-        const calm=p.action?.35:1;
-        head.rotation.y+=calm*(.07*Math.sin(t*.43)+.045*Math.sin(t*.97+2));head.rotation.x+=calm*.022*Math.sin(t*.71+1)+(p.speaking?.03*Math.sin(t*5.3):0);
-        torso.scale.x=torso.scale.z=1+.008*Math.sin(t*1.75);
-      }
-      for(const iris of eyes)iris.position.set(.016*Math.sin(radians('eyeYaw')),.01*Math.sin(radians('eyePitch')),-.006);
+      const lips=sample?.shapes||{},open=Math.max(v.jawOpen||0,lips.jawOpen||0,lips.viseme_aa||0,lips.viseme_oh||0,lips.viseme_E||0,lips.viseme_ou||0);
+      const aperture=open*(1-(lips.viseme_PP||0))*(1-(v.mouthClose||0));
+      mouth.visible=aperture>.02;mouth.scale.y=.002+.017*aperture;
+      const shut=!!p.asleep||f.lids==null&&f.blink!==false&&t%(3.4+rhythm*.45)<.13;
+      lids.forEach((lid,i)=>{lid.visible=shut||Math.max(f.lids||0,v[i?'eyeBlinkRight':'eyeBlinkLeft']||0)>.5});
+      if(alive&&f.breath!==false)torso.scale.x=torso.scale.z=1+.008*Math.sin(t*1.75);
+      for(const iris of eyes)iris.position.set(.016*Math.sin(aim.yaw-aim.headYaw),.01*Math.sin(aim.pitch-aim.headPitch),-.006);
       tag.position.set(p.x,root.position.y+(head.position.y+(style==='bun'?.4:.31))*size,p.z);
       for(const {side,shoulder,upper,fore,cuff,palm,fingers,thigh,shin,knee,shoe} of links){
         const key=side>0?'right':'left',sole=p.feet?.[key];
@@ -627,15 +625,16 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const people={},worn={};
   // Realistic bodies, unless the host chose the simple ones. `heard` gives the lips of whoever speaks aloud.
   const bodies=practiceOnly?null:createBodies(scene,{quality:options.eyes?'low':'high'});
-  let heard=null;
+  let heard=options.mouth;
   const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple';
   // Residents come, go and change their look at any time.
   function gather(s){
     const names=practiceOnly?['Leo']:Object.keys(s.people);
     for(const name of names){
-      const look=s.cast?.[name]?.look||looks[name]||looks.You,key=JSON.stringify(look);
+      const look=s.cast?.[name]?.look||looks[name]||looks.You,real=lifelike(s)&&!s.people[name]?.away,key=JSON.stringify(look)+real;
       if(worn[name]===key)continue;
-      people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;bodies?.wear(name,look);
+      people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;
+      if(real)bodies?.wear(name,look);else bodies?.drop(name);
     }
     for(const name of Object.keys(people))if(!names.includes(name)){people[name].drop();bodies?.drop(name);delete people[name];delete worn[name]}
   }
@@ -760,8 +759,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const [name,avatar] of Object.entries(people)){
       const p=s.people[name];
       if(p&&!p.away&&(!practice||name==='Leo')){
-        avatar.root.visible=avatar.tag.visible=true;avatar.update(p);
-        bodies?.update(name,p,avatar,{on:lifelike(s),t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth:heard?.(name)});
+        const mouth=heard?.(name);
+        avatar.root.visible=avatar.tag.visible=true;avatar.update(p,mouth);
+        bodies?.update(name,p,avatar,{on:lifelike(s),t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth});
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
     for(const [id,{g,r,shade}] of Object.entries(objects)) {
@@ -771,6 +771,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const holder=Object.keys(s.people).find(n=>{const q=s.people[n];return q.held===id||q.heldLeft===id||q.belt===id}),carrier=s.people[holder];
       const wearer=people[holder];
       if(wearer&&wearer.size!==1){const k=wearer.size+(1-wearer.size)*wearer.exact;g.position.sub(xyz(carrier)).multiplyScalar(k).add(xyz(carrier))}
+      if(carrier&&bodies?.ready(holder)&&carrier.belt!==id){
+        const side=carrier.held===id?'right':'left';
+        g.position.y+=carrier.motor?.[side]?.gripHeight||0;
+      }
       // Which board is this near, and where is it as seen from that board?
       const desk=boardSpots.find(b=>Math.hypot(p.x-b.x,p.z-b.z)<3.2)||boardSpots[0],dx=p.x-desk.x,dz=p.z-desk.z;
       const boardX=dx*Math.cos(desk.yaw)+dz*Math.sin(desk.yaw),boardZ=-dx*Math.sin(desk.yaw)+dz*Math.cos(desk.yaw)-4.1;
@@ -915,11 +919,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       cam.position.set(radius*Math.sin(azimuth),distance*Math.sin(elevation),radius*Math.cos(azimuth)).add(target);
       cam.position.y=Math.max(.12,cam.position.y);cam.lookAt(target);
     }else{
-      const p=s.people[who],j=p.joints||{};
+      const p=s.people[who];
       cam.aspect=aspect;cam.fov=70*(capture?1:eyeZoom);
-      people[who].head.getWorldPosition(cam.position);
-      const yaw=p.yaw+((j.headYaw||0)+(j.torsoYaw||0)+(j.eyeYaw||0))*RAD;
-      const pitch=(p.pitch||0)+((j.headPitch||0)+(j.torsoPitch||0)+(j.eyePitch||0))*RAD;
+      if(!bodies?.eyes(who,cam.position))people[who].head.getWorldPosition(cam.position);
+      const {yaw,pitch}=gazeAngles(p,cam.position);
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
     }
     if(scoped)focus.set(5.6+Math.sin(s.scope.az*RAD)*25,0,-.75-Math.cos(s.scope.az*RAD)*25);else if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
@@ -937,7 +940,14 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     decor?.view(free?shot.kind:abroad?'Valley':chosen,indoors,cam);
     chosenRing.visible=false;
     if(decor)decor.fx.visible=true;
-    const crowd=Object.values(s.people).filter(p=>!p.away&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<30).length;
+    cam.updateMatrixWorld();
+    const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+    const bounds=new T.Sphere();
+    const crowd=Object.values(people).filter(({root})=>{
+      if(!root.visible)return false;
+      bounds.radius=root.scale.y;bounds.center.copy(root.position);bounds.center.y+=bounds.radius*.85;
+      return frustum.intersectsSphere(bounds);
+    }).length;
     for(const [name,{head,root,tag,throat,shadow}] of Object.entries(people)){
       const p=s.people[name];
       if(!p||p.away||(practice&&name!=='Leo'))continue;
@@ -986,11 +996,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     invalidate,resetCamera,matchDrag,compare});
   function signature(s,chosen){
     const v=[chosen,!!s.practiceRoom,!!s.creative,!!s.scenery,azimuth,elevation,distance,topScale,pan.x,pan.y,pan.z,eyeYaw,eyePitch,eyeZoom,s.lines?.length,s.lines?.at(-1),
-      s.paint?.length,JSON.stringify(s.paint?.at(-1))];
+      s.paint?.length,JSON.stringify(s.paint?.at(-1)),s.caption?.id,s.caption?.elapsed,s.paused,lifelike(s),JSON.stringify(s.cast?.Leo?.look)];
     for(const p of Object.values(s.people)){
       v.push(p.x,p.y,p.z,p.yaw,p.pitch,p.crouch,p.walk,p.speaking,p.held,p.heldLeft,p.belt,p.pocket,
         p.hand?.x,p.hand?.y,p.hand?.z,p.left?.x,p.left?.y,p.left?.z,p.sitProgress,p.seated,
-        p.action?.op,p.lower?.bend,JSON.stringify(p.seatContact),JSON.stringify(p.joints),JSON.stringify(p.feet),JSON.stringify(p.elbows),JSON.stringify(p.knees));
+        p.action?.op,p.lower?.bend,JSON.stringify(p.seatContact),JSON.stringify(p.joints),JSON.stringify(p.feet),JSON.stringify(p.elbows),JSON.stringify(p.knees),
+        JSON.stringify(p.face),JSON.stringify(p.motor));
     }
     for(const p of Object.values(s.items))v.push(p.x,p.y,p.z);
     return v.join('|');
@@ -1011,7 +1022,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       gl.setPixelRatio(Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));
       gl.setSize(w,h,false);
     }
-    mode=chosen;latest=state;clock.t+=dt;clock.dt=dt;clock.alive=true;sync(state);
+    mode=chosen;latest=state;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
     speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&shot.kind==='Valley')&&(options.bubbles?options.bubbles(state):true));

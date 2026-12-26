@@ -5,6 +5,7 @@ import {B,cell,index,isSolid} from './grid.js'
 import {mass,width,depth,h,kindOf} from './item-spec.js'
 
 const histories=new WeakMap(),rad=Math.PI/180
+const supported=new Set(['apple','orange','ball','football','block'])
 const fingers=['thumb','index','middle','ring','pinky'],relaxed=[.26,.19,.25,.31,.37]
 const v=(x=0,y=0,z=0)=>({x,y,z}),dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z
 const add=(a,b,k=1)=>v(a.x+k*b.x,a.y+k*b.y,a.z+k*b.z)
@@ -82,7 +83,7 @@ function resting(p,sign,floor){
     free.x+=sign*.09*lift
   }
   if(floor)return blend(free,v(sign*.367,.721,.036),floor)
-  return seat?blend(free,v(sign*.128,.985,.247),seat):free
+  return seat?blend(free,v(sign*.128,1.005,.247),seat):free
 }
 
 const furniture=[...Object.entries(surfaces),...Object.entries(solids),...Object.entries(tops),
@@ -185,7 +186,16 @@ export function solveHands(s,n,dt){
       if(p.elbows)delete p.elbows[side]
     }
     const support=!busy&&!g&&!j[side+'Wrist']?floor||p.sitProgress||0:0
-    const normal=p.brace?v(-sign):arc(f.rotate(direction(g,j,side,sign)),directions.down,support)
+    // A large one-handed object rests on the open palm. The engine attaches
+    // its grip point there, so publish how far the centre is above that point.
+    const cradle=supported.has(id),action=p.action
+    let lift=1
+    if(cradle&&action&&(action.hand||'right')===side){
+      if(action.op==='take'&&action.lift)lift=clamp((action.t-action.lift.at)/.22,0,1)
+      else if(['place','drop','throw','stow'].includes(action.op))lift=clamp((.55-action.t)/.22,0,1)
+    }
+    h.gripHeight=cradle?(width[id]+.005)*lift:0
+    const normal=p.brace?v(-sign):cradle?directions.up:arc(f.rotate(direction(g,j,side,sign)),directions.down,support)
     const curl=id?grip(id):g?.fingers||fingers.map((d,i)=>{
       const angle=j[side+d[0].toUpperCase()+d.slice(1)]??j[side+'Hand']
       return angle==null?relaxed[i]*(1-.72*support):clamp(angle/90,0,1)

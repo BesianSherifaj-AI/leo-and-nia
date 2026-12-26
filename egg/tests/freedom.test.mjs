@@ -316,7 +316,9 @@ function makeBody(name){
     return bone
   })
   gltf.nodes.forEach((o,i)=>{for(const child of o.children||[])nodes[i].add(nodes[child])})
-  for(const i of gltf.scenes[gltf.scene||0].nodes)root.add(nodes[i])
+  const model=new T.Group()
+  root.add(model);model.rotation.y=Math.PI
+  for(const i of gltf.scenes[gltf.scene||0].nodes)model.add(nodes[i])
   root.updateMatrixWorld(true)
   for(const i of gltf.skins[0].joints){
     const bone=nodes[i]
@@ -341,13 +343,20 @@ function makeBody(name){
 }
 function faceRun(name,create,mode='idle',worker=express){
   const s=createWorld(),p=s.people[name],body=makeBody(name),face=create(body,{name})
+  // Motion rotates the root before each face update. Without this transform
+  // the very first frame incorrectly counts the entire spawn yaw as a look.
+  body.root.rotation.y=-p.yaw
+  body.root.position.set(p.x,p.y,p.z)
   p.pitch=0
   Object.assign(p.joints,{eyeYaw:0,eyePitch:0,headYaw:0,headPitch:0})
   worker?.start(s,name,[],null)
   p.face??={v:{},ease:0,head:{turn:0,nod:0,tilt:0},gaze:null,blink:true,breath:true,lids:null}
   if(mode==='override')p.face.blink=p.face.breath=false
   const alive=mode!=='paused'
-  const eyes=()=>['eye_l','eye_r','head','neck_01'].flatMap(k=>[...body.bones[k].position,...body.bones[k].quaternion])
+  const eyes=()=>['eye_l','eye_r','head','neck_01'].map(k=>{
+    const b=body.bones[k]
+    return {k,at:b.position.clone(),q:b.quaternion.clone()}
+  })
   const refs=body.faces.flatMap(m=>Object.entries(m.morphTargetDictionary).map(([k,i])=>[k,m.morphTargetInfluences,i]))
   const weights=k=>Math.max(...refs.filter(([key])=>key===k).map(([,v,i])=>v[i]))
   function frame(i,mouth=null){
@@ -382,8 +391,13 @@ function faceRun(name,create,mode='idle',worker=express){
   const first=eyes()
   for(let i=0;i<3600;i++){
     frame(i)
-    const pose=eyes()
-    if(pose.some((x,j)=>!Number.isFinite(x)||Math.abs(x-first[j])>1e-6))throw Error('eyes/head moved at tick '+i)
+    for(const [j,{k,at,q}] of eyes().entries()){
+      // q and -q are the same orientation. Only unrestrained eyes have the
+      // tiny fixation corrections measured in face.test.mjs.
+      const limit=mode==='idle'&&k.startsWith('eye_')?.21*Math.PI/180:1e-6
+      if(!(at.distanceTo(first[j].at)<=1e-6&&Math.abs(q.length()-1)<1e-6&&
+          q.normalize().angleTo(first[j].q.clone().normalize())<=limit))throw Error(k+' moved at tick '+i)
+    }
     if(p.gesture?.left||p.gesture?.right)throw Error('gesture without cue at tick '+i)
     if(p.face?.gaze||Object.values(p.face?.head||{}).some(Boolean))throw Error('gaze or head cue invented at tick '+i)
     if(Object.entries(p.face?.v||{}).some(([k,v])=>!blink.test(k)&&v))throw Error('expression invented at tick '+i)
@@ -405,6 +419,8 @@ await test('face controls',()=>{
   }})
   for(const mode of ['idle','override','paused','choice','audio'])faceRun('Leo',simulate,mode,null)
   assert.throws(()=>faceRun('Leo',b=>({update:()=>b.shape('mouthSmileLeft',.5)}),'idle',null),/mouthSmileLeft without cue/)
+  assert.throws(()=>faceRun('Leo',b=>({update:()=>b.bones.eye_l.rotateY(.005)}),'idle',null),/eye_l moved/)
+  assert.throws(()=>faceRun('Leo',b=>({update:()=>b.bones.eye_r.rotateY(.0005)}),'override',null),/eye_r moved/)
   assert.throws(()=>faceRun('Leo',b=>({update:(p,i)=>{
     simulate(b).update(p,i)
     if(i.mouth)b.shape('mouthSmileLeft',.5)

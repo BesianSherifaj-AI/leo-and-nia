@@ -25,16 +25,18 @@ def moment():
 def valid_cue(c):
     if c == "release":
         return True
-    if not isinstance(c, dict) or not c or c.keys() - {"at", "seconds", "moves", "look", "right", "left"}:
+    if not isinstance(c, dict) or not c or c.keys() - {"at", "after", "seconds", "moves", "look", "right", "left"}:
         return False
     at, seconds, moves = c.get("at", "start"), c.get("seconds", 0), c.get("moves", [])
     if at != "start" and (type(at) is not int or at < 1):
         return False
-    if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+    if any(type(t) not in (int, float) or not math.isfinite(t) or t < 0 for t in (seconds, c.get("after", 0))):
         return False
     return isinstance(moves, list) and all(
         isinstance(m, dict) and m.keys() == {"part", "amount"} and isinstance(m["part"], str)
-        and type(m["amount"]) in (int, float) and 0 <= m["amount"] <= 1 for m in moves)
+        and type(m["amount"]) in (int, float) and
+        (-75 <= m["amount"] <= 75 if m["part"] in ("turn", "tilt", "nod", "lean", "bend") else 0 <= m["amount"] <= 1)
+        for m in moves)
 
 
 def run(think, context, repeats=10):
@@ -51,7 +53,7 @@ def run(think, context, repeats=10):
             do, say, cues = r["do"], r["say"], r.get("express")
             if not isinstance(do, str) or do not in base["options"] or not isinstance(say, str):
                 raise ValueError
-            if "express" in r and (not isinstance(cues, list) or len(cues) > 6 or not all(map(valid_cue, cues))):
+            if "express" in r and (not isinstance(cues, list) or len(cues) > 8 or not all(map(valid_cue, cues))):
                 raise ValueError
             row.update(do=do, say=say, express=copy.deepcopy(cues))
         except Exception as exc:
@@ -188,7 +190,19 @@ def audit():
         if kind == "choose":
             require("nothing" in fields["do"]["enum"] and "nothing" in text, "no inactivity option")
             require("accept" in fields and fields["accept"]["type"] == "boolean" and "turn it down" in text, "no wish refusal")
-            require("express" in fields and "tone" in fields, "missing express/tone support")
+            # Contract §5 puts choices inside say. Exercise the entire free-choice
+            # path so a dropped cue or tone fails even with the correct prompt.
+            require("square brackets" in text and "Voice:" in text, "missing control instructions")
+            sys.modules["inference"].decide = lambda *_a, **_k: dict(
+                thought="", feeling="", goal="", do="nothing", idea="", minutes=1,
+                say="[quieter, left brow up] Hello", **{"with": "alone"})
+            try:
+                choice = life.think("choose", moment())
+                require(choice["say"] == "Hello" and choice.get("tone") == [{"volume": 45}]
+                        and any(m["part"] == "left brow up" for c in choice.get("express", []) for m in c["moves"]),
+                        "missing express/tone support")
+            finally:
+                sys.modules["inference"].decide = capture
         if kind == "hear":
             require("no" in fields["kind"]["enum"] and "yes or no" in text and not fields["steps"].get("minItems"), "refusal unavailable")
         if kind == "asked":

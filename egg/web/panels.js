@@ -53,12 +53,14 @@ export function createPanels(app){
     const n=app.who
     if(!n||!H().minds?.[n])return overview(c)
     const m=()=>H().minds?.[n]||{mood:{},tasks:[],book:[]},cast=()=>H().cast?.[n]||{look:{},voice:{}},edit=o=>send('resident','edit',n,o),pub=()=>s().minds?.[n]||{}
-    const title=h('input',{value:n,maxLength:16,'aria-label':'Name'}),now=h('div'),last=h('small')
+    const title=h('input',{value:n,maxLength:16,'aria-label':'Name'}),now=h('div'),last=h('small'),hands=h('p.note')
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
     c.bind(()=>{
       const d=pub().doing,q=m();text(now,(q.thinking?'Thinking… ':'')+(q.label||pub().label||'')+(d?.title?': '+d.title:'')+(d?.thought?'. “'+d.thought+'”':''))
       text(last,q.error?'Last problem: '+q.error:q.last?.text?(q.last.ok?'Last result: ':'Did not work: ')+q.last.text:'');last.hidden=!last.textContent
+      const p=s().people[n],hand=(side,id)=>id?nameOf(id):p?.motor?.[side]?.busy?'busy':'free'
+      text(hands,'Right hand '+hand('right',q.held)+' · Left hand '+hand('left',q.heldLeft||(p?.brace==='left'&&q.held))+(q.hands?'. '+q.hands:''))
     })
     // Orders and plans.
     const job=h('input',{placeholder:'Add to the list, for example: water the garden',maxLength:300,'aria-label':'New task'}),add=h('form.row',null,job,h('button',null,'Add'))
@@ -96,9 +98,9 @@ export function createPanels(app){
         c.toggle('Free time',()=>m().initiative,v=>edit({initiative:v}),'Chooses what to do, or to do nothing'),c.toggle('Can see',()=>m().vision,v=>edit({vision:v}),'Looks at pictures of the world and of own drawings'),c.toggle('Can hear',()=>m().hearing,v=>edit({hearing:v}),'Notices what happens nearby')),
       group(['Notebook',used],book,pen,button('Clear the notebook',()=>send('book',n,'clear'),'quiet')),
       group('Look',h('div.chips',null,paint('skin','Skin'),paint('hair','Hair'),paint('shirt','Top'),paint('pants','Trousers'),paint('tag','Name')),
-        c.pick('Body',[['','By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick('Hair style',styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider('Size',{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
+        c.pick('Body',[['',n==='Leo'||n==='Nia'?'Original':'By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick('Hair style',styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider('Size',{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
       group('Voice',c.pick('Windows voice',voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider('Speed',{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider('Pitch',{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak),
-      group('Hands',row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),
+      group('Hands',hands,row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),
       group('Move out',note(n+' leaves with all memories. Buildings and drawings stay.'),sure('Remove '+n,()=>{app.select(null);send('resident','drop',n)}))]
   }
   const overview=c=>{

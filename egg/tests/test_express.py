@@ -37,6 +37,11 @@ class Brackets(unittest.TestCase):
         self.assertEqual(list(express.read("[smolders] Hm.").unknown), ["smolders"])
         self.assertFalse(express.read("[not smiling] Hm.").express)
 
+    def test_brackets_in_a_row_follow_each_other(self):
+        starts = [c.get("after", 0) for c in express.read("[look up] [lips pressed 2s] [smile]").express]
+        self.assertEqual(starts, [0, 1.1, 3.1])
+        self.assertEqual([c.get("after", 0) for c in express.read("[look up] Oh. [smile] Yes.").express], [0, 0])
+
     def test_voice_and_hands(self):
         line = express.read("[quieter] It is a secret. [pause 1s, both hands out palm up] Nobody knows.")
         self.assertIn({"volume": 45}, line.tone)

@@ -595,7 +595,7 @@ function seatMotion(s,n,p,a,dt,end){
   if(Math.abs(contact.y-bench.top)>.001||Math.abs(contact.x-bench.x)+.22>bench.rx||
     Math.abs(contact.z-bench.z)+.15>bench.rz)return end(false,'Seat support missed')
   p.seated='bench';p.seatContact=contact
-  end(true,'Seated on bench with hip support and planted feet')
+  end(true,s.cast?.[n]?.look?.size<1?'Seated on bench with feet off the floor':'Seated on bench with hip support and planted feet')
 }
 function turnTo(p,b){if(dist(p,b)>.001)p.yaw=angle(p,b)}
 function validHand(p,b,bend=p.crouch){return Math.hypot(dist(p,b),p.y+1.24-bend-b.y)<1.01}
@@ -606,7 +606,7 @@ export function pickupReach(p,b){
   const ok=distance<=.82&&b.y<=2.15&&validHand(p,b,bend)
   return {ok,bend,distance,from:coords(p),position:coords(b)}
 }
-function ungrip(s,p,slot='held'){
+export function ungrip(s,p,slot='held'){
   const item=s.items[p[slot]];p[slot]=null
   if(slot==='held'){p.offer=null;delete p.brace}
   return item

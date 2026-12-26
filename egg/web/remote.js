@@ -11,9 +11,10 @@ function blend(a,b,t,key){
 const jumped=(a,b)=>!a||!b||Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>.9
 export function between(a,b,t){
   const mix=(from,to)=>Object.fromEntries(Object.entries(to||{}).map(([k,v])=>[k,jumped(from?.[k],v)&&v.x!==undefined?v:blend(from?.[k],v,t)]))
-  return {time:a.time+(b.time-a.time)*t,people:mix(a.people,b.people),items:mix(a.items,b.items),gear:mix(a.gear,b.gear)}
+  const caption=a.caption?.id===b.caption?.id&&a.caption?.key===b.caption?.key?blend(a.caption,b.caption,t):b.caption
+  return {time:a.time+(b.time-a.time)*t,caption,people:mix(a.people,b.people),items:mix(a.items,b.items),gear:mix(a.gear,b.gear)}
 }
-const moving=snap=>({time:snap.time,people:snap.people,items:snap.items,gear:snap.gear})
+const moving=snap=>({time:snap.time,caption:snap.caption,people:snap.people,items:snap.items,gear:snap.gear})
 
 export function connect(key,{ready,change,error,note,closed,state}){
   const c={s:{},h:{},live:false,role:'',send}
@@ -81,7 +82,7 @@ export function connect(key,{ready,change,error,note,closed,state}){
   setInterval(()=>{if(!stop&&socket?.readyState===1&&performance.now()>until){until=performance.now()+20000;socket.close()}},2000)
   // State for the current animation frame, about three packets behind.
   c.view=()=>{
-    if(frames.length<2)return c.s
+    if(frames.length<2||c.s.paused)return c.s
     // With time running faster than the clock, the newest frame is the honest one.
     const speed=(frames.at(-1).time-frames[0].time)/Math.max(1,frames.length-1)
     const t=performance.now()/1000-lead-Math.max(.085,speed*2.4)

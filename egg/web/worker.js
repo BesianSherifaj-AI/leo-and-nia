@@ -17,6 +17,8 @@ import {inView} from './agent.js'
 import {veil} from './mind.js'
 import {step as express} from './express.js'
 import {follow} from './cues.js'
+import {feelText} from './touch.js'
+import {createSpeech} from './speech.js'
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
@@ -35,7 +37,8 @@ window.boot=async function(key,url){
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
   const crew=()=>Object.keys(s.minds)
-  const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true})
+  const speech=createSpeech(s,api)
+  const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth})
   for(const p of Object.values(s.people))p.speaking=false
   let model=first,paused=!!s.paused
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
@@ -49,11 +52,17 @@ window.boot=async function(key,url){
   let number=0
   // The name of the town never reaches a window that can be on a stream.
   const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=JSON.stringify(data,compact);socket.send(audience+(audience==='A'?veil(s,text):text))}}
+  function withTouch(n,perception){
+    const feeling=feelText(s,n)
+    if(!feeling||!perception?.touch||perception.touch.includes(feeling))return perception
+    return {...perception,touch:[...perception.touch,feeling]}
+  }
   const brain=(kind,context)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();f(v)}
     const timer=setTimeout(()=>asked.get(id)?.no(Error('The model took too long.')),180000)
     asked.set(id,{kind,name:context.name,ok:done(resolve),no:done(reject)})
+    if(context.senses)context={...context,senses:withTouch(context.name,context.senses)}
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
@@ -69,8 +78,7 @@ window.boot=async function(key,url){
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
-    engaged:()=>false,brain,
-    speak:(row,tone)=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;const v=s.cast[row.who]?.voice||{};return api('speak',{id:row.key,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch,tone})}}})
+    engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
@@ -104,7 +112,7 @@ window.boot=async function(key,url){
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.grid.makes.filter(m=>m.done).length
-    return {minds,flag:s.flag||null,caption:s.caption,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
+    return {minds,flag:s.flag||null,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
@@ -128,7 +136,7 @@ window.boot=async function(key,url){
     if(!peek||!s.minds[peek])return null
     if(shown&&shown.n===peek&&s.time-shown.at<.9&&s.time>=shown.at)return shown
     const p=s.people[peek],m=s.minds[peek],near=nearOf(peek)
-    return shown={n:peek,at:s.time,...senses(s,peek),clock:clockText(s),date:dateText(s),air:airTemperature(s),energy:Math.round(m.mood.energy),feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',see:m.doing?.see||'',held:[p.held,p.heldLeft].filter(Boolean).map(id=>s.things.find(t=>t.id===id)?.name||id.replace(/\d+$/,'')),bag:p.bag||{},near}
+    return shown={n:peek,at:s.time,...withTouch(peek,senses(s,peek)),clock:clockText(s),date:dateText(s),air:airTemperature(s),energy:Math.round(m.mood.energy),feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',see:m.doing?.see||'',held:[p.held,p.heldLeft].filter(Boolean).map(id=>s.things.find(t=>t.id===id)?.name||id.replace(/\d+$/,'')),bag:p.bag||{},near}
   }
   function hostView(){
     const recent=times.filter(t=>performance.now()-t[0]<60000)
@@ -136,7 +144,7 @@ window.boot=async function(key,url){
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
       minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.slice(-24).map(task),book:m.book,error:m.error||'',feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
-        held:p.held||null,ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
+        held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}
@@ -144,6 +152,8 @@ window.boot=async function(key,url){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
       gear:Object.fromEntries(s.things.map(t=>[t.id,t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    snap.caption=speech.caption()
+    snap.paused=paused
     const out={full,snap}
     // Wipes can clear and replace ink between two consecutive messages.
     for(const [id,q] of Object.entries(sheets)){
@@ -222,7 +232,9 @@ window.boot=async function(key,url){
     reset(s,kind)
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
-    s.caption=null;s.lines2=[];s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
+    s.caption=null;s.lines2=[];delete s.expressions;speech.reset()
+    for(const p of Object.values(s.people)){delete p.face;delete p.gesture;delete p.lean;p.speaking=false}
+    s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
   }
   const doors={
     attach(){watch=true;full=true},
@@ -313,13 +325,13 @@ window.boot=async function(key,url){
   let publish=0
   setInterval(()=>{
     if(quitting||socket.readyState!==1)return
-    const now=performance.now(),dt=Math.max(0,Math.min(.25,(now-lastTick)/1000))
+    const now=performance.now(),elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
     if(!conflict&&!paused){
       walk(dt,now)
+      speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
       // Faster time runs more engine steps. The residents think as fast as the model allows.
       for(let left=dt*(s.settings.speed||1);left>1e-6;left-=.25)tick(s,Math.min(.25,left))
-      if(s.caption&&s.time<=s.caption.until)s.caption.elapsed=(s.caption.elapsed||0)+dt
-      life.step();host.step();express(s,dt);follow(s,dt)
+      life.step();host.step()
     }
     lastTick=now
     if(!paused)dirty=true

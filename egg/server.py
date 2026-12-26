@@ -329,10 +329,13 @@ def turn(room, data):
 
 def speak(room, data):
     number = lambda key: int(data.get(key) or 0) if isinstance(data.get(key), (int, float)) else 0
-    tone = [t for t in data.get("tone") or [] if isinstance(t, dict) and all(k in ("rate", "pitch", "volume", "at", "ms") and isinstance(v, int) for k, v in t.items())][:6]
+    rows = data.get("tone")
+    tone = [t for t in rows if isinstance(t, dict) and set(t) in ({"rate"}, {"pitch"}, {"volume"}, {"at", "ms"})
+            and all(type(v) is int for v in t.values())][:6] if isinstance(rows, list) else []
     room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 320), str(data.get("name") or ""), number("rate"), number("pitch"), tone)
     # The mouth shapes and the length of the clip. The words wait for it, so both begin together.
-    return {"ok": True, "timeline": room.voice.timeline(data["id"], 4)}
+    line = room.voice.timeline(data["id"], 4)
+    return {"ok": line is not None, "timeline": line}
 
 
 def quit_room(room, data):

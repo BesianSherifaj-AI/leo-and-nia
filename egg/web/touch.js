@@ -149,7 +149,7 @@ export function stepTouch(s,dt,events=[]){
       strain(b,side+' arm',effort,dt)
     }
     const seated=!!(p.seatContact||p.ground),force=(weight(p)+b.loadKg)*(9.81+Math.min(30,(p.motor?.landing||0)/.12))
-    if(seated)add(b,'hips',p.ground?'ground':p.seated,force*.76)
+    if(seated)add(b,'hips',p.ground?'ground':p.seated,force*(count?.76:1))
     for(const side of sides){
       const foot=p.feet?.[side],share=count>0?foot.support/count:0
       if(share&&!p.air&&!p.ride){

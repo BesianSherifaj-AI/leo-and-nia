@@ -4,7 +4,7 @@
 // act=[{"op":"walk","amount":2}]  real engine actions for Leo (and the same for Nia with who=both or nia)
 // window.lab.step(seconds) moves time on in 1/60 s steps and draws. window.lab.info() gives numbers.
 import * as T from '../../web/vendor/three.module.min.js'
-import {createWorld,enqueue,tick} from '../../web/engine.js'
+import {createWorld,enqueue,tick,snapPose} from '../../web/engine.js'
 import {loadHuman} from '../../web/human.js'
 import {createMotion} from '../../web/motion.js'
 import {createSoft} from '../../web/soft.js'
@@ -24,6 +24,7 @@ const s=createWorld(),people=[],clock={t:0,alive:true}
 // Free floor in the middle of the Egg, side by side, both looking down -Z.
 names.forEach((n,i)=>{const p=s.people[n];p.x=names.length>1?(i?.45:-.45):0;p.z=2.2;p.yaw=0})
 s.people.You.x=4;s.people.You.z=4.5
+for(const n in s.people)snapPose(s,n)
 for(const n of names){
   const body=await loadHuman(n.toLowerCase(),s.cast?.[n]?.look||{},q.get('models')?{from:q.get('models')}:{})
   scene.add(body.root);for(const [k,v] of Object.entries(json('shapes',{})))body.shape(k,v)

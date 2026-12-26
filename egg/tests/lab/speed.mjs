@@ -1,7 +1,7 @@
 // shot.py . work/speed.jpg "count=1" "count=2" "count=4" "count=12" --page tests/lab/speed.html --size 1920x1080 --js "lab.info()"
 // Append &models=/bodies/&modules=human to each view to use the shared loader and assets.
 import * as T from '../../web/vendor/three.module.min.js'
-import {createWorld,enqueue,tick,housing} from '../../web/engine.js'
+import {createWorld,enqueue,tick,housing,snapPose} from '../../web/engine.js'
 import {addResident} from '../../web/cast.js'
 import {loadHuman} from '../../web/human.js'
 import {createMotion} from '../../web/motion.js'
@@ -110,7 +110,8 @@ for(let i=0;i<count;i++){
   const type=i%2?'Nia':'Leo',name=i<2?type:'Extra '+String.fromCharCode(65+i)
   if(i>=2)addResident(s,name,{look:s.cast[type].look},housing(s))
   const p=s.people[name],look=s.cast[name].look
-  Object.assign(p,{x:(i-(count-1)/2)*.81,y:0,z:0,yaw:0,gait:null,feet:null})
+  Object.assign(p,{x:(i-(count-1)/2)*.81,y:0,z:0,yaw:0})
+  snapPose(s,name)
   const b=await loadHuman(type.toLowerCase(),look,{quality,from:q.get('models')||undefined})
   b.root.scale.setScalar(look.size);scene.add(b.root)
   const detail=count>4||camera.position.distanceTo(new T.Vector3(p.x,1,p.z))>8?'far':'near'

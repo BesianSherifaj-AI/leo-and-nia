@@ -27,7 +27,7 @@ const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000
 const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pixels:2_600_000,hover:e=>{mouse=e}})
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
-scene.hear(n=>sound.mouth?.(n)||null)
+scene.hear(sound.mouth)
 let mouse=null
 
 // ---------- What the panels may use ----------
@@ -341,12 +341,12 @@ function frame(now){
   if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
   if(app.who&&!s.people[app.who])scene.select(null)
   const lens=lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
+  sound.update(s)
   scene.render(s,lens,dt);hud.update(view,room.h.hud,s)
   const tube=$('tube');tube.hidden=lens!=='Scope'||!s.scope;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
   preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(c[0]):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),c.who+': '+c.text);$('caption').classList.toggle('on',on)
-  sound.update(s)
 }
 requestAnimationFrame(frame)
 window.egg={room,scene,app}

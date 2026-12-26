@@ -92,14 +92,17 @@ export function stepFeet(s,n,dt,correction){
   if(chair||floor){
     delete g.swing
     p.knees={}
+    // A shorter shin cannot keep the shoe on the floor and the hip on this
+    // fixed bench. Unload the feet as the seat takes the weight.
+    const hang=chair?Math.max(0,1-(s.cast?.[n]?.look?.size||1))*smooth(seat):0
     for(const side of sides){
       const sign=side==='left'?-1:1,yaw=chair?Math.PI:p.yaw
       const progress=chair?0:unit(p.crouch/.62)
       const u=smooth(unit((progress-(sign<0?.08:.54))/.46))
-      const foot=point(chair||p,yaw,sign*(.103+.1*u),0,.012+u*(.53+sign*.07))
+      const foot=point(chair||p,yaw,sign*(.103+.1*u),surfaces.bench.top*hang,.012+u*(.53+sign*.07)-.485*hang)
       foot.yaw=yaw+sign*(.055+.22*u)
       foot.y+=.048*4*u*(1-u)
-      p.feet[side]=sole(foot,u>0&&u<1?0:1)
+      p.feet[side]=sole(foot,hang||u>0&&u<1?0:1)
       const hip=point(p,yaw,sign*.103,.91-p.crouch-m.drop,0)
       const f=(foot.x-hip.x)*Math.sin(yaw)-(foot.z-hip.z)*Math.cos(yaw)
       const y=hip.y-foot.y-.104,d=Math.max(.001,Math.hypot(y,f))

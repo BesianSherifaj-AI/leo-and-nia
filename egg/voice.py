@@ -87,6 +87,7 @@ def _timeline(pcm, spans, events, stream):
 class Voice:
     def __init__(self, keep=36):
         self.jobs = queue.Queue(maxsize=24)
+        self.pending = {}
         self.clips = OrderedDict()
         self.ready = threading.Condition()
         self.keep = keep
@@ -97,13 +98,19 @@ class Voice:
         threading.Thread(target=self._run, daemon=True).start()
 
     def say(self, key, who, text, name="", rate=0, pitch=0, tone=None):
-        if self._offline:
-            return
-        try:
-            self.jobs.put_nowait((str(key), str(who), text, name, rate, pitch, tone))
-        except queue.Full:
-            self.error = "Full"
-            self._publish(str(key), None, None)
+        key = str(key)
+        job = (key, str(who), text, name, rate, pitch, tone)
+        with self.ready:
+            if self._offline:
+                return
+            # A restored session can reuse a caption number. Retire both halves together.
+            self.clips.pop(key, None)
+            self.pending[key] = job
+            try:
+                self.jobs.put_nowait(job)
+            except queue.Full:
+                self.error = "Full"
+                self._publish(job, None, None)
 
     def clip(self, key, wait=5):
         return self._get(str(key), wait)[0]
@@ -116,8 +123,12 @@ class Voice:
             self.ready.wait_for(lambda: key in self.clips or self._offline, wait)
             return self.clips.get(key, (None, None))
 
-    def _publish(self, key, data, timeline):
+    def _publish(self, job, data, timeline):
+        key = job[0]
         with self.ready:
+            if self.pending.get(key) is not job:
+                return  # Superseded while SAPI was working.
+            del self.pending[key]
             self.clips[key] = (data, timeline)
             self.clips.move_to_end(key)
             while len(self.clips) > self.keep:
@@ -157,7 +168,8 @@ class Voice:
             return
         self.started.set()
         while True:
-            key, who, text, name, rate, pitch, tone = self.jobs.get()
+            job = self.jobs.get()
+            _, who, text, name, rate, pitch, tone = job
             try:
                 stream = win32com.client.Dispatch("SAPI.SpMemoryStream")
                 stream.Format.Type = 22  # 22 kHz, 16 bit, mono
@@ -189,4 +201,4 @@ class Voice:
             except Exception as exc:
                 self.error = type(exc).__name__
                 data = timeline = None
-            self._publish(key, data, timeline)
+            self._publish(job, data, timeline)
