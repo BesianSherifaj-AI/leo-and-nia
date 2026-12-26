@@ -1,6 +1,7 @@
 // Sound for a window: the piano in the room, both voices and quiet room effects.
 // Everything is synthesised or spoken locally, so a stream has no music claims.
 import {compose} from './music.js'
+import {createBeat} from './stagebeat.js'
 
 // SAPI 0..21. Most consonants barely change the lip opening. The vowel
 // targets already move the jaw, so only a small extra excursion follows RMS.
@@ -71,6 +72,7 @@ function outputTime(ac){
 }
 
 export function createSound(key,levels={}){
+  const beat=createBeat()
   const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
   let ac,out,bus={},started=false,tuneId=0,cursor=0,last={},voice=null,seen=null,heard=null,back=null,noise
   function start(){
@@ -195,7 +197,7 @@ export function createSound(key,levels={}){
     }
     // Optional background music. New each time, and silent while someone plays.
     const playing=t&&!t.over&&s.time<t.at+t.length
-    if(level.music>0&&!playing&&!s.paused){
+    if(level.music>0&&!playing&&!beat(s,ac,bus.music)&&!s.paused){
       if(!back||back.done<now-4)back={notes:compose(s.sky?.hour>19||s.sky?.hour<6?'dreamy':'calm').notes,at:now+.4,i:0,done:Infinity}
       while(back.i<back.notes.length&&back.at+back.notes[back.i][0]*1.15<now+.25){const [a,midi,len,vel]=back.notes[back.i++];note(Math.max(now,back.at+a*1.15),midi-(midi>66?0:0),len*1.6,vel*.6,bus.music,true)}
       if(back.i>=back.notes.length&&back.done===Infinity)back.done=now+3

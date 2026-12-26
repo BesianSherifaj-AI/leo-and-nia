@@ -1,0 +1,104 @@
+/* The stream page keeps its existing captions and connection screen. */
+.on-stage #ui{
+  inset:0;
+  --px:min(.0925926vmin,.0520834vmax);
+  --gold:#ffda91;
+  --ink-stage:#10182e;
+}
+.on-stage #ui>:not(.stage-cast,#caption){display:none}
+.stage-cast{
+  position:absolute;inset:0;
+  color:#fff9ed;
+  font:600 calc(24*var(--px))/1.23 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  pointer-events:none;overflow-wrap:anywhere
+}
+.stage-left,.stage-poll{
+  position:absolute;top:3.9%;width:21.7%;
+  filter:drop-shadow(0 calc(6*var(--px)) calc(14*var(--px)) #0910272b)
+}
+.stage-left{left:2.2%;display:grid;gap:calc(13*var(--px))}
+.stage-poll{right:2.2%}
+.stage-wish,.stage-poll,.stage-refusal,.stage-thanks{
+  background:linear-gradient(135deg,#19263bf7,#101629f2);
+  border:calc(1.4*var(--px)) solid #fff3ce35;
+  border-radius:calc(24*var(--px));
+  padding:calc(22*var(--px)) calc(26*var(--px))
+}
+.stage-line{
+  display:flex;align-items:center;justify-content:space-between;gap:calc(9*var(--px));
+  color:var(--gold);
+  font-size:calc(21*var(--px));line-height:1.18;font-weight:700
+}
+.stage-label{display:flex;align-items:center;gap:calc(11*var(--px))}
+.stage-label::before{
+  content:"";display:inline-block;flex:none;
+  width:.59em;height:.59em;border-radius:50%;margin:0 .15em;
+  background:var(--gold);box-shadow:0 0 0 .13em #19283d,0 0 0 .19em var(--gold)
+}
+.stage-direct,.stage-line time{
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+  background:#ffffff1c;padding:.23em .54em .3em;border-radius:.5em;
+  color:#fff8ea;font-size:.94em
+}
+.stage-direct{color:#ffd1bd;background:#f68b6433}
+.stage-wish p{
+  font-size:calc(37*var(--px));line-height:1.13;letter-spacing:-.02em;
+  font-weight:720;text-wrap:pretty;unicode-bidi:plaintext;
+  margin:calc(15*var(--px)) 0 calc(11*var(--px))
+}
+.stage-wish p.long{font-size:calc(31*var(--px))}
+.stage-author{color:#abdfdc;font-size:calc(23*var(--px));font-weight:600}
+.stage-poll{padding:calc(19*var(--px))}
+.stage-poll .stage-line{margin:0 calc(4*var(--px)) calc(16*var(--px))}
+.stage-poll ol{display:grid;gap:calc(10*var(--px))}
+.stage-poll li{
+  position:relative;isolation:isolate;display:grid;
+  grid-template-columns:1.43em minmax(0,1fr) auto;
+  gap:.5em;align-items:center;
+  padding:.6em .5em;
+  background:#ffffff11;border-radius:calc(13*var(--px));
+  overflow:hidden
+}
+.stage-poll li::before{
+  content:"";position:absolute;inset:0 auto 0 0;z-index:-1;
+  width:var(--share);background:#31777697;transition:width .34s
+}
+.stage-poll li kbd{
+  display:grid;place-items:center;color:var(--ink-stage);background:#ffdf9e;
+  aspect-ratio:1;border-radius:.36em;font:800 .95em/1 "Segoe UI",sans-serif
+}
+.stage-poll li b{font-variant-numeric:tabular-nums;color:#c1f4ea}
+.stage-poll li span.long{font-size:.86em}
+.stage-thanks,.stage-refusal{padding:calc(17*var(--px)) calc(25*var(--px));font-size:calc(23*var(--px))}
+.stage-thanks{
+  background:linear-gradient(120deg,#ffebb0,#ffc788);color:#262035;
+  font-size:calc(27*var(--px));font-weight:750;
+  animation:stage-enter .4s cubic-bezier(.2,.9,.25,1)
+}
+@keyframes stage-enter{from{transform:translateY(-.5em);opacity:0}}
+.on-stage #caption{
+  bottom:2.5%;width:max-content;max-width:58%;padding:calc(13*var(--px)) calc(28*var(--px));
+  border-radius:calc(18*var(--px));background:#101829f0;color:#fff8ea
+}
+.on-stage #caption b{font-size:calc(20*var(--px));color:var(--gold)}
+.on-stage #caption p{font-size:calc(32*var(--px));line-height:1.21;overflow-wrap:anywhere}
+.minimal .stage-poll{display:none}
+@media (max-aspect-ratio:5/4){
+  .on-stage #ui{--px:min(.0925926vw,.0520834vh)}
+  .stage-left,.stage-poll{width:91%;left:4.5%;right:auto}
+  .stage-left{top:2.6%;gap:calc(11*var(--px))}
+  .stage-wish{padding:calc(22*var(--px)) calc(32*var(--px))}
+  .stage-line,.stage-author{font-size:calc(30*var(--px))}
+  .stage-wish p{font-size:calc(49*var(--px))}
+  .stage-wish p.long{font-size:calc(39*var(--px))}
+  .stage-poll{top:auto;bottom:2.6%;font-size:calc(29*var(--px))}
+  .stage-poll li{padding:.38em .55em}
+  .stage-refusal,.stage-thanks{font-size:calc(28*var(--px));padding:calc(12*var(--px)) calc(26*var(--px))}
+  .on-stage #caption{max-width:91%;bottom:3%}
+  .on-stage #caption p{font-size:calc(39*var(--px))}
+  .on-stage #caption b{font-size:calc(26*var(--px))}
+  .on-stage:not(.minimal) #ui:has(.stage-poll:not([hidden])) #caption{bottom:calc(3.8% + var(--stage-vote,19%))}
+}
+@media (prefers-reduced-motion:reduce){
+  .stage-thanks{animation:none}
+}

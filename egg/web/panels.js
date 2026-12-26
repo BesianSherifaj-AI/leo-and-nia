@@ -1,4 +1,5 @@
 import {hostPanel} from './workshop.js'
+import {stagePanel} from './stagepanel.js'
 import {editor} from './benchpanel.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
@@ -23,6 +24,7 @@ export function createPanels(app){
   const {room}=app,s=()=>room.s,H=()=>room.h,send=(...a)=>room.send(...a),set=(k,v)=>send('setting',k,v),S=()=>H().settings||{}
   const crew=()=>Object.keys(H().minds||{}),tone=n=>app.tone(n)
   const make={}
+  make.stage=c=>stagePanel(c,app)
 
   // ---------- Talking ----------
   const chat={from:'all',view:'talk'}
@@ -251,7 +253,7 @@ export function createPanels(app){
     c.bind(()=>{const q=a(),on=q.state!=='off';text(join,on?'Disconnect':'Connect');channel.disabled=on;if(on)channel.value=q.channel;text(state,{off:'Read only. No password or login is used.',connecting:'Connecting to '+q.channel+'…',reconnecting:'Lost the connection. Trying again…',live:'Reading '+q.channel+'. '+q.active+' people chatted in the last 10 minutes, '+q.requests+' requests, '+q.blocked+' blocked.'}[q.state]||'')})
     const queue=c.list(()=>{const rows=[...H().requests||[]].sort((x,y)=>(x.status==='held'?0:1)-(y.status==='held'?0:1)||y.weight-x.weight||x.at-y.at);return rows.length?rows.map(r=>h('li',null,h('div',null,r.idea||catalog[r.kind]?.label||r.kind,h('small',null,(catalog[r.kind]?.label||'Question')+(r.user?' for '+r.user:''))),r.status==='held'&&button('Allow',()=>send('approve',r.id),'main'),small('close',()=>send('drop',r.id),'Remove'))):h('li.empty',null,'Requests from your viewers appear here.')},()=>JSON.stringify((H().requests||[]).map(r=>[r.id,r.status])))
     const test=h('input',{placeholder:'Try a viewer message, like !draw a fox','aria-label':'Test message'}),trying=h('form.row',null,test,h('button',null,'Try'))
-    trying.onsubmit=async e=>{e.preventDefault();const v=test.value.trim();if(!v)return;const say={cooldown:'Too soon after the last one from the same viewer.',blocked:'The filter stopped that message.',vote:'Vote counted.'};try{const {result}=await room.api('try',{user:'Test viewer '+Math.ceil(Math.random()*900),text:v});app.toast(result?say[result]||'Added to the requests.':'That is not a command, so nothing happens.');test.value=''}catch(x){app.toast(x.message)}}
+    trying.onsubmit=async e=>{e.preventDefault();const v=test.value.trim();if(!v)return;const say={cooldown:'Too soon after the last one from the same viewer.',blocked:'The filter stopped that message.',vote:'Vote counted.'};try{const {result}=await room.api('try',{user:'Test viewer '+Math.ceil(Math.random()*900),text:v});app.toast(result?say[result]||(result.includes(' ')?result:'Added to the requests.'):'That is not a command, so nothing happens.');test.value=''}catch(x){app.toast(x.message)}}
     const goal=()=>S().goal||{},put=o=>set('goal',{...goal(),...o}),now=c.line('Now',()=>goal().mode==='builds'?s().show?.goal.now:goal().now,v=>put({now:v}),{type:'number',min:0})
     c.bind(()=>{now.querySelector('input').disabled=goal().mode==='builds'})
     const vote=button('Start a vote now',()=>{send('poll');app.toast('Viewers can vote with 1, 2 or 3 for one minute.')});c.bind(()=>{vote.disabled=!!s().poll})
@@ -293,7 +295,7 @@ export function createPanels(app){
     return [h('h2',null,'Computer'),group(null,note('The same computer that stands in the Egg. It speaks Python, calculates, and what you design with place, fill or shape can be built outside by the flying printer.'),name,area,row(button('Run',()=>go('run'),'main'),button('Build it',()=>go('build')),button('Save',()=>go('save'))),paper),
       group('On the screen',screen,row(button('Open what is on the screen',()=>{const q=s().screen;if(q?.program)open(q.program,q.title);else app.toast('The screen is empty.')}))),group('Files',files),group('Chips in the world',chips),group('Commands',h('p.note',null,HELP))]
   }
-  const list=[['chat','Chat','chat'],['person','Resident','person'],['build','Build','build'],['code','Computer','code'],['things','Things','things'],['world','World','world'],['boards','Boards','board'],['mind','Mind','mind'],['stream','Stream','stream'],['settings','Settings','settings']]
+  const list=[['chat','Chat','chat'],['person','Resident','person'],['stage','Stage','flag'],['build','Build','build'],['code','Computer','code'],['things','Things','things'],['world','World','world'],['boards','Boards','board'],['mind','Mind','mind'],['stream','Stream','stream'],['settings','Settings','settings']]
   let refreshers=[]
   return {list,make,
     ran(r){desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;if(paper?.isConnected){text(paper,desk.out);paper.hidden=false;paper.classList.toggle('bad',desk.bad)}if(r.at)app.goTo(r.at.x,r.at.z,26)},

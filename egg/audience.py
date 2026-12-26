@@ -42,6 +42,7 @@ class Audience:
         self.lock = threading.RLock()
         self.session = 0
         self.socket = None
+        self.stage = None
 
     def status(self):
         now = self.clock()
@@ -50,7 +51,8 @@ class Audience:
             return {"channel": self.channel, "state": self.state, "active": len(self.people), **self.counts}
 
     # One message from any platform.
-    def handle(self, user, text, bits=0, supporter=False, platform="twitch"):
+    def handle(self, user, text, bits=0, supporter=False, platform="twitch", viewer_id=None, message_id=None):
+        original = user, text
         user, text = tidy(user, 26), tidy(text, 220)
         if not user or not text:
             return None
@@ -58,6 +60,10 @@ class Audience:
         with self.lock:
             self.counts["messages"] += 1
             self.people[platform + user.lower()] = now
+        if self.stage is not None:
+            result = self.stage.handle(*original, platform, viewer_id, message_id)
+            if result is not None:
+                return result
         if not allowed(user):
             user = "a viewer"
         if re.fullmatch(r"!?(?:vote\s*)?[123]", text.lower()):
@@ -108,7 +114,8 @@ class Audience:
         name = tags.get("display-name") or msg["nick"]
         if command == "PRIVMSG":
             bits = int(tags["bits"]) if tags.get("bits", "").isdigit() else 0
-            self.handle(name, msg["text"], bits, tags.get("subscriber") == "1" or tags.get("vip") == "1")
+            self.handle(name, msg["text"], bits, tags.get("subscriber") == "1" or tags.get("vip") == "1",
+                        viewer_id=tags.get("user-id"), message_id=tags.get("id"))
         elif command == "USERNOTICE" and tags.get("msg-id") in ("sub", "resub", "subgift", "submysterygift", "giftpaidupgrade"):
             user = tidy(name, 26)
             what = {"resub": "subscribed again", "subgift": "gifted a sub", "submysterygift": "gifted subs"}.get(tags["msg-id"], "subscribed")

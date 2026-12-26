@@ -317,6 +317,8 @@ function finish(s,n,ok,why){
   p.touch=why;p.walk=0;relax(s,p,a);p.action=null
   if(!ok)p.queue=[]
   rest(p);attach(s,p)
+  // An override reports to the host, never to the resident's practice log.
+  if(a.stage&&typeof a.stage==='object'){Object.assign(a.stage,{ok,why});return}
   if(!m)return
   const row={at:round(s.time),op:a.op,target:a.target,ok,result:why,...(a.joint?{joint:a.joint}:{}),
     ...(a.searched?{scanned:true}:{}),...(a.release?{item:a.release.item,support:a.release.confirmed||null}:{}),
@@ -350,6 +352,8 @@ function onBoard(p,a,b,work){
 const sheet=(s,a)=>a.board&&a.board!=='wall'?s.boards[a.board]:s
 function blocked(s,n,x,z,y,ghost){
   if(frame)({x,z}=toWorld(frame,x,z))
+  const ring=s.stageControls?.people?.[n]?.keep
+  if(ring&&Math.hypot(x-ring.x,z-ring.z)>ring.radius+1e-7)return 'the host’s stage boundary'
   const r=Math.hypot(x,z)
   if(s.practiceRoom){if(r>5.27)return 'shell'}
   else if(r>land.inner){
@@ -1394,7 +1398,7 @@ function physics(s,dt,events){
 // Everything an activity may use. It cannot bypass collision or invent a grip.
 const kit={rest,mix,local,steer,move,blocked,owner,ungrip,noise,surface:surfaceForItem,attach,sheet,standAt,arms,limits:jointLimits,
   random(s){s.rng=(Math.imul(s.rng||20261,1664525)+1013904223)>>>0;return s.rng/4294967296}}
-export function tick(s,seconds){
+export function tick(s,seconds,stage){
   let left=clamp(seconds,0,1)
   while(left>1e-6){
     const dt=Math.min(left,1/60);left-=dt;s.time+=dt
@@ -1435,6 +1439,7 @@ export function tick(s,seconds){
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
     }
     resolvePairs(s,dt)
+    stage?.resolve(dt)
     for(const p of Object.values(s.people))attach(s,p)
     physics(s,dt,events)
     stepTouch(s,dt,events)

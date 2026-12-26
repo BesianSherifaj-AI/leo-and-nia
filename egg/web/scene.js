@@ -5,6 +5,7 @@ import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
 import {gazeAngles} from './express.js';
 import {createDecor} from './decor.js';
+import {createStageView} from './stageview.js';
 import {boardAt} from './outside.js';
 import {pots,boardSpots,land} from './places.js';
 import {looks} from './cast.js';
@@ -21,6 +22,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   gl.shadowMap.enabled=true;
   gl.shadowMap.type=T.PCFSoftShadowMap;
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
+  const stageView=createStageView(scene,options.eyes);
   const overhead=new T.OrthographicCamera(-6,6,6,-6,.05,80);
   const eye=new T.PerspectiveCamera(70,512/360,.025,320);
   const resources=new Set(), mats=new Map();
@@ -850,7 +852,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const target=vec(0,1.15,-.26);
   // Camera path supplied by the live director. Residents never see through it.
   const shot={pos:vec(6,4,9),target:vec(0,1,0),fov:38,kind:'Live'};
-  function setShot(next){shot.pos.copy(next.pos);shot.target.copy(next.target);shot.fov=next.fov;shot.kind=next.kind||'Live'}
+  function setShot(next){shot.pos.copy(next.pos);shot.target.copy(next.target);shot.fov=next.fov;shot.kind=next.kind||'Live';shot.near=next.near||.04}
   // Free inspection changes the operator display only. A resident's JPEG
   // always uses the measured body transform and its own gaze direction.
   let eyeYaw=0,eyePitch=0,eyeZoom=1;
@@ -891,7 +893,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const focus=vec(),before=vec();
   function view(s,chosen,aspect,capture=false,dt=0){
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
-    if(decor)decor.room.visible=!scoped;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice;
+    // The opaque backdrop hides the room. Leave the open-air shot and eye cameras intact.
+    const screened=free&&shot.kind==='Stage'&&s.stage?.active&&s.stage.backdrop!=='open';
+    if(decor)decor.room.visible=!scoped&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
     const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
@@ -902,6 +906,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     else target.set(.42,1.15,.15);
     target.add(pan);
     const cam=top?overhead:capture?eye:camera;
+    if(cam===camera){
+      cam.near=free&&shot.kind==='Stage'?shot.near:.04;
+      cam.far=screened?shot.pos.distanceTo(shot.target)+6.5:320;
+    }
     if(top){
       const scale=topScale/Math.min(1,aspect);
       Object.assign(cam,{left:-scale*aspect,right:scale*aspect,top:scale,bottom:-scale});
@@ -931,13 +939,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     // From outside, the near side of the shell opens. A look at the land shows the whole Egg.
     const abroad=orbit&&!free&&(Math.hypot(target.x,target.z)>8.6||distance>26);
     const whole=capture||!orbit||indoors||abroad||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
-    for(const {g,angle} of spans)g.visible=!practice&&!top&&!scoped&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
+    for(const {g,angle} of spans)g.visible=!practice&&!top&&!scoped&&!screened&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
     // Door, glass and wall clock belong to the front wall.
     if(decor?.parts.porch)decor.parts.porch.visible=!top&&(whole||Math.cos(bearing)<(high?-.1:.15));
-    if(plants)plants.visible=!practice&&!scoped;
-    if(fixtures)fixtures.visible=!practice&&!scoped&&(whole||cam.position.z> -3.9||Math.cos(bearing)>-.45);
-    if(skylight)skylight.visible=!practice&&!top&&!scoped&&whole;
+    if(fixtures)fixtures.visible=fixtures.visible&&(whole||cam.position.z> -3.9||Math.cos(bearing)>-.45);
+    if(skylight)skylight.visible=skylight.visible&&!top&&whole;
     decor?.view(free?shot.kind:abroad?'Valley':chosen,indoors,cam);
+    stageView.update(s,cam,free&&shot.kind==='Stage',!!practice);
     chosenRing.visible=false;
     if(decor)decor.fx.visible=true;
     cam.updateMatrixWorld();
@@ -958,7 +966,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name;
       bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});
       if(blocks)shadow.visible=false;
-      tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'));
+      tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
       if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
       if(top){
         tag.position.z=p.z-.48;
@@ -1025,7 +1033,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     mode=chosen;latest=state;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
-    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&shot.kind==='Valley')&&(options.bubbles?options.bubbles(state):true));
+    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage'))&&(options.bubbles?options.bubbles(state):true));
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
     displayedOwner=variant!=='A'&&state.people[who]&&!bodies?.ready(who)?people[who]:null;
@@ -1178,7 +1186,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     adjustCamera(0,0,f);
   });
   function dispose(){
-    probe?.dispose();decor?.dispose();
+    probe?.dispose();decor?.dispose();stageView.dispose();
     relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();sun.shadow.dispose();
     for(const r of resources)r.dispose();

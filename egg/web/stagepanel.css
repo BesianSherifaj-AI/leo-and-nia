@@ -1,0 +1,43 @@
+/* Studio only. Keep the message box available below the grips. */
+.stage-console{min-width:0}
+.stage-console h2 button{font:600 12px/1.4 "Segoe UI",sans-serif;padding:6px 8px}
+.stage-console h2 .bare{gap:5px}
+.stage-console h2 svg{width:16px;height:16px}
+.stage-console .segments{display:flex}
+.stage-console .segments button{flex:1;justify-content:center;padding:5px 9px}
+.stage-console>.segments{position:sticky;top:0;z-index:1;margin-bottom:10px;box-shadow:0 -4px 0 4px var(--bg)}
+.stage-console>.segments button[aria-pressed=true]{background:var(--sun);color:#23190a}
+.stage-console .group{grid-template-columns:minmax(0,1fr)}
+.stage-console .group>.rows:empty,.stage-console .note:empty,.stage-console .stage-strip:has(>button[hidden]:only-child){display:none}
+.stage-console .row,.stage-console .note{overflow-wrap:anywhere}
+.stage-console .row>b{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+.stage-console .rows{max-height:260px}
+.stage-strip,.stage-looks,.stage-cast{display:flex;gap:6px}
+.stage-strip>button,.stage-looks>button,.stage-cast>button{flex:1;min-width:0;padding:7px 5px;font-size:12px}
+.stage-strip>button.main{flex:1.45}
+.stage-strip>button.main[aria-pressed=true]{color:var(--ink);background:var(--bg);border-color:var(--sun)}
+.stage-cast>button{flex:1;text-align:left;padding:7px 9px;background:var(--bg);white-space:normal;overflow-wrap:anywhere}
+.stage-cast>button:last-child{flex:0 0 48px;text-align:center;padding-inline:4px}
+.stage-cast b{display:flex;align-items:center;gap:6px;font-size:13px}
+.stage-cast i{width:8px;height:8px;border-radius:50%;background:var(--who)}
+.stage-cast>button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--who);color:var(--ink);background:var(--bg)}
+.stage-cast>button:last-child[aria-pressed=true]{color:var(--sun);box-shadow:inset 0 0 0 1px var(--sun)}
+.stage-cast small{display:block;font-weight:500;margin-top:1px}
+.stage-console .group .stage-override{font-size:11px;padding:2px 7px;background:var(--bg);border-radius:5px}
+.stage-console .group .stage-override.on{color:var(--sun)}
+.stage-keys{display:flex;align-items:center;gap:6px;font-size:12px}
+.stage-keys kbd{padding:2px 5px;background:var(--bg);border:1px solid var(--line);border-radius:5px}
+.stage-keys span:first-of-type{margin-right:10px}
+.stage-looks>button{padding:3px 3px 6px;overflow:hidden}
+.stage-looks>button::before{display:block;content:"";height:44px;border-radius:6px;margin-bottom:5px;background:radial-gradient(circle at 52% 63%,#ffe4a0 0 10%,transparent 11%),linear-gradient(173deg,#524b89,#ef947b 70%,#774451 71%,#5c374c)}
+.stage-looks>button[value=tide]::before{background:radial-gradient(circle at 67% 32%,#fff9d8 0 8%,transparent 9%),linear-gradient(#181e54,#638fc5 65%,#d0e1f8 66%,#255886 71%,#223453)}
+.stage-looks>button[value=open]::before{background:linear-gradient(173deg,#5cb2e2,#d7f1ec 60%,#83b962 61%,#54804b)}
+.stage-current{white-space:pre-line;overflow-wrap:anywhere;border-left:2px solid var(--sun);padding-left:9px}
+.stage-request .row{gap:0}
+.stage-grips{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
+#stage:has(>.stage-grips) #tools,#stage:has(>.stage-grips) #body{display:none}
+.stage-grips i{position:absolute;top:-16px;left:-16px;width:32px;height:32px;display:grid;place-items:center;pointer-events:auto;cursor:grab;touch-action:none;user-select:none}
+.stage-grips i::before{content:"";width:11px;height:11px;border:2px solid white;border-radius:50%;box-shadow:0 0 0 2px #0b1a1fb3,0 2px 6px #0005;background:var(--who)}
+.stage-grips i[data-part=body]::before{width:18px;height:18px;border-radius:6px}
+.stage-grips i:hover::before,.stage-grips i.grabbing::before{border-color:var(--bg);background:var(--sun);box-shadow:0 0 0 3px white}
+.stage-grips i.grabbing{cursor:grabbing}

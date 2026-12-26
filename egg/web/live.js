@@ -2,7 +2,9 @@
 //   ui=full|minimal|none   fps=60   quality=high|medium|low   sound=1|0
 //   voice, piano, effects, music = 0 to 1          cam=auto|wide|the name of a resident
 //   follow=a name: the camera stays with that resident
+//   cam=stage follows the host's lens. stage-full, stage-close or stage-orbit pin it.
 import {connect} from './remote.js'
+import {createStageCast} from './stagecast.js'
 import {createScene} from './scene.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
@@ -22,6 +24,7 @@ scene.hear(sound.mouth)
 const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''
+const stageCast=createStageCast(ui)
 
 const text=(node,value)=>{if(node.textContent!==value)node.textContent=value}
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n}
@@ -116,9 +119,10 @@ function frame(now){
   const dt=Math.min(.1,(now-last)/1000);last=now
   const s=room.view()
   if(!s.people)return
-  const view=cam==='auto'?director.update(s,dt,scene.setShot,Vector3):q.get('follow')||cam==='wide'?'Orbit':cam
+  const stage=stageCast.update(s,dt,scene.setShot,q.get('follow')?'follow':cam)
+  const view=stage||(cam==='auto'?director.update(s,dt,scene.setShot,Vector3):q.get('follow')||cam==='wide'?'Orbit':cam)
   sound.update(s)
-  const lens=lensOf(s,view,director.subject);scene.render(s,lens,dt);$('tube').hidden=lens!=='Scope';if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
+  const lens=stage||lensOf(s,view,director.subject);scene.render(s,lens,dt);$('tube').hidden=lens!=='Scope';if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
   if(ui!=='none')caption(s)
   showAlert(now)
   // A steady picture matters more than resolution. Step down once if needed.

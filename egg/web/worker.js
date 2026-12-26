@@ -2,7 +2,8 @@
 // and the public feed. Windows only send input and draw what they receive.
 import {larder} from './places.js'
 import {createScene} from './scene.js'
-import {createWorld,upgrade,tick,move,enqueue,halt,reset} from './engine.js'
+import {createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
+import {createStageRoom} from './stageroom.js'
 import {createLife,goalFor} from './life.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
@@ -31,7 +32,8 @@ const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.ha
 
 window.boot=async function(key,url){
   const api=async(path,data={})=>{
-    const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data)})
+    const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data),
+      ...(path==='stagefeed'?{signal:AbortSignal.timeout(5000)}:{})})
     const result=await response.json()
     if(!response.ok)throw Object.assign(Error(result.error||'Local server unavailable'),{conflict:result.conflict})
     return result
@@ -61,6 +63,8 @@ window.boot=async function(key,url){
     const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();f(v)}
     const timer=setTimeout(()=>asked.get(id)?.no(Error('The model took too long.')),180000)
     asked.set(id,{kind,name:context.name,ok:done(resolve),no:done(reject)})
+    const stageFacts=stage.describe(context.name)
+    if(stageFacts)context.where=stageFacts+' '+(context.where||'')
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
@@ -70,7 +74,7 @@ window.boot=async function(key,url){
     const g=s.grid;if(looked.cells!==g.cells){looked.cells=g.cells;looked.all=true}
     for(const k of index(s).changed)looked.list.add(k)
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
-    return scene.capture({...s,blocks:g.cells,notes:g.notes||{},printer:printer(),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,{list:nearOf(n),corner:clockText(s)+'  looking '+compass(s.people[n].yaw*180/Math.PI)})
+    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,{list:nearOf(n),corner:clockText(s)+'  looking '+compass(s.people[n].yaw*180/Math.PI)})
   }
   const printer=()=>{const q=s.prints?.[0];return q?{name:q.name,by:q.by,x:q.x,y:q.y,z:q.z,to:q.to||null,done:q.i,total:q.total,more:s.prints.length-1}:null}
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
@@ -78,6 +82,7 @@ window.boot=async function(key,url){
     picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
+  const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'Fill the valley together',target:41,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
@@ -183,6 +188,7 @@ window.boot=async function(key,url){
       nextSlow=now+400
       heavy(out,snap,'paint',s.paint.length+JSON.stringify(s.paint.at(-1)||''),()=>({paint:s.paint}))
       Object.assign(snap,publicLife())
+      snap.stage=stage.public()
     }
     const plot=s.plot?s.plot.at+'/'+s.plot.name+'/'+s.plot.cells.length+'/':'',progress=plot+(s.plot?.done??'')
     if(full||progress!==prev.plot){
@@ -194,6 +200,7 @@ window.boot=async function(key,url){
     post('A',out)
     if(slow){
       const view=hostView()
+      view.stage=stage.host()
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
       heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
       heavy(out,view,'album',s.heavy+'/'+s.album.length,()=>({album:s.album}))
@@ -227,6 +234,7 @@ window.boot=async function(key,url){
   }
   function wipe(kind){
     if(!['Minds','Environment','Everything','Skills','Creations'].includes(kind))return
+    stage.reset(kind)
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
@@ -239,7 +247,8 @@ window.boot=async function(key,url){
   const doors={
     attach(){watch=true;full=true},
     detach(){watch=false;doors.releaseControls()},
-    releaseControls(){keys.clear();bench.release(s,'You')},
+    releaseControls(){keys.clear();bench.release(s,'You');stage.disconnect()},
+    stage(op,data){stage.command(op,data)},
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
     workshop(reply){
       const r=bench.apply(s,'You',reply)
@@ -327,7 +336,7 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{bench.release(s,'You');for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
   window.healthy=()=>quitting||(socket.readyState===1||socket.readyState===0&&performance.now()-connectedAt<8000)&&performance.now()-lastTick<8000
   let publish=0
   setInterval(()=>{
@@ -337,9 +346,10 @@ window.boot=async function(key,url){
       walk(dt,now)
       speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
       // Faster time runs more engine steps. The residents think as fast as the model allows.
-      for(let left=dt*(s.settings.speed||1);left>1e-6;left-=.25)tick(s,Math.min(.25,left))
+      stage.advance(dt)
       life.step(elapsed);host.step()
     }
+    stage.poll(now)
     lastTick=now
     if(!paused)dirty=true
     if(now-savedAt>15000)save()

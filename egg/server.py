@@ -28,6 +28,7 @@ import inference
 import listen
 import life
 from audience import Audience
+from stagechat import StageChat
 from guard import Guard
 from runtime import CHROME, Runtime
 from safety import allowed, speech, tidy
@@ -71,6 +72,7 @@ class Room(ThreadingHTTPServer):
         self.guard = Guard(kept.get("vram", vram), kept.get("ram", ram), self.pressure, self.relief)
         self.voice = Voice()
         self.audience = Audience(lambda kind, data: self.runtime.push(kind, data))
+        self.audience.stage = self.stage = StageChat()
         self.auto_model = "auto"
         self.runtime = Runtime(self)
 
@@ -123,7 +125,7 @@ class Room(ThreadingHTTPServer):
 
     def status(self):
         return {**self.mind(self.guard), "memory": {k: v for k, v in self.guard.state.items()},
-                "audience": self.audience.status(), "windows": self.runtime.counts(), "liveUrl": self.live_url,
+                "audience": self.audience.status(), "stage": self.stage.status(), "windows": self.runtime.counts(), "liveUrl": self.live_url,
                 "voices": self.voice.names, "voiceError": self.voice.error}
 
     def pressure(self, state):
@@ -288,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
             name = url.path.removeprefix("/api/")
             if name == "connect" and role in ("host", "stream"):
                 return self.respond({"url": room.runtime.url, "role": role})
+            if name == "stage" and role != "host":
+                return self.respond({"error": "Only the host can manage stage requests."}, 403)
             if role != "worker" and not (role == "host" and name in HOST_API):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
             if name == "listen":
@@ -315,7 +319,8 @@ class Handler(BaseHTTPRequestHandler):
         done = 0
         for row in list(data.get("messages") or [])[:100]:
             if isinstance(row, dict):
-                self.server.audience.handle(row.get("user"), row.get("text"), 0, bool(row.get("supporter")), platform)
+                self.server.audience.handle(row.get("user"), row.get("text"), 0, bool(row.get("supporter")), platform,
+                                            row.get("userId"), row.get("id"))
                 done += 1
         self.respond({"received": done})
 
@@ -367,9 +372,11 @@ def try_message(room, data):
 
 
 API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "turn": turn, "speak": speak, "quit": quit_room,
+       "stagefeed": lambda room, d: room.stage.feed(d),
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
 HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
+            "stage": lambda room, d: room.stage.command(d),
             "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),
             "listen": None, "listening": lambda room, d: listen.warm(), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
 

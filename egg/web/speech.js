@@ -2,6 +2,7 @@
 // real-time playhead, even when the host changes the speed of the world.
 import {mouthAt} from './sound.js'
 import {piece} from './lines.js'
+import {pace as worldPace} from './stagebeat.js'
 
 export function createSpeech(s,api){
   const clips=new Map()
@@ -19,7 +20,7 @@ export function createSpeech(s,api){
     })
   }
   function step(dt,simulated=dt){
-    const c=s.caption,speed=s.settings.speed||1
+    const c=s.caption,speed=worldPace(s)
     if(c!==current){
       current=c
       for(const key of clips.keys())if(c?.key!==key&&!s.lines2?.some(q=>q.key===key))clips.delete(key)
@@ -38,7 +39,7 @@ export function createSpeech(s,api){
   function caption(){
     if(!s.caption)return null
     const {id,key,who,text,ask,at,until,elapsed}=s.caption
-    const clip=clips.get(key),speed=s.settings.speed||1
+    const clip=clips.get(key),speed=worldPace(s)
     return {id,key,who,text,ask,at,until,elapsed,part:piece(text,elapsed||0,clip?.seconds||(until-at)/speed-.9,clip?.words)}
   }
   function mouth(n){

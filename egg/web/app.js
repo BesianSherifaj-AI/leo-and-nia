@@ -2,6 +2,7 @@
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
+import {stageShot} from './stagecast.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
 import {createPanels,nameOf} from './panels.js'
@@ -34,6 +35,7 @@ let mouse=null
 const app={
   who:null,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3,corner:null},form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'},prefs,toast,
   get room(){return room},
+  scene,get view(){return view},
   keep(){box(localStorage,'egg',JSON.stringify(prefs))},
   status:()=>status,loading:()=>loading,poll,
   tone(n){const l=room?.s.cast?.[n]?.look;return n==='You'?'#7d97e0':l?.tag||l?.shirt||'#7d97e0'},
@@ -340,7 +342,8 @@ function frame(now){
   }
   if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
   if(app.who&&!s.people[app.who])scene.select(null)
-  const lens=lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
+  if(view==='Stage')scene.setShot(stageShot(s,$('world').clientWidth/Math.max(1,$('world').clientHeight)))
+  const lens=view==='Stage'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
   scene.render(s,lens,dt);hud.update(view,room.h.hud,s)
   const tube=$('tube');tube.hidden=lens!=='Scope'||!s.scope;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))

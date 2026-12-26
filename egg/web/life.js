@@ -16,6 +16,7 @@ import {limits,strokeOps,strokeText,place,views,phrase} from './own.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet} from './mind.js'
+import {pace} from './stagebeat.js'
 import {runProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {skyText,skyTargets} from './clock.js'
@@ -168,7 +169,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(!row||v?.busy&&voiceTime-v.since<6)return
     s.lines2.shift();spoken.delete(row.id)
     if(!s.people[row.who])return
-    const until=s.time+(v?.span||3)*(s.settings.speed||1)
+    const until=s.time+(v?.span||3)*pace(s)
     s.caption={...row,at:s.time,until,elapsed:0};s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
     if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
     changed()
@@ -749,7 +750,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   function step(elapsed){
     // The worker passes real, unpaused seconds. Offline simulations supply only world time.
-    voiceTime+=elapsed??Math.max(0,s.time-lastTime)/(s.settings.speed||1)
+    voiceTime+=elapsed??Math.max(0,s.time-lastTime)/pace(s)
     lastTime=s.time
     if(!demo())for(const n of crew()){
       const m=s.minds[n]
@@ -922,8 +923,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     delete row.plan;changed()
   }
   // The host's word. It goes first, unless the host wants it afterwards.
-  function order(n,{text,steps,fin,when='now',secret,goal,soft}){
-    const m=s.minds[n],row=addRow(n,{text,from:'You',must:!soft,plan:steps,fin,secret,goal})
+  function order(n,{text,steps,fin,when='now',secret,goal,soft,from='You'}){
+    const m=s.minds[n],row=addRow(n,{text,from,must:!soft,plan:steps,fin,secret,goal})
     rest[n]=hold[n]=0
     if(when==='after'&&(m.doing||m.tasks.some(r=>r!==row&&r.must&&ripe(r)))){return row}
     m.tasks.splice(m.tasks.indexOf(row),1);m.tasks.unshift(row)
@@ -993,10 +994,12 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     }
   }
   // ---------- Listening ----------
-  function hear(n,channel,text,to,thread){
+  function hear(n,channel,text,to,thread,stage){
     if(!s.minds[n]||channel!=='Room'&&channel!==n)return
-    const secret=channel!=='Room',must=thread?thread.must:s.settings.manner!=='ask',m=s.minds[n]
-    if(!thread)live(s,n,'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
+    const secret=channel!=='Room',must=thread?thread.must:stage?stage.mode==='order':s.settings.manner!=='ask',m=s.minds[n]
+    const viewer=thread?.viewer||stage?.user
+    const wish=thread?.data?.wish||stage?.text
+    if(!thread)live(s,n,viewer?text:'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
     if(!thread&&thinking[n]&&(must||thinking[n].key==='choose'||thinking[n].key==='hear'&&thinking[n].channel===channel&&!thinking[n].must))preempt(n)
     const end=(why,failed)=>{
       if(!must)return
@@ -1015,9 +1018,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(r.kind==='no'){if(must)end('No plan');return}
       if(r.kind==='order'||r.kind==='yes'){
         const when=!must&&root(m.doing)?.must?'after':r.when
-        return order(n,{text:r.task||text,steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must})
+        return order(n,{text:r.task||wish||text,from:viewer&&!must?'Viewer '+viewer:'You',steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must})
       }
-    },{channel,must,source:'host',original:{text,to},thread,end})
+    },{channel,must,source:viewer&&!must?'viewer':'host',viewer,original:{text,to,...(wish?{wish}:{})},thread,end})
     if(thinking[n]?.key==='hear')Object.assign(thinking[n],{channel,must})
   }
   function asked(n,resuming,thread){
