@@ -156,6 +156,10 @@ export function createMotion(body){
     const hipRoll=-.82*shift*(1-fall)+.14*weight-.30*tip+(cycle?.bank||0)
     hipQ.setFromEuler(euler.set(hipPitch,spin,hipRoll)).multiply(bind.pelvis)
     origin.copy(base);origin.x+=shift;origin.y-=crouch+drop
+    // The ground flag changes before the hips move. Follow the actual
+    // descent in both directions so the height correction never snaps.
+    const floor=p.ground||p.action?.op==='getup'?clamp(crouch/.62):0
+    origin.y-=(base.y-.91)*Math.max(seat,floor)
     origin.z+=back-.18*Math.abs(reach)-(m.advance||0)+.0015*volume*loose
     // Lower the hip before solving either knee, so the longer stride can never pull the other foot loose.
     const left=legs[0].prepare(p,toLocal,hipQ,origin),right=legs[1].prepare(p,toLocal,hipQ,origin)

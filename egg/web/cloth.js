@@ -164,6 +164,13 @@ export function contactFolds(bones,parts){
       b.setFromMatrixPosition(to.matrixWorld).sub(a)
       const len=b.lengthSq(),scale=Math.sqrt(len)/.403
       if(scale<1e-6)return 0
+      // Fingers beside a straight leg graze the seam. Full compression
+      // belongs to a hand bearing weight across the raised thigh.
+      if(from===hip){
+        d.setFromMatrixPosition(sites[5].matrixWorld).sub(w).normalize()
+        const along=d.dot(b)/Math.sqrt(len)
+        radius-=.020*Math.min(1,Math.max(0,(Math.min(along,-b.y/Math.sqrt(len))-.81)/.14))
+      }
       let depth=0
       for(let i=0;i<sites.length;i++){
         v.setFromMatrixPosition(sites[i].matrixWorld)

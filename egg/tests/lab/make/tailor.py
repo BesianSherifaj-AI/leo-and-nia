@@ -52,12 +52,12 @@ def cut(who,parts):
         # A cotton knit spans the obliques instead of following every
         # contour. The outer shoulder falls away from the neck gradually.
         middle=ramp(y,hem,1.106)*ramp(y,1.30,1.19)*ramp(u,.208,.161)
-        p[:,0]+=x*middle*(.066 if leo else .104)
+        p[:,0]+=x*middle*(.122 if leo else .107)
         p[:,2]+=(z-.027)*middle*.065
         side=ramp(u,.114,.171)*ramp(u,.324,.25)*ramp(y,1.24,1.335)
         side*=ramp(o['uv'][:,1],.820,.740)
-        p[:,1]+=(.011 if leo else .015)*side
-        p[:,0]+=np.sign(x)*(.012 if leo else .006)*side
+        p[:,1]+=(.013 if leo else .023)*side
+        p[:,0]+=np.sign(x)*(.009 if leo else .011)*side
         first,ix,t=sewn(o)
         cap=side*ramp(y,1.454,1.422)
         cap[o['uv'][:,1]>.73]=0
@@ -175,23 +175,24 @@ def relief(who,role,o,joints):
         # Relax the zipper between the two leg patterns and the back yoke.
         # Weld UV copies before averaging. Keep the waistband and fly fixed.
         base=p[first].copy()
-        blend=.59*ramp(y,.692,.763)*ramp(y,.875,.818)
+        blend=.69*ramp(y,.661,.757)*ramp(y,.895,.827)
         blend*=ramp(u,.008,.054)*(.48+.52*ramp(z,.055,-.021))
-        for _ in range(5):
+        blend*=ramp(v,.0101,.047)
+        for _ in range(8):
             base+=blend[first,None]*(smooth(base,t)-base)
         p[:]=base[ix]
         # Ease the pocket curve into the straight leg. Leave the fly and
         # the sewn belt edge fixed so that the lip still sits on its panel.
-        hip=bell(y-.825,.051)*ramp(u,.095,.176)*ramp(y,.874,.843)
-        p[:,0]-=sign*hip*(.008 if who=='leo' else .006)
+        hip=bell(y-.817,.054)*ramp(u,.095,.176)*ramp(y,.884,.855)
+        p[:,0]-=sign*hip*ramp(v,.0101,.047)*(.005 if who=='leo' else .008)
     n=normals(p[first],t)[ix]
     # Near the hip the wrist can compress both layers at once. Give the
     # trouser waist and shirt return the same displacement at their join.
     for sign,key in [(1,'_l'),(-1,'_r')]:
-        side=ramp(sign*x,.076,.145)*ramp(u,.225,.182)
+        side=ramp(sign*x,.076,.145)*ramp(u,.244,.205)
         side*=ramp(y,.694,.831)*ramp(y,1.268,1.127)
         side*=ramp(abs(z-.026),.116,.032)
-        add(o,'flank'+key,np.column_stack((-sign*.037*side,.001*side,-.003*side)))
+        add(o,'flank'+key,np.column_stack((-sign*.043*side,.001*side,-.003*side)))
     def ridge(s,w):
         return bell(s,w)-.67*bell(s+1.31*w,w*.82)
     if role=='Shirt':
@@ -210,6 +211,12 @@ def relief(who,role,o,joints):
         d+=.0032*ridge(h-1.23+.58*u+.011*np.sin(14*x),.012)*side
         d+=.003*ridge(h-.941-.017*np.sin(29*x+3*z),.011)*ramp(u,.004,.102)
         d*=flank*ramp(h,.915,.952)*ramp(h,1.291,1.185)*(.59+.41*front)
+        # The hem rests on the high hip. Two oblique buckles gather at
+        # the side seam, with a shorter fold on the weight-bearing side.
+        bias=h-.992+.21*x+.014*np.sin(15*x+.67)+.085*z
+        irregular=bell(x+.097,.108)+.69*bell(x-.132,.075)
+        d+=flank*irregular*(.009*ridge(bias,.018)+.006*ridge(bias-.051+.23*x,.014))
+        d+=.0074*ridge(h-.934+.16*x+.008*np.sin(26*x),.014)*bell(x-.062,.108)
         hang=ramp(h,.912,.971)*ramp(h,1.248,1.119)*flank
         drift=x+.009*np.sin(18*h+16*x)
         d+=hang*front*(.0047*ridge(drift-.069,.017)+.0031*ridge(drift+.089,.013)-.0021*ridge(drift+.027,.021))
@@ -231,13 +238,24 @@ def relief(who,role,o,joints):
             add(o,'lift'+k,n*((-.75*d*edge+.004*ridge(y-1.129-.76*u,.012)*tension)*(v<.725))[:,None])
             # Compression of the side panel and front of the knit. Leave
             # the turned bindings, the sleeve and the opposite panel alone.
-            ribs=ramp(side*x,.067,.128)*ramp(u,.183,.161)*bell(y-1.198,.132)
-            ribs*=bell(z-.037,.091)*ramp(y,1.332,1.255)*(v<.725)
-            add(o,'ribs'+k,np.column_stack((-side*.031*ribs,.0015*ribs,np.zeros_like(ribs))))
+            # A broad panel needs an armhole boundary, not a fixed width
+            # cutoff: otherwise the widest part bypasses the compression.
+            sleeve=sum(o['w'].get(b+k,0) for b in ('upperarm','upperarm_twist','soft_upperarm'))
+            ribs=ramp(side*x,.082,.145)*ramp(sleeve,.59,.06)
+            ribs*=bell(y-1.158,.157)*bell(z-.029,.096)*ramp(y,1.332,1.255)*(v<.725)
+            if who=='leo':
+                depth=.022+.018*bell(y-1.221,.047)
+            else:
+                depth=.011+.024*bell(y-1.054,.064)+.007*bell(y-1.230,.041)
+            add(o,'ribs'+k,np.column_stack((-side*depth*ribs,.0015*ribs,np.zeros_like(ribs))))
+            # A bent hip brings the forearm past the waist before it
+            # reaches the lap. Release that local compression on standing.
+            bend=ramp(side*x,.096,.155)*bell(y-1.037,.103)*bell(z-.029,.091)
+            add(o,'sit'+k,np.column_stack((-side*.021*bend,bend*0,bend*0)))
             chest=bell(side*x-.080,.082)*bell(y-1.310,.065)*ramp(z,.071,.132)*(v<.725)
             compression=.0315 if who=='leo' else .019
             add(o,'dimple'+k,np.column_stack((np.zeros_like(chest),(.0032 if who=='leo' else .0024)*chest,-compression*chest)))
-        d*=.94*ramp(y,1.419,1.358)*(v<.725)
+        d*=1.24*ramp(y,1.419,1.358)*(v<.725)
         # An asymmetric side taper and a long curved shoulder seam on the
         # sport cut. The fine-gauge evening knit hangs straighter.
         for cut,scale in [('sporty',-.038),('evening',.028)]:
@@ -261,7 +279,9 @@ def relief(who,role,o,joints):
         whisker=y-.772-.39*u+.008*np.sin(26*x+17*z)
         d+=.0042*front*ridge(whisker,.008)*bell(u-.091,.059)
         d+=.005*ridge(y-.139+.014*l+.009*np.sin(31*z+sign),.008)*bell(l,.82)
-        d*=.91*ramp(y,.123,.149)*ramp(y,.87,.819)
+        d+=.0065*ridge(y-.119-.022*l-.011*np.cos(34*z+sign),.011)
+        d+=.0049*ridge(y-.173+.034*l-.018*np.sin(19*z),.013)*bell(l+.4,.71)
+        d*=1.19*ramp(y,.087,.112)*ramp(y,.87,.819)
         for s,k in [(1,'_l'),(-1,'_r')]:
             leg=ramp(s*x,.014,.064)
             outer=ramp(s*x,.099,.167)
@@ -269,6 +289,14 @@ def relief(who,role,o,joints):
             # each leg. Preserve the inseam, patella and inner silhouette.
             for key,centre,width,depth in [('press',.708,.147,.032),('shin',.347,.112,.027)]:
                 pressure=bell(y-centre,width)*outer*ramp(y,.872,.808)
+                if key=='press':
+                    if who=='nia':
+                        pressure+=.39*bell(y-.788,.076)*outer*ramp(y,.854,.805)
+                    else:
+                        pressure+=.27*bell(y-.70,.052)*outer*ramp(z,.009,.055)
+                    # The palm compresses a strip down the side seam.
+                    # Preserve the fullness of the denim behind it.
+                    pressure*=1-(.11 if who=='leo' else .54)*ramp(z,.017,-.061)
                 push=np.column_stack([-s*pressure*depth,.0018*pressure*np.sin(79*y),-.003*pressure])
                 add(o,key+k,push)
             kfold=(.006*ridge(a,.010)+.0051*ridge(a+.051,.011))*(1-front)
@@ -277,14 +305,14 @@ def relief(who,role,o,joints):
             add(o,'sit'+k,n*seat[:,None])
             # Seated palms compress the front of the thighs. Keep the
             # inseam and knee fixed even when both hands bear weight.
-            lap=ramp(s*x,.006,.058)*ramp(u,.194,.139)*ramp(z,.012,.088)
-            lap*=ramp(y,.515,.627)*ramp(y,.846,.743)
-            add(o,'lap'+k,lap[:,None]*[0,0,-.061 if who=='leo' else -.042])
+            lap=ramp(s*x,.006,.052)*ramp(u,.194,.139)*ramp(z,.008,.073)
+            lap*=ramp(y,.498,.572)*ramp(y,.846,.743)
+            add(o,'lap'+k,lap[:,None]*[0,0,-.077 if who=='leo' else -.042])
         for cut,loss in [('sporty',.37),('evening',.74)]:
             o['d']['outfit_'+cut]-=n*(loss*d)[:,None]
     # Assign UV splits the same displacement, including where a seam
     # crosses the collar chart. Suppress both sides of a pinned boundary.
-    skip=np.unique(ix[(v>.725) if role=='Shirt' else (v>.96)])
+    skip=np.unique(ix[(v>.725) if role=='Shirt' else ((v>.96)|(v<=.0101))])
     delta=(n*d[:,None])[first]
     delta=.64*delta+.36*smooth(delta,t)
     delta[skip]=0
@@ -324,7 +352,7 @@ def fabric(who,role,o):
         yarn=np.sin(1400*u+1.2*np.cos(780*v))*np.cos(760*v)
         yarn=np.where(rib,np.sin(1720*u+.31*np.cos(460*v)),yarn)
         underarm=bell(abs(x)-.171,.045)*bell(y-1.272,.094)*bell(z-.014,.081)
-        shadow=-10*ao-12*underarm-6*bell(y-1.413,.029)
+        shadow=-20*ao-16*underarm-6*bell(y-1.413,.029)
         # Flecked cotton with millimetre yarn and broad changes in dye.
         shade=.917
         marle=cv2.resize(g.standard_normal((213,168),dtype='f'),(size,size),interpolation=cv2.INTER_CUBIC)
@@ -348,6 +376,20 @@ def fabric(who,role,o):
         relief+=.69*bell(bias-.034,.007)-.55*bell(bias-.025,.005)
         shadow+=fan*relief*13
         h+=fan*relief*.81
+        # Finer compression valleys share the cloth panel coordinates.
+        # Fade out before reaching the turned edge or the next UV island.
+        belt=sy-(.994 if who=='leo' else 1.023)
+        panel=ramp(abs(sx),.179,.126)*ramp(sz,.021,.085)*(v<.725)
+        def pinch(d,w):
+            return bell(d,w)-.82*bell(d+1.19*w,.68*w)
+        tension=belt-.19*sx+.017*np.cos(19*sx+.38)
+        gathers=pinch(tension,.013)*bell(sx+.049,.123)
+        gathers+=.81*pinch(tension-.057+.32*sx,.012)*bell(sx-.085,.079)
+        gathers+=.57*pinch(belt-.127+.58*abs(sx)+.01*np.sin(sx*27),.008)*bell(sx+.114,.058)
+        gathers+=.71*pinch(belt+.058-.25*sx+.009*np.sin(39*sx),.010)*bell(sx-.081,.077)
+        gathers*=panel
+        shadow+=23*gathers-9*np.maximum(0,-gathers)
+        h+=1.56*gathers
         shadow+=11*ramp(v,.731,.739)*ramp(v,.81,.80)
         shadow-=19*bell(v-.826,.009)
     else:
@@ -422,7 +464,7 @@ def details(o):
     o.update(merge([o,*extras]))
 
 
-def finish_jersey(who,o,pose):
+def finish_jersey(who,o,pose,overhead):
     """Remove alternating ridges caused by skinning the long pattern spans.
 
     Fair the relaxed shape along surface normals only, then invert each
@@ -443,7 +485,7 @@ def finish_jersey(who,o,pose):
     weight=1./np.maximum(.004,lengths)
     weight/=np.bincount(a,weight,minlength=len(p))[a]
     avg=csr_matrix((weight,(a,b)),shape=(len(p),len(p)))
-    blend=(.32+.56*ramp(y,1.06,1.205))*ramp(y,1.447,1.404)
+    blend=(.18+.67*ramp(y,1.075,1.226))*ramp(y,1.447,1.404)
     blend*=1-ramp(y,1.338,1.396)*ramp(abs(x),.155,.090)
     blend[np.unique(ix[o['uv'][:,1]>.725])]=0
     q=posed.copy()
@@ -481,6 +523,16 @@ def finish_jersey(who,o,pose):
     lines+=np.sign(sz)*pull*valley
     lines[locked]=0
     crown[:,2]+=lines
+    # A long hanging fold ends in short diagonal ridges where the panel
+    # catches the waistband. Form the folds after the coarse knit settles.
+    waist=sy-(.994 if who=='leo' else 1.023)
+    front=ramp(sz,.054,.119)*ramp(outer,.164,.116)
+    bias=waist-.19*sx+.017*np.cos(19*sx+.38)
+    pleat=.007*bell(bias,.016)-.005*bell(bias+.024,.014)
+    pleat+=.006*bell(bias-.057+.32*sx,.014)*bell(sx-.069,.10)
+    pleat-=.004*bell(bias-.079+.32*sx,.013)*bell(sx-.069,.10)
+    pleat[locked]=0
+    crown[:,2]+=front*pleat
     q+=crown@frame[:3,:3].T
     delta=np.linalg.solve(skin[:,:,:3],(q-posed)[...,None])[:,:,0]
     delta*=np.minimum(1.,(.009+.017*shoulder)/np.maximum(np.linalg.norm(delta,axis=1),1.e-8))[:,None]
@@ -495,6 +547,26 @@ def finish_jersey(who,o,pose):
         strength=np.maximum(blend*.87,yoke*.86) if i<3 else yoke*.75
         n=unit(n+(avg@n-n)*strength[:,None])
     o['n']=n[ix]
+    # Turning the shoulder through a large angle can amplify a millimetre
+    # of settling into a sharp underarm pleat. Fair that *posed* surface
+    # and store the result in the existing lift channels, not in the tee.
+    raised=np.asarray(list(overhead.values())).reshape(-1,4,4).transpose(0,2,1)
+    skin=(raised[ids[first]]*w[first,:,None,None]).sum(1)[:,:3]
+    block=o['p'][first]+sum(o['d']['body_lift_'+s][first] for s in 'lr')
+    lifted=np.einsum('ijk,ik->ij',skin[:,:,:3],block)+skin[:,:,3]
+    ease=ramp(y,1.014,1.169)*ramp(y,1.432,1.372)*ramp(abs(x),.045,.119)
+    ease*=1-ramp(y,1.32,1.389)*ramp(abs(x),.162,.109)
+    ease[locked]=0
+    q=lifted.copy()
+    for _ in range(11):
+        normal=normals(q,t)
+        drift=avg@q-q
+        step=np.sum(drift*normal,axis=1)
+        q+=ease[:,None]*(.62*normal*step[:,None]+.23*drift)
+    move=np.linalg.solve(skin[:,:,:3],(q-lifted)[...,None])[:,:,0]
+    move*=np.minimum(1.,.016/np.maximum(np.linalg.norm(move,axis=1),1.e-8))[:,None]
+    for sign,key in [(1,'body_lift_l'),(-1,'body_lift_r')]:
+        o['d'][key]+=(move*(sign*x>0)[:,None])[ix]
 
 
 def sleeves(o,joints):
@@ -521,8 +593,8 @@ def sleeves(o,joints):
             ease=.0064+.0011*a+.0006*b+.0007*r[:,0]*sign
             # Join UV splits before rolling the seam allowance under.
             dist=cKDTree(p[row(.731)]).query(p)[0]
-            weight=ramp(dist,.088,.004)*.81
-            weight[row(.745)]=.77
+            weight=ramp(dist,.102,.004)*1.48
+            weight[row(.745)]=1.25
             weight[row(.795)]=1.
             weight[row(.81)]=.98
             weight[edge]=0

@@ -25,6 +25,57 @@ globalThis.fetch=async r=>{
 
 const fallback={createHead:null,createHair:null,skinMaterial:null}
 const find=(b,n)=>b.meshes.find(m=>m.name===n)
+test('the live dressed silhouettes keep adult proportions and a soft elbow at rest',async()=>{
+  for(const name of ['Leo','Nia']){
+    const leo=name==='Leo',s=createWorld(),p=s.people[name],dt=1/60
+    for(const [k,q] of Object.entries(s.people))if(k!==name)q.away=true
+    Object.assign(p,{x:0,z:2,yaw:0})
+    snapPose(s,name)
+    const b=await loadHuman(name.toLowerCase(),{},{createHair:null})
+    try{
+      const motion=createMotion(b),soft=createSoft(b,{firm:leo})
+      function frame(){
+        tick(s,dt)
+        const info={s,name,t:s.time,dt,alive:true}
+        motion.update(p,info)
+        soft.update(dt,p,info)
+        b.root.updateMatrixWorld(true)
+        return b.bones.pelvis.getWorldPosition(b.root.position.clone()).y
+      }
+      for(let i=0;i<63;i++)frame()
+      const v=b.root.position.clone()
+      function bounds(role,level){
+        const m=find(b,'Near_'+role)
+        let lo=Infinity,hi=-Infinity
+        for(let i=0;i<m.geometry.attributes.position.count;i++){
+          m.getVertexPosition(i,v).applyMatrix4(m.matrixWorld)
+          if(level&&Math.abs(v.y-level)>.009)continue
+          const a=level?v.x:v.y
+          lo=Math.min(lo,a);hi=Math.max(hi,a)
+        }
+        return [lo,hi]
+      }
+      const crown=bounds('Scalp')[1],chin=bounds('Head')[0]
+      assert.ok(Math.abs(crown-(leo?1.80:1.68))<.015,name+' stature '+crown)
+      const ratio=crown/(crown-chin)
+      assert.ok(Math.abs(ratio-(leo?7.5:7.4))<.22,name+' heads '+ratio)
+      const [left,right]=bounds('Shirt',leo?1.13:1.08)
+      assert.ok(Math.abs(right-left-(leo?.32:.27))<.021,name+' waist '+(right-left))
+      const at=k=>b.bones[k+'_r'].getWorldPosition(v.clone())
+      const elbow=at('lowerarm'),lower=at('hand').sub(elbow)
+      const degrees=elbow.sub(at('upperarm')).angleTo(lower)*180/Math.PI
+      assert.ok(degrees>=10&&degrees<=20,name+' elbow '+degrees)
+      for(const op of ['sitdown','getup']){
+        const y=frame()
+        enqueue(s,name,[{op}])
+        const start=frame()
+        assert.equal(p.action?.op,op)
+        assert.ok(Math.abs(start-y)<.012,name+' hip jump on '+op)
+        if(op==='sitdown')for(let i=0;i<60;i++)frame()
+      }
+    }finally{b.dispose()}
+  }
+})
 test('knit, denim and independent finger tension survive outfit changes',async()=>{
   for(const who of ['leo','nia']){
     const b=await loadHuman(who,{},{createHair:null})

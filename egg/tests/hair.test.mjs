@@ -29,8 +29,11 @@ for(const who of ['nia','leo']){
     assert.equal(b.data.length,b.width*b.rows*4)
     assert.equal(b.attr.length,4*(b.strands+b.clusters))
     if(!primary){assert.equal(b.strands,0);continue}
+    let wisps=0
+    for(let i=4*b.clusters+2;i<b.attr.length;i+=4)if(b.attr[i]<65)wisps++
+    assert.equal(wisps,96)
     bytes+=b.data.byteLength+b.attr.byteLength+b.scalp.byteLength+144*8*16+Math.ceil(b.clusters*b.k/1024)*8192+768*16+1408*3*2
-    assert.equal(b.strands,who==='nia'?7350:10600)
+    assert.equal(b.strands,who==='nia'?7350:13400)
     assert.equal(b.rest.length,144*8*3)
     assert.ok(b.data.some(v=>v!==0))
     for(let i=0;i<b.attr.length;i+=4)assert.ok(b.attr[i]<=144)
@@ -82,15 +85,15 @@ assert.ok(shortMap.image.data.every(v=>Math.abs(v)<=.00901))
 
 // A chain already inside a contact on its first frame must be pushed out
 // immediately. Exercise the keyboard, chair back and floor independently.
-for(const [x,y,z,seated] of [[-5.71,1.05,-1.15,true],[-5.0,1.05,-1.15,true],[0,.24,0,false]]){
+for(const [x,y,z,seated] of [[-5.71,1.05,-1.15,true],[-5.71,1.05,-1.15,false],[-5.0,1.05,-1.15,true],[0,.24,0,false]]){
   const frame=new T.Group(),line=new Float32Array(24)
   frame.position.set(x,y,z)
   for(let j=0;j<8;j++)line[3*j+1]=-.045*j
   const offsets=new Float32Array(32)
   const solver=hairMotion({model:frame,bones:{}},frame,line,{image:{data:offsets}},'long')
-  solver.update(1/60,seated?{seated:'computer'}:{ground:true})
+  solver.update(1/60,seated?{seated:'computer'}:x?{action:'type',standing:true}:{ground:true})
   if(x===-5)assert.ok(x+offsets[28]<-5.04)
-  else assert.ok(y+line[22]+offsets[29]>=(seated?.8:.015))
+  else assert.ok(y+line[22]+offsets[29]>=(x?.8:.015))
 }
 
 // Exercise the same async factory and replacement lifecycle without WebGL.
@@ -123,6 +126,18 @@ hair.dispose()
 assert.equal(root.parent,null)
 // Count indexed triangles in both sun maps as well as the beauty pass.
 const close=await createHair({who:'nia',head})
+const detail=close.meshes[0].getObjectByName('Hair fibres').material
+assert.equal(detail.depthWrite,true)
+assert.equal(detail.blendSrcAlpha,T.ZeroFactor)
+assert.equal(detail.blendDstAlpha,T.ZeroFactor)
+assert.equal(detail.uniforms.pigment.value.getHexString(),'3c281e')
+// The body can already have scaled the head when its hair arrives.
+const inverse=new T.Matrix4().makeTranslation(.02,.03,.04)
+const scaled=await createHair({who:'leo',quality:'low',head:{...head,skeleton:{bones:[bone],boneInverses:[inverse]}}})
+const group=scaled.meshes[0]
+assert.ok(group.position.distanceTo(new T.Vector3(...files.nia.center).applyMatrix4(inverse))<1e-6)
+assert.equal(group.getObjectByName('Inner locks').material.uniforms.pigment.value.getHexString(),'201713')
+scaled.dispose()
 let worst=0
 for(const style of styles)for(const beard of [0,20]){
   await close.setLook({style,beard})

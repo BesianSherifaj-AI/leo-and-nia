@@ -210,6 +210,13 @@ function makeArm(body,side,sign){
       const twist=(j?.[side+'Wrist']||0)*rad
       palmN.copy(right).multiplyScalar(-Math.cos(twist)).setY(-Math.sin(twist))
     }
+    // In a loose hang the thumbs lead slightly. A wrist command, a
+    // support or any working grip owns the whole orientation immediately.
+    const loose=resting*hang*(1-swing)*relax
+    if(loose&&!j?.[side+'Wrist']&&!motor?.support&&!motor?.keyed&&!motor?.nib){
+      palmN.addScaledVector(back,.44*loose).normalize()
+      handDir.addScaledVector(back,.19*loose).normalize()
+    }
     // Project the forearm into the palm plane. At an end-on reach a palm facing
     // forward favours fingers up, a palm facing across the body favours forward.
     const alignment=handDir.dot(palmN)

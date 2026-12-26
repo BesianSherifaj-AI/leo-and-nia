@@ -287,21 +287,21 @@ def anatomy(who,parts,J):
         # Pectoral fan and anterior axillary fold. At the back a pair of
         # shoulder blades flank the spine above the latissimus.
         if leo:
-            # Draw in the side seam over the lower ribs. The flexor mass
-            # passes here as a bent elbow comes in against the flank.
+            # Ease over the lower ribs. Compression belongs to the poses
+            # where a bent arm actually bears against the side panel.
             flank=ramp(u,.079,.144)*ramp(u,.217,.178)
             flank*=bell(y-1.207,.096)*bell(z-.013,.093)
-            q[:,0]-=sign*.006*flank
+            q[:,0]+=sign*.003*flank
             fan=bell(y-1.312-.15*(u-.071),.077)
-            fullness=.009+.021*bell(u-.092,.056)-.005*bell(u,.024)
+            fullness=.006+.014*bell(u-.092,.056)-.003*bell(u,.024)
             lower=.006*bell(y-1.230-.28*u,.025)*bell(u-.083,.063)
             q[:,2]+=front*torso*(fan*fullness-lower)
         else:
             # A fitted jersey spans the sternum and rounds out over the ribs.
             # Ease out of the curve under the chest before the waist gathers.
-            panel=bell(y-1.264-.085*u,.069)*(.022+.013*bell(u-.074,.055))
+            panel=bell(y-1.261-.085*u,.082)*(.014+.010*bell(u-.074,.055))
             under=bell(y-1.166-.075*u,.042)*bell(u-.060,.105)
-            q[:,2]+=front*torso*(panel-.006*under)
+            q[:,2]+=front*torso*(panel+.006*under)
         blade=bell(u-.098,.065)*bell(y-1.336,.087)
         lat=bell(u-.128-.34*(y-1.25),.043)*bell(y-1.256,.089)
         q[:,2]-=back*force*(.009*blade+.005*lat)
@@ -314,7 +314,7 @@ def anatomy(who,parts,J):
             # Continue the rounded outseam through the widest part of the
             # jeans, then narrow gradually down the outer thigh to the knee.
             hip=ramp(y,.967,.891)*bell(y-.828,.132)
-            q[:,0]-=x*hip*(.047 if leo else .055)
+            q[:,0]+=x*hip*(.008 if leo else .026)
             q[:,2]-=front*seat*bell(y-.851,.121)*(.007 if leo else .011)
             leg=ramp(y,.786,.704)*ramp(y,.101,.153)
             knee=bell(y-.498,.079)
@@ -367,7 +367,7 @@ def anatomy(who,parts,J):
                         biceps=bell(f-.596,.203)*ramp(anterior,-.11,.92)
                         triceps=bell(f-.474,.234)*ramp(anterior,.26,-.86)
                         volume=cap*(.005+.006*ramp(across,-.5,.75))
-                        volume+=.011*biceps+.008*triceps+.003*bell(f-.595,.215)
+                        volume+=.006*biceps+.005*triceps+.001*bell(f-.595,.215)
                         volume-=.002*bell(f-.357-.052*across,.085)
                         volume*=1 if leo else .34
                         if not leo:
@@ -378,7 +378,7 @@ def anatomy(who,parts,J):
                         # Retain width at the distal radius and ulna.
                         blend*=ramp(f,-.045,.147)*ramp(f,1.,.87)
                         ridge=bell(across-.63+.38*f,.31)*ramp(anterior,-.3,.6)
-                        volume=(.0064 if leo else .0025)*bell(f-.273,.236)
+                        volume=(.0021 if leo else .0015)*bell(f-.273,.236)
                         volume+=force*((.006 if leo else .003)*ridge*bell(f-.382,.32)-.0018*bell(f-.093,.08)*np.maximum(0,anterior))
                         volume+=(.0049 if leo else .002)*bell(f-.91,.251)*(.48+.72*across**2)
                     q+=direction*(blend*volume)[:,None]

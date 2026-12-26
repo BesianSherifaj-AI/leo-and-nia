@@ -105,7 +105,14 @@ def build(who,prepare,work,output):
         press=np.exp(-((x-sign*.094)/.032)**2-((z-.008)/.029)**2)
         press[fixed]=0
         patch['d']['body_dimple_'+key]=press[:,None]*[-sign*.0025,.00296,0]
-    pose=json.loads(subprocess.check_output(['node',str(HERE/'drape-poses.mjs'),who]))['stand']
+    # Keep the original inverse binds for modular heads. The viewer and
+    # the groom baker both consume this one fitting in metres.
+    fit=dict(pivot=joints['head'].tolist(),headScale=1.027,headDrop=.018)
+    if who=='leo':
+        fit.update(headScale=1.05,headDrop=-.008,thigh=.028,shin=.026,
+                   vertebra=.013,upperArm=.046,forearm=.044)
+    poses=json.loads(subprocess.check_output(['node',str(HERE/'drape-poses.mjs'),who,json.dumps(fit)]))
+    pose=poses['stand']
     silhouette.fit(who,parts,joints,pose)
     tailor.sleeves(shirt,joints)
     neckband.fit(who,shirt,patch)
@@ -129,7 +136,7 @@ def build(who,prepare,work,output):
         o=near[role]
         geometry.refine(o,n,cloth=True)
         tailor.relief(who,role,o,joints)
-        if role=='Shirt':tailor.finish_jersey(who,o,pose)
+        if role=='Shirt':tailor.finish_jersey(who,o,pose,poses['overhead'])
         maps[role]=tailor.fabric(who,role,o)
     for role,(a,b) in seams.items():
         for k,d in shirt['d'].items():
@@ -140,7 +147,7 @@ def build(who,prepare,work,output):
     print(who,'near',count(near),'far',count(far),{k:len(v['t']) for k,v in far.items()})
     assert count(near)<=60000 and count(far)<=6000
     tmp=output/('body-'+who+'.part')
-    size=glb.export(tmp,who,joints,frames,parents,near,far,maps,set())
+    size=glb.export(tmp,who,joints,frames,parents,near,far,maps,set(),fit=fit)
     assert size<=14000000,size
     tmp.replace(tmp.with_suffix('.glb'))
     print(who,size,'bytes')

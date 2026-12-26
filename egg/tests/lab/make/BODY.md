@@ -9,9 +9,13 @@ py -3.11 egg/tests/lab/make/body.py both --prepare
 py -3.11 ../tools/bl.py egg/tests/lab/make/fall.py work/drape/leo.npz work/drape/nia.npz
 py -3.11 egg/tests/lab/make/body.py both
 py -3.11 egg/tests/lab/make/check_body.py
+py -3.11 ../tools/bl.py egg/tests/lab/make/hair/grow.py
+node egg/tests/hair.test.mjs
 node egg/tests/body.test.mjs
 node egg/tests/lab/make/cloth-check.mjs
 ```
+
+The body scene's `extras.fit` stores displacements in metres, a bind-space head pivot and a dimensionless head scale. The original inverse binds belong to the shared head and throat. Apply `fitStature` once before recording rest lengths. The overhead sample uses those lengths to smooth the lifted sleeves. The hair baker reads the same fitting when it brings the collar into the skull frame. Rebuild the groom after a change to the skull, fit or upper shirt.
 
 The source is the archived fully dressed MPFB draft in this folder, using the CC0 base mesh and targets. The old dressed GLBs supply the exact fallback throat seam and hair guide pivots. The head and hair geometry is separate. No hidden skin, unclothed intermediate, third-party image, downloaded asset or runtime simulation is required.
 
@@ -32,4 +36,4 @@ The fitted shoulder, sleeves, elbow taper and slacks are applied by `silhouette.
 
 For the silhouette pass use `cam=catalogue&angle=0&pose=engine&mask=1` at 560 by 1440 per person. Remove `mask` for the lit frame. `window.lab.profile()` projects the hair crown, under-chin region and soles. On a lit engine pose, `await window.lab.programs()` compares material programs after both soft controllers have installed their shader hooks.
 
-The CPU contact check uses the same 36 fixture entries as the WebGL sheets, including the repeated bench control. It checks both residents in the three outfits and measures the closest point on the posed neck for each of the 51 UV samples around the binding. Its report uses millimetres. Hair and image decoding are omitted. For room photos, add `setup=outfit-review.mjs&who=Leo&cut=casual&fit=piano` to `tests/lab/room.html`. Options for `fit` include desk, up, turn, squat and bend. Omit it for standing. The keys use a silent two-key contact exercise and the two-arm view mirrors the raised hand target.
+The CPU contact check uses the same 36 fixture entries as the WebGL sheets, including the repeated bench control. It checks both residents in the three outfits and measures the closest point on the posed neck for each of the 51 UV samples around the binding. Its report uses millimetres. Hair and image decoding are omitted. For room photos, add `setup=outfit-review.mjs&who=Leo&cut=casual&fit=piano` to `tests/lab/room.html`. Options for `fit` include stand, walk, desk, typing, up, turn, squat, lie and bend. The keys use a silent two-key contact exercise and the two-arm view mirrors the raised hand target. For a full-length silhouette use `make/review.html?who=nia&pose=engine&cam=catalogue&ticks=63&angle=35&mask=1`. The mask uses the scalp so the rectangular hair guides do not change the outline.

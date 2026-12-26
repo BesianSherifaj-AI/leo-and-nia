@@ -58,7 +58,7 @@ function scalp(points,style){
   const shade=new Float32Array(points.length/3*4)
   const parted=['long','bob','curly'].includes(style)
   const crop=['short','spiky','cap'].includes(style)
-  const edge=[1,.92,.55,.025],nape=[.99,.76,.43,.03]
+  const edge=[1,.92,.55,.025],nape=[.96,.90,.68,.04]
   for(let i=0;i<points.length/3;i++){
     let v=.89+.09*Math.sin(i*5.81)+.02*Math.cos(i*2.17)
     if(parted){
@@ -71,7 +71,7 @@ function scalp(points,style){
     const rear=crop&&points[3*i+2]<-.033
     // Let the short strokes show against a gradually lighter nape.
     const fall=rear?smooth(-points[3*i+1],-.030,.049):0
-    v*=1+2.8*fall*fall
+    v*=1+4.7*fall*fall
     const band=Math.max(0,Math.floor(i/64)-8)
     const breakup=.08*fall*Math.sin(i*2.87)
     shade.set([v,v,v,clamp((rear?nape:edge)[band]-breakup,0,1)],4*i)
@@ -117,7 +117,7 @@ function shaders(bundle,offsets,paths,pigment,shell){
   const uniforms=Object.assign(T.UniformsUtils.clone(T.UniformsLib.lights),{
     paths:{value:paths},offsets:{value:offsets},first:{value:shell?0:clusters},knots:{value:k},
     pixels:{value:1080},widthScale:{value:shell?wide:1},pigment:{value:pigment},
-    msaa:{value:1},fullness:{value:1},sampleEnd:{value:0}
+    msaa:{value:1},fullness:{value:1},simplified:{value:0},sampleEnd:{value:0}
   })
   const defines=shell?{UNDERCOAT:1}:{}
   if(style==='beard')defines.BEARD=1
@@ -185,6 +185,7 @@ function mount(bundle,head,quality,group,pigment,chestBind){
         // Alpha-to-coverage reuses sample masks on overlapping fibres.
         // Fill the interior as their projected width falls below a pixel.
         const px=2*dist/(u.pixels.value*camera.projectionMatrix.elements[5])
+        u.simplified.value=fade
         u.fullness.value=far||low?1:Math.max(fade,facial?smooth(dist,2.45,4.2):smooth(px,.00042,.00095))
       }
     }
@@ -238,7 +239,7 @@ function mount(bundle,head,quality,group,pigment,chestBind){
 
 export async function createHair({who,look={},quality='high',head}){
   const person=who.toLowerCase()==='nia'?'nia':'leo'
-  const url=new URL('./models/hair-'+person+'.bin?v=5',import.meta.url).href
+  const url=new URL('./models/hair-'+person+'.bin?v=7',import.meta.url).href
   const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color()
   group.name='Strand hair'
   // Take the bone as it was when the groom was made. The body sizes the head afterwards, and hair that
@@ -246,7 +247,11 @@ export async function createHair({who,look={},quality='high',head}){
   const at=head.skeleton?.bones.indexOf(bone)??-1
   const bind=at<0?bone.matrixWorld.clone().invert().multiply(head.model.matrixWorld):head.skeleton.boneInverses[at].clone()
   const chest=head.bones.spine_03||head.model
-  const chestRest=chest.matrixWorld.clone().invert().multiply(head.model.matrixWorld)
+  // The shirt and groom were sampled in the same file frame. A fitted
+  // torso may already be taller when the hair worker starts.
+  const chestIndex=head.skeleton?.bones.indexOf(chest)??-1
+  const chestRest=chestIndex<0?chest.matrixWorld.clone().invert().multiply(head.model.matrixWorld)
+    :head.skeleton.boneInverses[chestIndex].clone()
   bone.add(group)
   let dead=false,level='near',key,revision=0,parts=[],cap=null
   const current={style:person==='nia'?'long':'short',...look}

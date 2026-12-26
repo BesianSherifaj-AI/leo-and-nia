@@ -110,7 +110,9 @@ export function hairMotion(head,group,rest,map,style,chestBind){
     else wind.set(air?.x||0,air?.y||0,air?.z||0)
     if(!Number.isFinite(wind.lengthSq()))wind.set(0,0,0)
     const speed=Math.min(4,wind.length())
-    const seated=p?.seated==='computer'||p?.seatAnchor?.desk
+    const position=group.matrixWorld.elements
+    const atDesk=Math.abs(position[12]-desk.x)<1.25&&Math.abs(position[14]-desk.z)<.93
+    const seated=p?.seated==='computer'||p?.seatAnchor?.desk||atDesk
     const roomContact=long&&(seated||p?.ground||p?.recline>0)
     if(speed>0)wind.transformDirection(inHead).multiplyScalar(speed)
     if(!first&&move<1e-6&&!speed&&asleep)return

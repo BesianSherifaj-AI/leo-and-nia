@@ -37,18 +37,21 @@ def fit(who,parts,joints,pose):
     # original (hidden) join to the waistband, shared by all three cuts.
     bottom=.916 if leo else .948
     loose=ramp(y,bottom+.154,bottom+.002)*(v<.826)
-    settle=(.048 if leo else .052)+.0024*np.cos(18*x+3*z)+.0016*np.sin(39*x-8*z)
+    settle=(.060 if leo else .072)+.004*np.cos(18*x+3*z)+.0028*np.sin(39*x-8*z)
     p[:,1]-=loose*settle
-    p[:,0]+=x*loose*(.075 if leo else .092)
-    p[:,2]+=(z-.024)*loose*(.133 if leo else .174)
-    p[:,2]-=.022*loose*ramp(z,.051,-.041)
+    p[:,0]+=x*loose*(.062 if leo else .116)
+    p[:,2]+=(z-.024)*loose*(.091 if leo else .155)
+    p[:,2]-=.013*loose*ramp(z,.051,-.041)
     # A folded hip lifts the free front panel. Keep the turned edge
     # attached to the belt and raise the corresponding side independently.
     for side,sign in [('l',1),('r',-1)]:
         fold=loose*ramp(sign*x,-.033,.033)*ramp(z,-.055,.066)
         tee['d']['body_sit_'+side]+=fold[:,None]*[.008*sign,.019,.014]
     core=ramp(y,bottom+.011,1.075)*ramp(y,1.272,1.127)*ramp(u,.196,.141)
-    p[:,0]+=x*core*(.035 if leo else .017)
+    p[:,0]+=x*core*(.043 if leo else .026)
+    # The back panel drops from the blades. Keep a small hollow at the
+    # lumbar curve instead of tracing the lower ribs into the waistband.
+    p[:,2]-=core*ramp(z,.018,-.055)*(.006 if leo else .009)
     # Ease the sleeve and upper arm in the actual relaxed frame. The
     # inverse blend takes each point back to its own bind space. The
     # correction fades out at the wrist and belongs to neither hand.
@@ -79,7 +82,7 @@ def fit(who,parts,joints,pose):
                 zone=np.maximum(zone,ramp(sgn*x,.135,.232)*ramp(y,1.185,1.327))
             sx=sgn*x
             outside=ramp(sx,.141,.24)
-            trim=(.0025 if leo else .0155)+(.005 if leo else .0155)*outside
+            trim=(.0005 if leo else .004)+(.004 if leo else .013)*outside
             if role=='Arms':
                 trim*=1-.21*ramp(down,.14,.88)
                 if not leo:
@@ -89,7 +92,7 @@ def fit(who,parts,joints,pose):
             else:
                 # The outside point of the shoulder defines the width.
                 # Leave a soft break rather than a straight upper tube.
-                trim*=1-.38*ramp(y,1.316,1.428)
+                trim*=1-.91*ramp(y,1.269,1.390)
                 trim*=.38 if leo else 1.
             delta[:,0]-=sgn*trim*zone
             if role=='Arms':
@@ -98,7 +101,7 @@ def fit(who,parts,joints,pose):
                 upper=shoulder+np.outer(d,unit(elbow-shoulder))
                 center+=ramp(down,.10,-.12)[:,None]*(upper-center)
                 radial=p-center
-                slim=.012*zone*ramp(np.linalg.norm(radial,axis=1),.093,.062)
+                slim=(.063 if leo else .04)*zone*ramp(np.linalg.norm(radial,axis=1),.093,.062)
                 p-=radial*slim[:,None]
         move=np.linalg.solve(mat[:,:3,:3],(delta@spine[:3,:3].T)[...,None])[:,:,0]
         p+=move
@@ -130,25 +133,38 @@ def fit(who,parts,joints,pose):
     v=pants['uv'][:,1]
     # The upper yoke and belt loops sit underneath the back panel.
     p[:,2]+=.014*ramp(z,.039,-.065)*ramp(y,.804,.874)
-    # Cut continuous straight panels over the calves, using the original
-    # rings as a pattern. Preserve the inside return tucked into the shoe.
+    # Relaxed denim. The inner calf sits slightly lower. The outseam
+    # runs over the full thigh, then breaks at the knee and the vamp.
     for side,sign in [('l',1),('r',-1)]:
         cx=np.interp(y,[.11,.51,.75],[.103,.102,.093])
         cz=np.interp(y,[.11,.36,.505,.62,.75],[joints['foot_'+side][2],-.024 if leo else -.003,.002 if leo else .021,.018,.023])
         dx=sign*x-cx
         dz=z-cz
         a=np.arctan2(dx,dz*.924)
-        t=[.108,.126,.156,.19,.32,.43,.51,.585,.667,.738]
-        width=np.interp(y,t,[.060,.059,.059,.058,.059,.060,.061,.065,.076,.088])
-        depth=np.interp(y,t,[.065,.065,.063,.063,.066,.068,.071,.076,.089,.101])
+        t=[.108,.126,.156,.19,.244,.315,.378,.444,.486,.516,.585,.667,.738]
+        width=np.interp(y,t,[.062,.061,.058,.055,.055,.059,.062,.060,.058,.060,.069,.081,.088])
+        depth=np.interp(y,t,[.068,.067,.064,.061,.061,.066,.071,.068,.067,.070,.078,.091,.102])
         if not leo:
             width*=.957
             depth*=.941
         use=(x*sign>0)*ramp(y,.781,.663)*ramp(v,.989,.974)
-        crease=.0016*np.sin(3*a+8*y+sign)*ramp(y,.112,.206)
+        crease=.0023*np.sin(3*a+8*y+sign)*ramp(y,.112,.206)
+        crease+=.0022*bell(y-.367-.026*np.sin(a),.054)*np.sin(a)**2
+        crease+=.0037*bell(y-.56,.04)*ramp(np.sin(a),-.23,-.92)
         cuff=.0016*bell(y-.121,.004)
         p[:,0]+=sign*use*((width+crease+cuff)*np.sin(a)-dx)
         p[:,2]+=use*((depth+crease+cuff)*np.cos(a)-dz)
-    p[:,0]-=x*ramp(y,.639,.764)*ramp(y,.91,.834)*.014
+        # Preserve the side-to-side motion of the original stacked folds.
+        p[:,1]-=use*ramp(y,.234,.114)*(.030-.011*np.cos(a)+.003*np.sin(3*a+sign))
+    p[:,0]+=x*bell(y-.742,.072)*(.056 if leo else .061)
+    # Carry the rear pocket into the hamstring with a gradual turn under
+    # the seat. Stop before the inner leg and the folded waistband.
+    rear=ramp(z,.006,-.055)*ramp(abs(x),.014,.066)
+    p[:,2]-=rear*bell(y-.727,.062)*(.013 if leo else .014)
+    # Inset the covered waistband under the free hem. Both garments
+    # return to their common seam at the last row of the waistband.
+    hide=ramp(y,.784,.863)*ramp(v,.01,.037)
+    p[:,2]-=hide*ramp(z,.0,.088)*(.009 if leo else .019)
+    p[:,0]-=hide*x*(.036 if leo else .076)
     # Leave enough room for the pockets and the topstitched waistband.
     p[:,0]-=x*ramp(y,.805,.865)*ramp(v,.009,.032)*(.025 if leo else .013)

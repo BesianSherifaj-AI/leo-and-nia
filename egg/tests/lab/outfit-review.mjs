@@ -6,7 +6,7 @@ export default function(s,{query,engine,report}){
   const who=query.get('who')||'Leo',pose=query.get('fit')
   s.people[who==='Leo'?'Nia':'Leo'].away=true
   const p=s.people[who]
-  const desk=pose==='desk',keys=pose==='piano'
+  const desk=pose==='desk'||pose==='typing',keys=pose==='piano'
   Object.assign(p,keys?stations.piano[0]:desk?stations.computer[0]:{x:0,z:0,yaw:Math.PI})
   if(query.has('cut'))s.cast[who].look.outfit=query.get('cut')
   engine.snapPose(s,who)
@@ -22,6 +22,10 @@ export default function(s,{query,engine,report}){
     report.keys=playingFingers(s,who).map(q=>[q.hand,q.finger,q.down])
   }
   if(desk)advance(93,{op:'sit',target:'computer'})
+  if(pose==='typing')advance(55,{op:'type',seconds:3,text:'a short note'})
+  if(pose==='stand')advance(63)
+  if(pose==='walk')advance(22,{op:'walk',amount:2})
+  if(pose==='lie')advance(170,{op:'sitdown'},{op:'lie'})
   if(pose==='up'){
     advance(46,{op:'raise',target:'left',amount:1.95})
     // Mirror the solved target so the two sleeves are visible together.
@@ -30,5 +34,6 @@ export default function(s,{query,engine,report}){
   if(pose==='bend')advance(45,{op:'pose',joint:'torsoPitch',amount:-39})
   if(pose==='squat')advance(60,{op:'crouch',amount:.62})
   if(pose==='turn')advance(49,{op:'pose',joint:'headYaw',amount:-58})
-  report.fit={who,pose,seat:p.seated,left:p.left,right:p.hand}
+  report.fit={who,pose,seat:p.seated,stool:p.motor?.stool,recline:p.recline,
+    instrument:p.motor?.instrument,left:p.left,right:p.hand}
 }

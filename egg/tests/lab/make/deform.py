@@ -121,17 +121,16 @@ def arm(o, J, side, sign, strength, shirt):
     bulge = .0023+.0075*np.maximum(face,0)**2-.0034*np.maximum(-face,0)**2
     delta = nu*bulge[:,None] - np.outer(.0022*np.maximum(face,0),axis)
     rise = delta*(strength*belly)[:,None]
-    if strength > .95:
-        # Fold back the sleeve and compress both facing flexor surfaces at deep flexion.
-        hum = unit(elbow-shoulder)
-        fore = unit(wrist-elbow)
-        flex = unit(fore-hum*(hum@fore))
-        inner = unit(fore*(hum@fore)-hum)
-        t = (p-shoulder)@hum
-        l = (p-elbow)@fore
-        cuff = ramp(t,.054,.157)*ramp(t,.260,.185)*ramp(ru,.100,.067)*ramp(nu@flex,-.43,.72)
-        contact = ramp(l,.023,.094)*ramp(l,.245,.165)*ramp(rv,.083,.050)*ramp(nv@inner,-.40,.66)
-        rise -= (.024*hum+.012*nu)*cuff[:,None] + .009*nv*contact[:,None]
+    # Fold back the sleeve and compress both facing flexor surfaces at deep flexion.
+    hum = unit(elbow-shoulder)
+    fore = unit(wrist-elbow)
+    flex = unit(fore-hum*(hum@fore))
+    inner = unit(fore*(hum@fore)-hum)
+    t = (p-shoulder)@hum
+    l = (p-elbow)@fore
+    cuff = ramp(t,.054,.157)*ramp(t,.260,.185)*ramp(ru,.100,.067)*ramp(nu@flex,-.43,.72)
+    contact = ramp(l,.023,.094)*ramp(l,.245,.165)*ramp(rv,.083,.050)*ramp(nv@inner,-.40,.66)
+    rise -= (.024*hum+.012*nu)*cuff[:,None] + .009*nv*contact[:,None]
     shape(o,'curl'+side,rise)
     ext = .0044*strength*belly*np.maximum(-face,0)**2
     shape(o,'extend'+side,nu*ext[:,None])

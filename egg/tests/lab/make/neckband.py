@@ -240,7 +240,7 @@ def fit(who,shirt,patch):
             delta=shirt['d'][key]
             draw=height*roll
             if action=='dimple':
-                draw=.0013 if who=='leo' else .00050+.0062*ramp(z,.014,.032)
+                draw=.00175 if who=='leo' else .00050+.0062*ramp(z,.014,.032)
             delta[:,1]+=(height-rim*draw)*contact
             patch['d'].setdefault(key,np.zeros_like(patch['p']))[100:]=delta[rows[0,:50]]
     # Only the archived separate head needs this transition strip.
