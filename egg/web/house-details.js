@@ -1,5 +1,6 @@
 // Light fittings, botanical prints and hand-sized objects. No simulation state here.
 import * as T from './vendor/three.module.min.js'
+import {material} from './materials.js'
 import {workshop,brass,dark,wood} from './joinery-parts.js'
 
 export function porchFrame(porch,make,pane){
@@ -39,39 +40,17 @@ export function shades(parent,keep,bulb){
   fitter.finish()
 }
 
-// A spare bay holds a pressed olive stem or eucalyptus print, behind the residents' art.
-export function herbarium(parent,make,side){
-  const {group,box,mesh,texture,bake,keep}=make
-  const g=group(parent,0,1.43,.035)
-  const paper=texture(384,512,(c,w,h)=>{
-    c.fillStyle='#ede5d1';c.fillRect(0,0,w,h)
-    c.strokeStyle='#b2a488';c.lineWidth=1;c.strokeRect(29,29,w-58,h-58)
-    c.translate(w/2,h-66);c.scale(side,1);c.rotate(-.13)
-    function stem(x,y,bearing,len,count){
-      c.save();c.translate(x,y);c.rotate(bearing)
-      c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(-14,-len*.55,0,-len)
-      c.strokeStyle='#654531';c.lineWidth=count*.32;c.stroke()
-      for(let i=1;i<=count;i++){
-        const dir=i%2?1:-1,t=i/count,u=28*t*(t-1),v=-len*t
-        c.save();c.translate(u,v);c.rotate(dir*(.74+.35*Math.sin(i*12.8)))
-        const width=side===1?14:24,l=side===1?64:46
-        c.fillStyle=['#737c53','#63714e','#8e966f','#40523b','#99956c'][i%5]
-        c.beginPath();c.moveTo(0,0);c.bezierCurveTo(width,-l*.3,width*.4,-l*.81,0,-l)
-        c.bezierCurveTo(-width*.44,-l*.74,-width,-l*.31,0,0);c.fill()
-        c.strokeStyle='#c1bb97';c.lineWidth=.85;c.beginPath();c.moveTo(0,0);c.lineTo(0,-l*.89);c.stroke()
-        if(i%3===0){c.fillStyle='#604235';c.beginPath();c.ellipse(10,-7,6,10,.34,0,Math.PI*2);c.fill()}
-        c.restore()
-      }
-      c.restore()
-    }
-    stem(0,0,.2,313,11);stem(3,-81,-.49,164,6);stem(8,-119,.86,131,5)
-  })
-  for(const x of [-.482,.482])box(g,0x82522f,x,0,0,.037,1.34,.045)
-  for(const y of [-.651,.651])box(g,0x82522f,0,y,0,.934,.037,.045)
-  bake(g,false)
-  const mat=keep(new T.MeshStandardMaterial({color:0xf1ede2,map:paper,roughness:.92}))
-  const sheet=mesh(g,new T.PlaneGeometry(.93,1.27),mat,0,0,-.01,false)
-  sheet.rotation.y=Math.PI
+// Empty mouldings stay unmarked until the gallery has a real drawing.
+export function emptyFrame(parent,{group,keep}){
+  const g=group(parent,0,1.49,-.043),frame=workshop(g,keep)
+  const trim=wood(),edge=brass()
+  for(const sign of [-1,1]){
+    frame.box(trim,sign*.428,0,0,.036,1.167,.041,.004)
+    frame.box(trim,0,sign*.566,0,.83,.036,.041,.004)
+    frame.box(edge,sign*.407,0,-.016,.006,1.099,.008)
+    frame.box(edge,0,sign*.546,-.016,.812,.005,.008)
+  }
+  frame.finish()
   return g
 }
 
@@ -120,6 +99,13 @@ function produce(r,apple){
 }
 
 export function finishProps(objects,keep){
+  // The carry cube keeps its original rounded edges, pivot and paint grid.
+  const cube=objects.cube?.surface
+  if(cube){
+    const honey=keep(material('ash',{color:0xcb9853,scale:.67,wear:.22}).clone())
+    cube.geometry.attributes.color.array.fill(1);honey.vertexColors=true
+    cube.material=honey
+  }
   // Preserve paintProp's vertex colour attribute, with the same radius and rolling pivot.
   for(const id of ['apple','orange','football','ball']){
     const m=objects[id]?.surface
@@ -175,3 +161,71 @@ const channels=`
   diffuseColor.rgb*=mix(vec3(.022,.012,.008),vec3(.52,.105,.022),line);
   roughnessFactor=.74;
 `
+
+// A short wool throw sits at the outer end of the bench. The seat and its
+// contacts are unchanged. Round the front edge before letting the cloth hang.
+export function blanket(bench,keep,seat){
+  const g=keep(new T.PlaneGeometry(1,1,24,48)),p=g.attributes.position,c=[]
+  const {x,z,top,rx,rz}=seat
+  const wool=keep(material('wool',{color:0xf0e8d9,scale:.32}).clone())
+  wool.side=T.DoubleSide;wool.vertexColors=true
+  for(let i=0;i<p.count;i++){
+    const u=p.getX(i)+.5,t=.5-p.getY(i),s=t*.997
+    const drop=Math.max(0,s-.695),turn=Math.min(Math.PI*.5,drop/.039)
+    const ripple=.012*Math.sin(u*23+t)+.007*Math.sin(39*u-2.7*t)
+    const over=Math.max(0,drop-.039*Math.PI*.5)
+    p.setXYZ(i,x-rx+.034+u*.36+.019*t,top+.024+.76*ripple-(1-Math.cos(turn))*.039-over,
+      z-rz+.052+Math.min(s,.695)+.039*Math.sin(turn)+over*.083+Math.sin(turn)*ripple)
+    const stripe=t>.77&&t<.82||t>.875&&t<.941||u<.055||u>.945
+    c.push(...(stripe?[.79,.58,.335]:[.106,.236,.214]))
+  }
+  g.setAttribute('color',new T.Float32BufferAttribute(c,3))
+  g.computeVertexNormals()
+  const m=new T.Mesh(g,wool)
+  m.receiveShadow=m.castShadow=true;bench.add(m)
+}
+
+export function welcome(porch,keep){
+  const w=workshop(porch,keep),metal=brass(),oak=wood()
+  // Wall hooks stay over the sill, clear of the swing of both door leaves.
+  w.box(oak,-1.696,1.64,6.717,.102,.28,.043,.005)
+  for(const y of [1.64,1.72])
+    w.pipe(metal,[[-1.696,y,6.703],[-1.696,y-.035,6.647],[-1.696,y+.021,6.62]],.008,9)
+  w.finish()
+  const mat=workshop(porch,keep)
+  const hemp=material('canvas',{color:0x987148,scale:.19}),welt=material('leather',{color:0x454336})
+  mat.box(hemp,0,.006,7.54,1.58,.016,.655,.007)
+  for(const d of [-1,1]){
+    mat.box(welt,d*.769,.014,7.54,.032,.003,.656)
+    mat.box(welt,0,.014,7.54+d*.308,1.54,.003,.031)
+  }
+  mat.finish()
+}
+
+export function playingTable(root,keep){
+  const w=workshop(root,keep),base=material('walnut'),metal=brass()
+  w.lathe(base,0,0,0,[[0,.012],[.245,.012],[.263,.021],[.263,.039],[.246,.059],[.206,.064],
+    [.192,.073],[.128,.079],[.10,.096],[.082,.124],[.071,.169],[.059,.258],[.047,.509],
+    [.052,.56],[.066,.598],[.106,.623],[.159,.639],[.16,.658],[0,.66]],48)
+  for(const [r,y] of [[.259,.035],[.073,.164],[.055,.552],[.15,.65],[.411,.703]])
+    w.add(metal,new T.TorusGeometry(r,.005,6,48).rotateX(Math.PI/2),0,y,0)
+  w.lathe(base,0,0,0,[[0,.657],[.29,.657],[.376,.671],[.412,.695],[.416,.728],[.412,.746],[0,.746]],64)
+  w.rod(wood(),[0,.735,0],[0,.76,0],.414,.41,64)
+  w.add(metal,new T.TorusGeometry(.387,.0031,6,64).rotateX(Math.PI/2),0,.759,0)
+  w.finish()
+}
+
+export function fieldScore(root,keep){
+  const w=workshop(root,keep),wood=material('teak',{color:0x98673c,wear:.37}),iron=dark(),cap=brass()
+  for(const d of [-1,1]){
+    w.box(wood,d*.935,.796,0,.109,1.59,.125,.009)
+    w.box(iron,d*.935,.133,0,.13,.257,.145,.007)
+    w.box(wood,0,1.75+d*.45,0,2.32,.083,.139,.007)
+    w.box(wood,d*1.12,1.75,0,.08,.827,.139,.007)
+    for(const side of [-1,1])for(const y of [1.303,2.193])
+      w.rod(cap,[d*.94,y,side*.066],[d*.94,y,side*.076],.016,.014,10)
+  }
+  w.box(iron,0,1.75,0,2.20,.827,.102,.006)
+  w.box(iron,0,2.25,0,2.426,.049,.32,.008)
+  w.finish()
+}

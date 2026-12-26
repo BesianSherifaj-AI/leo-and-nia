@@ -23,7 +23,7 @@ function pixels(data,w,h){
 // Coloured margins around the cutout keep the smallest mip levels from turning black.
 function spray(kind,size){
   const cypress=kind==='cypress',olive=kind==='olive',rnd=random(3145+kind.length)
-  const base=cypress?[67,84,42]:olive?[137,148,98]:[110,124,48]
+  const base=cypress?[67,84,42]:olive?[107,127,87]:[95,119,54]
   const data=new Uint8ClampedArray(size*size*4)
   for(let i=0;i<data.length;i+=4){data[i]=base[0];data[i+1]=base[1];data[i+2]=base[2]}
   // Scan a rotated ellipse along its horizontal chords. Each leaf has a lighter fold.
@@ -47,23 +47,30 @@ function spray(kind,size){
     stems.push({x,y,a,l})
   }
   stem(.5,.025,0,.85,.014)
-  for(let i=0;i<15;i++){
-    const side=i%2?1:-1,b=i/15,y=.09+.71*b,a=side*(.68+rnd()*.47-.22*b)
-    const l=(.39+.10*rnd())*(1-.65*b*b)
+  for(let i=0;i<16;i++){
+    const side=i%2?1:-1,b=i/16,y=.055+.765*b+.022*rnd(),a=side*(.68+rnd()*.47-.22*b)
+    const l=(.241+.233*rnd())*(1-.53*b*b)
     stem(.5,y,a,l,.009)
     for(let j=0;j<6;j++){
       const d=l*(.11+j*.135),angle=a+(j%2?1:-1)*(.55+rnd()*.55)
-      stem(.5+d*sin(a),y+d*cos(a),angle,(.08+rnd()*.115)*(1-.28*b),.005)
+      stem(.5+d*sin(a),y+d*cos(a),angle,(.064+rnd()*.141)*(1-.32*b),.005)
     }
   }
   for(const {x,y,a,l} of stems){
-    const n=Math.ceil(l*(olive?35:cypress?54:32))
+    const n=Math.ceil(l*(olive?38:cypress?50:23))
     for(let j=0;j<n;j++){
       const t=(j+.45*rnd())/n,d=l*t,tilt=a+(j%2?1:-1)*(.3+rnd()*.97)
-      const len=(.61+.65*rnd())*(olive?.082:cypress?.084:.072)
+      const len=(olive?.051+.024*rnd():(.53+.71*rnd())*(cypress?.071:.058))
       const tint=(.57+.55*rnd()+.19*t)*(olive&&rnd()<.23?1.31:1)
-      mark(x+d*sin(a),y+d*cos(a),tilt,len,len*(olive?.245:cypress?.27:.56),tint)
+      mark(x+d*sin(a),y+d*cos(a),tilt,len,len*(olive?.252:cypress?.25:.50),tint)
     }
+  }
+  // Fade tips near a card boundary before mip generation. Coarser levels
+  // then encode coverage, and no straight cut survives around the spray.
+  for(let i=0;i<size*size;i++){
+    const x=(i%size+.5)/size,y=(Math.floor(i/size)+.5)/size
+    const inset=Math.min(x,1-x,1-y,y)
+    data[i*4+3]*=Math.min(1,inset*14)
   }
   return pixels(new Uint8Array(data.buffer),size,size)
 }
@@ -75,7 +82,7 @@ function bark(){
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=4*(x+y*w),u=x+2*sin(y*tau/h*3+x*tau/w*2)+sin(y*tau/h*9+x*tau/w*3)
     const k=Math.floor(u),t=u-k
-    const f=.59+.26*rnd()+.68*((1-t)*grooves[k&127]+t*grooves[(k+1)&127])
+    const f=.39+.25*rnd()+.97*((1-t)*grooves[k&127]+t*grooves[(k+1)&127])
     data[i]=122*f;data[i+1]=103*f;data[i+2]=80*f;data[i+3]=255
   }
   const map=pixels(new Uint8Array(data.buffer),w,h)
@@ -123,17 +130,28 @@ function tree(kind,near){
     }
   }
   function fan(origin,a,rise,w,h,tone){
+    // Every close spray bends along the midrib and folds across it.
+    // Curvature keeps a side view from collapsing into a blade-like edge.
+    if(!cypress){w*=near?.83:.99;h*=near?.79:.94}
     const right=polar(a+Math.PI/2,w*.5,0),stem=polar(a,h*cos(rise),h*sin(rise))
-    // Twist the planes away from one another to break up straight crown edges.
-    const start=leaves.count(),roll=w*(shape()-.5)*(cypress?.35:.89)
-    for(let i=0;i<4;i++){
-      const side=i%2?1:-1,tip=i>>1
-      const v=origin.clone().addScaledVector(right,side).addScaledVector(stem,tip)
-      v.y+=side*roll*(.31+.46*tip)
-      const normal=polar(a+side*.68,.84,tip?.84:.17).normalize()
-      leaves.vertex(v,normal,i%2,tip,tone*(tip?1.12:.59))
+    const start=leaves.count(),roll=w*(shape()-.5)*(cypress?.28:.91)
+    const steps=near&&!cypress?2:1,sag=shape()*.011+.009
+    for(let j=0;j<=steps;j++)for(let i=0;i<=steps;i++){
+      const u=i/steps,side=2*u-1,t=j/steps
+      const v=origin.clone().addScaledVector(right,side).addScaledVector(stem,t)
+      v.y+=side*roll*(.61+.36*t)+4*t*(1-t)*sag-Math.abs(side)*w*.104
+      if(!cypress)v.y-=t*t*h*.125
+      v.x+=side*side*w*.094*cos(a+rise)
+      v.z+=side*side*w*.094*sin(a-rise)
+      const normal=point(v.x,v.y-(cypress?.46:.62),v.z)
+      if(cypress)normal.y*=.14
+      normal.normalize().addScaledVector(polar(a+side*.57,.5,.48+t*.3),.41).normalize()
+      leaves.vertex(v,normal,u,t,tone*(.66+.43*t))
+      if(i&&j){
+        const k=start+j*(steps+1)+i,b=k-steps-1
+        leaves.indices.push(b-1,b,k-1,k-1,b,k)
+      }
     }
-    leaves.indices.push(start,start+1,start+2,start+2,start+1,start+3)
   }
   if(cypress){
     limb([[point(0,-.01,0),.029],[point(0,.14,0),.018],[point(.005,.53,0),.009],[point(0,.94,0),.002]],near?11:6)
@@ -149,7 +167,7 @@ function tree(kind,near){
     for(let i=0;i<4;i++)fan(point(0,.884,0),i*tau/4,1.52,.047,.156-i*.008,1.12)
     return [wood.finish(),leaves.finish()]
   }
-  const foot=point(0,-.012,0),fork=point(-.021,.34,.01)
+  const foot=point(0,-.012,0),fork=point(-.033,.274,.019)
   limb([[foot,.076],[point(.015,.07,.005),.051],[point(.017,.18,-.009),.044],[fork,.042],[point(-.053,.48,.018),.026],[point(-.04,.68,.07),.009]],near?16:7)
   // Roots flare out and enter the soil at different distances from the trunk.
   if(near)for(let i=0;i<5;i++){
@@ -158,33 +176,55 @@ function tree(kind,near){
   }
   for(let i=0;i<7;i++){
     const a=i*2.4+.45*rnd(),r=(.22+.13*rnd())*(i>4?.53:1)
-    const base=i>4?point(-.053,.48,.018):fork
-    const elbow=polar(a-.26,r*.58,base.y+.072+.107*rnd()),tip=polar(a,r,elbow.y+.077+rnd()*.116)
-    limb([[base,.023],[elbow,.016],[tip,.009]],near?7:4)
+    const base=i>4?point(-.053,.48,.018):fork.clone().lerp(point(-.053,.48,.018),.13*i)
+    const elbow=polar(a-.26,r*.54,base.y+.068+.126*rnd()),tip=polar(a,r,elbow.y+.086+rnd()*.13)
+    const bend=base.clone().lerp(elbow,.42).add(polar(a+.77,.037,.018))
+    limb(near?[[base,.026],[bend,.02],[elbow,.014],[tip,.007]]:[[base,.024],[elbow,.014],[tip,.007]],near?8:4)
     for(let j=-1;j<=1;j++){
       const angle=a+j*1.26+.4*rnd(),end=tip.clone().add(polar(angle,.087+rnd()*.053,-.056+rnd()*.18))
       limb([[tip,.009],[end,.003]],near?5:3)
       const tone=.69+.37*rnd()+.19*(i>4)
       for(let k=0;k<3;k++){
         const d=angle+tau*k/3+.3*rnd()
-        fan(end,d,(k===0?-.74:.26)+rnd()*1.26,.213+.134*rnd(),.188+.104*rnd(),tone)
-        if(near&&k!==2)fan(end.clone().add(polar(d,.095,.028)),d+.41,-.12+fine()*1.2,.17,.178,tone*1.08)
+        fan(end,d,(k===0?-.68:.15)+rnd()*1.16,.175+.105*rnd(),.169+.089*rnd(),tone)
+        if(near){
+          const shoot=end.clone().add(polar(d,.098,-.04+.135*fine()))
+          limb([[end,.004],[shoot,.0014]],3)
+          fan(shoot,d+.67,-.76+fine()*1.94,.135,.14,tone*1.04)
+          fan(shoot,d-.75,-.35+fine()*1.84,.139,.126,tone*.97)
+          // Short upward and downward tips break up the outline of each fork.
+          fan(shoot,d+.17,1.04+fine()*.83,.124,.15,tone*.98)
+          // Cross the broad sprays on their outer thirds to soften edge-on views.
+          const split=shoot.clone().add(polar(d,.039,.011))
+          fan(split,d+1.49,1.15+.48*shape(),.104,.114,tone*1.07)
+          if(k!==1)fan(split,d-1.18,-1.21+.5*shape(),.101,.125,tone*.92)
+          if(k===0)fan(shoot,d+.88,-1.11+fine()*.39,.137,.141,tone*.86)
+        }else{
+          // Preserve the outer silhouette when the finer twigs drop out.
+          const tip=end.clone().add(polar(d,.078,.019))
+          fan(tip,d+.81,.87+.23*k,.143,.161,tone)
+          if(k===0)fan(tip,d-.63,-.52,.157,.129,tone*.88)
+        }
       }
-      fan(tip,angle,1.18,.27,.25,tone*.88)
+      fan(tip,angle,1.18,.24,.23,tone*.88)
       if(j===0){
         const spray=elbow.clone().add(polar(angle,.027,.028))
         fan(spray,angle,-.32,.27,.21,tone*.92)
         fan(spray,angle+.6,.42,.23,.19,tone*.87)
-        if(near)fan(spray,angle-.63,-.7,.18,.14,tone*.8)
+        if(near){
+          fan(spray,angle-.63,-.7,.18,.14,tone*.8)
+          fan(spray,angle+.8,.23,.146,.147,tone*.92)
+          fan(bend,angle-.8,.78,.15,.168,tone*.81)
+        }
       }
     }
   }
   return [wood.finish(),leaves.finish()]
 }
 
-function foliage(map,clock,snow){
-  const options={map,side:T.DoubleSide,alphaTest:.39}
-  const leaf=new T.MeshLambertMaterial({...options,vertexColors:true})
+function foliage(map,clock,snow,silver,msaa){
+  const options={map,side:T.DoubleSide,alphaTest:.31}
+  const leaf=new T.MeshLambertMaterial({...options,alphaToCoverage:msaa,vertexColors:true})
   const depth=new T.MeshDepthMaterial({...options,depthPacking:T.RGBADepthPacking})
   for(const material of [leaf,depth]){
     material.onBeforeCompile=shader=>{
@@ -193,15 +233,29 @@ function foliage(map,clock,snow){
         #include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 root = instanceMatrix[3].xyz;
-          float phase = dot(root.xz, vec2(0.39, 0.52)) + 4.0 * position.y;
-          float flutter = sin(phase + orchardTime * 1.65) + 0.48 * sin(phase * 3.5 + orchardTime * 3.75);
-          transformed.xz += vec2(.004, .0021) * uv.y * flutter;
+          float phase = dot(root.xz, vec2(0.39, 0.52)) + 2.1 * position.y;
+          float flutter = .0028 * sin(phase * 3.5 + orchardTime * 3.15 + 5.0*position.x);
+          float twig = .0061*sin(phase + orchardTime * 1.43 + .58);
+          float branch = .005*sin(phase + orchardTime * 1.43);
+          transformed.xz += vec2(1.,.46)*(branch*position.y*position.y + uv.y*(twig+flutter));
         #endif`)
       if(material===depth)return
       shader.uniforms.orchardSnow=snow
+      shader.uniforms.silver={value:silver?1:0}
       // Keep normals pointing out of the canopy on both sides of each card.
       // Thin leaves also transmit a fraction of sunlight from behind.
-      shader.fragmentShader='uniform float orchardSnow;\n'+shader.fragmentShader
+      shader.fragmentShader='uniform float orchardSnow,silver;\n'+shader.fragmentShader
+        // Blend a little of the next mip into moving sub-pixel leaves.
+        .replace('#include <map_fragment>',T.ShaderChunk.map_fragment.replace(
+          'texture2D( map, vMapUv )','texture2D( map, vMapUv, .48 )'))
+        .replace('#include <alphatest_fragment>',`
+          #ifdef ALPHA_TO_COVERAGE
+            // Stable 4x coverage. Keep the averages in the trilinear mips.
+            diffuseColor.a=smoothstep(.055,.82,diffuseColor.a);
+            if(diffuseColor.a<.025)discard;
+          #else
+            #include <alphatest_fragment>
+          #endif`)
         .replace('#include <normal_fragment_begin>',T.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;',''))
         .replace('#include <lights_lambert_pars_fragment>',T.ShaderChunk.lights_lambert_pars_fragment.replace(
           'vec3 irradiance = dotNL * directLight.color;',`
@@ -209,6 +263,7 @@ function foliage(map,clock,snow){
           vec3 irradiance = (vec3(dotNL) + back * vec3(.51,.42,.22)) * directLight.color;`))
         .replace('#include <color_fragment>',`
           #include <color_fragment>
+          if(!gl_FrontFacing)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.283,.218),.4*silver);
           float layer = smoothstep(.42, 1.08, vMapUv.y) * orchardSnow;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.68,.73,.79), layer * .9);`)
     }
@@ -257,11 +312,11 @@ export function createOrchard({parent,keep,quality='high'}){
   group.name='Orchard'
   parent.add(group)
   const surface=bark()
-  const wood=new T.MeshStandardMaterial({map:surface,bumpMap:surface,bumpScale:.016,roughness:1,vertexColors:true})
+  const wood=new T.MeshStandardMaterial({map:surface,bumpMap:surface,bumpScale:.026,roughness:1,vertexColors:true})
   resources.add(surface);resources.add(wood)
   for(const kind of species){
     const map=spray(kind,low?128:medium?192:256)
-    const {leaf,depth}=foliage(map,clock,snow)
+    const {leaf,depth}=foliage(map,clock,snow,kind==='olive',!low)
     resources.add(map);resources.add(leaf);resources.add(depth)
     const capacity=list.filter(s=>s.kind===kind).length
     byKind[kind]=[false,true].map(near=>{

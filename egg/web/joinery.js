@@ -61,12 +61,16 @@ function oliveTrees(plants,keep,contact){
   let seed=1257
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
   function leaf(x,y,z,angle,size,tilt){
-    const i=positions.length/3,c=Math.cos(angle),s=Math.sin(angle),w=size*(.149+.096*rand()),twist=(rand()-.5)*w*1.8
-    const u=x+c*size*.5,v=z+s*size*.5,h=y+tilt*.5
-    positions.push(x,y,z,u-s*w,h+twist,v+c*w,u,h+.007,v,u+s*w,h-twist,v-c*w,x+c*size,y+tilt-.009,z+s*size)
-    indices.push(i,i+2,i+1,i,i+3,i+2,i+1,i+2,i+4,i+2,i+3,i+4)
+    const i=positions.length/3,c=Math.cos(angle),s=Math.sin(angle)
+    const w=size*(.124+.052*rand()),twist=(rand()-.5)*w*1.57
+    // A short base fans out to a curved shoulder, tapering at the tip.
+    function along(t,k){
+      positions.push(x+c*size*t-s*w*k,y+tilt*t+.006*Math.sin(Math.PI*t)+twist*k,z+s*size*t+c*w*k)
+    }
+    along(.01,.26);along(.46,1);along(1,0);along(.46,-1);along(.01,-.26)
+    indices.push(i,i+3,i+1, i+1,i+3,i+2, i,i+4,i+3)
     tint.setHex(palette[Math.floor(rand()*palette.length)])
-    for(const k of [.55,.88,1,.87,1.14])colors.push(tint.r*k,tint.g*k,tint.b*k)
+    for(const k of [.71,1.08,1.19,.83,.63])colors.push(tint.r*k,tint.g*k,tint.b*k)
   }
   for(const [x,z,h] of pots){
     contact(plants,x,z,1.52,1.52)
@@ -81,13 +85,16 @@ function oliveTrees(plants,keep,contact){
       const elbow=[branch[0]+c*wide*.6,branch[1]+(end[1]-branch[1])*.43,branch[2]+s*wide*.6]
       rod(bark,branch,elbow,.014,.009,7)
       rod(bark,elbow,end,.009,.004,7)
-      for(let j=0;j<5;j++){
-        const t=.18+j*.2,b=angle+j*2.4+rand(),dx=Math.cos(b)*.139,dz=Math.sin(b)*.139,dy=.089+rand()*.116
+      for(let j=0;j<7;j++){
+        const t=.12+j*.144,b=angle+j*2.4+rand(),dx=Math.cos(b)*.14,dz=Math.sin(b)*.14,dy=.084+rand()*.119
         const start=elbow.map((v,k)=>v+(end[k]-v)*t)
         rod(bark,start,[start[0]+dx,start[1]+dy,start[2]+dz],.0038,.0014,5)
-        for(let k=0;k<19;k++){
-          const f=.09+.05*k
-          leaf(start[0]+f*dx,start[1]+f*dy,start[2]+f*dz,b+k*2.4,.084+rand()*.067,rand()*.135-.046)
+        // Olive leaves grow in opposite pairs, rotating along the stem.
+        for(let k=0;k<11;k++){
+          const f=.052+.093*k,turn=b+k*1.571+.33*rand()
+          for(const a of [turn,turn+Math.PI]){
+            leaf(start[0]+f*dx,start[1]+f*dy,start[2]+f*dz,a,.043+rand()*.017,rand()*.048-.012)
+          }
         }
       }
     }
@@ -193,7 +200,7 @@ export function makeChest(root,keep){
 }
 
 export function makeTelescope(root,keep){
-  const iron=dark(),bronze=brass(),oak=wood(),white=material('tile',{color:0xd9d4bf})
+  const iron=dark(),bronze=brass(),oak=wood(),white=material('brass',{color:0xb08a51,wear:.21})
   const {rod,finish}=workshop(root,keep)
   const radial=(a,r,y)=>[Math.sin(a)*r,y,Math.cos(a)*r]
   for(let i=0;i<3;i++){
@@ -218,6 +225,7 @@ export function makeTelescope(root,keep){
   const tube=group(pan,0,.214,0),scope=workshop(tube,keep)
   const sleeve=(mat,z0,z1,r0,r1=r0)=>scope.rod(mat,[0,0,z0],[0,0,z1],r0,r1,32)
   sleeve(white,-.222,.284,.065)
+  for(const z of [-.204,-.193,.139,.148,.204])sleeve(bronze,z,z+.004,.067)
   sleeve(iron,-.053,.053,.072)
   for(const z of [-.058,.047,.249])sleeve(bronze,z,z+.012,.073)
   sleeve(iron,-.263,-.219,.046,.071)
@@ -233,6 +241,14 @@ export function makeTelescope(root,keep){
   scope.rod(iron,[0,.099,-.053],[0,.099,-.03],.023)
   scope.rod(bronze,[-.074,0,-.241],[.074,0,-.241],.009)
   for(const side of [-1,1])scope.rod(iron,[side*.066,0,-.241],[side*.08,0,-.241],.022)
+  for(const side of [-1,1]){
+    const x=side*.083
+    scope.rod(bronze,[x,0,-.241],[x+side*.004,0,-.241],.019,.019,20)
+    for(let i=0;i<12;i++){
+      const a=i*PI/6,y=.021*Math.cos(a),z=-.241+.021*Math.sin(a)
+      scope.rod(bronze,[x,y,z],[x-side*.014,y,z],.0012,.0012,5)
+    }
+  }
   scope.finish()
   return {pan,tube}
 }
