@@ -24,14 +24,27 @@ function survey(c,w){
     points.forEach(([x,z],i)=>{
       if(!i)return c.moveTo(x,z)
       const p=points[i+1]
-      if(!p)return c.lineTo(x,z)
+      if(!p){
+        if(points.length===2&&Math.hypot(x-points[0][0],z-points[0][1])>4){
+          const [u,v]=points[0]
+          return c.bezierCurveTo(u*.67+x*.33+.75,v*.67+z*.33-.22,u*.3+x*.7-.81,v*.3+z*.7+.28,x,z)
+        }
+        return c.lineTo(x,z)
+      }
       c.quadraticCurveTo(x,z,(x+p[0])/2,(z+p[1])/2)
     })
     c.stroke()
   }
-  for(const [width,colour] of [[2.04,'#345900'],[1.72,'#86c300'],[1.43,'#ceff00'],[1.16,'#ffff00']]){
+  for(const [width,colour] of [[2.11,'#103000'],[1.57,'#4a8900'],[1.16,'#9bdd00'],[.71,'#dbff00']]){
     c.lineWidth=width;c.strokeStyle=colour
-    for(const r of rings){c.beginPath();c.arc(0,0,r,0,tau);c.stroke()}
+    for(const r of rings){
+      c.beginPath()
+      for(let i=0;i<=220;i++){
+        const a=tau*i/220,d=r+.24*sin(a*11+r)+.09*sin(a*33+r)
+        c.lineTo(d*sin(a),d*cos(a))
+      }
+      c.closePath();c.stroke()
+    }
     for(const path of walks)route(path)
     for(const l of lots){
       const r=Math.hypot(l.x,l.z),a=rings.findLast(q=>q<r)
@@ -69,6 +82,10 @@ const noise=`
 uniform sampler2D grain, survey, sward;
 uniform float windTime, wet, snowCover;
 float fleck(vec2 p){return texture2D(grain,p).r;}
+vec2 mapPath(vec2 p){
+  vec2 warp=vec2(fleck(p*.009),fleck(p*.009+vec2(.711,.537)))-.5;
+  return .5+(p+warp*.59)*vec2(1.,-1.)/128.;
+}
 float drift(vec2 p){
   vec2 q=p*.006+vec2(.0014,.0003)*windTime;
   return smoothstep(.32,.7,fleck(q)+.29*fleck(q*2.03)-.15);
@@ -83,14 +100,14 @@ function turf(uniforms,keep){
       vec2 p=field;
       float clump=fleck(p*.023), chaff=fleck(p*.128), flint=fleck(p*.52);
       float grit=flint*.56+chaff*.36+fleck(p*1.9)*.24;
-      vec3 mask=texture2D(survey,.5+p*vec2(1.,-1.)/128.+(chaff-.5)*.001).rgb;
-      float path=smoothstep(.02,.98,mask.r+(grit-.56)*.42);
-      float dry=clamp(.46+(fleck(p*.0038)-.5)*1.4+(clump-.5)*.73+.11*chaff,0.,1.);
-      vec3 grass=mix(vec3(.079,.105,.025),vec3(.385,.292,.103),dry);
+      vec3 mask=texture2D(survey,mapPath(p)+(chaff-.5)*.0025).rgb;
+      float path=smoothstep(.10,.95,mask.r+(grit-.59)*.62)*(.73+.24*clump);
+      float dry=clamp(.24+(fleck(p*.0038)-.5)*.73+(clump-.5)*.47+.08*chaff,0.,1.);
+      vec3 grass=mix(vec3(.065,.133,.035),vec3(.306,.251,.073),dry);
       vec3 grassTips=texture2D(sward,p*.368).rgb;
-      grass=mix(grass,grassTips*vec3(1.04,.99,.87),.69);
-      grass*=.54+.54*clump+.32*chaff+.18*(flint-.5);
-      vec3 gravel=mix(vec3(.26,.181,.109),vec3(.64,.544,.385),grit);
+      grass=mix(grass,grassTips*vec3(.54,.91,.57),.57);
+      grass*=.63+.48*clump+.31*chaff+.18*(flint-.5);
+      vec3 gravel=mix(vec3(.095,.061,.026),vec3(.47,.358,.217),grit);
       diffuseColor.rgb=mix(grass,gravel,path);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.81,.88)*(.89+.18*chaff),snowCover*(1.-.26*path));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.7,.51),mask.b);
@@ -100,7 +117,7 @@ function turf(uniforms,keep){
       vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
       vec3 sx=cross(dy,normal),sy=cross(normal,dx);
       float det=dot(dx,sx);
-      float bump=.009*(grit+clump*.5+grassTips.g*(1.-path))*(1.-.85*wet);
+      float bump=.005*(grit+clump*.5+grassTips.g*(1.-path))*(1.-.85*wet);
       vec3 gradient=dFdx(bump)*sx+dFdy(bump)*sy;
       normal=normalize(max(abs(det),1.e-9)*normal-sign(det)*gradient);
     `)
@@ -111,25 +128,31 @@ function turf(uniforms,keep){
 // A square metre never moves with the viewer. Near and far patches share the
 // same first tufts, so the short blades remain when finer blades come in.
 export function meadowTile(){
-  const pos=[],colors=[],normals=[],rng=random(8765),colour=new T.Color()
+  // Size these once. Pushing three large JS arrays here delayed the first frame.
+  const size=(11520+14*8)*9
+  const pos=new Float32Array(size),colors=new Float32Array(size),normals=new Float32Array(size)
+  const rng=random(8765),colour=new T.Color()
+  let offset=0
   function vertex(x,y,z,c,f){
-    pos.push(x,y,z);colors.push(c.r*f,c.g*f,c.b*f);normals.push(0,1,0)
+    pos[offset]=x;pos[offset+1]=y;pos[offset+2]=z
+    colors[offset]=c.r*f;colors[offset+1]=c.g*f;colors[offset+2]=c.b*f
+    normals[offset+1]=1;offset+=3
   }
   for(let i=0;i<1152;i++){
-    const px=(rng()-.5)*6,pz=(rng()-.5)*6,stem=.064+.128*rng()
+    const px=(rng()-.5)*6,pz=(rng()-.5)*6,stem=.057+.063*rng()
     const dry=rng()
     for(let j=0;j<10;j++){
-      const a=tau*rng(),vx=cos(a),vz=sin(a),r=rng()*.11
-      const x=px+r*vx,z=pz+r*vz,h=stem*(.44+.76*rng()),w=.006+rng()*.008,lean=r*.69
-      colour.set(dry<.27?0x787637:dry<.51?0xb29c50:dry<.78?0xbba65e:0x7c883e)
+      const a=tau*rng(),vx=cos(a),vz=sin(a),r=Math.sqrt(rng())*.178
+      const x=px+r*vx,z=pz+r*vz,h=.03+(stem-.03)*rng(),w=.005+rng()*.006,lean=r*.26
+      colour.set(dry<.31?0x597234:dry<.73?0x7b8b42:dry<.87?0xb7a45b:0x899448)
       vertex(x-w*vz,0,z+w*vx,colour,.36)
       vertex(x+w*vz,0,z-w*vx,colour,.36)
       vertex(x+vx*lean,h,z+vz*lean,colour,1.42)
     }
   }
   // Small drifts of daisies, poppies and pollen-heavy dry seed spikes.
-  for(let i=0;i<70;i++){
-    const x=6*rng()-3,z=6*rng()-3,h=.14+.21*rng(),r=.014+rng()*.018
+  for(let i=0;i<14;i++){
+    const x=6*rng()-3,z=6*rng()-3,h=.091+.083*rng(),r=.009+rng()*.012
     colour.set(0x787535)
     vertex(x-.004,0,z,colour,.5);vertex(x+.004,0,z+.003,colour,.5);vertex(x,h,z,colour,1.1)
     colour.set(i%11===0?0xb43d22:i%4===0?0xe6af45:0xefe7c9)
@@ -141,7 +164,7 @@ export function meadowTile(){
     }
   }
   const geo=new T.BufferGeometry()
-  for(const [name,array] of [['position',pos],['normal',normals],['color',colors]])geo.setAttribute(name,new T.Float32BufferAttribute(array,3))
+  for(const [name,array] of [['position',pos],['normal',normals],['color',colors]])geo.setAttribute(name,new T.BufferAttribute(array,3))
   return geo
 }
 function meadow(parent,uniforms,keep,quality){
@@ -154,14 +177,14 @@ function meadow(parent,uniforms,keep,quality){
     s.vertexShader=noise+'varying float lightness;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vec2 site=(instanceMatrix*vec4(transformed,1.)).xz;
-      float clip=texture2D(survey,.5+site*vec2(1.,-1.)/128.).g;
+      float clip=texture2D(survey,mapPath(site)).g;
       float wind=sin(windTime*1.55+dot(site,vec2(.93,1.28)))+.4*sin(windTime*3.1+site.x*4.3);
-      float height=1.-smoothstep(.06,.82,clip);
+      float height=1.-smoothstep(.025,.87,clip);
       height*=1.-smoothstep(19.,29.,distance(site,cameraPosition.xz));
       float density=fleck(site*.031);
       transformed.x+=wind*position.y*.2;
-      transformed.y=position.y*height*(.52+density)*(1.-.76*snowCover)-.022;
-      lightness=(.65+density*.53)*(.91-.24*wet)+snowCover*.62;
+      transformed.y=position.y*height*(.72+.28*density)*(1.-.76*snowCover)-.019;
+      lightness=(.8+density*.52)*(.91-.24*wet)+snowCover*.62;
     `)
     s.fragmentShader='varying float lightness;\n'+s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
@@ -174,12 +197,16 @@ function meadow(parent,uniforms,keep,quality){
   })
   const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),4.37),matrix=new T.Matrix4()
   const near=quality==='low'?0:quality==='medium'?10:16,far=quality==='low'?14:28
+  const previous=new T.Matrix4()
   function update(camera){
     if(!camera)return
     const eye=camera.position
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    if(vp.equals(previous))return
+    previous.copy(vp)
     for(const t of tiles)t.count=0
     if(eye.y>18||camera.isOrthographicCamera)return
-    frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    frustum.setFromProjectionMatrix(vp)
     const u=Math.round(eye.x/6),v=Math.round(eye.z/6)
     for(let i=u-5;i<=u+5;i++)for(let j=v-5;j<=v+5;j++){
       const x=i*6,z=j*6,r=x*x+z*z
@@ -201,12 +228,13 @@ export function altitude(a,r){
   if(r<=68)return -.018
   const ridges=Math.sin(a*4+r*.029)*.26+Math.cos(a*9-r*.079)*.14+sin(19*a+r*.38)*.088+cos(53*a-r*.46)*.042+sin(103*a+r)*.016
   const rise=Math.max(0,r-68)
-  return -.018+rise*(.068+.027*sin(.147*r)+.015*sin(r*.278)+ridges*.106)
+  const flank=.076+.021*sin(3*a+.024*r)+.030*sin(.104*r+a*4)+.014*cos(r*.219-a*6)+ridges*.105
+  return -.018+rise*flank+Math.min(1,rise*.08)*(.52+.41*cos(9*a+r*.05))
 }
-function foothills(){
-  const n=344,m=40,geo=new T.PlaneGeometry(1,1,n,m),pos=geo.attributes.position
+export function foothills(){
+  const n=240,m=44,geo=new T.PlaneGeometry(1,1,n,m),pos=geo.attributes.position
   for(let j=0;j<=m;j++){
-    const r=63.6+87*j/m
+    const r=63.6+211*(.47*j/m+.53*(j/m)**2)
     for(let i=0;i<=n;i++){
       const a=tau*i/n,h=altitude(a,r)
       pos.setXYZ(j*(n+1)+i,sin(a)*r,h,cos(a)*r)
@@ -250,47 +278,64 @@ function groundMap(name,keep){
 }
 // Beyond the modeled foothills an original, keyed landscape forms the final
 // skyline. A small parallax offset keeps it distant even from the outer lots.
-function horizon(parent,{mesh,keep},map,sward){
+function horizon(parent,{mesh,keep},map,sward,sun){
   const mat=keep(new T.MeshBasicMaterial({map,fog:false,side:T.DoubleSide}))
-  const air={value:new T.Color()},haze={value:.08}
+  const blue=new T.Color(.365,.489,.58),air={value:new T.Color()},haze={value:.08},sunward={value:new T.Vector3(0,1,0)}
   mat.onBeforeCompile=s=>{
-    Object.assign(s.uniforms,{air,haze,grassland:{value:sward}})
+    Object.assign(s.uniforms,{air,haze,sunward,grassland:{value:sward}})
     // Project both meshes through the same cylinder. The join stays continuous
     // when a high camera sees the sloping ground behind the stone wall.
     s.vertexShader='varying vec3 hillside;\n'+s.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
       hillside=(modelMatrix*vec4(transformed,1.)).xyz;
     `)
-    s.fragmentShader='varying vec3 hillside;uniform vec3 air;uniform float haze;uniform sampler2D grassland;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+    s.fragmentShader='varying vec3 hillside;uniform vec3 air,sunward;uniform float haze;uniform sampler2D grassland;\n'+s.fragmentShader.replace('#include <map_fragment>',`
       vec3 ray=hillside-cameraPosition;
       vec2 dir=normalize(ray.xz);
       vec2 delta=cameraPosition.xz*.17;
       float offset=dot(dir,delta);
-      float reach=sqrt(199.*199.-dot(delta,delta)+offset*offset)-offset;
+      float reach=sqrt(284.*284.-dot(delta,delta)+offset*offset)-offset;
       vec2 hit=delta+reach*dir;
-      float v=.5+(cameraPosition.y+ray.y*reach/max(.1,length(ray.xz))-17.)/65.;
-      vec2 uv=vec2(atan(hit.x,hit.y)*.95492966,v);
+      float v=.5+(cameraPosition.y+ray.y*reach/max(.1,length(ray.xz))-24.)/93.;
+      vec2 uv=vec2(atan(hit.x,hit.y)*.95492966,clamp(v,.01,.99));
       vec3 range=texture2D(map,uv).rgb;
       if(range.r>.61 && range.g>.7 && range.b>.76)discard;
-      float nearHills=1.-smoothstep(65.,98.,length(hillside.xz));
-      vec3 fields=texture2D(grassland,hillside.xz*.043).rgb;
-      range=mix(range,fields*vec3(.76,.84,.59),nearHills*.61);
-      diffuseColor.rgb=mix(diffuseColor.rgb*range,air,haze);
+      float r=length(hillside.xz);
+      float transition=smoothstep(64.,122.,r);
+      // Steep views land below the panorama. Shade the actual fields there,
+      // with curved orchard rows instead of stretching the last line of pixels.
+      vec2 pasture=hillside.xz;
+      float contour=pasture.x+.32*pasture.y+3.*sin(pasture.y*.078)+.44*hillside.y;
+      float stripe=sin(contour*2.92);
+      float cover=smoothstep(-.46,.13,sin(pasture.x*.071+pasture.y*.043)+.54*cos(.14*pasture.y));
+      vec3 field=texture2D(grassland,hillside.xz*.119).rgb;
+      float rows=stripe*(1.-smoothstep(.6,2.3,fwidth(contour)));
+      vec3 normalHill=normalize(cross(dFdx(hillside),dFdy(hillside)));
+      float slope=dot(normalHill*sign(normalHill.y),sunward);
+      vec3 terrace=field*vec3(.57,.93,.51)*(.83+.23*slope+.07*rows);
+      vec3 crop=mix(vec3(.075,.121,.033),vec3(.295,.201,.073),cover);
+      crop*=.63+field.g*1.67+.22*slope+.12*rows;
+      terrace=mix(terrace,crop,smoothstep(66.,112.,r));
+      float beyond=smoothstep(.012,.197,v);
+      vec3 edge=mix(terrace,range,(.12+.88*transition)*beyond);
+      float distanceMist=mix(.07,.145,smoothstep(35.,205.,length(ray)));
+      diffuseColor.rgb=mix(diffuseColor.rgb*edge,air,clamp(distanceMist+haze,0.,.92));
     `)
   }
   const hill=mesh(parent,foothills(),mat,0,-.02,0,false)
   hill.receiveShadow=false
-  const ridge=mesh(parent,new T.CylinderGeometry(199,199,65,144,1,true),mat,0,17,0,false)
+  const ridge=mesh(parent,new T.CylinderGeometry(284,284,93,144,1,true),mat,0,24,0,false)
   ridge.receiveShadow=false
   return (eye,{dark,wet,snowy},fog)=>{
-    if(eye)ridge.position.set(eye.x*.83,17,eye.z*.83)
-    air.value.copy(fog)
-    haze.value=.088+.54*wet+.45*snowy+.045*dark
+    if(eye)ridge.position.set(eye.x*.83,24,eye.z*.83)
+    air.value.copy(fog).lerp(blue,.27*(1-dark))
+    if(sun)sunward.value.copy(sun.position).sub(sun.target.position).normalize()
+    haze.value=.50*wet+.48*snowy+.026*dark
     mat.color.setRGB(1.16,1.09,1.02).multiplyScalar(Math.pow(1-.8*dark,2))
   }
 }
 
-export function createLand({parent,make,quality}){
+export function createLand({parent,make,quality,sun}){
   const {keep,texture,mesh}=make
   const mask=texture(1536,1536,survey)
   mask.colorSpace=T.NoColorSpace;mask.anisotropy=1
@@ -303,7 +348,7 @@ export function createLand({parent,make,quality}){
   const sward=groundMap('sward',keep)
   const uniforms={sward:{value:sward},grain:{value:grain},survey:{value:mask},windTime:{value:0},wet:{value:0},snowCover:{value:0}}
   const vista=groundMap('hill-country',keep)
-  const background=horizon(parent,make,vista,sward),birds=swifts(parent,make)
+  const background=horizon(parent,make,vista,sward,sun),birds=swifts(parent,make)
   const ground=mesh(parent,new T.CircleGeometry(64,160).rotateX(-Math.PI/2),turf(uniforms,keep),0,-.018,0,false)
   const grass=meadow(parent,uniforms,keep,quality),wall=drystone(parent,keep)
   function update(camera,time,state,fog){

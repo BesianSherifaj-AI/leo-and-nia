@@ -8,7 +8,7 @@ const tau=Math.PI*2,{sin,cos}=Math
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
 const radial=(a,r,h=0)=>vec(r*cos(a),h,r*sin(a))
 export function makePlanter(root,keep){
-  const {box,rod,finish}=workshop(root,keep)
+  const {add,box,rod,finish}=workshop(root,keep)
   const oak=material('teak',{color:0xa5744b,scale:1.66}),metal=material('brass')
   const earth=material('soil',{color:0x523829,scale:.42})
   for(const side of [-1,1]){
@@ -25,6 +25,20 @@ export function makePlanter(root,keep){
   }
   for(let i=-1;i<=1;i++)box(oak,i*.48,.478,0,.017,.042,.706,.002)
   box(earth,0,.442,0,2.005,.056,.736)
+  // Rounded ridges of potting soil and small aggregate, even before sowing.
+  const furrows=new T.PlaneGeometry(1.991,.698,52,18).rotateX(-Math.PI/2)
+  const p=furrows.attributes.position
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),z=p.getZ(i)
+    p.setY(i,.473+.011*Math.abs(Math.sin(z*16))+.004*Math.cos(z*25+x*66)+.003*Math.sin(i*75.69))
+  }
+  furrows.computeVertexNormals()
+  add(earth,furrows)
+  const fleck=material('limestone',{color:0xad976d,scale:.36})
+  for(let i=0;i<64;i++){
+    const x=.98*Math.sin(137.13*i),z=.345*Math.cos(62.7*i),r=.003+.005*(.5+.5*Math.sin(65*i))
+    add(i%4?earth:fleck,new T.SphereGeometry(r,5,3),x,.48+.011*Math.abs(Math.sin(z*16)),z)
+  }
   finish()
 }
 

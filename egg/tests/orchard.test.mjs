@@ -32,7 +32,15 @@ for(const quality of ['high','medium','low']){
     if(m.material.alphaTest){
       const shader={uniforms:{},...T.ShaderLib.lambert}
       m.material.onBeforeCompile(shader)
+      assert.equal(m.material.alphaToCoverage,quality!=='low')
+      assert.equal(m.material.map.minFilter,T.LinearMipmapLinearFilter)
+      assert.equal(shader.uniforms.silver.value,m.name.startsWith('olive')?1:0)
       assert.ok(shader.vertexShader.includes('flutter'))
+      assert.ok(shader.fragmentShader.includes('texture2D( map, vMapUv, .48 )'))
+      if(m.name.includes(' near sprays')&&!m.name.startsWith('cypress')){
+        assert.ok(g.attributes.uv.array.includes(.5))
+        assert.ok(g.attributes.normal.array.every(v=>Number.isFinite(v)&&Math.abs(v)<=1))
+      }
       assert.ok(shader.fragmentShader.includes('float back ='))
       assert.ok(!shader.fragmentShader.includes('normal *= faceDirection;'))
       const depth={...T.ShaderLib.depth,uniforms:{}}

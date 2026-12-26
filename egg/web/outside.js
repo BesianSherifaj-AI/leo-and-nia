@@ -1,3 +1,4 @@
+import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
 import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
@@ -50,14 +51,19 @@ export function createOutside({scene,parent,fx,make,dot}){
     const geo=keep(new T.BufferGeometry());geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));g.add(new T.LineSegments(geo,lineMat))
   }
   const score=texture(512,192),board=group(site,pitch.x+3.4,0,pitch.z+pitch.rz+1.5)
-  for(const x of [-.95,.95])cyl(board,0x344640,x,.75,0,.05,.06,1.5,10)
-  box(board,0x22313a,0,1.75,0,2.3,.95,.1);bake(board);mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,.056,false)
+  fieldScore(board,keep)
+  mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,.056,false)
   const behind=mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,-.056,false);behind.rotation.y=PI
-  let scoreKey=''
+  let scoreKey=null
   function drawScore(m){
     const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
-    scoreKey=key;const c=score.image.getContext('2d');c.fillStyle='#16232b';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
-    c.font='700 130px "Segoe UI",sans-serif';c.fillStyle='#ff7a63';c.fillText(m?.red||0,130,104);c.fillStyle='#74b4ff';c.fillText(m?.blue||0,382,104);c.fillStyle='#fff6df';c.font='600 40px "Segoe UI",sans-serif';c.fillText(m?.goal?'GOAL':':',256,100);score.needsUpdate=true
+    scoreKey=key;const c=score.image.getContext('2d');c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
+    for(const u of [44,296]){
+      c.fillStyle='#131c1a';c.beginPath();c.roundRect(u,14,172,164,11);c.fill()
+      c.strokeStyle='#6d715c';c.lineWidth=2;c.stroke()
+      c.fillStyle='#343a30';c.fillRect(u,95,172,2)
+    }
+    c.font='600 125px Georgia,sans-serif';c.fillStyle='#edac84';c.fillText(m?.red||0,130,104);c.fillStyle='#a7ccda';c.fillText(m?.blue||0,382,104);c.fillStyle='#fff6df';c.font='600 40px "Segoe UI",sans-serif';c.fillText(m?.goal?'GOAL':':',256,100);score.needsUpdate=true
   }
 
   // ---------- Water ----------
@@ -195,15 +201,15 @@ export function createOutside({scene,parent,fx,make,dot}){
     small.count=a;bubble.count=b;for(const m of [small,bubble])if(m.count){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
     const newest=s.shots?.at(-1)?.id||0
     if(shot===null)shot=newest
-    for(const q of s.shots||[])if(q.id>shot){if(q.kind==='burst')burst(q,q.value||'#ffd25a');if(q.kind==='cheer')for(const c of ['#ffd25a','#ff7a63','#74b4ff'])burst({x:q.x,y:2.4,z:q.z},c,45)}
+    for(const q of s.shots||[])if(q.id>shot){if(q.kind==='burst')burst(q,q.value||'#ffd25a');if(q.kind==='cheer')for(const c of ['#ffd25a','#edac84','#a7ccda'])burst({x:q.x,y:2.4,z:q.z},c,45)}
     shot=Math.max(shot,newest)
     sparks=sparks.filter(p=>{p.t+=dt;const k=Math.exp(-dt*1.5);p.vx*=k;p.vz*=k;p.vy=p.vy*k-3.4*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;return p.t<p.life})
     sparks.forEach((p,i)=>{const f=1-p.t/p.life;sparkPos.set([p.x,p.y,p.z],i*3);sparkCol.set([p.r*f,p.g*f,p.b*f],i*3)})
     sparkGeo.setDrawRange(0,sparks.length);sparkle.visible=!!sparks.length;if(sparks.length){sparkGeo.attributes.position.needsUpdate=true;sparkGeo.attributes.color.needsUpdate=true}
     // Lit lamps glow softly, and the three nearest ones really light their surroundings.
     let i=0;const near=[]
-    for(const g of [...blocks.glows.values(),...shapes.glows.values()]){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*(.18+.82*dark));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
-    haloGeo.setDrawRange(0,i);halo.visible=i>0;if(i){haloGeo.attributes.position.needsUpdate=true;haloGeo.attributes.color.needsUpdate=true}
+    for(const g of [...blocks.glows.values(),...shapes.glows.values()]){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*T.MathUtils.smoothstep(dark,.26,.97));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
+    haloGeo.setDrawRange(0,i);halo.visible=dark>.26&&i>0;if(i){haloGeo.attributes.position.needsUpdate=true;haloGeo.attributes.color.needsUpdate=true}
     const c=camera||v3();near.sort((x,y)=>(x[0]-c.x)**2+(x[2]-c.z)**2-(y[0]-c.x)**2-(y[2]-c.z)**2)
     lamps.forEach((l,j)=>{const g=near[j];l.intensity=g?(2+9*dark)*g[4]:0;if(g){l.position.set(g[0],g[1]+.2,g[2]);l.color.set(g[3])}})
   }

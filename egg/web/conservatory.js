@@ -1,7 +1,8 @@
 // The floor plane and every contact are fixed. One bay per cutaway handle.
 import * as T from './vendor/three.module.min.js'
 import {material} from './materials.js'
-import {herbarium} from './house-details.js'
+import {surfaces} from './places.js'
+import {blanket,emptyFrame} from './house-details.js'
 import {createFittings} from './joinery.js'
 
 const tau=Math.PI*2,step=tau/24,crest=1.34,climates=new WeakMap()
@@ -84,14 +85,19 @@ function bay(entrance,blank){
 }
 
 function glass(keep,weather,snowCover){
-  const mat=keep(new T.MeshStandardMaterial({color:0x9ac4ca,metalness:.38,roughness:.085,
+  const mat=keep(new T.MeshStandardMaterial({color:0x9ac4ca,metalness:.08,roughness:.23,
     side:T.DoubleSide,transparent:true,depthWrite:false,opacity:.115}))
+  mat.forceSinglePass=true
   weather.glass(mat)
   const wet=mat.onBeforeCompile
   mat.onBeforeCompile=function(shader,renderer){
     wet.call(this,shader,renderer)
     shader.uniforms.snowCover=snowCover
     shader.fragmentShader='uniform float snowCover;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      // Avoid a second sun from the analytic highlight and the sky probe.
+      // The glazing retains the reflected view and the normal of every drop.
+      float peak=max(max(outgoingLight.r,outgoingLight.g),outgoingLight.b);
+      outgoingLight/=1.+max(0.,peak-1.1)*.64;
       float frost=snowCover*smoothstep(4.9,7.6,worldWet.y);
       outgoingLight=mix(outgoingLight,vec3(.75,.81,.9)*(.2+outgoingLight.r),frost*.66);
       diffuseColor.a=mix(diffuseColor.a,.9,frost);
@@ -100,14 +106,15 @@ function glass(keep,weather,snowCover){
   return mat
 }
 
-function oakFloor(keep){
-  const m=keep(material('oak',{color:0xbf905f,scale:1.83}).clone())
-  m.roughness=.39
+function oakFloor(keep,climate){
+  const m=keep(material('oak',{color:0xba925d,scale:1.83}).clone())
+  m.roughness=.435
   const base=m.onBeforeCompile
   m.customProgramCacheKey=()=> 'oak-floor-2'
   m.onBeforeCompile=function(s,r){
     base.call(this,s,r)
-    s.fragmentShader=s.fragmentShader.replace('vec3 surfaceSlope=vec3(0.);',`
+    s.uniforms.floorNight=climate.night
+    s.fragmentShader='uniform float floorNight;\n'+s.fragmentShader.replace('vec3 surfaceSlope=vec3(0.);',`
       vec2 boards=vSurfacePos.xy;
       float row=floor(boards.y/.188);
       boards.x+=fract(row*.417)*3.;
@@ -119,34 +126,77 @@ function oakFloor(keep){
       float gap=mix(.31,1.,min(edge.x,edge.y));
       diffuseColor.rgb*=mix(1.,gap,1.-smoothstep(8.,17.,length(vViewPosition)))*(.85+.27*id);
       diffuseColor.rgb*=1.-.34*smoothstep(6.3,7.,length(vSurfacePos.xy));
+      // Oak absorbs more red in warm interior light. Darken the perimeter
+      // and leave the natural colour of the daylight material undisturbed.
+      float rim=smoothstep(2.9,6.88,length(vSurfacePos.xy));
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.69,.89,.59)*(.97-.36*rim),floorNight);
       vec3 surfaceSlope=vec3(0.);
     `).replace('readSurface(p.xy,','readSurface(p.xy+vec2(id,.3*id),')
   }
   return m
 }
 
-function curtainMesh(){
+export function curtainMesh(side=1){
   const cloth=strips()
-  cloth.grid(44,14,(u,v)=>{
-    const bottom=1-v,fold=sin(u*36.8+bottom*.54)
-    return [(u-.5)*(.55+.2*bottom)+.037*sin(v*5),.035+2.18*v+.016*fold*bottom,
-      .052*fold+.011*sin(u*74)+.05*bottom*bottom]
+  // Ring positions determine the first row. Each pleat relaxes progressively
+  // towards an uneven weighted hem. Extra rows make the turned edges visible.
+  cloth.grid(72,29,(u,v)=>{
+    const fall=1-v,wave=u*tau*6,hem=Math.max(0,1-29*Math.min(v,1-v))
+    const sway=fall*(.18*sin(u*tau)+.35*cos(wave*.5))+.16*fall*fall
+    const phase=wave+sway
+    const x=(u-.5)*(.61+.35*fall**1.44)+side*.108*fall
+    const z=(.046+.041*fall)*cos(phase)+.014*sin(2*phase)-.04*fall-.01*hem
+    return [x,.042+2.115*v+.019*cos(phase)*fall**3,z,u,v]
   })
   return cloth.finish()
 }
 
+// Draw like finishes together while leaving the individual cutaway controls
+// intact. Glass stays separate so the renderer can order transparent panes.
+export function shellBatches(parent,keep,spans){
+  const sets=new Map()
+  let previous=-1
+  function add(handle,geometry,finish,casts=true){
+    let set=sets.get(geometry)
+    if(!set){
+      const m=keep(new T.InstancedMesh(keep(geometry),finish,24))
+      m.castShadow=casts;m.receiveShadow=true
+      m.boundingSphere=new T.Sphere(new T.Vector3(0,3,0),8.2)
+      parent.add(m)
+      set={m,handles:[]};sets.set(geometry,set)
+    }
+    handle.updateMatrix()
+    set.handles.push(handle)
+  }
+  function sync(){
+    let mask=0
+    for(let i=0;i<spans.length;i++)if(spans[i].g.visible)mask|=1<<i
+    if(previous===mask)return
+    previous=mask
+    for(const {m,handles} of sets.values()){
+      let n=0
+      for(const h of handles)if(h.visible)m.setMatrixAt(n++,h.matrix)
+      m.count=n
+      if(n)m.instanceMatrix.needsUpdate=true
+    }
+  }
+  return {add,sync}
+}
+
 export function windowGlass(scene){return climates.get(scene).pane}
-export function updateHouse(scene,time,snow,gallery){
+export function updateHouse(scene,time,snow,gallery,open=0,dark=0){
   const c=climates.get(scene)
   if(!c)return
   for(const [i,g] of c.prints.entries())g.visible=!gallery?.some(a=>a.slot%2===i)
-  c.seconds.value=time;c.snowCover.value=snow
+  c.shell.sync()
+  c.seconds.value=time;c.snowCover.value=snow;c.draft.value=open;c.night.value=dark
+  c.paper.emissiveIntensity=1-.47*dark
 }
 export function buildHouse({scene,make,boardAt,weather}){
   const {group,mesh,box,cyl,torus,bake,keep,pipe}=make
-  const climate={seconds:{value:0},snowCover:{value:0}}
+  const climate={seconds:{value:0},snowCover:{value:0},draft:{value:0},night:{value:0}}
   const prints=[]
-  const floor=mesh(scene,new T.CircleGeometry(6.885,144),oakFloor(keep),0,0,0,false)
+  const floor=mesh(scene,new T.CircleGeometry(6.885,144),oakFloor(keep,climate),0,0,0,false)
   floor.rotation.x=-Math.PI/2
   const podium=cyl(scene,material('limestone'),0,-.085,0,7.32,7.28,.156,144)
   podium.castShadow=false
@@ -163,34 +213,51 @@ export function buildHouse({scene,make,boardAt,weather}){
       .replace('readSurface(p.zy,dx.zy,dy.zy','readSurface(p.yz,dx.yz,dy.yz')
   }
   const bronze=keep(new T.MeshStandardMaterial({color:0x514335,roughness:.34,metalness:.76}))
-  const wall=material('plaster',{color:0xe4d8c1}),cloth=keep(material('linen',{color:0xe4d9c3,scale:.54}).clone())
-  cloth.side=T.DoubleSide
+  const wall=material('plaster',{color:0xe4d8c1}),cloth=keep(material('linen',{color:0xe3dbc5,scale:.49}).clone())
+  cloth.side=T.DoubleSide;cloth.roughness=.88
   const weave=cloth.onBeforeCompile
   cloth.customProgramCacheKey=()=> 'curtain-1'
   cloth.onBeforeCompile=function(s,r){
-    weave.call(this,s,r);s.uniforms.seconds=climate.seconds
-    s.vertexShader='uniform float seconds;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    weave.call(this,s,r);s.uniforms.seconds=climate.seconds;s.uniforms.draft=climate.draft
+    s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+      float seam=1.-smoothstep(.014,.018,min(vLinen.y,1.-vLinen.y));
+      seam=max(seam,1.-smoothstep(.009,.015,min(vLinen.x,1.-vLinen.x)));
+      vec3 transmitted=diffuseColor.rgb*(reflectedLight.indirectDiffuse+.16*reflectedLight.directDiffuse);
+      outgoingLight=(outgoingLight*.86+.52*transmitted)*(1.-.19*seam);
+      #include <opaque_fragment>`)
+    s.fragmentShader='varying vec2 vLinen;\n'+s.fragmentShader
+    s.vertexShader='uniform float seconds,draft;varying vec2 vLinen;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      transformed.z+=.045*pow(1.-uv.y,2.)*sin(seconds*1.65+position.y*2.5+position.x*6.+modelMatrix[3].x);
+      vLinen=uv;
+      transformed.z+=.052*draft*pow(1.-uv.y,2.)*sin(seconds*1.65+position.y*2.5+position.x*3.+modelMatrix[3].x);
     `)
   }
-  const curtain=curtainMesh(),spans=[],normal=bay(false,false),door=bay(true,false),gallery=bay(false,true)
+  const curtains=[curtainMesh(-1),curtainMesh(1)],spans=[],normal=bay(false,false),door=bay(true,false),gallery=bay(false,true)
+  const shell=shellBatches(scene,keep,spans)
+  climates.get(scene).shell=shell
   for(let i=0;i<24;i++){
     const a=(i-12)*step,angle=a+step*.5,g=group(scene)
     g.rotation.y=a
     const entry=Math.abs(angle)<step,back=Math.abs(angle)>2.31
     const [joist,cap,panel,plaster]=entry?door:back?gallery:normal
-    mesh(g,joist,oak);mesh(g,cap,bronze,0,0,0,false)
+    shell.add(g,joist,oak);shell.add(g,cap,bronze,false)
     const sheet=mesh(g,panel,glassMat,0,0,0,false)
     sheet.receiveShadow=false
-    if(plaster)mesh(g,plaster,wall)
+    if(plaster)shell.add(g,plaster,wall)
     const local=group(g,...shellPoint(step*.5,-2.3,-.22))
     local.rotation.y=step*.5
     // Faces the room. The strip of floor between gallery and board stays walkable.
     if([1,5,8].includes(Math.floor(Math.abs(angle)/step))){
-      const side=Math.sign(angle),x=side*(i===3||i===20?.42:-.44)
-      mesh(local,curtain,cloth,x,0,0)
-      const rod=cyl(local,bronze,x,2.235,0,.014,.014,.87,10);rod.rotation.z=Math.PI/2
+      const side=Math.sign(angle),x=-side*.354
+      mesh(local,curtains[+(side>0)],cloth,x,0,-.037)
+      const hardware=group(local,x,0,-.037)
+      for(let j=0;j<=6;j++){
+        const ring=mesh(hardware,new T.TorusGeometry(.037,.005,5,16),0x98734b,(j/6-.5)*.61,2.193,.046,false)
+        ring.rotation.y=Math.PI/2
+      }
+      for(const k of [-1,1])box(hardware,0x534235,k*.391,2.206,.09,.031,.031,.16)
+      bake(hardware,false)
+      const rod=cyl(local,bronze,x,2.208,.009,.012,.012,.865,12);rod.rotation.z=Math.PI/2
     }
     if(back||i===6||i===17){
       const trim=group(local)
@@ -203,9 +270,10 @@ export function buildHouse({scene,make,boardAt,weather}){
       bake(trim,false)
     }
     if(i===0||i===23)bookcase(local,make,i)
-    if(i===2||i===21)prints.push(herbarium(local,make,Math.sign(angle)))
+    if(i===2||i===21)prints.push(emptyFrame(local,make))
     spans.push({g,angle})
   }
+  shell.sync()
   const skylight=group(scene)
   mesh(skylight,new T.CylinderGeometry(1.63,1.65,.17,72,1,true),bronze,0,7.62,0)
   // A through opening, with a separate cap and two concentric flashings.
@@ -213,11 +281,20 @@ export function buildHouse({scene,make,boardAt,weather}){
   const lens=mesh(skylight,new T.CircleGeometry(1.626,72),glassMat,0,7.676,0,false)
   lens.rotation.x=-Math.PI/2
   const {bench,table,plants}=createFittings({scene,make})
-  const {fixtures,tray,white,paint:board}=boardAt(make,scene)
+  blanket(bench,keep,surfaces.bench)
+  const {fixtures,tray,sheet,white,paint:board}=boardAt(make,scene)
+  // Keep the drawing owner's canvas, stylus mapping and material switches.
+  // The work light on the sheet must not inherit a shadow from the roof.
+  sheet.receiveShadow=false
+  const paper=sheet.material
+  climates.get(scene).paper=paper
+  paper.roughness=1;paper.metalness=0;paper.envMapIntensity=0
+  paper.color.setRGB(.046,.046,.043)
+  paper.emissive.setRGB(.72,.708,.666)
   return {floor,podium,spans,fixtures,tray,bench,table,plants,skylight,white,board}
 }
 
-function bookcase(parent,{group,box,cyl,oval,bake},seed){
+function bookcase(parent,{group,box,cyl,oval,bake,mesh},seed){
   const g=group(parent,0,0,.015),wood=0x95673e
   let v=1461+seed
   const random=()=>((v=v*16807%2147483647)/2147483647)
@@ -234,6 +311,12 @@ function bookcase(parent,{group,box,cyl,oval,bake},seed){
       if(random()<.57)box(g,0xd0ac72,x+w*.5,y+.055,-.105,w*.8,.01,.005)
       x+=w+.003
     }
+  }
+  // A pair of stoneware cups in the open space between the pots.
+  for(const x of [-.14,.071]){
+    cyl(g,0xc6b597,x,2.292,-.044,.052,.042,.108,22)
+    cyl(g,0x725c43,x,2.346,-.044,.044,.044,.001,20)
+    mesh(g,new T.TorusGeometry(.027,.006,6,16),0xc6b597,x+.052,2.293,-.044,false)
   }
   for(const x of [-.56,.39]){
     cyl(g,0xad603d,x,2.343,0,.112,.071,.21,14)

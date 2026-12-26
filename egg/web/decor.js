@@ -11,7 +11,7 @@ import {winner} from './activities.js'
 import {createFurniture} from './furniture.js'
 import {createHeavens,aimAt} from './heavens.js'
 import {createOrchard} from './orchard.js'
-import {porchFrame,shades} from './house-details.js'
+import {playingTable,porchFrame,shades,welcome} from './house-details.js'
 import {updateHouse,windowGlass} from './conservatory.js'
 import {material} from './materials.js'
 import {cropGeometry,makePlanter} from './crops.js'
@@ -77,7 +77,7 @@ gl_FragColor=vec4(c,1.);
 }`}))
   const dome=new T.Mesh(keep(new T.SphereGeometry(292,40,24)),skyMat);dome.frustumCulled=false;dome.renderOrder=-10;dome.userData.sky=true;outside.add(dome)
 
-  const valleyLand=createLand({parent:outside,make,quality})
+  const valleyLand=createLand({parent:outside,make,quality,sun})
   const deck=group(outside),deckOak=material('teak',{color:0xb4926e,scale:2.4})
   const boards=new T.InstancedMesh(keep(new T.BoxGeometry(3.32,.115,.148)),deckOak,28)
   const tread=new T.Matrix4()
@@ -178,13 +178,9 @@ gl_FragColor=vec4(c,1.);
 
   const game=parts.game=group(room,solids.game.x,0,solids.game.z)
   {
-    const base=material('walnut')
-    cyl(game,base,0,.035,0,.24,.27,.07,36)
-    cyl(game,material('brass'),0,.38,0,.032,.054,.66,24)
-    cyl(game,base,0,.719,0,.399,.365,.058,56)
-    cyl(game,material('oak'),0,.75,0,.42,.415,.02,64)
+    playingTable(game,keep)
     contact(game,0,0,1.25,1.25)
-    const map=texture(256,256,c=>{c.fillStyle='#2f4943';c.beginPath();c.roundRect(4,4,248,248,26);c.fill();c.strokeStyle='#f3e4bf';c.lineWidth=5;c.lineCap='round';for(const t of [87,169]){c.beginPath();c.moveTo(t,24);c.lineTo(t,232);c.moveTo(24,t);c.lineTo(232,t);c.stroke()}})
+    const map=texture(256,256,c=>{c.fillStyle='#28433a';c.beginPath();c.roundRect(4,4,248,248,26);c.fill();c.strokeStyle='#d2b27a';c.lineWidth=3;c.lineCap='round';for(const t of [87,169]){c.beginPath();c.moveTo(t,24);c.lineTo(t,232);c.moveTo(24,t);c.lineTo(232,t);c.stroke()}})
     const face=mesh(game,new T.PlaneGeometry(.58,.58),std(0xffffff,{map,transparent:true}),0,.7625,0,false);face.rotation.x=-PI/2
   }
   const marks=Array.from({length:9},(_,i)=>{
@@ -200,10 +196,11 @@ gl_FragColor=vec4(c,1.);
   const shadeMat=keep(material('linen',{color:0xe2d2b5,scale:.34}).clone())
   shadeMat.side=T.DoubleSide;shadeMat.emissiveIntensity=.29
   cyl(lamp,shadeMat,0,1.68,0,.13,.215,.3,32)
-  const lampGlow=glow(fx,'#ffb870',solids.lamp.x,1.68,solids.lamp.z,2.1)
+  const lampGlow=glow(lamp,'#ffb870',0,1.68,0,.76)
   const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx})
   const pane=windowGlass(scene)
   porchFrame(parts.porch,make,pane)
+  welcome(parts.porch,keep)
   furniture.done.then(()=>parts.entrance.traverse(m=>{
     if(m.material?.name==='Surface / glass')m.material=pane
   }))
@@ -255,7 +252,7 @@ gl_FragColor=vec4(c,1.);
 
   // ---------- Light ----------
   const lampLight=new T.PointLight(0xffc27a,8,9,1.7);lampLight.position.set(solids.lamp.x+.12,1.72,solids.lamp.z+.1);room.add(lampLight)
-  const hang=new T.PointLight(0xffdaab,20,14,1.6);hang.position.set(0,3.46,0);room.add(hang)
+  const hang=new T.PointLight(0xffdaab,20,14,1.6);hang.name='eggPendant';hang.position.set(0,3.46,0);room.add(hang)
   const accents=[0,1].map(()=>{const l=new T.PointLight(0xffffff,0,9,1.6);room.add(l);return l})
   const strip=basic(0xffe6bd,{fog:false})
   const crown=torus(room,strip,0,7.5,0,1.52,.03);crown.rotation.x=PI/2;crown.castShadow=false
@@ -326,7 +323,7 @@ gl_FragColor=vec4(c,1.);
     rim.intensity=lerp(1.26,.42,dark)*lerp(1,now.room,.5);rim.color.copy(mixed.sky)
     hang.color.copy(now.hang).lerp(tmp.set(0xffbc76),dark*.74);hang.intensity=now.hangPower*(.08+1.33*Math.max(dark,1-now.room))
     lampLight.color.copy(now.lamp);lampLight.intensity=now.lampPower*(.35+.65*Math.max(dark,1-now.room))
-    shadeMat.emissive.copy(now.lamp);shadeMat.emissiveIntensity=.12+.69*dark;lampGlow.material.color.copy(now.lamp);lampGlow.material.opacity=.16+.34*Math.max(dark,1-now.room)
+    shadeMat.emissive.copy(now.lamp);shadeMat.emissiveIntensity=.12+.69*dark;lampGlow.material.color.copy(now.lamp);lampGlow.visible=dark>.26;lampGlow.material.opacity=.15*smooth(dark,.26,.9)
     globeMat.emissive.copy(now.hang);globeMat.emissiveIntensity=.75+1.95*Math.max(dark,1-now.room);strip.color.copy(now.ring).multiplyScalar(.55+.6*Math.max(dark*.8,1-now.room))
     scene.fog.color.copy(skyMat.uniforms.low.value);scene.fog.density=(.0085+state.wet*.007+state.snowy*.005)/(1+reach/26)
     beacons.color.copy(now.hang).multiplyScalar(.65+2.2*dark)
@@ -340,7 +337,7 @@ gl_FragColor=vec4(c,1.);
     furniture.animate(s,dt,time);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
     light(s,dt,state.hour===null,focus,reach);grove.update(s.felled,camera,time,state.snowy)
     valleyLand.update(camera,time,state,scene.fog.color)
-    updateHouse(scene,time,state.snowy,s.gallery)
+    updateHouse(scene,time,state.snowy,s.gallery,Math.abs(furniture.nodes.door?.left.rotation.y||0)/1.52,state.dark)
     wild.animate(s,dt,time,state.dark,camera?.position);if(camera)dome.position.set(camera.position.x,0,camera.position.z);
     state.hour=s.sky.light??s.sky.hour
     skyMat.uniforms.time.value=time
