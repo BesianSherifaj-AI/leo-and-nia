@@ -886,7 +886,18 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const target=vec(0,1.15,-.26);
   // Camera path supplied by the live director. Residents never see through it.
   const shot={pos:vec(6,4,9),target:vec(0,1,0),fov:38,kind:'Live'};
-  function setShot(next){shot.pos.copy(next.pos);shot.target.copy(next.target);shot.fov=next.fov;shot.kind=next.kind||'Live';shot.near=next.near||.04}
+  function setShot(next){
+    shot.pos.copy(next.pos);shot.target.copy(next.target);shot.fov=next.fov;
+    shot.kind=next.kind||'Live';shot.near=next.near||.04;
+    shot.focus=next.focus;shot.blur=next.blur;shot.type=next.type;
+  }
+  // Only a directed lens owns the focus plane. Keep automatic focus for
+  // every other camera, including photographs taken by the residents.
+  const autoFocus=light.focusDistance;
+  light.focusDistance=(cam,q)=>{
+    if(cam!==camera||mode!=='Live'||!Number.isFinite(shot.focus))return autoFocus(cam,q);
+    return q.probe&&shot.blur?Math.max(.25,shot.focus):0;
+  };
   // Free inspection changes the operator display only. A resident's JPEG
   // always uses the measured body transform and its own gaze direction.
   let eyeYaw=0,eyePitch=0,eyeZoom=1;
@@ -953,7 +964,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       // What stands in front of the lens. The Egg itself is not in the way.
       const a=s.scope.az*RAD,h=clamp(s.scope.alt,-30,89.9)*RAD;cam.aspect=aspect;cam.fov=s.scope.fov/Math.min(1,aspect)*1.06;cam.position.set(5.6,s.scope.alt>2?1.6:2.2,-.75);cam.rotation.set(h,-a,0,'YXZ');
     }else if(free){
-      cam.aspect=aspect;cam.fov=aspect<1?Math.min(80,shot.fov*1.45):shot.fov;cam.position.copy(shot.pos);cam.lookAt(shot.target);
+      const vertical=shot.type?(shot.type==='two'||shot.type==='group'?1:1.19):1.45;
+      cam.aspect=aspect;cam.fov=aspect<1?Math.min(80,shot.fov*vertical):shot.fov;cam.position.copy(shot.pos);cam.lookAt(shot.target);
     }else if(orbit){
       const radius=distance*Math.cos(elevation);
       cam.aspect=aspect;

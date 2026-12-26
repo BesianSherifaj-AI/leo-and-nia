@@ -11,7 +11,7 @@
 <canvas id="world" aria-label="Live view of the Egg"></canvas>
 <i id="tube" hidden><span></span></i>
 <div id="ui" hidden>
-  <header id="place"><strong id="title"></strong><span id="when"></span><span id="mind"></span></header>
+  <header id="place"><strong id="title"></strong><time id="when"></time><span id="mind"></span></header>
   <aside id="side">
     <section id="goal"><div><span id="goalName"></span><b id="goalCount"></b></div><i><u id="goalBar"></u></i></section>
     <section id="poll" hidden><h2>Vote in chat <time id="pollTime"></time></h2><ol id="pollList"></ol></section>
@@ -19,9 +19,9 @@
     <section id="fans" hidden><h2>In the credits</h2><p id="fanList"></p></section>
   </aside>
   <div id="alert" role="status"></div>
-  <div id="caption" aria-live="polite"><b></b><p></p></div>
+  <div id="caption" aria-live="polite" aria-atomic="true"><b></b> <p></p></div>
   <footer>
-    <div id="cast"></div>
+    <div id="cast" aria-label="Residents"></div>
     <div id="hint"><code></code><span></span></div>
   </footer>
 </div>

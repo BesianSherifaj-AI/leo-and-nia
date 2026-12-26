@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Stream display check</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../web/live.css">
+<link rel="stylesheet" href="../../web/stagecast.css">
+<body>
+<script type="module">
+// Exercise the actual page against an in-memory one-packet connection.
+import {createWorld,snapPose} from '../../web/engine.js'
+import {fixture} from './film-state.mjs'
+import {protectedAreas} from '../../web/framing.js'
+const q=new URLSearchParams(location.search)
+q.set('sound','0');q.set('fps','15')
+history.replaceState(null,'','?'+q)
+const html=await (await fetch('../../web/live.html')).text()
+document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML
+const k=q.get('scene')||'talk',s=createWorld(),a=fixture(k)(2)
+s.people.You.away=true
+for(const n of ['Leo','Nia']){
+  if(!a.people[n]){s.people[n].away=true;continue}
+  Object.assign(s.people[n],a.people[n]);snapPose(s,n)
+  Object.assign(s.people[n],a.people[n])
+  a.minds[n].label=n==='Leo'?'Talking':k==='draw'?'Drawing':'Listening'
+}
+s.sky.hour=Number(q.get('hour')||16);s.sky.weather=q.get('weather')||'clear'
+Object.assign(s,{time:2,show:{title:'Leo & Nia',bodies:'real',goal:{label:'Fill the valley',now:3,target:41}},
+  engine:{label:'Simulated footage'},events:[],requests:[],credits:[],notes:{},shots:[],gear:{},blocks:{},minds:a.minds,
+  caption:{id:1,at:0,until:8,elapsed:2,who:Object.keys(a.people)[0],text:q.get('long')?'I like the way the light moves through the trees in the afternoon. Look at those shadows.':'Look at the light on the glass.'}})
+if(q.has('thought'))s.minds.Nia.thought='I could use that blue in my drawing.'
+const get=window.fetch
+window.fetch=(url,...args)=>{
+  if(url==='/api/connect')return Promise.resolve(new Response(JSON.stringify({role:'view',url:'fixture'})))
+  if(typeof url==='string'&&url.startsWith('/api/'))throw Error('Unexpected live request')
+  return get(typeof url==='string'&&url.startsWith('/models/')?new URL('../../web'+url,import.meta.url):url,...args)
+}
+let send
+window.WebSocket=class{
+  readyState=1
+  constructor(url){
+    if(url!=='fixture')throw Error('Only the in-memory snapshot is allowed')
+    send=packet=>this.onmessage({data:JSON.stringify(packet)})
+    setTimeout(()=>{this.onopen();send({full:true,snap:s,sheets:a.sheets})},0)
+  }
+  send(){}
+}
+await import('../../web/live.js')
+const {scene,director}=window.egg
+await scene.ready
+for(let i=0;i<80;i++){
+  await new Promise(r=>setTimeout(r,65))
+  if(i>9&&Object.keys(a.people).every(n=>scene.bodyReady(n)))break
+}
+if(q.has('close')&&!q.has('finish'))director.next()
+if(q.has('finish'))send({snap:{...s,caption:null,events:[{id:1,kind:'gallery',at:2,who:'Nia'}],gallery:[{id:1,title:'Afternoon light',by:'Nia',slot:0,lines:fixture('draw')(0).sheets.wall}]}})
+await new Promise(r=>setTimeout(r,q.has('finish')?2900:500))
+window.lab={step(){director.next()},info(){
+  const areas=protectedAreas(s,scene.project),visible=[],covered=[]
+  for(const id of ['place','side','cast','hint','alert','caption']){
+    const node=document.getElementById(id),b=node.getBoundingClientRect(),style=getComputedStyle(node)
+    if(!b.width||style.visibility==='hidden'||style.opacity==='0'||document.getElementById('ui').hidden)continue
+    visible.push(id)
+    if(areas.some(r=>r[0]*innerWidth<b.right&&r[2]*innerWidth>b.left&&r[1]*innerHeight<b.bottom&&r[3]*innerHeight>b.top))covered.push(id)
+  }
+  const box=document.getElementById('caption')
+  return {visible,covered,caption:[box.clientHeight,box.scrollHeight],subject:director.subject,focus:scene.picture.info().post.focus}
+}}
+document.title='ready'
+</script>
