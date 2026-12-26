@@ -15,6 +15,7 @@ import {zone} from './nav.js'
 import {contents} from './store.js'
 import {inView} from './agent.js'
 import {veil} from './mind.js'
+import {step as express} from './express.js'
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
@@ -68,7 +69,7 @@ window.boot=async function(key,url){
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
     engaged:()=>false,brain,
-    speak:row=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;const v=s.cast[row.who]?.voice||{};api('speak',{id:row.key,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch}).catch(()=>{})}}})
+    speak:(row,tone)=>{if(s.settings.voice!==false){row.key=s.session.slice(0,8)+'-'+row.id;const v=s.cast[row.who]?.voice||{};return api('speak',{id:row.key,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch,tone})}}})
   const host=god(s,life)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
@@ -316,7 +317,8 @@ window.boot=async function(key,url){
       walk(dt,now)
       // Faster time runs more engine steps. The residents think as fast as the model allows.
       for(let left=dt*(s.settings.speed||1);left>1e-6;left-=.25)tick(s,Math.min(.25,left))
-      life.step();host.step()
+      if(s.caption&&s.time<=s.caption.until)s.caption.elapsed=(s.caption.elapsed||0)+dt
+      life.step();host.step();express(s,dt)
     }
     lastTick=now
     if(!paused)dirty=true

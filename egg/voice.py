@@ -34,7 +34,7 @@ class Voice:
         self.started = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
 
-    def say(self, key, who, text, name="", rate=0, pitch=0):
+    def say(self, key, who, text, name="", rate=0, pitch=0, tone=None):
         try:
             self.jobs.put_nowait((str(key), str(who), text, name, rate, pitch))
         except queue.Full:
@@ -44,6 +44,9 @@ class Voice:
         with self.ready:
             self.ready.wait_for(lambda: key in self.clips, wait)
             return self.clips.get(key)
+
+    def timeline(self, key, wait=5):
+        return None
 
     def _run(self):
         try:

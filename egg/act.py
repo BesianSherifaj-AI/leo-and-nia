@@ -6,6 +6,7 @@ offers, and the resident decides."""
 import json
 import re
 
+import express
 from hands import INK, CARE, name, number, obj, one, some, words
 from safety import speech, tidy
 
@@ -34,7 +35,7 @@ body: move your own limbs, one pose after the other, with tenths of a second for
 greet: a handshake, high five, fist bump, hug or holding hands with a person.
 take: pick something up. put on: lay what you hold on top of furniture or on the floor, where it then stays. On, above, onto or next to the computer or the piano means this. give: bring it to a person. drop, throw. use: press a switch or door, or use a gadget, optionally at a target. kick: play the football somewhere, power 0 to 100.
 ride: get on a vehicle, then drive it somewhere, then get off.
-say: speak out loud, the real words. Never plan to say what you see, taste or find out before it happened: leave it out, choose keep going, and you are asked again when you know it. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
+say: speak out loud, the real words. express: only move your face, eyes, head or hands, without words. Never plan to say what you see, taste or find out before it happened: leave it out, choose keep going, and you are asked again when you know it. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
 examine: go to something and feel, smell and study it closely, also a person's work. eat: the food in your hand.
 put in chest, take from chest: only to store things out of sight. Blocks from your bag or a thing from your hand, and back. set text: write words on a sign, or a program on a chip.
 start: a longer activity that you then do yourself until it is finished. draw (a picture on a board), build (a small model on the rug), outside build (houses, towers, bridges, places, anything big, by hand, with working doors, levers, lamps, motors and chips), computer (write programs, calculate, design something big with code and let the flying printer build it outside), invent (a new gun, tool, robot, car, plane or other gadget that does not exist yet), football, music (the piano), dance, hoops, tic-tac-toe, garden (plant, water, harvest), cook, telescope (the real sky, or things far away), talk, nap, snack (fruit), gallery, lights (the light in the room), walk (outside), rest (do nothing), watch (somebody). Put every detail into idea. It brings you to the right place by itself, so nothing comes before it.
@@ -63,6 +64,8 @@ def scene(c):
             out.append(head + ": " + "; ".join(rows) + ".")
     if feel.get("body"):
         out.append(tidy(feel["body"], 220))
+    if c.get("shows"):
+        out.append("What others can see on you: " + _text(c, "shows", 240))
     for key, head, n in (("near", "In front of your eyes", 18), ("behind", "Not in view, but you know it is there", 14), ("things", "Gadgets and vehicles that somebody made", 8), ("others", "The others", 24), ("made", "What stands and hangs here because you made it", 8), ("news", "News", 6),
                          ("wishes", "Wishes of viewers", 4), ("queue", "Waiting for you", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 8)):
         rows = _rows(c, key, n, 300)
@@ -127,7 +130,9 @@ def steps_schema(c):
     usable = names("usable")
     if usable:
         add("use", what=one(usable), at=one(["nothing"] + anything))
-    add("say", text=words(180))
+    shown = express.fields(c)
+    add("say", text=words(180), **shown)
+    add("express", express=shown["express"])
     if [p for p in people if p != "You"]:
         add("ask", who=one([p for p in people if p != "You"]), text=words(140))
     add("write", text=words(220))
@@ -142,6 +147,11 @@ def _steps(r, said):
             step["text"] = str(step["text"])[:1500]
             out.append(step)
             continue
+        if step.get("do") in ("say", "express"):
+            cues = express.parse({"say": said(step.get("text", "")), "express": step.pop("express", []), "tone": step.pop("tone", [])})
+            step.update({k: v for k, v in cues.items() if v})
+            if step["do"] == "express" and not cues["express"]:
+                continue
         for key in ("text", "idea"):
             if key in step:
                 step[key] = said(step[key]) if key == "text" else tidy(step[key], 200)

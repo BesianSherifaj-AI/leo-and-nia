@@ -3,6 +3,7 @@ import json
 import re
 
 import act
+import express
 import hands
 import inference
 import mind
@@ -43,7 +44,28 @@ def _said(c, text, limit=240):
 RANK = {"hear": 0, "reply": 0, "act": 2, "asked": 2, "play": 2, "line": 3, "answer": 3, "choose": 6, "code": 5, "cook": 5, "sky": 5, "chapter": 9, "look": 7, "remark": 7, "condense": 8, "memo": 8, "note": 7}
 
 
+def _open(c, schema, shown):
+    """Whoever may speak may also use the face, the eyes and the hands. The fields follow the words."""
+    fields = {}
+    for key, value in schema["properties"].items():
+        fields[key] = value
+        if key in ("say", "reply"):
+            shown["spoken"] = key
+            fields.update(express.fields(c))
+    return {**schema, "properties": fields, "required": list(fields)} if "spoken" in shown else schema
+
+
 def think(kind, c):
+    shown = {}
+    result = _think(kind, c, shown)
+    if shown.get("cues") and isinstance(result, dict):
+        # The words that are really heard count, so the cues are checked against them.
+        said = str(result.get("say") or result.get("reply") or "")
+        result.update({k: v for k, v in express.parse({**shown["cues"], "say": said}).items() if v})
+    return result
+
+
+def _think(kind, c, shown):
     if not isinstance(c.get("name"), str) or not re.fullmatch(r"[^\W\d_][\w' -]{0,15}", c["name"]):
         raise ValueError("Unknown resident.")
     if isinstance(c.get("crew"), int):
@@ -55,7 +77,15 @@ def think(kind, c):
         if isinstance(heat, (int, float)):
             options["temperature"] = max(0.0, min(1.5, options.get("temperature", .6) * float(heat)))
         options.setdefault("tokens", 448)
-        return inference.decide(mind.compose(c, system, user, inference.room()), schema, rank=rank, **options)
+        room, wider = inference.room(), _open(c, schema, shown)
+        if wider is not schema:
+            options["tokens"] += 260
+            if room < mind.FULL:
+                system += "\n" + express.RULES
+        r = inference.decide(mind.compose(c, system, user, room), wider, rank=rank, **options)
+        if wider is not schema:
+            shown["cues"] = {k: r.pop(k, []) for k in ("express", "tone")}
+        return r
     c.setdefault("peer", "the others")
     voice = _voice(c)
     if kind in act.KINDS:

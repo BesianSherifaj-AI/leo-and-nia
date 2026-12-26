@@ -9,6 +9,7 @@ import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
 import {formsIn,formAt} from './forms.js'
 import {senses,feelIt} from './senses.js'
+import {seenText,selfText} from './express.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
 
@@ -117,7 +118,7 @@ export function surroundings(s,n){
   for(const o of parts){names.usable.push(o.name);const id=o.at.join(','),words=s.grid.notes?.[id];add(o.name,o.q,o.kind==='sign'?(words?', it says “'+text(words,80)+'”':', empty'):o.kind==='chest'?', with '+contents(storeAt(s,id)):o.kind==='chip'?(s.grid.code?.[id]?', runs “'+s.grid.code[id].name+'”'+(s.grid.code[id].error?', but it has an error':''):', without a program'):o.kind==='dial'||o.kind==='counter'?', at '+(o.n||0):o.on?', on':', off')}
   const rest=Object.keys(s.people).filter(o=>o!==n&&!s.people[o].away).sort((a,b)=>dist(p,s.people[a])-dist(p,s.people[b]))
   names.people=rest
-  const others=rest.slice(0,14).map(o=>(o==='You'?'Your host (You)':o)+' is '+metres(dist(p,s.people[o]))+', '+side(p,s.people[o])+(o==='You'?'':', '+doingText(s,o))+(s.people[o].held?', holding '+label(s,s.people[o].held):''))
+  const others=rest.slice(0,14).map(o=>(o==='You'?'Your host (You)':o)+' is '+metres(dist(p,s.people[o]))+', '+side(p,s.people[o])+(o==='You'?'':', '+doingText(s,o))+(s.people[o].held?', holding '+label(s,s.people[o].held):'')+(o==='You'?'':(t=>t?'. '+t:'')(seenText(s,n,o))))
   near.sort((a,b)=>a[0]-b[0]);behind.sort((a,b)=>a[0]-b[0])
   // What the made things are, not only what they are called. Their own come first.
   const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does.length?', can '+t.does.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t)))+' away'))
@@ -134,7 +135,7 @@ export function whereText(s,n){
 }
 export function scene(s,n){
   const p=s.people[n],m=s.minds[n],around=surroundings(s,n)
-  return {where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>id&&(byId(s,id)?.food||['apple','orange'].includes(id))),
+  return {where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n),made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>id&&(byId(s,id)?.food||['apple','orange'].includes(id))),
     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
@@ -221,7 +222,8 @@ export function compile(s,n,step){
     case 'examine':{if(!p.ride)up();return job('examine '+step.what,[{op:'examine',to:ref(step.what),name:named(step.what)}])}
     case 'put in chest':case 'take from chest':up();return job(step.do+': '+(step.count||'all')+' '+step.what,[{op:step.do==='put in chest'?'store':'fetch',what:named(step.what),count:step.count||0}])
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}
-    case 'say':return {say:text(step.text,300)}
+    case 'say':return {say:text(step.text,300),show:{express:step.express,tone:step.tone}}
+    case 'express':return {show:{express:step.express}}
     case 'ask':return {ask:text(step.text,200),who:named(step.who)}
     case 'write':return {write:text(step.text,260)}
     case 'wait':return {wait:clamp(step.seconds||1,.5,60)}
@@ -249,7 +251,8 @@ function work(s,n,a,k){
   const step=a.jobs?.shift()
   if(!step)return null
   const j=step.do?compile(s,n,step):step
-  if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,wait:.9}
+  if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
+  if(j.show)return note(a,'- moved your face or hands as you wanted'),{show:j.show,wait:.6}
   if(j.write)return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}
   if(j.wait)return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}
   if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,wait:1}

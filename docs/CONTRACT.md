@@ -52,3 +52,21 @@ Next to `say`, a reply may hold `express`: up to 6 cues `{at, seconds, moves:[{p
 ## 6. Tests
 
 `node --test`-free plain scripts in `egg/tests/*.mjs` print `fail 0`. Python: `egg/tests/test_server.py`. Existing suites stay green. Pictures: `tools/shot.py`, see the brief.
+
+## 7. Decisions after planning (they settle every open wish)
+
+- **Order per picture:** `bodies.js` (Claude) scales `body.root` by the resident's size and hands `motion` a state whose points are already moved for that size, so a point always means exactly this place in the world. Then motion → face → soft. `bodies.js` also chooses man or woman, calls `setDetail` (8 m, more than 4 people) and `setHead(false)` in first person (team 2 offers it: hides face, hair, eyes, not the neck and body).
+- **Who moves what:** motion: root to `spine_03`, arms, legs, twist bones, breathing (small, off when `p.face.breath===false`). Face: `neck_01`, `head`, eyes, all face shapes, starting from the engine's `headYaw, headPitch, eyeYaw, eyePitch` plus `p.face.head`. Soft: `soft_*` and `hair_*`.
+- **Landmarks:** the palm centre lies halfway from the wrist to the middle knuckle, the sole is the support point below the ankle. Team 2 stores in the file's scene extras and returns as `body.marks` in the bone's own frame: `palm_X` (in hand_X) with `palmNormal_X`, `sole_X, heel_X` (in foot_X), `ball_X, toe_X` (in ball_X), `eye_X` radius. Without marks, motion derives them from the bones. Limits: palm 15 mm, planted sole 10 mm.
+- **Engine measures:** the engine's numbers stay as they are (shoulder .21/1.415, 0.29 + 0.29). The visible shoulder blade glides to make up the difference. Two-link solving uses real bone lengths and never stretches a bone.
+- **Chest frame of a gesture:** the middle of the chest, 0.11 m below the line between the shoulders, turning with the torso (yaw and pitch). Palm words: up, down, in, out, forward, back.
+- **Gestures in snapshots:** arrays are only wishes; the engine publishes resolved nested numbers in `p.motor` as team 4 planned. `p.feet[side]` gets `support, roll, pivot`.
+- **Hair bones:** `hair_l_01..03`, `hair_r_01..03`, `hair_back_01..03` under `head`, moved only by soft. Twist bones: `upperarm_twist_X`, `lowerarm_twist_X`.
+- **Quality:** `high` for viewers, `low` for the hidden page from which residents see (textures at most 512, the rest equal). Three pages may be open at once, so spare memory everywhere: aim at 150 MB for both bodies in `high`, 40 MB in `low`. The loader adds `?v=<number>` to the file address so a new body is never taken from an old cache.
+- **Cues:** amounts 0..1 as team 3 planned, word numbers from 1 in the clean caption, `["release"]` lets go. The Python side keeps `express` and `tone` in every spoken reply, free choice included; Claude wires that.
+- **Voice timing:** `api('speak')` returns the timeline to the worker once the clip exists; Claude keeps the caption running for the real length of the clip and publishes `s.caption.elapsed` in real seconds. `sound.mouth(name)` may use it when no sound plays.
+- **SAPI does not work inside the Codex sandbox.** Real recordings lie in `../share/voice/*.wav` and `.json` (raw events as they arrive; note that word positions count characters of the XML that was spoken). Claude runs the live voice test outside.
+- **Seeing a face:** `seenText` uses the same eyes as the picture (engine gaze plus chosen head movement), an open line of sight at face height, light and distance.
+- **Greetings** in `open.js` belong to Claude; team 4 writes the exact lines it wishes.
+- `p.sense.body` holds touch as team 4 planned; `feelText` goes into the existing "You feel" line.
+- Megabytes are decimal. "Model loaded" means `model.ready` in `worker.js`; a pause never starts the scripted demo.

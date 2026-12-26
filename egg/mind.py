@@ -4,6 +4,7 @@ remembers it. What is new in this moment comes last.
 
 A big model gets the whole manual. A small context gets only the rules for the question at hand."""
 import act
+import express
 import hands
 from safety import tidy
 
@@ -25,7 +26,7 @@ _blocks = "white cream red orange yellow green mint teal blue navy purple pink b
 
 def manual(c):
     kinds = ", ".join(tidy(k, 14) for k in c.get("plain") or []) or _blocks
-    parts = [("Your body", act.RULES), ("Building outside", act.SITE.format(blocks=kinds)), ("Inventing", act.INVENT), ("The computer", act.CODE), ("Drawing", hands.DRAW), ("The rug", hands.BUILD),
+    parts = [("Your body", act.RULES), ("Your face, eyes, hands and voice", express.RULES), ("Building outside", act.SITE.format(blocks=kinds)), ("Inventing", act.INVENT), ("The computer", act.CODE), ("Drawing", hands.DRAW), ("The rug", hands.BUILD),
              ("The piano", hands.PLAY), ("Dancing", hands.DANCE), ("The hoop", hands.HOOP), ("Football", act.PLAY), ("The kitchen", act.COOK), ("The telescope", act.SKY)]
     return TRUTH + "\n\n" + WORLD + "\n\nHow things are done. The question at the very end says which of these you need.\n\n" + "\n\n".join("## " + head + "\n" + body for head, body in parts)
 

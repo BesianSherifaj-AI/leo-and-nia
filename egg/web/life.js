@@ -20,6 +20,7 @@ import {startPrint} from './store.js'
 import {skyText,skyTargets,clockText} from './clock.js'
 import {compass} from './sky.js'
 import {chipsOf} from './agenda.js'
+import {start as show} from './express.js'
 import {zone} from './nav.js'
 import {B} from './grid.js'
 
@@ -123,21 +124,46 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   if(s.plot)delete s.plot.asking
 
   // The caption is the public voice of the room. Private channels never reach it.
-  function caption(n,text,ask){
-    s.people[n].speaking=true
+  function caption(n,text,ask,by){
     // One voice at a time. A second speaker's line starts after the first one ends.
-    const from=Math.max(s.time,(s.caption?.until||0)+.15),until=s.people[n].quiet=from+Math.min(9,.9+text.length*.062)
-    if(from-s.time<8&&s.caption?.until>s.time)(s.lines2??=[]).push({id:++s.serial,who:n,text,at:from,until,ask:ask||null})
-    else s.caption={id:++s.serial,who:n,text,at:s.time,until,ask:ask||null},speak?.(s.caption)
-    s.lines2=s.lines2?.slice(-4)
+    const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null},rows=s.lines2??=[]
+    const before=Math.max(s.time,(s.caption?.until||0)+.15)+rows.reduce((t,q)=>t+(spoken.get(q.id)?.span||3)+.15,0)
+    const mine={span,by,since:s.time};spoken.set(row.id,mine)
+    s.people[n].quiet=before+span
+    rows.push(row)
+    while(rows.length>4)spoken.delete(rows.shift().id)
+    // The voice is made first. Then the words, the lips and the cues begin together.
+    const made=speak?.(row,by.tone)
+    if(made?.then){mine.busy=true;made.then(v=>{if(v?.timeline?.seconds)mine.timeline=v.timeline,mine.span=v.timeline.seconds+.2}).catch(()=>{}).finally(()=>{mine.busy=false})}
+    utter();changed()
+  }
+  const spoken=new Map()
+  // The next line begins when the last one is over and its voice is ready.
+  function utter(){
+    if(s.caption&&s.time<=s.caption.until&&s.people[s.caption.who])return
+    if(s.caption)for(const n of crew())s.people[n].speaking=false
+    const row=s.lines2?.[0],v=row&&spoken.get(row.id)
+    if(!row||v?.busy&&s.time-v.since<6)return
+    s.lines2.shift();spoken.delete(row.id)
+    if(!s.people[row.who])return
+    const until=s.time+(v?.span||3)*(s.settings.speed||1)
+    s.caption={...row,at:s.time,until,elapsed:0};s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
+    if(v?.by?.express)show(s,row.who,v.by.express,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
     changed()
   }
+  // What a mind chose for its face, eyes and hands, next to the words it belongs to.
+  const chosen={},plain_=t=>String(t||'').replace(/\s+/g,' ').trim().slice(0,320)
+  const noted=(n,r)=>{if(r&&(r.express?.length||r.tone?.length))chosen[n]={text:plain_(r.say||r.reply||r.text),express:r.express,tone:r.tone};else delete chosen[n]}
+  // Without words, or in private, only the body speaks.
+  const wear=n=>{const c=chosen[n];delete chosen[n];if(c?.express?.length&&s.people[n]&&!demo())show(s,n,c.express.map(q=>({...q,at:'start'})),null)}
   function tell(n,text,ask){
-    text=discreet(s,String(text||'').replace(/\s+/g,' ').trim().slice(0,320))
+    const by=chosen[n]?.text===plain_(text)?chosen[n]:{}
+    text=discreet(s,plain_(text))
     if(!text||!s.people[n])return
     if(last[n]?.text===text&&s.time-last[n].at<240)return
+    if(by===chosen[n])delete chosen[n]
     last[n]={text,at:s.time}
-    post(s,n,'Room',text);caption(n,text,ask)
+    post(s,n,'Room',text);caption(n,text,ask,by)
     live(s,n,'You said: “'+text+'”')
     // Whoever is close enough hears it. Somebody who does nothing may answer.
     const p=s.people[n]
@@ -201,7 +227,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
     if(thinking[n])return
     const stamp=epoch[n],own=thinking[n]={key,at:s.time}
     changed()
-    job().then(r=>{if(stamp===epoch[n]){s.minds[n].error='';use(r)}}).catch(e=>{
+    job().then(r=>{if(stamp===epoch[n]){s.minds[n].error='';noted(n,r);use(r);wear(n)}}).catch(e=>{
       if(stamp!==epoch[n])return
       s.minds[n].error=e.message;fallback()
     }).finally(()=>{if(thinking[n]===own)delete thinking[n];changed()})
@@ -632,11 +658,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
   }
   function step(){
     world();pollStep();answer()
-    if(s.caption&&s.time>s.caption.until){
-      for(const n of crew())s.people[n].speaking=false
-      const next=s.lines2?.shift()
-      if(next){const span=next.until-next.at;s.caption={...next,at:s.time,until:s.time+span};if(s.people[next.who]){s.people[next.who].speaking=true;speak?.(s.caption)};changed()}
-    }
+    utter()
     if(demo()||ready())for(const n of crew())if(waiting[n]?.length&&!thinking[n]){const w=waiting[n].shift();background(n,'reply',w.job,w.use,w.fallback)}
     for(const n of crew()){
       const m=s.minds[n],p=s.people[n]
@@ -686,7 +708,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!ready(),pictu
         else again(n,a,true)
         changed();continue
       }
-      if(r.tell){if(root(m.doing).secret)post(s,n,n,r.tell);else tell(n,r.tell)}
+      if(r.tell||r.show){noted(n,r.show?{...r.show,say:r.tell}:null);if(r.tell){if(root(m.doing).secret)post(s,n,n,r.tell);else tell(n,r.tell)}wear(n)}
       if(r.write)remember(n,r.write)
       if(r.ask){tell(n,r.ask);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
       if(r.begin){nest(n,r.begin);hold[n]=s.time+.1;changed();continue}
