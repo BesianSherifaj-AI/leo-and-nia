@@ -28,7 +28,7 @@ window.fetch=async (url,opts)=>{
     if(url==='/api/speak'){apiCalls++;return Response.json({ok:true,timeline})}
     if(url==='/api/load')return Response.json({state:null,revision:0})
     if(url==='/api/status')return Response.json({ready:false,demo:false,memory:{gpu:null,ram:1,ramLimit:40}})
-    if(url==='/api/connect')return Response.json({url:'offline',role:'host'})
+    if(url==='/api/connect')return Response.json({url:'offline',role:new URLSearchParams(location.search).get('viewer')==='journal'?'stream':'host'})
     throw Error('Unexpected request '+url)
   }
   if(typeof url==='string'&&url.startsWith('/voice/'))return Response.json(timeline)
@@ -115,7 +115,7 @@ wire.receive('reset','Everything')
 assert(!s.caption&&!s.expressions&&!s.people.Nia.face,'Old choices survived a reset')
 report.touch=report.reset=true
 const viewer=new URLSearchParams(location.search).get('viewer')
-if(viewer==='studio'||viewer==='stream'){
+if(viewer==='studio'||viewer==='stream'||viewer==='journal'){
   room.dispose()
   const studio=viewer==='studio',page=studio?'index':'live'
   const html=await (await original(new URL('../../web/'+page+'.html',import.meta.url))).text()
@@ -137,8 +137,10 @@ if(viewer==='studio'||viewer==='stream'){
     }
     send(){}
   }
-  await import(studio?'../../web/app.js':'../../web/live.js')
-  await till(()=>window.egg.room?.live&&document.getElementById('caption').textContent.includes('Hello'))
+  await import(studio?'../../web/app.js':viewer==='journal'?'../../web/journal.js':'../../web/live.js')
+  const q=new URLSearchParams(location.search)
+  await till(()=>window.egg.room?.live&&(q.get('ui')==='none'&&!studio?document.getElementById('ui').hidden:
+    document.getElementById('caption').textContent.includes('Hello')))
   if(studio){
     window.egg.app.select('Leo')
     assert(document.getElementById('side').textContent.includes('Right hand Apple'),'Studio hand status')
@@ -147,6 +149,29 @@ if(viewer==='studio'||viewer==='stream'){
     assert(!window.egg.sound.running,'Muted stream started audio')
   }
   await till(()=>window.egg.scene.people.Leo?.root.layers.mask===2&&window.egg.scene.people.Nia?.root.layers.mask===2)
+  if(viewer==='journal'){
+    const panel=()=>document.querySelector('[data-egg-journal]')
+    const keys=['chronicle','clips','together','creations','following'].filter(k=>q.get(k)!=='0')
+    if(q.get('journal')==='0'||(q.get('ui')||'full')!=='full'||!keys.length){
+      await new Promise(resolve=>setTimeout(resolve,300))
+      assert(!panel(),'Journal appeared when disabled')
+      report.journal='off'
+    }else{
+      await till(()=>panel()&&!panel().hidden)
+      const root=panel().shadowRoot
+      root.querySelector('.launch').click()
+      root.querySelector('.intro button').click()
+      await till(()=>root.querySelector('[role=tab]'))
+      report.tabs=[...root.querySelectorAll('[role=tab]')].map(b=>b.id.slice(4))
+      assert(report.tabs.join()===keys.join(),'Journal ignored feature switches')
+      if(keys.includes('following')){
+        root.querySelector('#tab-following').click()
+        await till(()=>root.querySelector('select')?.textContent.includes('Nia'))
+        report.journal='public roster received'
+      }else report.journal='on'
+      assert(!window.egg.sound.running,'Journal unmuted viewer')
+    }
+  }
   report.viewer=viewer
 }
 window.lab={info:()=>report,step:()=>{if(!viewer)render()}}

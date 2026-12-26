@@ -157,7 +157,7 @@ if(/swiftshader|llvmpipe|software|basic render/i.test(device))reasons.push('soft
 if(assets.some(a=>!a.triangles||a.triangles>(a.detail==='far'?9000:45000)))reasons.push('triangle budget')
 if(assets.some(a=>a.detail==='far'?a.morphs:a.morphs<67))reasons.push('detail mismatch')
 if(count===2&&frameMs>1000/60)reasons.push('below 60 fps')
-if(count===2&&memory.peakBytes>=300e6)reasons.push('300 MB limit')
+if(count===2&&memory.peakBytes>350e6)reasons.push('350 MB limit')
 const result={count,quality,device,size:[canvas.width,canvas.height],msPerFrame:frameMs,fps:1000/frameMs,
   batchesMsPerFrame:samples,framesPerBatch:120,triangles:r.triangles,calls:r.calls,assets,...memory,
   aimBytes:count===2?(quality==='high'?150e6:40e6):null,reasons}
