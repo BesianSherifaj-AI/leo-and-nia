@@ -70,3 +70,13 @@ Next to `say`, a reply may hold `express`: up to 6 cues `{at, seconds, moves:[{p
 - **Greetings** in `open.js` belong to Claude; team 4 writes the exact lines it wishes.
 - `p.sense.body` holds touch as team 4 planned; `feelText` goes into the existing "You feel" line.
 - Megabytes are decimal. "Model loaded" means `model.ready` in `worker.js`; a pause never starts the scripted demo.
+
+## 8. Decisions for round 2: making things
+
+- The interfaces in team 5's plan (`s.work`, `Asset`, solid nodes, `Assembly`, `Device`, `sensors/drives`, `publicWork`, `gear`, `screen`, `pose`) hold as written there. File owners: team 5 has `workshop.js, shapes3d.js, solids.js, shelf.js, circuits.js, mechanics.js, workview.js, forms.js, things.js, kits.js, chips.js, blocks.js, own.js, vendor/rapier-*, make.py` and their tests. Claude wires `open.js, engine.js, worker.js, scene.js, outside.js, furniture.js, decor.js, app.js, panels.js, server.py, act.py, life.js, agent.js`.
+- `openTick` calls `workshop.step(s,dt,k)` once per engine substep. Loose physics, `drive()` and the old `does` powers skip everything that `mechanics.owns(s,id)` claims.
+- Only `/worker.html` gets `'wasm-unsafe-eval'`. Rapier is loaded by the worker page alone and only when a built mechanism exists. Viewers draw poses.
+- The physical thing is the truth: a hand or the host's mouse moves the same joystick, the chip reads its pins, the motor turns the axle, the tyre pushes the ground. Nothing has a hidden "drive" power. Old gadgets keep theirs and say so.
+- The resident works at the Egg's computer, sees the workbench picture with its own eyes and gets the same facts as text. What they build is their own idea; the workshop never proposes a design. Knowledge about ports, units and limits is given on request, short and exact.
+- Everything a resident saves is in one shared library with its author, for both residents and the host, usable as a building shape, as part of a machine and inside other shapes, in any size.
+- Limits must be told, never silently applied: "this wall is thinner than the grid can hold" is good feedback.
