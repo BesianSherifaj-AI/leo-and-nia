@@ -553,7 +553,7 @@ def trousers(who, parts, joints, hem, belt):
     parts['Pants'] = s.mesh()
 
 
-def outfits(who, parts, joints):
+def outfits(who, parts, joints, fitted=False):
     """Two cuts sharing the casual cloth's UVs, seam weights and rest pose."""
     leo = who == 'leo'
     shirt, arms, pants = (parts[k] for k in ('Shirt','Arms','Pants'))
@@ -603,6 +603,8 @@ def outfits(who, parts, joints):
         length = .180 if leo else .150
         reach = ({'casual':.167,'sporty':.151,'evening':.246} if leo else
                  {'casual':.122,'sporty':.134,'evening':.228})[cut]
+        # Preserve room above the joint for the rounded biceps to taper.
+        if fitted and cut=='evening':reach=.214 if leo else .200
         for side in 'lr':
             start = joints['upperarm_'+side]
             axis = unit(joints['lowerarm_'+side]-start)
@@ -620,7 +622,8 @@ def outfits(who, parts, joints):
                     roll = .0043*np.exp(-((t+.032)/.009)**2)
                     roll -= .0025*np.exp(-((t+.046)/.009)**2)
                     roll += .0031*np.exp(-((t+.067)/.012)**2)
-                    slide += unit(r)*(w*(roll-(.006 if leo else .004)))[:,None]
+                    tuck = (.0028 if leo else .002) if fitted else (.006 if leo else .004)
+                    slide += unit(r)*(w*(roll-tuck))[:,None]
                 delta += slide
                 # Gather fabric away from the inside of the bent elbow. Keep
                 # a little extra length on the evening sleeve during a curl.
@@ -767,11 +770,11 @@ def encode(rgb, quality):
     return out.getvalue()
 
 
-def fabric(role,who):
-    size = 512
-    y,x = np.indices((size,size),dtype=float)
+def fabric(role,who,size=512):
+    dtype=np.float32 if size>512 else np.float64
+    y,x = np.indices((size,size),dtype=dtype)
     rng = np.random.default_rng(11 + (who=='nia'))
-    noise = rng.standard_normal((size,size))
+    noise = rng.standard_normal((size,size),dtype=dtype)
     u, v = (x/size-.01)/.98, y/size
     def bead(d,width):
         return np.exp(-(d/width)**2)
@@ -947,6 +950,7 @@ def fabric(role,who):
         c = np.repeat((c+seam*26)[:,:,None],3,2)
         if role=='Pants':
             c += np.clip(gold,0,1)[:,:,None]*[56,0,-158]
+    if size>512:return c,h
     dy,dx = np.gradient(h)
     normal = unit(np.stack((-dx,dy,np.ones_like(h)),2))
     return {'map':encode(c,91 if role=='Pants' else 84),'normal':encode(normal*127+128,80)}

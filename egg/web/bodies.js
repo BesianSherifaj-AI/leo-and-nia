@@ -18,6 +18,18 @@ export function bodyPose(p,k){
   return {...p,size:k,crouch:(p.crouch||0)-rise/k,hand:to(p.hand,'right'),left:to(p.left,'left'),
     elbows:p.elbows&&{left:to(p.elbows.left,'left'),right:to(p.elbows.right,'right')}}
 }
+// Resolve appearance locally so old saves and joining viewers agree. Leave
+// named sliders from the host intact and give additional residents a seed.
+export function residentLook(name,look){
+  if(name==='Leo'||name==='Nia'||look.face!=null)return look
+  let seed=17
+  for(const ch of name)seed=Math.imul(seed^ch.codePointAt(0),16777619)
+  const face=Array.from({length:12},()=>{
+    seed=Math.imul(seed,1664525)+1013904223|0
+    return (seed>>>0)/4294967296
+  })
+  return {...look,face}
+}
 export function createBodies(scene,{quality='high'}={}){
   const all=new Map()
   function drop(name){
@@ -26,16 +38,18 @@ export function createBodies(scene,{quality='high'}={}){
     o.gone=true;o.body?.dispose();all.delete(name)
   }
   function wear(name,look){
+    look=residentLook(name,look)
     const who=bodyOf(name,look),prev=all.get(name)
-    if(prev?.who===who){prev.look=look;prev.body?.setLook(look);return}
+    if(prev?.who===who){prev.look=look;prev.body?.setLook(look);return prev.pending}
     drop(name);const o={look,who};all.set(name,o)
-    loadHuman(who,look,{quality}).then(body=>{
+    o.pending=loadHuman(who,look,{quality}).then(body=>{
       if(o.gone)return body.dispose()
       o.body=body
       if(o.look!==look)body.setLook(o.look)
       o.motion=createMotion(body);o.soft=createSoft(body,{firm:body.who==='leo'});o.face=createFace(body,{name})
       body.root.visible=false;body.root.traverse(m=>{m.userData.name=name});scene.add(body.root)
     }).catch(e=>{o.body?.dispose();o.body=null;if(!o.gone)console.warn('Using the simple figure for '+name+': '+e.message)})
+    return o.pending
   }
   // Which of the two figures is drawn. The camera only sees layer 0, the mouse finds both.
   function dress(o,avatar,real){
@@ -55,7 +69,7 @@ export function createBodies(scene,{quality='high'}={}){
       const o=all.get(name);if(!o)return
       dress(o,avatar,!!(on&&o.body));if(!o.real)return
       const size=avatar.size||1,q=bodyPose(p,size),info={t,dt,alive,s,name,mouth:mouth||null}
-      o.body.root.scale.setScalar(size);o.motion.update(q,info);o.face.update(q,info);o.soft.update(dt,q,info)
+      o.body.root.scale.setScalar(size);o.motion.update(q,info);o.face.update(q,info);o.soft.update(dt,q,info);o.body.update(dt,q,info)
     },
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
     view(name,avatar,camera,{head,many}){

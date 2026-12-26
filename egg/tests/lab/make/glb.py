@@ -141,15 +141,16 @@ def export(path,who,joints,frames,parents,parts,far,maps,primary):
                 attrs['_STRAND']=acc(o['strand'])
             prim=dict(attributes=attrs,indices=acc(t.ravel(),5123),material=material(role))
             mesh=dict(name=name,primitives=[prim])
-            body=role in ('Shirt','Arms','Pants')
-            if level=='Near' and o.get('d') and (body or role in ('Head','Neck','Lash','Brow','Teeth','Tongue')):
+            body=role in ('Shirt','Arms','Pants','CollarSkin')
+            if o.get('d') and (body or level=='Near' and role in ('Head','Neck','Lash','Brow','Teeth','Tongue')):
                 targets=[];keys=[];extra={};base_n=normals(p,t,weld)
                 for key,delta in o['d'].items():
+                    if level=='Far' and not key.startswith('outfit_'):continue
                     if body and not key.startswith(('body_','outfit_')):continue
                     if role!='Head' and np.max(abs(delta))<1e-7:continue
                     d=delta.copy();d[np.max(abs(d),axis=1)<.000002]=0
                     target={'POSITION':acc(d,bounds=True,sparse=True)}
-                    if role=='Head' or body:
+                    if role=='Head' or body and level=='Near':
                         dn=normals(p+d,t,weld)-base_n;dn[np.max(abs(dn),axis=1)<.001]=0
                         target['NORMAL']=acc(dn,sparse=True)
                     # The interchange set is the original 52 controls and

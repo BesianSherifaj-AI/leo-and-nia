@@ -49,7 +49,7 @@ test('residents move in, change, get a new name and move out',async()=>{
   const {s,host,run}=rig();host.add({count:20});assert.equal(Object.keys(s.minds).length,22)
   assert.equal(new Set(Object.keys(s.people)).size,23)
   host.edit('Nia',{look:{shirt:'#112233',style:'cap'},persona:'You are a pirate.',voice:{pitch:4},mood:{energy:12},guidance:'Be kind.'})
-  assert.equal(s.cast.Nia.look.shirt,'#112233');assert.equal(s.cast.Nia.look.skin,'#ab6847');assert.equal(s.minds.Nia.mood.energy,12)
+  assert.equal(s.cast.Nia.look.shirt,'#112233');assert.equal(s.cast.Nia.look.skin,'#dea18c');assert.equal(s.minds.Nia.mood.energy,12)
   s.gallery.push({id:1,slot:0,title:'x',by:'Nia',lines:[[0,0,1,1,'#000000',.01]]})
   host.rename('Nia','Nora');assert.ok(s.minds.Nora&&!s.minds.Nia&&s.people.Nora&&!s.people.Nia);assert.equal(s.gallery[0].by,'Nora');assert.equal(s.cast.Nora.look.shirt,'#112233')
   await run(1);for(const n of Object.keys(s.minds).slice(1))host.drop(n)

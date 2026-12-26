@@ -3,8 +3,8 @@ export const MOST=30
 export const outfits=['casual','sporty','evening']
 export const styles=['short','bob','long','bun','curly','spiky','cap','bald']
 export const looks={
-  Leo:{skin:'#d99a73',hair:'#49312b',shirt:'#19756c',pants:'#253748',style:'short',size:1,tag:'#198574'},
-  Nia:{skin:'#ab6847',hair:'#30212b',shirt:'#d9503e',pants:'#435771',style:'long',size:1,tag:'#d94c2d'},
+  Leo:{skin:'#d39d80',hair:'#49312b',shirt:'#19756c',pants:'#253748',style:'short',size:1,tag:'#198574'},
+  Nia:{skin:'#dea18c',hair:'#30212b',shirt:'#d9503e',pants:'#435771',style:'long',size:1,tag:'#d94c2d'},
   You:{skin:'#bf8058',hair:'#372b27',shirt:'#4965a3',pants:'#89684b',style:'short',size:1,tag:'#4e6db6'}
 }
 const personas={

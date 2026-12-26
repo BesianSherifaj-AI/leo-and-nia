@@ -6,7 +6,7 @@ import {loadHuman} from '../../../web/human.js'
 import {createMotion} from '../../../web/motion.js'
 import {createSoft} from '../../../web/soft.js'
 import {createFace} from '../../../web/face.js'
-import {clothing} from '../measure.mjs'
+import {clothing,contacts} from '../measure.mjs'
 
 const cases=[
   ['Standing',5],['Step',15,'walk',2],['Stride',37,'walk',2],['Jump',27,'jump'],
@@ -15,11 +15,11 @@ const cases=[
   ['Reach left',46,'raise',1.95,'left'],['Reach right',46,'raise',1.95,'right'],['Hug',53,'greet'],['Carry',115,'take'],
   ['Left curl',70,'leftElbow',136],['Right curl',70,'rightElbow',110],['Out to side',66,'leftShoulderOut',109],['Reach back',66,'rightShoulder',-42],
   ['Upward reach',78,'leftShoulder',168],['Forward reach',61,'rightShoulder',91],['Bent wrist',44,'leftWrist',77],['Wrist extension',44,'rightWrist',-71],
-  ['Turn left',52,'torsoYaw',-42],['Turn right',52,'torsoYaw',41],['Bend',45,'torsoPitch',-39],['Lean back',45,'torsoPitch',22],
-  ['Left glance',49,'headYaw',-58],['Look up',40,'headPitch',32],['Left knee',62,'leftKnee',115],['Right knee',62,'rightKnee',94]
+  ['Turn left',52,'torsoYaw',-42],['Reach across',54,'across'],['Bend',45,'torsoPitch',-39],['Lean back',45,'torsoPitch',22],
+  ['Left glance',49,'headYaw',-58],['Look up',40,'headPitch',32],['Left knee',62,'leftKnee',115],['Piano keys',45,'keys']
 ]
 const q=new URLSearchParams(location.search),page=Number(q.get('page')||0)
-const report={page,views:0,poses:[],peaks:{},crossings:[],issues:[]}
+const report={page,views:0,contact:{palm:0,sole:0},poses:[],peaks:{},crossings:[],issues:[]}
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(30,1,.04,18)
 const gl=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true})
 gl.setSize(1024,1024)
@@ -56,7 +56,7 @@ function pose(person,entry,index){
   if(carry)Object.assign(s.items.cube,{x:0,y:.26,z:1.46})
   if(hug){
     for(const name of names)enqueue(s,name,[{op,kind:'hug',to:name==='Leo'?'Nia':'Leo'}])
-  }else if(op){
+  }else if(op&&op!=='keys'&&op!=='across'){
     const action=/^(left|right|torso|head)/.test(op)?{op:'pose',joint:op,amount}:
       {op,amount,target:bench?'bench':carry?'cube':target}
     enqueue(s,n,[action])
@@ -73,13 +73,31 @@ function pose(person,entry,index){
   for(const k of b.shapes)b.shape(k,0)
   b.root.updateMatrixWorld(true)
   const m=createMotion(b),f=createFace(b,{name:n}),soft=createSoft(b,{firm:n==='Leo'})
+  const probe=contacts(b)
   for(let i=0;i<count;i++){
     tick(s,dt)
+    let sample=p
+    // A pair of static key contacts and a cross-body reach exercise the
+    // renderer alone. Neither fixture chooses actions in a running world.
+    if(op==='keys'||op==='across'){
+      const keys=op==='keys'
+      const down={normal:{x:0,y:-1,z:0},busy:true}
+      sample={...p,left:keys?{x:-.149,y:.989,z:1.685}:p.left,
+        hand:keys?{x:.171,y:.993,z:1.681}:{x:-.205,y:1.304,z:1.727},
+        motor:{...p.motor,right:down,left:keys?down:p.motor?.left}}
+    }
     const info={t:s.time,dt,alive:true,s,name:n}
-    m.update(p,info)
-    f.update(p,info)
-    soft.update(dt,p,info)
+    m.update(sample,info)
+    f.update(sample,info)
+    soft.update(dt,sample,info)
+    b.update?.(dt,sample,info)
     b.root.updateMatrixWorld(true)
+    probe.sample(sample,s.time)
+  }
+  for(const key of ['palm','sole']){
+    const mm=probe.result().max[key]?.mm||0
+    report.contact[key]=Math.max(report.contact[key],mm)
+    if(mm>(key==='palm'?15:10))report.issues.push([n,label,key,mm])
   }
   if(carry&&!p.held&&!p.heldLeft||hug&&!p.action?.joined||label==='Bench'&&!p.seated||
     label==='Floor'&&!p.ground||op==='raise'&&p[target==='left'?'left':'hand'].y<1.86)
@@ -100,11 +118,12 @@ function pose(person,entry,index){
     }
   }
   // Recenter only after sampling the actual controller matrices and contacts.
-  prop.visible=bench||carry
+  prop.visible=bench||carry||op==='keys'
+  if(op==='keys')prop.scale.set(.72,.034,.195)
   if(bench)prop.scale.set(.85,.09,.6)
   if(carry)prop.scale.setScalar(.52)
   const offset=new T.Vector3()
-  if(prop.visible)offset.copy(bench?{x:-3,y:.455,z:-1.5}:s.items.cube)
+  if(prop.visible)offset.copy(bench?{x:-3,y:.455,z:-1.5}:op==='keys'?{x:0,y:.932,z:1.644}:s.items.cube)
     .sub(new T.Vector3(p.x,0,p.z)).applyAxisAngle(new T.Vector3(0,1,0),p.yaw)
   if(!hug)b.root.rotation.y=0
   return (x,z)=>{
