@@ -97,11 +97,8 @@ class Voice:
         threading.Thread(target=self._run, daemon=True).start()
 
     def say(self, key, who, text, name="", rate=0, pitch=0, tone=None):
-<<<<<<< here
-=======
         if self._offline:
             return
->>>>>>> team 3
         try:
             self.jobs.put_nowait((str(key), str(who), text, name, rate, pitch, tone))
         except queue.Full:
@@ -126,9 +123,6 @@ class Voice:
             while len(self.clips) > self.keep:
                 self.clips.popitem(last=False)
             self.ready.notify_all()
-
-    def timeline(self, key, wait=5):
-        return None
 
     def _run(self):
         # Capture even callbacks delivered inside Speak, before it returns the stream number.

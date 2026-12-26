@@ -1,10 +1,3 @@
-<<<<<<< here
-// Placeholder until team 3 delivers. The interface is in docs/CONTRACT.md.
-export function start(s,n,cues,voice){}
-export function step(s,dt){}
-export function selfText(s,n){return ''}
-export function seenText(s,viewer,other){return ''}
-=======
 import {solidAt} from './grid.js'
 import {solids,surfaces,trees,boardSpots} from './places.js'
 
@@ -285,4 +278,3 @@ export function seenText(s,viewer,other){
   if(!closed(q)&&alignment>0&&miss<=.13&&d<4*clarity)out.push('looking at you')
   return out.join(', ')
 }
->>>>>>> team 3
