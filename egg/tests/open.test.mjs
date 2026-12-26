@@ -6,11 +6,13 @@ import {place,cell,B} from '../web/grid.js'
 import {pond,pitch,land,trees,lots,landmarks} from '../web/places.js'
 import {zone} from '../web/nav.js'
 import {removeThing} from '../web/open.js'
+import {spawnThing} from '../web/kits.js'
 const world=()=>{const s=createWorld();s.people.You.away=true;return s}
 const go=(s,t)=>{let n=Math.round(t*30);while(n--)tick(s,1/30)}
 const until=(s,n,limit=60)=>{const from=s.minds[n].results||0,t0=s.time;while(s.time-t0<limit&&((s.minds[n].results||0)===from||s.people[n].action||s.people[n].queue.length))tick(s,1/30);return s.minds[n].result}
 const does=(s,n,steps,limit)=>{enqueue(s,n,steps);return until(s,n,limit)}
 const near=(p,x,z)=>Math.hypot(p.x-x,p.z-z)
+const cart={name:'Red Car',size:'ride',does:['drive','light'],parts:[{name:'body',shape:'box',at:[5,3,5],size:[5,2,9]},{name:'seat',shape:'box',at:[5,4,6],size:[3,1,3]},...[[2,2],[8,2],[2,8],[8,8]].map(([x,z])=>({name:'wheel',shape:'wheel',at:[x,1.5,z],size:[1,3,3],moves:'roll'}))]}
 const step=(...list)=>list,pondR=pond.r
 
 test('A resident walks out of the door, across the land and back in',()=>{
@@ -74,6 +76,22 @@ test('Nobody gets stuck at an edge: from 60 tight places around the garden board
   }
   assert.ok(tight>=36,String(tight))
 })
+test('Every parked car gets away: 24 tight places, pointing anywhere',()=>{
+  const slow=[],lost=[];let n=0
+  for(const [x,z] of [[-.64,11.96],[1.2,12.2],[-4.4,13.4],[pond.x+pondR+1.3,pond.z],[landmarks.campfire.x+1.9,landmarks.campfire.z],[-9.9,3]])for(let i=0;i<4;i++){
+    const s=world(),t=spawnThing(s,cart,{x,z,y:0},i*Math.PI/2);s.flag={x:-14,z:4};n++
+    Object.assign(s.people.Nia,{x:3.6,z:13.8,y:0});const t0=s.time
+    does(s,'Nia',step({op:'ride',id:t.id}),40);const r=does(s,'Nia',step({op:'drive',to:'flag'}),90)
+    if(!r.ok||near(t,-14,4)>4)lost.push([x,z,i,r.result,t.x.toFixed(1),t.z.toFixed(1)].join(' '));else if(s.time-t0>45)slow.push([x,z,i,(s.time-t0).toFixed(0)].join(' '))
+  }
+  assert.equal(lost.length,0,lost.join('; '));assert.ok(slow.length<3,slow.join('; '))
+})
+test('A car is built where it can drive away, also next to the terrace',()=>{
+  for(const [x,z] of [[.47,10.54],[0,0],[-8,12.6]]){
+    const s=world(),p=s.people.Nia;Object.assign(p,{x,z,y:0});let r=does(s,'Nia',step({op:'make',thing:cart}),120);assert.ok(r.ok,r.result)
+    r=does(s,'Nia',step({op:'ride',id:s.things[0].id},{op:'drive',to:'pitch'}),120);assert.ok(r.ok,[x,z,r.result,s.things[0].x,s.things[0].z].join(' '))
+  }
+})
 test('Somebody on top of a wall can still do everything',()=>{
   for(const [name,ops] of [['sit',[{op:'sit',target:'sofa'}]],['table',[{op:'station',target:'piano'}]],['take',[{op:'approach',target:'apple'},{op:'take',target:'apple',hand:'right'}]],['jump',[{op:'jump'}]],['wave',[{op:'emote',target:'wave'}]],['rest',[{op:'sitdown'}]]]){
     const s=world(),p=s.people.Leo,x=-38,z=4;for(let i=0;i<4;i++)for(let y=0;y<=i;y++)for(const d of [0,1])assert.equal(place(s,x+i,y,z+d,'stone'),'')
@@ -86,7 +104,6 @@ test('Someone presses a lever and the lamp comes on',()=>{
   const r=does(s,'Leo',step({op:'go',to:'field'},{op:'press',at:[x,0,z]}),60);assert.ok(r.ok,r.result);go(s,1);assert.equal(cell(s,x+3,0,z)[2],1)
 })
 const blaster={name:'Foamy',size:'hand',does:['foam'],parts:[{name:'body',shape:'box',at:[5,5,5],size:[2,3,8],color:'#ff8a3c'}]}
-const cart={name:'Red Car',size:'ride',does:['drive','light'],parts:[{name:'body',shape:'box',at:[5,3,5],size:[5,2,9]},{name:'seat',shape:'box',at:[5,4,6],size:[3,1,3]},...[[2,2],[8,2],[2,8],[8,8]].map(([x,z])=>({name:'wheel',shape:'wheel',at:[x,1.5,z],size:[1,3,3],moves:'roll'}))]}
 test('A gadget is made, held and used on a target',()=>{
   const s=world();let r=does(s,'Leo',step({op:'make',thing:blaster}),60);assert.ok(r.ok,r.result);const t=s.things[0];assert.ok(s.items[t.id])
   r=does(s,'Leo',step({op:'go',to:t.id},{op:'take',target:t.id,hand:'right'}),30);assert.equal(s.people.Leo.held,t.id,r.result)

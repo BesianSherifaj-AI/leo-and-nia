@@ -425,10 +425,18 @@ export function open(s,n,p,a,dt,end,k){
     case 'make':{
       const t=a.thing,size=thingSize(t),big=size>.7,length=clamp(2+t.parts.length*.55,3,14);a.limit=length+60
       if(!a.spot){
-        if(big&&zone(p)!=='out'){if(walk(s,n,p,a,{x:p.x<0?-5:5,z:13.6},.8,dt,k)===false)return fail('No room for something that big here');return}
-        const q=[0,.7,-.7,1.4,-1.4,2.4,-2.4].map(o=>({x:p.x+Math.sin(p.yaw+o)*(size*.5+.55),z:p.z-Math.cos(p.yaw+o)*(size*.5+.55)})).find(q=>!k.blocked(s,n,q.x,q.z,p.y)&&(!big||zone(q)==='out'))
+        // Something big needs room all around, or nobody could ever drive it away.
+        const wide=q=>zone(q)==='out'&&[0,1,2,3,4,5,6,7].every(i=>[size*.6,size*.95].every(r=>{const o={x:q.x+Math.sin(i*PI/4)*r,z:q.z+Math.cos(i*PI/4)*r};return zone(o)==='out'&&!k.blocked(s,n,o.x,o.z,0,true)}))
+        if(big&&!a.room){
+          const from=zone(p)==='out'?p:{x:p.x<0?-5:5,z:14.5}
+          for(let i=0;i<220&&!a.room;i++){const r=.55*Math.sqrt(i),q={x:from.x+Math.sin(i*2.4)*r,z:from.z+Math.cos(i*2.4)*r};if(wide(q))a.room=q}
+          if(!a.room)return fail('No room for something that big here')
+        }
+        if(big&&!a.near){const c=size*.5+.75,d=dist(p,a.room);if(d>c+.25||d<c-.35){const u=d>.1?{x:(p.x-a.room.x)/d,z:(p.z-a.room.z)/d}:{x:0,z:1},there=walk(s,n,p,a,{x:a.room.x+u.x*c,z:a.room.z+u.z*c},.2,dt,k);if(there===false)return fail('No way to the free spot for it');if(!there)return}a.near=true;a.spot=a.room;a.begin=a.t}
+        if(!big){
+        const q=[0,.7,-.7,1.4,-1.4,2.4,-2.4].map(o=>({x:p.x+Math.sin(p.yaw+o)*(size*.5+.55),z:p.z-Math.cos(p.yaw+o)*(size*.5+.55)})).find(q=>!k.blocked(s,n,q.x,q.z,p.y))
         if(!q)return fail('There is no free spot here for it')
-        a.spot=q;a.begin=a.t
+        a.spot=q;a.begin=a.t}
       }
       if(!face(p,a.spot,dt,k))return
       const u=clamp((a.t-a.begin)/length,0,1),wave=Math.sin(a.t*9)
@@ -480,11 +488,13 @@ export function open(s,n,p,a,dt,end,k){
       const d=dist(t,goal);t.on=true
       if(d<near){t.goal=null;t.v*=.8;if(Math.abs(t.v)<.3){t.v=0;return end(true,'Drove to '+goal.name)}return}
       const free=(x,z)=>!k.blocked(s,n,x,z,0,true)&&zone({x,z})==='out'
-      if(!a.way||s.time-(a.planned||0)>3){a.planned=s.time;if(straight(s,n,t,goal,(x,z)=>Math.hypot(x-goal.x,z-goal.z)<near||free(x,z)))a.way=[goal];else{const r=plan(s,n,{x:t.x,z:t.z,y:0},goal,near,free);if(!r.path)return fail('No way to drive there');a.way=r.path.length?r.path:[goal]}}
+      if(!a.way||s.time-(a.planned||0)>3){a.planned=s.time;if(straight(s,n,t,goal,(x,z)=>Math.hypot(x-goal.x,z-goal.z)<near||free(x,z)))a.way=[goal];else{const c=t.big*.36,room=(x,z)=>free(x,z)&&free(x+c,z)&&free(x-c,z)&&free(x,z+c)&&free(x,z-c),from={x:t.x,z:t.z,y:0};let r=plan(s,n,from,goal,near,room,5200,free);if(!r.path)r=plan(s,n,from,goal,near,free);if(!r.path)return fail('No way to drive there');a.way=r.path.length?r.path:[goal]}}
       while(a.way.length>1&&dist(t,a.way[0])<1.3)a.way.shift()
       const to=a.way[0],dy=wrap(angle(t,to)-t.yaw),top=(t.speed||5)*(a.speed||1)
       t.steer=clamp(dy*2,-1,1);t.goalSpeed=clamp(d*.8,1.2,top)*(Math.abs(dy)>.9?.35:1);t.driven=s.time
-      if((a.crash=t.bumped>s.time-.3?(a.crash||0)+dt:Math.max(0,(a.crash||0)-dt))>2.5){t.goalSpeed=0;return fail('Something is in the way of '+t.name)}
+      // After a bump they back up with the wheel turned the other way, and try a new line.
+      if(t.bumped>s.time-.1&&!(a.back>s.time)){a.back=s.time+1.1+.25*((a.backs||0)%3);a.gear=t.v0<0||a.gear<0&&a.backs?1:-1;if((a.backs=(a.backs||0)+1)>9){t.goalSpeed=0;return fail('Something is in the way of '+t.name)}}
+      if(a.back>s.time){t.goalSpeed=1.7*a.gear;t.steer=clamp(dy*2,-1,1)*a.gear;if(a.back-s.time<.06){a.way=null;a.back=0}}
       return
     }
     case 'off':{
@@ -587,7 +597,7 @@ function drive(s,t,dt,k){
     const x=t.x+Math.sin(t.yaw)*t.v*dt,z=t.z-Math.cos(t.yaw)*t.v*dt,who=t.rider||Object.keys(s.people)[0]
     const nose={x:x+Math.sin(t.yaw)*t.big*.45*Math.sign(t.v),z:z-Math.cos(t.yaw)*t.big*.45*Math.sign(t.v)}
     const wall=zone(nose)!=='out'?'the Egg':k.blocked(s,who,nose.x,nose.z,t.lift>1.5?t.lift:0)
-    if(wall){t.bumped=s.time;t.v*=-.2;const hit=s.people[wall];if(hit&&!hit.away)say(s,wall,t.name+' stopped right in front of you')}
+    if(wall){t.bumped=s.time;t.v0=t.v;t.v*=-.2;const hit=s.people[wall];if(hit&&!hit.away)say(s,wall,t.name+' stopped right in front of you')}
     else{t.x=x;t.z=z;t.turned=(t.turned||0)+t.v*dt}
   }
   const up=fly&&t.on&&t.rider?1.9+.15*Math.sin(s.time*1.4):0;t.lift=(t.lift||0)+clamp(up-(t.lift||0),-dt*1.6,dt*1.2)

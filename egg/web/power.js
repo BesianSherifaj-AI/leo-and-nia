@@ -63,6 +63,27 @@ function gets(s,f,k,d){
 }
 const any=(s,f,k,skip=-1)=>{for(let d=0;d<6;d++)if(d!==skip&&gets(s,f,k,d))return true;return false}
 
+// Machines that nothing could ever switch on, because no source is connected to them.
+const needs=new Set(['lamp','motor','fan','belt','piston','sticky','launcher','rocket'])
+export function cutOff(s,m){
+  const out=[]
+  for(let y=0;y<TOP;y++)for(let z=0;z<m.d;z++)for(let x=0;x<m.w;x++){
+    const first=key(m.x+x,y,m.z+z),c=here(s,first);if(!c||!needs.has(c[0]))continue
+    const seen=new Set([first]);let found=false
+    for(const k of seen){
+      if(found||seen.size>3000)break
+      const from=here(s,k),wire=from?.[0]==='wire',plain=k!==first&&conducts(from)
+      const next=[0,1,2,3,4,5].map(d=>at(k,d));if(wire)next.push(...wireNeighbours(s,k))
+      for(const t of next){
+        const q=here(s,t);if(!q)continue
+        if(kinds[q[0]].part==='source'||q[0]==='torch'||q[0]==='observer'){found=true;break}
+        if(q[0]==='wire'||kinds[q[0]].part==='gate'||conducts(q)&&!plain)seen.add(t)
+      }
+    }
+    if(!found&&seen.size<=3000)out.push([c[0],x,y,z])
+  }
+  return out
+}
 function movable(s,c){return c&&!['head','door','battery'].includes(c[0])&&!((c[0]==='piston'||c[0]==='sticky')&&c[2])}
 // Blocks in front of a piston move together, and people on the way are carried along.
 function shove(s,from,d,n=1){

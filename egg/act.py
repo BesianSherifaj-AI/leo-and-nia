@@ -29,10 +29,10 @@ greet: a handshake, high five, fist bump, hug or holding hands with a person.
 take: pick something up. give: bring it to a person. drop, throw. use: press a switch or door, or use a gadget, optionally at a target. kick: play the football somewhere, power 0 to 100.
 ride: get on a vehicle, then drive it somewhere, then get off.
 say: speak out loud. ask: ask another resident to do something, they decide themselves. write: a note for yourself in your notebook, for things worth keeping.
-start: a longer activity that you then do yourself until it is finished: draw (on a board), build (small model on the rug), outside build (houses, towers, bridges, anything big, with working doors, levers, lamps and motors), invent (guns, tools, robots, cars, planes, every gadget or vehicle), football, music, dance, hoops, tic-tac-toe, garden, talk, nap, snack, stargaze, gallery, rest, watch. Put every detail into idea. It brings you to the right place by itself, so nothing comes before it.
+start: a longer activity that you then do yourself until it is finished: draw (on a board), build (small model on the rug), outside build (houses, towers, bridges, anything big, with working doors, levers, lamps and motors), invent (make a new gun, tool, robot, car, plane or other gadget that does not exist yet), football, music, dance, hoops, tic-tac-toe, garden, talk, nap, snack, stargaze, gallery, rest, watch. Put every detail into idea. It brings you to the right place by itself, so nothing comes before it.
 wait: seconds. sit (on the bench), stand, sit on the ground.
 take, give, greet, use, kick, throw and ride also walk there by themselves. Use only names from the lists. Left and right are seen from your own body.
-Examples: "go twice around the lamp": circle lamp 2. "bring Mia the pen": take pen, give Mia. "make a toy gun and shoot Tom": start invent "toy gun that shoots foam", and when it exists, use it at Tom. "build a house with a lamp": start outside build "house with a lamp"."""
+Examples: "go twice around the lamp": circle lamp 2. "bring Mia the pen": take pen, give Mia. "make a toy gun and shoot Tom": start invent "toy gun that shoots foam", and when it exists, use it at Tom. "drive your car to the pond" and the lists show your car "Blue Comet": ride Blue Comet, drive to the pond. "build a house with a lamp": start outside build "house with a lamp"."""
 
 ORDER = """This is an order from your host. You do it, now and completely, exactly as they said it, in the right order and as often as they said. No excuses, no discussion, nothing else first. Counts and times matter."""
 
@@ -48,7 +48,7 @@ def _rows(c, key, n, limit=200):
 def scene(c):
     """What a resident knows right now, in plain lines. The engine measured every one of them."""
     out = [_text(c, "where", 500)]
-    for key, head, n in (("near", "Around you", 14), ("others", "The others", 24), ("queue", "Waiting for you after this", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 6)):
+    for key, head, n in (("near", "Around you", 14), ("things", "Gadgets and vehicles that somebody made", 8), ("others", "The others", 24), ("queue", "Waiting for you after this", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 6)):
         rows = _rows(c, key, n)
         if rows:
             out.append(head + ":\n" + rows)
@@ -121,12 +121,12 @@ def _steps(r, said):
 
 SITE = """You build outside with blocks of half a metre. You decide each block, and look at it again after each turn.
 Your site is 24 wide (x 0 west to 23 east), 24 deep (z 0 north to 23 south) and 20 high (y 0 on the ground). People are 4 blocks tall, so a door is 2 wide and 4 high.
-A placement has: kind, from [x,y,z] and to [x,y,z], which fills everything between the two corners, facing (where the front points) and data (a number that some parts use, otherwise 0). hollow: true leaves the inside empty, good for a house in one go. A block needs support or a neighbour. remove takes blocks away.
-Good sizes: a small house is about 9 wide, 7 deep and 5 high, a tower 5 by 5 and 12 or more high, a wall or bridge 3 thick. Start with the big shape in one or two placements, then the roof, then cut the way in with remove and set the door there, then windows, light and what makes it special. It is finished when somebody who walks past knows at once what it is.
+A placement has: kind, from [x,y,z] and to [x,y,z], which fills everything between the two corners, facing (where the front points) and data (a number that some parts use, otherwise 0). hollow: true makes only the walls and leaves the inside empty. The walls of a house or tower always need hollow: true, otherwise it is solid and nobody can go in. A later placement replaces what was in that place, so doors and windows go straight into a finished wall. A block needs support or a neighbour. remove takes blocks away.
+Good sizes: a small house is about 9 wide, 7 deep and 5 high, a tower 5 by 5 and 12 or more high, a wall or bridge 3 thick. Start with the big shape in one or two placements, then the roof, then the door, windows, light and what makes it special. It is finished when somebody who walks past knows at once what it is, and every light and door in it works in the list of working parts.
 Plain blocks: {blocks}.
 Working parts, all driven by power:
 sources: lever (switch), button (1 second), plate (somebody stands on it), sensor (somebody is near), daylight, clock (on and off, data tenths of a second), battery (always).
-wire carries power 15 blocks along the ground, one step up or down. Put parts right next to a wire or a source.
+wire carries power 15 blocks along the ground, one step up or down, never straight up a wall. Put parts right next to a wire or a source, never into the same place. High up, put the source up there too: a lamp on top of a clock blinks, a lamp on top of a battery always shines.
 logic: torch gives power unless the block under it is powered (NOT). and gives power forward when both sides have it. repeater passes power on in its facing with a delay, data 1 to 4. observer pulses when the block in front changes.
 machines: lamp shines. door opens. piston pushes the block in front, sticky also pulls it back. motor turns everything attached to its front, data 1 slow to 20 fast. fan blows. belt carries. launcher shoots a foam ball. rocket is a firework. note plays a tone, data 0 to 24. spring throws people up.
 Also: ladder, sapling (grows into a tree), flower, torchlight.

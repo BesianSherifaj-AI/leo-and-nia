@@ -4,6 +4,7 @@
 import {land,landmarks,pitch,boardSpots,stations,trees,campfire,pond,makers,lots} from './places.js'
 import {zone} from './nav.js'
 import {B,cell,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
+import {cutOff} from './power.js'
 import {placeOf,byId} from './open.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -100,7 +101,9 @@ export function surroundings(s,n){
   names.people=rest
   const others=rest.slice(0,14).map(o=>(o==='You'?'Your host (You)':o)+' is '+metres(dist(p,s.people[o]))+', '+side(p,s.people[o])+(o==='You'?'':', '+doingText(s,o))+(s.people[o].held?', holding '+label(s,s.people[o].held):''))
   near.sort((a,b)=>a[0]-b[0])
-  return {near:near.slice(0,16).map(r=>r[1]),others,...names,parts}
+  // What the made things are, not only what they are called. Their own come first.
+  const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does.length?', can '+t.does.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t)))+' away'))
+  return {near:near.slice(0,16).map(r=>r[1]),others,things,...names,parts}
 }
 export const label=(s,id)=>kindOf(id)==='thing'?byId(s,id)?.name||'a gadget':id==='ball'?'basketball':kindOf(id)
 export function whereText(s,n){
@@ -113,7 +116,7 @@ export function whereText(s,n){
 }
 export function scene(s,n){
   const p=s.people[n],m=s.minds[n],around=surroundings(s,n)
-  return {where:whereText(s,n),near:around.near,others:around.others,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
+  return {where:whereText(s,n),near:around.near,others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     said:s.chat.filter(c=>c.channel==='Room').slice(-6).map(c=>(c.from==='You'?'Host':c.from)+': '+c.text.slice(0,150)),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
@@ -278,9 +281,9 @@ export function powerText(s,m){
     const c=cell(s,m.x+x,y,m.z+z)
     if(c&&kinds[c[0]].part&&!['wire','battery'].includes(c[0])&&out.length<16)out.push(c[0]+' ['+[x,y,z]+'] '+(c[0]==='door'?(c[2]?'open':'closed'):c[2]?'on':'off'))
   }
-  return out.length?'Working parts right now: '+out.join(', ')+'.':''
+  const dead=cutOff(s,m);return out.length?'Working parts right now: '+out.join(', ')+'.'+(dead.length?' Without any power source: '+dead.slice(0,6).map(([k,...at])=>k+' ['+at+']').join(', ')+'.':''):''
 }
-export const siteKinds={plain:buildings,all:palette}
+export const siteKinds={plain:buildings,all:palette,parts:new Set(palette.filter(k=>kinds[k].part))}
 
 // ---------- Policies ----------
 export function openPolicies(k){
@@ -320,6 +323,8 @@ export function openPolicies(k){
       if(fresh>0){m.log=[...m.log,...a.log.slice(-fresh)].slice(-24);a.copied=a.lines}
       if(job)return job
       // Finished means that it stands. When something went wrong they look at it once more.
+      const dead=a.then==='finished'&&!m.done?cutOff(s,m):[]
+      if(dead.length&&(a.dark=(a.dark||0)+1)<3&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not finished yet: '+dead.slice(0,4).map(([k,...at])=>k+' ['+at+']').join(', ')+' can never work, no power source is connected.')}
       if(a.then==='finished'&&!m.done&&(a.lines||0)>(a.mark||0)&&a.log.slice((a.mark||0)-a.lines).some(l=>/did not work|[Oo]ut of reach|not get near|would float/.test(l))&&(a.redo=(a.redo||0)+1)<4&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not everything worked, so it is not finished yet.')}
       a.title=m.name
       if(a.then||m.done||m.turn>=(a.must?26:18)){

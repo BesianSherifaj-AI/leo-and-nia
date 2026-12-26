@@ -7,6 +7,7 @@ import {addResident} from '../web/cast.js'
 import {quick} from '../web/orders.js'
 import {movement,compile,surroundings,spread,siteView} from '../web/agent.js'
 import {cell} from '../web/grid.js'
+import {spawnThing} from '../web/kits.js'
 
 const quiet={gesture:'none',say:'',stay:true,then:'keep going'}
 function rig(answers={},{seed=3,host=true}={}){
@@ -137,6 +138,27 @@ test('a building is not called finished while parts of it failed',async()=>{
   const log=JSON.stringify(s.grid.makes[0].log),looks=calls.filter(r=>r[0]==='site').length
   assert.equal(s.minds.Leo.tasks[0].status,'done',log)
   assert.equal(/did not work/.test(log),looks>1,looks+' looks '+log)
+})
+test('a wire never swallows a lamp, and a lamp on a clock blinks',async()=>{
+  const at=(part,kind,from,to,data=0)=>({part,kind,from,to,facing:'south',data,hollow:false})
+  const {s,life,run}=rig({site:(c,i)=>({see:'',remove:[],press:[],title:'Beacon',say:'',then:'finished',place:i===1?[at('tower','brick',[5,0,5],[5,3,5]),at('clock','clock',[5,4,5],[5,4,5],8),at('lamp','lamp',[5,5,5],[5,5,5]),at('wire','wire',[5,5,5],[5,4,5])]:[]})})
+  life.order('Leo',{text:'build a beacon',steps:[{do:'start',activity:'outside build',idea:'a beacon',together:'alone'}],fin:true})
+  await run(120,()=>s.minds.Leo.tasks[0].status==='done')
+  const m=s.grid.makes[0],lamp=()=>cell(s,m.x+5,5,m.z+5);assert.equal(lamp()?.[0],'lamp',JSON.stringify(m.log))
+  const seen=new Set();for(let i=0;i<120;i++){tick(s,1/30);seen.add(lamp()[2])}assert.equal(seen.size,2)
+})
+test('a lamp without power is noticed, and they repair it themselves',async()=>{
+  const at=(part,kind,at,data=0)=>({part,kind,from:at,to:at,facing:'south',data,hollow:false})
+  const {s,life,run,calls}=rig({site:(c,i)=>({see:'',remove:[],press:[],title:'Lantern',say:'',then:'finished',place:i===1?[at('post','brick',[5,0,5]),at('lamp','lamp',[5,1,5]),at('lamp','lamp',[9,0,5]),at('wire','wire',[10,0,5]),at('lever','lever',[11,0,5])]:i===2?[at('battery','battery',[4,1,5])]:[]})})
+  life.order('Leo',{text:'build a lantern',steps:[{do:'start',activity:'outside build',idea:'a lantern',together:'alone'}],fin:true})
+  await run(120,()=>s.minds.Leo.tasks[0].status==='done')
+  const looks=calls.filter(r=>r[0]==='site'),m=s.grid.makes[0]
+  assert.equal(looks.length,2,JSON.stringify(m.log));assert.match(looks[1][1].power,/Without any power source: lamp \[5,1,5\]\./)
+  assert.match(looks[1][1].done.join(),/can never work/);for(let i=0;i<30;i++)tick(s,1/30);assert.equal(cell(s,m.x+5,1,m.z+5)[2],1)
+})
+test('residents know what their things are, not only their names',()=>{
+  const {s}=rig();spawnThing(s,{name:'Blue Comet',what:'a blue race car',size:'ride',does:['drive'],speed:5,tone:3,parts:[{name:'body',shape:'box',at:[5,4,5],size:[4,2,8],tilt:[0,0,0],color:'#2f74c9',moves:'still',axis:'x',glow:false}]},{x:0,z:14,y:0},0);s.things[0].by='Nia'
+  assert.match(surroundings(s,'Nia').things[0],/^Blue Comet = a blue race car, yours, can drive, \d/);assert.match(surroundings(s,'Leo').things[0],/made by Nia/);assert.ok(surroundings(s,'Leo').rides.includes('Blue Comet'))
 })
 test('an invented gadget is made, picked up and used on somebody',async()=>{
   const part=(name,shape,at,size)=>({name,shape,at,size,tilt:[0,0,0],color:'#d84b3c',moves:'still',axis:'x',glow:false})
