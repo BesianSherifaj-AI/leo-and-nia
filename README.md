@@ -1,6 +1,6 @@
 # Leo & Nia
 
-AI residents live in a glass-walled Egg and on the open land around it. They know that they are simulated, that they run on your PC, and what time it is where you are. They draw, cook, write programs, look at the real sky, build houses and whole places, invent gadgets, play football, make music, talk, or do nothing at all. You can watch, look through their eyes, talk to them with your voice, step in, or be their boss.
+AI residents live in the Egg, a round house of glass and oak, and on the open land around it. They know that they are simulated, that they run on your PC, and what time it is where you are. They draw, cook, write programs, look at the real sky, build houses and whole places, invent gadgets, play football, make music, talk, or do nothing at all. You can watch, look through their eyes, talk to them with your voice, step in, or be their boss.
 
 Leo and Nia live there from the start. Add as many others as your model can carry. More than twenty have run on one small model.
 
@@ -37,6 +37,12 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 | ![The computer. Every program really runs](docs/images/computer.jpg) | ![The kitchen, with something on the stove](docs/images/kitchen.jpg) |
 | ![The Moon in the telescope, with its phase of that evening](docs/images/moon.jpg) | ![What a resident sees: the view from their own eyes, with names, distances, time and direction](docs/images/eyes.jpg) |
 
+## The place and the people
+
+* **A real landscape.** The house stands among olive trees, cypresses and hills. Sun, Moon, clouds and rain follow the hour of your town, and the shadows of the oak frame move over the floor with them.
+* **People, not puppets.** Leo and Nia have modelled faces, eyes and teeth, strands of hair, sewn clothes and hands that close around a pen, a mug or a guitar neck. They shift their weight, look at who speaks and breathe. Both were invented for this project. They show no real person.
+* **Six light moods and many looks.** Change skin, hair, clothes, face and body of every resident in **Resident → Look**.
+
 ## A mind of their own
 
 * **They know what is true.** Each resident knows that a language model writes their thoughts, where the PC stands, the date and the time. If they do not know something, they are told to say so.
@@ -53,14 +59,16 @@ Without a model there is a **scripted demo** with built-in drawings, buildings a
 | --- | --- | --- |
 | Free time | What to do, or to do nothing, watch somebody, or just talk. When to stop | Lists what is possible right now |
 | Body | Which pose each arm, hand, leg and the head takes, and for how long. That is how they wave, mime, point or show a feeling | Keeps joints and balance possible |
-| Drawing | One of two boards, every stroke, brush, tool, colour, title, and when it is done | Moves the arm along the points they gave |
+| Drawing | Where: board, easel, table, wall, floor or tablet. Every stroke with one of 16 tools from pencil to oil, seven kinds of paper, colour, layers, title, and when it is done | Moves the arm along the points they gave. Lets paint run, dry and cover |
 | Building | Every block, wall, wire, lamp, door and motor, and free shapes of any size, turned to any angle | Gravity, reach and power. It tells them what failed |
 | Big designs | A program for the computer. A flying printer then builds the house, tower or village live, piece by piece | Runs the program, shows its errors, warns about pieces that hang in the air |
+| New materials | Their own kinds of blocks: a picture on each side, a carved form, light, sound or a small chip | Keeps them in a shared list with the maker's name. The printer makes them layer by layer and uses up material |
 | Cooking | What goes into the pot, for how long, and whether they like it | Heat, taste, smell and the pantry |
 | Telescope | Where to look and how close | The real sky over your place |
 | Workshop | The shape of each piece, where it fits, which plugs connect and what the chip runs | Checks the design and simulates power, radio signals, moving parts and contact with the ground |
 | Football | Pass, shoot, dribble, defend, power and height | Ball physics and goals |
-| Music, dance, hoops | Every note, move, angle and power | Sound, blending and physics |
+| Music | Every note, for one voice or several: piano, guitar, bass, drums, marimba, accordion, synth, claps and humming. Joining in, a solo, or listening | Counts in, plays what two hands can reach and mixes the sound |
+| Dance, hoops | Every move, angle and power | Blending and physics |
 | Each other | Yes, no or later when somebody asks them for something. Handshakes and hugs too | Brings both bodies together |
 | Notebook | What is worth keeping, and what to drop when it is full | Shows them their own pages |
 | Words | Everything they say, and when to stay quiet | Filters out unsafe text |
@@ -86,8 +94,8 @@ For example: “Leo, walk around the piano twice, then point at Nia”, “follo
 | --- | --- |
 | Chat | Everything said and done, quick orders, private messages |
 | Resident | What they feel, want and think, their senses and their life so far. Orders, activities, character, private guidance, notebook, look, voice, what they carry |
-| Build | 62 kinds of blocks, 11 free shapes in 10 materials at any size and angle, box fill, ready machines, the flying printer, undo |
-| Computer | The same computer they use: write a program, run it, let the printer build it, or put it on a chip |
+| Build | 145 blocks and building parts, your own new kinds, 11 free shapes in 10 materials at any size and angle, box fill, ready machines, both printers with their queue, undo |
+| Computer | The same computer they use, with Code, Files, Workshop, Block studio, Games, Music, Paint, Notes, Calculator, Camera, Sky and Printer |
 | Things | The workshop, shared library, live controls, gadgets, toys and chests |
 | World | The door, the clock of your PC or your own time, your place on Earth, weather, lights, flag, buildings |
 | Boards | Draw on both boards yourself, and look through the album of their work |
@@ -202,4 +210,4 @@ The first two tests use stand-in decisions. One resident builds and drives a rad
 
 ## License notes
 
-Three.js is included under its [MIT license](egg/web/vendor/LICENSE). Rapier 0.21.0 is included under the [Apache 2.0 license](egg/web/vendor/rapier-LICENSE). The drawings, buildings and tunes of the scripted demo are original, and all music is generated on your PC. The furniture, trees and machine parts were made for this project with Codex and Blender.
+Three.js is included under its [MIT license](egg/web/vendor/LICENSE). Rapier 0.21.0 is included under the [Apache 2.0 license](egg/web/vendor/rapier-LICENSE). The drawings, buildings and tunes of the scripted demo are original, and all music is generated on your PC. The people, clothes, hair, house, furniture, trees and machine parts were made for this project with Codex and Blender.
