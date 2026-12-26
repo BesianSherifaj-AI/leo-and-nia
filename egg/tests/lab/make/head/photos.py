@@ -132,8 +132,7 @@ def bake(who,head,views,original,width=2048):
         rim=np.array([146,89,70] if leo else [162,100,95],dtype='f')
         pigment+=(rim-pigment)*(.34*margin)[:,:,None]
         # Contact shadow at the lash roots, continuous below the real hairs.
-        root=fade(lid,.44,.91)*fade(upper,.1,.46)*fade(a,15,21)
-        pigment*=1-.19*root[:,:,None]
+        root=fade(lid,.19,.74)*fade(upper,.02,.40)*fade(a,13,19)
         # The ear plate is anchored at tragus and lobe. No artificial dots.
         ear=fade(a,66.7,73)*fade(y,26,14)*fade(y,-58,-46)*fade(z,71,54)
         eu=553-(z-(42 if leo else 35))*5.1
@@ -191,6 +190,22 @@ def bake(who,head,views,original,width=2048):
         temple=fade(a,49,59)*fade(z,44,70)*fade(y,-13,10)
         temple=np.maximum(temple,fade(y,26,51)*fade(a,19,32))
         colour+=(target-colour)*(.96*temple)[:,:,None]
+        # Separate the fine pigment from the light across the large cheek
+        # pad. Preserve the redness at the alae and the irregular marks.
+        blush=bell(a-38,17)*bell(y+28,14)+.75*bell(a-14,7)*bell(y+38,6)
+        blush+=.54*bell(x,20)*bell(y+91,11)
+        flesh=fade(z,81,117)*(1-lip)*(1-lid)*fade(y,2,-11)*(1-mouth)
+        colour+=flesh[:,:,None]*(blush[:,:,None]*[6.5,-2.4,-2.3]+.29*np.clip(relief,-19,16))
+        # Fade the dark block in the study where the real brow fibres grow.
+        # Only a narrow, soft shadow of the roots survives at the inner end.
+        arch=np.interp(a,[8,16,31,41,51],[11,12,13.6,13,8] if leo else [13.2,13.7,15.5,16.3,12.3])
+        bed=fade(y,6,10)*fade(y,26,19)*fade(a,5,12)*fade(a,57,48)*fade(z,78,114)
+        tint=target+np.clip(relief,-16,14)*.66
+        colour+=(tint-colour)*(bed*(.74 if leo else .90))[:,:,None]
+        mass=bell(y-arch,3.1 if leo else 2.05)*fade(a,11,20)*fade(a,53,40)*bed
+        colour*=1-mass[:,:,None]*(.44 if leo else .42)
+        # Joined upper roots remain visible in the far mesh without hair fins.
+        colour+=(np.array([53,32,26],'f')-colour)*(.96*root)[:,:,None]
         if leo:
             # At the underside of the jaw one source pixel can span several
             # millimetres. Keep only the low beard colour there. Individual
@@ -200,6 +215,10 @@ def bake(who,head,views,original,width=2048):
             colour+=(tint-colour)*(.96*jaw*(1-lip))[:,:,None]
         colour+=(target-colour)*(.45*fade(a,14,27)*fade(a,47,32)*bell(y+61,15)*(1-lip))[:,:,None]
         if not leo:
+            # Remove oblique stripes projected from the edge of the
+            # smile. Only the skin band outside the lips is affected.
+            pad=fade(a,24,35)*fade(a,61,48)*bell(y+60,19)*fade(z,74,105)
+            colour+=(target+.58*relief-colour)*(.81*pad*(1-lip))[:,:,None]
             # Warm the vermilion without painting a line across the corners.
             colour+=(np.array([216,132,123],'f')-colour)*(.30*lip)[:,:,None]
             colour+=relief*(.32*lip)[:,:,None]
@@ -225,10 +244,10 @@ def bake(who,head,views,original,width=2048):
         cut=slice(border,-border)
         fine=colour-cv2.GaussianBlur(colour,(0,0),1.2*width/2048)
         dst[row:row+512]=np.clip(colour[cut]+.53*fine[cut]+.5,0,255).astype('uint8')
-        oil=bell(a,19)*bell(y+25,34)
+        oil=np.maximum(bell(a,16)*bell(y+26,26),.62*bell(a,36)*bell(y-32,18))
         thin=np.maximum(rim_mask(x,y,z,who),.68*bell(a-12,5)*bell(y+39,6)*fade(z,120,145))
-        wet=np.maximum(lip*fade(a,26,14)*.82,margin*.84)
-        rough=.60-.112*oil-.165*wet+.032*cavity
+        wet=np.maximum(lip*fade(a,26,14)*.82,margin*(.72-.67*root))
+        rough=.62-.164*oil-.212*wet+.032*cavity
         # RGBA stores moisture, roughness, transmission, and cavity.
         packed=np.stack([wet,rough,thin,cavity],-1)
         packed[strip]=[0,.59,0,0]
@@ -240,7 +259,8 @@ def bake(who,head,views,original,width=2048):
     gray=cv2.resize(cv2.cvtColor(dst,cv2.COLOR_RGB2GRAY),(1024,1024),interpolation=cv2.INTER_AREA).astype('f')
     tile=rng.normal(0,1,(128,128)).astype('f')
     pores=np.tile(tile,(8,8))
-    h=np.clip(gray-cv2.GaussianBlur(gray,(0,0),1.6),-24,24)*.005+pores*.031
+    h=np.clip(gray-cv2.GaussianBlur(gray,(0,0),1.6),-24,24)*.006+pores*.044
+    h[990:]=0
     dy,dx=np.gradient(h)
     n=np.stack([-dx,-dy,np.ones_like(h)],2)
     n/=np.linalg.norm(n,axis=2,keepdims=True)

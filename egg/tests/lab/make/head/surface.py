@@ -33,7 +33,7 @@ def relax(who,h):
         p[ids]+=n[ids]*np.clip(d*strength[ids],-.64,.64)[:,None]
     h['p']=(p+[0,1600,0])*.001
 
-def soft_normals(h):
+def soft_normals(h,who=None):
     # Average over the welded fan. This removes changes in specular strength
     # across triangulation diagonals but keeps the lash roots and mouth shut.
     p=h['p']*1000-[0,1600,0]
@@ -58,11 +58,23 @@ def soft_normals(h):
     # Filter in millimetres so the normals don't inherit their spacing.
     cheek=fade(a,17,33)*fade(a,68,53)*fade(y,1,-17)*fade(y,-108,-80)*fade(z,49,92)
     nose=bell(x,14)*bell(y+26,15)*fade(z,127,146)*fade(y,-45,-36)
-    gain=np.maximum(.93*cheek,.67*nose)
+    gain=np.maximum(.98*cheek,.77*nose)
     ids=np.flatnonzero(gain>.01)
-    dist,idx=cKDTree(q).query(q[ids],k=96)
-    sig=3.1+4.9*cheek[ids,None]
+    dist,idx=cKDTree(q).query(q[ids],k=148)
+    sig=3.1+6.2*cheek[ids,None]
     w=np.exp(-.5*(dist/sig)**2)*fade(np.einsum('ijk,ik->ij',n[idx],n[ids]),.29,.9)
     avg=unit(np.einsum('ij,ijk->ik',w,n[idx]))
     n[ids]=unit(n[ids]+(avg-n[ids])*gain[ids,None])
+    if who!="nia":return n[rev]
+    # In the narrow strips around the mouth the samples are much denser
+    # on one side of each vertex. Compute the broad cheek normal by area
+    # instead, limiting influence from inside the mouth and the jaw edge.
+    area=np.linalg.norm(np.cross(q[t[:,1]]-q[t[:,0]],q[t[:,2]]-q[t[:,0]]),axis=1)
+    mass=np.bincount(t.ravel(),np.repeat(area,3),minlength=len(q))
+    mask=fade(a,21,35)*fade(a,61,50)*fade(y,-93,-73)*fade(y,-11,-34)*fade(z,73,98)
+    ids=np.flatnonzero(mask>.006)
+    dist,idx=cKDTree(q).query(q[ids],k=280)
+    w=np.exp(-.5*(dist/12.5)**2)*mass[idx]*fade(np.einsum('ijk,ik->ij',n[idx],n[ids]),.23,.71)
+    pad=unit(np.einsum('ij,ijk->ik',w,n[idx]))
+    n[ids]=unit(n[ids]+(pad-n[ids])*(.86*mask[ids,None]))
     return n[rev]

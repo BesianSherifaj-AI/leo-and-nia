@@ -35,15 +35,20 @@ export function stepComplexion(s,p,dt){
 
 // Preserve the iris rim, the loader's corneal refraction and its world-space glints.
 // The atlas pupil ends near .05 and the limbus starts just beyond .105.
-function eye(shader,state){
+function eye(shader,state,who){
   const sample=/texture2D\(\s*map\s*,\s*refracted\s*\+\s*\.5\s*\)/
   if(!sample.test(shader.fragmentShader))return
   const edge=shader.fragmentShader.includes('uniform vec2 closure;')?'.118':'.106'
   shader.uniforms.eyeFilm={value:state}
+  shader.uniforms.globeRadius={value:who==='nia'?16.33*1.16:15.55*1.012}
+  shader.uniforms.pupilScale=shader.uniforms.irisScale||{value:1}
   shader.fragmentShader=`uniform vec4 eyeFilm;
+    uniform float globeRadius, pupilScale;
     vec2 pupilUv(vec2 p){
       float r = length(p*vec2(2.,1.));
-      float edge = mix(.024,.077,eyeFilm.x);
+      float diameter = 1.85+3.45*eyeFilm.x;
+      // Invert the small-angle compression in the refracted atlas.
+      float edge = asin(.5*diameter/globeRadius)*.31831*pupilScale*1.17;
       float source = r<edge ? .048*r/edge : .048+(r-edge)*(${edge}-.048)/(${edge}-edge);
       return .5 + p*(r>=${edge} ? 1. : source/max(.00001,r));
     }
@@ -168,7 +173,7 @@ export function createComplexion(body){
     mat.onBeforeCompile=function(shader,renderer){
       compile.call(this,shader,renderer)
       if(role==='head')head(shader,tone,state,centre)
-      else eye(shader,state)
+      else eye(shader,state,body.who)
     }
     mat.needsUpdate=true
   }
@@ -181,7 +186,7 @@ export function createComplexion(body){
     const scene=body.root?.parent
     if(scene&&hemi?.parent!==scene)hemi=scene.children.find(o=>o.isHemisphereLight)
     const h=info.s?.sky?.light??info.s?.sky?.hour??12
-    const bright=hemi?unit((hemi.intensity-.45)/1.62):curve(Math.min(h-5,21-h)/4)
+    const bright=hemi?unit((hemi.intensity-.45)/.88):curve(Math.min(h-5,21-h)/4)
     const manual=choice(f.pupil),target=manual??(.86-.53*bright)
     if(pupil==null||(!info.alive&&manual!==lastChoice))pupil=target
     else if(dt&&!p.asleep){

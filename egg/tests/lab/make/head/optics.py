@@ -67,7 +67,7 @@ def optics(who, rgb, centers=None):
         scale = rgb.shape[1]/1086
         centers = np.asarray(_CENTERS[who])*scale
     rng = np.random.default_rng(739 if who == 'nia' else 823)
-    globe = np.full((512, 1024, 3), (211, 206, 198), 'f')
+    globe = np.full((512, 1024, 3), (233, 228, 221), 'f')
     # One texel in either direction spans 1/512 in the shader's (2u, v) metric.
     front = globe[64:448, 320:704]
     y, x = np.mgrid[:384, :384].astype('f') - 191.5

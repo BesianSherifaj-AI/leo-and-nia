@@ -64,7 +64,7 @@ def sculpt_ears(who, head):
         relief -= .73*pad(-3,-5.7,3.1,2.3)
         # Reduce the depth of the bowl while retaining the canal under the
         # tragus. The antitragus emerges from the lower end of the Y.
-        relief += 3.55*pad(-5,-22,8.5,10)*np.clip((-d+1)/6,0,1)
+        relief += (2.47 if who=='leo' else 3.55)*pad(-5,-22,8.5,10)*np.clip((-d+1)/6,0,1)
         relief += 2.65*pad(-13,-19,3.7,5.4) + .94*pad(-3.8,-29,4.8,3.6)
         relief += 1.8*pad(-5,-38,6.4,6)*np.clip((d+4)/4,0,1)
         q[:,0] += .835*relief
