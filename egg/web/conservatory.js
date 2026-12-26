@@ -126,10 +126,10 @@ function oakFloor(keep,climate){
       float gap=mix(.31,1.,min(edge.x,edge.y));
       diffuseColor.rgb*=mix(1.,gap,1.-smoothstep(8.,17.,length(vViewPosition)))*(.85+.27*id);
       diffuseColor.rgb*=1.-.34*smoothstep(6.3,7.,length(vSurfacePos.xy));
-      // Oak absorbs more red in warm interior light. Darken the perimeter
+      // A dark evening floor keeps the eye on the people. Darken the perimeter
       // and leave the natural colour of the daylight material undisturbed.
       float rim=smoothstep(2.9,6.88,length(vSurfacePos.xy));
-      diffuseColor.rgb*=mix(vec3(1.),vec3(.69,.89,.59)*(.97-.36*rim),floorNight);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.88,.84)*(.97-.3*rim),floorNight);
       vec3 surfaceSlope=vec3(0.);
     `).replace('readSurface(p.xy,','readSurface(p.xy+vec2(id,.3*id),')
   }

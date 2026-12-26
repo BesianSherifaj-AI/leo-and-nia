@@ -6,6 +6,7 @@ export default async (s,{room,query,report})=>{
   const bank=await loadMaterials()
   report.surfaceTier=bank?.quality
   if(query.has('clock'))refreshSky(s)
+  if(query.has('lights'))s.sky.lights=query.get('lights')
   if(query.has('empty'))for(const p of Object.values(s.people))p.away=true
   if(query.has('beds'))s.garden=['tomato','basil','sunflower','strawberry'].map((seed,i)=>({seed,grown:.68+.1*i,water:.6,at:1}))
   if(query.has('cook'))s.pot={state:'done just right',parts:['tomato','carrot','corn','water'],at:s.time-9}
