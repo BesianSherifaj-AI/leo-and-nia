@@ -91,7 +91,7 @@ window.boot=async function(key,url){
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
     const {poll}=s,built=s.history.length+s.world.length+s.grid.makes.filter(m=>m.done).length
-    return {minds,caption:s.caption,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
+    return {minds,flag:s.flag||null,caption:s.caption,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
@@ -205,6 +205,8 @@ window.boot=async function(key,url){
       else if(what==='rename')host.rename(a,b)
       else if(what==='teleport')host.teleport(a,b)
       else if(what==='give')host.give(a,b)
+      // The host puts words in somebody's mouth, for a test or for the show.
+      else if(what==='say'&&s.minds[a])life.tell(a,String(b||''))
     },
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
@@ -212,6 +214,8 @@ window.boot=async function(key,url){
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
     item(...a){host.item(...a)},
     stamp(name,at){host.stamp(name,at)},
+    flag(at){host.flag(at)},
+    walk(n,at,run){host.walk(n,at,run)},
     board(...a){host.board(...a)},
     album(...a){host.album(...a)},
     sky(a){host.sky(a)},

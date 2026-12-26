@@ -851,7 +851,7 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
   function forget(n){epoch[n]=(epoch[n]||0)+1;for(const box of [thinking,hold,rest,last,waiting])delete box[n]}
   return {step,reset:resetLife,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]?.key||null,
-    label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':'Free'},
+    label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
     act(n,steps){cancel(n);halt(s,n);for(const step of steps){const r=compile(s,n,step);if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))}hold[n]=s.time+1},
     caption,converse,express,hear,order,task,stop,remember,welcome,forget,suspend,listening:n=>thinking[n]?.key==='hear',later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume(n){rest[n]=hold[n]=0}}

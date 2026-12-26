@@ -195,7 +195,12 @@ export function createOutside({scene,parent,fx,make,dot}){
     const c=camera||v3();near.sort((x,y)=>(x[0]-c.x)**2+(x[2]-c.z)**2-(y[0]-c.x)**2-(y[2]-c.z)**2)
     lamps.forEach((l,j)=>{const g=near[j];l.intensity=g?(2+9*dark)*g[4]:0;if(g){l.position.set(g[0],g[1]+.2,g[2]);l.color.set(g[3])}})
   }
+  // The host's flag, planted wherever they want something to happen.
+  const pole=group(site,0,0,0);cyl(pole,0x7c5335,0,1.05,0,.028,.035,2.1,8);const cloth=new T.Mesh(keep(new T.PlaneGeometry(.92,.56,14,4)),keep(new T.MeshStandardMaterial({color:0xf0b62e,side:T.DoubleSide,roughness:.8})));cloth.position.set(.48,1.78,0);cloth.castShadow=true;pole.add(cloth);pole.visible=false
+  const still=cloth.geometry.attributes.position.array.slice()
+  function flutter(time){const a=cloth.geometry.attributes.position;for(let i=0;i<a.count;i++){const x=still[i*3]+.46;a.array[i*3+2]=Math.sin(x*6-time*6)*.09*x}a.needsUpdate=true;cloth.geometry.computeVertexNormals()}
   function animate(s,dt,time,dark,camera){
+    pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
     blocks.animate(s,dt,time);gadgets(s,dt,time);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
     ripple.offset.set(time*.013,time*.009)
     flames.forEach((m,i)=>{const f=.82+.18*Math.sin(time*(9+i*2.3)+i)+.12*Math.sin(time*17+i*4);m.scale.set(f,.8+.35*f,f);m.position.x=.05*Math.sin(time*3+i*2);m.position.z=.05*Math.cos(time*2.6+i);m.rotation.y=time*(1+i)})

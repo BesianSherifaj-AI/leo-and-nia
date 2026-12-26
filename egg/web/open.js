@@ -58,6 +58,7 @@ export function whereIs(s,n,ref){
   const ball=/^(soccer ball|football|foot ball)$/.test(t)?'football':/^basket ?ball$/.test(t)?'ball':t==='ball'&&zone(p)!=='in'?'football':t
   const items=Object.entries(s.items).filter(([id,b])=>!b.hidden&&(id===ball||kindOf(id)===ball)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))
   if(items.length){const [id,b]=items[0];return {x:b.x,y:b.y,z:b.z,near:.62,name:ball,kind:'item',id}}
+  if((t==='flag'||t==='marker')&&s.flag)return {...s.flag,y:.8,near:.6,name:'flag',kind:'landmark'}
   const make=s.grid.makes.filter(m=>m.name.toLowerCase()===t||m.name.toLowerCase().includes(t)&&t.length>3).at(-1)
   if(make)return {x:(make.x+make.w/2)*B,y:1,z:(make.z+make.d/2)*B,near:Math.max(make.w,make.d)*B*.5+.7,name:make.name,kind:'make',id:make.id}
   const mark=landmarks[t]||landmarks[{outside:'terrace',deck:'terrace',goal:'red goal',fire:'campfire','fire pit':'campfire',rocks:'quarry',lake:'pond',water:'pond','football field':'pitch','soccer field':'pitch',meadow:'field'}[t]]

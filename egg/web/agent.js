@@ -91,6 +91,7 @@ export function surroundings(s,n){
   for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t))
   for(const [label,[x,z]] of Object.entries(indoors)){names.places.push(official[label]||label);if(place!=='out')add(label,{x,z})}
   for(const [label,t] of Object.entries(landmarks)){names.places.push(label);if(place!=='in'||label==='door')add(label,t)}
+  if(s.flag){names.places.push('flag');add('the flag your host has put up',s.flag)}
   const garden=boardSpots.find(b=>b.id==='garden');names.places.push('garden board');if(place!=='in')add('garden board',garden)
   for(const m of s.grid.makes)if(m.name&&!names.places.includes(m.name)){names.places.push(m.name);if(place!=='in')add(m.name,{x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},m.by?', built by '+m.by:'')}
   for(const w of s.world.slice(-5))if(!names.places.includes(w.name)){names.places.push(w.name);if(place==='out')add(w.name,lots[w.lot])}
@@ -295,7 +296,8 @@ export function openPolicies(k){
         if(a.guest&&with_?.kind==='site'){if(!with_.make)return wait(.6);a.make=with_.make;return wait(.1)}
         const old=a.join&&s.grid.makes.find(q=>q.id===a.join||q.name===a.join)
         if(old){a.make=old.id;old.open=true;return wait(.1)}
-        const spot=siteFor(s,p)
+        // The host's flag marks where the next building belongs.
+        const spot=siteFor(s,s.flag&&(/\b(?:flag|there|here)\b/i.test(a.idea||'')||a.host)?s.flag:p)
         if(!spot)return {fail:'There is no free building ground left'}
         const id=(s.grid.makeId=(s.grid.makeId||0)+1);a.make=id
         s.grid.makes.push(m={id,name:'',by:n,at:Math.round(s.time),...spot,open:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null});s.heavy++

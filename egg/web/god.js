@@ -136,7 +136,23 @@ export function god(s,life){
 
   // ---------- The world ----------
   const cube=v=>{const c=[0,1,2].map(i=>Math.round(Number(v?.[i])));if(!c.every(Number.isInteger))throw Error('Choose a cell first.');return c}
-  function block(what,at,kind,dir,data){
+  // Every change by hand can be taken back, as long as nobody else changed the same cell since.
+  const journal=[],copy=c=>c?[...c]:null,same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null)
+  function track(work){
+    const before={};for(const [k,c] of Object.entries(s.grid.cells))before[k]=[...c]
+    const out=work(),rows=[],now=s.grid.cells
+    for(const k in now)if(!same(before[k],now[k]))rows.push([k,copy(before[k]),copy(now[k])])
+    for(const k in before)if(!now[k])rows.push([k,before[k],null])
+    if(rows.length){journal.push(rows);if(journal.length>40)journal.shift()}
+    return out
+  }
+  function undo(){
+    const rows=journal.pop();if(!rows)throw Error('There is nothing to take back.')
+    for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],then?.[0]))put(s,...k.split(',').map(Number),was)
+    return rows.length
+  }
+  const block=(what,...a)=>['press','undo'].includes(what)?what==='undo'?void undo():change(what,...a):track(()=>change(what,...a))
+  function change(what,at,kind,dir,data){
     if(what==='clear'){s.grid=freshGrid();s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
     if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;for(let y=0;y<40;y++)for(let x=0;x<m.w;x++)for(let z=0;z<m.d;z++)if(cell(s,m.x+x,y,m.z+z))put(s,m.x+x,y,m.z+z,null);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
     const [x,y,z]=cube(at)
@@ -181,7 +197,15 @@ export function god(s,life){
       const pts=(Array.isArray(a)?a:[]).slice(0,400).map(p=>[num(p?.[0],0,1,0),num(p?.[1],0,1,0)]),color=/^#[0-9a-f]{6}$/i.test(b?.color)?b.color:'#2b2f36',width=num(b?.width,.002,.08,.01)
       const row=[];for(let i=1;i<pts.length;i++)row.push([...pts[i-1],...pts[i],color,width,...(b?.style&&b.style!=='marker'?[String(b.style).slice(0,10)]:[])])
       q.lines=q.lines.concat(row).slice(-6000)
+    }else if(what==='keep'){
+      if(!q.lines.length)throw Error('This board is empty.')
+      s.album.push({id:++s.serial,title:line(a,60)||q.boardTitle?.title||'Untitled',by:q.boardTitle?.by||(q.artists||[])[0]||'You',ask:null,at:Math.round(s.time),lines:q.lines.slice(-2600).map(l=>[...l])});if(s.album.length>120)s.album.shift();s.heavy++
     }else if(what==='show'){const g=[...s.album,...s.gallery].find(g=>g.id===a);if(g){q.lines=g.lines.map(l=>[...l]);q.boardTitle=null;s.heavy++}}
+  }
+  function flag(at){s.flag=at?(({x,z})=>({x,z}))(spotIn(at)):null}
+  // A click on the ground is an order as well.
+  function walk(n,at,run){
+    const p=spotIn(at);for(const k of n==='everyone'?crew():[need(n)]){const a=n==='everyone'?Math.random()*6.28:0,r=n==='everyone'?.7+Math.random()*1.4:0;life.act(k,[{do:'go',to:(p.x+Math.sin(a)*r).toFixed(1)+', '+(p.z+Math.cos(a)*r).toFixed(1),run:!!run}])}
   }
   function album(what,id){
     const g=s.album.find(g=>g.id===id)||s.gallery.find(g=>g.id===id)
@@ -211,7 +235,7 @@ export function god(s,life){
     else if(what==='clear')b.length=0
   }
   const set=(k,v)=>{if(!Object.hasOwn(settings,k))throw Error('Unknown setting.');s.settings[k]=settings[k](v)}
-  return {chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,stamp:(name,at)=>{const r=stamp(s,name,spotIn(at));if(typeof r==='string')throw Error(r);return r}}
+  return {chat,add,drop,rename,edit,teleport,give,block,thing,item,board,album,sky,book,set,named,listener,flag,walk,stamp:(name,at)=>{const r=track(()=>stamp(s,name,spotIn(at)));if(typeof r==='string')throw Error(r);return r}}
 }
 export const places=Object.keys(landmarks)
 export {gadgets,machines}

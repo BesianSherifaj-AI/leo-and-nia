@@ -7,6 +7,7 @@ import {god} from '../web/god.js'
 import {gadgets,machines} from '../web/kits.js'
 import {cell,index} from '../web/grid.js'
 import {picture} from '../web/own.js'
+import {whereIs} from '../web/open.js'
 
 function rig(answer,on=true){
   const s=createWorld();s.people.You.away=true;for(const m of Object.values(s.minds))m.initiative=false
@@ -90,4 +91,14 @@ test('without a model plain orders still work',async()=>{
   const {s,host,run}=rig(null,false)
   host.chat('Room','Nia, go to the piano','',false);await run(14)
   assert.ok(Math.hypot(s.people.Nia.x+5.45,s.people.Nia.z-.9)<1.6,JSON.stringify([s.people.Nia.x,s.people.Nia.z,s.minds.Nia.error]))
+})
+test('the host can take building back, plant a flag and send people by a click',async()=>{
+  const {s,host,run}=rig(),cells=()=>Object.keys(s.grid.cells).length
+  host.block('place',[40,0,0],'red');host.block('fill',[41,0,0],[45,1,2],'wood');assert.equal(cells(),31)
+  host.block('dig',[40,0,0]);assert.equal(cells(),30);host.block('undo');assert.equal(cells(),31);assert.equal(s.grid.cells['40,0,0'][0],'red')
+  host.block('undo');assert.equal(cells(),1);host.block('clear');host.block('undo');assert.equal(cells(),1)
+  host.block('undo');assert.equal(cells(),0);assert.throws(()=>host.block('undo'),/nothing/)
+  host.flag({x:18,z:-3});assert.equal(whereIs(s,'Leo','flag').x,18)
+  host.walk('Leo',{x:2,z:3});await run(25)
+  assert.ok(Math.hypot(s.people.Leo.x-2,s.people.Leo.z-3)<1.2,JSON.stringify([s.people.Leo.x,s.people.Leo.z]))
 })

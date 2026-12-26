@@ -924,7 +924,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const forward=(p.x-target.x)*Math.sin(azimuth)+(p.z-target.z)*Math.cos(azimuth);
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
       const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
-      root.visible=!blocks;head.visible=throat.visible=orbit||top||who!==name;
+      // Nobody fills the whole picture when they stand right in front of your nose.
+      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name;
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'));
       if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
@@ -933,7 +934,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         const k=.052*topScale;tag.scale.set(k*tag.userData.ratio,k,1);
       }else{
         // Far away the name stays readable, so nobody gets lost on the open land.
-        const k=.209*clamp(cam.position.distanceTo(tag.position)/11,1,4.2);tag.scale.set(k*tag.userData.ratio,k,1);
+        const far=cam.position.distanceTo(tag.position),k=.209*(free?.68:1)*clamp(far/11,Math.min(1,.28+far*.16),4.2);tag.scale.set(k*tag.userData.ratio,k,1);
       }
     }
     return cam;
@@ -1123,5 +1124,5 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const r of resources)r.dispose();
     gl.dispose();
   }
-  return {render,capture,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
+  return {render,capture,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},setQuality(ratio,pixels,shadow){options.ratio=ratio;options.pixels=pixels;width=0;if(shadow&&sun.shadow.mapSize.x!==shadow){sun.shadow.mapSize.set(shadow,shadow);sun.shadow.map?.dispose();sun.shadow.map=null}},info:()=>gl.info,boardCanvas:white.image,showBoard:board,probe};
 }

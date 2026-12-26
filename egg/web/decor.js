@@ -388,6 +388,7 @@ gl_FragColor=vec4(c,1.);
   const streamPos=new Float32Array(30*3),streamGeo=keep(new T.BufferGeometry());streamGeo.setAttribute('position',new T.BufferAttribute(streamPos,3))
   const pour=new T.Points(streamGeo,keep(new T.PointsMaterial({map:dot,color:0xaee3f5,size:.05,transparent:true,depthWrite:false})));pour.frustumCulled=false;fx.add(pour)
 
+  const frost=new T.Color('#8fa0cc')
   const state={hour:null,snowy:0,wet:0,aurora:0,cloud:.4,look:{room:1,lamp:col('#ffd9a0'),lampPower:7,hang:col('#fff0d8'),hangPower:18,ring:col('#ffe6bd')},lastEvent:null,noteAt:0,zedAt:0,swish:9}
   const mixed={top:col(0),low:col(0),sun:col(0),sky:col(0)},summer=col('#ffffff'),winter=col('#ffffff'),tmp=col(0)
   const spotAt=v3(),texel=v3()
@@ -423,9 +424,9 @@ gl_FragColor=vec4(c,1.);
     globeMat.emissive.copy(now.hang);globeMat.emissiveIntensity=.5+.8*Math.max(dark,1-now.room);strip.color.copy(now.ring).multiplyScalar(.55+.6*Math.max(dark*.8,1-now.room))
     scene.fog.color.copy(skyMat.uniforms.low.value);scene.fog.density=(.0085+state.wet*.007+state.snowy*.005)/(1+reach/26)
     const hush=1-dark*.18
-    groundMat.color.copy(summer).multiplyScalar(hush);winter.set('#dfe9f2')
+    groundMat.color.copy(summer).multiplyScalar(hush).lerp(frost,state.snowy*.7);winter.set('#dfe9f2')
     for(const [m,base] of [[farMat,'#9fc08a'],[hillMat,'#ffffff'],[leafMat,'#ffffff']])m.color.set(base).lerp(winter,m===hillMat?state.snowy*.4:state.snowy*.72)
-    groundMat.emissive.set('#e8f0f6');groundMat.emissiveIntensity=state.snowy*.42*(1-dark*.7);leafMat.emissive.set('#eef4f8');leafMat.emissiveIntensity=state.snowy*.3*(1-dark*.7)
+    groundMat.emissive.set('#dfe6f4');groundMat.emissiveIntensity=state.snowy*.4*(1-dark*.7);leafMat.emissive.set('#eef4f8');leafMat.emissiveIntensity=state.snowy*.3*(1-dark*.7)
     shineMat.color.setScalar(1);state.dark=dark
   }
   const held=(p,side='hand')=>v3(p[side].x,p[side].y,p[side].z)
