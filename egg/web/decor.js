@@ -1,9 +1,10 @@
+import {readingAndWater,floorLamp,regulationHoop,counters,dressFlag,gameInlay,picnicBasket,personalDetails} from './accessories.js'
 import {createInstruments} from './instrumentview.js'
 import {blockGeometry,detailPieces} from './blocks.js'
 // Everything the residents use and everything they have made, plus sky, weather
 // and light. Procedural and display-only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
-import {solids,plot,hoop,gallerySlots,lots} from './places.js'
+import {solids,plot,hoop,gallerySlots,lots,surfaces} from './places.js'
 import {createOutside} from './outside.js'
 import {galleryAt} from './boardview.js'
 import {cellPoint} from './build.js'
@@ -14,7 +15,7 @@ import {createOrchard} from './orchard.js'
 import {playingTable,porchFrame,shades,welcome} from './house-details.js'
 import {updateHouse,windowGlass} from './conservatory.js'
 import {material} from './materials.js'
-import {cropGeometry,makePlanter} from './crops.js'
+import {cropGeometry,makePlanter,cropStage} from './crops.js'
 import {createLand} from './land.js'
 
 const PI=Math.PI,TAU=PI*2,clamp=T.MathUtils.clamp,lerp=T.MathUtils.lerp,smooth=T.MathUtils.smoothstep
@@ -149,6 +150,8 @@ gl_FragColor=vec4(c,1.);
   }
 
   // ---------- Room stations ----------
+  parts.basket=picnicBasket(room,keep,surfaces.bench)
+  contact(parts.basket,0,0,.56,.34)
   const updateInstruments=createInstruments({room,parts,keep,contact})
 
   const bedBox=parts.garden=group(room,solids.garden.x,0,solids.garden.z)
@@ -157,45 +160,35 @@ gl_FragColor=vec4(c,1.);
   const beds=Array.from({length:4},(_,i)=>({g:group(bedBox,-.72+i*.48,.47,-.02),seed:null,wet:mesh(bedBox,keep(new T.PlaneGeometry(.44,.66)),keep(new T.MeshBasicMaterial({color:0x2c1a12,transparent:true,opacity:0,depthWrite:false})),-.72+i*.48,.492,0,false)}))
   for(const b of beds)b.wet.rotation.x=-PI/2
   const botanical=std(0xffffff,{roughness:.69,vertexColors:true,side:T.DoubleSide})
-  function plantModel(g,seed){
-    mesh(g,cropGeometry(seed),botanical)
+  function plantModel(g,seed,grown){
+    mesh(g,cropGeometry(seed,grown),botanical)
   }
 
   const ring=parts.hoop=group(room,hoop.x,hoop.y,hoop.z)
   {
     const yaw=Math.atan2(hoop.x,-hoop.z);ring.rotation.y=-yaw // local -Z points at the wall
-    const back=hoop.r+.13
-    box(ring,0xd7d4c6,0,.36,-back,1.16,.8,.035);box(ring,0xb9482e,0,.36,-back+.02,.52,.38,.004);box(ring,0xd7d4c6,0,.36,-back+.022,.45,.31,.005)
-    for(const [x,y,w,h] of [[0,.755,1.18,.03],[0,-.035,1.18,.03],[-.575,.36,.03,.8],[.575,.36,.03,.8]])box(ring,0x47362b,x,y,-back+.005,w,h,.05)
-    box(ring,charcoal,0,.3,-back-.24,.1,.1,.46);box(ring,0xbd4828,0,0,-back+.07,.12,.05,.14)
-    const r=torus(ring,0xbd4828,0,0,0,hoop.r,.017);r.rotation.x=PI/2
-    bake(ring)
-    const net=[],n=12
-    for(let i=0;i<n;i++)for(const d of [-1,1]){let a=i*TAU/n,rr=hoop.r,y=0;for(let j=0;j<4;j++){const b=a+d*TAU/n/2,r2=hoop.r*(1-.13*(j+1)),y2=y-.1;net.push(rr*Math.cos(a),y,rr*Math.sin(a),r2*Math.cos(b),y2,r2*Math.sin(b));a=b;rr=r2;y=y2}}
-    const g=keep(new T.BufferGeometry());g.setAttribute('position',new T.Float32BufferAttribute(net,3))
-    parts.net=new T.LineSegments(g,keep(new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.85})));ring.add(parts.net)
+    parts.net=regulationHoop(ring,keep,hoop.r)
   }
 
   const game=parts.game=group(room,solids.game.x,0,solids.game.z)
   {
     playingTable(game,keep)
     contact(game,0,0,1.25,1.25)
-    const map=texture(256,256,c=>{c.fillStyle='#28433a';c.beginPath();c.roundRect(4,4,248,248,26);c.fill();c.strokeStyle='#d2b27a';c.lineWidth=3;c.lineCap='round';for(const t of [87,169]){c.beginPath();c.moveTo(t,24);c.lineTo(t,232);c.moveTo(24,t);c.lineTo(232,t);c.stroke()}})
-    const face=mesh(game,new T.PlaneGeometry(.58,.58),std(0xffffff,{map,transparent:true}),0,.7625,0,false);face.rotation.x=-PI/2
+    gameInlay(game,make)
   }
-  const marks=Array.from({length:9},(_,i)=>{
-    const g=group(game,(i%3-1)*.19,.775,(Math.floor(i/3)-1)*.19),x=group(g),o=group(g)
-    for(const r of [PI/4,-PI/4])box(x,0x287864,0,0,0,.155,.024,.034).rotation.y=r
-    const t=torus(o,0xc45639,0,0,0,.052,.016);t.rotation.x=PI/2
-    x.visible=o.visible=false
-    return {g,x,o}
+  const marks=counters(keep).map(o=>{
+    const m=new T.InstancedMesh(o.geometry,o.material,9)
+    m.count=0;m.castShadow=m.receiveShadow=true
+    game.add(m)
+    return m
   })
 
   const lamp=parts.lamp=group(room,solids.lamp.x,0,solids.lamp.z)
-  cyl(lamp,charcoal,0,.02,0,.16,.17,.04,28);cyl(lamp,brass,0,.8,0,.014,.016,1.54,10);contact(lamp,0,0,.8,.8);bake(lamp)
+  floorLamp(lamp,keep)
+  contact(lamp,0,0,.8,.8)
   const shadeMat=keep(material('linen',{color:0xe2d2b5,scale:.34}).clone())
   shadeMat.side=T.DoubleSide;shadeMat.emissiveIntensity=.29
-  cyl(lamp,shadeMat,0,1.68,0,.13,.215,.3,32)
+  mesh(lamp,new T.CylinderGeometry(.13,.215,.3,48,1,true),shadeMat,0,1.68,0)
   const lampGlow=glow(lamp,'#ffb870',0,1.68,0,.76)
   const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx})
   const pane=windowGlass(scene)
@@ -278,7 +271,7 @@ gl_FragColor=vec4(c,1.);
     for(let i=0;i<n&&confetti.length<260;i++){const a=Math.random()*TAU,u=(.6+Math.random()*1.7)*spread;confetti.push({x:p.x,y:p.y,z:p.z,vx:u*Math.cos(a),vz:u*Math.sin(a),vy:2+Math.random()*2.6,r:Math.random()*6,w:3+Math.random()*8,t:0,s:.028+Math.random()*.03,c:col(['#f4b73c','#e5604d','#35a99b','#7a6bd8','#f5f0df','#ef8fb0'][i%6])})}
   }
   const glyph=text=>texture(64,64,c=>{c.font='600 46px "Segoe UI Symbol","Segoe UI",sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=7;c.strokeStyle='#1d3038cc';c.strokeText(text,32,34);c.fillStyle='#fff6df';c.fillText(text,32,34)})
-  const glyphs={note:[glyph('♪'),glyph('♫')],zed:[glyph('z')],heart:[glyph('♥')]}
+  const glyphs={note:[glyph('Ã¢â„¢Âª'),glyph('Ã¢â„¢Â«')],zed:[glyph('z')],heart:[glyph('Ã¢â„¢Â¥')]}
   const floats=Array.from({length:14},()=>{const s=new T.Sprite(keep(new T.SpriteMaterial({map:glyphs.note[0],transparent:true,depthWrite:false,fog:false})));s.visible=false;s.scale.setScalar(.2);fx.add(s);return {s,t:9}})
   function floatUp(kind,p,c){
     const f=floats.find(q=>q.t>=2.4);if(!f)return
@@ -287,8 +280,7 @@ gl_FragColor=vec4(c,1.);
 
   // Hand-held helpers that exist only while they are being used.
   const can=group(room),book=group(room)
-  cyl(can,0x3f8f8a,0,0,0,.075,.085,.15,20);pipe(can,0x3f8f8a,.013,[[0,-.03,-.07],[0,.03,-.17],[0,.09,-.24]],6);pipe(can,0x35787a,.01,[[0,.07,.03],[0,.15,.06],[0,.09,.12],[0,-.02,.09]],8);bake(can)
-  box(book,0xb5483c,-.075,0,0,.15,.014,.2);box(book,0xb5483c,.075,0,0,.15,.014,.2);box(book,cream,-.07,.01,0,.135,.01,.185);box(book,cream,.07,.01,0,.135,.01,.185);bake(book)
+  readingAndWater(can,book,keep)
   const streamPos=new Float32Array(30*3),streamGeo=keep(new T.BufferGeometry());streamGeo.setAttribute('position',new T.BufferAttribute(streamPos,3))
   const pour=new T.Points(streamGeo,keep(new T.PointsMaterial({map:dot,color:0xaee3f5,size:.05,transparent:true,depthWrite:false})));pour.frustumCulled=false;fx.add(pour)
 
@@ -332,13 +324,18 @@ gl_FragColor=vec4(c,1.);
   const held=(p,side='hand')=>v3(p[side].x,p[side].y,p[side].z)
   // Runs for every displayed frame. `time` is the viewer's clock, not the simulation's.
   const wild=createOutside({scene,parent:outside,fx,make,dot})
+  const flutter=dressFlag(wild.site,keep,parts)
+  const dressPersonal=personalDetails(keep)
   // `lens` is set while somebody looks through the telescope.
   function animate(s,dt,time,focus=spotAt,reach=11,camera=null,lens=0){
     furniture.animate(s,dt,time);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
     light(s,dt,state.hour===null,focus,reach);grove.update(s.felled,camera,time,state.snowy)
     valleyLand.update(camera,time,state,scene.fog.color)
     updateHouse(scene,time,state.snowy,s.gallery,Math.abs(furniture.nodes.door?.left.rotation.y||0)/1.52,state.dark)
-    wild.animate(s,dt,time,state.dark,camera?.position);if(camera)dome.position.set(camera.position.x,0,camera.position.z);
+    wild.animate(s,dt,time,state.dark,camera?.position)
+    dressPersonal(s.things,wild.models)
+    flutter(time)
+    if(camera)dome.position.set(camera.position.x,0,camera.position.z);
     state.hour=s.sky.light??s.sky.hour
     skyMat.uniforms.time.value=time
     const w=s.sky.weather,lit=s.sky.lights
@@ -373,12 +370,20 @@ gl_FragColor=vec4(c,1.);
     rugDetail(camera);for(const update of lotsDetail)update(camera)
     ghost.material.opacity=.075+.03*Math.sin(time*2.2)
     s.garden.forEach((b,i)=>{
-      const t=beds[i],id=b?b.seed+b.at:null
-      if(t.id!==id){t.id=id;for(const m of [...t.g.children])scrap(m);if(b)plantModel(t.g,b.seed)}
+      const t=beds[i],id=b?b.seed+b.at+cropStage(b.grown):null
+      if(t.id!==id){t.id=id;for(const m of [...t.g.children])scrap(m);if(b)plantModel(t.g,b.seed,b.grown)}
       if(b){const k=.12+.88*Math.pow(b.grown,.8);t.g.scale.set(k,k*(1+.012*Math.sin(time*1.7+i)),k);t.g.rotation.z=.018*Math.sin(time*1.1+i*2);t.wet.material.opacity=.5*b.water}else t.wet.material.opacity=0
     })
     const over=winner(s.game.cells)
-    s.game.cells.forEach((c,i)=>{const m=marks[i],won=over?.line?.includes(i);m.x.visible=!!c&&c===(s.game.pair?.[0]||'Leo');m.o.visible=!!c&&!m.x.visible;m.g.position.y=.775+(won?.03+.02*Math.sin(time*6+i):0);m.g.rotation.y=won?time*1.4:0})
+    for(const m of marks)m.count=0
+    s.game.cells.forEach((c,i)=>{
+      if(!c)return
+      const m=marks[c===(s.game.pair?.[0]||'Leo')?0:1],won=over?.line?.includes(i)
+      dummy.position.set((i%3-1)*.19,.775+(won?.03+.02*Math.sin(time*6+i):0),(Math.floor(i/3)-1)*.19)
+      dummy.rotation.set(0,won?time*1.4:0,0);dummy.scale.setScalar(1);dummy.updateMatrix()
+      m.setMatrixAt(m.count++,dummy.matrix)
+    })
+    for(const m of marks)if(m.count){m.instanceMatrix.needsUpdate=true;m.boundingSphere=null}
     updateInstruments(s)
     can.visible=book.visible=pour.visible=false
     for(const [n,p] of Object.entries(s.people)){
@@ -419,6 +424,6 @@ gl_FragColor=vec4(c,1.);
     pendant.visible=!(kind==='Top');crown.visible=kind!=='Top'
     dome.visible=outside.visible
   }
-  function dispose(){wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,whiteKeys,blackKeys,boards])m?.dispose()}
+  function dispose(){wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()}
   return {parts,room,outside,fx,wild,furniture,heavens,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true}}
 }

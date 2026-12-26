@@ -638,52 +638,25 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function prop(name,r){
     const g=group(scene);
     const w=Math.min(r,reach[name]);
+    g.name='prop/'+name;
     objects[name]={g,r,shade:contact(scene,0,0,w*4.3,w*3.5)};
     return g;
   }
   if(!practiceOnly){
-    const spray=prop('spray',half.spray),block=prop('cube',half.cube),woodBlock=prop('block',half.block);
-    // Fruit and balls get their form, skin and seams in finishProps. Here they only need a body to paint on.
-    for(const id of ['apple','orange','ball','football'])oval(prop(id,half[id]),0xffffff,0,0,0,half[id]);
-    box(woodBlock,0xbb824c,0,0,0,.3,.3,.3);
-    for(const side of [-1,1]){
-      box(woodBlock,0xd9a46a,side*.15,0,0,.001,.268,.268);
-      box(woodBlock,0xd9a46a,0,0,side*.15,.268,.268,.001);
-      box(woodBlock,0xe6bb89,0,side*.15,0,.27,.001,.27);
-      for(let n=0;n<3;n++)oval(woodBlock,0xa96b36,(n-1)*.064,0,side*.152,.015,.015,.002);
-    }
-    for(const [id,main,dark,deep] of [['pen',0x184eb6,0x12357a,0x122e55],['pen2',0xc93636,0x8f2020,0x611616],['pen3',0x2b8a4b,0x1b6334,0x124525]]){
-      const pen=prop(id,.008);
-      cyl(pen,main,0,-.0025,0,.008,.008,.097);
-      cyl(pen,0xf5e5cb,0,-.054,0,.008,.003,.006);
-      cyl(pen,dark,0,-.0585,0,.003,.001,.003);
-      cyl(pen,deep,0,.053,0,.008,.008,.014);
-      cyl(pen,0xf1dbb6,0,.0445,0,.0082,.0082,.003);
-      box(pen,dark,0,.038,-.008,.004,.027,.002);
-    }
-    // 13 by 5.2 by 4 cm, felt below.
-    for(const [id,c] of [['eraser',0x55acaa],['eraser2',0xd98b4a]]){
-      const eraser=prop(id,half.eraser);
-      box(eraser,0x243447,0,-.0135,0,.13,.013,.052);
-      box(eraser,c,0,.0055,0,.126,.026,.049);
-      box(eraser,0xe0dcca,0,.019,0,.083,.001,.026);
-    }
-    // A 20 cm can with its nozzle towards -Z.
-    cyl(spray,0xe9eff5,0,-.012,0,.0325,.0325,.166);
-    cyl(spray,0xc43954,0,-.012,0,.033,.033,.108);
-    cyl(spray,0xb8c1c8,0,.077,0,.02,.0325,.014);
-    cyl(spray,0x24324b,0,.091,0,.0125,.0125,.015);
-    cyl(spray,0x495362,0,-.095,0,.0338,.0338,.009);
-    box(spray,0xf1ca54,0,.0925,-.0115,.011,.0085,.012);
-    torus(spray,0xfde1ca,0,-.012,.033,.0125,.0035);
+    const block=prop('cube',half.cube)
+    for(const id of ['pen','pen2','pen3','eraser','eraser2','spray','block'])prop(id,half[id])
+    for(const id of ['apple','orange','ball','football'])oval(prop(id,half[id]),0xffffff,0,0,0,half[id])
     const rounded=new T.BoxGeometry(.52,.52,.52,6,6,6),a=rounded.attributes.position;
     for(let i=0;i<a.count;i++){
       const v=vec().fromBufferAttribute(a,i),t=v.clone().clampScalar(-.22,.22);
       t.add(v.sub(t).normalize().multiplyScalar(.04));a.setXYZ(i,t.x,t.y,t.z);
     }
     rounded.computeVertexNormals();mesh(block,rounded,0xf1b018);
-    for(const obj of Object.values(objects))obj.surface=bake(obj.g);
+    for(const obj of Object.values(objects))if(obj.g.children.length)obj.surface=bake(obj.g);
     finishProps(objects,keep);
+    // Hidden props and the folded flag may first appear in the middle of a live shot.
+    for(const root of [objects.pen.g,objects.spray.g,decor.parts.game,decor.parts.banner])
+      picture.prepare(root).catch(e=>console.warn('Prop preparation',e.message));
   }
   const dotShape=keep(new T.CircleGeometry(1,26));
   const stipple=texture(128,128,c=>{

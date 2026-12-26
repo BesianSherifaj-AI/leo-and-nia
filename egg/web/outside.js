@@ -6,6 +6,8 @@ import {quarryGeometry} from './quarry.js'
 import {createHearth} from './hearth.js'
 import {surface} from './fieldstone.js'
 import {createPitch,createDetails} from './park.js'
+import {pattern,craft} from './crafted.js'
+import {modelBatch,finishesFor} from './model-batch.js'
 import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
 import {printGeometry} from './printslice.js'
@@ -77,6 +79,7 @@ export function createOutside({scene,parent,fx,make,dot}){
   const names=new Set(kit);let ready=null;loadModel('/models/parts.glb',keep).then(({nodes})=>{ready=Object.fromEntries(kit.map(k=>[k,pieces(nodes[k==='mask'?'skull_free_mask':k])]))}).catch(e=>console.warn(e.message))
   const labels=createLabels(site,{keep})
   const tones=new Map(),paint=(c,glow)=>{const k=c+glow;if(!tones.has(k))tones.set(k,keep(glow?new T.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.9,roughness:.5}):new T.MeshStandardMaterial({color:c,roughness:.55,metalness:/^#(b9c1c7|d9a93a|8b949a)$/i.test(c)?.45:.02})));return tones.get(k)}
+  const finishes=finishesFor(keep)
   function assemble(t){
     const root=group(gear),body=group(root),still=group(body),spinning=[],scale=thingSize(t)/10
     body.scale.setScalar(scale)
@@ -85,9 +88,27 @@ export function createOutside({scene,parent,fx,make,dot}){
       m.userData.thing=t.id
       return {root,body,moving:[],size:t.printed.span,travel:0,turn:0}
     }
+    const template=pattern(t),fixed=template&&modelBatch()
     t.parts.slice(0,t.done??99).forEach((q,i)=>{
       const mover=q.moves!=='still'||q.glow,g=mover?group(body,q.at[0]-5,q.at[1],q.at[2]-5):still
       const spot=mover?[0,0,0]:[q.at[0]-5,q.at[1],q.at[2]-5]
+      if(template){
+        // A moving part is built about its saved centre. Fixed pieces share one mesh per finish.
+        const rot=q.tilt.map(a=>a*RAD)
+        let lens
+        for(const [kind,geo] of craft(template,t,i)){
+          if(mover){
+            const m=mesh(g,geo,finishes(kind==='lens'?'plastic':kind))
+            m.rotation.set(...rot)
+            if(kind==='lens')lens=m
+          }else{
+            fixed.finish(kind)
+            fixed.add(geo,0xffffff,spot,undefined,rot)
+          }
+        }
+        if(mover)spinning.push({q,g,m:lens||{},home:g.position.clone(),k:i,lens:!!lens})
+        return
+      }
       // Finished machine parts keep their metal, rubber and glass. Only the painted area gets the colour.
       if(ready?.[q.shape]){
         const h=group(g,...spot);h.scale.set(...q.size);h.rotation.set(...q.tilt.map(a=>a*RAD));let main
@@ -101,7 +122,8 @@ export function createOutside({scene,parent,fx,make,dot}){
       m.rotation.set(...q.tilt.map(a=>a*RAD));m.material.userData.shared=true
       if(mover)spinning.push({q,g,m,home:g.position.clone(),k:i})
     })
-    if(still.children.length&&(t.done??99)>=t.parts.length)bake(still)
+    if(fixed)fixed.mount(still,keep,finishes)
+    else if(still.children.length&&(t.done??99)>=t.parts.length)bake(still)
     root.traverse(m=>{m.userData.thing=t.id});return {root,body,moving:spinning,size:thingSize(t),travel:0,turn:0}
   }
   const shared=new Set(Object.values(geos))
@@ -145,13 +167,23 @@ export function createOutside({scene,parent,fx,make,dot}){
       const far=o.last?Math.hypot(p.x-o.last.x,p.z-o.last.z):0;o.last={x:p.x,z:p.z};if(far<1)o.travel+=far*(g.v<0?-1:1)
       if(on)o.turn+=dt*(t.speed||5)*1.5
       if(t.big&&far>.001)o.body.position.y=.012*Math.sin(time*31)*Math.min(1,far*30);else o.body.position.y=0
-      for(const {q,g:h,m,home,k} of o.moving){
+      for(const {q,g:h,m,home,k,lens} of o.moving){
         const a=q.axis,wave=Math.sin(o.turn*1.2+k)
         if(q.moves==='spin')h.rotation[a]=o.turn
         else if(q.moves==='roll'){h.rotation.x=-o.travel/Math.max(.04,q.size[1]*o.size/20)}
         else if(q.moves==='swing')h.rotation[a]=.7*wave*(on?1:0)
         else if(q.moves==='bob')h.position[a==='x'||a==='z'?a:'y']=home[a==='x'||a==='z'?a:'y']+(on?.6*wave:0)
-        if(q.moves==='blink'||q.glow)m.material=paint(q.color,(on||!t.does?.includes('light'))&&(q.moves!=='blink'||Math.sin(o.turn*3+k*2)>0))
+        if(q.moves==='blink'||q.glow){
+          const lit=(on||!t.does?.includes('light'))&&(q.moves!=='blink'||Math.sin(o.turn*3+k*2)>0)
+          if(lens){
+            if(!m.userData.lit){
+              const mat=keep(m.material.clone())
+              mat.emissive.set(q.color);mat.emissiveIntensity=.9
+              m.userData.lit=mat
+            }
+            m.material=lit?m.userData.lit:finishes('plastic')
+          }else m.material=paint(q.color,lit)
+        }
       }
     }catch(e){
       drawingError('Thing '+t?.id,e)

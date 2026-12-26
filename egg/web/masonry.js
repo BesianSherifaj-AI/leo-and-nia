@@ -1,4 +1,5 @@
 // One cell is one unit here. Joinery, hardware and the printer share the same geometry.
+import {foliage} from './blockplants.js'
 import {solidGeometry} from './shapes3d.js'
 import * as T from './vendor/three.module.min.js'
 const V=T.Vector3,PI=Math.PI
@@ -115,6 +116,8 @@ export function profile(k){
   if(['sand','grass','leaves','dirt','soil'].includes(m)||f==='nature')return 'earth'
   return 'stone'
 }
+const distinct=new Set(['grass','parquet','leaves','bamboo','cobblestone','gravel','shingle'])
+export const surfaceDetail=k=>distinct.has(k.name)?k.name:''
 export function architecture(k,near=true,mask=0,open=false){
   const parts=new Map(),f=k.form||'cube',mat=profile(k),r=near?.012:0
   function add(g,c='#ffffff',m=mat){
@@ -238,8 +241,38 @@ export function architecture(k,near=true,mask=0,open=false){
   }
   else if(f==='water')add(easedBox(1,.88,1,0,mask).translate(0,-.06,0),undefined,'water')
   else if(mat==='glass')add(easedBox(1,1,1,0,mask))
+  else if(near&&k.name==='leaves'){
+    box(0,0,0,.977,.977,.977,'#b4c6a5')
+    add(foliage(joinPieces))
+  }
+  else if(near&&k.name==='parquet'){
+    box(0,-.026,0,1,.948,1)
+    for(const x of [-.25,.25])for(const z of [-.25,.25])for(let j=0;j<4;j++){
+      const board=easedBox(.498,.052,.124,.0035).translate(0,0,(j-1.5)*.125)
+      if(x*z>0)board.rotateY(PI/2)
+      add(board.translate(x,.474,z),grain[j])
+    }
+  }
+  else if(near&&(k.name==='cobblestone'||k.name==='gravel')){
+    box(0,-.025,0,1,.95,1,'#cec9bf')
+    const n=k.name==='gravel'?6:3
+    for(let i=0;i<n*n;i++){
+      const h=.06+.01*Math.cos(i*1.8)
+      box((i%n+.5)/n-.5,.5-h/2-.006*Math.sin(i)**2,((i/n|0)+.5)/n-.5,
+        .978/n,h,.974/n,grain[i%4],mat,.048)
+    }
+  }
+  else if(near&&k.name==='bamboo'){
+    for(let i=0;i<7;i++)box((i-3)/7,0,0,1/7,1,1,grain[i%4],mat,.009)
+  }
+  else if(near&&k.name==='shingle'){
+    box(0,-.038,0,1,.924,1)
+    for(let row=0;row<4;row++)for(let i=0;i<3;i++)
+      add(easedBox(.331,.039,.247,.005).rotateX(-.14).translate((i-1)/3,.463,(row-1.5)/4),grain[(i+row)%4])
+  }
   else if(near&&mat==='wood'&&/plank|deck|parquet|floor/.test(k.name)){
-    for(let i=0;i<4;i++)box(0,(i-1.5)/4,0,1,.25,1,grain[i],mat,.0045)
+    for(let i=0;i<3;i++)box(0,(i-1.5)/4,0,1,.25,1,grain[i],mat,.0045)
+    for(let i=0;i<4;i++)box(0,.375,(i-1.5)/4,1,.25,.25,grain[i],mat,.0045)
   }
   else if(near&&mat==='brick')bricks(add)
   else if(k.name==='grass'){
@@ -256,7 +289,10 @@ export function architecture(k,near=true,mask=0,open=false){
 }
 
 function bricks(add){
-  add(easedBox(.982,.997,.982,.002),'#baaa94','mortar')
+  add(easedBox(.982,.977,.982,.002).translate(0,-.01,0),'#baaa94','mortar')
+  for(let j=0;j<4;j++)for(let i=0;i<2;i++){
+    add(easedBox(.457,.024,.222,.004).translate((i-.5)*.47,.488,(j-1.5)*.233),grain[(i+j)%4])
+  }
   for(let side=0;side<4;side++)for(let i=0;i<5;i++){
     // Alternate courses run right to the boundary so two half bricks read as one.
     const pieces=i%2?[[-.378,.244],[0,.488],[.378,.244]]:[[-.25,.488],[.25,.488]]

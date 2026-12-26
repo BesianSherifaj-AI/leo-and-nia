@@ -42,7 +42,11 @@ export function makePlanter(root,keep){
   finish()
 }
 
-export function cropGeometry(seed){
+// Growth remains continuous in the renderer. Only a change of plant structure needs a new mesh.
+export const cropStage=grown=>grown<.22?0:grown<.57?1:grown<.82?2:3
+export function cropGeometry(seed,grown=1){
+  const stage=cropStage(grown),ripe=stage===3
+
   const pos=[],colors=[],idx=[],tone=new T.Color()
   let key=seed.length*7919
   const rng=()=>((key=key*16807%2147483647)/2147483647)
@@ -90,6 +94,7 @@ export function cropGeometry(seed){
     const top=vec(x,h,z)
     stem(vec(x,-.016,z),top,.009)
     for(let j=0;j<7;j++)leaf(vec(x,h*(.21+.097*j),z),j*2.4,.133-j*.006,.05,.01-rng()*.066,0x687836,.29,.04)
+    if(stage<2){bulb(top,.024,.037,0x638232);return}
     bulb(top,.044,.049,0x675129)
     for(let j=0;j<31;j++){
       const a=j*2.4,r=.073+rng()*.027
@@ -104,6 +109,18 @@ export function cropGeometry(seed){
       bulb(top.clone().add(vec(cos(a)*r,sin(a)*r,-.045+r*r*7)),.004,.004,i%3?0x623516:0x935825)
     }
   }
+  if(!stage){
+    // Cotyledons spread before the crown or fruit develops.
+    const n=['carrot','onion','basil','strawberry','potato','tulip'].includes(seed)?9:3
+    for(let i=0;i<n;i++){
+      const x=(i%3-1)*.142,z=n===9?(Math.floor(i/3)-1)*.18:0
+      const tip=vec(x+.02*rng(),.116+.04*rng(),z)
+      stem(vec(x,0,z),tip,.005)
+      for(const d of [0,Math.PI])leaf(tip,i*2.4+d,.094,.033,.027,0x6f963f,.4)
+      leaf(tip,i*2.4+1.5,.05,.018,.079,0x96b857)
+    }
+    return geometry()
+  }
   if(seed==='sunflower'){sunflower(-.088,.116,.95);sunflower(.087,-.108,.76)}
   if(seed==='tomato')for(const x of [-.102,.102]){
     stem(vec(x,0,.051),vec(x,.78,.051),.005,0x926634)
@@ -114,36 +131,44 @@ export function cropGeometry(seed){
       const end=p.clone().add(radial(a,.127,.025))
       stem(p,end,.0026)
       for(let j=0;j<6;j++)leaf(p.clone().lerp(end,.28+.13*j),a+(j%2?-1:1)*1.1,.059,.022,-.036*rng(),0,.25,.17)
-      if(i%2===1){
+      if(i%3===0){
+        const tie=vec(x,p.y,.051)
+        stem(p,tie,.003,0xb89459)
+        for(let j=0;j<5;j++)leaf(p.clone().lerp(end,.17*j),a+(j%2?1:-1)*.72,.076,.027,-.032,0,.36,.12)
+      }
+      if(i%2===1&&stage>=2){
         const q=p.clone().add(radial(a+1.9,.062,-.033))
-        stem(p,q,.003);bulb(q,.042,.04,i>5?0xe0702b:0xc53619,.031)
+        stem(p,q,.003);bulb(q,ripe?.042:.027,ripe?.04:.026,ripe?(i>5?0xda6224:0xb53115):0x839739,.045)
         frill(q.clone().add(vec(0,.038,0)),6,.024,-.008,0x556128)
       }
     }
   }
   if(seed==='pumpkin'){
     for(let i=0;i<13;i++)leaf(vec(0,0,0),i*2.4,.18,.077,.05,0,.41,.13)
-    bulb(vec(.01,.125,0),.13,.105,0xcb621a,.13)
-    stem(vec(.01,.22,0),vec(-.015,.269,.01),.014,0x726238)
+    if(stage>=2){
+      const f=ripe?1:.59
+      bulb(vec(.01,.125*f,0),.13*f,.105*f,ripe?0xcb621a:0x708642,.13)
+      stem(vec(.01,.22*f,0),vec(-.015,.269*f,.01),.014,0x726238)
+    }
   }
   if(seed==='corn')for(let i=0;i<4;i++){
     const x=i%2?.1:-.1,z=i<2?.14:-.14,h=.69+.23*rng(),p=vec(x,h,z)
     stem(vec(x,0,z),p,.01)
     for(let j=0;j<9;j++)leaf(vec(x,.1+j*h*.087,z),j*2.4,.176,.022,.124*rng(),0x748435,.54)
-    bulb(vec(x+.026,h*.54,z),.033,.109,0x97a039)
-    for(let j=0;j<7;j++)stem(p,p.clone().add(radial(j,.035,.082*rng())),.002,0xd8af5c)
+    if(stage>=2)bulb(vec(x+.026,h*.54,z),.033,.109,0x97a039)
+    if(stage>=2)for(let j=0;j<7;j++)stem(p,p.clone().add(radial(j,.035,.082*rng())),.002,0xd8af5c)
   }
   if(seed==='lavender')for(let i=0;i<28;i++){
     const a=i*2.4,p=radial(a,.155*rng(),.25+.19*rng())
     stem(radial(a,.065),p,.0019,0x6e8051)
     for(let j=0;j<8;j++)leaf(p.clone().multiplyScalar(.23+.067*j),j*2.4,.044,.006,.064,0x687e59)
-    for(let j=0;j<7;j++)bulb(p.clone().add(radial(j,.007,j*.012)),.009,.012,j%3?0x80549e:0xa283b8)
+    if(stage>=2)for(let j=0;j<7;j++)bulb(p.clone().add(radial(j,.007,j*.012)),.009,.012,j%3?0x80549e:0xa283b8)
   }
   for(let i=0;i<9;i++){
     const x=(i%3-1)*.137,z=(Math.floor(i/3)-1)*.197,p=vec(x,0,z)
     if(seed==='onion'||seed==='carrot'){
       const carrot=seed==='carrot'
-      bulb(p,carrot?.026:.038,.042,carrot?0xd56d27:i%2?0x963952:0xdbc181)
+      if(stage>=2)bulb(p,carrot?.026:.038,carrot?.083:.042,carrot?0xd56d27:i%2?0x963952:0xdbc181,0,carrot?.49:0)
       for(let j=0;j<6;j++){
         const a=j*2.4,q=p.clone().add(radial(a,.05,.135+rng()*.13))
         if(carrot){
@@ -157,22 +182,25 @@ export function cropGeometry(seed){
       const top=vec(x,h,z)
       stem(p,top,.003)
       for(let j=0;j<9;j++)leaf(p.clone().lerp(top,.27+j*.087),j*2.4+i,.068,.033,.016-rng()*.043,seed==='basil'?0x5c842e:0,.41,berry?.12:0)
-      if(berry){
+      if(berry&&stage>=2){
         const q=vec(x+.026,.052,z-.052)
-        stem(top,q,.002);bulb(q,.027,.033,0xc83227,.02,.33)
+        stem(top,q,.002);bulb(q,.027,.033,ripe?0xc83227:0xb3bb76,.02,.33)
         frill(vec(q.x,.081,q.z),6,.02,-.004,0x5c7733)
-      }else if(seed==='potato'&&i%2)frill(top,5,.019,.005,0xe6d9e7)
+      }else if(stage>=2&&seed==='potato'&&i%2)frill(top,5,.019,.005,0xe6d9e7)
     }
     if(seed==='tulip'){
       const h=.26+rng()*.2,top=vec(x,h,z)
       stem(p,top,.004)
       for(let j=0;j<4;j++)leaf(p,j*2.4,.085,.018,.16+rng()*.11,0x597447,.36)
-      for(let j=0;j<6;j++)leaf(top,j*tau/6,.021,.026,.084,[0xc65438,0xe0a62a,0xb85271][i%3],.13)
+      if(stage>=2)for(let j=0;j<6;j++)leaf(top,j*tau/6,.021,.026,.084,[0xc65438,0xe0a62a,0xb85271][i%3],.13)
     }
   }
-  const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
-  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  g.setIndex(idx);g.computeVertexNormals()
-  return g
+  return geometry()
+  function geometry(){
+    const g=new T.BufferGeometry()
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    g.setIndex(idx);g.computeVertexNormals()
+    return g
+  }
 }

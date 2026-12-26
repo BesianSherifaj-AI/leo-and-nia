@@ -6,26 +6,33 @@ let bank
 export function useBlockMaterials(surfaces){bank=surfaces}
 const materials={
   wood:'oak',stone:'stone',earth:'soil',brick:'plaster',bond:'brick',cloth:'linen',
-  metal:'steel',tile:'tile',mortar:'concrete',soil:'soil',trim:'steel',leaf:'grass'
+  metal:'steel',tile:'tile',mortar:'concrete',soil:'soil',trim:'steel',leaf:'grass',wire:'copper',brass:'brass',enamel:'plastic',rubber:'rubber',glass:'glass',light:'plastic'
 }
 const aliases={'oak plank':'oak','walnut plank':'walnut','charred wood':'ash',cedar:'teak',bamboo:'pine',
   basalt:'granite',cobblestone:'stone','brushed steel':'steel',zinc:'aluminum',parquet:'plank',
   'slate tile':'slate','clay plaster':'plaster','sage plaster':'plaster',limewash:'plaster',
-  'dark concrete':'concrete','white concrete':'concrete',felt:'wool',moss:'grass',gravel:'stone'}
+  'dark concrete':'concrete','white concrete':'concrete',felt:'wool',moss:'grass',gravel:'stone',leaves:'grass',dirt:'soil','porcelain tile':'tile','clay tile':'tile',
+  paver:'concrete',shingle:'slate','roof tile':'tile','frosted glass':'frosted','smoked glass':'smoked'}
 function finishLayer(name,k){
-  if(!bank||!materials[name]||k.clear)return null
+  if(!bank||!materials[name])return null
+  if(name==='glass')return ({ice:'ice','frosted glass':'frosted','smoked glass':'smoked'})[k.material]||'glass'
   if(name==='bond')return k.material==='white brick'?'whitebrick':'brick'
   if(['mortar','soil','leaf','trim','brick'].includes(name))return materials[name]
   const surface=aliases[k.material]||k.material
   return bank.names.includes(surface)&&!['glass','ice','brick'].includes(surface)?surface:materials[name]
 }
-function sharedFinish(layer,film,double){
+function sharedFinish(layer,film,double,opacity,light){
   const m=bank.material(layer,{color:0xffffff,wear:.13}).clone()
   m.vertexColors=true
   if(double)m.side=T.DoubleSide
+  if(opacity<1)Object.assign(m,{opacity,transparent:true,depthWrite:false,side:T.FrontSide,forceSinglePass:true,envMapIntensity:1.3})
+  if(light){m.emissive.set(0xffffff);m.emissiveIntensity=.68}
   const prepare=m.onBeforeCompile.bind(m)
   m.onBeforeCompile=shader=>{
     prepare(shader)
+    if(opacity<1)glassShader(shader)
+    if(light)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n totalEmissiveRadiance*=diffuseColor.rgb;')
     // Removing a block can change an instance ID. Keep grain anchored across the joint.
     shader.vertexShader=shader.vertexShader.replace('vSurfacePos=transformed*surfaceSize;',`vSurfacePos=transformed*surfaceSize;
       #ifdef USE_INSTANCING
@@ -38,12 +45,13 @@ function sharedFinish(layer,film,double){
       roughnessFactor=mix(roughnessFactor,.07,wet);
       diffuseColor.rgb*=1.-.25*wet;`)
   }
-  m.customProgramCacheKey=()=> 'egg-block-surfaces-1'
+  m.customProgramCacheKey=()=> 'egg-block-surfaces-2/'+(opacity<1)+'/'+light
   return m
 }
 const settings={
   wood:[.57,.025,.012],stone:[.84,.01,.021],earth:[.96,0,.033],brick:[.89,.01,.028],cloth:[.95,0,.013],
   metal:[.31,.67,.008],hammer:[.41,.65,.045],tile:[.39,.04,.013],mortar:[.95,0,.026],soil:[1,0,.04],
+  wire:[.32,.87,.005],brass:[.32,.89,.005],enamel:[.39,.05,.002],rubber:[.77,0,.006],
   trim:[.39,.59,.005],leaf:[.81,0,.018],glass:[.08,.17,0],water:[.12,.33,.006],light:[.33,.04,0]
 }
 // The periodic lattice is shared by all finishes and all views on this page.
@@ -142,18 +150,18 @@ export function finishes(texture,keep){
   const mats=new Map(),maps=new Map(),film={value:0},current={value:0}
   function material(name,k={},art=null){
     if(name==='metal'&&k.material==='hammered bronze')name='hammer'
+    const clear=name==='glass'||name==='water',light=name==='light'
+    const opacity=clear||k.clear&&k.form!=='window'&&name!=='trim'?k.clear||(name==='water'?.66:.23):1
     const layer=!art&&finishLayer(name,k)
     if(layer){
-      const double=name==='cloth'||name==='leaf',key='shared/'+layer+'/'+double
-      if(!mats.has(key))mats.set(key,keep(sharedFinish(layer,film,double)))
+      const double=name==='cloth'||name==='leaf'||k.name==='leaves',key=['shared',layer,double,opacity,light].join('/')
+      if(!mats.has(key))mats.set(key,keep(sharedFinish(layer,film,double,opacity,light)))
       return mats.get(key)
     }
-    const clear=name==='glass'||name==='water',light=name==='light'
-    const opacity=clear||k.clear&&k.form!=='window'?k.clear||(name==='water'?.66:.23):1
     const id=name+'/'+opacity+'/'+(art?JSON.stringify(art):'')
     if(mats.has(id))return mats.get(id)
     const [roughness,metalness,bumpScale]=settings[name]||settings.stone
-    const surface=({mortar:'stone',trim:'metal',soil:'earth',leaf:'earth',water:'stone',tile:'stone',brick:'stone'})[name]||name
+    const surface=({wire:'metal',brass:'metal',rubber:'stone',enamel:'stone',mortar:'stone',trim:'metal',soil:'earth',leaf:'earth',water:'stone',tile:'stone',brick:'stone'})[name]||name
     let map=null
     if(art){
       map=keep(new T.CanvasTexture(surfaceCanvas(art)));map.colorSpace=T.SRGBColorSpace
