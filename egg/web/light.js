@@ -412,7 +412,8 @@ export function createLight(gl){
     sun.intensity=strength*(studio?.78:1)*(1-.28*inside)*beam
     hemi.color.setRGB(.77,.865,1).lerp(moon,.54*(1-day))
     hemi.groundColor.setRGB(.81,.66,.51).lerp(colour(0x8493bd),1-day)
-    hemi.intensity=lerp(.055,.84,day)+.26*cloud*day
+    // Eyes and cameras open up in the dark. Outside there is no lamp to help them.
+    hemi.intensity=lerp(lerp(.2,.055,inside),.84,day)+.26*cloud*day
     // The direction is tied to the rear glazing, never to the camera.
     rim.position.set(4.35,3.45,-4.6)
     rim.color.setRGB(.96,.92,.84).lerp(moon,(1-day)*.82)

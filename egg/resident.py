@@ -105,14 +105,14 @@ def _request(kind, c):
             fields.update(listen=hands.number(0, 1800), cutIn={"type": "boolean"})
             if listening := [n for n in members if n in (c.get("listening") or [])]:
                 text += " Listening: " + ", ".join(listening) + "."
-            text += (" With three or more, then leave takes only you out. Others continue until fewer than two remain. "
+            text += (' With three or more, "then":"leave" takes only you out. Others continue until fewer than two remain. '
                      "Silence passes the turn now. wait later delays only you. Set listen to seconds to listen until "
                      "addressed, named or time is up (0 waits for an address or name). cutIn true asks for the floor on return.")
         else:
             fields["pause"] = hands.number(0, 30)
-            text += " With two, then leave ends the talk for both. Omit say for silence, pause sets seconds."
-        text += (" Then listen gives the other person a turn. Talking moves nothing, so a plan stays a plan."
-                 " When enough is said, or you want to go and do it, say so with then leave and do it next. "
+            text += ' With two, "then":"leave" ends the talk for both. Omit say for silence, pause sets seconds.'
+        text += (' Without it the other person has a turn. Talking moves nothing, so a plan stays a plan.'
+                 ' When enough is said, or you want to go and do it, add "then":"leave" after your words and do it next. '
                  + near + (" hear" if len(members) > 1 else " hears") + " exactly these words: say you to them, never he or she.")
         return CONVERSATION, text, fields, dict(temperature=.95)
     if kind == "reply":
@@ -615,6 +615,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     supplied = spoken in raw
     line = _spoken(raw.pop(spoken, ""), said)
     intention = raw.pop("nextStep", None)
+    if kind == "line" and "then" not in raw and re.search(r"\[leave\]\s*$", str(raw.get(spoken) or "")):
+        raw["then"], raw[spoken] = "leave", raw[spoken][:raw[spoken].rindex("[")]  # The choice itself, put into brackets.
     if kind == "line" and raw.get("then") in ("listen", "leave"):
         raw["then"] = "finished" if raw["then"] == "leave" else "keep talking"
     if raw.get("focus"):

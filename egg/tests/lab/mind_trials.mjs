@@ -112,6 +112,7 @@ async function trial(id){
       const q=requests.shift()
       const result=q.c.done?.at(-1)
       if(result&&feedback.at(-1)!==result)feedback.push(result)
+      if(kind==='talk'&&q.kind==='memo'){q.reject(Error('Later.'));await flush();continue}
       if(repeats>=3){stop='same command and result three times';break}
       if(q.kind==='memo'||calls.length>=limit||kind==='talk'&&calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=30){stop='turn limit';break}
       if(kind==='talk'&&q.kind==='choose'&&++chosen>3){stop='after the talk';break}
