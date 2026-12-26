@@ -6,6 +6,20 @@ import {clockText,dateText} from './clock.js'
 export const freshInner=()=>({feeling:'',goal:'',thought:'',past:'',story:[],
   focus:null,working:['','','',''],attentionPage:0,pending:[]})
 const clean=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
+// Anchor the comparison when a line becomes audible, never when a plan is
+// queued. Practice contains engine receipts, including failed attempts.
+export function bodyRecord(s,n,privateTurn=false){
+  const m=s.minds[n],p=s.people[n],line=m.lastWords
+  const count=Math.max(0,(m.results||0)-(line?.results||0))
+  const visible=privateTurn?count:Math.min(count,Math.max(0,(m.results||0)-(m.privateThrough||0)))
+  const rows=visible?(m.practice||[]).slice(-Math.min(visible,3)):[]
+  const ago=line?Math.max(0,Math.round(s.time-line.at)):0
+  const start=line?'Since you said “'+line.text+'” '+(ago<60?ago+'s':Math.floor(ago/60)+'m')+' ago':'Recently'
+  const results=rows.map(q=>q.op+(q.ok?'':' failed')+' ('+clean(q.result,88)+')')
+  const pending=p.action?.op?' In progress: '+p.action.op+'.':''
+  return !line&&!count&&!pending?'':start+', body results: '+(count>rows.length?count+' total, latest: ':'')+
+    (results.join(' · ')||(count?'details unavailable':'none'))+'.'+pending
+}
 export function live(s,n,text,max=420){
   const m=s.minds[n];text=clean(text,max)
   if(!m||!text)return

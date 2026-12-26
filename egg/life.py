@@ -6,6 +6,7 @@ import express
 import inference
 import mind
 import resident
+import streaming
 from safety import speech
 
 
@@ -28,22 +29,65 @@ def _said(c, text, limit=240):
 RANK = {"hear": 0, "reply": 0, "act": 2, "asked": 2, "play": 2, "line": 3, "answer": 3, "choose": 6, "code": 5, "cook": 5, "sky": 5, "chapter": 9, "look": 7, "remark": 7, "condense": 8, "memo": 8, "note": 7}
 
 
-def think(kind, c):
+def think(kind, c, first=None):
     if not isinstance(c.get("name"), str) or not re.fullmatch(r"[^\W\d_][\w' -]{0,15}", c["name"]):
         raise ValueError("Unknown resident.")
     if isinstance(c.get("crew"), int):
         inference.minds = max(1, min(64, c["crew"] + 1))
     rank = RANK.get(kind, 5) - (3 if resident.ordered(kind, c) else 0)
     heat, room = c.get("heat"), inference.room()
+    sent = None
+    key = "answer" if kind == "hear" else "say"
+    limit = 420 if kind == "reply" else 320
+
+    def preview(draft):
+        nonlocal sent
+        if sent or len(draft) > 1800:
+            return True
+        text = streaming.sentence(draft, key)
+        if not text or resident._recited(text):
+            return False
+        line = resident._spoken(text, lambda t: _said(c, t, limit))
+        if not line or len(line) > 320 or resident._recited(line):
+            return False
+        sent = dict(text=line)
+        resident.attach(sent)
+        first(sent if len(sent)>1 else str(line))
+        return True
 
     def _ask(system, user, schema, **options):
+        if sent:
+            raise ValueError("The opening sentence was sent. No further decision was applied.")
+        if first and kind in ("line", "reply", "answer", "hear") and c.get("agency") == 2 and not (
+                c.get("private") or c.get("muted") or c.get("must") or c.get("channel") != "Room"):
+            options["draft"] = preview
         if isinstance(heat, (int, float)):
             options["temperature"] = max(0.0, min(1.5, options.get("temperature", .6) * float(heat)))
         options.setdefault("tokens", 448)
-        return inference.decide(mind.compose(c, system, user, room), schema, rank=rank, **options)
+        raw = inference.decide(mind.compose(c, system, user, room), schema, rank=rank, **options)
+        if sent and (not isinstance(raw, dict) or key not in raw):
+            raise ValueError("The opening sentence was sent but the speech field changed.")
+        return raw
 
     c = {"peer": "the others", **c, "_room": room}
     if kind in act.INTERNAL:
         return act.memory(kind, c, mind.identity(c, interactive=False), _ask)
-    limit = 420 if kind == "reply" else 320
-    return resident.turn(kind, c, mind.identity(c, personal=False, detailed_actions=kind in ("hear", "act")), _ask, lambda t: _said(c, t, limit), mind.who(c))
+    detailed = kind in ("hear", "act")
+    # Standalone clients cannot reopen a question to ask for the full guide.
+    brief = c.get("agency") == 2 and "attention" in c and not detailed
+    voice = mind.identity(c, personal=False, detailed_actions=detailed, brief=brief)
+    result = resident.turn(kind, c, voice, _ask, lambda t: _said(c, t, limit), mind.who(c))
+    if sent:
+        words = result.get("reply" if kind == "hear" else "say", "")
+        if not words.startswith(sent["text"]):
+            raise ValueError("The opening sentence was sent but the final speech differed.")
+        # Keep the intact turn for a worker that declined the preview. The
+        # second clip shares the full line's cue limits and starts at word 1.
+        count = sum(any(ch.isalnum() for ch in word) for word in sent["text"].split())
+        tail = result["continuation"] = {}
+        for field in ("express", "tone", "unknown"):
+            for cue in result.get(field, [])[len(sent.get(field, [])):]:
+                if isinstance(cue, dict) and isinstance(cue.get("at"), int):
+                    cue = {**cue, "at": max(1, cue["at"] - count)}
+                tail.setdefault(field, []).append(cue)
+    return result

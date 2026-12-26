@@ -250,7 +250,8 @@ export function scene(s,n,attention,helpId){
             controls.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(p.kind==='joystick'?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{}),approach:true})
         }
       }
-      return [known,held.includes(t.id)?'held':metres(dist(p,placeOf(s,t))),g.physics==='running'?(g.v||0).toFixed(2)+' m/s':'',
+      const spot=placeOf(s,t)
+      return [known,held.includes(t.id)?'held':metres(dist(p,spot))+' '+side(p,spot),g.physics==='running'?(g.v||0).toFixed(2)+' m/s':'',
         ...readings,...(g.faults||[]).slice(0,2).map(f=>f.text)].filter(Boolean).join(', ')
     })
     const names=things.filter(t=>t.v!==2).map(t=>thingName(s,t))
@@ -371,7 +372,7 @@ export function compile(s,n,step){
     case 'wait':return {wait:clamp(step.seconds||1,.5,60)}
     case 'start':{
       const kind=begins[step.activity],peer=step.together??step.with
-      return kind?{begin:{kind,idea:text(step.idea,240),with:peer==='alone'?null:peer&&named(peer),target:text(step.target,96),posture:step.posture||'keep'}}:{text:'start '+step.activity,ops:[],result:'Unknown activity',bad:true}
+      return kind?{begin:{kind,idea:text(step.idea,240),with:peer==='alone'?null:peer&&named(peer),target:text(step.target,96),posture:step.posture||'keep',minutes:step.minutes}}:{text:'start '+step.activity,ops:[],result:'Unknown activity',bad:true}
     }
   }
   return {text:text(step.do,20),ops:[],result:'I do not know how to do that',bad:true}
@@ -403,8 +404,8 @@ function work(s,n,a,k){
   const j=step.do?compile(s,n,step):step
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
-  if(j.write)return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}
-  if(j.wait)return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}
+  if(j.write){a.recorded=true;return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}}
+  if(j.wait){a.recorded=true;return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}}
   if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,show:j.show,wait:1}
   if(j.begin)return {begin:j.begin}
   if(j.wear&&outfits.includes(j.wear)){

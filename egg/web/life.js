@@ -7,6 +7,7 @@ import {catalog,possible,begin,finishDoing,next,peerOf,others,open,targetsByActi
 import {compile,scene,surroundings,doingText,spread,ground,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
+import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
 import {createEyeMemory,motionSettings} from './eye-memory.js'
 import {eyesOpen} from './senses.js'
 import {workContext} from './workbench.js'
@@ -18,7 +19,7 @@ import {compose,styleNames} from './music.js'
 import {limits,strokeOps,strokeText,place,views,phrase} from './own.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
-import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes} from './mind.js'
+import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
 import {pace} from './stagebeat.js'
 import {moveTurn} from './moves.js'
 import {runProgram} from './chips.js'
@@ -143,6 +144,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   function caption(n,text,ask,by={}){
     const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null},rows=s.lines2??=[]
     const mine={span,by,since:voiceTime,demo:demo()};spoken.set(row.id,mine)
+    if(by.talk){
+      const room=roomFor(s,n)
+      if(room?.id===by.talk.id)room.voiceId=row.id
+    }
     rows.push(row)
     // Prepare audio once. Only this clip can start its cues.
     try{
@@ -183,7 +188,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*pace(s)
     s.caption={...row,at:s.time,until,elapsed:0};s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
-    if(!demo())hearLine(row.who,row.text)
+    if(!demo())hearLine(row.who,row.text,v?.by?.talk)
     if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
     changed()
   }
@@ -201,12 +206,21 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(demo())hearLine(n,text)
   }
   // A line waiting for another speaker or for synthesis has not been heard.
-  function hearLine(n,text){
+  function hearLine(n,text,talk){
+    if(!demo())s.minds[n].lastWords={text:text.slice(0,150),at:s.time,results:s.minds[n].results||0}
+    if(talk){
+      receive(s.minds[n],n,text,talk)
+      const room=roomFor(s,n)
+      if(room?.id===talk.id)room.lines=[...(room.lines||[]),{who:n,text}].slice(-20)
+    }
     live(s,n,'You said: “'+text+'”')
     const p=s.people[n]
     for(const k of others(s,n)){
       const q=s.people[k],m=s.minds[k],d=Math.hypot(p.x-q.x,p.z-q.z)
       if(q.away||q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
+      const room=roomFor(s,k)
+      if(room)heardName(room,k,text)
+      if(talk&&room?.id===talk.id)receive(m,n,text,talk)
       const what=n+' said: “'+text+'”'
       if(!demo())m.heard=[...(m.heard||[]),{what,at:s.time,from:{x:p.x,y:p.y,z:p.z}}].slice(-12)
       else if((text.toLowerCase().includes(k.toLowerCase())||random()<.35*s.settings.chatty)&&(!m.doing||m.doing.kind==='rest')){if(m.doing)m.doing.seconds=1;rest[k]=0;hold[k]=Math.max(hold[k]||0,s.time+1+text.length*.05)}
@@ -268,7 +282,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const m=s.minds[n],{kind,data,channel,source,work,thread}=t
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
-    let c,started
+    let c,started,opening='',part,complete=false
     const job=async()=>{
       const stamp=epoch[n],bench=kind==='code'?await workContext(s,n,!!model()?.sees&&m.vision!==false):{}
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
@@ -280,7 +294,18 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
       if(work&&thread?.considered)c.considered=true
-      if(['hear','act','choose'].includes(kind)){c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named}
+      if(['hear','act','choose'].includes(kind)){
+        c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named;c.explicitPause=true
+      }
+      if(['hear','act','choose','look','line','reply','asked'].includes(kind)){
+        c.record=bodyRecord(s,n,c.private);c.nextStep=m.nextStep||''
+        if(m.talkNotes?.length)c.talkNotes=reminders(m)
+      }
+      if(kind==='line'){
+        // The last speaker's words are already in the transcript. Retain
+        // earlier shared events instead of teaching the model to echo lines.
+        c.story=c.story.filter(row=>!/^\d{1,2}:\d{2} .{1,16} said: “/.test(row))
+      }
       if(!c.private)c.story=c.story.filter(line=>!/^\d{1,2}:\d{2} (?:Your host told only you, private|You answered your host, private):/.test(line))
       // Passive sound reports in the story must not bypass selective hearing.
       if(att.focus||m.hearing===false){
@@ -310,7 +335,18 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       if(motion.lines.length||motion.legend||change)c.motion=motion
       if(c.book?.length)c.book=recallNotes(c,model()?.room||4096)
-      return brain(kind,c)
+      const first=packet=>{
+        const words=typeof packet==='string'?packet:packet?.text
+        if(complete||opening||stamp!==epoch[n]||!valid()||!ready()||demo()||c.private||c.muted||c.must||
+          !['reply','line','answer','hear'].includes(kind)||typeof words!=='string'||!words)return
+        const now=events.since(n,started)
+        if(now.important||now.stale({}))return
+        opening=words
+        const room=kind==='line'&&roomFor(s,n)
+        if(room)part={id:room.id,part:++s.serial}
+        tell(n,words,t.viewer,{talk:part,express:packet.express,tone:packet.tone,unknown:packet.unknown})
+      }
+      try{return await brain(kind,c,first)}finally{complete=true}
     }
     const end=(reason,error)=>{
       if(work)abandon(n,work,reason,error)
@@ -331,6 +367,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const now=events.since(n,started)
         const reason=now.stale(r)||(now.important?now.critical||'An important event occurred during this decision.':'')
         if(reason){
+          // An audible sentence cannot be undone or replayed on a retry.
+          if(opening)return end(reason,true)
           const recheck=(thread?.recheck||0)+1
           if(recheck>2)throw Error(reason+' Nothing was carried out.')
           const retry={kind,at:s.time,due:s.time,recheck,feedback:reason,plan:c.plan,help:c.help,considered:c.considered}
@@ -354,12 +392,19 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       const issues=applyAttention(s,n,r.edits||[],c.attention)
       if(issues.length)m.error=issues.join(' ')
+      if(!c.private&&typeof r.nextStep==='string')m.nextStep=r.nextStep.slice(0,160)
       if(mode&&mode!=='pass'&&mode!=='decline'){
         const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
           help:mode==='help'?plain_(r.text):undefined,feedback:m.error||c.feedback}
         if(work){
           revisit.considered=true
+          const room=kind==='line'&&roomFor(s,n)
+          if(room&&room.members.length>2&&mode==='later'){
+            revisit.yielded=true
+            passFloor(room,n,r,s.time)
+            r.talk={id:room.id}
+          }
           work.pending=false;work.revisit=revisit;work.plan=revisit.plan
           if(s.plot?.asking===n)delete s.plot.asking
         }else{
@@ -370,7 +415,22 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }
       }else if(mode)end(mode)
       else if(t.use)t.use(r,c)
-      deliver(n,channel,kind==='hear'&&!mode?r.reply:r.say,r,t.viewer)
+      let words=kind==='hear'&&!mode?r.reply:r.say
+      if(opening){
+        if(!words?.startsWith(opening)){m.error='The final speech differed from the opening. Only the opening was sent.';return}
+        words=words.slice(opening.length).trimStart()
+        if(part)address(s,part,r.talk?.to,words?undefined:r.talk?.keep)
+        if(!words)return
+        if(r.continuation){
+          r={...r,express:r.continuation.express,tone:r.continuation.tone,unknown:r.continuation.unknown}
+        }else{
+          const count=opening.split(/\s+/).filter(t=>/[\p{L}\p{N}]/u.test(t)).length
+          const offset=q=>Number.isInteger(q.at)?{...q,at:Math.max(1,q.at-count)}:q
+          if(r.express)r.express=r.express.map(offset)
+          if(Array.isArray(r.tone))r.tone=r.tone.map(offset)
+        }
+      }
+      deliver(n,channel,words,r,t.viewer)
     },e=>{if(valid())end(e.message,true)})
   }
   // Re-open a question once, with a fresh scene. A choice to keep thinking
@@ -528,7 +588,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!targetsByActivity(s,n)[kind]?.includes(r.target))throw Error('The selected target is no longer available.')
       data.pick=r.target
     }
-    if(kind==='rest')data.seconds=Math.min(1800,Math.max(0,Number(r.minutes)||0)*60)
+    if(kind==='rest'){
+      if(!Number.isInteger(r.minutes)||r.minutes<0||r.minutes>30)throw Error('Choose 1–30 minutes or explicitly 0 to pause indefinitely.')
+      data.seconds=r.minutes*60
+    }
     if(kind==='watch')data.who=mate||data.pick
     if(mate&&(catalog[kind].duo||shared.has(kind)))data.with=mate
     if(kind==='draw'&&mate)data.side='left'
@@ -608,11 +671,16 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   const jobText=r=>(r.part||r.kind)+': '+r.kind+' '+JSON.stringify(r.from)+' to '+JSON.stringify(r.to)+(r.hollow?' hollow':'')
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
-    act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n)},r=>{
+    act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!!(a.good||a.recorded)},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       a.jobs=r.steps
       if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
-      else if(r.then==='finished')a.fin=true
+      else if(r.then==='finished'){
+        a.fin=true
+        if(r.unmeasured)a.told='closed without a measured result'
+        else if(!r.steps.length&&r.verified)a.told='You cited: '+plain_(r.verified)
+        else if(!r.steps.length&&!a.log.length)a.told='No steps recorded.'
+      }
     }],
     site:(n,a)=>{
       const q=s.grid.makes.find(m=>m.id===a.make),mates=others(s,n).filter(k=>s.minds[k].doing?.make===a.make&&s.minds[k].doing.kind==='site')
@@ -710,6 +778,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const thread=a.revisit;delete a.revisit
     a.pending=true
     if(task!==a&&task.idea)data.task=task.idea
+    const original=must&&s.minds[n].tasks.find(r=>r.id===task.row)?.instruction
+    if(original)data.instruction=original
     offer(n,kind,data,r=>{
       a.pending=false
       use(r)
@@ -772,10 +842,19 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       const host=a.guest?s.minds[a.with].doing:a
       if(a.mine){
         if(!ready())return
-        workTurn(n,a,'line',{topic:host.idea||'',conversation:(host.lines||[]).map(l=>l.who+': '+l.text)},r=>{
-          host.turn=(host.turn||0)+1;host.last=n;host.spoke=s.time;host.pause=r.say?1+Math.min(5,r.say.length*.055):6
-          if(r.say)host.lines=[...(host.lines||[]),{who:n,text:r.say}].slice(-12)
-          if(r.then==='finished')host.then='finished'
+        const original=roomFor(s,n)
+        if(!original)return
+        const context=talkContext(s,n,original)
+        workTurn(n,a,'line',context,r=>{
+          const room=roomFor(s,n)
+          if(!room||room.id!==original.id)return
+          passFloor(room,n,r,s.time)
+          r.talk={id:room.id,to:room.to,keep:r.keep}
+          if(r.invite&&context.invitees.includes(r.invite)&&s.minds[r.invite]&&!room.then&&!room.leaving){
+            const asks=s.minds[r.invite].asks
+            if(!asks.some(q=>q.talk===room.id))asks.push({from:n,at:s.time,talk:room.id,
+              text:'Join the conversation with '+room.members.join(', ')+(room.idea?' about '+room.idea:'')+'?'})
+          }
         })
         return
       }
@@ -796,8 +875,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // One line of life for everything they did, with what really came of it.
   function remembered(n,a,ok){
     if(['rest','talk'].includes(a.kind))return
+    if(a.secret)return live(s,n,ok?'You closed a private task.':'A private task did not finish.')
     const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':''),how=a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):'')
-    live(s,n,ok?'You finished: '+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
+    live(s,n,ok?(['task','computer'].includes(a.kind)?'You closed: ':'You finished: ')+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
   }
   // The oldest pages are rewritten by their owner when the story gets longer than the model can carry.
   function tidyStory(n){
@@ -836,6 +916,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     lastTime=s.time
     if(!demo())for(const n of crew()){
       const m=s.minds[n]
+      if(m.doing?.secret)m.privateThrough=m.results||0
       if(m.doing&&!m.doing.mine){
         halt(s,n);m.doing=null
         m.asks=m.asks.filter(q=>!q.kind&&!q.offer)
@@ -899,7 +980,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const row=upcoming(n)
         if(row&&(row.own||row.weight>0&&catalog[m.doing.kind].light)){finishDoing(s,n);continue}
       }
-      if(m.doing.revisit){need(n,m.doing.revisit.kind);continue}
+      if(m.doing.revisit&&!m.doing.revisit.yielded){need(n,m.doing.revisit.kind);continue}
       const a=m.doing,job=a.jobs?.[0],guard=job&&guards.get(job)
       if(guard&&!a.job&&a.sent===undefined){
         const reason=events.since(n,guard.started).stale({steps:[job]},guard)
@@ -920,6 +1001,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       if(r.done){
         const a=m.doing,row=m.tasks.find(q=>q.id===a.row)
+        const room=roomFor(s,n),members=room?.members
         if(a.later&&!a.mine)tell(n,canned(n,a.later,{title:a.title}))
         if(a.mine&&a.kind==='music'&&s.tune)record(s,n,'music','finished playing'+(a.title?' “'+a.title+'”':''))
         remembered(n,a,true)
@@ -928,7 +1010,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           closeRow(n,row.id,'done',a.told||a.log?.at(-1)?.replace(/^- /,'')||'Done')
           if(row.small)m.tasks=m.tasks.filter(q=>q!==row)
         }
-        if(a.kind==='talk'&&a.mine&&!demo()&&!a.guest)for(const k of [n,a.with])if(s.minds[k])keepTalk(k,k===n?a.with:n,a.lines||[])
+        if(room&&!demo())for(const k of members.length>2?[n]:members){
+          if(s.minds[k])keepTalk(k,members.filter(v=>v!==k).join(', '),
+            (s.minds[k].dialogue||[]).filter(l=>l.id===room.id))
+        }
         changed();continue
       }
       if(r.fail){
@@ -959,11 +1044,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // others are there because the resident said yes. Own work that was interrupted waits as well.
   const ripe=r=>(r.status==='waiting'||r.status==='paused')
   const root=a=>{while(a?.under)a=a.under;return a}
-  const queued=n=>s.minds[n].tasks.filter(ripe).slice(0,6).map(r=>(r.from==='You'?(r.must?'order from your host: ':'your host asked you and you said yes: '):r.from?r.from+' asked you: ':'')+r.text)
+  const queued=n=>s.minds[n].tasks.filter(r=>ripe(r)&&!r.secret).slice(0,6).map(r=>(r.from==='You'?(r.must?'order from your host: ':'your host asked you and you said yes: '):r.from?r.from+' asked you: ':'')+r.text)
   const can=(n,r)=>!r.goal||r.state||!clash(n,r.goal.kind,r.goal.idea)
   function addRow(n,r){
     const m=s.minds[n],row={id:'j'+(s.jobId=(s.jobId||0)+1),text:String(r.text||'').replace(/\s+/g,' ').trim().slice(0,300),from:r.from||null,must:!!r.must,status:r.status||'waiting',at:Math.round(s.time)}
-    for(const k of ['plan','fin','secret','goal','state','left','ask'])if(r[k])row[k]=r[k]
+    for(const k of ['plan','fin','secret','goal','state','left','ask','instruction'])if(r[k])row[k]=r[k]
     const i=m.tasks.findIndex(q=>ripe(q)&&!q.must)
     if(row.must&&i>=0)m.tasks.splice(i,0,row);else m.tasks.push(row)
     const over=m.tasks.filter(q=>!ripe(q)&&q.status!=='active');for(const q of over.slice(0,-12))m.tasks.splice(m.tasks.indexOf(q),1)
@@ -1023,8 +1108,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     delete row.plan;changed()
   }
   // The host's word. It goes first, unless the host wants it afterwards.
-  function order(n,{text,steps,fin,when='now',secret,goal,soft,from='You'}){
-    const m=s.minds[n],row=addRow(n,{text,from,must:!soft,plan:steps,fin,secret,goal})
+  function order(n,{text,steps,fin,when='now',secret,goal,soft,from='You',instruction}){
+    const m=s.minds[n],row=addRow(n,{text,from,must:!soft,plan:steps,fin,secret,goal,instruction})
     rest[n]=hold[n]=0
     if(when==='after'&&(m.doing||m.tasks.some(r=>r!==row&&r.must&&ripe(r)))){return row}
     m.tasks.splice(m.tasks.indexOf(row),1);m.tasks.unshift(row)
@@ -1119,7 +1204,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(r.kind==='no'){if(must)end('No plan');return}
       if(r.kind==='order'||r.kind==='yes'){
         const when=!must&&root(m.doing)?.must?'after':r.when
-        return order(n,{text:r.task||wish||text,from:viewer&&!must?'Viewer '+viewer:'You',steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must})
+        return order(n,{text:r.task||wish||text,instruction:must?String(wish||text).slice(0,900):undefined,
+          from:viewer&&!must?'Viewer '+viewer:'You',steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must})
       }
     },{channel,must,source:viewer&&!must?'viewer':'host',viewer,original:{text,to,...(wish?{wish}:{})},thread,end})
     if(thinking[n]?.key==='hear')Object.assign(thinking[n],{channel,must})
@@ -1132,6 +1218,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const valid=()=>{
       const giver=s.people[q.from],sender=s.minds[q.from]
       if(!sender||!giver||q.pair&&sender.pair?.id!==q.pair)return false
+      if(q.talk){
+        const room=roomFor(s,q.from)
+        if(room?.id!==q.talk||room.then||room.leaving||room.members.length>=6||room.members.includes(n)||!present(s,n,room))return false
+      }
       if(q.kind&&(giver.action?.op!=='greet'||giver.action.to!==n||p.action?.op==='greet'&&p.action.to===q.from))return false
       if(q.offer&&giver.offer!==n&&giver.action?.op!=='handover')return false
       return true
@@ -1144,13 +1234,17 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
     }
     if(thinking[n])preempt(n)
-    const data={from:q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!root(m.doing)?.must}
+    const data={from:q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!root(m.doing)?.must}
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=!!root(m.doing)?.must
       if(!yes){end(r.answer==='no'?'decline':'pass')}
       else if(q.kind||q.offer){
         if(!now||busy||q.offer&&p.held){live(s,n,'Could not accept now: '+(p.held?'right hand occupied.':'busy.'));return}
         interject(n,[q.kind?{op:'greet',to:q.from,kind:q.kind,seconds:9}:{op:'accept',target:q.from}])
+      }else if(q.talk){
+        if(!now||busy||m.pair)return
+        if(m.doing)suspend(n)
+        joinTalk(s,n,roomFor(s,q.from),r.cutIn)
       }else if(q.pair){
         if(now&&!busy&&m.doing)suspend(n)
         s.minds[q.from].pair.accepted=true

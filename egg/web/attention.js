@@ -17,7 +17,10 @@ function changes(s,n){
   function add(kind,source,at,text,where){
     if(typeof text!=='string'||!text||!Number.isFinite(at))return
     const id=kind+':'+key(at,text,where),label=source+' '+age(s,at)
-    rows.set(id,{id,at,label,facts:[label+' — '+text]})
+    // Only public news is already known without focusing on the source.
+    const notice=kind==='thought:report'?text:kind==='sound'?'You heard something.':
+      kind==='body:impact'?'You felt an impact.':'You felt something.'
+    rows.set(id,{id,at,label,notice,facts:[label+' — '+text]})
   }
   for(const h of heard(s,n))add('sound','Heard',h.at,h.what,h.from&&[h.from.x,h.from.y,h.from.z])
   for(const f of b?.felt||[])if(recent(s,f.at,30))add('body:felt','Felt',f.at,f.text)
@@ -27,7 +30,7 @@ function changes(s,n){
   for(const r of m.news||[])if(recent(s,r.at,30))add('thought:report','World report',r.at,r.text)
   return [...rows.values()].reverse().sort((a,b)=>b.at-a.at)
 }
-const latest=rows=>rows.slice(0,2).map(({id,at,label})=>({id,at,text:label}))
+const latest=rows=>rows.slice(0,2).map(({id,at,notice})=>({id,at,text:notice}))
 export const interrupts=(s,n)=>latest(changes(s,n))
 
 const contact=c=>c.part+' against '+(c.heat?c.heat+' ':'')+c.other+

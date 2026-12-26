@@ -58,11 +58,11 @@ window.boot=async function(key,url){
   let number=0
   // The name of the town never reaches a window that can be on a stream.
   const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=JSON.stringify(data,compact);socket.send(audience+(audience==='A'?veil(s,text):text))}}
-  const brain=(kind,context)=>new Promise((resolve,reject)=>{
+  const brain=(kind,context,first)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();f(v)}
     const timer=setTimeout(()=>asked.get(id)?.no(Error('The model took too long.')),180000)
-    asked.set(id,{kind,name:context.name,ok:done(resolve),no:done(reject)})
+    asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
     const stageFacts=stage.describe(context.name)
     if(stageFacts)context.where=stageFacts+' '+(context.where||'')
     socket.send('T'+JSON.stringify([id,kind,context]))
@@ -262,6 +262,7 @@ window.boot=async function(key,url){
       if(r.text)post('H',{note:r.text})
     },
     model(v){model=v},
+    sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to){host.chat(channel,text,to,model.ready)},
     // From the audience bridge or from the host's queue.
@@ -334,7 +335,7 @@ window.boot=async function(key,url){
       await api('quit')
     }
   }
-  const silent=new Set(['keys','peek','face','thought','detach','attach'])
+  const silent=new Set(['keys','peek','face','thought','sentence','detach','attach'])
   async function input([kind,...rest]){
     if(quitting||!Object.hasOwn(doors,kind))return
     await doors[kind](...rest)

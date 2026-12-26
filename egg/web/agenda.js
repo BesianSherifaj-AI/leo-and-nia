@@ -7,6 +7,7 @@ import {settle as settleJob,openPolicies} from './agent.js'
 import {workApply} from './workbench.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
+import {roomFor,floor,depart} from './conversation.js'
 import {moveReceipt} from './moves.js'
 import {runProgram,describe,settleDesign,program as chipProgram} from './chips.js'
 import {startPrint} from './store.js'
@@ -130,13 +131,19 @@ export function begin(s,n,goal){
 export function finishDoing(s,n,ok=true){
   const m=s.minds[n],a=m.doing
   if(!a)return
+  const room=roomFor(s,n)
   m.recent.push({kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ok,at:Math.round(s.time),ask:a.ask||null});m.recent=m.recent.slice(-14)
   m.doing=null
   // A duo ends together.
-  if(a.with&&doing(s,a.with)?.with===n)finishDoing(s,a.with,ok)
+  if(room&&room.members.length>2){
+    depart(s,n,room)
+  }else if(room&&!a.guest){
+    for(const k of room.members.slice(1))if(doing(s,k)?.with===n)finishDoing(s,k,ok)
+  }else if(a.with&&doing(s,a.with)?.with===n)finishDoing(s,a.with,ok)
   // It was one step of something bigger. That goes on now, and knows how this went.
   if(a.under){
     const u=m.doing=a.under
+    if(ok)u.recorded=true
     u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
     if(!ok){u.jobs=[];u.fin=false;u.then=null;
       // The first time they hear why and decide how to go on. A second failure ends the work.
@@ -500,7 +507,7 @@ const own={
       // A pianist thinks about the next phrase while the hands still play this one.
       return {act:[{op:'perform',text:a.title||(a.secret?'':a.idea)||'Making it up',ask:a.ask,notes,bpm:a.nextBpm,quiet:!!a.begun}],after:()=>{a.begun=true},ahead:a.then||a.turn>=limits.music?null:'phrase'}
     }
-    if(a.then)return done
+    if(a.then)return a.begun?done:{fail:'No phrase was played.'}
     if(!near(p,'piano'))return act([{op:'station',target:'piano'}])
     return {need:'phrase'}
   },
@@ -553,16 +560,21 @@ const own={
     return {need:'step'}
   },
   talk(s,n,a){
-    const p=s.people[n],host=a.guest?doing(s,a.with):a
-    if(!host||host.kind!=='talk')return done
-    // They talk until one of them has had enough.
-    if(host.then)return done
+    const p=s.people[n],host=roomFor(s,n)
+    if(!host)return done
+    if(host.voiceId&&s.lines2?.some(row=>row.id===host.voiceId))return wait(.15)
+    if(host.leaving)return host.leaving===n?done:wait(.15)
+    if(host.then)return a.guest?wait(.15):done
     const pose=chosenPosture(p,a)
     if(pose)return pose
     if(!a.guest&&!a.met&&dist(p,s.people[a.with])>3.6&&!down(p)&&!p.ground&&!p.ride){a.met=true;return act([{op:'go',to:a.with,near:1.05}])}
     host.lines??=[]
-    const turn=host.last?(host.last===n?a.with:n):a.guest?a.with:n
-    if(turn!==n||s.time-(host.spoke||0)<(host.pause||0))return wait(.35)
+    const available=k=>!(doing(s,k)?.revisit?.due>s.time)
+    if(floor(host,s.time,available)!==n||s.time-(host.spoke||0)<(host.pause||0))return wait(.15)
+    if(host.members.some(k=>{
+      const a=doing(s,k)
+      return a?.pending||a?.revisit&&!a.revisit.yielded&&k!==n
+    }))return wait(.15)
     return {need:'line'}
   },
   rest(s,n,a){
@@ -630,7 +642,17 @@ const own={
         return done
       }
     }
-    if(a.next?.do==='leave'){compute(s,n,a,a.next);a.next=null}
+    if(a.next?.do==='leave'){
+      compute(s,n,a,a.next);a.next=null
+      if(a.computerError){
+        a.told='Left the computer. Last command failed: '+a.computerError
+        if(a.under)return {fail:a.told}
+      }
+      if(!a.log.length&&!a.told){
+        a.told='Left the computer without running a command.'
+        if(a.under)return {fail:a.told}
+      }
+    }
     if(a.then||a.fabricated){if(s.screen?.by===n)s.screen.off=s.time;return done}
     // A portable device can be carried to the desk for a real cable transfer.
     if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&t.v===2))return act([{op:'swap'}])
@@ -668,9 +690,12 @@ export const worldData=(s,n)=>({date:dateText(s),clock:clockText(s),hour:Math.ro
 function compute(s,n,a,r){
   const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);s.screen={id:(s.screen?.id||0)+1,by:n,title:a.name||a.title||'Program',program:String(a.program||'').slice(0,1400),text:(head+'\n'+body).slice(0,900),at:s.time};s.heavy++}
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
+  a.computerError=''
+  const failed=(message,body)=>{a.computerError=message;say(message,body)}
   if(r.do==='workshop'){
     const result=workApply(s,n,r.workshop)
     const msg=(result.ok?'':'Workshop error: ')+result.text
+    if(!result.ok)a.computerError=msg
     a.told=msg
     if(result.job){
       const job=result.job,ops=['hand','table'].includes(job.thing.size)?[{op:'station',target:'fabricator'},job]:[job]
@@ -682,38 +707,45 @@ function compute(s,n,a,r){
   }
   if(r.do==='open a file'){
     const id=Object.keys(files).find(k=>k.toLowerCase()===String(r.name||'').toLowerCase())
-    if(!id)return say('No file with that name.')
+    if(!id)return failed('No file with that name.')
     a.program=files[id].text;a.name=id;return say('Opened “'+id+'”.')
   }
-  if(!['run','save it','put it on the chip','build it'].includes(r.do))return say('Unknown computer command. Nothing ran.')
+  if(!['run','save it','put it on the chip','build it'].includes(r.do))return failed('Unknown computer command. Nothing ran.')
   if(r.name)a.name=r.name
   if(r.program?.trim())a.program=r.program
-  if(!a.program?.trim())return say('There is no program yet.')
+  if(!a.program?.trim())return failed('There is no program yet.')
   if(r.do==='save it'){
     const id=a.name||'Program '+(Object.keys(files).length+1)
-    if(!Object.hasOwn(files,id)&&Object.keys(files).length>=60)return say('The library is full. No files changed.')
-    if(a.program.length>8000)return say('The program exceeds the 8000-character file limit. Nothing was saved.')
+    if(!Object.hasOwn(files,id)&&Object.keys(files).length>=60)return failed('The library is full. No files changed.')
+    if(a.program.length>8000)return failed('The program exceeds the 8000-character file limit. Nothing was saved.')
     Object.defineProperty(files,id,{value:{text:a.program,by:n,at:Math.round(s.time)},writable:true,enumerable:true,configurable:true})
     return say('Saved as “'+id+'”.')
   }
-  if(r.do==='put it on the chip'){const part=surroundings(s,n).parts.find(o=>o.name===r.chip)||chipsOf(s).find(o=>o.name===r.chip);if(!part)return say('There is no such chip.');const q=chipProgram(s,part.at.join(','),a.name||'Program',a.program,n);a.told=q.text;return say(q.text)}
+  if(r.do==='put it on the chip'){
+    const part=surroundings(s,n).parts.find(o=>o.name===r.chip)||chipsOf(s).find(o=>o.name===r.chip)
+    if(!part)return failed('There is no such chip.')
+    const q=chipProgram(s,part.at.join(','),a.name||'Program',a.program,n)
+    a.told=q.text
+    return q.ok?say(q.text):failed(q.text)
+  }
   const res=runProgram(s,n,a.program,{files,data:worldData(s,n)}),picture=describe(res.design)
   for(const id of res.wrote||[])files[id].at=Math.round(s.time)
   const show=(res.out?res.out+'\n':'')+(res.error?'ERROR '+res.error+'\n':'')+picture
   if(r.do==='build it'){
-    if(res.error)return say('Nothing was built, the program has an error.',show)
-    if(!res.design.cells.size&&!res.design.forms.length)return say('Nothing was built. The program places no blocks and no shapes.',show)
+    if(res.error)return failed('Nothing was built, the program has an error.',show)
+    if(!res.design.cells.size&&!res.design.forms.length)return failed('Nothing was built. The program places no blocks and no shapes.',show)
     if(a.sentOut===a.program)return say('Exactly this design is already with the flying printer. It does not need to be sent twice.')
-    if((s.prints||[]).length>3)return say('The printer still has '+s.prints.length+' jobs. Try again later.',show)
+    if((s.prints||[]).length>3)return failed('The printer still has '+s.prints.length+' jobs. Try again later.',show)
     const size=settleDesign(res.design),from=s.flag||s.people[n],g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3),true)
-    if(!g)return say('There is no free ground outside for something that is '+size.w+' by '+size.d+' blocks.',show)
+    if(!g)return failed('There is no free ground outside for something that is '+size.w+' by '+size.d+' blocks.',show)
     const name=a.name||a.idea||'Design',site={id:(s.grid.makeId=(s.grid.makeId||0)+1),name:a.secret?'Something new':name.slice(0,40),by:n,at:Math.round(s.time),...g,open:true,printed:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null}
     s.grid.makes.push(site);s.heavy++
     const job=startPrint(s,{name:site.name,by:n,site,ask:a.ask,...settleDesign(res.design,site)})
     a.sentOut=a.program;a.built=site.name;a.told='The flying printer is building “'+site.name+'” outside now, '+job.total+' pieces';record(s,n,'site','sent “'+site.name+'” to the flying printer',{ask:a.ask||null})
     return say('The flying printer starts to build “'+site.name+'” outside, '+job.total+' pieces.',show)
   }
-  say(res.error?'It stopped with an error.':'It ran.',show)
+  if(res.error)return failed('It stopped with an error.',show)
+  say('It ran.',show)
 }
 export const chipsOf=s=>{const out=[];for(const [k,c] of Object.entries(s.grid.cells))if(c[0]==='chip')out.push({name:'chip '+(out.length+1),at:k.split(',').map(Number)});return out.slice(0,20)}
 // Only explicitly selected activities may share these mechanical substeps
@@ -750,7 +782,7 @@ function selected(s,n,a){
   if(result.need){
     const turns=a.kind==='site'?s.grid.makes.find(m=>m.id===a.make)?.turn:
       a.kind==='build'&&s.plot?.at===a.on?s.plot?.turn:a.kind==='talk'&&a.guest?doing(s,a.with)?.turn:a.turn
-    const limit=a.kind==='site'?(a.must?26:18):a.must?30:limits[a.kind]
+    const limit=a.kind==='talk'?60:a.kind==='site'?(a.must?26:18):a.must?30:limits[a.kind]
     if(limit&&turns-(a.windowStart||0)>=limit){
       a.windowStart=turns
       return {pause:'Reached the '+limit+'-turn limit for this session. The work is unfinished.'}
@@ -777,7 +809,7 @@ export function next(s,n){
     if(a.fails>5)return {fail:a.why}
     if(m.result&&!m.result.ok)return {wait:.8}
   }
-  if(a.with&&doing(s,a.with)?.with!==n)return {fail:'The other one left'}
+  if(a.with&&doing(s,a.with)?.with!==n&&!(a.guest&&roomFor(s,n)))return {fail:'The other one left'}
   if(a.mine&&a.kind!=='rest'&&!a.endless&&s.time-a.at>1500){a.at=s.time;return {pause:'Session time limit reached. The work is unfinished.'}}
   if(!a.mine&&s.time-a.at>(a.kind==='build'?900:420))return {fail:'It took too long'}
   const result=a.mine?selected(s,n,a):policies[a.kind](s,n,a)
