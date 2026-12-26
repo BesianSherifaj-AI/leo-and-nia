@@ -5,7 +5,7 @@ import numpy as np
 import cv2
 cv2.setNumThreads(1)
 import deform, dress, geometry, glb, limbs, rig, tailor
-import trainers, forearms
+import trainers, forearms, silhouette, json, subprocess
 
 HERE=Path(__file__).resolve().parent
 MODELS=HERE.parents[2]/'web/models'
@@ -105,17 +105,29 @@ def build(who,prepare,work,output):
         press=np.exp(-((x-sign*.094)/.032)**2-((z-.008)/.029)**2)
         press[fixed]=0
         patch['d']['body_dimple_'+key]=press[:,None]*[-sign*.0025,.00296,0]
+    pose=json.loads(subprocess.check_output(['node',str(HERE/'drape-poses.mjs'),who]))['stand']
+    silhouette.fit(who,parts,joints,pose)
+    for name,mask in [('Arms',~neck),('CollarSkin',neck)]:
+        ids=np.unique(arms['t'][mask])
+        section=parts[name]
+        arms['p'][ids]=section['p']
+        for k,d in section['d'].items():
+            if k not in arms['d']:arms['d'][k]=np.zeros_like(arms['p'])
+            arms['d'][k][ids]=d
+    for role,(a,b) in seams.items():
+        src=arms if role=='Arms' else parts[role]
+        shirt['p'][a]=src['p'][b]
     maps['CollarSkin']=maps['Arms']
 
     near={k:parts[k] for k in ('Arms','Nails','CollarSkin','Shirt','Pants','Shoes')}
-    far={k:reduce(near[k],n,k=='Arms') for k,n in [('Arms',1570),('Shirt',1540),('Pants',1450)]}
+    far={k:reduce(near[k],n,k=='Arms') for k,n in [('Arms',1570),('Shirt',1460),('Pants',1450)]}
     far.update(CollarSkin=near['CollarSkin'],Shoes=parts['Far_Shoes'])
     forearms.upper_arm(who,near['Arms'],joints)
     for role,n in [('Shirt',4570),('Pants',4360)]:
         o=near[role]
         geometry.refine(o,n,cloth=True)
         tailor.relief(who,role,o,joints)
-        if role=='Shirt':tailor.finish_jersey(who,o)
+        if role=='Shirt':tailor.finish_jersey(who,o,pose)
         maps[role]=tailor.fabric(who,role,o)
     for role,(a,b) in seams.items():
         for k,d in shirt['d'].items():

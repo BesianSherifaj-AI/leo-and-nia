@@ -186,3 +186,89 @@ test('twenty residents share assets, keep independent looks, and switch LOD toge
   crowd.dispose()
   assert.equal(scene.children.length,0)
 })
+
+test('preparation sees finished materials and keeps the old figure until replacement',async()=>{
+  const scene=new Group(),pending=[]
+  let unblock,started
+  const wait=new Promise(resolve=>{started=resolve})
+  const crowd=createBodies(scene,{prepare:root=>{
+    pending.push(root)
+    const shirt=root.getObjectByName('Near_Shirt')
+    assert.match(shirt.material.customProgramCacheKey(),/soft1$/)
+    if(pending.length===2){
+      started()
+      return new Promise(resolve=>{unblock=resolve})
+    }
+  }})
+  await crowd.wear('Fin',{body:'man'})
+  assert.equal(scene.children[0],pending[0])
+  const swap=crowd.wear('Fin',{body:'woman'})
+  await wait
+  assert.deepEqual(scene.children,[pending[0]])
+  unblock()
+  await swap
+  assert.deepEqual(scene.children,[pending[1]])
+  crowd.dispose()
+})
+
+test('one head transform includes eyes and a completed chest replaces the temporary collar',async()=>{
+  for(const who of ['nia','leo']){
+    let prepared
+    const b=await loadHuman(who,{},{
+      ...fallback,createHead:()=>({meshes:[],coversChest:true}),
+      prepare:async root=>{await Promise.resolve();prepared=root}
+    })
+    assert.equal(prepared,b.root)
+    assert.ok(!find(b,'Near_CollarSkin')&&!find(b,'Far_CollarSkin'))
+    const {head,eye_l,eye_r}=b.bones
+    const width=eye_l.getWorldPosition(head.position.clone()).distanceTo(eye_r.getWorldPosition(head.position.clone()))
+    assert.ok(Math.abs(width/eye_l.position.distanceTo(eye_r.position)-b.skeleton.headScale)<1e-4)
+    assert.ok(head.scale.x>1&&head.scale.x===head.scale.y&&head.scale.y===head.scale.z)
+    b.dispose()
+  }
+})
+
+test('reclining keeps the denim knees apart with the feet at the engine targets',async()=>{
+  for(const name of ['Leo','Nia']){
+    const s=createWorld(),p=s.people[name],dt=1/60
+    for(const [k,q] of Object.entries(s.people))if(k!==name)q.away=true
+    Object.assign(p,{x:0,z:2,yaw:0})
+    snapPose(s,name)
+    const b=await loadHuman(name.toLowerCase(),{},fallback)
+    const motion=createMotion(b),soft=createSoft(b,{firm:name==='Leo'})
+    enqueue(s,name,[{op:'sitdown'},{op:'lie'}])
+    for(let i=0;i<170;i++){
+      tick(s,dt)
+      const info={t:s.time,dt,alive:true,s,name}
+      motion.update(p,info);soft.update(dt,p,info)
+      b.root.updateMatrixWorld(true)
+    }
+    assert.ok(p.recline>=.99)
+    const denim=find(b,'Near_Pants'),pos=denim.geometry.attributes.position
+    const v=b.root.position.clone()
+    let left=-Infinity,right=Infinity
+    for(let i=0;i<pos.count;i++){
+      if(Math.abs(pos.getY(i)-.504)>.025)continue
+      denim.getVertexPosition(i,v).applyMatrix4(denim.matrixWorld)
+      if(pos.getX(i)>0)left=Math.max(left,v.x)
+      else right=Math.min(right,v.x)
+    }
+    assert.ok(Number.isFinite(right-left)&&right-left>.005)
+    for(const [side,k] of [['left','l'],['right','r']]){
+      const foot=p.feet[side]
+      b.bones['foot_'+k].localToWorld(v.fromArray(b.marks['sole_'+k]))
+      assert.ok(v.distanceTo(foot)<.01)
+    }
+    b.dispose()
+  }
+})
+
+test('the portrait tone follows both levels of detail through a look change',async()=>{
+  const b=await loadHuman('nia')
+  for(const next of [{face:{tone:-.23}},{skin:'#ceb089',face:{tone:.2}}]){
+    b.setLook(next)
+    const near=find(b,'Near_Arms').material,far=find(b,'Far_Arms').material
+    assert.ok(near.color.equals(far.color))
+  }
+  b.dispose()
+})
