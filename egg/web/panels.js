@@ -2,6 +2,7 @@ import {hostPanel} from './workshop.js'
 import {stagePanel} from './stagepanel.js'
 import {motionSettings} from './eye-memory.js'
 import {editor} from './benchpanel.js'
+import {computerPanel} from './deskpanel.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
@@ -302,10 +303,10 @@ export function createPanels(app){
   }
 
   // ---------- The computer ----------
-  const desk={text:'# x goes east, y goes up, z goes south\nfor i in range(12):\n    fill("brick", 0, i, 0, 11 - i, i, 11 - i)\nprint("A corner pyramid with", 12, "steps")',name:'Pyramid',out:'',bad:false}
+  const desk={text:'',name:'',out:'',bad:false}
   let paper=null
   make.code=c=>{
-    const area=h('textarea.code',{rows:15,value:desk.text,'aria-label':'Program'}),name=h('input',{value:desk.name,maxLength:40,'aria-label':'Name'});area.spellcheck=false;paper=h('pre.out')
+    const area=h('textarea.code',{rows:15,maxLength:32000,value:desk.text,'aria-label':'Program'}),name=h('input',{value:desk.name,maxLength:40,'aria-label':'Name'});area.spellcheck=false;paper=h('pre.out')
     area.oninput=()=>{desk.text=area.value};name.oninput=()=>{desk.name=name.value}
     area.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();area.setRangeText('    ',area.selectionStart,area.selectionEnd,'end');desk.text=area.value}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go('run')}}
     const show=()=>{text(paper,desk.out);paper.hidden=!desk.out;paper.classList.toggle('bad',desk.bad)},go=what=>send('program',what,desk.text,desk.name)
@@ -313,7 +314,7 @@ export function createPanels(app){
     const files=c.list(()=>{const all=Object.entries(H().files||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k,h('small',null,'by '+(q.by==='You'?'you':q.by))),button('Open',()=>open(q.text,k)),small('close',()=>send('program','forget','',k),'Delete'))):h('li.empty',null,'Programs that they or you save appear here.')},()=>Object.entries(H().files||{}).map(([k,q])=>k+q.at).join())
     const chips=c.list(()=>{const all=Object.entries(H().code||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,q.name,h('small',null,'by '+(q.by==='You'?'you':q.by||'somebody')+(q.error?', error in '+q.error:', running'))),button('Open',()=>open(q.src,q.name)),small('eye',()=>{const [x,,z]=k.split(',').map(Number);app.goTo(x*B,z*B,6)},'Show'))):h('li.empty',null,'Chips are blocks that run a program ten times a second. None stands in the world yet.')},()=>Object.entries(H().code||{}).map(([k,q])=>k+q.name+q.error).join())
     const screen=h('p.note');c.bind(()=>{const q=s().screen;text(screen,q?(q.by==='You'?'You':q.by)+' last worked on “'+q.title+'”. Look at the screen in the Egg, or open it here.':'Nobody has used the computer yet.')});show()
-    return [h('h2',null,'Computer'),group(null,note('The same computer that stands in the Egg. It speaks Python, calculates, and what you design with place, fill or shape can be built outside by the flying printer.'),name,area,row(button('Run',()=>go('run'),'main'),button('Build it',()=>go('build')),button('Save',()=>go('save'))),paper),
+    return [h('h2',null,'Computer'),computerPanel(c,room,desk,open),group(null,note('The same computer that stands in the Egg. It speaks Python, calculates, and what you design with place, fill or shape can be built outside by the flying printer.'),name,area,row(button('Run',()=>go('run'),'main'),button('Build it',()=>go('build')),button('Save',()=>go('save'))),paper),
       group('On the screen',screen,row(button('Open what is on the screen',()=>{const q=s().screen;if(q?.program)open(q.program,q.title);else app.toast('The screen is empty.')}))),group('Files',files),group('Chips in the world',chips),group('Commands',h('p.note',null,HELP))]
   }
   const list=[['chat','Chat','chat'],['person','Resident','person'],['stage','Stage','flag'],['build','Build','build'],['code','Computer','code'],['things','Things','things'],['world','World','world'],['boards','Boards','board'],['mind','Mind','mind'],['stream','Stream','stream'],['settings','Settings','settings']]

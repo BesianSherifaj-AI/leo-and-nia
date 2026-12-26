@@ -38,11 +38,17 @@ machines: lamp shines. door is a real door (kind door, not a plain block), peopl
 Also: chest (keeps things), sign (words, with set text), ladder, sapling (grows into a tree), flower, torchlight.
 Example of a working lamp: lever at [2,0,2], wire from [3,0,2] to [5,0,2], lamp at [6,0,2]."""
 
-CODE = """You sit at a computer and write programs in Python. The computer really runs them and shows you what comes out, also the errors. Nothing is prepared.
-Normal Python: variables, if, for, while, def, lists, dicts, classes, f-strings, math, random, print. So it is also a calculator: print(17*23). save(name, text) and load(name) keep files, data() gives you numbers about the world here (time, weather, people, buildings, garden).
-Design something to build: x 0 to 63 goes east, z 0 to 63 south, y 0 to 39 up, all in blocks of half a metre, people are 4 blocks tall. place(kind,x,y,z), fill(kind,x1,y1,z1,x2,y2,z2,hollow=False,facing="north",data=0), clear(x1,y1,z1,x2,y2,z2), line(kind,x1,y1,z1,x2,y2,z2), sphere(kind,x,y,z,radius,hollow=False), cylinder(kind,x,y,z,radius,height,hollow=False), get(x,y,z), and free shapes: shape(name,x,y,z,w,h,d,turn=0,tilt=0,roll=0,color="white",material="plain"), x,y,z is the middle of its base. All blocks, parts, shapes and materials from building outside work here.
-Every piece has to hold on to the ground or to something that stands, corners count. After a run you see how the design looks and whether something hangs in the air. When you like it, let the flying printer build it outside. A house needs hollow walls, a door, windows and a roof. Use functions and loops, that is where a computer is better than hands: villages, spirals, domes, patterns, stairs, bridges.
-A program for a chip has def tick(): which runs ten times a second. In it: read(side) gives the power 0 to 15 that arrives at a side, write(side, value) sends power out, sides are front, back, left, right, up, down. show(text) writes on the chip and on displays next to it. play(note 0 to 24), people(distance) lists who is near, time(), hour(), send(name, value) and receive(name) talk to other chips by radio, place(kind,dx,dy,dz), remove(dx,dy,dz) and look(dx,dy,dz) work on blocks around it, sleep(seconds) waits. Keep numbers between ticks with global."""
+CODE = """The computer runs a Python subset. Silence, refusal, doing nothing and leaving are always possible. Code and output are public. Normal Python: math, random, time, functions, classes, dicts, sets, lists, loops, comprehensions, try/except, f-strings, print, data() for world facts. save(name,text), load(name), files() persist text. 400 lines, 32000 characters total. Changes may be shorter.
+A picture uses screen.size(w,h) up to 1920 by 1080. Origin top left. screen.clear(color), pixel(x,y,color), line(x,y,x2,y2,color), rect(x,y,w,h,color), circle(x,y,r,color), text(x,y,words,color,size), sprite(x,y,screen.image([".A."],{"A":"gold"}),scale) all use screen. Prefix each with screen. Clear each frame, max 512 commands and 24 KB. sound.tone(hz,seconds). mouse() gives a dict with x,y,down. key("left") reads a held key. def frame(dt) runs up to 30 times/s, dt in seconds. Keep calls short. No sleep or infinite loop. Save needed state as text.
+Input example:
+screen.size(320,180)
+def frame(dt):
+    screen.clear("navy")
+    screen.circle(80 if key("left") else 160,90,8,"gold")
+Design example:
+for x in range(4):
+    place("brick",x,0,0)
+Block x east and z south 0..63, y up 0..39. fill, sphere, cylinder, shape and chip tick are also available. Build it sends your design to the printer. Ask for design or chip help for details."""
 
 ABILITIES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
 go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: a few metres forward and right, negative is back and left. turn: degrees, positive is right. jump: so many times. sit (bench), stand, sit on the ground. look, point: at something or someone.

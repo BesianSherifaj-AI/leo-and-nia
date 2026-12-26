@@ -1,3 +1,4 @@
+import {typeHands} from './deskpose.js'
 import * as bench from './workshop.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
@@ -199,7 +200,7 @@ export function open(s,n,p,a,dt,end,k){
     return end(true,a.result)
   }
   const fail=why=>end(false,why),run=a.run?3.3:1.55
-  if((p.seated||p.sitProgress)&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
+  if((p.seated||p.sitProgress)&&!(p.seated==='computer'&&a.op==='type')&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
   if(p.ride&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
   if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false;p.crouch=0}
   switch(a.op){
@@ -572,9 +573,7 @@ export function open(s,n,p,a,dt,end,k){
       if(dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to the computer');if(!there)return}
       if(!a.on&&!face(p,solids.computer,dt,k))return
       a.on??=a.t;const t=a.t-a.on,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
-      p.hand=k.mix(p.hand,k.local(p,.13+.03*Math.sin(t*7),.92+.018*Math.sin(t*19),.42),u)
-      if(!p.heldLeft)p.left=k.mix(p.left,k.local(p,-.13+.03*Math.sin(t*6+1),.92+.018*Math.sin(t*17+2),.42),u)
-      if(Math.floor(t*6)!==Math.floor((t-dt)*6)&&k.random(s)<.6){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:-5.9,y:.8,z:-1.15})}
+      if(typeHands(s,p,a,k,t,u,dt)){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:-5.9,y:.8,z:-1.15})}
       if(t<(a.seconds||2))return
       return end(true,'Typed it in')
     }

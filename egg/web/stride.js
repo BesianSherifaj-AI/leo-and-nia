@@ -194,7 +194,7 @@ export function stepFeet(s,n,dt,correction){
     // fixed bench. Unload the feet as the seat takes the weight.
     const hang=chair?Math.max(0,1-(s.cast?.[n]?.look?.size||1))*smooth(seat):0
     for(const side of sides){
-      const sign=side==='left'?-1:1,yaw=chair?Math.PI:p.yaw
+      const sign=side==='left'?-1:1,yaw=chair?(chair.yaw??Math.PI):p.yaw
       const progress=chair?0:fall?m.fall:unit(p.crouch/.62)
       // Keep one foot loaded as the other folds out, then reverse the
       // transfer on rising. Square root converts the ballistic drop to time.

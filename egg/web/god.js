@@ -11,7 +11,9 @@ import {removeThing,useThing,whereIs} from './open.js'
 import {landmarks,land,weathers,moods,homes} from './places.js'
 import {addForm,dropForm,checkForm} from './forms.js'
 import {formTools,clearSite,startPrint,storeAt} from './store.js'
-import {runProgram,program as chipProgram,describe,settleDesign} from './chips.js'
+import {hostDesk} from './deskedit.js'
+import {runComputer,showProgram} from './deskprogram.js'
+import {program as chipProgram,describe,settleDesign} from './chips.js'
 import {freeGround} from './agent.js'
 import {zone} from './nav.js'
 import {worldData} from './agenda.js'
@@ -279,13 +281,13 @@ export function god(s,life){
   }
   // The host uses the same computer as the residents: run a program, let the printer build it, put it on a chip.
   function program(what,src,name,at){
-    const text=String(src||'').slice(0,8000),title=line(name,40)||'My program';s.files??={}
-    if(what==='save'){s.files[title]={text,by:'You',at:Math.round(s.time)};return {text:'Saved as “'+title+'”.'}}
-    if(what==='forget'){delete s.files[title];return {text:'Deleted “'+title+'”.'}}
+    const text=String(src||''),title=line(name,40)||'My program';s.files??={}
+    if(['input','app','stop','display','undo','save','open','page'].includes(what))return hostDesk(s,what,src,title)
+    if(what==='forget'){delete s.files[title];s.fileRev=(s.fileRev||0)+1;return {text:'Deleted “'+title+'”.'}}
     if(what==='chip'){const q=chipProgram(s,cube(at).join(','),title,text,'You');return {text:q.text,bad:!q.ok}}
-    const r=runProgram(s,'You',text,{files:s.files,data:worldData(s,'You')}),out=[r.out,r.error&&'ERROR '+r.error].filter(Boolean).join('\n')
+    const r=runComputer(s,'You',text,{title,data:worldData(s,'You')}),out=[r.out,r.error&&'ERROR '+r.error].filter(Boolean).join('\n')
     // It is the computer in the room, so everybody can read it there too.
-    s.screen={id:(s.screen?.id||0)+1,by:'You',title,program:text.slice(0,1400),text:((r.error?'It stopped with an error.':'It ran.')+'\n'+out).slice(0,900),at:s.time};s.heavy++
+    showProgram(s,'You',title,text,(r.error?'It stopped with an error.':'It ran.')+'\n'+out)
     if(what==='build'&&!r.error&&(r.design.cells.size||r.design.forms.length)){
       const size=settleDesign(r.design),p=s.people.You,from=at||s.flag||(!p.away&&Math.hypot(p.x,p.z)>9?p:{x:0,z:22}),g=freeGround(s,from,Math.max(8,size.w+3),Math.max(8,size.d+3));if(!g)return {text:'There is no free ground for something that big.',bad:true}
       const site={id:(s.grid.makeId=(s.grid.makeId||0)+1),name:title,by:'You',at:Math.round(s.time),...g,open:true,printed:true,log:[],turn:0,idea:'',ask:null};s.grid.makes.push(site);s.heavy++

@@ -1,4 +1,5 @@
 ﻿// The desk picture and the physical model use the same parts, plugs and metre coordinates.
+import {drawPixels} from './pixels.js'
 import * as T from './vendor/three.module.min.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
@@ -157,6 +158,12 @@ function moving(node,kind,shapes,own){
     panel.rotation.y=pi;panel.position.z=-.503;pivot.add(panel)
     let last
     return signal=>{
+      if(signal.frame){
+        const revision=signal.frame.visual??signal.frame.serial
+        if(last===revision)return
+        last=revision;ctx.fillStyle='#101821';ctx.fillRect(0,0,256,128)
+        drawPixels(ctx,signal.frame,256,128);map.needsUpdate=true;return
+      }
       const s=String(signal.text??'')
       if(last===s)return
       last=s;ctx.fillStyle='#0f2530';ctx.fillRect(0,0,256,128)
@@ -288,7 +295,7 @@ export function machineView(parent,t,solids={}){
       }
       mesh.material=g.damage?.[id]||signal.smoke?burnt:r.normal
       if(r.cloud||g.smoke?.[id]!=null)plume(r,g.smoke?.[id])
-      r.change?.(signal,g.controls?.[id]??0)
+      r.change?.(g.display?.part===id?{frame:g.display.frame}:signal,g.controls?.[id]??0)
     }
     contact()
   }
@@ -316,7 +323,7 @@ function studio(){
   key.shadow.bias=-.00035;key.shadow.normalBias=.00012
   const shadow=new T.Mesh(new T.PlaneGeometry(),new T.ShadowMaterial({opacity:.16}))
   shadow.rotation.x=-pi/2;shadow.receiveShadow=true;scene.add(shadow)
-  let machine,signature
+  let machine,signature,section=false
   function load(v){
     const data=JSON.stringify([v.kind,v.ref,v.parts,v.links,v.solids])
     if(data!==signature){
@@ -329,6 +336,7 @@ function studio(){
       machine=machineView(scene,{kind:v.kind,parts,links:v.links},v.solids)
       signature=data
     }
+    section=v.mode==='section'
     machine.update({...v,yaw:v.heading||0})
     return machine
   }
@@ -348,9 +356,12 @@ function studio(){
     key.shadow.camera.updateProjectionMatrix()
     shadow.visible=pitch>.02
     shadow.position.copy(mid);shadow.position.y=bounds.min.y-.001*span;shadow.scale.setScalar(6*span)
-    if(gl.domElement.width!==width||gl.domElement.height!==height)gl.setSize(width,height,false)
+    const factor=ctx.getTransform().a>1?1.5:1
+    const rw=Math.round(width*factor),rh=Math.round(height*factor)
+    if(gl.domElement.width!==rw||gl.domElement.height!==rh)gl.setSize(rw,rh,false)
+    gl.clippingPlanes=section?[new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(),mid)]:[]
     gl.render(scene,camera)
-    ctx.drawImage(gl.domElement,cx-width/2,cy-height/2)
+    ctx.drawImage(gl.domElement,cx-width/2,cy-height/2,width,height)
     return p=>{
       const q=p.clone().project(camera)
       return [cx+q.x*width/2,cy-q.y*height/2]
@@ -628,7 +639,7 @@ function paintWork(ctx,v){
     line(ctx,[a,top,c,[52,42],d,[20,42],a,b,c],'#8be7d3',2.4)
     line(ctx,[b,d],'#8be7d3',2.4)
     label(ctx,71,32,v.name||'Workshop',25,white,650,'left',432)
-    const mode=({four:'Four sides',orbit:'Orbit',exploded:'Exploded',pins:'Pins',list:'Reference',profile:'Profile',front:'Front',right:'Right',back:'Back',left:'Left'})[v.mode]||'Orbit'
+    const mode=({four:'Four sides',orbit:'Orbit',exploded:'Exploded',section:'Centre section',pins:'Pins',list:'Reference',profile:'Profile',front:'Front',right:'Right',back:'Back',left:'Left'})[v.mode]||'Orbit'
     label(ctx,931,32,mode,21,'#95ead8',650,'right')
     const source=v.thing?'Live · '+v.thing:v.by||''
     label(ctx,775,33,source,17,'#d6e7eb',500,'right',252)
@@ -654,7 +665,8 @@ export function drawWork(ctx,view,w=960,h=600){
   const v=view||{},key=JSON.stringify(v)
   if(!picture){
     picture=document.createElement('canvas')
-    picture.width=960;picture.height=600
+    picture.width=1440;picture.height=900
+    picture.getContext('2d').scale(1.5,1.5)
   }
   if(lastKey!==key){
     lastStatus=paintWork(picture.getContext('2d'),v)

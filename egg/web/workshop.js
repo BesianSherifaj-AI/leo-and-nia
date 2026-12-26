@@ -1,4 +1,6 @@
 // One editor per resident. Only the worker commits edits and advances the devices.
+import {stepProgram,restoreProgram,endProgram,saveFile,programInfo} from './deskprogram.js'
+import {openDesk} from './deskstate.js'
 import {stations} from './places.js'
 import {checkThing,sizes} from './things.js'
 import {compileSolid} from './solids.js'
@@ -64,6 +66,7 @@ export function init(s){
   if(w.v!==1)fail('Workshop save version '+w.v+' is unsupported.')
   if(runtime.get(s)===w)return w
   runtime.set(s,w)
+  restoreProgram(s)
   for(const [id,d] of Object.entries(w.devices)){
     if(!built(s,id)){delete w.devices[id];continue}
     d.controls={};d.signals={}
@@ -74,6 +77,9 @@ export function init(s){
 }
 export function reset(s,kind){
   if(!s.work)return
+  if(['Everything','Creations'].includes(kind)){
+    endProgram(s);delete s.monitor;delete s.displayLink;delete s.desk;delete s.deskWindows;delete s.deskNotes;delete s.deskPhotos
+  }
   dispose(s);resetDevices(s);runtime.delete(s);grips.delete(s)
   if(kind==='Everything')s.work=fresh()
   else if(kind==='Creations'){
@@ -153,6 +159,7 @@ export function availableControls(s,who){
 }
 export function step(s,dt,k){
   if(!(dt>0)||!Number.isFinite(dt)||s.paused||s.practiceRoom)return
+  stepProgram(s,dt)
   if(!s.things?.some(done)&&!Object.keys(s.work?.devices||{}).length)return
   const w=get(s)
   if(grips.get(s)?.size)release(s)
@@ -167,6 +174,7 @@ export function gear(s,id){
   const smoke={}
   for(const [part,at] of Object.entries(d.burnedAt||{}))if(s.time-at<2)smoke[part]=s.time-at
   return {x:p.x,y:p.y,z:p.z,yaw:t.yaw||0,v:t.speedMps||0,done:t.done,on:!!t.on,pose:d.pose||{},smoke,
+    ...(s.displayLink?.startsWith(id+'.')&&s.monitor?{display:{part:s.displayLink.slice(id.length+1),frame:s.monitor}}:{}),
     controls:d.controls||{},damage:d.damage||{},signals:d.signals||{},physics:d.physics,readings:sample(s)[id]||{},
     faults:[...(d.faults||[]),...(d.physicsFaults||[])]}
 }
@@ -373,6 +381,7 @@ function report(s,n,d,faults,text,mode){
   const id=(s.screen?.id||0)+1
   const work=screenFor(id,n,d,faults,text,mode)
   s.screen={id,by:n,title:d.name||'Workshop',text,work,at:s.time||0}
+  openDesk(s,'workshop',{},n,s.screen.title)
   s.heavy=(s.heavy||0)+1
   s.work.rev++
 }
@@ -384,7 +393,7 @@ function screenFor(id,n,d,faults,text,mode){
 const empty=()=>({name:'',kind:'',mode:'four',focus:'',data:{}})
 function focus(d,q){
   const mode=q.mode||d.mode
-  if(!['four','orbit','exploded','pins','front','right','back','left'].includes(mode))fail('Unknown view '+mode+'.')
+  if(!['four','orbit','exploded','section','pins','front','right','back','left'].includes(mode))fail('Unknown view '+mode+'.')
   d.mode=mode
   if(q.focus!==undefined){
     const target=String(q.focus).trim()
@@ -474,7 +483,7 @@ export function apply(s,who,reply){
         const file=label(q.file,30)
         if(typeof q.text!=='string'||q.text.length>6000)fail('File needs at most 6000 characters, got '+q.text?.length+'.')
         if(!has(temp.files,file)&&Object.keys(temp.files).length>=60)fail('Computer has 60 files. Choose an existing file to replace.')
-        temp.files[file]={text:q.text,by:who,at:s.time||0};files=true
+        saveFile(temp,file,q.text,who);files=true
         log.push('Wrote '+file+' on the computer.')
       }else if(op==='run'){
         const file=label(q.file,30)
@@ -523,7 +532,7 @@ export function apply(s,who,reply){
     return reject(text,faults)
   }
   w.shelf=temp.work.shelf;w.next=temp.work.next
-  if(files)s.files=temp.files
+  if(files){s.files=temp.files;s.fileRev=(s.fileRev||0)+1}
   if(changed&&!log.length)log.push(describe(d))
   if(faults.length&&!d.thing)log.push(faults.map(f=>f.text).join('\n'))
   const text=log.join('\n')
@@ -554,6 +563,7 @@ export function context(s,who,vision=false){
     const list=d.data.nodes||d.data.parts
     if(list.length)summary.push(list.slice(-8).map(brief).join(' · ')+(list.length>8?' · list design for more':''))
   }
+  if(s.monitor)summary.push(programInfo(s))
   const current=view(s,who)
   if(current){
     if(current.text&&!summary.includes(current.text))summary.push(current.text)

@@ -1,11 +1,9 @@
-import {view as benchView} from './workshop.js'
-import {drawWork} from './workview.js'
+import {createDesk} from './desk.js'
 // The furniture of the Egg that has moving parts: telescope, computer, chest, machine, clock,
 // kitchen and door. Every movement shows something that really happens in the world.
 import * as T from './vendor/three.module.min.js'
 import {solids} from './places.js'
 import {loadModel} from './glb.js'
-import {clockText,dateText} from './clock.js'
 
 const PI=Math.PI,RAD=PI/180,clamp=T.MathUtils.clamp
 const near=(a,b,t)=>a+(b-a)*t,turn=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t
@@ -29,30 +27,15 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
   door.scale.setScalar(1.34)
   const clock=new T.Group();clock.position.set(0,3.72,6.36);clock.rotation.set(.2,PI,0,'YXZ');porch.add(clock);parts.clock=clock
   contact(holders.telescope,0,0,1,1);contact(holders.computer,0,0,1.7,1);contact(holders.fabricator,0,0,1.5,1.2);contact(holders.kitchen,0,0,1.7,.95);contact(holders.chest,0,0,1.15,.8)
-  const screen=texture(960,600),panel=texture(480,288)
+  const desk=createDesk({holder:holders.computer,keep}),panel=texture(480,288)
   const lit=(map,node)=>{const m=node.children.find(q=>q.isMesh);m.material=keep(new T.MeshBasicMaterial({map,toneMapped:false}));m.castShadow=false}
   const load=(name,into,ready)=>loadModel('/models/'+name+'.glb',keep).then(({root,nodes})=>{into.add(root);o[name]=nodes;ready?.(nodes)}).catch(e=>console.warn(e.message))
-  const done=Promise.all([load('telescope',holders.telescope),load('computer',holders.computer,n=>{screen.flipY=false;lit(screen,n.screen)}),load('fabricator',holders.fabricator,n=>{panel.flipY=false;lit(panel,n.panel)}),load('kitchen',holders.kitchen,n=>{n.flame.visible=false}),load('chest',holders.chest),load('clock',clock),
+  const done=Promise.all([load('telescope',holders.telescope),desk.done,load('fabricator',holders.fabricator,n=>{panel.flipY=false;lit(panel,n.panel)}),load('kitchen',holders.kitchen,n=>{n.flame.visible=false}),load('chest',holders.chest),load('clock',clock),
     load('door',door,n=>{for(const m of n.lamp.children)if(m.isMesh){m.material=keep(new T.MeshBasicMaterial({color:'#7dffa0',toneMapped:false}));o.light=m.material}})])
   const steam=Array.from({length:7},()=>glow(fx,'#ffffff',0,-9,0,.3));for(const q of steam){q.material=keep(q.material.clone());q.material.blending=T.NormalBlending;q.material.opacity=0}
 
   // ---------- The screens ----------
-  let shown='',told='?'
-  function drawScreen(s){
-    const q=s.screen,on=q&&!q.off&&s.time-q.at<240,work=on&&benchView(s),key=on?'p'+q.id+(work?.thing?'/'+Math.floor(s.time*10):''):'c'+clockText(s)+!!q;if(key===shown)return
-    shown=key;const c=screen.image.getContext('2d');c.fillStyle='#0b1a1c';c.fillRect(0,0,960,600)
-    if(work){drawWork(c,work);screen.needsUpdate=true;return}
-    if(on){
-      c.fillStyle='#163034';c.fillRect(0,0,960,54);c.font='600 28px "Segoe UI",sans-serif';c.fillStyle='#ffd58a';c.fillText(q.title.slice(0,40),22,37);c.fillStyle='#7fa7a6';c.textAlign='right';c.fillText(q.by+'  '+clockText(s),938,37);c.textAlign='left'
-      c.fillStyle='#0f2426';c.fillRect(0,54,500,546);c.font='19px Consolas,monospace'
-      let y=84;const code=String(q.program||'').split('\n');code.slice(0,22).forEach((l,i)=>{c.fillStyle='#46666a';c.fillText(String(i+1).padStart(2),12,y);c.fillStyle=/^\s*#/.test(l)?'#6f9a86':/^\s*(for|while|if|elif|else|def|return|import)\b/.test(l)?'#ff9f7a':/\b(place|fill|shape|clear)\b/.test(l)?'#8fe0d2':'#e7efe6';c.fillText(l.slice(0,43),46,y);y+=23.500})
-      c.font='21px Consolas,monospace';y=90;for(const l of lines(c,q.text,430,20)){c.fillStyle=/ERROR/.test(l)?'#ff8a70':'#d9f3df';c.fillText(l,518,y);y+=26}
-    }else{
-      const g=c.createLinearGradient(0,0,960,600);g.addColorStop(0,'#16454a');g.addColorStop(1,'#0c1d2b');c.fillStyle=g;c.fillRect(0,0,960,600)
-      c.textAlign='center';c.fillStyle='#fff3d9';c.font='300 170px "Segoe UI",sans-serif';c.fillText(clockText(s),480,320);c.font='34px "Segoe UI",sans-serif';c.fillStyle='#a9cfcb';c.fillText(dateText(s),480,390);c.textAlign='left'
-    }
-    screen.needsUpdate=true
-  }
+  let told='?'
   function drawPanel(job){
     const key=job?job.name+Math.floor(job.share*40):'';if(key===told)return
     told=key;const c=panel.image.getContext('2d');c.fillStyle='#08201d';c.fillRect(0,0,480,288);c.fillStyle='#8fe0d2';c.font='600 40px "Segoe UI",sans-serif'
@@ -64,7 +47,7 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
   let last=null
   function animate(s,dt,time){
     const ease=k=>last===null?1:1-Math.exp(-dt*k);last=time
-    drawScreen(s)
+    desk.update(s)
     if(o.telescope){
       const q=s.scope||{az:112,alt:24},t=o.telescope;t.pan.rotation.y=turn(t.pan.rotation.y,PI-q.az*RAD,ease(9));t.tube.rotation.x=near(t.tube.rotation.x,-q.alt*RAD,ease(9))
     }

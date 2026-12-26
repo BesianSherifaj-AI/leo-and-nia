@@ -10,6 +10,7 @@ import {picture} from './own.js'
 import {index} from './grid.js'
 import {god} from './god.js'
 import {senses,setFeelText} from './senses.js'
+import {fileIndex} from './deskedit.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
 import {compass} from './sky.js'
@@ -181,6 +182,13 @@ window.boot=async function(key,url){
     heavy(out,snap,'things',s.thingRev||0,()=>({things:s.things.map(({px,pz,check,keys,...t})=>t)}))
     heavy(out,snap,'notes',s.noteRev||0,()=>({notes:s.grid.notes||{},noteRev:s.noteRev||0}))
     heavy(out,snap,'work',[s.work.rev,s.formRev,s.thingRev,s.screen?.id,s.screen?.off].join('/'),()=>({work:bench.publicWork(s)}))
+    snap.deskLoad=asked.size
+    heavy(out,snap,'deskPhotos',s.deskPhotos?.at(-1)?.at,()=>({deskPhotos:s.deskPhotos||[]}))
+    if(s.desk?.app==='printer')snap.deskQueue=(s.prints||[]).map(p=>({name:p.name,by:p.by,done:p.i,total:p.total}))
+    heavy(out,snap,'libraryIndex',s.work.rev,()=>({libraryIndex:Object.values(s.work.shelf).map(({name,kind,by,ref})=>({name,kind,by,ref}))}))
+    heavy(out,snap,'desk',s.desk?.rev,()=>({desk:s.desk||null}))
+    heavy(out,snap,'monitor',s.monitor?.serial,()=>({monitor:s.monitor||null}))
+    heavy(out,snap,'fileIndex',(s.fileRev||0)+'/'+s.heavy,()=>({fileIndex:fileIndex(s)}))
     heavy(out,snap,'screen',(s.screen?.id||0)+'/'+(s.screen?.off||0),()=>({screen:s.screen?{...s.screen,work:undefined}:null}))
     heavy(out,snap,'cast',s.castRev||0,()=>({cast:Object.fromEntries(Object.entries(s.cast).map(([n,c])=>[n,{look:c.look}]))}))
     const slow=full||changed&&now>=nextSlow-250||now>=nextSlow
@@ -205,7 +213,7 @@ window.boot=async function(key,url){
       heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
       heavy(out,view,'album',s.heavy+'/'+s.album.length,()=>({album:s.album}))
       heavy(out,view,'stores',(s.storeRev||0)+'/'+s.heavy,()=>({stores:Object.fromEntries(Object.entries(s.grid.stores||{}).map(([k,q])=>[k,{blocks:q.blocks,things:q.things.map(t=>t.name)}])),pantry:s.pantry||{}}))
-      heavy(out,view,'files',Object.entries(s.files||{}).map(([k,f])=>k+f.at).join()+'/'+Object.values(s.grid.code||{}).map(c=>c.name+c.error).join(),()=>({files:s.files||{},code:s.grid.code||{}}))
+      heavy(out,view,'files',(s.fileRev||0)+'/'+Object.entries(s.files||{}).map(([k,f])=>k+f.at).join()+'/'+Object.values(s.grid.code||{}).map(c=>c.name+c.error).join(),()=>({files:s.files||{},code:s.grid.code||{}}))
       heavy(out,view,'casting',s.castRev||0,()=>({cast:s.cast}))
       post('H',{host:view})
       changed=false

@@ -5,10 +5,16 @@ export async function workContext(s,n,vision=false,workshop){
   if(!workshop&&!s.work)return {}
   try{
     const api=workshop||adapters.get(s)||await import('./workshop.js')
-    const {image,...view}=api.context(s,n,vision)
+    let {image,...view}=api.context(s,n,vision&&!s.desk)
+    if(s.desk&&vision&&s.minds?.[n]?.vision!==false&&typeof document!=='undefined'){
+      try{image=(await import('./desktop.js')).desktopImage(s)}
+      catch(e){view.summary+=' Picture unavailable. '+e.message}
+    }
     if(!Number.isInteger(view?.rev)||typeof api.apply!=='function')throw Error('Missing revision or apply function')
     adapters.set(s,api)
-    return {workshop:structuredClone(view),...(vision&&image?{image}:{})}
+    const displays=(s.things||[]).filter(t=>t.done===t.parts?.length).flatMap(t=>(t.parts||[]).filter(p=>p.kind==='screen').map(p=>t.id+'.'+p.id))
+    const computer={camera:vision&&s.minds?.[n]?.vision!==false,running:!!s.monitor?.running,seated:s.people?.[n]?.seated==='computer',displays:displays.slice(0,12)}
+    return {computer,workshop:structuredClone(view),...(vision&&image?{image}:{})}
   }catch(e){
     adapters.delete(s)
     return {workError:'Workshop unavailable: '+String(e.message).slice(0,180)}

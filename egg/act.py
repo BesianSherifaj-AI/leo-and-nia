@@ -406,9 +406,7 @@ shape: plain bodies box, ball, tube, cone, wheel, ring, or finished machine part
 Parts must touch each other, so work out where each one ends: a part at y 5 with height 2 reaches from 4 to 6.
 size: hand (you can hold it), table, big, ride (somebody can sit on it, add a part called seat).
 does: what it can do when it is used, one to three of fly, foam (shoots soft foam balls), bubbles, confetti, water, firework, light, motor (moving parts run), tone, jump. Give it only what its design explains.""" + CARE
-CODE = """You sit at a computer and write programs in Python. The computer really runs them and shows you what comes out, also the errors. Nothing is prepared.
-Normal Python: variables, if, for, while, def, lists, dicts, classes, f-strings, math, random, print. So it is also a calculator: print(17*23). save(name, text) and load(name) keep files, data() gives you numbers about the world here (time, weather, people, buildings, garden).
-The computer also supports building designs and chip programs. Use help design or help chip for functions and units.""" + CARE
+CODE = manual.CODE + CARE
 DESIGN = """x 0 to 63 goes east, z 0 to 63 south, y 0 to 39 up, all in blocks of half a metre, people are 4 blocks tall. place(kind,x,y,z), fill(kind,x1,y1,z1,x2,y2,z2,hollow=False,facing="north",data=0), clear(x1,y1,z1,x2,y2,z2), line(kind,x1,y1,z1,x2,y2,z2), sphere(kind,x,y,z,radius,hollow=False), cylinder(kind,x,y,z,radius,height,hollow=False), get(x,y,z), and free shapes: shape(name,x,y,z,w,h,d,turn=0,tilt=0,roll=0,color="white",material="plain"), x,y,z is the middle of its base. All blocks, parts, shapes and materials from building outside work here.
 Every piece has to hold on to the ground or to something that stands, corners count. After a run you see how the design looks and whether something hangs in the air. A build sends a design to the flying printer.
 """
@@ -500,9 +498,27 @@ def request(kind, c):
         return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", dict(answer=one(answers)), dict(temperature=.85)
     if kind == "code":
         chips = names_(c, "chips")
-        does = ["run", "build it"] + (["put it on the chip"] if chips else []) + ["save it"] + (["open a file"] if c.get("files") else []) + ["leave"]
+        pc = c.get("computer") or {}
+        does = ["run", "build it", "save it", "open app", "stand" if pc.get("seated") else "sit"]
+        if chips:
+            does.append("put it on the chip")
+        if c.get("files"):
+            does.append("open a file")
+        if c.get("program"):
+            does += ["edit lines", "replace", "test", "undo"]
+        if pc.get("camera"):
+            does.append("take picture")
+        if pc.get("running"):
+            does += ["key", "mouse", "stop"]
+        if pc.get("displays"):
+            does.append("display")
+        does.append("leave")
         text = ("At the computer. do: " + ", ".join(does) + ". Leave is available immediately. "
-                "program replaces the current program. Omit to keep it. name identifies a file or building." +
+                "program replaces the source unless omitted. name identifies a file or building. "
+                "edit lines uses name 3-5 or 3 and program as replacement, empty deletes. replace uses old text, a line of --- and new text. "
+                "test appends your assertions for one run. undo restores editor text. open app uses name code/files/notes/calculator/camera/sky/printer/games/workshop; program holds note or expression in x. Pictures are public. " +
+                ("key name e.g. left presses for .35s. mouse name e.g. 20 40 click. " if pc.get("running") else "") +
+                ("display name off or " + ", ".join(pc["displays"]) if pc.get("displays") else "") +
                 "\nFiles: " + _text(c, "files", 400) + "\nChips: " + ", ".join(chips) +
                 "\nCurrent program " + _text(c, "file", 40) + ":\n" + excerpt(str(c.get("program") or ""), 1500 if compact(c) else 6000))
         fields = dict(do=one(does), think=words(200), program=words(6000), name=words(36), chip=one(chips or ["none"]))

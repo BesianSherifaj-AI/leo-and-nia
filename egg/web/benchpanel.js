@@ -36,7 +36,7 @@ export function editor(c,room){
     title:'Enlarge preview',style:{width:'100%',height:'auto',cursor:'zoom-in','border-radius':'8px'}})
   canvas.onclick=()=>canvas.requestFullscreen?.().catch(e=>{status.textContent=e.message})
   canvas.onkeydown=e=>{if(e.key==='Enter')canvas.click()}
-  const mode=select('View',['four','orbit','front','right','back','left','exploded','pins'])
+  const mode=select('View',['four','orbit','front','right','back','left','exploded','section','pins'])
   const look=()=>send({op:'look',mode:mode.value,focus:focus.value})
   const focus=select('Focus')
   mode.onchange=focus.onchange=look

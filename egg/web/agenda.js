@@ -4,11 +4,13 @@
 import {owner,kindOf} from './engine.js'
 import {plot,stations,landmarks,boardSpots,seeds,moods,emotes} from './places.js'
 import {settle as settleJob,openPolicies} from './agent.js'
+import {startTyping,deskAction,recordScreen} from './deskedit.js'
+import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
 import {moveReceipt} from './moves.js'
-import {runProgram,describe,settleDesign,program as chipProgram} from './chips.js'
+import {describe,settleDesign,program as chipProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {freeGround,surroundings,pantryText,label as itemName} from './agent.js'
 import {skyText,skyTargets,clockText,dateText,airTemperature} from './clock.js'
@@ -635,9 +637,10 @@ const own={
     // A portable device can be carried to the desk for a real cable transfer.
     if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&t.v===2))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
-    if(down(p))return act([{op:'stand'}])
-    if(!near(p,'computer',.3))return act([{op:'station',target:'computer'}])
-    if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:Math.min(9,1.2+(a.next.program||'').length/260)}])}
+    if(down(p)&&p.seated!=='computer')return act([{op:'stand'}])
+    if(!near(p,'computer',.12))return act([{op:'station',target:'computer'}])
+    if(['sit','stand'].includes(a.next?.do)){const op=a.next.do;a.next=null;return act([op==='sit'?{op,target:'computer'}:{op}])}
+    if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:startTyping(s,n,a,a.next)}])}
     if(a.next){const r=a.next;a.next=null;a.typed=false;return compute(s,n,a,r)||wait(.4)}
     return {need:'code'}
   },
@@ -666,7 +669,8 @@ Object.assign(own,openPolicies({act,wait,done,down,stand,emptyHand,doing,others,
 export const worldData=(s,n)=>({date:dateText(s),clock:clockText(s),hour:Math.round(s.sky.hour*100)/100,weather:s.sky.weather,temperature:airTemperature(s),people:Object.keys(s.people).filter(k=>!s.people[k].away),
   buildings:s.grid.makes.filter(m=>m.name).map(m=>({name:m.name,by:m.by||'',x:m.x,z:m.z,width:m.w,depth:m.d})),blocks:Object.keys(s.grid.cells).length,pantry:{...s.pantry},garden:s.garden.map(b=>b?{plant:b.seed,grown:Math.round(b.grown*100),water:Math.round(b.water*100)}:null),score:{red:s.soccer.red,blue:s.soccer.blue}})
 function compute(s,n,a,r){
-  const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);s.screen={id:(s.screen?.id||0)+1,by:n,title:a.name||a.title||'Program',program:String(a.program||'').slice(0,1400),text:(head+'\n'+body).slice(0,900),at:s.time};s.heavy++}
+  const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);recordScreen(s,a,n,head,body,r.do==='run')}
+  if(deskAction(s,n,a,r,say))return
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   if(r.do==='workshop'){
     const result=workApply(s,n,r.workshop)
@@ -685,19 +689,12 @@ function compute(s,n,a,r){
     if(!id)return say('No file with that name.')
     a.program=files[id].text;a.name=id;return say('Opened “'+id+'”.')
   }
-  if(!['run','save it','put it on the chip','build it'].includes(r.do))return say('Unknown computer command. Nothing ran.')
+  if(!['run','put it on the chip','build it'].includes(r.do))return say('Unknown computer command. Nothing ran.')
   if(r.name)a.name=r.name
   if(r.program?.trim())a.program=r.program
   if(!a.program?.trim())return say('There is no program yet.')
-  if(r.do==='save it'){
-    const id=a.name||'Program '+(Object.keys(files).length+1)
-    if(!Object.hasOwn(files,id)&&Object.keys(files).length>=60)return say('The library is full. No files changed.')
-    if(a.program.length>8000)return say('The program exceeds the 8000-character file limit. Nothing was saved.')
-    Object.defineProperty(files,id,{value:{text:a.program,by:n,at:Math.round(s.time)},writable:true,enumerable:true,configurable:true})
-    return say('Saved as “'+id+'”.')
-  }
   if(r.do==='put it on the chip'){const part=surroundings(s,n).parts.find(o=>o.name===r.chip)||chipsOf(s).find(o=>o.name===r.chip);if(!part)return say('There is no such chip.');const q=chipProgram(s,part.at.join(','),a.name||'Program',a.program,n);a.told=q.text;return say(q.text)}
-  const res=runProgram(s,n,a.program,{files,data:worldData(s,n)}),picture=describe(res.design)
+  const res=runComputer(s,n,a.program,{title:a.name,data:worldData(s,n)}),picture=describe(res.design)
   for(const id of res.wrote||[])files[id].at=Math.round(s.time)
   const show=(res.out?res.out+'\n':'')+(res.error?'ERROR '+res.error+'\n':'')+picture
   if(r.do==='build it'){

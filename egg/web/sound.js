@@ -193,9 +193,11 @@ export function createSound(key,levels={}){
     }else if(!on&&last.rain){const r=last.rain;last.rain=null;r.g.gain.setTargetAtTime(0,ac.currentTime,1);r.src.stop(ac.currentTime+5)}
   }
   // Call once per animation frame with the current state.
+  let lastTone=-1
   function update(s){
     speech(s)
     if(!started||ac.state!=='running'||!s.people)return
+    for(const [at,hz,d] of s.monitor?.tones||[])if(!s.paused&&at>lastTone&&Math.abs(s.time-at)<.4){tap(hz,hz,d,.085);lastTone=at}
     const now=ac.currentTime,t=s.tune
     if(t&&!t.over&&s.time<t.at+t.length&&!s.paused){
       if(tuneId!==t.id){tuneId=t.id;cursor=t.notes.findIndex(k=>k[0]+t.at>=s.time-.05);if(cursor<0)cursor=t.notes.length}

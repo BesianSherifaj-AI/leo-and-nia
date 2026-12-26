@@ -16,6 +16,7 @@ import {freshCast} from './cast.js'
 import {noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 import {slope,near as formsNear,formAt} from './forms.js'
 import {owns,support} from './mechanics.js'
+import {deskSeat} from './deskpose.js'
 import * as workshop from './workshop.js'
 export function upgrade(s){
   upgradeLife(s)
@@ -575,6 +576,7 @@ function clearSeat(s,n,x){
     Math.abs(t.x-x)<width[id]+.24&&Math.abs(t.z-z)<depth[id]+.24&&t.y+h[id]>=.48&&t.y-h[id]<.98)
 }
 function seatMotion(s,n,p,a,dt,end){
+  if(a.target==='computer'||p.seatAnchor?.desk)return deskSeat(s,n,p,a,dt,end,rest)
   const want=a.op==='sit',bench=surfaces.bench
   if(want&&(s.practiceRoom||a.target&&a.target!=='bench'))return end(false,'No supported seat here')
   if(want&&p.seated&&p.seatContact)return end(true,'Already seated on bench')
@@ -815,7 +817,7 @@ function act(s,n,p,dt){
   if(s.practiceRoom&&!['pose','turn','gaze','tilt','walk','sidestep','jump','crouch','raise','salute','wave','look','approach','rest','hold','stand'].includes(op))
     return fail('No props or other bodies in the practice room')
   if(q?.away)return fail(id+' is not in the room')
-  if((p.seated||p.sitProgress)&&!['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look',...seatedOps].includes(op))
+  if((p.seated||p.sitProgress)&&!['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look',...(p.seated==='computer'?['type']:[]),...seatedOps].includes(op))
     return fail('Stand before moving or interacting')
   if(p.brace&&!['walk','sidestep','turn','tilt','gaze','hold','drop','stand'].includes(op)&&!(op==='take'&&a.lift))
     return fail('Both hands support the cube. Drop it first.')

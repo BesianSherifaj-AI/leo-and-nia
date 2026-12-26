@@ -75,7 +75,7 @@ def fields(c):
     add("open", ref=name)
     add("list", what=words(60))
     add("import", kind=one(["plot", "build", "site", "form", "gadget", "thing"]), id=name)
-    add("look", mode=one(["four", "orbit", "exploded", "pins", "front", "right", "back", "left"]), focus=pin)
+    add("look", mode=one(["four", "orbit", "exploded", "section", "pins", "front", "right", "back", "left"]), focus=pin)
     add("orbit", yaw=scalar, pitch=scalar)
     add("save", name=name)
     add("program", file=words(30), text=words(6000))
