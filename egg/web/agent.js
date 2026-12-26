@@ -103,6 +103,9 @@ export function surroundings(s,n){
     if(!items[label]||dist(p,b)<dist(p,items[label]))items[label]=b
   }
   for(const [label,b] of Object.entries(items)){names.small.push(label);if(dist(p,b)<16||zone(b)===place)add(label,b,liesOn(b)?', on '+liesOn(b):'')}
+  // What lies in the chest of the Egg, and fruit that was eaten and is growing back.
+  for(const t of storeAt(s,'egg').things){names.small.push(t.name);near.push([6,t.name+': in the chest in the Egg'])}
+  for(const [id,b] of Object.entries(s.items))if(b.hidden&&b.hidden<1e12&&b.hidden>s.time&&['apple','orange'].includes(id))near.push([6,id+': eaten, there is a new one on the table in '+Math.ceil(b.hidden-s.time)+' seconds'])
   for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t)}
   for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t))
   for(const [label,[x,z]] of Object.entries(indoors)){names.places.push(official[label]||label);if(place!=='out')add(label,{x,z})}
@@ -189,7 +192,9 @@ export function compile(s,n,step){
     case 'body':return job('move the body, '+step.poses.length+' poses',[{op:'body',frames:movement(step.poses)}])
     case 'look':return job('look at '+step.at,[{op:'face',to:ref(step.at),seconds:1.2}])
     case 'point':return job('point at '+step.at,[{op:'point',to:ref(step.at),seconds:clamp(step.seconds||2,1,20)}])
-    case 'take':{up();const f=find(step.what);if(!f.id)return {text:'take '+step.what,ops:[],result:'There is no '+step.what+' to take',bad:true};if(f.thing?.big)return {text:'take '+step.what,ops:[],result:'It is too big to carry',bad:true};const ops=take(f.id);return ops.length?job('take the '+step.what,ops):{text:'take the '+step.what,ops:[],result:'Already in the hand'}}
+    case 'take':{up();const f=find(step.what),kept=!f.id&&storeAt(s,'egg').things.find(t=>t.name.toLowerCase()===named(step.what).toLowerCase())
+      if(kept)return job('take the '+step.what+' out of the chest',[...(p.held&&p.heldLeft?[{op:'drop',hand:'right'}]:[]),...(zone(p)==='in'?[]:[{op:'go',to:'chest'}]),{op:'fetch',what:kept.name,count:1}])
+      if(!f.id)return {text:'take '+step.what,ops:[],result:'There is no '+step.what+' to take',bad:true};if(f.thing?.big)return {text:'take '+step.what,ops:[],result:'It is too big to carry',bad:true};const ops=take(f.id);return ops.length?job('take the '+step.what,ops):{text:'take the '+step.what,ops:[],result:'Already in the hand'}}
     case 'drop':return job('put it down',[...(p.held?[{op:'drop',hand:'right'}]:[]),...(p.heldLeft?[{op:'drop',hand:'left'}]:[])])
     case 'put on':{
       up();const to={'game table':'game','big board':'tray',ground:'floor'}[named(step.where)]||named(step.where)

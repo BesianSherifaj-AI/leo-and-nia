@@ -49,6 +49,16 @@ export function discreet(s,text){
 // A life from before the story was kept. What was said and made is still in the save, so it
 // becomes the beginning of the story, with its real days and times.
 export function recall(s){
+  // For a while things they chose together failed at once through a fault in the program. Those
+  // lines would teach them something wrong about themselves and each other.
+  if(!s.mended){
+    s.mended=1
+    for(const m of Object.values(s.minds)){
+      const old=(m.story||[]).length;if(!old)continue
+      m.story=m.story.filter(l=>!/It did not work: .*The other one left$/.test(l))
+      if(m.story.length<old){m.story.push(m.story.at(-1).slice(0,5)+' You learned: many things you tried lately failed at once because of a fault in the Egg, not because of you or anybody else. It is repaired. They work now.');m.lastFail='';m.storyRev=(m.storyRev||0)+1}
+    }
+  }
   const two=v=>String(v).padStart(2,'0'),day=d=>['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()]+', '+d.getDate()+' '+['January','February','March','April','May','June','July','August','September','October','November','December'][d.getMonth()]+' '+d.getFullYear()
   for(const [n,m] of Object.entries(s.minds)){
     if(m.story!==undefined||!(s.chat||[]).some(c=>c.from===n))continue

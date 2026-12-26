@@ -167,3 +167,16 @@ test('they get to the fruit on the table from everywhere, also when somebody sta
   }
   assert.ok(n>=18,'only '+n+' places tried')
 })
+
+test('they know what is in the chest and take it out when they need it',async()=>{
+  const r=rig(),{s}=r;s.people.Nia.away=true
+  assert.ok((await body(r,'Leo',{do:'take',what:'orange'})).ok);assert.ok((await body(r,'Leo',{do:'put in chest',what:'orange',count:1})).ok)
+  const seen=surroundings(s,'Leo');assert.ok(seen.small.includes('orange'));assert.ok(seen.near.some(l=>/^orange: in the chest/.test(l)))
+  await r.run(80);const q=await body(r,'Leo',{do:'take',what:'orange'});assert.ok(q.ok&&s.people.Leo.held==='orange',q.result)
+  assert.ok((await body(r,'Leo',{do:'put on',where:'piano'})).ok);assert.match(liesOn(s.items.orange),/piano/);assert.ok(!surroundings(s,'Leo').near.some(l=>/in the chest/.test(l)))
+})
+test('memories of failures that were a fault of the program are taken back, once and honestly',()=>{
+  const s=createWorld(),m=s.minds.Leo;m.story=['11:40 You said: “Hello”','11:41 It did not work: nap. The other one left','11:42 It did not work: go to pond. The door is locked'];delete s.mended
+  upgrade(s);assert.equal(m.story.length,3);assert.ok(!m.story.some(l=>/other one left/.test(l)));assert.match(m.story[2],/^11:42 You learned: .*fault in the Egg/)
+  const before=JSON.stringify(m.story);upgrade(s);assert.equal(JSON.stringify(m.story),before)
+})
