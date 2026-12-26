@@ -7,37 +7,14 @@ import {land,pitch,pond,campfire,boardSpots,landmarks,makers} from './places.js'
 import {thingSize} from './things.js'
 import {createBlocks} from './blocks.js'
 import {createShapes} from './shapes3d.js'
-import {paintBoard} from './ink.js'
+import {boardAt} from './boardview.js'
+export {boardAt}
 import {createLabels} from './labels.js'
 import {loadModel,pieces} from './glb.js'
 import {kit} from './things.js'
 
 const PI=Math.PI,TAU=PI*2,clamp=T.MathUtils.clamp,RAD=PI/180
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
-
-// One whiteboard with frame, legs and tray. The surface repaints only what is new.
-export function boardAt(make,parent,id='wall'){
-  const {group,mesh,box,texture,contact,keep,bake}=make,wood=0xbf8856,oak=0xd9ab70,charcoal=0x344640
-  const fixtures=group(parent),tray=group(parent)
-  box(fixtures,0xb68e65,0,1.65,-4.49,4.32,2.34,.26)
-  box(fixtures,charcoal,0,1.65,-4.332,4.12,2.12,.135)
-  for(const x of [-1.75,1.75]){
-    box(fixtures,charcoal,x,.22,-4.46,.078,.46,.11);box(fixtures,charcoal,x,.026,-4.43,.23,.052,.45)
-    box(tray,wood,x,.36,-4.06,.094,.72,.25);contact(tray,x,-4.06,.55,.79)
-  }
-  box(tray,oak,0,.672,-3.97,4,.096,.48);box(tray,wood,0,.63,-3.973,4.01,.025,.49);bake(tray)
-  box(fixtures,0xfff6dc,0,2.775,-4.195,3.35,.048,.093);bake(fixtures,true)
-  const white=texture(2048,1024,(c,w,h)=>{c.fillStyle='white';c.fillRect(0,0,w,h)})
-  const mat=keep(new T.MeshStandardMaterial({map:white,roughness:.94,emissive:0x535658,emissiveMap:white}))
-  const sheet=mesh(fixtures,new T.PlaneGeometry(4,2),mat,0,1.65,-4.25,false);sheet.userData.board=id
-  let painted=null,length=0,last
-  function paint(lines){
-    if(lines===painted&&lines.length===length&&last===lines.at(-1))return
-    const more=length>0&&lines.length>length&&lines[length-1]===last
-    paintBoard(white.image,lines,more?length:0);painted=lines;length=lines.length;last=lines.at(-1);white.needsUpdate=true
-  }
-  return {fixtures,tray,sheet,white,paint}
-}
 
 export function createOutside({scene,parent,fx,make,dot}){
   const {group,mesh,box,oval,cyl,torus,pipe,bake,texture,keep,rand,scrap}=make

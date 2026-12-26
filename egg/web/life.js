@@ -3,7 +3,7 @@
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
-import {catalog,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf} from './agenda.js'
+import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf} from './agenda.js'
 import {compile,scene,surroundings,doingText,spread,ground,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
@@ -15,7 +15,7 @@ import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.
 import {strokes} from './drawing.js'
 import {expand} from './build.js'
 import {compose,styleNames} from './music.js'
-import {limits,strokeOps,strokeText,place,views,phrase} from './own.js'
+import {limits,strokeOps,strokeText,drawTurn,seeDrawing,place,views,phrase} from './own.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes} from './mind.js'
@@ -659,7 +659,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       a.title=name;a.jobs=[{text:'put “'+name+'” together',ops:[{op:'make',thing:{name,what,size,does,speed,parts,tone:r.gadgetTone??r.tone}}]}]
     }],
     play:(n,a)=>[playText(s,n),r=>{a.jobs=[playJob(s,n,r.move)]}],
-    stroke:(n,a)=>[{image:(a.turn||a.mate)&&s.minds[n].vision!==false?picture?.(sheet(a),a.side)||undefined:undefined,mate:a.mate||undefined,side:a.side||undefined},r=>{
+    stroke:(n,a)=>[seeDrawing(s,n,a,picture,eyes),r=>{
+      if(!r.strokes.length||r.strokes[0].d!==undefined)return drawTurn(s,n,a,r,boardFor)
       const fresh=[]
       for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}}
       a.ops=[...(a.ops||[]),...fresh].slice(0,160);if(r.title)a.name=r.title

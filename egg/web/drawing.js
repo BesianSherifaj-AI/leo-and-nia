@@ -46,13 +46,21 @@ function arc(line,a,rx,ry,rotation,large,sweep,d,tol){
   emit(line,d)
 }
 
-function svg(text,tol){
+export function svg(text,tol=.055){
   // Bounded path grammar. Each M lifts the pen, including within a single named part.
-  if(!/^[Mm]/.test(text))fail()
+  if(!/^[Mm]/.test(text)||text.length>2400||/,,|,\s*[,a-z]|[a-z]\s*,|,\s*$/i.test(text))fail()
   const tokens=text.match(/[A-Za-z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[^\s,]/g)||[]
   const lines=[]
   let i=0,p=[0,0],line,cmd,lastQ,lastC
   const read=()=>{const n=Number(tokens[i++]);return Number.isFinite(n)&&Math.abs(n)<=1000?n:fail()}
+  // SVG allows the two arc flags to touch one another and the next number.
+  const flag=()=>{
+    const word=tokens[i]
+    if(!/^[01]/.test(word||''))fail()
+    if(word.length===1)i++
+    else tokens[i]=word.slice(1)
+    return Number(word[0])
+  }
   while(i<tokens.length){
     if(/^[A-Za-z]$/.test(tokens[i]))cmd=tokens[i++]
     if(!cmd)fail()
@@ -73,7 +81,7 @@ function svg(text,tol){
       q=op==='Q'?xy():reflect(lastQ)
       const d=xy(),convert=u=>[(u[0]+2*q[0])/3,(u[1]+2*q[1])/3]
       cubic(line,p,convert(p),convert(d),d,tol)
-    }else if(op==='A')arc(line,p,read(),read(),read(),read(),read(),xy(),tol)
+    }else if(op==='A')arc(line,p,read(),read(),read(),flag(),flag(),xy(),tol)
     else fail()
     if(lines.length>24)fail()
     p=line.at(-1);lastQ=q;lastC=c

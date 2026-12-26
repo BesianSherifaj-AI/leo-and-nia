@@ -3,6 +3,7 @@
 //   voice, piano, effects, music = 0 to 1          cam=auto|wide|the name of a resident
 //   follow=a name: the camera stays with that resident
 //   cam=stage follows the host's lens. stage-full, stage-close or stage-orbit pin it.
+import {showOnStream} from './ink.js'
 import {connect} from './remote.js'
 import {createStageCast} from './stagecast.js'
 import {createScene} from './scene.js'
@@ -122,6 +123,7 @@ function frame(now){
   const stage=stageCast.update(s,dt,scene.setShot,q.get('follow')?'follow':cam)
   const view=stage||(cam==='auto'?director.update(s,dt,scene.setShot,Vector3):q.get('follow')||cam==='wide'?'Orbit':cam)
   sound.update(s)
+  showOnStream(s.featured)
   const lens=stage||lensOf(s,view,director.subject);scene.render(s,lens,dt);$('tube').hidden=lens!=='Scope';if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
   if(ui!=='none')caption(s)
   showAlert(now)

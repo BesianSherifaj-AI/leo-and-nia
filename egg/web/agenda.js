@@ -436,10 +436,11 @@ const own={
       const ink=pen(s,n,a),h=ink?hold(s,n,ink,a):'wait'
       if(ink&&h&&h!=='wait'&&h.some(op=>op.op==='take'))a.tool=ink
       if(h)return h==='wait'?wait(1.5):act(h)
-      if(!atBoard(p,a.board))return act([toBoard(a)])
+      if(!atBoard(p,a.board)&&!['table','tablet','floor'].includes(a.place))return act([toBoard(a)])
       a.ops??=[]
       const index=made(s,n,a,'draw')
       if(index<a.ops.length)return act(a.ops.slice(index,index+5))
+      if(a.study&&!a.then){const look=a.study;delete a.study;return act([look])}
       if(!a.then)return {need:'stroke'}
       a.finished=true
       if(a.then==='give up'||!a.ops.length){
@@ -450,7 +451,7 @@ const own={
       const mate=a.mate&&doing(s,a.mate),both=mate?.kind==='draw'&&mate.board===a.board
       if(both&&!mate.finished){record(s,n,'draw','finished one half of a drawing with '+a.mate);a.half=true;(sheet(s,a).artists??=[]).push(n);return act([{op:'walk',amount:-.6}])}
       const crew=[...new Set([n,...(sheet(s,a).artists||[]),...(both?[a.mate]:[])])].sort();sheet(s,a).artists=null
-      sheet(s,a).boardTitle={title:a.title,by:crew.join(' & '),ask:a.ask||null}
+      sheet(s,a).boardTitle={title:a.title,series:a.series||'',by:crew.join(' & '),ask:a.ask||null}
       record(s,n,'draw','finished drawing “'+a.title+'”',{ask:a.ask||null})
       return act([{op:'walk',amount:-.6}])
     }

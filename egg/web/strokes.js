@@ -1,0 +1,147 @@
+// Drawing units are isotropic. Geometry and pen travel run in Node as well
+// as the worker. No DOM, SVG document, fonts, URLs or guessed composition.
+import {Color} from './vendor/three.module.min.js'
+import {svg} from './drawing.js'
+import {lettering} from './lettering.js'
+
+export const tools='pencil hard soft ink marker chalk charcoal pastel watercolour oil acrylic spray neon eraser smudge knife'.split(' ')
+export const papers='whiteboard sketch watercolour canvas black wood wall'.split(' ')
+export const places='board easel table wall floor tablet'.split(' ')
+export const layers=['background','main','details','guide']
+const bad=why=>{throw Error(why)}
+const num=(x,min=-1000,max=1000)=>Number.isFinite(x)&&x>=min&&x<=max?x:bad('Expected a number from '+min+' to '+max+'.')
+const one=(x,list)=>list.includes(x)?x:bad('Unknown '+x+'. Choose '+list.join(', ')+'.')
+const round=x=>Math.round(x*10000)/10000
+export function pigment(value){
+  const name=String(value).trim().toLowerCase()
+  if(/^#[a-f\d]{6}$/.test(name))return name
+  if(Object.hasOwn(Color.NAMES,name))return '#'+Color.NAMES[name].toString(16).padStart(6,'0')
+  bad('Unknown colour '+name+'. Use #rrggbb or a CSS colour name.')
+}
+export function box(paths){
+  let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity
+  for(const path of paths)for(const [u,v] of path){x=Math.min(x,u);y=Math.min(y,v);r=Math.max(r,u);b=Math.max(b,v)}
+  return [x,y,r,b]
+}
+export function geometry(d,by=''){
+  if(typeof d!=='string'||d.length>2400)bad('Use at most 2400 characters of path data.')
+  d=d.trim().replace(/^path\s+/i,'')
+  if(/^[Mm]/.test(d))return svg(d)
+  const match=/^text\s+([-+.\d]+)[,\s]+([-+.\d]+)[,\s]+([+.\d]+)\s+(.+)$/i.exec(d)
+  if(match)return lettering(match[4],num(+match[1]),num(+match[2]),num(+match[3]),by)
+  const [op,...values]=d.toLowerCase().split(/[,\s]+/),v=values.map(q=>num(Number(q)))
+  const [x,y,w,h]=v
+  if((op==='line'&&v.length===4)||(op==='polygon'&&v.length>=6&&v.length%2===0)){
+    const p=[]
+    for(let i=0;i<v.length;i+=2)p.push(v.slice(i,i+2))
+    if(op==='polygon')p.push(p[0])
+    return [p]
+  }
+  if(op==='rect'&&v.length===4&&w>0&&h>0)return [[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]]]
+  if(op==='circle'&&v.length===3&&w>0||op==='ellipse'&&v.length===4&&w>0&&h>0){
+    const ry=h??w,n=4*Math.ceil(Math.max(6,Math.sqrt(Math.max(w,ry))*2.8)),p=[]
+    for(let i=0;i<n;i++)p.push([x+w*Math.cos(i*2*Math.PI/n),y+ry*Math.sin(i*2*Math.PI/n)])
+    return [[...p,p[0]]]
+  }
+  bad('Expected SVG path data, line, rect, circle, ellipse, polygon or text.')
+}
+function pair(v){
+  if(!Array.isArray(v)||v.length!==2)bad('Expected [x,y].')
+  return [num(v[0]),num(v[1])]
+}
+export function transform(paths,t,center){
+  const [cx,cy]=pair(t.pivot??center),[dx,dy]=pair(t.move??[0,0]),a=num(t.turn??0)*Math.PI/180
+  const mirror=one(t.mirror??'',['','x','y','both']),k=num(t.scale??1,.01,30)
+  const sx=k*(['x','both'].includes(mirror)?-1:1),sy=k*(['y','both'].includes(mirror)?-1:1)
+  return paths.map(p=>p.map(([x,y])=>{
+    const u=(x-cx)*sx,v=(y-cy)*sy
+    return [round(cx+dx+u*Math.cos(a)-v*Math.sin(a)),round(cy+dy+u*Math.sin(a)+v*Math.cos(a))]
+  }))
+}
+export function middle(paths){
+  const [x,y,r,b]=box(paths)
+  return [(x+r)/2,(y+b)/2]
+}
+export function checkBounds(paths){
+  const [x,y,r,b]=box(paths)
+  if(x<0||y<0||r>150||b>100||!Number.isFinite(x+y+r+b))bad('Outside the sheet [0,0]–[150,100]. Bounds '+[x,y,r,b].map(round).join(', ')+'. No marks made.')
+}
+export const length=p=>p.reduce((n,[x,y],i)=>i?n+Math.hypot(x-p[i-1][0],y-p[i-1][1]):0,0)
+// Even-odd scan conversion. A concavity or hole always lifts the hand.
+// Solid rows sweep a broad flat brush, clipped at the chosen contour.
+export function sweeps(shape,pattern,width){
+  const out=[],q=pattern==='hatch'?Math.SQRT1_2:1,s=pattern==='hatch'?Math.SQRT1_2:0
+  const edges=shape.map(p=>p.map(([x,y])=>[q*x+s*y,q*y-s*x]))
+  const back=(x,y)=>[round(q*x-s*y),round(s*x+q*y)]
+  const [,top,,bottom]=box(edges),span=bottom-top
+  const gap=pattern==='solid'?Math.max(1.8,width*.87):Math.max(2.25,width*2.35)
+  const rows=Math.max(1,Math.ceil(span/gap))
+  for(let j=0;j<rows;j++){
+    const y=top+(j+.5)*span/rows,xs=[]
+    for(const p of edges)for(let i=0;i<p.length;i++){
+      const [x0,y0]=p[i],[x1,y1]=p[(i+1)%p.length]
+      if((y0>y)!==(y1>y))xs.push(x0+(x1-x0)*(y-y0)/(y1-y0))
+    }
+    xs.sort((a,b)=>a-b)
+    const row=[]
+    for(let i=1;i<xs.length;i+=2){
+      const a=xs[i-1],b=xs[i]
+      if(b-a<.0001)continue
+      if(pattern==='dots'){
+        const count=Math.max(1,Math.floor((b-a)/gap))
+        for(let k=0;k<count;k++)row.push([back(a+(k+.5)*(b-a)/count,y)])
+      }else row.push([back(a,y),back(b,y)])
+    }
+    out.push(...(j%2?row.reverse().map(p=>p.reverse()):row))
+    if(out.length>1000)bad('More than 1000 fill motions. Increase width or reduce the area.')
+  }
+  if(!out.length)bad('The fill has no area.')
+  return out
+}
+export function pathsFor(m){
+  const rows=m.fill?sweeps(m.shape,m.pattern,m.width):[]
+  return {rows:rows.length,paths:m.color?[...rows,...m.shape]:rows}
+}
+export function medium(t){
+  const tool=one(t.tool||'ink',tools),layer=one(t.guide?'guide':t.layer||'main',layers)
+  const width=num(t.width??1,.05,20),opacity=num(t.opacity??1,0,1)
+  const pressure=pair(t.pressure??[1,1]).map(v=>num(v,0,2))
+  const color=t.color==='none'?null:pigment(t.color||'#24323d')
+  const fill=t.fill&&t.fill!=='none'?pigment(t.fill===true?color:t.fill):null
+  const pattern=one(t.pattern||'solid',['solid','hatch','dots'])
+  if(fill&&['smudge','eraser'].includes(tool))bad('Use an unfilled path for smudging or erasing.')
+  if(!color&&!fill)bad('Supply a stroke colour or fill.')
+  if(t.pattern&&!fill)bad('A pattern needs a fill colour.')
+  return {tool,layer,width,opacity,pressure,color,fill,pattern}
+}
+// A repeat includes the original. Subsequent copies receive the specified
+// step around the same pivot. A group uses a single common bounding box.
+export function compile(input,{by='Artist',side='',paper='whiteboard',place='board',board='wall'}={}){
+  if(!Array.isArray(input)||input.length>24)bad('At most 24 strokes per turn.')
+  one(paper,papers);one(place,places);one(side,['','left','right'])
+  const out=[]
+  let cost=0
+  function add(t,shape){
+    checkBounds(shape)
+    if(out.length>=48)bad('At most 48 strokes including repeats.')
+    const m={...medium(t),shape,by,side,paper,place,part:String(t.part||'').slice(0,40)}
+    const {paths}=pathsFor(m)
+    cost+=paths.reduce((n,p)=>n+p.length,0)
+    if(cost>4500)bad('More than 4500 pen points. Split this turn.')
+    out.push({op:'draw',target:'board',board,strokes:m})
+  }
+  for(const t of input){
+    const group=t.group??[t]
+    if(!Array.isArray(group)||!group.length||group.length>24)bad('A group needs 1–24 strokes.')
+    const raw=group.map(p=>geometry(p.d,by))
+    const pivot=middle(raw.flat())
+    const count=num(t.repeat??1,1,24)
+    if(!Number.isInteger(count))bad('Use a whole repeat count.')
+    let shapes=raw.map(p=>transform(p,t,pivot))
+    for(let k=0;k<count;k++){
+      if(k)shapes=shapes.map(p=>transform(p,t.step||{},t.pivot||pivot))
+      group.forEach((p,i)=>add({...t,...p},shapes[i]))
+    }
+  }
+  return out
+}

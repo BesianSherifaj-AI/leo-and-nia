@@ -53,6 +53,7 @@ export function connect(key,{ready,change,error,note,closed,state}){
     const sheets=c.s.sheets??={wall:[],garden:[]}
     for(const [id,lines] of Object.entries(packet.sheets||{}))sheets[id]=lines
     for(const [id,lines] of Object.entries(packet.inks||{}))sheets[id]=sheets[id].concat(lines)
+    for(const [id,[start,tail]] of Object.entries(packet.inkTail||{}))sheets[id]=sheets[id].slice(0,start).concat(tail)
     c.s.lines=sheets.wall
     frames.push(moving(snap));if(frames.length>14)frames.shift()
     const now=performance.now()/1000,fresh=now-snap.time

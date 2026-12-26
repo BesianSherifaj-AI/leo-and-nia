@@ -147,9 +147,9 @@ export function activity(s,n,p,a,dt,end,k){
       if(a.t<1.7)return
       const used=new Set(s.gallery.map(g=>g.slot)),slot=gallerySlots.findIndex((_,i)=>!used.has(i))
       const old=slot<0?s.gallery.shift():null
-      const lines=page.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03||l[6]).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),...l.slice(4)])
+      const lines=page.lines.some(l=>l[7]?.shape)?page.lines.slice():page.lines.filter(l=>l[4]!=='#ffffff'||l[5]>.03||l[6]).map(l=>[...l.slice(0,4).map(v=>Math.round(v*1000)/1000),...l.slice(4)])
       s.gallery.push({id:++s.serial,slot:old?old.slot:slot,title:a.text||page.boardTitle?.title||'Untitled',
-        by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),lines:lines.slice(-2600)})
+        by:page.boardTitle?.by||n,ask:page.boardTitle?.ask||null,at:round(s.time),series:page.boardTitle?.series||'',lines})
       // The wall has six places. The album keeps every drawing.
       s.album.push({...s.gallery.at(-1),slot:undefined});if(s.album.length>120)s.album.shift()
       page.lines=[];page.boardTitle=null;page.artists=null;s.heavy++

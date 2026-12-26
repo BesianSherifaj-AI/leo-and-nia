@@ -13,7 +13,7 @@ import {weathers,moods,landmarks,lots} from './places.js'
 import {shapes,materials,colours,about as shapeAbout} from './forms.js'
 import {HELP} from './chips.js'
 import {foods} from './senses.js'
-import {paintBoard,paintPiece} from './ink.js'
+import {paintBoard,paintPiece,savePNG} from './ink.js'
 
 const metres=n=>(Math.round(n*10)/10)+' m',clock=t=>String(Math.floor(t)).padStart(2,'0')+':'+String(Math.floor(t%1*60)).padStart(2,'0')
 const things_=['football','ball','apple','orange','block','pen','pen2','pen3','eraser','eraser2','spray'],itemName={ball:'Basketball',football:'Football',pen:'Pen 1',pen2:'Pen 2',pen3:'Pen 3',eraser:'Eraser 1',eraser2:'Eraser 2',spray:'Spray can',block:'Toy block'}
@@ -208,10 +208,10 @@ export function createPanels(app){
     paper.onpointerdown=e=>{paper.setPointerCapture(e.pointerId);const p=at(e);board.drawing=[p,[p[0]+.001,p[1]]]}
     paper.onpointermove=e=>{if(!board.drawing)return;for(const q of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){const p=at(q),l=board.drawing.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])<.003)continue;mine.push([...l,...p,board.color,board.width,...(board.style==='marker'?[]:[board.style])]);board.drawing.push(p)}draw();if(board.drawing.length>40||performance.now()-board.sent>140)flush()}
     paper.onpointerup=paper.onpointercancel=()=>{if(board.drawing?.length===2)mine.push([...board.drawing[0],...board.drawing[1],board.color,board.width]);flush();board.drawing=null}
-    const save=(rows,name)=>{const k=h('canvas',{width:1800,height:rows.wide?900:1125});if(rows.wide){const q=k.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,k.width,k.height);paintBoard(k,rows.lines)}else paintPiece(k,rows.lines);const a=h('a',{href:k.toDataURL('image/png'),download:name.replace(/[^\p{L}\p{N} -]/gu,'')+'.png'});a.click()}
+    const save=(rows,name)=>{if(!rows.wide)return savePNG(rows.lines,name);const k=h('canvas',{width:4096,height:2048});if(rows.wide){const q=k.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,k.width,k.height);paintBoard(k,rows.lines)}else paintPiece(k,rows.lines);const a=h('a',{href:k.toDataURL('image/png'),download:name.replace(/[^\p{L}\p{N} -]/gu,'')+'.png'});a.click()}
     const album=c.list(()=>{
       const all=[...H().album||[]].reverse(),wall=new Set((s().gallery||[]).map(g=>g.id))
-      return all.length?all.map(g=>{const k=h('canvas',{width:340,height:212});paintPiece(k,g.lines);return h('figure',null,k,h('figcaption',null,g.title,h('small',{style:{display:'block'}},'by '+(g.by==='You'?'you':g.by)+(wall.has(g.id)?', on the wall':''))),row(button('Show',()=>send('board','show',board.id,g.id),'',{title:'Put it back on the board above'}),wall.has(g.id)?button('Take off',()=>send('album','unhang',g.id)):button('Hang up',()=>send('album','hang',g.id)),button('PNG',()=>save({lines:g.lines},g.title)),button('Delete',()=>send('album','drop',g.id))))}):h('p.empty',null,'Every finished drawing is kept here.')
+      return all.length?all.map(g=>{const k=h('canvas',{width:340,height:212});paintPiece(k,g.lines);return h('figure',null,k,h('figcaption',null,g.title,h('small',{style:{display:'block'}},'by '+(g.by==='You'?'you':g.by)+(wall.has(g.id)?', on the wall':''))),row(button('Show',()=>send('board','show',board.id,g.id),'',{title:'Put it back on the board above'}),wall.has(g.id)?button('Take off',()=>send('album','unhang',g.id)):button('Hang up',()=>send('album','hang',g.id)),button('PNG',()=>save({lines:g.lines},g.title)),button('On stream',()=>send('board','feature',board.id,g.id)),button('Delete',()=>send('album','drop',g.id))))}):h('p.empty',null,'Every finished drawing is kept here.')
     },()=>(H().album||[]).map(g=>g.id).join()+'/'+(s().gallery||[]).map(g=>g.id).join(),'div.album')
     const colors=['#2b2f36','#c8402f','#e8862e','#f0c02e','#4c9a4f','#1f8a86','#2f74c9','#7e58b5','#e58fb0','#7c5335']
     const inks=h('div.chips',null,colors.map(k=>{const b=button('',()=>{board.color=k;app.refresh()},'',{title:k,style:{background:k,width:'24px',height:'24px',padding:'0'}});c.bind(()=>{b.style.outline=board.color===k?'2px solid var(--ink)':'';b.style.outlineOffset='2px'});return b}),c.color('Own',()=>board.color,v=>{board.color=v;app.refresh()}))
@@ -219,7 +219,8 @@ export function createPanels(app){
       group(null,paper,who,inks,c.segments([['marker','Marker'],['chalk','Chalk'],['spray','Spray'],['neon','Neon'],['eraser','Eraser']],()=>board.style,v=>{board.style=v},'Brush'),
         c.slider('Brush size',{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
         h('div.chips',null,button('Look at it',()=>board.id==='wall'?app.goTo(0,-3.6,4,.9):app.goTo(-6.2,11.4,6,.6)),button('Keep in the album',()=>send('board','keep',board.id)),button('Save as PNG',()=>save({lines:lines(),wide:true},'Board')),sure('Wipe',()=>send('board','wipe',board.id)))),
-      group('Album',album)]
+      c.slider('Drawing speed',{min:.25,max:3,step:.25,get:()=>s().drawSpeed||1,set:v=>send('board','speed',board.id,v),show:v=>v+'\u00d7'}),
+      group('Album',button('Back to live room',()=>send('board','feature',board.id,0)),album)]
   }
   make.boards.pick=id=>{board.id=id}
 

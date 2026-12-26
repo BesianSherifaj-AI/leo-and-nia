@@ -26,19 +26,126 @@ export function ink(c,line,X,Y,k,paper='#ffffff',least=1){
   c.restore()
 }
 // The whole board, 4 by 2 metres.
-export function paintBoard(canvas,lines,from=0){
+function oldBoard(canvas,lines,from=0){
   const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height
   if(!from){c.fillStyle='#fff';c.fillRect(0,0,w,h)}
   c.lineCap='round'
   for(let i=from;i<lines.length;i++)ink(c,lines[i],x=>x*w,y=>y*h,w/4)
 }
 // A framed piece: only the used part of the board, in the middle of the sheet.
-export function paintPiece(canvas,lines,paper='#fffdf6'){
+function oldPiece(canvas,lines,paper='#fffdf6'){
   const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height
   c.fillStyle=paper;c.fillRect(0,0,w,h);c.lineCap='round'
   let x0=1,x1=0,y0=1,y1=0
   for(const l of lines){if(l[6]==='eraser')continue;x0=Math.min(x0,l[0],l[2]);x1=Math.max(x1,l[0],l[2]);y0=Math.min(y0,l[1],l[3]);y1=Math.max(y1,l[1],l[3])}
-  if(x1<=x0||y1<=y0)return
+  if(x1<x0||y1<y0)return
+  if(x1===x0){x0-=.01;x1+=.01}
+  if(y1===y0){y0-=.02;y1+=.02}
   const k=Math.min(w*.86/((x1-x0)*4),h*.84/((y1-y0)*2)),X=x=>w/2+(x-(x0+x1)/2)*4*k,Y=y=>h/2+(y-(y0+y1)/2)*2*k
   for(const l of lines)ink(c,l,X,Y,k,paper,1.4)
+}
+
+import {lay,ground} from './media.js'
+import {frameFor} from './board.js'
+import {layers} from './strokes.js'
+
+const pictures=new WeakMap()
+const modern=l=>!!l[7]?.shape
+function viewBox(mode,side,zoom){
+  if(mode==='board')return [-2,0,4,2]
+  if(side&&!zoom)return [-1.88,.61,3.76,1.22]
+  const f=frameFor(side),[x,y,w,h]=zoom||[0,0,150,100],k=f.w/150
+  return [f.x+(x-75)*k,2.65-f.y+(y-50)*k,w*k,h*k]
+}
+function matrix(c,f,k,X,Y){
+  const q=k*f.w/150
+  c.setTransform(q,0,0,q,X(f.x-f.w/2),Y(2.65-f.y-f.w/3))
+}
+// Cache the stable prefix beneath the working stroke. Compare immutable
+// records, including replacements of an earlier layer or a partner's mark.
+export function paintPage(canvas,lines,{mode='piece',side='',zoom,paper='#fffdf6'}={}){
+  const w=canvas.width,h=canvas.height
+  const [left,top,wide,tall]=viewBox(mode,side,zoom)
+  const k=Math.min(w/wide,h/tall),X=x=>w/2+(x-left-wide/2)*k,Y=y=>h/2+(y-top-tall/2)*k
+  const stock=new Map()
+  const buckets=layers.map(()=>[])
+  for(const l of lines){
+    const m=l[7]
+    if(m?.shape)stock.set(m.side,mode==='board'&&m.place==='floor'?'clear':m.paper)
+    buckets[modern(l)?layers.indexOf(m.layer):1].push(l)
+  }
+  const sorted=buckets.flat(),first=sorted.findIndex(l=>l[7]?.trace),stable=first<0?sorted.length:first
+  const key=JSON.stringify([w,h,left,top,wide,tall,paper,...stock])
+  let cache=pictures.get(canvas)
+  if(!cache||cache.key!==key||cache.rows.length>stable||cache.rows.some((l,i)=>l!==sorted[i])){
+    const bitmap=cache?.bitmap||(typeof OffscreenCanvas==='function'?new OffscreenCanvas(w,h):document.createElement('canvas'))
+    bitmap.width=w;bitmap.height=h
+    const c=bitmap.getContext('2d',{willReadFrequently:true})
+    c.fillStyle=paper;c.fillRect(0,0,w,h)
+    for(const [part,kind] of stock){matrix(c,frameFor(part),k,X,Y);if(kind==='clear')c.clearRect(0,0,150,100);else ground(c,kind)}
+    c.resetTransform()
+    cache={bitmap,rows:[],key,wet:[]};pictures.set(canvas,cache)
+  }
+  const draw=(g,i,stop,wet)=>{
+    for(;i<stop;i++){
+      const l=sorted[i]
+      if(modern(l)){
+        matrix(g,frameFor(l[7].side),k,X,Y)
+        lay(g,l[7],wet)
+      }else{
+        g.resetTransform();g.lineCap='round'
+        ink(g,l,u=>X(4*u-2),v=>Y(v*2),k,'#ffffff',1)
+      }
+    }
+    g.resetTransform()
+  }
+  if(cache.rows.length<stable){
+    draw(cache.bitmap.getContext('2d'),cache.rows.length,stable,cache.wet)
+    cache.rows=sorted.slice(0,stable)
+  }
+  const c=canvas.getContext('2d')
+  c.save();c.resetTransform();c.clearRect(0,0,w,h);c.drawImage(cache.bitmap,0,0)
+  if(stable<sorted.length)draw(c,stable,sorted.length,cache.wet.slice())
+  c.restore()
+}
+export function paintBoard(canvas,lines,from=0){
+  if(lines.some(modern))return paintPage(canvas,lines,{mode:'board',paper:'#fff'})
+  if(pictures.delete(canvas))from=0
+  oldBoard(canvas,lines,from)
+}
+export function paintPiece(canvas,lines,paper='#fffdf6'){
+  if(!lines.some(modern)){pictures.delete(canvas);return oldPiece(canvas,lines,paper)}
+  const paired=lines.some(l=>l[7]?.side)
+  paintPage(canvas,lines,{mode:'piece',paper,side:paired?'both':''})
+}
+export function patternCanvas(lines,width=1024){
+  const c=document.createElement('canvas')
+  c.width=Math.max(64,Math.min(4096,width));c.height=Math.round(c.width*2/3)
+  paintPiece(c,lines)
+  return c
+}
+export function savePNG(lines,title='Drawing'){
+  const canvas=patternCanvas(lines,4096)
+  canvas.toBlob(blob=>{
+    if(!blob)return
+    const a=document.createElement('a'),url=URL.createObjectURL(blob)
+    a.href=url;a.download=title.replace(/[^\p{L}\p{N} -]/gu,'')+'.png';a.click()
+    setTimeout(()=>URL.revokeObjectURL(url),30000)
+  },'image/png')
+}
+
+let showcase
+export function showOnStream(piece){
+  if(!piece){if(showcase)showcase.hidden=true;return}
+  if(!showcase){
+    showcase=document.createElement('canvas')
+    showcase.width=1800;showcase.height=1200
+    Object.assign(showcase.style,{position:'fixed',inset:'0',width:'min(96vw,139vh)',height:'auto',margin:'auto',aspectRatio:'3/2',boxShadow:'0 0 0 100vw #121617f5',pointerEvents:'none',zIndex:20})
+    document.body.append(showcase)
+  }
+  showcase.hidden=false
+  if(showcase.dataset.id!==String(piece.id)){
+    paintPiece(showcase,piece.lines)
+    showcase.dataset.id=String(piece.id)
+  }
 }

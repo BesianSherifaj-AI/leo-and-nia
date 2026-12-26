@@ -2,6 +2,7 @@
 state, says where its hand goes, and looks again. There are no templates here."""
 import json
 import manual
+import ability_draw
 import re
 
 from safety import speech, tidy
@@ -66,6 +67,8 @@ def roomy(c):
 
 def request(kind, c):
     """Rules, present task, fields and inference options for one voluntary turn."""
+    if kind == "stroke" and c.get("studio"):
+        return ability_draw.request(c)
     if kind == "stroke":
         mate = tidy(c.get("mate"), 20)
         pair = (f" Shared board with {mate}. Your x 0–100 spans the {tidy(c.get('side'), 12)} half of the whole board." if mate else "")
@@ -154,6 +157,8 @@ def checked(kind, r):
                     if any(abs(v) > 10 for v in values.get(side, [])):
                         raise ValueError(f"{side} takes three chest offsets in metres, each within -10 to 10. "
                                          f"Use {side}Shoulder, {side}ShoulderOut and {side}Elbow for angles.")
+    if kind == "stroke" and any("d" in row for row in r["strokes"]):
+        return ability_draw.checked(r)
     if kind == "stroke":
         for row in r.get("strokes", []):
             row["color"], row["name"], row["part"] = INK[row["color"]], row["color"], tidy(row["part"], 26)

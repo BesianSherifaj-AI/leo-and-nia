@@ -4,7 +4,7 @@ import {blockGeometry,detailPieces} from './blocks.js'
 import * as T from './vendor/three.module.min.js'
 import {solids,plot,hoop,gallerySlots,lots,trees,land as area,pitch,pond,makers,campfire,boardSpots,landmarks} from './places.js'
 import {createOutside} from './outside.js'
-import {paintPiece} from './ink.js'
+import {galleryAt} from './boardview.js'
 import {cellPoint} from './build.js'
 import {winner} from './activities.js'
 import {createFurniture} from './furniture.js'
@@ -340,26 +340,8 @@ gl_FragColor=vec4(c,1.);
     }
   }
 
-  // Framed drawings are textures painted once from the measured strokes.
-  const frames=parts.gallery=group(room),canvases=gallerySlots.map(t=>{
-    const g=group(frames,t.x,t.y,t.z);g.rotation.y=t.a+PI
-    for(const [x,y,w,h] of [[0,.335,1.2,.05],[0,-.335,1.2,.05],[-.575,0,.05,.62],[.575,0,.05,.62]])box(g,brass,x,y,.012,w,h,.045)
-    box(g,0x5b4636,0,0,-.012,1.16,.68,.02);bake(g)
-    const image=document.createElement('canvas');image.width=768;image.height=432
-    const map=keep(new T.CanvasTexture(image));map.colorSpace=T.SRGBColorSpace;map.anisotropy=8
-    const sheet=mesh(g,new T.PlaneGeometry(1.1,.62),std(0xffffff,{map,roughness:.95}),0,0,.008,false)
-    const plate=box(g,brass,0,-.42,.01,.34,.05,.012)
-    return {g,image,map,sheet,plate,id:-1}
-  })
-  function drawFrames(s){
-    canvases.forEach((f,i)=>{
-      const piece=s.gallery.find(g=>g.slot===i),id=piece?.id||0
-      if(f.id===id)return
-      f.id=id;f.g.visible=!!piece
-      if(!piece)return
-      paintPiece(f.image,piece.lines);f.map.needsUpdate=true
-    })
-  }
+  const {frames,drawFrames}=galleryAt(make,room,gallerySlots)
+  parts.gallery=frames
 
   // ---------- Light ----------
   const lampLight=new T.PointLight(0xffc27a,8,9,1.7);lampLight.position.set(solids.lamp.x+.12,1.72,solids.lamp.z+.1);room.add(lampLight)
