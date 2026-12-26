@@ -1,9 +1,11 @@
+import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
 import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom} from './places.js'
 import {legs,plan,straight,zone} from './nav.js'
+import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
 import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
 import {checkThing,thingSize,isMachine} from './things.js'
@@ -15,7 +17,7 @@ import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
-export const openOps=['control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+export const openOps=['control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -31,13 +33,11 @@ export function openStep(s,a){
   for(const k of ['run','left','force','reverse'])if(a[k])step[k]=true
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
   if(a.op==='body')step.frames=frames(a.frames)
+  if(a.op==='collect')step.id=a.id
   if(a.op==='blocks'){
     if(!Array.isArray(a.list)||!a.list.length||a.list.length>200)throw Error('Name one to two hundred blocks.')
-    step.list=a.list.map(r=>{
-      const [x,y,z,kind,dir,data]=r
-      if(![x,y,z].every(Number.isInteger)||kind&&!kinds[kind])throw Error('Unknown block or place.')
-      return [x,y,z,kind||'',dir|0,data|0]
-    })
+    step.list=a.list.map(r=>readBlock(s,r,step))
+    if(a.turn)step.turn=a.turn
   }
   if(a.op==='forms'){if(!Array.isArray(a.list)||!a.list.length||a.list.length>80)throw Error('Name one to eighty shapes.');step.list=a.list.map(checkForm);if(a.make)step.make=a.make}
   if(a.op==='examine')step.name=text(a.name,40)
@@ -432,22 +432,24 @@ export function open(s,n,p,a,dt,end,k){
       if(u<1)return
       return end(true,'Threw it to '+t.name)
     }
+    case 'collect':return collectPrint(s,n,p,a,dt,end,k,{face,dist,ease,clamp})
     case 'blocks':{
       a.limit=40+a.list.length*6;const i=a.i??=0,total=a.count??=a.list.length
-      if(i>=a.list.length)return end(!!a.ok||!a.why,(a.ok?'Placed or removed '+a.ok+' of '+total+' blocks':'No block changed')+(a.why?'. '+a.why:''))
+      if(i>=a.list.length)return end(!!a.ok||!a.why,buildResult(a))
       const [x,y,z,kind,dir,data]=a.list[i],q=middle(x,y,z),eye={x:p.x,y:p.y+1.45,z:p.z},far=Math.hypot(q.x-eye.x,q.y-eye.y,q.z-eye.z)
-      const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
-      if(kind&&cell(s,x,y,z)?.[0]===kind){a.ok=(a.ok||0)+1;return next()}
+      const next=()=>{delete a.piece;a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
+      if(kind&&cell(s,x,y,z)?.[0]===kind){a.same=(a.same||0)+1;return next()}
+      a.piece??={...q,kind,dir,u:0,invalid:!!kind&&!a.force&&!!cell(s,x,y,z)}
       const mine=Math.abs(p.x-q.x)<B/2+.24&&Math.abs(p.z-q.z)<B/2+.24
       // High up only the way on the ground counts. They hand it up as if they had a long arm.
-      const wide=Math.hypot(q.x-eye.x,q.z-eye.z)
-      if(!a.arm&&((q.y>eye.y?wide>REACH-1.2:far>REACH-.4)||mine&&kind&&kinds[kind].solid||zone(p)==='in')){
+      const wide=Math.hypot(q.x-eye.x,q.z-eye.z),single=total<=3&&q.y<p.y+1.9
+      if(!a.arm&&((single?wide>1.02:q.y>eye.y?wide>REACH-1.2:far>REACH-.4)||mine&&kind&&kinds[kind].solid||zone(p)==='in')){
         if(!a.spot){
           const base=Math.atan2(p.x-q.x,p.z-q.z)
-          for(const r of [1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8].map(o=>o+(a.sides||0)*2.1)){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
+          for(const r of single?[.74,1.1,1.7,2.4]:[1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8].map(o=>o+(a.sides||0)*2.1)){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
           if(!a.spot){a.why='No place to stand near '+x+','+y+','+z;return next()}
         }
-        const there=walk(s,n,p,a,a.spot,.35,dt,k,2.2)
+        const there=walk(s,n,p,a,a.spot,single?.16:.35,dt,k,2.2)
         if(there===false){
           // Walled in or blocked: try another side, then reach over from here.
           a.legs=null;a.spot=null;a.tries=0;a.stuck=0
@@ -459,24 +461,17 @@ export function open(s,n,p,a,dt,end,k){
       }
       if(!face(p,q,dt,k,9))return
       lookAt(p,q,dt);p.walk=0;a.at??=a.t
-      const t=a.t-a.at,pace=a.list.length>120?.045:a.list.length>24?.09:.22,u=ease(clamp(t/pace,0,1))
+      const t=a.t-a.at,pace=handTime(s,a.list[i],total),u=ease(clamp(t/pace,0,1))
       const reach=clamp(dist(p,q),.3,.62),up=clamp(q.y-p.y+.1,.35,1.95);p.crouch=clamp(.95-up,0,.55)*u;k.rest(p)
-      p.hand=k.mix(p.hand,k.local(p,.12,up+p.crouch,reach),u)
+      p.hand=k.mix(p.hand,k.local(p,.12,up+p.crouch,reach),u);a.piece.u=u
       if(t<pace)return
-      let why=''
-      const old=cell(s,x,y,z)
-      if(kind){
-        if(old&&old[0]!==kind&&a.force)dig(s,x,y,z)
-        if(s.settings?.gather&&!(p.bag?.[kind]>0))why='No '+kind+' left in my bag'
-        else{
-          why=place(s,x,y,z,kind,dir,data);if(!why&&s.settings?.gather)p.bag[kind]--
-          // What stood there before stays when the new block does not hold.
-          if(why&&old&&!cell(s,x,y,z))put(s,x,y,z,old)
-        }
-      }else{const got=dig(s,x,y,z);why=got?'':'Nothing to remove at '+x+','+y+','+z;if(got){(p.bag??={})[got[0]]=(p.bag[got[0]]||0)+1}}
+      const why=placeByHand(s,n,a,a.list[i])
       // Whatever still hangs in the air, or has somebody in its place, gets a second chance at the end.
       if(kind&&/^It would float|is standing there/.test(why)&&!a.list[i][6]){a.list.push([x,y,z,kind,dir,data,1]);p.crouch=0;return next()}
-      if(why)a.why=why;else{a.ok=(a.ok||0)+1;sound(s,key(x,y,z),kind?'place':'dig',1);const m=s.minds[n]?.mood;if(m)m.create=Math.min(100,m.create+.5)}
+      if(why){
+        a.why='At '+[x,y,z]+' '+why
+        if((a.misses??=[]).length<3)a.misses.push(a.why)
+      }else{a.ok=(a.ok||0)+1;const m=s.minds[n]?.mood;if(m)m.create=Math.min(100,m.create+.5)}
       p.crouch=0
       return next()
     }
@@ -625,7 +620,9 @@ export function open(s,n,p,a,dt,end,k){
         }
         if(big&&!a.near){const c=size*.5+.75,d=dist(p,a.room);if(d>c+.25||d<c-.35){const u=d>.1?{x:(p.x-a.room.x)/d,z:(p.z-a.room.z)/d}:{x:0,z:1},there=walk(s,n,p,a,{x:a.room.x+u.x*c,z:a.room.z+u.z*c},.2,dt,k);if(there===false)return fail('No way to the free spot for it');if(!there)return}a.near=true;a.spot=a.room;a.begin=a.t}
         // Small things are made on the plate of the machine, when somebody stands at it.
-        if(!big&&dist(p,stations.fabricator[0])<.45){a.plate=true;a.spot={x:solids.fabricator.x,z:solids.fabricator.z};a.begin=a.t}
+        if(!big&&dist(p,stations.fabricator[0])<.45){
+          if(s.grid.fabricator?.tray||s.grid.fabricator?.queue.length||onBed(s))return fail('The printer is occupied. Check its queue and tray.')
+          a.plate=true;a.spot={x:solids.fabricator.x,z:solids.fabricator.z};a.begin=a.t}
         else if(!big){
         const q=[0,.7,-.7,1.4,-1.4,2.4,-2.4].map(o=>({x:p.x+Math.sin(p.yaw+o)*(size*.5+.55),z:p.z-Math.cos(p.yaw+o)*(size*.5+.55)})).find(q=>!k.blocked(s,n,q.x,q.z,p.y))
         if(!q)return fail('There is no free spot here for it')
@@ -801,6 +798,7 @@ export function openTick(s,dt,k){
   football(s,dt)
   if(s.spilled?.length)spill(s)
   if(s.prints?.length)printStep(s,dt)
+  if(s.grid.fabricator)printerStep(s,dt)
   // Lids fall shut again.
   if((s.lids=(s.lids||0)+dt)>1){s.lids=0;for(const id in s.grid.stores||{}){if(id==='egg')continue;const at=id.split(',').map(Number),c=cell(s,...at);if(c?.[2]&&s.time>(c[5]||0)){c[2]=0;touch(s,id)}}}
 }

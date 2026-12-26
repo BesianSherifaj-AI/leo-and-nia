@@ -1,3 +1,4 @@
+import {createFabricator} from './printerview.js'
 import {view as benchView} from './workshop.js'
 import {drawWork} from './workview.js'
 // The furniture of the Egg that has moving parts: telescope, computer, chest, machine, clock,
@@ -29,15 +30,15 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
   door.scale.setScalar(1.34)
   const clock=new T.Group();clock.position.set(0,3.72,6.36);clock.rotation.set(.2,PI,0,'YXZ');porch.add(clock);parts.clock=clock
   contact(holders.telescope,0,0,1,1);contact(holders.computer,0,0,1.7,1);contact(holders.fabricator,0,0,1.5,1.2);contact(holders.kitchen,0,0,1.7,.95);contact(holders.chest,0,0,1.15,.8)
-  const screen=texture(960,600),panel=texture(480,288)
+  const screen=texture(960,600),fabricator=createFabricator(holders.fabricator,{texture,keep})
   const lit=(map,node)=>{const m=node.children.find(q=>q.isMesh);m.material=keep(new T.MeshBasicMaterial({map,toneMapped:false}));m.castShadow=false}
   const load=(name,into,ready)=>loadModel('/models/'+name+'.glb',keep).then(({root,nodes})=>{into.add(root);o[name]=nodes;ready?.(nodes)}).catch(e=>console.warn(e.message))
-  const done=Promise.all([load('telescope',holders.telescope),load('computer',holders.computer,n=>{screen.flipY=false;lit(screen,n.screen)}),load('fabricator',holders.fabricator,n=>{panel.flipY=false;lit(panel,n.panel)}),load('kitchen',holders.kitchen,n=>{n.flame.visible=false}),load('chest',holders.chest),load('clock',clock),
+  const done=Promise.all([load('telescope',holders.telescope),load('computer',holders.computer,n=>{screen.flipY=false;lit(screen,n.screen)}),fabricator.done,load('kitchen',holders.kitchen,n=>{n.flame.visible=false}),load('chest',holders.chest),load('clock',clock),
     load('door',door,n=>{for(const m of n.lamp.children)if(m.isMesh){m.material=keep(new T.MeshBasicMaterial({color:'#7dffa0',toneMapped:false}));o.light=m.material}})])
   const steam=Array.from({length:7},()=>glow(fx,'#ffffff',0,-9,0,.3));for(const q of steam){q.material=keep(q.material.clone());q.material.blending=T.NormalBlending;q.material.opacity=0}
 
   // ---------- The screens ----------
-  let shown='',told='?'
+  let shown=''
   function drawScreen(s){
     const q=s.screen,on=q&&!q.off&&s.time-q.at<240,work=on&&benchView(s),key=on?'p'+q.id+(work?.thing?'/'+Math.floor(s.time*10):''):'c'+clockText(s)+!!q;if(key===shown)return
     shown=key;const c=screen.image.getContext('2d');c.fillStyle='#0b1a1c';c.fillRect(0,0,960,600)
@@ -53,14 +54,6 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
     }
     screen.needsUpdate=true
   }
-  function drawPanel(job){
-    const key=job?job.name+Math.floor(job.share*40):'';if(key===told)return
-    told=key;const c=panel.image.getContext('2d');c.fillStyle='#08201d';c.fillRect(0,0,480,288);c.fillStyle='#8fe0d2';c.font='600 40px "Segoe UI",sans-serif'
-    if(job){c.fillText(job.name.slice(0,20),24,84);c.fillStyle='#173e39';c.fillRect(24,130,432,40);c.fillStyle='#ffd58a';c.fillRect(24,130,432*job.share,40);c.font='34px "Segoe UI",sans-serif';c.fillText(Math.round(job.share*100)+' %',24,232)}
-    else{c.fillText('Ready',24,84);c.font='30px "Segoe UI",sans-serif';c.fillStyle='#5f9a90';c.fillText('Give me a design',24,140)}
-    panel.needsUpdate=true
-  }
-  drawPanel(null)
   let last=null
   function animate(s,dt,time){
     const ease=k=>last===null?1:1-Math.exp(-dt*k);last=time
@@ -72,12 +65,7 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
     if(o.clock){
       const h=s.sky.hour,sec=s.sky.sync?new Date().getSeconds()+new Date().getMilliseconds()/1000:h*3600%60;o.clock.hour.rotation.z=-h/12*2*PI;o.clock.minute.rotation.z=-(h%1)*2*PI;o.clock.second.rotation.z=-Math.floor(sec)/60*2*PI
     }
-    // The machine prints whatever somebody has standing on its plate right now.
-    if(o.fabricator){
-      const n=o.fabricator,t=(s.things||[]).find(t=>!t.big&&(s.gear?.[t.id]?.done??t.done)<t.parts.length&&s.items?.[t.id]&&Math.hypot(s.items[t.id].x-machineBed.x,s.items[t.id].z-machineBed.z)<.6),share=t?(s.gear?.[t.id]?.done??t.done)/t.parts.length:0
-      drawPanel(t?{name:t.name,share}:null)
-      spin.bed=near(spin.bed||0,t?1:0,ease(3));n.bed.rotation.y+=dt*spin.bed*1.4;n.head.position.x=near(n.head.position.x,t?.22*Math.sin(time*2.7):0,ease(6));n.head.position.y=near(n.head.position.y,t?.92+.25*share+.03*Math.sin(time*5):1.2,ease(5))
-    }
+    fabricator.update(s)
     if(o.kitchen){
       const n=o.kitchen,on=!!s.pot;n.flame.visible=on;if(on){n.flame.scale.setScalar(.94+.1*Math.sin(time*17));n.pot.position.y=.982+.004*Math.sin(time*31)}else n.pot.position.y=.982
       const heat=on?clamp((s.time-s.pot.at)/12,0,1):0,burnt=s.pot?.state==='burnt'

@@ -129,7 +129,12 @@ export function createSound(key,levels={}){
   const effects={
     note:v=>note(ac.currentTime+.01,54+(Number(v)||12),.35,.6,bus.effects),pop:()=>{tap(520,130,.09,.4,'triangle');hush(1800,1,.05,.3)},bubble:()=>tap(420,980,.11,.1),splash:()=>hush(1500,.5,.35,.12),
     burst:()=>{tap(150,38,.7,.5);hush(900,.4,1.5,.5,'lowpass',180);setTimeout(()=>hush(5200,.5,.8,.14),160)},cheer:()=>{chime([72,76,79,84],.08);hush(1300,.4,1.6,.16,'bandpass',900)},clap:()=>hush(1700,.8,.09,.9),
-    kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},place:()=>{tap(330+Math.random()*120,170,.07,.22,'triangle')},dig:()=>hush(700,.8,.11,.4),thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
+    kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},place:family=>{
+      if(family==='glass'||family==='metal'){tap(family==='glass'?1490:950,740,.18,.13);hush(3600,2,.04,.11)}
+      else if(['stone','brick','concrete'].includes(family)){tap(155,62,.11,.28);hush(1250,1,.1,.21)}
+      else if(family==='fabric'||family==='nature')hush(850,.7,.14,.14)
+      else tap(330+Math.random()*120,170,.07,.22,'triangle')
+    },dig:family=>hush(family==='metal'?2800:family==='wood'?1100:700,.8,.11,.4),thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
   }
   const chime=(notes,gap=.11)=>notes.forEach((m,i)=>note(ac.currentTime+.02+i*gap,m,.3,.5,bus.effects,true))
   async function load(v,type){

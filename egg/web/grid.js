@@ -1,6 +1,8 @@
 // The block world outside. Half-metre cells that anyone can place, dig, stand on and wire up.
 // Plain data in `s.grid.cells`, keyed "x,y,z". A cell is [kind, direction, on, data].
 import {land,lots,plot,pond,pitch,boardSpots,campfire,trees} from './places.js'
+import {extendCatalogue,section} from './blockcatalog.js'
+import {bindTypes,resolveBlock,react,blockLabel} from './blockkit.js'
 import {formAt,topAt,near as formsNear} from './forms.js'
 
 export const B=.5,TOP=40,REACH=4.6
@@ -52,7 +54,7 @@ export const kinds={
   flower:{color:'#e86a92',plant:true},torchlight:{color:'#ffb347',glow:true,about:'a small standing light'},
   ladder:{color:'#a87b48',climb:true,about:'lets people climb up'},head:{color:'#c9ad7c',solid:true,hidden:true}
 }
-for(const [name,k] of Object.entries(kinds))k.name=name
+extendCatalogue(kinds)
 export const palette=Object.keys(kinds).filter(k=>!kinds[k].hidden)
 export const buildings=palette.filter(k=>!kinds[k].part&&!kinds[k].plant&&!kinds[k].climb&&k!=='torchlight')
 export const powered=palette.filter(k=>kinds[k].part)
@@ -67,6 +69,7 @@ const memory=new WeakMap()
 export function index(s){
   let m=memory.get(s)
   if(!m||m.cells!==s.grid.cells){
+    bindTypes(s)
     m={cells:s.grid.cells,map:new Map(),parts:new Set(),changed:new Set(),dirty:true,falling:new Set(),growing:new Set(),seen:new Set(),all:true}
     for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=spot(k);note(m,k,x,y,z,c)}
     memory.set(s,m)
@@ -106,7 +109,7 @@ export function reserved(s,x,z){
   if(s.world.some(w=>Math.hypot(px-lots[w.lot].x,pz-lots[w.lot].z)<5.4))return 'a finished piece'
   return ''
 }
-const open=c=>c[0]==='door'&&c[2]||c[4]
+const open=c=>c[4]||c[2]&&(c[0]==='door'||kinds[c[0]]?.form==='gate'||kinds[c[0]]?.form==='trapdoor')
 export const isSolid=c=>!!c&&!!kinds[c[0]]?.solid&&!open(c)
 // Finished pieces from the rug stand on their lots in bigger blocks. They are solid as well.
 const pieces=new WeakMap()
@@ -126,8 +129,16 @@ function pieceAt(s,x,y,z){
   }
   return false
 }
-const blockAt=(s,x,y,z)=>isSolid(cell(s,Math.floor(x/B),Math.floor(y/B),Math.floor(z/B)))||!!pieceAt(s,x,y,z)
+function blockAt(s,x,y,z){
+  const i=Math.floor(x/B),j=Math.floor(y/B),k=Math.floor(z/B),c=cell(s,i,j,k)
+  return isSolid(c)&&!!section(kinds[c[0]],c[1],x/B-i,z/B-k,y/B-j)||!!pieceAt(s,x,y,z)
+}
 export const solidAt=(s,x,y,z)=>y<0||blockAt(s,x,y,z)||!!formAt(s,x,y,z)
+export function surfaceBelow(s,x,y,z){
+  if(y<=0)return null
+  const c=cell(s,Math.floor(x/B),Math.floor((y-.001)/B),Math.floor(z/B))
+  return isSolid(c)?kinds[c[0]]:null
+}
 const ring=[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2],[0,0]]
 // The highest surface a body at this height can stand on, one block up at most.
 export function floorAt(s,x,z,y,thin){
@@ -136,7 +147,12 @@ export function floorAt(s,x,z,y,thin){
   if(!index(s).map.size&&!s.world.length)return best
   for(const [dx,dz] of ring){
     const i=Math.floor((x+dx)/B),j=Math.floor((z+dz)/B)
-    for(let k=Math.min(TOP-1,Math.floor((y+B+.05)/B)-1);k>=0&&(k+1)*B>best;k--)if(isSolid(cell(s,i,k,j))){best=(k+1)*B;break}
+    for(let k=Math.min(TOP-1,Math.floor((y+B+.05)/B));k>=0&&(k+1)*B>best;k--){
+      const c=cell(s,i,k,j)
+      if(!isSolid(c))continue
+      const h=section(kinds[c[0]],c[1],(x+dx)/B-i,(z+dz)/B-j,(y+B+.05)/B-k,true)
+      if(h&&(k+h)*B<=y+B+.05){best=Math.max(best,(k+h)*B);break}
+    }
     const unit=plot.size*plot.far
     for(let k=Math.floor((y+.3)/unit);k>0&&k*unit>best;k--)if(pieceAt(s,x+dx,(k-.5)*unit,z+dz)){best=k*unit;break}
   }
@@ -156,12 +172,13 @@ export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y
 // Checks one placement and explains a refusal in words a resident can use.
 // Corners and edges hold a block too. `held` is for a design that was checked as a whole before.
 const around=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)around.push([x,y,z])
-export function canPlace(s,x,y,z,kind,held){
+export function canPlace(s,x,y,z,kind,held,replacing=false){
   if(![x,y,z].every(Number.isInteger))return 'Use whole numbers.'
-  if(!kinds[kind]||kinds[kind].hidden)return 'There is no block called '+kind+'.'
+  kind=resolveBlock(s,kind)||kind
+  if(!Object.hasOwn(kinds,kind)||kinds[kind].hidden||kinds[kind].version&&!Object.hasOwn(s.grid.types||{},kind))return 'There is no block called '+kind+'.'
   if(y<0||y>=TOP)return 'That is too '+(y<0?'low.':'high.')
   const where=reserved(s,x,z);if(where)return 'Nothing can stand on '+where+'.'
-  if(cell(s,x,y,z))return 'There is already '+cell(s,x,y,z)[0]+' there.'
+  if(!replacing&&cell(s,x,y,z))return 'There is already '+blockLabel(cell(s,x,y,z)[0])+' there.'
   if(y>0&&!held&&!around.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
   const k=kinds[kind]
   if((['wire','plate','repeater','and','torch','rocket','torchlight','dial','compare'].includes(kind)||k.plant)&&y>0&&!isSolid(cell(s,x,y-1,z))&&!formAt(s,(x+.5)*B,y*B-.06,(z+.5)*B,.05))return kind+' needs a block under it.'
@@ -172,9 +189,16 @@ export function canPlace(s,x,y,z,kind,held){
   return ''
 }
 export function place(s,x,y,z,kind,dir=0,data=0,held=false){
+  kind=resolveBlock(s,kind)||kind
   const why=canPlace(s,x,y,z,kind,held)
   if(why)return why
   put(s,x,y,z,[kind,kinds[kind].dir||kind==='lever'?Math.max(0,Math.min(5,dir|0)):0,kind==='torch'||kind==='battery'?1:0,data|0])
+  const def=kinds[kind]
+  if(def.chip){
+    const id=key(x,y,z)
+    ;(s.grid.code??={})[id]={name:def.name,src:def.chip,by:def.by,log:[],error:'',in:[0,0,0,0,0,0],restart:true}
+    s.heavy=(s.heavy||0)+1
+  }
   if(kind==='sapling')s.grid.cells[key(x,y,z)][3]=Math.round(s.time)
   if(kind==='dial')s.grid.cells[key(x,y,z)][2]=Math.max(0,Math.min(15,data|0))
   return ''
@@ -198,6 +222,20 @@ export function dig(s,x,y,z){
 export function press(s,x,y,z){
   const c=cell(s,x,y,z),k=key(x,y,z)
   if(!c)return 'There is nothing to use.'
+  const def=kinds[c[0]]
+  if(def.version){
+    const feel=[def.soft&&'soft',def.warm&&'warm',def.smell&&'smells of '+def.smell,'hardness '+def.hardness+'/10']
+    const result=react(s,c,'touched',(...a)=>sound(s,k,...a))
+    if(['gate','trapdoor'].includes(def.form)){c[2]=c[2]?0:1;feel.push(c[2]?'open':'closed')}
+    if(def.chip){
+      const q=s.grid.code?.[k]
+      if(q){q.restart=true;feel.push('restarting '+q.name+(q.error?' (last error '+q.error+')':''))}
+      else feel.push('program missing')
+    }
+    if(result||def.chip||['gate','trapdoor'].includes(def.form))touch(s,k)
+    return 'Touched '+def.name+' — '+[...feel,result].filter(Boolean).join(', ')+'.'
+  }
+  if(['gate','trapdoor'].includes(def.form)){c[2]=c[2]?0:1;touch(s,k);return 'The '+def.form+' is '+(c[2]?'open':'closed')+'.'}
   if(c[0]==='lever'){c[2]=c[2]?0:1;touch(s,k);return 'The lever is '+(c[2]?'on':'off')+'.'}
   if(c[0]==='button'){c[2]=1;c[5]=Math.round((s.time+1)*100)/100;touch(s,k);return 'Pressed the button.'}
   if(c[0]==='door'){
@@ -221,16 +259,16 @@ export function sound(s,k,kind,value){
   if(s.grid.shots.length>40)s.grid.shots.splice(0,20)
 }
 // A small text map, layer by layer, so a mind can see what stands on a site.
-const letters=Object.fromEntries(palette.map((k,i)=>[k,'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+*#@&%$~^'[i]]));letters.head='='
+export const mapLetter=i=>'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+*#@&%$~^'[i]||String.fromCharCode(0x400+i)
 export function view(s,ox,oz,w=12,d=12,h=10){
-  const rows=[],used=new Set()
+  const rows=[],used=new Set(),letters=Object.create(null)
   for(let y=0;y<h;y++){
     const layer=[]
-    for(let z=0;z<d;z++){let t='';for(let x=0;x<w;x++){const c=cell(s,ox+x,y,oz+z);if(c)used.add(c[0]);t+=c?letters[c[0]]:'.'}layer.push(t)}
+    for(let z=0;z<d;z++){let t='';for(let x=0;x<w;x++){const c=cell(s,ox+x,y,oz+z);if(c){letters[c[0]]??=mapLetter(used.size);used.add(c[0])}t+=c?letters[c[0]]:'.'}layer.push(t)}
     if(layer.some(t=>/[^.]/.test(t)))rows.push('y='+y+'\n'+layer.map((t,z)=>'z'+String(z).padStart(2)+' '+t).join('\n'))
   }
   return rows.length?rows.join('\n')+'\n'+[...used].map(k=>letters[k]+'='+k).join(' '):''
 }
 
 // What lies in a box or a bag, in words.
-export const contents=q=>{const list=[...Object.entries(q?.blocks||{}).filter(([,n])=>n>0).map(([k,n])=>n+' '+k),...(q?.things||[]).map(t=>t.name||t.id)];return list.join(', ')||'nothing'}
+export const contents=q=>{const list=[...Object.entries(q?.blocks||{}).filter(([,n])=>n>0).map(([k,n])=>n+' '+blockLabel(k)),...(q?.things||[]).map(t=>t.name||t.id)];return list.join(', ')||'nothing'}

@@ -9,7 +9,7 @@ export const powers=['fly','foam','bubbles','confetti','water','firework','light
 export const sizes={hand:.34,table:.62,big:1.5,ride:2.4}
 const num=(v,a,b,d)=>Number.isFinite(Number(v))?Math.max(a,Math.min(b,Number(v))):d
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
-export const thingSize=t=>sizes[t.size]||.34
+export const thingSize=t=>t.printSpan||sizes[t.size]||.34
 export function checkThing(t,shelf={}){
   if(isMachine(t)){
     const {parts,links}=checkAssembly(t,shelf)

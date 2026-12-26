@@ -1,13 +1,15 @@
 // Things and blocks that lie in a bag or in a chest, and the machine that prints a design
 // into the land. A bag belongs to a person, a chest stands somewhere and everybody can open it.
-import {B,cell,put,place,dig,reserved,solidAt,sound,key,kinds,contents,spot,touch} from './grid.js'
+import {resolveBlock,blockLabel} from './blockkit.js'
+import {printCell} from './buildturn.js'
+import {B,cell,put,reserved,solidAt,sound,contents,spot,touch} from './grid.js'
 import {addForm,dropForm,formsIn,frameOf,hanging,bindForms} from './forms.js'
 
 export {contents}
 export const ROOM={bag:600,chest:4000,things:12}
 export const formTools=s=>({solid:(x,y,z)=>solidAt(s,x,y,z),closed:(x,z)=>reserved(s,Math.floor(x/B),Math.floor(z/B))})
 export const bagOf=p=>p.bag??={}
-export const bagText=p=>Object.entries(p.bag||{}).filter(([,n])=>n>0).map(([k,n])=>n+' '+k).join(', ')
+export const bagText=p=>Object.entries(p.bag||{}).filter(([,n])=>n>0).map(([k,n])=>n+' '+blockLabel(k)).join(', ')
 const box=()=>({blocks:{},things:[]})
 // The chest inside the Egg has the name "egg", all others the place of their block.
 export const storeAt=(s,k)=>(s.grid.stores??={})[k]??=box()
@@ -24,7 +26,7 @@ export function putIn(s,n,k,what,count){
     p[hand]=null;s.items[id].hidden=9e12;q.things.push({id,name,by:n});s.heavy++;s.storeRev=(s.storeRev||0)+1
     return {ok:true,text:'Put the '+name+' into the chest'}
   }
-  const bag=bagOf(p),list=w==='everything'||!w?Object.keys(bag):[Object.keys(bag).find(b=>b===w)||w],done=[]
+  const bag=bagOf(p),list=w==='everything'||!w?Object.keys(bag):[resolveBlock(s,w)||w],done=[]
   for(const b of list){const have=bag[b]||0,m=Math.min(have,count>0?count:have,ROOM.chest-total(q.blocks));if(m<=0)continue;bag[b]-=m;if(!bag[b])delete bag[b];q.blocks[b]=(q.blocks[b]||0)+m;done.push(m+' '+b)}
   s.storeRev=(s.storeRev||0)+1
   return done.length?{ok:true,text:'Put '+done.join(', ')+' into the chest'}:{ok:false,text:'I have no '+(what||'blocks')+' to put in. In my bag: '+(bagText(p)||'nothing')}
@@ -37,7 +39,7 @@ export function takeOut(s,n,k,what,count){
     const [t]=q.things.splice(i,1);if(!s.items[t.id])return {ok:false,text:'It is gone'}
     delete s.items[t.id].hidden;p[hand]=t.id;s.heavy++;return {ok:true,text:'Took the '+t.name+' out of the chest'}
   }
-  const b=Object.keys(q.blocks).find(b=>b===w),m=Math.min(q.blocks[b]||0,count>0?count:64,ROOM.bag-total(bagOf(p)))
+  const b=resolveBlock(s,w)||Object.keys(q.blocks).find(b=>b===w),m=Math.min(q.blocks[b]||0,count>0?count:64,ROOM.bag-total(bagOf(p)))
   if(!b||m<=0)return {ok:false,text:'There is no '+(what||'such thing')+' in the chest. In it: '+contents(q)}
   q.blocks[b]-=m;if(!q.blocks[b])delete q.blocks[b];p.bag[b]=(p.bag[b]||0)+m
   return {ok:true,text:'Took '+m+' '+b+' out of the chest'}
@@ -68,8 +70,9 @@ export function printStep(s,dt){
   job.wait=(job.wait||0)+dt*RATE*(s.settings?.printer||1)
   while(job.wait>=1&&job.i<job.list.length){
     const {c,f,again}=job.list[job.i++];let why=''
-    if(c){const [x,y,z,kind,dir,data]=c,old=cell(s,x,y,z);job.wait-=1;job.to=[(x+.5)*B,(y+.5)*B,(z+.5)*B]
-      if(!kind){if(old)dig(s,x,y,z)}else if(old?.[0]!==kind){if(old)dig(s,x,y,z);why=place(s,x,y,z,kind,dir,data,true);if(!why&&job.i%5===0)sound(s,key(x,y,z),'place',1)}}
+    if(c){const [x,y,z]=c;job.wait-=1;job.to=[(x+.5)*B,(y+.5)*B,(z+.5)*B]
+      why=printCell(s,job,c)
+    }
     else{job.wait-=6;job.to=[f.x,f.y,f.z];const r=addForm(s,{...f,by:job.by,make:job.make},formTools(s),true);if(typeof r==='string')why=r;else{sound(s,'0,0,0','place',1);Object.assign(s.grid.shots.at(-1),{x:f.x,y:f.y,z:f.z})}}
     if(why&&/float|needs a block|standing/.test(why)&&!again)job.list.push({c,f,again:true})
     else if(why){job.bad++;job.why=why}

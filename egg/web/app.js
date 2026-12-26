@@ -7,6 +7,7 @@ import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
 import {createPanels,nameOf} from './panels.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
+import {blockLabel} from './blockkit.js'
 import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
@@ -141,7 +142,7 @@ function choose(id){
 }
 const faceWord={away:'away from you',right:'to the right',towards:'towards you',left:'to the left',up:'up',down:'down'}
 function hint(more){
-  const t=app.tool,b=app.brush,n=cap(b.block)
+  const t=app.tool,b=app.brush,n=cap(blockLabel(b.block))
   const line=(more??({build:b.shape==='box'?(b.corner?'Now click the opposite corner. Esc starts again.':'Click the first corner of the box of '+n+'.'):n+(kinds[b.block]?.dir?', facing '+faceWord[b.face]+' (R turns it)':'')+'. Click to place, right-click to take away.',dig:b.shape==='box'?(b.corner?'Now click the opposite corner.':'Click the first corner of what should go.'):'Click a block or a gadget to take it away.',
     move:'Click somebody or something to pick it up.',use:'Click a switch, a door or a gadget.',stamp:cap(t.name||'')+': click where it should stand.',spawn:(gadgets[t.name]?.name||'')+': click where it should appear.',carry:t.what&&'Click where '+(t.what.kind==='resident'?t.what.id:t.what.kind==='thing'?room.s.things?.find(q=>q.id===t.what.id)?.name||'it':nameOf(t.what.id))+' should go.',
     send:t.who+' walks to where you click.',flag:'Click where the flag should stand.',form:'Click where the '+app.form.shape+' should stand. Hold Shift for exact places. Right-click takes a shape away.'})[t.kind])||''
@@ -222,7 +223,7 @@ function menuFor(hit){
   if(hit.kind==='block'){
     const c=room.s.blocks?.[hit.cell.join()];if(!c)return groundMenu(hit)
     const tune=(d,v)=>()=>room.send('block','tune',hit.cell,null,d,v),range={repeater:[1,4],clock:[1,100],note:[0,24],motor:[1,20]}[c[0]],step=c[0]==='clock'?2:1,now=c[3]||{repeater:1,clock:5,note:12,motor:5}[c[0]]
-    return [cap(c[0]),[...(kinds[c[0]].use?[['Use',()=>room.send('block','press',hit.cell)]]:[]),...(range?[['More ('+now+')',tune(null,Math.min(range[1],now+step))],['Less',tune(null,Math.max(range[0],now-step))]]:[]),...(kinds[c[0]].dir?[['Turn',tune((c[1]+1)%6,null)]]:[]),['Build with this one',()=>{app.brush.block=c[0];app.brush.data=c[3]||0;show('build');app.arm({kind:'build'})}],['Take away',()=>room.send('block','dig',hit.cell)],...groundMenu(hit)[1].slice(0,4)]]
+    return [cap(blockLabel(c[0])),[...(kinds[c[0]].use?[['Use',()=>room.send('block','press',hit.cell)]]:[]),...(range?[['More ('+now+')',tune(null,Math.min(range[1],now+step))],['Less',tune(null,Math.max(range[0],now-step))]]:[]),...(kinds[c[0]].dir?[['Turn',tune((c[1]+1)%6,null)]]:[]),['Build with this one',()=>{app.brush.block=c[0];app.brush.data=c[3]||0;show('build');app.arm({kind:'build'})}],['Take away',()=>room.send('block','dig',hit.cell)],...groundMenu(hit)[1].slice(0,4)]]
   }
   return groundMenu(hit)
 }
@@ -348,7 +349,7 @@ function frame(now){
   scene.render(s,lens,dt);hud.update(view,room.h.hud,s)
   const tube=$('tube');tube.hidden=lens!=='Scope'||!s.scope;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
   preview()
-  if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(c[0]):'')}
+  if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),c.who+': '+(c.part||c.text));$('caption').classList.toggle('on',on)
 }
 requestAnimationFrame(frame)

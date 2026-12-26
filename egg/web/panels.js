@@ -7,6 +7,8 @@ import {editor} from './benchpanel.js'
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
 import {catalog} from './agenda.js'
 import {kinds,palette,B} from './grid.js'
+import {studioBlocks} from './blockstudio.js'
+import {blockLabel} from './blockkit.js'
 import {gadgets,machines} from './kits.js'
 import {styles,outfits,MOST} from './cast.js'
 import {weathers,moods,landmarks,lots} from './places.js'
@@ -134,17 +136,14 @@ export function createPanels(app){
 
   // ---------- Building with blocks ----------
   make.build=c=>{
-    const t=app.brush,about=h('p.note'),swatches=new Map()
-    const tiles=(title,list)=>group(title,h('div.palette',null,list.map(k=>{const b=button('',()=>{t.block=k;t.data=dataFor[k]?.[3]??0;app.arm({kind:'build'})},'',{title:kinds[k].about||cap(k)});b.append(cube(kinds[k].color,!kinds[k].solid),cap(k));swatches.set(k,b);return b})))
+    const t=app.brush,about=h('p.note')
     const extra=h('div');let shown
     c.bind(()=>{
-      for(const [k,b] of swatches)b.setAttribute('aria-pressed',app.tool.kind==='build'&&t.block===k)
-      text(about,kinds[t.block].about?cap(t.block)+': '+kinds[t.block].about+'.':cap(t.block)+' block.')
+      text(about,kinds[t.block].about?cap(blockLabel(t.block))+': '+kinds[t.block].about+'.':cap(blockLabel(t.block))+' block.')
       if(shown===t.block)return;shown=t.block
       const d=dataFor[t.block];extra.replaceChildren(...d?[(()=>{const v=h('b',null,d[4](t.data)),n=h('input',{type:'range',min:d[1],max:d[2],value:t.data});n.oninput=()=>{t.data=Number(n.value);text(v,d[4](t.data))};return h('label.field',null,h('span',null,d[0],v),n)})()]:[]);extra.hidden=!d;facing.hidden=!kinds[t.block].dir&&t.block!=='lever'
     })
     const facing=h('div',null,c.segments(facings.slice(0,4).concat([['up','Up'],['down','Down']]),()=>t.face,v=>{t.face=v},'Facing'));facing.firstChild.style.flexWrap='wrap'
-    const parts=palette.filter(k=>kinds[k].part),nature=palette.filter(k=>kinds[k].plant||kinds[k].climb||k==='torchlight'||k==='spring'),plain=palette.filter(k=>!parts.includes(k)&&!nature.includes(k))
     const stamps=h('div.cards',null,Object.entries(machines).map(([k,list])=>{const b=button('',()=>app.arm({kind:'stamp',name:k}));b.append(cap(k),h('small',null,list.length+' blocks'));c.bind(()=>b.setAttribute('aria-pressed',app.tool.kind==='stamp'&&app.tool.name===k));return b}))
     const builds=c.list(()=>{const all=[...s().makes||[]].reverse();return all.length?all.map(m=>h('li',null,h('div',null,m.name||m.idea||'Building ground',h('small',null,(m.by==='You'?'by you':'by '+m.by)+(m.done?'':', still growing')+(m.ask?', for '+m.ask:''))),small('eye',()=>app.goTo((m.x+m.w/2)*B,(m.z+m.d/2)*B,14),'Show'),small('close',()=>send('block','make',m.id),'Take down'))):h('li.empty',null,'Buildings outside appear here, theirs and yours.')},()=>JSON.stringify((s().makes||[]).map(m=>[m.id,m.name,m.done])))
     const count=h('span');c.bind(()=>text(count,(H().count?.blocks||0).toLocaleString('en')+' blocks in the world'))
@@ -157,7 +156,7 @@ export function createPanels(app){
     return [h('h2',null,'Build'),free,works,
       group(null,about,facing,row(c.segments([['one','One block'],['box','Box']],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},'Shape'),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:'Height of a box in blocks','aria-label':'Height of a box'});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
         note('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.'),row(button('Undo',()=>send('block','undo')),sure('Clear all blocks',()=>send('block','clear')))),
-      tiles('Blocks',plain),tiles('Power and machines',parts),tiles('Nature and more',nature),
+      ...studioBlocks(c,app,dataFor),
       group('Ready machines',note('Working examples out of the same parts. Choose one, then click where it should stand.'),stamps),group(['Buildings',count],builds)]
   }
 

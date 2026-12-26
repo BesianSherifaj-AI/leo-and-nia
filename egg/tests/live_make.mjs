@@ -14,6 +14,7 @@ import {stageRing} from '../web/places.js'
 const tasks={
   cat:'Draw a cat on the board over several turns.',
   house:'Build a small house outside.',
+  block:'Build a small house outside. Invent and save your own kind of block with a reaction. Print it, collect it, place it in one wall of the house and try the reaction.',
   tune:'Play an original tune.',
   move:'Invent a move of your own, try it and keep it.',
   robot:'Go on the stage and act like a robot.',
@@ -53,6 +54,9 @@ async function trial(prompt,limit,prefix=[]){
     return {time:+s.time.toFixed(2),activity:m.doing?.kind,task:m.tasks[0]?.status,
       actions:actions.slice(-20),stageDistance:+Math.hypot(body.x-stageRing.x,body.z-stageRing.z).toFixed(2),
       movement:moveInfo(s,who),lines:s.lines.length,garden:s.boards.garden.lines.length,gallery:s.gallery.map(a=>[a.title,a.lines.length]),
+      blocks:prompt===tasks.block?{library:Object.values(s.grid.types||{}).map(d=>[d.name,d.version,d.by]),bag:body.bag,
+        placed:Object.entries(s.grid.cells).filter(([,c])=>s.grid.types?.[c[0]]).slice(0,24),count:Object.keys(s.grid.cells).length,
+        jobs:s.grid.fabricator?.queue.map(j=>[j.name,j.used,j.cost]),tray:s.grid.fabricator?.tray?.name,spools:s.grid.fabricator?.spools}:undefined,
       sites:s.grid.makes.map(a=>a.name),tune:s.tune&&{title:s.tune.title,bpm:s.tune.bpm,notes:s.tune.notes.length,over:s.tune.over},
       feedback:m.error||m.doing?.told||m.doing?.log?.at(-1)||m.result?.result||m.tasks[0]?.result,
       library:hostWork(s).library.map(a=>a.ref+' '+a.name),forms:s.forms?.length,placed:s.forms?.filter(f=>f.ref).map(f=>f.ref),blocks:Object.keys(s.grid.cells).length,

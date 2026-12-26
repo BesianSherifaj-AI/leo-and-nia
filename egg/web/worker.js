@@ -1,3 +1,4 @@
+import {flight,printerState,printerPiece} from './printer.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
 import {larder} from './places.js'
@@ -8,6 +9,7 @@ import {createLife,goalFor} from './life.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
 import {index} from './grid.js'
+import {blockCommand} from './blockcommands.js'
 import {god} from './god.js'
 import {senses,setFeelText} from './senses.js'
 import * as bench from './workshop.js'
@@ -74,9 +76,9 @@ window.boot=async function(key,url){
     const g=s.grid;if(looked.cells!==g.cells){looked.cells=g.cells;looked.all=true}
     for(const k of index(s).changed)looked.list.add(k)
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
-    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,{list:nearOf(n),corner:clockText(s)+'  looking '+compass(s.people[n].yaw*180/Math.PI)})
+    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,{list:nearOf(n),corner:clockText(s)+'  looking '+compass(s.people[n].yaw*180/Math.PI)})
   }
-  const printer=()=>{const q=s.prints?.[0];return q?{name:q.name,by:q.by,x:q.x,y:q.y,z:q.z,to:q.to||null,done:q.i,total:q.total,more:s.prints.length-1}:null}
+  const printer=()=>flight(s)
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side)=>model.sees?picture(paper,lines,side):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
@@ -155,9 +157,12 @@ window.boot=async function(key,url){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
       gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    snap.fabrication=printerState(s)
+    const m=snap.fabrication
     snap.caption=speech.caption()
     snap.paused=paused
     const out={full,snap}
+    heavy(out,snap,'printPiece',(m.legacy||m.tray||m.queue[0])?.id??null,()=>({printPiece:printerPiece(s)}))
     // Wipes can clear and replace ink between two consecutive messages.
     for(const [id,q] of Object.entries(sheets)){
       const lines=q.of().lines
@@ -165,7 +170,9 @@ window.boot=async function(key,url){
       else if(q.sent<lines.length)(out.inks??={})[id]=lines.slice(q.sent)
       q.sent=lines.length;q.ink=lines.at(-1)
     }
+    heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
+    heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
     else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
     // Free shapes never change once they stand, so only new ones and lost ones travel.
@@ -288,6 +295,7 @@ window.boot=async function(key,url){
     },
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
+    blockKit(cmd){post('H',{note:blockCommand(s,'You',cmd)})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
     item(...a){host.item(...a)},

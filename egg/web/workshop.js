@@ -224,7 +224,7 @@ function knowledge(s,d,query){
     case 'parts':return Object.keys(parts).join(', ')+'. Ask for one kind or ID to see its pins and sizes.'
     case 'devices':return rows((s.things||[]).filter(t=>done(t)||t.does?.includes('drive')).map(t=>t.id+' '+t.name+' by '+t.by+(isMachine(t)?' ['+t.ref+']':' (legacy drive)')+(s.items?.[t.id]?.hidden?' (stored)':'')))
     case 'files':return rows(Object.entries(s.files||{}).map(([name,f])=>name+' by '+f.by))
-    case 'library':case '':return rows(Object.values(get(s).shelf).reverse().map(a=>a.ref+' '+a.name+' ('+a.kind+', '+a.by+(a.parent?', from '+a.parent:'')+')'))
+    case 'library':case '':return rows([...Object.values(get(s).shelf).reverse().map(a=>a.ref+' '+a.name+' ('+a.kind+', '+a.by+(a.parent?', from '+a.parent:'')+')'),...Object.values(s.grid?.types||{}).map(a=>a.name+' v'+a.version+' (block, '+a.by+')')])
     case 'imports':return rows([...(s.plot?['plot, current rug']:[]),...(s.world||[]).map(w=>'build '+w.id+' '+w.name),...(s.grid?.makes||[]).filter(m=>m.done).map(m=>'site '+m.id+' '+m.name),...(s.forms||[]).map(f=>'form '+f.id+' '+f.shape),...(s.things||[]).map(t=>'thing '+t.id+' '+t.name)])
     case 'design':return rows((d?.data.nodes||d?.data.parts||[]).map(brief))
     case 'links':return rows((d?.data.links||[]).map(l=>l.a+' ↔ '+l.b))
