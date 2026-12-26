@@ -29,9 +29,9 @@ test('a voice that never arrives does not silence the room',async()=>{
 })
 test('the tone a resident chose reaches the voice, and only with its own words',async()=>{
   const heard=[];const {s,life}=room(async k=>k==='reply'?{say:'Yes, gladly.',tone:[{rate:2}],express:[{at:'start',seconds:0,moves:[],look:[],right:[],left:[]}]}:new Promise(()=>{}),(row,tone)=>{heard.push([row.text,tone])})
-  life.direct?.('Leo','How are you?');life.converse?.('Leo','Room','How are you?')
+  life.converse('Leo','Room','How are you?')
   for(let i=0;i<4;i++){await settle();s.time+=.1;life.step()}
   life.tell('Leo','Something else.');s.time+=60;life.step()
   const own=heard.find(h=>h[0]==='Yes, gladly.'),other=heard.find(h=>h[0]==='Something else.')
-  if(own)assert.deepEqual(own[1],[{rate:2}]);assert.equal(other[1],undefined)
+  assert.deepEqual(own[1],[{rate:2}]);assert.equal(other[1],undefined)
 })
