@@ -4,7 +4,8 @@ from scipy.spatial import cKDTree
 from rig import readglb,merge
 from glb import normals,unit
 
-def neckline(path,neck):
+def pattern(path):
+    """The collar strip of a dressed body, with its skinning and pose deltas."""
     g,get,_=readglb(path)
     skin=g['skins'][0]
     bones=[g['nodes'][i]['name'] for i in skin['joints']]
@@ -19,7 +20,22 @@ def neckline(path,neck):
     w={bones[j]:(weights*(ids==j)).sum(1).astype(float) for j in np.unique(ids)}
     moves=dict(zip(seam.get('extras',{}).get('targetNames',[]),prim.get('targets',[])))
     moves.update(seam['extras'].get('eggDeformations',{}))
-    d={k:get(v['POSITION']).astype(float) for k,v in moves.items()}
+    return bottom,p,t,w,{k:get(v['POSITION']).astype(float) for k,v in moves.items()}
+
+def save(path,body):
+    bottom,p,t,w,d=pattern(body)
+    np.savez_compressed(path,bottom=bottom,p=p.astype('f4'),t=t.astype('u2'),
+        **{'w.'+k:v.astype('f4') for k,v in w.items()},**{'d.'+k:v.astype('f4') for k,v in d.items()})
+
+def neckline(path,neck):
+    # Heads and bodies follow each other: the collar is fitted to this neck.
+    # A stored strip keeps the neckline still however often both are rebuilt.
+    if path.suffix=='.npz':
+        z=np.load(path)
+        bottom,p,t=float(z['bottom']),z['p'].astype(float),z['t'].astype(int)
+        w,d=[{k[2:]:z[k].astype(float) for k in z.files if k.startswith(c)} for c in ('w.','d.')]
+    else:
+        bottom,p,t,w,d=pattern(path)
     # Use the archived neckline just as a pattern. Stitch to the actual new
     # throat including its skin weights. Opposite edges follow the shirt.
     e=t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)

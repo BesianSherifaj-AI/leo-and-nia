@@ -109,7 +109,7 @@ def build(who,portrait,path,size=2048):
     head['n']=soft_normals(head,who)
     # Keep the full throat visible in first person, including its front.
     above=(p[t,1].mean(1)>1.493)|((p[t,2].mean(1)>.071)&(p[t,1].mean(1)>1.479))
-    near['Neck']=neckline(MODELS/('body-'+who+'.glb'),subset(head,t[~above]))
+    near['Neck']=neckline(Path(__file__).with_name('neckline-'+who+'.npz'),subset(head,t[~above]))
     near['Head']=subset(head,t[above])
     h=near['Head']
     # Do not spend 87 layers of morph storage on the cranium. Triangles that

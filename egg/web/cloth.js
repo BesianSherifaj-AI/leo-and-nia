@@ -38,9 +38,6 @@ export function cloth(m,shirt,far){
   const sport=m.userData.sport={value:0},tailored=m.userData.tailored={value:0}
   m.map.anisotropy=4
   if(!far){
-    m.sheen=shirt?.34:.19
-    m.sheenRoughness=.88
-    m.sheenColor.set(shirt?0x908a7f:0x777c85)
     m.specularIntensity=shirt?.23:.28
     m.normalScale.setScalar(shirt?.76:.83)
   }
@@ -106,6 +103,15 @@ export function cloth(m,shirt,far){
     if(!far&&m.normalMap){
       shader.uniforms.yarnTile={value:swatch(shirt)}
       shader.fragmentShader='uniform sampler2D yarnTile;\n'+shader.fragmentShader
+        .replace('#include <opaque_fragment>',`
+          // Short fibres scatter the incident diffuse light at grazing
+          // angles. Evaluate this once, independently of the lamp count.
+          float graze=1.-abs(dot(nonPerturbedNormal,normalize(vViewPosition)));
+          vec3 cotton=reflectedLight.directDiffuse+reflectedLight.indirectDiffuse;
+          outgoingLight+=mix(cotton,vec3(dot(cotton,vec3(.25,.65,.1))),.38)*
+            (graze*graze*graze)*${shirt?'.37':'.21'};
+          #include <opaque_fragment>
+        `)
         .replace('#include <roughnessmap_fragment>',`
           #include <roughnessmap_fragment>
           vec4 yarnDetail=texture2D(yarnTile,vMapUv*${shirt?'vec2(19.,18.)':'vec2(22.,24.)'});

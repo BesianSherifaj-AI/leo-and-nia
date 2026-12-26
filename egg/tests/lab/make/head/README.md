@@ -9,8 +9,10 @@ node egg/tests/head.test.mjs
 ```
 
 The builder takes joint frames from the original clothed `web/models/{who}.glb`.
-It takes the 50-point collar cut and outfit/pose deltas from the joined
-`web/models/body-{who}.glb`. Keep both and the parent directory's rig generators
+It takes the 50-point collar cut and outfit/pose deltas from
+`neckline-{who}.npz`. The body builder then fits its collar to the finished neck,
+so rebuild both bodies after a new head. For another neckline call
+`neck.save(path, body)` with a dressed body file. Keep the old model and the parent directory's rig generators
 available for rebuilds. The neck stays visible at both detail levels and in
 first person. The body supplies its fallback collar only without a portrait.
 It writes `egg/web/models/head-{who}.glb` after the size check and refreshes
