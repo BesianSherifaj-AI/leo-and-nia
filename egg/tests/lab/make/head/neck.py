@@ -66,6 +66,12 @@ def neckline(path,neck):
     out=merge([neck,patch])
     p=out['p']
     n=normals(p,out['t'],np.unique(p.round(6),axis=0,return_inverse=True)[1].ravel())
+    # Average in world distance. Long strips in the neckline otherwise
+    # leave alternating vertical bands under the house's window light.
+    dist,idx=cKDTree(p).query(p,k=25)
+    facing=np.einsum('ijk,ik->ij',n[idx],n)
+    weight=np.maximum(0,facing)**3*np.exp(-.5*(dist/.018)**2)
+    n=unit(.22*n+.78*unit(np.einsum('ij,ijk->ik',weight,n[idx])))
     # Preserve the shared normals on the boundary to the jaw.
     join=np.clip((neck['p'][:,1:2]-1.476)/.009,0,1)
     n[:len(join)]=unit(n[:len(join)]*(1-join)+neck['n']*join)

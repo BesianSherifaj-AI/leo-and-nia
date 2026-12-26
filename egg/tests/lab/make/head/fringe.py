@@ -1,4 +1,4 @@
-"""Individual tapered hairs on the sculpted draft, before the portrait warp.
+"""Individual tapered hairs on the sculpted draft, after the portrait warp.
 
 Use glb.export's double-sided Lash and Brow materials. No alpha texture or
 blending is needed. Keep depth writes on and use MSAA when available.
@@ -10,8 +10,8 @@ from rig import merge
 
 
 _BROWS = {
-    'nia': [(12, 10), (20, 14), (32, 17), (44, 19), (51, 16)],
-    'leo': [(10, 10), (20, 13), (33, 15), (43, 14), (51, 10)],
+    'nia': [(11,13.65), (20,13.85), (30,15.2), (39,16.4), (44,16.35), (51,12.1)],
+    'leo': [(8,10.3), (19,11.9), (32,13.4), (40,13.1), (46,11.8), (54,7.0)],
 }
 
 
@@ -39,16 +39,16 @@ def _lashes(head, rng, leo, sign, ring, upper):
     points = head['p'][ids]
     s = np.r_[0, np.linalg.norm(np.diff(points, axis=0), axis=1).cumsum()]
     s /= s[-1]
-    n = 79 if upper else 32
+    n = 133 if upper else 36
     u = .115 + .84*(np.arange(n) + rng.uniform(.10, .90, n))/n
     i = s.searchsorted(u)-1
     frac = ((u-s[i])/(s[i+1]-s[i]))[:, None]
     def attach(a):
         return a[ids[i]]*(1-frac) + a[ids[i+1]]*frac
 
-    peak = (6.3 if leo else 8.05) if upper else (3.15 if leo else 3.95)
+    peak = (6.8 if leo else 9.0) if upper else (3.05 if leo else 3.7)
     length = peak*.001*rng.uniform(.72, 1.12, n)
-    length *= np.interp(u, [.11, .35, .63, .82, .96], [.25, .84, 1, .91, .46])
+    length *= np.interp(u, [.11, .35, .69, .82, .96], [.21, .74, 1, .96, .46])
     fan = np.interp(u, [.11, .45, .73, .96], [-.24, .04, .37, .92])
     fan = sign*(fan+rng.normal(0, .067, n))
     # Nearby hairs converge into small irregular fans at the wet roots.
@@ -80,9 +80,14 @@ def _lashes(head, rng, leo, sign, ring, upper):
         turn = pitch.get(name.removesuffix(suffix), 0.)
         offset = arc(turn)-base if turn else np.zeros_like(base)
         shapes[name] = attach(delta)[:, None] + offset
-    width = (.000265 if upper else .000142)*rng.uniform(.66, 1.24, n)
+    width = (.00026 if upper else .000144)*rng.uniform(.68, 1.23, n)
     side = np.stack([np.cos(fan), rng.normal(0, .16, n), -np.sin(fan)], axis=1)
-    return _ribbons(attach(head['p'])[:, None]+base, side, width, shapes)
+    roots=attach(head['p'])
+    if upper:
+        rows=np.arange(n)%3
+        roots[:,1]+=.00012*rows
+        roots[:,2]+=.00016*rows
+    return _ribbons(roots[:, None]+base, side, width, shapes)
 
 
 def _project(head, origin, xy):
@@ -115,19 +120,21 @@ def _brows(head, origin, rng, leo, sign, path):
     x, y = np.asarray(path, float).T
     if len(x) < 2 or not np.all(np.diff(x) > 0) or not np.isfinite([x, y]).all():
         raise ValueError('Brow centreline needs at least two points with increasing x')
-    n = 96 if leo else 58
+    n = 240 if leo else 219
     u = (np.arange(n)+rng.random(n))/n
     if leo:u=1-(1-u)**1.16
+    else:u=.32*u+.68*u**.78
     root = x[0]+(x[-1]-x[0])*u
     # Short upright inner hairs turn to follow the arch and lie down at the
-    # tail. The photograph supplies the dense body beneath this sparse layer.
+    # tail. Roots are sampled on the fitted brow, after the orbital move.
     rise = np.interp(u, [0, .2, .65, 1], [4.4, 2.4, .9, -.3])
-    spread = np.interp(u, [0, .3, .7, 1], [2.4, 3.5, 2.4, .55])
+    spread = np.interp(u, [0, .3, .7, 1], [2.7, 4.2, 3.2, .58])
     if not leo:
-        spread *= .70
-        rise *= .78
+        spread *= .87
+        rise *= .86
     t = np.linspace(0., 1., 4)
-    dx = rng.uniform(2.9, 6.1, n)*np.interp(u, [0, .23, .80, 1], [.28, 1, 1, .39])
+    dx = rng.uniform(2.9, 6.1, n)*np.interp(u, [0, .23, .80, 1], [.05, 1, 1, .39])
+    dx+=rng.normal(0,.81,n)*np.exp(-7*u)
     xx = root[:, None]+dx[:, None]*t
     # Use the slope across each strand so a path control point cannot kink
     # hairs that happen to cross it. Continue the final slope into the tail.
@@ -138,11 +145,11 @@ def _brows(head, origin, rng, leo, sign, path):
     yy += (rise+rng.normal(0, .54, n))[:, None]*t + .26*4*t*(1-t)
     sample = _project(head, origin, np.stack([sign*xx, yy], axis=-1))
     p = sample(head['p'])
-    p[:, :, 2] += np.array([-.00006, .00036, .00049, .00031])
+    p[:, :, 2] += np.array([-.000015, .00044, .00061, .0004])
     axis = p[:, -1]-p[:, 0]
     side = np.stack([-axis[:, 1], axis[:, 0], np.zeros(n)], axis=-1)
     side /= np.linalg.norm(side, axis=1, keepdims=True)
-    return _ribbons(p, side, rng.uniform(.000096, .000164, n),
+    return _ribbons(p, side, rng.uniform(.000125, .00022, n),
                     {k: sample(d) for k, d in head['d'].items()})
 
 
@@ -150,7 +157,7 @@ def fringe(who, head, joints, *, brow_paths=None):
     """Return parts and map entries for glb.export after faces.sculpt.
 
     Optional brow_paths maps 'l' or 'r' to increasing (abs(x), y) centreline
-    points in millimetres from the eye midpoint, before the portrait warp.
+    points in millimetres from the eye midpoint, after the portrait warp.
     """
     who = who.lower()
     leo = who == 'leo'
@@ -162,4 +169,9 @@ def fringe(who, head, joints, *, brow_paths=None):
             lashes.append(_lashes(head, rng, leo, sign, lid[0], upper))
         path = (brow_paths or {}).get(side, _BROWS[who])
         brows.append(_brows(head, origin, rng, leo, sign, path))
-    return {'Lash': merge(lashes), 'Brow': merge(brows)}, {'Lash': {}, 'Brow': {}}
+    pieces={'Lash':merge(lashes),'Brow':merge(brows)}
+    for piece in pieces.values():
+        # Sub-pixel motion on a distant muscle need not consume a full
+        # morph texture layer on every strand.
+        piece['d']={k:v for k,v in piece['d'].items() if abs(v).max()>.00016}
+    return pieces, {'Lash': {}, 'Brow': {}}

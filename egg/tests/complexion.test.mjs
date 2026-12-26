@@ -111,6 +111,14 @@ function fixture(fill=2){
   return {hemi,info,update,iris:lens.uniforms.eyeFilm.value,tone:face.uniforms.skinTone.value}
 }
 
+test('the clear room and bright sun drive 4 mm and 3 mm pupil targets',()=>{
+  for(const [light,expected] of [[.84,4],[2,3]]){
+    const eye=fixture(light)
+    eye.update()
+    assert.ok(Math.abs(1.85+3.45*eye.iris[0]-expected)<.03)
+  }
+})
+
 test('Real fill drives both pupils with faster constriction, a frozen pose stays fixed',()=>{
   const day=fixture(2),night=fixture(.6)
   day.update();night.update()

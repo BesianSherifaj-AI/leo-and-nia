@@ -2,6 +2,7 @@
 import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {skinMaterial,eyeMaterial} from './skin.js'
+import {whiskers} from './whiskers.js'
 import {looks} from './cast.js'
 
 const cache=new Map()
@@ -43,7 +44,7 @@ async function read(who,quality){
   }))
   tones??=fetch(new URL('./models/tone.json',import.meta.url)).then(r=>r.json()).catch(()=>({}))
   const [{scene},swatch,stubble]=await Promise.all([
-    loader.loadAsync(new URL('./models/head-'+who+'.glb?v=7',import.meta.url).href),tones,
+    loader.loadAsync(new URL('./models/head-'+who+'.glb?v=8',import.meta.url).href),tones,
     who==='leo'&&quality!=='low'&&typeof document!=='undefined'
       ?new T.TextureLoader().loadAsync(new URL('./models/head-stubble.png',import.meta.url).href):null
   ])
@@ -180,6 +181,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
   const native=looks[who==='leo'?'Leo':'Nia']
   let visible=true,near=true,disposed=false,rig
   const head=bones.head,axis=new T.Vector3(0,1,0)
+  let beard
   for(const src of library.sources){
     const name=role(src),far=src.name.startsWith('Far_')
     if(!rig){
@@ -187,9 +189,21 @@ export async function createHead({who,look={},quality='high',skeleton}){
       rig=new T.Skeleton(palette,src.skeleton.boneInverses)
       const i=src.skeleton.bones.findIndex(b=>b.name==='head')
       axis.transformDirection(src.skeleton.boneInverses[i])
+      // Use the fitted pivots in the body's head frame. The gaze solver
+      // reads these same positions when converging on a nearby object.
+      for(const key of ['eye_l','eye_r']){
+        const eye=bones[key],j=src.skeleton.bones.findIndex(b=>b.name===key)
+        if(j<0||eye?.parent!==head)continue
+        eye.position.setFromMatrixPosition(src.skeleton.boneInverses[j].clone().invert())
+          .applyMatrix4(src.skeleton.boneInverses[i])
+        const rest=skeleton.rest?.[key]
+        rest?.p?.copy(eye.position)
+        if(rest?.at&&skeleton.root)skeleton.root.worldToLocal(eye.getWorldPosition(rest.at))
+      }
     }
     if(!materials.has(name)){
       const m=material(src,quality,library.stubble)
+      if(name==='Eye')m.userData.iris.value=who==='nia'?.925:1.024
       identityShader(m)
       materials.set(name,m)
     }
@@ -210,6 +224,15 @@ export async function createHead({who,look={},quality='high',skeleton}){
       slots.get(k).push([o.morphTargetInfluences,i])
     }
   }
+  if(library.stubble&&quality!=='medium'){
+    const lower=faces.find(m=>m.material.name==='Head'&&m.geometry.boundingBox?.min.y<1.53)
+    if(lower){
+      beard=whiskers(lower)
+      identityShader(beard.mesh.material)
+      materials.set('Whiskers',beard.mesh.material)
+      meshes.push(beard.mesh)
+    }
+  }
   const shapes=[...slots.keys()],values=Object.create(null),opposes={jawOpen:'mouthClose'},affected={mouthClose:['jawOpen']}
   for(const suffix of ['Left','Right']){
     const blink='eyeBlink'+suffix
@@ -226,6 +249,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
     if(affected[k])for(const other of affected[k])apply(other)
   }
   function update(){
+    beard?.update()
     const folds=materials.get('Head').userData.folds,lid=materials.get('Eye').userData.lid
     materials.get('Teeth').userData.aperture.value=Math.max(values.jawOpen||0,values.viseme_aa||0,
       values.mouthLaughLeft||0,values.mouthLaughRight||0,values.mouthUpperUpLeft||0,values.mouthUpperUpRight||0)
@@ -258,6 +282,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
     const f=next.face||defaults
     const v=controls.map((k,i)=>T.MathUtils.clamp(Number(f[k]??f[i])||0,-1,1))
     exposure=1+.33*v[9]
+    beard?.setDensity(v[11])
     for(const {o} of seams)for(const cut of ['sporty','evening']){
       const index=o.morphTargetDictionary?.['outfit_'+cut]
       if(index!=null)o.morphTargetInfluences[index]=Number(cut===next.outfit)
@@ -288,6 +313,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
       disposed=true
       for(const o of meshes)o.removeFromParent()
       for(const m of materials.values())m.dispose()
+      beard?.mesh.geometry.dispose()
       rig.dispose()
       if(!--file.users){cache.delete(id);library.dispose()}
     }}

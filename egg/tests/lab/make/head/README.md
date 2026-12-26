@@ -62,9 +62,18 @@ It also checks outfit and skin changes across the neck and arms while the
 same head is attached. `focus` sets target height in metres.
 
 For the shared shot service run `py -3.11 egg/tests/lab/make/head/review.py nia`.
-The stages are `nia`, `leo`, `controls`, `collar`, `cast`, `matched` and `room`.
+The stages are `nia`, `leo`, `controls`, `collar`, `cast`, `matched`, `distance` and `room`.
 `matched` needs the fitted cameras from both builds and the selected portraits
 in `../share/faces/`. Images,
-expression labels, slider presets and the service log go to `work/r2/`.
-Each sheet uses at most four views. Room order is 1.5 m and 3 m by day,
-then the same at night. Cast ages are design targets for the age control.
+expression labels, slider presets and the service log go to `work/r3/release/`.
+Each sheet uses at most four views. The orchard sheets show Nia and Leo
+separately at 0.6 m, then together at 1.6 m and 3 m. The older `distance`
+comparison keeps both quality levels by day and night. Cast ages are design targets for the age control.
+
+The fixed round-three marks in `contours.json` are manual readings of the
+selected portraits, the joined baseline and the release plates, in that order.
+Replot them with `py -3.11 egg/tests/lab/make/head/contours.py release` after
+running `matched`. Read new marks before scoring another build. Nia's jaw
+uses the unobstructed outline pass. The pupil, crease and brow use the
+dressed head. Empty cells mean occlusion. The fitted profile cameras include
+a small turn towards the viewer. Their horizontal distances are projected.

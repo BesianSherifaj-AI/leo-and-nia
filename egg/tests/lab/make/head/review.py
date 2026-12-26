@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from PIL import Image,ImageChops
 
-OUT=Path('work/r2')
+OUT=Path('work/r3/release')
 PAGE='tests/lab/make/head/portrait.html'
 
 def query(**args):
@@ -63,6 +63,17 @@ def acting(who,yaw,kind,items):
         path.with_suffix('.txt').write_text('   '.join(keys)+'\n')
 
 def room():
+    # The two close views share one standing pose with the wider pair.
+    for hour in (15,17.5,22):
+        views=[]
+        for x,y,dist,fov in ((.38,1.575,.6,34),(-.38,1.592,.6,34),
+                             (0,1.54,1.6,30),(0,1.45,3,34)):
+            views.append(f'pos={x},{y},{2.08-dist:.2f}&at={x},{y},2.08&fov={fov}&hour={hour}'
+                         '&quality=high&put={"Leo":[-0.38,2.2,0],"Nia":[0.38,2.2,0]}')
+        shoot(OUT/'orchard'/f'{hour}.jpg',views,page='tests/lab/room.html',size='1600x900',
+              js='[window.lab.info().bodiesReady,window.lab.info().triangles,window.lab.info().calls]')
+
+def distance():
     for quality in ['high','medium']:
         views=[]
         for hour in (14,23):
@@ -132,9 +143,10 @@ def cast():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage',choices=['nia','leo','room','cast','controls','collar','matched'])
+    parser.add_argument('stage',choices=['nia','leo','room','distance','cast','controls','collar','matched'])
     a=parser.parse_args()
     if a.stage=='room':room()
+    elif a.stage=='distance':distance()
     elif a.stage=='matched':
         matched('nia',outline=True)
         for who in ('nia','leo'):matched(who)

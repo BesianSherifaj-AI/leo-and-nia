@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {skinMaterial,eyeMaterial} from '../web/skin.js'
+import {whiskers,maxWhiskers} from '../web/whiskers.js'
 import * as T from '../web/vendor/three.module.min.js'
 
 // UV seams duplicate vertices. Weld by position and count each side of
@@ -29,7 +30,7 @@ function closedCollar(g,bin,p){
 for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
   const raw=readFileSync(new URL('../web/models/head-'+name+'.glb',import.meta.url))
   assert.equal(raw.readUInt32LE(8),raw.length)
-  assert.ok(raw.length<=14e6)
+  assert.ok(raw.length<=13e6)
   const len=raw.readUInt32LE(12),g=JSON.parse(raw.subarray(20,20+len)),bin=raw.subarray(28+len)
   let bytes=name==='leo'?512*512*4*4/3:0,near=0,far=0
   const names=new Set()
@@ -57,7 +58,12 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
     const width=Math.min(16384,n*stride)
     bytes+=width*Math.ceil(n*stride/width)*targets.length*16+n*52+count*2
   }
-  assert.ok(near>=25000&&near<=40000)
+  if(name==='leo'){
+    // Include the highest beard slider, not just the default density.
+    near+=maxWhiskers
+    bytes+=maxWhiskers*(3*4+3*4+4*4+4+4*4)+18
+  }
+  assert.ok(near>=25000&&near<=45000)
   assert.ok(far<4000)
   assert.equal([...names].filter(k=>k.startsWith('viseme_')).length,15)
   for(const key of ['mouthSmileLeft','eyeBlinkRight','jawOpen','viseme_FF','viseme_aa'])assert.ok(names.has(key))
@@ -91,8 +97,40 @@ test('skin swatches specify the full palette for both resident rigs',()=>{
   }
 })
 
+test('tapered beard roots track a moving skin triangle and retain constant length',()=>{
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute([.03,1.52,.1,.05,1.52,.1,.04,1.5,.1],3))
+  g.setAttribute('normal',new T.Float32BufferAttribute([0,0,1,0,0,1,0,0,1],3))
+  g.setAttribute('skinIndex',new T.Uint8BufferAttribute(new Uint8Array(12),4))
+  g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0],4))
+  g.setIndex([0,1,2])
+  g.morphAttributes.position=[new T.Float32BufferAttribute([0,.01,0,0,.01,0,0,.01,0],3)]
+  const face=new T.SkinnedMesh(g)
+  face.bind(new T.Skeleton([new T.Bone()]),new T.Matrix4())
+  const beard=whiskers(face),mesh=beard.mesh
+  const {position,tip}=mesh.geometry.attributes
+  const y=position.getY(0),version=position.version
+  assert.ok(position.count>20&&position.count<=maxWhiskers)
+  face.morphTargetInfluences[0]=.75
+  beard.update()
+  assert.ok(Math.abs(position.getY(0)-y-.0075)<1e-6)
+  beard.update()
+  assert.equal(position.version,version+1)
+  for(let i=0;i<tip.count;i++){
+    const length=Math.hypot(tip.getX(i),tip.getY(i),tip.getZ(i))
+    assert.ok(length>=.003&&length<=.005)
+  }
+  beard.setDensity(-1)
+  assert.ok(mesh.geometry.instanceCount<tip.count/2)
+  beard.setDensity(1)
+  assert.equal(mesh.geometry.instanceCount,tip.count)
+  face.morphTargetInfluences[0]=0
+  beard.update()
+  assert.equal(position.getY(0),y)
+})
+
 test('skin and eye patches preserve Three skinning and use the physical light pass',()=>{
-  const a=skinMaterial(),b=skinMaterial()
+  const a=skinMaterial({maps:{name:'Head'}}),b=skinMaterial()
   assert.notEqual(a.userData.folds,b.userData.folds)
   for(const m of [a,eyeMaterial(null)]){
     const s={...T.ShaderLib.physical,uniforms:{}}
@@ -100,6 +138,7 @@ test('skin and eye patches preserve Three skinning and use the physical light pa
     assert.ok(s.vertexShader.includes('#include <skinning_vertex>'))
     assert.ok(s.fragmentShader.includes('#include <lights_fragment_begin>'))
     assert.ok(s.fragmentShader.includes(m===a?'vec3 softN':'vec2 refracted'))
+    if(m===a)assert.ok(s.fragmentShader.includes('dxLight*projected.x'))
     assert.ok(s.fragmentShader.includes('#include <opaque_fragment>'))
     m.dispose()
   }

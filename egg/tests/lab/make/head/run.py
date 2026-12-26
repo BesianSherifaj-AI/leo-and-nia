@@ -24,6 +24,7 @@ from paint import webp,fade
 from tissue import gingiva,expression,oral_cavity
 from optics import optics
 from fringe import fringe
+from features import portrait as sculpt_portrait
 from photos import bake,regions
 from register import bundle
 from points import points
@@ -76,8 +77,6 @@ def build(who,portrait,path,size=2048):
     upper=head['masks']['upper']=np.zeros(len(head['p']))
     for loops in (LID_L,LID_R):
         upper[loops[:,np.r_[23:28,0:6]]]=np.array([.52,.58,.65,.8,1,1,1,.74,.24])[:,None]
-    hairs,maps=fringe(who,head,J)
-    parts.update(hairs)
     refs=points(who)
     manual=portrait.with_suffix('.points.json')
     overrides=json.loads(manual.read_text('utf8')) if manual.exists() else {}
@@ -86,10 +85,13 @@ def build(who,portrait,path,size=2048):
     if not chosen(who,portrait):
         refs,centers=recast(who,rgb,refs,overrides)
     warp,views,report=bundle(who,head,refs)
-    near={k:parts[k] for k in ['Head','Teeth','Tongue','Lash','Brow']}
+    near={k:parts[k] for k in ['Head','Teeth','Tongue']}
     for key,obj in near.items():
         obj['p']=warp(obj['p'])
     sculpt_ears(who,head)
+    sculpt_portrait(who,head,J)
+    hairs,maps=fringe(who,head,J)
+    near.update(hairs)
     near['Eye']=eye_mesh(who,J,40,24)
     maps['Eye']={'map':optics(who,rgb,centers)}
     maps['Teeth']={'map':gingiva(near['Teeth'])}
@@ -104,7 +106,7 @@ def build(who,portrait,path,size=2048):
     relax(who,head)
     maps['Head']=maps['Neck']=maps['Scalp']=bake(who,head,views,rgb,size)
     p,t=head['p'],head['t']
-    head['n']=soft_normals(head)
+    head['n']=soft_normals(head,who)
     # Keep the full throat visible in first person, including its front.
     above=(p[t,1].mean(1)>1.493)|((p[t,2].mean(1)>.071)&(p[t,1].mean(1)>1.479))
     near['Neck']=neckline(MODELS/('body-'+who+'.glb'),subset(head,t[~above]))
@@ -139,8 +141,8 @@ def build(who,portrait,path,size=2048):
             if key=='Shoes':return parts[key]
             raise KeyError(key)
     length=export(tmp,who,joints,frames,parents,HeadParts(near),far,maps,primary)
-    if length>14000000:
-        raise ValueError(f'Head exceeds 14 MB ({length} bytes)')
+    if length>13000000:
+        raise ValueError(f'Head exceeds 13 MB ({length} bytes)')
     tmp.replace(path)
     if path.resolve()==(MODELS/('head-'+who+'.glb')).resolve():
         update_tone(MODELS/'tone.json',who,maps['Head']['map'])

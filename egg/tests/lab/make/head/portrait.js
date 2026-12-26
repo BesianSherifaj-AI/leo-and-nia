@@ -16,6 +16,7 @@ if(!body.head)throw Error('missing head')
 scene.add(body.root)
 body.model.rotation.y=0
 body.setDetail(q.get('detail')||'near')
+if(q.get('beard')==='0')for(const o of body.head.meshes)if(o.name==='Near_Whiskers')o.visible=false
 const face=createFace(body,{name:who}),v=weights('v')
 const light=q.get('light')||'day',hour=({warm:17.5,night:23})[light]??10
 const info={t:0,dt:0,alive:false,s:{sky:{hour}},name:who}
@@ -36,12 +37,21 @@ camera.lookAt(focus)
 if(q.has('basis')){
   const [a,b,c,d,e,f,tx,ty,cx,cy,w]=q.get('basis').split(',').map(Number)
   const right=new T.Vector3(a,b,c),up=new T.Vector3(-d,-e,-f)
-  const scale=right.length()*1000,half=w/(2*scale)
+  const scale=right.length()*1000
+  // Bundle cameras are in bind space. Follow the joined skull transform
+  // so the crop stays identical after the body changes stature.
+  body.root.updateMatrixWorld(true)
+  const rig=body.head.meshes[0].skeleton
+  const joint=rig.bones.indexOf(body.bones.head)
+  const skull=body.bones.head.matrixWorld.clone().multiply(rig.boneInverses[joint])
+  const half=w*skull.getMaxScaleOnAxis()/(2*scale)
   right.normalize();up.normalize()
   const forward=new T.Vector3().crossVectors(right,up)
   camera=new T.OrthographicCamera(-half,half,half,-half,.02,10)
   focus.set(0,1.6,0).addScaledVector(right,(cx-tx)/scale).addScaledVector(up,(ty-cy)/scale)
-  camera.position.copy(focus).addScaledVector(forward,2)
+  focus.applyMatrix4(skull)
+  up.transformDirection(skull)
+  camera.position.copy(focus).addScaledVector(forward.transformDirection(skull),2)
   camera.up.copy(up);camera.lookAt(focus)
 }
 scene.background=new T.Color(({night:0x141a28,warm:0xbd9e7e})[light]??0xb1a695)
@@ -123,6 +133,12 @@ function verify(){
   body.setDetail(q.get('detail')||'near');body.head.update(info)
   return {visible:visible().length,channels:h.shapes.length,verified:true}
 }
-window.lab={body,scene,camera,picture,step,verify,info:()=>body.head.meshes.filter(m=>m.visible).map(m=>m.name)}
+function beardStats(){
+  const mesh=body.head.meshes.find(m=>m.geometry.isInstancedBufferGeometry)
+  return {hairs:mesh?.visible?mesh.geometry.instanceCount:0,roots:mesh?.geometry.attributes.position.count}
+}
+window.lab={body,scene,camera,picture,step,verify,beardStats,info:()=>body.head.meshes.filter(m=>m.visible).map(m=>m.name)}
 step()
+// The first frame may contain only the materials that have finished compiling.
+if(picture.settled){await picture.settled();step()}
 document.title='ready'
