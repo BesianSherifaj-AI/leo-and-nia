@@ -89,3 +89,13 @@ test('a life from before the story was kept comes along, once',()=>{
   assert.match(leo.past,/drew: Boat/)
   const before=JSON.stringify(leo.story);upgrade(s);assert.equal(JSON.stringify(leo.story),before)
 })
+
+test('a rest on the bench ends: they get up once and go on with their day',()=>{
+  for(const data of [{sit:true,seconds:3},{sit:true,seconds:1,stay:true,since:-60}]){
+    const s=createWorld();s.people.You.away=true;s.people.Nia.away=true
+    let chosen=0;const life=createLife(s,{brain:async k=>{if(k==='choose')chosen++;return new Promise(()=>{})},model:()=>({room:36000,slots:4}),ready:()=>true,demo:()=>false,engaged:()=>false,changed(){},speak(){}})
+    s.minds.Leo.initiative=true;s.minds.Leo.doing={kind:'rest',idea:'sit on the bench',at:0,fails:0,step:0,mine:true,...data}
+    let ups=0,was=null;for(let i=0;i<1200&&!chosen;i++){tick(s,.05);life.step();const op=s.people.Leo.action?.op;if(op==='stand'&&was!=='stand')ups++;was=op}
+    assert.ok(chosen,'they decide something new');assert.ok(ups<=1,'got up '+ups+' times')
+  }
+})

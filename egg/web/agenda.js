@@ -520,11 +520,13 @@ const own={
     return {need:'line'}
   },
   rest(s,n,a){
-    const p=s.people[n]
+    const p=s.people[n],up=()=>{a.over=true;return down(p)&&!a.keep?act([{op:'stand'}]):done}
+    // Once it is over they get up, and nothing makes them sit down again.
+    if(a.over)return down(p)&&!a.keep&&a.fails<2?act([{op:'stand'}]):done
     if(a.sit&&!down(p)&&a.fails<2)return act(p.held?emptyHand(p,a):[{op:'sit',target:'bench'}])
     a.since??=s.time
-    if(a.stay===false||s.time-a.since>300)return down(p)?act([{op:'stand'}]):done
-    if(a.seconds){if(s.time-a.since<a.seconds)return wait(1);return down(p)&&!a.keep?act([{op:'stand'}]):done}
+    if(a.stay===false||s.time-a.since>300)return up()
+    if(a.seconds){if(s.time-a.since<a.seconds)return wait(1);return up()}
     if(s.time-(a.lookedAt??a.since)<(a.looks?20:12))return wait(1)
     a.where='You are '+(down(p)?'sitting on the bench':'just standing there')+' and doing nothing, since '+Math.round(s.time-a.since)+' seconds.'
     return {need:'look'}
