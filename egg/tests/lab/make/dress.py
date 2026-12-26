@@ -837,14 +837,14 @@ def fabric(role,who,size=512):
         c = 237 + noise*5 + weave*5 + 2.5*nap
         if role=='Shirt':
             fold = tension(x/size,v)
-            h += 1.14*fold
-            c += 43*fold - 23*np.abs(fold)
+            h += .57*fold
+            c += 9*fold - 5*np.abs(fold)
             rib = np.sin(2*pi*u*124)
             h += .18*rib*(v>.883)
             c += (rib*6-19)*(v>.883)
             cuff = ramp(v,.731,.745)*ramp(v,.813,.796)
-            c += (7*rib-16)*cuff
-            h += .22*rib*cuff
+            c += (1.2*rib-4)*cuff
+            h += .05*rib*cuff
             seam = thread((v-.758)*512,x)+thread((v-.786)*512,x)+thread((v-.91)*512,x)
             seam -= 1.4*bead((v-.897)*512,2)
             # The folded band casts a fine shadow against the sleeve. Keep
@@ -863,7 +863,7 @@ def fabric(role,who,size=512):
             pull = ramp(join,-4,18)*ramp(join,85,48)*ramp(v,.33,.25)*ramp(v,.05,.15)
             wrinkles = np.sin(.152*join+13*v+4*np.cos(v*19))
             h += 1.08*wrinkles*pull
-            c += (14*wrinkles-7)*pull
+            c += (6*wrinkles-3)*pull
             # Knit gathers near the waist, with the centre hanging free.
             waist = ramp(v,.45,.595)*ramp(v,.71,.684)*ramp(abs(u-.5),.026,.17)
             grain = 69*v+1.7*np.sin(u*19)+u*13

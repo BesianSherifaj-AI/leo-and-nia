@@ -3,9 +3,9 @@ import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
-import {cloth,contactFolds} from './cloth.js'
+import {cloth,contactFolds,skinFinish} from './cloth.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=28
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=29
 let tones
 const skins=new Set(['head','neck','arms','skin','nails','collarskin'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
@@ -298,7 +298,7 @@ function surface(src,far,folds,up,scalp){
     if(role==='tongue'&&!m.map)m.color.set(0x702e31)
     if(!far)m.specularIntensity=.44
   }else if(['shirt','pants','shoes'].includes(role)){
-    m.side=T.DoubleSide;m.roughness={shirt:.84,pants:.79,shoes:.65}[role]
+    m.side=T.DoubleSide;m.roughness={shirt:.91,pants:.89,shoes:.65}[role]
     if(m.map&&role!=='shoes'){
       cloth(m,role==='shirt',far)
     }
@@ -307,8 +307,8 @@ function surface(src,far,folds,up,scalp){
 }
 
 const outfits={
-  sporty:{leo:'#3053a1',nia:'#207e79',pants:'#263040',shoes:'#f6faff',roughness:.69},
-  evening:{leo:'#164333',nia:'#8c2344',pants:'#1b1b2c',shoes:'#50423c',roughness:.71}
+  sporty:{leo:'#3053a1',nia:'#207e79',pants:'#263040',shoes:'#f6faff',roughness:.90},
+  evening:{leo:'#164333',nia:'#8c2344',pants:'#1b1b2c',shoes:'#50423c',roughness:.92}
 }
 function tint(m,look,who){
   const role=roleOf(m)
@@ -332,7 +332,7 @@ function tint(m,look,who){
     if(!preset&&role==='pants'&&look.pants===defaults.pants)m.color.multiplyScalar(who==='nia'?1.46:1.35)
     if(m.userData.tailored)m.userData.tailored.value=Number(!!preset)
     if(m.userData.sport)m.userData.sport.value=Number(look.outfit==='sporty')
-    m.roughness=role==='shirt'?(preset?.roughness??.84):(preset?.76:.79)
+    m.roughness=role==='shirt'?(preset?.roughness??.91):.89
     if(m.map)m.color.multiplyScalar(1.14)
   }else if(role==='shoes'&&m.map){
     m.color.set(outfits[look.outfit]?.shoes??0xffffff)
@@ -382,8 +382,9 @@ export function createCorrectives(bones,rest,parts){
     const neutral=palm.clone().applyQuaternion(rest[hand.name].q)
     const bind=clav.parent.getWorldQuaternion(new T.Quaternion())
     const relaxed=along.angleTo(temp.copy(distal).applyQuaternion(rest[fore.name].q))
-    const names=['knee','sit','curl','extend','elbow','roll','wrist','lift','reach','cuff_short','cuff_long','fold','cross','step']
+    const names=['knee','sit','curl','extend','elbow','roll','wrist','lift','reach','cuff_short','cuff_long','fold','cross','step','raised','grip']
     const dst=names.map(name=>targets[name+k])
+    const fingers=['index_01','index_02','middle_02','pinky_01'].map(name=>bones[name+k]).filter(Boolean)
     return outfit=>{
       // Include the twist share on the sleeve and the wrist side of
       // each blend. Axial roll does not belong in the elbow's hinge.
@@ -420,6 +421,15 @@ export function createCorrectives(bones,rest,parts){
       const forward=smooth(-temp.z,.09,.95)
       write(dst[8],forward)
       write(dst[12],forward*smooth(k==='_l'?temp.x:-temp.x,-.13,.45))
+      if(dst[15]){
+        let tension=0
+        for(const digit of fingers){
+          const dot=digit.quaternion.dot(rest[digit.name].q)
+          tension+=1-dot*dot
+        }
+        write(dst[15],smooth(tension,.012,.31))
+      }
+      write(dst[14],smooth(hipAngle,.52,1.39)*(1-smooth(hipAngle,1.72,2.17)))
       write(dst[13],smooth(hipAngle,.055,.46)*(1-smooth(hipAngle,.62,1.28)))
     }
   }
@@ -505,12 +515,15 @@ function ribClearance(bones,skeletons,who,parts){
     const shoulder=bones['upperarm'+key],elbow=bones['lowerarm'+key],wrist=bones['hand'+key]
     const thigh=bones['thigh'+key],knee=bones['calf'+key]
     const skin=palette(key,['upperarm','upperarm_twist','soft_upperarm','hinge_elbow','lowerarm','lowerarm_twist'])
-    const ribs=pressure('ribs'+key),front=pressure('dimple'+key)
+    const ribs=pressure('ribs'+key),front=pressure('dimple'+key),flank=pressure('flank'+key)
     return ()=>{
       skin.reset()
       b.setFromMatrixPosition(elbow.matrixWorld).applyMatrix4(toChest)
       hand.setFromMatrixPosition(wrist.matrixWorld).applyMatrix4(toChest)
       const side=sign*b.x
+      const gap=Math.hypot(hand.x,hand.z*.93)
+      flank((1-smooth(gap,.188,.233))*smooth(sign*hand.x,.060,.132)*
+        smooth(-hand.y,.037,.147)*(1-smooth(-hand.y,.348,.478)))
       const near=(1-smooth(Math.abs(b.z),.089,.19))*
         (1-smooth(Math.abs(b.y),.125,.296))*smooth(side,0,.074)
       // When a hand crosses in front of the sternum the short path to
@@ -686,7 +699,7 @@ async function createPart(factory,args,label){
 function alignPrograms(o){
   const g=o.geometry,weights=o.morphTargetInfluences
   if(!weights||o.name.startsWith('Far_'))return
-  const count={Near_Neck:24,Near_Shirt:24}[o.name]
+  const count={Near_Neck:28,Near_Shirt:28}[o.name]
   if(!count||weights.length>=count)return
   for(const layers of Object.values(g.morphAttributes)){
     while(layers.length<count)layers.push(layers[0])
@@ -771,7 +784,7 @@ export async function loadHuman(who,look={},options={}){
     const maps={name:src.name,map:src.map,normalMap:src.normalMap,roughnessMap:src.roughnessMap}
     try{
       const m=skinMaterial({maps,tone:skinTone(),quality,who,role})
-      if(m?.isMaterial){m.name=src.name;return m}
+      if(m?.isMaterial){m.name=src.name;skinFinish(m,role,who);return m}
     }catch(e){console.warn('Using the original skin material',e)}
   }
   model.traverse(o=>{
@@ -806,6 +819,7 @@ export async function loadHuman(who,look={},options={}){
     if(!mesh.parent)model.add(mesh)
     meshes.push(mesh)
   }
+  for(const {o} of portrait?.seams||[])if(o.name==='Near_Neck')skinFinish(o.material,'neck',who)
   if(portrait)faces.push(...portrait.faces||[])
   for(const mesh of meshes)alignPrograms(mesh)
   const face=parts.find(p=>p.role==='head'&&!p.far)?.o

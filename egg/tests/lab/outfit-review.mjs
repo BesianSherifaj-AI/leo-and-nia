@@ -1,0 +1,34 @@
+// Silent fitting-room fixtures. Only the lab supplies these targets.
+import {stations} from '../../web/places.js'
+import {playingFingers} from '../../web/fingering.js'
+
+export default function(s,{query,engine,report}){
+  const who=query.get('who')||'Leo',pose=query.get('fit')
+  s.people[who==='Leo'?'Nia':'Leo'].away=true
+  const p=s.people[who]
+  const desk=pose==='desk',keys=pose==='piano'
+  Object.assign(p,keys?stations.piano[0]:desk?stations.computer[0]:{x:0,z:0,yaw:Math.PI})
+  if(query.has('cut'))s.cast[who].look.outfit=query.get('cut')
+  engine.snapPose(s,who)
+  function advance(frames,...actions){
+    if(actions.length)engine.enqueue(s,who,actions)
+    for(let i=0;i<frames;i++)engine.tick(s,1/60)
+  }
+  if(keys){
+    // Two simultaneous contacts exercise both hands without starting audio.
+    const notes=[55,69].map(m=>[.30,m,2,.6,'piano'])
+    s.tune={by:who,notes,at:s.time,seconds:3}
+    advance(47)
+    report.keys=playingFingers(s,who).map(q=>[q.hand,q.finger,q.down])
+  }
+  if(desk)advance(93,{op:'sit',target:'computer'})
+  if(pose==='up'){
+    advance(46,{op:'raise',target:'left',amount:1.95})
+    // Mirror the solved target so the two sleeves are visible together.
+    p.hand={...p.left,x:-p.left.x}
+  }
+  if(pose==='bend')advance(45,{op:'pose',joint:'torsoPitch',amount:-39})
+  if(pose==='squat')advance(60,{op:'crouch',amount:.62})
+  if(pose==='turn')advance(49,{op:'pose',joint:'headYaw',amount:-58})
+  report.fit={who,pose,seat:p.seated,left:p.left,right:p.hand}
+}

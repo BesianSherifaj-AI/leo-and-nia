@@ -11,12 +11,13 @@ function swatch(knit){
   function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296-.5}
   for(let j=0;j<size;j++)for(let i=0;i<size;i++){
     const x=i*tau/size,y=j*tau/size,k=j*size+i
-    const phase=knit?32*x+1.75*Math.sin(24*y):24*x+32*y+.15*Math.sin(4*y)
-    const yarn=knit?Math.cos(phase)*.69+.31*Math.sin(48*y):
-      Math.cos(phase)*.72+.28*Math.sin(64*x+.41*Math.sin(32*y))
+    const loop=24*y+.08*Math.cos(8*x)
+    const phase=knit?32*x+.34*Math.sin(loop):24*x+32*y+.15*Math.sin(4*y)
+    const yarn=knit?.51*Math.cos(phase)+.38*Math.cos(2*phase+1.32*Math.cos(loop))+.11*Math.sin(loop):
+      .66*Math.cos(phase)+.22*Math.sin(64*x+.41*Math.sin(32*y))+.12*Math.cos(8*x+Math.sin(2*y))
     h[k]=yarn+.17*random()
     data[4*k+2]=Math.round(184+21*yarn+20*random())
-    data[4*k+3]=Math.round(160+(knit?15:31)*yarn+25*random())
+    data[4*k+3]=Math.round(160+(knit?20:33)*yarn+17*random())
   }
   for(let j=0;j<size;j++)for(let i=0;i<size;i++){
     const k=j*size+i
@@ -26,7 +27,7 @@ function swatch(knit){
   const tex=new DataTexture(data,size,size)
   tex.wrapS=tex.wrapT=RepeatWrapping
   tex.magFilter=LinearFilter;tex.minFilter=LinearMipmapLinearFilter
-  tex.generateMipmaps=true;tex.anisotropy=4;tex.needsUpdate=true
+  tex.generateMipmaps=true;tex.anisotropy=2;tex.needsUpdate=true
   samples.set(knit,tex)
   return tex
 }
@@ -37,10 +38,10 @@ export function cloth(m,shirt,far){
   const sport=m.userData.sport={value:0},tailored=m.userData.tailored={value:0}
   m.map.anisotropy=4
   if(!far){
-    m.sheen=shirt?.24:.14
-    m.sheenRoughness=.80
+    m.sheen=shirt?.34:.19
+    m.sheenRoughness=.88
     m.sheenColor.set(shirt?0x908a7f:0x777c85)
-    m.specularIntensity=shirt?.33:.39
+    m.specularIntensity=shirt?.23:.28
     m.normalScale.setScalar(shirt?.76:.83)
   }
   m.onBeforeCompile=shader=>{
@@ -50,18 +51,38 @@ export function cloth(m,shirt,far){
       '#include <begin_vertex>','#include <begin_vertex>\npanel=position;')
     const finish=shirt?`
       float h=panel.y, x=abs(panel.x);
-      float lineX=.103+.043*smoothstep(1.10,1.297,h)-.063*smoothstep(1.30,1.45,h);
-      float d=x-lineX, aa=max(.00045,fwidth(d)*.63);
-      float stripe=1.-smoothstep(-aa,aa,abs(d)-.00196);
-      float insert=smoothstep(-aa,aa,d)*step(vMapUv.y,.877);
-      float piped=stripe*step(vMapUv.y,.877);
-      diffuseColor.rgb*=1.-sport*insert*.36;
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.72,.69)*sampledDiffuseColor.g,sport*piped*.82);
-      float cuff=step(.732,vMapUv.y);
-      diffuseColor.rgb*=1.-cuff*(.12*sport+.19*(tailored-sport));
-      float rib=x*2180.;
-      float weave=cos(rib)*(1.-smoothstep(.65,3.14,fwidth(rib)));
-      diffuseColor.rgb*=1.+.048*weave*(tailored-sport);
+      // Branch on uniform cut values to keep one program across outfits.
+      if(sport>.5){
+        float lineX=.103+.043*smoothstep(1.10,1.297,h)-.063*smoothstep(1.30,1.45,h);
+        float d=x-lineX, aa=max(.00045,fwidth(d)*.63);
+        float stripe=1.-smoothstep(-aa,aa,abs(d)-.00196);
+        float insert=smoothstep(-aa,aa,d)*step(vMapUv.y,.877);
+        float piped=stripe*step(vMapUv.y,.877);
+        diffuseColor.rgb*=1.-insert*.36;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.72,.69)*sampledDiffuseColor.g,piped*.82);
+      }else if(tailored>.5){
+        float rib=x*2180.;
+        float weave=cos(rib)*(1.-smoothstep(.65,3.14,fwidth(rib)));
+        diffuseColor.rgb*=1.+.048*weave;
+      }
+      // The binding is knitted across the neckline. The two coverstitch
+      // rows have the same pitch round the sleeve but a staggered start.
+      float vt=vMapUv.y;
+      vec2 footprint=fwidth(vMapUv);
+      if(vt>=.732){
+        diffuseColor.rgb*=1.-(.12*sport+.19*(tailored-sport));
+        float bound=step(.884,vt);
+        float wale=(vMapUv.x-.01)*6.2831853*208./.98;
+        float width=footprint.x*6.2831853*208./.98;
+        float relief=cos(wale)*(1.-smoothstep(.8,3.2,width));
+        float row=min(abs(vt-.758),abs(vt-.786));
+        float stitch=mix(row,abs(vt-.903),bound);
+        float pixel=max(footprint.y,.0006);
+        float pitch=wale*.51+step(.77,vt)*2.;
+        float sewing=1.-smoothstep(.0007,.0012+pixel*.57,stitch);
+        float dash=.57+.43*cos(pitch)*(1.-smoothstep(.6,3.,width*.51));
+        diffuseColor.rgb*=1.+.094*bound*relief+(.28*dash-.045)*sewing*min(1.,.0025/pixel);
+      }
       // Soft occlusion where the sleeve turns inwards to meet the chest.
       float axilla=(1.-smoothstep(.016,.061,abs(x-.17)))*(1.-smoothstep(.015,.077,abs(panel.z-.019)));
       diffuseColor.rgb*=1.-.38*axilla*(1.-smoothstep(.022,.089,abs(h-1.27)));
@@ -89,15 +110,21 @@ export function cloth(m,shirt,far){
           #include <roughnessmap_fragment>
           vec4 yarnDetail=texture2D(yarnTile,vMapUv*${shirt?'vec2(19.,18.)':'vec2(22.,24.)'});
           diffuseColor.rgb*=1.+(yarnDetail.a-.627)*(${shirt?'0.97':'1.56'}-.35*tailored);
-          roughnessFactor=clamp(roughnessFactor+(yarnDetail.b-.722)*.68,.44,1.);
+          roughnessFactor=clamp(roughnessFactor+(yarnDetail.b-.722)*.54,.85,.95);
         `)
         .replace('#include <normal_fragment_maps>',`
-          #include <normal_fragment_maps>
-          normal=normalize(normal+tbn*vec3((yarnDetail.rg-.502)*1.02,0.));
+          #ifdef USE_NORMALMAP_TANGENTSPACE
+            // Combine both slopes before the single tangent-to-view transform.
+            vec3 fabricN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;
+            fabricN.xy=fabricN.xy*normalScale+(yarnDetail.rg-.502)*.89;
+            normal=normalize(tbn*fabricN);
+          #else
+            #include <normal_fragment_maps>
+          #endif
         `)
     }
   }
-  m.customProgramCacheKey=()=>shirt?'jersey4':'denim4'
+  m.customProgramCacheKey=()=>shirt?'jersey6':'denim6'
 }
 
 // A trouser panel yields to contact. Drive two broad pressure zones from
@@ -147,10 +174,49 @@ export function contactFolds(bones,parts){
     return ()=>{
       w.setFromMatrixPosition(hand.matrixWorld)
       if(lap!=null)pants.morphTargetInfluences[lap]=support()
-      pants.morphTargetInfluences[press]=zone(hip,knee,.41,.71,.101)
-      pants.morphTargetInfluences[shin]=zone(knee,ankle,.10,.43,.080)
+      pants.morphTargetInfluences[press]=zone(hip,knee,.21,.71,.110)
+      pants.morphTargetInfluences[shin]=zone(knee,ankle,.10,.52,.092)
     }
   }
   const l=side('_l'),r=side('_r')
   return ()=>{l();r()}
+}
+
+// Use the portrait shader's own transmission term. The binding shadow is
+// measured in the same unposed frame as the cloth, so it follows a turn.
+export function skinFinish(m,role,who){
+  if(!m||!['arms','neck','nails'].includes(role))return
+  const compile=m.onBeforeCompile,key=m.customProgramCacheKey()
+  if(role==='nails'){
+    m.roughness=.39
+    m.specularIntensity=.62
+  }
+  m.onBeforeCompile=function(shader,renderer){
+    compile.call(this,shader,renderer)
+    if(!shader.fragmentShader.includes('varying vec3 skinRest;'))return
+    const fragment=role==='neck'?`
+      vec2 axis=skinRest.xz-vec2(0.,19.);
+      float facing=axis.y/max(length(axis),1.);
+      float arc=pow(max(0.,facing),1.7);
+      float atCollar=mix(-136.,collarDrop,arc)+9.*max(-facing,0.);
+      float hemLight=smoothstep(-4.,12.,skinRest.y-atCollar);
+      diffuseColor.rgb*=.77+.23*hemLight;
+    `:role==='nails'?`
+      float tip=1.-smoothstep(.015,.108,abs(vMapUv.y-.858));
+      float cuticle=1.-smoothstep(.013,.079,abs(vMapUv.y-.145));
+      roughnessFactor=mix(roughnessFactor,.235,max(tip,cuticle*.69));
+      film=.10+.52*tip+.22*cuticle;
+    `:`
+      float fingers=smoothstep(445.,548.,abs(skinRest.x));
+      skinThin=max(skinThin,.71*fingers);
+      roughnessFactor+=.044*fingers;
+    `
+    if(role==='neck'){
+      shader.uniforms.collarDrop={value:who==='leo'?-168:-191}
+      shader.fragmentShader='uniform float collarDrop;\n'+shader.fragmentShader
+    }
+    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',
+      fragment+'\n#include <metalnessmap_fragment>')
+  }
+  m.customProgramCacheKey=()=>key+'-binding1-'+role
 }
