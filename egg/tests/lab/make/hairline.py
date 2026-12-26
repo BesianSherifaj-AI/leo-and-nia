@@ -9,19 +9,34 @@ class Hairline:
         v = np.interp(a, [0, 8, 17, 26, 32, 39, 47, 54, 59, 65, 74, 87, 96, 103, 114, 131, 180],
                       [58, 57, 56, 56, 58, 66, 73, 84, 102, 97, 87, 85, 87, 107, 121, 132, 134])
         temples = np.exp(-((a-32)/11)**2)
-        # About 17 mm lower across the forehead, merging into the original
-        # sideburns. Keep the recess shallower on the long cut.
+        # Merge the forehead curve into the sideburns. Keep the recess
+        # shallower on the long cut.
         front = ease((54-a)/(35 if long else 31))
-        curve = (9.05 if long else 9.8) + .46*sin(rad(t*21+13)) + .31*sin(rad(t*31-25))
-        return v + front*curve + .55*sin(rad(t*9)) + .22*sin(rad(t*17)) + (
-            2.65+2.55*temples if long else -1.3-4.55*temples)
+        curve = (9.34 if long else 9.4) + .45*sin(rad(t*21+13)) + .28*sin(rad(t*31-25))
+        # A slightly off-centre peak and an open, rounded corner on one side.
+        curve += (1.65 if long else 1.3)*np.exp(-((t+7)/8.5)**2)
+        curve -= (1.1 if long else 2.4)*np.exp(-((t-23)/9)**2)
+        edge = v + front*curve + .55*sin(rad(t*9)) + .22*sin(rad(t*17))
+        if long:
+            return edge + 2.65 + 2.55*temples - 4.25*ease((40-a)/35)
+        # Fit the rounded occiput down to the nape, above the collar.
+        nape = ease((a-107)/38)*(6.3+1.5*sin(rad(9*t-90)))
+        return edge - 1.3 - 4.55*temples + nape - 2.5*ease((38-a)/25)
 
     @staticmethod
     def height(d, long):
         x, y, z = np.moveaxis(d, -1, 0)
         if long:
-            return 5+3*ease(y)-3*np.exp(-((x+.12)/.15)**2)*ease(y*2)
-        return 2.7+8*ease(y)+8*ease((z+.2)*1.05)*ease(y*1.6)*(1-.72*x)
+            return 3+3*ease(y)-.85*np.exp(-((x-.10)/.21)**2)*ease(y*2)
+        # One continuous volume, from the low taper to the high wave. The
+        # varying ridge follows the cut as the locks roll over the forehead.
+        top = ease((y-.33)/.56)
+        bulk = 3.1 + 11.2*ease((y+.26)/.95)
+        crest = 6.1 + 8.8*ease((z+.35)/.96) - 4.9*x
+        crest += 5.8*ease((z-.18)/.49)*ease((.74-abs(x))/.44)
+        valley = 6.8*np.exp(-((x-.35+.10*z)/.18)**2)*ease((z+.36)/.64)
+        wave = 1.7*sin(16*x+5*z) + .9*sin(24*z-9*x)
+        return bulk + (crest-valley+wave)*top
 
     def _contact(self, xyz, d, a, weight, clearance):
         # The guide can stray several mm either side of the actual forehead.
@@ -45,27 +60,30 @@ class Hairline:
         return xyz
 
     def cap(self, strip, long, far):
-        count = 24 if far else 66
+        count = (24 if long else 36) if far else (66 if long else 78)
         rows = [0, .29, .57, .80, .94, 1.033] if far else [0,.14,.28,.41,.54,.66,.78,.88,.944,.988,1.033]
         t = np.linspace(-180, 180, count+1)[None, :]
         v = np.array(rows)[:, None]
-        follow = (np.tanh((t+7)/12)*7*ease((1.02-v)/.19) if long
-                  else 24*sin((1-v)*PI*.76)*ease((84-abs(t))/59))
+        follow = (np.tanh((t-8)/12)*7*ease((1.02-v)/.19) if long
+                  else 18*sin((1-v)*PI*.92)*ease((84-abs(t))/59))
         a = t+follow*ease((90-abs(t))/37)
+        if not long:
+            # Combed diagonally down the back. Keep both sector seams closed.
+            a += (8*sin(8*v+.8*sin(rad(t*5)))+9*(v-.55))*ease((abs(t)-82)/40)*ease((180-abs(t))/28)
         d = polar(a, v*self.edge(a, long))
-        lift = self.height(d, long)*(.02+.98*ease((1-v)/.32)) + .85 - .52*ease((v-.99)/.035)
+        lift = self.height(d, long)*(.02+.98*ease((1-v)/(.32 if long else .40))) + .85 - .52*ease((v-.99)/.035)
         lift -= 1.12*ease((abs(a)-28)/17)*ease((71-abs(a))/17)*ease((v-.85)/.14)
         if not long:
             lift -= 3*ease((d[...,2]+.1)/.57)*ease((1-v)/.25)
-        xyz = self._contact(self.point(d, lift), d, a, ease((v-.86)/.09),
-                            (.95 if far else .4)+1.55*ease((1.03-v)/.12))
+        xyz = self._contact(self.point(d, lift), d, a, ease((v-.79)/.14),
+                            (1.2 if far else .43)+1.65*ease((1.02-v)/.15))
         # Stretch the fine, translucent end of the undercoat over the temples.
         # Measure the fade by column to avoid a seam at a UV sector boundary.
         tex = np.interp(v,[0,.88,.944,.988,1.033],[.012,.625,.753,.88,.995])
-        side = ease((abs(t)-34)/25)*ease((113-abs(t))/27)
+        side = ease((abs(t)-30)/25)*ease((127-abs(t))/25)
         if not long:
             tex = tex + side*(np.interp(v,[0,.78,.88,.944,.988,1.033],
-                                         [.012,.595,.759,.835,.899,.995])-tex)
+                                         [.012,.721,.814,.863,.929,.995])-tex)
         tex = np.broadcast_to(tex, a.shape)
         for start in range(0, count, count//6):
             sector = slice(start, start+count//6+1)
@@ -81,11 +99,11 @@ class Hairline:
         v = np.array([0., .36, .74, 1.])[:,None]
         def varied(lo, hi):
             return rng.uniform(lo, hi, t.shape)
-        width = varied(.15,.39)*(1-.81*v)
-        sweep = np.tanh((t+7)/10) if long else np.tanh((t+27)/18)
-        a = t+(u-.5)*width + (1-v)**1.5*varied(1.4,5.5)*sweep
+        width = varied(.092,.27)*(1-.84*v)
+        sweep = np.tanh((8-t)/10) if long else np.tanh((t+27)/18)
+        a = t+(u-.5)*width + (1-v)**1.5*varied(2.5,10)*sweep + sin(v*PI)*varied(-1.6,1.6)
         d = polar(a, self.edge(a,long)-varied(2.5,5)*(1-v)+varied(.8,3.1)*v)
-        h = 2.6*(1-v)**1.4 + .35 + .48*sin(PI*v)
+        h = 1.72*(1-v)**1.4 + .38 + varied(.21,1.25)*sin(PI*v)
         xyz = self._contact(self.point(d,h), d, a, 1, h)
         for i, strand in enumerate(xyz):
             strip.add(strand, .032+.019*(i%10)+.004*u, .753+.15*v)

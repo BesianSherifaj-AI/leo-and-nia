@@ -1,4 +1,4 @@
-"""Sew the dressed MPFB helper to a bound neckline, cuffs, chinos and court shoes."""
+"""Sew the dressed MPFB helper to a bound neckline, cuffs, jeans and court shoes."""
 import io
 import numpy as np
 from PIL import Image
@@ -106,12 +106,20 @@ def tension(u,v):
     def fold(curve, width, center, reach):
         t = (v-curve)/width
         return (np.exp(-t*t)-.74*np.exp(-((t-.98)/.78)**2))*np.exp(-((x-center)/reach)**2)
-    return (fold(.626-.21*x+.012*np.sin(24*x), .009,-.087,.074)
+    side = abs(x)
+    # At the armhole the sleeve and side panel pull in opposite directions.
+    # Localize the crests so the flat expanse across the chest stays quiet.
+    fan = (fold(.341-.69*(side-.203),.007,np.sign(x)*.225,.064)
+           +.76*fold(.350-.34*(side-.198),.006,np.sign(x)*.236,.047)
+           +.56*fold(.359+.39*(side-.193),.006,np.sign(x)*.175,.047))
+    return (.89*fan + fold(.626-.21*x+.012*np.sin(24*x), .009,-.087,.074)
             +.84*fold(.585-.26*x+.017*np.sin(9*x), .011,.092,.099)
             +.76*fold(.547+.32*x+.012*np.cos(22*x), .010,-.115,.072)
             +.69*fold(.468-.36*x-.012*np.cos(14*x), .012,.146,.063)
             +.68*fold(.488+.58*x+.009*np.sin(25*x), .014,-.152,.059)
-            +.56*fold(.645+.06*x-.012*np.cos(26*x), .010,.107,.086))
+            +.56*fold(.645+.06*x-.012*np.cos(26*x), .010,.107,.086)
+            +.90*fold(.578+.37*side+.006*np.cos(33*x),.008,np.sign(x)*.177,.064)
+            +.69*fold(.540+.22*side-.005*np.cos(33*x),.008,np.sign(x)*.191,.062))
 
 
 def drape(shirt, leo):
@@ -125,12 +133,12 @@ def drape(shirt, leo):
     x,y,z = ((p[a]+p[b])*.5).T
     score = np.linalg.norm(p[a]-p[b],axis=1)
     score *= (count==2)*(y>.99)*(y<1.385)*(np.abs(x)<.208)
-    score *= 1 + .8*(y<1.175) + .4*(z>.04)
+    score *= 1 + .8*(y<1.175) + .4*(z>.04) + .42*(np.abs(x)>.154)
     # Split both incident triangles. Disjoint pairs keep the pattern simple.
     used = np.zeros(len(t),bool)
     chosen = []
     for k in np.argsort(-score):
-        if score[k]<=0 or len(chosen)>=404:
+        if score[k]<=0 or len(chosen)>=438:
             break
         pair = order[run[k]:run[k]+2]//3
         if not used[pair].any():
@@ -163,11 +171,16 @@ def drape(shirt, leo):
     gather += .0026*np.sin(52*x+8*y+6*z)*ramp(y,1.04,1.2)
     gather *= near*ramp(u,.207,.142)*(.28+.72*ramp(abs(z-.021),.013,.077))
     outward = unit(np.stack((x,x*0,z-.022),1))
-    panel = tension(*shirt['uv'].T)*near*ramp(u,.205,.157)*ramp(z,.014,.067)
-    shirt['p'] += outward*(.69*gather+.0034*panel)[:,None]
+    panel = tension(*shirt['uv'].T)*near*ramp(u,.238,.199)*ramp(z,.014,.067)
+    shirt['p'] += outward*(.72*gather+.0038*panel)[:,None]
     cap = np.exp(-((u-.183)/.079)**2)*np.exp(-((y-1.354)/.071)**2)
     cap *= ramp(y,1.422,1.379)*ramp(u,.13,.167)*ramp(u,.265,.221)
-    shirt['p'] += outward*(cap*(.006 if leo else .002))[:,None]
+    shirt['p'] += outward*(cap*(.004 if leo else .001))[:,None]
+
+
+def waist(who):
+    # Waist height and radii at the concealed join. The hem turns back over it.
+    return (.976,.153,.108) if who=='leo' else (.995,.144,.107)
 
 
 def top(who, parts, joints):
@@ -188,10 +201,15 @@ def top(who, parts, joints):
     # Fit a crew neck to the jaw/neck seam. Slope down toward the sternum.
     angle = np.arange(len(neck))*2*pi/len(neck)
     x, z = np.sin(angle), np.cos(angle)
-    depth = (.062 if leo else .065)
-    rim = np.column_stack((x*(.093 if leo else .095),
-                           (1.458 if leo else 1.451)-(.026 if leo else .037)*z.clip(0)**2 - .007*z,
+    depth = (.062 if leo else .066)
+    rim = np.column_stack((x*(.094 if leo else .095),
+                           (1.458 if leo else 1.451)-(.030 if leo else .043)*z.clip(0)**2 - .007*z,
                            .013 + depth*z))
+    # Allow for the wider base of Leo's neck, particularly under the
+    # closer sports binding. The side edge sits below the shoulder slope.
+    if leo:
+        rim[:,1] -= .004*x*x
+        rim[:,2] += .005*z.clip(0)
     # An annular island keeps texel density on the upright throat and the
     # nearly horizontal shoulder. Leave the arm and hand charts untouched.
     radial = np.stack([x,z],1)
@@ -202,14 +220,14 @@ def top(who, parts, joints):
                    clavicle_l=.22*ramp(x,-.65,.65), clavicle_r=.22*ramp(x,.65,-.65))
     # Ease the slope into the shoulder and retain the small hollow between
     # the clavicles. The original two boundary rings remain coincident.
-    mid = mix(np0,rim,.52)
+    mid = mix(smooth(np0),rim,.52)
     mid[:,1] -= .0036*x*x
     mid[:,2] -= .0025*z.clip(0)**2*np.exp(-(mid[:,0]/.021)**2)
     half = a.add(mid, mix(nw,rw,.52), skin_uv(.102))
     a.sew(close(prev), close(half))
     prev = half
-    target = a.add(rim, rw, skin_uv(.137))
-    a.sew(close(prev), close(target))
+    binding = a.add(rim, rw, skin_uv(.137))
+    a.sew(close(prev), close(binding))
 
     # The shirt helper uses a very small sub-region of the MPFB atlas.
     # Weld it for shaping, then carry the original per-corner UVs to the cloth.
@@ -224,9 +242,10 @@ def top(who, parts, joints):
     # Round off the stair-step hem and remove the flare from shoulder fitting.
     bm = len(bottom)
     b = np.arange(bm)*2*pi/bm
-    hem = np.stack(((.169 if leo else .161)*np.sin(b),
+    rise, rx, rz = waist(who)
+    hem = np.stack((rx*np.sin(b)/.96,
                     .978-.004*np.cos(2*b)+.002*np.sin(b),
-                    .025+(.118 if leo else .119)*np.cos(b)), 1)
+                    .025+rz*np.cos(b)/.96), 1)
     belt = s.weights(bm, pelvis=.73, spine_01=.22, soft_belly=.05)
     P[bottom], W[bottom] = hem, belt
     yoke = align(P, yoke, [0, 1.42, .12])
@@ -235,13 +254,16 @@ def top(who, parts, joints):
     center = ramp(abs(yp[:,0]),.157,.032)
     yp[:,1] = 1.434-center*(.012+.034*front) - .005*ramp(abs(yp[:,0]),.17,.21)
     yp[:,2] = mix(.012+(yp[:,2]-.012)*1.07, -.064+.162*front, center)
+    if not leo:
+        yp[:,1] -= .008*center*front
+        yp[:,2] += .003*center*front
     P[:,1] -= .024*ramp(P[:,1],1.322,1.417)*ramp(P[:,2],.01,.087)*ramp(abs(P[:,0]),.152,.04)
     P[yoke] = yp
 
     # Replace the coarse sleeve ends with turned fabric. Both sides of a
     # skin/clothing seam use exactly the same positions and skinning weights.
-    length = .204 if leo else .184
-    radius = .052 if leo else .045
+    length = .180 if leo else .150
+    radius = .048 if leo else .041
     cuffs = []
     for side, sign in [('l', 1), ('r', -1)]:
         sh, el = joints['upperarm_'+side], joints['lowerarm_'+side]
@@ -271,7 +293,7 @@ def top(who, parts, joints):
         P[sleeve] = end[::2] - .020*axis
         W[sleeve] = w[::2]
         # The return and the short exposed upper arm share a weighted ring.
-        start = sh+(length-.002)*axis + direction*(radius-.008)
+        start = sh+(length-.002)*axis + direction*(radius-.0045)
         uv0 = arms['uv'][edge]
         offset = np.array([.015*sign,0.])
         prev = a.add(start,w,uv0+offset)
@@ -282,7 +304,9 @@ def top(who, parts, joints):
             a.sew(close(prev),close(row))
             prev = row
         a.sew(close(prev),close(a.add(cp,cw,uv0)))
-        cuffs.append((sleeve, end, w, axis, start))
+        # The sleeve cap is smoothed down to the fold line, so inset the
+        # contrasting band by the thickness of the two turned layers.
+        cuffs.append((sleeve, end-.0023*direction, w, axis, start))
     parts['Arms'] = a.mesh()
     fixed = np.zeros(len(P), bool)
     for ring in rings:
@@ -299,8 +323,8 @@ def top(who, parts, joints):
     # toward the profile so the silhouette stays rounded.
     mid = ramp(Y,1.205,1.102)*ramp(np.abs(X),.214,.176)
     mid[fixed]=0.
-    width = np.interp(Y,[.978,1.083,1.20],[.169,.151,.169] if leo else [.161,.135,.156])
-    depth = np.interp(Y,[.978,1.083,1.20],[.118,.113,.122] if leo else [.119,.093,.107])
+    width = np.interp(Y,[.978,1.083,1.20],[rx/.96,.151 if leo else .135,.169 if leo else .156])
+    depth = np.interp(Y,[.978,1.083,1.20],[rz/.96,.113 if leo else .093,.122 if leo else .107])
     center = np.interp(Y,[.978,1.125,1.2],[.025,.029,.026] if leo else [.025,.055,.054])
     theta = np.arctan2(X/width,(Z-center)/depth)
     X[:] = mix(X,width*np.sin(theta),mid*.93)
@@ -319,8 +343,8 @@ def top(who, parts, joints):
     for sleeve, corr, w, axis, start in cuffs:
         prev = s.row(P[sleeve],W[sleeve],.731)
         # Two rows of stitching and a tucked return at each sleeve.
-        for off, v in [(-.016,.745),(-.002,.795),(0,.81)]:
-            row = s.row(corr+axis*off,w,v)
+        for off, v, bulge in [(-.016,.745,.0007),(-.002,.795,.0015),(0,.81,.0005)]:
+            row = s.row(corr+axis*off+bulge*unit(corr-start-.002*axis),w,v)
             s.sew(prev,row)
             prev=row
         final = s.row(start,w,.844)
@@ -336,6 +360,9 @@ def top(who, parts, joints):
         if prev is not None:
             s.sew(prev,row)
         prev = row
+    # Restart the UV chart below the neck binding. Crossing the sleeve atlas
+    # here would project the two cuff stripes across the shoulders.
+    prev = s.row(pos,rw,.727)
     # Interpolate by index around the opening, starting at the centre front.
     yref = np.roll(yoke[::-1],1)
     q = np.arange(len(yref))*len(pos)/len(yref)
@@ -345,7 +372,7 @@ def top(who, parts, joints):
     for t0 in (.34,.68):
         y = mix(near,P[yref],t0)
         y[:,1] += .004*np.sin(t0*pi)*ramp(np.abs(y[:,0]),.07,.13)
-        row = s.row(y,mix(near_w,W[yref],t0),.735-.03*t0)
+        row = s.row(y,mix(near_w,W[yref],t0),.727-.023*t0)
         s.sew(prev,row)
         prev=row
     s.sew(prev, s.row(P[yref],W[yref],.704))
@@ -406,6 +433,20 @@ def top(who, parts, joints):
         pos = mix(pos,avg,blend[:,None])
     shirt['p'] += (pos-shirt['p'][ids])[inv]
     drape(shirt,leo)
+    # Raise the waist by compressing the entire lower panel, not just its
+    # edge. This keeps the order of the fabric rows through the side gathers.
+    shirt['p'][:,1] += (rise-.959)*ramp(shirt['p'][:,1],1.169,.985)
+    point[:,1] += rise-.959
+    # A small off-centre front tuck raises the waistband and turns the lower
+    # folds inwards. Apply the same dart to the edge used to start the jeans.
+    for cloth in (shirt['p'], point):
+        x,y,z = cloth.T
+        tuck = np.exp(-((x-.024)/.067)**2)*ramp(z,.062,.110)*ramp(y,1.115,rise+.007)
+        y += (.008 if leo else .013)*tuck
+        z -= (.004 if leo else .006)*tuck
+    # Indices of the collar binding on the exposed neck. The upper boundary
+    # of the neck stays fixed to the head under both changes of neckline.
+    parts['Arms']['binding'] = (half, binding)
     parts['Shirt']=shirt
     return point,belt
 
@@ -428,13 +469,15 @@ def trousers(who, parts, joints, hem, belt):
                          soft_glute_l=(1-thigh)*seat*blend, soft_glute_r=(1-thigh)*seat*(1-blend))
 
     last = s.row(hem,belt,.01)
-    for y,rx,rz in [(.947,.164,.116),(.935,.167,.119),(.919,.172,.121),
+    rise, wx, wz = waist(who)
+    for y,rx,rz in [(rise-.007,wx+.004,wz+.004),(rise-.030,wx+.010,wz+.007),
+                    (rise-.033,wx+.009,wz+.006),(.919,.172,.121),
                     (.89,.180,.123),(.858,.185,.123),(.824,.186,.117)]:
         rx += (0 if leo else .006)*ramp(y,.96,.88)
         # Front and seat run smoothly into the two leg pieces.
         p = np.column_stack((rx*x, np.full(n,y), .018 + rz*z*(1+.23*x*x)))
         w = hip(p)
-        row = s.row(p,w,.01+(.959-y)*1.6)
+        row = s.row(p,w,np.interp(y,[.824,rise-.033,rise],[.248,.066,.01]))
         s.sew(last,row)
         last=row
     # The centre-front and back edges meet along one continuous gusset.
@@ -464,11 +507,15 @@ def trousers(who, parts, joints, hem, belt):
             cz = np.interp(y,[.11,.36,.505,.62,.75],
                            [joints['foot_'+side][2],-.024 if leo else -.003,.002 if leo else .021,.018,.023])
             # Compressed diagonals behind the knee and stacked breaks over the shoe.
-            d = (.0036*np.sin(115*y+2.7*u+sign*.55)*knee*(.65-.38*v) +
-                 .0032*np.sin(119*y+2.1*sign*u+v)*ankle +
+            d = (.0045*np.sin(115*y+2.7*u+sign*.55)*knee*(.77-.31*v) +
+                 .0039*np.sin(119*y+2.1*sign*u+v)*ankle +
                  .0022*np.sin(53*y-2*sign*u+1.3*v)*ramp(y,.125,.27))
+            # A straight-leg opening with a light break across the vamp.
+            d += (.009 if leo else .011)*ramp(y,.36,.145)
+            d += .0035*np.exp(-((y-.474+.018*u)/.015)**2)*ramp(v,.05,.77)
             if y < .128:
-                d = (.002 if .112<y<.126 else 0.)
+                d = .009+(.002 if .112<y<.126 else 0.)
+            d -= .0025*ramp(y,.163,.115)
             # Slightly square off the pressed front and back.
             q = np.stack((sign*(cx+(rx+d)*u),np.full(nleg,y),cz+(rz+d)*v*(1+.09*u*u)),1)
             if y>.706:
@@ -506,13 +553,127 @@ def trousers(who, parts, joints, hem, belt):
     parts['Pants'] = s.mesh()
 
 
+def outfits(who, parts, joints):
+    """Two cuts sharing the casual cloth's UVs, seam weights and rest pose."""
+    leo = who == 'leo'
+    shirt, arms, pants = (parts[k] for k in ('Shirt','Arms','Pants'))
+    half, binding = arms.pop('binding')
+    rim = np.flatnonzero(np.isclose(shirt['uv'][:,1],.995))[:-1]
+    assert len(rim)==len(binding)
+    # Lay out all the patterns on the same block. Evaluate their differences
+    # before moving the base vertices, including both copies of each seam.
+    cuts, cuffs = {}, {}
+    for cut in ('casual','sporty','evening'):
+        sporty = cut=='sporty'
+        ds, da, dp = (np.zeros_like(o['p']) for o in (shirt,arms,pants))
+        # Warp the entire yoke into the new neckline, including its bound
+        # return. The exposed neck follows that rim exactly at the seam.
+        x,y,z = shirt['p'].T
+        f = ramp(y,1.265,1.401)*ramp(abs(x),.173,.101)
+        front = ramp(z,.006,.066)
+        if cut=='casual':
+            if not leo:
+                # A scoop cut into the front panel. Carry the bias binding
+                # forward down the sloping chest instead of flattening it.
+                scoop = f*front*ramp(abs(x),.135,0.)
+                ds[:,0] = .10*x*f*ramp(z,-.037,.019)
+                ds[:,1] = -.042*scoop
+                ds[:,2] = .040*scoop
+        elif sporty:
+            # Leave space for the broader lateral base of Leo's neck.
+            band = f*(.67*ramp(abs(x),.071,.035)*front if leo else 1.)
+            ds[:,0] = -.142*x*band
+            ds[:,1] = band*(.003+(.011 if leo else .028)*front)
+            ds[:,2] = -.108*(z-.013)*band
+        elif leo:
+            # Focus the V below the centre of the crew, leaving the nape.
+            notch = np.maximum(0,1-abs(x)/.082)*front*f
+            ds[:,1] = -.051*notch
+            ds[:,2] = .035*notch
+        else:
+            # Boat neckline with a wider binding at the shoulder.
+            f *= ramp(z,-.042,.008)
+            ds[:,0] = .262*x*f
+            ds[:,1] = f*(.022*front-.017*ramp(abs(x),.022,.093))
+            ds[:,2] = -.009*f*front
+        da[binding] = ds[rim]
+        da[half] = .52*ds[rim]
+        # Move the exposed arm edge with the cuff. Taper the change to zero
+        # before both the elbow flexion zone and the shoulder cap.
+        length = .180 if leo else .150
+        reach = ({'casual':.167,'sporty':.151,'evening':.246} if leo else
+                 {'casual':.122,'sporty':.134,'evening':.228})[cut]
+        for side in 'lr':
+            start = joints['upperarm_'+side]
+            axis = unit(joints['lowerarm_'+side]-start)
+            for role,o,delta in (('Shirt',shirt,ds),('Arms',arms,da)):
+                r = o['p']-start
+                d = r@axis
+                r = r-np.outer(d,axis)
+                w = ramp(d,.016,length-.018)*np.clip((.281-d)/(.281-length),0.,1.)
+                w *= ramp(np.linalg.norm(r,axis=1),.100,.072)
+                slide = np.outer(w*(reach-length),axis)
+                if cut=='evening':
+                    # Take fullness out of the extended cuff. A pair of
+                    # shallow compression folds break above the ribbing.
+                    t = d-length+.007*unit(r)[:,2]
+                    roll = .0043*np.exp(-((t+.032)/.009)**2)
+                    roll -= .0025*np.exp(-((t+.046)/.009)**2)
+                    roll += .0031*np.exp(-((t+.067)/.012)**2)
+                    slide += unit(r)*(w*(roll-(.006 if leo else .004)))[:,None]
+                delta += slide
+                # Gather fabric away from the inside of the bent elbow. Keep
+                # a little extra length on the evening sleeve during a curl.
+                if cut=='casual':
+                    cuffs[role,side] = slide
+                else:
+                    key = 'body_cuff_'+('short_' if sporty else 'long_')+side
+                    gather = 1. if sporty else (.80 if leo else .75)
+                    o['d'][key] = (cuffs[role,side]-slide)*gather
+        cuts[cut] = ds,da,dp
+        if cut=='casual':
+            continue
+        # Gather the jogger at a ribbed ankle or let the dress trouser
+        # hang from a soft pressed crease. The shared waistband stays put.
+        x,y,z = pants['p'].T
+        for side,sgn in [('l',1),('r',-1)]:
+            h = joints['foot_'+side]
+            dx = x-h[0]
+            dz = z-np.interp(y,[.11,.36,.505,.68],[h[2],-.024 if leo else -.003,
+                                                      .002 if leo else .021,.021])
+            out = unit(np.stack((dx,y*0,dz),1))
+            # The cuff turns back into the shoe. Use the cloth pattern to
+            # distinguish the ankle's outer ring from the concealed return.
+            blend = ramp(sgn*x,.006,.036)*ramp(y,.588,.498)*(pants['uv'][:,1]<.985)
+            if sporty:
+                band = ramp(y,.171,.147)
+                roll = np.exp(-((y-.183)/.022)**2)
+                offset = -.014*band + .006*roll + .006*ramp(y,.178,.38)
+                offset += .0045*roll*np.sin(160*y+2.6*out[:,0])
+                dp[:,1] += .009*blend*ramp(y,.202,.154)
+            else:
+                crease = np.exp(-(dx/.014)**2)
+                offset = .009*ramp(y,.53,.246) + .006*crease*ramp(y,.12,.21)
+                # Let the pressed leg hang straight across the shoe instead
+                # of carrying over the stacked ankle folds of the jeans.
+                hem = ramp(y,.292,.142)
+                radius = (.071 if leo else .068)+.005*out[:,2]**2
+                offset = mix(offset,radius-np.hypot(dx,dz),.82*hem)
+                dp[:,1] -= .011*blend*hem
+            dp += out*(offset*blend)[:,None]
+    for o,base,sport,formal in zip((shirt,arms,pants),*cuts.values()):
+        o['p'] += base
+        o['d']['outfit_sporty'] = sport-base
+        o['d']['outfit_evening'] = formal-base
+
+
 def shoes(who, parts, joints, far=False):
     s=Cloth(joints)
     # Stations around the lasted sole, toe to heel on the outer edge and back.
-    outline = np.array([(0,207),(20,205),(38,196),(50,177),(55,146),(55,116),
-                        (50,87),(47,54),(45,17),(44,-17),(40,-42),(29,-60),(15,-67),
-                        (0,-69),(-15,-67),(-29,-60),(-39,-42),(-41,-17),(-39,17),
-                        (-38,54),(-42,87),(-49,116),(-51,144),(-48,177),(-37,196),(-20,205)],float)*.001
+    outline = np.array([(-4,207),(16,202),(33,190),(45,170),(51,144),(52,116),
+                        (47,87),(42,54),(39,17),(39,-17),(35,-42),(26,-59),(14,-67),
+                        (0,-69),(-14,-67),(-25,-59),(-33,-42),(-35,-17),(-31,17),
+                        (-32,54),(-39,87),(-47,116),(-48,144),(-44,174),(-35,193),(-22,204)],float)*.001
     n = len(outline)
     scale = 1 if who=='leo' else .94
     x,z = outline.T*scale
@@ -526,17 +687,21 @@ def shoes(who, parts, joints, far=False):
             p = np.stack((foot[0]+sign*x+shift, y, foot[2]+z),1)
             bend = ramp(p[:,2],ball[2]-.036,ball[2]+.031)
             return p, s.weights(len(p),**{'foot_'+side:1-bend,'ball_'+side:bend})
-        lift = .012*ramp(z,.139,.208) + .003*ramp(z,-.046,-.07)
+        lift = .009*ramp(z,.148,.208) + .003*ramp(z,-.046,-.07)
         # Low-profile rubber sole, piping, toe bumper and leather upper.
-        profiles = [(0,.93,.955),(.0035,1,.925),(.009,1.01,.865),(.022,1,.755),
-                    (.024,.996,.735),(.026,.975,.713),(.027,.94,.686),(.035,.948,.627),(.045,.899,.568)]
+        profiles = [(0,.91,.955),(.0035,.982,.925),(.008,1,.865),(.017,1,.755),
+                    (.019,.993,.735),(.021,.975,.713),(.022,.94,.686),(.032,.944,.627),(.041,.899,.568)]
         prev = None
         # Preserve the heel, ball, toe and rolled outsole at distance. Dropping
         # whole rows avoids the tiny folded triangles a collapsed lace leaves.
         if far:
             profiles = [profiles[k] for k in (0,1,2,3,6)]
         for y,sc,v in profiles:
-            p,w = verts(sc*x,y+lift,.064+(z-.064)*sc)
+            # As the upper turns inward over the toes the outsole's rocker
+            # disappears. Keep the flat heel and ball contact strips intact.
+            toe = ramp(z,.094,.193)
+            yy = y+lift*(1-.79*toe*ramp(y,.019,.042))-.004*toe*ramp(y,.022,.041)
+            p,w = verts(sc*x,yy,.064+(z-.064)*sc)
             row = s.row(p,w,v)
             if prev is None:
                 center = s.add(*verts([0],0,.064),np.array([[.5,.995]]))[0]
@@ -546,13 +711,13 @@ def shoes(who, parts, joints, far=False):
                 s.sew(prev,row,sign>0)
             prev = row
         tongue = []
-        for a,b,y,h,v in [(.18,.10,.069,.015,.50),(.34,.24,.085,.020,.405),
-                          (.50,.55,.101,.017,.315),(.77,.83,.122,.015,.206),
+        for a,b,y,h,v in [(.18,.10,.062,.018,.50),(.34,.24,.078,.022,.405),
+                          (.50,.55,.096,.019,.315),(.77,.83,.117,.015,.206),
                           (.93,.966,.132,.012,.142),(1,1,.135,.01,.103)]:
             if far and a not in (.18,.50,1):
                 continue
-            xx = mix(.91*x,.042*np.sin(rad),a)
-            zz = mix(.064+(z-.064)*.91,.049*np.cos(rad),b)
+            xx = mix(.91*x,.038*np.sin(rad),a)
+            zz = mix(.064+(z-.064)*.91,.045*np.cos(rad),b)
             yy = y - h*ramp(z,.015,.181) + .004*ramp(-z,.029,.066)
             p,w = verts(xx,yy,zz)
             tongue.append((v,p,w))
@@ -613,13 +778,13 @@ def fabric(role,who):
         return (.8*bead(d,.86) - .63*bead(abs(d)-1.4,1.24))*(.65+.35*np.cos(run*1.13))
     if role=='Shoes':
         # Suede pieces over a warm canvas upper, raised piping, and gum edging.
-        base = (203,194,173) if who=='leo' else (226,220,207)
+        base = (210,207,196) if who=='leo' else (231,226,217)
         c = np.zeros((size,size,3)) + base
         a = np.minimum(u,1-u)
         heel= .332+.026*np.cos(v*13)
         vamp= .113-.052*(v-.18)
         welt= .702+.004*np.cos(u*12)
-        c[a>heel] = (152,139,119) if who=='leo' else (178,159,145)
+        c[a>heel] = (144,145,134) if who=='leo' else (171,153,140)
         c[(a<vamp)&(v<.43)] = (164,153,131) if who=='leo' else (195,184,175)
         c[v<.176] = (85,76,68)
         c[(v<.070)&(u>.30)&(u<.45)] = (247,240,221)
@@ -643,71 +808,147 @@ def fabric(role,who):
         panel = ramp(a,.100,.168)*ramp(a,.417,.316)
         inset = (v-arch)*512
         c -= ((bead(inset,1.6)*31+bead(inset,8)*8)*panel)[:,:,None]
-        c += (panel*ramp(v,arch-.016,arch+.016))[:,:,None]*np.array([-8,-10,-13])
-        c[v>welt] = (232,224,205)
+        c += (panel*ramp(v,arch-.016,arch+.016))[:,:,None]*np.array([-20,-21,-23])
+        # Set a narrow leather binding into the quarter, following the
+        # curved piecing line. Its edge is picked up in the height map below.
+        piping = panel*bead(inset+6,4.2)
+        c += piping[:,:,None]*([-101,-94,-87] if who=='leo' else [-71,-105,-104])
+        c[v>welt] = (237,234,223)
         c[v>.887] = (96,79,61)
         c[v>.954] = (73,64,55)
         seam = thread(512*(a-heel),y)*(v<welt) + thread(512*(a-vamp),y)*(v<.43)
         seam += thread(512*(v-.748),x)+thread(512*(v-.87),x)
         seam += (thread(inset+3,x)-1.35*bead(inset,1.5))*panel
         seam -= 1.5*bead((v-welt)*512,1.8)
-        h = .064*noise + .56*seam - .86*holes - .3*cut
+        h = .064*noise + .56*seam - .86*holes - .3*cut + .91*piping
         c += (3*noise+seam*23+np.sin(160*pi*u)*(v>.886)*7)[:,:,None]
     else:
         weave = np.cos(x*2.27)*np.sin(y*2.69) if role=='Shirt' else np.sin(1.87*(x+y))
-        h = .075*noise + .115*weave
-        c = 238 + noise*4 + weave*5
+        # A little irregularity across several yarns survives minification.
+        nap = np.zeros_like(x)
+        for n in (18,49,101):
+            tile = Image.fromarray(rng.standard_normal((n,n)).astype('float32'))
+            nap += np.asarray(tile.resize((size,size),Image.Resampling.BICUBIC))
+        h = .085*noise + .118*weave + .037*nap
+        c = 237 + noise*5 + weave*5 + 2.5*nap
         if role=='Shirt':
             fold = tension(x/size,v)
-            h += .85*fold
-            c += 31*fold - 18*np.abs(fold)
+            h += 1.14*fold
+            c += 43*fold - 23*np.abs(fold)
             rib = np.sin(2*pi*u*124)
             h += .18*rib*(v>.883)
             c += (rib*6-19)*(v>.883)
-            c -= 10*ramp(v,.731,.745)*ramp(v,.813,.796)
+            cuff = ramp(v,.731,.745)*ramp(v,.813,.796)
+            c += (7*rib-16)*cuff
+            h += .22*rib*cuff
             seam = thread((v-.758)*512,x)+thread((v-.786)*512,x)+thread((v-.91)*512,x)
             seam -= 1.4*bead((v-.897)*512,2)
+            # The folded band casts a fine shadow against the sleeve. Keep
+            # a bright roll at the turned edge and a dark return inside it.
+            c += 16*bead(v-.804,.006)-34*bead(v-.743,.006)-23*bead(v-.886,.005)
+            h += .72*bead(v-.802,.007)-.54*bead(v-.744,.006)
             side = (abs(x/size-.5)-.25-.035*((v-.55)/.19)**2)*512
             seam += (thread(side+1.8,y)-bead(side,1.25))*ramp(v,.35,.4)*ramp(v,.706,.675)
             # The two sleeve caps are set in with a shallow, curved topstitch.
-            cap = (.183+.085*ramp(v,.19,.385))
+            cap = .177+.050*ramp(v,.158,.373)
             join = (abs(x/size-.503)-cap)*512
-            stitch = ramp(v,.104,.179)*ramp(v,.394,.338)
-            seam += (.78*thread(join-2,y)-.92*bead(join,1.16))*stitch
-            c -= 9*bead(join,6)*stitch
+            stitch = ramp(v,.071,.149)*ramp(v,.396,.342)
+            seam += (thread(join-2,y)-1.48*bead(join,1.18))*stitch
+            c -= (19*bead(join,5)+7*ramp(join,0,6))*stitch
+            # Sleeve ease forms a few short arcs below the armhole.
+            pull = ramp(join,-4,18)*ramp(join,85,48)*ramp(v,.33,.25)*ramp(v,.05,.15)
+            wrinkles = np.sin(.152*join+13*v+4*np.cos(v*19))
+            h += 1.08*wrinkles*pull
+            c += (14*wrinkles-7)*pull
             # Knit gathers near the waist, with the centre hanging free.
             waist = ramp(v,.45,.595)*ramp(v,.71,.684)*ramp(abs(u-.5),.026,.17)
             grain = 69*v+1.7*np.sin(u*19)+u*13
-            h += .81*np.sin(grain)*waist
-            c += (8.2*np.cos(grain)-5)*waist
+            h += .67*np.sin(grain)*waist
+            c += (7*np.cos(grain)-5)*waist
             c -= 65*ramp(v,.812,.831)*(v<.846)
             c -= 48*ramp(v,.963,.995)
         else:
-            # Double outseam, fly and topstitched slanted side pockets.
+            # Double outseam, curved front pockets and turned denim waistband.
+            # The red-blue difference marks copper hardware and warm yarn
+            # for the casual shader. Green carries neutral cloth for all cuts.
+            def twill(d,run):
+                return bead(d,1.02)*(.75+.25*np.cos(run*1.42))
             down = ramp(v,.252,.28)
             edge = abs(u-.5)
             seam = (thread((edge-.007)*512,y)-1.1*bead(edge*512,1.2))*down
+            gold = .53*twill((edge-.007)*512,y)*down
             seam += thread((v-.951)*512,x)
+            gold += .84*twill((v-.951)*512,x)
             edge = abs(np.minimum(u,1-u)-.25)
             seam += (thread((edge-.006)*512,y)-bead(edge*512,1.1))*(1-down)
-            pocket = (np.minimum(u,1-u) - (.157+.39*v))*512
-            seam += (thread(pocket-2,y)-1.5*bead(pocket,1.9))*ramp(v,.016,.04)*ramp(v,.20,.155)
-            seam -= bead((np.minimum(u,1-u)-.017)*512,1.2)*ramp(v,.21,.174)
-            # Narrow back welts, lifted pocket lips, twill wear above the knee.
+            front = np.minimum(u,1-u)
+            waist = ramp(v,.071,.063)
+            seam += thread((v-.054)*512,x)-1.5*bead((v-.065)*512,1.6)
+            seam += thread((v-.024)*512,x)
+            gold += .76*(twill((v-.024)*512,x)+twill((v-.054)*512,x))
+            loop = np.minimum.reduce([abs(front-a) for a in (.072,.224,.359,.485)])
+            seam += (thread((loop-.006)*512,y)-bead((loop-.010)*512,1.15))*waist
+            h += .66*ramp(loop,.010,.005)*waist
+            gold = mix(gold,.90*twill((loop-.005)*512,y),waist*ramp(loop,.011,.008))
+            c -= 22*ramp(v,.078,.038)+20*bead((v-.069)*512,3)
+            c += (23*ramp(loop,.010,.005)-32*bead(loop-.011,.003))*waist
+            pocket = 512*(np.hypot((front-.227)*.94,(v-.051)*1.22)-.114)
+            opening = ramp(front,.259,.236)*ramp(v,.059,.069)
+            seam += (thread(pocket-3,y)-1.73*bead(pocket,2.0))*opening
+            gold += (twill(pocket-3,x+y)+.6*twill(pocket-6,x+y))*opening
+            c += (23*bead(pocket-5,7)-34*bead(pocket+2,4))*opening
+            seam -= bead(front*512,1.8)*ramp(v,.225,.184)
+            fly = (u-.023*np.sqrt(ramp(v,.217,.163)))*512
+            closure = ramp(v,.218,.205)*ramp(v,.067,.075)
+            seam += thread(fly,y)*closure
+            gold += .43*twill(fly,y)*closure
+            c -= 25*bead(front,.009)*ramp(v,.229,.199)
+            button = np.hypot(front*512,(v-.039)*380)
+            stud = np.hypot((front-.121)*512,(v-.079)*380)
+            brass = ramp(button,5.3,4.1)+ramp(stud,2.6,1.7)
+            gold += brass
+            h += 1.3*brass
+            c += 58*brass-69*bead(button-5.6,1.65)-38*bead(stud-2.5,1.2)
+            # Back yoke, lifted pocket lips, twill wear above the knee.
             back = abs(u-.5)
-            slot = (v-.112-.18*back)*512
+            yoke = (v-.130+.21*back)*512
+            seam += (thread(yoke-4,x)-bead(yoke,1.45))*ramp(back,.26,.24)
+            gold += .85*twill(yoke-4,x)*ramp(back,.26,.24)
+            slot = (v-.152+.093*back)*512
             end = ramp(back,.038,.047)*ramp(back,.172,.158)
             seam += (thread(slot-2.5,x)-1.55*bead(slot,1.8))*end
             h += .44*bead(slot-4,3.8)*end
+            # Patch pocket narrows at the bottom and closes in a shallow V.
+            wall = (abs(back-.104)-.059+.009*ramp(v,.15,.24))*512
+            base = (v-.237+.34*abs(back-.104))*512
+            outline = np.maximum(wall,base)
+            section = ramp(slot,0,3)*ramp(outline,4,1)
+            seam += (thread(outline+2,x+y)-1.28*bead(outline,1.5))*section
+            gold += twill(slot-2.5,x)*end+twill(outline+2,x+y)*section
+            c += (14*bead(outline+4,5)-29*bead(outline,2))*section
+            c -= 25*bead(slot,3)*end
             thigh = bead((u-.253),.115)*bead(v-.442,.135)
             leg = bead((u-.245),.146)*bead(v-.772,.172)
-            c += 10*thigh+6*leg-6*down
+            grain = np.sin(141*v+2.3*np.cos(u*9)+.6*np.sin(v*84))
+            wear = (bead(v-.579,.05)+bead(v-.914,.054))*down
+            # Washed indigo fades over the front thigh and follows short,
+            # diverging creases at the pocket and kneecap.
+            whisker = np.sin(174*v+13*front+4*np.sin(23*front))
+            whisker *= bead(front-.122,.079)*bead(v-.212,.041)
+            crease = np.sin(127*v+8*np.sin(7*u)+1.8*np.sin(v*72))
+            crease *= bead(v-.585,.045)*bead(u-.245,.21)
+            h += .89*grain*wear + .48*whisker + .55*crease
+            c += 34*thigh+21*leg-30*down+13*grain*wear+4*weave+2*nap
+            c += 13*whisker + 19*crease - 15*bead(v-.256,.13)
+            c -= 20*bead((u-.50)*512,7)*down
             c -= 16*ramp(v,.90,.967)
         h += .59*seam
-        c = np.repeat((c+seam*22)[:,:,None],3,2)
+        c = np.repeat((c+seam*26)[:,:,None],3,2)
+        if role=='Pants':
+            c += np.clip(gold,0,1)[:,:,None]*[56,0,-158]
     dy,dx = np.gradient(h)
     normal = unit(np.stack((-dx,dy,np.ones_like(h)),2))
-    return {'map':encode(c,82),'normal':encode(normal*127+128,80)}
+    return {'map':encode(c,91 if role=='Pants' else 84),'normal':encode(normal*127+128,80)}
 
 
 def dress(who,parts,joints):

@@ -214,43 +214,183 @@ def join_skin(parts):
         a['w'].setdefault(k,np.zeros(len(a['p'])))[ia]=h['w'][k][ih] if k in h['w'] else 0
     for o in (h,a):o['n']=normals(o['p'],o['t'],np.unique(o['p'].round(7),axis=0,return_inverse=True)[1].ravel())
     a['n'][ia]=h['n'][ih]=unit(a['n'][ia]+h['n'][ih])
+
 def anatomy(who,parts,J):
-    # Apply the same smoothly varying displacement on both sides of each
-    # cloth/skin seam. Tendons taper toward the wrist and clavicle.
-    force=1 if who=='leo' else .57
-    for k in ['Arms','Shirt','Head']:
-        p=parts[k]['p'];q=p.copy()
-        def gauss(x,r):return np.exp(-(x/r)**2)
+    """Fit the dressed surface, in metres. Identical points on a seam see the
+    same field, irrespective of UV island, material or skinning weights."""
+    from dress import border, smooth
+    leo=who=='leo'
+    def bell(x,r):return np.exp(-(x/r)**2)
+    def ramp(x,a,b):
+        t=np.clip((x-a)/(b-a),0,1)
+        return t*t*(3-2*t)
+    # The cut around the throat climbs individual rows of the MPFB grid.
+    # Fair the two copies together, including the back of the UV chart.
+    head,arms=parts['Head'],parts['Arms']
+    ring=max(border(head),key=len)
+    seam=max(border(arms),key=lambda ix:arms['p'][ix,1].mean())
+    line=head['p'][ring]
+    target=smooth(line,3)
+    near=np.linalg.norm(arms['p'][seam,None]-line,axis=2).argmin(1)
+    assert len(np.unique(near))==len(line)==len(seam)
+    arms['p'][seam]=target[near]
+    rows=np.flatnonzero(head['p'][:,1]<1.49)
+    i,j=np.nonzero(np.linalg.norm(head['p'][rows,None]-line,axis=2)<1.e-6)
+    head['p'][rows[i]]=target[j]
+    for key in ('Head','Arms','Shirt','Pants'):
+        p=parts[key]['p']
         x,y,z=p.T
-        ridge=gauss(abs(x)-(.024+.41*(y-1.44)),.011)*gauss(y-1.473,.052)*gauss(z-.057,.043)
-        # Border of sternocleidomastoid and the supraclavicular hollow.
         u=abs(x)
-        neck=gauss(z-.047,.061)*gauss(y-1.465,.050)
-        q[:,2]+=force*(.0034*ridge-.0013*neck*gauss(u-.039-.42*(y-1.44),.009))
-        q[:,2]+=.0018*gauss(z-.079,.035)*gauss(y-1.424-.13*u,.010)*gauss(u-.058,.046)
-        q[:,0]+=np.sign(x)*(.0028 if who=='leo' else -.0017)*gauss(u-.054,.019)*gauss(y-1.471,.045)
-        # Slope between neck and shoulder. Keep the original armature and foot contacts.
-        q[:,1]+=force*.0056*gauss(u-.115,.052)*gauss(y-1.409,.047)*gauss(z-.009,.084)
-        q[:,2]-=.0055*gauss(u-.178,.058)*gauss(y-1.39,.074)
-        for s,sign in [('l',1),('r',-1)]:
-            for a,b in [('upperarm','lowerarm'),('lowerarm','hand')]:
-                start=J[a+'_'+s];axis=J[b+'_'+s]-start
-                f=(p-start)@axis/(axis@axis)
-                radial=p-start-f[:,None]*axis
-                r=np.linalg.norm(radial,axis=1)
-                direction=unit(radial)
-                blend=np.clip((.101-r)/.03,0,1)*np.clip((f+.11)*6,0,1)*np.clip((1.01-f)*6,0,1)
-                if a=='upperarm':
-                    # Round deltoid cap and the two surfaces separated by the sleeve seam.
-                    front=direction[:,2]
-                    cap=gauss(f-.16,.215)
-                    volume=.0068*cap+(.0028+.0041*front**2)*gauss(f-.53,.217)
-                    volume-=.0017*gauss(f-.34+.071*front,.083)
-                    volume+=.0018*gauss(f-.62,.19)*np.maximum(0,-front)
-                else:
-                    ridge=gauss(direction[:,0]*sign-.45,.33)*np.clip(direction[:,2]+.2,0,1)
-                    volume=.0052*gauss(f-.265,.218)+.0023*ridge*gauss(f-.47,.32)
-                    volume-=.00135*gauss(f-.08,.08)*np.maximum(0,direction[:,2])
-                    volume+=.0011*gauss(f-.46,.26)*gauss(direction[:,0]*sign-.75,.19)
-                q+=direction*(force*blend*volume)[:,None]
+        sign=np.sign(x)
+        q=p.copy()
+        # The neck flares into the upper trapezius. Trace both origins of the
+        # sternocleidomastoid up towards the mastoid, stopping below the jaw.
+        force=1 if leo else .64
+        neck=bell(y-1.467,.051)*ramp(y,1.515,1.485)
+        scm=u-.022-.43*(y-1.44)
+        q[:,2]+=force*neck*bell(z-.054,.044)*(.0058*bell(scm,.012)-.002*bell(scm-.017,.011))
+        q[:,0]+=sign*(.004 if leo else -.005)*neck*bell(u-.054,.022)
+        clavicle=bell(y-1.421-.012*bell(u-.092,.052),.012)*bell(u-.086,.066)
+        q[:,2]+=force*.0033*clavicle*bell(z-.073,.035)
+        # Drop the lateral end of the clavicle and incline the sleeve block
+        # towards the ribs. The joint and engine reach remain in their frames.
+        cap=ramp(u,.075,.205)*ramp(u,.404,.236)*ramp(y,1.189,1.329)
+        q[:,0]-=sign*(.004 if leo else .019)*cap
+        q[:,1]-=(.013 if leo else .019)*cap
+        slope=ramp(u,.068,.187)*ramp(u,.298,.205)*ramp(y,1.329,1.424)
+        q[:,1]+=force*.005*bell(u-.077,.036)*bell(y-1.436,.048)-(.011 if leo else .015)*slope
+        q[:,2]+=.007*cap*bell(y-1.372,.085)
+        # Taper through the obliques, keeping the cloth ease at the hem.
+        # The ribcage has a broad upper section and a deeper profile than
+        # the lumbar spine. Keep a continuous, smooth panel over the front.
+        torso=ramp(u,.243,.169)*ramp(y,.972,1.056)
+        waist=bell(y-1.105,.105)
+        chest=bell(y-1.292,.092)
+        taper=(.100 if leo else .178)*waist+(.029 if leo else .093)*chest
+        q[:,0]-=x*torso*taper
+        if key in ('Shirt','Pants'):
+            # Raise the high-rise jeans and drop the tee over the lower belt.
+            # Both copies of the turned hem follow the same continuous field.
+            join=.976 if leo else .995
+            belt=ramp(y,join-.140,join-.015)*ramp(y,join+.164,join+.025)
+            q[:,1]+=(-.030 if leo else .030)*belt*ramp(u,.230,.172)
+        front=ramp(z,.023,.099)
+        back=ramp(z,.015,-.053)
+        q[:,2]-=torso*waist*(.018 if leo else .024)*front
+        q[:,2]+=torso*waist*(.010 if leo else .002)*back
+        arch=bell(y-1.185,.093)*bell(u,.146)
+        q[:,2]-=back*arch*(.004 if leo else .014)
+        # Pectoral fan and anterior axillary fold. At the back a pair of
+        # shoulder blades flank the spine above the latissimus.
+        if leo:
+            # Draw in the side seam over the lower ribs. The flexor mass
+            # passes here as a bent elbow comes in against the flank.
+            flank=ramp(u,.079,.144)*ramp(u,.217,.178)
+            flank*=bell(y-1.207,.096)*bell(z-.013,.093)
+            q[:,0]-=sign*.006*flank
+            fan=bell(y-1.312-.15*(u-.071),.077)
+            fullness=.009+.021*bell(u-.092,.056)-.005*bell(u,.024)
+            lower=.006*bell(y-1.230-.28*u,.025)*bell(u-.083,.063)
+            q[:,2]+=front*torso*(fan*fullness-lower)
+        else:
+            # A fitted jersey spans the sternum and rounds out over the ribs.
+            # Ease out of the curve under the chest before the waist gathers.
+            panel=bell(y-1.264-.085*u,.069)*(.022+.013*bell(u-.074,.055))
+            under=bell(y-1.166-.075*u,.042)*bell(u-.060,.105)
+            q[:,2]+=front*torso*(panel-.006*under)
+        blade=bell(u-.098,.065)*bell(y-1.336,.087)
+        lat=bell(u-.128-.34*(y-1.25),.043)*bell(y-1.256,.089)
+        q[:,2]-=back*force*(.009*blade+.005*lat)
+        q[:,0]+=sign*force*.004*lat
+        if key=='Pants':
+            # Maintain the seat over the posterior hip and ease it smoothly
+            # into the hamstrings. Shape the legs about their own centres.
+            seat=ramp(y,.948,.895)
+            q[:,2]-=seat*back*bell(y-.855,.081)*(.012 if leo else .016)*(.82+.18*bell(u-.091,.058))
+            # Continue the rounded outseam through the widest part of the
+            # jeans, then narrow gradually down the outer thigh to the knee.
+            hip=ramp(y,.967,.891)*bell(y-.828,.132)
+            q[:,0]-=x*hip*(.047 if leo else .055)
+            q[:,2]-=front*seat*bell(y-.851,.121)*(.007 if leo else .011)
+            leg=ramp(y,.786,.704)*ramp(y,.101,.153)
+            knee=bell(y-.498,.079)
+            calf=bell(y-.361,.084)
+            thigh=bell(y-.646,.090)
+            cx=np.interp(y,[.51,.75],[.102,.093])
+            cz=np.interp(y,[.11,.36,.505,.62,.75],[J['foot_l'][2],-.024 if leo else -.003,.002 if leo else .021,.018,.023])
+            outside=(u-cx)/.068
+            forward=(z-cz)/.083
+            # Draw in at the joint lines with more room for vastus lateralis,
+            # the lower medial teardrop of the quad and the two calf heads.
+            taper=(.137 if leo else .182)*ramp(y,.644,.517)
+            taper+=.027*bell(y-.211,.073)-.042*knee
+            taper+=(.036 if leo else .061)*thigh
+            bulge=.004*thigh*bell(outside-.92,.59)+.005*bell(y-.565,.046)*bell(outside+.78,.44)
+            bulge+=.0038*bell(y-.367-.028*outside,.060)*bell(abs(outside)-.84,.44)
+            q[:,0]+=sign*leg*(-(u-cx)*taper+outside*bulge)
+            q[:,2]+=leg*(-(z-cz)*taper+.004*knee*bell(forward-1,.43)-.006*calf*bell(forward+.91,.59))
+        if key in ('Shirt','Arms'):
+            # Cross sections are normal to each segment, including the bent
+            # forearm in the source A-pose. Stop before the hand contacts.
+            for s,side in [('l',1),('r',-1)]:
+                # Carry the inward fall of the upper arm through the elbow
+                # and fade out before the wrist. A shared frame avoids a
+                # step where the ulna changes direction in the bind pose.
+                shoulder=J['upperarm_'+s]
+                humerus=J['lowerarm_'+s]-shoulder
+                along=(p-shoulder)@humerus/(humerus@humerus)
+                inward=unit(np.cross(humerus,[0,0,side]))
+                forearm=J['hand_'+s]-J['lowerarm_'+s]
+                distal=(p-J['lowerarm_'+s])@forearm/(forearm@forearm)
+                elbow=ramp(along,.26,.74)*ramp(distal,.85,.09)*ramp(side*x,.202,.267)
+                q+=np.outer(elbow*(.007 if leo else .018),inward)
+                for a,b in [('upperarm','lowerarm'),('lowerarm','hand')]:
+                    start=J[a+'_'+s]
+                    axis=J[b+'_'+s]-start
+                    f=(p-start)@axis/(axis@axis)
+                    radial=p-start-f[:,None]*axis
+                    r=np.linalg.norm(radial,axis=1)
+                    direction=unit(radial)
+                    lateral=unit(np.cross([0,0,side],axis))
+                    across=direction@lateral
+                    anterior=direction@unit(np.cross(axis,side*lateral))
+                    blend=ramp(r,.103,.067)*ramp(r,.002,.024)
+                    if a=='upperarm':
+                        # The cap wraps over the humerus before inserting
+                        # between the two longer flexor/extensor bellies.
+                        blend*=ramp(f,-.139,.107)*ramp(f,1.02,.81)
+                        cap=bell(f-.177,.184)
+                        biceps=bell(f-.596,.203)*ramp(anterior,-.11,.92)
+                        triceps=bell(f-.474,.234)*ramp(anterior,.26,-.86)
+                        volume=cap*(.005+.006*ramp(across,-.5,.75))
+                        volume+=.011*biceps+.008*triceps+.003*bell(f-.595,.215)
+                        volume-=.002*bell(f-.357-.052*across,.085)
+                        volume*=1 if leo else .34
+                        if not leo:
+                            volume-=.0032*bell(f-.293,.255)*ramp(across,-.64,.52)
+                            volume-=.0015*bell(f-.585,.305)
+                    else:
+                        # Brachioradialis crosses towards the radial styloid.
+                        # Retain width at the distal radius and ulna.
+                        blend*=ramp(f,-.045,.147)*ramp(f,1.,.87)
+                        ridge=bell(across-.63+.38*f,.31)*ramp(anterior,-.3,.6)
+                        volume=(.0064 if leo else .0025)*bell(f-.273,.236)
+                        volume+=force*((.006 if leo else .003)*ridge*bell(f-.382,.32)-.0018*bell(f-.093,.08)*np.maximum(0,anterior))
+                        volume+=(.0049 if leo else .002)*bell(f-.91,.251)*(.48+.72*across**2)
+                    q+=direction*(blend*volume)[:,None]
+        if key=='Shirt':
+            # Relax the change of curvature between the trapezius and
+            # deltoid. Use a single neighbourhood across the UV splits,
+            # well clear of the neckline and the turned sleeve hems.
+            _,ix,inv=np.unique(p.round(7),axis=0,return_index=True,return_inverse=True)
+            inv=inv.ravel()
+            t=inv[parts[key]['t']]
+            a,b=np.unique(t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=0).T
+            count=np.maximum(np.bincount(a,minlength=len(ix)),1)
+            amt=ramp(u,.119,.174)*ramp(u,.288,.215)*ramp(y,1.337,1.405)
+            v=q[ix].copy()
+            for _ in range(2):
+                mean=np.stack([np.bincount(a,weights=c[b],minlength=len(ix))/count for c in v.T],1)
+                v+=.47*amt[ix,None]*(mean-v)
+            q+=(v-q[ix])[inv]
         p[:]=q

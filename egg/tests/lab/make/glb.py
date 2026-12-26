@@ -2,6 +2,7 @@
 from pathlib import Path
 import numpy as np
 import struct,json
+from groom_core import HAIR_CHAINS
 
 def unit(v):
     return v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-14)
@@ -22,11 +23,11 @@ def quaternion(m):
     return unit(q[np.argmax(np.diag(q))])
 
 def skeleton(joints,frames,parents,parts,who):
-    for strand in ['l','r','back']:
+    for strand in HAIR_CHAINS:
         prev='head'
         for n in range(1,4):
             k='hair_%s_%02d'%(strand,n);parents[k]=prev
-            joints.setdefault(k,joints['head']+np.array([{'l':.078,'r':-.078,'back':0}[strand],.082-.105*n,-.12 if strand=='back' else -.014]))
+            assert k in joints, k
             prev=k
     f={}
     for k,pos in joints.items():
@@ -68,7 +69,7 @@ def weights(o,ids):
     assert (w.sum(1)>1.e-8).all(), 'unweighted points'
     return order[ix].astype('u1'),(w/w.sum(1,keepdims=True)).astype('<f4')
 
-def export(path,who,joints,frames,parents,parts,far,maps):
+def export(path,who,joints,frames,parents,parts,far,maps,primary):
     f,marks=skeleton(joints,frames,parents,parts,who)
     names=list(f);ids={k:i for i,k in enumerate(names)}
     b=bytearray()
@@ -140,18 +141,26 @@ def export(path,who,joints,frames,parents,parts,far,maps):
                 attrs['_STRAND']=acc(o['strand'])
             prim=dict(attributes=attrs,indices=acc(t.ravel(),5123),material=material(role))
             mesh=dict(name=name,primitives=[prim])
-            if level=='Near' and o.get('d') and role in ('Head','Neck','Lash','Brow','Teeth','Tongue'):
-                targets=[];keys=[];base_n=normals(p,t,weld)
+            body=role in ('Shirt','Arms','Pants')
+            if level=='Near' and o.get('d') and (body or role in ('Head','Neck','Lash','Brow','Teeth','Tongue')):
+                targets=[];keys=[];extra={};base_n=normals(p,t,weld)
                 for key,delta in o['d'].items():
+                    if body and not key.startswith(('body_','outfit_')):continue
                     if role!='Head' and np.max(abs(delta))<1e-7:continue
                     d=delta.copy();d[np.max(abs(d),axis=1)<.000002]=0
                     target={'POSITION':acc(d,bounds=True,sparse=True)}
-                    if role=='Head':
+                    if role=='Head' or body:
                         dn=normals(p+d,t,weld)-base_n;dn[np.max(abs(dn),axis=1)<.001]=0
                         target['NORMAL']=acc(dn,sparse=True)
-                    targets.append(target);keys.append(key)
+                    # The interchange set is the original 52 controls and
+                    # 15 visemes. The Egg also reads the supplemental sparse
+                    # accessors for individual muscle, fit and pose controls.
+                    if key in primary:
+                        targets.append(target);keys.append(key)
+                    else:extra[key]=target
                 if keys:
                     mesh.update(extras={'targetNames':keys},weights=[0.]*len(keys));prim['targets']=targets
+                if extra:mesh.setdefault('extras',{})['eggDeformations']=extra
             idx=push('nodes',dict(name=name,mesh=push('meshes',mesh),skin=0))
             g['scenes'][0]['nodes'].append(idx)
     b.extend(b'\0'*(-len(b)%4));g['buffers']=[dict(byteLength=len(b))]

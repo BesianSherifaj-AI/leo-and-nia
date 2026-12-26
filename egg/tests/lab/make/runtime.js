@@ -30,7 +30,10 @@ const low=async()=>await loadHuman(who,{}, {quality:'low'})
 const base=L.info().textures,b=await loadHuman(who),c=await low(),result={high:memory(a),low:memory(c),baseline:base}
 const visible=body=>body.meshes.filter(o=>o.visible).map(o=>o.name)
 const skin=body=>body.meshes.find(o=>o.name==='Near_Head')
-check(a.shapes.length===67&&Object.keys(a.marks).length===14,'shapes or landmarks')
+check(a.shapes.length===87&&Object.keys(a.marks).length===14,'shapes or landmarks')
+check(!a.shapes.some(k=>/^(body|outfit)_/.test(k)),'nonfacial channel leaked into speech')
+check(Object.keys(a.bones).filter(k=>k.startsWith('hair_')).length===21,'hair joints')
+check(Object.keys(a.bones).filter(k=>k.startsWith('hinge_')).length===10,'joint helpers')
 check(a.bones.head!==b.bones.head&&skin(a).geometry===skin(b).geometry,'clone isolation')
 for(const resident of [a,c])for(const cut of ['Short','Long']){
   const g=resident.meshes.find(o=>o.name==='Near_Hair'+cut).geometry
@@ -40,6 +43,45 @@ const color=skin(a).material.color.getHex()
 b.setLook({skin:'#684131',shirt:'#123456',hair:'#986637',style:'bald'})
 check(skin(b).material.color.getHex()!==color&&skin(a).material.color.getHex()===color,'skin tint')
 check(!visible(b).some(n=>n.includes('Hair')),'bald')
+for(const outfit of ['sporty','evening','casual']){
+  b.setLook({outfit})
+  for(const role of ['Shirt','Arms','Pants']){
+    const mesh=b.meshes.find(m=>m.name==='Near_'+role)
+    for(const cut of ['sporty','evening']){
+      const i=mesh.morphTargetDictionary['outfit_'+cut]
+      check(mesh.morphTargetInfluences[i]===Number(cut===outfit),'cut '+role)
+    }
+  }
+  check(b.look.shirt==='#123456'&&a.look.outfit==='casual','look isolation')
+}
+const elbow=b.bones.lowerarm_l,helper=b.bones.hinge_elbow_l
+const rest=helper.quaternion.clone()
+elbow.rotateX(1.1)
+b.root.updateMatrixWorld(true)
+check(helper.quaternion.angleTo(rest)>.1,'elbow support')
+elbow.quaternion.copy(b.rest.lowerarm_l.q)
+b.root.updateMatrixWorld(true)
+check(helper.quaternion.angleTo(rest)<1e-6,'elbow release')
+result.outfits=result.hinges=true
+// The extra channels have the same agency requirement as the original 67.
+// Verify both direct addressing and release through the real face controller.
+const {createFace}=await import(new URL('../../web/face.js',location.href).href)
+const control=createFace(b,{name:who}),info={s:L.s,dt:1/60,t:0,alive:true}
+const state={...L.s.people[L.people[0].n],face:{blink:false,breath:false,v:{}}}
+const extras=b.shapes.filter(k=>/^(browInnerUp|browKnit|eyeSmile|eyeHeavy|eyeStartle|noseWrinkle|mouthLaugh|mouthCornerTighten|mouthSorrow|chinRaise)(Left|Right)$/.test(k))
+check(extras.length===20,'extra muscles')
+const value=k=>skin(b).morphTargetInfluences[skin(b).morphTargetDictionary[k]]
+for(const k of extras){
+  control.update(state,info)
+  check(extras.every(x=>value(x)===0),'idle or released '+k)
+  state.face.v[k]=.55
+  control.update(state,info)
+  check(extras.every(x=>Math.abs(value(x)-(x===k?.55:0))<1e-6),'unilateral control '+k)
+  delete state.face.v[k]
+}
+control.update(state,info)
+check(extras.every(x=>value(x)===0),'release')
+result.unilateral=extras.length
 for(const level of ['far','near']){
   b.setDetail(level)
   b.setHead(false)
@@ -57,7 +99,7 @@ for(const m of c.meshes){
   if(image)check(Math.max(image.width,image.height)<=512,'low resolution')
 }
 const face=b.meshes.find(m=>m.material.name==='Head'),weight=k=>face.morphTargetInfluences[face.morphTargetDictionary[k]]
-for(const [x,y] of [['jawOpen','mouthClose'],['eyeWideLeft','eyeBlinkLeft'],['eyeSquintRight','eyeBlinkRight'],['eyeLookDownRight','eyeBlinkRight']]){
+for(const [x,y] of [['jawOpen','mouthClose'],['eyeWideLeft','eyeBlinkLeft'],['eyeSquintRight','eyeBlinkRight'],['eyeLookDownRight','eyeBlinkRight'],['eyeSmileLeft','eyeBlinkLeft'],['eyeStartleRight','eyeBlinkRight']]){
  b.shape(x,.8);b.shape(y,.75);check(Math.abs(weight(x)-.2)<1e-6,'opposing '+x)
  b.shape(y,0);check(Math.abs(weight(x)-.8)<1e-6,'restore '+x)
  b.shape(y,1);b.shape(x,.5);check(weight(x)===0,'reverse '+x)

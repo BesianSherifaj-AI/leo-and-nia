@@ -129,8 +129,8 @@ def _portrait(p, tri, leo, lining):
         p[:, 2] -= .65*brush(1, -30, 27, 7, 7, 9)
     # Compress the vermilion towards the seam. Round out the central lower
     # lip so a broad smile retains a smooth arc, even at full influence.
-    p[:, 1] -= (y-my)*(.236 if leo else .136)*lips
-    p[:, 1] += (.9 if leo else .72)*brush(0, my-9, 12, 5, 4, 7)
+    p[:, 1] -= (y-my)*(.114 if leo else .074)*lips
+    p[:, 1] += (.24 if leo else .14)*brush(0, my-9, 12, 5, 4, 7)
     # Round the lower lip roll and keep the Cupid's bow defined.
     for n, amount in enumerate((0, .15, .4, .86, 1, .82, .38, .05, 0)):
         k = LIP[n, 13:26]
@@ -140,8 +140,10 @@ def _portrait(p, tri, leo, lining):
     for n, blend in enumerate((1, 1, .36, .08)):
         k = LIP[n]
         u = x[k]/(22.6 if leo else 22.1)
-        ay = my + (.55 if leo else .75)*np.sin(np.pi*abs(u))**2
-        ay += (.89 if leo else .95)*u*u + (.24 if leo else -.36)*u
+        # The central tubercle dips between the two lateral lobes. A slight
+        # rise towards the corners remains independent of the smile shapes.
+        ay = my + (.49 if leo else .64)*np.sin(np.pi*abs(u))**2
+        ay += (.62 if leo else .77)*u*u + (.08 if leo else -.14)*u
         contact = _fade(abs(u), 1.03, .82)
         upper = (np.minimum(np.arange(38), 38-np.arange(38)) <= 11)
         overlap = .44 if n == 0 else (.15 if leo else .23)
@@ -167,7 +169,7 @@ def _portrait(p, tri, leo, lining):
     w = 1/np.maximum(.5, np.linalg.norm(p[ids[left]]-p[ids[right]], axis=1))
     total = np.maximum(1e-9, np.bincount(left, w, minlength=len(ids)))
     initial = p.copy()
-    for _ in range(5 if leo else 3):
+    for _ in range(5):
         avg = np.stack([np.bincount(left, w*f[right], minlength=len(ids))/total for f in p[ids].T], 1)[weld]
         p += .38*envelope[:, None]*(avg-p)
     offset = p-initial
@@ -190,17 +192,18 @@ def _balance(p, leo, lining):
     cheek_pad = brush(30, -44, 13, 14)
     mandible = brush(43, -76, 16, 20)
     if leo:
-        p[:, 0] += side*lateral*(4.65*brush(62, -27, 15, 29)
-                                 + 6.05*brush(51, -76, 14, 17))
-        p[:, 0] += skin*side*(4.5*brush(26, -93, 14, 13) + .87*cheek)
+        p[:, 0] += side*lateral*(4.26*brush(62, -24, 15, 23)
+                                 + 6.95*brush(53, -76, 14, 13))
+        p[:, 0] += skin*side*(5.36*brush(24, -93, 14, 13) + 1.38*cheek)
         p[:, 1] += front*(4.8*_fade(y, -36, -107)+.58*side*cheek)
         # Extend the chin pad and mandibular angle together, easing into the throat.
-        p[:, 1] -= skin*(2.65*brush(13, -99, 21, 11) + 1.7*mandible)
+        p[:, 1] -= skin*(3.65*brush(13, -99, 21, 11) + 2.15*mandible)
         p[:, 2] += skin*(1.8*cheek_pad + 1.4*mandible + 4.1*brush(8, -97, 18, 11)
                         - .75*brush(32, -9, 16, 5))
     else:
         p[:, 0] += skin*side*(.42*cheek_pad + .84*cheek - 2.45*mandible)
-        p[:, 0] -= lateral*side*1.35*brush(54, -64, 12, 20)
+        p[:, 0] -= lateral*side*(1.64*brush(54, -64, 12, 20)
+                                  + 1.85*brush(64, -22, 12, 32))
         p[:, 1] += front*(1.15*_fade(y, -43, -98)-.55*side*cheek_pad)
         p[:, 1] += skin*1.55*cheek*_fade(y, -8, -20)
         p[:, 2] += skin*(.95*cheek_pad + 1.98*cheek + .8*mandible
@@ -222,9 +225,11 @@ def _balance(p, leo, lining):
                       - (.8 if leo else .4)*brush(0, -17, 6, 10))
     if not leo:
         # Narrow the dorsal sidewalls and tip without pinching the nostril rims.
-        p[:, 0] -= nose*np.tanh(x/5)*(1.37*brush(6, -17, 6, 12)
-                                      + 1.32*brush(8, -31, 8, 6))
-        p[:, 2] -= nose*(.96*brush(9, -19, 5, 13) + .78*tip)
+        wall = _fade(z, 2, 10)*skin*np.tanh(x/6)
+        p[:, 0] -= wall*(1.60*brush(6, -17, 6, 12)
+                          + 1.56*brush(8, -31, 8, 6) + .98*brush(15, -37, 6, 6))
+        p[:, 2] -= nose*(1.84*brush(9, -19, 5, 13) + .48*tip)
+        p[:, 1] -= nose*1.28*brush(4, -32, 10, 8)
     # Move both sides of the wet line together. Locally stronger upper roll
     # and lower central fullness keep the lips distinct during speech.
     mouth = _gauss(y, my, 10)*_fade(z, -12, 3)*_fade(a, 36, 23)
@@ -236,10 +241,71 @@ def _balance(p, leo, lining):
     for row, f in enumerate((0, 0, .15, .42, .78, 1., .88, .54, .1)):
         upper = LIP[row, np.r_[0:11, 28:38]]
         lower = LIP[row, 13:26]
-        p[upper, 1] += f*((1.37 if leo else .96)*_gauss(a[upper], 6, 6.6)
-                          - .28*_gauss(a[upper], 0, 2.9))
-        p[lower, 1] -= f*(1.24 if leo else 1.03)*_gauss(a[lower], 7, 7.5)
-        p[lower, 2] += f*(.92 if leo else .58)*_gauss(a[lower], 0, 14)
+        p[upper, 1] += f*((2.03 if leo else 1.45)*_gauss(a[upper], 6, 7.6)
+                          - .16*_gauss(a[upper], 0, 2.9)
+                          - (1.35 if leo else 1.94)*_gauss(a[upper], 20, 4.8))
+        p[lower, 1] -= f*(1.54 if leo else 1.59)*_gauss(a[lower], 7, 8.5)
+        # Keep the two rolls aligned in profile without disturbing contact
+        # or the inner lip against the incisors.
+        p[upper, 2] -= f*(.63 if leo else 1.38)*_gauss(a[upper], 0, 12)
+        p[lower, 2] += f*(1.33 if leo else 1.38)*_gauss(a[lower], 0, 14)
+    if leo:
+        # The taller upper lip leaves little space between the roll and
+        # the philtrum. Open up the intervening ring to avoid a hard ridge.
+        inner, edge, outer = LIP[6:9, np.r_[0:10, 29:38]]
+        target = .63*p[inner]+.37*p[outer]
+        p[edge] += .79*_fade(a[edge], 25, 13)[:, None]*(target-p[edge])
+    # The change of plane below the zygoma continues through the buccal
+    # fat pad. Keep the masseter on the side of the jaw, behind the mouth.
+    pad = brush(39, -46, 17, 18)
+    angle = brush(54, -72, 12, 18)
+    chin = brush(0, -97, 24, 13)
+    orbit = brush(23, 15, 21, 10)
+    glabella = brush(3, 6, 12, 13)
+    trough = brush(25, -12, 13, 7)
+    if leo:
+        p[:, 0] += side*skin*(.28*pad - 1.43*angle - .76*brush(30, -91, 13, 15))
+        p[:, 1] += skin*(1.12*chin - .72*pad)
+        p[:, 2] += skin*(1.61*chin + 1.52*trough - 1.07*orbit + .82*pad
+                         + 1.57*brush(36, -60, 11, 13) - 2.13*brush(50, -49, 9, 11)
+                         + 1.82*brush(46, -27, 14, 10))
+        p[:, 2] -= nose*(.69*tip + .65*ala + .98*brush(9, -29, 4.5, 10))
+    else:
+        # Shorten the lower third from the chin, leaving the lip seal intact.
+        # Round the outside contour without widening the mandibular angle.
+        p[:, 0] += side*skin*(2.23*brush(41, -69, 14, 13)
+                                - 1.47*brush(58, -20, 14, 17)
+                                - .93*brush(56, -47, 12, 13)
+                                - 1.21*brush(27, -94, 12, 10))
+        p[:, 1] += skin*(1.26*chin + 1.12*brush(34, -88, 14, 13) - 1.25*cheek)
+        p[:, 2] += skin*(1.4*pad - 1.35*cheek + 1.32*trough - 2.12*orbit
+                         - 1.8*glabella + 2.47*chin)
+        # Let the anterior cheek blend into the muscle surrounding the mouth.
+        # The vermilion and the shared wet line keep their fitted contours.
+        soft = brush(28, my+11, 10, 13)*_fade(a, 15, 26)*_fade(z, -27, -4)
+        p[:, 2] += skin*1.39*soft
+        p[:, 1] += skin*.57*soft
+        p[:, 0] -= nose*np.tanh(x/5)*(.36*ala + .33*brush(6, -25, 6, 12))
+        p[:, 1] += nose*(.51*tip - .44*ala)
+        p[:, 2] -= nose*(1.82*brush(3, -15, 8, 11) + .57*ala + .88*tip)
+        p[:, 2] += nose*1.15*brush(3, -31, 4.2, 4.7)
+    # The high point of the cheek lies directly below the lateral iris.
+    # Keep the malar pad separate from the upper lip and carry a shallow
+    # oblique groove from the wing of the nose towards the mouth corner.
+    midface = skin*_fade(y, -5, -15)*_fade(y, my+1, my+13)
+    cushion = brush(33, -30 if leo else -27, 12.3, 12.5)
+    fold = _gauss(a, 18-.43*(y+39), 3.7)*_gauss(y, -43, 11)
+    p[:, 2] += midface*((2.83 if leo else 2.65)*cushion
+                         - (1.35 if leo else .95)*fold
+                         - (1.73 if leo else .96)*brush(45, -53, 9.5, 11))
+    p[:, 2] += skin*(.74*brush(30, -7.7, 12, 1.8) - .47*brush(24, -12, 8, 2.8))
+    # The commissures fade into a short turn where the two lips meet. Move
+    # both lips together so a relaxed mouth stays closed in profile too.
+    p[:, 0] += mouth*side*corner*(.10 if leo else -.62)
+    p[:, 1] += mouth*((.94 if leo else .17)*corner + (.03 if leo else .39)*side*corner)
+    if not leo:
+        p[:, 1] -= 1.46*_gauss(y, my, 15)*_fade(z, -26, 2)*_fade(a, 41, 25)
+    p[:, 2] -= mouth*(.44 if leo else .82)*_gauss(a, 0, 15)
     # Leave the shared neck edge and everything behind it exactly at rest.
     fixed = (y < -95) & (z < -45)
     p[fixed] = np.column_stack([x[fixed], y[fixed], z[fixed]])
@@ -253,18 +319,25 @@ def _lids(p, out, joints, center, radius, leo):
         # Use the same inner and outer corners for both arcs.
         t = np.clip((edge[:, 0]-edge[22, 0]) / (edge[7, 0]-edge[22, 0]), 0., 1.)
         upper = (np.arange(28) <= 7) | (np.arange(28) >= 22)
-        bow = np.sin(np.pi*t)**(.79 if leo else .86)
-        base = (-1.85 if leo else -1.98) + (1.72 if leo else 2.32)*t
-        base += (.23 if leo else -.19)*sign*bow
-        aperture = np.where(upper, (4.91 if leo else 4.93)*(1.21-.47*t),
-                            -(3.86 if leo else 4.05)*(.81+.38*t))
-        aperture += np.where(upper, (.11 if leo else -.13)*sign, 0)*bow
+        bow = np.sin(np.pi*t)**(.81 if leo else .77)
+        def canthi(u):
+            return (-1.86 if leo else -2.17) + (2.16 if leo else 3.15)*u
+        base = canthi(t) + (.11 if leo else -.09)*sign*bow
+        # Almond-shaped aperture. The highest point of the upper lid is
+        # medial to the iris centre and the low point of the lower lid lateral.
+        aperture = np.where(upper, (4.85 if leo else 5.44)*(1.30-.60*t),
+                            -(4.32 if leo else 4.69)*(.77+.46*t))
+        # Let the outside of the upper lid settle over the iris. This
+        # softens the exposed sclera without changing the eye's pivot.
+        aperture -= np.where(upper, (.41 if leo else .68)*_gauss(t, .76, .14), 0)
+        aperture += np.where(upper, (.09 if leo else -.11)*sign, 0)*bow
         rim = base + bow*aperture
         # The outer fold should move less than the waterline.
         spread = np.array([1, 1, 1, .98, .93, .82, .7, .54, .36])[:, None]
         lid = old.copy()
         lid[:, :, 1] += spread * (rim-edge[:, 1])
-        lid[:, :, 0] += sign * (.33 if leo else .2) * spread * bow
+        widen = (1.51*t-1.11 if leo else 3.43*t-1.14)
+        lid[:, :, 0] += sign * spread * (widen + .18*bow)
         front = np.array([1.32, .42, -.36, 1.53, 1.68, 1.72, 1.6, 1.35, 1.2])[:, None]
         def sphere(g):
             return eye[2] + np.sqrt(np.maximum(.01, radius**2 - ((g[:, :, :2]-eye[:2])**2).sum(2)))
@@ -273,8 +346,18 @@ def _lids(p, out, joints, center, radius, leo):
         target = sphere(lid) + front
         lid[:, :, 2] += cover*(target-lid[:, :, 2])
         lid[:, :, 2] = np.maximum(lid[:, :, 2], target-.15)
+        # Round the tarsal plate above the lash line and recess the crease
+        # just under the brow fat pad. The fold unfurls as the lid closes.
+        roll = np.where(upper, np.array([0,0,0,.14,.43,.33,-.29,.07,.05])[:, None],
+                        np.array([0,0,0,.04,.16,.2,.04,-.07,0])[:, None])*bow
+        lid[:, :, 2] += roll
         p[rows] = lid
-        closed = base - 2.15*bow + np.where(upper, -.22, .22)*bow
+        # Re-evaluate the line of closure after widening the canthi. The two
+        # arcs use different sample spacing, especially at the tear duct.
+        u = np.clip((lid[0,:,0]-lid[0,22,0]) / (lid[0,7,0]-lid[0,22,0]), 0., 1.)
+        seal = np.sin(np.pi*u)**.82
+        closed = canthi(u) + ((.11 if leo else -.09)*sign - 2.15)*seal
+        closed += np.where(upper, -.23, .23)*np.sqrt(seal)
         fall = np.array([1, 1, .85, .93, .77, .57, .39, .21, .08])[:, None]
         def shape(key, y, dx=0, fade=spread):
             face = np.zeros_like(p)
@@ -282,12 +365,23 @@ def _lids(p, out, joints, center, radius, leo):
             g[:, :, 1] += fade*y
             g[:, :, 0] += sign*fade*dx
             g[:, :, 2] += (sphere(g)-sphere(lid))*np.minimum(1, 1.55*bow)
-            g[:, :, 2] = np.maximum(g[:, :, 2], sphere(g)+front-.1)
+            g[:, :, 2] = np.maximum(g[:, :, 2], sphere(g)+front+roll-.15)
+            if key in ('eyeBlink', 'eyeHeavy', 'eyeLookDown'):
+                g[:, upper, 2] -= roll[:, upper]*{'eyeBlink':.9,'eyeHeavy':.46,'eyeLookDown':.32}[key]
+            if key == 'eyeBlink':
+                # The upper margin and lashes pass in front of the lower
+                # margin even as the cheek moves up during a smile.
+                g[:, :, 2] += fall*np.where(upper, .57, -.11)*seal
+            if key in ('eyeSmile', 'eyeSquint'):
+                g[:, :, 2] += spread*np.where(upper, .25, -.32)*bow
             face[rows] = g-lid
             out[key+name] = face
         shape('eyeBlink', closed-rim, fade=fall)
         shape('eyeWide', np.where(upper, 1.88, -.94)*bow, fade=fall)
         shape('eyeSquint', np.where(upper, -1.65, 2.8)*bow)
+        shape('eyeSmile', np.where(upper, -.41, 2.38)*bow*(.69+.59*t), fade=fall)
+        shape('eyeHeavy', np.where(upper, -4.75, -.53)*bow*(1.24-.4*t), fade=fall)
+        shape('eyeStartle', np.where(upper, 3.44, -1.52)*bow, fade=fall)
         shape('eyeLookUp', np.where(upper, 2.2, .85)*bow)
         shape('eyeLookDown', np.where(upper, -3.05, -1.45)*bow)
         shape('eyeLookIn', np.where(upper, .47, -.28)*bow*(.55-t), -.67*bow)
@@ -364,6 +458,51 @@ def _express(p, src, d, lining, leo):
         d['eyeSquint'+side] = squint + mix(cheek, .15*s, 1.3, .56)
         for key in ('browOuterUp', 'browDown', 'noseSneer'):
             d[key+side] = src[key+side]*own[:, None]*(.85 if key == 'browOuterUp' else 1)
+        # Independent actions for the glabella, orbicularis and corrugator.
+        # Keep the inner brow control separately blendable with its opposite.
+        forehead = mask(14, 17, 8, 12, 10, 17)*own
+        inner = mask(10, 12, 9, 8, 7, 14)*own
+        d['browInnerUp'+side] = mix(forehead, s*.42, 6.82, .54)
+        d['browKnit'+side] = (mix(forehead, -s*3.85, -1.85, .65)
+                               + mix(inner, s*.73, -.6, .76))
+        canthus = mask(46, -6, -7, 8, 7, 14)*own
+        d['eyeSmile'+side] += (mix(cheek, s*.61, 4.45, 2.78)
+                               + mix(canthus, -s*.42, 1.25, .64))
+        d['eyeHeavy'+side] += mix(forehead, dy=-1.57, dz=.32)
+        d['eyeStartle'+side] += mix(forehead, dy=1.98, dz=.5)
+        # Lift the ala and the skin beside the bridge together. The upper lip
+        # curls locally rather than translating the whole mouth upwards.
+        wing = mask(13, -37, 17, 9, 10, 14)*own
+        bridge = mask(9, -19, 12, 7, 8, 12)*own
+        curl = upper*own*_gauss(a, 11, 6)
+        d['noseWrinkle'+side] = (mix(wing, s*1.4, 4.13, .72)
+                                  + mix(bridge, -s*.76, 2.42, 1.23)
+                                  + mix(curl, dy=4.42, dz=-.82)
+                                  + .31*squint)
+        # Zygomatic pull and dental exposure are independent of mandibular
+        # rotation. This lets laughter and articulated speech share the jaw.
+        fold = mask(27, my+11, 4, 5.5, 10, 14)*own*(1-lining)
+        # The inner mucosa must rise with the outside of the upper lip,
+        # otherwise a strip of lining hangs down over the upper incisors.
+        lining_lift = mask(0, my, 9, 20, 7, 12)*own*up*lining
+        d['mouthLaugh'+side] = (mix(smile, s*8.66, 7.98, -4.4)
+                                  + mix(own*upper, dy=5.32, dz=-1.26)
+                                  + mix(lining_lift, dy=4.78, dz=-.64)
+                                  + mix(own*lower, dy=-1.72, dz=-.75)
+                                  + mix(fold, s*.72, 1.67, -1.17 if leo else -.64)
+                                  + mix(cheek, s*1.25, 4.09, 2.45)
+                                  + .49*squint)
+        d['mouthCornerTighten'+side] = (mix(pull, s*1.81, 2.25, -3.8)
+                                        + mix(fold, -s*.58, .95, -1.32)
+                                        + mix(curl, dy=1.58, dz=.45))
+        mentalis = mask(7, my-19, 8, 11, 9, 16)*own*(1-lining)
+        depressor = mask(23, my-9, 1, 8, 12, 15)*own*(1-lining)
+        d['mouthSorrow'+side] = (mix(pull, s*2.18, -5.32, -1.31)
+                                   + mix(depressor, -s*.67, -2.45, .37)
+                                   + mix(own*lower, dy=-1.75, dz=1.32))
+        d['chinRaise'+side] = (mix(mentalis, -s*.74, 4.32, 2.2)
+                                 + mix(own*lips, dy=1.45, dz=.43)
+                                 + mix(own*lower, dy=1.11, dz=1.77))
     # Relative viseme basis. The teeth and tongue use the same jaw coefficients.
     spread = d['mouthStretchLeft']+d['mouthStretchRight']
     round_lips = d['mouthPucker']
@@ -444,20 +583,26 @@ def _teeth(part, origin, leo):
                 # Different heights for central, lateral and canine edges.
                 height = [9.1, 8.15, 8.85, 7.8, 7.7, 7.35][i] - (.9 if bottom else 0)
                 level = ([-3.75, -3.7, -3.68, -3.92, -4.3, -4.45] if bottom else
-                         [-2.35, -1.88, -2.05, -1.78, -1.58, -1.43])[i] + .08*s
+                         [-2.65, -1.68, -2.13, -1.42, -1.19, -1.05])[i]
+                level += [.08, -.11, .12, .07, -.06, .09][i]*s
                 if leo and not bottom:
                     level -= .56*np.cos(a)
                 center = edge + tangent*(.5*w) + [0, level, 0]
                 edge += w*tangent
                 n = len(points)
-                for relative, sx, thickness in ((1, .86, 5.3), (.67, 1, 5.6), (.17, .985, 4.25), (0, .88, 2.95)):
+                for relative, sx, thickness in ((1, .86, 5.3), (.67, 1, 5.6), (.17, .985, 4.25), (0, .86, 2.95)):
                     for u, v in loop:
-                        f = center + tangent*(w*sx*u)
-                        f += outward*((v-.5)*(thickness+i*.61) + .24*np.sin(np.pi*relative))
-                        cusp = (.39 if i == 2 else .16)*abs(2*u)**2*(1-relative)**2
+                        # Rounded distal corners and slightly narrower canine
+                        # tips give the incisal edge a continuous curved line.
+                        taper = 1 - [0,.055,.18,.06,.06,.06][i]*(1-relative)**4
+                        f = center + tangent*(w*sx*taper*u)
+                        f += outward*((v-.5)*(thickness+i*.61) + .27*np.sin(np.pi*relative)
+                                      - (.29 if i == 1 else .12)*u**2*4)
+                        cusp = (.69 if i == 2 else .29)*abs(2*u)**3*(1-relative)**2
+                        cusp += (.24 if i < 2 else .07)*u*(1-relative)
                         f[1] += orient*(relative*height+cusp)
                         points.append(f+origin)
-                        uv.append((u+.5, (1-relative)*[1, .94, .72, .35, .13, .06][i]))
+                        uv.append((u+.5, (1-relative)*[1, .83, .56, .31, .13, .06][i]))
                         jaw.append(float(bottom))
                 # Reorient mirrored crowns consistently, including both caps.
                 local = []
@@ -556,10 +701,10 @@ def sculpt(who, parts, joints):
     _balance(p, leo, lining)
     _lids(p, d, joints, center, radius, leo)
     _express(p, src, d, lining, leo)
-    assert d.keys() == head['d'].keys()
+    assert head['d'].keys() <= d.keys()
     for k, delta in d.items():
         delta[np.linalg.norm(delta, axis=1)<.007] = 0
-        head['d'][k][:] = delta*.001
+        head['d'][k] = delta*.001
     head['p'][:] = (p+center)*.001
     for role in ('Teeth', 'Tongue'):
         _oral(parts[role], role, center, p[474]+center, leo)

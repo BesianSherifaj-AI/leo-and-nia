@@ -127,6 +127,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   sun.shadow.radius=2;scene.add(sun);
   const rim=new T.DirectionalLight(0xd9f3ff,1.26);
   rim.position.set(5,4,-6);scene.add(rim);
+  // A soft, unshadowed window above the lens. Let daylight do most of the work.
+  const fill=new T.DirectionalLight(0xfff2e7,.11);scene.add(fill);
+  function lightView(cam){
+    fill.position.set(-.46,.32,1).applyQuaternion(cam.quaternion);
+    fill.intensity=.11+.98*(1-T.MathUtils.smoothstep(hemi.intensity,.3,1.96));
+  }
 
   function buildEgg(){
   const floorMap=texture(2048,2048,(c,w,h)=>{
@@ -1033,7 +1039,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     mode=chosen;latest=state;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
+<<<<<<< here
     speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&(shot.kind==='Valley'||shot.kind==='Stage'))&&(options.bubbles?options.bubbles(state):true));
+=======
+    lightView(lastCam);
+    speech(state,(mode==='Top'||lastCam===camera)&&!(mode==='Live'&&shot.kind==='Valley')&&(options.bubbles?options.bubbles(state):true));
+>>>>>>> team 2
     const who=chosen==='Walk'?'You':chosen;
     displayedVariant=variant;
     displayedOwner=variant!=='A'&&state.people[who]&&!bodies?.ready(who)?people[who]:null;
@@ -1088,6 +1099,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
       const camera=view(s,as,512/360,true);
+      lightView(camera);
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
       return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>{

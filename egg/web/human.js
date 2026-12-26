@@ -4,16 +4,36 @@ import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=12
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=19
 const skins=new Set(['head','neck','arms','skin','nails'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
 const headParts=new Set([...hair,'head','eye','eyel','eyer','iris','pupil','teeth','tongue'])
+const isFacial=role=>headParts.has(role)||role==='neck'
 const channels=['map','roughnessMap','normalMap','metalnessMap','alphaMap']
 const roleOf=m=>m.name.toLowerCase().replace(/\.\d+$/,'')
 
 // One copy of each geometry and texture per quality, even for a crowded world.
 async function read(url,low){
-  const {scene}=await new GLTFLoader().loadAsync(url)
+  // Preserve the original viseme and face indices for other glTF readers.
+  // Import the optional sparse channels before Three builds the geometries.
+  const loader=new GLTFLoader().register(parser=>({
+    name:'EggDeformations',
+    beforeRoot(){
+      for(const mesh of parser.json.meshes){
+        const extra=mesh.extras?.eggDeformations
+        if(!extra)continue
+        const names=mesh.extras.targetNames??=[],targets=mesh.primitives[0].targets??=[]
+        const weights=mesh.weights??=[]
+        for(const [key,accessors] of Object.entries(extra)){
+          names.push(key)
+          targets.push(accessors)
+          weights.push(0)
+        }
+        delete mesh.extras.eggDeformations
+      }
+    }
+  }))
+  const {scene}=await loader.loadAsync(url)
   const textures=new Set(),geometries=new Set(),materials=new Set()
   scene.traverse(o=>{
     if(!o.isMesh)return
@@ -42,54 +62,95 @@ async function read(url,low){
   }}
 }
 
+// Each pair is ordered right then left, matching the sign of rest-space X.
+// Read the actual blend weights after opposition and blinking are resolved.
+function updateFolds(face,folds){
+  const w=name=>face.morphTargetInfluences[face.morphTargetDictionary[name]]||0
+  for(let i=0;i<2;i++){
+    const side=i?'Left':'Right'
+    folds[i]=Math.max(w('browInnerUp'),w('browInnerUp'+side),w('browOuterUp'+side))
+    folds[2+i]=Math.max(w('browKnit'+side),w('browDown'+side))
+    folds[4+i]=Math.max(w('eyeSquint'+side),w('cheekSquint'+side),w('eyeSmile'+side),
+      .24*w('eyeBlink'+side),.46*w('mouthSmile'+side),.85*w('mouthLaugh'+side))
+    folds[6+i]=Math.max(w('noseWrinkle'+side),w('noseSneer'+side))
+    folds[8+i]=Math.max(w('mouthSmile'+side),w('mouthLaugh'+side),.72*folds[6+i])
+  }
+}
+
 function skinLight(shader,folds,scalp){
-  // A little more red survives at grazing angles. Keep Three's specular lobe,
-  // shadows and light attenuation, and limit transmission to the thin ear.
+  // The original position keeps compression attached as skin stretches.
+  shader.uniforms.scalpShade=scalp
+  shader.uniforms.skinFolds={value:folds}
+  shader.vertexShader='varying vec2 skinRest;\n'+shader.vertexShader
+    .replace('#include <begin_vertex>',`#include <begin_vertex>
+      skinRest = position.xy*1000.-vec2(0.,1600.);`)
   const chunk=T.ShaderChunk.lights_physical_pars_fragment.replace(
     'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',
     `float nl = dot(geometryNormal, directLight.direction);
-     float wrap = max(0.,(nl+.42)/1.42);
-     vec3 scattered = mix(vec3(dotNL),vec3(wrap),vec3(.59,.23,.15));
+     float wrap = max(0.,(nl+.46)/1.46);
+     vec3 scattered = mix(vec3(dotNL),vec3(wrap),vec3(.60,.27,.19));
      float through = max(0.,-dot(geometryViewDir,directLight.direction));
-     scattered += vec3(.86,.145,.05) * thinSkin * smoothstep(-.12,.91,-nl) * (.55+.9*through);
-     reflectedLight.directDiffuse += directLight.color * scattered * BRDF_Lambert(material.diffuseColor);`)
-  shader.uniforms.scalpShade=scalp
-  shader.uniforms.skinFolds={value:folds}
-  shader.fragmentShader='uniform vec4 skinFolds; uniform float scalpShade;\n'+shader.fragmentShader
+     float rim = 1.-smoothstep(.15,.91,dot(geometryNormal,geometryViewDir));
+     float transmitted = thinSkin*(.27+.73*thinSkin)*(.24+.76*rim);
+     scattered += vec3(.54,.21,.11)*transmitted*smoothstep(-.12,.87,-nl)*(.56+.72*through);
+     reflectedLight.directDiffuse += directLight.color*scattered*BRDF_Lambert(material.diffuseColor);`)
+  const normals=T.ShaderChunk.normal_fragment_maps.replace(
+    'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+    `vec4 detail = texture2D(normalMap,vNormalMapUv);
+     vec3 mapN = detail.xyz*2.-1.;
+     #ifdef USE_ROUGHNESSMAP
+       // Alpha encodes skin height, with the same flat value on older RGB maps.
+       // Central differences keep fine creases stable during camera movement.
+       vec2 dx=dFdx(vNormalMapUv),dy=dFdy(vNormalMapUv);
+       if(detail.a<.999 && pressure>.001){
+         float u=textureGradOffset(normalMap,vNormalMapUv,dx,dy,ivec2(1,0)).a
+                -textureGradOffset(normalMap,vNormalMapUv,dx,dy,ivec2(-1,0)).a;
+         float v=textureGradOffset(normalMap,vNormalMapUv,dx,dy,ivec2(0,1)).a
+                -textureGradOffset(normalMap,vNormalMapUv,dx,dy,ivec2(0,-1)).a;
+         mapN.xy-=vec2(u,v)*(.74*pressure);
+         float crease=(1.-detail.a)*pressure;
+         diffuseColor.rgb*=1.-.29*crease;
+         roughnessFactor+=.043*crease;
+       }
+     #endif`)
+  shader.fragmentShader='varying vec2 skinRest; uniform vec2 skinFolds[5]; uniform float scalpShade;\n'+shader.fragmentShader
     .replace('#include <lights_physical_pars_fragment>','float thinSkin = 0.;\nfloat film = 0.;\n'+chunk)
+    .replace('#include <normal_fragment_maps>',normals)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
       #ifdef USE_ROUGHNESSMAP
-        bool central = abs(vRoughnessMapUv.x-.5)<.265 || vRoughnessMapUv.y>.89;
-        film = central ? texelRoughness.r : 0.;
-        thinSkin = central ? 0. : texelRoughness.r;
-        float raise = vRoughnessMapUv.y < .28 ? skinFolds.x :
-          (vRoughnessMapUv.y < .455 ? (vRoughnessMapUv.x < .5 ? skinFolds.y : skinFolds.z) : skinFolds.w);
-        float crease = texelRoughness.b * raise;
-        float shadow = smoothstep(.13, .57, texelRoughness.a + max(scalpShade,0.));
-        diffuseColor.rgb *= (1.-.24*crease)*(1.-.43*shadow*step(0.,scalpShade));
-        roughnessFactor += .045*crease;
+        film = texelRoughness.r;
+        thinSkin = texelRoughness.b;
+        float x=abs(skinRest.x),y=skinRest.y;
+        vec2 strain = y>25. ? skinFolds[0] : y>6. ? skinFolds[1] :
+          y< -30. ? skinFolds[4] : x>17. ? skinFolds[2] : skinFolds[3];
+        float pressure = mix(strain.x,strain.y,smoothstep(-4.,4.,skinRest.x));
+        float shadow = smoothstep(.13,.57,texelRoughness.a+max(scalpShade,0.));
+        diffuseColor.rgb *= 1.-.43*shadow*step(0.,scalpShade);
       #endif`)
     .replace('#include <opaque_fragment>',`
-      // The room's hemisphere has almost equal sky and ground intensities.
-      // Restore the occlusion of the lower hemisphere by the clothed body.
       vec3 skinN = inverseTransformDirection(normal,viewMatrix);
       float lower = 1.-smoothstep(-.65,.38,skinN.y);
-      outgoingLight -= reflectedLight.indirectDiffuse*lower*vec3(.245,.288,.295);
+      // In low ambient light retain some of the room bounce under the brow,
+      // while a dark room with no illumination still gives zero radiance.
+      float shade = 1.-smoothstep(.16,1.76,dot(irradiance,vec3(.30,.56,.14)));
+      outgoingLight += reflectedLight.indirectDiffuse*(shade*vec3(1.04,1.17,1.18)-lower*vec3(.18,.22,.24));
+      // Roll off small hot highlights from the direct lights.
+      vec3 hotspot = reflectedLight.directSpecular;
+      outgoingLight -= hotspot*(1.-1./(1.+hotspot*(5.6-3.4*film)));
       #ifdef USE_ROUGHNESSMAP
         vec3 wetRay = inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
         float skyBand = smoothstep(.04,.42,wetRay.y);
-        // A wide, low-intensity reflection from the same opening as the eyes.
         float pane = max(0.,dot(wetRay,normalize(vec3(.37,.29,-1.))));
         float gloss = smoothstep(.42,.65,1.-roughnessFactor);
-        float glimmer = pow(pane,10.)*(.004+.022*gloss);
-        outgoingLight += irradiance*(film*(.006+.039*skyBand)+glimmer);
+        float glimmer = pow(pane,7.)*(.005+.015*gloss);
+        float grazing = 1.-max(0.,dot(geometryViewDir,normal));
+        glimmer += skyBand*(.0025+.008*grazing*grazing);
+        outgoingLight += irradiance*(film*(.006+.030*skyBand+.048*pow(pane,32.))+glimmer*(1.+shade));
       #endif
       #include <opaque_fragment>`)
 }
 
 function eyeLight(shader,up){
-  // The pigmented iris is behind the wet outer surface. Shift the sample in
-  // its tangent plane while keeping specular reflections on the curved cornea.
   shader.uniforms.lidUp={value:up}
   shader.fragmentShader='uniform vec3 lidUp;\n'+shader.fragmentShader
     .replace('#include <map_fragment>',`
@@ -100,28 +161,46 @@ function eyeLight(shader,up){
       vec3 T = normalize(cross(dpdy,N)*ux.x+cross(N,dpdx)*uy.x);
       vec3 B = normalize(cross(dpdy,N)*ux.y+cross(N,dpdx)*uy.y);
       vec2 uv = vMapUv-.5;
-      float radius = length(uv*vec2(2.,1.));
-      float depth = 1.-smoothstep(.055,.13,radius);
-      vec2 refracted = uv-.014*depth*vec2(dot(T,V),2.*dot(B,V));
+      vec2 radial = uv*vec2(2.,1.);
+      float radius = length(radial);
+      float depth = 1.-smoothstep(.059,.131,radius);
+      // Flatten the tangent directions towards the iris plane. The pigment
+      // moves under the convex cornea when the eye or the viewer turns.
+      vec2 slope = vec2(dot(T,V),dot(B,V)) + 2.37*radial*max(dot(N,V),0.);
+      vec2 refracted = uv-.018*depth*vec2(slope.x,2.*slope.y);
       vec3 pigment = texture2D(map,refracted+.5).rgb;
-      // Light refracted below the brow collects in the lower iris.
-      pigment *= 1.+.25*depth*smoothstep(.01,.092,refracted.y);
-      float lid = 1.-.72*smoothstep(-.070,.23,dot(N,lidUp));
-      float corner = 1.-.59*smoothstep(.105,.27,radius);
-      corner *= 1.-.22*smoothstep(.14,.32,-dot(N,lidUp));
+      float height = dot(N,lidUp);
+      float irisLight = smoothstep(-.12,.30,-height);
+      pigment *= 1.+.48*depth*irisLight;
+      float lid = 1.-.77*smoothstep(-.077,.245,height);
+      float corner = 1.-.62*smoothstep(.110,.285,radius);
+      corner *= 1.-.29*smoothstep(.14,.33,-height);
       diffuseColor.rgb *= pigment*lid*corner;
     `)
+    .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+      // The tear film curves more steeply over the centre of the cornea.
+      normal = normalize(N+depth*.94*(T*radial.x+B*radial.y));`)
     .replace('#include <opaque_fragment>',`
-      // A glazed opening high in the dome. Its corneal reflection stays
-      // fixed in the world and dims with the ambient illumination.
-      vec3 ray = inverseTransformDirection(reflect(-V,N),viewMatrix);
+      vec3 ray = inverseTransformDirection(reflect(-V,normal),viewMatrix);
       float sky = smoothstep(.04,.51,ray.y);
-      float pane = distance(ray,normalize(vec3(.37,.29,-1.)));
-      float width = max(.007,fwidth(pane)*.57);
-      float glint = 1.-smoothstep(.065-width,.065+width,pane);
-      float spill = exp(-pow(pane*6.5,2.));
-      float bounce = exp(-pow(distance(ray,normalize(vec3(-.68,.31,-1.)))*7.,2.));
-      outgoingLight += irradiance*(lid*(.001+.011*sky)+(.63*glint+.049*spill)*min(1.,.065/width)+.039*bounce);
+      // Opposite openings in the room. Use the nearer one so neither
+      // disappears merely because the resident faces the other wall.
+      vec3 opening = normalize(vec3(.41,.25,-1.));
+      float pane = min(distance(ray,opening),distance(ray,opening*vec3(-1.,1.,-1.)));
+      float width = max(.008,fwidth(pane)*.56);
+      float glint = 1.-smoothstep(.082-width,.082+width,pane);
+      float spill = exp(-pow(pane*5.4,2.));
+      float bounce = exp(-pow(distance(ray,normalize(vec3(-.64,.21,-1.)))*7.5,2.));
+      // A broad reflected horizon remains visible when the upper lid
+      // occludes the bright opening as the head tilts down.
+      float horizon = smoothstep(-.32,.01,ray.y)*(1.-smoothstep(.06,.45,ray.y));
+      vec3 spark = reflectedLight.directSpecular;
+      float film = corner*(.36+.64*lid);
+      outgoingLight -= spark*(1.-film/(1.+spark*2.3));
+      float shade = 1.-smoothstep(.16,1.76,dot(irradiance,vec3(.30,.56,.14)));
+      outgoingLight += reflectedLight.indirectDiffuse*(.58*shade);
+      outgoingLight += irradiance*(1.+.80*shade)*(lid*(.001+.012*sky)+film*(.014*horizon+
+        .53*glint*min(1.,.082/width)+.053*spill+.069*bounce));
       #include <opaque_fragment>`)
 }
 
@@ -146,7 +225,7 @@ function hairLight(shader,complexion){
      float grazing = 1.-smoothstep(.0,.34,abs(dot(geometryNormal,geometryViewDir)));
      float back = max(0.,-dot(directLight.direction,geometryViewDir));
      float rim = grazing*back*smoothstep(-.32,.6,dot(geometryNormal,directLight.direction));
-     reflectedLight.directSpecular += directLight.color*tint*coverage*(.16*dotNL*sheen+.86*rim);`)
+     reflectedLight.directSpecular += directLight.color*tint*coverage*(.13*dotNL*sheen+.86*rim);`)
   shader.fragmentShader='uniform vec3 complexion; varying vec3 vStrand;\nvec3 strand; float coverage;\n'+shader.fragmentShader
     .replace('#include <lights_physical_pars_fragment>',chunk)
     // The smooth volume normal already points out of the groom. A ribbon
@@ -161,10 +240,43 @@ function hairLight(shader,complexion){
       // Preserve coverage as mip levels average many filaments into a pixel.
       float edge = smoothstep(.75,.80,vMapUv.y)*(1.-step(.25,vMapUv.x));
       coverage = 1.-.72*smoothstep(.70,.91,vMapUv.y)*(1.-step(.25,vMapUv.x));
+      coverage *= .36+1.07*smoothstep(.15,.65,sampledDiffuseColor.g);
       float distanceFade = smoothstep(.6,3.,length(vViewPosition));
       diffuseColor.a *= mix(1.+1.9*distanceFade,.42+.34*distanceFade,edge);
-      float rim = pow(smoothstep(.79,.992,vMapUv.y),1.65)*edge;
-      diffuseColor.rgb = mix(diffuseColor.rgb,complexion,.71*rim);`)
+      float rim = pow(smoothstep(.748,.992,vMapUv.y),1.65)*edge;
+      diffuseColor.rgb = mix(diffuseColor.rgb,complexion,.59*rim);`)
+}
+
+// The same fabric UVs serve all three cuts. Antialias the narrow ribbing
+// in the fragment shader, so a change of outfit needs no extra texture.
+function trim(m,shirt){
+  const sport=m.userData.sport={value:0},tailored=m.userData.tailored={value:0}
+  m.onBeforeCompile=shader=>{
+    shader.uniforms.sport=sport
+    shader.uniforms.tailored=tailored
+    // Evaluate the raglan seam in the bind pose, across the sleeve UV islands.
+    const header=shirt?'varying vec3 cutP;\n':''
+    if(shirt)shader.vertexShader=header+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\ncutP=position;')
+    const seam=shirt?`
+      float h=cutP.y;
+      float lineX=.093+.014*(1.-smoothstep(.99,1.11,h))+.041*smoothstep(1.11,1.312,h)
+                  -.072*smoothstep(1.31,1.446,h);
+      float d=abs(cutP.x)-lineX, aa=max(.00055,fwidth(d)*.6);
+      float stripe=(1.-smoothstep(-aa,aa,abs(d)-.0031))*(1.-step(.88,vMapUv.y));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.86,.82),sport*stripe*.85);`:`
+      float u=abs(vMapUv.x-.5),v=vMapUv.y;
+      if(v<.249)u=abs(u-.257895)*(38./26.);
+      float edge=max(.0005,fwidth(u)*.56);
+      float stripe=(1.-smoothstep(-edge,edge,min(u-.018,abs(u-.034)-.0035)))*step(.066,v)*step(v,.94);
+      float thread=smoothstep(.045,.40,sampledDiffuseColor.r-sampledDiffuseColor.b);
+      vec3 base=diffuse*mix(vec3(sampledDiffuseColor.g),vec3(.77),.67*tailored);
+      diffuseColor.rgb=mix(base,vec3(.48,.295,.135),.31*(1.-tailored)*thread);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.86,.82),sport*stripe*.57);`
+    shader.fragmentShader=header+'uniform float sport,tailored;\n'+shader.fragmentShader.replace(
+      '#include <map_fragment>','#include <map_fragment>\n'+seam)
+  }
+  m.customProgramCacheKey=()=>shirt?'sleeve2':'seam2'
 }
 
 function surface(src,far,folds,up,scalp){
@@ -180,20 +292,20 @@ function surface(src,far,folds,up,scalp){
     if(!far){
       m.specularIntensity=role==='head'?.82:.67
       m.onBeforeCompile=s=>skinLight(s,folds,scalp)
-      m.customProgramCacheKey=()=>'skin8'
+      m.customProgramCacheKey=()=>'skin11'
     }
   }else if(strands){
     const small=role==='lash'||role==='brow'
-    m.side=T.DoubleSide;m.alphaTest=small?.025:far?.085:.19
+    m.side=T.DoubleSide;m.alphaTest=small?.025:far?.085:.16
     m.alphaToCoverage=false;m.roughness=.59
     m.transparent=small;m.depthWrite=!small;m.forceSinglePass=true
     if(m.map)m.map.anisotropy=4
-    if(!far)m.specularIntensity=.12
+    if(!far)m.specularIntensity=small?.035:.12
     if(!small&&m.map&&!far){
       const tone=m.userData.complexion=new T.Color()
       m.defaultAttributeValues={_strand:[0,0,0]}
       m.onBeforeCompile=s=>hairLight(s,tone)
-      m.customProgramCacheKey=()=>'hair7'
+      m.customProgramCacheKey=()=>'hair8'
     }
   }else if(eye){
     m.roughness=.16
@@ -201,7 +313,7 @@ function surface(src,far,folds,up,scalp){
       m.specularIntensity=.77
       if(m.map){
         m.onBeforeCompile=s=>eyeLight(s,up)
-        m.customProgramCacheKey=()=>'eye2'
+        m.customProgramCacheKey=()=>'eye6'
       }
     }
   }else if(role==='teeth'||role==='tongue'){
@@ -210,25 +322,202 @@ function surface(src,far,folds,up,scalp){
     if(!far)m.specularIntensity=.44
   }else if(['shirt','pants','shoes'].includes(role)){
     m.side=T.DoubleSide;m.roughness={shirt:.84,pants:.79,shoes:.65}[role]
-    if(m.map&&role==='shoes')m.color.set(0xffffff)
+    if(m.map&&role!=='shoes'){
+      trim(m,role==='shirt')
+      if(!far){m.sheen=.18;m.sheenRoughness=.79;m.sheenColor.set(0xaaa090)}
+    }
   }
   return m
 }
 
+const outfits={
+  sporty:{leo:'#3053a1',nia:'#207e79',pants:'#263040',shoes:'#f6faff',roughness:.69},
+  evening:{leo:'#164333',nia:'#8c2344',pants:'#1b1b2c',shoes:'#50423c',roughness:.71}
+}
 function tint(m,look,who){
   const role=roleOf(m)
   if(skins.has(role)){
     m.color.set(look.skin)
+    if(who==='nia'&&look.skin===looks.Nia.skin)m.color.multiply(new T.Color(1.13,1.25,1.32))
     if(m.map)m.color.multiplyScalar(1/.655)
     if(role==='nails')m.color.lerp(new T.Color(0xffe4dc).multiplyScalar(m.map?1/.655:1),.20)
   }else if(hair.has(role)){
     m.userData.complexion?.set(look.skin)
-    const brown=who==='nia'&&role==='hairlong'&&look.hair===looks.Nia.hair
-    m.color.set(role==='lash'?'#261d1d':brown?'#402924':look.hair)
+    const native=look.hair===looks[who==='nia'?'Nia':'Leo'].hair
+    const brown=role==='brow'?'#35231d':who==='nia'?'#2e201d':'#37251f'
+    m.color.set(role==='lash'?'#261d1d':native?brown:look.hair)
     if(m.map)m.color.multiplyScalar(1/.434)
   }else if(role==='shirt'||role==='pants'){
-    m.color.set(look[role])
+    const preset=outfits[look.outfit],defaults=looks[who==='nia'?'Nia':'Leo']
+    const chosen=preset&&look[role]===defaults[role]?preset[role==='shirt'?who:role]:look[role]
+    m.color.set(chosen)
+    if(!preset&&role==='pants'&&look.pants===defaults.pants)m.color.multiplyScalar(who==='nia'?1.46:1.35)
+    if(m.userData.tailored)m.userData.tailored.value=Number(!!preset)
+    if(m.userData.sport)m.userData.sport.value=Number(look.outfit==='sporty')
+    m.roughness=role==='shirt'?(preset?.roughness??.84):(preset?.76:.79)
     if(m.map)m.color.multiplyScalar(1.14)
+  }else if(role==='shoes'&&m.map){
+    m.color.set(outfits[look.outfit]?.shoes??0xffffff)
+  }
+}
+
+// The intermediate joints inherit the parent frame in the bind pose.
+// Drive them in local space, before matrix propagation. No world-matrix
+// reads during animation, no changes to the IK joints or contact points.
+function createCorrectives(bones,rest,parts){
+  const targets={}
+  for(const {o,far} of parts)if(!far&&o.morphTargetDictionary){
+    for(const [name,index] of Object.entries(o.morphTargetDictionary)){
+      if(name.startsWith('body_'))(targets[name.slice(5)]??=[]).push([o.morphTargetInfluences,index])
+    }
+  }
+  if(!bones.hinge_elbow_l)return ()=>{}
+  const smooth=(value,lo,hi)=>{
+    const t=Math.max(0,Math.min(1,(value-lo)/(hi-lo)))
+    return t*t*(3-2*t)
+  }
+  const write=(refs,value)=>{
+    if(refs)for(let i=0;i<refs.length;i++)refs[i][0][refs[i][1]]=value
+  }
+  const temp=new T.Vector3(),q=new T.Quaternion(),swing=new T.Quaternion()
+  function hinge(name,joint,end){
+    const helper=bones[name],child=bones[joint],axis=rest[end].p.clone().normalize()
+    const neutral=axis.clone().applyQuaternion(rest[joint].q)
+    return ()=>{
+      temp.copy(axis).applyQuaternion(child.quaternion)
+      swing.setFromUnitVectors(neutral,temp)
+      helper.quaternion.identity().slerp(swing,.5).multiply(rest[name].q)
+      return neutral.angleTo(temp)
+    }
+  }
+  function side(k){
+    const elbow=hinge('hinge_elbow'+k,'lowerarm'+k,'hand'+k)
+    const knee=hinge('hinge_knee'+k,'calf'+k,'foot'+k)
+    const hip=hinge('hinge_hip'+k,'thigh'+k,'calf'+k)
+    const arm=bones['upperarm'+k],fore=bones['lowerarm'+k],clav=bones['clavicle'+k]
+    const roll=bones['lowerarm_twist'+k],hand=bones['hand'+k]
+    const socket=bones['hinge_shoulder'+k],carpus=bones['hinge_wrist'+k]
+    const proximal=bones['upperarm_twist'+k]
+    const start=rest[arm.name].q.clone().invert(),end=rest[hand.name].q.clone().invert()
+    const along=rest[fore.name].p.clone().normalize(),distal=rest[hand.name].p.clone().normalize()
+    const palm=rest['middle_01'+k].p.clone().normalize()
+    const neutral=palm.clone().applyQuaternion(rest[hand.name].q)
+    const bind=clav.parent.getWorldQuaternion(new T.Quaternion())
+    const relaxed=along.angleTo(temp.copy(distal).applyQuaternion(rest[fore.name].q))
+    const names=['knee','sit','curl','extend','elbow','roll','wrist','lift','reach','cuff_short','cuff_long','fold']
+    const dst=names.map(name=>targets[name+k])
+    return outfit=>{
+      // Include the twist share on the sleeve and the wrist side of
+      // each blend. Axial roll does not belong in the elbow's hinge.
+      if(socket){
+        q.copy(arm.quaternion).multiply(proximal.quaternion).multiply(start)
+        socket.quaternion.identity().slerp(q,.5*smooth(Math.abs(q.w),.025,.34))
+      }
+      if(carpus){
+        q.copy(hand.quaternion).multiply(end)
+        // A half rotation has two equally short solutions at 180 degrees.
+        // Follow the palm at that crossing, then ease back to the midpoint.
+        const agreement=Math.abs(roll.quaternion.dot(q))
+        carpus.quaternion.copy(roll.quaternion).slerp(q,1-.5*smooth(agreement,.025,.48))
+      }
+      elbow()
+      write(dst[0],smooth(knee(),.17,1.84))
+      const hipAngle=hip()
+      write(dst[1],smooth(hipAngle,.42,1.28))
+      write(dst[11],smooth(hipAngle,1.45,2.05))
+      const bend=along.angleTo(temp.copy(distal).applyQuaternion(fore.quaternion))
+      // A folded thigh can press against the long sleeve before a fully
+      // flexed elbow does. The cuff slides with its matching skin boundary.
+      const gather=Math.max(smooth(bend,1.02,1.82),.45*smooth(hipAngle,1.48,2.02))
+      write(dst[9],outfit==='sporty'?gather:0)
+      write(dst[10],outfit==='evening'?gather:0)
+      write(dst[2],smooth(bend,relaxed,2.03))
+      write(dst[3],smooth(bend,relaxed,.06))
+      write(dst[4],smooth(bend,relaxed,2.27))
+      const twist=roll.quaternion.angleTo(rest[roll.name].q)
+      write(dst[5],Math.min(1,twist*twist*.41))
+      write(dst[6],smooth(neutral.angleTo(temp.copy(palm).applyQuaternion(hand.quaternion)),.12,1.04))
+      temp.copy(along).applyQuaternion(arm.quaternion).applyQuaternion(clav.quaternion).applyQuaternion(bind)
+      write(dst[7],smooth(temp.y,-.58,.76))
+      write(dst[8],smooth(-temp.z,.09,.95))
+    }
+  }
+  const left=side('_l'),right=side('_r')
+  const vertical=new T.Vector3(0,1,0).applyQuaternion(bones.spine_03.getWorldQuaternion(new T.Quaternion()).invert())
+  const neckRest=rest.neck_01.q.clone().invert()
+  const base=rest.spine_01.q.clone().multiply(rest.spine_02.q).multiply(rest.spine_03.q)
+  return function update(outfit){
+    left(outfit)
+    right(outfit)
+    q.copy(bones.neck_01.quaternion).multiply(neckRest)
+    const turn=(q.x*vertical.x+q.y*vertical.y+q.z*vertical.z)*Math.sign(q.w)
+    write(targets.neck_l,smooth(-turn,.025,.197))
+    write(targets.neck_r,smooth(turn,.025,.197))
+    q.copy(bones.spine_01.quaternion).multiply(bones.spine_02.quaternion).multiply(bones.spine_03.quaternion)
+    write(targets.waist,smooth(q.angleTo(base),.09,.91))
+  }
+}
+
+// A tucked elbow can sink into the rib cage when the torso turns or shifts
+// weight. Swivel the sleeve and arm skin about the shoulder-to-wrist line.
+// The two segment lengths, palm, hand orientation and all control bones stay
+// fixed. Work on this instance's palette so CPU and GPU skinning agree.
+function ribClearance(bones,skeletons,who){
+  const spine=bones.spine_02,bind=spine.matrixWorld.clone().setPosition(0,0,0).invert()
+  const chest=new T.Matrix4(),toChest=new T.Matrix4(),turn=new T.Matrix4(),work=new T.Matrix4()
+  const a=new T.Vector3(),b=a.clone(),axis=a.clone(),out=a.clone(),normal=a.clone(),pivot=a.clone()
+  const radius=who==='nia'?.216:.231
+  const records=[...skeletons.values()].map(s=>{
+    const original=s.boneInverses
+    s.boneInverses=original.slice()
+    return {s,original}
+  })
+  function arm(key,sign){
+    const shoulder=bones['upperarm'+key],elbow=bones['lowerarm'+key],wrist=bones['hand'+key]
+    const slots=[]
+    for(const {s,original} of records){
+      for(const name of ['upperarm','upperarm_twist','soft_upperarm','hinge_elbow','lowerarm','lowerarm_twist']){
+        const bone=bones[name+key],i=s.bones.indexOf(bone)
+        if(i>=0)slots.push({bone,source:original[i],dest:s.boneInverses[i]=original[i].clone()})
+      }
+    }
+    let active=false
+    return ()=>{
+      if(active)for(const slot of slots)slot.dest.copy(slot.source)
+      active=false
+      b.setFromMatrixPosition(elbow.matrixWorld).applyMatrix4(toChest)
+      const side=sign*b.x,overlap=radius-side
+      if(overlap<=0||side<0)return
+      const near=(1-T.MathUtils.smoothstep(Math.abs(b.z),.089,.19))*
+        (1-T.MathUtils.smoothstep(Math.abs(b.y),.125,.296))*T.MathUtils.smoothstep(side,0,.074)
+      if(!near)return
+      a.setFromMatrixPosition(shoulder.matrixWorld).applyMatrix4(toChest)
+      axis.setFromMatrixPosition(wrist.matrixWorld).applyMatrix4(toChest).sub(a).normalize()
+      b.sub(a).projectOnPlane(axis)
+      out.set(sign,0,0).projectOnPlane(axis)
+      const span=b.length()*out.length()
+      if(span<.003)return
+      const c=T.MathUtils.clamp(b.normalize().dot(out.normalize()),-1,1)
+      const arc=Math.acos(c)-Math.acos(Math.min(1,c+overlap/span))
+      normal.crossVectors(b,out)
+      if(normal.lengthSq()<1e-9)return
+      normal.transformDirection(chest)
+      turn.makeRotationAxis(normal,near*Math.min(1.32,arc))
+      a.setFromMatrixPosition(shoulder.matrixWorld)
+      turn.setPosition(pivot.copy(a).applyMatrix4(turn).negate().add(a))
+      // B * inverse' = turn * B * inverse, with B the current joint matrix.
+      for(const {bone,source,dest} of slots){
+        work.multiplyMatrices(turn,bone.matrixWorld)
+        dest.copy(bone.matrixWorld).invert().multiply(work).multiply(source)
+      }
+      active=true
+    }
+  }
+  const l=arm('_l',-1),r=arm('_r',1)
+  return ()=>{
+    chest.multiplyMatrices(spine.matrixWorld,bind)
+    toChest.copy(chest).invert()
+    l();r()
   }
 }
 
@@ -244,8 +533,8 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
   // File +Z becomes Egg -Z. Bone-local landmarks are unchanged.
   model.rotation.y=Math.PI;root.add(model);root.updateMatrixWorld(true)
   const bones={},rest={},faces=[],meshes=[],parts=[],materials=new Map(),skeletons=new Map()
-  const scalp={value:0},folds=new T.Vector4(0,0,0,0),up=new T.Vector3(0,1,0)
-  const marks=model.userData.marks||{},current={...looks[who==='nia'?'Nia':'Leo'],...look}
+  const scalp={value:0},folds=new Float32Array(10),up=new T.Vector3(0,1,0)
+  const marks=model.userData.marks||{},current={...looks[who==='nia'?'Nia':'Leo']}
   let near=true,head=true,hasFar=false,disposed=false
   model.traverse(o=>{
     if(o.isBone){
@@ -265,15 +554,18 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
     o.castShadow=o.receiveShadow=true;o.frustumCulled=false
     meshes.push(o)
     parts.push({o,far,role,isHead:headParts.has(role)||o.name==='Head'||o.parent.name==='Head'})
-    if(o.morphTargetDictionary&&Object.keys(o.morphTargetDictionary).length)faces.push(o)
+    if(!far&&isFacial(role)&&o.morphTargetDictionary)faces.push(o)
   })
   const face=parts.find(p=>p.role==='head'&&!p.far)?.o
-  if(face?.morphTargetDictionary){
-    const w=name=>face.morphTargetInfluences[face.morphTargetDictionary[name]]||0
-    const squint=s=>Math.max(w('eyeSquint'+s),w('cheekSquint'+s),w('eyeBlink'+s)*.4)
-    const smile=s=>Math.max(w('mouthSmile'+s),w('noseSneer'+s))
-    face.onBeforeRender=()=>folds.set(Math.max(w('browInnerUp'),w('browOuterUpLeft'),w('browOuterUpRight')),
-      squint('Right'),squint('Left'),Math.max(smile('Left'),smile('Right')))
+  if(face?.morphTargetDictionary)face.onBeforeRender=()=>updateFolds(face,folds)
+  // The pose controllers own the principal joints. Propagate the supporting
+  // rotations and corrective weights before the shadow and colour passes.
+  const correct=createCorrectives(bones,rest,parts),propagate=model.updateMatrixWorld
+  const clear=bones.hinge_elbow_l?ribClearance(bones,skeletons,who):null
+  model.updateMatrixWorld=function(force){
+    correct(current.outfit)
+    propagate.call(this,force)
+    clear?.()
   }
   if(bones.head){
     const axis=up.clone().transformDirection(bones.head.matrixWorld.clone().invert())
@@ -291,6 +583,14 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
   }
   function setLook(next){
     Object.assign(current,next)
+    if(!Object.hasOwn(outfits,current.outfit))current.outfit='casual'
+    for(const {o,far,role} of parts){
+      if(far||!['shirt','pants','arms'].includes(role))continue
+      for(const cut of Object.keys(outfits)){
+        const i=o.morphTargetDictionary?.['outfit_'+cut]
+        if(i!=null)o.morphTargetInfluences[i]=Number(current.outfit===cut)
+      }
+    }
     for(const m of materials.values())tint(m,current,who)
     show()
   }
@@ -300,7 +600,7 @@ export async function loadHuman(who,look={},{quality='high',from=base}={}){
   const weights=Object.create(null),opposes={jawOpen:'mouthClose'},affected={mouthClose:['jawOpen']}
   for(const side of ['Left','Right']){
     const blink='eyeBlink'+side
-    affected[blink]=['eyeWide','eyeSquint','eyeLookUp','eyeLookDown','eyeLookIn','eyeLookOut'].map(k=>k+side)
+    affected[blink]=['eyeWide','eyeSquint','eyeHeavy','eyeStartle','eyeSmile','eyeLookUp','eyeLookDown','eyeLookIn','eyeLookOut'].map(k=>k+side)
     for(const k of affected[blink])opposes[k]=blink
   }
   for(const k of shapes)weights[k]=0

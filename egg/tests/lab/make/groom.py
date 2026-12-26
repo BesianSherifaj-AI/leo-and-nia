@@ -2,7 +2,7 @@
 from functools import lru_cache
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from groom_core import sin, PI, ease, unit, Strips, webp, atlas
 from hairline import Hairline
@@ -13,43 +13,65 @@ from long_cut import LongCut
 @lru_cache(None)
 def fringe(brow, leo):
     rng = np.random.default_rng(793 if brow else 2717)
-    im = Image.new('RGBA', (1536, 384), (175, 175, 175, 0))
+    # Antialias coverage on its own. Resampling premultiplied colour at the
+    # tips of fine dark fibres can turn a tiny alpha error into a bright dot.
+    im = Image.new('L', (1536, 384))
     draw = ImageDraw.Draw(im)
     t = np.linspace(0, 1, 19)
     # Fibres rise at the bridge and comb outwards towards the temples.
     if brow:
-        groups = rng.uniform(.015,.904,89)
+        groups = rng.uniform(.015,.904,131)
         slopes = rng.normal(0, .16, len(groups))
-        for i in range(574 if leo else 510):
+        for i in range(780 if leo else 650):
             k = i % len(groups)
-            u = (np.clip(groups[k]+rng.normal(0,.019),.006,.941)
-                 if i%4 else rng.uniform(.002, .924))
-            v = rng.uniform(-.8, .89)*(.90-.22*u**3)
+            u = (np.clip(groups[k]+rng.normal(0,.023),.006,.941)
+                 if i%2 else rng.uniform(.002, .924))
+            v = rng.uniform(-.8, .89)*(.88-.23*u**3)
             # Short upright hairs graduate into overlapping, tapered arches.
             h = rng.uniform(.043, .163)*(.35+.76*ease(u*4.5))
             bend = rng.uniform(.04,.92)
             x = u + h*(bend*t+(1-bend)*t*t)
-            dy = (.52-.49*u) + rng.normal(0,.137) + slopes[k]
+            dy = (.73-.88*u) + rng.normal(0,.105) + slopes[k]
             y = v*(1-.43*t)-dy*t-(rng.uniform(.05,.244)-.073*u)*sin(PI*t)
-            g = int(np.clip(rng.normal(178, 26), 115, 233))
-            density = rng.uniform(.82, 1)*(.65+.35*ease(u*8))
-            width0 = int(rng.integers(5,10 if leo else 9))
+            density = rng.uniform(.79, 1)*(.50+.50*ease(u*7))
+            width0 = int(rng.integers(4,9 if leo else 8))
             for j, width in enumerate((width0, max(3,width0-2), rng.integers(1,4))):
                 k = slice(j*6, j*6+7)
                 alpha = int((255,235,182)[j]*density)
-                draw.line(list(zip(x[k]*1536, 218+y[k]*144)), (g+3, g, g-2, alpha), width=int(width))
+                draw.line(list(zip(x[k]*1536, 218+y[k]*139)), alpha, width=int(width))
     else:
-        count = 76 if leo else 98
-        widths = (10, 7, 4) if leo else (14, 10, 5)
+        count = 75 if leo else 92
+        widths = (10, 6, 3) if leo else (13, 8, 4)
         for u in np.linspace(.02, .993, count)+rng.uniform(-.004,.004,count):
-            end = rng.uniform(.58, 1)
-            x = u + t*(rng.normal(.009,.01)+.03*(u-.5)) + .01*sin(PI*t)
+            end = rng.uniform(.47, .98)
+            # Adjacent lashes gather in small fans with separate tapered tips.
+            fan = np.round(u*25)/25-u
+            x = u + t*(.86*fan+rng.normal(.004,.009)+.068*(u-.5)) + .006*sin(PI*t)
             for j, width in enumerate(widths):
                 k = slice(j*6, j*6+7)
-                g = 167 if leo else 138
-                draw.line(list(zip(x[k]*1536, t[k]*end*384)), (g+3, g, g-2, (255,238,178)[j]), width=width)
-        draw.rectangle((0, 0, 1535, 17 if leo else 34), (166, 164, 161, 180 if leo else 230))
-    return webp(im.resize((512, 128), Image.Resampling.LANCZOS))
+                draw.line(list(zip(x[k]*1536, t[k]*end*384)), (255,238,166)[j], width=width)
+        draw.rectangle((0, 0, 1535, 21 if leo else 34), 182 if leo else 230)
+    alpha = im.resize((512, 128), Image.Resampling.LANCZOS)
+    if brow:
+        # Fine underhairs keep the body of the brow readable in mip levels.
+        fine = np.asarray(alpha, float)
+        under = np.asarray(alpha.filter(ImageFilter.GaussianBlur(6)), float)
+        fine += (.82 if leo else .72)*under*(1-fine/255)
+        # Air between the upright hairs at the bridge, a dense body and
+        # a fine tail that disappears progressively at the temples.
+        u = np.linspace(0, 1, fine.shape[1])
+        fine *= (.30+.70*ease(u/.16))*(1-.49*ease((u-.84)/.16))
+        alpha = Image.fromarray(np.uint8(fine))
+    else:
+        # Leave clear texels around the tips and canthi. Clamping a single
+        # clipped fibre would otherwise leave a line at the card boundary.
+        u = np.linspace(0, 1, alpha.width)
+        v = np.linspace(0, 1, alpha.height)[:, None]
+        border = ease((u-.018)/.085)*ease((.99-u)/.064)*ease((.956-v)/.13)
+        alpha = Image.fromarray(np.uint8(np.asarray(alpha)*border))
+    out = Image.new('RGBA', alpha.size, (159, 150, 144) if brow else (146, 137, 132))
+    out.putalpha(alpha)
+    return webp(out)
 
 
 def brows(head, center, leo):
@@ -67,10 +89,14 @@ def brows(head, center, leo):
     for side in [1, -1]:
         u = np.linspace(0, 1, 17)[None, :]
         v = np.linspace(0, 1, 4)[:, None]
-        x = (8.8 + 44.7*u + 1.32*(1-v)*(u+.05))*side
-        ridge = 12.45+3.37*sin(PI*u*.91)-2.28*u**5
-        half = np.interp(u, [0, .09, .24, .48, .72, 1], [3.1, 4.8, 5.2, 4.6, 3.6, 1.5])
-        y = ridge + (.38*side if leo else 1.54+side*.45) + (1-2*v)*half*(1.17 if leo else 1.04)
+        x = ((9.26 if leo else 10.65) + (45.8 if leo else 43.1)*u + 1.32*(1-v)*(u+.05))*side
+        # The arch crests over the outer iris. A softly raised medial edge
+        # leaves room for the moving upper lid and avoids a permanent furrow.
+        ridge = (12.93 if leo else 15.25) + (2.89 if leo else 5.41)*sin(PI*u**1.38*.95)
+        ridge += (.95 if leo else .59)*np.exp(-((u-.10)/.20)**2) - (3.7 if leo else 2.3)*u**6
+        ridge += .47*side*sin(PI*u*1.15)
+        half = np.interp(u, [0, .10, .24, .48, .72, 1], [1.95, 4.41, 4.86, 4.16, 3.02, .58])
+        y = ridge + (-.21*side if leo else side*.31) + (1-2*v)*half*(1.14 if leo else .91)
         q = np.stack((x, y), axis=-1).reshape(-1, 1, 2)-r[:, :2]
         m = (q[:, :, 0]*c[:, 1]-q[:, :, 1]*c[:, 0])/det
         n = (q[:, :, 1]*b[:, 0]-q[:, :, 0]*b[:, 1])/det
@@ -101,17 +127,24 @@ def lashes(head, center, leo):
             p = (head['p'][indices]-center)*1000
             u = np.clip(abs(p[:, 0]-p[0, 0])/abs(p[-1, 0]-p[0, 0]), 0, 1)
             v = np.array([0, .29, .68, 1])[:, None]
-            length = (.07+.93*ease(u/.48))*(1-.72*ease((u-.86)/.14))*(6.7 if upper else 3.3)
-            length *= .78 if leo else 1.05
+            length = (.04+.96*ease(u/.43))*(1-.72*ease((u-.86)/.14))*(6.7 if upper else 2.67)
+            length *= .78 if leo else .99
             if upper and not leo:
                 length *= 1.13 + .13*ease((u-.38)/.45)
-            y = (.21*v+.57*v**2)*length if upper else -.77*v*length
-            offsets = np.stack(((u-.40)*side*v*length, y, (.98*v-.16*v*v)*length), axis=-1)
-            strip.add(p+offsets, u, v, reverse=(side > 0) == upper)
+            y = ((.19 if leo else .23)*v+.52*v**2)*length if upper else -.74*v*length
+            offsets = np.stack(((u-.21)*side*v*length, y, (1.02*v-.26*v*v)*length), axis=-1)
+            # Lower lashes are finer. Sample only the ends of the same
+            # tapered hairs to avoid a second dark band under the eye.
+            strip.add(p+offsets, u, v if upper else .36+.64*v, reverse=(side > 0) == upper)
             for name, delta in head['d'].items():
                 d = np.broadcast_to(delta[indices], offsets.shape).copy()
-                if upper and name == ('eyeBlinkLeft' if side > 0 else 'eyeBlinkRight'):
-                    d[:, :, 1] -= v*length*.00104
+                if upper and name.endswith('Left' if side > 0 else 'Right'):
+                    # As the upper lid turns down, the lash tips follow its
+                    # tangent. The roots keep the exact waterline displacement.
+                    pitch = {'eyeBlink':-1.13, 'eyeHeavy':-.57, 'eyeLookDown':-.35,
+                             'eyeSquint':-.2, 'eyeStartle':.16, 'eyeWide':.11,
+                             'eyeLookUp':.15}.get(name.removesuffix('Left').removesuffix('Right'), 0.)
+                    d[:, :, 1] += v*length*.001*pitch
                 keys[name].extend(d.reshape(-1, 3))
     mesh = strip.mesh()
     mesh['d'] = {k:np.array(d) for k,d in keys.items()}
