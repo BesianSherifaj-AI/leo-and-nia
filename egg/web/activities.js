@@ -495,7 +495,7 @@ function ownDance(s,n,p,a,dt,end,k,pose){
     if(m.move==='arms down')arms.right=arms.left=null
     if(m.move==='right arm up')arms.right=reach['arms up']
     if(m.move==='left arm up')arms.left=reach['arms up']
-    if(m.move==='jump'&&!p.vy&&p.y===0)p.vy=2.6
+    if(m.move==='jump'&&!p.vy&&!p.air)p.vy=2.6
   }
   const wave=Math.sin(PI*f),want={bend:m.move==='crouch'?.34*Math.min(1,wave*1.5):m.move==='jump'?0:.02,lean:m.move==='bow'?-36*wave:0,
     twist:m.move==='sway'?24*Math.sin(t*5.2):0,nod:m.move==='nod'?-16*Math.abs(Math.sin(t*7)):0,shake:m.move==='shake head'?28*Math.sin(t*8):0}
@@ -516,7 +516,7 @@ function ownDance(s,n,p,a,dt,end,k,pose){
     hand[3]+=((to?1:0)-hand[3])*rate
     pose(side,hand[0],hand[1],hand[2],hand[3])
   }
-  if(!over||t<.4||p.y>0)return
+  if(!over||t<.4||p.air)return
   for(const key of ['torsoPitch','torsoYaw','headPitch','headYaw'])j[key]=0
   p.crouch=0;k.rest(p);feel(s,n,{fun:10,energy:-3,social:2})
   end(true,'Danced '+a.moves.length+' moves')

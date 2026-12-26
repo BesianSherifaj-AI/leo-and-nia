@@ -183,9 +183,11 @@ export function compile(s,n,step){
 export const begins={draw:'draw',build:'build','outside build':'site',invent:'invent',football:'football',music:'music',dance:'dance',hoops:'hoops','tic-tac-toe':'game',garden:'garden',talk:'talk',nap:'nap',snack:'snack',stargaze:'stargaze',gallery:'gallery',rest:'rest',watch:'watch'}
 
 // ---------- Jobs: one step after another, each with its measured result ----------
+// Everything that happened in an activity, for its owner to read. The number only grows, the list stays short.
+const note=(a,line)=>{a.log=[...a.log,line].slice(-40);a.lines=(a.lines||0)+1}
 export function settle(a,r){
   const j=a.job;a.job=null;a.fails=0
-  a.log.push('- '+j.text+': '+(r?.ok?'':'did not work. ')+text(r?.result||'done',170));a.log=a.log.slice(-40)
+  note(a,'- '+j.text+': '+(r?.ok?'':'did not work. ')+text(r?.result||'done',170))
   a.good=r?.ok?(a.good||0)+1:a.good||0
   if(!r?.ok){a.trouble=(a.trouble||0)+1;if(!j.keep){a.jobs=[];a.fin=false;a.then=null}}
 }
@@ -198,10 +200,10 @@ function work(s,n,a,k){
   const step=a.jobs?.shift()
   if(!step)return null
   const j=step.do?compile(s,n,step):step
-  if(j.say)return a.log.push('- said: “'+j.say+'”'),{tell:j.say,wait:.9}
-  if(j.write)return a.log.push('- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}
-  if(j.wait)return a.log.push('- waited '+j.wait+' seconds'),{wait:j.wait}
-  if(j.ask)return a.log.push('- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,wait:1}
+  if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,wait:.9}
+  if(j.write)return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}
+  if(j.wait)return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}
+  if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,wait:1}
   if(j.begin)return {begin:j.begin}
   if(!j.ops.length){a.job=j;settle(a,{ok:!j.bad,result:j.result||'done'});return k.wait(.2)}
   if(j.endless)a.endless=true
@@ -243,6 +245,15 @@ export function spread(m,r,limit=700){
     out.push([m.x+x,y,m.z+z,r.kind||'',facing(r.facing),r.data|0])
   }
   return out.slice(0,limit)
+}
+// Plans often start one layer too high. A piece that touches nothing sinks until it rests on something.
+export function ground(s,m,list,taken){
+  const holds=(x,y,z)=>y<=0||[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,-1,0],[0,1,0]].some(([a,b,c])=>taken.has((x+a)+','+(y+b)+','+(z+c)))
+  let down=0;const low=Math.min(...list.map(c=>c[1]))
+  while(down<low&&!list.some(([x,y,z])=>holds(x,y-down,z)))down++
+  const out=down?list.map(([x,y,...r])=>[x,y-down,...r]):list
+  for(const [x,y,z] of out)taken.add(x+','+y+','+z)
+  return {list:out,down}
 }
 const letters=Object.fromEntries(palette.map((k,i)=>[k,'WCROYGMTBNUPKAXDSLIHJEFQVZwcroygmtbnupkaxdslihjefqvz0123456789'[i]||'?']));letters.head='='
 // What stands on the site, cut to the part that is in use, with rulers.
@@ -305,9 +316,11 @@ export function openPolicies(k){
       const middle_={x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},edge={x:middle_.x+(p.x>middle_.x?1:-1)*(m.w*B/2+.8),z:clamp(p.z,m.z*B,(m.z+m.d)*B)}
       if(!a.here){a.here=true;return act([...loose(p),{op:'go',to:edge,near:1.2,run:true}])}
       if(!m.cleared){m.cleared=true;const cut=clearing(s,m);if(cut.length){(s.grid.felled??=[]).push(...cut);s.heavy++}}
-      const was=a.log.length,job=work(s,n,a,k)
-      if(a.log.length>was)m.log=[...m.log,...a.log.slice(was)].slice(-24)
+      const job=work(s,n,a,k),fresh=(a.lines||0)-(a.copied||0)
+      if(fresh>0){m.log=[...m.log,...a.log.slice(-fresh)].slice(-24);a.copied=a.lines}
       if(job)return job
+      // Finished means that it stands. When something went wrong they look at it once more.
+      if(a.then==='finished'&&!m.done&&(a.lines||0)>(a.mark||0)&&a.log.slice((a.mark||0)-a.lines).some(l=>/did not work|[Oo]ut of reach|not get near|would float/.test(l))&&(a.redo=(a.redo||0)+1)<4&&m.turn<(a.must?26:18)){a.then=null;m.log.push('- Not everything worked, so it is not finished yet.')}
       a.title=m.name
       if(a.then||m.done||m.turn>=(a.must?26:18)){
         if(!m.done&&a.then!=='give up'){m.done=true;m.open=false;m.name||=text(a.name||(a.secret?'':a.idea),40)||'Something new';a.title=m.name;a.told='“'+m.name+'” now stands outside';s.heavy++;record(s,n,'site','finished “'+m.name+'” outside',{ask:a.ask||null});return {act:[],say:'built',...wait(.2)}}

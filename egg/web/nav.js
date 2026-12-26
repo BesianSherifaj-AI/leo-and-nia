@@ -27,7 +27,7 @@ export function straight(s,n,a,b,free,y=0){
   return true
 }
 // A* over half-metre squares. Bounded work: a hopeless goal costs a few milliseconds.
-export function plan(s,n,p,goal,near,free,limit=5200){
+export function plan(s,n,p,goal,near,free,limit=5200,exact=free){
   const size=.5,id=(i,j)=>i*1024+j+524288,ci=v=>Math.floor(v/size),mid=i=>(i+.5)*size
   const start={i:ci(p.x),j:ci(p.z),x:p.x,z:p.z,y:p.y,g:0},heap=[],best=new Map([[id(start.i,start.j),0]])
   const push=q=>{let i=heap.push(q)-1;while(i){const u=(i-1)>>1;if(heap[u].f<=q.f)break;heap[i]=heap[u];i=u}heap[i]=q}
@@ -45,7 +45,8 @@ export function plan(s,n,p,goal,near,free,limit=5200){
       if(best.has(k)&&best.get(k)<=g+1e-9)continue
       if(!free(x,z,here.y))continue
       const y=floorAt(s,x,z,here.y)
-      if(!free((x+here.x)/2,(z+here.z)/2,Math.max(y,here.y)))continue
+      // The first step starts at an exact place, often right at an edge, so all of it has to be free.
+      if(here===start?!straight(s,n,start,{x,z},exact,start.y||0):[.25,.5,.75].some(f=>!free(here.x+(x-here.x)*f,here.z+(z-here.z)*f,Math.max(y,here.y))))continue
       if(di&&dj&&(!free(mid(here.i+di),here.z,here.y)||!free(here.x,mid(here.j+dj),here.y)))continue
       best.set(k,g);push({i,j,x,z,y,g,f:g+Math.hypot(x-goal.x,z-goal.z),up:here})
     }

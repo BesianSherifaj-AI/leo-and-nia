@@ -113,6 +113,31 @@ test('they build outside with their own blocks, switch it on and give it a name'
   assert.match(calls.filter(r=>r[0]==='site')[2][1].power,/lamp \[13,0,3\] on/)
   assert.match(siteView(s,m),/Each row runs from x 2/);assert.ok(t<300,t)
 })
+test('a plan that starts in the air or walls the builder in still becomes a whole building',async()=>{
+  const at=(part,kind,from,to,hollow=false)=>({part,kind,from,to,facing:'south',data:0,hollow})
+  const none={see:'',remove:[],press:[],title:'',say:''}
+  const {s,life,run}=rig({site:(c,i)=>c.name==='Leo'
+    // A lighthouse whose lowest layer was planned one block too high.
+    ?i===1?{...none,then:'finished',title:'Lighthouse',place:[...[1,2,3,4,5,6].map(y=>at('tower','cream',[12,y,12],[17,y,17])),at('light','battery',[14,7,14],[14,7,14]),at('light','lamp',[14,8,14],[14,8,14])]}:{...none,then:'finished',title:'Lighthouse',place:[]}
+    // Floor, solid ring by ring walls around the place where the builder stands, and a roof.
+    :i===1?{...none,then:'finished',title:'Red Roof',place:[at('floor','wood',[1,0,1],[9,0,8]),at('walls','brick',[1,1,1],[9,4,8],true),at('roof','red',[1,5,1],[9,5,8])]}:{...none,then:'finished',title:'Red Roof',place:[]}})
+  life.order('Leo',{text:'build a lighthouse',steps:[{do:'start',activity:'outside build',idea:'a lighthouse',together:'alone'}],fin:true})
+  life.order('Nia',{text:'build a house',steps:[{do:'start',activity:'outside build',idea:'a house',together:'alone'}],fin:true})
+  const t=await run(300,()=>['Leo','Nia'].every(n=>s.minds[n].tasks[0].status==='done'))
+  const count=name=>{const m=s.grid.makes.find(m=>m.name===name);assert.ok(m,name+' is missing '+JSON.stringify(s.grid.makes.map(m=>[m.name,m.log])));return [m,Object.keys(s.grid.cells).filter(k=>{const [x,,z]=k.split(',').map(Number);return x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d}).length]}
+  const [tower,a]=count('Lighthouse'),[house,b]=count('Red Roof')
+  assert.equal(a,6*36+2,JSON.stringify(tower.log));assert.ok(cell(s,tower.x+12,0,tower.z+12));assert.equal(cell(s,tower.x+14,7,tower.z+14)[2],1)
+  assert.equal(b,72+4*30+72,JSON.stringify(house.log))
+  assert.ok(t<200,'took '+t)
+})
+test('a building is not called finished while parts of it failed',async()=>{
+  const {s,life,run,calls}=rig({site:(c,i)=>({see:'',remove:[],press:[],title:'Bits',say:'',then:'finished',place:i===1?[{part:'base',kind:'stone',from:[3,0,3],to:[5,0,5],facing:'south',data:0,hollow:false},{part:'flower',kind:'wire',from:[3,3,3],to:[3,3,3],facing:'south',data:0,hollow:false},{part:'high',kind:'plate',from:[8,2,8],to:[8,2,8],facing:'south',data:0,hollow:false},{part:'under',kind:'stone',from:[8,1,8],to:[8,1,8],facing:'south',data:0,hollow:false}]:[]})})
+  life.order('Leo',{text:'build bits',steps:[{do:'start',activity:'outside build',idea:'bits',together:'alone'}],fin:true})
+  await run(200,()=>s.minds.Leo.tasks[0].status==='done')
+  const log=JSON.stringify(s.grid.makes[0].log),looks=calls.filter(r=>r[0]==='site').length
+  assert.equal(s.minds.Leo.tasks[0].status,'done',log)
+  assert.equal(/did not work/.test(log),looks>1,looks+' looks '+log)
+})
 test('an invented gadget is made, picked up and used on somebody',async()=>{
   const part=(name,shape,at,size)=>({name,shape,at,size,tilt:[0,0,0],color:'#d84b3c',moves:'still',axis:'x',glow:false})
   const {s,life,run}=rig({invent:{name:'Popper',what:'pops',size:'hand',does:['foam'],speed:5,tone:4,parts:[part('body','box',[5,5,5],[2,2,8]),part('grip','box',[5,3,7],[1,3,1]),part('tip','tube',[5,5,1],[1,2,1])]}})

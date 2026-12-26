@@ -632,7 +632,7 @@ function seatMotion(s,n,p,a,dt,end){
     return
   }
   if(want&&!p.sitProgress){
-    if(p.y>0||p.vy)return end(false,'Stand on the ground before sitting')
+    if(p.air||p.vy)return end(false,'Stand on the ground before sitting')
     if(!a.seat){
       const candidates=[0,-.64,.64].map(dx=>pos(bench.x+dx,0,bench.z+.665))
         .filter(t=>clearSeat(s,n,t.x)&&!blocked(s,n,t.x,t.z,0)).sort((x,y)=>dist(p,x)-dist(p,y))

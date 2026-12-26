@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld,upgrade,tick,enqueue,halt,housing} from '../web/engine.js'
+import {createWorld,upgrade,tick,enqueue,halt,housing,move} from '../web/engine.js'
 import {addResident,removeResident} from '../web/cast.js'
 import {place,cell,B} from '../web/grid.js'
-import {pitch,land,trees,lots,landmarks} from '../web/places.js'
+import {pond,pitch,land,trees,lots,landmarks} from '../web/places.js'
 import {zone} from '../web/nav.js'
 import {removeThing} from '../web/open.js'
 const world=()=>{const s=createWorld();s.people.You.away=true;return s}
@@ -11,7 +11,7 @@ const go=(s,t)=>{let n=Math.round(t*30);while(n--)tick(s,1/30)}
 const until=(s,n,limit=60)=>{const from=s.minds[n].results||0,t0=s.time;while(s.time-t0<limit&&((s.minds[n].results||0)===from||s.people[n].action||s.people[n].queue.length))tick(s,1/30);return s.minds[n].result}
 const does=(s,n,steps,limit)=>{enqueue(s,n,steps);return until(s,n,limit)}
 const near=(p,x,z)=>Math.hypot(p.x-x,p.z-z)
-const step=(...list)=>list
+const step=(...list)=>list,pondR=pond.r
 
 test('A resident walks out of the door, across the land and back in',()=>{
   const s=world()
@@ -61,6 +61,25 @@ test('Blocks are placed by hand within reach, and stairs can be climbed',()=>{
   r=does(s,'Nia',step({op:'go',to:{x:(x+3.5)*B,z:(z+1)*B},near:.3}),60);assert.ok(r.ok,r.result);assert.ok(s.people.Nia.y>1.9,'height '+s.people.Nia.y)
   r=does(s,'Nia',step({op:'go',to:'pitch'}),60);assert.ok(r.ok,r.result);go(s,1);assert.equal(s.people.Nia.y,0)
   r=does(s,'Nia',step({op:'blocks',list:[[x,0,z,'']]}),60);assert.ok(r.ok);assert.equal(cell(s,x,0,z),undefined)
+})
+test('Nobody gets stuck at an edge: from 60 tight places around the garden board, the pond and the fire',()=>{
+  const s=world(),p=s.people.Leo;let tight=0
+  for(const [cx,cz,r] of [[-6.2,11.4,3],[landmarks.pond.x,landmarks.pond.z,pondR+.3],[landmarks.campfire.x,landmarks.campfire.z,1.1]])for(let i=0;i<20;i++){
+    const a=i*Math.PI/10,goal={x:cx-Math.sin(a)*(r+2.5),z:cz-Math.cos(a)*(r+2.5)};if(Math.hypot(goal.x,goal.z)<9.6||Math.hypot(cx+Math.sin(a)*r,cz+Math.cos(a)*r)<9.6)continue
+    Object.assign(p,{x:cx+Math.sin(a)*r,z:cz+Math.cos(a)*r,y:0,action:null,queue:[]})
+    // First pressed against the thing itself, then across to the other side.
+    for(let k=0;k<200;k++)if(!move(s,'Leo',(cx-p.x)*.01,(cz-p.z)*.01))break
+    const t=s.time,q=does(s,'Leo',step({op:'go',to:goal,near:.4,run:true}),40);tight++
+    assert.ok(q.ok,[cx,cz,i,q.result,p.touch].join(' '));assert.ok(s.time-t<14,'slow '+(s.time-t))
+  }
+  assert.ok(tight>=36,String(tight))
+})
+test('Somebody on top of a wall can still do everything',()=>{
+  for(const [name,ops] of [['sit',[{op:'sit',target:'sofa'}]],['table',[{op:'station',target:'piano'}]],['take',[{op:'approach',target:'apple'},{op:'take',target:'apple',hand:'right'}]],['jump',[{op:'jump'}]],['wave',[{op:'emote',target:'wave'}]],['rest',[{op:'sitdown'}]]]){
+    const s=world(),p=s.people.Leo,x=-38,z=4;for(let i=0;i<4;i++)for(let y=0;y<=i;y++)for(const d of [0,1])assert.equal(place(s,x+i,y,z+d,'stone'),'')
+    let r=does(s,'Leo',step({op:'go',to:{x:(x+3.5)*B,z:(z+1)*B},near:.3}),60);assert.ok(r.ok&&p.y>1.9,r.result);go(s,.5);assert.ok(!p.air)
+    r=does(s,'Leo',ops,90);assert.ok(r.ok,name+': '+r.result)
+  }
 })
 test('Someone presses a lever and the lamp comes on',()=>{
   const s=world(),x=-36,z=10;for(const [i,k] of ['lever','wire','wire','lamp'].entries())assert.equal(place(s,x+i,0,z,k),'')

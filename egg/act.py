@@ -122,6 +122,7 @@ def _steps(r, said):
 SITE = """You build outside with blocks of half a metre. You decide each block, and look at it again after each turn.
 Your site is 24 wide (x 0 west to 23 east), 24 deep (z 0 north to 23 south) and 20 high (y 0 on the ground). People are 4 blocks tall, so a door is 2 wide and 4 high.
 A placement has: kind, from [x,y,z] and to [x,y,z], which fills everything between the two corners, facing (where the front points) and data (a number that some parts use, otherwise 0). hollow: true leaves the inside empty, good for a house in one go. A block needs support or a neighbour. remove takes blocks away.
+Good sizes: a small house is about 9 wide, 7 deep and 5 high, a tower 5 by 5 and 12 or more high, a wall or bridge 3 thick. Start with the big shape in one or two placements, then the roof, then cut the way in with remove and set the door there, then windows, light and what makes it special. It is finished when somebody who walks past knows at once what it is.
 Plain blocks: {blocks}.
 Working parts, all driven by power:
 sources: lever (switch), button (1 second), plate (somebody stands on it), sensor (somebody is near), daylight, clock (on and off, data tenths of a second), battery (always).

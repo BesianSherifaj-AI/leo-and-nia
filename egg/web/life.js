@@ -4,7 +4,7 @@
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
 import {catalog,possible,begin,finishDoing,next,peerOf,growing,others,open,around} from './agenda.js'
-import {compile,scene,surroundings,doingText,spread,siteView,siteKinds,powerText,playText,playJob,label as itemName} from './agent.js'
+import {compile,scene,surroundings,doingText,spread,ground,siteView,siteKinds,powerText,playText,playJob,label as itemName} from './agent.js'
 import {quick} from './orders.js'
 import {member} from './cast.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
@@ -141,7 +141,7 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
   const canned=(n,kind,data)=>line(kind,n,data,random)
   const alone=n=>{const p=s.people[n];return !p.action&&!p.queue.length&&!p.asleep}
   // The body part of an answer: a laugh, a nod to think, or nothing.
-  const gesture=(n,kind)=>{if(kind&&kind!=='none'&&alone(n)&&!s.people[n].seated&&!s.people[n].sitProgress&&s.people[n].y===0)enqueue(s,n,[{op:'emote',target:kind}])}
+  const gesture=(n,kind)=>{if(kind&&kind!=='none'&&alone(n)&&!s.people[n].seated&&!s.people[n].sitProgress&&!s.people[n].air)enqueue(s,n,[{op:'emote',target:kind}])}
   // Whether this is a moment to work without words. More talk with a higher setting.
   const hush=(n,a)=>!!a?.secret||s.time<(s.people[n].quiet||0)+15/Math.max(.05,s.settings.chatty)
   // React to something. A mind gets the facts and may stay silent. Only the demo has lines.
@@ -414,9 +414,9 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
       const q=s.grid.makes.find(m=>m.id===a.make),mates=others(s,n).filter(k=>s.minds[k].doing?.make===a.make&&s.minds[k].doing.kind==='site')
       return [{kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
         with:mates.length?'You build this together with '+mates.join(', ')+'. '+mates.map(k=>k+' works on: '+(s.minds[k].doing.see||'nothing yet')).join('. '):''},r=>{
-        const jobs=[]
-        for(const w of r.remove){const list=spread(q,{...w,kind:''}).filter(([x,y,z])=>s.grid.cells[x+','+y+','+z]);if(list.length)jobs.push({text:'took away '+JSON.stringify(w.from)+' to '+JSON.stringify(w.to),ops:cut(list),keep:true})}
-        for(const w of r.place){const list=spread(q,w).filter(([x,y,z,k])=>s.grid.cells[x+','+y+','+z]?.[0]!==k);if(list.length)jobs.push({text:jobText(w),ops:cut(list),keep:true});else q.log.push('- '+jobText(w)+': stands there already')}
+        const jobs=[],taken=new Set(Object.keys(s.grid.cells));a.mark=a.lines||0
+        for(const w of r.remove){const list=spread(q,{...w,kind:''}).filter(([x,y,z])=>s.grid.cells[x+','+y+','+z]);for(const c of list)taken.delete(c.slice(0,3).join());if(list.length)jobs.push({text:'took away '+JSON.stringify(w.from)+' to '+JSON.stringify(w.to),ops:cut(list),keep:true})}
+        for(const w of r.place){const all=spread(q,w);if(!all.length)continue;const g=ground(s,q,all,taken),list=g.list.filter(([x,y,z,k])=>s.grid.cells[x+','+y+','+z]?.[0]!==k);if(list.length)jobs.push({text:jobText(w)+(g.down?' (it sank '+g.down+' down onto what is below)':''),ops:cut(list),keep:true});else q.log.push('- '+jobText(w)+': stands there already')}
         if(r.press.length===3)jobs.push({text:'pressed '+JSON.stringify(r.press),ops:[{op:'press',at:[q.x+r.press[0],r.press[1],q.z+r.press[2]]}],keep:true},{wait:1.4})
         q.turn++;a.jobs=jobs;if(r.title&&!a.secret)a.name=r.title
         q.empty=jobs.length?0:(q.empty||0)+1;if(q.empty>2)r.then='finished'
@@ -573,7 +573,7 @@ export function createLife(s,{brain,ready,demo=()=>!ready(),picture,eyes,engaged
       // Something came in between, a handshake for example. The interrupted step is done again.
       if(m.aside&&!p.action&&!p.queue.length){m.aside=false;if(m.doing?.sent!==undefined)m.doing.sent=m.results||0}
       if(m.doing&&!m.doing.mine&&!demo()&&ready())adopt(m.doing)
-      if(engaged(n)||p.action||p.queue.length||p.y>0||p.lower||s.time<(hold[n]||0))continue
+      if(engaged(n)||p.action||p.queue.length||p.air||p.lower||s.time<(hold[n]||0))continue
       if(p.offer)continue
       if(!m.doing){
         if(!thinking[n]){

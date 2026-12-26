@@ -92,7 +92,10 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
     if(straight(s,n,p,leg,(x,z,y)=>Math.hypot(x-leg.x,z-leg.z)<close||free(x,z,y),p.y))a.way=[leg]
     else{
       if((a.tries=(a.tries||0)+1)>7)return false
-      const r=plan(s,n,p,leg,close,free)
+      // After a scrape at a corner the next path keeps a hand's width away from everything, where there is room for it.
+      const clear=(x,z,y)=>free(x,z,y)&&free(x+.12,z,y)&&free(x-.12,z,y)&&free(x,z+.12,y)&&free(x,z-.12,y)
+      let r=a.tries>1?plan(s,n,p,leg,close,clear,2600,free):{}
+      if(!r.path)r=plan(s,n,p,leg,close,free)
       if(!r.path){p.touch='No way on foot to there';return false}
       a.way=r.path.length?r.path:[leg]
     }
@@ -114,7 +117,10 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
   }
   // Slide along an edge, then think again.
   const ex=(next.x-p.x)/d*step,ez=(next.z-p.z)/d*step
-  if(!(Math.abs(ex)>Math.abs(ez)?k.move(s,n,ex,0)||k.move(s,n,0,ez||step*.5):k.move(s,n,0,ez)||k.move(s,n,ex||step*.5,0))||a.stuck>.5){a.way=null;a.stuck=0;if((a.tries=(a.tries||0)+1)>9)return false}
+  // The smallest turn that is free wins, first on the side that worked last time.
+  let slid=false;const lean=a.lean||1
+  for(const o of [.3,.6,.9,1.2,1.5,1.8])for(const q of [lean,-lean])if(!slid&&k.move(s,n,ex*Math.cos(o*q)-ez*Math.sin(o*q),ex*Math.sin(o*q)+ez*Math.cos(o*q))){slid=true;a.lean=q}
+  if(!slid||a.stuck>.5){a.way=null;a.stuck=0;if((a.tries=(a.tries||0)+1)>9)return false}
 }
 const face=(p,to,dt,k,rate=5)=>{const d=wrap(angle(p,to)-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*rate,dt*rate));k.rest(p);return Math.abs(d)<.07}
 const lookAt=(p,to,dt)=>{const v=Math.atan2((to.y??1)-(p.y+1.6-p.crouch),Math.max(.3,dist(p,to)));p.pitch+=clamp(clamp(v,-1.2,1)-p.pitch,-dt*3,dt*3)}
@@ -361,21 +367,29 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Threw it to '+t.name)
     }
     case 'blocks':{
-      a.limit=40+a.list.length*6;const i=a.i??=0
-      if(i>=a.list.length)return end(!!a.ok||!a.why,(a.ok?'Placed or removed '+a.ok+' of '+a.list.length+' blocks':'No block changed')+(a.why?'. '+a.why:''))
+      a.limit=40+a.list.length*6;const i=a.i??=0,total=a.count??=a.list.length
+      if(i>=a.list.length)return end(!!a.ok||!a.why,(a.ok?'Placed or removed '+a.ok+' of '+total+' blocks':'No block changed')+(a.why?'. '+a.why:''))
       const [x,y,z,kind,dir,data]=a.list[i],q=middle(x,y,z),eye={x:p.x,y:p.y+1.45,z:p.z},far=Math.hypot(q.x-eye.x,q.y-eye.y,q.z-eye.z)
-      const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0}
+      const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
+      if(kind&&cell(s,x,y,z)?.[0]===kind){a.ok=(a.ok||0)+1;return next()}
       const mine=Math.abs(p.x-q.x)<B/2+.24&&Math.abs(p.z-q.z)<B/2+.24
-      if(far>REACH-.4||mine&&kind&&kinds[kind].solid||zone(p)==='in'){
+      // High up only the way on the ground counts. They hand it up as if they had a long arm.
+      const wide=Math.hypot(q.x-eye.x,q.z-eye.z)
+      if(!a.arm&&((q.y>eye.y?wide>REACH-1.2:far>REACH-.4)||mine&&kind&&kinds[kind].solid||zone(p)==='in')){
         if(!a.spot){
           const base=Math.atan2(p.x-q.x,p.z-q.z)
-          for(const r of [1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8]){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
+          for(const r of [1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8].map(o=>o+(a.sides||0)*2.1)){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
           if(!a.spot){a.why='No place to stand near '+x+','+y+','+z;return next()}
         }
         const there=walk(s,n,p,a,a.spot,.35,dt,k,2.2)
-        if(there===false){a.why='Could not get near '+x+','+y+','+z;return next()}
+        if(there===false){
+          // Walled in or blocked: try another side, then reach over from here.
+          a.legs=null;a.spot=null;a.tries=0;a.stuck=0
+          if((a.sides=(a.sides||0)+1)<3)return
+          if(wide>9||zone(p)==='in'){a.why='Could not get near '+x+','+y+','+z;return next()}
+          a.arm=true;return
+        }
         if(!there)return
-        if(Math.hypot(q.x-p.x,q.y-p.y-1.45,q.z-p.z)>REACH+.6){a.why='Out of reach at '+x+','+y+','+z;return next()}
       }
       if(!face(p,q,dt,k,9))return
       lookAt(p,q,dt);p.walk=0;a.at??=a.t
@@ -390,6 +404,8 @@ export function open(s,n,p,a,dt,end,k){
         if(s.settings?.gather&&!(p.bag?.[kind]>0))why='No '+kind+' left in my bag'
         else{why=place(s,x,y,z,kind,dir,data);if(!why&&s.settings?.gather)p.bag[kind]--}
       }else{const got=dig(s,x,y,z);why=got?'':'Nothing to remove at '+x+','+y+','+z;if(got){(p.bag??={})[got[0]]=(p.bag[got[0]]||0)+1}}
+      // Whatever still hangs in the air, or has somebody in its place, gets a second chance at the end.
+      if(kind&&/^It would float|is standing there/.test(why)&&!a.list[i][6]){a.list.push([x,y,z,kind,dir,data,1]);p.crouch=0;return next()}
       if(why)a.why=why;else{a.ok=(a.ok||0)+1;sound(s,key(x,y,z),kind?'place':'dig',1);const m=s.minds[n]?.mood;if(m)m.create=Math.min(100,m.create+.5)}
       p.crouch=0
       return next()

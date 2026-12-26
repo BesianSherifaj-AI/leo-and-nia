@@ -448,10 +448,12 @@ gl_FragColor=vec4(c,1.);
     if(snow.visible||rain.visible){
       const fx0=focus.x,fz0=focus.z,wrap=(v,n)=>((v+n/2)%n+n)%n-n/2
       const fast=rain.visible&&w!=='snow'?13:1.15
+      // With the near side of the Egg opened, flakes in front of it would look as if they fell inside.
+      const eye=camera?.position,l=eye?Math.hypot(eye.x,eye.y-2,eye.z)||1:1,cut=opened&&eye&&Math.hypot(fx0,fz0)<7.5,ux=cut?-eye.x/l:0,uy=cut?(2-eye.y)/l:0,uz=cut?-eye.z/l:0
       for(let i=0;i<many;i++){
         drops[i*3+1]-=dt*fast*speed[i];if(fast<2){home[i*2]+=Math.sin(time*.7+i)*dt*.22;home[i*2+1]+=Math.cos(time*.6+i*1.7)*dt*.22}
         // The weather surrounds the camera, and never falls inside the Egg.
-        const x=wrap(home[i*2]-fx0,span)+fx0,z=wrap(home[i*2+1]-fz0,span)+fz0;drops[i*3]=x*x+z*z<54?9999:x;drops[i*3+2]=z
+        const x=wrap(home[i*2]-fx0,span)+fx0,z=wrap(home[i*2+1]-fz0,span)+fz0;let hide=x*x+z*z<54;if(cut&&!hide){const px=x-eye.x,py=drops[i*3+1]-eye.y,pz=z-eye.z,t=px*ux+py*uy+pz*uz;hide=t>0&&t<l&&px*px+py*py+pz*pz-t*t<72}drops[i*3]=hide?9999:x;drops[i*3+2]=z
         if(drops[i*3+1]<-.3)drops[i*3+1]+=19.3
         if(rain.visible){const x=drops[i*3],y=drops[i*3+1],z=drops[i*3+2];rainPos.set([x,y,z,x+.03,y+.42*speed[i],z],i*6)}
       }
@@ -505,7 +507,9 @@ gl_FragColor=vec4(c,1.);
     bits.count=confetti.length;if(confetti.length){bits.instanceMatrix.needsUpdate=true;bits.instanceColor.needsUpdate=true}
     for(const f of floats){if(f.t>=2.4)continue;f.t+=dt;if(f.t>=2.4){f.s.visible=false;continue}f.s.position.set(f.p.x+.12*Math.sin(f.k+f.t*2.4),f.p.y+f.t*.42,f.p.z);f.s.material.opacity=Math.min(1,f.t*4,(2.4-f.t)*1.4)}
   }
+  let opened=false
   function view(kind,inside,camera){
+    opened=!inside&&(kind==='Orbit'||kind==='Live')
     if(camera)dome.position.set(camera.position.x,0,camera.position.z)
     // Labels over the valley only help when the camera is outside.
     for(const g of signs)g.sprite.visible=kind==='Valley'
