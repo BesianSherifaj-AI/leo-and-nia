@@ -126,7 +126,7 @@ def _sculpt(arm, J, leo):
     # Distal radial and ulnar styloids, separate flexor tendons, wrist hollow.
     scale = 1 if leo else .88
     r,t,z = f/scale,s/scale,h/scale
-    push = (1.47*bell(t+27,10)*bell(r+10,12)+1.11*bell(t-29,10)*bell(r+4,14))
+    push = (1.92*bell(t+27,10)*bell(r+10,12)+1.48*bell(t-29,10)*bell(r+4,14))
     push += fade(dorsal,-.12,-.76)*bell(r+24,55)*(
         .87*bell(t+2+.06*r,3.6)+.73*bell(t-12+.13*r,4.7)-.4*bell(t-6+.09*r,4))
     push += fade(dorsal,.1,.72)*bell(r+49,75)*(
@@ -137,12 +137,19 @@ def _sculpt(arm, J, leo):
     push += (2.4 if leo else 1.6)*bell(r+143,64)*fade(r,-205,-166)*fade(r,-24,-86)
     push += (1.2 if leo else .8)*bell(r+87,48)*fade(dorsal,-.53,.60)
     # A slight hollow below the first two palmar pads.
-    push -= .93*bell(t+2,15)*bell(r-63,19)*fade(dorsal,-.05,-.68)
+    push -= .69*bell(t+2,15)*bell(r-63,19)*fade(dorsal,-.05,-.68)
+    push -= 1.08*bell(r+29,26)*fade(abs(t),55,26)
+    tendons=np.zeros(len(p))
     for digit in _BEDS:
         j,k,l = (J[digit+'_0'+str(i)+'_l'] for i in (1,2,3))
         d = unit(l-k)
         out = axes[:,2] if digit!='thumb' else unit(np.cross(d,axes[:,2]))
         outer = mirrored@out
+        if digit!='thumb':
+            # Extensor cords fan from the wrist towards each knuckle.
+            reach,across,_=(j-start)@axes*1000
+            trail=across*(.43+.57*np.clip(f/reach,0,1))
+            tendons+=bell(s-trail,3.3*scale)*bell(f-reach*.49,reach*.63)
         for pos,axis in ((k,unit(l-j)),(l,d)):
             delta = (ref-pos)*1000
             y = delta@axis
@@ -159,8 +166,21 @@ def _sculpt(arm, J, leo):
             step = two*fade(q,0,1)
             two -= step
             three += step
+            # Reshape the pad before fitting the nail. The control frames
+            # and the fingertip used by the motion solver stay unchanged.
+            if digit!='thumb':
+                digit_weight=two+three+.45*w[digit+'_01'+suffix]
+                push+=(.23 if leo else -.32)*digit_weight
+                if not leo:
+                    direction=d.copy()
+                    if suffix=='_r':direction[0]*=-1
+                    p+=np.outer(.0021*three+.00072*two,direction)
     # Exact zero outside the forearm and hand, including the collar and cuff.
     p += (.001*scale*push*fade(f,-198,-157))[:,None]*normal
+    tendons*=fade(dorsal,.13,.77)*fade(f,-32,-4)*fade(f,91,70)
+    for suffix,sign in [('_l',1),('_r',-1)]:
+        lift=(.00093 if leo else .00066)*tendons*(side==sign)
+        arm.setdefault('d',{})['body_grip'+suffix]=lift[:,None]*normal
 
 
 def _source():
@@ -332,12 +352,12 @@ def _skin_maps(arm,J,leo):
         linepos=q%1-.23-.5*phase+.19*(k%1-.5)+.052*np.sin(k%1*4.6)
         hairs=bell(linepos,.059)*bell(k%1-.49,.245)*arm*fade(shaft,-29,12)
         hairs*=fade(depth,25,-9)*(.34+.66*phase)
-        base-=61*hairs
+        base-=77*hairs
     base *= 1+collar*(throat(x,y,z,leo)*(1-.102*binding)-1)
     color = np.stack([base+4*rose-8*veins+15*palm,
                       base-15*rose-4*veins+9*palm,
                       base-14*rose+veins+8*palm],axis=2)
-    relief = (.063*grain-.64*folds+.29*veins+.011*detail+.03*noise(rng,f.shape,2))
+    relief = (.059*grain-.79*folds+.39*veins+.011*detail+.03*noise(rng,f.shape,2))
     dv,du = np.gradient(cv2.GaussianBlur(relief,(0,0),.61))
     n = unit(np.stack([-du,-dv,np.ones_like(du)],2))
     return {'map':webp(color,quality=91),'normal':webp(127.5+127.5*n,quality=91)}
@@ -380,6 +400,7 @@ def upper_arm(who,o,J):
         biceps=bell(length-.188,.047)*ramp(front,.02,.77)
         lateral=bell(length-.242,.035)*bell(front,.58)
         push=(.0043*triceps+.0055*biceps+.0027*lateral)*active
+        push+=.0023*bell(length-np.linalg.norm(elbow-upper),.023)*ramp(front,-.24,-.87)*ramp(rim,.088,.053)
         # The folded return is fixed to the sleeve even for the short cut.
         a,b=np.unique(np.sort(t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1),axis=0,return_counts=True)
         boundary=np.unique(a[b==1])

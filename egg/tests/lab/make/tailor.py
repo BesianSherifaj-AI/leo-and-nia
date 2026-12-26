@@ -6,8 +6,9 @@ from glb import normals, unit, weights
 from dress import ramp
 from deform import bell
 
-POSES={'Shirt':('stand','lift','reach','across','curl','waist'),
-       'Pants':('stand','sit','step','fold')}
+POSES={'Shirt':('stand','lift','reach','across','curl','waist','sit'),
+       'Pants':('stand','sit','step','fold','raised')}
+CUTS=('outfit_sporty','outfit_evening')
 
 
 def sewn(o):
@@ -98,14 +99,18 @@ def samples(who,parts,path,prepare):
             ji,w=weights(o,{k:i for i,k in enumerate(names)})
             ji,w=ji[first],w[first]
             posed=[]
-            for key in keys:
-                mats=np.array([poses[key][k] for k in names]).reshape(-1,4,4).transpose(0,2,1)
+            for key in keys+CUTS:
+                pose=poses['stand' if key in CUTS else key]
+                source=p+o['d'][key][first] if key in CUTS else p
+                mats=np.array([pose[k] for k in names]).reshape(-1,4,4).transpose(0,2,1)
                 m=(mats[ji]*w[:,:,None,None]).sum(1)[:,:3]
-                q=np.einsum('ijk,ik->ij',m[:,:,:3],p)+m[:,:,3]
+                q=np.einsum('ijk,ik->ij',m[:,:,:3],source)+m[:,:,3]
                 posed.append(q)
+            from panels import block
+            block(data,role,p,t,o['uv'][first],free,posed)
             data[role+'P']=np.array(posed)
             data[role+'T']=t
-            data[role+'Pin']=1-free*(.77+.108*np.cos(31*x+19*y+9*z))
+            data[role+'Pin']=1-free*(.82+.095*np.cos(31*x+19*y+9*z))
             data[role+'Free']=free
             continue
         with np.load(path) as inputs:
@@ -115,11 +120,19 @@ def samples(who,parts,path,prepare):
         # weave and open the seams. Bound excursions under very deep bends.
         n=normals(p,t)
         folds={}
-        for key,d,q in zip(keys,data[role],posed):
+        for key,d,q in zip(keys+CUTS,data[role],posed,strict=True):
             r=np.sum(d*normals(q,t),1)
             high=r-.72*smooth(r[:,None],t,3).ravel()
             folds[key]=free*.0065*np.tanh(high/.005)
-        o['p']+=(n*folds['stand'][:,None])[ix]
+        # Carry the high frequency drape into the normal atlas on the
+        # refined topology, without stretching the weave near the joins.
+        d=folds['stand']
+        o.setdefault('masks',{})['drape']=(d-.6*smooth(d[:,None],t,2).ravel())[ix]
+        o['p']+=(n*d[:,None])[ix]
+        # Keep a separate settled surface for each fitted block. They
+        # share only the changes in tension relative to the resting pose.
+        for cut in CUTS:
+            o['d'][cut]+=(n*(folds[cut]-d)[:,None])[ix]
         # A single symmetric sample drives both sleeves independently.
         from scipy.spatial import cKDTree
         flip=cKDTree(p).query(p*[-1,1,1])[1]
@@ -133,6 +146,10 @@ def samples(who,parts,path,prepare):
                 crop=ramp(sign*x,-.014,.092)
                 if key=='across':
                     crop*=ramp(y,1.12,1.28)*.53
+                elif key=='raised':
+                    crop*=ramp(y,.25,.48)*ramp(y,.874,.746)
+                elif key=='sit' and role=='Shirt':
+                    crop*=ramp(y,1.27,1.12)
                 elif key=='step':
                     crop*=ramp(y,.166,.36)*ramp(y,.835,.70)
                 target='cross' if key=='across' else key
@@ -168,6 +185,13 @@ def relief(who,role,o,joints):
         hip=bell(y-.825,.051)*ramp(u,.095,.176)*ramp(y,.874,.843)
         p[:,0]-=sign*hip*(.008 if who=='leo' else .006)
     n=normals(p[first],t)[ix]
+    # Near the hip the wrist can compress both layers at once. Give the
+    # trouser waist and shirt return the same displacement at their join.
+    for sign,key in [(1,'_l'),(-1,'_r')]:
+        side=ramp(sign*x,.076,.145)*ramp(u,.225,.182)
+        side*=ramp(y,.694,.831)*ramp(y,1.268,1.127)
+        side*=ramp(abs(z-.026),.116,.032)
+        add(o,'flank'+key,np.column_stack((-sign*.037*side,.001*side,-.003*side)))
     def ridge(s,w):
         return bell(s,w)-.67*bell(s+1.31*w,w*.82)
     if role=='Shirt':
@@ -186,6 +210,10 @@ def relief(who,role,o,joints):
         d+=.0032*ridge(h-1.23+.58*u+.011*np.sin(14*x),.012)*side
         d+=.003*ridge(h-.941-.017*np.sin(29*x+3*z),.011)*ramp(u,.004,.102)
         d*=flank*ramp(h,.915,.952)*ramp(h,1.291,1.185)*(.59+.41*front)
+        hang=ramp(h,.912,.971)*ramp(h,1.248,1.119)*flank
+        drift=x+.009*np.sin(18*h+16*x)
+        d+=hang*front*(.0047*ridge(drift-.069,.017)+.0031*ridge(drift+.089,.013)-.0021*ridge(drift+.027,.021))
+        d+=hang*(1-front)*(.006*ridge(h-1.054-.22*x+.009*np.sin(27*x),.018)+.004*ridge(h-1.012+.16*x,.013))
         # Sleeve folds follow the grain around the cylinder, never across
         # the armpit join. The raised cap has a quieter radius than a cuff.
         for side,k in [(1,'_l'),(-1,'_r')]:
@@ -227,17 +255,20 @@ def relief(who,role,o,joints):
         d+=.0055*ridge(y-.466+.043*l+.007*np.sin(3*l+sign),.010)*front*bell(l-.47,.55)
         d+=.0038*ridge(y-.492-.027*l+.008*np.sin(4*l),.009)*front*bell(l+.42,.51)
         d+=.0045*ridge(y-.156-.027*l+.012*np.sin(27*z+sign),.009)
-        d+=.0036*ridge(y-.201+.04*l-.005*np.cos(l*4+sign),.010)*ramp(l,-.7,.35)
+        d+=.0043*ridge(y-.201+.04*l-.005*np.cos(l*4+sign),.010)*ramp(l,-.7,.35)
         d+=.0016*np.sin(17*y+5*l+5*z+sign)*bell(y-.37,.185)
         d+=.0041*ridge(y-.784-.24*u+.007*np.sin(24*x),.011)*front*ramp(u,0,.086)
+        whisker=y-.772-.39*u+.008*np.sin(26*x+17*z)
+        d+=.0042*front*ridge(whisker,.008)*bell(u-.091,.059)
+        d+=.005*ridge(y-.139+.014*l+.009*np.sin(31*z+sign),.008)*bell(l,.82)
         d*=.91*ramp(y,.123,.149)*ramp(y,.87,.819)
         for s,k in [(1,'_l'),(-1,'_r')]:
             leg=ramp(s*x,.014,.064)
             outer=ramp(s*x,.099,.167)
             # Compress the cloth and soft mass only on the outer side of
             # each leg. Preserve the inseam, patella and inner silhouette.
-            for key,centre,width,depth in [('press',.677,.109,.020),('shin',.380,.102,.017)]:
-                pressure=bell(y-centre,width)*outer*ramp(y,.858,.794)
+            for key,centre,width,depth in [('press',.708,.147,.032),('shin',.347,.112,.027)]:
+                pressure=bell(y-centre,width)*outer*ramp(y,.872,.808)
                 push=np.column_stack([-s*pressure*depth,.0018*pressure*np.sin(79*y),-.003*pressure])
                 add(o,key+k,push)
             kfold=(.006*ridge(a,.010)+.0051*ridge(a+.051,.011))*(1-front)
@@ -280,10 +311,10 @@ def fabric(who,role,o):
     hollow=((smooth(p,t,2)-p)*n).sum(1)
     occ=np.tanh(hollow/.006)
     occ=.38*occ+.62*smooth(occ[:,None],t,2).ravel()
-    data=[p,occ]
-    if role=='Shirt':data.append(o.pop('armhole')[first])
+    data=[p,occ,o['masks']['drape'][first]]
+    if role=='Shirt':data.extend([o.pop('armhole')[first],o.pop('relaxed')[first]])
     fields=np.column_stack(data)[ix]
-    x,y,z,ao,*stitch=atlas(o['uv'],o['t'],fields,size,size)
+    x,y,z,ao,drape,*stitch=atlas(o['uv'],o['t'],fields,size,size)
     v,u=np.indices((size,size),dtype='f')/size
     g=np.random.default_rng(171 if who=='leo' else 217)
     fiber=g.standard_normal((size,size),dtype='f')
@@ -298,15 +329,25 @@ def fabric(who,role,o):
         shade=.917
         marle=cv2.resize(g.standard_normal((213,168),dtype='f'),(size,size),interpolation=cv2.INTER_CUBIC)
         slub=cv2.resize(g.standard_normal((415,82),dtype='f'),(size,size),interpolation=cv2.INTER_CUBIC)
-        shadow+=3.2*marle+2.1*slub+1.8*grain_field(g,size,51)
+        shadow+=1.2*marle+1.6*slub
         # A narrow lockstitch joins the shoulder point and underarm.
-        distance=stitch[0]
+        distance,sx,sy,sz=stitch
         cap=ramp(y,1.22,1.277)*(v<.725)*ramp(abs(x),.123,.151)
         join=bell(distance,.0014)
         bead=bell(distance+.0027,.0014)
         line=bell(distance+.0048,.00076)*(.59+.41*np.sin(1940*y+685*z))
         shadow+=cap*(-40*join+12*bead+25*line)
         h+=cap*(-.93*join+.47*bead+.24*line)
+        # The fine valleys share the slope and endpoints of the bias
+        # folds. They remain in the sleeve UVs as the cloth rotates.
+        side=abs(sx)-(.187 if who=='leo' else .164)
+        bias=sy-1.305-.52*side+.009*np.sin(42*sx+.64)
+        fan=ramp(side,-.018,.012)*ramp(sy,1.40,1.347)*ramp(abs(sz),.010,.049)
+        fan*=ramp(sy,1.188,1.247)*(v<.722)
+        relief=bell(bias,.009)-.76*bell(bias+.011,.005)
+        relief+=.69*bell(bias-.034,.007)-.55*bell(bias-.025,.005)
+        shadow+=fan*relief*13
+        h+=fan*relief*.81
         shadow+=11*ramp(v,.731,.739)*ramp(v,.81,.80)
         shadow-=19*bell(v-.826,.009)
     else:
@@ -319,10 +360,14 @@ def fabric(who,role,o):
         # deeper blue on the protected inner and outer seams.
         faded=bell(abs(x)-.091,.057)*bell(y-.645,.171)*ramp(z,.042,.095)
         shadow+=23*faded-11*(1-faded)-9*bell(v-.95,.010)
-        shadow+=5*grain_field(g,size,142)+3.7*grain_field(g,size,43)
+        shadow+=2.3*grain_field(g,size,142)+1.2*grain_field(g,size,43)
         shade=.941
     c=c*shade+(shadow+6*fiber+6*yarn)[...,None]
-    h=h*1.37+.074*fiber+.13*yarn-.37*ao
+    # The simulated height is linear inside each pattern triangle. Taking
+    # its gradient directly prints the triangulation onto the knit. Round
+    # the coarse field before adding millimetre-scale yarn and stitches.
+    drape=cv2.GaussianBlur(drape,(0,0),5.8 if role=='Shirt' else 4.6)
+    h=h*1.28+.064*fiber+.13*yarn-.37*ao+340*drape
     dv,du=np.gradient(cv2.GaussianBlur(h.astype('f'),(0,0),.49))
     norm=unit(np.stack((-du,dv,np.ones_like(dv)),2))
     return {'map':webp(c,quality=91),'normal':webp(127.5+norm*127.5,quality=86)}
@@ -373,7 +418,7 @@ def details(o):
             rise=.0008+.0022*(abs(a)<.95)+.0016*np.sin(np.pi*b)-.0012*(abs(a)>.95)
             band(u if sign>0 else 1-u,v,rise)
         a,b=np.meshgrid(np.linspace(.044,.164,13),np.arange(5))
-        band(.5+sign*a,.152-.093*a+.0038*(b-1),.0002+.0027*np.sin(b*np.pi/4))
+        band(.5+sign*a,.152-.093*a+.0038*(b-1),.0002+.0040*np.sin(b*np.pi/4))
     o.update(merge([o,*extras]))
 
 
@@ -399,6 +444,7 @@ def finish_jersey(who,o,pose):
     weight/=np.bincount(a,weight,minlength=len(p))[a]
     avg=csr_matrix((weight,(a,b)),shape=(len(p),len(p)))
     blend=(.32+.56*ramp(y,1.06,1.205))*ramp(y,1.447,1.404)
+    blend*=1-ramp(y,1.338,1.396)*ramp(abs(x),.155,.090)
     blend[np.unique(ix[o['uv'][:,1]>.725])]=0
     q=posed.copy()
     for _ in range(8):
@@ -410,6 +456,7 @@ def finish_jersey(who,o,pose):
     frame=np.array(matrices['spine_03']).reshape(4,4).T
     xyz=(q-frame[:3,3])@frame[:3,:3]
     sx,sy,sz=xyz.T
+    o['relaxed']=xyz[ix]
     outer=abs(sx)
     # Measure the armhole after gravity has shaped the sleeve. Painting it
     # on the flat atlas would drag it over the shoulder cap during flexion.
@@ -419,12 +466,19 @@ def finish_jersey(who,o,pose):
     shoulder=bell(outer-(.192 if who=='leo' else .167),.063)*bell(sy-1.382,.070)
     locked=np.unique(ix[o['uv'][:,1]>.725])
     shoulder[locked]=0
-    crown=np.column_stack(((.007 if who=='leo' else .0005)*np.sign(sx)*shoulder,(.012 if who=='leo' else .005)*shoulder,.040*sz*shoulder))
+    crown=np.column_stack(((.002 if who=='leo' else -.0006)*np.sign(sx)*shoulder,(.007 if who=='leo' else .003)*shoulder,.040*sz*shoulder))
     # Short drag lines fan out from the armhole, stopping before the
     # centre chest. Pin the turned bindings to the skin.
     side=bell(outer-.157,.053)*ramp(sz,.018,.097)
     h=sy-1.298+.31*(outer-.162)+.008*np.sin(34*sx+.7)
-    lines=side*(.0042*bell(h,.012)-.003*bell(h+.014,.009)+.0027*bell(h-.032,.009))
+    lines=side*(.0063*bell(h,.012)-.0045*bell(h+.014,.009)+.0047*bell(h-.032,.009))
+    # Bias lines converge under the arm, each dying out before the crown.
+    f=outer-tip
+    pull=ramp(f,-.018,.011)*ramp(sy,1.413,1.359)*ramp(abs(sz),.008,.054)
+    h=sy-1.305-.52*f+.009*np.sin(42*sx+.64)
+    valley=.0057*bell(h,.011)-.0037*bell(h+.014,.008)
+    valley+=.0041*bell(h-.033,.009)-.0028*bell(h-.022,.008)
+    lines+=np.sign(sz)*pull*valley
     lines[locked]=0
     crown[:,2]+=lines
     q+=crown@frame[:3,:3].T
@@ -435,6 +489,44 @@ def finish_jersey(who,o,pose):
     o['p']+=delta[ix]
     # A knit rounds the small facets at a fold. Keep ribbing crisp.
     n=normals(o['p'][first],t)
-    for _ in range(3):
-        n=unit(n+(avg@n-n)*blend[:,None]*.87)
+    yoke=ramp(y,1.333,1.405)*ramp(abs(x),.169,.112)
+    yoke[locked]=0
+    for i in range(6):
+        strength=np.maximum(blend*.87,yoke*.86) if i<3 else yoke*.75
+        n=unit(n+(avg@n-n)*strength[:,None])
     o['n']=n[ix]
+
+
+def sleeves(o,joints):
+    # Ease the free turned edge over the arm, leaving the inner return
+    # sewn to the skin. Work per cut so the longer sleeve keeps its pitch.
+    from scipy.spatial import cKDTree
+    uv=o['uv'][:,1]
+    base=o['p'].copy()
+    for cut in ('casual','sporty','evening'):
+        key='outfit_'+cut
+        p=base+o['d'].get(key,0)
+        for sign,side in [(1,'_l'),(-1,'_r')]:
+            axis=unit(joints['lowerarm'+side]-joints['upperarm'+side])
+            sleeve=(sign*base[:,0]>.137)&(base[:,1]>1.1)
+            def row(v):return np.flatnonzero(sleeve&(abs(uv-v)<1.e-5))
+            edge=row(.844)
+            assert len(edge)==29,len(edge)
+            centre=p[edge[:-1]].mean(0)
+            d=p-centre
+            r=unit(d-np.outer(d@axis,axis))
+            angle=np.arctan2(r[:,2],r[:,0]*sign)
+            a=np.sin(3*angle+.43*sign)
+            b=np.cos(5*angle+.9)
+            ease=.0064+.0011*a+.0006*b+.0007*r[:,0]*sign
+            # Join UV splits before rolling the seam allowance under.
+            dist=cKDTree(p[row(.731)]).query(p)[0]
+            weight=ramp(dist,.088,.004)*.81
+            weight[row(.745)]=.77
+            weight[row(.795)]=1.
+            weight[row(.81)]=.98
+            weight[edge]=0
+            uneven=.0017*a-.0009*b+.0014*r[:,2]
+            p+=weight[:,None]*(r*ease[:,None]+np.outer(uneven,axis))
+        if cut=='casual':o['p'][:]=p
+        else:o['d'][key]=p-o['p']

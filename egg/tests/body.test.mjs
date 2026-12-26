@@ -25,6 +25,28 @@ globalThis.fetch=async r=>{
 
 const fallback={createHead:null,createHair:null,skinMaterial:null}
 const find=(b,n)=>b.meshes.find(m=>m.name===n)
+test('knit, denim and independent finger tension survive outfit changes',async()=>{
+  for(const who of ['leo','nia']){
+    const b=await loadHuman(who,{},{createHair:null})
+    try{
+      const arm=find(b,'Near_Arms'),knit=find(b,'Near_Shirt'),denim=find(b,'Near_Pants')
+      const grip=side=>arm.morphTargetInfluences[arm.morphTargetDictionary['body_grip_'+side]]
+      for(const outfit of ['sporty','evening','casual']){
+        b.setLook({outfit})
+        for(const o of [knit,denim])assert.ok(o.material.roughness>=.85&&o.material.roughness<=.95)
+      }
+      for(const [mesh,names] of [[knit,['waist','cross_l','curl_r','reach_l','lift_r']],[denim,['raised_l','sit_r','knee_l']]]){
+        for(const k of names)assert.ok(Number.isInteger(mesh.morphTargetDictionary['body_'+k]),k)
+      }
+      b.root.updateMatrixWorld(true)
+      assert.equal(grip('l'),0)
+      b.bones.index_02_l.rotateX(1.3)
+      b.root.updateMatrixWorld(true)
+      assert.ok(grip('l')>.9)
+      assert.equal(grip('r'),0)
+    }finally{b.dispose()}
+  }
+})
 test('separate bodies use the archived rig, new cuts and a single palette',async()=>{
   for(const who of ['leo','nia']){
     const a=await loadHuman(who,{},fallback)

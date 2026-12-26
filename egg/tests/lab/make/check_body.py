@@ -7,6 +7,37 @@ from rig import readglb
 from check import skeleton
 
 
+def verify_binding(who,uv,p,shapes):
+    from neckband import surface,lift,CUTS
+    from glb import unit
+    skin,t,_,d=surface(who)
+    def row(v):
+        ids=np.flatnonzero((abs(uv[:,1]-v)<.00001)&(p[:,1]>1.30))
+        assert len(ids)==51
+        return ids
+    for cut in CUTS:
+        key='outfit_'+cut
+        q=p+shapes.get(key,0)
+        start=q[row(.995)]
+        lip=q[row(.973)]-start
+        run=q[row(.887)]-start-1.1/2.5*lip
+        assert np.allclose(np.linalg.norm(lip,axis=1),.0025,atol=.00002)
+        assert np.allclose(np.linalg.norm(run,axis=1),.018,atol=.00002)
+        assert np.allclose(start[0],start[-1],atol=.00001)
+        gap=-1000*lift(start,unit(lip),skin+d.get(key,0),t)
+        print(who,cut,'bind clearance mm',np.percentile(gap,[0,50,100]).round(2))
+        assert 0<gap.min() and gap.max()<=8.0
+        # Compare opposite points on the outer hem and the sewn skin
+        # return. The last point repeats the first at the U seam.
+        for sign in (-1,1):
+            def diameter(height):
+                mask=(abs(uv[:,1]-height)<.00001)&(p[:,1]>1.1)&(sign*p[:,0]>.135)
+                ring=q[mask][:28]
+                return np.linalg.norm(ring[:14]-ring[14:],axis=1)
+            ease=diameter(.81)-diameter(.844)
+            assert .015<=ease.min() and ease.max()<=.025,(who,cut,sign,ease)
+
+
 def verify(path):
     g,get,buf=readglb(path)
     err,names=skeleton(g,get)
@@ -47,7 +78,7 @@ def verify(path):
             px=len(p)*(2 if any('NORMAL' in v for v in channels.values()) else 1)
             # Three r180 expands sparse geometry targets to RGBA32F layers.
             if px>16384:px=((px+16383)//16384)*16384
-            gpu['morphs']+=px*16*max(len(channels),24 if mesh['name']=='Near_Shirt' else 0)
+            gpu['morphs']+=px*16*max(len(channels),28 if mesh['name']=='Near_Shirt' else 0)
         for v in channels.values():
             for i in v.values():assert np.isfinite(get(i)).all()
         if level=='Far':assert all(k.startswith('outfit_') for k in channels)
@@ -62,8 +93,10 @@ def verify(path):
             w=np.zeros((len(p),len(names)),'f')
             np.add.at(w,(np.arange(len(p))[:,None],skin),weights)
             panels[role]=(p,w,{k:get(v['POSITION']) for k,v in channels.items()})
+            if role=='Shirt':
+                verify_binding(path.stem.split('-')[-1],get(a['TEXCOORD_0']),p,panels[role][2])
     assert count['Near']<=60000 and count['Far']<=6000
-    assert path.stat().st_size<=12000000 and sum(gpu.values())<=80000000
+    assert path.stat().st_size<=14000000 and sum(gpu.values())<=80000000
     print(path.name,count,'disk',path.stat().st_size,'GPU',sum(gpu.values()),gpu,'max rest error mm',round(err,4))
     # Compare skin weights, cuts and pose channels along every sewn edge.
     from scipy.spatial import cKDTree

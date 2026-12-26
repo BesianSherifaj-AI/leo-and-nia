@@ -5,7 +5,7 @@ import numpy as np
 import cv2
 cv2.setNumThreads(1)
 import deform, dress, geometry, glb, limbs, rig, tailor
-import trainers, forearms, silhouette, json, subprocess
+import trainers, forearms, silhouette, neckband, json, subprocess
 
 HERE=Path(__file__).resolve().parent
 MODELS=HERE.parents[2]/'web/models'
@@ -107,6 +107,8 @@ def build(who,prepare,work,output):
         patch['d']['body_dimple_'+key]=press[:,None]*[-sign*.0025,.00296,0]
     pose=json.loads(subprocess.check_output(['node',str(HERE/'drape-poses.mjs'),who]))['stand']
     silhouette.fit(who,parts,joints,pose)
+    tailor.sleeves(shirt,joints)
+    neckband.fit(who,shirt,patch)
     for name,mask in [('Arms',~neck),('CollarSkin',neck)]:
         ids=np.unique(arms['t'][mask])
         section=parts[name]
@@ -120,7 +122,7 @@ def build(who,prepare,work,output):
     maps['CollarSkin']=maps['Arms']
 
     near={k:parts[k] for k in ('Arms','Nails','CollarSkin','Shirt','Pants','Shoes')}
-    far={k:reduce(near[k],n,k=='Arms') for k,n in [('Arms',1570),('Shirt',1460),('Pants',1450)]}
+    far={k:reduce(near[k],n,k=='Arms') for k,n in [('Arms',1570),('Shirt',1400),('Pants',1450)]}
     far.update(CollarSkin=near['CollarSkin'],Shoes=parts['Far_Shoes'])
     forearms.upper_arm(who,near['Arms'],joints)
     for role,n in [('Shirt',4570),('Pants',4360)]:
@@ -139,7 +141,7 @@ def build(who,prepare,work,output):
     assert count(near)<=60000 and count(far)<=6000
     tmp=output/('body-'+who+'.part')
     size=glb.export(tmp,who,joints,frames,parents,near,far,maps,set())
-    assert size<=12000000,size
+    assert size<=14000000,size
     tmp.replace(tmp.with_suffix('.glb'))
     print(who,size,'bytes')
 
