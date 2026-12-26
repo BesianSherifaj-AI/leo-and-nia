@@ -3,6 +3,7 @@
 Nothing here is a script. A decision is a short list of small steps that the engine carries out and
 measures. Orders from the host arrive as tasks that must be done. Wishes from other residents are
 offers, and the resident decides."""
+import manual
 import make
 from hands import INK, CARE, name, number, obj, one, some, words
 from safety import speech, tidy
@@ -291,7 +292,7 @@ def request(kind, c):
                 "\nFiles: " + _text(c, "files", 400) + "\nChips: " + ", ".join(chips) +
                 "\nCurrent program " + _text(c, "file", 40) + ":\n" + excerpt(str(c.get("program") or ""), 1500 if compact(c) else 6000))
         fields = dict(do=one(does), think=words(200), program=words(6000), name=words(36), chip=one(chips or ["none"]))
-        return CODE, text, fields, dict(temperature=.45, tokens=2600, timeout=150)
+        return (CODE if c.get("_room", 48000) < 13000 else manual.CODE), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
     if kind == "cook":
         there = names_(c, "pantry")
         fields = dict(think=words(120), put=some(one(there), 1, 6), seconds=number(5, 120), dish=words(30), then=one(["eat it", "take it along"])) if there else {}
@@ -315,7 +316,7 @@ def request(kind, c):
         text = (f"Site x 0–{wide-1}, z 0–{deep-1}, y 0–39. Layers from ground up, dot is empty.\n" +
                 excerpt(str(c.get("view") or ""), 1200 if compact(c) else 9000 if big else 5200) + "\n" + _text(c, "shapes", 320 if compact(c) else 1600) + "\n" + _text(c, "power", 400) +
                 "\nplace or remove areas, add shapes, unshape by id (f12), press a switch at [x,y,z] or use a program.")
-        return SITE, text, fields, dict(temperature=.5, tokens=2600 if big else 1100, timeout=150)
+        return (SITE if c.get("_room", 48000) < 13000 else manual.SITE), text, fields, dict(temperature=.5, tokens=2600 if big else 1100, timeout=150)
     if kind == "invent":
         part = obj(name=words(18), shape=one(PIECES), at=some(number(0, 10), 3, 3), size=some(number(1, 10), 3, 3), tilt=some(number(-180, 180), 3, 3),
                    color=one(list(INK) + ["white", "silver", "gold"]), moves=one(["still", "spin", "roll", "swing", "bob", "blink"]), axis=one(["x", "y", "z"]), glow={"type": "boolean"})

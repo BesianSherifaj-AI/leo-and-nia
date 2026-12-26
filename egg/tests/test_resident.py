@@ -94,7 +94,7 @@ class ResidentTest(unittest.TestCase):
                 if kind == "invent":
                     self.assertEqual(r["gadgetTone"], 5)
                 schema = self.calls[-1][1]
-                self.assertEqual(schema["required"], ["kind"] if kind == "hear" else ["steps"] if kind == "act" else ["answer"] if kind == "asked" else [])
+                self.assertEqual(schema["required"], ["kind"] if kind == "hear" else ["steps", "then"] if kind == "act" else ["answer"] if kind == "asked" else [])
                 self.assertNotIn("express", schema["properties"])
                 self.assertNotIn("gesture", schema["properties"])
                 self.assertIn("mind", schema["properties"])
@@ -214,7 +214,7 @@ class ResidentTest(unittest.TestCase):
     def test_invalid_fields_and_bounds(self):
         for raw in (dict(focus="unknown"), dict(focus=None), dict(mind="remember 5 hi"), dict(mind="remember 0"),
                     dict(mind="remember 1 hi\nthere"), dict(mind="later 1801"),
-                    dict(mind="later -1"), dict(mind="help"), dict(mind="order"), dict(mind="pass", do="draw"),
+                    dict(mind="later -1"), dict(mind="help"), dict(mind="pass", do="draw"),
                     dict(edits=[]), dict(expo="bogus"), dict(do="draw", target="bench"),
                     dict(do="draw", posture="lie"), dict(minutes=True), {"with": "You"}, dict(must=True)):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
@@ -228,7 +228,27 @@ class ResidentTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.turn("act", dict(steps=[dict(do="take", what="pen")], then="finished"), full=True)
 
+    def test_work_is_a_piece_an_end_or_a_thought_never_only_words(self):
+        for kind in resident._MAIN:
+            with self.subTest(kind=kind):
+                piece = {"then": "finished", "press": [1, 2, 3]} if kind == "site" else VALID[kind]
+                piece = {"see": "Empty.", **piece} if kind in ("site", "stroke", "blocks") else piece
+                self.turn(kind, {**piece, "say": "Hi."})
+                ways = self.calls[-1][1]["anyOf"]
+                self.assertTrue(all(way["required"] for way in ways))
+                self.assertTrue(any(resident._fits({**piece, "say": "Hi."}, way) for way in ways))
+                self.assertFalse(any(resident._fits({"say": "I draw now."}, way) for way in ways))
+                self.assertTrue(any(resident._fits({"mind": "pass"}, way) for way in ways))
+                self.turn(kind, {**piece, "say": "Hi."}, plan="Start low.")
+                self.assertFalse(any(resident._fits({"mind": "think Again."}, way) for way in self.calls[-1][1]["anyOf"]))
+        self.turn("stroke", dict(then="give up"))
+        self.assertTrue(any(resident._fits(dict(then="give up"), way) for way in self.calls[-1][1]["anyOf"]))
+        self.turn("choose", dict(do="nothing"))
+        self.assertTrue(any(resident._fits(dict(do="nothing"), way) for way in self.calls[-1][1]["anyOf"]))
+
     def test_small_slips_lose_nothing(self):
+        r = self.turn("phrase", dict(mind="keep going"))
+        self.assertEqual((r["mode"], r["text"]), ("think", "keep going"))
         r = self.turn("choose", dict(mind="remember 3 " + "word " * 30))
         self.assertLessEqual(len(r["edits"][0]["text"]), 120)
         r = self.turn("choose", dict(say="[smile] Hi. " * 20))

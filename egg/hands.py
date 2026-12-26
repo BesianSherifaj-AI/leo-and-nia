@@ -1,5 +1,6 @@
 """What the residents do with their own hands, one decision at a time. The model sees the real
 state, says where its hand goes, and looks again. There are no templates here."""
+import manual
 import re
 
 from safety import speech, tidy
@@ -51,24 +52,35 @@ HOOP = """The hoop is 2.35 m high. A throw takes power 0–100, arc 30–75 degr
 KINDS = ("stroke", "blocks", "phrase", "moves", "shot", "step", "look", "remark")
 
 
+LOOK = " see: what is there now and what it needs next, honestly, in a few words. part: what the piece is, like roof or left eye. title: your name for it when it is finished."
+
+
+def _aim(c, verb):
+    return "" if c.get("subject") or c.get("done") else f" Nobody chose a subject. What do you want to {verb}? Say it in see."
+
+
+def roomy(c):
+    return c.get("_room", 48000) >= 13000
+
+
 def request(kind, c):
     """Rules, present task, fields and inference options for one voluntary turn."""
     if kind == "stroke":
         mate = tidy(c.get("mate"), 20)
         pair = (f" Shared board with {mate}. Your x 0–100 spans the {tidy(c.get('side'), 12)} half of the whole board." if mate else "")
         stroke = obj(part=words(26), color=one(list(INK)), brush=number(1, 20), tool=one(TOOLS), hand=one(HANDS), points=some(some(number(0, 100), 2, 2), 1, 9))
-        return DRAW, "Up to 3 strokes." + pair, dict(see=words(110), strokes=some(stroke, 0, 3), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
+        return (manual.DRAW + CARE if roomy(c) else DRAW), "Now up to 3 strokes. After that you see the picture again, and keep going gives you the next strokes, for as many turns as you want." + LOOK + _aim(c, "draw") + pair, dict(see=words(110), strokes=some(stroke, 0, 3), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
     if kind == "blocks":
         corner = some(number(0, 9), 3, 3)
         block = obj(part=words(26), color=one(BLOCKS), **{"from": corner, "to": corner})
         view = str(c.get("views") or "")[:1600]
-        return BUILD, "Up to 4 placements. Dot is empty.\n" + view, dict(see=words(110), blocks=some(block, 0, 4), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
+        return (manual.BUILD if roomy(c) else BUILD), "Now up to 4 placements. keep going gives you the next ones after you have looked, for as many turns as you want." + LOOK + _aim(c, "build") + " Dot is empty.\n" + view, dict(see=words(110), blocks=some(block, 0, 4), then=one(THEN), title=words(46)), dict(temperature=.6, tokens=460)
     if kind == "phrase":
-        return PLAY, "A phrase may have up to 16 entries.", dict(bpm=number(50, 170), notes=some(words(22), 0, 16), then=one(THEN), title=words(46)), dict(temperature=.85, tokens=320)
+        return PLAY, "Now a phrase of up to 16 entries. keep going continues the piece for as long as you want.", dict(bpm=number(50, 170), notes=some(words(22), 0, 16), then=one(THEN), title=words(46)), dict(temperature=.85, tokens=320)
     if kind == "moves":
-        return DANCE, "Up to 8 moves. Music: " + tidy(c.get("music"), 60), dict(moves=some(obj(move=one(MOVES), tenths=number(3, 30)), 0, 8), then=one(THEN[:2])), dict(temperature=.95, tokens=300)
+        return (manual.DANCE if roomy(c) else DANCE), "Now up to 8 moves. keep going continues for as long as you want. Music: " + tidy(c.get("music"), 60), dict(moves=some(obj(move=one(MOVES), tenths=number(3, 30)), 0, 8), then=one(THEN[:2])), dict(temperature=.95, tokens=300)
     if kind == "shot":
-        return HOOP, "Distance (m): " + tidy(c.get("distance"), 20), dict(thinking=words(90), power=number(0, 100), arc=number(30, 75), aim=number(-20, 20), then=one(THEN[:2])), dict(temperature=.4)
+        return (manual.HOOP if roomy(c) else HOOP), "Distance (m): " + tidy(c.get("distance"), 20), dict(thinking=words(90), power=number(0, 100), arc=number(30, 75), aim=number(-20, 20), then=one(THEN[:2])), dict(temperature=.4)
     if kind == "step":
         options = [tidy(t, 60) for t in c.get("options") or []][:24]
         return "", tidy(c.get("spot"), 160) + "\nOptions for next: " + ", ".join(options), (dict(next=one(options)) if options else {}), dict(temperature=.8)
