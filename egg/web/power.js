@@ -1,6 +1,8 @@
 // Power for the block world, ten steps a second. Wires carry it, torches turn it around,
 // repeaters delay it, and lamps, doors, pistons, motors, fans and launchers use it.
 import {B,TOP,kinds,dirs,index,cell,put,touch,key,spot,middle,isSolid,sound,solidAt,floorAt} from './grid.js'
+import {react} from './blockkit.js'
+import {section} from './blockcatalog.js'
 import {lots} from './places.js'
 
 // The part that runs programs is put in from outside, see chips.js.
@@ -14,6 +16,7 @@ const conducts=c=>c&&kinds[c[0]].solid&&!kinds[c[0]].part&&kinds[c[0]].clear===u
 
 // Which cells give power right now, how strong, and to which side.
 function feeds(c,d){
+  if(kinds[c[0]]?.chip)return c[7]?.[d]||0
   switch(c[0]){
     case 'dial':return c[2]
     case 'compare':case 'counter':case 'toggle':return d===c[1]&&(c[0]==='counter'?!!c[6]:!!c[2])
@@ -92,14 +95,14 @@ export function cutOff(s,m){
   }
   return out
 }
-function movable(s,c){return c&&!['head','door','battery'].includes(c[0])&&!((c[0]==='piston'||c[0]==='sticky')&&c[2])}
+function movable(s,c){return c&&!kinds[c[0]].chip&&!['head','door','battery'].includes(c[0])&&!((c[0]==='piston'||c[0]==='sticky')&&c[2])}
 // Blocks in front of a piston move together, and people on the way are carried along.
 function shove(s,from,d,n=1){
   const line=[]
   for(let i=0;;i++){
     const k=at(from,d,i),c=here(s,k)
     if(!c||!kinds[c[0]].solid&&c[0]!=='wire')break
-    if(!movable(s,c)||line.length>=PUSH)return false
+    if(!movable(s,c)||line.length>=PUSH||line.reduce((kg,[,q])=>kg+(kinds[q[0]].weight||1),kinds[c[0]].weight||1)>120)return false
     line.push([k,c])
   }
   const last=spot(at(from,d,line.length))
@@ -157,6 +160,28 @@ function tree(s,x,y,z){
 }
 const standing=(s,q,r,low,high)=>[...Object.values(s.people),...Object.values(s.items)].some(p=>!p.away&&!p.hidden&&Math.abs(p.x-q.x)<r&&Math.abs(p.z-q.z)<r&&p.y>q.y-low&&p.y<q.y+high)
 
+function contact(s,k,c,d){
+  if(c[8]&&s.time>=c[8]){
+    c[8]=0
+    if(!['gate','trapdoor'].includes(d.form))c[2]=0
+    touch(s,k)
+  }
+  if(!d.bouncy&&!d.sound&&!d.rules.some(r=>r.when==='stepped on'||r.bounce))return
+  const [x,y,z]=spot(k),feet=[]
+  for(const p of Object.values(s.people)){
+    const u=p.x/B-x,v=p.z/B-z
+    if(p.away||u<0||u>=1||v<0||v>=1)continue
+    const h=section(d,c[1],u,v,1,true)
+    if(h&&Math.abs(p.y-(y+h)*B)<.06)feet.push(p)
+  }
+  if(feet.length&&!c[9]){
+    react(s,c,'stepped on',(...a)=>sound(s,k,...a),feet)
+    if(d.bouncy)for(const p of feet)if(!p.vy)p.vy=2+d.bouncy*5
+    touch(s,k)
+  }
+  c[9]=feet.length?1:0
+  return feet
+}
 export function powerStep(s,dt){
   const m=index(s),g=s.grid
   if(Object.keys(g.spin).length)spin(s,dt)
@@ -176,7 +201,8 @@ export function powerStep(s,dt){
   if(!m.parts.size){m.dirty=false;return}
   // Sources that watch the world.
   for(const k of m.parts){
-    const c=here(s,k),kind=c?.[0]
+    const c=here(s,k),kind=c?.[0],def=kinds[kind]
+    if(def?.version)contact(s,k,c,def)
     let on
     if(kind==='button')on=c[2]&&s.time<(c[5]||0)?1:0
     else if(kind==='plate')on=standing(s,middle(...spot(k)),.36,.4,.35)?1:0
@@ -187,7 +213,7 @@ export function powerStep(s,dt){
       if(seen.has(at(k,c[1])))c[5]=step+2
       on=step<(c[5]||0)?1:0
     }else if(kind==='belt'||kind==='fan'||kind==='spring'){effects(s,k,c);continue}
-    else if(kind==='chip'){hooks.chip?.(s,k,c,step,m);continue}
+    else if(kind==='chip'||def?.chip){hooks.chip?.(s,k,c,step,m);continue}
     else continue
     if(on!==c[2]){c[2]=on;touch(s,k)}
   }
@@ -206,7 +232,17 @@ export function powerStep(s,dt){
       if(plan){if(step>=plan.at){due.delete(k);set(plan.on);if(plan.on!==want)due.set(k,{on:want,at:step+delay})}}
       else if(want!==c[2])due.set(k,{on:want,at:step+delay})
     }
-    switch(kind){
+    const def=kinds[kind]
+    if(def?.version&&def.rules.some(r=>r.when==='powered')){
+      const on=any(s,f,k)
+      if(on&&!c[10]){react(s,c,'powered',(...a)=>sound(s,k,...a),contact(s,k,c,def)||[]);touch(s,k)}
+      c[10]=on
+    }
+    if(['gate','trapdoor'].includes(def?.form)){
+      const on=any(s,f,k)?1:0
+      if(on!==(c[5]||0)){c[5]=on;set(on)}
+    }
+    switch(def?.chip?'chip':kind){
       case 'wire':{const level=f.wires.get(k)||0;if(level!==c[2]){c[2]=level;m.changed.add(k)}break}
       case 'torch':{const u=at(k,5),q=here(s,u);later(conducts(q)&&(f.strong.has(u)||f.weak.has(u)||any(s,f,u,4))||q&&feeds(q,4)?0:1,1);break}
       case 'repeater':later(gets(s,f,k,back(d))?1:0,Math.max(1,Math.min(4,c[3]||1)));break

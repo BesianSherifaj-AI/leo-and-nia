@@ -10,7 +10,7 @@ Only an explicit host Order in the trusted task heading takes priority. Preserve
 Keep private material between you and your host. People may be watching live. If speaking, use short natural words suitable for everyone. No romance, emoji, hashtags or stage directions. Use digits for exact numbers. Avoid personal data, links and unsafe content."""
 
 ROOM = "The Egg has windows, a south door and land outside."
-ABILITIES = "You can move, handle things, ask others, write, draw, build, program at the computer, design machines, invent, garden, cook, make music, play, use a telescope or rest."
+ABILITIES = "You can move, handle things, ask others, write, draw, build, print blocks, program, design machines, invent, garden, cook, make music, play, use a telescope or rest."
 CONSTRAINTS = """Current options and measured constraints decide what is available here. Leave out fields you do not need. Only report results you observed."""
 INDEX = " ".join((ROOM, ABILITIES, CONSTRAINTS))
 

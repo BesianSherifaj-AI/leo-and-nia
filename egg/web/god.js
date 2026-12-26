@@ -182,7 +182,7 @@ export function god(s,life){
   }
   const block=(what,...a)=>['press','undo'].includes(what)?what==='undo'?void undo():change(what,...a):track(()=>change(what,...a))
   function change(what,at,kind,dir,data){
-    if(what==='clear'){s.grid=freshGrid();s.prints=[];if(s.forms?.length){s.forms=[];s.formRev=(s.formRev||0)+1}s.noteRev=(s.noteRev||0)+1;s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
+    if(what==='clear'){s.grid={...freshGrid(),types:s.grid.types,fabricator:s.grid.fabricator};s.prints=[];if(s.forms?.length){s.forms=[];s.formRev=(s.formRev||0)+1}s.noteRev=(s.noteRev||0)+1;s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
     if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;clearSite(s,m);s.prints=(s.prints||[]).filter(q=>q.make!==m.id);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
     const [x,y,z]=cube(at)
     if(what==='place'){const why=place(s,x,y,z,kind,num(dir,0,5,0),num(data,0,99,0));if(why)throw Error(why)}

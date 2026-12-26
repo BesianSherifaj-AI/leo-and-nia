@@ -1,7 +1,8 @@
 // Starter designs. The host can drop them into the world, and a resident may take one as the
 // base of an own idea. Everything here uses the same parts that the residents have.
 import {checkThing} from './things.js'
-import {place,dig,kinds,cell,put,reserved,B,cellOf,TOP} from './grid.js'
+import {bindTypes,resolveBlock} from './blockkit.js'
+import {place,dig,kinds,cell,put,reserved,B,cellOf,TOP,palette} from './grid.js'
 
 const part=(name,shape,at,size,color,more)=>({name,shape,at,size,color,...more})
 const wheel=(x,z,r=2)=>part('wheel','wheel',[x,r/2,z],[.8,r,r],'#2b2f36',{moves:'roll',axis:'x'})
@@ -75,4 +76,16 @@ export const characters=[
   ['Nell','You worry about everybody and bring people together.'],['Rafa','You live for football and talk about it all day.'],['Wren','You wake up early and like the sky better than the ground.'],['Dov','You bargain about everything and always have a plan B.'],
   ['Maya','You are a leader who gives credit to others.'],['Gus','You are grumpy in the morning and soft in the evening.'],['Elin','You build bridges, real ones and between people.'],['Hugo','You are vain, stylish and surprisingly brave.']
 ]
+// Search words are matched against both the visible label and the material.
+export function searchBlocks(s,term='',family='all'){
+  bindTypes(s)
+  const word=term.trim().toLowerCase(),id=resolveBlock(s,word)
+  const saved=Object.keys(s.grid?.types||s.types||{}).reverse()
+  const ordered=[...saved,...palette.filter(k=>kinds[k].form!=='cube'),...palette.filter(k=>kinds[k].form==='cube')]
+  return ordered.filter(k=>{
+    const d=kinds[k]
+    return (family==='all'||(family==='saved'?d.version:d.family===family))&&
+      (!word||id===k||[d.name,d.material,d.family,d.form,d.by].join(' ').toLowerCase().includes(word))
+  })
+}
 export {place,dig,TOP}

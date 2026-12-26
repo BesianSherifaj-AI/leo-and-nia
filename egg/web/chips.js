@@ -1,6 +1,7 @@
 // Programs. A chip in the block world runs one ten times a second, and the computer in the
 // Egg runs them on demand. Residents write them themselves, see the real output and the real errors.
 import {compile,createRun,evaluate} from './code.js'
+import {resolveBlock,blockLabel} from './blockkit.js'
 import {hooks} from './power.js'
 import {soundNote} from './band.js'
 import {B,TOP,cell,put,place,dig,touch,key,spot,dirs,kinds,sound,palette} from './grid.js'
@@ -100,7 +101,14 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
   if(!p.ok)return {ok:false,error:'line '+p.line+': '+p.message,out:'',design}
   const at=(v,max,what)=>{v=Math.round(need(v,what));if(v<0||v>=max)throw Error(what+' must be from 0 to '+(max-1)+', not '+v);return v}
-  const kind=k=>{k=String(k).toLowerCase();if(k==='air'||k==='')return '';if(!kinds[k]||kinds[k].hidden)throw Error('there is no block called '+k);return k}
+  const named=new Set()
+  const kind=k=>{
+    if(k==='air'||k==='')return ''
+    const id=resolveBlock(s,k)
+    if(!id)throw Error('there is no block called '+k)
+    if(id!==k&&!named.has(k)){print('Used '+blockLabel(id)+' for '+k+'.');named.add(k)}
+    return id
+  }
   const set=(k,x,y,z,dir=0,num=0)=>{if(x<0||y<0||z<0||x>=ROOM.w||y>=ROOM.h||z>=ROOM.d)return;const id=key(x,y,z);if(!k)design.cells.delete(id);else{if(design.cells.size>=16000)throw Error('a design holds 16000 blocks at most');design.cells.set(id,[x,y,z,k,dir,num])}}
   const facing=v=>v===undefined||v===null?0:typeof v==='number'?v:Math.max(0,['north','east','south','west','up','down'].indexOf(String(v)))
   const area=(k,[x1,y1,z1,x2,y2,z2],hollow,dir,num)=>{
@@ -131,7 +139,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
       if(saved){f.ref=o.name;bindForms(s,[f])}
       design.forms.push(f);return null
     },
-    blocks:()=>palette.slice(),shapes:()=>Object.keys(shapes),colors:()=>Object.keys(colours),
+    blocks:([family])=>[...palette,...Object.keys(s?.grid?.types||{})].filter(k=>!family||kinds[k]?.family===family).map(blockLabel),shapes:()=>Object.keys(shapes),colors:()=>Object.keys(colours),
     save:([name,text])=>{name=words(name).slice(0,30);files[name]={text:words(text).slice(0,8000),by:n};wrote.push(name);return null},
     load:([name])=>{const f=files[words(name)];if(!f)throw Error('there is no file '+words(name));return f.text},
     files:()=>Object.keys(files),data:()=>JSON.parse(JSON.stringify(data)),

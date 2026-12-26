@@ -34,7 +34,7 @@ greet: a handshake, high five, fist bump, hug or holding hands with a person. It
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (board), build (small model on the rug), outside build (houses, towers, anything big, by hand), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+start: a longer activity of your own. draw (board), build (small model on the rug), outside build (houses, custom blocks, printing), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (piano), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
 ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
@@ -400,7 +400,7 @@ logic: torch gives power unless the block under it is powered (NOT). and gives p
 machines: lamp shines. door is a real door (kind door, not a plain block), people open it by hand and power opens it too. piston pushes the block in front, sticky also pulls it back. motor turns everything attached to its front, data 1 slow to 20 fast. fan blows. belt carries. launcher shoots a foam ball. rocket is a firework. note plays a tone, data 0 to 24. spring throws people up. display shows the number it gets or the text of a chip next to it.
 Also: chest (keeps things), sign (words, with set text), ladder, sapling (grows into a tree), flower, torchlight.
 """ + CARE
-INVENT = """You invent a gadget and build it from simple parts. This legacy tool makes gadgets with predefined powers.
+INVENT = """For your own block types, parts or printed copies choose outside build. Here you invent a gadget and build it from simple parts. This legacy tool makes gadgets with predefined powers.
 Think of a box: x 0 left to 10 right, y 0 bottom to 10 top, z 0 front to 10 back. Every part has a name, a shape, at [x,y,z] for its middle, size [width,height,depth] in the same units, tilt [x,y,z] in degrees (a tube stands upright, tilt 90 around x lays it from front to back), a color, and how it moves: still, spin, roll (wheels), swing, bob or blink, around an axis x, y or z. glow makes it shine.
 shape: plain bodies box, ball, tube, cone, wheel, ring, or finished machine parts, which fill the size you give them: gear, propeller, tyre, rim (they turn around x), spring, pipe, bolt, antenna (upright along y), elbow, seat, wing (points to the right), fin, dish, lens, screen, button, lever, handle, engine, exhaust, tank, grille, chain, hook, bell, bulb, horn, mask, crystal, sail.
 Parts must touch each other, so work out where each one ends: a part at y 5 with height 2 reaches from 4 to 6.
@@ -534,7 +534,7 @@ def request(kind, c):
         fields = dict(think=words(200), look=one(list(dict.fromkeys(up + land + ["own direction"]))), direction=number(0, 359), height=number(0, 90), zoom=one(list(ZOOM)), then=one(["look", "leave"]))
         return SKY, text, fields, dict(temperature=.7)
     if kind == "site":
-        kinds = [tidy(k, 14) for k in c.get("kinds") or []]
+        kinds = [tidy(k, 36) for k in (c.get("kinds") or []) + (c.get("ownBlocks") or [])]
         wide, deep = int(c.get("w") or 24), int(c.get("d") or 24)
         side, big = max(wide - 1, deep - 1, 39), bool(c.get("roomy"))
         corner, spot = some(number(0, side), 3, 3), some({"type": "number"}, 3, 3)
@@ -542,12 +542,17 @@ def request(kind, c):
         fields = dict(see=words(160), shapes=some(shape, 0, 8), program=words(5000 if big else 1200), remove=some(obj(**{"from": corner, "to": corner}), 0, 3), unshape=some(words(6), 0, 6),
                       press=some(number(0, side), 0, 3), then=one(["keep going", "finished", "give up"]), title=words(40))
         if kinds:
-            fields["place"] = some(obj(part=words(24), kind=one(kinds), **{"from": corner, "to": corner}, facing=one(FACING), data=number(0, 40), hollow={"type": "boolean"}), 0, 10)
+            fields["place"] = some(obj(part=words(24), kind=words(40), **{"from": corner, "to": corner}, facing=one(FACING), data=number(0, 40), hollow={"type": "boolean"}), 0, 10)
         text = (f"Site x 0–{wide-1}, z 0–{deep-1}, y 0–39. Layers from ground up, dot is empty.\n" +
                 excerpt(str(c.get("view") or ""), 1200 if compact(c) else 9000 if big else 5200) + "\n" + _text(c, "shapes", 320 if compact(c) else 1600) + "\n" + _text(c, "power", 400) +
                 "\nplace or remove areas, add shapes, unshape by id (f12), press a switch at [x,y,z] or use a program.")
-        plain = [k for k in c["plain"] if k in kinds] if isinstance(c.get("plain"), list) else []
-        rules = SITE if c.get("_room", 48000) < 13000 else manual.SITE.replace("{blocks}", ", ".join(plain) or "none listed")
+        from ability_blocks import FAMILIES, BLOCKS
+        plain = [k for k in c.get("plain") or [] if k in kinds]
+        labels = ", ".join(plain) if 0 < len(plain) <= 12 else FAMILIES
+        rules = SITE if c.get("_room", 48000) < 13000 else manual.SITE.replace("{blocks}", labels)
+        if c.get("kit"):
+            rules += BLOCKS if not compact(c) else ' In program use one JSON command with op list, design, print, queue, take or undo. Ask for {"op":"list","family":"design"} for fields.'
+        text += "\n" + _text(c, "kit", 1500)
         text += ("\nFor an edit, start with see (what is here before the edit), then the operation and then. "
                  "place takes a list of {part, kind, from, to, facing, data, hollow}. A single block has equal corners. "
                  "Only site results show what was placed. A note changes no blocks.")

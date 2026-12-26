@@ -31,6 +31,7 @@ import {start as begin_} from './express.js'
 import {resolve} from './cues.js'
 import {zone} from './nav.js'
 import {B} from './grid.js'
+import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
 const has=(text,list)=>list.find(k=>text.toLowerCase().includes(k))
@@ -243,7 +244,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // Who thinks: their nature, their life so far and what they carry in themselves.
   function facts(n){
     const m=s.minds[n],peer=peerOf(s,n)
-    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self:selfFacts(s,model()),plain:siteKinds.plain,roomy:roomy(),
+    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self:selfFacts(s,model()),roomy:roomy(),
       past:m.past||'',crew:others(s,n).length+1,story:m.story||[],feeling:m.feeling||'',goal:m.goal||''}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
@@ -289,7 +290,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const reports=(m.heard||[]).filter(q=>s.time-q.at<30).map(q=>q.what)
         c.story=c.story.filter(line=>!reports.some(text=>line.endsWith(text)))
       }
-      const workImage=['stroke','sky','code','moves'].includes(kind)||kind==='look'&&work?.show
+      const workImage=['stroke','sky','code','moves'].includes(kind)||kind==='look'&&work?.show||kind==='site'&&!!c.image
       const visible=eyesOpen(s,n)&&model()?.sees!==false
       const change=thread?.recheck||0
       const lines=mode==='both'||mode==='list'||change?before.lines.filter(row=>kind!=='hear'||!row.endsWith('Your host addressed you.')):[]
@@ -618,9 +619,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     }],
     site:(n,a)=>{
       const q=s.grid.makes.find(m=>m.id===a.make),mates=others(s,n).filter(k=>s.minds[k].doing?.make===a.make&&s.minds[k].doing.kind==='site')
-      return [{kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),shapes:shapesText(s,q),w:q.w,d:q.d,power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
+      return [{...siteKit(s,n,q,model()?.sees&&s.minds[n].vision!==false&&eyesOpen(s,n)),kinds:siteKinds.all,plain:siteKinds.plain,subject:a.idea||q.idea,must:!!a.must,view:siteView(s,q),shapes:shapesText(s,q),w:q.w,d:q.d,power:powerText(s,q),done:q.log.slice(),turn:q.turn,limit:a.must?26:18,
         with:mates.length?'You build this together with '+mates.join(', ')+'. '+mates.map(k=>k+' works on: '+(s.minds[k].doing.see||'nothing yet')).join('. '):''},r=>{
         const jobs=[],taken=new Set(Object.keys(s.grid.cells)),busy=new Set(Object.entries(s.grid.cells).filter(([,c])=>c[0]!=='wire'&&siteKinds.parts.has(c[0])).map(([k])=>k));a.mark=a.lines||0
+        prepareTurn(s,n,q,r,jobs)
         for(const w of r.remove){const list=spread(q,{...w,kind:''}).filter(([x,y,z])=>s.grid.cells[x+','+y+','+z]);for(const c of list){const k=c.slice(0,3).join();taken.delete(k);busy.delete(k)};if(list.length)jobs.push({text:'took away '+JSON.stringify(w.from)+' to '+JSON.stringify(w.to),ops:cut(list),keep:true})}
         const once=new Set();for(const w of r.place){const same=JSON.stringify([w.kind,w.from,w.to,w.facing,w.data]);if(once.has(same))continue;once.add(same);let all=spread(q,w);
           // A wire runs along things and never eats its way through them.
@@ -634,12 +636,12 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           const res=runProgram(s,n,r.program,{files:s.files||{}}),cells=[...res.design.cells.values()].filter(c=>c[0]<q.w&&c[2]<q.d).map(([x,y,z,k,dir,num])=>[q.x+x,y,q.z+z,k,dir,num]).filter(([x,y,z,k])=>s.grid.cells[x+','+y+','+z]?.[0]!==k),forms=res.design.forms.map(f=>({...f,x:f.x+q.x*B,z:f.z+q.z*B})),out=res.out?' It printed: '+res.out.slice(0,200):''
           if(res.error){q.log.push('- your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.');if(r.then==='finished')a.failure=res.error}
           else if(!cells.length&&!forms.length)q.log.push('- your program placed nothing new.'+out)
-          else if(cells.length+forms.length*6>500){const p=startPrint(s,{name:q.name||a.idea||'the building',by:n,site:q,cells,forms});a.print=p.id;q.log.push('- your program: the flying printer lays '+cells.length+' blocks and '+forms.length+' shapes.'+out)}
+          else if(cells.length+forms.length*6>500&&!cells.some(c=>s.grid.types?.[c[3]])){const p=startPrint(s,{name:q.name||a.idea||'the building',by:n,site:q,cells,forms});a.print=p.id;q.log.push('- your program: the flying printer lays '+cells.length+' blocks and '+forms.length+' shapes.'+out)}
           else{const low=cells.sort((x,y)=>x[1]-y[1]);if(low.length)jobs.push({text:'your program: '+low.length+' blocks'+out,ops:cut(low),keep:true});for(let i=0;i<forms.length;i+=40)jobs.push({text:'your program: '+Math.min(40,forms.length-i)+' shapes',ops:[{op:'forms',list:forms.slice(i,i+40),make:q.id}],keep:true})}
           a.mark=-1
         }
         if(r.press.length===3)jobs.push({text:'pressed '+JSON.stringify(r.press),ops:[{op:'press',at:[q.x+r.press[0],r.press[1],q.z+r.press[2]]}],keep:true},{wait:1.4})
-        q.turn++;a.jobs=jobs;if(r.title&&!a.secret)a.name=r.title
+        finishTurn(s,jobs);q.turn++;a.jobs=jobs;if(r.title&&!a.secret)a.name=r.title
         s.heavy++
       }]
     },

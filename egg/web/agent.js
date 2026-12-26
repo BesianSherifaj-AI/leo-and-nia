@@ -3,7 +3,8 @@
 // what was measured, and describes the surroundings for the next decision.
 import {land,landmarks,pitch,boardSpots,stations,trees,campfire,pond,makers,lots,liesOn} from './places.js'
 import {zone} from './nav.js'
-import {B,cell,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
+import {blockLabel} from './blockkit.js'
+import {mapLetter,B,cell,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
 import {cutOff} from './power.js'
 import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
@@ -470,12 +471,12 @@ export function ground(s,m,list,taken){
   for(const [x,y,z] of out)taken.add(x+','+y+','+z)
   return {list:out,down}
 }
-const letters=Object.fromEntries(palette.map((k,i)=>[k,'WCROYGMTBNUPKAXDSLIHJEFQVZwcroygmtbnupkaxdslihjefqvz0123456789+*#@&%$~^'[i]||'?']));letters.head='='
 // What stands on the site, cut to the part that is in use, with rulers.
 export function siteView(s,m){
   let x0=99,x1=-1,z0=99,z1=-1,top=-1;const used=new Set()
   for(let y=0;y<40;y++)for(let z=0;z<m.d;z++)for(let x=0;x<m.w;x++){const c=cell(s,m.x+x,y,m.z+z);if(c){used.add(c[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);top=y}}
   if(top<0)return ''
+  const letters=Object.fromEntries([...used].map((k,i)=>[k,mapLetter(i)]))
   const rows=[];let last='',from=0
   const flush=y=>{if(last)rows.push('y '+(from===y-1?from:from+' to '+(y-1))+':\n'+last)}
   for(let y=0;y<=top;y++){
@@ -485,7 +486,7 @@ export function siteView(s,m){
     if(now!==last){flush(y);last=now;from=y}
   }
   flush(top+1)
-  return 'Each row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+[...used].map(k=>letters[k]+' '+k).join(', ')
+  return 'Each row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+[...used].map(k=>letters[k]+' '+blockLabel(k)).join(', ')
 }
 // The free shapes on a site, in the same block units that place them.
 export function shapesText(s,m){

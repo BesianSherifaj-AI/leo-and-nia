@@ -27,6 +27,10 @@ const geometry={
   arch:()=>{const p=[[-.5,-.5],[-.34,-.5],[-.34,.06]];for(let i=1;i<24;i++){const a=PI-i*PI/24;p.push([.34*Math.cos(a),.06+.3*Math.sin(a)])}p.push([.34,.06],[.34,-.5],[.5,-.5],[.5,.5],[-.5,.5]);return soft(prism(p),.5)},
   ring:()=>{const g=new T.TorusGeometry(.4,.1,18,56);g.scale(1,1,5);return g}
 }
+export function printForm(f,solids){
+  if(f.shape==='custom')return solidGeometry(solids,f.ref)
+  return f.shape==='stairs'?stairs(Math.max(2,Math.min(40,Math.round(f.h/.25)))):(geometry[f.shape]||geometry.box)()
+}
 export function solidGeometry(solids,ref,detail){
   const {positions,normals,indices}=compileSolid(solids,ref).mesh(detail)
   const g=new T.BufferGeometry()

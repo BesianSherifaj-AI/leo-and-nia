@@ -1,3 +1,6 @@
+import {createFlyingHeads,droneBody} from './printerview.js'
+import {printGeometry} from './printslice.js'
+import {onBed} from './printer.js'
 import {machineView} from './workview.js'
 import {isMachine} from './things.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
@@ -102,6 +105,11 @@ export function createOutside({scene,parent,fx,make,dot}){
   function assemble(t){
     const root=group(gear),body=group(root),still=group(body),spinning=[],scale=thingSize(t)/10
     body.scale.setScalar(scale)
+    if(t.printed){
+      const m=mesh(body,keep(printGeometry(t.printed,ready||{},t.printed.span/scale)),keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.49})))
+      m.userData.thing=t.id
+      return {root,body,moving:[],size:t.printed.span,travel:0,turn:0}
+    }
     t.parts.slice(0,t.done??99).forEach((q,i)=>{
       const mover=q.moves!=='still'||q.glow,g=mover?group(body,q.at[0]-5,q.at[1],q.at[2]-5):still
       const spot=mover?[0,0,0]:[q.at[0]-5,q.at[1],q.at[2]-5]
@@ -125,8 +133,9 @@ export function createOutside({scene,parent,fx,make,dot}){
   function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
   function gadgets(s,dt,time){
-    const live=new Set()
+    const live=new Set(),building=s.fabrication?.legacy?.id||(s.grid&&onBed(s)?.id)
     for(const t of s.things||[]){
+      if(building===t.id)continue
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
       if(isMachine(t)){
         let v=models.get(t.id)
@@ -199,14 +208,14 @@ export function createOutside({scene,parent,fx,make,dot}){
     lamps.forEach((l,j)=>{const g=near[j];l.intensity=g?(2+9*dark)*g[4]:0;if(g){l.position.set(g[0],g[1]+.2,g[2]);l.color.set(g[3])}})
   }
   // The flying printer. It hangs over the place where the next piece goes and sets it down.
-  const printer=group(site),blades=[];printer.visible=false
-  {const shell=group(printer);oval(shell,0xf4efe4,0,0,0,.42,.17,.42);cyl(shell,0x1f8a86,0,-.12,0,.3,.2,.14,24);cyl(shell,0xd9a94e,0,-.24,0,.09,.03,.14,16);for(let i=0;i<4;i++){const a=PI/4+i*PI/2,x=.62*Math.sin(a),z=.62*Math.cos(a);pipe(shell,0x344640,.03,[[.2*Math.sin(a),.03,.2*Math.cos(a)],[x*.8,.07,z*.8],[x,.08,z]],3);torus(shell,0x2f74c9,x,.1,z,.24,.022).rotation.x=PI/2}bake(shell)
-    for(let i=0;i<4;i++){const a=PI/4+i*PI/2,g=group(printer,.62*Math.sin(a),.11,.62*Math.cos(a));box(g,0x2b2f36,0,0,0,.42,.012,.05);blades.push(g)}}
+  const printer=group(site),blades=droneBody(printer,keep);printer.visible=false
   const beam=mesh(site,new T.CylinderGeometry(.018,.07,1,12,1,true),basic(0x8fe8ff,{transparent:true,opacity:.55,blending:T.AdditiveBlending,depthWrite:false}),0,0,0,false),head=v3()
+  const heads=createFlyingHeads(site,keep)
   function print(s,dt,time){
-    const q=s.printer;printer.visible=beam.visible=!!q;if(!q)return
+    const q=s.printer;printer.visible=beam.visible=!!q;if(!q){heads(s,printer.position);return}
     if(!printer.userData.on)head.set(q.x,q.y+1,q.z);printer.userData.on=true;const v=1-Math.exp(-dt*9);head.x+=(q.x-head.x)*v;head.y+=(q.y-head.y)*v;head.z+=(q.z-head.z)*v
     printer.position.set(head.x,head.y+.05*Math.sin(time*2.3),head.z);printer.rotation.set(.05*Math.sin(time*1.7),time*.2,.05*Math.cos(time*1.4));for(const b of blades)b.rotation.y=time*34
+    if(heads(s,printer.position)){beam.visible=false;return}
     const t=q.to||[q.x,q.y-1,q.z],a=printer.position.clone().add(v3(0,-.3,0)),b=v3(...t),l=a.distanceTo(b);beam.position.copy(a).lerp(b,.5);beam.scale.set(1,l,1);beam.quaternion.setFromUnitVectors(v3(0,1,0),a.sub(b).normalize());beam.material.opacity=.4+.2*Math.sin(time*40)
   }
   // The host's flag, planted wherever they want something to happen.

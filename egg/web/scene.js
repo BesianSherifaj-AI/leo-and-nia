@@ -1,4 +1,4 @@
-/* SIM â€¢ The Egg. All scenery, character meshes and materials are procedural.
+/* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
 import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
@@ -14,7 +14,11 @@ import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
 import {pots,boardSpots,land} from './places.js';
 import {looks} from './cast.js';
+import * as blockSurfaces from './materials.js';
+import {useBlockMaterials} from './blockfinish.js';
 import * as T from './vendor/three.module.min.js';
+// Blocks share the real surfaces of the room.
+useBlockMaterials(blockSurfaces);
 
 const PI=Math.PI, TAU=2*PI, Y=new T.Vector3(0,1,0), Z=new T.Vector3(0,0,1);
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);

@@ -15,7 +15,7 @@ import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade 
 import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {freshCast} from './cast.js'
-import {noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
+import {surfaceBelow,noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 import {slope,near as formsNear,formAt} from './forms.js'
 import {owns,support} from './mechanics.js'
 import {deskSeat} from './deskpose.js'
@@ -1492,8 +1492,9 @@ function physics(s,dt,events){
       if(b.y<=floor){
         b.y=floor
         if(b.vy< -1)noise(s,null,b,id+' impact',6)
-        b.vy=b.vy< -1?-b.vy*bounce(id):0
-        const drag=Math.exp(-dt*(id==='football'?.95:id==='ball'?1.65:id==='cube'?4.5:3))
+        const surface=wild&&surfaceBelow(s,b.x,floor-h[id],b.z)
+        b.vy=b.vy< -1?-b.vy*(surface?.bouncy||(surface?.soft?.1:bounce(id))):0
+        const drag=Math.exp(-dt*(surface?.slick?.08:surface?.soft?8:id==='football'?.95:id==='ball'?1.65:id==='cube'?4.5:3))
         b.vx*=drag;b.vz*=drag
         // On a slope it rolls, the steeper the faster. Boxes and pens stay where they are until it gets steep.
         const lean=wild&&s.forms?.length&&slope(s,b.x,b.z,b.y-h[id]);if(lean&&(['ball','football','orange','apple'].includes(id)||Math.hypot(...lean)>.7)){b.vx-=lean[0]*6.6*dt;b.vz-=lean[1]*6.6*dt}
