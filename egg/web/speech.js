@@ -72,7 +72,9 @@ export function createSpeech(s,api){
     const {id,key,who,text,ask,at,until,elapsed}=s.caption
     const clip=clips.get(key),speed=worldPace(s)
     const word=clip?.words?.findLast(w=>w[0]<=elapsed)
-    return {id,key,who,text,ask,at,until,elapsed,word:word?.slice(1),part:piece(text,elapsed||0,clip?.seconds||(until-at)/speed-.9,clip?.words)}
+    const seconds=clip?.seconds||Math.max(.1,(until-at)/speed-.9)
+    // The film crew cuts between words. It needs the measured times of this recording.
+    return {id,key,who,text,ask,at,until,elapsed,seconds,words:clip?.words,word:word?.slice(1),part:piece(text,elapsed||0,seconds,clip?.words)}
   }
   function mouth(n){
     const c=s.caption
