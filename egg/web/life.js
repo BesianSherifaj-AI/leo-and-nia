@@ -858,6 +858,14 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           a.log.push(a.told)
           if(r.then==='finished')r.then='keep going'
         }
+        // Which named parts were refused and never drawn since. Said once at the
+        // end, because a note about them is easily taken for the drawing.
+        const lost=(r.skipped||[]).map(t=>t.match(/^stroke \d+ \(([^)]*)\)/)?.[1]).filter(Boolean)
+        a.leftOut=[...new Set([...(a.leftOut||[]),...lost])].filter(p=>!r.strokes.some(t=>t.part===p))
+        if(r.then==='finished'&&a.ops?.length&&a.leftOut.length&&!a.leftOutTold){
+          a.leftOutTold=true;r.then='keep going'
+          a.log.push('Not on the sheet: '+a.leftOut.join(', ')+'. '+(a.leftOut.length>1?'They were':'It was')+' left out earlier and not drawn since. If the picture is complete without '+(a.leftOut.length>1?'them':'it')+', finish again.')
+        }
         if(r.then==='finished'&&!a.ops?.length){
           a.log.push(refused(a,'draw','No drawing was submitted. A title, plan or note makes no marks.'))
           r.then='keep going'
@@ -1153,6 +1161,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const room=roomFor(s,n),members=room?.members
         if(a.later&&!a.mine)tell(n,canned(n,a.later,{title:a.title}))
         if(a.mine&&a.kind==='music'&&(a.playing||a.begun)&&s.tune)record(s,n,'music','finished playing'+(a.title?' “'+a.title+'”':''))
+        if(a.kind==='draw'&&!a.secret&&a.ops?.length)a.told=[drawnParts(a.ops),a.leftOut?.length?'Not on it: '+a.leftOut.join(', ')+'.':''].filter(Boolean).join(' ')
         remembered(n,a,true)
         finishDoing(s,n);hold[n]=s.time+(m.doing?.1:demo()?.6+random()*1.6:.6)
         if(!m.doing&&row){

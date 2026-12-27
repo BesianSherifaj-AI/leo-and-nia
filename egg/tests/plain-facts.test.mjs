@@ -136,3 +136,24 @@ test('changing windows in turn is counted, and an empty workshop says that nothi
   assert.equal(turn('run','It ran.\n5'),'It ran.\n5')
   assert.equal(turn('open app','Opened workshop.'),'Opened workshop.','work in between starts a new count')
 })
+test('a part that was left out is named once at the end, and again in the result if it stays away',async()=>{
+  for(const repaired of [false,true]){
+    const s=createWorld(),done=[];let k=0
+    s.settings={auto:false,manner:'ask',wishes:'always'}
+    const mark=(part,color)=>({d:'M40 40L60 40',part,color}),base={then:'finished',say:'',note:''}
+    const answers=[{...base,strokes:[mark('head','none'),mark('tail','black')]},{...base,strokes:[]},{...base,strokes:repaired?[mark('head','black')]:[]}]
+    const life=createLife(s,{brain:async(kind,c)=>{
+        if(kind==='act'){done.push(c);return {mode:'pause',text:'',edits:[]}}
+        if(kind!=='stroke')return {mode:'pass'}
+        done.push(c);return structuredClone(answers[k++]||{mode:'pause',text:'',edits:[]})
+      },ready:()=>true,demo:()=>false,eyes:()=>'room-image',picture:()=>'paper-image',model:()=>({ready:true,room:48000,sees:true}),
+      random:()=>.4,engaged:()=>false,changed(){},speak:()=>({timeline:{seconds:1,words:[0]}}),playCues(){}})
+    life.order('Leo',{text:'Draw a cat',steps:[{do:'start',activity:'draw',idea:'a cat',together:'alone'}],fin:false})
+    for(let i=0;i<6000&&!done.some(c=>/finished/.test(JSON.stringify(c.done||'')));i++){tick(s,.05);life.step();await null;await null}
+    assert.equal(k,3,'left out, then told once, then his own decision')
+    const said=done.map(c=>(c.done||[]).at(-1)||'')
+    assert.match(said[1],/^did not work|Left out stroke 1 \(head\): Color none/)
+    assert.match(said[2],/^Not on the sheet: head\. It was left out earlier and not drawn since\./)
+    assert.match(said.at(-1),repaired?/finished\. Drawn on it: tail, head\.$/:/finished\. Drawn on it: tail\. Not on it: head\.$/)
+  }
+})
