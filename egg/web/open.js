@@ -135,26 +135,38 @@ export const byId=(s,id)=>(s.things||[]).find(t=>t.id===id)
 // ---------- Walking anywhere ----------
 // Returns true on arrival, false when there is no way, undefined while walking.
 export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
+  const failWalk=why=>{a.walkFailure=why;return false}
+  const routeLength=(from,path,rest)=>{
+    let length=0,at=from
+    for(const q of path||[]){length+=dist(at,q);at=q}
+    for(const q of rest||[]){length+=dist(at,q);at=q}
+    return length
+  }
+  const budgetFor=length=>{a.walkAllowance=Math.max(a.walkAllowance||0,Math.max(0,1.3*length/speed-8))}
   // Budget travel once, so a moving target cannot keep extending a task forever.
   // Go already has its own distance-based timeout.
   if(a.op!=='go')a.walkAllowance??=Math.max(0,1.3*tripDistance(p,goal)/speed-8)
   if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null}
   else if(a.legs.length)a.legs[a.legs.length-1]=goal
-  if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){p.touch='The door of the Egg is locked, the host has closed it';return false}
+  if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){p.touch='The door of the Egg is locked, the host has closed it';return failWalk(p.touch)}
   while(a.legs.length>1&&dist(p,a.legs[0])<=(a.legs[0].pass||.3)){a.legs.shift();a.way=null}
   const leg=a.legs[0],last=a.legs.length===1,close=last?near:leg.pass*.6
   if(last&&dist(p,goal)<=near+.01){p.walk=0;return true}
   const free=(x,z,y)=>!k.blocked(s,n,x,z,y,true)
   if(!a.way){
-    if(straight(s,n,p,leg,(x,z,y)=>Math.hypot(x-leg.x,z-leg.z)<close||free(x,z,y),p.y))a.way=[leg]
+    if(straight(s,n,p,leg,(x,z,y)=>Math.hypot(x-leg.x,z-leg.z)<close||free(x,z,y),p.y)){
+      a.way=[leg]
+      budgetFor(routeLength(p,a.way,a.legs.slice(1)))
+    }
     else{
-      if((a.tries=(a.tries||0)+1)>7)return false
+      if((a.tries=(a.tries||0)+1)>7)return failWalk(p.touch||'No clear route on foot')
       // After a scrape at a corner the next path keeps a hand's width away from everything, where there is room for it.
-      const clear=(x,z,y)=>free(x,z,y)&&free(x+.12,z,y)&&free(x-.12,z,y)&&free(x,z+.12,y)&&free(x,z-.12,y)
+      const clear=(x,z,y)=>free(x,z,y)&&free(x+.25,z,y)&&free(x-.25,z,y)&&free(x,z+.25,y)&&free(x,z-.25,y)
       let r=a.tries>1?plan(s,n,p,leg,close,clear,2600,free):{}
       if(!r.path)r=plan(s,n,p,leg,close,free)
-      if(!r.path){const door=closedDoor(s,p.x,p.y,p.z);p.touch='No way on foot to there'+(door?'. A closed '+door.name+' is '+door.d.toFixed(1)+' m from you, use '+door.name+' opens it':'');return false}
+      if(!r.path){const door=closedDoor(s,p.x,p.y,p.z);p.touch='No way on foot to there'+(door?'. A closed '+door.name+' is '+door.d.toFixed(1)+' m from you, use '+door.name+' opens it':'');return failWalk(p.touch)}
       a.way=r.path.length?r.path:[leg]
+      budgetFor(routeLength(p,a.way,a.legs.slice(1)))
     }
   }
   while(a.way.length>1&&dist(p,a.way[0])<.22)a.way.shift()
@@ -169,8 +181,9 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   if(speed>=3)speed=runPace(a,speed,d-(last&&a.way.length===1&&!meeting?near:0),dt)
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
-  if(k.move(s,n,(next.x-p.x)/d*step,(next.z-p.z)/d*step)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
-  const who=p.touch.replace('Blocked by ','')
+  const sx=(next.x-p.x)/d*step,sz=(next.z-p.z)/d*step
+  if(k.move(s,n,sx,sz)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
+  const who=String(p.touch||'').replace('Blocked by ','')
   a.stuck=(a.stuck||0)+dt
   if(s.people[who]){
     // Walk around somebody. When both keep dodging, they squeeze past each other.
@@ -179,11 +192,11 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
     return
   }
   // Slide along an edge, then think again.
-  const ex=(next.x-p.x)/d*step,ez=(next.z-p.z)/d*step
+  const ex=sx,ez=sz
   // The smallest turn that is free wins, first on the side that worked last time.
   let slid=false;const lean=a.lean||1
   for(const o of [.3,.6,.9,1.2,1.5,1.8])for(const q of [lean,-lean])if(!slid&&k.move(s,n,ex*Math.cos(o*q)-ez*Math.sin(o*q),ex*Math.sin(o*q)+ez*Math.cos(o*q))){slid=true;a.lean=q}
-  if(!slid||a.stuck>.5){a.way=null;a.stuck=0;if((a.tries=(a.tries||0)+1)>9)return false}
+  if(!slid||a.stuck>.5){a.way=null;a.stuck=0;if((a.tries=(a.tries||0)+1)>9)return failWalk('No clear route on foot; '+(p.touch||'an obstacle blocks the way'))}
 }
 const face=(p,to,dt,k,rate=5)=>{const d=wrap(angle(p,to)-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*rate,dt*rate));k.rest(p);return Math.abs(d)<.07}
 const lookAt=(p,to,dt)=>{const v=Math.atan2((to.y??1)-(p.y+1.6-p.crouch),Math.max(.3,dist(p,to)));p.pitch+=clamp(clamp(v,-1.2,1)-p.pitch,-dt*3,dt*3)}
