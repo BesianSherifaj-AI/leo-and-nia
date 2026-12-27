@@ -88,3 +88,20 @@ test('idle preparation retries a failed warm batch on a later start and stops wh
   skipped.start();skipped.dispose()
   await new Promise(resolve=>setTimeout(resolve,5))
 })
+
+test('a card that is busy with the model does not cost quality while pictures arrive in time',()=>{
+  let time=0
+  const g=governor('high',()=>time)
+  g.cover(true);g.cover(false);time=3000
+  const run=(frames,every,ms)=>{for(let i=0;i<frames;i++){time+=every;g.pace(every);g.measure(ms)}}
+  run(600,16.7,13);assert.equal(g.tier,'high')
+  run(120,33,13);assert.equal(g.tier,'low','really late pictures lower it')
+  run(900,16.7,2.1);assert.equal(g.tier,'high','2.1 ms at low leaves room for medium, then high')
+  // It never flips up and down for ever.
+  let flips=0,last=g.tier
+  for(let round=0;round<60;round++){
+    const heavy=g.tier==='high';run(120,heavy?33:16.7,heavy?14:2)
+    if(g.tier!==last){flips++;last=g.tier}
+  }
+  assert.ok(flips<14,'flips '+flips)
+})

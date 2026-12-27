@@ -133,7 +133,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   const timer=timers(gl,ms=>{if(auto)control.measure(ms)},!eyes)
   const shadows=gl.shadowMap.render
   let main=false,renderStats={},lastW,lastH,lastRatio
-  let opening,nextCheck=0,testing=false,measureAfter=0
+  let opening,nextCheck=0,testing=false,measureAfter=0,shownAt=0
   function cover(gate){
     opening=gate;control.cover(!!gate);prep.cover(!!gate)
     measureAfter=gate?Infinity:performance.now()+3000
@@ -164,6 +164,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     const before=gl.getRenderTarget(),q=tiers[dest?'low':control.tier]
     const w=dest?.width??gl.domElement.width,h=dest?.height??gl.domElement.height
     const input=post.frame(w,h,q,!!dest)
+    if(auto&&!dest&&!eyes){const now=performance.now();if(shownAt)control.pace(now-shownAt);shownAt=now}
     if(performance.now()>=measureAfter)timer.begin()
     prep.begin()
     try{
