@@ -478,7 +478,7 @@ panels.make.computers=c=>{
   c.bind(computers.sync);computers.setOpen(!document.body.classList.contains('clean'))
   return [computers.root]
 }
-panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','code'])
+panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','screen'])
 health=installStudio(app,panels,actions)
 for(const [id,label,pic] of panels.list){
   if(panels.nested.includes(id))continue

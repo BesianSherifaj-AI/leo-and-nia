@@ -28,7 +28,7 @@ const paths={
 }
 export function icon(name){
   const s=document.createElementNS(NS,'svg'),p=document.createElementNS(NS,'path')
-  s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');p.setAttribute('d',paths[name]);s.append(p);return s
+  s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');p.setAttribute('d',paths[name]??'');s.append(p);return s
 }
 // A block as a small picture: three visible faces in three shades of its own colour.
 export function cube(color,flat){
