@@ -451,7 +451,7 @@ test('a gate of eight blocks opens as one, a closed one still counts as the way 
 test('one answer names every mistake of a sheet, and lines may stand in any order',()=>{
   const why=t=>{try{sheet(lines(t),null,{},[]);return ''}catch(e){return e.message}}
   const said=why('new assembly x; add f frame; add q lampp on f top; add l lamp on f tp; wire q.in l.in; power l f; add b battery on f left 0 0; wat 3')
-  assert.match(said,/^Line 3 \(add q lampp on f top\): Unknown kind[^]*\nAlso line 4 \(add l lamp on f tp\): Face must be[^]*\nAlso line 8 \(wat 3\): Unknown command wat$/)
+  assert.match(said,/^Line 3 \(add q lampp on f top\): Unknown kind[^]*\nAlso line 4 \(add l lamp on f tp\): on f needs one of its faces: left, right, bottom, top, front, back\. This has tp[^]*\nAlso line 8 \(wat 3\): Unknown command wat$/)
   assert.ok(!/line 5|line 6/.test(said),'what follows from another mistake is not told as its own')
   const links=t=>sheet(lines(t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b).sort()
   const a='add f frame; add b battery on f top; add l lamp on f top 0.1 0; ',b='power b l; wire b.plus l.in'
@@ -614,4 +614,17 @@ test('placed water blocks are told to stand still, removed ones and stone are no
   const s=createWorld(),m={x:-24,z:52},put=kind=>{const a={count:1,ok:0},why=placeByHand(s,'Leo',a,[m.x+3,0,m.z+3,kind]);assert.equal(why,'');return a}
   assert.equal(put('stone').wet,undefined)
   put(null);assert.equal(put('water').wet,true)
+})
+test('a wheel on an axle takes the free end, and a face can be named with its edge',()=>{
+  const start='new assembly v; add f frame; add m motor on f bottom; add a axle on m shaft; ',told=[]
+  const ops=t=>{told.length=0;return sheet(lines(start+t),null,{},told)},joined=t=>ops(t).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  for(const t of ['add w wheel on a','add w wheel on a [0 0 0]','add w wheel on a 0.06 0 0']){
+    assert.ok(joined(t).some(q=>/^(a\.b w\.shaft|w\.shaft a\.b)$/.test(q)),t);assert.match(told.join(' '),/w sits on a\.b, the first free end of a/)
+  }
+  assert.throws(()=>ops('add w wheel on a; add w2 wheel on a'),/No shaft end of a is free\. Shaft ends of a: a\.a holds m\.shaft, a\.b holds w\.shaft/)
+  assert.throws(()=>ops('add l lamp on f'),/on f needs one of its faces: left, right, bottom, top, front, back\./)
+  const at=t=>ops(t).find(q=>q.op==='add'&&q.id==='l').at,[x]=at('add l lamp on f top left'),[y]=at('add l lamp on f top right')
+  // The frame is 0.2 m wide and the lamp 0.04 m.
+  assert.ok(Math.abs(x+.08)<1e-6&&Math.abs(y-.08)<1e-6,x+' '+y)
+  assert.ok(at('add l lamp on f top left back').every(Boolean))
 })

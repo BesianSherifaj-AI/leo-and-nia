@@ -276,6 +276,13 @@ export function sheet(rows,initial,shelf={},notices=[]){
           else{
             const end=tokens.length>2&&shaftEnd(tokens[1],tokens[2])
             if(end)tokens.splice(1,2,tokens[1]+'.'+end)
+            else if(parts.has(tokens[1])&&(tokens.length<3||Number.isFinite(Number(tokens[2])))){
+              // "wheel on a" names no end. The first free one is meant.
+              const on=tokens[1],{ports}=partSpec(find(on)),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
+              const free=turns.find(k=>!links.some(l=>l.a===on+'.'+k||l.b===on+'.'+k))
+              if(turns.length&&!free)throw Error('No shaft end of '+on+' is free. '+shaftEnds(on))
+              if(free){tokens[1]=on+'.'+free;if(turns.length>1)notices.push(id+' sits on '+on+'.'+free+', the first free end of '+on+'.')}
+            }
           }
           // "on m.shaft right" names the same single place twice.
           if(tokens[1]?.includes('.')&&['left','right'].includes(tokens[2]))tokens.splice(2,1)
@@ -298,12 +305,20 @@ export function sheet(rows,initial,shelf={},notices=[]){
           if(!own)throw Error('A '+kind+' has no shaft pin to put on '+at.join('.')+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
           // The shaft fixes the place, so an offset on it says nothing. Three numbers are a size.
           const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
-          if(given===2||given===1&&kind!=='axle'){
+          if(given===2||given===1&&kind!=='axle'||given===3&&tokens.slice(0,3).some(n=>Number(n)<.001)){
             if(tokens.splice(0,given).some(Number))notices.push(id+' sits on '+at.join('.')+', the numbers behind it were left out.')
           }
           axis={part:find(at[0]),pin:ends(at.join('.'),id+'.'+own)[0].split('.')[1],own}
         }else if(tokens[0]==='on'){
-          word();base=find(word());face=word()
+          word();base=find(word())
+          if(!Object.hasOwn(faces,tokens[0]))throw Error('on '+base.id+' needs one of its faces: '+Object.keys(faces).join(', ')+'.'+(tokens.length?' This has '+tokens[0]+'.':''))
+          face=word()
+          // "on f bottom left" stands at the left edge of that face.
+          const edge=[0,0,0]
+          while(Object.hasOwn(faces,tokens[0])&&faces[tokens[0]][0]!==faces[face][0]){
+            const [k,side]=faces[word()];edge[k]=side*Math.max(0,partSpec(base).size[k]-partSpec(p).size[k])/2
+          }
+          edge.splice(faces[face][0],1)
           const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
           // X Y Z from the middle of the face is understood too. A part always touches
           // the face it stands on, so the number that leads away from it is left out.
@@ -312,6 +327,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
             if(Number(off))notices.push(id+' touches '+base.id+' '+face+', '+'xyz'[axis]+' '+off+' was left out. Two numbers belong there, '+['y and z','x and z','x and y'][axis]+'.')
           }else if([1,3].includes(given)&&kind!=='axle')throw Error('on '+base.id+' '+face+' takes two numbers, across and along that face in metres. This has '+given+'.')
           if(Number.isFinite(Number(tokens[0]))){u=num(word());v=num(word())}
+          if(edge.some(Boolean)){u=(u||0)+edge[0];v=(v||0)+edge[1]}
         }else if(Number.isFinite(Number(tokens[0])))p.at=vector()
         if(kind==='axle'&&Number.isFinite(Number(tokens[0]))&&!Number.isFinite(Number(tokens[1]))){
           p.size=partSpec(p).size;p.size[0]=num(word())
