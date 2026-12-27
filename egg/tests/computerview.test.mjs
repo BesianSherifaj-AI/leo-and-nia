@@ -160,7 +160,7 @@ assert.deepEqual(sent('settings','nia'),[{op:'settings',pc:'nia',internet:false}
 assert.ok(calls.some(c=>c.data?.op==='settings'&&!c.data.pc&&c.data.startWithEgg===true))
 
 action('Sit at desk').click()
-action('Linux input').click()
+action('Arch Linux').click()
 assert.deepEqual(commands.slice(-2),[['pcSit','nia'],['pcInput','nia','linux']])
 action('Fresh Arch').click();await drain();assert.equal(sent('original','nia').length,0)
 allowed=true;action('Fresh Arch').click();await drain()
@@ -183,7 +183,8 @@ terminal.value='printf done'
 const form=walk(panel.root,n=>n.tag==='form'&&n.children.includes(terminal))
 await form.onsubmit({preventDefault(){}})
 assert.ok(panel.root.textContent.includes('done\nExit code 0'))
-action('Egg tools').click();assert.deepEqual(opened,['nia']);assert.deepEqual(commands.at(-1),['pcInput','nia','egg'])
+action('Egg workshop screen').click();assert.deepEqual(opened,['nia'])
+assert.deepEqual(commands.slice(-2),[['pcInput','nia','egg'],['program','app','','home','nia']])
 
 document.hidden=true;listeners.get('visibilitychange')()
 assert.equal(timers.size,0);assert.equal(urls.size,0);assert.equal(observer.targets.length,0)

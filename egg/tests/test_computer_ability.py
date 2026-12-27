@@ -123,6 +123,41 @@ class DesktopAbility(unittest.TestCase):
         ast.parse(blender.split('\n\n', 1)[1])
         self.assertIn('bpy.ops.export_scene.gltf', blender)
         self.assertIn('/drive/world/stool.glb', blender)
+
+    def test_screen_shortcuts_and_installed_app_routing(self):
+        context = dict(name='Leo', agency=2, attention={}, app='home',
+                       linux=dict(pc='leo', input='egg', installed=True))
+        cases = [
+            ({'do': 'linux'}, {'do': 'linux'}),
+            ({'do': 'linux', 'steps': [{'op': 'run', 'command': 'uname -r'}]},
+             {'do': 'linux', 'steps': [{'op': 'run', 'command': 'uname -r', 'wait': 5}]}),
+            ({'do': 'egg'}, {'do': 'egg'}),
+            ({'do': 'open app', 'name': 'terminal'},
+             {'do': 'linux', 'steps': [{'op': 'open', 'what': 'terminal'}]}),
+            ({'do': 'open app', 'name': 'browser'},
+             {'do': 'linux', 'steps': [{'op': 'open', 'what': 'browser'}]}),
+            ({'do': 'open app', 'name': 'files-of-linux'},
+             {'do': 'linux', 'steps': [{'op': 'open', 'what': '/drive'}]}),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw), patch.object(life.inference, 'room', return_value=48000), patch.object(
+                    life.inference, 'decide', return_value=raw):
+                answer = life.think('code', context)
+                self.assertEqual({key: answer[key] for key in expected}, expected)
+        context['linux']['installed'] = False
+        with patch.object(life.inference, 'room', return_value=48000), patch.object(
+                life.inference, 'decide', return_value={'do': 'open app', 'name': 'terminal'}):
+            answer = life.think('code', context)
+            self.assertEqual(answer['do'], 'open app')
+            self.assertEqual(answer['name'], 'terminal')
+
+    def test_linux_result_omits_whole_lines_and_reports_the_count(self):
+        rows = ['Newest result', *[str(j) + ' abcd' * 30 for j in range(20)], 'Last line']
+        excerpt = pc._output('\n'.join(rows), 420).splitlines()
+        self.assertEqual(excerpt[0], rows[0])
+        self.assertEqual(excerpt[-1], rows[-1])
+        self.assertIn(f'[{len(rows)-len(excerpt)+1} output line(s) left out]', excerpt)
+        self.assertTrue(all(line in rows for line in excerpt if not line.startswith('[')))
         page = manual.linux_help('linux page')
         self.assertIn('addEventListener', page)
         self.assertNotRegex(page, 'https?://|fetch\\(|XMLHttpRequest')

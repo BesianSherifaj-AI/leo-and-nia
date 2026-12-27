@@ -1,0 +1,186 @@
+"""Compare measured prompt facts against 30 recorded synthetic situations."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import re
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+EGG = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(EGG))
+with patch.dict(sys.modules, inference=SimpleNamespace()):
+    import life
+
+FIXTURE = EGG / "tests" / "fixtures" / "turn_facts_before.json"
+JPG = "data:image/jpeg;base64,AA=="
+BASE = dict(name="Leo", agency=2, source="self", cast=["Nia"], people=["Nia", "You"],
+            where="At the south door facing east.", places=["blue table", "computer"],
+            persona="A patient maker.", clock="10:21:32", day=3, available=["computer", "rest", "draw"],
+            options=["computer", "draw", "nothing"], story=["09:30 I put a cup on the shelf."],
+            today=["I put a cup on the shelf."], pages={"skills": ["I learned to use the blue clamp."]})
+
+
+def cases():
+    # Search for facts and values, independent of their heading or message.
+    return {
+        "choose": ({}, {"needs": "energy 41, focus 72", "nextStep": "Paint the wooden lid"},
+                   ("energy 41, focus 72", "Paint the wooden lid", "I put a cup on the shelf.", "blue clamp", "computer")),
+        "hear": ({"kind": "talk"}, {"text": "Tell me how you feel.", "source": "host", "must": True,
+                                  "feeling": "Steady but tired", "image": JPG},
+                 ("Tell me how you feel.", "Steady but tired", "Host Order", "Eye frame", "10:21:32")),
+        "act": ({"steps": [], "then": "keep going"},
+                {"task": "Test the green motor", "done": ["The motor drew 2.3 A."],
+                 "controls": [dict(thing="t10", name="Green motor", part="lever", kind="lever", at=0, fresh=True)]},
+                ("Test the green motor", "The motor drew 2.3 A.", "Green motor", "lever at 0", "nobody has moved it yet")),
+        "asked": ({"answer": "no"}, {"from": "Nia", "text": "Visit the herb bed.", "said": "I heard you."},
+                  ("Nia", "Visit the herb bed.", "I heard you.", "yes, after this")),
+        "site": ({"then": "give up"}, {"task": "Build a little porch", "w": 25, "d": 30, "plain": ["brick"],
+                                     "kinds": ["brick"], "view": "y0: ..b..", "shapes": "f11 Bench"},
+                 ("Build a little porch", "x 0–24, z 0–29", "y0: ..b..", "f11 Bench", "Plain blocks: brick")),
+        "invent": ({}, {"task": "Make a garden light", "exists": ["Blue lantern"]},
+                   ("Make a garden light", "Blue lantern", "3–14 parts")),
+        "play": ({"move": {"do": "defend", "seconds": 2}, "then": "finished"},
+                 {"side": "blue", "goal": "east", "where": "Ball is 2 m away."},
+                 ("Your side: blue", "east goal", "Ball is 2 m away.")),
+        "code": ({"do": "leave"}, {"task": "Read the Python printout", "app": "code",
+                                   "program": "print(37)", "typed": ["run testfile"], "monitor": "Output: 37"},
+                 ("Read the Python printout", "print(37)", "run testfile", "Output: 37")),
+        "linux": ({"do": "leave"}, {"task": "Read the kernel result", "image": JPG,
+                                    "linux": {"pc": "leo", "input": "linux", "installed": True, "state": "on",
+                                              "freeDisk": 25000, "internet": False, "text": "Linux 6.15.0 lab"}},
+                  ("Read the kernel result", "Arch Linux", "25000", "Internet setting: off", "Linux 6.15.0 lab")),
+        "cook": ({"put": ["apple"], "seconds": 23, "then": "eat it"},
+                 {"pantry": ["apple", "water"], "stock": "2 apples, 1 jug of water"},
+                 ("2 apples, 1 jug of water", "5–120")),
+        "sky": ({"then": "leave"}, {"sky": "Moon visible, azimuth 160", "up": ["Moon"], "land": ["Clock tower"]},
+                ("Moon visible, azimuth 160", "Clock tower", "Sky: Moon")),
+        "stroke": ({"then": "give up"}, {"task": "Paint the green hill", "mate": "Nia", "side": "left"},
+                   ("Paint the green hill", "Shared board with Nia", "left half")),
+        "blocks": ({"then": "give up"}, {"task": "Make a blue arch", "views": "y1 ..b.b.."},
+                   ("Make a blue arch", "y1 ..b.b..", "up to 4 placements")),
+        "phrase": ({"then": "give up"}, {"task": "Try an original five-beat phrase", "feedback": "Heard 5 beats"},
+                   ("Try an original five-beat phrase", "Heard 5 beats")),
+        "moves": ({"then": "give up"}, {"task": "Practise the bow", "movement": {"draft": "Tall bow", "mine": ["Quick nod"]}},
+                  ("Practise the bow", "Tall bow", "Quick nod", "libraryStatus")),
+        "shot": ({"then": "finished", "power": 40, "arc": 45, "aim": 1},
+                 {"distance": "2.75", "feedback": "20 cm short"}, ("Distance (m): 2.75", "20 cm short")),
+        "step": ({"next": "piano"}, {"options": ["piano", "door"], "spot": "At the wall by the shelf."},
+                 ("piano, door", "At the wall by the shelf.")),
+        "look": ({"stay": False}, {"spot": "A paper plane went by.", "resting": True},
+                 ("A paper plane went by.", "Only stay false ends this rest")),
+        "remark": ({}, {"spot": "The rain finally stopped."}, ("The rain finally stopped.",)),
+        "note": ({"text": "A note."}, {"plan": "Make hooks tomorrow"}, ("Make hooks tomorrow", "private notebook entry")),
+        "line": ({"then": "leave"}, {"peer": "Nia", "members": ["Nia", "Mira"], "language": "Albanian",
+                                     "conversation": ["Mira: Put it beside the lamp."], "topic": "New bookcase"},
+                 ("New bookcase", "Mira: Put it beside the lamp.", "Fol shqip", "përballë", "Nia, Mira")),
+        "reply": ({"say": ""}, {"private": True, "text": "Private synthetic question.", "guidance": "Keep the exact time."},
+                  ("Private synthetic question.", "Private channel", "Keep the exact time.")),
+        "answer": ({"say": ""}, {"viewer": "Ari", "question": "What are you making?"},
+                   ("Ari", "What are you making?")),
+        "move": ({"cell": 3}, {"peer": "Nia", "grid": "X 2 3 O 5 6 X O 9", "free": [2, 3, 5, 6, 9]},
+                 ("Tic-tac-toe against Nia", "X 2 3 O 5 6 X O 9", "2, 3, 5, 6, 9")),
+        "togetherReply": ({"refuse": True}, {"invitation": {"from": "Nia", "what": "clap in rhythm", "clock": "10:20:01",
+                                                         "with": ["Ari"], "beats": [0, 2.5, 5]}},
+                          ("clap in rhythm", "10:20:01", "0, 2.5, 5", "Ari")),
+        "togetherReview": ({}, {"moment": {"what": "the last dance", "rows": ["Nia turned before the bell."],
+                                          "frames": [{"offset": -1.2, "time": "10:20:01", "image": JPG}]}},
+                           ("the last dance", "Nia turned before the bell.", "-1.2 s from the final beat")),
+        "memo": ({"keep": ""}, {"from": "Nia", "lines": ["Let us fix the ladder tomorrow."]},
+                 ("Nia", "Let us fix the ladder tomorrow.")),
+        "condense": ({"entries": ["Checked the roof."]}, {"book": ["The ladder is by the shed.", "Nia helped with the roof."]},
+                     ("The ladder is by the shed.", "Nia helped with the roof.")),
+        "chapter": ({"past": "I moved the ladder."}, {"until": "Day 2", "rows": ["I put the ladder by the back door."]},
+                     ("Day 2", "I put the ladder by the back door.")),
+        "review": ({"keep": [], "change": [], "letGo": [], "pages": {}},
+                   {"rows": ["I fixed the ladder."], "pages": {"people": ["Nia checked the floor."]}},
+                   ("I fixed the ladder.", "Nia checked the floor.")),
+    }
+
+
+def prompt_for(label, room=48000, **extra):
+    reply, facts, _ = cases()[label]
+    captured = []
+
+    def decide(messages, schema, **options):
+        captured.append(messages)
+        return deepcopy(reply)
+
+    with patch.object(life, "inference", SimpleNamespace(room=lambda: room, decide=decide)):
+        life.think("code" if label == "linux" else label, {**BASE, **facts, **extra})
+    assert len(captured) == 1, label
+    return captured[0]
+
+
+def prompt_text(messages):
+    return "\n".join(m["content"] if isinstance(m["content"], str) else
+                     "\n".join(p["text"] for p in m["content"] if p["type"] == "text") for m in messages)
+
+
+def seen(label, messages):
+    text = prompt_text(messages)
+    return sorted(atom for atom in cases()[label][2] if atom.casefold() in text.casefold())
+
+
+class TurnFacts(unittest.TestCase):
+    def test_baseline_facts_survive_in_all_thirty_situations(self):
+        recorded = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        self.assertEqual(len(recorded), 30)
+        self.assertEqual(set(recorded), set(cases()))
+        for label, before in recorded.items():
+            with self.subTest(label=label):
+                messages = prompt_for(label)
+                self.assertTrue(before["facts"])
+                after = set(seen(label, messages))
+                self.assertLessEqual(set(before["facts"]), after)
+                self.assertEqual(after, set(cases()[label][2]))
+
+    def test_all_turns_share_the_prefix_and_respect_their_limits(self):
+        memory = dict(story=["08:00 I sat down."], today=[], past="I made a hat.", pages={"self": "I like paper."})
+        ordinary = {"choose", "act", "hear", "line", "reply"}
+        for room in (4096, 48000):
+            prefix = None
+            for label in cases():
+                with self.subTest(label=label, room=room):
+                    messages = prompt_for(label, room, **memory)
+                    self.assertEqual([m["role"] for m in messages], ["system", "user", "user"])
+                    frozen = tuple(m["content"].encode("utf-8") for m in messages[:2])
+                    prefix = prefix or frozen
+                    self.assertEqual(frozen, prefix)
+                    guide, page, now = (len(prompt_text([m])) for m in messages)
+                    self.assertLessEqual(guide, 9000)
+                    self.assertLessEqual(now, 7000 if label in ordinary else 11000)
+                    if room == 4096:
+                        self.assertLess(guide + page + now, 7000)
+                    if label == "linux":
+                        self.assertLess(guide + now, 6000)
+
+    def test_full_and_small_prompts_have_clean_text(self):
+        # The historic regressions were replacement characters and decoded UTF-8 bytes.
+        broken = re.compile(r"[\uFFFD\uD800-\uDFFF\x80-\x9F]|(?:Ã.|Â.|â[€‚]|ï¿½)")
+        for label in cases():
+            for room in (4096, 48000):
+                with self.subTest(label=label, room=room):
+                    messages = prompt_for(label, room)
+                    self.assertNotRegex(prompt_text(messages), broken)
+
+    def test_context_limit_keeps_whole_words_on_retained_long_lines(self):
+        # There are deliberately no word prefixes or suffixes among the names.
+        # Cover both whitespace clipping and two-ended excerpts.
+        words = [f"qzstart{i:04d}zqend" for i in range(900)]
+        row = " ".join(words)
+        known = set(words)
+        for label in cases():
+            for room in (4096, 48000):
+                with self.subTest(label=label, room=room):
+                    prompt = prompt_text(prompt_for(label, room=room, where=row, feedback=row, story=[row],
+                                                    record=row, done=[row], thoughtRecall=row, view=row))
+                    fragments = set(re.findall(r"\b(?:qz\w*|\w*zqend)\b", prompt))
+                    if label not in ("togetherReply", "togetherReview", "memo", "condense", "chapter", "review"):
+                        self.assertTrue(fragments)
+                    self.assertLessEqual(fragments, known)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -29,6 +29,149 @@ export function chairUser(s,pc,except){
   return standing
 }
 export const eggDesk=(s,pc)=>pc==='nia'?s.pcs?.nia||{}:s
+export function selectedScreen(s,pc){
+  const row=s.pcs?.[pc],egg=eggDesk(s,pc)
+  if(row?.screenChosen||row?.input==='linux'||egg.desk||egg.screen)return row?.input||'egg'
+}
+
+// The bridge already owns operations, pictures and permissions. The screen
+// choice only connects a seated resident to the requested foreground.
+export function deskScreens(s,desktop,{openApp,meter,changed}){
+  const installed=new Map(),receipts=new Map()
+  const current=(n,pc)=>seatPC(s.people[n]||{})===pc&&!s.people[n]?.away&&!s.people[n]?.asleep&&!s.pcs?.[pc]?.layout?.blocked
+  function select(pc,input,explicit=true){
+    if(explicit)s.pcs[pc].screenChosen=true
+    desktop.switchInput(pc,input)
+    if(explicit)changed?.()
+  }
+  function read(n,options){
+    return desktop.context(n,options)
+  }
+  function remember(n,what){
+    receipts.set(n,what)
+  }
+  function openEgg(n,pc,app){
+    try{return openApp(n,pc,app)}catch(e){remember(n,e.message)}
+  }
+  async function power(n,pc,valid){
+    select(pc,'linux')
+    let facts=(await read(n))?.linux
+    if(!valid()||!current(n,pc))return false
+    installed.set(pc,facts?.installed)
+    if(facts?.installed===false||facts?.privateScreen&&pc!==n.toLowerCase()){
+      remember(n,facts.text||(facts.installed===false?'Arch Linux setup is required.':'This screen is private.'))
+      return false
+    }
+    if(facts?.state==='on')return true
+    if(facts?.state!=='starting'){
+      const started=await desktop.run(n,[{op:'start'}])
+      if(!started.ok)return false
+    }
+    const began=performance.now()
+    for(;;){
+      if(!valid()||!current(n,pc)||s.pcs[pc].input!=='linux')return false
+      facts=(await read(n))?.linux
+      if(!valid()||!current(n,pc))return false
+      if(facts?.state==='on')return true
+      if(!facts||facts.state==='failed'||performance.now()-began>=30000){
+        remember(n,facts?.text||(!facts?'Linux status is unavailable.':
+          facts.state==='failed'?'Arch Linux reported a startup failure.':'Arch Linux did not turn on within 30 seconds.'))
+        return false
+      }
+      await new Promise(resolve=>setTimeout(resolve,500))
+    }
+  }
+  async function context(n,{image=false,screen,valid}){
+    const pc=seatPC(s.people[n]||{})
+    if(!pc||!desktop.switchInput)return read(n,{image})
+    if(!valid()||!current(n,pc))return {}
+    if(screen==='linux')await power(n,pc,valid)
+    else if(screen==='egg'){
+      select(pc,'egg')
+      if(!eggDesk(s,pc).desk&&!eggDesk(s,pc).screen)openEgg(n,pc,'home')
+    }
+    if(!valid()||!current(n,pc))return {}
+    if(!selectedScreen(s,pc)&&installed.get(pc)!==false){
+      select(pc,'linux',false)
+      const result=await read(n,{image})
+      if(!valid()||!current(n,pc))return {}
+      const available=result?.linux?.installed??(result?.linux?.state==='on'?true:undefined)
+      installed.set(pc,available)
+      if(available!==true){
+        if(s.pcs[pc].input==='linux'&&!s.pcs[pc].screenChosen)select(pc,'egg',false)
+      }else {
+        result.linux.installed=true
+        return result
+      }
+    }
+    if(s.pcs[pc].input!=='linux'&&!eggDesk(s,pc).desk&&!eggDesk(s,pc).screen)openEgg(n,pc,'home')
+    const result=await read(n,{image})
+    if(result?.linux){
+      if(typeof result.linux.installed==='boolean')installed.set(pc,result.linux.installed)
+      else if(installed.has(pc))result.linux.installed=installed.get(pc)
+      if(receipts.has(n)){
+        result.linux.text=[result.linux.text,receipts.get(n)].filter(Boolean).join('\n').slice(0,12000)
+        receipts.delete(n)
+      }
+    }
+    return result
+  }
+  async function run(n,answer,valid){
+    const pc=seatPC(s.people[n]||{})
+    if(!pc)return desktop.run(n,answer.steps)
+    if(!valid()||!current(n,pc))return
+    const {do:screen,steps=[]}=answer
+    if(screen==='egg'){
+      select(pc,'egg')
+      openEgg(n,pc,'home')
+      return
+    }
+    if(screen==='linux'){
+      if(!await power(n,pc,valid)){
+        if(valid()&&answer.linuxApp==='terminal'&&installed.get(pc)===false){
+          select(pc,'egg')
+          if(openEgg(n,pc,'terminal'))remember(n,'Arch Linux is not installed. Opened the Egg terminal.')
+        }
+        return
+      }
+      if(!valid())return
+      remember(n,'Arch Linux screen is on.')
+    }else{
+      s.pcs[pc].screenChosen=true
+      changed?.()
+    }
+    if(!valid()||!steps.length)return
+    const prior=[]
+    let batch=[]
+    const record=async rows=>{
+      const result=await desktop.run(n,rows)
+      if(!valid())return false
+      const view=await read(n)
+      if(view?.linux?.text)prior.push(view.linux.text)
+      return result.ok
+    }
+    for(const step of steps){
+      if(step.op==='search'||step.op==='read'){
+        if(batch.length){
+          const before=batch
+          batch=[]
+          if(!await record(before))break
+        }
+        if(!valid())return
+        const reason=meter(n,step.op)
+        if(reason){prior.push(reason);break}
+      }
+      batch.push(step)
+      // The next metered step pays only if the preceding one reached the bridge.
+    }
+    if(valid()&&batch.length){
+      if(prior.length)await record(batch)
+      else {await desktop.run(n,batch);return}
+    }
+    if(valid()&&prior.length)remember(n,prior.reverse().join('\n').slice(0,12000))
+  }
+  return {context,run,forget:n=>receipts.delete(n)}
+}
 export function deskPoint(pc,x,y,z,s){
   const at=deskSolid(pc,s)||solids.computer,base=solids.computer
   return {x:x+(at.x-base.x),y,z:z+(at.z-base.z)}

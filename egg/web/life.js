@@ -1,7 +1,7 @@
 import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
 import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
-import {spend,refund,restoreFocus,powerFacts} from './powers.js'
+import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
 // engine. The scripted demo with its built-in library runs only when the host picks
@@ -20,7 +20,8 @@ import {stepFocus,eyeRequest,legend} from './focus.js'
 import {eyeText} from './eyeframe.js'
 import {takePhoto} from './deskedit.js'
 import {workContext} from './workbench.js'
-import {deskPC,withDesk} from './deskstations.js'
+import {deskPC,deskScreens,withDesk} from './deskstations.js'
+import {openApp} from './deskapps.js'
 import {deskDecisions} from './deskdecision.js'
 import {member} from './cast.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
@@ -158,6 +159,11 @@ const roomView=new Set(['choose','look','hear','act','site'])
 export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={}
   const pcs=deskDecisions(),atDesk=(n,fn)=>desktop?withDesk(s,deskPC(s,n),fn):fn()
+  const screens=desktop&&deskScreens(s,desktop,{
+    changed,
+    openApp:(n,pc,app)=>withDesk(s,pc,()=>openApp(s,n,app)),
+    meter:(n,op)=>refusal(spend(s,n,op))
+  })
   // Transient observations live here, never in a save or viewer message.
   const events=createEvents(s),memory=createEyeMemory(s,eyes)
   const previous=new Map(),guards=new WeakMap()
@@ -508,10 +514,15 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const job=async()=>{
       const stamp=epoch[n],vision=!!model()?.sees&&eyesOpen(s,n)
-      const computer=kind==='code'?await desktop?.context(n,{image:vision}):null
+      const computer=kind==='code'?await screens?.context(n,{image:vision,screen:work?.deskScreen,
+        valid:()=>stamp===epoch[n]&&valid()}):null
       const linux=computer?.linux?.input==='linux'
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
       if(!ready())return postponed
+      if(kind==='code'&&screens){
+        delete work?.deskScreen
+        if(!linux)data.app=atDesk(n,()=>activeApp(s))
+      }
       pcs.know(n,computer?.linux?.password)
       if(computer?.linux?.password)delete computer.linux.password
       const bench=kind==='code'&&!linux?await workContext(s,n,vision,undefined,desktop?deskPC(s,n):'leo'):{}
@@ -646,7 +657,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       began=monotonic()
       try{
-        const result=pcs.clean(n,await brain(kind,c,first),kind==='code'&&!!computer?.linux)
+        const answer=await brain(kind,c,first),linuxBatch=kind==='code'&&answer?.do==='linux'
+        const result=pcs.clean(n,linuxBatch?{...answer,do:'pc'}:answer,kind==='code'&&!!computer?.linux)
+        if(linuxBatch)result.do='linux'
         return result
       }catch(error){
         if(notice){const q=thoughtNotices.get(n)||[];q.unshift(notice);thoughtNotices.set(n,q.slice(0,6))}
@@ -946,6 +959,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const mate=r.with&&r.with!==n&&s.minds[r.with]?r.with:
       r.with===undefined&&catalog[kind]?.duo&&available.length===1?available[0]:null
     const posture=['sit','stand'].includes(r.posture)?r.posture:'keep',data={posture}
+    if(kind==='computer'&&['linux','egg'].includes(r.screen))data.deskScreen=r.screen
     if(posture==='keep')data.keep=true
     if(posture==='sit')data.sit=true
     if(r.target){
@@ -1076,17 +1090,18 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }]
     },
     code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
-      if(r.do==='pc'){
-        if(!desktop)throw Error('Linux computers are unavailable.')
-        const stamp=epoch[n],steps=r.steps
+      if(['pc','linux','egg'].includes(r.do)){
+        if(!screens)throw Error('Linux computers are unavailable.')
+        const stamp=epoch[n],decision={do:r.do,steps:r.steps,linuxApp:r.linuxApp}
+        const valid=()=>stamp===epoch[n]&&s.minds[n]?.doing===a
         delete r.steps
         a.pending=true
         Promise.resolve().then(()=>{
-          if(stamp===epoch[n]&&s.minds[n]?.doing===a)return desktop.run(n,steps)
+          if(valid())return screens.run(n,decision,valid)
         }).catch(()=>{
-          if(stamp===epoch[n]&&s.minds[n]?.doing===a)s.minds[n].error='Computer steps interrupted.'
+          if(valid())s.minds[n].error='Computer steps interrupted.'
         }).finally(()=>{
-          if(stamp===epoch[n]&&s.minds[n]?.doing===a){a.pending=false;changed()}
+          if(valid()){a.pending=false;changed()}
         })
         return
       }
@@ -1455,7 +1470,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         else{tell(n,r.ask,null,r.show);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
       }else if(r.tell||r.show)deliver(n,secret?n:'Room',r.tell,r.show)
       if(r.write)remember(n,r.write,secret)
-      if(r.begin){nest(n,r.begin);hold[n]=s.time+.1;changed();continue}
+      if(r.begin){nest(n,{...r.begin,screen:job?.screen});hold[n]=s.time+.1;changed();continue}
       if(r.say&&demo())tell(n,canned(n,r.say,{title:m.doing.title||m.doing.idea||'it'}))
       else if(r.say&&moments[r.say])live(s,n,moments[r.say]({title:m.doing.title||'it',peer:peerOf(s,n)}))
       if(r.later)m.doing.later=r.later
@@ -1491,7 +1506,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // The current thought is dropped. The body and the activity stay.
   function preempt(n){
-    desktop?.cancel(n)
+    desktop?.cancel(n);screens?.forget(n)
     epoch[n]++;delete thinking[n];deepThoughts.cancel(n)
     if(s.plot?.asking===n)delete s.plot.asking
     for(let a=s.minds[n].doing;a;a=a.under)a.pending=false
@@ -1810,7 +1825,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     together.reset(n)
     deepThoughts.cancel(n);thoughtNotices.delete(n)
     epoch[n]=(epoch[n]||0)+1;cancelVoice(n)
-    desktop?.cancel(n);pcs.forget(n)
+    desktop?.cancel(n);screens?.forget(n);pcs.forget(n)
     memory.clear(n);events.forget(n);previous.delete(n)
     for(const box of [thinking,hold,rest,heard,waiting])delete box[n]
   }

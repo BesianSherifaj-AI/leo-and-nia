@@ -1,0 +1,243 @@
+{
+  "choose": {
+    "facts": [
+      "I put a cup on the shelf.",
+      "Paint the wooden lid",
+      "blue clamp",
+      "computer",
+      "energy 41, focus 72"
+    ],
+    "letters": 6659
+  },
+  "hear": {
+    "facts": [
+      "10:21:32",
+      "Eye frame",
+      "Host Order",
+      "Steady but tired",
+      "Tell me how you feel."
+    ],
+    "letters": 8613
+  },
+  "act": {
+    "facts": [
+      "Green motor",
+      "Test the green motor",
+      "The motor drew 2.3 A.",
+      "lever at 0",
+      "nobody has moved it yet"
+    ],
+    "letters": 8447
+  },
+  "asked": {
+    "facts": [
+      "I heard you.",
+      "Nia",
+      "Visit the herb bed.",
+      "yes, after this"
+    ],
+    "letters": 4749
+  },
+  "site": {
+    "facts": [
+      "Build a little porch",
+      "Plain blocks: brick",
+      "f11 Bench",
+      "x 0–24, z 0–29",
+      "y0: ..b.."
+    ],
+    "letters": 10739
+  },
+  "invent": {
+    "facts": [
+      "3–14 parts",
+      "Blue lantern",
+      "Make a garden light"
+    ],
+    "letters": 6309
+  },
+  "play": {
+    "facts": [
+      "Ball is 2 m away.",
+      "Your side: blue",
+      "east goal"
+    ],
+    "letters": 4983
+  },
+  "code": {
+    "facts": [
+      "Output: 37",
+      "Read the Python printout",
+      "print(37)",
+      "run testfile"
+    ],
+    "letters": 7829
+  },
+  "linux": {
+    "facts": [
+      "25000",
+      "Arch Linux",
+      "Internet setting: off",
+      "Linux 6.15.0 lab",
+      "Read the kernel result"
+    ],
+    "letters": 5490
+  },
+  "cook": {
+    "facts": [
+      "2 apples, 1 jug of water",
+      "5–120"
+    ],
+    "letters": 5158
+  },
+  "sky": {
+    "facts": [
+      "Clock tower",
+      "Moon visible, azimuth 160",
+      "Sky: Moon"
+    ],
+    "letters": 5383
+  },
+  "stroke": {
+    "facts": [
+      "Paint the green hill",
+      "Shared board with Nia",
+      "left half"
+    ],
+    "letters": 7078
+  },
+  "blocks": {
+    "facts": [
+      "Make a blue arch",
+      "up to 4 placements",
+      "y1 ..b.b.."
+    ],
+    "letters": 6058
+  },
+  "phrase": {
+    "facts": [
+      "Heard 5 beats",
+      "Try an original five-beat phrase"
+    ],
+    "letters": 8764
+  },
+  "moves": {
+    "facts": [
+      "Practise the bow",
+      "Quick nod",
+      "Tall bow",
+      "libraryStatus"
+    ],
+    "letters": 8770
+  },
+  "shot": {
+    "facts": [
+      "20 cm short",
+      "Distance (m): 2.75"
+    ],
+    "letters": 5226
+  },
+  "step": {
+    "facts": [
+      "At the wall by the shelf.",
+      "piano, door"
+    ],
+    "letters": 4564
+  },
+  "look": {
+    "facts": [
+      "A paper plane went by.",
+      "Only stay false ends this rest"
+    ],
+    "letters": 4619
+  },
+  "remark": {
+    "facts": [
+      "The rain finally stopped."
+    ],
+    "letters": 4551
+  },
+  "note": {
+    "facts": [
+      "Make hooks tomorrow",
+      "private notebook entry"
+    ],
+    "letters": 4598
+  },
+  "line": {
+    "facts": [
+      "Fol shqip",
+      "Mira: Put it beside the lamp.",
+      "New bookcase",
+      "Nia, Mira",
+      "përballë"
+    ],
+    "letters": 6349
+  },
+  "reply": {
+    "facts": [
+      "Keep the exact time.",
+      "Private channel",
+      "Private synthetic question."
+    ],
+    "letters": 5165
+  },
+  "answer": {
+    "facts": [
+      "Ari",
+      "What are you making?"
+    ],
+    "letters": 4613
+  },
+  "move": {
+    "facts": [
+      "2, 3, 5, 6, 9",
+      "Tic-tac-toe against Nia",
+      "X 2 3 O 5 6 X O 9"
+    ],
+    "letters": 4623
+  },
+  "togetherReply": {
+    "facts": [
+      "0, 2.5, 5",
+      "10:20:01",
+      "Ari",
+      "clap in rhythm"
+    ],
+    "letters": 4384
+  },
+  "togetherReview": {
+    "facts": [
+      "the last dance"
+    ],
+    "letters": 4105
+  },
+  "memo": {
+    "facts": [
+      "Let us fix the ladder tomorrow.",
+      "Nia"
+    ],
+    "letters": 1977
+  },
+  "condense": {
+    "facts": [
+      "Nia helped with the roof.",
+      "The ladder is by the shed."
+    ],
+    "letters": 1977
+  },
+  "chapter": {
+    "facts": [
+      "Day 2",
+      "I put the ladder by the back door."
+    ],
+    "letters": 2124
+  },
+  "review": {
+    "facts": [
+      "I fixed the ladder.",
+      "Nia checked the floor."
+    ],
+    "letters": 2237
+  }
+}

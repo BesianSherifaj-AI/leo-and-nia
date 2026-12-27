@@ -16,6 +16,7 @@ import ability_arena
 import ability_animals
 import ability_powers
 import make
+import mind
 from hands import INK, CARE, name, number, obj, one, some, words
 import ability_together
 from safety import speech, tidy
@@ -46,7 +47,7 @@ ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
 start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and designing, printing, collecting, placing and testing custom blocks), computer (Egg apps, Python, printer, machine workshop and optional Arch Linux), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
-ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
+ORDER = "Host Order. Fulfil exactly the request now, including its counts, timing and sequence. No extra acknowledgment is owed. How you feel is yours."
 POSTURE = ["keep", "sit", "stand"]
 START_KEYS = {"outside build": "site", "tic-tac-toe": "game", "telescope": "stargaze", "walk": "outside"}
 
@@ -62,12 +63,12 @@ def _targets(c, value):
 
 
 def _groups(c, activities):
-    # Share one schema branch between activities with exactly the same targets.
+    # Only computer takes a screen, even when another activity uses the same seat.
     groups = {}
     for value in activities:
         ids = tuple(_targets(c, value)) if c.get("agency") == 2 else ()
-        groups.setdefault(ids, []).append(value)
-    return groups
+        groups.setdefault((ids, activity_key(c, value) == "computer"), []).append(value)
+    return ((ids, values) for (ids, _), values in groups.items())
 
 
 def available(c):
@@ -78,8 +79,6 @@ def available(c):
 
 def menu(c):
     """Use the same rows as the decoder. Long editor manuals belong in their editors."""
-    if "available" not in c:
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_powers.SUMMARY
     present = {r["properties"]["do"]["enum"][0] for r in steps_schema(c, listed=True)["anyOf"]}
     groups = [
         ("Move", "go circle follow walk turn jump sit stand|sit on the ground|lie down"),
@@ -87,50 +86,45 @@ def menu(c):
         ("Put away", "put on|put in chest|take from chest|set text"),
         ("Travel", "ride passenger drive| get off"), ("Speak or wait", "say ask write wait"),
     ]
-    lines = ["Steps run in sequence. For fields use wait \"help NAME\". You is the host. Left and right are yours."]
+    lines = ["Available steps (each has do):"]
+    listed = {"start"}
     for label, names in groups:
         names, *extra = names.split("|")
         keys = names.split() if label != "Put away" else [names]
         ops = [k.strip() for k in keys + extra if k.strip() in present]
+        listed.update(ops)
         if ops:
             lines.append(label + " · " + ", ".join(ops))
-    lines.append("Body · body poses move limbs. Brackets control gestures and voice. Keep speech in reply or say.")
-    if "greet" in present:
-        lines.append("greet · offer a gesture. The other person decides.")
+    more = sorted(present - listed)
+    if more:
+        lines.append("Other steps · " + ", ".join(more))
     if "ride" in present:
-        lines.append("ride · one vehicle name only. Finish boarding first. Drive controls appear on the next decision with finished false. Available: " + ", ".join(c["rides"][:10]))
+        lines.append("ride · board first, drive controls appear next turn. Available: " + ", ".join(c["rides"][:10]))
     if "drive" in present:
         lines.append('drive · coordinates are separate numbers, e.g. {"do":"drive","x":12,"z":15,"kmh":8,"style":"careful"}. Only named places use to.')
     if "garage" in present:
         lines.append("garage · place a vehicle outside. road · place roads and signs with [x,z] points.")
-    if "wear" in present:
-        lines.append("wear · change outfit: " + ", ".join(OUTFITS))
     starts = available(c)
     if starts:
-        lines.append("start · activity goes there and opens its tools. idea holds details. together alone or invite someone.")
-    details = {
-        "draw": "draw · pictures and portraits on paper or board. People are never painted on.",
-        "computer": "computer · Egg apps and an optional Arch Linux input.\n"
-                    "computer → workshop · working machines, vehicles, pumps and pipes. Connect real parts, test, measure and fabricate.\n"
-                    "computer → model · shape and print 3D objects. Shapes have no working circuits or power.",
-        "invent": "invent · fabricate a simple gadget with a built-in effect.",
-        "build": "build · small block model on the rug.",
-        "outside build": "outside build · full-size buildings, custom blocks, plans and printer. They stay in place.",
-        "music": "music · compose, play and arrange instruments.",
-        "dance": "dance · create, practise, save or teach body movements here.",
-    }
-    lines.extend(details[v] for v in starts if v in details)
-    other = [v for v in starts if v not in details]
-    if other:
-        lines.append("Other activities · " + ", ".join(other))
+        details = {"draw": "pictures and diagrams", "music": "instruments and songs",
+                   "dance": "perform, create or teach moves", "talk": "face-to-face with a peer"}
+        lines.append("start · activity: " + ", ".join(f"{v} ({details[v]})" if v in details else v for v in starts))
+    if "computer" in starts:
+        lines.append('computer · screen "linux" for the terminal, web, files or Blender. '
+                     'screen "egg" for machines, printing, blocks, music or Egg Python games.')
+    if "animal" in present:
+        lines.append("animal · direct action pet, feed (uses food in hand), call, tell, lead, play or praise. "
+                     "Use word for a command, else empty. animal: " + ", ".join(names_(c, "animals")))
     return "\n".join(lines)
 
 
 def choice_schema(c, fields):
-    plain = {k: v for k, v in fields.items() if k != "target"}
+    plain = {k: v for k, v in fields.items() if k not in ("target", "screen")}
     branches = []
-    for ids, options in _groups(c, fields.get("do", {}).get("enum", [])).items():
+    for ids, options in _groups(c, fields.get("do", {}).get("enum", [])):
         branch = {**plain, "do": one(options)}
+        if "screen" in fields and any(activity_key(c, value) == "computer" for value in options):
+            branch["screen"] = fields["screen"]
         if ids:
             branch["target"] = one(list(ids))
         if c.get("explicitPause") and "nothing" in options:
@@ -191,10 +185,17 @@ def _activities(c, options=START, field="together"):
     lines = [f"{value} target: {', '.join(ids)}" + (" (opens your own building again)" if activity_key(c, value) == "site" else "")
              for value in options if (ids := _targets(c, value))]
     if starting:
-        lines.insert(0, "Use the requested name even if uncertain. Never substitute a different person or thing. "
-                        "Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")
+        lines.insert(0, "Use the requested name. Never substitute a different person or thing.")
+        for key, label in (("places", "Places"), ("people", "People"), ("heldNames", "In hand")):
+            if names := names_(c, key):
+                lines.append(label + ": " + ", ".join(names[:24]))
+        if c.get("holding") and _partners(c):
+            lines.append("give with who brings what you hold to that person directly.")
+        if "snack" in options:
+            lines.append("Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")
         if not c.get("riding"):
-            lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in names_(c, "small")) or "none in view") + ".")
+            loose = [name for name in names_(c, "small") if name not in (c.get("heldNames") or [])]
+            lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in loose) or "none in view") + ".")
         lines.append("Do wear with outfit " + ", ".join(OUTFITS) +
                      ', or style, hair, roots. Wait "help wear".')
         if c.get("explicitPause"):
@@ -211,7 +212,7 @@ def _activities(c, options=START, field="together"):
 
 
 def _text(c, key, n):
-    return tidy(c.get(key), n)
+    return mind.clip(c.get(key), n)
 
 
 def compact(c):
@@ -221,11 +222,25 @@ def compact(c):
 def excerpt(text, limit):
     if len(text) <= limit:
         return text
-    return text[:limit // 2] + "\n[partial view]\n" + text[-limit // 2:]
+    marker = "[partial view]"
+    half = max(0, (limit - len(marker) - 2) // 2)
+    if not half:
+        return marker if limit >= len(marker) else "…"
+    first, last = text[:half], text[-half:]
+    # Keep whole rows of reports and source. A single long line breaks at words.
+    if "\n" in first:
+        first = first.rpartition("\n")[0]
+    elif not text[half].isspace():
+        first = re.sub(r"\S+$", "", first)
+    if "\n" in last:
+        last = last.partition("\n")[2]
+    elif not text[-half-1].isspace():
+        last = re.sub(r"^\S+", "", last)
+    return "\n".join(filter(None, (first.rstrip(), marker, last.rstrip())))
 
 
 def _rows(c, key, n, limit=200):
-    return "\n".join(tidy(t, limit) for t in (c.get(key) or [])[-n:])
+    return "\n".join(mind.clip(t, limit) for t in (c.get(key) or [])[-n:])
 
 
 def scene(c):
@@ -240,11 +255,11 @@ def scene(c):
                    + ", ".join((f"{p['name']} ({p['thing']})" if p.get("name") else p["thing"]) + "." + p["part"] + " " + p["kind"] + (f" at {p['at']:g}" if isinstance(p.get("at"), (int, float)) else "") + (", nobody has moved it yet" if p.get("fresh") else "") for p in c["controls"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):
-        rows = [tidy(t, 160) for t in feel.get(key) or []]
+        rows = [mind.clip(t, 160) for t in feel.get(key) or []]
         if rows:
             out.append(head + ": " + "; ".join(rows) + ".")
     if feel.get("body"):
-        out.append(tidy(feel["body"], 220))
+        out.append(mind.clip(feel["body"], 220))
     if c.get("shows"):
         out.append("What others can see on you: " + _text(c, "shows", 240))
     if c.get("faceMemory"):
@@ -264,7 +279,7 @@ def scene(c):
             out.append(head + ":\n" + rows)
     if c.get("book"):
         count = 1 if compact(c) else 4 if c.get("agency") == 2 else 40
-        out.append("Your notebook (past beliefs, check against today's view):\n" + "\n".join("- " + tidy(t, 260) for t in c["book"][-count:]))
+        out.append("Your notebook (past beliefs, check against today's view):\n" + "\n".join("- " + mind.clip(t, 260) for t in c["book"][-count:]))
     inner = [("Your feeling", _text(c, "feeling", 60)), ("What you want over a longer time", _text(c, "goal", 200)), ("Your last private thought", _text(c, "thought", 240))]
     out += [head + ": " + v for head, v in inner if v]
     return "\n".join(t for t in out if t)
@@ -297,7 +312,8 @@ def steps_schema(c, *, listed=False):
     if c.get("riding"):
         add("get off")
     else:
-        rows.append({"type":"object","properties":{"do":one(["go"]),"to":one(anything) if listed else words(96),"run":{"type":"boolean"},"how":one(["walk","run","fly","teleport"]),"height":number(1,25)},"required":["do","to"],"additionalProperties":False})
+        if anything or not listed:
+            rows.append({"type":"object","properties":{"do":one(["go"]),"to":one(anything) if listed else words(96),"run":{"type":"boolean"},"how":one(["walk","run","fly","teleport"]),"height":number(1,25)},"required":["do","to"],"additionalProperties":False})
         add("circle", around=one(anything), times=number(1, 20))
         add("walk", forward=number(-6, 6), right=number(-6, 6))
         add("turn", degrees=number(-360, 360))
@@ -334,8 +350,10 @@ def steps_schema(c, *, listed=False):
             add("kick", to=one(anything), power=number(0, 100))
         if rides:
             add("ride", what=one(rides))
-        for ids, options in _groups(c, available(c)).items():
+        for ids, options in _groups(c, available(c)):
             fields = dict(do=one(["start"]), activity=one(options), idea=words(240), together=one(["alone"] + _partners(c)) if listed else words(96))
+            if "computer" in options:
+                fields["screen"] = one(ability_computer.SCREEN_ACTIONS)
             if ids:
                 fields["target"] = one(list(ids))
             if c.get("agency") == 2:
@@ -519,7 +537,7 @@ def quick_step(steps):
                 begin.extend(v for v in fields["activity"]["enum"] if v not in begin)
         elif not args:
             bare.append(verb)
-        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "phone"):
+        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "phone"):
             aliases[verb] = (verb, args[0])
             choices.append(obj(**{verb: fields[args[0]]}))
         elif verb == "walk":
@@ -545,7 +563,7 @@ def expand_step(row, aliases):
     return step
 
 
-SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"say":"..."}} when your words are all that is asked, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. Making, building or programming something is a project: {"quick":{"start":ACTIVITY}} opens it with the request as its goal, or use kind and steps. Each step has do. Counts belong on one step."""
+SHORT = """quick takes one complete step, including say for words or brackets alone. quick start opens a project. Use steps for sequences, targets, a partner or results you need to check."""
 
 
 SITE = """You build outside, life-size and by hand, with blocks of half a metre and with free shapes. You decide everything, and look at it again after each turn.
@@ -649,12 +667,13 @@ def request(kind, c):
         # Without work in progress a stop would end nothing. It would only be words that sound like an action.
         busy = bool(c.get("doing") or c.get("orderActive"))
         kinds = ["order", "cannot", "talk", *(["stop"] if busy else [])] if order else ["yes", "no", "talk"]
-        text = (("kind order starts work now. Include the actual steps even when you also reply. cannot explains a real obstacle. " + ("stop for an explicit stop. " if busy else "") + "talk is a complete conversational answer only. It starts nothing." if order else
-                 "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
-                " Optional reply comes before steps. A say step speaks later. task names the work. when now or after current work. "
-                "finished true if successful steps fulfil the entire request, false to decide again from results. "
-                "A final start opens one whole session with the full request. remember writes a short notebook line and searches your archive for that word; forget removes matching memory from your prompt.\n" + _activities(c) +
-                "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
+        text = (("kind order acts. kind cannot explains a real obstacle. " if order else
+                 "This is an Ask. kind yes acts with steps if you choose, no refuses. ") +
+                "kind talk is conversation. Optional reply precedes steps. A say step speaks later. "
+                "task names the work. Starts immediately unless outer when is after. Omit timing for immediate steps. "
+                "finished true only if successful steps complete everything, "
+                "false to continue from results. remember writes a notebook line and searches your archive. forget removes matching memory from your prompt.\n" +
+                _activities(c))
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120), forget=words(120))
         return menu(c) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
@@ -684,9 +703,10 @@ def request(kind, c):
                 "with: alone or someone to invite. Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
                 ("\nUnavailable: " + _text(c, "taken", 300) if c.get("taken") else "") +
                 ("\nTo answer a viewer wish, specify wish number and accept true or false." if wishes else "") + "\n" + _activities(c, activities, "with"))
-        if any(activity_key(c, option) == "computer" for option in options):
-            text += "\nComputer: Egg apps and optional Arch Linux."
         fields = {"thought": words(260), "feeling": words(40), "goal": words(160), "idea": words(260), "with": words(96), "minutes": number(0, 30)}
+        if any(activity_key(c, option) == "computer" for option in options):
+            fields["screen"] = one(ability_computer.SCREEN_ACTIONS)
+            text += '\nChoose computer with screen "linux" for Arch Linux, terminal, web, files and Blender, or screen "egg" for the Egg workshop, printer, blocks, music and Egg Python games.'
         if c.get("agency") == 2:
             fields["posture"] = one(POSTURE)
             targets = list(dict.fromkeys(t for v in activities for t in _targets(c, v)))
@@ -716,14 +736,15 @@ def request(kind, c):
         if linux.get("input") == "linux":
             owner = c["name"].lower() == linux.get("pc")
             text = ability_computer.linux_facts(linux, compact(c), owner=owner)
-            fields = dict(do=one(["pc", "stand up", "leave"]), think=words(140))
+            fields = dict(do=one(["linux", "egg", "pc", "stand up", "leave"]), think=words(140))
             blocked = linux.get("installed") is False or (linux.get("privateScreen") and not owner)
-            guide = ('Switch monitor input with {"do":"pc","steps":[{"op":"switch","input":"egg"}]}. '
-                     'You can speak, be silent, or leave.' if blocked else ability_computer.LINUX_MENU)
-            return guide, text, fields, dict(temperature=.45, tokens=1600, timeout=150)
+            if not blocked:
+                text += "\n" + ability_computer.LINUX_MENU
+            return "", text, fields, dict(temperature=.45, tokens=1600, timeout=150)
         if c.get("app") == "model":
             import ability_model
-            return ability_model.request(c, one, words)
+            rules, text, fields, options = ability_model.request(c, one, words)
+            return rules, ability_computer.EGG_SCREEN + "\n" + text, fields, options
         chips = names_(c, "chips")
         pc = c.get("computer") or {}
         does = ["run", "build it", "save it", "open app", "stand up" if pc.get("seated") else "sit"]
@@ -740,8 +761,8 @@ def request(kind, c):
         if pc.get("displays"):
             does.append("display")
         does.append("leave")
-        text = ('At the computer. Available do values: ' + ", ".join(does) + ". "
-                "run executes Egg Python from any window. Omit program to keep the source. "
+        text = (ability_computer.EGG_SCREEN + '\nAvailable do values: ' + ", ".join(does) + ". "
+                "run executes Egg Python from any Egg window. Omit program to keep the source. "
                 "open() reads saved Egg files. name identifies a file or building. leave ends the desk session. "
                 "Open app with name selects a window. Optional program sends an app command. " +
                 ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. "
@@ -753,7 +774,7 @@ def request(kind, c):
                 ("\nCurrent program" + (" " + _text(c, "file", 40) if c.get("file") else "") + ":\n" +
                  excerpt(str(c["program"]), 600 if compact(c) else 2400) if c.get("program") else "\nNo program open."))
         fields = dict(do=one(does), think=words(200), program=words(6000), name=words(36), chip=one(chips or ["none"]))
-        return manual.program(c.get("app") or ("workshop" if c.get("workshop") is not None else "code"),
+        return manual.program(c.get("app") or "home",
                               compact=compact(c)), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
     if kind == "cook":
         there = names_(c, "pantry")
@@ -875,6 +896,8 @@ def checked(kind, c, r, said):
                     raise ValueError("Use the recipient's contact name and one photo number from Album.")
                 step["command"] = f"photo {recipient} {photo}"
             if op == "start":
+                if "screen" in step and step["activity"] != "computer":
+                    raise ValueError("A screen can only be chosen when starting the computer.")
                 if c.get("explicitPause") and step["activity"] == "rest" and "minutes" not in step:
                     raise ValueError("Choose rest minutes, including 0 only for an open-ended pause.")
                 check_target(c, step["activity"], step)
@@ -892,6 +915,8 @@ def checked(kind, c, r, said):
             raise ValueError("Choose minutes for nothing: 1–30, or 0 for an open-ended pause.")
         if r.get("accept") and r.get("wish") and c.get("wishKinds"):
             selected = c["wishKinds"][c["wishIds"].index(r["wish"])]
+        if "screen" in r and activity_key(c, selected) != "computer":
+            raise ValueError("A screen can only be chosen for the computer.")
         check_target(c, selected, r)
         _partner(c, selected, r, "with")
         if r.get("wish") and "accept" not in r:
@@ -907,7 +932,7 @@ def checked(kind, c, r, said):
     if kind in ("code", "sky", "cook"):
         r["think"] = speech(r.get("think"), 200 if kind != "cook" else 120)
         if kind == "code":
-            if r["do"] == "pc":
+            if r["do"] in ("pc", *ability_computer.SCREEN_ACTIONS):
                 return r
             r["name"] = name(r.get("name"))
             r.setdefault("program", "")

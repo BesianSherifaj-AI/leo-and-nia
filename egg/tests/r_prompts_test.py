@@ -131,7 +131,7 @@ class PromptBoundary(unittest.TestCase):
             self.assertEqual(prompt.count("Opening a window runs no code."), 0)
             self.assertEqual(prompt.count("Monitor input egg."), 0)
             self.assertEqual(prompt.count("Current window:"), 1)
-            self.assertIn('"input":"linux"', prompt)
+            self.assertIn('{"do":"linux"}', prompt)
 
     def test_egg_editor_stays_within_budget_with_large_saved_source(self):
         for room, limit in ((SMALL, 7000), (FULL, 10500)):

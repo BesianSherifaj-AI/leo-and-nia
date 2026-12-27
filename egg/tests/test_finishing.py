@@ -31,8 +31,10 @@ class FinishingTests(unittest.TestCase):
         answer = self.turn("hear", [dict(kind="talk", reply="")], **c)
         head, text, schema = self.calls[0]
         self.assertIn("No work started", text)
-        self.assertNotIn("computer →", head)
-        self.assertFalse(resident._fits(dict(answer="yes"),schema))
+        self.assertNotIn("computer →", text)
+        self.assertTrue(resident._fits(dict(answer="yes"),schema))
+        words = self.turn("hear", [dict(answer="I feel ready.")], **c)
+        self.assertEqual((words["reply"], words["steps"], words["finished"]), ("I feel ready.", [], True))
         self.assertFalse(resident._fits(dict(kind="order",steps=[],finished=True),schema))
         self.assertTrue(resident._fits(dict(kind="talk",reply=""),schema))
         self.assertEqual(answer["steps"], [])
@@ -92,7 +94,7 @@ console.log(JSON.stringify([score.bars.length,score.notes.map(q=>q[1]),score.not
         self.assertTrue(resident._fits(dict(do="ride",what="Tide electric"),items))
         self.assertFalse(resident._fits(dict(do="ride",what="drive to 0,36"),items))
         self.turn("act",[dict(steps=[],then="stop")],riding="Tide electric",available=[])
-        self.assertIn("separate numbers",self.calls[0][0])
+        self.assertIn("separate numbers", self.calls[0][1])
         items = self.calls[0][2]["properties"]["steps"]["items"]
         self.assertTrue(resident._fits(dict(do="drive",x=0,z=36,kmh=10,style="careful"),items))
 

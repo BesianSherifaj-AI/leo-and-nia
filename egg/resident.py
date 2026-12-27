@@ -6,6 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import act
+import abilities
 import ability_computer
 import ability_together
 import express
@@ -196,11 +197,11 @@ def _evidence(c, kind, labels):
         elif kind=="line":
             lines.append('Use wait "attend" to see focus options.')
         for t in (a.get("detail") or [])[:4]:
-            lines.append(re.sub(r"^World report [0-9]+s ago — ", "", tidy(t, 320)))
-        lines.extend(tidy(t, 220) for t in (a.get("fringe") or [])[:3]
+            lines.append(re.sub(r"^World report [0-9]+s ago — ", "", mind.clip(t, 320)))
+        lines.extend(mind.clip(t, 220) for t in (a.get("fringe") or [])[:3]
                      if kind!="line" or not t.startswith(("Also in view", "Other sounds")))
         for event in (a.get("interrupts") or [])[:2]:
-            notice = tidy(event["text"], 220)
+            notice = mind.clip(event["text"], 220)
             if event["id"] == a.get("focus") or notice in lines or notice == c.get("spot") or any(notice in t for t in labels):
                 continue
             if kind=="line" and notice=="You heard something." and c.get("conversation"):
@@ -215,9 +216,9 @@ def _evidence(c, kind, labels):
         lines.append("Cut draft, not submitted. Continue or revise:\n" +
                      act.excerpt(json.dumps(c["unfinished"], ensure_ascii=False), 4200))
     if c.get("record"):
-        lines.append(tidy(c["record"], 360 if small else 650))
+        lines.append(mind.clip(c["record"], 360 if small else 650))
     if c.get("nextStep"):
-        lines.append("Your open intention, yours to keep, change or drop: " + tidy(c["nextStep"], 160))
+        lines.append("Your open intention, yours to keep, change or drop: " + mind.clip(c["nextStep"], 160))
     if c.get("talkNotes"):
         lines.append("Earlier remarks, labelled by the speaker (check what still holds):\n" +
                      act._rows(c, "talkNotes", 1 if small else 4, 180))
@@ -235,14 +236,15 @@ def _evidence(c, kind, labels):
     if c.get("help"):
         lines.append("Requested help:\n" + (ability_look.HELP if c["help"] == "eyes" else express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
     if c.get("thoughtRecall"):
-        lines.append("Your last longer thoughts, newest last:\n" + speech(c["thoughtRecall"], 2100 if act.compact(c) else 6500))
+        lines.append("Your last longer thoughts, newest last:\n" + speech(mind.clip(c["thoughtRecall"], 2100 if small else 6500), 6500))
     lines.append(act.scene({**c, "goal": ""} if kind=="play" else c))
     if c.get("done"):
-        lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(100 if small else 2800):])
+        results = "\n".join(act.excerpt(str(t), 900) for t in c["done"][-8:])
+        lines.append("Results, latest last:\n" + act.excerpt(results, 160 if small else 2800))
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
     if kind == "code" and c.get("typed"):
-        lines.append("You already typed at this desk, latest last:\n" + "\n".join(tidy(t, 90 if small else 230) for t in c["typed"][-(3 if small else 8):]))
+        lines.append("You already typed at this desk, latest last:\n" + act._rows(c, "typed", 3 if small else 8, 90 if small else 230))
     if kind == "code" and c.get("app"):
         lines.append("Current window: " + c["app"] + ".")
         if c["app"] == "workshop":
@@ -415,10 +417,22 @@ def _normal(kind, c, raw, said):
     return raw
 
 
+def _scheduled(steps):
+    """Offer one unambiguous timing form. The reader still accepts legacy flat times."""
+    rows = []
+    for row in steps["items"]["anyOf"]:
+        fields = row["properties"]
+        verb = fields["do"]["enum"][0]
+        # 'at' is also a physical target. 'when' on the outer answer schedules the task.
+        exclude = {"when", "in", "target"} if verb in ability_together.TARGET_AT else {"when", "in", "at"}
+        rows.append({**row, "properties": {k: v for k, v in fields.items() if k not in exclude}})
+    return {**steps, "items": {"anyOf": rows}}
+
+
 def turn(kind, c, voice, ask, said, identity=""):
     """One inference, no fallback action or speculative second pass."""
     if kind in ("togetherReply", "togetherReview"):
-        system = voice + "\n" + identity
+        system = voice
         if kind == "togetherReview":
             ask(system, ability_together.review(c), obj(), tokens=12)
             return {}
@@ -446,16 +460,16 @@ def turn(kind, c, voice, ask, said, identity=""):
             if linux.get("privateScreen"):
                 c.pop("image", None)
         else:
-            task += '\nEgg input. For Arch Linux if installed: {"do":"pc","steps":[{"op":"switch","input":"linux"}]}.'
             if linux.get("text") and linux["text"] != "Monitor input egg.":
                 task += "\nPrivate computer result: " + act.excerpt(str(linux["text"]), 480)
         credential = (linux.get("input") == "linux" and linux.get("state") == "on"
                       and linux.get("installed") is not False and linux.get("hasPassword") is True
                       and c["name"].lower() == linux.get("pc"))
-        fields.update(do=one([*fields["do"]["enum"], "pc"] if "pc" not in fields["do"]["enum"] else fields["do"]["enum"]),
+        fields.update(do=one(list(dict.fromkeys([*fields["do"]["enum"], *ability_computer.SCREEN_ACTIONS, "pc"]))),
                       steps=ability_computer.steps_schema(credential=credential))
-    if kind in ("choose", "act", "phrase", "stroke", "code"):
-        rules = "Write the answer as one line of compact JSON, without line breaks or extra spaces.\n" + rules
+        if linux.get("installed") is not False and linux.get("input") != "linux":
+            task += ('\n' + ability_computer.LINUX_FROM_EGG +
+                     '\nWhen Linux is installed, open app terminal, browser or files-of-linux opens its Linux app. Egg files remain in the files app.')
     if v2 and kind == "stroke" and "note" in fields:
         fields["sketchNote"] = fields.pop("note")
         rules = rules.replace("note and series", "sketchNote and series")
@@ -473,13 +487,15 @@ def turn(kind, c, voice, ask, said, identity=""):
                  ' For several instruments use studio. For early sound write one bar per voice in turn, then the next bar.'
                  ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
     if kind in ("choose", "act", "hear"):
-        summary = repair.small_abilities() if c.get("_room", 48000) < 13000 else hands.summaries(False, c)
-        if summary:
-            rules += "\n" + summary
-            if c.get("arena"):
-                task += act.ability_arena.menu(c)
+        listed = abilities.ABILITIES.values()
+        extra = [mind.clip(getattr(adapter, "SUMMARY", ""), 120)
+                 for adapter in hands.ADAPTERS.values() if adapter not in listed]
+        if any(extra):
+            rules = "\n".join(filter(None, (rules, *extra)))
+        if c.get("arena"):
+            task += act.ability_arena.menu(c)
     rules = act.excerpt(rules, 6600)
-    workshop = c.get("workshop") if kind == "code" and make else None
+    workshop = c.get("workshop") if kind == "code" and c.get("app") in (None, "workshop") and make else None
     if kind == "code" and c.get("workshop") is not None and make is None:
         c["workError"] = "Workshop unavailable. The operation parser is missing."
     if workshop is None:
@@ -546,7 +562,6 @@ def turn(kind, c, voice, ask, said, identity=""):
     c["_focusIds"] = ids
     if v2:
         fields.pop("gesture", None)  # All live gestures belong to the bracketed line.
-        task += "\nOptional square brackets before words choose body movements. Voice: quieter, louder, slower, faster, higher, lower or pause. Omit brackets for no gesture."
         fields = {"focus": one(["", *ids]), **fields}
         if kind in ("choose", "act", "line") and not c.get("private"):
             fields["nextStep"] = words(160)
@@ -556,7 +571,6 @@ def turn(kind, c, voice, ask, said, identity=""):
     thought = {**obj(question={**words(240), "minLength": 1}, picture={**words(90), "minLength": 1}),
                "required": ["question", "picture"]}
     fields["think"] = {"anyOf": [fields["think"], thought]} if "think" in fields else thought
-    task += ' Optional think {"question":"...","picture":"none"} starts a separate longer thought. Picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME.'
     if spoken in fields:
         fields = {**{k: fields[k] for k in ("focus", spoken) if k in fields}, **fields}
     schema = {**obj(**fields), "required": {"act": ["steps", "then"], "asked": ["answer"]}.get(kind, [])}
@@ -569,9 +583,10 @@ def turn(kind, c, voice, ask, said, identity=""):
         action = {**fields, "kind": one(work)}
         if v2:
             action["steps"] = {**fields["steps"], "minItems": 1}
-            rules += ("\nOne compact JSON object. quick ends the whole request with one action. "
-                      "Only its start opens a project, with the request as goal. "
-                      "Use steps to prepare, check, or continue a project." if "available" in c else "\n" + act.SHORT)
+            rules += "\n" + act.SHORT
+            task += ('\nA request to everyone includes you. A wait step gives 1–60 seconds of silence. '
+                     'Voice pauses only affect speech. write puts text in your notebook. note is temporary working memory. '
+                     'Partner games can use ask, talk or a joint invitation with finger poses.')
         schema.update(required=["kind"], anyOf=[
             {**obj(**action), "required": ["kind", "steps", "finished"]},
             {**obj(**{**rest, "kind": one([k for k in fields["kind"]["enum"] if k not in work])}), "required": ["kind"]}])
@@ -579,14 +594,27 @@ def turn(kind, c, voice, ask, said, identity=""):
             step_rule, aliases = act.quick_step(fields["steps"])
             extras = {k: v for k, v in fields.items() if k in ("focus", "reply", "when", "remember")}
             short = {**obj(**extras, quick=step_rule), "required": ["quick"]}
-            schema["anyOf"].insert(0, short)
+            schema["anyOf"].append(short)
             quick = (short, aliases, work[0])
-            if "reply" in fields and (not order or "available" not in c):
+            if "reply" in fields:
                 # A question about a past event needs no physical step or task.
                 answer = obj(answer=fields["reply"], **{k: fields[k] for k in ("focus", "remember")})
                 schema["anyOf"].append({**answer, "required": ["answer"]})
-                task += ('\nFor a question or conversation, {"answer":"..."} gives just your words or brackets, '
-                         'including {"answer":""} for silence. No steps are needed to answer what you saw.')
+                task += '\nanswer holds your actual words, silent expression in brackets, or "" for silence.'
+            if order:
+                # A sequence can open with its first operation, including speech.
+                # Immediate steps have exact targets and no scheduling fields. The full
+                # kind form can also request a missing name and get the actual obstacle.
+                direct = obj(steps=hands.some(act.steps_schema(c, listed=True), 1, 6), finished=action["finished"])
+                schema["anyOf"].insert(0, direct)
+                # A project has its own turn for work. Its tools do not exist in the room.
+                for row in direct["properties"]["steps"]["items"]["anyOf"]:
+                    f = row["properties"]
+                    if f["do"]["enum"] == ["start"]:
+                        launch_fields = {k: f[k] for k in ("screen", "together", "target", "posture", "minutes") if k in f}
+                        launch = obj(start=f["activity"], **launch_fields)
+                        launch["required"] = ["start"] + (["minutes"] if "minutes" in launch_fields else [])
+                        schema["anyOf"].append(launch)
     if kind == "act" and v2:
         # Stopping a project cancels the queue. Never accept new work that the
         # resident will be told was discarded after the fact.
@@ -603,9 +631,17 @@ def turn(kind, c, voice, ask, said, identity=""):
         plain = {k: fields[k] for k in ("focus", "say") if k in fields}
         desk = {**plain, **{k: v for k, v in fields.items() if k not in ("ops", "sheet", "saveTurn", "profile")}}
         ways = [((k,), {**plain, k: fields[k]}) for k in ("sheet", "ops") if k in fields]
+        if "say" in plain:
+            ways.insert(0, (("say",), plain))
+            task += '\nFor words alone use {"say":"..."}. Speech or silence needs no computer command.'
         if "saveTurn" in fields:
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
+        if "linux" in actions:
+            ways.append((("do", "steps"), {**plain, "do": one(["linux"]), "steps": fields["steps"]}))
+            ways.append((("do",), {**plain, "do": one(["linux"])}))
+        if "egg" in actions:
+            ways.append((("do",), {**plain, "do": one(["egg"])}))
         if "pc" in actions:
             ways.append((("do", "steps"), {**plain, "do": one(["pc"]), "steps": fields["steps"]}))
         if "replace" in actions and v2:
@@ -632,14 +668,15 @@ def turn(kind, c, voice, ask, said, identity=""):
             if allowed:
                 option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}
                 if group == ("open app",) and "name" in option:
-                    option["name"] = ability_computer.app_name(one)
+                    installed = bool(linux) and linux.get("installed") is not False
+                    option["name"] = ability_computer.app_name(one, installed=installed)
                     # In the active window, a desktop command needs an action.
                     # A blank reopen has no effect and returns no new information.
                     current = c.get("app")
                     if current in ability_computer.APPS and "program" in option and v2:
                         ways.append((("do","name","program"), {**option,"name":one([current]),
                                      "program":{**option["program"],"minLength":1}}))
-                        option["name"] = one([v for v in ability_computer.APPS if v != current])
+                        option["name"] = one([v for v in option["name"]["enum"] if v != current or installed and v in ability_computer.LINUX_APPS])
                 ways.append((("do", *extra), option))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":
@@ -652,7 +689,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         if kind == "site":
             task += ("\nInspect roof coverage, floor and openings. One block is 0.5 m. A gap above a solid sill is a window, "
                      "not a walk-in door. Check which blocks are actually there. Short batches can be inspected separately.")
-        if kind == "choose" and ("target" in fields or c.get("explicitPause")):
+        if kind == "choose" and ({"target", "screen"} & fields.keys() or c.get("explicitPause")):
             # Each activity comes with its own targets only.
             first = {**{k: fields[k] for k in ("focus", "say") if k in fields}, **fields}
             aimed = [w for w in act.choice_schema(c, first)["anyOf"] if w["required"]]
@@ -671,8 +708,9 @@ def turn(kind, c, voice, ask, said, identity=""):
             project = (kind in _MAIN or kind in ("act", "code", "blocks")) and not c.get("private") and not c.get("sharedProject")
             if project:
                 fields.update(lesson=words(180), nextStep=words(160))
-                task += ('\nOptional lesson writes what you learned from a result or failure to your notebook. '
-                         'nextStep keeps your plan across days. Check the result, revise or stop. wait "pause" sets work aside for later.')
+                task += ('\nOptional lesson writes what you learned to your notebook. '
+                         + ('' if kind == "act" else 'nextStep keeps your plan across days. ')
+                         + 'wait "pause" sets work aside for later.')
             for way in schema["anyOf"]:
                 way["properties"]["note"] = note
                 if project:
@@ -686,6 +724,12 @@ def turn(kind, c, voice, ask, said, identity=""):
                 side[spoken] = fields[spoken]
             schema["anyOf"].append({**obj(wait=wait, **side), "required": ["wait"]})
         schema["properties"] = {**fields, "note": note, "wait": wait}
+    if v2 and c.get("clock") and kind in ("hear", "act"):
+        for way in schema["anyOf"]:
+            if "steps" in way["properties"] and way["required"] != ["steps", "finished"]:
+                way["properties"]["steps"] = _scheduled(way["properties"]["steps"])
+        task += ('\nFor scheduled steps only, use the full form with kind on hearing a request. timing holds one of at HH:MM:SS, in seconds or when a named person '
+                 + ability_together.EVENTS + '.')
     if v2 and c.get("clock") and not c.get("private") and kind in ("choose", "act", "hear", "line", "reply", "answer"):
         extra = ability_together.anything(act.steps_schema({**c, "clock": None, "timedBeat": True}), timed=not c.get("muted"),
                                          together=kind in ("choose", "act", "hear"))
@@ -693,14 +737,14 @@ def turn(kind, c, voice, ask, said, identity=""):
         schema["anyOf"] = [*branches, *({**obj(**{k: v}), "required": [k]} for k, v in extra.items())]
         schema["properties"] = {**schema["properties"], **extra}
         if "together" in extra:
-            task += "\n" + ability_together.BRIEF
+            task += "\n" + ability_together.BRIEF.partition("Timed steps")[0].rstrip()
         if "timed" in extra:
             task += ' For timed speech give timed with words and one of at, in, when.'
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
     channel = "Private channel. Any reply goes only to your host." if c.get("private") else "Public channel."
     source = c.get("source")
     origin = " Source: " + source + "." if source in ("host", "viewer", "peer", "world", "self") else ""
-    system = "\n".join(filter(None, (voice, rules, identity, heading + origin + " " + channel)))
+    system = voice
     if show_workshop:
         if workshop.get("kind") == "assembly":
             task += '\nThis is a draft. Use {"sheet":"save; build"} to fabricate it, or edit further.'
@@ -726,7 +770,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                 task += "\nLatest result: " + act.excerpt(result, 700 if act.compact(c) else 1500)
     if (kind in _MAIN or kind == "code" and not show_workshop) and c.get("task"):
         task += "\nOriginal task: " + act.excerpt(c["task"], 900)
-    text = task
+    text = "\n".join(filter(None, (heading + origin + " " + channel, identity, rules, task)))
     if c.get("longThought"):
         text += "\n" + speech(c["longThought"], 1250)
     if c.get("hasLongThoughts"):
@@ -735,11 +779,6 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += "\nOriginal host Order (preserve every part): " + tidy(c["instruction"], 900)
     if spoken in fields:
         text += "\nOptional words or bracket cues go in " + spoken + "."
-    if order and kind == "hear":
-        text += ('\nUse kind order with steps now for work. A project step has do=start, activity from the menu, idea in your words. '
-                 'A promise, preparation or note alone does no work. Set finished false when you need the result to continue. ' +
-                 ('Only {"kind":"stop","reply":"..."} cancels an activity. ' if "stop" in fields["kind"]["enum"] else '') +
-                 'Reply in your own words.')
     if order and kind in ("hear", "act") and c.get("controls"):
         text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
                  "Check every requested output after moving inputs. Ask the host only if the ambiguity remains.")
@@ -753,8 +792,34 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += ('\nYou told the host “' + tidy(c["wordsOnly"], 320) +
                  '”. No work started with that reply. If it was a promise, choose steps or explain an obstacle. '
                  'If the conversation is complete, silence is enough.')
-    if order and kind == "hear":
-        text += "\nHost Order to answer now: " + tidy(c.get("text"), 900)
+    if kind == "hear":
+        if order and v2:
+            text += ("\nRead the meaning even with typos or another language. Choose the shortest complete response. "
+                     "No extra actions, acknowledgments or records of success before results.")
+            if "reply" in fields:
+                text += ("\nWords, a greeting, a fact or an explanation: answer in your own words. "
+                         "Face or voice: answer with the English cue in square brackets. Body poses cannot move a face.")
+            text += ("\nProject: start with the activity name, optionally together with a person. "
+                     "It handles travel and seating and receives the full request. End the batch at start. "
+                     "Desktop and project tools appear on the next turn.\n"
+                     "Action: steps with the actual operation. go walks by default, run true runs. "
+                     "wait takes seconds. A promise or note performs no work. For new evidence, look and set finished false.")
+            if "stop" in fields["kind"]["enum"]:
+                text += ('\nThe work in progress has already started. {"kind":"stop"} cancels it immediately. '
+                         'start opens a new activity.')
+            if c.get("animals"):
+                text += ("\nUse the animal step for direct interaction. Its action selects what happens. "
+                         "feed uses food in hand. call only asks the animal to come.")
+            if str(c.get("language", "")).casefold() in ("albanian", "shqip", "sq"):
+                if "reply" in fields:
+                    text += ('\nFol shqip. Përgjigjja që dëgjohet shkruhet në answer ose reply. '
+                             'Përdor shifrat e matura saktë. Për mimikën shkruaj vetëm shenjën në anglisht në kllapa katrore.')
+                text += ' Për vrap përdor go me run true. Për heshtje me kohë përdor wait me seconds pa folur.'
+                if not c.get("private") and act._partners(c):
+                    text += ' Për lojëra me një tjetër mund ta ftosh me ask ose together.'
+                if "stop" in fields["kind"]["enum"]:
+                    text += ' Për të ndërprerë punën përdor kind stop.'
+        text += ("\nHost Order: " if order else "\nMessage from " + tidy(source or "host", 20) + ": ") + act.excerpt(str(c.get("text") or ""), 900)
     if c.get("barCount"):
         text += "\nSubmitted score timing: " + tidy(c["barCount"], 200)
     if kind == "choose" and c.get("needs"):
@@ -779,7 +844,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     if act.compact(c):
         options["tokens"] = min(options["tokens"], 900)
     def read(raw):
-        if linux and isinstance(raw, dict) and getattr(raw, "cut", None) and (str(raw.get("do", "")).lower() == "pc" or "steps" in raw or "step" in raw):
+        if linux and isinstance(raw, dict) and getattr(raw, "cut", None) and (str(raw.get("do", "")).lower() in ("pc", "linux", "egg") or "steps" in raw or "step" in raw):
             return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
         source_cut = getattr(raw, "cut", None)
         parsed = repair.read(raw, schema)
@@ -792,7 +857,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         cut = source_cut or parsed.cut
         if cut:
             row = dict(parsed)
-            if linux and (str(row.get("do", "")).lower() == "pc" or "steps" in row or "step" in row):
+            if linux and (str(row.get("do", "")).lower() in ("pc", "linux", "egg") or "steps" in row or "step" in row):
                 return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
             if "together" in row or "timed" in row:
                 raise ValueError("The timed decision was cut before it was complete.")
@@ -866,14 +931,17 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     linux = (c.get("linux") or {}) if kind == "code" else {}
     secret = (c.get("linux") or {}).get("password", "")
     pc_steps = None
-    if kind == "code" and str(raw.get("do", "")).lower() == "pc":
+    if kind == "code" and str(raw.get("do", "")).lower() in ("pc", "linux", "egg"):
         if not linux:
-            raise ValueError("Sit at a computer before using pc.")
+            raise ValueError("Sit at a computer before choosing its screen.")
         if "steps" in raw and "step" in raw:
             raise ValueError("Use one step field for the computer batch.")
         raw["do"] = raw["do"].lower()
-        value = raw.pop("steps", raw.pop("step", None))
-        pc_steps = ability_computer.parse_steps(value, secret)
+        if raw["do"] == "egg" and ("steps" in raw or "step" in raw):
+            raise ValueError('Use {"do":"egg"} to open the Egg workshop screen.')
+        if raw["do"] == "pc" or "steps" in raw or "step" in raw:
+            value = raw.pop("steps", raw.pop("step", None))
+            pc_steps = ability_computer.parse_steps(value, secret, default_wait=5 if raw["do"] == "linux" else 0)
     raw = ability_computer.scrub(raw, secret)
     deep_thought = raw.pop("think") if isinstance(raw.get("think"), dict) else None
     if deep_thought is not None and not _fits(deep_thought, schema["properties"].get("think", {})):
@@ -913,10 +981,22 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             note = argument
         else:
             wait = old
+    if quick and c.get("must"):
+        if raw.get("steps") and raw.keys() == {"steps", "finished"}:
+            raw["kind"] = "order"
+        if "start" in raw:
+            launch = next((way for way in schema["anyOf"] if "start" in way["required"] and _fits(raw, way)), None)
+            if not launch:
+                raise ValueError("Choose one available activity with its own options.")
+            verb = launch["required"][0]
+            step = dict(do=verb, activity=raw.pop(verb), idea=mind.clip(c.get("text"), 240), **raw)
+            raw = dict(kind="order", steps=[step], finished=False)
     if quick and "answer" in raw:
         if "reply" not in schema["properties"] or raw.keys() - {"answer", "focus", "mind", "remember"}:
             raise ValueError("An answer cannot contain work.")
         raw.update(kind="talk", reply=raw.pop("answer"))
+        if c.get("must"):
+            raw["finished"] = True  # The resident explicitly chose a complete conversational response.
     if quick and "quick" in raw:
         short, aliases, accept = quick
         if not _fits(raw, short):
@@ -1079,6 +1159,11 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     for row in [out, *out.get("steps", [])]:
         attach(row)
     out = ability_computer.scrub(out, secret)
-    if out.get("do") == "pc":
+    if kind == "code" and out.get("do") == "open app" and linux and linux.get("installed") is not False and out.get("name") in ability_computer.LINUX_APPS:
+        out["linuxApp"] = out.pop("name")
+        out["do"], app = ability_computer.LINUX_APPS[out["linuxApp"]]
+        pc_steps = [{"op": "open", "what": app}]
+        out.pop("program", None)
+    if out.get("do") in ("pc", "linux") and pc_steps is not None:
         out["steps"] = pc_steps
     return out

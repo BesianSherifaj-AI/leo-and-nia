@@ -263,6 +263,9 @@ _server = None
 _gate = _Gate()
 _stats = {"turns": 0, "last": 0.0, "recent": []}
 _stat_lock = threading.Lock()
+_fast_thinking = True
+_warming = False
+_pending = {}  # Only public prefixes, at most four nearby residents.
 _memory = Path(__file__).resolve().parent / "data" / "mind.json"
 SLOTS, SHARE = (1, 32), (2048, 32768)
 
@@ -384,7 +387,7 @@ def status(guard=None):
     return {"ready": ready, "model": server.model if ready else "", "device": server.device if ready else "",
             "label": server.label if ready else "No model", "vision": ready and server.sees, "detail": detail,
             "engine": server.engine if ready else "", "slots": server.slots if ready else 0, "context": server.context if ready else 0,
-            "room": room() if ready else 0, "busy": _gate.busy, "waiting": len(_gate.line), "minute": len(recent), "speed": round(sum(r[1] for r in recent) / 60, 1),
+            "room": room() if ready else 0, "fastThinking": _fast_thinking, "busy": _gate.busy, "waiting": len(_gate.line), "minute": len(recent), "speed": round(sum(r[1] for r in recent) / 60, 1),
             # Pictures take too long on the processor. There they remember their strokes instead.
             "sees": ready and server.sees, "installed": bool(_files) or bool(studio.catalog()), "pinned": pinned(), "current": server.pin if ready else None,
             "options": choices(guard) if guard else [], "pace": round(last, 1), "turns": turns, "latency": latency}
@@ -428,6 +431,9 @@ def _open(want, guard):
     slots, share = _whole(want.get("slots"), *SLOTS, 4), _whole(want.get("share"), *SHARE, 6144)
     gpu = want.get("gpu") != "off"
     choice = {"engine": engine, "model": str(want.get("model", ""))[:200], "slots": slots, "share": share, "gpu": "max" if gpu else "off"}
+    if "fastThinking" in want:
+        fast_thinking(want["fastThinking"])
+    choice["fastThinking"] = _fast_thinking
     if engine == "studio":
         rows = studio.loaded()
         if rows is None:
@@ -487,6 +493,11 @@ def start(want, guard, slots=None):
     global _server, _detail
     with _control:
         if isinstance(want, dict):
+            if set(want) == {"fastThinking"}:
+                fast_thinking(want["fastThinking"])
+                if _server and _server.pin:
+                    _server.pin["fastThinking"] = _fast_thinking
+                return status(guard)
             try:
                 _open(want, guard)
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -550,6 +561,9 @@ def stop():
     global _server, _detail
     with _control:
         old, _server = _server, None
+        with _gate.ready:
+            _pending.clear()
+            _gate.ready.notify_all()
         if old:
             old.close()
         _detail = "No model loaded."
@@ -642,6 +656,73 @@ def _wire(schema):
     return {**pack(root), "$defs": definitions}
 
 
+def _record(response, queued, began, now):
+    usage = response.get("usage") or {}
+    receipt = (now, usage.get("completion_tokens") or 0, usage.get("prompt_tokens") or 0, began - queued, now - began)
+    with _stat_lock:
+        _stats["last"] = now - queued
+        _stats["turns"] += 1
+        _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [receipt]
+
+
+def fast_thinking(enabled):
+    """Host switch. A request already in flight is allowed to finish."""
+    global _fast_thinking
+    with _gate.ready:
+        _fast_thinking = enabled is not False
+        if not _fast_thinking:
+            _pending.clear()
+        _gate.ready.notify_all()
+
+
+def warm(messages):
+    """Queue only the two immutable text messages. The picture and live turn stay out."""
+    global _warming
+    if len(messages) < 2 or [m["role"] for m in messages[:2]] != ["system", "user"]:
+        return False
+    if not all(isinstance(m["content"], str) for m in messages[:2]):
+        return False
+    with _gate.ready:
+        if not _fast_thinking or not _server:
+            return False
+        key = messages[0]["content"].partition("\n")[0].partition(".")[0]
+        _pending[key] = (_server, _messages(messages[:2]), time.monotonic())
+        if len(_pending) > 4:
+            _pending.pop(next(iter(_pending)))
+        if not _warming:
+            _warming = True
+            threading.Thread(target=_warm_idle, name="Egg prefix", daemon=True).start()
+        return True
+
+
+def _warm_idle():
+    global _warming
+    while True:
+        with _gate.ready:
+            # Lower priority than every ticket. Take a slot atomically only at idle.
+            _gate.ready.wait_for(lambda: not _pending or (not _gate.line and not _gate.busy))
+            if not _pending:
+                _warming = False
+                _gate.ready.notify_all()
+                return
+            server, prefix, queued = _pending.pop(next(iter(_pending)))
+            if not _fast_thinking or server is not _server:
+                continue
+            _gate.busy += 1
+        try:
+            payload = {"model": "EGG", "messages": [*prefix, {"role": "user", "content": "."}],
+                       "max_tokens": 1, "temperature": 0, "stream": False, "cache_prompt": True,
+                       "chat_template_kwargs": {"enable_thinking": False}}
+            began = time.monotonic()
+            response = server.request("/v1/chat/completions", payload, timeout=45)
+            _record(response, queued, began, time.monotonic())
+        except Exception:
+            # A failed prefill has no decision to recover and must never retry a turn.
+            pass
+        finally:
+            _gate.leave(10)
+
+
 def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5, draft=None):
     """Return one JSON object that follows `schema`. The caller validates its meaning."""
     server = _server
@@ -669,12 +750,7 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
         _gate.leave(rank)
     if server is not _server:
         raise RuntimeError("The local model changed during this turn.")
-    usage = response.get("usage") or {}
-    receipt = (now, usage.get("completion_tokens") or 0, usage.get("prompt_tokens") or 0, began - queued, now - began)
-    with _stat_lock:
-        _stats["last"] = now - queued
-        _stats["turns"] += 1
-        _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [receipt]
+    _record(response, queued, began, now)
     choice = response["choices"][0]
     if choice.get("finish_reason") == "length":
         if schema.get("properties", {}).keys() & (streaming.LISTS | {"abc"}):
@@ -713,12 +789,7 @@ def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thi
         _gate.leave(rank)
     if server is not _server:
         raise RuntimeError("The local model changed during this thought.")
-    usage = response.get("usage") or {}
-    receipt = (now, usage.get("completion_tokens") or 0, usage.get("prompt_tokens") or 0, began - queued, now - began)
-    with _stat_lock:
-        _stats["last"] = now - queued
-        _stats["turns"] += 1
-        _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [receipt]
+    _record(response, queued, began, now)
     choice = response.get("choices", [{}])[0]
     if choice.get("finish_reason") == "length":
         raise TooLong("Longer thought reached its 2500 token limit.")

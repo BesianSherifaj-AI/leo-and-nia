@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createScreenLease} from '../web/desklease.js'
+import {deskScreens} from '../web/deskstations.js'
 import {createWorld,enqueue,snapPose,tick,upgrade} from '../web/engine.js'
 import {freshGrid} from '../web/grid.js'
 import {createLife} from '../web/life.js'
@@ -359,7 +360,7 @@ test('a model decision reaches Linux and the next model question sees its privat
   seat(s,'Leo','computer')
   settle(s)
   s.settings={auto:false}
-  const choices=[{do:'pc',steps:[{op:'switch',input:'linux'},{op:'run',command:`printf ${privateInput}`}]},
+  const choices=[{do:'linux',steps:[{op:'run',command:`printf ${privateInput}`}]},
     {do:'pc',steps:[{op:'type',text:fakePassword+'\n',private:true},{op:'key',keys:'Return'}],
       say:'My login is '+fakePassword,think:'I used '+fakePassword},{do:'leave'}]
   const prompts=[]
@@ -381,7 +382,9 @@ test('a model decision reaches Linux and the next model question sees its privat
   assert.equal(calls.find(c=>c.op==='type').text,fakePassword+'\n')
   assert.ok(!JSON.stringify(prompts).includes(fakePassword))
   assert.ok(prompts[1].linux.text.includes(fakeOutput))
-  assert.equal(prompts[1].image,fakeImage)
+  assert.equal(prompts[0].linux.input,'linux')
+  assert.equal(prompts[0].image,fakeImage)
+  assert.equal(prompts[1].linux.unchanged,true)
   assert.equal(prompts[2].linux.unchanged,true)
   assert.equal(prompts[2].image,undefined)
   const saved=JSON.stringify(s)
@@ -405,7 +408,7 @@ test('both residents can use different Egg tools and Linux switching preserves e
       return asked.length===1?{do:'open app',name:apps[context.name],program:context.name==='Leo'?'2+2':'Remember the jar',say:''}:
         {do:'leave',say:''}
     }})
-  for(const name of Object.keys(apps))life.direct(name,{kind:'computer',host:true})
+  for(const name of Object.keys(apps))life.direct(name,{kind:'computer',host:true,data:{deskScreen:'egg'}})
   for(let i=0;i<400&&Object.values(questions).some(asked=>asked.length<2);i++){
     tick(s,.05)
     life.step()
@@ -414,6 +417,8 @@ test('both residents can use different Egg tools and Linux switching preserves e
 
   assert.equal(questions.Leo[1]?.app,'calculator')
   assert.equal(questions.Nia[1]?.app,'notes')
+  assert.equal(questions.Leo[0]?.app,'home')
+  assert.equal(questions.Nia[0]?.app,'home')
   assert.equal(s.desk?.app,'calculator')
   assert.equal(s.pcs.nia.desk?.app,'notes')
   desktop.switchInput('leo','linux')
@@ -422,4 +427,51 @@ test('both residents can use different Egg tools and Linux switching preserves e
   assert.equal(s.desk.app,'calculator')
   assert.equal(s.pcs.nia.desk.app,'notes')
   assert.deepEqual(calls,[])
+})
+
+test('a computer step selects Linux during boarding and the first command sees the booted desktop',async t=>{
+  let state='off'
+  const {s,calls,desktop}=computerRig(t,({op})=>{
+    if(op==='context')return {ok:true,state,installed:true}
+    if(op==='start'){state='on';return {ok:true,state}}
+    if(op==='run')return {ok:true,done:true,code:0,text:'6.12-fixture'}
+  })
+  seat(s,'Leo','computer')
+  settle(s);s.settings={auto:false}
+  const prompts=[]
+  const life=createLife(s,{desktop,ready:()=>true,model:()=>({sees:false}),engaged:()=>false,changed(){},
+    async brain(kind,context){
+      if(kind==='act')return {steps:[],then:'finished'}
+      if(kind!=='code')return {}
+      prompts.push(context)
+      return prompts.length===1?{do:'linux',steps:[{op:'run',command:'uname -r',wait:5}]}:{do:'leave'}
+    }})
+  life.order('Leo',{text:'Read the kernel version.',steps:[{do:'start',activity:'computer',screen:'linux'}],fin:true})
+  for(let i=0;i<500&&prompts.length<2;i++){
+    tick(s,.05);life.step()
+    await new Promise(setImmediate)
+  }
+  assert.equal(prompts[0]?.linux.state,'on')
+  assert.equal(prompts[0]?.linux.input,'linux')
+  assert.match(prompts[1]?.linux.text,/6\.12-fixture/)
+  assert.deepEqual(calls.filter(c=>['start','run'].includes(c.op)).map(c=>c.op),['start','run'])
+  const copy=upgrade(JSON.parse(JSON.stringify(s)))
+  assert.equal(copy.pcs.leo.input,'linux')
+  assert.equal(copy.pcs.leo.screenChosen,true)
+  assert.equal(copy.pcs.nia.input,'egg')
+})
+
+test('a focus shortfall stops the web step and later steps after preserving earlier output',async t=>{
+  const {s,calls,desktop}=computerRig(t,({op})=>{
+    if(op==='context')return {ok:true,state:'on',installed:true}
+    if(op==='run')return {ok:true,done:true,code:0,text:'Observed earlier output'}
+  })
+  seat(s,'Leo','computer');settle(s)
+  const valid=()=>true,reason='focus needs 3.00 points; 2.00 available, 1.00 short.'
+  const screens=deskScreens(s,desktop,{meter:()=>reason})
+  await screens.run('Leo',{do:'linux',steps:[{op:'run',command:'pwd'},{op:'search',words:'forecast'},{op:'run',command:'date'}]},valid)
+  const context=await screens.context('Leo',{valid})
+  assert.deepEqual(calls.filter(row=>['search','run'].includes(row.op)).map(row=>row.command),['pwd'])
+  assert.ok(context.linux.text.startsWith(reason))
+  assert.ok(context.linux.text.includes('Observed earlier output'))
 })

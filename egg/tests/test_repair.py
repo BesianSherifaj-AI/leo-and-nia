@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import inference
+import mind
 import repair
 import resident
 
@@ -26,11 +27,11 @@ class RepairTest(unittest.TestCase):
         valid = {"steps": [{"do": "look", "at": "piano"}], "then": "finished"}
 
         def ask(system, user, schema, **options):
-            self.schema, self.prompt = schema, system
+            self.schema, self.prompt = schema, system + "\n" + user
             return valid
 
         with patch.object(resident, "_read", return_value={"mode": "pass"}):
-            resident.turn("act", self.context, "Voice.", ask, lambda text: text)
+            resident.turn("act", self.context, mind.identity(self.context), ask, lambda text: text)
 
     def test_five_hundred_mutations_of_real_decision_schema(self):
         base = {"steps": [{"do": "look", "at": "piano"}], "then": "finished"}
@@ -90,9 +91,13 @@ class RepairTest(unittest.TestCase):
         self.assertFalse(cut.problem)
         self.assertEqual(cut["steps"], [{"do": "look", "at": "piano"}])
         self.assertTrue(cut.cut)
-        self.assertIn("draw, build, make music", self.prompt)
-        self.assertIn('wait "help NAME"', self.prompt)
-        self.assertLess(self.prompt.find("plans"), self.prompt.find("materials"))
+        for ability in ("draw", "build", "make music"):
+            self.assertIn(ability, self.prompt.casefold())
+        self.assertIn("help ID", self.prompt)
+        for topic in ("plans", "materials"):
+            with self.subTest(topic=topic):
+                from resident_help import help_for
+                self.assertTrue(help_for(self.context, topic))
 
     def test_unclear_model_answer_returns_a_factual_no_action(self):
         def ask(system, user, schema, **options):

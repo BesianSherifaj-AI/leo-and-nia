@@ -26,10 +26,10 @@ class Offline:
 
 
 class Controls(unittest.TestCase):
-    def turn(self, text):
+    def turn(self, text, **facts):
         fake = self.offline = Offline()
         fake.answer = {"say": text}
-        ctx = dict(name="Leo", agency=2, cast=["Nia"], peer="Nia", text="Hello.")
+        ctx = dict(name="Leo", agency=2, cast=["Nia"], peer="Nia", text="Hello.", **facts)
         with patch.object(inference, "_server", fake), patch.object(inference, "room", return_value=48000):
             return life.think("reply", ctx)
 
@@ -39,7 +39,10 @@ class Controls(unittest.TestCase):
         self.assertEqual([c["at"] for c in reply["express"]], ["start", 2])
         self.assertEqual(self.offline.path, "/v1/chat/completions")
         request = self.offline.body
-        self.assertIn(express.RULES, request["messages"][0]["content"])
+        self.assertIn('help expression', request["messages"][0]["content"])
+        self.assertIn("brackets", request["messages"][0]["content"].casefold())
+        self.turn("", help="expression")
+        self.assertIn(express.RULES, self.offline.body["messages"][-1]["content"])
         response = request["response_format"]
         self.assertEqual(response["type"], "json_schema")
         self.assertTrue(response["json_schema"]["strict"])

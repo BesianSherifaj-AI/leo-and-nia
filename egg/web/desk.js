@@ -3,7 +3,7 @@ import {lamp as pointLamp} from './lamps.js'
 import {loadModel} from './glb.js'
 import {createDesktop,portrait,activity,clock} from './desktop.js'
 import {typingKey} from './deskkeys.js'
-import {chairPlace,deskDistance,deskLabel,deskSolid,seatPC} from './deskstations.js'
+import {chairPlace,deskDistance,deskLabel,deskSolid,seatPC,selectedScreen} from './deskstations.js'
 import {createScreenLease} from './desklease.js'
 import {compactDesk} from './deskmodel.js'
 
@@ -67,6 +67,7 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
   light.position.set(0,1.10,.005);lamp.position.set(.405,1.409,.074);holder.add(light,lamp)
   holder.userData.screenMean=mean
   let press,led,last,sideKey,chair,aside,reading=false,nextRead=-1,input,disposed=false,unsent=false,redrawAt=-1
+  let setupRequired=false
   const fans=[],sample=document.createElement('canvas');sample.width=12;sample.height=7
   const ctx=sample.getContext('2d',{willReadFrequently:true})
   // Asynchronous downsampling avoids a full GPU readback on the render thread.
@@ -107,7 +108,10 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
   }
   const lease=createScreenLease(pc,{headers:assetHeaders,onFrame(img){
     display.drawImage(img,0,0,1920,1080);main.needsUpdate=true;measure(last)
-  },onStatus(label){status(display,1920,1080,label);main.needsUpdate=true}})
+  },onStatus(label){
+    setupRequired=label==='Linux setup required'
+    status(display,1920,1080,label);main.needsUpdate=true
+  }})
   function inView(camera,at){
     if(!camera||!press||!holder.visible||!holder.parent?.visible||camera.position.x<=at.x-.1546)return false
     camera.updateMatrixWorld()
@@ -124,7 +128,8 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
     holder.position.set(at.x,0,at.z)
     const t=s.time||0,since=last===undefined?0:Math.max(0,Math.min(2,t-last)),dt=Math.min(.1,since)
     last=t
-    const row=s.pcs?.[pc],linux=row?.input==='linux'
+    const row=s.pcs?.[pc],chosen=selectedScreen(s,pc)
+    const linux=chosen==='linux'||!chosen&&!!assetHeaders&&!setupRequired
     const view=pc==='leo'?s:Object.assign(Object.create(s),{desk:row?.desk,monitor:row?.monitor,screen:row?.screen,work:row?.work})
     const off=!linux&&view.desk?.ui?.off,busy=!off&&!linux&&activity(view)!=='Idle'
     if(light)light.visible=!off
