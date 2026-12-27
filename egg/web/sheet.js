@@ -39,11 +39,13 @@ export function lines(text,previous){
     if(!previous?.length)throw Error('No rejected sheet at this revision.')
     const next=previous.slice()
     for(const edit of rows.slice(1)){
+      if(edit==='revise')continue
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
       if(!m){next.push(edit);continue}
       const index=m[1]==='+'?next.length:Number(m[1])-1
       if(index<0||index>next.length)throw Error('Unknown line '+m[1])
-      next[index]=/^(delete|remove|-)$/i.test(m[2])?'':m[2]
+      const gone=/^(?:delete|remove|-)(?:\s+(?:line\s+)?(\d+))?$/i.exec(m[2])
+      next[index]=gone&&(!gone[1]||gone[1]===m[1])?'':m[2]
     }
     rows=next.filter(Boolean)
   }
@@ -59,12 +61,22 @@ export function sheet(rows,initial,shelf={}){
     return parts.get(id)
   }
   let links=(initial?.data.links||[]).slice()
+  // A tank has outlet and a switch has out. Either word finds the only such pin.
+  function named(name){
+    const [id,key,...extra]=name.split('.')
+    if(extra.length||!key||!parts.has(id))return name
+    const ports=Object.keys(partSpec(parts.get(id)).ports)
+    if(ports.includes(key)||!/^(in|out|inlet|outlet|input|output)$/.test(key))return name
+    const same=ports.filter(q=>q.startsWith(key.startsWith('in')?'in':'out'))
+    return same.length===1?id+'.'+same[0]:name
+  }
   function pin(name){
     const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
     if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', '))
     return ports[key]
   }
   function connect(a,b){
+    a=named(a);b=named(b)
     // Repeating a physical connection in a sheet does not create a second wire.
     if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
     const x=pin(a),y=pin(b)

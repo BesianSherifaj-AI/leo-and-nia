@@ -7,12 +7,13 @@ const examples={
   'edit lines':'name is a line number or range, e.g. "3-5". program contains only the replacement lines.',
   key:'Test a running picture program with {"do":"key","name":"left"}. Read its frame count and error.',
   'open app':'To inspect a window, omit program, e.g. {"do":"open app","name":"workshop"}.',
-  workshop:'Use sheet for machines, e.g. {"sheet":"test"} checks the current assembly. Read its part IDs and pins.',
+  workshop:'A refused sheet is kept and shown with line numbers. Sheet "revise; 3 NEW TEXT" changes line 3, "revise; 3" deletes it.',
   model:'model inspect reads the last draft. model build takes shape code, e.g. box(3,2,1) in centimetres. Sweep needs 2D profile points then a 3D path, e.g. [[0,0,0],[0,2,0]].',
   'model print':'Use only the library id in name, e.g. "a1". Check queued and placed copies before printing again.',
   games:'The games window shows the display. Execute Python with {"do":"run","program":"print(2+3)"}, then inspect the result.',
   blocks:'Check the site and support below the cell. Use local block coordinates, e.g. [0,0,0] at ground level.',
   site:'Read the site first. A placement uses inclusive block corners, e.g. from [0,0,0] to [0,0,0].',
+  'site program':'The calls: fill("stone", x1,y1,z1, x2,y2,z2) with both corners included, clear(x1,y1,z1, x2,y2,z2), place("stone", x,y,z).',
   music:'Use action inspect for a draft. In ABC, M:3/4 sets metre, Q:96 sets tempo. Put swing in a separate JSON field.',
   draw:'A mark on the 150 × 100 sheet looks like {"d":"M10 10L20 20"}. Check the existing marks before adding more.',
   drive:'While driving, {"do":"drive","command":"stop"} brakes before getting off. Check your seat and the road.',
@@ -27,7 +28,8 @@ export function refused(a,tool,reason){
   a.refusal={tool,text,count}
   a.refusals=(a.refusals||0)+1
   const repeated=count>1?' Same answer as before, tried '+count+' times.':''
-  const example=Object.hasOwn(examples,tool)?examples[tool]:'Check the current targets and limits, e.g. wait "help '+tool+'".'
+  const topic=tool==='site'&&text.startsWith('Your program stopped')?'site program':tool
+  const example=Object.hasOwn(examples,topic)?examples[topic]:'Check the current targets and limits, e.g. wait "help '+tool+'".'
   return text+repeated+' '+example
 }
 
