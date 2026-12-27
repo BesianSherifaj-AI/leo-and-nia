@@ -329,7 +329,12 @@ test('water words find the water pins, and a face takes two numbers',()=>{
   const links=rows=>sheet([...wet,...rows]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
   assert.deepEqual(links(['wire t.out p.in','wire v.in p.out']),['t.outlet p.inlet','v.inlet p.outlet'])
   assert.equal(sheet([...wet,'add b battery on t top','wire b.plus p.in']).at(-1).b,'p.in')
-  assert.throws(()=>sheet(['add f frame','add l lamp on f top 0 0.08 0']),/on f top takes two numbers, across and along that face in metres\. This has 3\./)
+  assert.throws(()=>sheet(['add f frame','add l lamp on f top 0.08']),/on f top takes two numbers, across and along that face in metres\. This has 1\./)
+  // X Y Z from the middle of the face means the same place, and a height above it is named.
+  const at=(row,said=[])=>[sheet(['add f frame',row],null,{},said).find(q=>q.id==='l').at.map(v=>+v.toFixed(4)).join(),said.join()]
+  assert.deepEqual(at('add l lamp on f top 0.05 0 0.02'),at('add l lamp on f top 0.05 0.02'))
+  assert.equal(at('add l lamp on f right 0 0.01 0.03')[0],at('add l lamp on f right 0.01 0.03')[0])
+  assert.match(at('add l lamp on f top 0.05 0.2 0.02')[1],/l touches f top, y 0\.2 was left out\. Two numbers belong there, x and z\./)
 })
 test('a water machine in plain words: sizes are named, a stopped test gives its reason first, the third sheet runs',()=>{
   const parts='add tank tank 0 0.5 0; add pump pump 0 0 0.3; add valve valve 0 0 0.6; add sprinkler sprinkler 0 0.5 0.6; add battery battery 0.3 0.3 -0.3; '

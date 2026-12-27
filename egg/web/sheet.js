@@ -251,7 +251,12 @@ export function sheet(rows,initial,shelf={},notices=[]){
         }else if(tokens[0]==='on'){
           word();base=find(word());face=word()
           const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
-          if([1,3].includes(given)&&kind!=='axle')throw Error('on '+base.id+' '+face+' takes two numbers, across and along that face in metres. This has '+given+'.')
+          // X Y Z from the middle of the face is understood too. A part always touches
+          // the face it stands on, so the number that leads away from it is left out.
+          if(given===3&&kind!=='axle'&&Object.hasOwn(faces,face)){
+            const [axis]=faces[face],[off]=tokens.splice(axis,1)
+            if(Number(off))notices.push(id+' touches '+base.id+' '+face+', '+'xyz'[axis]+' '+off+' was left out. Two numbers belong there, '+['y and z','x and z','x and y'][axis]+'.')
+          }else if([1,3].includes(given)&&kind!=='axle')throw Error('on '+base.id+' '+face+' takes two numbers, across and along that face in metres. This has '+given+'.')
           if(Number.isFinite(Number(tokens[0]))){u=num(word());v=num(word())}
         }else if(Number.isFinite(Number(tokens[0])))p.at=vector()
         if(kind==='axle'&&Number.isFinite(Number(tokens[0]))&&!Number.isFinite(Number(tokens[1]))){
