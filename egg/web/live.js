@@ -33,7 +33,7 @@ const viewport=()=>width/Math.max(1,height)
 new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.contentRect.height}).observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const scene=createScene($('world'),()=>{},false,null,{ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
+const scene=createScene($('world'),()=>{},false,null,{assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
 if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})

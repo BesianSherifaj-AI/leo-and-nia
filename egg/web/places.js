@@ -12,6 +12,7 @@ export const solids={
   lamp:{x:-5.05,z:-2.75,rx:.17,rz:.17,top:1.9},
   telescope:{x:5.6,z:-.75,rx:.22,rz:.22,top:1.5,round:true},
   computer:{x:-5.92,z:-1.15,rx:.31,rz:.65,top:.76},
+  'nia computer':{x:-4,z:1,rx:.31,rz:.65,top:.76},
   fabricator:{x:5.95,z:1.25,rx:.4,rz:.5,top:1.5},
   kitchen:{x:3.2,z:5.2,rx:.6,rz:.28,top:.92},
   chest:{x:-3.4,z:5.3,rx:.4,rz:.25,top:.56}
@@ -21,6 +22,7 @@ export const solids={
 export const tops={
   piano:{x:-5.62,z:.9,rx:.18,rz:.5,top:1.273},
   computer:{x:-5.73,z:-.71,rx:.17,rz:.2,top:.765},
+  'nia computer':{x:-3.81,z:1.44,rx:.17,rz:.2,top:.765},
   kitchen:{x:3.175,z:5.2,rx:.17,rz:.21,top:.94},
   game:{x:.9,z:3.1,rx:.28,rz:.28,top:.765}
 }
@@ -30,12 +32,12 @@ export const surfaces={
   tray:{x:0,z:-3.97,rx:2,rz:.24,top:.72}
 }
 // What something at this place lies on, in plain words.
-const called={piano:'the piano',computer:'the desk by the computer',kitchen:'the kitchen counter',game:'the game table',table:'the table',bench:'the bench',tray:'the tray of the big board'}
-const under=b=>Object.entries({...surfaces,...tops}).find(([,t])=>Math.abs(b.x-t.x)<=t.rx&&Math.abs(b.z-t.z)<=t.rz&&b.y>t.top&&b.y<t.top+.3)?.[0]
-export const liesOn=b=>called[under(b)]||''
+const called={piano:'the piano',computer:'the desk by the computer','nia computer':'Nia’s desk',kitchen:'the kitchen counter',game:'the game table',table:'the table',bench:'the bench',tray:'the tray of the big board'}
+const under=(b,s)=>Object.entries({...surfaces,...roomTops(s)}).find(([,t])=>Math.abs(b.x-t.x)<=t.rx&&Math.abs(b.z-t.z)<=t.rz&&b.y>t.top&&b.y<t.top+.3)?.[0]
+export const liesOn=(b,s)=>called[under(b,s)]||''
 // The places on the floor from where a hand gets to something that lies on furniture.
-export function reachFrom(b){
-  const k=under(b),t=solids[k]||surfaces[k],out=[]
+export function reachFrom(b,s){
+  const k=under(b,s),t=roomSolids(s)[k]||surfaces[k],out=[]
   if(t&&k!=='tray')for(const [u,v] of [['x','z'],['z','x']])for(const sign of [-1,1])for(const shift of [0,-.2,.2,-.4,.4,-.55,.55]){
     const q={[u]:t[u]+sign*(t['r'+u]+.31),[v]:b[v]+shift};if(Math.hypot(q.x-b.x,q.z-b.z)<=.78)out.push(q)
   }
@@ -65,12 +67,38 @@ export const stations={
   lamp:[at(-4.55,-2.75,-PI/2),at(-5.05,-2.2,0)],
   telescope:[at(5.02,-.75,PI/2)],
   computer:[at(-5.22,-1.15,-PI/2)],
+  'nia computer':[at(-3.30,1,-PI/2)],
   fabricator:[at(5.12,1.25,PI/2)],
   kitchen:[at(3.2,4.56,PI)],
   chest:[at(-3.4,4.72,PI)],
   hoop:[shot(2.7,0),shot(2.7,.62),shot(2.7,-.62)].map(p=>facing(p,hoop)),
   gallery:[facing(at(-2.75,-3.05),{x:-4.3,z:-5.4}),facing(at(2.75,-3.0),{x:4.3,z:-5.4})],
   stage:[at(-.55,1.15,PI),at(.75,1.15,PI),at(-1.7,.6,PI)]
+}
+const niaDesk='nia computer',deskLayouts=new WeakMap(),baseLayout={solids,tops,stations}
+function deskLayout(s){
+  const layout=s?.pcs?.nia?.layout
+  if(!layout||layout.x===solids[niaDesk].x&&layout.z===solids[niaDesk].z)return baseLayout
+  let planned=deskLayouts.get(layout)
+  if(planned)return planned
+  planned={solids:{...solids},tops:{...tops},stations:{...stations}}
+  if(layout.blocked){for(const group of Object.values(planned))delete group[niaDesk]}
+  else{
+    const x=layout.x-solids[niaDesk].x,z=layout.z-solids[niaDesk].z
+    const moved=q=>({...q,x:q.x+x,z:q.z+z})
+    planned.solids[niaDesk]=moved(solids[niaDesk]);planned.tops[niaDesk]=moved(tops[niaDesk]);planned.stations[niaDesk]=stations[niaDesk].map(moved)
+  }
+  deskLayouts.set(layout,planned)
+  return planned
+}
+export const roomSolids=s=>s?.pcs?.nia?.layout?deskLayout(s).solids:solids
+export const roomTops=s=>s?.pcs?.nia?.layout?deskLayout(s).tops:tops
+export const roomStations=s=>s?.pcs?.nia?.layout?deskLayout(s).stations:stations
+const floorObjects=new WeakMap()
+export function roomFurniture(s){
+  const layout=roomSolids(s)
+  if(!floorObjects.has(layout))floorObjects.set(layout,Object.values({...layout,...surfaces}))
+  return floorObjects.get(layout)
 }
 export const gallerySlots=[-2.36,2.36,-2.54,2.54,-2.72,2.72].map(a=>({a,x:6.72*Math.sin(a),z:6.72*Math.cos(a),y:1.78}))
 

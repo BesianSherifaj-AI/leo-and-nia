@@ -5,6 +5,7 @@ import {bindForms,LIMIT,inside} from './forms.js'
 import {reserved} from './grid.js'
 import {land,cutsArena,arenaClear,bigExtent,onArena} from './places.js'
 import {thingPlacement} from './indoorPlacement.js'
+import {madeLimit} from './imports.js'
 const WEEK=7*86400000, histories=new WeakMap(), clone=structuredClone
 const slots=['held','heldLeft','belt','pocket','ride']
 function history(s,who){
@@ -98,6 +99,11 @@ function apply(s,who,rows,reverse=false){
     forms+=Number(!!after?.form)-Number(!!before?.form)
   }
   if((s.forms?.length||0)+forms>LIMIT)return reply(false,'There is no room for this many forms.')
+  if(rows.some(r=>r.from?.obj.made||r.to?.obj.made)){
+    const changed=new Set(rows.map(r=>r.id)),kept=(s.things||[]).filter(t=>!changed.has(t.id))
+    const why=madeLimit(kept,rows.map(r=>(reverse?r.from:r.to)?.obj).filter(Boolean))
+    if(why)return reply(false,why)
+  }
   for(const r of rows){
     const next=clone(reverse?r.from:r.to),form=(r.from||r.to).form
     const list=form?(s.forms??=[]):(s.things??=[]),i=list.findIndex(t=>t.id===r.id)
@@ -190,6 +196,13 @@ export function editThings(s,who,ops){
         if(at.yaw!==undefined)t.yaw=at.yaw%(Math.PI*2)
         if(at.tilt!==undefined)t.tilt=at.tilt%(Math.PI*2)
         if(scale!==1){t.editScale=(t.editScale||1)*scale;if(t.editScale<.05||t.editScale>20)return reply(false,'Keep scale between 0.05 and 20.');if(t.big)t.big*=scale}
+        if(t.made&&to.item){
+          const zoom=t.editScale||1,[x,y,z]=t.half.map(v=>v*zoom)
+          const a=Math.abs(Math.cos(t.yaw||0)),b=Math.abs(Math.sin(t.yaw||0)),c=Math.abs(Math.cos(t.tilt||0)),d=Math.abs(Math.sin(t.tilt||0))
+          to.item.half=[a*x+b*(d*y+c*z),c*y+d*z,b*x+a*(d*y+c*z)]
+          to.item.kg=t.kg*zoom**(t.made.kind==='mesh'&&t.made.volume==null?2:3)
+          if(at.y===undefined)to.item.y+=to.item.half[1]-from.item.half[1]
+        }
         if(to.item)Object.assign(to.item,{vx:0,vy:0,vz:0})
         if(!('speedMps' in t))t.v=0
         if('speedMps' in t)t.speedMps=0

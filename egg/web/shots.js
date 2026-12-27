@@ -4,6 +4,7 @@ import {boardSpots,solids,lots,gallerySlots} from './places.js'
 import {stirPot} from './motion/stir.js'
 import {kindOf,width,depth,h as halfHeight} from './item-spec.js'
 import {within,clamp,distance,mix,body,fov,safe,point} from './framing.js'
+import {deskPC,deskSolid,eggDesk,stationForPC} from './deskstations.js'
 
 const near=(p,t,r)=>t&&Math.hypot(p.x-t.x,p.z-t.z)<r
 const screens=new Set(['computer','code','desk','program','type','workbench','compute'])
@@ -11,7 +12,8 @@ export function activity(s,n){
   const p=s.people[n],k=s.minds?.[n]?.doing?.kind,op=p.action?.op
   if(k==='talk'||op==='talk')return 'talk'
   if(near(p,solids.fabricator,1.9)&&(s.fabrication?.queue?.length||s.fabrication?.legacy||s.fabrication?.tray||op==='make'||k==='print'))return 'print'
-  if(near(p,solids.computer,1.65)&&(s.desk?.by===n||screens.has(k)||screens.has(op)))return 'computer'
+  const pc=deskPC(s,n)
+  if(near(p,deskSolid(pc,s),1.65)&&(p.seated==='computer'||eggDesk(s,pc).desk?.by===n||screens.has(k)||screens.has(op)))return 'computer'
   if(k==='music'||op==='key'||op==='phrase'||s.tune?.by===n&&!s.tune.over){
     const id=s.tune?.instrument||Object.keys(s.instruments||{}).find(id=>s.instruments[id]?.by===n)
     return id==='guitar'||id==='bass'?'guitar':id==='drums'?id:'music'
@@ -68,9 +70,10 @@ export const anchor=v=>{
   return centre(v.cast)
 }
 const workstations={music:'piano',computer:'computer',cook:'kitchen',drums:'drums',print:'fabricator',scope:'telescope',telescope:'telescope',stargaze:'telescope'}
+const workstation=(s,n,k)=>k==='computer'?stationForPC(deskPC(s,n)):workstations[k]
 // Frame from the eyes. At a crowded workstation shorten the distance and
 // widen the lens together. Crossing the desk must never mean looking down.
-function portrait(b,type,angle,variant,aspect,k,near=0){
+function portrait(b,type,angle,variant,aspect,k,near,station){
   const [height,lens]=sizes[type],wide=height>2,standing=b.p.y||0
   const compact=near&&type==='close'&&aspect>=1
   const mm=wide?lens:compact?near===1?63:46:near?near===1?41:36:type==='close'?70:clamp(lens+(variant%3-1)*3,38,67)
@@ -85,7 +88,7 @@ function portrait(b,type,angle,variant,aspect,k,near=0){
     clamp(b.eye[1]+clamp(b.pitch*.19,-.125,.04)-.02*(variant%3),low,high)
   const level=type==='crane'?b.eye[1]+1.48:Math.min(eyeLevel,target[1]+d*.192)
   const pos=polar(b.eye,angle,d,level)
-  return {pos,target,mm,cast:[b],type:compact?'bust':near?'medium':type,compact,interview:!wide,station:workstations[k]}
+  return {pos,target,mm,cast:[b],type:compact?'bust':near?'medium':type,compact,interview:!wide,station}
 }
 
 function ensemble(cast,a,variant,aspect){
@@ -130,7 +133,7 @@ function insert(s,b,k,type,turn,aspect){
     if(k==='music'||k==='computer'||type==='above'){
       if(both){at=mix(hand,left,.5);h=Math.max(h,(distance(hand,left)+.22)/aspect)}
       if(k==='music'&&near(p,solids.piano,1.4))station='piano'
-      if(k==='computer')station='computer'
+      if(k==='computer')station=workstation(s,b.n,k)
     }
     if(k==='cook'&&near(p,solids.kitchen,1.4))station='kitchen'
     if(k==='garden'&&near(p,solids.garden,1.6))station='garden'
@@ -173,9 +176,11 @@ function insert(s,b,k,type,turn,aspect){
     if(type==='paper'){h=Math.max(2.44,4.4/aspect);mm=29;rise=.05}
     else{if(hand)at=mix(at,hand,.55);h=1.36;mm=38}
   }else if(k==='computer'){
-    at=[solids.computer.x-.1546,1.105,solids.computer.z];a=Math.PI/2
+    const target=deskSolid(deskPC(s,b.n),s)
+    if(!target)return
+    at=[target.x-.1546,1.105,target.z];a=Math.PI/2
     h=type==='screen'?Math.max(.56,.93/aspect):.86
-    mm=type==='screen'?24:45;rise=type==='screen'?.06:.36;station='computer'
+    mm=type==='screen'?24:45;rise=type==='screen'?.06:.36;station=workstation(s,b.n,k)
   }else if(k==='print'){
     const m=s.fabrication,tray=m?.tray
     if(!tray&&!m?.queue?.length&&!m?.legacy)return
@@ -291,7 +296,7 @@ export function* candidates(s,o){
   const base=pair?bearing(cast[0].eye,cast[1].eye)+Math.PI/2:0
   const sign=(variant%2?1:-1)*(s.sky?.hour>=17&&s.sky.hour<20?-1:1)
   const faces=['medium','close','bust','profile']
-  const workers=cast.filter(q=>workstations[activity(s,q.n)])
+  const workers=cast.filter(q=>workstations[activity(s,q.n)]),station=workstation(s,name,k)
   const order=[...new Set([want,'bust','close','medium','wide'])]
   // The gap between the planter and the glass gives a kitchen camera
   // room for the face, the spoon hand and the lip of the pot.
@@ -305,7 +310,7 @@ export function* candidates(s,o){
   // At the edge of the glass, the normal two-shot may place the lens
   // outside. Try a compact two-shot across the worktop before singles.
   if(want==='two'&&workers.length===1&&cast.length===2&&aspect>=1){
-    const worker=workers[0],at=centre(cast),station=workstations[activity(s,worker.n)]
+    const worker=workers[0],at=centre(cast),station=workstation(s,worker.n,activity(s,worker.n))
     // Share the counter on the listener's side. Aim below their eye
     // midpoint so the spoon, pot rim and both expressions stay together.
     if(station==='kitchen'&&near(worker.p,stirPot,.9)){
@@ -363,7 +368,7 @@ export function* candidates(s,o){
         v=insert(s,b,k,type,turn,aspect)
         if(!v)break
       }else if(sizes[type]){
-        v=portrait(b,type,angle,variant,aspect,k)
+        v=portrait(b,type,angle,variant,aspect,k,0,station)
         if(k==='build'&&(type==='wide'||type==='crane')){
           v.target[0]+=.51*Math.sin(b.yaw);v.target[2]-=.51*Math.cos(b.yaw)
         }
@@ -372,7 +377,7 @@ export function* candidates(s,o){
       yield v
       if(faces.includes(type)&&(workstations[k]||k==='draw'||Math.hypot(b.eye[0],b.eye[2])>4.6)){
         for(const near of [1,2]){
-          const q=portrait(b,type,angle,variant,aspect,k,near)
+          const q=portrait(b,type,angle,variant,aspect,k,near,station)
           yield {...v,...q,fov:fov(q.mm)}
         }
       }
@@ -391,7 +396,7 @@ export function refuge(s,name,axis,aspect=16/9){
   // Overlapping snapshots have no clean single. Establish the space from
   // above until the pair separates, without trying to focus one face.
   const overhead=Object.entries(s.people).some(([n,p])=>n!==name&&!p.away&&!p.hidden&&near(p,b.p,.285))
-  const station=workstations[activity(s,name)]
+  const station=workstation(s,name,activity(s,name))
   for(const [d,lift] of overhead?[[1.27,1.75]]:[[1.24,0],[1.04,-.085],[.94,.085]])for(let i=0;i<32;i++){
     const a=b.yaw+(i%2?-1:1)*Math.ceil(i/2)*Math.PI/16
     const pos=polar(b.eye,a,d,Math.min(room?3.68:Infinity,b.eye[1]+lift))

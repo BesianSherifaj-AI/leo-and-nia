@@ -2,6 +2,7 @@
 import abilities
 import act
 import hands
+import manual
 from safety import tidy
 
 UNITS = {"seconds": "s", "tenths": "tenths of a second", "degrees": "degrees right", "forward": "m forward", "right": "m right"}
@@ -56,6 +57,8 @@ def _usage(row, target=None):
 def help_for(c, target):
     """Unknown names never fall through to a different target or to execution."""
     key = str(target or "").strip()
+    if key in ("linux", "linux blender", "linux page"):
+        return manual.linux_help(key)
     if key == "wear":
         forms = [r for r in act.steps_schema(c, listed=True)["anyOf"] if r["properties"]["do"]["enum"] == [key]]
         return (" or ".join(map(_usage, forms)) + ". " + (c.get("helpByTarget") or {}).get(key, "")).strip()

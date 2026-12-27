@@ -10,6 +10,7 @@ import {pivot,stance,knob} from './eyepiece.js'
 import {vehicleTick,legacySpeed} from './vehicle.js'
 import {driveFields,board,navigate,fitting} from './vehicleactions.js'
 import {typeHands} from './deskpose.js'
+import {deskLabel,deskPC,deskSolid,deskSpot,eggDesk,pcForStation,stationForPC} from './deskstations.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
@@ -17,7 +18,7 @@ import {handled} from './circuits.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
-import {land,worldLandmarks,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
+import {land,worldLandmarks,landmarks,pitch,stations,roomStations,roomSolids,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
 import {legs,plan,straight,zone,home,tripDistance,walkPace} from './nav.js'
 import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
 import {B,REACH,cell,put,place,dig,press,closedDoor,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
@@ -36,6 +37,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.
 import {phoneStep} from './phone.js'
 import {tickPhones} from './messages.js'
 import {placeCommand} from './plans.js'
+import {soundMade,useMadeLibrary} from './imports.js'
 import {isLocked} from './locks.js'
 import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
@@ -57,6 +59,7 @@ export function openStep(s,a){
   if(typeof to==='string'&&s.people[to])step.target=to
   for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
   for(const k of ['run','left','force','reverse','standing'])if(a[k])step[k]=true
+  if(a.op==='type'&&['leo','nia'].includes(a.pc))step.pc=a.pc
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
   if(step.kind==='hug'&&a.pats)step.pats=Math.round(num(a.pats,0,2,0))
   if(a.op==='body')step.frames=frames(a.frames)
@@ -89,7 +92,7 @@ function frames(list){
 }
 // ---------- Where is it? ----------
 const kindOf=id=>String(id).replace(/\d+$/,'')
-const spotOf=(id,p)=>{const list=stations[id];return list?.map(t=>({...t})).sort((a,b)=>dist(p,a)-dist(p,b))}
+const spotOf=(id,p,s)=>{const list=roomStations(s)[id];return list?.map(t=>({...t})).sort((a,b)=>dist(p,a)-dist(p,b))}
 export function whereIs(s,n,ref){
   if(!ref)return null
   if(typeof ref==='object')return {...ref,y:0,near:.12,name:'that spot',kind:'spot'}
@@ -100,7 +103,7 @@ export function whereIs(s,n,ref){
   if(thing){const q=placeOf(s,thing);return {x:q.x,y:q.y+.1,z:q.z,near:thing.big?thing.big*.5+.55:.7,name:thing.name,kind:'thing',id:thing.id}}
   const ball=/^(soccer ball|football|foot ball)$/.test(t)?'football':/^basket ?ball$/.test(t)?'ball':t==='ball'&&zone(p)!=='in'?'football':t
   const items=Object.entries(s.items).filter(([id,b])=>!b.hidden&&(id===ball||kindOf(id)===ball)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))
-  if(items.length){const [id,b]=items[0];return {x:b.x,y:b.y,z:b.z,near:liesOn(b)?.86:.62,name:ball,kind:'item',id}}
+  if(items.length){const [id,b]=items[0];return {x:b.x,y:b.y,z:b.z,near:liesOn(b,s)?.86:.62,name:ball,kind:'item',id}}
   if((t==='flag'||t==='marker')&&s.flag)return {...s.flag,y:.8,near:.6,name:'flag',kind:'landmark'}
   const make=s.grid.makes.filter(m=>m.name.toLowerCase()===t||m.name.toLowerCase().includes(t)&&t.length>3).at(-1)
   if(make)return {x:(make.x+make.w/2)*B,y:1,z:(make.z+make.d/2)*B,near:Math.max(make.w,make.d)*B*.5+.7,name:make.name,kind:'make',id:make.id}
@@ -110,7 +113,8 @@ export function whereIs(s,n,ref){
   if(board)return {x:board.x,y:1.6,z:board.z,near:1.5,name:board.name,kind:'board',id:board.id}
   if(['egg','inside','room','middle','center','home'].includes(t))return {...home,y:1,near:t==='center'||t==='middle'?.3:home.near,name:'the middle of the room',kind:'spot'}
   if(['table','bench','tray'].includes(t)){const q={table:[3.45,1.05,1.05],bench:[-3,-1.5,1.05],tray:[0,-3.97,.7]}[t];return {x:q[0],y:.7,z:q[1],near:q[2],name:t,kind:'furniture',box:t}}
-  if(stations[t]){const q=solids[t]||spotOf(t,p)[0];return {x:q.x,y:1,z:q.z,near:Math.max(q.rx||.2,q.rz||.2)+.45,name:t,kind:'station',id:t}}
+  const pc=pcForStation(t),id=pc?stationForPC(pc):t
+  if(roomStations(s)[id]){const q=roomSolids(s)[id]||spotOf(id,p,s)[0];return {x:q.x,y:1,z:q.z,near:Math.max(q.rx||.2,q.rz||.2)+.45,name:pc?deskLabel(pc):t,kind:'station',id}}
   if(t==='rug')return {x:-3.1,y:.2,z:3.1,near:1.6,name:t,kind:'furniture'}
   if(t==='tree'||t==='trees')return null
   const w=s.world.filter(w=>w.name.toLowerCase().includes(t)&&t.length>3).at(-1)
@@ -254,12 +258,12 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.edge&&!t.who)for(const b of boardSpots)if(Math.hypot(t.x-b.x,t.z-b.z)<2.6){const c=Math.cos(b.yaw),q=Math.sin(b.yaw),u=(t.x-b.x)*c+(t.z-b.z)*q,v=(t.z-b.z)*c-(t.x-b.x)*q;if(Math.abs(u)<2&&Math.abs(v-.13)<.3){a.edge={...k.standAt(b,clamp((u+.2)/4+.5,.08,.92))};break}}
       // Furniture has free edges. Walk to the nearest one that is open.
       if(['station','furniture','board'].includes(t.kind)&&!a.edge){
-        const list=t.kind==='station'?spotOf(t.id,p):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
+        const list=t.kind==='station'?spotOf(t.id,p,s):t.kind==='board'?[k.standAt(boardSpots.find(b=>b.id===t.id),clamp(a.power||50,8,92)/100)]:[0,1,2,3,4,5,6,7].map(i=>({x:t.x+Math.sin(i*PI/4)*(t.near+.25),z:t.z+Math.cos(i*PI/4)*(t.near+.1)})).sort((x,y)=>dist(p,x)-dist(p,y))
         a.edge=list.find(q=>!k.blocked(s,n,q.x,q.z,p.y))||list[0]
       }
       // Something on a table is reached from the edge, on whichever side nobody stands.
-      if(t.kind==='item'&&liesOn(s.items[t.id])&&(!a.edge||a.free&&dist(p,a.edge)>.2&&k.blocked(s,n,a.edge.x,a.edge.z,p.y))){
-        const q=reachFrom(s.items[t.id]).filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
+      if(t.kind==='item'&&liesOn(s.items[t.id],s)&&(!a.edge||a.free&&dist(p,a.edge)>.2&&k.blocked(s,n,a.edge.x,a.edge.z,p.y))){
+        const q=reachFrom(s.items[t.id],s).filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
         if(q&&(!a.edge||dist(q,a.edge)>.05)){a.edge=q;a.free=true;a.legs=null}
       }
       // A building is entered by its doorway, so the walk ends in front of the nearest one.
@@ -636,11 +640,13 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Cooked “'+name+'”. It is '+r.state+' and in my hand now')
     }
     case 'type':{
-      const at=stations.computer[0];a.limit=60
-      if(dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to the computer');if(!there)return}
-      if(!a.on&&!face(p,solids.computer,dt,k))return
+      const pc=a.pc??=deskPC(s,n),at=deskSpot(pc,s),target=deskSolid(pc,s);a.limit=60
+      if(!at)return fail('No open floor space for '+deskLabel(pc)+'.')
+      if(dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to '+deskLabel(pc)+': '+p.touch);if(!there)return}
+      if(!a.on&&!face(p,target,dt,k))return
+      if(a.on==null&&s.pcs?.[pc])s.pcs[pc].input='egg'
       a.on??=a.t;const t=a.t-a.on,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
-      if(typeHands(s,p,a,k,t,u,dt)){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:-5.9,y:.8,z:-1.15})}
+      if(typeHands(s,n,p,a,k,t,u,dt)){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:target.x+.02,y:.8,z:target.z})}
       if(t<(a.seconds||2))return
       return end(true,'Typed it in')
     }
@@ -725,7 +731,9 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled'+bench.untouched(row):big?'big enough to ride':'small enough to hold'))
     }
     case 'fire':{
-      const t=byId(s,a.id)||byId(s,p.held)||byId(s,p.heldLeft)||(p.ride&&byId(s,p.ride));a.limit=14
+      if(!a.id){const library=useMadeLibrary(s,n,a.to);if(library)return end(library.ok,library.text)}
+      const nearby=!a.id&&!p.held&&!p.heldLeft&&typeof a.to==='string'?whereIs(s,n,a.to):null
+      const t=byId(s,a.id)||byId(s,p.held)||byId(s,p.heldLeft)||(p.ride&&byId(s,p.ride))||byId(s,nearby?.id);a.limit=14
       if(!t)return fail('I am not holding or near a gadget')
       const held=[p.held,p.heldLeft].includes(t.id),q=placeOf(s,t)
       if(!held&&p.ride!==t.id&&dist(p,q)>1.5+(t.big||0)*.5){const there=walk(s,n,p,a,q,1+(t.big||0)*.5,dt,k,run);if(there===false)return fail('Could not get to '+t.name);if(!there)return}
@@ -821,11 +829,24 @@ function nearest(s,p,test,far=14){
 const owned=(s,id)=>Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(id))
 // What somebody finds out when they look closely and touch it. Everything comes from the thing itself.
 function study(s,n,t){
+  const imported=t.kind==='thing'&&byId(s,t.id)
+  if(imported?.made){
+    const item=s.items[t.id]||imported
+    const size=item.half.map(v=>(2*v).toFixed(3)).join(' by ')
+    return imported.name+' ('+t.id+'), '+imported.appearance+', '+size+' m, '+item.kg.toFixed(3)+' kg.'+
+      (imported.madePaint?' Paint '+imported.madePaint+'.':'')+
+      (imported.madeSound?' Sound '+imported.madeSound.name+' lasts '+imported.madeSound.duration.toFixed(2)+' s. Use it to play the sound.':'')
+  }
   if(t.kind==='thing'){const g=byId(s,t.id);if(isMachine(g)){const d=s.work?.devices?.[g.id],now=d?[...machineFacts(g.parts,d.signals,d.chargeJ),...(d.faults||[]).slice(0,3).map(f=>f.text)]:[];return g.name+' ('+g.id+'), '+g.parts.map(p=>p.id+' '+p.kind).join(', ')+'.'+(now.length?' Right now: '+now.join('. ')+'.':'')}return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.does.some(d=>['light','motor','drive','fly'].includes(d))?'. It is '+(g.on?'on':'off')+' now, use '+g.name+' at nothing switches it '+(g.on?'off':'on'):g.does.length?'. use '+g.name+' sets it off':'')}
   if(t.kind==='person'){const q=s.people[t.who],m=s.minds[t.who];return t.name+' stands there, '+(q.held?'holding something, ':'')+(q.sense?.wet>.4?'wet from the rain, ':'')+(m?.mood.energy<25?'and looks tired':'and looks awake')}
   if(t.kind==='item'){const f=foods[t.name];return f?'A real '+t.name+', '+f.feel+', it would taste '+tasteText({...f,feel:''}):'It is '+({ball:'a basketball, pebbled rubber, full of air',football:'a football, stitched leather, firm',pen:'a marker pen with ink in it',eraser:'a soft felt eraser',spray:'a spray can, cold metal, it rattles',block:'a wooden block'}[kindOf(t.id)]||'a small thing')}
   if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}
     const forms=(s.forms||[]).filter(f=>f.x>=m.x*B&&f.x<=(m.x+m.w)*B&&f.z>=m.z*B&&f.z<=(m.z+m.d)*B);return '“'+m.name+'”'+(m.by?', built by '+m.by:'')+', '+(high*B).toFixed(1)+' m high, of '+(Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).join(', ')||'no blocks')+(forms.length?' and '+forms.length+' free shapes':'')}
+  const pc=pcForStation(t.id||t.name)
+  if(pc){
+    const screen=eggDesk(s,pc).screen
+    return deskLabel(pc)+'. Its display shows '+(s.pcs?.[pc]?.input==='linux'?'the Arch Linux input.':screen?'“'+text(screen.title,60)+'”.':'the Egg tools.')
+  }
   const board={'big board':s,'garden board':s.boards?.garden}[t.id]||{'big board':s,'garden board':s.boards?.garden}[t.name]
   if(board){
     // An empty board after a finished picture is not a lost picture.
@@ -858,9 +879,11 @@ export function removeThing(s,id){
 }
 // What happens when somebody uses it. Only the powers its maker gave it.
 export function useThing(s,t,n,goal,k){
-  if(isMachine(t))return t.name+' uses its connected controls and chip pins.'
+  const playback=t.madeSound?soundMade(s,t):''
+  if(isMachine(t))return playback||t.name+' uses its connected controls and chip pins.'
   const p=s.people[n],q=placeOf(s,t),held=p&&[p.held,p.heldLeft].includes(t.id),yaw=held?p.yaw:t.yaw,from={x:q.x+Math.sin(yaw)*(.2+(t.big||0)*.5),y:q.y+(t.big?t.big*.35:.1),z:q.z-Math.cos(yaw)*(.2+(t.big||0)*.5)}
   const out=[]
+  if(playback)out.push(playback)
   for(const power of t.does){
     if(['foam','bubbles','confetti','water'].includes(power)){
       const count={foam:1,bubbles:9,confetti:26,water:12}[power]

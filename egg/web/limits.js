@@ -1,4 +1,4 @@
-import {solids,tops,surfaces} from './places.js'
+import {roomSolids,roomTops,surfaces} from './places.js'
 import {B,cell,index,isSolid} from './grid.js'
 import {width,depth,h as halfHeight} from './item-spec.js'
 
@@ -136,12 +136,16 @@ export function neighbours(s,p,legs=false){
   return out
 }
 
-const furniture=[...Object.entries(surfaces),...Object.entries(solids),...Object.entries(tops),
-  ['board',{x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}]]
+const rooms=new WeakMap(),board=['board',{x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}]
+function furniture(s){
+  const solids=roomSolids(s)
+  if(!rooms.has(solids))rooms.set(solids,[...Object.entries(surfaces),...Object.entries(solids),...Object.entries(roomTops(s)),board])
+  return rooms.get(solids)
+}
 const radius=.042,xyz=['x','y','z']
 export function obstacles(s,p){
   const boxes=[]
-  if(!s.practiceRoom)for(const [id,b] of furniture){
+  if(!s.practiceRoom)for(const [id,b] of furniture(s)){
     if(Math.abs(b.x-p.x)>b.rx+1||Math.abs(b.z-p.z)>b.rz+1||b.top<p.y)continue
     boxes.push([id,b.x-b.rx,b.x+b.rx,0,b.top,b.z-b.rz,b.z+b.rz])
   }

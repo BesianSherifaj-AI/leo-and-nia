@@ -416,6 +416,18 @@ def turn(kind, c, voice, ask, said, identity=""):
     order = ordered(kind, c)
     c = {**c, "must": order, "_explained": False, "_cut": None}
     rules, task, fields, options = _request(kind, c)
+    linux = (c.get("linux") or {}) if kind == "code" else {}
+    secret = (c.get("linux") or {}).get("password", "")
+    if linux:
+        if linux.get("input") == "linux":
+            for key in ("app", "monitor", "typed", "workshop", "modelDraft", "workError", "done", "feedback"):
+                c.pop(key, None)
+        else:
+            task += '\nThis is the Egg input. For Arch Linux use {"do":"pc","steps":[{"op":"switch","input":"linux"}]}.'
+            if linux.get("text"):
+                task += "\nPrivate computer result: " + act.excerpt(str(linux["text"]), 480)
+        fields.update(do=one([*fields["do"]["enum"], "pc"] if "pc" not in fields["do"]["enum"] else fields["do"]["enum"]),
+                      steps=ability_computer.steps_schema())
     if kind in ("choose", "act", "phrase", "stroke", "code"):
         rules = "Write the answer as one line of compact JSON, without line breaks or extra spaces.\n" + rules
     if v2 and kind == "stroke" and "note" in fields:
@@ -544,6 +556,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         if "saveTurn" in fields:
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
+        if "pc" in actions:
+            ways.append((("do", "steps"), {**plain, "do": one(["pc"]), "steps": fields["steps"]}))
         if "replace" in actions and v2:
             # Bind both pieces to a single edit. The underlying editor still
             # requires the resident's exact old text to occur just once.
@@ -690,6 +704,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         options["tokens"] = min(options["tokens"], 900)
     def read(raw):
         if cut := getattr(raw, "cut", None):
+            if linux and (raw.get("do") == "pc" or "steps" in raw):
+                return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
             row = dict(raw)
             if row.get("then") == "finished":
                 row.pop("then")
@@ -699,7 +715,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                 result = _read(kind, {**c, "_cut":cut}, row, schema, spoken, workshop, said, quick)
             except (ValueError, KeyError) as error:
                 # Incomplete prerequisites cannot be filled in by the host.
-                return dict(mode="attend", cut=cut, unfinished=row, problem=str(error)[:180])
+                return dict(mode="attend", cut=cut, unfinished=ability_computer.scrub(row, secret),
+                            problem=ability_computer.scrub(str(error), secret)[:180])
             result["cut"] = cut
             return result
         return _read(kind, c, raw, schema, spoken, workshop, said, quick)
@@ -713,7 +730,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         if getattr(e, "too_long", False):
             told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
         else:
-            told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
+            answer = "" if linux else " " + json.dumps(raw, ensure_ascii=False)[:500]
+            told = text + "\n\nYour answer" + answer + " could not be used: " + ability_computer.scrub(str(e), secret) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
                      "or report the obstacle truthfully.")
@@ -731,6 +749,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                 return read(ask(system, [*content[:-1], {"type":"text", "text":told}] if image else told, schema, **options))
             if kind == "act" and c.get("stepSucceeded") and c.get("done"):
                 return dict(closeFromRecord=True, steps=[])
+            if secret:
+                raise ValueError(ability_computer.scrub(str(second), secret)) from None
             raise
 
 
@@ -738,6 +758,18 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     raw = deepcopy(raw)
     if not isinstance(raw, dict):
         raise ValueError("Expected a decision object.")
+    linux = (c.get("linux") or {}) if kind == "code" else {}
+    secret = (c.get("linux") or {}).get("password", "")
+    pc_steps = None
+    if kind == "code" and str(raw.get("do", "")).lower() == "pc":
+        if not linux:
+            raise ValueError("Sit at a computer before using pc.")
+        if "steps" in raw and "step" in raw:
+            raise ValueError("Use one step field for the computer batch.")
+        raw["do"] = raw["do"].lower()
+        value = raw.pop("steps", raw.pop("step", None))
+        pc_steps = ability_computer.parse_steps(value, secret)
+    raw = ability_computer.scrub(raw, secret)
     # Old replies are still understood, but only the split form is shown.
     if any(k in raw and not isinstance(raw[k], str) for k in ("mind", "wait", "note")):
         raise ValueError("Private controls are text.")
@@ -916,4 +948,7 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         out["edits"] = edits
     for row in [out, *out.get("steps", [])]:
         attach(row)
+    out = ability_computer.scrub(out, secret)
+    if out.get("do") == "pc":
+        out["steps"] = pc_steps
     return out

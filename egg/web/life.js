@@ -17,6 +17,8 @@ import {eyesOpen} from './senses.js'
 import {stepFocus,eyeRequest,legend} from './focus.js'
 import {takePhoto} from './deskedit.js'
 import {workContext} from './workbench.js'
+import {deskPC,withDesk} from './deskstations.js'
+import {deskDecisions} from './deskdecision.js'
 import {member} from './cast.js'
 import {drawings,builds,find,beyond,line,chatter,page,seedsFor} from './library.js'
 import {strokes} from './drawing.js'
@@ -148,8 +150,9 @@ export const named={
 const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky'])
 const roomView=new Set(['choose','look','hear','act','site'])
 
-export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,engaged,speak,changed,random=Math.random,playCues=begin_}){
+export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,engaged,speak,changed,desktop,random=Math.random,playCues=begin_}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={}
+  const pcs=deskDecisions(),atDesk=(n,fn)=>desktop?withDesk(s,deskPC(s,n),fn):fn()
   // Transient observations live here, never in a save or viewer message.
   const events=createEvents(s),memory=createEyeMemory(s,eyes)
   const previous=new Map(),guards=new WeakMap()
@@ -302,7 +305,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       past:m.past||'',crew:others(s,n).length+1,story:m.story||[],feeling:m.feeling||'',goal:m.goal||''}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
-  const ask=(n,kind,data)=>brain(kind,{...facts(n),...data})
+  const ask=async(n,kind,data)=>pcs.clean(n,await brain(kind,{...facts(n),...data}))
   function background(n,key,job,use,fallback){
     if(thinking[n])return
     const stamp=epoch[n],own=thinking[n]={key,at:s.time}
@@ -310,7 +313,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const current=()=>stamp===epoch[n]&&thinking[n]===own&&s.minds[n]
     ;(async()=>{
       try{const r=await job();if(current()){s.minds[n].error='';use(r)}}
-      catch(e){if(current()){s.minds[n].error=e.message;fallback(e)}}
+      catch(e){if(current()){const message=pcs.clean(n,e.message);s.minds[n].error=message;fallback(message===e.message?e:Error(message))}}
       finally{if(thinking[n]===own)delete thinking[n];changed()}
     })()
   }
@@ -328,7 +331,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     let c,started,opening='',part,complete=false
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const job=async()=>{
-      const stamp=epoch[n],bench=kind==='code'?await workContext(s,n,!!model()?.sees&&m.vision!==false):{}
+      const stamp=epoch[n],vision=!!model()?.sees&&eyesOpen(s,n)
+      const computer=kind==='code'?await desktop?.context(n,{image:vision}):null
+      const linux=computer?.linux?.input==='linux'
+      if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
+      if(computer?.linux&&!ready())return {}
+      pcs.know(n,computer?.linux?.password)
+      const bench=kind==='code'&&!linux?await workContext(s,n,vision,undefined,desktop?deskPC(s,n):'leo'):{}
       if(bench.modelDraft){
         bench.modelDraft.printer=printStatus(s,n)
         bench.modelDraft.separation=await modelSeparation(s.modelDrafts?.[n]?.model)
@@ -341,6 +350,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
+      if(computer?.linux)c.linux=computer.linux
+      if(linux){
+        for(const key of ['app','typed','monitor','program','file','files','chips','image','done','feedback'])delete c[key]
+        if(computer.image)c.image=computer.image
+      }
       if(thread?.considered)c.considered=true
       if(thread?.unfinished)c.unfinished=thread.unfinished
       if(['hear','act','choose'].includes(kind)){
@@ -378,7 +392,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       // and any failed precondition still reach the resident.
       const motion={lines:att.focus?[]:lines,during:!!prior,recheck:!!change}
       if(!visible||att.focus&&!/^(thing|person):/.test(att.focus)&&!workImage)delete c.image
-      else if(mode!=='list'&&(m.fixation?.requested||!workImage&&!att.focus&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
+      else if(!linux&&mode!=='list'&&(m.fixation?.requested||!workImage&&!att.focus&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
         (kind==='look'||crew().length<=4))){
         const request=eyeRequest(s,n),sheet=mode==='sheet'&&request?.view==='wide'&&!att.focus
         let image=request&&eyes?.(n,request.scope,sheet?undefined:request,true)||undefined
@@ -415,7 +429,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           c.attention={...att,fringe:att.fringe.slice(0,1)}
         }
       }
-      const first=packet=>{
+      const first=raw=>{
+        const packet=pcs.clean(n,raw)
         if(packet?.piece){
           if(!stream||complete||stamp!==epoch[n]||!valid()||!ready()||demo()||c.private)return
           const now=events.since(n,started)
@@ -432,7 +447,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(room)part={id:room.id,part:++s.serial}
         tell(n,words,t.viewer,{talk:part,express:packet.express,tone:packet.tone,unknown:packet.unknown})
       }
-      try{return await brain(kind,c,first)}finally{complete=true}
+      try{return pcs.clean(n,await brain(kind,c,first),kind==='code'&&!!computer?.linux)}finally{complete=true}
     }
     const end=(reason,error)=>{
       if(error&&kind==='line'&&work&&roomFor(s,n)){
@@ -835,7 +850,24 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         s.heavy++
       }]
     },
-    code:(n,a)=>[{app:activeApp(s),typed:typedSoFar(a),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{if(r.do==='take picture')r.photoResult=takePhoto(s,n,r.name,eyes);a.next=r}],
+    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
+      if(r.do==='pc'){
+        if(!desktop)throw Error('Linux computers are unavailable.')
+        const stamp=epoch[n],steps=r.steps
+        delete r.steps
+        a.pending=true
+        Promise.resolve().then(()=>{
+          if(stamp===epoch[n]&&s.minds[n]?.doing===a)return desktop.run(n,steps)
+        }).catch(()=>{
+          if(stamp===epoch[n]&&s.minds[n]?.doing===a)s.minds[n].error='Computer steps interrupted.'
+        }).finally(()=>{
+          if(stamp===epoch[n]&&s.minds[n]?.doing===a){a.pending=false;changed()}
+        })
+        return
+      }
+      if(r.do==='take picture')r.photoResult=atDesk(n,()=>takePhoto(s,n,r.name,eyes))
+      a.next=r
+    }],
     cook:(n,a)=>{
       const pantry=Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k])=>k),fruit=['apple','orange'].filter(k=>!s.items[k].hidden&&!pantry.includes(k))
       return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:s.kitchen||[]},r=>{a.next=r;a.see=r.think}]
@@ -940,7 +972,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const a=s.minds[n].doing
     if(!a||a.pending||thinking[n]||!ready())return
     a.log??=[]
-    if(kind==='code')computerReceipt(a,s.monitor?.by===n?s.monitor:null)
+    if(kind==='code')atDesk(n,()=>computerReceipt(a,s.monitor?.by===n?s.monitor:null))
     const [context,use]=turns[kind](n,a)
     workTurn(n,a,kind,{subject:a.idea||'',viewer:a.ask||undefined,done:a.log.slice(),turn:a.turn||0,limit:a.must?30:limits[a.kind],...context},r=>{
       if(kind==='code'){
@@ -1226,6 +1258,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // The current thought is dropped. The body and the activity stay.
   function preempt(n){
+    desktop?.cancel(n)
     epoch[n]++;delete thinking[n]
     if(s.plot?.asking===n)delete s.plot.asking
     for(let a=s.minds[n].doing;a;a=a.under)a.pending=false
@@ -1531,6 +1564,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   function forget(n){
     epoch[n]=(epoch[n]||0)+1;cancelVoice(n)
+    desktop?.cancel(n);pcs.forget(n)
     memory.clear(n);events.forget(n);previous.delete(n)
     for(const box of [thinking,hold,rest,heard,waiting])delete box[n]
   }

@@ -1,4 +1,4 @@
-import {createDesk} from './desk.js'
+import {createDesk,deskModel} from './desk.js'
 import {createFabricator} from './printerview.js'
 // The furniture of the Egg that has moving parts: telescope, computer, chest, machine, clock,
 // kitchen and door. Every movement shows something that really happens in the world.
@@ -20,14 +20,16 @@ export function lines(c,text,width,most){
   }
   return out.slice(0,most)
 }
-export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
+export function createFurniture({room,parts,texture,keep,contact,glow,fx,assetHeaders}){
   const o={},spin={}
   const stand=(name,yaw)=>{const p=solids[name],g=new T.Group();g.position.set(p.x,0,p.z);g.rotation.y=yaw;room.add(g);parts[name]=g;return g}
   const holders={telescope:stand('telescope',0),computer:stand('computer',PI/2),fabricator:stand('fabricator',-PI/2),kitchen:stand('kitchen',PI),chest:stand('chest',PI)}
+  const nia=stand('nia computer',PI/2)
   const door=new T.Group();door.position.set(0,0,6.88);const porch=new T.Group();porch.name='porch';room.add(porch);parts.porch=porch;porch.add(door);parts.entrance=door
   const clock=new T.Group();clock.position.set(0,3.72,6.55);clock.rotation.set(.2,PI,0,'YXZ');porch.add(clock);parts.clock=clock
   contact(holders.telescope,0,0,1,1);contact(holders.computer,0,0,1.7,1);contact(holders.fabricator,0,0,1.5,1.2);contact(holders.kitchen,0,0,1.7,.95);contact(holders.chest,0,0,1.15,.8)
-  const desk=createDesk({holder:holders.computer,keep}),fabricator=createFabricator(holders.fabricator,{texture,keep})
+  const model=deskModel(keep),desks=[createDesk({holder:holders.computer,keep,assetHeaders,model}),createDesk({holder:nia,keep,pc:'nia',assetHeaders,model})]
+  const fabricator=createFabricator(holders.fabricator,{texture,keep})
   // Give the browser a chance to paint between builds, as it did between GLB loads.
   async function build(){
     const pause=()=>new Promise(resolve=>setTimeout(resolve,0))
@@ -41,15 +43,15 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
     await pause()
     o.kitchen=makeKitchen(holders.kitchen,keep)
   }
-  const done=Promise.all([desk.done,fabricator.done,build()])
+  const done=Promise.all([...desks.map(d=>d.done),fabricator.done,build()])
   const steam=Array.from({length:7},()=>glow(fx,'#ffffff',0,-9,0,.3));for(const q of steam){q.material=keep(q.material.clone());q.material.blending=T.NormalBlending;q.material.opacity=0}
 
   // ---------- The screens ----------
   let last=null
-  function animate(s,dt,time){
+  function animate(s,dt,time,camera){
     const first=last===null,ease=k=>first?1:1-Math.exp(-dt*k)
     if(o.telescope)last=time
-    desk.update(s)
+    for(const desk of desks)desk.update(s,camera)
     if(o.telescope){
       const q=s.scope||{az:112,alt:24},t=o.telescope;t.pan.rotation.y=turn(t.pan.rotation.y,PI-q.az*RAD,ease(9));t.tube.rotation.x=near(t.tube.rotation.x,-q.alt*RAD,ease(9))
     }
@@ -83,5 +85,5 @@ export function createFurniture({room,parts,texture,keep,contact,glow,fx}){
       o.door.lock.visible=true;o.light?.color.set(s.locked?'#ff4a35':'#7dffa0')
     }
   }
-  return {done,animate,door,clock,nodes:o}
+  return {done,animate,door,clock,nodes:o,dispose(){for(const desk of desks)desk.dispose()}}
 }

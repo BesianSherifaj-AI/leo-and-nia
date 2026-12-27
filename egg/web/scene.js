@@ -208,7 +208,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(!g)continue;
     g.updateMatrixWorld(true);g.traverse(o=>o.matrixAutoUpdate=false);
   }
-  const decor=practiceOnly?null:createDecor({gl,scene,quality:options.eyes?'low':options.quality,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
+  const decor=practiceOnly?null:createDecor({gl,scene,quality:options.eyes?'low':options.quality,assetHeaders:options.assetHeaders,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
   const samples=decor&&createMaterialWall(decor.room,keep);
   light.attach(scene,decor);
@@ -222,7 +222,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(!disposed&&child.parent)picture.prepare(child).catch(e=>console.warn('Furniture preparation:',e.message));
     });
   }
-  const holders=['telescope','computer','fabricator','kitchen','chest','entrance','clock','piano']
+  const holders=['telescope','computer','nia computer','fabricator','kitchen','chest','entrance','clock','piano']
     .map(k=>decor?.parts[k]).filter(Boolean);
   for(const g of holders)g.addEventListener('childadded',mounted);
   for(const root of [decor?.wild?.gear,decor?.wild?.site])root?.addEventListener('childadded',({child})=>{
@@ -802,7 +802,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       }
       paintProp(objects[id],painted.get(id));
     }
-    board(s.lines||[],s.desk?.ui?.slide);
+    const slide=s.desk?.ui?.slide,other=s.pcs?.nia?.desk?.ui?.slide;
+    board(s.lines||[],other&&(!slide||(other.at??0)>(slide.at??0))?other:slide);
   }
 
   // ---------- What somebody is saying, above their head ----------

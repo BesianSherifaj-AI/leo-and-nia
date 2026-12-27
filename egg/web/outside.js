@@ -18,6 +18,7 @@ import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
 import {machineView} from './workview.js'
 import {isMachine} from './things.js'
+import {createMadeView} from './imports-view.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
@@ -35,7 +36,7 @@ import {kit} from './things.js'
 const PI=Math.PI,TAU=PI*2,RAD=PI/180
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
 
-export function createOutside({scene,parent,fx,make,dot,gl}){
+export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   const {group,mesh,cyl,bake,texture,keep,rand,scrap}=make
   const std=(c,o={})=>keep(new T.MeshStandardMaterial({color:c,roughness:.8,...o})),basic=(c,o={})=>keep(new T.MeshBasicMaterial({color:c,...o}))
   const site=group(parent),parts={},guides=boundaries(parent,make)
@@ -89,6 +90,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
 
   // ---------- Blocks and gadgets ----------
   const blocks=createBlocks(site,{texture,keep}),shapes=createShapes(site,{texture,keep}),gear=group(scene),models=new Map()
+  const made=createMadeView(gl,scene,gear,assetHeaders)
   const geos={box:keep(new T.BoxGeometry(1,1,1)),ball:keep(new T.SphereGeometry(.5,20,14)),tube:keep(new T.CylinderGeometry(.5,.5,1,22)),cone:keep(new T.ConeGeometry(.5,1,22)),ring:keep(new T.TorusGeometry(.4,.1,10,28)),wheel:(()=>{const g=keep(new T.CylinderGeometry(.5,.5,1,24));g.rotateZ(PI/2);return g})()}
   for(const g of Object.values(geos))g.userData.shared=true
   const fittings=vehicleKit(keep)
@@ -157,7 +159,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
       throw e
     }
   }
-  function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(m=>scrap(m));o.root.removeFromParent();models.delete(id)}
+  function forget(id){const o=models.get(id);if(!o)return;if(o.dispose){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(m=>scrap(m));o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
   const repeats=placedInstances(gear,assemble,o=>scrap(o.root))
   function gadgets(s,dt,time,camera){
@@ -168,6 +170,19 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     for(const t of s.things||[])try{
       if(repeated?.has(t.id)||rejected.has(t)||building===t.id)continue
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
+      if(t.made){
+        const p=s.items[t.id],holder=carriers(s,t.id)
+        if(!p||p.hidden||holder?.pocket===t.id){forget(t.id);continue}
+        const mark=t.made.hash+'/'+t.appearance+'/'+t.madeSize
+        let o=models.get(t.id)
+        if(o?.mark!==mark){forget(t.id);o=attach(()=>made.make(t));o.mark=mark;models.set(t.id,o)}
+        const color=t.madePaint||'#ffffff'
+        if(o.color!==color){o.color=color;o.material.color.set(color)}
+        o.root.position.set(p.x,p.y,p.z)
+        o.root.rotation.set(t.tilt||0,-(holder?.yaw??g.yaw??t.yaw??0),0,'YXZ')
+        o.root.scale.setScalar(t.editScale||1)
+        continue
+      }
       if(t.vehicle){
         let o=models.get(t.id)
         if(!o||o.kind!==t.vehicle){
@@ -285,5 +300,5 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();for(const m of [small,bubble])m.dispose()}}
 }

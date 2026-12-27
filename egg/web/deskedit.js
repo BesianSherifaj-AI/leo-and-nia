@@ -2,6 +2,7 @@ import {openDesk,profile,notify} from './deskstate.js'
 import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connectDisplay,tapMouse} from './deskprogram.js'
 import {store,pathFor} from './deskdrive.js'
 import {openApp} from './deskapps.js'
+import {activeDesk} from './deskstations.js'
 export {openApp}
 
 export function editSource(src,r){
@@ -28,6 +29,8 @@ function change(a,text){
 }
 // Show only the new span. Opening a file is instantaneous.
 export function startTyping(s,n,a,r){
+  const pc=s.pcs?.[activeDesk(s)]
+  if(pc)pc.input='egg'
   if(r.do==='open app'||r.do==='mouse'||r.do==='key'){
     const text=r.do==='open app'?r.program||r.name:r.name
     const seconds=Math.min(25,Math.max(.38,(text?.length||1)/16))

@@ -8,3 +8,7 @@ const flatSize={phone:.038,apple:.042,pen:.06,eraser:.065,spray:.034,cube:.26,ba
 export const width=sized(flatSize,.12)
 export const depth=sized({...flatSize,phone:.079,pen:.008,eraser:.026},.12)
 export const mass=sized({phone:.188,apple:.18,pen:.045,eraser:.12,spray:.28,cube:2.8,ball:.38,orange:.24,block:.65,football:.43},.3)
+export const itemHeight=(id,b)=>b?.half?.[1]??h[id]
+export const itemWidth=(id,b)=>b?.half?.[0]??width[id]
+export const itemDepth=(id,b)=>b?.half?.[2]??depth[id]
+export const itemMass=(id,b)=>b?.kg??mass[id]

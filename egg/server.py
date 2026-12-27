@@ -28,6 +28,8 @@ import inference
 import listen
 import life
 from audience import Audience
+from computers import Computers
+from pc_routes import computer_get, computer_post
 from stagechat import StageChat
 from guard import Guard
 from runtime import CHROME, Runtime
@@ -81,6 +83,8 @@ class Room(ThreadingHTTPServer):
         self.audience.stage = self.stage = StageChat()
         self.auto_model = "auto"
         self.runtime = Runtime(self)
+        self.computers = Computers(self.data)
+        self.made = None
 
     # The stream address stays the same between runs, so OBS needs one setup only.
     def _stream_key(self):
@@ -118,6 +122,7 @@ class Room(ThreadingHTTPServer):
         return f"{self.origin}/live?view={self.stream_key}"
 
     def close_all(self):
+        self.computers.close()
         self.guard.close()
         self.audience.disconnect()
         self.runtime.close()
@@ -261,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if not self._local():
             return self.respond({}, 404)
+        if url.path.startswith(('/pc/', '/made/')):
+            return computer_get(self, url)
         if url.path.startswith("/voice/"):
             query = parse_qs(url.query)
             if self._key((query.get("k") or [""])[0]) not in ("host", "stream"):
@@ -286,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local() or not 0 <= size <= 24_000_000:
             self.close_connection = True
             return self.respond({}, 403)
+        if url.path in ('/api/computer', '/api/resident-pc'):
+            return computer_post(self, size, url.path == '/api/resident-pc')
         body = self.rfile.read(size)
         try:
             if url.path == "/push":

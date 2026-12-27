@@ -26,6 +26,9 @@ import {god} from './god.js'
 import {senses,setFeelText,eyesOpen} from './senses.js'
 import {fileIndex} from './deskedit.js'
 import {connectComputer} from './deskdevices.js'
+import {createLinuxDesktop} from './linuxdesktop.js'
+import {typingKey} from './deskkeys.js'
+import {withDesk,deskPC,stationForPC,chairUser,pcNames,seatPC} from './deskstations.js'
 import {send as sendMail} from './messages.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
@@ -33,7 +36,7 @@ import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
 import {zone} from './nav.js'
 import {contents} from './store.js'
 import {inView} from './agent.js'
-import {veil} from './mind.js'
+import {veil,live} from './mind.js'
 import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
 import {feelText} from './touch.js'
@@ -57,7 +60,7 @@ window.boot=async function(key,url){
     return result
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
-  const migrate=record.state&&(record.state.arenaSite===undefined||record.state.landVersion!==2)
+  const migrate=record.state&&(!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
   await initPhysics(s);startRoads(s)
   useMaterials(s)
@@ -67,7 +70,8 @@ window.boot=async function(key,url){
   if(migrate)record.revision=(await api('save',{revision:record.revision,state:s})).revision
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
-  const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth})
+  const assetHeaders={'X-Room-Key':key}
+  const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth,assetHeaders})
   scene.prepareEyes(s)
   for(const p of Object.values(s.people))p.speaking=false
   let model=first,paused=!!s.paused
@@ -134,7 +138,12 @@ window.boot=async function(key,url){
   }
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
-  const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,
+  const desktop=createLinuxDesktop(s,{api,headers:assetHeaders,modelRoot:id=>scene.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
+    live(s,n,text)
+    const m=s.minds[n]
+    m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
+  }})
+  const life=createLife(s,{desktop,model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     engaged:()=>false,brain,speak:speech.speak})
@@ -222,6 +231,18 @@ window.boot=async function(key,url){
     snap.caption=speech.caption()
     snap.paused=paused;snap.artShow=s.artShow||0;snap.drawSpeed=s.drawSpeed||1
     const out={full,snap}
+    for(const [n,p] of Object.entries(s.people))if(p.seatAnchor?.desk)snap.people[n].deskPC=seatPC(p)
+    const {leo,nia}=s.pcs
+    heavy(out,snap,'madeSound',s.madeSoundEvent?.id,()=>({madeSoundEvent:s.madeSoundEvent||null}))
+    heavy(out,snap,'madeAssets',s.madeRev,()=>({madeAssets:s.madeAssets||{}}))
+    if(leo.gesture||nia.gesture)snap.pcCaps={leo:leo.gesture&&typingKey(s,'leo')?.key,nia:nia.gesture&&typingKey(s,'nia')?.key}
+    const workshopOn=nia.desk?.app==='workshop'||nia.screen?.work
+    heavy(out,snap,'pcs',[leo.input,nia.input,leo.gesture?.at,nia.gesture?.at,nia.layout?.x,nia.layout?.z,nia.layout?.blocked,
+      nia.desk?.rev,nia.screen?.id,nia.screen?.off,nia.monitor?.serial,workshopOn?s.work.rev:''].join('/'),()=>({
+      pcs:{leo:{input:leo.input,gesture:leo.gesture},nia:{input:nia.input,gesture:nia.gesture,layout:nia.layout,desk:nia.desk,
+        work:workshopOn?withDesk(s,'nia',()=>bench.publicWork(s)):undefined,
+        monitor:nia.monitor,screen:nia.screen?{...nia.screen,work:undefined}:null}}
+    }))
     heavy(out,snap,'feature',s.artShow||0,()=>({featured:s.album.find(g=>g.id===s.artShow)||null}))
     heavy(out,snap,'printPiece',(m.legacy||m.tray||m.queue[0])?.id??null,()=>({printPiece:printerPiece(s)}))
     // Wipes can clear and replace ink between two consecutive messages.
@@ -251,7 +272,7 @@ window.boot=async function(key,url){
     heavy(out,snap,'work',[s.work.rev,s.formRev,s.thingRev,s.screen?.id,s.screen?.off].join('/'),()=>({work:bench.publicWork(s)}))
     snap.deskLoad=asked.size
     heavy(out,snap,'deskPhotos',s.deskPhotos?.at(-1)?.at,()=>({deskPhotos:s.deskPhotos||[]}))
-    if(s.desk?.app==='printer')snap.deskQueue=(s.prints||[]).map(p=>({name:p.name,by:p.by,done:p.i,total:p.total}))
+    if(s.desk?.app==='printer'||nia.desk?.app==='printer')snap.deskQueue=(s.prints||[]).map(p=>({name:p.name,by:p.by,done:p.i,total:p.total}))
     heavy(out,snap,'libraryIndex',s.work.rev,()=>({libraryIndex:Object.values(s.work.shelf).map(({name,kind,by,ref})=>({name,kind,by,ref}))}))
     heavy(out,snap,'desk',s.desk?.rev,()=>({desk:s.desk||null}))
     heavy(out,snap,'monitor',s.monitor?.serial,()=>({monitor:s.monitor||null}))
@@ -334,9 +355,24 @@ window.boot=async function(key,url){
   }
   const limbs=createStage(s)
   let program=production()
+  const drafts=Object.fromEntries(pcNames.map(pc=>[pc,receiveParts(cmd=>doors.modelEdit(cmd,pc))]))
   const doors={
+    pcInput:desktop.switchInput,
+    pcSit(pc){
+      if(!pcNames.includes(pc))throw Error('Choose Leo or Nia.')
+      if(s.pcs[pc].layout?.blocked)throw Error('No clear space for that desk and chair in this room.')
+      const p=s.people.You,other=chairUser(s,pc,'You'),target=stationForPC(pc)
+      if(p.away)throw Error('Step inside first.')
+      if(other)throw Error(other+' is at this chair.')
+      if(p.seated==='computer'&&seatPC(p)===pc)return
+      keys.clear();halt(s,'You')
+      enqueue(s,'You',[...(p.sitProgress||p.seated?[{op:'stand'}]:[]),{op:'station',target},{op:'sit',target}])
+    },
     broadcast(patch){program=production(program,patch)},
-    modelPart:receiveParts(command=>doors.modelEdit(command)),
+    modelPart(id,offset,part,name,pc=deskPC(s,'You')){
+      if(!pcNames.includes(pc))throw Error('Choose Leo or Nia.')
+      return drafts[pc](id,offset,part,name)
+    },
     phone:phone.input,
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
@@ -349,10 +385,15 @@ window.boot=async function(key,url){
     stage(op,data){stage.command(op,data)},
     arena(cmd){const r=arenaControl(s,cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     material(data){post('H',{note:materialCommand(s,'You',data).text})},
-    music(data){const note=musicCommand(s,'You',data);if(note)post('H',{note})},
+    music(data,pc=deskPC(s,'You')){
+      desktop.switchInput(pc,'egg')
+      const note=withDesk(s,pc,()=>musicCommand(s,'You',data))
+      if(note)post('H',{note})
+    },
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
-    workshop(reply){
-      const r=bench.apply(s,'You',reply)
+    workshop(reply,pc=deskPC(s,'You')){
+      desktop.switchInput(pc,'egg')
+      const r=withDesk(s,pc,()=>bench.apply(s,'You',reply))
       if(r.job)enqueue(s,'You',[r.job])
       if(r.text)post('H',{note:r.text})
     },
@@ -385,8 +426,12 @@ window.boot=async function(key,url){
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
     editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
-    async modelEdit(cmd){const r=await modelCommand(s,'You',cmd);post('H',{note:r.text})},
-    blockKit(cmd){post('H',{note:blockCommand(s,'You',cmd)})},
+    async modelEdit(cmd,pc=deskPC(s,'You')){
+      desktop.switchInput(pc,'egg')
+      const r=await withDesk(s,pc,()=>modelCommand(s,'You',cmd))
+      post('H',{note:r.text})
+    },
+    blockKit(cmd,pc=deskPC(s,'You')){post('H',{note:withDesk(s,pc,()=>blockCommand(s,'You',cmd))})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
     item(...a){host.item(...a)},
@@ -400,7 +445,12 @@ window.boot=async function(key,url){
     lock(on,call){host.lock(on,call)},
     place(a){host.place(a)},
     form(...a){const r=host.form(...a);if(typeof r==='string')post('H',{note:r})},
-    program(...a){const r=host.program(...a);if(r)post('H',{ran:r})},
+    program(what,src,name,at,pc=deskPC(s,'You')){
+      if(pcNames.includes(at)){pc=at;at=undefined}
+      if(what!=='input'||src?.type!=='release')desktop.switchInput(pc,'egg')
+      const r=withDesk(s,pc,()=>host.program(what,src,name,at))
+      if(r)post('H',{ran:{...r,pc}})
+    },
     store(...a){host.store(...a)},
     inside(on,at){
       const p=s.people.You;halt(s,'You')
@@ -444,7 +494,7 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps

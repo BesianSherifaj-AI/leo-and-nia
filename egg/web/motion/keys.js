@@ -2,6 +2,7 @@
 // place that converts a contact into a wrist, knuckles and independent pads.
 import {playingFingers,placement,worldPoint,layouts} from '../fingering.js'
 import {typingKey,keyPosition} from '../deskkeys.js'
+import {deskPoint,eggDesk,nearbyPC,seatPC} from '../deskstations.js'
 import {ease5} from '../gait.js'
 
 const unit=t=>Math.max(0,Math.min(1,t)),sides=['left','right']
@@ -9,15 +10,16 @@ const flat={x:0,y:-1,z:0},digits=['thumb','index','middle','ring','pinky']
 const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t})
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const letters=[' ','45rtfgvb67yuhjnm','3edc8ik,','2wsx9ol.','1qaz0p;/']
-function keyboard(s,n,a,t){
-  if(s.desk?.doc?.typing&&(!s.desk.by||s.desk.by===n))return typingKey(s)
-  if(s.monitor?.key&&s.desk?.by===n)return typingKey(s)
+function keyboard(s,n,a,t,pc,egg,linux){
+  if(linux)return typingKey(s,pc)
+  if(egg.desk?.doc?.typing&&(!egg.desk.by||egg.desk.by===n))return typingKey(s,pc)
+  if(egg.monitor?.key&&egg.desk?.by===n)return typingKey(s,pc)
   const text=a.script||a.text
   if(!text)return null
   const rate=Math.min(9,text.length/Math.max(.2,(a.seconds||2)-.38))
   const index=(t-.32)*rate
   if(index<0||index>=text.length)return null
-  const key=keyPosition(text[Math.floor(index)])
+  const key=keyPosition(text[Math.floor(index)],pc,s)
   if(key){key.depth=.0035*Math.sin(Math.PI*(index%1));key.y-=key.depth}
   return key
 }
@@ -30,7 +32,14 @@ const forward=p=>({x:Math.sin(p.yaw),y:0,z:-Math.cos(p.yaw)})
 const across=(a,f,r,y,d)=>({x:a.x-f.z*r+f.x*d,y:a.y+y,z:a.z+f.x*r+f.z*d})
 const offsets=[.052,.024,0,-.022,-.041]
 const reach=[.053,.089,.108,.086,.066]
-const home={left:['f','d','s','a'].map(keyPosition),right:['j','k','l',';'].map(keyPosition)}
+const homeRows=(pc,s)=>({left:['f','d','s','a'].map(k=>keyPosition(k,pc,s)),right:['j','k','l',';'].map(k=>keyPosition(k,pc,s))})
+const homes={leo:homeRows('leo'),nia:homeRows('nia')},byLayout=new WeakMap()
+function homeFor(s,pc){
+  const layout=pc==='nia'?s.pcs?.nia?.layout:null
+  if(!layout)return homes[pc]
+  if(!byLayout.has(layout))byLayout.set(layout,homeRows(pc,s))
+  return byLayout.get(layout)
+}
 function keysGoal(rows,sign,f,scale,desk){
   // Plan one palm for the chord. A held key owns its finger until release.
   const active=rows.filter(q=>q.down>0),layer=active.length?active:rows.filter(q=>q.t===rows[0].t)
@@ -48,12 +57,13 @@ function keysGoal(rows,sign,f,scale,desk){
   for(const k of ['x','y','z'])out[k]/=total
   return out
 }
-function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
+function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc){
   const p=s.people[n],m=p.motor[side],right=side==='right',sign=right?1:-1,slot=right?'hand':'left'
   if(!m||p[right?'held':'heldLeft']||p.brace)return
   const look=s.cast?.[n]?.look,small=look?.body?look.body==='woman':n==='Nia'
   const scale=(look?.size||1)*(small?.887:1),at=desk?null:placement(s,kind,n)
   const keys=kind==='piano'||kind==='synth'
+  const home=desk&&homeFor(s,pc)[side]
   const standing=desk&&!p.seated&&(p.action?.standing||p.motor.instrument==='keyboard')
   const f=keys?{x:-Math.sin(at[3]),y:0,z:-Math.cos(at[3])}:forward(p)
   const q=rows.find(r=>r.down>0)||rows[0]
@@ -63,7 +73,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
   let goal=start.last,normal=flat,axis=f
   if(desk||keys){
     if(q)goal=keysGoal(rows,sign,f,scale,desk)
-    else if(desk)goal=across(home[side][1],f,0,.038*scale,-.101*scale)
+    else if(desk)goal=across(home[1],f,0,.038*scale,-.101*scale)
     else if(!start.hover||s.time>=start.until)goal=worldPoint([sign*.128,kind==='piano'?.836:.92,kind==='piano'?.34:.20],at)
     else goal=start.hover
     // The fingers point along the forearm, slightly inwards at the home row.
@@ -85,7 +95,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
     }
     if(mouse&&right){
       // Crown and switches of the exported mouse in the computer frame.
-      goal={x:-5.73+.124*scale,y:.814,z:-1.392}
+      goal=deskPoint(pc,-5.73+.124*scale,.814,-1.392,s)
       axis={x:-1,y:0,z:-.016}
       normal={x:standing?-.13:-.24,y:-1,z:0}
     }
@@ -170,10 +180,10 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
   if(stick||kind==='clap')return
   if(mouse&&right){
     const weight=unit(1-gap(p[slot],goal)/.035)
-    m.pads.index={x:-5.726,y:.801,z:-1.378,weight}
-    m.pads.middle={x:-5.731,y:.801,z:-1.403,weight}
-    m.hover={thumb:{x:-5.674,y:.783,z:-1.351,weight:.53*weight},
-      ring:{x:-5.716,y:.787,z:-1.427,weight},pinky:{x:-5.69,y:.778,z:-1.438,weight}}
+    m.pads.index={...deskPoint(pc,-5.726,.801,-1.378,s),weight}
+    m.pads.middle={...deskPoint(pc,-5.731,.801,-1.403,s),weight}
+    m.hover={thumb:{...deskPoint(pc,-5.674,.783,-1.351,s),weight:.53*weight},
+      ring:{...deskPoint(pc,-5.716,.787,-1.427,s),weight},pinky:{...deskPoint(pc,-5.69,.778,-1.438,s),weight}}
     return
   }
   for(const r of rows){
@@ -183,17 +193,17 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
     m.pads[digit]={x:point.x,y:point.y,z:point.z,weight:desk?entry:r.down*entry}
   }
   if(desk&&!m.pads.thumb){
-    const space=keyPosition(' ')
+    const space=keyPosition(' ',pc,s)
     space.z-=sign*.024;space.y+=.006
     m.hover={thumb:{x:space.x,y:space.y,z:space.z,weight:.86*entry*unit((.119-gap(space,p[slot]))/.038)}}
   }
   if(desk){
     // Rest without depressing a key. Only the actual input goes in pads.
     m.hover??={}
-    const travel=q?.finger>1?q.point.z-home[side][q.finger-2].z:0
+    const travel=q?.finger>1?q.point.z-home[q.finger-2].z:0
     const shift=Math.max(-.038,Math.min(.038,travel))
     for(let i=0;i<4;i++){
-      const digit=digits[i+1],cap=home[side][i]
+      const digit=digits[i+1],cap=home[i]
       if(m.pads[digit])continue
       m.hover[digit]={x:cap.x+(i===3?.009:0),y:cap.y+.0015,z:cap.z+shift,weight:entry}
     }
@@ -249,10 +259,12 @@ export function playHands(s,n,dt){
   clear(m.left);clear(m.right)
   // Live app input can arrive while seated between type actions. Only the
   // operator of this desk follows it. A still pointer is not a fresh action.
-  const atDesk=p.seated==='computer'||(!p.seated&&!p.ground&&Math.abs(p.x+5.22)<.19&&
-    Math.abs(p.z+1.15)<.24&&Math.sin(p.yaw)<-.85)
-  if(atDesk&&s.desk?.by===n&&(!a||a.op==='idle')&&!p.away&&!p.asleep){
-    const cursor=s.monitor?.mouse,k=s.monitor?.key
+  const at=seatPC(p)||(!p.seated&&!p.ground&&Math.sin(p.yaw)<-.85&&nearbyPC(p,.24,s))
+  const pc=at||a?.pc||'leo',atDesk=!!at
+  const egg=atDesk||a?.op==='type'?eggDesk(s,pc):null,linux=s.pcs?.[pc]?.input==='linux'
+  const gesture=linux&&s.pcs[pc].gesture,pcActive=gesture?.by===n&&s.time>=gesture.at&&s.time<gesture.until
+  if(atDesk&&(pcActive||!linux&&egg?.desk?.by===n)&&(!a||a.op==='idle')&&!p.away&&!p.asleep){
+    const cursor=!linux&&egg.monitor?.mouse,k=!linux&&egg.monitor?.key
     const input=g.input??={on:0,t:0,until:0}
     const moved=cursor&&(cursor.down||input.cursor&&(cursor.x!==input.cursor.x||cursor.y!==input.cursor.y))
     if(cursor)input.cursor={x:cursor.x,y:cursor.y}
@@ -261,6 +273,7 @@ export function playHands(s,n,dt){
       input.until=s.time+.52
       if(moved)input.pointer=s.time+.48
     }
+    if(pcActive){input.on=gesture.at;input.until=gesture.until;input.pointer=gesture.mouse?gesture.until:0}
     input.t=s.time
     if(s.time<input.until)a=input
   }else if(g.input)delete g.input
@@ -272,7 +285,7 @@ export function playHands(s,n,dt){
     delete g.keysPose;delete m.instrument;delete m.pedal
     return
   }
-  const id=desk?'desk':tune.id??tune.at
+  const id=desk?pc:tune.id??tune.at
   if(g.keysPose?.id!==id||desk&&a.t===a.on)g.keysPose={id,since:s.time}
   const state=g.keysPose
   state.at=s.time
@@ -304,9 +317,10 @@ export function playHands(s,n,dt){
   const entry=ease5(unit((s.time-state.since+dt)/(desk?.31:state.attack||.28)))
   let mouse=false
   if(desk){
-    const k=keyboard(s,n,a,t)
-    const cursor=s.monitor?.mouse
-    if(cursor&&s.desk?.by===n){
+    const k=keyboard(s,n,a,t,pc,egg,linux)
+    const cursor=egg.monitor?.mouse
+    if(linux)mouse=pcActive&&gesture.mouse
+    else if(cursor&&egg.desk?.by===n){
       if(a.pointer>s.time)state.mouseUntil=a.pointer-a.on
       if(cursor.down||state.cursor&&(cursor.x!==state.cursor.x||cursor.y!==state.cursor.y))state.mouseUntil=t+.48
       state.cursor={x:cursor.x,y:cursor.y}
@@ -327,5 +341,5 @@ export function playHands(s,n,dt){
     m.pedal=worldPoint([.076,.078-(pedal?.009:0),.113],placement(s,kind,n))
   }else if(kind==='drums')m.pedal=notes.find(q=>q.hand==='foot')?.point||null
   else delete m.pedal
-  for(const side of sides)perform(s,n,side,state,notes.filter(q=>q.hand===side),dt,entry,kind,desk,mouse)
+  for(const side of sides)perform(s,n,side,state,notes.filter(q=>q.hand===side),dt,entry,kind,desk,mouse,pc)
 }

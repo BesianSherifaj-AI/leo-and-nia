@@ -29,6 +29,7 @@ import workshop from './apps/workshop.js'
 import {sky,calculator,notes,camera,printer} from './apps/utilities.js'
 export {drawingKit,colors,openDesk}
 import {openDesk} from './deskstate.js'
+import {activeDesk} from './deskstations.js'
 const programs=new Map(),W=1920,H=938,top=70
 export function registerApp(app){
   if(!app?.id||typeof app.draw!=='function')throw Error('Desktop app needs id and draw().')
@@ -217,10 +218,13 @@ export function portrait(canvas,s){
   const message=m?.error||s.printer?.name||s.desk?.summary||m?.out||q.text||'Ready'
   message.split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
 }
-let crop
+let crop,cropDesk
 export function desktopImage(s){
   if(typeof document==='undefined')return ''
   crop??=createDesktop(document.createElement('canvas'))
+  // The same app and revision can be open on both monitors.
+  const pc=activeDesk(s)
+  if(pc!==cropDesk){crop.invalidate();cropDesk=pc}
   crop.update(s)
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=576
   canvas.getContext('2d').drawImage(crop.canvas,0,0,1024,576)

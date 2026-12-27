@@ -2,7 +2,7 @@ import {eyePoint} from './motion/eyes.js'
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
 import {lookup as substanceInfo} from './material-data.js'
-import {campfire,ponds,tarn,solids,landmarks,plot,boardSpots,surfaces,land,trees,treeHidden} from './places.js'
+import {campfire,ponds,tarn,solids,landmarks,plot,boardSpots,roomFurniture,land,trees,treeHidden} from './places.js'
 import {zone} from './nav.js'
 import {hearing} from './band.js'
 import {B,cell,kinds,solidAt} from './grid.js'
@@ -167,7 +167,6 @@ export function senses(s,n){
 
 // Between photographs, use the eye camera's angular limits and measured scene
 // geometry. This is a line of sight to a point, never a read of a peer's mind.
-const furniture=[...Object.values(solids),...Object.values(surfaces)]
 const boards=boardSpots.map(b=>({...b,c:Math.cos(b.yaw),u:Math.sin(b.yaw)}))
 const edgeX=Math.tan(55*Math.PI/180),edgeY=edgeX*360/512
 export function eyesOpen(s,n){
@@ -187,6 +186,7 @@ export function sightLine(s,n){
     return {depth,right:dx*cy+dz*sy,up:dy*cp-ahead*sp}
   }
   function sees(q,name,cellTarget=false){
+    const furniture=roomFurniture(s)
     if(!open||!q)return false
     const dx=q.x-eye.x,dy=q.y-eye.y,dz=q.z-eye.z,d2=dx*dx+dy*dy+dz*dz
     const {depth,right,up}=project(q)
