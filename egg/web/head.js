@@ -237,11 +237,11 @@ export function fitFrames(mesh,who){
   mesh.geometry.computeBoundingSphere()
 }
 
-function material(src,quality,stubble){
+function material(src,quality,stubble,who){
   const name=role(src),m=src.material
   let dst
   if(skin.has(name))dst=skinMaterial({maps:m,quality,stubble:name==='Head'||name==='Scalp'?stubble:null})
-  else if(name==='Eye')dst=eyeMaterial(m.map)
+  else if(name==='Eye')dst=eyeMaterial(m.map,who==='nia')
   else{
     dst=m.clone()
     if(name==='Brow'||name==='Lash'){
@@ -383,7 +383,15 @@ function correctionShader(m,drivers,nia,open){
         vec2 cornerMM=vec2(abs(position.x)*1000.-27.,position.y*1000.-1540.);
         float gatherNormal=exp(-dot(cornerMM/vec2(8.,9.),cornerMM/vec2(8.,9.)));
         float turning=gatherNormal*smoothstep(.102,.124,position.z)*smoothstep(-6.,.5,cornerMM.x);
-        objectNormal=mix(objectNormal,normal,.77*turning*min(1.,driver.y+driver.z));`)
+        objectNormal=mix(objectNormal,normal,.77*turning*min(1.,driver.y+driver.z));
+        // Relax the recessed edge of the photographed smile. Let the
+        // cheekbone carry the highlight instead of the corner of the lip.
+        vec2 hollowAt=cornerMM-vec2(-1.5-.36*cornerMM.y,9.);
+        vec2 rollAt=hollowAt/vec2(10.,14.);
+        float foldBlend=exp(-dot(rollAt,rollAt))*smoothstep(.102,.124,position.z)
+          *smoothstep(12.,21.,abs(position.x)*1000.)*smoothstep(-3.,4.,cornerMM.y);
+        vec3 cheekPlane=normalize(vec3(position.x*8.2,-.095,1.));
+        objectNormal=mix(objectNormal,cheekPlane,.27*foldBlend);`)
     }
     s.vertexShader='attribute vec4 contact; uniform vec4 contraction[2]; uniform float archOpen;\n'+s.vertexShader.replace('#include <morphtarget_vertex>',`
       #include <morphtarget_vertex>
@@ -396,7 +404,19 @@ function correctionShader(m,drivers,nia,open){
       ${nia?`
       // The blink displacement identifies the mobile tarsal plate and
       // lash roots. Release their resting lift fully before lid contact.
-      transformed.y+=.00060*contact.w*(1.-drive.x);`:''}
+      vec2 lidAt=(vec2(abs(position.x),position.y-1.6)*1000.-vec2(30.,-4.))/vec2(9.4,4.1);
+      float margin=exp(-dot(lidAt,lidAt))*smoothstep(.097,.120,position.z);
+      // Round the lower margin up to both canthi. Keep its lowest
+      // point just temporal to the pupil and release it before closure.
+      float end=abs(position.x)*1000.-30.;
+      float curve=smoothstep(2.,11.,abs(end))*(1.-smoothstep(11.,17.,abs(end)));
+      float rim=exp(-pow(abs(position.y*1000.-1597.)/3.9,2.))*smoothstep(.099,.119,position.z);
+      // Round the outer third of the opening rather than pulling the
+      // whole lower lid up. The inner corner stays open at the duct.
+      float outer=smoothstep(1.,8.,end)*(1.-smoothstep(9.,15.,end));
+      float arc=curve*rim*(end<0.?.00047:.00072)
+        +outer*(.00039*rim-.00030*contact.w);
+      transformed.y+=((position.x>0.?.00044:.00073)*contact.w-.00015*margin+arc)*(1.-drive.x);`:''}
       transformed.y+=closure*(contact.w*(position.x>0.?${nia?'.00014':'.00003'}:${nia?'.00056':'.00035'})-.94*correction);
       // A smile can raise the cheek without closing the same eyelid a
       // second time. Preserve the independent squint and blink controls.
@@ -409,6 +429,12 @@ function correctionShader(m,drivers,nia,open){
       transformed.z+=closure*(.00028+.0012*fan+uv.y*(.00069+.00155*fan));`:''}
       // The commissure slides around the dental arcade as the jaw drops.
       vec3 rest=1000.*position-vec3(0.,1600.,0.);
+      ${nia?`
+      // The neutral scan retains the rise of the portrait's mouth corners.
+      // Remove it from both margins together, without a muscle or a timer.
+      vec2 lipEnd=(vec2(abs(rest.x),rest.y)-vec2(18.,-60.))/vec2(8.,12.);
+      float drape=exp(-dot(lipEnd,lipEnd))*smoothstep(103.,125.,rest.z);
+      transformed.y-=(.00036+.00017*sign(rest.x))*drape*(1.-.72*recruit);`:''}
       vec2 area=(vec2(abs(rest.x),rest.y)-vec2(25.,-64.))/vec2(12.,10.);
       float grin=.17*min(1.,drive.y+drive.z)*smoothstep(92.,122.,rest.z);
       float corner=grin*archOpen*exp(-dot(area,area));
@@ -433,7 +459,7 @@ function correctionShader(m,drivers,nia,open){
       float clearance=1.-smoothstep(.08,.72,drive.x);
       float lowerCentre=exp(-dot(rimAtJoy,rimAtJoy));
       transformed.y+=.00071*cushion+.00055*rollingLid*gather*clearance;
-      transformed.y-=gather*clearance*(.00136*contact.w+.00118*lowerCentre);
+      transformed.y-=gather*clearance*(.00064*contact.w+.00124*lowerCentre);
       transformed.z+=.00052*cushion;`:''}
       // As the smile strengthens, compress the upper cheek and soften
       // the transition to the inner canthus on the leading side.
@@ -542,7 +568,8 @@ export async function createHead({who,look={},quality='high',skeleton}){
         eye.position.setFromMatrixPosition(src.skeleton.boneInverses[j].clone().invert())
         // Seat the globe under the tarsal plate. Translate its pivot and
         // globe together so the iris stays on the solver's optical axis.
-        eye.position.y+=who==='nia'?.00142:.00054
+        eye.position.y+=who==='nia'?.00200:.00054
+        if(who==='nia')eye.position.z-=.00050
         eye.position.applyMatrix4(src.skeleton.boneInverses[i])
         const rest=skeleton.rest?.[key]
         rest?.p?.copy(eye.position)
@@ -550,7 +577,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
       }
     }
     if(!materials.has(name)){
-      const m=material(src,quality,library.stubble)
+      const m=material(src,quality,library.stubble,who)
       if(library.roots&&(name==='Head'||name==='Scalp'))scalpRoots(m,library.roots)
       identityShader(m)
       if(name==='Head'||name==='Lash'||name==='Brow')correctionShader(m,drivers,who==='nia',open)
@@ -661,6 +688,10 @@ export async function createHead({who,look={},quality='high',skeleton}){
   function setLook(next){
     current=next
     const v=proportions(next.face,defaults),appearance=portraitLook(next)
+    // Match the diffuse contrast of the sclera and powder to the skin.
+    // Keep the clear reflection independent of the pigment underneath it.
+    const shade=who==='nia'&&next.skin&&next.skin!==native.skin?
+      1-T.MathUtils.smoothstep(new T.Color(next.skin).g,.07,.34):0
     exposure=1+.33*v[9]
     beard?.setDensity(.95*v[11]-.07)
     for(const {o} of seams)for(const cut of ['sporty','evening']){
@@ -672,15 +703,15 @@ export async function createHead({who,look={},quality='high',skeleton}){
       m.userData.maturity.value=Math.max(0,v[8])
       if(name==='Brow'||name==='Whiskers')m.color.set(name==='Brow'?0x392720:0x281f1a).lerp(new T.Color(next.roots||next.hair||native.hair),.19)
       if(name==='Eye'){
-        m.userData.iris.value=(who==='nia'?.982:1.033)*(1+.045*v[4])
-        m.color.setRGB(1+.11*v[6],1+.21*v[10],1-.13*v[2])
+        m.userData.iris.value=(who==='nia'?.992:1.033)*(1+.045*v[4])
+        m.color.setRGB(1+.11*v[6],1+.21*v[10],1-.13*v[2]).multiplyScalar(1-.49*shade)
       }
       if(!skin.has(name))continue
       const palette=m.userData.makeup
       if(palette)for(const [i,region] of pigments.entries()){
         const tint=appearance.makeup?.[region],offset=i*4
         if(tint)new T.Color(tint).toArray(palette,offset)
-        palette[offset+3]=tint?1:0
+        palette[offset+3]=tint?(region==='cheeks'?1-.82*shade:1):0
       }
       if(m.userData.rootShade){
         const dye=new T.Color(appearance.roots||next.hair||native.hair)

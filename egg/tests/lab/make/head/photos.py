@@ -250,12 +250,13 @@ def bake(who,head,views,original,width=2048):
         colour+=bridge[:,:,None]*([12,4,2] if leo else [8,-6,-9])
         # Fade the dark block in the study where the real brow fibres grow.
         # Only a narrow, soft shadow of the roots survives at the inner end.
-        arch=np.interp(a,[8,16,31,41,51],[11,12,13.6,13,8] if leo else [13.2,13.7,15.5,16.3,12.3])
+        arch=np.interp(a,[8,16,31,41,51],[11,12,13.6,13,8] if leo else [15.2,15.1,16,16.4,12.3])
         bed=fade(y,6,10)*fade(y,26,19)*fade(a,5,12)*fade(a,57,48)*fade(z,78,114)
         tint=target+np.clip(relief,-16,14)*.66
         colour+=(tint-colour)*(bed*(.74 if leo else .90))[:,:,None]
         mass=bell(y-arch,3.65 if leo else 2.62)*fade(a,8,17)*fade(a,54,42)*bed
-        colour*=1-mass[:,:,None]*(.70 if leo else .68)
+        if not leo:mass*=fade(a,10,18)
+        colour*=1-mass[:,:,None]*(.70 if leo else .61)
         # Joined upper roots remain visible in the far mesh without hair fins.
         colour+=(np.array([53,32,26],'f')-colour)*((.72 if leo else .57)*root)[:,:,None]
         if leo:
@@ -311,6 +312,17 @@ def bake(who,head,views,original,width=2048):
         lower=fade(lid,.12,.72)*fade(upper,.23,.01)*fade(y,1,-2)
         colour+=(np.array([189,116,105],'f')-colour)*(.44*lower)[:,:,None]
         if not leo:
+            # Use nearby skin as the chromatic reference on both lids.
+            # Keep the soft tarsal roll and tear duct separate from lashes.
+            orbit=fade(a,12,18)*fade(a,51,43)*fade(z,92,113)
+            foldmask=orbit*fade(y,13,8)*fade(y,-13,-7)
+            # Preserve the photographed luminance of the lash roots and
+            # lid creases. Only their hue should follow adjacent bare skin.
+            def luminance(rgb):
+                return .26*rgb[...,0]+.61*rgb[...,1]+.13*rgb[...,2]
+            value=luminance(colour)/np.maximum(1.,luminance(target))
+            bare=target*np.clip(.06+.94*value,.25,1.06)[:,:,None]
+            colour+=(bare-colour)*(.86*foldmask*(1-duct))[:,:,None]
             alar=bell(y+42,4.7)*bell(x,17)*fade(z,121,139)
             colour+=(target+[2,-6,-4]-colour)*(.56*alar)[:,:,None]
         for hx,hy,hz in holes:
