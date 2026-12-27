@@ -4,7 +4,8 @@ import {kinds,sound,spot} from './grid.js'
 import {blockLabel,resolveBlock} from './blockkit.js'
 import {solids} from './places.js'
 import {shapes,checkThing,isMachine,sizes} from './things.js'
-import {ROOM,storeAt} from './store.js'
+import {ROOM,storeAt,formTools} from './store.js'
+import {checkForm,whyNot} from './forms.js'
 
 const capacity=120
 const fresh=()=>({serial:0,queue:[],tray:null,spools:[capacity,capacity],reserve:720})
@@ -16,7 +17,7 @@ function cue(s,kind,value){
   Object.assign(s.grid.shots.at(-1),{x:solids.fabricator.x,y:1,z:solids.fabricator.z})
 }
 const small=j=>({id:j.id,by:j.by,name:j.name,kind:j.kind,count:j.count,cost:j.cost,
-  remaining:Math.max(0,j.seconds-j.elapsed),progress:j.elapsed/j.seconds,paused:j.paused})
+  ...(j.layers?{layers:j.layers,support:j.support}:{}),remaining:Math.max(0,j.seconds-j.elapsed),progress:j.elapsed/j.seconds,paused:j.paused})
 // A make action at the machine already owns an item. Display it here only,
 // never duplicate it on the tray or persist a lock across an interruption.
 export function onBed(s){
@@ -45,8 +46,8 @@ export function flight(s){
   const q=s.prints?.[0]
   if(!q)return null
   const count=q.total>120?3:1
-  return {name:q.name,by:q.by,x:q.x,y:q.y,z:q.z,to:q.to||null,done:q.i,total:q.total,more:s.prints.length-1,
-    next:q.list.slice(q.i,q.i+count),progress:Math.max(0,Math.min(1,q.wait||0))}
+  return {name:q.name,by:q.by,...(q.layers?{layers:q.layers}:{}),x:q.x,y:q.y,z:q.z,to:q.to||null,done:q.i,total:q.total,more:s.prints.length-1,
+    next:q.list.slice(q.i,q.i+count),progress:q.layers?Math.floor(q.elapsed/q.seconds*q.layers)/q.layers:Math.max(0,Math.min(1,q.wait||0))}
 }
 
 function dependencies(s,refs){
@@ -65,6 +66,17 @@ function design(s,{name,kind,size,count}){
   const word=name.trim().toLowerCase(),match=q=>[q.ref,q.id,q.title,q.name].some(v=>v!=null&&String(v).toLowerCase()===word)
   const wants=k=>!kind||kind===k
   const span=size==null||size==='' ? .34 : Object.hasOwn(sizes,size)?sizes[size]:Number(size)
+  const exact=s.work?.shelf?.[name]?.data?.model
+  if(exact&&wants('solid')){
+    const asset=s.work.shelf[name],metres=size==null||size===''?exact.box.span/100:span
+    if(!Number.isFinite(metres)||metres<.005||metres>24)fail('fit the Model print. Use 0.005 to 24 metres.')
+    const scale=metres*100/exact.box.span,large=metres>.4000001
+    const support=Math.ceil(exact.support*scale**3),volume=exact.volume*scale**3
+    const layers=Math.ceil(exact.box.size[1]*scale/(large?1:.12))
+    const unit=Math.ceil((volume+support)/(large?125000:350))
+    const assets={[name]:{...asset,data:{nodes:[],model:exact}}}
+    return {kind:'solid',name:asset.name,ref:name,assets,span:metres,layers,support,unit:Math.max(1,unit),large}
+  }
   if(!Number.isFinite(span)||span<.08||span>.62)fail('fit that size. Use hand, table or 0.08 to 0.62 metres.')
   const block=wants('block')&&resolveBlock(s,name)
   if(block){
@@ -76,6 +88,7 @@ function design(s,{name,kind,size,count}){
   const assets=Object.values(s.work?.shelf||{}).filter(q=>wants(q.kind)&&match(q))
   const asset=assets.find(a=>a.ref===word)||assets[0]
   if(assets.length>1&&!assets.some(a=>a.ref===word))fail('choose between versions. Give the library ID.')
+  if(asset?.data?.model)return design(s,{kind:'solid',name:asset.ref,size,count})
   if(asset?.kind==='solid')return {kind:'solid',name:asset.name,ref:asset.ref,assets:dependencies(s,[asset.ref]),span}
   if(asset?.kind==='assembly'){
     const thing=checkThing({...asset.data,v:2,ref:asset.ref,name:asset.name,does:[]},s.work.shelf)
@@ -134,7 +147,10 @@ function take(s,by,j){
     if(!isMachine(t)){
       t.size=a.span<=.34?'hand':'table'
       t.printSpan=a.span
-      if(!real)t.printed=a
+      if(!real){
+        t.printed=a
+        if(a.assets?.[a.ref]?.data?.model?.parts?.some(p=>p.joint))t.does=['motor']
+      }
     }
     s.things.push({...t,id,by:j.by,at:s.time,done:t.parts.length,on:false,big:0,x:solids.fabricator.x,y:.74,z:solids.fabricator.z,yaw:0,v:0})
     s.items[id]={x:solids.fabricator.x-.33,y:.74,z:solids.fabricator.z,vx:0,vy:0,vz:0}
@@ -152,12 +168,30 @@ export function printerCommand(s,by,cmd){
     if(op==='print'){
       if(m.queue.length>=12)fail('queue more than 12 jobs.')
       const piece=design(s,{...cmd,count}),cost=count*(piece.unit||Math.ceil(2+piece.span**3*140))
+      if(piece.layers&&count!==1)fail('stack model prints.')
+      if(piece.large){
+        const {x,z}=cmd
+        if(![x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=80))fail('fly without a site. Give x and z in metres on open land.')
+        if((s.prints?.length||0)>=12)fail('queue more than 12 flights.')
+        const model=piece.assets[piece.ref].data.model
+        const [w,h,d]=model.box.size.map(v=>v*piece.span/model.box.span)
+        const f=checkForm({shape:'custom',ref:piece.ref,x,z,y:h/2,w,h,d,by})
+        const why=whyNot(s,f,formTools(s),false)
+        if(why)fail('start there. '+why)
+        if(m.reserve<cost)fail('reserve '+cost+' units for the flight. '+m.reserve+' left.')
+        const seconds=5+piece.layers*.35+cost*.72
+        const job={id:s.printId=(s.printId||0)+1,name:piece.name,by,list:[{f}],i:0,total:1,x,y:h+1,z,to:[x,h,z],
+          bad:0,why:'',elapsed:0,seconds,layers:piece.layers,support:piece.support,cost}
+        ;(s.prints??=[]).push(job);m.reserve-=cost
+        s.work.rev++;s.heavy=(s.heavy||0)+1
+        return 'Flying printer #'+job.id+' queued at '+x+', '+z+'. '+piece.layers+' layers, '+cost+' reserve units including ~'+piece.support+' cm³ supports, '+Math.ceil(seconds)+' s.'
+      }
       if(JSON.stringify(piece).length>350000)fail('store this model. Limit 350000 characters.')
       const booked=sum(m.queue.map(j=>j.cost-j.used)),free=sum(m.spools)-booked
       if(cost>free)fail('reserve '+cost+' units. '+free+' free of 240. Refill spools, wait or print fewer.')
-      const job={id:++m.serial,by,name:piece.name,kind:piece.kind,count,cost,seconds:4+cost*.44,elapsed:0,used:0,paused:false,piece:clone(piece)}
+      const job={id:++m.serial,by,name:piece.name,kind:piece.kind,count,cost,...(piece.layers?{layers:piece.layers,support:piece.support}:{}),seconds:4+cost*.44+(piece.layers||0)*.13,elapsed:0,used:0,paused:false,piece:clone(piece)}
       m.queue.push(job);cue(s,'place',1)
-      return 'Queued #'+job.id+' '+count+' '+piece.name+(piece.model?' (scale model)':'')+' for '+cost+' units, '+Math.ceil(job.seconds)+' s of printing.'
+      return 'Queued #'+job.id+' '+count+' '+piece.name+(piece.layers?' ('+piece.layers+' layers, ~'+piece.support+' cm³ supports)':'')+(piece.model?' (scale model)':'')+' for '+cost+' units, '+Math.ceil(job.seconds)+' s of printing.'
     }
     if(op==='refill'){
       const room=2*capacity-sum(m.spools)

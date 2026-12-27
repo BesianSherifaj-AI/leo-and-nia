@@ -11,6 +11,7 @@ import {modelBatch,finishesFor} from './model-batch.js'
 import {vehicleKit,vehicleMounts} from './vehiclekit.js'
 import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
+import {modelObject} from './modellerView.js'
 import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
 import {machineView} from './workview.js'
@@ -86,6 +87,8 @@ export function createOutside({scene,parent,fx,make,dot}){
   function assemble(t){
     const root=group(gear),body=group(root),still=group(body),spinning=[],scale=thingSize(t)/10
     body.scale.setScalar(scale)
+    const solid=t.printed?.assets?.[t.printed.ref]?.data?.model
+    if(solid)return {root,body,moving:[],size:t.printed.span,travel:0,turn:0,...modelObject(body,solid,t.printed.span/scale,t.id,keep)}
     if(t.printed){
       const m=mesh(body,keep(printGeometry(t.printed,ready||{},t.printed.span/scale)),keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.49})))
       m.userData.thing=t.id
@@ -175,7 +178,7 @@ export function createOutside({scene,parent,fx,make,dot}){
       // Parts run while it is switched on. Wheels turn as far as it really moved.
       const far=o.last?Math.hypot(p.x-o.last.x,p.z-o.last.z):0;o.last={x:p.x,z:p.z};if(far<1)o.travel+=far*(g.v<0?-1:1)
       if(on&&o.at!=null)o.turn+=Math.max(0,s.time-o.at)*(t.speed||5)*1.5
-      o.at=s.time
+      o.at=s.time;o.pose?.(o.turn)
       for(const {q,g:h,m,home,k,lens} of o.moving){
         const a=q.axis,wave=Math.sin(o.turn*1.2+k)
         if(q.moves==='spin')h.rotation[a]=o.turn
