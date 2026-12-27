@@ -105,8 +105,9 @@ export function connect(key,{ready,change,error,note,closed,state,studio}){
   const clock=createPresentationClock()
   studio?.then(()=>{shown=true;if(c.live)send('studio',true)})
   function send(...args){
-    if(socket?.readyState===1&&c.live)socket.send(JSON.stringify(args))
-    else error?.('Not connected right now.')
+    if(socket?.readyState===1&&c.live){socket.send(JSON.stringify(args));return true}
+    error?.('Not connected right now.')
+    return false
   }
   // Blocks arrive once as a whole and then cell by cell. `news` tells the renderer what to redraw.
   function blocks(packet){

@@ -64,7 +64,8 @@ test('second clause scheduled on the same audio clock, all buses restore on canc
     return {ok:true,json:async()=>({...line,source:'en'}),arrayBuffer:async()=>line.seconds}
   })
   const voice=createVoice('key',level,()=>ac,bus)
-  const s={session:'test',people:{Leo:{x:1,z:1}},caption:{key:'first',id:3,who:'Leo',elapsed:0}}
+  const s={session:'test',people:{Leo:{x:1,z:1}},caption:{key:'first',id:3,who:'Leo',elapsed:0,part:'The words playing'}}
+  assert.deepEqual(voice.captions([s.caption]),[])
   voice.speech(s);await settle();voice.speech(s)
   assert.equal(sources.length,2)
   assert.deepEqual(sources[0].args,[7,0])
@@ -72,7 +73,12 @@ test('second clause scheduled on the same audio clock, all buses restore on canc
   assert.ok(bus.effects.gain.value<level.effects)
   ac.currentTime=7.68;s.caption.elapsed=.68;voice.speech(s)
   assert.equal(voice.mouth('Leo').shapes.viseme_FF,1)
+  assert.deepEqual(voice.captions([s.caption]),['The words playing'])
+  level.master=0
+  assert.deepEqual(voice.captions([s.caption]),[])
+  level.master=1
   s.caption=null;voice.speech(s)
+  assert.deepEqual(voice.captions([s.caption]),[])
   assert.ok(sources.every(s=>s.stopped))
   for(const k of ['piano','music','effects'])assert.equal(bus[k].gain.value,level[k])
 })

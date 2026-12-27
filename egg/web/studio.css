@@ -57,6 +57,12 @@ button[aria-pressed=true]:hover:not(:disabled),.segments button[aria-pressed=tru
 #dock{bottom:calc(var(--bar) + 12px)}
 #command{position:absolute;inset:auto 0 0;width:100%;padding:5px;border-radius:10px;background:var(--card);box-shadow:none;gap:6px}
 #command #say{font-size:1em;min-width:60px}
+#say-wrap{position:relative;flex:1;min-width:60px}
+#mic-partial{position:absolute;inset:0;align-content:center;padding:7px 11px;white-space:pre;overflow:hidden;pointer-events:none;color:#abb8c7}
+#mic-partial span:first-child{visibility:hidden}
+#say-wrap:has(#mic-partial:not([hidden])) #say::placeholder{color:transparent}
+#mic-countdown{position:absolute;inset:auto 5px 2px;height:2px;background:var(--sun);transform:scaleX(var(--left,1));transform-origin:left;pointer-events:none}
+#live-mic[aria-checked=true]{background:#25443f;color:var(--sun)}
 #command select{width:clamp(94px,9vw,160px)}
 #command:has(#private:checked){box-shadow:inset 0 0 0 1px var(--sun)}
 #secret:has(:checked){color:var(--sun)}
@@ -107,7 +113,7 @@ body.clean #hud,body.clean #tube{bottom:0}
 dialog.studio-box form.row{display:flex}
 @container (max-width:830px){#tools kbd{display:none}#tools button{padding:6px 8px}#cams button{padding:6px 8px}}
 @container (max-width:645px){#tools button{gap:4px;padding:6px}#tools button svg{width:16px}#command{gap:4px}#command select{width:94px}#command button{padding-inline:7px}#secret{gap:4px;padding:0 2px}}
-@container (max-width:561px){#tools button span{display:none}#tools button svg{width:20px}#tools button{padding:6px 10px}#cams{flex-wrap:wrap;max-width:calc(100% - 24px)}#command{flex-wrap:wrap}#command #say{order:1;flex-basis:68%}#mic{order:2}#command .main{order:3}#world{height:calc(100% - 96px)}#dock{bottom:108px}}
+@container (max-width:561px){#tools button span{display:none}#tools button svg{width:20px}#tools button{padding:6px 10px}#cams{flex-wrap:wrap;max-width:calc(100% - 24px)}}
 @media(max-width:1450px){:root{--pad:10px;--rail:69px}#top{gap:7px}#top #mind{max-width:130px}#top button{padding-inline:7px}#people button{padding:10px 8px}}
 @media(max-width:1190px){#brand,#door span,#layouts svg,#find span{display:none}#top #find{min-width:88px;max-width:135px}#crew{width:194px}#mind{max-width:110px}}
 @media(max-height:800px){#tabs button{height:clamp(42px,6.8vh,52px)}#guide:not(:empty),#health section{padding:8px}#crew{gap:8px}}
@@ -230,7 +236,15 @@ body.clean #stage #cross{top:50%}
 @media(max-width:1390px){#top #output{min-width:92px;padding-inline:6px;margin-left:4px}#top #layouts{min-width:82px}#top #layouts span{max-width:5em}#top #mind{max-width:131px;padding-inline:3px}#top #find{min-width:110px}#top{gap:6px}}
 @media(max-width:1265px){#top #output svg,#top #layouts svg{display:none}#top #mindText{max-width:6em}#top #pace button:first-child span{display:none}}
 @container (max-width:615px){#stage #tools button{padding-inline:5px}#stage #tools kbd{display:none}}
-@container (max-width:561px){#stage #world{height:calc(100% - 144px)}#stage #dock{bottom:96px}}
+@container (max-width:700px){
+  #command{display:grid;grid-template-columns:minmax(60px,1fr) auto auto auto}
+  #manner{grid-row:1;grid-column:1/3;justify-self:start}
+  #command #to{grid-row:1;grid-column:3;width:100%}
+  #secret{grid-row:1;grid-column:4;justify-self:end}
+  #say-wrap,#mic,#live-mic,#send{grid-row:2}
+  #stage #world{height:calc(100% - 144px)}
+  #stage #dock{bottom:96px}
+}
 
 
 #cams button:is([value=follow],[value=eyes]){display:block;width:8.4em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}

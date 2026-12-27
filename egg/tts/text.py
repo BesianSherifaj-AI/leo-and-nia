@@ -209,7 +209,7 @@ def words(text,lexicon=None):
                 if re.search(r"[,.!?;:]$",raw[j]):
                     break
         lang=langs[i] or previous or "en"
-        previous="" if pause>=.10 else lang
+        previous="" if mark in (".","?","!","...","…") else lang
         spoken=expand(item,lang,raw[i-1] if i else "")
         if spoken or mark:
             start=len(text[:m.start()].encode("utf-16-le"))//2

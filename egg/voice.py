@@ -101,6 +101,7 @@ class Voice:
         self.root = VOICE_ROOT
         self.installing = False
         self.setup_error = ""
+        self.setup_progress = {"name": "", "done": 0, "size": 0}
         self._offline = False
         self.started = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
@@ -115,15 +116,19 @@ class Voice:
                     raise ValueError("Voice sources changed. Review the offer again.")
                 self.installing=True
                 self.setup_error=""
+                self.setup_progress = {"name": "", "done": 0, "size": 0}
                 def load():
                     try:
-                        install(self.root,token=token)
+                        def report(name, done, size):
+                            with self.ready:
+                                self.setup_progress = {"name": name, "done": done, "size": size}
+                        install(self.root,token=token,progress=report)
                         self.jobs.put(None)
                     except Exception as exc:
                         self.setup_error=str(exc)[:200]
                         self.installing=False
                 threading.Thread(target=load,daemon=True).start()
-            return dict(info,busy=self.installing,error=self.setup_error)
+            return dict(info,busy=self.installing,error=self.setup_error,progress=dict(self.setup_progress))
 
     def say(self, key, who, text, name="", rate=0, pitch=0, tone=None, age=30, size=1):
         key = str(key)
@@ -246,6 +251,7 @@ class Voice:
             self.started.set()
             self.ready.notify_all()
         active={}
+        restart_sapi=False
         def advance(stream):
             until=next(stream,None)
             if until is not None:
@@ -264,6 +270,16 @@ class Voice:
                 self._offline = not engine and not neural
                 self.installing=False
                 continue
+            if restart_sapi:
+                restart_sapi=False
+                try:
+                    engine=win32com.client.DispatchWithEvents("SAPI.SpVoice",Events)
+                    engine.EventInterests=33790
+                    voices={v.GetDescription():v for v in engine.GetVoices()}
+                except Exception as exc:
+                    engine=None
+                    voices={}
+                    self.error="SAPI restart: "+type(exc).__name__
             _, who, text, name, rate, pitch, tone, age, size = job
             sound = any(isinstance(t, dict) and "sound" in t for t in tone or [])
             warning = ""
@@ -299,7 +315,8 @@ class Voice:
                     if number in ended:
                         break
                     if time.monotonic() >= deadline:
-                        engine.Speak("", 2 | 1)  # Purge the stalled utterance before reusing SAPI.
+                        restart_sapi=True
+                        engine.Speak("", 2 | 1)
                         raise TimeoutError
                     time.sleep(.002)
                 pcm = bytes(stream.GetData())

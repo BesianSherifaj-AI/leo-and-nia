@@ -132,13 +132,15 @@ def split(model,decoder=False):
                 del items[i]
 
 
-def prepare(src,dst,stage=None):
+def prepare(src,dst,stage=None,max_bytes=None):
     model=schema().FromString(src.read_bytes())
     instrument(model)
     if stage:
         split(model,stage=="decoder")
     data=model.SerializeToString()
     del model
+    if max_bytes is not None and len(data)>max_bytes:
+        raise ValueError("Prepared graph exceeds its size limit")
     # Parse and type-check in the actual runtime before installing beside the original.
     import onnxruntime as ort
     opt=ort.SessionOptions()
