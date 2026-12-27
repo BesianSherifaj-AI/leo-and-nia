@@ -57,6 +57,22 @@ py -3.11 -B "$wear/gate/compare.py" after
 
 The clearance report in `work/w3/measure/clearance.json` separates drawable vertices from those clipped inside the garment. Both counts are asserted by the strict test. It checks the highest body and cloth level, estimates covered regions from the cut and moving rim, and signs distances by winding on a temporarily capped panel. It uses the closest point on twelve nearby triangle candidates. Nonplanar openings, trim, and open footwear can give ambiguous results. Sleeve length runs from the shoulder joint to the cuff centre via the elbow on long sleeves. Hem lift uses both side bands. The CPU matrix still checks the other detail levels.
 
+## Standing cuffs and W3b
+
+Use the joined project root. `w2-cuffs.json` stores the W2 shoulder-to-rim lengths in millimetres, measured with the same arms-down pose and joints. `cuffs.py` checks the 16 cuffs on the two bodies against those lengths (5% tolerance). It casts rays perpendicular to the upper arm through the vertices and edge midpoints of the opening into the posed arm triangles. It rejects penetration and gaps above 20 mm. The strict W3 test runs this check as well. Its older movement limit compares the raised cuff with the standing one and can fail independently.
+
+~~~powershell
+$env:WEAR_PROBE = 'work/w3b/qa'
+py -3.11 ../tools/slot.py browser -- py -3.11 -B "$wear/gate/vertices.py"
+py -3.11 -B "$wear/gate/cuffs.py" $env:WEAR_PROBE
+py -3.11 -B "$wear/gate/clearance.py"
+py -3.11 -B "$wear/gate/protected.py" work/w3b/w3-ref $env:WEAR_PROBE
+Remove-Item Env:WEAR_PROBE
+~~~
+
+The last comparison takes two full probes in the same pose order. For a new comparison, first capture the pre-change wardrobe with `W3_CONTROL` pointing at its saved web modules and `models/wear` directory. The live plate uses `gate/w3b.py w2` and `gate/w3b.py w3` with those separate controls. Clear `W3_CONTROL` before running `gate/w3b.py now` through the browser slot. Run `gate/compare3b.py now` to assemble `work/gateW3b.jpg`. The two control manifests are protected from overwrites.
+
+
 ## Archived Albanian clothing
 
 

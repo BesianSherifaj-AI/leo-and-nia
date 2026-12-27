@@ -226,6 +226,51 @@ vec3 fitKnee(vec3 p,int row,inout vec3 surface){
   float excess=dot(raised-line,across)*signX-limit;
   return raised-across*hinge*signX*max(0.,excess)*.86;
 }
+// In a stride the leading knee and trailing shin carry opposite sides of
+// the skirt. Fit along the warp, so the peaks at the hip continue down to
+// the same points on the hem. Ease off the flare over the last few cm.
+vec3 stridePanel(float angle,float down,vec2 travel,float heel){
+  float u=sin(angle),v=cos(angle);
+  float t=clamp(down/(fitHeight*.482),0.,1.1);
+  float tip=max(0.,min(t,.98)-.69);
+  float fall=1.09*(min(t,.98)-1.72*tip*tip);
+  float side=sign(travel.x-travel.y);
+  float leading=max(0.,max(travel.x,travel.y));
+  float trailing=min(0.,min(travel.x,travel.y));
+  float bias=u*side;
+  float load=smoothstep(-.95,.45,bias);
+  float front=smoothstep(-.64,.69,v);
+  float carry=mix(trailing*(1.-.76*load),leading*(.15+.91*load),front);
+  float toward=fall*(.86+.14*abs(v));
+  float lengthwise=(t-.38)*(2.7*side*v+.84);
+  float flute=.017*sin(9.*angle+lengthwise)+.011*cos(14.*angle-.5*lengthwise+.42);
+  flute+=.006*cos(6.*angle-.84+t);
+  float relief=flute*smoothstep(.05,.79,t)*(1.-.38*front*load);
+  float fan=angle+.28*side*t;
+  relief+=.012*sin(fan*7.+1.1)*smoothstep(.09,.68,t)*pow(abs(u),3.);
+  float width=mix(.176,.218,smoothstep(.02,1.,t))+.011*sin(3.14*t);
+  // On the bias between supports, gravity pulls material inward and
+  // lets alternate flutes hang loose. They fan out from the hip.
+  float flank=smoothstep(.45,.98,abs(u));
+  float phase=angle*12.+3.3*t*u*side-.41*cos(3.*angle);
+  float ripples=.013*cos(phase)+.0035*sin(phase*2.+.55);
+  float pleated=flank*smoothstep(.04,.93,t);
+  float x=u*(width+relief+pleated*(ripples-.008));
+  float z=v*(.135+.025*fall+relief)+carry*toward;
+  z+=pleated*side*.013*sin(phase-.5);
+  // The rear calf leaves the knee on a slant. Carry the cloth clear
+  // of the calf before turning the hem down, even at the longest step.
+  float trail=(1.-front)*(1.-load);
+  z+=.26*heel*trail*smoothstep(.14,.91,t);
+  // Roll through the front bend so the last course falls vertically.
+  z-=.011*smoothstep(.8,1.03,t)*load*front;
+  float lift=front*(.001+.038*load)*t*t;
+  lift+=pleated*(.006*sin(phase+.58)-.011);
+  lift+=.017*(1.-front)*(1.-load)*t*t;
+  float y=-down+lift+.007*sin(5.*angle+.39)*t+.31*relief;
+  y+=.007*trail*smoothstep(.65,1.,t)+.01*sin(3.*angle+.56)*t;
+  return vec3(x,y,z);
+}
 vec3 fitSkirt(vec3 p,int row,vec4 pose,vec4 motion,vec3 pressed,inout vec3 surface){
   vec3 l=anchor(row,0),r=anchor(row,5);
   vec3 a=anchor(row,1),b=anchor(row,6);
@@ -244,6 +289,27 @@ vec3 fitSkirt(vec3 p,int row,vec4 pose,vec4 motion,vec3 pressed,inout vec3 surfa
     vec3 lift=mix(b-r,a-l,leg);
     float forward=smoothstep(-.2,.72,ring.y);
     p.z+=t*(.038*max(0.,lift.z)*forward+.012*sin(angle*3.+motion.z)*pose.w);
+    vec2 travel=vec2(a.z-l.z,b.z-r.z);
+    float stride=smoothstep(.18,.66,pose.w)*smoothstep(.10,.30,abs(travel.x-travel.y));
+    stride*=1.-smoothstep(.0,.09,max(pose.x,pose.y));
+    stride*=1.-smoothstep(.162,.278,max(anchor(row,2).y,anchor(row,7).y));
+    if(stride>0.){
+      float weight=stride*smoothstep(.036,.141,down);
+      float heel=min(anchor(row,2).z-a.z,anchor(row,7).z-b.z);
+      vec3 panel=stridePanel(angle,down,travel,heel);
+      vec3 weft=stridePanel(angle+.009,down,travel,heel)-panel;
+      vec3 warp=stridePanel(angle,down+.003,travel,heel)-panel;
+      vec3 outside=normalize(cross(warp,weft));
+      panel.x+=motion.x*trim.x;
+      panel.z+=motion.y*trim.x;
+      p=mix(p,hip+panel,weight);
+      float released=stride*smoothstep(.027,.086,down);
+      surface=normalize(mix(surface,normalMatrix*outside,released));
+      // A horizontal crease just below the waist is pressed open here.
+      // Its standing occlusion must release along with the displaced ridge.
+      wearAO=mix(wearAO,1.,.91*stride*smoothstep(.025,.071,down));
+      sleeveLift=-released;
+    }
     p=clearLimb(p,l,a,.097);
     p=clearLimb(p,r,b,.097);
     p=clearLimb(p,a,anchor(row,2),.077);

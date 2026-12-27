@@ -15,7 +15,7 @@ if os.environ.get('W3_CONTROL'):
         def translate_path(self,path):
             from urllib.parse import urlsplit
             key=urlsplit(path).path
-            if key in ('/garmentFabric.js','/wardrobe.js','/wearMotion.js','/wearCoverage.js') or key.startswith('/models/wear/'):
+            if key in ('/garmentFabric.js','/garmentFit.js','/wardrobe.js','/wearMotion.js','/wearCoverage.js') or key.startswith('/models/wear/'):
                 file=root/key[1:]
                 if file.resolve().is_relative_to(root) and file.is_file():return str(file)
             return super().translate_path(path)

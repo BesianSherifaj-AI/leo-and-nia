@@ -61,6 +61,9 @@ async function init(){
         if(area==='knee'){
           center.copy(hip).lerp(knees,.78)
           height=.99
+        }else if(area==='waist'){
+          center.copy(hip).lerp(chest,.24)
+          height=.89
         }else if(area==='lap'){
           center.copy(hip).lerp(knees,.48)
           height=1.23
@@ -133,7 +136,7 @@ async function init(){
         sitting:[{op:'sit',target:'bench'},72],
         squat:[{op:'crouch',amount:.54},43],
         overhead:[null,30],
-        walking:[{op:'walk',amount:2},49],
+        walking:[{op:'walk',amount:2},spec.step||49],
         kneel:[null,30],lying:[{op:'sitdown'},170],
         running:[{op:'go',run:true,to:{x:0,z:-2},near:.1},who==='Leo'?44:52]
       }[pose]

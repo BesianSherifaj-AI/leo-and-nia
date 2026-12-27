@@ -99,7 +99,7 @@ export async function previewGarment(id,who,v={}){
 export function createWear({who,skeleton,body}){
   const meshes=[],parts=body.parts||[],model=skeleton.model||body.model
   const motion=new T.Vector4(),old=new Map(),pose=motionSlot()
-  const mix=new T.Vector4(),reachSides=new T.Vector2()
+  const mix=new T.Vector4(),reachSides=new T.Vector4()
   const inverse=new T.Matrix4(),points=Array.from({length:10},()=>new T.Vector3())
   const from=new T.Vector3(),to=new T.Vector3()
   const joints=names=>['l','r'].flatMap(side=>['thigh','calf','foot',...names].map(k=>skeleton.byName?.[k+'_'+side]))
@@ -214,8 +214,13 @@ export function createWear({who,skeleton,body}){
       return Math.acos(T.MathUtils.clamp(-d.y/Math.max(.0001,d.length()),-1,1))
     }
     const leg=Math.max(angle('thigh_l','calf_l'),angle('thigh_r','calf_r'))
-    const lift=side=>T.MathUtils.smoothstep(angle('upperarm_'+side,'lowerarm_'+side),.54,2.45)
-    reachSides.set(lift('l'),lift('r'))
+    const left=angle('upperarm_l','lowerarm_l'),right=angle('upperarm_r','lowerarm_r')
+    const smooth=T.MathUtils.smoothstep
+    // The two unused channels in the reach texel let each sleeve settle
+    // independently. Leave the active and seated drapes alone.
+    const still=p.seated||p.ground?0:(1-smooth(leg,.285,.455))*(1-smooth(p.crouch||0,.012,.09))
+    const hang=(side,a)=>still*(1-smooth(a,.18,.43))*(1-smooth(angle('lowerarm_'+side,'hand_'+side),.32,.60))
+    reachSides.set(smooth(left,.54,2.45),smooth(right,.54,2.45),hang('l',left),hang('r',right))
     // Maps store differences from the settled standing garment.
     const seated=p.seated||p.ground?1:0
     const sit=seated*T.MathUtils.smoothstep(leg,.46,1.22)
@@ -233,7 +238,7 @@ export function createWear({who,skeleton,body}){
     d.x+=vx*t;d.y+=vz*t;d.z+=t*(Math.abs(vx)+Math.abs(vz))*17
     d.w+=Math.min(1,t*10)*((p.seated||p.ground?1:0)-d.w)
     const skirt=entries.some(e=>e.file.meta.cut==='summer')
-    contact(skirt?skirtJoints:shirtJoints)
+    contact(skirt&&!reachSides.z&&!reachSides.w?skirtJoints:shirtJoints)
     coverage?.contact(points,reachSides)
     pose.write(mix,motion,reachSides,points)
   }

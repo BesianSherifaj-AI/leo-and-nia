@@ -1,12 +1,14 @@
 import * as T from './vendor/three.module.min.js'
 
+import {sleeveTape} from './garmentHang.js'
+
 // A resident can borrow a long sleeve while another wears the same body
 // with a short sleeve. Keep the rig, index and muscle buffers shared.
 export function wearCoverage(parts,skeleton,who){
   const nia=who==='nia',hip=nia?.87528:.9378,s=nia?.924:1
   const limits={value:new T.Vector3(0,-1,.082)},wrapped=new WeakMap()
   const planes={value:Array.from({length:4},()=>new T.Vector4())}
-  let lengths=null,guard=0
+  let lengths=null,tape,guard=0
   const arm=skeleton.bones.map(b=>/arm|hand|thumb|middle_|ring_|index_|pinky|elbow|wrist|shoulder/.test(b.name))
   const meshes=parts.filter(p=>['arms','shirt'].includes(p.role)).map(p=>p.o)
   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})
@@ -31,7 +33,7 @@ export function wearCoverage(parts,skeleton,who){
           wearOpening=mix(max(wearZone.y,trouser),.020-beyond,wearZone.x);
           // Recess the last centimetre just under the fitted cuff. Cutting
           // in the fragment shader gives a clean edge at all three LODs.
-          if(wearCuff[0].w<=0.)
+          if(wearCuff[position.x>-.016?0:2].w<=0.)
             transformed-=normal*wearZone.x*(.009*smoothstep(.001,.021,beyond));
           // Keep the base shorts under the hanging skirt. Recess the
           // sports layer at the thigh while leaving the bare knee alone.
@@ -48,7 +50,7 @@ export function wearCoverage(parts,skeleton,who){
       // The body also applies its elbow and deltoid displacement after skinning.
       // Fit the opening to that final surface before projection.
       shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
-        if(wearCuff[0].w>0.&&wearZone.x>.5&&abs(position.y-wearLimits.x)<.108){
+        if(wearCuff[position.x>-.016?0:2].w>0.&&wearZone.x>.5&&abs(position.y-wearLimits.x)<.108){
           int index=position.x>-.016?0:2;
           vec4 root=wearCuff[index],axis=wearCuff[index+1];
           vec3 fromShoulder=transformed-root.xyz;
@@ -110,20 +112,24 @@ export function wearCoverage(parts,skeleton,who){
   return {
     refresh,
     contact(points,reach){
-      if(!lengths)return
+      if(!lengths&&!tape)return
       for(let i=0;i<2;i++){
         const base=points[3+5*i],end=points[4+5*i]
         const root=planes.value[i*2],axis=planes.value[i*2+1]
+        const hang=tape?(i?reach.w:reach.z)||0:0
+        if(!lengths&&!hang){root.set(0,0,0,0);continue}
         const slide=(nia?.014:.018)+(nia?.0055:.0065)*T.MathUtils.smoothstep(i?reach.y:reach.x,.36,.94)
-        root.set(base.x,base.y,base.z,lengths[i]-slide)
+        const active=lengths?lengths[i]-slide:tape[i]*.001
+        root.set(base.x,base.y,base.z,hang?T.MathUtils.lerp(active,tape[i]*.001,hang):active)
         axis.set(end.x-base.x,end.y-base.y,end.z-base.z,0).normalize()
-        axis.w=guard
+        axis.w=guard+.08*hang
       }
     },
     set(long,next){
       const has=cuts=>next.some(e=>cuts.includes(e.file.meta.cut))
       const slim=next.some(e=>e.file.meta.id==='slim-jeans')
       const top=next.find(e=>!e.omitTop&&e.file.meta.hides.includes('shirt'))?.file.meta
+      tape=sleeveTape(top,nia)
       lengths=top?.press===5?(top.cut==='shortknit'?(nia?[.147,.142]:[.165,.158]):
         top.cut==='knit'||top.cut==='hood'?(nia?[.183,.174]:[.193,.186]):(nia?[.174,.166]:[.185,.177])):null
       guard=nia?.037:.042

@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js'
 import {paintPiece} from './ink.js'
+import {sleeveTape,hangingFit} from './garmentHang.js'
 import {garmentFit} from './garmentFit.js'
 import {motionMap} from './wearMotion.js'
 
@@ -68,7 +69,9 @@ export function tailorMaterial(g,v,inside){
   const motif=print(v.lines||inside?.lines)
   m.name='Wear/'+g.id
   const mode=region[g.cut]||0,pattern=v.pattern||(g.cut==='stripe'?'stripes':g.cut==='pj'?'checks':'plain')
-  const uniforms={loom:{value:yarn()},wearMotion:{value:motionMap},design:{value:mode},under:{value:new T.Color(inside?.color||'#efe4ce')},
+  const tape=sleeveTape(g,g.fitHeight<.91)
+  const uniforms={sleeveTape:{value:new T.Vector4().fromArray(tape||[0,0,0,0]).multiplyScalar(.001)},
+    loom:{value:yarn()},wearMotion:{value:motionMap},design:{value:mode},under:{value:new T.Color(inside?.color||'#efe4ce')},
     lapFit:{value:g.press===6},cuffFit:{value:g.press===5},reachFit:{value:g.press===4},isTop:{value:g.kinds[0]==='top'?1:g.cut==='summer'?2:0},fitHeight:{value:g.fitHeight||.938},clothInfo:{value:new T.Vector4(scale,strength,['plain','stripes','checks'].indexOf(pattern),
       g.fabric==='denim'?1:g.fabric==='knit'?2:g.fabric==='leather'?3:0)}}
   if(motif)uniforms.art={value:motif}
@@ -95,12 +98,14 @@ export function tailorMaterial(g,v,inside){
         return p+gap*max(0.,radius-d)/d;
       }
       ${garmentFit}
+      ${hangingFit}
       `+s.vertexShader
       .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
         int row=int(seamAO)/256;
         vec4 poseMix=texelFetch(wearMotion,ivec2(0,row),0);
         vec4 motion=texelFetch(wearMotion,ivec2(1,row),0);
-        vec2 reachSides=texelFetch(wearMotion,ivec2(2,row),0).xy;
+        vec4 reachSides=texelFetch(wearMotion,ivec2(2,row),0);
+        float hang=sleeveTape.x>0.?(position.x>-.016?reachSides.z:reachSides.w):0.;
         // The two sleeves may be doing different things during a one-handed reach.
         float sideReach=position.x>-.016?reachSides.x:reachSides.y;
         float reach=mix(poseMix.z,sideReach,smoothstep(.01,.135,abs(position.x+.016)));
@@ -116,7 +121,16 @@ export function tailorMaterial(g,v,inside){
           pressed=(drape0.xyz*poseMix.x+drape1.xyz*poseMix.y)*(127./3000.);
           fold.xyz=raisedFold.xyz*reach+drape3.xyz*poseMix.w;
         }
-        objectNormal=normalize(objectNormal+fold.xyz*(127./140.));`)
+        objectNormal=normalize(objectNormal+fold.xyz*(127./140.));
+        if(hang>0.&&fitHeight>.91&&cuffFit&&drape2.z>.25){
+          // The cap's gathered normals belong to its contracted shape.
+          float side=sign(position.x+.015);
+          float along=position.y-sleeveTape.w;
+          float cap=smoothstep(-.012,.063,along)*(1.-smoothstep(.117,.227,along));
+          float span=smoothstep(.138,.196,abs(position.x+.015));
+          vec3 radial=vec3(position.x+(.015-.201*side)+side*.16*along,.016,position.z+.012);
+          objectNormal=normalize(mix(objectNormal,normalize(radial),cap*span*drape2.z*hang*.62));
+        }`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         transformed+=normal*fold.w*(127./5000.);
         wearAO=mod(seamAO,256.)/255.;
@@ -146,6 +160,9 @@ export function tailorMaterial(g,v,inside){
           float panel=smoothstep(.12,.160,abs(position.x+.015));
           transformed.y+=reach*(hem+scye*panel)*(1.-drape2.z);
         }
+        if(hang>0.&&drape2.z>.01&&position.y>fitHeight+.15&&
+           (trim.y==0.||trim.y==13.||trim.y==15.))
+          transformed+=hang*hangSleeve(drape2.z);
         cutPoint=position;section=trim;`)
       .replace('#include <skinning_vertex>',`#include <skinning_vertex>
         float loose=trim.y==2.?trim.x:0.;
@@ -161,6 +178,7 @@ export function tailorMaterial(g,v,inside){
           }
           if(design==14.&&trim.y==13.)transformed=fitShorts(transformed,row,poseMix.y);
           if(lapFit&&trim.y==3.)transformed+=pressed;
+          vec3 relaxed=transformed,restNormal=vNormal;
           if(cuffFit&&drape2.z>0.)
             transformed=shortSleeve(transformed,row,sideReach,drape2,vNormal);
           else if(isTop==1.&&sideReach>.001&&drape2.z>0.)
@@ -168,6 +186,13 @@ export function tailorMaterial(g,v,inside){
           if(isTop==1.&&position.y>fitHeight+.271)transformed=yoke(transformed,sideReach,row,vNormal);
           if(reachFit)transformed+=drape2.xyw*(127./2500.)*smoothstep(.27,.96,sideReach);
           if(isTop==1.&&sideReach>.42)transformed=pullSide(transformed,row,sideReach,vNormal);
+          if(cuffFit&&design==0.&&sleeveTape.x>.19&&poseMix.y>.36&&drape2.w>.55)
+            transformed=turnCuff(transformed,row,smoothstep(.36,.94,poseMix.y));
+          if(hang>0.&&position.y>fitHeight+.13){
+            // Relax the active shoulder before setting in the resting sleeve.
+            transformed=mix(transformed,relaxed,hang);
+            vNormal=normalize(mix(vNormal,restNormal,hang));
+          }
         }`)
     s.fragmentShader=vary+`
       float pleat(float x){return (1.-1.86*x*x)*exp(-x*x);}
@@ -186,6 +211,8 @@ export function tailorMaterial(g,v,inside){
         float x=abs(p.x),y=p.y;
         bool footwear=(design==11.||design==12.);
         vec2 uv=footwear?vec2(p.x+.81*p.z,p.y-.61*p.z):vec2(p.x+.45*p.z,p.y+.16*p.z);
+        if(design==15.&&sleeveLift<0.)
+          uv=mix(uv,vec2(.21*atan(p.x+.021,(p.z-.004)*1.41),p.y),-sleeveLift);
         vec4 yarn=texture2D(loom,uv*clothInfo.x*34.);
         float relief=clothInfo.w==1.?yarn.g:clothInfo.w==2.?yarn.b:clothInfo.w==3.?yarn.a:yarn.r;
         // Cotton slubs stretch along the warp. Vary the fibre dye at yarn
@@ -422,6 +449,8 @@ export function tailorMaterial(g,v,inside){
           crease+=max(0.,-sleeveLift)*seat*(.0036*pleat(slope/.025)
               -.0028*pleat((slope+.044-.14*dx)/.023));
         }
+        // The relief normal differentiates this height across neighbouring
+        // pixels. A hard cutoff makes a dashed line at the back and sides.
         if(zone==0.&&p.z<-.03&&p.y>fitHeight+.06){
           float u=p.x+.015;
           float v=p.y-fitHeight;
@@ -429,7 +458,8 @@ export function tailorMaterial(g,v,inside){
           float tuck=.0035*pleat((u-.053-.32*(v-.16))/.042)
                     -.0022*pleat((u+.046+.29*(v-.16))/.041);
           float gather=pleat((v-.092-.11*u+.016*sin(29.*u))/.020);
-          crease+=pull*tuck+gather*(design==9.?.0039:.0018);
+          float feather=smoothstep(.060,.081,v)*smoothstep(.030,.052,-p.z);
+          crease+=feather*(pull*tuck+gather*(design==9.?.0039:.0018));
         }
         if(zone==0.&&sleeveLift>.0){
           float bias=p.y-fitHeight-.217-abs(p.x+.017)*.78;
@@ -446,6 +476,9 @@ export function tailorMaterial(g,v,inside){
           float hanging=smoothstep(.338,.474,v);
           crease+=(.0026*cos(u*27.+v*13.)+.0011*sin(u*39.+v*7.))*hanging;
           crease+=.0016*pleat((v-.264-.073*sin(3.*u))/.023);
+          float drawn=.0045*sin(16.*u+8.*v)+.0032*cos(23.*u-6.*v);
+          drawn+=.004*sin(12.*u-4.*v+.28*cos(6.*u))*smoothstep(.035,.21,v);
+          crease=mix(crease,drawn*smoothstep(.12,.45,v),max(0.,-sleeveLift));
         }
         if(zone==11.){
           float arc=atan(p.x+.012,p.z+.018);

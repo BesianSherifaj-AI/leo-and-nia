@@ -14,7 +14,9 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 from winding import inside as enclosed
 
-out=Path(__file__).resolve().parents[6]/'work'/'w3'/'measure'
+import cuffs as cuff_test
+
+out=Path(os.environ.get('WEAR_PROBE',Path(__file__).resolve().parents[6]/'work'/'w3'/'measure'))
 looks=[['tee','jeans','sneakers'],['knit-top','slim-jeans','boots'],['pullover','chinos','sneakers'],
        ['hoodie','jeans','sneakers'],['training-shirt','training-shorts','sneakers'],['summer-dress','boots']]
 tops=[v[0] for v in looks]
@@ -165,6 +167,11 @@ def opening(who,body,use,layer,name,q,cuffs,joints):
 def evaluate():
     poses=json.loads((out/'poses.json').read_text())
     rows=[];tape={};hems={};overlap=[]
+    if all(any(p['who']==who and p['i']==0 for p in poses) for who in ('leo','nia')):
+        edges=cuff_test.check(out)
+        print('Standing W2 error (%)',max(abs(a['error']) for a in edges.values()),
+              'maximum air (mm)',max(a['maxGap'] for a in edges.values()))
+        cuff_test.verify(edges)
     for pose in poses:
         who=pose['who']
         prefix=who+'-'+str(pose['i'])+'-'
@@ -183,7 +190,7 @@ def evaluate():
                     for mask,side in zip(cuffs,'lr'):
                         key=who+' '+name+' '+side
                         tape.setdefault(key,{})[pose['i']]=float(length(q,mask,pose['joints'],side,name in ('hoodie','pullover')))
-                if name in ('tee','knit-top','training-shirt'):
+                if name in ('tee','knit-top','training-shirt') or name=='summer-dress' and pose['i']==0:
                     use,gaps=opening(who,body,use,layer,name,q,cuffs,pose['joints'])
                     overlap.extend(gaps)
                 pts=layer[use,:3]

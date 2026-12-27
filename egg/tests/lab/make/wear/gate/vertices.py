@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit
 import run
 
-out=run.WORK/'w3'/'measure'
+out=Path(os.environ.get('WEAR_PROBE',run.WORK/'w3'/'measure')).resolve()
 out.mkdir(exist_ok=True,parents=True)
 run.WEB=Path(os.environ.get('W3_WEB',run.WEB)).resolve()
 run.FILES={}
