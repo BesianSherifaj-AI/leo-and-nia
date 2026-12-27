@@ -167,8 +167,15 @@ export function sheet(rows,initial,shelf={}){
           const lengths=v=>v.every(n=>Number(n)>=.001&&Number(n)<=2.4)
           if(lengths(tokens.slice(0,3))&&(kindFirst||!lengths(tokens.slice(3,6))))p.size=vector()
         }
-        let base,face,u,v
-        if(tokens[0]==='on'){
+        let base,face,u,v,axis
+        // On a shaft pin, e.g. add w wheel on a.b, or add w wheel fit a.b
+        const at=['on','fit'].includes(tokens[0])&&/^[^.]+\.[^.]+$/.test(tokens[1]||'')&&tokens[1].split('.')
+        if(at&&(tokens[0]==='fit'||partSpec(find(at[0])).ports[at[1]]?.type==='shaft')){
+          tokens.splice(0,2)
+          const own=Object.entries(partSpec(p).ports).find(([,q])=>q.type==='shaft')?.[0]
+          if(!own)throw Error('A '+kind+' has no shaft pin to put on '+at.join('.')+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
+          axis={part:find(at[0]),pin:at[1],own}
+        }else if(tokens[0]==='on'){
           word();base=find(word());face=word()
           if(Number.isFinite(Number(tokens[0]))){u=num(word());v=num(word())}
         }else if(Number.isFinite(Number(tokens[0])))p.at=vector()
@@ -185,12 +192,14 @@ export function sheet(rows,initial,shelf={}){
           else if(Object.hasOwn(settings,key))(p.params??={})[key]=num(word())
           else if(key==='ref')p.ref=word()
           else if(['small','medium','large'].includes(key))p.size=key
-          else throw Error('Unknown add option '+key)
+          else throw Error('Unknown add option '+key+'. After the kind come: on PART FACE, on PART.SHAFTPIN, X Y Z, size, rot X Y Z, yaw, material. fit, wire and power are lines of their own.')
         }
         partSpec(p)
         if(base)p.at=faceOffset(base,p,face,u,v)
+        if(axis)p.at=fit(axis.part,axis.pin,p,axis.own)
         parts.set(id,p);ops.push(p)
         if(base)connect(base.id+'.mount',id+'.mount')
+        if(axis)connect(axis.part.id+'.'+axis.pin,id+'.'+axis.own)
       }else if(op==='wire'||op==='connect'||op==='disconnect'){
         const a=word()
         if(op==='disconnect'&&!tokens.length&&!a.includes('.')){

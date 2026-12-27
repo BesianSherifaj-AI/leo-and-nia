@@ -431,6 +431,18 @@ function previous(w,n){
   const record=rejected.get(w)?.get(n)
   return record?.rev===(w.drafts[n]?.rev||0)?record:null
 }
+// The refused sheet on the screen has numbered lines. Editing them by number
+// gives the whole corrected sheet, ready to be tried again.
+export function editRefused(s,who,name,program){
+  const pending=s.work&&previous(s.work,who)
+  if(!pending)return null
+  const m=/^(?:revise[;,]?\s*)?(?:lines?\s*)?(\d+)(?:\s*(?:-|–|to|and|,)\s*(\d+))?$/i.exec(String(name||'').trim()),n=pending.rows.length
+  const a=Number(m?.[1]),b=Number(m?.[2]??a)
+  if(!m||a<1||b<a||a>n+1||b>Math.max(n,a))return {error:'The open window shows your refused sheet with lines 1 to '+n+'. name is one line or a range of it, e.g. "3" or "3-5".'}
+  const rows=pending.rows.slice()
+  rows.splice(a-1,b-a+1,...String(program??'').split(/[;\n]/).map(t=>t.trim()).filter(Boolean))
+  return {do:'workshop',workshop:{rev:pending.rev,ops:[{op:'sheet',text:rows.join('; ')}]}}
+}
 // A failed edit cannot leave half a cable, a saved revision or a file behind.
 export function apply(s,who,reply){
   const w=get(s),rev=version(s,who)

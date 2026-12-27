@@ -10,6 +10,7 @@ import {modelBusy,modelTurn} from './modeller.js'
 import {startTyping,deskAction,recordScreen,openApp} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
+import {editRefused} from './workshop.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
 import {musicTask} from './band.js'
@@ -713,6 +714,12 @@ function compute(s,n,a,r){
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   a.computerError=''
   if(r.do?.startsWith('model ')){modelTurn(s,n,a,r);return}
+  // With the workshop open, a line number means the refused sheet on the screen.
+  if(r.do==='edit lines'&&s.desk?.app==='workshop'){
+    const next=editRefused(s,n,r.name,r.program)
+    if(next?.error){a.computerError=next.error;return say(next.error)}
+    if(next)r=next
+  }
   if(deskAction(s,n,a,r,say))return
   const failed=(message,body)=>{a.computerError=message;say(message,body)}
   if(r.do==='workshop'){
