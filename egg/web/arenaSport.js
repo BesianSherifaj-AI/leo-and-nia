@@ -1,4 +1,5 @@
 import {siteOf} from './places.js'
+import {highGuard,guardContact,gloveSpace,guardDepth} from './motion/guard.js'
 // Only the submitted combination and its optional one-shot condition can initiate a technique.
 import {sightLine,eyePoint} from './senses.js'
 import {applyImpulse,requestRise} from './touch.js'
@@ -62,8 +63,10 @@ export function sportPose(s,n,p,dt,k){
     return
   }
   const d=distance(p,q)
+  const high=m.game==='boxing'&&f.guard==='high'
   if(!f.tech&&f.index<f.moves.length){
     f.tech=f.moves[f.index++];f.t=0;f.hit=false;f.previous=null;f.limit=1;f.approach=0
+    if(high)f.startFlex=p.crouch
     if(reaction(s,m,i,d,f,q)){f.tech=f.reaction;f.test=''}
   }
   if(!f.tech)return
@@ -77,12 +80,20 @@ export function sportPose(s,n,p,dt,k){
   if(tech==='back')advance=-1.45*beat
   const step=tech==='left'?-1.3*beat:tech==='right'?1.3*beat:0
   if(step||advance)k.move(s,n,dt*(advance*Math.sin(a)+step*Math.cos(a)),dt*(step*Math.sin(a)-advance*Math.cos(a)))
-  p.crouch=.045+(m.game==='fencing'?.038:0)+(tech==='duck'?.29*beat:0)
+  const guarding=high&&!rest
+  // Settle from the current knee bend, including a replacement plan.
+  // Rise before release so the torso doesn't yank both palms upward.
+  let flex=guarding?guardDepth:.045
+  if(high){
+    flex+=((f.startFlex??flex)-flex)*(1-easing(clamp(f.t/.2)))
+    if(f.index===f.moves.length)flex*=easing(clamp((60/f.tempo-f.t)/.2))
+  }
+  p.crouch=flex+(m.game==='fencing'?.038:0)+(tech==='duck'?.29*beat:0)
   const recoil=f.hit?easing(clamp((s.time-f.last.at)/.16)):0
   const pulse=attack?beat*(1-recoil):tech==='feint'?.48*beat:0
   // The motor pose is recomputed by stride each tick. Leave saved joint wishes untouched.
   p.motor.lean+=(m.game==='fencing'?.145:.105)*pulse
-  p.motor.advance=(p.motor.advance||0)+.044*pulse
+  if(!guarding)p.motor.advance=(p.motor.advance||0)+.044*pulse
   p.motor.turn=(p.motor.turn||0)-side*(tech==='cross'?.31:.18)*pulse
   const incoming=m.fighters[1-i].last
   if(incoming&&!incoming.blocked){
@@ -94,6 +105,7 @@ export function sportPose(s,n,p,dt,k){
   f.extending=attack&&t>.125&&t<.62
   f.effort=rest?0:clamp(.2+.27*Math.abs(advance)+.23*Math.abs(step)+pulse*.67*f.tempo/80)
   const goals={}
+  const guard=guarding&&highGuard(s,n,lead,pulse,dt)
   for(const sign of [-1,1]){
     const use=sign===side||tech==='push'
     const u=use?Math.min(f.limit,pulse)*(.88+.12*weight):0
@@ -102,7 +114,8 @@ export function sportPose(s,n,p,dt,k){
     let r=sign*(low?.25:.13),v=low?(f.blade?.22:.18):f.blade?.17:.253
     if(tech==='hook'||tech==='sweep')r+=sign*.20*Math.sin(pi*t*2)*beat
     const reach=.585
-    const target=offset(p,r*(1-(tech==='push'?.18:.59)*u),h+(1.225-h)*u,v+(reach-v)*u)
+    const target=guard?offset(p,r*.41,1.225,reach):offset(p,r*(1-(tech==='push'?.18:.59)*u),h+(1.225-h)*u,v+(reach-v)*u)
+    if(guard)guard(goals,sign,target,u)
     // Stop the padding at the first surface, even while the arm is still extending.
     const blade=use?f.blade:0
     const end=tip(target,p.yaw,blade)
@@ -137,7 +150,8 @@ function contact(s,m,i,dt,k){
   if(speed<.08)return
   f.approach=Math.max(speed,(f.approach||0)*.9)
   const pad=f.blade?.06:f.tech==='push'?.057:.105
-  const hit=[[q.hand,.102,'glove'],[q.left,.102,'glove'],...zones(q)].find(([v,r])=>sweep(a,b,v)<=r+pad+.008)
+  const hit=[[q.hand,.102,'glove'],[q.left,.102,'glove'],...zones(q)].find(([v,r,part])=>
+    sweep(a,b,v)<=(part==='glove'&&m.game==='boxing'?gloveSpace+1e-6:r+pad+.008))
   if(!hit)return
   if(f.tech==='push'&&gap(p[f.side==='left'?'hand':'left'],hit[0])>hit[1]+.089)return
   f.hit=true;f.limit=clamp((distance(p,b)-f.blade-.18)/.39)
@@ -160,7 +174,11 @@ export function padContact(s,n){
   const m=s.arena?.match,i=m?.players.indexOf(n)??-1
   if(i<0||m.phase!=='play'||!m.fighters)return
   const p=s.people[n],q=s.people[m.players[1-i]],f=m.fighters[i]
-  if(!f.tech||!eligible(p)||!eligible(q))return
+  if(!eligible(p)||!eligible(q))return
+  if(!f.tech){
+    if(m.game==='boxing'&&(p.motor.left.returning||p.motor.right.returning))guardContact(s,n,m.players[1-i])
+    return
+  }
   for(const key of hands){
     const blade=f.side===key?f.blade:0,h=p[key],end=tip(h,p.yaw,blade)
     for(const [v,r] of [...zones(q),[q.hand,.10],[q.left,.10]]){
@@ -172,6 +190,7 @@ export function padContact(s,n){
       }
     }
   }
+  if(m.game==='boxing')guardContact(s,n,m.players[1-i])
 }
 export function sportTick(s,m,dt,k){
   if(!sparring.includes(m.game)||!m.fighters)return

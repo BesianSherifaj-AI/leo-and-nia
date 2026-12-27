@@ -107,11 +107,27 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
       goal=across(a,f,right?.041:.057,(right?.041:-.045)-.037*lift,(right?.041:-.04)+.008*lift)
     }
   }else if(stick){
-    const tip=q?.point||worldPoint([sign*.17,kind==='drums'?.82:1.02,.14],at)
+    // Keep the stick above the last pad between notes. A brief gap in
+    // the score lookahead must not send it towards a default drum.
+    const now=s.time-s.tune.at
+    const ready=start.tip||worldPoint([sign*.17,kind==='drums'?.82:1.02,.14],at)
+    if(q&&q.t!==start.hit){
+      start.hit=q.t;start.from=ready;start.on=now
+      start.pad={...q.point,y:q.point.y-.045*(1-q.down)}
+    }
+    let tip=ready,lift=1
+    if(start.pad){
+      const t=now-start.hit
+      lift=ease5(unit(Math.abs(t)/(t<0?.108:.12)))
+      const next={...start.pad,y:start.pad.y+.045*lift}
+      const progress=unit((now-start.on+dt)/Math.max(dt,start.hit-start.on))
+      tip=mix(start.from,next,ease5(progress))
+    }
+    start.tip=tip
     const drum=kind==='drums',length=drum?.28:.29
     // Let a raised cymbal take the stick tip above the wrist. Point the
     // shaft out from the shoulder instead of abducting the whole arm.
-    const h=.07+.047*(1-(q?.down||0))-(drum?.16*unit((tip.y-p.y-.71)/.39):0)
+    const h=.07+.021*lift-(drum?.16*unit((tip.y-p.y-.71)/.39):0)
     const lateral=(tip.z-p.z)*f.x-(tip.x-p.x)*f.z-sign*.19
     const r=drum?Math.max(-.135,Math.min(.135,lateral*.53)):0
     const d=Math.sqrt(length*length-h*h-r*r)
@@ -123,7 +139,7 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
     goal=q.point;normal={x:sign*f.z,y:0,z:-sign*f.x};axis={x:0,y:1,z:0}
   }
   if(q&&keys){start.until=s.time+.055;start.hover={...goal,y:goal.y+.009}}
-  const speed=stick?5.8:strings?3.4:2.6
+  const speed=stick?5.8:strings?3.4:keys?1.57:2.6
   const distance=gap(goal,start.last)
   // The first scored drum can replace the ready position halfway through
   // lift-off. Carry the wrist through the transfer with the stick.
@@ -256,11 +272,11 @@ export function playHands(s,n,dt){
   state.at=s.time
   const t=desk?a.t-a.on:s.time-tune.at
   const notes=desk?[]:playingFingers(s,n)
-  if(!desk&&!notes.length&&tune.notes?.length){
+  if(!desk&&(!notes.length||state.kind==='drums')&&tune.notes?.length){
     // Start crossing the neck or keyboard before a distant first contact.
     // Sampling the same score ahead preserves its voice and finger choices.
     const ahead=playingFingers({tune,time:s.time+.105,people:s.people,instruments:s.instruments},n)
-    for(const q of ahead)if(q.t>t+.115&&q.down===0)notes.push(q)
+    for(const q of ahead)if(q.t>t+.115&&q.down===0&&!notes.some(v=>v.hand===q.hand))notes.push(q)
   }
   if(!desk&&!state.kind){
     const first=tune.notes?.find(e=>!e[6]?.studio&&!e[6]?.count&&(e[6]?.by||tune.by)===n)

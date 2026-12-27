@@ -59,6 +59,7 @@ function working(p,side){
   if(p.motor?.[side]?.keyed!=null)return true
   if(p.ride&&!p.goals?.[side]&&!p.gesture?.[side])return true
   if(!a)return false
+  if(a.op==='phone'&&a.state?.reach)return a.state.key===(right?'hand':'left')
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
   if(['raise','wave','salute'].includes(a.op))return (a.target==='left'?'left':'right')===side
   if(a.op==='point'||a.op==='control')return a.side===side
@@ -116,7 +117,7 @@ function resting(p,sign,floor,name){
     const squat=smooth((p.crouch||0)/.43)
     const turn=clamp(Math.abs((p.joints?.torsoYaw||0)/42),0,1)
     const knee=p.knees?.left||p.knees?.right
-    free.x+=sign*(.113*squat+.045*turn+(knee?.017:0)+.015*clamp(Math.abs(m.turn||0)*8,0,1))
+    free.x+=sign*(.113*squat+.078*turn+(knee?.017:0)+.015*clamp(Math.abs(m.turn||0)*8,0,1))
     free.z+=.075*squat
     // Keep the free forearm above the row being laid. Otherwise a turn
     // traps the hanging hand against the corner of the preceding block.
@@ -130,8 +131,8 @@ function resting(p,sign,floor,name){
     free.y+=.29*(Math.cos(.24)-Math.cos(.24+flex))
     free.z+=.29*(Math.sin(.24+flex)-Math.sin(.24))
     const jog=smooth((flex-.34)/.72)
-    free.z-=.203*jog
-    free.y+=jog*(.104+.64*swing)
+    free.z+=jog*(.016+.39*swing)
+    free.y+=jog*(.047+.67*swing)
     free.x+=sign*jog*(.024-.125*swing)
   }
   if(m.fall){
@@ -159,7 +160,17 @@ function resting(p,sign,floor,name){
     free.y+=.33*lift
     free.x+=sign*.09*lift
   }
-  if(floor)return blend(free,v(sign*(.367-.054*(p.recline||0)),.62+radius,.036-.068*(p.recline||0)),floor)
+  if(floor){
+    const lay=p.recline||0,lead=sign<0
+    const brace=v(sign*(.367-.054*lay),.62+radius,-.126+.094*lay)
+    const hand=blend(free,brace,floor)
+    // First hand reaches back beside the hip. The free arm balances
+    // forward over the knees until the seat can take its weight.
+    const transfer=Math.sin(Math.PI*floor)**2
+    hand.z+=transfer*(lead?-.09:.26)
+    hand.y+=transfer*(lead?-.064:.185)
+    return hand
+  }
   if(!seat)return free
   // Heights above the joint were sampled on the two dressed thighs.
   // Leave 16 mm for the palm pad. The seated pelvis is at 600 mm.
@@ -298,7 +309,7 @@ export function solveHands(s,n,dt){
       // A chest collision fallback here would lift both hands off the mat.
       c.point=free;c.world=p[key]=f.world(free);c.velocity=v()
       h.normal=f.turn(directions.down);h.support=1
-      const elbow=f.world(v(sign*.351,.695,.015-.33*p.recline))
+      const elbow=f.world(v(sign*.351,.695,-.122-.193*p.recline))
       ;(p.elbows??={})[side]=elbow
       continue
     }
@@ -349,7 +360,8 @@ export function solveHands(s,n,dt){
     const writing=pen&&action?.op==='draw'&&(!action.strokes||action.nib)
     const leaving=pen&&(p.lower?.nib||p.lower?.writing)
     if(writing||leaving){
-      const u=writing?smooth(action.t/.205):1-smooth((s.time-p.lower.at)/.31)
+      const board=(writing?action:p.lower).nib!=='down'
+      const u=writing?smooth(action.t/(board?.17:.205)):1-smooth((s.time-p.lower.at)/(board?.47:.31))
       h.nib=writingPose(p,writing?action:p.lower,u)
     }else if(h.nib)delete h.nib
     if(grip?.pose.contact)h.contact=grip.pose.contact

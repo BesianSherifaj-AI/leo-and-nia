@@ -29,7 +29,7 @@ export function activity(key){
   }
   engine.snapPose(s,n)
   const actions=[]
-  if(pair)actions.push({op:'greet',to:other,kind:key})
+  if(pair)actions.push({op:'greet',to:other,kind:key,...key==='hug'?{pats:1}:{}})
   if(key==='cook')actions.push({op:'cook',put:['water','salt'],seconds:26})
   if(key==='piano'||key==='guitar'||key==='drums'){
     // Isolated, repeated key and stick calibration targets, no audio.

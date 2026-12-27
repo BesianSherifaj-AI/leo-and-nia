@@ -7,6 +7,7 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const mix=(a,b,u)=>({x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u})
 const free=p=>p.motor&&!p.away&&!p.held&&!p.brace&&!p.fall&&!p.air&&!p.ride&&!p.asleep&&!p.seated
 const pad=.016 // palm centre to its contact plane, in metres
+export const hugDuration=3.3,shoulderDuration=1.8
 
 // Use the same moving centreline as the worker's torso capsules.
 function trunk(p,h,r=0,f=0){
@@ -14,9 +15,18 @@ function trunk(p,h,r=0,f=0){
   r+=m.shift||0;f+=(m.advance||0)+h*Math.sin(a)
   return {x:p.x+c*r+s*f,y:p.y+.91-(p.crouch||0)-(m.drop||0)+h*Math.cos(a),z:p.z+s*r-c*f}
 }
+// Local distances in the two production binds, measured from the planted root.
+function build(s,name){
+  const look=s.cast?.[name]?.look,small=look?.body?look.body==='woman':name==='Nia'
+  return {small,size:look?.size||1}
+}
+function landmark(p,r,h,f){
+  const c=Math.cos(p.yaw),s=Math.sin(p.yaw)
+  return {x:p.x+c*r+s*f,y:p.y+h,z:p.z+s*r-c*f}
+}
 export function hugContact(q,hand){
-  const h=(hand.y-trunk(q,0).y)/Math.cos(q.motor.lean||0)
-  return h>.10&&h<.62&&Math.abs(distance(hand,trunk(q,h))-(h>.31?.206:.19))<.008
+  const back=q.action?.upperBack
+  return !!back&&back.some(point=>distance(hand,point)<.008)
 }
 
 // Bend on the two-link circle in a plane selected by the elbow pole.
@@ -43,41 +53,81 @@ function reach(p,side,goal,normal,dt,rx,rz,out,down,curl){
   }
   return distance(hand,goal)
 }
-function embrace(p,q,d,t,dt,over){
-  // Both shift right, putting the heads on opposite sides. At short range
-  // reduce flexion so the face and chest capsules still have clearance.
-  const lift=smooth(Math.min(t/.45,(2.4-t)/.44))
-  for(const a of [p,q]){
-    const m=a.motor
-    m.close=lift
-    m.lean+=lift*(Math.max(0,Math.min(.28,(d-.30)*.86))-m.lean)
-    m.shift+=lift*(.035-m.shift)
+function embrace(p,q,d,t,dt,left,right){
+  const time=Math.min(t,hugDuration-t),lift=smooth((time-.13)/.68),wrap=smooth((time-.36)/.54)
+  // Shift the heads apart before the chests approach. The taller person
+  // flexes the knees to bring the shoulder lines level with feet planted.
+  const advance=(d-.45*(left.size+right.size)*.5)*.5
+  const level=Math.min(p.y+left.size*(left.small?1.30:1.415),q.y+right.size*(right.small?1.30:1.415))
+  for(const [a,body] of [[p,left],[q,right]]){
+    const m=a.motor,{small,size}=body
+    const settle=.004*Math.sin(Math.PI*clamp((time-.72)/.93))**2
+    const drop=Math.max(0,(small?1.30:1.428)-(level-a.y)/size)+settle
+    m.drop+=lift*(drop-m.drop)
+    m.close=smooth(time/.53)
+    m.lean+=lift*(.36-m.lean)
+    m.advance+=lift*(advance/size-m.advance)
+    m.shift+=m.close*(.056-m.shift)
+    if(m.pose)m.pose.weight*=1-m.close
+    // Contact planes measured on the flexed shirt, including the palm pad.
+    // Keep them on the action so the worker cannot reuse an old hug.
+    a.action.upperBack=[true,false].map(high=>{
+      const h=(small?1.17:1.255)+(high?.123:0)
+      const r=high?-.008:.219
+      const f=advance+size*(small?(high?.022:.014):(high?-.014:-.032))
+      return landmark(a,size*r,size*(h-drop),f)
+    })
   }
-  const wrap=smooth(Math.min((t-.30)/.38,(2.15-t)/.30))
   for(const [a,b] of [[p,q],[q,p]]){
     const x=(b.x-a.x)/d,z=(b.z-a.z)/d
     for(const sign of [1,-1]){
-      // The taller partner reaches over both upper arms, the shorter
-      // under them. Guide the elbows out past the shoulders before closing.
-      const side=sign>0?'right':'left',high=a===over
-      const h=high?.50:.17
-      const radius=high?.206:.19,angle=(high?.39:.27)*wrap,r=radius*Math.cos(angle),back=radius*Math.sin(angle)
-      const end=trunk(b,h,-sign*r,-back)
-      const open=trunk(a,high?.45:.183,sign*.39,.26)
-      const goal=mix(mix(a[side==='right'?'hand':'left'],open,lift),end,wrap)
-      const nx=sign*z*Math.cos(angle)-x*Math.sin(angle),nz=-sign*x*Math.cos(angle)-z*Math.sin(angle)
-      reach(a,side,goal,{x:nx,y:0,z:nz},dt,-z,x,sign,high?-.28:.42,.17)
+      const side=sign>0?'right':'left',high=sign>0
+      // Both right arms pass over, both left arms under. The hands arc
+      // around the shoulders, settle for 1.5 s and retrace the same path.
+      const end=b.action.upperBack[high?0:1]
+      const open=landmark(a,sign*(high?.39:.41),high?1.40:1.02,d*.61)
+      const goal=mix(mix(a[high?'hand':'left'],open,smooth((time-.045)/.55)),end,wrap)
+      goal.y+=(high?.112:-.033)*4*wrap*(1-wrap)
+      // A pat is a separate, explicit choice by this arm's owner.
+      // Only the upper palm leaves the shirt, on its outward normal.
+      if(high&&a.action.pats&&lift===1){
+        const u=clamp((t-1.05)/1.15)
+        const pat=.043*Math.sin(Math.PI*u*a.action.pats)**2
+        goal.x+=x*pat;goal.z+=z*pat;goal.y+=pat*.46
+      }
+      const inward=high?1-wrap:1-.555*wrap
+      const nx=-x*wrap+sign*z*inward,nz=-z*wrap-sign*x*inward
+      reach(a,side,goal,{x:nx,y:-(high?.33:.21)*wrap,z:nz},dt,-z,x,sign,high?.10:1.19+.9*(1-wrap),.06)
     }
   }
 }
+function shoulder(a,b,body,t,dt,x,z){
+  const {small,size}=body,up=smooth((Math.min(t,shoulderDuration-t)-.05)/.64)
+  // Incline toward the receiving shoulder as the arm rises. Move its
+  // contact plane with the same forward displacement of the thorax.
+  a.motor.lean+=.063*up
+  const contact=landmark(b,-size*(small?.13:.17),size*(small?1.38:1.482),size*(.022+.027*up))
+  // Clear the deltoid on the way up and settle palm down over its crown.
+  const goal=mix(a.hand,contact,up)
+  goal.y+=.105*4*up*(1-up)
+  const down={x:0,y:-1,z:0}
+  reach(a,'right',goal,mix(a.motor.right.normal||down,down,smooth(up*1.6)),dt,-z,x,.52,1,.26)
+  a.action.shoulderContact=distance(a.hand,contact)<.008
+  if(a.action.shoulderContact)a.action.contact=true
+}
 
 export function resolvePartners(s,dt){
+  // Contact is instantaneous, even when the other action disappeared.
+  for(const n in s.people){
+    const a=s.people[n].action
+    if(a?.kind==='hug')a.upperBack=null
+    if(a?.kind==='shoulder touch')a.shoulderContact=false
+  }
   for(const n in s.people){
     const p=s.people[n],a=p.action
     if(a?.op!=='greet'&&a?.op!=='highfive')continue
     const legacy=a.op==='highfive',k=legacy?a.target:a.to,q=s.people[k],b=q?.action
     if(!(n<k)||b?.op!==a.op)continue
-    if(a.kind==='shoulder touch'&&b.to===n)a.shoulderContact=b.shoulderContact=false
     if(!free(p)||!free(q))continue
     if(legacy?b.target!==n:b.to!==n||b.kind!==a.kind||a.joined==null||b.joined==null)continue
     const kind=legacy?'high five':a.kind,d=Math.hypot(q.x-p.x,q.z-p.z)
@@ -87,22 +137,14 @@ export function resolvePartners(s,dt){
     const t=Math.min(a.t-(a.joined||0),b.t-(b.joined||0))
     if(kind==='hug'){
       if(!p.heldLeft&&!q.heldLeft&&d<=.65){
-        const height=k=>(s.cast?.[k]?.look?.body==='woman'||k==='Nia'?1.68:1.8)*(s.cast?.[k]?.look?.size||1)
-        embrace(p,q,d,t,dt,height(n)>=height(k)?p:q)
+        embrace(p,q,d,t,dt,build(s,n),build(s,k))
       }
       continue
     }
     if(kind==='shoulder touch'){
       if(d>.65)continue
-      for(const [u,v,sign] of [[p,q,1],[q,p,-1]]){
-        const name=sign>0?k:n,small=name==='Nia'||s.cast?.[name]?.look?.body==='woman'
-        const contact=trunk(v,small?.411:.515,small?-.123:-.18,.076+pad)
-        const up=smooth(Math.min(t/.38,(1.1-t)/.32))
-        const goal=mix(u.hand,contact,up)
-        reach(u,'right',goal,{x:x*sign,y:0,z:z*sign},dt,-z*sign,x*sign,.54,1,.12)
-        u.action.shoulderContact=distance(u.hand,contact)<.008
-        if(u.action.shoulderContact)u.action.contact=true
-      }
+      shoulder(p,q,build(s,k),t,dt,x,z)
+      shoulder(q,p,build(s,n),t,dt,-x,-z)
       continue
     }
     const high=kind==='high five',shake=kind==='handshake'
@@ -113,9 +155,14 @@ export function resolvePartners(s,dt){
     const mid={x:(p.x+q.x)*.5,y:y+stroke,z:(p.z+q.z)*.5}
     const close=smooth((.20-distance(a.gripPose?.hand||p.hand,b.gripPose?.hand||q.hand))/.16)
     const release=legacy?(a.hit?smooth((a.t-a.done+.32)/.32):0):
-      smooth((t-(high?.68:shake?1.76:(a.seconds||8)-.34))/.34)
+      smooth((t-(high?.583:shake?1.76:(a.seconds||8)-.34))/.34)
     const space=pad+(high?.103*(1-smooth((t-.39)/.18)):0)
     for(const [u,sign] of [[p,1],[q,-1]]){
+      if(high&&!legacy){
+        const drive=smooth(t/.47)*(1-smooth((t-.535)/.36))
+        u.motor.lean+=drive*(sign>0?.115:.072)
+        u.motor.turn-=drive*(sign>0?.11:.16)
+      }
       if(shake){
         // Share the load through the shoulder girdle while the grip is
         // closed. A small following movement keeps the feet planted.

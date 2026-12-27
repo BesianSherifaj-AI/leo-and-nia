@@ -1,3 +1,4 @@
+import {hugDuration,shoulderDuration} from './motion/partner.js'
 import {buildingPose} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
@@ -55,6 +56,7 @@ export function openStep(s,a){
   for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
   for(const k of ['run','left','force','reverse','standing'])if(a[k])step[k]=true
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
+  if(step.kind==='hug'&&a.pats)step.pats=Math.round(num(a.pats,0,2,0))
   if(a.op==='body')step.frames=frames(a.frames)
   if(a.op==='collect')step.id=a.id
   if(a.op==='blocks'){
@@ -388,7 +390,14 @@ export function open(s,n,p,a,dt,end,k){
         if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}
         return
       }
-      const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?2.4:a.kind==='handshake'?2.1:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
+      const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?hugDuration:a.kind==='handshake'?2.1:a.kind==='shoulder touch'?shoulderDuration:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
+      // The two acceptances may be one tick apart. At the final boundary
+      // retain this person's last palm while the free return takes over.
+      if(a.gripPose&&t>=length-2*dt)Object.assign(p,a.gripPose)
+      if(!mate&&t<length-2*dt){
+        k.rest(p)
+        return fail(a.to+' ended the '+a.kind)
+      }
       // Wrapping the arms needs both people's final trunk positions.
       if(a.kind==='fist bump')p.hand=k.mix(p.hand,mid(1.16),u)
       if(a.kind==='fist bump')Object.assign(p.joints??={},{rightHand:90,rightIndex:90,rightMiddle:90,rightRing:90,rightPinky:90})
@@ -758,11 +767,11 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Got off')
     }
     case 'sitdown':{
-      const u=ease(clamp(a.t/.7,0,1));p.ground=true;p.crouch=.62*u;p.joints={leftHip:0};k.rest(p)
+      const u=ease(clamp(a.t/.98,0,1));p.ground=true;p.crouch=.62*u;p.joints={leftHip:0};k.rest(p)
       if(u===1&&a.t>(a.seconds||.8))return end(true,'Sitting on the ground')
       return
     }
-    case 'getup':{const u=ease(clamp(a.t/.6,0,1));p.crouch=.62*(1-u);p.ground=false;k.rest(p);if(u===1)return end(true,'Standing');return}
+    case 'getup':{const u=ease(clamp(a.t/.69,0,1));p.crouch=.62*(1-u);p.ground=false;k.rest(p);if(u===1)return end(true,'Standing');return}
     case 'climb':{
       const t=a.to&&whereIs(s,n,a.to);a.limit=60
       if(!onLadder(s,p)){const at=nearest(s,p,c=>kinds[c[0]].climb);if(!at)return fail('There is no ladder nearby');const q=middle(at[0],0,at[2]);if(dist(p,q)>.5){const there=walk(s,n,p,a,q,.42,dt,k);if(there===false)return fail('Could not get to the ladder');if(!there)return}p.x=q.x;p.z=q.z}
