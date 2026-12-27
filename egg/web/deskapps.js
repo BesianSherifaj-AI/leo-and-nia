@@ -69,7 +69,7 @@ export function openApp(s,by,app,body=''){
     doc.expression=body
     Object.assign(doc,calculate(body));message=doc.answer||'Graph of '+body+'.'
   }else if(body)throw Error('No such action in '+app+'.')
-  if(app==='files'&&!doc.folder&&!doc.recent)doc.summary=[...doc.items.map(f=>f.name),...Object.keys(s.files||{}).filter(name=>!doc.search||name.toLowerCase().includes(doc.search.toLowerCase()))].join(', ')
+  if(app==='files'&&!doc.folder&&!doc.recent)doc.summary=[...doc.items.map(f=>f.name),...Object.keys(s.files||{}).filter(name=>!doc.search||name.toLowerCase().includes(doc.search.toLowerCase()))].join(', ')||(doc.search?'Nothing here is called “'+doc.search+'”.':'No files yet.'+((s.things||[]).length?'':' No machine or gadget has been built yet either.'))
   if(app==='printer')doc.summary=(s.prints||[]).map(f=>f.name+' '+f.i+'/'+f.total).join(', ')||'No pending jobs.'
   openDesk(s,app,doc,by,title)
   return publish(s,by,app,doc,title,message)

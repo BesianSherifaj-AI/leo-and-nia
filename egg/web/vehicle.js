@@ -69,9 +69,27 @@ export function vehicleTool(s,who,o={}){
   if(onArena(s,x,z,bigExtent(t)))return {ok:false,text:arenaSpace(s,2*bigExtent(t))}
   const trailer=m.kind==='tractor'?trailerPose(t,t):null
   const why=obstacle(s,t,t,m)||vulnerable(s,t,m,0,1)||(trailer&&(obstacle(s,t,trailer,trailer)||vulnerable(s,t,trailer,0,1,trailer)))
-  if(why||boat&&!ponds.some(p=>Math.hypot(x-p.x,z-p.z)<=p.r-m.length/2))return {ok:false,text:'No room here. '+(why||'Use the pond.')}
+  if(why||boat&&!ponds.some(p=>Math.hypot(x-p.x,z-p.z)<=p.r-m.length/2))return {ok:false,text:noRoom(s,t,m,why)}
   s.things.push(t);s.thingId=serial+1;s.thingRev=(s.thingRev||0)+1
   return {ok:true,id,text:'Placed '+t.name+' ('+id+').'}
+}
+// Say what is in the way, how much ground the vehicle covers and where such
+// ground is free. Where it goes, or whether, stays the builder's choice.
+function noRoom(s,t,m,why){
+  const size=m.length.toFixed(1)+' by '+m.width.toFixed(1)+' m',at=v=>v.toFixed(1)
+  if(m.kind==='boat'){
+    const pond=ponds.filter(p=>p.r>m.length/2+.1).sort((a,b)=>Math.hypot(a.x-t.x,a.z-t.z)-Math.hypot(b.x-t.x,b.z-t.z))[0]
+    return 'A boat needs water, '+size+'. '+(pond?'The nearest pond is centred at '+at(pond.x)+', '+at(pond.z)+' m.':'No pond is big enough.')
+  }
+  const text='No room at '+at(t.x)+', '+at(t.z)+' m, '+why+' is there. This vehicle covers '+size+'.'
+  for(let r=1;r<60;r+=1.5)for(let i=0;i<16;i++){
+    const a=i*Math.PI/8,q={x:Math.round((t.x+r*Math.sin(a))*2)/2,z:Math.round((t.z-r*Math.cos(a))*2)/2,yaw:t.yaw}
+    if(onArena(s,q.x,q.z,bigExtent(t))||obstacle(s,t,q,m)||vulnerable(s,{...t,...q},m,0,1))continue
+    const back=m.kind==='tractor'?trailerPose({...t,...q},q):null
+    if(back&&obstacle(s,t,back,back))continue
+    return text+' Free ground of that size: '+q.x+', '+q.z+' m.'
+  }
+  return text+' No free ground of that size within 60 m.'
 }
 export function startRoads(s){
   if(s.roads&&!s.seedCar)return

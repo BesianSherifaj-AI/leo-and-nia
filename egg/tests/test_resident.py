@@ -181,6 +181,8 @@ class ResidentTest(unittest.TestCase):
                 self.assertTrue(resident._fits(dict(wait="pass"), schema))
                 self.assertEqual(self.turn(kind, dict(wait="later 7"))["seconds"], 7)
                 self.assertEqual(self.turn(kind, dict(wait="keep going"))["mode"], "attend")
+                for wait in ("eyes at computer", "focus computer", "look at computer"):
+                    self.assertEqual(self.turn(kind, dict(wait=wait))["edits"], [dict(eyes="look computer")])
                 empty = self.turn(kind, {})
                 self.assertEqual(empty["mode"], "pass")
                 self.assertEqual(empty["say"], "")

@@ -7,6 +7,8 @@ import {call,initPhones} from '../web/messages.js'
 import {createLife} from '../web/life.js'
 import {machineFacts} from '../web/machineFacts.js'
 import {partSpec} from '../web/circuits.js'
+import {vehicleTool} from '../web/vehicle.js'
+import {openApp} from '../web/deskedit.js'
 import {runDevices} from '../web/circuits.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
@@ -97,4 +99,17 @@ test('a person at the tray leaves room beside them, or feels that they stand in 
     else{assert.match(r.result,/^Blocked by Nia/);assert.match(felt,/Leo wanted to get past you/)}
     assert.deepEqual([q.x,q.z],[x,z],'nobody is pushed or walked aside')
   }
+})
+test('a vehicle without room names what is there, its size and ground that is really free',()=>{
+  const s=createWorld(),no=vehicleTool(s,'Leo',{kind:'electric',x:0,z:0})
+  assert.equal(no.ok,false);assert.match(no.text,/^No room at 0\.0, 0\.0 m, the Egg is there\. This vehicle covers [\d.]+ by [\d.]+ m\./)
+  const [,x,z]=no.text.match(/Free ground of that size: (-?[\d.]+), (-?[\d.]+) m\.$/)
+  assert.equal(s.things.length,0,'nothing is placed for them')
+  assert.equal(vehicleTool(s,'Leo',{kind:'electric',x:+x,z:+z}).ok,true)
+  assert.match(vehicleTool(s,'Leo',{kind:'boat',x:0,z:0}).text,/needs water.*nearest pond is centred at/)
+})
+test('an empty files window says that nothing was saved or built',()=>{
+  const s=createWorld();openApp(s,'Leo','files')
+  assert.equal(s.desk.summary,'No files yet. No machine or gadget has been built yet either.')
+  s.files={plan:{text:'x'}};openApp(s,'Leo','files');assert.match(s.desk.summary,/plan/)
 })

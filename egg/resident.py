@@ -793,6 +793,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if wait:
         if wait.isascii() and wait.isdigit():
             wait = "later " + wait
+        # Looking is asked for in many words. It is the same look.
+        look = re.fullmatch(r"(?:focus(?: on)?|eyes (?:at|on|to)|look (?:at|to)) (\S.*)", wait)
+        if look and old is None:
+            wait = "eyes look " + look[1]
         if wait == "keep going" and old is None:
             wait = "attend"  # Going on without a piece of work yet: the same question comes back.
         if wait == "pause" and "lesson" not in schema["properties"]:
