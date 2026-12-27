@@ -3,7 +3,7 @@
 import * as T from './vendor/three.module.min.js'
 import {loadModel,pieces} from './glb.js'
 import {kit} from './things.js'
-import {batch,outline,printGeometry,sliceMaterial} from './printslice.js'
+import {batch,outline,printGeometry,sliceMaterial,addSupports} from './printslice.js'
 import {printerState,printerPiece} from './printer.js'
 import {bindTypes} from './blockkit.js'
 import {easedBox} from './masonry.js'
@@ -225,13 +225,14 @@ export function createFabricator(holder,{texture,keep}){
       const f=state.spools[i]/state.capacity
       spool.rotation.z=(1-f)*32;filament.scale.x=filament.scale.y=Math.sqrt(.085+.915*f);filament.visible=!!f
     }
-    if(active!==job?.id||job&&!mesh){
-      active=job?.id;layer=-1;closeCut(null)
+    const identity=tray&&job?.layers?'tray'+job.id:job?.id
+    if(active!==identity||job&&!mesh){
+      active=identity;layer=-1;closeCut(null)
       if(mesh){mesh.removeFromParent();mesh.geometry.dispose();mesh=null}
       const piece=job&&(s.printPiece||printerPiece(s))
       if(piece){
         bindTypes(s)
-        const geo=printGeometry(piece,tools,Math.min(piece.span,.59))
+        const geo=printGeometry(piece,tools,Math.min(piece.span,.59),!tray)
         mesh=new T.Mesh(geo,mat);mesh.receiveShadow=true;bed.add(mesh)
         geo.computeBoundingBox();height=geo.boundingBox.max.y
       }
@@ -243,7 +244,7 @@ export function createFabricator(holder,{texture,keep}){
     if(!mesh||tray)cable(head.position.x)
     if(!mesh)return
     if(tray){if(lid)closeCut(null);mat.userData.plane.value=10;return}
-    const count=Math.ceil(height/.006)+1,index=Math.floor(progress*count)
+    const count=job.layers||Math.ceil(height/.006)+1,index=Math.floor(progress*count)
     if(layer!==index){
       layer=index;cut=Math.min(height,(index+.92)*height/count)
       mat.userData.plane.value=cut;cross=outline(mesh.geometry,cut)
@@ -358,7 +359,8 @@ export function createFlyingHeads(site,keep){
       const assets=s.work?.solids||s.work?.shelf
       if(f.shape==='custom'&&!assets?.[f.ref])return
       const rot=[f.tilt||0,-(f.turn||0),f.roll||0].map(x=>x*pi/180)
-      add(printForm(f,assets),colours[f.color],[0,0,0],[f.w,f.h,f.d],[...rot,'YXZ'])
+      if(s.printer?.layers)addSupports(add,assets?.[f.ref]?.data?.model,[f.w,f.h,f.d])
+      add(printForm(f,assets),assets?.[f.ref]?.data?.model?0xffffff:colours[f.color],[0,0,0],[f.w,f.h,f.d],[...rot,'YXZ'])
       h.pos=v(f.x,f.y,f.z)
     }
     const geo=bake();geo.computeBoundingBox()

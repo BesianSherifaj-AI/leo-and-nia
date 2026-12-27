@@ -107,6 +107,10 @@ def main(args):
     profile = "before" if args.before else "after"
     folder = WORK / (args.run if args.live else "mind-offline") / profile
     folder.mkdir(parents=True, exist_ok=True)
+    if args.only == "model" and not args.before:
+        from model_mind import run
+        row, traces = dict(kind="code", id="model"), []
+        return run(life, args.live, args.live and server.sees, folder, deadline)
     results = folder / "results.jsonl"
     raw = folder / "raw.jsonl"
     previous = []

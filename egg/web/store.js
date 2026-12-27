@@ -67,7 +67,11 @@ export function startPrint(s,{name,by,site,cells,forms,ask}){
 }
 export function printStep(s,dt){
   const job=s.prints?.[0];if(!job)return
-  job.wait=(job.wait||0)+dt*RATE*(s.settings?.printer||1)
+  if(job.layers){
+    job.elapsed=Math.min(job.seconds,job.elapsed+Math.max(0,dt)*(s.settings?.printer||1))
+    job.to[1]=job.list[0].f.h*job.elapsed/job.seconds
+    job.wait=job.elapsed>=job.seconds?1:0
+  }else job.wait=(job.wait||0)+dt*RATE*(s.settings?.printer||1)
   while(job.wait>=1&&job.i<job.list.length){
     const {c,f,again}=job.list[job.i++];let why=''
     if(c){const [x,y,z]=c;job.wait-=1;job.to=[(x+.5)*B,(y+.5)*B,(z+.5)*B]

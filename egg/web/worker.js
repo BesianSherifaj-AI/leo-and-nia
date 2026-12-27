@@ -1,3 +1,4 @@
+import {modelCommand} from './modeller.js'
 import {flight,printerState,printerPiece} from './printer.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
@@ -256,6 +257,7 @@ window.boot=async function(key,url){
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
+    if(kind==='Everything'||kind==='Creations'){delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
@@ -309,6 +311,7 @@ window.boot=async function(key,url){
     },
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
+    async modelEdit(cmd){const r=await modelCommand(s,'You',cmd);post('H',{note:r.text})},
     blockKit(cmd){post('H',{note:blockCommand(s,'You',cmd)})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},

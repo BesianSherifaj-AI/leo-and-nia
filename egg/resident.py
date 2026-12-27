@@ -465,6 +465,9 @@ def turn(kind, c, voice, ask, said, identity=""):
         runs = ("run", "build it", "save it", "put it on the chip")
         # Keep file names, input and source tied to the action that consumes them.
         for group, names, extra in (
+            (("model build","model draw","model layer","model brush","model view"), ("name","program"), ["program"]),
+            (("model load","model combine","model unpack","model give","model save","model stamp"), ("name",), ["name"]),
+            (("model inspect","model print","model undo","model redo","model new"), ("name","program"), []),
             (runs, ("program","name","chip"), [] if c.get("program") else ["program"]),
             (("edit lines",), ("name","program"), ["name","program"]),
             (("test","replace"), ("program",), ["program"]),
@@ -475,7 +478,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             if allowed:
                 option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}
                 if group == ("open app",) and "name" in option:
-                    option["name"] = one("code files workshop games notes calculator camera sky printer paint music blocks".split())
+                    option["name"] = one("code files workshop games notes calculator camera sky printer paint music blocks model".split())
                 ways.append((("do", *extra), option))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":

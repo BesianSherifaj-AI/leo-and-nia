@@ -588,6 +588,9 @@ def request(kind, c):
             text += " With yes, now you can request the next turn (cutIn true), or listen."
         return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
+        if c.get("app") == "model":
+            import ability_model
+            return ability_model.request(c, one, words)
         chips = names_(c, "chips")
         pc = c.get("computer") or {}
         does = ["run", "build it", "save it", "open app", "stand" if pc.get("seated") else "sit"]

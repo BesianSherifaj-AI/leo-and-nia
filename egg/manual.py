@@ -1,4 +1,5 @@
 """What a resident can know about each kind of work. Models with little room get the short versions in act.py and hands.py."""
+import ability_model
 
 DRAW = """You stand at a whiteboard with a pen. There is no template and nobody corrects you: this is your own drawing, in your own style. You move your hand a few strokes at a time and look at the board after each turn.
 The board: x runs from 0 (left edge) to 100 (right edge). y runs from 0 (TOP) to 100 (BOTTOM). Draw big: use most of the board.
@@ -71,6 +72,7 @@ def program(app):
             "Use code for Python, games for frame(dt) and keys. The printer lays static blocks. "
             "Moving parts and wired devices use the workshop sheet field. Python cannot run machine commands. "
             "Other windows are files, notes, calculator, camera, sky, blocks, paint and music.\n" +
+            ability_model.SUMMARY + "\n" +
             guides.get(app, ""))
 
 
