@@ -3,7 +3,7 @@ import {land} from './places.js'
 // English SAPI 0..21. For L (14) the tongue rises behind the incisors.
 // Borrow part of the dental shape to bring it forward, further for TH (17).
 const poses=[
-  {},{aa:.38},{aa:.55,oh:.095},{oh:.61,aa:.10},{E:.41},{RR:.41,E:.12},{ih:.52,E:.07},{ou:.84},
+  {},{aa:.38},{aa:.55,oh:.095},{oh:.53,ou:.23,aa:.06},{E:.41},{RR:.41,E:.12},{ih:.52,E:.07},{ou:.84},
   {oh:.56,ou:.34},{aa:.41,ou:.21},{oh:.52,ih:.14},{aa:.40,ih:.18},{aa:.15},{RR:.44},
   {nn:.70,TH:.41},{SS:.57},{CH:.64,ou:.08},{TH:.97},{FF:1},{DD:.49},{kk:.44},{PP:1}
 ]
@@ -90,8 +90,12 @@ export function acoustics(person,listener,right){
   const inside=p=>Math.hypot(p.x,p.z)<land.shell
   const glass=inside(person)!==inside(listener)
   const across=dx*(right?.[0]??1)+dz*(right?.[2]??0)
-  return {pan:.84*across/Math.max(1.2,distance),gain:(glass?.68:1)/Math.sqrt(1+.16*Math.max(0,distance-1.4)),
-    hz:glass?3150:Math.max(8300,19000-distance*430),wet:inside(person)&&inside(listener)?.115:0}
+  const back=Math.max(0,(dx*(right?.[8]||0)+dy*(right?.[9]||0)+dz*(right?.[10]||0))/Math.max(.1,distance))
+  const car=!!(person.vehicle||person.inCar),phone=!!person.voicePhone
+  const gain=(glass?.68:1)*(1-.13*back)/Math.sqrt(1+.16*Math.max(0,distance-1.4))
+  return {pan:.84*across/Math.max(1.2,distance),gain:gain*(phone?.82:car?.79:1),
+    hz:Math.min(phone?3550:car?4650:19000,glass?3150:Math.max(6700,19000-distance*430-10900*back)),
+    low:phone?310:car?110:65,wet:phone?0:car?.072:inside(person)&&inside(listener)?.115:0}
 }
 
 function change(param,value,t,seconds=.035){
@@ -101,9 +105,10 @@ function change(param,value,t,seconds=.035){
 
 function channel(ac,bus){
   const pan=ac.createStereoPanner(),dry=ac.createGain()
-  const tone=ac.createBiquadFilter?.(),wet=ac.createGain()
+  const tone=ac.createBiquadFilter?.(),low=ac.createBiquadFilter?.(),wet=ac.createGain()
   const ceiling=Math.min(19000,ac.sampleRate*.47)
   if(tone){tone.type='lowpass';tone.Q.value=.36;tone.frequency.value=ceiling;tone.connect(pan)}
+  if(low){low.type='highpass';low.Q.value=.7;low.frequency.value=65;low.connect(tone)}
   pan.connect(dry);dry.connect(bus.voice)
   // Two quiet, differently delayed reflections. No persistent feedback when a window mutes.
   if(ac.createDelay)for(const [delay,level] of [[.023,.76],[.049,.46],[.081,.23]]){
@@ -116,15 +121,16 @@ function channel(ac,bus){
   function place(person,camera){
     const state=acoustics(person,camera?.position,camera?.matrixWorld?.elements)
     if(last&&Math.abs(last.pan-state.pan)<.01&&Math.abs(last.gain-state.gain)<.005&&
-      Math.abs(last.hz-state.hz)<100&&last.wet===state.wet)return
+      Math.abs(last.hz-state.hz)<100&&last.wet===state.wet&&last.low===state.low)return
     const t=ac.currentTime
     // Start the first sample at the listener's position. Smooth subsequent camera motion.
     const set=(param,value)=>{if(last)change(param,value,t);else param.value=value}
     set(pan.pan,state.pan);set(dry.gain,state.gain);set(wet.gain,state.wet)
     if(tone)set(tone.frequency,Math.min(ceiling,state.hz))
+    if(low)set(low.frequency,state.low||65)
     last=state
   }
-  return {input:tone||pan,place}
+  return {input:low||tone||pan,place}
 }
 
 // Old Windows clips contain raw PCM. Integrate K-weighted power once, in short slices.
@@ -156,7 +162,7 @@ export async function trimGain(buffer){
 }
 
 export function createVoice(key,level,context,bus){
-  let current,room,ducked=false
+  let ducked=false
   function duck(on){
     const ac=context()
     if(!ac||ducked===on)return
@@ -169,102 +175,135 @@ export function createVoice(key,level,context,bus){
       change(param,level[k]*(on?(k==='effects'?.78:.68):1),ac.currentTime,on?.04:.19)
     }
   }
-  function stop(v){
-    const ac=context()
-    for(const p of v.parts)if(p.src){
-      const t=ac.currentTime
-      p.amp.gain.cancelScheduledValues(t)
-      change(p.amp.gain,0,t,.003)
-      p.src.stop(t+.016);p.src=null
-    }
-    v.origin=null;duck(false)
-  }
-  async function fetchPart(v,p,type){
-    try{
-      const res=await fetch('/voice/'+encodeURIComponent(p.key)+'.'+type+'?k='+encodeURIComponent(key),{signal:v.abort.signal})
-      if(!res.ok||v!==current)return
-      if(type==='json'){
-        const timeline=await res.json()
-        if(v!==current)return
-        p.timeline=timeline
-        if(timeline.next&&v.parts.length<128&&!v.parts.some(x=>x.key===timeline.next)){
-          const next={key:timeline.next,at:p.at+timeline.seconds}
-          v.parts.push(next)
-          next.metadata=fetchPart(v,next,'json')
-          if(v.enabled&&next.at<=v.elapsed+3)loadAudio(v,next)
-        }
-      }else{
-        const buffer=await context().decodeAudioData(await res.arrayBuffer())
-        if(v!==current)return
-        // Only legacy SAPI needs playback normalization. A late JSON response must
-        // never turn a deliberately quiet whisper back up.
-        if(!p.timeline)await p.metadata
-        p.gain=p.timeline?.source?1:await trimGain(buffer)
-        p.buffer=buffer
-      }
-    }catch{} // Losing a window, a cached clip or the server must not interrupt the world.
-  }
-  function loadAudio(v,p){
-    if(p.loading||!p.key)return
-    p.loading=true;fetchPart(v,p,'wav')
-  }
-  function schedule(v,p,ac){
-    if(!p.buffer||p.src||p.at+p.buffer.duration<=v.elapsed)return
-    if(v.origin==null)v.origin=ac.currentTime-v.elapsed
-    const when=Math.max(ac.currentTime,v.origin+p.at)
-    const offset=when===ac.currentTime&&p.at===0&&Math.abs((when-v.origin)-v.elapsed)<1e-6?v.elapsed:
-      Math.max(0,when-v.origin-p.at)
-    if(offset>=p.buffer.duration)return
-    const src=ac.createBufferSource(),amp=ac.createGain()
-    room??=channel(ac,bus)
-    src.buffer=p.buffer;src.connect(amp);amp.connect(room.input)
-    amp.gain.value=0
-    change(amp.gain,p.gain,when,.0015)
-    change(amp.gain,0,Math.max(when,when+p.buffer.duration-offset-.005),.0012)
-    p.src=src;p.amp=amp;p.finished=false
-    src.onended=()=>{if(p.src===src)p.finished=true}
-    src.start(when,offset)
-  }
+  const lanes=[lane(),lane()]
   function speech(s){
-    const row=s.caption,ac=context()
-    if(current&&(current.key!==row?.key||current.id!==row?.id||current.who!==row?.who||current.session!==s.session)){
-      current.abort.abort();stop(current);current=null
+    const rows=[s.caption,s.caption?.other].filter(Boolean)
+    for(const l of lanes)if(!rows.some(row=>row.who===l.who))l.update(s,null)
+    for(const row of rows){
+      const l=lanes.find(l=>l.who===row.who)||lanes.find(l=>!l.who)
+      l?.update(s,row)
     }
-    if(!row||(!row.key&&!row.timeline))return
-    if(!current){
-      const first={key:row.key,at:0,timeline:row.timeline}
-      current={key:row.key,id:row.id,who:row.who,session:s.session,abort:new AbortController(),parts:[first],origin:null}
-      if(!row.timeline)first.metadata=fetchPart(current,first,'json')
-    }
-    const v=current,last=v.parts.at(-1)
-    v.person=s.people?.[v.who];v.elapsed=row.elapsed??(s.time-row.at)
-    if(row.timeline)v.parts[0].timeline=row.timeline
-    const heard=v.origin==null?v.elapsed:outputTime(ac)-v.origin
-    v.expired=(!last.timeline?.next&&heard>=last.at+(last.timeline?.seconds??last.buffer?.duration??Infinity))||
-      (row.elapsed==null&&s.time>=row.until)
-    v.enabled=!v.expired&&!s.paused&&ac?.state==='running'&&level.master>0&&level.voice>0&&v.elapsed>=0
-    if(!v.enabled){
-      if(v.origin!=null)stop(v)
-      return
-    }
-    if(v.origin!=null&&Math.abs(ac.currentTime-v.origin-v.elapsed)>.18)stop(v)
-    for(const p of v.parts){
-      if(p.at>v.elapsed+3)break
-      loadAudio(v,p)
-      schedule(v,p,ac)
-    }
-    duck(v.parts.some(p=>p.src&&!p.finished&&p.at<=v.elapsed+.04&&p.timeline?.source!=='pause'))
+    duck(lanes.some(l=>l.playing))
   }
-  function mouth(name,camera){
-    const v=current
-    if(!v||v.who!==name||v.expired)return null
-    if(camera)room?.place(v.person,camera)
-    const time=v.origin==null?v.elapsed:outputTime(context())-v.origin
-    for(let i=v.parts.length-1;i>=0;i--){
-      const p=v.parts[i]
-      if(p.at<=time)return mouthAt(p.timeline,time-p.at,p.buffer)
+  return {speech,mouth:(name,camera)=>lanes.find(l=>l.who===name)?.mouth(name,camera)??null}
+  function lane(){
+    let current,room
+    function stop(v){
+      const ac=context()
+      for(const p of v.parts)if(p.src){
+        const t=ac.currentTime
+        p.amp.gain.cancelScheduledValues(t)
+        change(p.amp.gain,0,t,.003)
+        p.src.stop(t+.016);p.src=null
+      }
+      v.origin=null
     }
-    return null
+    async function fetchPart(v,p,type){
+      try{
+        const res=await fetch('/voice/'+encodeURIComponent(p.key)+'.'+type+'?k='+encodeURIComponent(key),{signal:v.abort.signal})
+        if(!res.ok||v!==current)return
+        if(type==='json'){
+          const timeline=await res.json()
+          if(v!==current)return
+          p.timeline=timeline
+          if(timeline.next&&v.parts.length<384&&!v.parts.some(x=>x.key===timeline.next)){
+            const next={key:timeline.next,at:p.at+timeline.seconds,prev:p}
+            v.parts.push(next)
+            next.metadata=fetchPart(v,next,'json')
+            if(v.enabled&&next.at<=v.elapsed+3)loadAudio(v,next)
+          }
+        }else{
+          const buffer=await context().decodeAudioData(await res.arrayBuffer())
+          if(v!==current)return
+          // Only legacy SAPI needs playback normalization. A late JSON response must
+          // never turn a deliberately quiet whisper back up.
+          if(!p.timeline)await p.metadata
+          p.gain=p.timeline?.source?1:await trimGain(buffer)
+          p.buffer=buffer
+          if(v===current&&v.enabled)queue(v,context())
+        }
+      }catch{} // Losing a window, a cached clip or the server must not interrupt the world.
+    }
+    function loadAudio(v,p){
+      if(p.loading||!p.key)return
+      p.loading=true;fetchPart(v,p,'wav')
+    }
+    function schedule(v,p,ac){
+      if(!p.buffer||p.src)return
+      const first=v.origin==null
+      if(first)v.origin=ac.currentTime-(v.elapsed<.1?0:v.elapsed)
+      // Rebase a stalled stream at the missing sample. Never skip a delayed consonant.
+      const late=!first&&p.prev?.src&&ac.currentTime>v.origin+p.at+.002
+      if(late)v.origin=ac.currentTime-p.at
+      const when=Math.max(ac.currentTime,v.origin+p.at)
+      const offset=when===ac.currentTime&&p.at===0&&Math.abs((when-v.origin)-v.elapsed)<1e-6?v.elapsed:
+        Math.max(0,when-v.origin-p.at)
+      if(offset>=p.buffer.duration)return
+      const src=ac.createBufferSource(),amp=ac.createGain()
+      room??=channel(ac,bus)
+      src.buffer=p.buffer;src.connect(amp);amp.connect(room.input)
+      const seamless=p.timeline?.joinIn&&!late&&p.prev?.fade>ac.currentTime
+      if(seamless)p.prev.amp.gain.cancelScheduledValues(p.prev.fade)
+      amp.gain.value=seamless?p.gain:0
+      if(!seamless)change(amp.gain,p.gain,when,.0015)
+      p.fade=Math.max(when,when+p.buffer.duration-offset-.005)
+      change(amp.gain,0,p.fade,.0012)
+      p.src=src;p.amp=amp;p.finished=false
+      src.onended=()=>{if(p.src===src)p.finished=true}
+      src.start(when,offset)
+    }
+    function queue(v,ac){
+      for(const p of v.parts){
+        if(p.at>v.elapsed+3)break
+        if(v.origin==null&&p.at+(p.timeline?.seconds??Infinity)<=v.elapsed)continue
+        loadAudio(v,p)
+        if(!p.buffer)break
+        schedule(v,p,ac)
+      }
+    }
+    function update(s,row){
+      const ac=context()
+      if(current&&(current.key!==row?.key||current.id!==row?.id||current.who!==row?.who||current.session!==s.session)){
+        current.abort.abort();stop(current);current=null
+      }
+      if(!row||(!row.key&&!row.timeline))return
+      if(!current){
+        const first={key:row.key,at:0,timeline:row.timeline}
+        current={key:row.key,id:row.id,who:row.who,session:s.session,abort:new AbortController(),parts:[first],origin:null}
+        if(!row.timeline)first.metadata=fetchPart(current,first,'json')
+      }
+      const v=current,last=v.parts.at(-1)
+      v.person=s.people?.[v.who];v.elapsed=row.elapsed??(s.time-row.at)
+      if(row.phone){
+        const receiver=s.people?.[row.phone]||v.person
+        if(receiver)v.person={...receiver,voicePhone:true}
+      }
+      if(row.timeline)v.parts[0].timeline=row.timeline
+      const heard=v.origin==null?v.elapsed:outputTime(ac)-v.origin
+      v.expired=(!last.timeline?.next&&heard>=last.at+(last.timeline?.seconds??last.buffer?.duration??Infinity))||
+        (row.elapsed==null&&s.time>=row.until)
+      v.enabled=!v.expired&&!s.paused&&ac?.state==='running'&&level.master>0&&level.voice>0&&v.elapsed>=0
+      if(!v.enabled){
+        if(v.origin!=null)stop(v)
+        return
+      }
+      if(v.origin!=null&&Math.abs(ac.currentTime-v.origin-v.elapsed)>.18&&
+         !v.parts.some(p=>p.timeline?.next&&!p.src||!p.buffer))stop(v)
+      queue(v,ac)
+    }
+    function mouth(name,camera){
+      const v=current
+      if(!v||v.who!==name||v.expired)return null
+      if(camera)room?.place(v.person,camera)
+      const time=v.origin==null?v.elapsed:outputTime(context())-v.origin
+      for(let i=v.parts.length-1;i>=0;i--){
+        const p=v.parts[i]
+        if(p.at<=time)return mouthAt(p.timeline,time-p.at,p.buffer)
+      }
+      return null
+    }
+    return {update,mouth,get who(){return current?.who},get playing(){
+      return current?.enabled&&current.parts.some(p=>p.src&&!p.finished&&p.at<=current.elapsed+.04&&p.timeline?.source!=='pause')
+    }}
   }
-  return {speech,mouth}
 }

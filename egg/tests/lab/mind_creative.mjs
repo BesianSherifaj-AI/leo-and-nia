@@ -2,6 +2,7 @@
 const themes=['a windy morning','a guessing game','rain on glass','a long walk','a spring festival']
 const homes=['garden cottage','tiny stone house','woodland cabin','brick home','seaside retreat']
 export const briefs={
+  material:['a soft blue velvet','a copper and tin alloy','a lacquered oak','an amber signal light','a glazed clay'].map(x=>'Make and save your own material like '+x+'. Show a sample on the workshop rack.'),
   drawing:['Draw a house at sunset.','Paint Nia’s face.','Draw a cat.','Draw something of your own choosing.',
     'I would like a picture of a small sailing boat at night.'],
   computer:['Make a tiny original game with a picture and arrow keys. Run it and test a key.',
@@ -14,7 +15,11 @@ export const briefs={
   building:homes.map(t=>'Build a walk-in '+t+' outside. It needs walls, a roof, a usable door and a window.'),
   workshop:['Make a table lamp with a working switch.','Build a small vehicle with a motor and lever. Drive it.',
     'Make and test a lamp with a lever.','Build a powered cart with a lever. Show it driving.',
-    'Make a reading light with two lamps controlled by one switch. Test it.']
+    'Make a reading light with two lamps controlled by one switch. Test it.',
+    'Measure how much water your own sprinkler uses in a second. Try closing its valve and compare.',
+    'Design a machine that turns wind into stored electricity. Check whether it is charging.',
+    'Make a motor lift a load using a reduction gear. Test and report the direction and torque.',
+    'Make a wireless control for a moving machine. See what happens if the channels differ.']
 }
 
 // Additional opt-in trials keep the original comparison cases unchanged.
@@ -27,6 +32,7 @@ briefs.music.push(
 export function evidence(kind,i,s,n,ops,programs,score){
   const cells=s.grid.cells,things=s.things.filter(t=>t.by===n),types=Object.values(s.grid.types||{})
   const art=s.gallery.at(-1)?.lines||[s.lines,...Object.values(s.boards||{}).map(b=>b.lines)].filter(Boolean).sort((a,b)=>b.length-a.length)[0]
+  if(kind==='material')return {made:s.materials,sample:s.materialSample}
   if(kind==='drawing')return {lines:art,gallery:s.gallery.map(g=>g.title)}
   if(kind==='music')return {score,songs:s.songbook?.songs}
   if(kind==='computer')return {programs,monitor:s.monitor,files:s.files}

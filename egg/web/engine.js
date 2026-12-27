@@ -1,13 +1,16 @@
+import {initPhones} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands} from './motion/keys.js'
+import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
+import {blocksWalker} from './vehicle.js'
 import {stepFeet} from './stride.js'
 import {solveHands,restPalm} from './hands.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
 import * as moves from './moves.js'
 import {jumpStart,jumpResult} from './movementReport.js'
-import {jointLimits} from './moves.js'
+import {jointLimits,constrainJoints,jointTarget,minDuration} from './limits.js'
 export {jointLimits,createStage,hold,release,reviewMove,readMove,moveInfo,setPosture} from './moves.js'
 export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth,mass} from './item-spec.js'
@@ -27,6 +30,7 @@ export function upgrade(s){
   recoverSaved(s)
   upgradeLife(s)
   workshop.init(s)
+  initPhones(s)
   moves.initMoves(s)
   return s
 }
@@ -105,7 +109,7 @@ function arms(p){
     const sign=side==='left'?-1:1
     if(side==='right'&&p.offer)continue
     if(!j[side+'Shoulder']&&!j[side+'ShoulderOut']&&!j[side+'Elbow']&&!pitch&&!j.torsoYaw)continue
-    const shoulder=offset(p,yaw,.21*sign,1.415-p.crouch+.49*(Math.cos(pitch)-1),-.49*Math.sin(pitch))
+    const shoulder=offset(p,yaw,.21*sign+(p.motor?.shift||0),1.415-p.crouch+.49*(Math.cos(pitch)-1),-.49*Math.sin(pitch))
     const lift=(j[side+'Shoulder']||0)*rad-pitch,out=(j[side+'ShoulderOut']||0)*rad
     const reach=(from,l,a)=>offset(from,yaw,sign*l*Math.sin(out)*Math.cos(a),-l*Math.cos(out)*Math.cos(a),l*Math.sin(a))
     const elbow=reach(shoulder,.29,lift)
@@ -123,6 +127,8 @@ function rest(p){
   if(!p.offer)p.hand=p.held?local(p,.31,1.05,.36):restPalm(p,1)
   p.left=p.heldLeft?local(p,-.31,1.05,.36):restPalm(p,-1)
   arms(p)
+  if(!p.offer&&/^phone\d+$/.test(p.held))p.hand=local(p,.13,1.37,.36)
+  if(/^phone\d+$/.test(p.heldLeft))p.left=local(p,-.13,1.37,.36)
 }
 // Rebase a spawn or teleport without advancing a clock or taking an action.
 export function snapPose(s,n){
@@ -140,7 +146,7 @@ function noise(s,who,where,what,radius=8){
   for(const n of Object.keys(s.minds)){
     const p=s.people[n], m=s.minds[n]
     if(who!==n&&m.hearing&&dist(p,where)<radius){
-      m.heard.push({at:round(s.time),what,from:coords(where)})
+      m.heard.push({at:round(s.time),what,from:coords(where),level:Math.min(1,(radius-dist(p,where))/8)})
       m.heard=m.heard.slice(-6)
     }
   }
@@ -198,12 +204,16 @@ export function reset(s,kind){
     again();workshop.reset(s,kind);return
   }
   if(kind==='Environment'){
+    for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
+    s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
     for(const key of ['people','items','lines','paint','plot','game','sky','tune'])s[key]=fresh[key]
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??=pos(t.x,t.y+.12,t.z)}
     s.boardTitle=null;s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}
+    for(const m of Object.values(s.minds))delete m.fixation
     sense(s)
   }else if(kind==='Minds'){
+    for(const p of Object.values(s.people))if(p.face?.gaze?.byEyes)p.face.gaze=null
     for(const n of Object.keys(s.minds)){halt(s,n);fresh.minds[n]??=home.mind();fresh.drafts[n]??='';for(const k of ['heat','guidance','initiative','vision','assist','hearing','persona'])fresh.minds[n][k]=s.minds[n][k]}
     for(const key of ['session','minds','chat','drafts','notes'])s[key]=fresh[key]
   }else if(kind==='Creations'){
@@ -327,7 +337,7 @@ export function enqueue(s,name,actions){
       Array.isArray(t)&&t.length===2&&t.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
     if(a.op==='pose'&&(!Object.hasOwn(jointLimits,a.joint)||!Number.isFinite(a.amount)))throw Error('Pose requires a valid joint and degree amount')
     // Only the explicit wipe operation can clear the entire board.
-    batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
+    batch.push({op:a.op,...(a.phoneId?{phoneId:a.phoneId}:{}),...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
@@ -422,7 +432,7 @@ function outdoors(s,n,x,z,y,ghost){
     if(b.id==='wall')continue
     const q=toBoard(b,x,z);if(q.z< -3.5&&q.z> -4.75&&Math.abs(q.x)<2.4)return b.name
   }
-  for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&Math.hypot(t.x-x,t.z-z)<t.big*.42+.2&&Math.hypot(t.x-s.people[n].x,t.z-s.people[n].z)>=t.big*.42+.2)return t.name
+  for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&blocksWalker(t,x,z,s.people[n]))return t.name
   if(noRoom(s,x,z,y||0))return 'blocks'
   if(!ghost)for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&!q.ride&&Math.abs(q.y-(y||0))<1.6&&Math.hypot(q.x-x,q.z-z)<.52&&!passing(s,s.people[n],q))return who
   return ''
@@ -744,7 +754,7 @@ function takeCube(s,n,p,a,b,dt,end){
   p.crouch=a.bend+(.78-a.bend)*u;delete p.elbows
   brace(p,b)
   // Approach outside the corners, then close the palms on opposite faces.
-  const arc=.085*Math.sin(pi*u)
+  const arc=.123*Math.sin(pi*u)
   p.hand=offset(mix(a.right,p.hand,u),p.yaw,arc,0,0)
   p.left=offset(mix(a.left,p.left,u),p.yaw,-arc,0,0)
   if(t<1)return
@@ -888,16 +898,18 @@ function act(s,n,p,dt){
   }
   if(op==='pose'){
     if((p.seated||p.sitProgress)&&/(Hip|Knee)$/.test(a.joint))return fail('Stand before leg practice')
-    const j=p.joints??={},key=a.joint,[lo,hi]=jointLimits[key]
+    const j=p.joints??={},key=a.joint
     const side=key.startsWith('left')?'left':'right',other=side==='left'?'right':'left'
     if((key.endsWith('Knee')||key.endsWith('Hip'))&&amount&&(j[other+'Hip']||j[other+'Knee']))
       return fail('Keep a supporting leg. Lower the '+other+' leg first.')
-    const goal=clamp(amount,lo,hi),start=a.from??=(j[key]||0)
-    const t=clamp(a.t/Math.max(.22,Math.abs(goal-start)/170),0,1)
+    const goal=jointTarget(j,key,amount),start=a.from??=(j[key]||0)
+    const t=clamp(a.t/Math.max(.22,Math.abs(goal-start)/170,minDuration(key,goal-start)),0,1)
     j[key]=start+(goal-start)*ease(t)
     if(key.endsWith('Hand'))for(const finger of digits)j[side+finger]=j[key]
     rest(p)
     if(t===1){
+      const blocked=/(Shoulder|Elbow)/.test(key)?p.motor?.[side]?.blocked:/Hip|Knee/.test(key)?p.motor?.[side]?.legBlock:null
+      if(blocked){j[key]=start;return fail('My '+side+' side was blocked by '+blocked+'.')}
       a.amount=goal
       end(true,key+' at '+round(goal)+'°'+(goal===amount?'':' (joint limit)'))
     }
@@ -956,8 +968,8 @@ function act(s,n,p,dt){
   if(op==='jump'){
     if(!a.started){
       // Compress and extend while grounded. Leave the ballistic arc unchanged.
-      const t=clamp(a.t/.155,0,1)
-      p.crouch=a.bend+Math.min(.105,.8-a.bend)*Math.sin(pi*t)**2
+      const t=clamp(a.t/.178,0,1)
+      p.crouch=a.bend+Math.min(.134,.8-a.bend)*Math.sin(pi*t)**2
       rest(p)
       if(t===1){p.crouch=a.bend;jumpStart(s,p,a);p.vy=3.95;a.started=true}
     }else{
@@ -985,7 +997,7 @@ function act(s,n,p,dt){
     const progress=ease5(clamp(Math.min(a.t/.52,(1.9-a.t)/.49),0,1))
     if(p.elbows)delete p.elbows[id]
     p[key]=mix(a.startHand,target,progress)
-    if(high)p[key]=offset(p[key],p.yaw,0,0,.72*high*progress*(1-progress))
+    if(high)p[key]=offset(p[key],p.yaw,0,0,1.15*high*progress*(1-progress))
     r.leftPeak=Math.max(r.leftPeak,height(p.left))
     r.rightPeak=Math.max(r.rightPeak,height(p.hand))
     if(a.t>=.48&&a.t<=1.48)r.reached=height(p[key])
@@ -999,8 +1011,10 @@ function act(s,n,p,dt){
   }
   if(['wave','salute'].includes(op)){
     const k=id==='left'?'left':'hand',sgn=k==='left'?-1:1
-    const target=op==='salute'?local(p,sgn*.17,1.68,.18):local(p,sgn*(.42+(op==='wave'?Math.sin(a.t*14)*.15:0)),1.75,.28)
-    p[k]=mix(p[k],target,Math.min(dt*14,1))
+    const target=op==='salute'?local(p,sgn*.176,1.58,.169):local(p,sgn*(.42+(op==='wave'?Math.sin(a.t*14)*.15:0)),1.75,.28)
+    a.waveFrom??={...p[k]}
+    const u=ease(clamp(Math.min(a.t,1.5-a.t)/.62,0,1))
+    p[k]=offset(mix(a.waveFrom,target,u),p.yaw,sgn*.072*Math.sin(pi*u),0,.212*Math.sin(pi*u))
     if(a.t>1.5)end(true,op+' completed with '+(sgn<0?'left':'right')+' hand')
     return
   }
@@ -1191,19 +1205,7 @@ function act(s,n,p,dt){
     }
     return
   }
-  if(op==='push'){
-    if(!b||p.held||owner(s,id)||dist(p,b)>1)return fail('Cannot push from here')
-    turnTo(p,b)
-    const point=mix(b,p,Math.min(width[id],depth[id])/Math.max(.001,dist(p,b)))
-    point.y=b.y
-    p.crouch=a.bend+(clamp(1.02-b.y,0,.8)-a.bend)*f;rest(p)
-    p.hand=mix(a.origin,point,f)
-    if(f===1){
-      if(!validHand(p,point))return fail('Push out of reach')
-      b.vx=Math.sin(p.yaw)*2;b.vz=-Math.cos(p.yaw)*2;p.crouch=a.bend;end(true,'Pushed '+id)
-    }
-    return
-  }
+  if(op==='push')return pushItem(s,n,p,a,b,dt,kit,end)
   if(a.release){
     const r=a.release,now=restingSurface(s,r.item)
     const released=r.item==='cube'?'Released cube from both hands.':'Released '+r.item+' from '+(a.hand||'right')+' hand.'
@@ -1224,6 +1226,7 @@ function act(s,n,p,dt){
     }
     return
   }
+  if(a.phoneId&&p[grip.slot]!==a.phoneId)return fail('Phone no longer in hand.')
   if(!p[grip.slot])return fail(grip.label+' hand empty')
   if(op==='give'){
     if(!q||q===p||dist(p,q)>1.65)return fail('Recipient out of reach')
@@ -1558,6 +1561,7 @@ export function tick(s,seconds,stage){
         if(t===1)delete p.lower
       }
       if(!p.lower&&p.fall?.phase!=='falling')act(s,n,p,dt)
+      if(constrainJoints(p))arms(p)
       moves.resolveGoals(p)
       stanceInConversation(s,n,p,dt)
       playHands(s,n,dt)

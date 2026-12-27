@@ -1,3 +1,4 @@
+import {openModel} from './modeller.js'
 import {openDesk} from './deskstate.js'
 import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connectDisplay,tapMouse} from './deskprogram.js'
 import {calculator} from './code.js'
@@ -41,6 +42,7 @@ export function startTyping(s,n,a,r){
 }
 const appIds=['code','files','workshop','games','notes','calculator','camera','sky','printer','paint','music','blocks']
 export function openApp(s,by,app,body=''){
+  if(app==='model'){openModel(s,by);return 'Opened Model.'}
   if(!appIds.includes(app))throw Error('Unknown app '+app+'.')
   const saved=s.deskWindows?.[app]
   if(saved&&['code','workshop'].includes(app)){

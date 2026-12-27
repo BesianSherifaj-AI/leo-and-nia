@@ -1,6 +1,7 @@
 import {Euler,Quaternion,Vector3} from './vendor/three.module.min.js'
 import {gazeAngles,gazePoint} from './express.js'
 import {createComplexion} from './complexion.js'
+import {createTissue} from './facetissue.js'
 
 const rad=Math.PI/180, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const limit=(x,b)=>Math.max(-b,Math.min(b,x)), unit=x=>Math.max(0,Math.min(1,x||0))
@@ -124,17 +125,18 @@ function fixation(name){
 function eyelids(name,available){
   const random=timing(name),correct=fixation(name)
   const interval=()=>2.4+3.4*random()
-  let wait=interval(),age=1,close=.065,open=.14,previous,anchor
+  let wait=interval(),age=1,close=.065,open=.14,previous,anchor,talking=false
   const lids=follow(false)
   return (p,aim,dt,speech,steer,v)=>{
     const f=p.face||{},left=unit(v.eyeBlinkLeft),right=unit(v.eyeBlinkRight)
     // A wink or a held lid is deliberate. A pair of drooping lids can
     // still blink and come back to the same partial closure.
-    const auto=!p.asleep&&f.blink!==false&&f.lids==null&&Math.abs(left-right)<.001&&left<.98
+    const auto=!p.asleep&&f.blink!==false&&f.lids==null&&Math.abs(left-right)<.045&&left<.98
     const change=previous?distance(aim,previous):0
     if(dt>0&&auto){
       age+=dt
       wait-=dt*(speech?1.55:1)
+      if(talking&&!speech&&age>1.6&&wait<1.1)wait=Math.min(wait,.08)
       // An engine gaze can span many small snapshots. Measure the excursion
       // since the last fixation, ignoring slow turns and wraparound at ±π.
       if(!previous||change<.4*dt)anchor=aim
@@ -148,6 +150,7 @@ function eyelids(name,available){
       if(!auto)age=1
     }
     previous=aim
+    talking=speech
     const micro=correct(dt,auto&&!f.steady&&!(dt>0&&change>.8*dt))
     const eyes=steer(p,aim,dt,micro.x,micro.y)
     const held=lids(f.lids??0,f.lids?75:44,dt)
@@ -183,6 +186,15 @@ function eyelids(name,available){
       add('eyeLookDown',.63*unit(-up))
       add('eyeLookIn',.68*unit(inward))
       add('eyeLookOut',.68*unit(-inward)+(detailed?0:.24*corner))
+      if(detailed){
+        // Sampled vertical travel at the central lid in both portrait rigs
+        // (mm). Reserve clearance for the cheek already carried by the lips.
+        const pad=2.1*unit(v['mouthSmile'+side])+3.5*unit(v['mouthLaugh'+side])
+        const sum=4.95*unit(v['eyeSquint'+side])+3*unit(v['eyeSmile'+side])+
+          3.6*unit(v['cheekSquint'+side])+4.8*unit(v['eyeHeavy'+side])
+        const limit=Math.max(1.23,6.35-1.73*pad-1.35*unit(v['noseWrinkle'+side]))
+        if(sum>limit)for(const k of ['eyeSquint','eyeSmile','cheekSquint','eyeHeavy'])if(v[k+side])v[k+side]*=limit/sum
+      }
       delete v['lowerLid'+side];delete v['eyeCorner'+side]
       // human.js multiplies look, squint and wide by (1 - blink) already.
       const wide=unit(v['eyeWide'+side])
@@ -249,7 +261,7 @@ function detail(v,f,available,sample){
   }
 }
 
-const opening=/^(jawOpen|tongueOut|noseWrinkle|mouth(Laugh|LowerDown|UpperUp|Stretch|Funnel|Pucker|Shrug)|viseme_(?!PP|sil))/
+const opening=/^(jaw(Open|Forward|Left|Right)|tongueOut|noseWrinkle|mouth(Laugh|LowerDown|UpperUp|Stretch|Funnel|Pucker|Shrug)|viseme_(?!PP|sil))/
 function articulate(v,sample){
   if(!sample)return
   // The soundtrack is already coarticulated. Only duck the competing
@@ -262,25 +274,43 @@ function articulate(v,sample){
   // needs a smaller gap, and the seal below always takes precedence.
   if(v.jawOpen)v.jawOpen*=1-speaking*(.57+.26*ease(tongue/.32))
   if(v.mouthClose)v.mouthClose*=1-.92*speaking
+  const rounded=unit((sample.viseme_oh||0)+(sample.viseme_ou||0))
+  const demand=Math.max(speaking,unit(sample.viseme_FF),unit(sample.viseme_SS),unit(sample.viseme_CH))
+  for(const side of ['Left','Right']){
+    for(const k of ['mouthPress','mouthLaugh','mouthUpperUp','mouthLowerDown','chinRaise']){
+      if(v[k+side])v[k+side]*=1-.91*demand
+    }
+    if(v['mouthStretch'+side])v['mouthStretch'+side]*=1-rounded
+  }
+  for(const k of ['mouthPucker','mouthFunnel','tongueOut','mouthRollUpper','mouthRollLower']){
+    if(v[k])v[k]*=1-Math.max(demand,closed)
+  }
   if(closed)for(const key in v)if(opening.test(key))v[key]*=release
   for(const key in sample){
     if(key!=='jawOpen'&&!key.startsWith('viseme_'))continue
     if(closed>=.98&&opening.test(key))continue
     v[key]=Math.max(v[key]||0,sample[key])
   }
+  // Round vowels can be shorter than one video frame. Soften only the
+  // excess protrusion at the peak, with no temporal filter or delayed seal.
+  if(v.viseme_ou>.54)v.viseme_ou=.54+.48*(v.viseme_ou-.54)
+  const vowel=Math.max(unit(v.viseme_E),unit(v.viseme_ih))
+  if(vowel&&!tongue&&!closed)v.jawOpen=Math.max(unit(v.jawOpen),.142*vowel)
 }
 
 export function createFace(body,{name=''}={}){
   body.head?.setIdentity?.(name)
   const available=body.shapes&&new Set(body.shapes)
   const steer=aimBones(body),blink=eyelids(name,available),skin=createComplexion(body)
+  const tissue=createTissue(body)
   let last={}
   return {update(p,info){
-    const v={...p.face?.v},dt=info.alive?Math.max(0,info.dt||0):null
+    const v={...(p.face?.pulls??p.face?.v)},dt=info.alive?Math.max(0,info.dt||0):null
     detail(v,p.face,available,info.mouth?.shapes)
     blink(p,gazeAngles(p),dt,!!(info.mouth||p.speaking),steer,v)
     if(p.face?.pulse)v.jawOpen=1-(1-unit(v.jawOpen))*(1-.23*unit(p.face.pulse))
     articulate(v,info.mouth?.shapes)
+    tissue(v,info)
     for(const key in last)if(!(key in v))body.shape(key,0)
     for(const key in v){
       if(available&&!available.has(key)){delete v[key];continue}

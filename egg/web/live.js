@@ -124,7 +124,7 @@ function slow(s){
 }
 function caption(s){
   const c=s.caption,on=s.show.captions!==false&&!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption')
-  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box));box.style.setProperty('--who',tone(s,c.who))}
+  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box)+(c.other?'  ·  '+c.other.who+': '+(c.other.part||c.other.text):''));box.style.setProperty('--who',tone(s,c.who))}
   box.classList.toggle('on',on)
 }
 let hint=0

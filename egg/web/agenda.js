@@ -5,6 +5,7 @@ import {isMachine} from './circuits.js'
 import {owner,kindOf} from './engine.js'
 import {plot,stations,landmarks,boardSpots,seeds,moods,emotes} from './places.js'
 import {settle as settleJob,openPolicies} from './agent.js'
+import {modelBusy,modelTurn} from './modeller.js'
 import {startTyping,deskAction,recordScreen} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
@@ -674,6 +675,7 @@ const own={
     if(!a.upright&&!a.typed&&!down(p)&&(a.seats||0)<2&&!Object.entries(s.people).some(([who,q])=>who!==n&&!q.away&&dist(q,p)<.5)){
       a.seats=(a.seats||0)+1;return act([{op:'sit',target:'computer'}])
     }
+    if(modelBusy(s,n))return wait(.2)
     if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:startTyping(s,n,a,a.next),standing:!!a.upright}])}
     if(a.next){const r=a.next;a.next=null;a.typed=false;return compute(s,n,a,r)||wait(.4)}
     return {need:'code'}
@@ -706,6 +708,7 @@ function compute(s,n,a,r){
   const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);recordScreen(s,a,n,head,body,r.do==='run')}
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   a.computerError=''
+  if(r.do?.startsWith('model ')){modelTurn(s,n,a,r);return}
   if(deskAction(s,n,a,r,say))return
   const failed=(message,body)=>{a.computerError=message;say(message,body)}
   if(r.do==='workshop'){

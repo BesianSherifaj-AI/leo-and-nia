@@ -274,7 +274,7 @@ export function createWorld(ac,out,music,noise,random=Math.random){
       const g=s.gear?.[item.id]||item,p=Number.isFinite(g.x)?g:s.items?.[item.id]||item
       if(!(g.on??item.on)||!Number.isFinite(p.x)||!Number.isFinite(p.z)||distance(ear,p)>30)continue
       const speed=Math.abs(g.v||item.speedMps||0),parts=item.parts||[]
-      const car=item.kind==='car'||item.rider||item.big&&parts.some(q=>q.moves==='roll'||q.kind==='wheel')
+      const car=(item.vehicle?item.vehicle!=='bicycle':item.kind==='car')||item.rider||item.big&&parts.some(q=>q.moves==='roll'||q.kind==='wheel')
       const rpm=Math.max(0,...Object.values(g.readings||{}).map(r=>Math.abs(r?.radSec||0)*9.55))
       if(!car&&!rpm&&!parts.some(q=>['fan','propeller','motor','pump'].includes(q.kind)||q.moves==='spin'))continue
       const pitch=car?44+speed*8:74+(rpm||item.speed*60||180)*.28
