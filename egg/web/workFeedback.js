@@ -85,3 +85,14 @@ export async function modelSeparation(model){
   }
   if(gaps.length)return 'Last successful mesh: no triangle in ANY layer bridges these gaps (Y, cm): '+gaps.join(', ')+'. A cylinder of height h spans -h/2 to +h/2 before moving. Are the gaps intentional?'
 }
+// The plain fact after a turn that held only a note, a lesson or a plan. The next step stays theirs.
+export const unmade={
+  stroke:'Nothing was drawn. The sheet looks as it did before. Marks come only from strokes.',
+  phrase:'No music was written or played.',
+  blocks:'No blocks were placed.',
+  site:'Nothing was built or removed.',
+  moves:'You did not move.',
+  code:'Nothing ran, and no part was changed.',
+  invent:'No gadget was made.',
+  act:'No step was carried out.'
+}

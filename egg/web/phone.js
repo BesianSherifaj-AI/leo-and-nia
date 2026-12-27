@@ -175,6 +175,7 @@ function use(s,n,d,cmd,arg){
     const pic=cmd==='photo'&&d.photos.find(q=>q.id===+rest[0])
     if(cmd==='photo'&&!pic)return fail('Choose a photo number from Album.')
     if(cmd==='voice'&&!body)return fail('Give words for the voice note.')
+    if(cmd==='send'&&/^photo \S+ #?\d+$/i.test(body))return fail('Nothing sent. That would send only the words “'+body+'”. A picture goes out with photo NAME number.')
     const m=send(s,n,to,pic?rest.slice(1).join(' '):body,pic?.photo,cmd==='voice')
     conversation(s,n,d,to,false)
     return ok('Sent #'+m.id+' to '+m.to.join(', ')+'. '+(m.picture?'Picture attached.':m.voice?'Voice note.':'Text only. No attachment.'))

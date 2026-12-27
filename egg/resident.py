@@ -793,6 +793,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if wait:
         if wait.isascii() and wait.isdigit():
             wait = "later " + wait
+        if wait == "keep going" and old is None:
+            wait = "attend"  # Going on without a piece of work yet: the same question comes back.
         if wait == "pause" and "lesson" not in schema["properties"]:
             raise ValueError("Pause is for an open project. Use wait later SECONDS here.")
         if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes", "pause"):

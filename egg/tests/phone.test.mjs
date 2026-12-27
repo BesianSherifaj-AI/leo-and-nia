@@ -104,3 +104,9 @@ assert.equal(guest.held,loan.phones.Leo.id)
 assert(!owner.held)
 assert(!phoneAction(loan,'Nia','read You').ok)
 console.log('PASS · engine action to hand and table, battery, mail, media, apps, opt-in map, edit lock recheck, saved phone')
+// The words of a photo command do not go out as if they were the picture.
+{
+  const before=s.messages.length,r=tap('send Nia photo Nia 1')
+  assert.equal(r.ok,false);assert.match(r.text,/Nothing sent/);assert.equal(s.messages.length,before)
+  assert(tap('send Nia I took a photo of you').ok)
+}

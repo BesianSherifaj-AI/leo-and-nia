@@ -147,3 +147,17 @@ export function publishInk(out,id,q,full){
   else if(q.sent<lines.length)(out.inks??={})[id]=lines.slice(q.sent)
   q.rows=lines;q.sent=lines.length;dirty.delete(lines)
 }
+// What a look at a sheet finds. The marks themselves are counted, never a note or a plan about them.
+export function marksOn(lines,limit=14){
+  const parts=new Map()
+  let plain=0
+  for(const l of lines||[]){
+    const m=l[7]
+    if(!m?.shape){if(l[4]!=='#ffffff')plain++;continue}
+    const name=m.part||'unnamed stroke'
+    parts.set(name,(parts.get(name)||0)+1)
+  }
+  const named=[...parts].map(([name,count])=>name+(count>1?' ×'+count:''))
+  const all=[...named.slice(0,limit),...(named.length>limit?[(named.length-limit)+' more']:[]),...(plain?['loose pen lines']:[])]
+  return all.length?all.join(', '):'nothing'
+}

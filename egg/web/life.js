@@ -26,7 +26,7 @@ import {limits,strokeOps,strokeText,drawTurn,seeDrawing,place,views} from './own
 import {musicContext,musicTurn,stepBand,leaveBand} from './band.js'
 import {workStream} from './workStream.js'
 import {checkMarks} from './checkMarks.js'
-import {computerReceipt,modelSeparation,printStatus,refused} from './workFeedback.js'
+import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './workFeedback.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
@@ -513,6 +513,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
           help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||c.feedback,unfinished:r.unfinished}
+        // A note about a picture is not the picture. They hear what that turn did and did not do.
+        if(work&&mode==='attend'&&!r.cut&&!m.error&&unmade[kind])revisit.feedback='Only your private words were saved in that turn. '+unmade[kind]
         if(work){
           revisit.considered=true
           const room=kind==='line'&&roomFor(s,n)
@@ -1010,11 +1012,15 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(demo()&&!a.pending)fromLibrary(n,what)
   }
 
+  const drawnParts=ops=>{
+    const names=[...new Set(ops.map(o=>o.strokes?.part).filter(Boolean))]
+    return names.length?'Drawn on it: '+names.slice(0,14).join(', ')+(names.length>14?' and '+(names.length-14)+' more':'')+'.':''
+  }
   // One line of life for everything they did, with what really came of it.
   function remembered(n,a,ok){
     if(['rest','talk'].includes(a.kind))return
     if(a.secret)return live(s,n,ok?'You closed a private task.':'A private task did not finish.')
-    const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':''),how=a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):'')
+    const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':''),how=a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):a.kind==='draw'&&a.ops?.length?drawnParts(a.ops):'')
     live(s,n,ok?(['task','computer'].includes(a.kind)?'You closed: ':'You finished: ')+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
   }
   // The oldest pages are rewritten by their owner when the story gets longer than the model can carry.

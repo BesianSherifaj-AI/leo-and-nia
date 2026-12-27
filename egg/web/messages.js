@@ -90,7 +90,11 @@ export function call(s,n,action,to){
   if(['call','accept'].includes(action)&&!reachable(s,n))return fail('You need your powered phone.')
   const c=callOf(s,n)
   if(action==='call'){
-    if(c)return fail('Already in a call or ringing.')
+    if(c){
+      const on=c.live.filter(k=>k!==n)
+      return fail(!c.live.includes(n)?c.from+' is calling you. Accept or reject first.':on.length?'Already connected with '+on.join(', ')+'. Speak normally, or hang.':
+        'Still ringing '+c.ringing.join(', ')+', '+Math.max(0,Math.round(s.time-c.at))+' s, no answer yet. Calling again changes nothing. You can wait, hang or send a message.')
+    }
     const ringing=addresses(s,n,to).filter(k=>!callOf(s,k)&&(k===host||s.phones[k]?.battery>0))
     if(!ringing.length)return fail('No line available.')
     s.calls.push({from:n,live:[n],ringing,at:s.time,next:s.time+4,lines:[]})
