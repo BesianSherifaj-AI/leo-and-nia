@@ -140,7 +140,7 @@ function noise(s,who,where,what,radius=8){
   for(const n of Object.keys(s.minds)){
     const p=s.people[n], m=s.minds[n]
     if(who!==n&&m.hearing&&dist(p,where)<radius){
-      m.heard.push({at:round(s.time),what,from:coords(where)})
+      m.heard.push({at:round(s.time),what,from:coords(where),level:Math.min(1,(radius-dist(p,where))/8)})
       m.heard=m.heard.slice(-6)
     }
   }
@@ -202,8 +202,10 @@ export function reset(s,kind){
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??=pos(t.x,t.y+.12,t.z)}
     s.boardTitle=null;s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}
+    for(const m of Object.values(s.minds))delete m.fixation
     sense(s)
   }else if(kind==='Minds'){
+    for(const p of Object.values(s.people))if(p.face?.gaze?.byEyes)p.face.gaze=null
     for(const n of Object.keys(s.minds)){halt(s,n);fresh.minds[n]??=home.mind();fresh.drafts[n]??='';for(const k of ['heat','guidance','initiative','vision','assist','hearing','persona'])fresh.minds[n][k]=s.minds[n][k]}
     for(const key of ['session','minds','chat','drafts','notes'])s[key]=fresh[key]
   }else if(kind==='Creations'){

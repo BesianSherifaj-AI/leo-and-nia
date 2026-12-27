@@ -13,11 +13,10 @@ import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
 import {god} from './god.js'
-import {senses,setFeelText} from './senses.js'
+import {senses,setFeelText,eyesOpen} from './senses.js'
 import {fileIndex} from './deskedit.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
-import {compass} from './sky.js'
 import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
 import {zone} from './nav.js'
 import {contents} from './store.js'
@@ -50,6 +49,7 @@ window.boot=async function(key,url){
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
   const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth})
+  scene.prepareEyes(s)
   for(const p of Object.values(s.people))p.speaking=false
   let model=first,paused=!!s.paused
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
@@ -75,16 +75,17 @@ window.boot=async function(key,url){
   const paper=document.createElement('canvas')
   // What the eyes of a resident are drawn from: the real state, never a snapshot.
   const looked={all:true,n:0,list:new Set(),cells:null}
-  function eyes(n,scope){
+  function eyes(n,scope,request){
+    if(!eyesOpen(s,n))return null
     const g=s.grid;if(looked.cells!==g.cells){looked.cells=g.cells;looked.all=true}
     for(const k of index(s).changed)looked.list.add(k)
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
-    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,{list:nearOf(n),corner:clockText(s)+'  looking '+compass(s.people[n].yaw*180/Math.PI)})
+    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,request)
   }
   const printer=()=>flight(s)
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
-    picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
+    picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope,request)=>model.sees?eyes(n,scope,request):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
