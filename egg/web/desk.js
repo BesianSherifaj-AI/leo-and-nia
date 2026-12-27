@@ -6,7 +6,7 @@ import {typingKey} from './deskkeys.js'
 import {chairPlace,deskDistance,deskLabel,deskSolid,seatPC,selectedScreen} from './deskstations.js'
 import {createScreenLease} from './desklease.js'
 import {compactDesk} from './deskmodel.js'
-import {t} from './lang.js'
+import {t as translate} from './lang.js'
 
 // One draw for all keycaps. Upload only the vertices of keys that actually move.
 function keyboard(nodes,root,keep,shadow){
@@ -111,7 +111,7 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
     display.drawImage(img,0,0,1920,1080);main.needsUpdate=true;measure(last)
   },onStatus(label){
     setupRequired=label==='Linux setup required'
-    status(display,1920,1080,t(label));main.needsUpdate=true
+    status(display,1920,1080,translate(label));main.needsUpdate=true
   }})
   function inView(camera,at){
     if(!camera||!press||!holder.visible||!holder.parent?.visible||camera.position.x<=at.x-.1546)return false
@@ -148,8 +148,8 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
     if(input!==linux){
       input=linux;sideKey=null
       if(linux){
-        status(display,1920,1080,t('Connecting to Linux'));main.needsUpdate=true
-        status(sub,540,960,deskLabel(pc)+' · '+t('Linux'));side.needsUpdate=true
+        status(display,1920,1080,translate('Connecting to Linux'));main.needsUpdate=true
+        status(sub,540,960,deskLabel(pc)+' · '+translate('Linux'));side.needsUpdate=true
       }else{lease.clear();desktop.invalidate()}
     }
     const seen=inView(camera,at)

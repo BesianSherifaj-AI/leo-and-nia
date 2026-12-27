@@ -244,9 +244,9 @@ export function mountEditor(root,{read,send}){
     show('resultSize',siteMode?msg('Green fits the footprint. The editor checks the walk from the door.'):scaled?msg('After scale {size} m',{size:scaled}):'')
     el('exact').hidden=picks.length!==1
     if(picks.length===1&&!el('exact').contains(ui.activeElement)){
-      const t=picks[0],p=position(data,t)
+      const one=picks[0],p=position(data,one)
       for(const k of ['x','y','z'])el('p'+k).value=round(p[k]||0)
-      el('pw').value=round(objectWidth(t))
+      el('pw').value=round(objectWidth(one))
     }
     if(picks.length){
       const p=[0,1].map(i=>picks.reduce((u,t)=>u+point(t)[i],0)/picks.length),xy=screen(p)
@@ -345,9 +345,9 @@ export function mountEditor(root,{read,send}){
       el('isolate').checked=false;chosen=new Set(['arena']);fit()
     },
     apply:()=>{
-      const t=selected()[0];if(!t)return
-      const width=objectWidth(t)
-      sendEdit({op:'move',id:t.id,at:{x:num('px'),y:num('py'),z:num('pz'),size:num('pw')/width}})
+      const one=selected()[0];if(!one)return
+      const width=objectWidth(one)
+      sendEdit({op:'move',id:one.id,at:{x:num('px'),y:num('py'),z:num('pz'),size:num('pw')/width}})
     },
     append:()=>{
       const k=el('part').value,values=[...el('args').querySelectorAll('input')].map(t=>Number(t.value))

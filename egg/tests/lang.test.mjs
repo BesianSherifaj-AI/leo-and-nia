@@ -331,3 +331,17 @@ test('scan fixed HTML and direct JavaScript UI sinks for visible English',async(
   if(process.env.EGG_LOCALE_AUDIT)await writeFile(process.env.EGG_LOCALE_AUDIT,findings.join('\n')+'\n')
   assert.deepEqual(findings,[],'visible strings in direct UI calls need localizing')
 })
+
+// A real run: desk.js imported t for its labels while its frame function holds the time in a
+// local t, so drawing the desk threw “t is not a function” and the eyes of both closed.
+test('no file that imports t hides it behind a local of the same name',async()=>{
+  const {readdir,readFile}=await import('node:fs/promises')
+  const dir=new URL('../web/',import.meta.url),bad=[]
+  for(const file of await readdir(dir)){
+    if(!file.endsWith('.js'))continue
+    const code=await readFile(new URL(file,dir),'utf8')
+    if(!/import \{[^}]*(?<![\w$])t(?![\w$]| as )[^}]*\} from '\.\/lang\.js'/.test(code))continue
+    if(/\b(?:const|let|var)\s+(?:[^;=\n]*,\s*)?t\s*=/.test(code)||/\b(?:const|let|var)\s+t\s*=/.test(code))bad.push(file)
+  }
+  assert.deepEqual(bad,[])
+})
