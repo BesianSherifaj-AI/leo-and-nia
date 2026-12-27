@@ -2,13 +2,18 @@ import assert from 'node:assert/strict'
 import {freshCast,member,styles,look} from '../web/cast.js'
 import {hairChoice,hairColours,hairHelp} from '../web/hair-choice.js'
 
-for(const style of ['long','fringe','bun','ponytail','braid','bob','halfup','short',
-  'part','fade','wavy','tied','curls','curly','spiky','cap','bald']){
+for(const style of ['long','ponytail','bob','halfup','short',
+  'part','fade','tied','curls','curly','spiky','cap','bald']){
   assert(styles.includes(style)&&hairHelp.includes(style))
   assert.equal(look({style}).style,style)
 }
 const s={cast:freshCast(),castRev:7},before=structuredClone(s)
 const choose=(choice,elapsed=0,atMirror=true,who='Nia')=>hairChoice(s,who,choice,{atMirror,elapsed})
+for(const [style,next] of [['bun','bob'],['wavy','part'],['fringe','halfup'],['braid','ponytail']]){
+  assert.equal(look({style}).style,next)
+  assert(!styles.includes(style)&&!hairHelp.includes(style))
+  assert(!choose({style},5).ok)
+}
 const request={style:' HalfUp ',hair:'Copper',roots:'#3D202A'}
 assert(!Object.hasOwn(s.cast.Nia.look,'roots')&&!Object.hasOwn(s.cast.Nia.look,'headwear'))
 for(const invalid of [null,[],{style:5},{style:'wig'},{hair:'__proto__'},{roots:false},
@@ -42,7 +47,7 @@ assert(!Object.hasOwn(look({headwear:'boots',roots:'zzz'}),'headwear'))
 assert(!Object.hasOwn(look({roots:'zzz'}),'roots'))
 
 // A cut may cross the old body inference boundary in either direction.
-for(const [style,target,body] of [['bob','part','woman'],['spiky','bun','man']]){
+for(const [style,target,body] of [['bob','part','woman'],['spiky','bob','man']]){
   const old={style,hair:'#000000',face:[.3,.2],beard:9,headwear:'hood',outfit:'sporty'}
   s.cast.Jo={look:old}
   const r=choose({style:target},3,true,'Jo')

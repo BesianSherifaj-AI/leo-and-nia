@@ -27,7 +27,9 @@ node egg/tests/lab/make/hair/bench.mjs
 node egg/tests/hair-choice.test.mjs
 ```
 
-The refit uses the shared body when READY-body exists, otherwise the checked-out dressed body. It samples the near Shirt and Shoulders together. Check the new body material names if that primitive changes. Each of the eight atlas banks packs root-shaded depth, a strand ID, a lateral flow component and coverage in RGBA. The runtime shares one mipmapped texture. The benchmark measures the two JavaScript motion solvers in Node, excluding browser rendering, facial morphs, texture uploads and worker builds.
+The refit checks the published `READY-head-2` and `READY-body-2` markers and reads `head2-nia.glb`, `head2-leo.glb` and both sides of each profile in `hairline.json` from `../share/person2`. Before the corresponding heads have joined, copy the head GLBs from `head2-{who}.glb` to `egg/tests/lab/hair-f2-{who}.glb` for local review only. Add `&f2` to the hair or hair-room lab query to use the copies. Delete the local copies after review.
+
+The refit samples the near Shirt and Arms of the shared body together. Check the new body material names if that primitive changes. Each of the eight atlas banks packs root-shaded depth, a strand ID, a lateral flow component and coverage in RGBA. The runtime shares one mipmapped texture. The benchmark measures the two JavaScript motion solvers in Node, excluding browser rendering, facial morphs, texture uploads and worker builds.
 
 Use look.style from hairStyles. The original curly is long and curls is the short cut. Hair and optional roots are six-digit hex colours. Use the wardrobe helper in hair-choice.js for named colours and an interruptible mirror change. look.headwear can be hat, hood or an empty string. The garment owner draws the covering. The legacy cap includes its own visor. A beard over 2 mm adds a separate layer capped at 20 mm. Explicit info.wind overrides location. World wind applies outside. An optional info.garmentClearance gives added garment thickness at the shoulders in metres.
 

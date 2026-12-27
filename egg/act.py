@@ -189,11 +189,12 @@ def _activities(c, options=START, field="together"):
                         "Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")
         if not c.get("riding"):
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in names_(c, "small")) or "none in view") + ".")
-        lines.append("To change your own clothes use do wear with outfit " + ", ".join(OUTFITS) + ".")
+        lines.append("Do wear with outfit " + ", ".join(OUTFITS) +
+                     ', or style, hair, roots. Wait "help wear".')
         if c.get("explicitPause"):
             lines.append("For start rest include minutes (1–30, or 0 to stay indefinitely).")
     elif "own steps" in options:
-        lines.append("Own steps opens movement, looking, handling things, machine controls, changing clothes and asking a peer.")
+        lines.append("Own steps opens movement, looking, handling things, machine controls, changing clothes or hair and asking a peer.")
     pairs = [v for v in options if activity_key(c, v) in DUO]
     people = _partners(c)
     if pairs and people and not c.get("private"):
@@ -349,6 +350,7 @@ def steps_schema(c, *, listed=False):
         add("phone", recipient=one(list(dict.fromkeys(["You", *names("cast")]))), photo={"type":"integer","minimum":1,"maximum":1000000})
     rows.append(ability_phone.form())
     add("wear", outfit=one(OUTFITS))
+    add("wear", style=words(16), hair=words(24), roots=words(24))
     add("write", text=words(220))
     add("wait", seconds=number(1, 60))
     return {"anyOf": rows}

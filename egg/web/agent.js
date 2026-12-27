@@ -17,6 +17,8 @@ import {senses,feelIt,sightLine,eyePoint} from './senses.js'
 import {partFact} from './machineFacts.js'
 import {seenText,selfText,faceMemory} from './express.js'
 import {outfits} from './cast.js'
+import {hairHelp} from './hair-choice.js'
+import {hairJob} from './hair-mirror.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
 
@@ -208,6 +210,7 @@ export function whereText(s,n){
 }
 function helpState(s,n,id,around){
   const p=s.people[n],name=String(id).toLowerCase()
+  if(name==='wear')return hairHelp
   const obj=Object.entries(s.items).find(([k,b])=>!b.hidden&&('thing:'+k===name||k===name||label(s,k).toLowerCase()===name))
   if(obj){
     const [key,b]=obj,who=carrier(s,key),shown=!Object.values(s.people).some(q=>q.pocket===key)&&sightLine(s,n).sees(b)
@@ -412,7 +415,9 @@ export function compile(s,n,step){
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}
     case 'say':return {say:text(step.text,300),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
     case 'ask':return {ask:text(step.text,200),who:named(step.who),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
-    case 'wear':return outfits.includes(step.outfit)&&s.cast?.[n]?.look
+    case 'wear':
+      if(['style','hair','roots'].some(key=>Object.hasOwn(step,key)))return hairJob(s,n,step,up,job)
+      return outfits.includes(step.outfit)&&s.cast?.[n]?.look
       ?{text:'change outfit',wear:step.outfit,ops:[],result:'Wearing '+step.outfit}
       :{text:'change outfit',ops:[],bad:true,result:'Unavailable outfit. Choices: '+outfits.join(', ')}
     case 'write':return {write:text(step.text,260)}
@@ -444,6 +449,7 @@ export function settle(a,r,s){
 }
 function work(s,n,a,k){
   if(a.job){
+    if(a.job.ops?.some(o=>o.op==='hair')){settle(a,{ok:false,result:'Mirror step interrupted. Hair unchanged.'});return null}
     // It was interrupted, by a handshake for example. The same step goes on.
     if((a.job.again=(a.job.again||0)+1)>4){settle(a,{ok:false,result:'It was interrupted too often'});return null}
     return k.act(a.job.ops)

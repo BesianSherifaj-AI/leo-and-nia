@@ -2,6 +2,10 @@
 <style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style><canvas></canvas>
 <script type="module">
 import {DefaultLoadingManager} from '../../web/vendor/three.module.min.js'
+if(location.search.includes('f2')){
+  performance.setResourceTimingBufferSize(1536)
+  DefaultLoadingManager.setURLModifier(url=>url.replace(/^.*models\/head-(nia|leo)\.glb.*$/, './hair-f2-$1.glb'))
+}
 if(location.search.includes('fit=1'))DefaultLoadingManager.setURLModifier(url=>
   url.replace(/^.*models\/head-(nia|leo)\.glb.*$/, './hair-fit-$1.glb')
      .replace(/^.*models\/body-(nia|leo)\.glb.*$/, './hair-body-$1.glb'))
@@ -17,7 +21,8 @@ for(let i=0;i<400&&style!=='bald'&&!groom?.getObjectByName('Groom '+style);i++)a
 const aim=new T.Vector3(), dist=+(q.get('dist')||.4)
 const hour=Number(q.get('hour')||9)
 scene.background=new T.Color(q.get('bg')==='dark'?0x161723:0xe7e5db)
-const direction=new T.Vector3(...({side:[1,0,0],back:[0,.1,1],top:[.02,1,-.08],front:[0,0,-1],three:[.72,.16,-1]}[q.get('angle')]||[.72,.16,-1])).normalize()
+const angles={side:[1,0,0],back:[0,.1,1],top:[.02,1,-.08],front:[0,0,-1],three:[.72,.16,-1]}
+const direction=new T.Vector3(...(angles[q.get('angle')]||angles.three)).normalize()
 const render=picture.render.bind(picture)
 camera.fov=Number(q.get('fov')||(dist<1?48:dist<3?28:26))
 picture.render=(a,c,dt)=>{
@@ -34,5 +39,16 @@ window.lab.step(0)
 await picture.settled()
 if(q.has('time'))window.lab.step(Number(q.get('time')))
 window.lab.step(0)
+if(q.has('turn')){
+  const step=window.lab.step
+  let slot=0
+  window.lab.step=t=>{
+    if(t)slot++
+    direction.set(...angles[['three','side','back','front'][slot]]).normalize()
+    picture.light.cut()
+    step(0)
+  }
+  window.lab.groom=()=>groom?.getObjectByName('Groom '+style)?.name||style
+}
 document.title='ready'
 </script>

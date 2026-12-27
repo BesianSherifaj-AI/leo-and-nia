@@ -2,7 +2,7 @@ import * as T from './vendor/three.module.min.js'
 import {hairMotion} from './hair-motion.js'
 import {fibreVertex,fibreFragment} from './hair-shader.js'
 
-import {hairStyles as styles} from './hair-choice.js'
+import {hairStyles as styles,savedHairStyle} from './hair-choice.js'
 import {cropped,draped} from './hair-comb.js'
 const clamp=T.MathUtils.clamp
 const smooth=T.MathUtils.smoothstep
@@ -269,6 +269,9 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
           // Unwrap the crown along the part and the sides around the ear.
           // Fade high frequencies with the pixel footprint at a distance.
           float flow=a*.099+.027*scalpP.y*sin(4.*a)+.26*scalpP.y;
+            #ifndef PARTED
+              flow+=sign(a)*scalpP.y*(.54+.16*sin(5.*a))+.004*sin(13.*a+59.*scalpP.y);
+            #endif
           #ifdef PARTED
             float gap=abs(scalpP.x-.0044-.037*scalpP.z-.001*sin(97.*scalpP.z));
             float top=scalpP.z-.14*gap+.003*sin(gap*64.+scalpP.z*28.);
@@ -282,10 +285,17 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
           diffuseColor.rgb*=.37+.72*track.r+.35*track.g+.29*strand;
           float mm=12.*diffuseColor.a;
           float side=smoothstep(.68,1.36,abs(a));
-          float fuzz=1.9*(track.g-.5)+1.2*(strand-.5);
+          float fuzz=2.7*(track.g-.5)+2.1*(strand-.5)+1.4*sin(17.*a+.47)+.8*sin(36.*a);
           float density=smoothstep(.0,12.,mm+fuzz);
           #ifndef PARTED
-            density*=1.-.26*side*(1.-smoothstep(3.,24.,mm));
+            float low=1.-smoothstep(-.035,.04,scalpP.y);
+            density*=1.-(.16+.34*low)*side*(1.-smoothstep(3.,31.,mm));
+            density*=.56+.44*smoothstep(-.058,.007,scalpP.y);
+            // Break the taper into sub-millimetre, combed groups. Fade
+            // this fine pattern where its projected footprint is small.
+            float grain=sin(across*15.+sin(36.*scalpP.y))*sin(97.*across);
+            float fine=1.-smoothstep(.055,.28,fwidth(across));
+            density=clamp(density+(.13*grain*fine+.11*(track.g-.5))*low*side,0.,1.);
           #endif
           diffuseColor.a=mix(.13*smoothstep(.0,10.,mm),1.,density);
           if(diffuseColor.a<.002)discard;
@@ -301,6 +311,12 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
       `).replace('#include <opaque_fragment>', `
         #ifdef PAINTED
           outgoingLight+=diffuseColor.rgb*(.12+.28*track.g+.08*strand);
+          #ifndef PARTED
+            // Keep the lining close in value to the short scissor cut.
+            float temples=side*smoothstep(-.025,.025,scalpP.y);
+            vec3 combed=diffuseColor.rgb*(.74+temples*(.12+.52*track.g+.31*strand));
+            outgoingLight=mix(outgoingLight,combed,.72);
+          #endif
         #endif
         gl_FragColor=vec4(outgoingLight,diffuseColor.a);
       `)
@@ -334,11 +350,18 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
             '#include <begin_vertex>\nrow=stroke;')
           shader.fragmentShader='uniform sampler2D lockMap; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
             float u=row.x*.5+.5;
-            vec4 tex=texture2D(lockMap,vec2((max(0.,row.z-1.)+u)*.125,row.y));
+            vec4 tex=texture2D(lockMap,vec2((mod(max(0.,row.z-1.),8.)+u)*.125,row.y));
             float alpha=1.-smoothstep(.63,1.,abs(row.x));
-            if(row.z<-.5){
+            if(row.z>8.5){
+              float col=row.z-9.+u;
+              float taper=smoothstep(.0,1.4,col)*(1.-smoothstep(12.,14.,col));
+              alpha=taper*smoothstep(.0,.17,row.y)*(1.-smoothstep(.68,1.,row.y));
+              float beam=exp(-54.*pow2(row.y-.37+.044*sin(col*.63)));
+              outgoingLight=outgoingLight*(.79+.6*tex.r+.44*tex.g)+
+                diffuseColor.rgb*(.30+.30*tex.g+.38*beam);
+            }else if(row.z<-.5){
               outgoingLight=vec3(.177,.092,.057)*(.56+.44*alpha);
-              alpha*=.85;
+              alpha*=.56;
             }else if(row.z>.5){
               outgoingLight*=.55+.82*tex.r+.69*tex.g;
               alpha*=smoothstep(.01,.67,tex.a)*(1.-smoothstep(.53,1.,row.y));
@@ -372,7 +395,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
 
 export async function createHair({who,look={},quality='high',head}){
   const person=who.toLowerCase()==='nia'?'nia':'leo'
-  const url=new URL('./models/hair-'+person+'.bin?v=9',import.meta.url).href
+  const url=new URL('./models/hair-'+person+'.bin?v=10',import.meta.url).href
   const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color(),rootTint=new T.Color()
   group.name='Strand hair'
   // Take the bone as it was when the groom was made. The body sizes the head afterwards, and hair that
@@ -410,7 +433,8 @@ export async function createHair({who,look={},quality='high',head}){
     if(next.style&&next.hair&&next.skin){current.roots=next.roots;current.headwear=next.headwear}
     Object.assign(current,next)
     tint()
-    const style=styles.includes(current.style)?current.style:'short'
+    const cut=savedHairStyle(current.style)
+    const style=styles.includes(cut)?cut:'short'
     const beard=current.beard===true?14:clamp(Number(current.beard)||0,0,20)
     const face=JSON.stringify(current.face||{})
     const seed=current.face?Array.from(face).reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619),13):0

@@ -57,6 +57,33 @@ class Scalp:
         self.radii = self.cast(polar(a,v))
         print('centre mm', self.center.round(2), 'crown, fringe, ear, nape', self.radii[[0,57,85,132],[120,120,180,0]].round(1))
 
+    def set_profile(self, profile):
+        self.curves = []
+        for key in ('right', 'left'):
+            line = np.asarray(profile[key], dtype=float)*1000-self.center
+            if line.shape != (40,3) or not np.isfinite(line).all():
+                raise ValueError('Invalid hairline for '+key)
+            x,y,z = line.T
+            az = np.abs(np.arctan2(x,z))
+            tilt = np.arctan2(np.hypot(x,z),y)
+            if not (np.diff(az)>0).all():
+                raise ValueError('Expected forehead to sideburn order')
+            self.curves.append((az,tilt))
+
+    def edge(self, a, long):
+        if not hasattr(self,'curves'):
+            return hairline(a,long)
+        # The published line ends at the sideburn. Return smoothly over
+        # the ear to the rear taper, keeping both sides independent.
+        d = abs(a)
+        edge = hairline(a,long)
+        for sign,(az,tilt) in zip((-1,1),self.curves):
+            arch = np.radians([90,96,103,110,117,128])
+            arch_v = np.radians([85,84,86,94,107,119])
+            v = np.interp(d,np.r_[az,arch],np.r_[tilt,arch_v])
+            edge = np.where(sign*a>=0, v+(edge-v)*ease((d-1.94)/.39),edge)
+        return edge
+
     def cast(self, rays):
         origin = Vector(self.center)
         hit = self.tree.ray_cast
@@ -85,7 +112,7 @@ class Scalp:
         return np.array([depth(xx,yy) for xx,yy in zip(x,y)])
 
 
-def roots(n, long, rng):
+def roots(n, long, rng, scalp):
     # The ordered subset also anchors the opaque inner roots at every LOD.
     k = 64
     rows = 12
@@ -94,12 +121,14 @@ def roots(n, long, rng):
     if not long:
         # Keep the opaque lining close to the clipped edge over each ear.
         inset -= .057*np.exp(-((abs(a)-1.49)/.32)**2)
-    v = np.repeat(np.linspace(.001,1,rows),k)*(hairline(a,long)-inset)
+    if hasattr(scalp, "curves"):
+        inset *= ease((abs(a)-1.81)/.48)
+    v = np.repeat(np.linspace(.001,1,rows),k)*(scalp.edge(a,long)-inset)
     v[:k] = .001
     a = np.r_[a,rng.uniform(-pi,pi,n-len(a))]
     extra = a[rows*k:]
     # The growing area is denser at the crown and less dense at the temples.
-    end = hairline(extra,long)
+    end = scalp.edge(extra,long)
     w = rng.random(len(extra))
     tilt = np.arccos(1-w*(1-cos(end)))
     rim = rng.random(len(w)) < .125
@@ -120,7 +149,7 @@ def roots(n, long, rng):
         ring = np.arange(0,len(tilt),5)
         a[rows*k+ring] = rng.choice([-1,1],len(ring))*rng.uniform(1.6,pi,len(ring))
         tilt[ring] = rng.uniform(.51,2.17,len(ring))
-        tilt[ring] = np.minimum(tilt[ring],hairline(a[rows*k+ring],False)-.065)
+        tilt[ring] = np.minimum(tilt[ring],scalp.edge(a[rows*k+ring],False)-.065)
     return a, np.r_[v,tilt]
 
 
@@ -224,7 +253,7 @@ def locks(s, base, y, z, rim, r, t, q, rng):
 def comb(s, style, n, points, seed):
     rng = np.random.default_rng(seed)
     long = style in ('long','curly','bob','bun')
-    a,v = roots(n,long,rng)
+    a,v = roots(n,long,rng,s)
     v[:768] = np.maximum(.001,v[:768])
     if style in ('short','spiky','cap'):
         # Each visible neck hair needs a spread of independent neighbours.
@@ -235,9 +264,9 @@ def comb(s, style, n, points, seed):
         edge[-96:] = np.tile(np.linspace(1.14,1.76,48),2)*np.repeat([-1,1],48)
         edge = np.where(edge>pi,edge-2*pi,edge)
         a = np.r_[a,edge]
-        extra = hairline(edge,False)-rng.uniform(.023,.79,len(edge))
+        extra = s.edge(edge,False)-rng.uniform(.023,.79,len(edge))
         extra[:230] = rng.uniform(.76,2.05,230)
-        extra[-96:] = hairline(edge[-96:],False)-.047-.21*np.mod(np.arange(96)*.618,1)
+        extra[-96:] = s.edge(edge[-96:],False)-.047-.21*np.mod(np.arange(96)*.618,1)
         v = np.r_[v,extra]
         n = len(a)
     if not long:
@@ -256,7 +285,7 @@ def comb(s, style, n, points, seed):
     fine = np.round((az+.13*y)*42)/42
     r = rng.normal(size=n)
     phase = 9*coarse+1.6*side+1.25*sin(lock*16)+.24*sin(47*fine)+.14*r
-    rim = hairline(a,long)-v
+    rim = s.edge(a,long)-v
     edge_fade = ease((rim+.006)/.153)
     baby = (rng.random(n) < .87*ease((.114-rim)/.122))&(z>-.44)
     variation = rng.random(n)
@@ -597,6 +626,8 @@ def bake(who,args):
     head = MODELS/f'head-{who}.glb'
     body = MODELS/f'body-{who}.glb'
     s = Scalp(args.head or head,args.material,args.body or body)
+    if getattr(args,"profile",None) is not None:
+        s.set_profile(args.profile)
     output = args.out or MODELS/f'hair-{who}.bin'
     cuts = [('long',2632,24),('short',2552,15),('bob',1656,17),('curly',1760,24),
             ('bun',1632,20),('spiky',2224,11),('cap',2240,10),('beard',2950,5)]

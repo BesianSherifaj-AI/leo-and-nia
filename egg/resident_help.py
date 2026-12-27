@@ -56,6 +56,9 @@ def _usage(row, target=None):
 def help_for(c, target):
     """Unknown names never fall through to a different target or to execution."""
     key = str(target or "").strip()
+    if key == "wear":
+        forms = [r for r in act.steps_schema(c, listed=True)["anyOf"] if r["properties"]["do"]["enum"] == [key]]
+        return (" or ".join(map(_usage, forms)) + ". " + (c.get("helpByTarget") or {}).get(key, "")).strip()
     rows = {row["properties"]["do"]["enum"][0]: row for row in act.steps_schema(c, listed=True)["anyOf"]}
     if key == "arena":
         return abilities.help_for(key) + act.ability_arena.menu(c)

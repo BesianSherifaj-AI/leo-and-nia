@@ -64,9 +64,28 @@ for(const who of ['nia','leo']){
     const singles=strokes.filter((v,i)=>i%3===2&&v===0).length/8
     assert.equal(singles,cut==='long'?450:250)
     if(cut==='long'){
+      // The ear reaches 74 mm from the midline on the fitted head.
+      // Include the transported half-width of each card, not just its guide.
+      const {k,data,attr,clusters,strands}=b,axes=(clusters+strands)*k*4
+      let edge=0
+      for(let i=clusters;i<clusters+strands;i++){
+        const seed=(.75487766*(i-clusters)+.13)%1
+        const layer=attr[4*i+2],front=attr[4*i+3]>=128
+        const width=8.3*(.58+.76*seed)*(layer>210?1.1*1.47:layer>145?.74:.35)
+        for(let j=0;j<k;j++){
+          const q=4*(i*k+j),x=Math.abs(data[q])/32,y=data[q+1]/32,z=data[q+2]/32
+          if(y>-40&&y<12)edge=Math.max(edge,x+width*Math.abs(data[axes+q])/32000)
+          // A front guide routed behind the shoulder can reappear through the shirt.
+          if(front&&layer>90&&y< -140&&y> -220)assert.ok(z>=46)
+          // A cheek tendril must not double back across the face.
+          if(j&&front&&x>40&&y> -68&&y< -12&&z>28)assert.ok(data[q+1]<data[q-3])
+        }
+      }
+      assert.ok(edge>85&&edge<=114,'eye-level envelope '+edge)
       const p=b.rim.vertices
       for(let i=0;i<43;i++)assert.ok(Math.abs(p[6*i]-p[6*i+3])<=.003)
-      assert.equal(strokes.filter((v,i)=>i%3===2&&v>0).length/16,144)
+      assert.equal(strokes.filter((v,i)=>i%3===2&&v>0&&v<=8).length/16,144)
+      assert.equal(strokes.filter((v,i)=>i%3===2&&v>=9).length/20,28)
     }
     bytes+=b.data.byteLength+b.attr.byteLength+b.scalp.byteLength+144*8*16+Math.ceil(b.clusters*b.k/1024)*8192+768*16+1408*3*2
     const fringe=b.rim.index.length/3
@@ -188,7 +207,7 @@ for(const style of styles){
 }
 await hair.setLook({style:'bald',beard:2})
 assert.equal(root.children.length,0)
-await Promise.all([hair.setLook({style:'bun'}),hair.setLook({style:'bob'})])
+await Promise.all([hair.setLook({style:'tied'}),hair.setLook({style:'bob'})])
 assert.equal(root.children[0].name,'Groom bob')
 hair.dispose()
 assert.equal(root.parent,null)
@@ -246,7 +265,7 @@ for(const style of styles)for(const beard of [0,20]){
   if(style!=='bald')assert.ok(near>=30000)
 }
 close.dispose()
-const crowd=await Promise.all(['short','bun','long','curly'].map(style=>createHair({who:'nia',head,look:{style},quality:'low'})))
+const crowd=await Promise.all(['short','tied','long','curly'].map(style=>createHair({who:'nia',head,look:{style},quality:'low'})))
 assert.equal(peak,2)
 for(const part of crowd)part.dispose()
 assert.equal(active,0)
