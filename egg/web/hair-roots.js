@@ -82,21 +82,22 @@ export function roots(points,crop,part,random){
     return 1000*((points[a]*(1-u)+points[b]*u)*(1-v)+(points[a+192]*(1-u)+points[b+192]*u)*v)
   }
   for(let i=0;i<250;i++){
-    const col=i<162?18+random()*28:random()*64
+    const col=i<194?19+random()*26:random()*64
     const p=[0,1,2].map(c=>sample(col,11,c))
     const inward=p.map((x,c)=>sample(col,10,c)-x)
-    const span=Math.hypot(...inward),d=12*Math.sqrt(random())-3
+    const span=Math.hypot(...inward),d=13*random()**.78-4.8
     const [x,y,z]=p.map((v,c)=>v+d*inward[c]/span)
     const side=x<0?-1:1,front=z>41
     const nx=x/72,ny=y/104,nz=z/100
-    const spread=random()-.5,reach=3+random()*7
-    const tx=front?(crop?-.56:.84*side)+spread*.7:-.14*side
-    const ty=front?.81+spread:crop?-.92:.34,tz=front?-.39:crop?-.39:-.94
-    const w=.085+random()*.065
+    const spread=random()-.5,reach=4+random()*8
+    const tx=front?(crop?-.56:.69*side)+spread*.81:-.14*side
+    const ty=front?.67+spread:crop?-.92:.34,tz=front?-.37:crop?-.39:-.94
+    const w=.066+random()*.044
     strip(3,0,111+random()*118,(t,s)=>{
-      const f=s*w*(1-t*t),r=t*reach,h=.45+Math.sin(2.7*t)*1.2
-      return [x+tx*r+nx*h+f*(ny*tz-nz*ty)+spread*Math.sin(t*3),
-        y+ty*r+ny*h+f*(nz*tx-nx*tz),z+tz*r+nz*h+f*(nx*ty-ny*tx)]
+      const f=s*w*(1-t*t),r=t*reach,h=.32+Math.sin(2.7*t)*1.3
+      const curve=front?Math.sin(t*3.14)*(1.1+spread*1.9):0
+      return [x+tx*r+nx*h+f*(ny*tz-nz*ty)+spread*Math.sin(t*3)-curve*side,
+        y+ty*r+ny*h+f*(nz*tx-nx*tz)+curve,z+tz*r+nz*h+f*(nx*ty-ny*tx)]
     })
   }
   return {vertices:new Float32Array(pos),colors:new Uint8Array(colors),stroke:new Float32Array(stroke),index:new Uint16Array(index)}

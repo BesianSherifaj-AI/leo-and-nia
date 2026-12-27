@@ -3,7 +3,7 @@ import {hairline} from './hair-rim.js'
 import {comb,draped,cropped} from './hair-comb.js'
 /* The bake stores millimetres * 32. Expand in a worker so no strand loop
    or large array copy has to run on the viewer's animation thread. */
-const cuts=['short','long','bob','curly','spiky','bun','cap','beard']
+const cuts=['short','long','bob','curly','spiky','bun','cap','beard','wave','crop']
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 
 export function readGroom(buffer){
@@ -219,7 +219,7 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
         stroke[j+1]+=32*lift*h/110
         stroke[j+2]+=32*lift*d/130
       }
-      if(layered&&long&&!headwear&&t<.28){
+      if(layered&&long&&!headwear&&t<.28&&!g.fitted){
         // Lay the roots against the same meridian used by the scalp
         // strip. Ease back into the sculpted banks beyond 15 mm.
         const j=3*l,z=stroke[j+2]/32,x=stroke[j]/32,dx=Math.abs(x-partAt(z))

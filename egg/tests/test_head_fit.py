@@ -89,8 +89,8 @@ class PortraitFit(unittest.TestCase):
         # Locate the opposing wet margins by their fitted bind coordinates.
         # The exporter renumbers them after refinement and splitting.
         sites = {
-            'nia': [[.02,-64.25,140.02],[-.02,-63.65,140.28],[-24.21,-62.64,130.44],[24.32,-62.58,130.41]],
-            'leo': [[.01,-66.51,152.40],[.02,-65.94,152.99],[-26.42,-64.18,142.53],[26.55,-64.16,142.06]]
+            'nia': [[.02,-63.90,140.16],[-.02,-63.27,140.41],[-24.70,-60.52,131.64],[24.82,-60.57,131.61]],
+            'leo': [[.01,-65.30,152.56],[.02,-64.75,153.09],[-26.45,-62.58,143.31],[26.59,-62.57,142.85]]
         }
         for who, marks in sites.items():
             g, get, _ = readglb(HERE.parents[3]/'web/models'/f'head-{who}.glb')

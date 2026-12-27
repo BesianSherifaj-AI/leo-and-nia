@@ -363,6 +363,9 @@ void main(){
   // Interpolate lighting along each fine fibre. Discarding a subpixel
   // sample must not also waste four shadow taps and all the light lobes.
   float value=.61+1.02*vHair.x;
+  #ifdef LAYERED
+    value+=.53*smoothstep(.43,.76,vHair.x);
+  #endif
   float depth=mix(.58,1.,smoothstep(.061,.116,length(localN)));
   float root=mix(.72,1.28,smoothstep(.0,.82,t));
   float pale=smoothstep(.055,.54,max(max(pigment.r,pigment.g),pigment.b));
@@ -519,7 +522,7 @@ void main(){
     #if defined(DRAPED) && defined(LAYERED)
       // Reduce the contrast of overlapping planes close to the roots.
       float crown=1.-smoothstep(.09,.26,vHair.y);
-      ridge=mix(.99,ridge,.77+.06*crown);
+      ridge=mix(.99,ridge,1.02+.07*crown);
       // Fade fine relief into the atlas mean as more texels fit a pixel.
       float mean=.96-.15*smoothstep(.73,.92,vHair.y);
       ridge=mix(ridge,mean,ends*(.16+.08*smoothstep(1.,6.,64.*span)));
@@ -529,9 +532,10 @@ void main(){
       float secondary=exp(-73.*pow2(a+.119));
       float fibre=.12+1.21*tex.g+.28*tex.r;
       // Only a narrow surface sparkle can escape the pigment.
-      light+=vSheen.y*fibre*(primary*vec3(.066,.061,.056)+secondary*1.08*light);
+      light+=vSheen.y*fibre*(primary*vec3(.095,.078,.061)+secondary*1.22*light);
       // Reserve the fine, brighter fibres for the surface layer.
-      if(vEdge.y>100.&&vEdge.y<145.)light*=1.+.28*crown;
+      if(vEdge.y>100.&&vEdge.y<145.)light*=1.27+.28*crown;
+      light*=1.+smoothstep(.52,.72,vHair.x)*(.37+1.06*tex.g);
     #endif
     light*=ridge*ridge*(.75+.31*crest);
     float fray=abs(vEdge.x)+.42*(.5-tex.g)+.18*(.5-tex.b);
