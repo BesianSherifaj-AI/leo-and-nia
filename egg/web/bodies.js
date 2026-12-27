@@ -102,8 +102,8 @@ export function createBodies(scene,{quality='high',prepare}={}){
     view(name,avatar,camera,{head,many}){
       const o=all.get(name);if(!o?.real)return
       o.body.root.visible=avatar.root.visible;o.body.setHead?.(head)
-      const range=camera.position.distanceTo(o.body.root.position)
-      o.body.setDetail(many>4||range>8?'far':range>3.8?'mid':'near')
+      const distance=camera.position.distanceTo(o.body.root.position)
+      o.body.setDetail(many>4||distance>8?'far':distance>3.6?'mid':'near')
     },
     hide(name){const o=all.get(name);if(o?.body)o.body.root.visible=false},
     dispose(){for(const n of [...all.keys()])drop(n)}}

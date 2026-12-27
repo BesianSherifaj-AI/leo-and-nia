@@ -262,10 +262,12 @@ function hairLight(shader,complexion){
 
 function surface(src,far,folds,up,scalp){
   const role=roleOf(src),skin=skins.has(role),strands=hair.has(role),eye=/^eye[lr]?$/.test(role)
-  const m=far?new T.MeshStandardMaterial():new T.MeshPhysicalMaterial()
+  // The distant shoulders still meet the same lit neck at its cut.
+  const physical=!far||role==='shoulders'
+  const m=physical?new T.MeshPhysicalMaterial():new T.MeshStandardMaterial()
   T.MeshStandardMaterial.prototype.copy.call(m,src)
   // StandardMaterial.copy resets defines, including the physical specular path.
-  if(!far)m.defines.PHYSICAL=''
+  if(physical)m.defines.PHYSICAL=''
   m.metalness=0;m.metalnessMap=null
   if(far)m.normalMap=m.roughnessMap=null
   if(skin){
@@ -815,6 +817,7 @@ export async function loadHuman(who,look={},options={}){
   const marks=model.userData.marks||{},current={...looks[who==='nia'?'Nia':'Leo']}
   let near=true,head=true,hasFar=false,disposed=false,detail='near'
   const hasMid=!!model.getObjectByName('Mid_Shirt')
+  let asked='near'
   model.traverse(o=>{
     if(o.isBone){
       bones[o.name]=o
@@ -1015,10 +1018,10 @@ export async function loadHuman(who,look={},options={}){
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
     update(dt,p,info){settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
     setDetail(level){
-      const next=level==='far'?'far':hasMid&&level==='mid'?'mid':'near'
-      if(next===detail)return
-      detail=next;near=next!=='far'
-      for(const p of attached)p.setDetail?.(near?'near':'far')
+      // The head and hair have their own middle level, even where the body has none.
+      if(level===asked)return
+      asked=level;detail=level==='far'?'far':hasMid&&level==='mid'?'mid':'near';near=detail!=='far'
+      for(const p of attached)p.setDetail?.(level)
       show()
     },
     setHead(visible){if(head!==visible){head=visible;show()}},

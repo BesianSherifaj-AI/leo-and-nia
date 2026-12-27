@@ -187,7 +187,9 @@ export function createComplexion(body){
     if(scene&&hemi?.parent!==scene)hemi=scene.children.find(o=>o.isHemisphereLight)
     const h=info.s?.sky?.light??info.s?.sky?.hour??12
     const bright=hemi?unit((hemi.intensity-.45)/.88):curve(Math.min(h-5,21-h)/4)
-    const manual=choice(f.pupil),target=manual??(.86-.53*bright)
+    // Excitation is supplied by the resident. It never initiates a pose.
+    const drive=Math.max(unit(f.pulse),unit(f.laugh),unit(v.eyeWideLeft),unit(v.eyeWideRight))
+    const manual=choice(f.pupil),target=manual??unit(.86-.53*bright+.14*drive)
     if(pupil==null||(!info.alive&&manual!==lastChoice))pupil=target
     else if(dt&&!p.asleep){
       const tau=manual!=null&&f.skinEase>0?f.skinEase/3:target<pupil ? .22 : .74

@@ -1,30 +1,37 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {skinMaterial,eyeMaterial} from '../web/skin.js'
+import {skinMaterial,eyeMaterial,tintExposedSkin} from '../web/skin.js'
+import {createComplexion} from '../web/complexion.js'
 import {whiskers,maxWhiskers} from '../web/whiskers.js'
 import * as T from '../web/vendor/three.module.min.js'
+import {collarUV,farMotion,fitFrames,oralAperture} from '../web/head.js'
+import {look} from '../web/cast.js'
+import {proportions} from '../web/headlook.js'
 
 // UV seams duplicate vertices. Weld by position and count each side of
-// every edge below the head junction, including the cap inside the shirt.
-function closedCollar(g,bin,p){
+// every edge incident to the body ring. Only its 48 rim edges are open.
+function joinedNeck(g,bin,p){
   const view=i=>g.bufferViews[g.accessors[i].bufferView].byteOffset
   const pos=view(p.attributes.POSITION),idx=view(p.indices)
   assert.equal(g.accessors[p.indices].componentType,5123)
   const points=Array.from({length:g.accessors[p.attributes.POSITION].count},(_,i)=>
     [0,4,8].map(o=>Math.round(bin.readFloatLE(pos+i*12+o)*1e6)))
-  const edges=new Map()
+  const ring=points.slice(-48).map(String),edges=new Map()
+  const keyOf=(a,b)=>[String(a),String(b)].sort().join('|')
+  const rim=new Set(ring.map((p,i)=>keyOf(p,ring[(i+1)%48])))
+  assert.equal(rim.size,48)
   for(let i=0;i<g.accessors[p.indices].count;i+=3){
     const tri=[0,2,4].map(o=>points[bin.readUInt16LE(idx+i*2+o)])
     for(let j=0;j<3;j++){
       const a=tri[j],b=tri[(j+1)%3]
-      if(Math.min(a[1],b[1])>1460000)continue
-      const key=[String(a),String(b)].sort().join('|')
+      if(!ring.includes(String(a))&&!ring.includes(String(b)))continue
+      const key=keyOf(a,b)
       edges.set(key,(edges.get(key)||0)+1)
     }
   }
-  assert.ok(edges.size>500)
-  for(const [edge,count] of edges)assert.equal(count,2,edge)
+  for(const edge of rim)assert.equal(edges.get(edge),1,edge)
+  for(const [edge,count] of edges)if(!rim.has(edge))assert.equal(count,2,edge)
 }
 
 for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
@@ -32,7 +39,7 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
   assert.equal(raw.readUInt32LE(8),raw.length)
   assert.ok(raw.length<=13e6)
   const len=raw.readUInt32LE(12),g=JSON.parse(raw.subarray(20,20+len)),bin=raw.subarray(28+len)
-  let bytes=name==='leo'?512*512*4*4/3:0,near=0,far=0
+  let bytes=name==='leo'?512*512*4*4/3:0,near=0,far=0,farBytes=0
   const names=new Set()
   for(const m of g.meshes){
     const p=m.primitives[0],n=g.accessors[p.attributes.POSITION].count
@@ -42,16 +49,18 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
     else {far+=count/3;assert.equal(targets.length,0)}
     if(m.name==='Near_Neck'){
       far+=count/3
-      closedCollar(g,bin,p)
-      assert.ok(g.accessors[p.attributes.POSITION].min[1]<(name==='nia'?1.33:1.341))
-      for(const k of ['outfit_sporty','outfit_evening','body_neck_l','body_neck_r'])
-        assert.ok(m.extras.eggDeformations[k])
+      joinedNeck(g,bin,p)
+      assert.ok(Math.abs(g.accessors[p.attributes.POSITION].min[1]-(name==='nia'?1.461:1.472))<1e-6)
+      assert.ok(!Object.keys(m.extras.eggDeformations||{}).some(k=>k.startsWith('outfit_')))
+      bytes+=Math.max(0,28-targets.length)*16*n
     }
+    if(['Near_Lash','Near_Head','Near_Head_1','Near_Brow','Far_Head'].includes(m.name))bytes+=n*16 // paired-pose attributes
     if(m.name==='Near_Head'){
       assert.equal(m.extras.targetNames.length,67)
       for(const k of m.extras.targetNames)names.add(k)
       assert.ok(n<=8192)
     }
+    if(m.name==='Far_Head')farBytes=n*87*16 // one shared position-only palette
     for(const t of targets)assert.equal(g.accessors[t.POSITION].count,n)
     // r180 uploads a 4-float texel for position and another for a morph normal.
     const stride=targets.some(t=>t.NORMAL!=null)?2:1
@@ -82,10 +91,90 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
     faceSize=Math.max(faceSize,w)
     bytes+=Math.min(w,2048)*Math.min(h,2048)*4*4/3
   }
-  assert.ok(faceSize===2048||faceSize===4096)
-  bytes+=256*64
+  assert.equal(faceSize,4096)
+  const roots=readFileSync(new URL('../web/models/head-roots-'+name+'.bin',import.meta.url))
+  assert.equal(roots.length,512*256)
+  assert.ok(roots.includes(0)&&roots.some(v=>v>192))
+  bytes+=roots.length*4/3 // R8 root coverage with mipmaps
+  bytes+=256*64+128*128*4*4/3 // bone texture and shared pore tile
   console.log(name,near,far,raw.length,'file bytes, estimated',Math.ceil(bytes),'high GPU bytes')
   assert.ok(bytes<70e6)
+  assert.ok(farBytes>0&&bytes+farBytes<75e6)
+  console.log(name,'with animated far palette',Math.ceil(bytes+farBytes),'bytes')
+})
+
+test('the back collar samples throat pigment without disturbing the upper mapping or bind',()=>{
+  const position=new T.Float32BufferAttribute([.059,1.48,0,-.059,1.48,0,.06,1.54,0],3)
+  const uv=new T.Float32BufferAttribute([.71,.984,.29,.984,.81,.866],2)
+  const original=[...position.array]
+  collarUV({position,uv})
+  assert.deepEqual([...position.array],original)
+  assert.ok(uv.getX(0)<.64&&uv.getX(1)>.30)
+  assert.ok(Math.abs(uv.getX(2)-.81)<1e-6)
+})
+
+test('the far mesh inherits motion by bind point and leaves the scalp fixed',()=>{
+  const mesh=(name,points)=>{
+    const g=new T.BufferGeometry()
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3))
+    const o=new T.SkinnedMesh(g)
+    o.name=name
+    return o
+  }
+  const a=mesh('Near_Head',[1,2,3,4,5,6]),b=mesh('Far_Head',[4,5,6,7,8,9])
+  a.geometry.morphAttributes.position=[new T.Float32BufferAttribute([0,0,0,1,3,2],3)]
+  a.morphTargetDictionary={eyeBlinkLeft:0}
+  farMotion([a,b])
+  assert.equal(b.morphTargetDictionary.eyeBlinkLeft,0)
+  assert.deepEqual([...b.geometry.morphAttributes.position[0].array],[1,3,2,0,0,0])
+  assert.equal(b.geometry.morphTargetsRelative,true)
+})
+
+test('tooth light tracks separation including asymmetric speech and closure',()=>{
+  const g=new T.BufferGeometry(),p=[],aa=[],skew=[]
+  for(const x of [-13,0,13]){
+    for(const s of [1,-1]){
+      p.push(x/1000,1.539,.1395)
+      aa.push(0,s>0?.003:-.01,0)
+      skew.push(0,s>0?x*.0005:0,0)
+    }
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+  g.morphAttributes.position=[aa,skew].map(a=>new T.Float32BufferAttribute(a,3))
+  const weights=[0,0],out=new T.Vector3()
+  const read=oralAperture({geometry:g,morphTargetDictionary:{viseme_aa:0},morphTargetInfluences:weights},'nia')
+  read(out);assert.equal(out.length(),0)
+  weights[0]=.5;read(out)
+  assert.ok(out.distanceTo(new T.Vector3(6.5,6.5,6.5))<1e-5)
+  weights[0]=0;weights[1]=1;read(out)
+  assert.equal(out.x,0);assert.ok(out.z>6)
+})
+
+test('host profiles keep only fitted fields and validated cosmetics',()=>{
+  const a=look({face:{jaw:-2,eyes:.7,other:77},makeup:{lids:'red',lips:'#ab3456'},roots:'#685535'})
+  assert.deepEqual(a.face,{jaw:-1,eyes:.7})
+  assert.deepEqual(a.makeup,{lips:'#ab3456'})
+  assert.equal(a.roots,'#685535')
+  assert.deepEqual(proportions(a.face,{}).slice(0,5),[-1,0,0,0,.7])
+  const balanced=proportions(Array(12).fill(.5),{})
+  assert.ok(balanced.slice(0,8).every(x=>x===0))
+  assert.deepEqual(proportions(null,{}),Array(12).fill(0))
+})
+
+test('frame fitting seats wide temples once and ignores custom narrow glasses',()=>{
+  const mesh=new T.Mesh(new T.BufferGeometry())
+  const p=new T.Float32BufferAttribute([.089,1.6,.038,-.069,1.6,.153],3)
+  mesh.geometry.setAttribute('position',p)
+  mesh.name='Wear_glasses'
+  fitFrames(mesh,'nia')
+  const fitted=[...p.array]
+  assert.ok(Math.abs(p.getX(0)-.068886)<1e-6)
+  assert.ok(Math.abs(p.getX(1)+.063342)<1e-6)
+  fitFrames(mesh,'nia')
+  assert.deepEqual([...p.array],fitted)
+  mesh.geometry=mesh.geometry.clone()
+  fitFrames(mesh,'leo')
+  assert.deepEqual([...mesh.geometry.attributes.position.array],fitted)
 })
 
 test('skin swatches specify the full palette for both resident rigs',()=>{
@@ -129,9 +218,25 @@ test('tapered beard roots track a moving skin triangle and retain constant lengt
   assert.equal(position.getY(0),y)
 })
 
+test('neutral shoulder and leg maps follow the arms without compounding their tint',()=>{
+  for(const name of ['Shoulders','Legs']){
+    const m=new T.MeshPhysicalMaterial({map:new T.Texture()})
+    m.name=name
+    for(const tone of ['#d39d80','#dea18c','#dea18c']){
+      const arm=skinMaterial({maps:{map:m.map},role:'arms',tone})
+      tintExposedSkin(m,tone,'high')
+      assert.ok(m.color.equals(arm.color))
+      assert.equal(m.userData.folds.length,12)
+      arm.dispose()
+    }
+    m.dispose()
+  }
+})
+
 test('skin and eye patches preserve Three skinning and use the physical light pass',()=>{
   const a=skinMaterial({maps:{name:'Head'}}),b=skinMaterial()
   assert.notEqual(a.userData.folds,b.userData.folds)
+  assert.equal(a.userData.folds.length,12)
   for(const m of [a,eyeMaterial(null)]){
     const s={...T.ShaderLib.physical,uniforms:{}}
     m.onBeforeCompile(s)
@@ -156,4 +261,23 @@ test('names vary twelve controls independently of casting order and preserve the
     assert.ok(Object.values(face).every(x=>Math.abs(x)<=1))
   }
   assert.deepEqual(values[2],faceSliders('Guest 2'))
+})
+
+test('excitation and light alter the pupil, explicit size wins and the iris edge stays fixed',()=>{
+  const material=eyeMaterial(null)
+  material.name='Eye'
+  const body={who:'nia',meshes:[{material}]}
+  const skin=createComplexion(body),shader={...T.ShaderLib.physical,uniforms:{}}
+  material.onBeforeCompile(shader)
+  assert.ok(shader.fragmentShader.includes('pupilUv(refracted)'))
+  const pupil=(hour,face={})=>{
+    for(let i=0;i<10;i++)skin.update({face},{alive:true,dt:1,s:{sky:{hour}}})
+    return shader.uniforms.eyeFilm.value[0]
+  }
+  const day=pupil(12)
+  assert.ok(pupil(23)>day)
+  assert.ok(pupil(12,{pulse:1})>day)
+  assert.ok(Math.abs(pupil(12,{pulse:1,pupil:.12})-.12)<.001)
+  assert.equal(shader.uniforms.irisScale.value,1)
+  material.dispose()
 })

@@ -25,7 +25,7 @@ def _iris(rgb, centers, r, angle, rng):
     base = (halves[0][1]+halves[1][1])*.5
     mix = fade(np.cos(angle), -.12, .12)[..., None]
     iris = sum(w*(s-mid) for w, (s, mid) in zip((mix, 1-mix), halves))
-    iris = base*(1.16, 1.24, 1.33) + 1.17*iris
+    iris = base*(1.2, 1.23, 1.27) + 1.17*iris
 
     # Short, branching fibres below the resolution of the source photograph.
     def strands(n, bend):
@@ -35,9 +35,9 @@ def _iris(rgb, centers, r, angle, rng):
     folds = strands(59, .029)
     collar = bell(r-.57-.034*folds-.012*rays, .036)
     crypts = noise(rng, r.shape, 4)
-    detail = 10*rays + 5*folds + 6*crypts + 3*noise(rng, r.shape)
+    detail = 14*rays + 6.5*folds + 8*crypts + 3*noise(rng, r.shape)
     iris += (detail*bell(r-.68, .27) + (15+7*crypts)*collar)[..., None]
-    iris *= (1-.59*fade(r+.009*folds, .83, .98))[..., None]
+    iris *= (1-.72*fade(r+.012*folds, .79, .97))[..., None]
     return 7 + (iris-7)*fade(r+.004*rays, .387, .42)[..., None]
 
 
@@ -67,7 +67,7 @@ def optics(who, rgb, centers=None):
         scale = rgb.shape[1]/1086
         centers = np.asarray(_CENTERS[who])*scale
     rng = np.random.default_rng(739 if who == 'nia' else 823)
-    globe = np.full((512, 1024, 3), (233, 228, 221), 'f')
+    globe = np.full((512, 1024, 3), (225, 218, 215), 'f')
     # One texel in either direction spans 1/512 in the shader's (2u, v) metric.
     front = globe[64:448, 320:704]
     y, x = np.mgrid[:384, :384].astype('f') - 191.5
