@@ -92,6 +92,9 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
     const j=Math.floor(random01()*(i+1)),v=order[i];order[i]=order[j];order[j]=v
   }
   const {rest,links}=facial?{rest:new Float32Array(24),links:new Uint8Array(n)}:bindChains(g,order,long?64:24)
+  const surface=style==='long'&&!headwear?order.filter(i=>info[i*4]&16):[]
+  const volume=surface.length>0
+  const inside=volume?order.filter(i=>!(info[i*4]&16)):order
   // Add curvature in the worker. The GPU still needs one fetch per
   // vertex. The 24-knot file remains the source for the motion field.
   const width=1024,rows=Math.ceil((strands+clusters)*steps*(low?1:2)/width)
@@ -130,13 +133,15 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
   }
   const spread=facial?1.58:long?1.66:1.9
   const stroke=new Float32Array(k*3),curve=new Float32Array(k*3),clumps=[]
-  for(let i=0;i<n;i++)if(!(info[i*4]&1)&&i>=768&&!facial)clumps.push(i)
+  for(let i=0;i<n;i++)if(!(info[i*4]&(volume?17:1))&&i>=768&&!facial)clumps.push(i)
   // Space a bounded number of wisps through the shuffled prefix. They
   // leave a lock over its last few millimetres and never form a shell.
   let wisps=0
   for(let i=0;i<strands+clusters;i++){
-    const shell=i<clusters,idx=shell&&!facial?clumps[Math.floor(random01()*clumps.length)]:order[(i+clusters)%order.length]
-    const layer=shell?0:Math.min(2,Math.floor((i-clusters)*3/strands))
+    const shell=i<clusters,progress=(i-clusters)/strands
+    const layer=shell?0:volume?(progress<.29?0:progress<.64?1:2):Math.min(2,Math.floor(progress*3))
+    const bank=volume&&layer?surface:inside
+    const idx=shell&&!facial?clumps[Math.floor(random01()*clumps.length)]:bank[(i+clusters)%bank.length]
     const root=idx*k*3,flags=facial?0:info[idx*4],baby=flags&1
     const neck=['short','part','fade','curls'].includes(style)&&xyz[root+2]<-960?clamp((-xyz[root+1]-465)/1390,0,1):0
     const nape=neck>.32
@@ -165,7 +170,10 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
       const limit=scalp[j+1]*(1-t)+scalp[l+1]*t
       edge=clamp((y/32000-limit+.0002)/.015,0,1)
     }
-    const end=shell?.965:layered&&!long?(.84+.16*random01())*(.41+.59*edge):loose?peel:nape?.89-random01()*.33:1-random01()*(long?(layered?.034:.046):.112)
+    const temple=style==='short'?clamp((Math.abs(x)-1700)/420,0,1)
+      *clamp((z-380)/770,0,1)*clamp((y+128)/580,0,1):0
+    const cutDepth=Math.max(.41+.59*edge,.79*temple)
+    const end=shell?.965:layered&&!long?(.84+.16*random01())*cutDepth:loose?peel:nape?.89-random01()*.33:1-random01()*(long?(layered?.034:.046):.112)
     const gain=facial?.58:info[idx*4+1]/255
     attr[4*i]=baby?144:links[idx]
     attr[4*i+1]=clamp(65+gain*119+rand()*17+(baby||loose?42:0)+(i%31===7?21:0),0,255)
@@ -197,7 +205,7 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
           p+=32*lift*(c===0?nx:c===1?ny:nz)/norm
         }
         if(shell&&!facial){
-          const inset=long?6:3
+          const inset=volume?10:long?6:3
           const down=clamp((-xyz[root+3*a+1]/32-55)/100,0,1)
           const axis=c===0?p/3100:c===1?p/3500*(1-down):p/4000
           p-=32*inset*clamp(axis,-1,1)*Math.min(1,t*8)
@@ -280,7 +288,7 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
     }
   }
   const rim=low||facial?null:layered?roots(scalp,!long,long&&!headwear,random01):hairline(scalp,cropped(style),style==='fade',random01)
-  return {style,layered,fly:layered&&!headwear&&!low?300:0,rim,center:groom.center,k:steps,rows,width,strands,clusters,rest,scalp,data,attr}
+  return {style,layered,volume,fly:layered&&!headwear&&!low?300:0,rim,center:groom.center,k:steps,rows,width,strands,clusters,rest,scalp,data,attr}
 }
 
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){

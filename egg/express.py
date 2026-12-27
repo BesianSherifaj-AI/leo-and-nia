@@ -6,7 +6,7 @@ What stands in square brackets is what the body does, from the next word on. Not
 words themselves: without brackets the face stays calm. The result is a checked list of cues for express.js."""
 import re
 
-RULES = """Choose a face movement or none. Breathing, blinking, small eye movements and lips with real sound happen naturally; nothing else is chosen for you. Use brackets before words or alone. Commas blend movements, brackets play in order, direct repeats count once. [relax] eases to rest. Combine concrete movements, for example [left brow up .6 + right eyes closed .25], [left mouth corner up .4 + right mouth corner down .3 + nose wrinkled .2], [jaw left .25 + tongue out .3 + tilt right 5 degrees].
+RULES = """Choose a face movement or none. Breathing, blinking, small eye movements and lips with real sound happen naturally; nothing else is chosen for you. Use brackets before words or alone. Commas blend movements, brackets play in order, direct repeats count once. [relax] eases to rest. Whole faces have names: smile, genuine smile, grin, smirk, laugh, sadness, anger, fear, disgust, surprise, contempt, pride, shyness, boredom, tiredness, concentration, doubt, relief. Or combine concrete movements, for example [left brow up .6 + right eyes closed .25], [left mouth corner up .4 + right mouth corner down .3 + nose wrinkled .2], [jaw left .25 + tongue out .3 + tilt right 5 degrees].
 Use left or right for paired brows, lids, cheeks and mouth corners. Other controls: lid closure, flare either nostril, pressed or rolled lips, chin, jaw, puff or suck cheeks, tongue, blush, pale skin, watery eyes, tears, head tilt. Strength is 0 to 1. Keep holds the slow base until changed. A timed face movement has a positive duration up to 30 seconds, eases in, holds, falls, and starts on its spoken word; at most three can overlap. Look up, down, away, at a name or at their eyes or mouth. Focus .5m to 100m; gaze auto, blink off/on, lids 0 to 1 or release lids.
 Breath depth and speed use 0 to 1, with .5 at the usual pace; auto releases either control. Set either with breath depth .7 or breath speed .4. Voice controls include quieter, louder, slower, faster, higher, lower, whisper, shout, tremble 0 to 1 or steady voice, trail off, stress one word, pause .4s, laugh aloud, giggle, sigh, hm, gasp, cough, hum and hold/resume breath.
 Turn or tilt the head, nod, shake head, chin up/down, or lean. Move either hand or both; name a place or a person to point at. Save a still pose with [save face NAME]. Record a sequence with [record face NAME] then [end face]. [use face NAME] recalls it; [share face NAME] shares it; [use face NAME from PERSON] uses theirs."""
@@ -39,18 +39,19 @@ FACE = {
 # Legacy pose names remain readable in old answers; new knowledge uses muscles and combinations.
 # They are invoked only by an explicit bracket and never reach the observer.
 POSES = {
-    "genuine smile": {"mouth corners up": 1, "cheeks up": .38, "lower lids up": .23, "eye corners tightened": .43, "laughing cheeks": .24, "upper lip up": .21, "lower lip down": .22},
+    "genuine smile": {"mouth corners up": 1, "cheeks up": .48, "lower lids up": .34, "eye corners tightened": .46, "laughing cheeks": .32, "upper lip up": .24, "lower lip down": .22},
     "polite smile": {"mouth corners up": .58, "mouth corners tightened": .18, "lips pressed": .12},
-    "sadness": {"inner brows up": 1, "brows down": .42, "mouth corners down": .93, "lower lip raised": .22, "chin tightened": .48, "heavy lids": .24},
-    "anger": {"brows down": 1, "eyes wide": .32, "lower lids up": .61, "nose wrinkled": .27, "lips pressed": 1, "jaw forward": .11, "mouth corners down": .66, "chin tightened": .62},
-    "fear": {"inner brows up": .94, "brows up": .74, "brows down": .38, "eyes wide": 1, "lower lids up": .38, "mouth stretched": .84, "jaw open": .48},
-    "disgust": {"nose wrinkled": 1, "upper lip up": .94, "cheeks up": .31, "squint": .36, "lower lip raised": .32, "mouth corners down": .56, "brows down": .64, "nose creases": .82},
-    "surprise": {"inner brows up": .87, "brows up": 1, "eyes wide": 1, "jaw open": .8, "lips rounded": .24},
+    "sadness": {"inner brows up": 1, "brows down": .32, "mouth corners down": .83, "lower lip raised": .18, "chin tightened": .35, "heavy lids": .34},
+    "anger": {"brows down": 1, "brows knitted": .76, "heavy lids": .3, "lower lids up": .23, "lips pressed": .76, "mouth corners down": .6, "chin tightened": .18, "jaw forward": .1},
+    "fear": {"inner brows up": .96, "brows up": .52, "brows down": .38, "brows knitted": .7, "eyes wide": .72, "lower lids up": .54, "mouth stretched": .68, "mouth corners down": .51, "upper lip up": .12, "jaw open": .24},
+    "disgust": {"nose wrinkled": 1, "upper lip up": .84, "cheeks up": .23, "squint": .43, "lower lip raised": .31, "mouth corners down": .49, "brows down": .38, "nose creases": .9},
+    "surprise": {"inner brows up": .82, "brows up": 1, "eyes wide": .13, "jaw open": .64, "lips rounded": .34, "mouth corners down": .16},
+    "contempt": {"mouth corners tightened": .94, "mouth corners up": .37, "upper lip up": .32, "squint": .38, "brows up": .31},
     "pride": {"mouth corners up": .66, "dimples": .6, "lower lids up": .44, "heavy lids": .29, "brows up": .18, "mouth closed": .39, "nod": 13},
     "shyness": {"mouth corners up": .51, "cheeks up": .28, "eyes closed": .12, "lips pressed": .41, "lower lip rolled in": .24, "nod": -16, "tilt": 6},
     "boredom": {"heavy lids": .64, "mouth corners down": .53, "mouth stretched": .23, "lips pressed": .54, "tilt": -4, "brows up": .17},
-    "tiredness": {"heavy lids": .91, "eyes closed": .17, "inner brows up": .38, "brows down": .14, "jaw open": .15, "mouth corners down": .25, "nod": -5},
-    "concentration": {"brows down": .66, "squint": .39, "lower lids up": .24, "lips pressed": .58, "mouth stretched": .09, "nod": -5},
+    "tiredness": {"heavy lids": 1, "eyes closed": .17, "inner brows up": .25, "jaw open": .15, "mouth corners down": .41, "nod": -8},
+    "concentration": {"brows down": .44, "brows knitted": .36, "squint": .27, "lips pushed out": .26, "mouth corners down": .41, "nod": -5},
     "doubt": {"brows up": 1, "inner brows up": .76, "eyes wide": .28, "dimples": .6, "mouth corners down": .55, "lips pressed": .48},
     "relief": {"inner brows up": .14, "eyes closed": .48, "cheeks up": .24, "mouth corners up": .32, "jaw open": .12, "nod": 4},
 }
@@ -60,6 +61,7 @@ ALIASES = {
     "proud": "pride", "shy": "shyness", "bored": "boredom", "tired": "tiredness", "sleepy": "tiredness",
     "concentrate": "concentration", "focused": "concentration", "doubtful": "doubt", "skeptical": "doubt",
     "sceptical": "doubt", "relieved": "relief",
+    "joy": "genuine smile", "thinking": "concentration",
 }
 PAIRED = {"brows up": "brow up", "brows down": "brow down", "eyes wide": "eye wide", "squint": "squint", "eyes closed": "eye closed", "cheeks up": "cheek up", "cheeks sucked": "cheek sucked", "mouth corners up": "mouth corner up",
           "inner brows up": "inner brow up", "lower lids up": "lower lid up", "eye corners tightened": "eye corner tightened",
@@ -668,6 +670,9 @@ def _part(t, side, level, amount, degrees, at, seconds, keep, cue, extra, tone):
     if pose is POSES["doubt"] and not side:
         # The default has two contrasting brows. A chosen side moves only that side.
         muscles = {**muscles, "left brow down": .64, "left squint": .48}
+        side = "right"
+    if pose is POSES["contempt"] and not side:
+        muscles = {**muscles, "left mouth corner down": .54, "left lips pressed": .34}
         side = "right"
     if name in ("smirk", "wink") and not side:
         side = "right"
