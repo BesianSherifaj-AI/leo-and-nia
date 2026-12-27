@@ -654,3 +654,24 @@ test('a valve without a wire is closed by hand, and the sprinkler stops',()=>{
   // Wired to a lever, it follows the lever.
   t.links.push({a:'bat.plus',b:'valve.in'});assert.match(setControl(s,'t1','valve',1).text||setControl(s,'t1','valve',1).message,/follows its wire/)
 })
+test('moving a lever inside a design is left out with a word, and a part names its own settings',()=>{
+  const told=[],ops=t=>{told.length=0;return sheet(lines(t),null,{},told)},start='new assembly v; add f frame; add le lever on f top; '
+  assert.ok(ops(start+'set le 1; save').some(q=>q.op==='save'));assert.match(told.join(' '),/set le 1 was left out: le is moved on the built machine, there it starts at 0/)
+  assert.ok(!ops(start+'set le position 1').some(q=>q.op==='set'))
+  assert.deepEqual(ops('new assembly v; add v valve; set v .5').filter(q=>q.op==='set').map(q=>[q.key,q.value]),[['open',.5]])
+  assert.throws(()=>ops('new assembly v; add t tank; set t 1'),/t is a tank\. In a design it is set t KEY NUMBER, and its keys are kg, fill\./)
+})
+test('two wheels on one motor stand behind each other, and a bare motor runs free',()=>{
+  const told=[],start='new assembly v; add f frame; add m motor on f bottom; ',links=t=>{told.length=0;return sheet(lines(start+t),null,{},told).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)}
+  for(const t of ['add w wheel on m.shaft; add x wheel on m.shaft','add w wheel; add x wheel; fit m.shaft w.shaft; fit m.shaft x.shaft']){
+    assert.ok(links(t).some(q=>/^(w\.through x\.shaft|x\.shaft w\.through)$/.test(q)),t+' '+links(t));assert.match(told.join(' '),/x sits behind w on the shaft of m \(w\.through\)/)
+  }
+  // An axle end that is taken stays taken, its other end is told.
+  assert.throws(()=>links('add a axle on m shaft; add w wheel on a left'),/a\.b is free/)
+  assert.match(machineFacts([{id:'m',kind:'motor'}],{m:{powered:true,radSec:20,bare:true}})[0],/m motor running, nothing sits on its shaft/)
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:start+'add b battery on f top; add l lever on f top left; power b m l; wire l.out m.in; test; save; build'}]});assert.ok(r.job,r.text)
+  const t={...r.job.thing,id:'t1',x:p.x,y:0,z:p.z,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
+  setControl(s,'t1','l',1);for(let i=0;i<12;i++)tick(s,.05)
+  const q=s.work.devices.t1.signals.m;assert.equal(q.radSec,20);assert.ok(q.amps<.2)
+})

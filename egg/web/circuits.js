@@ -68,6 +68,7 @@ for(const kind of hubs){
 }
 // A supply can bias a control high. It is still a signal, never a return wire.
 export const highInput=(x,y)=>x.type==='power'&&x.dir==='out'&&y.type==='signal'&&y.dir==='in'
+export const settingsOf=kind=>Object.keys(settings).filter(k=>k==='kg'||Object.hasOwn(parts[kind].ratings,k)||k==='channel'&&['receiver','transmitter'].includes(kind))
 export function partSpec(p){
   const {kind,id,params={}}=p
   if(!Object.hasOwn(parts,kind))bad(id,'','kind','unknown part '+kind)
@@ -77,7 +78,7 @@ export function partSpec(p){
   const ratio=size.map((v,i)=>v/def.sizes.medium[i]),volume=ratio[0]*ratio[1]*ratio[2],length=Math.cbrt(volume)
   if(!params||typeof params!=='object'||Array.isArray(params))bad(id,'','params','expected part settings')
   for(const [name,value] of Object.entries(params)){
-    if(!Object.hasOwn(settings,name)||!(Object.hasOwn(def.ratings,name)||name==='kg'||name==='channel'&&['receiver','transmitter'].includes(kind)))bad(id,'','params',kind+' has no '+name+' setting')
+    if(!settingsOf(kind).includes(name))bad(id,'','params',kind+' has no '+name+' setting')
     const [lo,hi]=settings[name]
     if(!Number.isFinite(value)||value<lo||value>hi||name==='channel'&&!Number.isInteger(value))bad(id,'','params',name+' '+value+' must be '+lo+' to '+hi+(name==='channel'?' (whole numbers)':''))
   }
@@ -337,6 +338,7 @@ function temperature(c,p,amps,excess,reason){
   Object.assign(signals[id],{powered:false,smoke:true,plus:0})
   faults.push(fault(id,'plus','smoke',id+' damaged by '+reason+' at '+digits(amps)+' A. Replace the part'))
 }
+const bareShaft=(c,p)=>motors.has(p.kind)&&p.kind!=='servo'&&!!c.connected&&!c.connected.has(p.id+'.shaft')
 function draw(c,p){
   const {id,kind}=p,{ratings:r}=c.specs.get(id),q=c.signals[id],sensor=c.sensors[id]
   if(c.d.damage[id])return 0
@@ -348,7 +350,8 @@ function draw(c,p){
       return 0
     }
     const command=unit(q.in)?q.in:0,loadNm=view('loadNm'),load=Math.abs(loadNm)/r.maxNm
-    const speed=view('radSec'),error=kind!=='servo'?Math.abs(command-speed/r.radSec):Math.abs(command-view('angleRad')/r.angleRad)
+    // Nothing on the shaft holds it back.
+    const speed=bareShaft(c,p)?command*r.radSec:view('radSec'),error=kind!=='servo'?Math.abs(command-speed/r.radSec):Math.abs(command-view('angleRad')/r.angleRad)
     const effort=Math.min(1,Math.max(error,load))
     const amps=r.A*(.025+.125*Math.abs(command)+.85*effort)
     q.radSec=speed;q.loadNm=loadNm
@@ -572,6 +575,7 @@ function evaluate(c,radio){
         q.steps=Math.round(target.radSec/unit)
       }
       c.drives[id]={...target,maxNm:q.maxNm}
+      if(bareShaft(c,p)){q.radSec=target.radSec;q.bare=true}
     }
     if(lights.has(kind)){
       if(Math.abs(q.in)>1)c.faults.push(fault(id,'in','range',id+'.in '+digits(q.in)+' exceeds full brightness at 1'))

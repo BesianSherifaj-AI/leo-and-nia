@@ -1,8 +1,8 @@
 // A compact notation for the same editable parts and links. No implicit parts,
 // programs or networks. Every mount, supply and connection is named by the maker.
 import {machineLine} from './machineSheet.js'
-import {settings,sources} from './machineKit.js'
-import {shaftPoint,highInput,parts as catalogue,partSpec,rotate,extents} from './circuits.js'
+import {settings,sources,controls as handControls} from './machineKit.js'
+import {shaftPoint,highInput,parts as catalogue,partSpec,rotate,extents,settingsOf} from './circuits.js'
 
 const measures=/^([-+]?(?:\d+\.?\d*|\.\d+))(mm|cm|m)$/i
 function tokensOf(line){
@@ -135,9 +135,26 @@ export function sheet(rows,initial,shelf={},notices=[]){
   // Resolve before positioning. The second connection uses the far face of the hub.
   function ends(a,b){
     const used=name=>links.some(l=>l.a===name||l.b===name)
+    // A motor has a single shaft. What comes second on it sits behind the first.
+    const behind=(name,peer)=>{
+      const turns=p=>Object.entries(partSpec(p).ports).filter(([,q])=>q.type==='shaft').map(([k])=>k)
+      const [guest,pin]=peer.split('.')
+      if(!used(name)||!/^(shaft|through)$/.test(pin)&&parts.get(guest)?.kind!=='axle')return name
+      const start=name.split('.')[0]
+      if(turns(find(start)).length!==1||partSpec(find(start)).ports[name.split('.')[1]]?.type!=='shaft')return name
+      let at=name
+      for(let i=0;i<12&&used(at);i++){
+        const link=links.find(l=>l.a===at||l.b===at),[next,pin]=(link.a===at?link.b:link.a).split('.')
+        const far={shaft:'through',through:'shaft'}[pin]||find(next).kind==='axle'&&{a:'b',b:'a'}[pin]
+        if(next===peer.split('.')[0]||!far||!partSpec(find(next)).ports[far])return name
+        at=next+'.'+far
+      }
+      if(at!==name)notices.push(peer.split('.')[0]+' sits behind '+at.split('.')[0]+' on the shaft of '+start+' ('+at+').')
+      return at
+    }
     const side=(name,peer)=>{
       const [id,k]=name.split('.'),other=id+'.through'
-      if(k!=='shaft'||!used(name)||used(other)||!catalogue[find(id).kind].ports.through)return name
+      if(k!=='shaft'||!used(name)||used(other)||!catalogue[find(id).kind].ports.through)return behind(name,peer)
       notices.push(peer.split('.')[0]+' sits on the other side of '+id+' ('+other+').')
       return other
     }
@@ -308,7 +325,8 @@ export function sheet(rows,initial,shelf={},notices=[]){
           if(given===2||given===1&&kind!=='axle'||given===3&&tokens.slice(0,3).some(n=>Number(n)<.001)){
             if(tokens.splice(0,given).some(Number))notices.push(id+' sits on '+at.join('.')+', the numbers behind it were left out.')
           }
-          axis={part:find(at[0]),pin:ends(at.join('.'),id+'.'+own)[0].split('.')[1],own}
+          const [on,pin]=ends(at.join('.'),id+'.'+own)[0].split('.')
+          axis={part:find(on),pin,own}
         }else if(tokens[0]==='on'){
           word();base=find(word())
           if(!Object.hasOwn(faces,tokens[0]))throw Error('on '+base.id+' needs one of its faces: '+Object.keys(faces).join(', ')+'.'+(tokens.length?' This has '+tokens[0]+'.':''))
@@ -417,7 +435,15 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(parts.has(id))parts.set(id,{...find(id),[key]:values})
         ops.push({op,id,[key]:values})
       }else if(op==='set'){
-        if(tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set '+tokens[0]+' '+(Object.keys(settings)[0]||'KEY')+' '+tokens[1]+'. The lever or button of a built machine is moved on its own: set '+tokens[0]+' '+tokens[1]+', while you hold that machine.')
+        const id=tokens[0],p=parts.get(id)
+        if(p&&['valve','tap'].includes(p.kind)&&tokens.length===2)tokens.splice(1,0,'open')
+        // A lever is no part of the plan until it is built. The rest of the sheet still counts.
+        if(p&&handControls.has(p.kind)&&Number.isFinite(Number(tokens.at(-1)))&&!settingsOf(p.kind).includes(tokens[1])){
+          notices.push(line+' was left out: '+id+' is moved on the built machine, there it starts at 0.')
+          continue
+        }
+        if(!p&&tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set tank fill 0.5. The lever or button of a built machine is moved on its own: set '+id+' '+tokens[1]+', while you hold that machine.')
+        if(p&&!settingsOf(p.kind).includes(tokens[1]))throw Error(id+' is a '+p.kind+'. In a design it is set '+id+' KEY NUMBER, and its keys are '+settingsOf(p.kind).join(', ')+'.')
         ops.push({op,id:word(),key:word(),value:num(word())})
       }
       else if(op==='size'){ops.push({op,size:word()});roomy=null}
