@@ -31,7 +31,8 @@ import {phoneStep} from './phone.js'
 import {tickPhones} from './messages.js'
 import {placeCommand} from './plans.js'
 import {isLocked} from './locks.js'
-export const openOps=['arena','phone','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+import {mirrorAction,mirrorStep} from './hair-mirror.js'
+export const openOps=['hair','arena','phone','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -40,6 +41,7 @@ const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?clamp(Number(v),a,b):d
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)?{x:clamp(v.x,-land.edge,land.edge),z:clamp(v.z,-land.edge,land.edge),...(Number.isFinite(v.yaw)?{yaw:v.yaw}:{})}:null
 export function openStep(s,a){
+  if(a.op==='hair')return mirrorAction(a)
   if(a.op==='phone')return {op:'phone',script:String(a.script||'').slice(0,560),target:''}
   const step={op:a.op,target:'',amount:0}
   if(a.op==='arena')step.command=text(a.command,220)
@@ -177,6 +179,7 @@ function blend(p,from,to,f){
 const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
 
 export function open(s,n,p,a,dt,end,k){
+  if(a.op==='hair')return mirrorStep(s,n,p,a,dt,end,k,walk,face)
   if(a.op==='phone')return phoneStep(s,n,p,a,end,k)
   if(a.op==='editor'){
     const r=placeCommand(s,n,a.cmd);if(!r.hand)return end(r.ok,r.text)

@@ -73,7 +73,7 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
   const g=comb(groom,style,headwear),{n,k,xyz,info}=g
   const facial=style==='beard',long=draped(style)
   // Keep the motion, shadow and coarse layers registered with the detail cards.
-  const layered=style==='short'||style==='long'
+  const layered=['short','long','bob','curly','halfup','part','curls'].includes(style)
   const steps=layered?(long?32:9):long?(style==='bob'?26:41):k
   const count=layered?Math.floor((beard>2?26300:long?31900:33800)/(2*(steps-1))):facial?910:Math.floor((beard>2?36700:44100)/(2*(steps-1)))
   const clusters=facial?55:long?136:style==='cap'?145:165
@@ -98,23 +98,22 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
     // spacing between the rear rows without burying the short nape.
     const rear=1.043+.009*clamp((xyz[root+1]+1150)/990,0,1)
     const crown=clamp((xyz[root+1]-1450)/1500,0,1)
-    const fill=style==='long'||style==='fringe'||style==='wavy'
+    const fill=style==='long'||style==='fringe'
       ?.049*clamp((Math.abs(xyz[root]-140)-150)/950,0,1):long?.058:.052
-    const liftScale=style==='long'?1.023+(back?.019:0):style==='short'?1.026+.006*crown:(headwear?.012:fill)*crown+(back?rear:part?(xyz[root+2]<800?1.022:1.011):i<1920?1.020:1.012)
+    const liftScale=long&&layered?1.025+(back?.019:0):cropped(style)&&layered?1.033+.005*crown:(headwear?.012:fill)*crown+(back?rear:part?(xyz[root+2]<800?1.022:1.011):i<1920?1.020:1.012)
     for(let c=0;c<3;c++){
       const p=xyz[root+c],lift=xyz[root+3+c]-p
       scalp[i+c]=(p*liftScale+.018*lift)/32000
     }
   }
-  // The guide bake leaves a margin between the cap and the outer row
-  // of follicles. Extend the lining along the last measured tangent.
+  // The frozen forehead and sideburns are in the bake. Only the
+  // recessed rear margin still needs the last row extended.
   if(layered)for(let i=704*3;i<scalp.length;i+=3){
     const delta=[0,1,2].map(c=>scalp[i+c]-scalp[i+c-192])
     const span=Math.hypot(...delta)
     const angle=Math.abs(Math.atan2(scalp[i],scalp[i+2]))
-    // Round off the sideburn notch above the ear.
-    const notch=Math.exp(-(((angle-1.12)/.161)**2))
-    const amount=(long?.001-.016*notch:.009-.003*notch)/Math.max(span,.001)
+    const rear=clamp((angle-1.81)/.48,0,1)
+    const amount=(.001+rear*(long?.002:.007))/Math.max(span,.001)
     for(let c=0;c<3;c++)scalp[i+c]+=delta[c]*amount
   }
   const spread=facial?1.58:long?1.66:1.9
@@ -163,7 +162,7 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
     if(loose)attr[4*i+2]=Math.round(10+peel*52)
     if((nape||baby)&&!shell)attr[4*i+2]=84
     if(style==='fade'&&!shell&&y<1000&&!loose)attr[4*i+2]=88
-    if((style==='bun'||style==='tied')&&(flags&4)&&!shell&&!loose)attr[4*i+2]=108
+    if(style==='tied'&&(flags&4)&&!shell&&!loose)attr[4*i+2]=108
     if(layered&&!shell){
       attr[4*i+2]=baby?84:[238,171,121][layer]
       if(!long)attr[4*i+1]=clamp(attr[4*i+1]+(layer-1)*29,55,245)
@@ -195,6 +194,16 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
         const w=c===0?wiggle:c===1?Math.cos(phase+t*7):Math.sin(phase+t*9)
         p+=32*(offset*held+fuzz*(sway+w+rand()*.055)+drift*((c===0?nx:c===1?ny:nz)/norm+w*.42))
         stroke[3*l+c]=p
+      }
+      // Comb the outermost fine locks across the intersections of the
+      // banks. Their roots and lower lengths remain on the same guide.
+      if(style==='long'&&!headwear&&!shell&&layer===2&&rim>.8){
+        const j=3*l,h=stroke[j+1]/32,d=stroke[j+2]/32,X=stroke[j]/32
+        const f=clamp((h-17)/45,0,1)*clamp(t*16,0,1)
+        const lift=f*(2.8+.85*wave+1.2*wiggle)*clamp((d+88)/69,0,1)
+        stroke[j]+=32*lift*X/100
+        stroke[j+1]+=32*lift*h/110
+        stroke[j+2]+=32*lift*d/130
       }
       if((style==='cap'||headwear)&&!facial&&stroke[3*l+1]>640){
         // A compressed ellipsoid leaves clearance under the stitched crown.
@@ -228,7 +237,10 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
       let tx=data[b]-data[a],ty=data[b+1]-data[a+1],tz=data[b+2]-data[a+2]
       const len=Math.sqrt(tx*tx+ty*ty+tz*tz)||1
       tx/=len;ty/=len;tz/=len
-      const xx=data[j],yy=Math.max(0,data[j+1]),zz=data[j+2]*.71
+      // Let the draped cards turn with the chest under the jaw. A
+      // radial frame here would show narrow edges over the shirt.
+      const chest=style==='long'&&(flags&4)?clamp((-data[j+1]-1830)/2130,0,1):0
+      const xx=data[j]*(1-.73*chest),yy=Math.max(0,data[j+1]),zz=data[j+2]*.71+1200*chest
       const rx=ty*zz-tz*yy,ry=tz*xx-tx*zz,rz=tx*yy-ty*xx
       const align=(sx*rx+sy*ry+sz*rz<0?-1:1)*(l?.28:1)/(Math.sqrt(rx*rx+ry*ry+rz*rz)||1)
       const dot=sx*tx+sy*ty+sz*tz

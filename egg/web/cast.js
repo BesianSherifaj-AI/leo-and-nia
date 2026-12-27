@@ -1,7 +1,7 @@
 // Who lives here. The host may add up to thirty residents and change every one of them.
 export const MOST=30
 export const outfits=['casual','sporty','evening']
-import {hairStyles as styles} from './hair-choice.js'
+import {hairStyles as styles,savedHairStyle} from './hair-choice.js'
 export {styles}
 export const looks={
   Leo:{skin:'#d39d80',hair:'#49312b',shirt:'#19756c',pants:'#253748',style:'short',size:1,tag:'#198574'},
@@ -21,6 +21,7 @@ export function member(name,o={}){
 }
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 export function look(o={}){
+  const cut=savedHairStyle(o.style)
   const pick=(k,list)=>color(o[k])||list[Math.floor(Math.random()*list.length)]
   return {skin:pick('skin',['#f0c6a4','#d99a73','#bf8058','#ab6847','#7d4a33','#5b3626']),hair:pick('hair',['#2b2024','#49312b','#7a4a2c','#b0763c','#d9b36a','#8a8f98','#b0412f','#3f5fa8']),
     shirt:pick('shirt',['#19756c','#d9503e','#e0a030','#4965a3','#7e58b5','#4c9a4f','#e07a9a','#2b3f73','#c96b2c']),pants:pick('pants',['#253748','#435771','#89684b','#3c3c44','#5a4a6a','#4f6147']),
@@ -28,7 +29,7 @@ export function look(o={}){
     ...(color(o.roots)?{roots:color(o.roots)}:{}),
     ...(['hat','hood',''].includes(o.headwear)?{headwear:o.headwear}:{}),
     ...(o.beard!=null?{beard:o.beard===true?14:Math.max(0,Math.min(54,Number(o.beard)||0))}:{}),
-    style:styles.includes(o.style)?o.style:styles[Math.floor(Math.random()*styles.length)],size:Math.max(.7,Math.min(1.2,Number(o.size)||1)),tag:color(o.tag)||color(o.shirt)||null,...(['man','woman'].includes(o.body)?{body:o.body}:{})}
+    style:styles.includes(cut)?cut:styles[Math.floor(Math.random()*styles.length)],size:Math.max(.7,Math.min(1.2,Number(o.size)||1)),tag:color(o.tag)||color(o.shirt)||null,...(['man','woman'].includes(o.body)?{body:o.body}:{})}
 }
 export const voice=(o={})=>({name:text(o?.name,80),rate:Math.max(-6,Math.min(6,Math.round(Number(o?.rate)||0))),pitch:Math.max(-10,Math.min(10,Math.round(Number(o?.pitch)||0)))})
 export function checkName(s,raw){
