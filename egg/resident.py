@@ -779,6 +779,16 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         item = schema["properties"]["strokes"]["items"]
         kept = []
         for i, stroke in enumerate(raw["strokes"], 1):
+            group = stroke.get("group") if isinstance(stroke, dict) else None
+            if isinstance(group, list) and 0 < len(group) <= 24:
+                member = item["properties"]["group"]["items"]
+                valid = []
+                for j, child in enumerate(group, 1):
+                    if _fits(child, member):
+                        valid.append(child)
+                    else:
+                        skipped.append(f"stroke {i}, entry {j}: " + mismatch(child, member))
+                stroke = {**stroke, "group": valid}
             if _fits(stroke, item):
                 kept.append(stroke)
             else:

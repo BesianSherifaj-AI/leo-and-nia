@@ -1,4 +1,4 @@
-import {partSpec,rotate,checkAssembly,runDevices,setControl} from './circuits.js'
+import {shaftPoint,partSpec,rotate,checkAssembly,runDevices,setControl} from './circuits.js'
 import {sources} from './machineKit.js'
 const vec=(v,k)=>v.map(x=>x*k)
 export function machineLine(op,tokens,ctx){
@@ -24,16 +24,17 @@ export function machineLine(op,tokens,ctx){
       else throw Error('Choose sockets: connect '+a+'.PIN to '+b+'.PIN. List the part for its pins.')
     }
   }else if(op==='snap'){
-    const a=word(),b=word(),[base,from='shaft',badA]=a.split('.'),[id,to='shaft',badB]=b.split('.')
+    const full=n=>n.includes('.')?n:n+'.shaft'
+    const [a,b]=ctx.ends(full(word()),full(word())),[base,from='shaft',badA]=a.split('.'),[id,to='shaft',badB]=b.split('.')
     if(badA!=null||badB!=null)throw Error('Use ID.PIN for each shaft.')
-    const left=find(base),right=find(id),x=partSpec(left).ports[from],y=partSpec(right).ports[to]
+    const left=find(base),right=find(id),l=partSpec(left),r=partSpec(right),x=l.ports[from],y=r.ports[to]
     if(x?.type!=='shaft'||y?.type!=='shaft')throw Error('Snap needs two shafts. Use .a or .b on a transmission.')
-    const rot=[...left.rot],u=rotate(x.at,rot)
-    if(x.axis[0]*y.axis[0]>0&&y.at[0]!==0){
+    const rot=[...left.rot],a0=shaftPoint(x,to,l.size),b0=shaftPoint(y,from,r.size),u=rotate(a0,rot)
+    if(Math.sign(a0[0]||1)*b0[0]>0){
       rot[1]=180-rot[1];rot[2]=-rot[2]
       if(rot[1]>360)rot[1]-=360
     }
-    const v=rotate(y.at,rot)
+    const v=rotate(b0,rot)
     const at=left.at.map((k,i)=>k+u[i]-v[i])
     parts.set(id,{...right,rot,at});ops.push({op:'rotate',id,rot},{op:'move',id,at})
     connect(base+'.'+from,id+'.'+to)

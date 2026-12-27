@@ -2,8 +2,34 @@
 // programs or networks. Every mount, supply and connection is named by the maker.
 import {machineLine} from './machineSheet.js'
 import {settings,sources} from './machineKit.js'
-import {parts as catalogue,partSpec,rotate} from './circuits.js'
+import {shaftPoint,highInput,parts as catalogue,partSpec,rotate} from './circuits.js'
 
+const measures=/^([-+]?(?:\d+\.?\d*|\.\d+))(mm|cm|m)$/i
+function tokensOf(line){
+  const [head]=line.trim().split(/[\s(]/),op=head.toLowerCase()
+  if(/^(?:new|save|program|saveturn|transfer)\b/i.test(head)||head.startsWith('{'))return line.trim().split(/\s+/)
+  let tokens=line.replace(/[\[\](),=]|->|\u2192/g,' ').trim().split(/\s+/)
+  if(['wire','fit','snap','power','mount'].includes(op)&&tokens[2]==='to'&&tokens.length===4)tokens.splice(2,1)
+  if(op==='add'){
+    if(tokens[3]==='at')tokens.splice(3,1)
+    const lookup=t=>t?.toLowerCase()==='tire'?'tyre':Object.keys(catalogue).find(k=>k.toLowerCase()===t?.toLowerCase())
+    const type=lookup(tokens[2])
+    if(type)tokens[2]=type
+    else if(!tokens[2]?.includes('.')&&lookup(tokens[1]))tokens[1]=lookup(tokens[1])
+  }
+  if(['frame','add','box','ball','cube','sphere','move','resize','copy','mirror'].includes(op)){
+    const first=op==='add'||op==='copy'?3:op==='mirror'?4:2
+    for(let i=first;i<tokens.length;i++){
+      const m=measures.exec(tokens[i])
+      if(!m)continue
+      if(Object.hasOwn(settings,tokens[i-1])&&!['rangeM','strokeM'].includes(tokens[i-1]))
+        throw Error(tokens[i-1]+' is not a length.')
+      tokens[i]=String(+m[1]/{mm:1000,cm:100,m:1}[m[2].toLowerCase()])
+    }
+  }
+  if(op==='cube'||op==='sphere')tokens[0]=op==='cube'?'box':'ball'
+  return tokens
+}
 const num=v=>{
   if(v==null||!Number.isFinite(Number(v)))throw Error('Expected a number, got '+(v??'nothing'))
   return Number(v)
@@ -19,15 +45,15 @@ function faceOffset(base,part,face,u=0,v=0){
   return rotate(pos,base.rot).map((x,i)=>x+base.at[i])
 }
 function fit(a,pinA,b,pinB){
-  const endpoint=(p,name)=>{
-    const {ports}=partSpec(p),port=ports[name]
+  const endpoint=(p,name,other)=>{
+    const {ports,size}=partSpec(p),port=ports[name]
     if(port?.type!=='shaft'){
       const shafts=Object.keys(ports).filter(k=>ports[k].type==='shaft').map(k=>p.id+'.'+k)
       throw Error((port?p.id+'.'+name+' is a '+port.type+' pin, fit joins shaft pins.':p.id+' is a '+p.kind+' and has no pin '+name+'. Its pins: '+Object.keys(ports).join(', ')+'.')+' '+(shafts.length?'Shaft pin'+(shafts.length>1?'s':'')+' of '+p.id+': '+shafts.join(', ')+'.':p.id+' has no shaft pin.'))
     }
-    return rotate(port.at,p.rot)
+    return rotate(shaftPoint(port,other,size),p.rot)
   }
-  const x=endpoint(a,pinA),y=endpoint(b,pinB)
+  const x=endpoint(a,pinA,pinB),y=endpoint(b,pinB,pinA)
   return x.map((v,i)=>a.at[i]+v-y[i])
 }
 
@@ -57,7 +83,7 @@ export function lines(text,previous){
   if(!rows.length||rows.length>80)throw Error('Use 1 to 80 commands.')
   return rows
 }
-export function sheet(rows,initial,shelf={}){
+export function sheet(rows,initial,shelf={},notices=[]){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
   let later=()=>''
   function find(id){
@@ -76,10 +102,24 @@ export function sheet(rows,initial,shelf={}){
   }
   function pin(name){
     const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
+    if(!key)throw Error('Which pin on '+id+'? '+Object.keys(ports).map(k=>id+'.'+k).join(' or ')+'.')
     if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', '))
     return ports[key]
   }
+  // Resolve before positioning. The second connection uses the far face of the hub.
+  function ends(a,b){
+    const used=name=>links.some(l=>l.a===name||l.b===name)
+    const side=(name,peer)=>{
+      const [id,k]=name.split('.'),other=id+'.through'
+      if(k!=='shaft'||!used(name)||used(other)||!catalogue[find(id).kind].ports.through)return name
+      notices.push(peer.split('.')[0]+' sits on the other side of '+id+' ('+other+').')
+      return other
+    }
+    if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return [a,b]
+    return [side(a,b),side(b,a)]
+  }
   function connect(a,b){
+    ;[a,b]=ends(a,b)
     a=named(a);b=named(b)
     // Repeating a physical connection in a sheet does not create a second wire.
     if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
@@ -91,7 +131,7 @@ export function sheet(rows,initial,shelf={}){
       return same.length===1?id+'.'+same[0]:name
     }
     a=hose(a,x,y);b=hose(b,y,x);x=pin(a);y=pin(b)
-    if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir))
+    if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir)&&!highInput(x,y)&&!highInput(y,x))
       throw Error(a+' ('+x.type+' '+x.dir+') cannot connect to '+b+' ('+y.type+' '+y.dir+'). Signals need one output and one input.')
     for(const [name,port] of [[a,x],[b,y]]){
       const mount=port.type==='mount'&&find(name.split('.')[0]).kind!=='frame'
@@ -104,6 +144,10 @@ export function sheet(rows,initial,shelf={}){
       }
     }
     if(a===b)throw Error('Cannot connect '+a+' to itself. Remove the repeated ID.')
+    if(highInput(x,y)||highInput(y,x)){
+      const [source,input]=highInput(x,y)?[a,b]:[b,a]
+      notices.push(input+' tied to '+source+' (1 with power, 0 without).')
+    }
     links.push({a,b});ops.push({op:'connect',a,b})
   }
   for(const [i,line] of rows.entries()){
@@ -113,11 +157,11 @@ export function sheet(rows,initial,shelf={}){
       const at=rows.findIndex((r,k)=>k>i&&/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id))
       return at<0?'':'Line '+(at+1)+' adds it, but lines run in order and this is line '+(i+1)+'. '
     }
-    const tokens=line.replace(/[\[\]]/g,' ').trim().split(/[,\s]+/),op=tokens.shift().toLowerCase()
+    const tokens=tokensOf(line),op=tokens.shift().toLowerCase()
     const word=()=>{if(!tokens.length)throw Error('Missing argument');return tokens.shift()}
     const vector=()=>[num(word()),num(word()),num(word())]
     try{
-      if(machineLine(op,tokens,{parts,find,connect,ops,word,num,vector,shelf})){ /* expanded into ordinary edits */ }
+      if(machineLine(op,tokens,{parts,find,ends,connect,ops,word,num,vector,shelf})){ /* expanded into ordinary edits */ }
       else if(op.startsWith('saveturn(')||op.startsWith('{')){
         const json=op.startsWith('{')
         const value=json?JSON.parse(line):JSON.parse('['+line.slice(line.indexOf('(')+1,-1)+']')
@@ -197,7 +241,7 @@ export function sheet(rows,initial,shelf={}){
           tokens.splice(0,2)
           const own=Object.entries(partSpec(p).ports).find(([,q])=>q.type==='shaft')?.[0]
           if(!own)throw Error('A '+kind+' has no shaft pin to put on '+at.join('.')+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
-          axis={part:find(at[0]),pin:at[1],own}
+          axis={part:find(at[0]),pin:ends(at.join('.'),id+'.'+own)[0].split('.')[1],own}
         }else if(tokens[0]==='on'){
           word();base=find(word());face=word()
           const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
@@ -251,7 +295,12 @@ export function sheet(rows,initial,shelf={}){
         }
       }else if(op==='fit'){
         const shaft=name=>!name.includes('.')&&partSpec(find(name)).ports.shaft?name+'.shaft':name
-        const a=shaft(word()),b=shaft(word()),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
+        const [a,b]=ends(shaft(word()),shaft(word())),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
+        if(a.split('.').length>2||b.split('.').length>2)throw Error('Use two part.pin names.')
+        for(const id of [!pinA&&first,!pinB&&second])if(id){
+          const ports=partSpec(find(id)).ports
+          throw Error('Which shaft on '+id+'? '+Object.keys(ports).filter(k=>ports[k].type==='shaft').map(k=>id+'.'+k).join(' or ')+'.')
+        }
         const at=fit(find(first),pinA,part,pinB)
         // Keep the original add unchanged so transforms occur in command order.
         parts.set(second,{...part,at})

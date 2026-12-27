@@ -9,17 +9,17 @@ RULES = """Respond with just the command fields. No narration needed. Silence is
 
 
 SHEET = """WORKSHOP. sheet is one string of commands separated by semicolons. One design at a time. Short IDs, metres, X right Y up Z back. Capitals are placeholders:
-Machine editor (choose only essential parts and use their default sizes): {"sheet":"commands"}
+Machine editor: {"sheet":"commands"}
 new assembly NAME (default table, portable up to .62 m. Optional hand .34 m, big 1.5 m on site)
 add ID KIND [X Y Z] (centre, default origin) or add ID KIND on FRAME_ID top|bottom|left|right|front|back [U V] (mounts too). Options: size W H D, yaw DEGREES, channel N
-KINDS (pin names in parentheses): frame (structural box), battery (3A), lamp(in), button(out), joystick(x y), slider(out), lever(out), transmitter(in in2), receiver(out out2), chip(in in2 out out2 usb), usbCable(a b), motor(in shaft), axle(a b), wheel(shaft), servo(in shaft).
+KINDS (pin names in parentheses): frame (structural box), battery (3A), lamp(in), button(out), joystick(x y), slider(out), lever(out), transmitter(in in2), receiver(out out2), chip(in in2 out out2 usb), usbCable(a b), motor(in shaft), axle(a b), wheel(shaft through), servo(in shaft).
 mount FRAME_ID OTHER_ID ... (bare IDs only. Only frame holds multiple mounts. Axle mount is a bearing)
 power BATTERY_ID LOAD_ID ... (wire a battery to ALL electronics including inputs, controls and radios)
-wire ID.PIN ID.PIN ... (one output to many inputs. Each input takes ONE wire)
-fit ID.PIN ID.PIN (move second shaft to first and couple. Motor fits wheel directly. Each shaft takes ONE connection. Rigid mounts lock wheels.)
+wire ID.PIN ID.PIN ... (output or battery plus (on) to inputs, one wire per input)
+fit ID.PIN ID.PIN (move second shaft to first and couple. A used hub shaft continues on through.)
 move ID X Y Z | rotate ID X Y Z | remove ID | disconnect ID (all links) or disconnect ID.PIN ID.PIN
-Signals -1..1. Joystick has x,y outputs. A motor body needs support, its shaft turns ONE load about X, yaw 180 reverses direction. Wheel diameter .12 m, mount locks rotation. Ground contact matters. Radio connects separate devices on matching channels. Held objects cannot roll. Chips need a program transferred via usbCable.
-End machine sheet with test; save; build to fabricate. Body steps follow.
+Signals -1..1. Joystick has x,y outputs. A motor body needs support, it turns the shaft line about X, yaw 180 reverses direction. Wheel diameter .12 m. Ground contact matters. Radio connects separate devices on matching channels. Held objects cannot roll. Chips need a program transferred via usbCable.
+test; save; build fabricates. Held control: sheet "set ID 1". leave ends work.
 Solid editor (no machine parts):
 For a surface of revolution use {"saveTurn":"NAME","profile":[[radius,height], ...]} to revolve, test and save your own closed polygon. 3 to 12 pairs in metres. Follow the boundary once. At radius 0 you touch the axis.
 Complex solids via sheet: new solid NAME; turn ID R,Y R,Y R,Y ... or box/ball ID W H D X Y Z; join NEW_ID A B or cut NEW_ID A B. Last node wins. End with test; save (no build).

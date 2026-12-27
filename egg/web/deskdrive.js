@@ -3,14 +3,16 @@ export const leaf=path=>path.split('/').at(-1)
 export const parent=path=>path.split('/').slice(0,-1).join('/')
 export const find=(p,path)=>p.files.find(f=>f.path===path)
 export function pathFor(p,name){
-  let path=name.startsWith('/')?name.slice(1):[p.folder,name].filter(Boolean).join('/')
-  if(!name.trim()||path.length>140||path.split('/').some(x=>!x.trim()||x.length>56||/^[.]{1,2}$|[\x00-\x1f\\|]/.test(x)))throw Error('Use a path of 1–140 letters with / between folders.')
-  if(parent(path)&&find(p,parent(path))?.type!=='folder')throw Error('Folder not found. Use mkdir first.')
+  if(!name.trim())throw Error('Give a file or folder name. Current folder: /'+p.folder+'.')
+  const path=name.startsWith('/')?name.slice(1):[p.folder,name].filter(Boolean).join('/')
+  if(path.length>140)throw Error('That path has '+path.length+' characters. The limit is 140.')
+  if(path.split('/').some(x=>!x.trim()||x.length>56||/^[.]{1,2}$|[\x00-\x1f\\|]/.test(x)))throw Error('Each name between slashes needs 1–56 characters. No . or .. names, backslash, | or control characters.')
+  if(parent(path)&&find(p,parent(path))?.type!=='folder')throw Error('Folder /'+parent(path)+' not found.')
   return path
 }
 export function store(p,path,type,text,at,replace=false){
   const f=find(p,path)
-  if(f&&(!replace||type!==f.type||type==='folder'))throw Error('That name is taken. Choose another.')
+  if(f&&(!replace||type!==f.type||type==='folder'))throw Error('There is already a '+f.type+' named /'+path+'.')
   if(!f&&p.files.length>=128)throw Error('128 files per desktop. Remove a file first.')
   if(typeof text!=='string'||text.length>32000||p.files.reduce((n,x)=>n+(x===f?0:x.text.length),text.length)>240000)throw Error('Limit 32,000 characters per file and 240,000 per desktop.')
   const next={path,type,text,at,version:(f?.version||0)+1}

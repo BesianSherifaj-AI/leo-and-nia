@@ -534,7 +534,7 @@ A site has x from 0 in the west, z from 0 in the north, and y 0 is the ground. H
 Blocks. A placement has: kind, from [x,y,z] and to [x,y,z], which fills everything between the two corners, facing (where the front points) and data (a number that some parts use, otherwise 0). hollow: true makes only the walls and leaves the inside empty. The walls of a house or tower always need hollow: true, otherwise it is solid and nobody can go in. A later placement replaces what was in that place, so doors and windows go straight into a finished wall. A block needs support or a neighbour. remove takes blocks away.
 Shapes. Real bodies of any size that you can turn freely, solid just like they look: box, ball, tube, cone, pyramid, dome, ramp, roof (a gable roof, its ridge runs from north to south, turn it by 90 for the other way), stairs, arch (you can walk through), ring. at [x,y,z] is the middle of its base in blocks, decimals allowed, size [width x, height y, depth z] in blocks from 0.1 to 40, turn, tilt and roll in degrees, a color and a material: plain, wood, stone, brick, metal, glass, glow, cloth, grass, water. A ramp goes up and stairs climb towards the north, turn them for another direction (90 east). A shape needs to touch the ground, a block or another shape. Shapes can form roofs, slopes, columns and furniture.
 Use help design for Python functions, help power for working parts and units.""" + CARE
-SITE_PROGRAM = """Instead of single placements you can write a short program in Python that places everything with loops and numbers, best for big or regular things. In it: place(kind,x,y,z), fill(kind,x1,y1,z1,x2,y2,z2,hollow=False,facing="north",data=0), line(...), sphere(kind,x,y,z,radius,hollow=False), cylinder(kind,x,y,z,radius,height,hollow=False), clear(x1,y1,z1,x2,y2,z2), shape(name,x,y,z,w,h,d,turn=0,tilt=0,roll=0,color="white",material="plain"). It uses the same places as above. More than 500 pieces are laid by the flying printer.
+SITE_PROGRAM = """Instead of single placements you can write a short program in Python that places everything with loops and numbers, best for big or regular things. In it: place(kind,x,y,z), fill(kind,x1,y1,z1,x2,y2,z2,hollow=False,facing="north",data=0), line(...), sphere(kind,x,y,z,radius,hollow=False), cylinder(kind,x,y,z,radius,height,hollow=False), clear(x1,y1,z1,x2,y2,z2), cell(x,y,z) returns a name or None, see() or see(x1,y1,z1,x2,y2,z2) prints this site so far, shape(name,x,y,z,w,h,d,turn=0,tilt=0,roll=0,color="white",material="plain"). It uses the same places as above. More than 500 pieces are laid by the flying printer.
 """
 POWER = """Working parts, all driven by power:
 sources: lever (switch), button (1 second), plate (somebody stands on it), sensor (somebody is near), daylight, clock (on and off, data tenths of a second), battery (always), dial (gives a number 0 to 15).
@@ -732,7 +732,8 @@ def request(kind, c):
         wide, deep = int(c.get("w") or 24), int(c.get("d") or 24)
         side, big = max(wide - 1, deep - 1, 39), bool(c.get("roomy"))
         corner, spot = some(number(0, side), 3, 3), some({"type": "number"}, 3, 3)
-        shape = obj(part=words(24), shape=one(SHAPES), at=spot, size=some({"type": "number", "minimum": .1, "maximum": 40}, 3, 3), turn=number(-180, 180), tilt=number(-180, 180), roll=number(-180, 180), color=one(SHADES), material=one(MATERIALS))
+        import ability_place
+        shape = obj(part=words(24), shape=one(SHAPES + list(ability_place.ALIASES)), at=spot, size=some({"type": "number", "minimum": .1, "maximum": 40}, 3, 3), turn=number(-180, 180), tilt=number(-180, 180), roll=number(-180, 180), color=one(SHADES), material=one(MATERIALS))
         fields = dict(see=words(160), shapes=some(shape, 0, 8), program=words(5000 if big else 1200), remove=some(obj(**{"from": corner, "to": corner}), 0, 3), unshape=some(words(6), 0, 6),
                       press=some(number(0, side), 0, 3), then=one(["keep going", "finished", "give up"]), title=words(40))
         if kinds:
@@ -741,7 +742,6 @@ def request(kind, c):
                 excerpt(str(c.get("view") or ""), 1200 if compact(c) else 9000 if big else 5200) + "\n" + _text(c, "shapes", 320 if compact(c) else 1600) + "\n" + _text(c, "power", 400) +
                 "\nplace or remove areas, add shapes, unshape by id (f12), press a switch at [x,y,z] or use a program.")
         from ability_blocks import FAMILIES, BLOCKS
-        import ability_place
         fields['editor'] = ability_place.answer_form()
         plain = [k for k in c.get("plain") or [] if k in kinds]
         labels = ", ".join(plain) if 0 < len(plain) <= 12 else FAMILIES
@@ -883,11 +883,11 @@ def checked(kind, c, r, said):
         return r
     if kind == "site":
         r["see"], r["title"] = speech(r.get("see"), 160), name(r.get("title"))
-        if "editor" in r:
-            import ability_place
-            if r.get("program") or "block" in r:
-                raise ValueError("Choose just one editor, program or block command.")
-            r["program"] = ability_place.checked(r.pop("editor"))
+        import ability_place
+        if "editor" in r or r.get("program"):
+            r["program"] = ability_place.route(r)
+        for f in r.get("shapes", []):
+            f["shape"] = ability_place.ALIASES.get(f["shape"], f["shape"])
         if "block" in r:
             if r.get("program"):
                 raise ValueError("Use either block or program this turn.")

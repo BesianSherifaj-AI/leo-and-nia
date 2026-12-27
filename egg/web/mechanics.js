@@ -84,6 +84,10 @@ function groups(t){
   })
   const byId=new Map(parts.map(p=>[p.id,p])),hinges=[],slides=[]
   for(const p of parts)p.group={members:[p]}
+  const rolling=new Set()
+  for(const {a,b} of t.links)if(a.endsWith('.through')||b.endsWith('.through')){
+    rolling.add(a.split('.')[0]);rolling.add(b.split('.')[0])
+  }
   const pin=end=>{const [id,port]=end.split('.');return {p:byId.get(id),port}}
   for(const link of t.links){
     let a=pin(link.a),b=pin(link.b)
@@ -94,9 +98,9 @@ function groups(t){
       continue
     }
     const rotor=({p,port})=>port==='shaft'&&(motorKinds.has(p.kind)||p.kind==='hinge')||port==='b'&&transmissions.has(p.kind)
-    const bearing=({p,port})=>p.kind==='axle'&&port==='mount'
+    const bearing=({p,port})=>(p.kind==='axle'||rolling.has(p.id)&&['wheel','tyre'].includes(p.kind))&&port==='mount'
     if(rotor(b)||(!rotor(a)&&bearing(a)))[a,b]=[b,a]
-    const analytical=['propeller','rotor','winch','drill','saw','generator'].includes(b.p.kind)||transmissions.has(b.p.kind)
+    const analytical=!rolling.has(b.p.id)&&['propeller','rotor','winch','drill','saw','generator'].includes(b.p.kind)||transmissions.has(b.p.kind)&&!['through','shaft'].includes(b.port)
     if(rotor(a)&&!analytical||bearing(b)){
       const active=rotor(a),p=active?a.p:b.p
       const dir=rotate(p.q,p.kind==='servo'?Y:X)
@@ -107,6 +111,11 @@ function groups(t){
       const g=a.p.group,h=b.p.group
       if(g!==h)for(const p of h.members){p.group=g;g.members.push(p)}
     }
+  }
+  // A single rigid spindle needs one bearing constraint, even with mounts at both ends.
+  for(let i=hinges.length-1;i>=0;i--){
+    const h=hinges[i]
+    if(!h.active&&h.p.kind!=='hinge'&&hinges.some((k,j)=>(k.active||j<i)&&k.a.group===h.a.group&&k.b.group===h.b.group&&Math.abs(dot(k.dir,h.dir))>.999&&norm(cross(sub(k.at,h.at),h.dir))<.003))hinges.splice(i,1)
   }
   const groups=[...new Set(parts.map(p=>p.group))]
   for(const g of groups){
@@ -120,7 +129,7 @@ function groups(t){
     const h=[X,Y,Z].reduce((a,u,i)=>a+Math.abs(rotate(p.q,u).y)*p.size[i]/2,0)
     lift=Math.max(lift,h-p.at.y)
   }
-  return {groups,parts,hinges,root,lift,slides,loads:parts.filter(p=>external.has(p.kind)),
+  return {groups,parts,hinges,root,lift,slides,spindle:rolling.size>0,loads:parts.filter(p=>external.has(p.kind)),
     magnetic:parts.some(p=>p.material==='steel'||['frame','motor','axle','gear','hook'].includes(p.kind))}
 }
 
@@ -450,8 +459,8 @@ function applyLoads(m,w){
     if(h.last!==sig.extensionM){h.a.group.rb.wakeUp();h.b.group.rb.wakeUp();h.last=sig.extensionM}
   }
 }
-function contacts(w){
-  for(const m of w.machines.values())m.forces=new Map()
+function contacts(w,reset=true){
+  if(reset)for(const m of w.machines.values())m.forces=new Map()
   w.events.drainContactForceEvents(e=>{
     const force=e.totalForceMagnitude()
     for(const key of [e.collider1(),e.collider2()]){
@@ -656,9 +665,19 @@ export function advance(s,dt,k,drives){
     while(w.seconds+1e-9>=step){
       w.seconds-=step
       surroundings(s,w)
-      for(const m of w.machines.values())if(m.loads.length||m.slides.length||m.payloads.length)applyLoads(m,w)
-      w.world.step(w.events)
-      contacts(w)
+      // A falling rigid spindle can cross most of a tyre radius in one step.
+      // Resolve the first contact on a slab before it kicks the opposite wheel up.
+      let falling=false
+      for(const m of w.machines.values()){
+        if(m.loads.length||m.slides.length||m.payloads.length)applyLoads(m,w)
+        if(m.spindle&&!m.held&&m.root.rb.linvel().y<-.7)falling=true
+      }
+      if(falling){
+        w.world.timestep=step/6
+        try{
+          for(let sub=0;sub<6;sub++){w.world.step(w.events);contacts(w,sub===0)}
+        }finally{w.world.timestep=step}
+      }else{w.world.step(w.events);contacts(w)}
       for(const m of w.machines.values()){
         // A sleeping chassis has unchanged poses, contacts and mass. Keep range
         // sensors awake because other objects can move in front of them.

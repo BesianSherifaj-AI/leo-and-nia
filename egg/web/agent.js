@@ -11,6 +11,7 @@ import {cutOff} from './power.js'
 import {arenaInfo} from './arena.js'
 import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
+import {survey,placements,missingText,programView} from './siteSurvey.js'
 import {formsIn,frameOf} from './forms.js'
 import {availableControls,gear} from './workshop.js'
 import {senses,feelIt,sightLine,eyePoint} from './senses.js'
@@ -445,7 +446,11 @@ export function settle(a,r,s){
   if(s&&a.kind==='site'){
     // The engine can succeed on only part of a batch. Read the actual cells,
     // never the wording of the error or the resident's description.
-    if(!r?.ok||j.ops.some(op=>op.op==='blocks'&&op.list.some(([x,y,z,kind])=>(cell(s,x,y,z)?.[0]||'')!==(kind||''))))a.incomplete=true
+    const misses=placements(a,s,j,r)
+    if(misses.length){
+      const m=s.grid.makes.find(m=>m.id===a.make)
+      if(m)note(a,'- '+missingText(m,misses,s))
+    }
   }
   a.good=r?.ok?(a.good||0)+1:a.good||0
   a.lastFailed=!r?.ok
@@ -525,6 +530,9 @@ export function clearing(s,m){
 }
 const facing=v=>Math.max(0,dirNames.indexOf(v))
 // One decided placement becomes a list of cells, lowest first.
+// site-turn asks for the 701st cell to detect a refused range. Remember the
+// range so later, smaller batches can satisfy it before the closing reading.
+const refusedAreas=new WeakMap()
 export function spread(m,r,limit=700){
   const lo=[0,1,2].map(i=>Math.min(r.from[i],r.to[i])),hi=[0,1,2].map(i=>Math.max(r.from[i],r.to[i])),out=[],top=[m.w-1,39,m.d-1]
   for(let y=Math.max(0,lo[1]);y<=Math.min(top[1],hi[1]);y++)for(let z=Math.max(0,lo[2]);z<=Math.min(top[2],hi[2]);z++)for(let i=Math.max(0,lo[0]);i<=Math.min(top[0],hi[0]);i++){
@@ -532,7 +540,14 @@ export function spread(m,r,limit=700){
     // Hollow means walls all around, without floor and roof when it is taller than two.
     if(r.hollow&&x>lo[0]&&x<hi[0]&&z>lo[2]&&z<hi[2]&&!(hi[1]-lo[1]<2))continue
     out.push([m.x+x,y,m.z+z,r.kind||'',facing(r.facing),r.data|0])
-      if(out.length===limit)return out
+    if(out.length===limit){
+      if(limit===701){
+        const ranges=refusedAreas.get(m)||[]
+        if(!ranges.some(t=>String(t.from)===String(r.from)&&String(t.to)===String(r.to)&&t.kind===r.kind))
+          refusedAreas.set(m,[...ranges.slice(-7),r])
+      }
+      return out
+    }
   }
   return out.slice(0,limit)
 }
@@ -550,7 +565,7 @@ export function ground(s,m,list,taken){
 // separately, without deciding what the builder meant to make.
 function siteMetrics(s,m){
   let count=0,doors=0,glass=0,x0=m.w,x1=-1,z0=m.d,z1=-1,top=-1
-  const overhead=new Set(),first=new Map()
+  const overhead=new Set(),first=new Map(),blocks=[]
   index(s) // Bind the resident's own materials before testing their properties.
   for(const [key,[kind]] of Object.entries(s.grid.cells)){
     const [x,y,z]=key.split(',').map(Number)
@@ -560,6 +575,7 @@ function siteMetrics(s,m){
     if(rank<(first.get(kind)??Infinity))first.set(kind,rank)
     x0=Math.min(x0,i);x1=Math.max(x1,i);z0=Math.min(z0,j);z1=Math.max(z1,j);top=Math.max(top,y)
     count++
+    blocks.push([i,y,j,s.grid.cells[key]])
     if(kind==='door'||kind==='gate')doors++
     if(kinds[kind]?.clear||kind==='window'||kind==='pane')glass++
     if(y<4||!kinds[kind]?.solid)continue
@@ -568,7 +584,8 @@ function siteMetrics(s,m){
     if(gap===4)overhead.add(x+','+z)
   }
   const cells=(n,label)=>n+' '+label+'cell'+(n===1?'':'s')
-  const text='Block count '+count+', including '+cells(doors,'door or gate ')+' and '+cells(glass,'clear or window ')+
+  const measured=survey(s,m,blocks)
+  const text=(measured?measured+' ':'')+'Block count '+count+(doors?', including '+cells(doors,'door or gate ')+' and '+cells(glass,'clear or window '):'')+
     '. Four empty spaces below a solid block in '+overhead.size+' column'+(overhead.size===1?'.':'s.')
   return {text,x0,x1,z0,z1,top,first}
 }
@@ -576,7 +593,8 @@ export const siteReading=(s,m)=>siteMetrics(s,m).text
 
 export function siteView(s,m){
   const {text,x0,x1,z0,z1,top,first}=siteMetrics(s,m)
-  if(top<0)return ''
+  const view=programView.get(m)||''
+  if(top<0)return view+(text.startsWith('Block count')?'':text)
   const used=[...first.keys()].sort((a,b)=>first.get(a)-first.get(b))
   const letters=Object.fromEntries([...used].map((k,i)=>[k,mapLetter(i)]))
   const rows=[];let last='',from=0
@@ -588,7 +606,7 @@ export function siteView(s,m){
     if(now!==last){flush(y);last=now;from=y}
   }
   flush(top+1)
-  return text+'\nEach row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+used.map(k=>letters[k]+' '+blockLabel(k)).join(', ')
+  return view+text+'\nEach row runs from x '+x0+' to x '+x1+'.\n'+rows.join('\n')+'\n'+used.map(k=>letters[k]+' '+blockLabel(k)).join(', ')
 }
 // The free shapes on a site, in the same block units that place them.
 export function shapesText(s,m){
@@ -668,11 +686,23 @@ export function openPolicies(k){
         const [x,,z]=key.split(',').map(Number)
         return x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d
       })&&!shapesText(s,m)
-      if(closing&&(empty||dead.length||a.incomplete)){
-        const reason=empty?'The site is empty.':dead.length?dead.slice(0,4).map(([k,...at])=>k+' ['+at+']').join(', ')+' can never work on the present circuit, no power source is connected.':'Some placements failed, the requested work is not finished yet.'
+      const misses=closing?placements(a,s):[]
+      if(closing&&a.incomplete){
+        for(const range of refusedAreas.get(m)||[]){
+          const gap=spread(m,range,Infinity).find(([x,y,z,k])=>(s.grid.cells[[x,y,z]]?.[0]||'')!==k)
+          if(gap){
+            const [x,y,z,k]=gap
+            misses.push({x,y,z,k})
+          }
+        }
+        refusedAreas.delete(m)
+        a.incomplete=false
+      }
+      if(closing&&(empty||dead.length||misses.length)){
+        const reason=empty?'The site is empty.':dead.length?dead.slice(0,4).map(([k,...at])=>k+' ['+at+']').join(', ')+' can never work on the present circuit, no power source is connected.':missingText(m,misses,s)+' The site is not finished yet.'
         m.log.push('- '+reason)
         if(!a.must)return {fail:reason}
-        a.then=null;a.incomplete=false
+        a.then=null;a.incomplete=false;delete a.missing
       }
       a.title=m.name
       if(a.then==='finished'||m.done){

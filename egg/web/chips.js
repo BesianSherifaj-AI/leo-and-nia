@@ -6,6 +6,8 @@ import {hooks} from './power.js'
 import {soundNote} from './band.js'
 import {B,TOP,cell,put,place,dig,touch,key,spot,dirs,kinds,sound,palette} from './grid.js'
 import {shapes,colours,materials,frameOf,hanging,bindForms,copyFormBinding} from './forms.js'
+import {observer,programView} from './siteSurvey.js'
+import {lookup as materialInfo} from './material-data.js'
 import {compileSolid} from './solids.js'
 
 export {evaluate}
@@ -13,7 +15,9 @@ const back=d=>[2,3,0,1,5,4][d]
 const sides=(d=0)=>({front:d,back:back(d),right:d<4?(d+1)%4:1,left:d<4?(d+3)%4:3,up:4,down:5})
 const words=v=>typeof v==='string'?v:v===null||v===undefined?'':v===true?'True':v===false?'False':typeof v==='object'?JSON.stringify(v):String(v)
 const pick=(args,kw,names)=>Object.fromEntries(names.map((k,i)=>[k,args[i]!==undefined?args[i]:kw?.[k]]))
-const need=(v,what)=>{const n=Number(v);if(!Number.isFinite(n))throw Error(what+' must be a number');return n}
+const need=(v,what)=>{
+  const m=typeof v==='string'&&/^([-+]?(?:\d+\.?\d*|\.\d+))\s*(mm|cm|m)$/i.exec(v)
+  const n=m?+m[1]/({mm:1000,cm:100,m:1}[m[2].toLowerCase()]*B):Number(v);if(!Number.isFinite(n))throw Error(what+' must be a number');return n}
 const running=new WeakMap()
 const runs=s=>{if(!running.has(s))running.set(s,new Map());return running.get(s)}
 
@@ -103,10 +107,15 @@ export function bareProgram(source){
   const last=m[1].slice(m[1].lastIndexOf('\n')+1)
   return last.split(m[2]).length%2?m[1]:source
 }
-export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}){
+const aliases={gable:'roof','gable roof':'roof',sphere:'ball',cylinder:'tube',cube:'box',wedge:'ramp',plank:'box',beam:'box',block:'box',column:'tube',steps:'stairs'}
+export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,site}={}){
+  const active=s?.minds?.[n]?.doing
+  if(!site&&!desktop&&active?.kind==='site')site=s.grid.makes.find(m=>m.id===active.make)
+  if(site)programView.delete(site)
   source=bareProgram(String(source??''))
   const design={cells:new Map(),forms:[]},out=[],p=compile(source),nodes=[],shelf=s?.work?.shelf??{}
-  let size=0,wrote=[]
+  let size=0,wrote=[],view
+  const observe=()=>view??=observer(s,site,design)
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
   if(!p.ok)return {ok:false,error:'line '+p.line+': '+p.message,out:'',design}
   const at=(v,max,what)=>{v=Math.round(need(v,what));if(v<0||v>=max)throw Error(what+' must be from 0 to '+(max-1)+', not '+v);return v}
@@ -118,7 +127,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
     if(id!==k&&!named.has(k)){print('Used '+blockLabel(id)+' for '+k+'.');named.add(k)}
     return id
   }
-  const set=(k,x,y,z,dir=0,num=0)=>{if(x<0||y<0||z<0||x>=ROOM.w||y>=ROOM.h||z>=ROOM.d)return;const id=key(x,y,z);if(!k)design.cells.delete(id);else{if(design.cells.size>=16000)throw Error('a design holds 16000 blocks at most');design.cells.set(id,[x,y,z,k,dir,num])}}
+  const set=(k,x,y,z,dir=0,num=0)=>{if(x<0||y<0||z<0||x>=ROOM.w||y>=ROOM.h||z>=ROOM.d)return;const id=key(x,y,z);if(!k&&!(site&&s.grid.cells[key(site.x+x,y,site.z+z)]))design.cells.delete(id);else{if(design.cells.size>=16000)throw Error('a design holds 16000 blocks at most');design.cells.set(id,[x,y,z,k,dir,num])}}
   const facing=v=>v===undefined||v===null?0:typeof v==='number'?v:Math.max(0,['north','east','south','west','up','down'].indexOf(String(v)))
   const area=(k,[x1,y1,z1,x2,y2,z2],hollow,dir,num)=>{
     const a=[at(x1,ROOM.w,'x'),at(y1,ROOM.h,'y'),at(z1,ROOM.d,'z')],b=[at(x2??x1,ROOM.w,'x'),at(y2??y1,ROOM.h,'y'),at(z2??z1,ROOM.d,'z')],lo=a.map((v,i)=>Math.min(v,b[i])),hi=a.map((v,i)=>Math.max(v,b[i]))
@@ -137,10 +146,26 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
     line:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2']),k=kind(o.kind),p=[o.x1,o.y1,o.z1].map(v=>need(v,'the place')),q=[o.x2,o.y2,o.z2].map(v=>need(v,'the place')),m=Math.max(1,...p.map((v,i)=>Math.abs(q[i]-v)));if(m>200)throw Error('that line is too long');for(let i=0;i<=m;i++)set(k,...p.map((v,j)=>Math.round(v+(q[j]-v)*i/m)));return null},
     sphere:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let i=-Math.ceil(r);i<=r;i++)for(let j=-Math.ceil(r);j<=r;j++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,j,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},
     cylinder:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','height','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),h=Math.min(ROOM.h,need(o.height,'the height')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let j=0;j<h;j++)for(let i=-Math.ceil(r);i<=r;i++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},
-    get:([x,y,z])=>design.cells.get(key(Math.round(x),Math.round(y),Math.round(z)))?.[3]||'',
+    get:([x,y,z])=>observe().at(Math.round(x),Math.round(y),Math.round(z))||'',
+    cell:(a,kw)=>{
+      const {x,y,z}=pick(a,kw,['x','y','z'])
+      if(a.length>3)throw Error('cell(x,y,z) reads one cell.')
+      return observe().at(at(x,site?.w||ROOM.w,'x'),at(y,ROOM.h,'y'),at(z,site?.d||ROOM.d,'z'))
+    },
+    see:a=>{
+      const text=observe().see(a)
+      if(desktop?.print)desktop.print(text+'\n')
+      else print(text)
+      if(site)programView.set(site,'Last program view (at see): '+text+'\n')
+      return null
+    },
     shape:(a,kw)=>{
       const o=pick(a,kw,['name','x','y','z','w','h','d','turn','tilt','roll','color','material'])
       const saved=typeof o.name==='string'&&Object.hasOwn(shelf,o.name)
+      if(!saved){
+        const k=String(o.name).trim().toLowerCase().replace(/[-_ ]+/g,' ')
+        o.name=Object.hasOwn(aliases,k)?aliases[k]:k
+      }
       if(!saved&&(!Object.hasOwn(shapes,o.name)||o.name==='custom'))throw Error('there is no shape '+words(o.name)+'. There are: '+Object.keys(shapes).join(', '))
       if(design.forms.length>=600)throw Error('a design holds 600 shapes at most')
       const [w,h,d]=[o.w??1,o.h??o.w??1,o.d??o.w??1].map(v=>{
@@ -149,6 +174,19 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
         return Math.max(.1,Math.min(48,size))
       }),y=need(o.y??0,'y')
       const f={shape:saved?'custom':o.name,x:need(o.x,'x')*B,y:(y+h/2)*B,z:need(o.z,'z')*B,w:w*B,h:h*B,d:d*B,turn:Number(o.turn)||0,tilt:Number(o.tilt)||0,roll:Number(o.roll)||0,color:colours[o.color]?o.color:'white',mat:materials.includes(o.material)?o.material:'plain'}
+      if(o.material&&!materials.includes(o.material)){
+        const surface=materialInfo(o.material)
+        if(surface||Object.hasOwn(s?.materials||{},o.material))f.mat=surface?.id||o.material
+        else print('Unknown material '+o.material+', read as plain.')
+      }
+      if(o.color&&!Object.hasOwn(colours,o.color)){
+        if(/^#[0-9a-f]{6}$/i.test(o.color)){
+          const rgb=v=>[1,3,5].map(i=>parseInt(v.slice(i,i+2),16)),target=rgb(o.color)
+          const diff=k=>rgb(colours[k]).reduce((a,v,i)=>a+(v-target[i])**2,0)
+          f.color=Object.keys(colours).sort((a,b)=>diff(a)-diff(b))[0]
+        }
+        print('Shape palette: '+o.color+' read as '+f.color+'.')
+      }
       if(saved){f.ref=o.name;bindForms(s,[f])}
       design.forms.push(f);return null
     },
@@ -164,6 +202,8 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
   let left=steps,state='running'
   while(left>0&&(state==='running'||state==='waiting')){if(state==='waiting')run.wake();state=run.step(Math.min(left,20000));left-=run.spent}
   let error=state==='error'?'line '+run.error.line+': '+run.error.message:state!=='done'?run.limitMessage(steps):'',draft=null
+  if(state==='running'&&error&&error.includes('Step budget reached')&&error.includes('The loop on line'))
+    error+=' Reaching the limit alone does not prove a loop never ends.'
   if(!error&&nodes.length){
     const data={nodes,root:nodes.at(-1).id}
     try{compileSolid({...shelf,$program:data},'$program');draft={name:'Program',kind:'solid',data}}

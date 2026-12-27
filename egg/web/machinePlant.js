@@ -21,22 +21,29 @@ export function layout(box){
   }
   for(const p of box.parts){
     const ports=box.specs.get(p.id).ports
-    for(const key of ['shaft','a','b','rod']){
+    for(const key of ['shaft','through','a','b','rod']){
       if(!ports[key]||!['shaft','rod'].includes(ports[key].type))continue
       const dest=box.connected.get(p.id+'.'+key)?.[0]
       if(dest)shafts.set(p.id+'.'+key,byId.get(dest.split('.')[0]))
     }
   }
   for(const p of box.parts)if(motors.has(p.kind)||['windWheel','waterWheel'].includes(p.kind)){
-    const chain=[],seen=new Set([p])
-    let q=shafts.get(p.id+'.shaft')
-    while(q&&!seen.has(q)){
-      chain.push(q);seen.add(q)
-      if(q.kind!=='axle'&&!transmissions.has(q.kind))break
-      const left=shafts.get(q.id+'.a')
-      q=seen.has(left)?shafts.get(q.id+'.b'):left
+    const seen=new Set([p])
+    // Follow each physical end once. A through hub carries its load and passes rotation on.
+    const branches=[]
+    for(const end of ['shaft','through']){
+      const line=[]
+      let q=shafts.get(p.id+'.'+end)
+      while(q&&!seen.has(q)){
+        line.push(q);seen.add(q)
+        const keys=shafts.has(q.id+'.through')||shafts.has(q.id+'.shaft')?['shaft','through']:['a','b']
+        const left=shafts.get(q.id+'.'+keys[0])
+        q=seen.has(left)?shafts.get(q.id+'.'+keys[1]):left
+      }
+      if(line.length)branches.push(line)
     }
-    if(chain.length)paths.push({p,chain})
+    const loads=branches.flat().filter(q=>q.kind!=='axle'&&!transmissions.has(q.kind)).length
+    for(const line of branches)paths.push({p,chain:line,loads:Math.max(1,loads)})
   }
   return {shafts,paths,fuses,byId,kg,centreM:centroid.map(v=>kg?v/kg:0)}
 }
@@ -48,7 +55,7 @@ export function generate(c,p){
   }else q.watts=(c.d.signals[id]?.shaftW??0)*r.efficiency
   return Math.min(r.A,q.watts/6)
 }
-function transmit(c,{p,chain}){
+function transmit(c,{p,chain,loads}){
   const base=c.signals[p.id],r=c.specs.get(p.id).ratings
   let speed=0,torque=0
   if(p.kind==='windWheel'){
@@ -69,12 +76,15 @@ function transmit(c,{p,chain}){
   }
   for(const node of chain){
     const {kind,id}=node,q=c.signals[id],r=c.specs.get(id).ratings
-    if(transmissions.has(kind)){
+    const transfer=transmissions.has(kind)&&!c.shafts.has(id+'.shaft')&&!c.shafts.has(id+'.through')
+    if(transfer){
       speed*=(kind==='gear'?-1:1)/r.ratio
       torque*=r.ratio*r.efficiency
       c.drives[id]={radSec:speed,maxNm:torque}
     }
-    q.radSec=speed;q.torqueNm=torque;q.shaftW=Math.abs(speed)*torque
+    q.radSec=c.sensors[id]?.radSec??speed
+    q.torqueNm=transfer||kind==='axle'?torque:torque/loads
+    q.shaftW=Math.abs(q.radSec)*q.torqueNm
     if(kind==='rotor'||kind==='propeller'){
       const at=position(c,id),submerged=wet(at.x,at.y,at.z)||c.sensors[id]?.wet
       const rho=submerged?998:1.225,d=node.size[1],rev=Math.abs(speed)/(2*Math.PI)
@@ -88,7 +98,7 @@ function transmit(c,{p,chain}){
     }
     if(kind==='winch'){
       const hook=c.shafts.get(id+'.rod'),mass=r.loadKg+(hook?c.specs.get(hook.id).kg+(hook.params?.loadKg||0):0)
-      q.forceN=torque/r.radiusM
+      q.forceN=q.torqueNm/r.radiusM
       const old=c.d.signals[id]?.ropeM??r.strokeM
       const stalled=speed>0&&q.forceN<mass*9.81
       if(stalled)warn(c,id,'rod','overload','cannot lift '+mass.toFixed(3)+' kg at '+q.forceN.toFixed(2)+' N.')
@@ -96,7 +106,7 @@ function transmit(c,{p,chain}){
     }
     if(r.cutNm){
       const force=c.sensors[id]?.contactN??0
-      q.cutMps=force>0&&torque>=r.cutNm?Math.min(.05,Math.abs(speed)*.0006):0
+      q.cutMps=force>0&&q.torqueNm>=r.cutNm?Math.min(.05,Math.abs(speed)*.0006):0
       q.depthM=(c.d.signals[id]?.depthM||0)+q.cutMps*.1
     }
   }

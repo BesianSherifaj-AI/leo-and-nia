@@ -1,7 +1,7 @@
 // Electrical state lives with the built device. Draft checks never draw power or run programs.
 import {layout,generate,instruments} from './machinePlant.js'
 import {broadcasts,receive} from './radio.js'
-import {modules,motors,lights,displays,sources,controls,sticks,settings} from './machineKit.js'
+import {hubs,modules,motors,lights,displays,sources,controls,sticks,settings} from './machineKit.js'
 import {compile,createRun} from './code.js'
 import {solids} from './places.js'
 import {sound} from './grid.js'
@@ -61,6 +61,13 @@ export const parts={
   ...modules({spec,pin,shaft,source,inputs,outputs,load})
 }
 
+for(const kind of hubs){
+  const {ports,sizes}=parts[kind],half=sizes.medium[0]/2
+  ports.shaft??=shaft(-half)
+  ports.through=shaft(ports.shaft.at[0]>0?-half:half)
+}
+// A supply can bias a control high. It is still a signal, never a return wire.
+export const highInput=(x,y)=>x.type==='power'&&x.dir==='out'&&y.type==='signal'&&y.dir==='in'
 export function partSpec(p){
   const {kind,id,params={}}=p
   if(!Object.hasOwn(parts,kind))bad(id,'','kind','unknown part '+kind)
@@ -104,6 +111,11 @@ function extents(part){
   const axes=xyz.map(i=>rotate(xyz.map(j=>Number(i===j)*part.size[i]/2),part.rot))
   return xyz.map(i=>axes.reduce((n,a)=>n+Math.abs(a[i]),0))
 }
+// Old shafts meet a wheel at its centre. A new through-to-wheel joint
+// touches the two faces, leaving both tyre widths clear.
+export function shaftPoint(port,otherPin,size){
+  return otherPin==='through'&&port.at[0]===0?[-size[0]/2,0,0]:port.at
+}
 function checkFit(a,b){
   const shaftEnd=a.port.type==='shaft'?a:b,other=shaftEnd===a?b:a
   const {p,pin,port}=shaftEnd
@@ -115,8 +127,8 @@ function checkFit(a,b){
     return
   }
   if(a.p.kind==='servo'||b.p.kind==='servo'||(a.p.kind==='motor'&&b.p.kind==='motor'))bad(p.id,pin,'type','a shaft needs an axle, wheel or steering mount')
-  const axis=q=>rotate(q.port.axis,q.p.rot),point=q=>sum(q.p.at,rotate(q.port.at,q.p.rot))
-  const gap=dist(point(a),point(b)),align=Math.abs(dot(axis(a),axis(b)))
+  const axis=q=>rotate(q.port.axis,q.p.rot),point=(q,r)=>sum(q.p.at,rotate(shaftPoint(q.port,r.pin,q.p.size),q.p.rot))
+  const gap=dist(point(a,b),point(b,a)),align=Math.abs(dot(axis(a),axis(b)))
   if(gap>.003||align<.999)bad(p.id,pin,'fit','shaft gap '+digits(gap)+' m, axis angle '+digits(Math.acos(Math.min(1,align))*180/Math.PI)+' degrees. Limits 0.003 m and 2.56 degrees')
 }
 const powerPin=p=>p.type==='power'||p.type==='return'
@@ -164,7 +176,7 @@ function inspect(data,shelf,showSpare=false){
     if(powerPin(x)&&powerPin(y)){ /* Both terminals are wireable, even backwards. */ }
     else if(x.type==='fluid'&&y.type==='fluid'&&x.dir!==y.dir&&u.p!==v.p){ /* routed hose */ }
     else if(u.p!==v.p&&((x.type==='rod'&&y.type==='mount')||(x.type==='mount'&&y.type==='rod'))){ /* sliding joint */ }
-    else if(x.type==='signal'&&y.type==='signal'&&x.dir!==y.dir)inputs.set(x.dir==='in'?a:b,x.dir==='out'?a:b)
+    else if(highInput(x,y)||highInput(y,x)||x.type==='signal'&&y.type==='signal'&&x.dir!==y.dir)inputs.set(x.dir==='in'?a:b,x.dir==='out'?a:b)
     else if(x.type==='usb'&&y.type==='usb'&&x.dir!==y.dir&&u.p!==v.p){ /* plug and socket */ }
     else if(x.type==='mount'&&y.type==='mount'&&u.p!==v.p){ /* rigid fastening */ }
     else if(u.p!==v.p&&[x.type,y.type].includes('shaft')&&[x.type,y.type].every(t=>t==='shaft'||t==='mount'))checkFit(u,v)
@@ -176,8 +188,12 @@ function inspect(data,shelf,showSpare=false){
     }
     return {a,b}
   })
-  const faults=[],sources=[]
-  for(const [name,{port}] of pins)if(port.type==='signal'&&port.dir==='out')sources.push(name)
+  const faults=[],sources=[],supplies=[]
+  for(const [name,{port}] of pins)if(port.dir==='out'){
+    if(port.type==='signal')sources.push(name)
+    if(port.type==='power')supplies.push(name)
+  }
+  sources.push(...supplies)
   for(const [name,{p,pin,port}] of pins){
     if(port.type!=='signal'||port.dir!=='in'||inputs.has(name))continue
     const optional=pin!=='in'||!required.has(p.kind)
@@ -189,7 +205,7 @@ function inspect(data,shelf,showSpare=false){
     faults.push(fault(p.id,pin,optional?'spare':'signal',name+' has no signal wire'+(optional?' (optional)':'')+'. '+hint))
   }
   for(const p of list){
-    if(['generator','propeller','rotor','saw','drill','winch'].includes(p.kind)&&!connected.has(p.id+'.shaft'))
+    if(['generator','propeller','rotor','saw','drill','winch'].includes(p.kind)&&!connected.has(p.id+'.shaft')&&!connected.has(p.id+'.through'))
       faults.push(fault(p.id,'shaft','uncoupled',p.id+' needs shaft power. Use snap SOURCE.shaft '+p.id+'.shaft.'))
     if(['sprinkler','tap','waterPiston','airPiston'].includes(p.kind)&&!connected.has(p.id+'.inlet'))
       faults.push(fault(p.id,'inlet','dry',p.id+' needs fluid. Connect a pump or tank outlet to '+p.id+'.inlet.'))
@@ -498,7 +514,8 @@ function sample(s,t,sensors,runs){
       const src=box.inputs.get(id+'.'+pin)
       if(!src)continue
       const [other,name]=src.split('.'),old=d.signals[other]
-      q[pin]=old?.powered?old[name]??0:0
+      // A hard tie has no logic delay. Count its load on the very first sample.
+      q[pin]=name==='plus'?Number(!d.damage[other]&&d.chargeJ[other]!==0):old?.powered?old[name]??0:0
       if(pin==='in'&&name==='out'&&old?.powered){
         if(old.text!=null)q.text=old.text
         if(old.note!=null)q.note=old.note
@@ -511,7 +528,8 @@ function sample(s,t,sensors,runs){
   // No held bit survives an unpowered driver. This also drops display and audio data.
   for(const [dest,src] of box.inputs){
     const [id,pin]=dest.split('.')
-    if(!signals[src.split('.')[0]].powered||!signals[id].powered){
+    const source=signals[src.split('.')[0]]
+    if(!source.powered||!signals[id].powered||src.endsWith('.plus')&&!source.plus){
       signals[id][pin]=0
       if(pin==='in'){delete signals[id].note;delete signals[id].text}
     }

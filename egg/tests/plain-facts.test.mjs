@@ -184,7 +184,7 @@ test('a program that runs, stops or answers a key says so, and never both',async
   const game='screen.size(320,180)\ndef frame(dt):\n    screen.clear("navy")\n    screen.circle(80 if key("left") else 160,90,8,"gold")'
   const got=await session([{do:'open app',name:'games',program:'help'},{do:'run',program:game},{do:'key',name:'left'},{do:'edit lines',name:'2 and 3',program:'def frame(dt):\n    screen.clear("navy")'},{do:'run',program:'def frame(dt):\n    x=nothere'}])
   assert.deepEqual(got.map(q=>q[0]),['games','games','games','code','code'])
-  assert.equal(got[0][1],'Opened games.')
+  assert.match(got[0][1],/^Opened games\. .*Saved: none/ )
   assert.match(got[1][1],/^It is running, \d+ frames so far without an error\. It reads the key left\./)
   assert.match(got[2][1],/^Pressed left\. The picture changed [12] times in the \d+ frames since\. The program reads left\./)
   assert.match(got[3][1],/^Nothing changed\. Line 2 and 3 of the program already reads exactly like this\./)
@@ -194,7 +194,7 @@ test('a program that runs, stops or answers a key says so, and never both',async
 test('a refused machine sheet leaves the workshop open and names the pins that exist',async()=>{
   const got=await session([{do:'open app',name:'workshop'},{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:'new assembly car; add f frame 0 0.06 0; add m motor on f top; add w wheel on f left; fit m.shaft w.a; test'}]}}],'Build a car')
   assert.deepEqual(got.map(q=>q[0]),['workshop','workshop'])
-  assert.match(got[1][1],/w is a wheel and has no pin a\. Its pins: mount, shaft\. Shaft pin of w: w\.shaft\./)
+  assert.match(got[1][1],/w is a wheel and has no pin a\. Its pins: mount, shaft, through\. Shaft pins of w: w\.shaft, w\.through\./)
   assert.throws(()=>sheet(['add f frame','add m motor on f top','add w wheel on f left','fit m.mount w.shaft']),/m\.mount is a mount pin, fit joins shaft pins\. Shaft pin of m: m\.shaft\./)
 })
 test('marks written as SVG tags or with named numbers are drawn, everything else stays as written',()=>{
@@ -319,13 +319,13 @@ test('a machine sheet is read wherever it arrives, and nothing else is taken for
 })
 test('two wheels on one motor: the answer names the parts that can carry both',()=>{
   const car=['new assembly vehicle','add f frame','add m motor 0 0.08 0','add w wheel 0 0 0.08','add v wheel 0 0 -0.08','fit m.shaft w.shaft']
-  assert.throws(()=>sheet([...car,'fit w.shaft v.shaft']),/w\.shaft already connected to m\.shaft\. .*Parts with two or more shaft pins: .*axle \(a, b\)/)
+  assert.equal(sheet([...car,'fit w.shaft v.shaft']).at(-1).a,'w.through')
 })
 test('water words find the water pins, and a face takes two numbers',()=>{
   const wet=['new assembly wet','add t tank 0 .1 0','add p pump .2 0 0','add v valve .1 0 .1']
   const links=rows=>sheet([...wet,...rows]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
   assert.deepEqual(links(['wire t.out p.in','wire v.in p.out']),['t.outlet p.inlet','v.inlet p.outlet'])
-  assert.throws(()=>sheet([...wet,'add b battery on t top','wire b.plus p.in']),/p\.in/)
+  assert.equal(sheet([...wet,'add b battery on t top','wire b.plus p.in']).at(-1).b,'p.in')
   assert.throws(()=>sheet(['add f frame','add l lamp on f top 0 0.08 0']),/on f top takes two numbers, across and along that face in metres\. This has 3\./)
 })
 test('a water machine in plain words: sizes are named, a stopped test gives its reason first, the third sheet runs',()=>{
