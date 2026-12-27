@@ -1,4 +1,4 @@
-import {active,clock,referee,ok,fail,finish,point,notice,scores,sparring,distance,games} from './arenaMatch.js'
+import {active,clock,referee,hostMatch,atCourt,ok,fail,finish,point,notice,scores,sparring,distance,games} from './arenaMatch.js'
 import {siteOf,courtLocal} from './places.js'
 import {plan,fighter,stopPlan,sportTick} from './arenaSport.js'
 import {flightGames,flightTick,flightCommand,clearFlight} from './arenaFlight.js'
@@ -17,6 +17,27 @@ function cleanup(s,m){
   }
 }
 const unavailable='There is no room for an arena yet. The host can place it in the world editor when space opens.'
+export function arenaControl(s,cmd){
+  if(s.practiceRoom||!siteOf(s))return fail(unavailable)
+  const result=hostMatch(s,cmd)
+  if(!result.ok)return result
+  const m=s.arena.match
+  if(cmd.op==='invite')resetPoll(s.arena)
+  if(cmd.op==='end')cleanup(s,m)
+  if(cmd.op==='pause'&&m.ball){
+    // Detach the live rigid body. The normal save/restore path reattaches it on resume.
+    const {ball,swing,flightInfo}=m
+    clearFlight(s)
+    Object.assign(m,{ball,swing,flightInfo})
+  }
+  return result
+}
+export function arenaDesk(s){
+  const m=s.arena?.match
+  if(!active(m)||!siteOf(s))return null
+  return {id:m.id,accepted:m.accepted,ready:m.ready,resuming:m.phase==='timeout'?m.resume:undefined,
+    inPlace:m.phase==='setup'?m.players.map((_,i)=>atCourt(s,m,i)):undefined}
+}
 export function arenaCommand(s,n,input){
   if(s.practiceRoom||!s.people[n]||s.people[n].away)return fail('Arena unavailable.')
   if(!siteOf(s))return fail(unavailable)

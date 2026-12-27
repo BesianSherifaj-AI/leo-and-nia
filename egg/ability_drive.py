@@ -1,6 +1,7 @@
 """Driving uses the ordinary body queue and returns its measured outcome."""
 SUMMARY = "Ride as driver or passenger, choose a destination and pace, stop or park. Garage and road tools place vehicles and routes outdoors."
-HELP = """At a vehicle, ride takes the wheel. Passenger takes the other seat. Drive to a named place at your chosen km/h, careful or fast. Start a ring or circuit lap while on its road. Use turn with signed degrees (right positive), follow for seconds, stop, park, honk, lights, left, right, cancel, wipers, boot or repair. Stop before getting off. Braking for a person or animal is automatic. Roads use [x,z] pairs in metres. Place a boat on the pond near shore. You may wait or do nothing."""
+EDGE = 130  # metres from the Egg, matching land.edge in places.js
+HELP = f"""At a vehicle, ride takes the wheel. Passenger takes the other seat. Drive to a named place at your chosen km/h, careful or fast. Start a ring, outer or circuit lap while on its road. Use turn with signed degrees (right positive), follow for seconds, stop, park, honk, lights, left, right, cancel, wipers, boot or repair. Stop before getting off. Braking for a person or animal is automatic. Roads use [x,z] in metres within a {EDGE} m radius of the Egg. Leave room for the full road or vehicle. Place a boat near shore on the pond or tarn. You may wait or do nothing."""
 KINDS = ["electric", "offroad", "pickup", "sports", "van", "kart", "bicycle", "scooter", "boat", "tractor"]
 
 
@@ -14,8 +15,8 @@ def answer(c, add, one, number, some, rides, destinations):
         if destinations:
             add("drive", to=one(destinations), kmh=number(1, 90), style=one(["careful", "fast"]))
             add("drive", command=one(["follow"]), seconds=number(1, 120), to=one(destinations), kmh=number(1, 60))
-        add("drive", x=number(-60, 60), z=number(-60, 60), kmh=number(1, 90), style=one(["careful", "fast"]))
-        add("drive", command=one(["ring", "circuit"]), kmh=number(1, 50))
+        add("drive", x=number(-EDGE, EDGE), z=number(-EDGE, EDGE), kmh=number(1, 90), style=one(["careful", "fast"]))
+        add("drive", command=one(["ring", "outer", "circuit"]), kmh=number(1, 50))
         add("drive", command=one(["turn"]), degrees=number(-360, 360), kmh=number(1, 15))
         add("drive", command=one(["stop", "park", "honk", "lights", "left", "right", "cancel", "wipers", "boot", "repair"]))
         # The final variant supplies the destination list to reference validation.
@@ -24,7 +25,7 @@ def answer(c, add, one, number, some, rides, destinations):
         if rides:
             add("passenger", what=one(rides))
         add("garage", kind=one(["custom"]), body={"type": "string", "maxLength": 48}, assembly={"type": "string", "maxLength": 48},
-            bodyKg=number(1, 20000), x=number(-60, 60), z=number(-60, 60))
-        add("garage", kind=one(KINDS), x=number(-60, 60), z=number(-60, 60))
+            bodyKg=number(1, 20000), x=number(-EDGE, EDGE), z=number(-EDGE, EDGE))
+        add("garage", kind=one(KINDS), x=number(-EDGE, EDGE), z=number(-EDGE, EDGE))
         add("road", kind=one(["street", "path", "parking", "crossing", "lamp", "sign", "ring", "circuit"]),
-            points=some(some(number(-60, 60), 2, 2), 1, 24))
+            points=some(some(number(-EDGE, EDGE), 2, 2), 1, 24))

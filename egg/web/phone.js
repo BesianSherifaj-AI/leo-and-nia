@@ -3,6 +3,8 @@ import {transmit} from './phoneradio.js'
 import {world,services} from './phoneworld.js'
 import {dateText,clockText,airTemperature} from './clock.js'
 import {musicCommand,musicIndex} from './band.js'
+import {homeTrip,zone} from './nav.js'
+import {landmarks} from './places.js'
 
 const title=t=>t.slice(0,1).toUpperCase()+t.slice(1)
 const nameList=(s,n)=>names(s).filter(k=>k!==n)
@@ -225,7 +227,13 @@ function use(s,n,d,cmd,arg){
   }
   if(cmd==='map'){
     d.map=[n,...Object.keys(s.minds).filter(k=>s.phones[k]?.share.includes(n)&&s.phones[k].battery&&holder(s,s.phones[k])===k)].map(id=>({id,x:s.people[id].x,z:s.people[id].z}))
-    return ok(d.map.map(t=>t.id+' · '+t.x.toFixed(1)+', '+t.z.toFixed(1)).join('\n'))
+    const lines=d.map.map(t=>t.id+' · '+t.x.toFixed(1)+', '+t.z.toFixed(1))
+    if(zone(p)!=='in'){
+      const {metres,seconds}=homeTrip(p)
+      d.map.push({id:'Door',x:landmarks.door.x,z:landmarks.door.z})
+      lines.splice(1,0,s.locked?'Home · door locked':'Home via door · about '+metres+' m, '+seconds+' s on foot')
+    }
+    return ok(lines.join('\n'))
   }
   if(cmd==='music')return arg?ok(musicCommand(s,n,arg==='stop'?{action:'stop'}:{action:'play',title:arg,private:true})):ok(musicIndex(s).songs.map(t=>t.title).join('\n')||'No saved songs.')
   if(cmd==='radio')return services(s).radio?.(s,n,to,body)??transmit(d,arg)

@@ -7,6 +7,7 @@ import {materialPanel} from './materialpanel.js'
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
 import {stageShot} from './stagecast.js'
+import {arenaShot} from './arenaStream.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
 import {voiceOffer} from './voiceoffer.js'
@@ -465,7 +466,12 @@ function frame(now){
   if(!prefs.tags&&s.show)s={...s,show:{...s.show,names:false}}
   if(app.who&&!s.people[app.who])scene.select(null)
   if(view==='Stage')scene.setShot(stageShot(s,aspect))
-  const lens=view==='Stage'||view==='Test'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
+  if(view==='Arena'){
+    const shot=arenaShot(s,Vector3)
+    if(shot)scene.setShot(shot)
+    else look('Orbit')
+  }
+  const lens=view==='Stage'||view==='Arena'||view==='Test'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
   scene.render(panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),dt);if(room.h.hud||!$('hud').hidden)hud.update(view,room.h.hud,s)
   const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))

@@ -21,7 +21,7 @@ import {isMachine} from './things.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
-import {pitch,boardSpots,landmarks} from './places.js'
+import {pitch,boardSpots,landmarks,tarn,pond} from './places.js'
 import {thingSize} from './things.js'
 import {placedInstances} from './placedInstances.js'
 import {createBlocks} from './blocks.js'
@@ -62,6 +62,16 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
   const terrain=landscape(make),finish={...surface(keep),batch:terrain.batch}
   const bank=createPond(site,make,finish),water=bank.water
   parts.pond=bank.rim
+  // Share the bank geometry and ripples. The new inlet has a different aspect and shore.
+  const inlet=group(site,tarn.x,0,tarn.z)
+  inlet.rotation.y=1.87
+  inlet.scale.set(tarn.r/pond.r,.92,tarn.r/pond.r)
+  parts.tarn=inlet
+  const farWater=new T.Mesh(water.geometry,water.material)
+  inlet.add(farWater)
+  const bankMesh=bank.rim.children.find(m=>m!==water)
+  const farBank=new T.Mesh(bankMesh.geometry,bankMesh.material)
+  farBank.receiveShadow=true;inlet.add(farBank)
 
   // ---------- Fire ----------
   const hearth=createHearth(site,make,finish)
@@ -247,7 +257,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     sparkGeo.setDrawRange(0,sparks.length);sparkle.visible=!!sparks.length;if(sparks.length){sparkGeo.attributes.position.needsUpdate=true;sparkGeo.attributes.color.needsUpdate=true}
     // Lit lamps glow softly, and the three nearest ones really light their surroundings.
     let i=0;const near=[]
-    for(const g of [...blocks.glows.values(),...shapes.glows.values(),...roads.glows.values()]){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*T.MathUtils.smoothstep(dark,.26,.97));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
+    for(const g of [...blocks.glows.values(),...shapes.glows.values(),...roads.glows.values()]){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*(g[5]??1)*T.MathUtils.smoothstep(dark,.26,.97));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
     haloGeo.setDrawRange(0,i);halo.visible=dark>.26&&i>0;if(i){haloGeo.attributes.position.needsUpdate=true;haloGeo.attributes.color.needsUpdate=true}
     const c=camera||v3();near.sort((x,y)=>(x[0]-c.x)**2+(x[2]-c.z)**2-(y[0]-c.x)**2-(y[2]-c.z)**2)
     lamps.forEach((l,j)=>{const g=near[j];l.intensity=g?(2+9*dark)*g[4]:0;if(g){l.position.set(g[0],g[1]+.2,g[2]);l.color.set(g[3])}})
@@ -270,6 +280,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
     roads.draw(s,dark)
     blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time,camera);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
+    farBank.geometry=bankMesh.geometry
     bank.update(s);guides(s)
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)

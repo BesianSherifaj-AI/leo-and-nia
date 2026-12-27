@@ -1,5 +1,5 @@
 // Audio observes snapshots. Nothing here initiates a resident action.
-import {land,pond,campfire,plot} from './places.js'
+import {land,ponds,campfire,plot} from './places.js'
 import {sourcePosition} from './takes.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
@@ -36,7 +36,7 @@ export function floorAt(s,p){
   }
   const r=Math.hypot(p.x,p.z)
   if(r<land.shell)return Math.abs(p.x-plot.x)<plot.half&&Math.abs(p.z-plot.z)<plot.half?'fabric':'wood'
-  if(Math.hypot(p.x-pond.x,p.z-pond.z)<pond.r)return 'water'
+  for(const pond of ponds)if(Math.hypot(p.x-pond.x,p.z-pond.z)<pond.r)return 'water'
   if(s.sky?.weather==='snow')return 'snow'
   if(Math.abs(p.x)<3.4&&p.z<12&&p.z>6)return 'wood'
   return r<9?'stone':Math.abs(p.x)<2&&p.z>26?'sand':'grass'
@@ -310,11 +310,11 @@ export function createWorld(ac,out,music,noise,random=Math.random){
         if(random()<.47)grain(to,range(2400,3900),.24,.07,offset+range(.033,.11),1290,true)
       }
     }
-    if(distance(pond,ear)<11){
+    for(const pond of ponds)if(distance(pond,ear)<pond.r+6.8){
       bed('pond',pond,620+80*Math.sin(t*1.63),.038,'bandpass',.8)
       if(t>lap){
         lap=t+range(.84,3.7)
-        const angle=range(0,Math.PI*2),bank={x:pond.x+3.8*Math.sin(angle),z:pond.z+3.8*Math.cos(angle)}
+        const angle=range(0,Math.PI*2),r=pond.r-.4,bank={x:pond.x+r*Math.sin(angle),z:pond.z+r*Math.cos(angle)}
         const to=point(bank,.76)
         grain(to,405,.11,.81,0,1110,true,.125)
         grain(to,1980,.095,.53,.19,440,true,.06)

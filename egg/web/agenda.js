@@ -264,6 +264,7 @@ const policies={
       if(q.by===n||doing(s,q.by)?.kind!=='build')return builder(s,n,q)||act([{op:'ship'}])
       return wait(.6)
     }
+    if(a.on&&s.modelLibrary?.at(-1)?.name===a.title)return done
     if(a.on)return a.cheered?done:(a.cheered=true,{act:[{op:'emote',target:a.join?'clap':'cheer'}],say:a.join?null:'built'})
     // Whoever started first brings the plan. The other waits and then helps.
     if(!a.cells&&planner(s,n,a))return wait(.8)

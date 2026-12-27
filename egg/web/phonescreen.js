@@ -1,6 +1,7 @@
 // One logical display for the glass, the camera lab and the resident's crop.
 import {clockText} from './clock.js'
 import {callOf,unread,holder} from './messages.js'
+import {land,ponds} from './places.js'
 export function phoneDisplays(s){
   const out={}
   for(const d of Object.values(s.phones||{})){
@@ -125,10 +126,19 @@ export function drawScreen(canvas,d,image){
       if(image)picture(g,image,12,161,368,295)
       if(d.map?.length){
         box(18,160,356,290,20,'#dce9df')
-        const cx=d.map[0].x,cz=d.map[0].z,k=125/Math.max(5,...d.map.map(t=>Math.hypot(t.x-cx,t.z-cz)))
+        const xs=d.map.map(t=>t.x),zs=d.map.map(t=>t.z)
+        const cx=(Math.max(...xs)+Math.min(...xs))/2,cz=(Math.max(...zs)+Math.min(...zs))/2
+        const k=Math.min(25,276/(Math.max(...xs)-Math.min(...xs)),224/(Math.max(...zs)-Math.min(...zs)))
+        const X=x=>196+(x-cx)*k,Y=z=>305+(z-cz)*k
+        g.save();g.clip()
+        const disk=(x,z,r,color)=>{g.fillStyle=color;g.beginPath();g.arc(X(x),Y(z),r*k,0,2*Math.PI);g.fill()}
+        disk(0,0,land.edge,'#cbe3cc')
+        disk(0,0,land.shell,'#f8f4df')
+        for(const pond of ponds)disk(pond.x,pond.z,pond.r,'#83b5d3')
         for(let i=0;i<8;i++)box(44+44*i,160,1,290,0,'#c7dace')
         for(let i=0;i<6;i++)box(18,187+44*i,356,1,0,'#c7dace')
-        for(const t of d.map){const x=196+(t.x-cx)*k,y=305+(t.z-cz)*k;box(x-7,y-7,14,14,7,teal);text(t.id,x,y-12,16,ink,650,'center')}
+        for(const t of d.map){const x=X(t.x),y=Y(t.z);box(x-7,y-7,14,14,7,teal);text(t.id,x,y-12,16,ink,650,'center')}
+        g.restore()
       }
       let y=image||d.map?.length?505:200
       g.font='500 23px "Segoe UI", sans-serif'

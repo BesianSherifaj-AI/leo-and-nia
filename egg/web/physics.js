@@ -72,9 +72,10 @@ function obstacles(s,ph){
   const fixed=(id,x,y,z,size,extra)=>ph.body('#'+id,{type:'fixed',x,y,z,size,...extra})
   // land.js specifies a level playing surface. The hills start outside this wall.
   fixed('land',0,-.25,0,null,{shape:'cylinder',halfHeight:.25,radius:land.edge+1})
-  for(let i=0;i<96;i++){
-    const a=i*Math.PI/48
-    fixed('wall'+i,land.edge*Math.sin(a),.45,land.edge*Math.cos(a),[4.1,.9,.16],{rotation:{x:0,y:Math.sin(a/2),z:0,w:Math.cos(a/2)}})
+  const sides=96,thickness=.16,width=2*(land.edge+thickness/2)*Math.tan(Math.PI/sides)
+  for(let i=0;i<sides;i++){
+    const a=i*2*Math.PI/sides
+    fixed('wall'+i,land.edge*Math.sin(a),.45,land.edge*Math.cos(a),[width,.9,thickness],{rotation:{x:0,y:Math.sin(a/2),z:0,w:Math.cos(a/2)}})
   }
   // Facets leave space inside the house and a gap at the front door.
   for(let i=1;i<32;i++){

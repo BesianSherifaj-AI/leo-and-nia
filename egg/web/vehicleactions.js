@@ -1,6 +1,6 @@
 import {relative,spec,seatX,seatZ,seatPose,vehicleTool} from './vehicle.js'
 import {roadTool,firstRoads} from './roads.js'
-import {pond} from './places.js'
+import {ponds} from './places.js'
 import {plan,straight,zone} from './nav.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -27,6 +27,7 @@ export function fitting(s,n,a,end){
 function curb(t,side){
   const m=spec(t)
   if(t.vehicle==='boat'){
+    const pond=ponds.reduce((a,b)=>dist(t,a)<dist(t,b)?a:b)
     const d=Math.max(.001,dist(t,pond))
     return {x:pond.x+(t.x-pond.x)*(pond.r+.49)/d,z:pond.z+(t.z-pond.z)*(pond.r+.49)/d}
   }
@@ -98,10 +99,12 @@ export function navigate(s,n,t,a,end,k,whereIs){
   if(t.boot)return stop('Close the boot first.',false)
   if(t.warning){a.blocked??=s.time;if(s.time-a.blocked>.45)return stop('Stopped for '+t.warning+'.',false)}
   else delete a.blocked
-  if(c==='ring'||c==='circuit'){
-    const road=(s.roads||firstRoads).find(r=>r.kind===c)
+  if(c==='ring'||c==='circuit'||c==='outer'){
+    const road=(s.roads||firstRoads).find(r=>c==='outer'?r.id===c:r.kind===c)
     if(!road)return stop('No '+c+' is laid.',false)
-    const points=road.points,N=points.length-1
+    const points=road.points,N=points.length-1,pace=Math.min(speed,c==='circuit'?3.1:14)
+    a.length??=points.reduce((d,[x,z],i)=>i?d+Math.hypot(x-points[i-1][0],z-points[i-1][1]):0,0)
+    a.limit=Math.max(a.limit,30+1.5*a.length/pace)
     const gap=i=>Math.hypot(t.x-points[i%N][0],t.z-points[i%N][1])
     if(a.startIndex==null){
       let i=0
@@ -113,11 +116,11 @@ export function navigate(s,n,t,a,end,k,whereIs){
     while(a.index<endIndex&&gap(a.index+1)<gap(a.index))a.index++
     if(a.index===endIndex&&gap(endIndex)<.8)return stop('Completed the '+c+' lap.')
     let i=a.index+1
-    while(i<endIndex&&gap(i)<(c==='ring'?4.6:Math.max(1.35,m.base)))i++
+    while(i<endIndex&&gap(i)<(c==='circuit'?Math.max(1.35,m.base):4.6))i++
     const [x,z]=points[i%N],dy=Math.atan2(x-t.x,t.z-z)-t.yaw
     const steer=Math.atan2(2*m.base*Math.sin(dy),Math.max(1,gap(i)))
     t.steer=clamp(steer/.585,-1,1)
-    t.goalSpeed=Math.min(speed,c==='ring'?14:3.1,endIndex-a.index<6?Math.max(.7,Math.sqrt(6*gap(endIndex))):speed)
+    t.goalSpeed=Math.min(pace,endIndex-a.index<6?Math.max(.7,Math.sqrt(6*gap(endIndex))):speed)
     if(gap(a.index)>road.width*1.5)return stop('Lost the marked course.',false)
     return
   }
@@ -133,6 +136,7 @@ export function navigate(s,n,t,a,end,k,whereIs){
   const goal=whereIs(s,n,a.to)
   if(!goal)return stop('Unknown destination.',false)
   const d=dist(t,goal),following=c==='follow',water=m.kind==='boat'
+  if(!following)a.limit=a.routeLimit??=Math.max(a.limit,30+1.5*d/speed)
   const near=following?m.length*.5+2.2:Math.max(a.near||0,goal.near||0,goal.kind==='spot'?.08:m.length*.5+.55)
   if(following&&a.seconds&&a.t>=a.seconds)return stop('Finished following '+goal.name)
   if(d<=near+(goal.kind==='spot'?.09:.18)){
