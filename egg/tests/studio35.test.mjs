@@ -54,7 +54,7 @@ test('person test sliders are local, with the original snapshot untouched',()=>{
   assert.equal(s.people.Leo,state.people.Leo)
   assert.equal(testPose(state,'Absent',{}),state)
   assert.equal(focusOf({face:{gaze:{peer:'Leo'}}},{}),'Leo')
-  assert.equal(focusOf({yaw:Math.PI/2},{}),'Facing east')
+  assert.equal(String(focusOf({yaw:Math.PI/2},{})),'Facing east')
 })
 
 test('search accepts multiple words in any order and ranks prefixes first',()=>{

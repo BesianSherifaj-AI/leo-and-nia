@@ -103,7 +103,7 @@ globalThis.fetch=async (url,options)=>{
 const room={s:{pcs:{leo:{input:'egg'},nia:{input:'linux'}}},send:(...args)=>commands.push(args)}
 const panel=computerView({room},'host-test',pc=>opened.push(pc))
 const walk=(node,test)=>node instanceof Element&&(test(node)?node:node.children.map(child=>walk(child,test)).find(Boolean))
-const action=label=>walk(panel.root,n=>n.tag==='button'&&n.textContent===label)
+const action=label=>walk(panel.root,n=>n.tag==='button'&&n.attributes['data-en-label']===label)
 const input=label=>walk(panel.root,n=>n.attributes['aria-label']===label)
 const count=pred=>calls.filter(pred).length
 const sent=(op,pc='leo')=>calls.filter(c=>c.data?.op===op&&c.data?.pc===pc).map(c=>c.data)
@@ -150,11 +150,11 @@ assert.equal(input('Current password').value,'')
 assert.equal(action('Show password').disabled,false)
 stalled=null
 
-const passwordForm=walk(panel.root,n=>n.tag==='form'&&n.textContent.includes('Change password'))
+ const passwordForm=walk(panel.root,n=>n.tag==='form'&&n.children.some(child=>child.attributes?.['data-en-label']==='Change password'))
 const secret=walk(passwordForm,n=>n.type==='password')
 secret.value='new-test-password';await passwordForm.onsubmit({preventDefault(){}})
 assert.equal(secret.value,'');assert.deepEqual(sent('password','nia'),[{op:'password',pc:'nia',text:'new-test-password'}])
-const setting=label=>walk(panel.root,n=>n.className==='switch'&&n.textContent===label).children[0]
+ const setting=label=>walk(panel.root,n=>n.className==='switch'&&n.attributes['data-en-label']===label).children[0]
 await setting('Internet').onchange({target:{checked:false}});await setting('Start with the Egg').onchange({target:{checked:true}})
 assert.deepEqual(sent('settings','nia'),[{op:'settings',pc:'nia',internet:false}])
 assert.ok(calls.some(c=>c.data?.op==='settings'&&!c.data.pc&&c.data.startWithEgg===true))

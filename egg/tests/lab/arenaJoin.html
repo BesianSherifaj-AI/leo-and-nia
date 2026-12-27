@@ -72,7 +72,7 @@ assert(empty?!shot:shot.target.x===stored.arenaSite.x,'Wrong camera')
 const panels=createPanels({room:host,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3},
   form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'}})
 panels.open('build',document.querySelector('main'))
-Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Arena in world editor').click()
+Array.from(document.querySelectorAll('button[data-en-label]')).find(b=>b.dataset.enLabel==='Arena in world editor').click()
 await until(()=>document.querySelector('dialog>div')?.shadowRoot)
 const root=document.querySelector('dialog>div').shadowRoot,el=id=>root.getElementById(id)
 if(empty){

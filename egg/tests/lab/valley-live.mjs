@@ -66,7 +66,7 @@ async function run(){
     document.querySelector('#panel [value=arena]').click()
     await pause(300)
     const click=name=>{
-      const item=[...document.querySelectorAll('#panel button')].find(b=>b.textContent.trim()===name)
+      const item=[...document.querySelectorAll('#panel button[data-en-label]')].find(b=>b.dataset.enLabel===name)
       if(!item||item.disabled)throw Error('Button unavailable: '+name)
       item.click()
     }

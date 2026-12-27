@@ -1,3 +1,5 @@
+import {refreshLanguage} from './lang.js'
+
 function idle(run){
   if(typeof requestIdleCallback==='function'){
     const id=requestIdleCallback(run)
@@ -42,6 +44,7 @@ export function panelPages(build,key,{schedule=idle,available=()=>true}={}){
       const page=prepare(id)
       if(page!==shown){
         blur();shown=page;root.replaceChildren(...page.nodes);root.scrollTop=0
+        refreshLanguage(root)
       }
       const already=active
       focus()

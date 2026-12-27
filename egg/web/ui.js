@@ -1,13 +1,13 @@
 // Small building blocks for the studio. No framework: an element, a few controls,
 // and controls that never overwrite what the host is changing right now.
-import {clearMessage,isMessage,localize} from './lang.js'
+import {clearMessage,isMessage,localize,msg} from './lang.js'
 export const $=id=>document.getElementById(id)
 export function h(tag,props,...kids){
   const [name,...cls]=tag.split('.'),n=document.createElement(name||'div')
   if(cls.length)n.className=cls.join(' ')
   for(const [k,v] of Object.entries(props||{})){
     if(v===undefined||v===null||v===false)continue
-    if(isMessage(v))localize(n,v,k)
+    if(isMessage(v))localize(n,v,k==='textContent'?'':k)
     else if(k==='style')for(const [a,b] of Object.entries(v))n.style.setProperty(a,b)
     else if(k.startsWith('on')||['value','checked','disabled','textContent','htmlFor','type','title','placeholder','min','max','step','maxLength','rows','width','height'].includes(k))n[k]=v
     else n.setAttribute(k,v===true?'':v)
@@ -89,12 +89,15 @@ export function controls(refreshers){
   }
 }
 // Destructive buttons ask once more on the button itself.
-export function sure(label,run,ask='Sure? Click again'){
+export function sure(label,run,ask=msg('Sure? Click again')){
   let armed=0;const b=button(label,()=>{if(Date.now()-armed<3500){armed=0;text(b,label);b.classList.remove('armed');run();return}armed=Date.now();text(b,ask);b.classList.add('armed');setTimeout(()=>{if(armed&&Date.now()-armed>=3400){armed=0;text(b,label);b.classList.remove('armed')}},3500)},'quiet')
   return b
 }
 // A title may bring something along for its right side: [title, element].
-export const group=(title,...kids)=>h('section.group',null,title&&h('h3',{'data-en-label':isMessage(title)?title.english:undefined},title),...kids)
+export function group(title,...kids){
+  const label=Array.isArray(title)?title[0]:title
+  return h('section.group',null,title&&h('h3',{'data-en-label':isMessage(label)?label.english:typeof label==='string'?label:undefined},title),...kids)
+}
 export const row=(...kids)=>h('div.row',null,...kids)
 export const note=(...kids)=>h('p.note',null,...kids)
 export const cap=t=>t?t[0].toUpperCase()+t.slice(1):''

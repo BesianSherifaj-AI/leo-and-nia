@@ -43,7 +43,7 @@ async function studio(t,answer){
   panel.setOpen(true)
   t.after(()=>{panel.setOpen(false);assert.equal(timers.size,0)})
   await drain()
-  const form=panel.root.find(n=>n.tag==='form'&&n.textContent==='Run')
+ const form=panel.root.find(n=>n.tag==='form'&&n.children.some(child=>child['data-en-label']==='Run'))
   const input=form.children[0]
   return {panel,calls,input,submit(value){
     input.value=value

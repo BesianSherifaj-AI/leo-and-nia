@@ -9,7 +9,7 @@ import viewer,{thumbnail} from './apps/blocks.js'
 function input(title,value='',type='text',other={}){
   return h('input',{type,value,placeholder:title,title,'aria-label':title,...other})
 }
-const pick=(title,list)=>h('select',{title,'aria-label':title},list.map(k=>h('option',{value:k},cap(k))))
+const pick=(title,list)=>h('select',{title,'aria-label':title},list.map(k=>h('option',{value:k},msg(cap(k)))))
 const field=(title,node)=>h('label.field',null,h('span',null,title),node)
 const fold=(title,...nodes)=>h('details',null,h('summary',null,title),...nodes)
 export function studioBlocks(c,app,dataFor){
@@ -39,12 +39,12 @@ export function studioBlocks(c,app,dataFor){
     list.replaceChildren(...keys.map(k=>{
       const d=kinds[k],title=blockLabel(k),b=button('',()=>{
         brush.block=k;brush.data=dataFor[k]?.[3]??0;printName.value=title;source.value='block';app.arm({kind:'build'})
-      },'',{title:(d.by?title+' by '+d.by:d.about||title),'aria-pressed':brush.block===k})
+      },'',{title:d.by?msg('{name} by {person}',{name:title,person:d.by}):d.about||title,'aria-pressed':brush.block===k})
       const canvas=h('canvas',{width:96,height:96,style:{width:'42px',height:'42px',display:'block',margin:'auto'}})
       b.style.whiteSpace='normal';b.style.overflowWrap='anywhere'
       b.append(canvas,d.version?'v'+d.version+' · '+cap(d.name):cap(title));tiles.set(k,b);todo.push([canvas,d]);return b
     }))
-    text(count,keys.length?keys.length+' kinds · Select to build or print':'No matches. Try a family or a shorter name.')
+    text(count,keys.length?msg('{count} kinds · Select to build or print',{count:keys.length}):msg('No matches. Try a family or a shorter name.'))
     queuePaint()
   }
   search.oninput=family.onchange=render
@@ -58,20 +58,22 @@ export function studioBlocks(c,app,dataFor){
       tiles.get(selected)?.setAttribute('aria-pressed','false');selected=brush.block;tiles.get(selected)?.setAttribute('aria-pressed','true')
     }
     if(!m)return
-    text(stock,'Spools '+m.spools.join(' + ')+' · Reserve '+m.reserve+' · Tray '+(m.tray?m.tray.count+' × '+m.tray.name:'empty'))
+    text(stock,msg('Spools {spools} · Reserve {reserve} · Tray {tray}',{spools:m.spools.join(' + '),reserve:m.reserve,tray:m.tray?msg('{count} × {name}',{count:m.tray.count,name:m.tray.name}):msg('empty')}))
     take.disabled=!m.tray
     const key=m.queue.map(j=>[j.id,j.paused,Math.ceil(j.remaining)]).join()
     if(jobs===key)return
     jobs=key
-    queue.replaceChildren(...m.queue.map(j=>h('div',null,note('#'+j.id+' · '+j.by+' · '+j.count+' × '+j.name+' · '+Math.ceil(j.remaining)+' s'+(j.paused?' · paused':'')),
-      h('progress',{max:1,value:j.progress,style:{width:'100%'}}),row(button(j.paused?'Resume':'Pause',()=>send({op:j.paused?'resume':'pause',id:j.id})),button(msg('Cancel'),()=>send({op:'cancel',id:j.id}))))))
+    queue.replaceChildren(...m.queue.map(j=>h('div',null,note(j.paused?msg('#{id} · {person} · {count} × {name} · {seconds} s · paused',{id:j.id,person:j.by,count:j.count,name:j.name,seconds:Math.ceil(j.remaining)}):msg('#{id} · {person} · {count} × {name} · {seconds} s',{id:j.id,person:j.by,count:j.count,name:j.name,seconds:Math.ceil(j.remaining)})),
+      h('progress',{max:1,value:j.progress,style:{width:'100%'}}),row(button(j.paused?msg('Resume'):msg('Pause'),()=>send({op:j.paused?'resume':'pause',id:j.id})),button(msg('Cancel'),()=>send({op:'cancel',id:j.id}))))))
   })
   const design=designer(state,()=>kinds[brush.block],cmd=>{send(cmd);printName.value=cmd.name;source.value='block'})
   return [group(msg('Block library'),row(search,family),count,list),design,
     group(msg('Fabricator'),stock,printName,row(source,field(msg('Copies'),copies),field(msg('Metres'),span)),row(print,button(msg('Refill'),()=>send({op:'refill'})),take),queue)]
 }
 function designer(state,selected,publish){
-  const name=input(msg('New block name')),form=pick(msg('Form'),blockForms),material=pick(msg('Material'),palette.filter(k=>kinds[k].form==='cube'&&!kinds[k].part&&!kinds[k].use&&!kinds[k].plant&&!kinds[k].climb))
+  const name=input(msg('New block name'),'','text',{id:'new-block-name'}),form=pick(msg('Form'),blockForms)
+  form.id='block-form'
+  const material=pick(msg('Material'),palette.filter(k=>kinds[k].form==='cube'&&!kinds[k].part&&!kinds[k].use&&!kinds[k].plant&&!kinds[k].climb))
   const color=input(msg('Colour'),'#bc9263','color'),rule=input(msg('Reaction e.g. when stepped on: glow 2 s')),glow=input(msg('Glow colour, optional')),side=pick(msg('Paint side'),dirNames)
   const finish=pick(msg('Side finish'),['inherit',...palette.filter(k=>kinds[k].form==='cube'&&!kinds[k].part&&!kinds[k].plant&&!kinds[k].climb&&!kinds[k].use)])
   const ink=input(msg('Ink'),'#fff3ca','color'),picture=h('textarea',{rows:3,placeholder:msg('Letter grid, SVG path or saved title'),'aria-label':msg('Surface picture')})
@@ -82,9 +84,9 @@ function designer(state,selected,publish){
   let turn=0,timer
   material.value='oak plank'
   function carve(){
-    text(layerName,'Layer '+layer.value+' of 8')
+    text(layerName,msg('Layer {current} of {total}',{current:layer.value,total:8}))
     cells.replaceChildren(...Array.from({length:64},(_,i)=>{
-      const j=layerIndex()+i,b=button('',()=>{bits[j]=bits[j]==='1'?'0':'1';carve();preview()},'',{'aria-label':'Voxel '+j,'aria-pressed':bits[j]==='1'})
+      const j=layerIndex()+i,b=button('',()=>{bits[j]=bits[j]==='1'?'0':'1';carve();preview()},'',{'aria-label':msg('Voxel {number}',{number:j}),'aria-pressed':bits[j]==='1'})
       b.style.cssText='padding:0;aspect-ratio:1;background:'+(bits[j]==='1'?color.value:'#26343b');return b
     }))
   }
@@ -99,7 +101,7 @@ function designer(state,selected,publish){
     try{
       const type=checkBlock(state(),draft())
       viewer.draw(canvas.getContext('2d'),{w:800,h:480},{type,turn})
-      text(status,type.price+' units per block · Click the preview to rotate.')
+      text(status,msg('{price} units per block · Click the preview to rotate.',{price:type.price}))
     }catch(e){text(status,e.message)}
   }
   function paint(){
@@ -110,7 +112,7 @@ function designer(state,selected,publish){
   }
   function save(){
     try{
-      const d=draft();if(!name.value.trim())throw Error('Choose a name to save.')
+      const d=draft();if(!name.value.trim())throw Error(msg('Choose a name to save.'))
       if(d.form!=='custom'&&!Object.values(d.faces).some(f=>f.drawing))checkBlock(state(),d)
       publish({...d,op:'design'})
     }catch(e){text(status,e.message)}

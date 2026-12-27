@@ -258,7 +258,7 @@ async function init(){
       if(card.hidden)throw Error('Missing filtered hoodie')
       card.click()
       await wait(200)
-      const save=[...root.querySelectorAll('button')].find(b=>b.textContent==='Apply outfit')
+      const save=[...root.querySelectorAll('button[data-en-label]')].find(b=>b.dataset.enLabel==='Apply outfit')
       if(!save||save.disabled)throw Error('Draft could not be applied')
       save.click()
       if(calls.at(-1)?.[2]!==who||!calls.at(-1)[3]?.look?.wear?.ids?.includes('hoodie'))throw Error('No hoodie in draft')

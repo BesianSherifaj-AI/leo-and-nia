@@ -69,6 +69,13 @@ export function localize(node,value,attribute=''){
   return node
 }
 
+// Cached panels are detached while the host changes language. Refresh their
+// bound messages when they return to the document.
+export function refreshLanguage(root){
+  const doc=globalThis.document
+  if(doc&&root)updateTree(doc,root)
+}
+
 export function clearMessage(node,attribute=''){
   bindings.get(node)?.delete(attribute)
 }

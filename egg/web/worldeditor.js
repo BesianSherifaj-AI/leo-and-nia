@@ -4,6 +4,8 @@ import {arenaObject,arenaRadius,arenaClear,land,courtPoint,pond,tarn,surveySpan}
 import {bounds,position,objectWidth} from './locks.js'
 import {compilePlan} from './planSketch.js'
 import {frameOf} from './forms.js'
+import {dateMessage,getLanguage,localize,msg,number,t,translateMarkup} from './lang.js'
+import {text} from './ui.js'
 const rad=Math.PI/180,round=x=>Math.round(x*1000)/1000
 const editable=s=>[arenaObject(s),...s.things||[],...s.forms||[]].filter(Boolean)
 export function transformSelection(s,ids,{dx=0,dy=0,dz=0,turn=0,size=1,align,copy=false}={}){
@@ -42,31 +44,31 @@ output{font-variant-numeric:tabular-nums;color:#9bedd9;overflow-wrap:anywhere;wh
 #count{font-size:12px;color:#9ebfc0}#readout{min-height:18px}#library,#bin,#resident{max-width:220px}
 </style>
 <section>
-<header><strong>World editor</strong><span id="count"></span></header>
-<div class="bar"><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button>
-<select id="tool" aria-label="Tool"><option value="select">Select & move</option><option value="wall">Draw wall</option><option value="measure">Measure</option><option value="hill">Hill brush</option><option value="pond">Pond brush</option><option value="area">Lock area</option></select>
-<label>Snap <select id="snap"><option value=".5">50 cm</option><option value=".1">10 cm</option><option value=".01">1 cm</option><option value="0">Free</option></select></label>
-<button id="fit">Fit</button><label><input id="isolate" type="checkbox">Plan only</label><button id="all">World</button></div>
-<canvas id="view" tabindex="0" aria-label="Measured world projection. Drag objects to move, Shift to select several, right drag to pan."></canvas>
+<header><strong data-i18n="text">World editor</strong><span id="count"></span></header>
+<div class="bar"><button data-view="top" data-i18n="text">Top</button><button data-view="front" data-i18n="text">Front</button><button data-view="side" data-i18n="text">Side</button>
+<select id="tool" aria-label="Tool" data-i18n="aria-label"><option value="select" data-i18n="text">Select & move</option><option value="wall" data-i18n="text">Draw wall</option><option value="measure" data-i18n="text">Measure</option><option value="hill" data-i18n="text">Hill brush</option><option value="pond" data-i18n="text">Pond brush</option><option value="area" data-i18n="text">Lock area</option></select>
+<label><span data-i18n="text">Snap</span> <select id="snap"><option value=".5">50 cm</option><option value=".1">10 cm</option><option value=".01">1 cm</option><option value="0" data-i18n="text">Free</option></select></label>
+<button id="fit" data-i18n="text">Fit</button><label><input id="isolate" type="checkbox"><span data-i18n="text">Plan only</span></label><button id="all" data-i18n="text">World</button></div>
+<canvas id="view" tabindex="0" aria-label="Measured world projection. Drag objects to move, Shift to select several, right drag to pan." data-i18n="aria-label"></canvas>
 <output id="readout"></output>
-<p id="hint">Select one object for position and width. Shift adds objects. Right drag pans. Scroll to zoom.</p>
-<div class="bar"><button id="arena" title="Place at the World X and Z below, or select the existing arena">Arena</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="copy">Copy</button><button id="group">Group</button><button id="ungroup">Ungroup</button><button id="remove" class="warn">Move to bin</button></div>
-<div class="bar"><strong>Selection</strong><label>Turn ° <input id="angle" type="number" value="15" step="5"></label><button id="turn">Turn</button><label>Scale × <input id="factor" type="number" min=".05" step=".1" value="1.2"></label><button id="scale">Scale</button><button id="ax">Align X</button><button id="az">Align Z</button><output id="resultSize"></output></div>
-<div class="bar" id="exact" hidden><strong>Position (m)</strong><label>X <input type="number" id="px" step=".01"></label><label>Y <input type="number" id="py" step=".01"></label><label>Z <input type="number" id="pz" step=".01"></label><label>Width <input type="number" id="pw" min=".04" step=".01"></label><button id="apply">Set position & size</button></div>
-<details open><summary>Plans & construction</summary>
-<div class="bar"><input type="text" aria-label="Plan name" id="name" value="Drawing 1"><select id="library" aria-label="Saved plans"></select><button id="load">Open</button><button id="save">Save</button><button id="share">Share</button></div>
-<div class="bar"><strong>World (m)</strong><label>X <input id="x" type="number" value="-19"></label><label>Z <input id="z" type="number" value="4"></label><label>Turn ° <input id="yaw" type="number" value="0"></label><label>Scale × <input id="size" type="number" value="1" step=".1"></label></div>
-<div class="bar"><label>Height <input id="height" type="number" value="2.5" step=".1"></label><label>Brush radius <input id="radius" type="number" value="1" step=".1"></label><label>Finish <input id="finish" type="text" value="oak"></label></div>
-<div class="bar"><strong>Local (m)</strong><select id="part" aria-label="Add part"></select><div class="bar" id="args"></div><button id="append">Add part</button><button id="back">Remove last</button></div>
-<details id="script"><summary>Edit plan text</summary><div class="bar"><textarea id="source" aria-label="Metric plan" placeholder="Draw walls above, or type one line per operation.&#10;wall -2 0 2 0 2.5 .16 oak&#10;window 0 0 1.4 1 .9"></textarea></div></details>
-<div class="bar"><button id="preview" class="main">Preview in meadow</button><button id="hide">Hide</button><button id="check">Check</button><button id="build">Send to printer</button></div>
+<p id="hint" data-i18n="text">Select one object for position and width. Shift adds objects. Right drag pans. Scroll to zoom.</p>
+<div class="bar"><button id="arena" title="Place at the World X and Z below, or select the existing arena" data-i18n="text title">Arena</button><button id="undo" data-i18n="text">Undo</button><button id="redo" data-i18n="text">Redo</button><button id="copy" data-i18n="text">Copy</button><button id="group" data-i18n="text">Group</button><button id="ungroup" data-i18n="text">Ungroup</button><button id="remove" class="warn" data-i18n="text">Move to bin</button></div>
+<div class="bar"><strong data-i18n="text">Selection</strong><label><span data-i18n="text">Turn °</span> <input id="angle" type="number" value="15" step="5"></label><button id="turn" data-i18n="text">Turn</button><label><span data-i18n="text">Scale ×</span> <input id="factor" type="number" min=".05" step=".1" value="1.2"></label><button id="scale" data-i18n="text">Scale</button><button id="ax" data-i18n="text">Align X</button><button id="az" data-i18n="text">Align Z</button><output id="resultSize"></output></div>
+<div class="bar" id="exact" hidden><strong data-i18n="text">Position (m)</strong><label>X <input type="number" id="px" step=".01"></label><label>Y <input type="number" id="py" step=".01"></label><label>Z <input type="number" id="pz" step=".01"></label><label><span data-i18n="text">Width</span> <input type="number" id="pw" min=".04" step=".01"></label><button id="apply" data-i18n="text">Set position & size</button></div>
+<details open><summary data-i18n="text">Plans & construction</summary>
+<div class="bar"><input type="text" aria-label="Plan name" id="name" value="Drawing 1" data-i18n="aria-label"><select id="library" aria-label="Saved plans" data-i18n="aria-label"></select><button id="load" data-i18n="text">Open</button><button id="save" data-i18n="text">Save</button><button id="share" data-i18n="text">Share</button></div>
+<div class="bar"><strong data-i18n="text">World (m)</strong><label>X <input id="x" type="number" value="-19"></label><label>Z <input id="z" type="number" value="4"></label><label><span data-i18n="text">Turn °</span> <input id="yaw" type="number" value="0"></label><label><span data-i18n="text">Scale ×</span> <input id="size" type="number" value="1" step=".1"></label></div>
+<div class="bar"><label><span data-i18n="text">Height</span> <input id="height" type="number" value="2.5" step=".1"></label><label><span data-i18n="text">Brush radius</span> <input id="radius" type="number" value="1" step=".1"></label><label><span data-i18n="text">Finish</span> <input id="finish" type="text" value="oak"></label></div>
+<div class="bar"><strong data-i18n="text">Local (m)</strong><select id="part" aria-label="Add part" data-i18n="aria-label"></select><div class="bar" id="args"></div><button id="append" data-i18n="text">Add part</button><button id="back" data-i18n="text">Remove last</button></div>
+<details id="script"><summary data-i18n="text">Edit plan text</summary><div class="bar"><textarea id="source" aria-label="Metric plan" data-i18n="aria-label"></textarea></div></details>
+<div class="bar"><button id="preview" class="main" data-i18n="text">Preview in meadow</button><button id="hide" data-i18n="text">Hide</button><button id="check" data-i18n="text">Check</button><button id="build" data-i18n="text">Send to printer</button></div>
 <output id="report"></output>
 </details>
-<details><summary>Locks & building rights</summary>
-<div class="bar"><button id="lock">Lock selected</button><button id="unlock">Unlock selected</button><input id="area" type="text" value="Reserve" aria-label="Area name"><button id="release">Unlock area</button></div>
-<div class="bar"><select id="resident" aria-label="Resident"></select><button id="allow">Allow edits</button><button id="deny">Pause edits</button></div><p id="protected"></p>
+<details><summary data-i18n="text">Locks & building rights</summary>
+<div class="bar"><button id="lock" data-i18n="text">Lock selected</button><button id="unlock" data-i18n="text">Unlock selected</button><input id="area" type="text" value="Reserve" aria-label="Area name" data-i18n="aria-label"><button id="release" data-i18n="text">Unlock area</button></div>
+<div class="bar"><select id="resident" aria-label="Resident" data-i18n="aria-label"></select><button id="allow" data-i18n="text">Allow edits</button><button id="deny" data-i18n="text">Pause edits</button></div><p id="protected"></p>
 </details>
-<details><summary>Bin · 7 days</summary><div class="bar"><select id="bin" aria-label="Deleted object"></select><button id="restore">Restore</button></div></details>
+<details><summary data-i18n="text">Bin · 7 days</summary><div class="bar"><select id="bin" aria-label="Deleted object" data-i18n="aria-label"></select><button id="restore" data-i18n="text">Restore</button></div></details>
 </section>`
 // Convex projected outline from the actual oriented corners. Different views use the same metre scale.
 function outline(t,s,axes){
@@ -139,7 +141,12 @@ export function mountEditor(root,{read,send}){
   const host=document.createElement('div');root.append(host)
   const ui=host.attachShadow({mode:'open'});ui.innerHTML=markup
   const el=id=>ui.getElementById(id),num=id=>Number(el(id).value),canvas=el('view'),g=canvas.getContext('2d')
+  const show=(id,value)=>text(el(id),value)
+  translateMarkup(ui)
+  localize(el('source'),msg('Draw walls above, or type one line per operation.\n{example}',{example:'wall -2 0 2 0 2.5 .16 oak\nwindow 0 0 1.4 1 .9'}),'placeholder')
   let view='top',axes=[0,2],centre=[-19,4],zoom=27,W,H,drag=null,chosen=new Set(),paths=[],handles=[],draft=[],data={},stamp='',meter=''
+  const viewNames={top:msg('top'),front:msg('front'),side:msg('side')}
+  let language=getLanguage()
   const coord=(p,i)=>i===1&&view!=='top'?-p:p
   let map
   const screen=p=>p.map((v,i)=>(i?H:W)/2+coord(v-centre[i],i)*zoom)
@@ -155,6 +162,7 @@ export function mountEditor(root,{read,send}){
   }
   function paint(){
     if(!W)return
+    language=getLanguage()
     g.clearRect(0,0,W,H);paths=[];handles=[];g.font='11px system-ui'
     const siteMode=chosen.has('arena')||data.arenaSite===null
     if(siteMode&&view==='top'&&!el('isolate').checked){
@@ -171,7 +179,7 @@ export function mountEditor(root,{read,send}){
       for(let v=Math.ceil((centre[i]-span)/step)*step;v<centre[i]+span;v+=step){
         const n=screen([v,v])[i]
         line(i?[0,n]:[n,0],i?[W,n]:[n,H],v?'#24383c':'#557071')
-        g.fillStyle='#779799';g.fillText(v+'',i?5:n+3,i?n-4:14)
+        g.fillStyle='#779799';g.fillText(number(v),i?5:n+3,i?n-4:14)
       }
     }
     if(view==='top'){
@@ -181,8 +189,8 @@ export function mountEditor(root,{read,send}){
         g.fillStyle='#ffae8b';g.fillText(a.name,x+5,z+17)
       }
       g.beginPath();g.arc(...screen([0,0]),land.edge*zoom,0,2*Math.PI);g.strokeStyle='#779799';g.stroke()
-      for(const [x,z,r,name] of [[0,0,land.shell,'Egg'],[pond.x,pond.z,pond.r,'Pond'],[tarn.x,tarn.z,tarn.r,'Tarn']]){
-        const p=screen([x,z]);g.beginPath();g.arc(...p,r*zoom,0,2*Math.PI);g.fillStyle='#38596380';g.fill();g.fillStyle='#a5c5ca';g.fillText(name,...p)
+      for(const [x,z,r,name] of [[0,0,land.shell,'Egg'],[pond.x,pond.z,pond.r,msg('Pond')],[tarn.x,tarn.z,tarn.r,msg('Tarn')]]){
+        const p=screen([x,z]);g.beginPath();g.arc(...p,r*zoom,0,2*Math.PI);g.fillStyle='#38596380';g.fill();g.fillStyle='#a5c5ca';g.fillText(String(name),...p)
       }
     }
     const list=el('isolate').checked?[]:items()
@@ -198,7 +206,7 @@ export function mountEditor(root,{read,send}){
         g.save();g.setLineDash([4,4]);g.beginPath();g.arc(...c,arenaClear*zoom,0,2*Math.PI);g.stroke()
         const gate=courtPoint(t,0,arenaRadius)
         g.fillStyle='#fff1b5';g.beginPath();g.arc(...screen([gate.x,gate.z]),4,0,2*Math.PI);g.fill()
-        g.fillText('Arena',c[0]+6,c[1]-6);g.restore()
+        g.fillText(t('Arena'),c[0]+6,c[1]-6);g.restore()
       }
       if(!plan)paths.push([p,t])
     }
@@ -210,9 +218,9 @@ export function mountEditor(root,{read,send}){
         g.fillStyle='#b1d2cf';g.font='12px system-ui';g.textAlign='center'
         const tick=(x,y)=>line([x-3,y-3],[x+3,y+3],'#83a6aa')
         line([left,bottom],[right,bottom],'#83a6aa');tick(left,bottom);tick(right,bottom)
-        g.fillText(round(hi[0]-lo[0])+' m overall',(left+right)/2,bottom+14)
+        g.fillText(t('{width} m overall',{width:round(hi[0]-lo[0])}),(left+right)/2,bottom+14)
         line([side,top],[side,bottom-12],'#83a6aa');tick(side,top);tick(side,bottom-12)
-        g.save();g.translate(side+13,(top+bottom-12)/2);g.rotate(-Math.PI/2);g.fillText(round(hi[1]-lo[1])+' m',0,0);g.restore();g.textAlign='start'
+        g.save();g.translate(side+13,(top+bottom-12)/2);g.rotate(-Math.PI/2);g.fillText(t('{length} m',{length:round(hi[1]-lo[1])}),0,0);g.restore();g.textAlign='start'
       }
     }
     if(view==='front'&&draft.length){
@@ -221,7 +229,8 @@ export function mountEditor(root,{read,send}){
         const door=t.role==='door'&&t.h<=.055&&t.w>.35,glass=t.mat==='glass',roof=t.role==='gable'&&t.shape==='roof'
         if(!door&&!glass&&!roof)continue
         const lintel=door&&draft.find(f=>f.line===t.line&&f.role==='door'&&f.y>t.y&&f.w>t.w)
-        const label=door?round(t.w)+(lintel?' × '+round(lintel.y-lintel.h/2-t.y-t.h/2):'')+' m clear':glass?round(t.w)+' × '+round(t.h)+' m · sill Y '+round(t.y-t.h/2)+' m':round(Math.atan2(2*t.h,t.w)/rad)+'° pitch'
+        const width=round(t.w),height=round(t.h)
+        const label=door?String(lintel?msg('{width} × {height} m clear',{width,height:round(lintel.y-lintel.h/2-t.y-t.h/2)}):msg('{width} m clear',{width})):glass?String(msg('{width} × {height} m · sill Y {sill} m',{width,height,sill:round(t.y-t.h/2)})):String(msg('{angle}° pitch',{angle:round(Math.atan2(2*t.h,t.w)/rad)}))
         const [x,y]=screen([t.x,t.y+(door?.26:0)]),w=g.measureText(label).width+10
         if(w>t.w*zoom+20)continue
         g.fillStyle='#0a1b20d9';g.fillRect(x-w/2,y-12,w,20);g.fillStyle=door?'#ffe1a3':'#e3f3ff';g.fillText(label,x,y+2)
@@ -231,7 +240,8 @@ export function mountEditor(root,{read,send}){
     const picks=el('isolate').checked?[]:selected()
     const boxes=picks.map(t=>bounds(data,t))
     for(const id of ['scale','factor','copy','group','ungroup','remove','py','pw'])el(id).disabled=chosen.has('arena')
-    el('resultSize').textContent=siteMode?'Green fits the footprint. The editor checks the walk from the door.':picks.length?'After scale '+[0,1,2].map(i=>round(num('factor')*(Math.max(...boxes.map(b=>b.hi[i]))-Math.min(...boxes.map(b=>b.lo[i]))))).join(' × ')+' m':''
+    const scaled=picks.length&&[0,1,2].map(i=>number(round(num('factor')*(Math.max(...boxes.map(b=>b.hi[i]))-Math.min(...boxes.map(b=>b.lo[i])))))).join(' × ')
+    show('resultSize',siteMode?msg('Green fits the footprint. The editor checks the walk from the door.'):scaled?msg('After scale {size} m',{size:scaled}):'')
     el('exact').hidden=picks.length!==1
     if(picks.length===1&&!el('exact').contains(ui.activeElement)){
       const t=picks[0],p=position(data,t)
@@ -250,8 +260,9 @@ export function mountEditor(root,{read,send}){
       line(a,b,'#ffe2a9',2)
       if(['area','select'].includes(drag.tool)&&!drag.move){g.strokeStyle='#ffdca7';g.strokeRect(...a,b[0]-a[0],b[1]-a[1])}
     }
-    el('count').textContent=el('isolate').checked?'Plan only · '+draft.length+' pieces':chosen.size+' selected · '+list.length+' objects'
-    el('readout').textContent=meter||((picks.length?picks[0].id+'  ·  ':'')+view+'  ·  '+step+' m grid  ·  '+axes.map(i=>'XYZ'[i]).join(' / '))
+    show('count',el('isolate').checked?msg('Plan only · {count} pieces',{count:draft.length}):msg('{selected} selected · {count} objects',{selected:chosen.size,count:list.length}))
+    const grid=msg('{view}  ·  {step} m grid  ·  {axes}',{view:viewNames[view],step,axes:axes.map(i=>'XYZ'[i]).join(' / ')})
+    show('readout',meter||(picks.length?msg('{id}  ·  {grid}',{id:picks[0].id,grid}):grid))
   }
   function fit(){
     const list=el('isolate').checked?draft:selected().length?selected():draft.length?draft:items()
@@ -261,26 +272,31 @@ export function mountEditor(root,{read,send}){
     zoom=Math.min(145,(W-64)/Math.max(1,span[0]),(H-64)/Math.max(1,span[1]));paint()
   }
   const options=(id,rows)=>{
-    const v=el(id).value;el(id).replaceChildren(...rows.map(([v,t])=>new Option(t,v)))
+    const v=el(id).value;el(id).replaceChildren(...rows.map(([v,label])=>textOption(label,v)))
     if(rows.some(r=>r[0]===v))el(id).value=v
+  }
+  function textOption(label,value){
+    const option=new Option('',value)
+    text(option,label)
+    return option
   }
   function update(force=false){
     const s=read()||{},tag=[s.formRev,s.thingRev,s.editorRev,s.forms?.length,s.things?.length,s.bin?.length,s.castRev,s.arenaSite?.x,s.arenaSite?.z,s.news?.n,s.roadRev,s.world?.length,s.makes?.length].join('/')
     const moved=chosen.has('arena')&&(data.arenaSite?.x!==s.arenaSite?.x||data.arenaSite?.z!==s.arenaSite?.z)
     data=s
-    el('arena').textContent=s.arenaSite?'Select arena':'Place arena at World X, Z'
-    if(!force&&stamp===tag)return
+    show('arena',s.arenaSite?msg('Select arena'):msg('Place arena at World X, Z'))
+    if(!force&&stamp===tag){if(language!==getLanguage())paint();return}
     map=null;stamp=tag;chosen=new Set(selected().map(t=>t.id))
-    options('library',(s.plans||[]).map((p,i)=>[String(i),p.name+' · '+p.by]))
+    options('library',(s.plans||[]).map((p,i)=>[String(i),msg('{name} · {author}',{name:p.name,author:p.by})]))
     options('resident',Object.keys(s.people||{}).filter(n=>n!=='You').map(n=>[n,n]))
-    options('bin',(s.bin||[]).filter(e=>e.until>Date.now()).map(e=>[e.id,e.id+' · '+e.by+' · '+new Date(e.until).toLocaleDateString()]))
-    el('protected').textContent='Areas '+(s.locks?.areas?.map(a=>a.name).join(', ')||'none')+' · Paused '+(s.locks?.denied?.join(', ')||'none')
+    options('bin',(s.bin||[]).filter(e=>e.until>Date.now()).map(e=>[e.id,msg('{id} · {author} · {date}',{id:e.id,author:e.by,date:dateMessage(e.until,{year:'numeric',month:'numeric',day:'numeric'})})]))
+    show('protected',msg('Areas {areas} · Paused {paused}',{areas:s.locks?.areas?.map(a=>a.name).join(', ')||msg('none'),paused:s.locks?.denied?.join(', ')||msg('none')}))
     if(moved&&s.arenaSite)centre=[s.arenaSite.x,s.arenaSite.z]
     paint()
   }
   const sendEdit=cmd=>{
     const r=send(cmd)
-    if(r?.text)el('report').textContent=r.text
+    if(r?.text)show('report',r.text)
     update(true)
   }
   const transform=args=>{if(chosen.size)sendEdit({op:'edit',ops:transformSelection(data,[...chosen],args)})}
@@ -288,8 +304,8 @@ export function mountEditor(root,{read,send}){
   function redraw(){
     try{
       const p=compilePlan(draftSpec().source,draftSpec());draft=p.forms
-      el('report').textContent=p.bounds.size.join(' × ')+' m (W × H × D)  ·  '+draft.length+' pieces. '+p.warnings.join(' ')
-    }catch(e){draft=[];el('report').textContent=el('source').value?e.message:''}
+      show('report',msg('{size} m (W × H × D)  ·  {count} pieces. {warnings}',{size:p.bounds.size.map(number).join(' × '),count:draft.length,warnings:p.warnings.join(' ')}))
+    }catch(e){draft=[];show('report',el('source').value?e.message:'')}
     paint()
   }
   for(const id of ['source','x','z','size','yaw'])el(id).oninput=redraw
@@ -302,13 +318,22 @@ export function mountEditor(root,{read,send}){
     bridge:'X1 Z1 X2 Z2 Width',hedge:'X1 Z1 X2 Z2 Height',lights:'X1 Z1 X2 Z2 Count Height',
     repeat:'Count ΔX ΔZ',circle:'Count X Z',mirror:'X',cut:'X Z Width Depth Height'
   }
-  options('part',Object.keys(parts).map(k=>[k,k[0].toUpperCase()+k.slice(1)]))
+  const partNames={
+    room:msg('Room'),foundation:msg('Foundation'),floor:msg('Floor'),level:msg('Level'),window:msg('Window'),door:msg('Door'),
+    gable:msg('Gable'),stairs:msg('Stairs'),column:msg('Column'),arch:msg('Arch'),tower:msg('Tower'),furniture:msg('Furniture'),tree:msg('Tree'),
+    fence:msg('Fence'),path:msg('Path'),street:msg('Street'),bridge:msg('Bridge'),hedge:msg('Hedge'),lights:msg('Lights'),
+    repeat:msg('Repeat'),circle:msg('Circle'),mirror:msg('Mirror'),cut:msg('Cut')
+  }
+  const argumentNames={Width:msg('Width'),Height:msg('Height'),Depth:msg('Depth'),Bottom:msg('Bottom'),Sill:msg('Sill'),
+    Angle:msg('Angle'),Rise:msg('Rise'),Run:msg('Run'),Count:msg('Count')}
+  options('part',Object.keys(parts).map(k=>[k,partNames[k]]))
   el('part').onchange=()=>{
     const k=el('part').value
     const defaults={Width:k==='window'?1.4:k==='door'?1:4,Height:k==='window'?1.2:k==='door'?2.1:['floor','foundation'].includes(k)?.12:num('height'),Depth:3,Sill:k==='window'?.85:0,Count:3,X1:-2,X2:2,'ΔX':2,Run:3,Rise:1}
     el('args').replaceChildren(...parts[k].split(' ').map(key=>{
       const label=document.createElement('label'),input=document.createElement('input')
-      input.type='number';input.step='.1';input.value=defaults[key]??0;label.append(key,input);return label
+      input.type='number';input.step='.1';input.value=defaults[key]??0
+      label.append(argumentNames[key]?localize(document.createTextNode(''),argumentNames[key]):key,input);return label
     }))
   }
   el('part').onchange()
@@ -352,16 +377,19 @@ export function mountEditor(root,{read,send}){
   for(const [id,fn] of Object.entries(actions))el(id).onclick=fn
   function changeView(next){
     view=next;axes=view==='top'?[0,2]:view==='front'?[0,1]:[2,1];meter=''
-    el('ax').textContent='Align '+(view==='side'?'Z':'X')
-    el('az').textContent='Align '+(view==='top'?'Z':'Y')
+    show('ax',msg('Align {axis}',{axis:view==='side'?'Z':'X'}))
+    show('az',msg('Align {axis}',{axis:view==='top'?'Z':'Y'}))
     for(const b of ui.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view))
     fit()
   }
   for(const b of ui.querySelectorAll('[data-view]'))b.onclick=()=>changeView(b.dataset.view)
+  const hints={wall:msg('Top draws a wall. Front and side draw a rectangle at the plan origin.'),
+    area:msg('Name the area below, then drag two corners.'),hill:msg('Drag to lay a line of hills. Height and radius are set below.'),
+    pond:msg('Drag for shallow water. Use radius below.'),measure:msg('Drag between two points to measure the projected distance.')}
   el('tool').onchange=()=>{
     const tool=el('tool').value
     if(['hill','pond','area'].includes(tool))changeView('top')
-    el('hint').textContent=({wall:'Top draws a wall. Front and side draw a rectangle at the plan origin.',area:'Name the area below, then drag two corners.',hill:'Drag to lay a line of hills. Height and radius are set below.',pond:'Drag for shallow water. Use radius below.',measure:'Drag between two points to measure the projected distance.'})[tool]||'Drag a selection or handle. Shift adds objects. Right drag pans.'
+    show('hint',hints[tool]||msg('Drag a selection or handle. Shift adds objects. Right drag pans.'))
   }
   canvas.oncontextmenu=e=>e.preventDefault()
   canvas.onwheel=e=>{e.preventDefault();const p=local(e),a=world(p,false);zoom=Math.max(worldZoom(),Math.min(220,zoom*Math.exp(-e.deltaY*.001)));const b=world(p,false);centre=centre.map((v,i)=>v+a[i]-b[i]);paint()}
@@ -389,7 +417,7 @@ export function mountEditor(root,{read,send}){
     d.b=world(p);if(d.axis!=null)d.b[1-d.axis]=d.a[1-d.axis]
     if(['hill','pond'].includes(d.tool)&&d.points.length<120&&Math.hypot(...d.b.map((v,i)=>v-d.points.at(-1)[i]))>num('radius')*.65)d.points.push(d.b)
     const delta=d.b.map((v,i)=>round(v-d.a[i]))
-    meter=axes.map((axis,i)=>'XYZ'[axis]+' '+delta[i]).join('  ·  ')+'  ·  '+round(Math.hypot(...delta))+' m'
+    meter=msg('{axes}  ·  {distance} m',{axes:axes.map((axis,i)=>msg('{axis} {value}',{axis:'XYZ'[axis],value:delta[i]})).join('  ·  '),distance:round(Math.hypot(...delta))})
     paint()
   }
   canvas.onpointercancel=()=>{drag=null;paint()}
@@ -403,7 +431,7 @@ export function mountEditor(root,{read,send}){
     }else if(tool==='area')sendEdit({op:'area',name:el('area').value,a:{x:a[0],z:a[1]},b:{x:b[0],z:b[1]}})
     else if(tool==='hill'||tool==='pond')sendEdit({op:'brush',tool,points:d.points.map(([x,z])=>({x,z})),height:num('height'),radius:num('radius')})
     else if(tool==='wall'&&delta.some(Boolean)){
-      if(num('yaw')||num('size')!==1){el('report').textContent='Draw at turn 0 and scale 1, then transform the plan.';return}
+      if(num('yaw')||num('size')!==1){show('report',msg('Draw at turn {turn} and scale {scale}, then transform the plan.',{turn:0,scale:1}));return}
       const relative=p=>axes.map((k,i)=>p[i]-[num('x'),0,num('z')][k])
       const row=strokeLine(view,relative(a),relative(b),{height:num('height'),material:el('finish').value})
       if(row){el('source').value=[el('source').value,row].filter(Boolean).join('\n');redraw()}

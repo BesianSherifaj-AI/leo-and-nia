@@ -1,19 +1,21 @@
-import {msg} from './lang.js'
+import {clearMessage,localize,msg} from './lang.js'
 import {h,text,group,note,button,row,field,sure,cap} from './ui.js'
 import {active,games} from './arenaMatch.js'
 
-const gameName=g=>({hide:'Hide and seek',robots:'Robot contest',cars:'Car race',obstacles:'Obstacle course'}[g]||cap(g))
+const gameName=g=>({hide:msg('Hide and seek'),robots:msg('Robot contest'),cars:msg('Car race'),obstacles:msg('Obstacle course')}[g]||cap(g))
+const phases={invited:msg('Invited'),setup:msg('Setup'),countdown:msg('Countdown'),play:msg('Play'),break:msg('Break'),paused:msg('Paused'),timeout:msg('Timeout'),ended:msg('Ended'),closed:msg('Closed')}
 const option=g=>h('option',{value:g},gameName(g))
 const timeLeft=t=>Math.floor(Math.ceil(t)/60)+':'+String(Math.ceil(t)%60).padStart(2,'0')
 
 function replies(m,desk){
   if(!desk||desk.id!==m.id)return ''
-  return m.players.map((name,i)=>{
-    if(m.phase==='invited')return name+((desk.accepted?.[i]??(i===0))?' accepted':' · waiting')
-    if(m.phase==='setup')return name+(!desk.ready[i]?' · getting ready':desk.inPlace?.[i]?' ready':' · out of position')
-    if(m.phase==='timeout')return name+(desk.resuming?.[i]?' ready':' · waiting')
+  const [first,second]=m.players.map((name,i)=>{
+    if(m.phase==='invited')return (desk.accepted?.[i]??(i===0))?msg('{name} accepted',{name}):msg('{name} · waiting',{name})
+    if(m.phase==='setup')return !desk.ready[i]?msg('{name} · getting ready',{name}):desk.inPlace?.[i]?msg('{name} ready',{name}):msg('{name} · out of position',{name})
+    if(m.phase==='timeout')return desk.resuming?.[i]?msg('{name} ready',{name}):msg('{name} · waiting',{name})
     return ''
-  }).filter(Boolean).join('  /  ')
+  })
+  return first&&second?msg('{first}  /  {second}',{first,second}):first||second||''
 }
 
 export function arenaPanel(c,app,edit){
@@ -30,10 +32,10 @@ export function arenaPanel(c,app,edit){
   // Recreate the confirmation button for each match so it cannot carry over.
   const end=c.list(()=>{
     const id=arena().match?.id
-    return id==null?[]:sure(msg('End'),()=>room.send('arena',{op:'end',id}),'End match?')
+    return id==null?[]:sure(msg('End'),()=>room.send('arena',{op:'end',id}),msg('End match?'))
   },()=>arena().match?.id,'div')
   const actions=row(start,pause,resume,end)
-  const current=group(['Match',phase],score,choices,message,actions)
+  const current=group([msg('Match'),phase],score,choices,message,actions)
   const watch=button(msg('Arena camera'),()=>app.look(app.view==='Arena'?'Orbit':'Arena'))
   const link=button(msg('Copy stream link'),()=>app.copyStream({cam:'arena'}))
   const move=button(msg('Move in world editor'),edit)
@@ -44,9 +46,9 @@ export function arenaPanel(c,app,edit){
 
   function validate(){
     const site=room.s.arenaSite,[a,b]=players.map(p=>p.value)
-    const reason=!site?'Place the arena in the world editor first.':!a||!b?'Two residents need to be here.':a===b?'Choose two different residents.':''
+    const reason=!site?msg('Place the arena in the world editor first.'):!a||!b?msg('Two residents need to be here.'):a===b?msg('Choose two different residents.'):''
     invite.disabled=!!reason
-    text(help,reason||'Either resident can decline. Start when both have accepted and chosen ready.')
+    text(help,reason||msg('Either resident can decline. Start when both have accepted and chosen ready.'))
   }
   for(const p of players)p.onchange=validate
   c.bind(()=>{
@@ -66,9 +68,11 @@ export function arenaPanel(c,app,edit){
     current.hidden=!m
     if(m){
       shown=m.id
-      const round=m.rounds>1&&['play','break','paused','timeout'].includes(m.phase)?' · R'+m.round+'/'+m.rounds:''
-      text(phase,cap(m.phase)+round+(live?' · '+timeLeft(m.left):''))
-      text(score,gameName(m.game)+' · '+m.players[0]+' '+m.score[0]+' – '+m.score[1]+' '+m.players[1])
+      const label=phases[m.phase]||cap(m.phase),time=timeLeft(m.left)
+      const round=m.rounds>1&&['play','break','paused','timeout'].includes(m.phase)
+      text(phase,round&&live?msg('{phase} · round {current} of {total} · {time} remaining',{phase:label,current:m.round,total:m.rounds,time}):
+        live?msg('{phase} · {time} remaining',{phase:label,time}):label)
+      text(score,msg('{game} · {first} {firstScore} – {secondScore} {second}',{game:gameName(m.game),first:m.players[0],firstScore:m.score[0],secondScore:m.score[1],second:m.players[1]}))
       text(choices,replies(m,desk));choices.hidden=!choices.textContent
       text(message,m.note)
       actions.hidden=!live
@@ -80,13 +84,14 @@ export function arenaPanel(c,app,edit){
     }
     watch.disabled=link.disabled=!site
     watch.setAttribute('aria-pressed',String(app.view==='Arena'))
-    text(watch,app.view==='Arena'?'Leave arena camera':'Arena camera')
-    text(move,site?'Move in world editor':'Place in world editor')
+    text(watch,app.view==='Arena'?msg('Leave arena camera'):msg('Arena camera'))
+    text(move,site?msg('Move in world editor'):msg('Place in world editor'))
     move.disabled=live
-    move.title=live?'End the match before moving the arena.':''
+    if(live)localize(move,msg('End the match before moving the arena.'),'title')
+    else{clearMessage(move,'title');move.title=''}
     cheers.hidden=!m
-    if(m)text(cheers,'Cheers · '+m.players.map((n,i)=>n+' '+(a.cheers?.[i]||0)).join('  /  '))
-    text(hint,'Viewers can type !game chess'+(live?' or !cheer '+m.players[0]:'')+' in chat. Each viewer’s latest game vote counts.')
+    if(m)text(cheers,msg('Cheers · {scores}',{scores:m.players.map((n,i)=>n+' '+(a.cheers?.[i]||0)).join('  /  ')}))
+    text(hint,live?msg('Viewers can type !game chess or !cheer {name} in chat. Each viewer’s latest game vote counts.',{name:m.players[0]}):msg('Viewers can type !game chess in chat. Each viewer’s latest game vote counts.'))
   })
   return [current,offer,group(msg('View and location'),row(watch,link),move),
     group(msg('Audience'),cheers,h('strong',null,msg('Next game votes')),votes,hint)]

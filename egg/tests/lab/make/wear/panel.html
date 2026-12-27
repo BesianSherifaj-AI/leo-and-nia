@@ -29,8 +29,8 @@ function panel(who){
   main.append(root)
   const get=name=>root.querySelector('[aria-label="'+name+'"]')
   const set=(name,value)=>{const el=get(name);el.value=value;el.dispatchEvent(new Event(el.type==='search'?'input':'change'))}
-  const pick=id=>root.querySelector('button[title^="'+garments().find(g=>g.id===id).name+' ·"]').click()
-  const action=label=>[...root.querySelectorAll('button')].find(b=>b.textContent===label).click()
+  const pick=id=>root.querySelector('button[data-garment-id="'+id+'"]').click()
+  const action=label=>[...root.querySelectorAll('button[data-en-label]')].find(b=>b.dataset.enLabel===label).click()
   return {get,set,pick,action,root,sent,live:room.h.cast[who].look,refresh:()=>refresh.forEach(fn=>fn())}
 }
 try{

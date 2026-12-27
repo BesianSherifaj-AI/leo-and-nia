@@ -38,9 +38,10 @@ function button(label,cls,on,ico,words){
   return b
 }
 const keyOf=users=>[host,...users].sort().join(',')
+const failure=text=>Object.assign(Error(String(text)),{uiMessage:text})
 const peers=m=>[m.from,...m.to].filter(t=>t!==host).sort()
 async function picture(file){
-  if(!file||file.size>12000000||!/^image\/(png|jpeg|webp)$/.test(file.type))throw Error('Choose a PNG, JPEG or WebP under 12 MB.')
+  if(!file||file.size>12000000||!/^image\/(png|jpeg|webp)$/.test(file.type))throw failure(msg('Choose a PNG, JPEG or WebP under 12 MB.'))
   const bitmap=await createImageBitmap(file)
   try{
     const canvas=el('canvas'),g=canvas.getContext('2d')
@@ -52,11 +53,11 @@ async function picture(file){
       const data=canvas.toDataURL('image/jpeg',.82)
       if(validPicture(data))return data
     }
-    throw Error('This picture is too large.')
+    throw failure(msg('This picture is too large.'))
   }finally{bitmap.close()}
 }
 export function sendPhoto(send,to,text,data){
-  if(!validPicture(data))throw Error('Select a smaller picture.')
+  if(!validPicture(data))throw failure(msg('Select a smaller picture.'))
   const id=crypto.randomUUID(),count=Math.ceil(data.length/9000)
   for(let index=0;index<count;index++)send({action:'part',id,index,text:data.slice(index*9000,(index+1)*9000)})
   send({action:'send',to,text,id,count})
@@ -251,7 +252,7 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
       const data=await picture(file.files[0])
       if(talking||dest!==keyOf(to))return
       attachment=data;updatePreview();notice('')
-    }catch(e){notice(['Choose a PNG, JPEG or WebP under 12 MB.','This picture is too large.'].includes(e.message)?msg(e.message):e.message)}finally{file.value=''}
+    }catch(e){notice(e.uiMessage||e.message)}finally{file.value=''}
   }
   form.onsubmit=e=>{
     e.preventDefault()

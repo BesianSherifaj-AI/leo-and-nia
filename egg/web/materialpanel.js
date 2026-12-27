@@ -100,14 +100,17 @@ export function materialPanel(app,id='oak'){
     const d=lookup(key,s)
     if(d)option('base',key,d.name+' · '+(d.by||d.group))
   }
-  for(const item of ['plain','stripes','checks','dots','rings','twill'])option('pattern',item)
-  for(const item of ['none','polish','sand','glaze','lacquer','dye','burn','rust','alloy'])option('treat',item)
+  const patterns={plain:'Plain',stripes:'Stripes',checks:'Checks',dots:'Dots',rings:'Rings',twill:'Twill'}
+  for(const [value,label] of Object.entries(patterns))option('pattern',value,msg(label))
+  const treatments={none:'None',polish:'Polish',sand:'Sand',glaze:'Glaze',lacquer:'Lacquer',dye:'Dye',burn:'Burn',rust:'Rust',alloy:'Alloy'}
+  for(const [value,label] of Object.entries(treatments))option('treat',value,msg(label))
   for(const name of Object.keys(s.people||{}))if(name!=='You')option('to',name)
-  const sliders={metal:[0,1],rough:[0,1],clear:[0,1],coat:[0,1],glow:[0,8],bumps:[0,3],grain:[-180,180],scale:[.025,6]}
-  for(const [k,[lo,hi]] of Object.entries(sliders)){
-    const label=document.createElement('label')
-    label.innerHTML='<span>'+k+'</span><input type="range" name="'+k+'" min="'+lo+'" max="'+hi+'" step="'+(k==='grain'?1:.005)+'"><output></output>'
-    $('[data-sliders]').append(label)
+  const sliders={metal:['Metal',0,1],rough:['Roughness',0,1],clear:['Transparency',0,1],coat:['Coat',0,1],glow:['Glow',0,8],bumps:['Bumps',0,3],grain:['Grain',-180,180],scale:['Scale',.025,6]}
+  for(const [k,[label,lo,hi]] of Object.entries(sliders)){
+    const row=document.createElement('label')
+    const title=document.createElement('span'),range=document.createElement('input'),output=document.createElement('output')
+    localize(title,msg(label));range.type='range';range.name=k;range.min=lo;range.max=hi;range.step=k==='grain'?1:.005
+    row.append(title,range,output);$('[data-sliders]').append(row)
   }
   const tile=$('[data-tile]'),pen=tile.getContext('2d')
   function paintGrid(rows){

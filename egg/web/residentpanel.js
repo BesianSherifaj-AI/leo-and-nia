@@ -24,7 +24,7 @@ export function residentInspector(app,root,base){
   title.querySelector('.face')?.replaceWith(portrait(n))
   title.after(tabs)
   const groups=[...root.querySelectorAll(':scope > .group')]
-  const labels=new Map(groups.map(g=>{const title=g.querySelector('h3');return [g,title?.dataset.enLabel||title?.textContent||'']}))
+  const labels=new Map(groups.map(g=>[g,g.querySelector('h3')?.dataset.enLabel||'']))
   const extra=h('div.resident-detail'),focus=note(),status=note(),sheet=h('img',{alt:msg('Wide view and centre detail'),hidden:true})
   const refresh=button(msg('Take a fresh look'),capture,'main'),detail=button(msg('Enlarge'),()=>{
     const d=h('dialog.eyes',null,h('img',{src:sheet.src,alt:sheet.alt}),button(msg('Close'),()=>d.close()))
@@ -98,9 +98,7 @@ export function residentInspector(app,root,base){
         const look=groups.find(g=>labels.get(g)==='Look')
         if(look){
           // Keep the host's original preset and appearance controls available.
-          for(const label of look.querySelectorAll('label')){
-            if(['Hair','Hair style'].includes(label.querySelector('span')?.textContent))label.remove()
-          }
+          for(const label of look.querySelectorAll('[data-panel-control="hair-colour"], [data-panel-control="hair-style"]'))label.remove()
           presets=h('details.quick',null,h('summary',null,msg('Base look and presets')),look)
         }
       }
