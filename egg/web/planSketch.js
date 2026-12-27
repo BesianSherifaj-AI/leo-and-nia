@@ -5,6 +5,7 @@ const rotate=(x,z,t)=>[x*Math.cos(t*rad)-z*Math.sin(t*rad),z*Math.cos(t*rad)+x*M
 const fail=text=>{throw Error(text)}
 const count=v=>Number.isInteger(v)&&v>0&&v<=240?v:fail('Use 1 to 240 repeats.')
 const material=id=>/^[\w-]{1,48}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id)?id:fail('Use a material name.')
+const tools='room tower wall hollow floor foundation fill box roof gable flat pyramid dome door window cut stairs column columns arches bridge fence path street hedge lights tree trees furniture hill pond cone tube ball model level repeat circle copy mirror replace'
 const skin=id=>['glass','glow','water','grass','wood','stone','brick','metal','cloth','plain'].includes(id)?id:'plain'
 export function planBounds(forms){
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(v=>-v)
@@ -64,7 +65,7 @@ export function compilePlan(source,{x=0,z=0,y=0,scale=1,turn=0}={}){
       const made=[]
       function push(f){
         if(forms.length>=1200)fail('Split the plan into sections of at most 1200 pieces.')
-        if(![f.x,f.y,f.z,f.w,f.h,f.d,f.turn].every(Number.isFinite)||Math.min(f.w,f.h,f.d)<=0)fail('Use positive dimensions.')
+        if(![f.x,f.y,f.z,f.w,f.h,f.d,f.turn].every(Number.isFinite)||Math.min(f.w,f.h,f.d)<=0)fail('Use positive dimensions. '+op+' came out '+round(f.w)+' wide, '+round(f.d)+' deep, '+round(f.h)+' high.')
         forms.push(f);made.push(f)
       }
       function part(X,Z,w,D,h,base=0,id=finish||'oak',angle=0,shape='box',extra={}){
@@ -200,7 +201,7 @@ export function compilePlan(source,{x=0,z=0,y=0,scale=1,turn=0}={}){
       }else{
         const alias={foundation:'box',floor:'box',fill:'box',flat:'box',hill:'dome',pond:'tube',model:'custom',column:'tube'}
         const shape=Object.hasOwn(alias,op)?alias[op]:op
-        if(!Object.hasOwn(shapes,shape)&&op!=='model')fail('Unknown tool “'+op+'”.')
+        if(!Object.hasOwn(shapes,shape)&&op!=='model')fail('Unknown tool “'+op+'”. '+(op==='material'?'A material is the last word of a piece, e.g. wall 0 0 6 0 2.8 .2 brick. ':'')+'Tools: '+tools+'.')
         need(5,6)
         const id=finish||({hill:'grass',pond:'water',foundation:'concrete',flat:'slate'})[op]||'oak'
         if(op==='model'&&!/^[\w-]{1,64}$/.test(ref||''))fail('Give the model reference first.')

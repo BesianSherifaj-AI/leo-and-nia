@@ -7,7 +7,7 @@ import {plot,stations,worldLandmarks,boardSpots,seeds,moods,emotes} from './plac
 import {settle as settleJob,openPolicies} from './agent.js'
 import {refused} from './workFeedback.js'
 import {modelBusy,modelTurn} from './modeller.js'
-import {startTyping,deskAction,recordScreen} from './deskedit.js'
+import {startTyping,deskAction,recordScreen,openApp} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
@@ -723,7 +723,9 @@ function compute(s,n,a,r){
       a.job={text:'build '+job.thing.name,workshop:true,ops}
       return act(ops)
     }
-    if(s.screen?.work){a.log=[...a.log,msg].slice(-5);return}
+    // A refused sheet leaves the workshop open. Its guide is needed right now.
+    if(!result.ok&&!s.screen?.work){openApp(s,n,'workshop');s.desk.summary=msg.slice(0,1100)}
+    if(!result.ok||s.screen?.work){a.log=[...a.log,msg].slice(-5);return}
     return say(msg,result.faults?.length?JSON.stringify(result.faults):'')
   }
   if(r.do==='open a file'){

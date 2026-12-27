@@ -24,13 +24,52 @@ export function box(paths){
   for(const path of paths)for(const [u,v] of path){x=Math.min(x,u);y=Math.min(y,v);r=Math.max(r,u);b=Math.max(b,v)}
   return [x,y,r,b]
 }
+// A mark may arrive the way SVG writes it: path d="M…" color="…", or
+// ellipse cx 75 cy 33 rx 18 ry 16. Same numbers, same colours, only read differently.
+const tagged={line:['x1','y1','x2','y2'],rect:['x','y','width','height'],circle:['cx','cy','r'],ellipse:['cx','cy','rx','ry']}
+const named={color:'color',stroke:'color',fill:'fill',layer:'layer',opacity:'opacity',width:'width','stroke-width':'width',part:'part',tool:'tool'}
+export function written(t){
+  if(Array.isArray(t?.group))t={...t,group:t.group.map(written)}
+  const text=typeof t?.d==='string'?t.d.trim():''
+  if(!text||text.length>2400||/^text\s/i.test(text))return t
+  const op=/^<?\s*(path|line|rect|circle|ellipse|polygon)\b/i.exec(text)?.[1].toLowerCase()
+  const found={},rest=text.replace(/([a-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'\/>]+))/gi,(_,k,a,b,c)=>{found[k.toLowerCase()]=(a??b??c).trim();return ' '})
+  const own=tagged[op]
+  if(own){
+    const words=rest.replace(/^<?\s*[a-z]+/i,'').replace(/\/?>\s*$/,'').trim().split(/[,\s]+/)
+    for(let i=0;i+1<words.length;i+=2)if([...own,'w','h'].includes(words[i].toLowerCase()))found[words[i].toLowerCase()]=words[i+1]
+    if(op==='rect'){found.width??=found.w;found.height??=found.h}
+    if(op==='rect'&&own.every(k=>found[k]!==undefined)||op!=='rect'&&own.every(k=>found[k]!==undefined)){
+      const out={...t,d:op+' '+own.map(k=>found[k]).join(' ')}
+      if(op==='rect')found.width=found['stroke-width']
+      return colours(out,found)
+    }
+    return t
+  }
+  const shape=found.d??found.points
+  if(!shape)return t
+  return colours({...t,d:found.d??'polygon '+found.points},found)
+}
+function colours(t,found){
+  for(const [k,to] of Object.entries(named)){
+    const v=found[k]
+    if(v===undefined||t[to]!==undefined)continue
+    if(['opacity','width'].includes(to)){if(v!==''&&Number.isFinite(+v))t[to]=+v}
+    else t[to]=v
+  }
+  return t
+}
+const coordinate=q=>{
+  if(q===''||!Number.isFinite(Number(q)))bad('“'+q.slice(0,24)+'” is not a number. d holds only the shape, e.g. ellipse 75 48 28 36 or M52 38 Q55 18 75 14.')
+  return num(Number(q))
+}
 export function geometry(d,by=''){
   if(typeof d!=='string'||d.length>2400)bad('Use at most 2400 characters of path data.')
   d=d.trim().replace(/^path\s+/i,'')
   if(/^[Mm]/.test(d))return svg(d)
   const match=/^text\s+([-+.\d]+)[,\s]+([-+.\d]+)[,\s]+([+.\d]+)\s+(.+)$/i.exec(d)
   if(match)return lettering(match[4],num(+match[1]),num(+match[2]),num(+match[3]),by)
-  const [op,...values]=d.toLowerCase().split(/[,\s]+/),v=values.map(q=>num(Number(q)))
+  const [op,...values]=d.toLowerCase().split(/[,\s]+/),v=values.map(coordinate)
   const [x,y,w,h]=v
   if((op==='line'&&v.length===4)||(op==='polygon'&&v.length>=6&&v.length%2===0)){
     const p=[]
@@ -131,7 +170,7 @@ export function compile(input,{by='Artist',side='',paper='whiteboard',place='boa
     if(cost>4500)bad('More than 4500 pen points. Split this turn.')
     out.push({op:'draw',target:'board',board,strokes:m})
   }
-  for(const t of input){
+  for(const t of input.map(written)){
     const group=t.group??[t]
     if(!Array.isArray(group)||!group.length||group.length>24)bad('A group needs 1–24 strokes.')
     const raw=group.map(p=>geometry(p.d,by))

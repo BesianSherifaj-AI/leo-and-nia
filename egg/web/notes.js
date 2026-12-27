@@ -91,10 +91,19 @@ function fields(source,defaults){
       row.lyrics.push(value);continue
     }
     if(['X','C','R','S','Z','N','P','W','I','O','B','A','D','H'].includes(tag))continue
-    if(body)fail('Place '+tag+': before the music. Start a new part to change it.')
+    const key=()=>value.replace(/\s+(?:clef=)?(?:bass|treble|alto|perc)\b.*$/i,'').trim()
+    if(body){
+      // Every voice may write its header again. A new voice may have its own key.
+      if(tag==='K'&&key()===(current?.key||h.key))continue
+      if(tag==='K'&&current&&!current.lines.length){signature(key());current.key=key();continue}
+      if(tag==='M'&&(value==='C'?'4/4':value==='C|'?'2/2':value)===h.meter||tag==='L'&&value===h.unit)continue
+      const tempo=tag==='Q'&&/^(?:(\d+\/\d+)\s*=\s*)?(\d+(?:\.\d+)?)$/.exec(value.trim())
+      if(tempo&&(([a,b])=>+tempo[2]*4*a/b)(fraction(tempo[1]||'1/4','tempo unit'))===h.bpm)continue
+      fail('Place '+tag+': before the music. Start a new part to change it.')
+    }
     if(tag==='T')h.title=value.slice(0,80)
     else if(tag==='M')h.meter=value==='C'?'4/4':value==='C|'?'2/2':value
-    else if(tag==='K')h.key=value.replace(/\s+(?:clef=)?(?:bass|treble|alto|perc)\b.*$/i,'').trim()
+    else if(tag==='K')h.key=key()
     else if(tag==='L')h.unit=value
     else if(tag==='Q'){
       const m=/^(?:(\d+\/\d+)\s*=\s*)?(\d+(?:\.\d+)?)$/.exec(value.replace(/"[^"]*"/g,'').trim())
@@ -113,7 +122,7 @@ function fields(source,defaults){
 }
 
 function readBars(v,h,limit){
-  const sig=signature(h.key),bars=[]
+  const sig=signature(v.key||h.key),bars=[]
   let start=false,ending=0,events=[],acc={},raw='',tuple=0,broken=1,velocity=.68,accent=false,short=false,label='',pedal
   const problem=why=>fail('Voice '+v.id+', bar '+(bars.length+1)+': '+why)
   function close(end=false){

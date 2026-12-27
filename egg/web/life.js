@@ -821,7 +821,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         for(const f of r.shapes||[])jobs.push({text:(f.part||f.shape)+': '+f.shape+' at ['+f.at+'] size ['+f.size+']'+(f.turn||f.tilt||f.roll?' turned '+[f.turn,f.tilt,f.roll]:''),ops:[{op:'forms',list:[whole(f)],make:q.id}],keep:true})
         if(r.program?.trim()){
           const res=runProgram(s,n,r.program,{files:s.files||{}}),cells=[...res.design.cells.values()].filter(c=>c[0]<q.w&&c[2]<q.d).map(([x,y,z,k,dir,num])=>[q.x+x,y,q.z+z,k,dir,num]).filter(([x,y,z,k])=>planned(x,y,z)!==k),forms=res.design.forms.map(f=>({...f,x:f.x+q.x*B,z:f.z+q.z*B})),out=res.out?' It printed: '+res.out.slice(0,200):''
-          if(res.error){q.log.push(refused(a,'site','Your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.'));r.then='keep going'}
+          if(res.error){q.log.push(refused(a,'site',/^\s*(?:inspect|place|save|list|open|show)\s+[\w-]+\s*$/i.test(r.program)?'program takes Python, so “'+r.program.trim()+'” ran nothing. A saved plan is read with editor, e.g. {"op":"inspect","name":"'+r.program.trim().split(/\s+/)[1]+'"}.':'Your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.'));r.then='keep going'}
           else if(!cells.length&&!forms.length)q.log.push('- your program placed nothing new.'+out)
           else if(cells.length+forms.length*6>500&&!cells.some(c=>s.grid.types?.[c[3]])){const p=startPrint(s,{name:q.name||a.idea||'the building',by:n,site:q,cells,forms});a.print=p.id;q.log.push('- your program: the flying printer lays '+cells.length+' blocks and '+forms.length+' shapes.'+out)}
           else{const low=cells.sort((x,y)=>x[1]-y[1]);if(low.length)jobs.push({text:'your program: '+low.length+' blocks'+out,ops:cut(low),keep:true});for(let i=0;i<forms.length;i+=40)jobs.push({text:'your program: '+Math.min(40,forms.length-i)+' shapes',ops:[{op:'forms',list:forms.slice(i,i+40),make:q.id}],keep:true})}
@@ -936,7 +936,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const a=s.minds[n].doing
     if(!a||a.pending||thinking[n]||!ready())return
     a.log??=[]
-    if(kind==='code')computerReceipt(a)
+    if(kind==='code')computerReceipt(a,s.monitor?.by===n?s.monitor:null)
     const [context,use]=turns[kind](n,a)
     workTurn(n,a,kind,{subject:a.idea||'',viewer:a.ask||undefined,done:a.log.slice(),turn:a.turn||0,limit:a.must?30:limits[a.kind],...context},r=>{
       if(kind==='code'){

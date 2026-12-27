@@ -1,9 +1,10 @@
 ﻿// Drawing commands (undo, change, etc.) stay atomic. A malformed individual
 // mark need not discard unrelated marks or undo an already streamed prefix.
-import {compile} from './strokes.js'
+import {compile,written} from './strokes.js'
 const edit=/^(look|undo|change|remove|guides off|scrap|return|keep page|study page)$/
 export function checkMarks(row,by){
   if(!row.strokes?.length||row.strokes.length>24||row.strokes.some(t=>!t.d||edit.test(t.d)))return
+  row.strokes=row.strokes.map(written)
   try{compile(row.strokes,{by});return}catch{}
   const kept=[]
   for(const [i,t] of row.strokes.entries()){

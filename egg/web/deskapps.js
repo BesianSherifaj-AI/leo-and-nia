@@ -13,7 +13,10 @@ import {openModel} from './modeller.js'
 import {menu,publish,shellCommand,shellDoc} from './deskshell.js'
 import {split} from './deskdrive.js'
 
+// These windows have no commands of their own. Asking for help opens the guide.
+const guides=/^(?:help|tools?|docs?|ops|actions?|commands?|api|\?)$/i
 export function openApp(s,by,app,body=''){
+  if(['games','workshop','monitor','printer','sky','home'].includes(app)&&guides.test(String(body).trim()))body=''
   if(!Object.hasOwn(menu,app))throw Error('Unknown app '+app+'.')
   if(typeof body!=='string'||body.length>32400)throw Error('Give at most 32,400 characters.')
   const p=profile(s,by),literal=body.startsWith('/'),input=literal?body.slice(1):body

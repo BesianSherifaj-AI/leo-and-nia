@@ -21,7 +21,10 @@ function faceOffset(base,part,face,u=0,v=0){
 function fit(a,pinA,b,pinB){
   const endpoint=(p,name)=>{
     const {ports}=partSpec(p),port=ports[name]
-    if(port?.type!=='shaft')throw Error(p.id+'.'+name+' needs a shaft pin. Available: '+Object.keys(ports).join(' '))
+    if(port?.type!=='shaft'){
+      const shafts=Object.keys(ports).filter(k=>ports[k].type==='shaft').map(k=>p.id+'.'+k)
+      throw Error((port?p.id+'.'+name+' is a '+port.type+' pin, fit joins shaft pins.':p.id+' is a '+p.kind+' and has no pin '+name+'. Its pins: '+Object.keys(ports).join(', ')+'.')+' '+(shafts.length?'Shaft pin'+(shafts.length>1?'s':'')+' of '+p.id+': '+shafts.join(', ')+'.':p.id+' has no shaft pin.'))
+    }
     return rotate(port.at,p.rot)
   }
   const x=endpoint(a,pinA),y=endpoint(b,pinB)
