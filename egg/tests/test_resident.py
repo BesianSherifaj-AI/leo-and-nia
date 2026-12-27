@@ -426,6 +426,21 @@ class ResidentTest(unittest.TestCase):
         self.assertEqual(r["do"], "nothing")
         self.assertIn("draw has no target bench. Its targets: board:a.", self.calls[-1][0][1]["content"])
 
+    def test_an_answer_that_is_too_long_is_told_and_chosen_again(self):
+        from inference import TooLong
+        self.mock.stop()
+        def decide(messages, schema, **options):
+            self.calls.append((messages, schema, options))
+            if len(self.calls) == 1:
+                raise TooLong("Model output exceeded this turn’s budget.")
+            return dict(do="nothing")
+        with patch.object(life, "inference", SimpleNamespace(room=lambda: 4096, decide=decide)):
+            r = life.think("choose", dict(BASE))
+        self.mock.start()
+        self.assertEqual(r["do"], "nothing")
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("Your answer reached the limit of", self.calls[-1][0][1]["content"])
+
     def test_steps_cues_and_stream_filter(self):
         steps = [dict(do="say", text="Tell me more. [brows up] Now?"), dict(do="say", text="[nod]"),
                  dict(do="start", activity="draw", together="Nia", target="board:a", posture="keep")]
