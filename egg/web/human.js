@@ -4,11 +4,12 @@ import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
 import {finishBodySkin} from './body-skin.js'
 import {bindFibres} from './fibres.js'
+import {fitPortrait,thighRoll,sportsLayer,restingArms} from './studio-body.js'
 import {createMuscles} from './muscles.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=34
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=35
 let tones
 const skins=new Set(['head','neck','arms','skin','nails','collarskin','legs','shoulders'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
@@ -333,6 +334,7 @@ function tint(m,look,who){
     const jersey=who==='leo'?'#275348':'#a12e38'
     m.color.set(role==='shirt'&&original&&!preset?jersey:chosen)
     if(!preset&&role==='pants'&&look.pants===defaults.pants)m.color.multiplyScalar(who==='nia'?.91:.53)
+    if(m.userData.shorts)m.userData.shorts.value.set(preset?.pants||look.pants||'#374153')
     if(m.userData.tailored)m.userData.tailored.value=Number(!!preset)
     if(m.userData.sport)m.userData.sport.value=Number(look.outfit==='sporty')
     m.roughness=role==='shirt'?(preset?.roughness??.91):.89
@@ -345,9 +347,9 @@ function tint(m,look,who){
 // The intermediate joints inherit the parent frame in the bind pose.
 // Drive them in local space, before matrix propagation. No world-matrix
 // reads during animation, no changes to the IK joints or contact points.
-export function createCorrectives(bones,rest,parts){
+export function createCorrectives(bones,rest,parts,studio=false){
   const targets={}
-  for(const {o,far} of parts)if(!far&&o.morphTargetDictionary){
+  for(const {o,far} of parts)if((studio||!far)&&o.morphTargetDictionary){
     for(const [name,index] of Object.entries(o.morphTargetDictionary)){
       if(name.startsWith('body_'))(targets[name.slice(5)]??=[]).push([o.morphTargetInfluences,index])
     }
@@ -382,15 +384,17 @@ export function createCorrectives(bones,rest,parts){
     const start=rest[arm.name].q.clone().invert(),end=rest[hand.name].q.clone().invert()
     const along=rest[fore.name].p.clone().normalize(),distal=rest[hand.name].p.clone().normalize()
     const palm=rest['middle_01'+k].p.clone().normalize()
+    const socketAxis=along.clone().applyQuaternion(rest[arm.name].q)
     const neutral=palm.clone().applyQuaternion(rest[hand.name].q)
     const bind=clav.parent.getWorldQuaternion(new T.Quaternion())
+    const origin=rest[arm.name].p.clone().applyQuaternion(rest[clav.name].q).add(rest[clav.name].p)
     const relaxed=along.angleTo(temp.copy(distal).applyQuaternion(rest[fore.name].q))
     const names=['knee','sit','curl','extend','elbow','roll','wrist','lift','reach','cuff_short','cuff_long','fold','cross','step','raised','grip']
     const dst=names.map(name=>targets[name+k])
     const folded=name=>{
-      const rightAngle=targets[name+'90'+k],deep=targets[name+'130'+k]
+      const rightAngle=targets[name+'90'+k],deep=targets[name+(studio&&name==='elbow'?'140':'130')+k]
       return angle=>{
-        const full=smooth(angle,Math.PI/2,130*Math.PI/180)
+        const full=smooth(angle,Math.PI/2,(studio&&name==='elbow'?140:130)*Math.PI/180)
         write(rightAngle,smooth(angle,.49,Math.PI/2)*(1-full))
         write(deep,full)
       }
@@ -402,7 +406,13 @@ export function createCorrectives(bones,rest,parts){
       // each blend. Axial roll does not belong in the elbow's hinge.
       if(socket){
         q.copy(arm.quaternion).multiply(proximal.quaternion).multiply(start)
-        socket.quaternion.identity().slerp(q,.5*smooth(Math.abs(q.w),.025,.34))
+        if(studio){
+          // Let the humeral head swing around its socket without copying
+          // axial roll into the scapula. Avoid a sign flip near a half turn.
+          temp.copy(along).applyQuaternion(arm.quaternion)
+          swing.setFromUnitVectors(socketAxis,temp)
+          socket.quaternion.identity().slerp(swing,.47)
+        }else socket.quaternion.identity().slerp(q,.5*smooth(Math.abs(q.w),.025,.34))
       }
       if(carpus){
         q.copy(hand.quaternion).multiply(end)
@@ -412,8 +422,12 @@ export function createCorrectives(bones,rest,parts){
         carpus.quaternion.copy(roll.quaternion).slerp(q,1-.5*smooth(agreement,.025,.48))
       }
       elbow()
+      const drop=temp.copy(arm.position).applyQuaternion(clav.quaternion).add(clav.position).sub(origin).applyQuaternion(bind)
+      const depression=smooth(-drop.y,.010,.039)
+      write(targets['depress'+k],depression)
       const kneeAngle=knee()
       kneeFold(kneeAngle)
+      write(targets['press'+k],smooth(kneeAngle,1.81,2.24))
       write(dst[0],smooth(kneeAngle,.17,1.84))
       const hipAngle=hip()
       seatFold(hipAngle)
@@ -435,8 +449,13 @@ export function createCorrectives(bones,rest,parts){
       temp.copy(along).applyQuaternion(arm.quaternion).applyQuaternion(clav.quaternion).applyQuaternion(bind)
       raise(Math.acos(T.MathUtils.clamp(-temp.y,-1,1)))
       write(dst[7],smooth(temp.y,-.58,.76))
+      write(targets['liftElbow'+k],smooth(temp.y,.24,.84))
       const forward=smooth(-temp.z,.09,.95)
+      write(targets['abduct'+k],smooth(k==='_l'?-temp.x:temp.x,.54,.965)*smooth(temp.y,-.57,-.20)*(1-smooth(Math.abs(temp.z),.29,.61)))
+      write(targets['backswing'+k],smooth(temp.z,.36,.70))
+      write(targets['recline'+k],depression*smooth(Math.abs(temp.x),.43,.8)*(1-forward))
       write(dst[8],forward)
+      write(targets['inward'+k],forward*smooth(k==='_l'?temp.x:-temp.x,-.13,.45))
       write(dst[12],forward*smooth(k==='_l'?temp.x:-temp.x,-.13,.45))
       if(dst[15]){
         let tension=0
@@ -811,10 +830,11 @@ export async function loadHuman(who,look={},options={}){
   const args={who,look:current,quality,skeleton}
   const muscles=createMuscles(args)
   const portrait=await createPart(createHead,args,'head')
+  const portraitBind=fit?.studio?fitPortrait(skeleton,portrait,fit):skeleton
   const headInfo=portrait||{meshes:[],faces:[],shapes:[]}
   // Give hair the same attachment points even when only the old head exists.
   const anchor=Object.isExtensible(headInfo)?headInfo:{...headInfo}
-  for(const [key,value] of Object.entries({skeleton,bones,bone:bones.head,model,root}))
+  for(const [key,value] of Object.entries({skeleton:portraitBind,bones,bone:bones.head,model,root}))
     if(anchor[key]==null)anchor[key]=value
   const groom=await createPart(createHair,{...args,head:anchor},'hair')
   const attached=[portrait,groom].filter(Boolean)
@@ -830,7 +850,8 @@ export async function loadHuman(who,look={},options={}){
            src.skeleton.bones.some((b,i)=>skeleton.bones[i]?.name!==b.name))
           throw Error('Incompatible fallback rig')
         const mesh=src.clone()
-        mesh.bind(skeleton,src.bindMatrix)
+        const palette=fit?.studio?new T.Skeleton(skeleton.bones,portraitBind.boneInverses):skeleton
+        mesh.bind(palette,src.bindMatrix)
         model.add(mesh)
       })
     }catch(err){
@@ -877,6 +898,7 @@ export async function loadHuman(who,look={},options={}){
       materials.set(id,m||surface(src,far,folds,up,scalp))
     }
     o.material=materials.get(id)
+    sportsLayer(o)
     bindFibres(o,muscles.values)
     skinParts.get(id)?.meshes.push(o)
     // SkeletonUtils makes one copy per primitive. Share the palette of identical skins.
@@ -900,11 +922,14 @@ export async function loadHuman(who,look={},options={}){
   if(face?.morphTargetDictionary)face.onBeforeRender=()=>updateFolds(face,folds)
   // The pose controllers own the principal joints. Propagate the supporting
   // rotations and corrective weights before the shadow and colour passes.
-  const correct=createCorrectives(bones,rest,parts.concat(portrait?.seams||[])),propagate=model.updateMatrixWorld
+  const correct=createCorrectives(bones,rest,parts.concat(portrait?.seams||[]),fit?.studio),propagate=model.updateMatrixWorld
   const pressure=contactFolds(bones,parts)
+  const settle=fit?.studio?restingArms(bones,rest):null
+  const roll=fit?.studio?thighRoll(bones,rest):null
   const clear=bones.hinge_elbow_l?ribClearance(bones,skeletons,who,parts):null
   model.updateMatrixWorld=function(force){
     correct(current.outfit)
+    roll?.()
     propagate.call(this,force)
     clear?.()
     if(near)pressure?.()
@@ -943,7 +968,7 @@ export async function loadHuman(who,look={},options={}){
       const skin=skinParts.get(id)
       if(!skin){
         // The maps of the distant arms share a neutral midtone of sRGB 212.
-        if(portrait&&['arms','legs','shoulders'].includes(roleOf(m)))m.color.set(skinTone()).multiplyScalar(.96/.6584)
+        if(portrait&&['arms','legs','shoulders'].includes(roleOf(m)))m.color.set(skinTone()).multiplyScalar(m.map ? .96/.6584 : 1)
         else tint(m,current,who)
         continue
       }
@@ -983,7 +1008,7 @@ export async function loadHuman(who,look={},options={}){
   setLook(look)
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
-    update(dt,p,info){muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
+    update(dt,p,info){settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
     setDetail(level){
       const next=level==='far'?'far':hasMid&&level==='mid'?'mid':'near'
       if(next===detail)return

@@ -8,7 +8,7 @@ from limbs import palm_frame
 def bake(who,parts,J):
     # Fit the two dominant fibre fields per sample. The shader consumes four
     # attributes, independent of the number of voluntary controls.
-    objects=[parts[k] for k in ('Arms','Shoulders','Shirt','Pants','Legs')]
+    objects=[parts[k] for k in ('Arms','Shoulders','Shirt','Pants','Legs') if k in parts]
     p=np.concatenate([o['p'] for o in objects])
     t=np.vstack([o['t']+i for o,i in zip(objects,np.cumsum([0]+[len(o['p']) for o in objects]))])
     q,ix=np.unique(p.round(6),axis=0,return_inverse=True)
