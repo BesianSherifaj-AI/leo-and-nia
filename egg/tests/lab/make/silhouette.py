@@ -37,7 +37,7 @@ def fit(who,parts,joints,pose):
     # original (hidden) join to the waistband, shared by all three cuts.
     bottom=.916 if leo else .948
     loose=ramp(y,bottom+.154,bottom+.002)*(v<.826)
-    settle=(.060 if leo else .072)+.004*np.cos(18*x+3*z)+.0028*np.sin(39*x-8*z)
+    settle=(.024 if leo else .072)+.004*np.cos(18*x+3*z)+.0028*np.sin(39*x-8*z)
     p[:,1]-=loose*settle
     p[:,0]+=x*loose*(.062 if leo else .116)
     p[:,2]+=(z-.024)*loose*(.091 if leo else .155)
@@ -47,6 +47,10 @@ def fit(who,parts,joints,pose):
     for side,sign in [('l',1),('r',-1)]:
         fold=loose*ramp(sign*x,-.033,.033)*ramp(z,-.055,.066)
         tee['d']['body_sit_'+side]+=fold[:,None]*[.008*sign,.019,.014]
+        # Raising one sleeve pulls only its own side seam. Stop at the
+        # inside return to keep the waistband and turned hem independent.
+        pull=loose*ramp(sign*x,-.12,.12)*ramp(v,.008,.05)
+        tee['d']['body_lift_'+side][:,1]+=(.024 if leo else .030)*pull
     core=ramp(y,bottom+.011,1.075)*ramp(y,1.272,1.127)*ramp(u,.196,.141)
     p[:,0]+=x*core*(.043 if leo else .026)
     # The back panel drops from the blades. Keep a small hollow at the
@@ -124,6 +128,15 @@ def fit(who,parts,joints,pose):
             lift='body_lift_'+side
             active=ramp(sgn*before[:,0],.097,.205)
             o['d'][lift]=o['d'].get(lift,0)-move*(.94*active)[:,None]
+            # A sleeve slides along the humerus as the arm turns upright.
+            # Move the matching strip of skin too, fading out at the elbow.
+            axis=unit(joints['lowerarm_'+side]-joints['upperarm_'+side])
+            rel=before-joints['upperarm_'+side]
+            length=rel@axis
+            radius=np.linalg.norm(rel-np.outer(length,axis),axis=1)
+            gate=ramp(radius,.124,.071)*ramp(sgn*before[:,0],.145,.221)
+            slide=gate*ramp(length,.021,.155 if leo else .128)*ramp(length,.274,.19)
+            o['d'][lift]-=np.outer(slide*(.033 if leo else .027),axis)
             if role=='Shirt':
                 unlock=ramp(gap,.023,.102)*ramp(sgn*x,.06,.173)
                 o['d']['body_reach_'+side]-=move*(.65*unlock[unique][copy])[:,None]

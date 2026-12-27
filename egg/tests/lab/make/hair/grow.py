@@ -37,7 +37,7 @@ def hairline(a, long):
     if long:edge -= 2.0*np.exp(-((a-.087)/.11)**2)
     edge += (4.6 if long else 2.2)*np.exp(-((d-35)/13)**2)
     edge += 1.22*sin(11*a+.4)+.78*sin(24*a)+.54*sin(49*a-1.7)
-    if not long:edge += 4.3*np.exp(-((d-82)/13)**2)
+    if not long:edge += 5.7*np.exp(-((d-82)/13)**2)
     if not long:edge += 1.35*sin(17*a+.8)*ease((d-115)/43)
     return np.radians(edge)
 
@@ -91,6 +91,9 @@ def roots(n, long, rng):
     rows = 12
     a = np.tile(np.linspace(-pi, pi, k, endpoint=False), rows)
     inset = .069+.04*ease((abs(a)-1.35)/.62)
+    if not long:
+        # Keep the opaque lining close to the clipped edge over each ear.
+        inset -= .057*np.exp(-((abs(a)-1.49)/.32)**2)
     v = np.repeat(np.linspace(.001,1,rows),k)*(hairline(a,long)-inset)
     v[:k] = .001
     a = np.r_[a,rng.uniform(-pi,pi,n-len(a))]
@@ -228,10 +231,13 @@ def comb(s, style, n, points, seed):
         # A handful of fans here reads as a row of teeth in a rear close-up.
         edge = rng.uniform(pi-1.34,pi+1.34,420)
         edge[:230] = rng.uniform(pi-.97,pi+.97,230)
+        # Reuse an equal number of strands on either side of the arch.
+        edge[-96:] = np.tile(np.linspace(1.14,1.76,48),2)*np.repeat([-1,1],48)
         edge = np.where(edge>pi,edge-2*pi,edge)
         a = np.r_[a,edge]
         extra = hairline(edge,False)-rng.uniform(.023,.79,len(edge))
         extra[:230] = rng.uniform(.76,2.05,230)
+        extra[-96:] = hairline(edge[-96:],False)-.047-.21*np.mod(np.arange(96)*.618,1)
         v = np.r_[v,extra]
         n = len(a)
     if not long:
@@ -488,7 +494,7 @@ def comb(s, style, n, points, seed):
             q = locks(s,base,y,z,rim,r,t,q,rng)
         # At the ears the straight down stroke becomes a short sideburn.
         ear = (abs(x)>.65)&(abs(z+.04)<.37)&(y<.26)
-        q[ear,:,1] += (1.3 if style=='short' else 4)*t
+        q[ear,:,1] += (-.75 if style=='short' else 4)*t
         # Hold the underside of the fade against the head and comb down.
         nape = (z<-.42)&(y<.08)
         q[nape,:,1] -= (1.2*fade[nape])[:,None]*t

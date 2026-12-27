@@ -74,7 +74,11 @@ function scalp(points,style){
     v*=1+4.7*fall*fall
     const band=Math.max(0,Math.floor(i/64)-8)
     const breakup=.08*fall*Math.sin(i*2.87)
-    shade.set([v,v,v,clamp((rear?nape:edge)[band]-breakup,0,1)],4*i)
+    // Let the short sideburns finish the edge, with a denser lining on
+    // the arch so the skin does not flash through gaps between curls.
+    const temple=crop?smooth(Math.abs(points[3*i]),.055,.074)*(1-smooth(Math.abs(points[3*i+2]),.028,.063)):0
+    const opacity=(rear?nape:edge)[band]-breakup+temple*(band===3?.20:.28)
+    shade.set([v,v,v,clamp(opacity,0,1)],4*i)
   }
   geo.setAttribute('color',new T.BufferAttribute(shade,4))
   geo.setAttribute('position',new T.BufferAttribute(points,3))
@@ -239,7 +243,7 @@ function mount(bundle,head,quality,group,pigment,chestBind){
 
 export async function createHair({who,look={},quality='high',head}){
   const person=who.toLowerCase()==='nia'?'nia':'leo'
-  const url=new URL('./models/hair-'+person+'.bin?v=7',import.meta.url).href
+  const url=new URL('./models/hair-'+person+'.bin?v=8',import.meta.url).href
   const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color()
   group.name='Strand hair'
   // Take the bone as it was when the groom was made. The body sizes the head afterwards, and hair that

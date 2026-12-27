@@ -5,7 +5,7 @@ import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=32
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=33
 let tones
 const skins=new Set(['head','neck','arms','skin','nails','collarskin'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
@@ -307,8 +307,8 @@ function surface(src,far,folds,up,scalp){
 }
 
 const outfits={
-  sporty:{leo:'#3053a1',nia:'#207e79',pants:'#263040',shoes:'#f6faff',roughness:.90},
-  evening:{leo:'#164333',nia:'#8c2344',pants:'#1b1b2c',shoes:'#50423c',roughness:.92}
+  sporty:{leo:'#3053a1',nia:'#207e79',pants:'#41536b',shoes:'#f6faff',roughness:.90},
+  evening:{leo:'#164333',nia:'#8c2344',pants:'#3e4154',shoes:'#50423c',roughness:.92}
 }
 function tint(m,look,who){
   const role=roleOf(m)
@@ -515,6 +515,7 @@ function ribClearance(bones,skeletons,who,parts){
   }
   function arm(key,sign){
     const shoulder=bones['upperarm'+key],elbow=bones['lowerarm'+key],wrist=bones['hand'+key]
+    const straight=wrist.quaternion.clone()
     const thigh=bones['thigh'+key],knee=bones['calf'+key]
     const skin=palette(key,['upperarm','upperarm_twist','soft_upperarm','hinge_elbow','lowerarm','lowerarm_twist'])
     const ribs=pressure('ribs'+key),front=pressure('dimple'+key),flank=pressure('flank'+key)
@@ -535,11 +536,12 @@ function ribClearance(bones,skeletons,who,parts){
         (1-smooth(Math.abs(b.y),.18,.345))*(1-smooth(side,.088,.193))
       // A bent arm broadens above the elbow as the forearm lifts.
       const flex=.010*smooth(hand.y-b.y,.012,.096)
-      const depth=radius-side+flex+(who==='nia'?.013:.015)
+      const depth=radius-side+flex+(who==='nia'?.016:.015)
       // A hanging forearm has room below the sleeve. Save the deep rib
       // fold for a raised hand, where the elbow bunches the side panel.
       // The closer sport armhole needs the full allowance at the axilla.
       const hang=smooth(b.y-hand.y,.19,.256)*(1-(shirt?.morphTargetInfluences?.[raglan]||0))
+        *smooth(Math.abs(wrist.quaternion.dot(straight)),.80,.95)
       ribs(near*(1-cross)*smooth(depth,-.002,.027)*(1-(who==='leo'?.44:.23)*hang))
       front(cross*(1-smooth(-b.z,.17,.26)))
       let overlap=Math.max(0,radius-side)*near
@@ -776,7 +778,9 @@ export async function loadHuman(who,look={},options={}){
   model.traverse(o=>{
     if(o.isBone){
       bones[o.name]=o
-      rest[o.name]={p:o.position.clone(),q:o.quaternion.clone(),scale:o.scale.clone(),at:root.worldToLocal(o.getWorldPosition(new T.Vector3()))}
+      // The freshly created root is identity and the entire hierarchy is
+      // already current. Avoid two ancestor walks per joint on arrival.
+      rest[o.name]={p:o.position.clone(),q:o.quaternion.clone(),scale:o.scale.clone(),at:new T.Vector3().setFromMatrixPosition(o.matrixWorld)}
     }
   })
   const first=model.getObjectByProperty('isSkinnedMesh',true)

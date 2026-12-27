@@ -267,6 +267,9 @@ void main(){
   float bend=.3+.7*smoothstep(.012,.07,p.y);
   vec3 reflection=sky*(.32+.092*seed)*bandLight*exposed*bend*mix(.115,1.,chestnut);
   #ifdef DRAPED
+    // The crown reflects a broader patch of sky than the loose waves.
+    // Subdue its narrow white band while retaining the warm fibre colour.
+    reflection*=mix(vec3(1.),vec3(.39,.317,.264),smoothstep(.012,.089,p.y));
     // A second, grazing sky reflection runs over the convex faces of
     // each wave. Local tangent keeps the highlights attached in motion.
     float bank=smoothstep(.015,.085,-p.z)*smoothstep(-.075,.045,-p.y);

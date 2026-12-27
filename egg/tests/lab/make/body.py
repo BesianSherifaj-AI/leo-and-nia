@@ -136,7 +136,7 @@ def build(who,prepare,work,output):
         o=near[role]
         geometry.refine(o,n,cloth=True)
         tailor.relief(who,role,o,joints)
-        if role=='Shirt':tailor.finish_jersey(who,o,pose,poses['overhead'])
+        if role=='Shirt':tailor.finish_jersey(who,o,pose,poses['overhead'],joints)
         maps[role]=tailor.fabric(who,role,o)
     for role,(a,b) in seams.items():
         for k,d in shirt['d'].items():

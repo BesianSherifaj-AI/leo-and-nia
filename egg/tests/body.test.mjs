@@ -11,6 +11,8 @@ import {createWorld,snapPose,enqueue,tick} from '../web/engine.js'
 import {createMotion} from '../web/motion.js'
 import {createSoft} from '../web/soft.js'
 import {clothing,contacts} from './lab/measure.mjs'
+import * as engine from '../web/engine.js'
+import setup from './lab/outfit-review.mjs'
 
 const request=globalThis.fetch
 globalThis.self=globalThis
@@ -25,6 +27,46 @@ globalThis.fetch=async r=>{
 
 const fallback={createHead:null,createHair:null,skinMaterial:null}
 const find=(b,n)=>b.meshes.find(m=>m.name===n)
+test('desk and piano contacts use the actual fingertip markers on both fitted rigs',async()=>{
+  for(const name of ['Leo','Nia']){
+    const b=await loadHuman(name.toLowerCase(),{},{createHair:null})
+    try{
+      const motion=createMotion(b)
+      for(const fit of ['typing','mouse','key','typing&standing','mouse&standing','key&standing','piano']){
+        const s=createWorld(),p=s.people[name],report={}
+        const query=new URLSearchParams('who='+name+'&fit='+fit)
+        setup(s,{query,engine,report})
+        const desk=fit!=='piano',standing=query.has('standing')
+        assert.equal(p.motor.instrument,!desk?'piano':standing&&!p.action?.standing?'keyboard':'desk')
+        if(desk)assert.equal(p.seated==='computer',!standing)
+        motion.update(p,{s,name,dt:1/60,t:s.time,alive:true})
+        b.root.updateMatrixWorld(true)
+        if(standing){
+          assert.equal(p.motor.stool,0)
+          assert.ok(b.bones.pelvis.getWorldPosition(b.root.position.clone()).y>.87)
+          for(const foot of Object.values(p.feet))assert.ok(Math.abs(foot.y)<.002)
+        }
+        let count=0
+        for(const [side,suffix] of [['left','_l'],['right','_r']]){
+          const v=b.root.position.clone(),hand=b.bones['hand'+suffix]
+          const h=p.motor[side],label=name+' '+fit+' '+side
+          assert.ok(v.fromArray(b.marks['palmNormal'+suffix]).transformDirection(hand.matrixWorld).y<-.94,label)
+          if(desk)assert.ok(hand.getWorldPosition(v).y<(standing?.840:.827),label+' wrist')
+          for(const [digit,pad] of Object.entries(h.pads)){
+            const tip=b.bones[digit+'_03'+suffix]
+            const mark=b.marks[digit+'Tip'+suffix]
+            if(mark)v.fromArray(mark)
+            else v.set(0,tip.position.length()*.73,0)
+            const error=v.applyMatrix4(tip.matrixWorld).distanceTo(pad)
+            assert.ok(error<.002,label+' '+digit+' '+error)
+            count++
+          }
+        }
+        assert.equal(count,fit.startsWith('mouse')||!desk?2:1)
+      }
+    }finally{b.dispose()}
+  }
+})
 test('the live dressed silhouettes keep adult proportions and a soft elbow at rest',async()=>{
   for(const name of ['Leo','Nia']){
     const leo=name==='Leo',s=createWorld(),p=s.people[name],dt=1/60

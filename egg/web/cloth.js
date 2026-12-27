@@ -90,11 +90,11 @@ export function cloth(m,shirt,far){
       float stripe=(1.-smoothstep(-edge,edge,min(u-.011,abs(u-.027)-.0024)))*step(.066,v)*step(v,.948);
       float thread=smoothstep(.035,.39,sampledDiffuseColor.r-sampledDiffuseColor.b);
       float twill=sampledDiffuseColor.g;
-      float plain=mix(twill,.715,.83*tailored);
+      float plain=mix(twill,.715,.34*tailored);
       vec3 base=diffuse*plain;
-      float edgeWear=smoothstep(.63,.93,twill)*(1.-tailored);
+      float edgeWear=smoothstep(.63,.93,twill)*(1.-.46*tailored);
       base+=vec3(.011,.013,.016)*edgeWear;
-      diffuseColor.rgb=mix(base,vec3(.48,.182,.038),.29*(1.-tailored)*thread);
+      diffuseColor.rgb=mix(base,mix(vec3(.48,.182,.038),diffuse*2.1,tailored),.29*thread);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.63,.66,.65)*plain,sport*stripe*.81);
       diffuseColor.rgb*=1.-sport*.34*smoothstep(.921,.94,v);
     `
@@ -162,14 +162,14 @@ export function contactFolds(bones,parts){
     function zone(from,to,lo,hi,radius){
       a.setFromMatrixPosition(from.matrixWorld)
       b.setFromMatrixPosition(to.matrixWorld).sub(a)
-      const len=b.lengthSq(),scale=Math.sqrt(len)/.403
+      const len=b.lengthSq(),length=Math.sqrt(len),scale=length/.403
       if(scale<1e-6)return 0
       // Fingers beside a straight leg graze the seam. Full compression
       // belongs to a hand bearing weight across the raised thigh.
       if(from===hip){
         d.setFromMatrixPosition(sites[5].matrixWorld).sub(w).normalize()
-        const along=d.dot(b)/Math.sqrt(len)
-        radius-=.020*Math.min(1,Math.max(0,(Math.min(along,-b.y/Math.sqrt(len))-.81)/.14))
+        const along=Math.min(d.dot(b),-b.y)/length
+        radius-=.020*Math.min(1,Math.max(0,(along-.81)/.14))
       }
       let depth=0
       for(let i=0;i<sites.length;i++){
@@ -179,7 +179,12 @@ export function contactFolds(bones,parts){
         d.copy(v).sub(a)
         const t=Math.max(lo,Math.min(hi,d.dot(b)/len))
         const contact=i<5?.022:i===7?.039:i===8?.055:.026
-        depth=Math.max(depth,radius+contact-d.addScaledVector(b,-t).length()/scale)
+        const distanceSq=d.addScaledVector(b,-t).lengthSq()
+        const limit=(radius+contact-depth)*scale
+        if(distanceSq<limit*limit){
+          depth=radius+contact-Math.sqrt(distanceSq)/scale
+          if(depth>=.026)return 1
+        }
       }
       const t=Math.min(1,depth/.026)
       return t*t*(3-2*t)

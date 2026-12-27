@@ -272,15 +272,12 @@ def relief(who,role,o,joints):
         d=(.006*ridge(a+.024,.010)+.005*ridge(a-.017,.008))*(1-.91*front)*knee
         d+=.0055*ridge(y-.466+.043*l+.007*np.sin(3*l+sign),.010)*front*bell(l-.47,.55)
         d+=.0038*ridge(y-.492-.027*l+.008*np.sin(4*l),.009)*front*bell(l+.42,.51)
-        d+=.0045*ridge(y-.156-.027*l+.012*np.sin(27*z+sign),.009)
-        d+=.0043*ridge(y-.201+.04*l-.005*np.cos(l*4+sign),.010)*ramp(l,-.7,.35)
+        d+=.0038*ridge(y-.165-.039*l+.012*np.sin(27*z+sign),.014)*bell(l-.31,.74)
         d+=.0016*np.sin(17*y+5*l+5*z+sign)*bell(y-.37,.185)
         d+=.0041*ridge(y-.784-.24*u+.007*np.sin(24*x),.011)*front*ramp(u,0,.086)
         whisker=y-.772-.39*u+.008*np.sin(26*x+17*z)
         d+=.0042*front*ridge(whisker,.008)*bell(u-.091,.059)
-        d+=.005*ridge(y-.139+.014*l+.009*np.sin(31*z+sign),.008)*bell(l,.82)
-        d+=.0065*ridge(y-.119-.022*l-.011*np.cos(34*z+sign),.011)
-        d+=.0049*ridge(y-.173+.034*l-.018*np.sin(19*z),.013)*bell(l+.4,.71)
+        d+=.0043*ridge(y-.126-.033*l-.014*np.cos(34*z+sign),.014)*bell(l+.24,.87)
         d*=1.19*ramp(y,.087,.112)*ramp(y,.87,.819)
         for s,k in [(1,'_l'),(-1,'_r')]:
             leg=ramp(s*x,.014,.064)
@@ -464,7 +461,7 @@ def details(o):
     o.update(merge([o,*extras]))
 
 
-def finish_jersey(who,o,pose,overhead):
+def finish_jersey(who,o,pose,overhead,joints):
     """Remove alternating ridges caused by skinning the long pattern spans.
 
     Fair the relaxed shape along surface normals only, then invert each
@@ -508,7 +505,7 @@ def finish_jersey(who,o,pose,overhead):
     shoulder=bell(outer-(.192 if who=='leo' else .167),.063)*bell(sy-1.382,.070)
     locked=np.unique(ix[o['uv'][:,1]>.725])
     shoulder[locked]=0
-    crown=np.column_stack(((.002 if who=='leo' else -.0006)*np.sign(sx)*shoulder,(.007 if who=='leo' else .003)*shoulder,.040*sz*shoulder))
+    crown=np.column_stack(((.003 if who=='leo' else -.0006)*np.sign(sx)*shoulder,(.014 if who=='leo' else .003)*shoulder,.040*sz*shoulder))
     # Short drag lines fan out from the armhole, stopping before the
     # centre chest. Pin the turned bindings to the skin.
     side=bell(outer-.157,.053)*ramp(sz,.018,.097)
@@ -554,17 +551,51 @@ def finish_jersey(who,o,pose,overhead):
     skin=(raised[ids[first]]*w[first,:,None,None]).sum(1)[:,:3]
     block=o['p'][first]+sum(o['d']['body_lift_'+s][first] for s in 'lr')
     lifted=np.einsum('ijk,ik->ij',skin[:,:,:3],block)+skin[:,:,3]
-    ease=ramp(y,1.014,1.169)*ramp(y,1.432,1.372)*ramp(abs(x),.045,.119)
+    ease=ramp(y,1.014,1.169)*ramp(y,1.444,1.402)*ramp(abs(x),.023,.107)
     ease*=1-ramp(y,1.32,1.389)*ramp(abs(x),.162,.109)
     ease[locked]=0
     q=lifted.copy()
-    for _ in range(11):
+    # Let the underside of the sleeve hang below the humerus. Pull down
+    # the armhole but leave the top seam and its turned opening intact.
+    frame=np.asarray(overhead['spine_03']).reshape(4,4).T
+    chest=(q-frame[:3,3])@frame[:3,:3]
+    lateral=np.abs(chest[:,0])
+    armpit=bell(lateral-(.221 if who=='leo' else .19),.072)
+    slack=armpit*ramp(chest[:,1],1.43,1.348)*ramp(chest[:,1],1.189,1.307)
+    slack*=ramp(np.abs(chest[:,2]-.023),.117,.038)*ease
+    q-=np.outer(slack,frame[:3,1])*.022
+    for _ in range(21):
         normal=normals(q,t)
         drift=avg@q-q
         step=np.sum(drift*normal,axis=1)
-        q+=ease[:,None]*(.62*normal*step[:,None]+.23*drift)
+        q+=ease[:,None]*(.49*normal*step[:,None]+.42*drift)
+    # A blended shoulder can collapse the cloth between the deltoid and
+    # the cuff. Support the knit on a tapered section in the raised pose.
+    for side,sign in [('_l',1),('_r',-1)]:
+        def point(bone):
+            key=bone+side
+            matrix=np.asarray(overhead[key]).reshape(4,4).T
+            return matrix[:3,:3]@joints[key]+matrix[:3,3]
+        start=point('upperarm')
+        axis=unit(point('lowerarm')-start)
+        apex=unit(np.array([0.,1.,0.])-axis*axis[1])
+        front=unit(np.cross(axis,apex))*sign
+        length=(q-start)@axis
+        radial=q-start-np.outer(length,axis)
+        rim=.141 if who=='leo' else .129
+        grade=ramp(length,-.066,.035)*ramp(length,rim+.005,rim-.055)
+        grade*=ramp(np.linalg.norm(radial,axis=1),.092,.063)*ramp(sign*x,.1,.164)
+        grade[locked]=0
+        centre=-.009*apex+(.003 if who=='leo' else .012)*front
+        radius=.056 if who=='leo' else .046
+        offset=radial-centre
+        ease=radius+.009*ramp(length,.084,-.022)+.004*ramp(offset@apex,.01,-.028)
+        expand=np.maximum(0,ease-np.linalg.norm(offset,axis=1))
+        q+=unit(offset)*(.94*grade*expand)[:,None]
+        for _ in range(3):
+            q+=(avg@q-q)*(.45*grade)[:,None]
     move=np.linalg.solve(skin[:,:,:3],(q-lifted)[...,None])[:,:,0]
-    move*=np.minimum(1.,.016/np.maximum(np.linalg.norm(move,axis=1),1.e-8))[:,None]
+    move*=np.minimum(1.,.046/np.maximum(np.linalg.norm(move,axis=1),1.e-8))[:,None]
     for sign,key in [(1,'body_lift_l'),(-1,'body_lift_r')]:
         o['d'][key]+=(move*(sign*x>0)[:,None])[ix]
 
