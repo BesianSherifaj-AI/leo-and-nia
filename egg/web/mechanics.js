@@ -1,11 +1,12 @@
 // The worker owns the simulation. Only plain poses, velocities and readings go into a save.
+import {loadRapier} from './physics.js'
 import {wet} from './machinePlant.js'
 import {motors as motorKinds,transmissions} from './machineKit.js'
 import {isMachine,partSpec,device,checkAssembly} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {near,formAt} from './forms.js'
 import {B,index,isSolid,spot,solidAt} from './grid.js'
-import {land,solids,surfaces,lots,plot,trees} from './places.js'
+import {land,solids,surfaces,lots,plot,trees,treeHidden} from './places.js'
 import {h as half} from './item-spec.js'
 
 const states=new WeakMap(),passive=new WeakMap(),step=1/60,rad=Math.PI/180
@@ -43,7 +44,7 @@ export function ready(s){
   if(!s.things?.some(movable))return Promise.resolve()
   if(!loading){
     imports++
-    loading=import('./vendor/rapier-0.21.js').then(async m=>{await m.init();R=m}).catch(e=>{loadError=e})
+    loading=loadRapier().then(m=>{R=m}).catch(e=>{loadError=e})
   }
   return loading
 }
@@ -232,7 +233,9 @@ function create(s){
   world.timestep=step;world.numSolverIterations=10;world.maxCcdSubsteps=3
   const w={world,events:new R.EventQueue(true),machines:new Map(),parts:new Map(),obstacles:new Map(),
     cells:new Map(),forms:new Map(),lots:new Map(),trees:new Map(),seconds:0}
-  const floor=fixed(w,D.cuboid(land.edge+2,.25,land.edge+2),vec(0,-.25,0))
+  // A single plane gives small, rounded wheels a stable contact normal even
+  // far from the origin. The perimeter below still limits travel on the land.
+  const floor=fixed(w,new D(new R.HalfSpace(vec(0,1,0))),vec(0,0,0))
   w.surfaces=new Map([[floor.handle,'floor']])
   for(const [radius,thick,n] of [[(7+land.shell)/2,(land.shell-7)/2,96],[land.edge,.45,160]]){
     for(let i=0;i<n;i++){
@@ -337,9 +340,10 @@ function surroundings(s,w){
     for(const f of wanted)if(!w.forms.has(f))w.forms.set(f,formShapes(s,w,f))
     w.formRev=s.formRev;w.list=s.forms;w.count=s.forms?.length
   }
-  if(changed||w.felled!==s.grid?.felled?.length){
+  if(changed||w.site!==s.arenaSite||w.felled!==s.grid?.felled?.length){
+    w.site=s.arenaSite
     trees.forEach((t,i)=>{
-      const visible=close(t.x,t.z)&&!s.grid?.felled?.includes(i)
+      const visible=close(t.x,t.z)&&!treeHidden(s,i)
       if(visible&&!w.trees.has(i))w.trees.set(i,fixed(w,D.cylinder(1.2,.16),vec(t.x,1.2,t.z)))
       if(!visible&&w.trees.has(i)){w.world.removeCollider(w.trees.get(i),true);w.trees.delete(i)}
     })

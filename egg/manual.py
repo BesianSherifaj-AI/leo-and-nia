@@ -1,4 +1,5 @@
 """What a resident can know about each kind of work. Models with little room get the short versions in act.py and hands.py."""
+import ability_model
 
 DRAW = """You stand at a whiteboard with a pen. There is no template and nobody corrects you: this is your own drawing, in your own style. You move your hand a few strokes at a time and look at the board after each turn.
 The board: x runs from 0 (left edge) to 100 (right edge). y runs from 0 (TOP) to 100 (BOTTOM). Draw big: use most of the board.
@@ -52,12 +53,13 @@ Block x east and z south 0..63, y up 0..39. fill, sphere, cylinder, shape and ch
 
 def program(app):
     """Desktop commands work from any window. Detail follows the open one."""
+    from ability_computer import guide
     from ability_machine import MENU
     python, _, more = CODE.partition("A picture uses ")
     screen, _, design = more.partition("Design example:")
     guides = {
-        "sky": "The sky is the idle screen. Open a window to see its commands.",
-        "code": python + 'Run with do "run" and program, then check output. Save does not run. A successful run can be followed by leave.',
+        "sky": "The computer is ready. Arithmetic, text output and games run here directly. No window needs opening.",
+        "code": python + 'Run with do "run" and program, then check output. Save does not run. A successful run can be followed by leave. A picture uses ' + screen,
         "games": "Python picture and key input. Use do run with program. A picture uses " + screen,
         "printer": "Building in Python. Use do build it with program. Design example:" + design,
         "workshop": MENU + " This is the live machine editor. Write a sheet or ops directly. Reopening this window changes nothing.",
@@ -67,16 +69,16 @@ def program(app):
         "calculator": "Use open app, name calculator and program for a numerical expression.",
         "camera": "Take picture uses the current view and name for a title. Pictures are public.",
     }
-    return ("You are in " + app + ". Use the current tools directly. "
-            "Switch windows with open app and name only when changing tools. "
-            "Use code for Python, games for frame(dt) and keys. The printer lays static blocks. "
-            "Moving parts and wired devices use the workshop sheet field. Python cannot run machine commands. "
-            "Other windows are files, notes, calculator, camera, sky, blocks, paint and music.\n" +
-            guides.get(app, ""))
+    shape = ability_model.SUMMARY if app == "code" else "model = printable 3D solids only."
+    return (f"Current window: {app}. " + guide(app) + "\n" + shape +
+            " Workshop sheets connect functioning parts. Printer builds static blocks. "
+            "Games shows the screen and key API. Programs run directly here. No pygame, OS or third-party imports.\n" +
+            guides.get(app, "") + '\nRun Python (including games) with {"do":"run","program":"print(2+3)"}. '
+            'Check the actual output before leaving.')
 
 
 ABILITIES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
-go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: a few metres forward and right, negative is back and left. turn: degrees, positive is right. jump: so many times. sit (bench), stand, sit on the ground. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
+go: walk to a person or place (run true to hurry). Use "home" to return through the south door. Walking times are estimates before detours. circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: a few metres forward and right, negative is back and left. turn: degrees, positive is right. jump: so many times. sit (bench), stand, sit on the ground. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
 body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
 greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.

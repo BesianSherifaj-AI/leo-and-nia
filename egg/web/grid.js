@@ -1,7 +1,8 @@
+import {arenaSpace} from './arenaSite.js'
 // The block world outside. Half-metre cells that anyone can place, dig, stand on and wire up.
 // Plain data in `s.grid.cells`, keyed "x,y,z". A cell is [kind, direction, on, data].
 import {denied} from './locks.js'
-import {land,lots,plot,pond,pitch,boardSpots,campfire,trees} from './places.js'
+import {land,lots,plot,ponds,pitch,boardSpots,campfire,trees,nearbyTrees,treeHidden,onArena} from './places.js'
 import {extendCatalogue,section} from './blockcatalog.js'
 import {bindTypes,resolveBlock,react,blockLabel} from './blockkit.js'
 import {formAt,topAt,near as formsNear} from './forms.js'
@@ -59,8 +60,12 @@ extendCatalogue(kinds)
 export const palette=Object.keys(kinds).filter(k=>!kinds[k].hidden)
 export const buildings=palette.filter(k=>!kinds[k].part&&!kinds[k].plant&&!kinds[k].climb&&k!=='torchlight')
 export const powered=palette.filter(k=>kinds[k].part)
-const number=(x,y,z)=>x+256+(z+256)*512+y*262144
 export const key=(x,y,z)=>x+','+y+','+z
+// Keep numeric lookups distinct across the full diameter, including neighbours.
+// Outlying requests must never address an in-bounds cell on another row or floor.
+const half=2**Math.ceil(Math.log2(land.edge/B+2)),stride=2*half
+const number=(x,y,z)=>x>=-half&&x<half&&z>=-half&&z<half?
+  x+half+(z+half+y*stride)*stride:key(x,y,z)
 export const spot=k=>k.split(',').map(Number)
 export const cellOf=p=>[Math.floor(p.x/B),Math.floor((p.y||0)/B+1e-6),Math.floor(p.z/B)]
 export const middle=(x,y,z)=>({x:(x+.5)*B,y:(y+.5)*B,z:(z+.5)*B})
@@ -109,14 +114,15 @@ export const count=s=>index(s).map.size
 // Land where nothing may be placed: the Egg, its terrace, the pond, trees and finished pieces.
 export function reserved(s,x,z){
   const px=(x+.5)*B,pz=(z+.5)*B,r=Math.hypot(px,pz)
+  if(onArena(s,px,pz,B/2))return 'the arena'
   if(r>land.edge-1)return 'the end of the land'
   if(r<land.shell+.6)return 'the Egg'
   if(pz>6&&pz<land.gate+1&&Math.abs(px)<2.4)return 'the terrace'
-  if(Math.hypot(px-pond.x,pz-pond.z)<pond.r+.2)return 'the pond'
+  for(const pond of ponds)if(Math.hypot(px-pond.x,pz-pond.z)<pond.r+.2)return 'the pond'
   if(Math.abs(px-pitch.x)<pitch.rx+1&&Math.abs(pz-pitch.z)<pitch.rz+.6)return 'the football pitch'
   if(Math.hypot(px-campfire.x,pz-campfire.z)<1)return 'the campfire'
   if(boardSpots.some(b=>b.id!=='wall'&&Math.hypot(px-b.x,pz-b.z)<2.6))return 'the garden board'
-  if(trees.some((t,i)=>!s.grid.felled?.includes(i)&&Math.hypot(px-t.x,pz-t.z)<.7))return 'a tree'
+  for(const i of nearbyTrees(px,pz))if(!treeHidden(s,i)&&Math.hypot(px-trees[i].x,pz-trees[i].z)<.7)return 'a tree'
   if(s.world.some(w=>Math.hypot(px-lots[w.lot].x,pz-lots[w.lot].z)<5.4))return 'a finished piece'
   return ''
 }
@@ -129,10 +135,24 @@ function pieceAt(s,x,y,z){
   let list=pieces.get(s)
   if(!list||list.mark!==s.world.length+'/'+s.world.at(-1)?.id){
     list=s.world.map(w=>({t:lots[w.lot],set:new Set(w.cells.map(c=>c[0]+c[2]*10+c[1]*100)),tall:Math.max(...w.cells.map(c=>c[1]))+1}))
+    // A full valley can contain hundreds of models. Query only the current 8 m tile.
+    const bins=new Map()
+    for(const piece of list){
+      const {x,z}=piece.t
+      for(let i=Math.floor((x-5.4)/8);i<=Math.floor((x+5.4)/8);i++)
+        for(let j=Math.floor((z-5.4)/8);j<=Math.floor((z+5.4)/8);j++){
+          const key=i*64+j
+          if(!bins.has(key))bins.set(key,[])
+          bins.get(key).push(piece)
+        }
+    }
+    list=bins
     list.mark=s.world.length+'/'+s.world.at(-1)?.id;pieces.set(s,list)
   }
   const unit=plot.size*plot.far,half=(plot.cells-1)/2
-  for(const {t,set,tall} of list){
+  const nearby=list.get(Math.floor(x/8)*64+Math.floor(z/8))
+  if(!nearby)return false
+  for(const {t,set,tall} of nearby){
     const dx=x-t.x,dz=z-t.z
     if(Math.abs(dx)>5.4||Math.abs(dz)>5.4||y>tall*unit)continue
     const a=t.yaw+Math.PI,c=Math.cos(a),q=Math.sin(a),i=Math.round((dx*c-dz*q)/unit+half),j=Math.round((dx*q+dz*c)/unit+half)
@@ -190,7 +210,8 @@ export function canPlace(s,x,y,z,kind,held,replacing=false){
   kind=resolveBlock(s,kind)||kind
   if(!Object.hasOwn(kinds,kind)||kinds[kind].hidden||kinds[kind].version&&!Object.hasOwn(s.grid.types||{},kind))return 'There is no block called '+kind+'.'
   if(y<0||y>=TOP)return 'That is too '+(y<0?'low.':'high.')
-  const where=reserved(s,x,z);if(where)return 'Nothing can stand on '+where+'.'
+  const where=reserved(s,x,z);if(where==='the arena')return arenaSpace(s)
+  if(where)return 'Nothing can stand on '+where+'.'
   if(!replacing&&cell(s,x,y,z))return 'There is already '+blockLabel(cell(s,x,y,z)[0])+' there.'
   if(y>0&&!held&&!around.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
   const k=kinds[kind]

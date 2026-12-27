@@ -139,10 +139,6 @@ function inspect(data,shelf,showSpare=false){
       p.material=d.id
     }
     if(raw.params)p.params={...raw.params}
-    if(raw.material){
-      if(typeof raw.material!=='string'||raw.material.length>48)bad(id,'','material','Use a material name up to 48 characters')
-      p.material=raw.material
-    }
     if(kind==='custom'){
       if(!Object.hasOwn(shelf??{},raw.ref)||!['solid','assembly'].includes(shelf[raw.ref]?.kind))bad(id,'','ref','no saved solid or assembly '+String(raw.ref))
       p.ref=raw.ref
@@ -566,6 +562,7 @@ function evaluate(c,radio){
     }
   }
 }
+import {phoneSignals} from './phoneradio.js'
 function tick(s,sensors,world,things){
   const result=empty(),circuits=[]
   for(const t of things){
@@ -578,7 +575,7 @@ function tick(s,sensors,world,things){
       result.signals[t.id]=d.signals={}
     }
   }
-  const radio=broadcasts(s,circuits)
+  const radio=broadcasts(s,circuits,phoneSignals(s))
   for(const c of circuits){
     evaluate(c,radio)
     instruments(c)

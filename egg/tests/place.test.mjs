@@ -21,10 +21,11 @@ test('shell sections meet and leave the existing walking radius clear',()=>{
 })
 
 test('flat walkable area, then varied relief beyond the cypress stands',()=>{
-  for(let i=0;i<24;i++)for(const r of [0,7,25,48,land.edge,68])assert.equal(altitude(i/3,r),-.018)
-  assert.ok(altitude(1,95)>0)
-  assert.ok(Math.abs(altitude(2,121)-altitude(1,121))>.4)
-  assert.ok(Math.abs(altitude(0,128)-altitude(2*Math.PI,128))<1e-7)
+  for(let i=0;i<24;i++)for(const r of [0,7,25,48,land.edge,land.edge+6])assert.equal(altitude(i/3,r),-.018)
+  assert.ok(altitude(1,land.edge+33)>0)
+  const heights=Array.from({length:24},(_,i)=>altitude(i*Math.PI/12,land.edge+59))
+  assert.ok(Math.max(...heights)-Math.min(...heights)>.4)
+  assert.ok(Math.abs(altitude(0,land.edge+66)-altitude(2*Math.PI,land.edge+66))<1e-7)
 })
 
 test('tuft geometry is deterministic, shared and firmly rooted',()=>{

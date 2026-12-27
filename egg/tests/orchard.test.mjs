@@ -79,7 +79,7 @@ for(const quality of ['high','medium','low']){
         const x=e[12],y=e[13],z=e[14],r=Math.hypot(x,z)
         if(y<-.1){bushes++;continue}
         if(r>land.edge){
-          assert.ok(r<68&&m.name.startsWith('cypress'))
+          assert.ok(r<land.edge+6&&m.name.startsWith('cypress'))
           stands++;continue
         }
         const id=ids.get(key(x,z))
@@ -111,7 +111,7 @@ for(const quality of ['high','medium','low']){
   assert.equal(active().visible.size,0)
   orchard.update([],null,4,0)
   assert.deepEqual(active(),all)
-  const camera=new T.PerspectiveCamera(48,16/9,.05,200)
+  const camera=new T.PerspectiveCamera(48,16/9,.05,land.edge*3)
   camera.position.set(trees[0].x,1.65,trees[0].z+4)
   camera.lookAt(trees[0].x,1.65,trees[0].z)
   orchard.update([],camera,5,0)
@@ -120,7 +120,7 @@ for(const quality of ['high','medium','low']){
   const versions=meshes.map(m=>m.instanceMatrix.version)
   orchard.update([],camera,6,.7)
   assert.deepEqual(meshes.map(m=>m.instanceMatrix.version),versions)
-  camera.position.set(0,10,110)
+  camera.position.set(0,10,land.edge+40)
   camera.lookAt(0,2,0)
   orchard.update([],camera,7,.2)
   const far=active()

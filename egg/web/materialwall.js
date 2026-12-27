@@ -1,7 +1,7 @@
 // The rack sits between the fabricator and telescope, facing into the room.
 import * as T from './vendor/three.module.min.js'
 import {easedBox} from './masonry.js'
-import {catalogueIds,lookup,useMaterials} from './material-data.js'
+import {catalogueIds,lookup,useMaterials,opticalBatch} from './material-data.js'
 import {batchGeometry,batchMaterial,material,setSurfaceWeather,writeSurface} from './materials.js'
 
 export function contactPatch(parent,keep,size=.15){
@@ -50,8 +50,8 @@ export function createMaterialWall(parent,keep){
   piece(1.025,.031,.243,0,0,.092)
   piece(1,.014,.055,0,.962,.02,brass)
   const tile=keep(easedBox(.053,.062,.021,.004))
-  for(const clear of [false,true]){
-    const ids=catalogueIds.filter(id=>!!lookup(id).clear===clear)
+  for(const clear of [false,true,'thin']){
+    const ids=catalogueIds.filter(id=>opticalBatch(lookup(id))===clear)
     const m=keep(batchMaterial(clear))
     m.surfaceUniforms.surfaceRain={value:0}
     const mesh=new T.InstancedMesh(keep(batchGeometry(tile,ids.length)),m,ids.length)
@@ -76,7 +76,7 @@ export function createMaterialWall(parent,keep){
   let last,shown,lastRecipe
   function update(s){
     useMaterials(s)
-    setSurfaceWeather(s.sky?.weather==='rain'?1:0,true)
+    setSurfaceWeather(s.sky?.weather==='rain'?1:0,true,s.time,s.sky?.light??s.sky?.hour)
     root.visible=!s.practiceRoom
     const rev=s.materialRev||0
     if(last===rev&&s.materialSample?.recipe===lastRecipe)return

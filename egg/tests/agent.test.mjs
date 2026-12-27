@@ -66,13 +66,14 @@ test('a pen in the hand goes back by itself when they go to the piano, other thi
   assert.match(seen[0]||'',/hand is occupied: apple/)
   assert.ok(apple.calls.some(c=>c[0]==='phrase'),JSON.stringify(apple.s.minds.Leo.tasks))
 })
-test('the second failure of a chosen activity ends the order honestly',async()=>{
+test('two failed attempts are counted and the resident can stop without losing the apple',async()=>{
   const play={do:'start',activity:'music',idea:'calm',together:'alone'}
-  const {s,life,run,calls}=rig({hear:order([play],'go play piano',{reply:''}),act:()=>({steps:[play],then:'finished'})})
+  const {s,life,run,calls}=rig({hear:order([play],'go play piano',{reply:''}),act:(c,i)=>i===1?{steps:[play],then:'finished'}:{steps:[],then:'cannot',think:c.done.at(-1)}})
   s.people.Leo.held='apple';life.hear('Leo','Room','go play piano','Leo')
   await run(60,()=>s.minds.Leo.tasks[0]?.status==='failed')
   assert.equal(s.minds.Leo.tasks[0].status,'failed');assert.match(s.minds.Leo.tasks[0].result,/hand is occupied: apple/)
-  assert.equal(calls.filter(c=>c[0]==='act').length,1);assert.equal(s.people.Leo.held,'apple')
+  const decisions=calls.filter(c=>c[0]==='act')
+  assert.equal(decisions.length,2);assert.match(decisions[1][1].done.at(-1),/tried 2 times/);assert.equal(s.people.Leo.held,'apple')
 })
 test('everyday sentences are understood without a model',()=>{
   const {s}=rig(),ask=t=>quick(s,'Leo',t)?.steps

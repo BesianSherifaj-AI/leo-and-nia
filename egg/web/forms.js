@@ -1,3 +1,5 @@
+import {cutsArena,land} from './places.js'
+import {arenaSpace} from './arenaSite.js'
 // Free shapes for building: any size, any angle, any place, each with its own true outline.
 // A ball rolls down a ramp, a person walks through an arch and up a stair. Plain data in
 // `s.forms`, metres, middle of the shape. Turn is to the right, tilt lifts the front, roll leans left.
@@ -145,11 +147,11 @@ export function checkForm(r){
   if(!r||r.shape!=='custom'&&!Object.hasOwn(shapes,r.shape))throw Error('There is no shape called '+String(r?.shape).slice(0,20)+'.')
   if(r.shape==='custom'){
     if(typeof r.ref!=='string'||!/^[\w-]{1,64}$/.test(r.ref))throw Error('A custom shape needs a saved reference.')
-    for(const [k,lo,hi] of [['w',SMALL,BIG],['h',SMALL,BIG],['d',SMALL,BIG],['x',-80,80],['z',-80,80],['y',-10,40],['turn',-3600,3600],['tilt',-3600,3600],['roll',-3600,3600]]){
+    for(const [k,lo,hi] of [['w',SMALL,BIG],['h',SMALL,BIG],['d',SMALL,BIG],['x',-land.edge,land.edge],['z',-land.edge,land.edge],['y',-10,40],['turn',-3600,3600],['tilt',-3600,3600],['roll',-3600,3600]]){
       if(r[k]!=null&&(!Number.isFinite(+r[k])||+r[k]<lo||+r[k]>hi))throw Error(k+' is '+r[k]+'. Use '+lo+' to '+hi+'.')
     }
   }
-  const f={shape:r.shape,x:fine(num(r.x,-80,80,0)),y:fine(num(r.y,-10,40,0)),z:fine(num(r.z,-80,80,0)),w:fine(num(r.w,SMALL,BIG,.5)),h:fine(num(r.h,SMALL,BIG,.5)),d:fine(num(r.d,SMALL,BIG,.5)),
+  const f={shape:r.shape,x:fine(num(r.x,-land.edge,land.edge,0)),y:fine(num(r.y,-10,40,0)),z:fine(num(r.z,-land.edge,land.edge,0)),w:fine(num(r.w,SMALL,BIG,.5)),h:fine(num(r.h,SMALL,BIG,.5)),d:fine(num(r.d,SMALL,BIG,.5)),
     turn:fine(num(r.turn,-3600,3600,0)%360),tilt:fine(num(r.tilt,-3600,3600,0)%360),roll:fine(num(r.roll,-3600,3600,0)%360),color:colours[r.color]?r.color:'white',mat:materials.includes(r.mat)?r.mat:materialInfo(r.mat)?.id||'plain'}
   for(const k of ['by','make','role','finish','line'])if(r[k]!==undefined&&r[k]!==null)f[k]=r[k]
   if(f.shape==='custom'){f.ref=r.ref;copyFormBinding(r,f)}
@@ -180,6 +182,7 @@ export function whyNot(s,f,{solid,closed},free){
   if(s.forms.length>=LIMIT)return 'The land holds no more shapes. Take some away first.'
   if(f.shape==='custom')try{bindForms(s,[f])}catch(e){return e.message}
   const {lo,hi}=frameOf(f),lock=denied(s,f.by,{lo,hi});if(lock)return lock
+  if(cutsArena(s,{lo,hi}))return arenaSpace(s,hi[0]-lo[0],hi[2]-lo[2])
   if(hi[1]<=.01)return 'It would be under the ground.'
   for(let x=lo[0];;x=Math.min(hi[0],x+.5)){for(let z=lo[2];;z=Math.min(hi[2],z+.5)){const w=closed(x,z);if(w&&!(f.role==='bridge'&&w==='the pond'&&lo[1]>=.08)&&(w!=='a tree'||lo[1]<3.5))return 'It would touch '+w+'.';if(z>=hi[2])break}if(x>=hi[0])break}
   if(!free&&lo[1]>.08&&!skin(f,.05).some(([x,y,z])=>solid(x,y,z)||formAt(s,x,y,z,.03,f))){

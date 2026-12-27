@@ -177,6 +177,11 @@ export function stepFeet(s,n,dt,correction){
       yaw=a.yaw+rad*a.amount*smooth(unit((a.t+lead-.085)/duration))
     }
     const q=point(p,yaw,sign*(.078-.001*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.044)
+    const bout=s.arena?.match,f=bout?.fighters?.[bout.players.indexOf(n)]
+    if(f?.tech&&bout.phase==='play'){
+      const shoe=point(q,yaw,sign*.06,0,(f.stance==='orthodox'?-sign:sign)*(bout.game==='fencing'?.19:.135))
+      q.x=shoe.x;q.z=shoe.z
+    }
     if(bracing){const foot=point(q,yaw,sign*.008,0,-sign*.069-.075);q.x=foot.x;q.z=foot.z}
     q.yaw=yaw+sign*(.055+Math.max(0,-sign*stagger)*.135)
     return q
@@ -387,7 +392,12 @@ export function stepFeet(s,n,dt,correction){
     for(const side of sides){
       const foot=neutral(side),sgn=side==='left'?-1:1
       const t=point(foot,p.yaw,0,.115*lift,p.ride?.385:-.105*lift+sgn*.036*lift)
-      p.feet[side]=sole({...t,yaw:foot.yaw},0,-.38*lift-.39*toe,toe*.145)
+      const pedal=p.ride&&p.pedals
+      if(pedal){
+        const a=pedal.cycle
+        const at=point(p,p.yaw,sgn*.086,pedal.y-p.y+(a==null?0:sgn*.143*Math.sin(a)),pedal.reach+(sgn>0?pedal.press:0)+(a==null?0:sgn*.143*Math.cos(a)))
+        p.feet[side]=sole({...at,yaw:p.yaw},0,a==null?-.16:0)
+      }else p.feet[side]=sole({...t,yaw:foot.yaw},0,-.38*lift-.39*toe,toe*.145)
     }
     g.off=true
   }else if(live){

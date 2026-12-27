@@ -1,3 +1,4 @@
+import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
 // Everything the host may do to the world. One function per command, all plain state changes,
 // so the panel, a test and a future remote control use the same way in.
@@ -10,7 +11,7 @@ import {bounds,denied,bump} from './locks.js'
 import {recordCells,cellLock,kinds,place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
 import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
 import {removeThing,useThing,whereIs} from './open.js'
-import {landmarks,land,weathers,moods,homes} from './places.js'
+import {landmarks,land,weathers,moods,homes,onArena} from './places.js'
 import {addForm,dropForm,checkForm} from './forms.js'
 import {formTools,clearSite,startPrint,storeAt} from './store.js'
 import {hostDesk} from './deskedit.js'
@@ -39,9 +40,10 @@ export function god(s,life){
   const crew=()=>Object.keys(s.minds),is=n=>Object.hasOwn(s.minds,n),need=n=>{if(!is(n))throw Error('Choose a resident first.');return n}
   const cast=()=>{s.castRev=(s.castRev||0)+1}
   const spotIn=v=>{
-    if(typeof v==='string'){const n=whereIs(s,'You',v);if(!n)throw Error('I do not know where “'+v+'” is.');return {x:n.x,z:n.z}}
-    const x=num(v?.x,-land.edge,land.edge,NaN),z=num(v?.z,-land.edge,land.edge,NaN)
+    if(typeof v==='string'){const n=whereIs(s,'You',v);if(!n)throw Error('I do not know where “'+v+'” is.');v={x:n.x,z:n.z}}
+    const x=num(v?.x,-Infinity,Infinity,NaN),z=num(v?.z,-Infinity,Infinity,NaN)
     if(!Number.isFinite(x+z))throw Error('Choose a place first.')
+    if(Math.hypot(x,z)>land.edge)throw Error('Choose a spot within '+land.edge+' m of the Egg.')
     return {x,z,y:num(v?.y,0,30,0)}
   }
   // ---------- Talking ----------
@@ -179,6 +181,10 @@ export function god(s,life){
     if(!rows)throw Error('There is nothing to '+(redo?'redo.':'take back.'))
     if(rows.form){if(!dropForm(s,rows.form))throw Error('That form is missing or locked.');from.pop();return 1}
     for(const [k] of rows){const why=cellLock(s,'You',...k.split(',').map(Number));if(why)throw Error(why)}
+    for(const [k,was,then] of rows)if(redo?then:was){
+      const [x,,z]=k.split(',').map(Number)
+      if(onArena(s,x*.5+.25,z*.5+.25,.25))throw Error(arenaSpace(s))
+    }
     for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],(redo?was:then)?.[0]))put(s,...k.split(',').map(Number),copy(redo?then:was))
     to.push(from.pop());return rows.length
   }

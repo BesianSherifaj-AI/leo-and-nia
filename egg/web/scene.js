@@ -1,3 +1,4 @@
+import {createPhones} from './phoneview.js'
 import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
@@ -15,6 +16,7 @@ import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
 import {createDecor} from './decor.js';
 import {createStageView} from './stageview.js';
+import {createArena} from './arenaView.js';
 import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
 import {boardSpots,land} from './places.js';
@@ -35,11 +37,12 @@ const RAD=PI/180;
 export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
   const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve});
   const {gl,light,post}=picture,weather=createWeather(light.dark,light.room,light.roomReady);
-  const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl).catch(e=>console.warn(e.message));
+  const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl,m=>roomReflection(m,light.roomMix)).catch(e=>console.warn(e.message));
   surfaces(options.quality||'high');
   post.setCurve(options.curve);
-  const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,480);
   const stageView=createStageView(scene,options.eyes);
+  const arena=createArena(scene);
   scene.matrixAutoUpdate=false;
   // Three normally visits even the hidden cutaway, practice room and
   // retired stand-ins. A forced update still walks every branch for tools.
@@ -710,6 +713,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(dots.instanceColor)dots.instanceColor.needsUpdate=true;
   }
   const spots=new Map(),wheel=new T.Quaternion(),axle=vec();
+  const phones=createPhones(scene)
   const props=Object.entries(objects),heldBy=new Map(),pockets=new Set(),painted=new Map();
   let paintPage,paintLength,paintTail;
   function sync(s) {
@@ -742,6 +746,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
+    arena.update(s,bodies);
+    phones.update(s,heldBy,pockets)
     // Spray records are appended or the entire page is replaced by the worker.
     const page=practice?null:s.paint;
     if(page!==paintPage||page?.length!==paintLength||page?.at(-1)!==paintTail){
@@ -792,7 +798,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       }
       paintProp(objects[id],painted.get(id));
     }
-    board(s.lines||[]);
+    board(s.lines||[],s.desk?.ui?.slide);
   }
 
   // ---------- What somebody is saying, above their head ----------
@@ -806,7 +812,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
       const rows=[''];
       for(const w of c.text.slice(0,170).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>470&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
-      if(rows.length>5){rows.length=5;rows[4]+=' â€¦'}
+      if(rows.length>5){rows.length=5;rows[4]+=' …'}
       const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34;
       const map=texture(w,h+24,x=>{
         x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill();
@@ -868,7 +874,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   let follow=null;
   // The camera keeps one resident in the middle, or looks at a place.
   function track(name){follow=name||null}
-  function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,120);invalidate()}
+  function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,land.edge*2.5);invalidate()}
   // Moves over the ground as seen from the camera.
   function glide(right,forward,up=0){
     if(right||forward)follow=null;
@@ -886,11 +892,11 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(mode==='Orbit'){
       azimuth+=yaw*RAD;
       elevation=clamp(elevation+pitch*RAD,.015,1.5);
-      distance=clamp(distance*zoom,.85,120);
+      distance=clamp(distance*zoom,.85,land.edge*2.5);
       // Dragging slides the ground under the mouse.
       if(dx||dy)glide(dx,dy/Math.max(.35,Math.sin(elevation)));
     }else if(mode==='Top'){
-      topScale=clamp(topScale*zoom,.8,70);if(dx||dy)follow=null;pan.x+=dx+yaw*.035;pan.z-=dy+pitch*.05;
+      topScale=clamp(topScale*zoom,.8,land.edge+8);if(dx||dy)follow=null;pan.x+=dx+yaw*.035;pan.z-=dy+pitch*.05;
     }else{
       eyeYaw+=yaw*RAD;eyePitch=clamp(eyePitch+pitch*RAD,-1.48,1.48);
       eyeZoom=clamp(eyeZoom*zoom,.43,1.48);
@@ -917,13 +923,15 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const cam=top?overhead:capture?eye:camera;
     if(cam===camera){
       cam.near=free&&shot.kind==='Stage'?shot.near:.04;
-      cam.far=screened?shot.pos.distanceTo(shot.target)+6.5:320;
+      cam.far=screened?shot.pos.distanceTo(shot.target)+6.5:480;
     }
     if(top){
       const scale=topScale/Math.min(1,aspect);
       Object.assign(cam,{left:-scale*aspect,right:scale*aspect,top:scale,bottom:-scale});
       const x=practice?target.x:pan.x,z=practice?target.z:pan.z;
       cam.position.set(x,40,z);cam.up.set(0,0,-1);cam.lookAt(x,0,z);
+    }else if(capture&&chosen==='Phone'){
+      cam.aspect=aspect;phones.camera(cam,s,capture.name,capture.phone)
     }else if(scoped){
       // What stands in front of the lens. The Egg itself is not in the way.
       const a=s.scope.az*RAD,h=clamp(s.scope.alt,-30,89.9)*RAD;cam.aspect=aspect;cam.fov=s.scope.fov/Math.min(1,aspect)*1.06;cam.position.set(5.6,s.scope.alt>2?1.6:2.2,-.75);cam.rotation.set(h,-a,0,'YXZ');
@@ -944,6 +952,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
     }
     if(scoped)focus.set(5.6+Math.sin(s.scope.az*RAD)*25,0,-.75-Math.cos(s.scope.az*RAD)*25);else if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
+    // A flight high above the valley needs enough depth precision to separate
+    // paving from paint. Keep the close camera's near plane for eye-level shots.
+    if(cam===camera&&!screened&&cam.position.y>34)cam.near=Math.max(cam.near,(cam.position.y-34)*.26)
     cam.updateProjectionMatrix();
     const indoors=Math.hypot(cam.position.x,cam.position.z)<6.7&&cam.position.y<7,bearing=free||Math.hypot(pan.x,pan.z)>1?Math.atan2(cam.position.x,cam.position.z):azimuth;
     // From outside, the near side of the shell opens. A look at the land shows the whole Egg.
@@ -976,7 +987,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
       root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device';
-      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});
+      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});arena.head(name,head.visible&&root.visible);
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
       if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
@@ -1028,6 +1039,26 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const p of Object.values(s.items))v.push(p.x,p.y,p.z);
     return v.join('|');
   }
+  // At survey altitude a chair can be less than two pixels across. Skip
+  // tiny interior meshes for the beauty pass, retaining lights and all exterior work.
+  const distant=[]
+  function reduceInterior(camera,draw){
+    if(!decor||camera.position.y<90||!camera.isPerspectiveCamera)return draw()
+    const pixel=camera.position.y*Math.tan(camera.fov*Math.PI/360)*2/canvas.height
+    if(pixel<.12)return draw()
+    decor.room.traverseVisible(m=>{
+      if(!m.isMesh||m.isInstancedMesh||m.isSkinnedMesh||m.children.length)return
+      const g=m.geometry
+      if(!g.boundingSphere)g.computeBoundingSphere()
+      if(g.boundingSphere.radius*m.matrixWorld.getMaxScaleOnAxis()<pixel*3.5){
+        distant.push(m);m.visible=false
+      }
+    })
+    try{return draw()}finally{
+      for(const m of distant)m.visible=true
+      distant.length=0
+    }
+  }
   function render(state,chosen='Orbit',dt=0){
     const w=canvas.clientWidth||1,h=canvas.clientHeight||1;
     if(mode!==chosen){eyeYaw=eyePitch=0;eyeZoom=1}
@@ -1063,7 +1094,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         state.lines===prevLines&&state.paint===prevPaint&&key===signature(state,chosen)
     });
     relief.during(displayedOwner,lastCam,displayedVariant,()=>{
-      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))picture.render(scene,lastCam,dt);
+      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))reduceInterior(lastCam,()=>picture.render(scene,lastCam,dt));
     });
     if(!decor&&!waitingForPaint&&picture.info().preparing){
       waitingForPaint=true;
@@ -1105,9 +1136,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(said.sprite)said.sprite.visible=false;
     ghost.visible=plan.visible=false;
     // Through the telescope the picture is round and shows exactly the chosen field.
-    const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
+    const lens=scope?.phone?{name,phone:scope.phone}:true
+    const as=scope?.phone?'Phone':scope?'Scope':name;view(s,as,512/360,lens);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
-      const camera=view(s,as,512/360,tags?.optic?'device':true);
+      const camera=view(s,as,512/360,scope?.phone?lens:tags?.optic?'device':true);
       const peer=me.face?.gaze?.peer,at=peer&&bodies?.eyes(peer,vec());
       if(at&&!scope)camera.lookAt(at);
       weather.update(s,0);
@@ -1121,6 +1153,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
         ctx.putImageData(pixels,0,0);
+        if(scope?.phone)return out.toDataURL('image/jpeg',.83)
         if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
         else if(tags)note(camera,tags.list,tags.corner);
         return out.toDataURL('image/jpeg',.88);
@@ -1143,14 +1176,14 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
   function beneath(e){
     if(!lastCam||!decor)return null;
-    aim(e);const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,200),flat=d.y<-1e-4?-o.y/d.y:Infinity;
+    aim(e);const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,land.edge*3),flat=d.y<-1e-4?-o.y/d.y:Infinity;
     // Free shapes: walk along the line of sight until it is inside one of them.
     if(latest?.forms?.length){
-      const far=Math.min(120,flat,hit&&!hit.ground?hit.t:Infinity);let step=.12;
+      const far=Math.min(land.edge*3,flat,hit&&!hit.ground?hit.t:Infinity);let step=.12;
       for(let t=.2;t<far;t+=step){const x=o.x+d.x*t,y=o.y+d.y*t,z=o.z+d.z*t;if(y>42)continue;const f=formAt(latest,x,y,z);if(f){let a=t-step;for(let k=0;k<5;k++){const m=(a+t)/2;if(formAt(latest,o.x+d.x*m,o.y+d.y*m,o.z+d.z*m))t=m;else a=m}const point=o.clone().addScaledVector(d,a);return {kind:'form',id:f.id,form:f,cell:null,next:[Math.floor(point.x*2),Math.max(0,Math.floor(point.y*2)),Math.floor(point.z*2)],far:t,point}}}
     }
     if(hit&&!hit.ground&&hit.t<=flat+.02)return {kind:'block',cell:hit.cell,next:hit.next,far:hit.t,point:o.clone().addScaledVector(d,hit.t)};
-    if(!Number.isFinite(flat)||flat>220)return null;
+    if(!Number.isFinite(flat)||flat>land.edge*3)return null;
     const point=o.clone().addScaledVector(d,flat);return {kind:'ground',cell:null,next:[Math.floor(point.x*2),0,Math.floor(point.z*2)],far:flat,point};
   }
   // Whatever is under the mouse: a resident, a gadget, a loose thing, a board, a block or the ground.
@@ -1216,11 +1249,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     adjustCamera(0,0,f);
   });
   function dispose(){
+    arena.dispose();
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
     samples?.dispose();
     disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
-    relief.dispose();bodies?.dispose();
+    phones.dispose();relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();

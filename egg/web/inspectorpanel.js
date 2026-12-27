@@ -1,0 +1,143 @@
+import {h,text,group,note,button,row,icon,sure} from './ui.js'
+import {glyph,portrait} from './studiopanel.js'
+import {residentInspector} from './residentpanel.js'
+import {carKey} from './vehiclehost.js'
+import {mountEditor} from './worldeditor.js'
+import {arenaPanel} from './arenaPanel.js'
+import {importModel,exportGLB,exportSTL} from './modellerIO.js'
+import {importParts,screens,themes} from './studiowire.js'
+
+function models(c,app,show){
+  const {room}=app,doc=()=>room.s.desk?.app==='model'?room.s.desk.doc:null
+  const msg=note(),send=cmd=>room.send('modelEdit',cmd)
+  const file=h('input',{type:'file',accept:'.glb,.stl','aria-label':'Local GLB or binary STL'})
+  const bring=sure('Import into draft',async()=>{
+    const f=file.files[0]
+    if(!f||f.size>4000000)return app.toast('Choose a GLB or binary STL under 4 MB.')
+    try{
+      const parts=importModel(await f.arrayBuffer())
+      importParts(room.send,f.name.replace(/\.[^.]*$/,''),parts)
+    }catch(e){app.toast(e.message)}
+  },'Replace draft?')
+  function download(ext){
+    const model=doc()?.model
+    if(!model)return app.toast('Open a model on the computer first.')
+    try{
+      const data=ext==='glb'?exportGLB(model):exportSTL(model)
+      const url=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}))
+      h('a',{href:url,download:'model.'+ext}).click()
+      setTimeout(()=>URL.revokeObjectURL(url),5000)
+    }catch(e){app.toast(e.message)}
+  }
+  const exports=['glb','stl'].map(k=>button('Export '+k.toUpperCase(),()=>download(k)))
+  const library=c.list(()=>doc()?.library?.length?doc().library.map(q=>h('li',null,h('div',null,q.name,h('small',null,q.by)),button('Load',()=>send({op:'load',ref:q.ref})))):h('li.empty',null,'Open your draft to browse saved models.'),()=>JSON.stringify(doc()?.library||[]))
+  c.bind(()=>{
+    const d=doc()
+    text(msg,d?[d.name,d.notice].filter(Boolean).join(' · '):'Open the model app to see your current draft.')
+    for(const b of exports)b.disabled=!d?.model
+  })
+  return [group('Computer draft',msg,row(button('Open my draft',()=>send({op:'open'}),'main'),button('View computer',()=>show('code'))),row(...exports)),
+    group('Import a local model',note('GLB or binary STL under 4 MB. Import replaces your draft. Save your work first.'),file,bring),group('Library',library)]
+}
+
+function streamControls(c,app){
+  const program=()=>app.room.s.show?.production||{},send=patch=>app.room.send('broadcast',patch)
+  const pick=(title,key,values)=>c.segments(values.map(v=>[v,v[0].toUpperCase()+v.slice(1)]),()=>program()[key]||values[0],v=>send({[key]:v}),title)
+  return group('On air',pick('Screen','screen',screens),pick('Theme','theme',themes),
+    row(button('Replay last 8 s',()=>send({screen:'live',replay:true})),button('Copy upright link',()=>app.copyStream({shape:'upright'}))),
+    note('Start, break and end mute the stream. Replay shows recent movement without audio against the current scenery.'))
+}
+
+export function extendPanels(base,app,actions){
+  const {room}=app,{make}=base,{show}=actions
+  const extra=[
+    ['dressing','Dressing room','dress','Clothes and hair','outfit wardrobe hair'],
+    ['phone','Phone','phone','Private messages','messages'],
+    ['materials','Materials','samples','Surface library','finish textures'],
+    ['editor','World editor','move','Move, copy and restore','bin undo redo lock plans'],
+    ['models','Models','build','Import and export','3d GLB STL model'],
+    ['machines','Machines','settings','Workshop and radio','motor radio pipes'],
+    ['vehicles','Vehicles','things','Garage and roads','car drive roads'],
+    ['arena','Arena','arena','Games and sports','football match invite votes camera'],
+    ['code','Computer','code','Apps and programs','desktop'],
+    ['voices','Voices','mic','Speech and sound','pitch speech'],
+    ['music','Music','music','Songs and instruments','playback']
+  ]
+  base.list.splice(2,0,['more','All tools','more'])
+  base.extra=extra.filter(a=>a[0]!=='code')
+  base.list.find(t=>t[0]==='build')[1]='Blocks'
+  // Keep the main rail equally reachable on a laptop. The catalog and search
+  // expose the same panel IDs, including tools which already have a top shortcut.
+  const secondary={build:'Blocks and printer',things:'Workbench and pantry',mind:'Model and memory',boards:'Draw and save'}
+  base.nested=Object.keys(secondary)
+  const catalog=[...base.list.filter(([id])=>id in secondary).map(([id,label,pic])=>[id,label,pic,secondary[id]]),...extra]
+  const open=base.open.bind(base),refresh=base.refresh.bind(base)
+  let editor,resident,emptyChat
+  const pickPerson=(n,section)=>{app.select(n);resident?.pick(section)}
+  const selectList=(c,section)=>group('Choose a resident',c.list(()=>{
+    const people=Object.keys(room.h.minds||room.s.minds||{})
+    return people.length?people.map(n=>button([portrait(n),n,icon('down')],()=>pickPerson(n,section),'person-link')):note('Add a resident to begin.')
+  },()=>Object.keys(room.h.minds||room.s.minds||{}).join(),'div.person-list'))
+  const garage=()=>carKey({code:'KeyG'},room,app.toast)
+  const pages={
+    dressing:c=>selectList(c,'Clothes'),
+    voices:c=>[selectList(c,'Voice'),group('Studio sound',button('Volume controls',()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))],
+    editor:()=>h('div.editor-host'),
+    phone:()=>group('Messages',button('Open phone',actions.phone,'main')),
+    materials:()=>group('Surface library',button('Open materials',actions.materials,'main')),
+    machines:()=>[group('Workshop',note('Connect parts and test machines on the workbench.'),row(button('Open workbench',()=>show('things'),'main'),button('Ready machines',()=>{show('build');[...document.querySelectorAll('#panel h3')].find(n=>n.textContent==='Ready machines')?.scrollIntoView()}))),
+      group('Radio',note('No radio controls are connected to this studio yet.'))],
+    arena:c=>[...arenaPanel(c,app,()=>{
+      show('editor')
+      if(room.s.arenaSite)editor?.select(['arena'])
+      else editor?.world()
+    }),row(button('Show football pitch',()=>app.goTo(0,20,19)),button('Computer games',()=>{room.send('program','app','','games');show('code')}))],
+    models:c=>models(c,app,show),
+    vehicles:c=>[group('Garage and roads',button('Place a vehicle or road',garage,'main'),note('Press G for the garage. Step in and use the vehicle. Drive with W A S D, change camera with C and get out with X.')),
+      group('In the world',c.list(()=>{
+        const cars=room.s.things.filter(t=>t.vehicle)
+        return cars.length?cars.map(t=>h('li',null,h('div',null,t.name||t.id),button('Show',()=>{const p=room.s.gear[t.id]||t;app.goTo(p.x,p.z,9)}),button('Drive',()=>room.h.inside?room.send('body','ride',t.id):app.toast('Step in and approach the vehicle first.')))):h('li.empty',null,'No vehicles placed yet.')
+      },()=>room.s.things.filter(t=>t.vehicle).map(t=>t.id).join()))],
+    music:c=>[group('Music desk',note('Play a saved score or open the computer to write and arrange music.'),row(button('Open music',()=>{room.send('program','app','','music');show('code')}),button('Stop playback',()=>room.send('music',{action:'stop'})))),
+      group('Saved songs',c.list(()=>{
+        const songs=room.s.musicIndex?.songs||[]
+        return songs.length?songs.map(t=>h('li',null,h('div',null,t.title,h('small',null,t.author)),button('Play',()=>room.send('music',{action:'studio',title:t.title})))):h('li.empty',null,'No saved songs yet.')
+      },()=>room.s.musicIndex?.rev??0))]
+  }
+  make.more=()=>[h('h2',null,'All tools'),h('div.catalog',null,catalog.map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,label,h('small',null,sub))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:sub})))]
+  for(const [id,label] of base.extra)make[id]=c=>[h('h2',null,button(icon('again'),()=>show('more'),'icon',{title:'Back to all tools'}),label),pages[id](c)]
+  const stream=make.stream
+  make.stream=c=>{const items=stream(c);items.splice(1,0,streamControls(c,app));return items}
+  base.residentSection=title=>{if(!resident)show('person');resident?.pick(title)}
+  base.open=(id,root)=>{
+    editor?.dispose();editor=null;resident?.dispose();resident=null;emptyChat=null
+    open(id,root)
+    if(id==='editor')editor=mountEditor(root.querySelector('.editor-host'),{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})
+    if(id==='person'&&room.h.minds?.[app.who])resident=residentInspector(app,root)
+    if(id==='chat'){
+      const g=root.querySelector('.group'),fold=h('details.quick',null,h('summary',null,'Quick orders'),g)
+      g.querySelector('h3').remove()
+      root.append(fold)
+      const log=root.querySelector('.talk'),said=root.querySelector('[value=talk]'),filter=root.querySelector('select')
+      filter.before(h('small.history-label',null,'Show'))
+      emptyChat=()=>{
+        const empty=log.firstElementChild
+        if(!empty?.classList.contains('empty')||said.getAttribute('aria-pressed')!=='true')return
+        const names=filter.value==='all'?Object.keys(room.s.minds||{}):[filter.value]
+        const key=names.join('|')
+        if(empty.dataset.names===key)return
+        empty.dataset.names=key
+        const people=names.map(n=>button([portrait(n),h('span',null,n),icon('lock')],()=>app.draft(n),'recipient',{value:n,title:'Write privately to '+n,'aria-pressed':String(document.getElementById('private').checked&&document.getElementById('to').value===n)}))
+        empty.replaceChildren(h('strong',null,'Start a conversation'),note('Choose who can hear you, then type below the world.'),
+          button([icon('crew'),h('span',null,'Message everyone')],()=>app.draft(null),'public-draft'),
+          ...(people.length?[h('small',null,'Private messages'),h('div.contacts',null,people)]:[]),
+          note('Ask lets them decide. Order gives a direct instruction.'))
+      }
+      emptyChat()
+    }
+  }
+  base.refresh=()=>{refresh();editor?.update();resident?.refresh();emptyChat?.()}
+  base.preview=s=>resident?resident.preview(s):s
+  base.clearPreview=()=>resident?.dispose()
+  return base
+}

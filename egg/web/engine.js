@@ -1,8 +1,12 @@
+import {feelIt} from './senses.js'
+import {resolveArena,siteAt} from './arenaSite.js'
+import {initPhones} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands} from './motion/keys.js'
 import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
+import {blocksWalker} from './vehicle.js'
 import {stepFeet} from './stride.js'
 import {solveHands,restPalm} from './hands.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
@@ -16,7 +20,9 @@ export {kindOf}
 import {build} from './creative.js'
 import {wipePath,drawPath} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
-import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
+import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite,nearbyTrees,tarn} from './places.js'
+import {padContact} from './arenaSport.js'
+import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {freshCast} from './cast.js'
 import {surfaceBelow,noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
@@ -28,7 +34,9 @@ export function upgrade(s){
   recoverSaved(s)
   upgradeLife(s)
   workshop.init(s)
+  initPhones(s)
   moves.initMoves(s)
+  resolveArena(s)
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
@@ -80,6 +88,8 @@ export function createWorld(options={}){
     s.minds={Leo:mind()};s.items={};s.skills={Leo:{}}
     s.drafts={Room:'',Leo:''}
   }
+  s.landVersion=2
+  s.arenaSite=s.practiceRoom?null:siteAt(arenaSite.x,arenaSite.z)
   upgrade(s)
   for(const n in s.people)snapPose(s,n)
   sense(s)
@@ -124,6 +134,8 @@ function rest(p){
   if(!p.offer)p.hand=p.held?local(p,.31,1.05,.36):restPalm(p,1)
   p.left=p.heldLeft?local(p,-.31,1.05,.36):restPalm(p,-1)
   arms(p)
+  if(!p.offer&&/^phone\d+$/.test(p.held))p.hand=local(p,.13,1.37,.36)
+  if(/^phone\d+$/.test(p.heldLeft))p.left=local(p,-.13,1.37,.36)
 }
 // Rebase a spawn or teleport without advancing a clock or taking an action.
 export function snapPose(s,n){
@@ -189,6 +201,7 @@ export function halt(s,name){
   moves.resolveGoals(p);rest(p);attach(s,p)
 }
 export function reset(s,kind){
+  if(kind==='Everything'||kind==='Environment')delete s.arena
   const fresh=createWorld({practiceRoom:s.practiceRoom})
   // Whoever lives here stays, with the same looks and voice.
   const crew=Object.keys(s.minds).filter(n=>!fresh.minds[n]),home=housing(s)
@@ -199,6 +212,8 @@ export function reset(s,kind){
     again();workshop.reset(s,kind);return
   }
   if(kind==='Environment'){
+    for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
+    s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
     for(const key of ['people','items','lines','paint','plot','game','sky','tune'])s[key]=fresh[key]
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??=pos(t.x,t.y+.12,t.z)}
     s.boardTitle=null;s.heavy++
@@ -216,7 +231,7 @@ export function reset(s,kind){
       else p.queue=p.queue.filter(a=>a.op!=='move')
     }
     s.moves=[];s.moveTrials={};s.moveLessons=[]
-    for(const key of ['plot','world','history','gallery','garden','basket','notes2','grid','album'])s[key]=fresh[key]
+    for(const key of ['plot','world','modelLibrary','history','gallery','garden','basket','notes2','grid','album'])s[key]=fresh[key]
     for(const n of Object.keys(s.hoops))s.hoops[n]={shots:0,made:0,run:0}
     for(const t of s.things){delete s.items[t.id];for(const p of Object.values(s.people)){for(const k of slots)if(p[k]===t.id)p[k]=null;if(p.ride===t.id)p.ride=null}}
     s.things=[];s.thingRev=(s.thingRev||0)+1
@@ -330,13 +345,14 @@ export function enqueue(s,name,actions){
       Array.isArray(t)&&t.length===2&&t.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
     if(a.op==='pose'&&(!Object.hasOwn(jointLimits,a.joint)||!Number.isFinite(a.amount)))throw Error('Pose requires a valid joint and degree amount')
     // Only the explicit wipe operation can clear the entire board.
-    batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
+    batch.push({op:a.op,...(a.phoneId?{phoneId:a.phoneId}:{}),...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
   }
+  if(batch[0]?.op==='arena'&&['quit','timeout'].includes(batch[0].command)&&s.arena?.match?.players.includes(name))halt(s,name)
   p.queue.push(...batch)
 }
 function finish(s,n,ok,why){
@@ -348,6 +364,9 @@ function finish(s,n,ok,why){
   rest(p);attach(s,p)
   // An override reports to the host, never to the resident's practice log.
   if(a.stage&&typeof a.stage==='object'){Object.assign(a.stage,{ok,why});return}
+  // Whoever stands in the way feels that somebody wants to pass. Moving aside or not is up to them.
+  const way=!ok&&/^Blocked by ([^.;,]+)/.exec(why||'')?.[1]
+  if(way&&way!==n&&s.minds?.[way])feelIt(s,way,n+' wanted to get past you and could not. You stand in the way')
   if(!m)return
   const row={at:round(s.time),op:a.op,target:a.target,ok,result:why,...(a.joint?{joint:a.joint}:{}),
     ...(a.searched?{scanned:true}:{}),...(a.release?{item:a.release.item,support:a.release.confirmed||null}:{}),
@@ -418,14 +437,15 @@ function blocked(s,n,x,z,y,ghost){
 // Two people who have been in each other's way for a while squeeze past.
 const passing=(s,me,q)=>me&&(me.pass>s.time||Math.hypot(q.x-me.x,q.z-me.z)<.5)
 function outdoors(s,n,x,z,y,ghost){
-  for(let i=0;i<trees.length;i++){const t=trees[i];if(Math.abs(t.x-x)<.42&&Math.abs(t.z-z)<.42&&!s.grid.felled?.includes(i))return 'a tree'}
-  if(Math.hypot(x-pond.x,z-pond.z)<pond.r)return 'the pond'
+  if(arenaObstacle(s,x,z)&&!arenaObstacle(s,s.people[n]?.x,s.people[n]?.z))return 'arena stands'
+  if(treeAt(s,x,z))return 'a tree'
+  if(Math.hypot(x-pond.x,z-pond.z)<pond.r||Math.hypot(x-tarn.x,z-tarn.z)<tarn.r)return 'the pond'
   if(Math.hypot(x-campfire.x,z-campfire.z)<.62)return 'the campfire'
   for(const b of boardSpots){
     if(b.id==='wall')continue
     const q=toBoard(b,x,z);if(q.z< -3.5&&q.z> -4.75&&Math.abs(q.x)<2.4)return b.name
   }
-  for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&Math.hypot(t.x-x,t.z-z)<t.big*.42+.2&&Math.hypot(t.x-s.people[n].x,t.z-s.people[n].z)>=t.big*.42+.2)return t.name
+  for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&blocksWalker(t,x,z,s.people[n]))return t.name
   if(noRoom(s,x,z,y||0))return 'blocks'
   if(!ghost)for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&!q.ride&&Math.abs(q.y-(y||0))<1.6&&Math.hypot(q.x-x,q.z-z)<.52&&!passing(s,s.people[n],q))return who
   return ''
@@ -460,6 +480,12 @@ function locate(s,n,id){
 }
 // Only plan when the straight path is obstructed. The plan stores waypoints,
  // never references to live bodies. Recheck movement against other people each tick.
+// Somebody may already stand right in front of it. A step to the side still reaches the tray.
+function trayPoint(s,n,goal){
+  const z=-3.445
+  for(const dx of [0,.16,-.16,.26,-.26,.34,-.34])if(!blocked(s,n,goal.x+dx,z,s.people[n].y))return {x:goal.x+dx,z}
+  return {x:goal.x,z}
+}
 function route(s,n,goal,near){
   const p=s.people[n],step=.16,span=181,offset=90
   const cell=(i,j)=>(i+offset)*span+j+offset
@@ -828,7 +854,8 @@ function act(s,n,p,dt){
   const end=(ok,why)=>finish(s,n,ok,why), fail=why=>end(false,why)
   a.t+=dt
   const f=clamp(a.t/.55,0,1)
-  if(a.t>(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
+  if(a.t>(a.walkAllowance||0)+(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
+  if(op==='arena'){const r=arenaCommand(s,n,a.command);return end(r.ok,r.text)}
   if(a.rising){if(!p.fall)end(true,'Back on my feet');return}
   if(libraryAction(a))return moves.advanceMove(s,n,p,a,dt,kit,end)
   if(p.fall){
@@ -1036,7 +1063,7 @@ function act(s,n,p,dt){
         delete a.edge;delete a.path;delete a.edgeItem
       }
       if(id==='board'||id==='tray'||surface==='tray'){
-        point=a.edge??={x:surface==='tray'?goal.x:clamp(p.x,-1.82,1.82),z:surface==='tray'?-3.445:-3.34}
+        point=a.edge??=surface==='tray'?trayPoint(s,n,goal):{x:clamp(p.x,-1.82,1.82),z:-3.34}
         near=surface==='tray'?.015:.07
       }else if(id==='bench'||id==='table'){
         point=a.edge??=edgeGoal(s,n,surfaces[id])
@@ -1219,6 +1246,7 @@ function act(s,n,p,dt){
     }
     return
   }
+  if(a.phoneId&&p[grip.slot]!==a.phoneId)return fail('Phone no longer in hand.')
   if(!p[grip.slot])return fail(grip.label+' hand empty')
   if(op==='give'){
     if(!q||q===p||dist(p,q)>1.65)return fail('Recipient out of reach')
@@ -1411,9 +1439,9 @@ function backboard(b,id,px,pz){
 // Goals, trees and blocks outside stop a ball.
 function outdoorContact(s,b,id,px,pz){
   const w=width[id]
-  for(let i=0;i<trees.length;i++){
+  for(const i of nearbyTrees(b.x,b.z)){
     const t=trees[i],dx=b.x-t.x,dz=b.z-t.z
-    if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||s.grid.felled?.includes(i))continue
+    if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||treeHidden(s,i))continue
     const d=Math.hypot(dx,dz)||.01,r=.16+w
     if(d<r){const nx=dx/d,nz=dz/d,v=b.vx*nx+b.vz*nz;b.x=t.x+nx*r;b.z=t.z+nz*r;if(v<0){b.vx-=1.5*v*nx;b.vz-=1.5*v*nz}}
   }
@@ -1559,7 +1587,9 @@ export function tick(s,seconds,stage){
       playHands(s,n,dt)
       stepFeet(s,n,dt,balance(s,n,dt))
       if(p.action?.state?.hands)moves.resolveGoals(p)
+      if(s.arena?.match?.fighters)sportPose(s,n,p,dt,kit)
       solveHands(s,n,dt)
+      if(s.arena?.match?.fighters)padContact(s,n)
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
     }
     resolvePairs(s,dt)

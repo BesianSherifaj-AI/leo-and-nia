@@ -1,7 +1,10 @@
+import {countryside} from './country.js'
+import {oldLots,belt} from './valley.js'
 // Walking and building use the same zero plane as the oak floor. Relief begins
 // beyond the boundary. A single survey mask guides the paving, snow and seed.
+import {clearRoads} from './vehicleroadview.js'
 import * as T from './vendor/three.module.min.js'
-import {land,pond,pitch,boardSpots,lots,makers,campfire,landmarks} from './places.js'
+import {land,pond,tarn,surveySpan,pitch,boardSpots,lots,makers,campfire,landmarks} from './places.js'
 import {material} from './materials.js'
 
 const tau=Math.PI*2,{sin,cos}=Math,rings=[25,36.5,47.5],edge=land.edge
@@ -14,10 +17,10 @@ const walks=[
 function random(seed){
   return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
 }
-function survey(c,w){
+function survey(c,w,site){
   // Red is gravel coverage, green is cleared ground, blue is short grass.
-  const k=w/128
-  c.translate(w/2,w/2);c.scale(k,k);c.fillStyle='#000';c.fillRect(-64,-64,128,128)
+  const k=w/surveySpan
+  c.translate(w/2,w/2);c.scale(k,k);c.fillStyle='#000';c.fillRect(-surveySpan/2,-surveySpan/2,surveySpan,surveySpan)
   c.lineCap='round';c.lineJoin='round'
   function route(points){
     c.beginPath()
@@ -46,12 +49,12 @@ function survey(c,w){
       c.closePath();c.stroke()
     }
     for(const path of walks)route(path)
-    for(const l of lots){
+    for(const l of lots.slice(0,oldLots)){
       const r=Math.hypot(l.x,l.z),a=rings.findLast(q=>q<r)
       route([[l.x/r*a,l.z/r*a],[l.x/r*(r-4.4),l.z/r*(r-4.4)]])
     }
   }
-  for(const l of lots){
+  for(const l of lots.slice(0,oldLots)){
     c.save();c.translate(l.x,l.z);c.rotate(-l.yaw)
     c.fillStyle='#04ffce';c.beginPath();c.roundRect(-4.3,-4.3,8.6,8.6,1.2);c.fill();c.restore()
   }
@@ -64,6 +67,8 @@ function survey(c,w){
   }
   patch(campfire,3.35,'#d7ff00');patch(landmarks.quarry,4.4,'#baff00')
   patch(landmarks.hilltop,2.2,'#3dff00');patch(boardSpots[1],3.2,'#d1ff00')
+  if(site)patch(site,9.5,'#04ffce')
+  patch(tarn,tarn.r+1.36,'#71ff00')
   patch(pond,pond.r+.83,'#71ff00')
   c.fillStyle='#04ff00'
   c.fillRect(pitch.x-pitch.rx-1,pitch.z-pitch.rz-1,2*pitch.rx+2,2*pitch.rz+2)
@@ -77,7 +82,7 @@ uniform float windTime, wet, snowCover;
 float fleck(vec2 p){return texture2D(grain,p).r;}
 vec2 mapPath(vec2 p){
   vec2 warp=vec2(fleck(p*.009),fleck(p*.009+vec2(.711,.537)))-.5;
-  return .5+(p+warp*.59)*vec2(1.,-1.)/128.;
+  return .5+(p+warp*.59)*vec2(1.,-1.)/${surveySpan}.;
 }
 float drift(vec2 p){
   vec2 q=p*.006+vec2(.0014,.0003)*windTime;
@@ -93,12 +98,20 @@ function turf(uniforms,keep){
       vec2 p=field;
       float clump=fleck(p*.023), chaff=fleck(p*.128), flint=fleck(p*.52);
       float grit=flint*.56+chaff*.36+fleck(p*1.9)*.24;
-      vec3 mask=texture2D(survey,mapPath(p)+(chaff-.5)*.0025).rgb;
+      vec3 mask=texture2D(survey,mapPath(p)+(chaff-.5)*.0012).rgb;
       float path=smoothstep(.10,.95,mask.r+(grit-.59)*.62)*(.73+.24*clump);
       float dry=clamp(.24+(fleck(p*.0038)-.5)*.73+(clump-.5)*.47+.08*chaff,0.,1.);
       vec3 grass=mix(vec3(.065,.133,.035),vec3(.306,.251,.073),dry);
       vec3 grassTips=texture2D(sward,p*.368).rgb;
       grass=mix(grass,grassTips*vec3(.54,.91,.57),.57);
+      // Dry ridges and cooler hollows flow across the old survey line.
+      float reach=smoothstep(47.,76.,length(p));
+      vec2 bed=p+vec2(2.3*sin(p.y*.21)+3.4*cos(p.x*.14),sin(p.x*.13)*3.6);
+      float hay=smoothstep(.39,.64,fleck(bed*.00054)+.14*(chaff-.5));
+      float sunburn=smoothstep(.44,.63,fleck(bed*.00032+vec2(.16,.6)));
+      vec3 summer=mix(grass*vec3(.68,1.05,.89),grass*vec3(1.28,1.14,.81),hay);
+      summer=mix(summer,vec3(.365,.253,.091)*(.57+.9*grassTips.g),sunburn*.36);
+      grass=mix(grass,summer,reach);
       grass*=.63+.48*clump+.31*chaff+.18*(flint-.5);
       vec3 gravel=mix(vec3(.095,.061,.026),vec3(.47,.358,.217),grit);
       vec3 lawn=grassTips*vec3(.48,.76,.45)+vec3(.028,.052,.016);
@@ -220,7 +233,7 @@ function meadow(parent,uniforms,keep,quality){
     const u=Math.round(eye.x/6),v=Math.round(eye.z/6)
     for(let i=u-5;i<=u+5;i++)for(let j=v-5;j<=v+5;j++){
       const x=i*6,z=j*6,r=x*x+z*z
-      if(r<9||r>65*65)continue
+      if(r<9||r>(edge+3)**2)continue
       const dist=(eye.x-x)**2+(eye.z-z)**2
       if(dist>far*far)continue
       sphere.center.set(x,.14,z)
@@ -235,16 +248,16 @@ function meadow(parent,uniforms,keep,quality){
 }
 
 export function altitude(a,r){
-  if(r<=68)return -.018
+  if(r<=edge+6)return -.018
   const ridges=Math.sin(a*4+r*.029)*.26+Math.cos(a*9-r*.079)*.14+sin(19*a+r*.38)*.088+cos(53*a-r*.46)*.042+sin(103*a+r)*.016
-  const rise=Math.max(0,r-68)
+  const rise=Math.max(0,r-edge-6)
   const flank=.076+.021*sin(3*a+.024*r)+.030*sin(.104*r+a*4)+.014*cos(r*.219-a*6)+ridges*.105
   return -.018+rise*flank+Math.min(1,rise*.08)*(.52+.41*cos(9*a+r*.05))
 }
 export function foothills(){
   const n=240,m=44,geo=new T.PlaneGeometry(1,1,n,m),pos=geo.attributes.position
   for(let j=0;j<=m;j++){
-    const r=63.6+211*(.47*j/m+.53*(j/m)**2)
+    const r=edge+1.6+(273-edge)*(.47*j/m+.53*(j/m)**2)
     for(let i=0;i<=n;i++){
       const a=tau*i/n,h=altitude(a,r)
       pos.setXYZ(j*(n+1)+i,sin(a)*r,h,cos(a)*r)
@@ -262,18 +275,44 @@ function drystone(parent,keep){
     p.setComponent(i,j,Math.sign(v)*Math.pow(Math.abs(v),.35))
   }
   geo.computeVertexNormals()
-  const wall=new T.InstancedMesh(geo,material('limestone',{color:0xe3cba5,scale:.67}),3010)
+  const wall=new T.InstancedMesh(geo,material('limestone',{color:0xd5bb97,scale:.67}),4800)
   let k=0
   for(let j=0;j<4;j++){
-    const count=784-j*21
+    const count=800-j*15
     for(let i=0;i<count;i++){
       const a=tau*(i+j*.37)/count,r=edge+.46+.075*rng()
+      if(j>0&&sin(9*a)+cos(17*a)+.41*sin(51*a)<-.74+j*.26)continue
       dummy.position.set(r*sin(a),.089+j*.18+.022*rng(),r*cos(a))
-      dummy.scale.set(.277+.034*rng(),.101+.037*rng(),.248+.08*rng()-.021*j)
+      dummy.scale.set(.567+.084*rng(),.101+.037*rng(),.248+.08*rng()-.021*j)
       dummy.rotation.set((rng()-.5)*.19,a+.16*rng(),(rng()-.5)*.12)
       dummy.updateMatrix();wall.setMatrixAt(k,dummy.matrix)
       wall.setColorAt(k++,c.setScalar(.53+.47*rng()))
     }
+  }
+  const perimeter=k,stones=[]
+  // Broken runs of fieldstone, set back from the wheel tracks.
+  for(const [start,end,side] of [[-.57,-.43,1],[.065,.24,-1],[.84,1.02,1],[1.54,1.71,-1],
+    [2.7,2.92,-1],[-2.83,-2.63,1],[-1.48,-1.34,1],[-.96,-.75,-1]]){
+    for(let j=0;j<3;j++)for(let a=start+.0017*j;a<end;a+=.0041){
+      const r=belt(a)+side*(4.32+.12*sin(a*35))
+      const tilt=Math.atan2(belt(a+.001)-belt(a-.001),.002*r)
+      if(j>0&&(a-start<.008||end-a<.008||rng()<.04))continue
+      dummy.position.set(r*sin(a),.07+j*.165+.027*rng(),r*cos(a))
+      dummy.scale.set(.215+.051*rng(),.089+.042*rng(),.179+.071*rng())
+      dummy.rotation.set((rng()-.5)*.17,a-tilt+.1*rng(),(rng()-.5)*.19)
+      dummy.updateMatrix()
+      const tone=.35+.55*rng()
+      stones.push({x:dummy.position.x,z:dummy.position.z,matrix:dummy.matrix.clone(),
+        color:new T.Color(tone*(.91+.18*rng()),tone,tone*(.84+.28*rng()))})
+    }
+  }
+  wall.clearPlots=occupied=>{
+    k=perimeter
+    for(const stone of stones){
+      if(occupied(stone.x,stone.z))continue
+      wall.setMatrixAt(k,stone.matrix);wall.setColorAt(k++,stone.color)
+    }
+    wall.count=k;wall.instanceMatrix.needsUpdate=wall.instanceColor.needsUpdate=true
   }
   wall.count=k;wall.receiveShadow=true;wall.frustumCulled=false;parent.add(wall)
   return wall
@@ -311,21 +350,23 @@ function horizon(parent,{mesh,keep},map,sward,sun){
       vec3 range=texture2D(map,uv).rgb;
       if(range.r>.61 && range.g>.7 && range.b>.76)discard;
       float r=length(hillside.xz);
-      float transition=smoothstep(64.,122.,r);
+      float transition=smoothstep(${edge+2}.,${edge+60}.,r);
       // Steep views land below the panorama. Shade the actual fields there,
       // with curved orchard rows instead of stretching the last line of pixels.
       vec2 pasture=hillside.xz;
+      pasture+=vec2(8.*sin(pasture.y*.048)+6.*cos(pasture.x*.12),11.*sin(pasture.x*.039)+13.*cos(pasture.y*.061));
       float contour=pasture.x+.32*pasture.y+3.*sin(pasture.y*.078)+.44*hillside.y;
       float stripe=sin(contour*2.92);
-      float cover=smoothstep(-.46,.13,sin(pasture.x*.071+pasture.y*.043)+.54*cos(.14*pasture.y));
+      float plots=sin(pasture.x*.031+pasture.y*.014)+.41*cos(pasture.y*.083)+.39*sin(pasture.y*.06-pasture.x*.087);
+      float cover=smoothstep(-.61,.59,plots);
       vec3 field=texture2D(grassland,hillside.xz*.119).rgb;
       float rows=stripe*(1.-smoothstep(.6,2.3,fwidth(contour)));
       vec3 normalHill=normalize(cross(dFdx(hillside),dFdy(hillside)));
       float slope=dot(normalHill*sign(normalHill.y),sunward);
       vec3 terrace=field*vec3(.57,.93,.51)*(.83+.23*slope+.07*rows);
-      vec3 crop=mix(vec3(.075,.121,.033),vec3(.295,.201,.073),cover);
+      vec3 crop=mix(vec3(.115,.151,.056),vec3(.237,.188,.074),cover);
       crop*=.63+field.g*1.67+.22*slope+.12*rows;
-      terrace=mix(terrace,crop,smoothstep(66.,112.,r));
+      terrace=mix(terrace,crop,smoothstep(${edge+4}.,${edge+93}.,r));
       float beyond=smoothstep(.012,.197,v);
       vec3 edge=mix(terrace,range,(.12+.88*transition)*beyond);
       float distanceMist=mix(.07,.145,smoothstep(35.,205.,length(ray)));
@@ -347,7 +388,7 @@ function horizon(parent,{mesh,keep},map,sward,sun){
 
 export function createLand({parent,make,quality,sun}){
   const {keep,texture,mesh}=make
-  const mask=texture(1536,1536,survey)
+  const mask=texture(2560,2560,(c,w)=>survey(c,w))
   mask.colorSpace=T.NoColorSpace;mask.anisotropy=1
   const rng=random(4329),bytes=new Uint8Array(128*128)
   for(let i=0;i<bytes.length;i++)bytes[i]=rng()*256
@@ -360,9 +401,16 @@ export function createLand({parent,make,quality,sun}){
   uniforms.pitchLawn={value:groundMap('./textures/park-turf',keep)}
   const vista=groundMap('./models/hill-country',keep)
   const background=horizon(parent,make,vista,sward,sun),birds=swifts(parent,make)
-  const ground=mesh(parent,new T.CircleGeometry(64,160).rotateX(-Math.PI/2),turf(uniforms,keep),0,-.018,0,false)
+  const ground=mesh(parent,new T.CircleGeometry(edge+2,240).rotateX(-Math.PI/2),turf(uniforms,keep),0,-.018,0,false)
+  const crops=countryside(parent,keep)
   const grass=meadow(parent,uniforms,keep,quality),wall=drystone(parent,keep)
-  function update(camera,time,state,fog){
+  function update(camera,time,state,fog,s){
+    if(s){
+      crops(s,wall)
+      const a=s.arenaSite,key=a?a.x+','+a.z:''
+      if(mask.userData.site!==key){mask.userData.site=key;mask.userData.roads=-1}
+      clearRoads(mask,s,(c,w)=>survey(c,w,a))
+    }
     background(camera?.position,state,fog);birds(time,state)
     uniforms.windTime.value=time;uniforms.wet.value=state.wet;uniforms.snowCover.value=state.snowy
     grass.update(camera)

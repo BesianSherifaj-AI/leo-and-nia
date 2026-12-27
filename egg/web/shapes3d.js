@@ -35,10 +35,12 @@ export function printForm(f,solids){
   return f.shape==='stairs'?stairs(Math.max(2,Math.min(40,Math.round(f.h/.25)))):(geometry[f.shape]||geometry.box)()
 }
 export function solidGeometry(solids,ref,detail){
-  const {positions,normals,indices}=compileSolid(solids,ref).mesh(detail)
+  const {positions,normals,indices,colors,uv}=compileSolid(solids,ref).mesh(detail)
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.BufferAttribute(positions,3))
   g.setAttribute('normal',new T.BufferAttribute(normals,3))
+  if(colors)g.setAttribute('color',new T.BufferAttribute(colors,3))
+  if(uv)g.setAttribute('uv',new T.BufferAttribute(uv,2))
   g.setIndex(new T.BufferAttribute(indices,1))
   g.computeBoundingBox();g.computeBoundingSphere()
   g.userData.shared=true
@@ -72,6 +74,7 @@ export function createShapes(parent,{texture,keep}){
     cloth:std({map:maps.cloth,roughness:1},.5),grass:std({map:maps.grass,roughness:1},1.3),glass:keep(new T.MeshStandardMaterial({transparent:true,opacity:.34,roughness:.04,metalness:.15,side:T.DoubleSide,depthWrite:false})),
     water:keep(new T.MeshStandardMaterial({transparent:true,opacity:.74,roughness:.05,metalness:.2,depthWrite:false})),glow:keep(new T.MeshBasicMaterial({toneMapped:false}))}
   for(const id of ['wood','stone','brick','metal','cloth','grass','glass','water'])mats[id]=namedSurface(id,{color:0xffffff})
+  mats.model=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.4,metalness:.15}))
   const shapes_=new Map(),geo=k=>{if(!shapes_.has(k)){const [name,n]=k.split('#');const g=keep(n?stairs(+n):(geometry[name]||geometry.box)());g.userData.shared=true;shapes_.set(k,g)}return shapes_.get(k)}
   const buckets=new Map(),m=new T.Matrix4(),glows=new Map(),white=col('#fff'),tint=col('#fff')
   const custom=new Map(),errors=new Map()
@@ -98,7 +101,7 @@ export function createShapes(parent,{texture,keep}){
         }
       }
       if(knownSurface(f.mat)&&(!Object.hasOwn(mats,f.mat)||s.materials?.[f.mat]))mats[f.mat]=namedSurface(f.mat)
-      const k=shape+'|'+finishFor(f,mats,keep,s)
+      const k=shape+'|'+(!f.ghost&&custom.get(shape)?.g.attributes.color?'model':finishFor(f,mats,keep,s))
       if(!groups.has(k))groups.set(k,[])
       frameOf(f)
       groups.get(k).push(f)
@@ -114,7 +117,7 @@ export function createShapes(parent,{texture,keep}){
       }
       list.forEach((f,i)=>{
         const {R}=frameOf(f);m.set(R[0]*f.w,R[1]*f.h,R[2]*f.d,f.x,R[3]*f.w,R[4]*f.h,R[5]*f.d,f.y,R[6]*f.w,R[7]*f.h,R[8]*f.d,f.z,0,0,0,1)
-        b.setMatrixAt(i,m);b.setColorAt(i,mats[mat].userData.surface!==undefined&&!materials.includes(mat)?white:tint.set(colours[f.color]||'#fff'))
+        b.setMatrixAt(i,m);b.setColorAt(i,mat==='model'||mats[mat].userData.surface!==undefined&&!materials.includes(mat)?white:tint.set(colours[f.color]||'#fff'))
         if(!f.ghost&&f.mat==='glow')glows.set(f.id,[f.x,f.y,f.z,colours[f.color]||'#fff',Math.min(1.3,.4+f.w*f.h*f.d)])
       })
       b.userData.forms=list.map(f=>f.id);b.count=list.length;b.instanceMatrix.needsUpdate=true;b.instanceColor.needsUpdate=true;b.computeBoundingSphere()

@@ -1,4 +1,5 @@
 // The worker owns both palm centres. Solve the wrists behind those points, in world metres.
+import {phoneGrip} from './phonegrip.js'
 import {Vector3,Quaternion,Matrix4} from './vendor/three.module.min.js'
 import {segmentDistance2} from './limits.js'
 import {gripFor} from './motion/grip.js'
@@ -28,11 +29,11 @@ function fingers(body,key,sign,f,n,palm){
     const {lengths,axes}=d
     local.copy(goal).sub(centre).applyQuaternion(q.copy(handQ).invert()).divideScalar(scale)
     local.add(palm).sub(base.bone.position)
-    const [a,c,e]=lengths,l=local.length()
+    const [a,c,e]=lengths,l=Math.max(local.length(),(goal.reachFloor||0)*(a+c+e))
     if(l<.012||l>a+c+e+.027)return
     // Solve to the pad with the distal link curled. Its bend follows the
     // middle joint and relaxes to zero as the target approaches full reach.
-    const flex=clamp((a+c+e-l)/.022)*(d.index===0?.26:.58)
+    const flex=clamp((a+c+e-l)/.022)*(goal.flex??(d.index===0?.26:.58))
     const b=Math.sqrt(c*c+e*e+2*c*e*Math.cos(flex))
     const lead=Math.atan2(e*Math.sin(flex),c+e*Math.cos(flex))
     const dist=clamp(l,Math.abs(a-b)+.0001,a+b-.0001)
@@ -108,7 +109,7 @@ function fingers(body,key,sign,f,n,palm){
       d.lastSpread=spread
       if(d.name==='Thumb'){
         for(const a of d.joints)a.bone.quaternion.copy(a.q).slerp(a.open,spread).slerp(a.closed,c)
-        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1)
+        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1||!!motor.phone)
         continue
       }
       const [base,mid,tip]=d.joints
@@ -313,6 +314,7 @@ function makeArm(body,side,sign,leg){
       tmp.copy(motor.axis).addScaledVector(palmN,-palmN.dot(motor.axis))
       if(tmp.lengthSq()>.01)handDir.lerp(tmp.normalize(),clamp(motor.keyed)).normalize()
     }
+    const pads=/^phone\d+$/.test(held)?phoneGrip(p,sign,handDir,palmN,target):null
     frame(handQ,handDir,palmN).multiply(handBind)
     // A nearly end-on palm is ambiguous. Rotate around the contact mark
     // before solving the wrist, without displacing keys or the tool tip.
@@ -374,7 +376,7 @@ function makeArm(body,side,sign,leg){
       prevUpper=unwrap(2*u,prevUpper)
       upperTwist.quaternion.setFromAxisAngle(upperAxis,-.40*releaseTwist(prevUpper)).multiply(rest[upperTwist.name].q)
     }
-    poseDigits(motor,j,held,handQ,target,scale)
+    poseDigits(pads?{...motor,pads,phone:true}:motor,j,held,handQ,target,scale)
   }
 }
 

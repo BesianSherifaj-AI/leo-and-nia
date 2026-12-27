@@ -24,6 +24,7 @@ BASE = "54be2f93952e481596a5d766e02d24fface32f2b"
 MODEL = "qwen4-35b-a3b-uncensored"
 PY = [sys.executable, "-B", "-X", "utf8"]
 TOOLS = ["material", "computer", "blocks", "building", "workshop", "drawing", "music"]
+PC_CASES = ("pcnotes", "pctable", "pcgraph")
 
 
 def prepare():
@@ -47,7 +48,7 @@ def cases(offline):
     return ([f"{key}-{i}" for i in range(1 if offline else 12) for key in ("jump", "lever")] +
             [f"talk-{i}" for i in range(1 if offline else 3)] +
             [f"order-{i}" for i in range(1 if offline else 12)] + skills +
-            [f"reply-{i}" for i in range(1 if offline else 16)])
+            [f"reply-{i}" for i in range(1 if offline else 16)] + [f"phone-{i}" for i in range(4)])
 
 
 def main(args):
@@ -58,7 +59,7 @@ def main(args):
     import inference
     import studio
 
-    deadline = time.monotonic() + 680
+    deadline = time.monotonic() + 575
     room, model = 16384, "offline"
     if args.live:
         def loaded():
@@ -96,7 +97,7 @@ def main(args):
                                head=len(messages[0]["content"]), grammar=len(json.dumps(inference._wire(schema)))))
             kind, case = row["kind"], row["id"].split("-")[0]
             if kind == "choose":
-                return dict(wish=1, accept=True) if case in TOOLS else dict(do="nothing", minutes=1)
+                return dict(wish=1, accept=True) if case in TOOLS or case in PC_CASES else dict(do="nothing", minutes=1)
             if kind == "line":
                 return dict(then="leave")
             if kind == "code":
@@ -109,6 +110,10 @@ def main(args):
     profile = "before" if args.before else "after"
     folder = WORK / (args.run if args.live else "mind-offline") / profile
     folder.mkdir(parents=True, exist_ok=True)
+    if args.only == "model" and not args.before:
+        from model_mind import run
+        row, traces = dict(kind="code", id="model"), []
+        return run(life, args.live, args.live and server.sees, folder, deadline)
     results = folder / "results.jsonl"
     raw = folder / "raw.jsonl"
     previous = []
@@ -123,8 +128,29 @@ def main(args):
     if not args.before and any(k.split("-")[0] == "eyes" for k in args.only.split(",")):
         pending.extend(f"eyes-{i}" for i in range(5) if not any(r["id"] == f"eyes-{i}" for r in previous))
     if args.only:
+        if "own-5" in args.only.split(",") and not any(r["id"]=="own-5" for r in previous):
+            pending.append("own-5")
+        if not args.before and any(v.split('-')[0] == 'arena' for v in args.only.split(',')):
+            pending.extend(f"arena-{i}" for i in range(3) if not any(r["id"] == f"arena-{i}" for r in previous))
+        pending += [key+"-0" for key in PC_CASES if not any(r["id"] == key+"-0" for r in previous)]
+        pending += [f"music-{i}" for i in range(5,8) if f"music-{i}" in args.only.split(",")
+                    and not any(r["id"] == f"music-{i}" for r in previous)]
+        if not args.before and any(v.split('-')[0] == 'drive' for v in args.only.split(',')):
+            pending.extend(case for case in ['drive-0', 'drive-1'] if not any(r['id'] == case for r in previous))
         pending += [f"face-{i}" for i in range(3) if not any(r["id"] == f"face-{i}" for r in previous)]
         pending = [case for case in pending if case in args.only.split(",") or case.split("-")[0] in args.only.split(",")]
+    domains = "dress message program roadtrip drawing music own game building workshop".split()
+    matrix = [f"{key}-{i}" for i in range(5) for key in domains]
+    if args.only in ("matrix", "paired20"):
+        chosen = matrix[:20] if args.only == "paired20" else matrix
+        pending = [case for case in chosen if not any(r["id"] == case for r in previous)]
+    elif args.only:
+        pending.extend(case for case in matrix if case not in pending and not any(r["id"] == case for r in previous)
+                       and (case in args.only.split(",") or case.split("-")[0] in args.only.split(",")))
+    if args.only == "joined1":
+        ids = ("drawing-1 workshop-6 computer-0 music-1 computer-1 music-0 "
+               "workshop-5 drawing-0 phone-0 phone-1 phone-2 phone-3").split()
+        pending = [key for key in ids if not any(q["id"] == key for q in previous)]
     if not pending:
         print("No trials left.")
         return 0
@@ -142,7 +168,8 @@ def main(args):
         def send(obj):
             node.stdin.write(json.dumps(obj, allow_nan=False)+"\n")
             node.stdin.flush()
-        send(dict(egg=str(egg), model=model, room=room, cases=pending, sees=args.live and server.sees))
+        sketch = render([[.15,.3,.45,.67,"#184947",.01],[.45,.67,.81,.19,"#184947",.01]], folder/"phone-drawing.jpg") if args.live and "phone-2" in pending else None
+        send(dict(egg=str(egg), model=model, room=room, cases=pending, turnLimit=args.turns, sees=args.live and server.sees, phoneSketch=sketch))
         last_page = None
         for line in node.stdout:
             row = json.loads(line)
@@ -155,6 +182,7 @@ def main(args):
                     render({k:screen[k] for k in ("ops","w","h","bg")},folder/(result["id"]+".jpg"),True)
                 with results.open("a", encoding="utf8") as out:
                     print(json.dumps(result), file=out)
+                print(result["id"], result["stop"], len(result["calls"]), "turns", flush=True)
                 seen += 1
                 continue
             if time.monotonic() > deadline-35:
@@ -170,6 +198,14 @@ def main(args):
             traces = []
             start = time.monotonic()
             response = {}
+            if args.live and server.sees and (view := row.get("modelImage")):
+                import base64, zlib
+                from PIL import Image
+                path = folder/(row["id"]+"-model-"+str(time.time_ns())+".jpg")
+                pixels = zlib.decompress(base64.b64decode(view["rgba"]))
+                Image.frombytes("RGBA", (view["width"],view["height"]), pixels).convert("RGB").save(path,quality=91)
+                row["c"]["image"] = "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+                response["view"] = path.name
             if row["id"].startswith("eyes-") and "image" in row["c"]:
                 from look_trials import photograph
                 path = folder/(row["id"]+"-view-"+str(time.time_ns())+".jpg")
@@ -215,7 +251,8 @@ if __name__ == "__main__":
     parser.add_argument("--before", action="store_true")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--run", default="live", type=lambda s: s if re.fullmatch("[A-Za-z0-9_-]{1,40}",s) and s!="mind-offline" else parser.error("Choose a simple live run name."))
-    parser.add_argument("--only", default="", help="Case ids or kinds, separated by commas, like music,drawing-0")
+    parser.add_argument("--turns", type=int, choices=range(1,45), default=16)
+    parser.add_argument("--only", default="", help="Case IDs or kinds, separated by commas. joined1 repeats the original 12, matrix runs five in each domain, paired20 repeats the first two per domain.")
     args = parser.parse_args()
     if args.live and not os.environ.get("EGG_MIND_BATCH"):
         env = dict(os.environ, EGG_MIND_BATCH="1")

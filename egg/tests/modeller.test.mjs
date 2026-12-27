@@ -1,0 +1,78 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Group} from '../web/vendor/three.module.min.js'
+import {pack,unpack,shade,bounds} from '../web/modellerMesh.js'
+import {exportGLB,exportSTL,importModel} from '../web/modellerIO.js'
+import {modelCommand,modelBusy} from '../web/modeller.js'
+import {modelObject} from '../web/modellerView.js'
+import {modelSolid} from '../web/modellerSolid.js'
+import {finish} from '../web/modellerInspect.js'
+import {printGeometry} from '../web/printslice.js'
+import {printerPiece,printerStep,printerState} from '../web/printer.js'
+import {createWorld} from '../web/engine.js'
+
+// A fixture, no resident source is interpreted by Node. See lab/model.html?desk=pot&verify=1 for worker tests.
+const piece={...pack([0,0,0,10,0,0,0,5,0,0,0,2],[0,2,1,0,1,3,0,3,2,1,2,3]),material:'brass',
+  finish:finish('brass'),name:'Tetrahedron',joint:{axis:[0,1,0],pivot:[1,0,0],degrees:0}}
+const model={box:bounds([piece]),parts:[piece],triangles:4,volume:100/6,support:1,posts:[[2,1,1,.2,2]],text:'Checked.'}
+const run=async()=>model
+
+test('hard normals, file units and triangle contacts survive JSON',()=>{
+  const m=JSON.parse(JSON.stringify(model))
+  assert.equal(shade(piece).indices.length,12)
+  const solid=modelSolid(m)
+  assert.ok(solid.inside(-.4,-.4,-.4))
+  assert.ok(!solid.inside(.4,.4,.4))
+  assert.ok(Math.abs(solid.first([-.4,.5,-.4],[0,-1,0])-.2)<1e-5)
+  for(const exportFile of [exportGLB,exportSTL]){
+    const [p]=importModel(exportFile(m))
+    assert.equal(unpack(p).ix.length,12)
+    assert.ok(Math.abs(p.hi[0]-10)<.00001)
+    assert.ok(Math.abs(p.hi[2]-2)<.00001)
+  }
+  assert.throws(()=>importModel(new ArrayBuffer(124)))
+  assert.throws(()=>unpack({...piece,i:'xx'}))
+  const root=new Group(),view=modelObject(root,m,.1,'test')
+  view.pose(.4)
+  assert.ok(Math.abs(view.object.children[0].rotation.y-.4)<1e-5)
+})
+
+test('failed and concurrent edits never replace a draft, host file route stays separate',async()=>{
+  const s=createWorld(),edit=(op,args={},runner=run)=>modelCommand(s,'Leo',{op,...args},runner)
+  assert.equal((await edit('import',{parts:[piece]})).ok,false)
+  let resume
+  const pending=edit('build',{source:'draft'},()=>new Promise(r=>{resume=r}))
+  assert.ok(modelBusy(s,'Leo'))
+  assert.equal((await edit('new')).ok,false)
+  resume(model);await pending
+  assert.ok(!(await edit('build',{source:'bad'},async()=>{throw Error('Line 7: invalid')})).ok)
+  assert.equal(s.desk.doc.source,'draft')
+  assert.equal((await edit('new',{rev:0})).ok,false)
+  await edit('save',{name:'One'})
+  const ref=s.desk.doc.base
+  await edit('build',{source:'next'})
+  assert.equal((await edit('print')).ok,false)
+  await edit('save',{name:'Two'})
+  assert.equal(s.work.shelf[s.desk.doc.base].parent,ref)
+  assert.ok((await edit('give',{to:'Nia'})).ok)
+  assert.equal(s.modelGifts.Nia.length,1)
+  await edit('undo')
+  assert.equal(s.desk.doc.source,'draft')
+  await edit('redo')
+  assert.equal(s.desk.doc.source,'next')
+})
+
+test('40 cm switches beds, supports are removed on collection and stock cannot be spent twice',async()=>{
+  const s=createWorld(),edit=(op,args={})=>modelCommand(s,'You',{op,...args},run)
+  await edit('build',{source:'draft'});await edit('save',{name:'Tetrahedron'})
+  assert.ok((await edit('print',{size:.4})).ok)
+  const q=printerPiece(s)
+  assert.ok(printGeometry(q,{},.4,true).index.count>printGeometry(q).index.count)
+  const before=printerState(s)
+  printerStep(s,1)
+  assert.ok(printerState(s).spools[0]<before.spools[0])
+  assert.ok(!(await edit('print',{size:.41})).ok)
+  assert.ok((await edit('print',{size:.41,x:30,z:30})).ok)
+  assert.equal(s.prints.at(-1).list[0].f.ref,s.desk.doc.base)
+  assert.ok(printerState(s).reserve<before.reserve)
+})

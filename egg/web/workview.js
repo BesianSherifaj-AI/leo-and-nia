@@ -6,12 +6,8 @@ import {createPreview} from './picture.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {model,housing} from './machineMetal.js'
-import {material} from './materials.js'
 import {lights} from './machineKit.js'
 
-// The shared substance library can register its material factory during startup.
-let surface=(T,name)=>material(name)
-export function machineSurfaces(factory){surface=factory}
 import {machineFinish} from './machineview.js'
 import {cableBundle} from './machinecables.js'
 import {easedBox} from './masonry.js'

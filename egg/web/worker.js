@@ -1,7 +1,15 @@
+import {phoneBridge} from './phonebridge.js'
+import {production,receiveParts} from './studiowire.js'
+import {modelCommand} from './modeller.js'
 import {flight,printerState,printerPiece} from './printer.js'
+import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
+import {roadTool} from './roads.js'
+import {controls} from './vehicleactions.js'
+import {initPhysics} from './physics.js'
+import {arenaPublic,arenaControl,arenaDesk,crowd} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
-import {larder} from './places.js'
+import {larder,lots} from './places.js'
 import {createScene} from './scene.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {createStageRoom} from './stageroom.js'
@@ -17,6 +25,8 @@ import {editorState,placeCommand} from './plans.js'
 import {god} from './god.js'
 import {senses,setFeelText,eyesOpen} from './senses.js'
 import {fileIndex} from './deskedit.js'
+import {connectComputer} from './deskdevices.js'
+import {send as sendMail} from './messages.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
 import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
@@ -30,6 +40,8 @@ import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
 
 setFeelText(feelText)
+// The desk messenger is the resident's own phone line on a bigger screen.
+connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
@@ -45,10 +57,14 @@ window.boot=async function(key,url){
     return result
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
+  const migrate=record.state&&(record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
+  await initPhysics(s);startRoads(s)
   useMaterials(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
+  // Save the migration before the socket can serve a first frame, also when paused.
+  if(migrate)record.revision=(await api('save',{revision:record.revision,state:s})).revision
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
   const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth})
@@ -73,6 +89,7 @@ window.boot=async function(key,url){
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
     const stageFacts=stage.describe(context.name)
     if(stageFacts)context.where=stageFacts+' '+(context.where||'')
+    if(model.sees&&context.phone)phone.crop(context.name,context)
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
@@ -85,6 +102,7 @@ window.boot=async function(key,url){
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
     return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,request)
   }
+  const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
@@ -94,7 +112,7 @@ window.boot=async function(key,url){
   const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
-  s.settings.goal??={label:'Fill the valley together',target:41,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
+  s.settings.goal??={label:'Fill the valley together',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
 
   function touch(){changed=dirty=true}
   async function save(){
@@ -123,7 +141,7 @@ window.boot=async function(key,url){
         doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
-    const {poll}=s,built=s.history.length+s.world.length+s.grid.makes.filter(m=>m.done).length
+    const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
     return {minds,flag:s.flag||null,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
@@ -163,7 +181,9 @@ window.boot=async function(key,url){
   function broadcast(now){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
-      gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+      gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    snap.arenaSite=s.arenaSite
+    snap.arena=arenaPublic(s)
     snap.fabrication=printerState(s)
     const m=snap.fabrication
     snap.caption=speech.caption()
@@ -175,10 +195,10 @@ window.boot=async function(key,url){
     for(const [id,q] of Object.entries(sheets)){
       publishInk(out,id,q,full)
     }
-    heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
     heavy(out,snap,'preview',s.preview||null,()=>({preview:s.preview||null}))
     heavy(out,snap,'materials',s.materialRev||0,()=>({materials:s.materials||{},materialRev:s.materialRev||0,materialSample:s.materialSample||null}))
+    heavy(out,snap,'phoneGlass',[s.phoneRev,clockText(s),Object.values(s.phones).map(d=>[d.battery|0,d.buzz,d.charge]).join(),Object.values(s.people).map(p=>[p.held,p.heldLeft]).join()].join('/'),()=>({phoneDisplays:phone.displays(),phoneClip:s.phoneClip||null}))
     heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
     else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
@@ -192,6 +212,7 @@ window.boot=async function(key,url){
     }
     const shot=s.grid.shots.at(-1)?.id||0
     if(shot!==prev.shot){snap.shots=full?[]:s.grid.shots.filter(q=>q.id>(prev.shot||0));prev.shot=shot}
+    heavy(out,snap,'roads',s.roadRev||0,()=>({roads:s.roads,roadRev:s.roadRev||0}))
     heavy(out,snap,'things',s.thingRev||0,()=>({things:s.things.map(({px,pz,check,keys,...t})=>t)}))
     heavy(out,snap,'notes',s.noteRev||0,()=>({notes:s.grid.notes||{},noteRev:s.noteRev||0}))
     heavy(out,snap,'work',[s.work.rev,s.formRev,s.thingRev,s.screen?.id,s.screen?.off].join('/'),()=>({work:bench.publicWork(s)}))
@@ -209,6 +230,7 @@ window.boot=async function(key,url){
       nextSlow=now+400
       heavy(out,snap,'paint',s.paint.length+JSON.stringify(s.paint.at(-1)||''),()=>({paint:s.paint}))
       Object.assign(snap,publicLife())
+      snap.show.production=program
       snap.stage=stage.public()
     }
     const plot=s.plot?s.plot.at+'/'+s.plot.name+'/'+s.plot.cells.length+'/':'',progress=plot+(s.plot?.done??'')
@@ -223,8 +245,10 @@ window.boot=async function(key,url){
     post('A',out)
     if(slow){
       const view=hostView()
+      heavy(out,view,'phoneMail',s.mailRev+'/'+crew().join(),()=>({phone:phone.view()}))
       if(full)view.damaged=Object.keys(s.damaged||{})
       view.stage=stage.host()
+      view.arenaDesk=arenaDesk(s)
       heavy(out,view,'editor',s.editorRev||0,()=>editorState(s))
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
       heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
@@ -239,14 +263,16 @@ window.boot=async function(key,url){
   }
 
   // ---- Input ----------------------------------------------------------------
+  let pad=null
   function walk(dt,now){
     const p=s.people.You,axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
     if(p.away)return
-    if(now>heldUntil)keys.clear()
+    if(now>heldUntil){keys.clear();pad=null}
     const ride=p.ride&&s.things.find(t=>t.id===p.ride)
     if(ride){
+      if(ride.vehicle&&(ride.rider!=='You'||ride.boarding))return
       const f=axis('KeyW','KeyS')||axis('ArrowUp','ArrowDown'),r=axis('KeyD','KeyA')||axis('ArrowRight','ArrowLeft')
-      ride.keys=true;ride.driven=s.time;ride.goalSpeed=f*(1.2+(ride.speed||5)*.75);ride.steer=r*1.7;if(f&&!ride.on){ride.on=true;s.thingRev++}
+      ride.keys=true;ride.driven=s.time;ride.goalSpeed=(ride.boot?0:pad?.[0]??f)*(1.2+(ride.speed||5)*.75);ride.steer=pad?.[1]??r*1.7;if((f||pad?.[0])&&!ride.on){ride.on=true;s.thingRev++}
       return
     }
     if(!keys.size){if(!p.action)p.walk=0;return}
@@ -263,8 +289,10 @@ window.boot=async function(key,url){
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
+    if(kind==='Everything'||kind==='Creations'){delete s.roads;s.roadRev=(s.roadRev||0)+1;startRoads(s)}
     if(kind==='Everything'){delete s.materials;delete s.materialSample;s.materialRev=(s.materialRev||0)+1;useMaterials(s)}
-    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
+    if(kind==='Everything'||kind==='Creations'){delete s.pc;delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
+    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.musicRecording;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.expressions;speech.reset()
@@ -272,16 +300,21 @@ window.boot=async function(key,url){
     s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
   }
   const limbs=createStage(s)
+  let program=production()
   const doors={
+    broadcast(patch){program=production(program,patch)},
+    modelPart:receiveParts(command=>doors.modelEdit(command)),
+    phone:phone.input,
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
     attach(){watch=true;full=true},
     detach(){watch=false;doors.releaseControls()},
     releaseControls(){
-      keys.clear();bench.release(s,'You');stage.disconnect()
+      keys.clear();pad=null;bench.release(s,'You');stage.disconnect()
       for(const n in s.people)limbs.release(n)
     },
     stage(op,data){stage.command(op,data)},
+    arena(cmd){const r=arenaControl(s,cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     material(data){post('H',{note:materialCommand(s,'You',data).text})},
     music(data){const note=musicCommand(s,'You',data);if(note)post('H',{note})},
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
@@ -295,7 +328,7 @@ window.boot=async function(key,url){
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to){host.chat(channel,text,to,model.ready)},
     // From the audience bridge or from the host's queue.
-    request(a){try{life.request(a)}catch{}},
+    request(a){try{if(a.kind==='arena')crowd(s,a.user,a.idea);else life.request(a)}catch{}},
     vote(a){life.vote(String(a.user),a.choice)},
     thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
     approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},
@@ -319,6 +352,7 @@ window.boot=async function(key,url){
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
     editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
+    async modelEdit(cmd){const r=await modelCommand(s,'You',cmd);post('H',{note:r.text})},
     blockKit(cmd){post('H',{note:blockCommand(s,'You',cmd)})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
@@ -338,7 +372,7 @@ window.boot=async function(key,url){
     inside(on,at){
       const p=s.people.You;halt(s,'You')
       for(const hand of ['right','left'])if(p[hand==='right'?'held':'heldLeft'])enqueue(s,'You',[{op:'drop',hand}])
-      if(p.ride){const t=s.things.find(t=>t.id===p.ride);if(t)t.rider=null;p.ride=null}
+      if(p.ride){const t=s.things.find(t=>t.id===p.ride);if(t)t[t.passenger==='You'?'passenger':'rider']=null;p.ride=null;delete p.pedals}
       if(on){if(at)host.teleport('You',at);else Object.assign(p,{x:0,y:0,z:5.6,yaw:0,pitch:-.18})}
       p.away=!on
     },
@@ -347,7 +381,10 @@ window.boot=async function(key,url){
     pause(on){s.paused=paused=!!on;doors.releaseControls()},
     reset:wipe,
     save(){dirty=true;return save()},
-    keys(list){keys=new Set(list);heldUntil=performance.now()+440},
+    garage(o){const r=vehicleTool(s,'You',o);post('H',{note:r.text})},
+    road(o){const r=roadTool(s,'You',o);post('H',{note:r.text})},
+    car(c){const t=s.things.find(t=>t.vehicle&&t.rider==='You');if(t)post('H',{note:controls(s,t,c)||'Stop first.'})},
+    keys(list,axes){pad=Array.isArray(axes)&&axes.length===2&&axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)?axes:null;keys=new Set(list);heldUntil=performance.now()+440},
     jump(){const p=s.people.You;if(!paused&&!p.away&&!p.seated&&!p.sitProgress)enqueue(s,'You',[{op:'jump'}])},
     body(op,a,b){
       const p=s.people.You;if(p.away)throw Error('Step inside first.')

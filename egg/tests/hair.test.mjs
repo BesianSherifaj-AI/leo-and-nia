@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import * as T from '../web/vendor/three.module.min.js'
 import {grow,readGroom} from '../web/hair-worker.js'
+import {comb} from '../web/hair-comb.js'
 import {hairMotion} from '../web/hair-motion.js'
 import {createHair} from '../web/hair.js'
 import {look,styles} from '../web/cast.js'
@@ -13,7 +14,7 @@ assert.equal(look({beard:70}).beard,54)
 assert.equal(look({beard:'oops'}).beard,0)
 
 const files={}
-let bytes=0
+let bytes=Math.ceil(1024*512*4*4/3)
 for(const who of ['nia','leo']){
   const bin=readFileSync(new URL('../web/models/hair-'+who+'.bin',import.meta.url))
   assert.ok(bin.byteLength<=2_000_000)
@@ -21,20 +22,65 @@ for(const who of ['nia','leo']){
   assert.equal(source.center.length,3)
   assert.ok(source.center.every(Number.isFinite))
   for(const cut of [...styles.filter(k=>k!=='bald'),'beard']){
-    const g=source.styles[cut]
+    const g=comb(source,cut)
     assert.ok(g.n>=1000&&g.n<=3000&&g.k<=24)
     const primary=cut===(who==='nia'?'long':'short')
     const b=grow(source,{style:cut,low:!primary,beard:cut==='beard'?10:0})
     assert.ok(b.rest.every(Number.isFinite))
     assert.equal(b.data.length,b.width*b.rows*4)
     assert.equal(b.attr.length,4*(b.strands+b.clusters))
-    if(!primary){assert.equal(b.strands,0);continue}
-    let wisps=0
-    for(let i=4*b.clusters+2;i<b.attr.length;i+=4)if(b.attr[i]<65)wisps++
-    assert.equal(wisps,96)
+    if(!primary){
+      assert.equal(b.strands,0)
+      const near=grow(source,{style:cut,beard:cut==='beard'?10:0})
+      assert.deepEqual(near.rest,b.rest)
+      assert.ok(near.data.some(v=>v!==0))
+      if(cut!=='beard')assert.ok(near.rim.vertices.every(Number.isFinite))
+      continue
+    }
+    assert.equal(b.fly,300)
+    if(cut==='short'){
+      const {k,xyz,n,info}=g
+      let top=0,sides=0
+      for(let i=768;i<n;i++){
+        if(info[4*i]&1)continue
+        const start=3*i*k,x=Math.abs(xyz[start])/32,y=xyz[start+1]/32
+        let length=0
+        for(let j=start+3;j<start+3*k;j+=3)length+=Math.hypot(xyz[j]-xyz[j-3],xyz[j+1]-xyz[j-2],xyz[j+2]-xyz[j-1])/32
+        if(x<42&&y>78){top++;assert.ok(length>=35&&length<=45)}
+        if(x>53&&y<16){sides++;assert.ok(Math.abs(length-12)<.1)}
+      }
+      assert.ok(top>500&&sides>150)
+    }
+    // The soft pass relies on monotonically ordered layers in one draw.
+    let prior=255
+    for(let i=4*b.clusters+2;i<b.attr.length;i+=4){
+      const layer=b.attr[i]
+      if(layer===84)continue
+      assert.ok(layer<=prior)
+      prior=layer
+    }
+    assert.equal(prior,121)
+    const strokes=b.rim.stroke
+    const singles=strokes.filter((v,i)=>i%3===2&&v===0).length/8
+    assert.equal(singles,cut==='long'?450:250)
+    if(cut==='long'){
+      const p=b.rim.vertices
+      for(let i=0;i<43;i++)assert.ok(Math.abs(p[6*i]-p[6*i+3])<=.003)
+      assert.equal(strokes.filter((v,i)=>i%3===2&&v>0).length/16,144)
+    }
     bytes+=b.data.byteLength+b.attr.byteLength+b.scalp.byteLength+144*8*16+Math.ceil(b.clusters*b.k/1024)*8192+768*16+1408*3*2
-    assert.equal(b.strands,who==='nia'?7350:13400)
-    assert.equal(b.rest.length,144*8*3)
+    const fringe=b.rim.index.length/3
+    bytes+=Object.values(b.rim).reduce((sum,a)=>sum+a.byteLength,0)+b.rim.vertices.byteLength+b.fly*4
+    const tri=b.strands*4*(b.k-1)+b.clusters*2*Math.min(b.k-1,who==='nia'?14:10)+1408+fringe+14*b.fly
+    assert.ok(tri>=30000&&tri<=90000,who+' near '+tri)
+    assert.equal(b.rest.length,(who==='nia'?64:24)*8*3)
+    assert.ok(b.rim.vertices.every(Number.isFinite))
+    for(const headwear of ['hat','hood']){
+      const covered=grow(source,{style:cut,headwear})
+      assert.equal(covered.fly,0)
+      assert.notDeepEqual(covered.rest,b.rest)
+      assert.ok(covered.rest.every(Number.isFinite))
+    }
     assert.ok(b.data.some(v=>v!==0))
     for(let i=0;i<b.attr.length;i+=4)assert.ok(b.attr[i]<=144)
     const a=grow(source,{style:cut,low:true})
@@ -72,6 +118,28 @@ hand.position.set(.095,-.195,.114)
 tick()
 assert.notDeepEqual(map.image.data,still)
 assert.ok(map.image.data.every(Number.isFinite))
+// A constant translation changes neither the shape nor the forces.
+const walker=new T.Group(),walkMap={image:{data:new Float32Array(144*8*4)}}
+const walk=hairMotion({model:walker,bones:{}},walker,rest,walkMap,'long')
+for(let j=0;j<180;j++)walk.update(1/60,{}, {alive:true,wind:0})
+const standing=walkMap.image.data.slice()
+for(let j=0;j<180;j++){
+  walker.position.z+=.021
+  walk.update(1/60,{}, {alive:true,wind:0})
+}
+const travel=Math.max(...walkMap.image.data.map((v,i)=>Math.abs(v-standing[i])))
+assert.ok(travel<.003,'steady translation drift '+travel)
+// The same weather must not blow through a closed room.
+const airFrame=new T.Group()
+function inWind(x,wind,garmentClearance=0){
+  const data=new Float32Array(144*8*4)
+  const flow=hairMotion({model:airFrame,bones:{}},airFrame,rest,{image:{data}},'long')
+  flow.update(1/60,{x,z:0},{s:{sky:{wind}},garmentClearance})
+  return data
+}
+assert.deepEqual(inWind(0,0),inWind(0,2))
+assert.notDeepEqual(inWind(9,0),inWind(9,2))
+assert.notDeepEqual(inWind(0,0),inWind(0,0,.025))
 const crop=grow(files.leo,{style:'short',low:true}).rest
 const shortMap={image:{data:new Float32Array(144*8*4)}}
 const short=hairMotion(head,bone,crop,shortMap,'short')
@@ -128,9 +196,32 @@ assert.equal(root.parent,null)
 const close=await createHair({who:'nia',head})
 const detail=close.meshes[0].getObjectByName('Hair fibres').material
 assert.equal(detail.depthWrite,true)
+const soft=close.meshes[0].getObjectByName('Soft edges')
+assert.equal(soft.material.depthWrite,false)
+assert.equal(soft.material.transparent,true)
+assert.equal(soft.material.forceSinglePass,true)
+const fibres=close.meshes[0].getObjectByName('Hair fibres')
+assert.equal(soft.geometry,fibres.geometry)
+const camera=new T.PerspectiveCamera(),gl={getRenderTarget:()=>({height:1024,samples:4})}
+const full=fibres.geometry.instanceCount
+camera.position.z=2
+fibres.onBeforeRender(gl,null,camera)
+assert.equal(fibres.geometry.instanceCount,full)
+camera.position.z=4
+fibres.onBeforeRender(gl,null,camera)
+assert.ok(fibres.geometry.instanceCount>0&&fibres.geometry.instanceCount<full)
+close.setDetail('far')
+assert.ok(!soft.visible&&!fibres.visible)
+close.setDetail('near')
+assert.ok(soft.visible&&fibres.visible)
+assert.equal(close.meshes[0].getObjectByName('Flyaways').geometry.instanceCount,300)
 assert.equal(detail.blendSrcAlpha,T.ZeroFactor)
 assert.equal(detail.blendDstAlpha,T.ZeroFactor)
 assert.equal(detail.uniforms.pigment.value.getHexString(),'3c281e')
+await close.setLook({style:'long',hair:'#cc8844',roots:'#35251e'})
+assert.equal(detail.uniforms.rootTint.value.getHexString(),'35251e')
+await close.setLook({style:'long',hair:'#cc8844',skin:'#eac191'})
+assert.notEqual(detail.uniforms.rootTint.value.getHexString(),'35251e')
 // The body can already have scaled the head when its hair arrives.
 const inverse=new T.Matrix4().makeTranslation(.02,.03,.04)
 const scaled=await createHair({who:'leo',quality:'low',head:{...head,skeleton:{bones:[bone],boneInverses:[inverse]}}})
@@ -146,7 +237,13 @@ for(const style of styles)for(const beard of [0,20]){
     if(m.isMesh)triangles+=(m.geometry.instanceCount??1)*m.geometry.index.count/3*(m.castShadow?3:1)
   })
   worst=Math.max(worst,triangles)
-  assert.ok(2*triangles<=900000,style+' pair '+2*triangles)
+  assert.ok(triangles<=90000,style+' with shadow maps '+triangles)
+  let near=0
+  close.meshes[0].traverseVisible(m=>{
+    if(m.isMesh)near+=(m.geometry.instanceCount??1)*m.geometry.index.count/3
+  })
+  assert.ok(near<=90000,style+' near '+near)
+  if(style!=='bald')assert.ok(near>=30000)
 }
 close.dispose()
 const crowd=await Promise.all(['short','bun','long','curly'].map(style=>createHair({who:'nia',head,look:{style},quality:'low'})))

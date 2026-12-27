@@ -1,0 +1,100 @@
+/* Safe areas follow the output frame, including portrait preview on a wide monitor. */
+:root{--gold:#94f2cc;--paper:#fcfffe;--muted:#d6e3e4;--line:#ffffff2e;--glass:#10191dee;--deep:#092922;--bloom:#27775d}
+:root[data-theme=amber]{--gold:#ffce88;--glass:#241b16ed;--deep:#332016;--bloom:#945130}
+:root[data-theme=ice]{--gold:#ace2ff;--glass:#0f1a2aed;--deep:#102542;--bloom:#285c97}
+#place,#side section,.plate,#hint,#alert,#caption{border:1px solid #ffffff25;border-radius:.68rem;box-shadow:0 .15rem .6rem #0002}
+#title,#alert b{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;font-weight:650;letter-spacing:-.025em}
+#place{padding:.62rem .84rem;gap:.1rem .95rem}
+#title::before{content:"";display:inline-block;vertical-align:.11em;width:.48em;height:.48em;border-radius:50%;margin-right:.52em;background:var(--gold)}
+#goal i,.plate i{height:.22rem}
+#goal u,#pollList u{background:var(--gold)}
+#pollList u{opacity:.18}
+#goalName{line-height:1.25}
+.plate{position:relative;padding:.55rem .9rem .57rem 1.14rem}
+.plate:before{content:"";position:absolute;inset:.57rem auto .57rem .5rem;width:.17rem;background:color-mix(in srgb,var(--who) 65%,white);border-radius:1rem}
+.plate header b{font-size:1.08rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:1.4em}
+.plate header span,.plate p{color:var(--muted)}
+.plate em{font-family:inherit;font-style:normal}
+#hint{padding:.65rem .85rem}
+#hint code{color:var(--gold)}
+#caption{font-weight:600;background:#0a1016f2;font-size:clamp(20px,2.13vw,54px);line-height:1.22;max-width:min(72vw,62rem);padding:.55rem .95rem .62rem;text-wrap:pretty}
+body:not(.on-stage) #caption{max-height:calc(2.52em + 1.24rem)}
+#caption b{color:color-mix(in srgb,var(--who) 32%,white);font-size:.96em;margin-right:.18em}
+#alert{border-left:.24rem solid var(--gold)}
+#sceneCard{position:fixed;inset:0;z-index:5;display:grid;place-items:center;overflow:hidden;text-align:center;
+  background:radial-gradient(ellipse at 50% 145%,var(--bloom),transparent 66%),linear-gradient(155deg,var(--deep),#090f16 65%)}
+[data-shape=upright] #sceneCard{width:var(--frame);height:calc(var(--frame)*16/9);margin:auto}
+.orbit,.orbit:before,.orbit:after{position:absolute;border-radius:50%;border:1px solid color-mix(in srgb,var(--gold) 22%,transparent)}
+.orbit{width:72vmin;height:92vmin;transform:rotate(22deg)}
+.orbit:before,.orbit:after{content:"";inset:0;transform:rotate(-22deg)}
+.orbit:after{transform:rotate(-44deg)}
+.identity{position:relative;padding:5%;max-width:100%;overflow-wrap:anywhere}
+#showName{color:var(--gold);font-size:clamp(16px,2.4vmin,40px);font-weight:600;letter-spacing:.16em;text-transform:uppercase}
+#slate{margin:.16em 0 .22em;font:650 clamp(36px,9vmin,160px)/1.04 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.055em;text-wrap:balance}
+#description{color:var(--muted);font-size:clamp(17px,2.75vmin,52px)}
+#replay{position:fixed;left:50%;top:4.8%;transform:translateX(-50%);z-index:3;border-radius:.4rem;background:var(--gold);color:#0d1920;font-size:.88rem;letter-spacing:.12em;font-weight:700;text-transform:uppercase;padding:.35rem .76rem}
+#wait{z-index:9}
+#wait.off{visibility:hidden}
+#tube{z-index:1}
+#ui{z-index:2}
+[data-shape=upright] #caption{font-size:clamp(17px,calc(var(--frame)*.046),54px);max-width:calc(var(--frame)*.82)}
+[data-shape=upright] #side{max-width:calc(var(--frame)*.69);max-height:28vh}
+[data-shape=upright] #place{max-width:calc(var(--frame)*.83);grid-template-columns:minmax(0,1fr) auto}
+[data-shape=upright] #cast{gap:.36rem}
+[data-shape=upright] .plate{padding:.42rem .62rem .5rem .91rem}
+[data-shape=upright] .plate header{flex-wrap:wrap;gap:.1rem .45rem}
+[data-shape=upright] #hint span{display:none}
+[data-shape=upright] #hint{max-width:calc(var(--frame)*.82)}
+[data-shape=upright] #slate{font-size:clamp(32px,calc(var(--frame)*.119),128px)}
+[data-shape=upright] .orbit{width:calc(var(--frame)*.8);height:calc(var(--frame)*1.15)}
+@media(max-width:950px) and (orientation:landscape){#caption{font-size:clamp(17px,2.7vw,27px)}}
+
+#hint{background:#10171bea;color:#f8fffd}
+#hint code{font-size:1.03rem}
+[data-shape=upright] #hint{display:none}
+[data-shape=upright] #side section{font-size:1.02rem}
+[data-shape=upright] .plate header b{font-size:1.12rem}
+[data-shape=upright] #place{font-size:.92rem}
+#sceneCard .orbit{border-color:color-mix(in srgb,var(--gold) 32%,transparent)}
+
+/* Portrait has a fixed reading order and reserved space for phone controls. */
+[data-shape=upright] body:not(.on-stage) #ui{
+  --x:0px;display:flex;flex-direction:column;align-items:flex-start;
+  padding:calc(var(--frame)*.055) calc(var(--frame)*.13) calc(var(--frame)*.25) calc(var(--frame)*.045);
+  gap:calc(var(--frame)*.018)
+}
+[data-shape=upright] body:not(.on-stage) #ui :is(#place,#side,#cast,#alert,#caption){
+  position:static;visibility:visible;flex-shrink:0;max-width:100%;margin:0
+}
+[data-shape=upright] body:not(.on-stage) #place{order:1}
+[data-shape=upright] body:not(.on-stage) #ui #side{order:2;max-height:calc(var(--frame)*.42);max-width:84%;font-size:.94rem}
+[data-shape=upright] body:not(.on-stage) #ui #alert{order:3;margin-top:auto;align-self:center}
+[data-shape=upright] body:not(.on-stage) #ui #cast{order:4;align-items:stretch;align-self:flex-start}
+[data-shape=upright] body:not(.on-stage) #ui #caption{order:5;align-self:center}
+[data-shape=upright] body:not(.on-stage) #ui:has(#caption.on){padding-bottom:calc(var(--frame)*.31)}
+[data-shape=upright] body:not(.on-stage) #ui #caption:not(.on){display:none}
+[data-shape=upright] #replay{left:auto;right:calc(50% - var(--frame)*.37);top:calc(50% - var(--frame)*.6);transform:none}
+[data-shape=upright] body:not(.on-stage) #ui #alert:not(.on){height:0;padding:0;border:0}
+[data-shape=upright] #place #mind{display:none}
+
+body.playing-back #place,body.playing-back #hint,body.playing-back #alert,body.playing-back #side{display:none!important}
+body.playing-back #replay{background:#ffdc9d;color:#241908}
+
+@media(orientation:landscape) and (min-width:960px){
+  :root:not([data-shape=upright]) :is(.plate header span,.plate p,#hint,#hint code){font-size:1.05rem}
+  :root:not([data-shape=upright]) .plate header b{font-size:1.18rem}
+  :root:not([data-shape=upright]) .plate{padding-block:.54rem}
+}
+
+
+/* Keep the lower third clear while subtitles are on. */
+body:not(.on-stage) #ui:has(#caption.on) :is(#cast,#hint){display:none}
+
+@media(orientation:landscape){
+  :root:not([data-shape=upright]){--u:clamp(14px,min(1.28vw,2.28vh),32px)}
+  :root:not([data-shape=upright]) #goal{font-size:1.08rem}
+}
+
+[data-shape=upright] #place #when{display:none}
+[data-shape=upright] #ui #place{padding:.48rem .76rem}
+[data-shape=upright] #ui #goal{font-size:1.1rem;padding:.5rem .76rem}

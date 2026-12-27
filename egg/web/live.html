@@ -6,9 +6,16 @@
 <title>Leo &amp; Nia · Live</title>
 <link rel="stylesheet" href="/live.css">
 <link rel="stylesheet" href="/stagecast.css">
+<link rel="stylesheet" href="/broadcast.css">
 </head>
 <body>
 <canvas id="world" aria-label="Live view of the Egg"></canvas>
+<section id="sceneCard" hidden>
+  <div class="orbit"></div><div class="identity">
+    <span id="showName"></span><h1 id="slate"></h1><p id="description"></p>
+  </div>
+</section>
+<div id="replay" hidden>Replay</div>
 <i id="tube" hidden><span></span></i>
 <div id="ui" hidden>
   <header id="place"><strong id="title"></strong><time id="when"></time><span id="mind"></span></header>

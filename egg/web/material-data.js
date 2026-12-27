@@ -107,6 +107,8 @@ smoked - 2510 45 1 1e-12
 mirror - 2500 45 1 1e-12
 blueglass glass 2510 45 1 1e-12 60a7de .1
 greenglass glass 2510 45 1 1e-12 5dab83 .12
+windowglass glass 2500 45 1 1e-12 e4f3ed .12
+bottleglass glass 2490 42 1 1e-12 a0d2ae .085
 borosilicate glass 2230 40 1.2 1e-13 e0e9e9 .075
 crystal glass 3100 38 .8 1e-12 f4eeec .045
 temperedglass glass 2500 140 1 1e-12 dbecea .06
@@ -259,25 +261,38 @@ set('hammeredbronze',{bumps:2.4})
 set('diamond',{ior:2.41})
 set('emerald ruby sapphire',{clear:.81,ior:1.76})
 set('crystal',{ior:1.65,clear:.94})
-set('glass borosilicate temperedglass acrylic polycarbonate',{clear:.96,bumps:.06})
+set('glass windowglass borosilicate temperedglass acrylic polycarbonate',{clear:.96,bumps:.06})
 set('smoked blueglass greenglass',{clear:.78,bumps:.12})
-set('frosted',{clear:.82})
+set('frosted',{clear:.78,rough:.62,color:'#e7edef',bumps:.39})
+set('bottleglass',{clear:.93,bumps:.095,ior:1.52})
+set('smoked',{clear:.84,color:'#76665d',rough:.11})
 set('water',{clear:.89,ior:1.333,sound:'splash',slippery:true,friction:.04})
 set('ice',{clear:.55,ior:1.31,slippery:true,friction:.06})
 set('glossyplastic enamel lacquer metallicpaint carbonfibre epoxy jade tile porcelain ceramic',{coat:.64})
 set('opal pearlescent',{iris:.86})
 set('jade quartz porcelain soap wax beeswax alabaster opal amethyst',{scatter:.55})
-set('jade',{scale:.44,rough:.17,color:'#38583c',scatter:.28})
-set('oak',{scale:.48,color:'#95663c'})
-set('velvet',{scale:.049,bumps:.92,sheen:.86})
+set('jade',{scale:.34,rough:.18,color:'#3c7154',scatter:.52,bumps:.31})
+set('oak',{scale:1.52,color:'#af8050'})
+set('velvet',{scale:.096,bumps:.63,sheen:.92})
+set('leather',{scale:.125,bumps:.98,rough:.42,coat:.2,wear:.17})
+set('marble',{scale:.32,rough:.24,bumps:.24,coat:.32})
+set('wax beeswax',{rough:.39,bumps:.24,scatter:.86})
 set('porcelain',{scale:.12,bumps:.22})
-set('brass',{color:'#c09051',rough:.32,brush:.7,scale:.37,bumps:.6})
+// Oxide, tool marks and the polish of a worked face are independent of density.
+set('steel',{color:'#a6b2be',rough:.25,brush:.51,wear:.14,bumps:.46})
+set('aluminum',{color:'#cfd1d0',rough:.46,brush:.35,wear:.12,bumps:.33})
+set('brass',{color:'#c6a263',rough:.32,brush:.56,scale:.37,bumps:.55,wear:.14})
+set('bronze',{color:'#9a683c',rough:.36,metal:.89,bumps:.72,wear:.27})
+set('copper',{color:'#ee906e',rough:.215,brush:.21,metal:.98,wear:.12,bumps:.39})
+set('gold',{color:'#ffd15a',rough:.18,metal:1,bumps:.25,wear:.045})
+set('chrome',{color:'#d7dce1',rough:.092,metal:1,bumps:.14,wear:.05})
+set('castiron',{color:'#41403f',rough:.68,metal:.67,bumps:1.26,scale:.18,wear:.25})
 set('glass',{color:'#f1f7f8',rough:.045})
-set('terracotta clay',{scale:.14,bumps:1.25})
+set('terracotta clay',{scale:.31,bumps:.91})
 set('granite asphalt',{scale:.35})
 set('granite',{color:'#504c49',rough:.21,coat:.52})
 set('carbonfibre',{scale:.095})
-set('velvet silk satin',{sheen:.86})
+set('silk satin',{sheen:.86})
 set('wool cotton linen tweed felt fleece denim suede',{sheen:.45})
 set('signal',{glow:.75})
 set('warmlight coollight amberlight',{glow:2.8,clear:0,burns:false})
@@ -295,7 +310,8 @@ const aliases={
   wood:'oak',log:'oak',timber:'oak',planks:'plank',floor:'plank',rock:'stone',bricks:'brick',
   whitebrickwall:'whitebrick',tiles:'tile',cement:'concrete',metal:'steel',aluminium:'aluminum',
   stainlesssteel:'stainless',fabric:'linen',cloth:'cotton',rug:'wool',dirt:'soil',leaf:'leaves',
-  clearglass:'glass',frostedglass:'frosted',smokedglass:'smoked',tintedglass:'smoked',wall:'plaster',
+  thinglass:'borosilicate',drinkingglass:'borosilicate',lens:'crystal',glassblock:'glass',
+  bottle:'bottleglass',clearglass:'borosilicate',frostedglass:'frosted',smokedglass:'smoked',tintedglass:'smoked',wall:'plaster',
   default:'plaster',clearplastic:'acrylic',matteplastic:'mattplastic',carbonfiber:'carbonfibre',
   oakplank:'oak',walnutplank:'walnut',charredwood:'ash',cobblestone:'stone',parquet:'plank',
   slatetile:'slate',clayplaster:'clay',sageplaster:'plaster',darkconcrete:'concrete',whiteconcrete:'concrete',
@@ -311,6 +327,11 @@ export function lookup(name,s){
   if(stock)return stock
   if(custom&&Object.hasOwn(custom,id)&&custom[id]?.id===id&&layers.has(custom[id].texture))return custom[id]
 }
+// Batches must not enter Three's transmission queue for a single thin sheet.
+const films=new Map([['windowglass',0],['borosilicate',1],['bottleglass',2],['smoked',3],
+  ['water',4],['blueglass',5],['greenglass',5],['temperedglass',0],['acrylic',1],['polycarbonate',1]])
+export function filmStyle(d){return films.get(d?.base)}
+export function opticalBatch(d){return d?.clear>0?films.has(d.base)?'thin':true:false}
 export function layer(name){
   const id=key(name)
   return layers.get(lookup(name)?.texture??id)??layers.get('plaster')

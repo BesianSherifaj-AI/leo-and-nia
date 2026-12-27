@@ -80,14 +80,26 @@ const spin=dir=>dir>3?[dir===4?pi/2:-pi/2,0,0]:[0,-dir*pi/2,0]
 function blockGeo(id){
   return blocks.blockGeometry(id,'near',true)
 }
-export function printGeometry(a,kit={},span=a.span){
+export function addSupports(add,model,dimensions){
+  if(!model?.posts?.length)return
+  const cube=new T.BoxGeometry(),scale=dimensions.map((v,i)=>v/model.box.size[i])
+  for(const [x,y,z,w,h] of model.posts){
+    const at=[x,y,z].map((v,i)=>(v-model.box.center[i])*scale[i])
+    add(cube,0x90bac4,at,[w,h,w].map((v,i)=>v*scale[i]))
+  }
+}
+export function printGeometry(a,kit={},span=a.span,printing=false){
   const {add,bake}=batch()
   if(a.block){
     const geo=blockGeo(a.block),tint=0xffffff
     const side=Math.ceil(Math.cbrt(a.count))
     for(let i=0;i<a.count;i++)add(geo,tint,[i%side*1.03,Math.floor(i/(side*side))*1.03,Math.floor(i/side)%side*1.03])
   }else if(a.kind==='drawing')relief(a.lines,add)
-  else if(a.kind==='solid')add(solidGeometry(a.assets,a.ref),0x3c9897)
+  else if(a.kind==='solid'){
+    const model=a.assets[a.ref]?.data?.model
+    if(printing&&model)addSupports(add,model,model.box.size)
+    add(solidGeometry(a.assets,a.ref),model?0xffffff:0x3c9897,[0,0,0],model?.box.size||unit)
+  }
   else if(a.kind==='build'){
     const cache=new Map(),box=primitive.box()
     for(const [x,y,z,id,dir=0] of a.cells){
