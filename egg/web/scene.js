@@ -8,6 +8,7 @@ import {roomReflection} from './light.js';
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
+import {createCabinet} from './garmentCabinet.js';
 import {gazeAngles} from './express.js';
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
@@ -230,6 +231,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   });
   // A separate neutral studio includes only the avatar and a continuous floor.
   // Switching modes hides the whole Egg, including normally unlabelled shadows.
+  const cabinet=practiceOnly?null:createCabinet(scene,gl,options.eyes);
   const egg=scene.children.filter(o=>!o.isLight);
   const studio=group(scene);
   const ground=mesh(studio,new T.CircleGeometry(30,96),0xbfc9c5,0,0,0,false);
@@ -738,6 +740,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
+    if(!practice)cabinet?.update(s);
     // Spray records are appended or the entire page is replaced by the worker.
     const page=practice?null:s.paint;
     if(page!==paintPage||page?.length!==paintLength||page?.at(-1)!==paintTail){
@@ -1208,7 +1211,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function dispose(){
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
-    disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
+    disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();cabinet?.dispose();
     relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();
     for(const r of resources)r.dispose();

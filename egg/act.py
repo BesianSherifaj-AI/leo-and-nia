@@ -7,6 +7,7 @@ import re
 import json
 
 import manual
+import ability_wear
 import make
 from hands import INK, CARE, name, number, obj, one, some, words
 from safety import speech, tidy
@@ -129,7 +130,7 @@ def _activities(c, options=START, field="together"):
                      "Use go to reach a place and body or dance for physical acting. A spoken description cannot move you.")
         if not c.get("riding"):
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in names_(c, "small")) or "none in view") + ".")
-        lines.append("To change your own clothes use do wear with outfit " + ", ".join(OUTFITS) + ".")
+        lines.append(ability_wear.MENU)
         if c.get("explicitPause"):
             lines.append("For start rest include minutes (1–30, or 0 to stay indefinitely).")
     elif "own steps" in options:
@@ -181,7 +182,11 @@ def scene(c):
         out.append("What others can see on you: " + _text(c, "shows", 240))
     if c.get("faceMemory"):
         out.append("Your private face library. " + _text(c, "faceMemory", 640))
-    if c.get("outfit") in OUTFITS:
+    if c.get("wardrobe"):
+        out.append(ability_wear.describe(c["wardrobe"]))
+    if c.get("wearing"):
+        out.append("Wearing " + _text(c, "wearing", 180) + ".")
+    elif c.get("outfit") in OUTFITS:
         out.append("You are wearing the " + c["outfit"] + " outfit.")
     for key, head, n in (("near", "In front of your eyes", 18), ("behind", "Not in view, but you know it is there", 14), ("things", "Gadgets and vehicles that somebody made", 8), ("others", "The others", 24), ("made", "What stands and hangs here because you made it", 8), ("news", "News", 6),
                          ("wishes", "Wishes of viewers", 4), ("queue", "Waiting for you", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 8)):
@@ -284,6 +289,7 @@ def steps_schema(c, *, listed=False):
     if not c.get("private") and [p for p in people if p != "You"]:
         add("ask", who=one([p for p in people if p != "You"]), text=words(140))
     add("wear", outfit=one(OUTFITS))
+    add("wardrobe", **ability_wear.fields())
     add("write", text=words(220))
     add("wait", seconds=number(1, 60))
     return {"anyOf": rows}

@@ -14,6 +14,7 @@ import {availableControls,gear} from './workshop.js'
 import {senses,feelIt} from './senses.js'
 import {seenText,selfText,faceMemory} from './express.js'
 import {outfits} from './cast.js'
+import {wardrobeView,wardrobeAction} from './garmentState.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
 
@@ -263,7 +264,7 @@ export function scene(s,n,attention,helpId){
       small.add(name)
       if(edible(s,id))foodNames.push(name)
     }
-    return {controls,attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
+    return {...wardrobeView(s,n),controls,attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
       people,places:[...places],small:[...small],rides,machines,
@@ -273,7 +274,7 @@ export function scene(s,n,attention,helpId){
       riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
-  return {controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
+  return {...wardrobeView(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
@@ -375,6 +376,9 @@ export function compile(s,n,step){
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}
     case 'say':return {say:text(step.text,300),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
     case 'ask':return {ask:text(step.text,200),who:named(step.who),show:{express:step.express,tone:step.tone,unknown:step.unknown}}
+    case 'wardrobe':
+      if(step.command==='open'){up();return {...job('go to the wardrobe mirror',[{op:'station',target:'wardrobe'}]),mirror:true}}
+      return {text:'wardrobe',wardrobe:step.command||'look',ops:[]}
     case 'wear':return outfits.includes(step.outfit)&&s.cast?.[n]?.look
       ?{text:'change outfit',wear:step.outfit,ops:[],result:'Wearing '+step.outfit}
       :{text:'change outfit',ops:[],bad:true,result:'Unavailable outfit. Choices: '+outfits.join(', ')}
@@ -418,9 +422,11 @@ function work(s,n,a,k){
   if(j.wait){a.recorded=true;return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}}
   if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,show:j.show,wait:1}
   if(j.begin)return {begin:j.begin}
+  if(j.mirror)s.cast[n].rackOpen=true
+  if(j.wardrobe){const r=wardrobeAction(s,n,j.wardrobe);j.bad=!r.ok;j.result=r.text}
   if(j.wear&&outfits.includes(j.wear)){
     const c=s.cast[n]
-    c.look={...c.look,outfit:j.wear}
+    c.look={...c.look,outfit:j.wear,wear:null}
     s.castRev=(s.castRev||0)+1
   }
   if(!j.ops.length){a.job=j;settle(a,{ok:!j.bad,result:j.result||'done'});return k.wait(.2)}

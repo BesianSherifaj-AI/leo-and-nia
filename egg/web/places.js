@@ -4,6 +4,7 @@ const PI=Math.PI
 
 // Axis-aligned footprints. `top` is the height a loose prop can rest on.
 export const solids={
+  wardrobe:{x:-4.81,z:-3.68,rx:.29,rz:.64,top:2.13},
   piano:{x:-5.45,z:.9,rx:.33,rz:.8,top:1.02},
   garden:{x:4.3,z:3.4,rx:1.05,rz:.4,top:.52},
   game:{x:.9,z:3.1,rx:.4,rz:.4,top:.76},
@@ -56,6 +57,7 @@ const at=(x,z,yaw)=>({x,z,yaw})
 const facing=(p,t)=>({...p,yaw:Math.atan2(t.x-p.x,p.z-t.z)})
 // Free standing spots for each activity, best one first.
 export const stations={
+  wardrobe:[at(-3.94,-3.68,-PI/2)],
   piano:[at(-4.78,.9,-PI/2)],
   garden:[at(3.58,2.68,PI),at(4.06,2.68,PI),at(4.54,2.68,PI),at(5.02,2.68,PI)],
   game:[at(.17,3.1,PI/2),at(1.63,3.1,-PI/2)],

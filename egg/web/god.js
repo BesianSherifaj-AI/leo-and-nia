@@ -1,4 +1,5 @@
 import {isMachine} from './circuits.js'
+import {printLines} from './garmentState.js'
 // Everything the host may do to the world. One function per command, all plain state changes,
 // so the panel, a test and a future remote control use the same way in.
 import {halt,housing,owner,snapPose,ungrip} from './engine.js'
@@ -123,7 +124,10 @@ export function god(s,life){
   }
   function edit(n,o={}){
     need(n);const c=s.cast[n]
-    if(o.look)c.look=look({...c.look,...o.look})
+    if(o.look){
+      c.look=look({...c.look,...o.look,...('outfit' in o.look&&!('wear' in o.look)?{wear:null}:{})})
+      printLines(s,c.look)
+    }
     if(o.voice)c.voice=voice({...c.voice,...o.voice})
     for(const k of ['feeling','goal'])if(o[k]!==undefined)s.minds[n][k]=line(o[k],k==='goal'?160:60)
     if(o.food!==undefined&&s.people[n].sense)s.people[n].sense.food=num(o.food,0,100,80)

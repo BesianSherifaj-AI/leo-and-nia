@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>Fitting</title>
+<style>body{margin:0}canvas{display:block}</style><canvas></canvas>
+<script type="module">
+import * as T from '../../../../web/vendor/three.module.min.js'
+import {loadHuman} from '../../../../web/human.js'
+import {createPicture} from '../../../../web/picture.js'
+import {pose,cases} from '../pose-set.mjs'
+const q=new URLSearchParams(location.search),who=q.get('who')||'leo',index=who==='nia'?1:0
+if(q.has('locked')){
+  const get=globalThis.fetch
+  globalThis.fetch=(r,...args)=>{
+    const name=new URL(r.url||r,location.href).pathname.split('/').pop()
+    return get(name==='body-'+who+'.glb'?new URL('./locked/'+name,location.href):r,...args)
+  }
+}
+const scene=new T.Scene(),canvas=document.querySelector('canvas')
+const picture=createPicture({canvas,quality:'high',auto:false,preserve:true}),{gl}=picture
+picture.resize(innerWidth,innerHeight,1)
+const camera=new T.PerspectiveCamera(28,innerWidth/innerHeight,.01,40)
+const light=q.get('light')||'day',warm=light==='warm',night=light==='night'
+picture.light.attach(scene)
+picture.light.set({s:{sky:{hour:warm?17.5:night?23:10,weather:'clear'}},focus:new T.Vector3(0,1,0)})
+await picture.ready
+scene.background=new T.Color(night?0x232833:0xcac6c1)
+const ground=new T.Mesh(new T.PlaneGeometry(50,50),new T.ShadowMaterial({opacity:.28}))
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground)
+const colours=JSON.parse(q.get('colours')||'{}')
+if(q.has('print'))colours.tee={color:'#355764',print:'1',lines:[
+  [.1,.7,.37,.28,'#e8deb8',.033],[.37,.28,.55,.57,'#e8deb8',.033],
+  [.55,.57,.7,.36,'#f8ce9b',.033],[.7,.36,.92,.7,'#f8ce9b',.033],
+  [.1,.77,.92,.77,'#cf7445',.018]]}
+const b=await loadHuman(who,{wear:{ids:q.get('ids').split(','),colours}})
+scene.add(b.root)
+const prop=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial({color:0x805e43})),seat=prop.clone()
+scene.add(prop,seat)
+const report={contact:{},issues:[],peaks:{}}
+pose({b,n:index?'Nia':'Leo',seat,prop},cases[+q.get('pose')||0],index,report,false)(0,0)
+b.setDetail(q.get('detail')||'near')
+const h=+(q.get('h')||.9),d=+(q.get('d')||4.05),a=(+q.get('a')||0)*Math.PI/180
+camera.position.set(Math.sin(a)*d,h+.05,-Math.cos(a)*d);camera.lookAt(0,h,0)
+const step=()=>picture.render(scene,camera,0)
+step();await picture.settled();step()
+window.lab={step,info:()=>({locked:!!b.model.getObjectByName('Near_Legs'),meshes:b.wear.meshes.map(m=>m.name),triangles:picture.info().render.triangles,error:gl.getContext().getError()})}
+document.title='ready'
+</script>

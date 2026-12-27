@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Dressing room test</title>
+<link rel="stylesheet" href="../../../../web/style.css">
+<style>
+body{display:block;overflow:auto}
+main{display:flex;flex-wrap:wrap;align-items:start;justify-content:center;gap:16px;margin:22px auto}
+section.group{width:min(94vw,340px)}
+section.group:last-of-type{width:min(94vw,288px)}
+</style>
+<main></main>
+<script type="module">
+import {wearPanel} from '../../../../web/wearpanel.js'
+import {controls} from '../../../../web/ui.js'
+import {garments} from '../../../../web/wardrobe.js'
+
+const main=document.querySelector('main'),checks=[]
+function check(ok,name){if(!ok)throw Error(name);checks.push(name)}
+function panel(who){
+  const refresh=[],sent=[]
+  const room={h:{cast:{[who]:{look:{}}},album:[{id:8,title:'Kite',lines:[
+    [.4,.5,.5,.2,'#bf4941',.01],[.5,.2,.6,.5,'#116258',.01],[.6,.5,.5,.8,'#bf4941',.01],[.5,.8,.4,.5,'#116258',.01]
+  ]}]},send(...args){sent.push(args)}}
+  const root=wearPanel(controls(refresh),room,who)
+  main.append(root)
+  const get=name=>root.querySelector('[aria-label="'+name+'"]')
+  const set=(name,value)=>{const el=get(name);el.value=value;el.dispatchEvent(new Event(el.type==='search'?'input':'change'))}
+  const pick=id=>root.querySelector('button[title^="'+garments().find(g=>g.id===id).name+' ·"]').click()
+  const action=label=>[...root.querySelectorAll('button')].find(b=>b.textContent===label).click()
+  return {get,set,pick,action,root,sent,live:room.h.cast[who].look,refresh:()=>refresh.forEach(fn=>fn())}
+}
+try{
+  const a=panel('Leo'),b=panel('Nia'),c=panel('Guest')
+  a.pick('suit');a.pick('jeans');a.pick('tee')
+  a.set('Sleeves','long');a.set('Pattern','checks');a.set('Album print','8')
+  check(!a.sent.length&&!a.live.wear,'Draft stays local')
+  a.action('Reset')
+  check(!a.get('Remove Pocket T-shirt')&&!a.sent.length,'Reset discards draft')
+  a.pick('tee');a.pick('jeans');a.get('Edit Pocket T-shirt').click()
+  a.set('Album print','8');a.set('Pattern','stripes')
+  a.action('Apply outfit')
+  const [op,kind,name,data]=a.sent[0]
+  check(op==='resident'&&kind==='edit'&&name==='Leo'&&data.look.wear.ids.includes('tee'),'Explicit apply')
+  check(String(data.look.wear.colours.tee.print)==='8','Album print')
+  a.live.wear=structuredClone(data.look.wear)
+  a.live.wear.colours.tee.lines=[[.4,.5,.5,.2,'#bf4941',.01]]
+  a.refresh()
+  await Promise.resolve()
+  check(a.root.querySelector('button.main').disabled&&!a.root.textContent.includes('Live outfit changed'),'Echo reconciled')
+  a.get('Edit Pocket T-shirt').click()
+  a.set('Album print','');a.action('Apply outfit')
+  check(!a.sent[1][3].look.wear.colours.tee.lines&&a.live.wear.colours.tee.lines,'Changing print leaves live strokes intact')
+  await Promise.resolve()
+  a.get('Remove Pocket T-shirt').click();a.get('Remove Indigo jeans').click();a.action('Apply outfit')
+  check(a.sent[2][3].look.wear===null&&a.sent[2][3].look.outfit==='casual','Last removal returns to casual')
+  await Promise.resolve()
+  a.action('Reset');a.get('Edit Pocket T-shirt').click()
+  b.set('Garment type','outer');b.pick('trousers');b.pick('winter-coat')
+  b.pick('tee');b.pick('summer-dress')
+  check(!b.get('Remove Pocket T-shirt')&&!b.get('Remove Suit trousers'),'Full cut replaces separates')
+  b.get('Remove Summer dress').click();b.pick('trousers');b.pick('winter-coat')
+  c.set('Find a piece','leather');c.pick('gloves');c.pick('bag')
+  c.live.wear=data.look.wear;c.refresh()
+  check(c.root.querySelector('button.main').disabled,'Protect changed live look')
+  c.action('Reset');c.set('Find a piece','');c.set('Garment type','head');c.pick('hat')
+  check(!b.sent.length&&!c.sent.length,'Residents isolated')
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  check([...main.querySelectorAll('section')].every(s=>s.querySelector('button[data-id]:not([hidden]) canvas').getContext('2d').getImageData(1,1,1,1).data[3]),'Visible thumbnails rendered')
+  check([...main.querySelectorAll('section')].every(s=>s.scrollWidth<=s.clientWidth),'Narrow layout fits')
+  window.lab={checks,overflow:[...main.querySelectorAll('section')].map(s=>s.scrollWidth-s.clientWidth)}
+}catch(e){window.lab={error:String(e),checks};console.error(e)}
+document.title='ready'
+</script>
+</html>

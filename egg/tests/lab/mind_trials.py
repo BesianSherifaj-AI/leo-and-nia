@@ -42,7 +42,7 @@ def prepare():
 def cases(offline):
     skills = [f"{key}-{i}" for key in TOOLS for i in range(1 if offline else 5)]
     random.Random(5427).shuffle(skills)
-    return ([f"{key}-{i}" for i in range(1 if offline else 12) for key in ("jump", "lever")] +
+    return (["wardrobe-0", "wardrobe-1"] + [f"{key}-{i}" for i in range(1 if offline else 12) for key in ("jump", "lever")] +
             [f"talk-{i}" for i in range(1 if offline else 3)] +
             [f"order-{i}" for i in range(1 if offline else 12)] + skills +
             [f"reply-{i}" for i in range(1 if offline else 16)])

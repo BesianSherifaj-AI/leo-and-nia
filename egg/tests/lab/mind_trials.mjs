@@ -63,6 +63,8 @@ async function trial(id){
     const questions=['Which part of this place would you change, and why?','What might we learn from a shadow?',
       'When did you last change your mind?','What would make a good experiment for us?']
     life.converse(n,'Room',questions[i%questions.length])
+  }else if(kind==='wardrobe'){
+    life.hear(n,'Room',i?'Design a green striped long-sleeve tee under your own name. Lend it to Nia.':'At the wardrobe mirror, put on the winter coat and boots.',n)
   }else if(kind==='jump'){
     m.goal='Show Leo a jump.'
     life.tell(n,'Watch this.');s.time+=120
@@ -164,6 +166,8 @@ async function trial(id){
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
   const proof={jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+    wardrobe:i?Object.values(s.cast.Nia.rack?.borrowed||{}).some(g=>g.id==='tee'&&g.style?.pattern==='stripes'&&g.style.sleeve==='long'&&g.from===n):
+      ['winter-coat','boots'].every(k=>s.cast[n].look.wear?.ids.includes(k)),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),
