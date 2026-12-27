@@ -1,3 +1,5 @@
+import {onArena} from './places.js'
+import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
 // Starter designs. The host can drop them into the world, and a resident may take one as the
 // base of an own idea. Everything here uses the same parts that the residents have.
@@ -61,6 +63,7 @@ export function stamp(s,name,at,by='You'){
 // A gadget appears at once, without anybody building it.
 export function spawnThing(s,design,at,yaw=0,by='You'){
   const t=checkThing(design,s.work?.shelf),big={big:1.5,ride:2.4}[t.size]||0,id='t'+(s.thingId=(s.thingId||0)+1)
+  if(big&&onArena(s,at.x,at.z,big/2))throw Error(arenaSpace(s,big))
   const thing={...t,id,by,at:Math.round(s.time*100)/100,on:false,done:t.parts.length,big,x:at.x,y:at.y||0,z:at.z,yaw,...(isMachine(t)?{speedMps:0}:{v:0})}
   s.things.push(thing);if(!big)s.items[id]={x:at.x,y:(at.y||0)+.2,z:at.z,vx:0,vy:0,vz:0}
   s.thingRev=(s.thingRev||0)+1

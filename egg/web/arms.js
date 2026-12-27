@@ -1,5 +1,7 @@
 // The worker owns both palm centres. Solve the wrists behind those points, in world metres.
+import {phoneGrip} from './phonegrip.js'
 import {Vector3,Quaternion,Matrix4} from './vendor/three.module.min.js'
+import {segmentDistance2} from './limits.js'
 import {gripFor} from './motion/grip.js'
 
 const vec=()=>new Vector3(),quat=()=>new Quaternion(),rad=Math.PI/180
@@ -27,11 +29,11 @@ function fingers(body,key,sign,f,n,palm){
     const {lengths,axes}=d
     local.copy(goal).sub(centre).applyQuaternion(q.copy(handQ).invert()).divideScalar(scale)
     local.add(palm).sub(base.bone.position)
-    const [a,c,e]=lengths,l=local.length()
+    const [a,c,e]=lengths,l=Math.max(local.length(),(goal.reachFloor||0)*(a+c+e))
     if(l<.012||l>a+c+e+.027)return
     // Solve to the pad with the distal link curled. Its bend follows the
     // middle joint and relaxes to zero as the target approaches full reach.
-    const flex=clamp((a+c+e-l)/.022)*(d.index===0?.26:.58)
+    const flex=clamp((a+c+e-l)/.022)*(goal.flex??(d.index===0?.26:.58))
     const b=Math.sqrt(c*c+e*e+2*c*e*Math.cos(flex))
     const lead=Math.atan2(e*Math.sin(flex),c+e*Math.cos(flex))
     const dist=clamp(l,Math.abs(a-b)+.0001,a+b-.0001)
@@ -100,27 +102,36 @@ function fingers(body,key,sign,f,n,palm){
       const c=clamp(override??motor?.curl?.[d.field]??grip?.curl[d.index]??(angle==null?d.relaxed:angle/90))
       // These local rotations travel with the wrist. World-space contacts
       // must solve every frame and invalidate the first free pose after lift.
-      if(!pad&&d.lastCurl===c&&d.lastSpread===spread)continue
+      const contact=pad?0:motor?.contact||0
+      if(!pad&&d.lastCurl===c&&d.lastSpread===spread&&contact===d.contact)continue
+      d.contact=contact
       d.lastCurl=pad?-1:c
       d.lastSpread=spread
       if(d.name==='Thumb'){
         for(const a of d.joints)a.bone.quaternion.copy(a.q).slerp(a.open,spread).slerp(a.closed,c)
-        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1)
+        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1||!!motor.phone)
         continue
       }
       const [base,mid,tip]=d.joints
       // PIP leads the closure. The last joint follows the middle one through the tendon.
-      const pip=c*(1.88-.22*c)
+      const [a,b,e]=d.lengths
+      // Straight phalanges are tangents of the padded grip cylinder.
+      // Consecutive tangents meet at the joint, so short digits stop first.
+      const diameter=contact/scale+.014
+      const stop=(x,y)=>Math.atan(x/diameter)+Math.atan(y/diameter)
+      const pip=Math.min(c*(1.88-.22*c),contact?stop(a,b):Infinity)
+      const dip=Math.min(pip*(.52+.13*c),contact?stop(b,e):Infinity)
+      const mcp=Math.min(c*(1.06+.14*c),contact?stop(.045,a):Infinity)
       base.bone.quaternion.setFromAxisAngle(fan,d.spread*spread*(1-c))
-        .multiply(spin.setFromAxisAngle(across,c*(1.06+.14*c))).multiply(base.q)
+        .multiply(spin.setFromAxisAngle(across,mcp)).multiply(base.q)
       mid.bone.quaternion.setFromAxisAngle(mid.hinge,pip).multiply(mid.q)
-      tip.bone.quaternion.setFromAxisAngle(tip.hinge,pip*(.52+.13*c)).multiply(tip.q)
+      tip.bone.quaternion.setFromAxisAngle(tip.hinge,dip).multiply(tip.q)
       if(pad)press(d,pad,handQ,centre,scale)
     }
   }
 }
 
-function makeArm(body,side,sign){
+function makeArm(body,side,sign,leg){
   const {bones,rest,marks}=body,k=sign===1?'_r':'_l'
   const clav=bones['clavicle'+k],upper=bones['upperarm'+k],lower=bones['lowerarm'+k],hand=bones['hand'+k]
   if(!clav||!upper||!lower||!hand)return ()=>{}
@@ -141,10 +152,12 @@ function makeArm(body,side,sign){
   const base=vec(),clavDir=vec(),socket=vec(),target=vec(),axis=vec(),pole=vec(),joint=vec()
   const aDir=vec(),bDir=vec(),bend=vec(),handDir=vec(),palmN=vec(),goal=vec(),glide=vec()
   const parentQ=quat(),clavQ=quat(),upperQ=quat(),lowerQ=quat(),handQ=quat(),inv=quat()
-  const right=vec(),back=vec(),unit=vec(),lastPole=vec()
-  let scale,a,b,hint,supination,swing,resting,keys,picking,bellows,prevRoll=0,prevUpper=0
+  const right=vec(),back=vec(),unit=vec(),lastPole=vec(),lastHand=quat()
+  let posed=false
+  const hip=vec(),knee=vec(),candidate=vec(),best=vec(),trial=vec()
+  let scale,a,b,hint,supination,swing,resting,keys,picking,bellows,quiet,prevRoll=0,prevUpper=0
 
-  function solve(end,length){
+  function solve(end,length,dt){
     axis.subVectors(end,socket)
     const distance=axis.length()
     if(distance>1e-6)axis.divideScalar(distance)
@@ -158,6 +171,7 @@ function makeArm(body,side,sign){
     const free=resting*clamp((-axis.y-.52)/.34)
     pole.copy(right).multiplyScalar((.31+.45*front)*(1-.47*swing)*(1-.92*free)*(1-.87*keys)+.83*lift-supination*(.47+.41*front+.56*lift))
       .addScaledVector(back,.94-.55*lift-.39*front-.48*supination)
+    pole.addScaledVector(right,(body.who==='nia'?-.37:-.092)*quiet)
     pole.y-=.32+.63*front+.35*clamp(-out)+.48*supination
     // Carry the picking forearm over the upper bout, clear of the soundboard.
     if(bellows)pole.lerp(tmp.copy(right).multiplyScalar(1.25).addScaledVector(back,-.32),bellows)
@@ -173,10 +187,38 @@ function makeArm(body,side,sign){
       const amount=clamp(tmp.length()/(.07*scale))
       pole.lerp(tmp.normalize(),amount).normalize()
     }
-    joint.copy(socket).addScaledVector(axis,along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)))
+    const radius=Math.sqrt(Math.max(0,a*a-along*along))
+    // Rotate about shoulder-to-wrist, conserving both link lengths. Search
+    // the nearest clear elbow on its circle only in a folded, loaded pose.
+    if(dt&&leg&&!keys&&radius>.012&&knee.y>Math.min(socket.y,end.y)-.32){
+      const cut=.112*scale
+      const gap=dir=>{
+        candidate.copy(socket).addScaledVector(axis,along).addScaledVector(dir,radius)
+        return segmentDistance2(candidate,end,hip,knee)
+      }
+      let distance=gap(pole)
+      if(distance<cut*cut){
+        best.copy(pole)
+        for(let i=1;i<=9&&distance<cut*cut;i++)for(const sign of [-1,1]){
+          trial.copy(pole).applyAxisAngle(axis,i*sign*.19)
+          const d=gap(trial)
+          if(d>distance){distance=d;best.copy(trial)}
+        }
+        pole.copy(best)
+      }
+    }
+    if(dt&&lastPole.lengthSq()>.5&&!keys&&!picking){
+      tmp.copy(lastPole).addScaledVector(axis,-lastPole.dot(axis))
+      if(tmp.lengthSq()>.01){
+        tmp.normalize()
+        const angle=Math.atan2(bend.crossVectors(tmp,pole).dot(axis),tmp.dot(pole))
+        pole.copy(tmp).applyAxisAngle(axis,clamp(angle,-7.5*dt,7.5*dt))
+      }
+    }
+    joint.copy(socket).addScaledVector(axis,along).addScaledVector(pole,radius)
   }
 
-  return p=>{
+  return (p,dt)=>{
     const point=sign>0?p.hand:p.left
     hint=p.elbows?.[side]
     const motor=p.motor?.[side],j=p.joints,held=sign>0?p.held:p.heldLeft||(p.brace===side&&p.held)
@@ -209,7 +251,10 @@ function makeArm(body,side,sign){
     const hang=clamp((-axis.y-.22)/.30),relax=clamp(p.motor?.pose?.relax??p.posture?.relax??.62)
     // Support the shoulder at the clavicle. A reach owns the whole girdle.
     const support=broad&&!j?.[side+'Wrist']&&!j?.torsoYaw?hang*resting*(1-swing)*(p.motor?.pose?.stance||0):0
-    base.addScaledVector(right,.005*support*scale)
+    // Settle the shoulder girdle over the ribs only in unoccupied stance.
+    quiet=resting*hang*(1-swing)*(p.motor?.pose?.stance||0)*(j?.torsoYaw||j?.[side+'Wrist']?0:1)
+    const glideX=.005*support-(body.who==='nia'?.046:.019)*quiet
+    base.addScaledVector(right,glideX*scale)
     clavDir.copy(unit).multiplyScalar(width).addScaledVector(back,-scale*.10*clamp(-axis.dot(back),-.08,.52))
     clavDir.addScaledVector(back,-scale*.009*hang*relax)
     clavDir.y+=scale*(.078*clamp(axis.y+.25,0,.80)-(.005+.019*relax)*hang+.005*support)
@@ -257,14 +302,43 @@ function makeArm(body,side,sign){
       tmp.copy(nib.forward).addScaledVector(palmN,-tmp.dot(palmN))
       handDir.lerp(tmp.normalize(),nib.weight).normalize()
     }
+    if(motor?.salute){
+      tmp.copy(right).multiplyScalar(-.84).setY(.54)
+      tmp.addScaledVector(palmN,-tmp.dot(palmN))
+      handDir.lerp(tmp.normalize(),motor.salute).normalize()
+    }
+    if(motor?.pressing){
+      // Splay across the face instead of turning the fingertips through it.
+      tmp.copy(right).multiplyScalar(-.64).setY(.77)
+      tmp.addScaledVector(palmN,-tmp.dot(palmN))
+      handDir.lerp(tmp.normalize(),motor.pressing*.8).normalize()
+    }
     if(motor?.follow)handDir.applyAxisAngle(palmN,clamp(motor.follow,-.11,.11))
     if(motor?.keyed&&finite(motor.axis)){
       tmp.copy(motor.axis).addScaledVector(palmN,-palmN.dot(motor.axis))
       if(tmp.lengthSq()>.01)handDir.lerp(tmp.normalize(),clamp(motor.keyed)).normalize()
     }
+    const pads=/^phone\d+$/.test(held)?phoneGrip(p,sign,handDir,palmN,target):null
     frame(handQ,handDir,palmN).multiply(handBind)
+    // A nearly end-on palm is ambiguous. Rotate around the contact mark
+    // before solving the wrist, without displacing keys or the tool tip.
+    if(posed&&dt&&!motor?.keyed&&!motor?.nib&&!motor?.musicAim){
+      lastHand.rotateTowards(handQ,dt*9)
+      handQ.copy(lastHand)
+      handDir.copy(forward).applyQuaternion(handQ)
+      palmN.copy(normal).applyQuaternion(handQ)
+    }else lastHand.copy(handQ)
+    posed=true
     goal.copy(palm).applyQuaternion(handQ).multiplyScalar(-scale).add(target)
 
+    let glideY=0
+    if(quiet){
+      // Preserve a small bend without ever shortening an arm segment.
+      const length=Math.sqrt(a*a+b*b+2*a*b*Math.cos(.216))
+      const down=Math.sqrt(Math.max(0,length*length-(goal.x-socket.x)**2-(goal.z-socket.z)**2))
+      glideY=clamp(quiet*(goal.y+down-socket.y),-.025*scale,.025*scale)
+      base.y+=glideY;socket.y+=glideY
+    }
     // Rotate the clavicle toward the wrist, then translate its base for any remaining
     // difference between the engine's anthropometry and this rig. Never scale a link.
     axis.subVectors(goal,socket)
@@ -277,11 +351,16 @@ function makeArm(body,side,sign){
     const extra=glide.length()-a-b+.002*scale,range=(.004+.074*clamp((p.crouch||0)/.085))*scale
     const shift=extra>range?Math.min(extra,.115*scale):Math.max(0,extra+range)**2/(4*range)
     glide.normalize().multiplyScalar(shift);socket.add(glide)
-    clav.position.copy(glide).addScaledVector(right,.005*support*scale)
+    glide.y+=glideY
+    clav.position.copy(glide).addScaledVector(right,glideX*scale)
       .applyQuaternion(inv.copy(parentQ).invert()).divideScalar(scale).add(collar.p)
     clavQ.premultiply(spin.setFromUnitVectors(unit,clavDir))
     clav.quaternion.copy(inv).multiply(clavQ)
-    solve(goal,b);lastPole.copy(pole)
+    if(leg){
+      hip.copy(leg.socket).applyMatrix4(body.root.matrixWorld)
+      knee.copy(leg.bend).applyMatrix4(body.root.matrixWorld)
+    }
+    solve(goal,b,dt);lastPole.copy(pole)
     aDir.subVectors(joint,socket).normalize()
     bDir.subVectors(goal,joint).normalize()
     bend.crossVectors(pole,axis).normalize()
@@ -300,7 +379,7 @@ function makeArm(body,side,sign){
     // wrist so the cuff cannot pinch into a ring during a power grip.
     const helper=lowerTwist?.parent===lower
     const share=helper?.49:.69
-    lowerQ.multiply(spin.setFromAxisAngle(lowerAxis,share*roll))
+    lowerQ.multiply(spin.setFromAxisAngle(lowerAxis,clamp(share*roll,-1.39,1.39)))
     lower.quaternion.copy(upperQ).invert().multiply(lowerQ)
     hand.quaternion.copy(lowerQ).invert().multiply(handQ)
     if(helper)lowerTwist.quaternion.setFromAxisAngle(lowerAxis,clamp((.86-share)*roll,-1.12,1.12)).multiply(rest[lowerTwist.name].q)
@@ -310,7 +389,7 @@ function makeArm(body,side,sign){
       prevUpper=unwrap(2*u,prevUpper)
       upperTwist.quaternion.setFromAxisAngle(upperAxis,-.40*releaseTwist(prevUpper)).multiply(rest[upperTwist.name].q)
     }
-    poseDigits(motor,j,held,handQ,target,scale)
+    poseDigits(pads?{...motor,pads,phone:true}:motor,j,held,handQ,target,scale)
   }
 }
 
@@ -327,7 +406,7 @@ function releaseTwist(angle){
   return angle-Math.sign(angle)*2*Math.PI*t
 }
 
-export function createArms(body){
-  const right=makeArm(body,'right',1),left=makeArm(body,'left',-1)
-  return {update(p,info){right(p);left(p)}}
+export function createArms(body,legs){
+  const right=makeArm(body,'right',1,legs?.[1]),left=makeArm(body,'left',-1,legs?.[0])
+  return {update(p,info){right(p,info?.dt);left(p,info?.dt)}}
 }

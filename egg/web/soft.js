@@ -108,7 +108,7 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
   }
 
   const near=meshes.filter(m=>!m.name.startsWith('Far_')&&!m.parent?.name.startsWith('Far_'))
-  const find=role=>near.find(m=>m.material.name.toLowerCase().replace(/\.\d+$/,'')===role)
+  const find=role=>near.find(m=>m.material?.name?.toLowerCase().replace(/\.\d+$/,'')===role)
   const shirt=find('shirt'),rootInv=new Matrix4().copy(root.matrixWorld).invert()
   function layer(part,mesh,parent,centres,radii){
     if(!mesh||!parent||bones['soft_'+part+'_l']&&bones['soft_'+part+'_r'])return

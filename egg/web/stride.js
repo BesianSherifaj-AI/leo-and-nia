@@ -1,5 +1,6 @@
 // Worker-side foot contacts. A swing ends at a world-space footprint that survives turns and snapshot blending.
-import {period,travel,transfer as gaitSample,ease5} from './gait.js'
+import {recorded,period,travel,transfer as gaitSample,ease5} from './gait.js'
+import {capsuleHit,neighbours,obstacles,intersects} from './limits.js'
 import {inside,surfaces} from './places.js'
 import {B,cell,isSolid,index,floorAt} from './grid.js'
 import {topAt} from './forms.js'
@@ -36,16 +37,23 @@ export function footLevel(s,p,t){
   return Math.max(h(-.06),h(0),h(.17))
 }
 function land(s,p,t){
-  t.y=footLevel(s,p,t)
+  const sn=Math.sin(t.yaw),cs=Math.cos(t.yaw)
+  const h=d=>groundAt(s,p,t.x+sn*d,t.z-cs*d)
+  const heel=h(-.06),toe=h(.17),mid=h(0),slope=(toe-heel)/.23
+  // Three samples distinguish a continuous ramp from a tread or a lip.
+  if(Math.abs(slope)>.005&&Math.abs(slope)<.65&&Math.abs(heel+.06*slope-mid)<.004){
+    t.slope=Math.atan(slope);t.y=mid
+  }else t.y=Math.max(heel,toe,mid)
   return t
 }
 function sole(t,support=1,roll=0,pivot=0){
   // Rotate about the planted heel or metatarsals. The published point remains directly below the ankle in shoe space.
   const f=pivot*(1-Math.cos(roll))
-  return {...point(t,t.yaw,0,-pivot*Math.sin(roll),f),yaw:t.yaw,support,roll,pivot}
+  return {...point(t,t.yaw,0,-pivot*Math.sin(roll),f),yaw:t.yaw,support,roll:roll+(t.slope||0),slope:t.slope||0,pivot}
 }
 function resting(b){
-  return {...point(b,b.yaw,0,(b.pivot||0)*Math.sin(b.roll||0),-(b.pivot||0)*(1-Math.cos(b.roll||0))),yaw:b.yaw}
+  const r=(b.roll||0)-(b.slope||0)
+  return {...point(b,b.yaw,0,(b.pivot||0)*Math.sin(r),-(b.pivot||0)*(1-Math.cos(r))),yaw:b.yaw,slope:b.slope||0}
 }
 const natural={Leo:{weight:.56,lean:.026,relax:.56},Nia:{weight:-.68,lean:.046,relax:.74}}
 const finite=v=>v&&Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z)
@@ -112,7 +120,7 @@ function legGoal(s,p,side,free,dt){
     target.z=foot.z+(target.z-foot.z)*u
     const floor=footLevel(s,p,target)
     target.y=Math.max(floor,target.y)
-    foot=p.feet[side]=sole(target,u===1&&target.y-floor<.001?1:0)
+    foot=sole(target,u===1&&target.y-floor<.001?1:0)
   }
   const x=foot.x-hip.x,y=foot.y+.104-hip.y,z=foot.z-hip.z
   const d=Math.max(.0001,Math.hypot(x,y,z)),pole=finite(k)?k:point(hip,p.yaw,.035*sign,0,.4)
@@ -126,7 +134,23 @@ function legGoal(s,p,side,free,dt){
   }
   const bend=Math.sqrt(Math.max(0,.403**2-d*d/4))/Math.max(.00001,Math.hypot(a,b,c))
   const knee={x:hip.x+x*.5+a*bend,y:hip.y+y*.5+b*bend,z:hip.z+z*.5+c*bend}
+  if(free){
+    const ankle={x:foot.x,y:foot.y+.104,z:foot.z}
+    const hit=legContact(s,p,side,hip,knee,ankle)
+    if(hit){m[side].legBlock=hit;m.limit='My '+side+' leg is blocked by '+hit+'.';return}
+    p.feet[side]=foot
+  }
   ;(p.knees??={})[side]=knee
+}
+function legContact(s,p,side,hip,knee,ankle){
+  const bodies=neighbours(s,p,true)
+  const body=capsuleHit(ankle,knee,.048,bodies,side)||capsuleHit(knee,hip,.059,bodies,side)
+  if(body)return body
+  for(const box of obstacles(s,p)){
+    if(box[4]<=p.y+.003)continue
+    if(intersects(ankle,knee,box,.048)||intersects(knee,hip,box,.059))return box[0]
+  }
+  return null
 }
 export function stepFeet(s,n,dt,correction){
   const p=s.people[n],m=p.motor??={},j=p.joints||{}
@@ -143,13 +167,26 @@ export function stepFeet(s,n,dt,correction){
   const moving=speed>.005||Math.abs(spin)>.02
   g.x=p.x;g.y=p.y;g.z=p.z;g.yaw=p.yaw
   const pose=posture(s,p,n,g,dt,speed,spin)
-  const stagger=(natural[n]?.weight||0)*(1-unit(speed/.8))
+  const bracing=p.action?.op==='push'&&(!p.action.recovery||p.action.pressure>.35)
+  const stagger=bracing?1.45:(natural[n]?.weight||0)*(1-unit(speed/.8))
   const neutral=(side,lead=0)=>{
-    const yaw=p.yaw+clamp(spin*lead,-.66,.66),sign=side==='left'?-1:1
-    const q=point(p,yaw,sign*(.078-.001*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.044)
-    q.yaw=yaw+sign*(.055+Math.max(0,-sign*stagger)*.135)
+    let yaw=p.yaw+clamp(spin*lead,-.66,.66)
+    const sign=side==='left'?-1:1
+    if(lead&&p.action?.op==='turn'){
+      const a=p.action,duration=Math.max(.32,Math.abs(a.amount)/139+.14)
+      yaw=a.yaw+rad*a.amount*smooth(unit((a.t+lead-.085)/duration))
+    }
+    const q=point(p,yaw,sign*(.078+.016*pose.stance-.001*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.044)
+    const bout=s.arena?.match,f=bout?.fighters?.[bout.players.indexOf(n)]
+    if(f?.tech&&bout.phase==='play'){
+      const shoe=point(q,yaw,sign*.06,0,(f.stance==='orthodox'?-sign:sign)*(bout.game==='fencing'?.19:.135))
+      q.x=shoe.x;q.z=shoe.z
+    }
+    if(bracing){const foot=point(q,yaw,sign*.008,0,-sign*.069-.075);q.x=foot.x;q.z=foot.z}
+    q.yaw=yaw+sign*(.055+.067*pose.stance+Math.max(0,-sign*stagger)*.135)
     return q
   }
+  for(const side of sides)if(m[side]?.legBlock)delete m[side].legBlock
   if(reset||!p.feet.left||!p.feet.right||g.swing&&!g.swing.other){
     p.feet={left:sole(neutral('left')),right:sole(neutral('right'))}
     delete g.swing;g.drive=g.shift=g.turn=0
@@ -167,6 +204,10 @@ export function stepFeet(s,n,dt,correction){
   const small=look?.body?look.body==='woman':n==='Nia'||look?.size<.98
   const follow=1-Math.exp(-Math.max(0,dt)*15)
   const load=(m.left?.load||0)+(m.right?.load||0)
+  const energy=s.minds?.[n]?.mood?.energy??82
+  const tired=Math.max(unit((60-energy)/60),m.left?.legFatigue||0,m.right?.legFatigue||0)
+  const liveliness=clamp(((s.minds?.[n]?.mood?.fun??60)-60)/80,-.6,.5)
+  const style=(small?1.05:.96)*(1-.24*tired+.11*liveliness)
   g.drive=(g.drive||0)+(unit(speed/1.65)- (g.drive||0))*follow
   m.drive=g.drive
   m.close=0
@@ -174,22 +215,24 @@ export function stepFeet(s,n,dt,correction){
   const floor=p.ground||p.action?.op==='getup'
   const squat=seat||floor||p.ride?0:unit((p.crouch||0)/.65)
   // Stand by shifting the chest over the feet before unloading the seat.
-  const transfer=seat&&!m.stool?Math.sin(Math.PI*(p.action?.op==='stand'?seat**1.52:seat**.82)):0
+  const transfer=seat&&!m.stool?Math.sin(Math.PI*(p.action?.op==='stand'?seat**1.52:recorded('sitting',seat,.27))):0
+  const push=p.action?.op==='push'?p.action.pressure||0:0
+  if(push)m.advance+=.019*push*follow
   const impact=m.landing||0
-  if(impact>0)g.impact=clamp(impact*.051,0,.22)
-  g.impact=(g.impact||0)*Math.exp(-dt*8)
+  if(impact>0)g.impact=clamp(impact*.073,0,.28)
+  g.impact=(g.impact||0)*Math.exp(-dt*6)
   g.compression=(g.compression||0)+((g.impact||0)-(g.compression||0))*follow
   const drive=clamp(forward/Math.max(.001,dt)/1.65,-.65,1)
   // A short inertial counter-lean as the body accelerates and brakes.
   const impulse=drive-(g.driveAlong||0)
   g.driveAlong=(g.driveAlong||0)+impulse*(1-Math.exp(-dt*6))
   g.incline=(g.incline||0)+((.068+.115*run)*drive+.102*impulse-(g.incline||0))*follow
-  m.lean=g.incline+.56*transfer+.48*squat+(floor?.22*smooth(unit(p.crouch/.62)):p.ride?.10:0)+(p.asleep?.15:0)-Math.min(.095,load*.023)+g.compression
+  m.lean=.065*tired*g.drive+g.incline+.56*transfer+.48*squat+(floor?.22*smooth(unit(p.crouch/.62)):p.ride?.10:0)+(p.asleep?.15:0)-Math.min(.095,load*.023)+g.compression
   // Beyond a deep squat the remaining reach comes from the trunk, not the hips sinking to ankle height.
   // Blend the hinge into a deep squat without a change in slope.
   const bend=p.crouch-.49
   const fold=floor||seat?0:bend>.11?bend:bend<-.11?0:(bend+.11)**2/.44
-  m.lean+=fold*1.83+pose.lean+g.reachLean
+  m.lean+=.226*push+fold*1.83+pose.lean+g.reachLean
   // The palm remains a world target. The rib cage rotates toward it,
   // while the pelvis stays inside the stance.
   let effort=0,sideReach=0
@@ -299,6 +342,7 @@ export function stepFeet(s,n,dt,correction){
   }else if(chair||floor){
     delete g.swing
     p.knees={}
+    if(chair&&!chair.desk&&!m.stool&&!g.seatFeet)g.seatFeet={left:resting(p.feet.left),right:resting(p.feet.right)}
     // A shorter shin cannot keep the shoe on the floor and the hip on this
     // fixed bench. Unload the feet as the seat takes the weight.
     const hang=chair?Math.max(0,1-(s.cast?.[n]?.look?.size||1))*smooth(seat):0
@@ -312,6 +356,7 @@ export function stepFeet(s,n,dt,correction){
         smooth(unit((progress-(sign<0?.08:.54))/.46))
       const foot=point(chair||p,yaw,sign*(floor?.203:.103),surfaces.bench.top*hang,floor?.542+sign*.07:.012-.485*hang)
       foot.yaw=yaw+sign*(floor?.275:.055)
+      if(chair&&g.seatFeet&&!hang)Object.assign(foot,g.seatFeet[side])
       if(m.stool){
         const start=neutral(side),end=point(p,yaw,sign*.113,0,.319+sign*.022)
         if(side==='right'&&finite(m.pedal)){
@@ -343,10 +388,16 @@ export function stepFeet(s,n,dt,correction){
   }else if(p.air||p.vy>0||p.ride){
     delete g.swing
     const lift=p.ride?0:unit(1-Math.abs(p.vy||0)/4)
+    const toe=p.ride?0:smooth(unit((p.vy||0)/3.95))*smooth(unit((3.95-(p.vy||0))/.97))
     for(const side of sides){
       const foot=neutral(side),sgn=side==='left'?-1:1
       const t=point(foot,p.yaw,0,.115*lift,p.ride?.385:-.105*lift+sgn*.036*lift)
-      p.feet[side]=sole({...t,yaw:foot.yaw},0,-.34*lift)
+      const pedal=p.ride&&p.pedals
+      if(pedal){
+        const a=pedal.cycle
+        const at=point(p,p.yaw,sgn*.086,pedal.y-p.y+(a==null?0:sgn*.143*Math.sin(a)),pedal.reach+(sgn>0?pedal.press:0)+(a==null?0:sgn*.143*Math.cos(a)))
+        p.feet[side]=sole({...at,yaw:p.yaw},0,a==null?-.16:0)
+      }else p.feet[side]=sole({...t,yaw:foot.yaw},0,-.38*lift-.39*toe,toe*.145)
     }
     g.off=true
   }else if(live){
@@ -362,7 +413,15 @@ export function stepFeet(s,n,dt,correction){
       const hip=point(p,p.yaw,sign*.103,.91-p.crouch*.72,0)
       const knee=point(hip,p.yaw,0,-.403*Math.cos(a),.403*Math.sin(a))
       const foot=point(knee,p.yaw,0,-.403*Math.cos(a-b)-.104,.403*Math.sin(a-b))
+      const start=neutral(side),entry=1-smooth(unit((Math.abs(a)+Math.abs(b))/.39))
+      foot.x+=entry*(start.x-hip.x);foot.z+=entry*(start.z-hip.z)
       if(!lifted&&foot.y>p.y+.001&&(a||b)){
+        const blocked=legContact(s,p,side,hip,knee,{...foot,y:foot.y+.104})
+        if(blocked){
+          m[side].legBlock=blocked
+          m.limit='My '+side+' leg is blocked by '+blocked+'.'
+          continue
+        }
         lifted=true;p.knees[side]=knee;sway=-sign*.09
         const roll=(j[side+'Ankle']||0)*rad
         foot.yaw=p.yaw
@@ -377,14 +436,16 @@ export function stepFeet(s,n,dt,correction){
         const v=neutral(side),b=p.feet[side]
         return gap(v,b)+.12*Math.abs(wrap(v.yaw-b.yaw))
       }
-      const leadSide=!g.travelling&&(across>.5||Math.abs(spin)>.02)?((across>.5?lateral:spin)>0?'right':'left'):g.next
+      const lateralStep=p.action?.op==='sidestep'
+      const leadSide=!g.travelling&&lateralStep?(p.action.amount>0?'right':'left'):!g.travelling&&(across>.5||Math.abs(spin)>.02)?((across>.5?lateral:spin)>0?'right':'left'):g.next
       const side=correction?.side||(moving?leadSide:error('left')>error('right')?'left':'right')
       if(moving||correction||!g.holdStep&&error(side)>.006){
         const first=!g.travelling
         const action=p.action,planned=action?.pace&&(action.op==='walk'||action.op==='sidestep')
-        const pace=planned?Math.max(speed,action.pace*.84):speed
+        const running=action?.runSpeed>0&&action.runLeft>.05
+        const pace=running?Math.min(3.3,speed+.97):planned?Math.max(speed,action.pace*.84):speed
         g.steps=(g.steps||0)+1
-        const timing=period(pace,spin,across,forward<0?1:0,small,g.steps)
+        const timing=Math.min(action?.op==='turn'?.285:1,period(pace,spin,across,forward<0?1:0,small,g.steps))
         const other=side==='left'?'right':'left'
         const base=resting(p.feet[other])
         // Shorten the next transfer if a stop, sidestep or reversal left the support foot behind.
@@ -398,15 +459,28 @@ export function stepFeet(s,n,dt,correction){
           const fix=point(dest,p.yaw,0,0,-Math.abs(stagger)*.031+(side==='left'?-1:1)*stagger*.044)
           dest.x=fix.x;dest.z=fix.z
         }
-        const remaining=planned?travel(action,action.t+lead)-action.travel:speed*lead
+        const remaining=running?Math.min(action.runLeft+(action.runLeft<.93?.082:0),duration*Math.min(3.3,speed+duration*3.9)+Math.min(.175,(speed+duration*8.2)*.077)):
+          planned?travel(action,action.t+lead)-action.travel:speed*lead
         const advance=Math.min(Math.max(0,remaining),1.52)/Math.max(.000001,dist)
         dest.x+=dx*advance;dest.z+=dz*advance
+        if(lateralStep){
+          // The trailing foot closes the gap and never overtakes the lead
+          // foot. Use the command sign even on the first slow ramp sample.
+          const sign=side==='left'?-1:1,c=Math.cos(p.yaw),sn=Math.sin(p.yaw)
+          const spacing=sign*((dest.x-base.x)*c+(dest.z-base.z)*sn)
+          const fix=sign*Math.max(0,.157-spacing)
+          dest.x+=fix*c;dest.z+=fix*sn
+        }
+        if(action?.op==='turn'){
+          const vx=dest.x-base.x,vz=dest.z-base.z,gap=Math.hypot(vx,vz)
+          if(gap<.156&&gap>.001){dest.x+=vx*(.156/gap-1);dest.z+=vz*(.156/gap-1)}
+        }
         if(correction){dest.x=correction.x;dest.z=correction.z}
         land(s,p,dest)
         g.swing={side,other,start:resting(p.feet[side]),base,dest,elapsed:0,duration,moving,catch:!!correction,
           release:p.feet[side].roll||0,strike:p.feet[other].roll||0,fromDrop:g.lastDrop||0,
           vx:dx/dt,vz:dz/dt,
-          push:unit(forward/Math.max(.000001,dist))*unit(pace/1.33),run,speed:pace,planned:!!planned,first}
+          push:unit(forward/Math.max(.000001,dist))*unit(pace/1.33),run:running?(first?.48:unit((pace-1.88)/1.2))*unit(action.runLeft/.88):run,speed:pace,planned:!!planned||running,first}
         g.next=other
       }
     }
@@ -436,24 +510,32 @@ export function stepFeet(s,n,dt,correction){
       // Preserve forward ankle speed until late swing, then round the
       // final few centimetres into a stationary heel contact.
       const end=unit((t-.86)/.14)
-      const u=smooth(t)-sample.drive*(.045*arc+(.44+.39*a.run)*t*t*t*(1-t)*(1-end*end))
+      const u=smooth(t)-sample.drive*((.045-.137*a.run)*arc+(.44-.19*a.run)*t*t*t*(1-t)*(1-end*end))
       const rise=d.y-b.y,h=smooth(rise>.18?unit(t*2.4):rise<-.18?unit((t-.55)/.45):t)
-      const foot={x:b.x+(d.x-b.x)*u,y:b.y+rise*h,z:b.z+(d.z-b.z)*u,yaw:wrap(b.yaw+wrap(d.yaw-b.yaw)*u)}
-      foot.y+=sample.height+.008*sample.drive*(1-a.run)*Math.sin(Math.PI*unit(t/.135))**2
-      const roll=sample.roll
+      const foot={x:b.x+(d.x-b.x)*u,y:b.y+rise*h,z:b.z+(d.z-b.z)*u,slope:(b.slope||0)*(1-u)+(d.slope||0)*u,yaw:wrap(b.yaw+wrap(d.yaw-b.yaw)*u)}
+      // A turning foot curves around the planted shin, instead of cutting
+      // the chord through it. Stay on the chosen side of the support foot.
+      if(p.action?.op==='turn'&&t<1){
+        const dx=foot.x-base.x,dz=foot.z-base.z,d=Math.hypot(dx,dz)
+        if(d<.148&&d>.00001){foot.x+=dx*(.148/d-1);foot.z+=dz*(.148/d-1)}
+      }
+      foot.y+=sample.height+.052*a.run*arc+.008*sample.drive*(1-a.run)*Math.sin(Math.PI*unit(t/.135))**2
+      const pivoting=p.action?.op==='turn'?unit(Math.abs(spin)/1.9):0
+      const roll=sample.roll-.27*pivoting*arc
       p.feet[side]=sole(foot,t>=1?1:0,roll,roll<0?.145:-.058)
-      const tilt=sample.tilt
-      const flight=a.run*smooth(unit((t-.49)/.51))
+      const flight=a.run*smooth(unit((t-.41)/.59))
+      const tilt=sample.tilt-.46*flight-.175*pivoting*arc
       const support=sole(base,flight>0?0:1,tilt,tilt<0?.145:-.058)
-      support.y+=flight*.142
+      support.y+=flight*.159
       // Recover the heel under the thigh in flight instead of stretching
       // the trailing leg back to a footprint which no longer bears weight.
-      support.x+=flight*.20*a.vx/Math.max(.01,a.speed||speed)
-      support.z+=flight*.20*a.vz/Math.max(.01,a.speed||speed)
+      support.x+=flight*.27*a.vx/Math.max(.01,a.speed||speed)
+      support.z+=flight*.27*a.vz/Math.max(.01,a.speed||speed)
       p.feet[other]=support
       const sign=side==='left'?1:-1
-      sway=sign*(.032+.006*a.run)*arc
-      const runDrop=.059+.018*Math.sin(Math.PI*unit(t/.78))**2
+      sway=sign*(.032+.006*a.run+.026*pivoting+.023*across)*arc
+      m.drop+=.041*across*arc+.016*pivoting*arc
+      const runDrop=.050+.036*sample.rebound
       const loadDrop=a.moving?sample.drop*(1-a.run)+runDrop*a.run:.005*arc
       g.lastDrop=loadDrop+((a.fromDrop||0)-loadDrop)*(1-ease5(unit(t/.31)))
       m.drop+=g.lastDrop
@@ -480,6 +562,13 @@ export function stepFeet(s,n,dt,correction){
     }
     g.travelling=moving
   }
+  if(push&&!g.swing&&p.feet.right.support){
+    // Transfer the rear support onto the metatarsals as the knee travels.
+    // Preserve the original footprint when unloading the heel.
+    g.flat??={};g.flat.right=p.feet.right
+    p.feet.right=sole(resting(p.feet.right),1,-.23*push,.145)
+  }
+  if(!chair)delete g.seatFeet
   if(!sample)g.lastDrop=0
   if(g.balance&&!seat&&!floor&&!p.air&&!p.ride){
     const {x,z}=g.balance,cs=Math.cos(p.yaw),sn=Math.sin(p.yaw)
@@ -487,7 +576,7 @@ export function stepFeet(s,n,dt,correction){
     sway+=clamp((x*cs+z*sn)*.11,-.075,.075)
     m.lean-=clamp((x*sn-z*cs)*.13,-.16,.16)
   }
-  if(!live&&!p.knees&&!fall)sway+=.078*pose.weight+.038*lateral*unit(speed/2)+g.reachSide
+  if(!live&&!p.knees&&!fall)sway+=(p.posture?.weight!=null?.078:.029)*pose.weight+.038*lateral*unit(speed/2)+g.reachSide
   // Follow a requested dance sway through the hips. A freeze, authored
   // joint frame, or stationary arm cue supplies no extra beat.
   if(task==='dance'&&!p.air&&!p.posture&&(!p.action.moves||p.action.moves[p.action.index]?.move==='sway'))
@@ -502,11 +591,11 @@ export function stepFeet(s,n,dt,correction){
   g.turn=(g.turn||0)+(turn-(g.turn||0))*follow
   m.shift=g.shift;m.turn=g.turn
   const smoothCycle=(key,want)=>{const old=cycle[key]||0;cycle[key]=old+(want-old)*follow}
-  smoothCycle('arm',(sample?.arm||0)/(1+.16*load))
-  smoothCycle('elbow',.87*run)
+  smoothCycle('arm',style*(sample?.arm||0)/(1+.16*load))
+  smoothCycle('elbow',Math.max(0,sample?.elbow||0)*(1-.13*tired))
   smoothCycle('bank',(sample?.bank||0)-(g.corner||0))
   smoothCycle('nod',(sample?.nod||0)+.006*pose.stance*Math.sin(g.idle*1.16))
-  smoothCycle('twist',g.workTurn-(g.tracking?.turn||0)-clamp(spin*.046,-.135,.135))
+  smoothCycle('twist',.32*(sample?.turn||0)+g.workTurn-(g.tracking?.turn||0)-clamp(spin*.046,-.135,.135)*(1+.23*Math.sin(Math.PI*recorded('pivoting',unit(g.swing?.elapsed/(g.swing?.duration||1)||0),.75))))
   let lower=0
   if(live){
     const q=p.goals[free+'Foot']
@@ -537,8 +626,8 @@ export function stepFeet(s,n,dt,correction){
       h.kneeError=gap(q,knee)
     }else delete h.kneeError
     if((h.footError||0)>.015||(h.kneeError||0)>.015){
-      h.legClipped=!live?'leg in use':side!==free?'supporting weight':
-        foot?.y<p.y?'ground':'leg reach or speed'
+      h.legClipped=h.legBlock||(!live?'leg in use':side!==free?'supporting weight':
+        foot?.y<p.y?'ground':'leg reach or speed')
     }else delete h.legClipped
   }
   // Transfer weight onto the balls of the feet for high, distant work such as writing overhead.

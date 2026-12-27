@@ -1,6 +1,8 @@
+import {arenaSpace} from './arenaSite.js'
 // The block world outside. Half-metre cells that anyone can place, dig, stand on and wire up.
 // Plain data in `s.grid.cells`, keyed "x,y,z". A cell is [kind, direction, on, data].
-import {land,lots,plot,pond,pitch,boardSpots,campfire,trees} from './places.js'
+import {denied} from './locks.js'
+import {land,lots,plot,pond,pitch,boardSpots,campfire,trees,treeHidden,onArena} from './places.js'
 import {extendCatalogue,section} from './blockcatalog.js'
 import {bindTypes,resolveBlock,react,blockLabel} from './blockkit.js'
 import {formAt,topAt,near as formsNear} from './forms.js'
@@ -85,8 +87,18 @@ function note(m,k,x,y,z,c){
 }
 export const freshGrid=()=>({cells:{},makes:[],spin:{},shots:[],darts:[],stores:{},notes:{},code:{}})
 export const cell=(s,x,y,z)=>index(s).map.get(number(x,y,z))
+const recorders=new WeakMap()
+export function recordCells(s,work){
+  const before=new Map(),cells=s.grid.cells
+  recorders.set(s,before)
+  let result
+  try{result=work()}finally{recorders.delete(s)}
+  if(cells!==s.grid.cells)for(const k in cells)before.set(k,cells[k])
+  return {result,before}
+}
 export function put(s,x,y,z,c){
   const m=index(s),k=key(x,y,z)
+  const log=recorders.get(s);if(log&&!log.has(k))log.set(k,s.grid.cells[k]?.slice()||null)
   if(c)s.grid.cells[k]=c;else delete s.grid.cells[k]
   note(m,k,x,y,z,c);m.changed.add(k);m.seen.add(k);m.dirty=true
   for(const [dx,dy,dz] of dirs)if(kinds[cell(s,x+dx,y+dy,z+dz)?.[0]]?.falls)m.falling.add(key(x+dx,y+dy,z+dz))
@@ -98,6 +110,7 @@ export const count=s=>index(s).map.size
 // Land where nothing may be placed: the Egg, its terrace, the pond, trees and finished pieces.
 export function reserved(s,x,z){
   const px=(x+.5)*B,pz=(z+.5)*B,r=Math.hypot(px,pz)
+  if(onArena(s,px,pz,B/2))return 'the arena'
   if(r>land.edge-1)return 'the end of the land'
   if(r<land.shell+.6)return 'the Egg'
   if(pz>6&&pz<land.gate+1&&Math.abs(px)<2.4)return 'the terrace'
@@ -105,7 +118,7 @@ export function reserved(s,x,z){
   if(Math.abs(px-pitch.x)<pitch.rx+1&&Math.abs(pz-pitch.z)<pitch.rz+.6)return 'the football pitch'
   if(Math.hypot(px-campfire.x,pz-campfire.z)<1)return 'the campfire'
   if(boardSpots.some(b=>b.id!=='wall'&&Math.hypot(px-b.x,pz-b.z)<2.6))return 'the garden board'
-  if(trees.some((t,i)=>!s.grid.felled?.includes(i)&&Math.hypot(px-t.x,pz-t.z)<.7))return 'a tree'
+  if(trees.some((t,i)=>!treeHidden(s,i)&&Math.hypot(px-t.x,pz-t.z)<.7))return 'a tree'
   if(s.world.some(w=>Math.hypot(px-lots[w.lot].x,pz-lots[w.lot].z)<5.4))return 'a finished piece'
   return ''
 }
@@ -172,12 +185,15 @@ export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y
 // Checks one placement and explains a refusal in words a resident can use.
 // Corners and edges hold a block too. `held` is for a design that was checked as a whole before.
 const around=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)around.push([x,y,z])
+export const cellLock=(s,who,x,y,z)=>s.locks?denied(s,who,{lo:[x*B,y*B,z*B],hi:[(x+1)*B,(y+1)*B,(z+1)*B]}):''
 export function canPlace(s,x,y,z,kind,held,replacing=false){
+  const lock=cellLock(s,'You',x,y,z);if(lock)return lock
   if(![x,y,z].every(Number.isInteger))return 'Use whole numbers.'
   kind=resolveBlock(s,kind)||kind
   if(!Object.hasOwn(kinds,kind)||kinds[kind].hidden||kinds[kind].version&&!Object.hasOwn(s.grid.types||{},kind))return 'There is no block called '+kind+'.'
   if(y<0||y>=TOP)return 'That is too '+(y<0?'low.':'high.')
-  const where=reserved(s,x,z);if(where)return 'Nothing can stand on '+where+'.'
+  const where=reserved(s,x,z);if(where==='the arena')return arenaSpace(s)
+  if(where)return 'Nothing can stand on '+where+'.'
   if(!replacing&&cell(s,x,y,z))return 'There is already '+blockLabel(cell(s,x,y,z)[0])+' there.'
   if(y>0&&!held&&!around.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
   const k=kinds[kind]
@@ -204,6 +220,7 @@ export function place(s,x,y,z,kind,dir=0,data=0,held=false){
   return ''
 }
 export function dig(s,x,y,z){
+  if(cellLock(s,'You',x,y,z))return null
   const c=cell(s,x,y,z)
   if(!c)return null
   if(c[0]==='head'){const [a,b,d]=dirs[c[1]],q=cell(s,x-a,y-b,z-d);if(q&&(q[0]==='piston'||q[0]==='sticky'))put(s,x-a,y-b,z-d,null);put(s,x,y,z,null);return q||c}
@@ -216,7 +233,7 @@ export function dig(s,x,y,z){
   put(s,x,y,z,null)
   // Loose parts on top fall apart with their support.
   const up=cell(s,x,y+1,z)
-  if(up&&!kinds[up[0]].solid&&!kinds[up[0]].climb)put(s,x,y+1,z,null)
+  if(up&&!cellLock(s,'You',x,y+1,z)&&!kinds[up[0]].solid&&!kinds[up[0]].climb)put(s,x,y+1,z,null)
   return c
 }
 // What somebody can do by hand: flip a lever, press a button, open a door, sound a note.

@@ -1,4 +1,5 @@
 """Read-only help built from the same operations and observations offered this turn."""
+import abilities
 import act
 import hands
 from safety import tidy
@@ -56,6 +57,10 @@ def help_for(c, target):
     """Unknown names never fall through to a different target or to execution."""
     key = str(target or "").strip()
     rows = {row["properties"]["do"]["enum"][0]: row for row in act.steps_schema(c, listed=True)["anyOf"]}
+    if key == "arena":
+        return abilities.help_for(key) + act.ability_arena.menu(c)
+    if key.lower() in abilities.ABILITIES:
+        return "\n".join(t for t in (_usage(rows[key]) + "." if key in rows else "", abilities.help_for(key)) if t)
     if key in rows:
         return (_usage(rows[key]) + ". " + NEEDS.get(key, "")).strip()
     if key in NEEDS:

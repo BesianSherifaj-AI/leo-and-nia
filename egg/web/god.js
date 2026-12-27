@@ -1,3 +1,4 @@
+import {arenaSpace} from './arenaSite.js'
 import {isMachine} from './circuits.js'
 import {printLines} from './garmentState.js'
 // Everything the host may do to the world. One function per command, all plain state changes,
@@ -7,10 +8,11 @@ import {addResident,removeResident,look,voice,checkName} from './cast.js'
 import {catalog} from './agenda.js'
 import {goalFor,activityRequest} from './life.js'
 import {quick} from './orders.js'
-import {kinds,place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
+import {bounds,denied,bump} from './locks.js'
+import {recordCells,cellLock,kinds,place,dig,press,put,cell,floorAt,canPlace,freshGrid} from './grid.js'
 import {gadgets,machines,stamp,spawnThing,characters} from './kits.js'
 import {removeThing,useThing,whereIs} from './open.js'
-import {landmarks,land,weathers,moods,homes} from './places.js'
+import {landmarks,land,weathers,moods,homes,onArena} from './places.js'
 import {addForm,dropForm,checkForm} from './forms.js'
 import {formTools,clearSite,startPrint,storeAt} from './store.js'
 import {hostDesk} from './deskedit.js'
@@ -118,9 +120,9 @@ export function god(s,life){
     need(old);const name=checkName(s,raw);life.cancel(old);halt(s,old)
     // Every place that holds the old name as a key or as a whole value gets the new one.
     const swap=v=>v===old?name:Array.isArray(v)?(typeof v[0]==='number'?v:v.map(swap)):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k===old?name:k,swap(x)])):v
-    for(const k of ['people','minds','cast','skills','drafts','hoops','game','chat','gallery','album','world','history','events','credits','bonds','things','notes2','soccer','requests'])if(s[k])s[k]=swap(s[k])
+    for(const k of ['people','minds','cast','skills','drafts','hoops','game','chat','gallery','album','world','history','events','credits','bonds','things','notes2','soccer','requests','forms','locks','plans','bin','preview'])if(s[k])s[k]=swap(s[k])
     s.grid.makes=swap(s.grid.makes)
-    life.forget(old);life.welcome(name);s.heavy++;s.thingRev=(s.thingRev||0)+1;cast();return name
+    life.forget(old);life.welcome(name);bump(s);s.formRev=(s.formRev||0)+1;s.heavy++;s.thingRev=(s.thingRev||0)+1;cast();return name
   }
   function edit(n,o={}){
     need(n);const c=s.cast[n]
@@ -170,26 +172,39 @@ export function god(s,life){
   // ---------- The world ----------
   const cube=v=>{const c=[0,1,2].map(i=>Math.round(Number(v?.[i])));if(!c.every(Number.isInteger))throw Error('Choose a cell first.');return c}
   // Every change by hand can be taken back, as long as nobody else changed the same cell since.
-  const journal=[],copy=c=>c?[...c]:null,same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null)
+  const journal=[],future=[],copy=c=>c?[...c]:null,same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null)
   function track(work){
-    const before={};for(const [k,c] of Object.entries(s.grid.cells))before[k]=[...c]
-    const out=work(),rows=[],now=s.grid.cells
-    for(const k in now)if(!same(before[k],now[k]))rows.push([k,copy(before[k]),copy(now[k])])
-    for(const k in before)if(!now[k])rows.push([k,before[k],null])
-    if(rows.length){journal.push(rows);if(journal.length>40)journal.shift()}
-    return out
+    const {result,before}=recordCells(s,work),rows=[]
+    for(const [k,c] of before)if(!same(c,s.grid.cells[k]))rows.push([k,copy(c),copy(s.grid.cells[k])])
+    if(rows.length){journal.push(rows);future.length=0}
+    return result
   }
-  function undo(){
-    const rows=journal.pop();if(!rows)throw Error('There is nothing to take back.')
-    if(rows.form){dropForm(s,rows.form);return 1}
-    for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],then?.[0]))put(s,...k.split(',').map(Number),was)
-    return rows.length
+  function undo(redo=false){
+    const from=redo?future:journal,to=redo?journal:future,rows=from.at(-1)
+    if(!rows)throw Error('There is nothing to '+(redo?'redo.':'take back.'))
+    if(rows.form){if(!dropForm(s,rows.form))throw Error('That form is missing or locked.');from.pop();return 1}
+    for(const [k] of rows){const why=cellLock(s,'You',...k.split(',').map(Number));if(why)throw Error(why)}
+    for(const [k,was,then] of rows)if(redo?then:was){
+      const [x,,z]=k.split(',').map(Number)
+      if(onArena(s,x*.5+.25,z*.5+.25,.25))throw Error(arenaSpace(s))
+    }
+    for(const [k,was,then] of rows)if(same(s.grid.cells[k]?.[0],(redo?was:then)?.[0]))put(s,...k.split(',').map(Number),copy(redo?then:was))
+    to.push(from.pop());return rows.length
   }
-  const block=(what,...a)=>['press','undo'].includes(what)?what==='undo'?void undo():change(what,...a):track(()=>change(what,...a))
+  const block=(what,...a)=>what==='press'?change(what,...a):['undo','redo'].includes(what)?void undo(what==='redo'):track(()=>change(what,...a))
+  function checkLock(t){
+    const why=denied(s,'You',bounds(s,t),t.id)
+    if(why)throw Error(why)
+  }
   function change(what,at,kind,dir,data){
+    if(['clear','make'].includes(what)&&s.locks){
+      if(s.locks.areas.length)throw Error('Unlock protected areas before clearing sites.')
+      for(const f of s.forms||[])checkLock(f)
+    }
     if(what==='clear'){s.grid={...freshGrid(),types:s.grid.types,fabricator:s.grid.fabricator};s.prints=[];if(s.forms?.length){s.forms=[];s.formRev=(s.formRev||0)+1}s.noteRev=(s.noteRev||0)+1;s.heavy++;s.blockRev=(s.blockRev||0)+1;return}
     if(what==='make'){const m=s.grid.makes.find(m=>m.id===at);if(!m)return;clearSite(s,m);s.prints=(s.prints||[]).filter(q=>q.make!==m.id);s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++;return}
     const [x,y,z]=cube(at)
+    if(what==='tune'&&cellLock(s,'You',x,y,z))throw Error('This area is locked.')
     if(what==='place'){const why=place(s,x,y,z,kind,num(dir,0,5,0),num(data,0,99,0));if(why)throw Error(why)}
     else if(what==='fill'){
       // `kind` is the other corner here, `dir` the kind of block. The host may fill a lot at once.
@@ -206,15 +221,18 @@ export function god(s,life){
     if(what==='spawn'){
       const design=typeof a==='string'?gadgets[a]||s.things.find(t=>t.id===a):a
       if(!design)throw Error('There is no such gadget.')
+      const lock=denied(s,'You',bounds({},{...design,...spotIn(at)}));if(lock)throw Error(lock)
       const p=spotIn(at),big=design.size==='big'||design.size==='ride',free=housing(s).free(p)
       if(big&&Math.hypot(free.x,free.z)<land.shell+1.2)throw Error('That is too big for the room. Choose a place outside.')
       return spawnThing(s,design,{...free,y:floorAt(s,free.x,free.z,p.y||0)},0)
     }
     const t=s.things.find(t=>t.id===a);if(!t)throw Error('That gadget is gone.')
+    if(['move','drop'].includes(what))checkLock(t)
     if(what==='drop'){for(const n of Object.keys(s.people))if(s.people[n].ride===a)halt(s,n);removeThing(s,a)}
     else if(what==='use')return useThing(s,t,'You',null,{random:()=>Math.random()})
     else if(what==='move'){
       const p=spotIn(at),machine=isMachine(t)
+      const why=denied(s,'You',bounds({},{...t,...p}));if(why)throw Error(why)
       releaseItem(a)
       Object.assign(t,{x:p.x,z:p.z,y:floorAt(s,p.x,p.z,p.y||0),...(machine?{v:2,speedMps:0}:{v:0})})
       if(s.items[a])Object.assign(s.items[a],{x:p.x,y:t.y+.25,z:p.z,vx:0,vy:0,vz:0})
@@ -295,8 +313,9 @@ export function god(s,life){
     s.place={name:a.name===undefined?s.place.name:line(a.name,60),lat,lon};s.sky.seen=-99
   }
   function form(what,a,b){
+    if(what==='clear')for(const f of s.forms||[])checkLock(f)
     if(what==='add'){const r=addForm(s,{...checkForm(a),by:'You'},formTools(s),true);if(typeof r==='string')throw Error(r);journal.push({form:r.id});return}
-    if(what==='drop'){dropForm(s,a);return}
+    if(what==='drop'){if(!dropForm(s,a))throw Error('That form is missing or locked.');return}
     if(what==='clear'){s.forms=[];s.formRev=(s.formRev||0)+1}
   }
   // The host uses the same computer as the residents: run a program, let the printer build it, put it on a chip.

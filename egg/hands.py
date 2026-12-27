@@ -3,7 +3,9 @@ state, says where its hand goes, and looks again. There are no templates here.""
 import json
 from importlib import import_module
 from pathlib import Path
+import abilities
 import manual
+import ability_muscle
 import re
 
 from safety import speech, tidy
@@ -64,8 +66,10 @@ for kind, module in (("stroke", "ability_draw"), ("phrase", "ability_music")):
             ADAPTERS[kind] = adapter
 
 
-def summaries():
-    return " ".join(tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values()).strip()
+def summaries(small=False):
+    listed = abilities.ABILITIES.values()
+    own = (tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values() if adapter not in listed)
+    return "\n".join(t for t in (abilities.summary(small), *own) if t)
 
 
 LOOK = " see: what is there now and what it needs next, honestly, in a few words. part: what the piece is, like roof or left eye. title: your name for it when it is finished."
@@ -116,6 +120,7 @@ def request(kind, c):
         if record.get("lessons", True):
             choices.append(command("learn", by=title, name=title, **{"as": title}))
         choices += [command("posture", weight=num, lean=num, relax=num), command("getup|reset posture")]
+        choices.extend(ability_muscle.forms())
         item = {"anyOf": choices}
         state = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
         text = "Your movement record " + state + ("\nMusic: " + tidy(c["music"], 60) if c.get("music") else "")
@@ -131,7 +136,7 @@ def request(kind, c):
             text += ("\nNo draft yet. A first trial takes name and keys, then keep going lets you review it and decide about keeping it. "
                      "Time starts in the present pose. Allow time before the first target.")
         fields = dict(see=words(110), moves=some(item, 0, 1), then=one(THEN))
-        return DANCE, text, fields, dict(temperature=.6, tokens=1200)
+        return DANCE + "\n" + ability_muscle.HELP, text, fields, dict(temperature=.6, tokens=1200)
     if kind == "shot":
         return (manual.HOOP if roomy(c) else HOOP), "Distance (m): " + tidy(c.get("distance"), 20), dict(thinking=words(90), power=number(0, 100), arc=number(30, 75), aim=number(-20, 20), then=one(THEN[:2])), dict(temperature=.4)
     if kind == "step":
@@ -160,6 +165,8 @@ def checked(kind, r):
         # Reject malformed keyframes before dispatch so the resident can
         # correct the same turn. The body still measures and reports reach.
         for move in r["moves"]:
+            if move.get("cmd") in ("tense", "relax"):
+                ability_muscle.checked(move)
             previous = -1
             for key in move.get("keys", move.get("changes", [])):
                 t, values = key["t"], key["values"]

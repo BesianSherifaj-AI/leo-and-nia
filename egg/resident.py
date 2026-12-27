@@ -6,11 +6,13 @@ from copy import deepcopy
 from pathlib import Path
 
 import act
+import ability_computer
 import express
 import hands
 import mind
 from hands import obj, one, words
 from resident_help import help_for
+import ability_look
 from safety import speech, tidy
 
 # During integration the workshop may be absent. Never load an unrelated installed 'make' package.
@@ -31,7 +33,7 @@ BRACKETS = 14
 CONVERSATION = """Speak to the person, in your own voice. What caught your interest in their last words or in something you both witnessed? Let that matter. Skip stock openings, paraphrases and automatic praise. A fragment, a longer story, dry humour, a real question, disagreement, changing subject or comfortable silence can all fit. No need to perform or end with a question. They know what they just said, so do not hand it back. Bring something of your own: what you see, remember, doubt or want. Write numbers the way you say them."""
 # What a turn of work is made of. Any one of these is a piece of real work.
 _MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("action", "notes"), "moves": ("moves",), "shot": ("power",), "play": ("move",),
-         "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "block", "program", "remove", "unshape", "press"), "invent": ("parts",)}
+         "cook": ("put",), "sky": ("look",), "site": ("editor", "place", "shapes", "block", "program", "remove", "unshape", "press"), "invent": ("parts",)}
 
 
 def _ways(kind, fields, thought=False):
@@ -53,6 +55,9 @@ def _ways(kind, fields, thought=False):
                 # Legacy notes have their own tempo. ABC carries tempo in the score.
                 for key in (("notes","bpm") if main=="action" else ("abc",)):
                     work.pop(key,None)
+            if kind == "site" and main=="editor":
+                work.pop("block", None)
+                work.pop("program", None)
             if kind == "site" and main=="block":
                 work.pop("program",None)
             if kind == "site":
@@ -212,7 +217,7 @@ def _evidence(c, kind, labels):
         if c.get(key):
             lines.append(label + ": " + act.excerpt(str(c[key]), min(350, limit) if small else limit))
     if c.get("help"):
-        lines.append("Requested help:\n" + (express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
+        lines.append("Requested help:\n" + (ability_look.HELP if c["help"] == "eyes" else express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
     lines.append(act.scene({**c, "goal": ""} if kind=="play" else c))
     if c.get("done"):
         lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(480 if small else 2800):])
@@ -256,6 +261,8 @@ def _control(raw):
         edits.append({"focus": raw.pop("focus")})
     command = raw.pop("mind", "")
     mode, _, arg = command.partition(" ")
+    if mode == "eyes" and not edits:
+        return ability_look.request(arg)
     seconds = 0
     if mode == "remember":
         slot, _, text = arg.partition(" ")
@@ -368,12 +375,14 @@ def turn(kind, c, voice, ask, said, identity=""):
                  'Look with keep going. Check what overlaps and where the ground is before adding detail.')
         fields = {k:fields[k] for k in ("see","place","paper","shared","strokes") if k in fields} | fields
     if kind=="phrase" and "abc" in fields:
-        fields = {k:fields[k] for k in ("action","instrument","title","count","simplify","voice","part","sound","abc") if k in fields} | fields
+        fields = {k:fields[k] for k in ("action","instrument","title","count","simplify","voice","part","sound","bar","swing","tempo","touch","device","radio","abc") if k in fields} | fields
         task += (' Set performance options before abc. Play or studio can start on the first complete bar.'
                  ' For several instruments use studio. For early sound write one bar per voice in turn, then the next bar.'
                  ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
-    if kind in ("choose", "act", "hear") and (summary := hands.summaries()):
+    if kind in ("choose", "act", "hear") and (summary := hands.summaries(not hands.roomy(c))):
         rules += "\n" + summary
+        if c.get("arena"):
+            task += act.ability_arena.menu(c)
     workshop = c.get("workshop") if kind == "code" and make else None
     if kind == "code" and c.get("workshop") is not None and make is None:
         c["workError"] = "Workshop unavailable. The operation parser is missing."
@@ -465,6 +474,9 @@ def turn(kind, c, voice, ask, said, identity=""):
         runs = ("run", "build it", "save it", "put it on the chip")
         # Keep file names, input and source tied to the action that consumes them.
         for group, names, extra in (
+            (("model build","model draw","model layer","model brush","model view"), ("name","program"), ["program"]),
+            (("model load","model combine","model unpack","model give","model save","model stamp"), ("name",), ["name"]),
+            (("model inspect","model print","model undo","model redo","model new"), ("name","program"), []),
             (runs, ("program","name","chip"), [] if c.get("program") else ["program"]),
             (("edit lines",), ("name","program"), ["name","program"]),
             (("test","replace"), ("program",), ["program"]),
@@ -475,7 +487,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             if allowed:
                 option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}
                 if group == ("open app",) and "name" in option:
-                    option["name"] = one("code files workshop games notes calculator camera sky printer paint music blocks".split())
+                    option["name"] = ability_computer.app_name(one)
                 ways.append((("do", *extra), option))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":
@@ -651,8 +663,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if wait:
         if wait.isascii() and wait.isdigit():
             wait = "later " + wait
-        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think"):
+        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes"):
             raise ValueError("Use wait for pass, decline, later, attend, help or think.")
+        if wait.startswith("eyes ") and "focus" in raw:
+            raise ValueError("Use either eyes or focus for one target.")
         raw["mind"] = wait
     mode, text, seconds, edits = _control(raw)
     if note is not None:

@@ -75,6 +75,9 @@ class Audience:
             text = re.sub(r"\b[A-Za-z]+\d+\b", "", text).strip()  # Cheermotes such as Cheer100
         match = re.match(r"!(\w+)\s*(.*)", text)
         kind = COMMANDS.get(match[1].lower()) if match else None
+        if match and match[1].lower() in ("game", "cheer") and re.fullmatch(r"[\w-]{1,30}", match[2]) and allowed(match[2]):
+            self.deliver("request", {"kind": "arena", "user": platform + ":" + user, "idea": text})
+            return "arena"
         if not kind:
             return None
         idea = tidy(match[2], 110)

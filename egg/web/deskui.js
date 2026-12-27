@@ -1,4 +1,4 @@
-export const colors={ink:'#ecf3f5',muted:'#99aebe',accent:'#88e2c5',warm:'#ffbd8c',bg:'#111c29',panel:'#1b2b3d',line:'#304355',error:'#ff947f',blue:'#94caff'}
+export const colors={ink:'#ecf3f5',muted:'#abc1bb',accent:'#92e0bb',warm:'#ffca87',bg:'#13221f',panel:'#203530',line:'#3b534d',error:'#ff947f',blue:'#94caff'}
 export function drawingKit(g){
   const c=colors
   const text=(v,x,y,size=30,color=c.ink,o={})=>{

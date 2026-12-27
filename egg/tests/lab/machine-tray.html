@@ -1,0 +1,71 @@
+﻿<!doctype html><meta charset="utf-8"><style>body{margin:0}</style><canvas></canvas><script type="module">
+import * as T from '../../web/vendor/three.module.min.js'
+import {machineView} from '../../web/workview.js'
+import {partSpec} from '../../web/circuits.js'
+const opts=new URLSearchParams(location.search),base=opts.has('base'),warm=opts.has('warm'),near=opts.has('near')
+const canvas=document.querySelector('canvas'),scene=new T.Scene(),cam=new T.PerspectiveCamera(32,innerWidth/innerHeight,.005,3)
+const gl=new T.WebGLRenderer({antialias:true,canvas,preserveDrawingBuffer:true})
+gl.setSize(innerWidth,innerHeight);gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFShadowMap
+gl.toneMapping=T.ACESFilmicToneMapping;gl.toneMappingExposure=1.15
+const env=new T.Scene()
+env.background=new T.Color(.046,.044,.041)
+for(const [x,y,z,w,h] of [[2,4,-1,4,2],[-3,1,2,1,4],[0,1,-4,5,.48]]){
+ const panel=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color:new T.Color(6.5,6.4,6.2)}))
+ panel.position.set(x,y,z);panel.lookAt(0,0,0);env.add(panel)
+}
+scene.environment=new T.PMREMGenerator(gl).fromScene(env,.04).texture
+const light=new T.DirectionalLight(warm?0xffc489:0xfff5e2,1.84)
+light.position.set(-.19,.59,.08);light.castShadow=true;light.shadow.radius=6;light.shadow.mapSize.set(2048,2048)
+Object.assign(light.shadow.camera,{left:-.42,right:.42,top:.42,bottom:-.42,near:.05,far:2})
+light.shadow.normalBias=.00015;light.shadow.bias=-.00006
+const fill=new T.DirectionalLight(0xcdeaff,1.1);fill.position.set(.2,.38,-.5)
+scene.add(light,fill,new T.HemisphereLight(0xf0f8ff,0xb19783,.83))
+const floor=new T.Mesh(new T.PlaneGeometry(9,9),new T.MeshStandardMaterial({color:0x2c2928,roughness:.86}))
+floor.material.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))));
+ diffuseColor.rgb*=.75+grain*.45+.046*sin(vViewPosition.x*507.9+sin(vViewPosition.y*590.))+ .041*cos(vViewPosition.y*857.3+cos(vViewPosition.x*391.));`)}
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor)
+const names=(opts.get('kinds')||(base?'motor wheel battery chip servo lever distance speaker':'smallMotor propeller gear bearing pump solar spring voltmeter')).split(' ')
+const parts=names.map((kind,i)=>{
+ let size=partSpec({kind}).size,fold=['spring'].includes(kind)
+ const scale=[2.92,.997,1.46,2.15,1.34,.81,1.03,1.57][i]
+ size=size.map(v=>v*scale)
+ if(!base&&i===0)size[0]*=1.39
+ if(!base&&i===4){size[0]*=.75;size[2]*=1.27}
+ return {id:'p'+i,kind,size,at:[(.5-(i%4)/3)* .431,(fold?size[0]:size[1])/2,(.5-Math.floor(i/4))*.236],rot:fold?[0,0,90]:[i===5?-28:0,[33,67,60,65,-47,0,0,8][i],0]}
+})
+if(!base&&!opts.has('kinds')){
+ parts[2].at[0]+=.029
+ parts[4].at[0]-=.02
+ parts[6].at[0]-=.024
+ parts[7].at[0]+=.012
+ parts[6].at[2]-=.003
+ parts[3].at[0]-=.017
+ parts[3].at[2]+=.008
+ parts.push({id:'pinion',kind:'gear',size:[.02,.054,.054],at:[-.105,0,.089],rot:[0,60,0]})
+}
+const view=machineView(scene,{parts,links:[]})
+if(view.errors.length)throw Error(JSON.stringify(view.errors))
+for(const {node,part} of view.records.values()){
+ const bounds=new T.Box3().setFromObject(node,true)
+ node.position.y-=bounds.min.y
+ const low=new T.Vector3(),point=new T.Vector3()
+ let count=0
+ node.traverse(mesh=>{
+   if(!mesh.isMesh)return
+   const v=mesh.geometry.attributes.position
+   for(let i=0;i<v.count;i++){
+     point.fromBufferAttribute(v,i).applyMatrix4(mesh.matrixWorld)
+     if(point.y<bounds.min.y+.002){low.add(point);count++}
+   }
+ })
+ low.divideScalar(Math.max(1,count))
+ const shadow=new T.Mesh(new T.PlaneGeometry(.162,.117),new T.ShaderMaterial({
+   transparent:true,depthWrite:false,vertexShader:'varying vec2 p;void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+   fragmentShader:'varying vec2 p;void main(){gl_FragColor=vec4(.012,.01,.007,.91*exp(-dot(p,p)*84.));}'}))
+ shadow.rotation.x=-Math.PI/2;shadow.position.copy(low);shadow.position.y=.00015;scene.add(shadow)
+}
+cam.position.set(near?.18:.049,near?.19:.381,near?-.33:-.641);cam.lookAt(near?.124:0,.019,near?.095:0)
+gl.render(scene,cam)
+window.stats=[gl.info.render.calls,gl.info.render.triangles];document.title='ready'
+</script>

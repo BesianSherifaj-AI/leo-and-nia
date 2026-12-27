@@ -92,14 +92,18 @@ export function createBodies(scene,{quality='high',prepare}={}){
     update(name,p,avatar,{on,t,dt,alive,s,mouth}){
       const o=all.get(name);if(!o)return
       dress(o,avatar,!!(on&&o.body));if(!o.real)return
-      const size=avatar.size||1,q=bodyPose(p,size),info={t,dt,alive,s,name,mouth:mouth||null}
+      const size=avatar.size||1,info={t,dt,alive,s,name,mouth:mouth||null}
+      let q=bodyPose(p,size)
+      const g=q.face?.gaze,at=g?.peer&&this.eyes(g.peer,o.body.root.position.clone())
+      if(at)q={...q,face:{...q.face,gaze:{...g,point:at}}}
       o.body.root.scale.setScalar(size);o.motion.update(q,info);o.face.update(q,info);o.soft.update(dt,q,info);o.body.update(dt,q,info)
     },
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
     view(name,avatar,camera,{head,many}){
       const o=all.get(name);if(!o?.real)return
       o.body.root.visible=avatar.root.visible;o.body.setHead?.(head)
-      o.body.setDetail(many>4||camera.position.distanceTo(o.body.root.position)>8?'far':'near')
+      const range=camera.position.distanceTo(o.body.root.position)
+      o.body.setDetail(many>4||range>8?'far':range>3.8?'mid':'near')
     },
     hide(name){const o=all.get(name);if(o?.body)o.body.root.visible=false},
     dispose(){for(const n of [...all.keys()])drop(n)}}

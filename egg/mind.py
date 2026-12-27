@@ -1,5 +1,6 @@
 """The resident's stable identity, bounded history, then evidence and the current task."""
 import express
+import ability_look
 from safety import tidy
 
 FULL = 13000
@@ -69,7 +70,7 @@ def identity(c, interactive=True, personal=True, detailed_actions=False, brief=F
     parts = [TRUTH, ROOM, CONSTRAINTS]
     if interactive:
         if c.get("agency") == 2:
-            parts.append(CONTROLS)
+            parts.append(CONTROLS + "\n" + ability_look.MENU)
         parts.append(getattr(express, "SHORT_RULES", CUES) if brief else express.RULES)
     if not detailed_actions:
         parts.append(ABILITIES)

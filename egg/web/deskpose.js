@@ -29,18 +29,19 @@ export function typeHands(s,p,a,k,t,u,dt){
   const key=typingKey(s)
   for(const side of ['left','right']){
     if(side==='left'&&p.heldLeft)continue
+    const mouse=side==='right'&&s.desk?.input?.mouse&&s.time<s.desk.input.until
     const down=key?.hand===side,cap=down?key:keyPosition(side==='left'?'d':'k')
     // The forearm aims inward. Place the index pad forward of the palm centre.
     p.joints[side+'Wrist']=90
     p.joints[side+'Hand']=12
     p.joints[side+'Index']=down?18:11
     p.joints[side+'Thumb']=18
-    const target={x:cap.x+.105,y:cap.y+(down?.052:.062),z:cap.z+(side==='left'?.049:-.049)}
+    const target=mouse?{x:-5.65,y:.835,z:-1.392}:{x:cap.x+.105,y:cap.y+(down?.052:.062),z:cap.z+(side==='left'?.049:-.049)}
     const hand=side==='left'?'left':'hand'
     p[hand]=k.mix(p[hand],target,Math.min(u,1-Math.exp(-dt*42)))
   }
-  const stroke=s.desk?.doc?.typing
-  const i=stroke&&Math.floor((s.time-s.desk.at)*stroke.rate)
+  const stroke=s.desk?.input||s.desk?.doc?.typing
+  const i=stroke&&Math.floor((s.time-(stroke.at??s.desk.at))*stroke.rate)
   const hit=key&&i!==a.stroke
   a.stroke=i
   return hit

@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import {pond,trees} from './places.js'
+import {pond,trees,treeMask} from './places.js'
 import {Batch,rock,seed,tau} from './fieldstone.js'
 
 const {sin,cos}=Math
@@ -121,12 +121,12 @@ export function pondBank(){
 
 // One small angular silhouette of the real grove instead of a second camera.
 // A felled tree must also disappear from the water.
-function silhouettes(ctx,w,h,felled){
+export function silhouettes(ctx,w,h,felled,origin=pond){
   const r=seed(213)
   ctx.clearRect(0,0,w,h)
   trees.forEach(({x,z,k,h:height},id)=>{
     if(felled?.has(id))return
-    const dx=x-pond.x,dz=z-pond.z,d=Math.hypot(dx,dz)
+    const dx=x-origin.x,dz=z-origin.z,d=Math.hypot(dx,dz)
     if(d>39)return
     const t=(k*7.31)%1,slim=t>.73,H=height*(t<.42?1.29:slim?2.52:1.66)
     const X=w*(.5+Math.atan2(dz,dx)/tau),Y=h*H/Math.sqrt(H*H+d*d)
@@ -209,10 +209,10 @@ export function createPond(site,make,finish){
   return {rim,water,update(s){
     const snow=s.sky.weather==='snow'
     force.value=snow?.21:s.sky.weather==='rain'?1.65:1;mat.shininess=snow?22:385
-    const key=(s.felled||[]).join()
+    const key=treeMask(s).join()
     if(key!==last){
       last=key
-      silhouettes(grove.image.getContext('2d'),grove.image.width,grove.image.height,new Set(s.felled));grove.needsUpdate=true
+      silhouettes(grove.image.getContext('2d'),grove.image.width,grove.image.height,new Set(treeMask(s)));grove.needsUpdate=true
     }
   }}
 }

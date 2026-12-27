@@ -44,7 +44,7 @@ def skeleton(joints,frames,parents,parts,who):
         def j(n):return joints[n+'_'+s]
         def local(b,v):return f[b+'_'+s][:3,:3].T@v
         palm=(j('middle_01')-j('hand'))*.5
-        shoe=parts['Shoes']['p'];shoe=shoe[shoe[:,0]*sign>0]
+        shoe=(parts.get('Shoes') or parts.get('Legs') or parts['Arms'])['p'];shoe=shoe[shoe[:,0]*sign>0]
         low=shoe[shoe[:,1]<.035]
         if not len(low): low=shoe
         normal=unit(np.cross(palm,j('index_01')-j('pinky_01')))*sign
@@ -69,14 +69,16 @@ def weights(o,ids):
     assert (w.sum(1)>1.e-8).all(), 'unweighted points'
     return order[ix].astype('u1'),(w/w.sum(1,keepdims=True)).astype('<f4')
 
-def export(path,who,joints,frames,parents,parts,far,maps,primary,fit=None):
+def export(path,who,joints,frames,parents,parts,far,maps,primary,fit=None,mid=None,landmarks=None):
     f,marks=skeleton(joints,frames,parents,parts,who)
+    if landmarks:marks.update(landmarks)
     names=list(f);ids={k:i for i,k in enumerate(names)}
     b=bytearray()
     g=dict(asset={'version':'2.0','generator':'Egg dressed character tools'},scene=0,
            scenes=[dict(name=who,nodes=[ids['Root']],extras={'marks':marks})],
            nodes=[],skins=[],materials=[],meshes=[],accessors=[],bufferViews=[],buffers=[])
     if fit:g['scenes'][0]['extras']['fit']=fit
+    if mid:g['scenes'][0]['extras']['bodyVersion']=3 if fit and fit.get('studio') else 2
     def push(table,v):
         array=g.setdefault(table,[]);array.append(v);return len(array)-1
     def view(a):
@@ -130,7 +132,7 @@ def export(path,who,joints,frames,parents,parts,far,maps,primary,fit=None):
         if 'normal' in mt:m['normalTexture']=texture(mt['normal'])
         materials[role]=push('materials',m)
         return materials[role]
-    for level,objects in [('Near',parts),('Far',far)]:
+    for level,objects in [('Near',parts),('Mid',mid or {}),('Far',far)]:
         for role,o in objects.items():
             name=level+'_'+role;p=o['p'];t=o['t']
             assert np.isfinite(p).all() and np.isfinite(o['uv']).all() and len(p)<65536 and t.max()<len(p) and t.min()>=0,name
@@ -138,21 +140,25 @@ def export(path,who,joints,frames,parents,parts,far,maps,primary,fit=None):
             n=o['n'] if 'n' in o else normals(p,t,weld)
             ji,we=weights(o,ids)
             attrs=dict(POSITION=acc(p,bounds=True),NORMAL=acc(n),TEXCOORD_0=acc(o['uv']),JOINTS_0=acc(ji,5121),WEIGHTS_0=acc(we))
+            for channel,values in o.get('gpu',{}).items():
+                attrs[channel]=acc(values)
             if level=='Near' and 'strand' in o:
                 attrs['_STRAND']=acc(o['strand'])
             prim=dict(attributes=attrs,indices=acc(t.ravel(),5123),material=material(role))
             mesh=dict(name=name,primitives=[prim])
-            body=role in ('Shirt','Arms','Pants','CollarSkin')
+            body=role in ('Shirt','Arms','Pants','CollarSkin','Legs','Shoulders')
             if o.get('d') and (body or level=='Near' and role in ('Head','Neck','Lash','Brow','Teeth','Tongue')):
                 targets=[];keys=[];extra={};base_n=normals(p,t,weld)
                 for key,delta in o['d'].items():
-                    if level=='Far' and not key.startswith('outfit_'):continue
+                    if level!='Near' and not (o.get('correctives') or key.startswith('outfit_')):continue
                     if body and not key.startswith(('body_','outfit_')):continue
                     if role!='Head' and np.max(abs(delta))<1e-7:continue
                     d=delta.copy();d[np.max(abs(d),axis=1)<.000002]=0
                     target={'POSITION':acc(d,bounds=True,sparse=True)}
                     if role=='Head' or body and level=='Near':
-                        dn=normals(p+d,t,weld)-base_n;dn[np.max(abs(dn),axis=1)<.001]=0
+                        dn=o.get('poseNormals',{}).get(key)
+                        if dn is None:dn=normals(p+d,t,weld)-base_n
+                        dn[np.max(abs(dn),axis=1)<.001]=0
                         target['NORMAL']=acc(dn,sparse=True)
                     # The interchange set is the original 52 controls and
                     # 15 visemes. The Egg also reads the supplemental sparse

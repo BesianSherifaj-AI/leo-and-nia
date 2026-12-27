@@ -115,13 +115,17 @@ export function siteKit(s,n,q,vision=false){
   const list=Object.values(s.grid.types||{}).slice(-12),bag=s.people[n].bag||{}
   const names=list.map(d=>d.name),info=list.map(d=>blockLabel(d.id)+' ×'+(bag[d.id]||0)).join(', ')
   const view={},sides=elevations(s,q,vision?view:null)
-  return {...view,kit:[info?'Library and my bag '+info:'',queueText(s),sides].filter(Boolean).join('\n'),ownBlocks:names}
+  const built=q.planBuild&&s.forms?.filter(f=>f.make===q.planBuild),report=s.printed?.find(p=>p.make===q.planBuild)
+  const progress=q.planBuild?'Build '+q.planBuild+' · '+(built?.length||0)+' standing. '+(report?.why||'')+'\n'+inspectPlan(built||[]):''
+  return {...view,kit:[progress,info?'Library and my bag '+info:'',queueText(s),sides].filter(Boolean).join('\n'),ownBlocks:names}
 }
+import {siteEditor,inspectPlan} from './plans.js'
 export function prepareTurn(s,n,q,r,jobs){
   if(r.program?.trim().startsWith('{')){
     try{
       const cmd=JSON.parse(r.program)
-      if(cmd.op==='take'){
+      if(cmd.op==='editor')siteEditor(s,n,q,cmd.cmd,jobs)
+      else if(cmd.op==='take'){
         const tray=printerState(s).tray
         if(!tray)fail('Tray empty. '+queueText(s))
         jobs.push({text:'collect '+tray.name,ops:[{op:'station',target:'fabricator'},{op:'collect',id:cmd.id??tray.id}],keep:true})

@@ -85,7 +85,7 @@ export function createDesk({holder,keep}){
     holder.add(root)
     for(const [name,map] of [['screen',main],['portrait',side]]){
       const mesh=nodes[name].children.find(m=>m.isMesh)
-      mesh.material=keep(new T.MeshBasicMaterial({map,toneMapped:false,color:new T.Color(1.3,1.3,1.3)}))
+      mesh.material=keep(new T.MeshBasicMaterial({map,toneMapped:false,color:new T.Color(1.16,1.16,1.16)}))
       mesh.castShadow=false
     }
     press=keyboard(nodes,root,keep);chair=nodes.chair
@@ -95,12 +95,13 @@ export function createDesk({holder,keep}){
   function update(s){
     const t=s.time||0,since=last===undefined?0:Math.max(0,Math.min(2,t-last)),dt=Math.min(.1,since)
     last=t
-    const busy=activity(s)!=='Idle'
+    const off=s.desk?.ui?.off,busy=!off&&activity(s)!=='Idle'
+    light.visible=!off
     if(led){
       led.emissive.set(busy?'#f1ac60':'#86cdc6')
-      led.emissiveIntensity=busy?1.35:.45
+      led.emissiveIntensity=off?0:busy?1.35:.45
     }
-    if(!s.paused)for(const fan of fans)fan.rotateZ(-dt*(busy?4.4:1.8))
+    if(!s.paused&&!off)for(const fan of fans)fan.rotateZ(-dt*(busy?4.4:1.8))
     press?.(typingKey(s))
     if(chair){
       const wish=chairWish(s.people)
@@ -108,7 +109,7 @@ export function createDesk({holder,keep}){
       const c=chairPlace(aside);chair.position.set(c.x,0,c.z);chair.rotation.y=c.turn
     }
     if(desktop.update(s)){main.needsUpdate=true;measure(t)}
-    const id=[clock(s),s.screen?.id,s.printer?.done,busy,s.monitor?.error,s.monitor?.out,s.monitor?.running?Math.floor(t*3):0].join('/')
+    const id=[s.desk?.rev,clock(s),s.screen?.id,s.printer?.done,busy,s.monitor?.error,s.monitor?.out,s.monitor?.running?Math.floor(t*3):0].join('/')
     if(id!==sideKey){sideKey=id;portrait(side.image,s);side.needsUpdate=true}
   }
   return {done,update,mean,desktop}

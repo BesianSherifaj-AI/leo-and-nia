@@ -2,6 +2,11 @@
 // no work state and must not advertise a tool it cannot operate.
 const adapters=new WeakMap()
 export async function workContext(s,n,vision=false,workshop){
+  if(s.desk?.app==='model'&&!workshop){
+    const modelDraft=(await import('./modeller.js')).modelContext(s,n)
+    if(vision&&typeof document!=='undefined')await (await import('./modellerPreview.js')).proof(s.desk.doc)?.done
+    return {modelDraft,...(vision&&typeof document!=='undefined'?{image:(await import('./desktop.js')).desktopImage(s)}:{})}
+  }
   if(!workshop&&!s.work)return {}
   try{
     const api=workshop||adapters.get(s)||await import('./workshop.js')

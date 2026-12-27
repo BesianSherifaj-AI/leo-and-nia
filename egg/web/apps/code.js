@@ -9,23 +9,24 @@ export default {
     const {colors:c,panel,text,list,code}=ui,mono={mono:true}
     const {source,index}=sourceNow(q,t),lines=source.split('\n')
     const prefix=source.slice(0,index).split('\n'),bad=Number(/line (\d+):/.exec(q.error||'')?.[1])
-    const row=bad?bad-1:prefix.length-1,col=prefix.at(-1).length,first=Math.max(0,row-12)
+    const row=bad?bad-1:q.debug?q.debug-1:prefix.length-1,col=prefix.at(-1).length,first=Math.max(0,row-12)
     panel(0,0,302,938,'#172535',0);panel(1542,0,378,938,'#172535',0)
     panel(302,0,1240,76,'#1c2c3d',0)
     text('FILES',30,51,26,c.muted,{weight:700})
     const names=[q.title,...q.files.map(f=>f.name).filter(k=>k!==q.title)].slice(0,15)
     list(names,14,95,274,53,0)
     let x=320
-    for(const [i,k] of names.slice(0,3).entries()){
+    for(const [i,k] of names.slice(0,2).entries()){
       const w=Math.min(310,Math.max(165,k.length*16+54))
       if(!i){panel(x,8,w,68,c.bg,10);panel(x+8,72,w-16,4,c.accent,2)}
       text(k,x+20,53,31,i?c.muted:c.ink,{max:w-40});x+=w+10
     }
+    panel(1166,11,162,54,'#354f58',11);text('Step',1211,49,30,c.ink,{weight:600})
     panel(1350,11,163,54,c.accent,11);text('▶  Run',1376,49,30,'#123a37',{weight:700})
     text('VARIABLES',1572,51,26,c.muted,{weight:700})
     let y=123
     for(const [k,v] of Object.entries(q.vars||{}).slice(0,9)){
-      text(k,1572,y,28,c.blue,{...mono,max:311});text(v.length>18?v.slice(0,17)+'…':v,1572,y+36,30,c.ink,{...mono,max:315});y+=86
+      text(k,1572,y,28,c.blue,{...mono,max:311});text(Number.isFinite(+v)?String(+Number(v).toPrecision(7)):v.length>18?v.slice(0,17)+'…':v,1572,y+36,30,c.ink,{...mono,max:315});y+=86
     }
     if(y===123)text('No values yet',1572,125,27,c.muted)
     const size=35,step=46
@@ -46,10 +47,11 @@ export default {
   },
   host:{pointer(e,q,send){
     if(e.type!=='pointerdown')return
+    if(e.x>=1166&&e.x<1328&&e.y>=11&&e.y<65&&!q.typing)return send('program','app','step','code')
     if(e.x>1350&&e.x<1515&&e.y>=0&&e.y<70&&!q.typing)send('program','run',q.program,q.title)
     if(e.x>=320&&e.x<1350&&e.y>=8&&e.y<76){
       let x=320
-      for(const name of [q.title,...q.files.map(f=>f.name).filter(k=>k!==q.title)].slice(0,3)){
+      for(const name of [q.title,...q.files.map(f=>f.name).filter(k=>k!==q.title)].slice(0,2)){
         const w=Math.min(310,Math.max(165,name.length*16+54))
         if(e.x>=x&&e.x<=x+w&&name!==q.title)send('program','open','',name)
         x+=w+10

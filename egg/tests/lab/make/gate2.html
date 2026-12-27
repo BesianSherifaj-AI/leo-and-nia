@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8"><link rel="icon" href="data:,"><title>Body poses in the Egg</title>
+<style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas></canvas><script type="module">import('./gate2.js').catch(error=>{
+  window.lab={info:()=>({failure:error.stack}),step(){}}
+  document.title='ready'
+  console.error(error.stack)
+})</script>

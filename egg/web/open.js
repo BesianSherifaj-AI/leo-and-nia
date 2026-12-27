@@ -1,4 +1,11 @@
+import {arenaSpace} from './arenaSite.js'
+import {arenaTick} from './arena.js'
+import {runPace} from './gait.js'
+import {minDuration} from './limits.js'
+import {materialCommand} from './substances.js'
 import {pivot,stance,knob} from './eyepiece.js'
+import {vehicleTick,legacySpeed} from './vehicle.js'
+import {driveFields,board,navigate,fitting} from './vehicleactions.js'
 import {typeHands} from './deskpose.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
@@ -6,7 +13,7 @@ import * as bench from './workshop.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
-import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom} from './places.js'
+import {land,worldLandmarks,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
 import {legs,plan,straight,zone} from './nav.js'
 import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
 import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
@@ -20,7 +27,11 @@ import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
-export const openOps=['control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+import {phoneStep} from './phone.js'
+import {tickPhones} from './messages.js'
+import {placeCommand} from './plans.js'
+import {isLocked} from './locks.js'
+export const openOps=['arena','phone','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -29,7 +40,10 @@ const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?clamp(Number(v),a,b):d
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)?{x:clamp(v.x,-land.edge,land.edge),z:clamp(v.z,-land.edge,land.edge),...(Number.isFinite(v.yaw)?{yaw:v.yaw}:{})}:null
 export function openStep(s,a){
+  if(a.op==='phone')return {op:'phone',script:String(a.script||'').slice(0,560),target:''}
   const step={op:a.op,target:'',amount:0}
+  if(a.op==='arena')step.command=text(a.command,220)
+  if(a.op==='editor')step.cmd=a.cmd
   const to=point(a.to)||text(a.to??a.target,40);if(to)step.to=to
   if(typeof to==='string'&&s.people[to])step.target=to
   for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
@@ -43,6 +57,7 @@ export function openStep(s,a){
     if(a.turn)step.turn=a.turn
   }
   if(a.op==='forms'){if(!Array.isArray(a.list)||!a.list.length||a.list.length>80)throw Error('Name one to eighty shapes.');step.list=a.list.map(checkForm);if(a.make)step.make=a.make}
+  if(a.op==='material')step.recipe=typeof a.recipe==='string'?a.recipe.slice(0,2048):a.recipe
   if(a.op==='examine')step.name=text(a.name,40)
   if(a.op==='cook'){step.put=(Array.isArray(a.put)?a.put:[]).map(k=>text(k,16)).filter(k=>foods[k]).slice(0,6);if(!step.put.length)throw Error('Nothing for the pot.');step.dish=text(a.dish,30);step.seconds=num(a.seconds,5,120,30);step.eat=!!a.eat}
   if(a.op==='scope'){step.az=num(a.az,0,360,0);step.alt=num(a.alt,-10,90,20);step.fov=num(a.fov,.05,40,8);step.name=text(a.name,40)}
@@ -53,6 +68,7 @@ export function openStep(s,a){
   if(a.op==='make')step.thing=checkThing(a.thing,s.work?.shelf)
   if(a.op==='control')Object.assign(step,{thing:a.thing,part:a.part,value:a.value})
   if(['ride','off','fire','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
+  driveFields(a,step)
   return step
 }
 const joint=(v,lo,hi)=>num(v,lo,hi,0)
@@ -78,7 +94,7 @@ export function whereIs(s,n,ref){
   if((t==='flag'||t==='marker')&&s.flag)return {...s.flag,y:.8,near:.6,name:'flag',kind:'landmark'}
   const make=s.grid.makes.filter(m=>m.name.toLowerCase()===t||m.name.toLowerCase().includes(t)&&t.length>3).at(-1)
   if(make)return {x:(make.x+make.w/2)*B,y:1,z:(make.z+make.d/2)*B,near:Math.max(make.w,make.d)*B*.5+.7,name:make.name,kind:'make',id:make.id}
-  const mark=landmarks[t]||landmarks[{outside:'terrace',deck:'terrace',goal:'red goal',fire:'campfire','fire pit':'campfire',rocks:'quarry',lake:'pond',water:'pond','football field':'pitch','soccer field':'pitch',meadow:'field'}[t]]
+  const mark=worldLandmarks(s)[t]||landmarks[{outside:'terrace',deck:'terrace',goal:'red goal',fire:'campfire','fire pit':'campfire',rocks:'quarry',lake:'pond',water:'pond','football field':'pitch','soccer field':'pitch',meadow:'field'}[t]]
   if(mark)return {x:mark.x,y:.6,z:mark.z,near:mark.near,name:t,kind:'landmark'}
   const board=boardSpots.find(b=>b.id===t||b.name===t||t==='board'&&b.id==='wall'||/^(second|other|outdoor) board$/.test(t)&&b.id!=='wall')
   if(board)return {x:board.x,y:1.6,z:board.z,near:1.5,name:board.name,kind:'board',id:board.id}
@@ -125,6 +141,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
   const next=a.way.length===1&&last&&!meeting?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   p.yaw=wrap(p.yaw+clamp(dy,-dt*6,dt*6));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
+  if(speed>=3)speed=runPace(a,speed,d-(last&&a.way.length===1&&!meeting?near:0),dt)
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   if(k.move(s,n,(next.x-p.x)/d*step,(next.z-p.z)/d*step)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
@@ -160,6 +177,12 @@ function blend(p,from,to,f){
 const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
 
 export function open(s,n,p,a,dt,end,k){
+  if(a.op==='phone')return phoneStep(s,n,p,a,end,k)
+  if(a.op==='editor'){
+    const r=placeCommand(s,n,a.cmd);if(!r.hand)return end(r.ok,r.text)
+    Object.assign(a,{op:'forms',list:r.hand,make:r.make,plan:true})
+  }
+  if(a.op==='material'){const r=materialCommand(s,n,a.recipe);return end(r.ok,r.text)}
   if(a.op==='control'){
     const {thing:id,part,value}=a,t=byId(s,id)
     const set=()=>bench.control(s,n,id,part,value)
@@ -206,9 +229,10 @@ export function open(s,n,p,a,dt,end,k){
   }
   const fail=why=>end(false,why),run=a.run?3.3:1.55
   if((p.seated||p.sitProgress)&&!(p.seated==='computer'&&a.op==='type')&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
-  if(p.ride&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
+  if(p.ride&&!(a.op==='ride'&&a.begin)&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
   if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false;p.crouch=0}
   switch(a.op){
+    case 'garage':case 'road':return fitting(s,n,a,end)
     case 'go':{
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')
       if(t.who===n)return fail('That is me')
@@ -311,6 +335,8 @@ export function open(s,n,p,a,dt,end,k){
         a.pose={joints:{...p.joints},crouch:p.crouch,yaw:p.yaw}
         if(f.jump&&!p.vy&&!p.air&&!p.seated){jumpStart(s,p,a);p.vy=3.2}
         a.goal=Object.fromEntries(Object.entries(f.joints).filter(([key])=>k.limits[key]).map(([key,v])=>[key,clamp(v,...k.limits[key])]))
+        for(const key of Object.keys({...p.joints,...a.goal}))if(k.limits[key])
+          f.time=Math.max(f.time,minDuration(key,(a.goal[key]||0)-(p.joints[key]||0)))
       }
       const u=ease(clamp((a.t-at)/f.time,0,1))
       blend(p,a.pose.joints,a.goal,u)
@@ -492,6 +518,7 @@ export function open(s,n,p,a,dt,end,k){
     case 'forms':{
       // Shapes go up one by one, and whoever builds walks along with them.
       a.limit=60+a.list.length*20;const i=a.i??=0,f=a.list[i]
+      if(!f&&a.plan){const m=s.grid.makes.find(m=>m.id===a.make);if(m){m.open=false;m.done=!a.why;s.heavy++}}
       if(!f)return end(!!a.ok||!a.why,(a.ok?'Put up '+a.ok+' of '+(a.count||a.ok)+' shapes':'No shape stands')+(a.why?'. '+a.why:''))
       a.count??=a.list.length
       const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
@@ -518,7 +545,7 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'unform':{
       a.limit=20;if(a.t<.5){k.rest(p);p.hand=k.mix(p.hand,k.local(p,.2,1.2,.6),ease(a.t/.5));return}
-      const gone=a.ids.filter(id=>dropForm(s,id)).length;return end(gone>0,gone?'Took '+gone+' shapes away':'There was no such shape')
+      const gone=a.ids.filter(id=>dropForm(s,id,n)).length;return end(gone>0,gone?'Took '+gone+' shapes away':'There was no such shape')
     }
     case 'label':case 'store':case 'fetch':{
       // Writing on a sign, giving a program to a chip, and using a chest.
@@ -630,7 +657,7 @@ export function open(s,n,p,a,dt,end,k){
       const t=a.thing,size=thingSize(t),big=size>.7,length=clamp(2+t.parts.length*.55,3,14);a.limit=length+60
       if(!a.spot){
         // Something big needs room all around, or nobody could ever drive it away.
-        const wide=q=>zone(q)==='out'&&[0,1,2,3,4,5,6,7].every(i=>[size*.6,size*.95].every(r=>{const o={x:q.x+Math.sin(i*PI/4)*r,z:q.z+Math.cos(i*PI/4)*r};return zone(o)==='out'&&!k.blocked(s,n,o.x,o.z,0,true)}))
+        const wide=q=>zone(q)==='out'&&!onArena(s,q.x,q.z,size/2)&&[0,1,2,3,4,5,6,7].every(i=>[size*.6,size*.95].every(r=>{const o={x:q.x+Math.sin(i*PI/4)*r,z:q.z+Math.cos(i*PI/4)*r};return zone(o)==='out'&&!k.blocked(s,n,o.x,o.z,0,true)}))
         if(big&&!a.room){
           const from=zone(p)==='out'?p:{x:p.x<0?-5:5,z:14.5}
           for(let i=0;i<220&&!a.room;i++){const r=.55*Math.sqrt(i),q={x:from.x+Math.sin(i*2.4)*r,z:from.z+Math.cos(i*2.4)*r};if(wide(q))a.room=q}
@@ -651,6 +678,7 @@ export function open(s,n,p,a,dt,end,k){
       p.crouch=big?.1:a.plate?.04:.42*Math.min(1,u*8);k.rest(p)
       p.hand=k.mix(p.hand,k.local(p,.16+.05*wave,.62+p.crouch,.46),1);p.left=k.mix(p.left,k.local(p,-.16+.05*wave,.62+p.crouch,.46),1)
       if(!a.id){
+        if(big&&onArena(s,a.spot.x,a.spot.z,size/2))return fail(arenaSpace(s,size))
         s.things??=[]
         const id='t'+(s.thingId=(s.thingId||0)+1);a.id=id
         const row={...t,id,by:n,at:round(s.time),on:false,done:0,big:big?size:0,x:a.spot.x,y:floorAt(s,a.spot.x,a.spot.z,p.y),z:a.spot.z,yaw:p.yaw+PI,...(isMachine(t)?{speedMps:0}:{v:0})}
@@ -683,6 +711,7 @@ export function open(s,n,p,a,dt,end,k){
       const t=byId(s,a.id)||(s.things||[]).find(g=>g.big&&g.name.toLowerCase().includes(String(a.to||'').toLowerCase()));a.limit=60
       if(!t)return fail('There is nothing like that to ride')
       if(!t.big||!t.does.includes('drive')&&!t.does.includes('fly'))return fail(t.name+' cannot carry anybody')
+      if(t.vehicle)return board(s,n,p,a,t,dt,end,k,walk)
       if(t.rider&&t.rider!==n)return fail(t.rider+' is already riding it')
       const there=dist(p,t)<=t.big*.5+.75||walk(s,n,p,a,t,t.big*.5+.6,dt,k,run)
       if(there===false)return fail('Could not get to '+t.name)
@@ -692,6 +721,7 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'drive':{
       const t=byId(s,p.ride);if(!t)return fail('Get on something first')
+      if(t.vehicle)return navigate(s,n,t,a,end,k,whereIs)
       const goal=whereIs(s,n,a.to);if(!goal)return fail('I do not know where that is')
       const near=Math.max(a.near||0,goal.near||1,t.big*.5+.8);a.limit=120
       const d=dist(t,goal);t.on=true
@@ -707,7 +737,8 @@ export function open(s,n,p,a,dt,end,k){
       return
     }
     case 'off':{
-      const t=byId(s,p.ride);p.ride=null
+      const t=byId(s,p.ride);if(t?.vehicle)return board(s,n,p,a,t,dt,end,k,walk)
+      p.ride=null
       if(t){t.rider=null;t.goalSpeed=0;for(const o of [PI/2,-PI/2,PI,0]){const q={x:t.x+Math.sin(t.yaw+o)*(t.big*.5+.6),z:t.z-Math.cos(t.yaw+o)*(t.big*.5+.6)};if(!k.blocked(s,n,q.x,q.z,0,true)){p.x=q.x;p.z=q.z;break}}}
       p.y=floorAt(s,p.x,p.z,1);k.rest(p)
       return end(true,'Got off')
@@ -768,7 +799,7 @@ function study(s,n,t){
 // What the telescope shows of the land: whatever really stands and happens in that direction.
 function landView(s,n,eye,az,alt,fov,goal){
   const seen=[],add=(name,q,r=1)=>{const d=dist(eye,q);if(d<2)return;const off=Math.abs(wrap(Math.atan2(q.x-eye.x,eye.z-q.z)-az*rad))/rad;if(off<fov/2+Math.atan2(r,d)/rad)seen.push([d,name+', '+Math.round(d)+' m away'])}
-  for(const [name,q] of Object.entries(landmarks))add('the '+name,q,name==='pond'?4:1.5)
+  for(const [name,q] of Object.entries(worldLandmarks(s)))add('the '+name,q,name==='pond'?4:1.5)
   for(const m of s.grid.makes)if(m.name)add('“'+m.name+'”'+(m.by?' by '+m.by:''),{x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},m.w*B/2)
   for(const w of s.world)add('the model “'+w.name+'”',lots[w.lot],3)
   for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&zone(q)!=='in')add(who+' '+(q.action?'busy there':'standing there'),q,.6)
@@ -778,8 +809,8 @@ function landView(s,n,eye,az,alt,fov,goal){
   return (goal?'Looking at '+goal.name+'. ':'Looking over the land. ')+(dark?'It is dark, only outlines and lights can be seen. ':'')+(seen.length?'In the field of view: '+seen.slice(0,8).map(r=>r[1]).join('; '):'Only grass, trees and the horizon')+'.'
 }
 // ---------- Gadgets ----------
-const LIMIT=60
-function trim(s){while(s.things.length>LIMIT){const i=s.things.findIndex(t=>!t.rider&&!t.keep&&!Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(t.id)));if(i<0)return;removeThing(s,s.things[i].id)}}
+const LIMIT=400
+function trim(s){while(s.things.length>LIMIT){const i=s.things.findIndex(t=>!isLocked(s,t.id)&&!t.rider&&!t.keep&&!Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(t.id)));if(i<0)return;removeThing(s,s.things[i].id)}}
 export function removeThing(s,id){
   s.things=(s.things||[]).filter(t=>t.id!==id);delete s.items[id];s.thingRev=(s.thingRev||0)+1
   for(const p of Object.values(s.people)){for(const k of ['held','heldLeft','belt','pocket'])if(p[k]===id)p[k]=null;if(p.ride===id)p.ride=null}
@@ -810,9 +841,12 @@ export function extraItems(s){
 }
 // ---------- Once per engine step ----------
 export function openTick(s,dt,k){
+  tickPhones(s,dt)
   powerStep(s,dt)
   bench.step(s,dt,k)
-  for(const t of s.things||[])if(!isMachine(t))drive(s,t,dt,k)
+  vehicleTick(s,dt,k)
+  arenaTick(s,dt,k)
+  for(const t of s.things||[])if(!isMachine(t)&&!t.vehicle)drive(s,t,dt,k)
   football(s,dt)
   if(s.spilled?.length)spill(s)
   if(s.prints?.length)printStep(s,dt)
@@ -830,7 +864,7 @@ function drive(s,t,dt,k){
     return
   }
   if(t.driven<s.time-.2||!t.rider)t.goalSpeed=t.rider&&t.keys?t.goalSpeed:0
-  const want=t.goalSpeed||0;t.v+=clamp(want-t.v,-dt*6,dt*3.2)
+  const want=legacySpeed(s,t);t.v+=clamp(want-t.v,-dt*6,dt*3.2)
   if(Math.abs(t.v)>.02){
     t.yaw=wrap(t.yaw+(t.steer||0)*dt*clamp(Math.abs(t.v)*.9,0,2.2)*Math.sign(t.v))
     const x=t.x+Math.sin(t.yaw)*t.v*dt,z=t.z-Math.cos(t.yaw)*t.v*dt,who=t.rider||Object.keys(s.people)[0]

@@ -2,7 +2,8 @@
 import {selection} from './garmentState.js'
 export const MOST=30
 export const outfits=['casual','sporty','evening']
-export const styles=['short','bob','long','bun','curly','spiky','cap','bald']
+import {hairStyles as styles} from './hair-choice.js'
+export {styles}
 export const looks={
   Leo:{skin:'#d39d80',hair:'#49312b',shirt:'#19756c',pants:'#253748',style:'short',size:1,tag:'#198574'},
   Nia:{skin:'#dea18c',hair:'#30212b',shirt:'#d9503e',pants:'#435771',style:'long',size:1,tag:'#d94c2d'},
@@ -28,6 +29,8 @@ export function look(o={}){
     shirt:pick('shirt',['#19756c','#d9503e','#e0a030','#4965a3','#7e58b5','#4c9a4f','#e07a9a','#2b3f73','#c96b2c']),pants:pick('pants',['#253748','#435771','#89684b','#3c3c44','#5a4a6a','#4f6147']),
     outfit:outfits.includes(o.outfit)?o.outfit:'casual',
     ...(o.wear?{wear:fitted||null}:{}),
+    ...(color(o.roots)?{roots:color(o.roots)}:{}),
+    ...(['hat','hood',''].includes(o.headwear)?{headwear:o.headwear}:{}),
     ...(o.beard!=null?{beard:o.beard===true?14:Math.max(0,Math.min(54,Number(o.beard)||0))}:{}),
     style:styles.includes(o.style)?o.style:styles[Math.floor(Math.random()*styles.length)],size:Math.max(.7,Math.min(1.2,Number(o.size)||1)),tag:color(o.tag)||color(o.shirt)||null,...(['man','woman'].includes(o.body)?{body:o.body}:{})}
 }
