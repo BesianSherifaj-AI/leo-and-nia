@@ -9,6 +9,7 @@ import {machineFacts} from '../web/machineFacts.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
+import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
 import {runDevices} from '../web/circuits.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
@@ -112,4 +113,14 @@ test('an empty files window says that nothing was saved or built',()=>{
   const s=createWorld();openApp(s,'Leo','files')
   assert.equal(s.desk.summary,'No files yet. No machine or gadget has been built yet either.')
   s.files={plan:{text:'x'}};openApp(s,'Leo','files');assert.match(s.desk.summary,/plan/)
+})
+test('invisible strokes are named together, and a filled shape is never called empty',()=>{
+  const row={strokes:[{d:'circle 40 50 9',color:'none',fill:'peachpuff',part:'face'},{d:'M1 1L3 4',color:'none',part:'nose'},{d:'circle 149 10 8'},{d:'M5 5L9 9',color:'none'}]}
+  checkMarks(row,'Leo')
+  assert.deepEqual(row.strokes.map(t=>t.part),['face'])
+  assert.match(leftOut(row.skipped),/^strokes 2 \(nose\), 4: Color none without a fill leaves nothing to see\. \/ stroke 3: .*Outside the sheet/)
+  assert.equal(inked(row.strokes[0]),'ink peachpuff fill, no outline')
+  assert.equal(inked({color:'navy',tool:'chalk'}),'chalk navy line')
+  assert.equal(inked({color:'black',fill:'white'}),'ink black line, white fill')
+  assert.equal(inked({}),'ink dark line')
 })

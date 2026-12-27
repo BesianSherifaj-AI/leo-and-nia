@@ -25,7 +25,7 @@ import {compose,styleNames} from './music.js'
 import {limits,strokeOps,strokeText,drawTurn,seeDrawing,place,views} from './own.js'
 import {musicContext,musicTurn,stepBand,leaveBand} from './band.js'
 import {workStream} from './workStream.js'
-import {checkMarks} from './checkMarks.js'
+import {checkMarks,leftOut} from './checkMarks.js'
 import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './workFeedback.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
@@ -850,7 +850,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!r.strokes.length||r.strokes[0].d!==undefined){
         drawTurn(s,n,a,r,boardFor)
         if(r.skipped?.length){
-          a.told=refused(a,'draw','Skipped '+r.skipped.slice(0,4).join(' / ')+'. '+(a.ops?.length||0)+' drawing operations accepted so far.')
+          a.told=refused(a,'draw','Left out '+leftOut(r.skipped).replace(/\.$/,'')+'. '+(a.ops?.length?'The other '+a.ops.length+' marks of this picture are accepted.':'No marks are accepted yet.'))
           a.log.push(a.told)
           if(r.then==='finished')r.then='keep going'
         }

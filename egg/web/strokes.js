@@ -111,7 +111,7 @@ export function medium(t){
   const fill=t.fill&&t.fill!=='none'?pigment(t.fill===true?color:t.fill):null
   const pattern=one(t.pattern||'solid',['solid','hatch','dots'])
   if(fill&&['smudge','eraser'].includes(tool))bad('Use an unfilled path for smudging or erasing.')
-  if(!color&&!fill)bad('Supply a stroke colour or fill.')
+  if(!color&&!fill)bad('Color none without a fill leaves nothing to see.')
   if(t.pattern&&!fill)bad('A pattern needs a fill colour.')
   return {tool,layer,width,opacity,pressure,color,fill,pattern}
 }

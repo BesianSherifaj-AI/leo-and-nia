@@ -181,7 +181,7 @@ async function trial(id){
         if(selected){stop='one free choice';break}
         selected=true;s.settings.auto=false
       }
-      const marks=q.kind==='stroke'&&Array.isArray(q.c.image)?q.c.image:undefined
+      const marks=['stroke','look'].includes(q.kind)&&Array.isArray(q.c.image)?q.c.image:undefined
       if(marks)delete q.c.image
       const modelImage=kind==='own'&&q.c.modelDraft&&opt.sees&&m.vision!==false&&eyesOpen(s,n)?
         await modelView(s,n):undefined
