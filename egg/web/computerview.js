@@ -23,6 +23,14 @@ export function computerKey(e){
   return {op:'key',keys:[...mods,named||symbols[k]||k.toLowerCase()].join('+')}
 }
 
+// Games need to know how long a key is down. The place on the keyboard counts here, not the letter.
+export function heldKey(e){
+  const c=e.code||''
+  return /^Key[A-Z]$/.test(c)?c[3].toLowerCase():/^Digit\d$/.test(c)?c[5]:/^F(?:[1-9]|1[0-2])$/.test(c)?c:
+    {Space:'space',ShiftLeft:'shift',ShiftRight:'shift',ControlLeft:'ctrl',ControlRight:'ctrl',AltLeft:'alt',Enter:'Return',NumpadEnter:'Return',Tab:'Tab',Backspace:'BackSpace',
+      ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Escape:'Escape'}[c]||null
+}
+
 // Each machine gets a bounded queue. Keep press/release ordered and replace stale motion.
 export function createComputerInput(send,failed){
   const waiting=[]
@@ -36,7 +44,7 @@ export function createComputerInput(send,failed){
   }
   return entry=>{
     if(entry.op==='move'&&waiting.at(-1)?.op==='move')waiting[waiting.length-1]=entry
-    else if(waiting.length<(entry.op==='up'?49:48))waiting.push(entry)
+    else if(waiting.length<(entry.op==='up'?49:entry.op==='keyup'?60:48))waiting.push(entry)
     else return false
     if(!running)drain()
     return true
@@ -113,8 +121,16 @@ export function computerView(app,key,openEgg){
     if(app.room.s.pcs?.[pc]?.input!=='linux')app.room.send('pcInput',pc,'linux')
   }
 
-  function keyboard(e,enqueue,release){
+  function keyboard(e,enqueue,release,held){
     e.stopPropagation()
+    if(gameKeys.input.checked&&!(e.key==='Escape'&&!e.shiftKey)){
+      e.preventDefault()
+      const key=heldKey(e)
+      if(!key||e.repeat)return
+      if(e.type==='keyup'){if(held.delete(key))enqueue({op:'keyup',key})}
+      else if(!held.has(key)&&enqueue({op:'keydown',key}))held.add(key)
+      return
+    }
     if(e.type==='keyup'){e.preventDefault();return}
     if(e.isComposing||e.key==='Dead'||e.key==='Process')return
     e.preventDefault()
@@ -133,6 +149,7 @@ export function computerView(app,key,openEgg){
     const exit=button('Exit full screen',leaveFullscreen,'pc-exit')
     const frame=h('div.pc-frame',null,view,exit)
     const enqueue=createComputerInput(data=>api({pc,...data}),error=>{if(session)setNotice(pc,error.message)})
+    const held=new Set()
     let running,visible=false,timer,serial,url,pointer,last,moveAt=0,focused=false
 
     function point(e,clamp){
@@ -150,8 +167,10 @@ export function computerView(app,key,openEgg){
       if(view.hasPointerCapture(id))view.releasePointerCapture(id)
     }
 
+    function letGo(){for(const key of held)enqueue({op:'keyup',key});held.clear()}
+
     function release(){
-      endPointer();focused=false;delete view.dataset.captured;input.blur();input.value=''
+      endPointer();letGo();focused=false;delete view.dataset.captured;input.blur();input.value=''
     }
 
     function focus(){
@@ -199,11 +218,11 @@ export function computerView(app,key,openEgg){
       }
     }
 
-    input.onkeydown=input.onkeyup=e=>keyboard(e,enqueue,release)
+    input.onkeydown=input.onkeyup=e=>keyboard(e,enqueue,release,held)
     input.oninput=e=>{
       if(!e.isComposing&&input.value){enqueue({op:'type',text:input.value.slice(0,4000)});input.value=''}
     }
-    input.onblur=()=>{endPointer();focused=false;delete view.dataset.captured;input.value=''}
+    input.onblur=()=>{endPointer();letGo();focused=false;delete view.dataset.captured;input.value=''}
     view.onkeydown=e=>{if(e.target===view&&['Enter',' '].includes(e.key)&&canInput()){e.preventDefault();e.stopPropagation();focus()}}
     view.onpointerdown=e=>{
       if(pointer||!canInput()||!buttons[e.button])return
@@ -245,6 +264,8 @@ export function computerView(app,key,openEgg){
 
   const buttonsFor=['start','stop','restart','freeze','restore','original'].map((op,i)=>button(['On','Off','Restart','Freeze now','Restore','Fresh Arch'][i],()=>powerOp(op),'',{value:op}))
   const preferences=Object.fromEntries([['fresh','Fresh at every start'],['internet','Internet'],['filter','Family filter']].map(([name,label])=>[name,toggle(label,value=>setSettings({[name]:value}))]))
+  const gameKeys=toggle('Game keys',()=>{})
+  gameKeys.node.title='Keys stay down as long as you hold them, for games. Escape releases your keyboard, Shift+Escape sends Escape.'
   const autostart=toggle('Start with the Egg',value=>setSettings({startWithEgg:value},true))
   const linuxButton=button('Linux input',()=>app.room.send('pcInput',selected,'linux'))
   const eggButton=button('Egg tools',()=>{app.room.send('pcInput',selected,'egg');openEgg(selected)})
@@ -297,7 +318,7 @@ export function computerView(app,key,openEgg){
   const sendFile=button('Upload',putFile)
   const controls=h('div.pc-controls',null,
     group('Computer controls',pick,power,row(...buttonsFor),row(linuxButton,eggButton,sit),row(privacy),metrics,message),
-    group('Settings',...Object.values(preferences).map(t=>t.node),autostart.node),
+    group('Settings',...Object.values(preferences).map(t=>t.node),autostart.node,gameKeys.node),
     group('Password',row(reveal),password,passwordForm),
     group('/drive',row(address,up,reload),fileStatus,files,pages,row(upload,sendFile)),
     group('Terminal',terminalForm,output))

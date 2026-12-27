@@ -3,7 +3,6 @@ import argparse
 import os
 from pathlib import Path
 from queue import Queue
-import re
 import struct
 import sys
 import threading
@@ -137,16 +136,18 @@ class Fake:
                 else:
                     self.answer(req, blob, bytes=len(blob))
             elif op == 'run':
-                match = re.search(r'__egg_done_[0-9a-f]{24}__', req['command'])
                 code = 7 if req['command'].startswith('exit 7') else 0
-                text = 'fixture terminal\n' + (f'{match[0]}:{code}\n' if match else '')
+                text = 'fixture terminal\n'
                 self.screens[pc] += 1
                 if req['command'].startswith('slow'):
-                    threading.Timer(.15, self.finish, (pc, text)).start()
-                    self.answer(req, done=False, code=None, text='fixture terminal')
+                    self.slow = {**getattr(self, 'slow', {}), pc: time.monotonic() + .15}
+                    self.answer(req, done=False, code=None, text='fixture terminal', job='1:0')
                 else:
                     self.finish(pc, text)
-                    self.answer(req, done=True, code=0, text=text)
+                    self.answer(req, done=True, code=code, text=text, job='1:0')
+            elif op == 'job':
+                done = time.monotonic() >= getattr(self, 'slow', {}).get(pc, 0)
+                self.answer(req, done=done, code=0 if done else None, text='fixture terminal', job=req['job'])
             elif op == 'terminal':
                 self.answer(req, text=self.text[pc])
             elif op in ('search', 'read'):

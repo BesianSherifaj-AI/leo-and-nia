@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {computerView,computerPoint,computerKey,computerFilePath,createComputerInput,encodeComputerFile} from '../web/computerview.js'
+import {computerView,computerPoint,computerKey,heldKey,computerFilePath,createComputerInput,encodeComputerFile} from '../web/computerview.js'
 
 const area={left:10,top:20,width:1000,height:600}
 assert.deepEqual(computerPoint(area,1280,720,510,320),{x:500,y:500})
@@ -8,6 +8,7 @@ assert.equal(computerPoint(area,1280,720,NaN,30),null)
 assert.deepEqual(computerPoint(area,1280,720,1500,30,true),{x:1000,y:0})
 assert.deepEqual(computerPoint({left:0,top:0,width:600,height:180},1280,720,140,0),{x:0,y:0})
 assert.equal(computerPoint({width:0,height:0},1280,720,0,0),null)
+assert.deepEqual(['KeyW','Digit7','ArrowLeft','ShiftRight','F5','Space','IntlRo'].map(code=>heldKey({code})),['w','7','Left','shift','F5','space',null])
 assert.deepEqual(computerKey({key:'T',ctrlKey:true,shiftKey:true}),{op:'key',keys:'ctrl+shift+t'})
 assert.deepEqual(computerKey({key:'F4',altKey:true}),{op:'key',keys:'alt+F4'})
 assert.deepEqual(computerKey({key:'?'}),{op:'key',keys:'question'})

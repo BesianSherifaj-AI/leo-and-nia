@@ -21,12 +21,11 @@ MAX_RAW = 32 * 1024 * 1024
 MAX_FILE = 12_000_000
 MAX_PICTURE = 4 * 1024 * 1024
 MAX_PENDING = 16
-SETUP = 'bash egg/linux/setup.sh'
+SETUP = 'py -3.11 egg/linux/setup.py'
 COMMAND = ('wsl.exe', '-d', 'LeoNia', '-u', 'root', '--cd', '/', '--exec', '/opt/egg/bridge')
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-MARKER = re.compile(r'^__egg_done_([0-9a-f]{24})__:(\d{1,3})\s*$', re.M)
-TIME = {'start': 25, 'stop': 25, 'restart': 40, 'freeze': 75, 'restore': 75, 'original': 90,
-        'search': 30, 'read': 30, 'get': 25, 'put': 25, 'shot': 10, 'watch': 10}
+TIME = {'start': 60, 'stop': 40, 'restart': 90, 'freeze': 90, 'restore': 90, 'original': 100, 'open': 45,
+        'search': 80, 'read': 80, 'get': 25, 'put': 25, 'shot': 10, 'watch': 10}
 RESIDENT = frozenset('context shot job click move down up drag scroll type key run terminal open windows focus close search read files stats start stop freeze restore restart'.split())
 
 
@@ -372,8 +371,12 @@ def request(data, resident=False):
             req['rate'] = number(value('rate', 0), 'Typing rate', 0, 500)
     elif op == 'key':
         req['keys'] = string(value('keys'), 'Key', 80)
-        if not re.fullmatch(r'[\w+-]+', req['keys']):
+        if any(ch.isspace() or not ch.isprintable() for ch in req['keys']):
             raise ComputerError('Use a key name or a combination such as ctrl+s.')
+        if value('seconds'):
+            req['seconds'] = number(value('seconds'), 'Hold time', 0, 20)
+    elif op in ('keydown', 'keyup'):
+        req['key'] = string(value('key'), 'Key', 24)
     elif op == 'run':
         req['command'] = string(value('command'), 'Command', 16000)
         req['wait'] = number(value('wait', 2), 'Wait', 0, 120)
@@ -441,11 +444,6 @@ def _pc_state(pc):
     return {'state': 'off', 'user': pc}
 
 
-def _strip_markers(value):
-    value = MARKER.sub('', value)
-    return re.sub(r'__egg_done_[0-9a-f]{24}__', '[completion marker]', value)
-
-
 def _picture(row, raw):
     return (0 < len(raw) <= MAX_PICTURE and raw.startswith(b'\xff\xd8') and raw.endswith(b'\xff\xd9')
             and type(row.get('w')) is int and 0 < row['w'] <= 1920
@@ -509,7 +507,6 @@ class Computers:
 
         def clean(part):
             if isinstance(part, str):
-                part = _strip_markers(part)
                 for secret in secrets_:
                     if secret:
                         part = part.replace(secret, '[private]')
@@ -752,34 +749,18 @@ class Computers:
                 **({'image': 'data:image/jpeg;base64,' + base64.b64encode(raw).decode('ascii')} if changed else {})}
 
     def _run(self, proc, pc, req):
-        token = secrets.token_hex(12)
         with self.lock:
             now = time.monotonic()
             self.jobs = {key: job for key, job in self.jobs.items() if job[1] > now}
             if len(self.jobs) >= 32:
                 return failure('There are already 32 computer commands awaiting completion.')
-            self.jobs[token] = (pc, now + 1800, proc)
-        marker = f"printf '\\n__egg_done_{token}__:%s\\n' \"$__egg_status\""
-        command = req['command'] + '\n( __egg_status=$?; ' + marker + '; exit "$__egg_status" )'
-        result, _ = self._call(proc, {**req, 'command': command})
-        code = self._code(result, token)
-        if code is not None:
-            result.update(done=True, code=code)
-        if result.get('done') is False and result['ok']:
-            result['job'] = token
-        else:
+        result, _ = self._call(proc, req)
+        native = result.pop('job', None)
+        if result['ok'] and result.get('done') is False and isinstance(native, str) and len(native) <= 64:
+            result['job'] = token = secrets.token_hex(12)
             with self.lock:
-                self.jobs.pop(token, None)
+                self.jobs[token] = (pc, now + 1800, proc, native)
         return self._safe(result)
-
-    @staticmethod
-    def _code(result, token):
-        text = result.get('text')
-        if isinstance(text, str):
-            for match in MARKER.finditer(text):
-                if match[1] == token and 0 <= int(match[2]) <= 255:
-                    return int(match[2])
-        return None
 
     def _job(self, proc, pc, token):
         token = string(token, 'Job', 24, 24)
@@ -787,15 +768,14 @@ class Computers:
             job = self.jobs.get(token)
             if job is None or job[0] != pc or job[2] is not proc or job[1] < time.monotonic():
                 return failure('This command is no longer being tracked by the computer connection.')
-        result, _ = self._call(proc, {'op': 'terminal', 'pc': pc, 'lines': 160})
+        result, _ = self._call(proc, {'op': 'job', 'pc': pc, 'job': job[3]})
         if not result['ok']:
             return self._safe(result)
-        code = self._code(result, token)
-        if code is None:
+        if not result.get('done'):
             return {'ok': True, 'done': False}
         with self.lock:
             self.jobs.pop(token, None)
-        return {'ok': True, 'done': True, 'code': code}
+        return self._safe({'ok': True, 'done': True, 'code': result.get('code'), 'text': str(result.get('text') or '')[-6000:]})
 
     def transfer(self, op, pc, path, raw=b''):
         """Validated world file transfer for the server's import/export handlers."""

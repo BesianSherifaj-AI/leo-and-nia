@@ -54,7 +54,7 @@ def linux_facts(pc, small):
     lines = [f"Desk {name}. Monitor input: {pc.get('input')}. Arch Linux: {state}.",
              f"/drive is permanent, /shared is shared, {peer}.lan is the other computer."]
     if pc.get("installed") is not False:
-        lines.append('Desktop tools: terminal, Firefox, files, editor, Python, Node, Git, compilers, Blender, paint and office.')
+        lines.append('Desktop tools: terminal, Chromium browser, files, editor, Python, Node, Git, compilers, Blender, GIMP, games for two. sudo pacman -S installs more.')
     if isinstance(pc.get("internet"), bool):
         lines.append("Internet setting: " + ("on." if pc["internet"] else "off."))
     if pc.get("user"):
@@ -90,7 +90,7 @@ def steps_schema():
     add("drag", ("from", "to"), **{"from": point, "to": point, "seconds": real(0, 5)})
     add("scroll", ("amount",), x=xy, y=xy, amount=number(-100, 100))
     add("type", ("text",), text=words(4000), private={"type": "boolean"}, rate=real(0, 100))
-    add("key", ("keys",), keys=words(80))
+    add("key", ("keys",), keys=words(80), seconds=real(0, 20))
     add("run", ("command",), command=words(4000), wait=seconds)
     add("open", ("what",), what=words(1000))
     add("search", ("words",), words=words(500))
@@ -284,7 +284,8 @@ def _one_step(row, secret):
         return dict(op=op, text=value, rate=_number(arg("rate", default=0), "typing rate", 0, 100),
                     private=arg("private", default=False) is True or bool(secret and value.rstrip("\n") == secret))
     if op == "key":
-        return dict(op=op, keys=_keys(arg("keys", "key", "name", "text")))
+        held = arg("seconds", "hold", "duration", default=0)
+        return {"op": op, "keys": _keys(arg("keys", "key", "name", "text")), **({"seconds": _number(held, "seconds", 0, 20)} if held else {})}
     if op == "run":
         return dict(op=op, command=_text(arg("command", "cmd", "text"), "command", 4000),
                     wait=_number(arg("wait", "seconds", default=0), "command wait seconds", 0, 120))
