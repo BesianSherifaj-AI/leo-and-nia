@@ -312,7 +312,7 @@ export function activity(s,n,p,a,dt,end,k){
       turn(Math.atan2(q.x-p.x,p.z-q.z))
       const u=envelope(4.2,.35),side=d<1.3?.12:.2
       pose('right',side,1.6,Math.min(.55,d*.5),u)
-      const other=q.action?.op==='highfive'&&q.action.target===n&&q.action.t>.35&&a.t>.35
+      const other=a.contact&&q.action?.op==='highfive'&&q.action.target===n&&q.action.t>.35&&a.t>.35
       if(other&&!a.hit){a.hit=q.action.hit=true;a.done=a.t+.35;q.action.done=q.action.t+.35;k.noise(s,n,p,'high five',6);record(s,n,'fun','high-fived '+id)}
       if(a.hit&&a.t>=a.done){feel(s,n,{social:12,fun:8});return end(true,'High five with '+id)}
       if(a.t>=4.2)return end(false,id+' left the high five hanging')

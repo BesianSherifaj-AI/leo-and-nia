@@ -1,5 +1,5 @@
 import {Vector3,Quaternion,Euler} from './vendor/three.module.min.js'
-import {createBeaters} from './motion/props.js'
+import {createBeaters,createSpoon} from './motion/props.js'
 import {createArms} from './arms.js'
 
 const V=()=>new Vector3(),Q=()=>new Quaternion(),rad=Math.PI/180
@@ -14,12 +14,13 @@ function mark(value,fallback){
 // The same skeleton can wear different trousers. Sample the front and back of the
 // hip at bind time so a folded leg can settle against the floor without clipping it.
 function floorSupport(body){
-  const mesh=body.meshes?.find(o=>/^Near_Pants/.test(o.name))
+  const mesh=body.meshes?.find(o=>/^Near_Pants/.test(o.name)||o.name==='Near_Shirt'&&o.geometry.attributes._shorts)
   if(!mesh)return null
   const points=mesh.geometry.attributes.position,hip=body.rest.pelvis.at
   const bind=body.root.matrixWorld.clone().invert().multiply(mesh.matrixWorld)
   const samples=[],depth=[]
   for(let i=0;i<points.count;i++){
+    if(mesh.geometry.attributes._shorts?.getX(i)<.5)continue
     tmp.fromBufferAttribute(points,i).applyMatrix4(bind).sub(hip)
     if(Math.abs(tmp.x)>=.21||tmp.y<-.16||tmp.y>=.02)continue
     const row=Math.floor((tmp.y+.16)/.03),col=Math.floor((tmp.x+.21)/.07)
@@ -137,7 +138,7 @@ export function createMotion(body){
   const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body,legs),support=floorSupport(body)
   const origin=V(),hipQ=Q(),spineQ=Q(),prevQ=Q(),base=rest.pelvis.at
   const spine=['spine_01','spine_02','spine_03'].map(name=>bones[name])
-  const beaters=createBeaters(body)
+  const beaters=createBeaters(body),spoon=createSpoon(body)
   const local=Q()
   const firm=body.who==='leo'
   let scale=1,breath=firm?1.8:0,volume=0
@@ -165,7 +166,7 @@ export function createMotion(body){
     const weight=pose?.weight||0,loose=(pose?.relax||0)*(pose?.stance||0)
     const spin=(m.turn||0)-.055*weight
     // A distant working palm draws its shoulder forward. Keep both feet bound to their world contacts.
-    let reach=0
+    let reach=0,overhead=0
     if(!p.brace&&!seat&&!p.ground){
       for(const side of ['left','right']){
         const sign=side==='right'?1:-1,hand=sign>0?p.hand:p.left
@@ -176,7 +177,10 @@ export function createMotion(body){
         toLocal(tmp,hand)
         const d=Math.hypot(tmp.x-sign*.19,tmp.y-1.39+crouch,tmp.z)
         const need=clamp((d-.62)/.30)*clamp((-tmp.z-.29)/.26)
-        if(need>Math.abs(reach))reach=sign*need
+        if(need>Math.abs(reach)){
+          reach=sign*need
+          overhead=need*clamp((tmp.y-1.68)/.26)
+        }
       }
     }
     // Carry the taller rib cage over the loaded foot. Use the worker's
@@ -194,10 +198,14 @@ export function createMotion(body){
     // descent in both directions so the height correction never snaps.
     const floor=p.ground||p.action?.op==='getup'?clamp(crouch/.62):0
     origin.y-=(base.y-.91)*Math.max(seat,floor)
-    origin.z+=back-.18*Math.abs(reach)-(m.advance||0)+.0015*volume*loose+.17*hinge
+    origin.z+=back-.18*Math.abs(reach)-.019*overhead-(m.advance||0)+.0015*volume*loose+.17*hinge
     // Lower the hip before solving either knee, so the longer stride can never pull the other foot loose.
     const left=legs[0].prepare(p,toLocal,hipQ,origin),right=legs[1].prepare(p,toLocal,hipQ,origin)
-    origin.y=Math.min(origin.y,left,right)
+    // Blend the two reach bounds through double support. A hard switch
+    // between almost extended legs creates a visible snap in the shin.
+    const envelope=(x,y)=>Math.min(x,y)-Math.max(0,.024-Math.abs(x-y))**2/.096
+    origin.y=m.drive>.2&&!seat&&!floor&&!p.air&&!p.ride&&!p.crouch?
+      envelope(envelope(origin.y,left),right):Math.min(origin.y,left,right)
     pelvis.position.copy(origin).sub(base).applyQuaternion(parentInv).add(rest.pelvis.p)
     pelvis.quaternion.multiplyQuaternions(parentInv,hipQ)
     for(const leg of legs)leg.pose(p,toLocal,hipQ,origin,dt)
@@ -228,7 +236,7 @@ export function createMotion(body){
     }
     spine[2].updateWorldMatrix(true,false)
     arms.update(p,info)
-    beaters(p)
+    beaters(p);spoon(p)
   }
   return {update}
 }

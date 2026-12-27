@@ -108,10 +108,16 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
     }
   }else if(stick){
     const tip=q?.point||worldPoint([sign*.17,kind==='drums'?.82:1.02,.14],at)
-    const h=.07+.047*(1-(q?.down||0)),length=kind==='drums'?.28:.29
+    const drum=kind==='drums',length=drum?.28:.29
+    // Let a raised cymbal take the stick tip above the wrist. Point the
+    // shaft out from the shoulder instead of abducting the whole arm.
+    const h=.07+.047*(1-(q?.down||0))-(drum?.16*unit((tip.y-p.y-.71)/.39):0)
+    const lateral=(tip.z-p.z)*f.x-(tip.x-p.x)*f.z-sign*.19
+    const r=drum?Math.max(-.135,Math.min(.135,lateral*.53)):0
+    const d=Math.sqrt(length*length-h*h-r*r)
     normal=across({x:0,y:0,z:0},f,-.69*sign,-.72,0)
-    axis=across({x:0,y:0,z:0},f,-.14*sign,.134,.98)
-    goal=across(tip,f,0,h,-Math.sqrt(length*length-h*h))
+    axis=across({x:0,y:0,z:0},f,-.14*sign+r/length,.134-h*.72,.98)
+    goal=across(tip,f,-r,h,-d)
     m.stick={...tip,instrument:kind}
   }else if(q){
     goal=q.point;normal={x:sign*f.z,y:0,z:-sign*f.x};axis={x:0,y:1,z:0}
@@ -119,7 +125,9 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
   if(q&&keys){start.until=s.time+.055;start.hover={...goal,y:goal.y+.009}}
   const speed=stick?5.8:strings?3.4:2.6
   const distance=gap(goal,start.last)
-  start.last=entry<1?goal:mix(start.last,goal,Math.min(1,dt*speed/Math.max(.00001,distance)))
+  // The first scored drum can replace the ready position halfway through
+  // lift-off. Carry the wrist through the transfer with the stick.
+  start.last=entry<1&&!stick?goal:mix(start.last,goal,Math.min(1,dt*speed/Math.max(.00001,distance)))
   p[slot]=mix(start.origin,start.last,entry)
   p[slot].y+=.046*Math.sin(Math.PI*entry)
   if(stick){
@@ -131,6 +139,12 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
   if(keys&&q)m.musicAim=axis
   m.fingers=stick?{thumb:.76,index:.58,middle:.72,ring:.78,pinky:.80}:
     {thumb:.21,index:.27,middle:.29,ring:.33,pinky:.37}
+  if(strings){
+    // Only a sounding string owns a fingertip. Fold the unused fingers
+    // around the neck and let the picking index open on release.
+    m.fingers=right?{thumb:.46,index:.33+.21*(q?.down||0),middle:.56,ring:.65,pinky:.68}:
+      {thumb:.65,index:.48,middle:.51,ring:.54,pinky:.56}
+  }
   if(stick||kind==='clap')return
   if(mouse&&right){
     const weight=unit(1-gap(p[slot],goal)/.035)
@@ -168,6 +182,43 @@ function clear(h){
   delete h.pads;delete h.hover;delete h.keyed;delete h.axis;delete h.keyNormal
   delete h.fingers;delete h.stick;delete h.musicAim
 }
+// Follow the played contact, with the eyes arriving ahead of the neck.
+// Leave authored head channels and a chosen gaze entirely in charge.
+function focusOnKeys(p,g,kind,notes,dt){
+  const j=p.joints??={}
+  let focus=g.keyFocus
+  if(focus&&Object.keys(focus).some(k=>j[k]!==focus[k])){
+    for(const k in focus)if(j[k]===focus[k])delete j[k]
+    delete g.keyFocus;focus=null
+  }
+  if(!kind||p.face?.gaze){
+    if(focus)for(const k in focus)delete j[k]
+    delete g.keyFocus
+    return
+  }
+  const strings=kind==='guitar'||kind==='bass'
+  const aim=notes.find(q=>q.hand===(strings?'left':'right'))||notes.find(q=>q.hand!=='foot')
+  if(!aim?.point)return
+  if(!focus){
+    if(['headYaw','headPitch','eyePitch','eyeYaw'].some(k=>j[k]!=null))return
+    focus=g.keyFocus={headYaw:0,headPitch:0,eyeYaw:0,eyePitch:0}
+  }
+  const {x,y,z}=aim.point,dx=x-p.x,dz=z-p.z
+  const direct=dx*Math.sin(p.yaw)-dz*Math.cos(p.yaw)
+  if(direct<.04)return
+  const clamp=(x,a)=>Math.max(-a,Math.min(a,x))
+  const yaw=clamp(Math.atan2(dx*Math.cos(p.yaw)+dz*Math.sin(p.yaw),direct)*57.296,49)
+  const eye=p.y+1.63-p.crouch-(p.motor.drop||0)
+  const pitch=clamp((Math.atan2(y-eye,Math.hypot(dx,dz))-p.pitch)*57.296,63)
+  const track=(key,want,rate)=>{
+    const delta=(want-focus[key])*(1-Math.exp(-rate*dt))
+    j[key]=focus[key]+=clamp(delta,dt*rate*15)
+  }
+  track('headPitch',pitch*.64,5)
+  track('headYaw',yaw*.49,4)
+  track('eyePitch',clamp(pitch-focus.headPitch,22),14)
+  track('eyeYaw',clamp(yaw-focus.headYaw,25),14)
+}
 export function playHands(s,n,dt){
   const p=s.people[n],tune=s.tune
   let a=p.action
@@ -194,6 +245,7 @@ export function playHands(s,n,dt){
   const desk=(a?.op==='type'&&a.on!=null)||(!!a&&a===g.input)
   const live=tune&&!tune.over&&!tune.studio&&(tune.by===n||tune.players?.includes(n))
     &&(!a||a.op==='idle'||a.op==='perform')&&!p.away&&!p.asleep
+  if(!live&&g.keyFocus)focusOnKeys(p,g,null,null,dt)
   if(!desk&&!live){
     delete g.keysPose;delete m.instrument;delete m.pedal
     return
@@ -218,8 +270,12 @@ export function playHands(s,n,dt){
     }
   }
   const kind=desk?'desk':notes[0]?.instrument||state.kind
-  if(!desk&&(!layouts[kind]||kind==='voice')){delete m.instrument;delete m.pedal;return}
+  if(!desk&&(!layouts[kind]||kind==='voice')){
+    if(g.keyFocus)focusOnKeys(p,g,null,null,dt)
+    delete m.instrument;delete m.pedal;return
+  }
   state.kind=kind
+  if(!desk)focusOnKeys(p,g,kind,notes,dt)
   // Only a typing action can borrow the desk chair. Following a live key
   // or pointer between standing commands must leave the feet planted.
   m.instrument=desk&&a===g.input&&!p.seated?'keyboard':kind

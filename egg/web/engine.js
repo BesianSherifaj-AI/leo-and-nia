@@ -24,6 +24,7 @@ import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots
 import {padContact} from './arenaSport.js'
 import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
+import {muscleAction,observeMuscles} from './muscles.js'
 import {freshCast} from './cast.js'
 import {surfaceBelow,noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 import {slope,near as formsNear,formAt} from './forms.js'
@@ -40,7 +41,7 @@ export function upgrade(s){
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture',...activityOps,...openOps]
+export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const mix=(a,b,f)=>pos(...['x','y','z'].map(k=>a[k]+(b[k]-a[k])*clamp(f,0,1)))
@@ -187,6 +188,7 @@ export function say(s,name,channel,text){
 }
 // An activity may stop at any moment. Never leave a bent torso or a sleeping face behind.
 function relax(s,p,a){
+  if(a?.op==='cook'&&a.began!=null&&s.pot&&s.people[s.pot.by]===p){s.pot=null;s.heavy++}
   if(a?.lead){delete p.joints.eyeYaw;delete p.joints.headYaw}
   if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0;return}
   if(!a||!activityOps.includes(a.op))return
@@ -321,6 +323,7 @@ export function enqueue(s,name,actions){
   const batch=[]
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
+    if(a.op==='muscle'){batch.push(muscleAction(a));continue}
     if(moves.isScore(a)){batch.push(moves.moveAction(a));continue}
     if(openOps.includes(a.op)){
       const step=openStep(s,a)
@@ -830,7 +833,7 @@ function paintStroke(s,a,u,v){
 }
 
 const libraryAction=a=>a.op==='move'&&['review','keep','teach','learn'].includes(a.cmd)
-const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look','type','point','body','fire','face','move','posture',...seatedOps])
+const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look','type','point','body','fire','face','move','posture','muscle',...seatedOps])
 function act(s,n,p,dt){
   if(!p.action&&p.queue.length){
     // From the desk chair the body gets up by itself for a step that needs its legs, as it does from the floor.
@@ -853,6 +856,7 @@ function act(s,n,p,dt){
   const grip=grips[a.hand||'right']
   const end=(ok,why)=>finish(s,n,ok,why), fail=why=>end(false,why)
   a.t+=dt
+  if(op==='muscle')return // Complete after measuring this tick's solved pose and loads.
   const f=clamp(a.t/.55,0,1)
   if(a.t>(a.walkAllowance||0)+(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
   if(op==='arena'){const r=arenaCommand(s,n,a.command);return end(r.ok,r.text)}
@@ -1378,10 +1382,15 @@ function ink(s,n,p,a,dt,end){
   }
   const from=p.hand,targetX=Math.abs(mark.x-.2-p.x)<.095?p.x:mark.x-.2,shift=clamp(targetX-p.x,-dt*1.25,dt*1.25)
   if(Math.abs(shift)>.001){const moved=shift2(shift);if(!moved)return moved===null?undefined:fail(p.touch)}
-  if(p.z> -3.39&&!move(s,n,0,-Math.min(dt,3.39+p.z)))return fail(p.touch)
+  // Shorter arms need a closer stance for high strokes. Leave room for
+  // the tray collider at 3.46 m, even on a rotated board.
+  const look=s.cast?.[n]?.look
+  const height=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
+  const stance=3.39+clamp((1.80-height)*.55,0,.065)
+  if(p.z> -stance&&!move(s,n,0,-Math.min(dt,stance+p.z)))return fail(p.touch)
   p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
   p.pitch=Math.atan2(mark.y-(1.6-p.crouch),.86)
-  const walking=Math.abs(targetX-p.x)>.04||p.z> -3.38
+  const walking=Math.abs(targetX-p.x)>.04||p.z> -stance+.01
   const dest=walking?local(p,.24,1.15,.4):mark
   p.hand=mix(from,dest,dt*2.5/Math.max(.001,gap(from,dest)))
   if(walking)return
@@ -1599,6 +1608,8 @@ export function tick(s,seconds,stage){
     stepTouch(s,dt,events)
     for(const n in s.people){
       const p=s.people[n]
+      const effort=!p.away&&observeMuscles(p,dt)
+      if(effort)finish(s,n,true,effort)
       if(p.action?.op==='move'&&p.action.state)moves.observeMove(s,n,p,p.action)
       if(p.fall?.phase==='falling'){
         const bend=p.crouch

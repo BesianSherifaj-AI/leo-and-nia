@@ -354,12 +354,12 @@ def _skin_maps(arm,J,leo):
     return {'map':webp(color,quality=91),'normal':webp(127.5+127.5*n,quality=91)}
 
 
-def finish(who,parts,J,maps):
+def finish(who,parts,J,maps,refinement=5250):
     """Mutate Arms, supply Nails and both texture sets, without new bones."""
     arm = parts['Arms']
     charts = _bed_charts(arm)
     arm['masks'] = charts
-    refine(arm,5250)
+    refine(arm,refinement)
     charts = arm.pop('masks')
     _sculpt(arm,J,who=='leo')
     parts['Nails'] = merge([_plate(arm,k,v) for k,v in charts.items()])

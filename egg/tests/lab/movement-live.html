@@ -1,0 +1,77 @@
+<!doctype html><meta charset="utf-8">
+<title>Movement replay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../web/live.css">
+<link rel="stylesheet" href="../../web/stagecast.css">
+<link rel="stylesheet" href="../../web/broadcast.css">
+<body>
+<script type="module">
+// Run the stream renderer and its actual automatic director with a local
+// snapshot connection. The replay cannot connect to the running Egg.
+import {activity} from './movement-live.mjs'
+const q=new URLSearchParams(location.search),key=q.get('job')||'cook'
+for(const [k,v] of Object.entries({sound:0,ui:'none',focus:'off',quality:'medium',fps:30}))q.set(k,v)
+history.replaceState(null,'','?'+q)
+const html=await (await fetch('../../web/live.html')).text()
+document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML
+const get=window.fetch
+window.fetch=(url,...args)=>{
+  if(url==='/api/connect')return Promise.resolve(new Response(JSON.stringify({role:'view',url:'fixture'})))
+  if(typeof url==='string'&&url.startsWith('/api/'))throw Error('Unexpected live request')
+  return get(typeof url==='string'&&url.startsWith('/models/')?new URL('../../web'+url,import.meta.url):url,...args)
+}
+const a=activity(key),s=a.s
+window.WebSocket=class{
+  readyState=1
+  constructor(url){
+    if(url!=='fixture')throw Error('Only an in-memory connection is allowed')
+    setTimeout(()=>{this.onopen();this.onmessage({data:JSON.stringify({full:true,snap:s,sheets:{wall:[]}})})},0)
+  }
+  send(){}
+  close(){}
+}
+await import('../../web/live.js')
+const {scene,director,room}=window.egg
+await scene.ready
+room.view=()=>s
+const src=document.querySelector('#world')
+Object.assign(src.style,{width:'1056px',height:'594px'})
+const board=document.createElement('canvas'),g=board.getContext('2d',{alpha:false})
+board.width=innerWidth;board.height=innerHeight
+const w=board.width/4,h=board.height/3
+const end=({'high five':1.7,'shoulder touch':1.7,handshake:2.7,hug:3.05,walk:3.5,run:2,turn:1.6})[key]||20
+const render=scene.render
+let left=0,finish,frame=0
+scene.render=(snap,lens,dt)=>{
+  render(snap,lens,dt)
+  if(!finish||--left>0)return
+  const done=finish;finish=null;done()
+}
+const frames=n=>new Promise(resolve=>{left=n;finish=resolve})
+for(let i=0;i<55&&!scene.bodyReady(a.n);i++)await frames(1)
+await scene.picture.settled()
+const log=[]
+for(let i=0;i<12;i++){
+  // Offset alternate samples to avoid aliasing the 1.85 s spoon cycle.
+  const time=.1+(end-.1)*i/11+(end===20&&i&&i<11?.48*Math.sin(i*2.4):0)
+  const target=Math.round(time*60)
+  a.step(target-frame);frame=target
+  // Copy before the compositor releases the stream's back buffer.
+  const x=i%4*w,y=Math.floor(i/4)*h
+  await new Promise(resolve=>{
+    left=i===0?9:2
+    finish=()=>{
+      g.drawImage(src,x,y,w,h)
+      g.fillStyle='#16212fdb';g.fillRect(x,y,145,23)
+      g.font='14px sans-serif';g.fillStyle='white'
+      g.fillText(key+'   '+(target/60).toFixed(2)+' s',x+7,y+16)
+      resolve()
+    }
+  })
+  log.push(a.p.action?.op||a.p.motor.instrument||a.p.seated||a.p.ride||'-')
+}
+Object.assign(board.style,{position:'fixed',inset:0,width:'100vw',height:'100vh',zIndex:99999})
+document.body.append(board)
+window.lab={step(){},info:()=>({key,log,ready:scene.bodyReady(a.n),subject:director.subject,result:a.p.touch})}
+document.title='ready'
+</script>

@@ -65,8 +65,56 @@ def verify_lay(who,p,faces,shapes):
         assert area[turned].sum()<20
 
 
+
+def sports(g,get,who):
+    from boundary import boundary
+    from scipy.spatial import cKDTree
+    b=boundary(who)
+    _,names=skeleton(g,get)
+    assert names==b['bone_names'].tolist()
+    for level,limit in [('Near',75000),('Mid',22000),('Far',8000)]:
+        xyz=[];faces=[];count=0
+        for m in g['meshes']:
+            if not m['name'].startswith(level+'_'):continue
+            part=m['name'].split('_',1)[1]
+            a=m['primitives'][0]
+            attr=a['attributes']
+            p=get(attr['POSITION'])
+            t=get(a['indices']).reshape(-1,3).astype(int)
+            count+=len(t)
+            for i in attr.values():assert np.isfinite(get(i)).all()
+            assert get(attr['JOINTS_0']).max()<len(names)
+            assert np.max(abs(get(attr['WEIGHTS_0']).sum(axis=1)-1))<1e-5
+            for group in [*a.get('targets',[]),*m.get('extras',{}).get('eggDeformations',{}).values()]:
+                for i in group.values():assert np.isfinite(get(i)).all()
+            if part in ('CollarSkin','Nails'):continue
+            if part=='Shoulders':
+                d,i=cKDTree(p).query(b['p'])
+                assert d.max()<1e-6,(level,d.max())
+                assert np.max(abs(get(attr['NORMAL'])[i]-b['n']))<1e-5
+                assert np.array_equal(get(attr['JOINTS_0'])[i,:2],b['j'][:,:2])
+                assert np.max(abs(get(attr['WEIGHTS_0'])[i]-b['w']))<1e-6
+                if level=='Near':
+                    for name in ['_MUSCLEA','_MUSCLEB','_FIBERA','_FIBERB']:
+                        assert not get(attr[name])[i,:3].any()
+            faces.append(t+sum(map(len,xyz)));xyz.append(p)
+        assert count<=limit and (level!='Near' or count>=45000)
+        # Weld exact UV/material twins. Only the portrait contour stays open.
+        v,ix=np.unique(np.concatenate(xyz),axis=0,return_inverse=True)
+        t=ix.ravel()[np.concatenate(faces)]
+        edges=t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+        edge,n=np.unique(np.sort(edges,axis=1),axis=0,return_counts=True)
+        rim=np.unique(edge[n==1])
+        print(who,level,count,'triangles, boundary edges',sum(n==1),'nonmanifold',sum(n>2))
+        assert n.max()==2 and sum(n==1)==len(rim)==48
+        assert cKDTree(b['p']).query(v[rim])[0].max()<1e-6
+        assert len(np.unique(edges,axis=0))==len(edges)
+
 def verify(path):
     g,get,buf=readglb(path)
+    if g['scenes'][0].get('extras',{}).get('bodyVersion')==2:
+        assert path.stat().st_size<12_000_000
+        return sports(g,get,path.stem.split('-')[-1])
     err,names=skeleton(g,get)
     gpu=dict(attributes=0,morphs=0,textures=0,palette=0)
     gpu['yarn']=2*sum((256>>i)**2*4 for i in range(9))

@@ -46,7 +46,7 @@ def splitneck(parts):
     if 'n' not in o:o['n']=normals(p,t,np.unique(p.round(7),axis=0,return_inverse=True)[1].ravel())
     parts['Head']=subset(o,t[keep]);parts['Neck']=subset(o,t[~keep])
 
-def simplify(o,limit,weld=False):
+def simplify(o,limit,weld=False,keep_rim=False):
     # Pin all open edges. In particular the collar, wrist and neck cannot separate
     # when the two adjacent meshes are decimated independently.
     p=o['p'];t=o['t'].copy(); uv=o['uv']
@@ -60,7 +60,11 @@ def simplify(o,limit,weld=False):
     pinned=np.zeros(len(p),bool);pinned[e[c==1].ravel()]=True
     for iteration in range(48):
         if len(t)<=limit:break
-        e,_=edges(t);e=e[~(pinned[e[:,0]]&pinned[e[:,1]])]
+        e,_=edges(t)
+        # Do not create chords between seam samples on both adjoining
+        # materials. Two such chords make a four-face edge after welding.
+        ends=pinned[e]
+        e=e[~(ends.any(1) if keep_rim else ends.all(1))]
         if not len(e):break
         n=normals(p,t)
         a,b=e.T;delta=p[a]-p[b]
@@ -114,13 +118,15 @@ def far_parts(who,parts,J,provided):
         else:far[k]=simplify(o,limits[k],weld=(k=='Arms'))
     return far
 
-def refine(o,count,face=False,cloth=False,arm=False):
+def refine(o,count,face=False,cloth=False,arm=False,region=None):
     """Split selected internal edges with a curvature correction, preserving the cut boundaries."""
     p=o['p'];t=o['t'];n=normals(p,t,np.unique(p.round(7),axis=0,return_inverse=True)[1].ravel())
     edges,inv,mult=np.unique(np.sort(t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1),axis=0,return_inverse=True,return_counts=True)
     a,b=edges.T;u=p[b]-p[a];length=np.linalg.norm(u,axis=1)
     x,y,z=((p[a]+p[b])*.5).T
-    if arm:
+    if region:
+        priority=region(x,y,z)*(.23+length/.014)
+    elif arm:
         priority=(np.abs(x)>.18)*(np.abs(x)<.46)*(y>1.028)*(.4+length/.008)
     elif cloth:
         priority=(.4+length/.016)*(.77+.50*(y>1.22)+.4*(y<.56))

@@ -529,13 +529,15 @@ const own={
       const list=a.next,first=list[0];a.next=null
       if(first.move)return act([{op:'dance',moves:list}])
       const {cmd,weight,lean,relax}=first
+      a.muscleTurn=cmd==='tense'||cmd==='relax'
+      if(a.muscleTurn)return act([{...first,op:'muscle'}])
       if(cmd==='getup')return act([{op:'getup'}])
       if(cmd==='posture'||cmd==='reset posture')
         return act([{op:'posture',posture:cmd==='posture'?{weight,lean,relax}:null}])
       if(cmd==='sync')return act([{op:'move',cmd:'play',name:first.name,sync:true}])
       return act([{...first,op:'move'}])
     }
-    if(a.then){a.told=moveReceipt(s,n);return done}
+    if(a.then){a.told=a.muscleTurn&&s.minds[n].result?.op==='muscle'?s.minds[n].result.result:moveReceipt(s,n);return done}
     return {need:'moves'}
   },
   hoops(s,n,a){

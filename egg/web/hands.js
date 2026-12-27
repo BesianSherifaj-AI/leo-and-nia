@@ -4,6 +4,7 @@ import {mass,h as halfHeight} from './item-spec.js'
 import {writingPose} from './motion/nib.js'
 import {recorded} from './gait.js'
 import {neighbours,capsuleHit,obstacles,intersects,guardTrunk} from './limits.js'
+import {stirGrip} from './motion/stir.js'
 import {grasp} from './motion/grip.js'
 
 const histories=new WeakMap(),rad=Math.PI/180
@@ -61,6 +62,10 @@ function working(p,side){
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
   if(['raise','wave','salute'].includes(a.op))return (a.target==='left'?'left':'right')===side
   if(a.op==='point'||a.op==='control')return a.side===side
+  if(a.op==='ride'||a.op==='off')return a.begin!=null
+  if(a.op==='scope')return a.on!=null
+  if(a.op==='cook')return a.began!=null
+  if(a.op==='blocks')return right&&!!a.buildPose
   if(a.op==='push')return !!a.load&&(right||a.pair)
   if(a.op==='greet')return !!a.met&&(right||a.kind==='hug')
   return twoHands.has(a.op)||right&&oneHand.has(a.op)
@@ -88,7 +93,7 @@ function smooth(t){
   return t*t*(3-2*t)
 }
 const onFloor=p=>p.ground||p.action?.op==='getup'?clamp(p.crouch/.62,0,1):0
-function resting(p,sign,floor){
+function resting(p,sign,floor,name){
   const m=p.motor||{},seat=p.sitProgress||0,drive=m.drive||0
   const pose=m.pose||p.posture,relax=pose?.relax??.62,weight=sign*(pose?.weight||0)
   const swing=sign*(m.cycle?.arm??-clamp((m.turn||0)*1.85,-.22,.22))
@@ -96,15 +101,29 @@ function resting(p,sign,floor){
   // The wrist hangs below the shoulder with a small carrying angle. Loading
   // a leg drops the shoulder above it, leaving the other arm a little freer.
   const tension=.62-relax
-  const free=v(sign*(.220+.016*tension+.006*drive)+(m.shift||0),
+  const gap=name==='Leo'?.042-.004*sign:name==='Nia'?.012+.003*sign:.026
+  const free=v(sign*(.220+gap*(pose?.stance||0)+.016*tension+.006*drive)+(m.shift||0),
     .802+.021*tension-.011*weight+.92*swing*swing+.18*swing+.021*drive-(m.drop||0),
     .064+.026*tension-.012*weight+swing+.026*drive+.17*(m.lean||0))
+  // A free swing hangs from this body's shoulder rather than from a
+  // shared world height. Keep the elbow soft as it passes the seam.
+  if(!seat&&!floor&&drive){
+    const walking=smooth(drive/.67)*(1-smooth((flex-.32)/.55))
+    free.y-=walking*(name==='Nia'?.086:.007)
+    free.z+=walking*((name==='Nia'?.009:.056))
+  }
   if(!seat&&!floor){
     const squat=smooth((p.crouch||0)/.43)
     const turn=clamp(Math.abs((p.joints?.torsoYaw||0)/42),0,1)
     const knee=p.knees?.left||p.knees?.right
     free.x+=sign*(.113*squat+.045*turn+(knee?.017:0)+.015*clamp(Math.abs(m.turn||0)*8,0,1))
     free.z+=.075*squat
+    // Keep the free forearm above the row being laid. Otherwise a turn
+    // traps the hanging hand against the corner of the preceding block.
+    if(sign<0&&p.action?.op==='blocks'){
+      free.y+=.27*squat
+      free.z+=.084*squat
+    }
   }
   // Rotate the forearm about the elbow, retaining the stride's signed swing.
   if(flex){
@@ -141,10 +160,14 @@ function resting(p,sign,floor){
     free.x+=sign*.09*lift
   }
   if(floor)return blend(free,v(sign*(.367-.054*(p.recline||0)),.62+radius,.036-.068*(p.recline||0)),floor)
-  return seat?blend(free,v(sign*.177,.978,.27),seat):free
+  if(!seat)return free
+  // Heights above the joint were sampled on the two dressed thighs.
+  // Leave 16 mm for the palm pad. The seated pelvis is at 600 mm.
+  const top=name==='Nia'?.598:sign>0?.657:.637
+  return blend(free,v(sign*.115,top+.016+.31,.245),seat)
 }
 export function restPalm(p,sign){
-  return frame(p).world(resting(p,sign,onFloor(p)))
+  return frame(p).world(resting(p,sign,onFloor(p),p.gait?.resident))
 }
 
 const radius=.042
@@ -261,7 +284,15 @@ export function solveHands(s,n,dt){
       continue
     }
     const shoulder=add(f.chest,f.rotate(v(.21*sign,.11)))
-    const free=resting(p,sign,floor)
+    const free=resting(p,sign,floor,n)
+    if(busy&&(p.action?.op==='ride'||p.action?.op==='off')&&p.action.begin!=null){
+      // The door may swing farther than an arm can reach. Let go and
+      // transfer to the wheel rather than carrying the hand through the seat.
+      const delta=sub(f.local(p[key]),shoulder)
+      const target=f.world(add(shoulder,delta,Math.min(1,.556/(length(delta)||1))))
+      const from=c.world||p[key]
+      p[key]=blend(from,target,Math.min(1,dt*1.96/(length(sub(target,from))||1)))
+    }
     if(p.recline&&!g&&!pole&&!busy){
       // The floor carries the arm while the torso descends past it.
       // A chest collision fallback here would lift both hands off the mat.
@@ -277,6 +308,9 @@ export function solveHands(s,n,dt){
     const hang=clamp((shoulder.y-goal.y-.27)/.30,0,1)
     shoulder.y-=hang*(.037+.019*(m.pose?.relax??p.posture?.relax??.62))
     shoulder.y-=hang*sign*.011*(m.pose?.weight||0)
+    // Match the shorter bind on free swings. A high, shared shoulder
+    // otherwise shortens the forward reach and holds the elbow behind.
+    if(!busy&&!g&&!pole&&n==='Nia')shoulder.y-=.105*hang*smooth((m.drive||0)/.64)
     let hint
     if(!busy){
       if(pole){
@@ -305,6 +339,9 @@ export function solveHands(s,n,dt){
     // still has room to rotate without dragging the fingertips on the floor.
     const support=!busy&&!g&&!pole&&!j[side+'Wrist']?(m.fall?clamp(m.fall/.78,0,1):floor||p.sitProgress||0):0
     h.support=support
+    // The thigh now carries the palm. Mark the measured support so the
+    // passive shoulder settling pass cannot rotate it off the leg.
+    if(support&&p.sitProgress)h.busy=true
     // A large one-handed object rests on the open palm. The engine attaches
     // its grip point there, so publish how far the centre is above that point.
     const action=p.action,grip=work?grasp(s,id,action,side,p):null
@@ -329,15 +366,31 @@ export function solveHands(s,n,dt){
     if(salute)h.salute=salute
     else if(h.salute)delete h.salute
     h.pressing=shove
-    const normal=salute?arc(v(-sign),directions.forward,salute):shove?arc(v(-sign),directions.forward,shove):h.nib?f.turn(h.nib.normal):h.keyNormal?f.turn(h.keyNormal):p.brace?v(-sign):cradle?directions.up:
+    const cooking=stirGrip(p,side)
+    const normal=cooking?f.turn(cooking.normal):salute?arc(v(-sign),directions.forward,salute):shove?arc(v(-sign),directions.forward,shove):h.nib?f.turn(h.nib.normal):h.keyNormal?f.turn(h.keyNormal):p.brace?v(-sign):cradle?directions.up:
       arc(f.rotate(direction(g,j,side,sign)),directions.down,support)
+    const knob=action?.op==='scope'?action.bowed||0:0
     const handle=h.rung??(p.ride&&busy?1:null)
-    const curl=h.nib?[.57,.46,.52,.47,.56]:grip?.pose.curl??g?.fingers??fingers.map((d,i)=>{
+    let curl=cooking?cooking.curl:h.nib?[.57,.46,.52,.47,.56]:grip?.pose.curl??g?.fingers??fingers.map((d,i)=>{
+      if(knob&&!id){
+        const grip=side==='right'?[.64,.58,.38,.26,.23]:[.49,.36,.46,.51,.56]
+        return relaxed[i]+knob*(grip[i]-relaxed[i])
+      }
       if(shove||salute)return relaxed[i]*(1-.87*Math.max(shove,salute))
       if(handle!=null)return .18+handle*(i===0?.58:.53)
       const angle=j[side+d[0].toUpperCase()+d.slice(1)]??j[side+'Hand']
-      return angle==null?(relaxed[i]+(i?.27:.17)*smooth((m.cycle?.elbow||0)/1.1))*(1-.88*support):clamp(angle/90,0,1)
+      return angle==null?(relaxed[i]*(1-.33*(m.pose?.stance||0))+(i?.27:.17)*smooth((m.cycle?.elbow||0)/1.1))*(1-.88*support):clamp(angle/90,0,1)
     })
+    // Only an actual device input flexes the thumb. Merely holding the
+    // phone, reading its screen or thinking about a task produces no taps.
+    if(id&&action?.op==='phone'&&action.state?.key===key&&!action.state.reach&&/^phone\d+$/.test(id)){
+      const press=Math.sin(Math.PI*clamp(action.t/.31,0,1))**2
+      if(press>0){
+        const shape=curl.slice()
+        shape[0]=clamp(shape[0]+.21*press,0,1)
+        curl=shape
+      }
+    }
     const spread=g?.spread??grip?.pose.spread??.12
     // A moving world target is one continuous reach, including sampled
     // keyframes. Re-starting the easing clock on each sample would freeze it.
@@ -367,10 +420,13 @@ export function solveHands(s,n,dt){
     // Start a chosen cue at the shoulder. The fingers finish at the stroke.
     h.prepare=g&&!requested?.023*Math.sin(Math.PI*smooth(t/.64)):0
     c.active=busy||!!g||requested||t<1
+    // Keep the passive shoulder pose out until a released hand has come
+    // back down. Dropping a tool or ending a guard only releases the goal.
+    h.returning=busy||!!g||requested||t<.91
     if(busy){
       h.follow=0
       if(h.keyNormal&&h.keyed===1)h.normal=f.turn(c.normal=normal)
-      c.point=goal;c.world=p[key];c.velocity=v();c.hint=null
+      c.world=action?.gripPose?.[key]||p[key];c.point=c.world===p[key]?goal:f.local(c.world);c.velocity=v();c.hint=null
       if(point(world))h.error=length(sub(world,p[key]))
       if(point(pole))h.elbowError=length(sub(pole,p.elbows?.[side]??f.world(elbow(f,shoulder,goal,sign))))
       continue

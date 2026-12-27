@@ -155,7 +155,7 @@ function makeArm(body,side,sign,leg){
   const right=vec(),back=vec(),unit=vec(),lastPole=vec(),lastHand=quat()
   let posed=false
   const hip=vec(),knee=vec(),candidate=vec(),best=vec(),trial=vec()
-  let scale,a,b,hint,supination,swing,resting,keys,picking,bellows,prevRoll=0,prevUpper=0
+  let scale,a,b,hint,supination,swing,resting,keys,picking,bellows,quiet,prevRoll=0,prevUpper=0
 
   function solve(end,length,dt){
     axis.subVectors(end,socket)
@@ -171,10 +171,15 @@ function makeArm(body,side,sign,leg){
     const free=resting*clamp((-axis.y-.52)/.34)
     pole.copy(right).multiplyScalar((.31+.45*front)*(1-.47*swing)*(1-.92*free)*(1-.87*keys)+.83*lift-supination*(.47+.41*front+.56*lift))
       .addScaledVector(back,.94-.55*lift-.39*front-.48*supination)
+    pole.addScaledVector(right,(body.who==='nia'?-.37:-.092)*quiet)
     pole.y-=.32+.63*front+.35*clamp(-out)+.48*supination
     // Carry the picking forearm over the upper bout, clear of the soundboard.
     if(bellows)pole.lerp(tmp.copy(right).multiplyScalar(1.25).addScaledVector(back,-.32),bellows)
-    if(picking)pole.lerp(tmp.copy(right).multiplyScalar(.78).addScaledVector(back,-1.13),picking)
+    if(picking){
+      tmp.copy(right).multiplyScalar(.83).addScaledVector(back,-.84)
+      tmp.y=-.49
+      pole.lerp(tmp,picking)
+    }
     pole.addScaledVector(axis,-pole.dot(axis))
     if(pole.lengthSq()<.025){
       pole.copy(lastPole.lengthSq()?lastPole:right)
@@ -250,10 +255,20 @@ function makeArm(body,side,sign,leg){
     const hang=clamp((-axis.y-.22)/.30),relax=clamp(p.motor?.pose?.relax??p.posture?.relax??.62)
     // Support the shoulder at the clavicle. A reach owns the whole girdle.
     const support=broad&&!j?.[side+'Wrist']&&!j?.torsoYaw?hang*resting*(1-swing)*(p.motor?.pose?.stance||0):0
-    base.addScaledVector(right,.005*support*scale)
+    // Settle the shoulder girdle over the ribs only in unoccupied stance.
+    quiet=resting*hang*(1-swing)*(p.motor?.pose?.stance||0)*(j?.torsoYaw||j?.[side+'Wrist']?0:1)
+    // The narrower bind needs its full collar span as the free wrist
+    // passes the hip on the way into a crouch.
+    const glideX=.005*support-(body.who==='nia'?.004:.019)*quiet
+    base.addScaledVector(right,glideX*scale)
     clavDir.copy(unit).multiplyScalar(width).addScaledVector(back,-scale*.10*clamp(-axis.dot(back),-.08,.52))
     clavDir.addScaledVector(back,-scale*.009*hang*relax)
-    clavDir.y+=scale*(.078*clamp(axis.y+.25,0,.80)-(.005+.019*relax)*hang+.005*support)
+    // Share elevation with the shoulder girdle after the arm clears the
+    // first 30 degrees. Keep its bind length and leave twist to the helpers.
+    const elevation=Math.atan2(Math.hypot(axis.x,axis.z),-axis.y)
+    const liftAngle=clamp((elevation-.524)/3,0,.55)
+    const span=Math.hypot(clavDir.x,clavDir.z)
+    clavDir.y+=span*Math.tan(liftAngle)-scale*((.005+.019*relax)*hang-.005*support)
     if(motor?.prepare)clavDir.addScaledVector(back,-motor.prepare*scale)
     clavDir.normalize()
     socket.copy(base).addScaledVector(clavDir,width)
@@ -327,6 +342,14 @@ function makeArm(body,side,sign,leg){
     posed=true
     goal.copy(palm).applyQuaternion(handQ).multiplyScalar(-scale).add(target)
 
+    let glideY=0
+    if(quiet){
+      // Preserve a small bend without ever shortening an arm segment.
+      const length=Math.sqrt(a*a+b*b+2*a*b*Math.cos(.28-.097*relax))
+      const down=Math.sqrt(Math.max(0,length*length-(goal.x-socket.x)**2-(goal.z-socket.z)**2))
+      glideY=clamp(quiet*(goal.y+down-socket.y),-.025*scale,.025*scale)
+      base.y+=glideY;socket.y+=glideY
+    }
     // Rotate the clavicle toward the wrist, then translate its base for any remaining
     // difference between the engine's anthropometry and this rig. Never scale a link.
     axis.subVectors(goal,socket)
@@ -339,7 +362,8 @@ function makeArm(body,side,sign,leg){
     const extra=glide.length()-a-b+.002*scale,range=(.004+.074*clamp((p.crouch||0)/.085))*scale
     const shift=extra>range?Math.min(extra,.115*scale):Math.max(0,extra+range)**2/(4*range)
     glide.normalize().multiplyScalar(shift);socket.add(glide)
-    clav.position.copy(glide).addScaledVector(right,.005*support*scale)
+    glide.y+=glideY
+    clav.position.copy(glide).addScaledVector(right,glideX*scale)
       .applyQuaternion(inv.copy(parentQ).invert()).divideScalar(scale).add(collar.p)
     clavQ.premultiply(spin.setFromUnitVectors(unit,clavDir))
     clav.quaternion.copy(inv).multiply(clavQ)

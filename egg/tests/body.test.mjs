@@ -4,7 +4,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {loadHuman} from '../web/human.js'
-import {Group,MeshStandardMaterial} from '../web/vendor/three.module.min.js'
+import {Group,MeshStandardMaterial,Vector3} from '../web/vendor/three.module.min.js'
 import {bodyPose,bodyOf,residentLook,createBodies} from '../web/bodies.js'
 
 import {createWorld,snapPose,enqueue,tick} from '../web/engine.js'
@@ -22,11 +22,25 @@ globalThis.fetch=async r=>{
   const url=new URL(r.url||r)
   if(url.protocol==='blob:')return request(r)
   assert.equal(url.protocol,'file:')
+  // Exercise the matching Gate 2 portraits until the head assets ship.
+  const portrait=/\/models\/head-(leo|nia)\.glb$/.exec(url.pathname)
+  if(portrait)return new Response(await readFile(new URL('./lab/make/joined-'+portrait[1]+'.glb',import.meta.url)))
   return new Response(await readFile(url))
 }
 
 const fallback={createHead:null,createHair:null,skinMaterial:null}
 const find=(b,n)=>b.meshes.find(m=>m.name===n)
+function checkEyes(b){
+  const {head,eye_l,eye_r}=b.bones
+  const bind=bone=>new Vector3().setFromMatrixPosition(
+    b.skeleton.boneInverses[b.skeleton.bones.indexOf(bone)].clone().invert())
+  const width=eye_l.getWorldPosition(new Vector3()).distanceTo(eye_r.getWorldPosition(new Vector3()))
+  assert.ok(Math.abs(width-bind(eye_l).distanceTo(bind(eye_r)))<1e-6,b.who+' eye separation '+width)
+  assert.ok(Math.abs(width/eye_l.position.distanceTo(eye_r.position)-b.skeleton.headScale)<1e-4)
+  assert.deepEqual(head.scale.toArray(),[1,1,1])
+  assert.equal(b.skeleton.headDrop,0)
+}
+
 test('desk and piano contacts use the actual fingertip markers on both fitted rigs',async()=>{
   for(const name of ['Leo','Nia']){
     const b=await loadHuman(name.toLowerCase(),{},{createHair:null})
@@ -39,11 +53,14 @@ test('desk and piano contacts use the actual fingertip markers on both fitted ri
         const desk=fit!=='piano',standing=query.has('standing')
         assert.equal(p.motor.instrument,!desk?'piano':standing&&!p.action?.standing?'keyboard':'desk')
         if(desk)assert.equal(p.seated==='computer',!standing)
-        motion.update(p,{s,name,dt:1/60,t:s.time,alive:true})
+        const info={s,name,dt:1/60,t:s.time,alive:true}
+        motion.update(p,info)
+        b.update(info.dt,p,info)
         b.root.updateMatrixWorld(true)
         if(standing){
           assert.equal(p.motor.stool,0)
-          assert.ok(b.bones.pelvis.getWorldPosition(b.root.position.clone()).y>.87)
+          const y=b.bones.pelvis.getWorldPosition(b.root.position.clone()).y
+          assert.ok(Math.abs(y-b.rest.pelvis.at.y)<.02,name+' standing hip '+y)
           for(const foot of Object.values(p.feet))assert.ok(Math.abs(foot.y)<.002)
         }
         let count=0
@@ -55,8 +72,8 @@ test('desk and piano contacts use the actual fingertip markers on both fitted ri
           for(const [digit,pad] of Object.entries(h.pads)){
             const tip=b.bones[digit+'_03'+suffix]
             const mark=b.marks[digit+'Tip'+suffix]
-            if(mark)v.fromArray(mark)
-            else v.set(0,tip.position.length()*.73,0)
+            assert.ok(mark,label+' missing '+digit+' tip')
+            v.fromArray(mark)
             const error=v.applyMatrix4(tip.matrixWorld).distanceTo(pad)
             assert.ok(error<.002,label+' '+digit+' '+error)
             count++
@@ -81,6 +98,7 @@ test('the live dressed silhouettes keep adult proportions and a soft elbow at re
         const info={s,name,t:s.time,dt,alive:true}
         motion.update(p,info)
         soft.update(dt,p,info)
+        b.update(dt,p,info)
         b.root.updateMatrixWorld(true)
         return b.bones.pelvis.getWorldPosition(b.root.position.clone()).y
       }
@@ -89,7 +107,11 @@ test('the live dressed silhouettes keep adult proportions and a soft elbow at re
       function bounds(role,level){
         const m=find(b,'Near_'+role)
         let lo=Infinity,hi=-Infinity
-        for(let i=0;i<m.geometry.attributes.position.count;i++){
+        const pos=m.geometry.attributes.position
+        for(let i=0;i<pos.count;i++){
+          // The portrait maker measures the chin on the central, forward
+          // part of the jaw. The underside runs lower where it meets the neck.
+          if(role==='Head'&&(pos.getZ(i)<=.110||Math.abs(pos.getX(i))>=.020))continue
           m.getVertexPosition(i,v).applyMatrix4(m.matrixWorld)
           if(level&&Math.abs(v.y-level)>.009)continue
           const a=level?v.x:v.y
@@ -100,9 +122,9 @@ test('the live dressed silhouettes keep adult proportions and a soft elbow at re
       const crown=bounds('Scalp')[1],chin=bounds('Head')[0]
       assert.ok(Math.abs(crown-(leo?1.80:1.68))<.015,name+' stature '+crown)
       const ratio=crown/(crown-chin)
-      assert.ok(Math.abs(ratio-(leo?7.5:7.4))<.22,name+' heads '+ratio)
+      assert.ok(Math.abs(ratio-(leo?7.5:7.3))<.22,name+' heads '+ratio)
       const [left,right]=bounds('Shirt',leo?1.13:1.08)
-      assert.ok(Math.abs(right-left-(leo?.32:.27))<.021,name+' waist '+(right-left))
+      assert.ok(Math.abs(right-left-(leo?.30:.24))<.021,name+' waist '+(right-left))
       const at=k=>b.bones[k+'_r'].getWorldPosition(v.clone())
       const elbow=at('lowerarm'),lower=at('hand').sub(elbow)
       const degrees=elbow.sub(at('upperarm')).angleTo(lower)*180/Math.PI
@@ -118,17 +140,23 @@ test('the live dressed silhouettes keep adult proportions and a soft elbow at re
     }finally{b.dispose()}
   }
 })
-test('knit, denim and independent finger tension survive outfit changes',async()=>{
+test('knit, shorts and independent finger tension survive outfit changes',async()=>{
   for(const who of ['leo','nia']){
     const b=await loadHuman(who,{},{createHair:null})
     try{
-      const arm=find(b,'Near_Arms'),knit=find(b,'Near_Shirt'),denim=find(b,'Near_Pants')
+      const arm=find(b,'Near_Arms'),knit=find(b,'Near_Shirt')
       const grip=side=>arm.morphTargetInfluences[arm.morphTargetDictionary['body_grip_'+side]]
+      const shirt=new Set(),shorts=new Set()
       for(const outfit of ['sporty','evening','casual']){
         b.setLook({outfit})
-        for(const o of [knit,denim])assert.ok(o.material.roughness>=.85&&o.material.roughness<=.95)
+        const m=knit.material
+        assert.ok(m.roughness>=.85&&m.roughness<=.95)
+        shirt.add(m.color.getHex())
+        shorts.add(m.userData.shorts.value.getHex())
       }
-      for(const [mesh,names] of [[knit,['waist','cross_l','curl_r','reach_l','lift_r']],[denim,['raised_l','sit_r','knee_l']]]){
+      assert.equal(shirt.size,3)
+      assert.equal(shorts.size,3)
+      for(const [mesh,names] of [[knit,['waist','cross_l','reach_l','lift_r','raised_l','sit_r']],[arm,['curl_r','knee_l','grip_l','grip_r']]]){
         for(const k of names)assert.ok(Number.isInteger(mesh.morphTargetDictionary['body_'+k]),k)
       }
       b.root.updateMatrixWorld(true)
@@ -140,29 +168,53 @@ test('knit, denim and independent finger tension survive outfit changes',async()
     }finally{b.dispose()}
   }
 })
-test('separate bodies use the archived rig, new cuts and a single palette',async()=>{
+test('separate bodies retain the archived hierarchy and share one palette per bind space',async()=>{
   for(const who of ['leo','nia']){
     const a=await loadHuman(who,{},fallback)
     const b=await loadHuman(who,{outfit:'evening'},fallback)
     assert.equal(a.skeleton.bones.length,101)
-    assert.equal(new Set(a.meshes.map(m=>m.skeleton)).size,1)
+    const glb=await readFile(new URL('../web/models/'+who+'.glb',import.meta.url))
+    const {nodes,skins}=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)))
+    const joints=skins[0].joints,parents=new Map()
+    for(const i of joints)for(const j of nodes[i].children||[])parents.set(j,nodes[i].name)
+    assert.deepEqual(a.skeleton.bones.map(o=>o.name),joints.map(i=>nodes[i].name))
+    for(const i of joints)if(parents.has(i))assert.equal(a.bones[nodes[i].name].parent.name,parents.get(i))
+    for(const suffix of ['_l','_r']){
+      for(const key of ['palm','palmNormal','sole','ball','toe','heel','thumbTip','indexTip','middleTip','ringTip','pinkyTip']){
+        const mark=a.marks[key+suffix]
+        assert.ok(mark?.length===3&&mark.every(Number.isFinite),key+suffix)
+      }
+      assert.ok(a.marks['eye'+suffix]>0)
+      for(const key of ['sole','ball','heel','toe']){
+        const bone=a.bones[(['sole','heel'].includes(key)?'foot':'ball')+suffix]
+        const p=bone.localToWorld(new Vector3().fromArray(a.marks[key+suffix]))
+        assert.ok(Math.abs(p.y)<1e-6,key+suffix+' rest height '+p.y)
+      }
+    }
+    // The original head and hair require a separate inverse bind transform.
+    const portrait=find(a,'Near_Head').skeleton
+    assert.notEqual(portrait,a.skeleton)
+    assert.ok(portrait.bones.every((o,i)=>o===a.skeleton.bones[i]))
+    for(const m of a.meshes)assert.ok(m.skeleton===(/_(Arms|Shirt)$/.test(m.name)?a.skeleton:portrait),m.name)
     assert.equal(a.bones.head,a.skeleton.getBoneByName('head'))
     assert.notEqual(a.bones.head,b.bones.head)
     assert.ok(a.shapes.includes('jawOpen')&&a.shapes.includes('viseme_aa'))
     assert.ok(!a.shapes.some(k=>/^(body|outfit)_/.test(k)))
-    for(const prefix of ['Near_','Far_']){
-      a.setDetail(prefix==='Near_'?'near':'far')
+    for(const prefix of ['Near_','Mid_','Far_']){
+      a.setDetail(prefix.slice(0,-1).toLowerCase())
       a.setHead(false)
-      assert.ok(find(a,prefix+'Neck').visible)
-      assert.ok(!find(a,prefix+'Head').visible)
-      assert.ok(a.meshes.every(m=>!m.visible||m.name.startsWith(prefix)))
-      for(const role of ['Shirt','Arms','Pants']){
+      const headPrefix=prefix==='Mid_'?'Near_':prefix
+      assert.ok(find(a,headPrefix+'Neck').visible)
+      assert.ok(!find(a,headPrefix+'Head').visible)
+      assert.ok(a.meshes.every(m=>!m.visible||m.name.startsWith(m.skeleton===portrait?headPrefix:prefix)))
+      for(const role of ['Shirt','Arms']){
         const m=find(a,prefix+role),n=find(b,prefix+role)
         assert.equal(m.geometry,n.geometry)
         assert.notEqual(m.material,n.material)
-        const i=m.morphTargetDictionary.outfit_evening
-        assert.equal(m.morphTargetInfluences[i],0)
-        assert.equal(n.morphTargetInfluences[i],1)
+        if(role==='Shirt'){
+          assert.ok(!m.material.color.equals(n.material.color))
+          assert.ok(!m.material.userData.shorts.value.equals(n.material.userData.shorts.value))
+        }else assert.ok(m.material.color.equals(n.material.color))
       }
       a.setHead(true)
     }
@@ -193,8 +245,10 @@ test('head and hair can arrive separately and own their update and disposal',asy
     const head=mode!=='hair',hair=mode!=='head'
     const b=await loadHuman('leo',{}, {createHead:head?createHead:null,createHair:hair?createHair:null,skinMaterial})
     assert.equal(!!find(b,'Near_Head'),!head)
-    assert.equal(!!find(b,'Near_CollarSkin'),!head)
-    assert.equal(!!find(b,'Far_CollarSkin'),!head)
+    for(const prefix of ['Near_','Far_']){
+      assert.equal(!!find(b,prefix+'Neck'),!head)
+      assert.ok(!find(b,prefix+'CollarSkin'))
+    }
     assert.equal(!!find(b,'Near_HairShort'),!hair)
     b.setHead(false);b.setDetail('far');b.update(.1,{x:3},{t:7});b.shape('blink',2)
     if(head){
@@ -230,27 +284,56 @@ test('the shared skin factory owns tone and only rebuilds on a skin change',asyn
   assert.deepEqual(tones,['#dab192','#9d6f54'])
   b.dispose()
 })
+function neckPairs(b,neck,arm){
+  const {portraitScale,portraitOffset}=b.model.userData.fit
+  const rim=neck.geometry.attributes.position,skin=arm.geometry.attributes.position
+  const v=new Vector3(),offset=new Vector3().fromArray(portraitOffset)
+  const key=()=>v.toArray().map(Math.fround).join(',')
+  const ring=new Map()
+  for(let i=rim.count-48;i<rim.count;i++){
+    v.fromBufferAttribute(rim,i).multiplyScalar(portraitScale).add(offset)
+    ring.set(key(),i)
+  }
+  assert.equal(ring.size,48)
+  const pairs=[]
+  for(let j=0;j<skin.count;j++){
+    v.fromBufferAttribute(skin,j)
+    const i=ring.get(key())
+    if(i!=null)pairs.push([i,j])
+  }
+  assert.equal(new Set(pairs.map(([i])=>i)).size,48,arm.name+' neck samples')
+  return pairs
+}
 test('portrait keeps the dressed neck through outfit, tint and detail changes',async()=>{
   for(const who of ['nia','leo']){
     const b=await loadHuman(who,{}, {quality:'low',createHair:null})
+    checkEyes(b)
     const neck=b.head.meshes.find(o=>o.material.name==='Neck')
     const face=b.head.meshes.find(o=>o.material.name==='Head')
-    const arm=find(b,'Near_Arms')
+    const tiers=['Near','Mid','Far'].map(tier=>{
+      const arm=find(b,tier+'_Arms')
+      return {arm,pairs:neckPairs(b,neck,arm),level:tier.toLowerCase()}
+    })
     assert.ok(!find(b,'Near_CollarSkin')&&!find(b,'Far_CollarSkin'))
     for(const [outfit,skin] of [['sporty','#5c3626'],['evening','#f6cdbc']]){
       b.setLook({outfit,skin,face:{tone:0}})
-      const base=[face,neck,arm].map(o=>o.material.color.clone())
+      const surfaces=[face,neck,...tiers.map(t=>t.arm)]
+      const base=surfaces.map(o=>o.material.color.clone())
       assert.ok(base[0].equals(base[1]))
-      for(const cut of ['sporty','evening']){
-        const i=neck.morphTargetDictionary['outfit_'+cut]
-        assert.equal(neck.morphTargetInfluences[i],Number(cut===outfit))
-      }
-      for(const level of ['far','near']){
+      b.bones.neck_01.rotateX(outfit==='sporty'?.27:-.48)
+      b.root.updateMatrixWorld(true)
+      const u=new Vector3(),v=new Vector3()
+      for(const {arm,pairs,level} of tiers){
         b.setDetail(level)
         b.setHead(level==='near')
         b.setLook({face:{tone:.5}})
-        assert.ok(neck.visible)
-        for(const [i,o] of [face,neck,arm].entries())
+        assert.ok(neck.visible&&arm.visible)
+        for(const [i,j] of pairs){
+          neck.getVertexPosition(i,u).applyMatrix4(neck.matrixWorld)
+          arm.getVertexPosition(j,v).applyMatrix4(arm.matrixWorld)
+          assert.ok(u.distanceTo(v)<1e-6,who+' '+level+' neck gap '+u.distanceTo(v))
+        }
+        for(const [i,o] of surfaces.entries())
           assert.ok(o.material.color.equals(base[i].clone().multiplyScalar(1.165)))
       }
     }
@@ -283,13 +366,15 @@ test('clearance in a deep squat keeps both planted soles and palm targets',async
       const info={t:s.time,dt,alive:true,s,name}
       motion.update(p,info)
       soft.update(dt,p,info)
+      b.update(dt,p,info)
       b.root.updateMatrixWorld(true)
       probe.sample(p,s.time)
     }
     const {max,samples}=probe.result()
     assert.ok(samples.palm&&samples.sole&&max.palm.mm<15&&max.sole.mm<10)
     assert.ok(p.crouch>.5)
-    assert.equal(clothing(b).pairs,0)
+    const crossed=clothing(b)
+    assert.equal(crossed.pairs,0,name+' '+JSON.stringify(crossed))
     b.dispose()
   }
 })
@@ -353,7 +438,7 @@ test('preparation sees finished materials and keeps the old figure until replace
   crowd.dispose()
 })
 
-test('one head transform includes eyes and a completed chest replaces the temporary collar',async()=>{
+test('a custom head inherits fitted eye spacing without a temporary collar',async()=>{
   for(const who of ['nia','leo']){
     let prepared
     const b=await loadHuman(who,{},{
@@ -362,15 +447,12 @@ test('one head transform includes eyes and a completed chest replaces the tempor
     })
     assert.equal(prepared,b.root)
     assert.ok(!find(b,'Near_CollarSkin')&&!find(b,'Far_CollarSkin'))
-    const {head,eye_l,eye_r}=b.bones
-    const width=eye_l.getWorldPosition(head.position.clone()).distanceTo(eye_r.getWorldPosition(head.position.clone()))
-    assert.ok(Math.abs(width/eye_l.position.distanceTo(eye_r.position)-b.skeleton.headScale)<1e-4)
-    assert.ok(head.scale.x>1&&head.scale.x===head.scale.y&&head.scale.y===head.scale.z)
+    checkEyes(b)
     b.dispose()
   }
 })
 
-test('reclining keeps the denim knees apart with the feet at the engine targets',async()=>{
+test('reclining keeps the exposed knees apart with the feet at the engine targets',async()=>{
   for(const name of ['Leo','Nia']){
     const s=createWorld(),p=s.people[name],dt=1/60
     for(const [k,q] of Object.entries(s.people))if(k!==name)q.away=true
@@ -382,16 +464,17 @@ test('reclining keeps the denim knees apart with the feet at the engine targets'
     for(let i=0;i<170;i++){
       tick(s,dt)
       const info={t:s.time,dt,alive:true,s,name}
-      motion.update(p,info);soft.update(dt,p,info)
+      motion.update(p,info);soft.update(dt,p,info);b.update(dt,p,info)
       b.root.updateMatrixWorld(true)
     }
     assert.ok(p.recline>=.99)
-    const denim=find(b,'Near_Pants'),pos=denim.geometry.attributes.position
+    const legs=find(b,'Near_Arms'),pos=legs.geometry.attributes.position
     const v=b.root.position.clone()
     let left=-Infinity,right=Infinity
     for(let i=0;i<pos.count;i++){
-      if(Math.abs(pos.getY(i)-.504)>.025)continue
-      denim.getVertexPosition(i,v).applyMatrix4(denim.matrixWorld)
+      const side=pos.getX(i)>0?'l':'r'
+      if(Math.abs(pos.getY(i)-b.rest['calf_'+side].at.y)>.025)continue
+      legs.getVertexPosition(i,v).applyMatrix4(legs.matrixWorld)
       if(pos.getX(i)>0)left=Math.max(left,v.x)
       else right=Math.min(right,v.x)
     }
@@ -405,12 +488,64 @@ test('reclining keeps the denim knees apart with the feet at the engine targets'
   }
 })
 
-test('the portrait tone follows both levels of detail through a look change',async()=>{
+test('the portrait tone follows all levels of detail through a look change',async()=>{
   const b=await loadHuman('nia')
   for(const next of [{face:{tone:-.23}},{skin:'#ceb089',face:{tone:.2}}]){
     b.setLook(next)
-    const near=find(b,'Near_Arms').material,far=find(b,'Far_Arms').material
-    assert.ok(near.color.equals(far.color))
+    const near=find(b,'Near_Arms').material
+    for(const level of ['Mid','Far'])assert.ok(near.color.equals(find(b,level+'_Arms').material.color))
   }
   b.dispose()
+})
+
+test('locked sports layers have three tiers and all 60 muscle fields',async()=>{
+  for(const who of ['leo','nia']){
+    const b=await loadHuman(who,{},fallback)
+    try{
+      assert.equal(b.muscles.names.length,30)
+      const peaks=new Float32Array(60)
+      for(const part of ['Arms','Shirt']){
+        const g=find(b,'Near_'+part).geometry
+        for(const slot of ['a','b']){
+          const a=g.getAttribute('_muscle'+slot),n=g.getAttribute('_fiber'+slot)
+          assert.equal(a.itemSize,4)
+          assert.equal(n.count,g.getAttribute('position').count)
+          for(let i=0;i<a.count;i++){
+            const k=a.getW(i)
+            assert.ok(Number.isInteger(k)&&k>=0&&k<60)
+            const displacement=Math.hypot(a.getX(i),a.getY(i),a.getZ(i))
+            assert.ok(displacement<.015)
+            peaks[k]=Math.max(peaks[k],displacement)
+          }
+        }
+      }
+      assert.ok(peaks.every(p=>p>.0001),who+' unused control '+peaks.findIndex(p=>p<=.0001))
+      for(const [tier,count] of [['Near',45000],['Mid',18000],['Far',6000]]){
+        const arm=find(b,tier+'_Arms'),shirt=find(b,tier+'_Shirt')
+        assert.ok(arm.isSkinnedMesh&&shirt.isSkinnedMesh)
+        assert.deepEqual(b.meshes.filter(m=>m.skeleton===b.skeleton&&m.name.startsWith(tier+'_'))
+          .map(m=>m.name).sort(),[tier+'_Arms',tier+'_Shirt'])
+        assert.equal((arm.geometry.index.count+shirt.geometry.index.count)/3,count)
+        assert.ok(!shirt.material.transparent&&shirt.material.opacity===1)
+        const {index,attributes:{position,_shorts:mask}}=shirt.geometry
+        assert.equal(mask.itemSize,1)
+        assert.equal(mask.count,position.count)
+        const seen=new Set()
+        for(let i=0;i<index.count;i+=3){
+          const value=mask.getX(index.getX(i))
+          seen.add(value)
+          assert.equal(mask.getX(index.getX(i+1)),value)
+          assert.equal(mask.getX(index.getX(i+2)),value)
+        }
+        assert.deepEqual(seen,new Set([0,1]))
+      }
+      for(const tier of ['Near','Mid','Far','Near']){
+        b.setDetail(tier.toLowerCase())
+        for(const part of ['Arms','Shirt']){
+          for(const other of ['Near','Mid','Far'])
+            assert.equal(find(b,other+'_'+part).visible,tier===other,who+' '+tier+' '+other+' '+part)
+        }
+      }
+    }finally{b.dispose()}
+  }
 })

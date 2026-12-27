@@ -1,5 +1,5 @@
 import {tick,jointLimits} from '../../web/engine.js'
-import {loadRig} from '../rig.mjs'
+import {movementRig} from './movement-rig.mjs'
 import {scenes,scenario} from './movement-scenes.mjs'
 import {Vector3} from '../../web/vendor/three.module.min.js'
 import {segmentDistance2} from '../../web/limits.js'
@@ -10,14 +10,14 @@ const names=['head','pelvis',...['l','r'].flatMap(k=>['foot','calf','thigh','upp
 const dt=1/60,mm=x=>+(x*1000).toFixed(2)
 for(const key of process.argv.length>2?process.argv.slice(2):Object.keys(scenes)){
   for(const name of ['Leo','Nia']){
-    const {s,p,frames}=scenario(key,name),b=await loadRig(name.toLowerCase()),m=createMotion(b)
+    const {s,p,frames}=scenario(key,name),b=await movementRig(name),m=createMotion(b)
     b.shapes=[]
     const face=createFace(b,{name}),last={},plant={},peak={},rate={}
     let slide=0,limit=0,sink=0,flight=0,depth=0,hit,elbow=0,knee=0
     for(let i=0;i<=frames;i++){
       if(i)tick(s,dt)
       const info={s,name,dt:i?dt:0,t:i*dt,alive:true}
-      m.update(p,info);face.update(p,info);b.root.updateMatrixWorld(true)
+      m.update(p,info);face.update(p,info);b.settle(p);b.root.updateMatrixWorld(true)
       for(const k of names){
         const v=new Vector3().setFromMatrixPosition(b.bones[k].matrixWorld)
         if(!Number.isFinite(v.length()))throw Error(key+' '+k)
