@@ -173,7 +173,6 @@ window.boot=async function(key,url){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
       gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
-    heavy(out,snap,'phoneGlass',[s.phoneRev,clockText(s),Object.values(s.phones).map(d=>[d.battery|0,d.buzz,d.charge]).join(),Object.values(s.people).map(p=>[p.held,p.heldLeft]).join()].join('/'),()=>({phoneDisplays:phone.displays(),phoneClip:s.phoneClip||null}))
     snap.fabrication=printerState(s)
     const m=snap.fabrication
     snap.caption=speech.caption()
@@ -189,6 +188,7 @@ window.boot=async function(key,url){
     const grid=index(s)
     heavy(out,snap,'preview',s.preview||null,()=>({preview:s.preview||null}))
     heavy(out,snap,'materials',s.materialRev||0,()=>({materials:s.materials||{},materialRev:s.materialRev||0,materialSample:s.materialSample||null}))
+    heavy(out,snap,'phoneGlass',[s.phoneRev,clockText(s),Object.values(s.phones).map(d=>[d.battery|0,d.buzz,d.charge]).join(),Object.values(s.people).map(p=>[p.held,p.heldLeft]).join()].join('/'),()=>({phoneDisplays:phone.displays(),phoneClip:s.phoneClip||null}))
     heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
     else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
