@@ -118,7 +118,7 @@ test('the live dressed silhouettes keep adult proportions and a soft elbow at re
     }finally{b.dispose()}
   }
 })
-test('knit, denim and independent finger tension survive outfit changes',async()=>{
+test('knit, shorts and independent finger tension survive outfit changes',async()=>{
   for(const who of ['leo','nia']){
     const b=await loadHuman(who,{},{createHair:null})
     try{
@@ -128,7 +128,7 @@ test('knit, denim and independent finger tension survive outfit changes',async()
         b.setLook({outfit})
         for(const o of [knit,denim])assert.ok(o.material.roughness>=.85&&o.material.roughness<=.95)
       }
-      for(const [mesh,names] of [[knit,['waist','cross_l','curl_r','reach_l','lift_r']],[denim,['raised_l','sit_r','knee_l']]]){
+      for(const [mesh,names] of [[knit,['waist','cross_l','reach_l','lift_r']],[arm,['curl_r']],[denim,['raised_l','sit_r']],[find(b,'Near_Legs'),['knee_l']]]){
         for(const k of names)assert.ok(Number.isInteger(mesh.morphTargetDictionary['body_'+k]),k)
       }
       b.root.updateMatrixWorld(true)
@@ -241,9 +241,17 @@ test('portrait keeps the dressed neck through outfit, tint and detail changes',a
       b.setLook({outfit,skin,face:{tone:0}})
       const base=[face,neck,arm].map(o=>o.material.color.clone())
       assert.ok(base[0].equals(base[1]))
-      for(const cut of ['sporty','evening']){
-        const i=neck.morphTargetDictionary['outfit_'+cut]
-        assert.equal(neck.morphTargetInfluences[i],Number(cut===outfit))
+      if(neck.morphTargetDictionary?.outfit_sporty!=null){
+        for(const cut of ['sporty','evening']){
+          const i=neck.morphTargetDictionary['outfit_'+cut]
+          assert.equal(neck.morphTargetInfluences[i],Number(cut===outfit))
+        }
+      }else{
+        // The newer portrait ends exactly on the fixed body ring.
+        const rim=neck.geometry.attributes.position,shoulders=find(b,'Near_Shoulders').geometry.attributes.position
+        const xyz=(a,i)=>[a.getX(i),a.getY(i),a.getZ(i)].join(',')
+        const points=new Set(Array.from({length:shoulders.count},(_,i)=>xyz(shoulders,i)))
+        for(let i=rim.count-48;i<rim.count;i++)assert.ok(points.has(xyz(rim,i)))
       }
       for(const level of ['far','near']){
         b.setDetail(level)
@@ -370,7 +378,7 @@ test('one head transform includes eyes and a completed chest replaces the tempor
   }
 })
 
-test('reclining keeps the denim knees apart with the feet at the engine targets',async()=>{
+test('reclining keeps the exposed knees apart with the feet at the engine targets',async()=>{
   for(const name of ['Leo','Nia']){
     const s=createWorld(),p=s.people[name],dt=1/60
     for(const [k,q] of Object.entries(s.people))if(k!==name)q.away=true
@@ -386,12 +394,12 @@ test('reclining keeps the denim knees apart with the feet at the engine targets'
       b.root.updateMatrixWorld(true)
     }
     assert.ok(p.recline>=.99)
-    const denim=find(b,'Near_Pants'),pos=denim.geometry.attributes.position
+    const legs=find(b,'Near_Legs'),pos=legs.geometry.attributes.position
     const v=b.root.position.clone()
     let left=-Infinity,right=Infinity
     for(let i=0;i<pos.count;i++){
       if(Math.abs(pos.getY(i)-.504)>.025)continue
-      denim.getVertexPosition(i,v).applyMatrix4(denim.matrixWorld)
+      legs.getVertexPosition(i,v).applyMatrix4(legs.matrixWorld)
       if(pos.getX(i)>0)left=Math.max(left,v.x)
       else right=Math.min(right,v.x)
     }
@@ -413,4 +421,37 @@ test('the portrait tone follows both levels of detail through a look change',asy
     assert.ok(near.color.equals(far.color))
   }
   b.dispose()
+})
+
+test('locked sports layers have three tiers and all 60 muscle fields',async()=>{
+  for(const who of ['leo','nia']){
+    const b=await loadHuman(who,{},fallback)
+    try{
+      assert.equal(b.muscles.names.length,30)
+      const peaks=new Float32Array(60)
+      for(const part of ['Arms','Legs','Pants','Shirt','Shoulders']){
+        const g=find(b,'Near_'+part).geometry
+        for(const slot of ['a','b']){
+          const a=g.getAttribute('_muscle'+slot),n=g.getAttribute('_fiber'+slot)
+          assert.equal(a.itemSize,4)
+          assert.equal(n.count,g.getAttribute('position').count)
+          for(let i=0;i<a.count;i++){
+            const k=a.getW(i)
+            assert.ok(Number.isInteger(k)&&k>=0&&k<60)
+            const displacement=Math.hypot(a.getX(i),a.getY(i),a.getZ(i))
+            assert.ok(displacement<.015)
+            peaks[k]=Math.max(peaks[k],displacement)
+          }
+        }
+      }
+      assert.ok(peaks.every(p=>p>.0001),who+' unused control '+peaks.findIndex(p=>p<=.0001))
+      for(const tier of ['Near','Mid','Far','Near']){
+        b.setDetail(tier.toLowerCase())
+        for(const part of ['Arms','Legs','Pants','Shirt','Shoulders']){
+          for(const other of ['Near','Mid','Far'])
+            assert.equal(find(b,other+'_'+part).visible,tier===other,who+' '+tier+' '+other+' '+part)
+        }
+      }
+    }finally{b.dispose()}
+  }
 })

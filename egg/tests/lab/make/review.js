@@ -26,6 +26,8 @@ if(picture){
   picture.light.attach(scene)
   await picture.ready
 }else scene.add(sun,rim,new T.HemisphereLight(0xf6fbff,0xf3e9e0,lights[0]))
+if(query.has('joined'))T.DefaultLoadingManager.setURLModifier(url=>
+  url.includes('/models/head-'+who+'.glb')?new URL('./joined-'+who+'.glb',import.meta.url).href:url)
 const body=await loadHuman(who,{}, {quality:get('quality','high'),from:query.get('models')||undefined})
 scene.add(body.root)
 if(query.has('outfit'))body.setLook({outfit:get('outfit')})
@@ -100,6 +102,11 @@ if(pose==='engine'){
   body.root.position.set(0,0,0)
   body.root.updateMatrixWorld(true)
 }
+if(query.has('tense')){
+  const name=get('tense','biceps')
+  if(!body.muscles.tense(name,get('side','left'),1))throw Error('Unknown muscle '+name)
+  for(let i=0;i<25;i++)body.muscles.update(1/60,{})
+}
 const mark=(bone,key)=>V(...body.marks[key]).applyMatrix4(B[bone].matrixWorld)
 body.root.position.y-=Math.min(...['l','r'].map(s=>mark('foot_'+s,'sole_'+s).y))
 body.root.updateMatrixWorld(true)
@@ -110,9 +117,10 @@ if(cam==='hands'){target=mark('hand_l','palm_l');distance=.56}
 if(cam==='chest'){target=W('upperarm_l').lerp(W('upperarm_r'),.5);target.y-=.12;distance=1.55}
 if(cam==='tee'){target=W('spine_03');target.y-=.065;distance=.98}
 if(cam==='denim'){target=W('thigh_l').lerp(W('calf_l'),.36);distance=.61}
+if(cam==='shoulder'){target=W('upperarm_l');target.y-=.03;distance=.87}
 if(cam==='sleeve'){target=W('upperarm_l').lerp(W('lowerarm_l'),.54);distance=.71}
 if(cam==='jeans'){target=W('thigh_l').lerp(W('thigh_r'),.5);target.y-=.125;distance=1.24}
-if(cam==='feet'){target=W('foot_l');distance=.72}
+if(cam==='feet'){target=W('foot_l').lerp(W('ball_l'),.62);target.y-=.012;distance=.86}
 if(cam==='knee'){target=W('calf_l');distance=1.14}
 // Two adjacent 768 px tiles share a full-length camera and ground plane.
 // This lets the queued renderer put complete figures beside portrait pairs.
@@ -163,7 +171,7 @@ function profile(){
   for(const mesh of body.meshes){
     if(!mesh.visible||!mesh.isSkinnedMesh)continue
     const face=mesh.name==='Near_Head',hair=/Hair|Scalp/i.test(mesh.name)
-    const feet=mesh.name==='Near_Shoes'
+    const feet=mesh.name==='Near_Shoes'||mesh.name==='Near_Legs'
     if(!face&&!hair&&!feet)continue
     const pos=mesh.geometry.attributes.position
     for(let i=0;i<pos.count;i++){

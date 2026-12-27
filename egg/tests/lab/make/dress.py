@@ -183,7 +183,7 @@ def waist(who):
     return (.976,.153,.108) if who=='leo' else (.995,.144,.107)
 
 
-def top(who, parts, joints):
+def top(who, parts, joints, sport=False):
     leo = who == 'leo'
     shirt, arms = parts['Shirt'], parts['Arms']
     s, a = Cloth(joints), Cloth(joints)
@@ -342,6 +342,18 @@ def top(who, parts, joints):
     s.faces.extend(ix0[shirt['t']])
     for sleeve, corr, w, axis, start in cuffs:
         prev = s.row(P[sleeve],W[sleeve],.731)
+        if sport:
+            # Continue the shoulder to the anatomical upper arm as skin.
+            # Turned fabric here would leave a permanent groove in the biceps.
+            for t0 in (.29,.62,1.):
+                edge = np.arange(len(start))*.5
+                left = edge.astype(int)
+                root = mix(P[sleeve][left],P[sleeve][(left+1)%len(sleeve)],(edge-left)[:,None])
+                point = mix(root,start,t0)
+                row = s.row(point,w,.731+t0*.113)
+                s.sew(prev,row)
+                prev=row
+            continue
         # Two rows of stitching and a tucked return at each sleeve.
         for off, v, bulge in [(-.016,.745,.0007),(-.002,.795,.0015),(0,.81,.0005)]:
             row = s.row(corr+axis*off+bulge*unit(corr-start-.002*axis),w,v)

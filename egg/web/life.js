@@ -27,6 +27,7 @@ import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
 import {pace} from './stagebeat.js'
 import {moveTurn} from './moves.js'
+import {muscleInfo} from './muscles.js'
 import {runProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {skyText,skyTargets} from './clock.js'
@@ -811,10 +812,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     phrase:(n,a)=>[musicContext(s,n),r=>{if(!r.streamingScore)musicTurn(s,n,a,r)}],
     moves:(n,a)=>{
       const {image,...movement}=moveTurn(s,n,!!model()?.sees&&eyesOpen(s,n))
+      movement.muscles=muscleInfo(s.people[n])
       movement.peers=Object.keys(s.minds).filter(k=>k!==n&&!s.people[k]?.away)
       movement.grounded=!!s.people[n].ground
       const last=s.minds[n].result
-      if(a.turn&&last&&['move','posture','getup'].includes(last.op))a.log.push('- '+last.result)
+      if(a.turn&&last&&['move','posture','getup','muscle'].includes(last.op))a.log.push('- '+last.result)
       return [{image,movement,music:s.tune&&!s.tune.over?s.tune.title:''},r=>{a.next=r.then!=='give up'&&r.moves?.length?r.moves:null}]
     },
     shot:(n,a)=>[{done:s.hoops[n].log||[],distance:Math.hypot(s.people[n].x-hoop.x,s.people[n].z-hoop.z).toFixed(1)},r=>{a.next={power:r.power,arc:r.arc,aim:r.aim}}],

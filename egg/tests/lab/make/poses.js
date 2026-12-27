@@ -11,7 +11,7 @@ gl.setSize(1024,1024)
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
 canvas.width=innerWidth
 canvas.height=innerHeight
-const single=q.has('single'),columns=single?1:4
+const sheet=q.has('sheet'),single=q.has('single'),columns=sheet?6:single?1:4
 const width=canvas.width/columns,height=canvas.height/columns
 const key=new T.DirectionalLight(0xfff4e1,2.15),rim=new T.DirectionalLight(0xf2f6ff,1.05)
 key.position.set(-4,7,-4)
@@ -30,15 +30,18 @@ if(single){
   plane.receiveShadow=true
   scene.add(plane)
 }
-const pair=await fixture(scene,q.get('outfit')||'casual')
+if(q.has('joined'))T.DefaultLoadingManager.setURLModifier(url=>
+  url.includes('/models/head-')&&url.includes('.glb')?new URL('./joined-'+url.split('/models/head-')[1].split('?')[0],import.meta.url).href:url)
+const pair=await fixture(scene,q.get('outfit')||'casual',sheet?{createHair:null}:undefined)
 async function test(){
-  for(let row=0;row<columns;row++){
-    const id=single?Number(q.get('single')):4*page+row
+  for(let i=0;i<(sheet?36:columns);i++){
+    const row=sheet?Math.floor(i/6):i
+    const id=sheet?i:single?Number(q.get('single')):4*page+row
     const entry=cases[id],label=entry[0],low=entry[2]==='sit'||entry[2]==='sitdown'||entry[2]==='crouch'
     const shifts=pair.map((who,i)=>pose(who,entry,i,report,q.has('cloth')))
     report.poses.push(label)
-    for(let side=0;side<columns;side++){
-      const angle=single?Number(q.get("angle")||0)*Math.PI/180:side*Math.PI/2,dx=Math.sin(angle),dz=Math.cos(angle)
+    for(let side=sheet?i%6:0;side<(sheet?i%6+1:columns);side++){
+      const angle=sheet?(i%2?.39:-.26):single?Number(q.get("angle")||0)*Math.PI/180:side*Math.PI/2,dx=Math.sin(angle),dz=Math.cos(angle)
       const wide=id<4||(id>=12&&id<24)||label==='High step'
       const lying=entry[2]==='lie'
       const lateral=lying&&Math.abs(dx)>.68
@@ -50,7 +53,7 @@ async function test(){
       ctx.drawImage(gl.domElement,side*width,row*height,width,height)
       ctx.font='bold '+Math.max(12,Math.round(width/30))+'px sans-serif'
       ctx.fillStyle='#373537'
-      ctx.fillText(single?label:label+' / '+['front','right','back','left'][side],side*width+9,row*height+21)
+      ctx.fillText(single||sheet?label:label+' / '+['front','right','back','left'][side],side*width+9,row*height+21)
       report.views++
     }
     await new Promise(requestAnimationFrame)

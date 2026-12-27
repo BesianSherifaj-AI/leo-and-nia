@@ -17,6 +17,7 @@ import {wipePath,drawPath} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
 import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
+import {muscleAction,observeMuscles} from './muscles.js'
 import {freshCast} from './cast.js'
 import {surfaceBelow,noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 import {slope,near as formsNear,formAt} from './forms.js'
@@ -31,7 +32,7 @@ export function upgrade(s){
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
-export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture',...activityOps,...openOps]
+export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
 const mix=(a,b,f)=>pos(...['x','y','z'].map(k=>a[k]+(b[k]-a[k])*clamp(f,0,1)))
@@ -303,6 +304,7 @@ export function enqueue(s,name,actions){
   const batch=[]
   for(const a of actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
+    if(a.op==='muscle'){batch.push(muscleAction(a));continue}
     if(moves.isScore(a)){batch.push(moves.moveAction(a));continue}
     if(openOps.includes(a.op)){
       const step=openStep(s,a)
@@ -801,7 +803,7 @@ function paintStroke(s,a,u,v){
 }
 
 const libraryAction=a=>a.op==='move'&&['review','keep','teach','learn'].includes(a.cmd)
-const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look','type','point','body','fire','face','move','posture',...seatedOps])
+const whileSeated=new Set(['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look','type','point','body','fire','face','move','posture','muscle',...seatedOps])
 function act(s,n,p,dt){
   if(!p.action&&p.queue.length){
     // From the desk chair the body gets up by itself for a step that needs its legs, as it does from the floor.
@@ -824,6 +826,7 @@ function act(s,n,p,dt){
   const grip=grips[a.hand||'right']
   const end=(ok,why)=>finish(s,n,ok,why), fail=why=>end(false,why)
   a.t+=dt
+  if(op==='muscle')return // Complete after measuring this tick's solved pose and loads.
   const f=clamp(a.t/.55,0,1)
   if(a.t>(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
   if(a.rising){if(!p.fall)end(true,'Back on my feet');return}
@@ -1573,6 +1576,8 @@ export function tick(s,seconds,stage){
     stepTouch(s,dt,events)
     for(const n in s.people){
       const p=s.people[n]
+      const effort=!p.away&&observeMuscles(p,dt)
+      if(effort)finish(s,n,true,effort)
       if(p.action?.op==='move'&&p.action.state)moves.observeMove(s,n,p,p.action)
       if(p.fall?.phase==='falling'){
         const bend=p.crouch

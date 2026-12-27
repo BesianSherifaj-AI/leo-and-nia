@@ -46,7 +46,7 @@ def splitneck(parts):
     if 'n' not in o:o['n']=normals(p,t,np.unique(p.round(7),axis=0,return_inverse=True)[1].ravel())
     parts['Head']=subset(o,t[keep]);parts['Neck']=subset(o,t[~keep])
 
-def simplify(o,limit,weld=False):
+def simplify(o,limit,weld=False,keep_rim=False):
     # Pin all open edges. In particular the collar, wrist and neck cannot separate
     # when the two adjacent meshes are decimated independently.
     p=o['p'];t=o['t'].copy(); uv=o['uv']
@@ -60,7 +60,11 @@ def simplify(o,limit,weld=False):
     pinned=np.zeros(len(p),bool);pinned[e[c==1].ravel()]=True
     for iteration in range(48):
         if len(t)<=limit:break
-        e,_=edges(t);e=e[~(pinned[e[:,0]]&pinned[e[:,1]])]
+        e,_=edges(t)
+        # Do not create chords between seam samples on both adjoining
+        # materials. Two such chords make a four-face edge after welding.
+        ends=pinned[e]
+        e=e[~(ends.any(1) if keep_rim else ends.all(1))]
         if not len(e):break
         n=normals(p,t)
         a,b=e.T;delta=p[a]-p[b]

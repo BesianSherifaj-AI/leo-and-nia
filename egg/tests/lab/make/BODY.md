@@ -1,4 +1,32 @@
-# Body assets
+# Locked sports bodies
+
+Run these commands from the project root with the shared MPFB data installed.
+The builder starts with the dressed archive, adds exposed lower limbs and
+keeps the opaque jersey and shorts sewn to the skin. All distances are metres.
+The optional --output flag accepts a separate experiment folder.
+
+```powershell
+py -3.11 -X utf8 egg/tests/lab/make/body2.py both
+py -3.11 -X utf8 egg/tests/lab/make/check_body.py
+node egg/tests/lab/make/body-volume.mjs
+node egg/tests/body.test.mjs
+node egg/tests/muscles.test.mjs
+```
+
+The validator checks the ring and welded topology in all three tiers.
+The pose test reports signed volume for the near envelope and two 220 mm
+elbow and knee bands per person. It mirrors the two GPU displacement fields
+before skinning. Overlapping folds count algebraically. See work/volume.json.
+Add --joined to test all 48 posed seam points against both shared head GLBs in ../share/person2.
+Use poses.html?sheet=1 for the 36-view sheet. The extra six isolated joint
+tests run in the volume probe. Use review.html?cam=sleeve&tense=biceps
+for a sustained contraction. The joined=1 lab option accepts temporary
+joined-leo.glb and joined-nia.glb copies beside the lab page.
+
+## Archived first-generation workflow
+
+The following commands describe the old outfits. Running them writes the
+earlier models over the current files.
 
 Run from the working copy in PowerShell. The first pass samples real engine poses and emits sewn garment surfaces. Blender runs offline under the shared CPU slot. The last pass bakes the fitted meshes, both levels of detail, all three garment patterns, joint correctives and neutral texture maps into the body GLBs.
 
