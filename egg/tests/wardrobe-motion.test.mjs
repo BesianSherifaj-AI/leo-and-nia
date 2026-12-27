@@ -33,7 +33,12 @@ test('twenty independently posed residents share the same fabric and weave',asyn
     w.update(1/60)
     const top=w.meshes[0]
     assert.equal(top.material,material)
-    w.setDetail(i%2?'mid':'far')
+    const near=top.geometry,detail=i%2?'mid':'far'
+    w.setDetail(detail)
+    const alternate=top.geometry
+    assert.notEqual(alternate,near)
+    w.setDetail('near');assert.equal(top.geometry,near)
+    w.setDetail(detail);assert.equal(top.geometry,alternate)
     const row=top.geometry.attributes.seamAO.getX(0)>>8
     assert.ok(row>0&&!rows.has(row))
     rows.add(row)

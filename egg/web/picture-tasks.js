@@ -16,6 +16,32 @@ export async function buildInSteps(builder){
   }
 }
 
+// Jobs share one upload slot per display frame. Page teardown releases the
+// queued promises even when a hidden document stops delivering frames.
+export function frameUploads(frame=globalThis.requestAnimationFrame?.bind(globalThis),cancel=globalThis.cancelAnimationFrame?.bind(globalThis)){
+  let tail=Promise.resolve(),ticket,release,disposed=false
+  function turn(){
+    if(!frame)return nextTask()
+    return new Promise(resolve=>{
+      release=resolve
+      ticket=frame(()=>{release=null;ticket=undefined;resolve()})
+    })
+  }
+  return {run(fn){
+    const job=tail.then(async()=>{
+      if(disposed)return
+      await turn()
+      if(!disposed)return fn()
+    })
+    tail=job.catch(()=>{})
+    return job
+  },dispose(){
+    disposed=true
+    if(ticket!==undefined)cancel?.(ticket)
+    release?.();release=null;ticket=undefined
+  }}
+}
+
 export function viewport(canvas,wake){
   let stopped=false,dead=false,last,was=false
   const doc=canvas.ownerDocument

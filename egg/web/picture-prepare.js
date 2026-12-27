@@ -6,7 +6,7 @@ import {createPaint} from './picture-paint.js'
 import {createShapes} from './picture-shapes.js'
 import {programGuard} from './picture-guard.js'
 import {createIdle} from './picture-idle.js'
-import {nextTask} from './picture-tasks.js'
+import {frameUploads,nextTask} from './picture-tasks.js'
 
 const clock=()=>performance.now(),yieldTask=()=>new Promise(resolve=>setTimeout(resolve,4))
 const maps=['map','normalMap','alphaMap','emissiveMap','roughnessMap','metalnessMap','aoMap','bumpMap']
@@ -66,7 +66,8 @@ export function createPreparation(gl,light,post,eyes=false){
   const paint=createPaint(light.dark),shapes=createShapes(gl),direct=gl.renderBufferDirect,render=gl.render
   const ctx=gl.getContext(),shaderSource=ctx.shaderSource
   ctx.shaderSource=function(shader,src){return shaderSource.call(this,shader,compactShader(src))}
-  const mounting=new WeakMap(),waiting=new WeakSet(),jobs=new Set(),queued=new WeakMap(),ready=new WeakMap(),deferred=new Set(),textures=new WeakSet(),linked=new WeakMap()
+  const mounting=new WeakMap(),waiting=new WeakSet(),jobs=new Set(),queued=new WeakMap(),ready=new WeakMap(),deferred=new Set(),textures=new WeakMap(),linked=new WeakMap()
+  const uploadFrames=frameUploads(eyes?null:undefined)
   // Glass draws what is behind it at a fraction of this size, which must not become zero.
   const tmp=new T.WebGLRenderTarget(8,8,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
   const empty=new T.Scene(),upload=new T.Scene(),camera=new T.PerspectiveCamera()
@@ -155,7 +156,7 @@ export function createPreparation(gl,light,post,eyes=false){
     return target(rt,()=>litRender(()=>gl.compile(group,cam,world)))
   }
   async function warm(leaves,world,passes,programsOnly=false){
-    const work=[],unique=new Map(),objects=new Set(),programs=new Set()
+    const work=[],unique=new Map(),objects=new Set(),programs=new Set(),mapsSeen=new Set()
     const link=(list,scene,cam,rt)=>{
       const first=gl.info.programs.length,a=clock()
       const materials=compile(list,scene,cam,rt)
@@ -169,8 +170,8 @@ export function createPreparation(gl,light,post,eyes=false){
         if(!programsOnly&&uniforms)for(const key in uniforms){
           const map=uniforms[key].value
           if(map?.isTexture&&!map.isRenderTargetTexture&&!map.isDataArrayTexture&&
-            !map.isCubeTexture&&!textures.has(map)&&map.image?.width){
-            textures.add(map);work.push(map)
+            !map.isCubeTexture&&!mapsSeen.has(map)&&map.image?.width){
+            mapsSeen.add(map);work.push(map)
           }
         }
       }
@@ -216,8 +217,8 @@ export function createPreparation(gl,light,post,eyes=false){
         if(!m)continue
         if(!programsOnly)for(const k of maps){
           const map=m[k]
-          if(map?.isTexture&&!map.isRenderTargetTexture&&!textures.has(map)&&map.image){
-            textures.add(map);work.push(map)
+          if(map?.isTexture&&!map.isRenderTargetTexture&&!mapsSeen.has(map)&&map.image){
+            mapsSeen.add(map);work.push(map)
           }
         }
         const depth=o.isMesh&&o.castShadow&&(paint.depth(o,m)||o.customDepthMaterial)
@@ -244,7 +245,7 @@ export function createPreparation(gl,light,post,eyes=false){
     // Do not fill the command buffer behind outstanding driver work.
     // A DOM texture upload can otherwise wait for an unrelated link.
     if(work.length){await drain();t=clock()}
-    let bytes=0,bursts=0
+    let bursts=0
     const pace=async()=>{
       await slice()
       if(++bursts%3===0){await drain();t=clock()}
@@ -252,14 +253,22 @@ export function createPreparation(gl,light,post,eyes=false){
     for(const item of work){
       if(disposed)return
       if(item.fill){
-        await item.fill(gl,pace,()=>disposed)
+        await item.fill(gl,pace,()=>disposed,uploadFrames.run)
         t=clock()
       }else if(item.isTexture){
-        await bitmap(item,pace)
-        maxUpload=Math.max(maxUpload,clock()-t)
-        bytes+=item.image.width*item.image.height*4
-        uploads++
-        if(clock()-t>budget()||bytes>=(covered?6291456:1572864)){await pace();bytes=0}
+        let upload=textures.get(item)
+        if(!upload){
+          upload=uploadFrames.run(async()=>{
+            const began=t=clock()
+            await bitmap(item,pace)
+            maxUpload=Math.max(maxUpload,clock()-began)
+            uploads++
+          })
+          textures.set(item,upload)
+          upload.catch(()=>textures.delete(item))
+        }
+        await upload
+        t=clock()
       }
     }
     // Poll the actual handles, including both instanced and ordinary oak.
@@ -456,11 +465,11 @@ export function createPreparation(gl,light,post,eyes=false){
     for(const p of programs)if(p.isReady())done++
     return {done,total:programs.length}
   }
-  return {initial,prepare,focus,cover,progress,idle:()=>idle?.start(),
+  return {initial,prepare,focus,cover,progress,upload:uploadFrames.run,idle:()=>idle?.start(),
     complete(on){complete=on},
     begin,end,
     get settledNow(){return primed&&!jobs.size&&!scheduled},
     async settled(){while(!disposed&&(!primed&&started||jobs.size||scheduled))await new Promise(resolve=>setTimeout(resolve,12))},
     info:()=>({preparing:jobs.size+(started&&!primed?1:0),presented:primed,parallel,linksMs,maxSlice,maxLink,maxInspect,maxUpload,uploads,first,full,programs:gl.info.programs.length,late:[...guard.late],lateCount:guard.count,misses:guard.misses}),
-    dispose(){disposed=true;clearTimeout(delay);idle?.dispose();guard.dispose();ctx.shaderSource=shaderSource;gl.renderBufferDirect=direct;gl.render=render;tmp.dispose();shapes.dispose();paint.dispose()}}
+    dispose(){disposed=true;clearTimeout(delay);uploadFrames.dispose();idle?.dispose();guard.dispose();ctx.shaderSource=shaderSource;gl.renderBufferDirect=direct;gl.render=render;tmp.dispose();shapes.dispose();paint.dispose()}}
 }

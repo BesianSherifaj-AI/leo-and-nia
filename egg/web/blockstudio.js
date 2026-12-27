@@ -17,11 +17,24 @@ export function studioBlocks(c,app,dataFor){
   const list=h('div.palette',{style:{'max-height':'344px','grid-auto-rows':'84px','grid-template-columns':'repeat(auto-fill,minmax(75px,1fr))',overflow:'auto'}}),count=note(),tiles=new Map()
   const printName=input('Object, drawing or block name'),copies=input('Copies',1,'number',{min:1,max:64}),span=input('Size in metres','','number',{min:.08,max:.62,step:.01,placeholder:'Auto'})
   const source=pick('Source',['auto','block','part','solid','assembly','gadget','drawing','build'])
-  let stamp,selected,drawId=0
+  let stamp,selected,drawn=false,frame=0,todo=[],next=0
+  function paint(){
+    frame=0
+    if(!list.isConnected)return
+    const start=performance.now()
+    while(next<todo.length&&performance.now()-start<3){
+      const [canvas,d]=todo[next++]
+      canvas.getContext('2d').drawImage(thumbnail(d),0,0)
+    }
+    queuePaint()
+  }
+  function queuePaint(){if(!frame&&next<todo.length&&list.isConnected)frame=requestAnimationFrame(paint)}
+  c.onOpen?.(queuePaint)
+  c.onClose?.(()=>{if(frame){cancelAnimationFrame(frame);frame=0}})
   function render(){
     tiles.clear()
-    const token=++drawId,keys=searchBlocks(state(),search.value,family.value)
-    const todo=[]
+    const keys=searchBlocks(state(),search.value,family.value)
+    drawn=true;todo=[];next=0
     list.replaceChildren(...keys.map(k=>{
       const d=kinds[k],title=blockLabel(k),b=button('',()=>{
         brush.block=k;brush.data=dataFor[k]?.[3]??0;printName.value=title;source.value='block';app.arm({kind:'build'})
@@ -31,16 +44,7 @@ export function studioBlocks(c,app,dataFor){
       b.append(canvas,d.version?'v'+d.version+' · '+cap(d.name):cap(title));tiles.set(k,b);todo.push([canvas,d]);return b
     }))
     text(count,keys.length?keys.length+' kinds · Select to build or print':'No matches. Try a family or a shorter name.')
-    function paint(){
-      if(token!==drawId||!list.isConnected)return
-      const start=performance.now()
-      while(todo.length&&performance.now()-start<3){
-        const [canvas,d]=todo.shift()
-        canvas.getContext('2d').drawImage(thumbnail(d),0,0)
-      }
-      if(todo.length)requestAnimationFrame(paint)
-    }
-    requestAnimationFrame(paint)
+    queuePaint()
   }
   search.oninput=family.onchange=render
   const stock=note(),queue=h('div'),take=button('Take tray to chest',()=>send({op:'take',id:state().fabrication?.tray?.id}))
@@ -48,7 +52,7 @@ export function studioBlocks(c,app,dataFor){
   let jobs
   c.bind(()=>{
     const s=state(),m=s.fabrication
-    if(stamp!==s.types||!drawId){stamp=s.types;render()}
+    if(stamp!==s.types||!drawn){stamp=s.types;render()}
     if(selected!==brush.block){
       tiles.get(selected)?.setAttribute('aria-pressed','false');selected=brush.block;tiles.get(selected)?.setAttribute('aria-pressed','true')
     }

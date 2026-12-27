@@ -96,11 +96,18 @@ test('compaction restores instance and colour buffers even when the draw fails',
   assert.throws(()=>cull.draw(camera,new T.Vector3(0,1,0),()=>{
     assert.equal(m.count,3)
     assert.equal(m.instanceColor.array[3],.5)
+    assert.deepEqual(m.instanceMatrix.updateRanges,[{start:0,count:48}])
+    assert.deepEqual(m.instanceColor.updateRanges,[{start:0,count:9}])
     throw Error('stopped')
   }),/stopped/)
   assert.equal(m.count,12)
   assert.equal(m.instanceMatrix.array,original)
   assert.equal(m.instanceColor.array,colours)
+  assert.equal(m.instanceMatrix.updateRanges.length,0)
+  assert.equal(m.instanceColor.updateRanges.length,0)
+  camera.position.x=100;camera.updateMatrixWorld()
+  cull.draw(camera,new T.Vector3(0,1,0),()=>assert.equal(m.visible,false))
+  assert.equal(m.visible,true)
 })
 
 import {compactShader,variant,castAs} from '../web/picture-prepare.js'

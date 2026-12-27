@@ -4,10 +4,26 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import * as T from '../web/vendor/three.module.min.js'
 import {curtain} from '../web/curtain.js'
-import {viewport} from '../web/picture-tasks.js'
+import {frameUploads,viewport} from '../web/picture-tasks.js'
 import {createPreparation} from '../web/picture-prepare.js'
 import {createLamps,disposeLamps,lamp} from '../web/lamps.js'
 import {governor} from '../web/frame-governor.js'
+
+test('overlapping texture jobs use separate frames and pending uploads cancel',async()=>{
+  let frame,id=0,cancelled
+  const uploads=frameUploads(fn=>{frame=fn;return ++id},key=>{cancelled=key;frame=null})
+  const rendered=[]
+  const first=uploads.run(()=>rendered.push(1)),second=uploads.run(()=>rendered.push(2))
+  await Promise.resolve()
+  assert.equal(id,1);assert.deepEqual(rendered,[])
+  frame();await first;await Promise.resolve()
+  assert.equal(id,2);assert.deepEqual(rendered,[1])
+  frame();await second
+  const pending=uploads.run(()=>assert.fail('disposed upload ran'))
+  await Promise.resolve();await Promise.resolve()
+  uploads.dispose();await pending
+  assert.equal(cancelled,3);assert.equal(frame,null);assert.deepEqual(rendered,[1,2])
+})
 
 test('200 covered openings release all timers and never prime a disposed scene',async()=>{
   const old={document:globalThis.document,setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout}

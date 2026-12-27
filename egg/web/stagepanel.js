@@ -41,8 +41,7 @@ export function stagePull({x,z,scale},dx,dy,depth){
 // under either skin. Read those after interpolation, not the next server packet.
 function directControls(app,root,who,armed,padState){
   const {scene,room}=app,world=$('world'),keys=new Set()
-  const signal=new AbortController(),on=(n,k,f)=>n.addEventListener(k,f,{capture:true,signal:signal.signal})
-  let drag=null,driving='',last=-Infinity,frame=0,markers=[],before=[],padReady=false
+  let drag=null,driving='',last=-Infinity,frame=0,markers=[],before=[],padReady=false,signal
   const layer=h('div.stage-grips',{'aria-hidden':'true'})
   const send=(op,who,data)=>{if(room.live)room.send('stage',op,{who,...data})}
   function stopDrive(){
@@ -60,6 +59,7 @@ function directControls(app,root,who,armed,padState){
   }
   const stop=()=>{end();keys.clear();before=[];padReady=false}
   function disable(){
+    signal?.abort();signal=null
     stop();armed(false);cancelAnimationFrame(frame);layer.remove();text(padState,'')
     markers=[];layer.replaceChildren()
   }
@@ -145,11 +145,17 @@ function directControls(app,root,who,armed,padState){
     if(armed())return disable()
     app.look('Stage')
     if(!enabled())return app.toast('Bring your selection on stage and resume time first.')
+    signal=new AbortController()
+    const on=(n,k,f)=>n.addEventListener(k,f,{capture:true,signal:signal.signal})
+    on(window,'keydown',keydown)
+    on(window,'keyup',e=>{if(keys.delete(keyCode[e.code]))last=-Infinity})
+    on(window,'blur',e=>{if(e.target===window)disable()})
+    on(document,'visibilitychange',()=>{if(document.hidden)disable()})
     armed(true);world.parentElement.append(layer)
     for(const n of names(who()))for(const part of ['head','body','leftHand','rightHand','leftFoot','rightFoot'])marker(n,part)
     world.focus({preventScroll:true});sample(performance.now())
   }
-  on(window,'keydown',e=>{
+  function keydown(e){
     if(!armed()||!enabled()||typing(e.target)||e.ctrlKey||e.metaKey||e.altKey)return
     const act=keyCode[e.code]
     if(!act&&e.code!=='KeyF'&&e.code!=='Escape')return
@@ -158,14 +164,7 @@ function directControls(app,root,who,armed,padState){
     if(act){keys.add(act);last=-Infinity}
     else if(e.code==='KeyF')freeze()
     else disable()
-  })
-  on(window,'keyup',e=>{if(keys.delete(keyCode[e.code]))last=-Infinity})
-  on(window,'blur',e=>{if(e.target===window&&armed())disable()})
-  on(document,'visibilitychange',()=>{if(document.hidden&&armed())disable()})
-  // A replaced panel has no refresh callback. Drop the handle immediately
-  // and remove all global listeners on tab changes or a studio reconnect.
-  const gone=new MutationObserver(()=>{if(!root.isConnected){gone.disconnect();signal.abort();disable()}})
-  gone.observe($('panel'),{childList:true})
+  }
   return {enable,disable,freeze,stop}
 }
 
@@ -378,6 +377,7 @@ export function stagePanel(c,app){
     }
     return active
   },padState)
+  c.onClose?.(()=>{if(active)direct.disable()})
   const select=n=>{if(draft.who!==n)direct.disable();draft.who=n;app.refresh()}
   const bring=who=>{direct.disable();select(who);command('bring');app.look('Stage')}
   const preview=button([icon('eye'),'Preview'],()=>{direct.disable();app.look(app.view==='Stage'?'Orbit':'Stage')},'bare',

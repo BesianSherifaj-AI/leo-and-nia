@@ -135,9 +135,11 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   const interval=1000/fps
   let main=false,renderStats={},lastW,lastH,lastRatio
   let opening,nextCheck=0,testing=false,measureAfter=0,shownAt=0,disposed=false
+  let warming,bufferKey='',bufferMs=0
   function cover(gate){
     if(disposed)return
     opening=gate;control.cover(!!gate);prep.cover(!!gate)
+    if(!gate)warming=null
     measureAfter=gate?Infinity:performance.now()+3000
   }
   function due(){
@@ -160,8 +162,24 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     lastW=w;lastH=h;lastRatio=ratio
     gl.setDrawingBufferSize(w,h,ratio)
   }
+  async function warmBuffers(){
+    const {width,height}=gl.domElement,tier=control.tier,key=width+'/'+height+'/'+tier
+    if(bufferKey===key||warming?.key===key||!width||!height)return
+    const job=warming={key}
+    try{
+      for(const target of post.buffers(width,height,tiers[tier]))await prep.upload(()=>{
+        if(warming!==job||disposed)return
+        const start=performance.now()
+        gl.initRenderTarget(target)
+        bufferMs=Math.max(bufferMs,performance.now()-start)
+      })
+    }catch(e){console.warn('Picture buffers:',e.message)}finally{
+      if(warming===job){warming=null;bufferKey=key}
+    }
+  }
   function render(scene,camera,dt=1/60,dest=null){
-    if(prep.initial(scene,camera,dest))return
+    if(opening&&!dest)warmBuffers()
+    if(prep.initial(scene,camera,dest)||opening&&!dest&&warming)return
     const began=opening&&performance.now()
     const before=gl.getRenderTarget(),q=tiers[dest?'low':control.tier]
     const w=dest?.width??gl.domElement.width,h=dest?.height??gl.domElement.height
@@ -188,7 +206,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   }
   function info(){
     const q=tiers[control.tier]
-    return {...prep.info(),quality:control.tier,ceiling:control.ceiling,render:renderStats,memory:{...gl.info.memory},
+    return {...prep.info(),quality:control.tier,ceiling:control.ceiling,render:renderStats,memory:{...gl.info.memory},bufferMs,
       gpuMs:timer.last,post:post.info(),light:light.info(),shadowBytes:8*(q.shadow**2+q.far**2)}
   }
   return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,focus:prep.focus,settled:prep.settled,

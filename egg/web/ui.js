@@ -50,12 +50,12 @@ export function controls(refreshers){
     slider(label,{min,max,step=1,get,set,show=v=>v,note}){
       const value=h('b'),n=h('input',{type:'range',min,max,step}),send=later(v=>set(v),90)
       n.oninput=()=>{n.touched=performance.now();text(value,show(Number(n.value)));send(Number(n.value))}
-      bind(()=>{if(busy(n))return;const v=get();if(v===undefined||v===null)return;n.value=v;text(value,show(Number(v)))})
+      bind(()=>{if(busy(n))return;const v=get();if(v===undefined||v===null)return;if(n.value!==String(v))n.value=v;text(value,show(Number(v)))})
       return h('label.field.range',null,h('span',null,label,value),n,note&&h('small',null,note))
     },
     toggle(label,get,set,note){
       const n=h('input',{type:'checkbox'});n.onchange=()=>{n.touched=performance.now();set(n.checked)}
-      bind(()=>{if(!busy(n))n.checked=!!get()});return h('label.switch',null,n,h('span',null,label,note&&h('small',null,note)))
+      bind(()=>{if(busy(n))return;const checked=!!get();if(n.checked!==checked)n.checked=checked});return h('label.switch',null,n,h('span',null,label,note&&h('small',null,note)))
     },
     pick(label,options,get,set,note){
       const n=h('select',null,options.map(([v,t])=>h('option',{value:v},t)));n.onchange=()=>{n.touched=performance.now();set(n.value)}

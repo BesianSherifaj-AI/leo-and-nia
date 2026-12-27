@@ -204,6 +204,23 @@ export function createPost(gl,cutout=false){
     rt.setSize(w,h)
     return rt
   }
+  function contact(w,h){
+    half??=new T.WebGLRenderTarget(1,1,{type,format:T.RGFormat,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
+    half.setSize(Math.ceil(w/2),Math.ceil(h/2))
+    return half
+  }
+  function bloom(w,h){
+    bright??=new T.WebGLRenderTarget(1,1,{type,depthBuffer:false})
+    halo??=new T.WebGLRenderTarget(1,1,{type,depthBuffer:false})
+    w=Math.ceil(w/4);h=Math.ceil(h/4)
+    bright.setSize(w,h);halo.setSize(w,h)
+  }
+  function buffers(w,h,q){
+    const targets=[frame(w,h,q,false)]
+    if(q.slices&&float)targets.push(contact(w,h))
+    if(q.probe&&float){bloom(w,h);targets.push(bright,halo)}
+    return targets
+  }
   function finish(input,camera,q,exposure,dest,run,focus=0){
     const {width:w,height:h}=input
     u.px.value.set(1/w,1/h)
@@ -215,8 +232,7 @@ export function createPost(gl,cutout=false){
     u.exposure.value=exposure;u.slices.value=q.slices
     u.useAO.value=!!q.slices&&float
     if(u.useAO.value){
-      half??=new T.WebGLRenderTarget(1,1,{type,format:T.RGFormat,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
-      half.setSize(Math.ceil(w/2),Math.ceil(h/2))
+      contact(w,h)
       run('gtao',()=>ao.draw(gl,half))
       u.contact.value=half.texture
     }else if(!dest&&half){half.dispose();half=null;u.contact.value=null}
@@ -224,9 +240,7 @@ export function createPost(gl,cutout=false){
     u.soften.value=resolve&&!cutout?(q.slices===0?.35:q.slices===2?.28:.19):0
     u.glow.value=q.probe&&float
     if(u.glow.value){
-      const quarter=()=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false})
-      bright??=quarter();halo??=quarter()
-      for(const t of [bright,halo])t.setSize(Math.ceil(w/4),Math.ceil(h/4))
+      bloom(w,h)
       u.halo.value=halo.texture
       run('bloom',()=>{
         u.spread.value=false;emitters.draw(gl,bright)
@@ -238,7 +252,7 @@ export function createPost(gl,cutout=false){
     }
     run('finish',()=>final.draw(gl,dest))
   }
-  return {frame,finish,passes:[ao,emitters,final],setResolve(on){resolve=!!on},setCurve(name){u.curve.value=({agx:1,aces:2,neutral:3})[name]||0},
+  return {frame,finish,buffers,passes:[ao,emitters,final],setResolve(on){resolve=!!on},setCurve(name){u.curve.value=({agx:1,aces:2,neutral:3})[name]||0},
     info(){return {hdr:float,samples:target?.samples??eyes?.samples??0,focus:u.focusDistance.value,bytes:[target,eyes,half,bright,halo].reduce((n,t)=>n+(t?t.width*t.height*(t===half?4:t===bright||t===halo?8:(float?12:8)*(1+t.samples)):0),0)}},
     dispose(){target?.dispose();eyes?.dispose();half?.dispose();bright?.dispose();halo?.dispose();emitters.dispose();ao.dispose();final.dispose()}}
 }

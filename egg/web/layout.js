@@ -40,12 +40,12 @@ export function createRefreshGate(run,{interval=250,now=()=>performance.now(),sc
   return {request,dispose(){closed=true;pending=false;if(timer!==null)cancel(timer);timer=null}}
 }
 
-export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActivePanel=()=>null}){
+export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActivePanel=()=>null,onSide=()=>{}}){
   const root=document.documentElement,body=document.body
   const value=initialLayout(prefs),defaults={crew:232,side:440}
   value.crewWidth=clamp(value.crewWidth,190,Math.max(190,innerWidth-360));value.sideWidth=clamp(value.sideWidth,300,Math.max(300,innerWidth-360))
   const handles=new Map(),settings=new WeakMap()
-  let hidden=false,sleeping=false,awakeTimer=0,searchTimer=0,drag=null
+  let hidden=false,sleeping=false,awakeTimer=0,searchTimer=0,drag=null,sideVisible
   const visible=which=>!hidden&&value[which]!=='closed'&&!(value[which]==='normal'&&value[which==='crew'?'side':'crew']==='full')
   const store=()=>{
     prefs.crew=value.crew!=='closed';prefs.side=value.side!=='closed'
@@ -84,6 +84,8 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     if(value.crew==='closed'&&value.side==='closed'&&!hidden)wake()
     else body.classList.remove('layout-awake')
     tickSettings()
+    const side=visible('side')
+    if(side!==sideVisible){sideVisible=side;onSide(side)}
     if(save)store()
   }
   function settingsLayout(panel,on){

@@ -298,40 +298,48 @@ export function reset(s,kind){
   }else throw Error('Unknown reset')
   workshop.reset(s,kind)
 }
-function rayDistance(start,end,point){
-  let t=0,d=0
-  for(const k of ['x','y','z']){t+=(point[k]-start[k])*(end[k]-start[k]);d+=(end[k]-start[k])**2}
-  if(t<=0||t>=d)return Infinity
-  return gap(mix(start,end,t/d),point)
+function rayNear(eye,dx,dy,dz,length2,point,radius){
+  const t=(point.x-eye.x)*dx+(point.y-eye.y)*dy+(point.z-eye.z)*dz
+  if(t<=0||t>=length2)return false
+  const f=t/length2
+  return Math.hypot(eye.x+dx*f-point.x,eye.z+dz*f-point.z,eye.y+dy*f-point.y)<radius
 }
-function visible(s,n,id,b){
-  const a=s.people[n],eye=eyePoint(s,n),dx=b.x-eye.x,dy=b.y-eye.y,dz=b.z-eye.z
-  const {yaw,pitch}=gazeAngles(a)
-  const ahead=dx*Math.sin(yaw)-dz*Math.cos(yaw),right=dx*Math.cos(yaw)+dz*Math.sin(yaw)
-  const depth=ahead*Math.cos(pitch)+dy*Math.sin(pitch),up=dy*Math.cos(pitch)-ahead*Math.sin(pitch)
+function visible(view,id,b,people,items){
+  const {n,p,eye,sy,cy,sp,cp}=view,dx=b.x-eye.x,dy=b.y-eye.y,dz=b.z-eye.z
+  const ahead=dx*sy-dz*cy,right=dx*cy+dz*sy
+  const depth=ahead*cp+dy*sp,up=dy*cp-ahead*sp
   if(depth<.08||Math.abs(right)>depth*.98||Math.abs(up)>depth*.7)return false
-  if(rayDistance(eye,b,a.hand)<.075||rayDistance(eye,b,a.left)<.075)return false
-  for(const [who,p] of Object.entries(s.people))if(who!==n&&who!==id&&!p.away){
-    for(const y of [.45,.9,1.24,1.57])if(rayDistance(eye,b,pos(p.x,p.y+y-p.crouch,p.z))<.2)return false
+  const length2=dx**2+dy**2+dz**2
+  if(rayNear(eye,dx,dy,dz,length2,p.hand,.075)||rayNear(eye,dx,dy,dz,length2,p.left,.075))return false
+  for(const [who,points] of people)if(who!==n&&who!==id){
+    for(const point of points)if(rayNear(eye,dx,dy,dz,length2,point,.2))return false
   }
-  for(const [other,q] of Object.entries(s.items))if(other!==id&&rayDistance(eye,b,q)<itemHeight(other,q)*.87)return false
+  for(const [other,q,radius] of items)if(other!==id&&rayNear(eye,dx,dy,dz,length2,q,radius))return false
   if(eye.z>-3.72&&b.z<-3.73&&b.y<.68&&Math.abs(b.x)<2.2)return false
   return true
 }
 export function sense(s){
+  // All eyes in this pass see the same positions and occluders.
+  const cast=Object.entries(s.people),pockets=new Set(cast.map(([,p])=>p.pocket))
+  const people=cast.filter(([,p])=>!p.away).map(([n,p])=>[n,[.45,.9,1.24,1.57].map(y=>pos(p.x,p.y+y-p.crouch,p.z))])
+  const items=Object.entries(s.items).map(([id,q])=>[id,q,itemHeight(id,q)*.87])
+  const targets=Object.entries({...s.items,...(s.practiceRoom?{}:fixtures),...s.people}).filter(([id])=>!s.people[id]?.away&&!(s.items[id]&&pockets.has(id)))
+  const at=round(s.time)
   for(const n of Object.keys(s.minds)){
     const m=s.minds[n],p=s.people[n];m.seen={}
-    for(const [id,t] of Object.entries({...s.items,...(s.practiceRoom?{}:fixtures),...s.people})){
-      if(id===n||s.people[id]?.away||s.items[id]&&Object.values(s.people).some(q=>q.pocket===id))continue
+    const {yaw,pitch}=gazeAngles(p)
+    const view={n,p,eye:eyePoint(s,n),sy:Math.sin(yaw),cy:Math.cos(yaw),sp:Math.sin(pitch),cp:Math.cos(pitch)}
+    for(const [id,t] of targets){
+      if(id===n)continue
       const b=s.people[id]?pos(t.x,t.y+1.18-t.crouch,t.z):t
-      if(visible(s,n,id,b)||(s.people[id]&&visible(s,n,id,pos(t.x,t.y+1.55-t.crouch,t.z)))){
-        const obs={...coords(b),at:round(s.time)}
+      if(visible(view,id,b,people,items)||(s.people[id]&&visible(view,id,pos(t.x,t.y+1.55-t.crouch,t.z),people,items))){
+        const obs={...coords(b),at}
         if(s.items[id])obs.carriedBy=owner(s,id)
         m.seen[id]=obs;m.map[id]=obs
       }
     }
     for(const [id,t] of Object.entries(m.map))if(s.time-t.at>180)delete m.map[id]
-    for(const k of slots)if(p[k])m.map[p[k]]={...coords(s.items[p[k]]),at:round(s.time),carriedBy:n}
+    for(const k of slots)if(p[k])m.map[p[k]]={...coords(s.items[p[k]]),at,carriedBy:n}
   }
 }
 // Never serialize a whole resident or a whole room to a language model.

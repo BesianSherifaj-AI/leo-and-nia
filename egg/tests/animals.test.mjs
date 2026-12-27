@@ -123,13 +123,18 @@ assert.equal(fast.wildlife.eggs,120)
 
 // The procedural renderer shares six instanced meshes and releases all resources.
 const scene=new T.Scene(),body=createAnimalBodies(scene,T)
+const colours=scene.children.map(m=>m.instanceColor)
+assert.ok(colours.every(Boolean),'colour layout exists before wildlife enters view')
 body.update(s.wildlife,s.time,new T.Vector3(0,2,0))
 assert.equal(scene.children.length,6)
 assert.equal(scene.children[0].count,s.wildlife.list.length+s.wildlife.food.filter(f=>f.available).length)
 body.update(s.wildlife,s.time,new T.Vector3(90,2,0))
 assert.equal(scene.children[0].count,0)
+const versions=colours.map(a=>a.version)
 body.update({...s.wildlife,enabled:false},s.time)
 assert.equal(scene.children[0].count,0)
+assert.deepEqual(scene.children.map(m=>m.instanceColor),colours)
+assert.deepEqual(colours.map(a=>a.version),versions)
 body.dispose();assert.equal(scene.children.length,0)
 
 // The 2 Hz animal work stays small when averaged across normal 60 Hz engine ticks.
