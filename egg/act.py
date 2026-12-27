@@ -642,9 +642,11 @@ def request(kind, c):
                 excerpt(str(c.get("view") or ""), 1200 if compact(c) else 9000 if big else 5200) + "\n" + _text(c, "shapes", 320 if compact(c) else 1600) + "\n" + _text(c, "power", 400) +
                 "\nplace or remove areas, add shapes, unshape by id (f12), press a switch at [x,y,z] or use a program.")
         from ability_blocks import FAMILIES, BLOCKS
+        import ability_place
+        fields['editor'] = ability_place.answer_form()
         plain = [k for k in c.get("plain") or [] if k in kinds]
         labels = ", ".join(plain) if 0 < len(plain) <= 12 else FAMILIES
-        rules = SITE + "\n" + SITE_PROGRAM + "Plain blocks: " + labels + "."
+        rules = ability_place.help_text(compact=compact(c)) + '\n' + SITE + "\n" + SITE_PROGRAM + "Plain blocks: " + labels + "."
         rules += ("\nA door, gate, pane or window is a block kind. A gable roof is a shape. "
                   "Shape color is a colour, material is a surface. A doorway needs four clear cells vertically "
                   "above the floor. A raised entrance needs a way up. Press opens one door column at a time. "
@@ -775,6 +777,11 @@ def checked(kind, c, r, said):
         return r
     if kind == "site":
         r["see"], r["title"] = speech(r.get("see"), 160), name(r.get("title"))
+        if "editor" in r:
+            import ability_place
+            if r.get("program") or "block" in r:
+                raise ValueError("Choose just one editor, program or block command.")
+            r["program"] = ability_place.checked(r.pop("editor"))
         if "block" in r:
             if r.get("program"):
                 raise ValueError("Use either block or program this turn.")

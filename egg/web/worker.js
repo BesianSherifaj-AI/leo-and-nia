@@ -12,6 +12,7 @@ import {picture} from './own.js'
 import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
+import {editorState,placeCommand} from './plans.js'
 import {god} from './god.js'
 import {senses,setFeelText} from './senses.js'
 import {fileIndex} from './deskedit.js'
@@ -173,6 +174,8 @@ window.boot=async function(key,url){
     }
     heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
+    heavy(out,snap,'planMaterials',s.materialRev||s.materials||0,()=>({materials:s.materials||{}}))
+    heavy(out,snap,'preview',s.preview||null,()=>({preview:s.preview||null}))
     heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
     else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
@@ -219,6 +222,7 @@ window.boot=async function(key,url){
       const view=hostView()
       if(full)view.damaged=Object.keys(s.damaged||{})
       view.stage=stage.host()
+      heavy(out,view,'editor',s.editorRev||0,()=>editorState(s))
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
       heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
       heavy(out,view,'album',s.heavy+'/'+s.album.length,()=>({album:s.album}))
@@ -309,6 +313,7 @@ window.boot=async function(key,url){
     },
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
+    editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     blockKit(cmd){post('H',{note:blockCommand(s,'You',cmd)})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},

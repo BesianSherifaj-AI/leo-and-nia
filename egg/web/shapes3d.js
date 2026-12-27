@@ -2,6 +2,7 @@ import {drawingError} from './recovery.js'
 // Draws the free shapes. One instanced mesh per outline and material. The pattern of wood,
 // stone or brick is laid on in real size, so a small knob and a long wall both look right.
 import * as T from './vendor/three.module.min.js'
+import {finishFor,visibleForms} from './planFinish.js'
 import {frameOf,colours} from './forms.js'
 import {compileSolid} from './solids.js'
 
@@ -76,7 +77,7 @@ export function createShapes(parent,{texture,keep}){
   function build(s){
     const groups=new Map(),used=new Set(),shelf=s.work?.shelf||s.work?.solids
     glows.clear();errors.clear()
-    for(const f of s.forms||[])try{
+    for(const f of visibleForms(s))try{
       if(!f||typeof f.shape!=='string')throw Error('missing shape')
       let shape=f.shape==='stairs'?'stairs#'+Math.max(2,Math.min(40,Math.round(f.h/.25))):f.shape
       if(shape==='custom'){
@@ -94,7 +95,7 @@ export function createShapes(parent,{texture,keep}){
           used.add(shape)
         }
       }
-      const k=shape+'|'+(mats[f.mat]?f.mat:'plain')
+      const k=shape+'|'+finishFor(f,mats,keep,s)
       if(!groups.has(k))groups.set(k,[])
       frameOf(f)
       groups.get(k).push(f)
@@ -111,15 +112,15 @@ export function createShapes(parent,{texture,keep}){
       list.forEach((f,i)=>{
         const {R}=frameOf(f);m.set(R[0]*f.w,R[1]*f.h,R[2]*f.d,f.x,R[3]*f.w,R[4]*f.h,R[5]*f.d,f.y,R[6]*f.w,R[7]*f.h,R[8]*f.d,f.z,0,0,0,1)
         b.setMatrixAt(i,m);b.setColorAt(i,tint.set(colours[f.color]||'#fff'))
-        if(f.mat==='glow')glows.set(f.id,[f.x,f.y,f.z,colours[f.color]||'#fff',Math.min(1.3,.4+f.w*f.h*f.d)])
+        if(!f.ghost&&f.mat==='glow')glows.set(f.id,[f.x,f.y,f.z,colours[f.color]||'#fff',Math.min(1.3,.4+f.w*f.h*f.d)])
       })
       b.userData.forms=list.map(f=>f.id);b.count=list.length;b.instanceMatrix.needsUpdate=true;b.instanceColor.needsUpdate=true;b.computeBoundingSphere()
     }
   }
   return {glows,buckets,errors,animate(s){
     const now=(s.formRev||0)+'/'+(s.forms?.length||0)+'/'+(s.work?.rev||0)
-    if(now===mark&&s.forms===this.list&&(!errors.size||this.lastWork===s.work))return false
-    mark=now;this.list=s.forms;this.lastWork=s.work;build(s);return true
+    if(s.preview===this.preview&&now===mark&&s.forms===this.list&&(!errors.size||this.lastWork===s.work))return false
+    this.preview=s.preview;mark=now;this.list=s.forms;this.lastWork=s.work;build(s);return true
   },dispose(){
     for(const b of buckets.values()){b.removeFromParent();b.dispose()}
     for(const {g} of custom.values())g.dispose()

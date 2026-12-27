@@ -14,6 +14,10 @@ const {sheet,lines}=await web('sheet'),{runDevices}=await web('circuits'),{refre
 const {step:express}=await web('express'),{follow}=await web('cues')
 const {runComputer,stepProgram}=await web('deskprogram')
 const wishes={
+  shed:['site','Design and build a garden shed with a window and a clear doorway. Check your own work.'],
+  bridge:['site','Make a walkable bridge over the existing pond, reaching both banks.'],
+  tower:['site','Design a tower with usable stairs and build it.'],
+  street:['site','Make a short street with a row of working lights.'],
   computer:['computer','Run a tiny program that prints 7.'],
   blocks:['site','Build a small outdoor structure using two different materials.'],
   printer:['computer','Print a small original structure outside using the building printer.'],
@@ -163,7 +167,8 @@ async function trial(id){
   if(kind==='talk')for(let j=0;j<400&&(s.caption||s.lines2?.length);j++)step()
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
-  const proof={jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+  const built=(...roles)=>roles.every(role=>s.forms?.some(f=>f.by===n&&f.role===role))
+  const proof={shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),

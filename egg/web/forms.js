@@ -1,6 +1,7 @@
 // Free shapes for building: any size, any angle, any place, each with its own true outline.
 // A ball rolls down a ramp, a person walks through an arch and up a stair. Plain data in
 // `s.forms`, metres, middle of the shape. Turn is to the right, tilt lifts the front, roll leans left.
+import {denied} from './locks.js'
 import {compileSolid} from './solids.js'
 const RAD=Math.PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 const steps=h=>clamp(Math.round(h/.25),2,40)
@@ -149,7 +150,7 @@ export function checkForm(r){
   }
   const f={shape:r.shape,x:fine(num(r.x,-80,80,0)),y:fine(num(r.y,-10,40,0)),z:fine(num(r.z,-80,80,0)),w:fine(num(r.w,SMALL,BIG,.5)),h:fine(num(r.h,SMALL,BIG,.5)),d:fine(num(r.d,SMALL,BIG,.5)),
     turn:fine(num(r.turn,-3600,3600,0)%360),tilt:fine(num(r.tilt,-3600,3600,0)%360),roll:fine(num(r.roll,-3600,3600,0)%360),color:colours[r.color]?r.color:'white',mat:materials.includes(r.mat)?r.mat:'plain'}
-  for(const k of ['by','make'])if(r[k]!==undefined&&r[k]!==null)f[k]=r[k]
+  for(const k of ['by','make','role','finish','line'])if(r[k]!==undefined&&r[k]!==null)f[k]=r[k]
   if(f.shape==='custom'){f.ref=r.ref;copyFormBinding(r,f)}
   return f
 }
@@ -177,9 +178,9 @@ function skin(f,gap){
 export function whyNot(s,f,{solid,closed},free){
   if(s.forms.length>=LIMIT)return 'The land holds no more shapes. Take some away first.'
   if(f.shape==='custom')try{bindForms(s,[f])}catch(e){return e.message}
-  const {lo,hi}=frameOf(f)
+  const {lo,hi}=frameOf(f),lock=denied(s,f.by,{lo,hi});if(lock)return lock
   if(hi[1]<=.01)return 'It would be under the ground.'
-  for(let x=lo[0];;x=Math.min(hi[0],x+.5)){for(let z=lo[2];;z=Math.min(hi[2],z+.5)){const w=closed(x,z);if(w&&(w!=='a tree'||lo[1]<3.5))return 'It would touch '+w+'.';if(z>=hi[2])break}if(x>=hi[0])break}
+  for(let x=lo[0];;x=Math.min(hi[0],x+.5)){for(let z=lo[2];;z=Math.min(hi[2],z+.5)){const w=closed(x,z);if(w&&!(f.role==='bridge'&&w==='the pond'&&lo[1]>=.08)&&(w!=='a tree'||lo[1]<3.5))return 'It would touch '+w+'.';if(z>=hi[2])break}if(x>=hi[0])break}
   if(!free&&lo[1]>.08&&!skin(f,.05).some(([x,y,z])=>solid(x,y,z)||formAt(s,x,y,z,.03,f))){
     // The other way round as well: a big shape may hold the corner of a small one, or touch it from outside.
     const mine=near(s,f.x,f.z).concat(near(s,lo[0],lo[2]),near(s,hi[0],hi[2]));if(!mine.some(o=>o!==f&&skin(o,.04).some(([x,y,z])=>inside(f,x,y,z,.03))))return 'It would float. It has to touch the ground or something that stands.'
@@ -192,11 +193,11 @@ export function addForm(s,r,tools,free){
   const f=checkForm(r),why=whyNot(s,f,tools,free);if(why)return why
   // The same shape in the same place only changes its colour and material.
   const twin=near(s,f.x,f.z).find(o=>o.shape===f.shape&&o.ref===f.ref&&['x','y','z','w','h','d','turn','tilt','roll'].every(k=>Math.abs((o[k]||0)-(f[k]||0))<.005))
-  if(twin){twin.color=f.color;twin.mat=f.mat;s.formRev=(s.formRev||0)+1;return twin}
+  if(twin){const reason=denied(s,f.by,null,twin.id);if(reason)return reason;Object.assign(twin,{color:f.color,mat:f.mat});if(f.finish)twin.finish=f.finish;s.forms[s.forms.indexOf(twin)]=copyFormBinding(twin,{...twin});s.formRev=(s.formRev||0)+1;return twin}
   f.id='f'+(s.formId=(s.formId||0)+1);s.forms.push(f);s.formRev=(s.formRev||0)+1
   return f
 }
-export function dropForm(s,id){const i=(s.forms||[]).findIndex(f=>f.id===id);if(i<0)return null;s.formRev=(s.formRev||0)+1;return s.forms.splice(i,1)[0]}
+export function dropForm(s,id,who='You'){const i=(s.forms||[]).findIndex(f=>f.id===id);if(i<0||s.locks&&denied(s,who,frameOf(s.forms[i]),id))return null;s.formRev=(s.formRev||0)+1;return s.forms.splice(i,1)[0]}
 export function formsIn(s,box){return (s.forms||[]).filter(f=>f.x>=box.x0&&f.x<=box.x1&&f.y>=box.y0&&f.y<=box.y1&&f.z>=box.z0&&f.z<=box.z1)}
 // Distance from a person to the nearest side, so a long wall can be placed from its end.
 export function distanceTo(f,p){const {lo,hi}=frameOf(f);return Math.hypot(Math.max(lo[0]-p.x,0,p.x-hi[0]),Math.max(lo[2]-p.z,0,p.z-hi[2]))}
