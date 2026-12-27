@@ -51,10 +51,17 @@ for x in range(4):
     place("brick",x,0,0)
 Block x east and z south 0..63, y up 0..39. fill, sphere, cylinder, shape and chip tick are also available. Build it sends your design to the printer. Ask for design or chip help for details."""
 
-def program(app):
+def program(app, compact=False):
     """Desktop commands work from any window. Detail follows the open one."""
+    if app == "linux":
+        return linux_help("linux")
     from ability_computer import guide
     from ability_machine import MENU
+    if compact and app == "code":
+        return (guide(app) + '\nEgg Python runs with do "run" and program. Code and output are public. '
+                'For graphics and controls use wait "help python screen".')
+    if compact and app == "workshop":
+        return MENU
     python, _, more = CODE.partition("A picture uses ")
     screen, _, design = more.partition("Design example:")
     guides = {
@@ -70,11 +77,68 @@ def program(app):
         "camera": "Take picture uses the current view and name for a title. Pictures are public.",
     }
     shape = ability_model.SUMMARY if app == "code" else "model = printable 3D solids only."
-    return (f"Current window: {app}. " + guide(app) + "\n" + shape +
+    return (guide(app) + "\n" + shape +
             " Workshop sheets connect functioning parts. Printer builds static blocks. "
             "Games shows the screen and key API. Programs run directly here. No pygame, OS or third-party imports.\n" +
             guides.get(app, "") + '\nRun Python (including games) with {"do":"run","program":"print(2+3)"}. '
             'Check the actual output before leaving.')
+
+
+LINUX = r'''Use {"do":"pc","steps":[...]} at the desk. Up to eight steps run in order. The next turn has private results and one fresh screen when it changes. A run can continue after its wait. Leave the desk with {"do":"leave"}.
+{"op":"switch","input":"linux"} or "egg". Start, stop, restart, freeze or restore with op alone. Freeze saves the system as its restart point. Restore keeps /drive. Address the other computer as leo.lan or nia.lan. /shared is for both.
+click, double, right, move have x,y (0–1000, top left). drag has from and to [x,y] with optional seconds. scroll has amount in lines (positive down), optional x,y. type has text (up to 4000 characters, \n presses Enter), optional rate. On your own desk, credential privately types a saved password into the focused field. Use key Return to submit it. key takes keys such as ctrl+s.
+run takes command and wait in seconds (0–120). terminal takes lines. open takes what (program, file, or URL). search takes words. read takes optional url and from character. windows lists IDs, then window takes action focus or close and window ID. wait takes seconds.
+bring takes path below /drive/world, optional size in metres (.02–2.4), name, place (nearby, floor, table, bench, library or [x,y,z]) and material (plastic, wood, steel, aluminum, stone, ceramic, glass, rubber, paper). Models: GLB, OBJ, STL. Pictures: PNG or JPEG. Sound: WAV or OGG, up to 30 s. Python is imported as a file. Export a thing or picture by name and path ending in .glb or .png.
+Images also accept place frame, poster or block texture. For audio, place can be an existing thing ID. Use the thing to play its attached sound. Use a made ID from the workshop library, such as {"do":"use","what":"made 0123456789ab"}, to place another copy.
+Examples: "bring world/stool.glb size .6 name Stool place floor", "export Stool to world/stool.glb". Ask help linux blender or help linux page for complete files.
+'''
+
+LINUX_BLENDER = '''Save this as /drive/world/make.py. Run blender -b -P /drive/world/make.py. Then bring world/stool.glb size .6.
+
+from pathlib import Path
+import bpy
+
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete(use_global=False)
+
+def box(name, location, dimensions):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=location)
+    piece = bpy.context.object
+    piece.name = name
+    piece.dimensions = dimensions
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+
+box('Seat', (0, 0, .46), (.52, .52, .08))
+for x in (-.2, .2):
+    for y in (-.2, .2):
+        box('Leg', (x, y, .21), (.08, .08, .42))
+
+path = Path('/drive/world/stool.glb')
+path.parent.mkdir(parents=True, exist_ok=True)
+bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB')
+'''
+
+LINUX_PAGE = '''Save this as /drive/world/counter.html and open the file on Linux. It runs entirely in that page.
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Counter</title>
+<button type="button" id="add">Add one</button>
+<output id="total">0</output>
+<script>
+  const total = document.querySelector('#total')
+  let count = 0
+  document.querySelector('#add').addEventListener('click', () => {
+    total.textContent = String(++count)
+  })
+</script>
+</html>
+'''
+
+
+def linux_help(topic):
+    return {"linux": LINUX, "linux blender": LINUX_BLENDER, "linux page": LINUX_PAGE}.get(topic, "")
 
 
 ABILITIES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
@@ -84,5 +148,5 @@ greet: a handshake, high five, fist bump, hug or holding hands with a person. It
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and the only place to design, print, collect, place and test custom blocks), computer (programs, calculations, and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test machines), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance (your body, including creating, trying, keeping and performing moves where you stand), hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and the only place to design, print, collect, place and test custom blocks), computer (Egg programs, calculations, machine workshop and optional Arch Linux), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance (your body, including creating, trying, keeping and performing moves where you stand), hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. If what somebody asked for is not in them, say so honestly, and never take something else in its place. The host is You. Left and right are your own. For exact limits use help."""

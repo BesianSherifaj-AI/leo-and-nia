@@ -1,6 +1,6 @@
 // Everyday activities. Each one is a timed body movement with a measured result.
 // The engine owns collision, grips and walking. No language or rendering here.
-import {larder,tops,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
+import {larder,solids,roomTops,roomSolids,roomStations,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
 import {cellPoint,settle,batchSize,libraryAction} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
@@ -10,6 +10,7 @@ import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 import {applyFood} from './powers.js'
+import {deskLabel,pcForStation} from './deskstations.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -122,8 +123,11 @@ export function activity(s,n,p,a,dt,end,k){
   const envelope=(length,edge=.3)=>ease(clamp(Math.min(a.t/edge,(length-a.t)/edge),0,1))
   switch(op){
     case 'station':{
-      const list=stations[id]
-      if(!list)return fail('Unknown place')
+      const list=roomStations(s)[id]
+      if(!list){
+        const pc=pcForStation(id)
+        return fail(pc?'No open floor space for '+deskLabel(pc)+'.':'Unknown place')
+      }
       if(!a.spot){
         const order=id==='game'&&s.game.pair?.includes(n)?(s.game.pair[1]===n?[1,0]:[0,1]):list.map((_,i)=>i).sort((x,y)=>
           Math.hypot(p.x-list[x].x,p.z-list[x].z)-Math.hypot(p.x-list[y].x,p.z-list[y].z))
@@ -302,10 +306,24 @@ export function activity(s,n,p,a,dt,end,k){
     case 'emote':{
       const kind=emotes.includes(id)?id:emotes[0],oneClap=kind==='clap'&&a.amount===1
       if(oneClap&&(p.held||p.heldLeft))return fail('Clap needs two free hands. '+(Number(!!p.held)+Number(!!p.heldLeft))+' occupied.')
-      const length=oneClap?.44:{bow:1.9,think:2.6,stretch:2.6,laugh:2}[kind]||1.8,u=envelope(length,oneClap?.13:.3)
+      const length=oneClap?.58:{bow:1.9,think:2.6,stretch:2.6,laugh:2}[kind]||1.8,u=envelope(length,oneClap?.13:.3)
       const j=p.joints??={},q=a.t
       if(kind==='cheer'){p.crouch=.09*Math.abs(Math.sin(q*7))*u;k.rest(p);pose('right',.3,1.85,.05,u);pose('left',.3,1.85,.05,u)}
-      if(kind==='clap'){const o=.05+.13*Math.abs(oneClap?Math.cos(Math.PI*q/length):Math.sin(q*13));pose('right',o,1.24,.38,u);pose('left',o,1.24,.38,u)}
+      if(kind==='clap'){
+        if(oneClap){
+          const reach=ease(clamp(Math.min(q/.28,(length-q)/.24),0,1))
+          const o=.0165+.156*(1-ease(clamp(Math.min((q-.06)/.24,(.55-q)/.21),0,1)))
+          if(q>dt){
+            const gap=Math.hypot(p.hand.x-p.left.x,p.hand.y-p.left.y,p.hand.z-p.left.z)
+            a.clapGap=Math.min(a.clapGap??Infinity,gap)
+          }
+          k.rest(p)
+          pose('right',o,1.24,.34,reach);pose('left',o,1.24,.34,reach)
+        }else{
+          const o=.05+.13*Math.abs(Math.sin(q*13))
+          pose('right',o,1.24,.38,u);pose('left',o,1.24,.38,u)
+        }
+      }
       if(kind==='bow'){j.torsoPitch=-38*u;k.rest(p);pose('right',.1,1.0,.26,u)}
       if(kind==='laugh'){j.torsoPitch=(8+5*Math.sin(q*19))*u;p.crouch=.02*Math.abs(Math.sin(q*19))*u;k.rest(p);pose('right',.1,1.12,.22,u);pose('left',.1,1.12,.22,u);j.headPitch=14*u}
       if(kind==='think'){j.headPitch=10*u;j.headYaw=12*u;pose('right',.07,1.5,.17,u);pose('left',.0,1.12,.24,u)}
@@ -313,7 +331,9 @@ export function activity(s,n,p,a,dt,end,k){
       if(kind==='facepalm'){j.headPitch=-18*u;pose('right',.02,1.56,.15,u)}
       if(a.t<length)return
       for(const key of ['torsoPitch','headPitch','headYaw'])j[key]=0
-      p.crouch=0;k.rest(p);feel(s,n,{fun:2})
+      p.crouch=0;k.rest(p)
+      if(oneClap&&a.clapGap>.037)return fail('Clap stopped '+((a.clapGap-.033)*100).toFixed(1)+' cm short of palm contact.')
+      feel(s,n,{fun:2})
       return end(true,kind+' done')
     }
     case 'highfive':{
@@ -606,8 +626,8 @@ export function lifeStep(s,dt,k){
       // Whatever somebody put on the furniture stays there.
       // Things outside stay where they were left. After three minutes the Egg's own come home.
       if(!homes[id]||id==='football'||id==='pen3'||id==='eraser2'){delete b.lost;if(!homes[id]||id==='football'||Math.hypot(b.x-homes[id][0],b.z-homes[id][2])<.4)continue}
-      const away=!inside(b)&&s.open,stuck=away||!tops[k.surface(id,b)]&&(Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(k.surface(id,b))
-        ||Object.values(solids).some(t=>Math.abs(b.x-t.x)<t.rx+.05&&Math.abs(b.z-t.z)<t.rz+.05)
+      const surface=k.surface(id,b,s),away=!inside(b)&&s.open,stuck=away||!roomTops(s)[surface]&&(Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(surface)
+        ||Object.values(roomSolids(s)).some(t=>Math.abs(b.x-t.x)<t.rx+.05&&Math.abs(b.z-t.z)<t.rz+.05)
         ||b.z<-4.15)
       if(!stuck){delete b.lost;continue}
       b.lost??=s.time

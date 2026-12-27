@@ -19,6 +19,21 @@ function world(){
 }
 const close=(x,y)=>assert.ok(Math.abs(x-y)<1e-7,x+' vs '+y)
 
+test('Legacy partial face tracks survive a long tick with eight residents and cancelled words stay cancelled',()=>{
+  const s=world()
+  for(let i=0;i<6;i++)s.people['R'+i]=body(i,0,0)
+  for(const n of Object.keys(s.people)){
+    s.people[n].face={v:{},head:{}}
+    s.people[n].gesture={left:null,right:null}
+    s.expressions??={};s.expressions[n]={time:0,pending:[],row:null}
+  }
+  start(s,'Leo',[cue([move('brow up',1)],{at:2})],{id:1,key:'old',text:'one two',until:2,elapsed:0,timeline:{seconds:2,words:[[0,0,3],[1,1,3]]}})
+  s.caption={id:2,key:'new',who:'Leo',elapsed:0}
+  step(s,10)
+  assert.notEqual(s.people.Leo.face.v.browOuterUpLeft,1)
+  for(const n of Object.keys(s.people))assert.ok(Object.values(s.people[n].face.v).every(Number.isFinite))
+})
+
 test('Nothing, including silence and omitted choices, invents movement',()=>{
   const s=world(), p=s.people.Leo, before=copy(p)
   start(s,'Leo',[],null)
@@ -128,16 +143,17 @@ test('Breathing controls are saved to the face and no more than three quick face
   assert.match(s.minds.Leo.faceNote,/Three quick face layers/)
 })
 
-test('Saved expressions keep their authored values, reject duplicate names and stop at eight',()=>{
+test('Saved expressions keep immutable versions, use the latest name, and stop at eight',()=>{
   const s=world(),p=s.people.Leo
   s.minds={Leo:{faces:[]},Nia:{}}
   start(s,'Leo',[cue([move('left brow up',.7)]),cue([],{save:'my brow'})])
   const first=copy(s.minds.Leo.faces[0])
   start(s,'Leo',[cue([move('left brow up',.1)]),cue([],{save:'my brow'})])
   step(s,.2)
-  assert.deepEqual(s.minds.Leo.faces[0],first)
-  assert.match(s.minds.Leo.faceNote,/already saved/)
-  for(let i=1;i<8;i++)start(s,'Leo',[cue([],{save:'face '+i})])
+  assert.deepEqual(s.minds.Leo.faces[1],first)
+  assert.equal(s.minds.Leo.faces[0].keys[0].values.browOuterUpLeft,.1)
+  assert.match(s.minds.Leo.faceNote,/new version/)
+  for(let i=1;i<7;i++)start(s,'Leo',[cue([],{save:'face '+i})])
   start(s,'Leo',[cue([],{save:'ninth face'})])
   assert.equal(s.minds.Leo.faces.length,8)
   assert.match(s.minds.Leo.faceNote,/8\/8/)

@@ -6,6 +6,7 @@ import {B} from './grid.js'
 import {formAt} from './forms.js'
 import {cellPoint} from './build.js'
 import {gazeAngles} from './express.js'
+import {deskSolid} from './deskstations.js'
 
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 export const within=p=>Math.hypot(p.x,p.z)<7.2&&!(p.y>5)
@@ -29,7 +30,7 @@ function crosses(a,b,box){
   return near||lo<=hi
 }
 const box=(x,z,rx,rz,top,bottom=0)=>[x-rx-.035,bottom-.035,z-rz-.035,x+rx+.035,top+.035,z+rz+.035]
-const furniture=[...Object.entries(solids),...Object.entries(surfaces)].map(([station,t])=>Object.assign(box(t.x,t.z,t.rx,t.rz,station==='piano'?.74:t.top),{station}))
+const furniture=[...Object.entries(solids),...Object.entries(surfaces)].filter(([name])=>name!=='nia computer').map(([station,t])=>Object.assign(box(t.x,t.z,t.rx,t.rz,station==='piano'?.74:t.top),{station}))
 furniture.push(Object.assign(box(-5.61,.9,.19,.81,1.29),{station:'piano'}),Object.assign(box(-6.105,-1.15,.036,.48,1.34,.86),{station:'computer'}),...pots.flatMap(([x,z,h])=>[
   box(x,z,.34,.34,.68),box(x,z,.4,.46,.8+h,.97)
 ]),box(-5.05,-2.75,.22,.22,1.91,1.52),box(-4.96,-1.15,.065,.25,1.06,.47),
@@ -52,6 +53,17 @@ for(const i of [1.5,5.5,8.5,-1.5,-5.5,-8.5]){
 const panels=[box(0,-4.435,2.16,.185,2.82,.48),box(0,-4.195,1.68,.05,2.8,2.75)]
 panels[0].clearance=.04
 const scenery=[...panels,...furniture]
+const deskBoxes=new WeakMap()
+function niaScenery(s,includePanels=false){
+  const at=s.pcs?.nia&&deskSolid('nia',s)
+  if(!at)return includePanels?scenery:furniture
+  if(!deskBoxes.has(at)){
+    const extras=[box(at.x,at.z,at.rx,at.rz,at.top),box(at.x-.1546,at.z,.036,.48,1.34,.86),box(at.x-.03,at.z-.595,.2,.24,1.46,.78)]
+    for(const q of extras)q.station='nia computer'
+    deskBoxes.set(at,{furniture:[...furniture,...extras],scenery:[...scenery,...extras]})
+  }
+  return deskBoxes.get(at)[includePanels?'scenery':'furniture']
+}
 const garden=boardSpots.find(t=>t.id==='garden')
 function localBoard([x,y,z]){
   const c=Math.cos(garden.yaw),u=Math.sin(garden.yaw)
@@ -84,7 +96,7 @@ function blockedCells(cells,pos,d){
 export function hidden(s,pos,target,station){
   const cells=s.blocks||s.grid?.cells
   if(cells&&blockedCells(cells,pos,target.map((x,i)=>x-pos[i])))return true
-  if(panels.some(q=>crosses(pos,target,q))||furniture.some(q=>crosses(pos,station&&q.station===station?pos:target,q)))return true
+  if(panels.some(q=>crosses(pos,target,q))||niaScenery(s).some(q=>crosses(pos,station&&q.station===station?pos:target,q)))return true
   if(s.plot?.cells&&crosses(pos,target,box(plot.x,plot.z,plot.half,plot.half,plot.size*plot.cells))){
     for(let i=0;i<s.plot.done&&i<s.plot.cells.length;i++)if(crosses(pos,target,cellBox(s.plot.cells[i],false)))return true
   }
@@ -234,7 +246,7 @@ function clearFrame(s,v,f,hit){
   if(v.room){
     const pad=far*Math.hypot(f.w,f.h)+.06
     boxes=[]
-    for(const q of scenery){
+    for(const q of niaScenery(s,true)){
       if(v.station&&q.station===v.station||v.type==='paper'&&q.station==='tray')continue
       if(q[0]>Math.max(a[0],v.target[0])+pad||q[3]<Math.min(a[0],v.target[0])-pad||
          q[2]>Math.max(a[2],v.target[2])+pad||q[5]<Math.min(a[2],v.target[2])-pad||

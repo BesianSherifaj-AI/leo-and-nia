@@ -1,9 +1,13 @@
+import ast
+import json
 import unittest
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ability_computer as pc
+import life
 import manual
 
 
@@ -16,6 +20,112 @@ class DesktopAbility(unittest.TestCase):
         self.assertNotIn('pc.window', manual.program('table'))
         self.assertIn('pc.window', manual.program('code'))
         self.assertIn('send Name', manual.program('messages'))
+
+    def test_forgiving_bridge_shapes_in_order(self):
+        self.assertEqual(pc.parse_steps([
+            {'do': 'double-click', 'coords': '[24, 850]'}, {'click': [1, 1000]},
+            {'op': 'drag', 'start': '12 30', 'end': [150, '50'], 'duration': '.1'},
+            {'op': 'press', 'key': 'CTRL-SHIFT-enter'}, {'op': 'scroll', 'lines': '3'},
+            {'op': 'window', 'action': 'focus', 'id': '42'}, {'op': 'type', 'text': '\n'}, 'terminal 5',
+        ]), [
+            {'op': 'click', 'x': 24, 'y': 850, 'button': 'left', 'times': 2},
+            {'op': 'click', 'x': 1, 'y': 1000, 'button': 'left', 'times': 1},
+            {'op': 'drag', 'from': [12, 30], 'to': [150, 50], 'seconds': .1},
+            {'op': 'key', 'keys': 'ctrl+shift+Return'},
+            {'op': 'scroll', 'x': 500, 'y': 500, 'amount': 3},
+            {'op': 'focus', 'window': '42'}, {'op': 'type', 'text': '\n', 'rate': 0, 'private': False},
+            {'op': 'terminal', 'lines': 5},
+        ])
+        self.assertEqual(pc.parse_steps({'op': 'read', 'offset': '900'}), [{'op': 'read', 'from': 900}])
+        self.assertEqual(pc.parse_steps('bring world/stool.glb size 0.9 "My Stool" floor'), [
+            {'op': 'bring', 'path': '/drive/world/stool.glb', 'size': .9, 'name': 'My Stool', 'place': 'floor'}])
+        self.assertEqual(pc.parse_steps('export "My Stool" to world/stool.glb'), [
+            {'op': 'export', 'path': '/drive/world/stool.glb', 'name': 'My Stool'}])
+
+    def test_invalid_inputs_have_bounded_private_errors(self):
+        bad = ([], ['start'] * 9, {'op': 'settings'}, {'op': 'click', 'x': True, 'y': 4},
+               {'op': 'drag', 'from': [1, 2], 'to': [float('nan'), 3]}, 'bring world/../escape.png',
+               'bring /drive/world//escape.png', {'op': 'type', 'text': 'a' * 4001},
+               {'op': 'window', 'action': 'move', 'id': []}, 'export', 'switch docs',
+               {'op': 'wait', 'seconds': 'inf'}, {'op': 'run', 'command': 'echo 2', 'wait': 121})
+        for choice in bad:
+            with self.subTest(choice=str(choice)[:45]):
+                error, = pc.parse_steps(choice)
+                self.assertEqual(error['op'], 'error')
+                self.assertLess(len(error['why']), 100)
+        self.assertEqual([r['op'] for r in pc.parse_steps(['start', 'wait -1', 'restart'])], ['start', 'error'])
+
+    def test_only_private_type_retains_the_credential(self):
+        credential = 'fixture-only-credential'
+        prompts = []
+        context = dict(name='Leo', agency=2, channel='Room', attention={},
+                       linux=dict(pc='leo', input='linux', state='on', hasPassword=True, password=credential))
+        choice = {'do': 'PC', 'steps': {'op': 'type', 'text': credential + '\n'}, 'say': credential,
+                  'note': credential, 'nextStep': credential, 'lesson': credential}
+
+        def decide(messages, *_args, **_options):
+            prompts.append(messages)
+            return choice
+
+        with patch.object(life.inference, 'room', return_value=4096), patch.object(life.inference, 'decide', decide):
+            result = life.think('code', context)
+        # Team R requires credentials to stay outside the model input.
+        self.assertNotIn(credential, json.dumps(prompts[0]))
+        self.assertIn('"op":"credential"', prompts[0][-1]['content'])
+        self.assertEqual(result.pop('steps'), [{'op': 'type', 'text': credential + '\n', 'private': True, 'rate': 0}])
+        self.assertNotIn(credential, json.dumps(result))
+        for step in ({'op': 'run', 'command': 'echo ' + credential}, 'open ' + credential,
+                     {'op': 'type', 'text': 'echo ' + credential, 'private': True}):
+            error, = pc.parse_steps(step, credential)
+            self.assertEqual(error['op'], 'error')
+            self.assertNotIn(credential, error['why'])
+
+    def test_linux_prompt_with_one_screen_and_room_limits(self):
+        messages = []
+        def decide(prompt, *_args, **_options):
+            messages[:] = prompt
+            return {'do': 'leave'}
+
+        fake = 'data:image/jpeg;base64,/9j/2Q=='
+        for room, limit in ((4096, 7000), (48000, 10500)):
+            with patch.object(life.inference, 'room', return_value=room), patch.object(life.inference, 'decide', decide):
+                life.think('code', dict(name='Nia', agency=2, attention={}, linux=dict(pc='nia', input='linux',
+                           state='on', user='nia', text='exit code 0\n' + 'x' * 6000), image=fake, app='workshop',
+                           typed=['old window output'], workshop=dict(rev=0, kind='assembly')))
+            content = messages[-1]['content']
+            pictures = [part['image_url']['url'] for part in content if part['type'] == 'image_url']
+            text = messages[0]['content'] + ''.join(part['text'] for part in content if part['type'] == 'text')
+            self.assertEqual(pictures, [fake])
+            self.assertLess(len(text), limit)
+            self.assertIn('exit code 0', text)
+            self.assertIn('leo.lan', text)
+            self.assertNotIn('old window output', text)
+
+    def test_a_resident_can_explicitly_choose_either_desk(self):
+        context = dict(name='Leo', agency=2, attention={}, available=['computer'], options=['computer'],
+                       targetsByActivity={'computer': ['leo computer', 'nia computer']})
+        prompts = []
+        for target in context['targetsByActivity']['computer']:
+            def decide(prompt, *_args, **_options):
+                prompts.append(prompt)
+                return {'do': 'computer', 'target': target}
+
+            with patch.object(life.inference, 'room', return_value=4096), patch.object(life.inference, 'decide', decide):
+                self.assertEqual(life.think('choose', context)['target'], target)
+        self.assertIn('Arch Linux', prompts[-1][-1]['content'])
+        step = {'do': 'start', 'activity': 'computer', 'target': 'nia computer'}
+        with patch.object(life.inference, 'room', return_value=4096), patch.object(life.inference, 'decide',
+                              return_value={'steps': [step], 'then': 'keep going'}):
+            self.assertEqual(life.think('act', context)['steps'], [step])
+
+    def test_manual_examples_are_self_contained(self):
+        blender = manual.linux_help('linux blender')
+        ast.parse(blender.split('\n\n', 1)[1])
+        self.assertIn('bpy.ops.export_scene.gltf', blender)
+        self.assertIn('/drive/world/stool.glb', blender)
+        page = manual.linux_help('linux page')
+        self.assertIn('addEventListener', page)
+        self.assertNotRegex(page, 'https?://|fetch\\(|XMLHttpRequest')
 
 
 if __name__ == '__main__':

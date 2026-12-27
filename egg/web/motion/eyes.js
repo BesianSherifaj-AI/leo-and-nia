@@ -1,7 +1,8 @@
 // Rest-space chain measured from body-{leo,nia} and the fitted portrait
 // pivots. The vectors are in the Egg root frame, so file bone rolls cancel.
 // The simulation worker does not need to instantiate a renderer or a rig.
-import {trunkPose,spineAngle,supportedHeight} from './posture.js'
+import {trunkPose,spineAngle,supportedHeight,separateRoll} from './posture.js'
+import {adultJoints} from '../joints.js'
 import {gazeAngles} from '../express.js'
 
 const leo={
@@ -48,7 +49,20 @@ function support(p,rig,at,q,sign,scale,sn,cs){
   const x=(cs*dx+sn*dz)/scale+r*Math.sin(turn)-hip.x
   const z=(cs*dz-sn*dx)/scale+r*Math.cos(turn)-hip.z
   const length=rig.reach[sign<0?0:1]
-  return (foot.y-(p.y||0))/scale+rig.ankle*Math.cos(roll)-hip.y+Math.sqrt(Math.max(0,length*length-x*x-z*z))
+  const ankle=(foot.y-(p.y||0))/scale+rig.ankle*Math.cos(roll)-hip.y
+  const high=ankle+Math.sqrt(Math.max(0,length*length-x*x-z*z))
+  if(!separateRoll(p)&&foot.support===1&&!foot.slope&&!p.ride&&!p.air){
+    // Match the fitted shoe rolling onto its ball at full dorsiflexion.
+    const h=Math.min(high,at.y)-ankle,d=Math.hypot(h,x,z)
+    const bend=Math.acos(Math.min(1,d/(length+.003)))
+    const shin=bend+Math.atan2(z*Math.cos(turn)+x*Math.sin(turn),h)
+    const heel=shin-adultJoints.ankle.x[1]*rad
+    if(h>0&&heel>0){
+      const lift=rig.ankle*1.49*Math.sin(Math.min(heel,Math.PI/2))+(foot.pivot||0)*Math.sin(roll)/scale
+      at.heel=Math.max(at.heel,lift)
+    }
+  }
+  return high
 }
 
 // Use the viewer's exact, animated midpoint when it is available. The
@@ -61,9 +75,10 @@ export function eyePoint(s,n,measured){
   const rise=(1-scale)*(p.sitProgress||0)*((p.seatContact?.y??.5)-(p.y||0))
   const pose=rise?{...p,crouch:(p.crouch||0)-rise/scale}:p
   const t=trunkPose(pose,!small,true,rig.base,scale,0,{})
+  t.heel=0
   let q=rotation(t.hipPitch,t.spin,t.hipRoll)
   const y=supportedHeight(pose,t,support(p,rig,t,q,-1,scale,sn,cs),support(p,rig,t,q,1,scale,sn,cs))
-  const at=offset({x:t.x,y,z:t.z},q,rig.spine[0]),a={}
+  const at=offset({x:t.x,y:y+t.heel,z:t.z},q,rig.spine[0]),a={}
   for(let i=0;i<3;i++){
     spineAngle(t,i,a)
     q=rotation(a.x,a.y,a.z)

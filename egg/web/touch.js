@@ -2,7 +2,7 @@ import {hugContact} from './motion/partner.js'
 // Worker-only observations. Pressure and fatigue are estimates from loads, never inferred emotions.
 import {freshBody} from './senses.js'
 import {noRoom,onLadder} from './grid.js'
-import {inside,solids,surfaces} from './places.js'
+import {inside,roomFurniture,surfaces} from './places.js'
 import {groundAt,footLevel} from './stride.js'
 import {gravity,massFor,bodyMassKg,carryLimitKg,carryLoadKg,carriedLoads,fallEnergyJ} from './weight.js'
 
@@ -18,7 +18,7 @@ function available(s,n,p,x,z){
   if(Math.abs(groundAt(s,p,x,z)-p.y)>.19)return false
   if(!inside({x,z})&&noRoom(s,x,z,p.y))return false
   if(!s.practiceRoom){
-    for(const t of [surfaces.table,surfaces.bench,...Object.values(solids)])if(t&&Math.abs(t.x-x)<t.rx+.065&&Math.abs(t.z-z)<t.rz+.1&&p.y<t.top-.01)return false
+    for(const t of roomFurniture(s))if(t&&Math.abs(t.x-x)<t.rx+.065&&Math.abs(t.z-z)<t.rz+.1&&p.y<t.top-.01)return false
     for(const k in s.people)if(k!==n&&!s.people[k].away&&Math.hypot(x-s.people[k].x,z-s.people[k].z)<.29)return false
   }
   return true
@@ -87,12 +87,17 @@ function margin(p,x,z){
   if(!a.support)a=c
   if(!c.support)c=a
   const cs=Math.cos(p.yaw),sn=Math.sin(p.yaw)
-  const dx=c.x-a.x,dz=c.z-a.z,d=Math.hypot(dx,dz)
-  const r=(x-a.x)*cs+(z-a.z)*sn,f=(x-a.x)*sn-(z-a.z)*cs-.055
-  const u=dx*cs+dz*sn,v=dx*sn-dz*cs
-  const edge=Math.min(.052+Math.abs(u)*.5-Math.abs(r-u*.5),.12+Math.abs(v)*.5-Math.abs(f-v*.5))
+  const rise=p.gait?.boardTilt
+  const aToe=rise&&a.pivot>.10&&(a.roll||0)-(a.slope||0)<-.075
+  const cToe=rise&&c.pivot>.10&&(c.roll||0)-(c.slope||0)<-.075
+  const aLead=aToe?a.pivot*Math.cos(a.roll):.055,cLead=cToe?c.pivot*Math.cos(c.roll):.055
+  const dx=c.x-a.x+(cLead-aLead)*sn,dz=c.z-a.z-(cLead-aLead)*cs,d=Math.hypot(dx,dz)
+  const r=(x-a.x)*cs+(z-a.z)*sn,f=(x-a.x)*sn-(z-a.z)*cs-aLead
+  const u=dx*cs+dz*sn,v=dx*sn-dz*cs,span=aToe&&cToe?.036:.12
+  const edge=Math.min(.052+Math.abs(u)*.5-Math.abs(r-u*.5),span+Math.abs(v)*.5-Math.abs(f-v*.5))
   if(d<.001)return edge
-  return Math.min(edge,(.052*Math.abs(v)+.12*Math.abs(u)-Math.abs(v*r-u*f))/d)
+  return Math.min(edge,(.052*Math.abs(v)+span*Math.abs(u)-Math.abs(v*r-u*f))/d)
+
 }
 
 // Hof's extrapolated centre of mass, x + v sqrt(l/g). Planned locomotion
@@ -102,6 +107,18 @@ export function balance(s,n,dt){
   if(!g||!p.feet)return null
   const b=state(p),v=g.balance??={x:0,z:0}
   if(p.fall)return advanceFall(p,b,dt)
+  // The seat absorbs translation, but a horizontal impulse still rocks
+  // the upper body. Integrate a critically damped return about the hips.
+  const mtr=p.motor
+  if(p.seatContact&&p.seated&&(v.x||v.z||mtr.seatSway)){
+    const sway=mtr.seatSway??={x:0,z:0,vx:0,vz:0}
+    const rate=11,decay=Math.exp(-dt*rate)
+    const vx=sway.vx+v.x,vz=sway.vz+v.z
+    const x=vx+rate*sway.x,z=vz+rate*sway.z
+    sway.x=(sway.x+dt*x)*decay;sway.z=(sway.z+dt*z)*decay
+    sway.vx=(vx-dt*rate*x)*decay;sway.vz=(vz-dt*rate*z)*decay
+    if(Math.hypot(sway.x,sway.z,sway.vx,sway.vz)<.0001)delete mtr.seatSway
+  }else if(mtr?.seatSway)delete mtr.seatSway
   const dist=Math.hypot(g.x-p.x,g.z-p.z)
   if(idle(p)||dist>.48||p.action?.op==='climb'&&p.action.up&&onLadder(s,p)){
     v.x=v.z=0;g.holdStep=false;b.balance='stable';b.cause=null;return null
@@ -312,7 +329,7 @@ export function feelText(s,n){
     const pressure=b.contacts.filter(c=>c.part.endsWith(' hand')&&c.forceN).reduce((a,c)=>a+c.forceN,0)
     parts.push('Carrying '+Number(b.loadKg.toFixed(2))+' kg'+(pressure?' ('+Number(pressure.toFixed(1))+' N)':'')+
       '; two-hand limit '+Number(limit.toFixed(2))+' kg'+(excess?' exceeded by '+Number(excess.toFixed(2))+' kg.':'.'))
-    const partner=p.sharedCube&&s.items?.cube?.carriers?.find(k=>k!==n)
+    const partner=p.sharedGrip&&s.items?.[p.sharedGrip.id]?.carriers?.find(k=>k!==n)
     if(partner)parts.push('Shared with '+partner+'.')
     if(b.balance==='stable'&&Number.isFinite(b.margin))parts.push('Balance margin '+(b.margin*100).toFixed(1)+' cm.')
   }

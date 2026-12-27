@@ -9,10 +9,55 @@ import {controls,pigments,portraitLook,proportions} from './headlook.js'
 
 const cache=new Map()
 let tones
+let plateWorker
 const skin=new Set(['Head','Neck','Scalp'])
 const original=new Set(['head','neck','collarskin','lash','brow','eye','eyel','eyer','pupil','iris','tongue','teeth'])
 const role=o=>o.material.name.replace(/\.\d+$/,'')
 const unit=v=>Number.isFinite(v)?T.MathUtils.clamp(v,0,1):0
+
+function closePlateWorker(state){
+  if(plateWorker!==state)return
+  state.worker.onmessage=null;state.worker.onerror=null
+  state.worker.terminate()
+  plateWorker=null
+}
+
+function getPlateWorker(){
+  if(plateWorker)return plateWorker
+  const worker=new Worker(new URL('./plate-resize-worker.js',import.meta.url),{type:'module'})
+  let resolveReady,rejectReady
+  const state={worker,jobs:new Map(),serial:0,
+    ready:new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject})}
+  worker.onmessage=({data})=>{
+    if(data.ready){resolveReady();return}
+    const job=state.jobs.get(data.id)
+    if(!job)return
+    state.jobs.delete(data.id)
+    if(data.error)job.resolve({error:data.error,source:data.source})
+    else job.resolve({image:data.image})
+    if(!state.jobs.size)closePlateWorker(state)
+  }
+  worker.onerror=event=>{
+    const error=event.error||new Error(event.message||'Plate worker failed')
+    rejectReady(error)
+    for(const job of state.jobs.values())job.reject(error)
+    state.jobs.clear()
+    closePlateWorker(state)
+  }
+  plateWorker=state
+  return state
+}
+
+async function resizePlateInWorker(source,width,height){
+  const state=getPlateWorker()
+  await state.ready
+  const id=++state.serial
+  return new Promise((resolve,reject)=>{
+    state.jobs.set(id,{resolve,reject})
+    try{state.worker.postMessage({id,source,width,height},[source])}
+    catch(error){state.jobs.delete(id);reject(error);if(!state.jobs.size)closePlateWorker(state)}
+  })
+}
 
 // A name identifies a stable physical variation, independent of the world
 // clock, state of mind, outfit and order in which the residents loaded.
@@ -32,23 +77,32 @@ export function faceSliders(name){
 
 // Let the browser resample the large portrait off the render thread.
 // Preserve the unpremultiplied channels of the packed material texture.
-async function reducePlate(tex,width){
-  const src=tex.image,height=Math.round(src.height*width/src.width)
-  if(typeof createImageBitmap==='function'){
+async function reducePlate(src,textures,width){
+  const height=Math.round(src.height*width/src.width),options={resizeWidth:width,resizeHeight:height,
+    resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'}
+  let image,workerFinished=false
+  if(typeof Worker==='function'&&typeof ImageBitmap==='function'&&src instanceof ImageBitmap){
     try{
-      tex.image=await createImageBitmap(src,{resizeWidth:width,resizeHeight:height,
-        resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'})
-      src.close?.()
-      tex.needsUpdate=true
-      return
-    }catch{/* Canvas also supports older browsers without resize options. */}
+      const result=await resizePlateInWorker(src,width,height)
+      if(result.image){image=result.image;workerFinished=true}
+      else if(result.source)src=result.source
+    }catch{/* Keep the decoded source for the direct fallback. */}
+  }
+  if(typeof createImageBitmap==='function'){
+    if(!image)try{image=await createImageBitmap(src,options)}
+      catch{/* Canvas also supports older browsers without resize options. */}
+  }
+  if(image){
+    if(!workerFinished)src.close?.()
+    for(const tex of textures){tex.image=image;tex.needsUpdate=true}
+    return
   }
   const c=document.createElement('canvas')
   c.width=width;c.height=height
   const ctx=c.getContext('2d')
   ctx.imageSmoothingQuality='high'
   ctx.drawImage(src,0,0,width,height)
-  tex.image=c;tex.needsUpdate=true
+  for(const tex of textures){tex.image=c;tex.needsUpdate=true}
   src.close?.()
 }
 
@@ -72,7 +126,7 @@ async function read(who,quality){
       ?new T.TextureLoader().loadAsync(new URL('./models/head-stubble.png',import.meta.url).href):null,
     quality==='low'?null:rootCoverage(who).catch(()=>null)
   ])
-  const assets=new Set(),sources=[],reductions=[]
+  const assets=new Set(),sources=[],reductions=new Map()
   if(roots)assets.add(roots)
   if(stubble){
     stubble.wrapS=stubble.wrapT=T.RepeatWrapping
@@ -91,7 +145,8 @@ async function read(who,quality){
       assets.add(tex)
       const limit=quality==='low'?512:quality==='medium'?1024:quality==='cinema'?4096:2048
       if(tex.image.width>limit){
-        reductions.push(reducePlate(tex,limit))
+        if(!reductions.has(tex.image))reductions.set(tex.image,[])
+        reductions.get(tex.image).push(tex)
       }
     }
   })
@@ -100,7 +155,8 @@ async function read(who,quality){
   // Far eyes can then blink and the mouth still follows the voice.
   farMotion(sources)
   for(const mesh of sources)contactMap(mesh)
-  await Promise.all(reductions)
+  const limit=quality==='low'?512:quality==='medium'?1024:quality==='cinema'?4096:2048
+  await Promise.all(Array.from(reductions,([image,textures])=>reducePlate(image,textures,limit)))
   return {sources,stubble,roots,tone:swatch[who],dispose(){
     for(const a of assets){
       a.dispose()
@@ -539,14 +595,33 @@ function identityShader(m){
   m.customProgramCacheKey=()=>key+'-proportions'
 }
 
-export async function createHead({who,look={},quality='high',skeleton}){
-  const bones=Array.isArray(skeleton.bones)?Object.fromEntries(skeleton.bones.map(b=>[b.name,b])):skeleton.bones||skeleton
+function acquireHead(who,quality){
   const id=who+'-'+quality
   let file=cache.get(id)
   if(!file)cache.set(id,file={users:0,promise:read(who,quality)})
   file.users++
+  let released=false
+  return {file,release(){
+    if(released)return
+    released=true
+    if(cache.get(id)!==file||--file.users)return
+    cache.delete(id)
+    file.promise.then(library=>library.dispose(),()=>{})
+  }}
+}
+
+export function prefetchHead(who,quality='high'){
+  const {file,release}=acquireHead(who,quality)
+  // A missing portrait can fail before the body has asked for it.
+  file.promise.catch(()=>{})
+  return release
+}
+
+export async function createHead({who,look={},quality='high',skeleton}){
+  const bones=Array.isArray(skeleton.bones)?Object.fromEntries(skeleton.bones.map(b=>[b.name,b])):skeleton.bones||skeleton
+  const lease=acquireHead(who,quality),{file}=lease
   let library
-  try{library=await file.promise}catch(e){if(cache.get(id)===file)cache.delete(id);throw e}
+  try{library=await file.promise}catch(e){lease.release();throw e}
   const meshes=[],faces=[],materials=new Map(),slots=new Map()
   const native=looks[who==='leo'?'Leo':'Nia']
   let visible=true,detail='near',disposed=false,rig
@@ -616,12 +691,12 @@ export async function createHead({who,look={},quality='high',skeleton}){
         const moustache=x<29&&y<65,side=T.MathUtils.smoothstep(x,22,49)
         const edge=moustache?.39+.61*T.MathUtils.smoothstep(x,1,9)
           : Math.max(T.MathUtils.smoothstep(y+.61*x,76,90),T.MathUtils.smoothstep(y,71,82))
-        const f=(.32+.49*(.5+.5*Math.sin(73.17*j+4.51)))*Math.max(.02,edge)*(moustache?1.24:1)
+        const f=(.15+.24*(.5+.5*Math.sin(73.17*j+4.51)))*Math.max(.02,edge)*(moustache?1.12:1)
         // Along the jaw, shafts lie towards the chin instead of standing
         // straight off the skin. Keep a nonzero tangent even at zero width.
         const forward=side*Math.abs(tips.getY(j))
         tips.setXYZW(j,tips.getX(j)*f*(1-.38*side),-Math.abs(tips.getY(j))*f,
-          (tips.getZ(j)+.92*forward)*f,tips.getW(j)*edge*(moustache?1.02:.87))
+          (tips.getZ(j)+.56*forward)*f,tips.getW(j)*edge*(moustache?.74:.65))
       }
       identityShader(beard.mesh.material)
       materials.set('Whiskers',beard.mesh.material)
@@ -703,7 +778,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
     for(const [name,m] of materials){
       m.userData.identity.set(v.slice(0,8))
       m.userData.maturity.value=Math.max(0,v[8])
-      if(name==='Brow'||name==='Whiskers')m.color.set(name==='Brow'?0x392720:0x281f1a).lerp(new T.Color(next.roots||next.hair||native.hair),.19)
+      if(name==='Brow'||name==='Whiskers')m.color.set(name==='Brow'?0x50352b:0x624637).lerp(new T.Color(next.roots||next.hair||native.hair),.19)
       if(name==='Eye'){
         m.userData.iris.value=(who==='nia'?.992:1.033)*(1+.045*v[4])
         m.color.setRGB(1+.11*v[6],1+.21*v[10],1-.13*v[2]).multiplyScalar(1-.49*shade)
@@ -752,7 +827,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
       for(const m of materials.values())m.dispose()
       beard?.mesh.geometry.dispose()
       rig.dispose()
-      if(!--file.users){cache.delete(id);library.dispose()}
+      lease.release()
     }}
 }
 

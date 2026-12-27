@@ -3,6 +3,7 @@ import re
 import zlib
 
 import act
+import ability_computer
 import deepthink
 import express
 import hands
@@ -45,12 +46,13 @@ def think(kind, c, first=None):
     progress = 0
     key = "answer" if kind == "hear" else "say"
     limit = 420 if kind == "reply" else 320
+    secret = (c.get("linux") or {}).get("password", "")
 
     def preview(draft):
         nonlocal sent
         if sent or len(draft) > 1800:
             return True
-        text = streaming.sentence(draft, key)
+        text = ability_computer.scrub(streaming.sentence(draft, key), secret)
         if not text or resident._recited(text):
             return False
         line = resident._spoken(text, lambda t: _said(c, t, limit))
@@ -76,6 +78,8 @@ def think(kind, c, first=None):
                 partial = streaming.partial(draft)
                 if (not partial or partial.cut["count"]<=progress or "wait" in partial
                         or partial.get("then")=="give up"):
+                    return False
+                if ability_computer.scrub(partial, secret) != partial:
                     return False
                 if not resident._fits(partial,dict(type="object",properties=schema["properties"],required=[])):
                     return False
@@ -118,7 +122,13 @@ def think(kind, c, first=None):
         head = messages[0]["content"]
         guide = head.partition(mind.who(c))[0]
         messages[0]["content"] = f"Guide {kind}-{zlib.crc32(guide.encode()) & 0xffff:04x}.\n{head}"
-        raw = inference.decide(messages, schema, rank=rank, **options)
+        try:
+            raw = inference.decide(ability_computer.scrub(messages, secret), schema, rank=rank, **options)
+        except Exception as error:
+            clean = ability_computer.scrub(str(error), secret)
+            if clean != str(error):
+                error.args = (clean,)
+            raise
         if sent and (not isinstance(raw, dict) or key not in raw):
             raise ValueError("The opening sentence was sent but the speech field changed.")
         return raw

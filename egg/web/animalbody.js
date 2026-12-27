@@ -27,7 +27,8 @@ export function createAnimalBodies(scene,THREE){
   }
   function tint(m,index,kind){m.setColorAt(index,color.setHex(colors[kind]||0xa0a0a0))}
   function update(data,time=0,camera=null,hidden=false){
-    const list=hidden||!data?.enabled?[]:[...(data.list||[]).filter(a=>!a.released),...(data.food||[]).filter(a=>a.available)]
+    const near=a=>!camera||Math.hypot(a.x-camera.x,(a.y||0)-(camera.y||0),a.z-camera.z)<60
+    const list=hidden||!data?.enabled?[]:[...(data.list||[]).filter(a=>!a.released&&near(a)),...(data.food||[]).filter(a=>a.available&&near(a))]
     const eyeAt=0,legAt=0
     let e=eyeAt,l=legAt
     for(let i=0;i<list.length&&i<60;i++){

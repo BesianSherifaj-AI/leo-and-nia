@@ -18,9 +18,11 @@ import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
 import {machineView} from './workview.js'
 import {isMachine} from './things.js'
+import {createMadeView} from './imports-view.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {pitch,boardSpots,landmarks,tarn,pond} from './places.js'
 import {thingSize} from './things.js'
 import {placedInstances} from './placedInstances.js'
@@ -35,7 +37,7 @@ import {kit} from './things.js'
 const PI=Math.PI,TAU=PI*2,RAD=PI/180
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
 
-export function createOutside({scene,parent,fx,make,dot,gl}){
+export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   const {group,mesh,cyl,bake,texture,keep,rand,scrap}=make
   const std=(c,o={})=>keep(new T.MeshStandardMaterial({color:c,roughness:.8,...o})),basic=(c,o={})=>keep(new T.MeshBasicMaterial({color:c,...o}))
   const site=group(parent),parts={},guides=boundaries(parent,make)
@@ -46,16 +48,51 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
   fieldScore(board,keep)
   mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,.056,false)
   const behind=mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,-.056,false);behind.rotation.y=PI
-  let scoreKey=null
-  function drawScore(m){
-    const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
-    scoreKey=key;const c=score.image.getContext('2d');c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
+  let scoreKey=null,scoreJob=0,scoreWorker=null,lastScore=null,scorePending=false,scoreFlight=null
+  let scoreFallback=typeof Worker!=='function'||typeof OffscreenCanvas!=='function'
+  function drawScorePixels(c,m){
+    c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
     for(const u of [44,296]){
       c.fillStyle='#131c1a';c.beginPath();c.roundRect(u,14,172,164,11);c.fill()
       c.strokeStyle='#6d715c';c.lineWidth=2;c.stroke()
       c.fillStyle='#343a30';c.fillRect(u,95,172,2)
     }
     c.font='600 125px Georgia,sans-serif';c.fillStyle='#edac84';c.fillText(m?.red||0,130,104);c.fillStyle='#a7ccda';c.fillText(m?.blue||0,382,104);c.fillStyle='#fff6df';c.font='600 40px "Segoe UI",sans-serif';c.fillText(m?.goal?'GOAL':':',256,100);score.needsUpdate=true
+  }
+  function drawScore(m){
+    const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
+    scoreKey=key;lastScore=m;scoreJob++;scorePending=true
+    if(scoreFallback){drawScorePixels(score.image.getContext('2d'),m);scorePending=false}
+    else sendScore()
+  }
+  function stopScore(){
+    scoreWorker?.terminate();scoreWorker=null;scoreFlight=null;scorePending=false
+  }
+  function fallbackScore(){
+    stopScore();scoreFallback=true
+    drawScorePixels(score.image.getContext('2d'),lastScore)
+  }
+  function sendScore(){
+    if(scoreFlight!==null)return
+    try{
+      if(!scoreWorker){
+        const worker=scoreWorker=new Worker(new URL('./outside-score-worker.js',import.meta.url),{type:'module'})
+        worker.onmessage=({data:{id,bitmap}})=>{
+          try{
+            if(scoreWorker!==worker||id!==scoreFlight)return
+            scoreFlight=null
+            if(id!==scoreJob){sendScore();return}
+            const c=score.image.getContext('2d')
+            c.clearRect(0,0,512,192);c.drawImage(bitmap,0,0)
+            score.needsUpdate=true;scorePending=false
+          }catch{fallbackScore()}
+          finally{bitmap?.close()}
+        }
+        worker.onerror=()=>{if(scoreWorker===worker)fallbackScore()}
+      }
+      scoreFlight=scoreJob
+      scoreWorker.postMessage({id:scoreFlight,red:lastScore?.red||0,blue:lastScore?.blue||0,goal:!!lastScore?.goal})
+    }catch{fallbackScore()}
   }
 
   // ---------- Water ----------
@@ -89,6 +126,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
 
   // ---------- Blocks and gadgets ----------
   const blocks=createBlocks(site,{texture,keep}),shapes=createShapes(site,{texture,keep}),gear=group(scene),models=new Map()
+  const made=createMadeView(gl,scene,gear,assetHeaders)
   const geos={box:keep(new T.BoxGeometry(1,1,1)),ball:keep(new T.SphereGeometry(.5,20,14)),tube:keep(new T.CylinderGeometry(.5,.5,1,22)),cone:keep(new T.ConeGeometry(.5,1,22)),ring:keep(new T.TorusGeometry(.4,.1,10,28)),wheel:(()=>{const g=keep(new T.CylinderGeometry(.5,.5,1,24));g.rotateZ(PI/2);return g})()}
   for(const g of Object.values(geos))g.userData.shared=true
   const fittings=vehicleKit(keep)
@@ -157,7 +195,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
       throw e
     }
   }
-  function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(m=>scrap(m));o.root.removeFromParent();models.delete(id)}
+  function forget(id){const o=models.get(id);if(!o)return;if(o.dispose){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(m=>scrap(m));o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
   const repeats=placedInstances(gear,assemble,o=>scrap(o.root))
   function gadgets(s,dt,time,camera){
@@ -168,6 +206,19 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     for(const t of s.things||[])try{
       if(repeated?.has(t.id)||rejected.has(t)||building===t.id)continue
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
+      if(t.made){
+        const p=s.items[t.id],holder=carriers(s,t.id)
+        if(!p||p.hidden||holder?.pocket===t.id){forget(t.id);continue}
+        const mark=t.made.hash+'/'+t.appearance+'/'+t.madeSize
+        let o=models.get(t.id)
+        if(o?.mark!==mark){forget(t.id);o=attach(()=>made.make(t));o.mark=mark;models.set(t.id,o)}
+        const color=t.madePaint||'#ffffff'
+        if(o.color!==color){o.color=color;o.material.color.set(color)}
+        o.root.position.set(p.x,p.y,p.z)
+        o.root.rotation.set(t.tilt||0,-(holder?.yaw??g.yaw??t.yaw??0),0,'YXZ')
+        o.root.scale.setScalar(t.editScale||1)
+        continue
+      }
       if(t.vehicle){
         let o=models.get(t.id)
         if(!o||o.kind!==t.vehicle){
@@ -236,7 +287,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
   function burst(p,color,n=150){const c=col(color);for(let i=0;i<n;i++){const a=rand()*TAU,u=Math.acos(2*rand()-1),w=5+rand()*3.4;sparks.push({x:p.x,y:p.y,z:p.z,vx:w*Math.sin(u)*Math.cos(a),vy:w*Math.cos(u),vz:w*Math.sin(u)*Math.sin(a),t:0,life:1.1+rand()*.9,r:c.r,g:c.g,b:c.b})}if(sparks.length>many)sparks=sparks.slice(-many)}
   const haloPos=new Float32Array(600*3),haloCol=new Float32Array(600*3),haloGeo=keep(new T.BufferGeometry());haloGeo.setAttribute('position',new T.BufferAttribute(haloPos,3));haloGeo.setAttribute('color',new T.BufferAttribute(haloCol,3))
   const halo=new T.Points(haloGeo,keep(new T.PointsMaterial({map:dot,size:2.1,vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.5})));halo.frustumCulled=false;fx.add(halo)
-  const lamps=[0,1,2].map(()=>{const l=new T.PointLight(0xffd9a0,0,8,1.7);site.add(l);return l}),tint=col('#fff')
+  const lamps=[0,1,2].map(()=>{const l=pointLamp(0xffd9a0,0,8,1.7);site.add(l);return l}),tint=col('#fff')
   function flying(s,dt,time,dark,camera){
     let a=0,b=0
     for(const q of s.darts||[]){
@@ -285,5 +336,5 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,ready:()=>!scorePending,dispose(){stopScore();repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();for(const m of [small,bubble])m.dispose()}}
 }

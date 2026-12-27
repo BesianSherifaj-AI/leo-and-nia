@@ -5,8 +5,9 @@ import {extendPanels} from './inspectorpanel.js'
 import {carKey,carFrame} from './vehiclehost.js'
 import {materialPanel} from './materialpanel.js'
 import {connect} from './remote.js'
+import {createSceneAsync} from './scene.js'
+import {people} from './picture-entry.js'
 import {watchViewer} from './recorder.js'
-import {createScene} from './scene.js'
 import {stageShot} from './stagecast.js'
 import {arenaShot} from './arenaStream.js'
 import {createDirector,lensOf} from './director.js'
@@ -14,12 +15,14 @@ import {createSound} from './sound.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
 import {createPanels,nameOf} from './panels.js'
-import {$,h,text,button,icon,cap,field,fill,languagePicker,raw} from './ui.js'
+import {computerView} from './computerview.js'
+import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
 import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
+import {createPictureGate} from './picture-gate.js'
 import {createMic} from './mic.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
@@ -31,22 +34,23 @@ const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
 const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true}
 try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
-const language=languagePicker({id:'language'});$('language')?.replaceWith(language)
 
 let status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000,4096]}
-const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pixels:2_600_000,hover:e=>{mouse=e}})
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:({low:'low',high:'cinema'})[prefs.quality]||'high',people,ratio:1.5,pixels:2_600_000,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+const shown=curtain(building,()=>room?.s,$('stage'))
+const scene=await building
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
-curtain(scene,()=>room?.s,$('stage'))
 let mouse=null
 
 // ---------- What the panels may use ----------
 const app={
   who:null,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3,corner:null},form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'},prefs,toast,
   get room(){return room},
+  eggPc:'leo',pickEggPc(pc,switchInput=true){app.eggPc=pc;if(switchInput)room.send('pcInput',pc,'egg');show('code')},
   scene,get view(){return view},
   keep(){box(localStorage,'egg',JSON.stringify(prefs))},
   async copyStream(options={}){
@@ -90,12 +94,13 @@ const app={
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
   refresh:()=>refresh()
 }
-let panels,health
+let panels,health,computers
 // ---------- Frame of the page ----------
 let current=null
 const layout=createLayout({prefs,keep:app.keep,scene,getPanel:()=>$('panel'),getActivePanel:()=>current})
 function show(id){
   if(!Object.hasOwn(panels.make,id))id='chat'
+  computers?.setOpen(false)
   const full=layout.state('side')==='full'
   layout.settings($('panel'),false)
   if(layout.state('crew')==='full')layout.set('crew','normal')
@@ -107,7 +112,7 @@ function show(id){
   if(room.live)layout.settings($('panel'),full&&id==='settings')
   layout.apply(false)
 }
-function shut(on){if(on)panels.clearPreview();layout.set('side',on?'closed':'normal')}
+function shut(on){if(on)panels.clearPreview();layout.set('side',on?'closed':'normal');computers?.setOpen(!on&&current==='computers'&&!document.body.classList.contains('clean'))}
 $('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>layout.toggle('crew')
 const paces=[['0',[icon('pause'),h('span',null,'Pause')],'Pause or resume time (Space)'],['1','1×','Normal time'],['3','3×','Three times as fast'],['10','10×','Ten times as fast']]
 for(const [v,t,title] of paces)$('pace').append(button(t,()=>{if(v==='0')return room.send('pause',!room.s.paused);if(room.s.paused)room.send('pause',false);room.send('setting','speed',Number(v))},'',{value:v,title}))
@@ -132,22 +137,21 @@ function crew(){
   names.forEach((n,i)=>{
     let r=rows.get(n)
     if(!r){
-      const face=portrait(n),name=h('b',null,raw(n)),jobs=h('em'),what=h('small'),mood=h('small.mood'),focus=h('small'),b=button('',()=>app.select(n))
+      const face=portrait(n),name=h('b',null,n),jobs=h('em'),what=h('small'),mood=h('small.mood'),focus=h('small'),b=button('',()=>app.select(n))
       b.append(face,name,jobs,what,mood,h('span.gaze',null,icon('eye'),focus))
-      b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};b.title=raw('Click for everything about '+n+', double-click to follow')
-      const follow=button('Follow',()=>{app.select(n,false);app.follow(n)},'bare',{title:raw('Track '+n+' with the camera')})
+      b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};b.title='Click for everything about '+n+', double-click to follow'
+      const follow=button('Follow',()=>{app.select(n,false);app.follow(n)},'bare',{title:'Track '+n+' with the camera'})
       const eyes=button('Eyes',()=>{app.select(n,false);look(view===n?'Orbit':n)},'bare',{title:'See through '+n+'’s eyes'})
-      eyes.title=raw(eyes.title)
       const pace=button('Auto',e=>menu(e.clientX,e.clientY,n,handPaceItems(n)),'bare',{title:'Set hand pace'})
       rows.set(n,r={li:h('li',null,b,h('div.quick-cameras',null,follow,eyes,pace)),b,face,jobs,what,mood,focus,follow,eyes,pace})
     }
     if($('people').children[i]!==r.li)$('people').insertBefore(r.li,$('people').children[i]||null)
     const m=room.s.minds[n],d=m.doing,open=(h_[n]?.tasks||[]).filter(t=>['waiting','active','paused'].includes(t.status)).length
     if(r.tone!==app.tone(n)){r.tone=app.tone(n);r.b.style.setProperty('--who',r.tone)}
-    pressed(r.b,app.who===n);r.face.classList.toggle('think',!!m.thinking)
+    pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?open+' ›':'›');if(r.open!==open){r.open=open;r.jobs.title=open?open+' on the list':'Inspect '+n}
-      text(r.what,raw(d?.title||m.label||'Free'))
+    text(r.what,d?.title||m.label||'Free')
     text(r.mood,[h_[n]?.feeling||m.feeling,Number.isFinite(m.mood?.energy)?'Energy '+Math.round(m.mood.energy):'',Number.isFinite(m.mood?.focus)?'Focus '+Math.round(m.mood.focus):''].filter(Boolean).join(' · ')||'No mood shared')
     text(r.pace,(h_[n]?.pace??'auto')==='auto'?'Auto':(h_[n]?.pace??'1')+'×')
     text(r.focus,focusOf(room.s.people[n],h_[n]))
@@ -382,8 +386,8 @@ addEventListener('keydown',e=>{
 let speaking=0
 addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
-setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){layout.clean(on);if(on)toast('Press H to bring the panels back.')}
+const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
+function clean(on){layout.clean(on);computers?.setOpen(!on&&layout.visible('side')&&current==='computers');if(on)toast('Press H to bring the panels back.')}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -393,10 +397,13 @@ function drive(dt){
 
 // ---------- Server ----------
 const mindText=t=>text($('mindText'),t)
-function meter(id,used,limit){const width=Math.min(100,100*used/limit)+'%';if($(id).style.width!==width)$(id).style.width=width;text($(id+'Text'),used.toFixed(1)+' / '+limit);$(id).closest('.meter').classList.toggle('high',used>limit)}
+function meter(id,used,limit){const width=Math.min(100,100*used/limit)+'%',bar=$(id),high=used>limit;if(bar.style.width!==width)bar.style.width=width;text($(id+'Text'),used.toFixed(1)+' / '+limit);const node=bar.closest('.meter');if(node.classList.contains('high')!==high)node.classList.toggle('high',high)}
+let lastPanelStatus=''
+const panelStatus=s=>JSON.stringify([(s?.voices||[]).join('|'),s?.voiceSetup?.needed,s?.voiceSetup?.busy,!!s?.voiceSetup?.error,s?.current?.key,s?.current?.name,s?.current?.engine,s?.current?.gpu,s?.ready,s?.detail,s?.label,s?.engine,s?.device,s?.slots,s?.context,s?.minute,s?.speed,s?.busy,s?.memory?.ramLimit,s?.memory?.vramLimit,!!s?.liveUrl,s?.audience?.state,s?.audience?.channel,s?.audience?.active,s?.audience?.requests,s?.audience?.blocked,s?.windows?.stream,s?.stage?.enabled,s?.stage?.current?.id,s?.stage?.poll?.id,s?.stage?.poll?.options?.map(o=>o.votes),s?.stage?.queue?.map(q=>[q.id,q.status])])
 async function poll(){
   if(!room?.live)return
   try{status=await room.api('status')}catch{return}
+  const key=panelStatus(status),panelsChanged=key!==lastPanelStatus;lastPanelStatus=key
   voiceOffer(status.voiceSetup,room,toast)
   const m=status.memory
   if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),'none')
@@ -407,12 +414,14 @@ async function poll(){
     if(dot.className!==cls)dot.className=cls
     mindText(status.ready?status.label+' · '+status.minute+' thoughts a minute':status.demo?'Demo mode':'Model offline')
   }else mindText(status.detail||'Loading the model…')
-  refresh()
+  refresh(panelsChanged)
 }
-setInterval(poll,3000)
+const statusTimer=setInterval(poll,3000)
 const refreshGate=createRefreshGate(renderRefresh)
-function refresh(){if(room?.s.minds&&room.h.minds)refreshGate.request()}
+let panelsDue=false
+function refresh(updatePanels=true){if(room?.s.minds&&room.h.minds){panelsDue||=updatePanels;refreshGate.request()}}
 function renderRefresh(){
+  const updatePanels=panelsDue;panelsDue=false
   if(!room?.s.minds||!room.h.minds)return
   const s=room.s;if(layout.visible('crew'))crew();inside();cams();door();if(layout.visible('crew'))health?.()
   document.querySelector('dialog.sample-picker[open]')?.sync?.()
@@ -426,11 +435,12 @@ function renderRefresh(){
   text(paceStatus,'World '+world+'×'+(slowed?' · slowed for speech':''))
   for(const b of $('tools').children)pressed(b,b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
   text($('tools').querySelector('[value="walk"] span'),room.h.inside?'Step out':'Step in')
-  if(layout.visible('side'))panels.refresh()
+  if(updatePanels&&layout.visible('side'))panels.refresh()
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
 room=connect(key,{
+  studio:shown,
   ready(){
     // Open on the people when they are together. Free restores the wide shot.
     const crew=Object.values(room.s.people).filter(p=>!p.away)
@@ -463,6 +473,12 @@ const phone=$('sound').previousElementSibling
 phone.id='phone'
 const actions={show,shut,clean,residentMenu,menuFor,phone:()=>phone.click(),materials:()=>openSamples()}
 panels=extendPanels(createPanels(app),app,actions)
+panels.make.computers=c=>{
+  computers??=computerView(app,key,pc=>app.pickEggPc(pc,false))
+  c.bind(computers.sync);computers.setOpen(!document.body.classList.contains('clean'))
+  return [computers.root]
+}
+panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','code'])
 health=installStudio(app,panels,actions)
 for(const [id,label,pic] of panels.list){
   if(panels.nested.includes(id))continue
@@ -471,11 +487,23 @@ for(const [id,label,pic] of panels.list){
 app.quality();hint();cams()
 
 let aspect=1
-new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height)}).observe($('world'))
+const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height)})
+worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
-let last=performance.now(),looked=0,captionOn=false
+const pictures=createPictureGate()
+function resumeHud(){hud.resume();window.addEventListener('pagehide',suspendHud,{once:true})}
+function suspendHud(e){
+  hud.dispose()
+  if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
+  cancelAnimationFrame(animation)
+  clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
+  worldSize.disconnect()
+  computers?.setOpen(false);panels.clearPreview();scene.dispose()
+}
+window.addEventListener('pagehide',suspendHud,{once:true})
+let last=performance.now(),lastPicture=last,looked=0,captionOn=false,animation
 function frame(now){
-  requestAnimationFrame(frame)
+  animation=requestAnimationFrame(frame)
   const dt=Math.min(.1,(now-last)/1000);last=now
   if(document.hidden)return
   let s=room.view();if(!s.people)return
@@ -495,10 +523,14 @@ function frame(now){
   }
   const lens=view==='Stage'||view==='Arena'||view==='Test'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
-  scene.render(panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),dt);if(room.h.hud||!$('hud').hidden)hud.update(view,room.h.hud,s)
+  const asleep=!!scene.asleep,draw=pictures(now,!!navigator.scheduling?.isInputPending?.())&&!document.hidden&&!asleep,covered=!!scene.picture?.loading
+  if(draw){scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),Math.min(.1,(now-lastPicture)/1000));lastPicture=now}
+  else if(asleep){scene.render(s,lens,0);lastPicture=now}
+  if(draw&&!covered&&(room.h.hud||!$('hud').hidden))hud.update(view,room.h.hud,s)
   const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
-  preview()
+  if(draw&&!covered)preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}
 }
-requestAnimationFrame(fr
+animation=requestAnimationFrame(frame)
+window.egg={room,scene,app}

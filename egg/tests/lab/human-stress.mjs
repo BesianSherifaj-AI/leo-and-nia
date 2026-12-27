@@ -289,6 +289,16 @@ function createObserver(body){
         const [x,y,z,yaw,slope]=foot.plant||[target.x,target.y,target.z,foot.yaw,foot.slope||0]
         const fore=pivot*(Math.cos(slope)-Math.cos(roll))
         const published={x:x+Math.sin(yaw)*fore,y:y+pivot*(Math.sin(slope)-Math.sin(roll)),z:z-Math.cos(yaw)*fore}
+        // At the ankle limit the heel rises beyond the commanded pitch.
+        // Compare ground to ground. Keep all horizontal error, and test
+        // both penetration and clearance at the lowest bearing marker.
+        if(!slope&&marks['heel'+k]&&marks['ball'+k]&&marks['toe'+k]){
+          actual.y=Math.min(actual.y,
+            c.fromArray(marks['heel'+k]).applyMatrix4(bones['foot'+k].matrixWorld).y,
+            c.fromArray(marks['ball'+k]).applyMatrix4(bones['ball'+k].matrixWorld).y,
+            c.fromArray(marks['toe'+k]).applyMatrix4(bones['ball'+k].matrixWorld).y)
+          published.y=y
+        }
         b.copy(actual).sub(published).add({x,y,z})
         const ref=lastFeet[side]
         if(stance[side]&&ref?.stance===stance[side])record(side+' rendered stance drift',distance(b,ref.pos),footTolerance)

@@ -31,7 +31,7 @@ const builtins=[
 const hints={
   chat:'conversation events said done orders',person:'people residents body face goals notebook memory voice look outfit hair tasks',stage:'perform lighting scene dance',
   settings:'preferences sound volume language save keyboard quality shortcuts reset',stream:'OBS live broadcast captions chat votes goals requests viewer link replay themes alerts',
-  world:'sky lights weather time place town door land flag',things:'machine gadget parts workbench radio pantry',code:'desktop computer files programs Python games',
+  world:'sky lights weather time place town door land flag',things:'machine gadget parts workbench radio pantry',code:'desktop computer files programs Python games',computers:'Linux Arch desktop terminal drive',
   build:'blocks printer shapes materials',mind:'load model LM memory GPU RAM',boards:'draw paint album'
 }
 const norm=v=>String(v).toLowerCase().trim()
@@ -175,7 +175,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
   }
   $('find').prepend(glyph('find'));$('find').onclick=search
   addEventListener('keydown',e=>{
-    if(!room.live||document.querySelector('dialog[open]'))return
+    if(!room.live||e.target.hasAttribute?.('data-pc-input')||document.querySelector('dialog[open]'))return
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){e.preventDefault();e.stopImmediatePropagation();search()}
     if(e.key==='?'&&!e.target.matches('textarea,input,select')){e.preventDefault();help()}
   },true)

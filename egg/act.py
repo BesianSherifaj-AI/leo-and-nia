@@ -8,6 +8,7 @@ import ability_material
 import json
 
 import ability_phone
+import ability_computer
 import manual
 import ability_wear
 import ability_drive
@@ -43,7 +44,7 @@ greet: a handshake, high five, fist bump, hug or holding hands with a person. It
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses that stay in place, and the only place to design, print, collect, place and test custom blocks), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and designing, printing, collecting, placing and testing custom blocks), computer (Egg apps, Python, printer, machine workshop and optional Arch Linux), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
 ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
@@ -109,7 +110,7 @@ def menu(c):
         lines.append("start · activity goes there and opens its tools. idea holds details. together alone or invite someone.")
     details = {
         "draw": "draw · pictures and portraits on paper or board. People are never painted on.",
-        "computer": "computer · run Python programs and games, edit files or open apps.\n"
+        "computer": "computer · Egg apps and an optional Arch Linux input.\n"
                     "computer → workshop · working machines, vehicles, pumps and pipes. Connect real parts, test, measure and fabricate.\n"
                     "computer → model · shape and print 3D objects. Shapes have no working circuits or power.",
         "invent": "invent · fabricate a simple gadget with a built-in effect.",
@@ -296,7 +297,7 @@ def steps_schema(c, *, listed=False):
     if c.get("riding"):
         add("get off")
     else:
-        rows.append({"type":"object","properties":{"do":one(["go"]),"to":one(anything),"run":{"type":"boolean"},"how":one(["walk","run","fly","teleport"]),"height":number(1,25)},"required":["do","to"],"additionalProperties":False})
+        rows.append({"type":"object","properties":{"do":one(["go"]),"to":one(anything) if listed else words(96),"run":{"type":"boolean"},"how":one(["walk","run","fly","teleport"]),"height":number(1,25)},"required":["do","to"],"additionalProperties":False})
         add("circle", around=one(anything), times=number(1, 20))
         add("walk", forward=number(-6, 6), right=number(-6, 6))
         add("turn", degrees=number(-360, 360))
@@ -511,14 +512,14 @@ def quick_step(steps):
     for row in steps["items"]["anyOf"]:
         fields = row["properties"]
         verb = fields["do"]["enum"][0]
-        args = [k for k in fields if k != "do"]
+        args = [k for k in row.get("required", ()) if k != "do"]
         if verb == "start":
             # Without this a project could only be answered with a small movement.
             if "target" not in fields and "minutes" not in row["required"]:
                 begin.extend(v for v in fields["activity"]["enum"] if v not in begin)
         elif not args:
             bare.append(verb)
-        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "say", "phone"):
+        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "phone"):
             aliases[verb] = (verb, args[0])
             choices.append(obj(**{verb: fields[args[0]]}))
         elif verb == "walk":
@@ -544,7 +545,7 @@ def expand_step(row, aliases):
     return step
 
 
-SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. Making, building or programming something is a project: {"quick":{"start":ACTIVITY}} opens it with the request as its goal, or use kind and steps. Each step has do. Counts belong on one step."""
+SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"say":"..."}} when your words are all that is asked, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. Making, building or programming something is a project: {"quick":{"start":ACTIVITY}} opens it with the request as its goal, or use kind and steps. Each step has do. Counts belong on one step."""
 
 
 SITE = """You build outside, life-size and by hand, with blocks of half a metre and with free shapes. You decide everything, and look at it again after each turn.
@@ -587,11 +588,16 @@ def memory(kind, c, voice, ask):
         r = ask(voice, "Write a short first-person chapter from these dated rows, up to the line \"" + _text(c, "until", 160) + "\":\n" + _rows(c, "rows", 50, 360) + "\nKeep what still matters to you: people, promises, feelings, what you made and where, and what you learned. Keep unresolved questions and distinguish intentions from outcomes. This is history, not a statement of what is true now. At most 20 plain sentences.", obj(past=words(4200)), temperature=.5, tokens=1300, timeout=110)
         return {"past": tidy(r["past"], 4200)}
     if kind == "review":
-        r = ask(voice, "A quiet question for your memory. These are your rows from today:\n" + _rows(c, "rows", 12, 180) + "\nWhat do you want to keep in your own words, change because your understanding changed, and let go? Do not invent events or present old observations as current facts. You may leave any list empty. This changes memory only; it does not direct your body or speech.",
-                  obj(keep=some(words(220), 0, 12), change=some(words(220), 0, 8), letGo=some(words(220), 0, 24)), temperature=.5, tokens=640, timeout=100)
+        pages = c.get("pages") or {}
+        prior = "\nCurrent long pages: myself: " + tidy(pages.get("self"), 300) + "; people: " + _rows(pages, "people", 4, 120) + "; places: " + _rows(pages, "places", 4, 120) + "; skills: " + _rows(pages, "skills", 4, 120) + "."
+        r = ask(voice, "A quiet question for your memory. These are your rows from today:\n" + _rows(c, "rows", 12, 180) + prior + "\nWhat do you want to keep in your own words, change because your understanding changed, and let go? Keep distinct long pages about yourself, people, places and skills. Do not invent events or present old observations as current facts. You may leave any list empty. This changes memory only; it does not direct your body or speech.",
+                  obj(keep=some(words(220), 0, 12), change=some(words(220), 0, 8), letGo=some(words(220), 0, 24),
+                      pages=obj(self=words(800), people=some(words(220), 0, 12), places=some(words(220), 0, 12), skills=some(words(220), 0, 12))), temperature=.5, tokens=800, timeout=100)
         return {"keep": [speech(e, 220) for e in r["keep"] if speech(e, 220)],
                 "change": [speech(e, 220) for e in r["change"] if speech(e, 220)],
-                "letGo": [speech(e, 220) for e in r["letGo"] if speech(e, 220)]}
+                "letGo": [speech(e, 220) for e in r["letGo"] if speech(e, 220)],
+                "pages": {"self": speech((r.get("pages") or {}).get("self", ""), 800),
+                          **{key: [speech(e, 220) for e in (r.get("pages") or {}).get(key, []) if speech(e, 220)] for key in ("people", "places", "skills")}}}
     if kind == "memo":
         r = ask(voice, "You just talked with " + tidy(c["from"], 20) + ":\n" + _rows(c, "lines", 10, 180) + "\n\nkeep: one short line in first person for your notebook, only if something in it matters to you later, a promise, a plan, something you learned about " + tidy(c["from"], 20) + ". Otherwise empty.",
                   obj(keep=words(150)), temperature=.6, tokens=70)
@@ -678,6 +684,8 @@ def request(kind, c):
                 "with: alone or someone to invite. Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
                 ("\nUnavailable: " + _text(c, "taken", 300) if c.get("taken") else "") +
                 ("\nTo answer a viewer wish, specify wish number and accept true or false." if wishes else "") + "\n" + _activities(c, activities, "with"))
+        if any(activity_key(c, option) == "computer" for option in options):
+            text += "\nComputer: Egg apps and optional Arch Linux."
         fields = {"thought": words(260), "feeling": words(40), "goal": words(160), "idea": words(260), "with": words(96), "minutes": number(0, 30)}
         if c.get("agency") == 2:
             fields["posture"] = one(POSTURE)
@@ -704,6 +712,15 @@ def request(kind, c):
             text += "\nYou already said “" + tidy(c["said"], 200) + "”. The question is still open, answer has not been used."
         return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
+        linux = c.get("linux") or {}
+        if linux.get("input") == "linux":
+            owner = c["name"].lower() == linux.get("pc")
+            text = ability_computer.linux_facts(linux, compact(c), owner=owner)
+            fields = dict(do=one(["pc", "stand up", "leave"]), think=words(140))
+            blocked = linux.get("installed") is False or (linux.get("privateScreen") and not owner)
+            guide = ('Switch monitor input with {"do":"pc","steps":[{"op":"switch","input":"egg"}]}. '
+                     'You can speak, be silent, or leave.' if blocked else ability_computer.LINUX_MENU)
+            return guide, text, fields, dict(temperature=.45, tokens=1600, timeout=150)
         if c.get("app") == "model":
             import ability_model
             return ability_model.request(c, one, words)
@@ -723,12 +740,10 @@ def request(kind, c):
         if pc.get("displays"):
             does.append("display")
         does.append("leave")
-        text = ('At the computer. Workshop sheet tests working machines. Model builds geometry only. '
-                'Open an app without program to read its tools. Available do values: ' + ", ".join(does) + ". "
-                "run executes Python directly from any window: classes, generators, decorators, match, % formatting and common library parts work. "
-                "open() uses your saved text files, frame(dt) runs an animation. There is no real system or network. program replaces the source unless omitted. "
-                "name identifies a file or building. leave returns to the task. "
-                "Open app takes name and optional program action. With no action it only changes windows. " +
+        text = ('At the computer. Available do values: ' + ", ".join(does) + ". "
+                "run executes Egg Python from any window. Omit program to keep the source. "
+                "open() reads saved Egg files. name identifies a file or building. leave ends the desk session. "
+                "Open app with name selects a window. Optional program sends an app command. " +
                 ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. "
                  "test appends your assertions for one run. undo restores editor text. " if c.get("program") else "") +
                 ("key name e.g. left presses for .35s. mouse name e.g. 20 40 click. " if pc.get("running") else "") +
@@ -736,9 +751,10 @@ def request(kind, c):
                 ("\nFiles: " + _text(c, "files", 400) if c.get("files") else "") +
                 ("\nChips: " + ", ".join(chips) if chips else "") +
                 ("\nCurrent program" + (" " + _text(c, "file", 40) if c.get("file") else "") + ":\n" +
-                 excerpt(str(c["program"]), 1500 if compact(c) else 6000) if c.get("program") else "\nNo program open."))
+                 excerpt(str(c["program"]), 600 if compact(c) else 2400) if c.get("program") else "\nNo program open."))
         fields = dict(do=one(does), think=words(200), program=words(6000), name=words(36), chip=one(chips or ["none"]))
-        return manual.program(c.get("app") or ("workshop" if c.get("workshop") is not None else "code")), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
+        return manual.program(c.get("app") or ("workshop" if c.get("workshop") is not None else "code"),
+                              compact=compact(c)), text, fields, dict(temperature=.45, tokens=2600, timeout=150)
     if kind == "cook":
         there = names_(c, "pantry")
         fields = dict(think=words(120), put=some(one(there), 1, 6), seconds=number(5, 120), dish=words(30), then=one(["eat it", "take it along"])) if there else {}
@@ -891,6 +907,8 @@ def checked(kind, c, r, said):
     if kind in ("code", "sky", "cook"):
         r["think"] = speech(r.get("think"), 200 if kind != "cook" else 120)
         if kind == "code":
+            if r["do"] == "pc":
+                return r
             r["name"] = name(r.get("name"))
             r.setdefault("program", "")
             if r["do"] == "put it on the chip" and not r.get("chip"):

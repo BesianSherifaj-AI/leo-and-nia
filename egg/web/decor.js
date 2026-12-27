@@ -4,6 +4,7 @@ import {blockGeometry,detailPieces} from './blocks.js'
 // Everything the residents use and everything they have made, plus sky, weather
 // and light. Procedural and display-only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {solids,plot,hoop,gallerySlots,lots,surfaces,treeMask} from './places.js'
 import {createOutside} from './outside.js'
 import {galleryAt} from './boardview.js'
@@ -36,7 +37,11 @@ const looks={
 }
 for(const l of Object.values(looks))for(const k of ['lamp','hang','ring'])l[k]=col(l[k])
 
-export function createDecor({gl,scene,quality='high',sun,rim,hemi,make}){
+export function createDecor(options){
+  const work=buildDecor(options)
+  for(;;){const part=work.next();if(part.done)return part.value}
+}
+export function* buildDecor({gl,scene,quality='high',sun,rim,hemi,make,assetHeaders}){
   const {group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}=make
   const wood=0xbf8856,oak=0xd9ab70,charcoal=0x344640,brass=0xd9a94e,cream=0xf6ecd8
   const room=group(scene),outside=group(scene),fx=group(scene)
@@ -79,6 +84,7 @@ gl_FragColor=vec4(c,1.);
   const dome=new T.Mesh(keep(new T.SphereGeometry(292,40,24)),skyMat);dome.frustumCulled=false;dome.renderOrder=-10;dome.userData.sky=true;outside.add(dome)
 
   const valleyLand=createLand({parent:outside,make,quality,sun})
+  yield
   const deck=group(outside),deckOak=material('teak',{color:0xb4926e,scale:2.4})
   const boards=new T.InstancedMesh(keep(new T.BoxGeometry(3.32,.115,.148)),deckOak,28)
   const tread=new T.Matrix4()
@@ -97,6 +103,7 @@ gl_FragColor=vec4(c,1.);
   }
   bake(rails,false)
   const grove=createOrchard({parent:outside,keep,quality})
+  yield
   // Finished creations. One draw call for every block in the valley.
   const detailGeo=keep(blockGeometry('rug'))
   let lotsDetail=[]
@@ -153,6 +160,8 @@ gl_FragColor=vec4(c,1.);
   parts.basket=picnicBasket(room,keep,surfaces.bench)
   contact(parts.basket,0,0,.56,.34)
   const updateInstruments=createInstruments({room,parts,keep,contact})
+  updateInstruments.prepare().catch(e=>{updateInstruments.dispose();console.warn('Instruments:',e.message)})
+  yield
 
   const bedBox=parts.garden=group(room,solids.garden.x,0,solids.garden.z)
   makePlanter(bedBox,keep)
@@ -190,7 +199,8 @@ gl_FragColor=vec4(c,1.);
   shadeMat.side=T.DoubleSide;shadeMat.emissiveIntensity=.29
   mesh(lamp,new T.CylinderGeometry(.13,.215,.3,48,1,true),shadeMat,0,1.68,0)
   const lampGlow=glow(lamp,'#ffb870',0,1.68,0,.76)
-  const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx})
+  const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx,assetHeaders})
+  yield
   const pane=windowGlass(scene)
   porchFrame(parts.porch,make,pane)
   welcome(parts.porch,keep)
@@ -198,6 +208,7 @@ gl_FragColor=vec4(c,1.);
     if(m.material?.name==='Surface / glass')m.material=pane
   }))
   const heavens=createHeavens(outside,{texture,keep,dot})
+  yield
 
   const rugMap=texture(1024,1024,(c,w)=>{
     c.fillStyle='#77452f';c.beginPath();c.roundRect(6,6,w-12,w-12,46);c.fill();c.strokeStyle='#d8b887';c.lineWidth=11;c.beginPath();c.roundRect(26,26,w-52,w-52,34);c.stroke()
@@ -244,9 +255,9 @@ gl_FragColor=vec4(c,1.);
   parts.gallery=frames
 
   // ---------- Light ----------
-  const lampLight=new T.PointLight(0xffd9ae,8,9,1.1);lampLight.position.set(solids.lamp.x,1.66,solids.lamp.z);room.add(lampLight)
-  const hang=new T.PointLight(0xffdaab,20,14,1.6);hang.name='eggPendant';hang.position.set(0,3.46,0);room.add(hang)
-  const accents=[0,1].map(()=>{const l=new T.PointLight(0xffffff,0,9,1.6);room.add(l);return l})
+  const lampLight=pointLamp(0xffd9ae,8,9,1.1);lampLight.position.set(solids.lamp.x,1.66,solids.lamp.z);room.add(lampLight)
+  const hang=pointLamp(0xffdaab,20,14,1.6);hang.name='eggPendant';hang.position.set(0,3.46,0);room.add(hang)
+  const accents=[0,1].map(()=>{const l=pointLamp(0xffffff,0,9,1.6);room.add(l);return l})
   const strip=basic(0xffe6bd,{fog:false})
   const crown=torus(room,strip,0,7.5,0,1.52,.03);crown.rotation.x=PI/2;crown.castShadow=false
   const pendant=group(room,0,0,.4),globeMat=std(0xffffff,{emissive:0xffe2b0,emissiveIntensity:1.15,roughness:.3})
@@ -271,7 +282,7 @@ gl_FragColor=vec4(c,1.);
     for(let i=0;i<n&&confetti.length<260;i++){const a=Math.random()*TAU,u=(.6+Math.random()*1.7)*spread;confetti.push({x:p.x,y:p.y,z:p.z,vx:u*Math.cos(a),vz:u*Math.sin(a),vy:2+Math.random()*2.6,r:Math.random()*6,w:3+Math.random()*8,t:0,s:.028+Math.random()*.03,c:col(['#f4b73c','#e5604d','#35a99b','#7a6bd8','#f5f0df','#ef8fb0'][i%6])})}
   }
   const glyph=text=>texture(64,64,c=>{c.font='600 46px "Segoe UI Symbol","Segoe UI",sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=7;c.strokeStyle='#1d3038cc';c.strokeText(text,32,34);c.fillStyle='#fff6df';c.fillText(text,32,34)})
-  const glyphs={note:[glyph('Ã¢â„¢Âª'),glyph('Ã¢â„¢Â«')],zed:[glyph('z')],heart:[glyph('Ã¢â„¢Â¥')]}
+  const glyphs={note:[glyph('♪'),glyph('♫')],zed:[glyph('z')],heart:[glyph('♥')]}
   const floats=Array.from({length:14},()=>{const s=new T.Sprite(keep(new T.SpriteMaterial({map:glyphs.note[0],transparent:true,depthWrite:false,fog:false})));s.visible=false;s.scale.setScalar(.2);fx.add(s);return {s,t:9}})
   function floatUp(kind,p,c){
     const f=floats.find(q=>q.t>=2.4);if(!f)return
@@ -323,12 +334,14 @@ gl_FragColor=vec4(c,1.);
   }
   const held=(p,side='hand')=>v3(p[side].x,p[side].y,p[side].z)
   // Runs for every displayed frame. `time` is the viewer's clock, not the simulation's.
-  const wild=createOutside({scene,parent:outside,fx,make,dot,gl})
+  yield
+  const wild=createOutside({scene,parent:outside,fx,make,dot,gl,assetHeaders})
+  yield
   const flutter=dressFlag(wild.site,keep,parts)
   const dressPersonal=personalDetails(keep)
   // `lens` is set while somebody looks through the telescope.
   function animate(s,dt,time,focus=spotAt,reach=11,camera=null,lens=0){
-    furniture.animate(s,dt,time);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
+    furniture.animate(s,dt,time,lens?null:camera);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
     light(s,dt,state.hour===null,focus,reach);grove.update(treeMask(s),camera,time,state.snowy)
     valleyLand.update(camera,time,state,scene.fog.color,s)
     updateHouse(scene,time,state.snowy,s.gallery,Math.abs(furniture.nodes.door?.left.rotation.y||0)/1.52,state.dark)
@@ -424,6 +437,7 @@ gl_FragColor=vec4(c,1.);
     pendant.visible=!(kind==='Top');crown.visible=kind!=='Top'
     dome.visible=outside.visible
   }
-  function dispose(){wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()}
-  return {parts,room,outside,fx,wild,furniture,heavens,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true}}
+  function dispose(){furniture.dispose();updateInstruments.dispose();wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()}
+  return {parts,room,outside,fx,wild,furniture,heavens,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true},
+    built:()=>updateInstruments.ready()&&wild.ready()&&[...wild.models.values()].every(o=>!o.root.visible||typeof o.ready!=='function'||o.ready())}
 }

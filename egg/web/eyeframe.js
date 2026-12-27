@@ -40,14 +40,23 @@ function fit(ctx,value,width){
   while(parts.length&&ctx.measureText(parts.join('')+'…').width>width)parts.pop()
   return parts.join('')+'…'
 }
-function rtl(text){return /[\u0590-\u08ff]/u.test(text)}
+function rtl(text){
+  const first=Array.from(text).find(char=>/\p{Letter}/u.test(char))||''
+  return /[\u0590-\u08ff]/u.test(first)
+}
 function speechText(what){
   const match=String(what||'').match(/^(.+?) said:\s*[“"]?([\s\S]*?)[”"]?$/)
   return match?match[1]+': '+match[2]:String(what||'')
 }
 function signed(value){return (value>0?'+':'')+Math.round(value)+'°'}
+const timeOf=d=>two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds())
 function placeText(s,n){return s.practiceRoom?'practice room':zone(s.people?.[n]||{})==='in'?'inside Egg':'outside Egg'}
 function energy(m,key){const v=m?.mood?.[key];return Number.isFinite(v)?clamp(v,0,100):null}
+function held(s,id){
+  if(!id)return 'empty'
+  const text=String(id),thing=s.things?.find(row=>row.id===text||'thing:'+row.id===text)
+  return clean(thing?.name||text,32)
+}
 
 export function eyeInfo(s,n){
   const p=s.people?.[n]||{},m=s.minds?.[n]||{},line=sightLine(s,n),momentNow=moment(s)
@@ -59,10 +68,10 @@ export function eyeInfo(s,n){
   }))
   return {
     name:String(n),date:days[momentNow.getDay()]+' '+momentNow.getDate()+' '+months[momentNow.getMonth()],
-    time:clockStamp(s),heading:Number.isFinite(line.yaw)?((line.yaw*180/Math.PI+360)%360):0,
+    time:timeOf(momentNow),heading:Number.isFinite(line.yaw)?((line.yaw*180/Math.PI+360)%360):0,
     pitch:Number.isFinite(line.pitch)?line.pitch*180/Math.PI:0,zoom,place:placeText(s,n),
     light:Number.isFinite(sun)?'sun '+signed(sun):s.sky?.lights?'light '+String(s.sky.lights):'light unavailable',
-    energy:energy(m,'energy'),focus:energy(m,'focus'),right:p.held||'empty',left:p.heldLeft||'empty',heard:heardRows
+    energy:energy(m,'energy'),focus:energy(m,'focus'),right:held(s,p.held),left:held(s,p.heldLeft),heard:heardRows
   }
 }
 
@@ -75,8 +84,9 @@ export function eyeText(s,n){
 }
 
 function drawText(ctx,text,x,y,width,font,align='left'){
+  ctx.font='600 '+font+'px sans-serif';ctx.textBaseline='middle';ctx.textAlign=align
   const clipped=fit(ctx,text,width),direction=rtl(clipped)?'rtl':'ltr'
-  ctx.font='600 '+font+'px sans-serif';ctx.textBaseline='middle';ctx.textAlign=align;ctx.direction=direction
+  ctx.direction=direction
   const anchor=align==='right'?x+width:x
   ctx.fillStyle=colors.text;ctx.fillText(clipped,anchor,y)
   const measured=Math.min(width,ctx.measureText(clipped).width),left=align==='right'?anchor-measured:anchor

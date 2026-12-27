@@ -18,6 +18,12 @@ export function wearCoverage(parts,skeleton,who){
     // A change of skin can replace the atlas compiler on the same material.
     if(wrapped.get(m)===m.onBeforeCompile)return false
     const build=m.onBeforeCompile,key=m.customProgramCacheKey()
+    // Soft tissue wraps the fitted shirt without replacing its opening.
+    // Refreshing the head must not append the same coverage hook twice.
+    if(wrapped.has(m)&&key.includes('-wear-opening-2')){
+      wrapped.set(m,build)
+      return false
+    }
     m.customProgramCacheKey=()=>key+'-wear-opening-2'
     m.onBeforeCompile=function(shader,renderer){
       build.call(this,shader,renderer)

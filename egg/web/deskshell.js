@@ -1,5 +1,5 @@
 // Commands are passed through the same "open app" channel by hands and studio.
-import {profile,notify,chrome} from './deskstate.js'
+import {deskPower,profile,notify,chrome} from './deskstate.js'
 import {pathFor,leaf,parent,find,store,move,listing,split} from './deskdrive.js'
 export const menu={
   home:'Desktop',files:'Files',text:'Writer',table:'Tables',notes:'Notes',calculator:'Calculator',code:'Code',terminal:'Terminal',
@@ -46,7 +46,7 @@ export function publish(s,by,app,doc,title,message){
   return message||'Opened '+app+'.'
 }
 export function shellCommand(s,by,app,input){
-  const p=profile(s,by),[cmd,arg]=split(input),pc=s.pc
+  const p=profile(s,by),[cmd,arg]=split(input),pc=deskPower(s,true)
   const [a,b]=arg.split(/\s*\|\s*/)
   const valid=id=>Object.hasOwn(menu,id)
   const reply=(message,next=app)=>({message,next})

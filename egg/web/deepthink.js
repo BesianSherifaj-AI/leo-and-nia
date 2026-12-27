@@ -4,14 +4,15 @@ const limit=1100,queueLimit=6
 export function request(value){
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('A longer thought needs a question and a picture.')
   const question=typeof value.question==='string'?value.question.replace(/\s+/g,' ').trim():''
-  const picture=typeof value.picture==='string'?value.picture.trim():'none'
+  if(typeof value.picture!=='string')throw Error('A longer thought needs a question and a picture.')
+  const picture=value.picture.trim()
   if(!question||question.length>240||/[\u0000-\u001f]/.test(question))throw Error('The longer-thought question must be 1 to 240 plain characters.')
   if(!pictures.has(picture)&&!(/^(?:photo|drawing|model):[^:\u0000-\u001f]{1,80}$/.test(picture)))throw Error('Choose none, eyes, board, easel, phone, screen, or a named photo, drawing or model.')
   return {question,picture}
 }
 
 export function sentence(value,max=limit){
-  let text=String(value||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/\s+/g,' ').trim()
+  let text=String(value||'').replace(/<think>[\s\S]*?(?:<\/think>|$)/gi,'').replace(/\s+/g,' ').trim()
   if(text.length<=max)return text
   const cut=text.slice(0,max),ends=[...cut.matchAll(/[.!?…](?=["'”’)}\]]?(?:\s|$))/g)]
   if(ends.length)return cut.slice(0,ends.at(-1).index+1).trim()
@@ -98,9 +99,14 @@ export function createDeepThoughts({s,model,canSee,capture,send,busy,spend,refun
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       if(job.request.picture!=='none'&&!image)throw Error('The requested picture is unavailable. No focus was spent.')
       const paid=spend(s,name,'thought',{picture:job.request.picture!=='none'})
-      if(!paid?.ok)throw Error(`Longer thought needs ${paid?.missing??8} focus points; short by ${paid?.missing??8}, available in ${paid?.seconds??0} seconds.`)
+      if(!paid?.ok){
+        if(paid?.reason)throw Error(paid.reason)
+        const cost=paid?.cost??(job.request.picture==='none'?8:10),missing=paid?.missing??cost,seconds=Number(paid?.seconds)||0
+        throw Error('Longer thought costs '+cost+' focus points; '+missing+' missing, available in '+seconds.toFixed(1)+' seconds.')
+      }
       job.paid=paid.cost
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
+      if(now()>=deadline)throw Error('Longer thought reached its 150 second limit.')
       const raw=await bounded(send(name,job.request,image,Math.max(0,deadline-now())),job,deadline)
       if(cancelled(job))throw Error(job.reason||'Longer thought cancelled.')
       const answer=sentence(raw)

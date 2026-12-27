@@ -1,4 +1,4 @@
-// A physical 0.232 m eraser on the 4 by 2 m board. The arm must actually
+// The 0.129 m felt edge of the eraser is vertical on the board. The arm must
 // traverse these rows. The caller commits a clear only after the last contact.
 export function wipePath(lines){
   let x0=1,x1=0,y0=1,y1=0,ink=false
@@ -9,15 +9,18 @@ export function wipePath(lines){
       ;[u,v]=uv(m,[a,b]);[x,y]=uv(m,[c,d]);color='pigment'
     }
     if(/^#(?:fff|ffffff)$/i.test(color))continue
-    if(![u,v,x,y,width].every(Number.isFinite)||Math.min(v,y)<.285||Math.max(v,y)>1)return null
+    if(![u,v,x,y,width].every(Number.isFinite)||Math.min(v,y)<0||Math.max(v,y)>1)return null
     ink=true
     x0=Math.min(x0,u-width/2,x-width/2);x1=Math.max(x1,u+width/2,x+width/2)
     y0=Math.min(y0,v-width,y-width);y1=Math.max(y1,v+width,y+width)
   }
   if(!ink)return []
   x0=Math.max(0,x0);x1=Math.min(1,x1)
-  y0=Math.max(.29,y0);y1=Math.min(1,y1)
-  const steps=Math.ceil((y1-y0)/.1),out=[]
+  y0=Math.max(0,y0);y1=Math.min(1,y1)
+  // Centre the top row just below the highest visible mark.
+  const pad=Math.min(.029,(y1-y0)*.5)
+  y0+=pad;y1-=pad
+  const steps=Math.ceil((y1-y0)/.057),out=[]
   for(let i=0;i<=steps;i++){
     const v=y0+i*(y1-y0)/Math.max(1,steps)
     out.push([i%2?x1:x0,v],[i%2?x0:x1,v])
@@ -58,10 +61,32 @@ export function contact(m,[x,y]){
   if(f.desk)return paperPalm({x:f.x+v,y:f.y,z:f.z-u},-Math.PI/2)
   return f.flat?paperPalm({x:f.x+u,y:f.y,z:f.z+v},0):{x:f.x+u,y:f.y-v,z:f.z+.15}
 }
-const plans=new WeakMap()
+const plans=new WeakMap(),plansByAction=new WeakMap()
+function activeDrawing(a){
+  if(!a.contactStep)return a.strokes
+  let drawing=plansByAction.get(a)
+  if(!drawing){drawing={...a.strokes,contactStep:true};plansByAction.set(a,drawing)}
+  return drawing
+}
 export function travel(m){
   let plan=plans.get(m)
-  if(!plan){plan=pathsFor(m);plans.set(m,plan)}
+  if(!plan){
+    plan=pathsFor(m)
+    if(m.contactStep){
+      const scale=Math.max(surface(m).w,frameFor(m.side).w)/150
+      plan.paths=plan.paths.map(path=>{
+        const out=[path[0]]
+        for(let i=1;i<path.length;i++){
+          const [x,y]=path[i-1],[u,v]=path[i]
+          const count=Math.ceil(Math.hypot(u-x,v-y)*scale/.0495)
+          for(let j=1;j<count;j++)out.push([x+(u-x)*j/count,y+(v-y)*j/count])
+          out.push(path[i])
+        }
+        return out
+      })
+    }
+    plans.set(m,plan)
+  }
   return plan
 }
 const distance=(p,q)=>Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)
@@ -76,9 +101,9 @@ export function boardOffset(s,n,y){
 }
 // Travel, pen lifts and contact all use the same surface as the mesh.
 // Only the reached prefix is visible, including after interruption or reload.
-export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},pace=1){
+export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},handDt=dt){
   const m=a.strokes,f=surface(m),fail=why=>end(false,why)
-  const handDt=dt*pace,walkDt=dt*Math.min(2,pace)
+  const walkDt=Math.min(dt*1.3,handDt)
   if(m.by!==n||!Array.isArray(m.shape)||!m.shape.length)return fail('Invalid drawing or author.')
   if(!a.started){
     if(Object.values(s.people).some(other=>other!==p&&other.action?.op==='wipe'&&(other.action.board||'wall')===(a.board||'wall')))return fail('Wait until the board is wiped.')
@@ -89,9 +114,10 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},pace=1){
       const there=steer(s,n,p,a,goal,.035,walkDt)
       if(!there)return there===false?fail('No route to the '+m.place):undefined
     }else if(p.z> -2.1||Math.abs(p.x)>2.75)return fail('Approach the drawing surface first.')
-    a.started=true;a.reserved=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.paperGrip=!!f.flat;a.medium=m.tool;a.pigment=m.fill||m.color
+    a.started=true;a.reserved=true;a.contactStep=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.paperGrip=!!f.flat;a.medium=m.tool;a.pigment=m.fill||m.color
   }
-  const {paths,rows}=travel(m),path=paths[a.row],point=path[a.vertex],dest=contact(m,point)
+  const motor=activeDrawing(a)
+  const {paths,rows}=travel(motor),path=paths[a.row],point=path[a.vertex],dest=contact(m,point)
   a.pigment=a.row<rows?m.fill:m.color
   const speed=clamp(s.drawSpeed||1,.25,3),from=p.hand
   if(!f.flat||m.place==='floor'){
@@ -110,7 +136,13 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},pace=1){
   const free=!a.vertex,span=distance(from,dest)
   const rate=(free?1.65:a.row<rows?1.24:.78)*speed*Math.min(1,f.w/.86)
   const reach=Math.hypot(dest.x-p.x,dest.z-p.z)
-  const t=Math.min(1,rate*handDt/Math.max(span,.000001))
+  if(a.lostContact&&a.tip){
+    const last=contact(m,a.tip)
+    p.hand=mix(from,last,Math.min(dt*1.3/distance(from,last),1))
+    a.inkTarget={...p.hand}
+    return
+  }
+  const t=Math.min(1,Math.min(rate*handDt,dt*2.1)/Math.max(span,.000001))
   if(free&&reach>.84){p.hand=mix(from,{x:p.x+.2,y:1.12,z:p.z-.36},t);return}
   if(!free&&reach>.9){p.hand=from;if((a.stuck=(a.stuck||0)+dt)>2)return fail('Move closer to reach this mark.');return}
   a.stuck=0
@@ -121,8 +153,27 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},pace=1){
     else p.hand.z+=lift*t
     return
   }
-  const tip=t===1?point:point.map((v,i)=>v+(a.tip[i]-v)*(1-t))
-  a.tip=tip
+  a.inkTarget={...p.hand}
+  a.pathReached=t===1
+  a.pathTip=t===1?point:point.map((v,i)=>v+(a.tip[i]-v)*(1-t))
+}
+export function sampleDrawing(s,n,p,a,page,actual,dt,end){
+  const mark=a.inkTarget
+  delete a.inkTarget
+  const miss=distance(mark,actual)
+  if(a.lostContact){
+    if(miss<.00001&&distance(actual,contact(a.strokes,a.tip))<.00001)a.lostContact=false
+    return
+  }
+  if(miss>=.00001){
+    if(a.tip&&a.vertex)a.lostContact=true
+    a.contactWait=(a.contactWait||0)+dt
+    if(a.contactWait>=.9)end(false,'Tool is '+(miss*100).toFixed(1)+' cm short of this drawing point.')
+    return
+  }
+  a.contactWait=0
+  const m=activeDrawing(a),{paths}=travel(m),path=paths[a.row],t=a.pathReached?1:0
+  const tip=a.tip=a.pathTip,f=surface(m)
   const trace=[a.row,a.vertex,...tip.map(v=>Math.round(v*1e4)/1e4)]
   // A large fill can need many passes. Renew the motor timeout on progress.
   if(t===1)a.limit=Math.max(a.limit||0,a.t+24)
@@ -142,7 +193,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},pace=1){
   if(done){
     const origin=p.hand,bend=p.crouch
     end(true,'Drew '+(m.part||'stroke')+' with '+paths.length+' pen paths.')
-    p.lower={origin,bend,at:s.time,nib:a.nib,paperGrip:a.paperGrip,medium:a.medium,pigment:a.pigment};p.hand=origin
+    p.lower={origin,bend,at:s.time,nib:a.nib,paperGrip:a.paperGrip,medium:a.medium,pigment:a.pigment,turned:!!a.board&&a.board!=='wall'};p.hand=origin
   }
 }
 

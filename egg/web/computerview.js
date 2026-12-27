@@ -1,0 +1,533 @@
+import {h,text,button,group,row,note,field,cap} from './ui.js'
+
+const pcs=['leo','nia'],buttons=['left','middle','right'],emptyList=[],filesPerPage=100
+const specialKeys={Enter:'Return',Backspace:'BackSpace',Delete:'Delete',Insert:'Insert',Tab:'Tab',Home:'Home',End:'End',PageUp:'Page_Up',PageDown:'Page_Down',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',CapsLock:'Caps_Lock',NumLock:'Num_Lock',PrintScreen:'Print',Pause:'Pause'}
+const symbols=Object.fromEntries([...` !"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~`].map((symbol,i)=>[symbol,'space exclam quotedbl numbersign dollar percent ampersand apostrophe parenleft parenright asterisk plus comma minus period slash colon semicolon less equal greater question at bracketleft backslash bracketright asciicircum underscore grave braceleft bar braceright asciitilde'.split(' ')[i]]))
+
+// The image is letterboxed when the window and the Linux screen have different shapes.
+export function computerPoint(rect,w,h,x,y,clamp=false){
+  if(!w||!h||!rect.width||!rect.height||!Number.isFinite(x)||!Number.isFinite(y))return null
+  const scale=Math.min(rect.width/w,rect.height/h),width=w*scale,height=h*scale
+  const rx=(x-rect.left-(rect.width-width)/2)/width,ry=(y-rect.top-(rect.height-height)/2)/height
+  if(!clamp&&(rx<0||rx>1||ry<0||ry>1))return null
+  const unit=v=>Math.round(Math.max(0,Math.min(1,v))*1000)
+  return {x:unit(rx),y:unit(ry)}
+}
+
+export function computerKey(e){
+  const k=e.key,modified=e.ctrlKey||e.altKey||e.metaKey
+  if(!k||k==='Escape'||e.isComposing)return null
+  const named=Object.hasOwn(specialKeys,k)?specialKeys[k]:/^F(?:[1-9]|1[0-2])$/.test(k)?k:undefined
+  if(!named&&!symbols[k]&&!/^[a-z0-9]$/i.test(k))return !modified&&[...k].length===1?{op:'type',text:k}:null
+  const mods=[e.ctrlKey&&'ctrl',e.altKey&&'alt',e.metaKey&&'super',e.shiftKey&&(named||modified||/^[a-z ]$/i.test(k))&&'shift'].filter(Boolean)
+  return {op:'key',keys:[...mods,named||symbols[k]||k.toLowerCase()].join('+')}
+}
+
+// Games need to know how long a key is down. The place on the keyboard counts here, not the letter.
+export function heldKey(e){
+  const c=e.code||''
+  return /^Key[A-Z]$/.test(c)?c[3].toLowerCase():/^Digit\d$/.test(c)?c[5]:/^F(?:[1-9]|1[0-2])$/.test(c)?c:
+    {Space:'space',ShiftLeft:'shift',ShiftRight:'shift',ControlLeft:'ctrl',ControlRight:'ctrl',AltLeft:'alt',Enter:'Return',NumpadEnter:'Return',Tab:'Tab',Backspace:'BackSpace',
+      ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Escape:'Escape'}[c]||null
+}
+
+// Each machine gets a bounded queue. Keep press/release ordered and replace stale motion.
+export function createComputerInput(send,failed){
+  const waiting=[]
+  let running=false
+  async function drain(){
+    running=true
+    while(waiting.length){
+      try{await send(waiting.shift())}catch(e){failed(e)}
+    }
+    running=false
+  }
+  return entry=>{
+    if(entry.op==='move'&&waiting.at(-1)?.op==='move')waiting[waiting.length-1]=entry
+    else if(waiting.length<(entry.op==='up'?49:entry.op==='keyup'?60:48))waiting.push(entry)
+    else return false
+    if(!running)drain()
+    return true
+  }
+}
+
+export function computerFilePath(folder,name){
+  return typeof name==='string'&&name&&name!=='.'&&name!=='..'&&!/[\/\0]/.test(name)?folder+'/'+name:null
+}
+
+export function encodeComputerFile(bytes){
+  let binary=''
+  for(let at=0;at<bytes.length;at+=16384)binary+=String.fromCharCode(...bytes.subarray(at,at+16384))
+  return btoa(binary)
+}
+
+const decodeFile=data=>Uint8Array.from(atob(data),c=>c.charCodeAt(0))
+const numberFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:1})
+const amount=(n,unit)=>Number.isFinite(n)?`${numberFormat.format(n)} ${unit}`:'—'
+const toggle=(label,change)=>{
+  const input=h('input',{type:'checkbox',onchange:e=>change(e.target.checked)})
+  return {input,node:h('label.switch',null,input,h('span',null,label))}
+}
+
+export function computerView(app,key,openEgg){
+  const state=Object.fromEntries(pcs.map(pc=>[pc,{state:'',path:'/drive'}]))
+  const headers={'X-Room-Key':key}
+  const request=(url,options={})=>fetch(url,{cache:'no-store',...options,headers:{...headers,...options.headers}})
+  const api=async (data,signal)=>{
+    const response=await request('/api/computer',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+    const answer=await response.json()
+    if(!response.ok||answer.ok===false)throw Error(answer.why||answer.error||`Computer request failed (${response.status}).`)
+    return answer
+  }
+  const status=h('p.note',{role:'status'},'Checking the Linux computers…'),setup=h('pre.out'),screens=h('div.pc-screens')
+  const message=h('p.note',{role:'status'}),power=h('p.note'),metrics=h('p.note'),output=h('pre.out',{tabindex:'0','aria-label':'Terminal output'})
+  const address=h('code'),files=h('ul.rows.pc-files'),fileStatus=h('p.note',{role:'status'})
+  const password=h('input',{type:'text',readOnly:true,autoComplete:'off','aria-label':'Current password',hidden:true})
+  const newPassword=h('input',{type:'password',autoComplete:'new-password',minLength:8,maxLength:64,required:true})
+  const command=h('textarea',{rows:2,autoComplete:'off',spellcheck:false,maxLength:20000,required:true,'aria-label':'Terminal command'})
+  const upload=h('input',{type:'file','aria-label':'Choose a file to upload'})
+  const pick=h('select',{'aria-label':'Computer controls'},...pcs.map(pc=>h('option',{value:pc},cap(pc))))
+  const connections={},downloads=new Map()
+  let selected='leo',open=false,session,observer,serviceTimer,installed,startWithEgg,maxFileBytes=12_000_000,refreshFiles,shownPassword=false,passwordVersion=0
+
+  function setNotice(pc,value){
+    state[pc].notice=value
+    if(pc===selected)text(message,value)
+  }
+
+  function clearPassword(){
+    passwordVersion++;shownPassword=false;password.value='';password.hidden=true;reveal.disabled=false;text(reveal,'Show password')
+  }
+
+  function showState(pc,value){
+    const data=state[pc]
+    if(value.state)data.state=value.state
+    if(value.why!==undefined||value.state&&value.state!=='failed')data.why=value.why||''
+    for(const name of ['installed','fresh','internet','filter','user','hidden','w','h'])if(Object.hasOwn(value,name))data[name]=value[name]
+    if(data.state!=='on')data.stats=null
+    connections[pc]?.state()
+    if(pc===selected)sync()
+  }
+
+  function monitorState(pc,meta){
+    // The bridge can be installed with only one of the two disks present.
+    if(meta.installed||installed===undefined)showSetup(meta)
+    showState(pc,meta)
+  }
+
+  function showSetup(result){
+    if(typeof result.installed!=='boolean')return
+    installed=result.installed
+    text(status,installed?'':result.why||'Linux is not installed. Run the setup command to install both computers.')
+    text(setup,!installed&&typeof result.setup==='string'?result.setup:'')
+    status.hidden=installed;setup.hidden=installed||!setup.textContent;screens.hidden=!installed;controls.hidden=!installed
+  }
+
+  function driveLinux(pc){
+    if(app.room.s.pcs?.[pc]?.input!=='linux')app.room.send('pcInput',pc,'linux')
+  }
+
+  function keyboard(e,enqueue,release,held){
+    e.stopPropagation()
+    if(gameKeys.input.checked&&!(e.key==='Escape'&&!e.shiftKey)){
+      e.preventDefault()
+      const key=heldKey(e)
+      if(!key||e.repeat)return
+      if(e.type==='keyup'){if(held.delete(key))enqueue({op:'keyup',key})}
+      else if(!held.has(key)&&enqueue({op:'keydown',key}))held.add(key)
+      return
+    }
+    if(e.type==='keyup'){e.preventDefault();return}
+    if(e.isComposing||e.key==='Dead'||e.key==='Process')return
+    e.preventDefault()
+    if(e.key==='Escape'){release();return}
+    const input=computerKey(e)
+    if(input)enqueue(input)
+  }
+
+  function makeScreen(pc){
+    const label=h('span',{role:'status'},'Checking…')
+    const picture=h('img.pc-picture',{alt:`${cap(pc)}'s Linux desktop`,draggable:false,hidden:true})
+    const empty=h('span.pc-empty',null,'Waiting for the screen…')
+    const input=h('textarea.pc-keyboard',{'aria-label':`${cap(pc)}'s keyboard. Escape releases input.`,tabindex:'-1','data-pc-input':'',spellcheck:false})
+    const view=h('div.pc-screen',{tabindex:'0','aria-label':`${cap(pc)}'s screen. Click or press Enter to send input.`},picture,empty,input)
+    const leaveFullscreen=()=>document.exitFullscreen?.().catch(()=>{})
+    const exit=button('Exit full screen',leaveFullscreen,'pc-exit')
+    const frame=h('div.pc-frame',null,view,exit)
+    const enqueue=createComputerInput(data=>api({pc,...data}),error=>{if(session)setNotice(pc,error.message)})
+    const held=new Set()
+    let running,visible=false,timer,serial,url,pointer,last,moveAt=0,focused=false
+
+    function point(e,clamp){
+      const {w,h}=state[pc]
+      return computerPoint(view.getBoundingClientRect(),picture.naturalWidth||w||1280,picture.naturalHeight||h||720,e.clientX,e.clientY,clamp)
+    }
+
+    const canInput=()=>state[pc].state==='on'&&(!picture.hidden||state[pc].hidden)
+
+    function endPointer(e){
+      if(!pointer)return
+      const {id,button}=pointer,at=e&&point(e,true)||last
+      pointer=null
+      if(at)enqueue({op:'up',...at,button})
+      if(view.hasPointerCapture(id))view.releasePointerCapture(id)
+    }
+
+    function letGo(){for(const key of held)enqueue({op:'keyup',key});held.clear()}
+
+    function release(){
+      endPointer();letGo();focused=false;delete view.dataset.captured;input.blur();input.value=''
+    }
+
+    function focus(){
+      choose(pc);driveLinux(pc);input.focus({preventScroll:true});focused=true;view.dataset.captured=''
+    }
+
+    function clearPicture(){
+      picture.hidden=true;empty.hidden=false;serial=undefined
+      picture.removeAttribute('src')
+      if(url)URL.revokeObjectURL(url)
+      url=undefined
+    }
+
+    function enable(){
+      if(!session||!visible||running)return
+      running=new AbortController()
+      poll(running)
+    }
+
+    function disable(){
+      clearTimeout(timer);running?.abort();running=undefined;release()
+    }
+
+    async function poll(loop){
+      const {signal}=loop,started=performance.now()
+      try{
+        const response=await request(`/pc/${pc}.json?fps=8`,{signal})
+        if(!response.ok)throw Error(`Screen unavailable (${response.status}).`)
+        const meta=await response.json()
+        if(signal.aborted)return
+        monitorState(pc,meta)
+        if(meta.state==='on'&&!meta.hidden&&meta.n&&meta.n!==serial){
+          const jpg=await request(`/pc/${pc}.jpg?n=${encodeURIComponent(meta.n)}`,{signal})
+          if(jpg.ok){
+            const blob=await jpg.blob()
+            if(signal.aborted||!blob.size||state[pc].hidden)return
+            const previous=url
+            url=URL.createObjectURL(blob);picture.src=url;picture.hidden=false;empty.hidden=true;serial=meta.n
+            if(previous)URL.revokeObjectURL(previous)
+          }
+        }
+      }catch(e){if(!signal.aborted)text(empty,e.message)}
+      finally{
+        if(running===loop)timer=setTimeout(()=>poll(loop),Math.max(20,(state[pc].state==='on'?125:800)-(performance.now()-started)))
+      }
+    }
+
+    input.onkeydown=input.onkeyup=e=>keyboard(e,enqueue,release,held)
+    input.oninput=e=>{
+      if(!e.isComposing&&input.value){enqueue({op:'type',text:input.value.slice(0,4000)});input.value=''}
+    }
+    input.onblur=()=>{endPointer();letGo();focused=false;delete view.dataset.captured;input.value=''}
+    view.onkeydown=e=>{if(e.target===view&&['Enter',' '].includes(e.key)&&canInput()){e.preventDefault();e.stopPropagation();focus()}}
+    view.onpointerdown=e=>{
+      if(pointer||!canInput()||!buttons[e.button])return
+      const at=point(e,false)
+      if(!at||!enqueue({op:'down',...at,button:buttons[e.button]}))return
+      e.preventDefault();focus();last=at;pointer={button:buttons[e.button],id:e.pointerId};view.setPointerCapture(e.pointerId)
+    }
+    view.onpointermove=e=>{
+      if(!focused||!canInput()||pointer&&e.pointerId!==pointer.id)return
+      const at=point(e,!!pointer),now=performance.now()
+      if(at){last=at;if(now>=moveAt){moveAt=now+32;enqueue({op:'move',...at})}}
+    }
+    view.onpointerup=e=>{if(e.pointerId===pointer?.id)endPointer(e)}
+    view.onpointercancel=view.onlostpointercapture=()=>endPointer()
+    view.oncontextmenu=e=>e.preventDefault()
+    view.addEventListener('wheel',e=>{
+      if(!focused||!canInput()||!e.deltaY)return
+      const at=point(e,false)
+      if(!at)return
+      e.preventDefault()
+      const lines=Math.min(20,Math.max(1,Math.round(Math.abs(e.deltaY)/(e.deltaMode===0?40:1))))
+      enqueue({op:'scroll',...at,amount:Math.sign(e.deltaY)*lines})
+    },{passive:false})
+    frame.onfullscreenchange=()=>{if(document.fullscreenElement!==frame)release()}
+    const full=button('Full screen',async()=>{
+      try{if(!frame.requestFullscreen)throw Error('Full screen is unavailable in this window.');await frame.requestFullscreen()}
+      catch(e){setNotice(pc,e.message)}
+    })
+    screens.append(group(null,h('div.pc-screen-title',null,h('h3',null,cap(pc)),label,full),frame))
+    return {view,show(on){visible=on;if(on)enable();else disable()},stop(){visible=false;disable();clearPicture();if(document.fullscreenElement===frame)leaveFullscreen()},state(){
+      const {state:power,why,hidden}=state[pc]
+      text(label,cap(power)||'Checking…')
+      if(power&&power!=='on')release()
+      if((hidden||power&&power!=='on')&&url)clearPicture()
+      text(empty,why||(hidden&&power==='on'?'Screen hidden for private input.':{off:'Computer is off.',starting:'Starting…',stopping:'Stopping…',failed:'Computer could not start.'}[power])||'Waiting for the screen…')
+      full.disabled=power!=='on'
+    }}
+  }
+
+  const buttonsFor=['start','stop','restart','freeze','restore','original'].map((op,i)=>button(['On','Off','Restart','Freeze now','Restore','Fresh Arch'][i],()=>powerOp(op),'',{value:op}))
+  const preferences=Object.fromEntries([['fresh','Fresh at every start'],['internet','Internet'],['filter','Family filter']].map(([name,label])=>[name,toggle(label,value=>setSettings({[name]:value}))]))
+  const gameKeys=toggle('Game keys',()=>{})
+  gameKeys.node.title='Keys stay down as long as you hold them, for games. Escape releases your keyboard, Shift+Escape sends Escape.'
+  const autostart=toggle('Start with the Egg',value=>setSettings({startWithEgg:value},true))
+  const linuxButton=button('Linux input',()=>app.room.send('pcInput',selected,'linux'))
+  const eggButton=button('Egg tools',()=>{app.room.send('pcInput',selected,'egg');openEgg(selected)})
+  const sit=button('Sit at desk',()=>app.room.send('pcSit',selected))
+  const privacy=button('Hide screen',async()=>{
+    const pc=selected,hidden=!state[pc].hidden
+    const answer=await action(pc,'privacy',{hidden})
+    if(answer)showState(pc,{hidden:answer.hidden??hidden})
+  })
+  const reveal=button('Show password',async()=>{
+    const pc=selected,version=passwordVersion
+    if(shownPassword){clearPassword();return}
+    reveal.disabled=true
+    try{
+      const answer=await api({op:'context',pc},session?.signal)
+      if(!session||pc!==selected||version!==passwordVersion)return
+      if(typeof answer.password!=='string'||!answer.password){setNotice(pc,'No password is saved for this computer.');return}
+      password.value=answer.password;password.hidden=false;shownPassword=true;text(reveal,'Hide password')
+    }catch(e){if(session&&version===passwordVersion)setNotice(pc,e.message)}
+    finally{if(version===passwordVersion)reveal.disabled=false}
+  })
+  const setPassword=h('button',null,'Change password')
+  const passwordForm=h('form.row',null,field('New password',newPassword),setPassword)
+  passwordForm.onsubmit=async e=>{
+    e.preventDefault()
+    const pc=selected,value=newPassword.value
+    clearPassword();newPassword.value=''
+    await action(pc,'password',{text:value},'Password changed.')
+  }
+  const runButton=h('button.main',null,'Run')
+  const terminalForm=h('form.row',null,command,runButton)
+  command.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();terminalForm.requestSubmit()}
+  }
+  function terminalResult(data,answer){
+    data.job=answer.done===false?answer.job:null
+    const status=typeof answer.code==='number'?`Exit code ${answer.code}`:data.job?'Command is still running.':'Completion could not be confirmed.'
+    data.output=[answer.text,status].filter(Boolean).join('\n')
+  }
+  async function checkJob(pc,data,signal){
+    const job=data.job
+    if(!job)return
+    try{
+      const answer=await api({op:'job',pc,job},signal)
+      if(!signal.aborted&&data.job===job&&answer.done)terminalResult(data,answer)
+    }catch(e){
+      if(!signal.aborted&&data.job===job){data.job=null;data.output=e.message}
+    }
+  }
+  terminalForm.onsubmit=async e=>{
+    e.preventDefault()
+    const pc=selected,words=command.value,data=state[pc]
+    if(!words.trim()||data.terminalBusy)return
+    command.value='';driveLinux(pc);data.terminalBusy=true;data.job=null;data.output='';sync()
+    try{
+      const answer=await api({op:'run',pc,command:words,wait:10})
+      terminalResult(data,answer)
+    }catch(e){setNotice(pc,e.message)}
+    finally{data.terminalBusy=false;if(session)sync()}
+  }
+
+  const up=button('Up',()=>loadFiles(state[selected].path.slice(0,state[selected].path.lastIndexOf('/'))))
+  const reload=button('Refresh',()=>loadFiles(state[selected].path))
+  const previous=button('Previous files',()=>{state[selected].page--;renderFiles()})
+  const next=button('Next files',()=>{state[selected].page=(state[selected].page||0)+1;renderFiles()})
+  const pages=row(previous,next)
+  const sendFile=button('Upload',putFile)
+  const controls=h('div.pc-controls',null,
+    group('Computer controls',pick,power,row(...buttonsFor),row(linuxButton,eggButton,sit),row(privacy),metrics,message),
+    group('Settings',...Object.values(preferences).map(t=>t.node),autostart.node,gameKeys.node),
+    group('Password',row(reveal),password,passwordForm),
+    group('/drive',row(address,up,reload),fileStatus,files,pages,row(upload,sendFile)),
+    group('Terminal',terminalForm,output))
+  const root=h('div.pc-panel',null,h('h2',null,'Computers'),status,setup,screens,controls)
+  setup.hidden=screens.hidden=controls.hidden=output.hidden=true
+  pick.onchange=()=>choose(pick.value)
+  upload.onchange=()=>sync()
+  for(const pc of pcs)connections[pc]=makeScreen(pc)
+
+  function choose(pc){
+    if(!pcs.includes(pc)||pc===selected)return
+    state[selected].draft=command.value
+    clearPassword();newPassword.value='';selected=pc;pick.value=pc;upload.value='';command.value=state[pc].draft||''
+    refreshFiles=undefined;sync();if(state[pc].state==='on')loadFiles(state[pc].path)
+  }
+
+  function sync(){
+    if(!session)return
+    const data=state[selected],on=data.state==='on',input=app.room.s.pcs?.[selected]?.input||'egg'
+    text(power,[cap(data.state),data.user,data.installed===false?cap(selected)+' Arch Linux is not installed.':data.why].filter(Boolean).join(' · '))
+    text(message,data.notice||'')
+    linuxButton.setAttribute('aria-pressed',String(input==='linux'));eggButton.setAttribute('aria-pressed',String(input==='egg'))
+    for(const b of buttonsFor)b.disabled=!!data.powerBusy||['starting','stopping',''].includes(data.state)||(b.value==='start'&&on||b.value==='stop'&&data.state==='off'||b.value==='freeze'&&!on)
+    privacy.disabled=!on||!!data.powerBusy
+    text(privacy,data.hidden?'Show screen':'Hide screen')
+    for(const [name,t] of Object.entries(preferences)){
+      t.input.checked=!!data[name];t.input.indeterminate=typeof data[name]!=='boolean';t.input.disabled=!data.state||!!data.settingsBusy
+    }
+    autostart.input.checked=!!startWithEgg;autostart.input.disabled=typeof startWithEgg!=='boolean'||!!state.eggSettingsBusy
+    const q=data.stats
+    text(metrics,q?`CPU ${amount(q.cpu?.percent??q.cpuPercent??q.cpu,'%')} · Memory ${amount(q.memory?.used??q.memoryUsed??q.memoryMB??q.memory,'MB')} / ${amount(q.memory?.limit??q.memoryLimit??q.memoryLimitMB??q.limit,'MB')} · Disk ${amount(q.disk?.used??q.diskUsed??q.diskMB??q.disk,'MB')}`:'')
+    setPassword.disabled=!on||!!data.passwordBusy
+    command.disabled=runButton.disabled=!on||!!data.terminalBusy
+    text(output,data.output||'');output.hidden=!data.output
+    renderFiles()
+  }
+
+  async function action(pc,op,fields,done){
+    if(!session)return null
+    const data=state[pc],busy=op==='password'?'passwordBusy':'powerBusy'
+    if(data[busy])return null
+    data[busy]=true;setNotice(pc,'');sync()
+    try{
+      const answer=await api({op,pc,...fields})
+      showState(pc,answer);if(done)setNotice(pc,done)
+      return answer
+    }catch(e){setNotice(pc,e.message);return null}
+    finally{data[busy]=false;sync()}
+  }
+
+  async function powerOp(op){
+    const pc=selected
+    if(op==='original'&&!confirm(`Reset ${cap(pc)} to the first Arch installation? Files in /drive will stay.`))return
+    const answer=await action(pc,op)
+    if(answer&&op==='start')driveLinux(pc)
+  }
+
+  async function setSettings(fields,global=false){
+    const pc=selected,data=state[pc],busy=global?'eggSettingsBusy':'settingsBusy',target=global?state:data
+    target[busy]=true;sync()
+    try{
+      const answer=await api({op:'settings',...(global?{}:{pc}),...fields})
+      if(global)startWithEgg=answer.startWithEgg??fields.startWithEgg
+      else showState(pc,{...fields,...answer.settings,...answer})
+    }catch(e){setNotice(pc,e.message)}
+    finally{target[busy]=false;sync()}
+  }
+
+  function renderFiles(){
+    const data=state[selected],on=data.state==='on',entries=data.files||emptyList
+    const page=data.page||0,skip=page*filesPerPage,more=entries.length>filesPerPage
+    text(address,data.path);up.disabled=!on||data.path==='/drive'||!!data.filesBusy;reload.disabled=!on||!!data.filesBusy
+    upload.disabled=!on||!!data.uploadBusy;sendFile.disabled=upload.disabled||!upload.files?.length
+    pages.hidden=!on||!more;previous.disabled=!page;next.disabled=skip+filesPerPage>=entries.length
+    text(fileStatus,data.filesError||(data.filesBusy?'Reading files…':!on?'Turn on this computer to browse its drive.':!entries.length?'This folder is empty.':more?`Files ${skip+1}–${Math.min(skip+filesPerPage,entries.length)} of ${entries.length}`:''))
+    if(refreshFiles===entries&&files.dataset.pc===selected&&files.dataset.page===String(page)&&files.hidden===!on)return
+    refreshFiles=entries;files.dataset.pc=selected;files.dataset.page=String(page);files.hidden=!on
+    files.replaceChildren(...entries.slice(skip,skip+filesPerPage).flatMap(entry=>{
+      const path=computerFilePath(data.path,entry?.name)
+      return path?[h('li',null,h('div',null,entry.name,h('small',null,entry.dir?'Folder':amount(entry.size,'bytes'))),button(entry.dir?'Open':'Download',()=>entry.dir?loadFiles(path):getFile(path,entry.name)))]:[]
+    }))
+  }
+
+  async function loadFiles(path){
+    const pc=selected,data=state[pc],current=session
+    if(!current||data.state!=='on'||data.filesBusy)return
+    data.filesBusy=true;data.filesError='';sync()
+    try{
+      const answer=await api({op:'files',pc,path},current.signal)
+      if(!current.signal.aborted){
+        const entries=Array.isArray(answer.files)?answer.files:[]
+        data.page=data.path===path?Math.max(0,Math.min(data.page||0,Math.ceil(entries.length/filesPerPage)-1)):0
+        data.path=path;data.files=entries
+      }
+    }catch(e){if(!current.signal.aborted)data.filesError=e.message}
+    finally{data.filesBusy=false;sync()}
+  }
+
+  async function putFile(){
+    const pc=selected,data=state[pc],file=upload.files?.[0],current=session
+    if(!file||!current||data.uploadBusy)return
+    const path=computerFilePath(data.path,file.name)
+    if(!path||file.size>maxFileBytes){setNotice(pc,`Choose a file up to ${amount(maxFileBytes,'bytes')}.`);return}
+    data.uploadBusy=true;sync()
+    try{
+      const encoded=encodeComputerFile(new Uint8Array(await file.arrayBuffer()))
+      if(current.signal.aborted)return
+      await api({op:'put',pc,path,data:encoded})
+      setNotice(pc,`Uploaded ${file.name}.`)
+      if(pc===selected&&session===current){upload.value='';loadFiles(data.path)}
+    }catch(e){setNotice(pc,e.message)}
+    finally{data.uploadBusy=false;sync()}
+  }
+
+  async function getFile(path,name){
+    const pc=selected,data=state[pc],current=session
+    if(!current||data.downloadBusy)return
+    data.downloadBusy=true
+    try{
+      const answer=await api({op:'get',pc,path,max:maxFileBytes},current.signal)
+      if(current.signal.aborted)return
+      const url=URL.createObjectURL(new Blob([decodeFile(answer.data)]))
+      downloads.set(url,setTimeout(()=>{URL.revokeObjectURL(url);downloads.delete(url)},1000))
+      h('a',{download:name,href:url}).click()
+    }catch(e){if(!current.signal.aborted)setNotice(pc,e.message)}
+    finally{data.downloadBusy=false}
+  }
+
+  async function service(current){
+    const pc=selected,data=state[pc],signal=current.signal
+    try{
+      const response=await request(`/pc/${pc}.json?fps=0`,{signal})
+      if(response.ok){const meta=await response.json();if(!signal.aborted)monitorState(pc,meta)}
+    }catch{}
+    if(signal.aborted)return
+    if(data.state==='on'){
+      if(!data.files&&!data.filesBusy&&!data.filesError)loadFiles(data.path)
+      await Promise.all([
+        api({op:'stats',pc},signal).then(answer=>{if(!signal.aborted)data.stats=answer.stats||answer}).catch(()=>{}),
+        checkJob(pc,data,signal)
+      ])
+    }
+    if(session===current){sync();serviceTimer=setTimeout(()=>service(current),2500)}
+  }
+
+  async function hello(current){
+    try{
+      const answer=await api({op:'hello'},current.signal)
+      if(current.signal.aborted)return
+      showSetup(answer);startWithEgg=answer.startWithEgg
+      if(Number.isSafeInteger(answer.maxFileBytes)&&answer.maxFileBytes>0)maxFileBytes=answer.maxFileBytes
+      for(const pc of pcs)if(answer.pcs?.[pc])showState(pc,answer.pcs[pc])
+      service(current)
+    }catch(e){if(!current.signal.aborted){status.hidden=false;text(status,e.message)}}
+  }
+
+  function resume(){
+    if(document.hidden||session)return
+    const current=session=new AbortController()
+    observer=new IntersectionObserver(changes=>{
+      if(session!==current)return
+      for(const entry of changes){
+        const pc=pcs.find(pc=>connections[pc].view===entry.target)
+        if(pc)connections[pc].show(entry.isIntersecting)
+      }
+    })
+    for(const {view} of Object.values(connections))observer.observe(view)
+    hello(current)
+  }
+
+  function pause(){
+    clearTimeout(serviceTimer);observer?.disconnect();observer=null;session?.abort();session=null
+    for(const screen of Object.values(connections))screen.stop()
+    for(const [url,timer] of downloads){clearTimeout(timer);URL.revokeObjectURL(url)}
+    downloads.clear();clearPassword();newPassword.value=''
+  }
+
+  function visibility(){if(document.hidden)pause();else resume()}
+
+  function setOpen(value){
+    if(value===open)return
+    open=value
+    if(open){document.addEventListener('visibilitychange',visibility);addEventListener('pagehide',onPageHide);resume()}
+    else{document.removeEventListener('visibilitychange',visibility);removeEventListener('pagehide',onPageHide);pause()}
+  }
+
+  const onPageHide=()=>setOpen(false)
+  return {root,setOpen,sync}
+}

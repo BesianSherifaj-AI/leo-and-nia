@@ -155,7 +155,7 @@ function legContact(f,p,sign,goal){
   return blocked?{target,blocked}:null
 }
 const onFloor=p=>p.ground||p.action?.op==='getup'?clamp(p.crouch/.62,0,1):0
-function resting(p,sign,floor,name){
+function resting(p,sign,floor,name,scale=1){
   const m=p.motor||{},seat=p.sitProgress||0,drive=m.drive||0
   const pose=m.pose||p.posture,relax=pose?.relax??.62,weight=sign*(pose?.weight||0)
   const swing=sign*(m.cycle?.arm??-clamp((m.turn||0)*1.85,-.22,.22))
@@ -233,10 +233,11 @@ function resting(p,sign,floor,name){
     return hand
   }
   if(!seat)return free
-  // Heights above the joint were sampled on the two dressed thighs.
-  // Leave 16 mm for the palm pad. The seated pelvis is at 600 mm.
-  const top=name==='Nia'?.598:sign>0?.657:.637
-  return blend(free,v(sign*.115,top+.016+.31,.245),seat)
+  // The shorter torso takes its support farther along the thigh. Scale
+  // the rise from the seat so larger thighs clear the approaching palm.
+  const short=name==='Nia',rise=short?.154:sign>0?.173:.153
+  const height=.5+rise+Math.max(0,scale-1)*.24
+  return blend(free,v(sign*.115,height+.31,short?.365:.245),seat)
 }
 export function restPalm(p,sign){
   return frame(p).world(resting(p,sign,onFloor(p),p.gait?.resident))
@@ -371,6 +372,9 @@ export function solveHands(s,n,dt){
   }
   cache.reachLean=reach?{base:baseLean,applied:m.lean}:null
   const floor=onFloor(p),f=frame(p)
+  const look=p.sitProgress?s.cast?.[n]?.look:null
+  const height=(look?.body?look.body==='woman':n==='Nia')?1.68:1.80
+  const size=look?clamp(Number(look.height)||height*(look.size||1),1.55,1.95)/height:1
   for(const side of ['right','left']){
     const sign=side==='left'?-1:1,key=sign<0?'left':'hand',id=sign<0?p.heldLeft||p.brace&&p.held:p.held
     const world=p.goals?.[side],pole=p.goals?.[side+'Elbow'],requested=world!=null||pole!=null
@@ -392,7 +396,7 @@ export function solveHands(s,n,dt){
       continue
     }
     const shoulder=add(f.chest,f.rotate(v(.21*sign,.11)))
-    const free=resting(p,sign,floor,n)
+    const free=resting(p,sign,floor,n,size)
     if(busy&&(p.action?.op==='ride'||p.action?.op==='off')&&p.action.begin!=null){
       // The door may swing farther than an arm can reach. Let go and
       // transfer to the wheel rather than carrying the hand through the seat.
@@ -519,7 +523,7 @@ export function solveHands(s,n,dt){
     const spread=g?.spread??grip?.pose.spread??.12
     // A moving world target is one continuous reach, including sampled
     // keyframes. Re-starting the easing clock on each sample would freeze it.
-    const stamp=busy?id||(grip?'reach':'work'):requested?'goal':g?[...g.at,...(Array.isArray(g.palm)?g.palm:[g.palm]),...curl,spread,ease].join('/'):'free'
+    const stamp=busy?id||(grip?'reach':'work'):requested?'goal':g?.beat?'beat':g?[...g.at,...(Array.isArray(g.palm)?g.palm:[g.palm]),...curl,spread,ease].join('/'):'free'
     if(stamp!==c.key){
       c.key=stamp;c.elapsed=0;c.origin=c.point;c.initial=c.velocity
       c.fromNormal=c.normal;c.fromCurl=c.curl;c.fromSpread=c.spread
@@ -537,12 +541,23 @@ export function solveHands(s,n,dt){
     c.normal=arc(c.fromNormal,normal,preparing?smooth(phase/.78):u);h.normal=f.turn(c.normal)
     const aperture=spread+(1-close)*.23*(1-spread)
     c.spread=h.spread=c.fromSpread+(aperture-c.fromSpread)*shape
+    let bend=shape,fromCurl=c.fromCurl
+    if(g?.beat){
+      if(c.accent!==curl){
+        c.accent=curl;c.accentFrom=c.curl;c.accentTime=0
+        const travel=Math.max(...curl.map((v,i)=>Math.abs(v-c.curl[i])))
+        // Minimum-jerk peak speed and acceleration for up to 110 degrees.
+        c.accentDuration=Math.max(.072,.13*travel,Math.sqrt(.00993*travel))
+      }
+      const t=clamp((c.accentTime+=dt)/c.accentDuration,0,1)
+      bend=t*t*t*(10+t*(6*t-15));fromCurl=c.accentFrom
+    }else c.accent=null
     c.curl=curl.map((a,i)=>{
       if(preparing){
         const start=.56-.035*i
         a*=1-(i<2?.73:.48)*(1-smooth((phase-start)/(1-start)))
       }
-      return h.curl[fingers[i]]=c.fromCurl[i]+(a-c.fromCurl[i])*shape
+      return h.curl[fingers[i]]=fromCurl[i]+(a-fromCurl[i])*bend
     })
     // Start a chosen cue at the shoulder. The fingers finish at the stroke.
     h.prepare=g&&!requested?.023*Math.sin(Math.PI*smooth(t/.64)):0
@@ -562,7 +577,18 @@ export function solveHands(s,n,dt){
         if(accepted!==c.point){
           h.reachGap=length(sub(c.point,accepted))
           c.point=accepted
+          const current=p[key]
           c.world=p[key]=f.world(accepted)
+          // The nib and pads move with the solved palm. A clipped reach
+          // cannot leave the rendered tool floating at its old target.
+          if(h.nib){
+            const x=c.world.x-current.x,y=c.world.y-current.y,z=c.world.z-current.z
+            h.nib.tip.x+=x;h.nib.tip.y+=y;h.nib.tip.z+=z
+            for(const d of fingers){
+              const pad=h.nib.pads[d]
+              if(pad){pad.x+=x;pad.y+=y;pad.z+=z}
+            }
+          }
           h.clipped??=legs?.blocked??'reach'
           if(legs){
             h.blocked=legs.blocked

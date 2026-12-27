@@ -10,7 +10,6 @@ button[aria-pressed=true]:hover:not(:disabled),.segments button[aria-pressed=tru
 #top{padding:0 var(--pad);gap:clamp(6px,.68vw,16px);border-bottom:1px solid var(--line);background:#15191e;z-index:2}
 #top button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px}
 #brand{flex:none;font-size:1.23em;white-space:nowrap;letter-spacing:-.035em}
-#top #language{flex:0 1 auto;width:auto;min-width:82px;max-width:132px;padding-inline:6px}
 #clock{min-width:6em;white-space:nowrap;text-align:center;font-weight:550}
 #mind{max-width:clamp(130px,14vw,300px)}
 #top #find{flex:1;justify-content:start;max-width:490px;min-width:120px;margin-inline:auto;padding:7px 10px;background:#0f1317;border:1px solid var(--line);color:var(--soft)}
@@ -351,6 +350,21 @@ html[dir=rtl] body.layout-crew-full #crew{padding-right:42px;padding-left:18px}
 #command #send{min-width:7.8em}
 @container(max-width:740px){#command #send{min-width:74px;font-size:.97em}#command{gap:5px}}
 
+.pc-screen-title{display:flex;align-items:center;gap:8px}
+.pc-screen-title span{margin-left:auto;color:var(--soft);font-size:.85em}
+.pc-frame{position:relative;background:#10171e;border-radius:7px;overflow:hidden}
+.pc-screen{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:16/9;touch-action:none;user-select:none;cursor:crosshair}
+.pc-screen:focus-visible,.pc-screen[data-captured]{outline:2px solid var(--sun);outline-offset:-2px}
+.pc-picture{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.pc-panel [hidden]{display:none}
+.pc-empty{padding:12px;text-align:center;color:var(--soft);font-size:.88em}
+.pc-screen .pc-keyboard{position:absolute;opacity:0;pointer-events:none;inset:0 auto auto 0;width:1px;height:1px;padding:0}
+.pc-frame .pc-exit{display:none}
+.pc-frame:fullscreen .pc-screen{height:100%;aspect-ratio:auto}
+.pc-frame:fullscreen .pc-exit{display:block;position:absolute;top:8px;right:8px}
+.pc-panel .out{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.pc-files{max-height:19em;overflow:auto;overflow-wrap:anywhere}
+.pc-controls [aria-pressed=true]{border-color:var(--sun);color:var(--sun)}
 .recorder-diagnosis p{margin:5px 0;padding:7px 9px;border-left:3px solid var(--sun);background:#1b2b2a;border-radius:4px}
 .recorder-diagnosis small{display:block;color:var(--muted)}
 .recorder-row{display:grid;grid-template-columns:minmax(70px,120px) 1fr;gap:8px;align-items:center;margin:5px 0}

@@ -73,12 +73,18 @@ export function trunkPose(p,firm,studio,base,scale,volume,origin){
   const lift=board*overhead
   // Side-bend the rib cage away from the raised shoulder. Keep the
   // hip orientation unchanged and use the same published pose in the viewer.
-  const high=tool?ramp((p.hand.y-p.y-1.76)/.22)*tool:0
-  origin.z-=.013*board+.092*lift+.045*high
+  const high=tool?(m.boardHigh??ramp((p.hand.y-p.y-1.73)/.24))*tool:0
+  origin.z-=.013*board+(firm?.092:.14)*lift+.045*high
   const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)+(cycle?.nod||0)-(cycle?.reach||0)-hinge-.01*lift+.13*high
   const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach+(cycle?.twist||0)+.08*board*reach+.04*high
-  const roll=shift*1.25*(1-fall)-.16*weight+.043*balance-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012+.068*lift+.28*high
+  const roll=shift*1.25*(1-fall)-.16*weight+.043*balance-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012+.068*lift+(firm?.28:.39)*high
   Object.assign(origin,{hipPitch,spin,hipRoll,forward,yaw,roll,weight,loose,seat,floor,fall,firm,volume})
+  if(m.seatSway&&seat){
+    const {x,z}=m.seatSway,c=Math.cos(p.yaw),s=Math.sin(p.yaw)
+    const gain=seat/Math.max(.54,Math.hypot(x,z)/.17)
+    origin.roll-=(x*c+z*s)*gain
+    origin.forward-=(x*s-z*c)*gain
+  }
   // Feet are already in world space. Express the body's approach in
   // the navigation root so the rig and the worker's eye agree.
   if(arc){
@@ -110,4 +116,11 @@ export function supportedHeight(p,{seat,floor,y},left,right){
   const high=Math.min(y,left,right)
   const load=p.motor?.approach||p.motor?.boarding?amount:seat||floor||p.air||p.ride||p.crouch?0:clamp((p.motor?.drive||0)/.2)
   return load?high+(envelope(envelope(y,left),right)-high)*load:high
+}
+
+// Share the same stance model between the worker's eyes and the fitted rig.
+export function separateRoll(p){
+  const a=p.action,m=p.motor
+  return m?.approach||m?.close||a?.op==='greet'||a?.op==='scope'||a?.run||a?.op==='walk'&&a.amount<0||
+    p.crouch>.25||m?.drop>.12||p.ground||a?.op==='getup'
 }

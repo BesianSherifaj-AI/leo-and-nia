@@ -1,24 +1,36 @@
 // Only the computer needs the workshop. A world from before team 5's init has
 // no work state and must not advertise a tool it cannot operate.
+import {withDesk} from './deskstations.js'
+
 const adapters=new WeakMap()
-export async function workContext(s,n,vision=false,workshop){
-  if(s.desk?.app==='model'&&!workshop){
-    const modelDraft=(await import('./modeller.js')).modelContext(s,n)
-    if(vision&&typeof document!=='undefined')await (await import('./modellerPreview.js')).proof(s.desk.doc)?.done
-    return {modelDraft,...(vision&&typeof document!=='undefined'?{image:(await import('./desktop.js')).desktopImage(s)}:{})}
+export async function workContext(s,n,vision=false,workshop,pc='leo'){
+  const read=fn=>withDesk(s,pc,fn),canDraw=vision&&typeof document!=='undefined'
+  if(read(()=>s.desk?.app==='model')&&!workshop){
+    const model=await import('./modeller.js'),modelDraft=read(()=>model.modelContext(s,n))
+    if(!canDraw)return {modelDraft}
+    const preview=await import('./modellerPreview.js'),desktop=await import('./desktop.js')
+    await read(()=>preview.proof(s.desk?.doc)?.done)
+    return {modelDraft,image:read(()=>desktop.desktopImage(s))}
   }
   if(!workshop&&!s.work)return {}
   try{
     const api=workshop||adapters.get(s)||await import('./workshop.js')
-    let {image,...view}=api.context(s,n,vision&&!s.desk)
-    if(s.desk&&vision&&s.minds?.[n]?.vision!==false&&typeof document!=='undefined'){
-      try{image=(await import('./desktop.js')).desktopImage(s)}
-      catch(e){view.summary+=' Picture unavailable. '+e.message}
+    let {image,...view}=read(()=>api.context(s,n,vision&&!s.desk))
+    try{
+      if(image?.then)image=await image
+      if(canDraw&&s.minds?.[n]?.vision!==false&&read(()=>!!s.desk)){
+        const current=read(()=>s.desk.app==='workshop'&&s.work&&api.view?api.view(s):null)
+        if(current)await (await import('./workview.js')).prepareWork(current)
+        const desktop=await import('./desktop.js');image=read(()=>desktop.desktopImage(s))
+      }
+    }catch(e){
+      image=''
+      view.summary+=' Picture unavailable. '+e.message
     }
     if(!Number.isInteger(view?.rev)||typeof api.apply!=='function')throw Error('Missing revision or apply function')
     adapters.set(s,api)
     const displays=(s.things||[]).filter(t=>t.done===t.parts?.length).flatMap(t=>(t.parts||[]).filter(p=>p.kind==='screen').map(p=>t.id+'.'+p.id))
-    const computer={camera:vision&&s.minds?.[n]?.vision!==false,running:!!s.monitor?.running,seated:s.people?.[n]?.seated==='computer',displays:displays.slice(0,12)}
+    const computer={camera:vision&&s.minds?.[n]?.vision!==false,running:read(()=>!!s.monitor?.running),seated:s.people?.[n]?.seated==='computer',displays:displays.slice(0,12)}
     return {computer,workshop:structuredClone(view),...(vision&&image?{image}:{})}
   }catch(e){
     adapters.delete(s)

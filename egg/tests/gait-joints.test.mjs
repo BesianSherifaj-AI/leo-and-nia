@@ -43,7 +43,7 @@ function observeContacts(previous,p,visit){
 
 for(const name of ['Leo','Nia'])for(const speed of [1,3,10])test(name+' footprints survive snapshot sampling at world speed '+speed,async t=>{
   const {s,p}=scene(name,{x:0,z:2,y:0,yaw:0}),body=await movementRig(name)
-  const motion=createMotion(body),point=new Vector3(),info={name,s,dt:0,t:0,alive:true}
+  const motion=createMotion(body),point=new Vector3(),bearing=new Vector3(),info={name,s,dt:0,t:0,alive:true}
   const contacts={},displayed={},ids=new Set()
   let slide=0,supported=0,worst=''
   enqueue(s,name,[{op:'walk',amount:3},{op:'turn',amount:177},{op:'sidestep',amount:.8},{op:'walk',amount:-1.2}])
@@ -68,6 +68,13 @@ for(const name of ['Leo','Nia'])for(const speed of [1,3,10])test(name+' footprin
         const height=pivot*(Math.sin(slope)-Math.sin(roll))
         const actual=point.fromArray(body.marks['sole'+k]).applyMatrix4(body.bones['foot'+k].matrixWorld)
         const installed={x:actual.x-along*Math.sin(yaw),y:actual.y-height,z:actual.z+along*Math.cos(yaw)}
+        // A rolling heel can rise with a stationary contact. Check the
+        // loaded surface vertically, retaining both footprint coordinates.
+        if(!slope)for(const part of ['heel','ball','toe']){
+          const link=part==='heel'?'foot':'ball'
+          const y=bearing.fromArray(body.marks[part+k]).applyMatrix4(body.bones[link+k].matrixWorld).y
+          installed.y=part==='heel'?Math.min(actual.y,y):Math.min(installed.y,y)
+        }
         const old=displayed[side]
         if(old?.id===foot.contact){
           const drift=gap(old.point,installed)

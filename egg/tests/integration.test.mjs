@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3} from '../web/vendor/three.module.min.js'
-import {bodyPose,bodyOf} from '../web/bodies.js'
+import {bodyPose,bodyOf,residentSize} from '../web/bodies.js'
 import {createWorld,enqueue,tick,snapPose} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {god} from '../web/god.js'
@@ -9,7 +9,7 @@ import {createSpeech} from '../web/speech.js'
 import {between} from '../web/remote.js'
 import {createMotion} from '../web/motion.js'
 import {selfText,start,step} from '../web/express.js'
-import {loadRig} from './rig.mjs'
+import {movementRig} from './lab/movement-rig.mjs'
 
 test('voice preparation counts unpaused seconds at high world speed',()=>{
   const s=createWorld()
@@ -122,10 +122,14 @@ test('host transfers and teleports rebase both hands without a phantom grip',()=
 })
 
 for(const n of ['Leo','Nia'])test(n+' at the size limits keeps the bench, feet and cube in contact',async()=>{
-  for(const size of [.7,1.2])for(const sit of [false,true]){
-    const s=createWorld(),p=s.people[n],body=await loadRig(n.toLowerCase()),motion=createMotion(body)
+  for(const slider of [.7,1.2])for(const sit of [false,true]){
+    const s=createWorld(),p=s.people[n],body=await movementRig(n)
+    body.model.userData.fit={studio:true}
+    const motion=createMotion(body)
     for(const name in s.people)if(n!==name)s.people[name].away=true
-    s.cast[n].look.size=size
+    s.cast[n].look.size=slider
+    const size=residentSize(body.who,s.cast[n].look,slider)
+    assert.ok(Math.abs(size*(n==='Leo'?1.8:1.68)-(slider<1?1.55:1.95))<1e-12)
     body.root.scale.setScalar(size)
     Object.assign(p,sit?{x:-3,z:-.835,yaw:Math.PI}:{x:0,z:0,yaw:0})
     snapPose(s,n)
@@ -138,8 +142,10 @@ for(const n of ['Leo','Nia'])test(n+' at the size limits keeps the bench, feet a
       motion.update(q,{dt,alive:true});body.root.updateMatrixWorld(true)
       for(const [side,suffix,key] of [['left','_l','left'],['right','_r','hand']]){
         const at=(name,bone)=>new Vector3().fromArray(body.marks[name+suffix]).applyMatrix4(body.bones[bone+suffix].matrixWorld)
-        assert.ok(at('sole','foot').distanceTo(p.feet[side])<.01)
-        assert.ok(at('palm','hand').distanceTo(q[key])<.015)
+        const sole=at('sole','foot').distanceTo(p.feet[side]),palm=at('palm','hand').distanceTo(q[key])
+        const frame=n+' at '+size.toFixed(4)+' '+(sit?'bench':'cube')+', frame '+i+', '+side
+        assert.ok(sole<.01,frame+' sole drift '+(sole*100).toFixed(2)+' cm')
+        assert.ok(palm<.015,frame+' palm miss '+(palm*100).toFixed(2)+' cm')
         if(p.held)assert.deepEqual(q[key],p[key])
       }
     }

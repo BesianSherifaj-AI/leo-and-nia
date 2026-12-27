@@ -33,15 +33,16 @@ function sculpt(parent,materials,offset=[0,0,0]){
   function line(mat,c,path,r,k=5){
     add(mat,c,new T.TubeGeometry(new T.CatmullRomCurve3(path.map(p=>v(...p))),Math.max(4,path.length*2),r,k,false))
   }
-  function finish(){
+  function* finish(){
     for(const [name,data] of sets){
       const g=data.bake(),m=new T.Mesh(g,materials[name]);m.castShadow=!['glass','led','rear'].includes(name);m.receiveShadow=true
       parent.add(m)
+      yield
     }
   }
   return {add,box,rod,line,finish}
 }
-function wheel(parent,m,x,z,r,mat,low){
+function* wheel(parent,m,x,z,r,mat,low){
   const pivot=group(parent,[x,r,z]),spin=group(pivot),b=sculpt(spin,mat),n=low?12:32
   const bike=m.kind==='bicycle',s=Math.sign(x)||1,w=bike?.041:m.two?.115:m.kind==='tractor'?.32:m.kind==='kart'?.17:.218
   const profile=bike?[[.89,-.2],[.96,-.5],[1,-.31],[1,.31],[.96,.5],[.89,.2]]:[[.66,-.45],[.84,-.51],[.96,-.48],[1,-.38],[1,.38],[.96,.48],[.84,.51],[.67,.45],[.66,-.45]]
@@ -52,10 +53,12 @@ function wheel(parent,m,x,z,r,mat,low){
     for(const k of bike?[.9]:[.67,.71,.84,.97]){
       const face=k>.8?.495:.46
       b.add(k===.67||bike?'metal':'trim',k===.67||bike?silver:0x333437,new T.TorusGeometry(k*r,k===.67?.011:.0035,4,n),[s*w*face,0,0],[0,pi/2,0])
+      yield
     }
     if(!bike){
       b.add('metal',0x777777,new T.CylinderGeometry(.48*r,.48*r,.021,n),[s*w*.36,0,0],X)
       for(const k of [-.22,0,.22])b.add('trim',0x101114,new T.TorusGeometry(.998*r,.0026,4,n),[w*k,0,0],[0,pi/2,0])
+      yield
     }
     for(let i=0;i<(bike?18:5);i++){
       const a=tau*i/(bike?18:5)
@@ -64,25 +67,27 @@ function wheel(parent,m,x,z,r,mat,low){
         const A=a+f*.191
         b.rod('metal',0xcdd1d2,[s*w*.49,r*.15*Math.cos(a),r*.15*Math.sin(a)],[s*w*.449,r*.67*Math.cos(A),r*.67*Math.sin(A)],r*.087,5,r*.052)
       }
+      if(i%3===2)yield
     }
     if(!bike){
       const face=s*w*.462
       for(let i=0;i<38;i++){
         const a=tau*i/38
         b.add('trim',0x111315,new T.BoxGeometry(w*.78,.002,.007),[0,r*Math.cos(a),r*Math.sin(a)],[a,0,.14])
+        if(i%8===7)yield
       }
       b.add('metal',0x383a3b,new T.TorusGeometry(.414*r,.006,4,24),[s*w*.415,0,0],[0,pi/2,0])
       b.add('metal',silver,new T.TorusGeometry(.213*r,.004,4,24),[face,0,0],[0,pi/2,0])
       const brake=sculpt(pivot,mat)
       brake.box('paint',m.kind==='sports'?0xb73322:0x62676a,[s*w*.376,0,r*.431],[.024,r*.438,r*.159],.009)
-      brake.finish()
+      yield* brake.finish()
     }
     if(!bike)for(let i=0;i<5;i++)b.add('metal',silver,new T.CylinderGeometry(.009,.009,.009,6),[s*w*.51,r*.125*Math.cos(i*tau/5),r*.125*Math.sin(i*tau/5)],X)
     b.add('metal',bike?silver:ink,new T.CylinderGeometry(.185*r,.185*r,w*1.02,16),[0,0,0],X)
   }
-  b.finish();return {pivot,spin,r,front:z<0}
+  yield* b.finish();return {pivot,spin,r,front:z<0}
 }
-function shell(root,m,mat,low,parts){
+function* shell(root,m,mat,low,parts){
   const f=sculpt(root,mat),{length:L,width:W,height:H,base:B,radius:r,kind}=m
   const van=kind==='van',truck=kind==='pickup',sport=kind==='sports',tall=van||truck||kind==='offroad'
   const l=L*.5,w=W*.5,arch=r+.053,front=-B/2+arch+.022,end=truck?.6:B/2-arch-.024
@@ -129,6 +134,7 @@ function shell(root,m,mat,low,parts){
         f.line('trim',tall?black:m.paint,lip,tall?.029:.014)
         f.add('trim',black,patch(24,1,(u,j)=>[s*(width(z)*.959-j*.265),r+arch*Math.sin(pi*u),z-arch*Math.cos(pi*u)]))
       }
+        yield
     }
     panel(d,s,front,end,low?5:23)
     const edge=(z,j)=>glass(z,j,s)
@@ -142,9 +148,11 @@ function shell(root,m,mat,low,parts){
       const b=a===A?d:f
       b.line('trim',black,[edge(a,0),edge((a+e)/2,0),edge(e,0)],.022)
       if(!low)b.line('metal',silver,[edge(a,.018),edge((a+e)/2,.018),edge(e,.018)],.006)
+      yield
     }
     for(const [z,q,radius] of [[A,A+rise,.033],[C,C-tail,tall?.088:.059],[split,split,.034]]){
       f.line(z===split?'trim':'paint',z===split?ink:m.paint,[edge(z,0),edge((z+q)/2,.5),edge(q,1)],radius,8)
+      yield
     }
     if(!low){
       const list=Array.from({length:13},(_,j)=>edge(mix(A+rise,C-tail,j/12),1))
@@ -183,12 +191,13 @@ function shell(root,m,mat,low,parts){
       mirror.position.set(s*(w+.14)-hinge[0],belt+.082,.207);door.add(mirror)
       f.box('trim',black,[s*(w-.047),sill+.013,0],[.08,.067,B-2*arch],.024)
     }
-    d.finish()
+    yield* d.finish()
   }
   if(!low){
     for(const s of [-1,1]){
       f.box('trim',ink,[s*(w-.206),belt*.51,1.095],[.28,belt*.69,.71],.06)
       f.box('trim',ink,[s*(w-.163),belt*.48,-B/2],[.193,belt*.72,.891],.066)
+        yield
     }
     if(!truck)f.box('leather',ink,[0,belt-.17,l-.482],[W*.778,.247,.68],.056)
   }
@@ -211,10 +220,11 @@ function shell(root,m,mat,low,parts){
       for(const u of [0,1])f.line('trim',black,[point(u,0),point(u,.5),point(u,1)],.028)
     }
     for(const h of [0,1])f.line('trim',black,[point(0,h),point(.5,h),point(1,h)],.021)
+      yield
   }
   if(truck){
     f.box('trim',ink,[0,belt+.012,(l+C)/2],[W*.81,.025,l-C],.008)
-    for(const s of [-1,1])f.box('paint',m.paint,[s*w*.86,belt+.09,(l+C)/2],[.122,.23,l-C],.02)
+    for(const s of [-1,1]){f.box('paint',m.paint,[s*w*.86,belt+.09,(l+C)/2],[.122,.23,l-C],.02);yield}
   }
   if(!low&&!truck){
     const roofEdge=C-tail
@@ -250,15 +260,17 @@ function shell(root,m,mat,low,parts){
         const slit=[nose(s*.865,.33,.01),nose(s*.84,.48,.012),nose(s*.82,.595,.013)]
         b.line('trim',ink,slit,.038);b.line('led',0xf1faff,slit.map(([x,y,z])=>[x,y,z-.03]),.009)
       }
+      yield
     }
     if(!low)for(let i=0;i<3;i++)b.line('trim',ink,[-.7,0,.7].map(u=>nose(u,.102+.057*i,.018)),.008)
     b.line('trim',black,[-1,-.75,0,.75,1].map(x=>nose(x,.02,.002)),.025)
   }
-  hatch.finish();f.finish()
+  yield* hatch.finish();yield* f.finish()
   // Apply a continuous bow to the whole coach, trim and lenses included.
   // This keeps every panel joint closed while rolling the upper corners under.
-  root.traverse(obj=>{
-    if(!obj.isMesh)return
+  const meshes=[]
+  root.traverse(obj=>{if(obj.isMesh)meshes.push(obj)})
+  for(const obj of meshes){
     const geo=obj.geometry,a=geo.attributes.position
     const delta=obj.parent===root?0:obj.parent.position.z
     for(let i=0;i<a.count;i++){
@@ -268,25 +280,35 @@ function shell(root,m,mat,low,parts){
       a.setY(i,a.getY(i)-nose*.034*smooth((y-sill)/.45))
     }
     geo.computeVertexNormals()
-  })
+    yield
+  }
 }
-export function makeBody(parent,t,mat,low=false,solids){
+export function* makeBodyJob(parent,t,mat,low=false,solids){
   const m=spec(t),root=group(parent),coach=group(root)
   const parts={root,coach,wheels:[],doors:[],belts:[],pedals:[],wipers:[]}
+  root.visible=false
   if(m.kind!=='boat')for(const z of [-m.base/2,m.base/2])for(const s of m.two?[0]:[-1,1]){
     const r=m.kind==='tractor'&&z<0?.387:m.radius
-    parts.wheels.push(wheel(root,m,s*(m.width/2-(m.kind==='tractor'?.16:.119)),z,r,mat,low))
+    parts.wheels.push(yield* wheel(root,m,s*(m.width/2-(m.kind==='tractor'?.16:.119)),z,r,mat,low))
   }
   if(t.body&&solids?.[t.body]){
     const g=solidGeometry(solids,t.body,low?10:24),size=g.boundingBox.getSize(v());g.center()
     const mesh=new T.Mesh(g,mat.paint.clone());mesh.material.vertexColors=false;mesh.material.color.set(m.paint)
     mesh.scale.set(m.width/size.x,m.height/size.y,m.length/size.z);mesh.position.y=m.height/2+.12;coach.add(mesh)
-  }else if(m.cabin)shell(coach,m,mat,low,parts)
-  else special(coach,m,mat,low,parts)
-  if(!low)interior(coach,m,mat,parts)
+    yield
+  }else if(m.cabin)yield* shell(coach,m,mat,low,parts)
+  else yield* special(coach,m,mat,low,parts)
+  if(!low)yield* interior(coach,m,mat,parts)
+  root.visible=true
   return parts
 }
-function interior(root,m,mat,parts){
+export function makeBody(parent,t,mat,low=false,solids){
+  const job=makeBodyJob(parent,t,mat,low,solids)
+  let step
+  do{step=job.next()}while(!step.done)
+  return step.value
+}
+function* interior(root,m,mat,parts){
   const f=sculpt(root,mat),w=m.width/2,x=seatX(m,-1),z=seatZ(m),h=m.hip,Y=wheelY(m),Z0=wheelZ(m)
   const dash=Z0-.197
   for(const side of m.single?[-1]:[-1,1]){
@@ -307,13 +329,14 @@ function interior(root,m,mat,parts){
       const belt=group(root),b=sculpt(belt,mat)
       b.line('trim',black,[[q+side*.24,h+.58,z+.13],[q+side*.16,h+.48,z-.11],[q-side*.16,h+.085,z-.168],[q-side*.21,h+.039,z],[q+side*.21,h+.074,z-.08]],.023,5)
       b.box('metal',silver,[q-side*.211,h+.044,z],[.045,.073,.025],.007)
-      b.finish();parts.belts.push({side,belt})
+      yield* b.finish();parts.belts.push({side,belt})
     }
+    yield
   }
   if(m.two){
     f.rod('metal',silver,[-.285,Y,Z0],[.285,Y,Z0],.014)
     for(const s of [-1,1])f.rod('trim',black,[s*.18,Y,Z0],[s*.29,Y,Z0],.023)
-    f.finish();return
+    yield* f.finish();return
   }
   if(m.cabin){
     // Sweep the pad, reveal and lower kick panel around the occupants.
@@ -323,8 +346,9 @@ function interior(root,m,mat,parts){
       const [depth,dy]=profile[j]
       return [a*w*.94,Y+dy+.013*a*a-.029*trough,dash+depth+.082*a*a]
     }
-    for(const [from,to,colour] of [[0,4,0x302e30],[4,5,0x15181d],[5,8,saddle],[8,9,ink]])
-      f.add(from===5?'leather':'trim',colour,patch(26,to-from,(u,j)=>dashPoint(u,Math.round(mix(from,to,j)))))
+    for(const [from,to,colour] of [[0,4,0x302e30],[4,5,0x15181d],[5,8,saddle],[8,9,ink]]){
+      f.add(from===5?'leather':'trim',colour,patch(26,to-from,(u,j)=>dashPoint(u,Math.round(mix(from,to,j)))));yield
+    }
     for(const j of [4,5,7])f.line('metal',silver,Array.from({length:12},(_,i)=>dashPoint(i/11,j)),j===5?.006:.003)
     f.box('leather',black,[0,Y-.267,dash-.19],[m.width*.87,.394,.061],.025)
     f.box('leather',ink,[0,h+.011,z-.49],[.298,.298,.342],.062,[-.14,0,0])
@@ -332,6 +356,7 @@ function interior(root,m,mat,parts){
     for(const i of [-1,1]){
       f.box('trim',black,[i*w*.726,Y-.06,dash+.123],[.167,.086,.028],.012)
       for(let j=0;j<4;j++)f.box('metal',0x7c8285,[i*w*.726,Y-.086+j*.018,dash+.142],[.15,.006,.004],0)
+      yield
     }
     f.box('leather',ink,[0,h-.05,z-.24],[.232,.223,.735],.041)
     f.box('metal',silver,[0,h+.062,z-.273],[.19,.016,.24],.007)
@@ -353,7 +378,7 @@ function interior(root,m,mat,parts){
       base.rotation.x=Math.atan2(van?.44:m.kind==='electric'?.775:.67,m.height-belt)
       b.rod('trim',black,[0,0,0],[.456,.053,0],.007)
       b.rod('trim',black,[.124,.04,0],[.566,.05,.015],.012)
-      b.finish();parts.wipers.push(wiper)
+      yield* b.finish();parts.wipers.push(wiper)
     }
   }
   f.rod('trim',black,[x,Y-.138,dash-.035],[x,Y,Z0],.047,12)
@@ -371,7 +396,7 @@ function interior(root,m,mat,parts){
     b.line('metal',0xbcc0c1,[[s*.15,.017,.015],[s*.104,.023,.026],[s*.07,.029,.029],[s*.065,-.034,.029],[s*.03,-.142,.016]],.005)
     b.line('leather',0xb88763,Array.from({length:17},(_,i)=>[s*.158*Math.sin(i*pi/16),.158*Math.cos(i*pi/16),.016]),.0018)
   }
-  b.finish()
+  yield* b.finish()
   const dial=group(root,[x,Y+.049,dash+.096]),g=sculpt(dial,mat)
   g.box('trim',0x10151e,[0,0,0],[.352,.155,.038],.017)
   for(const s of [-1,1]){
@@ -381,7 +406,7 @@ function interior(root,m,mat,parts){
       g.box('dial',i>14?0xf97e4b:0xbad9ea,[s*.081+.052*Math.cos(a),.052*Math.sin(a),.023],[i%4?.005:.011,.002,.002],0,[0,0,a])
     }
   }
-  g.finish()
+  yield* g.finish()
   if(m.cabin&&typeof document!=='undefined'){
     const display=(at,W,H,parent)=>{
       const canvas=document.createElement('canvas');canvas.width=512;canvas.height=208
@@ -394,15 +419,16 @@ function interior(root,m,mat,parts){
     parts.console=display([.016,Y+.025,dash+.169],.317,.159,root)
   }
   const needle=group(dial,[-.081,0,.026]),needleShape=sculpt(needle,mat)
-  needleShape.box('dial',0xff9064,[0,.022,0],[.003,.048,.003],0);needleShape.finish();parts.needle=needle
+  needleShape.box('dial',0xff9064,[0,.022,0],[.003,.048,.003],0);yield* needleShape.finish();parts.needle=needle
   for(const i of [-1,1]){
     const pedal=group(root,[x+i*.086,m.kind==='kart'?.172:.306,z-.64]),b=sculpt(pedal,mat)
     b.rod('metal',silver,[0,0,0],[0,-.084,.02],.008)
-    b.box('trim',black,[0,-.09,.02],[.071,.095,.029],.009,[-.27,0,0]);b.finish();parts.pedals.push({pedal,brake:i<0})
+    b.box('trim',black,[0,-.09,.02],[.071,.095,.029],.009,[-.27,0,0]);yield* b.finish();parts.pedals.push({pedal,brake:i<0})
+    yield
   }
-  f.finish()
+  yield* f.finish()
 }
-function special(root,m,mat,low,parts){
+function* special(root,m,mat,low,parts){
   const f=sculpt(root,mat),{paint:c,kind,base:B,radius:r}=m
   if(m.two){
     const bike=kind==='bicycle',axle=[0,r,B/2],hub=[0,r,-B/2],crank=[0,.295,-.013]
@@ -410,7 +436,7 @@ function special(root,m,mat,low,parts){
     const head=[0,wheelY(m)-.21,-B/2+.115]
     if(bike){
       for(const [a,b] of [[axle,crank],[axle,seat],[seat,head],[crank,head],[seat,crank]])
-        f.rod('paint',c,a,b,.024,10,.017)
+        {f.rod('paint',c,a,b,.024,10,.017);yield}
       for(const [o,R] of [[crank,.098],[axle,.046]])
         f.add('metal',silver,new T.TorusGeometry(R,.009,5,28),[.062,o[1],o[2]],[0,pi/2,0])
       for(const s of [-1,1])f.rod('trim',black,[.062,.295+s*.099,-.013],[.062,r+s*.043,B/2],.005)
@@ -418,8 +444,9 @@ function special(root,m,mat,low,parts){
       for(const s of [-1,1]){
         b.rod('metal',silver,[s*.071,0,0],[s*.071,0,s*.142],.012)
         b.box('trim',black,[s*.117,0,s*.142],[.102,.024,.07],.006)
+        yield
       }
-      b.finish();parts.crank=pedals
+      yield* b.finish();parts.crank=pedals
     }else{
       f.box('trim',ink,[0,.257,.024],[.38,.093,.99],.044)
       f.add('paint',c,new T.SphereGeometry(1,22,14),[0,.489,.304],undefined,[.234,.235,.42])
@@ -428,7 +455,7 @@ function special(root,m,mat,low,parts){
       f.rod('led',0xfcebc3,[0,.83,-.528],[0,.83,-.594],.079,20)
       f.box('rear',0xe94425,[0,.55,.711],[.232,.054,.036],.014)
     }
-    for(const s of [-1,1])f.rod('metal',ink,[s*.047,hub[1],hub[2]],head,.016)
+    for(const s of [-1,1]){f.rod('metal',ink,[s*.047,hub[1],hub[2]],head,.016);yield}
     f.rod('metal',silver,head,stem,.021)
     f.rod('trim',black,[0,m.hip-.035,.09],[0,.4,.052],.021)
   }else if(kind==='boat'){
@@ -439,7 +466,7 @@ function special(root,m,mat,low,parts){
     f.add('paint',c,patch(44,5,hull))
     f.add('trim',0xe2d8be,patch(44,4,(u,h)=>{const [x,y,z]=hull(u,1);return [x*(1-.23*h),mix(y,.06,h),z*(1-.2*h)]}))
     f.add('leather',0x875e3c,new T.CylinderGeometry(1,1,.035,40),[0,.065,0],undefined,[.578,1,1.19])
-    for(const h of [.64,.96])f.line(h>.9?'trim':'metal',h>.9?ink:silver,Array.from({length:41},(_,i)=>hull(i/40,h)),h>.9?.036:.017)
+    for(const h of [.64,.96]){f.line(h>.9?'trim':'metal',h>.9?ink:silver,Array.from({length:41},(_,i)=>hull(i/40,h)),h>.9?.036:.017);yield}
     f.box('trim',ink,[0,.312,1.296],[.31,.394,.324],.073)
     f.box('metal',silver,[0,.044,1.417],[.116,.42,.128],.03)
     f.box('trim',0xece4d4,[0,.475,-.562],[.974,.494,.21],.073)
@@ -451,20 +478,22 @@ function special(root,m,mat,low,parts){
     for(const s of [-1,1]){
       f.box('paint',c,[s*.477,.216,.043],[.297,.185,.65],.069)
       f.line('metal',silver,[[s*.55,.119,.644],[s*.55,.12,.04],[s*.48,.148,-.441],[s*.255,.16,-.815]],.021)
+      yield
     }
     f.box('metal',ink,[0,.344,.718],[.524,.292,.269],.047)
-    for(let i=0;i<7;i++)f.box('metal',silver,[0,.322+i*.021,.746],[.54,.012,.273],0)
+    for(let i=0;i<7;i++){f.box('metal',silver,[0,.322+i*.021,.746],[.54,.012,.273],0);if(i%2)yield}
   }else{
     f.box('trim',black,[0,.442,.03],[.824,.252,2.65],.081)
     f.box('paint',c,[0,.878,-.641],[.871,.748,1.48],.124)
     f.box('trim',ink,[0,.842,-1.381],[.684,.5,.062],.028)
-    for(let i=-7;i<=7;i++)f.box('metal',silver,[i*.041,.836,-1.413],[.012,.418,.01],0)
+    for(let i=-7;i<=7;i++){f.box('metal',silver,[i*.041,.836,-1.413],[.012,.418,.01],0);if(i%3===0)yield}
     f.rod('trim',ink,[.317,1.211,-.488],[.317,1.863,-.488],.043,12)
     for(const s of [-1,1]){
       f.rod('led',0xffebd3,[s*.31,1.117,-1.306],[s*.31,1.117,-1.417],.077,18)
       f.box('paint',c,[s*.734,1.23,.941],[.438,.103,1.076],.039)
       f.rod('trim',ink,[s*.5,.73,.927],[s*.5,2.068,.927],.044)
       f.rod('trim',ink,[s*.5,1.063,-.217],[s*.5,2.068,-.217],.03)
+      yield
     }
     f.box('paint',c,[0,2.113,.376],[1.27,.112,1.521],.049)
     const trailer=group(root,[0,0,1.48]),b=sculpt(trailer,mat);parts.trailer=trailer
@@ -474,12 +503,15 @@ function special(root,m,mat,low,parts){
       for(let j=0;j<3;j++)b.box('leather',0x966b43,[s*.757,.806+j*.135,2.17],[.056,.121,2.46],.012)
       for(const z of [1,2.18,3.34])b.box('metal',ink,[s*.791,.886,z],[.046,.54,.058],.006)
       b.box('trim',0x855939,[0,.922,2.17+s*1.196],[1.49,.429,.055],.012)
-      parts.wheels.push({...wheel(trailer,m,s*.854,2.36,.343,mat,low),front:false})
+      const built=yield* wheel(trailer,m,s*.854,2.36,.343,mat,low)
+      parts.wheels.push({...built,front:false})
+      yield
     }
-    b.finish()
+    yield* b.finish()
   }
   if(kind==='kart'||kind==='tractor')for(const s of [-1,1]){
     f.rod('metal',ink,[-m.width*.44,s<0&&kind==='tractor'?.387:r,s*B/2],[m.width*.44,s<0&&kind==='tractor'?.387:r,s*B/2],.053)
+    yield
   }
-  f.finish()
+  yield* f.finish()
 }

@@ -25,6 +25,8 @@ assert.ok(fingering([38,42,49].map(m=>[0,m,.1,.62,'drums'])).issues.length)
 
 const room=new T.Group(),parts={}
 const update=createInstruments({room,parts,keep:r=>r,contact(){}})
+// Preparation is sliced by wall time. Await the same completion as the viewer.
+await update.prepare()
 for(let i=0;i<20;i++)update({})
 assert.equal(Object.keys(parts).length,7)
 const keyboard=parts.piano.children.find(m=>m.isInstancedMesh&&m.count===88)

@@ -3,7 +3,7 @@ import {layout,generate,instruments} from './machinePlant.js'
 import {broadcasts,receive} from './radio.js'
 import {hubs,modules,motors,lights,displays,sources,controls,sticks,settings} from './machineKit.js'
 import {compile,createRun} from './code.js'
-import {solids} from './places.js'
+import {activeDesk,deskLabel,deskSolid,nearbyPC,seatPC} from './deskstations.js'
 import {sound} from './grid.js'
 import {lookup as finishInfo} from './material-data.js'
 
@@ -654,7 +654,12 @@ export function runDevices(s,dt,sensors={}){
   return world.last
 }
 
-const pc={...solids.computer,y:solids.computer.top}
+function computerPort(s,actor){
+  const pc=actor&&!actor.away&&(seatPC(actor)||nearbyPC(actor,.35,s))||activeDesk(s)
+  const desk=deskSolid(pc,s)
+  if(!desk)throw Error('No open floor space for '+deskLabel(pc)+'.')
+  return {x:desk.x,y:desk.top,z:desk.z}
+}
 function near(a,b,max,name){
   const d=distance(a,b)
   if(!Number.isFinite(d)||d>max)throw Error(name+' is '+(Number.isFinite(d)?digits(d)+' m away':'not located')+', limit '+digits(max)+' m')
@@ -698,6 +703,7 @@ export function transfer(s,who,file,via,target){
       if(stick.p.kind!=='usbStick')throw Error('Use a usbStick')
       const {d,part,at}=stick
       if(stick.box.connected.has(part+'.usb'))throw Error(part+'.usb already plugged in')
+      const pc=computerPort(s,actor)
       near(at,pc,2,part)
       if(hand)near(hand,pc,2,'Computer')
       if(target==='eject'){
@@ -725,6 +731,7 @@ export function transfer(s,who,file,via,target){
       copy={name:media.name,text:media.text,by:media.by}
     }else{
       if(!cablePath(chip,src))throw Error('No cable path from '+via+' to '+target+'.usb with one free computer plug')
+      const pc=computerPort(s,actor)
       near(src.at,pc,src.box.specs.get(src.part).ratings.lengthM,via)
       if(hand)near(hand,pc,2,'Computer')
       copy=fileCopy(s,file)

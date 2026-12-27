@@ -16,9 +16,12 @@ for(const n of ['Leo','Nia']){
         if(s.lines.length>count&&p.action){
           const row=s.lines.at(-1)
           assert.equal(p.held,id)
-          assert.ok(Math.abs((row[2]-.5)*4-p.hand.x)<.002)
-          assert.ok(Math.abs(2.65-2*row[3]-p.hand.y)<.002)
-          assert.ok(Math.abs(p.hand.z+4.1)<.002)
+          // The nib can pivot up, the felt can reach with its upper edge,
+          // and the upright spray nozzle sits above the palm.
+          const contact=p.action.inkEffect
+          assert.ok(Math.abs((row[2]-.5)*4-contact.x)<.001)
+          assert.ok(Math.abs(2.65-2*row[3]-contact.y)<.001)
+          assert.ok(Math.abs(contact.z+4.25)<.001)
         }
       }
       assert.ok(s.lines.length>points.length)

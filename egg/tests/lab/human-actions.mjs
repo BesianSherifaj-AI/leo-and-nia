@@ -161,7 +161,7 @@ export const humanCases={
     if(!c.rising&&c.s.time>1.6&&c.p.fall?.phase==='down'){c.rising=true;enqueue(c.s,c.name,[act('getup')])}
   }}),
   'take-distant':one('take',{target:'ball'},.5,propAt('ball',.125,-.55)),
-  'draw-too-high':one('draw',{target:'board',points:[[.54,.1],[.58,.2]]},.5,boardAt('pen')),
+  'draw-too-high':one('draw',{target:'board',points:[[.54,0],[.58,.2]]},3,boardAt('pen')),
   'walk-steps':one('go',{to:{x:12.45,z:4.2},near:.12},4.4,({s,p})=>{
     set(p,12.45,7.4);put(s,24,0,11,['stone',0,0,0]);put(s,24,0,10,['stone',0,0,0])
   }),

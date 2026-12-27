@@ -83,11 +83,18 @@ class ResidentTest(unittest.TestCase):
             act.checked("site", context, dict(block=command, program="print(1)"), None)
 
     def test_talk_explicit_exit_does_not_start_work(self):
-        r = self.turn("line", dict(say="Mirupafshim! [leave]"), language="Albanian")
+        r = self.turn("line", dict(say="Mirupafshim!", then="leave"), language="Albanian")
         self.assertEqual(r["then"], "finished")
         self.assertEqual(r["say"], "Mirupafshim!")
         self.assertNotIn("steps", r)
         self.assertIn("përballë", str(self.calls[-1][0]))
+
+    def test_bracketed_leave_is_explicit_but_plain_words_are_not(self):
+        r = self.turn("line", dict(say="Mirupafshim! [leave]"), language="Albanian")
+        self.assertEqual((r["then"], r["say"]), ("finished", "Mirupafshim!"))
+        r = self.turn("line", dict(say="I will leave after I look at computer."), language="Albanian")
+        self.assertEqual(r["say"], "I will leave after I look at computer.")
+        self.assertNotIn("then", r)
 
     def test_editor_reports_output_and_preserves_the_file_on_leave(self):
         r = self.turn("code", dict(do="leave"), program="print(7)", app="code", monitor="Finished. Output 7.")
@@ -181,7 +188,7 @@ class ResidentTest(unittest.TestCase):
                 self.assertTrue(resident._fits(dict(wait="pass"), schema))
                 self.assertEqual(self.turn(kind, dict(wait="later 7"))["seconds"], 7)
                 self.assertEqual(self.turn(kind, dict(wait="keep going"))["mode"], "attend")
-                for wait in ("eyes at computer", "focus computer", "look at computer"):
+                for wait in ("eyes at computer", "focus computer", "look at computer", "eyes look computer"):
                     self.assertEqual(self.turn(kind, dict(wait=wait))["edits"], [dict(eyes="look computer")])
                 empty = self.turn(kind, {})
                 self.assertEqual(empty["mode"], "pass")
@@ -322,6 +329,9 @@ class ResidentTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.turn("act", dict(steps=[step], then="finished"))
         self.assertEqual(self.turn("act", dict(steps=[dict(do="go", to="piano")], then="finished"))["steps"][0]["to"], "piano")
+        go = next(row for row in act.steps_schema(BASE, listed=True)["anyOf"]
+                  if row["properties"]["do"].get("enum") == ["go"])
+        self.assertIn("piano", go["properties"]["to"]["enum"])
         with self.assertRaises(ValueError):
             self.turn("move", dict(cell=2))
         with self.assertRaises(ValueError):

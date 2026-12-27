@@ -160,12 +160,12 @@ for(const n of ['Leo','Nia']){
       tick(s,1/60)
       assert.ok(gap(prev,pen)<.09,'pen jumped at '+s.time)
       prev={...pen}
-      // The board is at z -4.1. They stand closer to it while writing.
-      if(s.skills[n].draw?.ok===1&&pen.z> -4.1+.2)retracted=true
+      const tip=p.motor.right.nib?.tip
+      if(s.skills[n].draw?.ok===1&&tip?.z> -4.25+.2)retracted=true
       if(count===s.lines.length)continue
       const [u,v,x,y]=s.lines.at(-1)
-      assert.ok(Math.hypot(4*(u-x),2*(v-y))<.08)
-      assert.ok(gap({x:4*(x-.5),y:2.65-y*2,z:-4.1},pen)<.001)
+      assert.ok(Math.hypot(4*(u-x),2*(v-y))<=.05)
+      assert.ok(tip&&gap({x:4*(x-.5),y:2.65-y*2,z:-4.25},tip)<.001)
     }
     assert.equal(s.skills[n].draw.ok,2)
     assert.ok(retracted)

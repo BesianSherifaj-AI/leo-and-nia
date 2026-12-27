@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {applyImpulse,createWorld,enqueue,halt,snapPose,tick,upgrade} from '../web/engine.js'
-import {carryLimitKg,carryLoadKg,carriedLoads,gravity,impactEnergyJ,massFor,massKg,throwFlight} from '../web/weight.js'
+import {carryLimitKg,carryLoadKg,carriedLoads,gravity,impactEnergyJ,massFor,massKg,throwFlight,sharedLiftMembers,teamHandLiftFacts} from '../web/weight.js'
 import {feelText,stepTouch} from '../web/touch.js'
 import {edgeLoad} from '../web/motion/carry.js'
 import {partSpec} from '../web/circuits.js'
@@ -254,5 +254,39 @@ test('overlapping ordinary takes use a shared load and either resident can cance
       assert.equal(q.held,'cube')
       assert.match(feelText(s,'Leo'),/Shared with Nia/)
     }
+  }
+})
+
+test('a non-cubic imported load uses opposite grips, survives reload and refuses excess on both sides',()=>{
+  for(const kg of [30,32.75]){
+    const s=createWorld(),id='crate88',b=s.items[id]={x:0,y:.14,z:2,kg,half:[.16,.14,.10]}
+    s.people.You.away=true
+    const names=['Leo','Nia']
+    for(const [i,n] of names.entries()){
+      const sign=i?1:-1
+      Object.assign(s.people[n],{x:sign*.5,z:2+sign*.13,yaw:-sign*Math.PI/2})
+      snapPose(s,n)
+      enqueue(s,n,[{op:'take',target:id,partner:names[1-i]}])
+    }
+    assert.equal(massKg(id,b),kg)
+    assert.equal(massFor(s,id),kg)
+    assert.equal(teamHandLiftFacts(s,names,id).missingKg,Math.max(0,kg-32.5))
+    advance(s,3)
+    if(kg>32.5){
+      for(const n of names)assert.match(s.minds[n].result.result,/32.5 kg combined one-hand limit by 0.25 kg/)
+      assert.equal(b.y,.14)
+      assert.deepEqual(sharedLiftMembers(s,id),[])
+      continue
+    }
+    for(const n of names)assert.equal(s.people[n].held,id,s.minds[n].result?.result)
+    assert.deepEqual(sharedLiftMembers(s,id),names)
+    const restored=upgrade(structuredClone(s))
+    advance(restored,.2)
+    assert.equal(carryLoadKg(restored,'Leo')+carryLoadKg(restored,'Nia'),kg)
+    assert.ok(restored.items[id].y>.95)
+    halt(restored,'Leo')
+    for(const n of names)assert.equal(restored.people[n].held,null)
+    advance(restored,2)
+    assert.ok(Math.abs(restored.items[id].y-.14)<.001)
   }
 })

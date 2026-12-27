@@ -215,8 +215,8 @@ function bank(g,i,style){
       const fore=1-ease(u/.18),height=4*dip+2*r
       const atBrow=partAt(87-84*u)
       const front=[
-        [atBrow+side*(.28+abs(r))+.9*sin(u*117),57+34*ease(u/.29)+3*r,86-84*u],
-        [atBrow+side*(13+4*r),64+35*ease(u/.27)+height+side*2,90-85*u+2*r],
+        [atBrow+side*(.46+abs(r))+.7*sin(u*117),58+33*ease(u/.29)+3*r,84-82*u+2*r],
+        [atBrow+side*(13+4*r),65+34*ease(u/.27)+height+side,87-82*u+3*r],
         [atBrow+side*(36+4*swing),62+32*f+height,84-101*u+3*r],
         [side*(62+18*f+3*r),44+24*f+height,67-155*u+2*dip],
         [side*(70+17*f+3*swing),15+16*f+height,49-216*u+5*dip],
@@ -243,13 +243,13 @@ function bank(g,i,style){
       // The curtain divides below the ear. A front bank falls across
       // the collar in three wide waves, separated by shallower sections.
       const fan=u/.24,roll=sin(fan*8+side+.6*r),depth=cos(fan*8+side)
-      const offset=(fan-.5)*33+9*r
-      const arc=[[77,-68,53],[81,-113,66],[85,-161,101],[72,-214,132],
-        [79,-254,149],[88,-304,154],[75,-353,145]]
+      const offset=(fan-.5)*28+8*r
+      const arc=[[76,-68,50],[79,-113,60],[84,-161,91],[76,-214,119],
+        [80,-254,133],[84,-304,140],[76,-353,137]]
       for(let j=0;j<arc.length;j++){
         const [x,y,z]=arc[j],rise=sin(j*1.72+fan*4.8+side*.82)
-        const target=[side*(x+offset+7*roll+9*rise),y+(23*roll+48*r)*j/6,
-          z+7*depth+7*rise+12*r-9*fan]
+        const target=[side*(x+offset+6*roll+6*rise),y+(24*roll+56*r)*j/6,
+          z+6*depth+5*rise+12*r-9*fan]
         const w=j?1:.48
         for(let c=0;c<3;c++)points[j+6][c]=mix(points[j+6][c],target[c],w)
       }
@@ -309,7 +309,8 @@ function bank(g,i,style){
     // card edges. Relax the bound again below the jaw.
     for(const point of points){
       const f=ease((point[1]+115)/64)
-      const limit=94+2*sin(23*u+side)
+      // Roll the outer bank over the crown so stray arcs stay connected.
+      const limit=94+2*sin(23*u+side)-.0055*max(0,point[1]-17)**2
       const d=abs(point[0])-limit
       point[0]-=side*f*.5*(d+Math.sqrt(d*d+26))
     }
@@ -363,10 +364,15 @@ function bank(g,i,style){
     for(let j=0;j<path.length;j++){
       const [x,y,z]=path[j],t=j/(path.length-1)
       const turn=j*1.22+phase+.85*side+lane*.9
-      const swing=wave+8*ease((j-6)/4)
+      const swing=wave+6*ease((j-6)/4)
       points.push([side*(x+5*r+swing*sin(turn)+5*lane),y+3*t*roll+5*r,
         z+wave*cos(turn)+t*(14*r-11*lane)])
     }
+  }
+  // The two banks meet over the ear. Ease the abrupt change of direction
+  // there without moving either the part or the contacts at the collar.
+  if(style==='long'&&u<.62)for(let j=4;j<=5;j++)for(let c=0;c<3;c++){
+    points[j][c]=.76*points[j][c]+.12*(points[j-1][c]+points[j+1][c])
   }
   spline(xyz,at,k,points)
   info[4*i]=(shoulder?8:0)|(over?4:0)
@@ -427,7 +433,7 @@ function crop(g,i,style){
     const fore=ease((z-9)/54)*ease((y-26)/33)
     const spin=.22-.92*top-.39*top*front+.27*tuft*top+.075*jitter
     const wave=.25*tuft+.13*jitter
-    const height=mix(3.6+1.1*r,10.9+1.7*tuft+2.6*r+.65*jitter,top)
+    const height=mix(3.6+1.1*r,10.3+1.5*tuft+2.1*r+.48*jitter,top)
     const bend=sin(x*.092+z*.044)+.5*sin(z*.145-x*.077)
     for(let j=1;j<k;j++){
       const t=j/(k-1),a=spin+wave*t,run=t*reach*(.93-.19*top)
@@ -503,7 +509,7 @@ function crop(g,i,style){
     // maximum preserves the curvature where a lock meets the envelope.
     for(let j=at+3;j<at+k*3;j+=3){
       const X=xyz[j]/32,Z=xyz[j+2]/32
-      const high=110.6-.0058*X*X-.0029*Z*Z+1.4*sin(.14*X+.07*Z)+1.2*r
+      const high=111.8-.0065*X*X-.0032*Z*Z+1.1*sin(.14*X+.07*Z)+1.1*r
       const delta=xyz[j+1]/32-high
       xyz[j+1]-=16*top*(delta+Math.sqrt(delta*delta+5))
     }
@@ -555,7 +561,7 @@ function tufts({xyz,info,k,n}){
     const phase=key*2.399963
     for(const p of locks)for(let j=1;j<k;j++){
       const t=j/(k-1),h=p+j*3,arch=sin(PI*t)
-      const gather=.13*arch+.13*t
+      const gather=.16*arch+.21*t
       for(let c=0;c<3;c++)xyz[h+c]=mix(xyz[h+c],sums[j*3+c],gather)
       xyz[h]+=32*arch*(2.4*sin(phase+4.3*t)+1.8*cos(phase))
       xyz[h+1]+=32*arch*(1.76*cos(phase)+.88*sin(phase+t*4.1))
@@ -580,6 +586,14 @@ function trim({n,k,xyz,info}){
 }
 
 export function comb(source,style,headwear){
+  // The portrait banks are combed offline. Keep the base guides for all
+  // variations, including half-up, fade and the other resident's cut.
+  const fit=style==='long'?source.styles.wave:style==='short'?source.styles.crop:null
+  if(fit){
+    const g={...fit,xyz:fit.xyz.slice(),info:fit.info.slice(),fitted:true}
+    if(headwear==='hood'||headwear==='hat')cover(g,headwear==='hood')
+    return g
+  }
   const base=({bob:'long',curly:'long',curls:'short',fringe:'long',part:'short',fade:'short',halfup:'long',ponytail:'bun',tied:'bun',braid:'bun'})[style]||style
   const original=source.styles[base]
   if(!original)throw Error('Unknown cut '+style)

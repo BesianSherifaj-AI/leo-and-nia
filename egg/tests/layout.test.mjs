@@ -52,9 +52,10 @@ assert(runs.length<=6,`refresh rate exceeded four per second: ${runs.length} in 
 for(let i=1;i<runs.length;i++)assert(runs[i]-runs[i-1]>=250)
 gate.dispose();gate.request();advance(1000);assert.equal(runs.length,5)
 
+let classWrites=0
 class Classes{
   values=new Set()
-  toggle(name,on=!this.values.has(name)){if(on)this.values.add(name);else this.values.delete(name);return on}
+  toggle(name,on=!this.values.has(name)){if(this.values.has(name)!==on)classWrites++;if(on)this.values.add(name);else this.values.delete(name);return on}
   add(name){this.values.add(name)}
   remove(name){this.values.delete(name)}
   contains(name){return this.values.has(name)}
@@ -79,7 +80,9 @@ const fakeWindow={addEventListener:(type,fn)=>winListeners.set(type,[...(winList
 globalThis.document=fakeDocument;globalThis.window=fakeWindow;globalThis.innerWidth=1100;globalThis.getComputedStyle=()=>({direction:'ltr'})
 let active='chat',sleep=[],kept=0
 const {createLayout}=await import('../web/layout.js')
-const layout=createLayout({prefs:{crew:true,side:true},keep:()=>kept++,scene:{sleep:on=>sleep.push(on)},getActivePanel:()=>active})
+const savedPrefs={crew:true,side:true}
+const layout=createLayout({prefs:savedPrefs,keep:()=>kept++,scene:{sleep:on=>sleep.push(on)},getActivePanel:()=>active})
+let beforeWrites=classWrites;layout.apply(false);assert.equal(classWrites,beforeWrites,'unchanged layout wrote classes')
 assert.equal(layout.state('crew'),'normal');assert.equal(layout.state('side'),'normal')
 const press=(code,shift=false,key='')=>{
   let prevented=false
@@ -89,16 +92,17 @@ const press=(code,shift=false,key='')=>{
 }
 assert(press('BracketLeft'));assert.equal(layout.state('crew'),'closed');assert(crewNode.hidden)
 assert(press('BracketLeft',true));assert.equal(layout.state('crew'),'full');assert.equal(layout.visible('side'),false)
-assert(press('Escape'));assert.equal(layout.state('crew'),'normal')
+assert(press('Escape',false,'Escape'));assert.equal(layout.state('crew'),'normal')
 active='settings';assert(press('BracketRight',true));assert.equal(layout.state('side'),'full');assert.deepEqual(sleep,[true])
-assert(press('Escape'));assert.equal(layout.state('side'),'normal');assert.deepEqual(sleep,[true,false])
+assert(press('Escape',false,'Escape'));assert.equal(layout.state('side'),'normal');assert.deepEqual(sleep,[true,false])
 const grip=docListeners.size&&fakeDocument.body.children.find(n=>n.className?.includes('crew')).children[2]
 grip.onpointerdown({clientX:0,currentTarget:grip,pointerId:3,preventDefault(){}})
 for(const fn of docListeners.get('pointermove')||[])fn({clientX:300})
 for(const fn of docListeners.get('pointerup')||[])fn({})
 assert.equal(fakeDocument.documentElement.style.getPropertyValue('--layout-crew'),'300px')
-assert.equal(layout.state('crewWidth'),undefined)
+assert.equal(savedPrefs.crewWidth,300)
 assert.equal(kept>0,true)
+grip.ondblclick({preventDefault(){}});assert.equal(fakeDocument.documentElement.style.getPropertyValue('--layout-crew'),'232px')
 layout.dispose()
 assert.equal((docListeners.get('pointermove')||[]).length,0)
 

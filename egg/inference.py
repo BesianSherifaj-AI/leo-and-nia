@@ -698,12 +698,16 @@ def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thi
     if server.engine != "studio":
         payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
     queued = time.monotonic()
-    _gate.enter(rank, server.slots, timeout)
+    deadline = queued + max(.001, float(timeout))
+    _gate.enter(rank, server.slots, deadline - queued)
     try:
         began = time.monotonic()
         if server is not _server:
             raise RuntimeError("The local model changed while this thought was waiting.")
-        response = server.request("/v1/chat/completions", payload, timeout=timeout)
+        remaining = deadline - began
+        if remaining <= 0:
+            raise TimeoutError("Longer thought reached its time limit while waiting for the model.")
+        response = server.request("/v1/chat/completions", payload, timeout=remaining)
         now = time.monotonic()
     finally:
         _gate.leave(rank)

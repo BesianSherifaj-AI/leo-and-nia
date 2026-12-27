@@ -1,7 +1,7 @@
 // One editor per resident. Only the worker commits edits and advances the devices.
-import {stepProgram,restoreProgram,endProgram,saveFile,programInfo} from './deskprogram.js'
+import {stepDeskPrograms,restoreProgram,endProgram,saveFile,programInfo} from './deskprogram.js'
 import {openDesk} from './deskstate.js'
-import {stations} from './places.js'
+import {nearbyPC,withDesk} from './deskstations.js'
 import {checkThing,sizes} from './things.js'
 import {compileSolid} from './solids.js'
 import {saveAsset,resolve,importSolid} from './shelf.js'
@@ -24,8 +24,7 @@ const done=t=>isMachine(t)&&t.parts?.length&&t.done===t.parts.length
 const built=(s,id)=>s.things?.find(t=>t.id===id&&done(t))
 const atDesk=(s,n)=>{
   if(n==='You')return true
-  const p=s.people?.[n],q=stations.computer[0]
-  return p&&!p.away&&Math.hypot(p.x-q.x,p.z-q.z)<=.35
+  return !!nearbyPC(s.people?.[n],.35,s)
 }
 function fail(text,details={}){throw Object.assign(Error(text),details)}
 const label=(v,max=40)=>{
@@ -70,6 +69,7 @@ export function init(s){
   if(runtime.get(s)===w)return w
   runtime.set(s,w)
   restoreProgram(s)
+  if(s.pcs?.nia?.monitor)withDesk(s,'nia',()=>restoreProgram(s))
   for(const [id,d] of Object.entries(w.devices)){
     if(!built(s,id)){delete w.devices[id];continue}
     d.controls={};d.signals={}
@@ -82,6 +82,10 @@ export function reset(s,kind){
   if(!s.work)return
   if(['Everything','Creations'].includes(kind)){
     endProgram(s);delete s.monitor;delete s.displayLink;delete s.desk;delete s.deskWindows;delete s.deskNotes;delete s.deskPhotos
+    if(s.pcs?.nia?.desk||s.pcs?.nia?.monitor)withDesk(s,'nia',()=>{
+      endProgram(s);delete s.monitor;delete s.displayLink;delete s.desk;delete s.deskWindows
+    })
+    if(s.pcs?.nia)delete s.pcs.nia.eggPower
   }
   dispose(s);resetDevices(s);runtime.delete(s);grips.delete(s)
   if(kind==='Everything')s.work=fresh()
@@ -94,6 +98,7 @@ export function reset(s,kind){
     s.work.rev++
   }
   if(s.screen?.work)s.screen=null
+  if(s.pcs?.nia?.screen?.work)s.pcs.nia.screen=null
   init(s)
 }
 // Match the part transform used by workview, including devices without moving bodies.
@@ -173,7 +178,7 @@ export function availableControls(s,who){
 }
 export function step(s,dt,k){
   if(!(dt>0)||!Number.isFinite(dt)||s.paused||s.practiceRoom)return
-  stepProgram(s,dt)
+  stepDeskPrograms(s,dt)
   if(!s.things?.some(done)&&!Object.keys(s.work?.devices||{}).length)return
   const w=get(s)
   if(grips.get(s)?.size)release(s)
@@ -185,10 +190,12 @@ export function gear(s,id){
   const t=s.things?.find(t=>t.id===id)
   if(!isMachine(t))return {}
   const p=t.big?t:s.items?.[id]||t,d=s.work?.devices?.[id]||{}
+  const display=q=>q?.displayLink?.startsWith(id+'.')&&q.monitor?{part:q.displayLink.slice(id.length+1),frame:q.monitor}:null
+  const linked=display(s)||display(s.pcs?.nia)
   const smoke={}
   for(const [part,at] of Object.entries(d.burnedAt||{}))if(s.time-at<2)smoke[part]=s.time-at
   return {x:p.x,y:p.y,z:p.z,yaw:t.yaw||0,v:t.speedMps||0,done:t.done,on:!!t.on,pose:d.pose||{},smoke,
-    ...(s.displayLink?.startsWith(id+'.')&&s.monitor?{display:{part:s.displayLink.slice(id.length+1),frame:s.monitor}}:{}),
+    ...(linked?{display:linked}:{}),
     massKg:d.massKg,centreM:d.centreM,controls:d.controls||{},damage:d.damage||{},signals:d.signals||{},physics:d.physics,readings:sample(s)[id]||{},
     faults:[...(d.faults||[]),...(d.physicsFaults||[])]}
 }
@@ -248,7 +255,7 @@ function knowledge(s,d,query){
     case 'parts':return Object.keys(parts).join(', ')+'. Ask for one kind or ID to see its pins and sizes.'
     case 'devices':return rows((s.things||[]).filter(t=>done(t)||t.does?.includes('drive')).map(t=>t.id+' '+t.name+' by '+t.by+(isMachine(t)?' ['+t.ref+']':' (legacy drive)')+(s.items?.[t.id]?.hidden?' (stored)':'')))
     case 'files':return rows(Object.entries(s.files||{}).map(([name,f])=>name+' by '+f.by))
-    case 'library':case '':return rows([...Object.values(get(s).shelf).reverse().map(a=>a.ref+' '+a.name+' ('+a.kind+', '+a.by+(a.parent?', from '+a.parent:'')+')'),...Object.values(s.grid?.types||{}).map(a=>a.name+' v'+a.version+' (block, '+a.by+')')])
+    case 'library':case '':return rows([...Object.values(s.madeAssets||{}).reverse().map(a=>'made '+a.hash.slice(0,12)+' '+a.name+' ('+a.kind+', '+a.by+')'),...Object.values(get(s).shelf).reverse().map(a=>a.ref+' '+a.name+' ('+a.kind+', '+a.by+(a.parent?', from '+a.parent:'')+')'),...Object.values(s.grid?.types||{}).map(a=>a.name+' v'+a.version+' (block, '+a.by+')')])
     case 'imports':return rows([...(s.plot?['plot, current rug']:[]),...(s.world||[]).map(w=>'build '+w.id+' '+w.name),...(s.grid?.makes||[]).filter(m=>m.done).map(m=>'site '+m.id+' '+m.name),...(s.forms||[]).map(f=>'form '+f.id+' '+f.shape),...(s.things||[]).map(t=>'thing '+t.id+' '+t.name)])
     case 'design':return rows((d?.data.nodes||d?.data.parts||[]).map(brief))
     case 'links':return rows((d?.data.links||[]).map(l=>l.a+' ↔ '+l.b))

@@ -210,7 +210,7 @@ def _evidence(c, kind, labels):
         if len(a.get("working") or []) >= 4 and all(a["working"][:4]):
             lines.append("All slots are full. Omit note to keep them. To replace one, begin note with its number and a space.")
     if c.get("history"):
-        lines.append("Earlier messages:\n" + act._rows(c, "history", 1 if small else 6, 120 if small else 240))
+        lines.append("Earlier messages:\n" + act._rows(c, "history", 1 if small else 6, 30 if small else 240))
     if c.get("unfinished"):
         lines.append("Cut draft, not submitted. Continue or revise:\n" +
                      act.excerpt(json.dumps(c["unfinished"], ensure_ascii=False), 4200))
@@ -238,22 +238,19 @@ def _evidence(c, kind, labels):
         lines.append("Your last longer thoughts, newest last:\n" + speech(c["thoughtRecall"], 2100 if act.compact(c) else 6500))
     lines.append(act.scene({**c, "goal": ""} if kind=="play" else c))
     if c.get("done"):
-        lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(150 if small else 2800):])
+        lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(100 if small else 2800):])
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
     if kind == "code" and c.get("typed"):
         lines.append("You already typed at this desk, latest last:\n" + "\n".join(tidy(t, 90 if small else 230) for t in c["typed"][-(3 if small else 8):]))
     if kind == "code" and c.get("app"):
-        lines.append("Current window: " + c["app"] + ". Already open. Opening it again runs nothing.")
+        lines.append("Current window: " + c["app"] + ".")
         if c["app"] == "workshop":
             lines.append('Every line for this window goes in sheet: help KIND, new assembly, revise, set t1.lever 1, material save. run is for Python only.')
         elif c["app"] == "model":
             lines.append('Only 3D geometry is evaluated here. For print output or a game, switch with do "open app", name "code".')
-        else:
-            lines.append('To execute source here use do "run", program with Python. Opening a window runs no code.')
         if c.get("monitor"):
             lines.append("Current output: " + act.excerpt(c["monitor"], 650))
-        lines.append('When the result answers your task, {"do":"leave"} closes the session.')
     return "\n".join(t for t in lines if t)
 
 
@@ -440,6 +437,23 @@ def turn(kind, c, voice, ask, said, identity=""):
     order = ordered(kind, c)
     c = {**c, "must": order, "_explained": False, "_cut": None}
     rules, task, fields, options = _request(kind, c)
+    linux = (c.get("linux") or {}) if kind == "code" else {}
+    secret = (c.get("linux") or {}).get("password", "")
+    if linux:
+        if linux.get("input") == "linux":
+            for key in ("app", "monitor", "typed", "workshop", "modelDraft", "workError", "done", "feedback"):
+                c.pop(key, None)
+            if linux.get("privateScreen"):
+                c.pop("image", None)
+        else:
+            task += '\nEgg input. For Arch Linux if installed: {"do":"pc","steps":[{"op":"switch","input":"linux"}]}.'
+            if linux.get("text") and linux["text"] != "Monitor input egg.":
+                task += "\nPrivate computer result: " + act.excerpt(str(linux["text"]), 480)
+        credential = (linux.get("input") == "linux" and linux.get("state") == "on"
+                      and linux.get("installed") is not False and linux.get("hasPassword") is True
+                      and c["name"].lower() == linux.get("pc"))
+        fields.update(do=one([*fields["do"]["enum"], "pc"] if "pc" not in fields["do"]["enum"] else fields["do"]["enum"]),
+                      steps=ability_computer.steps_schema(credential=credential))
     if kind in ("choose", "act", "phrase", "stroke", "code"):
         rules = "Write the answer as one line of compact JSON, without line breaks or extra spaces.\n" + rules
     if v2 and kind == "stroke" and "note" in fields:
@@ -480,14 +494,27 @@ def turn(kind, c, voice, ask, said, identity=""):
     show_workshop = workshop is not None and c.get("app", "workshop") == "workshop"
     if show_workshop:
         import ability_machine
-        if not workshop.get("kind"):
-            rules += "\n" + ability_machine.help_for("assembly")
-        rules += ("\nWind wheel is windWheel, spinning shaft output. A generator takes shaft rotation and supplies electricity. "
-                  "A battery stores it and starts full. Check chargingA and chargeJ on the stand. A motor consumes power. "
-                  "Water flows from tank through connected outlets and inlets. Use stand before and after setting a valve.")
+        small = act.compact(c)
+        if small:
+            rules += '\nUse wait "help workshop machine", "help workshop solid" or "help workshop parts".'
+        else:
+            if not workshop.get("kind"):
+                rules += "\n" + ability_machine.help_for("assembly")
+            rules += ("\nWind wheel is windWheel, spinning shaft output. A generator takes shaft rotation and supplies electricity. "
+                      "A battery stores it and starts full. Check chargingA and chargeJ on the stand. A motor consumes power. "
+                      "Water flows from tank through connected outlets and inlets. Use stand before and after setting a valve.")
         if hasattr(make, "SHEET"):
             sheet = make.SHEET
-            if workshop.get("kind") == "assembly":
+            if small:
+                sheet = "Workshop sheets use semicolon-separated commands. Metres, x right, y up, z back."
+                if c.get("help") not in ("workshop machine", "workshop solid", "workshop parts"):
+                    if workshop.get("kind") != "solid":
+                        sheet += ("\nMachine editor: new assembly NAME; add ID KIND X Y Z; mount FRAME ID; "
+                                  "power BATTERY LOAD; wire A.PIN B.PIN; fit A.PIN B.PIN; test; save; build.")
+                    if workshop.get("kind") != "assembly":
+                        sheet += ("\nSolid editor: new solid NAME; box ID W H D X Y Z; test; save. "
+                                  "saveTurn takes a name and profile of 3–12 radius-height pairs to revolve.")
+            elif workshop.get("kind") == "assembly":
                 sheet = sheet.partition("Solid editor")[0]
             elif workshop.get("kind") == "solid":
                 sheet = sheet.partition("Machine editor")[0] + "Solid editor" + sheet.partition("Solid editor")[2]
@@ -496,7 +523,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                     'For machines use sheet ending in test; save; build. Inspect via ops. Python commands: '
                     + ", ".join(fields["do"]["enum"][:-1]) + '. Leave exits this session.\n')
         rules += "\n" + make.RULES
-        if not workshop.get("kind") and hasattr(make, "SOLID") and hasattr(make, "MACHINE"):
+        if not small and not workshop.get("kind") and hasattr(make, "SOLID") and hasattr(make, "MACHINE"):
             # A new, empty editor offers both vocabularies. Its first operation
             # determines which of them will work for the rest of this batch.
             rules += "\nSolid tools: " + make.SOLID + "\nAssembly tools: " + make.MACHINE
@@ -508,7 +535,10 @@ def turn(kind, c, voice, ask, said, identity=""):
             task += ('Machine chip at 10 Hz. Sheet: program FILE def tick():|STATEMENT|STATEMENT ; '
                      'transfer FILE DEVICE.CABLE DEVICE.CHIP . Use | for indented lines. '
                      'read("in"/"in2") and write("out"/"out2",value). Cable .a or .b must be wired to chip.usb and within 2 m of computer.\n')
-        task += make.words_for(workshop).removeprefix(make.RULES) if hasattr(make, "words_for") else str(workshop.get("summary") or "")
+        if small:
+            task += act.excerpt(str(workshop.get("summary") or ""), 850)
+        else:
+            task += make.words_for(workshop).removeprefix(make.RULES) if hasattr(make, "words_for") else str(workshop.get("summary") or "")
     spoken = "reply" if kind == "hear" else "say"
     if not c.get("muted") and (v2 or not c.get("quiet")):
         fields[spoken] = words(580 if kind == "reply" else 480 if kind == "hear" else 360)
@@ -516,6 +546,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     c["_focusIds"] = ids
     if v2:
         fields.pop("gesture", None)  # All live gestures belong to the bracketed line.
+        task += "\nOptional square brackets before words choose body movements. Voice: quieter, louder, slower, faster, higher, lower or pause. Omit brackets for no gesture."
         fields = {"focus": one(["", *ids]), **fields}
         if kind in ("choose", "act", "line") and not c.get("private"):
             fields["nextStep"] = words(160)
@@ -575,6 +606,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         if "saveTurn" in fields:
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
+        if "pc" in actions:
+            ways.append((("do", "steps"), {**plain, "do": one(["pc"]), "steps": fields["steps"]}))
         if "replace" in actions and v2:
             # Bind both pieces to a single edit. The underlying editor still
             # requires the resident's exact old text to occur just once.
@@ -746,6 +779,8 @@ def turn(kind, c, voice, ask, said, identity=""):
     if act.compact(c):
         options["tokens"] = min(options["tokens"], 900)
     def read(raw):
+        if linux and isinstance(raw, dict) and getattr(raw, "cut", None) and (str(raw.get("do", "")).lower() == "pc" or "steps" in raw or "step" in raw):
+            return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
         source_cut = getattr(raw, "cut", None)
         parsed = repair.read(raw, schema)
         if isinstance(raw, dict) and not isinstance(raw, repair.Answer) and not source_cut:
@@ -753,10 +788,12 @@ def turn(kind, c, voice, ask, said, identity=""):
                 return _read(kind, c, raw, schema, spoken, workshop, said, quick)
         if parsed.problem:
             fact = speech("That answer was unclear; nothing was done.", 120)
-            return {"mode": "pass", "text": "", "seconds": 0, spoken: fact}
+            return {"mode": "attend" if parsed.cut else "pass", "text": "", "seconds": 0, spoken: fact}
         cut = source_cut or parsed.cut
         if cut:
             row = dict(parsed)
+            if linux and (str(row.get("do", "")).lower() == "pc" or "steps" in row or "step" in row):
+                return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
             if "together" in row or "timed" in row:
                 raise ValueError("The timed decision was cut before it was complete.")
             if row.get("then") == "finished":
@@ -767,7 +804,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                 result = _read(kind, {**c, "_cut":cut}, row, schema, spoken, workshop, said, quick)
             except (ValueError, KeyError) as error:
                 # Incomplete prerequisites cannot be filled in by the host.
-                return dict(mode="attend", cut=cut, unfinished=row, problem=str(error)[:180])
+                return dict(mode="attend", cut=cut, unfinished=ability_computer.scrub(row, secret),
+                            problem=ability_computer.scrub(str(error), secret)[:180])
             result["cut"] = cut
             return result
         return _read(kind, c, parsed, schema, spoken, workshop, said, quick)
@@ -783,8 +821,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         else:
             has_plan = (isinstance(raw, dict) and any(str(k).strip().lower() in ("together", "mine") for k in raw)
                         or isinstance(raw, str) and re.search(r'\b(?:together|mine)\b\s*["\']?\s*:', raw, re.I))
-            attempt = "" if has_plan else json.dumps(raw, ensure_ascii=False)[:500] + " "
-            told = text + "\n\nYour answer " + attempt + "could not be used: " + str(e) + " Nothing of it happened."
+            attempt = "" if linux or has_plan else ability_computer.scrub(json.dumps(raw, ensure_ascii=False), secret)[:500] + " "
+            told = text + "\n\nYour answer " + attempt + "could not be used: " + ability_computer.scrub(str(e), secret) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
                      "or report the obstacle truthfully.")
@@ -805,6 +843,8 @@ def turn(kind, c, voice, ask, said, identity=""):
             if kind == "act" and c.get("stepSucceeded") and c.get("done"):
                 return dict(closeFromRecord=True, steps=[])
             if isinstance(retry, dict) and not isinstance(retry, repair.Answer):
+                if secret:
+                    raise ValueError(ability_computer.scrub(str(second), secret)) from None
                 raise
             return {"mode": "pass", "text": "", "seconds": 0,
                     spoken: speech("That answer was unclear; nothing was done.", 120)}
@@ -823,6 +863,18 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     raw = deepcopy(raw)
     if not isinstance(raw, dict):
         raise ValueError("Expected a decision object.")
+    linux = (c.get("linux") or {}) if kind == "code" else {}
+    secret = (c.get("linux") or {}).get("password", "")
+    pc_steps = None
+    if kind == "code" and str(raw.get("do", "")).lower() == "pc":
+        if not linux:
+            raise ValueError("Sit at a computer before using pc.")
+        if "steps" in raw and "step" in raw:
+            raise ValueError("Use one step field for the computer batch.")
+        raw["do"] = raw["do"].lower()
+        value = raw.pop("steps", raw.pop("step", None))
+        pc_steps = ability_computer.parse_steps(value, secret)
+    raw = ability_computer.scrub(raw, secret)
     deep_thought = raw.pop("think") if isinstance(raw.get("think"), dict) else None
     if deep_thought is not None and not _fits(deep_thought, schema["properties"].get("think", {})):
         raise ValueError("Invalid longer thought request.")
@@ -915,8 +967,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if any(_recited(raw.get(k)) for k in (spoken, "thought", "think", "goal", "idea", "mind", "nextStep")):
         raise ValueError("Those are your private instructions. Use your own words, or leave them out.")
     supplied = spoken in raw
-    if kind == "line" and "then" not in raw and re.search(r"\[leave\]\s*$", str(raw.get(spoken) or "")):
-        raw["then"], raw[spoken] = "leave", raw[spoken][:raw[spoken].rindex("[")]
+    if kind == "line" and "then" not in raw and isinstance(raw.get(spoken), str):
+        prefix, marker, cue = raw[spoken].rpartition("[")
+        if marker and cue == "leave]":
+            raw["then"], raw[spoken] = "leave", prefix.rstrip()
     line = _spoken(raw.pop(spoken, ""), said)
     intention = raw.pop("nextStep", None)
     lesson = raw.pop("lesson", None)
@@ -929,10 +983,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if wait:
         if wait.isascii() and wait.isdigit():
             wait = "later " + wait
-        # Looking is asked for in many words. It is the same look.
-        look = re.fullmatch(r"(?:focus(?: on)?|eyes (?:at|on|to)|look (?:at|to)) (\S.*)", wait)
-        if look and old is None:
-            wait = "eyes look " + look[1]
+        targets = [name for name in (*c.get("places", ()), *c.get("people", ()), *c.get("small", ()), *(c.get("_focusIds") or {})) if isinstance(name, str)]
+        aliases = {alias.casefold(): "eyes look " + target for target in dict.fromkeys(targets)
+                   for alias in ("eyes at " + target, "focus " + target, "look at " + target)}
+        wait = aliases.get(wait.casefold(), wait)
         if wait == "keep going" and old is None:
             wait = "attend"  # Going on without a piece of work yet: the same question comes back.
         if wait == "pause" and "lesson" not in schema["properties"]:
@@ -1024,4 +1078,7 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         out["edits"] = edits
     for row in [out, *out.get("steps", [])]:
         attach(row)
+    out = ability_computer.scrub(out, secret)
+    if out.get("do") == "pc":
+        out["steps"] = pc_steps
     return out

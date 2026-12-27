@@ -275,7 +275,8 @@ export function evaluate(s,c,log){
     case 'viewer-question':finished=lightAnswer(said(n),s.sky.lights)===true;reason=finished?'Identified ocean lights':'Ocean lights not identified';break
   }
   const limits=log.stop&&log.stop!=='idle'?log.stop:null
-  const pending=!!limits||!!log.pending?.length||Object.values(s.minds).some(m=>m.doing||m.pair||m.pending?.length||m.asks?.length)
+  const exhausted=Object.values(s.minds).some(m=>m.tasks?.some(q=>/Reached the \d+-turn limit/.test(q.result||'')))
+  const pending=!!limits&&!exhausted||!!log.pending?.length||Object.values(s.minds).some(m=>m.doing||m.pair||m.pending?.length||m.asks?.length)
   const decisions=calls.flatMap(({name,kind,reply:q})=>{
     if(!q)return []
     const choice=q.mode==='decline'||q.kind==='no'||q.answer==='no'||q.accept===false?'declined':

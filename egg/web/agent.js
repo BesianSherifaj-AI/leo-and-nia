@@ -23,6 +23,7 @@ import {hairHelp} from './hair-choice.js'
 import {hairJob} from './hair-mirror.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
+import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './deskstations.js'
 import {scheduleStep} from './together.js'
 import {animalFacts,animalsNear} from './animals.js'
 
@@ -70,7 +71,7 @@ const side=(p,q)=>{
   return Math.abs(a)<28?'ahead':Math.abs(a)>150?'behind you':(Math.abs(a)>100?'behind you to the ':Math.abs(a)<62?'ahead to the ':'to the ')+(a>0?'right':'left')
 }
 const metres=d=>d<1?'right next to you':(d<10?d.toFixed(1):Math.round(d))+' m away'
-export const indoors={table:[3.45,1.05],bench:[-3,-1.5],'big board':[0,-4.1],piano:[-5.45,.9],garden:[4.3,3.4],'game table':[.9,3.1],lamp:[-5.05,-2.75],telescope:[5.6,-.75],computer:[-5.92,-1.15],machine:[5.95,1.25],kitchen:[3.2,5.2],chest:[-3.4,5.3],hoop:[4.95,-3.05],gallery:[-4.3,-5.4],rug:[-3.1,3.1]}
+export const indoors={table:[3.45,1.05],bench:[-3,-1.5],'big board':[0,-4.1],piano:[-5.45,.9],garden:[4.3,3.4],'game table':[.9,3.1],lamp:[-5.05,-2.75],telescope:[5.6,-.75],computer:[-5.92,-1.15],'nia computer':[-4,1],machine:[5.95,1.25],kitchen:[3.2,5.2],chest:[-3.4,5.3],hoop:[4.95,-3.05],gallery:[-4.3,-5.4],rug:[-3.1,3.1]}
 const official={'game table':'game',machine:'fabricator',oven:'kitchen',stove:'kitchen',pc:'computer'}
 export const thingName=(s,t)=>s.things.filter(o=>o.name===t.name).length>1?t.name+' '+t.id:t.name
 const partNames=new Set(['lever','button','door','note','dial','counter','toggle','chip','chest','sign'])
@@ -127,10 +128,14 @@ export function candidates(s,n){
     const t=kindOf(id)==='thing'&&byId(s,id)
     if(t?.big)continue
     add('thing:'+id,t?thingName(s,t):label(s,id),b,()=>[
-      liesOn(b)?'On '+liesOn(b):'',t&&text(t.what,120),t?.on?'Switched on':''])
+      liesOn(b,s)?'On '+liesOn(b,s):'',t&&text(t.what,120),t?.on?'Switched on':''])
   }
   for(const t of s.things)if(t.big)add('thing:'+t.id,thingName(s,t),t,()=>[text(t.what,120),t.rider&&'Rider: '+t.rider,t.on?'Switched on':''])
-  for(const [name,[x,z]] of Object.entries(indoors))add('thing:place:'+name,name,{x,z,y:name==='big board'?1.65:name==='computer'?1.15:undefined},()=>[])
+  for(const [name,[x,z]] of Object.entries(indoors)){
+    const pc=pcForStation(name),desk=pc&&deskSolid(pc,s)
+    if(pc&&!desk)continue
+    add('thing:place:'+name,name,{x:desk?.x??x,z:desk?.z??z,y:name==='big board'?1.65:pc?1.15:undefined},()=>pc?[s.pcs?.[pc]?.input==='linux'?'Arch Linux display':'Egg tools display']:[])
+  }
   if(!s.practiceRoom)add('thing:place:clock','clock',{x:0,y:3.72,z:6.55},()=>[])
   for(const [name,q] of Object.entries(worldLandmarks(s)))add('thing:place:'+name,name,q,()=>[q.about])
   if(s.flag)add('thing:flag','flag',s.flag,()=>['The host’s flag'])
@@ -170,7 +175,7 @@ export function surroundings(s,n){
     if(who&&!s.people[who].away){if(dist(p,b)<14)near.push([dist(p,b)+1,label+': '+who+' has it']);continue}
     if(!items[label]||dist(p,b)<dist(p,items[label]))items[label]=b
   }
-  for(const [label,b] of Object.entries(items)){names.small.push(label);if(dist(p,b)<16||zone(b)===place)add(label,b,liesOn(b)?', on '+liesOn(b):'')}
+  for(const [label,b] of Object.entries(items)){names.small.push(label);if(dist(p,b)<16||zone(b)===place)add(label,b,liesOn(b,s)?', on '+liesOn(b,s):'')}
   for(const a of animalsNear(s,n,12)){names.animals.push(a.name);names.small.push(a.name);if(a.distance<20)add(a.name,a,', '+a.mode+', hunger '+Math.round(a.hunger)+'/100')}
   // What lies in the chest of the Egg, and fruit that was eaten and is growing back.
   for(const t of storeAt(s,'egg').things){names.small.push(t.name);near.push([6,t.name+': in the chest in the Egg'])}
@@ -178,7 +183,12 @@ export function surroundings(s,n){
   for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t)}
   names.usable.push(...modelActions(s,n))
   for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t))
-  for(const [label,[x,z]] of Object.entries(indoors)){names.places.push(official[label]||label);if(place!=='out')add(label,{x,z})}
+  for(const [label,[x,z]] of Object.entries(indoors)){
+    const pc=pcForStation(label),desk=pc&&deskSolid(pc,s)
+    if(pc&&!desk)continue
+    names.places.push(official[label]||label)
+    if(place!=='out')add(label,desk||{x,z})
+  }
   names.places.push('home')
   for(const [label,t] of Object.entries(worldLandmarks(s))){names.places.push(label);if(place!=='in'||label==='door')add(label,t)}
   if(s.flag){names.places.push('flag');add('the flag your host has put up',s.flag)}
@@ -210,7 +220,7 @@ export function whereText(s,n){
     const {metres,seconds}=homeTrip(p)
     spot+=' (home about '+metres+' m, '+seconds+' s on foot'+(s.locked?', door locked':'')+')'
   }
-  return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockText(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
+  return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated==='computer'?'sitting at '+deskLabel(seatPC(p))+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockText(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
     (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')
 }
 function helpState(s,n,id,around){
@@ -223,10 +233,15 @@ function helpState(s,n,id,around){
     if(!shown)return 'Current location unconfirmed.'
     return who?'Held by '+who+'. It must be released or offered first.':p.held&&p.heldLeft?'Both hands are full.':'Visible, at '+metres(dist(p,b))+'.'
   }
-  const station=name.replace(/^thing:place:/,''),kind={computer:'computer',piano:'music',kitchen:'cook',telescope:'stargaze',hoop:'hoops'}[station]
+  const station=name.replace(/^thing:place:/,''),pc=pcForStation(station),kind={piano:'music',kitchen:'cook',telescope:'stargaze',hoop:'hoops'}[station]
+  if(pc){
+    const who=chairUser(s,pc,n),linux=s.pcs?.[pc]?.input==='linux',screen=eggDesk(s,pc).screen
+    if(!deskSolid(pc,s))return 'No open floor space for '+deskLabel(pc)+'.'
+    return deskLabel(pc)+(who?' is occupied by '+(who==='You'?'the host':who):' is available to you')+'. Display: '+(linux?'Arch Linux.':'Egg tools.')+(!linux&&screen?.by===n?' Last screen: '+text(screen.text,250):'')
+  }
   if(kind){
     const busy=Object.keys(s.minds).some(k=>k!==n&&s.minds[k].doing?.kind===kind)
-    return station+(busy?' is in use.':' is available.')+(station==='computer'&&s.screen?.by===n?' Last screen: '+text(s.screen.text,250):'')
+    return station+(busy?' is in use.':' is available.')
   }
   const part=around.parts.find(o=>o.name===name||'thing:part:'+o.at.join(',')===name)
   if(part&&sightLine(s,n).sees(part.q,null,true))return part.name+' is '+(part.on?'on':'off')+'.'
@@ -243,6 +258,7 @@ export function scene(s,n,attention,helpId){
     const help=helpId&&helpState(s,n,helpId,{parts})
     const people=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away),animals=animalsNear(s,n,12).filter(visible)
     const places=new Set([...Object.keys(indoors).map(k=>official[k]||k),...Object.keys(worldLandmarks(s)),'home','garden board'])
+    if(!deskSolid('nia',s))places.delete('nia computer')
     if(s.flag)places.add('flag')
     for(const site of s.grid.makes)if(site.name&&(site.by===n||visible({x:(site.x+site.w/2)*B,z:(site.z+site.d/2)*B})))places.add(site.name)
     for(const w of s.world.slice(-5))if(w.by===n||visible(lots[w.lot]))places.add(w.name)
@@ -310,9 +326,10 @@ export function scene(s,n,attention,helpId){
 
 // What there is because somebody made it, in a few lines.
 function modelActions(s,n){
-  if(!s.modelLibrary?.length)return []
+  const imported=Object.values(s.madeAssets||{}).filter(a=>a.by===n).slice(-5).map(a=>'made '+a.hash.slice(0,12))
+  if(!s.modelLibrary?.length)return imported
   const mine=w=>w.by?.split(' & ').includes(n)
-  return [...s.modelLibrary.filter(mine).slice(-8).map(w=>'display '+w.id),...s.world.filter(mine).slice(-6).map(w=>'shelve '+w.id)]
+  return [...imported,...s.modelLibrary.filter(mine).slice(-8).map(w=>'display '+w.id),...s.world.filter(mine).slice(-6).map(w=>'shelve '+w.id)]
 }
 export function madeText(s,n){
   const out=[],by=q=>q.by===n?'yours':q.by?'by '+q.by:'',row=(head,list)=>list.length&&out.push(head+': '+list.join(', '))
@@ -413,6 +430,7 @@ export function compile(s,n,step){
     case 'kick':up();return job('kick the football to '+step.to,[{op:'kick',to:ref(step.to),power:step.power??50,lift:step.power>70?14:4}])
     case 'use':{
       if(/^(display|shelve) [0-9]+$/.test(step.what))return job(step.what,[{op:'ship',target:step.what}])
+      if(/^made [0-9a-f]{12}$/i.test(step.what))return job(step.what,[{op:'fire',to:step.what}])
       const f=find(step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim
       if(f.part){up();return job('use '+step.what,[{op:'press',at:f.part.at}])}
       if(!f.thing)return {text:'use '+step.what,ops:[],result:'There is nothing like that here',bad:true}

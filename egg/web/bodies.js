@@ -13,8 +13,17 @@ export function bodyPose(p,k){
   if(k===1)return p
   // The floor, seat and any working grip stay at their actual world coordinates.
   const seat=(p.sitProgress||0)*((p.seatContact?.y??.5)-p.y),rise=seat*(1-k)
-  const to=(v,side)=>!v||p.motor?.[side]?.busy||(side==='right'?p.held||p.lower:p.heldLeft||p.brace)?v:
-    {...v,x:p.x+(v.x-p.x)*k,y:p.y+(v.y-p.y)*k+rise,z:p.z+(v.z-p.z)*k}
+  const to=(v,side)=>{
+    const motor=p.motor?.[side]
+    if(!v||(side==='right'?p.held||p.lower:p.heldLeft||p.brace))return v
+    // A resting palm keeps its size through the transfer onto the thigh.
+    const supported=p.sitProgress&&motor?.support
+    if(motor?.busy&&!supported)return v
+    const free=supported?1-p.sitProgress:1
+    if(!free)return v
+    const size=1+(k-1)*free
+    return {...v,x:p.x+(v.x-p.x)*size,y:p.y+(v.y-p.y)*size+rise*free,z:p.z+(v.z-p.z)*size}
+  }
   return {...p,size:k,crouch:(p.crouch||0)-rise/k,hand:to(p.hand,'right'),left:to(p.left,'left'),
     elbows:p.elbows&&{left:to(p.elbows.left,'left'),right:to(p.elbows.right,'right')}}
 }
@@ -57,7 +66,7 @@ export function looseHands(p){
   }
   return motor===p.motor?p:{...p,motor}
 }
-export function createBodies(scene,{quality='high',prepare}={}){
+export function createBodies(scene,{quality='high',prepare,parallelWear=false}={}){
   const all=new Map()
   function drop(name){
     const o=all.get(name);if(!o)return
@@ -81,14 +90,16 @@ export function createBodies(scene,{quality='high',prepare}={}){
       o.body.setLook(look)
       return o.pending=Promise.resolve()
     }
-    o.pending=loadHuman(who,look,{quality}).then(async body=>{
+    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear}).then(async body=>{
       if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
       try{
         const motion=createMotion(body,{defer:true}),soft=createSoft(body,{firm:body.who==='leo'}),face=createFace(body,{name})
         // Soft tissue installs shader hooks. Compile the finished material.
-        await prepare?.(body.root)
         body.wear?.setPreparation(prepare)
+        // The wardrobe stages new meshes independently. Link skin while
+        // those files are arriving, then reveal only the complete outfit.
+        await Promise.all([prepare?.(body.root),body.wear?.ready])
         if(o.gone||o.ticket!==ticket)return body.dispose()
         if(o.look!==look)body.setLook(o.look)
         const old=o.body

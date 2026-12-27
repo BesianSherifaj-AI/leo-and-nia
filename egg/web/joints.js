@@ -103,7 +103,7 @@ export function createJointPass(body){
   const vec=()=>root.position.clone(),quat=()=>root.quaternion.clone()
   const world=root.getWorldQuaternion(quat()).invert()
   const turn=quat(),inv=quat(),trial=quat(),e=root.rotation.clone(),axis=vec(),normal=vec(),dir=vec()
-  const soles=[],pelvis=bones.pelvis,clearance=createClearance(body)
+  const soles=[],pelvis=bones.pelvis,clearance=createClearance(body,shoulderExtension)
   for(const [name,bone] of Object.entries(bones)){
     const spec=jointRange(name),bind=rest[name]
     if(!spec||!bind)continue
@@ -126,7 +126,10 @@ export function createJointPass(body){
       j.distal=rest[(spec===adultJoints.elbow?'hand':'foot')+k].p.clone().normalize()
     }
     if(spec===adultJoints.ankle&&body.marks?.['sole'+k]){
-      soles.push({side:k==='_l'?'left':'right',bone,mark:vec().fromArray(body.marks['sole'+k])})
+      const marks=[]
+      for(const name of ['heel','ball','toe'])if(body.marks[name+k])
+        marks.push({link:name==='heel'?bone:bones['ball'+k],at:vec().fromArray(body.marks[name+k])})
+      soles.push({side:k==='_l'?'left':'right',bone,mark:vec().fromArray(body.marks['sole'+k]),marks})
     }
     const lower=/^(thigh|calf|foot|ball|spine)_/.test(name)
     if(lower)base.push(j)
@@ -216,17 +219,29 @@ export function createJointPass(body){
   const error=vec(),point=vec(),delta=vec()
   function support(p){
     if(!p?.feet||!pelvis||p.air||p.ride)return
-    let count=0
+    let count=0,rise=-Infinity
     error.set(0,0,0)
-    for(const {side,bone,mark} of soles){
+    for(const {side,bone,mark,marks} of soles){
       const f=p.feet[side]
       if(f?.support!==1)continue
       bone.updateWorldMatrix(true,false)
       point.copy(mark).applyMatrix4(bone.matrixWorld)
       delta.subVectors(f,point)
-      if(Number.isFinite(delta.lengthSq())){error.add(delta);count++}
+      if(!Number.isFinite(delta.lengthSq()))continue
+      error.add(delta);count++
+      if(f.slope||!marks.length)continue
+      const floor=f.y+(f.pivot||0)*Math.sin(f.roll||0)
+      rise=Math.max(rise,floor-point.y)
+      let previous=bone
+      for(const {link,at} of marks){
+        if(link!==previous){link.updateWorldMatrix(false,false);previous=link}
+        rise=Math.max(rise,floor-point.copy(at).applyMatrix4(link.matrixWorld).y)
+      }
     }
-    if(!count||error.lengthSq()<1e-10)return
+    if(!count)return
+    // Keep the lowest loaded heel or toe on the support under ankle limits.
+    if(rise>-Infinity)error.y=Math.max(error.y,rise*count)
+    if(error.lengthSq()<1e-10)return
     // Translate the whole articulated chain to its loaded contact. During
     // double support the equal-weight solution minimizes both sole errors.
     pelvis.parent.getWorldQuaternion(inv).invert()
@@ -241,6 +256,7 @@ export function createJointPass(body){
     const step=dt>1e-8&&Number.isFinite(dt)?dt:0
     const budget=previousDt?(step+previousDt)*.5:step
     if(phase==='distal'||phase==='all')clearance.reset()
+    const boardGrip=phase==='distal'&&p?.motor?.right?.nib?.board&&p.action?.op==='draw'
     for(const j of phases[phase]){
       const {bone}=j
       if(!bone.position.equals(j.p)){
@@ -267,6 +283,7 @@ export function createJointPass(body){
           j.highX=x+stopArc((spec.x[1]-.0001)*rad-x,a,dt)
         }
       }
+      if(boardGrip&&j.name==='upperarm_r')clearance.align(bone,p.hand)
       project(j,target)
       if(ready&&step){
         if(!target.equals(j.last)||j.x||j.y||j.z)advance(j,step,budget)

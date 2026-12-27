@@ -4,6 +4,7 @@ import {dateText,clockText} from './clock.js'
 import {worldLandmarks} from './places.js'
 import {sheet,editCell} from './apps/table.js'
 import {queryRows} from './apps/database.js'
+import {deskPower} from './deskstate.js'
 
 export const writers=['text','table','wiki','diary','database','slides','notes','maker']
 export function documentAction(s,p,app,body,by,literal){
@@ -71,8 +72,9 @@ export function documentAction(s,p,app,body,by,literal){
   if(app==='slides'){
     const pages=text.split(/\n---\n/)
     tab.page=Math.min(pages.length-1,tab.page||0)
-    if(op==='stop')delete s.pc.slide
-    if(tab.live&&body)s.pc.slide={by,page:tab.page,total:pages.length,text:pages[tab.page].slice(0,1700)}
+    const pc=deskPower(s,true)
+    if(op==='stop')delete pc.slide
+    if(tab.live&&body)pc.slide={by,at:s.time,page:tab.page,total:pages.length,text:pages[tab.page].slice(0,1700)}
     extra.pages=pages.map(t=>t.split('\n')[0].slice(0,45))
   }
   if(app==='notes')extra.notes=allNotes(s,p)

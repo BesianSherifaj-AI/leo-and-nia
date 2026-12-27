@@ -1,4 +1,4 @@
-import {h,button,group,row,note} from './ui.js'
+import {h,button,group,row,note,text} from './ui.js'
 
 export function animalPanel(c,room){
   let selected='hen'
@@ -21,8 +21,8 @@ export function animalPanel(c,room){
         field,button('Rename',()=>send('name',a.id,field.value)),button('Feed',()=>room.send('animals',{action:'feed',animal:a.id,food:foodFor[a.kind]||'grain'})),button('Call',()=>send('call',a.id)),button('Remove',()=>send('remove',a.id)))
     })
   },()=>JSON.stringify((roster().list||[]).map(a=>[a.id,a.name])),'ul.rows')
-  c.bind(()=>{for(const a of roster().list||[]){const node=details.get(a.id);if(node)node.textContent=a.kind+' · '+a.mode+' · hunger '+Math.round(a.hunger||0)+'/100 · sleep '+Math.round(a.sleep||0)+'/100'}})
-  c.bind(()=>{const enabled=roster().enabled;status.textContent=enabled?'Animals are active.':'Animal simulation is off.'})
+  c.bind(()=>{for(const a of roster().list||[]){const node=details.get(a.id);if(node)text(node,a.kind+' · '+a.mode+' · hunger '+Math.round(a.hunger||0)+'/100 · sleep '+Math.round(a.sleep||0)+'/100')}})
+  c.bind(()=>{const enabled=roster().enabled;text(status,enabled?'Animals are active.':'Animal simulation is off.')})
   return [h('h2',null,'Animals'),group('Habitat',note('Four hens, a cock, a dog, a cat, songbirds, fish and returning food insects live in the world. Removed animals move to a safe habitat.'),
     c.toggle('Animal simulation on',()=>!!roster().enabled,on=>send(on?'on':'off'))),
     group('Add an animal',species,h('label.field',null,h('span',null,'Name'),name),row(button('Add',()=>{room.send('animals',{action:'add',kind:selected,name:name.value});name.value=''}))),group('Animal roster',status,rows)]

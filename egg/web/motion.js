@@ -1,4 +1,4 @@
-import {trunkPose,spineAngle,supportedHeight} from './motion/posture.js'
+import {trunkPose,spineAngle,supportedHeight,separateRoll} from './motion/posture.js'
 import {Vector3,Quaternion,Euler} from './vendor/three.module.min.js'
 import {createBeaters,createSpoon} from './motion/props.js'
 import {createArms} from './arms.js'
@@ -58,6 +58,9 @@ function makeLeg(body,sign,bind){
   const ankleAngles=new Euler(0,0,0,'YXZ'),relative=Q(),ankleRange=adultJoints.ankle
   const invFoot=bind[foot.name].clone().invert(),invShin=bind[knee.name].clone().invert()
   const deg=Math.PI/180
+  const heel=mark(marks?.['heel'+k],sole),fore=rest[ball.name].p
+  const pad=mark(marks?.['ball'+k],V()),height=V()
+  let floorY
   function placeAnkle(){
     relative.copy(bind[knee.name]).multiply(delta.copy(shinQ).invert()).multiply(nominal).multiply(invFoot)
     ankleAngles.setFromQuaternion(relative,'YXZ')
@@ -67,6 +70,14 @@ function makeLeg(body,sign,bind){
     if(x===ankleAngles.x&&y===ankleAngles.y&&z===ankleAngles.z)return false
     footQ.copy(shinQ).multiply(invShin).multiply(relative.setFromEuler(ankleAngles)).multiply(bind[foot.name])
     tmp.copy(sole).applyQuaternion(footQ).negate().add(contact)
+    // When the shin reaches dorsiflexion, roll onto the ball of this
+    // shoe before solving the other leg. Raising the pelvis instead
+    // would drop the whole body as soon as support switches.
+    if(floorY!==-Infinity){
+      const low=Math.min(height.copy(heel).applyQuaternion(footQ).y,
+        height.copy(fore).applyQuaternion(footQ).y+height.copy(pad).applyQuaternion(toeQ).y)
+      tmp.y=Math.max(tmp.y,floorY-low)
+    }
     if(ankle.distanceToSquared(tmp)<1e-8)return false
     ankle.copy(tmp)
     return true
@@ -84,6 +95,8 @@ function makeLeg(body,sign,bind){
       footQ.copy(yawQ).multiply(delta.setFromAxisAngle(X,roll)).multiply(bind[foot.name])
       if(finite(f))toLocal(ankle,f)
       else ankle.set(.103*sign,0,-.012)
+      const transfer=separateRoll(p)
+      floorY=!transfer||!f||f.slope||p.ride||p.air?-Infinity:ankle.y+(f.pivot||0)*Math.sin(roll)/(body.root.scale.x||1)
       contact.copy(ankle);nominal.copy(footQ)
       ankle.sub(tmp.copy(sole).applyQuaternion(footQ))
       toeQ.copy(yawQ).multiply(delta.setFromAxisAngle(X,Math.max(f?.slope||0,roll))).multiply(bind[ball.name])
@@ -103,9 +116,11 @@ function makeLeg(body,sign,bind){
       const out=clamp((p.crouch||0)/.62)*(floor?.54:p.action?.op==='push'?.025:.18)
       // Measure the knee's shortest arc from the turning hips. The route
       // heading can already be across the half-turn while the hips follow.
-      if(p.motor?.approach)planeQ.setFromAxisAngle(Y,-p.motor.approach.yaw)
-      else planeQ.identity()
-      planeQ.slerp(yawQ,.65).multiply(delta.setFromAxisAngle(Y,-sign*out))
+      const heading=-(p.motor?.approach?.yaw||0)
+      const angle=p.yaw-(p.feet?.[side]?.yaw??p.yaw)-heading
+      const travel=p.action?.op==='blocks'?.42:.72
+      const swivel=clamp(Math.atan2(Math.sin(angle),Math.cos(angle))*.65,-travel,travel)
+      planeQ.setFromAxisAngle(Y,heading+swivel-sign*out)
       pole.set(sign*.045,0,-1).applyQuaternion(planeQ)
       pole.addScaledVector(axis,-pole.dot(axis))
       if(finite(hint)){

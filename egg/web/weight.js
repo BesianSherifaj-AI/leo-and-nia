@@ -47,18 +47,23 @@ export const materialBounce=material=>own(materialRestitution,String(material||'
 
 function explicitMass(item,s){
   if(!item||typeof item!=='object')return 0
-  const explicit=positive(item.massKg)||positive(item.mass)
+  const explicit=positive(item.massKg)||positive(item.kg)||positive(item.mass)
   if(explicit)return explicit
   const material=item.material??item.mat
   if(!material)return 0
   const volume=positive(item.volumeM3)||positive(item.volume)||
-    (volumeOf(item.size)||volumeOf(item.dimensions))*shapeFraction(item.shape)
+    (volumeOf(item.size)||volumeOf(item.dimensions)||8*volumeOf(item.half))*shapeFraction(item.shape)
   return materialMassKg(material,volume,s)
 }
 
 export function massKg(id,item,s){
   const explicit=explicitMass(item,s)
   if(explicit)return explicit
+  if(s&&kindOf(id)==='thing'){
+    const t=s.things?.find(row=>row.id===id)
+    const kg=t&&(explicitMass(t,s)||cachedAssemblyMass(t,s))
+    if(kg)return kg
+  }
   const known=positive(own(furnitureMassKg,id)??own(furnitureMassKg,kindOf(id))??itemMass[id])
   if(known)return known
   return .3
@@ -91,12 +96,7 @@ function cachedAssemblyMass(t,s){
 }
 
 // A made object's pose and its material recipe live in separate records.
-export function massFor(s,id){
-  const b=s.items?.[id],explicit=explicitMass(b,s)
-  if(explicit)return explicit
-  const t=kindOf(id)==='thing'?s.things?.find(row=>row.id===id):null
-  return (t&&(explicitMass(t,s)||cachedAssemblyMass(t,s)))||massKg(id)
-}
+export const massFor=(s,id)=>massKg(id,s.items?.[id],s)
 
 export function bodyMassKg(s,n){
   return Math.min(MAX_MASS_KG,70*lookSize(s,n)**3)
@@ -110,12 +110,20 @@ export function carryLimitKg(s,n){
 
 export const handLimitKg=(s,n)=>carryLimitKg(s,n)/2
 
+export const teamHandLimitKg=(s,names)=>[...new Set(Array.isArray(names)?names:[])].reduce((sum,n)=>
+  sum+(s.people?.[n]?handLimitKg(s,n):0),0)
+
+export function sharedLiftMembers(s,id){
+  const row=s.items?.[id]?.carriers??s.sharedLifts?.[id]
+  return Array.isArray(row)?row:row?.members||[]
+}
+
 export function carriedLoads(s,n,out={}){
   const p=s.people?.[n]
   const rightId=p?.held,leftId=p?.heldLeft,brace=!!rightId&&p.brace==='left'&&!leftId
   const share=brace?carryShareKg(s,n,rightId)/2:0
-  out.right=brace?share:rightId?massFor(s,rightId):0
-  out.left=brace?share:leftId?massFor(s,leftId):0
+  out.right=brace?share:rightId?carryShareKg(s,n,rightId):0
+  out.left=brace?share:leftId?carryShareKg(s,n,leftId):0
   out.total=out.right+out.left
   return out
 }
@@ -124,13 +132,14 @@ export function carryShareKg(s,n,id){
   const team=s.items?.[id]?.carriers,kg=massFor(s,id)
   if(!Array.isArray(team)||team.length!==2||!team.includes(n))return kg
   const [a,b]=team
-  if(a===b||s.people?.[a]?.held!==id||s.people?.[b]?.held!==id)return kg
+  const p=s.people?.[a],q=s.people?.[b]
+  if(a===b||!p||!q||p.held!==id&&p.heldLeft!==id||q.held!==id&&q.heldLeft!==id)return kg
   return kg*carryLimitKg(s,n)/(carryLimitKg(s,a)+carryLimitKg(s,b))
 }
 
 export function carryLoadKg(s,n){
   const p=s.people?.[n],id=p?.held,left=p?.heldLeft
-  return (id?carryShareKg(s,n,id):0)+(left?massFor(s,left):0)+
+  return (id?carryShareKg(s,n,id):0)+(left?carryShareKg(s,n,left):0)+
     (p?.belt?massFor(s,p.belt):0)+(p?.pocket?massFor(s,p.pocket):0)
 }
 export const carryPace=(s,n)=>carryLoadKg(s,n)>carryLimitKg(s,n)/2?.65:1
@@ -142,6 +151,13 @@ export function teamLiftFacts(s,names,id){
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined limit.`:
       `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined limit by ${rounded(gap)} kg.`}
+}
+
+export function teamHandLiftFacts(s,names,id){
+  const load=massFor(s,id),limit=teamHandLimitKg(s,names),gap=Math.max(0,load-limit)
+  return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
+    text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined one-hand limit.`:
+      `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined one-hand limit by ${rounded(gap)} kg.`}
 }
 
 export function liftFacts(s,n,id,{both=false}={}){

@@ -9,6 +9,7 @@ import {refused} from './workFeedback.js'
 import {modelBusy,modelTurn} from './modeller.js'
 import {startTyping,deskAction,recordScreen,openApp} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
+import {chairUser,deskDistance,deskLabel,deskPC,deskSpot,pcForStation,pcNames,seatPC,stationForPC,withDesk} from './deskstations.js'
 import {workApply} from './workbench.js'
 import {makerInput,controlReading} from './makerInput.js'
 import {editRefused,sheetRequest} from './workshop.js'
@@ -67,7 +68,9 @@ export function peerOf(s,n){
   const list=around(s,n);return list.find(k=>open(s,k))||list[0]
 }
 // How many can use one place at the same time.
-const room={music:22,hoops:1,garden:2,stargaze:1,weather:1,computer:1,cook:1,lights:1,gallery:2,snack:2,nap:1}
+const room={music:22,hoops:1,garden:2,stargaze:1,weather:1,computer:2,cook:1,lights:1,gallery:2,snack:2,nap:1}
+const freeDesk=(s,n,pc)=>deskSpot(pc,s)&&!chairUser(s,pc,n)&&!Object.entries(s.minds).some(([who,m])=>
+  who!==n&&!s.people[who]?.away&&m.doing?.kind==='computer'&&m.doing.deskPC===pc)
 export const boardFor=(s,n,a)=>{
   // With the door locked, a board on the other side of it is no choice.
   const p=s.people[n],near=q=>Math.hypot(q.x,q.z)<7,shut=id=>s.locked&&p&&near(boardSpots.find(b=>b.id===id))!==near(p)
@@ -85,6 +88,7 @@ const pictureKey=g=>String(g.id)+' · '+String(g.title||'Untitled').slice(0,70)
 export function targetsByActivity(s,n){
   return {
     snack:['apple','orange'].filter(id=>!s.items[id]?.hidden&&(!owner(s,id)||owner(s,id)===n)),
+    computer:pcNames.filter(pc=>freeDesk(s,n,pc)).map(pc=>pc+' computer'),
     lights:[...moods],emote:[...emotes],wander:['garden','telescope','stage','gallery','piano','lamp'],
     watch:others(s,n).filter(k=>!s.people[k].away&&!s.people[k].asleep),
     outside:Object.keys(worldLandmarks(s)),gallery:s.gallery.slice(-16).map(pictureKey),
@@ -106,7 +110,7 @@ export function possible(s,n){
   if(free&&!busy(s,n,'game').length)out.push('game')
   if(free)out.push('talk','highfive')
   if(!full('stargaze'))out.push('stargaze')
-  if(!s.locked||Math.hypot(p.x,p.z)<7){if(!full('computer'))out.push('computer');if(!full('cook')&&!s.pot)out.push('cook')}
+  if(!s.locked||Math.hypot(p.x,p.z)<7){if(pcNames.some(pc=>freeDesk(s,n,pc)))out.push('computer');if(!full('cook')&&!s.pot)out.push('cook')}
   if(s.gallery.length&&!full('gallery'))out.push('gallery')
   if(!full('nap')&&!Object.values(s.people).some(q=>q.seated&&q!==p))out.push('nap')
   if(['apple','orange'].some(id=>!s.items[id].hidden&&(!owner(s,id)||owner(s,id)===n)))out.push('snack')
@@ -658,7 +662,13 @@ const own={
   },
   // A real computer with real programs. The screen is all they get to see.
   computer(s,n,a){
-    const p=s.people[n];a.log??=[]
+    const p=s.people[n],wanted=deskPC(s,n)
+    a.deskPC??=(pcNames.includes(a.pc)?a.pc:pcForStation(a.pick))||[wanted,...pcNames.filter(pc=>pc!==wanted)].find(pc=>freeDesk(s,n,pc))
+    if(!a.deskPC)return {fail:'Both computer stations are occupied.'}
+    const pc=a.deskPC,target=stationForPC(pc)
+    if(!deskSpot(pc,s))return {fail:'No open floor space for '+deskLabel(pc)+'.'}
+    a.log??=[]
+    return withDesk(s,pc,()=>{
     if(a.next?.do==='workshop'){
       const ops=a.next.workshop?.ops
       if(!ops?.length||ops.length===1&&['refuse','nothing','leave'].includes(ops[0].op)){
@@ -688,23 +698,29 @@ const own={
       if(a.readMore?.length&&!a.next){a.readNote=line;a.next={do:'run',program:a.readMore.shift(),rest:true};a.typed=true}
       else{a.log.push(line);delete a.readMore}
     }
-    if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    if(a.then){
+      if(s.screen?.by===n)s.screen.off=s.time
+      return seatPC(p)===pc?act([{op:'stand'}]):done
+    }
     // Ask before rearranging the maker's hands for more typing.
     if(a.fabricated&&!a.next){a.fabricated=false;return {need:'code'}}
     // A portable device can be carried to the desk for a real cable transfer.
     if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&isMachine(t)))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
-    if(down(p)&&p.seated!=='computer')return act([{op:'stand'}])
-    if(!near(p,'computer',.12))return act([{op:'station',target:'computer'}])
-    if(['sit','stand','stand up'].includes(a.next?.do)){const op=a.next.do.split(' ')[0];a.next=null;a.upright=op==='stand';return act([op==='sit'?{op,target:'computer'}:{op}])}
+    if(down(p)&&seatPC(p)!==pc)return act([{op:'stand'}])
+    const who=!down(p)&&chairUser(s,pc,n)
+    if(who)return {fail:(who==='You'?'The host':who)+' occupies the space at '+deskLabel(pc)+'.'}
+    if(!down(p)&&deskDistance(p,pc,s)>.12)return act([{op:'station',target}])
+    if(['sit','stand','stand up'].includes(a.next?.do)){const op=a.next.do.split(' ')[0];a.next=null;a.upright=op==='stand';return act([op==='sit'?{op,target}:{op}])}
     // Desk work starts on the chair, as it starts with the steps to get there. Whoever prefers to stand says so.
     if(!a.upright&&!a.typed&&!down(p)&&(a.seats||0)<2&&!Object.entries(s.people).some(([who,q])=>who!==n&&!q.away&&dist(q,p)<.5)){
-      a.seats=(a.seats||0)+1;return act([{op:'sit',target:'computer'}])
+      a.seats=(a.seats||0)+1;return act([{op:'sit',target}])
     }
     if(modelBusy(s,n))return wait(.2)
-    if(a.next&&!a.typed){a.typed=true;return act([{op:'type',seconds:startTyping(s,n,a,a.next),standing:!!a.upright}])}
+    if(a.next&&!a.typed){a.typed=true;return act([{op:'type',pc,seconds:startTyping(s,n,a,a.next),standing:!!a.upright}])}
     if(a.next){const r=a.next;a.next=null;a.typed=false;return compute(s,n,a,r)||wait(.4)}
     return {need:'code'}
+    })
   },
   wander(s,n,a){
     const go=a.pick==='stage'?{op:'go',to:a.pick}:{op:'station',target:a.pick}
@@ -891,7 +907,10 @@ export function next(s,n){
     }
     if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
-    if(m.result&&!m.result.ok){a.fails++;a.why=m.result.result}
+    if(m.result&&!m.result.ok){
+      a.fails++;a.why=m.result.result
+      if(a.kind==='computer'&&m.result.op==='type')a.typed=false
+    }
     else if(a.fails)a.fails-=.5
     a.sent=undefined
     if(a.fails>5)return {fail:a.why}

@@ -30,6 +30,8 @@ def who(c):
     out = [f"You are {c['name']}. {tidy(c.get('persona'), 400)} You live with {peers}."]
     if me.get("model"):
         out.append("Your model is " + tidy(me["model"], 60) + ".")
+    if me.get("eyesUnavailable"):
+        out.append("Your eyes do not work.")
     if me.get("place"):
         out.append("Host PC location" + (" (private)" if me.get("hide") else "") + ": " + tidy(me["place"], 60))
     if me.get("sync"):
@@ -52,8 +54,12 @@ def story(c, limit, current=""):
             source.reverse()
         for item in source:
             if isinstance(item, dict):
+                if item.get("private") is True:
+                    continue
                 item = item.get("text", "")
             if not isinstance(item, str):
+                continue
+            if re.match(r"^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):", item):
                 continue
             if re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s+", "", item) in repeated:
                 continue
@@ -80,18 +86,32 @@ def story(c, limit, current=""):
     today = recent(today_source, max(0, today_share - 12))
     if today:
         sections.append("TODAY, in your own words\n" + "\n".join(today))
-    long_rows = recent(c.get("long"), max(0, long_share - 160))
-    past = tidy(c.get("past"), 9000)
-    archived = recent(c.get("archive"), 740)
+    uncertain = bool(c.get("privacyUncertain"))
+    pages = c.get("pages") if not uncertain and isinstance(c.get("pages"), dict) else {}
+    page_rows = []
+    if pages.get("self"):
+        page_rows.append("About myself: " + tidy(pages["self"], 800))
+    for key, label in (("people", "People"), ("places", "Places"), ("skills", "Skills")):
+        page_rows.extend(label + ": " + tidy(row, 220) for row in (pages.get(key) or []) if isinstance(row, str))
+    page_budget = int(long_share * .38)
+    page_lines = recent(page_rows, max(0, page_budget - 16), newest=False)
+    archive_source = c.get("archive") if not uncertain and isinstance(c.get("archive"), list) else []
+    archived = recent(archive_source[:5], min(740, max(0, int(long_share * .25) - 65)))
+    long_rows = recent(c.get("long") if not uncertain else [], max(0, int(long_share * .2) - 12))
+    past = tidy(c.get("past") if not uncertain else "", 9000)
+    past_budget = max(0, long_share - page_budget - len("\n".join(archived)) - len("\n".join(long_rows)) - 120)
     long_parts = []
-    if past:
-        long_parts.append("Earlier life: " + past)
-    long_parts.extend(long_rows)
+    if page_lines:
+        long_parts.extend(page_lines)
+    if long_rows:
+        long_parts.extend(long_rows)
     if archived:
         long_parts.append("Archived rows found for your word; these are old memories:\n" + "\n".join(archived))
+    if past and past_budget:
+        long_parts.append("Earlier life: " + past[-max(1, past_budget):])
     if long_parts:
         text = "\n".join(long_parts)
-        sections.append("LONG MEMORY (old notes; verify against what is true now)\n" + text[-long_share:])
+        sections.append("LONG MEMORY (old notes; verify against what is true now)\n" + text[:max(0, long_share - 55)])
     return ("YOUR LIFE SO FAR\n" + "\n\n".join(sections) + "\n\nRIGHT NOW\n") if sections else ""
 
 

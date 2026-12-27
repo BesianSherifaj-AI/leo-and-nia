@@ -11,7 +11,8 @@ import {production,themes,screens} from './studiowire.js'
 import {connect} from './remote.js'
 import {watchViewer} from './recorder.js'
 import {createStageCast} from './stagecast.js'
-import {createScene} from './scene.js'
+import {createSceneAsync} from './scene.js'
+import {people} from './picture-entry.js'
 import {curtain} from './curtain.js'
 import {createDirector,lensOf} from './director.js'
 import {protectedAreas,fov} from './framing.js'
@@ -31,16 +32,19 @@ const upright=q.get('shape')==='upright'
 if(upright)document.documentElement.dataset.shape='upright'
 let width=innerWidth,height=innerHeight
 const viewport=()=>width/Math.max(1,height)
-new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.contentRect.height}).observe($('world'))
+const worldSize=new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.contentRect.height})
+worldSize.observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const scene=createScene($('world'),()=>{},false,null,{ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
+const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,fps,people,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
+let measureAfter=Infinity
+curtain(building,()=>room.s,document.body,fps).then(()=>{measureAfter=performance.now()+3000})
+const scene=await building
 if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
 const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
 scene.hear(sound.mouth)
-curtain(scene,()=>room.s,document.body)
 const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''
@@ -185,7 +189,7 @@ function caption(s){
   }
 }
 let hint=0
-setInterval(()=>{const [a,b]=hints[hint++%hints.length];text($('hint').firstElementChild,a);text($('hint').lastElementChild,b)},9000)
+const hintTimer=setInterval(()=>{const [a,b]=hints[hint++%hints.length];text($('hint').firstElementChild,a);text($('hint').lastElementChild,b)},9000)
 text($('hint').firstElementChild,hints[0][0]);text($('hint').lastElementChild,hints[0][1]);hint=1
 
 const buffer=replayBuffer()
@@ -225,9 +229,9 @@ const room=connect(viewer,{
 })
 const stopPageRecorder=watchViewer(room,'stream')
 addEventListener('pagehide',stopPageRecorder,{once:true})
-let lastCast,last=performance.now(),slowFrames=0,frames=0,since=last
+let lastCast,last=performance.now(),frames=0,since=last,animation
 function frame(now){
-  requestAnimationFrame(frame)
+  animation=requestAnimationFrame(frame)
   if(now-last<1000/fps-3)return
   const dt=Math.min(.1,(now-last)/1000);last=now
   const source=room.view()
@@ -239,7 +243,11 @@ function frame(now){
     $('replay').hidden=!buffer.active
     document.body.classList.toggle('playing-back',buffer.active);layoutAt=0
   }
-  if(program.screen!=='live')return arenaCast.hide()
+  if(program.screen!=='live'){
+    arenaCast.hide()
+    if(scene.picture.loading)scene.render(source,'Orbit',dt)
+    return
+  }
   // One replay at a time. The studio's replay wins over the arena's slow motion.
   if(buffer.active)arenaCast.hide()
   const {s,view:arenaView}=buffer.active?{s:played}:arenaCast(played,dt,scene.setShot)
@@ -260,16 +268,15 @@ function frame(now){
     caption(s);showAlert(now)
     if(!stage)placeOverlay(s,now)
   }
-  // A steady picture matters more than resolution. Step down once if needed.
+  // The same governor as the studio owns quality and recovery.
+  if(now<measureAfter||document.hidden){since=now;frames=0;return}
   frames++
   if(now-since>8000){
     const rate=frames*1000/(now-since);frames=0;since=now
-    slowFrames=rate<fps*.72&&!document.hidden?slowFrames+1:0
-    if(slowFrames>=3&&tier!=='low'){tier=tier==='high'?'medium':'low';scene.setQuality(...tiers[tier]);slowFrames=0}
     window.rate=Math.round(rate)
   }
 }
-requestAnimationFrame(frame)
+animation=requestAnimationFrame(frame)
 window.egg={room,scene,director,sound}
 
 // Paginate the current spoken piece at word boundaries. Re-measure only
@@ -342,6 +349,13 @@ const observe=new ResizeObserver(entries=>{
   }
 })
 for(const b of boxes)observe.observe(b.node)
+function closeView(e){
+  if(e.persisted)return
+  removeEventListener('pagehide',closeView)
+  cancelAnimationFrame(animation);clearInterval(hintTimer)
+  worldSize.disconnect();observe.disconnect();scene.dispose()
+}
+addEventListener('pagehide',closeView)
 const overlaps=(a,b)=>a[0]<b[2]+.008&&a[2]>b[0]-.008&&a[1]<b[3]+.012&&a[3]>b[1]-.012
 let layoutAt=0
 function placeOverlay(s,now){

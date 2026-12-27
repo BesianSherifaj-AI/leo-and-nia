@@ -1,6 +1,7 @@
 // Headless render path. Reduce observations online so a long run has bounded memory.
 import {Vector3,Quaternion} from '../../web/vendor/three.module.min.js'
-import {tick,jointLimits} from '../../web/engine.js'
+import {tick,jointLimits,createWorld,enqueue,halt,snapPose,applyImpulse} from '../../web/engine.js'
+import {stations} from '../../web/places.js'
 import {createFace} from '../../web/face.js'
 import {createMotion} from '../../web/motion.js'
 import {looseHands} from '../../web/bodies.js'
@@ -51,7 +52,7 @@ async function rig(name){
   root.updateMatrixWorld(true)
   return {...source,root,model:root.children[0],bones,settle:restingArms(bones,source.rest)}
 }
-export async function observer(job,name,out,{strip=false,onPose}={}){
+export async function observer(job,name,out,{strip=false,onPose,stanceLimit=3}={}){
   const body=await rig(name)
   body.shapes=[];body.model.userData.fit={studio:true}
   const m=createMotion(body,{defer:true}),face=createFace(body,{name})
@@ -113,7 +114,7 @@ export async function observer(job,name,out,{strip=false,onPose}={}){
         mark.fromArray(body.marks['sole'+k]).applyMatrix4(body.bones['foot'+k].matrixWorld)
         const base=plant[k]
         if(!base||base.id!==f.contact)plant[k]={id:f.contact,x:mark.x,z:mark.z}
-        else check('sole'+k,'stanceCm',100*Math.hypot(mark.x-base.x,mark.z-base.z),3)
+        else check('sole'+k,'stanceCm',100*Math.hypot(mark.x-base.x,mark.z-base.z),stanceLimit)
         check('sole'+k,'anchorCm',100*Math.hypot(mark.x-f.x,mark.z-f.z),3)
       }else delete plant[k]
       if(strip&&side===strip&&!(frame%6))console.log(job+'/'+side,time.toFixed(2),...[knee,elbow,flex('pelvis','spine_03','head'),pos.pelvis.y*100,pos[h].y*100].map(Math.round))
@@ -126,6 +127,57 @@ export async function observer(job,name,out,{strip=false,onPose}={}){
     frame++;out.frames++
   }
 }
+// Five timings per transfer and resident, including sparse viewer frames.
+// Assert the transfer happened, so a rejected command cannot pass as idle.
+export async function transitions(out=summary()){
+  for(const name of ['Leo','Nia'])for(const mode of ['stand-run','run-stop','carry-turn','type-push'])for(let variant=0;variant<5;variant++){
+    const s=createWorld(),p=s.people[name],speed=[1,1,3,3,10][variant]
+    const job=mode+'/'+name+'/'+variant
+    const see=await observer(job,name,out,{stanceLimit:2.5})
+    s.settings={...s.settings,speed}
+    for(const n in s.people)if(n!==name)s.people[n].away=true
+    Object.assign(p,{x:0,z:2,yaw:0})
+    const run={op:'go',how:'run',to:{x:(variant-2)*.16,z:-2},near:.12}
+    let actions
+    if(mode==='stand-run'){
+      Object.assign(p,{x:-3,z:-.835,yaw:Math.PI})
+      run.to={x:-2.7+.11*variant,z:2.8}
+      actions=[{op:'sit',target:'bench'},{op:'stand'},run]
+    }else if(mode==='carry-turn'){
+      Object.assign(s.items.cube,{x:0,y:.26,z:1.46})
+      actions=[{op:'take',target:'cube'},{op:'turn',amount:[-135,-70,45,95,165][variant]}]
+    }else if(mode==='type-push'){
+      Object.assign(p,stations.computer[0])
+      actions=[{op:'sit',target:'computer'},{op:'type',text:'task '.repeat(12),seconds:4}]
+    }else actions=[run]
+    snapPose(s,name)
+    enqueue(s,name,actions)
+    let triggered=false,loaded=false,rocked=false
+    const frames=mode==='run-stop'?108:mode==='type-push'?300:235
+    for(let i=0;i<=frames;i++){
+      if(i)tick(s,1/60)
+      if(i%speed===0)see({s,p,dt:1/60})
+      if(triggered){
+        const sway=p.motor?.seatSway
+        if(sway&&Math.hypot(sway.x,sway.z)>.005)rocked=true
+        continue
+      }
+      if(mode==='stand-run'){
+        loaded||=!!p.seatContact
+        triggered=loaded&&p.action?.op==='go'&&p.z>-.5
+      }else if(mode==='run-stop'&&p.z<1.4-.21*variant){
+        halt(s,name);triggered=true
+      }else if(mode==='carry-turn')triggered=p.held==='cube'&&Math.abs(p.yaw)>.4
+      else if(mode==='type-push'&&p.action?.op==='type'&&p.motor.instrument==='desk'&&p.action.t>.55+variant*.12){
+        triggered=applyImpulse(s,name,{x:variant%2?-36:36,z:variant*9-18})
+      }
+    }
+    if(mode==='type-push'&&!rocked)throw Error(job+' missed the seated impulse')
+    if(!triggered)throw Error(job+' did not reach transfer: '+JSON.stringify(s.minds[name].result))
+  }
+  return out
+}
+
 export async function runBench({keys=Object.keys(scenes),speeds=[1,3,10],strip=false,all=false}={}){
   const out=summary()
   for(const key of keys)for(const name of ['Leo','Nia'])for(const speed of speeds){
@@ -136,6 +188,7 @@ export async function runBench({keys=Object.keys(scenes),speeds=[1,3,10],strip=f
     }
   }
   if(all){
+    await transitions(out)
     const {humanCases,runHumanCase}=await import('./human-actions.mjs')
     for(const key of Object.keys(humanCases))for(const name of ['Leo','Nia'])for(const speed of speeds){
       const see=await observer('op-'+key+'/'+name+'/'+speed,name,out)
@@ -150,15 +203,23 @@ export function table(out,n=20){
 // Report worker pose time, fitted skeleton time and the default world separately.
 // Do not combine the sampled stages into a single tail percentile.
 export async function timing(){
-  const {createWorld,snapPose}=await import('../../web/engine.js')
+  const {createWorld,snapPose,enqueue}=await import('../../web/engine.js')
   const {stepFeet}=await import('../../web/stride.js')
   const {solveHands}=await import('../../web/hands.js')
   const {balance,stepTouch,resolvePairs}=await import('../../web/touch.js')
   const {constrainJoints}=await import('../../web/joints.js')
-  const s=createWorld(),world=createWorld(),dt=.015,people=[]
+  const {PerformanceObserver}=await import('node:perf_hooks')
+  const s=createWorld(),world=createWorld(),dt=.015,people=[],names=['Leo','Nia']
+  world.people.You.away=true
+  for(const [i,n] of names.entries()){
+    Object.assign(world.people[n],{x:i?.49:-.52,z:2.21,yaw:0})
+    snapPose(world,n)
+    const walks=Array.from({length:24},(_,j)=>({op:'walk',amount:j%2?-1.6:1.6}))
+    enqueue(world,n,walks);enqueue(world,n,walks)
+  }
   s.practiceRoom=true
   s.people.You.away=true
-  for(const n of ['Leo','Nia']){
+  for(const n of names){
     const p=s.people[n],body=await movementRig(n)
     Object.assign(p,{x:n==='Leo'?-.42:.42,yaw:0,z:2})
     snapPose(s,n);body.shapes=[];body.model.userData.fit={studio:true}
@@ -181,15 +242,37 @@ export async function timing(){
       body.root.updateMatrixWorld(true)
     }
   }
-  const run=(fn,times)=>{const a=performance.now();fn();times.push(performance.now()-a)}
-  const samples=[[],[],[]],worldTick=()=>tick(world,dt)
-  for(let i=0;i<2800;i++){
-    if(i===800)for(const values of samples)values.length=0
-    run(pose,samples[0]);run(view,samples[1]);run(worldTick,samples[2])
+  const profiles=['two walking workers','two walking fitted rigs + face','whole world with two active walkers']
+  const samples=profiles.map(()=>({wall:[],start:[]}))
+  const gc=[]
+  const events=new PerformanceObserver(list=>gc.push(...list.getEntries()))
+  events.observe({entryTypes:['gc']})
+  const run=(fn,slot)=>{
+    const a=performance.now()
+    fn()
+    const wall=performance.now()-a
+    slot.wall.push(wall)
+    slot.start.push(a)
   }
-  for(const [i,values] of samples.entries()){
-    values.sort((a,b)=>a-b)
-    console.log(['two walking workers','two walking fitted rigs + face','whole default world'][i],'ms mean p50 p95 p99',...[values.reduce((a,b)=>a+b,0)/2000,values[1000],values[1900],values[1980]].map(x=>x.toFixed(4)))
+  const worldTick=()=>tick(world,dt)
+  let busy=0
+  for(let i=0;i<2800;i++){
+    if(i<800){pose();view();worldTick();continue}
+    run(pose,samples[0]);run(view,samples[1]);run(worldTick,samples[2])
+    if(names.every(n=>world.people[n].action?.op==='walk'))busy++
+  }
+  await new Promise(resolve=>setImmediate(()=>setImmediate(resolve)))
+  events.disconnect()
+  console.log('busy ticks',busy,'of 2000')
+  for(const [i,{wall,start}] of samples.entries()){
+    const sorted=[...wall].sort((a,b)=>a-b)
+    const avg=sorted.reduce((a,b)=>a+b,0)/sorted.length
+    const tail=sorted[1980]
+    const overlap=wall.reduce((count,ms,j)=>count+(ms>=tail&&gc.some(e=>
+      e.startTime<start[j]+ms&&e.startTime+e.duration>start[j])?1:0),0)
+    console.log(profiles[i],'ms mean p50 p95 p99 max',
+      ...[avg,sorted[1000],sorted[1900],tail,sorted[1999]].map(x=>x.toFixed(4)),
+      'GC overlap in p99 tail '+overlap+'/20')
   }
 }
 if(import.meta.main){
@@ -207,7 +290,7 @@ if(import.meta.main){
     }
   }else{
     const keys=args.filter(k=>k in scenes)
-    const out=await runBench({all:args.includes('--all'),keys:keys.length?keys:undefined})
+    const out=args.includes('--transitions')?await transitions():await runBench({all:args.includes('--all'),keys:keys.length?keys:undefined})
     console.error(JSON.stringify({runs:out.runs,frames:out.frames,max:out.max,violations:out.counts}))
     console.log(table(out,args.includes('--baseline')?60:20))
   }

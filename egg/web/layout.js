@@ -2,6 +2,7 @@ import {button,icon,h} from './ui.js'
 
 const states=new Set(['closed','normal','full'])
 const clamp=(n,low,high)=>Math.max(low,Math.min(high,n))
+const classState=(node,name,on)=>{if(node.classList.contains(name)!==on)node.classList.toggle(name,on)}
 
 export function initialLayout(prefs={}){
   return {
@@ -42,7 +43,7 @@ export function createRefreshGate(run,{interval=250,now=()=>performance.now(),sc
 export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActivePanel=()=>null}){
   const root=document.documentElement,body=document.body
   const value=initialLayout(prefs),defaults={crew:232,side:440}
-  value.crewWidth=clamp(value.crewWidth,190,760);value.sideWidth=clamp(value.sideWidth,300,1100)
+  value.crewWidth=clamp(value.crewWidth,190,Math.max(190,innerWidth-360));value.sideWidth=clamp(value.sideWidth,300,Math.max(300,innerWidth-360))
   const handles=new Map(),settings=new WeakMap()
   let hidden=false,sleeping=false,awakeTimer=0,searchTimer=0,drag=null
   const visible=which=>!hidden&&value[which]!=='closed'&&!(value[which]==='normal'&&value[which==='crew'?'side':'crew']==='full')
@@ -62,8 +63,8 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     const track=layoutTracks(innerWidth,value)
     if(root.style.getPropertyValue('--layout-crew')!==track.left+'px')root.style.setProperty('--layout-crew',track.left+'px')
     if(root.style.getPropertyValue('--layout-side')!==track.right+'px')root.style.setProperty('--layout-side',track.right+'px')
-    for(const key of ['crew','side'])for(const state of states)body.classList.toggle('layout-'+key+'-'+state,value[key]===state)
-    body.classList.toggle('layout-empty',value.crew==='closed'&&value.side==='closed'&&!hidden)
+    for(const key of ['crew','side'])for(const state of states)classState(body,'layout-'+key+'-'+state,value[key]===state)
+    classState(body,'layout-empty',value.crew==='closed'&&value.side==='closed'&&!hidden)
     const left=document.getElementById('crew'),right=document.getElementById('side')
     if(left&&left.hidden!==(value.crew==='closed'||value.side==='full'))left.hidden=value.crew==='closed'||value.side==='full'
     if(right&&right.hidden!==(value.side==='closed'||value.crew==='full'))right.hidden=value.side==='closed'||value.crew==='full'
@@ -145,7 +146,7 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
   }
   const toggle=(which,full=false)=>set(which,full?(value[which]==='full'?'normal':'full'):(value[which]==='closed'?'normal':'closed'))
   const back=()=>{if(value.side==='full')set('side','normal');else if(value.crew==='full')set('crew','normal');else hidden=false;apply(false)}
-  const clean=on=>{hidden=!!on;body.classList.toggle('clean',hidden);apply(false)}
+  const clean=on=>{hidden=!!on;classState(body,'clean',hidden);apply(false)}
   const wake=()=>{
     body.classList.add('layout-awake');clearTimeout(awakeTimer)
     awakeTimer=setTimeout(()=>body.classList.remove('layout-awake'),3000)

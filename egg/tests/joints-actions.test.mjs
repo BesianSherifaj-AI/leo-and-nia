@@ -148,8 +148,18 @@ test('reach receipts reflect observed palms, geometric excess and the actual boa
     const take=runHumanCase('take-distant',{name,speed:10}).receipts[0]
     assert.equal(take.ok,false)
     assert.match(take.result,new RegExp((take.reach.excess.horizontal*100).toFixed(1)+' cm beyond horizontal reach'))
-    const board=runHumanCase('draw-too-high',{name})
+    let gapAtLimit
+    const board=runHumanCase('draw-too-high',{name,onFrame({p}){
+      if(p.action?.inkWorldTarget){
+        const goal=p.action.inkWorldTarget
+        gapAtLimit=100*Math.hypot(goal.x-p.hand.x,goal.y-p.hand.y,goal.z-p.hand.z)
+      }
+    }})
     assert.equal(board.s.lines.length,0)
-    assert.match(board.receipts[0].result,/37.0 cm above reach/)
+    assert.equal(board.receipts[0].ok,false)
+    const deficit=/Tool is (\d+\.\d) cm short/.exec(board.receipts[0].result)
+    assert.ok(deficit,board.receipts[0].result)
+    assert.ok(Math.abs(Number(deficit[1])-gapAtLimit)<.3)
+    assert.ok(Number(deficit[1])>20)
   }
 })

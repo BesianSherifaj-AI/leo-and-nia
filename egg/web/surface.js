@@ -28,7 +28,10 @@ function balanceSkin(s){
     outgoingLight=(outgoingLight-skinGlint)*mix(vec3(1.),skinWhite,mix(.91,.65,skinDay))+skinGlint;
     float skinLuma=dot(outgoingLight,skinY);
     float skinCast=smoothstep(0.,.20,(skinFlux.r-skinFlux.b)/max(.001,skinEnergy));
-    float skinChroma=mix(.058,.11,skinCast)*(1.-skinDay)*(1.-smoothstep(.28,.82,skinEnergy));
+    float skinChroma=mix(.024,.047,skinCast)*(1.-skinDay)*(1.-smoothstep(.28,.82,skinEnergy));
+    // Red travels farther under the surface. The broad return on the
+    // shadow side inherits the incident light and leaves glints neutral.
+    outgoingLight+=(outgoingLight-skinGlint)*vec3(.115,-.009,-.052)*(1.-smoothstep(.22,.94,skinEnergy));
     outgoingLight=mix(outgoingLight,vec3(skinLuma),skinChroma)
       *mix(1.12,.90,skinKey)*mix(.815,1.,skinDay);
     outgoingLight=max(vec3(0.),outgoingLight);
@@ -137,7 +140,8 @@ function skinLight(s,head,fit){
       // Spread the overhead component onto vertical surfaces. This keeps
       // the dorsum of the foot from flaring white beside a shaded ankle.
       lit*=1.-.34*up*up*smoothstep(.18,.95,lit);
-      vec3 diff=lit*vec3(1.+.08*band,1.,1.);
+      vec3 diff=lit*vec3(1.+.16*band,1.,1.);
+      diff+=vec3(.084,.026,.012)*(1.-smoothstep(.04,.76,lit))*smoothstep(-.52,.02,nl);
       float eggBack=smoothstep(.26,.92,-dot(geometryViewDir,lightDir));
       diff+=vec3(.108,.042,.021)*skinThin*eggBack*smoothstep(.12,.8,-nl);
       // One diffuse return for an overhead source, attenuated with it.

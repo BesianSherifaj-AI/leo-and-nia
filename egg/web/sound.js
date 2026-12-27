@@ -4,6 +4,7 @@ import {instruments,limiter,roomSend,transport} from './instruments.js'
 import {createWorld} from './worldsound.js'
 import {compose} from './music.js'
 import {createBeat,pace} from './stagebeat.js'
+import {loadMade} from './imports.js'
 
 import {createVoice,outputTime} from './voiceplay.js'
 export {mouthAt} from './voiceplay.js'
@@ -82,12 +83,29 @@ export function createSound(key,levels={}){
   const phoneNotes=createVoice(key,level,()=>ac,bus)
   // Call once per animation frame with the current state.
   let lastTone=-1
+  let madeEvent,madeLoad,madeVoice
   const horns=new Map()
   function update(s){
     voice.speech(s)
     const noteClip=s.phoneClip
     if(noteClip)phoneNotes.speech({...s,caption:{...noteClip,key:noteClip.id,until:noteClip.at+60}})
     if(!started||ac.state!=='running'||!s.people)return
+    const made=s.madeSoundEvent
+    if(made&&madeEvent!==s.session+'/'+made.id){
+      madeEvent=s.session+'/'+made.id;madeLoad?.abort();madeVoice?.stop();madeVoice=null
+      const lag=s.time-made.at
+      if(lag>=0&&lag<made.asset.duration){
+        const loading=madeLoad=new AbortController(),startedAt=ac.currentTime
+        loadMade(made.asset,{headers:{'X-Room-Key':key},signal:loading.signal}).then(r=>r.arrayBuffer())
+          .then(bytes=>ac.decodeAudioData(bytes)).then(buffer=>{
+            if(!loading.signal.aborted&&buffer.duration<=30.01){
+              const eventKey=madeEvent
+              madeVoice=world.playBuffer?.(buffer,made,lag+ac.currentTime-startedAt)
+              if(madeVoice)madeVoice.addEventListener('ended',()=>{if(madeEvent===eventKey)madeVoice=null},{once:true})
+            }
+          }).catch(()=>{})
+      }
+    }
     const cue=s.arena?.match?.cue
     if(cue&&cue.at!==last.arena&&Math.abs(s.time-cue.at)<.45){
       last.arena=cue.at

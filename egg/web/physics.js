@@ -33,7 +33,7 @@ export async function initPhysics(s){
     const circle=Math.PI*radius*radius
     const volume=shape==='ball'?4/3*circle*radius:shape==='cylinder'?2*halfHeight*circle:
       shape==='capsule'?circle*(2*halfHeight+4/3*radius):size[0]*size[1]*size[2]
-    const mass=type==='dynamic'?o.mass??o.massKg??prior?.mass??massKg(id,{...o,volumeM3:o.volumeM3??o.volume??volume},s):o.mass??0
+    const mass=type==='dynamic'?massKg(id,{...o,mass:o.mass??prior?.mass,volumeM3:o.volumeM3??o.volume??volume},s):o.mass??0
     if(mass>0)c.setMass(mass)
     c.setFriction(o.friction??.7).setRestitution(o.restitution??materialBounce(o.material)??.06).setSensor(!!o.sensor)
     const b=world.createRigidBody(d)

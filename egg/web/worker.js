@@ -10,7 +10,9 @@ import {arenaPublic,arenaControl,arenaDesk,crowd} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
 import {larder,lots} from './places.js'
-import {createScene} from './scene.js'
+import {createSceneAsync} from './scene.js'
+import {eyeStart} from './picture-eyes.js'
+import {nextTask} from './picture-tasks.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {animalCommand} from './animals.js'
 import {createStageRoom} from './stageroom.js'
@@ -25,9 +27,12 @@ import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
 import {editorState,placeCommand} from './plans.js'
 import {god} from './god.js'
-import {senses,setFeelText,eyesOpen} from './senses.js'
+import {senses,setFeelText,eyesOpen,bodyEyesOpen,eyesUnavailable,setEyesUnavailable} from './senses.js'
 import {fileIndex} from './deskedit.js'
 import {connectComputer} from './deskdevices.js'
+import {createLinuxDesktop} from './linuxdesktop.js'
+import {typingKey} from './deskkeys.js'
+import {withDesk,deskPC,stationForPC,chairUser,pcNames,seatPC} from './deskstations.js'
 import {send as sendMail} from './messages.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
@@ -35,22 +40,18 @@ import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
 import {zone} from './nav.js'
 import {contents} from './store.js'
 import {inView} from './agent.js'
-import {veil} from './mind.js'
+import {veil,live} from './mind.js'
 import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
 import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
 import {stepWorldPace,worldSpeed,speechActive} from './pace.js'
 import {createRecorder} from './recorder.js'
+import {serializeSnapshot,worldSnapshot} from './snapshot.js'
 
 setFeelText(feelText)
 // The desk messenger is the resident's own phone line on a bigger screen.
 connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
-
-const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
-// Work in progress may hold thousands of points. Windows only need its outline.
-const bulky=new Set(['playing','cells','notes','points','strokes','path','script','ops','log','next','options','moves','keys','changes','routine','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
-const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.has(k)))
 
 window.boot=async function(key,url){
   const api=async(path,data={})=>{
@@ -61,9 +62,9 @@ window.boot=async function(key,url){
     return result
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
-  const migrate=record.state&&(record.state.arenaSite===undefined||record.state.landVersion!==2)
+  const migrate=record.state&&(!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
-  await initPhysics(s);startRoads(s)
+  const physics=await initPhysics(s);startRoads(s)
   useMaterials(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
@@ -71,13 +72,14 @@ window.boot=async function(key,url){
   if(migrate)record.revision=(await api('save',{revision:record.revision,state:s})).revision
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
-  const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth})
-  scene.prepareEyes(s)
+  const assetHeaders={'X-Room-Key':key}
+  let scene
   for(const p of Object.values(s.people))p.speaking=false
   let model=first,paused=!!s.paused,recorder=createRecorder(api,()=>s)
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveStatus='Saving…',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
   let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
+  const engineId=crypto.randomUUID()
   const sheets={wall:{of:()=>s,sent:0,ink:null},garden:{of:()=>s.boards.garden,sent:0,ink:null}}
 
   // ---- Minds --------------------------------------------------------------
@@ -85,7 +87,7 @@ window.boot=async function(key,url){
   const socket=new WebSocket(url),asked=new Map(),times=[]
   let number=0
   // The name of the town never reaches a window that can be on a stream.
-  const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=JSON.stringify(data,compact);socket.send(audience+(audience==='A'?veil(s,text):text))}}
+  const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=serializeSnapshot(data);socket.send(audience+(audience==='A'?veil(s,text):text))}}
   const brain=(kind,context,first,timeout)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
@@ -94,7 +96,7 @@ window.boot=async function(key,url){
     recorder.questionStart(id,context.name,kind,context)
     const stageFacts=stage.describe(context.name)
     if(stageFacts)context.where=stageFacts+' '+(context.where||'')
-    if(model.sees&&context.phone)phone.crop(context.name,context)
+    if(model.sees&&context.phone&&eyesOpen(s,context.name))phone.crop(context.name,context)
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
@@ -107,39 +109,96 @@ window.boot=async function(key,url){
     return {...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))}
   }
   // Something new in view, such as fresh clothes, is prepared in small steps. Only this look waits for it.
-  async function look(n,scope,request,tries=0){
-    const wait=tries<9&&scene.focusEyes(outlook(),n,scope,request)
-    if(wait){await wait.catch(e=>console.warn('Eyes:',e.message));return look(n,scope,request,tries+1)}
-    return eyesOpen(s,n)?scene.capture(outlook(),n,scope,request):null
+  async function look(view,n,scope,request){
+    const signal=sight.signal
+    let stop,abort,deadline
+    try{
+      for(let tries=0;tries<9&&scene===view&&awake&&eyesOpen(s,n);tries++){
+        const wait=view.focusEyes(outlook(),n,scope,request)
+        if(!wait)break
+        if(!stop){
+          stop=new Promise(resolve=>{abort=resolve;signal.addEventListener('abort',abort,{once:true})})
+          deadline=setTimeout(()=>failEyes('A view exceeded 90 seconds.'),90000)
+        }
+        await Promise.race([wait,stop])
+      }
+      return capture(view,n,scope,request)
+    }catch(e){if(scene===view)failEyes(e.message);return null}
+    finally{if(stop){clearTimeout(deadline);signal.removeEventListener('abort',abort)}}
+  }
+  function capture(view,n,scope,request){
+    if(scene!==view||!awake||!eyesOpen(s,n))return null
+    try{return view.capture(outlook(),n,scope,request)}
+    catch(e){failEyes(e.message);return null}
   }
   function eyes(n,scope,request,patient){
-    if(!eyesOpen(s,n))return null
+    if(!eyesOpen(s,n)||!scene||!awake)return null
     // A photo, the telescope and a phone lens need their picture in this very step.
-    return patient||request?.view?look(n,scope,request):scene.capture(outlook(),n,scope,request)
+    return patient||request?.view?look(scene,n,scope,request):capture(scene,n,scope,request)
   }
   // The first look has the whole valley, both bodies and all clothes to prepare. The world
   // runs meanwhile, and nobody decides anything before they can see where they are.
-  let awake=false,waking=false
+  const canvas=document.getElementById('eyes'),eyeEvents=new AbortController()
+  let awake=false,waking,sight
+  function stopWake(){
+    if(!waking)return
+    const {deadline,retry,resume}=waking
+    waking=null;clearTimeout(deadline);clearTimeout(retry);resume?.()
+  }
+  function dropEyes(){
+    stopWake();awake=false
+    const old=scene;scene=undefined
+    sight?.abort();sight=undefined
+    old?.dispose()
+  }
+  function failEyes(message){
+    setEyesUnavailable(s,true)
+    dropEyes()
+    console.warn('Eyes:',message)
+  }
   async function wake(){
-    if(waking)return
-    waking=true
+    if(waking||awake||eyeEvents.signal.aborted)return
+    const run=waking={deadline:setTimeout(()=>failEyes('Preparation exceeded 90 seconds.'),90000)}
+    const current=()=>waking===run
     const began=performance.now()
     try{
-      for(let done=false;!done&&performance.now()-began<90000&&!quitting;){
-        done=scene.dressed(s)
-        for(const n of crew().filter(n=>eyesOpen(s,n)).slice(0,6)){
-          const wait=scene.focusEyes(outlook(),n)
-          if(wait){done=false;await wait}
+      const view=await createSceneAsync(canvas,()=>{},false,null,{eyes:true,mouth:speech.mouth,assetHeaders})
+      if(!current()){view.dispose();return}
+      scene=view;sight=new AbortController()
+      view.setScenery(s.scenery)
+      await nextTask()
+      if(!current())return
+      view.prepareEyes(s)
+      while(current()){
+        let prepared=true,looking=false
+        for(const n of crew()){
+          await nextTask()
+          if(!current())return
+          if(!bodyEyesOpen(s,n))continue
+          looking=true
+          const wait=view.focusEyes(outlook(),n)
+          if(wait){prepared=false;await wait;if(!current())return}
         }
-        if(!done)await new Promise(resolve=>setTimeout(resolve,150))
+        if(!looking||prepared&&view.dressed(s)&&view.built())break
+        await new Promise(resolve=>{run.resume=resolve;run.retry=setTimeout(resolve,150)})
       }
-    }catch(e){console.warn('Eyes:',e.message)}
-    awake=true
+    }catch(e){if(current())failEyes(e.message);return}
+    if(!current())return
+    stopWake();setEyesUnavailable(s,false);awake=true
     console.info('Eyes open after '+((performance.now()-began)/1000).toFixed(1)+' s')
   }
+  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();failEyes('Graphics context lost.')},{signal:eyeEvents.signal})
+  canvas.addEventListener('webglcontextrestored',wake,{signal:eyeEvents.signal})
+  function closeEyes(){opening.dispose();eyeEvents.abort();dropEyes()}
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
-  const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,archive:(op,data)=>api('archive',{op,...data}),
+  const desktop=createLinuxDesktop(s,{api,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
+    live(s,n,text)
+    const m=s.minds[n]
+    m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
+  }})
+  const ready=()=>model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1&&(awake||eyesUnavailable(s)||!model.sees)
+  const life=createLife(s,{desktop,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),
@@ -147,7 +206,7 @@ window.boot=async function(key,url){
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   restHands(s)
-  const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
+  const stage=createStageRoom(s,life,api,ready,touch)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false;s.settings.freeEnergy??=false;s.settings.powers??={}
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'Fill the valley together',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
@@ -170,9 +229,6 @@ window.boot=async function(key,url){
   }
 
   // ---- What each window may see -------------------------------------------
-  const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length||Array.isArray(v)&&!v.length
-  const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet'])
-  const person=p=>{const out={};for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k];out.x=p.x;out.y=p.y;out.z=p.z;out.yaw=p.yaw;out.pitch=p.pitch||0;out.crouch=p.crouch||0;if(p.action)out.action=outline(p.action);if(p.lower)out.lower={bend:p.lower.bend,nib:p.lower.nib,medium:p.lower.medium,pigment:p.lower.pigment};return out}
   const task=t=>({id:t.id,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
   function publicLife(){
     const minds=Object.fromEntries(crew().map(n=>{
@@ -221,8 +277,7 @@ window.boot=async function(key,url){
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}
   function broadcast(now){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
-    const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
-      gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    const snap=worldSnapshot(s,{printer:printer(),gearFor:t=>isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}})
     snap.arenaSite=s.arenaSite
     snap.arena=arenaPublic(s)
     snap.fabrication=printerState(s)
@@ -230,6 +285,19 @@ window.boot=async function(key,url){
     snap.caption=speech.caption()
     snap.paused=paused;snap.artShow=s.artShow||0;snap.drawSpeed=s.drawSpeed||1
     const out={full,snap}
+    if(full)out.engineId=engineId
+    for(const [n,p] of Object.entries(s.people))if(p.seatAnchor?.desk)snap.people[n].deskPC=seatPC(p)
+    const {leo,nia}=s.pcs
+    heavy(out,snap,'madeSound',s.madeSoundEvent?.id,()=>({madeSoundEvent:s.madeSoundEvent||null}))
+    heavy(out,snap,'madeAssets',s.madeRev,()=>({madeAssets:s.madeAssets||{}}))
+    if(leo.gesture||nia.gesture)snap.pcCaps={leo:leo.gesture&&typingKey(s,'leo')?.key,nia:nia.gesture&&typingKey(s,'nia')?.key}
+    const workshopOn=nia.desk?.app==='workshop'||nia.screen?.work
+    heavy(out,snap,'pcs',[leo.input,nia.input,leo.gesture?.at,nia.gesture?.at,nia.layout?.x,nia.layout?.z,nia.layout?.blocked,
+      nia.desk?.rev,nia.screen?.id,nia.screen?.off,nia.monitor?.serial,workshopOn?s.work.rev:''].join('/'),()=>({
+      pcs:{leo:{input:leo.input,gesture:leo.gesture},nia:{input:nia.input,gesture:nia.gesture,layout:nia.layout,desk:nia.desk,
+        work:workshopOn?withDesk(s,'nia',()=>bench.publicWork(s)):undefined,
+        monitor:nia.monitor,screen:nia.screen?{...nia.screen,work:undefined}:null}}
+    }))
     heavy(out,snap,'wildlife',s.wildlife?.rev||0,()=>({wildlife:s.wildlife?{enabled:s.wildlife.enabled,list:s.wildlife.list.map(({id,kind,name,x,y,z,yaw,phase,headYaw,walk,mode,hunger,sleep,curiosity,trust,learned})=>({id,kind,name,x,y,z,yaw,phase,headYaw,walk,mode,hunger,sleep,curiosity,trust,learned})),food:s.wildlife.food.map(({id,kind,x,y,z,available})=>({id,kind,x,y,z,available})),events:s.wildlife.events.slice(-8)}:null}))
     heavy(out,snap,'feature',s.artShow||0,()=>({featured:s.album.find(g=>g.id===s.artShow)||null}))
     heavy(out,snap,'printPiece',(m.legacy||m.tray||m.queue[0])?.id??null,()=>({printPiece:printerPiece(s)}))
@@ -260,7 +328,7 @@ window.boot=async function(key,url){
     heavy(out,snap,'work',[s.work.rev,s.formRev,s.thingRev,s.screen?.id,s.screen?.off].join('/'),()=>({work:bench.publicWork(s)}))
     snap.deskLoad=asked.size
     heavy(out,snap,'deskPhotos',s.deskPhotos?.at(-1)?.at,()=>({deskPhotos:s.deskPhotos||[]}))
-    if(s.desk?.app==='printer')snap.deskQueue=(s.prints||[]).map(p=>({name:p.name,by:p.by,done:p.i,total:p.total}))
+    if(s.desk?.app==='printer'||nia.desk?.app==='printer')snap.deskQueue=(s.prints||[]).map(p=>({name:p.name,by:p.by,done:p.i,total:p.total}))
     heavy(out,snap,'libraryIndex',s.work.rev,()=>({libraryIndex:Object.values(s.work.shelf).map(({name,kind,by,ref})=>({name,kind,by,ref}))}))
     heavy(out,snap,'desk',s.desk?.rev,()=>({desk:s.desk||null}))
     heavy(out,snap,'monitor',s.monitor?.serial,()=>({monitor:s.monitor||null}))
@@ -343,9 +411,26 @@ window.boot=async function(key,url){
   }
   const limbs=createStage(s)
   let program=production()
+  const drafts=Object.fromEntries(pcNames.map(pc=>[pc,receiveParts(cmd=>doors.modelEdit(cmd,pc))]))
+  const opening=eyeStart(wake)
   const doors={
+    studio:opening.studio,
+    pcInput:desktop.switchInput,
+    pcSit(pc){
+      if(!pcNames.includes(pc))throw Error('Choose Leo or Nia.')
+      if(s.pcs[pc].layout?.blocked)throw Error('No clear space for that desk and chair in this room.')
+      const p=s.people.You,other=chairUser(s,pc,'You'),target=stationForPC(pc)
+      if(p.away)throw Error('Step inside first.')
+      if(other)throw Error(other+' is at this chair.')
+      if(p.seated==='computer'&&seatPC(p)===pc)return
+      keys.clear();halt(s,'You')
+      enqueue(s,'You',[...(p.sitProgress||p.seated?[{op:'stand'}]:[]),{op:'station',target},{op:'sit',target}])
+    },
     broadcast(patch){program=production(program,patch)},
-    modelPart:receiveParts(command=>doors.modelEdit(command)),
+    modelPart(id,offset,part,name,pc=deskPC(s,'You')){
+      if(!pcNames.includes(pc))throw Error('Choose Leo or Nia.')
+      return drafts[pc](id,offset,part,name)
+    },
     phone:phone.input,
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
@@ -359,14 +444,19 @@ window.boot=async function(key,url){
     arena(cmd){const r=arenaControl(s,cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     animals(command){const r=animalCommand(s,'You',command||{});if(s.wildlife)s.wildlife.rev++;post('H',{note:r.text})},
     material(data){post('H',{note:materialCommand(s,'You',data).text})},
-    music(data){const note=musicCommand(s,'You',data);if(note)post('H',{note})},
+    music(data,pc=deskPC(s,'You')){
+      desktop.switchInput(pc,'egg')
+      const note=withDesk(s,pc,()=>musicCommand(s,'You',data))
+      if(note)post('H',{note})
+    },
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
-    workshop(reply){
-      const r=bench.apply(s,'You',reply)
+    workshop(reply,pc=deskPC(s,'You')){
+      desktop.switchInput(pc,'egg')
+      const r=withDesk(s,pc,()=>bench.apply(s,'You',reply))
       if(r.job)enqueue(s,'You',[r.job])
       if(r.text)post('H',{note:r.text})
     },
-    model(v){model=v;if(model.sees)wake()},
+    model(v){model=v},
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to){host.chat(channel,text,to,model.ready)},
@@ -395,8 +485,12 @@ window.boot=async function(key,url){
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
     editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
-    async modelEdit(cmd){const r=await modelCommand(s,'You',cmd);post('H',{note:r.text})},
-    blockKit(cmd){post('H',{note:blockCommand(s,'You',cmd)})},
+    async modelEdit(cmd,pc=deskPC(s,'You')){
+      desktop.switchInput(pc,'egg')
+      const r=await withDesk(s,pc,()=>modelCommand(s,'You',cmd))
+      post('H',{note:r.text})
+    },
+    blockKit(cmd,pc=deskPC(s,'You')){post('H',{note:withDesk(s,pc,()=>blockCommand(s,'You',cmd))})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},
     item(...a){host.item(...a)},
@@ -410,7 +504,12 @@ window.boot=async function(key,url){
     lock(on,call){host.lock(on,call)},
     place(a){host.place(a)},
     form(...a){const r=host.form(...a);if(typeof r==='string')post('H',{note:r})},
-    program(...a){const r=host.program(...a);if(r)post('H',{ran:r})},
+    program(what,src,name,at,pc=deskPC(s,'You')){
+      if(pcNames.includes(at)){pc=at;at=undefined}
+      if(what!=='input'||src?.type!=='release')desktop.switchInput(pc,'egg')
+      const r=withDesk(s,pc,()=>host.program(what,src,name,at))
+      if(r)post('H',{ran:{...r,pc}})
+    },
     store(...a){host.store(...a)},
     inside(on,at){
       const p=s.people.You;halt(s,'You')
@@ -420,7 +519,7 @@ window.boot=async function(key,url){
       p.away=!on
     },
     face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
-    scenery(on){s.scenery=!!on;scene.setScenery(s.scenery)},
+    scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
     pause(on){s.paused=paused=!!on;doors.releaseControls()},
     reset:wipe,
     save(){dirty=true;return save()},
@@ -443,11 +542,12 @@ window.boot=async function(key,url){
       await save()
       if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
       await recorder.close()
+      closeEyes()
       post('A',{closed:true})
       await api('quit')
     }
   }
-  const silent=new Set(['keys','peek','face','thought','sentence','detach','attach'])
+  const silent=new Set(['keys','peek','face','thought','sentence','detach','attach','studio'])
   async function input([kind,...rest]){
     if(quitting||!Object.hasOwn(doors,kind))return
     await doors[kind](...rest)
@@ -456,13 +556,17 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{
+    clearInterval(loop);closeEyes();desktop.close();doors.releaseControls()
+    for(const q of [...asked.values()])q.no(Error('Not connected'))
+    void recorder.close()
+    physics?.dispose()
+  }
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
-  if(model.sees)wake()
   let publish=0
-  setInterval(()=>{
+  const loop=setInterval(()=>{
     if(quitting||socket.readyState!==1)return
     const began=performance.now(),now=began,elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
     if(elapsed>1)console.warn('The engine paused for '+elapsed.toFixed(1)+' s')

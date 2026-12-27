@@ -7,7 +7,7 @@ import {PerspectiveCamera} from '../web/vendor/three.module.min.js'
 
 function context(){
   const calls=[],ctx={calls,font:'13px sans-serif',textAlign:'left',direction:'ltr'}
-  ctx.measureText=text=>({width:Array.from(text).length*7})
+  ctx.measureText=text=>({width:Array.from(text).length*Number(ctx.font.match(/(\d+)px/)?.[1]||13)*.62})
   for(const name of ['fillRect','drawImage','strokeRect'])ctx[name]=(...args)=>calls.push({name,args})
   ctx.fillText=(text,x,y)=>calls.push({name:'fillText',text,x,y,font:ctx.font,textAlign:ctx.textAlign,direction:ctx.direction})
   ctx.calls=calls
@@ -50,9 +50,21 @@ test('names and non Latin text are shortened on grapheme boundaries',()=>{
   const ctx=context(),long={...info,name:'Leo 🧑🏽‍🚀 '.repeat(12),right:'قلم '.repeat(40),heard:[{at:'14:03:19',text:'你'.repeat(80)}]}
   const out=paintEyeFrame(ctx,{image:true},long,'small'),text=ctx.calls.filter(c=>c.name==='fillText')
   assert.ok(text.some(q=>q.text.includes('…')))
-  assert.ok(text.some(q=>q.direction==='rtl'))
   assert.ok(text.some(q=>q.text.includes('你')&&q.text.endsWith('…')))
   assert.ok(out.rects.every(r=>r.x>=0&&r.x+r.w<=512+1))
+  const arabic=context(),arabicText=paintEyeFrame(arabic,{image:true},{...info,date:'',time:'',name:'قلم'},'small').rects
+  assert.ok(arabicText.some(q=>q.direction==='rtl'&&q.text.includes('قلم')))
+})
+
+test('frame fitting uses the active font so larger labels stay on canvas',()=>{
+  for(const size of ['small','normal','large']){
+    const ctx=context(),long={...info,name:'ðŸ§‘ðŸ½â€ðŸš€'.repeat(90),right:'Ù‚Ù„Ù…'.repeat(90),heard:[{at:'14:03:19',text:'ä½ '.repeat(140)}]}
+    const out=paintEyeFrame(ctx,{image:true},long,size)
+    for(const row of ctx.calls.filter(c=>c.name==='fillText')){
+      const width=ctx.measureText(row.text).width
+      assert.ok(row.x>=0&&row.x+width<=out.layout.width+1,`${size}: ${row.text}`)
+    }
+  }
 })
 
 test('all configured sizes keep the side and transcript clear of the view',()=>{

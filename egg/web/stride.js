@@ -91,6 +91,11 @@ export function footAnchor(b){
   return {...point(b,b.yaw,0,pivot*(Math.sin(pitch)-Math.sin(slope)),pivot*(Math.cos(pitch)-Math.cos(slope))),yaw:b.yaw,slope}
 }
 const resting=footAnchor
+function boardFoot(p,foot,small,scale){
+  const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw),lead=(foot.x-p.x)*sn-(foot.z-p.z)*cs
+  const front=small?.113-.065*unit((scale-1)/.1):clamp(lead,-.06,.095)
+  foot.x+=(front-lead)*sn;foot.z-=(front-lead)*cs
+}
 function standingStill(p,g,moving){
   return !p.action&&!p.posture&&!p.goals&&!p.air&&!p.ride&&!p.ground&&!p.fall&&
     !p.sitProgress&&!p.crouch&&!moving&&!g.swing&&p.feet?.left?.support&&p.feet?.right?.support
@@ -106,9 +111,12 @@ function gaitState(p){
 }
 const contactNumber=f=>typeof f?.contact==='string'?Number(f.contact.slice(1))||0:0
 const careful=op=>op==='approach'||op==='scope'||op==='ride'
-function approachFootprint(goal,support,small){
+// Small steps let the hips turn in the narrow gap by the drawing tray.
+const closeSteps=a=>a?.op==='scope'||a?.op==='approach'&&
+  (a.target==='board'||a.target==='pen'||a.target==='eraser'||a.target==='spray')
+function approachFootprint(goal,support,small,close){
   const x=goal.x-support.x,z=goal.z-support.z
-  const reach=unit((small?.61:.66)/Math.max(.001,Math.hypot(x,z)))
+  const reach=unit((close?small?.38:.43:small?.61:.66)/Math.max(.001,Math.hypot(x,z)))
   goal.x=support.x+x*reach
   goal.z=support.z+z*reach
 }
@@ -236,7 +244,8 @@ function posture(s,p,n,g,dt,speed,spin,boardRise){
     const a=front(p.feet.left),b=front(p.feet.right),back=Math.min(a,b),frontmost=Math.max(a,b)
     if(back>.035||frontmost<-.04){
       advance=clamp(back>.035?back+.06:frontmost-.008,-.16,.16)
-      pull=1-Math.exp(-dt*13)
+      // Ease the weight forward before the next closing step.
+      pull=1-Math.exp(-dt*11.5)
     }
   }
   m.advance=(m.advance||0)+(advance-(m.advance||0))*pull
@@ -394,13 +403,22 @@ export function stepFeet(s,n,dt,correction,before){
   const forward=dx*Math.sin(p.yaw)-dz*Math.cos(p.yaw)
   const lateral=(dx*Math.cos(p.yaw)+dz*Math.sin(p.yaw))/Math.max(.001,dist)
   const across=lateral*lateral*unit(speed/.65)
-  const moving=speed>.005||Math.abs(spin)>.02
+  const trim=p.action?.op==='scope'&&p.action.trim
+  const moving=!trim&&(speed>.005||Math.abs(spin)>.02)
   g.x=p.x;g.y=p.y;g.z=p.z;g.yaw=p.yaw
   const look=s.cast?.[n]?.look
   const small=look?.body?look.body==='woman':n==='Nia'||look?.size<.98
   const ink=p.action?.inkWorldTarget
   const writing=!!ink||p.action?.op==='draw'&&(!p.action.strokes||p.action.nib==='front')
   const overhead=writing||p.lower?.board||p.lower?.writing||p.lower?.nib==='front'
+  // Ease into and out of the high reach. A waypoint can appear or
+  // disappear in one tick while the writing hand is still travelling.
+  if(writing||m.boardHigh!=null){
+    const high=writing?unit(((p.action?.inkGoalY??p.hand.y)-p.y-1.73)/.24):0
+    const value=high+((m.boardHigh??0)-high)*Math.exp(-16*dt)
+    if(writing||value>.0001)m.boardHigh=value
+    else delete m.boardHigh
+  }
   if(writing||m.boardWork){
     const u=(writing?1:0)+((m.boardWork||0)-(writing?1:0))*Math.exp(-12*dt)
     if(u>.0001)m.boardWork=u
@@ -408,7 +426,8 @@ export function stepFeet(s,n,dt,correction,before){
   }
   const hand=overhead&&(p.held?ink||p.hand:p.heldLeft&&p.left)
   const forwardHand=hand?(hand.x-p.x)*Math.sin(p.yaw)-(hand.z-p.z)*Math.cos(p.yaw):0
-  const boardRise=hand?unit((hand.y-p.y-(small?1.58:1.73))/.30)*unit((forwardHand-.26)/.17):0
+  const boardRise=hand?unit((hand.y-p.y-(small?1.58:1.73)*(look?.size||1))/(.30*(look?.size||1)))*unit((forwardHand-.18)/.13):0
+  if(g.tipAdvance)m.advance=(m.advance||0)-g.tipAdvance
   const pose=posture(s,p,n,g,dt,speed,spin,boardRise)
   const bracing=p.action?.op==='push'&&(!p.action.recovery||p.action.pressure>.35)
   const stagger=bracing?1.45:(g.profile.weight||0)*(1-unit(speed/.8))
@@ -628,7 +647,7 @@ export function stepFeet(s,n,dt,correction,before){
       const u=fall?smooth(unit(side===first?(time-.045)/.47:(time-.515)/.485)):
         smooth(unit(sign<0?(progress-.025)/.395:(progress-.42)/.58))
       const foot=point(chair||p,yaw,sign*(floor?.203:.103),surfaces.bench.top*hang,
-        floor?(fall?.43:.542)+sign*.07:.012-.485*hang)
+        floor?(fall?.50:.542)+sign*.07:.012-.485*hang)
       foot.yaw=yaw+sign*(floor?.275:.055)
       let deskSwing=false
       if(chair&&g.seatFeet&&!hang){
@@ -761,7 +780,7 @@ export function stepFeet(s,n,dt,correction,before){
       const leadSide=opening||!g.travelling&&lateralStep?((writing?lateral:p.action.amount)>0?'right':'left'):!g.travelling&&(across>.5||Math.abs(spin)>.02)?((across>.5?lateral:spin)>0?'right':'left'):g.next
       const side=correction?.side||(moving?leadSide:error('left')>error('right')?'left':'right')
       const stopLeft=g.stopAt==null?.5:Math.max(0,.5-s.time+g.stopAt)
-      const stepGap=stopLeft<.18?.15:.027
+      const stepGap=trim?.105:stopLeft<.18?.15:.027
       if(moving||correction||!g.holdStep&&(!p.feet[side].support||error(side)>stepGap)){
         const first=!g.travelling||!!opening
         if(moving&&lateralSign)g.lateralSign=lateralSign
@@ -785,24 +804,24 @@ export function stepFeet(s,n,dt,correction,before){
         const adjusted=span+(clocked?g.fraction||0:0)
         const duration=dt>0&&dt<=.025?Math.round(adjusted/dt)*dt:span
         g.fraction=clocked?adjusted-duration:0
-        const lead=moving?duration+timing*(planned&&first?.37:.472-.199*run)-dt*.65:0,dest=neutral(side,lead)
+        const lead=moving?duration+timing*(closeSteps(p.action)?.25:1)*(planned&&first?.37:.472-.199*run)-dt*.65:0,dest=neutral(side,lead)
         if(planned&&first){
           const fix=point(dest,p.yaw,0,0,-Math.abs(stagger)*.031+(side==='left'?-1:1)*stagger*.044)
           dest.x=fix.x;dest.z=fix.z
         }
         const remaining=running?Math.min(action.runLeft+(action.runLeft<.93?.082:0),duration*Math.min(3.3,speed+duration*3.9)+Math.min(.175,(speed+duration*8.2)*.077)):
           planned?travel(action,action.t+lead)-action.travel:speed*lead
-        const advance=Math.min(Math.max(0,remaining),1.52)/Math.max(.000001,dist)
+        const advance=Math.min(Math.max(0,remaining),writing?.16:1.52)/Math.max(.000001,dist)
         dest.x+=dx*advance;dest.z+=dz*advance
         // Shorter arms need the next footprint beneath the front hip.
         // Keep the toe clear of the tray even on the highest stroke.
-        if(writing)dest.z=small?p.z-.113:clamp(dest.z,p.z-.095,p.z+.06)
+        if(writing)boardFoot(p,dest,small,look?.size||1)
         if(lateralStep){
           // The trailing foot closes the gap and never overtakes the lead
           // foot. Use the command sign even on the first slow ramp sample.
           const sign=side==='left'?-1:1,c=Math.cos(p.yaw),sn=Math.sin(p.yaw)
           const spacing=sign*((dest.x-base.x)*c+(dest.z-base.z)*sn)
-          const width=writing?.50:Infinity
+          const width=writing?.43:Infinity
           const fix=sign*(clamp(spacing,.157,width)-spacing)
           dest.x+=fix*c;dest.z+=fix*sn
         }
@@ -811,7 +830,7 @@ export function stepFeet(s,n,dt,correction,before){
           if(gap<.156&&gap>.001){dest.x+=vx*(.156/gap-1);dest.z+=vz*(.156/gap-1)}
         }
         if(correction){dest.x=correction.x;dest.z=correction.z}
-        else if(moving&&careful(task)&&!running)approachFootprint(dest,base,small)
+        else if(moving&&careful(task)&&!running)approachFootprint(dest,base,small,closeSteps(p.action))
         const start=resting(p.feet[side])
         land(s,p,dest)
         g.swing={side,other,start,base,dest,elapsed:0,duration,moving,catch:!!correction,
@@ -848,9 +867,10 @@ export function stepFeet(s,n,dt,correction,before){
         delete a.yawSpan
         a.vx=dx/dt;a.vz=dz/dt;a.writing=writing
         const lead=remaining+(writing?.09:.15),q=neutral(a.side,lead)
-        q.x+=lead*a.vx;q.z+=lead*a.vz
-        if(careful(task))approachFootprint(q,a.base,small)
-        if(writing){q.x=clamp(q.x,a.base.x-.50,a.base.x+.50);if(small)q.z=p.z-.113}
+        const step=writing?Math.min(lead,.16/Math.max(.001,Math.hypot(a.vx,a.vz))):lead
+        q.x+=step*a.vx;q.z+=step*a.vz
+        if(careful(task))approachFootprint(q,a.base,small,closeSteps(p.action))
+        if(writing){q.x=clamp(q.x,a.base.x-.43,a.base.x+.43);boardFoot(p,q,small,look?.size||1)}
         a.dest=land(s,p,q);a.push=unit(forward/dt/1.4);a.run=run
       }else if(!finish&&!swingMoving&&a.moving){
         a.moving=false;a.start=resting(p.feet[a.side]);a.dest=land(s,p,neutral(a.side))
@@ -871,7 +891,7 @@ export function stepFeet(s,n,dt,correction,before){
           land(s,p,a.dest)
         }
       }
-      if(task==='dance'&&Math.abs(spin)>.15){
+      if((task==='dance'||task==='blocks')&&Math.abs(spin)>.15){
         // A turning pelvis keeps moving after toe-off. Aim the free shoe
         // at its new heading without flipping halfway through the swing.
         const aim=neutral(a.side,Math.min(.16,a.duration-a.elapsed)).yaw
@@ -909,7 +929,7 @@ export function stepFeet(s,n,dt,correction,before){
         if(d<.148&&d>.00001){foot.x+=dx*(.148/d-1);foot.z+=dz*(.148/d-1)}
       }
       const peel=a.launch?0:.17*t*(1-unit(t/.15))**2*a.push*(a.first?unit(a.run/.45):1)
-      foot.y+=sample.height*(1-.5*a.run)+.080*a.run*Math.sin(Math.PI*t)**2+peel+.001*sample.drive*(1-a.run)*Math.sin(Math.PI*unit(t/.18))**2
+      foot.y+=sample.height*(1-.5*a.run)+.066*a.run*Math.sin(Math.PI*t)**2+peel+.001*sample.drive*(1-a.run)*Math.sin(Math.PI*unit(t/.18))**2
       const pivoting=p.action?.op==='turn'?unit(Math.abs(spin)/1.9):0
       const roll=sample.roll-.27*pivoting*arc
       p.feet[side]=sole(foot,t>=1?1:0,roll,roll<0?.145:-.058)
@@ -1071,44 +1091,58 @@ export function stepFeet(s,n,dt,correction,before){
         foot?.y<p.y?'ground':'leg reach or speed')
     }else delete h.legClipped
   }
-  // Transfer weight onto the balls of the feet for high, distant work such as writing overhead.
-  if(!p.air&&!seat&&!floor&&!p.ride&&(p.held||p.heldLeft||g.boardTilt)){
-    const hand=p.held?p.hand:p.left
-    const far=(hand.x-p.x)*Math.sin(p.yaw)-(hand.z-p.z)*Math.cos(p.yaw)
-    const rise=overhead?boardRise:unit((hand.y-p.y-1.76)/.23)*unit((far-.44)/.19)
-    let tilt=(overhead?(small?.83:.45):.224)*rise
-    const toeRise=overhead||g.boardTilt
-    if(toeRise){
-      tilt+=((g.boardTilt||0)-tilt)*Math.exp(-12*dt)
-      if(tilt>.001)g.boardTilt=tilt
-      else delete g.boardTilt
-    }
-    m.drop-=toeRise?.149*Math.sin(tilt):.033*rise
-    if(tilt>.00001)for(const side of sides){
-      const foot=p.feet[side]
-      if(!foot.support)continue
-      g.flat??={};g.flat[side]??=foot
-      const relative=(foot.roll||0)-(foot.slope||0)
-      p.feet[side]=sole(resting(foot),foot.support,Math.min(relative,-tilt),.145)
-    }
-  }else delete g.boardTilt
+  // Rise over the balls of planted feet. The heel-to-pivot span is
+  // 20.3 cm, so this angle limits heel travel to 8 cm.
+  if(!p.air&&!seat&&!floor&&!p.ride&&!fall&&(overhead||g.boardTilt)){
+    const feet=p.feet,both=feet.left.support&&feet.right.support
+    const left=feet.left.support?feet.left:feet.right,right=feet.right.support?feet.right:feet.left
+    const stable=(left.support||right.support)&&!g.holdStep
+    const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw)
+    const front=f=>(f.x-p.x)*sn-(f.z-p.z)*cs
+    const footLead=(front(left)+front(right))*.5
+    const com=p.sense?.body?.com
+    const toeLead=footLead+.145
+    const centre=com?front(com):0
+    const lateral=com?(com.x-(left.x+right.x)*.5)*cs+(com.z-(left.z+right.z)*.5)*sn:0
+    const width=Math.abs((right.x-left.x)*cs+(right.z-left.z)*sn)*.5+.043
+    const stepWithinSupport=stable&&Math.abs(centre-toeLead)<.043&&Math.abs(lateral)<width
+    const wanted=stepWithinSupport?.405*boardRise:0
+    const tipAdvance=stable&&boardRise>.2?
+      clamp(footLead+.176-m.advance,0,both?.23:.12)*unit((width-Math.abs(lateral)+.03)/.06):0
+    g.tipAdvance=(g.tipAdvance||0)+(tipAdvance-(g.tipAdvance||0))*(1-Math.exp(-9*dt))
+    m.advance+=g.tipAdvance
+    const tilt=wanted+((g.boardTilt||0)-wanted)*Math.exp(-12*dt)
+    if(tilt>.001){
+      g.boardTilt=tilt
+      m.drop-=.145*Math.sin(tilt)
+      for(const side of sides){
+        const foot=p.feet[side]
+        if(!foot.support)continue
+        g.flat??={};g.flat[side]??=foot
+        const relative=(foot.roll||0)-(foot.slope||0)
+        p.feet[side]=sole(resting(foot),foot.support,Math.min(relative,-tilt),.145)
+      }
+    }else delete g.boardTilt
+  }else{delete g.boardTilt;delete g.tipAdvance}
   // A loaded shin can travel farther over the toes than a flat ankle
   // allows. Predict the shin inclination from the two leg segments and
   // roll over the ball of the shoe, keeping its footprint stationary.
-  if((run||p.crouch>.12||m.drive>.1)&&!seat&&!floor&&!p.ride&&!p.air&&!fall&&!live&&!writing&&!push&&!chair&&!g.boardTilt&&!m.approach){
+  if(task!=='scope'&&p.crouch>.12&&!seat&&!floor&&!p.ride&&!p.air&&!fall&&!live&&!writing&&!push&&!chair&&!g.boardTilt&&!m.approach){
     const y=.91-p.crouch-m.drop-.104,advance=m.advance-.194*unit(p.crouch/.64)
     const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw)
     for(const side of sides){
       const foot=p.feet[side]
-      if(foot.support!==1||foot.slope||j[side+'Ankle']||foot.roll>0)continue
+      const landing=task==='getup'&&g.swing?.side===side
+      if(foot.support!==1&&!landing||foot.slope||j[side+'Ankle']||foot.roll>0)continue
       const flat=resting(foot),dx=flat.x-p.x,dz=flat.z-p.z
       const z=dx*sn-dz*cs-advance
       const x=dx*cs+dz*sn-m.shift-(side==='left'?-.103:.103)
       const shin=Math.acos(unit(Math.hypot(x,y,z)/.806))-Math.atan2(z,y)
-      const tilt=clamp(shin-(adultJoints.ankle.x[1]-4.5)*rad,0,.55)
+      const tilt=clamp(shin-(adultJoints.ankle.x[1]-4.5)*rad,0,.55)*
+        (landing?smooth(unit((g.swing.elapsed/g.swing.duration-.5)*2)):1)
       if(tilt>.002&&(foot.roll||0)>-tilt){
         g.flat??={};g.flat[side]??=foot
-        p.feet[side]=sole(flat,1,-tilt,.147)
+        p.feet[side]=sole(flat,foot.support,-tilt,.147)
       }
     }
   }

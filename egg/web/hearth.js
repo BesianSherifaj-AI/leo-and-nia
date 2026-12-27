@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {campfire} from './places.js'
 import {Batch,rock,seed,tau} from './fieldstone.js'
 
@@ -109,7 +110,7 @@ export function createHearth(site,make,surface){
     const shade=group(pit,2.05*sin(a),0,2.05*cos(a));shade.rotation.y=a
     make.contact(shade,0,0,l*1.53,.78)
   }
-  const fire=new T.PointLight(0xffc381,0,13,1.7)
+  const fire=pointLamp(0xffc381,0,13,1.7)
   pit.add(fire)
   const flames=flameSheets(keep)
   mesh(pit,flames.g,flames.mat,0,0,0,false).renderOrder=3

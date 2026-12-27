@@ -24,6 +24,11 @@ CHROME = next((p for p in (Path(os.environ.get(k, "")) / "Google/Chrome/Applicat
 # or a busy disk can hold it for many seconds, and a restart would only repeat that work.
 PATIENCE = 90
 
+FLAGS = ["--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps",
+         "--disable-component-update", "--no-proxy-server", "--disable-features=OptimizationHints",
+         "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--use-angle=d3d11",
+         "--disk-cache-size=1", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]
+
 
 class Window:
     """A viewer with its own outbox, so one slow window cannot stall the others."""
@@ -191,6 +196,19 @@ class Runtime:
                 except ConnectionClosed:
                     pass
 
+    def browser(self, pw):
+        """Chrome keeps the finished graphics programs of the engine in a profile of its own, so only the very
+        first start has to build them. If that profile is in use or broken, a fresh one does the same job slowly."""
+        for profile in (self.room.data / "engine", ""):
+            try:
+                return pw.chromium.launch_persistent_context(
+                    str(profile), executable_path=str(CHROME), headless=True, service_workers="block",
+                    viewport={"width": 512, "height": 360}, args=FLAGS)
+            except Exception as exc:
+                if not profile:
+                    raise
+                print("The engine starts without its saved graphics programs:", str(exc).splitlines()[0][:160], flush=True)
+
     def run(self):
         """Keep the worker alive for a long show. Restarts continue from the last save."""
         from playwright.sync_api import sync_playwright
@@ -199,15 +217,10 @@ class Runtime:
                 if not CHROME.is_file():
                     raise FileNotFoundError("Google Chrome is not installed")
                 with sync_playwright() as pw:
-                    browser = pw.chromium.launch(executable_path=str(CHROME), headless=True, args=[
-                        "--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps",
-                        "--disable-component-update", "--no-proxy-server", "--disable-features=OptimizationHints",
-                        "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--use-angle=d3d11",
-                        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
+                    context = self.browser(pw)
                     try:
-                        context = browser.new_context(service_workers="block", viewport={"width": 512, "height": 360})
                         context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(self.room.origin + "/") else r.abort())
-                        page = context.new_page()
+                        page = context.pages[0] if context.pages else context.new_page()
                         page.on("pageerror", lambda e: print("Worker:", str(e)[:300], flush=True))
                         page.on("console", lambda m: print("Engine:", m.text[:300], flush=True)
                                 if m.type in ("error", "warning") or m.text.startswith("Eyes ") else None)
@@ -215,7 +228,7 @@ class Runtime:
                         page.evaluate("args=>window.boot(...args)", [self.worker_key, self.url])
                         self.watch(page)
                     finally:
-                        browser.close()
+                        context.close()
             except Exception as exc:
                 if self.closed.is_set():
                     return

@@ -44,14 +44,15 @@ function amountFor(kind,options){
   return focusCosts[kind]??energyCosts[kind]??0
 }
 function ready(s,n,kind){
-  if(!moodOf(s,n))return {ok:false,disabled:true,kind,reason:'Resident is unavailable.'}
   const key=kind==='flyTakeoff'?'fly':kind
   if(disabled(s,key))return {ok:false,disabled:true,kind,reason:key+' is turned off in host settings.'}
+  if(!s.people?.[n])return {ok:false,disabled:true,kind,reason:'Resident is unavailable.'}
+  if(!moodOf(s,n))return {ok:true,kind,unmetered:true}
   return null
 }
 export function spend(s,n,kind,options={}){
   const stopped=ready(s,n,kind)
-  if(stopped)return stopped
+  if(stopped)return stopped.unmetered?{...stopped,field:fieldFor(kind),cost:0,requested:amountFor(kind,options)}:stopped
   const field=fieldFor(kind),cost=amountFor(kind,options),mood=moodOf(s,n)
   if(field==='energy'&&s.settings?.freeEnergy)return {ok:true,cost:0,field,requested:cost}
   const have=clamp(Number(mood[field])||0,0,100),missing=Math.max(0,cost-have)
@@ -61,7 +62,7 @@ export function spend(s,n,kind,options={}){
 }
 export function drain(s,n,kind,dt){
   const stopped=ready(s,n,kind)
-  if(stopped)return {...stopped,spent:0,ratio:0}
+  if(stopped)return {...stopped,spent:0,ratio:stopped.unmetered?1:0}
   const field=fieldFor(kind),rate=energyCosts[kind]||focusCosts[kind]||0,want=rate*Math.max(0,dt),mood=moodOf(s,n)
   if(field==='energy'&&s.settings?.freeEnergy)return {ok:true,kind,field,spent:0,ratio:1}
   const have=clamp(Number(mood[field])||0,0,100),spent=Math.min(have,want)
@@ -142,7 +143,7 @@ export function stepPowers(s,dt){
     const activityAt=Number.isFinite(m.power.activityAt)?m.power.activityAt:s.time
     const minutes=Math.max(0,(s.time-activityAt-720)/60)
     if(minutes>0)mood.focus=clamp((mood.focus||0)-dt*(.5/60)*(1+Math.log1p(minutes/60)),0,100)
-    const socialActivity=['music','animal'].includes(activity)?1.5:1
+    const socialActivity=['music','perform','animal'].includes(activity)?1.5:1
     const focus=(p.asleep?3:zone(p)==='out'?1.3:1)*socialActivity*foodRate(s,n,'focus')*.1
     mood.focus=clamp((mood.focus||0)+focus*dt,0,100)
     if(carryLoadKg(s,n)>carryLimitKg(s,n)/2)drain(s,n,'carry',dt)
