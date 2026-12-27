@@ -1,5 +1,5 @@
 import {hugDuration,shoulderDuration} from './motion/partner.js'
-import {buildingPose} from './motion/construction.js'
+import {buildingPose,faceBlock} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
 import {arenaTick} from './arena.js'
@@ -616,7 +616,7 @@ export function open(s,n,p,a,dt,end,k){
           if(!a.spot){a.why='At '+[x,y,z]+' There is no place to stand near it.';if((a.misses??=[]).length<3)a.misses.push(a.why);return next()}
         }
         if(!buildingPose(p,a,dt,k))return
-        const there=walk(s,n,p,a,a.spot,single?.16:.35,dt,k,2.2)
+        const there=walk(s,n,p,a,a.spot,single?.16:.35,dt,k,1.8)
         if(there===false){
           // Walled in or blocked: try another side, then reach over from here.
           a.legs=null;a.spot=null;a.tries=0;a.stuck=0
@@ -626,7 +626,7 @@ export function open(s,n,p,a,dt,end,k){
         }
         if(!there)return
       }
-      const aligned=face(p,q,dt,k,4)
+      const aligned=faceBlock(p,q,dt,k)
       if(a.buildPose)p.hand=a.buildPose
       if(!aligned)return
       lookAt(p,q,dt);p.walk=0;a.at??=a.t

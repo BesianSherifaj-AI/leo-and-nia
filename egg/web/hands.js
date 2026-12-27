@@ -72,10 +72,11 @@ function working(p,side){
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
   if(['raise','wave','salute'].includes(a.op))return (a.target==='left'?'left':'right')===side
   if(a.op==='point'||a.op==='control')return a.side===side
-  if(a.op==='ride'||a.op==='off')return a.begin!=null
+  if(a.op==='ride')return a.handReady??a.begin!=null
+  if(a.op==='off')return a.begin!=null
   if(a.op==='scope')return a.on!=null
   if(a.op==='cook')return a.began!=null
-  if(a.op==='blocks')return right&&!!a.buildPose
+  if(a.op==='blocks')return right
   if(a.op==='push')return !!a.load&&(right||a.pair)
   if(a.op==='greet')return !!a.met&&(right||a.kind==='hug')
   return twoHands.has(a.op)||right&&oneHand.has(a.op)
@@ -171,7 +172,9 @@ function resting(p,sign,floor,name,scale=1){
   // shared world height. Keep the elbow soft as it passes the seam.
   if(!seat&&!floor&&drive){
     const walking=smooth(drive/.67)*(1-smooth((flex-.32)/.55))
-    free.y-=walking*(name==='Nia'?.086:.007)
+    // A relaxed elbow still needs clearance at the bottom of the
+    // swing, including the taller shoulder on the original bind.
+    free.y-=walking*(name==='Nia'?.024:.007)
     free.z+=walking*((name==='Nia'?.009:.056))
   }
   if(!seat&&!floor){
@@ -216,8 +219,8 @@ function resting(p,sign,floor,name,scale=1){
   }
   if(p.action?.op==='jump'){
     // Free arms follow the requested push-off. Hand work and deliberate poses have already taken priority.
-    const lift=p.air||p.vy?clamp((p.vy+3.4)/5.3,0,1):0
-    free.z+=.30*lift-.16*clamp(p.crouch/.105,0,1)
+    const lift=p.air||p.vy?clamp((p.vy+3.4)/5.3,0,1):smooth(((p.action.launch||0)-.42)/.58)
+    free.z+=.30*lift-.085*clamp(p.crouch/.134,0,1)
     free.y+=.33*lift
     free.x+=sign*.09*lift
   }
@@ -426,7 +429,7 @@ export function solveHands(s,n,dt){
     shoulder.y-=hang*sign*.011*(m.pose?.weight||0)
     // Match the shorter bind on free swings. A high, shared shoulder
     // otherwise shortens the forward reach and holds the elbow behind.
-    if(!busy&&!g&&!pole&&n==='Nia')shoulder.y-=.105*hang*smooth((m.drive||0)/.64)
+    if(!busy&&!g&&!pole&&n==='Nia')shoulder.y-=.042*hang*smooth((m.drive||0)/.64)
     let hint
     if(!busy){
       if(pole){

@@ -286,16 +286,19 @@ export function vehicleTick(s,dt,k){
   if(!connected.has(ph))connected.set(ph,{ids:new Set(),off:ph.before(tick)})
   stepPhysics(s,dt)
 }
-export function seatPose(t,p,side,k){
-  const m=spec(t),x=seatX(m,side),z=seatZ(m),y=t.y+(t.bounce||0)+x*(t.roll||0)-z*(t.pitch||0)
-  Object.assign(p,relative(t,x,z),{yaw:t.yaw,y:y+m.hip-.91+.45,crouch:.45,vy:0,walk:0})
-  const a=(t.angle||0)*1.55
-  k.rest(p)
+const seatY=(t,x,z)=>t.y+(t.bounce||0)+x*(t.roll||0)-z*(t.pitch||0)
+export function seatHands(t,side,out,m=spec(t),x=seatX(m,side),z=seatZ(m),y=seatY(t,x,z)){
+  const a=(t.angle||0)*1.55,driver=side<0,r=m.two?.25:.169
   for(const sign of [-1,1]){
-    const driver=side<0,r=m.two?.25:.169
     const xx=driver?sign*r*Math.cos(a):sign*.145,yy=driver?wheelY(m)-sign*r*Math.sin(a):m.hip+.11
-    p[sign>0?'hand':'left']={...relative(t,x+xx,driver?wheelZ(m):z-.25),y:y+yy}
+    out[sign>0?'hand':'left']={...relative(t,x+xx,driver?wheelZ(m):z-.25),y:y+yy}
   }
+}
+export function seatPose(t,p,side,k){
+  const m=spec(t),x=seatX(m,side),z=seatZ(m),y=seatY(t,x,z)
+  Object.assign(p,relative(t,x,z),{yaw:t.yaw,y:y+m.hip-.91+.45,crouch:.45,vy:0,walk:0})
+  k.rest(p)
+  seatHands(t,side,p,m,x,z,y)
   p.pedals={y:y+(m.two?.2:m.kind==='kart'?.065:.195),reach:m.two?.18:.50,press:t.throttle?.036:0,cycle:m.kind==='bicycle'?t.turned/.95:null}
 }
 export function blocksWalker(t,x,z,p){
