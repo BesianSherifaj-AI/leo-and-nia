@@ -5,6 +5,7 @@ import * as T from './vendor/three.module.min.js'
 import {frameFor,surface} from './board.js'
 import {paintPiece} from './ink.js'
 import {painter} from './painting.js'
+import {projector} from './apps/slides.js'
 
 const PI=Math.PI
 const metal=0x495355,brass=0xb89a62,shadow=0x2c2723
@@ -115,7 +116,9 @@ export function boardAt(make,parent,id='wall'){
     return g
   }
   let painted,length=0,last,tail=[]
-  function paint(lines){
+  const project=projector(make,sheet)
+  function paint(lines,slide){
+    if(project(slide))return
     if(lines===painted&&length===lines.length&&tail.every(([i,l])=>lines[i]===l)&&last===lines.at(-1))return
     const more=length&&lines.length>length&&lines[length-1]===last
     try{update(lines,more?length:0)}catch(e){drawingError(id+' board',e);return}

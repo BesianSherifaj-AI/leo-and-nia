@@ -15,6 +15,7 @@ import {blockCommand} from './blockcommands.js'
 import {god} from './god.js'
 import {senses,setFeelText} from './senses.js'
 import {fileIndex} from './deskedit.js'
+import {connectComputer} from './deskdevices.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
 import {compass} from './sky.js'
@@ -29,6 +30,7 @@ import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
 
 setFeelText(feelText)
+connectComputer({control:bench.control})
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
@@ -171,7 +173,6 @@ window.boot=async function(key,url){
     for(const [id,q] of Object.entries(sheets)){
       publishInk(out,id,q,full)
     }
-    heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
     heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
@@ -256,7 +257,7 @@ window.boot=async function(key,url){
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
-    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
+    if(kind==='Everything'||kind==='Creations'){delete s.pc;delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.expressions;speech.reset()

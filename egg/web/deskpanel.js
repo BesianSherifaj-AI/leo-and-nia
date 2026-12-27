@@ -1,4 +1,5 @@
 import {createDesktop,apps} from './desktop.js'
+import {help} from './deskshell.js'
 import {h,row,group,button,text} from './ui.js'
 
 export function computerPanel(c,room,editor,open){
@@ -18,19 +19,46 @@ export function computerPanel(c,room,editor,open){
     if(e.type==='pointerup'&&pressed){pressed=false;if(y>=1008||y<0)release()}
     if(e.type==='wheel')e.preventDefault()
     desktop.input({x,y,type:e.type,buttons:e.buttons,down:!!e.buttons,deltaY:e.deltaY},send)
+    if(e.type!=='pointermove')desktop.update(room.s)
   }
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel','wheel'])canvas.addEventListener(type,event,{passive:false})
   canvas.onblur=release
   canvas.onkeydown=canvas.onkeyup=e=>{
-    if(e.key==='Escape'){canvas.blur();return}
-    if(e.ctrlKey||e.metaKey||e.altKey||e.key==='Tab'||desktop.app!=='games')return
+    if(e.key==='Escape'&&!desktop.menu){canvas.blur();return}
+    if(e.altKey||e.key==='Tab')return
+    if(e.ctrlKey||e.metaKey){
+      if(e.type==='keydown'&&['c','v'].includes(e.key.toLowerCase())&&['text','code','table','notes','wiki','diary','slides','database','maker'].includes(desktop.app)){
+        send('program','app',e.key.toLowerCase()==='c'?'/copy':'/paste',desktop.app)
+        e.preventDefault()
+      }
+      return
+    }
     e.preventDefault();e.stopPropagation()
-    if(!e.repeat)desktop.input({key:e.key,type:e.type},send)
+    if(!desktop.menu&&desktop.app!=='games'&&e.type==='keydown'&&e.key.length===1){
+      body.focus();body.value+=e.key;return
+    }
+    if(!e.repeat||desktop.menu)desktop.input({key:e.key,type:e.type},send)
+    desktop.update(room.s)
   }
   const pick=h('select',{'aria-label':'Application'},...apps().map(a=>h('option',{value:a.id},a.title)))
-  const body=h('input',{placeholder:'Note or expression in x','aria-label':'Note or calculator expression',maxLength:3000})
+  const body=h('textarea',{rows:3,placeholder:'Action in this app. Enter to send, Shift + Enter for a new line.','aria-label':'Computer action',maxLength:32400})
+  const hints=h('p.note'),recipient=h('select',{'aria-label':'Give a file to'})
+  const submit=()=>{if(body.value){send('program','app',body.value,desktop.app);body.value='';canvas.focus()}}
+  body.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit()}}
+  const upload=h('input',{type:'file',accept:'.txt,.md,.csv,.py,.json,.tsv','aria-label':'Choose a text file'})
+  async function handoff(file){
+    if(!file||file.size>128000||!/\.(txt|md|csv|py|json|tsv)$/i.test(file.name))return text(note,'Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.')
+    try{
+      const to=recipient.value,body=await file.text()
+      if(body.length>32000||body.includes('\0')||body.includes('\ufffd'))throw Error('Use UTF-8 text up to 32,000 characters.')
+      send('program','app',{kind:'handoff',to,name:file.name,text:body},'files')
+      text(note,'Requested handoff to '+to+'.')
+    }catch(e){text(note,e.message)}
+  }
+  canvas.ondragover=e=>e.preventDefault()
+  canvas.ondrop=e=>{e.preventDefault();handoff(e.dataTransfer.files[0])}
   const displays=h('select',{'aria-label':'Built display'})
-  let last,frame=0
+  let last,frame=0,people='',seen,active
   // Studio bindings refresh on slow host packets. Read fast snapshots during play.
   const animate=()=>{
     frame=0
@@ -40,6 +68,10 @@ export function computerPanel(c,room,editor,open){
   }
   c.bind(()=>{
     desktop.update(room.s)
+    if(active!==desktop.app){active=desktop.app;pick.value=active;text(hints,help[active]||'Choose an app or use the controls on the screen.')}
+    const names=Object.keys(room.s.people||{}).filter(n=>n!=='You')
+    if(names.join()!==people){people=names.join();recipient.replaceChildren(...names.map(n=>h('option',{value:n},n)))}
+    if(room.h?.ran&&room.h.ran!==seen){seen=room.h.ran;text(note,seen.text||'')}
     if(!frame&&typeof requestAnimationFrame==='function')frame=requestAnimationFrame(animate)
     const screenIds=(room.s.things||[]).flatMap(t=>(t.parts||[]).filter(p=>p.kind==='screen'&&(room.s.gear?.[t.id]?.done??t.done)===t.parts.length).map(p=>t.id+'.'+p.id))
     if(last!==screenIds.join()){
@@ -65,7 +97,9 @@ export function computerPanel(c,room,editor,open){
   return group('Live desktop',canvas,
     row(button('Play',play,'main'),button('Stop',()=>send('program','stop')),button('Full screen',()=>canvas.requestFullscreen().then(()=>canvas.focus()).catch(e=>text(note,e.message)))),
     row(button('Open',()=>source()?open(source(),room.s.screen.title):text(note,'No source on screen.')),button('Copy code',copy),button('Save picture',save)),
-    row(pick,button('Show',()=>send('program','app',body.value,pick.value))),body,
+    row(pick,button('Show',()=>send('program','app','',pick.value)),button('Power on',()=>send('program','app','power on','home'))),hints,body,
+    row(button('Send action',submit,'main'),button('Edit current',()=>{body.value='write '+(desktop.app==='code'?source():room.s.desk?.doc?.text||'');body.focus()})),
+    row(recipient,upload,button('Give file',()=>handoff(upload.files[0]))),
     row(displays,button('Link display',()=>send('program','display','',displays.value)),button('Previous version',()=>{
       const old=room.h.files?.[editor.name]?.history?.at(-1)
       if(old)open(old.text,editor.name)

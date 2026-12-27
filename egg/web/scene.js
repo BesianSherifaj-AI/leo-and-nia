@@ -788,7 +788,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       }
       paintProp(objects[id],painted.get(id));
     }
-    board(s.lines||[]);
+    board(s.lines||[],s.desk?.ui?.slide);
   }
 
   // ---------- What somebody is saying, above their head ----------

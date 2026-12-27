@@ -24,6 +24,7 @@ BASE = "54be2f93952e481596a5d766e02d24fface32f2b"
 MODEL = "qwen4-35b-a3b-uncensored"
 PY = [sys.executable, "-B", "-X", "utf8"]
 TOOLS = ["computer", "blocks", "building", "workshop", "drawing", "music"]
+PC_CASES = ("pcnotes", "pctable", "pcgraph")
 
 
 def prepare():
@@ -94,7 +95,7 @@ def main(args):
                                head=len(messages[0]["content"]), grammar=len(json.dumps(inference._wire(schema)))))
             kind, case = row["kind"], row["id"].split("-")[0]
             if kind == "choose":
-                return dict(wish=1, accept=True) if case in TOOLS else dict(do="nothing", minutes=1)
+                return dict(wish=1, accept=True) if case in TOOLS or case in PC_CASES else dict(do="nothing", minutes=1)
             if kind == "line":
                 return dict(then="leave")
             if kind == "code":
@@ -119,6 +120,7 @@ def main(args):
             file.write_text("", "utf8")
     pending = [case for case in cases(not args.live) if not any(r["id"] == case for r in previous)]
     if args.only:
+        pending += [key+"-0" for key in PC_CASES if not any(r["id"] == key+"-0" for r in previous)]
         pending = [case for case in pending if case in args.only.split(",") or case.split("-")[0] in args.only.split(",")]
     if not pending:
         print("No trials left.")

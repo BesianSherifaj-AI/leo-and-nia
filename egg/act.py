@@ -607,7 +607,7 @@ def request(kind, c):
         text = ("At the computer. Available do values: " + ", ".join(does) + ". "
                 "run executes Python directly from any window. program replaces the source unless omitted. "
                 "name identifies a file or building. leave returns to the task. "
-                "An open app command only switches windows. It never runs, repairs or saves a program. " +
+                "Open app takes name and optional program action. With no action it only changes windows. " +
                 ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. replace uses old text, a line of --- and new text. "
                  "test appends your assertions for one run. undo restores editor text. " if c.get("program") else "") +
                 ("key name e.g. left presses for .35s. mouse name e.g. 20 40 click. " if pc.get("running") else "") +

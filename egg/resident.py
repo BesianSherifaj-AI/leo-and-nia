@@ -6,6 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import act
+import ability_computer
 import express
 import hands
 import mind
@@ -475,7 +476,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             if allowed:
                 option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}
                 if group == ("open app",) and "name" in option:
-                    option["name"] = one("code files workshop games notes calculator camera sky printer paint music blocks".split())
+                    option["name"] = ability_computer.app_name(one)
                 ways.append((("do", *extra), option))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":

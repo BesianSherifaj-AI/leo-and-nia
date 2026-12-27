@@ -14,6 +14,9 @@ const {sheet,lines}=await web('sheet'),{runDevices}=await web('circuits'),{refre
 const {step:express}=await web('express'),{follow}=await web('cues')
 const {runComputer,stepProgram}=await web('deskprogram')
 const wishes={
+  pcnotes:['computer','Save a Writer document named Roof containing the words glass and oak.'],
+  pctable:['computer','Use Tables to put 12 in A1 and 7 in A2, then use a formula in B1 for their sum.'],
+  pcgraph:['computer','Graph sin(x) in the Calculator and leave the graph visible.'],
   computer:['computer','Run a tiny program that prints 7.'],
   blocks:['site','Build a small outdoor structure using two different materials.'],
   printer:['computer','Print a small original structure outside using the building printer.'],
@@ -166,6 +169,9 @@ async function trial(id){
   const proof={jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
+    pcnotes:s.pc?.users?.['@'+n]?.files.some(f=>f.type==='text'&&f.path==='Roof'&&/glass/i.test(f.text)&&/oak/i.test(f.text))||false,
+    pctable:s.desk?.app==='table'&&s.desk.doc.grid[0][1]===19&&s.desk.doc.grid[0][0]==='12'&&s.desk.doc.grid[1]?.[0]==='7',
+    pcgraph:s.desk?.app==='calculator'&&s.desk.doc.samples?.length===121&&s.desk.doc.samples.every(([x,y])=>Math.abs(y-Math.sin(x))<1e-6),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),
     printer:s.grid.makes.some(a=>a.by===n&&a.printed&&a.done)&&cells.length>0&&!s.prints?.length,
     music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=8,reply:calls.some(q=>q.kind==='reply')}
