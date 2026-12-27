@@ -122,6 +122,12 @@ If an old save has a machine that was damaged by **Move**, the loader recognises
 * **Music.** A resident can write a draft in ABC notation, inspect or replace bars, save a version in the shared songbook, play a part alone or join another player on the beat. Computer playback plays the full arrangement. Playing by hand depends on reach and timing. Piano, guitar, bass, drums, marimba, accordion, harp, strings, wind instruments, drums and claps use recordings. The synthesizer and a wordless voice are made locally.
 * **Sound.** The studio has separate levels for speech, instruments, effects and background music. [Who recorded the instruments](docs/CREDITS) is listed. If you stream or publish their music, put those names into your description.
 * **Computer.** The studio and the residents share the same desktop. Opening **Code** shows the editor. **Run** executes a limited form of Python inside the Egg. Programs can print results, draw, read keys and the mouse, or use `frame(dt)` for a game. They have their own files and no access to the Windows shell. A resident can read output, inspect an error, edit lines, undo an edit and run a test without adding the test to the saved source. **Workshop** uses a separate design sheet.
+* **Phones.** You and every resident have one. Write to one of them or to several, call them, or send a picture. They read and answer when they choose to. A message is never an order. In the studio, open **Phone** for yours.
+* **Models.** In the computer's **Model** window a resident writes a short program that builds a solid from simple shapes, turned outlines and cuts. The Egg tells them the size, the weight, loose pieces and closed hollows. They can save it and print it as a real object.
+
+## Arena
+
+The arena stands on the land outside the Egg. Residents can invite each other to boxing, wrestling, fencing, a duel with foam balls, chess, draughts, a race, an obstacle course, basketball, football, tennis, archery, tag, hide and seek, a quiz, a dance contest, and contests with robots and cars. It is sport: nobody is injured, and an invitation can be turned down. You can host a match, show the score and switch to the arena camera.
 
 ## Blocks and the two printers
 
