@@ -83,7 +83,6 @@ export function upgrade(s){
 export const ops=['lie','catch','approach','look','turn','tilt','walk','sidestep','jump','crouch','raise','salute','wave','take','drop','place','throw','push','give','accept','stow','retrieve','swap','draw','erase','spray','pose','gaze','sit','stand','wipe','search','hold','rest','build','move','posture','muscle',...activityOps,...openOps]
 const pi=Math.PI, rad=pi/180, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const pos=(x,y,z)=>({x,y,z}), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)
-const pathDistance=(from,path)=>{let d=0,at=from;for(const q of path||[]){d+=dist(at,q);at=q}return d}
 const mix=(a,b,f)=>pos(...['x','y','z'].map(k=>a[k]+(b[k]-a[k])*clamp(f,0,1)))
 const angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z), round=v=>Math.round(v*100)/100
 const coords=a=>pos(round(a.x),round(a.y),round(a.z))
@@ -662,13 +661,14 @@ function steer(s,n,p,a,goal,near,dt){
   const step=Math.min(dt*a.paceNow,remaining)
   const sx=(turn.x-p.x)*step/d,sz=(turn.z-p.z)*step/d
   if(move(s,n,sx,sz))return
-  // A blocked waypoint is a route-planning fact, not permission to rotate a
-  // full step into a corner. Replan from the measured position so a vehicle
-  // keep-out edge cannot turn a scrape into a sideways acceleration.
-  if((a.replans??=0)>=5){a.walkFailure=p.touch||'No clear route to the destination';return false}
+  // A planned path may graze a corner by a millimetre. Slide past it instead of replanning forever.
+  if(a.path?.length&&!s.people[p.touch.slice(11)]&&(a.slid=(a.slid||0)+1)<40){
+    const wide=Math.abs(sx)>Math.abs(sz),q=step*.8
+    if(wide?move(s,n,0,Math.sign(sz||1)*q)||move(s,n,sx,0):move(s,n,Math.sign(sx||1)*q,0)||move(s,n,0,sz))return
+  }
+  if((a.replans??=0)>=5)return false
   a.replans++;a.planned={x:goal.x,z:goal.z};a.path=route(s,n,goal,near)
-  if(!a.path.length){a.walkFailure=p.touch||'No clear route to the destination';return false}
-  a.walkAllowance=Math.max(a.walkAllowance||0,Math.max(0,1.3*pathDistance(p,a.path)/pace-8))
+  if(!a.path.length)return false
   p.touch='Routing around '+p.touch.replace('Blocked by ','')
 }
 function search(s,n,p,a,id,dt){
@@ -991,8 +991,7 @@ function act(s,n,p,dt){
   a.t+=dt
   if(op==='muscle')return // Complete after measuring this tick's solved pose and loads.
   const f=clamp(a.t/.55,0,1)
-  if(a.t>(a.walkAllowance||0)+(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))
-    return fail(a.scan?'Search timed out for '+id:a.walkFailure||'Movement timed out')
+  if(a.t>(a.walkAllowance||0)+(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
   if(op==='arena'){const r=arenaCommand(s,n,a.command);return end(r.ok,r.text)}
   if(a.rising){if(!p.fall)end(true,'Back on my feet');return}
   if(libraryAction(a))return moves.advanceMove(s,n,p,a,dt,kit,end)
