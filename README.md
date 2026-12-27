@@ -59,7 +59,7 @@ The pictures of the drawing, the blocks, the Moon and the eyes still show an old
 * **They have energy.** Walking, talking, drawing, building and ordinary thinking are free. Running, jumping, flying and teleporting use energy, and longer thought or a search on the internet uses focus. Energy comes back by itself, faster while sitting, lying down or sleeping. An apple speeds this up by 30% for ten minutes. A resident who runs out simply walks.
 * **They may say no.** In **Ask** mode they can refuse, stay silent, nod, look away or keep resting. Even the word “stop” is a request. Use the **Stop** button to interrupt them directly.
 * **They can speak with their faces and hands.** A resident can choose a gesture on its own or time it to a spoken word. The mouth follows the recorded voice. Both hands support a heavy cube, and the resident can feel what each hand touches.
-* **Optional local voices.** Windows speech remains available without extra files. For CPU-only Kokoro and Albanian Piper, see [voice setup, sizes and licences](egg/tts/README.md). Only the host-run installer fetches files. The Egg never downloads a voice.
+* **Local voices.** With the voice pack installed, English is spoken by Kokoro, Albanian by Kokoro Shqip and 42 more languages by ZONOS3-Mini, all on your processor. Without it, Windows speech is used. See [Voices](#voices).
 * **Conversation.** They can speak, pause, invite someone nearby or leave. In a two-person talk, leaving ends it for both people. A larger group can carry on. A resident can keep a private intention for later. Saying something out loud starts no action. Watch what they choose next to see whether they follow through.
 
 ## What is theirs and what is code
@@ -88,6 +88,8 @@ Walking, gripping and balance are code, like a body. A small model makes small m
 
 Write in plain words, or speak: click the microphone, or hold **V** while you talk. Your voice is turned into text on your own processor and never leaves the PC.
 
+**Live microphone.** Switch it on in the chat to see your words appear while you talk. Edit them, send them, or press **Escape** to keep them from being sent. After three seconds of silence the text is sent by itself, but never while you are typing in the chat.
+
 For example: “Leo, walk around the piano twice, then point at Nia”, “follow me”, “Mira, build a house with a lamp at the flag”, “Nia, drive your car to the pond”, “everybody stop”.
 
 * **Order** gives your instruction priority. A resident can report an obstacle or resume a paused order. A second resident still decides whether to join. The studio labels direct actions and voice tests as host overrides.
@@ -99,12 +101,16 @@ For example: “Leo, walk around the piano twice, then point at Nia”, “follo
 
 ![The studio](docs/images/studio.jpg)
 
+**Language.** The globe at the top changes the studio, the phone page and the stream view to one of 21 languages, among them Albanian, Arabic, Chinese, English, German, Italian, Japanese and Spanish. The translations were made by a language model. What residents and viewers say is never translated.
+
+Both side panels can be made wider, opened to the full window or hidden.
+
 | Tab | What you control |
 | --- | --- |
 | Chat | Everything said and done, quick orders, private messages |
 | Resident | What they feel, want and think, their senses and their life so far. Orders, activities, character, private guidance, notebook, look, voice, what they carry, how fast their hands work |
 | Build | 145 blocks and building parts, your own new kinds, 11 free shapes in 10 materials at any size and angle, box fill, ready machines, both printers with their queue, undo |
-| Computer | The same computer they use, with Code, Files, Workshop, Block studio, Games, Music, Paint, Notes, Calculator, Camera, Sky and Printer |
+| Computer | The desks of the residents. With Linux installed you see and use their real Arch Linux screen. The built-in computer is always there too, with Code, Files, Workshop, Block studio, Games, Music, Paint, Notes, Calculator, Camera, Sky and Printer |
 | Things | The workshop, shared library, live controls, gadgets, toys and chests |
 | Animals | Feed, call and rename the animals, add one or send it to a safe place |
 | World | The door, the clock of your PC or your own time, your place on Earth, weather, lights, flag, buildings |
@@ -202,6 +208,23 @@ Append options to the copied link. Keep the key in that link private.
 
 **Keep it safe.** Names, requests and everything the model says pass a word, link and personal-data filter before they are shown or spoken. It is a safety net and will miss things, so keep your platform's own moderation on. Turn on **Hold requests until I approve them** for a stricter show.
 
+## Voices
+
+```powershell
+py -3.11 -X utf8 egg/tts/fetch.py --install
+```
+
+This fetches about 1.9 GB, checks every file and builds the speech program on your PC. That last step needs the Visual Studio 2022 Build Tools. Without them, Albanian and the older voices still work.
+
+Under **Settings**, open **Resident voices** to choose a voice and a language for each resident and hear a sample. **The clearest for each language** is the default. It was chosen by letting speech recognisers write down 40 readings per language:
+
+| Language | Older voice, wrong words | New voice, wrong words | Default |
+| --- | --- | --- | --- |
+| English | 4.5% | 10.7% | Older voice (Kokoro) |
+| Albanian | 48.5% | 19.0% | New voice (Kokoro Shqip) |
+
+The other 42 languages were tested with six sentences each. Italian, Tagalog, Spanish and Portuguese came out best. In 20 of them the recogniser made as many mistakes as there were words, and the studio tells you when you pick one. Recognisers make mistakes too, so listen before you use a voice on a stream. [Sources, sizes and licences](docs/VOICE-MODELS.md).
+
 ## Models and memory
 
 Open **Mind**, pick any model from your LM Studio and turn on **Always start with this model**. The Egg loads it again at every start. It can run the model in LM Studio itself or in its own private copy. It never unloads a model that you loaded, and it uses the context you gave it there.
@@ -231,7 +254,8 @@ The simulation runs once, in a hidden worker page. Bodies walk, collide, grip an
 | [egg/server.py](egg/server.py), [runtime.py](egg/runtime.py) | Local server, save, and the link between the worker and its windows |
 | [egg/inference.py](egg/inference.py), [guard.py](egg/guard.py) | Private model process and the memory budget |
 | [egg/mind.py](egg/mind.py) | What every thought begins with: the truth about their world, who they are, and their life so far |
-| [egg/listen.py](egg/listen.py) | Your voice into text, on the processor |
+| [egg/listen.py](egg/listen.py), [livemic.js](egg/web/livemic.js) | Your voice into text, on the processor |
+| [egg/tts](egg/tts) | The local voices |
 | [egg/act.py](egg/act.py) | Prompts for your orders, steps with the body, building outside, inventing and football |
 | [egg/resident.py](egg/resident.py), [attention.js](egg/web/attention.js) | What a resident notices and how a decision is checked |
 | [workshop.js](egg/web/workshop.js), [circuits.js](egg/web/circuits.js), [mechanics.js](egg/web/mechanics.js) | Shared designs, power, radio, chips and moving parts |
@@ -249,6 +273,7 @@ The simulation runs once, in a hidden worker page. Bodies walk, collide, grip an
 | [egg/computers.py](egg/computers.py), [egg/linux](egg/linux) | The two Linux computers |
 | [egg/blackbox.py](egg/blackbox.py) | The recorder |
 | [egg/web/god.js](egg/web/god.js), [app.js](egg/web/app.js), [panels.js](egg/web/panels.js) | Everything the studio can do |
+| [egg/web/lang.js](egg/web/lang.js), [egg/web/lang](egg/web/lang) | The 21 languages of the studio |
 | [egg/web/library.js](egg/web/library.js), [drawing.js](egg/web/drawing.js), [music.js](egg/web/music.js) | Content of the scripted demo |
 | [egg/web/scene.js](egg/web/scene.js), [decor.js](egg/web/decor.js), [director.js](egg/web/director.js) | The picture and the automatic camera |
 | [egg/web/live.html](egg/web/live.html), [index.html](egg/web/index.html) | Pages of the stream view and the studio |
@@ -273,4 +298,4 @@ The first two tests use stand-in decisions. One resident builds and drives a rad
 * The [dressed bodies](egg/tests/lab/make/BODY.md) use the MPFB CC0 base mesh and targets. The [heads](egg/tests/lab/make/head/README.md) use generated portraits of fictional adults and the facial surface of ICT FaceKit Light under the [MIT license](egg/web/models/head-ICT-LICENSE.txt). The hand detail uses a generated reference. The T-shirts and ankle boots come from CC0 packs of the [MakeHuman community](egg/tests/lab/make/wear/SOURCES.md). [Hair](egg/tests/lab/make/hair/README.md), the other clothes, furniture, the house, landscape models and machine parts were made for this project.
 * The three [lighting maps](egg/web/textures/sky/README.md) were baked from the forest, sunset and night studio lights distributed with Blender 5.2. The sources are CC0 by Greg Zaal, Poly Haven. The [48 material layers](egg/web/textures/surfaces/README.md) use CC0 scans from ambientCG, project-generated patterns and an original generated [plank image](egg/tests/lab/materials/sources/plank.png).
 * The demo pictures, buildings and tunes and the [instrument synthesis](egg/web/instruments.js) are project work. The [sample bank](egg/web/samples/bank.js) holds recordings from Salamander Grand Piano and FluidR3 GM (CC BY 3.0) and the Versilian Community Sample Library (CC0). [Names and terms](docs/CREDITS).
-* Windows speech uses installed system voices. The optional [local voice files](egg/tts/README.md) have separate terms. Kokoro and Misaki use Apache 2.0. The Piper Edon repository uses MIT and its model card lists CC0 training data. The host supplies the language model under its own terms.
+* Windows speech uses installed system voices. The optional [local voices](docs/VOICE-MODELS.md) have separate terms. Kokoro, Kokoro Shqip, ZONOS3-Mini, Misaki and the Omnilingual word timing use Apache 2.0. The ZONOS program and ggml use MIT. The Piper Edon repository uses MIT and its model card lists CC0 training data. The [microphone models](docs/MICROPHONE-MODELS.md) use Apache 2.0 and MIT. [Arch Linux](https://archlinux.org/download/) is downloaded from its own servers during the setup, and each of its programs has its own licence. The host supplies the language model under its own terms.

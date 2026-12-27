@@ -1,6 +1,6 @@
 # Local resident voices
 
-Automatic voices prefer Kokoro Shqip for Albanian and ZONOS3-Mini for other languages. Existing named legacy presets stay selected. Under **Sound in this window**, open **Resident voices**, choose the engine and language for each resident, then use **Hear it**. The language setting changes speech processing and never translates the caption. The multilingual model infers pronunciation from text. It has no separate language token. Short and ambiguous phrases can sound wrong or contain extra words.
+**The clearest for each language** is the default: Kokoro for English, Kokoro Shqip for Albanian and ZONOS3-Mini for the other languages. **New voices** uses ZONOS3-Mini for English too. Existing named legacy presets stay selected. Under **Sound in this window**, open **Resident voices**, choose the engine and language for each resident, then use **Hear it**. The language setting changes speech processing and never translates the caption. The multilingual model infers pronunciation from text. It has no separate language token. Short and ambiguous phrases can sound wrong or contain extra words.
 
 ## Setup
 

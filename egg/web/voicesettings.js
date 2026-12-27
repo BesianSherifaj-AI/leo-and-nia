@@ -46,7 +46,7 @@ const languages=[
 ]
 const samples=new Map(languages.map(([code,,sample])=>[code,sample]))
 export const voiceLanguages=[['','Their own choice'],...languages.map(([code,label])=>[code,label])]
-// Languages where a speech recogniser understood less than half of the new voice's test sentences.
+// Languages where a speech recogniser made at least as many mistakes as the new voice's test sentences have words.
 export const roughLanguages=new Set('ar bn bg zh da ka gu hi hu kn ko ml mr or pa ro ru ta te ur'.split(' '))
 export const voiceEngines=[['auto','The clearest for each language'],['new','New voices'],['old','Old voices']]
 export const voiceSample=language=>samples.get(language)||samples.get('en')
