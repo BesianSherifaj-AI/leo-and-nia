@@ -3,6 +3,7 @@ import {material as surfaceFinish,knownSurface} from './materials.js'
 import {drawPixels} from './pixels.js'
 import * as T from './vendor/three.module.min.js'
 import {createPreview} from './picture.js'
+import {uncovered} from './curtain.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {model,housing} from './machineMetal.js'
@@ -267,8 +268,9 @@ export function machineView(parent,t,solids={}){
 // No screenshot or Three object enters the world's saved state.
 let bench
 function studio(){
-  const {gl,render}=createPreview(),scene=new T.Scene()
+  const preview=createPreview(),{gl}=preview,scene=new T.Scene()
   const camera=new T.OrthographicCamera(),key=new T.DirectionalLight(0xfff6dd,2.6)
+  camera.position.set(0,0,10);camera.lookAt(0,0,0);camera.updateProjectionMatrix();camera.updateMatrixWorld()
   const fill=new T.DirectionalLight(0xc9eeff,1.45)
   scene.add(new T.HemisphereLight(0xf5fbff,0xf2d6b8,1.77),key,fill)
   gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap
@@ -293,6 +295,14 @@ function studio(){
     machine.update({...v,yaw:v.heading||0})
     return machine
   }
+  async function prepare(v){
+    load(v)
+    gl.localClippingEnabled=true
+    gl.clippingPlanes=v.mode==='section'?[new T.Plane(new T.Vector3(1,0,0),0)]:[]
+    const culling=[]
+    scene.traverse(o=>{if(o.isMesh){culling.push([o,o.frustumCulled]);o.frustumCulled=false}})
+    try{await preview.prepare(scene,camera)}finally{for(const [o,value] of culling)o.frustumCulled=value}
+  }
   function paint(ctx,center,width,height,scale,yaw,pitch,bounds,aim){
     const [cx,cy]=center,dir=vector([Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)])
     const mid=aim||bounds.getCenter(new T.Vector3()),span=bounds.getSize(new T.Vector3()).length()
@@ -313,14 +323,49 @@ function studio(){
     const rw=Math.round(width*factor),rh=Math.round(height*factor)
     if(gl.domElement.width!==rw||gl.domElement.height!==rh)gl.setSize(rw,rh,false)
     gl.clippingPlanes=section?[new T.Plane().setFromNormalAndCoplanarPoint(dir.clone().negate(),mid)]:[]
-    render(scene,camera)
+    preview.render(scene,camera)
     ctx.drawImage(gl.domElement,cx-width/2,cy-height/2,width,height)
     return p=>{
       const q=p.clone().project(camera)
       return [cx+q.x*width/2,cy-q.y*height/2]
     }
   }
-  return {load,paint}
+  return {load,prepare,paint}
+}
+
+export function createWorkQueue({open,prepare,ready=()=>{}}){
+  let opened=false,opening=false,active=null,pending=null,readyKey='',failure=null
+  async function pump(){
+    if(opening||active)return
+    if(!opened){
+      opening=true
+      try{await open();opened=true}
+      catch(error){
+        const job=pending;pending=null
+        if(job){failure={key:job.key,error};job.settle(false);ready(job.key,error)}
+        return
+      }finally{opening=false}
+    }
+    if(active||!pending)return
+    const job=pending;pending=null;active=job;readyKey='';failure=null
+    try{await prepare(job.value);readyKey=job.key;job.settle(true);ready(job.key)}
+    catch(error){failure={key:job.key,error};job.settle(false);ready(job.key,error)}
+    finally{active=null;if(pending)queueMicrotask(pump)}
+  }
+  function request(key,value){
+    if(readyKey===key)return Promise.resolve(true)
+    if(failure?.key===key)return Promise.resolve(false)
+    if(failure)failure=null
+    if(active?.key===key)return active.promise
+    if(pending?.key===key)return pending.promise
+    let settle
+    const promise=new Promise(resolve=>{settle=resolve})
+    pending?.settle(false)
+    pending={key,value,promise,settle}
+    if(!opening&&!active)void pump()
+    return promise
+  }
+  return {request,get readyKey(){return readyKey},get failure(){return failure}}
 }
 
 const paper='#edf3f3',text='#183240',muted='#496572',teal='#006e70',danger='#b93424',white='#ffffff'
@@ -614,8 +659,37 @@ function paintWork(ctx,v){
 // Keep a single completed frame, including labels. An unchanged display can be
 // copied into either a larger texture or the eye crop without re-rendering WebGL.
 let picture,lastKey,lastStatus
-export function drawWork(ctx,view,w=960,h=600){
+const redraws=new Set()
+const queue=createWorkQueue({
+  open:uncovered,
+  async prepare(view){bench??=studio();await bench.prepare(view)},
+  ready(){for(const redraw of redraws)redraw();redraws.clear()}
+})
+function previewKey(v){return JSON.stringify([v.kind,v.ref,v.parts,v.links,v.solids,v.mode==='section'])}
+const needsPreview=v=>v.mode!=='list'&&v.mode!=='profile'
+export function prepareWork(view){
+  const v=view||{}
+  return needsPreview(v)?queue.request(previewKey(v),v):Promise.resolve(true)
+}
+function opening(ctx,w,h,message='Opening the 3D view…'){
+  ctx.save();ctx.fillStyle=paper;ctx.fillRect(0,0,w,h)
+  ctx.fillStyle=message.startsWith('Opening')?muted:danger
+  ctx.font=`600 ${Math.max(15,Math.min(24,w/38))}px "Segoe UI", Arial, sans-serif`
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(message.slice(0,180),w/2,h/2,Math.max(80,w-40));ctx.restore()
+}
+export function drawWork(ctx,view,w=960,h=600,onReady){
   const v=view||{},key=JSON.stringify(v)
+  if(needsPreview(v)){
+    const target=previewKey(v)
+    if(queue.readyKey!==target){
+      const failed=queue.failure?.key===target?queue.failure.error:null
+      if(!failed&&onReady&&redraws.size<12)redraws.add(onReady)
+      void prepareWork(v)
+      const message=failed?'Preview unavailable: '+String(failed.message||failed):'Opening the 3D view…'
+      opening(ctx,w,h,message)
+      return {ok:!failed,opening:true,text:failed?message:undefined}
+    }
+  }
   if(!picture){
     picture=document.createElement('canvas')
     picture.width=1440;picture.height=900

@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {loadModel} from './glb.js'
 import {createDesktop,portrait,activity,clock} from './desktop.js'
 import {typingKey} from './deskkeys.js'
@@ -61,11 +62,9 @@ export {chairPlace}
 export const deskModel=keep=>loadModel('/models/computer.glb?v=8',keep)
 export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(keep)}){
   const main=monitor(keep,1920,1080),side=monitor(keep,540,960),desktop=createDesktop(main.image)
-  const mean=new T.Color('#405573'),light=pc==='leo'?new T.PointLight(0xb6d5ff,.08,1.45,2):null
-  if(light){
-    const lamp=new T.PointLight(0xffdcb4,.09,1.24,2)
-    light.position.set(0,1.10,.005);lamp.position.set(.405,1.409,.074);holder.add(light,lamp)
-  }
+  const mean=new T.Color('#405573'),light=pointLamp(0xb6d5ff,.08,1.45,2)
+  const lamp=pointLamp(0xffdcb4,.09,1.24,2)
+  light.position.set(0,1.10,.005);lamp.position.set(.405,1.409,.074);holder.add(light,lamp)
   holder.userData.screenMean=mean
   let press,led,last,sideKey,chair,aside,reading=false,nextRead=-1,input,disposed=false
   const fans=[],sample=document.createElement('canvas');sample.width=12;sample.height=7

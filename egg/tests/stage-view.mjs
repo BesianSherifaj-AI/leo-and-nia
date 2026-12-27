@@ -128,6 +128,8 @@ test('terrace resources are lazy, reusable, bounded and released',t=>{
   assert.equal(scene.children.length,0)
   s.stage.beat=true;s.stage.bpm=120
   view.update(s,camera,true,false)
+  for(let i=0;i<300&&!view.ready();i++)view.update(s,camera,true,false)
+  assert.equal(view.ready(),true)
   const root=scene.children[0],meshes=root.children.filter(m=>m.isMesh)
   assert.ok(meshes.length<=6)
   const triangles=meshes.reduce((sum,m)=>sum+(m.geometry.index||m.geometry.attributes.position).count*(m.count||1)/3,0)
@@ -135,15 +137,19 @@ test('terrace resources are lazy, reusable, bounded and released',t=>{
   assert.equal(meshes.find(m=>m.isInstancedMesh).count,4)
   const screen=meshes.find(m=>m.material.map?.image.width===2048)
   const original=screen.material.map
-  const color=meshes.map(m=>m.material.color.getHex())
+  const rim=meshes.find(m=>m.material.color.getHex()===0x342c27)
+  const peak=rim.material.emissive.r
+  assert.ok(Math.abs(peak-2.28)<1e-6)
   s.time=.25
   view.update(s,camera,true,false)
-  assert.notDeepEqual(meshes.map(m=>m.material.color.getHex()),color)
+  assert.ok(Math.abs(peak-rim.material.emissive.r-1.3)<1e-6)
   assert.equal(screen.material.map,original)
   s.stage.backdrop='tide'
   let disposed=false
   original.addEventListener('dispose',()=>disposed=true)
   view.update(s,camera,true,false)
+  for(let i=0;i<300&&!view.ready();i++)view.update(s,camera,true,false)
+  assert.equal(view.ready(),true)
   assert.ok(disposed);assert.notEqual(screen.material.map,original)
   s.stage.backdrop='open';view.update(s,camera,true,false)
   assert.equal(screen.visible,false)
@@ -153,6 +159,8 @@ test('terrace resources are lazy, reusable, bounded and released',t=>{
   const eyes=createStageView(scene,true)
   s.stage.active=true;s.stage.backdrop='dusk'
   eyes.update(s,camera,false,false)
+  for(let i=0;i<300&&!eyes.ready();i++)eyes.update(s,camera,false,false)
+  assert.equal(eyes.ready(),true)
   for(const m of scene.children[0].children){
     const map=m.material?.map
     if(map)assert.ok(Math.max(map.image.width,map.image.height)<=512)

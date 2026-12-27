@@ -4,7 +4,7 @@ export default {
   draw(g,{w,h},q,ui){
     const v=q.view,c=ui.colors
     if(!v){ui.text('No open design',76,145,56,c.muted);return}
-    ui.view3d(0,0,1501,h,(canvas,w,h)=>drawWork(canvas,v,w,h))
+    ui.view3d(0,0,1501,h,(canvas,w,h)=>drawWork(canvas,v,w,h,ui.invalidate))
     ui.panel(1501,0,w-1501,h,c.panel,0)
     ui.text('INSPECTOR',1537,70,26,c.accent,{weight:700})
     ui.text(v.name,1537,132,41,c.ink,{max:350})

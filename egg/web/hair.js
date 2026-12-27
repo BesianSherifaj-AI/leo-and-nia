@@ -19,6 +19,10 @@ function clipAtlas(){
   }
   return clippings
 }
+export function prepareHair(){
+  clipAtlas()
+  return lockAtlas()
+}
 // A single linear-data atlas is shared by all grooms and colourways.
 function lockAtlas(){
   if(typeof document==='undefined')return null
@@ -53,6 +57,23 @@ function request(worker,job){
     worker.onerror=e=>reject(Error(e.message||'Hair worker failed'))
     worker.postMessage({...job,id})
   })
+}
+
+// The guide bake needs the chosen cut, not a decoded skeleton. Start the
+// two default grooms beside their GLBs and transfer each result only once.
+const pendingGrooms=new Map()
+const guideURL=person=>new URL('./models/hair-'+person+'.bin?v=10',import.meta.url).href
+export function prefetchGroom(person,style){
+  const key=person+'/'+style
+  const job=reserve().then(async()=>{
+    let worker
+    try{
+      worker=new Worker(new URL('./hair-worker.js',import.meta.url),{type:'module'})
+      return await request(worker,{url:guideURL(person),style,seed:0,beard:0,low:false})
+    }finally{worker?.terminate();release()}
+  }).catch(()=>null)
+  pendingGrooms.set(key,job)
+  return ()=>{if(pendingGrooms.get(key)===job)pendingGrooms.delete(key)}
 }
 
 function strip(bundle,shell,fly=false){
@@ -488,7 +509,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
 
 export async function createHair({who,look={},quality='high',head}){
   const person=who.toLowerCase()==='nia'?'nia':'leo'
-  const url=new URL('./models/hair-'+person+'.bin?v=10',import.meta.url).href
+  const url=guideURL(person)
   const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color(),rootTint=new T.Color()
   group.name='Strand hair'
   // Take the bone as it was when the groom was made. The body sizes the head afterwards, and hair that
@@ -536,12 +557,20 @@ export async function createHair({who,look={},quality='high',head}){
     key=id
     const version=++revision,outputs=[]
     if(style==='bald'&&beard<=2){clear();return}
-    await reserve()
+    const prime=person+'/'+style
+    const cached=!seed&&!beard&&!current.headwear&&quality!=='low'&&pendingGrooms.get(prime)
+    if(cached){
+      pendingGrooms.delete(prime)
+      const result=await cached
+      if(result)outputs.push(result)
+    }
+    const bake=!outputs.length
+    if(bake)await reserve()
     let worker
     try{
       if(dead||revision!==version)return
-      worker=new Worker(new URL('./hair-worker.js',import.meta.url),{type:'module'})
-      for(const cut of [style,...(beard>2?['beard']:[])]){
+      if(bake)worker=new Worker(new URL('./hair-worker.js',import.meta.url),{type:'module'})
+      if(bake)for(const cut of [style,...(beard>2?['beard']:[])]){
         if(cut==='bald')continue
         outputs.push(await request(worker,{url,style:cut,seed,beard,headwear:current.headwear,low:quality==='low'}))
         if(dead||revision!==version)return
@@ -559,7 +588,7 @@ export async function createHair({who,look={},quality='high',head}){
       }
       if(style==='cap'){cap=new T.Group();group.add(cap);clothCap(cap,current.shirt||'#374448')}
       tint();for(const p of parts)p.setDetail(level)
-    }finally{worker?.terminate();release()}
+    }finally{worker?.terminate();if(bake)release()}
   }
   try{await change(look)}catch(error){group.removeFromParent();clear();throw error}
   return {meshes:[group],

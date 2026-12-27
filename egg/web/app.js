@@ -5,7 +5,8 @@ import {extendPanels} from './inspectorpanel.js'
 import {carKey,carFrame} from './vehiclehost.js'
 import {materialPanel} from './materialpanel.js'
 import {connect} from './remote.js'
-import {createScene} from './scene.js'
+import {createSceneAsync} from './scene.js'
+import {people} from './picture-entry.js'
 import {stageShot} from './stagecast.js'
 import {arenaShot} from './arenaStream.js'
 import {createDirector,lensOf} from './director.js'
@@ -20,6 +21,7 @@ import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
+import {createPictureGate} from './picture-gate.js'
 import {createMic} from './mic.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
@@ -34,11 +36,12 @@ try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
 let status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000,4096]}
-const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pixels:2_600_000,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:({low:'low',high:'cinema'})[prefs.quality]||'high',people,ratio:1.5,pixels:2_600_000,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+const shown=curtain(building,()=>room?.s,$('stage'))
+const scene=await building
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
-curtain(scene,()=>room?.s,$('stage'))
 let mouse=null
 
 // ---------- What the panels may use ----------
@@ -132,7 +135,7 @@ function crew(){
     if($('people').children[i]!==r.li)$('people').insertBefore(r.li,$('people').children[i]||null)
     const m=room.s.minds[n],d=m.doing,open=(h_[n]?.tasks||[]).filter(t=>['waiting','active','paused'].includes(t.status)).length
     if(r.tone!==app.tone(n)){r.tone=app.tone(n);r.b.style.setProperty('--who',r.tone)}
-    pressed(r.b,app.who===n);r.face.classList.toggle('think',!!m.thinking)
+    pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?open+' ›':'›');if(r.open!==open){r.open=open;r.jobs.title=open?open+' on the list':'Inspect '+n}
     text(r.what,d?.title||m.label||'Free')
@@ -380,10 +383,13 @@ function drive(dt){
 
 // ---------- Server ----------
 const mindText=t=>text($('mindText'),t)
-function meter(id,used,limit){const width=Math.min(100,100*used/limit)+'%';if($(id).style.width!==width)$(id).style.width=width;text($(id+'Text'),used.toFixed(1)+' / '+limit);$(id).closest('.meter').classList.toggle('high',used>limit)}
+function meter(id,used,limit){const width=Math.min(100,100*used/limit)+'%',bar=$(id),high=used>limit;if(bar.style.width!==width)bar.style.width=width;text($(id+'Text'),used.toFixed(1)+' / '+limit);const node=bar.closest('.meter');if(node.classList.contains('high')!==high)node.classList.toggle('high',high)}
+let lastPanelStatus=''
+const panelStatus=s=>JSON.stringify([(s?.voices||[]).join('|'),s?.voiceSetup?.needed,s?.voiceSetup?.busy,!!s?.voiceSetup?.error,s?.current?.key,s?.current?.name,s?.current?.engine,s?.current?.gpu,s?.ready,s?.detail,s?.label,s?.engine,s?.device,s?.slots,s?.context,s?.minute,s?.speed,s?.busy,s?.memory?.ramLimit,s?.memory?.vramLimit,!!s?.liveUrl,s?.audience?.state,s?.audience?.channel,s?.audience?.active,s?.audience?.requests,s?.audience?.blocked,s?.windows?.stream,s?.stage?.enabled,s?.stage?.current?.id,s?.stage?.poll?.id,s?.stage?.poll?.options?.map(o=>o.votes),s?.stage?.queue?.map(q=>[q.id,q.status])])
 async function poll(){
   if(!room?.live)return
   try{status=await room.api('status')}catch{return}
+  const key=panelStatus(status),panelsChanged=key!==lastPanelStatus;lastPanelStatus=key
   voiceOffer(status.voiceSetup,room,toast)
   const m=status.memory
   if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),'none')
@@ -394,10 +400,10 @@ async function poll(){
     if(dot.className!==cls)dot.className=cls
     mindText(status.ready?status.label+' · '+status.minute+' thoughts a minute':status.demo?'Demo mode':'Model offline')
   }else mindText(status.detail||'Loading the model…')
-  refresh()
+  refresh(panelsChanged)
 }
 setInterval(poll,3000)
-function refresh(){
+function refresh(updatePanels=true){
   if(!room?.s.minds||!room.h.minds)return
   const s=room.s;crew();inside();cams();door();health?.()
   document.querySelector('dialog.sample-picker[open]')?.sync?.()
@@ -409,12 +415,14 @@ function refresh(){
   const speed=room.h.settings.speed||1;for(const b of $('pace').children)pressed(b,b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
   for(const b of $('tools').children)pressed(b,b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
   text($('tools').querySelector('[value="walk"] span'),room.h.inside?'Step out':'Step in')
-  if(prefs.side)panels.refresh()
+  if(prefs.side&&updatePanels)panels.refresh()
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
 room=connect(key,{
   ready(){
+    room.send('studio',false)
+    shown.then(()=>{if(room.live)room.send('studio',true)})
     // Open on the people when they are together. Free restores the wide shot.
     const crew=Object.values(room.s.people).filter(p=>!p.away)
     if(crew.length===2&&crew.every(p=>Math.hypot(p.x,p.z)<2.8)){
@@ -460,7 +468,11 @@ app.quality();hint();cams()
 let aspect=1
 new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height)}).observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
-let last=performance.now(),looked=0,captionOn=false
+const pictures=createPictureGate()
+function resumeHud(){hud.resume();window.addEventListener('pagehide',suspendHud,{once:true})}
+function suspendHud(e){hud.dispose();if(e.persisted)window.addEventListener('pageshow',resumeHud,{once:true})}
+window.addEventListener('pagehide',suspendHud,{once:true})
+let last=performance.now(),lastPicture=last,looked=0,captionOn=false
 function frame(now){
   requestAnimationFrame(frame)
   const dt=Math.min(.1,(now-last)/1000);last=now
@@ -482,9 +494,12 @@ function frame(now){
   }
   const lens=view==='Stage'||view==='Arena'||view==='Test'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
-  scene.render(panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),dt);if(room.h.hud||!$('hud').hidden)hud.update(view,room.h.hud,s)
+  const asleep=!!scene.asleep,draw=pictures(now,!!navigator.scheduling?.isInputPending?.())&&!document.hidden&&!asleep,covered=!!scene.picture?.loading
+  if(draw){scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),Math.min(.1,(now-lastPicture)/1000));lastPicture=now}
+  else if(asleep){scene.render(s,lens,0);lastPicture=now}
+  if(draw&&!covered&&(room.h.hud||!$('hud').hidden))hud.update(view,room.h.hud,s)
   const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
-  preview()
+  if(draw&&!covered)preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}
 }

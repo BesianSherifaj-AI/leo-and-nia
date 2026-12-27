@@ -104,7 +104,12 @@ export function editor(c,room){
   const extra=h('textarea.code',{rows:4,'aria-label':'Workshop operations',placeholder:'Sheet commands separated by semicolons, or up to six JSON operations'})
   const help=select('Reference',['limits','pins','parts','code','design','links','library','devices','files','imports'])
   const repair=action('Replace selected part',()=>send({op:'replace',thing:current.thing,part:selected()}))
-  let current,ids=[],last,deviceKey,lastFrame=-Infinity
+  let current,ids=[],last,deviceKey,lastFrame=-Infinity,previewView
+  function preview(){
+    if(!previewView)return
+    const result=drawWork(canvas.getContext('2d'),previewView,canvas.width,canvas.height,preview)
+    if(!result.ok)status.textContent=result.text
+  }
   function fields(){
     const asm=current?.kind==='assembly',op=shape.value
     solid.hidden=asm;machine.hidden=!asm;wiring.hidden=!asm;mount.hidden=!asm;add.hidden=asm
@@ -153,8 +158,8 @@ export function editor(c,room){
     canvas.hidden=!exists
     if(!exists)return
     const faults=[...(current.faults||[]),...(g.faults||[])]
-    const result=drawWork(canvas.getContext('2d'),{...current,...g,yaw:current.yaw,heading:g.yaw||0,solids:w.solids,faults})
-    if(!result.ok)status.textContent=result.text
+    previewView={...current,...g,yaw:current.yaw,heading:g.yaw||0,solids:w.solids,faults}
+    preview()
     if(current.thing){
       const lines=ids.map(k=>[k,...Object.entries({...g.signals?.[k],...g.readings?.[k]}).map(([pin,v])=>pin+' '+fmt(v))].join('  '))
       signals.textContent=[...faults.map(f=>f.text),...lines].join('\n')

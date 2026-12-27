@@ -1,6 +1,9 @@
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {equipment} from './arenaKit.js'
 import {siteOf} from './places.js'
+import {pad} from './arena-pad.js'
+export {pad}
 
 const pi=Math.PI, sin=Math.sin,cos=Math.cos
 const xyz=(r,a,y)=>[sin(a)*r,y,-cos(a)*r]
@@ -9,51 +12,11 @@ const team=[0x18a7c4,0xf26442]
 const rootAt=(parent,x,y,z)=>{
   const o=new T.Group();o.position.set(x,y,z);parent.add(o);return o
 }
-function canvas(w,h){
+function canvas(w,h,willReadFrequently=false){
   const c=document.createElement('canvas');c.width=w;c.height=h
   const t=new T.CanvasTexture(c)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=4
-  return [c.getContext('2d'),t]
-}
-function pad(g,game){
-  const c=g.canvas.width,u=c/10
-  g.save();g.translate(c/2,c/2);g.scale(u,u)
-  const gradient=g.createRadialGradient(0,-1,.1,0,0,5)
-  gradient.addColorStop(0,'#39767a');gradient.addColorStop(.82,'#23535c');gradient.addColorStop(.84,'#1a414b');gradient.addColorStop(1,'#162931')
-  g.fillStyle=gradient;g.fillRect(-5,-5,10,10)
-  function line(color,width,...points){
-    g.beginPath();g.strokeStyle=color;g.lineWidth=width
-    for(const p of points)if(p.length===3)g.arc(...p,0,2*pi);else g.lineTo(...p)
-    g.stroke()
-  }
-  for(let i=-5;i<6;i++){
-    line('#132d383f',.012,[i,-5],[i,5])
-    line('#9ad0ca27',.012,[-5,i],[5,i])
-  }
-  const white='#e9e1bf'
-  line(white,.042,[0,0,4.18]);line('#91bfb6',.012,[0,0,4.29])
-  line(white,.025,[0,0,.85]);line(white,.04,[0,0,4.91])
-  for(let i=0;i<24;i++){
-    const a=pi*i/12,r=4.38
-    line(white,.014,[4.32*sin(a),4.32*cos(a)],[r*sin(a),r*cos(a)])
-  }
-  for(const i of [-1,1]){
-    const color=i<0?'#60daf1':'#ff845b'
-    line(color,.08,[i*1.36,-.45],[i*1.36,.45])
-    if(['football','basketball','tennis'].includes(game)){
-      line(white,.036,[0,-2.4],[i*3.8,-2.4],[i*3.8,2.4],[0,2.4],[0,-2.4])
-      line(white,.024,[i*3.8,-1.15],[i*2,-1.15],[i*2,1.15],[i*3.8,1.15])
-    }
-  }
-  g.restore()
-  const data=g.getImageData(0,0,c,c),d=data.data
-  let seed=4
-  for(let i=0;i<d.length;i+=4){
-    seed=Math.imul(1664525,seed)+1013904223|0
-    const v=(seed>>27)*.56
-    d[i]+=v;d[i+1]+=v;d[i+2]+=v
-  }
-  g.putImageData(data,0,0)
+  return [c.getContext('2d',willReadFrequently?{willReadFrequently:true}:undefined),t]
 }
 function panel(g,m){
   const bg=g.createLinearGradient(0,0,1536,0)
@@ -105,7 +68,7 @@ export function createArena(scene){
     }
     sets.clear()
   }
-  const [g,map]=canvas(1024,1024),[score,display]=canvas(1536,352)
+  const [g,map]=canvas(1024,1024,true),[score,display]=canvas(1536,352)
   const [pool,lightMap]=canvas(128,128)
   const halo=pool.createRadialGradient(64,64,0,64,64,64)
   halo.addColorStop(0,'#ffab4f');halo.addColorStop(.32,'#ff9b3468');halo.addColorStop(1,'#ff7f2200')
@@ -284,12 +247,32 @@ export function createArena(scene){
     world.rotation.set(-pi/2,0,0);world.updateMatrix();pools.setMatrixAt(i,world.matrix)
   })
   root.add(pools)
-  const wash=new T.PointLight(0xffb974,0,14,2)
+  const wash=pointLamp(0xffb974,0,14,2)
   wash.position.set(0,2.55,-3.88);root.add(wash)
-  const glow=new T.PointLight(0xffdfaa,0,15,2)
+  const glow=pointLamp(0xffdfaa,0,15,2)
   glow.position.set(0,5.3,-.6);root.add(glow)
   const kit=equipment(scene,root)
-  let last='',skin
+  let last='',skin,padJob,painter
+  function changePad(game){
+    painter?.terminate()
+    painter=padJob=null
+    const fallback=()=>{padJob=pad(g,game)}
+    if(typeof Worker!=='function'||typeof OffscreenCanvas!=='function')return fallback()
+    try{
+      const worker=painter=new Worker(new URL('./arena-pad.js',import.meta.url),{type:'module'})
+      worker.onmessage=({data})=>{
+        if(painter!==worker){data.close();return}
+        try{g.drawImage(data,0,0);map.needsUpdate=true}
+        catch{fallback()}
+        finally{data.close();worker.terminate();painter=null}
+      }
+      worker.onerror=()=>{
+        if(painter!==worker)return
+        worker.terminate();painter=null;fallback()
+      }
+      worker.postMessage({game,size:g.canvas.width})
+    }catch{painter?.terminate();painter=null;fallback()}
+  }
   function update(s,bodies){
     const site=siteOf(s)
     root.visible=!!site&&!s.practiceRoom
@@ -308,12 +291,20 @@ export function createArena(scene){
     const m=s.arena?.match,game=m?.game||'open'
     const k=[game,m?.id,m?.event,Math.ceil(m?.left||0)].join('/')
     if(k!==last){last=k;panel(score,m);display.needsUpdate=true}
-    if(game!==skin){skin=game;pad(g,game);map.needsUpdate=true}
+    if(game!==skin){skin=game;changePad(game)}
+    if(padJob){
+      const until=performance.now()+2
+      do{
+        const step=padJob.next()
+        if(step.done){padJob=null;map.needsUpdate=true;break}
+      }while(performance.now()<until)
+    }
   }
   function dispose(){
+    painter?.terminate();painter=padJob=null
     kit.dispose()
     root.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose()})
     root.removeFromParent();map.dispose();display.dispose();grain.dispose();lightMap.dispose()
   }
-  return {update,dispose,head:kit.head}
+  return {update,dispose,head:kit.head,ready:()=>!root.visible||!padJob&&!painter}
 }

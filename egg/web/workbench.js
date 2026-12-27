@@ -16,8 +16,13 @@ export async function workContext(s,n,vision=false,workshop,pc='leo'){
   try{
     const api=workshop||adapters.get(s)||await import('./workshop.js')
     let {image,...view}=read(()=>api.context(s,n,vision&&!s.desk))
+    if(image?.then)image=await image
     if(canDraw&&s.minds?.[n]?.vision!==false&&read(()=>!!s.desk)){
-      try{const desktop=await import('./desktop.js');image=read(()=>desktop.desktopImage(s))}
+      try{
+        const current=read(()=>s.desk.app==='workshop'&&s.work&&api.view?api.view(s):null)
+        if(current)await (await import('./workview.js')).prepareWork(current)
+        const desktop=await import('./desktop.js');image=read(()=>desktop.desktopImage(s))
+      }
       catch(e){view.summary+=' Picture unavailable. '+e.message}
     }
     if(!Number.isInteger(view?.rev)||typeof api.apply!=='function')throw Error('Missing revision or apply function')

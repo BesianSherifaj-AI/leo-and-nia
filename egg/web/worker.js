@@ -10,7 +10,9 @@ import {arenaPublic,arenaControl,arenaDesk,crowd} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
 import {larder,lots} from './places.js'
-import {createScene} from './scene.js'
+import {createSceneAsync} from './scene.js'
+import {eyeStart} from './picture-eyes.js'
+import {nextTask} from './picture-tasks.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {createStageRoom} from './stageroom.js'
 import {createLife,goalFor} from './life.js'
@@ -71,8 +73,7 @@ window.boot=async function(key,url){
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
   const assetHeaders={'X-Room-Key':key}
-  const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth,assetHeaders})
-  scene.prepareEyes(s)
+  let scene
   for(const p of Object.values(s.people))p.speaking=false
   let model=first,paused=!!s.paused
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
@@ -112,7 +113,7 @@ window.boot=async function(key,url){
     return eyesOpen(s,n)?scene.capture(outlook(),n,scope,request):null
   }
   function eyes(n,scope,request,patient){
-    if(!eyesOpen(s,n))return null
+    if(!eyesOpen(s,n)||!scene||!awake)return null
     // A photo, the telescope and a phone lens need their picture in this very step.
     return patient||request?.view?look(n,scope,request):scene.capture(outlook(),n,scope,request)
   }
@@ -124,21 +125,28 @@ window.boot=async function(key,url){
     waking=true
     const began=performance.now()
     try{
+      scene=await createSceneAsync(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth,assetHeaders})
+      if(quitting){scene.dispose();return}
+      scene.setScenery(s.scenery)
+      await nextTask()
+      scene.prepareEyes(s)
+      await nextTask()
       for(let done=false;!done&&performance.now()-began<90000&&!quitting;){
-        done=scene.dressed(s)
+        done=scene.dressed(s)&&scene.built()
         for(const n of crew().filter(n=>eyesOpen(s,n)).slice(0,6)){
+          await nextTask()
           const wait=scene.focusEyes(outlook(),n)
           if(wait){done=false;await wait}
         }
         if(!done)await new Promise(resolve=>setTimeout(resolve,150))
       }
-    }catch(e){console.warn('Eyes:',e.message)}
+    }catch(e){console.warn('Eyes:',e.message);if(!scene){waking=false;return}}
     awake=true
     console.info('Eyes open after '+((performance.now()-began)/1000).toFixed(1)+' s')
   }
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
-  const desktop=createLinuxDesktop(s,{api,headers:assetHeaders,modelRoot:id=>scene.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
+  const desktop=createLinuxDesktop(s,{api,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
     live(s,n,text)
     const m=s.minds[n]
     m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
@@ -356,7 +364,9 @@ window.boot=async function(key,url){
   const limbs=createStage(s)
   let program=production()
   const drafts=Object.fromEntries(pcNames.map(pc=>[pc,receiveParts(cmd=>doors.modelEdit(cmd,pc))]))
+  const opening=eyeStart(wake)
   const doors={
+    studio:opening.studio,
     pcInput:desktop.switchInput,
     pcSit(pc){
       if(!pcNames.includes(pc))throw Error('Choose Leo or Nia.')
@@ -397,7 +407,7 @@ window.boot=async function(key,url){
       if(r.job)enqueue(s,'You',[r.job])
       if(r.text)post('H',{note:r.text})
     },
-    model(v){model=v;if(model.sees)wake()},
+    model(v){model=v},
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to){host.chat(channel,text,to,model.ready)},
@@ -460,7 +470,7 @@ window.boot=async function(key,url){
       p.away=!on
     },
     face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
-    scenery(on){s.scenery=!!on;scene.setScenery(s.scenery)},
+    scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
     pause(on){s.paused=paused=!!on;doors.releaseControls()},
     reset:wipe,
     save(){dirty=true;return save()},
@@ -482,11 +492,12 @@ window.boot=async function(key,url){
       wasPaused=paused;quitting=true;paused=true;dirty=true
       await save()
       if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
+      opening.dispose()
       post('A',{closed:true})
       await api('quit')
     }
   }
-  const silent=new Set(['keys','peek','face','thought','sentence','detach','attach'])
+  const silent=new Set(['keys','peek','face','thought','sentence','detach','attach','studio'])
   async function input([kind,...rest]){
     if(quitting||!Object.hasOwn(doors,kind))return
     await doors[kind](...rest)
@@ -494,11 +505,10 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{opening.dispose();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
-  if(model.sees)wake()
   let publish=0
   setInterval(()=>{
     if(quitting||socket.readyState!==1)return

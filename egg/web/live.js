@@ -10,7 +10,8 @@ import {replayBuffer} from './replay.js'
 import {production,themes,screens} from './studiowire.js'
 import {connect} from './remote.js'
 import {createStageCast} from './stagecast.js'
-import {createScene} from './scene.js'
+import {createSceneAsync} from './scene.js'
+import {people} from './picture-entry.js'
 import {curtain} from './curtain.js'
 import {createDirector,lensOf} from './director.js'
 import {protectedAreas,fov} from './framing.js'
@@ -33,13 +34,15 @@ const viewport=()=>width/Math.max(1,height)
 new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.contentRect.height}).observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const scene=createScene($('world'),()=>{},false,null,{assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
+const building=createSceneAsync($('world'),()=>{},false,null,{quality:tier,people,assetHeaders:{'X-Room-Key':viewer},ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
+let measureAfter=Infinity
+curtain(building,()=>room.s,document.body,fps).then(()=>{measureAfter=performance.now()+3000})
+const scene=await building
 if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
 const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
 scene.hear(sound.mouth)
-curtain(scene,()=>room.s,document.body)
 const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''
@@ -222,7 +225,7 @@ const room=connect(viewer,{
   },
   closed(){$('wait').className='';text($('waitText'),'The Egg is sleeping. See you soon.')}
 })
-let lastCast,last=performance.now(),slowFrames=0,frames=0,since=last
+let lastCast,last=performance.now(),frames=0,since=last
 function frame(now){
   requestAnimationFrame(frame)
   if(now-last<1000/fps-3)return
@@ -257,12 +260,11 @@ function frame(now){
     caption(s);showAlert(now)
     if(!stage)placeOverlay(s,now)
   }
-  // A steady picture matters more than resolution. Step down once if needed.
+  // The same governor as the studio owns quality and recovery.
+  if(now<measureAfter||document.hidden){since=now;frames=0;return}
   frames++
   if(now-since>8000){
     const rate=frames*1000/(now-since);frames=0;since=now
-    slowFrames=rate<fps*.72&&!document.hidden?slowFrames+1:0
-    if(slowFrames>=3&&tier!=='low'){tier=tier==='high'?'medium':'low';scene.setQuality(...tiers[tier]);slowFrames=0}
     window.rate=Math.round(rate)
   }
 }

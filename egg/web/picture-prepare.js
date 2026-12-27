@@ -4,8 +4,11 @@ import * as T from './vendor/three.module.min.js'
 import {litRender} from './light.js'
 import {createPaint} from './picture-paint.js'
 import {createShapes} from './picture-shapes.js'
+import {programGuard} from './picture-guard.js'
+import {createIdle} from './picture-idle.js'
+import {nextTask} from './picture-tasks.js'
 
-const clock=()=>performance.now(),yieldTask=()=>new Promise(resolve=>setTimeout(resolve,2))
+const clock=()=>performance.now(),yieldTask=()=>new Promise(resolve=>setTimeout(resolve,4))
 const maps=['map','normalMap','alphaMap','emissiveMap','roughnessMap','metalnessMap','aoMap','bumpMap']
 // Three expands every optional physical feature before handing text to
 // WebGL. Keep the preprocessor's else clauses. Only remove code for flags
@@ -60,7 +63,7 @@ export function castAs(d,m){
 }
 
 export function createPreparation(gl,light,post,eyes=false){
-  const paint=createPaint(light.dark),shapes=createShapes(gl),direct=gl.renderBufferDirect
+  const paint=createPaint(light.dark),shapes=createShapes(gl),direct=gl.renderBufferDirect,render=gl.render
   const ctx=gl.getContext(),shaderSource=ctx.shaderSource
   ctx.shaderSource=function(shader,src){return shaderSource.call(this,shader,compactShader(src))}
   const mounting=new WeakMap(),waiting=new WeakSet(),jobs=new Set(),queued=new WeakMap(),ready=new WeakMap(),deferred=new Set(),textures=new WeakSet(),linked=new WeakMap()
@@ -69,6 +72,21 @@ export function createPreparation(gl,light,post,eyes=false){
   const empty=new T.Scene(),upload=new T.Scene(),camera=new T.PerspectiveCamera()
   const parallel=gl.extensions.has('KHR_parallel_shader_compile')
   let started=false,primed=false,disposed=false,early=false,uploading=false,scheduled=false
+  let covered=false,idle,delay,complete=false
+  const budget=()=>covered?10:2
+  const originals=new WeakMap()
+  const guard=programGuard(ctx,o=>later(originals.get(o)||o))
+  let drawing=false
+  function begin(){drawing=true;if(primed)guard.begin()}
+  function end(){guard.end();drawing=false}
+  // Mirrors can render independently of the main camera during scene sync.
+  gl.render=function(scene,camera){
+    if(uploading||drawing||early)return render.call(gl,scene,camera)
+    if(covered)return
+    begin()
+    try{return render.call(gl,scene,camera)}finally{end()}
+  }
+  const prepared=new WeakSet(),failed=new WeakMap()
   let buffersOnly=false
   let maxSlice=0,maxLink=0,maxInspect=0,maxUpload=0,linksMs=0,first=0,full=0,uploads=0
   // KHR reports shader completion, but reading uniforms can still flush
@@ -89,22 +107,29 @@ export function createPreparation(gl,light,post,eyes=false){
     const handle=gl.properties.get(map)
     if(!map.version||handle.__version===map.version)return
     const paint=map.userData.paintSource&&img.getContext?.('2d')
-    if(w*h<393216||!img.close&&!paint||map.type!==T.UnsignedByteType||
-       map.format!==T.RGBAFormat||map.mipmaps.length||map.flipY&&!paint||map.isDataTexture){
+    const raw=map.isDataTexture&&img.data&&map.format===T.RGBAFormat&&
+      [T.HalfFloatType,T.FloatType,T.UnsignedByteType].includes(map.type)
+    if(w*h<65536||!img.close&&!paint&&!raw||!raw&&map.type!==T.UnsignedByteType||
+       map.format!==T.RGBAFormat||map.mipmaps.length||map.flipY&&!paint){
       gl.initTexture(map)
       return
     }
     map.source.dataReady=false
     try{gl.initTexture(map)}finally{map.source.dataReady=true}
     if(!handle.__webglTexture)return
-    const rows=Math.max(1,Math.floor(131072/w)),state=gl.state,unit=ctx.TEXTURE0,kind=ctx.TEXTURE_2D
+    const rows=Math.max(1,Math.floor(131072/w/(raw?img.data.BYTES_PER_ELEMENT:1))),state=gl.state,unit=ctx.TEXTURE0,kind=ctx.TEXTURE_2D
     const version=map.version
     let began=clock()
     for(let y=0;y<h;y+=rows){
       if(disposed||!handle.__webglTexture||map.version!==version)return
       const n=Math.min(rows,h-y)
       state.activeTexture(unit);state.bindTexture(kind,handle.__webglTexture,unit)
-      if(paint){
+      if(raw){
+        const type=map.type===T.HalfFloatType?ctx.HALF_FLOAT:map.type===T.FloatType?ctx.FLOAT:ctx.UNSIGNED_BYTE
+        ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL,false)
+        ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
+        ctx.texSubImage2D(kind,0,0,y,w,n,ctx.RGBA,type,img.data,y*w*4)
+      }else if(paint){
         const data=paint.getImageData(0,y,w,n).data
         ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL,map.flipY)
         ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL,map.premultiplyAlpha)
@@ -127,29 +152,49 @@ export function createPreparation(gl,light,post,eyes=false){
   function compile(list,world,cam,rt=tmp){
     const group=new T.Group()
     group.children=list
-    return target(rt,()=>litRender(()=>gl.compileAsync(group,cam,world)))
+    return target(rt,()=>litRender(()=>gl.compile(group,cam,world)))
   }
-  async function warm(leaves,world,passes){
-    const pending=[],work=[],unique=new Map(),objects=new Set(),programs=new Set()
+  async function warm(leaves,world,passes,programsOnly=false){
+    const work=[],unique=new Map(),objects=new Set(),programs=new Set()
     const link=(list,scene,cam,rt)=>{
       const first=gl.info.programs.length,a=clock()
-      pending.push(compile(list,scene,cam,rt))
+      const materials=compile(list,scene,cam,rt)
+      // Three's compileAsync polls material.currentProgram. A retired
+      // material loses that field while its driver job is still running.
+      for(const m of materials){
+        const {currentProgram:p,uniforms}=gl.properties.get(m)
+        if(p)programs.add(p)
+        // Custom skin, garment and deformation maps are passed as uniforms,
+        // outside Three's standard material slots. Do not warm pose arrays here.
+        if(!programsOnly&&uniforms)for(const key in uniforms){
+          const map=uniforms[key].value
+          if(map?.isTexture&&!map.isRenderTargetTexture&&!map.isDataArrayTexture&&
+            !map.isCubeTexture&&!textures.has(map)&&map.image?.width){
+            textures.add(map);work.push(map)
+          }
+        }
+      }
       maxLink=Math.max(maxLink,clock()-a)
       for(let i=first;i<gl.info.programs.length;i++)programs.add(gl.info.programs[i])
     }
     let t=clock()
     const slice=async()=>{
       maxSlice=Math.max(maxSlice,clock()-t)
-      await yieldTask();t=clock()
+      await nextTask();t=clock()
     }
     if(passes){
       for(const p of [light.mixer,...post.passes]){
         link([p.mesh],empty,p.camera,p===post.passes.at(-1)&&!eyes?null:tmp)
-        if(clock()-t>2)await slice()
+        if(clock()-t>budget())await slice()
       }
     }
     // Shadows are drawn outside the scene, so their programs know no fog.
-    const dry=world&&Object.create(world,{fog:{value:null}}),cast=[]
+    // Three walks the target scene for lights once per compile call. Its
+    // meshes have no part in that walk. Keep the exact active lights.
+    const lamps=[]
+    world.traverseVisible(o=>{if(o.isLight)lamps.push(o)})
+    world=Object.create(world,{children:{value:lamps}})
+    const dry=Object.create(world,{fog:{value:null}}),cast=[]
     const batch=[]
     function append(o,m,list=batch){
       if(!m)return
@@ -169,7 +214,7 @@ export function createPreparation(gl,light,post,eyes=false){
       const list=Array.isArray(o.material)?o.material:[o.material]
       for(const m of list){
         if(!m)continue
-        for(const k of maps){
+        if(!programsOnly)for(const k of maps){
           const map=m[k]
           if(map?.isTexture&&!map.isRenderTargetTexture&&!textures.has(map)&&map.image){
             textures.add(map);work.push(map)
@@ -178,24 +223,48 @@ export function createPreparation(gl,light,post,eyes=false){
         const depth=o.isMesh&&o.castShadow&&(paint.depth(o,m)||o.customDepthMaterial)
         const pose=o.isSkinnedMesh&&shapes.add(o,m,depth)
         const model=pose?pose.draw:o
+        if(pose)originals.set(model,o)
         append(model,pose?model.material:paint.get(o,m))
         if(depth)append(model,castAs(model.customDepthMaterial,m),cast)
-        if(o.geometry&&!objects.has(o.geometry)){
+        if(!programsOnly&&o.geometry&&!objects.has(o.geometry)){
           objects.add(o.geometry)
           if(pose)work.push(pose)
           work.push(model)
         }
       }
       if(batch.length+cast.length>=2)dispatch()
-      if(clock()-t>1.85)await slice()
+      if(clock()-t>budget())await slice()
     }
     dispatch()
+    // Idle leaves only need their links submitted. Awaiting and reflecting
+    // one hidden batch here would hold up every other off-camera variant.
+    // The first visible preparation polls these same handles before use.
+    if(programsOnly)return
     const start=clock()
-    await Promise.all(pending)
-    // A single material may be used by both ordinary and instanced meshes.
-    // compileAsync watches the last variant only.
+    // Do not fill the command buffer behind outstanding driver work.
+    // A DOM texture upload can otherwise wait for an unrelated link.
+    if(work.length){await drain();t=clock()}
+    let bytes=0,bursts=0
+    const pace=async()=>{
+      await slice()
+      if(++bursts%3===0){await drain();t=clock()}
+    }
+    for(const item of work){
+      if(disposed)return
+      if(item.fill){
+        await item.fill(gl,pace,()=>disposed)
+        t=clock()
+      }else if(item.isTexture){
+        await bitmap(item,pace)
+        maxUpload=Math.max(maxUpload,clock()-t)
+        bytes+=item.image.width*item.image.height*4
+        uploads++
+        if(clock()-t>budget()||bytes>=(covered?6291456:1572864)){await pace();bytes=0}
+      }
+    }
+    // Poll the actual handles, including both instanced and ordinary oak.
     for(const p of programs)while(!disposed&&p.program&&!p.isReady())await yieldTask()
-    await drain()
+    if(programs.size)await drain()
     linksMs+=clock()-start
     if(disposed)return
     t=clock()
@@ -206,32 +275,14 @@ export function createPreparation(gl,light,post,eyes=false){
         p.getUniforms();p.getAttributes()
         maxInspect=Math.max(maxInspect,clock()-a)
       }
-      if(clock()-t>2.3)await slice()
+      if(clock()-t>budget())await slice()
     }
-    await yieldTask()
+    await nextTask()
     t=clock()
-    let bytes=0,bursts=0
-    const pace=async()=>{
-      await slice()
-      if(++bursts%3===0){await drain();t=clock()}
-    }
     // A zero-count offscreen draw still sets up Three's attribute and morph
     // textures. Use a separate scene so no visible transforms or parents change.
     for(const item of work){
       if(disposed)return
-      if(item.fill){
-        await item.fill(gl,pace,()=>disposed)
-        t=clock()
-        continue
-      }
-      if(item.isTexture){
-        await bitmap(item,pace)
-        maxUpload=Math.max(maxUpload,clock()-t)
-        bytes+=item.image.width*item.image.height*4
-        uploads++
-        if(clock()-t>1.9||bytes>=1572864){await pace();bytes=0}
-        continue
-      }
       if(!item.isMesh&&!item.isLine&&!item.isPoints)continue
       const d=item.customDepthMaterial
       const geo=item.geometry,old=geo.drawRange.count
@@ -245,10 +296,11 @@ export function createPreparation(gl,light,post,eyes=false){
       }finally{
         geo.drawRange.count=old;upload.children.length=0;uploading=buffersOnly=false
       }
-      if(clock()-t>2.3)await slice()
+      if(clock()-t>budget())await slice()
     }
     await drain()
     if(disposed)return
+    for(const o of leaves)prepared.add(o)
     for(const [m,shapes] of unique){
       const prev=ready.get(m)
       if(prev)for(const key of shapes)prev.add(key)
@@ -256,17 +308,22 @@ export function createPreparation(gl,light,post,eyes=false){
     }
   }
   function startJob(leaves,root=false){
+    // Submit expensive skin variants ahead of clothing and accessories.
+    const skin=o=>o.isSkinnedMesh&&['Arms','Head','Neck','Scalp'].includes(o.material?.name)
+    if(leaves.some(skin))leaves.sort((a,b)=>Number(skin(b))-Number(skin(a)))
     const p=warm(leaves,light.scene,root)
     jobs.add(p)
     p.then(()=>jobs.delete(p),()=>jobs.delete(p))
     return p
   }
-  function prepare(object){
+  function prepare(object,visibleOnly=false){
     if(!object||disposed)return Promise.resolve()
     if(queued.has(object))return queued.get(object)
     light.prepareObject(object)
     const leaves=[]
-    object.traverse(o=>{if(o.material&&o.geometry)leaves.push(o)})
+    const visit=o=>{if(o.material&&o.geometry)leaves.push(o)}
+    if(visibleOnly)object.traverseVisible(visit)
+    else object.traverse(visit)
     const p=startJob(leaves)
     queued.set(object,p)
     for(const o of leaves)mounting.set(o,p)
@@ -277,18 +334,24 @@ export function createPreparation(gl,light,post,eyes=false){
     return p
   }
   function later(o){
-    if(waiting.has(o))return
+    if(waiting.has(o)||disposed)return false
     waiting.add(o);deferred.add(o)
-    if(scheduled)return
+    if(scheduled)return true
     scheduled=true
-    setTimeout(()=>{
+    delay=setTimeout(()=>{
       scheduled=false
       const batch=[...deferred];deferred.clear()
-      if(!disposed)startJob(batch).catch(e=>console.warn('New material:',e.message)).finally(()=>{for(const item of batch)waiting.delete(item)})
+      if(!disposed)startJob(batch).catch(e=>{
+        for(const item of batch)failed.set(item,(failed.get(item)||0)+1)
+        console.warn('New material:',e.message)
+      }).finally(()=>{for(const item of batch)waiting.delete(item)})
     },0)
+    return true
   }
   gl.renderBufferDirect=function(cam,scene,geometry,m,o,group){
-    if(buffersOnly||!force&&!uploading&&mounting.has(o))return
+    if(buffersOnly||!force&&!uploading&&(mounting.has(o)||waiting.has(o)))return
+    const wait=!force&&!uploading&&(failed.get(o)||0)<3
+    if(primed&&wait&&(scene===light.scene||!scene&&m.isMeshDepthMaterial)&&!prepared.has(o)){later(o);return}
     if(early){
       if(!o.isMesh||o.isSkinnedMesh||o.userData.sky)return
       if(!m.color||m.transparent&&m.opacity<.55)return
@@ -299,23 +362,23 @@ export function createPreparation(gl,light,post,eyes=false){
     const pose=o.isSkinnedMesh&&shapes.get(o)
     if(pose&&(m===pose.shadow||m===pose.source)){
       const proxy=pose.draw,material=m===pose.shadow?proxy.customDepthMaterial:proxy.material
-      if(!force&&!ready.has(material))return
+      if(wait&&!ready.has(material)){later(o);return}
       if(m===pose.source)pose.update()
-      return direct.call(gl,cam,scene,proxy.geometry,material,proxy,group)
+      return guard.draw(direct,gl,cam,scene,proxy.geometry,material,proxy,group)
     }
     if(!scene&&m.isMeshDepthMaterial&&o.isMesh){
       const source=Array.isArray(o.material)?o.material[group?.materialIndex||0]:o.material
       const d=source&&paint.depth(o,source)
-      if(d){d.side=m.side;return direct.call(gl,cam,null,geometry,d,o,group)}
+      if(d){d.side=m.side;return guard.draw(direct,gl,cam,null,geometry,d,o,group)}
     }
     if(uploading||!scene||scene!==light.scene||m.isRawShaderMaterial)
-      return direct.call(gl,cam,scene,geometry,m,o,group)
+      return guard.draw(direct,gl,cam,scene,geometry,m,o,group)
     const p=paint.get(o,m)
-    if(primed&&!force&&!ready.get(p)?.has(variant(o,p))){
+    if(primed&&wait&&!ready.get(p)?.has(variant(o,p))){
       later(o);return
     }
     if(p!==m)paint.bind(p,m,scene)
-    return direct.call(gl,cam,scene,geometry,p,o,group)
+    return guard.draw(direct,gl,cam,scene,geometry,p,o,group)
   }
   // What a view would have to link before it can be drawn. Same rules as the draw below.
   // A finish that was changed after its preparation, such as cloth that began to move, counts as new.
@@ -325,6 +388,7 @@ export function createPreparation(gl,light,post,eyes=false){
     const out=[]
     scene.traverseVisible(o=>{
       if(!o.material||!o.geometry||camera&&!o.layers.test(camera.layers))return
+      if(!prepared.has(o)){out.push(o);return}
       const pose=o.isSkinnedMesh&&shapes.get(o)
       for(const m of Array.isArray(o.material)?o.material:[o.material]){
         if(!m)continue
@@ -354,11 +418,18 @@ export function createPreparation(gl,light,post,eyes=false){
       started=true;first=clock()
       const leaves=[]
       scene.traverseVisible(o=>{if(o.material&&o.geometry)leaves.push(o)})
-      // The first room view must not wait for textures, people or the sky.
-      setTimeout(()=>{
+      nextTask().then(()=>{
         if(disposed)return
         startJob(leaves,true).then(()=>{primed=true;full=clock()},e=>{console.warn('Room prepare:',e.message);primed=true})
-      },0)
+      })
+    }
+    if(covered&&!dest){
+      if(!primed||!complete||jobs.size||scheduled)return true
+      const extra=missing(scene,cam)
+      if(extra.length){
+        startJob(extra).catch(e=>console.warn('First view:',e.message))
+        return true
+      }
     }
     if(primed||dest)return false
     const shadows=gl.shadowMap.enabled
@@ -369,8 +440,24 @@ export function createPreparation(gl,light,post,eyes=false){
     }finally{gl.shadowMap.enabled=shadows;early=false}
     return true
   }
-  return {initial,prepare,focus,
+  function cover(on){
+    covered=on
+    if(!on&&!disposed&&!idle&&light.scene){
+      idle=createIdle(light.scene,leaves=>warm(leaves,light.scene,false,true),o=>prepared.has(o))
+      idle.start()
+    }
+  }
+  function progress(){
+    const programs=gl.info.programs
+    let done=0
+    for(const p of programs)if(p.isReady())done++
+    return {done,total:programs.length}
+  }
+  return {initial,prepare,focus,cover,progress,idle:()=>idle?.start(),
+    complete(on){complete=on},
+    begin,end,
+    get settledNow(){return primed&&!jobs.size&&!scheduled},
     async settled(){while(!disposed&&(!primed&&started||jobs.size||scheduled))await new Promise(resolve=>setTimeout(resolve,12))},
-    info:()=>({preparing:jobs.size+(started&&!primed?1:0),presented:primed,parallel,linksMs,maxSlice,maxLink,maxInspect,maxUpload,uploads,first,full,programs:gl.info.programs.length}),
-    dispose(){disposed=true;ctx.shaderSource=shaderSource;gl.renderBufferDirect=direct;tmp.dispose();shapes.dispose();paint.dispose()}}
+    info:()=>({preparing:jobs.size+(started&&!primed?1:0),presented:primed,parallel,linksMs,maxSlice,maxLink,maxInspect,maxUpload,uploads,first,full,programs:gl.info.programs.length,late:[...guard.late],lateCount:guard.count,misses:guard.misses}),
+    dispose(){disposed=true;clearTimeout(delay);idle?.dispose();guard.dispose();ctx.shaderSource=shaderSource;gl.renderBufferDirect=direct;gl.render=render;tmp.dispose();shapes.dispose();paint.dispose()}}
 }

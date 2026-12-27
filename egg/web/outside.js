@@ -22,6 +22,7 @@ import {createMadeView} from './imports-view.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {pitch,boardSpots,landmarks,tarn,pond} from './places.js'
 import {thingSize} from './things.js'
 import {placedInstances} from './placedInstances.js'
@@ -47,16 +48,34 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   fieldScore(board,keep)
   mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,.056,false)
   const behind=mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,-.056,false);behind.rotation.y=PI
-  let scoreKey=null
-  function drawScore(m){
-    const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
-    scoreKey=key;const c=score.image.getContext('2d');c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
+  let scoreKey=null,scoreJob=0,scoreWorker=null,lastScore=null,scorePending=false
+  function drawScorePixels(c,m){
+    c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
     for(const u of [44,296]){
       c.fillStyle='#131c1a';c.beginPath();c.roundRect(u,14,172,164,11);c.fill()
       c.strokeStyle='#6d715c';c.lineWidth=2;c.stroke()
       c.fillStyle='#343a30';c.fillRect(u,95,172,2)
     }
     c.font='600 125px Georgia,sans-serif';c.fillStyle='#edac84';c.fillText(m?.red||0,130,104);c.fillStyle='#a7ccda';c.fillText(m?.blue||0,382,104);c.fillStyle='#fff6df';c.font='600 40px "Segoe UI",sans-serif';c.fillText(m?.goal?'GOAL':':',256,100);score.needsUpdate=true
+  }
+  function drawScore(m){
+    const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
+    scoreKey=key;lastScore=m;scoreJob++;scorePending=true
+    if(typeof Worker!=='function'||typeof OffscreenCanvas!=='function'){
+      drawScorePixels(score.image.getContext('2d'),m);scorePending=false;return
+    }
+    if(!scoreWorker){
+      scoreWorker=new Worker(new URL('./outside-score-worker.js',import.meta.url),{type:'module'})
+      scoreWorker.onmessage=({data})=>{
+        if(data.id!==scoreJob){data.bitmap?.close();return}
+        const c=score.image.getContext('2d');c.clearRect(0,0,512,192);c.drawImage(data.bitmap,0,0);data.bitmap.close();score.needsUpdate=true;scorePending=false
+      }
+      scoreWorker.onerror=()=>{
+        scoreWorker?.terminate();scoreWorker=null
+        drawScorePixels(score.image.getContext('2d'),lastScore);scorePending=false
+      }
+    }
+    scoreWorker.postMessage({id:scoreJob,red:m?.red||0,blue:m?.blue||0,goal:!!m?.goal})
   }
 
   // ---------- Water ----------
@@ -251,7 +270,7 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   function burst(p,color,n=150){const c=col(color);for(let i=0;i<n;i++){const a=rand()*TAU,u=Math.acos(2*rand()-1),w=5+rand()*3.4;sparks.push({x:p.x,y:p.y,z:p.z,vx:w*Math.sin(u)*Math.cos(a),vy:w*Math.cos(u),vz:w*Math.sin(u)*Math.sin(a),t:0,life:1.1+rand()*.9,r:c.r,g:c.g,b:c.b})}if(sparks.length>many)sparks=sparks.slice(-many)}
   const haloPos=new Float32Array(600*3),haloCol=new Float32Array(600*3),haloGeo=keep(new T.BufferGeometry());haloGeo.setAttribute('position',new T.BufferAttribute(haloPos,3));haloGeo.setAttribute('color',new T.BufferAttribute(haloCol,3))
   const halo=new T.Points(haloGeo,keep(new T.PointsMaterial({map:dot,size:2.1,vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.5})));halo.frustumCulled=false;fx.add(halo)
-  const lamps=[0,1,2].map(()=>{const l=new T.PointLight(0xffd9a0,0,8,1.7);site.add(l);return l}),tint=col('#fff')
+  const lamps=[0,1,2].map(()=>{const l=pointLamp(0xffd9a0,0,8,1.7);site.add(l);return l}),tint=col('#fff')
   function flying(s,dt,time,dark,camera){
     let a=0,b=0
     for(const q of s.darts||[]){
@@ -300,5 +319,5 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,ready:()=>!scorePending,dispose(){scoreWorker?.terminate();scorePending=false;repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();for(const m of [small,bubble])m.dispose()}}
 }

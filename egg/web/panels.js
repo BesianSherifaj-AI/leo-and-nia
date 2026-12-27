@@ -53,11 +53,11 @@ export function createPanels(app){
         if(id===drawn)return;drawn=id;const follow=low()
         log.replaceChildren(...rows.length?rows.map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)})
           :[h('div.empty',null,'Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.')])
-        if(follow||rows.at(-1)?.from==='You')log.scrollTop=log.scrollHeight
+        if(follow||rows.at(-1)?.from==='You')log.scrollTop=Number.MAX_SAFE_INTEGER
       }else{
         const rows=(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from),id='e'+chat.from+rows.at(-1)?.id
         if(id===drawn)return;drawn=id;const follow=low()
-        log.replaceChildren(...rows.length?rows.map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)):[h('div.empty',null,'Nothing has happened yet.')]);if(follow)log.scrollTop=log.scrollHeight
+        log.replaceChildren(...rows.length?rows.map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)):[h('div.empty',null,'Nothing has happened yet.')]);if(follow)log.scrollTop=Number.MAX_SAFE_INTEGER
       }
     })
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
