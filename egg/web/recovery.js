@@ -85,6 +85,11 @@ export function recoverSaved(s){
   })
   const ids=new Set((Array.isArray(s.things)?s.things:[]).map(t=>t?.id).filter(Boolean))
   keep(s,'things','Thing',t=>{
+    if(t?.id&&t.made&&/^[0-9a-f]{64}$/.test(t.made.hash)&&vector(t.half)&&t.half.every(v=>v>0)&&
+      Number.isFinite(t.kg)&&t.kg>0&&Number.isFinite(t.madeSize)&&t.madeSize>0&&Array.isArray(t.parts)&&Array.isArray(t.does)){
+      ids.delete(t.id)
+      return true
+    }
     if(!t?.id||!Array.isArray(t.parts)||!t.parts.length)return false
     if(isMachine(t)){
       checkAssembly(t,s.work?.shelf)

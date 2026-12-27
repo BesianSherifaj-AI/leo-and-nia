@@ -1,5 +1,5 @@
 import {solidAt} from './grid.js'
-import {solids,surfaces,trees,boardSpots,treeHidden} from './places.js'
+import {roomFurniture,trees,boardSpots,treeHidden} from './places.js'
 import {stepComplexion} from './complexion.js'
 import {createFaceMuscles,muscleChannels} from './facemuscle.js'
 import {h as half} from './item-spec.js'
@@ -532,7 +532,6 @@ export function selfText(s,n,includeMemory=true){
   return [memory&&'Your face library (private). '+memory,out.join(', ')].filter(Boolean).join(' ')
 }
 
-const fixtures=[...Object.values(solids),...Object.values(surfaces)]
 function clearRay(s,viewer,other,a,b,d){
   // A torso hit in m.seen is insufficient. Trace the actual eye-to-face segment
   // through the worker's current collision world, including the viewer's hands.
@@ -558,7 +557,7 @@ function clearRay(s,viewer,other,a,b,d){
       if(!treeHidden(s,i)&&hit({x:t.x,y:(a.y+b.y)/2,z:t.z},.22))return false
     }
   }
-  const steps=Math.ceil(d/.025)
+  const steps=Math.ceil(d/.025),fixtures=roomFurniture(s)
   for(let i=1;i<steps;i++){
     const f=i/steps,x=a.x+dx*f,y=a.y+dy*f,z=a.z+dz*f
     if(solidAt(s,x,y,z))return false

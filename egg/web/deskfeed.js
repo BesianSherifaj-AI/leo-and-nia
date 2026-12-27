@@ -2,11 +2,12 @@
 import {readings} from './apps/monitor.js'
 import {mapDoc} from './apps/map.js'
 import {inbox,cameras} from './deskdevices.js'
+import {deskSession} from './deskstations.js'
 const polls=new WeakMap()
 export function refreshInstrument(s){
   const d=s.desk
   if(!d||!['monitor','map','messages','camera','pictures'].includes(d.app)||d.ui?.off)return
-  const previous=polls.get(s)
+  const session=deskSession(s),previous=polls.get(session)
   if(previous?.desk===d&&s.time>=previous.at&&s.time-previous.at<.5)return
   let doc
   if(d.app==='monitor'){
@@ -19,12 +20,12 @@ export function refreshInstrument(s){
     doc={messages,by:d.by,summary:messages.map(m=>m.from+' · '+m.text).join('\n')}
   }else{
     const feeds=cameras(s,d.by),key=feeds.map(f=>f.title+'/'+f.at).join('|')
-    polls.set(s,{at:s.time,desk:d,key})
+    polls.set(session,{at:s.time,desk:d,key})
     if(key===(d.doc?.feedKey||''))return
     d.doc={...d.doc,feeds,feedKey:key};d.summary=feeds.map(f=>f.title).join(', ');d.rev++;return
   }
   const key=JSON.stringify(doc)
-  polls.set(s,{at:s.time,desk:d,key})
+  polls.set(session,{at:s.time,desk:d,key})
   if(previous?.desk===d&&previous.key===key)return
   if(!previous&&key===JSON.stringify(d.doc))return
   d.doc=doc;d.summary=doc.summary.slice(0,1100);d.rev++

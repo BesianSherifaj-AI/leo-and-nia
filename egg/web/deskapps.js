@@ -7,7 +7,7 @@ import {readings} from './apps/monitor.js'
 import {terminal} from './apps/terminal.js'
 import {sendMessage,inbox,cameras} from './deskdevices.js'
 import {endProgram} from './deskprogram.js'
-import {profile,openDesk} from './deskstate.js'
+import {deskPower,profile,openDesk} from './deskstate.js'
 import {openModel} from './modeller.js'
 import {menu,help,publish,shellCommand,shellDoc} from './deskshell.js'
 import {split,find} from './deskdrive.js'
@@ -69,7 +69,7 @@ export function openApp(s,by,app,body=''){
       if(!pc)delete s.pc
       else if(!prior)delete pc.users[key]
     }
-    if(s.pc?.off||error.appFeedback)throw error
+    if(deskPower(s)?.off||error.appFeedback)throw error
     const [op]=split(typeof body==='string'?body.replace(/^\//,''):'')
     const why=error.message===help[app]?'Unknown '+app+' command.':error.message
     const state=glance(s,by,p,app,null,op)
@@ -92,7 +92,7 @@ function dispatch(s,by,p,app,body){
   if(guides.test(input.trim())||!literal&&!input.trim())input=''
   else if(literal&&!about&&!input.trim())throw Error('Missing desktop command.')
   const [op,arg]=split(input)
-  if(s.pc.off&&input!=='power on')throw Error('Computer off. Use home → power on.')
+  if(deskPower(s)?.off&&input!=='power on')throw Error('Computer off. Use home → power on.')
   const program=op==='open'&&(['code','games'].includes(app)||app==='files'&&Object.hasOwn(s.files||{},arg)&&!find(p,[p.folder,arg].filter(Boolean).join('/')))
   if(program){
     const game=app==='games'
@@ -112,7 +112,7 @@ function dispatch(s,by,p,app,body){
     if(result){app=result.next;message=result.message;body=''}
     else validate(p,app,op,arg,false,literal)
   }
-  if(s.pc.off)endProgram(s,'Powered off.')
+  if(deskPower(s)?.off)endProgram(s,'Powered off.')
   const cached=s.deskWindows?.[app]
   const previous=s.screen
   if(!program&&cached&&['code','workshop'].includes(app)&&(!body||app==='code')&&s.screen?.id!==cached.id){

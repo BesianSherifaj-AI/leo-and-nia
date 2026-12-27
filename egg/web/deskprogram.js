@@ -4,7 +4,8 @@ import {displayAPI} from './pixels.js'
 import {modelSprite} from './modellerStamp.js'
 import {computerAPI} from './deskdevices.js'
 import {refreshInstrument} from './deskfeed.js'
-import {openDesk,pcStep} from './deskstate.js'
+import {deskPower,openDesk,pcStep} from './deskstate.js'
+import {activeDesk,deskSession,withDesk} from './deskstations.js'
 const sessions=new WeakMap()
 function samePicture(a,b){
   if(a.w!==b.w||a.h!==b.h||a.bg!==b.bg||a.ops.length!==b.ops.length)return false
@@ -35,14 +36,15 @@ export function saveFile(s,name,text,by){
 const debuggers=new WeakMap()
 const diagnostic=e=>'line '+e.line+': '+e.message+(Object.keys(e.values||{}).length?'\nValues: '+JSON.stringify(e.values).slice(0,370):'')+(e.hint?'\nHint: '+e.hint:'')
 export function endProgram(s,reason='Stopped.'){
-  sessions.delete(s);debuggers.delete(s)
+  const key=deskSession(s)
+  sessions.delete(key);debuggers.delete(key)
   if(s.monitor){s.monitor.running=false;s.monitor.status=reason;s.monitor.serial++;delete s.monitor.key}
 }
 export function restoreProgram(s){
-  if(!sessions.has(s)&&s.monitor?.running)endProgram(s,'World reloaded. Run again to resume from saved files.')
+  if(!sessions.has(deskSession(s))&&s.monitor?.running)endProgram(s,'World reloaded. Run again to resume from saved files.')
 }
 export function runComputer(s,by,source,{data={},title='Program',steps,debug=false}={}){
-  if(s.pc?.off)return {error:'Computer is off. Use power on.',ok:false,design:{cells:new Map(),forms:[]},out:''}
+  if(deskPower(s)?.off)return {error:'Computer is off. Use power on.',ok:false,design:{cells:new Map(),forms:[]},out:''}
   try{checkSource(source)}catch(e){return {error:e.message,ok:false,design:{cells:new Map(),forms:[]},out:''}}
   endProgram(s)
   const q={w:320,h:180,bg:'#101821',ops:[],tones:[],serial:(s.monitor?.serial||0)+1,frames:0,reads:[],by,title}
@@ -84,21 +86,22 @@ export function runComputer(s,by,source,{data={},title='Program',steps,debug=fal
   if(r.run?.error)res.error=diagnostic(r.run.error)
   res.out=r.output.trimEnd()
   q.vars=r.run?.error?.values||r.run?.inspect()||{}
-  if(debug&&res.ok)debuggers.set(s,{source,by,r,left:400000})
+  if(debug&&res.ok)debuggers.set(deskSession(s),{source,by,r,left:400000})
   q.running=!!(!debug&&res.ok&&r.run.callable('frame'))
   q.graphic=r.used||q.running
   q.error=res.error||'';q.status=q.error||(q.running?'Running':'Finished')
   q.out=res.out;s.monitor=q
-  if(q.running)sessions.set(s,r)
+  if(q.running)sessions.set(deskSession(s),r)
   return res
 }
 // Resume the actual interpreter, so stepping never replays I/O.
 export function debugStep(s,by,source,title){
-  let state=debuggers.get(s)
+  const key=deskSession(s)
+  let state=debuggers.get(key)
   if(!state||state.source!==source||state.by!==by){
     const res=runComputer(s,by,source,{title,debug:true})
     if(!res.ok)throw Error(res.error)
-    state=debuggers.get(s)
+    state=debuggers.get(key)
   }
   const {r}=state,{run,q}=r
   run.wake()
@@ -110,11 +113,11 @@ export function debugStep(s,by,source,title){
   const done=result==='done'||!!q.error
   q.status=q.error||(done?'Finished':'Paused on line '+run.line)
   q.line=run.line
-  if(done)debuggers.delete(s)
+  if(done)debuggers.delete(key)
   return q.status+(q.out?'\n'+q.out:'')
 }
 export function deskInput(s,e){
-  const r=sessions.get(s)
+  const r=sessions.get(deskSession(s))
   if(!r||!e)return false
   const {q}=r
   if(e.type==='release'){r.keys.clear();r.pressed.clear();r.mouse.down=false;r.click=false;delete q.key}
@@ -132,13 +135,14 @@ export function deskInput(s,e){
   }else return false
   q.serial++;return true
 }
-export function stepProgram(s,dt){
+export function stepProgram(s,dt,budget=1.8){
+  const pc=activeDesk(s),key=deskSession(s)
   pcStep(s,dt)
-  if(!s.paused&&dt>0)refreshInstrument(s)
-  const r=sessions.get(s)
-  if(!r||s.paused||!(dt>0)||s.pc?.off)return
+  if(!s.paused&&dt>0&&s.pcs?.[pc]?.input!=='linux')refreshInstrument(s)
+  const r=sessions.get(key)
+  if(!r||s.paused||!(dt>0)||deskPower(s)?.off)return
   const {run,q}=r
-  if(q!==s.monitor){sessions.delete(s);return}
+  if(q!==s.monitor){sessions.delete(key);return}
   r.carry+=dt;r.since+=dt
   if(r.carry+1e-9<1/30)return
   r.carry=Math.max(0,r.carry-1/30)% (1/30)
@@ -155,7 +159,7 @@ export function stepProgram(s,dt){
     do{
       const count=Math.min(128,r.left)
       state=run.step(count);r.left-=count
-    }while(state==='running'&&r.left>0&&performance.now()-t<1.8)
+    }while(state==='running'&&r.left>0&&performance.now()-t<budget)
     if(state==='running'&&r.left>0)return
     if(state==='error')throw Error(diagnostic(run.error))
     if(state!=='done')throw Error('line '+run.line+': '+(state==='waiting'?'Do not sleep in frame. Use dt.':'Frame budget exceeded. Do less work per call.'))
@@ -176,12 +180,23 @@ export function stepProgram(s,dt){
     if(s.screen?.by===q.by&&s.screen.title===q.title){s.screen.text=q.error;s.screen.id++;s.screen.at=s.time}
   }
 }
+export function stepDeskPrograms(s,dt){
+  const other=s.pcs?.nia
+  if(!other?.desk&&!other?.monitor)return stepProgram(s,dt)
+  const budget=s.monitor?.running&&other.monitor?.running ? .9 : 1.8
+  stepProgram(s,dt,budget)
+  withDesk(s,'nia',()=>stepProgram(s,dt,budget))
+}
 export function connectDisplay(s,name){
   const found=[]
   for(const t of s.things||[])for(const p of t.parts||[])if(p.kind==='screen'&&t.done===t.parts.length)found.push(t.id+'.'+p.id)
   if(name==='off'){delete s.displayLink;return 'Screen disconnected.'}
   if(!found.includes(name))throw Error('Use a built display: '+(found.join(', ')||'none yet')+'.')
   s.displayLink=name
+  const other=activeDesk(s)==='leo'?'nia':'leo'
+  if(s.pcs?.nia?.displayLink||other==='leo')withDesk(s,other,()=>{
+    if(s.displayLink?.split('.')[0]===name.split('.')[0])delete s.displayLink
+  })
   return 'Computer picture linked to '+name+'.'
 }
 export function programInfo(s){
@@ -193,7 +208,7 @@ export function programInfo(s){
 }
 export function tapMouse(s,x,y,down){
   if(!deskInput(s,{type:'pointer',x,y,down}))throw Error('Run a frame program first. Mouse needs x y and optionally click.')
-  sessions.get(s).tap=down
+  sessions.get(deskSession(s)).tap=down
 }
 export function showProgram(s,by,title,source,text){
   s.screen={id:(s.screen?.id||0)+1,by,title,program:source,text:text.slice(0,3000),at:s.time}

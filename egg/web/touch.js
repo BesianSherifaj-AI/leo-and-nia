@@ -3,7 +3,7 @@ import {hugContact} from './motion/partner.js'
 import {mass} from './item-spec.js'
 import {freshBody} from './senses.js'
 import {noRoom} from './grid.js'
-import {inside,solids,surfaces} from './places.js'
+import {inside,roomFurniture,surfaces} from './places.js'
 import {groundAt,footLevel} from './stride.js'
 
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),sides=['right','left']
@@ -19,7 +19,7 @@ function available(s,n,p,x,z){
   if(Math.abs(groundAt(s,p,x,z)-p.y)>.19)return false
   if(!inside({x,z})&&noRoom(s,x,z,p.y))return false
   if(!s.practiceRoom){
-    for(const t of [surfaces.table,surfaces.bench,...Object.values(solids)])if(t&&Math.abs(t.x-x)<t.rx+.065&&Math.abs(t.z-z)<t.rz+.1&&p.y<t.top-.01)return false
+    for(const t of roomFurniture(s))if(t&&Math.abs(t.x-x)<t.rx+.065&&Math.abs(t.z-z)<t.rz+.1&&p.y<t.top-.01)return false
     for(const k in s.people)if(k!==n&&!s.people[k].away&&Math.hypot(x-s.people[k].x,z-s.people[k].z)<.29)return false
   }
   return true

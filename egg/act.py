@@ -8,6 +8,7 @@ import ability_material
 import json
 
 import ability_phone
+import ability_computer
 import manual
 import ability_wear
 import ability_drive
@@ -40,7 +41,7 @@ greet: a handshake, high five, fist bump, hug or holding hands with a person. It
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses that stay in place, and the only place to design, print, collect, place and test custom blocks), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and designing, printing, collecting, placing and testing custom blocks), computer (either desk: Egg apps, Python, printer and machine workshop, or Arch Linux with real internet), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
 ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
@@ -106,7 +107,7 @@ def menu(c):
         lines.append("start · activity goes there and opens its tools. idea holds details. together alone or invite someone.")
     details = {
         "draw": "draw · pictures and portraits on paper or board. People are never painted on.",
-        "computer": "computer · run Python programs and games, edit files or open apps.\n"
+        "computer": "computer · either desk has Egg apps and an Arch Linux input with real internet.\n"
                     "computer → workshop · working machines, vehicles, pumps and pipes. Connect real parts, test, measure and fabricate.\n"
                     "computer → model · shape and print 3D objects. Shapes have no working circuits or power.",
         "invent": "invent · fabricate a simple gadget with a built-in effect.",
@@ -665,6 +666,8 @@ def request(kind, c):
                 "with: alone or someone to invite. Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
                 ("\nUnavailable: " + _text(c, "taken", 300) if c.get("taken") else "") +
                 ("\nTo answer a viewer wish, specify wish number and accept true or false." if wishes else "") + "\n" + _activities(c, activities, "with"))
+        if any(activity_key(c, option) == "computer" for option in options):
+            text += "\nEither computer has Egg apps and an Arch Linux input for desktop tools and real internet."
         fields = {"thought": words(260), "feeling": words(40), "goal": words(160), "idea": words(260), "with": words(96), "minutes": number(0, 30)}
         if c.get("agency") == 2:
             fields["posture"] = one(POSTURE)
@@ -691,6 +694,11 @@ def request(kind, c):
             text += "\nYou already said “" + tidy(c["said"], 200) + "”. The question is still open, answer has not been used."
         return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
+        linux = c.get("linux") or {}
+        if linux.get("input") == "linux":
+            text = ability_computer.linux_facts(linux, compact(c))
+            fields = dict(do=one(["pc", "stand up", "leave"]), think=words(140))
+            return ability_computer.LINUX_MENU, text, fields, dict(temperature=.45, tokens=1600, timeout=150)
         if c.get("app") == "model":
             import ability_model
             return ability_model.request(c, one, words)
@@ -872,6 +880,8 @@ def checked(kind, c, r, said):
     if kind in ("code", "sky", "cook"):
         r["think"] = speech(r.get("think"), 200 if kind != "cook" else 120)
         if kind == "code":
+            if r["do"] == "pc":
+                return r
             r["name"] = name(r.get("name"))
             r.setdefault("program", "")
             if r["do"] == "put it on the chip" and not r.get("chip"):

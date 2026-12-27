@@ -13,6 +13,7 @@ import {createSound} from './sound.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
 import {createPanels,nameOf} from './panels.js'
+import {computerView} from './computerview.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
 import {kinds,dirs,B} from './grid.js'
@@ -33,7 +34,7 @@ try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
 let status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000,4096]}
-const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pixels:2_600_000,hover:e=>{mouse=e}})
+const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pixels:2_600_000,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
@@ -44,6 +45,7 @@ let mouse=null
 const app={
   who:null,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3,corner:null},form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'},prefs,toast,
   get room(){return room},
+  eggPc:'leo',pickEggPc(pc,switchInput=true){app.eggPc=pc;if(switchInput)room.send('pcInput',pc,'egg');show('code')},
   scene,get view(){return view},
   keep(){box(localStorage,'egg',JSON.stringify(prefs))},
   async copyStream(options={}){
@@ -87,17 +89,18 @@ const app={
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
   refresh:()=>refresh()
 }
-let panels,health
+let panels,health,computers
 // ---------- Frame of the page ----------
 let current=null
 function show(id){
   if(!Object.hasOwn(panels.make,id))id='chat'
+  computers?.setOpen(false)
   current=id;prefs.panel=id;prefs.side=true;app.keep();$('side').classList.remove('shut')
   for(const b of $('tabs').children)b.setAttribute('aria-selected',b.value===id||b.value==='more'&&(panels.nested.includes(id)||panels.extra.some(t=>t[0]===id)))
   $('panel').dataset.id=id
   if(room.live)panels.open(id,$('panel'))
 }
-function shut(on){if(on)panels.clearPreview();prefs.side=!on;app.keep();$('side').classList.toggle('shut',on)}
+function shut(on){if(on)panels.clearPreview();prefs.side=!on;app.keep();$('side').classList.toggle('shut',on);computers?.setOpen(!on&&current==='computers'&&!document.body.classList.contains('clean'))}
 $('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>{prefs.crew=!prefs.crew;app.keep();$('crew').hidden=!prefs.crew};$('crew').hidden=!prefs.crew
 const paces=[['0',[icon('pause'),h('span',null,'Pause')],'Pause or resume time (Space)'],['1','1×','Normal time'],['3','3×','Three times as fast'],['10','10×','Ten times as fast']]
 for(const [v,t,title] of paces)$('pace').append(button(t,()=>{if(v==='0')return room.send('pause',!room.s.paused);if(room.s.paused)room.send('pause',false);room.send('setting','speed',Number(v))},'',{value:v,title}))
@@ -367,7 +370,7 @@ let speaking=0
 addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){document.body.classList.toggle('clean',on);if(on)toast('Press H to bring the panels back.')}
+function clean(on){document.body.classList.toggle('clean',on);computers?.setOpen(!on&&prefs.side&&current==='computers');if(on)toast('Press H to bring the panels back.')}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -441,6 +444,12 @@ const phone=$('sound').previousElementSibling
 phone.id='phone'
 const actions={show,shut,clean,residentMenu,menuFor,phone:()=>phone.click(),materials:()=>openSamples()}
 panels=extendPanels(createPanels(app),app,actions)
+panels.make.computers=c=>{
+  computers??=computerView(app,key,pc=>app.pickEggPc(pc,false))
+  c.bind(computers.sync);computers.setOpen(!document.body.classList.contains('clean'))
+  return [computers.root]
+}
+panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','code'])
 health=installStudio(app,panels,actions)
 for(const [id,label,pic] of panels.list){
   if(panels.nested.includes(id))continue

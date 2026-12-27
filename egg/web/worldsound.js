@@ -79,7 +79,7 @@ export function spatial(ac,out){
     slide(pan.pan,view.pan,t,lag);slide(tone.frequency,Math.min(view.hz,ac.sampleRate*.46),t,lag)
     slide(gain.gain,view.gain*level,t,lag)
   }
-  return {input:tone,update}
+  return {input:tone,update,dispose(){tone.disconnect();pan.disconnect();gain.disconnect()}}
 }
 
 // A bicycle rolls without an engine, also with somebody on it.
@@ -112,6 +112,14 @@ export function createWorld(ac,out,music,noise,random=Math.random){
   }
   function move(camera){
     if(camera?.position){ear=camera.position;right=camera.matrixWorld?.elements}
+  }
+  function playBuffer(buffer,p,offset){
+    if(offset>=buffer.duration||distance(p,ear)>34)return
+    const output=spatial(ac,out),source=ac.createBufferSource()
+    source.buffer=buffer;source.connect(output.input);output.update(view(p),.55)
+    source.onended=()=>{source.disconnect();output.dispose?.()}
+    source.start(0,offset)
+    return source
   }
   // Short attacks are grouped before panning. A budget prevents construction
   // bursts or a large crowd from spawning an audio graph per particle.
@@ -389,5 +397,5 @@ export function createWorld(ac,out,music,noise,random=Math.random){
       environmentAt(s,t)
     }
   }
-  return {move,update,shot,impact,input,inside:()=>inside(ear),count:()=>beds.size}
+  return {move,update,shot,impact,playBuffer,input,inside:()=>inside(ear),count:()=>beds.size}
 }

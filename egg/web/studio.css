@@ -286,3 +286,19 @@ body.clean #stage #cross{top:50%}
 
 #command #send{min-width:7.8em}
 @container(max-width:740px){#command #send{min-width:74px;font-size:.97em}#command{gap:5px}}
+
+.pc-screen-title{display:flex;align-items:center;gap:8px}
+.pc-screen-title span{margin-left:auto;color:var(--soft);font-size:.85em}
+.pc-frame{position:relative;background:#10171e;border-radius:7px;overflow:hidden}
+.pc-screen{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:16/9;touch-action:none;user-select:none;cursor:crosshair}
+.pc-screen:focus-visible,.pc-screen[data-captured]{outline:2px solid var(--sun);outline-offset:-2px}
+.pc-picture{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.pc-panel [hidden]{display:none}
+.pc-empty{padding:12px;text-align:center;color:var(--soft);font-size:.88em}
+.pc-screen .pc-keyboard{position:absolute;opacity:0;pointer-events:none;inset:0 auto auto 0;width:1px;height:1px;padding:0}
+.pc-frame .pc-exit{display:none}
+.pc-frame:fullscreen .pc-screen{height:100%;aspect-ratio:auto}
+.pc-frame:fullscreen .pc-exit{display:block;position:absolute;top:8px;right:8px}
+.pc-panel .out{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.pc-files{max-height:19em;overflow:auto;overflow-wrap:anywhere}
+.pc-controls [aria-pressed=true]{border-color:var(--sun);color:var(--sun)}

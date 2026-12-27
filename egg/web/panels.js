@@ -3,6 +3,7 @@ import {stagePanel} from './stagepanel.js'
 import {motionSettings} from './eye-memory.js'
 import {editor} from './benchpanel.js'
 import {computerPanel} from './deskpanel.js'
+import {eggDesk} from './deskstations.js'
 import {askVoices} from './voiceoffer.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
@@ -317,24 +318,26 @@ export function createPanels(app){
   }
 
   // ---------- The computer ----------
-  const desk={text:'',name:'',out:'',bad:false}
-  let paper=null
+  const desks=Object.fromEntries(['leo','nia'].map(pc=>[pc,{text:'',name:'',out:'',bad:false}]))
+  let paper=null,paperPc='leo'
   make.code=c=>{
+    const pc=app.eggPc||'leo',desk=desks[pc],read=()=>eggDesk(s(),pc)
+    paperPc=pc
     const area=h('textarea.code',{rows:15,maxLength:32000,value:desk.text,'aria-label':'Program'}),name=h('input',{value:desk.name,maxLength:40,'aria-label':'Name'});area.spellcheck=false;paper=h('pre.out')
     area.oninput=()=>{desk.text=area.value};name.oninput=()=>{desk.name=name.value}
     area.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();area.setRangeText('    ',area.selectionStart,area.selectionEnd,'end');desk.text=area.value}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go('run')}}
-    const show=()=>{text(paper,desk.out);paper.hidden=!desk.out;paper.classList.toggle('bad',desk.bad)},go=what=>send('program',what,desk.text,desk.name)
+    const show=()=>{text(paper,desk.out);paper.hidden=!desk.out;paper.classList.toggle('bad',desk.bad)},go=what=>send('program',what,desk.text,desk.name,null,pc)
     const open=(t,n)=>{desk.text=area.value=t;desk.name=name.value=n}
-    const files=c.list(()=>{const all=Object.entries(H().files||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k,h('small',null,'by '+(q.by==='You'?'you':q.by))),button('Open',()=>open(q.text,k)),small('close',()=>send('program','forget','',k),'Delete'))):h('li.empty',null,'Programs that they or you save appear here.')},()=>Object.entries(H().files||{}).map(([k,q])=>k+q.at).join())
+    const files=c.list(()=>{const all=Object.entries(H().files||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k,h('small',null,'by '+(q.by==='You'?'you':q.by))),button('Open',()=>open(q.text,k)),small('close',()=>send('program','forget','',k,null,pc),'Delete'))):h('li.empty',null,'Programs that they or you save appear here.')},()=>Object.entries(H().files||{}).map(([k,q])=>k+q.at).join())
     const chips=c.list(()=>{const all=Object.entries(H().code||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,q.name,h('small',null,'by '+(q.by==='You'?'you':q.by||'somebody')+(q.error?', error in '+q.error:', running'))),button('Open',()=>open(q.src,q.name)),small('eye',()=>{const [x,,z]=k.split(',').map(Number);app.goTo(x*B,z*B,6)},'Show'))):h('li.empty',null,'Chips are blocks that run a program ten times a second. None stands in the world yet.')},()=>Object.entries(H().code||{}).map(([k,q])=>k+q.name+q.error).join())
-    const screen=h('p.note');c.bind(()=>{const q=s().screen;text(screen,q?(q.by==='You'?'You':q.by)+' last worked on “'+q.title+'”. Look at the screen in the Egg, or open it here.':'Nobody has used the computer yet.')});show()
-    return [h('h2',null,'Computer'),computerPanel(c,room,desk,open),group(null,note('The same computer that stands in the Egg. It speaks Python, calculates, and what you design with place, fill or shape can be built outside by the flying printer.'),name,area,row(button('Run',()=>go('run'),'main'),button('Build it',()=>go('build')),button('Save',()=>go('save'))),paper),
-      group('On the screen',screen,row(button('Open what is on the screen',()=>{const q=s().screen;if(q?.program)open(q.program,q.title);else app.toast('The screen is empty.')}))),group('Files',files),group('Chips in the world',chips),group('Commands',h('p.note',null,HELP))]
+    const screen=h('p.note');c.bind(()=>{const q=read().screen;text(screen,q?(q.by==='You'?'You':q.by)+' last worked on “'+q.title+'”. Look at the screen in the Egg, or open it here.':'Nobody has used the computer yet.')});show()
+    return [h('h2',null,'Egg tools'),c.segments([['leo','Leo'],['nia','Nia']],()=>pc,v=>app.pickEggPc(v),'Computer'),computerPanel(c,room,desk,open,pc),group(null,note('It speaks Python, calculates, and what you design with place, fill or shape can be built outside by the flying printer.'),name,area,row(button('Run',()=>go('run'),'main'),button('Build it',()=>go('build')),button('Save',()=>go('save'))),paper),
+      group('On the screen',screen,row(button('Open what is on the screen',()=>{const q=read().screen;if(q?.program)open(q.program,q.title);else app.toast('The screen is empty.')}))),group('Files',files),group('Chips in the world',chips),group('Commands',h('p.note',null,HELP))]
   }
-  const list=[['chat','Chat','chat'],['person','Resident','person'],['stage','Stage','flag'],['build','Build','build'],['code','Computer','code'],['things','Things','things'],['world','World','world'],['boards','Boards','board'],['mind','Mind','mind'],['stream','Stream','stream'],['settings','Settings','settings']]
+  const list=[['chat','Chat','chat'],['person','Resident','person'],['stage','Stage','flag'],['build','Build','build'],['code','Egg tools','code'],['things','Things','things'],['world','World','world'],['boards','Boards','board'],['mind','Mind','mind'],['stream','Stream','stream'],['settings','Settings','settings']]
   let refreshers=[]
   return {list,make,
-    ran(r){desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;if(paper?.isConnected){text(paper,desk.out);paper.hidden=false;paper.classList.toggle('bad',desk.bad)}if(r.at)app.goTo(r.at.x,r.at.z,26)},
+    ran(r){const pc=r.pc==='nia'?'nia':'leo',desk=desks[pc];desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;if(paperPc===pc&&paper?.isConnected){text(paper,desk.out);paper.hidden=false;paper.classList.toggle('bad',desk.bad)}if(r.at)app.goTo(r.at.x,r.at.z,26)},
     open(id,root){refreshers=[];root.replaceChildren(...make[id](controls(refreshers)).flat(2));root.scrollTop=0;this.refresh()},
     refresh(){for(const f of refreshers)try{f()}catch(e){console.error(e)}}}
 }

@@ -12,6 +12,10 @@ export const objectWidth=t=>t.w||t.big||thingSize(t)*(t.editScale||1)
 export function bounds(s,t){
   if(t.shape&&t.w)return frameOf(t)
   const p=position(s,t),r=objectWidth(t)/2
+  if(t.made&&t.half){
+    const [x,y,z]=p.half||t.half
+    return {lo:[p.x-x,p.y-y,p.z-z],hi:[p.x+x,p.y+y,p.z+z]}
+  }
   return {lo:[p.x-r,(p.y||0)-(t.big?0:r),p.z-r],hi:[p.x+r,(p.y||0)+(t.big?2*r:r),p.z+r]}
 }
 export function zoneLock(s,box){

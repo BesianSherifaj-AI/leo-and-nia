@@ -1,6 +1,6 @@
 // Everyday activities. Each one is a timed body movement with a measured result.
 // The engine owns collision, grips and walking. No language or rendering here.
-import {larder,tops,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
+import {larder,solids,roomTops,roomSolids,roomStations,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
 import {cellPoint,settle,batchSize,libraryAction} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
@@ -119,7 +119,7 @@ export function activity(s,n,p,a,dt,end,k){
   const envelope=(length,edge=.3)=>ease(clamp(Math.min(a.t/edge,(length-a.t)/edge),0,1))
   switch(op){
     case 'station':{
-      const list=stations[id]
+      const list=roomStations(s)[id]
       if(!list)return fail('Unknown place')
       if(!a.spot){
         const order=id==='game'&&s.game.pair?.includes(n)?(s.game.pair[1]===n?[1,0]:[0,1]):list.map((_,i)=>i).sort((x,y)=>
@@ -595,8 +595,8 @@ export function lifeStep(s,dt,k){
       // Whatever somebody put on the furniture stays there.
       // Things outside stay where they were left. After three minutes the Egg's own come home.
       if(!homes[id]||id==='football'||id==='pen3'||id==='eraser2'){delete b.lost;if(!homes[id]||id==='football'||Math.hypot(b.x-homes[id][0],b.z-homes[id][2])<.4)continue}
-      const away=!inside(b)&&s.open,stuck=away||!tops[k.surface(id,b)]&&(Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(k.surface(id,b))
-        ||Object.values(solids).some(t=>Math.abs(b.x-t.x)<t.rx+.05&&Math.abs(b.z-t.z)<t.rz+.05)
+      const surface=k.surface(id,b,s),away=!inside(b)&&s.open,stuck=away||!roomTops(s)[surface]&&(Math.hypot(b.x,b.z)>6.35||s.plot&&inPlot(b,.05)||!['floor','table','bench','tray'].includes(surface)
+        ||Object.values(roomSolids(s)).some(t=>Math.abs(b.x-t.x)<t.rx+.05&&Math.abs(b.z-t.z)<t.rz+.05)
         ||b.z<-4.15)
       if(!stuck){delete b.lost;continue}
       b.lost??=s.time

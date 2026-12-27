@@ -6,18 +6,20 @@ import {carKey} from './vehiclehost.js'
 import {mountEditor} from './worldeditor.js'
 import {arenaPanel} from './arenaPanel.js'
 import {importModel,exportGLB,exportSTL} from './modellerIO.js'
-import {importParts,screens,themes} from './studiowire.js'
+import {screens,themes} from './studiowire.js'
+import {eggDesk} from './deskstations.js'
+import {deskSender} from './deskpanel.js'
 
 function models(c,app,show){
-  const {room}=app,doc=()=>room.s.desk?.app==='model'?room.s.desk.doc:null
-  const msg=note(),send=cmd=>room.send('modelEdit',cmd)
+  const {room}=app,desk=()=>eggDesk(room.s,app.eggPc).desk,doc=()=>desk()?.app==='model'?desk().doc:null
+  const msg=note(),send=cmd=>deskSender(room,app.eggPc||'leo')('modelEdit',cmd)
   const file=h('input',{type:'file',accept:'.glb,.stl','aria-label':'Local GLB or binary STL'})
   const bring=sure('Import into draft',async()=>{
     const f=file.files[0]
     if(!f||f.size>4000000)return app.toast('Choose a GLB or binary STL under 4 MB.')
     try{
-      const parts=importModel(await f.arrayBuffer())
-      importParts(room.send,f.name.replace(/\.[^.]*$/,''),parts)
+      const dispatch=deskSender(room,app.eggPc||'leo'),parts=importModel(await f.arrayBuffer())
+      dispatch('modelEdit',{op:'import',name:f.name.replace(/\.[^.]*$/,''),parts})
     }catch(e){app.toast(e.message)}
   },'Replace draft?')
   function download(ext){
@@ -60,12 +62,13 @@ export function extendPanels(base,app,actions){
     ['machines','Machines','settings','Workshop and radio','motor radio pipes'],
     ['vehicles','Vehicles','things','Garage and roads','car drive roads'],
     ['arena','Arena','arena','Games and sports','football match invite votes camera'],
-    ['code','Computer','code','Apps and programs','desktop'],
+    ['computers','Computers','code','Linux screens and drives','Arch terminal'],
+    ['code','Egg tools','code','Apps and programs','desktop'],
     ['voices','Voices','mic','Speech and sound','pitch speech'],
     ['music','Music','music','Songs and instruments','playback']
   ]
   base.list.splice(2,0,['more','All tools','more'])
-  base.extra=extra.filter(a=>a[0]!=='code')
+  base.extra=extra.filter(([id])=>id!=='code'&&id!=='computers')
   base.list.find(t=>t[0]==='build')[1]='Blocks'
   // Keep the main rail equally reachable on a laptop. The catalog and search
   // expose the same panel IDs, including tools which already have a top shortcut.
@@ -96,17 +99,17 @@ export function extendPanels(base,app,actions){
       show('editor')
       if(room.s.arenaSite)editor?.select(['arena'])
       else editor?.world()
-    }),row(button('Show football pitch',()=>app.goTo(0,20,19)),button('Computer games',()=>{room.send('program','app','','games');show('code')}))],
+    }),row(button('Show football pitch',()=>app.goTo(0,20,19)),button('Computer games',()=>{room.send('program','app','','games',null,app.eggPc||'leo');show('code')}))],
     models:c=>models(c,app,show),
     vehicles:c=>[group('Garage and roads',button('Place a vehicle or road',garage,'main'),note('Press G for the garage. Step in and use the vehicle. Drive with W A S D, change camera with C and get out with X.')),
       group('In the world',c.list(()=>{
         const cars=room.s.things.filter(t=>t.vehicle)
         return cars.length?cars.map(t=>h('li',null,h('div',null,t.name||t.id),button('Show',()=>{const p=room.s.gear[t.id]||t;app.goTo(p.x,p.z,9)}),button('Drive',()=>room.h.inside?room.send('body','ride',t.id):app.toast('Step in and approach the vehicle first.')))):h('li.empty',null,'No vehicles placed yet.')
       },()=>room.s.things.filter(t=>t.vehicle).map(t=>t.id).join()))],
-    music:c=>[group('Music desk',note('Play a saved score or open the computer to write and arrange music.'),row(button('Open music',()=>{room.send('program','app','','music');show('code')}),button('Stop playback',()=>room.send('music',{action:'stop'})))),
+    music:c=>[group('Music desk',note('Play a saved score or open the computer to write and arrange music.'),row(button('Open music',()=>{room.send('program','app','','music',null,app.eggPc||'leo');show('code')}),button('Stop playback',()=>room.send('music',{action:'stop'},app.eggPc||'leo')))),
       group('Saved songs',c.list(()=>{
         const songs=room.s.musicIndex?.songs||[]
-        return songs.length?songs.map(t=>h('li',null,h('div',null,t.title,h('small',null,t.author)),button('Play',()=>room.send('music',{action:'studio',title:t.title})))):h('li.empty',null,'No saved songs yet.')
+        return songs.length?songs.map(t=>h('li',null,h('div',null,t.title,h('small',null,t.author)),button('Play',()=>room.send('music',{action:'studio',title:t.title},app.eggPc||'leo')))):h('li.empty',null,'No saved songs yet.')
       },()=>room.s.musicIndex?.rev??0))]
   }
   make.more=()=>[h('h2',null,'All tools'),h('div.catalog',null,catalog.map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,label,h('small',null,sub))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:sub})))]

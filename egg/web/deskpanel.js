@@ -1,12 +1,32 @@
 import {createDesktop,apps} from './desktop.js'
 import {help} from './deskshell.js'
 import {h,row,group,button,text} from './ui.js'
+import {eggDesk} from './deskstations.js'
+import {importParts} from './studiowire.js'
 
-export function computerPanel(c,room,editor,open){
+// Program commands have four arguments. The other apps take one command each.
+export function deskSender(room,pc){
+  return (kind,...args)=>{
+    if(kind==='program')return room.send(kind,args[0],args[1],args[2],args[3],pc)
+    if(kind==='modelEdit'&&args[0]?.op==='import'){
+      const {name,parts}=args[0]
+      return importParts((...chunk)=>room.send(...chunk,pc),name||'Imported',parts)
+    }
+    if(['modelEdit','blockKit','music','workshop'].includes(kind))return room.send(kind,args[0],pc)
+    return room.send(kind,...args)
+  }
+}
+
+export function computerPanel(c,room,editor,open,pc='leo'){
   const canvas=h('canvas',{tabindex:'0','aria-label':'Computer desktop. Focus to play. Escape releases the keys.',
     style:{width:'100%',display:'block','aspect-ratio':'16 / 9','object-fit':'contain','touch-action':'none',background:'#0c1520'}})
-  const desktop=createDesktop(canvas),send=(...args)=>room.send(...args)
-  const note=h('p.note',{role:'status'}),source=()=>room.s.screen?.program||''
+  const read=()=>eggDesk(room.s,pc),snapshot=()=>{
+    if(pc==='leo')return room.s
+    const {desk,screen,monitor,displayLink,work}=read()
+    return {...room.s,desk,screen,monitor,displayLink,work}
+  }
+  const desktop=createDesktop(canvas),send=deskSender(room,pc)
+  const note=h('p.note',{role:'status'}),source=()=>read().screen?.program||''
   const release=()=>send('program','input',{type:'release'})
   let moving=0,pressed=false
   function event(e){
@@ -19,7 +39,7 @@ export function computerPanel(c,room,editor,open){
     if(e.type==='pointerup'&&pressed){pressed=false;if(y>=1008||y<0)release()}
     if(e.type==='wheel')e.preventDefault()
     desktop.input({x,y,type:e.type,buttons:e.buttons,down:!!e.buttons,deltaY:e.deltaY},send)
-    if(e.type!=='pointermove')desktop.update(room.s)
+    if(e.type!=='pointermove')desktop.update(snapshot())
   }
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel','wheel'])canvas.addEventListener(type,event,{passive:false})
   canvas.onblur=release
@@ -39,7 +59,7 @@ export function computerPanel(c,room,editor,open){
       body.focus();body.value+=e.key;return
     }
     if(!e.repeat||desktop.menu)desktop.input({key:e.key,type:e.type},send)
-    desktop.update(room.s)
+    desktop.update(snapshot())
   }
   const pick=h('select',{'aria-label':'Application'},...apps().map(a=>h('option',{value:a.id},a.title)))
   const body=h('textarea',{rows:3,placeholder:'Action in this app. Enter to send, Shift + Enter for a new line.','aria-label':'Computer action',maxLength:32400})
@@ -64,15 +84,15 @@ export function computerPanel(c,room,editor,open){
   const animate=()=>{
     frame=0
     if(!canvas.isConnected)return
-    desktop.update(room.s)
-    if(!room.s.paused&&(room.s.monitor?.running||room.s.desk?.doc?.typing||room.s.work?.screen?.thing))frame=requestAnimationFrame(animate)
+    const s=snapshot();desktop.update(s)
+    if(!s.paused&&(s.monitor?.running||s.desk?.doc?.typing||s.work?.screen?.thing))frame=requestAnimationFrame(animate)
   }
   c.bind(()=>{
-    desktop.update(room.s)
+    desktop.update(snapshot())
     if(active!==desktop.app){active=desktop.app;pick.value=active;text(hints,help[active]||'Choose an app or use the controls on the screen.')}
     const names=Object.keys(room.s.people||{}).filter(n=>n!=='You')
     if(names.join()!==people){people=names.join();recipient.replaceChildren(...names.map(n=>h('option',{value:n},n)))}
-    if(room.h?.ran&&room.h.ran!==seen){seen=room.h.ran;text(note,seen.text||'')}
+    if(room.h?.ran&&room.h.ran!==seen&&(room.h.ran.pc||'leo')===pc){seen=room.h.ran;text(note,seen.text||'')}
     if(!frame&&typeof requestAnimationFrame==='function')frame=requestAnimationFrame(animate)
     const screenIds=(room.s.things||[]).flatMap(t=>(t.parts||[]).filter(p=>p.kind==='screen'&&(room.s.gear?.[t.id]?.done??t.done)===t.parts.length).map(p=>t.id+'.'+p.id))
     if(last!==screenIds.join()){
@@ -81,8 +101,9 @@ export function computerPanel(c,room,editor,open){
     }
   })
   const play=()=>{
-    if(room.s.monitor?.running&&room.s.monitor.title===room.s.screen?.title)send('program','app','','games')
-    else if(source()||editor.text)send('program','run',source()||editor.text,room.s.screen?.title||editor.name)
+    const s=read()
+    if(s.monitor?.running&&s.monitor.title===s.screen?.title)send('program','app','','games')
+    else if(source()||editor.text)send('program','run',source()||editor.text,s.screen?.title||editor.name)
     else return text(note,'Open or write a program first.')
     canvas.focus()
   }
@@ -97,9 +118,9 @@ export function computerPanel(c,room,editor,open){
   })
   return group('Live desktop',canvas,
     row(button('Play',play,'main'),button('Stop',()=>send('program','stop')),button('Full screen',()=>canvas.requestFullscreen().then(()=>canvas.focus()).catch(e=>text(note,e.message)))),
-    row(button('Open',()=>source()?open(source(),room.s.screen.title):text(note,'No source on screen.')),button('Copy code',copy),button('Save picture',save)),
+    row(button('Open',()=>source()?open(source(),read().screen.title):text(note,'No source on screen.')),button('Copy code',copy),button('Save picture',save)),
     row(pick,button('Show',()=>send('program','app','',pick.value)),button('Power on',()=>send('program','app','power on','home'))),hints,body,
-    row(button('Send action',submit,'main'),button('Edit current',()=>{body.value='write '+(desktop.app==='code'?source():room.s.desk?.doc?.text||'');body.focus()})),
+    row(button('Send action',submit,'main'),button('Edit current',()=>{body.value='write '+(desktop.app==='code'?source():read().desk?.doc?.text||'');body.focus()})),
     row(recipient,upload,button('Give file',()=>handoff(upload.files[0]))),
     row(displays,button('Link display',()=>send('program','display','',displays.value)),button('Previous version',()=>{
       const old=room.h.files?.[editor.name]?.history?.at(-1)

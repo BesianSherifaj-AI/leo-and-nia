@@ -1,0 +1,131 @@
+"""Permission checks and HTTP payloads for the desks and their world assets."""
+from itertools import islice
+import json
+import re
+from urllib.parse import parse_qs
+
+from computers import MAX_FILE, ComputerError, drive_path, failure, file_bytes
+
+
+MAX_BODY = 4 * ((MAX_FILE + 2) // 3) + 4096
+HEX = re.compile(r'[0-9a-f]{64}')
+
+
+def made_assets(room):
+    from imports import MadeStore
+    with room.lock:
+        if room.made is None:
+            room.made = MadeStore(room.data / 'made')
+        return room.made
+
+
+def used_made(room, live):
+    if not isinstance(live, list) or len(live) > 5000 or any(
+            not isinstance(key, str) or not HEX.fullmatch(key) for key in live):
+        return None
+    used = set(live)
+    with room.lock:
+        backups = room.data / 'backups'
+        kept = list(islice(backups.glob('egg-*.json'), 9))
+        if backups.is_symlink() or len(kept) > 8 or next(room.data.glob('unreadable-*.json'), None):
+            return None
+        if room.save_file.exists():
+            kept.append(room.save_file)
+        try:
+            for path in kept:
+                if path.is_symlink() or path.stat().st_size > 24_000_000:
+                    return None
+                tail = b''
+                read = 0
+                with path.open('rb') as file:
+                    while chunk := file.read(65536):
+                        read += len(chunk)
+                        if read > 24_000_000:
+                            return None
+                        for match in re.finditer(rb'"([0-9a-f]{64})"', tail + chunk):
+                            used.add(match[1].decode('ascii'))
+                            if len(used) > 20_000:
+                                return None
+                        tail = (tail + chunk)[-65:]
+        except OSError:
+            return None
+    return used
+
+
+def computer_get(handler, url):
+    role = handler._key(handler.headers.get('X-Room-Key'))
+    if role is None:
+        return handler.respond({}, 403)
+    room = handler.server
+    asset = re.fullmatch(r'/made/([0-9a-f]{64})', url.path)
+    if asset:
+        try:
+            mime, raw = made_assets(room).get(asset[1])
+            return handler.respond(raw, kind=mime.partition(';')[0])
+        except (OSError, ValueError):
+            return handler.respond({}, 404)
+    picture = re.fullmatch(r'/pc/(leo|nia)\.(json|jpg)', url.path)
+    if not picture:
+        return handler.respond({}, 404)
+    query = parse_qs(url.query)
+    if picture[2] == 'json':
+        fps = (query.get('fps') or ['3'])[0]
+        if not re.fullmatch('[0-8]', fps):
+            return handler.respond({}, 400)
+        return handler.respond(room.computers.monitor(picture[1], min(int(fps), 8 if role == 'host' else 3)))
+    serial = (query.get('n') or [''])[0]
+    if not re.fullmatch(r'[0-9]{1,16}', serial):
+        return handler.respond({}, 404)
+    raw = room.computers.jpeg(picture[1], int(serial))
+    return handler.respond(raw, kind='image/jpeg') if raw else handler.respond({}, 404)
+
+
+def computer_post(handler, size, resident):
+    room = handler.server
+    role = handler._key(handler.headers.get('X-Room-Key'))
+    if role != ('worker' if resident else 'host') or handler.headers.get('Origin') != room.origin:
+        handler.close_connection = True
+        return handler.respond(failure('This computer request is private.'), 403)
+    if size > MAX_BODY:
+        handler.close_connection = True
+        return handler.respond(failure('The computer request is too large.'), 413)
+    try:
+        data = json.loads(handler.rfile.read(size))
+        if not isinstance(data, dict):
+            return handler.respond(failure('The computer request must be an object.'), 400)
+    except (ValueError, RecursionError):
+        return handler.respond(failure('The computer request must be valid JSON.'), 400)
+    try:
+        op = data.get('op')
+        if resident and op in ('bring', 'export'):
+            result = computer_transfer(room, op, data)
+        else:
+            result = room.computers.handle(data, resident=resident)
+        return handler.respond(result)
+    except (OSError, RecursionError, ValueError):
+        return handler.respond(failure('The computer request could not be completed.'))
+
+
+def computer_transfer(room, op, data):
+    from imports import AssetError, validate_export
+    computers = room.computers
+    try:
+        pc = data.get('pc')
+        guest = data.get('guest') is True
+        epoch = computers.guest_access(pc) if guest else None
+        path = drive_path(data.get('path'), world=True)
+        if op == 'export':
+            raw = file_bytes(data.get('data'))
+            validate_export(path, raw)
+            if guest:
+                computers.guest_access(pc, epoch)
+            return computers.transfer('put', pc, path, raw)[0]
+        result, raw = computers.transfer('get', pc, path)
+        if guest:
+            computers.guest_access(pc, epoch)
+        if not result['ok']:
+            return result
+        asset = made_assets(room).put(path, raw, used=lambda: used_made(room, data.get('used')))
+        return {'ok': True, 'asset': asset}
+    except (AssetError, ComputerError) as exc:
+        return failure(str(exc))

@@ -36,7 +36,7 @@ const looks={
 }
 for(const l of Object.values(looks))for(const k of ['lamp','hang','ring'])l[k]=col(l[k])
 
-export function createDecor({gl,scene,quality='high',sun,rim,hemi,make}){
+export function createDecor({gl,scene,quality='high',sun,rim,hemi,make,assetHeaders}){
   const {group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}=make
   const wood=0xbf8856,oak=0xd9ab70,charcoal=0x344640,brass=0xd9a94e,cream=0xf6ecd8
   const room=group(scene),outside=group(scene),fx=group(scene)
@@ -190,7 +190,7 @@ gl_FragColor=vec4(c,1.);
   shadeMat.side=T.DoubleSide;shadeMat.emissiveIntensity=.29
   mesh(lamp,new T.CylinderGeometry(.13,.215,.3,48,1,true),shadeMat,0,1.68,0)
   const lampGlow=glow(lamp,'#ffb870',0,1.68,0,.76)
-  const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx})
+  const furniture=createFurniture({room,parts,texture,keep,contact,glow,fx,assetHeaders})
   const pane=windowGlass(scene)
   porchFrame(parts.porch,make,pane)
   welcome(parts.porch,keep)
@@ -323,12 +323,12 @@ gl_FragColor=vec4(c,1.);
   }
   const held=(p,side='hand')=>v3(p[side].x,p[side].y,p[side].z)
   // Runs for every displayed frame. `time` is the viewer's clock, not the simulation's.
-  const wild=createOutside({scene,parent:outside,fx,make,dot,gl})
+  const wild=createOutside({scene,parent:outside,fx,make,dot,gl,assetHeaders})
   const flutter=dressFlag(wild.site,keep,parts)
   const dressPersonal=personalDetails(keep)
   // `lens` is set while somebody looks through the telescope.
   function animate(s,dt,time,focus=spotAt,reach=11,camera=null,lens=0){
-    furniture.animate(s,dt,time);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
+    furniture.animate(s,dt,time,lens?null:camera);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
     light(s,dt,state.hour===null,focus,reach);grove.update(treeMask(s),camera,time,state.snowy)
     valleyLand.update(camera,time,state,scene.fog.color,s)
     updateHouse(scene,time,state.snowy,s.gallery,Math.abs(furniture.nodes.door?.left.rotation.y||0)/1.52,state.dark)
@@ -424,6 +424,6 @@ gl_FragColor=vec4(c,1.);
     pendant.visible=!(kind==='Top');crown.visible=kind!=='Top'
     dome.visible=outside.visible
   }
-  function dispose(){wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()}
+  function dispose(){furniture.dispose();wild.dispose();grove.dispose();valleyLand.dispose();for(const m of [valley,valleyShine,live,ghost,bits,boards,...marks])m?.dispose()}
   return {parts,room,outside,fx,wild,furniture,heavens,placeMaps:valleyLand.maps,animate,view,dispose,burst,get busy(){return true}}
 }

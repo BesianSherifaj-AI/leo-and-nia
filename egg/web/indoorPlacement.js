@@ -1,12 +1,11 @@
 // Standing things use the same metre box as area locks. Building forms stay in place.js.
 import {bounds,denied,objectWidth,position,target} from './locks.js'
-import {land,plot,pots,solids,surfaces} from './places.js'
+import {land,plot,pots,roomSolids,surfaces} from './places.js'
 import {width,depth,h} from './item-spec.js'
 import {B,isSolid,key,reserved} from './grid.js'
 
 const radius=({lo,hi})=>Math.hypot(Math.max(-lo[0],hi[0]),Math.max(-lo[2],hi[2]))
 const outside=({lo,hi})=>Math.hypot(Math.max(0,lo[0],-hi[0]),Math.max(0,lo[2],-hi[2]))>=land.shell
-const furniture=Object.entries({...solids,...surfaces})
 // A bounded 25 cm lattice, in order of horizontal distance from the requested point.
 const reach=12
 let offsets
@@ -28,7 +27,7 @@ function obstacles(s,id,rows,reverse,box){
   for(const [name,p] of Object.entries(s.people||{}))if(!p.away)
     add(name+' is standing there.',p.x,(p.y||0)+.85,p.z,.2,.85,.2)
   if(!s.practiceRoom){
-    for(const [name,p] of furniture)add('Leave the '+name+' clear.',p.x,p.top/2,p.z,p.rx,p.top/2,p.rz)
+    for(const [name,p] of Object.entries({...roomSolids(s),...surfaces}))add('Leave the '+name+' clear.',p.x,p.top/2,p.z,p.rx,p.top/2,p.rz)
     for(const [x,z,top] of pots)add('Leave the plant clear.',x,top/2,z,.31,top/2,.31)
     add('Leave the board clear.',0,1.5,-4.1,2.15,1.5,.1)
     if(s.plot)add('Leave the construction rug clear.',plot.x,1.2,plot.z,plot.half,1.2,plot.half)
@@ -62,7 +61,7 @@ export function thingPlacement(s,who,{obj:t,item,form},box,rows,reverse){
     const lock=denied(s,who,b,t.id)
     if(lock)return lock
     // Preserve loose-item settling and outdoor edits. Suggested spots are checked in full.
-    if(!suggesting&&!form&&(!standing||outside(b))){
+    if(!suggesting&&!form&&!t.made&&(!standing||outside(b))){
       for(const [n,q] of Object.entries(s.people||{}))if(!q.away&&q.x>lo[0]-.2&&q.x<hi[0]+.2&&q.z>lo[2]-.2&&q.z<hi[2]+.2&&(q.y||0)<hi[1]&&(q.y||0)+1.7>lo[1])return n+' is standing there.'
       return ''
     }

@@ -6,10 +6,11 @@ import {isMachine,partSpec,device,checkAssembly} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {near,formAt} from './forms.js'
 import {B,index,isSolid,spot,solidAt} from './grid.js'
-import {land,solids,surfaces,lots,plot,trees,treeHidden} from './places.js'
+import {land,solids,surfaces,lots,plot,trees,treeHidden,roomSolids} from './places.js'
 import {h as half} from './item-spec.js'
 
 const states=new WeakMap(),passive=new WeakMap(),step=1/60,rad=Math.PI/180
+const niaComputer='nia computer'
 let R,loading,imports=0,loadError
 const built=t=>isMachine(t)&&t.parts?.length&&t.done>=t.parts.length
 const dynamic=new Set(['wheel','tyre','axle','touch','weight','hinge','slide','spring','damper','winch','airPiston','waterPiston','electricPiston','arm','gripper',...motorKinds])
@@ -269,6 +270,7 @@ function create(s){
     }
   }
   for(const [name,{x,z,rx,rz,top}] of Object.entries({...solids,...surfaces})){
+    if(name===niaComputer)continue
     const col=fixed(w,D.cuboid(rx,top/2,rz),vec(x,top/2,z))
     w.surfaces.set(col.handle,name)
   }
@@ -338,6 +340,21 @@ function surroundings(s,w){
   const changed=tiles!==w.tiles
   w.tiles=tiles
   const close=(x,z,extra=0)=>points.some(([i,j])=>Math.abs(x-4*i-2)<w.range+extra&&Math.abs(z-4*j-2)<w.range+extra)
+  // The new desk follows nearby machinery so its collider does not alter distant contacts.
+  const desk=roomSolids(s)[niaComputer]
+  if(changed||desk!==w.niaDeskLayout){
+    const nearby=desk&&close(desk.x,desk.z)
+    if(w.niaDesk&&(!nearby||desk!==w.niaDeskLayout)){
+      w.surfaces.delete(w.niaDesk.handle)
+      w.world.removeCollider(w.niaDesk,true)
+      w.niaDesk=null
+    }
+    if(nearby&&!w.niaDesk){
+      w.niaDesk=fixed(w,D.cuboid(desk.rx,desk.top/2,desk.rz),vec(desk.x,desk.top/2,desk.z))
+      w.surfaces.set(w.niaDesk.handle,niaComputer)
+    }
+    w.niaDeskLayout=desk
+  }
   if(s.locked&&!w.door)w.door=fixed(w,D.cuboid(1.65,1.5,.17),vec(0,1.5,7.12))
   if(!s.locked&&w.door){w.world.removeCollider(w.door,true);w.door=null}
   const grid=s.grid?.cells&&index(s)
@@ -612,9 +629,11 @@ function storage(s,t,k){
 
 // A stationary meter works even in a world without a single motor or wheel.
 // Query the shared building shapes at 10 Hz, keeping WASM completely unloaded.
-const furniture=Object.values({...solids,...surfaces})
+const furniture=Object.entries({...solids,...surfaces}).filter(([name])=>name!==niaComputer).map(([,q])=>q)
 function distance(s,id,at,dir,range){
   const boxes=furniture.slice()
+  const desk=roomSolids(s)[niaComputer]
+  if(desk)boxes.push(desk)
   for(const [name,p] of Object.entries(s.items||{}))if(name!==id&&!p.hidden)
     boxes.push({x:p.x,z:p.z,rx:.1,rz:.1,low:p.y-.1,top:p.y+.1})
   for(const p of Object.values(s.people||{}))if(!p.away)

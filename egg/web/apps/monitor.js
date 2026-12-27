@@ -1,9 +1,9 @@
 import {signals} from '../deskdevices.js'
-import {watts} from '../deskstate.js'
+import {deskPower,watts} from '../deskstate.js'
 export function readings(s){
   const radio=signals(s),machines=(s.things||[]).slice(0,30).map(t=>({id:t.id,name:t.name,done:t.done,total:t.parts?.length||0,on:t.on,
     signals:JSON.stringify(s.work?.devices?.[t.id]?.signals||{}).slice(0,180)}))
-  return {radio,machines,watts:watts(s),wh:s.pc?.wh||0,summary:machines.map(m=>m.id+' '+m.name+' '+m.signals).concat(radio.map(v=>v.join(' = '))).join('\n')}
+  return {radio,machines,watts:watts(s),wh:deskPower(s)?.wh||0,summary:machines.map(m=>m.id+' '+m.name+' '+m.signals).concat(radio.map(v=>v.join(' = '))).join('\n')}
 }
 export default {id:'monitor',title:'Monitor',icon:'↯',draw(g,a,q,ui){
   const {text,panel,colors:c}=ui

@@ -1,4 +1,5 @@
 import {openDesk} from './deskstate.js'
+import {activeDesk,withDesk} from './deskstations.js'
 import {resolve,saveAsset} from './shelf.js'
 import {printerCommand} from './printer.js'
 import {runModel} from './modellerRun.js'
@@ -43,11 +44,13 @@ export async function modelCommand(s,by,cmd,run=runModel){
   const result=(ok,text)=>{
     if(s.modelDrafts?.[by]===d){
       d.notice=String(text).slice(0,540)
-      if(!s.desk||s.desk.app==='model'&&s.desk.by===by||s.desk===desk)openModel(s,by)
+      withDesk(s,pc,()=>{
+        if(!s.desk||s.desk.app==='model'&&s.desk.by===by||s.desk===desk)openModel(s,by)
+      })
     }
     return {ok,text}
   }
-  const desk=s.desk
+  const desk=s.desk,pc=activeDesk(s)
   try{
     const {op}=cmd,edit=d.edit,ref=saved(s,cmd.ref)
     if(cmd.rev!=null&&cmd.rev!==d.rev)fail('Draft changed. Reopen Model before editing.')
