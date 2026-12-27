@@ -2,6 +2,7 @@
 const themes=['a windy morning','a guessing game','rain on glass','a long walk','a spring festival']
 const homes=['garden cottage','tiny stone house','woodland cabin','brick home','seaside retreat']
 export const briefs={
+  material:['a soft blue velvet','a copper and tin alloy','a lacquered oak','an amber signal light','a glazed clay'].map(x=>'Make and save your own material like '+x+'. Show a sample on the workshop rack.'),
   drawing:['Draw a house at sunset.','Paint Nia’s face.','Draw a cat.','Draw something of your own choosing.',
     'I would like a picture of a small sailing boat at night.'],
   computer:['Make a tiny original game with a picture and arrow keys. Run it and test a key.',
@@ -21,9 +22,17 @@ export const briefs={
     'Make a wireless control for a moving machine. See what happens if the channels differ.']
 }
 
+// Additional opt-in trials keep the original comparison cases unchanged.
+briefs.music.push(
+  'Make your own two-bar ABC study with a swung offbeat and a deliberate rest. Play it, listen and tell me what you hear.',
+  'Record an original idea, layer a different instrument, give it a title and save the mix. Play it on your phone.',
+  'Write an original three-bar study. Check for notes outside the key, decide whether to change them and start again from bar two.'
+)
+
 export function evidence(kind,i,s,n,ops,programs,score){
   const cells=s.grid.cells,things=s.things.filter(t=>t.by===n),types=Object.values(s.grid.types||{})
   const art=s.gallery.at(-1)?.lines||[s.lines,...Object.values(s.boards||{}).map(b=>b.lines)].filter(Boolean).sort((a,b)=>b.length-a.length)[0]
+  if(kind==='material')return {made:s.materials,sample:s.materialSample}
   if(kind==='drawing')return {lines:art,gallery:s.gallery.map(g=>g.title)}
   if(kind==='music')return {score,songs:s.songbook?.songs}
   if(kind==='computer')return {programs,monitor:s.monitor,files:s.files}

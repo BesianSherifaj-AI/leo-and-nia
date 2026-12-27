@@ -1,10 +1,13 @@
+import {arenaFootprints} from './arenaSite.js'
+import {arenaObject,arenaRadius,arenaClear,land,courtPoint} from './places.js'
 // Mount inside the studio. All edits go to the worker. Only the selection and draft are local.
 import {bounds,position,objectWidth} from './locks.js'
 import {compilePlan} from './planSketch.js'
 import {frameOf} from './forms.js'
 const rad=Math.PI/180,round=x=>Math.round(x*1000)/1000
+const editable=s=>[arenaObject(s),...s.things||[],...s.forms||[]].filter(Boolean)
 export function transformSelection(s,ids,{dx=0,dy=0,dz=0,turn=0,size=1,align,copy=false}={}){
-  const list=[...(s.things||[]),...(s.forms||[])].filter(t=>ids.includes(t.id))
+  const list=editable(s).filter(t=>ids.includes(t.id))
   const centre=k=>list.reduce((v,t)=>v+(position(s,t)[k]||0),0)/list.length
   const X=centre('x'),Z=centre('z'),a=turn*rad,base=Math.min(...list.map(t=>bounds(s,t).lo[1]))
   return list.map(t=>{
@@ -47,7 +50,7 @@ output{font-variant-numeric:tabular-nums;color:#9bedd9;overflow-wrap:anywhere;wh
 <canvas id="view" tabindex="0" aria-label="Measured world projection. Drag objects to move, Shift to select several, right drag to pan."></canvas>
 <output id="readout"></output>
 <p id="hint">Select one object for position and width. Shift adds objects. Right drag pans. Scroll to zoom.</p>
-<div class="bar"><button id="undo">Undo</button><button id="redo">Redo</button><button id="copy">Copy</button><button id="group">Group</button><button id="ungroup">Ungroup</button><button id="remove" class="warn">Move to bin</button></div>
+<div class="bar"><button id="arena" title="Place at the World X and Z below, or select the existing arena">Arena</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="copy">Copy</button><button id="group">Group</button><button id="ungroup">Ungroup</button><button id="remove" class="warn">Move to bin</button></div>
 <div class="bar"><strong>Selection</strong><label>Turn ° <input id="angle" type="number" value="15" step="5"></label><button id="turn">Turn</button><label>Scale × <input id="factor" type="number" min=".05" step=".1" value="1.2"></label><button id="scale">Scale</button><button id="ax">Align X</button><button id="az">Align Z</button><output id="resultSize"></output></div>
 <div class="bar" id="exact" hidden><strong>Position (m)</strong><label>X <input type="number" id="px" step=".01"></label><label>Y <input type="number" id="py" step=".01"></label><label>Z <input type="number" id="pz" step=".01"></label><label>Width <input type="number" id="pw" min=".04" step=".01"></label><button id="apply">Set position & size</button></div>
 <details open><summary>Plans & construction</summary>
@@ -67,6 +70,7 @@ output{font-variant-numeric:tabular-nums;color:#9bedd9;overflow-wrap:anywhere;wh
 </section>`
 // Convex projected outline from the actual oriented corners. Different views use the same metre scale.
 function outline(t,s,axes){
+  if(t.id==='arena'&&axes[1]===2)return Array.from({length:64},(_,i)=>[t.x+arenaRadius*Math.sin(i*Math.PI/32),t.z+arenaRadius*Math.cos(i*Math.PI/32)])
   if(!t.shape){
     const b=bounds(s,t)
     return [[0,0],[0,1],[1,1],[1,0]].map(pair=>pair.map((v,j)=>(v?b.hi:b.lo)[axes[j]]))
@@ -104,18 +108,44 @@ function outline(t,s,axes){
   }
   return half(points).concat(half(points.reverse()))
 }
+// Draw the worker's clearance shapes once per revision. The worker still checks access on every edit.
+function arenaMap(s){
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=768
+  const g=canvas.getContext('2d'),shapes=arenaFootprints({...s,grid:s.grid||{cells:s.blocks,makes:s.makes}})
+  g.setTransform(6,0,0,6,384,384)
+  g.lineCap='round'
+  const disk=(r,color)=>{g.fillStyle=color;g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fill()}
+  disk(land.edge,'#25393b')
+  disk(land.edge-arenaClear,'#287563')
+  disk(land.shell+arenaClear,'#25393b')
+  function draw(q,pad){
+    const r=q.r+pad
+    if(q.len){
+      g.lineWidth=2*r;g.beginPath();g.moveTo(q.x,q.z);g.lineTo(q.x+q.dx,q.z+q.dz);g.stroke()
+    }else{
+      g.beginPath();g.roundRect(q.x-q.w-r,q.z-q.d-r,2*(q.w+r),2*(q.d+r),r);g.fill()
+    }
+  }
+  g.fillStyle=g.strokeStyle='#25393b'
+  for(const q of shapes)draw(q,arenaClear)
+  g.fillStyle=g.strokeStyle='#9d8262'
+  for(const q of shapes)draw(q,.08)
+  return canvas
+}
 export function mountEditor(root,{read,send}){
   const host=document.createElement('div');root.append(host)
   const ui=host.attachShadow({mode:'open'});ui.innerHTML=markup
   const el=id=>ui.getElementById(id),num=id=>Number(el(id).value),canvas=el('view'),g=canvas.getContext('2d')
   let view='top',axes=[0,2],centre=[-19,4],zoom=27,W,H,drag=null,chosen=new Set(),paths=[],handles=[],draft=[],data={},stamp='',meter=''
   const coord=(p,i)=>i===1&&view!=='top'?-p:p
+  let map
   const screen=p=>p.map((v,i)=>(i?H:W)/2+coord(v-centre[i],i)*zoom)
   const snap=v=>num('snap')?round(Math.round(v/num('snap'))*num('snap')):round(v)
   const local=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
   const world=(p,grid=true)=>p.map((v,i)=>{const a=centre[i]+coord(v-(i?H:W)/2,i)/zoom;return grid?snap(a):a})
   const point=t=>axes.map(i=>position(data,t)[['x','y','z'][i]]||0)
-  const items=()=>[...(data.things||[]),...(data.forms||[])]
+  const items=()=>editable(data)
   const selected=()=>items().filter(t=>chosen.has(t.id))
   function line(a,b,color,width=1){
     g.strokeStyle=color;g.lineWidth=width;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke()
@@ -123,6 +153,11 @@ export function mountEditor(root,{read,send}){
   function paint(){
     if(!W)return
     g.clearRect(0,0,W,H);paths=[];handles=[];g.font='11px system-ui'
+    const siteMode=chosen.has('arena')||data.arenaSite===null
+    if(siteMode&&view==='top'&&!el('isolate').checked){
+      map??=arenaMap(data)
+      g.drawImage(map,...screen([-64,-64]),128*zoom,128*zoom)
+    }
     const step=zoom>42?1:zoom>13?2:zoom>6?5:10
     const minor=num('snap')
     for(let i=0;i<2;i++){
@@ -154,6 +189,13 @@ export function mountEditor(root,{read,send}){
       const active=chosen.has(t.id),locked=!!data.locks?.items?.[t.id]
       g.fillStyle=active?'#ffd69e55':t.mat==='glass'?'#7eb9ff69':plan?'#37debf12':locked?'#cd7f6690':'#709ba462'
       g.fill(p);g.strokeStyle=active?'#ffcf81':t.mat==='glass'?'#a2ccff':t.role==='door'?'#f8d79b':plan?'#73dfce':locked?'#eb9378':'#92b5be';g.lineWidth=active?2:1;g.stroke(p)
+      if(t.id==='arena'&&view==='top'){
+        const c=screen([t.x,t.z])
+        g.save();g.setLineDash([4,4]);g.beginPath();g.arc(...c,arenaClear*zoom,0,2*Math.PI);g.stroke()
+        const gate=courtPoint(t,0,arenaRadius)
+        g.fillStyle='#fff1b5';g.beginPath();g.arc(...screen([gate.x,gate.z]),4,0,2*Math.PI);g.fill()
+        g.fillText('Arena',c[0]+6,c[1]-6);g.restore()
+      }
       if(!plan)paths.push([p,t])
     }
     if(draft.length){
@@ -184,7 +226,8 @@ export function mountEditor(root,{read,send}){
     }
     const picks=el('isolate').checked?[]:selected()
     const boxes=picks.map(t=>bounds(data,t))
-    el('resultSize').textContent=picks.length?'After scale '+[0,1,2].map(i=>round(num('factor')*(Math.max(...boxes.map(b=>b.hi[i]))-Math.min(...boxes.map(b=>b.lo[i]))))).join(' × ')+' m':''
+    for(const id of ['scale','factor','copy','group','ungroup','remove','py','pw'])el(id).disabled=chosen.has('arena')
+    el('resultSize').textContent=siteMode?'Green fits the footprint. The editor checks the walk from the door.':picks.length?'After scale '+[0,1,2].map(i=>round(num('factor')*(Math.max(...boxes.map(b=>b.hi[i]))-Math.min(...boxes.map(b=>b.lo[i]))))).join(' × ')+' m':''
     el('exact').hidden=picks.length!==1
     if(picks.length===1&&!el('exact').contains(ui.activeElement)){
       const t=picks[0],p=position(data,t)
@@ -218,14 +261,17 @@ export function mountEditor(root,{read,send}){
     if(rows.some(r=>r[0]===v))el(id).value=v
   }
   function update(force=false){
-    const s=read()||{},tag=[s.formRev,s.thingRev,s.editorRev,s.forms?.length,s.things?.length,s.bin?.length,s.castRev].join('/')
+    const s=read()||{},tag=[s.formRev,s.thingRev,s.editorRev,s.forms?.length,s.things?.length,s.bin?.length,s.castRev,s.arenaSite?.x,s.arenaSite?.z,s.news?.n,s.roadRev,s.world?.length,s.makes?.length].join('/')
+    const moved=chosen.has('arena')&&(data.arenaSite?.x!==s.arenaSite?.x||data.arenaSite?.z!==s.arenaSite?.z)
     data=s
+    el('arena').textContent=s.arenaSite?'Select arena':'Place arena at World X, Z'
     if(!force&&stamp===tag)return
-    stamp=tag;chosen=new Set(selected().map(t=>t.id))
+    map=null;stamp=tag;chosen=new Set(selected().map(t=>t.id))
     options('library',(s.plans||[]).map((p,i)=>[String(i),p.name+' · '+p.by]))
     options('resident',Object.keys(s.people||{}).filter(n=>n!=='You').map(n=>[n,n]))
     options('bin',(s.bin||[]).filter(e=>e.until>Date.now()).map(e=>[e.id,e.id+' · '+e.by+' · '+new Date(e.until).toLocaleDateString()]))
     el('protected').textContent='Areas '+(s.locks?.areas?.map(a=>a.name).join(', ')||'none')+' · Paused '+(s.locks?.denied?.join(', ')||'none')
+    if(moved&&s.arenaSite)centre=[s.arenaSite.x,s.arenaSite.z]
     paint()
   }
   const sendEdit=cmd=>{
@@ -265,6 +311,10 @@ export function mountEditor(root,{read,send}){
   el('isolate').onchange=()=>{chosen.clear();fit()}
   el('factor').oninput=paint;el('snap').onchange=paint
   const actions={
+    arena:()=>{
+      if(!data.arenaSite)return sendEdit({op:'move',id:'arena',at:{x:num('x'),z:num('z')}})
+      el('isolate').checked=false;chosen=new Set(['arena']);fit()
+    },
     apply:()=>{
       const t=selected()[0];if(!t)return
       const width=objectWidth(t)
@@ -363,7 +413,7 @@ export function mountEditor(root,{read,send}){
   }
   const observer=new ResizeObserver(resize);observer.observe(canvas)
   resize();update(true);changeView('top')
-  return {update,select(ids){
+  return {update,world:actions.all,select(ids){
     el('isolate').checked=false;chosen=new Set(ids);update(true);fit()
   },dispose(){observer.disconnect();host.remove()}}
 }

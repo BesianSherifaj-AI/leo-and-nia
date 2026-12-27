@@ -23,7 +23,8 @@ WORK = ROOT / "work"
 BASE = "54be2f93952e481596a5d766e02d24fface32f2b"
 MODEL = "qwen4-35b-a3b-uncensored"
 PY = [sys.executable, "-B", "-X", "utf8"]
-TOOLS = ["computer", "blocks", "building", "workshop", "drawing", "music"]
+TOOLS = ["material", "computer", "blocks", "building", "workshop", "drawing", "music"]
+PC_CASES = ("pcnotes", "pctable", "pcgraph")
 
 
 def prepare():
@@ -47,7 +48,7 @@ def cases(offline):
     return ([f"{key}-{i}" for i in range(1 if offline else 12) for key in ("jump", "lever")] +
             [f"talk-{i}" for i in range(1 if offline else 3)] +
             [f"order-{i}" for i in range(1 if offline else 12)] + skills +
-            [f"reply-{i}" for i in range(1 if offline else 16)])
+            [f"reply-{i}" for i in range(1 if offline else 16)] + [f"phone-{i}" for i in range(4)])
 
 
 def main(args):
@@ -96,7 +97,7 @@ def main(args):
                                head=len(messages[0]["content"]), grammar=len(json.dumps(inference._wire(schema)))))
             kind, case = row["kind"], row["id"].split("-")[0]
             if kind == "choose":
-                return dict(wish=1, accept=True) if case in TOOLS else dict(do="nothing", minutes=1)
+                return dict(wish=1, accept=True) if case in TOOLS or case in PC_CASES else dict(do="nothing", minutes=1)
             if kind == "line":
                 return dict(then="leave")
             if kind == "code":
@@ -109,6 +110,10 @@ def main(args):
     profile = "before" if args.before else "after"
     folder = WORK / (args.run if args.live else "mind-offline") / profile
     folder.mkdir(parents=True, exist_ok=True)
+    if args.only == "model" and not args.before:
+        from model_mind import run
+        row, traces = dict(kind="code", id="model"), []
+        return run(life, args.live, args.live and server.sees, folder, deadline)
     results = folder / "results.jsonl"
     raw = folder / "raw.jsonl"
     previous = []
@@ -123,6 +128,13 @@ def main(args):
     if not args.before and any(k.split("-")[0] == "eyes" for k in args.only.split(",")):
         pending.extend(f"eyes-{i}" for i in range(5) if not any(r["id"] == f"eyes-{i}" for r in previous))
     if args.only:
+        if not args.before and any(v.split('-')[0] == 'arena' for v in args.only.split(',')):
+            pending.extend(f"arena-{i}" for i in range(3) if not any(r["id"] == f"arena-{i}" for r in previous))
+        pending += [key+"-0" for key in PC_CASES if not any(r["id"] == key+"-0" for r in previous)]
+        pending += [f"music-{i}" for i in range(5,8) if f"music-{i}" in args.only.split(",")
+                    and not any(r["id"] == f"music-{i}" for r in previous)]
+        if not args.before and any(v.split('-')[0] == 'drive' for v in args.only.split(',')):
+            pending.extend(case for case in ['drive-0', 'drive-1'] if not any(r['id'] == case for r in previous))
         pending += [f"face-{i}" for i in range(3) if not any(r["id"] == f"face-{i}" for r in previous)]
         pending = [case for case in pending if case in args.only.split(",") or case.split("-")[0] in args.only.split(",")]
     if not pending:
@@ -142,7 +154,8 @@ def main(args):
         def send(obj):
             node.stdin.write(json.dumps(obj, allow_nan=False)+"\n")
             node.stdin.flush()
-        send(dict(egg=str(egg), model=model, room=room, cases=pending, sees=args.live and server.sees))
+        sketch = render([[.15,.3,.45,.67,"#184947",.01],[.45,.67,.81,.19,"#184947",.01]], folder/"phone-drawing.jpg") if args.live and "phone-2" in pending else None
+        send(dict(egg=str(egg), model=model, room=room, cases=pending, sees=args.live and server.sees, phoneSketch=sketch))
         last_page = None
         for line in node.stdout:
             row = json.loads(line)

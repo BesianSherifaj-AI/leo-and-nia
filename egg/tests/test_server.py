@@ -93,6 +93,7 @@ class ServerTest(unittest.TestCase):
         self.assertGreater(len(kept), 100)
         self.assertEqual([p.name for p in kept if p.suffix not in server.MIME], [])
         self.assertTrue(self.call("/models/head-stubble.png")[2]["Content-Type"].startswith("image/png"))
+        self.assertEqual(self.call("/vendor/manifold/manifold.wasm")[2]["Content-Type"], "application/wasm")
 
     def test_keys_decide_what_a_window_can_do(self):
         r = self.room

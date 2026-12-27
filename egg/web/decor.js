@@ -4,7 +4,7 @@ import {blockGeometry,detailPieces} from './blocks.js'
 // Everything the residents use and everything they have made, plus sky, weather
 // and light. Procedural and display-only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
-import {solids,plot,hoop,gallerySlots,lots,surfaces} from './places.js'
+import {solids,plot,hoop,gallerySlots,lots,surfaces,treeMask} from './places.js'
 import {createOutside} from './outside.js'
 import {galleryAt} from './boardview.js'
 import {cellPoint} from './build.js'
@@ -323,14 +323,14 @@ gl_FragColor=vec4(c,1.);
   }
   const held=(p,side='hand')=>v3(p[side].x,p[side].y,p[side].z)
   // Runs for every displayed frame. `time` is the viewer's clock, not the simulation's.
-  const wild=createOutside({scene,parent:outside,fx,make,dot})
+  const wild=createOutside({scene,parent:outside,fx,make,dot,gl})
   const flutter=dressFlag(wild.site,keep,parts)
   const dressPersonal=personalDetails(keep)
   // `lens` is set while somebody looks through the telescope.
   function animate(s,dt,time,focus=spotAt,reach=11,camera=null,lens=0){
     furniture.animate(s,dt,time);heavens.animate(s,state.dark||0,s.sky.weather==='rain'?1:s.sky.weather==='snow'?.9:0,camera?.position||null,{lens,lines:!lens&&!!s.show?.figures});skyMat.uniforms.disc.value=lens?1:0;if(lens)skyMat.uniforms.cloud.value=0
-    light(s,dt,state.hour===null,focus,reach);grove.update(s.felled,camera,time,state.snowy)
-    valleyLand.update(camera,time,state,scene.fog.color)
+    light(s,dt,state.hour===null,focus,reach);grove.update(treeMask(s),camera,time,state.snowy)
+    valleyLand.update(camera,time,state,scene.fog.color,s)
     updateHouse(scene,time,state.snowy,s.gallery,Math.abs(furniture.nodes.door?.left.rotation.y||0)/1.52,state.dark)
     wild.animate(s,dt,time,state.dark,camera?.position)
     dressPersonal(s.things,wild.models)

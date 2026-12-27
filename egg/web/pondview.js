@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import {pond,trees} from './places.js'
+import {pond,trees,treeMask} from './places.js'
 import {Batch,rock,seed,tau} from './fieldstone.js'
 
 const {sin,cos}=Math
@@ -209,10 +209,10 @@ export function createPond(site,make,finish){
   return {rim,water,update(s){
     const snow=s.sky.weather==='snow'
     force.value=snow?.21:s.sky.weather==='rain'?1.65:1;mat.shininess=snow?22:385
-    const key=(s.felled||[]).join()
+    const key=treeMask(s).join()
     if(key!==last){
       last=key
-      silhouettes(grove.image.getContext('2d'),grove.image.width,grove.image.height,new Set(s.felled));grove.needsUpdate=true
+      silhouettes(grove.image.getContext('2d'),grove.image.width,grove.image.height,new Set(treeMask(s)));grove.needsUpdate=true
     }
   }}
 }

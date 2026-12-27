@@ -1,6 +1,7 @@
 // The floor plane and every contact are fixed. One bay per cutaway handle.
 import * as T from './vendor/three.module.min.js'
 import {material} from './materials.js'
+import {oakFloor,paneEdge} from './material-house.js'
 import {surfaces} from './places.js'
 import {blanket,emptyFrame} from './house-details.js'
 import {createFittings} from './joinery.js'
@@ -49,10 +50,10 @@ function bay(entrance,blank){
   const bottom=entrance?.166:0
   // The splice plate closes the gap between each upright and the bent lamination.
   function rib(batch,w,d,depth,start,end,n){
-    batch.sweep(n,section(w,d), (v,x,z)=>shellPoint(0,start+(end-start)*v,depth+z,x))
+    batch.sweep(n,section(w,d), (v,x,z)=>[...shellPoint(0,start+(end-start)*v,depth+z,x),v*(end-start)*(start<0?1:6.1),x+z])
   }
   function rail(batch,t,w,d,depth=0){
-    batch.sweep(6,section(w,d).reverse(),(v,x,y)=>shellPoint(v*step,t+x/(t>0||t===0&&x>0?5.9:1),depth+y))
+    batch.sweep(6,section(w,d).reverse(),(v,x,y)=>[...shellPoint(v*step,t+x/(t>0||t===0&&x>0?5.9:1),depth+y),v*step*7,x+y+t])
   }
   if(!entrance){
     rib(wood,.133,.222,-.04,-2.3,0,1)
@@ -98,6 +99,7 @@ function glass(keep,weather,snowCover){
       // The glazing retains the reflected view and the normal of every drop.
       float peak=max(max(outgoingLight.r,outgoingLight.g),outgoingLight.b);
       outgoingLight/=1.+max(0.,peak-1.1)*.64;
+      ${paneEdge}
       float frost=snowCover*smoothstep(4.9,7.6,worldWet.y);
       outgoingLight=mix(outgoingLight,vec3(.75,.81,.9)*(.2+outgoingLight.r),frost*.66);
       diffuseColor.a=mix(diffuseColor.a,.9,frost);
@@ -106,35 +108,6 @@ function glass(keep,weather,snowCover){
   return mat
 }
 
-function oakFloor(keep,climate){
-  const m=keep(material('oak',{color:0xba925d,scale:1.83}).clone())
-  m.roughness=.435
-  const base=m.onBeforeCompile
-  m.customProgramCacheKey=()=> 'oak-floor-2'
-  m.onBeforeCompile=function(s,r){
-    base.call(this,s,r)
-    s.uniforms.floorNight=climate.night
-    s.fragmentShader='uniform float floorNight;\n'+s.fragmentShader.replace('vec3 surfaceSlope=vec3(0.);',`
-      vec2 boards=vSurfacePos.xy;
-      float row=floor(boards.y/.188);
-      boards.x+=fract(row*.417)*3.;
-      float id=fract(sin(row*13.3+floor(boards.x/2.32)*5.6)*4827.3);
-      vec2 pitch=vec2(2.32,.188);
-      vec2 seam=abs(fract(boards/pitch+.5)-.5)*pitch;
-      vec2 px=max(vec2(.0001),fwidth(vSurfacePos.xy));
-      vec2 edge=vec2(1.)-clamp((vec2(.00145)-seam)/px+.5,0.,1.)*min(vec2(1.),.0035/px);
-      float gap=mix(.31,1.,min(edge.x,edge.y));
-      diffuseColor.rgb*=mix(1.,gap,1.-smoothstep(8.,17.,length(vViewPosition)))*(.85+.27*id);
-      diffuseColor.rgb*=1.-.34*smoothstep(6.3,7.,length(vSurfacePos.xy));
-      // A dark evening floor keeps the eye on the people. Darken the perimeter
-      // and leave the natural colour of the daylight material undisturbed.
-      float rim=smoothstep(2.9,6.88,length(vSurfacePos.xy));
-      diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.88,.84)*(.97-.3*rim),floorNight);
-      vec3 surfaceSlope=vec3(0.);
-    `).replace('readSurface(p.xy,','readSurface(p.xy+vec2(id,.3*id),')
-  }
-  return m
-}
 
 export function curtainMesh(side=1){
   const cloth=strips()
@@ -204,14 +177,7 @@ export function buildHouse({scene,make,boardAt,weather}){
   rim.rotation.x=-Math.PI/2
   const glassMat=glass(keep,weather,climate.snowCover),oak=keep(material('oak',{color:0xb48354,scale:1.68}).clone())
   climates.set(scene,{...climate,prints,pane:glassMat})
-  // Turn the grain along the arch instead of across each upright.
-  const shader=oak.onBeforeCompile
-  oak.customProgramCacheKey=()=> 'glulam-1'
-  oak.onBeforeCompile=function(s,r){
-    shader.call(this,s,r)
-    s.fragmentShader=s.fragmentShader.replace('readSurface(p.xy,dx.xy,dy.xy','readSurface(p.yx,dx.yx,dy.yx')
-      .replace('readSurface(p.zy,dx.zy,dy.zy','readSurface(p.yz,dx.yz,dy.yz')
-  }
+  oak.defines={...oak.defines,LAMINATED:1}
   const bronze=keep(new T.MeshStandardMaterial({color:0x514335,roughness:.34,metalness:.76}))
   const wall=material('plaster',{color:0xe4d8c1}),cloth=keep(material('linen',{color:0xe3dbc5,scale:.49}).clone())
   cloth.side=T.DoubleSide;cloth.roughness=.88

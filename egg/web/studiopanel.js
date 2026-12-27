@@ -1,0 +1,197 @@
+// Studio-only navigation. Every command reuses a control or the same worker message.
+import {$,h,text,button,icon,group,note,row,sure} from './ui.js'
+import {landmarks,stations,boardSpots,lots} from './places.js'
+import {nameOf} from './panels.js'
+import {kinds} from './grid.js'
+import {blockLabel} from './blockkit.js'
+import {machines,gadgets} from './kits.js'
+
+const strokes={
+  find:'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',
+  layout:'M3 4h18v16H3zM9 4v16M15 4v16', more:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  samples:'M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5',camera:'M3 6h12v12H3zM15 10l6-3v10l-6-3',
+  dress:'M8 4a4 4 0 0 0 8 0l6 4-3 4-2-1v10H7V11l-2 1-3-4z',
+  music:'M9 17V6l11-3v13M9 17a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0M20 16a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0',
+  phone:'M6 2h12v20H6zM11 18h2',arena:'M3 5h18v14H3zM12 5v14M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0'
+}
+export function glyph(id){
+  const node=icon(strokes[id]?'chat':id)
+  if(strokes[id])node.firstChild.setAttribute('d',strokes[id])
+  return node
+}
+export const portrait=n=>h('span.face',{'data-face':n==='Leo'||n==='Nia'?n:'', 'aria-hidden':'true'},n[0])
+export function focusOf(p,m){
+  const g=p?.face?.gaze
+  return g?.peer||g?.label||m?.focus?.name||m?.see|| (g?.point?'A point in the world':Number.isFinite(p?.yaw)?'Facing '+['north','northeast','east','southeast','south','southwest','west','northwest'][(Math.round(p.yaw*4/Math.PI)%8+8)%8]:'Focus unknown')
+}
+const builtins=[
+  ['Talk','chat',true,true,'Orbit'],['Build','build',false,true,'Top'],
+  ['Stream','stream',true,true,'Live'],['Film','stage',false,false,'Live']
+].map(([name,panel,crew,side,view])=>({name,panel,crew,side,view}))
+const hints={
+  chat:'conversation events said done orders',person:'people residents body face goals notebook memory voice look outfit hair tasks',stage:'perform lighting scene dance',
+  settings:'preferences sound volume language save keyboard quality shortcuts reset',stream:'OBS live broadcast captions chat votes goals requests viewer link replay themes alerts',
+  world:'sky lights weather time place town door land flag',things:'machine gadget parts workbench radio pantry',code:'desktop computer files programs Python games',
+  build:'blocks printer shapes materials',mind:'load model LM memory GPU RAM',boards:'draw paint album'
+}
+const norm=v=>String(v).toLowerCase().trim()
+export function matches(items,q){
+  const terms=norm(q).split(/\s+/)
+  return items.filter(o=>terms.every(t=>o.index.includes(t))).sort((a,b)=>Number(b.name.toLowerCase().startsWith(terms[0]))-Number(a.name.toLowerCase().startsWith(terms[0])))
+}
+export function installStudio(app,panels,{show,shut,clean,phone,materials,residentMenu,menuFor}){
+  const {room,prefs}=app
+  const dialog=h('dialog.studio-box',{'aria-label':'Studio commands'})
+  document.body.append(dialog)
+  const close=()=>dialog.close()
+  const exit=()=>button(icon('close'),close,'icon',{title:'Close','aria-label':'Close'})
+  function display(title,...body){
+    document.exitPointerLock?.()
+    dialog.replaceChildren(row(h('h2.grow',null,title),exit()),...body)
+    if(!dialog.open)dialog.showModal()
+  }
+  const save=()=>prefs.layouts=Array.isArray(prefs.layouts)?prefs.layouts:[]
+  const list=()=>[...builtins,...save()]
+  function apply(layout){
+    close();clean(false)
+    prefs.crew=!!layout.crew;$('crew').hidden=!prefs.crew
+    show(layout.panel);shut(!layout.side)
+    if(['Orbit','Top','Live','Stage','Scope'].includes(layout.view)||room.s.minds[layout.view])app.look(layout.view)
+    app.scene.track(layout.follow&&room.s.minds[layout.follow]?layout.follow:null);app.refresh()
+    $('layouts').title='Current layout: '+layout.name+'. Switch or save a layout.'
+  }
+  function layouts(){
+    const input=h('input',{placeholder:'Name this layout',maxLength:30,required:true,'aria-label':'Layout name'})
+    const form=h('form.row',null,input,h('button.main',null,'Save'))
+    form.onsubmit=e=>{
+      e.preventDefault()
+      const name=input.value.trim()
+      if(!name||list().some(l=>norm(l.name)===norm(name))){input.setCustomValidity('Choose a new name.');input.reportValidity();return}
+      save().push({name,panel:prefs.panel,crew:prefs.crew,side:prefs.side,view:app.view,follow:app.scene.following})
+      app.keep();layouts()
+    }
+    input.oninput=()=>input.setCustomValidity('')
+    display('Layouts',h('div.layout-grid',null,builtins.map(l=>button([icon(({Talk:'chat',Build:'build',Film:'flag',Stream:'stream'})[l.name]),l.name],()=>apply(l)))),
+      note('Save the open panel, sidebars and camera mode on this PC.'),form,
+      h('div.saved-layouts',null,save().map(l=>row(button(l.name,()=>apply(l),'grow'),sure('Delete',()=>{prefs.layouts=save().filter(r=>r!==l);app.keep();layouts()})))))
+  }
+  $('layouts').replaceChildren(glyph('layout'),h('span',null,'Layouts'));$('layouts').onclick=layouts
+  const pages=[
+    ['Meet the residents','Choose a face for their plans and senses. Double-click to follow them.'],
+    ['Move the camera','Drag to orbit, right-drag to pan and scroll to zoom. Press H for a clean picture.'],
+    ['Talk or direct','Ask leaves them a choice. Order gives a direct instruction. Choose one person for Private.'],
+    ['Find anything','Press Ctrl K for tools and places. Save your workspace in Layouts.']
+  ]
+  function tour(i=0){
+    $('crew').hidden=false;prefs.crew=true
+    const done=()=>{prefs.toured=true;app.keep();$('guide').replaceChildren()}
+    $('guide').replaceChildren(h('small',null,'Studio tour  ·  '+(i+1)+' / 4'),h('strong',null,pages[i][0]),note(pages[i][1]),
+      row(button(i===3?'Finish':'Next',()=>i===3?done():tour(i+1),'main'),button('Skip',done,'bare')))
+  }
+  function help(){
+    display('Studio help',button('Take the short tour',()=>{close();tour()},'main'),
+      ...pages.map(([t,s])=>group(t,note(s))),row(button('Keyboard shortcuts',()=>{close();jump('settings','Keys')}),button('Model and memory',()=>{close();show('mind')})))
+  }
+  $('help').onclick=help
+  if(!prefs.toured&&prefs.crew)tour()
+  function jump(id,title){
+    show(id)
+    const g=[...$('panel').querySelectorAll('h3')].find(n=>norm(n.textContent).startsWith(norm(title)))?.parentElement
+    if(g){g.scrollIntoView({block:'start'});g.tabIndex=-1;g.focus({preventScroll:true})}
+  }
+  function commands(){
+    const items=[],s=room.s
+    const add=(name,kind,run,tags='')=>items.push({name,kind,run,index:norm([name,kind,tags].join(' '))})
+    const press=(id,label)=>add(label,'Studio',()=>$(id).click())
+    for(const [id,label] of panels.list)add(label,'Panel',()=>show(id),hints[id])
+    for(const [id,label,,,keywords] of panels.extra)if(!['phone','materials'].includes(id))add(label,'Tool',()=>show(id),keywords)
+    for(const l of list())add(l.name,'Layout',()=>apply(l))
+    for(const [id,t] of Object.entries({layouts:'Save layout',help:'Help and tour',join:'Add residents',toggleCrew:'Show or hide residents',door:'Lock or open door',sound:'Toggle sound',stopAll:'Stop everyone',freeAll:'Set everyone free',mic:'Microphone',quit:'Save and close'}))press(id,t)
+    add('Phone','Tool',phone,'messages');add('Materials','Tool',materials,'surfaces finishes')
+    add('Show or hide controls','Studio',()=>clean(!document.body.classList.contains('clean')),'film hide H')
+    add('Type a message','Studio',()=>$('say').focus(),'talk chat')
+    add('Undo block edit','Build',()=>room.send('block','undo'),'ctrl z')
+    add('Save now','Studio',()=>room.send('save'))
+    for(const [id,labels] of Object.entries({settings:['Keys','Sound in this window','Speaking to them','Start over','This window'],world:['Door of the Egg','Time','Weather','Lights in the Egg','Go to','Flag','Land'],stream:['On screen','Twitch chat','Requests','Votes','Goal'],build:['Flying printer','Free shapes','Ready machines'],things:['Drop a gadget','Pantry','Loose things'],code:['Files','Chips in the world'],mind:['Memory limits','Your LM Studio models']})){
+      for(const t of labels)add(t,id,()=>jump(id,t))
+    }
+    for(const [sel,kind] of [['#cams','Camera'],['#tools','Tool'],['#body','Inside'],['#pace','Speed'],['#manner','Message'],['#panel','Current panel']]){
+      if(sel==='#body'&&!room.h.inside)continue
+      for(const b of document.querySelector(sel).querySelectorAll('button:not(:disabled)')){
+        const label=b.textContent.trim()||b.title||b.getAttribute('aria-label')
+        if(label&&b.checkVisibility())add(label,kind,()=>b.click(),b.title)
+      }
+    }
+    for(const n of Object.keys(s.minds||{})){
+      add(n,'Resident',()=>app.select(n),'inspect')
+      add('Follow '+n,'Camera',()=>app.follow(n))
+      add('See through '+n+'’s eyes','Camera',()=>app.look(n))
+      add('Private message to '+n,'Resident',()=>app.draft(n))
+      for(const [label,run] of residentMenu(n)[1])if(!['Open','Follow with the camera','See through their eyes'].includes(label))add(label+' · '+n,'Resident',run)
+      for(const title of ['Focus','Face','Relations','Manage','Orders and plans','Body','Inner life','Notebook','Life so far','Voice','Look','Hands','Character','Own moves'])add(n+' · '+title,'Resident',()=>{app.select(n,false);panels.residentSection(title)})
+    }
+    function location(label,p,kind='Place',tags=''){
+      if(Number.isFinite(p?.x)&&Number.isFinite(p.z))add(label,kind,()=>app.goTo(p.x,p.z,kind==='Place'?10:5,p.y||0),tags)
+    }
+    location('The Egg',{x:0,z:0})
+    for(const [k,p] of Object.entries(landmarks))location(k,p,'Place',p.about)
+    for(const [k,p] of Object.entries(stations))location(k,p[0])
+    for(const b of boardSpots)location(b.name,b)
+    for(const b of s.world||[])location(b.name||b.title||'Building',lots[b.lot]||b)
+    for(const [id,p] of Object.entries(s.items||{})){
+      location(nameOf(id),p,'Object',id)
+      for(const [label,run] of menuFor({kind:'item',id})[1])add(label+' · '+nameOf(id),'Object',run,id)
+    }
+    for(const t of [...s.things||[],...s.forms||[]])location(t.name||t.shape||String(t.id),{...t,...s.gear?.[t.id]},'Object',t.id)
+    for(const title of ['Start','Live','Break','End','Replay last 8 s','Copy upright link','Mint','Ice','Amber']){
+      add(title,'Broadcast',()=>{show('stream');[...$('panel').querySelectorAll('button')].find(b=>b.textContent===title)?.click()},'stream screen theme')
+    }
+    for(const [name,op] of [['Undo world edit','undo'],['Redo world edit','redo']])add(name,'World editor',()=>room.send('editor',{op}))
+    for(const k in kinds)add(blockLabel(k),'Block',()=>{app.brush.block=k;app.brush.data=0;show('build');app.arm({kind:'build'})})
+    for(const k in gadgets)add(gadgets[k].name||k,'Gadget',()=>app.arm({kind:'spawn',name:k}))
+    for(const k in machines)add(machines[k].name||k,'Machine',()=>app.arm({kind:'stamp',name:k}))
+    return items
+  }
+  function search(){
+    const input=h('input',{placeholder:'Search actions, people, places and things',autocomplete:'off','aria-label':'Search commands'})
+    const results=h('div.results',{role:'listbox',id:'choices'}),all=commands(),count=h('small',{role:'status'})
+    let found=[],i=0
+    const go=k=>{if(found[k]){close();found[k].run()}}
+    function draw(){
+      const start=Math.floor(i/9)*9
+      results.replaceChildren(...found.slice(start,start+9).map(({name,kind},j)=>button([h('span',null,name),h('small',null,kind)],()=>go(start+j),'',{role:'option',id:'result'+j,'aria-selected':String(j+start===i),tabindex:-1})))
+      if(!found.length)results.append(note('No match. Try a shorter name or a tool.'))
+      text(count,found.length?(i+1)+' of '+found.length+'   ·   ↑ ↓ choose   ·   Enter open   ·   Esc close':'No results')
+      input.setAttribute('aria-activedescendant','result'+(i-start))
+    }
+    input.oninput=()=>{found=input.value.trim()?matches(all,input.value):['Resident','Layout','Place','Camera','Tool','Speed','Message','Studio','Object'].flatMap(k=>all.find(o=>o.kind===k)||[]);i=0;draw()}
+    input.onkeydown=e=>{
+      if(e.key==='Enter'){e.preventDefault();go(i);return}
+      const step={ArrowDown:1,ArrowUp:-1,PageDown:9,PageUp:-9}[e.key]
+      if(step&&found.length){e.preventDefault();i=(i+step+found.length)%found.length;draw()}
+    }
+    display('Find in studio',input,results,count)
+    input.oninput();input.focus()
+  }
+  $('find').prepend(glyph('find'));$('find').onclick=search
+  addEventListener('keydown',e=>{
+    if(!room.live||document.querySelector('dialog[open]'))return
+    if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){e.preventDefault();e.stopImmediatePropagation();search()}
+    if(e.key==='?'&&!e.target.matches('textarea,input,select')){e.preventDefault();help()}
+  },true)
+  let previous=''
+  return function health(){
+    const s=app.status(),gpu=s?.memory?.gpu,damaged=room.h.damaged?.length||0
+    const near=gpu&&gpu.used>=.9*s.memory.vramLimit
+    const key=[damaged,near,s?.ready,s?.demo,room.h.saved==='Save failed'].join()
+    if(key===previous)return
+    previous=key
+    const cards=[]
+    const alert=(label,action,fn)=>cards.push(h(action==='Choose a model'?'section.missing-model':'section',null,note(label),button(action,fn,'bare')))
+    if(room.h.saved==='Save failed')alert('Save failed. Keep the studio open.','Try saving again',()=>room.send('save'))
+    if(damaged)alert(damaged+' damaged entries kept aside.','Review',()=>display('Save recovery',note('The affected entries are set aside. Keep the original backup before resetting anything.'),...room.h.damaged.map(k=>note(String(k))),button('Open save controls',()=>{close();jump('settings','Save')})))
+    if(near)alert('GPU memory near limit.','Use light graphics',()=>{prefs.quality='low';app.keep();app.quality();app.toast('Light graphics enabled in this window.')})
+    if(s&&!s.ready)alert(s.demo?'Demo mode is active.':'Residents need a model to think.','Choose a model',()=>show('mind'))
+    $('health').replaceChildren(...cards)
+  }
+}

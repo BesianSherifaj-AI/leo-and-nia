@@ -1,8 +1,10 @@
+import {createPhones} from './phoneview.js'
 import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
 import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
+import {createMaterialWall} from './materialwall.js';
 import {createPicture} from './picture.js';
 import {roomReflection} from './light.js';
 import {formAt,frameOf} from './forms.js';
@@ -14,6 +16,7 @@ import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
 import {createDecor} from './decor.js';
 import {createStageView} from './stageview.js';
+import {createArena} from './arenaView.js';
 import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
 import {boardSpots,land} from './places.js';
@@ -34,11 +37,12 @@ const RAD=PI/180;
 export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
   const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve});
   const {gl,light,post}=picture,weather=createWeather(light.dark,light.room,light.roomReady);
-  const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl).catch(e=>console.warn(e.message));
+  const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl,m=>roomReflection(m,light.roomMix)).catch(e=>console.warn(e.message));
   surfaces(options.quality||'high');
   post.setCurve(options.curve);
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
   const stageView=createStageView(scene,options.eyes);
+  const arena=createArena(scene);
   scene.matrixAutoUpdate=false;
   // Three normally visits even the hidden cutaway, practice room and
   // retired stand-ins. A forced update still walks every branch for tools.
@@ -204,6 +208,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
   const decor=practiceOnly?null:createDecor({gl,scene,quality:options.eyes?'low':options.quality,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
+  const samples=decor&&createMaterialWall(decor.room,keep);
   light.attach(scene,decor);
   weather.ground(decor?.outside);
   let disposed=false;
@@ -708,9 +713,11 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(dots.instanceColor)dots.instanceColor.needsUpdate=true;
   }
   const spots=new Map(),wheel=new T.Quaternion(),axle=vec();
+  const phones=createPhones(scene)
   const props=Object.entries(objects),heldBy=new Map(),pockets=new Set(),painted=new Map();
   let paintPage,paintLength,paintTail;
   function sync(s) {
+    samples?.update(s);
     gather(s);
     const practice=practiceOnly||!!s.practiceRoom;
     if(buildGrid)buildGrid.visible=!practice&&!!s.creative;
@@ -739,6 +746,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
+    arena.update(s,bodies);
+    phones.update(s,heldBy,pockets)
     // Spray records are appended or the entire page is replaced by the worker.
     const page=practice?null:s.paint;
     if(page!==paintPage||page?.length!==paintLength||page?.at(-1)!==paintTail){
@@ -789,7 +798,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       }
       paintProp(objects[id],painted.get(id));
     }
-    board(s.lines||[]);
+    board(s.lines||[],s.desk?.ui?.slide);
   }
 
   // ---------- What somebody is saying, above their head ----------
@@ -803,7 +812,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
       const rows=[''];
       for(const w of c.text.slice(0,170).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>470&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
-      if(rows.length>5){rows.length=5;rows[4]+=' â€¦'}
+      if(rows.length>5){rows.length=5;rows[4]+=' …'}
       const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34;
       const map=texture(w,h+24,x=>{
         x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill();
@@ -921,6 +930,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       Object.assign(cam,{left:-scale*aspect,right:scale*aspect,top:scale,bottom:-scale});
       const x=practice?target.x:pan.x,z=practice?target.z:pan.z;
       cam.position.set(x,40,z);cam.up.set(0,0,-1);cam.lookAt(x,0,z);
+    }else if(capture&&chosen==='Phone'){
+      cam.aspect=aspect;phones.camera(cam,s,capture.name,capture.phone)
     }else if(scoped){
       // What stands in front of the lens. The Egg itself is not in the way.
       const a=s.scope.az*RAD,h=clamp(s.scope.alt,-30,89.9)*RAD;cam.aspect=aspect;cam.fov=s.scope.fov/Math.min(1,aspect)*1.06;cam.position.set(5.6,s.scope.alt>2?1.6:2.2,-.75);cam.rotation.set(h,-a,0,'YXZ');
@@ -973,7 +984,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
       root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device';
-      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});
+      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});arena.head(name,head.visible&&root.visible);
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
       if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
@@ -1102,9 +1113,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(said.sprite)said.sprite.visible=false;
     ghost.visible=plan.visible=false;
     // Through the telescope the picture is round and shows exactly the chosen field.
-    const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
+    const lens=scope?.phone?{name,phone:scope.phone}:true
+    const as=scope?.phone?'Phone':scope?'Scope':name;view(s,as,512/360,lens);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
-      const camera=view(s,as,512/360,tags?.optic?'device':true);
+      const camera=view(s,as,512/360,scope?.phone?lens:tags?.optic?'device':true);
       const peer=me.face?.gaze?.peer,at=peer&&bodies?.eyes(peer,vec());
       if(at&&!scope)camera.lookAt(at);
       weather.update(s,0);
@@ -1118,6 +1130,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
         ctx.putImageData(pixels,0,0);
+        if(scope?.phone)return out.toDataURL('image/jpeg',.83)
         if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
         else if(tags)note(camera,tags.list,tags.corner);
         return out.toDataURL('image/jpeg',.88);
@@ -1160,6 +1173,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
     scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
+    const chip=samples?.pick(ray);
+    if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return chip;
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
       const o=first.object,data=o.userData;
       if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
@@ -1211,10 +1226,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     adjustCamera(0,0,f);
   });
   function dispose(){
+    arena.dispose();
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
+    samples?.dispose();
     disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
-    relief.dispose();bodies?.dispose();
+    phones.dispose();relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();

@@ -9,8 +9,11 @@ import {createPitch,createDetails} from './park.js'
 import {pattern,craft} from './crafted.js'
 import {modelBatch,finishesFor} from './model-batch.js'
 import {vehicleKit,vehicleMounts} from './vehiclekit.js'
+import {vehicleView} from './vehicleview.js'
+import {roadView} from './vehicleroadview.js'
 import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
+import {modelObject} from './modellerView.js'
 import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
 import {machineView} from './workview.js'
@@ -32,7 +35,7 @@ import {kit} from './things.js'
 const PI=Math.PI,TAU=PI*2,RAD=PI/180
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),col=c=>new T.Color(c)
 
-export function createOutside({scene,parent,fx,make,dot}){
+export function createOutside({scene,parent,fx,make,dot,gl}){
   const {group,mesh,cyl,bake,texture,keep,rand,scrap}=make
   const std=(c,o={})=>keep(new T.MeshStandardMaterial({color:c,roughness:.8,...o})),basic=(c,o={})=>keep(new T.MeshBasicMaterial({color:c,...o}))
   const site=group(parent),parts={},guides=boundaries(parent,make)
@@ -79,6 +82,7 @@ export function createOutside({scene,parent,fx,make,dot}){
   const geos={box:keep(new T.BoxGeometry(1,1,1)),ball:keep(new T.SphereGeometry(.5,20,14)),tube:keep(new T.CylinderGeometry(.5,.5,1,22)),cone:keep(new T.ConeGeometry(.5,1,22)),ring:keep(new T.TorusGeometry(.4,.1,10,28)),wheel:(()=>{const g=keep(new T.CylinderGeometry(.5,.5,1,24));g.rotateZ(PI/2);return g})()}
   for(const g of Object.values(geos))g.userData.shared=true
   const fittings=vehicleKit(keep)
+  const roads=roadView(site,keep)
   const names=new Set(kit);let ready=null;loadModel('/models/parts.glb',keep).then(({nodes})=>{ready=Object.fromEntries(kit.map(k=>[k,pieces(nodes[k==='mask'?'skull_free_mask':k])]))}).catch(e=>console.warn(e.message))
   const labels=createLabels(site,{keep})
   const tones=new Map(),paint=(c,glow)=>{const k=c+glow;if(!tones.has(k))tones.set(k,keep(glow?new T.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.9,roughness:.5}):new T.MeshStandardMaterial({color:c,roughness:.55,metalness:/^#(b9c1c7|d9a93a|8b949a)$/i.test(c)?.45:.02})));return tones.get(k)}
@@ -86,6 +90,8 @@ export function createOutside({scene,parent,fx,make,dot}){
   function assemble(t){
     const root=group(gear),body=group(root),still=group(body),spinning=[],scale=thingSize(t)/10
     body.scale.setScalar(scale)
+    const solid=t.printed?.assets?.[t.printed.ref]?.data?.model
+    if(solid)return {root,body,moving:[],size:t.printed.span,travel:0,turn:0,...modelObject(body,solid,t.printed.span/scale,t.id,keep)}
     if(t.printed){
       const m=mesh(body,keep(printGeometry(t.printed,ready||{},t.printed.span/scale)),keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.49})))
       m.userData.thing=t.id
@@ -144,7 +150,7 @@ export function createOutside({scene,parent,fx,make,dot}){
   function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(m=>scrap(m));o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
   const repeats=placedInstances(gear,assemble,o=>scrap(o.root))
-  function gadgets(s,dt,time){
+  function gadgets(s,dt,time,camera){
     const assembleUntil=performance.now()+2,live=new Set(),building=s.fabrication?.legacy?.id||(s.grid&&onBed(s)?.id)
     let repeated
     if(s.things?.length>=48||models.batched){try{repeated=repeats.draw(s,building);models.batched=repeated.size}catch(e){drawingError('Gadget copies',e)}}
@@ -152,6 +158,15 @@ export function createOutside({scene,parent,fx,make,dot}){
     for(const t of s.things||[])try{
       if(repeated?.has(t.id)||rejected.has(t)||building===t.id)continue
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
+      if(t.vehicle){
+        let o=models.get(t.id)
+        if(!o||o.kind!==t.vehicle){
+          forget(t.id);o=attach(()=>vehicleView(gear,t,s.work?.solids||s.work?.shelf,gl,scene))
+          o.kind=t.vehicle;models.set(t.id,o)
+        }
+        o.update(g.x==null?t:g,time,camera)
+        continue
+      }
       if(!models.has(t.id)&&performance.now()>assembleUntil&&s.things.length>48)continue
       if(isMachine(t)){
         let v=models.get(t.id)
@@ -175,7 +190,7 @@ export function createOutside({scene,parent,fx,make,dot}){
       // Parts run while it is switched on. Wheels turn as far as it really moved.
       const far=o.last?Math.hypot(p.x-o.last.x,p.z-o.last.z):0;o.last={x:p.x,z:p.z};if(far<1)o.travel+=far*(g.v<0?-1:1)
       if(on&&o.at!=null)o.turn+=Math.max(0,s.time-o.at)*(t.speed||5)*1.5
-      o.at=s.time
+      o.at=s.time;o.pose?.(o.turn)
       for(const {q,g:h,m,home,k,lens} of o.moving){
         const a=q.axis,wave=Math.sin(o.turn*1.2+k)
         if(q.moves==='spin')h.rotation[a]=o.turn
@@ -232,7 +247,7 @@ export function createOutside({scene,parent,fx,make,dot}){
     sparkGeo.setDrawRange(0,sparks.length);sparkle.visible=!!sparks.length;if(sparks.length){sparkGeo.attributes.position.needsUpdate=true;sparkGeo.attributes.color.needsUpdate=true}
     // Lit lamps glow softly, and the three nearest ones really light their surroundings.
     let i=0;const near=[]
-    for(const g of [...blocks.glows.values(),...shapes.glows.values()]){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*T.MathUtils.smoothstep(dark,.26,.97));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
+    for(const g of [...blocks.glows.values(),...shapes.glows.values(),...roads.glows.values()]){if(i<600){haloPos[i*3]=g[0];haloPos[i*3+1]=g[1];haloPos[i*3+2]=g[2];tint.set(g[3]).multiplyScalar(g[4]*T.MathUtils.smoothstep(dark,.26,.97));haloCol.set([tint.r,tint.g,tint.b],i*3);i++}near.push(g)}
     haloGeo.setDrawRange(0,i);halo.visible=dark>.26&&i>0;if(i){haloGeo.attributes.position.needsUpdate=true;haloGeo.attributes.color.needsUpdate=true}
     const c=camera||v3();near.sort((x,y)=>(x[0]-c.x)**2+(x[2]-c.z)**2-(y[0]-c.x)**2-(y[2]-c.z)**2)
     lamps.forEach((l,j)=>{const g=near[j];l.intensity=g?(2+9*dark)*g[4]:0;if(g){l.position.set(g[0],g[1]+.2,g[2]);l.color.set(g[3])}})
@@ -253,8 +268,9 @@ export function createOutside({scene,parent,fx,make,dot}){
   function flutter(time){const a=cloth.geometry.attributes.position;for(let i=0;i<a.count;i++){const x=still[i*3]+.46;a.array[i*3+2]=Math.sin(x*6-time*6)*.09*x}a.needsUpdate=true;cloth.geometry.computeVertexNormals()}
   function animate(s,dt,time,dark,camera){
     pole.visible=!!s.flag;if(s.flag){pole.position.set(s.flag.x,0,s.flag.z);flutter(time)}
-    blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
-    bank.update(s);guides(s.people)
+    roads.draw(s,dark)
+    blocks.animate(s,dt,time,camera);shapes.animate(s);labels.animate(s);print(s,dt,time);if(!s.printer)printer.userData.on=false;gadgets(s,dt,time,camera);flying(s,dt,time,dark,camera);drawScore(s.soccer);garden.paint(s.sheets?.garden||[])
+    bank.update(s);guides(s)
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }

@@ -1,16 +1,13 @@
 ﻿// The desk picture and the physical model use the same parts, plugs and metre coordinates.
+import {material as surfaceFinish,knownSurface} from './materials.js'
 import {drawPixels} from './pixels.js'
 import * as T from './vendor/three.module.min.js'
 import {createPreview} from './picture.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {model,housing} from './machineMetal.js'
-import {material} from './materials.js'
 import {lights} from './machineKit.js'
 
-// The shared substance library can register its material factory during startup.
-let surface=(T,name)=>material(name)
-export function machineSurfaces(factory){surface=factory}
 import {machineFinish} from './machineview.js'
 import {cableBundle} from './machinecables.js'
 import {easedBox} from './masonry.js'
@@ -148,7 +145,8 @@ export function machineView(parent,t,solids={}){
     const custom=part.kind==='custom',spec=custom&&t.kind==='solid'?{size:part.size,ports:{}}:partSpec(part)
     const key=custom?'solid:'+part.ref:part.kind
     if(!cache.has(key))cache.set(key,own(custom?solidGeo(compileSolid(solids,part.ref)):model(part.kind,spec)))
-    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),part.material?surface(T,part.material):custom?paint:body)
+    const finish=part.material&&knownSurface(part.material)?surfaceFinish(part.material):custom?paint:body
+    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),finish)
     mesh.castShadow=mesh.receiveShadow=true
     node.name=part.id;node.add(mesh);node.scale.set(...spec.size);root.add(node)
     const change=moving(node,housing(part.kind),shapes,own,part.kind)

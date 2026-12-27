@@ -7,7 +7,7 @@ export function placedInstances(parent,make,discard){
   const groups=new Map(),keys=new WeakMap(),matrix=new T.Matrix4(),pose=new T.Object3D()
   function signature(t){
     if(keys.has(t))return keys.get(t)
-    const key=!isMachine(t)&&!t.printed&&t.done===t.parts?.length&&t.parts?.length&&
+    const key=!isMachine(t)&&!t.vehicle&&!t.printed&&t.done===t.parts?.length&&t.parts?.length&&
       t.parts.every(q=>q&&primitive.has(q.shape)&&q.moves==='still'&&!q.glow)?
       JSON.stringify([t.name,t.size,t.printSpan,t.parts]):''
     keys.set(t,key);return key

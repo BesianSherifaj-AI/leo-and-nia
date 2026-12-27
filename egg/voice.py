@@ -98,9 +98,32 @@ class Voice:
         self.keep = keep
         self.names = []
         self.error = ""
+        self.root = VOICE_ROOT
+        self.installing = False
+        self.setup_error = ""
         self._offline = False
         self.started = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
+
+    def setup(self, token=None):
+        """The studio shows the offline offer first. Only a matching host click can install."""
+        from tts.fetch import offer, install
+        with self.ready:
+            info=offer(self.root)
+            if token is not None and not self.installing and info["needed"]:
+                if token!=info["token"]:
+                    raise ValueError("Voice sources changed. Review the offer again.")
+                self.installing=True
+                self.setup_error=""
+                def load():
+                    try:
+                        install(self.root,token=token)
+                        self.jobs.put(None)
+                    except Exception as exc:
+                        self.setup_error=str(exc)[:200]
+                        self.installing=False
+                threading.Thread(target=load,daemon=True).start()
+            return dict(info,busy=self.installing,error=self.setup_error)
 
     def say(self, key, who, text, name="", rate=0, pitch=0, tone=None, age=30, size=1):
         key = str(key)
@@ -150,6 +173,7 @@ class Voice:
 
     def _stream(self, job, parts):
         key = job[0]
+        until=None
         try:
             for data, line, more in parts:
                 if more:
@@ -157,6 +181,9 @@ class Voice:
                 if not self._publish(job, data, line, key, more):
                     return
                 key = line.get("next")
+                if more:
+                    until=(until or time.monotonic())+line["seconds"]
+                    yield until
         except Exception as exc:
             if key == job[0]:
                 raise
@@ -191,23 +218,52 @@ class Voice:
         except Exception as exc:
             self.error = type(exc).__name__
             engine = None
-        root = VOICE_ROOT
-        if root.is_dir():
+        root = self.root
+        def load_voice():
+            nonlocal neural
             try:
                 from tts.engine import Engine
-                neural = Engine(root)
-                if neural.models["en"]:
-                    neural.prepare("en")
+                candidate = Engine(root)
+                candidate.shared=lambda:len(self.pending)>1
+                for lang,path in candidate.models.items():
+                    if path:
+                        candidate.prepare(lang)
+                if not candidate.sessions:
+                    return
+                if "decoder" in candidate.sessions:
+                    # Pay the allocator and kernel startup cost off the first sentence's clock.
+                    list(candidate.clips("Leo","Warm up."))
+                neural = candidate
                 self.error = ""
             except Exception as exc:
                 self.error = "Voice setup: " + type(exc).__name__
-        self.names = (neural.names if neural else []) + list(voices)
+                self.setup_error=self.error
+        if root.is_dir():
+            load_voice()
         with self.ready:
+            self.names = (neural.names if neural else []) + list(voices)
             self._offline = not engine and not neural
             self.started.set()
             self.ready.notify_all()
+        active={}
+        def advance(stream):
+            until=next(stream,None)
+            if until is not None:
+                active[stream]=until
         while True:
+            # Feed the speaker with least buffered time. Only one CPU pool runs at once.
+            if active and (len(active)>=2 or self.jobs.empty()):
+                stream=min(active,key=active.get)
+                del active[stream]
+                advance(stream)
+                continue
             job = self.jobs.get()
+            if job is None:
+                load_voice()
+                self.names = (neural.names if neural else []) + list(voices)
+                self._offline = not engine and not neural
+                self.installing=False
+                continue
             _, who, text, name, rate, pitch, tone, age, size = job
             sound = any(isinstance(t, dict) and "sound" in t for t in tone or [])
             warning = ""
@@ -216,7 +272,8 @@ class Voice:
                     from tts.engine import Engine
                     renderer = neural or Engine(root)
                     self.error = ""
-                    self._stream(job, renderer.clips(who, text, name, rate, pitch, tone, age, size))
+                    stream=self._stream(job, renderer.clips(who, text, name, rate, pitch, tone, age, size))
+                    advance(stream)
                     continue
                 except Exception as exc:
                     warning = "Neural voice unavailable: " + type(exc).__name__
@@ -260,5 +317,7 @@ class Voice:
                 self.error = warning
             except Exception as exc:
                 self.error = type(exc).__name__
+                if getattr(exc,"excepinfo",None) and isinstance(exc.excepinfo[-1],int):
+                    self.error+=" (SAPI 0x%08X)"%(exc.excepinfo[-1]&0xffffffff)
                 data = timeline = None
             self._publish(job, data, timeline)

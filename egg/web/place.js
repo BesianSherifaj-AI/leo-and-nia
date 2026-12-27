@@ -1,8 +1,9 @@
+import {arenaSpace,siteAt,siteSurvey} from './arenaSite.js'
 // Session history deliberately lives outside the JSON save. Each row holds only changed objects.
 import {bounds,denied,immutable,reply,target,bump,position} from './locks.js'
 import {bindForms,LIMIT,inside} from './forms.js'
 import {reserved} from './grid.js'
-import {land} from './places.js'
+import {land,cutsArena,arenaClear,bigExtent,onArena} from './places.js'
 const WEEK=7*86400000, histories=new WeakMap(), clone=structuredClone
 const slots=['held','heldLeft','belt','pocket','ride']
 function history(s,who){
@@ -13,6 +14,13 @@ function history(s,who){
 }
 export function canEdit(s,who,id){
   if(!who)return reply(false,'Choose an editor.')
+  if(id==='arena'){
+    if(s.practiceRoom)return reply(false,'The arena needs outdoor land.')
+    if(!s.arenaSite&&who!=='You')return reply(false,'Only the host can place an absent arena.')
+    if(s.arena?.match&&!['closed','ended'].includes(s.arena.match.phase))return reply(false,'Finish or cancel the match before moving the arena.')
+    const why=denied(s,who,s.arenaSite&&arenaBox(s.arenaSite),id)
+    return reply(!why,why||'The arena can move.')
+  }
   if(immutable(s,id))return reply(false,'People, the Egg, fixed furniture and landmarks stay locked.')
   const t=target(s,id)
   if(!t)return reply(false,'There is no object called '+id+'.')
@@ -50,6 +58,7 @@ function validate(s,who,next){
     for(const [n,q] of Object.entries(s.people||{}))if(!q.away&&[.25,.8,1.4].some(y=>inside(t,q.x,(q.y||0)+y,q.z,.17)))return n+' is standing there.'
   }
   const box=bounds({items:item?{[t.id]:item}:{}},t)
+  if(form&&cutsArena(s,box)||t.big&&onArena(s,p.x,p.z,bigExtent(t)))return arenaSpace(s,box.hi[0]-box.lo[0],box.hi[2]-box.lo[2])
   if(form&&s.grid&&s.world){
     const closed=reserved(s,Math.floor(t.x*2),Math.floor(t.z*2))
     if(closed&&!(closed==='the pond'&&t.role==='bridge'&&box.lo[1]>=.08)&&!(closed==='a tree'&&box.lo[1]>=3.5))return 'Leave '+closed+' clear.'
@@ -58,7 +67,22 @@ function validate(s,who,next){
   if((form||t.big)&&Math.hypot(...[0,2].map(i=>Math.max(0,box.lo[i],-box.hi[i])))<land.shell)return 'Leave the Egg clear.'
   return denied(s,who,box,t.id)
 }
+const arenaBox=({x,z})=>({lo:[x-arenaClear,0,z-arenaClear],hi:[x+arenaClear,7,z+arenaClear]})
+function applyArena(s,who,row,reverse){
+  const can=canEdit(s,who,'arena')
+  if(!can.ok)return can
+  const [before,next]=reverse?[row.to,row.from]:[row.from,row.to]
+  if(!identical(before,s.arenaSite))return reply(false,'The arena moved since that edit.')
+  if(next){
+    const why=denied(s,who,arenaBox(next),'arena')
+    if(why)return reply(false,why)
+    if(!siteSurvey(s).fits(next.x,next.z))return reply(false,'Choose clear ground with an 11.3 m radius and a walk from the door.')
+  }
+  s.arenaSite=clone(next);s.heavy=(s.heavy||0)+1;bump(s)
+  return reply(true,next?'Arena moved to '+next.x+', '+next.z+' m.':'Arena placement undone.',{id:'arena',ids:['arena']})
+}
 function apply(s,who,rows,reverse=false){
+  if(rows[0]?.id==='arena')return applyArena(s,who,rows[0],reverse)
   let forms=0
   bin(s)
   for(const r of rows){
@@ -123,6 +147,15 @@ export function restoreThing(s,who,id){
 // Positions in metres, yaw and tilt in radians like the simulation, size is a uniform multiplier.
 export function editThings(s,who,ops){
   if(!Array.isArray(ops)||!ops.length||new Set(ops.map(o=>o?.id)).size!==ops.length)return reply(false,'Select different objects first.')
+  if(ops.some(o=>o?.id==='arena')){
+    const {what='move',at={}}=ops[0]||{}
+    if(ops.length!==1||what!=='move'||!at||at.y||at.tilt||at.size!=null&&at.size!==1)
+      return reply(false,'Move the arena by itself on the ground at its original size.')
+    const {x=s.arenaSite?.x,z=s.arenaSite?.z,yaw}=at
+    if(![x,z,yaw??0].every(Number.isFinite))return reply(false,'Use finite ground coordinates.')
+    const to=siteAt(x,z,yaw)
+    return commit(s,who,[{id:'arena',from:clone(s.arenaSite),to}])
+  }
   const rows=[]
   for(const op of ops){
     const {id,what='move'}=op||{},at={...op?.at},a=canEdit(s,who,id)

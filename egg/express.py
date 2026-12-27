@@ -8,13 +8,13 @@ import re
 
 RULES = """Choose an expression or none. Breathing, blinking and lips are automatic. Silence, refusing and doing nothing are fine. Use square brackets before words or alone. Commas combine, brackets play in order, direct repeats count once. [relax] releases all. [look at Mia, lips pressed 2s] Really?
 Choose a face by name if you wish. Smile, genuine smile, polite smile, grin, smirk, laugh (with breath and shoulders), sadness, anger, fear, disgust, surprise, pride (chin up), shyness (chin down and tilted), boredom, tiredness, concentration, doubt (one brow raised), relief. Mix with + as in [sadness .4 + genuine smile .6]. Use suppressed before a face to hold it back.
-Or move muscles. Brows up or down, inner brows up, eyes wide or closed, heavy lids, squint, lower lids up, eye corners tightened, cheeks up or puffed, nose wrinkled, dimples, mouth corners up, down or tightened, mouth stretched or closed, mouth left or right, lips pressed, rounded or pushed out, upper lip up, lower lip down, upper or lower lip raised or rolled in, chin tightened, jaw open, left, right or forward, tongue out. Also blink, wink, frown, pout, lips pushed forward, yawn.
-Or name a muscle or its pull, as in [left zygomaticus major .6 2s then right lift eyelid .4]. Also laughing cheeks, chin lifts, flare nostril, draw brow inward, squeeze eye ring, clench jaw, brace temple, tense neck, extend tongue, swallow.
+Or move muscles. Brows up or down, inner brows up, eyes wide or closed, heavy lids, squint, eye corners tightened, cheeks up or puffed, nose wrinkled, dimples, mouth corners up, down or tightened, mouth stretched or closed, mouth left or right, lips pressed, rounded or pushed out, upper lip up, lower lip down, upper or lower lip raised or rolled in, chin tightened, jaw open, left, right or forward, tongue out. Also blink, wink, frown, pout, yawn.
+Also inner brow lifts, brows knitted, lower lids lifted, upper lids raised, nose creases, laughing cheeks, corners tightened, corners drooped, chin lifts. Muscle names work too, as in [left zygomaticus major .6 2s then right lift eyelid .4], flare nostril, squeeze eye ring, clench jaw, brace temple, tense neck, swallow.
 Add slightly, strongly or 0 to 1 for strength, left or right for a paired muscle, 2s for duration (up to 30s), keep to hold. Slowly eases in. [change to relief over 3s] blends away the previous face.
 Effort and heat can bring blush and sweat, cold can turn skin pale and light affects pupils. Choose blush, pale, sweat, pupils (0 small to 1 large), watery eyes or tears. Add auto to give control back. Look up, down, away, at a name, at a partner's eyes or mouth. Use focus .5m (0.15 to 100m), focus auto, steady gaze, gaze auto, release gaze, blink off, blink on, lids 0 to 1 or release lids.
 Nod, shake head, turn left or right, tilt left or right, chin up or down, lean forward or back. Right hand, left hand or both hands, then where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), palm (up, down, in, out) and fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
-Voice: quieter, louder, slower, faster, higher, lower, whisper, [sad voice] (also excited, tired, joking, plain), trail off, [stress] one word, [pause .4s], laugh aloud, giggle, sigh, hm, gasp, breath, cough, hum, hold breath or resume breathing.
-Give your pose a short name with [save face NAME]. For a sequence put [record face NAME] before it and [end face] after. [use face NAME] recalls it. Only [share face NAME] shares it. Use another's shared face with [use face NAME from PERSON]."""
+Voice: quieter, louder, slower, faster, higher, lower, whisper, shout, [sad voice] (also excited, tired, joking, plain), trail off, [stress] one word, [pause .4s], laugh aloud, giggle, sigh, hm, gasp, breath, cough, hum, hold breath or resume breathing. Begin with [overlap] to talk over someone.
+Give your pose a short name with [save face NAME]. For a sequence put [record face NAME] before it and [end face] after. [use face NAME] recalls it, only [share face NAME] shares it, [use face NAME from PERSON] takes a shared one."""
 
 # A clipped answer can end in a cue. Its words still belong to the body.
 SPOKEN = re.compile(r"\[([^\[\]]*)(?:\]|(?=\[)|\Z)")
@@ -436,6 +436,11 @@ def _cue(inner, at, rest, cues, tone, unknown, after=0):
         style = {"whisper":"whisper", "whispers":"whisper", "whispering":"whisper", "excited voice":"excited",
                  "sad voice":"sad", "tired voice":"tired", "joking voice":"joking", "trail off":"trailing",
                  "trailing off":"trailing", "plain voice":"plain", "slow voice":"slow", "loud voice":"loud"}
+        if t=="overlap" and word_at==1:
+            tone.append({"overlap":1})
+            continue
+        if t in ("shout","shouting"):
+            t="loud voice"
         if t in vocal or t in style or t in ("stress", "emphasize"):
             tone.append({"at":word_at, **({"sound":vocal[t]} if t in vocal else
                          {"style":style[t]} if t in style else {"stress":1})})

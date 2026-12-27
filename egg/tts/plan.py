@@ -72,14 +72,14 @@ def profile(who, names, choice="", age=30, size=1):
     return tuple(pool[:2]),mix,pitch
 
 
-def plan(text, lexicon, tone=None, rate=0, pitch=0):
+def plan(text, lexicon, tone=None, rate=0, pitch=0,streaming=False):
     cues={}
     for row in checked(tone):
         cues.setdefault(row.get("at",1),[]).append(row)
     pieces=[]
     settings={}
     pack=[]
-    all_words=list(words(text))
+    all_words=list(words(text,lexicon))
 
     def emit():
         if not pack:
@@ -107,6 +107,8 @@ def plan(text, lexicon, tone=None, rate=0, pitch=0):
         stress=False
         for row in rows:
             if "ms" in row:
+                if pieces and pieces[-1].lang:
+                    pieces[-1]=replace(pieces[-1],gap=0)
                 pieces.append(Part("","",(),Act(),row["ms"]/1000))
             elif "sound" in row:
                 pieces.append(Part("","",(),Act(pitch=pitch),sound=row["sound"]))
@@ -123,7 +125,7 @@ def plan(text, lexicon, tone=None, rate=0, pitch=0):
               max(.6,min(1.55,speed*2**((rate+settings.get("rate",0))/14)*(.88 if stress else 1))),
               style=="whisper",style=="trailing",stress)
         ps=" ".join((albanian if word.lang=="sq" else lexicon)(s) for s in word.text.split())
-        limit=56 if not pieces else 118
+        limit=118 if streaming or pieces else 56
         if pack and (word.lang!=pack[-1][0].lang or a!=pack[-1][2] or sum(len(p)+1 for _,p,_ in pack)+len(ps)>limit):
             emit()
         # A long numeral or identifier may expand beyond the model context.

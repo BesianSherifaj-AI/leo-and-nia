@@ -1,6 +1,7 @@
+import {treeMask} from './places.js'
 import * as T from './vendor/three.module.min.js'
 import {silhouettes} from './pondview.js'
-import {names,material} from './materials.js'
+import {knownSurface,material} from './materials.js'
 // Keep old mat buckets unchanged. Named finishes are used only by plans.
 export function finishFor(f,mats,keep,s){
   if(f.ghost){
@@ -19,12 +20,11 @@ export function finishFor(f,mats,keep,s){
     const id='siding:'+f.finish;mats[id]??=keep(siding(f.finish));return id
   }
   const key='finish:'+f.finish
-  if(f.finish&&names.includes(f.finish)&&!['glass','glow','water','grass'].includes(f.finish)){
-    mats[key]??=material(f.finish)
+  // Stock and own recipes come from one library. An edited recipe is read again.
+  if(f.finish&&knownSurface(f.finish)&&!['glass','glow','water','grass'].includes(f.finish)){
+    if(!mats[key]||s.materials?.[f.finish])mats[key]=material(f.finish)
     return key
   }
-  const spec=Array.isArray(s.materials)?s.materials.find(v=>v.id===f.finish):s.materials?.[f.finish]
-  if(spec?.base&&names.includes(spec.base)){mats[key]??=material(spec.base,{color:spec.color,scale:spec.scale});return key}
   return Object.hasOwn(mats,f.mat)?f.mat:'plain'
 }
 export function visibleForms(s){
@@ -73,7 +73,7 @@ function glazing(keep,pane,s){
   if(typeof document==='undefined'&&typeof OffscreenCanvas==='undefined')return m
   const c=typeof OffscreenCanvas==='undefined'?document.createElement('canvas'):new OffscreenCanvas(1536,288)
   c.width=1536;c.height=288
-  silhouettes(c.getContext('2d'),c.width,c.height,new Set(s.felled||[]),pane)
+  silhouettes(c.getContext('2d'),c.width,c.height,new Set(treeMask(s)),pane)
   const map=keep(new T.CanvasTexture(c));map.wrapS=T.RepeatWrapping
   m.onBeforeCompile=q=>{
     q.uniforms.treeLine={value:map}

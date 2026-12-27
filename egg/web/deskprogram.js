@@ -1,7 +1,10 @@
 // The interpreter lives only in the worker. Viewers see completed frames, never continuations.
 import {runProgram} from './chips.js'
 import {displayAPI} from './pixels.js'
-import {openDesk} from './deskstate.js'
+import {modelSprite} from './modellerStamp.js'
+import {computerAPI} from './deskdevices.js'
+import {refreshInstrument} from './deskfeed.js'
+import {openDesk,pcStep} from './deskstate.js'
 const sessions=new WeakMap()
 function samePicture(a,b){
   if(a.w!==b.w||a.h!==b.h||a.bg!==b.bg||a.ops.length!==b.ops.length)return false
@@ -29,21 +32,25 @@ export function saveFile(s,name,text,by){
   s.fileRev=(s.fileRev||0)+1
   return 'Saved '+name+' · version '+version+'.'
 }
-const diagnostic=e=>'line '+e.line+': '+e.message+(Object.keys(e.values||{}).length?'\nValues: '+JSON.stringify(e.values).slice(0,370):'')
+const debuggers=new WeakMap()
+const hint=message=>/ZeroDivision/.test(message)?'Check the divisor.':/NameError/.test(message)?'Define the name before using it.':/IndexError/.test(message)?'Check the list length.':'Check the arguments and indentation on this line.'
+const diagnostic=e=>'line '+e.line+': '+e.message+(Object.keys(e.values||{}).length?'\nValues: '+JSON.stringify(e.values).slice(0,370):'')+'\nHint: '+hint(e.message)
 export function endProgram(s,reason='Stopped.'){
-  sessions.delete(s)
+  sessions.delete(s);debuggers.delete(s)
   if(s.monitor){s.monitor.running=false;s.monitor.status=reason;s.monitor.serial++;delete s.monitor.key}
 }
 export function restoreProgram(s){
   if(!sessions.has(s)&&s.monitor?.running)endProgram(s,'World reloaded. Run again to resume from saved files.')
 }
-export function runComputer(s,by,source,{data={},title='Program',steps}={}){
+export function runComputer(s,by,source,{data={},title='Program',steps,debug=false}={}){
+  if(s.pc?.off)return {error:'Computer is off. Use power on.',ok:false,design:{cells:new Map(),forms:[]},out:''}
   try{checkSource(source)}catch(e){return {error:e.message,ok:false,design:{cells:new Map(),forms:[]},out:''}}
   endProgram(s)
   const q={w:320,h:180,bg:'#101821',ops:[],tones:[],serial:(s.monitor?.serial||0)+1,frames:0,by,title}
   const r={keys:new Map(),pressed:new Set(),mouse:{x:0,y:0,down:false},q,carry:0,since:0,output:'',lastTone:-1,lastSave:-1,used:false}
   const picture=r.picture={w:q.w,h:q.h,bg:q.bg,ops:[]}
   const screen=displayAPI(picture)
+  screen.model=([ref,x,y,scale=1])=>screen.sprite([x,y,modelSprite(s,ref),scale],{})
   const desktop={print:t=>{r.output=(r.output+String(t)).slice(-3000)},api:{
     screen:Object.fromEntries(Object.entries(screen).map(([key,f])=>[key,(args,kw)=>{r.used=true;return f(args,kw)}])),
     key:([name])=>r.keys.has(keyName(name))||r.pressed.has(keyName(name)),
@@ -60,18 +67,43 @@ export function runComputer(s,by,source,{data={},title='Program',steps}={}){
     load:([name])=>{checkName(name);if(!Object.hasOwn(s.files||{},name))throw Error('No file named '+name+'.');return s.files[name].text},
     files:()=>Object.keys(s.files||{})
   }}
-  const res=runProgram(s,by,source,{files:s.files??={},steps,data,desktop})
+  desktop.api.pc=computerAPI(s,by,r,desktop.api)
+  desktop.debug=debug
+  const res=runProgram(s,by,source,{files:s.files??={},steps:Math.min(steps??400000,400000),data,desktop})
   r.run=desktop.run
   Object.assign(q,picture);q.visual=q.serial
   if(r.run?.error)res.error=diagnostic(r.run.error)
   res.out=r.output.trimEnd()
   q.vars=r.run?.error?.values||r.run?.inspect()||{}
-  q.running=!!(res.ok&&r.run.callable('frame'))
+  if(debug&&res.ok)debuggers.set(s,{source,by,r,left:400000})
+  if(res.error&&!res.error.includes('Hint:'))res.error+='\nHint: '+hint(res.error)
+  q.running=!!(!debug&&res.ok&&r.run.callable('frame'))
   q.graphic=r.used||q.running
   q.error=res.error||'';q.status=q.error||(q.running?'Running':'Finished')
   q.out=res.out;s.monitor=q
   if(q.running)sessions.set(s,r)
   return res
+}
+// Resume the actual interpreter, so stepping never replays I/O.
+export function debugStep(s,by,source,title){
+  let state=debuggers.get(s)
+  if(!state||state.source!==source||state.by!==by){
+    const res=runComputer(s,by,source,{title,debug:true})
+    if(!res.ok)throw Error(res.error)
+    state=debuggers.get(s)
+  }
+  const {r}=state,{run,q}=r
+  run.wake()
+  const result=run.step(1)
+  state.left--
+  q.vars=run.error?.values||run.inspect();q.out=r.output.trimEnd();q.serial++
+  Object.assign(q,r.picture);q.visual=q.serial
+  q.error=run.error?diagnostic(run.error):state.left<=0?'line '+run.line+': Step budget reached. Try a smaller loop.':''
+  const done=result==='done'||!!q.error
+  q.status=q.error||(done?'Finished':'Paused on line '+run.line)
+  q.line=run.line
+  if(done)debuggers.delete(s)
+  return q.status+(q.out?'\n'+q.out:'')
 }
 export function deskInput(s,e){
   const r=sessions.get(s)
@@ -93,8 +125,10 @@ export function deskInput(s,e){
   q.serial++;return true
 }
 export function stepProgram(s,dt){
+  pcStep(s,dt)
+  if(!s.paused&&dt>0)refreshInstrument(s)
   const r=sessions.get(s)
-  if(!r||s.paused||!(dt>0))return
+  if(!r||s.paused||!(dt>0)||s.pc?.off)return
   const {run,q}=r
   if(q!==s.monitor){sessions.delete(s);return}
   r.carry+=dt;r.since+=dt
@@ -143,8 +177,11 @@ export function connectDisplay(s,name){
   return 'Computer picture linked to '+name+'.'
 }
 export function programInfo(s){
-  const m=s.monitor
-  return m?(m.title+' · '+m.status+' · '+m.frames+' frames. '+(m.out||'').slice(-280)+' '+JSON.stringify(m.vars).slice(0,350)):''
+  const m=s.monitor,d=s.desk
+  if(d?.ui?.off)return 'Off. Use home with power on.'
+  if(d&&!['code','games'].includes(d.app))return [d.title,d.notice&&s.time-d.noticeAt<5?d.notice:'',d.summary||d.doc?.text||d.doc?.expression||d.doc?.notes?.[0]?.text||'',d.help||''].filter(Boolean).join(' · ').slice(0,850)
+  if(d?.app==='code'&&(!m||m.title!==s.screen?.title||d.doc?.edited))return [d.title,d.summary||s.screen?.program||'',d.help||''].join(' · ').slice(0,850)
+  return m?(m.title+' · '+m.status+' · '+m.frames+' frames. '+(m.out||'').slice(-280)+' '+JSON.stringify(m.vars||{}).slice(0,350)):''
 }
 export function tapMouse(s,x,y,down){
   if(!deskInput(s,{type:'pointer',x,y,down}))throw Error('Run a frame program first. Mouse needs x y and optionally click.')
