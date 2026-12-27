@@ -6,6 +6,7 @@ import {nameOf} from './panels.js'
 import {kinds} from './grid.js'
 import {blockLabel} from './blockkit.js'
 import {machines,gadgets} from './kits.js'
+import {commandTarget,filterCommands} from './panel-nav.js'
 
 const strokes={
   find:'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',
@@ -41,8 +42,7 @@ const hints={
 }
 const norm=v=>String(v).toLowerCase().trim()
 export function matches(items,q){
-  const terms=norm(q).split(/\s+/)
-  return items.filter(o=>terms.every(t=>o.index.includes(t))).sort((a,b)=>Number(norm(b.name).startsWith(terms[0]))-Number(norm(a.name).startsWith(terms[0])))
+  return filterCommands(items,q)
 }
 const commandKinds={Studio:msg('Studio'),Panel:msg('Panel'),Tool:msg('Tool'),Layout:msg('Layout'),Camera:msg('Camera'),
   Inside:msg('Inside'),Speed:msg('Speed'),Message:msg('Message'),Resident:msg('Resident'),Place:msg('Place'),Object:msg('Object'),
@@ -53,6 +53,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
   const dialog=h('dialog.studio-box',{'aria-label':msg('Studio commands')})
   document.body.append(dialog)
   const close=()=>dialog.close()
+  dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
   const exit=()=>button(icon('close'),close,'icon',{title:msg('Close'),'aria-label':msg('Close')})
   function display(title,...body){
     document.exitPointerLock?.()
@@ -110,10 +111,10 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
   }
   function commands(){
     const items=[],s=room.s
-    const add=(name,kind,run,tags='')=>items.push({name,kind,run,index:norm([name,kind,commandKinds[kind],isMessage(name)?name.english:'',tags].join(' '))})
+    const add=(name,kind,run,tags='',id)=>items.push({id,name,kind,run,index:norm([name,kind,commandKinds[kind],isMessage(name)?name.english:'',tags].join(' '))})
     const press=(id,label)=>add(msg(label),'Studio',()=>$(id).click())
-    for(const [id,label] of panels.list)add(msg(label),'Panel',()=>show(id),hints[id])
-    for(const [id,label,,,keywords] of panels.extra)if(!['phone','materials'].includes(id))add(msg(label),'Tool',()=>show(id),keywords)
+    for(const [id,label] of panels.list)add(msg(label),'Panel',()=>show(id),hints[id],id)
+    for(const [id,label,,,keywords] of panels.extra)if(!['phone','materials'].includes(id))add(msg(label),'Tool',()=>show(id),keywords,id)
     for(const l of list())add(builtins.includes(l)?msg(l.name):l.name,'Layout',()=>apply(l))
     for(const [id,t] of Object.entries({layouts:'Save layout',help:'Help and tour',join:'Add residents',toggleCrew:'Show or hide residents',door:'Lock or open door',sound:'Toggle sound',stopAll:'Stop everyone',freeAll:'Set everyone free',mic:'Microphone',quit:'Save and close'}))press(id,t)
     add(msg('Phone'),'Tool',phone,'messages');add(msg('Materials'),'Tool',materials,'surfaces finishes')
@@ -121,7 +122,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     add(msg('Type a message'),'Studio',()=>$('say').focus(),'talk chat')
     add(msg('Undo block edit'),'Build',()=>room.send('block','undo'),'ctrl z')
     add(msg('Save now'),'Studio',()=>room.send('save'))
-    for(const [id,labels] of Object.entries({settings:['Keys','Sound in this window','Speaking to them','Start over','This window'],world:['Door of the Egg','Time','Weather','Lights in the Egg','Go to','Flag','Land'],stream:['On screen','Twitch chat','Requests','Votes','Goal'],build:['Flying printer','Free shapes','Ready machines'],things:['Drop a gadget','Pantry','Loose things'],code:['Files','Chips in the world'],mind:['Memory limits','Your LM Studio models']})){
+    for(const [id,labels] of Object.entries({settings:['Language','Motion memory','Keys','Sound in this window','Speaking to them','Energy and focus','Start over','This window'],world:['Door of the Egg','Time','Weather','Lights in the Egg','Go to','Flag','Land'],stream:['On screen','Twitch chat','Requests','Votes','Goal'],build:['Flying printer','Free shapes','Ready machines'],things:['Drop a gadget','Pantry','Loose things'],code:['Files','Chips in the world'],mind:['Memory limits','Your LM Studio models']})){
       for(const label of labels)add(msg(label),id,()=>jump(id,label))
     }
     for(const [sel,kind] of [['#cams','Camera'],['#tools','Tool'],['#body','Inside'],['#pace','Speed'],['#manner','Message'],['#panel','Current panel']]){
@@ -167,13 +168,17 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     const input=h('input',{placeholder:msg('Search actions, people, places and things'),autocomplete:'off','aria-label':msg('Search commands')})
     const results=h('div.results',{role:'listbox',id:'choices'}),all=commands(),count=h('small',{role:'status'})
     let found=[],i=0
-    const go=k=>{if(found[k]){close();found[k].run()}}
+    const go=k=>{
+      const target=found[k]||commandTarget(found,input.value)
+      if(target){close();target.run()}
+    }
     function draw(){
       const start=Math.floor(i/9)*9
       results.replaceChildren(...found.slice(start,start+9).map(({name,kind},j)=>button([h('span',null,name),h('small',null,commandKinds[kind]||msg(kind))],()=>go(start+j),'',{role:'option',id:'result'+j,'aria-selected':String(j+start===i),tabindex:-1})))
       if(!found.length)results.append(note(msg('No match. Try a shorter name or a tool.')))
       text(count,found.length?msg('{current} of {total}   ·   ↑ ↓ choose   ·   Enter open   ·   Esc close',{current:i+1,total:found.length}):msg('No results'))
-      input.setAttribute('aria-activedescendant','result'+(i-start))
+      if(found.length)input.setAttribute('aria-activedescendant','result'+(i-start))
+      else input.removeAttribute('aria-activedescendant')
     }
     input.oninput=()=>{found=input.value.trim()?matches(all,input.value):['Resident','Layout','Place','Camera','Tool','Speed','Message','Studio','Object'].flatMap(k=>all.find(o=>o.kind===k)||[]);i=0;draw()}
     input.onkeydown=e=>{

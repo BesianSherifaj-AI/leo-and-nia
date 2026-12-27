@@ -1,6 +1,6 @@
 /* The picture has a reserved edge for writing, even at 720p. */
-:root{--bg:#101317;--card:#1b2026;--lift:#282f37;--line:#353d46;--ink:#f3f6fa;--soft:#b1bcc7;--sun:#83e7c1;--good:#76ddb8;--bad:#ff988e;--round:7px;--rail:74px;--pad:14px;--bar:58px;--panel:clamp(350px,21.5vw,444px)}
-body{grid-template-rows:56px minmax(0,1fr);font-size:clamp(13px,.76vw,16px);font-weight:400}
+:root{--rail:74px;--pad:14px;--bar:58px;--panel:clamp(350px,21.5vw,444px);--text-body:clamp(13px,.76vw,16px)}
+body{grid-template-rows:56px minmax(0,1fr);font-size:var(--text-body);font-weight:400}
 button{font-weight:550}
 button:hover:not(:disabled),.segments button:hover{background:#333d47}
 button[aria-pressed=true],button[aria-selected=true],.segments button[aria-pressed=true],#tools button[aria-pressed=true]{background:#25443f;color:var(--sun)}
@@ -75,6 +75,10 @@ body.clean #hud,body.clean #tube{bottom:0}
 #panel{padding:16px var(--pad) 18px 0;overflow-x:hidden;min-width:0}
 #panel h2{margin:0 0 14px;font-size:1.35em}
 #tabs{border-left:1px solid var(--line);padding:9px 5px;background:#15191e;gap:3px;scrollbar-width:thin}
+#tabs{align-content:start}
+#tabs .nav-group{display:grid;gap:3px}
+#tabs .nav-group+.nav-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+#tabs .nav-group-label{padding:0 2px 2px;color:var(--soft);font-size:var(--text-xs);font-weight:700;letter-spacing:.08em;text-align:center;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:45px;height:clamp(45px,7vh,66px);font-size:clamp(11px,.65vw,14px);padding:0;flex:none}
 #tabs svg{width:21px;height:21px}
 #tabs button[aria-selected=true]{color:var(--sun);background:#213934}
