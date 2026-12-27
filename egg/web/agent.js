@@ -639,7 +639,7 @@ export function powerText(s,m){
     const c=cell(s,m.x+x,y,m.z+z)
     if(c&&!['wire','battery'].includes(c[0]))out.push(c[0]+' ['+[x,y,z]+'] '+(c[0]==='door'?(c[2]?'open':'closed'):c[2]?'on':'off'))
   }
-  if(!out.length)return ''
+  if(!out.length)return !parts.length&&Object.keys(s.grid.cells).some(key=>{const [x,,z]=key.split(',').map(Number);return x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d})?'Working parts: none, no lever, motor or lamp.':''
   const dead=cutOff(s,m);return 'Working parts right now: '+out.join(', ')+'.'+(dead.length?' Without any power source: '+dead.slice(0,6).map(([k,...at])=>k+' ['+at+']').join(', ')+'.':'')
 }
 export const siteKinds={plain:buildings,all:palette,parts:new Set(palette.filter(k=>kinds[k].part))}
@@ -669,9 +669,11 @@ export function openPolicies(k){
         const old=a.join&&s.grid.makes.find(q=>q.id===a.join||q.name===a.join)
         if(old?.open){a.make=old.id;a.windowStart=old.turn;return wait(.1)}
         // A building of one's own, chosen by its name, is opened again as it stands.
-        const own=a.pick&&s.grid.makes.find(q=>q.by===n&&siteKey(q)===a.pick)
+        // Without a target the building of the same order is meant, unless new ground is asked for.
+        let top=a;while(top.under)top=top.under
+        const own=a.pick?s.grid.makes.find(q=>q.by===n&&siteKey(q)===a.pick):top!==a&&s.grid.makes.findLast(q=>q.by===n&&q.order===top.at&&Object.keys(s.grid.cells).some(key=>{const [x,,z]=key.split(',').map(Number);return x>=q.x&&x<q.x+q.w&&z>=q.z&&z<q.z+q.d}))
         if(own){
-          if(!own.open){own.open=true;own.done=false;own.log.push('- Opened again.');s.heavy++}
+          if(!own.open){own.open=true;own.done=false;own.log.push('- Opened again.'+(a.pick?'':' It is your building for this task. Target new ground starts another one.'));s.heavy++}
           a.make=own.id;a.windowStart=own.turn
           return wait(.1)
         }
@@ -679,7 +681,7 @@ export function openPolicies(k){
         const spot=siteFor(s,s.flag&&(a.pick==='flag'||a.host)?s.flag:p,a.roomy?SIZES:[SITE],true)
         if(!spot)return {fail:'There is no free building ground left'}
         const id=(s.grid.makeId=(s.grid.makeId||0)+1);a.make=id
-        s.grid.makes.push(m={id,name:'',by:n,at:Math.round(s.time),...spot,open:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null});s.heavy++
+        s.grid.makes.push(m={id,name:'',by:n,at:Math.round(s.time),...spot,open:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null,order:top.at});s.heavy++
         const earlier=s.grid.makes.filter(q=>q.by===n&&q!==m&&!q.open).slice(-3).map(siteKey)
         if(earlier.length)m.log.push('- This is new empty ground. '+earlier.join(', ')+' stand'+(earlier.length>1?'':'s')+' elsewhere and '+(earlier.length>1?'open':'opens')+' again with start outside build and that target.')
       }

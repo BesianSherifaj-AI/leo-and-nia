@@ -88,8 +88,8 @@ export function targetsByActivity(s,n){
     lights:[...moods],emote:[...emotes],wander:['garden','telescope','stage','gallery','piano','lamp'],
     watch:others(s,n).filter(k=>!s.people[k].away&&!s.people[k].asleep),
     outside:Object.keys(worldLandmarks(s)),gallery:s.gallery.slice(-16).map(pictureKey),
-    // Only what this resident built. Without a target a new ground is chosen.
-    site:(s.grid?.makes||[]).filter(m=>m.by===n).slice(-6).map(siteKey)
+    // Only what this resident built, and free land for something else.
+    site:(own=>own.length?[...own,'new ground']:[])((s.grid?.makes||[]).filter(m=>m.by===n).slice(-6).map(siteKey))
   }
 }
 

@@ -512,7 +512,7 @@ export function open(s,n,p,a,dt,end,k){
         if(!a.spot){
           const base=Math.atan2(p.x-q.x,p.z-q.z)
           for(const r of single?[.74,1.1,1.7,2.4]:[1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8].map(o=>o+(a.sides||0)*2.1)){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
-          if(!a.spot){a.why='No place to stand near '+x+','+y+','+z;return next()}
+          if(!a.spot){a.why='At '+[x,y,z]+' There is no place to stand near it.';if((a.misses??=[]).length<3)a.misses.push(a.why);return next()}
         }
         if(!buildingPose(p,a,dt,k))return
         const there=walk(s,n,p,a,a.spot,single?.16:.35,dt,k,2.2)
@@ -520,7 +520,7 @@ export function open(s,n,p,a,dt,end,k){
           // Walled in or blocked: try another side, then reach over from here.
           a.legs=null;a.spot=null;a.tries=0;a.stuck=0
           if((a.sides=(a.sides||0)+1)<3)return
-          if(wide>9||zone(p)==='in'){a.why='Could not get near '+x+','+y+','+z;return next()}
+          if(wide>9||zone(p)==='in'){a.why='At '+[x,y,z]+' I could not get near it.';if((a.misses??=[]).length<3)a.misses.push(a.why);return next()}
           a.arm=true;return
         }
         if(!there)return

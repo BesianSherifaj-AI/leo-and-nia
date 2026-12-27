@@ -18,6 +18,11 @@ export function bindTypes(s){
   known.set(types,true)
 }
 const plain=k=>Object.hasOwn(kinds,k)&&!kinds[k].version&&!kinds[k].hidden
+// A part called door or gate with a wall material as its kind is meant to open.
+export function opening(s,w){
+  const part=/^(door|gate|trapdoor)$/i.exec(String(w?.part||'').trim())?.[1].toLowerCase(),is=part&&resolveBlock(s,w.kind)
+  return is&&resolveBlock(s,part)&&!kinds[is]?.use&&!kinds[is]?.clear&&!['gate','trapdoor'].includes(kinds[is]?.form)?resolveBlock(s,part):null
+}
 export function resolveBlock(s,name){
   if(typeof name==='string'&&name.startsWith('~'))return sampleBlock(kinds,s,name)
   if(plain(name))return name

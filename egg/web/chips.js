@@ -1,7 +1,7 @@
 // Programs. A chip in the block world runs one ten times a second, and the computer in the
 // Egg runs them on demand. Residents write them themselves, see the real output and the real errors.
 import {compile,createRun,evaluate} from './code.js'
-import {resolveBlock,blockLabel} from './blockkit.js'
+import {resolveBlock,blockLabel,opening} from './blockkit.js'
 import {hooks} from './power.js'
 import {soundNote} from './band.js'
 import {B,TOP,cell,put,place,dig,touch,key,spot,dirs,kinds,sound,palette} from './grid.js'
@@ -121,6 +121,8 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   if(!p.ok&&source.includes('//')){const noted=source.replace(/(^|[\s);,\]])\/\/\s*(?=[A-Za-z])/gm,'$1# '),q=compile(noted);if(q.ok){p=q;source=noted}}
   // A line break written as the two signs \n.
   if(!p.ok&&source.includes('\\n')){const broken=source.replace(/\\n/g,'\n'),q=compile(broken);if(q.ok){p=q;source=broken}}
+  // from is a word of Python itself. The answer form uses it for the first corner.
+  if(!p.ok&&/\bfrom\s*=(?!=)/.test(source)){const named=source.replace(/\bfrom(\s*=)(?!=)/g,'from_$1'),q=compile(named);if(q.ok){p=q;source=named}}
   let size=0,wrote=[],view
   const observe=()=>view??=observer(s,site,design)
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
@@ -146,18 +148,21 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
     ...solidTools(nodes),
     place:(a,kw)=>{
       // The list of the answer form works here too: place([{kind, from, to, facing, data, hollow}]).
+      if(kw?.from_)a=[{...kw,kind:kw.kind??a[0],from:kw.from_}]
       if(Array.isArray(a[0])||a[0]&&typeof a[0]==='object'){
         for(const row of [a[0]].flat()){
           const w=row instanceof Map?Object.fromEntries(row):row
           if(!Array.isArray(w?.from))throw Error('place takes one block: place("stone", x, y, z). A box of blocks: fill("stone", x1,y1,z1, x2,y2,z2)')
-          area(kind(w.kind),[...w.from,...(w.to||w.from)],!!w.hollow,facing(w.facing),Math.round(Number(w.data)||0))
+          const meant=opening(s,w)
+          if(meant&&!named.has('part '+meant)){named.add('part '+meant);print('Used '+meant+' for part '+w.part+'. kind is the name of the block.')}
+          area(meant||kind(w.kind),[...w.from,...(w.to||w.from)],!!w.hollow,facing(w.facing),Math.round(Number(w.data)||0))
         }
         return null
       }
       if(a.length===7)return world.fill(a,kw)
       if(a.length>6||a.length>4&&typeof a[4]==='number'&&a[4]>5)throw Error('place takes one block: kind, x, y, z. A box of blocks: fill(kind, x1,y1,z1, x2,y2,z2)')
       const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
-    fill:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
+    fill:(a,kw)=>{if(kw?.from_)return world.place(a,kw);const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
     clear:(a,kw)=>{
       const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])
       // Shapes are not cells. Say which ones still stand there and how they go.

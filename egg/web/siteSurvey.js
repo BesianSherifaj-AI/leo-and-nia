@@ -232,16 +232,28 @@ export function observer(s,m,design){
     args=args.map((v,i)=>Math.max(0,Math.min(max[i%3],Math.round(v))))
     const lo=max.map((_,i)=>Math.min(args[i],args[i+3])),hi=max.map((_,i)=>Math.max(args[i],args[i+3]))
     const [x0,y0,z0]=lo,[x1,y1,z1]=hi,w=x1-x0+1,h=y1-y0+1
-    const counts=new Map(),sign=new Map(),art=Array.from({length:h},()=>Array(w).fill('.'))
+    const counts=new Map(),sign=new Map(),art=Array.from({length:h},()=>Array(w).fill('.')),near=art.map(()=>Array(w).fill(-1))
     for(let z=z0;z<=z1;z++)for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
       const name=at(x,y,z)
       if(!name)continue
       if(!sign.has(name))sign.set(name,'#%OX+*=@abcdefghiJKLMNPQRSTUVWYZ'[sign.size]||'?')
-      counts.set(name,(counts.get(name)||0)+1);art[y1-y][x-x0]=sign.get(name)
+      counts.set(name,(counts.get(name)||0)+1);art[y1-y][x-x0]=sign.get(name);near[y1-y][x-x0]=z
+    }
+    // Blocks far behind both neighbours in a row are seen through an opening.
+    let gaps=0,behind=0
+    for(let r=0;r<h;r++){
+      const line=near[r],left=[],right=[]
+      for(let i=0,best=-1;i<w;i++){left[i]=best;best=Math.max(best,line[i])}
+      for(let i=w-1,best=-1;i>=0;i--){right[i]=best;best=Math.max(best,line[i])}
+      for(let i=0;i<w;i++){
+        const depth=Math.min(left[i],right[i])-line[i]
+        if(line[i]>=0&&depth>1){art[r][i]=':';gaps++;behind=Math.max(behind,depth)}
+      }
     }
     const legend=[...counts].map(([k,v])=>sign.get(k)+' '+k+' '+v).join(', ')||'empty'
-    let text='South view, x '+x0+'..'+x1+' right, y '+y1+'..'+y0+' down, z '+z1+'..'+z0+'. . empty. Cells: '+legend
-    if(text.length>430)text=text.slice(0,420)+'… (more)'
+    const through=gaps?'. : open in front, the next block stands up to '+behind+' cells behind':''
+    let text='South view, x '+x0+'..'+x1+' right, y '+y1+'..'+y0+' down, z '+z1+'..'+z0+'. . empty'+through+'. Cells: '+legend
+    if(text.length>480)text=text.slice(0,470)+'… (more)'
     const rows=[]
     for(let y=0;y<h;y++){
       const line=art[y].join('')

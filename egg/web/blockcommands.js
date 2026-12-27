@@ -1,5 +1,5 @@
 // One checked command has the same meaning in a resident's site and the studio.
-import {checkBlock,saveBlock,resolveBlock,blockLabel,familyText} from './blockkit.js'
+import {checkBlock,saveBlock,resolveBlock,opening,blockLabel,familyText} from './blockkit.js'
 import {printerCommand,printerState} from './printer.js'
 import {transformPart,selectPart,undoTurn} from './buildturn.js'
 import {kinds,mapLetter,dirNames} from './grid.js'
@@ -134,9 +134,9 @@ export function prepareTurn(s,n,q,r,jobs){
     r.program=''
   }
   r.place=r.place.filter(w=>{
-    const id=resolveBlock(s,w.kind)||/^(place|block|fill)$/i.test(w.kind)&&resolveBlock(s,w.part)
+    const id=opening(s,w)||resolveBlock(s,w.kind)||/^(place|block|fill)$/i.test(w.kind)&&resolveBlock(s,w.part)
     if(!id){q.log.push('- Unknown block '+w.kind+'. No change. kind is the name of a block, e.g. "stone".');return false}
-    if(id!==w.kind)q.log.push('- Used '+blockLabel(id)+' for '+w.kind+'.')
+    if(id!==w.kind)q.log.push('- Used '+blockLabel(id)+' for '+(opening(s,w)?'part '+w.part+'. kind is the name of the block.':w.kind+'.'))
     w.kind=id;return true
   })
   q.log=q.log.slice(-24)

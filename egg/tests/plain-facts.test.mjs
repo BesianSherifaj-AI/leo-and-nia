@@ -16,7 +16,7 @@ import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
 import {makerInput} from '../web/makerInput.js'
 import {put,press,cell} from '../web/grid.js'
-import {siteReading,settle} from '../web/agent.js'
+import {siteReading,settle,powerText} from '../web/agent.js'
 import {begin,next,targetsByActivity} from '../web/agenda.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
@@ -403,7 +403,7 @@ test('remove takes the material first like fill, and only that material goes',()
 test('a resident opens an own building again by its name, and only an own one',()=>{
   const s=createWorld(),m=s.minds.Leo
   s.grid.makes.push({id:1,name:'Tiny stone house, outside',by:'Leo',at:0,x:-24,z:52,w:40,d:40,open:false,done:true,log:[],turn:18},{id:2,name:'Nia tower',by:'Nia',at:0,x:20,z:52,w:40,d:40,open:false,done:true,log:[],turn:3})
-  assert.deepEqual(targetsByActivity(s,'Leo').site,['1 · Tiny stone house outside'])
+  assert.deepEqual(targetsByActivity(s,'Leo').site,['1 · Tiny stone house outside','new ground'])
   begin(s,'Leo',{kind:'site',mine:true,idea:'cut the door',data:{pick:'1 · Tiny stone house outside'}})
   Object.assign(m.doing,{here:true})
   for(let i=0;i<4;i++)next(s,'Leo')
@@ -521,4 +521,39 @@ test('a building program reads the list of the answer form and line breaks writt
   assert.equal(cells('fill("stone",1,0,1,3,0,3)\nclear(1,0,1,1,0,1)\\nplace("gate",1,0,1)\\nplace("gate",2,0,1)'),9)
   assert.match(runProgram(s,'Leo','place([1,2])',{site}).error,/place takes one block: place\("stone", x, y, z\)/)
   assert.match(runProgram(s,'Leo','print("a\\nb")',{site}).out,/a\nb/)
+})
+test('a view from the south shows a doorway as an opening, not as the wall behind it',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  const out=runProgram(s,'Leo','fill("stone",14,0,28,25,8,37,hollow=True)\nclear(19,1,37,20,4,37)\nsee(14,0,28,25,8,37)\nsee(14,0,37,25,8,37)',{site}).out
+  assert.match(out,/: open in front, the next block stands up to 9 cells behind/)
+  assert.match(out,/y4\.\.1 #####::#####/)
+  assert.match(out,/y4\.\.1 #####\.\.#####/)
+  // A step or a gable is no opening.
+  assert.doesNotMatch(runProgram(s,'Leo','fill("stone",2,0,2,9,3,2)\nfill("stone",2,0,3,5,1,9)\nsee(0,0,0,12,5,12)',{site}).out,/open in front/)
+})
+test('the words of the answer form work inside a program, and a gate made of planks is a gate',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]},r=src=>runProgram(s,'Leo',src,{site}),kinds=q=>[...q.design.cells.values()].map(c=>c[3])
+  assert.deepEqual(kinds(r('place(kind="stone", from=[1,2,1], to=[2,2,1])\nfill("stone",from=[1,0,1],to=[1,0,1])')),['stone','stone','stone'])
+  const gate=r('place({"part":"gate","kind":"oak plank","from":[1,0,1],"to":[1,1,1]})')
+  assert.deepEqual(kinds(gate),['gate','gate']);assert.match(gate.out,/Used gate for part gate\. kind is the name of the block/)
+  assert.deepEqual(kinds(r('place({"part":"door frame","kind":"oak plank","from":[1,0,1]})')),kinds(r('place("oak plank",1,0,1)')))
+  assert.deepEqual(kinds(r('place({"part":"door","kind":"glass","from":[1,0,1]})')),['glass'])
+})
+test('a building without working parts says so',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  assert.equal(powerText(s,q),'')
+  put(s,q.x+3,0,q.z+3,['steel',0,0])
+  assert.equal(powerText(s,q),'Working parts: none, no lever, motor or lamp.')
+  put(s,q.x+4,0,q.z+3,['lever',0,0])
+  assert.match(powerText(s,q),/^Working parts right now: lever/)
+})
+test('a second visit within one task opens the building of that task, new ground is a choice',()=>{
+  const s=createWorld(),m=s.minds.Leo,task={kind:'request',at:7,log:[]}
+  const visit=(under,data)=>{begin(s,'Leo',{kind:'site',mine:true,idea:'reopen the door gap',data});Object.assign(m.doing,{here:true,under});for(let i=0;i<4;i++)next(s,'Leo');const id=m.doing.make;m.doing=null;return id}
+  assert.equal(visit(task),1)
+  const q=s.grid.makes[0];Object.assign(q,{name:'cottage',open:false,done:true});put(s,q.x+3,0,q.z+3,['stone',0,0])
+  assert.equal(visit(task),1);assert.match(q.log.join(' '),/Opened again\. It is your building for this task\. Target new ground starts another one/)
+  Object.assign(q,{open:false,done:true})
+  assert.equal(visit(task,{pick:'new ground'}),2)
+  assert.equal(visit({...task,at:90}),3,'another task gets its own ground')
 })
