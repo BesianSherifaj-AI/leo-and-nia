@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {applyImpulse,createWorld,enqueue,tick} from '../web/engine.js'
+import {applyImpulse,createWorld,enqueue,halt,tick,upgrade} from '../web/engine.js'
 import {h} from '../web/item-spec.js'
 import {freshGrid,put} from '../web/grid.js'
 import {initPhysics,stepPhysics} from '../web/physics.js'
@@ -132,6 +132,35 @@ test('over-limit grabs fail with the exact one-hand gap and falls report potenti
   applyImpulse(s,'Leo',{x:200,y:0,z:0});tick(s,dt)
   assert.ok(p.fall?.energyJ>400&&p.fall.energyJ<500)
   assert.match(feelText(s,'Leo'),/Fall energy \d+ J/)
+})
+
+test('old save at speed ten with eight residents keeps carry limits and cancels a lift cleanly',()=>{
+  const s=createWorld(true),p=s.people.Leo
+  s.settings.speed=10
+  for(let i=0;i<5;i++){const n='Guest'+i;s.people[n]=structuredClone(p);s.minds[n]=structuredClone(s.minds.Leo)}
+  delete s.minds.Leo.mood.focus;delete s.people.Leo.sense
+  upgrade(s)
+  assert.equal(s.minds.Leo.mood.focus,80)
+  s.items.light={x:p.x,y:.12,z:p.z,mass:8}
+  p.crouch=.15;enqueue(s,'Leo',[{op:'take',target:'light'}]);tick(s,dt)
+  assert.equal(p.held,null);halt(s,'Leo')
+  assert.equal(p.held,null);assert.equal(p.crouch,.15)
+  assert.equal(carryLimitKg(s,'Leo'),38);assert.equal(carryPace(s,'Leo'),1)
+})
+
+test('coincident take shares one-hand capacity and cancellation releases both supports',()=>{
+  const s=createWorld(),a=s.people.Leo,b=s.people.Nia
+  Object.assign(a,{x:-.28,z:2,yaw:0});Object.assign(b,{x:.28,z:2,yaw:0})
+  s.items.apple={x:0,y:h.apple,z:2,mass:30}
+  enqueue(s,'Leo',[{op:'take',target:'apple'}]);enqueue(s,'Nia',[{op:'take',target:'apple'}])
+  for(let i=0;i<120;i++)tick(s,dt)
+  assert.equal(a.held,'apple',JSON.stringify({a:a.touch,b:b.touch,shared:s.sharedLifts,actions:[a.action,b.action],results:[s.minds.Leo.result,s.minds.Nia.result]}));assert.equal(b.held,'apple')
+  assert.equal(carryLoadKg(s,'Leo'),15);assert.equal(carryLoadKg(s,'Nia'),15)
+  assert.equal(s.items.apple.vx,0);assert.equal(s.items.apple.vz,0)
+  halt(s,'Nia')
+  assert.equal(a.held,null);assert.equal(b.held,null)
+  assert.equal(carryLoadKg(s,'Leo'),0);assert.equal(carryLoadKg(s,'Nia'),0)
+  assert.equal(s.sharedLifts.apple,undefined)
 })
 
 test('Rapier dynamic bodies receive material mass unless an explicit mass wins',async()=>{

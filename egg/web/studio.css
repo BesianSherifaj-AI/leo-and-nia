@@ -10,7 +10,6 @@ button[aria-pressed=true]:hover:not(:disabled),.segments button[aria-pressed=tru
 #top{padding:0 var(--pad);gap:clamp(6px,.68vw,16px);border-bottom:1px solid var(--line);background:#15191e;z-index:2}
 #top button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px}
 #brand{flex:none;font-size:1.23em;white-space:nowrap;letter-spacing:-.035em}
-#top #language{flex:0 1 auto;width:auto;min-width:82px;max-width:132px;padding-inline:6px}
 #clock{min-width:6em;white-space:nowrap;text-align:center;font-weight:550}
 #mind{max-width:clamp(130px,14vw,300px)}
 #top #find{flex:1;justify-content:start;max-width:490px;min-width:120px;margin-inline:auto;padding:7px 10px;background:#0f1317;border:1px solid var(--line);color:var(--soft)}

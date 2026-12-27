@@ -27,7 +27,7 @@ import {covers,addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
 import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.js'
 import {program} from './chips.js'
 import {cook,tasteText,feelIt,foods,sightLine} from './senses.js'
-import {spend,drain,refusal} from './powers.js'
+import {spend,drain,refusal,restoreFocus} from './powers.js'
 import {marksOn} from './board.js'
 import {machineFacts} from './machineFacts.js'
 import {telescope,refreshSky,follow,inSky} from './clock.js'
@@ -335,6 +335,7 @@ export function open(s,n,p,a,dt,end,k){
       const radius=['call','tell'].includes(a.action)?12:1.45
       if(dist(p,target)>radius){const there=walk(s,n,p,a,target,radius,dt,k);if(there===false)return fail('No open path to '+target.name);if(!there)return}
       const result=animalCommand(s,n,{action:a.action,animal:target.id,word:a.word,food:a.food,item:p.held||p.heldLeft})
+      if(result.ok)restoreFocus(s,n,'animal',1)
       return end(result.ok,result.text)
     }
     case 'garage':case 'road':return fitting(s,n,a,end)

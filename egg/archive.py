@@ -43,6 +43,7 @@ class Archive:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.path = self.folder / "memories.jsonl"
         self.lock = threading.RLock()
+        self.seen = None
         _repair_tail(self.path)
 
     @staticmethod
@@ -71,23 +72,33 @@ class Archive:
             at = row.get("at")
             if not isinstance(at, (int, float)) or not math.isfinite(at):
                 at = None
-            key = hashlib.sha256((owner + "\0" + str(at) + "\0" + text).encode("utf-8")).hexdigest()[:24]
-            packed.append({"id": key, "owner": owner, "at": at, "text": text})
+            private = row.get("private") is True or bool(re.match(r"^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):", text))
+            key = hashlib.sha256((owner + "\0" + str(private) + "\0" + str(at) + "\0" + text).encode("utf-8")).hexdigest()[:24]
+            packed.append({"id": key, "owner": owner, "at": at, "text": text, "private": private})
         if not packed:
             return {"stored": 0, "bytes": self.path.stat().st_size if self.path.exists() else 0}
         raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in packed)
         with self.lock:
             _repair_tail(self.path)
+            if self.seen is None:
+                self.seen = {row.get("id") for row in self._rows() if row.get("op") != "forget" and row.get("id")}
+            requested = len(packed)
+            additions, new_ids = [], set()
+            for row in packed:
+                if row["id"] not in self.seen and row["id"] not in new_ids:
+                    additions.append(row)
+                    new_ids.add(row["id"])
+            raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in additions)
             size = self.path.stat().st_size if self.path.exists() else 0
             if size + len(raw) > self.LIMIT:
                 raise ValueError("The 200 MB memory archive is full; these rows remain in the save.")
-            with self.path.open("ab") as file:
+            if raw:
                 try:
-                    file.write(raw)
-                    file.flush()
-                    os.fsync(file.fileno())
+                    with self.path.open("ab") as file:
+                        file.write(raw)
+                        file.flush()
+                        os.fsync(file.fileno())
                 except OSError:
-                    file.close()
                     try:
                         with self.path.open("r+b") as repair:
                             repair.truncate(size)
@@ -95,7 +106,8 @@ class Archive:
                             os.fsync(repair.fileno())
                     finally:
                         raise
-            return {"stored": len(packed), "bytes": size + len(raw)}
+            self.seen.update(new_ids)
+            return {"stored": requested, "bytes": size + len(raw)}
 
     def _rows(self):
         if not self.path.exists():
@@ -109,7 +121,7 @@ class Archive:
                 except (ValueError, TypeError):
                     continue
 
-    def search(self, owner, word, limit=5):
+    def search(self, owner, word, limit=5, include_private=False):
         owner = self._owner(owner)
         query = self._terms(word)
         if not query:
@@ -125,7 +137,8 @@ class Archive:
                         forgotten_words.append((index, self._terms(row["word"])))
             ranked, seen = [], set()
             for index, row in enumerate(self._rows()):
-                if row.get("owner") != owner or row.get("op") == "forget" or row.get("id") in forgotten or row.get("id") in seen:
+                private = row.get("private") or bool(re.match(r"^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):", str(row.get("text") or "")))
+                if row.get("owner") != owner or row.get("op") == "forget" or private and not include_private or row.get("id") in forgotten or row.get("id") in seen:
                     continue
                 words = self._terms(row.get("text"))
                 if any(index < marker and terms and terms.issubset(words) for marker, terms in forgotten_words):
@@ -151,8 +164,19 @@ class Archive:
                 if size + len(raw) > self.LIMIT:
                     raise ValueError("The 200 MB memory archive is full; nothing was forgotten.")
                 with self.path.open("ab") as file:
-                    file.write(raw)
-                    file.flush()
+                    try:
+                        file.write(raw)
+                        file.flush()
+                        os.fsync(file.fileno())
+                    except OSError:
+                        file.close()
+                        try:
+                            with self.path.open("r+b") as repair:
+                                repair.truncate(size)
+                                repair.flush()
+                                os.fsync(repair.fileno())
+                        finally:
+                            raise
             return {"forgotten": "word"}
         if not isinstance(ids, list):
             raise ValueError("Archive ids must be a list.")
@@ -188,7 +212,7 @@ class Archive:
         if op == "store":
             return self.append(owner, data.get("rows"))
         if op == "search":
-            return {"rows": self.search(owner, data.get("word"), data.get("limit", 5))}
+            return {"rows": self.search(owner, data.get("word"), data.get("limit", 5), bool(data.get("includePrivate")))}
         if op == "forget":
             return self.forget(owner, data.get("ids"), data.get("word"))
         raise ValueError("Unknown archive request.")
@@ -201,7 +225,7 @@ class VaultError(RuntimeError):
 class Vault:
     """Persist bulky creations separately while the save keeps ordered references."""
     LIMIT = 200 * 1024 * 1024
-    KINDS = ("world", "modelLibrary", "history", "album", "gridMakes")
+    KINDS = ("world", "modelLibrary", "history", "album", "paint", "files", "workShelf", "gridMakes")
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -274,6 +298,9 @@ class Vault:
             "modelLibrary": state.get("modelLibrary", []),
             "history": state.get("history", []),
             "album": state.get("album", []),
+            "paint": state.get("paint", []),
+            "files": [{"id": key, "value": value} for key, value in (state.get("files") or {}).items()],
+            "workShelf": [{"id": key, "value": value} for key, value in ((state.get("work") or {}).get("shelf") or {}).items()],
             "gridMakes": (state.get("grid") or {}).get("makes", []),
         }
         for kind, rows in arrays.items():
@@ -325,6 +352,11 @@ class Vault:
             packed["modelLibrary"] = []
             packed["history"] = []
             packed["album"] = []
+            packed["paint"] = []
+            packed["files"] = {}
+            if isinstance(state.get("work"), dict):
+                packed["work"] = state["work"].copy()
+                packed["work"]["shelf"] = {}
             packed["grid"] = (state.get("grid") or {}).copy()
             packed["grid"]["makes"] = []
             packed["_vault"] = {"version": 1, "rows": references}
@@ -341,7 +373,7 @@ class Vault:
             ranked = []
             for marker in self.latest.values():
                 row = self._read(marker)
-                text = " ".join(str(row.get(key) or "") for key in ("name", "title", "text", "what", "by"))
+                text = " ".join(str(row.get(key) or "") for key in ("id", "name", "title", "text", "what", "by"))
                 words = Archive._terms(text)
                 offset = self.index[marker]
                 if owner and any(offset < stamp and terms and terms.issubset(words) for stamp, terms in self.forget_words.get(owner, [])):
@@ -350,7 +382,7 @@ class Vault:
                 if not score:
                     continue
                 kind, ident, digest = marker
-                label = row.get("name") or row.get("title") or row.get("text") or row.get("what") or "an item"
+                label = row.get("name") or row.get("title") or row.get("text") or row.get("what") or row.get("id") or "an item"
                 description = f"Saved {kind}: {str(label)[:220]}"
                 ranked.append((score, row.get("at") or 0, {"id": kind + ":" + ident + ":" + digest, "text": description, "at": row.get("at")}))
         ranked.sort(key=lambda item: (-item[0], -item[1]))
@@ -420,6 +452,13 @@ class Vault:
                         raise VaultError("Saved creation references are invalid.")
                     restored["grid"] = restored["grid"].copy()
                     restored["grid"]["makes"] = values
+                elif kind == "files":
+                    restored["files"] = {str(row.get("id")): row.get("value") for row in values}
+                elif kind == "workShelf":
+                    if not isinstance(restored.get("work"), dict):
+                        restored["work"] = {}
+                    restored["work"] = restored["work"].copy()
+                    restored["work"]["shelf"] = {str(row.get("id")): row.get("value") for row in values}
                 else:
                     restored[kind] = values
             return restored

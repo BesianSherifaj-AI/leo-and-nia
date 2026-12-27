@@ -104,3 +104,10 @@ test('pace 1, pace 20 and world speeds 1x/3x/10x finish the same stroke and keep
   assert.ok(elapsed(three)<elapsed(fast))
   assert.ok(elapsed(ten)<elapsed(three))
 })
+
+test('old saves and eight cancelled queues leave no phantom auto backlog at speed 10',()=>{
+  const s=createWorld();delete s.minds.Leo.pace;upgrade(s);s.settings.speed=10
+  for(let i=0;i<6;i++){const n='Guest'+i;s.minds[n]={};s.people[n]=structuredClone(s.people.Leo)}
+  for(const n of Object.keys(s.minds)){s.people[n].action={op:'draw',points:Array.from({length:80},()=>[.5,.5])};s.people[n].queue=[{op:'type',script:'x'.repeat(4096)}];assert.ok(targetPace(s,n)>1)}
+  for(const n of Object.keys(s.minds)){s.people[n].action=null;s.people[n].queue=[];assert.equal(backlogSeconds(s,n),0);assert.equal(targetPace(s,n),1)}
+})

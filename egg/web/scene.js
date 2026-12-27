@@ -1208,8 +1208,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         ctx.putImageData(pixels,0,0)
         return out.toDataURL('image/jpeg',.83)
       }
-      if(tags?.view&&(!scope||tags.view==='telescope')){
-        const request={...tags,width:layout.view.w,height:layout.view.h,frameInfo:eyeInfo(s,name),frameSize:size}
+      if(!phoneRequest&&tags?.view&&(!scope||tags.view==='telescope')){
+        const request={...tags,zoom:1,width:layout.view.w,height:layout.view.h,frameInfo:eyeInfo(s,name),frameSize:size}
         return captureField(gl,scene,picture,camera,request,surface.target,keep)
       }
       picture.render(scene,camera,1/60,surface.target)

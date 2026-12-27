@@ -42,15 +42,11 @@ import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
 import {stepWorldPace,worldSpeed,speechActive} from './pace.js'
 import {createRecorder} from './recorder.js'
+import {serializeSnapshot,worldSnapshot} from './snapshot.js'
 
 setFeelText(feelText)
 // The desk messenger is the resident's own phone line on a bigger screen.
 connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
-
-const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
-// Work in progress may hold thousands of points. Windows only need its outline.
-const bulky=new Set(['playing','cells','notes','points','strokes','path','script','ops','log','next','options','moves','keys','changes','routine','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
-const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.has(k)))
 
 window.boot=async function(key,url){
   const api=async(path,data={})=>{
@@ -85,7 +81,7 @@ window.boot=async function(key,url){
   const socket=new WebSocket(url),asked=new Map(),times=[]
   let number=0
   // The name of the town never reaches a window that can be on a stream.
-  const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=JSON.stringify(data,compact);socket.send(audience+(audience==='A'?veil(s,text):text))}}
+  const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=serializeSnapshot(data);socket.send(audience+(audience==='A'?veil(s,text):text))}}
   const brain=(kind,context,first,timeout)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
     const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
@@ -170,9 +166,6 @@ window.boot=async function(key,url){
   }
 
   // ---- What each window may see -------------------------------------------
-  const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length||Array.isArray(v)&&!v.length
-  const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet'])
-  const person=p=>{const out={};for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k];out.x=p.x;out.y=p.y;out.z=p.z;out.yaw=p.yaw;out.pitch=p.pitch||0;out.crouch=p.crouch||0;if(p.action)out.action=outline(p.action);if(p.lower)out.lower={bend:p.lower.bend,nib:p.lower.nib,medium:p.lower.medium,pigment:p.lower.pigment};return out}
   const task=t=>({id:t.id,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
   function publicLife(){
     const minds=Object.fromEntries(crew().map(n=>{
@@ -221,8 +214,7 @@ window.boot=async function(key,url){
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}
   function broadcast(now){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
-    const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
-      gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    const snap=worldSnapshot(s,{printer:printer(),gearFor:t=>isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}})
     snap.arenaSite=s.arenaSite
     snap.arena=arenaPublic(s)
     snap.fabrication=printerState(s)

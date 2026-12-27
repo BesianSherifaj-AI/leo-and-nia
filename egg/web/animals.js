@@ -53,31 +53,24 @@ function cleanAnimal(id,kind,name,x,z,phase=0){
 export function initAnimals(s){
   s.animals??={}
   if(!s.wildlife||typeof s.wildlife!=='object'){
-    if(s.practiceRoom){s.wildlife={version:1,enabled:false,list:[],food:[],feed:[],events:[],nextEvent:0,heard:[],eggs:0,rev:0};return s.wildlife}
+    if(s.practiceRoom){s.wildlife={version:1,enabled:false,list:[],food:[],feed:[],safe:[],relocated:0,events:[],nextEvent:0,heard:[],eggs:0,rev:0};return s.wildlife}
     const day=dayOf(s),list=[]
     starts.forEach(([kind,name,x,z],i)=>{const id=kind==='hen'?'hen'+(i+1):kind==='cock'?'cock':kind==='dog'?'dog':kind==='cat'?'cat':kind==='bird'?'bird'+(i-6):'fish'+(i-16);const a=cleanAnimal(id,kind,name,x,z,i*.7);a.laidDay=kind==='hen'?day:-1;if(kind==='dog')a.trust.You=1.25;list.push(a)})
     const food=foodStarts.map(([kind,x,z],i)=>({id:'wild'+(i+1),kind,x,y:kind==='butterfly'?.45:0,z,home:{x,z},available:true,regrowAt:0}))
-    s.wildlife={version:1,enabled:true,list,food,feed:[],events:[],nextEvent:0,heard:[],eggs:0,updated:s.time||0,rev:0}
+    s.wildlife={version:1,enabled:true,list,food,feed:[],safe:[],relocated:0,events:[],nextEvent:0,heard:[],eggs:0,updated:s.time||0,rev:0}
   }
-  const data=trimAnimals(s.wildlife);syncLegacy(s);return data
-}
-function syncLegacy(s){
-  s.animals??={}
-  if(typeof s.animals!=='object'||Array.isArray(s.animals))s.animals={}
-  const keep=new Set()
-  for(const a of s.wildlife?.list||[])if(alive(a)&&!['beetle','worm','butterfly'].includes(a.kind)){
-    const id='_wild_'+a.id,p=s.animals[id]??={}
-    Object.assign(p,{name:a.name,x:a.x,y:a.y,z:a.z,radius:a.kind==='dog'?.32:.16});keep.add(id)
-  }
-  for(const id of Object.keys(s.animals))if(id.startsWith('_wild_')&&!keep.has(id))delete s.animals[id]
+  return trimAnimals(s.wildlife)
 }
 function trimAnimals(a){
   if(!Array.isArray(a.list))a.list=[]
   if(!Array.isArray(a.food))a.food=[]
   if(!Array.isArray(a.feed))a.feed=[]
+  if(!Array.isArray(a.safe))a.safe=[]
   a.list=a.list.filter(q=>q&&kinds.has(q.kind)).slice(0,40)
   a.food=a.food.filter(q=>q&&['beetle','worm','butterfly'].includes(q.kind)).slice(0,18)
   a.feed=a.feed.filter(q=>q&&/^wildfood\d+$/.test(q.id)).slice(0,16)
+  a.safe=a.safe.filter(q=>q&&typeof q.name==='string').slice(-64)
+  a.relocated=Number.isFinite(a.relocated)?Math.max(0,a.relocated):a.safe.length
   a.events=Array.isArray(a.events)?a.events.slice(-24):[]
   a.heard=Array.isArray(a.heard)?a.heard.slice(-48):[]
   a.nextEvent=Number.isFinite(a.nextEvent)?a.nextEvent:0
@@ -116,7 +109,7 @@ export function animalCommand(s,by,command={}){
   if(action==='remove'){
     if(!target)return {ok:false,text:'Choose an animal that is here.'}
     if(target.kind==='beetle'||target.kind==='worm'||target.kind==='butterfly')return {ok:false,text:'Food insects return on their own; they cannot be removed.'}
-    data.list=data.list.filter(a=>a!==target);syncLegacy(s)
+    data.list=data.list.filter(a=>a!==target);data.relocated++;data.safe.push({id:target.id,kind:target.kind,name:target.name,at:s.time});if(data.safe.length>64)data.safe.shift()
     return {ok:true,text:target.name+' moved to a safe habitat.'}
   }
   if(action==='name'){
@@ -258,7 +251,7 @@ function doSpeech(s){
     const spoken=key(row.text);if(!spoken)continue
     for(const a of data.list){if(a.kind!=='dog'||!alive(a))continue
       const p=s.people?.[row.who],word=(a.learned||[]).find(v=>spoken===key(v)||new RegExp('(^|[^\\p{L}])'+key(v).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^\\p{L}]|$)','iu').test(spoken))
-      if(!p||!word||dist(p,a)>12||!visibleLine(s,p,a)||((a.trust?.[row.who]||0)<1))continue
+      if(!p||p.away||!word||dist(p,a)>12||!visibleLine(s,p,a)||((a.trust?.[row.who]||0)<1))continue
       a.cue=word;a.calling={by:row.who,at:s.time,word,from:{x:p.x,z:p.z}}
       if(word==='speak')event(s,'bark',a)
     }
@@ -286,8 +279,9 @@ function updateAnimal(s,a,dt,day){
     else{a.mode='scratch';target=ringPos(9.6,3.7,a.phase+s.time*.0004,1.1)}
   }else if(a.kind==='dog'){
     const call=a.calling,p=s.people?.[call?.by]
-    if(call&&p&&!p.away&&s.time-call.at<10&&a.trust?.[call.by]>=1){a.mode=a.cue==='down'?'down':a.cue==='sit'?'sit':a.cue==='stay'?'stay':'follow';if(a.cue!=='stay')target={x:p.x-Math.sin(p.yaw)*1.1,z:p.z+Math.cos(p.yaw)*1.1}}
-    else if(a.fetching){const b=s.items[a.fetching];if(!b){a.fetching=null;a.carrying=null}else if(dist(a,b)<.42){a.carrying=a.fetching;a.mode='fetch-return';const handler=s.people[a.calling?.by]||s.people.You;target=handler?{x:handler.x,z:handler.z}:null}else{a.mode='fetch';target=b}}
+    if(call&&p&&!p.away&&s.time-call.at<10&&a.trust?.[call.by]>=1&&a.cue!=='fetch'&&!a.fetching&&!a.carrying){a.mode=a.cue==='down'?'down':a.cue==='sit'?'sit':a.cue==='stay'?'stay':a.cue==='paw'?'paw':a.cue==='speak'?'speak':'follow';if(a.cue!=='stay')target={x:p.x-Math.sin(p.yaw)*1.1,z:p.z+Math.cos(p.yaw)*1.1};if(['paw','speak'].includes(a.cue)){a.lastAction=a.cue;a.lastActionAt=s.time}}
+    else if(a.fetching){const b=s.items[a.fetching];if(!b){a.fetching=null;a.carrying=null}else if(dist(a,b)<.42){a.carrying=a.fetching;a.fetching=null;b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0;a.mode='fetch-return';const handler=s.people[a.calling?.by]||s.people.You;target=handler?{x:handler.x,z:handler.z}:null}else{a.mode='fetch';target=b}}
+    else if(a.cue==='drop'&&a.carrying){const b=s.items[a.carrying];if(b){b.x=a.x+.35*Math.sin(a.yaw);b.y=.12;b.z=a.z+.35*Math.cos(a.yaw);b.vx=b.vy=b.vz=0}a.mode='drop';a.carrying=null;a.fetching=null;a.cue='';a.lastAction='dropped';a.lastActionAt=s.time;event(s,'soft',a)}
     else if(a.carrying){const b=s.items[a.carrying],handler=s.people[a.calling?.by]||s.people.You;if(b){b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0}if(handler&&dist(a,handler)<1.1){a.mode='drop';if(b){b.x=a.x+.5*Math.sin(a.yaw);b.z=a.z+.5*Math.cos(a.yaw)}a.carrying=null;a.fetching=null;a.cue='';a.lastAction='fetching';a.lastActionAt=s.time;event(s,'bark',a)}else{a.mode='fetch-return';target=handler}}
     else if(a.cue==='down'||a.cue==='sit'||a.cue==='stay'){a.mode=a.cue;target=null}
     else if(a.cue==='fetch'||Object.values(a.trust||{}).some(v=>v>=1)){const thrown=movingItem(s,a);if(thrown){a.fetching=thrown[0];a.mode='fetch';target=thrown[1];const handler=Object.entries(s.people).filter(([n,p])=>!p.away&&(a.trust?.[n]||0)>=1&&dist(a,p)<20).sort(([,p],[,q])=>dist(a,p)-dist(a,q))[0];if(handler)a.calling={by:handler[0],at:s.time,word:'fetch',from:{x:handler[1].x,z:handler[1].z}}}}
@@ -312,7 +306,7 @@ function updateAnimal(s,a,dt,day){
   }
   if(['bird','cat'].includes(a.kind)&&target?.y!=null)a.y+=clamp(target.y-a.y,-.8*dt,.8*dt);else if(a.kind==='fish')a.y=.18+Math.sin(s.time*.001+a.phase)*.05;else a.y=0
   const done=moveToward(s,a,target,dt)
-  if(done){a.walk=0;if(['hen','cock','bird','cat'].includes(a.kind)&&['forage','sniff'].includes(a.mode)){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.mode==='sniff'){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.fetching){const b=s.items[a.fetching];if(b&&dist(a,b)<.42){a.carrying=a.fetching;a.mode='fetch-return';target=s.people[a.calling?.by]||s.people.You}}if(a.kind==='fish'&&a.mode==='feed'){const item=nearbyFood(s,a,.38);if(item)eatItem(s,a,item)}}
+  if(done){a.walk=0;if(['hen','cock','bird','cat'].includes(a.kind)&&['forage','sniff'].includes(a.mode)){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.mode==='sniff'){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='fish'&&a.mode==='feed'){const item=nearbyFood(s,a,.38);if(item)eatItem(s,a,item)}}
   if(s.time-(a.lastSoundAt||-999)>8&&a.kind==='bird'&&a.mode==='perch'&&Math.floor(s.time/9+a.phase)%3===0){a.lastSoundAt=s.time;event(s,'chirp',a)}
 }
 export function stepAnimals(s,dt){
@@ -325,6 +319,5 @@ export function stepAnimals(s,dt){
   doSpeech(s)
   for(const a of data.list)updateAnimal(s,a,elapsed,day)
   data.rev++
-  syncLegacy(s)
 }
 export function animalHeld(s,id){return !!s.wildlife?.list?.some(a=>a.carrying===id)}

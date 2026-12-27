@@ -16,7 +16,7 @@ import {jointLimits,constrainJoints,jointTarget,minDuration} from './limits.js'
 export {jointLimits,createStage,hold,release,reviewMove,readMove,moveInfo,setPosture} from './moves.js'
 export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth} from './item-spec.js'
-import {massKg,materialBounce,carryPace,liftFacts} from './weight.js'
+import {massKg,materialBounce,carryPace,liftFacts,teamHandLiftFacts,sharedLiftMembers} from './weight.js'
 export {kindOf}
 import {build} from './creative.js'
 import {wipePath,drawPath,boardOffset} from './board.js'
@@ -159,10 +159,37 @@ export function snapPose(s,n){
   rest(p);moves.resolveGoals(p);stepFeet(s,n,0);solveHands(s,n,0);attach(s,p)
 }
 export function owner(s,id){return Object.keys(s.people).find(n=>slots.some(k=>s.people[n][k]===id))||null}
+function sharedTake(s,n,id){
+  const old=sharedLiftMembers(s,id)
+  if(old.length>1&&old.includes(n))return old
+  const partner=Object.entries(s.people).find(([who,q])=>who!==n&&!q.away&&
+    [q.action,...(q.queue||[])].some(a=>a?.op==='take'&&a.target===id))?.[0]
+  if(!partner)return []
+  s.sharedLifts??={};s.sharedLifts[id]=[n,partner]
+  return s.sharedLifts[id]
+}
+function cancelSharedLift(s,id){
+  const members=sharedLiftMembers(s,id)
+  if(members.length<2)return
+  for(const n of members){
+    const p=s.people[n];if(!p)continue
+    if(p.held===id)p.held=null
+    if(p.heldLeft===id)p.heldLeft=null
+    if(p.brace==='left')delete p.brace
+  }
+  const b=s.items?.[id];if(b){b.vx=0;b.vy=0;b.vz=0}
+  delete s.sharedLifts[id]
+}
 function attach(s,p){
   const grip=p.brace==='left'?mix(p.hand,p.left,.5):p.hand
   for(const [k,loc] of [['held',grip],['heldLeft',p.left],['belt',local(p,-.23,.93,0)],['pocket',local(p,.20,.78,0)]])
-    if(p[k]) Object.assign(s.items[p[k]],loc,{vx:0,vy:0,vz:0})
+    if(p[k]&&!sharedLiftMembers(s,p[k]).length) Object.assign(s.items[p[k]],loc,{vx:0,vy:0,vz:0})
+  for(const id of new Set([p.held,p.heldLeft].filter(Boolean))){
+    const members=sharedLiftMembers(s,id).filter(n=>s.people[n]?.held===id||s.people[n]?.heldLeft===id)
+    if(members.length){const points=members.map(n=>{const q=s.people[n];return q.brace==='left'?mix(q.hand,q.left,.5):q.held===id?q.hand:q.left})
+      const at=points.reduce((a,b)=>({x:a.x+b.x/points.length,y:a.y+b.y/points.length,z:a.z+b.z/points.length}),{x:0,y:0,z:0})
+      Object.assign(s.items[id],at,{vx:0,vy:0,vz:0})}
+  }
 }
 function noise(s,who,where,what,radius=8){
   for(const n of Object.keys(s.minds)){
@@ -204,7 +231,7 @@ export function say(s,name,channel,text){
 function relax(s,p,a){
   if(a?.op==='cook'&&a.began!=null&&s.pot&&s.people[s.pot.by]===p){s.pot=null;s.heavy++}
   if(a?.lead){delete p.joints.eyeYaw;delete p.joints.headYaw}
-  if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0;return}
+  if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=a.op==='take'?(a.bend||0):p.ground?.62:0;return}
   if(!a||!activityOps.includes(a.op))return
   if(a.op==='perform'&&s.tune)s.tune.over=true
   p.asleep=false;p.joints={}
@@ -212,6 +239,7 @@ function relax(s,p,a){
 }
 export function halt(s,name){
   const p=s.people[name];if(!p)return
+  for(const id of Object.keys(s.sharedLifts||{}))if(sharedLiftMembers(s,id).includes(name))cancelSharedLift(s,id)
   if(p.action?.op==='move'&&p.action.state)moves.completeMove(s,name,p,p.action,'Interrupted')
   p.queue=[];p.walk=0;relax(s,p,p.action);p.action=null;p.offer=null;delete p.lower
   moves.resolveGoals(p);rest(p);attach(s,p)
@@ -374,6 +402,7 @@ export function enqueue(s,name,actions){
 }
 function finish(s,n,ok,why){
   const p=s.people[n],a=p.action,m=s.minds[n]
+  if((a.op==='take'&&!ok||a.op==='drop'&&ok)&&sharedLiftMembers(s,a.target).includes(n))cancelSharedLift(s,a.target)
   if(ok&&['draw','erase','wipe','spray','lay','write','cook','type','make'].includes(a.op)){
     const verb={draw:'drawn',erase:'erased',wipe:'wiped',spray:'sprayed',lay:'laid',write:'written',cook:'cooked',type:'typed',make:'made'}[a.op]
     why+=(why?'; ':'')+verb+' in '+Math.max(.1,a.realElapsed||0).toFixed(1)+' real s'
@@ -1181,7 +1210,8 @@ function act(s,n,p,dt){
   if(op==='take'){
     if(id==='cube')return takeCube(s,n,p,a,b,dt,end)
     if(!b)return fail('Not graspable')
-    const assessment=liftFacts(s,n,id,{both:!!a.both})
+    const team=sharedTake(s,n,id)
+    const assessment=team.length>1?teamHandLiftFacts(s,team,id):liftFacts(s,n,id,{both:!!a.both})
     if(!assessment.canLift)return fail(assessment.text)
     if(a.both)return fail('Only the cube has a two-hand grip.')
     if(b.hidden)return fail('The '+id+' has been eaten. A new one grows soon.')
@@ -1190,9 +1220,13 @@ function act(s,n,p,dt){
     if(a.lift)return p[slot]===id?lift():fail(label+' grip lost during lift.')
     if(p[slot]===id)return end(true,label+' hand already holds '+id)
     if(p[slot])return fail(label+' hand occupied by '+p[slot]+'. Choose a free hand.')
-    if(owner(s,id))return fail('The '+id+' is already carried or stored.')
+    if(owner(s,id)&&!team.includes(n))return fail('The '+id+' is already carried or stored.')
     const check=a.reach=pickupReach(p,b)
     if(!check.ok)return fail('Outside pickup reach at '+check.distance.toFixed(3)+' m horizontally. Approach '+id+' again.')
+    if(team.length>1){
+      const partner=team.find(who=>who!==n),q=s.people[partner],reach=q&&pickupReach(q,b)
+      if(!reach?.ok)return fail('Partner '+partner+' is outside pickup reach at '+Number(reach?.distance||0).toFixed(3)+' m horizontally.')
+    }
     const duration=.55+.78*Math.max(0,check.bend-a.bend)
     const t=clamp(a.t/duration,0,1)
     a.gripProgress=ease5(clamp((t-.07)/.93,0,1))
@@ -1352,8 +1386,10 @@ function act(s,n,p,dt){
 }
 function ink(s,n,p,a,dt,end){
   const {op,target:id}=a,fail=why=>end(false,why),page=sheet(s,a)
-  const handDt=workDelta(s,n,dt),pace=dt?handDt/dt:1,walkDt=dt*Math.min(2,pace)
-  if(op==='draw'&&a.strokes)return drawPath(s,n,p,a,page,dt,end,{move,steer,mix},pace)
+  // Board contact follows a short arm chain. Let backlog pacing speed up strokes,
+  // while keeping each solved hand step inside the rig's reachable envelope.
+  const pace=dt?Math.min(1.25,workDelta(s,n,dt)/dt):1,handDt=dt*pace,walkDt=dt*Math.min(2,pace)
+  if(op==='draw'&&a.strokes)return drawPath(s,n,p,a,page,dt,end,{move,steer,mix},Math.min(1,pace))
   // Another artist at the same board gets a moment to step aside.
   const shift2=dx=>{dx=clamp(dx,-walkDt*1.25,walkDt*1.25);if(Math.abs(dx)<.001||move(s,n,dx,0)){a.waited=0;return true}return s.people[p.touch.replace('Blocked by ','')]&&(a.waited=(a.waited||0)+dt)<7?null:false}
   if(op==='wipe'&&!a.reserved){
@@ -1391,14 +1427,15 @@ function ink(s,n,p,a,dt,end){
     p.lower={origin,bend,at:s.time,writing:op==='draw'};p.hand=origin
     noise(s,n,p,op+' on board',4)
   }
-  function paintTo(u,v,reached){
-    const from=a.prev,d=Math.hypot(4*(u-from[0]),2*(v-from[1])),steps=Math.floor(d/.05+1e-9)
-    if(!steps&&!reached)return
-    for(let i=1;i<=steps;i++){
-      const t=i*.05/d
-      paintStroke(s,a,from[0]+(u-from[0])*t,from[1]+(v-from[1])*t)
+  function paintTo(u,v,reached,sampled){
+    if(sampled){
+      paintStroke(s,a,(p.hand.x/4)+.5,(2.65-p.hand.y)/2)
+      a.paintSteps=(a.paintSteps||0)+1
     }
-    if(reached&&d-steps*.05>1e-8)paintStroke(s,a,u,v)
+    if(reached){
+      if(Math.hypot(4*(a.prev[0]-u),2*(a.prev[1]-v))>1e-5)paintStroke(s,a,u,v)
+      a.paintFrom=[u,v];a.paintSteps=0
+    }
   }
   if(a.prev){
     // Keep the tip in contact along the actual path, including between distant waypoints.
@@ -1406,7 +1443,14 @@ function ink(s,n,p,a,dt,end){
     // The pen can run faster than a lateral step. Pace the high part of
     // a line to the foot transfer before the shoulder reaches its limit.
     const speed=writing?Math.min(rate,1.12-.55*clamp((Math.max(from.y,mark.y)-1.55)/.28,0,1)):rate
-    const next=mix(from,mark,handDt*speed/Math.max(.001,gap(from,mark)))
+    let next=mix(from,mark,handDt*speed/Math.max(.001,gap(from,mark))),sampled=false
+    if(a.paintFrom){
+      const start=pos((a.paintFrom[0]-.5)*4,2.65-a.paintFrom[1]*2,-4.10),length=gap(start,mark)
+      const sampleDistance=((a.paintSteps||0)+1)*.05
+      if(sampleDistance<length-.001&&gap(start,next)>=sampleDistance){
+        next=mix(start,mark,sampleDistance/length);sampled=true
+      }
+    }
     // Small strokes pivot at the wrist. Step only as the working
     // envelope approaches its edge, without moving the pen off its line.
     const dx=next.x-(writing?boardOffset(s,n,next.y):.20)-p.x
@@ -1416,7 +1460,7 @@ function ink(s,n,p,a,dt,end){
     p.hand=next;p.crouch=clamp(1.05-next.y,0,.66);p.pitch=Math.atan2(next.y-(1.6-p.crouch),.86)
     if(op!=='wipe'&&page.lines.length>=a.capacity)return fail('Board stroke storage full')
     const reached=gap(next,mark)<.001
-    paintTo(next.x/4+.5,(2.65-next.y)/2,reached)
+    paintTo(u,v,reached,sampled)
     if(reached)a.index++
     if(a.index===a.points.length)closeStroke()
     return
@@ -1443,7 +1487,7 @@ function ink(s,n,p,a,dt,end){
   p.walk=0
   if(gap(p.hand,mark)>.001)return
   if(op!=='wipe'&&page.lines.length>=a.capacity)return fail('Board stroke storage full')
-  paintStroke(s,a,u,v);a.index=(a.index||0)+1
+  paintStroke(s,a,u,v);a.paintFrom=[u,v];a.paintSteps=0;a.index=(a.index||0)+1
   if(a.index===a.points.length)closeStroke()
 }
 // A bounded substep prevents a fast throw crossing a thin contact in one frame.

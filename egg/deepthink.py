@@ -13,17 +13,20 @@ def request(value):
     if not isinstance(value, dict):
         raise ValueError("A longer thought needs a question and a picture.")
     question = " ".join(value.get("question", "").split()) if isinstance(value.get("question"), str) else ""
-    picture = value.get("picture", "none")
-    named = isinstance(picture, str) and re.fullmatch(r"(?:photo|drawing|model):[^:\x00-\x1f]{1,80}", picture)
+    picture = value.get("picture")
+    if not isinstance(picture, str):
+        raise ValueError("A longer thought needs a question and a picture.")
+    picture = picture.strip()
+    named = re.fullmatch(r"(?:photo|drawing|model):[^:\x00-\x1f]{1,80}", picture)
     if not question or len(question) > 240 or any(ord(ch) < 32 for ch in question):
         raise ValueError("The longer-thought question must be 1 to 240 plain characters.")
-    if not (picture in PICTURES if isinstance(picture, str) else False) and not named:
+    if picture not in PICTURES and not named:
         raise ValueError("Choose none, eyes, board, easel, phone, screen, or a named photo, drawing or model.")
     return question, picture
 
 
 def messages(context):
-    question, picture = request({"question": context.get("question"), "picture": context.get("picture", "none")})
+    question, picture = request({"question": context.get("question"), "picture": context.get("picture")})
     image = context.get("image")
     if picture != "none":
         if context.get("canSee") is False or not inference.status().get("sees"):
@@ -66,8 +69,9 @@ def messages(context):
 
 def finish(value, maximum=1100):
     text = value.strip() if isinstance(value, str) else ""
-    if "</think>" in text.lower():
-        text = re.split(r"</think>", text, maxsplit=1, flags=re.I)[-1].strip()
+    text = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.I)
+    text = re.sub(r"<think>[\s\S]*$", "", text, flags=re.I)
+    text = text.strip()
     text = " ".join(text.split())
     if len(text) <= maximum:
         return text
@@ -80,7 +84,9 @@ def finish(value, maximum=1100):
 
 def think(context):
     prompt = messages(context)
-    answer = inference.complete(prompt, temperature=.65, tokens=2500, timeout=150, rank=9, thinking=True)
+    timeout = context.get("timeout", 150)
+    timeout = max(.001, min(150, float(timeout))) if isinstance(timeout, (int, float)) else 150
+    answer = inference.complete(prompt, temperature=.65, tokens=2500, timeout=timeout, rank=9, thinking=True)
     result = finish(answer)
     if not result:
         raise ValueError("The local model returned no longer thought.")

@@ -1,68 +1,19 @@
 // Small building blocks for the studio. No framework: an element, a few controls,
 // and controls that never overwrite what the host is changing right now.
-import {translate,raw,isRaw,onLanguageChange,startLanguage,getLanguage,languages,setLanguage} from './lang.js'
 export const $=id=>document.getElementById(id)
-const localized=new Set(['title','placeholder','aria-label','aria-description','aria-valuetext','alt'])
-const sourceMark=Symbol('studio source')
-function sourceOf(value){return {[sourceMark]:true,value:String(isRaw(value)?value.value??'':value??''),raw:isRaw(value)}}
-function content(value){
-  if(isRaw(value))value=sourceOf(value)
-  else if(typeof value==='string'||typeof value==='number')value=sourceOf(value)
-  if(value&&typeof value==='object'&&value[sourceMark]){
-    const n=document.createTextNode(value.raw?value.value:translate(value.value));n.__eggUiSource=value.value;n.__eggUiRaw=value.raw;return n
-  }
-  return value
-}
 export function h(tag,props,...kids){
   const [name,...cls]=tag.split('.'),n=document.createElement(name||'div')
   if(cls.length)n.className=cls.join(' ')
   for(const [k,v] of Object.entries(props||{})){
     if(v===undefined||v===null||v===false)continue
     if(k==='style')for(const [a,b] of Object.entries(v))n.style.setProperty(a,b)
-    else if(localized.has(k)){
-      const src=sourceOf(v);(n.__eggUiAttrs||=Object.create(null))[k]=src
-      if(k in n)n[k]=src.raw?src.value:translate(src.value);else n.setAttribute(k,src.raw?src.value:translate(src.value))
-    }
     else if(k.startsWith('on')||['value','checked','disabled','textContent','htmlFor','type','title','placeholder','min','max','step','maxLength','rows','width','height'].includes(k))n[k]=v
     else n.setAttribute(k,v===true?'':v)
   }
-  n.append(...kids.flat(3).filter(k=>k!==undefined&&k!==null&&k!==false).map(content));return n
+  n.append(...kids.flat(3).filter(k=>k!==undefined&&k!==null&&k!==false));return n
 }
-export const text=(n,v,...values)=>{const src=sourceOf(v),shown=src.raw?src.value:translate(src.value,...values);n.__eggUiText={...src,values};if(n.textContent!==shown)n.textContent=shown}
+export const text=(n,v)=>{v=String(v);if(n.textContent!==v)n.textContent=v}
 export const button=(label,run,cls='',props)=>h('button'+(cls?'.'+cls.split(' ').join('.'):''),{type:'button',onclick:run,...props},label)
-export {raw,getLanguage,translate as t}
-export function languagePicker(props={}){
-  const n=h('select',{'aria-label':'Studio language',...props},languages.map(({code,name})=>h('option',{value:code},raw(name))))
-  n.value=getLanguage();n.onchange=()=>{void setLanguage(n.value)}
-  onLanguageChange(()=>{n.value=getLanguage()})
-  return n
-}
-function syncLanguage(root=document){
-  const html=root.documentElement||document.documentElement
-  if(html){const code=getLanguage();html.lang=code;html.dir=code==='ar'?'rtl':'ltr'}
-  const filter=document.defaultView?.NodeFilter||globalThis.NodeFilter
-  const walk=document.createTreeWalker(root,filter.SHOW_ELEMENT|filter.SHOW_TEXT)
-  let n=root.nodeType===1?root:walk.nextNode()
-  while(n){
-    if(n.nodeType===3){
-      if(n.__eggUiSource===undefined)n.__eggUiSource=n.nodeValue
-      const src=n.__eggUiSource,trimmed=src.trim(),at=src.indexOf(trimmed)
-      n.nodeValue=!trimmed?src:src.slice(0,at)+(n.__eggUiRaw?trimmed:translate(trimmed))+src.slice(at+trimmed.length)
-    }else if(n.nodeType===1){
-      if(n.__eggUiText){const src=n.__eggUiText,shown=src.raw?src.value:translate(src.value,...(src.values||[]));if(n.textContent!==shown)n.textContent=shown}
-      for(const [key,src] of Object.entries(n.__eggUiAttrs||{})){
-        const value=src.raw?src.value:translate(src.value)
-        if(key in n)n[key]=value;else n.setAttribute(key,value)
-      }
-      for(const key of localized)if(!n.__eggUiAttrs?.[key]&&n.hasAttribute(key)){
-        const src=n.getAttribute(key);(n.__eggUiAttrs||=Object.create(null))[key]={value:src,raw:false};
-        if(key in n)n[key]=translate(src);else n.setAttribute(key,translate(src))
-      }
-    }
-    n=walk.nextNode()
-  }
-}
-if(typeof document!=='undefined'){onLanguageChange(()=>syncLanguage());syncLanguage();startLanguage()}
 const NS='http://www.w3.org/2000/svg'
 const paths={
   mic:'M12 3.500a2.800 2.800 0 0 0-2.800 2.800v5a2.800 2.800 0 0 0 5.600 0v-5A2.800 2.800 0 0 0 12 3.500zM6.500 11a5.500 5.500 0 0 0 11 0M12 16.500V20M9 20h6',lock:'M6.500 11h11v8.500h-11zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',unlock:'M6.500 11h11v8.500h-11zM8.500 11V8a3.500 3.500 0 0 1 6.800-1.200',

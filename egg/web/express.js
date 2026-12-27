@@ -177,10 +177,11 @@ function recordChanges(track,at,values,fade=ease){
 
 function putFace(m,key,clip){
   const list=m[key]??[]
-  if(list.some(f=>f.name===clip.name))return 'That name is already saved.'
-  if(list.length>=maxSavedFaces)return `Saved face limit reached (${maxSavedFaces}/${maxSavedFaces}).`
-  list.push(clip)
+  if(list.length>=maxSavedFaces)return {error:`Saved face limit reached (${maxSavedFaces}/${maxSavedFaces}).`}
+  const version=list.some(f=>f.name===clip.name)
+  list.unshift(clip)
   m[key]=list
+  return {version}
 }
 
 function activeLayers(track){
@@ -229,23 +230,30 @@ function rememberFace(s,n,track,cue){
       }
     }
     if(rec.keys.length>maxFaceKeys){m.faceNote=`Over ${maxFaceKeys} changes. The recording was not saved.`;return}
-    const note=putFace(m,'faces',{name:rec.name,by:n,keys:rec.keys.sort((a,b)=>a.t-b.t)})
-    if(note){m.faceNote=note;return}
+    const result=putFace(m,'faces',{name:rec.name,by:n,keys:rec.keys.sort((a,b)=>a.t-b.t)})
+    if(result.error){m.faceNote=result.error;return}
     if(track.recording)delete track.recording
-    m.faceNote='Saved face '+rec.name+' privately.'+(rec.overflow?' First '+maxFaceKeys+' changes kept; '+rec.overflow+' later changes omitted.':rec.durationOmitted?' Final hold duration omitted at the change limit.':'')
+    m.faceNote=(result.version?'Saved a new version of '+rec.name+'; earlier versions kept.':'Saved face '+rec.name+' privately.')+
+      (rec.overflow?' First '+maxFaceKeys+' changes kept; '+rec.overflow+' later changes omitted.':rec.durationOmitted?' Final hold duration omitted at the change limit.':'')
   }
   if(cue.share){
     const clip=m.faces?.find(f=>f.name===cue.share)
     if(!clip){m.faceNote='No saved face “'+cue.share+'” of your own.';return}
     // Sharing publishes a copy. Later edits stay private until shared again.
-    const note=putFace(m,'sharedFaces',{...clip,keys:clip.keys.map(k=>({t:k.t,values:{...k.values}}))})
-    if(note){m.faceNote=note;return}
-    m.faceNote='Shared face “'+cue.share+'”.'
+    const result=putFace(m,'sharedFaces',{...clip,keys:clip.keys.map(k=>({t:k.t,values:{...k.values}}))})
+    if(result.error){m.faceNote=result.error;return}
+    m.faceNote=result.version?'Shared new version of '+cue.share+'; earlier versions kept.':'Shared face '+cue.share+'.'
   }
 }
 
 function sharedWith(s,n){
-  return Object.entries(s.minds||{}).flatMap(([by,m])=>by===n?[]:m.sharedFaces||[])
+  const seen=new Set(),faces=[]
+  for(const [by,m] of Object.entries(s.minds||{}))if(by!==n)for(const face of m.sharedFaces||[]){
+    const key=by+'\0'+face.name
+    if(seen.has(key))continue
+    seen.add(key);faces.push(face)
+  }
+  return faces
 }
 
 function recall(s,n,track,cue,turn){
@@ -287,7 +295,7 @@ function recall(s,n,track,cue,turn){
 export function faceMemory(s,n){
   const m=s.minds?.[n]
   if(!m)return ''
-  const own=m.faces?.slice(0,maxSavedFaces).map(f=>f.name), shared=sharedWith(s,n).slice(0,12).map(f=>f.name+' from '+f.by)
+  const own=[...new Set(m.faces?.map(f=>f.name))].slice(0,maxSavedFaces), shared=sharedWith(s,n).slice(0,12).map(f=>f.name+' from '+f.by)
   return [m.faceNote,own?.length?'Own faces: '+own.join(', '):'',shared.length?'Shared faces: '+shared.join(', '):'']
     .filter(Boolean).join(' ')
 }
@@ -388,8 +396,10 @@ function endVoice(track){
   const row=track.row
   if(!row)return 0
   let missed=0
-  for(const e of row.pending)if(e.at-(e.cue.after||0)<=row.elapsed+1e-9)
-    missed+=enqueue(track,[{...e,at:track.time+e.at-row.elapsed}])
+  for(const e of row.pending)if(e.at-(e.cue.after||0)<=row.elapsed+1e-9){
+    if(track.pending.length>=maxPending)missed++
+    else track.pending.push({...e,at:track.time+e.at-row.elapsed})
+  }
   track.row=null
   return missed
 }
@@ -415,6 +425,7 @@ export function start(s,n,cues,voice=null){
   p.gesture={right:null,left:null,ease,...p.gesture}
   const tracks=s.expressions??={}
   const track=tracks[n]??={time:0,channels:{}}
+  track.channels??={}
   track.pending??=[]
   const turn=track.turn=(track.turn||0)+1
   const {times,estimated}=voice?wordTimes(voice):{times:[],estimated:new Set()}, elapsed=voice?.elapsed??0
@@ -494,6 +505,7 @@ export function step(s,dt){
     const p=s.people[n]
     if(!p?.face||!p.gesture){delete s.expressions[n];continue}
     track.pending??=[]
+    track.channels??={}
     const now=track.time+dt, row=track.row
     if(row){
       const caption=s.caption?.other?.who===n?s.caption.other:s.caption

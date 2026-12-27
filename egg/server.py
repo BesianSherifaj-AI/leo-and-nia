@@ -426,7 +426,7 @@ def archive_request(room, data):
     if data.get("op") == "search":
         owner = memory_archive.Archive._owner(data.get("owner"))
         word = data.get("word")
-        rows = room.archive.search(owner, word, 5)
+        rows = room.archive.search(owner, word, 5, bool(data.get("includePrivate")))
         if len(rows) < 5:
             rows.extend(room.vault.search(word, 5 - len(rows), owner))
         return {"rows": rows[:5]}

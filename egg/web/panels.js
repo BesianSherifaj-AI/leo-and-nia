@@ -6,7 +6,7 @@ import {computerPanel} from './deskpanel.js'
 import {askVoices} from './voiceoffer.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
-import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill,languagePicker,raw} from './ui.js'
+import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
 import {catalog} from './agenda.js'
 import {kinds,palette,B} from './grid.js'
 import {studioBlocks} from './blockstudio.js'
@@ -333,7 +333,6 @@ export function createPanels(app){
     const reset=(id,label,what)=>h('li',null,h('div',null,label,h('small',null,what)),sure('Clear',()=>{send('reset',id);app.toast(label+' cleared.')},'Really?'))
     const key=(k,v)=>[h('dt',null,k),h('dd',null,v)]
     return [h('h2',null,'Settings'),
-      group('Studio language',languagePicker()),
       motionPanel(c),
       group('This window',c.pick('Picture quality',[['low','Light, for streaming and gaming'],['mid','Good'],['high','Best']],()=>p.quality,v=>{keep('quality',v);app.quality()}),c.toggle('Name tags here',()=>p.tags,v=>{keep('tags',v);app.quality()})),
       group('Speaking to them',c.pick('My language',[['','Find out by itself'],['en','English'],['sq','Albanian'],['de','German'],['it','Italian'],['es','Spanish'],['fr','French']],()=>p.speech||'',v=>{keep('speech',v);room.speech=v}),c.toggle('Send at once',()=>p.sayNow,v=>keep('sayNow',v),'Off: the words wait in the message box, so that you can change them'),note('Click the microphone next to the message box, or hold V while you speak. The recording stays on this PC.')),

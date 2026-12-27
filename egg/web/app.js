@@ -14,7 +14,7 @@ import {createSound} from './sound.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
 import {createPanels,nameOf} from './panels.js'
-import {$,h,text,button,icon,cap,field,fill,languagePicker,raw} from './ui.js'
+import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
 import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
@@ -31,7 +31,6 @@ const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
 const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true}
 try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
-const language=languagePicker({id:'language'});$('language')?.replaceWith(language)
 
 let status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
@@ -132,12 +131,11 @@ function crew(){
   names.forEach((n,i)=>{
     let r=rows.get(n)
     if(!r){
-      const face=portrait(n),name=h('b',null,raw(n)),jobs=h('em'),what=h('small'),mood=h('small.mood'),focus=h('small'),b=button('',()=>app.select(n))
+      const face=portrait(n),name=h('b',null,n),jobs=h('em'),what=h('small'),mood=h('small.mood'),focus=h('small'),b=button('',()=>app.select(n))
       b.append(face,name,jobs,what,mood,h('span.gaze',null,icon('eye'),focus))
-      b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};b.title=raw('Click for everything about '+n+', double-click to follow')
-      const follow=button('Follow',()=>{app.select(n,false);app.follow(n)},'bare',{title:raw('Track '+n+' with the camera')})
+      b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};b.title='Click for everything about '+n+', double-click to follow'
+      const follow=button('Follow',()=>{app.select(n,false);app.follow(n)},'bare',{title:'Track '+n+' with the camera'})
       const eyes=button('Eyes',()=>{app.select(n,false);look(view===n?'Orbit':n)},'bare',{title:'See through '+n+'’s eyes'})
-      eyes.title=raw(eyes.title)
       const pace=button('Auto',e=>menu(e.clientX,e.clientY,n,handPaceItems(n)),'bare',{title:'Set hand pace'})
       rows.set(n,r={li:h('li',null,b,h('div.quick-cameras',null,follow,eyes,pace)),b,face,jobs,what,mood,focus,follow,eyes,pace})
     }
@@ -147,7 +145,7 @@ function crew(){
     pressed(r.b,app.who===n);r.face.classList.toggle('think',!!m.thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?open+' ›':'›');if(r.open!==open){r.open=open;r.jobs.title=open?open+' on the list':'Inspect '+n}
-      text(r.what,raw(d?.title||m.label||'Free'))
+    text(r.what,d?.title||m.label||'Free')
     text(r.mood,[h_[n]?.feeling||m.feeling,Number.isFinite(m.mood?.energy)?'Energy '+Math.round(m.mood.energy):'',Number.isFinite(m.mood?.focus)?'Focus '+Math.round(m.mood.focus):''].filter(Boolean).join(' · ')||'No mood shared')
     text(r.pace,(h_[n]?.pace??'auto')==='auto'?'Auto':(h_[n]?.pace??'1')+'×')
     text(r.focus,focusOf(room.s.people[n],h_[n]))
@@ -501,4 +499,5 @@ function frame(now){
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}
 }
-requestAnimationFrame(fr
+requestAnimationFrame(frame)
+window.egg={room,scene,app}

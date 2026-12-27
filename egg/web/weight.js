@@ -59,16 +59,26 @@ export function carryLimitKg(s,n){
 
 export const handLimitKg=(s,n)=>carryLimitKg(s,n)/2
 
+export const teamHandLimitKg=(s,names)=>[...new Set(Array.isArray(names)?names:[])].reduce((sum,n)=>
+  sum+(s.people?.[n]?handLimitKg(s,n):0),0)
+
 function item(s,id){
-  return s.items?.[id]||s.things?.find(t=>t.id===id)||null
+  const placed=s.items?.[id],thing=s.things?.find(t=>t.id===id)
+  return thing&&placed?{...thing,...placed}:placed||thing||null
+}
+
+export function sharedLiftMembers(s,id){
+  const row=s.sharedLifts?.[id]
+  return Array.isArray(row)?row:row?.members||[]
 }
 
 export function carriedLoads(s,n){
   const p=s.people?.[n]
   if(!p)return {right:0,left:0,total:0}
   const rightId=p.held,leftId=p.heldLeft||(p.brace?p.held:null)
-  const right=rightId?massKg(rightId,item(s,rightId))/(p.brace?2:1):0
-  const left=leftId?massKg(leftId,item(s,leftId))/(p.brace?2:1):0
+  const share=id=>sharedLiftMembers(s,id).includes(n)?Math.max(1,sharedLiftMembers(s,id).length):1
+  const right=rightId?massKg(rightId,item(s,rightId))/(p.brace?2:share(rightId)):0
+  const left=leftId?massKg(leftId,item(s,leftId))/(p.brace?2:share(leftId)):0
   return {right,left,total:right+left}
 }
 
@@ -82,6 +92,13 @@ export function teamLiftFacts(s,names,id){
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined limit.`:
       `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined limit by ${rounded(gap)} kg.`}
+}
+
+export function teamHandLiftFacts(s,names,id){
+  const load=massKg(id,item(s,id)),limit=teamHandLimitKg(s,names),gap=Math.max(0,load-limit)
+  return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
+    text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined one-hand limit.`:
+      `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined one-hand limit by ${rounded(gap)} kg.`}
 }
 
 export function liftFacts(s,n,id,{both=false}={}){

@@ -210,7 +210,7 @@ def _evidence(c, kind, labels):
         if len(a.get("working") or []) >= 4 and all(a["working"][:4]):
             lines.append("All slots are full. Omit note to keep them. To replace one, begin note with its number and a space.")
     if c.get("history"):
-        lines.append("Earlier messages:\n" + act._rows(c, "history", 1 if small else 6, 120 if small else 240))
+        lines.append("Earlier messages:\n" + act._rows(c, "history", 1 if small else 6, 30 if small else 240))
     if c.get("unfinished"):
         lines.append("Cut draft, not submitted. Continue or revise:\n" +
                      act.excerpt(json.dumps(c["unfinished"], ensure_ascii=False), 4200))
@@ -238,7 +238,7 @@ def _evidence(c, kind, labels):
         lines.append("Your last longer thoughts, newest last:\n" + speech(c["thoughtRecall"], 2100 if act.compact(c) else 6500))
     lines.append(act.scene({**c, "goal": ""} if kind=="play" else c))
     if c.get("done"):
-        lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(150 if small else 2800):])
+        lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(100 if small else 2800):])
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
     if kind == "code" and c.get("typed"):
@@ -516,6 +516,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     c["_focusIds"] = ids
     if v2:
         fields.pop("gesture", None)  # All live gestures belong to the bracketed line.
+        task += "\nOptional square brackets before words choose body movements. Voice: quieter, louder, slower, faster, higher, lower or pause. Omit brackets for no gesture."
         fields = {"focus": one(["", *ids]), **fields}
         if kind in ("choose", "act", "line") and not c.get("private"):
             fields["nextStep"] = words(160)
@@ -753,7 +754,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                 return _read(kind, c, raw, schema, spoken, workshop, said, quick)
         if parsed.problem:
             fact = speech("That answer was unclear; nothing was done.", 120)
-            return {"mode": "pass", "text": "", "seconds": 0, spoken: fact}
+            return {"mode": "attend" if parsed.cut else "pass", "text": "", "seconds": 0, spoken: fact}
         cut = source_cut or parsed.cut
         if cut:
             row = dict(parsed)
@@ -915,8 +916,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if any(_recited(raw.get(k)) for k in (spoken, "thought", "think", "goal", "idea", "mind", "nextStep")):
         raise ValueError("Those are your private instructions. Use your own words, or leave them out.")
     supplied = spoken in raw
-    if kind == "line" and "then" not in raw and re.search(r"\[leave\]\s*$", str(raw.get(spoken) or "")):
-        raw["then"], raw[spoken] = "leave", raw[spoken][:raw[spoken].rindex("[")]
+    if kind == "line" and "then" not in raw and isinstance(raw.get(spoken), str):
+        prefix, marker, cue = raw[spoken].rpartition("[")
+        if marker and cue == "leave]":
+            raw["then"], raw[spoken] = "leave", prefix.rstrip()
     line = _spoken(raw.pop(spoken, ""), said)
     intention = raw.pop("nextStep", None)
     lesson = raw.pop("lesson", None)
@@ -929,10 +932,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if wait:
         if wait.isascii() and wait.isdigit():
             wait = "later " + wait
-        # Looking is asked for in many words. It is the same look.
-        look = re.fullmatch(r"(?:focus(?: on)?|eyes (?:at|on|to)|look (?:at|to)) (\S.*)", wait)
-        if look and old is None:
-            wait = "eyes look " + look[1]
+        targets = [name for name in (*c.get("places", ()), *c.get("people", ()), *c.get("small", ()), *(c.get("_focusIds") or {})) if isinstance(name, str)]
+        aliases = {alias.casefold(): "eyes look " + target for target in dict.fromkeys(targets)
+                   for alias in ("eyes at " + target, "focus " + target, "look at " + target)}
+        wait = aliases.get(wait.casefold(), wait)
         if wait == "keep going" and old is None:
             wait = "attend"  # Going on without a piece of work yet: the same question comes back.
         if wait == "pause" and "lesson" not in schema["properties"]:

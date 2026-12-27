@@ -65,7 +65,9 @@ export function trunkPose(p,firm,studio,base,scale,volume,origin){
   // pelvis stays over the two planted shoes.
   const nib=m.right?.nib,board=nib?.board?nib.weight*(firm?.36:1):0
   const lift=board*overhead
-  origin.z-=.013*board+.092*lift
+  // The shorter frame needs extra shoulder lead to keep its elbow bent at the top of the board.
+  const shoulderLead=firm?.092:.14
+  origin.z-=.013*board+shoulderLead*lift
   const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)+(cycle?.nod||0)-(cycle?.reach||0)-hinge-.01*lift
   const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach+(cycle?.twist||0)+.08*board*reach
   const roll=shift*1.25*(1-fall)-.16*weight+.043*balance-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012+.068*lift

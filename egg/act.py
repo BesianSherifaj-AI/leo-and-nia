@@ -296,7 +296,7 @@ def steps_schema(c, *, listed=False):
     if c.get("riding"):
         add("get off")
     else:
-        rows.append({"type":"object","properties":{"do":one(["go"]),"to":one(anything),"run":{"type":"boolean"},"how":one(["walk","run","fly","teleport"]),"height":number(1,25)},"required":["do","to"],"additionalProperties":False})
+        rows.append({"type":"object","properties":{"do":one(["go"]),"to":one(anything) if listed else words(96),"run":{"type":"boolean"},"how":one(["walk","run","fly","teleport"]),"height":number(1,25)},"required":["do","to"],"additionalProperties":False})
         add("circle", around=one(anything), times=number(1, 20))
         add("walk", forward=number(-6, 6), right=number(-6, 6))
         add("turn", degrees=number(-360, 360))
@@ -511,7 +511,7 @@ def quick_step(steps):
     for row in steps["items"]["anyOf"]:
         fields = row["properties"]
         verb = fields["do"]["enum"][0]
-        args = [k for k in fields if k != "do"]
+        args = [k for k in row.get("required", ()) if k != "do"]
         if verb == "start":
             # Without this a project could only be answered with a small movement.
             if "target" not in fields and "minutes" not in row["required"]:
@@ -587,11 +587,16 @@ def memory(kind, c, voice, ask):
         r = ask(voice, "Write a short first-person chapter from these dated rows, up to the line \"" + _text(c, "until", 160) + "\":\n" + _rows(c, "rows", 50, 360) + "\nKeep what still matters to you: people, promises, feelings, what you made and where, and what you learned. Keep unresolved questions and distinguish intentions from outcomes. This is history, not a statement of what is true now. At most 20 plain sentences.", obj(past=words(4200)), temperature=.5, tokens=1300, timeout=110)
         return {"past": tidy(r["past"], 4200)}
     if kind == "review":
-        r = ask(voice, "A quiet question for your memory. These are your rows from today:\n" + _rows(c, "rows", 12, 180) + "\nWhat do you want to keep in your own words, change because your understanding changed, and let go? Do not invent events or present old observations as current facts. You may leave any list empty. This changes memory only; it does not direct your body or speech.",
-                  obj(keep=some(words(220), 0, 12), change=some(words(220), 0, 8), letGo=some(words(220), 0, 24)), temperature=.5, tokens=640, timeout=100)
+        pages = c.get("pages") or {}
+        prior = "\nCurrent long pages: myself: " + tidy(pages.get("self"), 300) + "; people: " + _rows(pages, "people", 4, 120) + "; places: " + _rows(pages, "places", 4, 120) + "; skills: " + _rows(pages, "skills", 4, 120) + "."
+        r = ask(voice, "A quiet question for your memory. These are your rows from today:\n" + _rows(c, "rows", 12, 180) + prior + "\nWhat do you want to keep in your own words, change because your understanding changed, and let go? Keep distinct long pages about yourself, people, places and skills. Do not invent events or present old observations as current facts. You may leave any list empty. This changes memory only; it does not direct your body or speech.",
+                  obj(keep=some(words(220), 0, 12), change=some(words(220), 0, 8), letGo=some(words(220), 0, 24),
+                      pages=obj(self=words(800), people=some(words(220), 0, 12), places=some(words(220), 0, 12), skills=some(words(220), 0, 12))), temperature=.5, tokens=800, timeout=100)
         return {"keep": [speech(e, 220) for e in r["keep"] if speech(e, 220)],
                 "change": [speech(e, 220) for e in r["change"] if speech(e, 220)],
-                "letGo": [speech(e, 220) for e in r["letGo"] if speech(e, 220)]}
+                "letGo": [speech(e, 220) for e in r["letGo"] if speech(e, 220)],
+                "pages": {"self": speech((r.get("pages") or {}).get("self", ""), 800),
+                          **{key: [speech(e, 220) for e in (r.get("pages") or {}).get(key, []) if speech(e, 220)] for key in ("people", "places", "skills")}}}
     if kind == "memo":
         r = ask(voice, "You just talked with " + tidy(c["from"], 20) + ":\n" + _rows(c, "lines", 10, 180) + "\n\nkeep: one short line in first person for your notebook, only if something in it matters to you later, a promise, a plan, something you learned about " + tidy(c["from"], 20) + ". Otherwise empty.",
                   obj(keep=words(150)), temperature=.6, tokens=70)

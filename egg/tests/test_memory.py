@@ -28,6 +28,20 @@ class MemoryPromptTests(unittest.TestCase):
         self.assertNotIn("History row 0", legacy)
         self.assertLessEqual(len(legacy), 1000)
 
+    def test_full_memory_sections_stay_bounded_across_sixty_days(self):
+        for day in range(60):
+            context = {
+                "lastMinutes": [f"09:{i % 60:02d} day{day} recent event {i} " + "x" * 180 for i in range(160)],
+                "today": [f"10:{i % 60:02d} day{day} today event {i} " + "y" * 180 for i in range(24)],
+                "long": [{"text": f"day{day} retained learning {i} " + "z" * 180} for i in range(40)],
+                "pages": {"self": "s" * 800, "people": ["p" * 220] * 12, "places": ["q" * 220] * 12, "skills": ["r" * 220] * 12},
+                "archive": [{"text": f"day{day} archive recall {i} " + "a" * 580} for i in range(5)],
+                "past": "h" * 4600,
+            }
+            for limit in (900, 2600, 48000):
+                prompt = mind.story(context, limit)
+                self.assertLessEqual(len(prompt), limit + 100)
+
     def test_quiet_review_uses_own_rows_and_has_no_action_fields(self):
         seen = {}
 

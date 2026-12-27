@@ -88,8 +88,8 @@ def attach(deadline, raw, variant=False):
                 raise BridgeError("slot deadline") from exc
             raise
 
-    def capture(message):
-        answer = decode(message)
+    def capture(message, schema=None, *, cut=False):
+        answer = decode(message, cut=cut)
         # The standard decoder also accepts NaN/Infinity. Never emit an
         # invalid JSONL frame for these, even if validation would retry.
         json.dumps(answer, allow_nan=False)

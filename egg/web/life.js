@@ -311,7 +311,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   function deliver(n,channel,text,by={},viewer){
     if(channel==='Room')return tell(n,text,viewer,by)
     if(channel!==n||!plain_(text))return
-    post(s,n,n,plain_(text));live(s,n,'You answered your host, private: “'+plain_(text)+'”');changed()
+    post(s,n,n,plain_(text));live(s,n,'You answered your host, private: “'+plain_(text)+'”',420,true);changed()
   }
   function momentLine(n,text,by){
     text=discreet(s,plain_(text))
@@ -372,11 +372,16 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // Who thinks: their nature, their life so far and what they carry in themselves.
   function facts(n){
     const m=s.minds[n],peer=peerOf(s,n)
+    const story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
+    const rows=story.map((text,i)=>({text,at:m.rowTimes?.[i],private:m.rowPrivate?.[i]})).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text))
+    const privateText=new Set(story.filter((row,i)=>m.rowPrivate?.[i]).map(row=>row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,'')))
+    const today=(Array.isArray(m.today)?m.today:[]).map(row=>String(row||'')).filter(row=>!privateText.has(row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,''))&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row))
+    const uncertain=!!m.privateHistoryUncertain
     return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self:selfFacts(s,model()),powerFacts:powerFacts(s,n),roomy:roomy(),
-      past:m.past||'',crew:others(s,n).length+1,story:m.story||[],
-      lastMinutes:(m.story||[]).filter((row,i)=>Number.isFinite(m.rowTimes?.[i])&&s.time-m.rowTimes[i]<=900&&!/^\d{1,2}:\d{2} /.test(row)),
-      today:m.today||[],long:m.long||[],archive:m.archiveRecall||[],
-      repeat:(m.repeatFacts||[]).filter(q=>s.time-q.at<=540).map(q=>q.text),feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
+      past:uncertain?'':m.past||'',privacyUncertain:uncertain,crew:others(s,n).length+1,story:rows.map(row=>row.text),
+      lastMinutes:rows.filter(row=>Number.isFinite(row.at)&&s.time-row.at<=900&&!/^— .+ —$/.test(row.text)).map(row=>row.text),
+      today,long:uncertain?[]:m.long||[],pages:uncertain?{}:m.pages||{},archive:(m.archiveRecall||[]).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text||'')),
+      repeat:(m.repeatFacts||[]).filter(q=>s.time-q.at<=540&&!q.private).map(q=>q.text),feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
       synchronization:together.status(n)}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
@@ -442,7 +447,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     capture:thoughtPicture,
     send:async(n,request,image,timeout)=>{
       const m=s.minds[n],base=facts(n)
-      const result=await brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,
+      const result=await brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,timeout:Math.max(.001,timeout/1000),
         question:request.question,picture:request.picture,image,canSee:!!model()?.sees&&m?.vision!==false,
         mood:Object.fromEntries(Object.entries(m?.mood||{}).filter(([key,value])=>['energy','focus','fun','social','create'].includes(key)&&Number.isFinite(value)))},undefined,timeout)
       return result?.answer
@@ -478,7 +483,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   function forgetMemoryNow(n,word){
     const m=s.minds[n],removed=forgetMemory(m,word)
-    if(archive)archive('forget',{owner:n,word}).catch(()=>{})
+    m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
+    if(archive)archive('forget',{owner:n,word}).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
     if(removed)changed()
   }
   // One way into the mind, including narrow work turns. A delayed question
@@ -508,6 +514,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
         help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
+      if(c.private&&m.privateHistoryUncertain){
+        c.past=m.past||'';c.long=m.long||[];c.pages=m.pages||{};c.today=m.today||[];c.story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
+        c.lastMinutes=c.story.filter((row,i)=>Number.isFinite(m.rowTimes?.[i])&&s.time-m.rowTimes[i]<=900&&!/^— .+ —$/.test(row))
+      }
       const notice=thoughtNotices.get(n)?.shift()
       if(notice)c.longThought=notice
       if(!thoughtNotices.get(n)?.length)thoughtNotices.delete(n)
@@ -515,6 +525,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(thread?.thoughtRecall)c.thoughtRecall=thread.thoughtRecall
       if(model()?.sees===false||m.vision===false)c.eyeLine=eyeText(s,n)
       if(m.archiveRecall?.length)delete m.archiveRecall
+      if(c.private&&m.privateArchiveRecall?.length){c.archive=[...m.privateArchiveRecall,...(c.archive||[])].slice(0,5);delete m.privateArchiveRecall}
       if(kind==='togetherReview')c.vision=m.vision!==false
       if(thread?.considered)c.considered=true
       if(thread?.unfinished)c.unfinished=thread.unfinished
@@ -528,7 +539,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(work.with)c.sharedProject=true
         c.nextStep=work.nextStep||m.nextStep||''
         if(work.barCount)c.barCount=work.barCount
-        if(!c.book)c.book=m.book.map(q=>q.text)
+        if(!c.book)c.book=m.book.filter(q=>!q.secret).map(q=>q.text)
       }
       if(['hear','act','choose','look','line','reply','asked'].includes(kind)){
         c.record=bodyRecord(s,n,c.private);c.nextStep=work?.nextStep??m.nextStep??''
@@ -1246,7 +1257,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   function tidyStory(n){
     const m=s.minds[n],limit=budget(s,model());if(thinking[n]||s.time<(m.turned||0)||size(m)<=limit)return
     const count=oldPages(m,limit);m.turned=s.time+90;if(count<4)return
-    background(n,'chapter',()=>ask(n,'chapter',{until:m.story[count-1].slice(0,150),rows:m.story.slice(0,count)}),r=>turnPage(m,count,r.past),()=>{})
+    const rows=m.story.slice(0,count).filter((_,i)=>!m.rowPrivate?.[i])
+    if(rows.length<4){turnPage(m,count,m.past||'');return}
+    background(n,'chapter',()=>ask(n,'chapter',{until:rows.at(-1).slice(0,150),rows}),r=>turnPage(m,count,r.past),()=>{})
   }
   // Changes in the world that nobody has to look for.
   const known={}
@@ -1301,7 +1314,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       const day=dateText(s)
       if(!demo()&&!thinking[n]&&reviewDue(m,day,Date.now(),!!p.asleep)){
         const rows=m.today.slice(-12)
-        background(n,'review',()=>ask(n,'review',{rows}),r=>{queueArchive(m,rows);finishReview(m,day,r);changed()},()=>failReview(m))
+        background(n,'review',()=>ask(n,'review',{rows}),r=>{finishReview(m,day,r);changed()},()=>failReview(m))
       }
       flushArchive(n)
       if(!demo()&&!engaged(n)){
@@ -1557,7 +1570,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const viewer=thread?.viewer||stage?.user
     const wish=thread?.data?.wish||stage?.text
     if(!thread&&!viewer)events.noteHost(n)
-    if(!thread)live(s,n,viewer?text:'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
+    if(!thread)live(s,n,viewer?text:'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”',420,secret)
     if(!thread&&thinking[n]&&(must||thinking[n].key==='choose'||thinking[n].key==='hear'&&thinking[n].channel===channel&&!thinking[n].must))preempt(n)
     const end=(why,failed)=>{
       if(!must)return
@@ -1569,9 +1582,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!must&&r.kind==='order')throw Error('An Ask cannot authorize an Order.')
       if(r.remember){
         remember(n,r.remember,secret)
-        if(!secret&&archive)archive('search',{owner:n,word:r.remember,limit:5}).then(result=>{
-          if(s.minds[n]===m){m.archiveRecall=(result.rows||[]).slice(0,5);changed()}
-        }).catch(()=>{})
+        const revision=m.archiveSearchRev=(m.archiveSearchRev||0)+1,forgetRevision=m.forgetRevision||0
+        if(archive)archive('search',{owner:n,word:r.remember,limit:5,includePrivate:secret}).then(result=>{
+          if(s.minds[n]===m&&m.archiveSearchRev===revision&&(m.forgetRevision||0)===forgetRevision){m[secret?'privateArchiveRecall':'archiveRecall']=(result.rows||[]).slice(0,5);changed()}
+        }).catch(e=>{if(s.minds[n]===m&&m.archiveSearchRev===revision){m.archiveError=String(e.message||e).slice(0,120);changed()}})
       }
       if(r.forget)forgetMemoryNow(n,r.forget)
       if(r.kind==='stop'){if(must)stop(n);return}

@@ -40,6 +40,12 @@ class DeepThinkTests(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertLess(len(text), 10500)
         self.assertLess(len(text), 7000)
+        huge = self.context()
+        huge["persona"] = "P" * 5000
+        huge["where"] = "W" * 5000
+        huge["powerFacts"] = "F" * 5000
+        huge["question"] = "Q" * 240
+        self.assertLess(len(self.text(deepthink.messages(huge))), 7000)
 
     def test_picture_is_inline_and_rejected_before_inference_when_blind(self):
         image = "data:image/jpeg;base64,AAAA"
@@ -53,16 +59,66 @@ class DeepThinkTests(unittest.TestCase):
             with patch.object(deepthink.inference, "status", return_value={"sees": True}):
                 deepthink.messages(self.context("board", None))
 
+    def test_picture_is_required(self):
+        with self.assertRaisesRegex(ValueError, "question and a picture"):
+            deepthink.request({"question": "Why?"})
+
     def test_second_pass_uses_same_model_free_text_and_2500_token_cap(self):
         with patch.object(deepthink.inference, "status", return_value={"sees": True}), \
                 patch.object(deepthink.inference, "complete", return_value="<think>hidden</think> A clear answer.") as complete:
             result = deepthink.think(self.context())
         self.assertEqual(result, {"answer": "A clear answer."})
+        self.assertEqual(deepthink.finish("<think>unfinished private reasoning"), "")
         self.assertEqual(complete.call_args.kwargs, {
             "temperature": .65, "tokens": 2500, "timeout": 150, "rank": 9, "thinking": True,
         })
         self.assertLessEqual(len(deepthink.finish("A" * 2000)), 1100)
         self.assertEqual(deepthink.finish("First sentence. " + "Second " * 300), "First sentence.")
+
+    def test_second_pass_obeys_the_remaining_background_deadline(self):
+        context = self.context()
+        context["timeout"] = 18.5
+        with patch.object(deepthink.inference, "complete", return_value="A clear answer.") as complete:
+            deepthink.think(context)
+        self.assertEqual(complete.call_args.kwargs["timeout"], 18.5)
+
+    def test_inference_completion_is_free_text_bounded_and_uses_the_loaded_model(self):
+        seen = {}
+
+        class Server:
+            engine = "server"
+            slots = 3
+
+            def alive(self):
+                return True
+
+            def request(self, path, payload, timeout):
+                seen.update(path=path, payload=payload, timeout=timeout, self=self)
+                return {"choices": [{"message": {"content": "A free-text answer."}, "finish_reason": "stop"}]}
+
+        server = Server()
+        with patch.object(deepthink.inference, "_server", server), patch.object(deepthink.inference, "_gate") as gate:
+            result = deepthink.inference.complete([{"role": "user", "content": "Question"}], tokens=9000, timeout=18.5)
+        self.assertEqual(result, "A free-text answer.")
+        self.assertIs(seen["self"], server)
+        self.assertEqual(seen["path"], "/v1/chat/completions")
+        self.assertEqual(seen["payload"]["max_tokens"], 2500)
+        self.assertEqual(seen["payload"]["chat_template_kwargs"], {"enable_thinking": True})
+        self.assertNotIn("response_format", seen["payload"])
+        gate.enter.assert_called_once_with(9, 3, 18.5)
+        gate.leave.assert_called_once_with(9)
+
+    def test_lm_studio_thinking_flag_reaches_the_existing_loaded_model(self):
+        server = deepthink.inference._Studio("maker/model", "loaded-id", "Loaded", 2, 24000, True, False)
+        with patch.object(deepthink.inference.studio, "request", return_value={"choices": []}) as send:
+            server.request("/v1/chat/completions", {
+                "_allow_thinking": True, "chat_template_kwargs": {"enable_thinking": True},
+            }, timeout=18.5)
+        payload = send.call_args.args[1]
+        self.assertEqual(payload["model"], "loaded-id")
+        self.assertEqual(payload["reasoning_effort"], "high")
+        self.assertNotIn("_allow_thinking", payload)
+        self.assertNotIn("chat_template_kwargs", payload)
 
     def test_resident_turn_accepts_optional_think_object(self):
         seen = {}
@@ -76,6 +132,14 @@ class DeepThinkTests(unittest.TestCase):
         result = resident.turn("reply", context, "A resident.", ask, lambda text: text, "Nia")
         self.assertEqual(result["deepThink"], {"question": "Why?", "picture": "none"})
         self.assertIn("think", seen["schema"]["properties"])
+
+    def test_recall_thought_is_a_resident_turn_control(self):
+        context = {"agency": 2, "name": "Nia", "cast": ["Leo"], "crew": 2, "attention": {},
+                   "source": "host", "channel": "Room", "text": "Recall thought"}
+        result = resident.turn("reply", context, "A resident.",
+                               lambda *args, **kwargs: {"wait": "recall thought"},
+                               lambda text: text, "Nia")
+        self.assertEqual(result["mode"], "recall")
 
 
 if __name__ == "__main__":

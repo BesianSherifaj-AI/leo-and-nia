@@ -21,10 +21,10 @@ export function bodyRecord(s,n,privateTurn=false){
   return !line&&!count&&!pending?'':start+', body results: '+(count>rows.length?count+' total, latest: ':'')+
     (results.join(' · ')||(count?'details unavailable':'none'))+'.'+pending
 }
-export function live(s,n,text,max=420){
+export function live(s,n,text,max=420,privateRow=false){
   const m=s.minds[n];text=clean(text,max)
   if(!m||!text)return
-  storyRow(m,text,s.time,dateText(s),clockStamp(s))
+  storyRow(m,text,s.time,dateText(s),clockStamp(s),privateRow)
 }
 export const size=m=>(m.past||'').length+(m.story||[]).reduce((a,l)=>a+l.length+1,0)
 // How many characters of life one mind may carry. A few residents get a long memory. When more
@@ -43,8 +43,8 @@ export function oldPages(m,limit){
   return i
 }
 export function turnPage(m,count,past){
-  queueArchive(m,m.story.slice(0,count).map((text,i)=>({text,at:m.rowTimes?.[i]})))
-  m.story=m.story.slice(count);m.rowTimes=(m.rowTimes||[]).slice(count);m.rowFirstTimes=(m.rowFirstTimes||[]).slice(count);m.past=clean(past,4600);m.storyRev=(m.storyRev||0)+1
+  queueArchive(m,m.story.slice(0,count).map((text,i)=>({text,at:m.rowTimes?.[i],private:m.rowPrivate?.[i]})))
+  m.story=m.story.slice(count);m.rowTimes=(m.rowTimes||[]).slice(count);m.rowFirstTimes=(m.rowFirstTimes||[]).slice(count);m.rowPrivate=(m.rowPrivate||[]).slice(count);m.past=clean(past,4600);m.storyRev=(m.storyRev||0)+1
 }
 // A private question can bring an earlier notebook entry back into view. The
 // notebook stays in its owner's words, in time order, including later revisions.
@@ -95,8 +95,13 @@ export function recall(s){
     s.mended=1
     for(const m of Object.values(s.minds)){
       const old=(m.story||[]).length;if(!old)continue
+      const historical=m.story.map(l=>l.match(/^(\d{1,2}:\d{2}(?::\d{2})?)/)?.[1]).filter(Boolean).at(-1)
       m.story=m.story.filter(l=>!/It did not work: .*The other one left$/.test(l))
-      if(m.story.length<old){m.story.push(clockStamp(s)+' You learned: the system reported a fault in the Egg that caused some earlier joint actions to fail. That fault was repaired.');m.lastFail='';m.storyRev=(m.storyRev||0)+1}
+      if(m.story.length<old){
+        const stamp=historical?(historical.length===5?historical+':00':historical):clockStamp(s)
+        m.story.push(stamp+' You learned: the system reported a fault in the Egg that caused some earlier joint actions to fail. That fault was repaired.')
+        m.lastFail='';m.storyRev=(m.storyRev||0)+1
+      }
     }
   }
   const two=v=>String(v).padStart(2,'0'),day=d=>['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()]+', '+d.getDate()+' '+['January','February','March','April','May','June','July','August','September','October','November','December'][d.getMonth()]+' '+d.getFullYear()

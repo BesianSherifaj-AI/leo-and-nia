@@ -3,8 +3,17 @@ export const STORY_ROWS = 160
 export const ARCHIVE_BATCH = 80
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim()
 const terms = value => new Set((clean(value).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(x => x.length < 48))
+const termCache = new Map()
+function cachedTerms(value) {
+  const key = rowText(value).toLowerCase()
+  if (termCache.has(key)) { const found = termCache.get(key); termCache.delete(key); termCache.set(key, found); return found }
+  const found = terms(key)
+  termCache.set(key, found)
+  if (termCache.size > 512) termCache.delete(termCache.keys().next().value)
+  return found
+}
 function similarity(a, b) {
-  const x = terms(a), y = terms(b)
+  const x = cachedTerms(a), y = cachedTerms(b)
   if (!x.size || !y.size) return 0
   let same = 0
   for (const word of x) if (y.has(word)) same++
@@ -15,7 +24,9 @@ function repeatCount(row) { return +(row.match(/ \(x(\d+), last \d{1,2}:\d{2}\)$
 
 export function upgradeMind(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return {}
-  if (m.memoryVersion === 1) return m
+  if (m.memoryVersion === 3) return m
+  const legacyMemory = m.memoryVersion === 1 || m.memoryVersion === 2
+  const unversionedMemory = m.memoryVersion == null
   if (!Array.isArray(m.story)) m.story = []
   if (!Array.isArray(m.rowTimes)) m.rowTimes = Array(m.story.length).fill(null)
   if (m.rowTimes.length < m.story.length) m.rowTimes = [...Array(m.story.length - m.rowTimes.length).fill(null), ...m.rowTimes]
@@ -23,16 +34,31 @@ export function upgradeMind(m) {
   if (!Array.isArray(m.rowFirstTimes)) m.rowFirstTimes = [...m.rowTimes]
   if (m.rowFirstTimes.length < m.story.length) m.rowFirstTimes = [...Array(m.story.length - m.rowFirstTimes.length).fill(null), ...m.rowFirstTimes]
   if (m.rowFirstTimes.length > m.story.length) m.rowFirstTimes = m.story.length ? m.rowFirstTimes.slice(-m.story.length) : []
+  if (!Array.isArray(m.rowPrivate)) m.rowPrivate = m.story.map(row => /^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(String(row)))
+  if (m.rowPrivate.length < m.story.length) m.rowPrivate = [...Array(m.story.length - m.rowPrivate.length).fill(false), ...m.rowPrivate]
+  if (m.rowPrivate.length > m.story.length) m.rowPrivate = m.story.length ? m.rowPrivate.slice(-m.story.length) : []
+  if (legacyMemory && m.rowPrivate.some(Boolean)) m.privateHistoryUncertain = true
   if (!Array.isArray(m.archivePending)) m.archivePending = []
   if (!Array.isArray(m.today)) m.today = []
   if (!Array.isArray(m.long)) m.long = []
   if (!Array.isArray(m.repeatFacts)) m.repeatFacts = []
+  if (!Array.isArray(m.book)) m.book = []
+  if (unversionedMemory && (m.past || m.long.length || m.pages)) m.privateHistoryUncertain = true
+  if (!m.pages || typeof m.pages !== 'object' || Array.isArray(m.pages)) m.pages = {self:'', people:[], places:[], skills:[]}
+  m.pages.self = clean(m.pages.self).slice(0, 800)
+  for (const key of ['people','places','skills']) m.pages[key] = Array.isArray(m.pages[key]) ? m.pages[key].map(q => clean(q).slice(0, 220)).filter(Boolean).slice(-12) : []
+  if (legacyMemory && (m.past || m.long.length || m.pages.self || m.pages.people.length || m.pages.places.length || m.pages.skills.length)) m.privateHistoryUncertain = true
   m.archivePending = m.archivePending.map(row => typeof row === 'string' ? {text:row,at:null} : row).filter(row => row && typeof row.text === 'string')
+  if (m.archivePending.some(row => /^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text))) m.privateHistoryUncertain = true
+  const privateTexts = new Set(m.story.filter((row, i) => m.rowPrivate[i]).map(rowText))
+  if (privateTexts.size) m.today = m.today.filter(row => !privateTexts.has(rowText(row)))
   m.todayDay ??= ''
   m.reviewDay ??= ''
   if (!Number.isFinite(m.reviewAt) || m.reviewAt <= 0) m.reviewAt = Date.now()
   m.reviewPending ??= false
-  m.memoryVersion = 1
+  if (legacyMemory) m.reviewPending = false
+  m.reviewAttemptDay ??= ''
+  m.memoryVersion = 3
   return m
 }
 
@@ -41,11 +67,11 @@ export function queueArchive(m, rows) {
   m.archivePending ??= []
   for (const row of rows) {
     const text = String(typeof row === 'object' ? row.text || '' : row || '').slice(0, 620)
-    if (text) m.archivePending.push({text, at: Number.isFinite(row?.at) ? row.at : null})
+    if (text) m.archivePending.push({text, at: Number.isFinite(row?.at) ? row.at : null, private:row?.private === true})
   }
 }
 
-export function storyRow(m, line, at, day, nowLabel) {
+export function storyRow(m, line, at, day, nowLabel, privateRow = false) {
   upgradeMind(m)
   line = clean(line).slice(0, 620)
   if (!line) return false
@@ -53,6 +79,7 @@ export function storyRow(m, line, at, day, nowLabel) {
     const then = m.rowTimes[i]
     if (Number.isFinite(then) && at - then > 540) break
     if (then == null || at - then < 0 || at - then > 540) continue
+    if (!!m.rowPrivate[i] !== !!privateRow) continue
     const old = rowText(m.story[i])
     if (similarity(old, line) < .86) continue
     const count = repeatCount(m.story[i]) + 1
@@ -61,7 +88,7 @@ export function storyRow(m, line, at, day, nowLabel) {
     if (count >= 3) {
       const key = old.toLowerCase()
       const first = m.rowFirstTimes[i] ?? then
-      m.repeatFacts = [{key, firstAt:first, text: `You said almost the same thing ${count} times in ${Math.max(1, Math.ceil((at - first) / 60))} minutes.`, at}]
+      m.repeatFacts = [{key, firstAt:first, text: `You said almost the same thing ${count} times in ${Math.max(1, Math.ceil((at - first) / 60))} minutes.`, at, private:!!privateRow}]
     }
     return false
   }
@@ -70,18 +97,22 @@ export function storyRow(m, line, at, day, nowLabel) {
     m.story.push('— ' + day + ' —')
     m.rowTimes.push(at)
     m.rowFirstTimes.push(at)
+    m.rowPrivate.push(false)
   }
   m.story.push(nowLabel + ' ' + line)
   m.rowTimes.push(at)
   m.rowFirstTimes.push(at)
-  if (m.todayDay !== day) { m.today = []; m.todayDay = day }
-  m.today.push(nowLabel + ' ' + line)
-  if (m.today.length > 24) m.today.splice(0, m.today.length - 24)
+  m.rowPrivate.push(!!privateRow)
+  if (!privateRow) {
+    if (m.todayDay !== day) { m.today = []; m.todayDay = day }
+    m.today.push(nowLabel + ' ' + line)
+    if (m.today.length > 24) m.today.splice(0, m.today.length - 24)
+  }
   if (m.story.length > STORY_ROWS) {
     const count = m.story.length - STORY_ROWS
-    const old = m.story.splice(0, count), times = m.rowTimes.splice(0, count)
+    const old = m.story.splice(0, count), times = m.rowTimes.splice(0, count), privates = m.rowPrivate.splice(0, count)
     m.rowFirstTimes.splice(0, count)
-    m.archivePending.push(...old.map((text, i) => ({text, at: times[i]})).filter(q => !/^— .+ —$/.test(q.text)))
+    m.archivePending.push(...old.map((text, i) => ({text, at: times[i], private:privates[i]})).filter(q => !/^— .+ —$/.test(q.text)))
   }
   m.storyRev = (m.storyRev || 0) + 1
   return true
@@ -96,17 +127,26 @@ export function archiveAck(m, count) {
 
 export function reviewDue(m, day, now = Date.now(), asleep = false) {
   upgradeMind(m)
-  if (m.reviewPending || !m.today.length) return false
-  if (asleep ? m.reviewDay === day : now - m.reviewAt < 90 * 60 * 1000) return false
+  if (m.reviewPending || m.reviewDay === day || m.reviewAttemptDay === day || !m.today.length) return false
+  if (!asleep && now - m.reviewAt < 90 * 60 * 1000) return false
   m.reviewPending = true
   m.reviewPendingDay = day
+  m.reviewAttemptDay = day
   return true
 }
 export function finishReview(m, day, answer, now = Date.now()) {
   upgradeMind(m)
   const lines = value => Array.isArray(value) ? value.map(q => clean(q).slice(0, 220)).filter(Boolean).slice(0, 12) : []
   const keep = lines(answer?.keep), change = lines(answer?.change)
+  const retained = new Set(keep)
+  queueArchive(m, m.today.filter(text => !retained.has(text)).map(text => ({text, at: m.rowTimes?.[m.story.indexOf(text)] ?? null})))
   m.today = [...keep].slice(-24)
+  const pages = answer?.pages || {}
+  if (typeof pages.self === 'string' && clean(pages.self)) m.pages.self = clean(pages.self).slice(0, 800)
+  for (const key of ['people','places','skills']) {
+    const add = lines(pages[key])
+    if (add.length) m.pages[key] = [...new Set([...(m.pages[key] || []), ...add])].slice(-12)
+  }
   for (const text of change) {
     const key = [...terms(text)][0]
     const index = key ? m.long.findIndex(row => terms(row.text).has(key)) : -1
@@ -120,7 +160,7 @@ export function finishReview(m, day, answer, now = Date.now()) {
   m.reviewPending = false
   delete m.reviewPendingDay
 }
-export function failReview(m) { m.reviewPending = false; delete m.reviewPendingDay }
+export function failReview(m) { m.reviewPending = false; m.reviewAt = Date.now(); delete m.reviewPendingDay }
 export function forgetMemory(m, word) {
   upgradeMind(m)
   const query = terms(word)
@@ -129,16 +169,24 @@ export function forgetMemory(m, word) {
     const have = terms(value)
     return [...query].every(term => have.has(term))
   }
-  const before = m.story.length + m.today.length + m.long.length + (m.past ? 1 : 0)
-  const kept = m.story.map((text, index) => ({text, at: m.rowTimes[index], firstAt:m.rowFirstTimes[index]})).filter(row => !matches(rowText(row.text)))
+  const before = m.story.length + m.today.length + m.long.length + m.book.length + (m.past ? 1 : 0) + (m.pages.self ? 1 : 0)
+  const kept = m.story.map((text, index) => ({text, at: m.rowTimes[index], firstAt:m.rowFirstTimes[index], private:m.rowPrivate[index]})).filter(row => !matches(rowText(row.text)))
   m.story = kept.map(row => row.text)
   m.rowTimes = kept.map(row => row.at)
   m.rowFirstTimes = kept.map(row => row.firstAt)
+  m.rowPrivate = kept.map(row => row.private)
   m.today = m.today.filter(text => !matches(text))
   m.long = m.long.filter(row => !matches(row.text))
-  if (m.past && matches(m.past)) m.past = ''
+  m.book = m.book.filter(row => !matches(row.text))
+  for (const key of ['people','places','skills']) m.pages[key] = m.pages[key].filter(text => !matches(text))
+  if (m.pages.self && matches(m.pages.self)) m.pages.self = ''
+  if (m.past) {
+    const lines = m.past.split(/(?<=[.!?])\s+/).filter(line => !matches(line))
+    m.past = lines.join(' ').slice(-4600)
+  }
   m.repeatFacts = m.repeatFacts.filter(row => !matches(row.text))
   m.archiveRecall = (m.archiveRecall || []).filter(row => !matches(row.text))
+  m.privateArchiveRecall = (m.privateArchiveRecall || []).filter(row => !matches(row.text))
   m.storyRev = (m.storyRev || 0) + 1
-  return before - (m.story.length + m.today.length + m.long.length + (m.past ? 1 : 0))
+  return before - (m.story.length + m.today.length + m.long.length + m.book.length + (m.past ? 1 : 0) + (m.pages.self ? 1 : 0))
 }
