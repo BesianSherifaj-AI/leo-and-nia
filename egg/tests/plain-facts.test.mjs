@@ -9,6 +9,7 @@ import {written,geometry} from '../web/strokes.js'
 import {bareProgram,runProgram} from '../web/chips.js'
 import {musicCommand} from '../web/band.js'
 import {sheet} from '../web/sheet.js'
+import {editRefused,apply as workApply} from '../web/workshop.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
@@ -245,4 +246,26 @@ test('a song that was never saved is not a failed save',()=>{
   const s=createWorld()
   musicCommand(s,'Leo',{action:'write',abc:'M:4/4\nL:1/4\nK:C\nV:1 instrument=piano\nC D E F|'})
   assert.throws(()=>musicCommand(s,'Leo',{action:'open',title:'Guessing Game'}),/No saved song titled “Guessing Game”\. open with a title opens a saved song\. Saved: none\. Your open draft is “Untitled”, not saved\. Action save with a title stores it\./)
+})
+test('a wheel can be put on the end of an axle in the line that adds it',()=>{
+  const ops=sheet(['new assembly cart','add f frame','add a axle on f bottom','add w wheel on a.b','add v wheel fit a.a'])
+  const links=ops.filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.ok(links.includes('a.b w.shaft')&&links.includes('a.a v.shaft'),links.join(', '))
+  const [w,v]=['w','v'].map(id=>ops.find(q=>q.id===id).at)
+  assert.ok(Math.hypot(...w.map((x,i)=>x-v[i]))>.03)
+  assert.throws(()=>sheet(['add f frame','add a axle on f bottom','add b battery on a.b']),/A battery has no shaft pin to put on a\.b\. Its pins:/)
+  assert.throws(()=>sheet(['add f frame','add m motor on f top glue']),/Unknown add option glue\. After the kind come: on PART FACE/)
+  assert.equal(written({d:'path d M75 45 L75 49'}).d,'M75 45 L75 49')
+})
+test('line numbers mean the refused sheet while the workshop is open',()=>{
+  const s=createWorld();s.people.Leo.x=-5.22;s.people.Leo.z=-1.15
+  const sent=editRefused(s,'Leo','2','add f frame')
+  assert.equal(sent,null)
+  const bad=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly cart; add f frame; power f; test'}]})
+  assert.equal(bad.ok,false,bad.text)
+  assert.match(editRefused(s,'Leo','x','').error,/refused sheet with lines 1 to 4/)
+  const next=editRefused(s,'Leo','lines 3 to 3','add b battery on f top; add m motor on f left; power b m')
+  assert.equal(next.workshop.ops[0].text,'new assembly cart; add f frame; add b battery on f top; add m motor on f left; power b m; test')
+  const good=workApply(s,'Leo',next.workshop)
+  assert.equal(good.ok,true,good.text)
 })

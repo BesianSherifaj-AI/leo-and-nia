@@ -33,7 +33,7 @@ export function written(t){
   const text=typeof t?.d==='string'?t.d.trim():''
   if(!text||text.length>2400||/^text\s/i.test(text))return t
   // An unquoted path runs to the end of the text, spaces and all.
-  const bare=/^<?\s*path\s+d\s*=\s*([Mm][^"'=<>]*)$/i.exec(text)
+  const bare=/^<?\s*path\s+d\s*(?:=\s*|\s)([Mm][^"'=<>]*)$/i.exec(text)
   if(bare)return {...t,d:bare[1].trim()}
   const op=/^<?\s*(path|line|rect|circle|ellipse|polygon)\b/i.exec(text)?.[1].toLowerCase()
   const found={},rest=text.replace(/([a-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'\/>]+))/gi,(_,k,a,b,c)=>{found[k.toLowerCase()]=(a??b??c).trim();return ' '})
