@@ -73,7 +73,24 @@ function wholeSheet(rows,previous){
   const numbered=/^\d/.test(rows[0]||''),known=new Set((previous||[]).map(added_).filter(Boolean)),ids=plain.map(added_).filter(Boolean)
   if(plain.length<4||!closes(plain.at(-1))||!plain.some(opens)&&!previous?.some(opens))return
   if(!numbered&&!opens(plain[0])&&!(ids.length&&ids.some(id=>known.has(id))))return
-  return plain.some(opens)?plain:[previous.find(opens),...plain]
+  if(plain.some(opens))return plain
+  // A part that is still used but not written again keeps its earlier line.
+  const used=new Set(plain.flatMap(r=>/^(?:wire|connect|power|mount|fit|snap|add)\b/i.test(r)?r.split(/[\s,=]+|->/).slice(1).map(w=>w.split('.')[0]):[]))
+  const kept=previous.filter(r=>{const id=added_(r);return id&&used.has(id)&&!ids.includes(id)})
+  return Object.assign([previous.find(opens),...kept,...plain],{told:kept.length?['Kept from the earlier sheet, because it is still used: '+kept.join('; ')+'.']:[]})
+}
+// "revise; 9 add m motor 0 0 -0.6" while line 4 adds m already: the newer words count, in the place of the old ones.
+function newerWords(next,fresh){
+  const told=[],kind=r=>/^add\s+[\w-]+\s+(\w+)/i.exec(r)?.[1]?.toLowerCase()
+  for(const id of new Set(fresh.map(added_).filter(Boolean))){
+    const at=next.map((r,i)=>added_(r)===id&&kind(r)?i:-1).filter(i=>i>=0)
+    if(at.length<2||new Set(at.map(i=>kind(next[i]))).size>1||next.some((r,i)=>i>at[0]&&i<at.at(-1)&&new RegExp('^remove\\s+'+id+'\\b','i').test(r)))continue
+    const word=at.map(i=>next[i]).findLast(r=>fresh.includes(r)),old=at.map(i=>next[i]).find(r=>r!==word)
+    for(const i of at)next[i]=''
+    next[at[0]]=word
+    if(old)told.push(id+' was in the sheet already. “'+word+'” took the place of “'+old+'”.')
+  }
+  return told
 }
 export function lines(text,previous){
   if(typeof text!=='string'||text.length>6000)throw Error('Sheet limit is 6000 characters.')
@@ -83,10 +100,11 @@ export function lines(text,previous){
     const whole=wholeSheet(rows.slice(1),previous)
     if(whole)return whole.length>80?lines(whole.join(';')):whole
     if(!previous?.length)throw Error('There is no earlier sheet to revise. A sheet begins with new assembly NAME.')
-    const next=previous.slice(),added=[]
+    const next=previous.slice(),added=[],fresh=[]
     for(const edit of rows.slice(1)){
       if(edit==='revise')continue
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
+      fresh.push(m?m[2]:edit)
       if(!m){next.push(edit);continue}
       if(m[1]==='+'){added.push(m[2]);continue}
       const index=Number(m[1])-1
@@ -103,11 +121,12 @@ export function lines(text,previous){
       while(end&&(!next[end-1]&&rank(line)<2||rank(next[end-1]||'')>rank(line)))end--
       next.splice(end,0,line)
     }
+    const told=newerWords(next,fresh)
     rows=next.filter(Boolean)
     // A part whose line was written over is missed later on. Keep where it stood.
     const adds=added_,lost={}
     previous.forEach((r,i)=>{const id=adds(r);if(id&&!next.some(q=>adds(q)===id))lost[id]='Line '+(i+1)+' was “'+r+'” until your revise '+(next[i]?'wrote “'+next[i]+'” there. ':'deleted it. ')})
-    Object.defineProperty(rows,'lost',{value:lost})
+    Object.defineProperty(rows,'lost',{value:lost});Object.defineProperty(rows,'told',{value:told})
   }
   if(rows.join(';').length>6000)throw Error('Sheet limit is 6000 characters.')
   if(!rows.length||rows.length>80)throw Error('Use 1 to 80 commands.')
@@ -115,6 +134,7 @@ export function lines(text,previous){
 }
 export function sheet(rows,initial,shelf={},notices=[]){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
+  notices.push(...rows.told||[])
   let later=()=>''
   function find(id){
     if(!parts.has(id))throw Error('No part '+id+'. '+(rows.lost?.[id]||'')+later(id)+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
@@ -446,6 +466,8 @@ export function sheet(rows,initial,shelf={},notices=[]){
         }
         partSpec(p)
         if(base){p.at=faceOffset(base,p,face,u,v);if(!u&&!v)unplaced.add(id)}
+        // Added without any place, it may still go where a shaft wants it, also after mount.
+        else if(kind!=='frame'&&!axis&&!hose&&!p.at.some(Boolean))unplaced.add(id)
         if(axis)p.at=fit(axis.part,axis.pin,p,axis.own)
         if(hose)p.at=faceOffset(find(tap),p,hose.face)
         parts.set(id,p);ops.push(p)
@@ -537,11 +559,17 @@ export function sheet(rows,initial,shelf={},notices=[]){
         const fixed=id=>links.some(l=>l.a===id+'.mount'||l.b===id+'.mount')&&!placed.has(id)&&!unplaced.has(id)||find(id).kind==='frame'
         const held=line.includes(first)||line.slice(1).some(fixed)
         // When the wheels have their place already, the motor nobody placed comes to them.
-        const turn=held&&line.length>1&&!line.includes(first)&&!lead.some(fixed)
+        // Neither may a new fit pull a wheel off the axle it already sits on. The single part comes, wherever it was put.
+        const turn=held&&line.length>1&&!line.includes(first)&&!lead.slice(1).some(fixed)
         const along=[...(turn?lead:held?[second]:line)],goal=turn?first:second
         const target=turn?fit(part,pinB,find(first),pinA):at,by=target.map((v,k)=>v-(find(goal).at?.[k]||0))
+        // A place the builder chose is never left in silence.
+        const at3=v=>(v||[0,0,0]).map(n=>+n.toFixed(3)).join(' ')
+        if(turn&&fixed(first)&&Math.hypot(...by)>.001)notices.push(first+' left its place '+at3(find(first).at)+' for '+at3(target)+', onto '+b+'. '+second+' already turns with '+line.slice(1).join(', ')+' and stays.')
+        else{
         const came=along.filter(id=>unplaced.has(id)&&!placed.has(id))
         if((turn||along.length>1)&&came.length&&Math.hypot(...by)>.001)notices.push(along.join(', ')+(along.length>1?' move':' moves')+' to '+(turn?b:a)+(along.length>1?' as one piece.':'.'))
+        }
         // What hangs on a rope or rod goes where its winch goes.
         for(const id of along)for(const l of links)for(const [x,y] of [[l.a,l.b],[l.b,l.a]]){
           const [from,key]=x.split('.'),to=y.split('.')[0]

@@ -130,7 +130,8 @@ export async function modelCommand(s,by,cmd,run=runModel){
     if(s.modelDrafts?.[by]!==d)fail('The draft was closed during the build.')
     if(model&&JSON.stringify(model).length>330000)fail('Too much mesh data. Reduce detail or part count.')
     d.edit=next;d.model=model;d.undo=undo;d.redo=redo;d.rev++;delete d.failedSource
-    d.changed=op!=='load'
+    // The very same shape once more is still the saved one.
+    if(op!=='build'||next.source!==edit.source||next.strokes!==edit.strokes)d.changed=op!=='load'
     return result(true,model?.text||'Empty Model.')
   }catch(e){
     if(cmd?.op==='build'&&typeof cmd.source==='string'&&cmd.source.length<=16000&&(!cmd.rev||cmd.rev===d.rev))d.failedSource=cmd.source

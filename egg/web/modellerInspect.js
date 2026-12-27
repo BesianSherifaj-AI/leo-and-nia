@@ -79,13 +79,14 @@ function loose(solids){
 export function inspectModel(parts,shown,materials,substance){
   const box=bounds(parts),{lo,size}=box,trees=[],candidates=new Map(),posts=[]
   const pitch=Math.max(.12,box.span/14)
-  let volume=0,kg=0,holes=0,over=0,area=0,wall=Infinity,where,support=0,estimate=false,shells=0,hollow=0
+  let volume=0,kg=0,holes=0,over=0,area=0,wall=Infinity,where,support=0,estimate=false,shells=0
+  const hollows=[]
   const solids=[]
   for(const [j,part] of parts.entries()){
     const m=shown[j].m,mat=part.finish=finish(part.material,materials,substance),vol=m.volume()
     volume+=vol;kg+=vol*mat.density/1e6;estimate||=mat.estimate
     const components=m.decompose()
-    for(const c of components){holes+=Math.max(0,c.genus());shells++;if(c.volume()<0)hollow++;else solids.push(c)}
+    for(const c of components){shells++;if(c.volume()<0)hollows.push(c);else{holes+=Math.max(0,c.genus());solids.push(c)}}
     const {p,ix}=unpack(part),hit=tree(p,ix),step=Math.ceil(ix.length/3/180)
     trees.push(hit)
     for(let i=0;i<ix.length;i+=3){
@@ -118,7 +119,7 @@ export function inspectModel(parts,shown,materials,substance){
   const whole=!pieces.length?solids.length+' solids':pieces.length===1?'all in one piece':
     pieces.length+' separate pieces that do not touch each other, '+(near<Infinity?'nearest gap '+round(near*10)+' mm':'apart')+': '+pieces.slice(0,4).map(reach).join(' | ')+(pieces.length>4?' | …':'')+' cm'
   const text=size.map(round).join(' × ')+' cm · mesh ~'+round(volume)+' cm³ · ~'+round(kg)+' kg'+(estimate?' (default density 1200 kg/m³)':parts.length===1?' ('+parts[0].material+', '+parts[0].finish.density+' kg/m³)':'')+
-    ' · '+whole+' · '+(holes?holes+(holes===1?' hole goes':' holes go')+' right through':'no hole goes right through')+(hollow?' · '+hollow+' closed hollow'+(hollow>1?'s':'')+' inside':'')+' · '+(mm===null?'wall unknown':(mm<1.2?'thin wall ':'sampled wall ')+mm+' mm'+(mm<1.2?' on '+where:''))+
+    ' · '+whole+' · '+(holes?holes+(holes===1?' hole goes':' holes go')+' right through':'no hole goes right through')+(hollows.length?' · '+hollows.length+' hollow'+(hollows.length>1?'s':'')+' inside, shut on every side, nothing gets in'+(hollows.length>1?'. The biggest: ':': ')+reach(hollows.sort((a,b)=>a.volume()-b.volume())[0].boundingBox())+' cm':'')+' · '+(mm===null?'wall unknown':(mm<1.2?'thin wall ':'sampled wall ')+mm+' mm'+(mm<1.2?' on '+where:''))+
     ' · '+pct+'% overhang >45° · ~'+round(support)+' cm³ supports.'+(parts.length>1?' Part totals include overlaps.':'')
   return {box,volume,kg,holes,mm,where,pct,support,posts,shells,pieces:pieces.length,text}
 }

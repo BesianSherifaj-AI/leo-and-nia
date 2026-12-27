@@ -448,6 +448,8 @@ function keepSheet(w,n,rows){
   const old=lastSheet(w,n),starts=/^new\s/i.test(rows[0]),open=old?.filter(t=>!/^(?:stand|test|save|build)\b/i.test(t))
   // Lines added to the open design continue its sheet.
   const all=starts?rows.slice():open&&rows.every(t=>/^(?:stand|test|save|build)\b/i.test(t))?old:open?[...open,...rows]:null
+  // The closing lines of earlier rounds would pile up, only the last of each kind still says something.
+  if(all)for(const end of ['stand','test','save','build']){const at=all.map((t,i)=>new RegExp('^'+end+'\\b','i').test(t)?i:-1).filter(i=>i>=0).slice(0,-1);for(const i of at.reverse())all.splice(i,1)}
   if(all&&all.length<=80&&all.join(';').length<=6000)accepted.get(w).set(n,all)
   else accepted.get(w).delete(n)
 }

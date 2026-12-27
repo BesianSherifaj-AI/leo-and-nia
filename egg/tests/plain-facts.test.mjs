@@ -602,8 +602,9 @@ test('fitting a wheel to a motor brings the axle and the other wheel along',()=>
   const works='add b battery on f top; add l lever on f top 0.06 0; power b m l; wire l.out m.in; test'
   const loose=ask(start+'add a axle; add wL wheel on a left 0 0; add wR wheel on a right 0 0'+end+works)
   assert.equal(loose.ok,true,loose.text)
-  // An axle and a motor that were both given their place stay there, and the gap is told with both names.
-  assert.match(ask(start.replace('bottom 0 0','bottom 0 -0.05')+'add a axle on f bottom 0.05 0; add wL wheel on a left; add wR wheel on a right'+end+works).text,/a\.a shaft gap [\d.]+ m to wL\.shaft/)
+  // An axle and a motor that were both given their place: the wheels stay on their axle, the motor comes, and that is said.
+  const both=ask(start.replace('bottom 0 0','bottom 0 -0.05')+'add a axle on f bottom 0.05 0; add wL wheel on a left; add wR wheel on a right'+end+works)
+  assert.equal(both.ok,true,both.text);assert.match(both.text,/m left its place 0 -0\.\d+ -0\.05 for [-\d. ]+, onto wL\.through\. wL already turns with a, wR and stays\./)
 })
 test('a line number behind the end continues the sheet',()=>{
   assert.deepEqual(lines('revise; 9 test; 10 save',['new assembly v','add f frame']),['new assembly v','add f frame','test','save'])
@@ -861,8 +862,9 @@ test('an axle with both wheels on it comes to the motor as one piece, or the mot
   for(const join of ['fit m.shaft a.a','fit a.b m.shaft']){const c=build('','',join);c.check();assert.ok(Math.abs(apart(c)-.06)<.002,join+' '+apart(c))}
   // The axle has a chosen place, so the motor comes along.
   const held=build('',' 0.02 0.08');held.check();assert.deepEqual(held.at('a').map(v=>+v.toFixed(3)),[.02,-.019,.08]);assert.ok(Math.abs(held.at('m')[2]-.08)<.001);assert.match(held.notes,/m moves to w1\.through\./)
-  // Both places were chosen. Nothing is moved behind the builder's back, the gap is told.
-  assert.throws(()=>build(' 0 -0.05',' 0.02 0.08').check(),/shaft gap/)
+  // Both places were chosen. The later line counts, no wheel is torn off its axle, and nothing moves behind the builder's back.
+  const chosen=build(' 0 -0.05',' 0.02 0.08');chosen.check();assert.deepEqual(chosen.at('a').map(v=>+v.toFixed(3)),[.02,-.019,.08])
+  assert.match(chosen.notes,/m left its place 0 -0\.\d+ -0\.05 for [-\d. ]+, onto w1\.through\. w1 already turns with a, w2 and stays\./);assert.ok(Math.abs(apart(chosen)-.06)<.002)
 })
 test('a seated person looks and points, and what lies in the own hand is looked at with the head',()=>{
   const act=(s,ops)=>{enqueue(s,'Leo',ops);const p=s.people.Leo;for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05);return s.minds.Leo.result}
@@ -987,10 +989,11 @@ test('a 3D draft says that it is unsaved, and the saved one how it becomes real'
   const {buildModel}=await import('../web/modellerKernel.js'),was=globalThis.Worker
   t.after(()=>{if(was)globalThis.Worker=was;else delete globalThis.Worker})
   globalThis.Worker=class{postMessage(d){let data;try{data={model:buildModel(lib,d)}}catch(e){data={error:e.message}}this.onmessage({data})}terminate(){}}
-  const got=await session([{do:'open app',name:'model'},{do:'model build',name:'brick',program:'box(3,2,1)'},{do:'model inspect'},{do:'model inspect'},{do:'model save',name:'brick'},{do:'model inspect'}],'Make a brick')
+  const got=await session([{do:'open app',name:'model'},{do:'model build',name:'brick',program:'box(3,2,1)'},{do:'model inspect'},{do:'model inspect'},{do:'model save',name:'brick'},{do:'model inspect'},{do:'model build',name:'brick',program:'box(3,2,1)'},{do:'model build',name:'brick',program:'box(3,2,2)'}],'Make a brick')
   const unsaved=/Not saved yet\. \{"do":"model save","name":"NAME"\} keeps it, then \{"do":"model print","name":"NAME"\} makes the real thing\./
   assert.match(got[1][1],unsaved);assert.match(got[2][1],unsaved);assert.match(got[3][1],/Same result 2 times, nothing has changed in between\./)
   assert.match(got[4][1],/^Saved [^]*\{"do":"model print","name":"brick"\} makes the real thing\./);assert.doesNotMatch(got[5][1],/Not saved yet/)
+  assert.doesNotMatch(got[6][1],/Not saved yet/);assert.match(got[7][1],unsaved)
 })
 test('several lever lines in one go each move the real handle and are each read',async()=>{
   const car='new assembly car; add f frame; add m motor on f bottom; add a axle on f bottom; add w wheel on a.a; add b battery on f top; add l lever on f top; power b m; wire l.out m.in; fit m.shaft a.b; test; save; build'
@@ -1002,6 +1005,29 @@ test('a part added twice in the same words is there once, another kind under its
   const notices=[],ops=sheet(lines('new assembly a; add f frame; add b battery on f top; add b battery; test'),undefined,{},notices),add=(ops.ops||ops).filter(q=>q.op==='add'&&q.id==='b')
   assert.equal(add.length,1);assert.match(notices.join(' '),/b is there already, the second “add b battery” was left out/)
   assert.throws(()=>sheet(lines('new assembly a; add f frame; add b battery on f top; add b lamp; test')),/Part b already exists/)
+})
+test('a car whose parts were all given a place, or none at all, is joined and built',()=>{
+  const end='; power b m; wire lv.out m.in; fit a1.a w1.shaft; fit a1.b w2.shaft; ',head='new assembly vehicle; add fr frame; ',all='; mount fr m b w1 w2 a1 lv'
+  const places=wide=>'add m motor 0 0.08 0; add b battery 0 0.08 -0.12; add w1 wheel -'+wide+' 0.06 0; add w2 wheel '+wide+' 0.06 0; add a1 axle 0 0.06 0; add lv lever 0 0.13 -0.12'
+  for(const text of [head+'add m motor; add b battery; add w1 wheel; add w2 wheel; add a1 axle; add lv lever'+all+end+'fit m.shaft a1.b',head+places(.1)+all+end+'fit m.shaft a1.a',head+places(.06)+all+end+'fit m.shaft a1.b',head+places(.06)+all+'; fit m.shaft a1.a'+end]){
+    const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+    const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:text+'; test; save; build'}]});assert.equal(r.ok,true,r.text);assert.ok(r.job,text)
+  }
+})
+test('a part written again in a revise takes its new place, a used one keeps its line',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const run=text=>workApply(s,'Leo',{rev:s.work?.drafts?.Leo?.rev||0,ops:[{op:'sheet',text}]}),at=(r,id)=>r.job.thing.parts.find(p=>p.id===id).at.map(v=>+v.toFixed(2))
+  assert.ok(run('new assembly wireless; add bat1 battery; add tx1 transmitter; add rx1 receiver; add mot1 motor; power bat1 tx1 rx1 mot1; wire bat1.plus tx1.in; wire rx1.out mot1.in; test; save; build').job)
+  const whole=run('revise; add tx1 transmitter 0 0 0; add rx1 receiver 0 0 -0.3; add mot1 motor on rx1 top; power bat1 tx1 rx1 mot1; wire bat1.plus tx1.in; wire rx1.out mot1.in; test; save; build')
+  assert.ok(whole.job,whole.text);assert.match(whole.text,/Kept from the earlier sheet, because it is still used: add bat1 battery\./)
+  const moved=run('revise; + add mot1 motor 0 0 -0.2; test; save; build')
+  assert.ok(moved.job,moved.text);assert.deepEqual(at(moved,'mot1'),[0,0,-.2]);assert.match(moved.text,/“add mot1 motor 0 0 -0\.2” took the place of “add mot1 motor on rx1 top”/)
+  const far=run('revise; 9 add rx1 receiver 0 0 -0.25 channel 9; test; save; build')
+  assert.ok(far.job,far.text);assert.equal(far.job.thing.parts.find(p=>p.id==='rx1').params.channel,9)
+  // The remembered sheet names test, save and build once each, however many rounds it saw.
+  const sheetNow=context(s,'Leo').summary;for(const end of ['test','save','build'])assert.equal(sheetNow.match(new RegExp('^\\d+ '+end+'$','gm'))?.length,1,sheetNow)
+  // Another kind under the same name is no update.
+  assert.match(run('revise; + add rx1 lamp; test').text,/Part rx1 already exists/)
 })
 test('a receiver has no lever, and the answer says where one comes from',()=>{
   const start='new assembly r; add f frame; add r1 receiver on f top; add m motor on f bottom; '

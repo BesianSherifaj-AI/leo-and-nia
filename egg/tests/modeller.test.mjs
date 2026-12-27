@@ -85,7 +85,9 @@ ring = move(rotate(torus(2.4, .6, 48, 24), 90, 0, 0), 3.4, 0, 0)
 show(union(cup, difference(ring, move(box(10, 10, 10), ${cut}, 0, 0))), "mug", "ceramic")`
   assert.match(read(mug(-1)),/2 separate pieces that do not touch each other, nearest gap 5 mm: x -3\.5 to 3\.5, y -4\.5 to 4\.5, z -3\.5 to 3\.5 \| x 4 to 6\.4, /)
   assert.match(read(mug(-1.7)),/all in one piece · 1 hole goes right through/)
-  assert.match(read('show(difference(sphere(4), sphere(3)), "ball", "steel")'),/all in one piece · no hole goes right through · 1 closed hollow inside/)
+  assert.match(read('show(difference(sphere(4), sphere(3)), "ball", "steel")'),/all in one piece · no hole goes right through · 1 hollow inside, shut on every side, nothing gets in: x -3 to 3, y -3 to 3, z -3 to 3 cm/)
+  // A ring that is hollow inside has one hole, not two.
+  assert.match(read('show(difference(torus(4, 1, 32, 16), torus(4, .6, 32, 16)), "tyre", "steel")'),/1 hole goes right through · 1 hollow inside/)
   // Two layers that lie on each other hang together, two with air between them do not.
   assert.match(read('show(box(2,2,2), "a", "oak")\nshow(move(box(2,2,2),0,2,0), "b", "oak")'),/all in one piece/)
   assert.match(read('show(box(2,2,2), "a", "oak")\nshow(move(box(2,2,2),0,3,0), "b", "oak")'),/2 separate pieces[^]*nearest gap 10 mm/)
