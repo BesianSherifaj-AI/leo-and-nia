@@ -88,7 +88,7 @@ function smooth(t){
   return t*t*(3-2*t)
 }
 const onFloor=p=>p.ground||p.action?.op==='getup'?clamp(p.crouch/.62,0,1):0
-function resting(p,sign,floor){
+function resting(p,sign,floor,name){
   const m=p.motor||{},seat=p.sitProgress||0,drive=m.drive||0
   const pose=m.pose||p.posture,relax=pose?.relax??.62,weight=sign*(pose?.weight||0)
   const swing=sign*(m.cycle?.arm??-clamp((m.turn||0)*1.85,-.22,.22))
@@ -96,7 +96,8 @@ function resting(p,sign,floor){
   // The wrist hangs below the shoulder with a small carrying angle. Loading
   // a leg drops the shoulder above it, leaving the other arm a little freer.
   const tension=.62-relax
-  const free=v(sign*(.220+.016*tension+.006*drive)+(m.shift||0),
+  const gap=name==='Leo'?.042-.004*sign:name==='Nia'?.012+.003*sign:.026
+  const free=v(sign*(.220+gap*(pose?.stance||0)+.016*tension+.006*drive)+(m.shift||0),
     .802+.021*tension-.011*weight+.92*swing*swing+.18*swing+.021*drive-(m.drop||0),
     .064+.026*tension-.012*weight+swing+.026*drive+.17*(m.lean||0))
   if(!seat&&!floor){
@@ -261,7 +262,7 @@ export function solveHands(s,n,dt){
       continue
     }
     const shoulder=add(f.chest,f.rotate(v(.21*sign,.11)))
-    const free=resting(p,sign,floor)
+    const free=resting(p,sign,floor,n)
     if(p.recline&&!g&&!pole&&!busy){
       // The floor carries the arm while the torso descends past it.
       // A chest collision fallback here would lift both hands off the mat.
@@ -336,7 +337,7 @@ export function solveHands(s,n,dt){
       if(shove||salute)return relaxed[i]*(1-.87*Math.max(shove,salute))
       if(handle!=null)return .18+handle*(i===0?.58:.53)
       const angle=j[side+d[0].toUpperCase()+d.slice(1)]??j[side+'Hand']
-      return angle==null?(relaxed[i]+(i?.27:.17)*smooth((m.cycle?.elbow||0)/1.1))*(1-.88*support):clamp(angle/90,0,1)
+      return angle==null?(relaxed[i]*(1-.33*(m.pose?.stance||0))+(i?.27:.17)*smooth((m.cycle?.elbow||0)/1.1))*(1-.88*support):clamp(angle/90,0,1)
     })
     const spread=g?.spread??grip?.pose.spread??.12
     // A moving world target is one continuous reach, including sampled

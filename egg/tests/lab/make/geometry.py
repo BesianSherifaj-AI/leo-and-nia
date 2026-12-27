@@ -118,13 +118,15 @@ def far_parts(who,parts,J,provided):
         else:far[k]=simplify(o,limits[k],weld=(k=='Arms'))
     return far
 
-def refine(o,count,face=False,cloth=False,arm=False):
+def refine(o,count,face=False,cloth=False,arm=False,region=None):
     """Split selected internal edges with a curvature correction, preserving the cut boundaries."""
     p=o['p'];t=o['t'];n=normals(p,t,np.unique(p.round(7),axis=0,return_inverse=True)[1].ravel())
     edges,inv,mult=np.unique(np.sort(t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1),axis=0,return_inverse=True,return_counts=True)
     a,b=edges.T;u=p[b]-p[a];length=np.linalg.norm(u,axis=1)
     x,y,z=((p[a]+p[b])*.5).T
-    if arm:
+    if region:
+        priority=region(x,y,z)*(.23+length/.014)
+    elif arm:
         priority=(np.abs(x)>.18)*(np.abs(x)<.46)*(y>1.028)*(.4+length/.008)
     elif cloth:
         priority=(.4+length/.016)*(.77+.50*(y>1.22)+.4*(y<.56))

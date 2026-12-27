@@ -2,6 +2,7 @@
 import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
+import {finishBodySkin} from './body-skin.js'
 import {bindFibres} from './fibres.js'
 import {createMuscles} from './muscles.js'
 import {looks} from './cast.js'
@@ -386,6 +387,15 @@ export function createCorrectives(bones,rest,parts){
     const relaxed=along.angleTo(temp.copy(distal).applyQuaternion(rest[fore.name].q))
     const names=['knee','sit','curl','extend','elbow','roll','wrist','lift','reach','cuff_short','cuff_long','fold','cross','step','raised','grip']
     const dst=names.map(name=>targets[name+k])
+    const folded=name=>{
+      const rightAngle=targets[name+'90'+k],deep=targets[name+'130'+k]
+      return angle=>{
+        const full=smooth(angle,Math.PI/2,130*Math.PI/180)
+        write(rightAngle,smooth(angle,.49,Math.PI/2)*(1-full))
+        write(deep,full)
+      }
+    }
+    const kneeFold=folded('knee'),armFold=folded('elbow'),seatFold=folded('hip'),raise=folded('shoulder')
     const fingers=['index_01','index_02','middle_02','pinky_01'].map(name=>bones[name+k]).filter(Boolean)
     return outfit=>{
       // Include the twist share on the sleeve and the wrist side of
@@ -402,8 +412,11 @@ export function createCorrectives(bones,rest,parts){
         carpus.quaternion.copy(roll.quaternion).slerp(q,1-.5*smooth(agreement,.025,.48))
       }
       elbow()
-      write(dst[0],smooth(knee(),.17,1.84))
+      const kneeAngle=knee()
+      kneeFold(kneeAngle)
+      write(dst[0],smooth(kneeAngle,.17,1.84))
       const hipAngle=hip()
+      seatFold(hipAngle)
       write(dst[1],smooth(hipAngle,.42,1.28))
       write(dst[11],smooth(hipAngle,1.45,2.05))
       const bend=along.angleTo(temp.copy(distal).applyQuaternion(fore.quaternion))
@@ -414,11 +427,13 @@ export function createCorrectives(bones,rest,parts){
       write(dst[10],outfit==='evening'?gather:0)
       write(dst[2],smooth(bend,relaxed,2.03))
       write(dst[3],smooth(bend,relaxed,.06))
+      armFold(bend)
       write(dst[4],smooth(bend,relaxed,2.27))
       const twist=roll.quaternion.angleTo(rest[roll.name].q)
       write(dst[5],Math.min(1,twist*twist*.41))
       write(dst[6],smooth(neutral.angleTo(temp.copy(palm).applyQuaternion(hand.quaternion)),.12,1.04))
       temp.copy(along).applyQuaternion(arm.quaternion).applyQuaternion(clav.quaternion).applyQuaternion(bind)
+      raise(Math.acos(T.MathUtils.clamp(-temp.y,-1,1)))
       write(dst[7],smooth(temp.y,-.58,.76))
       const forward=smooth(-temp.z,.09,.95)
       write(dst[8],forward)
@@ -826,6 +841,7 @@ export async function loadHuman(who,look={},options={}){
   }
   const unused=[],owned=new Set(attached.flatMap(p=>p.meshes))
   const skinParts=new Map()
+  const pores=model.getObjectByName('Near_Legs')?.material?.map
   // The portrait owns the tone curve and lights head and arms alike in setBodySkin.
   const skinTone=()=>current.skin===looks[who==='nia'?'Nia':'Leo'].skin?swatches[who]||current.skin:current.skin
   function makeSkin(src,role){
@@ -838,6 +854,7 @@ export async function loadHuman(who,look={},options={}){
         if(limb&&m.map)m.color.multiplyScalar(.96/.6584)
         m.name=limb?'Arms':src.name
         skinFinish(m,role,who)
+        finishBodySkin(m,role,pores)
         return m
       }
     }catch(e){console.warn('Using the original skin material',e)}

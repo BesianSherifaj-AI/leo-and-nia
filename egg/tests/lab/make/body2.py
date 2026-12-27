@@ -234,6 +234,8 @@ def build(who,output,quick=False):
     for k in ['Shirt','Pants']:maps[k]=textile(k,who)
     maps['Shoulders']=maps['Legs']=maps['CollarSkin']=dermis()
     near=dict(Arms=arms,Nails=parts['Nails'],Shirt=top,Pants=pants,Legs=legs,Shoulders=shoulders)
+    import feet
+    feet.sculpt(who,near,J)
     for key,o in near.items():
         if key=='Nails':continue
         x,y,z=o['p'].T
@@ -256,6 +258,10 @@ def build(who,output,quick=False):
     rebuild(near,J,who)
     arms=near['Arms']
     settle(who,near,J,fit)
+    from form import fit_pose
+    fit_pose(who,near)
+    import contours
+    contours.detail(near,J)
     bind_top(who,near)
     top,shoulders=near['Shirt'],near['Shoulders']
     # A flexed elbow retains the width of the two epicondyles. Blend the
@@ -276,7 +282,7 @@ def build(who,output,quick=False):
                 # axis. Restore the lost section, fading into the epicondyles.
                 lift='body_lift'+side
                 o['d'][lift]=o['d'].get(lift,0)+n*(area*.00265)[:,None]
-            o['d']['body_roll'+side]=o['d'].get('body_roll'+side,0)+n*(area*.0046)[:,None]
+            o['d']['body_roll'+side]=o['d'].get('body_roll'+side,0)+n*(area*.00418)[:,None]
         # The seated tissues spread sideways rather than vanishing into the
         # pelvis. The returned volume is centred well above the hems.
         p=pants['p']
@@ -295,7 +301,12 @@ def build(who,output,quick=False):
         lateral=p[:,0]-J['calf'+side][0]
         mask=bell(p[:,1]-.512,.099)*bell(lateral,.101)
         vec=unit((p-J['calf'+side])*[1,0,1])
-        legs['d']['body_knee'+side]+=vec*(mask*(.0013 if who=='leo' else -.0019))[:,None]
+        if who=='nia':
+            for o in [pants,legs]:
+                xh,yh,zh=o['p'].T
+                lip=bell(yh-.665,.046)*bell(sign*xh-.092,.041)*bell(zh+.035,.041)
+                o['d']['body_knee'+side]+=lip[:,None]*[0,.006,.009]
+        legs['d']['body_knee'+side]+=vec*(mask*(.00075 if who=='leo' else -.00265))[:,None]
     # Tailor a small welt pull as the elbows bend, without dragging the
     # arm itself. The triceps and forearm retain their independent shapes.
     for side,sign in [('_l',1),('_r',-1)]:
@@ -309,6 +320,7 @@ def build(who,output,quick=False):
             x,y,z=o['p'].T
             press=ramp(sign*x,.119,.177)*ramp(y,.566,.693)*ramp(y,.884,.795)
             o['d']['body_brush'+side]=press[:,None]*[-sign*.016,0,-.004]
+    contours.correct(near,J)
     sew_weights([arms,legs,shoulders,top,pants])
     b=boundary(who)
     for o in [shoulders]:

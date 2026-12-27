@@ -72,7 +72,7 @@ def sports(g,get,who):
     b=boundary(who)
     _,names=skeleton(g,get)
     assert names==b['bone_names'].tolist()
-    for level,limit in [('Near',70000),('Mid',22000),('Far',8000)]:
+    for level,limit in [('Near',75000),('Mid',22000),('Far',8000)]:
         xyz=[];faces=[];count=0
         for m in g['meshes']:
             if not m['name'].startswith(level+'_'):continue

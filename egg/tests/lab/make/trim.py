@@ -13,7 +13,17 @@ def bind_top(who,parts):
     width=.166 if who=='leo' else .153
     side=abs(x)-width-.034*ramp(y,1.364,1.249)-.004*ramp(y,1.392,1.438)
     d=np.minimum(side,y-1.145)
-    d[abs(d)<.00065]=0
+    # Fair the cutting field on the welded surface before tracing its zero.
+    # This removes tiny peninsulas at the axilla, even across the UV seam.
+    from settle import neighbours
+    from tailor import sewn
+    first,ix,t=sewn(o)
+    v=d[first].copy()
+    avg=neighbours(t,len(first))
+    width=ramp(np.abs(v),.048,.012)*ramp(np.abs(x[first]),.114,.139)
+    for _ in range(5):v+=.54*width*(avg@v-v)
+    d=v[ix]
+    d[abs(d)<.00021]=0
     T=o['t'];n=len(parts['Shirt']['t'])
     faces=[[],[]];edges={};extra=[]
     for index,tri in enumerate(T):

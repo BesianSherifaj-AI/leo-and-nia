@@ -176,9 +176,9 @@ export function stepFeet(s,n,dt,correction){
       const a=p.action,duration=Math.max(.32,Math.abs(a.amount)/139+.14)
       yaw=a.yaw+rad*a.amount*smooth(unit((a.t+lead-.085)/duration))
     }
-    const q=point(p,yaw,sign*(.078-.001*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.044)
+    const q=point(p,yaw,sign*(.078+.016*pose.stance-.001*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.044)
     if(bracing){const foot=point(q,yaw,sign*.008,0,-sign*.069-.075);q.x=foot.x;q.z=foot.z}
-    q.yaw=yaw+sign*(.055+Math.max(0,-sign*stagger)*.135)
+    q.yaw=yaw+sign*(.055+.067*pose.stance+Math.max(0,-sign*stagger)*.135)
     return q
   }
   for(const side of sides)if(m[side]?.legBlock)delete m[side].legBlock
@@ -566,7 +566,7 @@ export function stepFeet(s,n,dt,correction){
     sway+=clamp((x*cs+z*sn)*.11,-.075,.075)
     m.lean-=clamp((x*sn-z*cs)*.13,-.16,.16)
   }
-  if(!live&&!p.knees&&!fall)sway+=.078*pose.weight+.038*lateral*unit(speed/2)+g.reachSide
+  if(!live&&!p.knees&&!fall)sway+=(p.posture?.weight!=null?.078:.029)*pose.weight+.038*lateral*unit(speed/2)+g.reachSide
   // Follow a requested dance sway through the hips. A freeze, authored
   // joint frame, or stationary arm cue supplies no extra beat.
   if(task==='dance'&&!p.air&&!p.posture&&(!p.action.moves||p.action.moves[p.action.index]?.move==='sway'))
