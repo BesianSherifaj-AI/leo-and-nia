@@ -131,3 +131,51 @@ Every other resident gets an own face and hair from sliders (`look.face`, number
 **Decisions of residents.** A new ability has four parts: what they are told (`ability_*.py` or `manual.py`), the answer form (`hands.py`/`act.py`), what the code does with it, and an honest result in words. Use notations the models already know: SVG paths for lines, ABC for music, Python for programs, plain words for materials. Required fields for what must happen, optional ones come back empty. Short names. Every new text costs waiting time: it is read once per kind of work, not in every question. Team 11 tests all of it with the real model.
 
 **Real model.** LM Studio on 127.0.0.1:1234 belongs to the host. Never load, unload, stop or change a model, never change its settings. Only through `../tools/slot.py model -- …`, one question at a time, only teams 6 to 11, at most about 15 minutes in one go.
+
+## 10. The second mega update (wins over section 9 where they differ, except section 1)
+
+**Aim.** The host's words: "the 3D face, body and hair look so bad, make them like GTA VI or even better", "make it mega easy for them to build and make an advanced world". People first. One team per topic, each in its own working copy.
+
+**Goal pictures** lie in `../share/refs/` (they come from the host). They show the wanted level of face, skin, eyes, anatomy, proportions and clean mesh flow. They are a measure only: never trace, copy, project or ship them, and never rebuild the person or character in them.
+
+**Owners.** `*` means new. A small hook (a few lines) in a file of another team is fine, name it in the report.
+| Team | Topic | Files |
+|---|---|---|
+| 20 | Face shape, skin, eyes, teeth | `head.js, skin.js, complexion.js, models/head-*`, `tests/lab/make/head/*` |
+| 21 | Face muscles and expression | `face.js, express.js, express.py, cues.js, facemuscle.js*` |
+| 22 | Body shape and body muscles | `human.js, bodies.js, soft.js, muscles.js*, models/body-*`, the other files in `tests/lab/make/` |
+| 23 | Hair | `hair*.js, whiskers.js, models/hair-*`, `tests/lab/make/hair/*` |
+| 24 | Wardrobe | `wardrobe.js*, garment*.js*, cloth.js, cast.js, models/wear/*`, `tests/lab/make/wear/*` |
+| 25 | Movement and body limits | `motion.js, stride.js, gait.js, arms.js, hands.js, moves.js, reflex.js, touch.js, motion/*, limits.js*` |
+| 26 | Their eyes, focus, attention | `sight.js, attention.js, senses.js, focus.js*`, `ability_look.py*` |
+| 27 | Materials, also own ones | `materials.js, substances.js*, textures/*`, `ability_material.py*` |
+| 28 | Machine parts that work | `workshop.js, workbench.js, workview.js, benchpanel.js, circuits.js, mechanics.js, machineparts.js, radio.js*, fluid.js*`, `ability_machine.py*` |
+| 29 | Own 3D models and printing | `shapes3d.js, solids.js, forms.js, library.js, printer*.js, printslice.js, modeller*.js*, apps/model.js*`, `ability_model.py*` |
+| 30 | Computer | `desk*.js, desktop.js, apps/*` (the rest) |
+| 31 | Phone and messages | `phone*.js*, messages.js*`, `ability_phone.py*` |
+| 32 | World editor and locks | `god.js, locks.js*, place.js*, build.js, kits.js, grid.js, blocks.js, plans.js*`, `ability_place.py*` |
+| 33 | Cars, roads, driving | `vehicle*.js*, roads.js*`, the vehicle part of `outside.js`, `ability_drive.py*` |
+| 34 | Arena and games | `arena*.js*`, games in `apps/games.js`, `ability_arena.py*` |
+| 35 | Studio windows and stream page | `app.js, live.js, index.html, live.html, *.css, *panel.js` (without the panels above) |
+| 36 | Mind and finishing things | `act.py, hands.py, manual.py, mind.py, resident*.py, life.py, inference.py, life.js, agenda.js, agent.js, open.js, goals.js` |
+| 37 | Voices | `tts/*, voice.py, voiceplay.js, speech.js` |
+| 38 | Instruments and sound | `music.js, sound.js, instruments.js, band.js, samples/*, apps/music.js, ability_music.py` |
+
+**A person, second version.**
+- Bone names, order and hierarchy stay. Helper bones (twist, shoulder blade, muscle) may be added at the end of the list with the prefix `x_`, at most 40.
+- Team 22 first publishes `../share/person2/neck-<who>.npz` (closed ring in the middle of the neck in rest pose: positions, normals, skin weights) and `../share/person2/measures.json`, within its first half hour. Team 20 ends the head exactly on this ring, same colour (`models/tone.json`) and same pores on both sides: with open necklines the seam is visible.
+- When a shape is final, team 20 writes `../share/person2/head-<who>.glb` and `READY-head`, team 22 `body-<who>.glb` and `READY-body`. From then on positions are frozen and only surfaces change. Teams 21, 23, 24 and 25 build their tools as scripts on today's people, then run them again on the new ones. If READY is missing when your tools are finished, end your turn and say so, Claude continues you.
+- **Bodies and faces are locked:** residents never edit their own or another body, only clothes, hair style and what the face and muscles do.
+- **Base layer:** the body has real continuous skin at neck, shoulders, arms, hands, legs and feet. Chest to hips is always covered by a fixed opaque sports layer (tank top and mid-thigh shorts) that is part of the mesh and cannot be taken off. No nude mesh, texture or picture is stored or rendered, also not in tests. If no garment is worn, they wear the casual outfit.
+- **Garments:** one file each in `models/wear/`, on the same skeleton, with `{id, kinds, layer 1..5, hides:[zones of the body], fabric, colours, sizes}`. `wardrobe.js`: `garments()`, `wear(person, [ids], colours)`, `createWear({who, skeleton, body}) → {meshes, set, update, dispose}`.
+- **Muscles:** `facemuscle.js`: `faceMuscles = {name: {side, shapes, plain}}`, `createFaceMuscles() → {set(name, side, v), relax(), update(dt), shapes}`. `muscles.js`: `createMuscles({who, skeleton}) → {names, tense(name, side, v), update(dt, pose, load), info()}`.
+
+**Shared things for makers.**
+- `substances.js` (27): `substance(nameOrSpec) → plain description {id, name, base, color, metal, rough, clear, glow, grain, scale, density, conducts, floats, breaks}`, `surface(T, id) → THREE.Material`, own ones in the save as `s.materials`.
+- `locks.js` (32): `isLocked(s, id)`: the Egg, its fixed furniture, landmarks and people are locked. `place.js` (32): `canEdit(s, who, id)`, `moveThing(s, who, id, {x, y, z, yaw, tilt, size})`, `copyThing`, `removeThing` (goes into a bin for 7 days, can be brought back), `undo(s, who)`. Everybody returns `{ok, text}` with an honest sentence. Phone, computer and studio all use these.
+- `messages.js` (31): `s.messages = [{id, from, to:[…], text, at, read:{name: time}, picture?}]`, `send(s, from, to, text, picture)`, `unread(s, who)`. The host is `You`. Messages stay inside this PC.
+- Moving things with physics: one place for Rapier, `web/vendor/rapier` through `physics.js*` (team 33 writes it, team 28 and 34 use it): fixed steps of 1/60 s inside the worker, sleeping bodies cost nothing.
+
+**A new ability** has: `ability_<name>.py` (one menu line of at most 160 characters, the full help that is only shown when they choose or do it, the answer form), its code, an honest result in words, and a test. It never lengthens the normal prompt by more than its menu line. `hands.py`, `act.py`, `open.js`, `worker.js` get only the few connecting lines.
+
+**Limits now.** Each person near: at most 90,000 triangles, 130 MB graphics memory, 25 MB files. Garments at most 1.5 MB each. Whole page: at most 1.8 GB graphics memory, 10 ms graphics time and 4.5 ms JavaScript at 1080p `high` with two people close, no stall over 25 ms. New files of this round together at most 170 MB, no file above 25 MB. Old saves must load and look right.
