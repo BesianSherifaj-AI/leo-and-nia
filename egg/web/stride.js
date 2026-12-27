@@ -529,7 +529,10 @@ export function stepFeet(s,n,dt,correction,before){
   const impact=m.landing||0
   if(impact>0)g.impact=clamp(impact*.073,0,.28)
   g.impact=(g.impact||0)*Math.exp(-dt*6)
-  g.compression=(g.compression||0)+((g.impact||0)-(g.compression||0))*follow
+  // Straight legs take a moment to start folding at touchdown. Let the
+  // sink build up speed as the knees do, instead of starting at full rate.
+  g.sink=(g.sink||0)+((g.impact||0)-(g.sink||0))*follow
+  g.compression=(g.compression||0)+(g.sink-(g.compression||0))*(1-Math.exp(-Math.max(0,dt)*24))
   const drive=clamp(forward/Math.max(.001,dt)/1.65,-.65,1)
   // A short inertial counter-lean as the body accelerates and brakes.
   const impulse=drive-(g.driveAlong||0)

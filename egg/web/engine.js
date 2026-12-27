@@ -1171,9 +1171,10 @@ function act(s,n,p,dt){
         a.paid=true
       }
       // Compress and extend while grounded. Leave the ballistic arc unchanged.
+      // In this time the knees can fold 9 cm and straighten again.
       const t=clamp(a.t/.178,0,1)
       a.launch=t
-      p.crouch=a.bend+Math.min(.049,.8-a.bend)*Math.sin(pi*t)**2
+      p.crouch=a.bend+Math.min(.09,.8-a.bend)*Math.sin(pi*t)**2
       rest(p)
       if(t===1){p.crouch=a.bend;jumpStart(s,p,a);p.vy=a.how==='high'?6.85:3.95;a.started=true}
     }else{
