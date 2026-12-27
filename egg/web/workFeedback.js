@@ -1,5 +1,6 @@
 // Record an observation only. No retry, substitution or inferred intention.
 const examples={
+  walk:'walk and sidestep go in a straight line. go finds the way around things, e.g. {"do":"go","to":"pond"}.',
   phone:'Read the current display. With a free hand: phone "take", then "messages" or "world" to list IDs.',
   world:'World uses metres. List with phone "world", then "select ID" before a move.',
   code:'run takes Python source, e.g. print(2+3). Check the reported line and current output.',
@@ -28,7 +29,7 @@ export function refused(a,tool,reason){
   a.refusal={tool,text,count}
   a.refusals=(a.refusals||0)+1
   const repeated=count>1?' Same answer as before, tried '+count+' times.':''
-  const topic=tool==='site'&&text.startsWith('Your program stopped')?'site program':tool
+  const topic=tool==='site'&&text.startsWith('Your program stopped')?'site program':tool==='sidestep'?'walk':tool
   const example=Object.hasOwn(examples,topic)?examples[topic]:'Check the current targets and limits, e.g. wait "help '+tool+'".'
   return text+repeated+' '+example
 }

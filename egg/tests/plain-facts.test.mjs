@@ -480,3 +480,27 @@ test('a doorway that is open up to the roof is a way in, and a note after // is 
   assert.match(runProgram(s,'Leo','print(7 // 2)').out,/^3/)
   assert.match(runProgram(s,'Leo','x = = 3 // two words').error,/line 1/)
 })
+test('a walk to a building ends at its doorway, and a wall in the way tells where the doorway is',()=>{
+  const s=createWorld(),q={id:1,name:'stone hut',by:'Leo',x:-24,z:52,w:40,d:40,log:[]}
+  s.time=1;s.grid.makes.push(q)
+  const r=runProgram(s,'Leo','fill("stone",16,0,14,23,5,23,hollow=True)\nfill("stone",16,6,14,23,6,23)\nclear(17,0,14,18,3,14)',{site:q})
+  assert.ok(r.ok,r.error)
+  for(const [x,y,z,k] of r.design.cells.values())put(s,q.x+x,y,q.z+z,[k,0,0])
+  assert.match(siteReading(s,q),/1 opening to walk through: 2 wide, 4 tall, north side/)
+  const p=s.people.Leo,go=op=>{enqueue(s,'Leo',[op]);for(let i=0;i<4000&&(p.action||p.queue.length);i++)tick(s,.05)}
+  // South of the hut, in front of a wall without an opening, eyes to the north.
+  Object.assign(p,{x:(q.x+20)*.5,y:0,z:(q.z+27)*.5,yaw:0,seated:null})
+  go({op:'walk',amount:4})
+  assert.ok(p.z>(q.z+24)*.5,'the wall holds')
+  assert.match(p.touch+JSON.stringify(s.minds.Leo),/The way in on the north side is \d\.\d m ahead of you and \d\.\d m to the left\./)
+  go({op:'go',to:'stone hut'})
+  assert.ok(Math.abs(p.x-(q.x+18)*.5)<.3&&p.z<(q.z+14)*.5,'in front of the opening '+[p.x,p.z])
+  assert.match(JSON.stringify(s.minds.Leo),/Arrived at stone hut, in front of its way in on the north side\. Inside is straight ahead/)
+  go({op:'walk',amount:3})
+  assert.ok(p.z>(q.z+15)*.5,'walked in '+p.z)
+})
+test('a building program can press a button after its blocks stand',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  assert.deepEqual(runProgram(s,'Leo','place("lever",3,0,4)\npress(3,0,4)',{site:q}).design.presses,[[3,0,4]])
+  assert.match(runProgram(s,'Leo','press(3,0,44)',{site:q}).error,/z must be from 0 to 39/)
+})

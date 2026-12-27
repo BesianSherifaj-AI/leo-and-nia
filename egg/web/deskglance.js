@@ -40,7 +40,7 @@ const commands={
   database:'write fields separated by | · add row · find word · sort field · page number · save name · open name',
   slides:'write slides separated by a line --- · present · show number · next · back · stop · save name · open name',
   table:'A1–H50 value or formula (SUM AVG MIN MAX) · focus cell · page 0–4 · save name · open name',
-  maker:'write maze (# . S G) · save name · open name · play · arrow keys',
+  maker:'Makes maze games, machines are made in workshop · write maze (# . S G) · save name · open name · play · arrow keys',
   map:'find place or person (east, south in metres)',
   wiki:'read article · write text · save name · open name · copy · paste',
   model:'Use model steps such as model build. No text command here.',

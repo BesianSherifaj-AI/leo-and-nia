@@ -36,6 +36,7 @@ import {phoneStep} from './phone.js'
 import {tickPhones} from './messages.js'
 import {placeCommand} from './plans.js'
 import {isLocked} from './locks.js'
+import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
 export const openOps=['hair','arena','phone','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
@@ -260,15 +261,21 @@ export function open(s,n,p,a,dt,end,k){
         const q=reachFrom(s.items[t.id]).filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
         if(q&&(!a.edge||dist(q,a.edge)>.05)){a.edge=q;a.free=true;a.legs=null}
       }
+      // A building is entered by its doorway, so the walk ends in front of the nearest one.
+      if(t.kind==='make'&&!a.edge&&a.gate===undefined){
+        const ways=doorways(s,s.grid.makes.find(m=>m.id===t.id)).map(w=>({...w,x:w.x-Math.sin(w.yaw)*.9,z:w.z+Math.cos(w.yaw)*.9}))
+        a.gate=ways.filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]||null
+        if(a.gate)a.edge=a.gate
+      }
       const goal=a.edge||t,near=a.edge?a.free?.06:.1:a.near||t.near
       a.lasts??=tripDistance(p,goal)/run*2.2+25;a.limit=a.lasts+2
       const there=walk(s,n,p,a,goal,near,dt,k,run)
       if(there===false)return fail('Could not get to '+t.name+'. '+p.touch)
       if(!there)return
-      lookAt(p,t,dt)
+      if(!a.gate)lookAt(p,t,dt)
       if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
       else if(dist(p,t)>.3&&!face(p,t,dt,k))return
-      return end(true,'Arrived at '+t.name)
+      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':''))
     }
     case 'follow':{
       const t=whereIs(s,n,a.to);a.limit=1e9

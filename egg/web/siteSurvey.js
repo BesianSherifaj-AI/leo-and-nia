@@ -44,7 +44,29 @@ function groups(set,stride,layer=0){
   }
   return total
 }
-export function survey(s,m,blocks){
+// The ways into a building in metres, with the direction that leads inside.
+export function doorways(s,m){
+  const blocks=[],ways=[]
+  for(const [key,c] of Object.entries(s.grid.cells)){
+    const [x,y,z]=key.split(',').map(Number)
+    if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d)blocks.push([x-m.x,y,z-m.z,c])
+  }
+  survey(s,m,blocks,ways)
+  return ways.map(({side,closed,cells})=>{
+    const mid=k=>cells.reduce((sum,c)=>sum+c[k],0)/cells.length+.5
+    return {side,closed,x:(m.x+mid(0))*B,z:(m.z+mid(1))*B,yaw:{north:Math.PI,south:0,west:Math.PI/2,east:-Math.PI/2}[side]}
+  })
+}
+// Where the nearest way in lies, as seen by somebody who stands at a wall.
+export function wayIn(s,p){
+  const m=s.grid.makes.find(m=>p.x>m.x*B-1.5&&p.x<(m.x+m.w)*B+1.5&&p.z>m.z*B-1.5&&p.z<(m.z+m.d)*B+1.5)
+  if(!m)return ''
+  const far=q=>Math.hypot(q.x-p.x,q.z-p.z),way=doorways(s,m).sort((a,b)=>far(a)-far(b))[0]
+  if(!way)return ''
+  const dx=way.x-p.x,dz=way.z-p.z,ahead=dx*Math.sin(p.yaw)-dz*Math.cos(p.yaw),right=dx*Math.cos(p.yaw)+dz*Math.sin(p.yaw)
+  return ' The way in on the '+way.side+' side is '+Math.abs(ahead).toFixed(1)+' m '+(ahead<0?'behind':'ahead of')+' you and '+Math.abs(right).toFixed(1)+' m to the '+(right<0?'left':'right')+'.'
+}
+export function survey(s,m,blocks,ways){
   if(!blocks.length&&!s.forms?.length)return ''
   const stride=m.w+2,n=stride*(m.d+2),idx=(x,z)=>x+1+(z+1)*stride
   const vox=new Uint8Array(n*TOP),open=new Set(),windows=new Set(),sides=[]
@@ -116,11 +138,12 @@ export function survey(s,m,blocks){
         // Without a lintel it counts when a wall stands on both sides of the gap.
         const jamb=dir=>{for(let q=k+dir,t=0;q>=0&&q<len&&t<16;q+=dir,t++)if(walls[start+q*along])return true;return false}
         if(h<4||high[i]<base+4&&!(jamb(-1)&&jamb(1))){run=null;continue}
-        if(!run){run={side,w:0,h,hasDoor,closed};sides.push(run)}
-        run.w++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor;run.closed||=closed
+        if(!run){run={side,w:0,h,hasDoor,closed,cells:[]};sides.push(run)}
+        run.cells.push([i%stride-1,Math.floor(i/stride)-1]);run.w++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor;run.closed||=closed
       }
     }
   }
+  ways?.push(...sides)
   const holes=groups(open,stride),panes=groups(windows,stride,n)
   return count(sides.length,'opening')+' to walk through'+(sides.length?': '+sides.slice(0,6).map(o=>
     o.w+' wide, '+(o.h>TOP-8?'open above':o.h+' tall')+', '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')).join(' '):'.')+

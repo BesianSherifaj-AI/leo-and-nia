@@ -115,7 +115,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   if(!site&&!desktop&&active?.kind==='site')site=s.grid.makes.find(m=>m.id===active.make)
   if(site)programView.delete(site)
   source=bareProgram(String(source??''))
-  const design={cells:new Map(),forms:[],unforms:[]},told=new Set(),out=[],nodes=[],shelf=s?.work?.shelf??{}
+  const design={cells:new Map(),forms:[],unforms:[],presses:[]},told=new Set(),out=[],nodes=[],shelf=s?.work?.shelf??{}
   let p=compile(source)
   // A note after // is meant as a comment. Only when the program reads well that way.
   if(!p.ok&&source.includes('//')){const noted=source.replace(/(^|[\s);,\]])\/\/\s*(?=[A-Za-z])/gm,'$1# '),q=compile(noted);if(q.ok){p=q;source=noted}}
@@ -163,6 +163,13 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
       if(design.unforms.includes(name))return null
       if(!(s.forms||[]).some(f=>f.id===name&&f.make===site.id)){if(!told.has('gone')){told.add('gone');print('unshape: no shape '+name+' on this site.')}return null}
       design.unforms.push(name);view=null
+      return null
+    },
+    // The hand presses it after the blocks of this program stand.
+    press:([x,y,z])=>{
+      if(!site)throw Error('press works on a building site.')
+      if(design.presses.length>=6)throw Error('One program can press 6 times.')
+      design.presses.push([at(x,site.w,'x'),at(y,TOP,'y'),at(z,site.d,'z')])
       return null
     },
     remove:(a,kw)=>{

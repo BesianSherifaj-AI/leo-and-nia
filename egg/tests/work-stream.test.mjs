@@ -17,7 +17,7 @@ import {workStream} from '../web/workStream.js'
   put(s,0,5,3,['stone']) // Another project.
   assert.match(siteReading(s,site),/count 3, including 1 door or gate cell and 1 clear or window cell.*0 columns/)
   put(s,-2,5,3,['stone'])
-  assert.match(siteView(s,site),/below a solid block in 1 column\./)
+  assert.match(siteView(s,site),/blocks under cover in 1 column\./)
   put(s,-2,2,3,['stone'])
   assert.match(siteReading(s,site),/0 columns/)
 }

@@ -31,6 +31,7 @@ import {slope,near as formsNear,formAt} from './forms.js'
 import {owns,support} from './mechanics.js'
 import {deskSeat} from './deskpose.js'
 import * as workshop from './workshop.js'
+import {wayIn} from './siteSurvey.js'
 export function upgrade(s){
   recoverSaved(s)
   upgradeLife(s)
@@ -965,7 +966,7 @@ function act(s,n,p,dt){
     a.pace??=(op==='sidestep'?1.02:amount<0?1.15:1.55)/(1+.085*load)
     const d=Math.max(0,travel(a,a.t)-(a.travel||0))
     if(left<1e-7)return end(true,'Moved '+round(a.travel||0)+' m')
-    if(!move(s,n,Math.sin(to)*d*Math.sign(amount),-Math.cos(to)*d*Math.sign(amount)))return fail(p.touch)
+    if(!move(s,n,Math.sin(to)*d*Math.sign(amount),-Math.cos(to)*d*Math.sign(amount)))return fail(p.touch+(p.touch==='Blocked by blocks'?'.'+wayIn(s,p):''))
     a.travel=(a.travel||0)+d;return
   }
   if(op==='turn'||op==='tilt'){
