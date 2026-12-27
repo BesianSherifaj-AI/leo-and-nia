@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import {readFile,writeFile,mkdir} from 'node:fs/promises'
 import {Scene,Vector3} from '../../../../web/vendor/three.module.min.js'
-import {cases,fixture,pose} from '../pose-set.mjs'
+import {cases,fixture,pose} from '../gate2-poses.mjs'
 import {garments} from '../../../../web/wardrobe.js'
 
 const external=globalThis.fetch
@@ -16,12 +16,12 @@ globalThis.fetch=async request=>{
   if(url.protocol==='blob:')return external(request)
   assert.equal(url.protocol,'file:')
   const name=url.pathname.split('/').pop()
-  if(process.argv.includes('--locked')&&/^body-(leo|nia)\.glb$/.test(name))
-    return new Response(await readFile(new URL('../../../../../../share/person2/'+name,import.meta.url)))
+  if(process.argv.includes('--locked')&&/^(body|head)-(leo|nia)\.glb$/.test(name))
+    return new Response(await readFile(new URL('../../../../../../share/person2/'+name.replace('-','2-'),import.meta.url)))
   return new Response(await readFile(url))
 }
 
-const rows=[],list=garments(),range=[0,1,2,3,5,7,9,11,13,20,24,26]
+const rows=[],list=garments(),range=cases.map((_,i)=>i)
 const info={contact:{},peaks:{},issues:[]},maxBySlot={},v=new Vector3()
 const pair=await fixture(new Scene(),'casual',{createHair:null})
 const dir=new URL('../../../../../work/wear/',import.meta.url)
@@ -57,23 +57,38 @@ function raster(mesh,side,scale){
 for(const [i,person] of pair.entries()){
   const b=person.b
   if(process.argv.includes('--locked')){
-    assert.ok(b.model.getObjectByName('Near_Legs'))
-    for(const [outfit,id] of [['sporty','polo'],['evening','shirt'],['casual','tee']]){
+    assert.ok(b.model.getObjectByName('Near_Shirt').geometry.hasAttribute('_shorts'))
+    for(const [outfit,id] of [['sporty','polo'],['evening','shirt'],['casual',i?'knit-top':'tee']]){
       b.setLook({outfit})
       assert.ok(await b.wear.ready)
       assert.equal(b.wear.meshes[0].name,'Wear_'+id)
     }
   }
+  // A pending live compile must leave the previous visible set attached.
+  const before=b.wear.meshes.slice()
+  let unlock
+  b.wear.setPreparation(()=>new Promise(resolve=>{unlock=resolve}))
+  const changing=b.wear.set(['tee','chinos','sneakers'])
+  for(let step=0;step<200&&!unlock;step++)await new Promise(r=>setTimeout(r,2))
+  assert.equal(typeof unlock,'function')
+  assert.ok(before.every(m=>m.parent&&m.visible))
+  unlock()
+  assert.ok(await changing)
+  b.wear.setPreparation(null)
+  assert.ok(before.every(m=>!m.parent))
   for(const index of range){
     await b.wear.set([])
     b.setDetail('near')
-    pose(person,cases[index],i,info,false)(0,0)
+    pose(person,cases[index],i,info)
+    b.root.position.set(0,0,0)
+    b.root.quaternion.identity()
+    b.root.updateMatrixWorld(true)
     for(const level of ['near','far']){
       b.setDetail(level)
       for(const g of list){
         assert.ok(await b.wear.set([g.id]))
         b.root.updateMatrixWorld(true)
-        const m=b.wear.meshes[0],geo=m.geometry
+        const m=b.wear.meshes.find(m=>m.name==='Wear_'+g.id),geo=m.geometry
         const bytes=[geo.index,...Object.values(geo.attributes)].reduce((s,a)=>s+a.array.byteLength,0)
         const k=g.kinds[0]
         maxBySlot[k]=Math.max(maxBySlot[k]||0,bytes)
@@ -101,3 +116,4 @@ console.log(summary)
 assert.equal(rows.length,range.length*list.length*2*2*2)
 assert.ok(bytes<35000000)
 assert.equal(empty.length,0)
+assert.deepEqual(info.issues,[])

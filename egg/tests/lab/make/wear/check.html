@@ -10,7 +10,7 @@ if(q.has('locked')){
   const get=globalThis.fetch
   globalThis.fetch=(r,...args)=>{
     const name=new URL(r.url||r,location.href).pathname.split('/').pop()
-    return get(name==='body-'+who+'.glb'?new URL('./locked/'+name,location.href):r,...args)
+    return get(['body-'+who+'.glb','head-'+who+'.glb'].includes(name)?new URL('./locked/'+name.replace('-','2-'),location.href):r,...args)
   }
 }
 const scene=new T.Scene(),canvas=document.querySelector('canvas')
@@ -40,6 +40,6 @@ const h=+(q.get('h')||.9),d=+(q.get('d')||4.05),a=(+q.get('a')||0)*Math.PI/180
 camera.position.set(Math.sin(a)*d,h+.05,-Math.cos(a)*d);camera.lookAt(0,h,0)
 const step=()=>picture.render(scene,camera,0)
 step();await picture.settled();step()
-window.lab={step,info:()=>({locked:!!b.model.getObjectByName('Near_Legs'),meshes:b.wear.meshes.map(m=>m.name),triangles:picture.info().render.triangles,error:gl.getContext().getError()})}
+window.lab={step,info:()=>({locked:!!b.model.getObjectByName('Near_Shirt')?.geometry.hasAttribute('_shorts'),meshes:b.wear.meshes.map(m=>m.name),triangles:picture.info().render.triangles,error:gl.getContext().getError()})}
 document.title='ready'
 </script>

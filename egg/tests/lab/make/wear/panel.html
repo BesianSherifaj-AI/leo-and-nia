@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <title>Dressing room test</title>
 <link rel="stylesheet" href="../../../../web/style.css">
+<link rel="stylesheet" href="../../../../web/studio.css">
 <style>
 body{display:block;overflow:auto}
 main{display:flex;flex-wrap:wrap;align-items:start;justify-content:center;gap:16px;margin:22px auto}
@@ -11,8 +12,9 @@ section.group:last-of-type{width:min(94vw,288px)}
 </style>
 <main></main>
 <script type="module">
-import {wearPanel} from '../../../../web/wearpanel.js'
-import {controls} from '../../../../web/ui.js'
+import {wearPanel,dressingRoom} from '../../../../web/wearpanel.js'
+import {residentInspector} from '../../../../web/residentpanel.js'
+import {controls,h,group} from '../../../../web/ui.js'
 import {garments} from '../../../../web/wardrobe.js'
 
 const main=document.querySelector('main'),checks=[]
@@ -31,6 +33,20 @@ function panel(who){
   return {get,set,pick,action,root,sent,live:room.h.cast[who].look,refresh:()=>refresh.forEach(fn=>fn())}
 }
 try{
+  const room={h:{minds:{Leo:{},Nia:{}},cast:{Leo:{look:{}},Nia:{look:{style:'long'}}}},s:{people:{}}}
+  const tool=dressingRoom(room,'Leo',true),picker=tool.root.querySelector('[aria-label=Resident]')
+  tool.root.querySelector('[data-id=tee]').click()
+  picker.value='Nia';picker.onchange()
+  check(tool.root.querySelector('[data-id=tee]').getAttribute('aria-pressed')==='false','Switching resident keeps drafts separate')
+  picker.value='Leo';picker.onchange()
+  check(tool.root.querySelector('[data-id=tee]').getAttribute('aria-pressed')==='true','Returning to a resident restores the draft')
+  tool.dispose()
+  const resident=h('div',null,h('h2',null,'Nia'),group('Look')),inspector=residentInspector({who:'Nia',room},resident)
+  inspector.pick('Clothes')
+  check(resident.querySelector('[data-id=tee]')&&resident.querySelector('[aria-label="Hair style"]').value==='long','Clothes opens garments and hair')
+  inspector.pick('Now')
+  check(!resident.querySelector('[data-id=tee]'),'Clothes leave the Now section clear')
+  inspector.dispose()
   const a=panel('Leo'),b=panel('Nia'),c=panel('Guest')
   a.pick('suit');a.pick('jeans');a.pick('tee')
   a.set('Sleeves','long');a.set('Pattern','checks');a.set('Album print','8')
@@ -65,8 +81,30 @@ try{
   check(c.root.querySelector('button.main').disabled,'Protect changed live look')
   c.action('Reset');c.set('Find a piece','');c.set('Garment type','head');c.pick('hat')
   check(!b.sent.length&&!c.sent.length,'Residents isolated')
-  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-  check([...main.querySelectorAll('section')].every(s=>s.querySelector('button[data-id]:not([hidden]) canvas').getContext('2d').getImageData(1,1,1,1).data[3]),'Visible thumbnails rendered')
+  c.set('Hair style','bob')
+  const hair=c.get('Hair colour'),roots=c.get('Root colour')
+  hair.value='#714e37';hair.oninput();roots.value='#443322';roots.oninput()
+  check(!c.sent.length,'Hair stays local until Apply')
+  c.action('Apply hair')
+  const patch=c.sent[0][3].look
+  check(patch.style==='bob'&&patch.body==='man'&&patch.hair==='#714e37'&&patch.roots==='#443322'&&!('wear' in patch),'Hair edit preserves fit and outfit')
+  await Promise.resolve()
+  Object.assign(c.live,patch);c.refresh()
+  c.get('Natural roots').click();c.action('Apply hair')
+  check(c.sent[1][3].look.roots===null,'Root tint can be removed')
+  const pictures=[...main.querySelectorAll('section')].flatMap(s=>[...[...s.querySelectorAll('button[data-id]:not([hidden]) canvas')].filter(c=>{
+    const r=c.getBoundingClientRect(),grid=c.parentElement.parentElement.getBoundingClientRect()
+    return r.bottom>grid.top&&r.top<grid.bottom
+  }),s.querySelector('canvas[aria-label]')])
+  const deadline=performance.now()+30000
+  while(pictures.some(p=>!['ready','failed'].includes(p.dataset.photo))&&performance.now()<deadline)await new Promise(resolve=>requestAnimationFrame(resolve))
+  check(pictures.every(p=>{
+    if(p.dataset.photo!=='ready')return false
+    const pixels=p.getContext('2d').getImageData(0,0,p.width,p.height).data
+    let solid=0
+    for(let i=3;i<pixels.length;i+=4)if(pixels[i]>180)solid++
+    return solid>p.width*p.height*.01&&solid<p.width*p.height*.95
+  }),'Fitted garments rendered on cards and close-ups')
   check([...main.querySelectorAll('section')].every(s=>s.scrollWidth<=s.clientWidth),'Narrow layout fits')
   window.lab={checks,overflow:[...main.querySelectorAll('section')].map(s=>s.scrollWidth-s.clientWidth)}
 }catch(e){window.lab={error:String(e),checks};console.error(e)}

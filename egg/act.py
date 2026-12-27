@@ -134,7 +134,7 @@ def _activities(c, options=START, field="together"):
                      "Use go to reach a place and body or dance for physical acting. A spoken description cannot move you.")
         if not c.get("riding"):
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in names_(c, "small")) or "none in view") + ".")
-        lines.append(ability_wear.MENU)
+        lines.append("Wear casual, sporty, evening.")
         if c.get("explicitPause"):
             lines.append("For start rest include minutes (1–30, or 0 to stay indefinitely).")
     elif "own steps" in options:

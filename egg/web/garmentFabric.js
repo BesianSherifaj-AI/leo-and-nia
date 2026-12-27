@@ -37,14 +37,14 @@ function print(lines){
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace
   return map
 }
-export function tailorMaterial(g,v,inside,motion,points){
+export function tailorMaterial(g,v,inside,motion,points,poseMix={value:new T.Vector4(0,1,0,0)}){
   const [rough,scale,strength]=fabrics[g.fabric]||fabrics.cotton
   const m=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:rough,vertexColors:true})
   const motif=print(v.lines||inside?.lines)
   m.name='Wear/'+g.id
   const mode=region[g.cut]||0,pattern=v.pattern||(g.cut==='stripe'?'stripes':g.cut==='pj'?'checks':'plain')
-  const uniforms={loom:{value:yarn()},motion,points,design:{value:mode},under:{value:new T.Color(inside?.color||'#efe4ce')},
-    clothInfo:{value:new T.Vector4(scale,strength,['plain','stripes','checks'].indexOf(pattern),
+  const uniforms={loom:{value:yarn()},motion,points,poseMix,design:{value:mode},under:{value:new T.Color(inside?.color||'#efe4ce')},
+    fitHeight:{value:g.fitHeight||.938},clothInfo:{value:new T.Vector4(scale,strength,['plain','stripes','checks'].indexOf(pattern),
       g.fabric==='denim'?1:g.fabric==='knit'?2:g.fabric==='leather'?3:0)}}
   if(motif)uniforms.art={value:motif}
   m.userData.print=motif
@@ -52,7 +52,9 @@ export function tailorMaterial(g,v,inside,motion,points){
   m.onBeforeCompile=s=>{
     Object.assign(s.uniforms,uniforms)
     const vary='varying vec3 cutPoint; varying vec2 section;\n'
-    s.vertexShader=vary+`attribute vec2 trim; uniform vec4 motion; uniform vec3 points[10];
+    s.vertexShader=vary+`attribute vec4 drape0,drape1,drape2,drape3;
+      uniform vec4 poseMix;
+      attribute vec2 trim; uniform vec4 motion; uniform vec3 points[10];
       vec3 closestOnLimb(vec3 p,vec3 a,vec3 b){
         vec3 axis=b-a;
         return a+axis*clamp(dot(p-a,axis)/max(.00001,dot(axis,axis)),0.,1.);
@@ -63,16 +65,17 @@ export function tailorMaterial(g,v,inside,motion,points){
         return p+gap*max(0.,radius-d)/d;
       }
       `+s.vertexShader
-      .replace('#include <begin_vertex>','#include <begin_vertex>\n cutPoint=position; section=trim;')
+      .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+        vec4 fold=drape0*poseMix.x+drape1*poseMix.y+drape2*poseMix.z+drape3*poseMix.w;
+        objectNormal=normalize(objectNormal+fold.xyz*(127./140.));`)
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        transformed+=normal*fold.w*(127./5000.);
+        cutPoint=position;section=trim;`)
       .replace('#include <skinning_vertex>',`#include <skinning_vertex>
-        float loose=trim.x;
+        float loose=trim.y==2.?trim.x:0.;
         if(trim.y==4.)loose=clamp((1.43-position.y)*2.6,0.,1.);
         transformed.x+=loose*motion.x;
         transformed.z+=loose*(motion.y+.008*sin(position.x*67.+motion.z));
-        if(trim.y==3.){
-          float crease=exp(-pow(abs(position.y-.53)*11.,2.));
-          transformed.z+=motion.w*crease*.009*sin(118.*position.y+12.*position.x);
-        }
         if(trim.y==2.){
           transformed.z+=motion.w*loose*.024;
           transformed.y+=motion.w*loose*.011*sin(position.y*81.);
@@ -100,12 +103,12 @@ export function tailorMaterial(g,v,inside,motion,points){
           float rear=(1.-smoothstep(.02,.22,transformed.z))*(1.-smoothstep(-.04,.02,position.z));
           transformed.y+=motion.w*rear*max(0.,seat-transformed.y);
         }`)
-    s.fragmentShader=vary+'uniform float design;uniform vec4 clothInfo;uniform sampler2D loom;uniform vec3 under;\n'+
+    s.fragmentShader=vary+'uniform float design;uniform float fitHeight;uniform vec4 clothInfo;uniform sampler2D loom;uniform vec3 under;\n'+
       (motif?'uniform sampler2D art;\n':'')+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
         vec3 p=cutPoint;
         float x=abs(p.x),y=p.y;
         vec2 uv=vec2(p.x+.45*p.z,p.y+.16*p.z);
-        vec4 yarn=texture2D(loom,uv*clothInfo.x*21.);
+        vec4 yarn=texture2D(loom,uv*clothInfo.x*34.);
         float relief=clothInfo.w==1.?yarn.g:clothInfo.w==2.?yarn.b:clothInfo.w==3.?yarn.a:yarn.r;
         float pattern=clothInfo.z;
         vec2 band=abs(fract(vec2(p.x,p.y)*14.)-.5);
@@ -133,48 +136,66 @@ export function tailorMaterial(g,v,inside,motion,points){
           if(y<.91)diffuseColor.rgb*=.96+.04*cos(y*182.);
         }
         if(design==5.&&(abs(x-.172)<.007||abs(x-.156)<.003))diffuseColor.rgb=vec3(.81,.72,.54);
-        if(floor(section.y+.5)==3.){
-          float side=abs(p.z-.013);
-          float seam=1.-smoothstep(.001,.003,abs(side-.006));
-          if(x>.12)diffuseColor.rgb*=1.-.3*seam;
-          if(design==3.&&x>.119&&side<.009)diffuseColor.rgb=vec3(.012);
-          if(design==6.&&p.z>.035)diffuseColor.rgb*=.79+.21*smoothstep(.001,.005,abs(x-.103));
-          if(design==7.){
-            float wear=exp(-pow(abs(x-.101)/.047,2.))*smoothstep(.1,.5,y)*(1.-smoothstep(.66,.82,y));
-            float gather=sin(y*172.+28.*x+sin(45.*x)*1.18);
-            float cuff=1.-smoothstep(.126,.131,y);
-            diffuseColor.rgb*=1.+wear*.39+.23*gather*(1.-smoothstep(.01,.115,abs(y-.49)))+.62*cuff;
-            diffuseColor.rgb+=vec3(.062,.068,.072)*cuff;
-            float pocket=abs(y-.88+.069*smoothstep(.073,.172,x));
-            float fly=abs(x-.021*smoothstep(.738,.78,y));
-            if(p.z>.051&&y>.738&&(x<.03||x>.069)){
-              float line=x<.03?fly:pocket;
-              diffuseColor.rgb*=.71+.29*smoothstep(.002,.008,line);
-              if(abs(line-.003)<.0013)diffuseColor.rgb+=vec3(.154,.072,.024);
-            }
-            if(abs(y-.121)<.0013||abs(y-.089)<.0012)diffuseColor.rgb+=vec3(.19,.1,.046);
-          }
+        float zone=floor(section.y+.5);
+        if(zone==0.&&section.x>0.){
+          float border=smoothstep(.475,.525,section.x);
+          diffuseColor.rgb*=1.-border*.21;
+          float threadLine=1.-smoothstep(.013,.029,abs(section.x-.563));
+          diffuseColor.rgb+=vec3(.027,.022,.014)*threadLine;
         }
-        if(clothInfo.w==2.&&floor(section.y+.5)==4.)diffuseColor.rgb*=.89+.11*sin(542.*p.x+sin(22.*p.y)*3.);
-        if(design==9.)diffuseColor.rgb*=1.+.076*cos(760.*p.x)*(1.-smoothstep(1.,3.,fwidth(p.x)*760.));
-        if(floor(section.y+.5)==0.&&y>.83&&y<1.43){
-          float fold=sin(y*95.+12.*p.x+2.*sin(y*24.+p.x*15.));
-          diffuseColor.rgb*=1.+.072*fold*(1.-smoothstep(.9,1.21,y));
-          float sleeve=length(vec2(x-.196,y-1.387));
-          if(x>.199&&sleeve>.12)diffuseColor.rgb*=1.-.24*smoothstep(.14,.162,sleeve);
-          if(y<.893&&design!=1.)diffuseColor.rgb*=.76+.24*smoothstep(.883,.892,y);
+        if(zone==14.||zone==15.){
+          float stitch=section.x*(zone==14.?96.:333.);
+          float hole=1.-smoothstep(.07,.19,abs(fract(stitch)-.5));
+          float detail=1.-smoothstep(.32,.75,fwidth(stitch));
+          diffuseColor.rgb*=1.-.74*hole*detail;
+        }
+        if(zone==0.&&p.y>fitHeight+.245){
+          float join=abs(abs(p.x+.014)-(.163+.018*max(0.,(fitHeight+.47-p.y)*7.))*(fitHeight/.938));
+          float side=1.-smoothstep(.002,.0045,join);
+          diffuseColor.rgb*=1.-.29*side;
+        }
+        if(zone==3.&&design==7.&&abs(p.x+.018)>.12){
+          float gap=(section.x-.5)*.114;
+          float aa=max(.00025,fwidth(gap)*.5);
+          float groove=1.-smoothstep(.0008,.0015+aa,abs(gap));
+          float thread=1.-smoothstep(.0004,.0009+aa,abs(gap-.003));
+          float dash=.46+.33*sin(p.y*1745.)*(1.-smoothstep(1.,3.,fwidth(p.y)*1745.));
+          diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.35*groove),vec3(.21,.116,.052),thread*dash);
+        }
+        if(zone==12.)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.31,.36,.41),.39);
+        if(zone==11.||zone==13.){
+          float pitch=zone==11.?atan(p.x+.012,p.z-.01)*248.:p.x*2800.;
+          diffuseColor.rgb*=1.+.047*sin(pitch)*(1.-smoothstep(1.,4.,fwidth(pitch)));
         }
         ${motif?`vec2 paper=vec2(.5+p.x/.213,.5+(p.y-1.222)/.142);
         if(p.z>.04&&all(greaterThan(paper,vec2(0.)))&&all(lessThan(paper,vec2(1.))))
           {vec4 pixel=texture2D(art,paper);diffuseColor.rgb=mix(diffuseColor.rgb,pixel.rgb,pixel.a);}`:''}
-        vec4 slub=texture2D(loom,uv*.87);
-        diffuseColor.rgb*=1.+(relief-.5)*clothInfo.y*3.6+(yarn.a-.5)*.13+(slub.a-.5)*clothInfo.y*1.18;
+        // Yarn perturbs the normal only. Keep the selected dye independent of light.
       `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-        // Screen derivatives let the yarn fade smoothly below a pixel.
-        float grain=(relief+slub.a*.38)*clothInfo.y;
+        float grain=relief*clothInfo.y*.63*(1.-smoothstep(.00052,.0016,max(fwidth(uv.x),fwidth(uv.y))));
+        float ribs=clothInfo.w==2.?1580.:clothInfo.w==1.?2260.:0.;
+        float phase=ribs*(cutPoint.x+(clothInfo.w==1.?.65*cutPoint.y:.09*cutPoint.z));
+        float thread=(1.-smoothstep(1.,3.5,fwidth(phase)))*sin(phase);
+        grain+=thread*(clothInfo.w==2.?.14:.075);
+        // Alternate the two sides of the knit loop. Ribbing is wider on
+        // the turned edge. Band-limit both so they fade at room distance.
+        if(clothInfo.w==2.){
+          vec2 stitch=vec2(cutPoint.x+.31*cutPoint.z,cutPoint.y)*vec2(203.,254.);
+          float wale=abs(fract(stitch.x)-.5);
+          float loop=cos(6.283185*(stitch.y-.86*wale));
+          float detail=1.-smoothstep(.15,.39,max(fwidth(stitch.x),fwidth(stitch.y)));
+          float rib=max(float(zone==13.||zone==11.),smoothstep(.46,.53,section.x));
+          float ribPhase=stitch.x*3.54;
+          float ribFade=1.-smoothstep(.96,3.65,fwidth(ribPhase));
+          grain+=mix(.13*loop*detail,.31*cos(ribPhase)*ribFade,rib);
+        }
         if(floor(section.y+.5)==2.){
           vec3 face=cross(dFdx(vViewPosition),dFdy(vViewPosition));
           normal=normalize(mix(normal,face/max(length(face),1.e-10),.26));
+        }
+        if(zone==0.&&section.x>0.){
+          float ridge=1.-smoothstep(.023,.08,abs(section.x-.5));
+          grain+=ridge*.42;
         }
         vec3 horizontal=normalize(dFdx(vViewPosition)+vec3(1.e-7));
         vec3 vertical=normalize(dFdy(vViewPosition)+vec3(1.e-7));

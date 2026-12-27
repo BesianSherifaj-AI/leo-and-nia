@@ -1,6 +1,7 @@
 // id, rack, cloth, dye, pattern block, name. A full cut includes its own trousers.
 const cuts=`
 tee top cotton 345348 pocket Pocket T-shirt
+knit-top top knit a53534 shortknit Short-sleeved knit
 stripe-tee top cotton 233957 stripe Breton T-shirt
 shirt top linen ddd8c7 collar Linen shirt
 blouse top silk e0aec2 blouse Pearl blouse

@@ -1,25 +1,31 @@
-# Wardrobe fitting
+# Frozen wardrobe fitting and review
 
-Run from the working copy root with Node 22+, Python 3.11, NumPy, SciPy and the shared CPU Blender wrapper.
+Run at the root of this working copy with Python 3.11, NumPy, SciPy, Node and the shared Blender wrapper. Rebuild both batches after an envelope, rig or pattern edit. The second makes alternate sleeve lengths. A normal run uses cached drapes. Pass individual IDs to repack a cut after a finish or trim edit.
 
-```powershell
+~~~powershell
 $env:OPENBLAS_NUM_THREADS=1
 $env:OMP_NUM_THREADS=1
-py -3.11 -B egg/tests/lab/make/wear/fit.py
+py -3.11 -B egg/tests/lab/make/wear/refit.py --reset
+py -3.11 -B egg/tests/lab/make/wear/refit.py --reset --sleeves
+py -3.11 -B egg/tests/lab/make/wear/refit.py tee jeans
+~~~
+
+The source of the form is `../share/person2/body2-{leo,nia}.glb`. The previous NPZ blocks are unused. `bind.mjs` measures the accepted skeleton in A and team 22's 16 poses. `patterns.py` makes individual surface patterns, pins, seam labels and posed collision meshes. `drape.py` splits panels and closes seams with springs. One Blender process at a time solves four separated poses for each cloth component using the same topology. The four fields in `work/w1` correspond to A, arms down, sitting and a step. Hard accessories and footwear use direct fitting. The contact shell under each panel is local. There is no whole layered outfit solve or dynamic seat collider.
+
+`finish.py` and `sew.py` add trim, attach hardware, fit weights and store normal changes and signed offsets. Each compressed file in `egg/web/models/wear` has a little-endian uint32 JSON length, padded UTF-8 header and six meshes in Leo then Nia, near to far order. Two uint32 counts precede each vertex and uint16 index stream. Stride 36 stores 20 bytes of position, normal, dye, joints, weights, movement and trim plus four signed RGBA normal and distance fields. The vertex shader mixes these by joint angle. A closed outer substitutes the inner colour at its opening. The reference look and real nested layers still need work.
+
+## Checks
+
+~~~powershell
 node egg/tests/wardrobe.test.mjs
-node egg/tests/lab/make/wear/matrix.mjs --locked
-```
+node --test egg/tests/lab/make/wear/panel.test.mjs
+node --max-old-space-size=780 egg/tests/lab/make/wear/matrix.mjs --locked
+py -3.11 ../tools/slot.py browser -- py -3.11 -B -X utf8 egg/tests/lab/make/wear/gate/run.py --panel
+~~~
 
-The two NPZ files contain the original Egg's clothed shirt, trouser and shoe blocks, joint names, bind positions and weights. Keep these patterns across body revisions. The optional `--archive` switch is for regenerating them from the original dressed meshes only. With `../share/person2/READY-body`, the fitter takes both body files from that folder. Otherwise it uses `egg/web/models`. The new form must retain the named parts and joints used by Form in fit.py.
+The matrix tests individual skinned triangle projections from front and back at two scales, checks mid detail and estimates buffers. It cannot establish shader clearance or measured VRAM. The local proof maps the four frozen GLBs onto the original /live page and supplies an isolated world snapshot and controlled frame clock. It requires the generated reference `work/goal.png`. The 88 views, frame manifest and board go under `work/w1gate` and `work/gateW1.jpg`. Use `--smoke` for the defaults. The fixture `panel.html` exercises actual thumbnail rendering and draft controls via the shared shot service. No host state is read or written.
 
-1. The fitter adjusts ease against the body, splits the shirt and trousers at panel boundaries, and sends paired edges, pinning weights and collision forms through the existing Blender cloth runner in `../fall.py`. It samples rest and a reach or leg lift. The solver works on an inset proxy made from each fitted block.
-2. `sew.py` blends the displacement samples, varies each cut and builds trim, turned edges, leg panels and sleeves. `trim.py` fits accessories directly. The cuts share two simulated blocks. There is no individual Blender solve for each hat, shoe or layer combination.
-3. Once the drape exists in `work/wear`, a specific piece can be repacked with `py -3.11 -B egg/tests/lab/make/wear/sew.py tee`. Omit the ID for a full repack.
-4. Each deflated little-endian file has a uint32 JSON length, padded UTF-8 metadata, then six successive meshes, Leo and Nia in near, mid, far order. Each mesh has two uint32 counts for vertices and indices. Each vertex stores three int16 positions in 0.1 mm, three signed normal bytes, one dye byte, four joint bytes, four weight bytes, movement and trim bytes. Indices are uint16. Joint names remap at load.
-
-The matrix projects real skinned triangles from two sides at two detail levels in 12 poses, checks mid separately and writes `work/wear/matrix.json`. It runs without WebGL, ignores the shader displacement and checks each piece separately. It cannot catch every visible overlap or measure a GPU allocation. After joining the locked GLBs under web/models, omit `--locked`.
-
-For a shaded render use `../tools/shot.py` with `--page tests/lab/make/wear/check.html` and a query such as `who=nia&ids=turtleneck,winter-coat,scarf,trousers,boots&pose=9&light=warm`. Before the body join only, stage the two team 22 GLBs in a temporary `locked/` directory beside check.html, add `&locked` and remove the copies after inspection. The file paths in the web fixture must stay inside the test server root. Use `panel.html` for the host panel and the room lab with `setup=wear-review.mjs` for the station. Append `&door=1` for the privacy screen.
+All fitted files here are review candidates. Only cuts individually rated at least 7/10 for the accepted fits should be included in a release. Check REPORT.md and STATUS.md before merging.
 
 ## Albanian clothing
 

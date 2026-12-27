@@ -1,0 +1,12 @@
+[
+  {"who":"Leo","label":"Linen & chinos","ids":["shirt","chinos","leather-shoes"]},
+  {"who":"Nia","label":"Summer dress","ids":["summer-dress","leather-shoes"]},
+  {"who":"Leo","label":"Hoodie & denim","ids":["hoodie","jeans","sneakers"]},
+  {"who":"Nia","label":"Pearl blouse","ids":["blouse","trousers","leather-shoes"]},
+  {"who":"Leo","label":"Blazer & linen","ids":["blazer","shirt","trousers","leather-shoes"]},
+  {"who":"Nia","label":"Track set","ids":["tracksuit","sneakers"]},
+  {"who":"Leo","label":"Cable knit","ids":["pullover","chinos","sneakers"]},
+  {"who":"Nia","label":"Winter coat","ids":["winter-coat","blouse","trousers","leather-shoes"]},
+  {"who":"Leo","label":"Walking shorts","ids":["tee","shorts","sneakers"]},
+  {"who":"Nia","label":"Polo & denim","ids":["polo","jeans","sneakers"]}
+]

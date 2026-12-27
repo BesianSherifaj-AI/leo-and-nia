@@ -1,5 +1,5 @@
 from pathlib import Path
-import json,struct,sys,subprocess
+import json,struct,subprocess
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
@@ -8,11 +8,8 @@ HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[4]
 WEB=ROOT/'egg/web'
 SHARED=ROOT.parent/'share/person2'
-WORK=ROOT/'work/wear'
-WORK.mkdir(exist_ok=True,parents=True)
 DEST=WEB/'models/wear'
 DEST.mkdir(exist_ok=True)
-PEOPLE=('leo','nia')
 
 def unit(a):
     return a/np.maximum(1.e-9,np.linalg.norm(a,axis=-1,keepdims=True))
@@ -68,81 +65,3 @@ def subdivide(p,t,w,soft):
     r=np.vstack([np.array(x).T for x in [(a,d,i),(b,h,d),(c,i,h),(d,h,i)]])
     m=smooth(r,len(q))
     return q+(m@q-q)*soft,r,z+(m@z-z)*.24
-
-# Archive only the dressed pattern blocks. No source image or body skin.
-def archive(who):
-    names,joints,parts=glb(WEB/f'models/body-{who}.glb')
-    out=dict(names=names,joints=joints)
-    for part in ('Shirt','Pants','Shoes'):
-        p,t,w=weld(*parts['Far_'+part],len(names));j,w=top(w)
-        for k,v in zip('ptjw',(p.astype('f'),t.astype('u2'),j,w.astype('f'))):out[part+k]=v
-    np.savez_compressed(HERE/(who+'.npz'),**out)
-
-class Form:
-    def __init__(self,who):
-        self.who=who
-        path=(SHARED if (SHARED/'READY-body').exists() else WEB/'models')/('body-'+who+'.glb')
-        self.names,self.joints,self.body=glb(path)
-        self.j=dict(zip(self.names,self.joints));self.blocks={}
-        self.new='Near_Legs' in self.body
-        with np.load(HERE/(who+'.npz'),allow_pickle=False) as data:
-            ix=np.array([self.names.index(k) for k in data['names']])
-            for part in ('Shirt','Pants','Shoes'):
-                p,t,j,w=[data[part+k] for k in 'ptjw']
-                w=dense(ix[j],w,len(self.names))
-                p=p+w[:,ix]@(self.joints[ix]-data['joints'])
-                t=t.astype(int)
-                if self.new:
-                    roles={'Shirt':['Shirt','Shoulders'],'Pants':['Pants','Legs'],'Shoes':['Legs']}[part]
-                    skin=np.vstack([self.body['Near_'+r][0] for r in roles])
-                    # Push only along the outward panel normal. Never pull a
-                    # panel inside the body to match a smaller circumference.
-                    n=normal(p,t);ds,near=cKDTree(skin).query(p,12)
-                    need=((skin[near]-p[:,None])*n[:,None]).sum(2)
-                    gap=np.max(np.where(ds<.039,need,-1),axis=1)
-                    lift=(gap+.004).clip(0,.011)
-                    m=smooth(t,len(p))
-                    delta=lift[:,None]*n
-                    for _ in range(3):delta=.42*delta+.58*(m@delta)
-                    if part=='Shirt':delta*=np.clip((1.443-p[:,1])*12,0,1)[:,None]
-                    p+=delta
-                self.blocks[part]=p,t,w
-    def pin(self,name,n):
-        w=np.zeros((n,len(self.names)));w[:,self.names.index(name)]=1
-        return w
-
-def prepare(form):
-    data={}
-    for part in ('Shirt','Pants'):
-        p,t,w=form.blocks[part];x,y,z=p.T
-        # Split front, back, sleeves or legs at their actual seam vertices.
-        a,b,c=p[t].mean(1).T
-        if part=='Shirt':
-            label=np.where((abs(a)>.19)&(b>1.15),2+(a>0),(c>.02).astype(int))
-            label[b>1.425]=4
-            pin=np.clip((y-1.305)*10,0,1)
-        else:
-            label=(a>0)*2+(c>.012);pin=np.clip((y-.76)*10,0,1)
-            label[b>.865]=4
-        pair,inv=np.unique(np.column_stack((t.ravel(),np.repeat(label,3))),axis=0,return_inverse=True)
-        owner,panels=pair.T
-        ids=np.flatnonzero(np.diff(owner)==0)
-        stitch=np.stack((ids,ids+1),1)
-        # Gravity and pressure after a raised leg / reaching arm, alongside rest.
-        turn=(np.clip((.84-y)*2.5,0,1)*np.clip(x*20,0,1) if part=='Pants'
-              else np.clip((abs(x)-.15)*6,0,1))
-        move=p.copy();move[:,2]+=.08*turn;move[:,1]+=.025*turn
-        q=np.stack((p,move))
-        form_p=np.stack([v-normal(v,t)*.009 for v in q])
-        for k,v in zip(('P','Owner','Panels','Faces','Stitch','Pin','Form','Hull'),
-                       (q,owner,panels,inv.reshape(t.shape),stitch,pin,form_p,t)):
-            data[part+k]=v
-    np.savez(WORK/(form.who+'.npz'),**data)
-
-if __name__=='__main__':
-    if '--archive' in sys.argv:
-        for name in PEOPLE:archive(name)
-    for name in PEOPLE:prepare(Form(name))
-    subprocess.run(['py','-3.11',str(ROOT.parent/'tools/bl.py'),str(HERE.parent/'fall.py'),
-                    *[str(WORK/(who+'.npz')) for who in PEOPLE]],check=True,cwd=ROOT)
-    subprocess.run([sys.executable,str(HERE/'sew.py')],check=True,cwd=ROOT)

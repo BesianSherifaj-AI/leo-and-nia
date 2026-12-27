@@ -55,16 +55,21 @@ for(const g of rack){
   const buf=inflateSync(readFileSync(path))
   const h=buf.readUInt32LE(0)
   const meta=JSON.parse(buf.toString('utf8',4,h+4))
+  assert.equal(meta.studio,2)
+  assert.equal(meta.stride,36)
   for(const key of ['id','sizes','fabric','layer','hides','kinds','colours'])assert.deepEqual(meta[key],g[key])
   let n=h+4
   for(let i=0;i<6;i++){
     const count=buf.readUInt32LE(n),len=buf.readUInt32LE(n+4)
     assert.ok(count>0&&len%3===0&&len>0)
     n+=8
-    for(let k=0;k<count;k++,n+=20){
+    let moved=false
+    for(let k=0;k<count;k++,n+=meta.stride){
       assert.equal(buf[n+14]+buf[n+15]+buf[n+16]+buf[n+17],255)
       assert.ok(buf[n+10]<meta.bones.length)
+      if(buf[n+23]||buf[n+31]||buf[n+35])moved=true
     }
+    if(['top','bottom','outer','full'].includes(g.kinds[0]))assert.ok(moved,g.id+' has no simulated deformation')
     for(let k=0;k<len;k++,n+=2)assert.ok(buf.readUInt16LE(n)<count)
   }
   assert.equal(n,buf.length)

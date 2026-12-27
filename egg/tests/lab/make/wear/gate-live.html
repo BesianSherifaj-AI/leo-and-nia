@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset=utf-8>
+<link rel="icon" href="data:,">
+<title>Waiting for the isolated wardrobe fixture</title>
+<style>*{border:0;margin:0}iframe{display:block;width:100vw;height:100vh}</style>
+<iframe title="Live proof"></iframe>
+<script type=module>
+const port=Number(new URLSearchParams(location.search).get('port'))
+if(!Number.isInteger(port)||port<1024||port>65535||port===18960)throw Error('Invalid lab port')
+const origin='http://127.0.0.1:'+port, frame=document.querySelector('iframe')
+let resolve
+window.lab={step(){return new Promise(r=>{resolve=r;frame.contentWindow.postMessage('capture',origin)})}}
+addEventListener('message',e=>{
+  if(e.origin!==origin||e.source!==frame.contentWindow)return
+  if(e.data==='ready')document.title='ready'
+  if(e.data==='done')resolve?.()
+  if(e.data.error){console.error(e.data.error);document.title='ready';window.lab.step=()=>{};resolve?.()}
+})
+frame.src=origin+'/live?cam=Live&ui=none&sound=0&quality=high&focus=off'
+</script>

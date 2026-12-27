@@ -1,6 +1,7 @@
 import {h,text,group,note,button,row,icon,sure} from './ui.js'
 import {glyph,portrait} from './studiopanel.js'
 import {residentInspector} from './residentpanel.js'
+import {dressingRoom} from './wearpanel.js'
 import {carKey} from './vehiclehost.js'
 import {mountEditor} from './worldeditor.js'
 import {importModel,exportGLB,exportSTL} from './modellerIO.js'
@@ -71,7 +72,7 @@ export function extendPanels(base,app,actions){
   base.nested=Object.keys(secondary)
   const catalog=[...base.list.filter(([id])=>id in secondary).map(([id,label,pic])=>[id,label,pic,secondary[id]]),...extra]
   const open=base.open.bind(base),refresh=base.refresh.bind(base)
-  let editor,resident,emptyChat
+  let editor,resident,emptyChat,dressing
   const pickPerson=(n,section)=>{app.select(n);resident?.pick(section)}
   const selectList=(c,section)=>group('Choose a resident',c.list(()=>{
     const people=Object.keys(room.h.minds||room.s.minds||{})
@@ -79,7 +80,11 @@ export function extendPanels(base,app,actions){
   },()=>Object.keys(room.h.minds||room.s.minds||{}).join(),'div.person-list'))
   const garage=()=>carKey({code:'KeyG'},room,app.toast)
   const pages={
-    dressing:c=>selectList(c,'Clothes'),
+    dressing:c=>{
+      dressing=dressingRoom(room,app.who,true)
+      c.bind(dressing.refresh)
+      return dressing.root
+    },
     voices:c=>[selectList(c,'Voice'),group('Studio sound',button('Volume controls',()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))],
     editor:()=>h('div.editor-host'),
     phone:()=>group('Messages',button('Open phone',actions.phone,'main')),
@@ -105,6 +110,7 @@ export function extendPanels(base,app,actions){
   make.stream=c=>{const items=stream(c);items.splice(1,0,streamControls(c,app));return items}
   base.residentSection=title=>{if(!resident)show('person');resident?.pick(title)}
   base.open=(id,root)=>{
+    dressing?.dispose();dressing=null
     editor?.dispose();editor=null;resident?.dispose();resident=null;emptyChat=null
     open(id,root)
     if(id==='editor')editor=mountEditor(root.querySelector('.editor-host'),{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})
@@ -133,6 +139,6 @@ export function extendPanels(base,app,actions){
   }
   base.refresh=()=>{refresh();editor?.update();resident?.refresh();emptyChat?.()}
   base.preview=s=>resident?resident.preview(s):s
-  base.clearPreview=()=>resident?.dispose()
+  base.clearPreview=()=>resident?.clearPreview()
   return base
 }

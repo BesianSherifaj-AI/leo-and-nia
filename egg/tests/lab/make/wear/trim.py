@@ -4,25 +4,25 @@ from math import pi
 from fit import unit,dense
 
 def accessory(o):
-    c=o.c;j=o.j;head=j['head'];eye=j['eye_l'];y=eye[1];z=eye[2]
+    c=o.c;j=o.j;head=j['head'];eye=j['eye_l'];y=eye[1];z=eye[2];scl=o.f.s
     if o.slot=='head':
         r=.112 if c=='helmet' else .099 if c=='felt' else .104
         brim=y+.042 if c!='helmet' else y+.006
-        o.oval([0,brim,head[2]-.012],[r,.124,r*1.18],0,'head',True)
-        o.rings([(0,brim+h,head[2]-.012,r*k,r*k*1.18) for h,k in [(.032,.99),(.03,1.06),(-.002,1.05),(-.005,.94)]],1,'head')
+        o.oval([head[0],brim,head[2]-.012],[r,.124,r*1.18],0,'head',True)
+        o.rings([(head[0],brim+h,head[2]-.012,r*k,r*k*1.18) for h,k in [(.032,.99),(.03,1.06),(-.002,1.05),(-.005,.94)]],1,'head')
         if c=='brim':
-            o.rings([(0,brim+h,head[2]-.012,a,b) for h,a,b in [(0,.101,.119),(-.006,.161,.174),(-.009,.16,.174)]],0,'head')
+            o.rings([(head[0],brim+h,head[2]-.012,a,b) for h,a,b in [(0,.101,.119),(-.006,.161,.174),(-.009,.16,.174)]],0,'head')
         if c=='cap':
-            o.oval([0,brim-.003,z+.037],[.095,.006,.082],1,'head')
-            o.oval([0,brim+.124,head[2]-.012],[.009,.005,.009],1,'head',steps=10)
+            o.oval([head[0],brim-.003,z+.037],[.095,.006,.082],1,'head')
+            o.oval([head[0],brim+.124,head[2]-.012],[.009,.005,.009],1,'head',steps=10)
         if c=='helmet':
             for s in [-1,1]:
-                o.oval([s*.095,y-.012,head[2]],[.024,.054,.062],1,'head')
+                o.oval([head[0]+s*.095,y-.012,head[2]],[.024,.054,.062],1,'head')
                 o.tube([[s*.095,y-.026,z-.067],[s*.087,y-.066,z+.015],[s*.04,y-.092,z+.037],[0,y-.096,z+.041]],.008,2,'head')
     elif o.slot=='eyes':
         d=.011 if c=='goggles' else .0025
         for s in [-1,1]:
-            cx=s*.036;cz=z+.032;h=np.linspace(0,2*pi,o.n+1)
+            cx=head[0]+s*.036;cz=z+.024;h=np.linspace(0,2*pi,o.n+1)
             x=np.sign(np.cos(h))*abs(np.cos(h))**.75
             yy=np.sign(np.sin(h))*abs(np.sin(h))**.75
             o.tube(np.array([cx+x*.031,y+.022*yy,cz-.006*s*x]).T,d,0,'head')
@@ -37,16 +37,16 @@ def accessory(o):
             rings=[]
             for arc in np.linspace(0,2*pi,13):
                 r=.104+.022*layer+.031*np.cos(arc)+.004*np.sin(3*a+arc)
-                h=1.445-.031*layer+.034*np.sin(arc)+(.031-.062*layer)*np.sin(a)
+                h=o.f.neck[1]-.07-.031*layer+.034*np.sin(arc)+(.031-.062*layer)*np.sin(a)
                 h-=.045*np.cos(a)+.011*np.cos(2*a)
-                rings.append(np.array([r*np.sin(a),h,.042+r*np.cos(a)]).T)
+                rings.append(np.array([head[0]+r*np.sin(a),h,.036+r*np.cos(a)]).T)
             o.put(rings,grid(len(rings),o.n,True),layer,'spine_03')
-        o.block('Shirt')
+        o.bodice_surface()
         for s in [-1,1]:
             rows=[]
             for f in np.linspace(0,1,17):
                 x=.036+.024*s+.052*f+.01*np.sin(f*6)
-                y=1.393-f*(.447 if s>0 else .420)
+                y=o.f.neck[1]-.118-scl*f*(.447 if s>0 else .420)
                 rows.append((x-.042,y-.006,x+.042,y+.006))
             o.kind=4
             width=[13,9,6][o.lod]
@@ -59,8 +59,9 @@ def accessory(o):
                 for k,start in enumerate(q[-1]):
                     o.tube([start,start+[.002,-.017,.002],start+[.004,-.042+.005*np.sin(3*k),0]],.0017,1)
     elif c in ('guard','glove'):
-        p,t,ind,w=o.f.body['Far_Arms']
-        covered=(abs(p[:,0])>.47)&(p[:,2]>.128)
+        p,t,ind,w=o.f.body[['Mid_Arms','Far_Arms','Far_Arms'][o.lod]]
+        hands=np.array([any(key in name for key in ['hand','thumb_','middle_','index_','pinky_','ring_','wrist']) for name in o.f.names])
+        covered=np.sum(hands[ind]*w,axis=1)>.15
         ids,rev=np.unique(t[covered[t].all(1)],return_inverse=True)
         t=rev.reshape(-1,3)
         from fit import normal
@@ -82,13 +83,14 @@ def accessory(o):
             o.rings([(x,y,z+.014,r,r*1.13) for y,r in [(.062,.043),(.124,.054),(.212,.063),(.232,.064),(.233,.059)]],0,'calf_'+s)
             o.oval([x,.054,z+.063],[.057,.052,.137],0,b)
     elif c=='belt':
-        o.rings([(0,h,.017,.204,.151) for h in [.862,.867,.9,.905]],0,'pelvis')
-        o.tube([[-.033,.867,.171],[.033,.867,.171],[.033,.903,.171],[-.033,.903,.171],[-.033,.867,.171]],.004,2,'pelvis')
+        hip=o.f.hip
+        o.rings([(-.021,hip+h,.006,.176,.148) for h in [-.072,-.07,-.034,-.032]],0,'pelvis')
+        o.tube([[x-.021,hip+y,.156] for x,y in [(-.033,-.07),(.033,-.07),(.033,-.034),(-.033,-.034),(-.033,-.07)]],.004,2,'pelvis')
     elif c=='bag':
-        o.block('Shirt')
-        line=o.panel([[x,y] for x,y in zip(np.linspace(-.123,.158,21),np.linspace(1.404,.94,21))],.037)
+        o.bodice_surface()
+        line=o.panel([[x,y] for x,y in zip(np.linspace(-.123,.158,21),np.linspace(o.f.neck[1]-.12,o.f.hip,21))],.037)
         o.tube(line,.013,0)
-        o.oval([.174,.843,.113],[.116,.113,.057],0,'pelvis')
-        o.oval([.174,.877,.147],[.113,.068,.029],1,'pelvis')
-        o.oval([.174,.832,.173],[.016,.018,.006],2,'pelvis')
+        o.oval([.174,o.f.hip-.095,.113],[.116,.113,.057],0,'pelvis')
+        o.oval([.174,o.f.hip-.061,.147],[.113,.068,.029],1,'pelvis')
+        o.oval([.174,o.f.hip-.106,.173],[.016,.018,.006],2,'pelvis')
     else:raise ValueError(c)
