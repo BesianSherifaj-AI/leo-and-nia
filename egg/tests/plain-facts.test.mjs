@@ -8,8 +8,8 @@ import {createLife} from '../web/life.js'
 import {written,geometry} from '../web/strokes.js'
 import {bareProgram,runProgram} from '../web/chips.js'
 import {musicCommand} from '../web/band.js'
-import {sheet} from '../web/sheet.js'
-import {editRefused,apply as workApply} from '../web/workshop.js'
+import {sheet,lines} from '../web/sheet.js'
+import {editRefused,apply as workApply,context} from '../web/workshop.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
@@ -268,4 +268,40 @@ test('line numbers mean the refused sheet while the workshop is open',()=>{
   assert.equal(next.workshop.ops[0].text,'new assembly cart; add f frame; add b battery on f top; add m motor on f left; power b m; test')
   const good=workApply(s,'Leo',next.workshop)
   assert.equal(good.ok,true,good.text)
+})
+test('a machine tells what its lamp, switch and water do right now',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  let r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly lamp; add f frame; add b battery on f top 0 0; add s switch on f top 0.15 0; add l lamp on f top 0 0.15; power b l s; wire s.out l.in; test'}]})
+  assert.equal(r.ok,true,r.text)
+  r=workApply(s,'Leo',{rev:r.rev,ops:[{op:'sheet',text:'save; build'}]})
+  const t=r.job.thing;t.id='t1';t.done=t.parts.length;s.things.push(t)
+  runDevices(s,.2)
+  assert.match(context(s,'Leo').summary,/Measured now on t1: .*s switch at 0, l lamp dark, it has power and its input is 0\./)
+  s.work.devices.t1.controls.s=1
+  runDevices(s,.3)
+  assert.match(context(s,'Leo').summary,/s switch at 1, l lamp lit at 100%\./)
+  assert.equal(machineFacts([{id:'t',kind:'tank'},{id:'p',kind:'pump'}],{t:{litres:.4},p:{powered:true,flowLps:0}}).join(', '),'t tank holds 0.4 litres, p pump has power but moves no water')
+})
+test('a refused sheet survives a lone test, and its lines can be deleted in usual words',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const go=text=>workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]})
+  assert.equal(go('new assembly wet; add t tank 0 .1 0; add p pump .2 0 0; wire t.outlet p.plus; test').ok,false)
+  const lone=go('test')
+  assert.equal(lone.ok,false)
+  assert.match(lone.text,/refused sheet of 5 lines is still there, not applied\. Its fault: /)
+  assert.deepEqual(lines('revise; 4 remove 4; revise; 5 delete line 5',['a','b','c','d','e']),['a','b','c'])
+  assert.deepEqual(lines('revise; 2 remove x',['a','b']),['a','remove x'])
+})
+test('out and outlet name the same single pin',()=>{
+  const ops=sheet(['new assembly wet','add t tank 0 .1 0','add p pump .2 0 0','wire t.out p.inlet'])
+  const link=ops.find(q=>q.op==='connect')
+  assert.deepEqual([link.a,link.b].map(x=>x.split('.')[1]),['outlet','inlet'])
+})
+test('building commands understand the usual spellings and refuse the rest in words',()=>{
+  const s=createWorld()
+  const run=p=>runProgram(s,'Leo',p)
+  assert.equal(run('place("stone", 1,0,1, 3,0,1)').design.cells.size,3)
+  assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(2,0,1)').design.cells.size,2)
+  assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(1,0,1,2,0,1)').design.cells.size,1)
+  assert.match(run('place("stone",19,4,22,22,22)').error,/place takes one block: kind, x, y, z\. A box of blocks: fill/)
 })

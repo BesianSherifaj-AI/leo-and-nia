@@ -13,6 +13,7 @@ import {workImage} from './own.js'
 import {h,group} from './ui.js'
 import {stand} from './machineSheet.js'
 import {controls,sticks,settings} from './machineKit.js'
+import {machineFacts} from './machineFacts.js'
 import {sheet,lines} from './sheet.js'
 
 const fresh=()=>({v:1,rev:0,next:1,shelf:{},drafts:{},devices:{}})
@@ -448,6 +449,10 @@ export function apply(s,who,reply){
   const w=get(s),rev=version(s,who)
   let ops=reply?.ops,rows,preview=false
   const reject=(text,faults=[])=>{
+    const kept=previous(w,who)
+    // Only asking for a test, a save or a build does not throw the refused sheet away.
+    if(rows&&kept&&rows.every(t=>/^(test|save|build)\b/i.test(t))&&rows.length<kept.rows.length)
+      return {ok:false,text:text+' Your refused sheet of '+kept.rows.length+' lines is still there, not applied. Its fault: '+kept.text,rev,faults}
     if(rows){
       if(!rejected.has(w))rejected.set(w,new Map())
       rejected.get(w).set(who,{rows,rev,text})
@@ -588,6 +593,10 @@ export function context(s,who,vision=false){
   if(pending)summary.push(pending.text,'Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.rows.map((q,i)=>(i+1)+' '+q).join('\n'))
   const devices=(s.things||[]).filter(done).slice(-6)
   if(devices.length)summary.push('Built: '+devices.map(t=>t.id+' '+t.name+' '+t.parts.map(p=>p.id+'='+p.kind).join(' ')).join('; '))
+  for(const t of devices.slice(-2)){
+    const dev=s.work.devices?.[t.id],now=dev?.signals?machineFacts(t.parts,dev.signals,dev.chargeJ):[]
+    if(now.length)summary.push('Measured now on '+t.id+': '+now.slice(0,8).join(', ')+'.')
+  }
   if(d.thing)summary.push('Inspecting '+d.thing+'. Use back to return to the prior draft.')
   if(d.kind!=='solid')choices.push(...assemblyOps)
   if(d.kind!=='assembly')choices.push('profile',...shapeOps)

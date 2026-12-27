@@ -127,9 +127,13 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
   }
   const world={
     ...solidTools(nodes),
-    place:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
+    place:(a,kw)=>{
+      if(a.length===7)return world.fill(a,kw)
+      if(a.length>6||a.length>4&&typeof a[4]==='number'&&a[4]>5)throw Error('place takes one block: kind, x, y, z. A box of blocks: fill(kind, x1,y1,z1, x2,y2,z2)')
+      const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
     fill:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
     clear:(a,kw)=>{const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);return area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])},
+    remove:(a,kw)=>world.clear(a.length===3?[...a,...a]:a,kw),
     line:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2']),k=kind(o.kind),p=[o.x1,o.y1,o.z1].map(v=>need(v,'the place')),q=[o.x2,o.y2,o.z2].map(v=>need(v,'the place')),m=Math.max(1,...p.map((v,i)=>Math.abs(q[i]-v)));if(m>200)throw Error('that line is too long');for(let i=0;i<=m;i++)set(k,...p.map((v,j)=>Math.round(v+(q[j]-v)*i/m)));return null},
     sphere:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let i=-Math.ceil(r);i<=r;i++)for(let j=-Math.ceil(r);j<=r;j++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,j,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},
     cylinder:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','height','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),h=Math.min(ROOM.h,need(o.height,'the height')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let j=0;j<h;j++)for(let i=-Math.ceil(r);i<=r;i++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},

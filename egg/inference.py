@@ -23,6 +23,12 @@ import time
 import studio
 import streaming
 
+
+class TooLong(ValueError, RuntimeError):
+    """The answer reached the token limit before it was complete."""
+    too_long = True
+
+
 _studio = Path.home() / ".lmstudio"
 _backends = _studio / "extensions/backends"
 _models = _studio / "models"
@@ -666,5 +672,5 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
             part = streaming.partial(choice["message"].get("content") or "")
             if part:
                 return part
-        raise RuntimeError("Model output exceeded this turn’s budget.")
+        raise TooLong("Model output exceeded this turn’s budget.")
     return _json(choice["message"])
