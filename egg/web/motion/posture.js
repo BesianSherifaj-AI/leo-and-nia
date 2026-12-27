@@ -12,7 +12,9 @@ function ramp(x){
 export function trunkPose(p,firm,studio,base,scale,volume,origin){
   const m=p.motor||{},j=p.joints||{}
   const cycle=m.cycle
-  const seat=p.sitProgress||m.stool||0,crouch=p.crouch||0,lean=m.lean||0
+  const arc=m.approach,move=arc||m
+  const seat=p.sitProgress||m.stool||0,lean=move.lean||0
+  const crouch=arc?.5*((p.crouch||0)+arc.crouch):p.crouch||0
   // Hinge at the hips over a low keyboard. The hands already fade out
   // for the worker's next action and the feet keep their world contacts.
   const typing=!seat&&!crouch&&!p.ground&&(m.instrument==='keyboard'||m.instrument==='desk'&&p.action?.standing)
@@ -21,7 +23,7 @@ export function trunkPose(p,firm,studio,base,scale,volume,origin){
   const fall=clamp(m.fall||0),tip=m.fallRoll||0,pose=m.pose
   // The worker already blends out the standing weight bias while moving or doing precise work.
   const weight=pose?.weight||0,loose=(pose?.relax||0)*(pose?.stance||0)
-  const spin=(m.turn||0)-.055*weight
+  const spin=(move.turn||0)-.055*weight
   // A distant working palm draws its shoulder forward. Keep both feet bound to their world contacts.
   let reach=0,overhead=0
   if(!p.brace&&!seat&&!p.ground){
@@ -45,7 +47,7 @@ export function trunkPose(p,firm,studio,base,scale,volume,origin){
   // Carry the taller rib cage over the loaded foot. Use the worker's
   // weight and stance so a stride, a reach or a deliberate lean wins.
   const balance=firm&&studio?loose*weight:0
-  const shift=(m.shift||0)+.018*balance,drop=(m.drop||0)+.008*Math.abs(balance)
+  const shift=(move.shift||0)+.018*balance,drop=(move.drop||0)+.008*Math.abs(balance)
   const back=p.ground||p.ride||p.action?.op==='getup'?0:clamp(crouch/.64)*(.194*(1-seat))
   // The supporting hip is high, the free knee folds and the shoulders counter-rotate.
   // Under a push the pelvis follows the falling trunk, then levels against the ground.
@@ -68,6 +70,15 @@ export function trunkPose(p,firm,studio,base,scale,volume,origin){
   const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach+(cycle?.twist||0)+.08*board*reach
   const roll=shift*1.25*(1-fall)-.16*weight+.043*balance-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012+.068*lift
   Object.assign(origin,{hipPitch,spin,hipRoll,forward,yaw,roll,weight,loose,seat,floor,fall,firm,volume})
+  // Feet are already in world space. Express the body's approach in
+  // the navigation root so the rig and the worker's eye agree.
+  if(arc){
+    const c=Math.cos(p.yaw),s=Math.sin(p.yaw),u=Math.cos(arc.yaw),v=Math.sin(arc.yaw)
+    const x=origin.x,z=origin.z
+    origin.x=u*x-v*z+(c*arc.x+s*arc.z)/scale
+    origin.z=v*x+u*z+(c*arc.z-s*arc.x)/scale
+    origin.spin-=arc.yaw;origin.yaw-=arc.yaw
+  }
   return origin
 }
 export function spineAngle(p,i,out){
@@ -85,8 +96,9 @@ export function spineAngle(p,i,out){
 export function supportedHeight(p,{seat,floor,y},left,right){
   // Blend the two reach bounds through double support. A hard switch
   // between almost extended legs creates a visible snap in the shin.
-  const envelope=(x,y)=>Math.min(x,y)-Math.max(0,.024-Math.abs(x-y))**2/.096
+  const amount=Math.max(p.motor?.approach?.bend||0,p.motor?.boarding||0),range=.024+.036*amount
+  const envelope=(x,y)=>Math.min(x,y)-Math.max(0,range-Math.abs(x-y))**2/(4*range)
   const high=Math.min(y,left,right)
-  const load=seat||floor||p.air||p.ride||p.crouch?0:clamp((p.motor?.drive||0)/.2)
+  const load=p.motor?.approach||p.motor?.boarding?amount:seat||floor||p.air||p.ride||p.crouch?0:clamp((p.motor?.drive||0)/.2)
   return load?high+(envelope(envelope(y,left),right)-high)*load:high
 }

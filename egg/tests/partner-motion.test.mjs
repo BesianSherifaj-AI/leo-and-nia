@@ -4,19 +4,19 @@ import {createWorld,enqueue,snapPose,tick} from '../web/engine.js'
 import {movementRig} from './lab/movement-rig.mjs'
 import {createMotion} from '../web/motion.js'
 import {readFileSync} from 'node:fs'
-import {bodyPose} from '../web/bodies.js'
+import {bodyPose,residentSize} from '../web/bodies.js'
 import {Matrix4,Vector3} from '../web/vendor/three.module.min.js'
 import {segmentDistance2} from '../web/limits.js'
 import {hugContact,resolvePartners} from '../web/motion/partner.js'
 
 const names=['Leo','Nia'],dt=1/60
-function pair(kind,d,pats){
+function pair(kind,d,pats,owner=0){
   const s=createWorld()
   for(const [i,n] of names.entries()){
     Object.assign(s.people[n],{x:(i-.5)*d,z:0,yaw:(.5-i)*Math.PI})
     snapPose(s,n)
     const to=names[1-i]
-    enqueue(s,n,[kind==='legacy'?{op:'highfive',target:to}:{op:'greet',kind,to,pats:i?undefined:pats}])
+    enqueue(s,n,[kind==='legacy'?{op:'highfive',target:to}:{op:'greet',kind,to,pats:i===owner?pats:undefined}])
   }
   return s
 }
@@ -27,7 +27,8 @@ function limbs(r){
     const e=at(r,'lowerarm'+side),w=at(r,'hand'+side)
     // Forearms taper towards the wrist crease.
     const lower=e.clone().lerp(w,.76)
-    arms.push([at(r,'upperarm'+side),e,.047],[e,lower,.039],[lower,w,.023])
+    const size=r.root.scale.x
+    arms.push([at(r,'upperarm'+side),e,.047*size],[e,lower,.039*size],[lower,w,.023*size])
   }
   return arms
 }
@@ -80,13 +81,21 @@ function checkSurfaces(rigs,kind,t){
       assert.ok(wrist.clone().sub(elbow).angleTo(palm.clone().sub(wrist))<1.17)
       if(hug){
         assert.ok((i?1:-1)*normal.x>.85)
-        assert.ok(elbow.y<at(r,'upperarm'+k).y+.01)
+        // Both of Leo's arms drape down, both of Nia's reach up.
+        // A palm can hit a target even with a forearm pointing off the back.
+        const forearm=wrist.clone().sub(elbow)
+        assert.ok((i?1:-1)*forearm.y>.045*r.root.scale.x)
+        assert.ok(Math.abs(forearm.normalize().x)<.85)
+        assert.ok(near(points,elbow.clone().lerp(wrist,.5))<.14*r.root.scale.x)
+        for(const finger of ['index','middle','ring','pinky']){
+          const tip=at(r,finger+'_03'+k)
+          assert.ok(near(points,tip)>.005*r.root.scale.x,r.who+k+' '+finger+' against shirt')
+        }
       }else{
         assert.ok(normal.y<-.96&&elbow.y<wrist.y-.045)
         assert.ok(at(r,'middle_03_r').y<palm.y-.015)
       }
     }
-    if(hug)assert.ok(at(r,'lowerarm_r').y>at(r,'lowerarm_l').y+.06)
   }
   t.diagnostic('palm centres to skin '+pads.join('/')+' mm, wrists '+wrists.join('/')+' mm')
   if(hug){
@@ -98,18 +107,27 @@ function checkSurfaces(rigs,kind,t){
     t.diagnostic('chest gap '+(1000*chestGap).toFixed(1)+' mm')
     assert.ok(chestGap>-.005&&chestGap<.016)
     const [a,b]=rigs.map(r=>at(r,'head'))
-    assert.ok(Math.abs(a.x-b.x)<.08&&Math.abs(a.z-b.z)>.22)
+    const scale=(rigs[0].root.scale.x+rigs[1].root.scale.x)/2
+    assert.ok(Math.abs(a.x-b.x)<.08*scale&&Math.abs(a.z-b.z)>.22*scale)
   }
 }
-for(const [kind,d,sizes=[1,1]] of [['handshake',.86],['high five',.86],['hug',.53],['hug',.594],
-  ['hug',.58,[.98,1.02]],['hug',.55,[1.02,.98]],['shoulder touch',.58],['shoulder touch',.56,[.98,1.01]],['legacy',1.05]]){
-  test(kind+' at '+d+' m meets on both production binds and releases',async t=>{
+const heights=[[1.55,1.55],[1.95,1.95],[1.85,1.70],[1.70,1.85]]
+for(const [kind,d,sizes=[1,1],height] of [['handshake',.86],['high five',.86],['hug',.53],['hug',.594],
+  ['hug',.58,[.98,1.02]],['hug',.55,[1.02,.98]],
+  ...heights.map(h=>['hug',.53,[],h]),
+  ['shoulder touch',.58],['shoulder touch',.56,[.98,1.01]],['legacy',1.05]]){
+  test(kind+(height?' '+height.join('/')+' m':'')+' at '+d+' m meets on both production binds and releases',async t=>{
     const s=pair(kind,d),rigs=await Promise.all(names.map(movementRig)),motions=rigs.map(r=>createMotion(r))
     for(const [i,n] of names.entries()){
-      s.cast[n].look.size=sizes[i]
+      if(height){
+        s.cast[n].look.height=height[i]
+        sizes[i]=residentSize(rigs[i].who,s.cast[n].look)
+      }else s.cast[n].look.size=sizes[i]
       rigs[i].root.scale.setScalar(sizes[i])
     }
+    const scale=sizes[0]+sizes[1]
     let frames=0,error=0,armGap=Infinity,headGap=Infinity,torsoGap=Infinity
+    let minBend=180,maxBend=0
     for(let j=0;j<225;j++){
       tick(s,dt)
       const people=names.map(n=>s.people[n])
@@ -118,18 +136,26 @@ for(const [kind,d,sizes=[1,1]] of [['handshake',.86],['high five',.86],['hug',.5
         rigs[i].root.updateMatrixWorld(true)
       }
       if(j===60&&(kind==='hug'||kind==='shoulder touch'))checkSurfaces(rigs,kind,t)
+      if(kind==='hug'&&(j===26||j===174)){
+        // On entry and withdrawal the palms lead. A raised elbow here
+        // used to pass in front of the other person's face.
+        for(const k of ['_r','_l']){
+          const r=rigs[0],e=at(r,'lowerarm'+k)
+          assert.ok(e.y<at(r,'upperarm'+k).y-.10*sizes[0],'raised elbow at '+j)
+        }
+      }
       if(people.every(p=>!p.action))break
       if(!people.every(p=>p.action))continue
       const [a,b]=rigs.map(limbs)
       for(const u of a)for(const v of b)armGap=Math.min(armGap,Math.sqrt(segmentDistance2(u[0],u[1],v[0],v[1]))-u[2]-v[2])
-      headGap=Math.min(headGap,at(rigs[0],'head').distanceTo(at(rigs[1],'head'))-.222)
+      headGap=Math.min(headGap,at(rigs[0],'head').distanceTo(at(rigs[1],'head'))-.111*scale)
       const [lo,hi]=['pelvis','spine_03'].map(k=>rigs.map(r=>at(r,k)))
-      torsoGap=Math.min(torsoGap,Math.sqrt(segmentDistance2(lo[0],hi[0],lo[1],hi[1]))-.274)
+      torsoGap=Math.min(torsoGap,Math.sqrt(segmentDistance2(lo[0],hi[0],lo[1],hi[1]))-.137*scale)
       for(const [i,arm] of [[0,b],[1,a]]){
         const head=at(rigs[i],'head')
         for(const [from,to,r] of arm){
-          torsoGap=Math.min(torsoGap,Math.sqrt(segmentDistance2(from,to,lo[i],hi[i]))-.137-r)
-          headGap=Math.min(headGap,Math.sqrt(segmentDistance2(from,to,head,head))-.111-r)
+          torsoGap=Math.min(torsoGap,Math.sqrt(segmentDistance2(from,to,lo[i],hi[i]))-.137*sizes[i]-r)
+          headGap=Math.min(headGap,Math.sqrt(segmentDistance2(from,to,head,head))-.111*sizes[i]-r)
         }
       }
       if(!people.every(p=>p.action.contact))continue
@@ -143,14 +169,30 @@ for(const [kind,d,sizes=[1,1]] of [['handshake',.86],['high five',.86],['hug',.5
         }
       }
       if(kind==='hug'){
-        if(people.every((p,i)=>hugContact(people[1-i],p.hand)&&hugContact(people[1-i],p.left)))frames++
+        if(!people.every((p,i)=>hugContact(people[1-i],p.hand)&&hugContact(people[1-i],p.left)))continue
+        frames++
+        for(const [i,r] of rigs.entries()){
+          const p=people[i]
+          assert.ok(p.y===0&&p.feet.left.support===1&&p.feet.right.support===1)
+          assert.ok(p.motor.lean>0&&Math.abs(p.motor.turn)>.03)
+          for(const k of ['_r','_l']){
+            const shoulder=at(r,'upperarm'+k),e=at(r,'lowerarm'+k)
+            const bend=shoulder.clone().sub(e).angleTo(at(r,'hand'+k).sub(e))*180/Math.PI
+            minBend=Math.min(minBend,bend);maxBend=Math.max(maxBend,bend)
+            assert.ok((i?1:-1)*(shoulder.y-e.y)>.03*sizes[i],r.who+k+' elbow height at '+j)
+          }
+        }
       }else if(kind==='shoulder touch'){
         if(people.every(p=>p.action.shoulderContact))frames++
       }else if(Math.abs(hands[0].distanceTo(hands[1])-.032)<.008)frames++
     }
     t.diagnostic('contact frames '+frames+', max palm error '+(error*1000).toFixed(2)+' mm, min arm clearance '+(armGap*1000).toFixed(2)+' mm, head '+(headGap*1000).toFixed(2)+' mm, torso '+(torsoGap*1000).toFixed(2)+' mm')
     assert.ok(frames>2&&error<.008)
-    if(kind==='hug')assert.ok(frames>=90&&frames<99)
+    if(kind==='hug'){
+      t.diagnostic('elbows '+minBend.toFixed(1)+' to '+maxBend.toFixed(1)+' degrees')
+      assert.ok(minBend>=60&&maxBend<=100)
+      assert.ok(frames>=90&&frames<99)
+    }
     if(kind==='shoulder touch')assert.ok(frames>=24)
     assert.ok(names.every(n=>!s.people[n].action))
     assert.ok(armGap>=0&&headGap>=0&&torsoGap>=0,JSON.stringify({armGap,headGap,torsoGap}))
@@ -173,13 +215,25 @@ test('withdrawing or occupying either hand cancels the shared constraint immedia
   }
 })
 
+test('either partner can end a hug while all four palms are resting',()=>{
+  for(const n of names){
+    const s=pair('hug',.53)
+    for(let i=0;i<65;i++)tick(s,dt)
+    const {Leo:p,Nia:q}=s.people
+    assert.ok(hugContact(q,p.hand)&&hugContact(p,q.left))
+    s.people[n].action=null
+    resolvePartners(s,dt)
+    assert.ok(!hugContact(q,p.hand)&&!hugContact(q,p.left)&&!hugContact(p,q.hand)&&!hugContact(p,q.left))
+  }
+})
+
 test('only the requesting partner lifts a palm to pat during a chosen hug',()=>{
-  for(const count of [0,1,2]){
-    const s=pair('hug',.53,count)
+  for(const owner of [0,1])for(const count of [0,1,2]){
+    const s=pair('hug',.53,count,owner)
+    const p=s.people[names[owner]],q=s.people[names[1-owner]]
     let lifted=false,pats=0
     for(let i=0;i<143;i++){
       tick(s,dt)
-      const {Leo:p,Nia:q}=s.people
       if(i<60)continue
       assert.ok(hugContact(p,q.hand)&&hugContact(p,q.left)&&hugContact(q,p.left))
       const up=!hugContact(q,p.hand)

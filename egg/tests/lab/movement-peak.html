@@ -1,0 +1,109 @@
+<!doctype html><meta charset="utf-8">
+<title>Movement replay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../web/live.css">
+<link rel="stylesheet" href="../../web/stagecast.css">
+<link rel="stylesheet" href="../../web/broadcast.css">
+<body>
+<script type="module">
+// Run the stream renderer and its actual automatic director with a local
+// snapshot connection. The replay cannot connect to the running Egg.
+import {activity} from './movement-live.mjs'
+const q=new URLSearchParams(location.search),key=q.get('job')||'cook'
+for(const [k,v] of Object.entries({sound:0,ui:'none',focus:'off',quality:'medium',fps:30}))q.set(k,v)
+history.replaceState(null,'','?'+q)
+const html=await (await fetch('../../web/live.html')).text()
+document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML
+const get=window.fetch
+window.fetch=(url,...args)=>{
+  if(url==='/api/connect')return Promise.resolve(new Response(JSON.stringify({role:'view',url:'fixture'})))
+  if(typeof url==='string'&&url.startsWith('/api/'))throw Error('Unexpected live request')
+  return get(typeof url==='string'&&url.startsWith('/models/')?new URL('../../web'+url,import.meta.url):url,...args)
+}
+const a=activity(key),s=a.s
+window.WebSocket=class{
+  readyState=1
+  constructor(url){
+    if(url!=='fixture')throw Error('Only an in-memory connection is allowed')
+    setTimeout(()=>{this.onopen();this.onmessage({data:JSON.stringify({full:true,snap:s,sheets:{wall:[]}})})},0)
+  }
+  send(){}
+  close(){}
+}
+// Drive the actual live.js frame callback with the simulation clock. Leave
+// asset loaders and the remainder of the page on the browser's real clock.
+const raf=window.requestAnimationFrame.bind(window)
+let tick,driven=false
+window.requestAnimationFrame=fn=>{
+  if(fn.name==='frame'&&String(fn).includes('directorView')){
+    tick=fn
+    if(driven)return 0
+    return raf(now=>{if(!driven)fn(now)})
+  }
+  return raf(fn)
+}
+await import('../../web/live.js')
+const {scene,director,room}=window.egg
+if(!tick)throw Error('Live render loop not found')
+room.view=()=>s
+const src=document.querySelector('#world')
+Object.assign(src.style,{width:'768px',height:'432px'})
+const board=document.createElement('canvas'),g=board.getContext('2d',{alpha:false})
+board.width=innerWidth;board.height=innerHeight
+await scene.ready
+for(let i=0;i<850&&!scene.bodyReady(a.n);i++)await new Promise(raf)
+await scene.picture.settled()
+if(!scene.bodyReady(a.n))throw Error('Resident was not loaded')
+driven=true
+const {Vector3}=await import('../../web/vendor/three.module.min.js')
+if(key==='hug'){
+  const angle=q.get('side')==='1'?.87:-2.25
+  const target=new Vector3(0,1.32,1.735)
+  const pos=new Vector3(2.04*Math.sin(angle),1.46,1.735-2.04*Math.cos(angle))
+  const frames=[13,25,36,56,76,94]
+  for(let i=1;i<=frames.at(-1);i++){
+    a.step(2)
+    scene.setShot({kind:'Live',pos,target,fov:30,mm:38,subject:a.n,cast:['Leo','Nia'],cut:1})
+    scene.render(s,'Live',1/30)
+    const j=frames.indexOf(i)
+    if(j>=0){
+      const w=board.width/3,h=board.height/2,x=j%3*w,y=Math.floor(j/3)*h
+      g.drawImage(src,x,y,w,h)
+      g.fillStyle='#14202bd9';g.fillRect(x,y,82,24)
+      g.fillStyle='white';g.font='15px sans-serif'
+      g.fillText((i/30).toFixed(2)+' s',x+7,y+17)
+    }
+    if(i%5===0)await new Promise(raf)
+  }
+}else{
+  // A fixed mark through the original peak makes a one-tick reversal visible.
+  const peak={telescope:819,building:274,driving:283,guitar:1}[key]
+  const reference=activity(key)
+  reference.step(peak)
+  const {x,y,z,yaw}=reference.p
+  const angle=yaw+(key==='guitar'?.52:key==='driving'?-1.38:1.23)
+  const archive=q.has('archive')?(await (await fetch('./movement-original.json')).json())[key]:null
+  const pos=new Vector3(x+3.8*Math.sin(angle),y+1.34,z-3.8*Math.cos(angle))
+  const target=new Vector3(x,y+.93,z)
+  const w3=board.width/3
+  for(let i=0;i<=peak+1;i++){
+    if(i)a.step(1)
+    if(i<peak-21)continue
+    if(archive)s.people[a.n]=archive[i-Math.max(0,peak-21)]
+    scene.setShot({kind:'Live',pos,target,fov:34,mm:33,subject:a.n,cast:[a.n],cut:1})
+    scene.render(s,'Live',1/60)
+    if(i>=peak-1){
+      const left=(i-peak+1)*w3
+      g.drawImage(src,left,0,w3,board.height)
+      g.fillStyle='#14202bd9';g.fillRect(left,0,167,24)
+      g.fillStyle='white';g.font='15px sans-serif'
+      g.fillText(key+'   f'+i,left+7,17)
+    }
+    if(i%6===0)await new Promise(raf)
+  }
+}
+Object.assign(board.style,{position:'fixed',inset:0,width:'100vw',height:'100vh',zIndex:99999})
+document.body.append(board)
+window.lab={step(){},info:()=>({key,side:q.get('side'),archive:q.has('archive')})}
+document.title='ready'
+</script>

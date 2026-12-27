@@ -13,7 +13,7 @@ import {createStageCast} from './stagecast.js'
 import {createScene} from './scene.js'
 import {curtain} from './curtain.js'
 import {createDirector,lensOf} from './director.js'
-import {protectedAreas} from './framing.js'
+import {protectedAreas,fov} from './framing.js'
 import {createSound} from './sound.js'
 import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
@@ -47,22 +47,18 @@ const stageCast=createStageCast(ui)
 const arenaCast=createArenaCast(ui,cam,Vector3)
 // Keep a little air over hair in close shots. The director still chooses
 // the subject, camera path and cuts, including reaction shots.
+let onCamera=[],cut
 function framed(shot){
+  onCamera=shot.cast||[];cut=shot.cut
   if(shot.kind==='Live'&&shot.subject){
     const margin=viewport()<1?.18:.082
     if(viewport()<1)shot.target.y+=shot.pos.distanceTo(shot.target)*Math.tan(shot.fov*Math.PI/360)*.16
-    shot.fov=Math.min(78,shot.fov*(1+margin))
+    shot.fov=Math.min(viewport()>=1&&shot.mm>=35?fov(35):78,shot.fov*(1+margin))
   }
   scene.setShot(shot)
 }
 framed.prepare=scene.setShot.prepare
-let lastSpeaker='',lastCut=-Infinity
-function directorView(s,dt,now){
-  const c=s.caption
-  if(c&&s.people[c.who]&&s.time>=c.at&&s.time<c.until&&lastSpeaker!==c.who){
-    lastSpeaker=c.who
-    if(now-lastCut>2800&&director.subject!==c.who){director.next();lastCut=now}
-  }
+function directorView(s,dt){
   return director.update(s,dt,framed,Vector3)
 }
 
@@ -162,11 +158,30 @@ function slow(s){
   trayId=tray?.id;seen=newest
 }
 function caption(s){
-  const c=s.caption,on=s.show.captions!==false&&!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption'),was=box.textContent
-  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box)+(c.other?'  ·  '+c.other.who+': '+(c.other.part||c.other.text):''));if(box.dataset.speaker!==c.who){box.dataset.speaker=c.who;box.style.setProperty('--who',tone(s,c.who))}}
+  const c=s.caption
+  // When a speaker change lands on the five-second boundary the new
+  // angle can arrive a frame later. Measure the line against that angle.
+  const delay=c&&cam==='auto'&&!onCamera.includes(c.who)?.075:0
+  const on=s.show.captions!==false&&!!c&&s.time+1e-6>=c.at+delay&&s.time<c.until+.35
+  const box=$('caption'),card=boxes[0],was=box.textContent
+  let changed=false
+  if(on){
+    const key=c.who+'/'+(c.id??c.at)+'/'+width+'/'+height
+    if(card.sentence!==key){
+      card.sentence=key;card.last=null;card.narrow=false
+      box.style.maxWidth='';box.classList.remove('compact');changed=true
+    }
+    text(box.firstElementChild,c.who)
+    text(box.lastElementChild,subtitle(c,s.time,box))
+    if(box.dataset.speaker!==c.who){
+      box.dataset.speaker=c.who;box.style.setProperty('--who',tone(s,c.who))
+    }
+  }
   if(box.classList.contains('on')!==on){box.classList.toggle('on',on);layoutAt=0}
-  // A longer sentence is wider at once. Measure it before this picture, not after it.
-  if(on&&box.textContent!==was){const b=boxes.find(b=>b.id==='caption');b.w=box.offsetWidth;b.h=box.offsetHeight;layoutAt=0}
+  // Measure the actual line in this picture, including the speaker.
+  if(on&&(changed||box.textContent!==was)){
+    card.w=box.offsetWidth;card.h=box.offsetHeight;layoutAt=0
+  }
 }
 let hint=0
 setInterval(()=>{const [a,b]=hints[hint++%hints.length];text($('hint').firstElementChild,a);text($('hint').lastElementChild,b)},9000)
@@ -232,12 +247,15 @@ function frame(now){
   if(!buffer.active)sound.update(source)
   showOnStream(s.featured)
   const lens=stage||lensOf(s,view,director.subject)
-  scene.render(ui!=='full'||upright?{...s,show:{...s.show,names:false}}:s,lens,dt)
+  // The caption identifies the speaker. Floating labels would compete
+  // with that line and can sit directly underneath the goal at a cut.
+  const labelled=cam==='auto'&&s.caption&&s.show.captions!==false&&s.time+1e-6>=s.caption.at&&s.time<s.caption.until
+  scene.render(ui!=='full'||upright||labelled?{...s,show:{...s.show,names:false}}:s,lens,dt)
   if($('tube').hidden!==(lens!=='Scope'))$('tube').hidden=lens!=='Scope'
   if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
   if(ui!=='none'){
     caption(s);showAlert(now)
-    if(!stage&&!upright)placeOverlay(s,now)
+    if(!stage)placeOverlay(s,now)
   }
   // A steady picture matters more than resolution. Step down once if needed.
   frames++
@@ -256,11 +274,12 @@ window.egg={room,scene,director,sound}
 const ruler=document.createElement('canvas').getContext('2d')
 let pageKey,pages
 function subtitle(c,time,box){
-  const part=c.part||c.text||'',key=[c.who,part,innerWidth,innerHeight,stageCast.active].join('/')
+  const part=(c.part||c.text||'')+(c.other?'  ·  '+c.other.who+': '+(c.other.part||c.other.text):'')
+  const key=[c.who,part,innerWidth,innerHeight,box.style.maxWidth,box.classList.contains('compact'),stageCast.active].join('/')
   if(key!==pageKey){
     pageKey=key;pages=[]
     const style=getComputedStyle(box),limit=parseFloat(style.maxWidth)
-    const width=(style.maxWidth.endsWith('%')?innerWidth*limit/100:limit)-2*parseFloat(style.paddingLeft)-8
+    const width=(style.maxWidth.endsWith('%')?innerWidth*limit/100:limit)-2*parseFloat(style.paddingLeft)-12
     ruler.font=getComputedStyle(box.firstElementChild).font
     const name=ruler.measureText(c.who+'  ').width
     ruler.font=getComputedStyle(box.lastElementChild).font
@@ -277,6 +296,17 @@ function subtitle(c,time,box){
       }
     }
     pages.push(chunk)
+    // Do not strand a short closing word on a page of its own. Keep
+    // offsets in the original utterance so word timing still applies.
+    if(pages.length>1){
+      const i=pages.length-1
+      while(pages[i].trim().length<20){
+        const tail=pages[i-1].match(/\S+\s*$/u)?.[0]
+        if(!tail||tail.length>=pages[i-1].length||ruler.measureText(tail+pages[i]).width+name>width)break
+        pages[i-1]=pages[i-1].slice(0,-tail.length);pages[i]=tail+pages[i]
+      }
+    }
+    box.classList.toggle('pages',pages.length>1||!!c.part&&c.part!==c.text)
   }
   if(pages.length===1)return part
   const elapsed=c.elapsed??time-c.at,total=c.seconds||Math.max(.1,c.until-c.at-(c.key?.9:0))
@@ -289,9 +319,9 @@ function subtitle(c,time,box){
 // Normalised slots, in priority order. A card can stay in its previous
 // corner until the next cut. Secondary furniture yields to the picture.
 const positions={
-  caption:[[.5,1],[.5,0],[.5,.81],[.5,.18],[0,1],[1,1],[.5,.62],[.5,.37]],
+  caption:[[.5,1],[0,1],[1,1],[.5,.87],[0,.87],[1,.87]],
   alert:[[.5,0],[1,0],[0,0],[.5,1]],
-  side:[[1,0],[1,1],[0,0]],place:[[0,0],[1,0],[0,1]],
+  side:[[1,0],[1,1],[0,0],[0,1],[1,.48],[0,.48]],place:[[0,0],[1,0],[0,1]],
   cast:[[0,1],[0,.84],[0,0],[1,1],[1,.8]],hint:[[1,1],[1,.88],[1,0],[0,1]]
 }
 const phoneSlots={
@@ -312,26 +342,46 @@ for(const b of boxes)observe.observe(b.node)
 const overlaps=(a,b)=>a[0]<b[2]+.008&&a[2]>b[0]-.008&&a[1]<b[3]+.012&&a[3]>b[1]-.012
 let layoutAt=0
 function placeOverlay(s,now){
-  if(now<layoutAt)return
-  layoutAt=now+100
+  const refresh=now>=layoutAt
+  if(refresh)layoutAt=now+100
   const w=width,h=height,portrait=w<h
   if(!w||!h)return
   const used=protectedAreas(s,scene.project,w/h)
+  // A near shoulder can move a long way on screen with a small weight
+  // shift. Leave room for the listener before pinning a new sentence.
+  const close=used.filter(r=>r[3]-r[1]>.75||r[2]-r[0]>.6)
+  if(upright){
+    const frame=$('world').getBoundingClientRect()
+    for(const id of ['place','cast','alert']){
+      if(id==='alert'&&!$('alert').classList.contains('on'))continue
+      const r=$(id).getBoundingClientRect()
+      if(r.width&&r.height)used.push([(r.left-frame.left)/w,(r.top-frame.top)/h,(r.right-frame.left)/w,(r.bottom-frame.top)/h])
+    }
+  }
   if(buffer.active)used.push([.39,0,.61,.115])
   const score=arenaCast.box()
   if(score)used.push([score.left/w,score.top/h,score.right/w,score.bottom/h])
   for(const b of boxes){
+    if(upright&&b.id!=='caption'&&b.id!=='side')continue
     if(!b.w||!b.h||['caption','alert'].includes(b.id)&&!b.node.classList.contains('on'))continue
-    const dx=b.w/w,dy=b.h/h
+    const caption=b.id==='caption'
+    // A resize notification can arrive one paint too late for a new goal.
+    if(refresh&&b.id==='side'){b.w=b.node.offsetWidth;b.h=b.node.offsetHeight}
+    if(!caption&&cut!==b.cut){b.cut=cut;b.last=null}
     const slots=portrait&&phoneSlots[b.id]||b.slots
+    const stirring=caption&&s.people[s.caption.who]?.action?.spoon
     let found=false
-    for(let i=-1;i<slots.length;i++){
-      const slot=i<0?(b.layout===slots?b.last:null):slots[i]
-      if(!slot)continue
-      const x=.04+slot[0]*((portrait?.835:.92)-dx)
-      const y=portrait?.055+slot[1]*(.735-dy):.048+slot[1]*(.904-dy)
+    function fit(slot,pinned=false){
+      if(!slot)return false
+      const dx=b.w/w,dy=b.h/h
+      const inset=stirring&&b.narrow&&!portrait?.025:.04
+      const x=slot[2]??(inset+slot[0]*((portrait?.835:1-2*inset)-dx))
+      const y=slot[3]??(portrait?.055+slot[1]*(.735-dy):.048+slot[1]*(.904-dy))
       const rect=[x,y,x+dx,y+dy]
-      if(used.some(r=>overlaps(rect,r))&&!(b.id==='caption'&&i===slots.length-1))continue
+      const margin=caption&&!pinned?(stirring?.008:.043):0
+      const check=margin?[x-margin,y-.025,x+dx+margin,y+dy+.025]:rect
+      if(used.some(r=>overlaps(check,r)))return false
+      if(margin&&close.length&&close.some(r=>overlaps([x-.26,y-.20,x+dx+.26,y+dy+.20],r)))return false
       used.push(rect)
       if(b.x!==x||b.y!==y||b.frameWidth!==w||b.frameHeight!==h){
         b.frameWidth=w;b.frameHeight=h
@@ -339,7 +389,39 @@ function placeOverlay(s,now){
         b.node.style.setProperty('--y',Math.round(y*h)+'px')
         b.x=x;b.y=y
       }
-      b.last=slot;b.layout=slots;found=true;break
+      b.last=slot;b.layout=slots
+      return true
+    }
+    // Hold the same rectangle for the sentence. Beside a foreground
+    // shoulder, wrap into two shorter lines before leaving the lower third.
+    // A portrait cut can move from a listener to hands filling the lower
+    // half. Measure a fixed two-line space beside the title before the cut.
+    if(upright&&portrait&&caption&&!b.last&&!b.narrow&&
+        (stirring||!onCamera.includes(s.caption.who))){
+      b.node.style.maxWidth=Math.floor(w*.53)+'px'
+      text(b.node.lastElementChild,subtitle(s.caption,s.time,b.node))
+      b.w=b.node.offsetWidth;b.h=b.node.offsetHeight
+      found=fit([0,0,.30,.023],true)
+    }
+    found=found||b.layout===slots&&fit(b.last,true)||slots.some(slot=>fit(slot))
+    if(caption&&!found&&!b.narrow){
+      b.narrow=true
+      for(const width of portrait?[.65,.5]:stirring?[.228,.21]:[.40,.30,.235]){
+        if(found||b.w<=w*width)continue
+        b.node.classList.toggle('compact',width<.4)
+        b.node.style.maxWidth=Math.floor(w*width)+'px'
+        text(b.node.lastElementChild,subtitle(s.caption,s.time,b.node))
+        b.w=b.node.offsetWidth;b.h=b.node.offsetHeight
+        found=slots.some(slot=>fit(slot))
+      }
+    }
+    if(!found&&(caption||b.id==='side')){
+      for(const pinned of [false,true]){
+        for(let j=0;j<72&&!found;j++)found=fit([(j%9)/8,1-Math.floor(j/9)/7],pinned)
+        // On a phone the upper controls and a close-up can fill the safe
+        // area. Use the remaining picture above the player controls.
+        if(portrait&&caption&&!found)found=fit([.5,1.14],pinned)
+      }
     }
     if(b.visible!==found){b.node.classList.toggle('yield',!found);b.visible=found}
   }

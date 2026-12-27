@@ -6,6 +6,7 @@ import {recorded} from './gait.js'
 import {neighbours,capsuleHit,obstacles,intersects,guardTrunk} from './limits.js'
 import {stirGrip} from './motion/stir.js'
 import {grasp} from './motion/grip.js'
+import {finishApproach} from './motion/approach.js'
 
 const histories=new WeakMap(),rad=Math.PI/180
 const fingers=['thumb','index','middle','ring','pinky'],relaxed=[.26,.19,.25,.31,.37]
@@ -302,7 +303,10 @@ export function solveHands(s,n,dt){
       const delta=sub(f.local(p[key]),shoulder)
       const target=f.world(add(shoulder,delta,Math.min(1,.556/(length(delta)||1))))
       const from=c.world||p[key]
-      p[key]=blend(from,target,Math.min(1,dt*1.96/(length(sub(target,from))||1)))
+      const distance=length(sub(target,from))||1
+      const speed=p.pedals&&p.gait?.seatTransfer!=null?
+        Math.min(1.96*smooth(p.gait.seatTransfer),Math.sqrt(56*distance)):1.96
+      p[key]=blend(from,target,Math.min(1,dt*speed/distance))
     }
     if(p.recline&&!g&&!pole&&!busy){
       // The floor carries the arm while the torso descends past it.
@@ -512,4 +516,5 @@ export function solveHands(s,n,dt){
       }
     }
   }
+  finishApproach(p,dt)
 }
