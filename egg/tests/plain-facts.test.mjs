@@ -467,12 +467,12 @@ test('water parts join opening to opening, in the words Leo used',()=>{
   const has=(a,b)=>r.job.thing.links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a)
   for(const [a,b] of [['pump1.outlet','pipe1.inlet'],['pipe1.outlet','valve1.inlet'],['valve1.outlet','spr.inlet'],['bat1.plus','pump1.in']])assert.ok(has(a,b),a+' '+b)
 })
-test('the shaft of an axle is its free end, and a full axle says who sits where',()=>{
+test('the shaft of an axle is its free end, and on a full axle the next wheel sits behind the last',()=>{
   const base='new assembly vehicle; add f frame; add m motor on f bottom; '
   const joined=t=>sheet(lines(base+t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
   assert.deepEqual(joined('add a axle on m shaft; add w1 wheel on a shaft').slice(-2),['m.shaft a.a','a.b w1.shaft'])
   assert.deepEqual(joined('add a axle on m.shaft right; add w1 wheel on a.shaft').slice(-2),['m.shaft a.a','a.b w1.shaft'])
-  assert.throws(()=>joined('add a axle on m shaft; add w1 wheel on a shaft; add w2 wheel on a shaft'),/Every shaft end of a is taken: a\.a by m, a\.b by w1\. Free shaft pins on this sheet: w1\.through/)
+  assert.deepEqual(joined('add a axle on m shaft; add w1 wheel on a shaft; add w2 wheel on a shaft').slice(-1),['w1.through w2.shaft'])
 })
 test('a doorway that is open up to the roof is a way in, and a note after // is a comment',()=>{
   const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
@@ -581,13 +581,16 @@ test('fit joins openings for water that are called out and in',()=>{
   const joined=sheet(lines('new assembly s; add tank tank 0 0.5 0; add pump pump 0 0 0; add v valve 0.15 0 0; fit tank.out pump.in; fit pump.out v.in'),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
   assert.deepEqual(joined,['tank.outlet pump.inlet','pump.outlet v.inlet'])
 })
-test('a taken shaft end is told with what holds it and what is free',()=>{
-  const car='new assembly v; add f frame; add m motor on f bottom 0 0; add a axle on m shaft; add wL wheel on a left; add wR wheel on a right'
-  assert.throws(()=>sheet(lines(car),null,{},[]),e=>{
-    assert.match(e.message,/Shaft ends of a: a\.a holds m\.shaft, a\.b is free\. Free shaft pins on this sheet: a\.b\. wL itself has two, shaft and through, so it can sit between two parts/)
-    assert.doesNotMatch(e.message,/generator|windWheel/)
-    return true
-  })
+test('a taken shaft end gives way to the next free one of the same shaft, and a full shaft says what holds it',()=>{
+  const told=[],start='new assembly v; add f frame; add m motor on f bottom 0 0; ',joined=text=>{told.length=0;return sheet(lines(start+text),null,{},told).filter(q=>q.op==='connect').map(q=>[q.a,q.b].sort().join(' '))}
+  assert.deepEqual(joined('add a axle on m shaft; add wL wheel on a left; add wR wheel on a right').slice(1),['a.a m.shaft','a.b wL.shaft','wL.through wR.shaft'])
+  assert.match(told.join(' '),/wL sits on the other side of a \(a\.b\)\. wR sits behind wL on the shaft of a \(wL\.through\)/)
+  // The wheel came first, so the motor takes the other end of the axle.
+  assert.ok(joined('add a axle 0 .2 0; add w wheel on a a; fit m.shaft a.a').includes('a.b m.shaft'))
+  // Parts that already turn together need no second joint.
+  assert.equal(joined('add a axle 0 .2 0; add w wheel on a a; fit a.b w.through; fit m.shaft a.a; fit m.shaft a.b').length,3)
+  assert.match(told.join(' '),/a and w already turn on one shaft/)
+  assert.throws(()=>joined('add a axle on m shaft; add n motor on a b; add w wheel on a'),/one connection per shaft end\. Shaft ends of a: a\.a holds m\.shaft, a\.b holds n\.shaft\. No other part here has a free shaft pin/)
 })
 test('fitting a wheel to a motor brings the axle and the other wheel along',()=>{
   const start='new assembly v; add f frame; add m motor on f bottom 0 0; ',end='; fit m.shaft wL.through; '
@@ -622,7 +625,7 @@ test('a wheel on an axle takes the free end, and a face can be named with its ed
   for(const t of ['add w wheel on a','add w wheel on a [0 0 0]','add w wheel on a 0.06 0 0']){
     assert.ok(joined(t).some(q=>/^(a\.b w\.shaft|w\.shaft a\.b)$/.test(q)),t);assert.match(told.join(' '),/w sits on a\.b, the first free end of a/)
   }
-  assert.throws(()=>ops('add w wheel on a; add w2 wheel on a'),/No shaft end of a is free\. Shaft ends of a: a\.a holds m\.shaft, a\.b holds w\.shaft/)
+  assert.ok(joined('add w wheel on a; add w2 wheel on a').some(q=>/w\.through/.test(q)));assert.match(told.join(' '),/w2 sits behind w on the shaft of a/)
   assert.throws(()=>ops('add l lamp on f'),/on f needs one of its faces: left, right, bottom, top, front, back\./)
   const at=t=>ops(t).find(q=>q.op==='add'&&q.id==='l').at,[x]=at('add l lamp on f top left'),[y]=at('add l lamp on f top right')
   // The frame is 0.2 m wide and the lamp 0.04 m.
@@ -667,8 +670,7 @@ test('two wheels on one motor stand behind each other, and a bare motor runs fre
   for(const t of ['add w wheel on m.shaft; add x wheel on m.shaft','add w wheel; add x wheel; fit m.shaft w.shaft; fit m.shaft x.shaft']){
     assert.ok(links(t).some(q=>/^(w\.through x\.shaft|x\.shaft w\.through)$/.test(q)),t+' '+links(t));assert.match(told.join(' '),/x sits behind w on the shaft of m \(w\.through\)/)
   }
-  // An axle end that is taken stays taken, its other end is told.
-  assert.throws(()=>links('add a axle on m shaft; add w wheel on a left'),/a\.b is free/)
+  assert.ok(links('add a axle on m shaft; add w wheel on a left').some(q=>/a\.b/.test(q)))
   assert.match(machineFacts([{id:'m',kind:'motor'}],{m:{powered:true,radSec:20,bare:true}})[0],/m motor running, nothing sits on its shaft/)
   const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
   const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:start+'add b battery on f top; add l lever on f top left; power b m l; wire l.out m.in; test; save; build'}]});assert.ok(r.job,r.text)

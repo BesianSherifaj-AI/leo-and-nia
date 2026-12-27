@@ -14,7 +14,7 @@ test('fit m.shaft w1.shaft; fit w1.shaft w2.shaft',()=>{
   const [,a,b]=r.job.thing.parts
   assert.ok(Math.abs(b.at[0]-a.at[0]-.035)<1e-6)
   assert.match(r.text,/w2 sits on the other side of w1/)
-  assert.match(read(world(),prefix+'fit w1.shaft w2.shaft; add w3 wheel; fit w1.shaft w3.shaft').text,/already connected/)
+  assert.match(read(world(),prefix+'fit w1.shaft w2.shaft; add w3 wheel; fit w1.shaft w3.shaft').text,/w3 sits behind w2 on the shaft of w1 \(w2\.through\)/)
   for(const name of ['wheel','tyre','propeller','windWheel','gear','waterWheel','rotor'])assert.equal(parts[name].ports.through.type,'shaft')
 })
 test('wire b.plus p.in, individual poles, open circuit, overload and empty',()=>{

@@ -117,9 +117,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
     if(/^(shaft|end|axle|pin)$/.test(word)&&!Object.hasOwn(ports,word)&&turns.length){
       const by=name=>links.map(l=>l.a===name?l.b:l.b===name?l.a:'').find(Boolean)
       const free=turns.find(k=>!by(id+'.'+k))
-      if(free)return free
-      const open=[...parts.values()].flatMap(q=>Object.entries(partSpec(q).ports).filter(([k,v])=>v.type==='shaft'&&!by(q.id+'.'+k)).map(([k])=>q.id+'.'+k))
-      throw Error('Every shaft end of '+id+' is taken: '+turns.map(k=>id+'.'+k+' by '+by(id+'.'+k).split('.')[0]).join(', ')+'. '+(open.length?'Free shaft pins on this sheet: '+open.join(', ')+'.':'No other part here has a free shaft pin.'))
+      return free||turns.at(-1)
     }
     return turns.length>1&&turns.find(k=>Math.sign(ports[k].at[0])===({left:-1,right:1})[word])||null
   }
@@ -139,31 +137,38 @@ export function sheet(rows,initial,shelf={},notices=[]){
     if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', '))
     return ports[key]
   }
+  // Two parts that already turn on one shaft need no second joint. A gear or belt changes the speed, so it ends the shaft.
+  function sameShaft(x,y){
+    const rigid=id=>{const p=parts.get(id),ports=p&&partSpec(p).ports;return !!ports&&(p.kind==='axle'||!ports.b)}
+    if(x===y||!rigid(x)||!rigid(y))return false
+    const seen=[x]
+    for(const id of seen)if(rigid(id))for(const l of links)for(const [a,b] of [[l.a,l.b],[l.b,l.a]]){
+      const [from,key]=a.split('.'),to=b.split('.')[0]
+      if(from!==id||seen.includes(to)||partSpec(find(id)).ports[key]?.type!=='shaft')continue
+      if(to===y)return true
+      seen.push(to)
+    }
+    return false
+  }
   // Resolve before positioning. The second connection uses the far face of the hub.
   function ends(a,b){
     const used=name=>links.some(l=>l.a===name||l.b===name)
-    // A motor has a single shaft. What comes second on it sits behind the first.
-    const behind=(name,peer)=>{
-      const turns=p=>Object.entries(partSpec(p).ports).filter(([,q])=>q.type==='shaft').map(([k])=>k)
-      const [guest,pin]=peer.split('.')
-      if(!used(name)||!/^(shaft|through)$/.test(pin)&&parts.get(guest)?.kind!=='axle')return name
-      const start=name.split('.')[0]
-      if(turns(find(start)).length!==1||partSpec(find(start)).ports[name.split('.')[1]]?.type!=='shaft')return name
-      let at=name
-      for(let i=0;i<12&&used(at);i++){
-        const link=links.find(l=>l.a===at||l.b===at),[next,pin]=(link.a===at?link.b:link.a).split('.')
-        const far={shaft:'through',through:'shaft'}[pin]||find(next).kind==='axle'&&{a:'b',b:'a'}[pin]
-        if(next===peer.split('.')[0]||!far||!partSpec(find(next)).ports[far])return name
-        at=next+'.'+far
-      }
-      if(at!==name)notices.push(peer.split('.')[0]+' sits behind '+at.split('.')[0]+' on the shaft of '+start+' ('+at+').')
-      return at
+    const opposite=(id,k)=>{
+      const p=find(id),far={shaft:'through',through:'shaft'}[k]||p.kind==='axle'&&{a:'b',b:'a'}[k]
+      return far&&partSpec(p).ports[far]?id+'.'+far:null
     }
+    // Everything on one shaft turns together. A taken end is replaced by the next free one of the same shaft.
     const side=(name,peer)=>{
-      const [id,k]=name.split('.'),other=id+'.through'
-      if(k!=='shaft'||!used(name)||used(other)||!catalogue[find(id).kind].ports.through)return behind(name,peer)
-      notices.push(peer.split('.')[0]+' sits on the other side of '+id+' ('+other+').')
-      return other
+      const [id,k]=name.split('.'),[guest,pin]=peer.split('.')
+      if(!used(name)||!parts.has(id)||partSpec(find(id)).ports[k]?.type!=='shaft'||!/^(shaft|through)$/.test(pin)&&parts.get(guest)?.kind!=='axle')return name
+      const far=opposite(id,k)
+      if(far&&!used(far)){notices.push(guest+' sits on the other side of '+id+' ('+far+').');return far}
+      for(let at of [name,far])for(let n=0;at&&n<12;n++){
+        const link=links.find(l=>l.a===at||l.b===at),[next,held]=(link.a===at?link.b:link.a).split('.')
+        at=next===guest?null:opposite(next,held)
+        if(at&&!used(at)){notices.push(guest+' sits behind '+next+' on the shaft of '+id+' ('+at+').');return at}
+      }
+      return name
     }
     if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return [a,b]
     return [side(a,b),side(b,a)]
@@ -305,7 +310,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
               // "wheel on a" names no end. The first free one is meant.
               const on=tokens[1],{ports}=partSpec(find(on)),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
               const free=turns.find(k=>!links.some(l=>l.a===on+'.'+k||l.b===on+'.'+k))
-              if(turns.length&&!free)throw Error('No shaft end of '+on+' is free. '+shaftEnds(on))
+              if(turns.length&&!free)tokens[1]=on+'.'+turns.at(-1)
               if(free){tokens[1]=on+'.'+free;if(turns.length>1)notices.push(id+' sits on '+on+'.'+free+', the first free end of '+on+'.')}
             }
           }
@@ -412,7 +417,9 @@ export function sheet(rows,initial,shelf={},notices=[]){
         // "tank.out pump.in" joins two openings for water.
         const water=t=>{const [id,k,...x]=t.split('.');return k&&!x.length&&parts.has(id)&&Object.entries(partSpec(find(id)).ports).some(([key,q])=>q.type==='fluid'&&key.startsWith(k))}
         if(tokens.length===2&&(tokens.every(water)||tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t))))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
-        const [a,b]=ends(shaft(word()),shaft(word())),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
+        const one=shaft(word()),two=shaft(word()),pair=[one,two].map(t=>t.split('.')[0])
+        if(sameShaft(...pair)&&!links.some(l=>l.a===one&&l.b===two||l.a===two&&l.b===one)){notices.push(pair.join(' and ')+' already turn on one shaft.');continue}
+        const [a,b]=ends(one,two),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
         if(a.split('.').length>2||b.split('.').length>2)throw Error('Use two part.pin names.')
         for(const id of [!pinA&&first,!pinB&&second])if(id){
           const ports=partSpec(find(id)).ports
