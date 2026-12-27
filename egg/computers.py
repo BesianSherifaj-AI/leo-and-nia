@@ -23,6 +23,7 @@ MAX_PICTURE = 4 * 1024 * 1024
 MAX_PENDING = 16
 SETUP = 'py -3.11 egg/linux/setup.py'
 COMMAND = ('wsl.exe', '-d', 'LeoNia', '-u', 'root', '--cd', '/', '--exec', '/opt/egg/bridge')
+HELLO = 75  # seconds: a cold start of WSL and a busy disk come first
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TIME = {'start': 60, 'stop': 40, 'restart': 90, 'freeze': 90, 'restore': 90, 'original': 100, 'open': 45,
         'search': 115, 'read': 115, 'get': 25, 'put': 25, 'shot': 10, 'watch': 10}
@@ -461,7 +462,7 @@ class Computers:
         self.bridge = Bridge(command, probe, event=self._event, lost=self._lost, backoff=backoff)
         self.wake = threading.Event()
         self.closed = False
-        self.supervisor = self.connection = None
+        self.supervisor = self.connection = self.trouble = None
         self.lease_seconds = lease_seconds
         self.state = {pc: _pc_state(pc) for pc in PCS}
         self.epoch = dict.fromkeys(PCS, 0)
@@ -569,7 +570,7 @@ class Computers:
             proc = self.bridge.ensure()
             if proc is self.connection:
                 return proc
-            answer, _ = self.bridge.call({'op': 'hello'}, timeout=8, proc=proc)
+            answer, _ = self.bridge.call({'op': 'hello'}, timeout=HELLO, proc=proc)
             if not answer['ok'] or answer.get('version') != 1 or not isinstance(answer.get('pcs'), dict):
                 self.bridge._drop(proc, 'The Linux bridge does not speak protocol 1.')
                 raise ComputerError('The Linux bridge did not answer with protocol 1.')
@@ -581,6 +582,17 @@ class Computers:
                     row = answer['pcs'].get(pc)
                     self._update(pc, row if isinstance(row, dict) else {})
             return proc
+
+    def _linked(self, seconds):
+        """The connection for a question about the state. A sleeping WSL needs up to a minute, nobody waits here for that."""
+        end = time.monotonic() + seconds
+        while True:
+            proc = self.connection
+            if proc is not None and proc is self.bridge.proc and proc.poll() is None:
+                return proc
+            if self.trouble or time.monotonic() > end:
+                raise ComputerError(self.trouble or 'The Linux system is starting.')
+            time.sleep(.02)
 
     def _event(self, proc, row, raw):
         pc = row.get('pc')
@@ -606,7 +618,9 @@ class Computers:
                 return
             try:
                 proc = self._ready()
-            except ComputerError:
+                self.trouble = None
+            except ComputerError as exc:
+                self.trouble = str(exc)
                 if self.bridge.available is False:
                     self.wake.wait()
                 else:
@@ -829,7 +843,7 @@ class Computers:
         if op in ('hello', 'context'):
             why = None
             try:
-                proc = self._ready()
+                proc = self._linked(3)
             except ComputerError as exc:
                 proc, why = None, str(exc)
             if op == 'hello':
