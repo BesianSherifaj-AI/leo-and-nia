@@ -3,7 +3,7 @@
 import {drawTurn} from './own.js'
 import {musicTurn,musicCommand} from './band.js'
 import {parseABC} from './notes.js'
-import {compile,pathsFor} from './strokes.js'
+import {compile,pathsFor,written} from './strokes.js'
 
 export function workStream(s,n,a,kind,boardFor){
   const marks=[]
@@ -51,7 +51,8 @@ export function workStream(s,n,a,kind,boardFor){
     take(packet){
       if(packet.piece!==kind)return
       if(kind==='stroke'&&packet.index===marks.length){
-        const t=packet.stroke
+        // The finished answer is put into plain notation too. Compare like with like.
+        const t=packet.stroke&&written(packet.stroke)
         // Keep commands and grouped page edits in their original atomic turn.
         if(!t||!/^(?:[Mm][\s\d+.-]|circle |ellipse |rect |polygon |line |text |group$)/.test(t.d))return
         try{if(!fits(t))return}catch{return}

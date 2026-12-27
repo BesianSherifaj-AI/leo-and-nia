@@ -432,6 +432,13 @@ function previous(w,n){
   const record=rejected.get(w)?.get(n)
   return record?.rev===(w.drafts[n]?.rev||0)?record:null
 }
+// Sheet text that came as a program, or together with opening the window.
+export function sheetRequest(s,who,text,wish){
+  const last=wish==='save it'?'save':wish==='build it'?'build':''
+  text=String(text).trim().replace(/[;\s]+$/,'')
+  if(last&&!new RegExp('(^|[;\\n])\\s*'+last+'\\b','i').test(text))text+='; '+last
+  return {do:'workshop',workshop:{rev:version(s,who),ops:[{op:'sheet',text}]}}
+}
 // The refused sheet on the screen has numbered lines. Editing them by number
 // gives the whole corrected sheet, ready to be tried again.
 export function editRefused(s,who,name,program){
@@ -505,10 +512,11 @@ export function apply(s,who,reply){
       else if(op==='look'||op==='orbit'){focus(d,q);log.push('View '+d.mode+(d.focus?' · '+d.focus:'')+'.')}
       else if(op==='stand')log.push(stand(d,temp,q.values))
       else if(op==='test'){
-        faults=check(temp,d,true)
+        // What stops the machine comes before what is merely unused.
+        faults=check(temp,d,true);faults=[...faults.filter(f=>f.code!=='spare'),...faults.filter(f=>f.code==='spare')]
         const blocking=faults.find(f=>f.code!=='spare')
         if(rows&&blocking&&ops.slice(i).some(q=>q.op==='build'))
-          fail('Test stopped build. Place connections before test.\n'+faults.map(f=>f.text).join('\n'),{...blocking,issues:faults})
+          fail('Test stopped build. Place connections before test.\n'+faults.filter(f=>f.code!=='spare').map(f=>f.text).join('\n'),{...blocking,issues:faults})
         log.push(d.thing?'Read '+d.thing+'.':d.kind==='solid'?'Bounds '+dims(d.dim)+' m.':'Checked '+d.data.links.length+' links without power.')
       }else if(op==='program'){
         const file=label(q.file,30)
@@ -562,7 +570,7 @@ export function apply(s,who,reply){
     const at=rows&&e.part&&e.code==='size'&&ops.slice(0,i).findLast(q=>q.id===e.part&&['add','move','rotate','resize'].includes(q.op))
     const line=at?.line||ops[i-1]?.line
     const where=rows&&line?'Line '+line+' ('+rows[line-1].slice(0,70)+')':'Operation '+i+' '+op
-    const hint=rows&&e.code==='size'&&e.message.includes('span')?' Change dimensions or the assembly size in new.':''
+    const hint=rows&&e.code==='size'&&e.message.includes('span')?'. The size follows the name in new assembly: hand 0.34 m, table 0.62 m, big 1.5 m (stands on a site), ride 2.4 m.':''
     const text=where+': '+e.message+hint
     const faults=e.issues||[{part:e.part||'',port:e.port||'',code:e.code||'edit',text}]
     if(!physical&&e.part&&draftOf(s,who))report(s,who,{...draftOf(s,who),mode:'pins',focus:e.part+(e.port?'.'+e.port:'')},faults,text)

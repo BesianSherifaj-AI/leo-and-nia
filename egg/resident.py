@@ -82,6 +82,13 @@ def _ways(kind, fields, thought=False):
                 ways.append((("say", *need), {"say": fields["say"], **work}))
             else:
                 ways.append((need, work))
+    if kind == "stroke" and "strokes" in fields and "then" in fields:
+        # An answer may open with then. Without this form it could only end the
+        # drawing, whatever the resident went on to say about starting it.
+        rest = {k: v for k, v in fields.items() if k not in ("then", "say", "strokes")}
+        said = {"say": fields["say"]} if "say" in fields else {}
+        ways.append((("then", "strokes"), {"then": one([k for k in fields["then"]["enum"] if k != "give up"]), **said,
+                                           "strokes": {**fields["strokes"], "minItems": 1}, **rest}))
     ends = [k for k in (fields.get("then") or {}).get("enum") or [] if k in ("finished", "give up", "leave")]
     if ends and kind != "choose":
         rest = {k: v for k, v in fields.items() if k in ("focus", "say", "title", "see", "think")}

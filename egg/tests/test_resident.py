@@ -336,6 +336,16 @@ class ResidentTest(unittest.TestCase):
                 self.assertFalse(any(resident._fits({"mind": "think Again."}, way) for way in self.calls[-1][1]["anyOf"]))
         self.turn("stroke", dict(then="give up"))
         self.assertTrue(any(resident._fits(dict(then="give up"), way) for way in self.calls[-1][1]["anyOf"]))
+        # An answer that opens with then can still draw, also on a blank sheet.
+        mark = VALID["stroke"]["strokes"]
+        for state in (dict(marks=0), dict(marks=5), {}):
+            self.turn("stroke", dict(then="give up"), **state)
+            ways = [w for w in self.calls[-1][1]["anyOf"] if next(iter(w["properties"])) == "then" and "strokes" in w["required"]]
+            self.assertEqual(len(ways), 1)
+            for word in ("keep going", "finished"):
+                self.assertTrue(resident._fits(dict(then=word, strokes=mark), ways[0]))
+                self.assertFalse(resident._fits(dict(then=word, strokes=[]), ways[0]))
+            self.assertFalse(resident._fits(dict(then="give up", strokes=mark), ways[0]))
         self.turn("choose", dict(do="nothing"))
         self.assertTrue(any(resident._fits(dict(do="nothing"), way) for way in self.calls[-1][1]["anyOf"]))
 

@@ -31,6 +31,10 @@ function fit(a,pinA,b,pinB){
   return x.map((v,i)=>a.at[i]+v-y[i])
 }
 
+const turning=()=>Object.entries(catalogue).map(([k,v])=>[k,Object.keys(v.ports||{}).filter(q=>v.ports[q].type==='shaft')])
+  .filter(([,pins])=>pins.length>1).map(([k,pins])=>k+' ('+pins.join(', ')+')').join(', ')
+// A machine sheet, whichever command it arrived with. None of this is Python.
+export const isSheet=text=>/^\s*(?:new\s+(?:assembly|solid)\b|revise\s*;|add\s+\w+\s+\w+|mount\s+\w+\s+\w+|power\s+\w+\s+\w+|wire\s+\w+\.\w+\s+\w+\.\w+)/i.test(String(text||''))
 export function lines(text,previous){
   if(typeof text!=='string'||text.length>6000)throw Error('Sheet limit is 6000 characters.')
   let rows=text.split(/[;\n]/).map(t=>t.trim()).filter(Boolean)
@@ -79,7 +83,14 @@ export function sheet(rows,initial,shelf={}){
     a=named(a);b=named(b)
     // Repeating a physical connection in a sheet does not create a second wire.
     if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
-    const x=pin(a),y=pin(b)
+    let x=pin(a),y=pin(b)
+    // Water and signal never join. "tank.out pump.in" can only mean the inlet.
+    const hose=(name,port,other)=>{
+      if(port.type!=='signal'||other.type!=='fluid')return name
+      const [id,key]=name.split('.'),ports=partSpec(find(id)).ports,same=Object.keys(ports).filter(k=>k.startsWith(key)&&ports[k].type==='fluid')
+      return same.length===1?id+'.'+same[0]:name
+    }
+    a=hose(a,x,y);b=hose(b,y,x);x=pin(a);y=pin(b)
     if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir))
       throw Error(a+' ('+x.type+' '+x.dir+') cannot connect to '+b+' ('+y.type+' '+y.dir+'). Signals need one output and one input.')
     for(const [name,port] of [[a,x],[b,y]]){
@@ -88,7 +99,7 @@ export function sheet(rows,initial,shelf={}){
         const old=links.find(l=>l.a===name||l.b===name)
         if(old){
           const id=name.split('.')[0],ports=partSpec(find(id)).ports,free=Object.keys(ports).filter(k=>ports[k].type!=='mount'&&!links.some(l=>l.a===id+'.'+k||l.b===id+'.'+k))
-          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
+          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(port.type==='shaft'?' Parts with two or more shaft pins: '+turning()+'.':'')+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
         }
       }
     }
@@ -189,6 +200,8 @@ export function sheet(rows,initial,shelf={}){
           axis={part:find(at[0]),pin:at[1],own}
         }else if(tokens[0]==='on'){
           word();base=find(word());face=word()
+          const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
+          if([1,3].includes(given)&&kind!=='axle')throw Error('on '+base.id+' '+face+' takes two numbers, across and along that face in metres. This has '+given+'.')
           if(Number.isFinite(Number(tokens[0]))){u=num(word());v=num(word())}
         }else if(Number.isFinite(Number(tokens[0])))p.at=vector()
         if(kind==='axle'&&Number.isFinite(Number(tokens[0]))&&!Number.isFinite(Number(tokens[1]))){
