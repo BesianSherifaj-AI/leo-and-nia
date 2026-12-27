@@ -12,7 +12,7 @@ export function surface(T,id,s) {
 export const materialHelp='Recipe JSON. action list (optional group), sample, tap with name, save with name, or give with name and to. '+
   'Choose base e.g. oak, jade, clay, copper. color and ink #rrggbb, rough/metal/clear/coat/sheen/iris 0–1, glow 0–8, bumps 0–3, grain degrees, scale metres. '+
   'pattern stripes/checks/dots/rings/twill or sin(3*x+2*y), drawing up to 32 rows of dots and #, layers up to 3 {color,amount}. '+
-  'treat polish/sand/glaze/lacquer/rust/burn/dye/alloy, amount 0–1, other dye colour or metal. Use saved names in builds. Empty means no change.'
+  'treat polish/sand/glaze/lacquer/rust/burn/dye/alloy, amount 0–1, other dye colour or second metal. Alloys known here: copper with other zinc amount .05–.45, or other tin amount .02–.25. Use saved names in builds. Empty means no change.'
 function blend(a,b,t){
   const rgb=c=>c.slice(1).match(/../g).map(v=>parseInt(v,16))
   const y=rgb(b)

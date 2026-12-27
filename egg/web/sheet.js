@@ -157,6 +157,11 @@ export function sheet(rows,initial,shelf={},notices=[]){
     }
     return false
   }
+  // The side of a part where its rope or rod comes out.
+  function ropeFace(port){
+    const at=port.at||[1,0,0],k=at.findIndex(v=>Math.abs(v)===Math.max(...at.map(Math.abs)))
+    return Object.keys(faces).find(f=>faces[f][0]===k&&faces[f][1]===(at[k]<0?-1:1))
+  }
   // Resolve before positioning. The second connection uses the far face of the hub.
   function ends(a,b){
     const used=name=>links.some(l=>l.a===name||l.b===name)
@@ -318,7 +323,16 @@ export function sheet(rows,initial,shelf={},notices=[]){
           if(Object.hasOwn(faces,side[2])&&!Object.hasOwn(ports,side[2])&&!shaftEnd(side[1],side[2]))tokens.splice(1,1,side[1],side[2])
           else if(!Object.hasOwn(ports,side[2])&&!shaftEnd(side[1],side[2]))throw Error(side[1]+' is a '+find(side[1]).kind+' and has no '+side[2]+'. '+(shafts.length?'Its shaft: '+shafts.map(k=>side[1]+'.'+k).join(', ')+'. ':'')+'Its faces: '+Object.keys(faces).join(', ')+'.')
         }
-        let base,face,u,v,axis,hose
+        // "on w.rod" and "on w rod" are the same place.
+        if(tokens[0]==='on'&&/^[^.]+\.[^.]+$/.test(tokens[1]||'')){
+          const [on,pin]=tokens[1].split('.')
+          if(parts.has(on)&&partSpec(find(on)).ports[pin]?.type==='rod')tokens.splice(1,1,on,pin)
+        }
+        if(kind==='hook'&&tokens[0]==='on'&&tokens.length===2&&parts.has(tokens[1])){
+          const {ports}=partSpec(find(tokens[1])),rope=Object.keys(ports).find(k=>ports[k].type==='rod')
+          if(rope)tokens.push(rope)
+        }
+        let base,face,u,v,axis,hose,hang
         // A wheel on the end of an axle sits on its shaft: on a a, on a b, on a left, on a right.
         if(['on','fit'].includes(tokens[0])&&Object.values(partSpec(p).ports).some(q=>q.type==='shaft')){
           if(tokens[1]?.includes('.'))tokens[1]=onShaft(tokens[1])
@@ -361,6 +375,12 @@ export function sheet(rows,initial,shelf={},notices=[]){
           axis={part:find(on),pin,own}
         }else if(tokens[0]==='on'){
           word();base=find(word())
+          // The rope of a winch and the rod of a piston carry what hangs on them.
+          const ports=partSpec(base).ports,rope=Object.keys(ports).find(k=>ports[k].type==='rod'),busy=k=>links.some(l=>l.a===base.id+'.'+k||l.b===base.id+'.'+k)
+          if(rope&&(tokens[0]===rope||kind==='hook'&&Object.hasOwn(faces,tokens[0])&&busy('mount')&&!busy(rope))){
+            if(tokens[0]!==rope)notices.push(id+' hangs on '+base.id+'.'+rope+', the moving end.')
+            tokens[0]=ropeFace(ports[rope]);hang=rope
+          }
           if(!Object.hasOwn(faces,tokens[0]))throw Error('on '+base.id+' needs one of its faces: '+Object.keys(faces).join(', ')+'.'+(tokens.length?' This has '+tokens[0]+'.':''))
           face=word()
           // "on f bottom left" stands at the left edge of that face.
@@ -399,7 +419,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(axis)p.at=fit(axis.part,axis.pin,p,axis.own)
         if(hose)p.at=faceOffset(find(tap),p,hose.face)
         parts.set(id,p);ops.push(p)
-        if(base)connect(base.id+'.mount',id+'.mount')
+        if(base)connect(base.id+'.'+(hang||'mount'),id+'.mount')
         if(axis)connect(axis.part.id+'.'+axis.pin,id+'.'+axis.own)
         if(hose){
           connect(hose.from,id+'.'+hose.own)
@@ -428,8 +448,14 @@ export function sheet(rows,initial,shelf={},notices=[]){
           }else connect(a,b)
         }
       }else if(op==='power'||op==='mount'){
-        const a=word()
+        let a=word()
         if(!tokens.length)throw Error('Name the parts to connect.')
+        // Power always joins both poles, so a pin behind the name adds nothing.
+        if(op==='power'&&[a,...tokens].some(t=>t.includes('.'))){
+          a=a.split('.')[0];const fed=[...new Set(tokens.map(t=>t.split('.')[0]))].filter(t=>t!==a);tokens.splice(0,tokens.length,...fed)
+          notices.push('power '+[a,...fed].join(' ')+' joins plus and minus of each, the pins were left out.')
+          if(!fed.length)throw Error('Name the parts '+a+' feeds.')
+        }
         if([a,...tokens].some(t=>t.includes('.')))throw Error(op+' takes bare IDs only, no pins. Couple shafts with fit ID.PIN ID.PIN.')
         if(op==='power'&&!sources.has(find(a).kind))throw Error(a+' is a '+find(a).kind+'. First ID must be a battery, solar or generator.')
         while(tokens.length){
@@ -443,6 +469,17 @@ export function sheet(rows,initial,shelf={},notices=[]){
         // "tank.out pump.in" joins two openings for water.
         const water=t=>{const [id,k,...x]=t.split('.');return k&&!x.length&&parts.has(id)&&Object.entries(partSpec(find(id)).ports).some(([key,q])=>q.type==='fluid'&&key.startsWith(k))}
         if(tokens.length===2&&(tokens.every(water)||tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t))))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
+        // "fit w.rod h" hangs h on the rope of w.
+        const rope=tokens.length===2&&tokens.find(t=>kindOf(t)==='rod'),load=rope&&tokens.find(t=>t!==rope)
+        if(load&&parts.has(load.split('.')[0])&&['','mount'].includes(kindOf(load))){
+          tokens.splice(0,2)
+          const [from,key]=rope.split('.'),id=load.split('.')[0],p=find(id),at=faceOffset(find(from),p,ropeFace(partSpec(find(from)).ports[key]))
+          const old=links.find(l=>l.a===id+'.mount'||l.b===id+'.mount')
+          if(old&&!holdsMany(p)){links=links.filter(l=>l!==old);ops.push({op:'disconnect',a:old.a,b:old.b});notices.push(id+' was taken off '+(old.a.startsWith(id+'.')?old.b:old.a).split('.')[0]+' to hang on '+rope+'.')}
+          parts.set(id,{...p,at});ops.push({op:'move',id,at});connect(rope,id+'.mount')
+          for(let j=start;j<ops.length;j++)ops[j].line=i+1
+          continue
+        }
         const one=shaft(word()),two=shaft(word()),pair=[one,two].map(t=>t.split('.')[0])
         if(sameShaft(...pair)&&!links.some(l=>l.a===one&&l.b===two||l.a===two&&l.b===one)){notices.push(pair.join(' and ')+' already turn on one shaft.');continue}
         // What already sits on a held shaft stays there. The part that turns on nothing yet comes to it.
@@ -471,10 +508,15 @@ export function sheet(rows,initial,shelf={},notices=[]){
         const held=line.includes(first)||line.slice(1).some(fixed)
         // When the wheels have their place already, the motor nobody placed comes to them.
         const turn=held&&line.length>1&&!line.includes(first)&&!lead.some(fixed)
-        const along=turn?lead:held?[second]:line,goal=turn?first:second
+        const along=[...(turn?lead:held?[second]:line)],goal=turn?first:second
         const target=turn?fit(part,pinB,find(first),pinA):at,by=target.map((v,k)=>v-(find(goal).at?.[k]||0))
         const came=along.filter(id=>unplaced.has(id)&&!placed.has(id))
         if((turn||along.length>1)&&came.length&&Math.hypot(...by)>.001)notices.push(along.join(', ')+(along.length>1?' move':' moves')+' to '+(turn?b:a)+(along.length>1?' as one piece.':'.'))
+        // What hangs on a rope or rod goes where its winch goes.
+        for(const id of along)for(const l of links)for(const [x,y] of [[l.a,l.b],[l.b,l.a]]){
+          const [from,key]=x.split('.'),to=y.split('.')[0]
+          if(from===id&&partSpec(find(id)).ports[key]?.type==='rod'&&!along.includes(to))along.push(to)
+        }
         for(const id of along){
           const q=find(id),to=id===goal?target:(q.at||[0,0,0]).map((v,k)=>v+by[k])
           parts.set(id,{...q,at:to});ops.push({op:'move',id,at:to});placed.add(id)

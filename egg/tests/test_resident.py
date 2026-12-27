@@ -264,6 +264,17 @@ class ResidentTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.turn("asked", dict(answer="yes, after this"), pair=True)
 
+    def test_desk_shows_what_was_typed_and_whole_help(self):
+        self.room = 48000
+        help_text = "recipe words " * 80 + "alloys at the end"
+        for screen in ({"rev": 0, "summary": "No open design."}, None):
+            c = dict(app="workshop" if screen else "code", typed=["open app workshop", "run help material (3 times)"], feedback=help_text)
+            self.turn("code", dict(do="leave"), **c, **({"workshop": screen} if screen else {}))
+            text = self.calls[-1][0][1]["content"]
+            self.assertIn("You already typed at this desk, latest last:\nopen app workshop\nrun help material (3 times)", text)
+            if screen:
+                self.assertIn(help_text, text)
+
     def test_small_context_limits_and_disabled_senses(self):
         for kind in ("site", "code", "hear"):
             self.turn(kind, {}, story=["History " * 75] * 300, history=["quote " * 60] * 8, book=["entry " * 60] * 40,

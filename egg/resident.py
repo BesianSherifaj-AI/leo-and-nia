@@ -236,10 +236,12 @@ def _evidence(c, kind, labels):
         lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(480 if small else 2800):])
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
+    if kind == "code" and c.get("typed"):
+        lines.append("You already typed at this desk, latest last:\n" + "\n".join(tidy(t, 90 if small else 230) for t in c["typed"][-(3 if small else 8):]))
     if kind == "code" and c.get("app"):
         lines.append("Current window: " + c["app"] + ". Already open. Opening it again runs nothing.")
         if c["app"] == "workshop":
-            lines.append('The machine command field is sheet. A Python run cannot read a sheet.')
+            lines.append('Every line for this window goes in sheet: help KIND, new assembly, revise, set t1.lever 1, material save. run is for Python only.')
         elif c["app"] == "model":
             lines.append('Only 3D geometry is evaluated here. For print output or a game, switch with do "open app", name "code".')
         else:
@@ -647,7 +649,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         if c.get("feedback"):
             result = c.pop("feedback")
             if result not in task:
-                task += "\nLatest result: " + act.excerpt(result, 700)
+                task += "\nLatest result: " + act.excerpt(result, 700 if act.compact(c) else 1500)
     if (kind in _MAIN or kind == "code" and not show_workshop) and c.get("task"):
         task += "\nOriginal task: " + act.excerpt(c["task"], 900)
     text = task

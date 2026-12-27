@@ -5,7 +5,7 @@ import {planCells} from './site-turn.js'
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
-import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf} from './agenda.js'
+import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar} from './agenda.js'
 import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
@@ -835,7 +835,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         s.heavy++
       }]
     },
-    code:(n,a)=>[{app:activeApp(s),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{if(r.do==='take picture')r.photoResult=takePhoto(s,n,r.name,eyes);a.next=r}],
+    code:(n,a)=>[{app:activeApp(s),typed:typedSoFar(a),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)},r=>{if(r.do==='take picture')r.photoResult=takePhoto(s,n,r.name,eyes);a.next=r}],
     cook:(n,a)=>{
       const pantry=Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k])=>k),fruit=['apple','orange'].filter(k=>!s.items[k].hidden&&!pantry.includes(k))
       return [{must:!!a.must,pantry:[...pantry,...fruit,'water','salt','sugar','pepper'],stock:[pantryText(s),...fruit.map(k=>'1 '+k)].filter(Boolean).join(', ')+(pantry.length||fruit.length?', ':'')+'water, salt, sugar, pepper',done:s.kitchen||[]},r=>{a.next=r;a.see=r.think}]

@@ -726,7 +726,22 @@ Object.assign(own,openPolicies({act,wait,done,down,stand,emptyHand,doing,others,
 // What the screen shows after a command. Errors come back exactly as they are.
 export const worldData=(s,n)=>({date:dateText(s),clock:clockText(s),hour:Math.round(s.sky.hour*100)/100,weather:s.sky.weather,temperature:airTemperature(s),people:Object.keys(s.people).filter(k=>!s.people[k].away),
   buildings:s.grid.makes.filter(m=>m.name).map(m=>({name:m.name,by:m.by||'',x:m.x,z:m.z,width:m.w,depth:m.d})),blocks:Object.keys(s.grid.cells).length,pantry:{...s.pantry},garden:s.garden.map(b=>b?{plant:b.seed,grown:Math.round(b.grown*100),water:Math.round(b.water*100)}:null),score:{red:s.soccer.red,blue:s.soccer.blue}})
+// What was typed at this desk and what came back, in short. Without it every turn looks like the first one.
+const brief=(t,n)=>{t=String(t||'').replace(/\s+/g,' ').trim();return t.length>n?t.slice(0,n-1)+'…':t}
+function typedText(r){
+  if(r.do==='workshop')return (r.workshop?.ops||[]).map(o=>o.op==='sheet'?'sheet '+o.text:o.op==='control'?'control '+o.thing+'.'+o.part+' '+JSON.stringify(o.value):o.op).join('; ')
+  if(r.do==='run')return 'run '+(r.program||'the same program')
+  return [r.do,r.name,r.program].filter(Boolean).join(' ')
+}
+function noteTyped(a,r){
+  const did=a.did??=[],prior=did.at(-1),text=brief(typedText(r),110)
+  if(prior)prior.told=brief(a.log.at(-1),110)
+  const old=did.findIndex(d=>d.text===text),n=old<0?0:did.splice(old,1)[0].n
+  did.push({text,n:n+1});a.did=did.slice(-8)
+}
+export const typedSoFar=a=>(a.did||[]).map((d,k,all)=>d.text+(d.n>1?' ('+d.n+' times)':'')+(k<all.length-1&&d.told?' → '+d.told:''))
 function compute(s,n,a,r){
+  if(r.do!=='leave')noteTyped(a,r)
   const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);recordScreen(s,a,n,head,body,r.do==='run')}
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   a.computerError=''

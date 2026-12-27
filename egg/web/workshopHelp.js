@@ -10,7 +10,7 @@ const words={
   radSec:v=>v+' rad/s at full speed',J:v=>v+' joules',rangeM:v=>'range '+v+' m',lumens:v=>v+' lumens',ratio:v=>'ratio '+v,
 }
 const socket=(name,p)=>p.type==='fluid'?name+' (water '+p.dir+')':p.type==='signal'?name+' (signal '+p.dir+')':
-  p.type==='shaft'?name+' (shaft)':p.type==='usb'?name+' (USB)':''
+  p.type==='shaft'?name+' (shaft)':p.type==='usb'?name+' (USB)':p.type==='rod'?name+' (moving end)':''
 const small=n=>Number(n.toPrecision(3))
 
 function kindOf(text){
@@ -24,6 +24,7 @@ function joining(ports,gives){
   for(const [k,p] of Object.entries(ports)){
     if(p.type==='fluid')lines.push(p.dir==='in'?'fit OTHER.outlet ID.'+k:'fit ID.'+k+' OTHER.inlet')
     if(p.type==='shaft'&&k!=='through')lines.push('fit ID.'+k+' OTHER.shaft')
+    if(p.type==='rod')lines.push('add OTHER KIND on ID '+k+' hangs it on the moving end')
     if(p.type==='signal')lines.push(p.dir==='in'?'wire OTHER.out ID.'+k:'wire ID.'+k+' OTHER.in')
   }
   return lines.length?'Joined by lines: '+lines.slice(0,5).join(' · ')+'. ':''
@@ -38,6 +39,7 @@ export function partHelp(kind){
     +(sources.has(kind)?'Gives power: power ID and the parts it feeds. ':
       controls.has(kind)?'Fed through the part it steers. ':r.A?'Needs power from a battery. ':'Needs no power. ')
     +joining(d.ports,sources.has(kind)||controls.has(kind))
+    +(kind==='hook'?'Hangs on the rope of a winch: add ID hook on WINCH rod. ':'')
     +(sticks.has(kind)?'Moved by hand on the built machine, with control among your own steps. stand ID X Y tries it on the design. ':
       controls.has(kind)||['valve','tap'].includes(kind)?(controls.has(kind)?'Moved by hand':'Has a hand handle, 0 closed, 1 open. It is moved')
       +' on the built machine: set MACHINE.ID NUMBER here, or control among your own steps. stand ID NUMBER tries it on the design. ':'')

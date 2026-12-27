@@ -177,7 +177,7 @@ test('a part that was left out is named once at the end, and again in the result
 })
 
 // Leo's own turns at the computer, answered by a fixed list of commands.
-async function session(commands,task='Make a game',adjust){
+async function session(commands,task='Make a game',adjust,pick){
   const s=createWorld(),seen=[]
   s.settings={auto:false,manner:'order'}
   const life=createLife(s,{brain:async(kind,c)=>{
@@ -188,7 +188,7 @@ async function session(commands,task='Make a game',adjust){
     random:()=>.4,engaged:()=>false,changed(){},speak(){}})
   life.order('Leo',{text:task,steps:[{do:'start',activity:'computer',idea:task}],fin:false})
   for(let i=0;i<6000&&seen.length<=commands.length;i++){tick(s,.05);life.step();await null;await null}
-  return seen.slice(1).map(c=>[c.app,c.done.at(-1),c.done,c.computer?.seated,s])
+  return seen.slice(1).map(pick||(c=>[c.app,c.done.at(-1),c.done,c.computer?.seated,s]))
 }
 test('a program that runs, stops or answers a key says so, and never both',async()=>{
   const game='screen.size(320,180)\ndef frame(dt):\n    screen.clear("navy")\n    screen.circle(80 if key("left") else 160,90,8,"gold")'
@@ -904,4 +904,23 @@ test('a car drives around thin trunks, reverses to line up and stops where wheel
   // No wheels go into the Egg. The car ends beside it and tells how far it is on foot.
   const egg=go(0,1);assert.ok(egg.ok,egg.result);assert.match(egg.result,/Drove as near to that spot as wheels get\. [\d.]+ m are left on foot/);assert.ok(egg.left<11)
   assert.ok(Math.max(far.car.damage||0,near.car.damage||0)<.05)
+})
+test('a hook hangs on the rope of a winch in every spelling, and goes where the winch goes',()=>{
+  const told=[],start='new assembly lift; add f frame; add m motor on f top; add w winch on f front; add b battery on f left; '
+  const ops=t=>{told.length=0;return sheet(lines(start+t),null,{},told)},joined=t=>ops(t).filter(q=>q.op==='connect').map(q=>[q.a,q.b].sort().join(' '))
+  for(const t of ['add h hook on w rod','add h hook on w.rod','add h hook on w','add h hook on w bottom','add h hook on f bottom; fit w.rod h','add h hook on f bottom; fit h.mount w.rod'])
+    assert.ok(joined(t).includes('h.mount w.rod'),t)
+  assert.ok(joined('add l lamp on w rod').includes('l.mount w.rod'));assert.throws(()=>ops('add l lamp on w bottom'),/w\.mount already connected/)
+  // The fit moves the winch. The hook keeps its distance to it.
+  const at={};for(const q of ops('add h hook on w rod; fit m.shaft w.shaft'))if(q.at)at[q.id]=q.at
+  assert.ok(Math.hypot(...at.h.map((v,k)=>v-at.w[k]))<.08,JSON.stringify(at))
+  assert.deepEqual(joined('power b.plus m.in').filter(t=>/^b/.test(t)),joined('power b m').filter(t=>/^b/.test(t)));assert.ok(!told.length)
+  ops('power b.out m.in');assert.match(told.join(' '),/power b m joins plus and minus of each, the pins were left out/)
+  const help=workshopHelp('help winch; help hook');assert.match(help,/rod \(moving end\)/);assert.match(help,/add ID hook on WINCH rod/)
+})
+test('the desk remembers what was typed there and what came back',async()=>{
+  const got=await session([{do:'open app',name:'workshop'},{do:'run',program:'help motor'},{do:'run',program:'help motor'},{do:'run',program:"print('hello')"}],'Read about parts',null,c=>c.typed)
+  assert.deepEqual(got[0],['open app workshop']);assert.match(got[1][0],/^open app workshop → Opened workshop/);assert.equal(got[1][1],'run help motor')
+  assert.equal(got[2].at(-1),'run help motor (2 times)');assert.equal(got[2].length,2)
+  assert.match(got[3][1],/^run help motor \(2 times\) → motor · 6 x 5 x 5 cm/);assert.equal(got[3][2],"run print('hello')")
 })
