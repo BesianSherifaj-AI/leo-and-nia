@@ -110,16 +110,26 @@ class PortraitFit(unittest.TestCase):
             shift = sum(get(targets[k]['POSITION'])[ids]*(1000*w) for k,w in weights.items())
             rounded = rest + shift
             self.assertGreater(rounded[0,1]-rounded[1,1], 8.)
+            self.assertGreater(np.ptp(rounded[2:,0]), 12.)
             self.assertLess(np.ptp(rounded[2:,0]), 25.)
-            np.testing.assert_allclose(shift[:2,2], 6., atol=.65)
-            # A sustained rounded vowel without an added jaw opening.
-            pulls = (dict(viseme_ou=.96, mouthShrugLower=.15) if who=='nia' else
+            np.testing.assert_allclose(shift[:2,2], 7.65, atol=.65)
+            # A held rounded pose without an added jaw opening. Use the
+            # speech controller's maximum weight for the rounded vowel.
+            pulls = (dict(viseme_ou=.76, mouthShrugLower=.15) if who=='nia' else
                      dict(viseme_ou=.30, mouthPucker=.70, mouthFunnel=.065, mouthShrugLower=.77))
             delta = sum(get(targets[k]['POSITION'])[ids]*(1000*w) for k,w in pulls.items())
             q = rest+delta
-            self.assertAlmostEqual(np.ptp(q[2:,0]), 22, delta=.5)
-            self.assertAlmostEqual(q[0,1]-q[1,1], 9, delta=.5)
-            np.testing.assert_allclose(delta[:2,2], 7., atol=1.)
+            self.assertAlmostEqual(np.ptp(q[2:,0]), 14 if who=='nia' else 17, delta=.5)
+            self.assertAlmostEqual(q[0,1]-q[1,1], 8 if who=='nia' else 9, delta=.5)
+            np.testing.assert_allclose(delta[:2,2], 8., atol=1.)
+            # The render gate plays phone 7 with the real speech sampler.
+            # These are the resulting weights after its peak softening.
+            live_oo = dict(viseme_ou=.72843264, viseme_oh=.08, jawOpen=.05208)
+            motion = sum(get(targets[k]['POSITION'])[ids]*(1000*w) for k,w in live_oo.items())
+            q = rest+motion
+            self.assertTrue(10. <= np.ptp(q[2:,0]) <= 14.)
+            self.assertTrue(10. <= q[0,1]-q[1,1] <= 14.)
+            self.assertTrue(np.all(motion[:2,2]>6.))
 
     def test_smooth_temple_and_jaw(self):
         # Sample both sides of the head over the working depth of the warp.

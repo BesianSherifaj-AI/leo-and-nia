@@ -83,11 +83,15 @@ for(const who of ['nia','leo']){
       let top=0,sides=0
       for(let i=768;i<n;i++){
         if(info[4*i]&1)continue
-        const start=3*i*k,x=Math.abs(xyz[start])/32,y=xyz[start+1]/32
+        const start=3*i*k,x=Math.abs(xyz[start])/32,y=xyz[start+1]/32,z=xyz[start+2]/32
         let length=0
         for(let j=start+3;j<start+3*k;j+=3)length+=Math.hypot(xyz[j]-xyz[j-3],xyz[j+1]-xyz[j-2],xyz[j+2]-xyz[j-1])/32
         if(x<42&&y>78){top++;assert.ok(length>=35&&length<=45)}
-        if(x>53&&y<16){sides++;assert.ok(Math.abs(length-12)<.1)}
+        if(x>53&&y<16){
+          sides++
+          // The default temple feathers into the ear. The nape still has its original trim.
+          assert.ok(z>25?length>=5.9&&length<=12.1:Math.abs(length-12)<.1)
+        }
       }
       assert.ok(top>500&&sides>150)
     }

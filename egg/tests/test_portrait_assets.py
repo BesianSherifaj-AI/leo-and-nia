@@ -57,15 +57,33 @@ class PortraitAssets(unittest.TestCase):
 
     def test_lock_coverage(self):
         path = MODELS/'hair-locks.png'
-        self.assertLessEqual(path.stat().st_size, 461712*1.05)
+        # Round 4 replaces the eight solid banks with indexed body and
+        # strand banks and explicitly budgets 1 MB for their baked mips.
+        self.assertLessEqual(path.stat().st_size, 1_000_000)
         with Image.open(path) as atlas:
-            self.assertEqual(atlas.size, (1024, 512))
-            banks = np.asarray(atlas)[:, :, 3].reshape(512, 8, 128)
-            for bank in banks.transpose(1, 0, 2):
-                core = bank[60:285, 47:81].mean()
-                self.assertGreater(core, 192)
-                self.assertLess(bank[60:285, 18:28].mean(), core*.78)
-                self.assertLess(bank[440:, :].mean(), core*.25)
+            self.assertEqual(atlas.size, (1024, 768))
+            alpha = np.asarray(atlas)[:, :, 3] / 255
+        banks = alpha[:512].reshape(2, 256, 8, 128)
+        body, strand = banks
+        roots = body[4:18].mean((0, 2))
+        middle = body[121:135].mean((0, 2))
+        self.assertTrue(((.70 < roots) & (roots < .87)).all())
+        self.assertTrue(((.48 < middle) & (middle < .64)).all())
+        self.assertTrue((body[205:].mean((0, 2)) < .20).all())
+        for side in (slice(0, 16), slice(-16, None)):
+            edges = body[48:170, :, side].mean((0, 2))
+            core = body[48:170, :, 42:86].mean((0, 2))
+            self.assertTrue((edges < .56*core).all())
+        for section in (slice(4, 18), slice(121, 135)):
+            coverage = strand[section].mean((0, 2))
+            self.assertTrue(((.15 <= coverage) & (coverage <= .35)).all())
+        h, w, x, reference = 512, 1024, 0, alpha[:512]
+        while h > 1 or w > 1:
+            h2, w2 = max(1, h//2), max(1, w//2)
+            reference = reference.reshape(h2, min(2, h), w2, min(2, w)).mean((1, 3))
+            mip = alpha[512:512+h2, x:x+w2]
+            self.assertLessEqual(np.max(abs(reference-mip)), 1/255+1e-9)
+            h, w, x = h2, w2, x+w2
 
 
 if __name__ == '__main__':

@@ -614,9 +614,10 @@ export async function createHead({who,look={},quality='high',skeleton}){
       for(let j=0;j<tips.count;j++){
         const x=Math.abs(roots.getX(j))*1000,y=1600-1000*roots.getY(j)
         const moustache=x<29&&y<65,side=T.MathUtils.smoothstep(x,22,49)
-        const edge=moustache?.39+.61*T.MathUtils.smoothstep(x,1,9)
-          : Math.max(T.MathUtils.smoothstep(y+.61*x,76,90),T.MathUtils.smoothstep(y,71,82))
-        const f=(.15+.24*(.5+.5*Math.sin(73.17*j+4.51)))*Math.max(.02,edge)*(moustache?1.12:1)
+        const sideburn=side*(1-T.MathUtils.smoothstep(y,45,68))
+        const edge=moustache?.47+.53*T.MathUtils.smoothstep(x,1,9)
+          : Math.max(.57*sideburn,T.MathUtils.smoothstep(y+.65*x,78,98),T.MathUtils.smoothstep(y,70,85))
+        const f=(.20+.33*(.5+.5*Math.sin(73.17*j+4.51)))*Math.max(.14,edge)*(moustache?1.15:1)
         // Along the jaw, shafts lie towards the chin instead of standing
         // straight off the skin. Keep a nonzero tangent even at zero width.
         const forward=side*Math.abs(tips.getY(j))
@@ -634,8 +635,25 @@ export async function createHead({who,look={},quality='high',skeleton}){
     affected[blink]=['eyeWide','eyeSquint','eyeHeavy','eyeStartle','eyeSmile','eyeLookUp','eyeLookDown','eyeLookIn','eyeLookOut'].map(k=>k+suffix)
     for(const k of affected[blink])opposes[k]=blink
   }
+  // Pursing and rounded vowels draw on the same lip excursion. Reserve
+  // the chosen expression first, then fit Oo into the remaining travel.
+  affected.mouthPucker=affected.mouthFunnel=affected.viseme_oh=['viseme_ou']
+  if(who==='nia'){
+    affected.viseme_ou=['viseme_oh']
+    affected.jawOpen=['viseme_ou','viseme_oh']
+  }
   function apply(k){
-    const weight=(values[k]||0)*(1-(values[opposes[k]]||0))
+    let weight=(values[k]||0)*(1-(values[opposes[k]]||0))
+    if((k==='viseme_ou'||k==='viseme_oh')&&values.viseme_ou){
+      // On a held vowel the upper margin must roll out before the jaw
+      // drops. Normal speech already supplies this part of the Oh shape.
+      const roll=who==='nia'?.18*Math.min(1,values.viseme_ou/.76)-2*(values.jawOpen||0):0
+      const oh=Math.max(values.viseme_oh||0,roll)
+      // Measured reduction in corner separation per full pull, in mm.
+      const used=28.6*(values.mouthPucker||0)+2.93*(values.mouthFunnel||0)+18.9*oh
+      const limit=who==='nia'?(36.4-used)/46.44:(40.2-used)/52.19
+      weight=k==='viseme_oh'?oh:Math.min(weight,Math.max(0,limit))
+    }
     for(const [a,i] of slots.get(k)||[])a[i]=weight
   }
   function shape(k,v){
@@ -696,6 +714,8 @@ export async function createHead({who,look={},quality='high',skeleton}){
       1-T.MathUtils.smoothstep(new T.Color(next.skin).g,.07,.34):0
     exposure=1+.33*v[9]
     beard?.setDensity(.95*v[11]-.07)
+    const hairDye=next.hair||native.hair
+    const beardDye=library.stubble&&new T.Color(next.roots||(hairDye==='#49312b'?'#201713':hairDye))
     for(const {o} of seams)for(const cut of ['sporty','evening']){
       const index=o.morphTargetDictionary?.['outfit_'+cut]
       if(index!=null)o.morphTargetInfluences[index]=Number(cut===next.outfit)
@@ -703,7 +723,9 @@ export async function createHead({who,look={},quality='high',skeleton}){
     for(const [name,m] of materials){
       m.userData.identity.set(v.slice(0,8))
       m.userData.maturity.value=Math.max(0,v[8])
-      if(name==='Brow'||name==='Whiskers')m.color.set(name==='Brow'?0x50352b:0x624637).lerp(new T.Color(next.roots||next.hair||native.hair),.19)
+      if(name==='Brow')m.color.set(0x50352b).lerp(new T.Color(next.roots||hairDye),.19)
+      if(name==='Whiskers')m.color.copy(beardDye)
+      if(m.userData.beardDye)m.userData.beardDye.copy(beardDye)
       if(name==='Eye'){
         m.userData.iris.value=(who==='nia'?.992:1.033)*(1+.045*v[4])
         m.color.setRGB(1+.11*v[6],1+.21*v[10],1-.13*v[2]).multiplyScalar(1-.49*shade)

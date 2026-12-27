@@ -340,21 +340,25 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       #include <opaque_fragment>`)
 }
 
-function follicles(shader,map){
+function follicles(shader,map,dye){
   shader.uniforms.follicles={value:map}
+  shader.uniforms.beardDye={value:dye}
   shader.vertexShader='varying vec3 growth;\n'+shader.vertexShader.replace('#include <morphtarget_vertex>',`
     #include <morphtarget_vertex>
     growth=1000.*transformed-vec3(0.,1600.,0.);`)
-  shader.fragmentShader='uniform sampler2D follicles; varying vec3 growth;\n'+shader.fragmentShader
+  shader.fragmentShader='uniform sampler2D follicles; uniform vec3 beardDye; varying vec3 growth;\n'+shader.fragmentShader
     .replace('float density=dot',`
       // Use the deformed metric before bone rotation. A rounded vowel
       // compresses the moustache bed without widening each individual hair.
-      float jawHair=smoothstep(22.,36.,x)*smoothstep(68.-.80*x,91.-.72*x,-y);
-      jawHair=max(jawHair,smoothstep(81.-.23*x,89.-.23*x,-y));
+      float jawHair=.66*smoothstep(22.,43.,x)*smoothstep(69.-.73*x,88.-.68*x,-y);
+      jawHair=max(jawHair,smoothstep(80.-.21*x,88.-.21*x,-y));
       float whiskers=ridge(y+51.8+.29*x,5.2)*smoothstep(1.,7.,x)*(1.-smoothstep(22.,32.,x));
       float tuft=ridge(y+78.,5.2)*ridge(x,10.);
-      float coverage=max(max(whiskers,tuft),jawHair);
-      coverage*=smoothstep(45.,85.,skinRest.z)*(1.-smoothstep(93.,118.,-y))*(1.-smoothstep(.035,.34,film));
+      float sideburn=smoothstep(51.,62.,x)*(1.-smoothstep(64.,71.,x))
+        *smoothstep(68.,83.,skinRest.z)*(1.-smoothstep(93.,112.,skinRest.z))
+        *smoothstep(-8.,14.,-y)*(1.-smoothstep(45.,62.,-y));
+      float coverage=(max(max(whiskers,tuft),jawHair)*smoothstep(48.,88.,skinRest.z)
+        *(1.-smoothstep(97.,116.,-y))+.74*sideburn)*(1.-smoothstep(.035,.34,film));
       vec3 strand=mix(skinRest,growth,.72);
       float arc=strand.x+sign(strand.x)*.8*max(0.,129.-strand.z);
       vec2 field=vec2(arc,-.79*strand.y+.38*max(0.,135.-strand.z));
@@ -365,12 +369,8 @@ function follicles(shader,map){
       vec2 tuftUV=vec2(abs(strand.x)+.57*strand.y,.72*strand.y);
       float topLayer=texture2D(follicles,tuftUV/41.+.29).r;
       hairs=max(hairs,1.57*topLayer*whiskers);
-      diffuseColor.rgb*=1.-.16*whiskers*coverage;
-      float grey=smoothstep(.51,1.,variation.x)*smoothstep(9.,45.,x);
-      float sideRoots=smoothstep(38.,53.,x)*(1.-smoothstep(89.,128.,skinRest.z));
-      float strandCover=min(.91,coverage*hairs*(.75+.14*whiskers+.32*variation.z+1.65*sideRoots)*(1.-.62*grey));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.024,.016,.011),strandCover);
-      diffuseColor.rgb+=vec3(.19,.18,.16)*coverage*hairs*grey;
+      float strandCover=min(.91,coverage*(.085+hairs*(1.12+.29*whiskers+.23*variation.z+.28*sideburn)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,beardDye,strandCover);
       float density=dot`)
 }
 
@@ -407,11 +407,12 @@ function finishSkin(m,quality,portrait,stubble){
   const folds=m.userData.folds=new Float32Array(12),variation=m.userData.variation=new Float32Array(4)
   const windowAxis=m.userData.windowAxis=new T.Vector3(-.86,.53,-.66).normalize()
   const palette=portrait?(m.userData.makeup=new Float32Array(12)):null
+  const beardDye=stubble?(m.userData.beardDye=new T.Color(0x201713)):null
   if(quality!=='low'){
     const grain=quality==='high'||quality==='cinema'?microrelief(m):null
     m.onBeforeCompile=shader=>{
       light(shader,folds,variation,portrait,grain,windowAxis)
-      if(stubble)follicles(shader,stubble)
+      if(stubble)follicles(shader,stubble,beardDye)
       if(palette){
         shader.uniforms.makeup={value:palette}
         shader.fragmentShader='uniform vec4 makeup[3];\n'+shader.fragmentShader

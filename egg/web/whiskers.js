@@ -40,18 +40,20 @@ export function whiskers(face){
       p.copy(a).addScaledVector(b,r-s).addScaledVector(c,s)
       if(pos.length===3*maxWhiskers)break triangles
       const x=Math.abs(p.x)*1000,y=1600-p.y*1000,z=p.z*1000
-      if(y<26||y>104||z<72||x>61)continue
+      if(y<13||y>105||z<68||x>66)continue
       const moustache=bell((y-50-.32*x)/5.4)*clamp(x/3)*clamp((29-x)/6)*clamp((59+.16*x-y)/2)
       const patch=bell((y-79.8)/3.3)*bell(x/8)*clamp((y-76)/2)
       const chin=clamp((y-82+.22*x)/7)
-      const cheek=clamp((x-25)/9)*clamp((y-79+.88*x)/10)
-      const bed=Math.max(cheek,chin)*clamp((z-72)/25)*clamp((104-y)/10)
-      const density=Math.max(.74*moustache,.75*patch,.28*bed+.36*bed*clamp((y-70)/22))
+      const cheek=clamp((x-24)/19)*clamp((y-78+.74*x)/19)
+      const bed=Math.max(.68*cheek,chin)*clamp((z-69)/24)*clamp((105-y)/9)
+      const sideburn=clamp((x-53)/9)*clamp((66-x)/4)*clamp((z-68)/13)*
+        clamp((106-z)/13)*clamp((y-12)/15)*clamp((66-y)/21)
+      const density=Math.max(.89*moustache,.75*patch,.25*bed+.44*bed*clamp((y-69)/21),.58*sideburn)
       if(random()>density)continue
       n.fromBufferAttribute(normal,i).multiplyScalar(1-r)
         .addScaledVector(v.fromBufferAttribute(normal,j),r-s)
         .addScaledVector(v.fromBufferAttribute(normal,k),s).normalize()
-      if(n.z<.14||n.y<-.74||n.y>.6||n.x*p.x<-.004)continue
+      if(n.z<.075||n.y<-.74||n.y>.6||n.x*p.x<-.004)continue
       // Use the same blend as the skin where the jaw meets the throat.
       influence.clear()
       addWeights(i,1-r);addWeights(j,r-s);addWeights(k,s)
@@ -66,7 +68,7 @@ export function whiskers(face){
       // Seat the root just under the skin to keep a continuous silhouette.
       v.set(sign*(.73*moustache+.16*side)+.54*(random()-.5),-.87,-.51*side)
       v.addScaledVector(n,.54+.62*random()).normalize().multiplyScalar(length)
-      offset.push(v.x,v.y,v.z,.00012+.00011*random())
+      offset.push(v.x,v.y,v.z,.000095+.00010*random())
       anchors.push(i,j,k,1-r,r-s,s)
       p.addScaledVector(n,-.000085).toArray(pos,pos.length)
       n.toArray(nrm,nrm.length)
@@ -88,12 +90,12 @@ export function whiskers(face){
   g.setIndex([0,1,2])
   g.boundingSphere=src.boundingSphere?.clone()||new T.Sphere(new T.Vector3(0,1.54,.1),.19)
   g.instanceCount=Math.min(count,maxWhiskers)
-  const m=new T.MeshStandardMaterial({color:0x38261e,roughness:.76,side:T.DoubleSide})
+  const m=new T.MeshStandardMaterial({color:0x201713,roughness:.86,side:T.DoubleSide})
   m.name='Whiskers'
   m.onBeforeCompile=shader=>{
     shader.vertexShader='attribute vec4 tip; attribute float corner; varying float whiskerTint;\n'+shader.vertexShader
       .replace('#include <skinning_vertex>',`
-        whiskerTint=(.76+.47*fract(float(gl_InstanceID)*.618034))*(corner==0.?1.48:.78);
+        whiskerTint=(.88+.24*fract(float(gl_InstanceID)*.618034))*(corner==0.?1.23:.81);
         vec3 edge=normalize(cross(normal,tip.xyz));
         transformed+=corner==0.?tip.xyz:.5*corner*tip.w*edge;
         #include <skinning_vertex>`)

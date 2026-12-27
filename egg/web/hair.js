@@ -23,8 +23,27 @@ function clipAtlas(){
 function lockAtlas(){
   if(typeof document==='undefined')return null
   if(!atlas){
-    atlas=new T.TextureLoader().loadAsync(new URL('./models/hair-locks.png',import.meta.url).href).then(map=>{
-      map.flipY=false;map.anisotropy=4
+    atlas=new T.TextureLoader().loadAsync(new URL('./models/hair-locks.png?v=4',import.meta.url).href).then(packed=>{
+      // The base level is followed by the authored mips in a single strip.
+      const {width,height}=packed.image
+      const base=height*2/3
+      const canvas=document.createElement('canvas')
+      canvas.width=width;canvas.height=height
+      const context=canvas.getContext('2d',{willReadFrequently:true})
+      context.drawImage(packed.image,0,0)
+      packed.dispose()
+      const levels=[]
+      for(let w=width,h=base,x=0,y=0;;){
+        levels.push({data:context.getImageData(x,y,w,h).data,width:w,height:h})
+        if(w===1&&h===1)break
+        if(y===0)y=base
+        else x+=w
+        w=Math.max(1,w>>1);h=Math.max(1,h>>1)
+      }
+      const map=new T.DataTexture(levels[0].data,width,base,T.RGBAFormat)
+      map.mipmaps=levels
+      map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter
+      map.anisotropy=4;map.needsUpdate=true
       return map
     }).catch(error=>{atlas=null;throw error})
   }
@@ -143,11 +162,11 @@ function clothCap(group,color){
 
 function shaders(bundle,offsets,paths,pigment,shell,locks,roots){
   const {style,k,clusters}=bundle
-  const wide=style==='beard'?.00065:draped(style)?.014:.011
+  const wide=style==='beard'?.00065:draped(style)?(bundle.volume?.012:.014):.011
   const uniforms=Object.assign(T.UniformsUtils.clone(T.UniformsLib.lights),{
     locks:{value:locks},rootTint:{value:roots},axes:{value:(bundle.strands+clusters)*k},paths:{value:paths},offsets:{value:offsets},first:{value:shell?0:clusters},knots:{value:k},
     pixels:{value:1080},widthScale:{value:shell?wide:1},pigment:{value:pigment},
-    msaa:{value:1},fullness:{value:1},simplified:{value:0},sampleEnd:{value:0}
+    msaa:{value:1},fullness:{value:1},simplified:{value:0},sampleEnd:{value:0},volume:{value:+bundle.volume}
   })
   const defines=shell?{UNDERCOAT:1}:{}
   if(bundle.layered)defines.LAYERED=1
@@ -230,6 +249,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
         // band fades continuously when its instances leave the draw.
         const fraction=(1-fade)/(1+.58*smooth(dist,bundle.layered?2:2.8,5.6))
         const scale=fraction*(quality==='medium'?.70:1)
+        u.simplified.value=bundle.volume?smooth(dist,1.25,2):0
         u.sampleEnd.value=mesh.material.defines.FLY?bundle.fly*scale*(1-smooth(dist,2,3.1)):strands*scale
         mesh.geometry.instanceCount=Math.ceil(u.sampleEnd.value)
         u.widthScale.value=Math.min(1.36,1/Math.max(.16,scale))
@@ -237,7 +257,8 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
         // Alpha-to-coverage reuses sample masks on overlapping fibres.
         // Fill the interior as their projected width falls below a pixel.
         u.simplified.value=fade
-        u.fullness.value=far||low?1:Math.max(fade,smooth(dist,3.7,6.2))
+        const interior=bundle.volume?.84:0
+        u.fullness.value=far||low?1:Math.max(interior,fade,smooth(dist,3.7,6.2))
       }
     }
   }
@@ -295,7 +316,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
             float top=scalpP.z-.14*gap+.003*sin(gap*64.+scalpP.z*28.);
             flow=mix(flow,top,smoothstep(.045,.083,scalpP.y));
             float across=flow*62.;
-            vec2 uv=vec2(.012+.099*fract(across),.44+.18*sin(scalpP.y*38.));
+            vec2 uv=vec2(.012+.099*fract(across),.22+.09*sin(scalpP.y*38.));
             vec4 track=texture2D(lockMap,uv);
             float strand=.5+.5*sin(179.*across+4.*sin(across*8.));
             strand=mix(strand,.5,smoothstep(.003,.028,fwidth(across)));
@@ -344,7 +365,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
           if(diffuseColor.a<.002)discard;
         #else
           vec2 st=vec2(a*1.59155+.8*scalpP.y*sin(a),scalpP.y*14.);
-          vec4 track=texture2D(lockMap,vec2(.019+.084*fract(st.x*5.),.28+.35*fract(st.y)));
+          vec4 track=texture2D(lockMap,vec2(.019+.084*fract(st.x*5.),.14+.175*fract(st.y)));
           diffuseColor.rgb*=.98+.82*track.r+.37*track.g;
           diffuseColor.a*=.99+.01*track.a;
           if(diffuseColor.a<.06)discard;
@@ -417,7 +438,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
             #endif`)
           shader.fragmentShader='uniform sampler2D lockMap; uniform float rootFade; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
             float u=row.x*.5+.5;
-            vec4 tex=texture2D(lockMap,vec2((mod(max(0.,row.z-1.),8.)+u)*.125,row.y));
+            vec4 tex=texture2D(lockMap,vec2((mod(max(0.,row.z-1.),8.)+u)*.125,row.y*.5));
             float alpha=1.-smoothstep(.63,1.,abs(row.x));
             vec2 pixel=fwidth(row.xy);
             if(row.z>8.5){
