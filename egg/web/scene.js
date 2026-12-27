@@ -1,14 +1,17 @@
+import {createPhones} from './phoneview.js'
 import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
 import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
+import {createMaterialWall} from './materialwall.js';
 import {createPicture} from './picture.js';
 import {roomReflection} from './light.js';
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
 import {gazeAngles} from './express.js';
+import {captureField} from './sight.js';
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
 import {createDecor} from './decor.js';
@@ -203,6 +206,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
   const decor=practiceOnly?null:createDecor({gl,scene,quality:options.eyes?'low':options.quality,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
+  const samples=decor&&createMaterialWall(decor.room,keep);
   light.attach(scene,decor);
   weather.ground(decor?.outside);
   let disposed=false;
@@ -707,9 +711,11 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(dots.instanceColor)dots.instanceColor.needsUpdate=true;
   }
   const spots=new Map(),wheel=new T.Quaternion(),axle=vec();
+  const phones=createPhones(scene)
   const props=Object.entries(objects),heldBy=new Map(),pockets=new Set(),painted=new Map();
   let paintPage,paintLength,paintTail;
   function sync(s) {
+    samples?.update(s);
     gather(s);
     const practice=practiceOnly||!!s.practiceRoom;
     if(buildGrid)buildGrid.visible=!practice&&!!s.creative;
@@ -738,6 +744,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
+    phones.update(s,heldBy,pockets)
     // Spray records are appended or the entire page is replaced by the worker.
     const page=practice?null:s.paint;
     if(page!==paintPage||page?.length!==paintLength||page?.at(-1)!==paintTail){
@@ -899,7 +906,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
     // The opaque backdrop hides the room. Leave the open-air shot and eye cameras intact.
     const screened=free&&shot.kind==='Stage'&&s.stage?.active&&s.stage.backdrop!=='open';
-    if(decor)decor.room.visible=!practice&&!scoped&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
+    // Keep the nested desk lights in the render list when switching to the lens.
+    if(decor)decor.room.visible=!practice&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
     const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
@@ -919,6 +927,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       Object.assign(cam,{left:-scale*aspect,right:scale*aspect,top:scale,bottom:-scale});
       const x=practice?target.x:pan.x,z=practice?target.z:pan.z;
       cam.position.set(x,40,z);cam.up.set(0,0,-1);cam.lookAt(x,0,z);
+    }else if(capture&&chosen==='Phone'){
+      cam.aspect=aspect;phones.camera(cam,s,capture.name,capture.phone)
     }else if(scoped){
       // What stands in front of the lens. The Egg itself is not in the way.
       const a=s.scope.az*RAD,h=clamp(s.scope.alt,-30,89.9)*RAD;cam.aspect=aspect;cam.fov=s.scope.fov/Math.min(1,aspect)*1.06;cam.position.set(5.6,s.scope.alt>2?1.6:2.2,-.75);cam.rotation.set(h,-a,0,'YXZ');
@@ -970,7 +980,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
       const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
-      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name;
+      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device';
       bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
@@ -1100,19 +1110,24 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(said.sprite)said.sprite.visible=false;
     ghost.visible=plan.visible=false;
     // Through the telescope the picture is round and shows exactly the chosen field.
-    const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
+    const lens=scope?.phone?{name,phone:scope.phone}:true
+    const as=scope?.phone?'Phone':scope?'Scope':name;view(s,as,512/360,lens);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
-      const camera=view(s,as,512/360,true);
+      const camera=view(s,as,512/360,scope?.phone?lens:tags?.optic?'device':true);
+      const peer=me.face?.gaze?.peer,at=peer&&bodies?.eyes(peer,vec());
+      if(at&&!scope)camera.lookAt(at);
       weather.update(s,0);
       light.set({s,focus,closed,practice:practiceOnly||s.practiceRoom,lens:!!scope});
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
       return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>{
+        if(tags?.view&&(!scope||tags.view==='telescope'))return captureField(gl,scene,picture,camera,tags,frame,keep);
         picture.render(scene,camera,1/60,frame);
         gl.readRenderTargetPixels(frame,0,0,512,360,buffer);
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
         ctx.putImageData(pixels,0,0);
+        if(scope?.phone)return out.toDataURL('image/jpeg',.83)
         if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
         else if(tags)note(camera,tags.list,tags.corner);
         return out.toDataURL('image/jpeg',.88);
@@ -1153,12 +1168,14 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const [name,avatar] of Object.entries(people))if(avatar.root.visible&&bodies?.ready(name)){
       avatar.update(latest.people[name],heard?.(name));avatar.root.updateMatrixWorld(true);
     }
-    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
+    const chip=samples?.pick(ray);
+    if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return chip;
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
       const o=first.object,data=o.userData;
       if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
-      if(data.thing)return {kind:'thing',id:data.thing,point:first.point,next:under?.next};
+      if(data.thing||data.thingIds)return {kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next};
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
       if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
       if(under?.kind==='ground'&&first.point.y>.12)return {kind:'scenery',point:under.point,next:under.next};
@@ -1208,13 +1225,15 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function dispose(){
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
+    samples?.dispose();
     disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
-    relief.dispose();bodies?.dispose();
+    phones.dispose();relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
   return {render,capture,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+    prepareEyes:gather,
     setQuality(ratio,pixels,shadow){
       if(typeof ratio==='string')picture.setQuality(ratio);
       else{

@@ -121,12 +121,12 @@ export function pondBank(){
 
 // One small angular silhouette of the real grove instead of a second camera.
 // A felled tree must also disappear from the water.
-function silhouettes(ctx,w,h,felled){
+export function silhouettes(ctx,w,h,felled,origin=pond){
   const r=seed(213)
   ctx.clearRect(0,0,w,h)
   trees.forEach(({x,z,k,h:height},id)=>{
     if(felled?.has(id))return
-    const dx=x-pond.x,dz=z-pond.z,d=Math.hypot(dx,dz)
+    const dx=x-origin.x,dz=z-origin.z,d=Math.hypot(dx,dz)
     if(d>39)return
     const t=(k*7.31)%1,slim=t>.73,H=height*(t<.42?1.29:slim?2.52:1.66)
     const X=w*(.5+Math.atan2(dz,dx)/tau),Y=h*H/Math.sqrt(H*H+d*d)

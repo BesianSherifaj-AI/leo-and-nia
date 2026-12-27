@@ -1,0 +1,312 @@
+import {host,thread,validPicture} from './messages.js'
+import {style} from './phonestyle.js'
+import {createMic} from './mic.js'
+
+const paths={
+  more:'M12 4v.2M12 12v.2M12 20v.2',smile:'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M8 9v.2M16 9v.2M8 15q4 5 8 0',
+  sent:'M4 12l5 5L20 6',
+  back:'M15 5l-7 7 7 7',plus:'M4 12h16M12 4v16',
+  call:'M5 3h4l2 5-3 3q1 3 5 5l3-3 5 2v4q0 3-5 2Q5 18 3 8Q2 3 5 3Z',
+  people:'M1 20q0-7 7-7t7 7M12 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M16 4a4 4 0 0 1 0 7M17 14q5 0 5 6',
+  photo:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 17l6-6 6 6 3-3 3 3M16 7a1.5 1.5 0 1 0 .1 0',
+  mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10a7 7 0 0 0 14 0M12 17v5M9 22h6',
+  send:'M12 20V4M5 11l7-7 7 7',read:'M1 13l4 4L16 6M10 15l2 2L23 6',
+  chat:'M5 4h14q3 0 3 3v9q0 3-3 3h-8l-6 4v-4q-3 0-3-3V7q0-3 3-3ZM7 10h10M7 14h6',
+  play:'M7 4v16l13-8Z',close:'M6 6l12 12M18 6 6 18'
+}
+function icon(name){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path')
+  svg.setAttribute('width','21');svg.setAttribute('height','21')
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+  p.setAttribute('d',paths[name]);svg.append(p);return svg
+}
+function el(tag,cls,words){
+  const a=document.createElement(tag)
+  if(cls)a.className=cls
+  if(words!=null)a.textContent=words
+  return a
+}
+function button(label,cls,on,ico,words){
+  const b=el('button',cls)
+  b.type='button';b.title=label;b.setAttribute('aria-label',label);b.onclick=on
+  if(ico)b.append(icon(ico))
+  if(words)b.append(words)
+  return b
+}
+const keyOf=users=>[host,...users].sort().join(',')
+const peers=m=>[m.from,...m.to].filter(t=>t!==host).sort()
+async function picture(file){
+  if(!file||file.size>12000000||!/^image\/(png|jpeg|webp)$/.test(file.type))throw Error('Choose a PNG, JPEG or WebP under 12 MB.')
+  const bitmap=await createImageBitmap(file)
+  try{
+    const canvas=el('canvas'),g=canvas.getContext('2d')
+    for(const size of [960,720,512,360]){
+      const k=Math.min(1,size/Math.max(bitmap.width,bitmap.height))
+      canvas.width=Math.max(1,Math.round(k*bitmap.width));canvas.height=Math.max(1,Math.round(k*bitmap.height))
+      g.fillStyle='white';g.fillRect(0,0,canvas.width,canvas.height)
+      g.drawImage(bitmap,0,0,canvas.width,canvas.height)
+      const data=canvas.toDataURL('image/jpeg',.82)
+      if(validPicture(data))return data
+    }
+    throw Error('This picture is too large.')
+  }finally{bitmap.close()}
+}
+export function sendPhoto(send,to,text,data){
+  if(!validPicture(data))throw Error('Select a smaller picture.')
+  const id=crypto.randomUUID(),count=Math.ceil(data.length/9000)
+  for(let index=0;index<count;index++)send({action:'part',id,index,text:data.slice(index*9000,(index+1)*9000)})
+  send({action:'send',to,text,id,count})
+}
+
+export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,popout,online=()=>true}){
+  const shadow=root.shadowRoot||root.attachShadow({mode:'open'})
+  const main=el('main'),nav=el('nav'),top=el('div','top'),title=el('div','title'),name=el('b','name'),sub=el('div','sub')
+  const callBar=el('aside'),log=el('div','log'),footer=el('footer'),form=el('form'),field=el('textarea'),status=el('div','status'),file=el('input'),preview=el('div','preview')
+  const picker=el('dialog'),viewer=el('dialog','viewer')
+  let data={names:[],messages:[]},to=[],attachment,voice=false,lastClip,active=true,lastRead='',previous,recordTo
+  const drafts=new Map()
+  let talking=false
+  const composeKey=()=>talking?'call':keyOf(to)
+  function saveDraft(){drafts.set(keyOf(to),{text:field.value,attachment,voice})}
+  function restoreDraft(){
+    const draft=talking?null:drafts.get(keyOf(to))
+    field.value=draft?.text||'';attachment=draft?.attachment;voice=!!draft?.voice
+    updatePreview()
+  }
+  const notice=text=>{status.textContent=text}
+  const sendCall=names=>{if(!names.length)return;enable();send({action:'call',to:names})}
+  const all=button('Call everybody','all',()=>sendCall(data.names),'call','Call everybody')
+  const dial=button('Call','circle',()=>sendCall(to),'call')
+  const attach=button('Add picture','action',()=>file.click(),'plus')
+  const record=button('Voice note','action',null,'mic')
+  const submit=button('Send','circle send',null,'send')
+  const more=button('Call and group options','circle options',toggle,'more')
+  const smile=button('Add a smile','action smile',()=>{field.setRangeText('🙂',field.selectionStart,field.selectionEnd,'end');field.focus();resize()},'smile')
+  function resize(){submit.hidden=!field.value.trim()&&!attachment;record.hidden=!submit.hidden;smile.hidden=!submit.hidden;field.style.height='auto';field.style.height=Math.min(field.scrollHeight+2,125)+'px'}
+  function updatePreview(){
+    preview.replaceChildren();resize()
+    if(attachment){const img=el('img');img.src=attachment;img.alt='Attached picture';preview.append(img)}
+    if(voice)preview.append(el('span','','Voice note · review words before sending'))
+    if(attachment||voice)preview.append(button('Remove attachment','circle',()=>{attachment=null;voice=false;updatePreview()},'close'))
+  }
+  function choose(users){
+    if(!users.length)return
+    if(to.length&&!talking)saveDraft()
+    nav.hidden=true
+    to=users.slice().sort()
+    if(!talking)restoreDraft()
+    notice('');lastRead='';render(true)
+  }
+  function makeGroup(){
+    const list=el('div','members')
+    for(const n of data.names){
+      const label=el('label'),input=el('input');input.type='checkbox';input.value=n;input.checked=to.includes(n)
+      label.append(input,n);list.append(label)
+    }
+    const actions=el('div','choices')
+    actions.append(button('Cancel','',()=>picker.close(),null,'Cancel'),button('Open chat','primary',()=>{
+      const members=[...list.querySelectorAll(':checked')].map(t=>t.value)
+      if(members.length){picker.close();choose(members)}
+    },null,'Open chat'))
+    picker.replaceChildren(el('h2','','Choose people'),list,actions);picker.showModal()
+  }
+  function imageView(src){
+    const img=el('img');img.src=src;img.alt='Picture in conversation'
+    viewer.replaceChildren(img,button('Close picture','',()=>viewer.close(),null,'Close'));viewer.showModal()
+  }
+  function bubble(m){
+    const mine=m.from===host,row=el('div','row'+(mine?' mine':'')),b=el('div','message')
+    if(!mine&&!Object.hasOwn(m.read,host))row.dataset.unread=m.id
+    if(!mine&&to.length>1)row.append(el('span','by',m.from))
+    if(validPicture(m.picture)){
+      const img=el('img','photo');img.src=m.picture;img.alt='Picture from '+m.from
+      img.tabIndex=0;img.onclick=()=>imageView(m.picture)
+      img.onkeydown=e=>{if(e.key==='Enter')img.click()}
+      b.append(img)
+    }
+    if(m.voice)b.append(button('Play voice note','',()=>{enable();send({action:'play',id:m.id})},'play','Voice note'))
+    if(m.text)b.append(el('span',m.picture||m.voice?'caption':'',m.text))
+    row.append(b)
+    const meta=el('small','meta')
+    meta.append(el('span','',m.clock||''))
+    if(mine){
+      const count=m.to.filter(n=>Object.hasOwn(m.read,n)).length
+      if(count&&count<m.to.length)meta.append(el('span','','Read by '+count))
+      meta.title=count?'Read':'Sent'
+      meta.append(icon(count?'read':'sent'))
+    }
+    if(m.picture)b.classList.add('attachment')
+    b.append(meta)
+    return row
+  }
+  function read(){
+    if(!active||!visible()||document.hidden||!to.length||picker.open||viewer.open||!root.isConnected)return
+    const bounds=log.getBoundingClientRect()
+    const ids=[]
+    for(const row of log.querySelectorAll('[data-unread]')){
+      const r=row.getBoundingClientRect()
+      if(r.bottom>bounds.top+12&&r.top<bounds.bottom-12)ids.push(+row.dataset.unread)
+    }
+    if(ids.length&&ids.join()!==lastRead){lastRead=ids.join();send({action:'read',ids})}
+  }
+  const contacts=button('Show conversations','back',toggle,'back')
+  function toggle(){
+    const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60
+    nav.hidden=!nav.hidden
+    contacts.setAttribute('aria-expanded',String(!nav.hidden))
+    more.setAttribute('aria-expanded',String(!nav.hidden))
+    if(bottom)log.scrollTop=log.scrollHeight
+  }
+  const portrait=el('span','portrait')
+  nav.hidden=true
+  function render(jump=false){
+    const c=data.call,incoming=c?.ringing.includes(host),connected=c?.live.includes(host)&&c.live.length>1
+    if(!to.length&&data.names.length)to=[data.names[0]]
+    if(talking!==!!connected){
+      // A private draft must never become speech when someone answers.
+      if(connected)saveDraft()
+      talking=!!connected
+      restoreDraft()
+    }
+    all.disabled=!!c||!data.names.length;dial.disabled=!!c||!to.length
+    nav.replaceChildren()
+    const counts=new Map()
+    for(const m of data.messages)if(m.to.includes(host)&&!Object.hasOwn(m.read,host))counts.set(thread(m),(counts.get(thread(m))||0)+1)
+    const groups=new Map(data.names.map(n=>[keyOf([n]),[n]]))
+    for(const m of data.messages)if(m.to.length>1)groups.set(thread(m),peers(m))
+    if(to.length)groups.set(keyOf(to),to)
+    const key=keyOf(to),recent=data.messages.filter(m=>thread(m)===key)
+    for(const [k,group] of groups){
+      const label=group.join(', '),person=button(label,'person',()=>choose(group))
+      const avatar=el('span','avatar',group.length>1?null:label[0]);if(group.length>1)avatar.append(icon('people'))
+      if(k===key)avatar.classList.add('current')
+      person.append(avatar,group.length>1?group.length+' people':label)
+      person.setAttribute('aria-pressed',String(k===key))
+      const count=counts.get(k)||0
+      if(count)person.append(el('span','badge',count))
+      nav.append(person)
+    }
+    nav.prepend(button('Choose people','group',makeGroup,'people','Group'))
+    nav.append(all)
+    if(popout)nav.append(button('Open phone in its own window','group',popout,null,'Open window'))
+    portrait.textContent=to.length===1?to[0][0]:to.length||'·'
+    const waiting=data.messages.filter(m=>m.to.includes(host)&&!Object.hasOwn(m.read,host)&&thread(m)!==key).length
+    contacts.dataset.count=waiting||''
+    contacts.title=waiting?'Show conversations · '+waiting+' unread':'Show conversations'
+    name.textContent=to.join(', ')||'Phone'
+    sub.textContent=to.length>1?'Group chat':'Private chat'
+    callBar.hidden=!c;callBar.replaceChildren()
+    if(c){
+      const others=c.live.filter(n=>n!==host),info=el('div','',incoming?'Incoming · '+c.from:connected?'On call · '+others.join(', '):'Calling '+c.ringing.join(', ')+'…')
+      if(c.lines.length){const l=c.lines.at(-1);info.append(el('small','',l.from+' · '+l.text))}
+      if(incoming){
+        info.replaceChildren(el('b','caller',c.from),el('small','','Incoming call'))
+        callBar.append(el('span','avatar',c.from[0]))
+      }
+      callBar.append(info)
+      if(incoming)callBar.append(button('Accept','',()=>{enable();send({action:'accept'})},null,'Accept'))
+      const end=incoming?'Decline':'End'
+      callBar.append(button(end,'end',()=>send({action:incoming?'reject':'hang'}),null,end))
+    }
+    field.placeholder=connected?'Speak on call':voice?'Voice note':'Message'
+    attach.disabled=!!connected||voice||!to.length;record.disabled=!api||!!attachment||!to.length
+    field.disabled=submit.disabled=!to.length
+    const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<55
+    log.replaceChildren()
+    if(recent.length)log.append(...recent.map((m,i)=>{
+      const row=bubble(m),next=recent[i+1]
+      if(m.from!==host&&next?.from===m.from&&next.clock===m.clock&&!m.picture&&next.picture)row.querySelector('.meta').hidden=true
+      return row
+    }))
+    else{
+      const empty=el('div','empty')
+      empty.append(icon('chat'),el('strong','',to.length?'Start a conversation':'Waiting for the studio'),el('span','',to.length?'Send a message, picture or voice note.':'Use the same local window and key.'))
+      log.append(empty)
+    }
+    if(jump||bottom){
+      log.scrollTop=log.scrollHeight
+      for(const img of log.querySelectorAll('img'))img.onload=()=>{if(log.scrollHeight-log.scrollTop-log.clientHeight<img.height+65)log.scrollTop=log.scrollHeight}
+    }
+    read()
+  }
+  const mic=api&&createMic({api,button:record,fail:notice,state:t=>{
+    if(t==='opening')recordTo=composeKey()
+    record.setAttribute('aria-pressed',String(t==='on'))
+    notice(t==='on'?'Listening · press again to stop':t==='writing'?'Transcribing locally…':'')
+  },done:text=>{
+    if(recordTo!==composeKey())return notice('Chat changed. Voice note discarded.')
+    voice=!talking;field.value=text.slice(0,300);resize();updatePreview()
+  }})
+  file.type='file';file.accept='image/png,image/jpeg,image/webp';file.hidden=true
+  file.onchange=async()=>{
+    const dest=keyOf(to)
+    try{
+      const data=await picture(file.files[0])
+      if(talking||dest!==keyOf(to))return
+      attachment=data;updatePreview();notice('')
+    }catch(e){notice(e.message)}finally{file.value=''}
+  }
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const text=field.value.trim()
+    if(!to.length||!text&&!attachment)return
+    if(!online())return notice('Disconnected. Draft saved here.')
+    if(voice&&text.length>300)return notice('Keep voice notes under 301 characters.')
+    const c=data.call
+    if(c?.live.includes(host)&&c.live.length>1){
+      if(attachment||voice)return notice('Finish the call to send this attachment.')
+      if(text.length>400)return notice('Use up to 400 characters on the call.')
+      send({action:'talk',text})
+    }else if(attachment)sendPhoto(send,to,text,attachment)
+    else send({action:'send',to,text,voice})
+    if(!talking)drafts.delete(keyOf(to))
+    field.value='';attachment=null;voice=false;resize();updatePreview();notice('');field.focus()
+  }
+  field.rows=1;field.maxLength=1000;field.setAttribute('aria-label','Message')
+  field.oninput=resize
+  field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}}
+  submit.type='submit';log.setAttribute('role','log');nav.setAttribute('aria-label','Conversations')
+  status.setAttribute('role','status');title.append(name,sub);top.append(contacts,portrait,title,dial,more)
+  form.append(attach,field,smile,record,submit,file);footer.append(status,preview,form)
+  main.append(top,nav,callBar,log,footer,picker,viewer)
+  shadow.replaceChildren(el('style','',style),main)
+  const events=new AbortController()
+  log.addEventListener('scroll',read,{signal:events.signal,passive:true})
+  document.addEventListener('visibilitychange',read,{signal:events.signal})
+  render();resize()
+  return {notice,read,update(h){
+    if(h.phone&&h.phone!==previous){
+      previous=data=h.phone
+      if(to.some(n=>!data.names.includes(n)))to=[]
+      render()
+    }
+    if(h.phoneClip&&lastClip!==h.phoneClip){
+      lastClip=h.phoneClip
+      new Audio('/voice/'+encodeURIComponent(lastClip)+'.wav?k='+encodeURIComponent(key)).play().catch(()=>notice('Enable audio to hear this voice note.'))
+    }
+  },dispose(){active=false;events.abort();mic?.stop();shadow.replaceChildren()}}
+}
+
+export function studioPhone(room,key,anchor){
+  const dialog=el('dialog'),root=el('div'),open=button('Phone','bare',()=>{dialog.showModal();panel.read()},'chat','Phone')
+  dialog.style.cssText='width:min(445px,96vw);height:min(805px,96dvh);border:0;padding:0;border-radius:24px;box-shadow:0 25px 100px #0004'
+  root.style.height='100%'
+  const close=button('Close phone','',()=>dialog.close(),'close')
+  close.style.cssText='position:absolute;top:20px;left:10px;width:32px;height:32px;color:#174a42;border:0;background:#fff;display:grid;place-items:center;padding:6px'
+  close.firstChild.style.cssText='width:20px;fill:none;stroke:currentColor;stroke-width:2'
+  dialog.append(root,close);document.body.append(dialog);anchor.before(open)
+  const panel=mountPhone(root,{key,api:room.api,online:()=>room.live,send:r=>room.send('phone',r),visible:()=>dialog.open,
+    popout:()=>{if(window.open('/phone.html','egg-phone','width=425,height=820'))dialog.close()}})
+  root.shadowRoot.append(el('style','','.top{padding-left:48px}'))
+  dialog.addEventListener('keydown',e=>e.stopPropagation())
+  dialog.addEventListener('close',()=>open.focus())
+  const update=panel.update
+  panel.update=h=>{
+    if(h.phone){
+      const unread=h.phone.messages.filter(m=>m.to.includes(host)&&!Object.hasOwn(m.read,host)).length
+      open.lastChild.textContent=h.phone.call?.ringing.includes(host)?'Incoming call':unread?'Phone ('+unread+')':'Phone'
+    }
+    update(h)
+  }
+  return panel
+}

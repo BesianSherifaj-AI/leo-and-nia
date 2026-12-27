@@ -1,6 +1,7 @@
 // The interpreter lives only in the worker. Viewers see completed frames, never continuations.
 import {runProgram} from './chips.js'
 import {displayAPI} from './pixels.js'
+import {modelSprite} from './modellerStamp.js'
 import {openDesk} from './deskstate.js'
 const sessions=new WeakMap()
 function samePicture(a,b){
@@ -44,6 +45,7 @@ export function runComputer(s,by,source,{data={},title='Program',steps}={}){
   const r={keys:new Map(),pressed:new Set(),mouse:{x:0,y:0,down:false},q,carry:0,since:0,output:'',lastTone:-1,lastSave:-1,used:false}
   const picture=r.picture={w:q.w,h:q.h,bg:q.bg,ops:[]}
   const screen=displayAPI(picture)
+  screen.model=([ref,x,y,scale=1])=>screen.sprite([x,y,modelSprite(s,ref),scale],{})
   const desktop={print:t=>{r.output=(r.output+String(t)).slice(-3000)},api:{
     screen:Object.fromEntries(Object.entries(screen).map(([key,f])=>[key,(args,kw)=>{r.used=true;return f(args,kw)}])),
     key:([name])=>r.keys.has(keyName(name))||r.pressed.has(keyName(name)),

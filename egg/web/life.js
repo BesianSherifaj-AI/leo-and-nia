@@ -11,7 +11,10 @@ import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
 import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
 import {createEyeMemory,motionSettings} from './eye-memory.js'
+import {phoneContext} from './phone.js'
+import {connected,callLine} from './messages.js'
 import {eyesOpen} from './senses.js'
+import {stepFocus,eyeRequest,legend} from './focus.js'
 import {takePhoto} from './deskedit.js'
 import {workContext} from './workbench.js'
 import {member} from './cast.js'
@@ -242,6 +245,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // A line waiting for another speaker or for synthesis has not been heard.
   function hearLine(n,text,talk){
+    callLine(s,n,text)
     if(!demo())s.minds[n].lastWords={text:text.slice(0,150),at:s.time,results:s.minds[n].results||0}
     if(talk){
       receive(s.minds[n],n,text,talk)
@@ -252,7 +256,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const p=s.people[n]
     for(const k of others(s,n)){
       const q=s.people[k],m=s.minds[k],d=Math.hypot(p.x-q.x,p.z-q.z)
-      if(q.away||q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
+      if(connected(s,n,k)||q.away||q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
       const room=roomFor(s,k)
       if(room)heardName(room,k,text)
       if(talk&&room?.id===talk.id)receive(m,n,text,talk)
@@ -322,7 +326,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const job=async()=>{
       const stamp=epoch[n],bench=kind==='code'?await workContext(s,n,!!model()?.sees&&m.vision!==false):{}
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
-      const att=attention(s,n),help=thread?.help,prior=previous.get(n)
+      const att=attention(s,n,true),help=thread?.help,prior=previous.get(n)
       const before=events.since(n,prior),{mode}=motionSettings(s)
       started=events.mark(n)
       previous.set(n,started)
@@ -332,6 +336,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(thread?.considered)c.considered=true
       if(thread?.unfinished)c.unfinished=thread.unfinished
       if(['hear','act','choose'].includes(kind)){
+        c.phone=phoneContext(s,n)
         c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named;c.explicitPause=true
       }
       if(['hear','act','choose','look','line','reply','asked'].includes(kind)){
@@ -356,11 +361,19 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       // Focus suppresses peripheral detail. The explicit interruption list
       // and any failed precondition still reach the resident.
       const motion={lines:att.focus?[]:lines,during:!!prior,recheck:!!change}
-      if(!visible||att.focus&&!workImage)delete c.image
-      else if(!workImage&&roomView.has(kind)&&mode!=='list'&&(kind!=='site'||data.turn)&&
-        (kind==='look'||crew().length<=4)){
-        const image=eyes?.(n)||undefined
-        if(mode==='off')c.image=image
+      if(!visible||att.focus&&!/^(thing|person):/.test(att.focus)&&!workImage)delete c.image
+      else if(mode!=='list'&&(m.fixation?.requested||!workImage&&!att.focus&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
+        (kind==='look'||crew().length<=4))){
+        const request=eyeRequest(s,n),sheet=mode==='sheet'&&request?.view==='wide'&&!att.focus
+        let image=request&&eyes?.(n,request.scope,sheet?undefined:request)||undefined
+        if(image?.then){
+          image=await image
+          if(stamp!==epoch[n]||!valid()||!ready())throw Error('Superseded decision')
+          if(!eyesOpen(s,n)||!model()?.sees)image=undefined
+        }
+        if(m.fixation?.requested){delete m.fixation.requested;m.fixation.view='wide'}
+        if(image&&!sheet)motion.legend=legend(request.view)
+        if(!sheet)c.image=image
         else if(image&&memory.has(n)){
           const view=await memory.view(n,image,prior?.at)
           if(stamp!==epoch[n]||!valid()||!ready())throw Error('Superseded decision')
@@ -445,7 +458,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }
       }
       if(!mode)stream?.finish(r)
-      const issues=applyAttention(s,n,r.edits||[],c.attention)
+      const issues=applyAttention(s,n,r.edits||[],c.attention,enqueue)
       if(r.cut){
         const receipt='Received '+r.cut.count+' complete '+r.cut.field+'. The rest was cut.'+
           (r.problem?' Nothing submitted. '+r.problem:' Check the results before continuing.')
@@ -992,10 +1005,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(wasDemo){cancelVoice(n);hold[n]=rest[n]=0}
     }
     wasDemo=demo()
-    const residents=crew(),moving=new Set()
+    const residents=crew()
     if(ready()&&!demo()){
-      for(const n of residents)if(events.sample(n).motion)moving.add(n)
-      memory.tick(model()?.sees?residents:[],moving)
+      for(const n of residents){stepFocus(s,n,elapsed??1/60);events.sample(n)}
     }else if(demo()||!model()?.ready){
       memory.clear();events.reset();previous.clear()
     }

@@ -3,7 +3,9 @@ import {createInterface} from 'node:readline'
 import {setImmediate as flush} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
+import {phoneTrial,phoneProof} from './phone-trials.mjs'
 import {briefs,evidence} from './mind_creative.mjs'
+import {questions,prepareTrial,opticsPacket} from './vision-trials.mjs'
 
 const input=createInterface({input:process.stdin,crlfDelay:Infinity})[Symbol.asyncIterator]()
 async function read(){const r=await input.next();if(r.done)throw Error('Driver closed');return JSON.parse(r.value)}
@@ -14,6 +16,10 @@ const {sheet,lines}=await web('sheet'),{runDevices}=await web('circuits'),{refre
 const {step:express}=await web('express'),{follow}=await web('cues')
 const {runComputer,stepProgram}=await web('deskprogram')
 const wishes={
+  shed:['site','Design and build a garden shed with a window and a clear doorway. Check your own work.'],
+  bridge:['site','Make a walkable bridge over the existing pond, reaching both banks.'],
+  tower:['site','Design a tower with usable stairs and build it.'],
+  street:['site','Make a short street with a row of working lights.'],
   computer:['computer','Run a tiny program that prints 7.'],
   blocks:['site','Build a small outdoor structure using two different materials.'],
   printer:['computer','Print a small original structure outside using the building printer.'],
@@ -37,17 +43,21 @@ function machine(s){
 async function trial(id){
   const [kind,index]=id.split('-'),i=Number(index),n=kind==='jump'?'Nia':'Leo'
   const s=createWorld(),m=s.minds[n],requests=[],calls=[],words=[],seen=new Set(),programs=[]
-  const brief=briefs[kind]?.[i]
+  const brief=kind==='eyes'?questions[i]:briefs[kind]?.[i]
   Object.assign(s,{time:3600,session:'fiction',rng:17,place:{lat:45,lon:0,name:''}})
   Object.assign(s.sky,{sync:false,hour:14,rate:0,weather:'clear'})
   Object.assign(s.settings??={},{manner:'order',auto:false,voice:false,heat:1,speed:1,language:'English',wishes:'free'})
   for(const v of Object.values(s.minds))v.initiative=false
   for(const p of Object.values(s.people))p.away=false
   s.people.You.away=true
-  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:kind==='drawing'&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
+  if(kind==='eyes')prepareTrial(s,i)
+  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:['drawing','eyes'].includes(kind)&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
     brain:(kind,c,first)=>new Promise((resolve,reject)=>requests.push({kind,c:structuredClone(c),first,resolve,reject})),
-    picture:lines=>lines,eyes:()=>null,engaged:()=>false,changed(){}})
-  if(kind==='talk'){
+    picture:lines=>lines,eyes:(who,scope,req)=>kind==='eyes'&&who===n&&req?opticsPacket(s,i,req,calls.length):null,engaged:()=>false,changed(){}})
+  if(kind==='phone'){
+    s.trialSketch=opt.phoneSketch
+    await phoneTrial(web,s,n,life,i)
+  }else if(kind==='talk'){
     const [fact,weather,topic]=topics[i]
     s.sky.weather=weather
     if(i===1)s.gallery.push({id:1,title:topic,by:'Leo & Nia',slot:0,lines:[[0,0,1,1]]})
@@ -59,10 +69,20 @@ async function trial(id){
     life.happen(fact)
     // Both residents have agreed to meet. Anyone can still leave immediately.
     begin(s,'Leo',{kind:'talk',mine:true,idea:topic,data:{with:'Nia',authorizedPeer:true}})
+  }else if(kind==='face'){
+    life.converse(n,'Room',[
+      'If you want, show me just your left zygomaticus major at half strength for two seconds.',
+      'Can you combine a lifted eyelid with a tense neck, keep the pose and give it a private name?',
+      'Please show two successive face movements without speaking. You may also do nothing.'
+    ][i])
   }else if(kind==='reply'){
     const questions=['Which part of this place would you change, and why?','What might we learn from a shadow?',
       'When did you last change your mind?','What would make a good experiment for us?']
     life.converse(n,'Room',questions[i%questions.length])
+  }else if(kind==='drive'){
+    const {startRoads}=await web('vehicle')
+    s.open=true;startRoads(s);Object.assign(s.people[n],{x:2.1,z:30})
+    life.hear(n,'Room',i?'Sit beside the driver in Tide electric. Stay parked.':'Get into Tide electric, sound its horn once and step out again.',n)
   }else if(kind==='jump'){
     m.goal='Show Leo a jump.'
     life.tell(n,'Watch this.');s.time+=120
@@ -163,14 +183,15 @@ async function trial(id){
   if(kind==='talk')for(let j=0;j<400&&(s.caption||s.lines2?.length);j++)step()
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
-  const proof={jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+  const built=(...roles)=>roles.every(role=>s.forms?.some(f=>f.by===n&&f.role===role))
+  const proof={drive:i?s.things[0].passenger===n:has('ride')&&s.things[0].horn>0&&has('off'),face:calls.some(q=>q.reply?.express?.length),shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),
     printer:s.grid.makes.some(a=>a.by===n&&a.printed&&a.done)&&cells.length>0&&!s.prints?.length,
     music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=8,reply:calls.some(q=>q.kind==='reply')}
   return {id,kind,stop,parted,choicesAfter:parted!=null?calls.slice(parted).filter(c=>c.kind==='choose').length:0,proof:brief?null:proof[kind],brief,firstAct,total:s.time-beginTime,lit,blocks:cells.length,ops,words,calls,feedback,keys,peakLight,speed,
-    tasks:m.tasks.map(t=>[t.status,t.result]),artifact:evidence(kind,i,s,n,ops,programs,score),errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
+    tasks:m.tasks.map(t=>[t.status,t.result]),artifact:kind==='phone'?phoneProof(s):evidence(kind,i,s,n,ops,programs,score),errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
 }
 for(const id of opt.cases){
   const result=await trial(id)

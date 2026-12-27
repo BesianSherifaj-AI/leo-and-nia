@@ -1,0 +1,152 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,enqueue,tick,reset} from '../web/engine.js'
+import {put} from '../web/grid.js'
+import {attention,applyAttention} from '../web/attention.js'
+import {strength,stepFocus,eyeRequest,legend} from '../web/focus.js'
+import {eyePoint,sightLine} from '../web/senses.js'
+import {verticalField,eyeSheet} from '../web/sight.js'
+import {PerspectiveCamera} from '../web/vendor/three.module.min.js'
+import {createLife} from '../web/life.js'
+
+function room(){
+  const s=createWorld(),p=s.people.Leo,m=s.minds.Leo,b=s.people.Nia
+  s.people.You.away=true
+  Object.assign(p,{x:0,z:2,yaw:0,pitch:0})
+  Object.assign(b,{x:0,z:-1,yaw:Math.PI,pitch:0})
+  Object.assign(s.sky,{hour:14,sync:false})
+  const view=()=>attention(s,'Leo',true)
+  const act=cmd=>applyAttention(s,'Leo',[{eyes:cmd}],view(),enqueue)
+  const see=cmd=>assert.deepEqual(act(cmd),[],cmd)
+  const advance=t=>{for(let i=0;i<Math.round(t*60);i++){s.time+=1/60;stepFocus(s,'Leo',1/60)}}
+  return {s,p,m,b,act,see,advance,view}
+}
+test('same optical centre and rectilinear 110 degree field, camera restored after failure',()=>{
+  const {s,b}=room(),lens=sightLine(s,'Leo')
+  b.away=true
+  assert.ok(Math.abs(verticalField(110)*Math.PI/180-2*Math.atan(360/512*Math.tan(55*Math.PI/180)))<1e-10)
+  for(const angle of [54.99,55.01,-54.99,-55.01]){
+    const q={x:Math.tan(angle*Math.PI/180),y:lens.eye.y,z:lens.eye.z-1}
+    assert.equal(lens.sees(q),Math.abs(angle)<55)
+  }
+  const camera=new PerspectiveCamera(70,512/360,.025,80)
+  camera.position.set(1,2,3);camera.rotation.set(.1,.2,0,'YXZ')
+  const before=camera.clone(),angles=[]
+  globalThis.document={createElement:()=>({getContext:()=>({fillRect(){},fillText(){},drawImage(){}})})}
+  try{
+    assert.throws(()=>eyeSheet(camera,{view:'closer'},c=>{
+      assert.deepEqual(c.position,before.position);angles.push(c.fov)
+      if(angles.length===2)throw Error('readback')
+    }),/readback/)
+    assert.deepEqual(angles,[verticalField(110),verticalField(18)])
+    assert.deepEqual(camera.projectionMatrix,before.projectionMatrix)
+    assert.deepEqual(camera.position,before.position)
+    assert.ok(camera.quaternion.angleTo(before.quaternion)<1e-6)
+  }finally{delete globalThis.document}
+})
+test('eye contact follows measured poses, stops at cover, and recalls only dated evidence',()=>{
+  const {s,b,m,p,see,advance,view}=room()
+  see('contact Nia');b.x=.4;advance(.5)
+  const lens=sightLine(s,'Leo'),{depth,right,up}=lens.project(eyePoint(s,'Nia'))
+  assert.ok(Math.atan2(Math.hypot(right,up),depth)<Math.PI/180)
+  assert.match(view().detail.join(),/Nia/)
+  const last=p.face.gaze.x
+  put(s,0,3,0,['stone']);b.x=.76;advance(.4)
+  assert.equal(p.face.gaze.x,last)
+  assert.ok(!p.face.gaze.peer)
+  const info=view().detail.join()
+  assert.match(info,/Last seen Nia.*0\.4/);assert.doesNotMatch(info,/0\.76/)
+  s.time+=91;assert.doesNotMatch(view().detail.join(),/Last seen/)
+  assert.ok(m.fixation.seen.length<=16)
+  reset(s,'Environment');assert.ok(!m.fixation)
+})
+test('a vertical look misses the ball, closed eyes drop labels, a note cannot smuggle a command',()=>{
+  const {s,m,p,b,see,act,view}=room()
+  b.away=true;Object.assign(s.items.ball,{x:.1,y:.16,z:-.5})
+  see('look basketball')
+  assert.match(view().detail.join(),/rubber/)
+  see('ceiling')
+  assert.ok(!view().targets.some(t=>t.id==='thing:ball'))
+  assert.ok(act('follow basketball').length)
+  see('close');assert.equal(sightLine(s,'Leo').open,false)
+  assert.equal(view().targets.filter(t=>t.id.startsWith('thing:')).length,0)
+  see('open');see('ahead')
+  const old=structuredClone(p)
+  assert.ok(applyAttention(s,'Leo',[{eyes:'away'},{slot:8,text:'bad'}],view(),enqueue).length)
+  assert.deepEqual(p,old)
+  m.vision=false;assert.ok(act('around').length)
+})
+test('focus responds to elapsed time, physiological energy, measured noise and voluntary effort',()=>{
+  const {s,m,p,see,advance}=room()
+  see('look Nia')
+  const now=()=>strength(s,'Leo'),a=now()
+  advance(6);assert.ok(now()<a)
+  const v=now();m.mood.energy=3;assert.ok(now()<v)
+  const quiet=now()
+  m.heard.push({at:s.time,level:.94,from:{x:3,y:1,z:1},what:'impact'})
+  assert.ok(now()<quiet)
+  advance(.14);assert.ok(p.face.gaze.reflex)
+  advance(.45);assert.ok(!p.face.gaze.reflex)
+  see('stare Nia');advance(.5)
+  m.heard.push({at:s.time,level:1,from:{x:2,y:1,z:0},what:'impact'})
+  advance(.15);assert.ok(!p.face.gaze.reflex)
+  assert.ok(m.fixation.hold)
+  see('glance Nia');advance(1.4);assert.ok(m.fixation.hold&&p.face.gaze.peer==='Nia')
+  see('release');assert.ok(!p.face.gaze?.byEyes)
+})
+test('sharing uses visible eyes alone and never reads a hidden task',()=>{
+  const {s,m,b,see,view,act}=room()
+  Object.assign(s.items.apple,{x:.86,z:.85,y:1.34})
+  b.face={gaze:{x:.86,z:.85,y:1.34}}
+  s.minds.Nia.focus='thing:private';s.minds.Nia.thought='secret'
+  see('share Nia');assert.equal(m.focus,'thing:apple')
+  assert.doesNotMatch(JSON.stringify(view()),/private|secret/)
+  see('ahead');b.face.lids=1
+  assert.ok(act('share Nia').length)
+  see('search pebble');assert.equal(eyeRequest(s,'Leo').view,'around')
+  assert.match(legend('around'),/clockwise/)
+})
+test('back uses real motor movement, instrument requests validate their physical source',()=>{
+  const {s,m,p,b,act,see}=room()
+  b.away=true
+  see('back big board')
+  assert.equal(p.z,2)
+  for(let i=0;i<30;i++)tick(s,.1)
+  assert.ok(p.z>3.4&&p.z<3.6)
+  assert.ok(act('telescope').length);assert.ok(act('phone').length);assert.ok(act('mirror').length)
+  p.phone={lens:{x:0,y:1.4,z:3,yaw:0,pitch:0}}
+  see('phone');assert.equal(eyeRequest(s,'Leo').optic.y,1.4)
+  delete p.phone;assert.equal(eyeRequest(s,'Leo'),null)
+  const a=eyePoint(s,'Leo')
+  p.mirror={x:a.x,y:a.y,z:a.z-.5,yaw:Math.PI,width:.5,height:.7}
+  see('mirror');const opt=eyeRequest(s,'Leo').optic
+  assert.ok(opt.mirror&&Math.abs(opt.z-a.z+1)<.001&&opt.near>.5)
+  assert.equal(m.fixation.view,'mirror')
+})
+test('arbitrary aim survives a zoom and a held fixation resists sudden movement',()=>{
+  const {s,m,p,see,act,advance}=room()
+  see('aim 15 -20');see('read')
+  const lens=sightLine(s,'Leo')
+  assert.ok(Math.abs(lens.yaw-Math.PI/12)<1e-6&&Math.abs(lens.pitch+Math.PI/9)<1e-6)
+  assert.equal(eyeRequest(s,'Leo').field,12)
+  assert.ok(act('aim 1000 12').length)
+  advance(.6)
+  Object.assign(s.items.ball,{x:.2,y:1.2,z:.6,vx:5})
+  advance(.15);assert.ok(p.face.gaze.reflex)
+  advance(.3);see('hold the screen');advance(1)
+  assert.ok(m.fixation.hold&&!p.face.gaze.reflex)
+})
+test('idle worlds send no frames, then one per decision, including a chosen close look',async()=>{
+  const {s,m}=room(),calls=[],shots=[]
+  for(const q of Object.values(s.minds))q.initiative=false
+  const life=createLife(s,{model:()=>({ready:true,sees:true,room:16000}),ready:()=>true,demo:()=>false,
+    brain:async(k,c)=>{calls.push(c);return calls.length===1?{mode:'later',seconds:1,edits:[{eyes:'closer Nia'}]}:{mode:'pass'}},
+    eyes:async(n,scope,req)=>{shots.push(req);return 'data:image/jpeg;base64,AA=='},engaged:()=>false,changed(){},speak(){}})
+  const go=async t=>{for(let i=0;i<t*10;i++){s.time+=.1;life.step(.1);await new Promise(r=>setImmediate(r))}}
+  await go(5);assert.equal(shots.length,0)
+  life.hear('Leo','Room','Can you see it?')
+  await go(4);assert.equal(calls.length,2);assert.equal(shots.length,2)
+  assert.equal(shots[1].view,'closer');assert.equal(m.focus,'person:Nia')
+  assert.match(calls[1].motion.legend,/magnifies/);assert.equal(calls[1].image,'data:image/jpeg;base64,AA==')
+  assert.doesNotMatch(JSON.stringify(s),/data:image/)
+})

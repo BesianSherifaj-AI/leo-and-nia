@@ -56,6 +56,7 @@ function makeLeg(body,sign,bind){
     q.premultiply(delta.setFromUnitVectors(tmp,target.normalize()))
   }
   return {
+    socket,bend,
     prepare(p,toLocal,hipQ,origin){
       const f=p.feet?.[side],roll=f?.roll||0
       yawQ.setFromAxisAngle(Y,p.yaw-(f?.yaw??p.yaw))
@@ -63,19 +64,19 @@ function makeLeg(body,sign,bind){
       if(finite(f))toLocal(ankle,f)
       else ankle.set(.103*sign,0,-.012)
       ankle.sub(tmp.copy(sole).applyQuaternion(footQ))
-      toeQ.copy(yawQ).multiply(delta.setFromAxisAngle(X,Math.max(0,roll))).multiply(bind[ball.name])
+      toeQ.copy(yawQ).multiply(delta.setFromAxisAngle(X,Math.max(f?.slope||0,roll))).multiply(bind[ball.name])
       socket.copy(offset).applyQuaternion(hipQ).add(origin)
       const x=socket.x-ankle.x,z=socket.z-ankle.z
       return ankle.y+Math.sqrt(Math.max(0,reach*reach-x*x-z*z))-(socket.y-origin.y)
     },
-    pose(p,toLocal,hipQ,origin){
+    pose(p,toLocal,hipQ,origin,dt){
       socket.copy(offset).applyQuaternion(hipQ).add(origin)
       axis.subVectors(ankle,socket)
       const d=clamp(axis.length(),Math.abs(a-b)+.001,reach)
       axis.normalize()
       const hint=p.knees?.[side],floor=p.ground||p.action?.op==='getup'
       // Only turn the knees out as they fold. A change of contact state must not twist a straight leg.
-      const out=clamp((p.crouch||0)/.62)*(floor?.54:.18)
+      const out=clamp((p.crouch||0)/.62)*(floor?.54:p.action?.op==='push'?.025:.18)
       planeQ.identity().slerp(yawQ,.65).multiply(delta.setFromAxisAngle(Y,-sign*out))
       pole.set(sign*.045,0,-1).applyQuaternion(planeQ)
       pole.addScaledVector(axis,-pole.dot(axis))
@@ -87,8 +88,26 @@ function makeLeg(body,sign,bind){
         const t=floor||p.sitProgress?clamp((p.crouch||0)/.19):1
         if(tmp.lengthSq()>1e-6)pole.normalize().lerp(tmp.normalize(),t*t*(3-2*t))
       }
+      // On the floor, the ankle can rise above the hip. The horizontal
+      // forward pole then flips sign. Keep knee flexion toward the ceiling.
+      if(floor&&axis.z<-.18){
+        const up=tmp.set(sign*(.34-.24*(p.recline||0)),1,0)
+        up.addScaledVector(axis,-up.dot(axis)).normalize()
+        pole.normalize().lerp(up,clamp((-axis.z-.18)/.45)*clamp((p.crouch||0)/.45))
+      }
       if(pole.lengthSq()<1e-6)pole.copy(previous).addScaledVector(axis,-previous.dot(axis))
-      previous.copy(pole.normalize())
+      pole.normalize()
+      if(dt&&floor){
+        // Parallel transport across the changing swing plane before limiting
+        // rotation about the long axis. This keeps the ankle exactly fixed.
+        tmp.copy(previous).addScaledVector(axis,-previous.dot(axis))
+        if(tmp.lengthSq()>.05){
+          tmp.normalize()
+          const angle=Math.atan2(bend.crossVectors(tmp,pole).dot(axis),tmp.dot(pole))
+          pole.copy(tmp).applyAxisAngle(axis,clamp(angle,-6*dt,6*dt))
+        }
+      }
+      previous.copy(pole)
       const along=(a*a-b*b+d*d)/(2*d),depth=Math.sqrt(Math.max(0,a*a-along*along))
       bend.copy(socket).addScaledVector(axis,along).addScaledVector(pole,depth)
       aim(thighQ,upper,bind[hip.name],pole.subVectors(bend,socket))
@@ -115,7 +134,7 @@ export function createMotion(body){
   }
   const pelvis=bones.pelvis,parent=pelvis.parent
   const parentInv=parent.getWorldQuaternion(Q()).premultiply(rootInv).invert()
-  const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body),support=floorSupport(body)
+  const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body,legs),support=floorSupport(body)
   const origin=V(),hipQ=Q(),spineQ=Q(),prevQ=Q(),base=rest.pelvis.at
   const spine=['spine_01','spine_02','spine_03'].map(name=>bones[name])
   const beaters=createBeaters(body)
@@ -181,7 +200,7 @@ export function createMotion(body){
     origin.y=Math.min(origin.y,left,right)
     pelvis.position.copy(origin).sub(base).applyQuaternion(parentInv).add(rest.pelvis.p)
     pelvis.quaternion.multiplyQuaternions(parentInv,hipQ)
-    for(const leg of legs)leg.pose(p,toLocal,hipQ,origin)
+    for(const leg of legs)leg.pose(p,toLocal,hipQ,origin,dt)
     const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)+(cycle?.nod||0)-(cycle?.reach||0)-hinge
     const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach+(cycle?.twist||0)
     const roll=shift*1.25*(1-fall)-.16*weight+.043*balance-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012
@@ -204,7 +223,7 @@ export function createMotion(body){
       if(lift>0){
         origin.y+=lift
         pelvis.position.copy(origin).sub(base).applyQuaternion(parentInv).add(rest.pelvis.p)
-        for(const leg of legs)leg.pose(p,toLocal,hipQ,origin)
+        for(const leg of legs)leg.pose(p,toLocal,hipQ,origin,dt)
       }
     }
     spine[2].updateWorldMatrix(true,false)

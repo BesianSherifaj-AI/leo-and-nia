@@ -1,5 +1,6 @@
 """The computer's workbench. Only the caller supplies an actor and a draft revision."""
 import math
+import ability_machine as machines
 
 from hands import obj, one, some, words
 from safety import speech
@@ -41,13 +42,14 @@ def words_for(c):
     """Only include the vocabulary for the open editor and what is on this screen."""
     w = _work(c)
     detail = {"solid": SOLID, "assembly": MACHINE}.get(w.get("kind"), "")
-    return "\n".join(line for line in (RULES, detail, w.get("summary", "")) if line)
+    return "\n".join(line for line in (RULES, detail, machines.help_for(w.get("kind")), w.get("summary", "")) if line)
 
 
 def controls(c):
     """Offer only real inputs already in hand or in physical reach."""
     unit = {"type": "number", "minimum": -1, "maximum": 1}
     types = {"joystick": obj(x=unit, y=unit), "button": {**unit, "minimum": 0}, "slider": unit, "lever": unit}
+    types.update(remote=types["joystick"], switch=unit, dimmer=unit)
     return [obj(do=one(["control"]), thing=one([p["thing"]]), part=one([p["part"]]), value=types[p["kind"]])
             for p in c.get("controls", []) if p.get("kind") in types]
 
@@ -98,7 +100,7 @@ def fields(c):
         add("add", id=key, kind=key, size=size, at=xyz)
         add("connect disconnect", a=pin, b=pin)
         add("connect disconnect", links=some(some(pin, 2, 2), 1, 12))
-        add("set", id=key, key=one(["channel", "kg", "grip"]), value=scalar)
+        add("set", id=key, key=one(machines.SETTINGS), value=scalar)
     add("inspect", thing=key)
     if w.get("inspecting"):
         add("back")

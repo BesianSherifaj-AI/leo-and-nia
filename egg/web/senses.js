@@ -1,5 +1,6 @@
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
+import {lookup as substanceInfo} from './material-data.js'
 import {campfire,pond,solids,landmarks,plot,boardSpots,surfaces,land,trees} from './places.js'
 import {zone} from './nav.js'
 import {hearing} from './band.js'
@@ -70,7 +71,7 @@ export function standsOn(s,p){
   if(p.seated)return 'the wooden bench under you';if(p.ride)return 'the seat under you'
   const z=zone(p);if(z==='in')return Math.abs(p.x-plot.x)<plot.half&&Math.abs(p.z-plot.z)<plot.half?'a soft carpet under your feet':'a wooden floor under your feet';if(z==='deck')return 'wooden boards under your feet'
   const c=p.y>.1&&cell(s,Math.floor(p.x/B),Math.floor(p.y/B+.02)-1,Math.floor(p.z/B)),f=p.y>.04&&!c&&shapesNear(s,p.x,p.z).find(f=>inside(f,p.x,p.y-.04,p.z,.06))
-  if(c)return (soil[c[0]]||'a hard painted block')+' under your feet';if(f)return stuff[f.mat]+' under your feet'
+  if(c)return (soil[c[0]]||kinds[c[0]]?.sample&&kinds[c[0]].name||'a hard painted block')+' under your feet';if(f)return (stuff[f.mat]||substanceInfo(f.mat,s)?.name||'a solid shape')+' under your feet'
   return s.sky.weather==='snow'?'crunching snow under your feet':(s.sky.weather==='rain'?'wet ':'soft ')+'grass under your feet'
 }
 function hands(s,p){
@@ -163,22 +164,34 @@ export function senses(s,n){
 // geometry. This is a line of sight to a point, never a read of a peer's mind.
 const furniture=[...Object.values(solids),...Object.values(surfaces)]
 const boards=boardSpots.map(b=>({...b,c:Math.cos(b.yaw),u:Math.sin(b.yaw)}))
+const edgeX=Math.tan(55*Math.PI/180),edgeY=edgeX*360/512
 export function eyesOpen(s,n){
-  const p=s.people[n],m=s.minds[n],v=p?.face?.v
+  const p=s.people[n],m=s.minds[n],v=p?.face?.pulls??p?.face?.v
   return !!(p&&m&&!p.asleep&&!p.away&&m.vision!==false&&
     !(p.face?.lids>=.92||v?.eyeBlinkLeft>=.92&&v?.eyeBlinkRight>=.92))
 }
-export function sightLine(s,n){
+export function eyePoint(s,n){
   const p=s.people[n],size=s.cast?.[n]?.look?.size||1
   const eye={x:p.x,y:p.y+(1.6-(p.crouch||0))*size+(1-size)*(p.sitProgress||0)*((p.seatContact?.y??.5)-p.y),z:p.z}
+  const {headYaw:y,headPitch:h}=gazeAngles(p,eye),d=.12*size
+  eye.x+=Math.sin(y)*Math.cos(h)*d;eye.z-=Math.cos(y)*Math.cos(h)*d;eye.y+=Math.sin(h)*d
+  return eye
+}
+export function sightLine(s,n){
+  const p=s.people[n],eye=eyePoint(s,n)
   const {yaw,pitch}=gazeAngles(p,eye),open=eyesOpen(s,n)
   const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch)
   const hour=s.practiceRoom?12:s.sky?.light??s.sky?.hour??12,far=clamp(Math.min(hour-4,22-hour)*6,8,24)
-  function sees(q,name){
+  function project(q){
+    const dx=q.x-eye.x,dy=q.y-eye.y,dz=q.z-eye.z
+    const ahead=dx*sy-dz*cy,depth=ahead*cp+dy*sp
+    return {depth,right:dx*cy+dz*sy,up:dy*cp-ahead*sp}
+  }
+  function sees(q,name,cellTarget=false){
     if(!open||!q)return false
     const dx=q.x-eye.x,dy=q.y-eye.y,dz=q.z-eye.z,d2=dx*dx+dy*dy+dz*dz
-    const ahead=dx*sy-dz*cy,depth=ahead*cp+dy*sp
-    if(!(depth>.08&&d2<=far*far)||Math.abs(dx*cy+dz*sy)>depth*.98||Math.abs(dy*cp-ahead*sp)>depth*.7)return false
+    const {depth,right,up}=project(q)
+    if(!(depth>.025&&d2<=far*far)||Math.abs(right)>depth*edgeX||Math.abs(up)>depth*edgeY)return false
     function blocked(b,r,tall){
       const u=b.x-eye.x,w=b.z-eye.z,f=(u*dx+w*dz)/(dx*dx+dz*dz)
       if(!(f>0&&f<1))return false
@@ -199,7 +212,8 @@ export function sightLine(s,n){
     let inside=eye.x*eye.x+eye.z*eye.z<land.shell**2
     for(let i=1;i<=steps;i++){
       const f=i/steps,x=eye.x+dx*f,y=eye.y+dy*f,z=eye.z+dz*f
-      if(i<steps&&solidAt(s,x,y,z))return false
+      if(i<steps&&solidAt(s,x,y,z)&&!(cellTarget&&Math.floor(x/B)===Math.floor(q.x/B)&&
+        Math.floor(y/B)===Math.floor(q.y/B)&&Math.floor(z/B)===Math.floor(q.z/B)))return false
       if(s.practiceRoom)continue
       const here=x*x+z*z<land.shell**2
       if(inside!==here&&(s.locked||Math.abs(x)>1.5||z<0))return false
@@ -212,5 +226,5 @@ export function sightLine(s,n){
     }
     return true
   }
-  return {open,yaw,pitch,sees}
+  return {open,eye,yaw,pitch,sees,project}
 }
