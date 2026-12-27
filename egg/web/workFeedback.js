@@ -33,9 +33,24 @@ export function refused(a,tool,reason){
 
 // Async worker errors arrive after the command is issued. Count once per
 // submitted edit, even if the resident rereads it or asks for help.
-export function computerReceipt(a){
+export function computerReceipt(a,monitor){
   if(a.errorTurn===a.turn||!a.log.length)return
   a.errorTurn=a.turn
+  // frame() runs after the command. What happened there belongs to this result.
+  if(monitor&&!a.computerError&&['run','key','mouse'].includes(a.lastCommand)&&(monitor.running||monitor.error)){
+    const last=a.log.at(-1),n=monitor.frames,frames=n+(n===1?' frame':' frames')
+    if(monitor.error){
+      a.computerError=(a.lastCommand==='run'?'The program started and stopped':'The program has stopped')+' after '+frames+'. '+monitor.error
+      a.log[a.log.length-1]=a.computerError
+    }else if(a.lastCommand==='run'){
+      const keys=monitor.reads||[]
+      a.log[a.log.length-1]=last.replace(/^It ran\./,'It is running, '+frames+' so far without an error.'+(keys.length?' It reads '+(keys.length>1?'the keys ':'the key ')+keys.join(', ')+'.':''))
+    }else if(a.lastCommand==='key'&&a.pressed){
+      const seen=n-a.pressed.frames,changed=(monitor.visual||0)-(a.pressed.visual||0)
+      a.log[a.log.length-1]='Pressed '+a.pressed.key+'. The picture changed '+changed+' times in the '+seen+' frames since.'+((monitor.reads||[]).length?' The program reads '+monitor.reads.join(', ')+'.':'')
+    }
+  }
+  delete a.pressed
   if(!a.computerError){
     const last=a.log.at(-1)
     const same=a.lastResult===last&&a.previousCommand===a.lastCommand
@@ -44,7 +59,7 @@ export function computerReceipt(a){
     a.windows=a.lastCommand==='open app'&&/^Opened [\w -]+\.$/.test(last)?[...(a.windows||[]),last.slice(7,-1)].slice(-12):[]
     if(a.windows.length>2&&!same)a.log[a.log.length-1]=last+' You have only changed windows '+a.windows.length+' times in a row ('+a.windows.slice(-4).join(', ')+'). Nothing was run, measured or built in that time.'
     a.sameResult=same?a.sameResult+1:1
-    if(same)a.log[a.log.length-1]=last+' Same result '+a.sameResult+' times. Check what changed. Opening a window alone runs nothing.'
+    if(same)a.log[a.log.length-1]=last+' Same result '+a.sameResult+' times. Check what changed.'+(a.lastCommand==='open app'?' Opening a window alone runs nothing.':'')
     return
   }
   const op=a.lastCommand||'code'

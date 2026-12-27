@@ -5,6 +5,10 @@ import {marksOn} from '../web/board.js'
 import {unmade,computerReceipt} from '../web/workFeedback.js'
 import {call,initPhones} from '../web/messages.js'
 import {createLife} from '../web/life.js'
+import {written} from '../web/strokes.js'
+import {sheet} from '../web/sheet.js'
+import {parseABC} from '../web/notes.js'
+import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
@@ -156,4 +160,63 @@ test('a part that was left out is named once at the end, and again in the result
     assert.match(said[2],/^Not on the sheet: head\. It was left out earlier and not drawn since\./)
     assert.match(said.at(-1),repaired?/finished\. Drawn on it: tail, head\.$/:/finished\. Drawn on it: tail\. Not on it: head\.$/)
   }
+})
+
+// Leo's own turns at the computer, answered by a fixed list of commands.
+async function session(commands,task='Make a game'){
+  const s=createWorld(),seen=[]
+  s.settings={auto:false,manner:'order'}
+  const life=createLife(s,{brain:async(kind,c)=>{
+      if(kind!=='code')return {mode:'pass'}
+      seen.push(structuredClone(c))
+      return {program:'',say:'',think:'',...(commands[seen.length-1]||{do:'leave'})}
+    },ready:()=>true,demo:()=>false,eyes:()=>null,picture:()=>null,model:()=>({ready:true,room:48000,sees:false}),
+    random:()=>.4,engaged:()=>false,changed(){},speak(){}})
+  life.order('Leo',{text:task,steps:[{do:'start',activity:'computer',idea:task}],fin:false})
+  for(let i=0;i<6000&&seen.length<=commands.length;i++){tick(s,.05);life.step();await null;await null}
+  return seen.slice(1).map(c=>[c.app,c.done.at(-1)])
+}
+test('a program that runs, stops or answers a key says so, and never both',async()=>{
+  const game='screen.size(320,180)\ndef frame(dt):\n    screen.clear("navy")\n    screen.circle(80 if key("left") else 160,90,8,"gold")'
+  const got=await session([{do:'open app',name:'games',program:'help'},{do:'run',program:game},{do:'key',name:'left'},{do:'edit lines',name:'2 and 3',program:'def frame(dt):\n    screen.clear("navy")'},{do:'run',program:'def frame(dt):\n    x=nothere'}])
+  assert.deepEqual(got.map(q=>q[0]),['games','games','games','code','code'])
+  assert.equal(got[0][1],'Opened games.')
+  assert.match(got[1][1],/^It is running, \d+ frames so far without an error\. It reads the key left\./)
+  assert.match(got[2][1],/^Pressed left\. The picture changed [12] times in the \d+ frames since\. The program reads left\./)
+  assert.match(got[3][1],/^Nothing changed\. Line 2 and 3 of the program already reads exactly like this\./)
+  assert.match(got[4][1],/^The program started and stopped after 0 frames\. line 2: NameError/)
+  assert.doesNotMatch(got[4][1],/It ran/)
+})
+test('a refused machine sheet leaves the workshop open and names the pins that exist',async()=>{
+  const got=await session([{do:'open app',name:'workshop'},{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:'new assembly car; add f frame 0 0.06 0; add m motor on f top; add w wheel on f left; fit m.shaft w.a; test'}]}}],'Build a car')
+  assert.deepEqual(got.map(q=>q[0]),['workshop','workshop'])
+  assert.match(got[1][1],/w is a wheel and has no pin a\. Its pins: mount, shaft\. Shaft pin of w: w\.shaft\./)
+  assert.throws(()=>sheet(['add f frame','add m motor on f top','add w wheel on f left','fit m.mount w.shaft']),/m\.mount is a mount pin, fit joins shaft pins\. Shaft pin of m: m\.shaft\./)
+})
+test('marks written as SVG tags or with named numbers are drawn, everything else stays as written',()=>{
+  assert.deepEqual(written({d:'path d="M5 5 Q55 18 75 14" color="#8B7355" fill="none" layer="details" opacity="0.4"',part:'hair'}),{d:'M5 5 Q55 18 75 14',part:'hair',color:'#8B7355',fill:'none',layer:'details',opacity:.4})
+  assert.equal(written({d:'ellipse cx 75 cy 33 rx 18 ry 16'}).d,'ellipse 75 33 18 16')
+  assert.deepEqual(written({d:'<circle cx="62" cy="42" r="3" fill="red"/>',fill:'blue'}),{d:'circle 62 42 3',fill:'blue'})
+  assert.equal(written({d:'<rect x="1" y="2" width="30" height="20"/>'}).d,'rect 1 2 30 20')
+  assert.equal(written({group:[{d:'path d="M1 1L2 2"'}]}).group[0].d,'M1 1L2 2')
+  for(const d of ['M5 5L9 9','ellipse 75 48 28 36','text 10 10 5 x=5 is it','undo','look','line 1 2 3 4','path M1 1L2 2','ellipse cx 75 cy 33'])assert.deepEqual(written({d}),{d})
+  const row={strokes:[{d:'path d="M5 5 L55 18"',part:'hair'},{d:'ellipse a b c d',part:'eye'}]}
+  checkMarks(row,'Leo')
+  assert.equal(row.strokes.length,1)
+  assert.match(row.skipped[0],/^stroke 2 \(eye\): “a” is not a number\. d holds only the shape/)
+})
+test('every voice may write its header again, a real change in the middle is still refused',()=>{
+  const head='Q:1/4=96\nM:4/4\nL:1/4\nV:1 instrument=piano\nK:C\nE G A G|\n'
+  const got=parseABC(head+'V:2 instrument=marimba\nK:C\nM:4/4\nL:1/4\nC D E F|')
+  assert.deepEqual(got.voices.map(v=>v.instrument),['piano','marimba'])
+  // Its own key counts for this voice only: F becomes F sharp.
+  const own=parseABC(head+'V:2 instrument=marimba\nK:G\nC D E F|')
+  assert.deepEqual(own.notes.filter(n=>n[4]==='marimba').map(n=>n[1]),[60,62,64,66])
+  assert.deepEqual(own.notes.filter(n=>n[4]==='piano').map(n=>n[1]),[64,67,69,67])
+  assert.throws(()=>parseABC(head+'K:G\nE G A G|'),/Place K: before the music/)
+  assert.throws(()=>parseABC(head+'V:2 instrument=marimba\nQ:1/4=120\nE G A G|'),/Place Q: before the music/)
+})
+test('a refused house line gives its measured size and the tools that exist',()=>{
+  assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; floor 1 1 6 5 0 .15'),/Line 2 · Use positive dimensions\. floor came out 6 wide, 5 deep, 0 high\./)
+  assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; material brick'),/Unknown tool “material”\. A material is the last word of a piece.*Tools: room tower wall/)
 })
