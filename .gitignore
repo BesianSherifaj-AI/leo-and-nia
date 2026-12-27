@@ -18,6 +18,11 @@
 !/egg/tts/
 !/egg/web/
 !/egg/tests/
+# The two real computers: only the programs that build and drive them. Their disks are in egg/data.
+!/egg/linux/
+/egg/linux/*
+!/egg/linux/*.py
+!/egg/linux/*.sh
 
 /room/*
 !/room/*.js
