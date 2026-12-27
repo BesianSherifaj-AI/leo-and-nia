@@ -115,7 +115,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   if(!site&&!desktop&&active?.kind==='site')site=s.grid.makes.find(m=>m.id===active.make)
   if(site)programView.delete(site)
   source=bareProgram(String(source??''))
-  const design={cells:new Map(),forms:[]},out=[],p=compile(source),nodes=[],shelf=s?.work?.shelf??{}
+  const design={cells:new Map(),forms:[],unforms:[]},told=new Set(),out=[],p=compile(source),nodes=[],shelf=s?.work?.shelf??{}
   let size=0,wrote=[],view
   const observe=()=>view??=observer(s,site,design)
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
@@ -144,7 +144,24 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
       if(a.length>6||a.length>4&&typeof a[4]==='number'&&a[4]>5)throw Error('place takes one block: kind, x, y, z. A box of blocks: fill(kind, x1,y1,z1, x2,y2,z2)')
       const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
     fill:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
-    clear:(a,kw)=>{const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);return area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])},
+    clear:(a,kw)=>{
+      const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])
+      // Shapes are not cells. Say which ones still stand there and how they go.
+      if(site&&!told.has('shapes')){
+        const a1=[o.x1,o.y1,o.z1].map(Number),b1=[o.x2??o.x1,o.y2??o.y1,o.z2??o.z1].map(Number),lo=a1.map((v,i)=>Math.min(v,b1[i])),hi=a1.map((v,i)=>Math.max(v,b1[i])+1)
+        const left=(s.forms||[]).filter(f=>f.make===site.id&&!design.unforms.includes(f.id)&&[f.x/B-site.x,f.y/B,f.z/B-site.z].every((v,i)=>v>=lo[i]&&v<=hi[i]))
+        if(left.length){told.add('shapes');print('clear takes blocks. Shapes still standing there: '+left.slice(0,6).map(f=>f.id+' '+f.shape).join(', ')+(left.length>6?' and '+(left.length-6)+' more':'')+'. unshape("'+left[0].id+'") takes one away.')}
+      }
+      return null
+    },
+    unshape:([id])=>{
+      const name=Number.isFinite(Number(id))?'f'+Number(id):words(id)
+      if(!site)throw Error('unshape works on a building site.')
+      if(design.unforms.includes(name))return null
+      if(!(s.forms||[]).some(f=>f.id===name&&f.make===site.id)){if(!told.has('gone')){told.add('gone');print('unshape: no shape '+name+' on this site.')}return null}
+      design.unforms.push(name);view=null
+      return null
+    },
     remove:(a,kw)=>{
       // The same order as fill: a block named first limits it to that block.
       const only=typeof a[0]==='string'&&!Number.isFinite(Number(a[0]))?kind(a[0]):null

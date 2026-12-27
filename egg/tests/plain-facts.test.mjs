@@ -412,3 +412,14 @@ test('a look over the edge keeps the building, and names of wood and stone are u
   assert.equal(r.design.forms[1].color,'red')
   assert.match(runProgram(s,'Leo','shape("pane",3,2,0,2,2,1)').error,/pane is a block: fill\("pane"/)
 })
+test('a building program can take shapes away, and clear names those it leaves',()=>{
+  const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40}
+  const tube=(id,x)=>({id,shape:'tube',x:(site.x+x)*.5,y:.5,z:(site.z+10)*.5,w:1,h:1,d:1,turn:0,tilt:0,roll:0,color:'gray',mat:'metal',by:'Leo',make:9})
+  s.forms=[tube('f1',4),tube('f2',8),{...tube('f3',12),make:2}]
+  const kept=runProgram(s,'Leo','clear(0,0,0,20,3,20)',{site})
+  assert.match(kept.out,/clear takes blocks\. Shapes still standing there: f1 tube, f2 tube\. unshape\("f1"\)/)
+  const r=runProgram(s,'Leo','for i in range(5): unshape(i+1)\nsee(0,0,0,20,3,20)',{site})
+  assert.ok(r.ok,r.error);assert.deepEqual(r.design.unforms,['f1','f2']);assert.match(r.out,/no shape f3 on this site/)
+  // Only the tube of the other site is left in the view.
+  assert.match(r.out,/Cells: # metal 8\n/)
+})

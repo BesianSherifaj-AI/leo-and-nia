@@ -180,7 +180,7 @@ export function observer(s,m,design){
   const id=(x,y,z)=>x+','+y+','+z
   let added=0,views=0
   const record=(x,y,z,name)=>shapes.set(id(x,y,z),name)
-  if(m)raster(s.forms,m,record)
+  if(m)raster((s.forms||[]).filter(f=>!design.unforms?.includes(f.id)),m,record)
   function at(x,y,z){
     if(added<design.forms.length){
       raster(design.forms.slice(added),{...area,x:0,z:0},record)
