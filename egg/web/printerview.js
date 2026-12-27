@@ -10,7 +10,6 @@ import {easedBox} from './masonry.js'
 import {blockGeometry} from './blocks.js'
 import {printForm} from './shapes3d.js'
 import {colours} from './forms.js'
-import {kinds} from './grid.js'
 
 const pi=Math.PI,zAxis=[pi/2,0,0],xAxis=[0,0,pi/2]
 const black=0x191f23,ink=0x29323b,slate=0x455258,steel=0xb4c2c5,ivory=0xe1dfd4,brass=0xcf8849
@@ -269,6 +268,17 @@ export function droneBody(frame,keep){
   body.add(box,ivory,[0,.092,0],[.55,.075,.59])
   body.add(box,black,[0,-.109,0],[.39,.073,.52])
   body.add(box,slate,[0,.152,0],[.31,.062,.43])
+  const cap=new T.CylinderGeometry(.5,.5,1,8)
+  for(const s of [-1,1]){
+    for(const d of [-1,1]){
+      body.add(cap,steel,[s*.233,.133,d*.242],[.024,.009,.024])
+      body.add(cap,black,[s*.233,.138,d*.242],[.011,.004,.011])
+      body.add(box,slate,[s*.237,-.087,d*.219],[.048,.145,.051],[0,0,s*.18])
+      body.add(box,black,[s*.249,-.154,d*.219],[.073,.039,.084])
+    }
+    for(let i=-3;i<=3;i++)body.add(box,slate,[i*.043,-.028,.286*s],[.024,.055,.013])
+    for(let j=0;j<6;j++)body.add(drum,brass,[s*(.245+.014*j),-.024,0],[.214,.004,.214],zAxis)
+  }
   for(let i=0;i<11;i++)body.add(box,ink,[0,.185,-.16+.032*i],[.26,.012,.012])
   for(const d of [-1,1]){
     body.add(drum,0xac7345,[.278*d,-.024,0],[.205,.102,.205],zAxis)
@@ -297,6 +307,11 @@ export function droneBody(frame,keep){
     }
     body.add(drum,black,[x,.065,z],[.099,.12,.099])
     body.add(drum,brass,[x,.123,z],[.076,.019,.076])
+    body.add(cap,steel,[x,.14,z],[.049,.02,.049])
+    for(let j=0;j<8;j++){
+      const u=j*pi/4
+      body.add(box,ink,[x+.245*Math.sin(u),.097,z+.245*Math.cos(u)],[.024,.074,.021],[0,u,0])
+    }
     const wheel=new T.Mesh(bladeGeo,mat)
     wheel.position.set(x,.106,z);frame.add(wheel);blades.push(wheel)
   }
@@ -308,9 +323,9 @@ export function droneBody(frame,keep){
 // Each head is responsible for one upcoming print. As the front item joins
 // the grid, the next one takes its place already part way through the cut.
 export function createFlyingHeads(site,keep){
-  const leads=keep(new T.InstancedMesh(keep(new T.CylinderGeometry(.006,.006,1,7)),
-    keep(new T.MeshStandardMaterial({color:0x2e6261,metalness:.32,roughness:.46})),3))
-  const axis=v(0,1,0),anchor=v(),tip=v(),delta=v(),joint=new T.Object3D()
+  const spans=8,leads=keep(new T.InstancedMesh(keep(new T.CylinderGeometry(.007,.007,1,7)),
+    keep(new T.MeshStandardMaterial({color:0x2e6261,metalness:.32,roughness:.46})),3*spans))
+  const axis=v(0,1,0),anchor=v(),tip=v(),delta=v(),last=v(),joint=new T.Object3D()
   site.add(leads);leads.frustumCulled=false
   const tool=batch(),cylinder=new T.CylinderGeometry(.5,.5,1,16)
   tool.add(new T.CylinderGeometry(.035,.008,.087,12),0xe1a652)
@@ -336,8 +351,8 @@ export function createFlyingHeads(site,keep){
     const {add,bake}=batch()
     if(c){
       const [x,y,z,id,d=0]=c
-      const g=blockGeometry(id),k=kinds[id]
-      add(g,k?.part&&!k.version?0xffffff:k?.color,[0,0,0],[.5,.5,.5],d>3?[d===4?pi/2:-pi/2,0,0]:[0,-d*pi/2,0])
+      const g=blockGeometry(id,'near',true)
+      add(g,0xffffff,[0,0,0],[.5,.5,.5],d>3?[d===4?pi/2:-pi/2,0,0]:[0,-d*pi/2,0])
       h.pos=v((x+.5)*.5,(y+.5)*.5,(z+.5)*.5)
     }else{
       const assets=s.work?.solids||s.work?.shelf
@@ -371,10 +386,16 @@ export function createFlyingHeads(site,keep){
       h.nozzle.position.copy(h.pos).add(v(at.x,cut+.045,at.z));h.nozzle.visible=true
       const a=h.nozzle.position
       anchor.set(drone.x+(i-1)*.145,drone.y-.22,drone.z)
-      tip.set(a.x,a.y+.17,a.z);delta.subVectors(tip,anchor)
-      joint.position.lerpVectors(anchor,tip,.5);joint.scale.y=delta.length()
-      joint.quaternion.setFromUnitVectors(axis,delta.normalize());joint.updateMatrix()
-      leads.setMatrixAt(live++,joint.matrix)
+      last.copy(anchor)
+      const sag=Math.min(.16,Math.hypot(a.x-anchor.x,a.z-anchor.z)*.24)
+      for(let j=1;j<=spans;j++){
+        const t=j/spans
+        tip.set(a.x,a.y+.17,a.z).lerp(anchor,1-t);tip.y-=4*t*(1-t)*sag
+        delta.subVectors(tip,last)
+        joint.position.lerpVectors(last,tip,.5);joint.scale.y=delta.length()+.001
+        joint.quaternion.setFromUnitVectors(axis,delta.normalize());joint.updateMatrix()
+        leads.setMatrixAt(live++,joint.matrix);last.copy(tip)
+      }
     }
     leads.count=live;leads.instanceMatrix.needsUpdate=!!live;leads.visible=!!live
     return live>0

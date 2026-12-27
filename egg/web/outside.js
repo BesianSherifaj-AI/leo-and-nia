@@ -1,3 +1,4 @@
+import {vehicleKit,vehicleMounts} from './vehiclekit.js'
 import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
 import {printGeometry} from './printslice.js'
@@ -105,6 +106,7 @@ export function createOutside({scene,parent,fx,make,dot}){
   const blocks=createBlocks(site,{texture,keep}),shapes=createShapes(site,{texture,keep}),gear=group(scene),models=new Map()
   const geos={box:keep(new T.BoxGeometry(1,1,1)),ball:keep(new T.SphereGeometry(.5,20,14)),tube:keep(new T.CylinderGeometry(.5,.5,1,22)),cone:keep(new T.ConeGeometry(.5,1,22)),ring:keep(new T.TorusGeometry(.4,.1,10,28)),wheel:(()=>{const g=keep(new T.CylinderGeometry(.5,.5,1,24));g.rotateZ(PI/2);return g})()}
   for(const g of Object.values(geos))g.userData.shared=true
+  const fittings=vehicleKit(keep)
   const names=new Set(kit);let ready=null;loadModel('/models/parts.glb',keep).then(({nodes})=>{ready=Object.fromEntries(kit.map(k=>[k,pieces(nodes[k==='mask'?'skull_free_mask':k])]))}).catch(e=>console.warn(e.message))
   const labels=createLabels(site,{keep})
   const tones=new Map(),paint=(c,glow)=>{const k=c+glow;if(!tones.has(k))tones.set(k,keep(glow?new T.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.9,roughness:.5}):new T.MeshStandardMaterial({color:c,roughness:.55,metalness:/^#(b9c1c7|d9a93a|8b949a)$/i.test(c)?.45:.02})));return tones.get(k)}
@@ -120,9 +122,10 @@ export function createOutside({scene,parent,fx,make,dot}){
       const mover=q.moves!=='still'||q.glow,g=mover?group(body,q.at[0]-5,q.at[1],q.at[2]-5):still
       const spot=mover?[0,0,0]:[q.at[0]-5,q.at[1],q.at[2]-5]
       // Finished machine parts keep their metal, rubber and glass. Only the painted area gets the colour.
-      if(ready?.[q.shape]){
+      const parts=ready?.[q.shape]||fittings(q,t)
+      if(parts){
         const h=group(g,...spot);h.scale.set(...q.size);h.rotation.set(...q.tilt.map(a=>a*RAD));let main
-        for(const {geometry,material} of ready[q.shape]){const own=material.name==='paint',m=mesh(h,geometry,own?paint(q.color,q.glow):material);if(own)main=m}
+        for(const {geometry,material} of parts){const own=material.name==='paint',m=mesh(h,geometry,own?paint(q.color,q.glow):material);if(own)main=m}
         if(mover)spinning.push({q,g,m:main||{},home:g.position.clone(),k:i});return
       }
       const m=mesh(g,geos[q.shape]||geos.box,paint(q.color,q.glow),...spot)
@@ -132,11 +135,12 @@ export function createOutside({scene,parent,fx,make,dot}){
       m.rotation.set(...q.tilt.map(a=>a*RAD));m.material.userData.shared=true
       if(mover)spinning.push({q,g,m,home:g.position.clone(),k:i})
     })
+    vehicleMounts(still,t)
     if(still.children.length&&(t.done??99)>=t.parts.length)bake(still)
     root.traverse(m=>{m.userData.thing=t.id});return {root,body,moving:spinning,size:thingSize(t),travel:0,turn:0}
   }
   const shared=new Set(Object.values(geos))
-  function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
+  function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
   const broken=new Set()
   function gadgets(s,dt,time){
@@ -166,8 +170,8 @@ export function createOutside({scene,parent,fx,make,dot}){
       if(holder&&/grip|handle/i.test(t.parts.map(q=>q.name).join())){const grip=t.parts.find(q=>/grip|handle/i.test(q.name)),k=o.size/10;o.root.position.set(p.x-((grip.at[0]-5)*Math.cos(yaw)-(grip.at[2]-5)*Math.sin(yaw))*k,p.y-grip.at[1]*k,p.z-((grip.at[0]-5)*Math.sin(yaw)+(grip.at[2]-5)*Math.cos(yaw))*k)}
       // Parts run while it is switched on. Wheels turn as far as it really moved.
       const far=o.last?Math.hypot(p.x-o.last.x,p.z-o.last.z):0;o.last={x:p.x,z:p.z};if(far<1)o.travel+=far*(g.v<0?-1:1)
-      if(on)o.turn+=dt*(t.speed||5)*1.5
-      if(t.big&&far>.001)o.body.position.y=.012*Math.sin(time*31)*Math.min(1,far*30);else o.body.position.y=0
+      if(on&&o.at!=null)o.turn+=Math.max(0,s.time-o.at)*(t.speed||5)*1.5
+      o.at=s.time
       for(const {q,g:h,m,home,k} of o.moving){
         const a=q.axis,wave=Math.sin(o.turn*1.2+k)
         if(q.moves==='spin')h.rotation[a]=o.turn
@@ -220,12 +224,11 @@ export function createOutside({scene,parent,fx,make,dot}){
   }
   // The flying printer. It hangs over the place where the next piece goes and sets it down.
   const printer=group(site),blades=droneBody(printer,keep);printer.visible=false
-  const beam=mesh(site,new T.CylinderGeometry(.018,.07,1,12,1,true),basic(0x8fe8ff,{transparent:true,opacity:.55,blending:T.AdditiveBlending,depthWrite:false}),0,0,0,false),head=v3()
+  const beam=mesh(site,new T.CylinderGeometry(.018,.07,1,12,1,true),basic(0x8fe8ff,{transparent:true,opacity:.55,blending:T.AdditiveBlending,depthWrite:false}),0,0,0,false)
   const heads=createFlyingHeads(site,keep)
   function print(s,dt,time){
     const q=s.printer;printer.visible=beam.visible=!!q;if(!q){heads(s,printer.position);return}
-    if(!printer.userData.on)head.set(q.x,q.y+1,q.z);printer.userData.on=true;const v=1-Math.exp(-dt*9);head.x+=(q.x-head.x)*v;head.y+=(q.y-head.y)*v;head.z+=(q.z-head.z)*v
-    printer.position.set(head.x,head.y+.05*Math.sin(time*2.3),head.z);printer.rotation.set(.05*Math.sin(time*1.7),time*.2,.05*Math.cos(time*1.4));for(const b of blades)b.rotation.y=time*34
+    time=s.time||0;printer.position.set(q.x,q.y,q.z);for(const [i,b] of blades.entries())b.rotation.y=(i%2?1:-1)*time*34
     if(heads(s,printer.position)){beam.visible=false;return}
     const t=q.to||[q.x,q.y-1,q.z],a=printer.position.clone().add(v3(0,-.3,0)),b=v3(...t),l=a.distanceTo(b);beam.position.copy(a).lerp(b,.5);beam.scale.set(1,l,1);beam.quaternion.setFromUnitVectors(v3(0,1,0),a.sub(b).normalize());beam.material.opacity=.4+.2*Math.sin(time*40)
   }
