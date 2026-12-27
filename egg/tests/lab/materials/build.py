@@ -18,7 +18,7 @@ from scipy import ndimage as nd
 from PIL import Image, ImageDraw, ImageOps
 
 WEB = Path(__file__).resolve().parents[3] / "web"
-TABLE = (WEB / "materials.js").read_text(encoding="utf-8-sig").split("const catalogue = `")[1].split("`")[0]
+TABLE = (WEB / "material-data.js").read_text(encoding="utf-8-sig").split("const catalogue = `")[1].split("`")[0]
 CAT = {name: (np.array(list(bytes.fromhex(hexcode)), np.float32), float(rough))
        for name, scale, hexcode, rough, *_ in (line.split() for line in TABLE.strip().splitlines())}
 DETAIL = ("oak", "marble")

@@ -1,4 +1,5 @@
 // A cell points at a version, never a mutable draft. Names resolve within one save.
+import {installSamples,sampleBlock} from './material-blocks.js'
 import {kinds,palette,dirNames} from './grid.js'
 import {art,pigment} from './blockart.js'
 import {blockForms} from './blockcatalog.js'
@@ -10,6 +11,7 @@ const alias={'oak':'oak','wood plank':'plank','wooden plank':'plank','glass pane
 const table=s=>s?.grid?.types||s?.types||{}
 const known=new WeakMap()
 export function bindTypes(s){
+  installSamples(kinds,s)
   const types=table(s)
   if(known.has(types))return
   for(const [id,d] of Object.entries(types))if(id===d.id&&id.startsWith('@')&&d.version)kinds[id]=d
@@ -17,6 +19,7 @@ export function bindTypes(s){
 }
 const plain=k=>Object.hasOwn(kinds,k)&&!kinds[k].version&&!kinds[k].hidden
 export function resolveBlock(s,name){
+  if(typeof name==='string'&&name.startsWith('~'))return sampleBlock(kinds,s,name)
   if(plain(name))return name
   const types=table(s)
   if(name&&Object.hasOwn(types,name)){if(!kinds[name])bindTypes(s);return name}
@@ -28,7 +31,7 @@ export function resolveBlock(s,name){
     const d=Object.values(types).findLast(d=>norm(d.name)===k||norm(d.name)+' v'+d.version===k)
     if(d){bindTypes(s);return d.id}
   }
-  return null
+  return sampleBlock(kinds,s,name)
 }
 export function blockLabel(id){const k=kinds[id];return k?.version?k.name+' v'+k.version:id}
 export function familyText(name){

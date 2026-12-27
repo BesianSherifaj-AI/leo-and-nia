@@ -6,6 +6,7 @@ import {createScene} from './scene.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {createStageRoom} from './stageroom.js'
 import {createLife,goalFor} from './life.js'
+import {materialCommand,useMaterials} from './substances.js'
 import {musicCommand,musicIndex} from './band.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
@@ -45,6 +46,7 @@ window.boot=async function(key,url){
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
   const s=record.state?upgrade(record.state):createWorld()
+  useMaterials(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
   const crew=()=>Object.keys(s.minds)
@@ -173,6 +175,7 @@ window.boot=async function(key,url){
     }
     heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
+    heavy(out,snap,'materials',s.materialRev||0,()=>({materials:s.materials||{},materialRev:s.materialRev||0,materialSample:s.materialSample||null}))
     heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
     else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
@@ -256,6 +259,7 @@ window.boot=async function(key,url){
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
+    if(kind==='Everything'){delete s.materials;delete s.materialSample;s.materialRev=(s.materialRev||0)+1;useMaterials(s)}
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
@@ -274,6 +278,7 @@ window.boot=async function(key,url){
       for(const n in s.people)limbs.release(n)
     },
     stage(op,data){stage.command(op,data)},
+    material(data){post('H',{note:materialCommand(s,'You',data).text})},
     music(data){const note=musicCommand(s,'You',data);if(note)post('H',{note})},
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
     workshop(reply){

@@ -1,5 +1,6 @@
 // Procedural enclosure. Rigid subassemblies are baked once, moving axes live
 // in the same coordinate system as the cross-section of the part on the bed.
+import {material as surfaceFinish} from './materials.js'
 import * as T from './vendor/three.module.min.js'
 import {loadModel,pieces} from './glb.js'
 import {kit} from './things.js'
@@ -17,11 +18,16 @@ const v=(...p)=>new T.Vector3(...p)
 export function createFabricator(holder,{texture,keep}){
   const box=new T.BoxGeometry(),round=blockGeometry('smooth'),rod=new T.CylinderGeometry(.5,.5,1,24)
   const ring=new T.TorusGeometry(.46,.04,6,36)
-  const enamel=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.39,metalness:.23}))
-  const alloy=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.29,metalness:.66}))
+  const enamel=keep(surfaceFinish('enamel',{color:0xffffff,indoor:true}).clone());enamel.vertexColors=true
+  const alloy=keep(surfaceFinish('brushedsteel',{color:0xffffff,indoor:true}).clone());alloy.vertexColors=true;alloy.metalness=.66
   // The unlit room fallback has no environment map. Include the long
   // reflections of the chamber strips on machined metal and smoked panes.
+  // This vertex-colour batch has no UV tangents. Keep projected machining lines.
+  alloy.anisotropy=0
+  const brushed=alloy.onBeforeCompile.bind(alloy)
+  alloy.customProgramCacheKey=()=> 'egg-printer-brush-1'
   alloy.onBeforeCompile=q=>{
+    brushed(q)
     q.fragmentShader=q.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 r=reflect(-normalize(vViewPosition),normal);
       float strip=pow(max(0.,1.-abs(r.x+.32*r.y-.25)),21.);

@@ -1,6 +1,7 @@
 // Free shapes for building: any size, any angle, any place, each with its own true outline.
 // A ball rolls down a ramp, a person walks through an arch and up a stair. Plain data in
 // `s.forms`, metres, middle of the shape. Turn is to the right, tilt lifts the front, roll leans left.
+import {lookup as materialInfo} from './material-data.js'
 import {compileSolid} from './solids.js'
 const RAD=Math.PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 const steps=h=>clamp(Math.round(h/.25),2,40)
@@ -148,7 +149,7 @@ export function checkForm(r){
     }
   }
   const f={shape:r.shape,x:fine(num(r.x,-80,80,0)),y:fine(num(r.y,-10,40,0)),z:fine(num(r.z,-80,80,0)),w:fine(num(r.w,SMALL,BIG,.5)),h:fine(num(r.h,SMALL,BIG,.5)),d:fine(num(r.d,SMALL,BIG,.5)),
-    turn:fine(num(r.turn,-3600,3600,0)%360),tilt:fine(num(r.tilt,-3600,3600,0)%360),roll:fine(num(r.roll,-3600,3600,0)%360),color:colours[r.color]?r.color:'white',mat:materials.includes(r.mat)?r.mat:'plain'}
+    turn:fine(num(r.turn,-3600,3600,0)%360),tilt:fine(num(r.tilt,-3600,3600,0)%360),roll:fine(num(r.roll,-3600,3600,0)%360),color:colours[r.color]?r.color:'white',mat:materials.includes(r.mat)?r.mat:materialInfo(r.mat)?.id||'plain'}
   for(const k of ['by','make'])if(r[k]!==undefined&&r[k]!==null)f[k]=r[k]
   if(f.shape==='custom'){f.ref=r.ref;copyFormBinding(r,f)}
   return f

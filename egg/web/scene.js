@@ -3,6 +3,7 @@ import {drawingError,validLook} from './recovery.js'
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
 import {createWeather} from './weather.js';
 import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
+import {createMaterialWall} from './materialwall.js';
 import {createPicture} from './picture.js';
 import {roomReflection} from './light.js';
 import {formAt,frameOf} from './forms.js';
@@ -203,6 +204,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
   const decor=practiceOnly?null:createDecor({gl,scene,quality:options.eyes?'low':options.quality,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
 
+  const samples=decor&&createMaterialWall(decor.room,keep);
   light.attach(scene,decor);
   weather.ground(decor?.outside);
   let disposed=false;
@@ -710,6 +712,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const props=Object.entries(objects),heldBy=new Map(),pockets=new Set(),painted=new Map();
   let paintPage,paintLength,paintTail;
   function sync(s) {
+    samples?.update(s);
     gather(s);
     const practice=practiceOnly||!!s.practiceRoom;
     if(buildGrid)buildGrid.visible=!practice&&!!s.creative;
@@ -1155,6 +1158,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
     scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
+    const chip=samples?.pick(ray);
+    if(chip&&chip.distance<=(first?.distance??Infinity)+.001&&chip.distance<(under?.far??Infinity))return chip;
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
       const o=first.object,data=o.userData;
       if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
@@ -1208,6 +1213,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   function dispose(){
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
+    samples?.dispose();
     disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
     relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();

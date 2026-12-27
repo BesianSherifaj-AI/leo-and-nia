@@ -2,6 +2,7 @@
 import {compile,createRun} from './code.js'
 import {solids} from './places.js'
 import {sound} from './grid.js'
+import {lookup as finishInfo} from './material-data.js'
 
 const dimensions={hand:.34,table:.62,big:1.5,ride:2.4}
 const xyz=[0,1,2],zero=[0,0,0],X=[1,0,0],Y=[0,1,0],Z=[0,0,1]
@@ -126,6 +127,11 @@ function inspect(data,shelf,showSpare=false){
     if(!validId(id)||specs.has(id))bad(id,'','id','choose a unique part name starting with a letter, up to 24 letters, digits, - or _')
     if(!triple(at)||!triple(rot)||at.some(x=>Math.abs(x)>2.4)||rot.some(x=>Math.abs(x)>360))bad(id,'','position','need metre triples within ±2.4 m and degrees within ±360')
     const spec=partSpec(raw),p={id,kind,at:[...at],size:spec.size,rot:[...rot]}
+    if(raw.material!=null){
+      const d=finishInfo(raw.material)
+      if(!d)bad(id,'','material','choose a stock or saved material')
+      p.material=d.id
+    }
     if(raw.params)p.params={...raw.params}
     if(kind==='custom'){
       if(!Object.hasOwn(shelf??{},raw.ref)||!['solid','assembly'].includes(shelf[raw.ref]?.kind))bad(id,'','ref','no saved solid or assembly '+String(raw.ref))

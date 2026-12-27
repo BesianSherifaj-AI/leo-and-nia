@@ -1,4 +1,5 @@
 ﻿// The desk picture and the physical model use the same parts, plugs and metre coordinates.
+import {material as surfaceFinish,knownSurface} from './materials.js'
 import {drawPixels} from './pixels.js'
 import * as T from './vendor/three.module.min.js'
 import {createPreview} from './picture.js'
@@ -88,7 +89,8 @@ export function machineView(parent,t,solids={}){
     const custom=part.kind==='custom',spec=custom&&t.kind==='solid'?{size:part.size,ports:{}}:partSpec(part)
     const key=custom?'solid:'+part.ref:part.kind
     if(!cache.has(key))cache.set(key,own(custom?solidGeo(compileSolid(solids,part.ref)):workshopPart(part.kind,spec)))
-    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),custom?paint:body)
+    const finish=part.material&&knownSurface(part.material)?surfaceFinish(part.material):custom?paint:body
+    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),finish)
     mesh.castShadow=mesh.receiveShadow=true
     node.name=part.id;node.add(mesh);node.scale.set(...spec.size);root.add(node)
     const change=moving(node,part.kind,shapes,own)

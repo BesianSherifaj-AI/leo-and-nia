@@ -23,7 +23,7 @@ WORK = ROOT / "work"
 BASE = "54be2f93952e481596a5d766e02d24fface32f2b"
 MODEL = "qwen4-35b-a3b-uncensored"
 PY = [sys.executable, "-B", "-X", "utf8"]
-TOOLS = ["computer", "blocks", "building", "workshop", "drawing", "music"]
+TOOLS = ["material", "computer", "blocks", "building", "workshop", "drawing", "music"]
 
 
 def prepare():

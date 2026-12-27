@@ -7,6 +7,7 @@ import {createBuildFX} from './buildfx.js'
 import {bindTypes} from './blockkit.js'
 import {architecture,joinPieces,profile,splitFaces} from './masonry.js'
 import {machinePieces,machineGeometry} from './machineparts.js'
+import {sampleBucket,sampleParts,sampleGeometry,sampleAt,moveSample,releaseSample} from './material-mesh.js'
 import {finishes} from './blockfinish.js'
 export {machineGeometry}
 
@@ -149,7 +150,8 @@ export function createBlocks(parent,{texture,keep}){
   function bucket(id){
     let b=buckets.get(id);if(b)return b
     const [type,name,state,mask,open,lining]=id.split(':'),list=[]
-    if(type==='arch')list.push(...architectureList(kinds[decodeURIComponent(name)],state==='1',Number(mask),open==='1',lining&&kinds[decodeURIComponent(lining)]))
+    if(type==='samples')list.push(sampleParts(keep,name))
+    else if(type==='arch')list.push(...architectureList(kinds[decodeURIComponent(name)],state==='1',Number(mask),open==='1',lining&&kinds[decodeURIComponent(lining)]))
     else{
       const [body,glow]=machinePieces(name,state==='1',Number(mask)||0)
       if(body)list.push([keep(body),finish(['ladder','sign','chest','door'].includes(name)?'wood':['sapling','flower'].includes(name)?'leaf':'trim',{name}),name==='arm'||name==='dot'||name==='rise'?white:null])
@@ -161,7 +163,7 @@ export function createBlocks(parent,{texture,keep}){
     const room=Math.max(32,b.room);let next=room;while(next<n)next*=2
     if(next===b.room)return
     b.meshes=b.list.map(([geo,mat],i)=>{
-      const m=new T.InstancedMesh(geo,mat,next),old=b.meshes[i];m.frustumCulled=false;m.castShadow=mat!==lit&&!mat.transparent;m.receiveShadow=mat!==lit
+      const old=b.meshes[i],m=new T.InstancedMesh(sampleGeometry(b,geo,next,old),mat,next);m.frustumCulled=false;m.castShadow=mat!==lit&&!mat.transparent;m.receiveShadow=mat!==lit
       m.setColorAt(0,white);if(old){m.instanceMatrix.array.set(old.instanceMatrix.array);m.instanceColor.array.set(old.instanceColor.array);old.removeFromParent();old.dispose()}
       parent.add(m);return m
     });b.room=next
@@ -169,12 +171,12 @@ export function createBlocks(parent,{texture,keep}){
   function add(id,k,m,c){
     const b=bucket(id);let i=b.at.get(k)
     if(i===undefined){i=b.keys.length;if(i>=b.room)grow(b,i+1);b.keys.push(k);b.at.set(k,i)}
-    for(let j=0;j<b.meshes.length;j++){const q=b.meshes[j];q.setMatrixAt(i,m);q.setColorAt(i,b.list[j][2]||c)}b.fresh=true
+    for(let j=0;j<b.meshes.length;j++){const q=b.meshes[j];q.setMatrixAt(i,m);q.setColorAt(i,b.list[j][2]||c);if(id.startsWith('samples:'))sampleAt(q,i,kinds[cells[k][0]],c)}b.fresh=true
   }
   function drop(id,k){
     const b=buckets.get(id),i=b?.at.get(k);if(i===undefined)return
     const last=b.keys.length-1,moved=b.keys[last]
-    if(i!==last){for(const q of b.meshes){q.getMatrixAt(last,matrix);q.setMatrixAt(i,matrix);q.instanceColor.array.copyWithin(i*3,last*3,last*3+3)}b.keys[i]=moved;b.at.set(moved,i)}
+    if(i!==last){for(const q of b.meshes){moveSample(q,i,last);q.getMatrixAt(last,matrix);q.setMatrixAt(i,matrix);q.instanceColor.array.copyWithin(i*3,last*3,last*3+3)}b.keys[i]=moved;b.at.set(moved,i)}
     b.keys.pop();b.at.delete(k);b.fresh=true
   }
 
@@ -263,7 +265,7 @@ export function createBlocks(parent,{texture,keep}){
         const [a,b,e]=dirs[i<4?(i+d)%4:i],n=at(x+a,y+b,z+e)
         if(K.form==='fence'?i<4&&solid(n):n?.[0]===kind&&(K.form!=='pane'||(n[1]-d)%2===0&&i!==0&&i!==2))mask|=1<<i
       }
-      const id='arch:'+encodeURIComponent(kind)+':'+Number(near)+':'+mask+':'+Number(!!on&&gate)+lining
+      const id=sampleBucket(K,finish.continuous,mask)||'arch:'+encodeURIComponent(kind)+':'+Number(near)+':'+mask+':'+Number(!!on&&gate)+lining
       const glow=K.glow||K.litColor&&(gate?c[8]:on)
       const tint=glow?col(K.litColor||K.color).multiplyScalar(1.7):shadeOf(kind,x,y,z)
       const light=glow||K.clear?1:cover(x,y,z)
@@ -273,7 +275,7 @@ export function createBlocks(parent,{texture,keep}){
     }
     worn.set(k,ids)
   }
-  let seen=0
+  let seen=0,materialsSeen
   const pending=new Set()
   function flush(){
     if(!pending.size)return
@@ -286,6 +288,7 @@ export function createBlocks(parent,{texture,keep}){
     }
   }
   function refresh(s){
+    if(materialsSeen!==s.materialRev){materialsSeen=s.materialRev;tint.clear();bindTypes(s);for(const k of worn.keys())if(cells[k]?.[0]?.startsWith('~'))pending.add(k)}
     const news=s.news;if(!news||news.n===seen&&cells===s.blocks)return false
     bindTypes(s);seen=news.n
     if(news.all&&!news.done||cells!==s.blocks){
@@ -363,5 +366,5 @@ export function createBlocks(parent,{texture,keep}){
     }
     return null
   }
-  return {animate,hit,glows,get size(){return worn.size},dispose(){for(const b of buckets.values())for(const m of b.meshes)m.dispose()}}
+  return {animate,hit,glows,get size(){return worn.size},dispose(){for(const b of buckets.values())for(const m of b.meshes){releaseSample(m);m.dispose()}}}
 }
