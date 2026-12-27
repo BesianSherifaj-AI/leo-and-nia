@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 import {h,button,group,note,row,cap,text} from './ui.js'
 import {palette,kinds,dirNames} from './grid.js'
 import {blockForms} from './blockcatalog.js'
@@ -13,10 +14,10 @@ const field=(title,node)=>h('label.field',null,h('span',null,title),node)
 const fold=(title,...nodes)=>h('details',null,h('summary',null,title),...nodes)
 export function studioBlocks(c,app,dataFor){
   const state=()=>app.room.s,send=cmd=>app.room.send('blockKit',cmd),brush=app.brush
-  const search=input('Search blocks','','search'),family=pick('Family',['all','saved',...new Set(palette.map(k=>kinds[k].family))])
+  const search=input(msg('Search blocks'),'','search'),family=pick(msg('Family'),['all','saved',...new Set(palette.map(k=>kinds[k].family))])
   const list=h('div.palette',{style:{'max-height':'344px','grid-auto-rows':'84px','grid-template-columns':'repeat(auto-fill,minmax(75px,1fr))',overflow:'auto'}}),count=note(),tiles=new Map()
-  const printName=input('Object, drawing or block name'),copies=input('Copies',1,'number',{min:1,max:64}),span=input('Size in metres','','number',{min:.08,max:.62,step:.01,placeholder:'Auto'})
-  const source=pick('Source',['auto','block','part','solid','assembly','gadget','drawing','build'])
+  const printName=input(msg('Object, drawing or block name')),copies=input(msg('Copies'),1,'number',{min:1,max:64}),span=input(msg('Size in metres'),'','number',{min:.08,max:.62,step:.01,placeholder:msg('Auto')})
+  const source=pick(msg('Source'),['auto','block','part','solid','assembly','gadget','drawing','build'])
   let stamp,selected,drawId=0
   function render(){
     tiles.clear()
@@ -43,8 +44,8 @@ export function studioBlocks(c,app,dataFor){
     requestAnimationFrame(paint)
   }
   search.oninput=family.onchange=render
-  const stock=note(),queue=h('div'),take=button('Take tray to chest',()=>send({op:'take',id:state().fabrication?.tray?.id}))
-  const print=button('Print',()=>send({op:'print',name:printName.value,kind:source.value==='auto'?undefined:source.value,count:Number(copies.value),size:span.value?+span.value:undefined}),'main')
+  const stock=note(),queue=h('div'),take=button(msg('Take tray to chest'),()=>send({op:'take',id:state().fabrication?.tray?.id}))
+  const print=button(msg('Print'),()=>send({op:'print',name:printName.value,kind:source.value==='auto'?undefined:source.value,count:Number(copies.value),size:span.value?+span.value:undefined}),'main')
   let jobs
   c.bind(()=>{
     const s=state(),m=s.fabrication
@@ -59,20 +60,20 @@ export function studioBlocks(c,app,dataFor){
     if(jobs===key)return
     jobs=key
     queue.replaceChildren(...m.queue.map(j=>h('div',null,note('#'+j.id+' · '+j.by+' · '+j.count+' × '+j.name+' · '+Math.ceil(j.remaining)+' s'+(j.paused?' · paused':'')),
-      h('progress',{max:1,value:j.progress,style:{width:'100%'}}),row(button(j.paused?'Resume':'Pause',()=>send({op:j.paused?'resume':'pause',id:j.id})),button('Cancel',()=>send({op:'cancel',id:j.id}))))))
+      h('progress',{max:1,value:j.progress,style:{width:'100%'}}),row(button(j.paused?'Resume':'Pause',()=>send({op:j.paused?'resume':'pause',id:j.id})),button(msg('Cancel'),()=>send({op:'cancel',id:j.id}))))))
   })
   const design=designer(state,()=>kinds[brush.block],cmd=>{send(cmd);printName.value=cmd.name;source.value='block'})
-  return [group('Block library',row(search,family),count,list),design,
-    group('Fabricator',stock,printName,row(source,field('Copies',copies),field('Metres',span)),row(print,button('Refill',()=>send({op:'refill'})),take),queue)]
+  return [group(msg('Block library'),row(search,family),count,list),design,
+    group(msg('Fabricator'),stock,printName,row(source,field(msg('Copies'),copies),field(msg('Metres'),span)),row(print,button(msg('Refill'),()=>send({op:'refill'})),take),queue)]
 }
 function designer(state,selected,publish){
-  const name=input('New block name'),form=pick('Form',blockForms),material=pick('Material',palette.filter(k=>kinds[k].form==='cube'&&!kinds[k].part&&!kinds[k].use&&!kinds[k].plant&&!kinds[k].climb))
-  const color=input('Colour','#bc9263','color'),rule=input('Reaction e.g. when stepped on: glow 2 s'),glow=input('Glow colour, optional'),side=pick('Paint side',dirNames)
-  const finish=pick('Side finish',['inherit',...palette.filter(k=>kinds[k].form==='cube'&&!kinds[k].part&&!kinds[k].plant&&!kinds[k].climb&&!kinds[k].use)])
-  const ink=input('Ink','#fff3ca','color'),picture=h('textarea',{rows:3,placeholder:'Letter grid, SVG path or saved title','aria-label':'Surface picture'})
-  const mode=pick('Picture',['letter grid','svg','drawing']),faces={},advanced=h('textarea',{rows:3,placeholder:'{"weight":2, "warm":true, "sound":"note 8"}','aria-label':'Additional design fields'})
+  const name=input(msg('New block name')),form=pick(msg('Form'),blockForms),material=pick(msg('Material'),palette.filter(k=>kinds[k].form==='cube'&&!kinds[k].part&&!kinds[k].use&&!kinds[k].plant&&!kinds[k].climb))
+  const color=input(msg('Colour'),'#bc9263','color'),rule=input(msg('Reaction e.g. when stepped on: glow 2 s')),glow=input(msg('Glow colour, optional')),side=pick(msg('Paint side'),dirNames)
+  const finish=pick(msg('Side finish'),['inherit',...palette.filter(k=>kinds[k].form==='cube'&&!kinds[k].part&&!kinds[k].plant&&!kinds[k].climb&&!kinds[k].use)])
+  const ink=input(msg('Ink'),'#fff3ca','color'),picture=h('textarea',{rows:3,placeholder:msg('Letter grid, SVG path or saved title'),'aria-label':msg('Surface picture')})
+  const mode=pick(msg('Picture'),['letter grid','svg','drawing']),faces={},advanced=h('textarea',{rows:3,placeholder:'{"weight":2, "warm":true, "sound":"note 8"}','aria-label':msg('Additional design fields')})
   const canvas=h('canvas',{width:800,height:480,style:{width:'100%',height:'auto','border-radius':'8px',cursor:'pointer'}}),status=note()
-  const bits=Array(512).fill('1'),layer=input('Carving layer',1,'range',{min:1,max:8,step:1}),layerName=h('span'),cells=h('div',{style:{display:'grid','grid-template-columns':'repeat(8, 1fr)',gap:'3px'}})
+  const bits=Array(512).fill('1'),layer=input(msg('Carving layer'),1,'range',{min:1,max:8,step:1}),layerName=h('span'),cells=h('div',{style:{display:'grid','grid-template-columns':'repeat(8, 1fr)',gap:'3px'}})
   const cutter=h('div',null,row(layerName,layer),cells),layerIndex=()=>64*(Number(layer.value)-1)
   let turn=0,timer
   material.value='oak plank'
@@ -112,7 +113,7 @@ function designer(state,selected,publish){
   }
   function editSelected(){
     const d=selected()
-    if(!d?.version){text(status,'Choose a saved block in the library first.');return}
+    if(!d?.version){text(status,msg('Choose a saved block in the library first.'));return}
     name.value=d.name;form.value=d.form;material.value=d.material;color.value=d.color
     for(const key in faces)delete faces[key]
     const surface=f=>{
@@ -137,8 +138,8 @@ function designer(state,selected,publish){
   material.onchange=()=>{color.value=kinds[material.value].color;preview()}
   for(const node of [name,form,color,rule,glow,advanced])node.oninput=()=>{clearTimeout(timer);timer=setTimeout(preview,120)}
   carve();preview()
-  return group('Design a block',row(name,button('Edit selected',editSelected)),row(form,material,color),canvas,status,cutter,
-    fold('Paint a side',row(side,finish),row(mode,ink),picture,note('Use equal rows up to 32 × 32. Dots leave the base visible. Apply an empty picture to reset the side.'),button('Apply to side',paint)),
-    fold('Reactions and properties',rule,glow,note('Optional JSON fields include hardness, soft, slippery, bouncy, smell, opacity, chip, faces and workshop solid ref.'),advanced),
-    row(button('Save version',save,'main'),button('Preview on desk',()=>{try{publish({...draft(),op:'preview'})}catch(e){text(status,e.message)}})))
+  return group(msg('Design a block'),row(name,button(msg('Edit selected'),editSelected)),row(form,material,color),canvas,status,cutter,
+    fold(msg('Paint a side'),row(side,finish),row(mode,ink),picture,note(msg('Use equal rows up to 32 × 32. Dots leave the base visible. Apply an empty picture to reset the side.')),button(msg('Apply to side'),paint)),
+    fold(msg('Reactions and properties'),rule,glow,note(msg('Optional JSON fields include hardness, soft, slippery, bouncy, smell, opacity, chip, faces and workshop solid ref.')),advanced),
+    row(button(msg('Save version'),save,'main'),button(msg('Preview on desk'),()=>{try{publish({...draft(),op:'preview'})}catch(e){text(status,e.message)}})))
 }

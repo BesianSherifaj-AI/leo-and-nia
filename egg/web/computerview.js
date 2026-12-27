@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 import {h,text,button,group,row,note,field,cap} from './ui.js'
 
 const pcs=['leo','nia'],buttons=['left','middle','right'],emptyList=[],filesPerPage=100
@@ -79,14 +80,14 @@ export function computerView(app,key,openEgg){
     if(!response.ok||answer.ok===false)throw Error(answer.why||answer.error||`Computer request failed (${response.status}).`)
     return answer
   }
-  const status=h('p.note',{role:'status'},'Checking the Linux computers…'),setup=h('pre.out'),screens=h('div.pc-screens')
-  const message=h('p.note',{role:'status'}),power=h('p.note'),metrics=h('p.note'),output=h('pre.out',{tabindex:'0','aria-label':'Terminal output'})
+  const status=h('p.note',{role:'status'},msg('Checking the Linux computers…')),setup=h('pre.out'),screens=h('div.pc-screens')
+  const message=h('p.note',{role:'status'}),power=h('p.note'),metrics=h('p.note'),output=h('pre.out',{tabindex:'0','aria-label':msg('Terminal output')})
   const address=h('code'),files=h('ul.rows.pc-files'),fileStatus=h('p.note',{role:'status'})
-  const password=h('input',{type:'text',readOnly:true,autoComplete:'off','aria-label':'Current password',hidden:true})
+  const password=h('input',{type:'text',readOnly:true,autoComplete:'off','aria-label':msg('Current password'),hidden:true})
   const newPassword=h('input',{type:'password',autoComplete:'new-password',minLength:8,maxLength:64,required:true})
-  const command=h('textarea',{rows:2,autoComplete:'off',spellcheck:false,maxLength:20000,required:true,'aria-label':'Terminal command'})
-  const upload=h('input',{type:'file','aria-label':'Choose a file to upload'})
-  const pick=h('select',{'aria-label':'Computer controls'},...pcs.map(pc=>h('option',{value:pc},cap(pc))))
+  const command=h('textarea',{rows:2,autoComplete:'off',spellcheck:false,maxLength:20000,required:true,'aria-label':msg('Terminal command')})
+  const upload=h('input',{type:'file','aria-label':msg('Choose a file to upload')})
+  const pick=h('select',{'aria-label':msg('Computer controls')},...pcs.map(pc=>h('option',{value:pc},cap(pc))))
   const connections={},downloads=new Map()
   let selected='leo',open=false,session,observer,serviceTimer,installed,startWithEgg,maxFileBytes=12_000_000,refreshFiles,shownPassword=false,passwordVersion=0
 
@@ -96,7 +97,7 @@ export function computerView(app,key,openEgg){
   }
 
   function clearPassword(){
-    passwordVersion++;shownPassword=false;password.value='';password.hidden=true;reveal.disabled=false;text(reveal,'Show password')
+    passwordVersion++;shownPassword=false;password.value='';password.hidden=true;reveal.disabled=false;text(reveal,msg('Show password'))
   }
 
   function showState(pc,value){
@@ -146,13 +147,13 @@ export function computerView(app,key,openEgg){
   }
 
   function makeScreen(pc){
-    const label=h('span',{role:'status'},'Checking…')
+    const label=h('span',{role:'status'},msg('Checking…'))
     const picture=h('img.pc-picture',{alt:`${cap(pc)}'s Linux desktop`,draggable:false,hidden:true})
-    const empty=h('span.pc-empty',null,'Waiting for the screen…')
+    const empty=h('span.pc-empty',null,msg('Waiting for the screen…'))
     const input=h('textarea.pc-keyboard',{'aria-label':`${cap(pc)}'s keyboard. Escape releases input.`,tabindex:'-1','data-pc-input':'',spellcheck:false})
     const view=h('div.pc-screen',{tabindex:'0','aria-label':`${cap(pc)}'s screen. Click or press Enter to send input.`},picture,empty,input)
     const leaveFullscreen=()=>document.exitFullscreen?.().catch(()=>{})
-    const exit=button('Exit full screen',leaveFullscreen,'pc-exit')
+    const exit=button(msg('Exit full screen'),leaveFullscreen,'pc-exit')
     const frame=h('div.pc-frame',null,view,exit)
     const enqueue=createComputerInput(data=>api({pc,...data}),error=>{if(session)setNotice(pc,error.message)})
     const held=new Set()
@@ -253,7 +254,7 @@ export function computerView(app,key,openEgg){
       enqueue({op:'scroll',...at,amount:Math.sign(e.deltaY)*lines})
     },{passive:false})
     frame.onfullscreenchange=()=>{if(document.fullscreenElement!==frame)release()}
-    const full=button('Full screen',async()=>{
+    const full=button(msg('Full screen'),async()=>{
       try{if(!frame.requestFullscreen)throw Error('Full screen is unavailable in this window.');await frame.requestFullscreen()}
       catch(e){setNotice(pc,e.message)}
     })
@@ -268,20 +269,20 @@ export function computerView(app,key,openEgg){
     }}
   }
 
-  const buttonsFor=['start','stop','restart','freeze','restore','original'].map((op,i)=>button(['On','Off','Restart','Freeze now','Restore','Fresh Arch'][i],()=>powerOp(op),'',{value:op}))
+  const buttonsFor=['start','stop','restart','freeze','restore','original'].map((op,i)=>button(msg(['On','Off','Restart','Freeze now','Restore','Fresh Arch'][i]),()=>powerOp(op),'',{value:op}))
   const preferences=Object.fromEntries([['fresh','Fresh at every start'],['internet','Internet'],['filter','Family filter']].map(([name,label])=>[name,toggle(label,value=>setSettings({[name]:value}))]))
-  const gameKeys=toggle('Game keys',()=>{})
+  const gameKeys=toggle(msg('Game keys'),()=>{})
   gameKeys.node.title='Keys stay down as long as you hold them, for games. Escape releases your keyboard, Shift+Escape sends Escape.'
-  const autostart=toggle('Start with the Egg',value=>setSettings({startWithEgg:value},true))
-  const linuxButton=button('Linux input',()=>app.room.send('pcInput',selected,'linux'))
-  const eggButton=button('Egg tools',()=>{app.room.send('pcInput',selected,'egg');openEgg(selected)})
-  const sit=button('Sit at desk',()=>app.room.send('pcSit',selected))
-  const privacy=button('Hide screen',async()=>{
+  const autostart=toggle(msg('Start with the Egg'),value=>setSettings({startWithEgg:value},true))
+  const linuxButton=button(msg('Linux input'),()=>app.room.send('pcInput',selected,'linux'))
+  const eggButton=button(msg('Egg tools'),()=>{app.room.send('pcInput',selected,'egg');openEgg(selected)})
+  const sit=button(msg('Sit at desk'),()=>app.room.send('pcSit',selected))
+  const privacy=button(msg('Hide screen'),async()=>{
     const pc=selected,hidden=!state[pc].hidden
     const answer=await action(pc,'privacy',{hidden})
     if(answer)showState(pc,{hidden:answer.hidden??hidden})
   })
-  const reveal=button('Show password',async()=>{
+  const reveal=button(msg('Show password'),async()=>{
     const pc=selected,version=passwordVersion
     if(shownPassword){clearPassword();return}
     reveal.disabled=true
@@ -289,19 +290,19 @@ export function computerView(app,key,openEgg){
       const answer=await api({op:'context',pc},session?.signal)
       if(!session||pc!==selected||version!==passwordVersion)return
       if(typeof answer.password!=='string'||!answer.password){setNotice(pc,'No password is saved for this computer.');return}
-      password.value=answer.password;password.hidden=false;shownPassword=true;text(reveal,'Hide password')
+      password.value=answer.password;password.hidden=false;shownPassword=true;text(reveal,msg('Hide password'))
     }catch(e){if(session&&version===passwordVersion)setNotice(pc,e.message)}
     finally{if(version===passwordVersion)reveal.disabled=false}
   })
-  const setPassword=h('button',null,'Change password')
-  const passwordForm=h('form.row',null,field('New password',newPassword),setPassword)
+  const setPassword=h('button',null,msg('Change password'))
+  const passwordForm=h('form.row',null,field(msg('New password'),newPassword),setPassword)
   passwordForm.onsubmit=async e=>{
     e.preventDefault()
     const pc=selected,value=newPassword.value
     clearPassword();newPassword.value=''
     await action(pc,'password',{text:value},'Password changed.')
   }
-  const runButton=h('button.main',null,'Run')
+  const runButton=h('button.main',null,msg('Run'))
   const terminalForm=h('form.row',null,command,runButton)
   command.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();terminalForm.requestSubmit()}
@@ -333,19 +334,19 @@ export function computerView(app,key,openEgg){
     finally{data.terminalBusy=false;if(session)sync()}
   }
 
-  const up=button('Up',()=>loadFiles(state[selected].path.slice(0,state[selected].path.lastIndexOf('/'))))
-  const reload=button('Refresh',()=>loadFiles(state[selected].path))
-  const previous=button('Previous files',()=>{state[selected].page--;renderFiles()})
-  const next=button('Next files',()=>{state[selected].page=(state[selected].page||0)+1;renderFiles()})
+  const up=button(msg('Up'),()=>loadFiles(state[selected].path.slice(0,state[selected].path.lastIndexOf('/'))))
+  const reload=button(msg('Refresh'),()=>loadFiles(state[selected].path))
+  const previous=button(msg('Previous files'),()=>{state[selected].page--;renderFiles()})
+  const next=button(msg('Next files'),()=>{state[selected].page=(state[selected].page||0)+1;renderFiles()})
   const pages=row(previous,next)
-  const sendFile=button('Upload',putFile)
+  const sendFile=button(msg('Upload'),putFile)
   const controls=h('div.pc-controls',null,
-    group('Computer controls',pick,power,row(...buttonsFor),row(linuxButton,eggButton,sit),row(privacy),metrics,message),
-    group('Settings',...Object.values(preferences).map(t=>t.node),autostart.node,gameKeys.node),
-    group('Password',row(reveal),password,passwordForm),
+    group(msg('Computer controls'),pick,power,row(...buttonsFor),row(linuxButton,eggButton,sit),row(privacy),metrics,message),
+    group(msg('Settings'),...Object.values(preferences).map(t=>t.node),autostart.node,gameKeys.node),
+    group(msg('Password'),row(reveal),password,passwordForm),
     group('/drive',row(address,up,reload),fileStatus,files,pages,row(upload,sendFile)),
-    group('Terminal',terminalForm,output))
-  const root=h('div.pc-panel',null,h('h2',null,'Computers'),status,setup,screens,controls)
+    group(msg('Terminal'),terminalForm,output))
+  const root=h('div.pc-panel',null,h('h2',null,msg('Computers')),status,setup,screens,controls)
   setup.hidden=screens.hidden=controls.hidden=output.hidden=true
   pick.onchange=()=>choose(pick.value)
   upload.onchange=()=>sync()

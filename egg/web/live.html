@@ -14,36 +14,36 @@
 <link rel="preload" as="fetch" crossorigin href="/models/body-nia.glb?v=36">
 <link rel="preload" as="fetch" crossorigin href="/models/head-leo.glb?v=13">
 <link rel="preload" as="fetch" crossorigin href="/models/head-nia.glb?v=13">
-<title>Leo &amp; Nia · Live</title>
+<title data-i18n="text">Leo &amp; Nia · Live</title>
 <link rel="stylesheet" href="/live.css">
 <link rel="stylesheet" href="/stagecast.css">
 <link rel="stylesheet" href="/broadcast.css">
 </head>
 <body>
-<canvas id="world" aria-label="Live view of the Egg"></canvas>
+<canvas id="world" dir="ltr" data-i18n="aria-label" aria-label="Live view of the Egg"></canvas>
 <section id="sceneCard" hidden>
   <div class="orbit"></div><div class="identity">
     <span id="showName"></span><h1 id="slate"></h1><p id="description"></p>
   </div>
 </section>
-<div id="replay" hidden>Replay</div>
+<div id="replay" hidden data-i18n="text">Replay</div>
 <i id="tube" hidden><span></span></i>
 <div id="ui" hidden>
   <header id="place"><strong id="title"></strong><time id="when"></time><span id="mind"></span></header>
   <aside id="side">
     <section id="goal"><div><span id="goalName"></span><b id="goalCount"></b></div><i><u id="goalBar"></u></i></section>
-    <section id="poll" hidden><h2>Vote in chat <time id="pollTime"></time></h2><ol id="pollList"></ol></section>
-    <section id="next" hidden><h2>Up next</h2><ul id="nextList"></ul></section>
-    <section id="fans" hidden><h2>In the credits</h2><p id="fanList"></p></section>
+    <section id="poll" hidden><h2><span data-i18n="text">Vote in chat</span> <time id="pollTime"></time></h2><ol id="pollList"></ol></section>
+    <section id="next" hidden><h2 data-i18n="text">Up next</h2><ul id="nextList"></ul></section>
+    <section id="fans" hidden><h2 data-i18n="text">In the credits</h2><p id="fanList"></p></section>
   </aside>
   <div id="alert" role="status"></div>
   <div id="caption" aria-live="polite" aria-atomic="true"><b></b> <p></p></div>
   <footer>
-    <div id="cast" aria-label="Residents"></div>
+    <div id="cast" data-i18n="aria-label" aria-label="Residents"></div>
     <div id="hint"><code></code><span></span></div>
   </footer>
 </div>
-<div id="wait"><p id="waitText">Waking up the Egg…</p></div>
+<div id="wait"><p id="waitText" data-i18n="text">Waking up the Egg…</p></div>
 <script type="module" src="/live.js"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 // What the host sees while looking through somebody's eyes: the same facts that resident
 // knows at this moment. Senses, body, hands, names of things in view, and the last thought.
-import {$,h,text,icon} from './ui.js'
+import {$,h,plainText as text,icon} from './ui.js'
+import {msg} from './lang.js'
 
 const words=v=>(Array.isArray(v)?v:[v]).filter(Boolean).join('. ')
 export function createHud(root,scene){
@@ -9,8 +10,8 @@ export function createHud(root,scene){
   const resize=new ResizeObserver(([entry])=>{width=entry.contentRect.width;height=entry.contentRect.height})
   resize.observe(root)
   const rows={hear:['sound','Hears'],smell:['smell','Smells'],touch:['hand','Feels'],taste:['taste','Tastes'],body:['person','Body']}
-  const senses=h('dl');for(const [k,[pic,label]] of Object.entries(rows)){const dd=h('dd');rows[k]=dd;senses.append(h('dt',{title:label},icon(pic),label),dd)}
-  const bars={};const body=h('div.bars',null,[['energy','Energy'],['food','Food'],['warm','Warmth'],['wet','Wet']].map(([k,label])=>{const u=h('u'),b=h('b');bars[k]={u,b};return h('div',null,h('span',null,label,b),h('i',null,u))}))
+  const senses=h('dl');for(const [k,[pic,label]] of Object.entries(rows)){const dd=h('dd');rows[k]=dd;senses.append(h('dt',{title:msg(label)},icon(pic),msg(label)),dd)}
+  const bars={};const body=h('div.bars',null,[['energy','Energy'],['food','Food'],['warm','Warmth'],['wet','Wet']].map(([k,label])=>{const u=h('u'),b=h('b');bars[k]={u,b};return h('div',null,h('span',null,msg(label),b),h('i',null,u))}))
   root.append(tags,h('div.left',null,h('div.head',null,clock,date),senses),h('div.right',null,h('div.head',null,who,feel),body,hands,bag),h('div.mind',null,thought,goal),h('i.dot'))
   // CSSOM rounds percentages and rewrites transform whitespace. Compare
   // the input strings so a stationary label never causes a style mutation.

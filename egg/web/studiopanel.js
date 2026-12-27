@@ -1,3 +1,4 @@
+import {msg,t} from './lang.js'
 // Studio-only navigation. Every command reuses a control or the same worker message.
 import {$,h,text,button,icon,group,note,row,sure} from './ui.js'
 import {landmarks,stations,boardSpots,lots} from './places.js'
@@ -41,10 +42,10 @@ export function matches(items,q){
 }
 export function installStudio(app,panels,{show,shut,clean,phone,materials,residentMenu,menuFor}){
   const {room,prefs}=app
-  const dialog=h('dialog.studio-box',{'aria-label':'Studio commands'})
+  const dialog=h('dialog.studio-box',{'aria-label':msg('Studio commands')})
   document.body.append(dialog)
   const close=()=>dialog.close()
-  const exit=()=>button(icon('close'),close,'icon',{title:'Close','aria-label':'Close'})
+  const exit=()=>button(icon('close'),close,'icon',{title:msg('Close'),'aria-label':msg('Close')})
   function display(title,...body){
     document.exitPointerLock?.()
     dialog.replaceChildren(row(h('h2.grow',null,title),exit()),...body)
@@ -61,8 +62,8 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     $('layouts').title='Current layout: '+layout.name+'. Switch or save a layout.'
   }
   function layouts(){
-    const input=h('input',{placeholder:'Name this layout',maxLength:30,required:true,'aria-label':'Layout name'})
-    const form=h('form.row',null,input,h('button.main',null,'Save'))
+    const input=h('input',{placeholder:msg('Name this layout'),maxLength:30,required:true,'aria-label':msg('Layout name')})
+    const form=h('form.row',null,input,h('button.main',null,msg('Save')))
     form.onsubmit=e=>{
       e.preventDefault()
       const name=input.value.trim()
@@ -72,10 +73,10 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     }
     input.oninput=()=>input.setCustomValidity('')
     display('Layouts',h('div.layout-grid',null,builtins.map(l=>button([icon(({Talk:'chat',Build:'build',Film:'flag',Stream:'stream'})[l.name]),l.name],()=>apply(l)))),
-      note('Save the open panel, sidebars and camera mode on this PC.'),form,
-      h('div.saved-layouts',null,save().map(l=>row(button(l.name,()=>apply(l),'grow'),sure('Delete',()=>{prefs.layouts=save().filter(r=>r!==l);app.keep();layouts()})))))
+      note(msg('Save the open panel, sidebars and camera mode on this PC.')),form,
+      h('div.saved-layouts',null,save().map(l=>row(button(l.name,()=>apply(l),'grow'),sure(msg('Delete'),()=>{prefs.layouts=save().filter(r=>r!==l);app.keep();layouts()})))))
   }
-  $('layouts').replaceChildren(glyph('layout'),h('span',null,'Layouts'));$('layouts').onclick=layouts
+  $('layouts').replaceChildren(glyph('layout'),h('span',null,msg('Layouts')));$('layouts').onclick=layouts
   const pages=[
     ['Meet the residents','Choose a face for their plans and senses. Double-click to follow them.'],
     ['Move the camera','Drag to orbit, right-drag to pan and scroll to zoom. Press H for a clean picture.'],
@@ -86,25 +87,25 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     if(!prefs.crew)$('toggleCrew').click()
     const done=()=>{prefs.toured=true;app.keep();$('guide').replaceChildren()}
     $('guide').replaceChildren(h('small',null,'Studio tour  ·  '+(i+1)+' / 4'),h('strong',null,pages[i][0]),note(pages[i][1]),
-      row(button(i===3?'Finish':'Next',()=>i===3?done():tour(i+1),'main'),button('Skip',done,'bare')))
+      row(button(i===3?'Finish':'Next',()=>i===3?done():tour(i+1),'main'),button(msg('Skip'),done,'bare')))
   }
   function help(){
-    display('Studio help',button('Take the short tour',()=>{close();tour()},'main'),
-      ...pages.map(([t,s])=>group(t,note(s))),row(button('Keyboard shortcuts',()=>{close();jump('settings','Keys')}),button('Model and memory',()=>{close();show('mind')})))
+    display('Studio help',button(msg('Take the short tour'),()=>{close();tour()},'main'),
+      ...pages.map(([t,s])=>group(t,note(s))),row(button(msg('Keyboard shortcuts'),()=>{close();jump('settings','Keys')}),button(msg('Model and memory'),()=>{close();show('mind')})))
   }
   $('help').onclick=help
   if(!prefs.toured&&prefs.crew)tour()
   function jump(id,title){
     show(id)
-    const g=[...$('panel').querySelectorAll('h3')].find(n=>norm(n.textContent).startsWith(norm(title)))?.parentElement
+    const g=[...$('panel').querySelectorAll('h3')].find(n=>norm(n.dataset.enLabel||n.textContent).startsWith(norm(title)))?.parentElement
     if(g){g.scrollIntoView({block:'start'});g.tabIndex=-1;g.focus({preventScroll:true})}
   }
   function commands(){
     const items=[],s=room.s
     const add=(name,kind,run,tags='')=>items.push({name,kind,run,index:norm([name,kind,tags].join(' '))})
     const press=(id,label)=>add(label,'Studio',()=>$(id).click())
-    for(const [id,label] of panels.list)add(label,'Panel',()=>show(id),hints[id])
-    for(const [id,label,,,keywords] of panels.extra)if(!['phone','materials'].includes(id))add(label,'Tool',()=>show(id),keywords)
+    for(const [id,label] of panels.list)add(t(label),'Panel',()=>show(id),hints[id])
+    for(const [id,label,,,keywords] of panels.extra)if(!['phone','materials'].includes(id))add(t(label),'Tool',()=>show(id),keywords)
     for(const l of list())add(l.name,'Layout',()=>apply(l))
     for(const [id,t] of Object.entries({layouts:'Save layout',help:'Help and tour',join:'Add residents',toggleCrew:'Show or hide residents',door:'Lock or open door',sound:'Toggle sound',stopAll:'Stop everyone',freeAll:'Set everyone free',mic:'Microphone',quit:'Save and close'}))press(id,t)
     add('Phone','Tool',phone,'messages');add('Materials','Tool',materials,'surfaces finishes')
@@ -113,7 +114,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     add('Undo block edit','Build',()=>room.send('block','undo'),'ctrl z')
     add('Save now','Studio',()=>room.send('save'))
     for(const [id,labels] of Object.entries({settings:['Keys','Sound in this window','Speaking to them','Start over','This window'],world:['Door of the Egg','Time','Weather','Lights in the Egg','Go to','Flag','Land'],stream:['On screen','Twitch chat','Requests','Votes','Goal'],build:['Flying printer','Free shapes','Ready machines'],things:['Drop a gadget','Pantry','Loose things'],code:['Files','Chips in the world'],mind:['Memory limits','Your LM Studio models']})){
-      for(const t of labels)add(t,id,()=>jump(id,t))
+      for(const label of labels)add(t(label),id,()=>jump(id,label))
     }
     for(const [sel,kind] of [['#cams','Camera'],['#tools','Tool'],['#body','Inside'],['#pace','Speed'],['#manner','Message'],['#panel','Current panel']]){
       if(sel==='#body'&&!room.h.inside)continue
@@ -144,7 +145,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     }
     for(const t of [...s.things||[],...s.forms||[]])location(t.name||t.shape||String(t.id),{...t,...s.gear?.[t.id]},'Object',t.id)
     for(const title of ['Start','Live','Break','End','Replay last 8 s','Copy upright link','Mint','Ice','Amber']){
-      add(title,'Broadcast',()=>{show('stream');[...$('panel').querySelectorAll('button')].find(b=>b.textContent===title)?.click()},'stream screen theme')
+      add(t(title),'Broadcast',()=>{show('stream');[...$('panel').querySelectorAll('button')].find(b=>(b.dataset.enLabel||b.textContent)===title)?.click()},'stream screen theme')
     }
     for(const [name,op] of [['Undo world edit','undo'],['Redo world edit','redo']])add(name,'World editor',()=>room.send('editor',{op}))
     for(const k in kinds)add(blockLabel(k),'Block',()=>{app.brush.block=k;app.brush.data=0;show('build');app.arm({kind:'build'})})
@@ -153,14 +154,14 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     return items
   }
   function search(){
-    const input=h('input',{placeholder:'Search actions, people, places and things',autocomplete:'off','aria-label':'Search commands'})
+    const input=h('input',{placeholder:msg('Search actions, people, places and things'),autocomplete:'off','aria-label':msg('Search commands')})
     const results=h('div.results',{role:'listbox',id:'choices'}),all=commands(),count=h('small',{role:'status'})
     let found=[],i=0
     const go=k=>{if(found[k]){close();found[k].run()}}
     function draw(){
       const start=Math.floor(i/9)*9
       results.replaceChildren(...found.slice(start,start+9).map(({name,kind},j)=>button([h('span',null,name),h('small',null,kind)],()=>go(start+j),'',{role:'option',id:'result'+j,'aria-selected':String(j+start===i),tabindex:-1})))
-      if(!found.length)results.append(note('No match. Try a shorter name or a tool.'))
+      if(!found.length)results.append(note(msg('No match. Try a shorter name or a tool.')))
       text(count,found.length?(i+1)+' of '+found.length+'   ·   ↑ ↓ choose   ·   Enter open   ·   Esc close':'No results')
       input.setAttribute('aria-activedescendant','result'+(i-start))
     }
@@ -188,9 +189,9 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     previous=key
     const cards=[]
     const alert=(label,action,fn)=>cards.push(h(action==='Choose a model'?'section.missing-model':'section',null,note(label),button(action,fn,'bare')))
-    if(room.h.saved==='Save failed')alert('Save failed. Keep the studio open.','Try saving again',()=>room.send('save'))
-    if(damaged)alert(damaged+' damaged entries kept aside.','Review',()=>display('Save recovery',note('The affected entries are set aside. Keep the original backup before resetting anything.'),...room.h.damaged.map(k=>note(String(k))),button('Open save controls',()=>{close();jump('settings','Save')})))
-    if(near)alert('GPU memory near limit.','Use light graphics',()=>{prefs.quality='low';app.keep();app.quality();app.toast('Light graphics enabled in this window.')})
+    if(room.h.saved==='Save failed')alert(msg('Save failed. Keep the studio open.'),'Try saving again',()=>room.send('save'))
+    if(damaged)alert(damaged+' damaged entries kept aside.','Review',()=>display('Save recovery',note(msg('The affected entries are set aside. Keep the original backup before resetting anything.')),...room.h.damaged.map(k=>note(String(k))),button(msg('Open save controls'),()=>{close();jump('settings','Save')})))
+    if(near)alert(msg('GPU memory near limit.'),'Use light graphics',()=>{prefs.quality='low';app.keep();app.quality();app.toast(msg('Light graphics enabled in this window.'))})
     if(s&&!s.ready)alert(s.demo?'Demo mode is active.':'Residents need a model to think.','Choose a model',()=>show('mind'))
     $('health').replaceChildren(...cards)
   }

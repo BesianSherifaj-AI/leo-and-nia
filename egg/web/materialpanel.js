@@ -7,6 +7,7 @@ import {catalogueIds,lookup} from './material-data.js'
 import {describe,makeRecipe} from './substances.js'
 import {sampleBlock} from './material-blocks.js'
 import {kinds} from './grid.js'
+import {clearMessage,localize,msg,translateMarkup} from './lang.js'
 
 function preview(canvas,{gl,light}){
   const scene=new T.Scene(),owned=[],keep=o=>(owned.push(o),o)
@@ -65,31 +66,32 @@ export function materialPanel(app,id='oak'){
     .sample-picker summary{cursor:pointer;padding:6px 0}
     @media(max-width:650px){.sample-picker main{grid-template-columns:1fr}}
   </style>
-  <header><strong>Material library</strong><button data-close>Close</button></header>
+  <header><strong data-i18n="text">Material library</strong><button data-close data-i18n="text">Close</button></header>
   <main><section>
-    <canvas width="520" height="356" aria-label="Live sphere and plate"></canvas>
-    <label>Base<select name="base"></select></label>
-    <label>Name<input name="name" maxlength="32" placeholder="Name your finish"></label>
-    <label>Colour<input type="color" name="color"></label>
-    <label>Pattern<select name="pattern"></select></label>
-    <label>Ink<input type="color" name="ink" value="#e8c790"></label>
-    <details><summary>Drawing, formula and layers</summary>
-      <p>Drag on the tile to paint in the ink colour. Drag again to erase.</p>
-      <canvas data-tile width="240" height="240" style="width:144px;touch-action:none;vertical-align:bottom" aria-label="Editable 16 by 16 ink mask"></canvas>
-      <button data-reset>Clear drawing</button>
-      <details><summary>Formula and raw layers</summary><textarea name="extra" rows="4" placeholder='{"drawing":["#.",".#"]}'></textarea>
-      <p>Use dots and #, or a pattern such as sin(3*x+2*y). Add layers with color and amount.</p></details>
+    <canvas width="520" height="356" data-i18n="aria-label" aria-label="Live sphere and plate"></canvas>
+    <label><span data-i18n="text">Base</span><select name="base"></select></label>
+    <label><span data-i18n="text">Name</span><input name="name" maxlength="32" data-i18n="placeholder" placeholder="Name your finish"></label>
+    <label><span data-i18n="text">Colour</span><input type="color" name="color"></label>
+    <label><span data-i18n="text">Pattern</span><select name="pattern"></select></label>
+    <label><span data-i18n="text">Ink</span><input type="color" name="ink" value="#e8c790"></label>
+    <details><summary data-i18n="text">Drawing, formula and layers</summary>
+      <p data-i18n="text">Drag on the tile to paint in the ink colour. Drag again to erase.</p>
+      <canvas data-tile width="240" height="240" style="width:144px;touch-action:none;vertical-align:bottom" data-i18n="aria-label" aria-label="Editable 16 by 16 ink mask"></canvas>
+      <button data-reset data-i18n="text">Clear drawing</button>
+      <details><summary data-i18n="text">Formula and raw layers</summary><textarea name="extra" rows="4" placeholder='{"drawing":["#.",".#"]}'></textarea>
+      <p data-i18n="text">Use dots and #, or a pattern such as sin(3*x+2*y). Add layers with color and amount.</p></details>
     </details>
   </section><section>
     <div data-sliders></div>
-    <label>Treatment<select name="treat"></select></label>
-    <label>Other<input name="other" placeholder="zinc or #496981"></label>
-    <label>Amount<input type="range" name="amount" min="0" max="1" step=".01" value=".5"></label>
+    <label><span data-i18n="text">Treatment</span><select name="treat"></select></label>
+    <label><span data-i18n="text">Other</span><input name="other" placeholder="zinc or #496981"></label>
+    <label><span data-i18n="text">Amount</span><input type="range" name="amount" min="0" max="1" step=".01" value=".5"></label>
     <p data-details></p>
     <output role="status"></output>
   </section></main>
-  <footer><button data-tap>Tap base</button><button data-sample>Show on rack</button><button data-save>Save recipe</button>
-  <button data-use>Build with base</button><label>Give to<select name="to"></select></label><button data-give>Give base</button></footer>`
+  <footer><button data-tap data-i18n="text">Tap base</button><button data-sample data-i18n="text">Show on rack</button><button data-save data-i18n="text">Save recipe</button>
+  <button data-use data-i18n="text">Build with base</button><label><span data-i18n="text">Give to</span><select name="to"></select></label><button data-give data-i18n="text">Give base</button></footer>`
+  translateMarkup(dialog)
   document.body.append(dialog)
   const $=sel=>dialog.querySelector(sel),field=k=>$('[name="'+k+'"]')
   const option=(k,id,name=id)=>field(k).add(new Option(name,id))
@@ -169,8 +171,8 @@ export function materialPanel(app,id='oak'){
       paintGrid(d.drawing);view.draw(d)
       draft=spec
       $('[data-details]').textContent=describe(d)
-      $('output[role]').textContent=confirmed?'Saved to the shared library':'Preview only'
-    }catch(e){$('output[role]').textContent=e.message}
+    localize($('output[role]'),confirmed?msg('Saved to the shared library'):msg('Preview only'))
+    }catch(e){clearMessage($('output[role]'));$('output[role]').textContent=e.message}
     $('[data-save]').disabled=!draft||!field('name').value.trim()
     $('[data-sample]').disabled=!draft
   }
@@ -197,7 +199,7 @@ export function materialPanel(app,id='oak'){
     const cmd=action==='give'?{action,name:field('base').value,to:field('to').value}:{...draft,action}
     if(action==='save')pending=cmd.name=field('name').value
     app.room.send('material',cmd);dialog.sync()
-    $('output[role]').textContent='Sent to the workshop'
+    localize($('output[role]'),msg('Sent to the workshop'))
   }
   $('[data-tap]').onclick=()=>app.room.send('material',{action:'tap',name:field('base').value})
   for(const a of ['sample','save','give'])$('[data-'+a+']').onclick=()=>send(a)
@@ -215,6 +217,6 @@ export function materialPanel(app,id='oak'){
   const unsaved=rack?.id===id&&!lookup(id,s)
   if(unsaved)field('base').value=rack.base
   dialog.showModal();load(unsaved?rack:null)
-  loadMaterials().then(schedule).catch(e=>{$('output[role]').textContent=e.message})
+  loadMaterials().then(schedule).catch(e=>{clearMessage($('output[role]'));$('output[role]').textContent=e.message})
   return dialog
 }

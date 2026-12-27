@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 // The host sends the same versioned edits as a resident at the desk. The only
 // local state is unfinished input. Geometry and readings come from the worker.
 import {h,group,field,note,row} from './ui.js'
@@ -33,8 +34,8 @@ export function editor(c,room){
   }},title)
   const name=input('Design name','','Name your design'),size=select('Assembly size',['table','hand','big','ride'])
   const start=kind=>send({op:'new',kind,name:name.value.trim()||'Untitled',size:size.value})
-  const canvas=h('canvas',{width:960,height:600,'aria-label':'Workshop preview',tabindex:0,
-    title:'Enlarge preview',style:{width:'100%',height:'auto',cursor:'zoom-in','border-radius':'8px'}})
+  const canvas=h('canvas',{width:960,height:600,'aria-label':msg('Workshop preview'),tabindex:0,
+    title:msg('Enlarge preview'),style:{width:'100%',height:'auto',cursor:'zoom-in','border-radius':'8px'}})
   canvas.onclick=()=>canvas.requestFullscreen?.().catch(e=>{status.textContent=e.message})
   canvas.onkeydown=e=>{if(e.key==='Enter')canvas.click()}
   const mode=select('View',['four','orbit','front','right','back','left','exploded','section','pins'])
@@ -84,24 +85,24 @@ export function editor(c,room){
     if(q.kind==='custom')q.ref=ref.value
     send(q)
   }
-  const lib=field('Saved shape',ref),combine=row(a,b),round=field('Radius in metres',r)
-  const outline=field('Profile points as pairs',profile),route=field('Path points as triples',path),turn=field('Degrees',angle)
-  const dimensions=field('Width, height, depth in metres',dims)
-  const solid=stack(field('Shape',shape),combine,round,outline,turn,route)
-  const machine=stack(row(field('Part',part),field('Size',scale)),action('Show part details',()=>send({op:'list',what:part.value})))
+  const lib=field(msg('Saved shape'),ref),combine=row(a,b),round=field(msg('Radius in metres'),r)
+  const outline=field(msg('Profile points as pairs'),profile),route=field(msg('Path points as triples'),path),turn=field(msg('Degrees'),angle)
+  const dimensions=field(msg('Width, height, depth in metres'),dims)
+  const solid=stack(field(msg('Shape'),shape),combine,round,outline,turn,route)
+  const machine=stack(row(field(msg('Part'),part),field(msg('Size'),scale)),action('Show part details',()=>send({op:'list',what:part.value})))
   const add=action('Add shape',addShape,'.main'),mount=action('Add part',addPart,'.main')
-  const wiring=stack(h('strong',null,'Plugs'),row(first,second),row(action('Connect',()=>link('connect')),action('Preview snap',()=>send({op:'sheet',text:'preview '+first.value+' '+second.value})),action('Snap shafts',()=>send({op:'sheet',text:'snap '+first.value+' '+second.value})),action('Disconnect',()=>link('disconnect'))),links,
+  const wiring=stack(h('strong',null,msg('Plugs')),row(first,second),row(action('Connect',()=>link('connect')),action('Preview snap',()=>send({op:'sheet',text:'preview '+first.value+' '+second.value})),action('Snap shafts',()=>send({op:'sheet',text:'snap '+first.value+' '+second.value})),action('Disconnect',()=>link('disconnect'))),links,
     fold('Part settings',row(param,value),action('Set on selection',()=>send({op:'set',id:selected(),key:param.value,value:Number(value.value)})),
       row(size,action('Set assembly size',()=>send({op:'size',size:size.value})))))
   const transform=fold('Edit selection',
     row(action('Move',()=>send({op:'move',id:selected(),at:triple(at)})),action('Rotate',()=>send({op:'rotate',id:selected(),rot:triple(rot)}))),
     row(action('Resize',()=>send({op:'resize',id:selected(),size:triple(dims)})),action('Remove',()=>send({op:'remove',id:selected()}))))
-  const editing=stack(solid,machine,lib,field('New ID',id),field('Position in metres · X, Y, Z',at),field('Rotation in degrees · X, Y, Z',rot),dimensions,add,mount,transform,wiring)
+  const editing=stack(solid,machine,lib,field(msg('New ID'),id),field(msg('Position in metres · X, Y, Z'),at),field(msg('Rotation in degrees · X, Y, Z'),rot),dimensions,add,mount,transform,wiring)
   const build=action('Build',()=>send({op:'build'})),store=action('Save design',save),back=action('Back to draft',()=>send({op:'back'}))
   const inspect=select('Built machine'),devices=row(inspect,action('Inspect',()=>send({op:'inspect',thing:inspect.value})))
   const file=input('File name','','Computer file'),via=input('Transfer from','','Device.part or pc'),target=input('Transfer to','','Device.part or eject')
-  const program=h('textarea.code',{rows:6,maxLength:6000,'aria-label':'Chip source',placeholder:'Program text'})
-  const extra=h('textarea.code',{rows:4,'aria-label':'Workshop operations',placeholder:'Sheet commands separated by semicolons, or up to six JSON operations'})
+  const program=h('textarea.code',{rows:6,maxLength:6000,'aria-label':msg('Chip source'),placeholder:msg('Program text')})
+  const extra=h('textarea.code',{rows:4,'aria-label':msg('Workshop operations'),placeholder:msg('Sheet commands separated by semicolons, or up to six JSON operations')})
   const help=select('Reference',['limits','pins','parts','code','design','links','library','devices','files','imports'])
   const repair=action('Replace selected part',()=>send({op:'replace',thing:current.thing,part:selected()}))
   let current,ids=[],last,deviceKey,lastFrame=-Infinity,previewView
@@ -165,7 +166,7 @@ export function editor(c,room){
       signals.textContent=[...faults.map(f=>f.text),...lines].join('\n')
     }
   })
-  return group('Workshop',stack(field('Design name',name),row(action('New solid',()=>start('solid')),action('New assembly',()=>start('assembly'))),
+  return group(msg('Workshop'),stack(field(msg('Design name'),name),row(action('New solid',()=>start('solid')),action('New assembly',()=>start('assembly'))),
     devices,canvas,row(mode,focus),status,row(action('Test',()=>send({op:'test'})),action('Run stand',()=>send({op:'stand'})),store,build),back,signals,repair,editing,
     fold('Parts and shapes',items),fold('Chip program and USB',file,program,
       action('Write file',()=>send({op:'program',file:file.value,text:program.value})),via,target,

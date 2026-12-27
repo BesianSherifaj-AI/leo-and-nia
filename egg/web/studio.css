@@ -368,6 +368,17 @@ html[dir=rtl] body.layout-crew-full #crew{padding-right:42px;padding-left:18px}
 .recorder-diagnosis p{margin:5px 0;padding:7px 9px;border-left:3px solid var(--sun);background:#1b2b2a;border-radius:4px}
 .recorder-diagnosis small{display:block;color:var(--muted)}
 .recorder-row{display:grid;grid-template-columns:minmax(70px,120px) 1fr;gap:8px;align-items:center;margin:5px 0}
+.language-picker{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.language-picker select{max-inline-size:12rem;text-overflow:ellipsis}
+#language{flex:0 1 clamp(6.5rem,11vw,9.4rem);min-inline-size:4rem}
+#top .language-picker{display:flex}
+#top .language-picker select{inline-size:100%;padding-inline:5px}
+html[dir=rtl] #world{direction:ltr}
+html[dir=rtl] #crew,html[dir=rtl] #panel{direction:rtl;text-align:start}
+html[dir=rtl] #panel :is(code,pre,textarea.code){direction:ltr;text-align:left}
+#panel button{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;white-space:normal}
+#stage #tools button{flex:1 1 auto;min-inline-size:0}
+#tools button span{overflow:hidden;text-overflow:ellipsis}
 .recorder-track{position:relative;height:22px;border-bottom:1px solid #48615a}
 .recorder-mark{position:absolute;top:4px;width:8px;height:14px;min-height:0;padding:0;border-radius:2px;background:var(--sun);transform:translateX(-50%)}
 .recorder-mark:hover{z-index:1;filter:brightness(1.25)}

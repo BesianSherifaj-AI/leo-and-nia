@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 // One editor per resident. Only the worker commits edits and advances the devices.
 import {stepDeskPrograms,restoreProgram,endProgram,saveFile,programInfo} from './deskprogram.js'
 import {openDesk} from './deskstate.js'
@@ -706,7 +707,7 @@ function pad(input,send){
     return {box,update:paint,release:()=>{}}
   }
   const el=stick?h('canvas',{width:320,height:320,role:'group',tabindex:0,'aria-label':name+' joystick. Drag or use arrow keys.',
-    style:{width:'160px',height:'160px',cursor:'crosshair','touch-action':'none'}}):h('button',{type:'button','aria-label':name,style:{'touch-action':'none'}},'Press')
+    style:{width:'160px',height:'160px',cursor:'crosshair','touch-action':'none'}}):h('button',{type:'button','aria-label':name,style:{'touch-action':'none'}},msg('Press'))
   draw=v=>{
     if(!stick){el.setAttribute('aria-pressed',v?'true':'false');return}
     const c=el.getContext('2d')
@@ -754,7 +755,7 @@ function pad(input,send){
   return {box,release,update:v=>{if(drag===null&&!keys.size)paint(v)}}
 }
 export function hostPanel(c,room){
-  const controls=h('div',{style:{display:'grid',gap:'18px'}}),library=h('div',{style:{display:'grid',gap:'6px'}}),panel=group('Shared library',library,controls)
+  const controls=h('div',{style:{display:'grid',gap:'18px'}}),library=h('div',{style:{display:'grid',gap:'6px'}}),panel=group(msg('Shared library'),library,controls)
   const send=(...args)=>room.send(...args)
   let signature='',entries=[],shelf,connection=room.connection
   c.bind(()=>{

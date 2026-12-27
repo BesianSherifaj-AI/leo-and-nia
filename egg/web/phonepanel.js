@@ -1,6 +1,7 @@
 import {host,thread,validPicture} from './messages.js'
 import {style} from './phonestyle.js'
 import {createMic} from './mic.js'
+import {clearMessage,isMessage,localize,msg} from './lang.js'
 
 const paths={
   more:'M12 4v.2M12 12v.2M12 20v.2',smile:'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M8 9v.2M16 9v.2M8 15q4 5 8 0',
@@ -23,14 +24,17 @@ function icon(name){
 function el(tag,cls,words){
   const a=document.createElement(tag)
   if(cls)a.className=cls
-  if(words!=null)a.textContent=words
+  if(isMessage(words))a.append(localize(document.createTextNode(''),words))
+  else if(words!=null)a.textContent=words
   return a
 }
 function button(label,cls,on,ico,words){
   const b=el('button',cls)
-  b.type='button';b.title=label;b.setAttribute('aria-label',label);b.onclick=on
+  b.type='button';b.onclick=on
+  if(isMessage(label)){localize(b,label,'title');localize(b,label,'aria-label')}
+  else{b.title=label;b.setAttribute('aria-label',label)}
   if(ico)b.append(icon(ico))
-  if(words)b.append(words)
+  if(words)b.append(isMessage(words)?localize(document.createTextNode(''),words):words)
   return b
 }
 const keyOf=users=>[host,...users].sort().join(',')
@@ -73,21 +77,24 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     field.value=draft?.text||'';attachment=draft?.attachment;voice=!!draft?.voice
     updatePreview()
   }
-  const notice=text=>{status.textContent=text}
+  const notice=text=>{
+    if(isMessage(text))localize(status,text)
+    else{clearMessage(status);status.textContent=text}
+  }
   const sendCall=names=>{if(!names.length)return;enable();send({action:'call',to:names})}
-  const all=button('Call everybody','all',()=>sendCall(data.names),'call','Call everybody')
-  const dial=button('Call','circle',()=>sendCall(to),'call')
-  const attach=button('Add picture','action',()=>file.click(),'plus')
-  const record=button('Voice note','action',null,'mic')
-  const submit=button('Send','circle send',null,'send')
-  const more=button('Call and group options','circle options',toggle,'more')
-  const smile=button('Add a smile','action smile',()=>{field.setRangeText('🙂',field.selectionStart,field.selectionEnd,'end');field.focus();resize()},'smile')
+  const all=button(msg('Call everybody'),'all',()=>sendCall(data.names),'call',msg('Call everybody'))
+  const dial=button(msg('Call'),'circle',()=>sendCall(to),'call')
+  const attach=button(msg('Add picture'),'action',()=>file.click(),'plus')
+  const record=button(msg('Voice note'),'action',null,'mic')
+  const submit=button(msg('Send'),'circle send',null,'send')
+  const more=button(msg('Call and group options'),'circle options',toggle,'more')
+  const smile=button(msg('Add a smile'),'action smile',()=>{field.setRangeText('🙂',field.selectionStart,field.selectionEnd,'end');field.focus();resize()},'smile')
   function resize(){submit.hidden=!field.value.trim()&&!attachment;record.hidden=!submit.hidden;smile.hidden=!submit.hidden;field.style.height='auto';field.style.height=Math.min(field.scrollHeight+2,125)+'px'}
   function updatePreview(){
     preview.replaceChildren();resize()
-    if(attachment){const img=el('img');img.src=attachment;img.alt='Attached picture';preview.append(img)}
-    if(voice)preview.append(el('span','','Voice note · review words before sending'))
-    if(attachment||voice)preview.append(button('Remove attachment','circle',()=>{attachment=null;voice=false;updatePreview()},'close'))
+    if(attachment){const img=el('img');img.src=attachment;localize(img,msg('Attached picture'),'alt');preview.append(img)}
+    if(voice)preview.append(el('span','',msg('Voice note · review words before sending')))
+    if(attachment||voice)preview.append(button(msg('Remove attachment'),'circle',()=>{attachment=null;voice=false;updatePreview()},'close'))
   }
   function choose(users){
     if(!users.length)return
@@ -104,35 +111,35 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
       label.append(input,n);list.append(label)
     }
     const actions=el('div','choices')
-    actions.append(button('Cancel','',()=>picker.close(),null,'Cancel'),button('Open chat','primary',()=>{
+    actions.append(button(msg('Cancel'),'',()=>picker.close(),null,msg('Cancel')),button(msg('Open chat'),'primary',()=>{
       const members=[...list.querySelectorAll(':checked')].map(t=>t.value)
       if(members.length){picker.close();choose(members)}
-    },null,'Open chat'))
-    picker.replaceChildren(el('h2','','Choose people'),list,actions);picker.showModal()
+    },null,msg('Open chat')))
+    picker.replaceChildren(el('h2','',msg('Choose people')),list,actions);picker.showModal()
   }
   function imageView(src){
-    const img=el('img');img.src=src;img.alt='Picture in conversation'
-    viewer.replaceChildren(img,button('Close picture','',()=>viewer.close(),null,'Close'));viewer.showModal()
+    const img=el('img');img.src=src;localize(img,msg('Picture in conversation'),'alt')
+    viewer.replaceChildren(img,button(msg('Close picture'),'',()=>viewer.close(),null,msg('Close')));viewer.showModal()
   }
   function bubble(m){
     const mine=m.from===host,row=el('div','row'+(mine?' mine':'')),b=el('div','message')
     if(!mine&&!Object.hasOwn(m.read,host))row.dataset.unread=m.id
     if(!mine&&to.length>1)row.append(el('span','by',m.from))
     if(validPicture(m.picture)){
-      const img=el('img','photo');img.src=m.picture;img.alt='Picture from '+m.from
+      const img=el('img','photo');img.src=m.picture;localize(img,msg('Picture from {name}',{name:m.from}),'alt')
       img.tabIndex=0;img.onclick=()=>imageView(m.picture)
       img.onkeydown=e=>{if(e.key==='Enter')img.click()}
       b.append(img)
     }
-    if(m.voice)b.append(button('Play voice note','',()=>{enable();send({action:'play',id:m.id})},'play','Voice note'))
+    if(m.voice)b.append(button(msg('Play voice note'),'',()=>{enable();send({action:'play',id:m.id})},'play',msg('Voice note')))
     if(m.text)b.append(el('span',m.picture||m.voice?'caption':'',m.text))
     row.append(b)
     const meta=el('small','meta')
     meta.append(el('span','',m.clock||''))
     if(mine){
       const count=m.to.filter(n=>Object.hasOwn(m.read,n)).length
-      if(count&&count<m.to.length)meta.append(el('span','','Read by '+count))
-      meta.title=count?'Read':'Sent'
+      if(count&&count<m.to.length)meta.append(el('span','',msg('Read by {count}',{count})))
+      localize(meta,count?msg('Read'):msg('Sent'),'title')
       meta.append(icon(count?'read':'sent'))
     }
     if(m.picture)b.classList.add('attachment')
@@ -149,7 +156,7 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     }
     if(ids.length&&ids.join()!==lastRead){lastRead=ids.join();send({action:'read',ids})}
   }
-  const contacts=button('Show conversations','back',toggle,'back')
+  const contacts=button(msg('Show conversations'),'back',toggle,'back')
   function toggle(){
     const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60
     nav.hidden=!nav.hidden
@@ -180,35 +187,35 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
       const label=group.join(', '),person=button(label,'person',()=>choose(group))
       const avatar=el('span','avatar',group.length>1?null:label[0]);if(group.length>1)avatar.append(icon('people'))
       if(k===key)avatar.classList.add('current')
-      person.append(avatar,group.length>1?group.length+' people':label)
+      person.append(avatar,group.length>1?localize(document.createTextNode(''),msg('{count} residents',{count:group.length})):label)
       person.setAttribute('aria-pressed',String(k===key))
       const count=counts.get(k)||0
       if(count)person.append(el('span','badge',count))
       nav.append(person)
     }
-    nav.prepend(button('Choose people','group',makeGroup,'people','Group'))
+    nav.prepend(button(msg('Choose people'),'group',makeGroup,'people',msg('Group')))
     nav.append(all)
-    if(popout)nav.append(button('Open phone in its own window','group',popout,null,'Open window'))
+    if(popout)nav.append(button(msg('Open phone in its own window'),'group',popout,null,msg('Open window')))
     portrait.textContent=to.length===1?to[0][0]:to.length||'·'
     const waiting=data.messages.filter(m=>m.to.includes(host)&&!Object.hasOwn(m.read,host)&&thread(m)!==key).length
     contacts.dataset.count=waiting||''
-    contacts.title=waiting?'Show conversations · '+waiting+' unread':'Show conversations'
-    name.textContent=to.join(', ')||'Phone'
-    sub.textContent=to.length>1?'Group chat':'Private chat'
+    localize(contacts,waiting?msg('Show conversations · {count} unread',{count:waiting}):msg('Show conversations'),'title')
+    if(to.length){clearMessage(name);name.textContent=to.join(', ')}else localize(name,msg('Phone'))
+    localize(sub,to.length>1?msg('Group chat'):msg('Private chat'))
     callBar.hidden=!c;callBar.replaceChildren()
     if(c){
-      const others=c.live.filter(n=>n!==host),info=el('div','',incoming?'Incoming · '+c.from:connected?'On call · '+others.join(', '):'Calling '+c.ringing.join(', ')+'…')
+      const others=c.live.filter(n=>n!==host),info=el('div','',incoming?msg('Incoming · {name}',{name:c.from}):connected?msg('On call · {names}',{names:others.join(', ')}):msg('Calling {names}…',{names:c.ringing.join(', ')}))
       if(c.lines.length){const l=c.lines.at(-1);info.append(el('small','',l.from+' · '+l.text))}
       if(incoming){
-        info.replaceChildren(el('b','caller',c.from),el('small','','Incoming call'))
+        info.replaceChildren(el('b','caller',c.from),el('small','',msg('Incoming call')))
         callBar.append(el('span','avatar',c.from[0]))
       }
       callBar.append(info)
-      if(incoming)callBar.append(button('Accept','',()=>{enable();send({action:'accept'})},null,'Accept'))
-      const end=incoming?'Decline':'End'
+      if(incoming)callBar.append(button(msg('Accept'),'',()=>{enable();send({action:'accept'})},null,msg('Accept')))
+      const end=incoming?msg('Decline'):msg('End')
       callBar.append(button(end,'end',()=>send({action:incoming?'reject':'hang'}),null,end))
     }
-    field.placeholder=connected?'Speak on call':voice?'Voice note':'Message'
+    localize(field,connected?msg('Speak on call'):voice?msg('Voice note'):msg('Message'),'placeholder')
     attach.disabled=!!connected||voice||!to.length;record.disabled=!api||!!attachment||!to.length
     field.disabled=submit.disabled=!to.length
     const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<55
@@ -220,7 +227,7 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     }))
     else{
       const empty=el('div','empty')
-      empty.append(icon('chat'),el('strong','',to.length?'Start a conversation':'Waiting for the studio'),el('span','',to.length?'Send a message, picture or voice note.':'Use the same local window and key.'))
+      empty.append(icon('chat'),el('strong','',to.length?msg('Start a conversation'):msg('Waiting for the studio')),el('span','',to.length?msg('Send a message, picture or voice note.'):msg('Use the same local window and key.')))
       log.append(empty)
     }
     if(jump||bottom){
@@ -232,9 +239,9 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
   const mic=api&&createMic({api,button:record,fail:notice,state:t=>{
     if(t==='opening')recordTo=composeKey()
     record.setAttribute('aria-pressed',String(t==='on'))
-    notice(t==='on'?'Listening · press again to stop':t==='writing'?'Transcribing locally…':'')
+    notice(t==='on'?msg('Listening · press again to stop'):t==='writing'?msg('Transcribing locally…'):'')
   },done:text=>{
-    if(recordTo!==composeKey())return notice('Chat changed. Voice note discarded.')
+    if(recordTo!==composeKey())return notice(msg('Chat changed. Voice note discarded.'))
     voice=!talking;field.value=text.slice(0,300);resize();updatePreview()
   }})
   file.type='file';file.accept='image/png,image/jpeg,image/webp';file.hidden=true
@@ -244,32 +251,36 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
       const data=await picture(file.files[0])
       if(talking||dest!==keyOf(to))return
       attachment=data;updatePreview();notice('')
-    }catch(e){notice(e.message)}finally{file.value=''}
+    }catch(e){notice(['Choose a PNG, JPEG or WebP under 12 MB.','This picture is too large.'].includes(e.message)?msg(e.message):e.message)}finally{file.value=''}
   }
   form.onsubmit=e=>{
     e.preventDefault()
     const text=field.value.trim()
     if(!to.length||!text&&!attachment)return
-    if(!online())return notice('Disconnected. Draft saved here.')
-    if(voice&&text.length>300)return notice('Keep voice notes under 301 characters.')
+    if(!online())return notice(msg('Disconnected. Draft saved here.'))
+    if(voice&&text.length>300)return notice(msg('Keep voice notes under 301 characters.'))
     const c=data.call
     if(c?.live.includes(host)&&c.live.length>1){
-      if(attachment||voice)return notice('Finish the call to send this attachment.')
-      if(text.length>400)return notice('Use up to 400 characters on the call.')
+      if(attachment||voice)return notice(msg('Finish the call to send this attachment.'))
+      if(text.length>400)return notice(msg('Use up to 400 characters on the call.'))
       send({action:'talk',text})
     }else if(attachment)sendPhoto(send,to,text,attachment)
     else send({action:'send',to,text,voice})
     if(!talking)drafts.delete(keyOf(to))
     field.value='';attachment=null;voice=false;resize();updatePreview();notice('');field.focus()
   }
-  field.rows=1;field.maxLength=1000;field.setAttribute('aria-label','Message')
+  field.rows=1;field.maxLength=1000;localize(field,msg('Message'),'aria-label')
   field.oninput=resize
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}}
-  submit.type='submit';log.setAttribute('role','log');nav.setAttribute('aria-label','Conversations')
+  submit.type='submit';log.setAttribute('role','log');localize(nav,msg('Conversations'),'aria-label')
   status.setAttribute('role','status');title.append(name,sub);top.append(contacts,portrait,title,dial,more)
   form.append(attach,field,smile,record,submit,file);footer.append(status,preview,form)
   main.append(top,nav,callBar,log,footer,picker,viewer)
-  shadow.replaceChildren(el('style','',style),main)
+  shadow.replaceChildren(el('style','',style+`
+    :host(:dir(rtl)) .smile{margin-inline-start:-46px;margin-inline-end:7px}
+    :host(:dir(rtl)) form:has(.smile:not([hidden])) textarea{padding-inline:13px 42px}
+    :host(:dir(rtl)) nav .all{margin-inline:auto 0}
+  `),main)
   const events=new AbortController()
   log.addEventListener('scroll',read,{signal:events.signal,passive:true})
   document.addEventListener('visibilitychange',read,{signal:events.signal})
@@ -282,29 +293,29 @@ export function mountPhone(root,{send,api,enable=()=>{},key='',visible=()=>true,
     }
     if(h.phoneClip&&lastClip!==h.phoneClip){
       lastClip=h.phoneClip
-      new Audio('/voice/'+encodeURIComponent(lastClip)+'.wav?k='+encodeURIComponent(key)).play().catch(()=>notice('Enable audio to hear this voice note.'))
+        new Audio('/voice/'+encodeURIComponent(lastClip)+'.wav?k='+encodeURIComponent(key)).play().catch(()=>notice(msg('Enable audio to hear this voice note.')))
     }
   },dispose(){active=false;events.abort();mic?.stop();shadow.replaceChildren()}}
 }
 
 export function studioPhone(room,key,anchor){
-  const dialog=el('dialog'),root=el('div'),open=button('Phone','bare',()=>{dialog.showModal();panel.read()},'chat','Phone')
+  const dialog=el('dialog'),root=el('div'),open=button(msg('Phone'),'bare',()=>{dialog.showModal();panel.read()},'chat',msg('Phone'))
   dialog.style.cssText='width:min(445px,96vw);height:min(805px,96dvh);border:0;padding:0;border-radius:24px;box-shadow:0 25px 100px #0004'
   root.style.height='100%'
-  const close=button('Close phone','',()=>dialog.close(),'close')
-  close.style.cssText='position:absolute;top:20px;left:10px;width:32px;height:32px;color:#174a42;border:0;background:#fff;display:grid;place-items:center;padding:6px'
+  const close=button(msg('Close phone'),'',()=>dialog.close(),'close')
+  close.style.cssText='position:absolute;top:20px;inset-inline-start:10px;width:32px;height:32px;color:#174a42;border:0;background:#fff;display:grid;place-items:center;padding:6px'
   close.firstChild.style.cssText='width:20px;fill:none;stroke:currentColor;stroke-width:2'
   dialog.append(root,close);document.body.append(dialog);anchor.before(open)
   const panel=mountPhone(root,{key,api:room.api,online:()=>room.live,send:r=>room.send('phone',r),visible:()=>dialog.open,
     popout:()=>{if(window.open('/phone.html','egg-phone','width=425,height=820'))dialog.close()}})
-  root.shadowRoot.append(el('style','','.top{padding-left:48px}'))
+  root.shadowRoot.append(el('style','','.top{padding-inline-start:48px}'))
   dialog.addEventListener('keydown',e=>e.stopPropagation())
   dialog.addEventListener('close',()=>open.focus())
   const update=panel.update
   panel.update=h=>{
     if(h.phone){
       const unread=h.phone.messages.filter(m=>m.to.includes(host)&&!Object.hasOwn(m.read,host)).length
-      open.lastChild.textContent=h.phone.call?.ringing.includes(host)?'Incoming call':unread?'Phone ('+unread+')':'Phone'
+      localize(open.lastChild,h.phone.call?.ringing.includes(host)?msg('Incoming call'):unread?msg('Phone ({count})',{count:unread}):msg('Phone'))
     }
     update(h)
   }

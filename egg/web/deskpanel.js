@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 import {createDesktop,apps} from './desktop.js'
 import {help} from './deskshell.js'
 import {h,row,group,button,text} from './ui.js'
@@ -18,7 +19,7 @@ export function deskSender(room,pc){
 }
 
 export function computerPanel(c,room,editor,open,pc='leo'){
-  const canvas=h('canvas',{tabindex:'0','aria-label':'Computer desktop. Focus to play. Escape releases the keys.',
+  const canvas=h('canvas',{tabindex:'0','aria-label':msg('Computer desktop. Focus to play. Escape releases the keys.'),
     style:{width:'100%',display:'block','aspect-ratio':'16 / 9','object-fit':'contain','touch-action':'none',background:'#0c1520'}})
   const read=()=>eggDesk(room.s,pc),snapshot=()=>{
     if(pc==='leo')return room.s
@@ -61,14 +62,14 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     if(!e.repeat||desktop.menu)desktop.input({key:e.key,type:e.type},send)
     desktop.update(snapshot())
   }
-  const pick=h('select',{'aria-label':'Application'},...apps().map(a=>h('option',{value:a.id},a.title)))
-  const body=h('textarea',{rows:3,placeholder:'Action in this app. Enter to send, Shift + Enter for a new line.','aria-label':'Computer action',maxLength:32400})
-  const hints=h('p.note'),recipient=h('select',{'aria-label':'Give a file to'})
+  const pick=h('select',{'aria-label':msg('Application')},...apps().map(a=>h('option',{value:a.id},a.title)))
+  const body=h('textarea',{rows:3,placeholder:msg('Action in this app. Enter to send, Shift + Enter for a new line.'),'aria-label':msg('Computer action'),maxLength:32400})
+  const hints=h('p.note'),recipient=h('select',{'aria-label':msg('Give a file to')})
   const submit=()=>{if(body.value){send('program','app',body.value,desktop.app);body.value='';canvas.focus()}}
   body.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit()}}
-  const upload=h('input',{type:'file',accept:'.txt,.md,.csv,.py,.json,.tsv','aria-label':'Choose a text file'})
+  const upload=h('input',{type:'file',accept:'.txt,.md,.csv,.py,.json,.tsv','aria-label':msg('Choose a text file')})
   async function handoff(file){
-    if(!file||file.size>128000||!/\.(txt|md|csv|py|json|tsv)$/i.test(file.name))return text(note,'Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.')
+    if(!file||file.size>128000||!/\.(txt|md|csv|py|json|tsv)$/i.test(file.name))return text(note,msg('Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.'))
     try{
       const to=recipient.value,body=await file.text()
       if(body.length>32000||body.includes('\0')||body.includes('\ufffd'))throw Error('Use UTF-8 text up to 32,000 characters.')
@@ -78,7 +79,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
   }
   canvas.ondragover=e=>e.preventDefault()
   canvas.ondrop=e=>{e.preventDefault();handoff(e.dataTransfer.files[0])}
-  const displays=h('select',{'aria-label':'Built display'})
+  const displays=h('select',{'aria-label':msg('Built display')})
   let last,frame=0,people='',seen,active
   // Studio bindings refresh on slow host packets. Read fast snapshots during play.
   const animate=()=>{
@@ -104,27 +105,27 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     const s=read()
     if(s.monitor?.running&&s.monitor.title===s.screen?.title)send('program','app','','games')
     else if(source()||editor.text)send('program','run',source()||editor.text,s.screen?.title||editor.name)
-    else return text(note,'Open or write a program first.')
+    else return text(note,msg('Open or write a program first.'))
     canvas.focus()
   }
   const copy=async()=>{
-    try{await navigator.clipboard.writeText(source()||editor.text);text(note,'Code copied.')}
-    catch{text(note,'Clipboard unavailable. Open the code and select it in the editor.')}
+    try{await navigator.clipboard.writeText(source()||editor.text);text(note,msg('Code copied.'))}
+    catch{text(note,msg('Clipboard unavailable. Open the code and select it in the editor.'))}
   }
   const save=()=>canvas.toBlob(blob=>{
-    if(!blob)return text(note,'Picture unavailable.')
+    if(!blob)return text(note,msg('Picture unavailable.'))
     const a=h('a',{download:'desktop.png',href:URL.createObjectURL(blob)})
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
   })
-  return group('Live desktop',canvas,
-    row(button('Play',play,'main'),button('Stop',()=>send('program','stop')),button('Full screen',()=>canvas.requestFullscreen().then(()=>canvas.focus()).catch(e=>text(note,e.message)))),
-    row(button('Open',()=>source()?open(source(),read().screen.title):text(note,'No source on screen.')),button('Copy code',copy),button('Save picture',save)),
-    row(pick,button('Show',()=>send('program','app','',pick.value)),button('Power on',()=>send('program','app','power on','home'))),hints,body,
-    row(button('Send action',submit,'main'),button('Edit current',()=>{body.value='write '+(desktop.app==='code'?source():read().desk?.doc?.text||'');body.focus()})),
-    row(recipient,upload,button('Give file',()=>handoff(upload.files[0]))),
-    row(displays,button('Link display',()=>send('program','display','',displays.value)),button('Previous version',()=>{
+  return group(msg('Live desktop'),canvas,
+    row(button(msg('Play'),play,'main'),button(msg('Stop'),()=>send('program','stop')),button(msg('Full screen'),()=>canvas.requestFullscreen().then(()=>canvas.focus()).catch(e=>text(note,e.message)))),
+    row(button(msg('Open'),()=>source()?open(source(),read().screen.title):text(note,msg('No source on screen.'))),button(msg('Copy code'),copy),button(msg('Save picture'),save)),
+    row(pick,button(msg('Show'),()=>send('program','app','',pick.value)),button(msg('Power on'),()=>send('program','app','power on','home'))),hints,body,
+    row(button(msg('Send action'),submit,'main'),button(msg('Edit current'),()=>{body.value='write '+(desktop.app==='code'?source():read().desk?.doc?.text||'');body.focus()})),
+    row(recipient,upload,button(msg('Give file'),()=>handoff(upload.files[0]))),
+    row(displays,button(msg('Link display'),()=>send('program','display','',displays.value)),button(msg('Previous version'),()=>{
       const old=room.h.files?.[editor.name]?.history?.at(-1)
       if(old)open(old.text,editor.name)
-      else text(note,'No earlier saved version.')
+      else text(note,msg('No earlier saved version.'))
     })),note)
 }

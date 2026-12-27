@@ -27,7 +27,10 @@ import {createMic} from './mic.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
 import {createLayout,createRefreshGate} from './layout.js'
+import {clearMessage,dateMessage,languagePicker,localize,msg,startLanguage} from './lang.js'
 
+void startLanguage()
+$('language').append(languagePicker())
 const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v)}catch{return null}}
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
@@ -54,12 +57,12 @@ const app={
   scene,get view(){return view},
   keep(){box(localStorage,'egg',JSON.stringify(prefs))},
   async copyStream(options={}){
-    if(!status?.liveUrl)return toast('The stream link is not ready yet.')
+    if(!status?.liveUrl)return toast(msg('The stream link is not ready yet.'))
     const url=new URL(status.liveUrl,location.origin)
-    if(url.origin!==location.origin||url.pathname!=='/live')return toast('The local viewer address has changed. Reopen this window.')
+    if(url.origin!==location.origin||url.pathname!=='/live')return toast(msg('The local viewer address has changed. Reopen this window.'))
     for(const [k,v] of Object.entries(options))url.searchParams.set(k,v)
-    try{await navigator.clipboard.writeText(url.href);toast('Link copied. Paste it into a browser source.')}
-    catch{toast('Clipboard unavailable. Allow clipboard access for this local window and try again.')}
+    try{await navigator.clipboard.writeText(url.href);toast(msg('Link copied. Paste it into a browser source.'))}
+    catch{toast(msg('Clipboard unavailable. Allow clipboard access for this local window and try again.'))}
   },
   status:()=>status,loading:()=>loading,poll,
   tone(n){const l=room?.s.cast?.[n]?.look;return n==='You'?'#7d97e0':l?.tag||l?.shirt||'#7d97e0'},
@@ -68,10 +71,10 @@ const app={
   draft(n){
     const message=$('say')
     if(message.value.trim()){
-      toast('Finish the current draft before starting a new one.')
+      toast(msg('Finish the current draft before starting a new one.'))
       return message.focus()
     }
-    if(n&&!Object.hasOwn(room.s.minds,n))return toast('That resident has left.')
+    if(n&&!Object.hasOwn(room.s.minds,n))return toast(msg('That resident has left.'))
     if(n)app.select(n,false)
     $('to').value=n||'everyone'
     $('private').checked=!!n
@@ -79,7 +82,7 @@ const app={
   },
   order(words){
     const to=$('to').value
-    if($('private').checked&&!Object.hasOwn(room.s.minds,to)){toast('Choose a resident for this private message.');return false}
+    if($('private').checked&&!Object.hasOwn(room.s.minds,to)){toast(msg('Choose a resident for this private message.'));return false}
     room.send('chat',$('private').checked?to:'Room',words,to||undefined)
     return true
   },
@@ -89,7 +92,7 @@ const app={
   look,follow(n){look('Orbit');scene.track(scene.following===n?null:n);cams()},
   goTo(x,z,far=11,y=0){look('Orbit');scene.lookAt(x,z,far,y);cams()},
   join:joinBox,
-  async load(arg){loading=true;refresh();mindText(arg?'Loading the model…':'Unloading the model…');try{status=arg?await room.api('model',arg):await room.api('unload')}catch(e){toast(e.message)}finally{loading=false;await poll()}},
+  async load(arg){loading=true;refresh();mindText(arg?msg('Loading the model…'):msg('Unloading the model…'));try{status=arg?await room.api('model',arg):await room.api('unload')}catch(e){toast(e.message)}finally{loading=false;await poll()}},
   quality(){scene.setQuality(...quality[prefs.quality]||quality.mid)},
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
   refresh:()=>refresh()
@@ -114,16 +117,16 @@ function show(id){
 }
 function shut(on){if(on)panels.clearPreview();layout.set('side',on?'closed':'normal');computers?.setOpen(!on&&current==='computers'&&!document.body.classList.contains('clean'))}
 $('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>layout.toggle('crew')
-const paces=[['0',[icon('pause'),h('span',null,'Pause')],'Pause or resume time (Space)'],['1','1×','Normal time'],['3','3×','Three times as fast'],['10','10×','Ten times as fast']]
-for(const [v,t,title] of paces)$('pace').append(button(t,()=>{if(v==='0')return room.send('pause',!room.s.paused);if(room.s.paused)room.send('pause',false);room.send('setting','speed',Number(v))},'',{value:v,title}))
+const paces=[['0',[icon('pause'),h('span',null,msg('Pause'))],'Pause or resume time (Space)'],['1','1×','Normal time'],['3','3×','Three times as fast'],['10','10×','Ten times as fast']]
+for(const [v,t,title] of paces)$('pace').append(button(t,()=>{if(v==='0')return room.send('pause',!room.s.paused);if(room.s.paused)room.send('pause',false);room.send('setting','speed',Number(v))},'',{value:v,title:msg(title)}))
 const paceStatus=h('small.pace-status',{id:'pace-status'})
 $('pace').append(paceStatus)
 $('mind').onclick=()=>show('mind')
-const output=button([icon('stream'),h('span',null,'Stream')],()=>show('stream'),'bare',{id:'output',title:'Connected stream windows on this PC. Open broadcast controls.'})
+const output=button([icon('stream'),h('span',null,msg('Stream'))],()=>show('stream'),'bare',{id:'output',title:msg('Connected stream windows on this PC. Open broadcast controls.')})
 $('brand').after(output)
-function speaker(on){$('sound').replaceChildren(icon(on?'sound':'mute'));$('sound').setAttribute('aria-pressed',on);$('sound').setAttribute('aria-label',on?'Sound on':'Sound off')}
+function speaker(on){$('sound').replaceChildren(icon(on?'sound':'mute'));$('sound').setAttribute('aria-pressed',on);localize($('sound'),on?msg('Sound on'):msg('Sound off'),'aria-label')}
 speaker(false);$('sound').style.cssText='background:none;color:inherit';$('sound').onclick=()=>{const on=$('sound').getAttribute('aria-pressed')!=='true';speaker(on);if(on)sound.start();app.volumes()}
-$('quit').onclick=()=>{room.send('quit');text($('coverText'),'Saving…');$('cover').className=''}
+$('quit').onclick=()=>{room.send('quit');text($('coverText'),msg('Saving…'));$('cover').className=''}
 
 // ---------- Residents ----------
 $('join').onclick=()=>app.join()
@@ -132,17 +135,22 @@ const handPaceItems=n=>['auto',1,5,10,20].map(v=>[v==='auto'?'Hand pace: Auto':'
 const rows=new Map()
 function crew(){
   const names=Object.keys(room.s.minds||{}),h_=room.h.minds||{}
-  text($('crewCount'),names.length)
+  const count=$('crewCount')
+  if(count.dataset.count!==String(names.length)){
+    count.dataset.count=names.length
+    localize(count,msg('{count}',{count:names.length}))
+    localize(count,msg({one:'{count} resident',other:'{count} residents'},{count:names.length}),'title')
+  }
   for(const [n,r] of rows)if(!names.includes(n)){r.li.remove();rows.delete(n)}
   names.forEach((n,i)=>{
     let r=rows.get(n)
     if(!r){
       const face=portrait(n),name=h('b',null,n),jobs=h('em'),what=h('small'),mood=h('small.mood'),focus=h('small'),b=button('',()=>app.select(n))
       b.append(face,name,jobs,what,mood,h('span.gaze',null,icon('eye'),focus))
-      b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};b.title='Click for everything about '+n+', double-click to follow'
-      const follow=button('Follow',()=>{app.select(n,false);app.follow(n)},'bare',{title:'Track '+n+' with the camera'})
-      const eyes=button('Eyes',()=>{app.select(n,false);look(view===n?'Orbit':n)},'bare',{title:'See through '+n+'’s eyes'})
-      const pace=button('Auto',e=>menu(e.clientX,e.clientY,n,handPaceItems(n)),'bare',{title:'Set hand pace'})
+      b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};localize(b,msg('Click for everything about {name}, double-click to follow',{name:n}),'title')
+      const follow=button(msg('Follow'),()=>{app.select(n,false);app.follow(n)},'bare',{title:msg('Track {name} with the camera',{name:n})})
+      const eyes=button(msg('Eyes'),()=>{app.select(n,false);look(view===n?'Orbit':n)},'bare',{title:msg('See through {name}’s eyes',{name:n})})
+      const pace=button(msg('Auto'),e=>menu(e.clientX,e.clientY,n,handPaceItems(n)),'bare',{title:msg('Set hand pace')})
       rows.set(n,r={li:h('li',null,b,h('div.quick-cameras',null,follow,eyes,pace)),b,face,jobs,what,mood,focus,follow,eyes,pace})
     }
     if($('people').children[i]!==r.li)$('people').insertBefore(r.li,$('people').children[i]||null)
@@ -151,22 +159,29 @@ function crew(){
     pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?open+' ›':'›');if(r.open!==open){r.open=open;r.jobs.title=open?open+' on the list':'Inspect '+n}
-    text(r.what,d?.title||m.label||'Free')
-    text(r.mood,[h_[n]?.feeling||m.feeling,Number.isFinite(m.mood?.energy)?'Energy '+Math.round(m.mood.energy):'',Number.isFinite(m.mood?.focus)?'Focus '+Math.round(m.mood.focus):''].filter(Boolean).join(' · ')||'No mood shared')
-    text(r.pace,(h_[n]?.pace??'auto')==='auto'?'Auto':(h_[n]?.pace??'1')+'×')
+    text(r.what,d?.title||m.label||msg('Free'))
+    const energy=Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy):null,focus=Number.isFinite(m.mood?.focus)?Math.round(m.mood.focus):null,feeling=h_[n]?.feeling||m.feeling||''
+    if(r.energyValue!==energy||r.focusValue!==focus||r.feeling!==feeling){
+      r.energyValue=energy;r.focusValue=focus;r.feeling=feeling
+      const fields=[feeling,energy===null?'':msg('{label} {count}',{label:msg('Energy'),count:energy}),focus===null?'':msg('{label} {count}',{label:msg('Focus'),count:focus})].filter(Boolean)
+      r.mood.replaceChildren(...fields.flatMap((field,i)=>[...(i?[' · ']:[]),typeof field==='string'?field:localize(document.createTextNode(''),field)]))
+      if(!fields.length)r.mood.append(localize(document.createTextNode(''),msg('No mood shared')))
+    }
+    const pace=h_[n]?.pace??'auto'
+    if(r.handPace!==pace){r.handPace=pace;text(r.pace,pace==='auto'?msg('Auto'):msg('{rate}×',{rate:pace}))}
     text(r.focus,focusOf(room.s.people[n],h_[n]))
   })
-  const list=['','everyone',...names],box_=$('to');if(box_.dataset.id!==list.join()){const keep=box_.value;box_.dataset.id=list.join();box_.replaceChildren(h('option',{value:''},'To anyone'),h('option',{value:'everyone'},'To everyone'),...names.map(n=>h('option',{value:n},'To '+n)));box_.value=list.includes(keep)?keep:''
+    const list=['','everyone',...names],box_=$('to');if(box_.dataset.id!==list.join()){const keep=box_.value;box_.dataset.id=list.join();box_.replaceChildren(h('option',{value:''},msg('To anyone')),h('option',{value:'everyone'},msg('To everyone')),...names.map(n=>h('option',{value:n},msg('To {name}',{name:n}))));box_.value=list.includes(keep)?keep:''
     if(keep&&!box_.value&&$('private').checked&&$('say').value.trim()){
       box_.append(h('option',{value:keep,disabled:true},'Left · '+keep));box_.value=keep
-      toast('The recipient left. Choose a new recipient before sending.')
+      toast(msg('The recipient left. Choose a new recipient before sending.'))
     }
     secret()}
   if(app.who&&!names.includes(app.who))app.select(null,false)
 }
 function joinBox(){
-  const name=h('input',{maxLength:16,placeholder:'Leave empty for a surprise'}),persona=h('textarea',{rows:3,maxLength:400,placeholder:'You are curious and a bit clumsy. You love machines.'}),many=h('input',{type:'number',min:1,max:28,value:1}),where=h('select',null,h('option',{value:''},'By the door'),h('option',{value:'view'},'Where I am looking'))
-  const go=h('form',{method:'dialog'},h('h2',null,'Who moves in?'),h('div.two',null,field('Name',name),field('How many',many)),field('Personality',persona,'Empty means one of the ready characters. Looks and voice can be changed afterwards.'),field('Where',where),h('div.row',null,h('span.grow'),button('Cancel',()=>$('join-box').close(),'quiet'),h('button.main',null,'Add')))
+  const name=h('input',{maxLength:16,placeholder:msg('Leave empty for a surprise')}),persona=h('textarea',{rows:3,maxLength:400,placeholder:msg('You are curious and a bit clumsy. You love machines.')}),many=h('input',{type:'number',min:1,max:28,value:1}),where=h('select',null,h('option',{value:''},msg('By the door')),h('option',{value:'view'},msg('Where I am looking')))
+  const go=h('form',{method:'dialog'},h('h2',null,msg('Who moves in?')),h('div.two',null,field(msg('Name'),name),field(msg('How many'),many)),field(msg('Personality'),persona,'Empty means one of the ready characters. Looks and voice can be changed afterwards.'),field(msg('Where'),where),h('div.row',null,h('span.grow'),button(msg('Cancel'),()=>$('join-box').close(),'quiet'),h('button.main',null,msg('Add'))))
   go.onsubmit=e=>{e.preventDefault();room.send('resident','add',{name:name.value.trim()||undefined,persona:persona.value.trim()||undefined,count:Number(many.value)||1,at:where.value?{x:scene.focus.x,z:scene.focus.z}:undefined});$('join-box').close()}
   $('join-box').replaceChildren(go);$('join-box').showModal();name.focus()
 }
@@ -174,41 +189,41 @@ function joinBox(){
 // ---------- The door ----------
 $('door').onclick=()=>{
   const b=$('door').getBoundingClientRect(),s=room.s
-  menu(b.left,b.bottom+4,s.locked?'The door is locked':'The door is open',s.locked?[['Open the door',()=>room.send('lock',false)]]:[['Call everybody in, then lock',()=>room.send('lock',true,true)],['Lock it now',()=>room.send('lock',true)]])
+  menu(b.left,b.bottom+4,s.locked?msg('The door is locked'):msg('The door is open'),s.locked?[[msg('Open the door'),()=>room.send('lock',false)]]:[[msg('Call everybody in, then lock'),()=>room.send('lock',true,true)],[msg('Lock it now'),()=>room.send('lock',true)]])
 }
-function door(){const on=!!room.s.locked,b=$('door');if(b.dataset.on===String(on))return;b.dataset.on=on;b.replaceChildren(icon(on?'lock':'unlock'),h('span',null,on?'Door locked':'Door open'))}
+function door(){const on=!!room.s.locked,b=$('door');if(b.dataset.on===String(on))return;b.dataset.on=on;b.replaceChildren(icon(on?'lock':'unlock'),h('span',null,on?msg('Door locked'):msg('Door open')))}
 // Order: they do what you say. Ask: they hear a wish and decide for themselves.
-for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask','They hear it as a wish and may say no']])$('manner').append(button(t,()=>room.send('setting','manner',v),'',{value:v,title}))
+for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask','They hear it as a wish and may say no']])$('manner').append(button(msg(t),()=>room.send('setting','manner',v),'',{value:v,title:msg(title)}))
 
 // ---------- Speaking ----------
 $('mic').append(icon('mic'))
 const mic=createMic({api:(...a)=>room.api(...a),button:$('mic'),fail:toast,
-  state(v){$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];$('say').placeholder=on||'Tell them what to do, or just talk'},
-  done(words){const box_=$('say'),all=(box_.value.trim()?box_.value.trim()+' ':'')+words;if(prefs.sayNow&&app.order(all)){box_.value='';toast($('private').checked?'Private message sent.':'You said: '+all)}else{box_.value=all;box_.focus()}}})
+  state(v){$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];localize($('say'),msg(on||'Tell them what to do, or just talk'),'placeholder')},
+  done(words){const box_=$('say'),all=(box_.value.trim()?box_.value.trim()+' ':'')+words;if(prefs.sayNow&&app.order(all)){box_.value='';toast($('private').checked?msg('Private message sent.'):msg('You said: {words}',{words:all}))}else{box_.value=all;box_.focus()}}})
 
 // ---------- Talking ----------
 function draftLabel(){
   const n=$('to').value
   const privateNote=$('private').checked
   const named=n&&n!=='everyone'
-  const label=privateNote?'Private to '+n:named?'Public to '+n:'Public message'
-  $('say').placeholder=label
-  $('say').setAttribute('aria-label',label)
-  text($('send'),privateNote?'Send privately':'Send publicly')
+  const label=privateNote?msg('Private to {name}',{name:n}):named?msg('Public to {name}',{name:n}):msg('Public message')
+  localize($('say'),label,'placeholder')
+  localize($('say'),label,'aria-label')
+  localize($('send'),privateNote?msg('Send privately'):msg('Send publicly'))
   for(const b of $('panel').querySelectorAll('.recipient'))pressed(b,privateNote&&b.value===n)
 }
 $('private').onchange=draftLabel
-function secret(){const named=!['','everyone'].includes($('to').value);$('private').disabled=!named;if(!named)$('private').checked=false;$('secret').title=named?'Only '+$('to').value+' hears this. Hidden from the stream.':'Choose one resident to send a private message.';draftLabel()}
+function secret(){const named=!['','everyone'].includes($('to').value);$('private').disabled=!named;if(!named)$('private').checked=false;localize($('secret'),named?msg('Only {name} hears this. Hidden from the stream.',{name:$('to').value}):msg('Choose one resident to send a private message.'),'title');draftLabel()}
 $('to').onchange=()=>{secret();$('say').focus()}
 $('command').onsubmit=e=>{e.preventDefault();const v=$('say').value.trim();if(v&&app.order(v))$('say').value=''}
 
 // ---------- Camera ----------
 const camList=[['Orbit','Orbit'],['Live','Director'],['Top','Overhead'],['follow','Follow'],['eyes','Their eyes'],['Scope','Telescope']]
-for(const [id,label] of camList)$('cams').append(button(label,()=>{
-  if(id==='follow'||id==='eyes'){const n=app.who||Object.keys(room.s.minds)[0];if(!n)return toast('Add a resident first.');if(!app.who)app.select(n,false);return id==='eyes'?look(view===n?'Orbit':n):app.follow(n)}
+for(const [id,label] of camList)$('cams').append(button(msg(label),()=>{
+  if(id==='follow'||id==='eyes'){const n=app.who||Object.keys(room.s.minds)[0];if(!n)return toast(msg('Add a resident first.'));if(!app.who)app.select(n,false);return id==='eyes'?look(view===n?'Orbit':n):app.follow(n)}
   if(id==='Orbit'&&view==='Orbit'){scene.resetCamera()}
   look(id)
-},'',{value:id,title:id==='Orbit'?'Free camera. Drag to orbit, press again to reset.':label+' camera'}))
+},'',{value:id,title:id==='Orbit'?msg('Free camera. Drag to orbit, press again to reset.'):msg('{camera} camera',{camera:msg(label)})}))
 function pressed(b,v){if(b.getAttribute('aria-pressed')!==String(!!v))b.setAttribute('aria-pressed',!!v)}
 function cams(){
   const eyes=room?.s.minds?.[view]?view:null,follow=view==='Orbit'&&scene.following
@@ -218,15 +233,17 @@ function cams(){
     pressed(b,tracking?!!target&&follow===target:pov?!!target&&eyes===target:b.value===view&&!follow)
     if(!tracking&&!pov)continue
     const n=target
-    const label=tracking?(n?'Follow '+n:'Follow'):(n?n+'’s eyes':'Their eyes')
-    if(b.textContent!==label){text(b,label);b.title=label}
+    if(b.dataset.target===(n||''))continue
+    b.dataset.target=n||''
+    const label=tracking?(n?msg('Follow {name}',{name:n}):msg('Follow')):(n?msg('{name}’s eyes',{name:n}):msg('Their eyes'))
+    localize(b,label);localize(b,label,'title')
   }
 }
 function look(id){if(id!=='Orbit')scene.track(null);view=id;$('stage').classList.toggle('testing',id==='Test');const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
 
 // ---------- Tools ----------
 const tools=[['select','Select','Choose, and right-click for more'],['move','Move','Pick anybody or anything up and put it down'],['build','Build','Place blocks'],['dig','Remove','Take blocks and gadgets away'],['use','Use','Press switches and start gadgets'],['walk','Step in','Walk through the world yourself']]
-tools.forEach(([id,label,about],i)=>{const b=button('',()=>choose(id),'',{value:id,title:about+' ('+(i+1)+')'});b.append(icon(id),h('span',null,label),h('kbd',null,i+1));$('tools').append(b)})
+tools.forEach(([id,label,about],i)=>{const b=button('',()=>choose(id),'',{value:id,title:msg('{tip} ({key})',{tip:msg(about),key:String(i+1)})});b.append(icon(id),h('span',null,msg(label)),h('kbd',null,i+1));$('tools').append(b)})
 function choose(id){
   if(id==='walk')return room.send('inside',!room.h.inside)
   if(id==='build'&&current!=='build')show('build')
@@ -248,7 +265,7 @@ const facing=()=>{
 const spot=hit=>{const [x,y,z]=hit.next||[0,0,0];return hit.kind==='block'?{x:(x+.5)*B,y:y*B,z:(z+.5)*B}:{x:hit.point.x,y:hit.kind==='ground'||hit.kind==='scenery'?0:hit.point.y>.2?hit.point.y:0,z:hit.point.z}}
 const boxOf=(a,b,high)=>[a,[b[0],Math.max(a[1],b[1])+high-1,b[2]]]
 const openSamples=id=>materialPanel(app,id)
-$('tools').append(button([glyph('samples'),h('span',null,'Materials')],()=>openSamples(),'',{title:'Browse materials'}))
+$('tools').append(button([glyph('samples'),h('span',null,msg('Materials'))],()=>openSamples(),'',{title:msg('Browse materials')}))
 function picked(hit,{button:which,x,y,shift}){
   if(hit?.kind==='material')return openSamples(hit.id)
   $('menu').hidden=true
@@ -301,8 +318,8 @@ function touch(hit){
   if(hit.kind==='item')return room.send('body',hit.id==='football'?'kick':'take',hit.id==='football'?'blue goal':hit.id,you.held?'left':'right')
   if(you.held&&room.s.things?.some(q=>q.id===you.held))return room.send('body','fire',you.held)
 }
-const residentMenu=n=>[n,[['Open',()=>app.select(n)],['Talk to '+n,()=>{app.select(n,false);$('say').focus()}],['Stop',()=>room.send('stop',n)],['Set free',()=>room.send('free',n)],...handPaceItems(n),...(room.h.inside?[['Shake hands',()=>room.send('body','greet',n,'handshake')],['High five',()=>room.send('body','greet',n,'high five')],['Point at '+n,()=>room.send('body','point',n)]]:[]),['Follow with the camera',()=>app.follow(n)],['See through their eyes',()=>look(n)],['Pick up',()=>app.carry({kind:'resident',id:n})],['Send somewhere',()=>app.arm({kind:'send',who:n})]]]
-const groundMenu=hit=>{const at=spot(hit);return ['Here',[...(app.who?[['Send '+app.who+' here',()=>room.send('walk',app.who,at)]]:[]),['Everyone, come here',()=>room.send('walk','everyone',at,true)],['Put the flag here',()=>room.send('flag',at)],['Step in here',()=>room.send('inside',true,at)],['Build here',()=>{show('build');app.arm({kind:'build'})}],['Gadgets',()=>show('things')],['Look here',()=>app.goTo(at.x,at.z,10)]]]}
+const residentMenu=n=>[n,[[msg('Open'),()=>app.select(n)],[msg('Talk to {name}',{name:n}),()=>{app.select(n,false);$('say').focus()}],[msg('Stop'),()=>room.send('stop',n)],[msg('Set free'),()=>room.send('free',n)],...handPaceItems(n),...(room.h.inside?[[msg('Shake hands'),()=>room.send('body','greet',n,'handshake')],[msg('High five'),()=>room.send('body','greet',n,'high five')],[msg('Point at {name}',{name:n}),()=>room.send('body','point',n)]]:[]),[msg('Follow with the camera'),()=>app.follow(n)],[msg('See through their eyes'),()=>look(n)],[msg('Pick up'),()=>app.carry({kind:'resident',id:n})],[msg('Send somewhere'),()=>app.arm({kind:'send',who:n})]]]
+const groundMenu=hit=>{const at=spot(hit);return [msg('Here'),[...(app.who?[[msg('Send {name} here',{name:app.who}),()=>room.send('walk',app.who,at)]]:[]),[msg('Everyone, come here'),()=>room.send('walk','everyone',at,true)],[msg('Put the flag here'),()=>room.send('flag',at)],[msg('Step in here'),()=>room.send('inside',true,at)],[msg('Build here'),()=>{show('build');app.arm({kind:'build'})}],[msg('Gadgets'),()=>show('things')],[msg('Look here'),()=>app.goTo(at.x,at.z,10)]]]}
 // The free shape at the place under the mouse, resting on whatever is there.
 function planned(hit,exact){
   const f=checkForm({...app.form,x:0,y:0,z:0}),{lo,hi}=frameOf(f),snap=v=>exact?v:Math.round(v*4)/4,p=hit.point,q=[p.x,p.y,p.z]
@@ -345,16 +362,16 @@ function preview(){
 const middle=()=>{const b=$('world').getBoundingClientRect();return {clientX:b.left+b.width/2,clientY:b.top+b.height/2}}
 const aimed=()=>{const hit=scene.pick(middle());return hit?.name==='You'?scene.ground(middle()):hit}
 const turn={yaw:0,pitch:0,on:false,sent:0,dirty:false}
-async function grab(){try{await $('world').requestPointerLock()}catch{toast('Click into the world once more to look around with the mouse.')}}
+async function grab(){try{await $('world').requestPointerLock()}catch{toast(msg('Click into the world once more to look around with the mouse.'))}}
 document.addEventListener('pointerlockchange',()=>{const on=document.pointerLockElement===$('world'),p=room?.s.people?.You;turn.on=on;if(on&&p){turn.yaw=p.yaw;turn.pitch=p.pitch||0}$('cross').hidden=!(view==='Walk')})
 document.addEventListener('mousemove',e=>{if(!turn.on)return;turn.yaw+=e.movementX*.0023;turn.pitch=Math.max(-1.4,Math.min(1.4,turn.pitch-e.movementY*.0023));turn.dirty=true})
-const bodyButtons=[['Put down',()=>room.send('body','drop',undefined,'right')],['Use what I hold',()=>room.send('body','fire')],['Take what is offered',()=>{const n=Object.keys(room.s.minds).find(n=>room.s.people[n].offer==='You');return n?room.send('body','accept',n):toast('Nobody is offering you anything.')}],['Sit',()=>room.send('body','sit')],['Stand up',()=>room.send('body','stand')],['Get off',()=>room.send('body','off')],['Jump',()=>room.send('jump')],['Leave',()=>room.send('inside',false)]]
-for(const [label,run] of bodyButtons)$('body').append(button(label,run))
+const bodyButtons=[['Put down',()=>room.send('body','drop',undefined,'right')],['Use what I hold',()=>room.send('body','fire')],['Take what is offered',()=>{const n=Object.keys(room.s.minds).find(n=>room.s.people[n].offer==='You');return n?room.send('body','accept',n):toast(msg('Nobody is offering you anything.'))}],['Sit',()=>room.send('body','sit')],['Stand up',()=>room.send('body','stand')],['Get off',()=>room.send('body','off')],['Jump',()=>room.send('jump')],['Leave',()=>room.send('inside',false)]]
+for(const [label,run] of bodyButtons)$('body').append(button(msg(label),run))
 let wasInside=false
 function inside(){
   const on=!!room.h.inside;if(on===wasInside)return
   wasInside=on;$('body').hidden=!on;$('cross').hidden=!on;look(on?'Walk':'Orbit')
-  if(on){const p=room.s.people.You;turn.yaw=p.yaw;turn.pitch=p.pitch||0;toast('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.')}
+  if(on){const p=room.s.people.You;turn.yaw=p.yaw;turn.pitch=p.pitch||0;toast(msg('Click into the world to look around with the mouse. W A S D walks, Shift runs, Space jumps, Esc lets the mouse go.'))}
 }
 
 // ---------- Keys ----------
@@ -387,7 +404,7 @@ let speaking=0
 addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){layout.clean(on);computers?.setOpen(!on&&layout.visible('side')&&current==='computers');if(on)toast('Press H to bring the panels back.')}
+function clean(on){layout.clean(on);computers?.setOpen(!on&&layout.visible('side')&&current==='computers');if(on)toast(msg('Press H to bring the panels back.'))}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -409,11 +426,11 @@ async function poll(){
   if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),'none')
   meter('ram',m.ram,m.ramLimit)
   if(!loading){
-    const title=status.detail||'Open model controls',dot=$('mind').firstElementChild,cls='dot '+(status.ready?'on':'off')
-    if($('mind').title!==title)$('mind').title=title
+    const title=status.detail,dot=$('mind').firstElementChild,cls='dot '+(status.ready?'on':'off')
+    if(title){clearMessage($('mind'),'title');$('mind').title=title}else localize($('mind'),msg('Open model controls'),'title')
     if(dot.className!==cls)dot.className=cls
-    mindText(status.ready?status.label+' · '+status.minute+' thoughts a minute':status.demo?'Demo mode':'Model offline')
-  }else mindText(status.detail||'Loading the model…')
+    mindText(status.ready?msg('{model} · {count} thoughts a minute',{model:status.label,count:status.minute}):status.demo?msg('Demo mode'):msg('Model offline'))
+  }else mindText(status.detail||msg('Loading the model…'))
   refresh(panelsChanged)
 }
 const statusTimer=setInterval(poll,3000)
@@ -426,15 +443,27 @@ function renderRefresh(){
   const s=room.s;if(layout.visible('crew'))crew();inside();cams();door();if(layout.visible('crew'))health?.()
   document.querySelector('dialog.sample-picker[open]')?.sync?.()
   for(const b of $('manner').children)pressed(b,b.value===(room.h.settings.manner||'order'))
-  const sky=(room.h.sky||'')+(s.sky.sync?' The clock runs with your PC.':'');if($('clock').title!==sky)$('clock').title=sky;text($('clock'),((s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5)?'Day ':'Night ')+String(Math.floor(s.sky.hour)).padStart(2,'0')+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'))
+  const clock=$('clock'),sky=room.h.sky||'',sync=String(!!s.sky.sync)
+  if(clock.dataset.sky!==sky||clock.dataset.sync!==sync){
+    clock.dataset.sky=sky;clock.dataset.sync=sync
+    localize(clock,s.sky.sync?msg('{sky} {note}',{sky,note:msg('The clock runs with your PC.')}):sky,'title')
+  }
+  const day=s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5
+  const hour=Math.floor(s.sky.hour),minute=Math.floor(s.sky.hour%1*60),clockKey=`${day}/${hour}/${minute}`
+  if(clock.dataset.time!==clockKey){
+    clock.dataset.time=clockKey
+    localize(clock,msg(day?'Day {time}':'Night {time}',{time:dateMessage(Date.UTC(2000,0,1,hour,minute),{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'})}))
+  }
   const screens=status?.windows?.stream||0,program=s.show?.production?.screen||'live'
   if(output.dataset.linked!==String(!!screens))output.dataset.linked=String(!!screens)
-  text(output.lastChild,screens?cap(program)+' · '+screens:'Preview only')
+  const outputState=`${program}/${screens}`
+  if(output.dataset.state!==outputState){output.dataset.state=outputState;text(output.lastChild,screens?msg('{screen} · {count}',{screen:cap(program),count:screens}):msg('Preview only'))}
   const speed=room.h.settings.speed||1;for(const b of $('pace').querySelectorAll('button'))pressed(b,b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
-  const slowed=!!room.h.speechSlow&&speed>1.02&&(room.h.worldSpeed??speed)<speed-.03,world=Number.isInteger(speed)?String(speed):speed.toFixed(1)
-  text(paceStatus,'World '+world+'×'+(slowed?' · slowed for speech':''))
+  const slowed=!!room.h.speechSlow&&speed>1.02&&(room.h.worldSpeed??speed)<speed-.03,world=Math.round(speed*10)/10,paceKey=`${world}/${slowed}`
+  if(paceStatus.dataset.rate!==paceKey){paceStatus.dataset.rate=paceKey;text(paceStatus,msg(slowed?'World {speed}× · slowed for speech':'World {speed}×',{speed:world}))}
   for(const b of $('tools').children)pressed(b,b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
-  text($('tools').querySelector('[value="walk"] span'),room.h.inside?'Step out':'Step in')
+  const walk=$('tools').querySelector('[value="walk"] span'),insideNow=String(!!room.h.inside)
+  if(walk.dataset.inside!==insideNow){walk.dataset.inside=insideNow;localize(walk,room.h.inside?msg('Step out'):msg('Step in'))}
   if(updatePanels&&layout.visible('side'))panels.refresh()
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
@@ -460,10 +489,10 @@ room=connect(key,{
   },error:toast,note:toast,
   state(v,why){
     $('cover').className=v==='live'?'off':''
-    text($('coverText'),v==='denied'?'This window belongs to an earlier session. Close it and start the Egg again.':v==='live'?'':why||'Reconnecting…')
+    text($('coverText'),v==='denied'?msg('This window belongs to an earlier session. Close it and start the Egg again.'):v==='live'?'':why||msg('Reconnecting…'))
     if(v==='live')poll()
   },
-  closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
+  closed(){$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
 })
 const stopPageRecorder=watchViewer(room,'studio')
 addEventListener('pagehide',stopPageRecorder,{once:true})
@@ -482,7 +511,7 @@ panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Compu
 health=installStudio(app,panels,actions)
 for(const [id,label,pic] of panels.list){
   if(panels.nested.includes(id))continue
-  const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab'});b.title='Open '+label;b.append(glyph(pic),label);$('tabs').append(b)
+  const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab',title:msg('Open {panel}',{panel:msg(label)})});b.append(glyph(pic),localize(document.createTextNode(''),msg(label)));$('tabs').append(b)
 }
 app.quality();hint();cams()
 
