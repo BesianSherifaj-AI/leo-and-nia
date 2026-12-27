@@ -244,7 +244,7 @@ gl_FragColor=vec4(c,1.);
   parts.gallery=frames
 
   // ---------- Light ----------
-  const lampLight=new T.PointLight(0xffc27a,8,9,1.7);lampLight.position.set(solids.lamp.x+.12,1.72,solids.lamp.z+.1);room.add(lampLight)
+  const lampLight=new T.PointLight(0xffd9ae,8,9,1.7);lampLight.position.set(solids.lamp.x+.12,1.72,solids.lamp.z+.1);room.add(lampLight)
   const hang=new T.PointLight(0xffdaab,20,14,1.6);hang.name='eggPendant';hang.position.set(0,3.46,0);room.add(hang)
   const accents=[0,1].map(()=>{const l=new T.PointLight(0xffffff,0,9,1.6);room.add(l);return l})
   const strip=basic(0xffe6bd,{fog:false})
