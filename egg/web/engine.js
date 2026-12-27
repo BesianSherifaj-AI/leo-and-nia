@@ -26,6 +26,7 @@ import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {muscleAction,observeMuscles} from './muscles.js'
 import {freshCast} from './cast.js'
+import {upgradeVoices} from './voicesettings.js'
 import {surfaceBelow,noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 import {slope,near as formsNear,formAt} from './forms.js'
 import {owns,support} from './mechanics.js'
@@ -34,6 +35,7 @@ import * as workshop from './workshop.js'
 import {wayIn} from './siteSurvey.js'
 export function upgrade(s){
   recoverSaved(s)
+  upgradeVoices(s.cast)
   upgradeLife(s)
   workshop.init(s)
   initPhones(s)

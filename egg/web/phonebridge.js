@@ -3,6 +3,7 @@
 import {host,names,mailbox,mark,send,call,callLine,callOf,inHand,initPhones,ok,fail,changed} from './messages.js'
 import {connectPhone} from './phoneworld.js'
 import {phoneDisplays,screenImage} from './phonescreen.js'
+import {voiceRequest} from './voicesettings.js'
 
 export function hostPhone(s){
   const c=callOf(s,host)
@@ -47,9 +48,10 @@ export function hostInput(s,speak){
 export function phoneBridge(s,{eyes,drawing,api,post}){
   initPhones(s)
   const speak=async(m,listener)=>{
-    const id='note-'+crypto.randomUUID(),v=s.cast?.[m.from]?.voice||{}
+    const id='note-'+crypto.randomUUID()
     try{
-      const r=await api('speak',{id,who:m.from,text:m.text,name:v.name,rate:v.rate,pitch:v.pitch})
+      let r=await api('speak',voiceRequest(s.cast?.[m.from],{id,who:m.from,text:m.text}))
+      if(r.pending)r=await api('speak',{continuation:r.retry||id})
       if(!r.ok)throw Error('Voice unavailable.')
       if(listener===host)post('H',{host:{phoneClip:id}})
       else {s.phoneClip={id,at:s.time,who:listener};changed(s)}

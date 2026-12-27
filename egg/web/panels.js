@@ -3,7 +3,7 @@ import {stagePanel} from './stagepanel.js'
 import {motionSettings} from './eye-memory.js'
 import {editor} from './benchpanel.js'
 import {computerPanel} from './deskpanel.js'
-import {askVoices} from './voiceoffer.js'
+import {voiceControls} from './voicepanel.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
@@ -110,7 +110,6 @@ export function createPanels(app){
     const book=c.list(()=>m().book.length?m().book.map((r,i)=>{const line=h('input',{value:r.text,maxLength:300,'aria-label':'Note '+(i+1)});line.onchange=()=>send('book',n,'edit',i,line.value);return h('li',null,h('div',null,line),small('close',()=>send('book',n,'drop',i),'Remove'))}):h('li.empty',null,'Empty. They write here when something is worth remembering.'),()=>JSON.stringify(m().book))
     const hold=h('select',{'aria-label':'Object'},things_.map(id=>h('option',{value:id},nameOf(id)))),say=h('input',{placeholder:'They say exactly this out loud',maxLength:240,'aria-label':'Words to say'}),speak=h('form.row',null,say,h('button',null,'Host override · Say it'))
     speak.onsubmit=e=>{e.preventDefault();if(say.value.trim())send('resident','say',n,say.value);say.value=''}
-    const status=app.status(),voices=[['','Automatic voice'],...(status?.voices||[]).map(v=>[v,v.replace(/^Microsoft /,'')])]
     return [h('h2',{style:{'--who':tone(n)}},h('span.face',null,n[0]),title),
       group('Right now',now,last,h('div.chips',null,button('Stop',()=>send('stop',n)),button('Set free',()=>send('free',n)),button('Follow',()=>app.follow(n)),button('Their eyes',()=>app.look(n)),button('Pick up',()=>app.carry({kind:'resident',id:n})),button('Bring to me',()=>app.bring(n)),button('Send somewhere',()=>app.arm({kind:'send',who:n})))),
       group('Orders and plans',tasks,add,note('They finish your orders from top to bottom and rest or choose freely afterwards.')),
@@ -126,8 +125,7 @@ export function createPanels(app){
       group('Look',h('div.chips',null,paint('skin','Skin'),paint('hair','Hair'),paint('shirt','Top'),paint('pants','Trousers'),paint('tag','Name')),
         c.pick('Outfit',outfits.map(v=>[v,cap(v)]),()=>cast().look.outfit||'casual',v=>edit({look:{outfit:v}})),
         c.pick('Body',[['',n==='Leo'||n==='Nia'?'Original':'By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick('Hair style',styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider('Size',{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
-      group('Voice',c.pick('Speaking voice',voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider('Speed',{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider('Pitch',{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak,
-        status?.voiceSetup?.needed&&button('Install natural voices',()=>askVoices(status.voiceSetup,app.room,app.toast),'quiet')),
+      group('Voice',...voiceControls(c,app,cast,voice=>edit({voice})),speak,button('Voice preview',app.openVoices,'quiet')),
       group('Hands',hands,row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),
       group('Move out',note(n+' leaves with all memories. Buildings and drawings stay.'),sure('Remove '+n,()=>{app.select(null);send('resident','drop',n)}))]
   }
@@ -311,6 +309,7 @@ export function createPanels(app){
       group('This window',c.pick('Picture quality',[['low','Light, for streaming and gaming'],['mid','Good'],['high','Best']],()=>p.quality,v=>{keep('quality',v);app.quality()}),c.toggle('Name tags here',()=>p.tags,v=>{keep('tags',v);app.quality()})),
       group('Speaking to them',c.pick('My language',[['','Find out by itself'],['en','English'],['sq','Albanian'],['de','German'],['it','Italian'],['es','Spanish'],['fr','French'],['pt','Portuguese'],['tr','Turkish'],['pl','Polish'],['ru','Russian'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['ar','Arabic'],['hi','Hindi']],()=>p.speech||'',v=>{keep('speech',v);room.speech=v}),c.toggle('Send push-to-talk at once',()=>p.sayNow,v=>keep('sayNow',v),'Off: the words wait in the message box, so that you can change them'),note('Click the microphone next to the message box, or hold V while you speak. The recording stays on this PC.')),
       group('Sound in this window',volume('master','Everything'),volume('voice','Voices'),volume('piano','Piano'),volume('effects','World sounds'),volume('music','Background music'),
+        button('Resident voices',app.openVoices,'quiet'),
         c.toggle('Live microphone',()=>p.liveMic,app.liveMicrophone,'Transcribes into the message box on this PC.'),
         c.pick('Live microphone auto-send',[...Array.from({length:10},(_,i)=>[(i+1)*1000,(i+1)+' s']),['never','Never']],
           ()=>p.liveMicDelay,v=>app.liveMicDelay(v==='never'?v:Number(v)),'After silence, sends when the message box is unfocused. Escape cancels.')),

@@ -4,13 +4,24 @@ import {mouthAt} from './voiceplay.js'
 import {retime} from './express.js'
 import {piece} from './lines.js'
 import {pace as worldPace} from './stagebeat.js'
+import {voiceRequest} from './voicesettings.js'
 
 export function createSpeech(s,api){
   const clips=new Map()
   let current,pace
+  async function request(data,alive,retries){
+    let reply=await api('speak',data),id=data.id||data.continuation
+    for(let i=0;i<retries&&reply?.pending&&alive();i++){
+      id=reply.retry||id
+      reply=await api('speak',{continuation:id})
+    }
+    return {reply,id}
+  }
   async function follow(id,clip){
-    while(clip.next&&clips.get(id)===clip){
-      const reply=await api('speak',{continuation:clip.next}).catch(()=>null)
+    const seen=new Set()
+    while(clip.next&&clips.get(id)===clip&&!seen.has(clip.next)&&seen.size<383){
+      seen.add(clip.next)
+      const {reply}=await request({continuation:clip.next},()=>clips.get(id)===clip,2).catch(()=>({}))
       if(clips.get(id)!==clip)return
       const part=reply?.timeline
       if(part){
@@ -25,16 +36,16 @@ export function createSpeech(s,api){
       const c=s.caption?.other?.key===id?s.caption.other:s.caption
       if(c?.key===id)retime(s,c,clip)
     }
+    clip.next=undefined
   }
   function speak(row,tone){
     if(s.settings.voice===false)return
     if(tone?.some(t=>t?.overlap===1))row.overlap=true
-    const id=s.session.slice(0,8)+'-'+row.id,v=s.cast[row.who]?.voice||{}
-    const member=s.cast[row.who]
-    return api('speak',{id,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch,tone,
-      age:member?.age,size:member?.look?.size}).then(result=>{
+    const id=s.session.slice(0,8)+'-'+row.id
+    const alive=()=>s.lines2?.includes(row)
+    return request(voiceRequest(s.cast[row.who],{id,who:row.who,text:row.text,tone}),alive,1).then(({reply:result,id})=>{
       // A late or unavailable recording must not begin halfway through a silent caption.
-      if(result.ok&&result.timeline&&s.lines2?.includes(row)){
+      if(result?.ok&&result.timeline&&alive()){
         row.key=id
         clips.set(id,result.timeline)
         if(result.timeline.next){

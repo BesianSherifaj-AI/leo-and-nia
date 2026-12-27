@@ -7,6 +7,7 @@ import {mountEditor} from './worldeditor.js'
 import {arenaPanel} from './arenaPanel.js'
 import {importModel,exportGLB,exportSTL} from './modellerIO.js'
 import {importParts,screens,themes} from './studiowire.js'
+import {voicePanel} from './voicepanel.js'
 
 function models(c,app,show){
   const {room}=app,doc=()=>room.s.desk?.app==='model'?room.s.desk.doc:null
@@ -73,12 +74,7 @@ export function extendPanels(base,app,actions){
   base.nested=Object.keys(secondary)
   const catalog=[...base.list.filter(([id])=>id in secondary).map(([id,label,pic])=>[id,label,pic,secondary[id]]),...extra]
   const open=base.open.bind(base),refresh=base.refresh.bind(base)
-  let editor,resident,emptyChat,dressing
-  const pickPerson=(n,section)=>{app.select(n);resident?.pick(section)}
-  const selectList=(c,section)=>group('Choose a resident',c.list(()=>{
-    const people=Object.keys(room.h.minds||room.s.minds||{})
-    return people.length?people.map(n=>button([portrait(n),n,icon('down')],()=>pickPerson(n,section),'person-link')):note('Add a resident to begin.')
-  },()=>Object.keys(room.h.minds||room.s.minds||{}).join(),'div.person-list'))
+  let editor,resident,emptyChat,dressing,voices
   const garage=()=>carKey({code:'KeyG'},room,app.toast)
   const pages={
     dressing:c=>{
@@ -86,7 +82,10 @@ export function extendPanels(base,app,actions){
       c.bind(dressing.refresh)
       return dressing.root
     },
-    voices:c=>[selectList(c,'Voice'),group('Studio sound',button('Volume controls',()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))],
+    voices:c=>{
+      voices=voicePanel(c,app)
+      return [voices.body,group('Studio sound',button('Volume controls',()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))]
+    },
     editor:()=>h('div.editor-host'),
     phone:()=>group('Messages',button('Open phone',actions.phone,'main')),
     materials:()=>group('Surface library',button('Open materials',actions.materials,'main')),
@@ -115,6 +114,8 @@ export function extendPanels(base,app,actions){
   make.stream=c=>{const items=stream(c);items.splice(1,0,streamControls(c,app));return items}
   base.residentSection=title=>{if(!resident)show('person');resident?.pick(title)}
   base.open=(id,root)=>{
+    voices?.stop()
+    voices=null
     dressing?.dispose();dressing=null
     editor?.dispose();editor=null;resident?.dispose();resident=null;emptyChat=null
     open(id,root)
@@ -144,6 +145,9 @@ export function extendPanels(base,app,actions){
   }
   base.refresh=()=>{refresh();editor?.update();resident?.refresh();emptyChat?.()}
   base.preview=s=>resident?resident.preview(s):s
-  base.clearPreview=()=>resident?.clearPreview()
+  base.clearPreview=()=>{
+    resident?.clearPreview()
+    voices?.stop()
+  }
   return base
 }

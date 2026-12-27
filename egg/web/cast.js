@@ -1,6 +1,7 @@
 // Who lives here. The host may add up to thirty residents and change every one of them.
 import {selection} from './garmentState.js'
 import {portraitLook} from './headlook.js'
+import {voiceSelection} from './voicesettings.js'
 export const MOST=30
 export const outfits=['casual','sporty','evening']
 import {hairStyles as styles,savedHairStyle} from './hair-choice.js'
@@ -37,7 +38,7 @@ export function look(o={}){
     ...(o.beard!=null?{beard:o.beard===true?14:Math.max(0,Math.min(54,Number(o.beard)||0))}:{}),
     style:styles.includes(cut)?cut:styles[Math.floor(Math.random()*styles.length)],size:Math.max(.7,Math.min(1.2,Number(o.size)||1)),tag:color(o.tag)||color(o.shirt)||null,...(['man','woman'].includes(o.body)?{body:o.body}:{})}
 }
-export const voice=(o={})=>({name:text(o?.name,80),rate:Math.max(-6,Math.min(6,Math.round(Number(o?.rate)||0))),pitch:Math.max(-10,Math.min(10,Math.round(Number(o?.pitch)||0)))})
+export const voice=(o={})=>({name:text(o?.name,80),rate:Math.max(-6,Math.min(6,Math.round(Number(o?.rate)||0))),pitch:Math.max(-10,Math.min(10,Math.round(Number(o?.pitch)||0))),...voiceSelection(o)})
 export function checkName(s,raw){
   const name=text(raw,16)
   if(!/^\p{L}[\p{L}\p{N}' -]{0,15}$/u.test(name))throw Error('A name starts with a letter and has at most 16 characters.')

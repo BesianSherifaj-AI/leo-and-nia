@@ -1,0 +1,119 @@
+[
+  {
+    "name": "Kokoro Shqip",
+    "licence": "Apache-2.0",
+    "group": "runtime",
+    "path": "kokoro-shqip/",
+    "source": "https://huggingface.co/llafazani/kokoro-shqip/resolve/d5a6ca48bcec92277ee34e68e7ab1bdfc8efffc1/",
+    "files": {
+      "LICENSE": [11357, "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"],
+      "NOTICE": [331, "dd04be69a1c8629e2f43e14f7f0e1ff886816a06aaef21f6a6ff709170969d21"],
+      "README.md": [3521, "e32dff35cb63d665a82ea00746a87c7b680eb558fef0fe1698470686682f826e"],
+      "albanian_g2p.py": [4174, "a0ff4cdb06a55677f0f2f01b02539f0607c9b529fd3a80387c676ddd25f31492"],
+      "albanian_text.py": [27102, "dcb0f6ac0532f5b5c1a880d220ec8e68b721d767e3dec80e322ac9ddbf9c5e07"],
+      "config.json": [2351, "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f"],
+      "lexo.py": [14048, "b27786c3da32f69d1e36459cf542173bf711b59d4471b06e50a705a6fe52466d"],
+      "onnx/agon.npy": [522368, "c766b09f66d6bf5673f360fdd5889550887fbe250db66777f3228ca3e11c6f5c"],
+      "onnx/dardan.npy": [522368, "28b7b95221684b2dfdc3db9954349780e08ebc0a3b8ef4838ec7271c69867e66"],
+      "onnx/llafazani_decoder.onnx": [213815126, "53cae67a6cdded831f07486a472c4b9cab3633f3c741ab050cf99fc709982b67"],
+      "onnx/llafazani_text.onnx": [112050400, "94e36c80cfefb77db1ce6840e652df7f02b6221e07ba818f63872ea4cb62ae14"],
+      "onnx/vocab.json": [1144, "70abefbe8a1c8865e43e0a43bbdc25b91a33e4aa053479d443ccf23e20a59e5d"]
+    }
+  },
+  {
+    "name": "ZONOS3-Mini",
+    "licence": "Apache-2.0",
+    "group": "runtime",
+    "path": "ZONOS3-Mini/",
+    "source": "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/8843977b1f3340c2bd8d7082692809ad5189e33c/",
+    "files": {
+      "README.md": [19393, "a079fe7c365765ed8f9a7bc15cee7ed77e974db1f0a567e607141360a0710a5f"],
+      "gguf/backbone-ptq.gguf": [663150624, "66fceb6d73a8c30bde80249e4112bb308380ab7f3384fa11c8e4048115e4ceec"],
+      "gguf/spk-encoder.gguf": [45385728, "9539f340b70be246005403b9c254732e180e85e0b3c57fb1973f0d6bc6c59bdc"],
+      "gguf/steer.gguf": [204960, "6e8e3f86e89a09801ce083b9286f43263ec696acfaff72e25aca537aa9efa90c"],
+      "gguf/zac-keep2.gguf": [452325440, "834e5b70b88294afc3c702a478487e0664dcc6b574c16fc6167d72444aabeafd"]
+    }
+  },
+  {
+    "name": "Omnilingual ASR",
+    "licence": "Apache-2.0",
+    "group": "runtime",
+    "path": "sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/",
+    "source": "https://huggingface.co/csukuangfj/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/6abf1ece20cd2308bdb7d13cd78ec1c44fa4c094/",
+    "files": {
+      "LICENSE": [581, "a70a523bafbb595c2844104feb313d204904dac91c3d186c05f22a10a71c7a94"],
+      "README.md": [10895, "7d6df9f793173c8dab19932937e4c038f0e73b9eb2af831eea6b67fcb4b5af11"],
+      "model.int8.onnx": [365352120, "e7c4e54ee4c4c47829cc6667d5d00ed8ea7bef1dcfeef0fce766f77752a2726c"],
+      "tokens.txt": [86423, "a7a044c52cb29cbe8b0dc1953e92cefd4ca16b0ed968177b6beab21f9a7d0b31"]
+    }
+  },
+  {
+    "name": "Rapsod Small",
+    "licence": "Apache-2.0",
+    "group": "judge",
+    "path": "rapsod-small/",
+    "source": "https://huggingface.co/alitinart/rapsod-small/resolve/53a257f9fd734c1b4220aefb960e115c4146e23b/",
+    "files": {
+      "LICENSE": [11357, "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"],
+      "README.md": [1878, "6ad54a9ac2426a2e0160bd1b210257bed4db6d90d37388006cb0d21f7adc8979"],
+      "config.json": [1302, "9f8b0e02d920b2035fcc36f29c1f2fcc7367c8b1e8a180a1fcea44932e411214"],
+      "generation_config.json": [4865, "d675f8b8721645acf7f1b5d4649aa638c4f2421705f7d468a809995edb6ac066"],
+      "model.safetensors": [966995080, "f6f33f4cbff760b44f5f576e21b3fbb84748da0fdae3d0d2ff75a38563f3cb36"],
+      "preprocessor_config.json": [329, "3e4dc53c73e7e3954fc4435034f5027733c61d7c123b38bbd1461598fd8503ef"],
+      "processor_config.json": [426, "0ddb6d4341f4f0f0373c0243b9a8a60f914e90ea2794f5833e4a2c389f54e69f"],
+      "tokenizer.json": [3931230, "951023807cdcff8ee3a747b26e810e64cb012ee523d82c1c50f11f0ba1d8652c"],
+      "tokenizer_config.json": [2254, "4ec992434774c0aed086156d080d6d3a036fa4d5f5efe7ab2b18617bde0bdd42"]
+    }
+  },
+  {
+    "name": "Whisper Large v3 Turbo",
+    "licence": "MIT",
+    "group": "judge",
+    "path": "whisper-large-v3-turbo/",
+    "source": "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/",
+    "files": {
+      "README.md": [21196, "aaef74a740faca90fa1899c4233ebe17f2093b9846d0acf16d9131bf650e9585"],
+      "added_tokens.json": [34648, "3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0"],
+      "config.json": [1256, "c5b526b3e3cd64cd8940dabb45e8ba726629e22d8ed389c29b552f9140daf04a"],
+      "generation_config.json": [3772, "cce11bfe3aaa6ae9e072ea2637caaec8795e68d9b67e655a5af16ee509681a4c"],
+      "merges.txt": [493869, "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"],
+      "model.safetensors": [1617824864, "542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1"],
+      "normalizer.json": [52666, "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"],
+      "preprocessor_config.json": [340, "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"],
+      "special_tokens_map.json": [2186, "baea4ea09372eb4fca86b4e4346139fd73cb807d5087e9de0948e971739c3e74"],
+      "tokenizer.json": [2710337, "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"],
+      "tokenizer_config.json": [282843, "844b642c73a91359722f47b35705f7174686df33d252695d8572cf9ac03a6389"],
+      "vocab.json": [1036558, "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"]
+    }
+  },
+  {
+    "name": "ZONOS3-Mini source",
+    "licence": "MIT",
+    "group": "runtime",
+    "path": "",
+    "source": "https://codeload.github.com/Zyphra/ZONOS3-Mini/zip/9d9dfaae33f8b8303f22966e7b047fb976f261b2",
+    "files": {
+      "zonos-src.zip": [41765597, "b40cfd07aa5b17432af6470fc376a466476c240fc90480b540e5a2f2f697013c"]
+    }
+  },
+  {
+    "name": "ggml source",
+    "licence": "MIT",
+    "group": "runtime",
+    "path": "",
+    "source": "https://codeload.github.com/ggml-org/ggml/zip/a05c9922613c6a2230dbb1d0de679519ecafb4f0",
+    "files": {
+      "ggml.zip": [5541452, "9d3c1811a823e0913b2c6141b60d79ead3fc0e1cb911d07c43e281f731172c73"]
+    }
+  },
+  {
+    "name": "FuseAlign source (alignment investigation)",
+    "licence": "Apache-2.0",
+    "group": "evidence",
+    "path": "",
+    "source": "https://codeload.github.com/Zyphra/fusealign-multilingual/zip/64d311875e55e797dafae2a7c3b0c1e45967459f",
+    "files": {
+      "fusealign-multilingual.zip": [347113, "6257626b242cb5a3abf6208ab446046afbdc483dbdc64afdef4c6894a5f7d5c4"]
+    }
+  }
+]
