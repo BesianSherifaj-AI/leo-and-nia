@@ -328,13 +328,13 @@ test('water words find the water pins, and a face takes two numbers',()=>{
   assert.throws(()=>sheet([...wet,'add b battery on t top','wire b.plus p.in']),/p\.in/)
   assert.throws(()=>sheet(['add f frame','add l lamp on f top 0 0.08 0']),/on f top takes two numbers, across and along that face in metres\. This has 3\./)
 })
-test('a water machine in plain words: sizes are named, a stopped test gives only its reason, the third sheet runs',()=>{
+test('a water machine in plain words: sizes are named, a stopped test gives its reason first, the third sheet runs',()=>{
   const parts='add tank tank 0 0.5 0; add pump pump 0 0 0.3; add valve valve 0 0 0.6; add sprinkler sprinkler 0 0.5 0.6; add battery battery 0.3 0.3 -0.3; '
   const flow='wire tank.out pump.in; wire pump.out valve.in; wire valve.out sprinkler.in; '
   const ask=text=>{const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15});return workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]})}
   assert.match(ask('new assembly wet; '+parts+'test').text,/exceeds table 0\.62 m on Z\. The size follows the name in new assembly: hand 0\.34 m, table 0\.62 m, big 1\.5 m/)
   const open=ask('new assembly wet big; '+parts+'add chip chip 0.3 0.3 0; add tap tap 0.2 0.3 0.6; power battery pump valve chip; '+flow+'test; build').text
-  assert.match(open,/tap needs fluid/);assert.doesNotMatch(open,/optional/)
+  assert.match(open,/before test\.\ntap needs fluid[^]*optional/)
   const done=ask('new assembly wet big; '+parts+'add s switch 0.3 0.3 0; power battery pump valve s; '+flow+'wire s.out valve.in; wire s.out pump.in; test; save')
   assert.equal(done.ok,true,done.text)
 })
