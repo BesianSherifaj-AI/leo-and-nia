@@ -142,7 +142,18 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
       const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
     fill:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
     clear:(a,kw)=>{const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);return area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])},
-    remove:(a,kw)=>world.clear(a.length===3?[...a,...a]:a,kw),
+    remove:(a,kw)=>{
+      // The same order as fill: a block named first limits it to that block.
+      const only=typeof a[0]==='string'&&!Number.isFinite(Number(a[0]))?kind(a[0]):null
+      if(only!==null)a=a.slice(1)
+      if(a.length===3)a=[...a,...a]
+      if(!only)return world.clear(a,kw)
+      const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']),p=[at(o.x1,ROOM.w,'x'),at(o.y1,ROOM.h,'y'),at(o.z1,ROOM.d,'z')],q=[at(o.x2??o.x1,ROOM.w,'x'),at(o.y2??o.y1,ROOM.h,'y'),at(o.z2??o.z1,ROOM.d,'z')],see=observe(),found=[]
+      for(let y=Math.min(p[1],q[1]);y<=Math.max(p[1],q[1]);y++)for(let z=Math.min(p[2],q[2]);z<=Math.max(p[2],q[2]);z++)for(let x=Math.min(p[0],q[0]);x<=Math.max(p[0],q[0]);x++)if(see.at(x,y,z)===only)found.push([x,y,z])
+      if(!found.length)print('remove: no '+blockLabel(only)+' stands in that box.')
+      for(const c of found)set('',...c)
+      return null
+    },
     line:(a,kw)=>{const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2']),k=kind(o.kind),p=[o.x1,o.y1,o.z1].map(v=>need(v,'the place')),q=[o.x2,o.y2,o.z2].map(v=>need(v,'the place')),m=Math.max(1,...p.map((v,i)=>Math.abs(q[i]-v)));if(m>200)throw Error('that line is too long');for(let i=0;i<=m;i++)set(k,...p.map((v,j)=>Math.round(v+(q[j]-v)*i/m)));return null},
     sphere:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let i=-Math.ceil(r);i<=r;i++)for(let j=-Math.ceil(r);j<=r;j++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,j,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},
     cylinder:(a,kw)=>{const o=pick(a,kw,['kind','x','y','z','radius','height','hollow']),k=kind(o.kind),r=Math.min(32,need(o.radius,'the radius')),h=Math.min(ROOM.h,need(o.height,'the height')),[x,y,z]=[o.x,o.y,o.z].map(v=>need(v,'the place'));for(let j=0;j<h;j++)for(let i=-Math.ceil(r);i<=r;i++)for(let l=-Math.ceil(r);l<=r;l++){const d=Math.hypot(i,l);if(d<=r+.3&&(!o.hollow||d>r-.8))set(k,Math.round(x+i),Math.round(y+j),Math.round(z+l))}return null},

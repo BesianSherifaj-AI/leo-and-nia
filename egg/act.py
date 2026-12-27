@@ -184,7 +184,8 @@ def _activities(c, options=START, field="together"):
     starting = options is START
     if starting:
         options = available(c)
-    lines = [f"{value} target: {', '.join(ids)}" for value in options if (ids := _targets(c, value))]
+    lines = [f"{value} target: {', '.join(ids)}" + (" (opens your own building again, without target new ground)" if activity_key(c, value) == "site" else "")
+             for value in options if (ids := _targets(c, value))]
     if starting:
         lines.insert(0, "Use the requested name even if uncertain. Never substitute a different person or thing. "
                         "Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")

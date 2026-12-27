@@ -20,7 +20,7 @@ export function makerInput(s,n,r){
     return {message:'Editor check only. '+result.text,error:!result.ok}
   }
   if(!op&&isSheet(text))return {request:sheetRequest(s,n,text,r.do)}
-  const match=/^(?:set\s+)?(?:([\w-]+)\.)?([A-Za-z][\w-]*)(?:\s*=\s*|\s+)(on|off|[-+]?(?:\d*\.?\d+))\s*;?$/i.exec(text)
+  const match=/^(?:set\s+)?(?:([\w-]+)\.)?([A-Za-z][\w-]*)(?:\s*=\s*|\s+)(on|off|[-+]?(?:\d*\.?\d+))\s*(?:[;\n]\s*test\s*)?;?$/i.exec(text)
   if(!match||r.do==='build it')return
   const [,thing,part,raw]=match
   const candidates=availableControls(s,n).filter(c=>(!thing||thing===c.thing)&&part===c.part)

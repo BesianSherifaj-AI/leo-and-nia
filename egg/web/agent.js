@@ -6,7 +6,7 @@ import {isMachine} from './circuits.js'
 import {land,worldLandmarks,landmarks,pitch,boardSpots,stations,trees,campfire,pond,makers,lots,liesOn,treeHidden,onArena} from './places.js'
 import {zone} from './nav.js'
 import {blockLabel} from './blockkit.js'
-import {mapLetter,B,cell,index,spot,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
+import {siteKey,mapLetter,B,cell,index,spot,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
 import {cutOff} from './power.js'
 import {arenaInfo} from './arena.js'
 import {placeOf,byId,whereIs} from './open.js'
@@ -665,7 +665,14 @@ export function openPolicies(k){
         const with_=a.mate&&doing(s,a.mate)
         if(a.guest&&with_?.kind==='site'){if(!with_.make)return wait(.6);a.make=with_.make;return wait(.1)}
         const old=a.join&&s.grid.makes.find(q=>q.id===a.join||q.name===a.join)
-        if(old?.open){a.make=old.id;return wait(.1)}
+        if(old?.open){a.make=old.id;a.windowStart=old.turn;return wait(.1)}
+        // A building of one's own, chosen by its name, is opened again as it stands.
+        const own=a.pick&&s.grid.makes.find(q=>q.by===n&&siteKey(q)===a.pick)
+        if(own){
+          if(!own.open){own.open=true;own.done=false;own.log.push('- Opened again.');s.heavy++}
+          a.make=own.id;a.windowStart=own.turn
+          return wait(.1)
+        }
         if(a.join)return {fail:'That project is no longer open'}
         const spot=siteFor(s,s.flag&&(a.pick==='flag'||a.host)?s.flag:p,a.roomy?SIZES:[SITE],true)
         if(!spot)return {fail:'There is no free building ground left'}

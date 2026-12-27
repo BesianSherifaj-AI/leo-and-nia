@@ -7,6 +7,8 @@ import {extendCatalogue,section} from './blockcatalog.js'
 import {bindTypes,resolveBlock,react,blockLabel} from './blockkit.js'
 import {formAt,topAt,near as formsNear} from './forms.js'
 
+// How a resident names a building ground, the same words when it is listed and when it is chosen.
+export const siteKey=m=>String(m.id)+' · '+String(m.name||m.idea||'Unnamed').replace(/[\s,]+/g,' ').trim().slice(0,60)
 export const B=.5,TOP=40,REACH=4.6
 // north, east, south, west, up, down
 export const dirs=[[0,0,-1],[1,0,0],[0,0,1],[-1,0,0],[0,1,0],[0,-1,0]]

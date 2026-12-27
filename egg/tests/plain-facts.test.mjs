@@ -14,6 +14,8 @@ import {checkBlock} from '../web/blockkit.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
+import {makerInput} from '../web/makerInput.js'
+import {begin,next,targetsByActivity} from '../web/agenda.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
@@ -353,4 +355,52 @@ test('a close look at an own lamp says how it is switched, and using it does tha
   assert.match(run({do:'examine',what:'desk light'}),/It is off now, use desk light at nothing switches it on/)
   assert.match(run({do:'use',what:'desk light',at:'desk light'}),/desk light is on/)
   assert.match(run({do:'examine',what:'desk light'}),/It is on now, use desk light at nothing switches it off/)
+})
+test('a sheet with test, save and build in the middle or twice is read as one design',()=>{
+  const ops=t=>sheet(lines(t),null,{},[]).map(q=>q.op)
+  const lamp='new assembly lamp; add f frame; add b battery on f top; add sw lever on f top 0.1 0; add l lamp on f top -0.1 0; power b l sw; wire sw.out l.in; '
+  const plain=ops(lamp+'test; save; build')
+  assert.deepEqual(ops(lamp+'test; save; build; test; save; build'),plain)
+  assert.deepEqual(ops('new assembly lamp; add f frame; build; add b battery on f top').slice(-4),['add','connect','save','build'])
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:lamp+'build; test; save; build'}]})
+  assert.equal(r.ok,true,r.text);assert.ok(r.job);assert.match(r.text,/ran once/)
+})
+test('a wheel put on an end of an axle sits on its shaft, and a wheel without a shaft is named',()=>{
+  const joined=t=>sheet(lines(t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  const base='new assembly car; add fr frame; add a axle on fr bottom 0.05 0; '
+  assert.deepEqual(joined(base+'add w1 wheel on a a; add w2 wheel on a right').slice(-2),['a.a w1.shaft','a.b w2.shaft'])
+  assert.deepEqual(joined(base+'add w1 wheel on fr left 0 0').slice(-1),['fr.mount w1.mount'])
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly car; add fr frame; add b battery on fr top; add m motor on fr bottom; add w1 wheel on fr left 0 0; power b m; wire b.plus m.in; test; save; build'}]})
+  assert.equal(r.ok,true,r.text);assert.ok(r.job);assert.match(r.text,/w1 is on no shaft\. It rolls freely, no motor turns it/)
+})
+test('set with a lever and a number moves it, also with test behind it',()=>{
+  const s=createWorld(),p=s.people.Leo
+  Object.assign(p,{x:-5.22,z:-1.15})
+  s.things.push({id:'t1',v:2,name:'cart',what:'',size:'hand',by:'Leo',done:2,parts:[{id:'fr',kind:'frame',at:[0,0,0],rot:[0,0,0]},{id:'l',kind:'lever',at:[0,.1,0],rot:[0,0,0]}],links:[]})
+  s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
+  for(const text of ['set l 1','set l 1; test','set l 1\ntest'])
+    assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text}]}}).action,{op:'control',thing:'t1',part:'l',value:1},text)
+  assert.throws(()=>sheet(lines('set l 1'),null,{},[]),/set ID KEY NUMBER[^]*set l 1, while you hold/)
+})
+test('remove takes the material first like fill, and only that material goes',()=>{
+  const s=createWorld()
+  const r=runProgram(s,'Leo','fill("stone",2,0,2,6,3,2)\nfill("pane",4,1,2,4,1,2)\nremove("stone",3,0,2,4,3,2)')
+  assert.ok(r.ok,r.error)
+  const left=[...r.design.cells.values()].map(c=>c.join())
+  assert.equal(left.length,3*4+1);assert.ok(r.design.cells.has('4,1,2'))
+  assert.match(runProgram(s,'Leo','remove("brick",3,0,2)').out,/no .*brick.* stands in that box/)
+})
+test('a resident opens an own building again by its name, and only an own one',()=>{
+  const s=createWorld(),m=s.minds.Leo
+  s.grid.makes.push({id:1,name:'Tiny stone house, outside',by:'Leo',at:0,x:-24,z:52,w:40,d:40,open:false,done:true,log:[],turn:18},{id:2,name:'Nia tower',by:'Nia',at:0,x:20,z:52,w:40,d:40,open:false,done:true,log:[],turn:3})
+  assert.deepEqual(targetsByActivity(s,'Leo').site,['1 · Tiny stone house outside'])
+  begin(s,'Leo',{kind:'site',mine:true,idea:'cut the door',data:{pick:'1 · Tiny stone house outside'}})
+  Object.assign(m.doing,{here:true})
+  for(let i=0;i<4;i++)next(s,'Leo')
+  assert.equal(m.doing.make,1);assert.equal(s.grid.makes.length,2)
+  assert.ok(s.grid.makes[0].open);assert.ok(!s.grid.makes[0].done)
+  assert.equal(next(s,'Leo').need,'site','the turns of the first session do not end this one')
+  assert.ok(!s.grid.makes[1].open)
 })

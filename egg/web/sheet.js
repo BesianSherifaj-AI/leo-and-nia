@@ -235,6 +235,12 @@ export function sheet(rows,initial,shelf={},notices=[]){
           if(lengths(tokens.slice(0,3))&&(kindFirst||!lengths(tokens.slice(3,6))))p.size=vector()
         }
         let base,face,u,v,axis
+        // A wheel on the end of an axle sits on its shaft: on a a, on a b, on a left, on a right.
+        if(tokens[0]==='on'&&tokens.length>2&&parts.has(tokens[1])&&catalogue[kind].ports.shaft){
+          const {ports}=partSpec(find(tokens[1])),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
+          const end=turns.includes(tokens[2])?tokens[2]:turns.length>1&&turns.find(k=>Math.sign(ports[k].at[0])===({left:-1,right:1})[tokens[2]])
+          if(end)tokens.splice(1,2,tokens[1]+'.'+end)
+        }
         // On a shaft pin, e.g. add w wheel on a.b, or add w wheel fit a.b
         const at=['on','fit'].includes(tokens[0])&&/^[^.]+\.[^.]+$/.test(tokens[1]||'')&&tokens[1].split('.')
         if(at&&(tokens[0]==='fit'||partSpec(find(at[0])).ports[at[1]]?.type==='shaft')){
@@ -314,7 +320,10 @@ export function sheet(rows,initial,shelf={},notices=[]){
         const id=word(),key={move:'at',rotate:'rot',resize:'size'}[op],values=vector()
         if(parts.has(id))parts.set(id,{...find(id),[key]:values})
         ops.push({op,id,[key]:values})
-      }else if(op==='set')ops.push({op,id:word(),key:word(),value:num(word())})
+      }else if(op==='set'){
+        if(tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set '+tokens[0]+' '+(Object.keys(settings)[0]||'KEY')+' '+tokens[1]+'. The lever or button of a built machine is moved on its own: set '+tokens[0]+' '+tokens[1]+', while you hold that machine.')
+        ops.push({op,id:word(),key:word(),value:num(word())})
+      }
       else if(op==='size')ops.push({op,size:word()})
       else if(op==='save')ops.push({op,name:tokens.shift()})
       else if(op==='test'||op==='build'){
@@ -327,5 +336,16 @@ export function sheet(rows,initial,shelf={},notices=[]){
       for(let j=start;j<ops.length;j++)ops[j].line=i+1
     }catch(e){throw Error('Line '+(i+1)+' ('+line.slice(0,70)+'): '+e.message)}
   }
-  return ops
+  return closing(ops,notices)
+}
+// test, save and build belong to the whole design. Lines written after build still
+// count as part of it, and each of the three runs once, at the end.
+function closing(ops,notices){
+  const first=ops.findIndex(q=>q.op==='build'),rest=ops.slice(first+1)
+  if(first<0||!rest.length||rest.some(q=>q.op==='new'))return ops
+  const start=ops.findLastIndex((q,i)=>i<first&&q.op==='new')+1
+  const last=op=>ops.findLast((q,i)=>i>=start&&q.op===op)
+  const ends=['test','save','build']
+  notices.push(rest.every(q=>ends.includes(q.op))?'test, save and build stood there more than once and ran once.':'Lines after build came first, then test, save and build ran once.')
+  return [...ops.slice(0,start),...ops.slice(start).filter(q=>!ends.includes(q.op)),...[last('test'),last('save')||{op:'save',line:last('build').line},last('build')].filter(Boolean)]
 }

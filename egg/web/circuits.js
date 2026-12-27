@@ -210,6 +210,8 @@ function inspect(data,shelf,showSpare=false){
     if(['sprinkler','tap','waterPiston','airPiston'].includes(p.kind)&&!connected.has(p.id+'.inlet'))
       faults.push(fault(p.id,'inlet','dry',p.id+' needs fluid. Connect a pump or tank outlet to '+p.id+'.inlet.'))
   }
+  if(showSpare&&list.some(p=>motors.has(p.kind)))for(const p of list)if(['wheel','tyre'].includes(p.kind)&&!connected.has(p.id+'.shaft')&&!connected.has(p.id+'.through'))
+    faults.push(fault(p.id,'shaft','spare',p.id+' is on no shaft. It rolls freely, no motor turns it.'))
   const nets=powerNets(list,connected,specs,faults)
   return {parts:list,links,faults,inputs,connected,specs,nets}
 }

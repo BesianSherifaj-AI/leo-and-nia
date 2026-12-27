@@ -70,3 +70,10 @@ test('a design holds at its corners, and loose pieces are named before anything 
   assert.equal(r.error,'');assert.match(text,/1 piece hangs in the air/);assert.match(text,/gold at 50, 9, 50/)
   assert.doesNotMatch(describe(runProgram(createWorld(),'You','fill("wood",1,0,1,4,3,4)',{files:{}}).design),/ATTENTION/)
 })
+test('a wide roof rests on thin hollow walls, and one with a gap still floats',()=>{
+  const s=world(),x0=-40,z0=60
+  for(let y=0;y<5;y++)for(let x=0;x<10;x++)for(let z=0;z<8;z++)if(!x||x===9||!z||z===7)put(s,x0+x,y,z0+z,['stone',0,0])
+  const roof={shape:'roof',x:(x0+5)*.5,z:(z0+4)*.5,h:2,w:7,d:5.5}
+  assert.match(whyNot(s,checkForm({...roof,y:2.5+1+.3}),tools(s)),/float/)
+  assert.equal(whyNot(s,checkForm({...roof,y:2.5+1}),tools(s)),'')
+})
