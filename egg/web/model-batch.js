@@ -46,7 +46,13 @@ export function finishesFor(keep){
       const m=keep(material(name==='ceramic'?'plastic':name,{color:0xffffff,wear:.19,scale:.39}).clone())
       if(name==='ceramic')m.roughness=.22
       m.vertexColors=true
-      if(name==='steel'||name==='brass')m.metalness=.62
+      if(name==='steel'||name==='brass'){
+        m.metalness=.62
+        // Turned metal is smooth. The full tile relief glitters under a lamp.
+        const f=m.surfaceUniforms?.surfaceFinish?.value.clone()
+        if(f){f.x*=.12;f.y=0;m.surfaceUniforms={...m.surfaceUniforms,surfaceFinish:{value:f},surfaceWear:{value:.03}}}
+        m.anisotropy=0
+      }
       table.set(name,m)
     }
     return table.get(name)
