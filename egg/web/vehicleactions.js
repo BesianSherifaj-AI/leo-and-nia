@@ -1,6 +1,6 @@
-import {relative,spec,seatX,seatZ,seatPose,vehicleTool} from './vehicle.js'
+import {keepOut,relative,spec,seatX,seatZ,seatPose,vehicleTool} from './vehicle.js'
 import {roadTool,firstRoads} from './roads.js'
-import {ponds} from './places.js'
+import {ponds,trees,treeHidden} from './places.js'
 import {plan,straight,zone} from './nav.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -84,6 +84,51 @@ export function controls(s,t,c){
     t[c]=!t[c];return c+(t[c]?' on.':' off.')
   }
 }
+// The way for a whole vehicle. First with some air on both sides, for corners swing out, then through a tight gap.
+// Where wheels cannot go at all it ends at the nearest place they reach.
+function* route(s,n,t,m,goal,near,k,exactly){
+  const water=m.kind==='boat',known=new Map(),bins=new Map(),size=4,bin=(i,j)=>i*4096+j
+  trees.forEach((q,i)=>{if(!treeHidden(s,i)){const k=bin(Math.floor(q.x/size),Math.floor(q.z/size));if(!bins.has(k))bins.set(k,[]);bins.get(k).push(q)}})
+  const trunk=(x,z,r)=>{
+    for(let i=Math.floor((x-r)/size);i<=Math.floor((x+r)/size);i++)for(let j=Math.floor((z-r)/size);j<=Math.floor((z+r)/size);j++)
+      for(const q of bins.get(bin(i,j))||[])if(Math.hypot(q.x-x,q.z-z)<r)return true
+    return false
+  }
+  const free=(x,z)=>zone({x,z})==='out'&&!k.blocked(s,n,x,z,0,true)
+  const inside=!water&&keepOut(m,t.x,t.z,.3)
+  // A trunk is thinner than the gap between two checked points, so its distance is measured.
+  const wide=(r,air)=>(x,z)=>{
+    const key=r+','+air+','+Math.round(x*40)+','+Math.round(z*40),seen=known.get(key)
+    if(seen!==undefined)return seen
+    const ok=(air==null||inside||!keepOut(m,x,z,air))&&!trunk(x,z,r+.2)&&free(x,z)&&[r,r/2].every(d=>free(x+d,z)&&free(x-d,z)&&free(x,z+d)&&free(x,z-d))
+    known.set(key,ok);return ok
+  }
+  const body=m.width/2,find=(room,to,by)=>straight(s,n,t,to,(x,z)=>dist({x,z},to)<by&&by>.2||dist({x,z},t)<m.length*.5||room(x,z))?{path:[to]}:plan(s,n,t,to,by,room,5200,free)
+  if(water)return {way:find(wide(body,null),goal,near).path}
+  // One search per step of the world. A search for a goal that wheels never reach is the long one.
+  const ends=[]
+  for(const room of [wide(body+.55,.3),wide(body,.05)]){
+    const r=find(room,goal,near)
+    if(r.path?.length)return {way:r.path}
+    if(!exactly&&r.close&&dist(r.close,t)>.6)ends.push({room,x:r.close.x,z:r.close.z,short:dist(r.close,goal)})
+    yield
+  }
+  // The roomy way counts when it ends almost as near as the tight one.
+  if(ends[1]&&ends[0].short<=ends[1].short+2.5)ends.pop()
+  const end=ends.at(-1)
+  if(end){
+    const way=find(end.room,end,.08).path
+    if(way?.length)return {way,spot:{x:end.x,z:end.z,kind:'spot',name:goal.name,short:end.short}}
+    yield
+  }
+  return {way:find(wide(body,null),goal,near).path,tight:true}
+}
+const searches=new WeakMap()
+// How far the drive came, so that the next step starts from facts.
+function goalLeft(s,n,t,a,whereIs){
+  const g=a.to&&whereIs(s,n,a.to)
+  return ' at '+t.x.toFixed(1)+', '+t.z.toFixed(1)+' m'+(g?', '+dist(t,g).toFixed(0)+' m before '+(g.kind==='spot'?'the goal':g.name):'')
+}
 export function navigate(s,n,t,a,end,k,whereIs){
   if(t.rider!==n)return end(false,'Only the driver can steer.')
   if(t.boarding)return end(false,'Someone is using the door.')
@@ -97,7 +142,32 @@ export function navigate(s,n,t,a,end,k,whereIs){
   const speed=Math.min(m.top,(a.kmh!=null?a.kmh/3.6:(a.style==='fast'?13:5)*(a.speed||1)))
   if(c==='stop'||c==='park'&&!a.to||!speed)return stop(c==='park'?'Parked.':'Stopped.')
   if(t.boot)return stop('Close the boot first.',false)
-  if(t.warning){a.blocked??=s.time;if(s.time-a.blocked>.45)return stop('Stopped for '+t.warning+'.',false)}
+  // A short stretch the other way, to get free or to line up. Whoever drives a route does that without being told.
+  if(a.back){
+    const gone=Math.abs(t.turned-a.back.from),hit=t.warning&&s.time-a.back.at>.6
+    if(gone<a.back.metres&&!hit&&s.time-a.back.at<9&&!a.back.done?.()){
+      t.steer=a.back.steer;t.goalSpeed=a.back.dir*Math.min(1.4,speed);return
+    }
+    t.goalSpeed=0;t.steer=0
+    if(Math.abs(t.v)>.05)return
+    delete a.back;delete a.way;delete a.blocked
+    return
+  }
+  const backOff=(metres,dir,steer,done)=>{a.backs=(a.backs||0)+1;a.back={from:t.turned,at:s.time,metres,dir,steer,done}}
+  if(t.warning){
+    a.blocked??=s.time;a.met=t.warning
+    if(s.time-a.blocked>.45){
+      const fixed=!s.people[t.warning]&&!(s.things||[]).some(q=>q!==t&&q.vehicle&&q.name===t.warning)
+      const end=a.spot||a.to&&whereIs(s,n,a.to)
+      if(fixed&&end&&['route','park'].includes(c)&&dist(t,end)<(end.near||0)+1)return stop('Drove to within '+dist(t,end).toFixed(1)+' m of '+end.name+', '+t.warning+' is in the way.')
+      if(fixed&&!a.tight&&['route','park'].includes(c)&&m.kind!=='boat'&&(a.backs||0)<6){
+        const goal=whereIs(s,n,a.to),q=a.way?.[0]||goal,dir=(a.dir||1)<0?1:-1
+        const side=q?Math.sin(Math.atan2(q.x-t.x,t.z-q.z)-t.yaw):0
+        return backOff(2.2+.6*(a.backs||0),dir,Math.sign(side)*dir*.8)
+      }
+      return stop('Stopped for '+t.warning+(a.backs?', also after backing up '+a.backs+' times':'')+(goalLeft(s,n,t,a,whereIs))+'.',false)
+    }
+  }
   else delete a.blocked
   if(c==='ring'||c==='circuit'||c==='outer'){
     const road=(s.roads||firstRoads).find(r=>c==='outer'?r.id===c:r.kind===c)
@@ -133,21 +203,27 @@ export function navigate(s,n,t,a,end,k,whereIs){
     t.steer=Math.sign(delta);t.goalSpeed=Math.min(speed,3,Math.sqrt(left*15));return
   }
   if(!['route','park','follow'].includes(c))return stop('Cannot use '+c+' while moving.',false)
-  const goal=whereIs(s,n,a.to)
+  const goal=a.spot||whereIs(s,n,a.to)
   if(!goal)return stop('Unknown destination.',false)
   const d=dist(t,goal),following=c==='follow',water=m.kind==='boat'
   if(!following)a.limit=a.routeLimit??=Math.max(a.limit,30+1.5*d/speed)
   const near=following?m.length*.5+2.2:Math.max(a.near||0,goal.near||0,goal.kind==='spot'?.08:m.length*.5+.55)
   if(following&&a.seconds&&a.t>=a.seconds)return stop('Finished following '+goal.name)
+  const arrived=()=>{
+    const to=whereIs(s,n,a.to)||goal,left=dist(t,to)
+    if(goal.short)return 'Drove as near to '+goal.name+' as wheels get. '+left.toFixed(1)+' m are left on foot.'
+    return d>near+.2?'Drove to within '+left.toFixed(1)+' m of '+goal.name:(c==='park'?'Parked at ':'Drove to ')+goal.name
+  }
   if(d<=near+(goal.kind==='spot'?.09:.18)){
     if(following){t.goalSpeed=0;t.steer=0;return}
-    return stop((c==='park'?'Parked at ':'Drove to ')+goal.name)
+    return stop(arrived())
   }
   if(!a.way?.length||following&&s.time-a.planned>.55){
-    const free=(x,z)=>zone({x,z})==='out'&&!k.blocked(s,n,x,z,0,true)
-    const room=(x,z)=>free(x,z)&&free(x+m.width/2,z)&&free(x-m.width/2,z)&&free(x,z+m.width/2)&&free(x,z-m.width/2)
     a.planned=s.time
-    a.way=water||straight(s,n,t,goal,(x,z)=>dist({x,z},goal)<near||room(x,z))?[goal]:plan(s,n,t,goal,near,room,5200,free).path
+    if(!searches.has(a))searches.set(a,route(s,n,t,m,goal,near,k,following||a.spot))
+    const found=searches.get(a).next()
+    if(!found.done){t.goalSpeed=0;t.steer=0;return}
+    searches.delete(a);Object.assign(a,found.value)
     if(!a.way?.length)return stop('No clear route to '+goal.name,false)
   }
   while(a.way.length>1&&dist(t,a.way[0])<Math.max(1.2,m.base*.8))a.way.shift()
@@ -155,6 +231,22 @@ export function navigate(s,n,t,a,end,k,whereIs){
   let dy=Math.atan2(Math.sin(diff),Math.cos(diff))
   const reverse=Math.abs(dy)>2.45&&d<8
   if(reverse)dy=Math.atan2(Math.sin(diff+Math.PI),Math.cos(diff+Math.PI))
+  a.dir=reverse?-1:1
+  // Right beside the goal and still turning around it: that is as exact as this vehicle steers.
+  if(!following&&d<near+.9){
+    a.nearAt??=s.time
+    if(s.time-a.nearAt>5)return stop(arrived())
+  }
+  // A goal inside the turning circle is never reached by circling around it.
+  if(!water&&!reverse&&!following&&a.way.length===1){
+    // How far the tightest turn would pass beside it.
+    const R=m.base/Math.tan(m.two?.68:.585)+.25,inside=()=>{
+      const e=Math.atan2(q.x-t.x,t.z-q.z)-t.yaw,l=dist(t,q)
+      return R-Math.hypot(Math.abs(l*Math.sin(e))-R,l*Math.cos(e))>near+.35
+    }
+    if(inside()&&(a.backs||0)>5)return stop('Drove to within '+d.toFixed(1)+' m of '+goal.name+', there is no room to line up closer.',d<3)
+    if(inside())return backOff(9,-1,-Math.sign(dy)*.8,()=>!inside())
+  }
   t.steer=clamp(dy*2.6,-1,1)*(reverse?-1:1)
   const slow=Math.sqrt((water?2:7)*Math.max(.01,d-near))
   t.goalSpeed=Math.min(speed,slow,Math.abs(dy)>.45?2.8:Math.abs(dy)>.18?5:m.top)*(reverse?-1:1)

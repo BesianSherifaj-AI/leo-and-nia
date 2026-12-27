@@ -21,7 +21,7 @@ import {put,press,cell} from '../web/grid.js'
 import {siteReading,settle,powerText} from '../web/agent.js'
 import {begin,next,finishDoing,targetsByActivity} from '../web/agenda.js'
 import {partSpec,parts as machineParts,checkAssembly} from '../web/circuits.js'
-import {vehicleTool} from '../web/vehicle.js'
+import {vehicleTool,startRoads} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
 import {runDevices,setControl} from '../web/circuits.js'
@@ -652,7 +652,7 @@ test('a valve without a wire is closed by hand, and the sprinkler stops',()=>{
   const t={...r.job.thing,id:'t1',x:p.x+1,y:0,z:p.z+1,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
   const facts=()=>{for(let i=0;i<12;i++)tick(s,.05);return machineFacts(t.parts,s.work.devices.t1.signals).join(', ')}
   assert.match(facts(),/valve valve open, 0\.028 litres a second flow through, spr sprinkler gives 0\.028 litres/)
-  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\): set t1\.valve 0 here in the workshop, or own steps, control, thing t1, part valve, value 0/)
+  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\): set t1\.valve 0 as a line in the workshop$/)
   const j=compile(s,'Leo',{do:'control',thing:'t1',part:'valve',value:0});assert.ok(j.ops.length,JSON.stringify(j))
   enqueue(s,'Leo',j.ops);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05)
   assert.ok(s.minds.Leo.result.ok,JSON.stringify(s.minds.Leo.result))
@@ -756,7 +756,7 @@ test('several helps come at once, and a machine in the hand tells its short leve
   assert.equal(workshopHelp('help lever; add l lever'),undefined)
   const t={id:'t1',v:2,name:'cart',what:'',size:'hand',by:'Leo',done:3,parts:[{id:'fr',kind:'frame',at:[0,0,0],rot:[0,0,0]},{id:'l',kind:'lever',at:[0,.1,0],rot:[0,0,0]},{id:'m',kind:'motor',at:[0,-.1,0],rot:[0,0,0]}],links:[{a:'l.out',b:'m.in'}]}
   s.things.push(t);s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
-  const told=untouched(t),short=/To try it: (set \S+ \S+) here in the workshop, or own steps, control/.exec(told)?.[1];assert.equal(short,'set t1.l 1')
+  const told=untouched(t),short=/To try it: (set \S+ \S+) as a line in the workshop$/.exec(told)?.[1];assert.equal(short,'set t1.l 1')
   assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:short}]}}).action,{op:'control',thing:'t1',part:'l',value:1})
 })
 test('clearing what is empty already is told with its place, a full box is not',()=>{
@@ -884,4 +884,24 @@ test('a print is found by its name and says when it is ready',()=>{
   const one=printerCommand(s,'Leo',{op:'print',name:'stone',count:1}),two=printerCommand(s,'Leo',{op:'print',name:'stone',count:1})
   assert.match(one,/^Queued #1 .*It prints by itself, then lies on the tray until it is collected\./);assert.match(two,/^This is one more copy, #1 of the same print waits already\. Queued #2 .*by itself after 1 other/)
   assert.equal(grid.fabricator.queue.length,2)
+})
+test('help for a part reaches the workshop from every window',async()=>{
+  const ways=['help motor',"print(help('motor'))","help('motor')",'print("help motor")'].map(program=>({do:'run',program}))
+  const got=await session([{do:'open app',name:'workshop'},...ways,{do:'run',program:'help material'},{do:'open app',name:'code',program:'help material'},{do:'run',program:"print('help is here')"}],'Read about parts')
+  for(const g of got.slice(1,5))assert.match(g[1],/motor · 6 x 5 x 5 cm/)
+  assert.match(got[5][1],/A material of your own is one line here/);assert.match(got[6][1],/A material of your own is one line here/)
+  assert.match(got[7][1],/It ran\.\nhelp is here/)
+})
+test('a car drives around thin trunks, reverses to line up and stops where wheels end',()=>{
+  const go=(x,z)=>{
+    const s=createWorld();s.open=true;startRoads(s);s.people.Nia.away=true;Object.assign(s.people.Leo,{x:.5,z:-28,y:0})
+    const run=ops=>{enqueue(s,'Leo',ops);const p=s.people.Leo;for(let i=0;i<4000&&(p.action||p.queue.length);i++)tick(s,.05);return s.minds.Leo.result}
+    run([{op:'garage',kind:'pickup',x:6,z:-28}]);const car=s.things.at(-1);assert.match(run([{op:'ride',id:car.id}]).result,/seat of/)
+    const from=s.time,r=run([{op:'drive',to:{x,z},kmh:15,style:'careful',command:'route'}]);return {...r,car,took:s.time-from,left:Math.hypot(car.x-x,car.z-z)}
+  }
+  // A trunk stands beside the straight way to the first, the second lies inside the turning circle.
+  const far=go(30,-20);assert.ok(far.ok&&far.left<.4,far.result);const near=go(6,-30);assert.ok(near.ok&&near.left<.8&&near.took<20,near.result)
+  // No wheels go into the Egg. The car ends beside it and tells how far it is on foot.
+  const egg=go(0,1);assert.ok(egg.ok,egg.result);assert.match(egg.result,/Drove as near to that spot as wheels get\. [\d.]+ m are left on foot/);assert.ok(egg.left<11)
+  assert.ok(Math.max(far.car.damage||0,near.car.damage||0)<.05)
 })

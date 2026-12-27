@@ -152,12 +152,19 @@ export function legacySpeed(s,t){
   return name?0:want
 }
 // Check the entire footprint even at parking speed.
+// Ground where no wheels go. The route is planned with the same rule that stops the car.
+export function keepOut(m,x,z,air=0){
+  const l=m.length/2+air,w=m.width/2+air
+  if(Math.hypot(x,z)+l>land.edge)return 'the boundary'
+  if(Math.hypot(x,z)<land.shell+l||z>0&&z<11+l&&Math.abs(x)<1.8+w)return 'the Egg'
+  if(ponds.some(p=>Math.hypot(x-p.x,z-p.z)<p.r+l))return 'the pond'
+  return ''
+}
 function obstacle(s,t,q,m){
   const water=m.kind==='boat',l=m.length/2,w=m.width/2
   if(water)return !ponds.some(p=>Math.hypot(q.x-p.x,q.z-p.z)<=p.r-l-.08)?'the bank':null
-  if(Math.hypot(q.x,q.z)+l>land.edge)return 'the boundary'
-  if(Math.hypot(q.x,q.z)<land.shell+l||q.z>0&&q.z<11+l&&Math.abs(q.x)<1.8+w)return 'the Egg'
-  if(ponds.some(p=>Math.hypot(q.x-p.x,q.z-p.z)<p.r+l))return 'the pond'
+  const kept=keepOut(m,q.x,q.z)
+  if(kept)return kept
   const c=Math.cos(q.yaw),u=Math.sin(q.yaw)
   for(const a of s.things||[])if(a!==t&&a.big){
     const dx=a.x-q.x,dz=a.z-q.z

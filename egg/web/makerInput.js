@@ -14,13 +14,14 @@ export function makerInput(s,n,r){
   const fromSheet=op?.op==='sheet'
   const explicit=op?.op==='control'
   const text=String(fromSheet?op.text:r.program||'').trim()
+  // "help motor" names a part. In Python, in the code window or in print(help('motor')) it still asks the workshop.
+  const about=/^(?:print\s*\(\s*)?['"]?(?:help|man)\s*[\s(]\s*['"]?([\w ,-]{2,60}?)['"]?\s*\)*\s*['"]?\s*\)*\s*;?$/i.exec(text)?.[1]
+  if(about&&(op||r.do==='run'||r.do==='open app')&&/^(?:\w+ · |A material of)/.test(workshopHelp('help '+about)?.split('\n')[0]||''))
+    return {request:{do:'open app',name:'workshop',program:'help '+about}}
   if(!op&&r.do!=='run'&&r.do!=='build it'&&!(r.do==='open app'&&r.name==='workshop'))return
   if(op&&r.workshop.rev!==(s.work?.drafts?.[n]?.rev||0))return
   if(explicit)return {action:op}
   if(op&&!fromSheet)return
-  // print('help motor') names a part, so it asks the workshop, not Python.
-  const asked=/^print\(\s*(['"])((?:help|man)\s+[^'"]+)\1\s*\)\s*;?$/i.exec(text)?.[2]
-  if(asked&&/ · |^A material of/.test(workshopHelp(asked)?.split('\n')[0]||''))return {request:{do:'open app',name:'workshop',program:asked}}
   if(fromSheet&&workshopHelp(text))return {request:{do:'open app',name:'workshop',program:text}}
   const recipe=recipeLine(text)
   if(recipe?.error)return {error:true,message:recipe.error}
