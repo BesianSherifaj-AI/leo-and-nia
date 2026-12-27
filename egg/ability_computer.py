@@ -49,8 +49,9 @@ LINUX_MENU = ('{"do":"pc","steps":[{"op":"click","x":500,"y":500}]} runs 1–8 o
 
 def linux_facts(pc, small, *, owner):
     name = pc.get("pc")
-    state = "setup required" if pc.get("installed") is False else pc.get("state") or "unavailable"
-    lines = [f"Desk {name}. Arch Linux: {state}."]
+    missing = pc.get("installed") is False
+    state = "not installed" if missing else pc.get("state") or "unavailable"
+    lines = [f"Desk {name}. Arch Linux is {state}."]
     if state == "on":
         if not pc.get("privateScreen"):
             peer = "nia" if name == "leo" else "leo"
@@ -66,6 +67,11 @@ def linux_facts(pc, small, *, owner):
         if pc.get("unchanged") and not pc.get("privateScreen"):
             lines.append("Linux screen unchanged since your last view.")
     receipt = scrub(str(pc.get("text") or ""), pc.get("password", ""))
+    if missing:
+        # Keep earlier step results. The final installation diagnostic is for the host.
+        prior, _, last = receipt.rpartition("\n")
+        if last == "Linux is not installed." or last.startswith("Linux is not installed. Run "):
+            receipt = prior
     if pc.get("privateScreen") and "private screen" not in receipt:
         lines.append("The Linux screen is private. No picture is available.")
     if receipt:

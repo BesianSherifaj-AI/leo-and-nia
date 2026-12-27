@@ -1,4 +1,4 @@
-// py -3.11 -X utf8 egg/tests/r_speed.py [base|joined|fixed] [sample count] [active]
+// py -3.11 -X utf8 egg/tests/r_speed.py [base|joined|fixed] [sample count] [seated|active]
 // Exercise the worker's real 15 ms callback. No browser, saved world or model.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -43,7 +43,7 @@ for(const count of [2,6,12]){
   for(let i=2;i<count;i++)addResident(s,'Runner'+i,{},housing(s))
   assert.equal(Object.keys(s.minds).length,count)
   await socket.onmessage({data:'["attach"]'})
-  if(gesture)for(const [name,target] of [['Leo','computer'],['Nia','nia computer']]){
+  if(load)for(const [name,target] of [['Leo','computer'],['Nia','nia computer']]){
     Object.assign(s.people[name],roomStations(s)[target][0])
     snapPose(s,name)
     enqueue(s,name,[{op:'sit',target}])
@@ -52,6 +52,7 @@ for(const count of [2,6,12]){
   const samples=[]
   frames=0
   for(let i=-1000;i<Number(size);i++){
+    if(i===0)frames=0
     now+=15
     if(gesture&&i%50===0)for(const name of ['Leo','Nia'])gesture(s,name.toLowerCase(),name,{op:'type',text:'Hello from the computer'})
     const start=clock.now()
@@ -60,7 +61,7 @@ for(const count of [2,6,12]){
     if(i%100===0)await new Promise(setImmediate)
   }
   assert.ok(frames>=samples.length/2&&s.time>samples.length*.014)
-  if(gesture)for(const name of ['Leo','Nia'])assert.equal(s.people[name].seated,'computer')
+  if(load)for(const name of ['Leo','Nia'])assert.equal(s.people[name].seated,'computer')
   samples.sort((a,b)=>a-b)
   const pct=p=>samples[Math.ceil(samples.length*p)-1].toFixed(4)
   console.log(mode,load||'idle',count,'p50',pct(.5),'p99',pct(.99),'mean',(samples.reduce((a,b)=>a+b,0)/samples.length).toFixed(4))

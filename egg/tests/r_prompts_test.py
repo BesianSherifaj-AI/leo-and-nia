@@ -110,6 +110,15 @@ class PromptBoundary(unittest.TestCase):
         self.assertEqual(private.count("owner has a private screen"), 1)
         self.assertNotIn("terminal/windows/window", private)
 
+    def test_missing_linux_is_reported_once_without_host_setup_instructions(self):
+        for reason in ("Linux is not installed.", "Linux is not installed. Run py -3.11 egg/linux/setup.py."):
+            context = dict(pc="nia", input="linux", installed=False, text="Monitor input linux.\n" + reason)
+            prompt = text(capture("code", name="Nia", linux=context)[0][0][0])
+            self.assertNotIn("setup.py", prompt)
+            self.assertNotIn("setup required", prompt)
+            self.assertEqual(prompt.count("Linux is not installed."), 1)
+            self.assertIn("Monitor input linux.", prompt)
+
     def test_cut_near_valid_pc_answer_never_runs_even_singular_uppercase(self):
         cut = Partial({"do": "PC", "step": {"op": "start"}}, "steps", 1)
         _, answer = capture("code", linux=linux(), replies=(cut,))

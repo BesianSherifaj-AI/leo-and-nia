@@ -542,7 +542,7 @@ window.boot=async function(key,url){
       await save()
       if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
       await recorder.close()
-      closeEyes()
+      clearInterval(loop);closeEyes();desktop.close()
       post('A',{closed:true})
       await api('quit')
     }
@@ -556,7 +556,7 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{clearInterval(loop);closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{clearInterval(loop);recorder.close().catch(()=>{});closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps

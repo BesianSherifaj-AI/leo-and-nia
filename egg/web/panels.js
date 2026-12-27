@@ -59,12 +59,14 @@ export function createPanels(app){
   const chat={from:'all',view:'talk'}
   make.chat=({bind,segments,pick,chips})=>{
     const log=h('div.talk',{'aria-live':'polite'}),filter=h('select',{'aria-label':'Whose words to show'})
-    let drawn='',names=''
+    let drawn='',names='',mine
     const draw=()=>{
       const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},'Everybody'),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
-      const stickBottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
+      let stickBottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
       if(chat.view==='talk'){
         const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.from===chat.from||m.channel===chat.from||m.from==='You'&&(!m.to||m.to.includes(chat.from)))
+        // Your own new message is always shown.
+        const last=rows.at(-1);if(last?.from==='You'&&last.id!==mine){mine=last.id;stickBottom=true}
         const range=windowRange(rows.length,log.scrollTop,log.clientHeight,62,7,stickBottom),id='t'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
         if(id===drawn)return;drawn=id
         log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)}),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]
@@ -74,7 +76,7 @@ export function createPanels(app){
         if(id===drawn)return;drawn=id
         log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]:[h('div.empty',null,'Nothing has happened yet.')])
       }
-      if(stickBottom&&log.scrollTop<log.scrollHeight)log.scrollTop=log.scrollHeight
+      if(stickBottom)log.scrollTop=Number.MAX_SAFE_INTEGER
     }
     log.onscroll=draw;bind(draw)
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
@@ -251,7 +253,7 @@ export function createPanels(app){
       if(id===albumDrawn)return;albumDrawn=id
       const cards=all.slice(range.start,range.end).map(g=>{const k=h('canvas',{width:340,height:212});paintPiece(k,g.lines);return h('figure',null,k,h('figcaption',null,g.title,h('small',{style:{display:'block'}},'by '+(g.by==='You'?'you':g.by)+(wall.has(g.id)?', on the wall':''))),row(button('Show',()=>send('board','show',board.id,g.id),'',{title:'Put it back on the board above'}),wall.has(g.id)?button('Take off',()=>send('album','unhang',g.id)):button('Hang up',()=>send('album','hang',g.id)),button('PNG',()=>save({lines:g.lines},g.title)),button('On stream',()=>send('board','feature',board.id,g.id)),button('Delete',()=>send('album','drop',g.id))))})
       album.replaceChildren(...all.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...cards,range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null]:[h('p.empty',null,'Every finished drawing is kept here.')])
-      if(stickBottom&&album.scrollTop<album.scrollHeight)album.scrollTop=album.scrollHeight
+      if(stickBottom)album.scrollTop=Number.MAX_SAFE_INTEGER
     }
     album.onscroll=drawAlbum;c.bind(drawAlbum)
     const colors=['#2b2f36','#c8402f','#e8862e','#f0c02e','#4c9a4f','#1f8a86','#2f74c9','#7e58b5','#e58fb0','#7c5335']
