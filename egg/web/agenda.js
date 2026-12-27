@@ -158,7 +158,8 @@ export function finishDoing(s,n,ok=true){
     if(ok)u.recorded=true
     u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
     if(!ok){u.jobs=[];u.fin=false;u.then=null;
-      if(u.mine)u.log[u.log.length-1]=refused(u,a.kind,u.log.at(-1))
+      if(a.left)u.log[u.log.length-1]='- '+a.why+'.'
+      else if(u.mine)u.log[u.log.length-1]=refused(u,a.kind,u.log.at(-1))
       if(!u.mine)u.failure=a.why||'The chosen activity did not finish.'}
   }
 }

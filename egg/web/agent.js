@@ -711,6 +711,12 @@ export function openPolicies(k){
         refusedAreas.delete(m)
         a.incomplete=false
       }
+      // An empty ground holds nobody. The task goes on, for example at the computer.
+      if(closing&&empty&&a.under?.mine){
+        a.left=true
+        if(!others(s,n).some(k=>doing(s,k)?.make===m.id)){s.grid.makes=s.grid.makes.filter(q=>q!==m);s.heavy++}
+        return {fail:'You left the ground empty, nothing was built there. The task is still open'}
+      }
       if(closing&&(empty||dead.length||misses.length)){
         const reason=empty?'The site is empty.':dead.length?dead.slice(0,4).map(([k,...at])=>k+' ['+at+']').join(', ')+' can never work on the present circuit, no power source is connected.':missingText(m,misses,s)+' The site is not finished yet.'
         m.log.push('- '+reason)

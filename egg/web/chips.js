@@ -122,7 +122,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   // A line break written as the two signs \n.
   if(!p.ok&&source.includes('\\n')){const broken=source.replace(/\\n/g,'\n'),q=compile(broken);if(q.ok){p=q;source=broken}}
   // from is a word of Python itself. The answer form uses it for the first corner.
-  if(!p.ok&&/\bfrom\s*=(?!=)/.test(source)){const named=source.replace(/\bfrom(\s*=)(?!=)/g,'from_$1'),q=compile(named);if(q.ok){p=q;source=named}}
+  if(!p.ok&&/\b(?:place|fill)\s*\([^()]*\bfrom\s*=(?!=)/.test(source)){const named=source.replace(/\bfrom(\s*=)(?!=)/g,'from_$1'),q=compile(named);if(q.ok){p=q;source=named}}
   let size=0,wrote=[],view
   const observe=()=>view??=observer(s,site,design)
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}

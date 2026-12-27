@@ -17,7 +17,7 @@ import {machineFacts} from '../web/machineFacts.js'
 import {makerInput} from '../web/makerInput.js'
 import {put,press,cell} from '../web/grid.js'
 import {siteReading,settle,powerText} from '../web/agent.js'
-import {begin,next,targetsByActivity} from '../web/agenda.js'
+import {begin,next,finishDoing,targetsByActivity} from '../web/agenda.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
@@ -556,4 +556,15 @@ test('a second visit within one task opens the building of that task, new ground
   Object.assign(q,{open:false,done:true})
   assert.equal(visit(task,{pick:'new ground'}),2)
   assert.equal(visit({...task,at:90}),3,'another task gets its own ground')
+})
+test('an empty building ground lets its builder go, the task stays open',()=>{
+  const s=createWorld(),m=s.minds.Leo,task={kind:'request',mine:true,at:7,log:[],jobs:[]}
+  begin(s,'Leo',{kind:'site',mine:true,idea:'a small vehicle'});Object.assign(m.doing,{here:true,under:task,must:true})
+  for(let i=0;i<4;i++)next(s,'Leo')
+  assert.equal(s.grid.makes.length,1)
+  m.doing.then='finished'
+  const r=next(s,'Leo');assert.match(r.fail,/left the ground empty, nothing was built there\. The task is still open/)
+  m.doing.why=r.fail;finishDoing(s,'Leo',false)
+  assert.equal(m.doing,task);assert.ok(!task.failure);assert.equal(s.grid.makes.length,0)
+  assert.deepEqual(task.log,['- You left the ground empty, nothing was built there. The task is still open.'])
 })

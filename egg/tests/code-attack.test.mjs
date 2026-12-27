@@ -190,8 +190,10 @@ assert.match(typo,/Hint: A similar available name is "score"/)
 assert.match(result('a=[]\na.apend(1)'),/Hint: A similar available name is "append"/)
 assert.match(result('def area(width,height): return width*height\narea(2)'),/Hint: .*width, height/)
 assert.match(result('print(0//0)'),/Hint: .*evaluated to zero/)
+// place and fill take from, the word of the answer form. Everywhere else it stays reserved.
+assert.doesNotMatch(result('place(kind="stone", from=[1,2,3])')||'',/reserved word/)
 for (const word of ['from','class','in','is']) {
-  assert.match(result('place(kind="stone", '+word+'=[1,2,3])'),new RegExp(word+"'.*reserved word"))
+  assert.match(result((word==='from'?'line':'place')+'(kind="stone", '+word+'=[1,2,3])'),new RegExp(word+"'.*reserved word"))
   assert.match(result('def f('+word+'): pass'),/reserved word/)
 }
 assert.match(result('save("game.py","a=1")\nopen("gam.py")'),/FileNotFoundError:[\s\S]*Hint: Saved files: "game.py"/)
