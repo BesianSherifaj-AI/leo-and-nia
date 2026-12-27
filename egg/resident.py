@@ -506,6 +506,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         if v2:
             action["steps"] = {**fields["steps"], "minItems": 1}
             rules += ("\nOne compact JSON object. quick ends the whole request with one action. "
+                      "Only its start opens a project, with the request as goal. "
                       "Use steps to prepare, check, or continue a project." if "available" in c else "\n" + act.SHORT)
         schema.update(required=["kind"], anyOf=[
             {**obj(**action), "required": ["kind", "steps", "finished"]},
@@ -762,11 +763,20 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         short, aliases, accept = quick
         if not _fits(raw, short):
             raise ValueError("quick is one available step that completes the whole request.")
-        raw.update(kind=accept, steps=[act.expand_step(raw.pop("quick"), aliases)], finished=True)
+        step = act.expand_step(raw.pop("quick"), aliases)
+        project = step["do"] == "start"
+        if project:
+            step["idea"] = tidy(c.get("text"), 240)
+        raw.update(kind=accept, steps=[step], finished=not project)
     # A made-up citation is never a reading, even when they insist on closing.
     if (kind == "act" and act._needs_receipt(c) and raw.get("then") == "finished" and raw.get("steps") == []
             and "verified" in raw and raw["verified"] not in schema["properties"].get("verified", {}).get("enum", [])):
         raw.pop("verified")
+    # Using something on itself, here or on the ground is simply using it.
+    for step in raw["steps"] if isinstance(raw.get("steps"), list) else ():
+        if isinstance(step, dict) and step.get("do") == "use" and str(step.get("at")).lower() in (
+                str(step.get("what")).lower(), "ground", "floor", "here", "self", "itself", "none"):
+            step["at"] = "nothing"
     skipped = []
     if kind == "code" and ("oldText" in raw or "newText" in raw):
         old, new = raw.pop("oldText", None), raw.pop("newText", None)

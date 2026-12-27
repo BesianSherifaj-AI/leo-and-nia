@@ -397,7 +397,7 @@ export function compile(s,n,step){
     case 'kick':up();return job('kick the football to '+step.to,[{op:'kick',to:ref(step.to),power:step.power??50,lift:step.power>70?14:4}])
     case 'use':{
       if(/^(display|shelve) [0-9]+$/.test(step.what))return job(step.what,[{op:'ship',target:step.what}])
-      const f=find(step.what),at=step.at&&step.at!=='nothing'?ref(step.at):''
+      const f=find(step.what),aim=step.at&&step.at!=='nothing'?ref(step.at):'',at=aim===f.id?'':aim
       if(f.part){up();return job('use '+step.what,[{op:'press',at:f.part.at}])}
       if(!f.thing)return {text:'use '+step.what,ops:[],result:'There is nothing like that here',bad:true}
       const small=!f.thing.big&&at&&![p.held,p.heldLeft].includes(f.id);if(!p.ride)up()

@@ -19,6 +19,7 @@ import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
 import {runDevices} from '../web/circuits.js'
+import {compile} from '../web/agent.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
 
@@ -343,4 +344,13 @@ test('a roof is a shape, and a name with a version is told why',()=>{
   assert.match(runProgram(s,'Leo','fill("roof",1,0,1,3,0,3)').error,/there is no block called roof\. roof is a shape: shape\("roof", x,y,z, w,h,d\)/)
   assert.ok(!runProgram(s,'Leo','shape("roof", 20,4,20, 8,3,8)').error)
   assert.throws(()=>checkBlock(s,{name:'cottage floor v2',form:'slab',material:'stone'}),/save the name “cottage floor v2” with a version in it\. Versions count by themselves/)
+})
+test('a close look at an own lamp says how it is switched, and using it does that',()=>{
+  const s=createWorld(),p=s.people.Leo
+  s.things.push({id:'t1',name:'desk light',what:'',size:'hand',by:'Leo',does:['light'],speed:5,tone:10,parts:[{name:'bulb',shape:'bulb',at:[0,0,0],size:[1,1,1],tilt:[0,0,0],color:'#f0b62e',moves:'still',axis:'y',glow:true}]})
+  s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
+  const run=step=>{const j=compile(s,'Leo',step);assert.ok(j.ops.length,JSON.stringify(j));enqueue(s,'Leo',j.ops);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05);return JSON.stringify(s.minds.Leo.result||'')}
+  assert.match(run({do:'examine',what:'desk light'}),/It is off now, use desk light at nothing switches it on/)
+  assert.match(run({do:'use',what:'desk light',at:'desk light'}),/desk light is on/)
+  assert.match(run({do:'examine',what:'desk light'}),/It is on now, use desk light at nothing switches it off/)
 })

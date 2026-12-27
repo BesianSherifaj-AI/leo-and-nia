@@ -496,12 +496,16 @@ def _check_references(c, steps):
 
 def quick_step(steps):
     """A single, complete step. The full grammar remains available for sequences and projects."""
-    choices, aliases, bare = [], {}, []
+    choices, aliases, bare, begin = [], {}, [], []
     for row in steps["items"]["anyOf"]:
         fields = row["properties"]
         verb = fields["do"]["enum"][0]
         args = [k for k in fields if k != "do"]
-        if not args:
+        if verb == "start":
+            # Without this a project could only be answered with a small movement.
+            if "target" not in fields and "minutes" not in row["required"]:
+                begin.extend(v for v in fields["activity"]["enum"] if v not in begin)
+        elif not args:
             bare.append(verb)
         elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "say", "phone"):
             aliases[verb] = (verb, args[0])
@@ -509,6 +513,9 @@ def quick_step(steps):
         elif verb == "walk":
             aliases["sidestep"] = (verb, "right")
             choices.append(obj(sidestep=fields["right"]))
+    if begin:
+        aliases["start"] = ("start", "activity")
+        choices.append(obj(start=one(begin)))
     if bare:
         choices.append(one(bare))
     return {"anyOf": choices}, aliases
@@ -526,7 +533,7 @@ def expand_step(row, aliases):
     return step
 
 
-SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. For a project use kind and steps. Each step has do. Counts belong on one step."""
+SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. Making, building or programming something is a project: {"quick":{"start":ACTIVITY}} opens it with the request as its goal, or use kind and steps. Each step has do. Counts belong on one step."""
 
 
 SITE = """You build outside, life-size and by hand, with blocks of half a metre and with free shapes. You decide everything, and look at it again after each turn.

@@ -91,6 +91,9 @@ def route(row):
             cmd = {**cmd, "source": plan_lines(source) or source}
         return checked(cmd)
     source = row.get("program", "")
+    if "\n" not in source:
+        # Line breaks that were escaped twice between two calls.
+        source = re.sub(r"\)(?:\\n)+(?=[A-Za-z#])", ")\n", source)
     plan = plan_lines(source)
     if plan:
         # Checking a drawing cannot save, print, or replace anyone's work.
