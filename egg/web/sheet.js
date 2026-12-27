@@ -101,8 +101,11 @@ export function lines(text,previous){
     if(whole)return whole.length>80?lines(whole.join(';')):whole
     if(!previous?.length)throw Error('There is no earlier sheet to revise. A sheet begins with new assembly NAME.')
     const next=previous.slice(),added=[],fresh=[]
+    let asked=false
     for(const edit of rows.slice(1)){
       if(edit==='revise')continue
+      // "16 ops list" asks to see the sheet. It is no line of it.
+      if(/^(?:\d+\s+|\+\s*)?(?:ops\s+)?(?:list|show|print|view)(?:\s+(?:ops|lines|sheet|all))?$/i.test(edit)){asked=true;continue}
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
       fresh.push(m?m[2]:edit)
       if(!m){next.push(edit);continue}
@@ -123,6 +126,11 @@ export function lines(text,previous){
     }
     const told=newerWords(next,fresh)
     rows=next.filter(Boolean)
+    if(asked){
+      told.unshift('The sheet now: '+rows.map((r,i)=>(i+1)+' '+r).join(' ; '))
+      // Whoever only wants to look does not get another copy built.
+      if(fresh.every(t=>/^(?:stand|test)\b/i.test(t))){rows=rows.filter(t=>!/^(?:save|build)\b/i.test(t));if(!rows.some(t=>/^test\b/i.test(t)))rows.push('test');Object.defineProperty(rows,'look',{value:true})}
+    }
     // A part whose line was written over is missed later on. Keep where it stood.
     const adds=added_,lost={}
     previous.forEach((r,i)=>{const id=adds(r);if(id&&!next.some(q=>adds(q)===id))lost[id]='Line '+(i+1)+' was “'+r+'” until your revise '+(next[i]?'wrote “'+next[i]+'” there. ':'deleted it. ')})
@@ -135,7 +143,7 @@ export function lines(text,previous){
 export function sheet(rows,initial,shelf={},notices=[]){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
   notices.push(...rows.told||[])
-  let later=()=>''
+  let later=()=>'',now=0
   function find(id){
     if(!parts.has(id))throw Error('No part '+id+'. '+(rows.lost?.[id]||'')+later(id)+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
     return parts.get(id)
@@ -250,7 +258,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(old){
           const id=name.split('.')[0],ports=partSpec(find(id)).ports,free=Object.keys(ports).filter(k=>ports[k].type!=='mount'&&!links.some(l=>l.a===id+'.'+k||l.b===id+'.'+k))
           if(port.type==='shaft')throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+', one connection per shaft end. '+shaftEnds(id,(name===a?b:a).split('.')[0]))
-          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
+          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+(old.line?', by line '+old.line+' ('+rows[old.line-1].slice(0,60)+')':'')+'. Only ONE connection allowed on this '+port.type+' pin.'+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
         }
       }
     }
@@ -259,12 +267,13 @@ export function sheet(rows,initial,shelf={},notices=[]){
       const [source,input]=highInput(x,y)?[a,b]:[b,a]
       notices.push(input+' tied to '+source+' (1 with power, 0 without).')
     }
-    links.push({a,b});ops.push({op:'connect',a,b})
+    links.push({a,b,line:now});ops.push({op:'connect',a,b})
   }
   const order=rows.map((_,i)=>i),mistakes=[],broken=new Set(),placed=new Set(),unplaced=new Set()
   const adds=(r,id)=>/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id)
   for(let p=0;p<order.length;p++){
     const i=order[p],line=rows[i],start=ops.length
+    now=i+1
     const words_=line.trim().split(/[\s,;=]+|->/).filter(Boolean),first=words_[0]?.toLowerCase()
     const named_=/^(wire|connect|power|mount|fit|snap)$/.test(first)?words_.slice(1):first==='add'&&['on','fit'].includes(words_[3])?[words_[4]||'']:[]
     // A line about a part that is added further down waits for that part.

@@ -444,6 +444,7 @@ export const refusedSheet=(s,who)=>s.work&&previous(s.work,who)
 const accepted=new WeakMap()
 const lastSheet=(w,n)=>accepted.get(w)?.get(n)
 function keepSheet(w,n,rows){
+  if(rows.look)return
   if(!accepted.has(w))accepted.set(w,new Map())
   const old=lastSheet(w,n),starts=/^new\s/i.test(rows[0]),open=old?.filter(t=>!/^(?:stand|test|save|build)\b/i.test(t))
   // Lines added to the open design continue its sheet.

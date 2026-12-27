@@ -69,7 +69,7 @@ export function wayIn(s,p){
 export function survey(s,m,blocks,ways){
   if(!blocks.length&&!s.forms?.length)return ''
   const stride=m.w+2,n=stride*(m.d+2),idx=(x,z)=>x+1+(z+1)*stride
-  const vox=new Uint8Array(n*TOP),open=new Set(),windows=new Set(),sides=[]
+  const vox=new Uint8Array(n*TOP),open=new Set(),windows=new Set(),sides=[],low=new Map()
   const high=new Uint8Array(n),walls=new Uint8Array(n),rays=new Uint8Array(n)
   const mark=(x,y,z,f)=>{
     const i=idx(x,z)
@@ -137,6 +137,11 @@ export function survey(s,m,blocks,ways){
         }
         // Without a lintel it counts when a wall stands on both sides of the gap.
         const jamb=dir=>{for(let q=k+dir,t=0;q>=0&&q<len&&t<16;q+=dir,t++)if(walls[start+q*along])return true;return false}
+        // A doorway that would do from the ground, but not from a floor laid inside, is named with what is left.
+        if(h>1&&h<4&&jamb(-1)&&jamb(1)){
+          const key=[side,r,base,h].join(),q=low.get(key)||{side,h,base,cells:[]}
+          q.cells.push([i%stride-1,Math.floor(i/stride)-1]);low.set(key,q)
+        }
         if(h<4||high[i]<base+4&&!(jamb(-1)&&jamb(1))){run=null;continue}
         if(!run){run={side,w:0,h,hasDoor,closed,bare:0,cells:[]};sides.push(run)}
         run.cells.push([i%stride-1,Math.floor(i/stride)-1]);run.w++;if(!covered[j])run.bare++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor;run.closed||=closed
@@ -151,7 +156,8 @@ export function survey(s,m,blocks,ways){
   const holes=groups(open,stride),panes=groups(windows,stride,n)
   return count(sides.length,'opening')+' to walk through'+(sides.length?': '+sides.slice(0,6).map(o=>
     o.w+' wide, '+(o.h>TOP-8?'open above':o.h+' tall')+', '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')+' At '+range(o.cells)+'.'+(o.bare===o.w?' No roof behind it.':'')).join(' '):space?
-      ', '+count(leaves,'door block')+'. '+(leaves?'A person needs 4 free cells in height.':'The walls are solid all round, no way in or out at floor level.'):'.')+
+      ', '+count(leaves,'door block')+'.'+(low.size?'':leaves?' A person needs 4 free cells in height.':' The walls are solid all round, no way in or out at floor level.'):'.')+
+    [...low.values()].slice(0,3).map(q=>' Too low to walk through: '+q.cells.length+' wide, '+q.side+' side, at '+range(q.cells)+'. '+q.h+' free cells above the floor inside'+(q.base?', which has blocks at y 0':'')+', a person needs 4.').join('')+
     ' Inside '+space+' floor cells, '+under+' covered. Roof '+(space?Math.round(100*under/space)+'%':'unmeasured')+
     ', '+count(holes,'gap')+' ('+(space-under)+' cells)'+(bare.length?' at '+range(bare):'')+'. '+count(panes,'window')+' of glass.'
 }

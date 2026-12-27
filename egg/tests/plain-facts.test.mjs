@@ -253,7 +253,7 @@ test('a program loses the quote and brace of its envelope, nothing else',()=>{
 test('a connection waits for a part added further down, and an occupied pin names those still free',()=>{
   assert.equal(sheet(['add f frame','add p pump on f top','power bat p','add bat battery on f left']).filter(q=>q.op==='connect'&&q.a.startsWith('bat.')).length,2)
   assert.throws(()=>sheet(['add f frame','move bat 0 0 0','cut bat f']),/Line 3/)
-  assert.throws(()=>sheet(['add f frame','add a axle on f top','add w wheel on a front']),/a\.mount already connected to f\.mount\..*Still free on a: .*\(shaft\)/)
+  assert.throws(()=>sheet(['add f frame','add a axle on f top','add w wheel on a front']),/a\.mount already connected to f\.mount, by line 2 \(add a axle on f top\)\..*Still free on a: .*\(shaft\)/)
 })
 test('a song that was never saved is not a failed save',()=>{
   const s=createWorld()
@@ -1028,6 +1028,22 @@ test('a part written again in a revise takes its new place, a used one keeps its
   const sheetNow=context(s,'Leo').summary;for(const end of ['test','save','build'])assert.equal(sheetNow.match(new RegExp('^\\d+ '+end+'$','gm'))?.length,1,sheetNow)
   // Another kind under the same name is no update.
   assert.match(run('revise; + add rx1 lamp; test').text,/Part rx1 already exists/)
+})
+test('a taken pin names the line that took it, and asking for the list shows the sheet and builds nothing',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const run=text=>workApply(s,'Leo',{rev:s.work?.drafts?.Leo?.rev||0,ops:[{op:'sheet',text}]})
+  assert.match(run('new assembly car; add f frame; add m motor on f bottom; add b battery on f top; add l lever on f top; power b m l; wire b.out m.in; wire l.out m.in; test').text,/m\.in already connected to b\.plus, by line 7 \(wire b\.out m\.in\)\. Only ONE connection/)
+  assert.ok(run('new assembly car; add f frame; add m motor on f bottom; add b battery on f top; add l lever on f top; power b m l; wire l.out m.in; test; save; build').job)
+  for(const text of ['revise; 11 ops list; 12 test','revise; list','revise; + show sheet']){const r=run(text);assert.equal(r.ok,true,r.text);assert.ok(!r.job,text);assert.match(r.text,/The sheet now: 1 new assembly car ; 2 add f frame ; [^]*7 wire l\.out m\.in/)}
+  assert.ok(run('revise; 7 wire l.out m.in; list; build').job)
+})
+test('a doorway that a raised floor makes too low is named with what is left above it',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  const box=(k,x1,y1,z1,x2,y2,z2,hollow)=>{for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++)for(let z=z1;z<=z2;z++)if(!hollow||x===x1||x===x2||z===z1||z===z2)put(s,q.x+x,y,q.z+z,k&&[k,0,0])}
+  box('stone',12,0,20,26,5,28,true);box('stone',12,6,20,26,6,28);box('gate',19,0,28,20,3,28)
+  assert.match(siteReading(s,q),/1 opening to walk through: 2 wide, 4 tall, south side/);assert.doesNotMatch(siteReading(s,q),/Too low/)
+  box('oak plank',13,0,21,25,0,27)
+  assert.match(siteReading(s,q),/0 openings to walk through, 8 door blocks\. Too low to walk through: 2 wide, south side, at x 19\.\.20, z 28\. 3 free cells above the floor inside, which has blocks at y 0, a person needs 4\./)
 })
 test('a receiver has no lever, and the answer says where one comes from',()=>{
   const start='new assembly r; add f frame; add r1 receiver on f top; add m motor on f bottom; '
