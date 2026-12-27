@@ -5,6 +5,13 @@ import {marksOn} from '../web/board.js'
 import {unmade,computerReceipt} from '../web/workFeedback.js'
 import {call,initPhones} from '../web/messages.js'
 import {createLife} from '../web/life.js'
+import {written,geometry} from '../web/strokes.js'
+import {bareProgram,runProgram} from '../web/chips.js'
+import {musicCommand} from '../web/band.js'
+import {sheet,lines} from '../web/sheet.js'
+import {editRefused,apply as workApply,context} from '../web/workshop.js'
+import {parseABC} from '../web/notes.js'
+import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
@@ -156,4 +163,145 @@ test('a part that was left out is named once at the end, and again in the result
     assert.match(said[2],/^Not on the sheet: head\. It was left out earlier and not drawn since\./)
     assert.match(said.at(-1),repaired?/finished\. Drawn on it: tail, head\.$/:/finished\. Drawn on it: tail\. Not on it: head\.$/)
   }
+})
+
+// Leo's own turns at the computer, answered by a fixed list of commands.
+async function session(commands,task='Make a game'){
+  const s=createWorld(),seen=[]
+  s.settings={auto:false,manner:'order'}
+  const life=createLife(s,{brain:async(kind,c)=>{
+      if(kind!=='code')return {mode:'pass'}
+      seen.push(structuredClone(c))
+      return {program:'',say:'',think:'',...(commands[seen.length-1]||{do:'leave'})}
+    },ready:()=>true,demo:()=>false,eyes:()=>null,picture:()=>null,model:()=>({ready:true,room:48000,sees:false}),
+    random:()=>.4,engaged:()=>false,changed(){},speak(){}})
+  life.order('Leo',{text:task,steps:[{do:'start',activity:'computer',idea:task}],fin:false})
+  for(let i=0;i<6000&&seen.length<=commands.length;i++){tick(s,.05);life.step();await null;await null}
+  return seen.slice(1).map(c=>[c.app,c.done.at(-1)])
+}
+test('a program that runs, stops or answers a key says so, and never both',async()=>{
+  const game='screen.size(320,180)\ndef frame(dt):\n    screen.clear("navy")\n    screen.circle(80 if key("left") else 160,90,8,"gold")'
+  const got=await session([{do:'open app',name:'games',program:'help'},{do:'run',program:game},{do:'key',name:'left'},{do:'edit lines',name:'2 and 3',program:'def frame(dt):\n    screen.clear("navy")'},{do:'run',program:'def frame(dt):\n    x=nothere'}])
+  assert.deepEqual(got.map(q=>q[0]),['games','games','games','code','code'])
+  assert.equal(got[0][1],'Opened games.')
+  assert.match(got[1][1],/^It is running, \d+ frames so far without an error\. It reads the key left\./)
+  assert.match(got[2][1],/^Pressed left\. The picture changed [12] times in the \d+ frames since\. The program reads left\./)
+  assert.match(got[3][1],/^Nothing changed\. Line 2 and 3 of the program already reads exactly like this\./)
+  assert.match(got[4][1],/^The program started and stopped after 0 frames\. line 2: NameError/)
+  assert.doesNotMatch(got[4][1],/It ran/)
+})
+test('a refused machine sheet leaves the workshop open and names the pins that exist',async()=>{
+  const got=await session([{do:'open app',name:'workshop'},{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:'new assembly car; add f frame 0 0.06 0; add m motor on f top; add w wheel on f left; fit m.shaft w.a; test'}]}}],'Build a car')
+  assert.deepEqual(got.map(q=>q[0]),['workshop','workshop'])
+  assert.match(got[1][1],/w is a wheel and has no pin a\. Its pins: mount, shaft\. Shaft pin of w: w\.shaft\./)
+  assert.throws(()=>sheet(['add f frame','add m motor on f top','add w wheel on f left','fit m.mount w.shaft']),/m\.mount is a mount pin, fit joins shaft pins\. Shaft pin of m: m\.shaft\./)
+})
+test('marks written as SVG tags or with named numbers are drawn, everything else stays as written',()=>{
+  assert.deepEqual(written({d:'path d="M5 5 Q55 18 75 14" color="#8B7355" fill="none" layer="details" opacity="0.4"',part:'hair'}),{d:'M5 5 Q55 18 75 14',part:'hair',color:'#8B7355',fill:'none',layer:'details',opacity:.4})
+  assert.equal(written({d:'ellipse cx 75 cy 33 rx 18 ry 16'}).d,'ellipse 75 33 18 16')
+  assert.deepEqual(written({d:'<circle cx="62" cy="42" r="3" fill="red"/>',fill:'blue'}),{d:'circle 62 42 3',fill:'blue'})
+  assert.equal(written({d:'<rect x="1" y="2" width="30" height="20"/>'}).d,'rect 1 2 30 20')
+  assert.equal(written({group:[{d:'path d="M1 1L2 2"'}]}).group[0].d,'M1 1L2 2')
+  for(const d of ['M5 5L9 9','ellipse 75 48 28 36','text 10 10 5 x=5 is it','undo','look','line 1 2 3 4','path M1 1L2 2','ellipse cx 75 cy 33'])assert.deepEqual(written({d}),{d})
+  const row={strokes:[{d:'path d="M5 5 L55 18"',part:'hair'},{d:'ellipse a b c d',part:'eye'}]}
+  checkMarks(row,'Leo')
+  assert.equal(row.strokes.length,1)
+  assert.match(row.skipped[0],/^stroke 2 \(eye\): “a” is not a number\. d holds only the shape/)
+})
+test('every voice may write its header again, a real change in the middle is still refused',()=>{
+  const head='Q:1/4=96\nM:4/4\nL:1/4\nV:1 instrument=piano\nK:C\nE G A G|\n'
+  const got=parseABC(head+'V:2 instrument=marimba\nK:C\nM:4/4\nL:1/4\nC D E F|')
+  assert.deepEqual(got.voices.map(v=>v.instrument),['piano','marimba'])
+  // Its own key counts for this voice only: F becomes F sharp.
+  const own=parseABC(head+'V:2 instrument=marimba\nK:G\nC D E F|')
+  assert.deepEqual(own.notes.filter(n=>n[4]==='marimba').map(n=>n[1]),[60,62,64,66])
+  assert.deepEqual(own.notes.filter(n=>n[4]==='piano').map(n=>n[1]),[64,67,69,67])
+  assert.throws(()=>parseABC(head+'K:G\nE G A G|'),/Place K: before the music/)
+  assert.throws(()=>parseABC(head+'V:2 instrument=marimba\nQ:1/4=120\nE G A G|'),/Place Q: before the music/)
+})
+test('a refused house line gives its measured size and the tools that exist',()=>{
+  assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; floor 1 1 6 5 0 .15'),/Line 2 · Use positive dimensions\. floor came out 6 wide, 5 deep, 0 high\./)
+  assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; material brick'),/Unknown tool “material”\. A material is the last word of a piece.*Tools: room tower wall/)
+})
+test('a circle with two radii and an unquoted path are drawn, a wrong count is named',()=>{
+  assert.equal(written({d:'circle cx=75 cy=55 rx=20 ry=17'}).d,'ellipse 75 55 20 17')
+  assert.equal(written({d:'path d=M97 82C120 82 120 55 110 45'}).d,'M97 82C120 82 120 55 110 45')
+  const line=geometry('circle 75 48 28 33')[0]
+  assert.ok(Math.abs(Math.max(...line.map(p=>p[0]))-103)<.01&&Math.abs(Math.max(...line.map(p=>p[1]))-81)<.01)
+  assert.throws(()=>geometry('ellipse 75 48 28'),/ellipse takes 4 numbers, cx cy rx ry\. This one has 3: 75 48 28\./)
+  assert.throws(()=>geometry('blob 1 2'),/This begins with “blob”/)
+})
+test('a program loses the quote and brace of its envelope, nothing else',()=>{
+  assert.equal(bareProgram("fill('brick', 1, 2, 3)'}"),"fill('brick', 1, 2, 3)")
+  assert.equal(bareProgram('x=1\nfill("a", hollow=False)"}\n'),'x=1\nfill("a", hollow=False)')
+  for(const p of ["d={'a':'b'}","print({'a':'x'})","x={'k':1,\n 'm':'n'}","print(1)","s='}'"])assert.equal(bareProgram(p),p)
+  const s=createWorld(),r=runProgram(s,'Leo',"fill('brick',0,1,0,1,1,1)'}")
+  assert.equal(r.error||'','');assert.ok(r.design.cells.size>=4)
+})
+test('a machine line names a part that comes later and the pins that are still free',()=>{
+  assert.throws(()=>sheet(['add f frame','add p pump on f top','power bat p','add bat battery on f left']),/No part bat\. Line 4 adds it, but lines run in order and this is line 3\. Available: f p/)
+  assert.throws(()=>sheet(['add f frame','add a axle on f top','add w wheel on a front']),/a\.mount already connected to f\.mount\..*Still free on a: .*\(shaft\)/)
+})
+test('a song that was never saved is not a failed save',()=>{
+  const s=createWorld()
+  musicCommand(s,'Leo',{action:'write',abc:'M:4/4\nL:1/4\nK:C\nV:1 instrument=piano\nC D E F|'})
+  assert.throws(()=>musicCommand(s,'Leo',{action:'open',title:'Guessing Game'}),/No saved song titled “Guessing Game”\. open with a title opens a saved song\. Saved: none\. Your open draft is “Untitled”, not saved\. Action save with a title stores it\./)
+})
+test('a wheel can be put on the end of an axle in the line that adds it',()=>{
+  const ops=sheet(['new assembly cart','add f frame','add a axle on f bottom','add w wheel on a.b','add v wheel fit a.a'])
+  const links=ops.filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.ok(links.includes('a.b w.shaft')&&links.includes('a.a v.shaft'),links.join(', '))
+  const [w,v]=['w','v'].map(id=>ops.find(q=>q.id===id).at)
+  assert.ok(Math.hypot(...w.map((x,i)=>x-v[i]))>.03)
+  assert.throws(()=>sheet(['add f frame','add a axle on f bottom','add b battery on a.b']),/A battery has no shaft pin to put on a\.b\. Its pins:/)
+  assert.throws(()=>sheet(['add f frame','add m motor on f top glue']),/Unknown add option glue\. After the kind come: on PART FACE/)
+  assert.equal(written({d:'path d M75 45 L75 49'}).d,'M75 45 L75 49')
+})
+test('line numbers mean the refused sheet while the workshop is open',()=>{
+  const s=createWorld();s.people.Leo.x=-5.22;s.people.Leo.z=-1.15
+  const sent=editRefused(s,'Leo','2','add f frame')
+  assert.equal(sent,null)
+  const bad=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly cart; add f frame; power f; test'}]})
+  assert.equal(bad.ok,false,bad.text)
+  assert.match(editRefused(s,'Leo','x','').error,/refused sheet with lines 1 to 4/)
+  const next=editRefused(s,'Leo','lines 3 to 3','add b battery on f top; add m motor on f left; power b m')
+  assert.equal(next.workshop.ops[0].text,'new assembly cart; add f frame; add b battery on f top; add m motor on f left; power b m; test')
+  const good=workApply(s,'Leo',next.workshop)
+  assert.equal(good.ok,true,good.text)
+})
+test('a machine tells what its lamp, switch and water do right now',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  let r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly lamp; add f frame; add b battery on f top 0 0; add s switch on f top 0.15 0; add l lamp on f top 0 0.15; power b l s; wire s.out l.in; test'}]})
+  assert.equal(r.ok,true,r.text)
+  r=workApply(s,'Leo',{rev:r.rev,ops:[{op:'sheet',text:'save; build'}]})
+  const t=r.job.thing;t.id='t1';t.done=t.parts.length;s.things.push(t)
+  runDevices(s,.2)
+  assert.match(context(s,'Leo').summary,/Measured now on t1: .*s switch at 0, l lamp dark, it has power and its input is 0\./)
+  s.work.devices.t1.controls.s=1
+  runDevices(s,.3)
+  assert.match(context(s,'Leo').summary,/s switch at 1, l lamp lit at 100%\./)
+  assert.equal(machineFacts([{id:'t',kind:'tank'},{id:'p',kind:'pump'}],{t:{litres:.4},p:{powered:true,flowLps:0}}).join(', '),'t tank holds 0.4 litres, p pump has power but moves no water')
+})
+test('a refused sheet survives a lone test, and its lines can be deleted in usual words',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const go=text=>workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]})
+  assert.equal(go('new assembly wet; add t tank 0 .1 0; add p pump .2 0 0; wire t.outlet p.plus; test').ok,false)
+  const lone=go('test')
+  assert.equal(lone.ok,false)
+  assert.match(lone.text,/refused sheet of 5 lines is still there, not applied\. Its fault: /)
+  assert.deepEqual(lines('revise; 4 remove 4; revise; 5 delete line 5',['a','b','c','d','e']),['a','b','c'])
+  assert.deepEqual(lines('revise; 2 remove x',['a','b']),['a','remove x'])
+})
+test('out and outlet name the same single pin',()=>{
+  const ops=sheet(['new assembly wet','add t tank 0 .1 0','add p pump .2 0 0','wire t.out p.inlet'])
+  const link=ops.find(q=>q.op==='connect')
+  assert.deepEqual([link.a,link.b].map(x=>x.split('.')[1]),['outlet','inlet'])
+})
+test('building commands understand the usual spellings and refuse the rest in words',()=>{
+  const s=createWorld()
+  const run=p=>runProgram(s,'Leo',p)
+  assert.equal(run('place("stone", 1,0,1, 3,0,1)').design.cells.size,3)
+  assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(2,0,1)').design.cells.size,2)
+  assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(1,0,1,2,0,1)').design.cells.size,1)
+  assert.match(run('place("stone",19,4,22,22,22)').error,/place takes one block: kind, x, y, z\. A box of blocks: fill/)
 })

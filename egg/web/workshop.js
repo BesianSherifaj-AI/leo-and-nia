@@ -13,6 +13,7 @@ import {workImage} from './own.js'
 import {h,group} from './ui.js'
 import {stand} from './machineSheet.js'
 import {controls,sticks,settings} from './machineKit.js'
+import {machineFacts} from './machineFacts.js'
 import {sheet,lines} from './sheet.js'
 
 const fresh=()=>({v:1,rev:0,next:1,shelf:{},drafts:{},devices:{}})
@@ -431,11 +432,27 @@ function previous(w,n){
   const record=rejected.get(w)?.get(n)
   return record?.rev===(w.drafts[n]?.rev||0)?record:null
 }
+// The refused sheet on the screen has numbered lines. Editing them by number
+// gives the whole corrected sheet, ready to be tried again.
+export function editRefused(s,who,name,program){
+  const pending=s.work&&previous(s.work,who)
+  if(!pending)return null
+  const m=/^(?:revise[;,]?\s*)?(?:lines?\s*)?(\d+)(?:\s*(?:-|–|to|and|,)\s*(\d+))?$/i.exec(String(name||'').trim()),n=pending.rows.length
+  const a=Number(m?.[1]),b=Number(m?.[2]??a)
+  if(!m||a<1||b<a||a>n+1||b>Math.max(n,a))return {error:'The open window shows your refused sheet with lines 1 to '+n+'. name is one line or a range of it, e.g. "3" or "3-5".'}
+  const rows=pending.rows.slice()
+  rows.splice(a-1,b-a+1,...String(program??'').split(/[;\n]/).map(t=>t.trim()).filter(Boolean))
+  return {do:'workshop',workshop:{rev:pending.rev,ops:[{op:'sheet',text:rows.join('; ')}]}}
+}
 // A failed edit cannot leave half a cable, a saved revision or a file behind.
 export function apply(s,who,reply){
   const w=get(s),rev=version(s,who)
   let ops=reply?.ops,rows,preview=false
   const reject=(text,faults=[])=>{
+    const kept=previous(w,who)
+    // Only asking for a test, a save or a build does not throw the refused sheet away.
+    if(rows&&kept&&rows.every(t=>/^(test|save|build)\b/i.test(t))&&rows.length<kept.rows.length)
+      return {ok:false,text:text+' Your refused sheet of '+kept.rows.length+' lines is still there, not applied. Its fault: '+kept.text,rev,faults}
     if(rows){
       if(!rejected.has(w))rejected.set(w,new Map())
       rejected.get(w).set(who,{rows,rev,text})
@@ -576,6 +593,10 @@ export function context(s,who,vision=false){
   if(pending)summary.push(pending.text,'Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.rows.map((q,i)=>(i+1)+' '+q).join('\n'))
   const devices=(s.things||[]).filter(done).slice(-6)
   if(devices.length)summary.push('Built: '+devices.map(t=>t.id+' '+t.name+' '+t.parts.map(p=>p.id+'='+p.kind).join(' ')).join('; '))
+  for(const t of devices.slice(-2)){
+    const dev=s.work.devices?.[t.id],now=dev?.signals?machineFacts(t.parts,dev.signals,dev.chargeJ):[]
+    if(now.length)summary.push('Measured now on '+t.id+': '+now.slice(0,8).join(', ')+'.')
+  }
   if(d.thing)summary.push('Inspecting '+d.thing+'. Use back to return to the prior draft.')
   if(d.kind!=='solid')choices.push(...assemblyOps)
   if(d.kind!=='assembly')choices.push('profile',...shapeOps)

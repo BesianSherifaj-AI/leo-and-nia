@@ -10,7 +10,10 @@ studio plays all tracks. Use a new beat number to repeat a motif. Only sounding 
 def _pitch(name):
     hit = re.fullmatch(r"([A-Ga-g])([#b]?)([0-8])", name)
     if not hit:
-        raise ValueError("use a pitch with octave, e.g. F#4.")
+        written = re.fullmatch(r"([_=^]?)([A-Ga-g])([,']+)", name)  # the ABC spelling, e.g. C,,
+        if written:
+            return (written[1] or "=") + written[2] + written[3]
+        raise ValueError(f"“{name[:12]}” is not a pitch with octave, e.g. F#4.")
     letter, sign, octave = hit.groups()
     delta = int(octave) - 4
     return {"#": "^", "b": "_", "": "="}[sign] + letter.upper() + "'" * delta + "," * -delta

@@ -700,7 +700,10 @@ def turn(kind, c, voice, ask, said, identity=""):
     except ValueError as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
         c["_explained"] = isinstance(e, act.NoReading)
-        told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
+        if getattr(e, "too_long", False):
+            told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
+        else:
+            told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
                      "or report the obstacle truthfully.")

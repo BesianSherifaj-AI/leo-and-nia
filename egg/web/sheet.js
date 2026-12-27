@@ -21,7 +21,10 @@ function faceOffset(base,part,face,u=0,v=0){
 function fit(a,pinA,b,pinB){
   const endpoint=(p,name)=>{
     const {ports}=partSpec(p),port=ports[name]
-    if(port?.type!=='shaft')throw Error(p.id+'.'+name+' needs a shaft pin. Available: '+Object.keys(ports).join(' '))
+    if(port?.type!=='shaft'){
+      const shafts=Object.keys(ports).filter(k=>ports[k].type==='shaft').map(k=>p.id+'.'+k)
+      throw Error((port?p.id+'.'+name+' is a '+port.type+' pin, fit joins shaft pins.':p.id+' is a '+p.kind+' and has no pin '+name+'. Its pins: '+Object.keys(ports).join(', ')+'.')+' '+(shafts.length?'Shaft pin'+(shafts.length>1?'s':'')+' of '+p.id+': '+shafts.join(', ')+'.':p.id+' has no shaft pin.'))
+    }
     return rotate(port.at,p.rot)
   }
   const x=endpoint(a,pinA),y=endpoint(b,pinB)
@@ -36,11 +39,13 @@ export function lines(text,previous){
     if(!previous?.length)throw Error('No rejected sheet at this revision.')
     const next=previous.slice()
     for(const edit of rows.slice(1)){
+      if(edit==='revise')continue
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
       if(!m){next.push(edit);continue}
       const index=m[1]==='+'?next.length:Number(m[1])-1
       if(index<0||index>next.length)throw Error('Unknown line '+m[1])
-      next[index]=/^(delete|remove|-)$/i.test(m[2])?'':m[2]
+      const gone=/^(?:delete|remove|-)(?:\s+(?:line\s+)?(\d+))?$/i.exec(m[2])
+      next[index]=gone&&(!gone[1]||gone[1]===m[1])?'':m[2]
     }
     rows=next.filter(Boolean)
   }
@@ -50,17 +55,28 @@ export function lines(text,previous){
 }
 export function sheet(rows,initial,shelf={}){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
+  let later=()=>''
   function find(id){
-    if(!parts.has(id))throw Error('No part '+id+'. '+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
+    if(!parts.has(id))throw Error('No part '+id+'. '+later(id)+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
     return parts.get(id)
   }
   let links=(initial?.data.links||[]).slice()
+  // A tank has outlet and a switch has out. Either word finds the only such pin.
+  function named(name){
+    const [id,key,...extra]=name.split('.')
+    if(extra.length||!key||!parts.has(id))return name
+    const ports=Object.keys(partSpec(parts.get(id)).ports)
+    if(ports.includes(key)||!/^(in|out|inlet|outlet|input|output)$/.test(key))return name
+    const same=ports.filter(q=>q.startsWith(key.startsWith('in')?'in':'out'))
+    return same.length===1?id+'.'+same[0]:name
+  }
   function pin(name){
     const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
     if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', '))
     return ports[key]
   }
   function connect(a,b){
+    a=named(a);b=named(b)
     // Repeating a physical connection in a sheet does not create a second wire.
     if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
     const x=pin(a),y=pin(b)
@@ -70,7 +86,10 @@ export function sheet(rows,initial,shelf={}){
       const mount=port.type==='mount'&&find(name.split('.')[0]).kind!=='frame'
       if(mount||port.type==='shaft'||port.type==='signal'&&port.dir==='in'||port.type==='usb'){
         const old=links.find(l=>l.a===name||l.b===name)
-        if(old)throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.')
+        if(old){
+          const id=name.split('.')[0],ports=partSpec(find(id)).ports,free=Object.keys(ports).filter(k=>ports[k].type!=='mount'&&!links.some(l=>l.a===id+'.'+k||l.b===id+'.'+k))
+          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
+        }
       }
     }
     if(a===b)throw Error('Cannot connect '+a+' to itself. Remove the repeated ID.')
@@ -78,6 +97,11 @@ export function sheet(rows,initial,shelf={}){
   }
   for(const [i,line] of rows.entries()){
     const start=ops.length
+    // A part named on a later line is a matter of order, not a missing part.
+    later=id=>{
+      const at=rows.findIndex((r,k)=>k>i&&/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id))
+      return at<0?'':'Line '+(at+1)+' adds it, but lines run in order and this is line '+(i+1)+'. '
+    }
     const tokens=line.replace(/[\[\]]/g,' ').trim().split(/[,\s]+/),op=tokens.shift().toLowerCase()
     const word=()=>{if(!tokens.length)throw Error('Missing argument');return tokens.shift()}
     const vector=()=>[num(word()),num(word()),num(word())]
@@ -155,8 +179,15 @@ export function sheet(rows,initial,shelf={}){
           const lengths=v=>v.every(n=>Number(n)>=.001&&Number(n)<=2.4)
           if(lengths(tokens.slice(0,3))&&(kindFirst||!lengths(tokens.slice(3,6))))p.size=vector()
         }
-        let base,face,u,v
-        if(tokens[0]==='on'){
+        let base,face,u,v,axis
+        // On a shaft pin, e.g. add w wheel on a.b, or add w wheel fit a.b
+        const at=['on','fit'].includes(tokens[0])&&/^[^.]+\.[^.]+$/.test(tokens[1]||'')&&tokens[1].split('.')
+        if(at&&(tokens[0]==='fit'||partSpec(find(at[0])).ports[at[1]]?.type==='shaft')){
+          tokens.splice(0,2)
+          const own=Object.entries(partSpec(p).ports).find(([,q])=>q.type==='shaft')?.[0]
+          if(!own)throw Error('A '+kind+' has no shaft pin to put on '+at.join('.')+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
+          axis={part:find(at[0]),pin:at[1],own}
+        }else if(tokens[0]==='on'){
           word();base=find(word());face=word()
           if(Number.isFinite(Number(tokens[0]))){u=num(word());v=num(word())}
         }else if(Number.isFinite(Number(tokens[0])))p.at=vector()
@@ -173,12 +204,14 @@ export function sheet(rows,initial,shelf={}){
           else if(Object.hasOwn(settings,key))(p.params??={})[key]=num(word())
           else if(key==='ref')p.ref=word()
           else if(['small','medium','large'].includes(key))p.size=key
-          else throw Error('Unknown add option '+key)
+          else throw Error('Unknown add option '+key+'. After the kind come: on PART FACE, on PART.SHAFTPIN, X Y Z, size, rot X Y Z, yaw, material. fit, wire and power are lines of their own.')
         }
         partSpec(p)
         if(base)p.at=faceOffset(base,p,face,u,v)
+        if(axis)p.at=fit(axis.part,axis.pin,p,axis.own)
         parts.set(id,p);ops.push(p)
         if(base)connect(base.id+'.mount',id+'.mount')
+        if(axis)connect(axis.part.id+'.'+axis.pin,id+'.'+axis.own)
       }else if(op==='wire'||op==='connect'||op==='disconnect'){
         const a=word()
         if(op==='disconnect'&&!tokens.length&&!a.includes('.')){
