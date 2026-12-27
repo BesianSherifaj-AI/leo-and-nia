@@ -24,6 +24,8 @@ import {editorState,placeCommand} from './plans.js'
 import {god} from './god.js'
 import {senses,setFeelText,eyesOpen} from './senses.js'
 import {fileIndex} from './deskedit.js'
+import {connectComputer} from './deskdevices.js'
+import {send as sendMail} from './messages.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
 import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
@@ -37,6 +39,8 @@ import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
 
 setFeelText(feelText)
+// The desk messenger is the resident's own phone line on a bigger screen.
+connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
@@ -185,7 +189,6 @@ window.boot=async function(key,url){
     for(const [id,q] of Object.entries(sheets)){
       publishInk(out,id,q,full)
     }
-    heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
     heavy(out,snap,'preview',s.preview||null,()=>({preview:s.preview||null}))
     heavy(out,snap,'materials',s.materialRev||0,()=>({materials:s.materials||{},materialRev:s.materialRev||0,materialSample:s.materialSample||null}))
@@ -281,8 +284,8 @@ window.boot=async function(key,url){
     reset(s,kind)
     if(kind==='Everything'||kind==='Creations'){delete s.roads;s.roadRev=(s.roadRev||0)+1;startRoads(s)}
     if(kind==='Everything'){delete s.materials;delete s.materialSample;s.materialRev=(s.materialRev||0)+1;useMaterials(s)}
-    if(kind==='Everything'||kind==='Creations'){delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
-    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
+    if(kind==='Everything'||kind==='Creations'){delete s.pc;delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
+    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.musicRecording;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.expressions;speech.reset()

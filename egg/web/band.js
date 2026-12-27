@@ -2,7 +2,10 @@
 import {parseABC,reviseABC,summary,phrase,instruments,triad} from './notes.js'
 import {fingering,layouts} from './fingering.js'
 import {playHands} from './motion/keys.js'
-import {patch} from './instruments.js'
+import {patch,sectionPan} from './instruments.js'
+import {feel,performPart,fromBar,critique,levelOf} from './performance.js'
+import {printTake,layer,asDraft,captureKey,arm,finish,radioAt,sourcePosition} from './takes.js'
+import {pitchName} from './notes.js'
 import {openDesk} from './deskstate.js'
 
 const fail=text=>{throw Error(text)}
@@ -14,6 +17,7 @@ const draftOf=(book,n)=>Object.hasOwn(book.drafts,n)?book.drafts[n]:null
 const titleOf=d=>d.title||'Untitled'
 const compiled=new WeakMap()
 function readPart(part){
+  if(part.take)return part.take
   if(!compiled.has(part))compiled.set(part,parseABC(part.abc,{instrument:part.instrument}))
   return compiled.get(part)
 }
@@ -41,67 +45,72 @@ function recordPart(book,n,r,draft){
   const i=changing?selected(d,r.part):d.parts.length
   if(i>=16)fail('A song holds at most 16 parts.')
   const old=d.parts[i]
+  if(old?.take)fail("Recorded takes use layer. Edit ABC in the original draft.")
   const score=changing?reviseABC(readPart(old),r):parseABC(r.abc,{instrument:r.instrument||'piano'})
   const sound=r.sound?soundFor(book,r.sound):old?.patch
   const part={abc:score.source,instrument:old?.instrument||r.instrument||'piano',by:n}
+  part.feel=feel(r,old?.feel)
   if(sound)part.patch=copy(sound)
   d.parts[i]=part
   compiled.set(part,score)
   if(r.title||!d.title)d.title=clean(r.title||score.title)
   d.part=i+1
-  const report=summary(score,fingering(score.notes).issues)
+  const played=performPart(score,part.feel)
+  const report=summary(played,fingering(played.notes.filter(q=>layouts[q[4]])).issues)+' '+critique(played)
   return {draft:d,text:'Part '+d.part+' scored. '+report}
 }
 
-export function arrangement(d,part,voice){
+export function arrangement(d,part,voice,options={}){
   const parts=part?[d.parts[selected(d,part)]]:d?.parts
   if(!parts?.length)fail('Write or open a part first.')
   const first=readPart(parts[0])
   const piece={title:titleOf(d),author:d.author,key:first.key,bpm:first.bpm,meter:first.meter,
     notes:[],bars:[],length:0,chords:[],lyrics:[]}
   for(const item of parts){
-    const q=readPart(item),shift=piece.length
+    const q=performPart(readPart(item),feel(options,item.feel)),shift=piece.length
+    if(!shift)piece.bpm=q.bpm
     for(const row of q.notes){
       if(voice&&voice!==row[5])continue
-      const opts={...row[6],bar:piece.bars.length+row[6].bar}
+      const opts={...row[6],bar:piece.bars.length+(row[6].bar||1)}
       if(item.patch&&row[4]==='synth')opts.patch=item.patch
       piece.notes.push([row[0]+shift,...row.slice(1,6),opts])
     }
     for(const k of ['bars','chords','lyrics'])for(const row of q[k]){
       const at=row.at+shift
-      piece[k].push(k==='bars'?{...row,at,bpm:q.bpm,key:q.key,meter:q.meter}:{...row,at})
+      piece[k].push(k==='bars'?{...row,at,bpm:options.tempo??row.bpm??q.bpm,key:row.key??q.key,meter:row.meter??q.meter}:{...row,at})
     }
     piece.length+=q.length
     if(piece.notes.length>4096||piece.length>600)fail('Performance exceeds 4096 notes or ten minutes. Choose one part.')
   }
   if(voice&&!piece.notes.length)fail('No notes in V:'+voice+'.')
-  return piece
+  return fromBar(piece,options.bar)
 }
+// A narrow seating spread keeps adjacent instruments distinct in stereo.
+const seat={...sectionPan,piano:-.14,bass:.16,guitar:.18,marimba:.24,accordion:-.2,drums:.1}
 const active=s=>s.tune&&!s.tune.over&&s.time<s.tune.at+s.tune.length
 const here=(t,sec)=>t.bars?.findLastIndex(b=>b.at<=sec+.00001)??-1
-const chordCache=new WeakMap()
-function soundingChord(t,elapsed,levels){
-  const last=chordCache.get(t)
-  if(last?.elapsed===elapsed)return last.chord
+function sounding(t,elapsed,levels){
   const active=[]
   for(const q of t.notes||[]){
     if(q[0]>elapsed)break
-    if(q[0]+q[2]+(q[6]?.pedal||0)<=elapsed||q[4]==='drums'||q[4]==='clap'||levels?.[q[4]]===0)continue
+    if(q[0]+q[2]+(q[6]?.pedal||0)<=elapsed||levelOf(levels,q)===0||!q[3])continue
     active.push(q)
   }
-  const chord=triad(active)
-  chordCache.set(t,{elapsed,chord})
-  return chord
+  const melodic=active.filter(q=>!['clap','drums'].includes(q[4]))
+  const chord=triad(melodic)
+  return active.length?'sounding '+(chord?chord+' ':'')+active.slice(0,6).map(q=>q[4]+' '+(melodic.includes(q)?pitchName(q[1]):q[1])).join(', '):'rest'
 }
 export function hearing(s){
-  if(!active(s))return 'Quiet.'
+  if(s.paused)return "Paused. Quiet."
+  if(!active(s))return s.tune?.ended?'Quiet. '+s.tune.ended:'Quiet.'
   const t=s.tune,elapsed=s.time-t.at,i=here(t,elapsed),bar=t.bars?.[i]||t
   const chords=t.chords?.filter(c=>c.at<=elapsed+.0001).slice(-3).map(c=>c.name)
-  const credit=t.credits?.findLast(c=>c.turn&&c.at<=elapsed),chord=soundingChord(t,elapsed,s.musicLevels)
+  const credit=t.credits?.findLast(c=>c.turn&&c.at<=elapsed),heard=sounding(t,elapsed,s.musicLevels),offset=t.barOffset||0
   return [(credit?.title||t.title)+' by '+(credit?.author||t.author||t.by),bar.key,bar.meter,(bar.bpm||'?')+' bpm',
-    elapsed<0?'count-in':i>=0?'bar '+(i+1)+' of '+t.bars.length:'',
-    chords?.length?'marked '+chords.join(' '):'',chord?'sounding '+chord:'',
-    t.players?.join(' + '),t.studio?'speakers':t.instruments?.join(' ')].filter(Boolean).join(' · ')
+    elapsed<0?t.notes.some(q=>q[6]?.count)?'count-in':'waiting for downbeat':i>=0?'bar '+(i+1+offset)+' of '+(t.bars.length+offset):'',
+    bar.swing?'swing '+Math.round(bar.swing*100)+'%':'',
+    chords?.length?'marked '+chords.join(' '):'',elapsed>=0?heard:'',
+    t.players?.join(' + '),t.studio?t.device||'speakers':t.instruments?.join(' ')].filter(Boolean).join(' · ')
 }
 function nextBar(t,elapsed){
   const next=t.bars.find(b=>b.at>=elapsed+.08)
@@ -118,11 +127,15 @@ function start(s,n,score,r){
   }
   const studio=r.action==='studio',join=r.action==='join',turn=r.action==='turn'
   const t=active(s)?s.tune:null
+  const device=studio?r.device||'computer':null
+  if(device&&!['phone','radio','computer'].includes(device))fail('Choose computer, phone or radio.')
+  const radio=device==='radio'?radioAt(s,r.radio):null
   if(join&&!t?.bars)fail('No shared beat to join. Start or wait for a song.')
   if(t&&!join&&!turn&&n!=='You'&&t.players?.some(p=>p!==n))fail('Others are playing. Join, take the next turn or listen.')
   if(!score.notes.length)fail('This score is silent. No playback started.')
   const ids=[...new Set(score.notes.map(q=>q[4]))]
   if(!studio){
+    if(ids.some(id=>!layouts[id]))fail('That is a recorded studio instrument. Use studio to play it.')
     if(ids.filter(k=>k!=='voice').length>1)fail('Use studio for several instruments, or choose a voice to play.')
     const id=ids.find(k=>k!=='voice')
     if(id&&s.instruments?.[id]?.by&&s.instruments[id].by!==n)fail(id+' is already held.')
@@ -143,6 +156,7 @@ function start(s,n,score,r){
       for(const b of score.bars){
         if(b.at+shift>=t.length-.00001)break
         const other=t.bars.find(b2=>Math.abs(b2.at-b.at-shift)<.001)
+        if(other&&(other.swing||0)!==(b.swing||0))fail('Match swing '+(other.swing||0)+' for the shared beat.')
         if(!other||other.bpm!==b.bpm||other.meter!==b.meter||Math.abs(b.duration-other.duration)>.001)
           fail('Match the shared meter and tempo at the next bar.')
       }
@@ -150,8 +164,9 @@ function start(s,n,score,r){
   }
   const notes=score.notes.map(q=>{
     const id=q[4],who=['voice','clap'].includes(id)?n:s.instruments?.[id]?.by
-    const x=studio?-5.92:(s.people?.[who]?.x??layouts[id].home[0])
-    return [q[0]+shift,...q.slice(1,6),{...q[6],by:n,studio,pan:Math.min(.8,Math.max(-.8,x/10))}]
+    const x=studio?0:(s.people?.[who]?.x??layouts[id].home[0])
+    const pan=x/36+(seat[id]||0)
+    return [q[0]+shift,...q.slice(1,6),{...q[6],by:n,studio,pan:Math.min(.55,Math.max(-.55,pan))}]
   })
   if(shift+score.length>600||notes.length+(join||turn?t?.notes.length||0:0)>4096)fail('Shared performance limit is ten minutes or 4096 notes.')
   if(join||turn&&t){
@@ -161,13 +176,14 @@ function start(s,n,score,r){
       notes:[...t.notes,...notes].sort((a,b)=>a[0]-b[0]),
       chords:[...t.chords,...offset(score.chords,shift)].sort((a,b)=>a.at-b.at),
       lyrics:[...t.lyrics,...offset(score.lyrics,shift)].sort((a,b)=>a.at-b.at),
-      length:Math.max(t.length,shift+score.length),credits:[...t.credits,{at:shift,by:n,title:score.title,author:score.author,turn}]}
+      length:Math.max(t.length,shift+score.length),credits:[...t.credits,{at:shift,by:n,title:score.title,author:score.author,turn,end:shift+score.length}]}
   }else{
+    if(r.savedLevels)s.musicLevels={...r.savedLevels}
     for(let i=1;i<=count;i++)notes.unshift([-i*beat,42,.055,.4,'drums','count',{count:true}])
-    s.tune={...score,notes,id:serial(s),at:s.time+lead+count*beat,by:n,studio,
-      players:[n],instruments:ids,credits:[{at:0,by:n,title:score.title,author:score.author}],levels:{...s.musicLevels}}
+    s.tune={...score,notes,device,radio,id:serial(s),at:s.time+lead+count*beat,by:n,studio,
+      players:[n],instruments:ids,credits:[{at:0,by:n,title:score.title,author:score.author,end:score.length}],levels:{...s.musicLevels}}
   }
-  return (join?'Joining':turn&&t?'Next turn':'Playing')+' “'+score.title+'” at '+(s.tune.at+shift).toFixed(2)+' s. '+score.bpm+' bpm.'
+  return (join?'Joining':turn&&t?'Next turn':'Playing')+' “'+score.title+'” at '+(s.tune.at+shift).toFixed(2)+' s. '+score.bpm+' bpm. '+critique(score,s.musicLevels)
 }
 
 export function leaveBand(s,n){
@@ -177,10 +193,11 @@ export function leaveBand(s,n){
   if(!players.length)t.over=true
   else{
     const notes=t.notes.filter(q=>q[6]?.by!==n)
-    const end=notes.reduce((m,q)=>Math.max(m,q[0]+q[2]),0)
+    const credits=t.credits.filter(c=>c.by!==n)
+    const end=notes.reduce((m,q)=>Math.max(m,q[0]+q[2]+(q[6]?.pedal||0)),Math.max(0,...credits.map(c=>c.end||0)))
     const studio=notes.every(q=>q[6]?.studio||q[6]?.count)
     s.tune={...t,id:serial(s),players,notes,studio,by:players[0],length:Math.min(t.length,end),
-      instruments:[...new Set(notes.filter(q=>!q[6]?.count).map(q=>q[4]))],credits:t.credits.filter(c=>c.by!==n)}
+      instruments:[...new Set(notes.filter(q=>!q[6]?.count).map(q=>q[4]))],credits,bars:t.bars.filter(b=>b.at<end-.0001)}
   }
   return true
 }
@@ -189,9 +206,15 @@ export function stepBand(s){
   if(!t?.players||t.over||s.paused)return
   if(s.time>=t.at+t.length){
     t.over=true
+    if(t.bars)t.ended=critique(t,s.musicLevels)
     if(s.desk?.app==='music'&&s.desk.doc?.at===t.at){
       s.desk.doc.playing=false;s.desk.rev++
     }
+    return
+  }
+  if(t.device==='radio'&&!s.things?.some(q=>q.id===t.radio&&q.on)){
+    t.over=true
+    if(s.desk?.app==='music'&&s.desk.doc?.at===t.at){s.desk.doc.playing=false;s.desk.rev++}
     return
   }
   if(t.studio)return
@@ -213,9 +236,9 @@ function openSong(book,r){
   if(!song)fail('No saved song titled “'+clean(r.title)+'”.')
   const version=r.version||song.versions.length,v=song.versions[version-1]
   if(!v)fail('Choose version 1–'+song.versions.length+'.')
-  return {title:song.title,author:song.author,version,parts:copy(v.parts),part:1,arranger:v.by}
+  return {title:song.title,author:song.author,version,parts:copy(v.parts),part:1,arranger:v.by,levels:copy(v.levels)}
 }
-function save(book,n,d,r){
+function save(book,n,d,r,levels){
   selected(d)
   const title=clean(r.title||d.title)
   if(!title)fail('Give the song a title to save it.')
@@ -224,7 +247,7 @@ function save(book,n,d,r){
   if(match&&(d.title!==title||!d.version||match.versions.length!==d.version))fail('Open the latest version or save under a new title.')
   const song=match||{title,author:d.author,versions:[]}
   if(song.versions.length>=24)fail('24 versions saved. Choose a new title.')
-  const version={by:n,parts:copy(d.parts)}
+  const version={by:n,parts:copy(d.parts),levels:{...levels}}
   const size=JSON.stringify(version).length
   if((book.characters||0)+size>1500000)fail('Songbook full. The draft is still here.')
   if(!match)book.songs.push(song)
@@ -236,6 +259,41 @@ function handle(s,n,r){
   const book=s.songbook??=fresh(),action=r.action
   let d=draftOf(book,n)
   if(action==='listen')return musicContext(s,n).music.now
+  if(n==='You'&&s.musicRecording){
+    if(action==='stop'){
+      const r=s.musicRecording
+      if(r.backing===s.tune?.id&&s.tune)s.tune.over=true
+      delete s.musicRecording
+      if(!r.notes.length)return 'No keys played. Draft unchanged.'
+      book.drafts.You=finish({...s,musicRecording:r})
+      return 'Captured '+r.notes.length+(r.notes.length===1?' note':' notes')+'. Save to keep this version.'
+    }
+    if(!['mix','listen'].includes(action))fail('Stop the recording before changing songs.')
+  }
+  if(action==='record'&&n==='You'){
+    const doc=s.desk?.app==='music'&&s.desk.doc
+    const base=r.overdub&&doc?.notes?.length?printTake(doc):null
+    if(r.overdub&&!base)fail('Open a backing track first.')
+    if(active(s)&&s.tune.players?.some(p=>p!=='You'))fail('Wait for the other players to finish.')
+    if(base)start(s,n,base,{action:'studio'})
+    else if(active(s))s.tune.over=true
+    const title=clean(r.title||base&&doc.title||'Take '+(book.songs.length+1))
+    arm(s,base,title,base?{title:doc.title,author:doc.author,version:d?.title===doc.title?d.version:undefined}:null)
+    if(base)Object.assign(s.musicRecording,{at:s.tune.at,backing:s.tune.id})
+    return 'Recording keyboard and MIDI. Stop to finish.'
+  }
+  if(action==='record'||action==='layer'){
+    const base=arrangement(d)
+    let take=base
+    if(action==='layer'){
+      const extra=performPart(parseABC(r.abc,{instrument:r.instrument||'piano',bpm:base.bpm,
+        meter:base.meter,key:base.key}),feel(r))
+      if(extra.bpm!==base.bpm||extra.meter!==base.meter)fail('Match tempo and meter to layer a take.')
+      take=layer(base,extra,r.voice)
+    }
+    book.drafts[n]=asDraft(take,n,clean(r.title||d.title),d)
+    return 'Captured '+take.notes.length+(take.notes.length===1?' note. ':' notes. ')+critique(take)+' Save to keep this version.'
+  }
   if(action==='stop'){
     if(!active(s))return 'Already quiet.'
     if(n==='You'||s.tune.by===n&&!s.tune.players?.some(p=>p!==n)){s.tune.over=true;return 'Stopped.'}
@@ -243,8 +301,11 @@ function handle(s,n,r){
     return 'Left the performance.'
   }
   if(action==='mix'){
+    if(r.voice&&!/^[\w.-]{1,28}$/.test(r.voice))fail('Choose a voice name.')
     if(!instruments.includes(r.instrument)||!Number.isFinite(r.level)||r.level<0||r.level>1)fail('Choose an instrument and level 0 to 1.')
-    ;(s.musicLevels??={})[r.instrument]=r.level
+    const key=r.voice?r.instrument+'/'+r.voice:r.instrument
+    ;(s.musicLevels??={})[key]=r.level
+    if(!r.voice)for(const k in s.musicLevels)if(k.startsWith(key+'/'))delete s.musicLevels[k]
     return r.instrument+' '+Math.round(r.level*100)+'%.'
   }
   if(action==='sound'){
@@ -267,7 +328,7 @@ function handle(s,n,r){
   }
   if(action==='take'||action==='put'){
     const k=r.instrument
-    if(!instruments.includes(k)||!layouts[k].portable)fail('Choose guitar, bass, accordion or synth.')
+    if(!instruments.includes(k)||!layouts[k]?.portable)fail('Choose guitar, bass, accordion or synth.')
     const owner=s.instruments?.[k]?.by
     if(owner&&owner!==n)fail(owner+' is holding the '+k+'.')
     if(action==='put'&&owner!==n)fail('You are not holding the '+k+'.')
@@ -278,12 +339,15 @@ function handle(s,n,r){
   if(action==='open'){
     const opened=openSong(book,r)
     book.drafts[n]=opened
+    if(opened.levels)s.musicLevels={...opened.levels}
     return 'Opened “'+opened.title+'”, version '+opened.version+', '+opened.parts.length+' parts.'
   }
-  if(action==='save')return save(book,n,d,r)
+  if(action==='save')return save(book,n,d,r,s.musicLevels)
   if(action==='inspect'){
     const index=selected(d,r.part||d?.part),q=readPart(d.parts[index]);d.part=index+1
-    return summary(q,fingering(q.notes).issues)+'\n'+q.source.slice(0,570)
+    if(d.parts[index].take)return q.notes.length+' recorded notes. '+critique(q)
+    const part=performPart(q,d.parts[index].feel)
+    return summary(part,fingering(part.notes.filter(q=>layouts[q[4]])).issues)+' '+critique(part)+'\n'+q.source.slice(0,570)
   }
   if(['write','append','voice','edit'].includes(action)){
     if(action!=='write')selected(d)
@@ -295,13 +359,14 @@ function handle(s,n,r){
   if(r.abc){
     const result=recordPart(book,n,{...r,action:'write'},d)
     book.drafts[n]=d=result.draft
-  }else if(r.title&&r.title!==d?.title)d=openSong(book,r)
+  }else if(r.title&&(r.saved||r.title!==d?.title))d=openSong(book,r)
   if(action==='solo'&&!r.voice)fail('Choose a V: name to solo.')
   // The host can replay the public editor buffer without access to a private draft.
   const screen=s.desk?.app==='music'&&s.desk.doc
   const score=n==='You'&&action==='studio'&&!r.title&&!r.abc&&screen?.notes?.length?
-    {title:screen.title,author:screen.author,notes:screen.notes,bars:screen.bars,chords:screen.chords,lyrics:screen.lyrics,
-      length:screen.length,meter:screen.meter,bpm:screen.bpm,key:screen.key}:arrangement(d,r.part,r.voice)
+    fromBar({title:screen.title,author:screen.author,notes:screen.notes.filter(q=>!q[6]?.count),bars:screen.bars,chords:screen.chords,lyrics:screen.lyrics,
+      length:screen.length,meter:screen.meter,bpm:screen.bpm,key:screen.key},r.bar):arrangement(d,r.part,r.voice,r)
+  r={...r,savedLevels:r.saved?d?.levels:null}
   if(r.simplify){
     // Explicit opt-in only. Keep the highest attacked note, never invent one.
     const single=score.notes.filter((q,i,a)=>q[0]!==a[i+1]?.[0])
@@ -316,6 +381,7 @@ export function musicCommand(s,n,r){
     const {midi,velocity,instrument}=r
     if(n!=='You'||!Number.isInteger(midi)||midi<0||midi>127||!Number.isFinite(velocity)||velocity<0||velocity>127||
       !instruments.includes(instrument))fail('Invalid live keyboard event.')
+    if(s.musicRecording&&!s.paused)captureKey(s.musicRecording,s.time,r)
     const keys=s.musicKeys??=[]
     keys.push({id:serial(s),at:s.time,midi,velocity,instrument,source:clean(r.source)})
     if(keys.length>48)keys.shift()
@@ -324,8 +390,8 @@ export function musicCommand(s,n,r){
   const text=handle(s,n,r)
   if(r.action!=='listen'){
     s.musicRev=(s.musicRev||0)+1
-    if(!r.private&&(r.action==='studio'||s.desk?.app==='music'&&['mix','open','save','stop','voice','edit','write','append'].includes(r.action))){
-      openDesk(s,'music',musicDoc(s,n,r.action==='open'),n,'Music')
+    if(!r.private&&(r.action==='studio'&&(s.tune.device==='computer'||n==='You')||r.action==='record'&&n==='You'||s.desk?.app==='music'&&['record','layer','mix','open','save','stop','voice','edit','write','append'].includes(r.action))){
+      openDesk(s,'music',musicDoc(s,n,['layer','open'].includes(r.action)),n,'Music')
     }
   }
   return text
@@ -337,16 +403,17 @@ export function musicDoc(s,n,preferDraft=false){
     try{score=arrangement(d)}catch{score=arrangement(d,d.part)}
   }
   const {notes=[],bars=[],chords=[],lyrics=[],title='',author='',by='',bpm=96,key='C',meter='4/4',length=0,at=0}=score||{}
-  return {notes,bars,chords,lyrics,title,author:author||by,bpm,key,meter,length,at,rev:s.musicRev||0,
+  return {notes,bars,chords,lyrics,title,device:score?.device,barOffset:score?.barOffset||0,
+    recording:!!s.musicRecording,recordAt:s.musicRecording?.at,author:author||by,bpm,key,meter,length,at,rev:s.musicRev||0,
     playing:!!score&&score===s.tune&&!!active(s),songs:songList(book),levels:{...s.musicLevels}}
 }
 export function musicContext(s,n){
   const book=s.songbook||fresh(),d=draftOf(book,n),part=d?.part||1
-  const p=s.people?.[n],source=s.tune?.studio?{x:-5.92,z:-1.15}:s.people?.[s.tune?.by]
+  const p=s.people?.[n],source=sourcePosition(s,s.tune)
   const audible=s.minds?.[n]?.hearing!==false&&(!p||!source||Math.hypot(source.x-p.x,source.z-p.z)<22)
   return {music:{now:audible?hearing(s):'Cannot hear the room.',songs:songList(book).slice(-16),sounds:book.sounds.map(p=>p.name),
     holding:Object.keys(s.instruments||{}).find(k=>s.instruments[k].by===n)||'',
-    draft:d?{title:d.title,author:d.author,part,parts:d.parts.length,abc:d.parts[part-1]?.abc.slice(0,1200)}:null}}
+    draft:d?{title:d.title,author:d.author,part,parts:d.parts.length,abc:d.parts[part-1]?.abc?.slice(0,1200)||'Recorded take. Use layer to add a track.'}:null}}
 }
 
 const performance=['play','studio','join','turn','solo']
@@ -360,7 +427,7 @@ export function musicTurn(s,n,a,r){
   }
   a.composing=true
   if(a.secret)r.private=true
-  if(a.secret&&['save','sound','studio'].includes(r.action)){
+  if(a.secret&&['save','sound','studio','record','layer'].includes(r.action)){
     a.log.push('This is private. Shared publishing is unavailable.');r.then='keep going';return
   }
   if(performance.includes(r.action)||['take','put'].includes(r.action)){
@@ -383,10 +450,10 @@ export function musicTask(s,n,a){
       performance.includes(r.action)?arrangement(r.title&&r.title!==d?.title?openSong(book,r):d,r.part,r.voice):null
     const id=track?.notes.find(q=>(!r.voice||q[5]===r.voice)&&q[4]!=='voice')?.[4]||r.instrument
     const l=layouts[id]
-    if(r.action==='studio'){
+    if(r.action==='studio'&&(!r.device||r.device==='computer')){
       if(Math.hypot(p.x+5.22,p.z+1.15)>.45&&!r.walked){r.walked=true;return {act:[{op:'station',target:'computer'}]}}
       if(Math.hypot(p.x+5.22,p.z+1.15)>.8)fail('Could not reach the computer.')
-    }else if(l&&id!=='clap'&&id!=='voice'&&(r.action==='put'||s.instruments?.[id]?.by!==n)){
+    }else if(r.action!=='studio'&&l&&id!=='clap'&&id!=='voice'&&(r.action==='put'||s.instruments?.[id]?.by!==n)){
       const [x,,z,yaw]=l.home,gap=id==='piano'?.67:.56,to={x:x+gap*Math.sin(yaw),z:z+gap*Math.cos(yaw)}
       const dist=Math.hypot(p.x-to.x,p.z-to.z)
       if(dist>.22&&!r.walked){
@@ -407,3 +474,9 @@ export function musicTask(s,n,a){
   return {wait:.08}
 }
 
+
+// Device owners call this in the worker. Only named local songbook versions play.
+export function playOn(s,who,title,device='computer',radio){
+  if(!title)fail('Choose a saved title.')
+  return musicCommand(s,who,{action:'studio',title,device,radio,saved:true})
+}

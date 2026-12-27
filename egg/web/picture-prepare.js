@@ -54,8 +54,8 @@ export function createPreparation(gl,light,post){
   const ctx=gl.getContext(),shaderSource=ctx.shaderSource
   ctx.shaderSource=function(shader,src){return shaderSource.call(this,shader,compactShader(src))}
   const mounting=new WeakMap(),waiting=new WeakSet(),jobs=new Set(),queued=new WeakMap(),ready=new WeakMap(),deferred=new Set(),textures=new WeakSet()
-  // The transmission pass scales this viewport down to a quarter on low.
-  const tmp=new T.WebGLRenderTarget(4,4,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
+  // Glass draws what is behind it at a fraction of this size, which must not become zero.
+  const tmp=new T.WebGLRenderTarget(8,8,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
   const empty=new T.Scene(),upload=new T.Scene(),camera=new T.PerspectiveCamera()
   const parallel=gl.extensions.has('KHR_parallel_shader_compile')
   let started=false,primed=false,disposed=false,early=false,uploading=false,scheduled=false

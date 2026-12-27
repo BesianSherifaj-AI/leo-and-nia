@@ -169,6 +169,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   function caption(n,text,ask,by={}){
     const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null},rows=s.lines2??=[]
     const mine={span,by,since:voiceTime,demo:demo()};spoken.set(row.id,mine)
+    if(typeof by.phone==='string'&&s.people[by.phone])row.phone=by.phone
     if(by.talk){
       const room=roomFor(s,n)
       if(room?.id===by.talk.id)room.voiceId=row.id
@@ -203,18 +204,27 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   function cancelVoice(n){
     s.lines2=(s.lines2||[]).filter(row=>{if(row.who!==n)return true;spoken.delete(row.id);return false})
-    if(s.caption?.who===n){s.caption=null;if(s.people[n])s.people[n].speaking=false}
+    if(s.caption?.other?.who===n){delete s.caption.other;if(s.people[n])s.people[n].speaking=false}
+    if(s.caption?.who===n){s.caption=s.caption.other||null;if(s.people[n])s.people[n].speaking=false}
   }
   // The next line begins when the last one is over and its voice is ready.
   function utter(){
-    if(s.caption&&s.time<=s.caption.until&&s.people[s.caption.who])return
-    if(s.caption)for(const n of crew())s.people[n].speaking=false
+    if(s.caption?.other&&s.time>s.caption.until){
+      if(s.people[s.caption.who])s.people[s.caption.who].speaking=false
+      s.caption=s.caption.other
+    }
     const row=s.lines2?.[0],v=row&&spoken.get(row.id)
+    const busy=s.caption&&s.time<=s.caption.until&&s.people[s.caption.who]
+    if(busy&&(!row?.overlap||s.caption.other||row.who===s.caption.who))return
+    if(s.caption&&!busy)for(const n of crew())s.people[n].speaking=false
     if(!row||v?.busy&&voiceTime-v.since<6)return
     s.lines2.shift();spoken.delete(row.id)
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*pace(s)
-    s.caption={...row,at:s.time,until,elapsed:0};s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
+    const line={...row,at:s.time,until,elapsed:0}
+    if(busy)s.caption.other=line
+    else s.caption=line
+    s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
     if(!demo())hearLine(row.who,row.text,v?.by?.talk)
     if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
     changed()

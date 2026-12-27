@@ -132,7 +132,7 @@ class Room(ThreadingHTTPServer):
     def status(self):
         return {**self.mind(self.guard), "memory": {k: v for k, v in self.guard.state.items()},
                 "audience": self.audience.status(), "stage": self.stage.status(), "windows": self.runtime.counts(), "liveUrl": self.live_url,
-                "voices": self.voice.names, "voiceError": self.voice.error}
+                "voices": self.voice.names, "voiceError": self.voice.error, "voiceSetup": self.voice.setup()}
 
     def pressure(self, state):
         """Give memory back in small steps. A game or the encoder matters more than a bigger model."""
@@ -296,8 +296,8 @@ class Handler(BaseHTTPRequestHandler):
             name = url.path.removeprefix("/api/")
             if name == "connect" and role in ("host", "stream"):
                 return self.respond({"url": room.runtime.url, "role": role})
-            if name == "stage" and role != "host":
-                return self.respond({"error": "Only the host can manage stage requests."}, 403)
+            if name in ("stage", "voice-install") and role != "host":
+                return self.respond({"error": "Only the host can manage this request."}, 403)
             if role != "worker" and not (role == "host" and name in HOST_API):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
             if name == "listen":
@@ -385,6 +385,7 @@ API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d)
        "stagefeed": lambda room, d: room.stage.feed(d),
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
 HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
+            "voice-install": lambda room, d: room.voice.setup(str(d.get("token") or "")),
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "stage": lambda room, d: room.stage.command(d),
             "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),

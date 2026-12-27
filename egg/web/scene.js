@@ -36,7 +36,7 @@ const RAD=PI/180;
 export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
   const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve});
   const {gl,light,post}=picture,weather=createWeather(light.dark,light.room,light.roomReady);
-  const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl).catch(e=>console.warn(e.message));
+  const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl,m=>roomReflection(m,light.roomMix)).catch(e=>console.warn(e.message));
   surfaces(options.quality||'high');
   post.setCurve(options.curve);
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
@@ -795,7 +795,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       }
       paintProp(objects[id],painted.get(id));
     }
-    board(s.lines||[]);
+    board(s.lines||[],s.desk?.ui?.slide);
   }
 
   // ---------- What somebody is saying, above their head ----------
@@ -809,7 +809,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const probe=document.createElement('canvas').getContext('2d');probe.font='600 34px "Segoe UI",sans-serif';
       const rows=[''];
       for(const w of c.text.slice(0,170).split(/\s+/)){const next=rows.at(-1)?rows.at(-1)+' '+w:w;if(probe.measureText(next).width>470&&rows.at(-1))rows.push(w);else rows[rows.length-1]=next}
-      if(rows.length>5){rows.length=5;rows[4]+=' â€¦'}
+      if(rows.length>5){rows.length=5;rows[4]+=' …'}
       const w=Math.ceil(Math.max(...rows.map(r=>probe.measureText(r).width)))+56,h=rows.length*43+34;
       const map=texture(w,h+24,x=>{
         x.fillStyle='rgba(255,252,244,.96)';x.beginPath();x.roundRect(3,3,w-6,h-6,24);x.fill();x.beginPath();x.moveTo(w/2-17,h-5);x.lineTo(w/2,h+20);x.lineTo(w/2+17,h-5);x.fill();

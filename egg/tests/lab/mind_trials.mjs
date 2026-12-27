@@ -16,6 +16,9 @@ const {sheet,lines}=await web('sheet'),{runDevices}=await web('circuits'),{refre
 const {step:express}=await web('express'),{follow}=await web('cues')
 const {runComputer,stepProgram}=await web('deskprogram')
 const wishes={
+  pcnotes:['computer','Save a Writer document named Roof containing the words glass and oak.'],
+  pctable:['computer','Use Tables to put 12 in A1 and 7 in A2, then use a formula in B1 for their sum.'],
+  pcgraph:['computer','Graph sin(x) in the Calculator and leave the graph visible.'],
   shed:['site','Design and build a garden shed with a window and a clear doorway. Check your own work.'],
   bridge:['site','Make a walkable bridge over the existing pond, reaching both banks.'],
   tower:['site','Design a tower with usable stairs and build it.'],
@@ -184,9 +187,12 @@ async function trial(id){
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
   const built=(...roles)=>roles.every(role=>s.forms?.some(f=>f.by===n&&f.role===role))
-  const proof={drive:i?s.things[0].passenger===n:has('ride')&&s.things[0].horn>0&&has('off'),face:calls.some(q=>q.reply?.express?.length),shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+  const proof={drive:i?s.things[0]?.passenger===n:has('ride')&&s.things[0]?.horn>0&&has('off'),face:calls.some(q=>q.reply?.express?.length),shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
+    pcnotes:s.pc?.users?.['@'+n]?.files.some(f=>f.type==='text'&&f.path==='Roof'&&/glass/i.test(f.text)&&/oak/i.test(f.text))||false,
+    pctable:s.desk?.app==='table'&&s.desk.doc.grid[0][1]===19&&s.desk.doc.grid[0][0]==='12'&&s.desk.doc.grid[1]?.[0]==='7',
+    pcgraph:s.desk?.app==='calculator'&&s.desk.doc.samples?.length===121&&s.desk.doc.samples.every(([x,y])=>Math.abs(y-Math.sin(x))<1e-6),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),
     printer:s.grid.makes.some(a=>a.by===n&&a.printed&&a.done)&&cells.length>0&&!s.prints?.length,
     music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=8,reply:calls.some(q=>q.kind==='reply')}

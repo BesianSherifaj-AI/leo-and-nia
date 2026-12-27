@@ -3,13 +3,15 @@ from dataclasses import dataclass
 import json
 import re
 import unicodedata
+import zipfile
 
 DIGITS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 TENS = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split()
 LETTERS = "ay bee see dee ee eff gee aitch eye jay kay el em en oh pee cue are ess tee you vee double-you ex why zee".split()
 UNITS = {"ms":"millisecond", "s":"second", "min":"minute", "h":"hour", "kg":"kilogram", "g":"gram",
          "km":"kilometer", "m":"meter", "cm":"centimeter", "mm":"millimeter", "hz":"hertz", "khz":"kilohertz",
-         "mb":"megabyte", "gb":"gigabyte", "px":"pixel", "%":"percent", "°c":"degree Celsius", "°f":"degree Fahrenheit"}
+         "mb":"megabyte", "gb":"gigabyte", "px":"pixel", "%":"percent", "°c":"degree Celsius", "°f":"degree Fahrenheit",
+         "l":"liter", "ml":"milliliter", "w":"watt", "kw":"kilowatt", "v":"volt", "mph":"miles per hour","rpm":"revolutions per minute"}
 ABBR = {"mr":"mister", "mrs":"missus", "dr":"doctor", "prof":"professor", "vs":"versus", "etc":"et cetera",
         "e.g":"for example", "i.e":"that is", "a.m":"ay em", "p.m":"pee em", "js":"jay ess", "py":"pie",
         "json":"jay son", "png":"pee en gee", "html":"aitch tee em el"}
@@ -20,6 +22,59 @@ SQ = set("pershendetje përshëndetje faleminderit mirëmëngjes mirëdita mirë
 EN = set("the this that and was where my yours now she can for you with are we hello hi thank thanks good morning how let's let please welcome speak say wait yes here it is i am in on a to there me will do have time what why today".split())
 TOKEN = re.compile(r"\d{1,2}:\d\d|(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:st|nd|rd|th)?|(?:[a-z]\.){2,}|[^\W\d_]+(?:['’][^\W\d_]+)*|°[cf]|[=<>!]=|[^\s]",re.I)
 SQ_NUM = "zero një dy tre katër pesë gjashtë shtatë tetë nëntë dhjetë".split()
+SQ.update("ora tani shkollë kam mund kemi duhet më ishte ditë vonë atje prit eja shpejt pastaj gati hajde dritë drita çel derën tim nisim shkoj shiko koha këndoj kjo ajo se nga përshendetje falemnderit mirëmbrama bashkë unë makinë jemi neser makina shtëpia fillojmë quhesh shkon".split())
+EN.update("it's i'm you're look listen switch lights come go see after tomorrow before stop next from turn right left back again ready meet set door start open close car no then like love great okay outside".split())
+SQ_UNITS = dict(zip("ms s min h kg g km m cm mm hz khz mb gb px % °c °f".split(),
+                    "milisekonda sekonda minuta orë kilogramë gramë kilometra metra centimetra milimetra herc kiloherc megabajt gigabajt pikselë përqind".split()+["gradë celsius","gradë fahrenheit"]))
+SQ_ABBR = {"dr":"doktor","prof":"profesor","z":"zotëri","znj":"zonjë","p.sh":"për shembull",
+           "etj":"e të tjera","shba":"shë bë a","tv":"te ve","pc":"pe ce","cpu":"ce pe u","km/h":"kilometra në orë"}
+SQ_UNITS.update({"l":"litra","ml":"mililitra","v":"volt","w":"vat","kw":"kilovat","rpm":"rrotullime në minutë"})
+
+
+def sq_number(s):
+    if "." in s or "," in s:
+        a,b=re.split("[.,]",s,maxsplit=1)
+        return sq_number(a)+" presje "+" ".join(SQ_NUM[int(d)] for d in b if d.isdigit())
+    if len(s)>12 or len(s)>1 and s.startswith("0"):
+        return " ".join(SQ_NUM[int(d)] for d in s)
+    n=int(s)
+    if n<=10:
+        return SQ_NUM[n]
+    if n<20:
+        return SQ_NUM[n%10]+"mbëdhjetë"
+    if n<100:
+        return ("njëzet" if n<30 else "tridhjetë" if n<40 else "dyzet" if n<50 else SQ_NUM[n//10]+"dhjetë")+(" e "+SQ_NUM[n%10] if n%10 else "")
+    for size,unit in ((10**9,"miliard"),(10**6,"milion"),(1000,"mijë"),(100,"qind")):
+        if n>=size:
+            a,b=divmod(n,size)
+            return sq_number(str(a))+("" if size==100 else " ")+unit+("ë" if size>=10**6 and a>1 else "")+(" e "+sq_number(str(b)) if b else "")
+
+
+def sq_expand(s,previous):
+    if s.lower() in SQ_ABBR:
+        return SQ_ABBR[s.lower()]
+    out=[]
+    for raw in re.findall(r"\d{1,2}:\d\d|\d+(?:[.,]\d+)?|°[cf]|km/h|[^\W\d_]+|[%+−=-]",s,re.I):
+        k=raw.lower()
+        if ":" in k:
+            h,m=map(int,k.split(":"))
+            out.append(sq_number(str(h))+(" e "+sq_number(str(m)) if m else " fiks"))
+        elif k[0].isdigit():
+            out.append(sq_number(k))
+        elif k in SQ_UNITS and previous and previous[-1].isdigit():
+            unit=SQ_UNITS[k]
+            if previous=="1":
+                unit={"sekonda":"sekondë","milisekonda":"milisekondë","minuta":"minutë","kilogramë":"kilogram",
+                      "gramë":"gram","metra":"metër","kilometra":"kilometër","centimetra":"centimetër","milimetra":"milimetër"}.get(unit,unit)
+            out.append(unit)
+        elif k in SQ_ABBR:
+            out.append(SQ_ABBR[k])
+        elif raw.isupper() and 1<len(raw)<=5 and raw.isascii():
+            out.extend(dict(zip("abcdefghijklmnopqrstuvwxyz","a bë cë dë e fë gë hë i jë kë lë më në o pë që rë së të u vë dopiovë xë y zë".split()))[c] for c in k)
+        else:
+            out.append({"%":"përqind","-":"minus","−":"minus","+":"plus","=":"baras"}.get(k,k))
+        previous=raw
+    return " ".join(out)
 
 
 def number(value):
@@ -43,12 +98,21 @@ def number(value):
 def expand(token, lang="en", previous=""):
     """Normalise inside one original word. Punctuation is handled at the clause boundary."""
     s = token.replace("’","'").strip('“”"()[]{}?!,;…')
+    speed=re.fullmatch(r"(\d+(?:[.,]\d+)?)?(km/h|m/s)\.?",s,re.I)
+    if speed:
+        value=speed[1]
+        unit=speed[2].lower()
+        if lang=="sq":
+            return ((sq_number(value)+" ") if value else "")+("kilometra në orë" if unit=="km/h" else "metra në sekondë")
+        return ((number(value)+" ") if value else "")+("kilometers per hour" if unit=="km/h" else "meters per second")
+    if lang=="sq":
+        return sq_expand(s.rstrip(".:"),previous)
     if s.casefold().rstrip(".") in ABBR:
         return ABBR[s.casefold().rstrip(".")]
     s = s.rstrip(".:")
-    if lang=="sq":
-        s=re.sub(r"[^\w\s]"," ",s.lower())
-        return re.sub(r"\d",lambda m:" "+SQ_NUM[int(m[0])]+" ",s).strip()
+    if re.fullmatch(r"\$\d+\.\d\d",s):
+        dollars,cents=map(int,s[1:].split("."))
+        return number(dollars)+(" dollar" if dollars==1 else " dollars")+(" and "+number(cents)+(" cent" if cents==1 else " cents") if cents else "")
     money = s.startswith("$")
     parts = TOKEN.findall(s.lstrip("$"))
     out = []
@@ -70,7 +134,7 @@ def expand(token, lang="en", previous=""):
                 out.append("dollar" if val=="1" else "dollars")
         elif low in UNITS and prior and prior[-1].isdigit():
             unit=UNITS[low]
-            if prior!="1" and unit not in ("percent","hertz","kilohertz"):
+            if prior!="1" and unit not in ("percent","hertz","kilohertz") and " per " not in unit:
                 unit=unit.replace("degree ","degrees ") if unit.startswith("degree ") else unit+"s"
             out.append(unit)
         elif low in OPS:
@@ -108,10 +172,23 @@ def language(word):
     return ""
 
 
-def words(text):
+def words(text,lexicon=None):
     spans = list(re.finditer(r"\S+",text))
     raw = [m[0] for m in spans]
     langs = list(map(language,raw))
+    # Shared spellings borrow their clause. Do not pronounce English "jam" as jam (I am).
+    ambiguous={"jam","si","po","me","a","do","i","in","he","ti","no","or","je","e"}
+    for i,item in enumerate(raw):
+        w=item.casefold().strip(".,!?…:;‘’'\"“”()")
+        if w in ambiguous:
+            langs[i]=""
+        elif not langs[i] and w.isalpha() and len(w)>2 and w not in ("leo","nia") and w in getattr(lexicon,"entries",{}):
+            langs[i]="en"
+    for i,item in enumerate(raw):
+        if item.casefold().strip(".,!?")=="si" and i+1<len(raw) and raw[i+1].casefold().strip(".,!?") in ("je","jeni","ishte","quhesh","shkon"):
+            langs[i]="sq"
+        if item.casefold().strip(".,!?")=="jam" and (i==0 or langs[i-1]=="sq") and (i+1==len(raw) or langs[i+1]!="en"):
+            langs[i]="sq"
     n = 0
     previous = ""
     for i,m in enumerate(spans):
@@ -120,7 +197,7 @@ def words(text):
             n+=1
         end = item.rstrip('”")’')
         punct = re.search(r"(\.{3}|[.,:;!?…—])$",end)
-        mark = punct[0] if punct and not (end.endswith(".") and end.lower()[:-1] in ABBR) else ""
+        mark = punct[0] if punct and not (end.endswith(".") and end.lower()[:-1] in (ABBR.keys()|SQ_ABBR.keys())) else ""
         gap = text[m.end():spans[i+1].start()] if i+1<len(spans) else ""
         pause = .46 if "\n" in gap else {",":.105,";":.17,":":.16,"—":.18,".":.22,"?":.24,"!":.23,"…":.36,"...":.36}.get(mark,0)
         # A name between two languages stays with its clause.
@@ -132,7 +209,7 @@ def words(text):
                 if re.search(r"[,.!?;:]$",raw[j]):
                     break
         lang=langs[i] or previous or "en"
-        previous="" if pause>=.16 else lang
+        previous="" if pause>=.10 else lang
         spoken=expand(item,lang,raw[i-1] if i else "")
         if spoken or mark:
             start=len(text[:m.start()].encode("utf-16-le"))//2
@@ -148,33 +225,52 @@ RULES = {"tion":"ʃən","sion":"ʒən","tch":"ʧ","igh":"I","dge":"ʤ","ough":"�
 BASIC = dict(zip("abcdefghijklmnopqrstuvwxyz","æbkdɛfɡhɪʤklmnɑpkɹstʌvwxjz"))
 BASIC["x"]="ks"
 VOWELS="æɑɪʊəiɛɔuʌɜAIOWY"
-SQ_IPA={"dh":"ð","gj":"ɟ","ll":"ɫ","nj":"ɲ","rr":"r","sh":"ʃ","th":"θ","xh":"dʒ","zh":"ʒ","c":"ts","ç":"tʃ",
-        "ë":"ə","g":"ɡ","j":"j","q":"c","r":"ɾ","x":"dz","y":"y","a":"a","e":"ɛ","i":"i","o":"ɔ","u":"u"}
+# Match the Edon training inventory. Its metadata includes r, tɕ and dʑ, but no ɾ, c or ɟ.
+SQ_IPA={"dh":"ð","gj":"dʑ","ll":"ɫ","nj":"ɲ","rr":"r","sh":"ʃ","th":"θ","xh":"dʒ","zh":"ʒ","c":"ts","ç":"tʃ",
+        "ë":"ə","g":"ɡ","j":"j","q":"tɕ","r":"r","x":"dz","y":"y","a":"a","e":"ɛ","i":"i","o":"ɔ","u":"u"}
+SQ_FIXED={"leo":"lˈeɔ","nia":"nˈia","përshëndetje":"pərʃəndˈɛtje","faleminderit":"falemindˈɛrit",
+          "mirëmëngjes":"mirəməndʑˈes","mirupafshim":"mirupˈafʃim","shqipëri":"ʃtɕipʌrˈi",
+          "është":"ˈʌʃt","ora":"ˈɔrɑ","vetëm":"vˈɛtʌm","dhe":"ðɛ","e":"ɛ","të":"tʌ","në":"nʌ","me":"mɛ",
+          "je":"jˈe","mirëdita":"mirədˈita","një":"ɲˈɪ","kemi":"kˈɛmi","shumë":"ʃˈumə",
+          "dymbëdhjetë":"dˈymbəðjet","tridhjetë":"triðjˈet","njëzet":"ɲɪzˈɛt","pesë":"pˈɛs",
+          "katër":"kˈatər","gjashtë":"dʑˈaʃt","tetë":"tˈɛt","nëntë":"nˈʌnt","dhjetë":"ðjˈet"}
 
 
 def albanian(w):
+    if w in SQ_FIXED:
+        return SQ_FIXED[w]
     phones=[]
     while w:
         part=w[:2] if w[:2] in SQ_IPA else w[0]
-        phones.append(SQ_IPA.get(part,part))
+        if w=="ë" and len(phones)>=2 and phones[-2] in "aeɛiɔuyʌə":
+            break
+        phones.append("e" if part=="e" and phones and phones[-1] in ("j","l","ʃ","ɲ","c") else SQ_IPA.get(part,part))
         w=w[len(part):]
-    vowels=[i for i,p in enumerate(phones) if p in "aɛiɔuyə"]
+    vowels=[i for i,p in enumerate(phones) if p in "aeɛiɔuyəʌ"]
     if vowels:
-        phones.insert(vowels[-2 if len(vowels)>1 and phones[vowels[-1]]=="ə" else -1],"ˈ")
+        phones.insert(vowels[-2 if len(vowels)>1 and phones[vowels[-1]] in ("ʌ","ə") else -1],"ˈ")
     return "".join(phones)
 
 
 class Lexicon:
     def __init__(self,folder):
         self.entries={}
+        # Packaged dictionaries are data only. Never import or install the wheel.
+        archive=next(folder.glob("misaki-*.whl"),None)
         for name in ("us_silver.json","us_gold.json"):
             path=folder/name
             if path.is_file():
                 with path.open(encoding="utf-8-sig") as f:
                     self.entries.update(json.load(f))
+            elif archive:
+                with zipfile.ZipFile(archive) as z:
+                    info=z.getinfo("misaki/data/"+name)
+                    if info.file_size>16_000_000:
+                        raise ValueError("Oversized pronunciation dictionary")
+                    self.entries.update(json.loads(z.read(info)))
 
     def __call__(self,w):
-        if w in ("leo","nia"):
+        if w in ("leo","nia","a","the","to","of"):
             return SPECIAL[w]
         entry=self.entries.get(w)
         if isinstance(entry,dict):

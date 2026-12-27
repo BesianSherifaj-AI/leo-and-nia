@@ -1,0 +1,12 @@
+﻿<!doctype html><meta charset="utf-8"><title>Hair in the Egg</title>
+<link rel="icon" href="data:,"><style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style>
+<canvas></canvas>
+<script>
+if(new URLSearchParams(location.search).has('control')){
+  const map=document.createElement('script')
+  map.type='importmap'
+  map.textContent=JSON.stringify({imports:{'../../web/hair.js':'/w7/web/hair.js','/w7/web/vendor/three.module.min.js':'../../web/vendor/three.module.min.js'}})
+  document.head.append(map)
+}
+</script>
+<script type="module" src="./room.mjs"></script>
