@@ -136,3 +136,23 @@ test('release above a built slab stays upright with power still on',async t=>{
   console.log('released on slab',body.y,body.speedMps,body.yaw)
   assert.ok(Math.abs(body.y-.5)<.01&&body.speedMps>.7)
 })
+test('a motor turns its wheel in the hand, stops with the lever, and the hold stays still',async t=>{
+  const s=world(),{t:body}=await car(s)
+  t.after(()=>dispose(s))
+  s.people.You={held:'car'};Object.assign(s.items.car,{x:-16,y:1,z:4});run(s,30)
+  const d=s.work.devices.car,frame={...d.pose.f},wheel={...d.pose.w1}
+  assert.equal(d.physics,'held');assert.equal(sample(s).car.w1.radSec,0)
+  assert.ok(control(s,'You','car','gas',-1).ok)
+  run(s,60)
+  const r=sample(s).car
+  assert.ok(Math.abs(r.w1.radSec+20)<.1&&Math.abs(r.m.radSec+20)<.1&&Math.abs(r.w2.radSec-r.w1.radSec)<.001)
+  assert.ok(d.signals.m.amps<.2,'a free wheel needs little current')
+  assert.equal(r.w3.radSec,0)
+  for(const k of ['x','y','z']){
+    assert.ok(Math.abs(d.pose.f[k]-frame[k])<1e-5,'frame '+k);assert.ok(Math.abs(d.pose.w1[k]-wheel[k])<1e-4,'wheel '+k)
+  }
+  assert.ok(Math.abs(d.pose.w1.qx-wheel.qx)+Math.abs(d.pose.w1.qw-wheel.qw)>.01)
+  control(s,'You','car','gas',0);run(s,90)
+  assert.ok(Math.abs(sample(s).car.w1.radSec)<.01)
+  assert.ok(body.y>.8)
+})

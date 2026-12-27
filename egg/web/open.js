@@ -13,6 +13,7 @@ import {typeHands} from './deskpose.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
+import {handled} from './circuits.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
@@ -202,7 +203,7 @@ export function open(s,n,p,a,dt,end,k){
     if(!a.reaching&&bench.availableControls(s,n).some(c=>c.thing===id&&c.part===part)){
       const r=set();return end(r.ok,r.text)
     }
-    if(!t||s.items?.[id]?.hidden||!t.parts.some(q=>q.id===part&&['button','joystick','slider','lever'].includes(q.kind)))
+    if(!t||s.items?.[id]?.hidden||!t.parts.some(q=>q.id===part&&handled(t,q)))
       return end(false,'No available control '+id+'.'+part)
     if(p.held&&p.heldLeft||p.ride||p.seated||p.sitProgress)return end(false,'Stand with a free hand to reach '+id+'.'+part)
     if(Object.values(s.people).some(q=>q!==p&&(q.held===id||q.heldLeft===id)))return end(false,'Someone else holds '+id)

@@ -39,8 +39,13 @@ function prepare(n,c){
     n.remaining=r.Lps*drive
   }
   if(kind==='valve'){
-    const open=q.in===undefined?params?.open??1:q.powered?q.in:0
-    n.remaining=(r.Lps??1)*fraction(open)
+    const open=fraction(q.in===undefined?c.d.controls?.[id]??params?.open??1:q.powered?q.in:0)
+    q.open=open
+    n.remaining=(r.Lps??1)*open
+  }
+  if(kind==='tap'){
+    q.open=fraction(c.d.controls?.[id]??params?.open??1)
+    n.remaining*=q.open
   }
   if(kind==='tank'){
     const saved=c.d.litres??={}

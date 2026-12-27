@@ -1,5 +1,5 @@
 import {homeTrip} from './nav.js'
-import {isMachine} from './circuits.js'
+import {isMachine,handled} from './circuits.js'
 // From a decision to a moving body, and back to plain facts. A mind names small steps
 // ("circle the table three times"). This file turns each one into engine work, writes down
 // what was measured, and describes the surroundings for the next decision.
@@ -13,7 +13,7 @@ import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
 import {survey,placements,missingText,programView} from './siteSurvey.js'
 import {formsIn,frameOf} from './forms.js'
-import {availableControls,gear} from './workshop.js'
+import {availableControls,controlOf,gear} from './workshop.js'
 import {senses,feelIt,sightLine,eyePoint} from './senses.js'
 import {partFact} from './machineFacts.js'
 import {seenText,selfText,faceMemory} from './express.js'
@@ -255,7 +255,7 @@ export function scene(s,n,attention,helpId){
       if(!held.includes(t.id)&&!visible(placeOf(s,t))){
         // They know where their own machine is and what they could move there, not how it stands now.
         if(t.by===n&&!s.items?.[t.id]?.hidden&&!carrier(s,t.id))for(const p of t.parts)
-          if(['button','joystick','lever','slider'].includes(p.kind)&&!controls.some(c=>c.thing===t.id&&c.part===p.id))
+          if(handled(t,p)&&!controls.some(c=>c.thing===t.id&&c.part===p.id))
             controls.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,approach:true})
         return known+' (out of sight, you can still walk there)'
       }
@@ -266,11 +266,11 @@ export function scene(s,n,attention,helpId){
         if(fact)readings.push(fact)
         if(p.kind==='lamp')readings.push(p.id+(pin?.lit>.005?' lit, brightness '+pin.lit.toFixed(2):' dark, '+darkness(t,p.id,pin)))
         if(p.kind==='chip')readings.push(p.id+(s.work?.devices?.[t.id]?.firmware?.[p.id]?' programmed':' needs a program'))
-        if(['button','joystick','lever','slider'].includes(p.kind)){
+        if(handled(t,p)){
           const at=s.work?.devices?.[t.id]?.controls?.[p.id]
-          readings.push(p.id+' '+p.kind+(at==null?' never moved yet, at 0':' at '+(typeof at==='object'?at.x+','+at.y:Number(at))))
+          if(!['valve','tap'].includes(p.kind))readings.push(p.id+' '+p.kind+(at==null?' never moved yet, at 0':' at '+(typeof at==='object'?at.x+','+at.y:Number(at))))
           if(!s.items?.[t.id]?.hidden&&!carrier(s,t.id)&&!controls.some(c=>c.thing===t.id&&c.part===p.id))
-            controls.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(p.kind==='joystick'?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{}),approach:true})
+            controls.push({...controlOf(s,t,p),approach:true})
         }
       }
       const spot=placeOf(s,t)

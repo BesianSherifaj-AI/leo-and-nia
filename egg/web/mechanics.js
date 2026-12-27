@@ -403,6 +403,24 @@ function motors(m,drive){
     h.a.group.rb.wakeUp();h.b.group.rb.wakeUp()
   }
 }
+// A machine in a hand is no solver body, but its motors still turn what sits on
+// their own shaft. Nothing else moves, so the hold stays where it is.
+function turnInHand(m){
+  for(const h of m.hinges)if(h.active&&!h.k){
+    const g=h.b.group,same=k=>Math.abs(dot(k.dir,h.dir))>.999&&norm(cross(sub(k.at,h.at),h.dir))<.003
+    h.free??=g!==m.root&&!m.slides.some(q=>q.a.group===g||q.b.group===g)&&
+      m.hinges.every(k=>k===h||k.a.group!==g&&k.b.group!==g||!k.active&&same(k))
+    if(!h.free)continue
+    const want=h.limit?h.target:0,change=(want?60:20)*step
+    h.spin=(h.spin||0)+Math.max(-change,Math.min(change,want-(h.spin||0)))
+    const dir=rotate(h.a.group.rb.rotation(),h.dir),r=product(axis(dir,h.spin*step),g.rb.rotation()),size=Math.hypot(r.x,r.y,r.z,r.w)
+    const a=h.a.group,now={x:r.x/size,y:r.y/size,z:r.z/size,w:r.w/size}
+    // Both sides of the shaft keep meeting in one point.
+    const at=add(a.rb.translation(),rotate(a.rb.rotation(),sub(h.at,a.at)))
+    g.rb.setRotation(now,false);g.rb.setTranslation(sub(at,rotate(now,sub(h.at,g.at))),false)
+    g.rb.setAngvel(mul(dir,h.spin),false)
+  }
+}
 // Integrate forces at their actual application points, so asymmetric thrust can tip a craft.
 function applyLoads(m,w){
   if(m.held)return
@@ -563,6 +581,11 @@ function hand(m,item,held,dt){
     g.rb.setTranslation(add(g.rb.translation(),delta),true)
     g.rb.setLinvel(v,true);g.rb.setAngvel(vec(),true)
   }
+  // What spins in the hand goes on spinning when it is let go.
+  if(!held)for(const h of m.hinges)if(h.spin){
+    const g=h.b.group,dir=rotate(h.a.group.rb.rotation(),h.dir),off=rotate(g.rb.rotation(),sub(h.at,g.at))
+    g.rb.setAngvel(mul(dir,h.spin),true);g.rb.setLinvel(add(v,cross(off,mul(dir,h.spin))),true);h.spin=0
+  }
   m.held=held;m.d.physics=held?'held':'running'
 }
 function storage(s,t,k){
@@ -684,7 +707,7 @@ export function advance(s,dt,k,drives){
         const still=!m.held&&!(m.impact?.left>0)&&!m.ranging&&m.groups.every(g=>g.rb.isSleeping())
         if(still&&m.asleep)continue
         m.asleep=still
-        try{snapshot(m,s,w)}
+        try{if(m.held)turnInHand(m);snapshot(m,s,w)}
         catch(e){
           m.d.physics='error';m.d.physicsFaults=[fault(m.part,'shaft','physics',e.message)]
           remove(w,m);(w.failed??=new WeakSet()).add(m.t)

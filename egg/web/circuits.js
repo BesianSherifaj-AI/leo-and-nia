@@ -301,13 +301,18 @@ function circuit(s,t){
 }
 
 const unit=v=>Number.isFinite(v)&&Math.abs(v)<=1
+// A valve or tap with nothing wired to its input is turned by its own handle.
+const taps=new Set(['valve','tap'])
+export const handled=(t,p)=>controls.has(p.kind)||taps.has(p.kind)&&!(t.links||[]).some(l=>l.a===p.id+'.in'||l.b===p.id+'.in')
+export const restsAt=p=>taps.has(p.kind)?p.params?.open??1:0
 export function setControl(s,id,part,value){
-  const p=built(s,id)?.parts.find(q=>q.id===part)
-  if(!p||!controls.has(p.kind))return status(false,id+'.'+part+' is not a built control')
+  const t=built(s,id),p=t?.parts.find(q=>q.id===part)
+  if(p&&taps.has(p.kind)&&!handled(t,p))return status(false,part+' follows its wire at '+part+'.in, not a hand')
+  if(!p||!handled(t,p))return status(false,id+'.'+part+' is not a built control')
   if(sticks.has(p.kind)){
     if(!unit(value?.x)||!unit(value?.y))return status(false,part+' got x='+value?.x+', y='+value?.y+'. Both must be -1 to 1')
     value={x:value.x,y:value.y}
-  }else if(!unit(value)||p.kind==='button'&&value<0)return status(false,part+' got '+value+'. Use '+(p.kind==='button'?'0':'-1')+' to 1')
+  }else if(!unit(value)||value<0&&(p.kind==='button'||taps.has(p.kind)))return status(false,part+' got '+value+'. Use '+(p.kind==='button'||taps.has(p.kind)?'0':'-1')+' to 1')
   device(s,id).controls[part]=value
   return status(true,part+' set to '+JSON.stringify(value))
 }

@@ -7,7 +7,7 @@ import {compileSolid} from './solids.js'
 import {saveAsset,resolve,importSolid} from './shelf.js'
 import {bindForms} from './forms.js'
 import {runProgram} from './chips.js'
-import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,transfer,replacePart} from './circuits.js'
+import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,transfer,replacePart,handled,restsAt} from './circuits.js'
 import {sample,advance,dispose} from './mechanics.js'
 import {workImage} from './own.js'
 import {h,group} from './ui.js'
@@ -147,16 +147,20 @@ export function release(s,who){
 }
 // A new machine does nothing until somebody moves a control. That is no fault of its wires.
 export function untouched(t){
-  const c=(t.parts||[]).filter(p=>controls.has(p.kind))
-  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(sticks.has(c[0].kind)?'{x:0,y:1}':1):''
+  const c=(t.parts||[]).filter(p=>controls.has(p.kind)),tap=(t.parts||[]).find(p=>!controls.has(p.kind)&&handled(t,p))
+  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(sticks.has(c[0].kind)?'{x:0,y:1}':1):
+    tap?'. '+tap.id+' has a handle of its own, now at '+restsAt(tap)+' (0 closed, 1 open): own steps, control, thing '+t.id+', part '+tap.id+', value '+(restsAt(tap)>0?0:1):''
+}
+export function controlOf(s,t,p){
+  const at=s.work?.devices?.[t.id]?.controls?.[p.id]
+  return {thing:t.id,name:t.name,part:p.id,kind:p.kind,...(sticks.has(p.kind)?{}:{at:Number(at??restsAt(p))||0}),...(at==null&&controls.has(p.kind)?{fresh:true}:{})}
 }
 export function availableControls(s,who){
   const out=[]
   for(const t of s.things||[])if(done(t))for(const p of t.parts){
-    if(!controls.has(p.kind))continue
+    if(!handled(t,p))continue
     try{reachable(s,who,t.id,p.id)}catch{continue}
-    const at=s.work?.devices?.[t.id]?.controls?.[p.id]
-    out.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(sticks.has(p.kind)?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{})})
+    out.push(controlOf(s,t,p))
   }
   return out
 }
@@ -661,8 +665,8 @@ function pad(input,send){
     out.textContent=last=key
     draw(val)
   }
-  if(['lever','slider','switch','dimmer'].includes(input.kind)){
-    const range=h('input',{type:'range',min:-1,max:1,step:.01,'aria-label':name})
+  if(['lever','slider','switch','dimmer','valve','tap'].includes(input.kind)){
+    const range=h('input',{type:'range',min:['valve','tap'].includes(input.kind)?0:-1,max:1,step:.01,'aria-label':name})
     draw=v=>{range.value=v}
     range.oninput=()=>{const v=Number(range.value);paint(v);emit(v)}
     box.append(label,range,out)
@@ -732,7 +736,7 @@ export function hostPanel(c,room){
       entries=inputs.map(a=>pad(a,send));signature=next
       controls.replaceChildren(...entries.map(e=>e.box))
     }
-    inputs.forEach(({thing,part},i)=>entries[i].update(s.gear?.[thing]?.controls?.[part]))
+    inputs.forEach(({thing,part},i)=>entries[i].update(s.gear?.[thing]?.controls?.[part]??inputs[i].at))
     const list=room.h?.work?.library
     if(list!==shelf){
       shelf=list

@@ -231,7 +231,8 @@ def scene(c):
         out.append("Machines: " + _rows(c, "machines", 5, 260))
     if c.get("controls"):
         out.append("Machine inputs are moved with the step control, like " + _control_form(c["controls"][0]) + ". Joystick {x,y}, slider and lever −1..1. Button 1 pressed, 0 released. "
-                   "A machine does nothing until its input is moved. It walks over and reaches if needed: "
+                   + ("Valve and tap 0 closed, 1 open. " if any(p.get("kind") in ("valve", "tap") for p in c["controls"]) else "")
+                   + "A machine does nothing until its input is moved. It walks over and reaches if needed: "
                    + ", ".join((f"{p['name']} ({p['thing']})" if p.get("name") else p["thing"]) + "." + p["part"] + " " + p["kind"] + (f" at {p['at']:g}" if isinstance(p.get("at"), (int, float)) else "") + (", nobody has moved it yet" if p.get("fresh") else "") for p in c["controls"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):

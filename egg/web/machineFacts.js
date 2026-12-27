@@ -21,7 +21,8 @@ export function partFact(p,q={},charge){
     case 'windWheel':return p.id+' wind wheel '+(turning(q)?'turning':'stands still')+(Number.isFinite(q.windMps)?', wind '+amount(q.windMps,'m/s'):'')
     case 'tank':return Number.isFinite(q.litres)?p.id+' tank holds '+amount(q.litres,'litres'):''
     case 'pump':return p.id+' pump '+(water(q.flowLps)?'moves '+water(q.flowLps):q.powered?'has power but moves no water':'has no power')
-    case 'sprinkler':case 'tap':return p.id+' '+p.kind+' '+(water(q.flowLps||q.inLps)?'gives '+water(q.flowLps||q.inLps):'gives no water')
+    case 'valve':return Number.isFinite(q.open)?p.id+' valve '+(q.open>.995?'open':q.open<.005?'closed':'open to '+Math.round(q.open*100)+'%')+(water(q.flowLps)?', '+water(q.flowLps)+' flow through':''):''
+    case 'sprinkler':case 'tap':return p.id+' '+p.kind+' '+(q.open<.005?'closed, ':'')+(water(q.flowLps||q.inLps)?'gives '+water(q.flowLps||q.inLps):'gives no water')
     case 'motor':return p.id+' motor '+(turning(q)?'running':q.powered?'has power but stands still':'has no power')
   }
   return ''

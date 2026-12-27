@@ -10,7 +10,7 @@ import {written,geometry} from '../web/strokes.js'
 import {bareProgram,runProgram} from '../web/chips.js'
 import {musicCommand} from '../web/band.js'
 import {sheet,lines,isSheet} from '../web/sheet.js'
-import {editRefused,sheetRequest,apply as workApply,context} from '../web/workshop.js'
+import {editRefused,sheetRequest,apply as workApply,context,untouched} from '../web/workshop.js'
 import {checkBlock} from '../web/blockkit.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
@@ -23,7 +23,7 @@ import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
-import {runDevices} from '../web/circuits.js'
+import {runDevices,setControl} from '../web/circuits.js'
 import {compile} from '../web/agent.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
@@ -637,4 +637,20 @@ test('a part named before its block, and the answer form inside a program, are r
   assert.deepEqual(kinds(form),['steel','steel','water'],form.error)
   assert.match(r('fill("stone",1,0,"oak plank",2,0,1)').error,/z must be a number, not "oak plank"/)
   assert.match(r('fill("stone",1,0)').error,/z must be a number, nothing stands there/)
+})
+test('a valve without a wire is closed by hand, and the sprinkler stops',()=>{
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  const text='new assembly rain ride; add tank tank 0 1.2 0; add pump pump 0 0.5 0; add valve valve 0 0.2 0; add spr sprinkler 0 -0.1 0; add bat battery 0.35 0.5 0; wire tank.outlet pump.inlet; wire pump.outlet valve.inlet; wire valve.outlet spr.inlet; power bat pump valve; test; save; build'
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]});assert.ok(r.job,r.text)
+  const t={...r.job.thing,id:'t1',x:p.x+1,y:0,z:p.z+1,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
+  const facts=()=>{for(let i=0;i<12;i++)tick(s,.05);return machineFacts(t.parts,s.work.devices.t1.signals).join(', ')}
+  assert.match(facts(),/valve valve open, 0\.028 litres a second flow through, spr sprinkler gives 0\.028 litres/)
+  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\): own steps, control, thing t1, part valve, value 0/)
+  const j=compile(s,'Leo',{do:'control',thing:'t1',part:'valve',value:0});assert.ok(j.ops.length,JSON.stringify(j))
+  enqueue(s,'Leo',j.ops);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05)
+  assert.ok(s.minds.Leo.result.ok,JSON.stringify(s.minds.Leo.result))
+  assert.match(facts(),/valve valve closed, spr sprinkler gives no water/)
+  assert.equal(setControl(s,'t1','valve',-1).ok,false);assert.equal(setControl(s,'t1','spr',1).ok,false)
+  // Wired to a lever, it follows the lever.
+  t.links.push({a:'bat.plus',b:'valve.in'});assert.match(setControl(s,'t1','valve',1).text||setControl(s,'t1','valve',1).message,/follows its wire/)
 })
