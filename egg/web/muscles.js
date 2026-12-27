@@ -50,6 +50,9 @@ export function createMuscles({who,skeleton}={}){
   // A shortened biceps changes contour even when supported. Keep that
   // passive deformation out of the resident's strain and fatigue estimates.
   const active=new Float32Array(2*N),shortening=new Float32Array(2)
+  // Keep exertion available to the resident at its full measured scale.
+  // The skin responds to ordinary movement with only part of the fitted lift.
+  const contraction=new Float32Array(2*N)
   const demand=new Float32Array(2*N),intent=new Float32Array(2*N),time=new Float64Array(2*N)
   const chains=[chain(skeleton?.byName,'_l'),chain(skeleton?.byName,'_r')]
   const socket={x:0,y:0,z:0},hinge={lever:0}
@@ -172,21 +175,30 @@ export function createMuscles({who,skeleton}={}){
       demand[i+27]=.45*unit(neck)+.72*unit(-sign*look)+.32*unit(nod)
       demand[i+28]=.47*unit(-neck)+.56*unit(sign*look)+.29*unit(-nod)+.16*Math.abs(pitch)
       demand[i+29]=grip
-      if(selected>=0&&(a.side===side||a.side==='both')){
-        demand[i+selected]=Math.max(demand[i+selected],unit(num(a.level)))
-        intent[i+selected]=time[i+selected]=0
-      }
     }
     ready=true
     const rise=1-Math.exp(-dt*18),fall=1-Math.exp(-dt*9)
     for(let i=0;i<values.length;i++){
-      const physical=unit(num(demand[i])),target=Math.max(physical,intent[i])
+      const k=i%N,physical=unit(num(demand[i]))
+      const commanded=k===selected&&(a.side==='both'||a.side===sides[+(i>=N)])
+      if(commanded)intent[i]=time[i]=0
+      const voluntary=commanded?unit(num(a.level)):intent[i]
+      const target=Math.max(physical,voluntary)
+      // A loaded muscle may be working hard without a deliberate display.
+      // A raised chin has a much smaller range of motion than the limbs.
+      const natural=Math.min(1/3,physical*(k===27?1:.56))
+      const shape=Math.max(natural,voluntary)
       // Split a short hold at its actual expiry, even on a slow frame.
       if(time[i]>0&&time[i]<dt){
         const t=time[i]
         active[i]+=(target-active[i])*(1-Math.exp(-t*(target>active[i]?18:9)))
         active[i]+=(physical-active[i])*(1-Math.exp(-(dt-t)*(physical>active[i]?18:9)))
-      }else active[i]+=(target-active[i])*(target>active[i]?rise:fall)
+        contraction[i]+=(shape-contraction[i])*(1-Math.exp(-t*(shape>contraction[i]?18:9)))
+        contraction[i]+=(natural-contraction[i])*(1-Math.exp(-(dt-t)*(natural>contraction[i]?18:9)))
+      }else{
+        active[i]+=(target-active[i])*(target>active[i]?rise:fall)
+        contraction[i]+=(shape-contraction[i])*(shape>contraction[i]?rise:fall)
+      }
       const use=values[i]=active[i]
       // Same exertion/recovery constants as the worker's touch estimates.
       fatigue[i]=unit(fatigue[i]+Math.min(dt,1)*(use*use*(1-fatigue[i])/24-(1-use)*fatigue[i]/14))
@@ -199,6 +211,8 @@ export function createMuscles({who,skeleton}={}){
       const i=k*N
       values[i+6]=Math.max(values[i+6],.57*shortening[k])
       values[i+8]=Math.max(values[i+8],.32*shortening[k])
+      contraction[i+6]=Math.max(contraction[i+6],Math.min(1/3,.5*shortening[k]))
+      contraction[i+8]=Math.max(contraction[i+8],.18*shortening[k])
     }
   }
   function info(name,side){
@@ -211,7 +225,7 @@ export function createMuscles({who,skeleton}={}){
       (a[k]<.005?'none':a[k]<.3?'low':a[k]<.65?'moderate':'high')+')').join(', ')
     return 'Estimated strain '+describe(active,strain)+'. Estimated fatigue '+describe(fatigue,tired)+'.'
   }
-  return {names:muscleNames,values,tense,update,info}
+  return {names:muscleNames,values,contraction,tense,update,info}
 }
 
 // No render loop is needed for a resident to sense their own effort. Keep the

@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {Scene,Vector3,Quaternion} from '../web/vendor/three.module.min.js'
+import {Scene,Vector3,Quaternion,Mesh} from '../web/vendor/three.module.min.js'
 import {createWorld,snapPose,tick} from '../web/engine.js'
 import {fixture,cases,pose,controller,targets} from './lab/make/gate2-poses.mjs'
 import {sportsHem} from '../web/sports-hem.js'
@@ -49,6 +49,39 @@ function check(shirt,hem,ids){
   }
 }
 
+// Include the last, posed-space correction in the measured lift. The
+// hook sees the same two channels the material adds before skinning.
+function checkLift(b,mesh){
+  const {_musclea:a,_muscleb:c}=mesh.geometry.attributes
+  const values=b.muscles.values,initial=values.slice(),delta=V()
+  const joint=name=>V().setFromMatrixPosition(b.bones[name].matrixWorld)
+  for(const [k,index] of [['_l',6],['_r',36]]){
+    const fore=joint('hand'+k).sub(joint('lowerarm'+k)).normalize()
+    const upper=joint('lowerarm'+k).sub(joint('upperarm'+k)).normalize()
+    function sample(strength){
+      values.set(initial)
+      values[index]=strength
+      b.root.updateMatrixWorld(true)
+      const points=[]
+      for(let j=0;j<a.count;j++)if(a.getW(j)===index||c.getW(j)===index){
+        const q=Mesh.prototype.getVertexPosition.call(mesh,j,V())
+        for(const m of [a,c])q.addScaledVector(delta.fromBufferAttribute(m,j),values[m.getW(j)])
+        points.push(mesh.applyBoneTransform(j,q).applyMatrix4(mesh.matrixWorld))
+      }
+      return points
+    }
+    const base=sample(0)
+    const peak=w=>sample(w).map((p,i)=>p.sub(base[i]).multiplyScalar(1000))
+      .reduce((a,b)=>a.dot(fore)>b.dot(fore)?a:b)
+    const full=peak(1),lift=full.dot(fore)
+    const [lo,hi]=b.who==='leo'?[12,15]:[6,8]
+    assert.ok(lift>=lo&&lift<=hi&&full.dot(upper)<-2,b.who+k+' posed lift '+lift)
+    assert.ok(Math.abs(peak(1/3).dot(fore)-lift/3)<.16)
+  }
+  values.set(initial)
+  b.root.updateMatrixWorld(true)
+}
+
 test('one near-only hem follows the five openings through the Studio poses',async t=>{
   t.mock.method(globalThis,'fetch',local)
   for(const [key,value] of [['self',globalThis],['ProgressEvent',class{}]]){
@@ -82,6 +115,8 @@ test('one near-only hem follows the five openings through the Studio poses',asyn
     for(const entry of cases){
       pose(person,entry,index)
       check(shirt,hem,ids)
+      if(entry[2]==='down')assert.equal(arms.userData.armFold.active.value,false)
+      if(entry[3]===90)checkLift(b,arms)
     }
     assert.deepEqual(shirt.geometry.attributes.position.array,source)
     assert.deepEqual(shirt.geometry.index.array,indexOrder)

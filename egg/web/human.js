@@ -5,6 +5,7 @@ import {clone} from './vendor/SkeletonUtils.js'
 import {finishBodySkin} from './body-skin.js'
 import {compactBody} from './body-atlas.js'
 import {skinBounce} from './skin-bounce.js'
+import {armFold} from './arm-fold.js'
 import {sportsHem} from './sports-hem.js'
 import {bindFibres} from './fibres.js'
 import {fitPortrait,thighRoll,sportsLayer,restingArms} from './studio-body.js'
@@ -464,6 +465,7 @@ export function createCorrectives(bones,rest,parts,studio=false){
       write(dst[6],smooth(neutral.angleTo(temp.copy(palm).applyQuaternion(hand.quaternion)),.12,1.04))
       temp.copy(along).applyQuaternion(arm.quaternion).applyQuaternion(clav.quaternion).applyQuaternion(bind)
       raise(Math.acos(T.MathUtils.clamp(-temp.y,-1,1)))
+      write(targets['deltoid'+k],smooth(bend,.48,1.43)*(1-smooth(bend,1.82,2.39))*(1-smooth(temp.y,-.96,-.66)))
       write(dst[7],smooth(temp.y,-.58,.76))
       write(targets['liftElbow'+k],smooth(temp.y,.24,.84))
       const forward=smooth(-temp.z,.09,.95)
@@ -494,12 +496,46 @@ export function createCorrectives(bones,rest,parts,studio=false){
   return function update(outfit){
     left(outfit)
     right(outfit)
+    write(targets.relief,1)
     q.copy(bones.neck_01.quaternion).multiply(neckRest)
     const turn=(q.x*vertical.x+q.y*vertical.y+q.z*vertical.z)*Math.sign(q.w)
     write(targets.neck_l,smooth(-turn,.025,.197))
     write(targets.neck_r,smooth(turn,.025,.197))
     q.copy(bones.spine_01.quaternion).multiply(bones.spine_02.quaternion).multiply(bones.spine_03.quaternion)
     write(targets.waist,smooth(q.angleTo(base),.09,.91))
+  }
+}
+
+// The hands can rest on the lap or move away to work while seated.
+// Measure the wrist over its own thigh, independent of world axes.
+function lapPressure(bones,parts){
+  const side=['_l','_r'].map(k=>{
+    const wrist=bones['hand'+k],hip=bones['thigh'+k],knee=bones['calf'+k]
+    const outputs=[]
+    for(const {o} of parts){
+      const i=o.morphTargetDictionary?.['body_lap'+k]
+      if(i!=null)outputs.push([o.morphTargetInfluences,i])
+    }
+    const a=new T.Vector3(),b=new T.Vector3(),q=new T.Vector3()
+    return seat=>{
+      let load=0
+      if(seat>.01){
+        a.setFromMatrixPosition(hip.matrixWorld)
+        b.setFromMatrixPosition(knee.matrixWorld).sub(a)
+        q.setFromMatrixPosition(wrist.matrixWorld).sub(a)
+        const t=T.MathUtils.clamp(q.dot(b)/b.lengthSq(),0,1)
+        const distance=q.addScaledVector(b,-t).length()/b.length()
+        load=seat*(1-T.MathUtils.smoothstep(distance,.32,.45))*T.MathUtils.smoothstep(t,.06,.28)*
+          (1-T.MathUtils.smoothstep(t,.62,.84))
+      }
+      for(const [w,i] of outputs)w[i]=load
+    }
+  })
+  let pressed=false
+  return seat=>{
+    if(!pressed&&seat<=.01)return
+    pressed=seat>.01
+    side[0](seat);side[1](seat)
   }
 }
 
@@ -847,7 +883,9 @@ export async function loadHuman(who,look={},options={}){
   Object.assign(skeleton,{byName:bones,rest,marks,model,root,headScale,headDrop})
   Object.assign(current,look)
   const args={who,look:current,quality,skeleton}
-  const muscles=createMuscles(args)
+  const control=createMuscles(args)
+  // Render the capped natural response. The controller still reports actual effort.
+  const muscles={...control,values:control.contraction}
   const portrait=await createPart(createHead,args,'head')
   const portraitBind=fit?.studio?fitPortrait(skeleton,portrait,fit):skeleton
   const headInfo=portrait||{meshes:[],faces:[],shapes:[]}
@@ -957,6 +995,13 @@ export async function loadHuman(who,look={},options={}){
   const hem=fit?.studio&&sportsHem(model.getObjectByName('Near_Shirt'),model.getObjectByName('Near_Arms'))
   if(hem)release.push(()=>{hem.geometry.dispose();hem.material.dispose()})
   for(const mesh of meshes)alignPrograms(mesh)
+  const foldsByLevel=[]
+  // The distant crowd uses the baked poses only. At that scale an
+  // extra arm texture would cost more than the subpixel correction.
+  if(fit?.studio)for(const level of ['Near','Mid']){
+    const fold=armFold(model.getObjectByName(level+'_Arms'),model.getObjectByName(level+'_Shirt'),muscles.values)
+    if(fold){foldsByLevel.push(fold);release.push(()=>fold.dispose())}
+  }
   const atlases=new Map()
   if(fit?.studio&&typeof window!=='undefined'){
     const pause=()=>new Promise(resolve=>setTimeout(resolve,0))
@@ -971,6 +1016,8 @@ export async function loadHuman(who,look={},options={}){
   // rotations and corrective weights before the shadow and colour passes.
   const correct=createCorrectives(bones,rest,parts.concat(portrait?.seams||[]),fit?.studio),propagate=model.updateMatrixWorld
   const pressure=contactFolds(bones,parts)
+  const lap=fit?.studio?lapPressure(bones,parts):null
+  let seated=0
   const settle=fit?.studio?restingArms(bones,rest,marks):null
   const roll=fit?.studio?thighRoll(bones,rest):null
   const clear=bones.hinge_elbow_l?ribClearance(bones,skeletons,who,parts):null
@@ -986,6 +1033,8 @@ export async function loadHuman(who,look={},options={}){
     roll?.()
     propagate.call(this,force)
     clear?.()
+    lap?.(seated)
+    if(near)for(const fold of foldsByLevel)fold.update()
     if(near&&hem?.parent?.visible)hem.userData.fit?.()
     if(near)pressure?.()
   }
@@ -1090,7 +1139,7 @@ export async function loadHuman(who,look={},options={}){
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
     reuseIdle(value){reuse=value&&detail==='far'},
-    update(dt,p,info){reuse=false;settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
+    update(dt,p,info){reuse=false;seated=p?.sitProgress||0;settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
     setDetail(level){
       // The head and hair have their own middle level, even where the body has none.
       if(level===asked)return
