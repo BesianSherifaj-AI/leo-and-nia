@@ -748,7 +748,15 @@ function seatMotion(s,n,p,a,dt,end){
   }
   const spot=p.seatAnchor
   if(!spot)return end(false,'No measured seating anchor')
-  if(!want&&blocked(s,n,spot.x,spot.z,0))return end(false,'Standing space blocked')
+  const stop=!want&&blocked(s,n,spot.x,spot.z,0)
+  if(stop){
+    // Somebody walking past is gone in a moment, and anyone waits for that before getting
+    // up. Only a place that stays taken ends the attempt, and it says who or what is there.
+    a.held=(a.held||0)+dt
+    if(s.people[stop]&&a.held<4)return
+    return end(false,s.people[stop]?'Blocked by '+stop+', who stands where the feet must go':'Standing space blocked by '+stop)
+  }
+  a.held=0
   if(want&&!clearSeat(s,n,spot.x))return end(false,'Seat no longer clear')
   a.startBend??=p.sitProgress
   const t=clamp((a.transfer=(a.transfer||0)+dt)/.88,0,1)

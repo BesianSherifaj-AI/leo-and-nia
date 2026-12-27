@@ -112,11 +112,13 @@ export function attention(s,n,decision=false){
 
 // All edits in one reply are checked before either takes effect. An enum from an
 // earlier prompt alone cannot establish that a sound, face or contact is still here.
-export function applyAttention(s,n,edits,offered,enqueue){
+// A note that finds no free slot is not kept, and its owner hears that through tell.
+// It is no fault of the rest of the answer: the eyes still move and other notes are saved.
+export function applyAttention(s,n,edits,offered,enqueue,tell){
   const m=s.minds[n]
   if(edits===undefined)return []
   if(!m||!Array.isArray(edits)||edits.length>2)return ['Expected up to two attention edits.']
-  const issues=[],patch={},written=new Set()
+  const issues=[],unkept=[],patch={},written=new Set()
   let plan
   for(const edit of edits){
     if(!edit||typeof edit!=='object'||Array.isArray(edit)){issues.push('Invalid attention edit.');continue}
@@ -139,7 +141,7 @@ export function applyAttention(s,n,edits,offered,enqueue){
       patch.working??=slots(m)
       const free=patch.working.indexOf('')
       if(patch.working.includes(edit.note))continue
-      if(free<0)issues.push('All four private slots are full. Name a slot to replace its note.')
+      if(free<0)unkept.push('All four private slots are full, so that note was not kept. To replace one, begin note with its number and a space.')
       else patch.working[free]=edit.note
     }else if(fields.length===2&&fields.includes('slot')&&fields.includes('text')&&Number.isInteger(slot)&&slot>=0&&slot<4&&typeof text==='string'&&[...text].length<=120){
       if(written.has(slot))issues.push('Only one edit per working slot is possible.')
@@ -162,5 +164,7 @@ export function applyAttention(s,n,edits,offered,enqueue){
     plan?.apply?.()
     Object.assign(m,patch)
   }
+  if(!tell)return [...issues,...unkept]
+  unkept.forEach(text=>tell(text))
   return issues
 }

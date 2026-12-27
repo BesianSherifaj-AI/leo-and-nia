@@ -245,3 +245,62 @@ test('a look step at something out of sight leaves the eyes where the body turne
   assert.equal(p.face.gaze,null,'the old fixation let go of the eyes')
   assert.equal(act[1].image,'data:image/jpeg;base64,AA==')
 })
+
+// The first live hours: Nia wrote a fifth private note beside her answer. Her panel showed
+// it to the host as a problem, and nothing told her at work that the note was gone.
+test('a note that finds every private slot full is not kept, and the rest of the answer still counts',()=>{
+  const {s,m,view}=room(),four=['one','two','three','four']
+  m.working=[...four]
+  // Without a listener the caller gets the notice back, after everything else was applied.
+  const told=applyAttention(s,'Leo',[{eyes:'look cube'},{note:'a fifth thought'}],view(),enqueue)
+  assert.equal(told.length,1)
+  assert.match(told[0],/^All four private slots are full, so that note was not kept\. To replace one, begin note with its number and a space\.$/)
+  assert.equal(m.focus,'thing:cube','the eyes moved although the note was refused')
+  assert.deepEqual(m.working,four)
+  // With a listener it is a notice to its owner and no issue of the answer.
+  const heard=[]
+  assert.deepEqual(applyAttention(s,'Leo',[{eyes:'look bench'},{note:'a sixth thought'}],view(),enqueue,t=>heard.push(t)),[])
+  assert.equal(heard.length,1);assert.equal(m.focus,'thing:place:bench');assert.deepEqual(m.working,four)
+  // A note that is already there asks for nothing, and naming a slot replaces its note.
+  assert.deepEqual(applyAttention(s,'Leo',[{note:'two'}],view(),enqueue),[])
+  assert.deepEqual(applyAttention(s,'Leo',[{slot:1,text:'a fifth thought'}],view(),enqueue),[])
+  assert.deepEqual(m.working,['one','a fifth thought','three','four'])
+  // A malformed edit still stops all of them, as before.
+  const before=m.focus
+  assert.ok(applyAttention(s,'Leo',[{eyes:'look cube'},{slot:8,text:'bad'}],view(),enqueue).length)
+  assert.equal(m.focus,before)
+})
+test('a refused note reaches only its owner: the host panel shows no problem and the next question says it',async()=>{
+  // Outside work: the answer is delivered, the eyes move, and the next question carries the notice once.
+  {
+    const {s,m}=room()
+    m.working=['one','two','three','four']
+    const {life,calls,go}=watch(s,(k,c,i)=>i===1?{kind:'talk',reply:'I see the cube.',steps:[],edits:[{eyes:'look cube'},{note:'a fifth thought'}]}:{kind:'talk',reply:'',steps:[]})
+    life.hear('Leo','Room','What is on the table?');await go(3)
+    // A words-only answer to an order gets its one receipt question. That one carries the notice.
+    assert.equal(calls.length,2)
+    assert.equal(calls[0][1].feedback,'')
+    assert.equal(calls[1][1].wordsOnly,'I see the cube.')
+    assert.equal(calls[1][1].feedback,'All four private slots are full, so that note was not kept. To replace one, begin note with its number and a space.')
+    assert.equal(m.focus,'thing:cube');assert.deepEqual(m.working,['one','two','three','four'])
+    assert.equal(m.error||'','','nothing is reported to the host as a problem')
+    assert.equal(m.notice,undefined,'told once')
+    assert.ok(s.chat.some(row=>row.text==='I see the cube.'),'the reply was delivered')
+    life.hear('Leo','Room','Sure?');await go(3)
+    assert.equal(calls[2][1].feedback,'')
+  }
+  // At work it is one of the results of that work.
+  {
+    const {s,m}=room()
+    m.working=['one','two','three','four'];s.settings={...s.settings,auto:false,manner:'order',voice:false}
+    const {life,calls,go}=watch(s,(k,c,i)=>k==='hear'?{kind:'order',task:'look',steps:[{do:'look',at:'big board'}],finished:false}:
+      calls.filter(q=>q[0]==='act').length===1?{steps:[{do:'jump',times:1}],then:'keep going',edits:[{note:'a fifth thought'}]}:{steps:[],then:'finished'})
+    life.hear('Leo','Room','Look at the board and jump.');await go(12)
+    const acts=calls.filter(q=>q[0]==='act').map(q=>q[1])
+    assert.equal(acts.length,2)
+    assert.ok(acts[1].done.some(row=>/that note was not kept/.test(row)),acts[1].done.join('\n'))
+    assert.ok(acts[1].done.some(row=>/jump 1 times/.test(row)),'the step beside the note ran')
+    assert.equal(m.error||'','');assert.equal(m.notice,undefined)
+    assert.deepEqual(m.working,['one','two','three','four'])
+  }
+})

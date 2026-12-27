@@ -403,7 +403,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     changed()
     const current=()=>stamp===epoch[n]&&thinking[n]===own&&s.minds[n]
     ;(async()=>{
-      try{const r=await job();if(current()){s.minds[n].error='';use(r)}}
+      try{const r=await job();if(current()){s.minds[n].error='';delete s.minds[n].notice;use(r)}}
       catch(e){if(current()){const message=pcs.clean(n,e.message);s.minds[n].error=key==='togetherReply'?'Joint invitation answer unavailable.':message;fallback(message===e.message?e:Error(message))}}
       finally{if(thinking[n]===own)delete thinking[n];changed()}
     })()
@@ -538,7 +538,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       previous.set(n,started)
       c={...facts(n),...(wide.has(kind)||help?scene(s,n,att,help):{}),...data,...bench,
         agency:2,attention:att,source,channel,private:channel!=='Room',must:!!t.must,
-        help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||''}
+        help,plan:thread?.plan||work?.plan||'',feedback:thread?.feedback||work?.log?.at(-1)||m.error||m.notice||''}
       if(computer?.linux)c.linux=computer.linux
       if(linux){
         for(const key of ['app','typed','monitor','program','file','files','chips','image','done','feedback'])delete c[key]
@@ -745,7 +745,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       if(!mode&&kind==='stroke')checkMarks(r,n)
       if(!mode)stream?.finish(r)
-      const issues=applyAttention(s,n,r.edits||[],c.attention,enqueue)
+      const unkept=[]
+      const issues=applyAttention(s,n,r.edits||[],c.attention,enqueue,told=>unkept.push(told))
       // A timing without a person or a clock time has nothing to wait for. They hear what became of it.
       const loose=(r.steps||[]).filter(q=>q.untimed).map(q=>{const t=q.untimed;delete q.untimed;return t})
       if(loose.length){
@@ -762,6 +763,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         c.feedback=receipt
       }
       if(issues.length)m.error=issues.join(' ')
+      // A full note page is no problem of the Egg. Only its owner hears that the note was not kept.
+      if(unkept.length){if(work)(work.log??=[]).push(...unkept);else m.notice=unkept.join(' ')}
       if(!c.private&&typeof r.nextStep==='string'){
         m.nextStep=r.nextStep.slice(0,160)
         if(work)work.nextStep=m.nextStep
@@ -775,7 +778,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }else if(mode&&mode!=='pass'&&mode!=='decline'&&mode!=='pause'){
         const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
-          help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||c.feedback,unfinished:r.unfinished}
+          help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||m.notice||c.feedback,unfinished:r.unfinished}
         if(mode==='recall')revisit.thoughtRecall=thoughtRecall(n)||'You have no longer thoughts saved.'
         // A note about a picture is not the picture. They hear what that turn did and did not do.
         if(work&&mode==='attend'&&!r.cut&&!m.error&&unmade[kind])revisit.feedback='Only your private words were saved in that turn. '+unmade[kind]
