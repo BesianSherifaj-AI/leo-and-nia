@@ -1,7 +1,7 @@
 // Display only. The host toolbar owns the tool, the engine owns the action.
 // The stream and the residents' eyes have no toolbar.
 import * as T from './vendor/three.module.min.js'
-import {makers,lots} from './places.js'
+import {makers,lots,onArena} from './places.js'
 import {B} from './grid.js'
 
 export function guideLines(host,people){
@@ -39,10 +39,20 @@ export function boundaries(parent,make){
   template.removeFromParent()
   const stakes=keep(new T.InstancedMesh(frame.geometry,frame.material,lots.length+1))
   const transform=new T.Matrix4()
-  for(const [i,l] of [...lots,makers].entries()){
-    const f=l===makers?makers.half/h:1
-    transform.makeRotationY(l.yaw||0).scale(new T.Vector3(f,1,f)).setPosition(l.x,0,l.z)
-    stakes.setMatrixAt(i,transform)
+  let lastSite
+  function updateStakes(s){
+    const a=s.arenaSite,key=a?a.x+','+a.z:''
+    if(lastSite===key)return
+    lastSite=key
+    let count=0
+    // These are survey cords, independent from all models, signs and buildings.
+    for(const l of [...lots,makers]){
+      const f=l===makers?makers.half/h:1
+      if(onArena(s,l.x,l.z,h*f*Math.SQRT2))continue
+      transform.makeRotationY(l.yaw||0).scale(new T.Vector3(f,1,f)).setPosition(l.x,0,l.z)
+      stakes.setMatrixAt(count++,transform)
+    }
+    stakes.count=count;stakes.instanceMatrix.needsUpdate=true
   }
   stakes.receiveShadow=true;stakes.frustumCulled=false;parent.add(stakes)
   const g=keep(new T.BufferGeometry()),attr=new T.Float32BufferAttribute(23*44*3,3).setUsage(T.DynamicDrawUsage)
@@ -51,7 +61,9 @@ export function boundaries(parent,make){
   const guide=new T.LineSegments(g,mat)
   guide.position.y=-.009;guide.name='Block grid';parent.add(guide)
   let previous='',button
-  return people=>{
+  return s=>{
+    updateStakes(s)
+    const people=s.people
     if(!button?.isConnected)button=document.getElementById('tools')?.querySelector('button[value="build"]')
     const host=button?.getAttribute('aria-pressed')==='true'
     let key=host?'field':''

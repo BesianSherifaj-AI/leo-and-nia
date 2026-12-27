@@ -156,7 +156,19 @@ export function createPanels(app){
       h('div.two',null,size('w','Width'),size('h','Height'),size('d','Depth'),turn('turn','Turn'),turn('tilt','Tilt'),turn('roll','Roll')),row(button('Place it',armed,'main'),sure('Clear all shapes',()=>send('form','clear'))))
     const works=group('Flying printer',(()=>{const t=h('p.note'),bar=h('div.share',null,h('u'));c.bind(()=>{const q=s().printer;text(t,q?'Builds “'+q.name+'” for '+(q.by==='You'?'you':q.by)+', '+q.done+' of '+q.total+(q.more?', '+q.more+' more waiting':''):'Waits for a design from the computer.');bar.hidden=!q;if(q)bar.firstChild.style.width=100*q.done/q.total+'%'});return h('div',null,t,bar)})(),
       c.slider('Speed',{min:.2,max:12,step:.2,get:()=>S().printer,set:v=>set('printer',v),show:v=>v.toFixed(1)+'×'}),c.toggle('Blocks have to be gathered first',()=>S().gather,v=>set('gather',v),'Like survival mode. They dig, carry and store what they build with'))
-    return [h('h2',null,'Build'),free,works,
+    let arenaEditor
+    c.bind(()=>arenaEditor?.update())
+    const editArena=async()=>{
+      const {mountEditor}=await import('./worldeditor.js')
+      const box=h('dialog',{style:{width:'min(92vw,1100px)',background:'#142123',border:'1px solid #496064'}},
+        button('Close',()=>box.close()))
+      document.body.append(box);box.showModal()
+      arenaEditor=mountEditor(box,{read:()=>({...s(),...H()}),send:cmd=>send('editor',cmd)})
+      if(s().arenaSite)arenaEditor.select(['arena'])
+      else arenaEditor.world()
+      box.onclose=()=>{arenaEditor.dispose();arenaEditor=null;box.remove()}
+    }
+    return [h('h2',null,'Build'),button('Arena in world editor',editArena),free,works,
       group(null,about,facing,row(c.segments([['one','One block'],['box','Box']],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},'Shape'),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:'Height of a box in blocks','aria-label':'Height of a box'});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
         note('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.'),row(button('Undo',()=>send('block','undo')),sure('Clear all blocks',()=>send('block','clear')))),
       ...studioBlocks(c,app,dataFor),
@@ -191,7 +203,7 @@ export function createPanels(app){
         c.toggle('Never show the town on the stream',()=>S().hidePlace!==false,v=>set('hidePlace',v),'They know it, but say “here” instead'),(()=>{const t=h('p.note');c.bind(()=>text(t,H().sky||''));return t})(),c.toggle('Lines of the constellations',()=>S().figures,v=>set('figures',v),'Drawn between the real stars at night')),
       group('Weather',c.chips(weathers.map(w=>[w,cap(w)]),()=>sky().weather,w=>send('sky',{weather:w,stay:stay.on})),c.toggle('Keep it until I change it',()=>stay.on,v=>{stay.on=v})),
       group('Lights in the Egg',c.chips(moods.map(w=>[w,cap(w)]),()=>sky().lights,w=>send('sky',{lights:w}))),
-      group('Go to',h('div.chips',null,button('The Egg',()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),jump('garden board',{x:-6.2,z:11.4}))),
+      group('Go to',h('div.chips',null,button('The Egg',()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button('Arena',()=>{const a=s().arenaSite;if(a)app.goTo(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
       group('Flag',note('Put a flag anywhere and say things like “everyone, meet at the flag” or “build a house at the flag”.'),row(button('Put up the flag',()=>app.arm({kind:'flag'})),button('Take it away',()=>send('flag',null),'quiet'))),
       group('Land',c.toggle('Show the landscape',()=>s().scenery!==false,v=>send('scenery',v)),row(button('Let all trees grow back',()=>send('sky',{trees:'back'})))),
       group('The valley',valley)]

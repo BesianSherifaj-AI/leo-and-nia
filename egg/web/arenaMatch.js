@@ -1,10 +1,10 @@
 // The timer referees only what both players expressly agreed to.
-import {arenaSite} from './places.js'
+import {siteOf} from './places.js'
 export const sparring=['boxing','wrestling','fencing','duel']
 export const boards=['chess','draughts']
 export const games=[...sparring,...boards,'race','obstacles','basketball','football','tennis','archery','tag','hide','quiz','dance','robots','cars']
 export const ok=text=>({ok:true,text}),fail=text=>({ok:false,text})
-export const distance=(a,b=arenaSite)=>Math.hypot(a.x-b.x,a.z-b.z)
+export const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const active=m=>m&&!['ended','closed'].includes(m.phase)
 export const leader=p=>p[0]===p[1]?null:p[0]>p[1]?0:1
 export function scores(m){
@@ -59,7 +59,7 @@ export function atCourt(s,m,i){
   if(m.game==='cars')return Math.abs(Math.hypot(p.x,p.z)-47.5)<1.8&&!!p.ride&&s.things.some(t=>t.id===p.ride&&t.vehicle&&t.rider===m.players[i])
   if(m.game==='robots')return !!m.robots?.[i]
   if(p.ride||p.seated||p.ground||p.air||p.held||p.heldLeft)return false
-  return distance(p)<(boards.includes(m.game)?1.75:4.15)&&Math.abs(p.y)<.12
+  return distance(p,siteOf(s))<(boards.includes(m.game)?1.75:4.15)&&Math.abs(p.y)<.12
 }
 function league(s,n,cmd,args){
   const a=s.arena,l=a.league

@@ -7,7 +7,7 @@ import {flightCommand,flightTick,clearFlight} from '../web/arenaFlight.js'
 const {x,z}=arenaSite
 function setup(game){
   const match={players:['A','B'],game,phase:'play',score:[0,0],points:[0,0]}
-  return {arena:{match},people:{A:{x:x-2,z},B:{x:x+2,z:z+(game==='duel'?0:1.5)}}}
+  return {arenaSite,arena:{match},people:{A:{x:x-2,z},B:{x:x+2,z:z+(game==='duel'?0:1.5)}}}
 }
 const play=(s,i,cmd,...args)=>flightCommand(s,s.arena.match,i,cmd,args.map(String))
 function advance(s,steps=320){

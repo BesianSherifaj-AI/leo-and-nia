@@ -1,7 +1,8 @@
+import {arenaSpace} from './arenaSite.js'
 // The block world outside. Half-metre cells that anyone can place, dig, stand on and wire up.
 // Plain data in `s.grid.cells`, keyed "x,y,z". A cell is [kind, direction, on, data].
 import {denied} from './locks.js'
-import {land,lots,plot,pond,pitch,boardSpots,campfire,trees} from './places.js'
+import {land,lots,plot,pond,pitch,boardSpots,campfire,trees,treeHidden,onArena} from './places.js'
 import {extendCatalogue,section} from './blockcatalog.js'
 import {bindTypes,resolveBlock,react,blockLabel} from './blockkit.js'
 import {formAt,topAt,near as formsNear} from './forms.js'
@@ -109,6 +110,7 @@ export const count=s=>index(s).map.size
 // Land where nothing may be placed: the Egg, its terrace, the pond, trees and finished pieces.
 export function reserved(s,x,z){
   const px=(x+.5)*B,pz=(z+.5)*B,r=Math.hypot(px,pz)
+  if(onArena(s,px,pz,B/2))return 'the arena'
   if(r>land.edge-1)return 'the end of the land'
   if(r<land.shell+.6)return 'the Egg'
   if(pz>6&&pz<land.gate+1&&Math.abs(px)<2.4)return 'the terrace'
@@ -116,7 +118,7 @@ export function reserved(s,x,z){
   if(Math.abs(px-pitch.x)<pitch.rx+1&&Math.abs(pz-pitch.z)<pitch.rz+.6)return 'the football pitch'
   if(Math.hypot(px-campfire.x,pz-campfire.z)<1)return 'the campfire'
   if(boardSpots.some(b=>b.id!=='wall'&&Math.hypot(px-b.x,pz-b.z)<2.6))return 'the garden board'
-  if(trees.some((t,i)=>!s.grid.felled?.includes(i)&&Math.hypot(px-t.x,pz-t.z)<.7))return 'a tree'
+  if(trees.some((t,i)=>!treeHidden(s,i)&&Math.hypot(px-t.x,pz-t.z)<.7))return 'a tree'
   if(s.world.some(w=>Math.hypot(px-lots[w.lot].x,pz-lots[w.lot].z)<5.4))return 'a finished piece'
   return ''
 }
@@ -190,7 +192,8 @@ export function canPlace(s,x,y,z,kind,held,replacing=false){
   kind=resolveBlock(s,kind)||kind
   if(!Object.hasOwn(kinds,kind)||kinds[kind].hidden||kinds[kind].version&&!Object.hasOwn(s.grid.types||{},kind))return 'There is no block called '+kind+'.'
   if(y<0||y>=TOP)return 'That is too '+(y<0?'low.':'high.')
-  const where=reserved(s,x,z);if(where)return 'Nothing can stand on '+where+'.'
+  const where=reserved(s,x,z);if(where==='the arena')return arenaSpace(s)
+  if(where)return 'Nothing can stand on '+where+'.'
   if(!replacing&&cell(s,x,y,z))return 'There is already '+blockLabel(cell(s,x,y,z)[0])+' there.'
   if(y>0&&!held&&!around.some(([a,b,c])=>cell(s,x+a,y+b,z+c))&&!formAt(s,(x+.5)*B,(y+.5)*B,(z+.5)*B,.3))return 'It would float. Touch another block.'
   const k=kinds[kind]

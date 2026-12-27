@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
 import {equipment} from './arenaKit.js'
-import {arenaSite} from './places.js'
+import {siteOf} from './places.js'
 
 const pi=Math.PI, sin=Math.sin,cos=Math.cos
 const xyz=(r,a,y)=>[sin(a)*r,y,-cos(a)*r]
@@ -75,7 +75,8 @@ function panel(g,m){
 }
 // Instance the repeating timber, risers, handrails and lamps. One draw per material and shape.
 export function createArena(scene){
-  const root=rootAt(scene,arenaSite.x,0,arenaSite.z),sets=new Map(),world=new T.Object3D()
+  const root=rootAt(scene,0,0,0),sets=new Map(),world=new T.Object3D()
+  root.visible=false
   const box=new T.BoxGeometry(),tube=new T.CylinderGeometry(1,1,1,10),sphere=new T.SphereGeometry(1,16,10)
   const standard=new T.MeshStandardMaterial({roughness:.68}),brass=new T.MeshStandardMaterial({metalness:.67,roughness:.32})
   const lamp=new T.MeshBasicMaterial({color:0xffcf88,toneMapped:false})
@@ -290,7 +291,12 @@ export function createArena(scene){
   const kit=equipment(scene,root)
   let last='',skin
   function update(s,bodies){
-    root.visible=!s.practiceRoom
+    const site=siteOf(s)
+    root.visible=!!site&&!s.practiceRoom
+    if(root.visible){
+      root.position.set(site.x,0,site.z)
+      root.rotation.y=site.yaw||0
+    }
     kit.update(s,root.visible?s.arena?.match:null,bodies)
     if(!root.visible)return
     const hour=s.sky?.light??s.sky?.hour??12

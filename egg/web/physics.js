@@ -1,6 +1,6 @@
 // One world per simulation, never imported by pictures as a side effect.
 import {B,index,isSolid} from './grid.js'
-import {trees,land,lots,plot,campfire} from './places.js'
+import {trees,land,lots,plot,campfire,treeMask} from './places.js'
 const instances=new WeakMap(),dt=1/60
 let loading
 export const physics=s=>instances.get(s)??null
@@ -99,7 +99,7 @@ function obstacles(s,ph){
         for(const k in grid)block(k)
       }else for(const k of index(s).changed)block(k)
     }
-    const f=s.grid?.felled||[]
+    const f=treeMask(s)
     if(cut!==f.join()){
       cut=f.join()
       trees.forEach(({x,z},i)=>f.includes(i)?ph.remove('#tree'+i):fixed('tree'+i,x,1,z,null,{shape:'cylinder',halfHeight:1,radius:.22}))

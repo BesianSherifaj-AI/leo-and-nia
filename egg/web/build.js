@@ -1,6 +1,6 @@
 // Blueprints are data only. A model or the built-in library supplies a few named
 // shapes. This file turns them into coloured cells and a sensible laying order.
-import {plot,lots} from './places.js'
+import {plot,lots,arenaClear} from './places.js'
 
 const N=plot.cells,LIMIT=430
 const int=(v,lo,hi,what)=>{
@@ -79,9 +79,22 @@ export function cellPoint(v){
 // oldest one makes room and stays listed in the history.
 export function settle(s,piece){
   const used=new Set(s.world.map(w=>w.lot))
-  let lot=lots.findIndex((_,i)=>!used.has(i))
+  // A small model can use the far end of a plot. Check every enlarged cell
+  // in lot coordinates and leave room for the model's name at the centre.
+  function fits(t){
+    const a=s.arenaSite
+    if(!a)return true
+    const dx=a.x-t.x,dz=a.z-t.z,range=Math.hypot(dx,dz)
+    if(range>arenaClear+5.4)return true
+    if(range<=arenaClear+2.5)return false
+    const c=Math.cos(t.yaw+Math.PI),q=Math.sin(t.yaw+Math.PI),u=plot.size*plot.far
+    const x=dx*c-dz*q,z=dx*q+dz*c
+    return piece.cells.every(([i,,j])=>Math.hypot(Math.max(0,Math.abs(x-(i-4.5)*u)-u/2),
+      Math.max(0,Math.abs(z-(j-4.5)*u)-u/2))>arenaClear)
+  }
+  let lot=lots.findIndex((p,i)=>!used.has(i)&&fits(p))
   if(lot<0){
-    const old=s.world.shift();lot=old.lot
+    const [old]=s.world.splice(s.world.findIndex(w=>fits(lots[w.lot])),1);lot=old.lot
     s.history.push({name:old.name,by:old.by,ask:old.ask,at:old.at})
     s.history=s.history.slice(-200)
   }

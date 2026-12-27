@@ -1,5 +1,5 @@
 import {active,clock,referee,ok,fail,finish,point,notice,scores,sparring,distance,games} from './arenaMatch.js'
-import {arenaSite} from './places.js'
+import {siteOf,courtLocal} from './places.js'
 import {plan,fighter,stopPlan,sportTick} from './arenaSport.js'
 import {flightGames,flightTick,flightCommand,clearFlight} from './arenaFlight.js'
 import {gameCommand,gameTick,prepare,details} from './arenaGames.js'
@@ -16,8 +16,10 @@ function cleanup(s,m){
     stopPlan(f);delete f.drift
   }
 }
+const unavailable='There is no room for an arena yet. The host can place it in the world editor when space opens.'
 export function arenaCommand(s,n,input){
   if(s.practiceRoom||!s.people[n]||s.people[n].away)return fail('Arena unavailable.')
+  if(!siteOf(s))return fail(unavailable)
   const [first,...args]=String(input||'').slice(0,220).trim().split(/\s+/),cmd=first.toLowerCase()
   const m=s.arena?.match,i=m?.players.indexOf(n)??-1
   if(cmd==='status'||cmd==='help')return ok(arenaInfo(s,n)?.text||'Arena open. Invite a player or do nothing.')
@@ -49,7 +51,7 @@ export function arenaTick(s,dt,k){
   if(phase==='play'){
     if(m.fighters){
       sportTick(s,m,dt,k)
-      const out=m.players.map(n=>distance(s.people[n])>4.18)
+      const out=m.players.map(n=>distance(s.people[n],siteOf(s))>4.18)
       if(out.some(Boolean)){
         if(m.game==='wrestling'&&!out.every(Boolean)){
           const i=out[0]?1:0
@@ -69,6 +71,7 @@ export function arenaTick(s,dt,k){
   if(phase==='play'&&m.phase!=='play')cleanup(s,m)
 }
 export function arenaInfo(s,n){
+  if(!s.practiceRoom&&!siteOf(s))return {phase:'unavailable',text:'No room for an arena yet.'}
   const a=s.arena,m=a?.match,i=m?.finalAt!=null&&s.time-m.finalAt>30?-1:m?.players.indexOf(n)??-1,l=a?.league
   if(i<0&&(!l||l.closed))return
   const rows=l?.rows.map(r=>r.name+' '+r.points+(r.out?' (out)':'')).join(', ')
@@ -78,7 +81,7 @@ export function arenaInfo(s,n){
     if(a.cheers?.some(Boolean))lines.push('Cheers '+a.cheers.join(' : ')+'.')
     if(a.votes&&Object.keys(a.votes).length)lines.push('Next game votes '+Object.entries(a.votes).map(([game,v])=>game+' '+v).join(', ')+'.')
     if(active(m)){
-      lines.push(details(m,i))
+      lines.push(details(s,m,i))
       if(flightGames.includes(m.game))lines.push('Shooter: '+m.players[m.flightTurn||0]+'.')
       if(m.game==='dance')lines.push('Other player: '+m.players[1-i]+'.')
       const f=m.fighters?.[i]
@@ -119,9 +122,12 @@ export function crowd(s,user,message){
   }
   return true
 }
-export function arenaObstacle(x,z){
-  const dx=x-arenaSite.x,dz=z-arenaSite.z,r=Math.hypot(dx,dz)
-  if(r<4.86||r>9.6)return false
+export function arenaObstacle(s,x,z){
+  const site=siteOf(s)
+  if(!site||Math.abs(x-site.x)>9.6||Math.abs(z-site.z)>9.6)return false
+  const r2=(x-site.x)**2+(z-site.z)**2
+  if(r2<4.86**2||r2>9.6**2)return false
+  const {x:dx,z:dz}=courtLocal(site,{x,z}),r=Math.sqrt(r2)
   const a=Math.abs(Math.atan2(dx,-dz))
   return r>5.68&&r<9.43&&a<2.02||r>6.52&&a>2.08&&a<2.93||
     Math.abs(dx-3.82)<.81&&Math.abs(dz-3.76)<.58||Math.abs(dx+5.34)<1&&Math.abs(dz-2.96)<1.3

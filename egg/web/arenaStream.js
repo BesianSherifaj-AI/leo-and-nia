@@ -1,9 +1,9 @@
 // The director may rewind the picture. No worker clock, speech or resident is rewound.
 import {between} from './remote.js'
-import {arenaSite} from './places.js'
+import {siteOf,courtPoint} from './places.js'
 
 export function replayBuffer(){
-  let frames=[],playing=null,id
+  let frames=[],playing=null,id,location
   return {
     take(){
       if(playing){playing=null;return}
@@ -11,7 +11,10 @@ export function replayBuffer(){
     },
     frame(s,dt){
       const m=s.arena?.match
-      if(m?.id!==id){id=m?.id;frames=[];playing=null}
+      const site=s.arenaSite
+      if(m?.id!==id||site?.x!==location?.x||site?.z!==location?.z||site?.yaw!==location?.yaw){
+        id=m?.id;location=site;frames=[];playing=null
+      }
       if(!m)return s
       if(m.phase==='play'&&(!frames.length||s.time-frames.at(-1).time>=1/36)){
         const people=Object.fromEntries(m.players.filter(n=>s.people[n]).map(n=>[n,s.people[n]]))
@@ -48,14 +51,21 @@ export function createArenaCast(ui,cam,Vector3){
         (votes.length?'\nNext game votes   '+votes.join('   '):'')
       if(bar.textContent!==text)bar.textContent=text
     }
-    if(cam==='arena'||s.replay){
-      const close=m?.gear&&m.players.every(n=>s.people[n]&&Math.hypot(s.people[n].x-arenaSite.x,s.people[n].z-arenaSite.z)<3)
-      const p=close?m.players.map(n=>s.people[n]):[]
-      const x=close?(p[0].x+p[1].x)/2:arenaSite.x,z=close?(p[0].z+p[1].z)/2:arenaSite.z
-      const d=close?Math.max(3.9,Math.hypot(p[1].x-p[0].x,p[1].z-p[0].z)*1.65):11.7
-      setShot({pos:new Vector3(x+d*.35,close?1.65:4.7,z+d),target:new Vector3(x,close?1:1.35,z),fov:close?38:57,kind:'Live'})
+    if((cam==='arena'||s.replay)&&siteOf(s)){
+      setShot(arenaShot(s,Vector3))
       return {s,view:'Live'}
     }
     return {s}
   }
+}
+
+export function arenaShot(s,Vector3){
+  const site=siteOf(s),m=s.arena?.match
+  if(!site)return null
+  const close=m?.gear&&m.players.every(n=>s.people[n]&&Math.hypot(s.people[n].x-site.x,s.people[n].z-site.z)<3)
+  const p=close?m.players.map(n=>s.people[n]):[]
+  const x=close?(p[0].x+p[1].x)/2:site.x,z=close?(p[0].z+p[1].z)/2:site.z
+  const d=close?Math.max(3.9,Math.hypot(p[1].x-p[0].x,p[1].z-p[0].z)*1.65):11.7
+  const eye=courtPoint({x,z,yaw:site.yaw},d*.35,d)
+  return {pos:new Vector3(eye.x,close?1.65:4.7,eye.z),target:new Vector3(x,close?1:1.35,z),fov:close?38:57,kind:'Live'}
 }

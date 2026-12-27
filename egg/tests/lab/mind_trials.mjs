@@ -83,9 +83,9 @@ async function trial(id){
       'When did you last change your mind?','What would make a good experiment for us?']
     life.converse(n,'Room',questions[i%questions.length])
   }else if(kind==='arena'){
-    const {arenaCommand}=await web('arena'),{arenaSite}=await web('places')
+    const {arenaCommand}=await web('arena'),{courtPoint}=await web('places')
     s.open=true
-    for(const [name,d] of [['Leo',-.42],['Nia',.42]])Object.assign(s.people[name],{x:arenaSite.x+d,z:arenaSite.z,yaw:-Math.sign(d)*Math.PI/2})
+    for(const [name,d] of [['Leo',-.42],['Nia',.42]])Object.assign(s.people[name],courtPoint(s.arenaSite,d,0),{yaw:-Math.sign(d)*Math.PI/2-s.arenaSite.yaw})
     arenaCommand(s,'Nia','invite Leo boxing 3 15')
     if(i){arenaCommand(s,'Leo','accept');for(const name of ['Leo','Nia'])arenaCommand(s,name,'ready');for(let j=0;j<4;j++)tick(s,1)}
     life.hear(n,'Room',['Decide whether to accept or refuse this challenge. Silence is also fine.','You agreed to a three-round touch drill. Choose your own plan or sit out.','You want to leave the drill. Give up now.'][i],n)

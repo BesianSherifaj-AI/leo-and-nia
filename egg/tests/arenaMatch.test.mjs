@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import {referee,clock,point} from '../web/arenaMatch.js'
-import {arenaSite,trees} from '../web/places.js'
+import {arenaSite,trees,treeHidden} from '../web/places.js'
 const player=x=>({...arenaSite,x:arenaSite.x+x,y:0})
-const s={people:{Lee:player(-.5),Kay:player(.5),Sol:player(2)},time:0}
+const s={arenaSite,people:{Lee:player(-.5),Kay:player(.5),Sol:player(2)},time:0}
 const act=(n,cmd,...args)=>referee(s,n,cmd,args)
 const run=t=>{for(let i=0;i<t*60;i++){s.time+=1/60;clock(s,s.arena.match,1/60)}}
 const invite=()=>act('Lee','invite','Kay','boxing',3,15)
-assert.ok(trees.every(t=>Math.hypot(t.x-arenaSite.x,t.z-arenaSite.z)>9.8))
+assert.ok(trees.every((t,i)=>treeHidden(s,i)||Math.hypot(t.x-arenaSite.x,t.z-arenaSite.z)>11.3))
 assert.ok(invite().ok)
 assert.ok(!act('Lee','accept').ok&&!act('Sol','quit').ok)
 assert.ok(act('Kay','refuse').ok)

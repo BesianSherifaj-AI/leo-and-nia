@@ -1,3 +1,4 @@
+import {siteOf} from './places.js'
 // Only the submitted combination and its optional one-shot condition can initiate a technique.
 import {sightLine,eyePoint} from './senses.js'
 import {applyImpulse,requestRise} from './touch.js'
@@ -48,7 +49,7 @@ export function sportPose(s,n,p,dt,k){
   if(i<0)return
   const f=m.fighters[i],other=m.players[1-i],q=s.people[other]
   if(p.fall?.phase==='down'&&p.fall.cause==='push'&&(p.fall.time+=dt)>.58)requestRise(p)
-  if(!eligible(p)||!eligible(q)||p.action||p.goals||distance(p)>4.25||distance(q)>4.25){
+  if(!eligible(p)||!eligible(q)||p.action||p.goals||distance(p,siteOf(s))>4.25||distance(q,siteOf(s))>4.25){
     if(f.tech&&eligible(p)&&!p.action)p.crouch=0
     stopPlan(f);return
   }

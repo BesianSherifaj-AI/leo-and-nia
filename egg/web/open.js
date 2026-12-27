@@ -1,3 +1,4 @@
+import {arenaSpace} from './arenaSite.js'
 import {arenaTick} from './arena.js'
 import {runPace} from './gait.js'
 import {minDuration} from './limits.js'
@@ -12,7 +13,7 @@ import * as bench from './workshop.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
-import {land,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom} from './places.js'
+import {land,worldLandmarks,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
 import {legs,plan,straight,zone} from './nav.js'
 import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
 import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
@@ -93,7 +94,7 @@ export function whereIs(s,n,ref){
   if((t==='flag'||t==='marker')&&s.flag)return {...s.flag,y:.8,near:.6,name:'flag',kind:'landmark'}
   const make=s.grid.makes.filter(m=>m.name.toLowerCase()===t||m.name.toLowerCase().includes(t)&&t.length>3).at(-1)
   if(make)return {x:(make.x+make.w/2)*B,y:1,z:(make.z+make.d/2)*B,near:Math.max(make.w,make.d)*B*.5+.7,name:make.name,kind:'make',id:make.id}
-  const mark=landmarks[t]||landmarks[{outside:'terrace',deck:'terrace',goal:'red goal',fire:'campfire','fire pit':'campfire',rocks:'quarry',lake:'pond',water:'pond','football field':'pitch','soccer field':'pitch',meadow:'field'}[t]]
+  const mark=worldLandmarks(s)[t]||landmarks[{outside:'terrace',deck:'terrace',goal:'red goal',fire:'campfire','fire pit':'campfire',rocks:'quarry',lake:'pond',water:'pond','football field':'pitch','soccer field':'pitch',meadow:'field'}[t]]
   if(mark)return {x:mark.x,y:.6,z:mark.z,near:mark.near,name:t,kind:'landmark'}
   const board=boardSpots.find(b=>b.id===t||b.name===t||t==='board'&&b.id==='wall'||/^(second|other|outdoor) board$/.test(t)&&b.id!=='wall')
   if(board)return {x:board.x,y:1.6,z:board.z,near:1.5,name:board.name,kind:'board',id:board.id}
@@ -656,7 +657,7 @@ export function open(s,n,p,a,dt,end,k){
       const t=a.thing,size=thingSize(t),big=size>.7,length=clamp(2+t.parts.length*.55,3,14);a.limit=length+60
       if(!a.spot){
         // Something big needs room all around, or nobody could ever drive it away.
-        const wide=q=>zone(q)==='out'&&[0,1,2,3,4,5,6,7].every(i=>[size*.6,size*.95].every(r=>{const o={x:q.x+Math.sin(i*PI/4)*r,z:q.z+Math.cos(i*PI/4)*r};return zone(o)==='out'&&!k.blocked(s,n,o.x,o.z,0,true)}))
+        const wide=q=>zone(q)==='out'&&!onArena(s,q.x,q.z,size/2)&&[0,1,2,3,4,5,6,7].every(i=>[size*.6,size*.95].every(r=>{const o={x:q.x+Math.sin(i*PI/4)*r,z:q.z+Math.cos(i*PI/4)*r};return zone(o)==='out'&&!k.blocked(s,n,o.x,o.z,0,true)}))
         if(big&&!a.room){
           const from=zone(p)==='out'?p:{x:p.x<0?-5:5,z:14.5}
           for(let i=0;i<220&&!a.room;i++){const r=.55*Math.sqrt(i),q={x:from.x+Math.sin(i*2.4)*r,z:from.z+Math.cos(i*2.4)*r};if(wide(q))a.room=q}
@@ -677,6 +678,7 @@ export function open(s,n,p,a,dt,end,k){
       p.crouch=big?.1:a.plate?.04:.42*Math.min(1,u*8);k.rest(p)
       p.hand=k.mix(p.hand,k.local(p,.16+.05*wave,.62+p.crouch,.46),1);p.left=k.mix(p.left,k.local(p,-.16+.05*wave,.62+p.crouch,.46),1)
       if(!a.id){
+        if(big&&onArena(s,a.spot.x,a.spot.z,size/2))return fail(arenaSpace(s,size))
         s.things??=[]
         const id='t'+(s.thingId=(s.thingId||0)+1);a.id=id
         const row={...t,id,by:n,at:round(s.time),on:false,done:0,big:big?size:0,x:a.spot.x,y:floorAt(s,a.spot.x,a.spot.z,p.y),z:a.spot.z,yaw:p.yaw+PI,...(isMachine(t)?{speedMps:0}:{v:0})}
@@ -797,7 +799,7 @@ function study(s,n,t){
 // What the telescope shows of the land: whatever really stands and happens in that direction.
 function landView(s,n,eye,az,alt,fov,goal){
   const seen=[],add=(name,q,r=1)=>{const d=dist(eye,q);if(d<2)return;const off=Math.abs(wrap(Math.atan2(q.x-eye.x,eye.z-q.z)-az*rad))/rad;if(off<fov/2+Math.atan2(r,d)/rad)seen.push([d,name+', '+Math.round(d)+' m away'])}
-  for(const [name,q] of Object.entries(landmarks))add('the '+name,q,name==='pond'?4:1.5)
+  for(const [name,q] of Object.entries(worldLandmarks(s)))add('the '+name,q,name==='pond'?4:1.5)
   for(const m of s.grid.makes)if(m.name)add('“'+m.name+'”'+(m.by?' by '+m.by:''),{x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},m.w*B/2)
   for(const w of s.world)add('the model “'+w.name+'”',lots[w.lot],3)
   for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&zone(q)!=='in')add(who+' '+(q.action?'busy there':'standing there'),q,.6)

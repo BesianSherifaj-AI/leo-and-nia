@@ -32,7 +32,7 @@ def summary(small=False):
     if not listed:
         return ""
     if small:
-        return 'More abilities, read one with wait "help NAME": ' + ", ".join(listed) + "."
+        return 'wait "help NAME": ' + " ".join(listed) + "."
     return "\n".join(name + " · " + " ".join(module.SUMMARY.split())[:160] for name, module in listed.items())
 
 

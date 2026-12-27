@@ -1,3 +1,4 @@
+import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
@@ -18,7 +19,7 @@ export {kindOf}
 import {build} from './creative.js'
 import {wipePath,drawPath} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
-import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
+import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite} from './places.js'
 import {padContact} from './arenaSport.js'
 import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
@@ -34,6 +35,7 @@ export function upgrade(s){
   workshop.init(s)
   initPhones(s)
   moves.initMoves(s)
+  resolveArena(s)
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
@@ -85,6 +87,7 @@ export function createWorld(options={}){
     s.minds={Leo:mind()};s.items={};s.skills={Leo:{}}
     s.drafts={Room:'',Leo:''}
   }
+  s.arenaSite=s.practiceRoom?null:siteAt(arenaSite.x,arenaSite.z)
   upgrade(s)
   for(const n in s.people)snapPose(s,n)
   sense(s)
@@ -429,8 +432,8 @@ function blocked(s,n,x,z,y,ghost){
 // Two people who have been in each other's way for a while squeeze past.
 const passing=(s,me,q)=>me&&(me.pass>s.time||Math.hypot(q.x-me.x,q.z-me.z)<.5)
 function outdoors(s,n,x,z,y,ghost){
-  if(arenaObstacle(x,z)&&!arenaObstacle(s.people[n]?.x,s.people[n]?.z))return 'arena stands'
-  for(let i=0;i<trees.length;i++){const t=trees[i];if(Math.abs(t.x-x)<.42&&Math.abs(t.z-z)<.42&&!s.grid.felled?.includes(i))return 'a tree'}
+  if(arenaObstacle(s,x,z)&&!arenaObstacle(s,s.people[n]?.x,s.people[n]?.z))return 'arena stands'
+  if(treeAt(s,x,z))return 'a tree'
   if(Math.hypot(x-pond.x,z-pond.z)<pond.r)return 'the pond'
   if(Math.hypot(x-campfire.x,z-campfire.z)<.62)return 'the campfire'
   for(const b of boardSpots){
@@ -1427,7 +1430,7 @@ function outdoorContact(s,b,id,px,pz){
   const w=width[id]
   for(let i=0;i<trees.length;i++){
     const t=trees[i],dx=b.x-t.x,dz=b.z-t.z
-    if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||s.grid.felled?.includes(i))continue
+    if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||treeHidden(s,i))continue
     const d=Math.hypot(dx,dz)||.01,r=.16+w
     if(d<r){const nx=dx/d,nz=dz/d,v=b.vx*nx+b.vz*nz;b.x=t.x+nx*r;b.z=t.z+nz*r;if(v<0){b.vx-=1.5*v*nx;b.vz-=1.5*v*nz}}
   }

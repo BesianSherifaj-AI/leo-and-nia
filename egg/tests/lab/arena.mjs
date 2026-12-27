@@ -1,9 +1,9 @@
 import {arenaCommand} from '../../web/arena.js'
-import {arenaSite} from '../../web/places.js'
+import {courtPoint} from '../../web/places.js'
 export function fixture(s,engine,game='boxing',move='jab',range=.79,guard='open'){
   const names=['Leo','Nia']
   for(const [i,n] of names.entries()){
-    Object.assign(s.people[n],{x:arenaSite.x+(i?1:-1)*range/2,z:arenaSite.z,yaw:(i?-1:1)*Math.PI/2})
+    Object.assign(s.people[n],courtPoint(s.arenaSite,(i?1:-1)*range/2,0),{yaw:(i?-1:1)*Math.PI/2-s.arenaSite.yaw})
     engine.snapPose(s,n)
   }
   const act=(i,input)=>{const r=arenaCommand(s,names[i],input);if(!r.ok)throw Error(input+' '+r.text)}

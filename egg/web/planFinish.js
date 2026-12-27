@@ -1,3 +1,4 @@
+import {treeMask} from './places.js'
 import * as T from './vendor/three.module.min.js'
 import {silhouettes} from './pondview.js'
 import {knownSurface,material} from './materials.js'
@@ -72,7 +73,7 @@ function glazing(keep,pane,s){
   if(typeof document==='undefined'&&typeof OffscreenCanvas==='undefined')return m
   const c=typeof OffscreenCanvas==='undefined'?document.createElement('canvas'):new OffscreenCanvas(1536,288)
   c.width=1536;c.height=288
-  silhouettes(c.getContext('2d'),c.width,c.height,new Set(s.felled||[]),pane)
+  silhouettes(c.getContext('2d'),c.width,c.height,new Set(treeMask(s)),pane)
   const map=keep(new T.CanvasTexture(c));map.wrapS=T.RepeatWrapping
   m.onBeforeCompile=q=>{
     q.uniforms.treeLine={value:map}

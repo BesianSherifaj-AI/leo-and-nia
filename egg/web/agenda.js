@@ -3,7 +3,7 @@ import {isMachine} from './circuits.js'
 // the body is idle it looks at the measured world and proposes the next moves.
 // Nothing here teleports an object or marks work as done without the engine.
 import {owner,kindOf} from './engine.js'
-import {plot,stations,landmarks,boardSpots,seeds,moods,emotes} from './places.js'
+import {plot,stations,worldLandmarks,boardSpots,seeds,moods,emotes} from './places.js'
 import {settle as settleJob,openPolicies} from './agent.js'
 import {modelBusy,modelTurn} from './modeller.js'
 import {startTyping,deskAction,recordScreen} from './deskedit.js'
@@ -82,7 +82,7 @@ export function targetsByActivity(s,n){
     snack:['apple','orange'].filter(id=>!s.items[id]?.hidden&&(!owner(s,id)||owner(s,id)===n)),
     lights:[...moods],emote:[...emotes],wander:['garden','telescope','stage','gallery','piano','lamp'],
     watch:others(s,n).filter(k=>!s.people[k].away&&!s.people[k].asleep),
-    outside:Object.keys(landmarks),gallery:s.gallery.slice(-16).map(pictureKey)
+    outside:Object.keys(worldLandmarks(s)),gallery:s.gallery.slice(-16).map(pictureKey)
   }
 }
 

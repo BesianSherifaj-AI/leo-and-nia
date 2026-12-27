@@ -1,5 +1,5 @@
 // Geometry shared by the live camera, its viewfinder and the edit checks.
-import {solids,surfaces,pots,boardSpots,lots,plot,trees} from './places.js'
+import {solids,surfaces,pots,boardSpots,lots,plot,trees,treeMask} from './places.js'
 import {B} from './grid.js'
 import {formAt} from './forms.js'
 import {cellPoint} from './build.js'
@@ -114,7 +114,7 @@ export function barred(s,pos,target,station){
     const i=next[0]<next[1]?(next[0]<next[2]?0:2):(next[1]<next[2]?1:2)
     t=next[i];cell[i]+=step[i];next[i]+=B/Math.abs(d[i])
   }
-  const felled=s.felled||s.grid?.felled||[],flat=d[0]*d[0]+d[2]*d[2]||1
+  const felled=treeMask(s),flat=d[0]*d[0]+d[2]*d[2]||1
   const foot=clamp(-(pos[0]*d[0]+pos[2]*d[2])/flat,0,1)
   if(Math.hypot(pos[0]+d[0]*foot,pos[2]+d[2]*foot)<7.1&&pos[1]+d[1]*foot<7.8)return true
   for(const i of grove(pos,l)){

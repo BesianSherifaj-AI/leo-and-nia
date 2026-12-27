@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking arena migration</title>
+<link rel="icon" href="data:,">
+<canvas hidden id="eyes" width="512" height="360"></canvas>
+<main></main>
+<script type="module">
+// Exercise the real worker, two remote views and the studio's editor using only in-memory data.
+import '../../web/worker.js'
+import {createWorld} from '../../web/engine.js'
+import {connect} from '../../web/remote.js'
+import {createPanels} from '../../web/panels.js'
+import {populate} from './arenaSite.mjs'
+import {arenaShot} from '../../web/arenaStream.js'
+import {Vector3} from '../../web/vendor/three.module.min.js'
+const report={},native=window.fetch,clients=[],empty=new URLSearchParams(location.search).has('full')
+let stored=populate(createWorld(),empty?9:1),worker,revision=0
+stored.paused=true
+const assert=(b,message)=>{if(!b)throw Error(message)}
+function done(error){
+  if(error)report.error=String(error.stack||error).slice(0,500)
+  window.lab={info:()=>report,step(){}}
+  document.title='ready'
+}
+window.addEventListener('error',e=>done(e.error))
+window.addEventListener('unhandledrejection',e=>done(e.reason))
+async function until(f){
+  const end=performance.now()+12000
+  while(!f()){assert(performance.now()<end,'Timed out '+f);await new Promise(requestAnimationFrame)}
+}
+window.fetch=async(url,opts)=>{
+  if(url==='/api/load')return Response.json({state:stored,revision})
+  if(url==='/api/save'){
+    const payload=JSON.parse(opts.body)
+    assert(payload.revision===revision,'Revision mismatch')
+    stored=payload.state
+    return Response.json({revision:++revision})
+  }
+  if(url==='/api/status')return Response.json({ready:false,demo:false,memory:{gpu:null,ram:1,ramLimit:40}})
+  if(url==='/api/connect')return Response.json({url:'local',role:clients.length?'stream':'host'})
+  if(typeof url==='string'&&url.startsWith('/api/'))throw Error('Unexpected API '+url)
+  if(typeof url==='string'&&url.startsWith('/models/'))return native(new URL('../../web'+url,import.meta.url),opts)
+  return native(url,opts)
+}
+window.WebSocket=class{
+  constructor(url){
+    this.readyState=1;this.bufferedAmount=0
+    if(url==='worker')worker=this
+    else{clients.push(this);queueMicrotask(()=>this.onopen())}
+  }
+  send(text){
+    if(this===worker){
+      const packet=JSON.parse(text.slice(1))
+      assert(!packet.error,packet.error)
+      if(packet.full&&!report.full){
+        assert(revision===1,'Published before saving')
+        assert(JSON.stringify(packet.snap.arenaSite)===JSON.stringify(stored.arenaSite),'First frame drifted')
+        report.full=true
+      }
+      for(const c of text[0]==='A'?clients:clients.slice(0,1))c.onmessage({data:text.slice(1)})
+    }else worker.onmessage({data:text[0]==='['?text:'["attach"]'})
+  }
+}
+await window.boot('test','worker')
+const host=connect('host',{}),stream=connect('stream',{})
+await until(()=>host.live&&stream.live&&host.h.settings)
+const site=JSON.stringify(stored.arenaSite)
+for(const s of [window.egg.s,host.view(),stream.view()])assert(JSON.stringify(s.arenaSite)===site,'Views disagree')
+report.first=stored.arenaSite
+const shot=arenaShot(stream.view(),Vector3)
+assert(empty?!shot:shot.target.x===stored.arenaSite.x,'Wrong camera')
+const panels=createPanels({room:host,tool:{kind:'select'},brush:{block:'red',data:0,face:'away',shape:'one',high:3},
+  form:{shape:'box',w:2,h:1,d:1,turn:0,tilt:0,roll:0,color:'cream',mat:'plain'}})
+panels.open('build',document.querySelector('main'))
+Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Arena in world editor').click()
+await until(()=>document.querySelector('dialog>div')?.shadowRoot)
+const root=document.querySelector('dialog>div').shadowRoot,el=id=>root.getElementById(id)
+if(empty){
+  assert(el('arena').textContent.startsWith('Place arena'),'No placement control')
+  report.place=true
+}else{
+  assert(+el('px').value===stored.arenaSite.x,'Wrong studio selection')
+  el('px').value=20;el('pz').value=-27;el('apply').click()
+  await until(()=>host.view().arenaSite.x===20&&stream.view().arenaSite.z===-27)
+  host.send('save')
+  await until(()=>stored.arenaSite.x===20)
+  panels.refresh()
+  report.moved=stored.arenaSite
+}
+done()
+</script>

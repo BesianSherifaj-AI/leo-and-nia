@@ -1,3 +1,5 @@
+import {cutsArena} from './places.js'
+import {arenaSpace} from './arenaSite.js'
 import {compilePlan,planBounds} from './planSketch.js'
 import {lockArea,lockThing,setRights,bump,denied,reply} from './locks.js'
 import {addStroke,editThings,moveThing,copyThing,removeThing,restoreThing,undo,redo,bin} from './place.js'
@@ -39,6 +41,7 @@ function conflict(s,who,forms){
   for(const f of forms){
     const b=frameOf(f),why=denied(s,who,b)
     if(why)return why
+    if(cutsArena(s,b))return arenaSpace(s,b.hi[0]-b.lo[0],b.hi[2]-b.lo[2])
     const closed=reserved(s,Math.floor(f.x*2),Math.floor(f.z*2))
     if(closed&&!(closed==='the pond'&&f.role==='bridge'&&b.lo[1]>=.08))return 'Line '+f.line+' touches '+closed+'.'
     if(s.forms?.some(o=>o.shape===f.shape&&o.ref===f.ref&&['x','y','z','w','d','h','turn','tilt','roll'].every(k=>Math.abs((o[k]||0)-(f[k]||0))<.005)))return 'Line '+f.line+' duplicates an existing piece. Move the plan first.'
@@ -94,8 +97,9 @@ export function placeCommand(s,who,c){
     bindForms(s,forms)
     const unknown=[...new Set(forms.map(f=>f.finish))].filter(id=>!available.has(id)&&!Object.hasOwn(s.materials||{},id)&&!(Array.isArray(s.materials)&&s.materials.some(m=>m.id===id)))
     if(unknown.length)return no('Unknown finish '+unknown.join(', ')+'. Choose a named material or save it first.')
-    const why=conflict(s,who,forms)
+    const why=cutsArena(s,bounds)?arenaSpace(s,bounds.size[0],bounds.size[2]):conflict(s,who,forms)
     const report=forms.length+' pieces, '+bounds.size.join(' × ')+' m (width, height, depth). '+[...warnings,why].filter(Boolean).join(' ')
+    if(cutsArena(s,bounds))return no(why)
     if(op==='save'){
       const record={name,by:who,source,...origin,shared:old?.by===who&&!!old.shared}
       const plans=s.plans??=[],i=plans.findIndex(p=>p.name===name&&p.by===who)

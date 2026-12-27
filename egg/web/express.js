@@ -1,5 +1,5 @@
 import {solidAt} from './grid.js'
-import {solids,surfaces,trees,boardSpots} from './places.js'
+import {solids,surfaces,trees,boardSpots,treeHidden} from './places.js'
 import {stepComplexion} from './complexion.js'
 import {createFaceMuscles,muscleChannels} from './facemuscle.js'
 import {h as half} from './item-spec.js'
@@ -546,7 +546,7 @@ function clearRay(s,viewer,other,a,b,d){
     for(const t of s.things||[])if(t.big&&hit(t,t.big*.55))return false
     for(let i=0;i<trees.length;i++){
       const t=trees[i]
-      if(!s.grid.felled?.includes(i)&&hit({x:t.x,y:(a.y+b.y)/2,z:t.z},.22))return false
+      if(!treeHidden(s,i)&&hit({x:t.x,y:(a.y+b.y)/2,z:t.z},.22))return false
     }
   }
   const steps=Math.ceil(d/.025)

@@ -1,12 +1,11 @@
-import {arenaSite} from './places.js'
+import {siteOf,courtPoint} from './places.js'
 import {sightLine,eyePoint} from './senses.js'
 import {cell,isSolid,B} from './grid.js'
 import {isMachine} from './things.js'
 import {playBoard,newBoard,boardGrid} from './arenaBoard.js'
 import {distance,ok,fail,notice,finish,point,boards,atCourt} from './arenaMatch.js'
 
-const at=(x,z)=>({x:arenaSite.x+x,z:arenaSite.z+z})
-const track=[at(0,-3.4),at(3.4,0),at(0,3.4),at(-3.4,0)]
+export const track=s=>[[0,-3.4],[3.4,0],[0,3.4],[-3.4,0]].map(([x,z])=>courtPoint(siteOf(s),x,z))
 const robot=(s,n,id)=>s.things.find(t=>t.id===id&&t.by===n&&t.big&&isMachine(t)&&t.parts?.length&&t.done>=t.parts.length)
 const clean=t=>t.trim().toLowerCase().replace(/\s+/g,' ')
 function won(s,m,i,why){
@@ -17,7 +16,7 @@ export function prepare(s,m,i,cmd,args){
   if(m.phase!=='setup')return fail('Set up after accepting and before ready.')
   if(m.game==='robots'&&cmd==='robot'){
     const t=robot(s,m.players[i],args[0])
-    if(!t||distance(t)>4)return fail('Choose your own full-size workshop machine on the mat.')
+    if(!t||distance(t,siteOf(s))>4)return fail('Choose your own full-size workshop machine on the mat.')
     ;(m.robots??=[])[i]=t.id
     return notice(s,m,'Machine registered: '+t.id)
   }
@@ -86,7 +85,7 @@ function progress(s,m,i){
     return leg[i]>=32
   }
   if(p.ride||p.air)return
-  const list=m.game==='race'?track:m.route,goal=list?.[leg[i]]
+  const list=m.game==='race'?(m.route??=track(s)):m.route,goal=list?.[leg[i]]
   if(goal&&distance(p,goal)<(goal.y==null?.79:.33)&&Math.abs(p.y-(goal.y||0))<.12)leg[i]++
   return !!list&&leg[i]===list.length
 }
@@ -102,7 +101,7 @@ export function gameTick(s,m){
   if(m.game==='robots'){
     const pair=m.players.map((n,i)=>robot(s,n,m.robots[i]))
     if(!pair.every(Boolean))return finish(s,m,'Machine withdrawn',null)
-    const out=pair.map(t=>distance(t)>4.18)
+    const out=pair.map(t=>distance(t,siteOf(s))>4.18)
     if(out.every(Boolean))return finish(s,m,'Double ring out',null)
     if(out.some(Boolean))return won(s,m,out[0]?1:0,'Machine ring out')
   }
@@ -110,15 +109,15 @@ export function gameTick(s,m){
     m.motion??=[0,0];m.lastPose??=[]
     m.players.forEach((n,i)=>{
       const p=s.people[n],a=m.lastPose[i],b=[p.hand.x,p.hand.y,p.hand.z,p.left.x,p.left.y,p.left.z,p.yaw]
-      if(a&&distance(p)<4.18)m.motion[i]+=Math.min(.09,Math.hypot(...b.map((x,j)=>x-a[j])))
+      if(a&&distance(p,siteOf(s))<4.18)m.motion[i]+=Math.min(.09,Math.hypot(...b.map((x,j)=>x-a[j])))
       m.lastPose[i]=b
     })
   }
 }
-export function details(m,i){
+export function details(s,m,i){
   if(m.board)return boardGrid(m.board).join('/')+' ranks 8 to 1. Uppercase '+m.players[0]+'. Turn '+m.players[m.board.turn]+(m.board.forced?' continue '+m.board.forced:'')
   if(m.game==='cars')return 'Ring gates '+(m.leg||[0,0]).join(' : ')+' of 32.'
-  if(m.leg)return 'Checkpoints '+m.leg.join(' : ')+'. '+JSON.stringify((m.route||track)[m.leg[i]]||'')
+  if(m.leg)return 'Checkpoints '+m.leg.join(' : ')+'. '+JSON.stringify((m.route||track(s))[m.leg[i]]||'')
   if(m.game==='tag')return m.players[m.it||0]+' is it.'
   if(m.game==='hide')return m.players[0]+' seeks.'
   if(m.question)return m.question.text

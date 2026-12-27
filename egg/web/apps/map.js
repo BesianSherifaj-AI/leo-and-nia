@@ -1,6 +1,6 @@
-import {landmarks,pond} from '../places.js'
+import {worldLandmarks,pond} from '../places.js'
 export function mapDoc(s,focus){
-  const points=[...Object.entries(landmarks).map(([name,p])=>({name,x:p.x,z:p.z,kind:'place'})),
+  const points=[...Object.entries(worldLandmarks(s)).map(([name,p])=>({name,x:p.x,z:p.z,kind:'place'})),
     ...(s.grid?.makes||s.makes||[]).filter(m=>m.name).slice(-36).map(m=>({name:m.name,x:m.x/2,z:m.z/2,kind:'build'})),
     ...Object.entries(s.people||{}).filter(([,p])=>!p.away).map(([name,p])=>({name,x:p.x,z:p.z,kind:'person'}))].filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.z))
   const target=focus&&points.find(v=>v.name.toLowerCase()===focus.toLowerCase())

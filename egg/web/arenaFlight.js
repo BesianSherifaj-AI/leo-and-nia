@@ -1,6 +1,6 @@
 // The saved ball is also the renderer's snapshot. Only the worker owns a rigid body.
 import {physics} from './physics.js'
-import {arenaSite} from './places.js'
+import {siteOf,courtLocal,courtPoint} from './places.js'
 import {point,ok,fail,distance} from './arenaMatch.js'
 
 // Radius, mass, release height and restitution. Archery tracks the suction tip.
@@ -8,9 +8,8 @@ const kit={basketball:[.12,.62,1.85,.7],football:[.11,.43,.13,.42],
   tennis:[.034,.058,1.15,.76],archery:[.04,.03,1.45,0],duel:[.09,.05,1.2,.22]}
 export const flightGames=Object.keys(kit)
 const attached=new WeakMap(),id='arena:ball',dir=i=>i?-1:1
-const {x:X,z:Z}=arenaSite
-const inPlace=(p,i)=>p&&!p.away&&!p.ride&&!p.asleep&&!p.seated&&!p.ground&&!p.air&&!p.held&&!p.heldLeft&&
-  Math.abs(p.y||0)<.12&&distance(p)<4.15&&(X-p.x)*dir(i)>=.55
+const inPlace=(s,p,i)=>p&&!p.away&&!p.ride&&!p.asleep&&!p.seated&&!p.ground&&!p.air&&!p.held&&!p.heldLeft&&
+  Math.abs(p.y||0)<.12&&distance(p,siteOf(s))<4.15&&-courtLocal(siteOf(s),p).x*dir(i)>=.55
 
 export function clearFlight(s){
   const a=attached.get(s),m=a?.m||s.arena?.match
@@ -63,11 +62,12 @@ export function flightCommand(s,m,i,cmd,args=[],windUp=false){
     }
     if(cmd==='pass')return fail('Pass takes no arguments.')
   }
-  if(!inPlace(p,i))return fail('Stand empty-handed on your own half, at least 0.55 m from the centre line.')
+  if(!inPlace(s,p,i))return fail('Stand empty-handed on your own half, at least 0.55 m from the centre line.')
   const [speed,e,a]=args.map(Number)
   if(args.length!==3||args.some(v=>!String(v).trim())||!(speed>=1&&speed<=18&&e>=-30&&e<=85&&Math.abs(a)<=80))
-    return fail('Use speed 1–18 m/s, elevation −30..85°, azimuth −80..80° toward +Z.')
-  const u=dir(i)*Math.cos(a*Math.PI/180),w=Math.sin(a*Math.PI/180),h=speed*Math.cos(e*Math.PI/180)
+    return fail('Use speed 1–18 m/s, elevation −30..85°, azimuth −80..80° toward the entrance.')
+  const site=siteOf(s),aim=courtPoint(site,dir(i)*Math.cos(a*Math.PI/180),Math.sin(a*Math.PI/180))
+  const u=aim.x-site.x,w=aim.z-site.z,h=speed*Math.cos(e*Math.PI/180)
   const shot={seat:i,vx:u*h,vy:speed*Math.sin(e*Math.PI/180),vz:w*h,age:0,bounced:false}
   if(cmd==='return'){
     m.swing=shot
@@ -80,12 +80,13 @@ export function flightCommand(s,m,i,cmd,args=[],windUp=false){
   }
   m.ball={...shot,x:p.x+.45*u,y:y+(p.y||0),z:p.z+.45*w,r}
   if(physics(s))attach(s,m,physics(s))
-  return ok(m.flightInfo=m.players[i]+' released at '+speed+' m/s, '+e+'° up, '+a+'° toward +Z.')
+  return ok(m.flightInfo=m.players[i]+' released at '+speed+' m/s, '+e+'° up, '+a+'° toward the entrance.')
 }
 
 function judge(s,m,dt,prev,contact,body){
   const b=m.ball,i=b.seat,j=1-i,d=dir(i),game=m.game
-  const last=(prev.x-X)*d,x=(b.x-X)*d,z=b.z-Z
+  const site=siteOf(s),a=courtLocal(site,prev),c=courtLocal(site,b)
+  const last=a.x*d,x=c.x*d,z=c.z
   // CCD may stop on the surface one step before resolving the rebound.
   const floor=prev.y>b.r+.004&&prev.vy<=0&&(b.y<=b.r+.004||b.vy>=0&&b.y<b.r+.12)
   b.age+=dt
@@ -95,25 +96,25 @@ function judge(s,m,dt,prev,contact,body){
     m.flightInfo=reason+'. '+m.players[m.flightTurn]+' next.'
     if(amount)point(s,m,seat,amount,reason)
   }
-  const mix=(k,t)=>prev[k]+t*(b[k]-prev[k])
+  const mix=(k,t)=>k==='y'?prev.y+t*(b.y-prev.y):a[k]+t*(c[k]-a[k])
   if(game==='basketball'&&prev.y>2.45&&b.y<=2.45){
     const t=(2.45-prev.y)/(b.y-prev.y)
-    const miss=Math.hypot(mix('x',t)-X-d*3.45,mix('z',t)-Z)
+    const miss=Math.hypot(mix('x',t)-d*3.45,mix('z',t))
     if(miss+b.r<=.4)return end('Through the hoop',2)
     return end('Missed the hoop by '+miss.toFixed(2)+' m from centre')
   }
   if((game==='football'||game==='archery')&&last<3.45&&x>=3.45){
-    const t=(3.45-last)/(x-last),y=mix('y',t),side=Math.abs(mix('z',t)-Z)
+    const t=(3.45-last)/(x-last),y=mix('y',t),side=Math.abs(mix('z',t))
     if(game==='football')return side+b.r<=1.1&&y+b.r<=1.35?end('Goal',1):end('Outside the goal')
     const miss=Math.hypot(y-1.45,side)
     return end('Tip '+miss.toFixed(2)+' m from centre',miss<=.2?3:miss<=.45?2:miss<=.8?1:0)
   }
   const hit=contact==='#person:'+m.players[j]
-  const gone=distance(b)>4.18||b.age>=5
+  const gone=distance(b,site)>4.18||b.age>=5
   if(game==='tennis'){
     if(last<0&&x>=0){
       const t=-last/(x-last)
-      if(mix('y',t)-b.r<=.8||Math.abs(mix('z',t)-Z)>1.85)return end('Net or wide',1,j)
+      if(mix('y',t)-b.r<=.8||Math.abs(mix('z',t))>1.85)return end('Net or wide',1,j)
     }
     if(hit)return end('Hit the receiver',1)
     if(contact)return end('Play obstructed, no point')
@@ -123,7 +124,7 @@ function judge(s,m,dt,prev,contact,body){
       b.bounced=true
     }
     const p=s.people[m.players[j]]
-    if(x>0&&m.swing?.seat===j&&inPlace(p,j)&&Math.hypot(distance(b,p),b.y-1.05-(p.y||0))<=1.25){
+    if(x>0&&m.swing?.seat===j&&inPlace(s,p,j)&&Math.hypot(distance(b,p),b.y-1.05-(p.y||0))<=1.25){
       Object.assign(b,m.swing);delete m.swing
       if(body)velocity(body,b)
       m.flightInfo=m.players[j]+' returned the ball.'
@@ -152,7 +153,7 @@ function judge(s,m,dt,prev,contact,body){
 export function flightTick(s,m,dt){
   if(m.prep&&m.phase==='play'){
     const {seat,shot,u,w,r}=m.prep,p=s.people[m.players[seat]]
-    if(!inPlace(p,seat)||p.action){
+    if(!inPlace(s,p,seat)||p.action){
       delete m.prep;m.flightInfo='Throw cancelled before release.';return
     }
     const h=p.hand
