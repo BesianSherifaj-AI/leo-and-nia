@@ -378,7 +378,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         task += (' Set performance options before abc. Play or studio can start on the first complete bar.'
                  ' For several instruments use studio. For early sound write one bar per voice in turn, then the next bar.'
                  ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
-    if kind in ("choose", "act", "hear") and (summary := hands.summaries()):
+    if kind in ("choose", "act", "hear") and (summary := hands.summaries(not hands.roomy(c))):
         rules += "\n" + summary
     workshop = c.get("workshop") if kind == "code" and make else None
     if kind == "code" and c.get("workshop") is not None and make is None:

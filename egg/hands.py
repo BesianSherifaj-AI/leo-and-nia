@@ -3,6 +3,7 @@ state, says where its hand goes, and looks again. There are no templates here.""
 import json
 from importlib import import_module
 from pathlib import Path
+import abilities
 import manual
 import re
 
@@ -64,9 +65,10 @@ for kind, module in (("stroke", "ability_draw"), ("phrase", "ability_music")):
             ADAPTERS[kind] = adapter
 
 
-def summaries():
-    from ability_place import SUMMARY
-    return " ".join(tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values()).strip() + " " + SUMMARY
+def summaries(small=False):
+    listed = abilities.ABILITIES.values()
+    own = (tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values() if adapter not in listed)
+    return "\n".join(t for t in (abilities.summary(small), *own) if t)
 
 
 LOOK = " see: what is there now and what it needs next, honestly, in a few words. part: what the piece is, like roof or left eye. title: your name for it when it is finished."
