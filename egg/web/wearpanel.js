@@ -1,0 +1,363 @@
+// One small, on-demand photo studio for every visible garment and its close-up.
+// It uses the same mesh, weave, print, cuffs and dye as the worn piece.
+import * as T from './vendor/three.module.min.js'
+import {h,button,group,row,field,cap,controls,note} from './ui.js'
+import {garments,wear,previewGarment} from './wardrobe.js'
+import {bodyOf} from './bodies.js'
+import {hairStyles,hairColours} from './hair-choice.js'
+const labels={top:'Tops',bottom:'Bottoms',full:'One-piece & sets',outer:'Outerwear',shoes:'Shoes',socks:'Socks',
+  head:'Headwear',neck:'Scarves',eyes:'Eyewear',hands:'Gloves',wrist:'Watches',waist:'Belts',bag:'Bags'}
+const slot=g=>g.kinds[0]
+const colour=(g,v)=>v.color||g.colours[0]
+const select=(label,options)=>h('select',{'aria-label':label},options.map(([key,name])=>h('option',{value:key},name)))
+const tile=(size=1)=>h('canvas',{width:250*size,height:200*size,'aria-hidden':'true',style:{display:'block',width:'100%',height:'auto','min-width':0,
+  'border-radius':'6px',background:'radial-gradient(ellipse at 40% 38%, #f6f3eb, #d6d5cf)'}})
+const draftOf=v=>typeof v==='string'?{color:v}:{...v}
+
+// Bounds must ignore unused vertices, e.g. the long cuffs in a short sleeve.
+// A pair of gloves has an arm span of empty space between the two hands.
+export function frameGarment(mesh,kind,camera){
+  const {position}=mesh.geometry.attributes,index=mesh.geometry.index
+  const footwear=kind==='shoes'||kind==='socks'
+  mesh.rotation.set(footwear ? .32 : .12,footwear?-.68:kind==='hands'?-.42:-.23,0)
+  const box=new T.Box3(),p=new T.Vector3()
+  for(let i=0;i<index.count;i++){
+    p.fromBufferAttribute(position,index.getX(i))
+    if(kind!=='hands'||p.x>0)box.expandByPoint(p.applyQuaternion(mesh.quaternion))
+  }
+  const size=box.getSize(p),w=.56*Math.max(size.x,size.y*1.25)
+  box.getCenter(mesh.position).negate()
+  Object.assign(camera,{left:-w,right:w,top:w*.8,bottom:-w*.8})
+  camera.updateProjectionMatrix()
+}
+function photoStudio(){
+  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.01,8)
+  const key=new T.DirectionalLight(0xfff7ea,2.1),rim=new T.DirectionalLight(0xf2f8ff,1.7)
+  key.position.set(-2,3,3);rim.position.set(2,1,-2);camera.position.z=3
+  scene.add(new T.HemisphereLight(0xfffaff,0xc8c7c5,1.6),key,rim)
+  const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
+  renderer.setSize(500,400,false)
+  // Keep one plain fabric shader compiled while the catalogue is open.
+  let fabric
+  return {
+    draw(canvas,mesh,kind){
+      frameGarment(mesh,kind,camera)
+      scene.add(mesh)
+      renderer.render(scene,camera)
+      const ctx=canvas.getContext('2d')
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+      ctx.drawImage(renderer.domElement,0,0,canvas.width,canvas.height)
+      canvas.dataset.photo='ready'
+      if(!fabric&&!mesh.material.userData.print)fabric=mesh.material
+    },
+    release(material){if(material!==fabric)material.dispose()},
+    dispose(){fabric?.dispose();renderer.dispose();renderer.forceContextLoss()}
+  }
+}
+const photos=new Map()
+let studio,scheduled=false,users=0
+async function takePhoto(){
+  const item=photos.entries().next().value
+  if(!item){scheduled=false;return}
+  const [canvas,job]=item
+  let mesh
+  try{
+    if(!canvas.isConnected){canvas.dataset.photo='deferred';return}
+    mesh=await previewGarment(job.g.id,job.fit,job.spec)
+    if(photos.get(canvas)!==job)return
+    if(!canvas.isConnected){canvas.dataset.photo='deferred';return}
+    studio??=photoStudio()
+    studio.draw(canvas,mesh,slot(job.g))
+  }catch{
+    if(photos.get(canvas)===job){
+      canvas.dataset.photo='failed'
+      const ctx=canvas.getContext('2d')
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+      ctx.fillStyle='#4b5656';ctx.textAlign='center';ctx.font=canvas.width/15+'px sans-serif'
+      ctx.fillText('Picture unavailable',canvas.width/2,canvas.height/2)
+    }
+  }finally{
+    if(mesh){
+      mesh.removeFromParent();mesh.geometry.dispose()
+      mesh.material.userData.print?.dispose()
+      if(studio)studio.release(mesh.material)
+      else mesh.material.dispose()
+    }
+    if(photos.get(canvas)===job)photos.delete(canvas)
+    if(photos.size)requestAnimationFrame(takePhoto)
+    else scheduled=false
+  }
+}
+function photograph(canvas,g,fit,spec){
+  canvas.dataset.photo='loading'
+  photos.set(canvas,{g,fit,spec})
+  if(!scheduled){scheduled=true;requestAnimationFrame(takePhoto)}
+}
+
+// The worker adds saved strokes to the requested print. Compare print IDs,
+// so an acknowledgement never scans a drawing or looks like another edit.
+function signature(w){
+  return JSON.stringify((w?.ids||[]).map(id=>{
+    const v=draftOf(w.colours?.[id])
+    return [id,v.color,v.pattern,v.sleeve,v.print]
+  }))
+}
+
+// This is a host edit. Resident mirror timing stays in the worker. Changing a
+// legacy resident's cut must not switch their inherited body or garment fit.
+export function hairPatch(who,look,patch){
+  const fit=bodyOf(who,look)
+  return bodyOf(who,{...look,...patch})===fit?patch:{...patch,body:fit==='nia'?'woman':'man'}
+}
+function hairEditor(c,room,who,live){
+  const style=select('Hair style',hairStyles.map(k=>[k,k==='halfup'?'Half up':cap(k)]))
+  const dye=h('input',{type:'color','aria-label':'Hair colour'}),roots=h('input',{type:'color','aria-label':'Root colour'})
+  const natural=h('input',{type:'checkbox','aria-label':'Natural roots'})
+  const title=h('summary'),message=note()
+  const apply=button('Apply hair',async()=>{
+    try{
+      const patch=hairPatch(who,live(),changes)
+      const reply=await room.send('resident','edit',who,{look:patch})
+      if(reply?.ok!==false){changes={};apply.disabled=true}
+      message.textContent=reply?.text||'Hair request sent.'
+    }catch(e){message.textContent=e.message}
+  })
+  let changes={},previous
+  function sync(){
+    const look=live(),draft={...look,...changes}
+    const key=[draft.style,draft.hair,draft.roots,Object.keys(changes).length].join('|')
+    if(key===previous)return
+    previous=key
+    title.textContent='Hair · '+cap(draft.style||'short')
+    style.value=draft.style||'short'
+    dye.value=draft.hair||hairColours.brown
+    roots.value=draft.roots||dye.value
+    natural.checked=!draft.roots
+    apply.disabled=!Object.keys(changes).length
+  }
+  function edit(key,value){
+    changes[key]=value
+    if((live()[key]??null)===value)delete changes[key]
+    message.textContent='';sync()
+  }
+  style.onchange=()=>edit('style',style.value)
+  dye.oninput=()=>edit('hair',dye.value)
+  roots.oninput=()=>edit('roots',roots.value)
+  natural.onchange=()=>edit('roots',natural.checked?null:roots.value)
+  c.bind(sync);sync()
+  return h('details.quick',null,title,h('div',{style:{display:'grid',gap:'8px',padding:'0 10px 10px'}},
+    row(style,h('label.swatch',null,dye,'Dye'),h('label.swatch',null,roots,'Roots')),
+    h('label.row',null,natural,'Natural roots'),row(apply,button('Reset hair',()=>{changes={};sync();message.textContent=''},'quiet')),message))
+}
+
+// Keep the studio's state out of the fitting room until the host presses Apply.
+export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resident','edit',n,{look:{outfit:'casual',wear}})){
+  const all=garments(),byId=new Map(all.map(g=>[g.id,g]))
+  const live=()=>room.h?.cast?.[who]?.look||room.s?.cast?.[who]?.look||{}
+  const drawings=()=>room.h?.album||room.s?.gallery||[]
+  const rack=select('Garment type',[['','All pieces'],...Object.entries(labels).filter(([k])=>all.some(g=>slot(g)===k))])
+  const search=h('input',{type:'search',placeholder:'Find a piece','aria-label':'Find a piece'})
+  const grid=h('div',{style:{display:'grid',gap:'6px','grid-template-columns':'repeat(2,minmax(0,1fr))',
+    'max-height':'clamp(250px,38vh,360px)','overflow-y':'auto','align-content':'start','padding':'3px'}})
+  const chips=h('div.chips',{'aria-label':'Outfit draft'})
+  const edit=h('div',{style:{display:'grid','grid-template-columns':'minmax(0,1fr)',gap:'8px'}}),status=h('p.note',{role:'status'})
+  const save=button('Apply outfit',send,'main'),reset=button('Reset',read,'quiet')
+  const count=h('span'),cards=new Map()
+  let ids=[],colours={},focus='',baseline='',dirty=false,changed=false,pending=false,submitted=''
+  let fit=bodyOf(who,live()),closed=false
+  function photo(canvas,g,v){
+    const lines=v.lines||(v.print&&drawings().find(p=>String(p.id)===String(v.print))?.lines)
+    photograph(canvas,g,fit,{...v,lines})
+  }
+  function paint(id){
+    const g=byId.get(id),v=colours[id]||{}
+    const card=cards.get(id)
+    if(card.painted)photo(card.firstElementChild,g,v)
+  }
+  // A closed studio tab can be rebuilt frequently. Paint only the visible rows.
+  const visible=new IntersectionObserver(rows=>{
+    for(const {target,isIntersecting} of rows)if(!closed){
+      target.painted=isIntersecting
+      if(isIntersecting)paint(target.dataset.id)
+      else photos.delete(target.firstElementChild)
+    }
+  },{root:grid,rootMargin:'100px'})
+  function filter(){
+    const term=search.value.trim().toLowerCase()
+    let n=0
+    for(const g of all){
+      const b=cards.get(g.id)
+      b.hidden=!!((rack.value&&rack.value!==slot(g))||![g.name,g.id,g.fabric].join(' ').toLowerCase().includes(term))
+      if(!b.hidden)n++
+    }
+    count.textContent=n+' / '+all.length
+    grid.scrollTop=0
+    empty.hidden=n>0
+  }
+  for(const g of all){
+    const b=button('',()=>choose(g),'',{title:g.name+' · '+g.fabric,style:{display:'grid',gap:'4px',padding:'4px','grid-template-columns':'minmax(0,1fr)',
+      'align-content':'start','white-space':'normal','font-size':'12px','line-height':'1.25','overflow-wrap':'anywhere'}})
+    b.append(tile(),g.name)
+    b.dataset.id=g.id
+    cards.set(g.id,b);grid.append(b);visible.observe(b)
+  }
+  const empty=h('p.note',{style:{'grid-column':'1 / -1'}},'No matches. Try another type or fabric.')
+  grid.append(empty);rack.onchange=search.oninput=filter
+  function choose(g){
+    focus=g.id
+    if(!ids.includes(focus)){
+      const s=slot(g)
+      ids=ids.filter(id=>{
+        const other=slot(byId.get(id))
+        return s!==other&&!(s==='full'&&['top','bottom'].includes(other))&&!(other==='full'&&['top','bottom'].includes(s))
+      })
+      ids.push(focus)
+      touch()
+    }
+    refresh()
+  }
+  function touch(){
+    dirty=true;submitted='';save.disabled=pending||changed
+    status.textContent=changed?'Live outfit changed. Reset to load it before applying.':'Preview only. Apply to change '+who+'’s outfit.'
+  }
+  function refresh(){
+    for(const [id,b] of cards){
+      b.setAttribute('aria-pressed',String(ids.includes(id)))
+      b.style.borderColor=focus===id?'var(--sun)':'transparent'
+    }
+    chips.replaceChildren(...ids.map(id=>{
+      const g=byId.get(id)
+      return h('div.row',{style:{gap:0,'max-width':'100%'}},
+        button(g.name,()=>choose(g),'quiet',{'aria-label':'Edit '+g.name,style:{'white-space':'normal',
+          'border-radius':'8px 0 0 8px',padding:'5px 7px',color:id===focus?'var(--sun)':'inherit'}}),
+        button('×',()=>{
+          ids=ids.filter(k=>k!==id)
+          if(focus===id)focus=ids.at(-1)
+          touch();refresh()
+        },'quiet',{'aria-label':'Remove '+g.name,style:{'border-radius':'0 8px 8px 0',padding:'5px 8px','border-left':0}}))
+    }))
+    if(!ids.length)chips.append(cap(dirty?'casual':live().outfit||'casual')+' outfit')
+    photos.delete(edit.querySelector('canvas'))
+    edit.replaceChildren()
+    if(!focus)return
+    const id=focus,g=byId.get(id),v=colours[id]??={},preview=tile(2),s=slot(g)
+    const dye=h('input',{type:'color',value:colour(g,v),'aria-label':'Custom colour'})
+    const update=patch=>{
+      Object.assign(v,patch);touch();paint(id)
+      photo(preview,g,v)
+    }
+    dye.oninput=()=>update({color:dye.value})
+    const picks=[...new Set(g.colours)].map(col=>button('',()=>{
+      dye.value=col;update({color:col})
+    },'',{title:col,'aria-label':'Dye '+col,style:{background:col,width:'20px',height:'20px',padding:0,border:'1px solid #ffffff55','border-radius':'50%'}}))
+    photo(preview,g,v)
+    preview.setAttribute('aria-label',g.name+' preview')
+    preview.removeAttribute('aria-hidden')
+    edit.append(preview,
+      h('div',null,h('strong',null,g.name),h('p.note',null,cap(g.fabric)),h('div.chips',{style:{'margin-top':'6px','align-items':'center'}},picks,
+        h('label.row',{style:{cursor:'pointer'}},dye,h('small',null,'Mix')))))
+    if(['top','bottom','outer','full','neck','socks'].includes(s)){
+      const pattern=select('Pattern',[['plain','Plain'],['stripes','Stripes'],['checks','Checks']])
+      pattern.value=v.pattern||(g.cut==='stripe'?'stripes':g.cut==='pj'?'checks':'plain');pattern.onchange=()=>update({pattern:pattern.value})
+      const controls=row(field('Pattern',pattern))
+      if(s==='top'){
+        const sleeve=select('Sleeves',[['short','Short'],['long','Long']])
+        sleeve.value=v.sleeve||g.style;sleeve.onchange=()=>update({sleeve:sleeve.value})
+        controls.append(field('Sleeves',sleeve))
+      }
+      edit.append(controls)
+      if(s==='top'&&(drawings().length||v.print)){
+        const prints=select('Album print',[['','No print'],...drawings().map(p=>[String(p.id),p.title||'Drawing '+p.id])])
+        if(v.print&&![...prints.options].some(o=>o.value===String(v.print)))prints.append(h('option',{value:String(v.print)},'Saved print'))
+        prints.value=v.print||'';prints.onchange=()=>update({print:prints.value,lines:undefined})
+        edit.append(field('Album print',prints))
+      }
+    }
+  }
+  function read(){
+    const w=live().wear
+    baseline=signature(w);dirty=changed=false;submitted=''
+    ids=(w?.ids||[]).filter(id=>byId.has(id));focus=ids.at(-1)
+    colours=Object.fromEntries(ids.map(id=>[id,draftOf(w.colours?.[id])]))
+    for(const g of all)paint(g.id)
+    refresh();save.disabled=true
+    status.textContent='Pick pieces to preview. Use × to remove one.'
+  }
+  async function send(){
+    if(!dirty||changed||pending)return
+    const next={},selected=Object.fromEntries(ids.map(id=>[id,{...colours[id]}]))
+    try{
+      for(const v of Object.values(selected)){
+        if(!v.print||v.lines)continue
+        const art=drawings().find(p=>String(p.id)===String(v.print))
+        if(!art?.lines?.length||art.lines.length>4500)throw Error('Choose a saved drawing with 1 to 4,500 strokes.')
+      }
+      const result=wear(next,[...ids],selected)
+      if(!result.ok){status.textContent=result.text;return}
+      pending=true;save.disabled=true;submitted=signature(next.look.wear)
+      const reply=await apply(who,[...ids],selected,next.look.wear)
+      status.textContent=reply?.text||'Outfit request sent.'
+    }catch(e){status.textContent=e.message}
+    finally{pending=false;save.disabled=!dirty||changed}
+  }
+  c.bind(()=>{
+    const body=bodyOf(who,live())
+    if(fit!==body){
+      fit=body
+      for(const g of all)paint(g.id)
+      refresh()
+    }
+    const preview=edit.firstElementChild
+    if(preview?.isConnected&&preview.dataset.photo==='deferred')photo(preview,byId.get(focus),colours[focus])
+    const now=signature(live().wear)
+    if(now===baseline)return
+    if(!dirty||now===submitted)read()
+    else if(!changed){changed=true;touch()}
+  })
+  read();filter()
+  const root=group([who+' · Dressing room',count],hairEditor(c,room,who,live),row(rack,search),grid,chips,edit,row(save,reset),status)
+  users++
+  root.dispose=()=>{
+    if(closed)return
+    closed=true;visible.disconnect()
+    for(const canvas of root.querySelectorAll('canvas'))photos.delete(canvas)
+    if(!--users&&studio){studio.dispose();studio=null}
+  }
+  return root
+}
+
+// The standalone tool switches residents in place. Keep each person's local
+// draft separate and stop refreshing panels that are not on screen.
+export function dressingRoom(room,who,canSwitch=false){
+  const panels=new Map(),slot=h('div'),pick=select('Resident',[])
+  const root=h('div',null,canSwitch&&h('div.row',{style:{'margin-bottom':'10px'}},pick),slot)
+  let namesKey='',shown
+  function refresh(){
+    if(canSwitch){
+      const names=Object.keys(room.h?.minds||room.s?.minds||{})
+      const key=names.join('|')
+      if(namesKey!==key){
+        namesKey=key
+        for(const [n,item] of panels)if(!names.includes(n)){item.panel.dispose();panels.delete(n)}
+        pick.replaceChildren(...names.map(n=>h('option',{value:n},n)))
+        if(!names.includes(who))who=names[0]
+        pick.value=who||''
+      }
+      pick.hidden=!names.length
+      if(!names.length){
+        if(shown!==null)slot.replaceChildren(note('Add a resident to begin.'))
+        shown=null;return
+      }
+    }
+    if(!panels.has(who)){
+      const ticks=[],panel=wearPanel(controls(ticks),room,who)
+      panels.set(who,{panel,ticks})
+    }
+    const {panel,ticks}=panels.get(who)
+    if(shown!==panel){slot.replaceChildren(panel);shown=panel}
+    for(const tick of ticks)tick()
+  }
+  pick.onchange=()=>{who=pick.value;refresh()}
+  refresh()
+  return {root,refresh,dispose(){for(const {panel} of panels.values())panel.dispose();panels.clear()}}
+}

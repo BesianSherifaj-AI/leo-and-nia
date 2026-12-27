@@ -2,6 +2,7 @@ import {h,text,button,group,note,row,field,icon} from './ui.js'
 import {portrait,focusOf} from './studiopanel.js'
 import {faceMuscles,createFaceMuscles} from './facemuscle.js'
 import {jointLimits} from './limits.js'
+import {dressingRoom} from './wearpanel.js'
 
 // Only the studio render sees these overrides. Never mutate a worker snapshot.
 export function testPose(state,n,test){
@@ -29,7 +30,8 @@ export function residentInspector(app,root,base){
     d.onclose=()=>d.remove();document.body.append(d);d.showModal()
   })
   detail.disabled=true
-  let test=null,refreshExtra=()=>{}
+  let test=null,refreshExtra=()=>{},dressing,presets
+  function clearPreview(){test=null;if(app.view==='Test')app.look('Orbit')}
   async function capture(){
     if(refresh.disabled||!room.s.people[n])return
     refresh.disabled=true;text(status,'Reading the current view…')
@@ -74,8 +76,7 @@ export function residentInspector(app,root,base){
     return group(face?'Face muscles':'Joint tests',note('Local preview only. Leaving this section clears the test.'),row(button('Frame '+(face?'face':'body'),camera),button('Reset',reset)),face&&field('Side',side),fields)
   }
   function pick(k){
-    test=null;refreshExtra=()=>{}
-    if(app.view==='Test')app.look('Orbit')
+    clearPreview();refreshExtra=()=>{}
     for(const b of tabs.querySelectorAll('button'))b.setAttribute('aria-pressed',b.textContent===k)
     more.value=[...more.options].some(o=>o.value===k)?k:''
     for(const g of groups)g.hidden=!sections[k].some(t=>labels.get(g).startsWith(t))
@@ -88,6 +89,22 @@ export function residentInspector(app,root,base){
     if(k==='Body'||k==='Face'){
       extra.append(tests(k==='Face'))
       if(k==='Body')extra.append(note('Individual body muscle controls need a compatible body rig.'))
+    }
+    if(k==='Clothes'){
+      if(!dressing){
+        dressing=dressingRoom(room,n)
+        const look=groups.find(g=>labels.get(g)==='Look')
+        if(look){
+          // Keep the host's original preset and appearance controls available.
+          for(const label of look.querySelectorAll('label')){
+            if(['Hair','Hair style'].includes(label.querySelector('span')?.textContent))label.remove()
+          }
+          presets=h('details.quick',null,h('summary',null,'Base look and presets'),look)
+        }
+      }
+      refreshExtra=dressing.refresh
+      extra.append(dressing.root)
+      if(presets)extra.append(presets)
     }
     if(k==='Relations'){
       const contacts=h('ul.rows')
@@ -118,6 +135,7 @@ export function residentInspector(app,root,base){
     pick(title){pick(Object.keys(sections).find(k=>k===title||sections[k].includes(title))||'Now')},
     refresh(){refreshExtra()},
     preview(s){return test?testPose(s,n,test):s},
-    dispose(){test=null;if(app.view==='Test')app.look('Orbit')}
+    clearPreview,
+    dispose(){clearPreview();dressing?.dispose()}
   }
 }

@@ -88,6 +88,7 @@ export function createBodies(scene,{quality='high',prepare}={}){
         const motion=createMotion(body),soft=createSoft(body,{firm:body.who==='leo'}),face=createFace(body,{name})
         // Soft tissue installs shader hooks. Compile the finished material.
         await prepare?.(body.root)
+        body.wear?.setPreparation(prepare)
         if(o.gone||o.ticket!==ticket)return body.dispose()
         if(o.look!==look)body.setLook(o.look)
         const old=o.body

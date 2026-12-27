@@ -9,6 +9,7 @@ import json
 
 import ability_phone
 import manual
+import ability_wear
 import ability_drive
 import ability_arena
 import make
@@ -242,7 +243,11 @@ def scene(c):
         out.append("What others can see on you: " + _text(c, "shows", 240))
     if c.get("faceMemory"):
         out.append("Your private face library. " + _text(c, "faceMemory", 640))
-    if c.get("outfit") in OUTFITS:
+    if c.get("wardrobe"):
+        out.append(ability_wear.describe(c["wardrobe"]))
+    if c.get("wearing"):
+        out.append("Wearing " + _text(c, "wearing", 180) + ".")
+    elif c.get("outfit") in OUTFITS:
         out.append("You are wearing the " + c["outfit"] + " outfit.")
     for key, head, n in (("near", "In front of your eyes", 18), ("behind", "Not in view, but you know it is there", 14), ("things", "Gadgets and vehicles that somebody made", 8), ("others", "The others", 24), ("made", "What stands and hangs here because you made it", 8), ("news", "News", 6),
                          ("wishes", "Wishes of viewers", 4), ("queue", "Waiting for you", 6), ("heard", "You just heard", 5), ("said", "Last words in the room", 8)):
@@ -350,6 +355,7 @@ def steps_schema(c, *, listed=False):
         add("phone", recipient=one(list(dict.fromkeys(["You", *names("cast")]))), photo={"type":"integer","minimum":1,"maximum":1000000})
     rows.append(ability_phone.form())
     add("wear", outfit=one(OUTFITS))
+    add("wardrobe", **ability_wear.fields())
     add("wear", style=words(16), hair=words(24), roots=words(24))
     add("write", text=words(220))
     add("wait", seconds=number(1, 60))

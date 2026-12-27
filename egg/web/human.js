@@ -12,6 +12,7 @@ import {fitPortrait,thighRoll,sportsLayer,restingArms} from './studio-body.js'
 import {createMuscles} from './muscles.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
+import {createWear} from './wardrobe.js'
 
 const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=36
 let tones
@@ -1044,6 +1045,7 @@ export async function loadHuman(who,look={},options={}){
       o.onBeforeRender=(renderer,scene,camera)=>up.copy(axis).transformDirection(bones.head.matrixWorld).transformDirection(camera.matrixWorldInverse)
     }
   }
+  const wear=createWear({who,skeleton,body:{parts,model,outfits,defaults:looks[who==='nia'?'Nia':'Leo']}})
   function show(){
     portrait?.setVisible?.(head)
     groom?.setVisible?.(head)
@@ -1055,6 +1057,7 @@ export async function loadHuman(who,look={},options={}){
       const visible=hasMid&&partOf(role)==='body'?tier===detail:!hasFar||far!==near
       o.visible=visible&&(head||!isHead)&&(!scalp||style!=='bald'&&(role==='hair'||role===cut))
     }
+    wear.setHead(head)
   }
   function setLook(next){
     // A complete cast look can clear optional hair overrides.
@@ -1063,6 +1066,8 @@ export async function loadHuman(who,look={},options={}){
       if(!('headwear' in next))delete current.headwear
     }
     Object.assign(current,next)
+    if('outfit' in next&&!('wear' in next))current.wear=null
+    wear.setLook(current)
     if(!Object.hasOwn(outfits,current.outfit))current.outfit='casual'
     for(const {o,far,role} of parts){
       if(!['shirt','pants','arms','collarskin','legs','shoulders'].includes(role))continue
@@ -1136,22 +1141,25 @@ export async function loadHuman(who,look={},options={}){
     if(affected[name])for(const k of affected[name])apply(k)
   }
   setLook(look)
+  await wear.ready
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
+    wear,
     reuseIdle(value){reuse=value&&detail==='far'},
-    update(dt,p,info){reuse=false;seated=p?.sitProgress||0;settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
+    update(dt,p,info){reuse=false;seated=p?.sitProgress||0;settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info);wear.update(dt,p)},
     setDetail(level){
       // The head and hair have their own middle level, even where the body has none.
       if(level===asked)return
       reuse=false
       asked=level;detail=level==='far'?'far':hasMid&&level==='mid'?'mid':'near';near=detail!=='far'
+      wear.setDetail(detail)
       for(const p of attached)p.setDetail?.(level)
       show()
     },
     setHead(visible){if(head!==visible){head=visible;show()}},
     dispose(){
       if(disposed)return
-      disposed=true;root.removeFromParent()
+      disposed=true;root.removeFromParent();wear.dispose()
       for(const atlas of atlases.values())atlas.dispose()
       for(const m of materials.values())m.dispose()
       for(const p of attached)p.dispose?.()
