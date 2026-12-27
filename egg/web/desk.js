@@ -66,7 +66,7 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
   const lamp=pointLamp(0xffdcb4,.09,1.24,2)
   light.position.set(0,1.10,.005);lamp.position.set(.405,1.409,.074);holder.add(light,lamp)
   holder.userData.screenMean=mean
-  let press,led,last,sideKey,chair,aside,reading=false,nextRead=-1,input,disposed=false
+  let press,led,last,sideKey,chair,aside,reading=false,nextRead=-1,input,disposed=false,unsent=false,redrawAt=-1
   const fans=[],sample=document.createElement('canvas');sample.width=12;sample.height=7
   const ctx=sample.getContext('2d',{willReadFrequently:true})
   // Asynchronous downsampling avoids a full GPU readback on the render thread.
@@ -146,8 +146,11 @@ export function createDesk({holder,keep,pc='leo',assetHeaders,model=deskModel(ke
         status(sub,540,960,deskLabel(pc)+' · Linux');side.needsUpdate=true
       }else{lease.clear();desktop.invalidate()}
     }
-    if(linux){lease.update(inView(camera,at));return}
-    if(desktop.update(view)){main.needsUpdate=true;measure(t)}
+    const seen=inView(camera,at)
+    if(linux){lease.update(seen);return}
+    // A picture nobody can see stays off the graphics card. Its colour still lights the desk.
+    if((seen||!camera||t>=redrawAt||t<redrawAt-2)&&desktop.update(view)){unsent=true;redrawAt=t+2;measure(t)}
+    if(unsent&&(seen||!camera)){unsent=false;main.needsUpdate=true}
     const id=[view.desk?.rev,clock(view),view.screen?.id,view.printer?.done,busy,view.monitor?.error,view.monitor?.out,view.monitor?.running?Math.floor(t*3):0].join('/')
     if(id!==sideKey){sideKey=id;portrait(side.image,view);side.needsUpdate=true}
   }
