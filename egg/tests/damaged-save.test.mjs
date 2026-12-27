@@ -48,6 +48,14 @@ test('load keeps recoverable work and isolates damaged entries across saves',()=
   assert.deepEqual(reloaded.damaged,s.damaged)
   assert.equal(reloaded.things[0].v,2)
 })
+test('a saved in-flight memory review is allowed to retry after reload',()=>{
+  const s=createWorld(),m=s.minds.Leo
+  m.memoryVersion=3;m.reviewPending=true;m.reviewPendingDay='Monday';m.reviewAttemptDay='Monday'
+  const reloaded=upgrade(JSON.parse(JSON.stringify(s))).minds.Leo
+  assert.equal(reloaded.reviewPending,false)
+  assert.equal(reloaded.reviewPendingDay,undefined)
+  assert.equal(reloaded.reviewAttemptDay,'')
+})
 test('host tools preserve circuits while a legacy gadget travelling at 2 stays a gadget',()=>{
   const s=upgrade(damagedWorld()),h=god(s,{}),t=s.things[0],old=s.things[1]
   old.v=2

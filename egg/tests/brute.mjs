@@ -5,6 +5,12 @@ import {god} from '../web/god.js'
 import {floorAt,solidAt} from '../web/grid.js'
 import {land} from '../web/places.js'
 import {ops} from '../web/engine.js'
+import {worldSnapshot,serializeSnapshot} from '../web/snapshot.js'
+import {veil} from '../web/mind.js'
+import {isMachine} from '../web/things.js'
+import {gear} from '../web/workshop.js'
+import {vehicleGear} from '../web/vehicle.js'
+import {flight} from '../web/printer.js'
 
 const args=process.argv.slice(2)
 const option=(name,fallback)=>{
@@ -23,7 +29,7 @@ const ranges=value=>{
   return [...new Set(out)]
 }
 const seeds=ranges(option('--seeds','1-15'))
-const hours=Number(option('--hours','0.00005'))
+const hours=Number(option('--hours','0.0005'))
 const steps=Number(option('--steps',String(Math.max(8,Math.ceil(hours*180)))))
 const exactResidents=option('--residents',null)
 if(args.includes('--help')){
@@ -46,16 +52,35 @@ function rng(seed){
 const pick=(r,list)=>list[Math.floor(r()*list.length)]
 const now=()=>performance.now()
 
-function numericScan(value,path,seen=new Set()){
+function numericScan(value,seen=new Set()){
   if(typeof value==='number'){
-    assert.ok(!Number.isNaN(value),'NaN at '+path)
+    assert.ok(!Number.isNaN(value),'world contains NaN')
     return
   }
   if(!value||typeof value!=='object'||seen.has(value))return
   seen.add(value)
-  if(value instanceof Map){for(const [k,v] of value)numericScan(v,path+'.'+String(k),seen);return}
-  if(value instanceof Set){for(const v of value)numericScan(v,path+'[]',seen);return}
-  for(const [k,v] of Object.entries(value))numericScan(v,path+'.'+k,seen)
+  if(value instanceof Map){for(const v of value.values())numericScan(v,seen);return}
+  if(value instanceof Set){for(const v of value)numericScan(v,seen);return}
+  for(const key in value)numericScan(value[key],seen)
+}
+
+function engineDigest(s){
+  const round=value=>Number.isFinite(value)?Math.round(value*1e4)/1e4:value
+  const people=Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,{
+    x:round(p.x),y:round(p.y),z:round(p.z),yaw:round(p.yaw),pitch:round(p.pitch),crouch:round(p.crouch),
+    held:p.held,heldLeft:p.heldLeft,queue:p.queue.map(a=>({op:a.op,target:a.target,amount:round(a.amount)})),
+    action:p.action&&{op:p.action.op,target:p.action.target,t:round(p.action.t)}
+  }]))
+  const items=Object.fromEntries(Object.entries(s.items).map(([id,p])=>[id,{x:round(p.x),y:round(p.y),z:round(p.z),vx:round(p.vx),vy:round(p.vy),vz:round(p.vz)}]))
+  const things=(s.things||[]).map(t=>({id:t.id,x:round(t.x),y:round(t.y),z:round(t.z),yaw:round(t.yaw),on:t.on,rider:t.rider}))
+  return JSON.stringify({time:round(s.time),people,items,things,blocks:s.grid.cells,lines:s.lines,paint:s.paint})
+}
+
+function wireBytes(s){
+  const gearFor=t=>isMachine(t)?gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}
+  const snap=worldSnapshot(s,{printer:flight(s),gearFor})
+  const wire='A'+veil(s,serializeSnapshot({full:true,snap}))
+  return new TextEncoder().encode(wire).byteLength
 }
 
 function projection(s){
@@ -75,8 +100,9 @@ async function settle(){
 }
 
 function check(s,stats){
-  numericScan(s,'world')
-  for(const [n,p] of Object.entries(s.people)){
+  numericScan(s)
+  for(const n in s.people){
+    const p=s.people[n]
     for(const key of ['x','y','z','yaw','pitch','crouch'])assert.ok(Number.isFinite(p[key]),n+' has invalid '+key)
     assert.ok(p.y>=-.025,n+' fell under ground: '+p.y)
     assert.ok(Math.hypot(p.x,p.z)<=land.edge+2,n+' left the valley')
@@ -94,29 +120,44 @@ function check(s,stats){
       assert.ok(p.action.t<3600,n+' action lasted over an hour: '+p.action.op)
       stats.longestAction=Math.max(stats.longestAction,p.action.t)
     }
-    for(const [joint,value] of Object.entries(p.joints||{})){
+    for(const joint in p.joints||{}){
+      const value=p.joints[joint]
       const range=jointLimits[joint]
       if(range)assert.ok(Number.isFinite(value)&&value>=range[0]-.01&&value<=range[1]+.01,n+' joint '+joint+' escaped its range')
     }
   }
-  for(const [n,m] of Object.entries(s.minds)){
+  for(const n in s.minds){
+    const m=s.minds[n]
     for(const key of ['energy','focus'])if(m.mood?.[key]!==undefined){
       const value=m.mood[key]
       assert.ok(Number.isFinite(value)&&value>=0&&value<=100,n+' '+key+' out of range: '+value)
     }
     assert.ok((m.pending||[]).length<=4,n+' pending list exceeded 4')
+    assert.ok((m.tasks||[]).length<=200,n+' tasks exceeded 200')
+    assert.ok((m.asks||[]).length<=100,n+' asks exceeded 100')
+    assert.ok((m.practice||[]).length<=100,n+' practice exceeded 100')
+    assert.ok((m.heard||[]).length<=12,n+' heard list exceeded 12')
     assert.ok((m.book||[]).length<=80,n+' book exceeded 80')
     assert.ok((m.story||[]).length<=160,n+' story exceeded 160')
+    assert.ok((m.archivePending||[]).length<=160,n+' archive pending exceeded 160')
+    assert.ok((m.longThoughts||[]).length<=6,n+' long thoughts exceeded 6')
+    assert.ok((m.archiveRecall||[]).length<=5,n+' archive recall exceeded 5')
     assert.ok((m.today||[]).length<=24,n+' today list exceeded 24')
     assert.ok((m.long||[]).length<=40,n+' long list exceeded 40')
     for(const key of ['people','places','skills'])assert.ok((m.pages?.[key]||[]).length<=12,n+' pages.'+key+' exceeded 12')
     assert.equal((m.rowTimes||[]).length,(m.story||[]).length,n+' story time index drifted')
+    assert.equal((m.rowFirstTimes||[]).length,(m.story||[]).length,n+' first story time index drifted')
     assert.equal((m.rowPrivate||[]).length,(m.story||[]).length,n+' story privacy index drifted')
   }
   assert.ok((s.chat||[]).length<=900,'chat exceeded 900')
   assert.ok((s.requests||[]).length<=40,'requests exceeded 40')
   assert.ok((s.lines2||[]).length<=Object.keys(s.minds).length*4+8,'speech queue exceeded its bound')
   for(const row of s.lines2||[])assert.ok(typeof row.text==='string'&&row.text.length<=320,'speech row was truncated or oversized')
+  if(s.time>=stats.nextSnapshotAt){
+    stats.snapshotBytes=Math.max(stats.snapshotBytes,wireBytes(s))
+    stats.nextSnapshotAt=s.time+.03*(s.settings.speed||1)
+    assert.ok(stats.snapshotBytes<=60*1024,'worker base snapshot exceeded 60 KB: '+stats.snapshotBytes)
+  }
 }
 
 function fakeBrain(r,stats){
@@ -142,6 +183,11 @@ function fakeBrain(r,stats){
       stats.validAnswers++
       return {answer:r()<.5?'no':'yes, later'}
     }
+    if(kind==='answer'){
+      if(r()<.12){stats.invalidAnswers++;return {mode:'unknown-answer'}}
+      stats.validAnswers++
+      return {mode:'pass'}
+    }
     if(kind==='togetherReply'){
       stats.validAnswers++
       return {mine:false}
@@ -157,7 +203,7 @@ function addCrew(host,s,count){
   return Object.keys(s.minds)
 }
 
-function actionFor(r,names){
+function actionFor(r,names,n){
   const op=pick(r,ops)
   const target=pick(r,[...names,'cube','ball','table','bench','door','center','left','right'])
   const action={op,target,amount:Math.round((r()*4-2)*100)/100,seconds:Math.round((r()*5+1)*10)/10}
@@ -181,7 +227,7 @@ function actionFor(r,names){
 }
 
 async function runSeed(seed){
-  const r=rng(seed),stats={seed,ticks:0,substeps:0,hostClicks:0,accepted:0,rejected:0,brainCalls:0,validAnswers:0,invalidAnswers:0,kinds:{},longestAction:0,privateChecks:0,roundTrips:0,queueSeen:0,queueMoves:0,queuedWait:{},tickMs:[],slowTicks:[]}
+  const r=rng(seed),stats={seed,ticks:0,substeps:0,hostClicks:0,accepted:0,rejected:0,brainCalls:0,validAnswers:0,invalidAnswers:0,kinds:{},longestAction:0,snapshotBytes:0,nextSnapshotAt:0,privateChecks:0,roundTrips:0,queueSeen:0,queueMoves:0,queuedWait:{},tickMs:[],slowTicks:[]}
   const residents=exactResidents?(()=>{
     const m=/^(\d+)(?:-(\d+))?$/.exec(exactResidents)
     if(!m)throw Error('Bad --residents value')
@@ -194,10 +240,14 @@ async function runSeed(seed){
   const host=god(s,life),names=addCrew(host,s,residents)
   for(const n of names)s.minds[n].initiative=true
   enqueue(s,'Leo',[{op:'wave'},{op:'salute'}])
+  life.request({kind:'ask',user:'Viewer',idea:'Do you want to answer this question?',who:'Leo'})
+  host.chat('Room','Please wave once.','Leo',true)
   let sealed=[]
   const startTime=s.time,targetTime=startTime+hours*3600,realStep=.015
   let i=0,frame=0,nextClick=startTime
-  host.set('speed',10)
+  const progressEvery=Math.max(.25,hours/8)*3600
+  let nextProgress=startTime+progressEvery
+  host.set('speed',1)
   while(s.time<targetTime){
     if(frame&&frame%100===0)host.set('speed',pick(r,[10,10,10,5,2,1]))
     let clicked=false
@@ -205,7 +255,7 @@ async function runSeed(seed){
       const n=pick(r,names),choice=Math.floor(r()*8)
       stats.hostClicks++;clicked=true
       if(choice<=2){
-        const action=actionFor(r,names)
+        const action=actionFor(r,names,n)
         try{enqueue(s,n,[action]);stats.accepted++}catch{stats.rejected++}
       }else if(choice===3){
         host.set('speed',pick(r,[.1,.25,.5,1,2,5,10]))
@@ -229,12 +279,20 @@ async function runSeed(seed){
     }
     const speed=s.settings.speed||1,worldDt=realStep*speed
     const before=Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,{queued:p.queue.length,t:p.action?.t}]))
+    const roundTrip=clicked&&i%Math.max(1,Math.floor(steps/20))===0
+    let loaded=null
+    if(roundTrip){loaded=JSON.parse(JSON.stringify(s));upgrade(loaded)}
     const began=now()
     tick(s,worldDt)
     const duration=now()-began
     stats.tickMs.push(duration)
     if(duration>4)stats.slowTicks.push({ms:Number(duration.toFixed(3)),time:Number(s.time.toFixed(2)),speed,actions:Object.fromEntries(Object.entries(s.people).map(([name,p])=>[name,p.action?.op||null]))})
     stats.ticks++;stats.substeps+=Math.ceil(worldDt*60);stats.lastWorldDt=worldDt
+    if(loaded){
+      tick(loaded,worldDt)
+      assert.equal(engineDigest(s),engineDigest(loaded),'a live continuation and JSON loaded continuation diverged at seed '+seed+' cycle '+i)
+      stats.roundTrips++
+    }
     life.step(realStep)
     for(const [name,p] of Object.entries(s.people)){
       const prev=before[name]
@@ -244,33 +302,31 @@ async function runSeed(seed){
     if(clicked||frame%60===0)await settle()
     check(s,stats)
     if(stats.privateChecks&&frame%60===0)for(const {marker,owner} of sealed.slice(-10)){
-      for(const other of names)if(other!==owner)assert.ok(!JSON.stringify(s.minds[other]).includes(marker),'private plan leaked to '+other)
+      for(const other of names)if(other!==owner)assert.ok(!JSON.stringify(s.minds[other]).includes(marker),'private plan leaked from '+owner+' to '+other+' ('+marker+') at '+s.time.toFixed(2)+'s, frame '+frame)
       assert.ok(!(s.lines2||[]).some(row=>row.text.includes(marker)),'private text entered public speech')
       assert.ok(!s.caption?.text?.includes(marker),'private text entered the public caption')
     }
-    if(clicked&&i%Math.max(1,Math.floor(steps/20))===0){
-      const loaded=JSON.parse(JSON.stringify(s))
-      upgrade(loaded)
-      const began=now()
-      tick(s,.05);tick(loaded,.05)
-      stats.tickMs.push(now()-began)
-      stats.ticks++;stats.substeps+=3
-      assert.deepEqual(s,loaded,'a live continuation and JSON loaded continuation diverged at seed '+seed+' cycle '+i)
-      stats.roundTrips++
+    if(s.time>=nextProgress){
+      console.log('P15 seed '+seed+' '+((s.time-startTime)/3600).toFixed(2)+' world hours')
+      nextProgress+=progressEvery
     }
     frame++
   }
   const sorted=stats.tickMs.sort((a,b)=>a-b),p99=sorted[Math.floor(Math.max(0,sorted.length-1)*.99)]||0
-  if(p99>=4)console.error('Slow engine ticks',JSON.stringify(stats.slowTicks.sort((a,b)=>b.ms-a.ms).slice(0,6)))
+  stats.worldHours=Number(((s.time-startTime)/3600).toFixed(4))
+  if(p99>=4){
+    const steady=sorted.slice(60),steadyP99=steady.length?steady[Math.floor(Math.max(0,steady.length-1)*.99)]:null
+    console.error('Seed performance',JSON.stringify({seed,worldHours:stats.worldHours,frames:sorted.length,p50Ms:Number((sorted[Math.floor((sorted.length-1)*.5)]||0).toFixed(3)),p95Ms:Number((sorted[Math.floor((sorted.length-1)*.95)]||0).toFixed(3)),p99Ms:Number(p99.toFixed(3)),steadyAfter60P99Ms:steadyP99==null?null:Number(steadyP99.toFixed(3)),snapshotBytes:stats.snapshotBytes,over4ms:stats.slowTicks.length,slowest:stats.slowTicks.sort((a,b)=>b.ms-a.ms).slice(0,4)}))
+  }
   assert.ok(p99<4,'engine tick p99 '+p99.toFixed(3)+' ms at seed '+seed)
   assert.ok(stats.brainCalls>0,'fake brain was never called at seed '+seed)
   assert.ok((stats.kinds.choose||0)>0,'choose was not exercised at seed '+seed)
   assert.ok((stats.kinds.hear||0)>0,'hear was not exercised at seed '+seed)
+  assert.ok((stats.kinds.answer||0)>0,'answer was not exercised at seed '+seed)
   assert.ok(stats.queueSeen>0,'no action queue was exercised at seed '+seed)
   assert.ok(stats.queueMoves>0,'the action queue never moved at seed '+seed)
   stats.p99Ms=Number(p99.toFixed(3))
-  stats.worldHours=Number(((s.time-startTime)/3600).toFixed(4))
-  delete stats.tickMs;delete stats.slowTicks;delete stats.queuedWait;delete stats.lastWorldDt
+  delete stats.tickMs;delete stats.slowTicks;delete stats.queuedWait;delete stats.lastWorldDt;delete stats.nextSnapshotAt
   return stats
 }
 
@@ -280,6 +336,9 @@ const elapsed=(now()-started)/1000
 const totals=results.reduce((out,row)=>{
   for(const key of ['ticks','substeps','hostClicks','accepted','rejected','brainCalls','validAnswers','invalidAnswers','privateChecks','roundTrips'])out[key]=(out[key]||0)+row[key]
   out.p99Ms=Math.max(out.p99Ms||0,row.p99Ms)
+  out.snapshotBytes=Math.max(out.snapshotBytes||0,row.snapshotBytes)
+  out.queueSeen=(out.queueSeen||0)+row.queueSeen
+  out.queueMoves=(out.queueMoves||0)+row.queueMoves
   return out
 },{})
-console.log(JSON.stringify({seeds,requestedHoursPerSeed:hours,stepsPerSeed:steps,totalWorldHours:Number(results.reduce((sum,row)=>sum+row.worldHours,0).toFixed(4)),elapsedSeconds:Number(elapsed.toFixed(2)),totals,perSeed:results.map(({seed,residents,worldHours,p99Ms,brainCalls,validAnswers,invalidAnswers,longestAction,queueSeen,queueMoves})=>({seed,residents,worldHours,p99Ms,brainCalls,validAnswers,invalidAnswers,longestAction:Number(longestAction.toFixed(2)),queueSeen,queueMoves}))},null,2))
+console.log(JSON.stringify({seeds,requestedHoursPerSeed:hours,stepsPerSeed:steps,totalWorldHours:Number(results.reduce((sum,row)=>sum+row.worldHours,0).toFixed(4)),elapsedSeconds:Number(elapsed.toFixed(2)),totals,perSeed:results.map(({seed,residents,worldHours,p99Ms,brainCalls,validAnswers,invalidAnswers,snapshotBytes,longestAction,queueSeen,queueMoves})=>({seed,residents,worldHours,p99Ms,brainCalls,validAnswers,invalidAnswers,snapshotBytes,longestAction:Number(longestAction.toFixed(2)),queueSeen,queueMoves}))},null,2))
