@@ -1,0 +1,88 @@
+// What an order has delivered to the host is a result of that order: words that were
+// spoken and work other than looking. The first live hours showed two faults here. Nia was
+// asked what she saw, looked at six things and closed without a word. Leo answered a
+// question at his computer, was never shown that answer again, and started over.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld,tick} from '../web/engine.js'
+import {createLife} from '../web/life.js'
+
+const cue={at:'start',after:0,seconds:1,moves:[{part:'nod',amount:.5}],look:[],right:[],left:[]}
+function fresh(){
+  const s=createWorld()
+  s.settings={auto:false,manner:'order',voice:false}
+  s.people.You.away=true
+  return s
+}
+function runWorld(s,answer){
+  const calls=[]
+  const life=createLife(s,{brain:async(k,c)=>{calls.push([k,c]);return answer(k,c,calls.filter(q=>q[0]===k).length)},ready:()=>true,
+    model:()=>({room:16384,slots:4,ready:true,sees:false}),demo:()=>false,engaged:()=>false,changed(){}})
+  async function until(check,limit=900){
+    for(let i=0;i<limit&&!check();i++){tick(s,.05);life.step(.05);await new Promise(resolve=>setImmediate(resolve))}
+    assert.ok(check(),String(s.minds.Leo.error||'world deadline'))
+  }
+  const acts=()=>calls.filter(q=>q[0]==='act').map(q=>q[1])
+  return {life,calls,until,acts}
+}
+const closed=s=>s.minds.Leo.tasks.find(q=>q.must&&q.status==='done')
+
+test('a question that was only looked at stays marked as unanswered until words reach the host',async()=>{
+  for(const channel of ['Room','Leo']){
+    const s=fresh(),m=s.minds.Leo
+    const r=runWorld(s,(kind,c,i)=>kind==='hear'?{kind:'order',task:'tell what you see',steps:[{do:'look',at:'piano'}],finished:false}:
+      i===1?{steps:[{do:'look',at:'table'}],then:'keep going',say:'',express:[cue]}:
+      i===2?{steps:[],then:'keep going',say:'I see the piano and the table.'}:{steps:[],then:'finished'})
+    r.life.hear('Leo',channel,'What do you see right now?','Leo')
+    await r.until(()=>closed(s))
+    const [first,second,third]=r.acts()
+    assert.equal(r.acts().length,3,channel)
+    // After the first look nothing was said and nothing but looking was done.
+    assert.equal(first.noWords,true);assert.equal(first.onlyLooked,true);assert.equal(first.must,true)
+    assert.match(first.done.join('\n'),/look at piano: Looked at/)
+    // A face is not an answer. The order says so and still counts no words.
+    assert.equal(second.noWords,true);assert.equal(second.onlyLooked,true)
+    assert.ok(second.done.includes('- answered with face or hands, without words'))
+    // Real words are listed among the results and end the silence.
+    assert.equal(third.noWords,false)
+    assert.ok(third.done.includes('- said: “I see the piano and the table.”'))
+    assert.equal(closed(s).result,'said: “I see the piano and the table.”')
+    assert.equal(m.doing,null)
+  }
+})
+
+test('words that came with the plan, as a reply or as a say step, count for the order',async()=>{
+  const s=fresh()
+  const r=runWorld(s,(kind,c,i)=>kind==='hear'?{kind:'order',task:'look and report',reply:'Let me look.',steps:[{do:'look',at:'piano'}],finished:false}:
+    i===1?{steps:[{do:'say',text:'It is a black piano.'}],then:'keep going'}:{steps:[],then:'finished'})
+  r.life.hear('Leo','Room','Look at the piano and tell me its colour.','Leo')
+  await r.until(()=>closed(s))
+  const [first,second]=r.acts()
+  assert.equal(first.noWords,false,'the reply was heard before the first step')
+  assert.equal(first.done[0],'- said: “Let me look.”')
+  assert.ok(second.done.includes('- said: “It is a black piano.”'))
+  assert.equal(second.noWords,false)
+})
+
+test('work other than looking is counted, so an order done by the body needs no words',async()=>{
+  const s=fresh()
+  const r=runWorld(s,(kind,c,i)=>kind==='hear'?{kind:'order',task:'jump',steps:[{do:'jump',times:1}],finished:false}:{steps:[],then:'finished'})
+  r.life.hear('Leo','Room','Jump once.','Leo')
+  await r.until(()=>closed(s))
+  const [first]=r.acts()
+  assert.equal(r.acts().length,1)
+  assert.equal(first.noWords,true);assert.equal(first.onlyLooked,false)
+  assert.match(closed(s).result,/jump 1 times/)
+})
+
+test('words in free time are counted the same way, and nobody is owed an answer',async()=>{
+  const s=fresh()
+  s.settings.auto=true;s.minds.Leo.initiative=true;s.minds.Nia.initiative=false
+  const r=runWorld(s,(kind,c,i)=>kind==='choose'?(i===1?{do:'own steps',idea:'look around'}:{mode:'pass'}):
+    i===1?{steps:[{do:'look',at:'piano'}],then:'keep going',say:'A fine piano.'}:{steps:[],then:'finished'})
+  await r.until(()=>r.acts().length===2&&!s.minds.Leo.doing)
+  const [first,second]=r.acts()
+  assert.equal(first.must,false)
+  assert.ok(second.done.includes('- said: “A fine piano.”'))
+  assert.equal(second.noWords,false);assert.equal(second.must,false)
+})

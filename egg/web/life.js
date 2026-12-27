@@ -8,7 +8,7 @@ import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps} from './agenda.js'
-import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName} from './agent.js'
+import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName,candidates} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
 import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
@@ -16,7 +16,7 @@ import {createEyeMemory,motionSettings} from './eye-memory.js'
 import {phoneContext} from './phone.js'
 import {connected,callLine} from './messages.js'
 import {eyesOpen,eyesUnavailable} from './senses.js'
-import {stepFocus,eyeRequest,legend} from './focus.js'
+import {stepFocus,eyeRequest,legend,planLook,restEyes} from './focus.js'
 import {eyeText} from './eyeframe.js'
 import {takePhoto} from './deskedit.js'
 import {workContext} from './workbench.js'
@@ -593,8 +593,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       // Focus suppresses peripheral detail. The explicit interruption list
       // and any failed precondition still reach the resident.
       const motion={lines:att.focus?[]:lines,during:!!prior,recheck:!!change}
-      if(!visible||att.focus&&!/^(thing|person):/.test(att.focus)&&!workImage)delete c.image
-      else if(!linux&&mode!=='list'&&(m.fixation?.requested||!workImage&&!att.focus&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
+      // A thing or a person in focus is the centre of the picture. Only a focus on a
+      // sound, the body or a thought goes without one, and they are told so.
+      const inward=!!att.focus&&!/^(thing|person):/.test(att.focus)
+      if(!visible||inward&&!workImage)delete c.image
+      else if(!linux&&mode!=='list'&&(m.fixation?.requested||!workImage&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
         (kind==='look'||crew().length<=4))){
         const request=eyeRequest(s,n),sheet=mode==='sheet'&&request?.view==='wide'&&!att.focus
         let image=request&&eyes?.(n,request.scope,sheet?undefined:request,true)||undefined
@@ -800,6 +803,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       else if(mode)end(mode)
       else if(t.use)t.use(r,c)
       let words=kind==='hear'&&!mode?r.reply:r.say
+      if(work)voicedAtWork(work,words,r)
       if(opening){
         if(!words?.startsWith(opening)){m.error='The final speech differed from the opening. Only the opening was sent.';return}
         words=words.slice(opening.length).trimStart()
@@ -816,6 +820,18 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       deliver(n,channel,words,r,t.viewer)
     },e=>{if(valid()){if(kind==='togetherReply')t.answer(undefined,monotonic()-began);else end(e.message,true)}})
+  }
+  // Words spoken during work are a result of the order they belong to, like any step.
+  // Its next question lists them. Nobody answers twice for lack of that line, and no
+  // order closes unanswered without its owner having seen that nothing was said.
+  function voicedAtWork(a,words,by){
+    const task=root(a),text=plain_(words)
+    if(text){
+      task.voiced=(task.voiced||0)+1;task.voicedLast=text
+      if(task.kind==='task')task.log=[...task.log||[],'- said: “'+text+'”'].slice(-40)
+    }else if(by?.express?.length&&task.kind==='task'){
+      task.log=[...task.log||[],'- answered with face or hands, without words'].slice(-40)
+    }
   }
   // Re-open a question once, with a fresh scene. A choice to keep thinking
   // is not a completed work turn. The saved state contains only plain data.
@@ -1054,7 +1070,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
-    act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded)},r=>{
+    act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded),
+      noWords:!root(a).voiced,onlyLooked:!root(a).acted},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       a.jobs=r.steps
       if(r.closeFromRecord){
@@ -1095,19 +1112,24 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         s.heavy++
       }]
     },
-    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
+    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),told:root(a).voicedLast||undefined,monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
       if(['pc','linux','egg'].includes(r.do)){
         if(!screens)throw Error('Linux computers are unavailable.')
         // Finished beside steps is a promise about their result. It counts once they succeeded.
         const stamp=epoch[n],closes=r.then==='finished'&&!!r.steps?.length,decision={do:r.do,steps:r.steps,linuxApp:r.linuxApp}
         const valid=()=>stamp===epoch[n]&&s.minds[n]?.doing===a
+        // Finished with no new steps closes on what was done before. It is the same as leaving.
+        const leaves=r.then==='finished'&&Array.isArray(r.steps)&&!r.steps.length
         delete r.steps;delete r.then
+        if(leaves){a.next={do:'leave'};return}
         a.pending=true
         Promise.resolve().then(()=>{
           if(valid())return screens.run(n,decision,valid)
         }).then(done=>{
           if(!valid()||!done)return
           noteSteps(linuxDone,root(a),pcs.clean(n,done.rows||[]))
+          // Only the number is kept. What was typed there stays outside the save.
+          if(done.rows?.length)a.linuxSteps=(a.linuxSteps||0)+done.rows.length
           if(closes&&done.ok)a.then='finished'
         }).catch(()=>{
           if(valid())s.minds[n].error='Computer steps interrupted.'
@@ -1445,6 +1467,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       let r
       try{r=m.doing.failure?{fail:m.doing.failure}:next(s,n)}catch(e){m.error=e.message;r={fail:e.message}}
+      if(m.doing?.looked){const at=m.doing.looked;delete m.doing.looked;settleEyes(n,at)}
       if(r.pause){
         const a=m.doing;suspend(n)
         const row=m.tasks.find(q=>q.state===a)
@@ -1492,6 +1515,19 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(r.ahead&&m.doing)need(n,r.ahead)
     }
   }
+  // A look step has turned body and head to a thing. The eyes settle on that same thing, as
+  // after an eye command, and the next question shows it. Hidden behind something, it does
+  // not become the focus: the picture then shows what stands in the way.
+  function settleEyes(n,{name,to}){
+    if(!eyesOpen(s,n))return
+    restEyes(s,n)
+    const seen=candidates(s,n),key=String(typeof to==='string'?to:name).toLowerCase(),word=String(name).toLowerCase()
+    const same=seen.filter(t=>['person:','thing:','thing:place:','thing:board:'].some(k=>t.id.toLowerCase()===k+key))
+    const named=same.length?same:seen.filter(t=>t.label.toLowerCase()===word)
+    if(named.length!==1)return
+    const plan=planLook(s,n,'look '+named[0].id,seen)
+    if(!plan.error)plan.apply()
+  }
   // ---------- The list of things to do ----------
   // Every resident has one. Orders of the host stand first and cannot be refused. Wishes of
   // others are there because the resident said yes. Own work that was interrupted waits as well.
@@ -1501,7 +1537,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   const can=(n,r)=>!r.goal||r.state||!clash(n,r.goal.kind,r.goal.idea)
   function addRow(n,r){
     const m=s.minds[n],row={id:'j'+(s.jobId=(s.jobId||0)+1),text:String(r.text||'').replace(/\s+/g,' ').trim().slice(0,300),from:r.from||null,must:!!r.must,status:r.status||'waiting',at:Math.round(s.time)}
-    for(const k of ['plan','fin','secret','goal','state','left','ask','instruction'])if(r[k])row[k]=r[k]
+    for(const k of ['plan','fin','secret','goal','state','left','ask','instruction','said'])if(r[k])row[k]=r[k]
     const i=m.tasks.findIndex(q=>ripe(q)&&!q.must)
     if(row.must&&i>=0)m.tasks.splice(i,0,row);else m.tasks.push(row)
     const over=m.tasks.filter(q=>!ripe(q)&&q.status!=='active');for(const q of over.slice(0,-12))m.tasks.splice(m.tasks.indexOf(q),1)
@@ -1558,12 +1594,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       start(n,goal)
       if(!m.doing)return closeRow(n,row.id,'failed','Activity unavailable')
       m.doing.row=row.id
-    }else start(n,{kind:'task',idea:row.text,host:row.must,tries:1,secret:row.secret,data:{must:row.must,from:row.from&&row.from!=='You'?row.from:null,row:row.id,jobs:row.plan||[],fin:!!row.fin,log:[]}})
-    delete row.plan;changed()
+    }else start(n,{kind:'task',idea:row.text,host:row.must,tries:1,secret:row.secret,data:{must:row.must,from:row.from&&row.from!=='You'?row.from:null,row:row.id,jobs:row.plan||[],fin:!!row.fin,
+      log:row.said?['- said: “'+row.said+'”']:[],...(row.said?{voiced:1,voicedLast:row.said}:{})}})
+    delete row.plan;delete row.said;changed()
   }
   // The host's word. It goes first, unless the host wants it afterwards.
-  function order(n,{text,steps,fin,when='now',secret,goal,soft,from='You',instruction}){
-    const m=s.minds[n],row=addRow(n,{text,from,must:!soft,plan:steps,fin,secret,goal,instruction})
+  function order(n,{text,steps,fin,when='now',secret,goal,soft,from='You',instruction,said}){
+    const m=s.minds[n],row=addRow(n,{text,from,must:!soft,plan:steps,fin,secret,goal,instruction,said})
     rest[n]=hold[n]=0
     if(when==='after'&&(m.doing||m.tasks.some(r=>r!==row&&r.must&&ripe(r)))){return row}
     if(!soft)together.reset(n)
@@ -1674,7 +1711,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(r.kind==='order'||r.kind==='yes'){
         const when=!must&&root(m.doing)?.must?'after':r.when
         return order(n,{text:r.task||wish||text,instruction:must?String(wish||text).slice(0,900):undefined,
-          from:viewer&&!must?'Viewer '+viewer:'You',steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must})
+          from:viewer&&!must?'Viewer '+viewer:'You',steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must,
+          said:plain_(r.reply)||plain_(data.wordsOnly)||undefined})
       }
     },{channel,must,source:viewer&&!must?'viewer':'host',viewer,original:{text,to,...(wish?{wish}:{}),wordsOnly:data.wordsOnly},thread,end})
     if(thinking[n]?.key==='hear')Object.assign(thinking[n],{channel,must})

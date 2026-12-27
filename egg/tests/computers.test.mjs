@@ -492,6 +492,74 @@ test('a Linux task remembers its steps and closes when they succeeded, never whe
   assert.ok(!JSON.stringify(s).includes('Command not found.'),'the receipt stays outside the save')
 })
 
+// The first live hours: Leo ran the command, told his host the result and closed the session.
+// The order behind it was never shown that answer. It opened the computer again, and he ran
+// the same command twenty-six times.
+test('the order behind a Linux session sees what its host was told, and closing runs nothing again',async t=>{
+  const {s,calls,desktop}=computerRig(t,({op})=>{
+    if(op==='context')return {ok:true,state:'on',installed:true}
+    if(op==='run')return {ok:true,done:true,code:0,text:'fixture ~ $ echo hello\nhello'}
+  })
+  seat(s,'Leo','computer');settle(s);s.settings={auto:false}
+  desktop.switchInput('leo','linux')
+  const acts=[],codes=[]
+  const life=createLife(s,{desktop,ready:()=>true,model:()=>({sees:false}),engaged:()=>false,changed(){},
+    async brain(kind,context){
+      if(kind==='act'){acts.push(context);return {steps:[],then:'finished'}}
+      if(kind!=='code')return {}
+      codes.push(context)
+      // First the work. Then words alone, which closes nothing. Then closing with no new step.
+      return codes.length===1?{do:'linux',steps:[{op:'run',command:'echo hello'}]}:
+        codes.length===2?{mode:'attend',say:'It printed hello.'}:{do:'linux',steps:[],then:'finished',say:''}
+    }})
+  const row=life.order('Leo',{text:'Run echo hello and tell me the result.',steps:[{do:'start',activity:'computer',screen:'linux'}],fin:false})
+  for(let i=0;i<1200&&row.status!=='done';i++){
+    tick(s,.05);life.step()
+    await new Promise(setImmediate)
+  }
+  assert.equal(row.status,'done','the order closed')
+  assert.equal(codes.length,3)
+  assert.equal(codes[0].told,undefined);assert.equal(codes[1].told,undefined)
+  assert.equal(codes[2].told,'It printed hello.','the desk knows what its host already heard')
+  assert.deepEqual(codes[2].linuxDone,['run echo hello → Terminal exit code 0, last line: hello'])
+  assert.equal(calls.filter(c=>c.op==='run').length,1,'closing with no new step runs nothing again')
+  assert.equal(acts.length,1,'one closing decision for the order')
+  const results=acts[0].done
+  assert.ok(results.includes('- said: “It printed hello.”'),results.join('\n'))
+  assert.match(results.at(-1),/^- at the computer.*: finished/)
+  assert.ok(results.indexOf('- said: “It printed hello.”')<results.length-1,'in the order it happened')
+  assert.equal(acts[0].noWords,false);assert.equal(acts[0].onlyLooked,false)
+  assert.deepEqual(acts[0].linuxDone,['run echo hello → Terminal exit code 0, last line: hello'])
+  assert.ok(!JSON.stringify(s).includes('fixture ~'),'the terminal text stays outside the save')
+})
+
+test('leaving a Linux session after commands ran is not reported as having run nothing',async t=>{
+  for(const ran of [true,false]){
+    const {s,desktop}=computerRig(t,({op})=>{
+      if(op==='context')return {ok:true,state:'on',installed:true}
+      if(op==='run')return {ok:true,done:true,code:0,text:'fixture ~ $ date\nMon'}
+    })
+    seat(s,'Leo','computer');settle(s);s.settings={auto:false}
+    desktop.switchInput('leo','linux')
+    const acts=[];let codes=0
+    const life=createLife(s,{desktop,ready:()=>true,model:()=>({sees:false}),engaged:()=>false,changed(){},
+      async brain(kind,context){
+        if(kind==='act'){acts.push(context);return {steps:[],then:acts.length>1||ran?'finished':'stop'}}
+        if(kind!=='code')return {}
+        return ++codes===1&&ran?{do:'linux',steps:[{op:'run',command:'date'}]}:{do:'leave'}
+      }})
+    const row=life.order('Leo',{text:'Read the date.',steps:[{do:'start',activity:'computer',screen:'linux'}],fin:false})
+    for(let i=0;i<1200&&!acts.length;i++){
+      tick(s,.05);life.step()
+      await new Promise(setImmediate)
+    }
+    const last=acts[0]?.done.at(-1)||''
+    if(ran)assert.match(last,/^- at the computer.*: finished/,last)
+    else assert.match(last,/Left the computer without running a command/,last)
+    assert.ok(row)
+  }
+})
+
 test('a focus shortfall stops the web step and later steps after preserving earlier output',async t=>{
   const {s,calls,desktop}=computerRig(t,({op})=>{
     if(op==='context')return {ok:true,state:'on',installed:true}

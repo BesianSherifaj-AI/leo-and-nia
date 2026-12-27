@@ -243,6 +243,8 @@ def _evidence(c, kind, labels):
         lines.append("Results, latest last:\n" + act.excerpt(results, 160 if small else 2800))
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
+    if kind == "act" and c.get("must") and c.get("noWords"):
+        lines.append("Your host has heard no words from you in this task.")
     if kind == "act" and c.get("linuxDone"):
         lines.append("Already done at your Linux computer for this task, latest last:\n" + act._rows(c, "linuxDone", 3 if small else 6, 250))
     if kind == "code" and c.get("typed"):
@@ -451,7 +453,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                                                      lambda step: _together_step(c, step, said), said)}
     v2 = c.get("agency") == 2
     order = ordered(kind, c)
-    c = {**c, "must": order, "_explained": False, "_cut": None}
+    c = {**c, "must": order, "_explained": False, "_silent": False, "_cut": None}
     rules, task, fields, options = _request(kind, c)
     linux = (c.get("linux") or {}) if kind == "code" else {}
     secret = (c.get("linux") or {}).get("password", "")
@@ -883,6 +885,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     except (ValueError, KeyError, TypeError) as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
         c["_explained"] = isinstance(e, act.NoReading)
+        c["_silent"] = isinstance(e, act.NoWords)
         if getattr(e, "too_long", False):
             told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
         else:
@@ -1141,6 +1144,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             if raw.get("abc") or raw.get("notes") or raw.get("action") not in ("studio","play","write","append","layer","voice","edit"):
                 raise ValueError("Use rows alone with a score action, e.g. studio, play or write.")
             raw["abc"], tally = resident_rows.score(raw.pop("rows"), hands.ADAPTERS[kind].INSTRUMENTS)
+        # Words beside the plan count as words. Brackets alone are a face, not an answer.
+        c["_voiced"] = act._worded(line)
         out = _normal(kind, c, raw, lambda t: _spoken(t, said))
         if tally:
             out["barCount"] = tally

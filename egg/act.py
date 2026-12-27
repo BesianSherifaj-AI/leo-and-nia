@@ -426,6 +426,27 @@ class UnresolvedReference(ValueError):
     """The chosen step cannot use that name in the current scene."""
 
 
+class NoWords(ValueError):
+    """One chance to reconsider closing a host Order after looking alone, with no word to the host.
+
+    Asked only on a task turn. A plan that looks once and closes is how “look at Nia” is done,
+    and it keeps its single question.
+    """
+
+
+_WATCH = ("look", "examine", "wait")
+
+
+def _worded(text):
+    """Bracket cues move a face. Only what stands outside them is heard."""
+    return any(ch.isalnum() for ch in re.sub(r"\[[^\]]*\]", " ", str(text or "")))
+
+
+def _only_watches(steps):
+    return all(isinstance(s, dict) and (s.get("do") in _WATCH or s.get("do") in ("say", "ask") and not _worded(s.get("text")))
+               for s in steps or [])
+
+
 def _display(c, label):
     for ident, (name, actual) in _objects(c).items():
         if label == actual:
@@ -739,6 +760,8 @@ def request(kind, c):
             text = ability_computer.linux_facts(linux, compact(c), owner=owner)
             if done := _rows(c, "linuxDone", 4 if compact(c) else 8, 250):
                 text += "\nAlready done here for this task, latest last:\n" + done
+            if c.get("told"):
+                text += "\nYou already said: “" + tidy(c["told"], 120) + "”"
             fields = dict(do=one(["linux", "egg", "pc", "stand up", "leave"]), think=words(140))
             blocked = linux.get("installed") is False or (linux.get("privateScreen") and not owner)
             if not blocked:
@@ -884,6 +907,10 @@ def checked(kind, c, r, said):
                     r["unmeasured"] = True
                 else:
                     raise NoReading("No successful step is recorded. Give steps, cite a current observation, stop, or confirm finished to close without a measured result.")
+            if (c.get("must") and c.get("noWords") and c.get("onlyLooked") and r.get("then") == "finished"
+                    and _only_watches(r.get("steps")) and not c.get("_voiced") and not c.get("_silent")):
+                raise NoWords("So far you only looked, and your host has heard no words from you in this task. "
+                              "If it asks for an answer, give it in say. If looking is all that was asked, confirm finished.")
         for step in r.setdefault("steps", []):
             if c.get("clock"):
                 ability_together.clock(step, [*(c.get("people") or []), *(c.get("cast") or []), str(c.get("name") or ""), "You"])

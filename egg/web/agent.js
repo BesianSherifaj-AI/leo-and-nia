@@ -404,7 +404,7 @@ export function compile(s,n,step){
     case 'body':return job('move the body, '+step.poses.length+' poses',[{op:'body',frames:movement(step.poses)}])
     case 'clap':return job('clap once',[{op:'emote',target:'clap',amount:1}])
     case 'raise hand':return job('raise the '+step.hand+' hand',[{op:'raise',target:step.hand,amount:step.centimetres/100}])
-    case 'look':return job('look at '+step.at,[{op:'face',to:ref(step.at),seconds:1.2}])
+    case 'look':{const to=ref(step.at);return {...job('look at '+step.at,[{op:'face',to,seconds:1.2}]),look:{name:named(step.at),to}}}
     case 'point':return job('point at '+step.at,[{op:'point',to:ref(step.at),seconds:clamp(step.seconds||2,1,20)}])
     case 'take':{up();const f=find(step.what),kept=!f.id&&storeAt(s,'egg').things.find(t=>t.name.toLowerCase()===named(step.what).toLowerCase())
       if(p.held&&p.heldLeft&&p.held!==f.id&&p.heldLeft!==f.id)return full()
@@ -472,6 +472,10 @@ export const begins={draw:'draw',build:'build','outside build':'site',invent:'in
 // ---------- Jobs: one step after another, each with its measured result ----------
 // Everything that happened in an activity, for its owner to read. The number only grows, the list stays short.
 const note=(a,line)=>{a.log=[...a.log,line].slice(-40);a.lines=(a.lines||0)+1}
+// What a whole order has delivered so far: words that were spoken, and work other than
+// looking. Steps inside a started activity count for the order they belong to.
+const orderOf=a=>{while(a.under)a=a.under;return a}
+const watching=new Set(['look','examine','wait'])
 export function settle(a,r,s){
   const j=a.job;a.job=null;a.fails=0
   const op=j.ops?.at(-1),tool=op?.op==='phone'&&/^(select|move|copy|turn|size|delete|world)\b/i.test(op.script)?'world':op?.op||j.tool||a.kind
@@ -489,6 +493,9 @@ export function settle(a,r,s){
   }
   a.good=r?.ok?(a.good||0)+1:a.good||0
   a.lastFailed=!r?.ok
+  if(r?.ok&&!watching.has(j.tool)){const t=orderOf(a);t.acted=(t.acted||0)+1}
+  // The body has turned to it. Life lets the eyes settle there before the next question.
+  if(j.look&&r?.ok)a.looked=j.look
   if(!r?.ok){a.trouble=(a.trouble||0)+1;if(!j.keep){a.jobs=[];a.fin=false;a.then=null}}
 }
 function work(s,n,a,k){
@@ -512,7 +519,10 @@ function work(s,n,a,k){
   const j=step.do?compile(s,n,step):step
   if(step.do)j.tool=step.do
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
-  if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
+  if(j.say){
+    const t=orderOf(a);t.voiced=(t.voiced||0)+1;t.voicedLast=j.say
+    return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
+  }
   if(j.write){a.recorded=true;return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}}
   if(j.wait){a.recorded=true;return note(a,'- waited '+j.wait+' seconds'),{wait:j.wait}}
   if(j.ask)return note(a,'- asked '+j.who+': “'+j.ask+'”'),{ask:j.ask,who:j.who,show:j.show,wait:1}

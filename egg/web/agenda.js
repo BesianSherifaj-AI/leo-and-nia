@@ -159,7 +159,11 @@ export function finishDoing(s,n,ok=true){
   // It was one step of something bigger. That goes on now, and knows how this went.
   if(a.under){
     const u=m.doing=a.under
-    if(ok)u.recorded=true
+    if(ok){
+      u.recorded=true
+      let t=u;while(t.under)t=t.under
+      t.acted=(t.acted||0)+1
+    }
     u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
     if(!ok){u.jobs=[];u.fin=false;u.then=null;
       if(a.left)u.log[u.log.length-1]='- '+a.why+'.'
@@ -684,7 +688,7 @@ const own={
         a.told='Left the computer. Last command failed: '+a.computerError
         if(a.under)return {fail:a.told}
       }
-      if(!a.log.length&&!a.told){
+      if(!a.log.length&&!a.told&&!a.linuxSteps){
         a.told='Left the computer without running a command.'
         if(a.under)return {fail:a.told}
       }

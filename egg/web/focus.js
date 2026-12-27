@@ -218,6 +218,15 @@ export function planLook(s,n,command,seen,enqueue){
   }}
 }
 
+// A step of the body has turned head and trunk to something. An older fixation lets go
+// of the eyes, and the next question shows what they meet there.
+export function restEyes(s,n){
+  const m=s.minds[n],p=s.people[n],prev=m.fixation
+  release(p,prev)
+  m.focus=null
+  m.fixation={since:s.time,seen:prev?.seen||[],view:'wide',zoom:zoomValue(prev?.zoom??1,prev?.zoom??1),requested:true}
+}
+
 export function instrument(s,n,kind){
   const p=s.people[n]
   // Only poses supplied by the physical device can choose a remote viewpoint.

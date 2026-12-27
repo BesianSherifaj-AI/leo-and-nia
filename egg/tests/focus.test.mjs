@@ -166,3 +166,82 @@ test('idle worlds send no frames, then one per decision, including a chosen clos
   assert.match(calls[1].motion.legend,/magnifies/);assert.equal(calls[1].image,'data:image/jpeg;base64,AA==')
   assert.doesNotMatch(JSON.stringify(s),/data:image/)
 })
+
+// The known fault of the first live hours: Leo held the computer and Nia held Leo in focus for
+// hours, and every question of that time went to the model without an eye picture.
+function watch(s,answer=()=>({mode:'pass'})){
+  const calls=[],shots=[]
+  for(const q of Object.values(s.minds))q.initiative=false
+  const life=createLife(s,{model:()=>({ready:true,sees:true,room:16000}),ready:()=>true,demo:()=>false,
+    brain:async(k,c)=>{calls.push([k,c]);return answer(k,c,calls.length)},
+    eyes:async(n,scope,req)=>{shots.push({n,...req});return 'data:image/jpeg;base64,AA=='},engaged:()=>false,changed(){},speak(){}})
+  const go=async t=>{for(let i=0;i<t*10;i++){s.time+=.1;life.step(.1);tick(s,.1);await new Promise(r=>setImmediate(r))}}
+  return {life,calls,shots,go}
+}
+test('a person or a thing held in focus stays the centre of the eye picture on every later decision',async()=>{
+  for(const [command,focus] of [['look Nia','person:Nia'],['look big board','thing:place:big board']]){
+    const {s,m,b,see}=room()
+    if(focus.startsWith('thing:'))b.away=true
+    see(command);assert.equal(m.focus,focus)
+    const {life,calls,shots,go}=watch(s)
+    for(const words of ['What do you see?','And now?','Still the same?']){life.hear('Leo','Room',words);await go(3)}
+    assert.equal(calls.length,3,focus);assert.equal(shots.length,3,focus)
+    assert.equal(m.fixation.requested,undefined)
+    for(const [kind,c] of calls){
+      assert.equal(kind,'hear');assert.equal(c.attention.focus,focus)
+      assert.equal(c.image,'data:image/jpeg;base64,AA==',focus+' keeps its picture')
+      assert.match(c.motion.legend,/magnifies/)
+    }
+    assert.ok(shots.every(q=>q.n==='Leo'&&q.view==='wide'))
+    assert.doesNotMatch(JSON.stringify(s),/data:image/)
+  }
+})
+test('a focus on a sound, the body or a thought still goes without a room picture, and shut eyes get none',async()=>{
+  const {s,m,see}=room()
+  see('look Nia')
+  const {life,calls,shots,go}=watch(s)
+  m.focus='body:rightHand'
+  life.hear('Leo','Room','What do you feel?');await go(3)
+  assert.equal(calls.length,1);assert.equal(calls[0][1].image,undefined)
+  m.focus='person:Nia';m.vision=false
+  life.hear('Leo','Room','And with shut eyes?');await go(3)
+  assert.equal(calls.length,2);assert.equal(calls[1][1].image,undefined)
+  // The eye command of the first line asked for one look. Nothing else reached the camera.
+  assert.ok(shots.length<=1)
+})
+test('a look step of an order moves the eyes there, and the next question shows what was looked at',async()=>{
+  const {s,m,p,b,see}=room()
+  b.away=true
+  // Hours ago they chose the cube. Now the host asks for the board.
+  see('look cube');assert.equal(m.focus,'thing:cube')
+  delete m.fixation.requested
+  const {life,calls,shots,go}=watch(s,(kind,c,i)=>kind==='hear'?{kind:'order',task:'look at the big board',steps:[{do:'look',at:'big board'}],finished:false}:
+    {steps:[],then:'finished',think:'seen'})
+  life.hear('Leo','Room','Look at the big board and tell me what is on it.',null,{must:true})
+  await go(6)
+  const act=calls.find(([kind])=>kind==='act')
+  assert.ok(act,'the order asks again after its look step')
+  assert.equal(m.focus,'thing:place:big board')
+  assert.equal(act[1].attention.focus,'thing:place:big board')
+  assert.equal(act[1].image,'data:image/jpeg;base64,AA==')
+  assert.match(act[1].done.join('\n'),/look at big board: Looked at/)
+  // The eyes point at the board, at the height where it hangs.
+  assert.ok(Math.abs(p.face.gaze.x)<.01&&Math.abs(p.face.gaze.z+4.1)<.01&&p.face.gaze.y>1.5)
+  assert.equal(m.fixation.requested,undefined)
+  assert.doesNotMatch(JSON.stringify(s),/data:image/)
+})
+test('a look step at something out of sight leaves the eyes where the body turned',async()=>{
+  const {s,m,p,see}=room()
+  see('look Nia')
+  delete m.fixation.requested
+  // Nia stands between Leo and the board, so the board is hidden behind her.
+  const {life,calls,go}=watch(s,kind=>kind==='hear'?{kind:'order',task:'look at the big board',steps:[{do:'look',at:'big board'}],finished:false}:
+    {steps:[],then:'finished',think:'seen'})
+  life.hear('Leo','Room','Look at the big board.',null,{must:true})
+  await go(6)
+  const act=calls.find(([kind])=>kind==='act')
+  assert.ok(act)
+  assert.equal(m.focus,null,'no hidden thing becomes the focus')
+  assert.equal(p.face.gaze,null,'the old fixation let go of the eyes')
+  assert.equal(act[1].image,'data:image/jpeg;base64,AA==')
+})

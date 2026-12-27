@@ -52,7 +52,7 @@ def guide(app):
 
 
 LINUX_MENU = '''{"do":"linux","steps":[...]} performs up to 8 steps, turning on if needed. Include the requested work now.
-"then":"finished" closes the task once they succeeded, {"do":"leave"} closes it now.
+"then":"finished" ends the desk session once they succeeded, {"do":"leave"} at once.
 Each op with its fields, like {"op":"run","command":"uname -r"}:
 run command · its output comes back
 terminal lines · earlier shell output

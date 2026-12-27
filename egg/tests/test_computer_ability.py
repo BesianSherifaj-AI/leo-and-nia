@@ -114,10 +114,31 @@ class DesktopAbility(unittest.TestCase):
         text = messages[-1]['content'] if isinstance(messages[-1]['content'], str) else ''.join(p.get('text', '') for p in messages[-1]['content'])
         self.assertIn('Already done here for this task', text)
         self.assertIn('echo hello from leo (3 times)', text)
-        self.assertIn('"then":"finished" closes the task', text)
-        self.assertIn('{"do":"leave"} closes it now', text)
+        # The session ends, not the Order behind it: that one gets its own closing turn.
+        self.assertIn('"then":"finished" ends the desk session once they succeeded, {"do":"leave"} at once.', text)
+        self.assertNotIn('closes the task', text)
+        self.assertNotIn('You already said', text)
         self.assertEqual(answer['then'], 'finished')
         self.assertEqual(answer['steps'][0]['command'], 'uname -r')
+
+    def test_the_linux_screen_tells_what_the_host_already_heard(self):
+        # Leo answered at his desk, was sent there again by the same Order and ran the command 26 times.
+        for must in (True, False):
+            words = 'You already said: “It printed hello from leo.”'
+            messages = []
+            def decide(prompt, *_args, **_options):
+                messages[:] = prompt
+                return {'do': 'leave'}
+
+            with patch.object(life.inference, 'room', return_value=48000), patch.object(life.inference, 'decide', decide):
+                answer = life.think('code', dict(name='Leo', agency=2, attention={}, source='host' if must else 'self', must=must, linux=dict(pc='leo', input='linux', state='on'),
+                                    task='Run echo hello from leo and tell me the result.', told='It printed hello from leo.',
+                                    linuxDone=['run echo hello from leo → Terminal exit code 0, last line: hello from leo']))
+            text = messages[-1]['content'] if isinstance(messages[-1]['content'], str) else ''.join(p.get('text', '') for p in messages[-1]['content'])
+            self.assertIn(words, text)
+            self.assertLess(text.index('Already done here for this task'), text.index(words))
+            self.assertLess(text.index(words), text.index('{"do":"linux","steps":[...]}'))
+            self.assertEqual(answer['do'], 'leave')
 
     def test_a_resident_can_explicitly_choose_either_desk(self):
         context = dict(name='Leo', agency=2, attention={}, available=['computer'], options=['computer'],
