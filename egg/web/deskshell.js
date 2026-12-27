@@ -18,7 +18,7 @@ export const help={
   camera:'Browse public camera pictures. Use show title for a larger view.',
   sky:'Local date, weather, temperature and sky.',
   games:'Open a saved screen program and use its keys or pointer.',
-  model:'Models on the shelf. Editing needs the model service.',
+  model:'Use the mouse and the buttons, or write code for your own 3D objects.',
   printer:'Live print queue. Send designs using the build tools.',
   paint:'Draw with the pointer. Use the palette and brush controls.',
   music:'Use the score and playback controls.',

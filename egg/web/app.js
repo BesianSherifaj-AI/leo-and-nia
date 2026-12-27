@@ -8,6 +8,7 @@ import {stageShot} from './stagecast.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
 import {voiceOffer} from './voiceoffer.js'
+import {curtain} from './curtain.js'
 import {createPanels,nameOf} from './panels.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
@@ -33,6 +34,7 @@ const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pi
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
+curtain(scene,()=>room?.s,$('stage'))
 let mouse=null
 
 // ---------- What the panels may use ----------

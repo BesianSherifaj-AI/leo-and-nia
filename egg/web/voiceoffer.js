@@ -1,7 +1,15 @@
 // The offer belongs only to the studio. It never runs on the stream or the worker.
 import {h,button} from './ui.js'
 
+// A no holds for this browser. The Voice group of a resident can bring the offer back.
+const said='egg-voices'
 let dialog,dismissed=false,busy=false,shown=''
+try{dismissed=localStorage.getItem(said)==='later'}catch{}
+export function askVoices(info,room,toast){
+  dismissed=false;shown=''
+  try{localStorage.removeItem(said)}catch{}
+  voiceOffer(info,room,toast)
+}
 const mb=n=>(n/1e6).toFixed(1)+' MB'
 export function voiceOffer(info,room,toast){
   if(!info)return
@@ -18,7 +26,7 @@ export function voiceOffer(info,room,toast){
   shown=key
   const files=info.files||[],remote=files.filter(f=>!f.local).reduce((n,f)=>n+f.bytes,0)
   const total=files.reduce((n,f)=>n+f.bytes,0)
-  const later=()=>{dismissed=true;dialog.close()}
+  const later=()=>{dismissed=true;try{if(!busy)localStorage.setItem(said,'later')}catch{};dialog.close()}
   if(!dialog){
     dialog=h('dialog',{'aria-labelledby':'voices-title',style:{position:'fixed',inset:'68px 16px auto auto',
       width:'min(440px, calc(100vw - 32px))','max-height':'calc(100vh - 90px)','overflow-y':'auto','z-index':30}})

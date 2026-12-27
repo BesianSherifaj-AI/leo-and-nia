@@ -3,6 +3,7 @@ import {stagePanel} from './stagepanel.js'
 import {motionSettings} from './eye-memory.js'
 import {editor} from './benchpanel.js'
 import {computerPanel} from './deskpanel.js'
+import {askVoices} from './voiceoffer.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
@@ -125,7 +126,8 @@ export function createPanels(app){
       group('Look',h('div.chips',null,paint('skin','Skin'),paint('hair','Hair'),paint('shirt','Top'),paint('pants','Trousers'),paint('tag','Name')),
         c.pick('Outfit',outfits.map(v=>[v,cap(v)]),()=>cast().look.outfit||'casual',v=>edit({look:{outfit:v}})),
         c.pick('Body',[['',n==='Leo'||n==='Nia'?'Original':'By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick('Hair style',styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider('Size',{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
-      group('Voice',c.pick('Speaking voice',voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider('Speed',{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider('Pitch',{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak),
+      group('Voice',c.pick('Speaking voice',voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider('Speed',{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider('Pitch',{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak,
+        status?.voiceSetup?.needed&&button('Install natural voices',()=>askVoices(status.voiceSetup,app.room,app.toast),'quiet')),
       group('Hands',hands,row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),
       group('Move out',note(n+' leaves with all memories. Buildings and drawings stay.'),sure('Remove '+n,()=>{app.select(null);send('resident','drop',n)}))]
   }
