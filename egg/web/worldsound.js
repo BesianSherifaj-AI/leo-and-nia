@@ -82,6 +82,9 @@ export function spatial(ac,out){
   return {input:tone,update}
 }
 
+// A bicycle rolls without an engine, also with somebody on it.
+export const hasEngine=item=>item.vehicle?item.vehicle!=='bicycle':
+  !!(item.kind==='car'||item.rider||item.big&&item.parts?.some(q=>q.moves==='roll'||q.kind==='wheel'))
 export function createWorld(ac,out,music,noise,random=Math.random){
   // Voice-only contexts can omit spatial filters.
   if(!ac.createBiquadFilter)return {input:music,update(){},move(){},shot:()=>false,inside:()=>true}
@@ -274,7 +277,7 @@ export function createWorld(ac,out,music,noise,random=Math.random){
       const g=s.gear?.[item.id]||item,p=Number.isFinite(g.x)?g:s.items?.[item.id]||item
       if(!(g.on??item.on)||!Number.isFinite(p.x)||!Number.isFinite(p.z)||distance(ear,p)>30)continue
       const speed=Math.abs(g.v||item.speedMps||0),parts=item.parts||[]
-      const car=(item.vehicle?item.vehicle!=='bicycle':item.kind==='car')||item.rider||item.big&&parts.some(q=>q.moves==='roll'||q.kind==='wheel')
+      const car=hasEngine(item)
       const rpm=Math.max(0,...Object.values(g.readings||{}).map(r=>Math.abs(r?.radSec||0)*9.55))
       if(!car&&!rpm&&!parts.some(q=>['fan','propeller','motor','pump'].includes(q.kind)||q.moves==='spin'))continue
       const pitch=car?44+speed*8:74+(rpm||item.speed*60||180)*.28

@@ -154,3 +154,8 @@ test('a lazy key shares its download and a failed pack can recover after backoff
   assert.deepEqual(bank.stats().failed,[])
   assert.equal(bank.stats().keys,1)
 })
+test('driven vehicles have an engine sound, a bicycle has none',async()=>{
+  const {hasEngine}=await import('../web/worldsound.js'),{models}=await import('../web/vehicle.js')
+  for(const kind in models)assert.equal(hasEngine({vehicle:kind,rider:'Leo'}),kind!=='bicycle')
+  assert.equal(hasEngine({kind:'car'}),true);assert.equal(hasEngine({parts:[]}),false)
+})
