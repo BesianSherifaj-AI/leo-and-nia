@@ -16,6 +16,7 @@ BRIEF = ('Together invites by with, what, in seconds, beats offsets starting at 
          'Each beat can hold right/left curls [thumb,index,middle,ring,little] (0 straight, 1 closed), a step, words, or {}. '
          'Timed steps use at HH:MM:SS, in seconds, or when e.g. "Nia claps". Use timing if at is the target.')
 EVENTS = ('claps, raises a hand, throws, lets go, sits, starts to walk, or says WORD')
+NO_WAIT = re.compile(r"^(?:now|right now|immediate|immediately|at once|straight away|without waiting)$", re.I)
 
 
 def timing_rule(**extra):
@@ -36,15 +37,26 @@ def _idle(spec, people):
     """A filled-in timing without a clock time and without a person has nothing to wait for."""
     at, when = spec.get("at"), spec.get("when")
     if "at" in spec:
-        return isinstance(at, str) and not re.search(r"\d", at)
+        return isinstance(at, str) and (bool(NO_WAIT.fullmatch(at.strip())) or not re.search(r"\d", at))
     if "when" in spec:
         known = [p for p in people if p]
-        return bool(known) and isinstance(when, str) and not any(re.search(rf"(?<!\w){re.escape(p)}(?!\w)", when, re.I) for p in known)
+        return isinstance(when, str) and (bool(NO_WAIT.fullmatch(when.strip())) or
+                                          (bool(known) and not any(re.search(rf"(?<!\w){re.escape(p)}(?!\w)", when, re.I) for p in known)))
     return False
 
 
 def clock(row, people=()):
     timing = row.get("timing")
+    if isinstance(timing, str) and NO_WAIT.fullmatch(timing.strip()):
+        row.pop("timing")
+        row["untimed"] = timing.strip()[:60]
+        return
+    if (row.get("do") in TARGET_AT and "target" in row and isinstance(row.get("at"), str)
+            and NO_WAIT.fullmatch(row["at"].strip())):
+        no_wait = row["at"].strip()
+        row["at"] = row.pop("target")
+        row["untimed"] = no_wait[:60]
+        return
     direct = {k: row[k] for k in TIMING if k in row and
               (k != "at" or row.get("do") not in TARGET_AT or "target" in row)}
     if timing is not None and direct:

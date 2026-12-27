@@ -21,7 +21,7 @@ import {outfits} from './cast.js'
 import {wardrobeView,wardrobeAction} from './garmentState.js'
 import {hairHelp} from './hair-choice.js'
 import {hairJob} from './hair-mirror.js'
-import {clockText,dateText,season,skyText,moment} from './clock.js'
+import {clockStamp,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
 import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './deskstations.js'
 import {scheduleStep} from './together.js'
@@ -220,7 +220,7 @@ export function whereText(s,n){
     const {metres,seconds}=homeTrip(p)
     spot+=' (home about '+metres+' m, '+seconds+' s on foot'+(s.locked?', door locked':'')+')'
   }
-  return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated==='computer'?'sitting at '+deskLabel(seatPC(p))+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockText(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
+  return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated==='computer'?'sitting at '+deskLabel(seatPC(p))+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockStamp(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
     (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')
 }
 function helpState(s,n,id,around){

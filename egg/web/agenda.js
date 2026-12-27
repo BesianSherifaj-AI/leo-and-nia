@@ -23,7 +23,7 @@ import {moveReceipt} from './moves.js'
 import {describe,settleDesign,program as chipProgram} from './chips.js'
 import {startPrint} from './store.js'
 import {freeGround,surroundings,pantryText,label as itemName} from './agent.js'
-import {skyText,skyTargets,clockText,dateText,airTemperature} from './clock.js'
+import {skyText,skyTargets,clockStamp,dateText,airTemperature} from './clock.js'
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const catalog={
@@ -148,7 +148,7 @@ export function finishDoing(s,n,ok=true){
   const m=s.minds[n],a=m.doing
   if(!a)return
   const room=roomFor(s,n)
-  m.recent.push({kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ok,at:Math.round(s.time),ask:a.ask||null});m.recent=m.recent.slice(-14)
+  m.recent.push({kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ok,at:Math.round(s.time),ask:a.ask||null,secret:!!a.secret});m.recent=m.recent.slice(-14)
   m.doing=null
   // A duo ends together.
   if(room&&room.members.length>2){
@@ -748,7 +748,7 @@ const own={
 }
 Object.assign(own,openPolicies({act,wait,done,down,stand,emptyHand,doing,others,visit,outside,record}))
 // What the screen shows after a command. Errors come back exactly as they are.
-export const worldData=(s,n)=>({date:dateText(s),clock:clockText(s),hour:Math.round(s.sky.hour*100)/100,weather:s.sky.weather,temperature:airTemperature(s),people:Object.keys(s.people).filter(k=>!s.people[k].away),
+export const worldData=(s,n)=>({date:dateText(s),clock:clockStamp(s),hour:Math.round(s.sky.hour*100)/100,weather:s.sky.weather,temperature:airTemperature(s),people:Object.keys(s.people).filter(k=>!s.people[k].away),
   buildings:s.grid.makes.filter(m=>m.name).map(m=>({name:m.name,by:m.by||'',x:m.x,z:m.z,width:m.w,depth:m.d})),blocks:Object.keys(s.grid.cells).length,pantry:{...s.pantry},garden:s.garden.map(b=>b?{plant:b.seed,grown:Math.round(b.grown*100),water:Math.round(b.water*100)}:null),score:{red:s.soccer.red,blue:s.soccer.blue}})
 // What was typed at this desk and what came back, in short. Without it every turn looks like the first one.
 const brief=(t,n)=>{t=String(t||'').replace(/\s+/g,' ').trim();return t.length>n?t.slice(0,n-1)+'…':t}

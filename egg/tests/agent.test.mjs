@@ -5,7 +5,7 @@ import {createWorld,tick,housing} from '../web/engine.js'
 import {createLife} from '../web/life.js'
 import {addResident} from '../web/cast.js'
 import {quick} from '../web/orders.js'
-import {movement,compile,surroundings,spread,siteView,siteFor} from '../web/agent.js'
+import {movement,compile,surroundings,spread,siteView,siteFor,whereText} from '../web/agent.js'
 import {cell,B} from '../web/grid.js'
 import {spawnThing} from '../web/kits.js'
 
@@ -48,11 +48,29 @@ test('an order is carried out, measured and closed',async()=>{
 test('words at the start of a plan are spoken once, also when a drawing follows',async()=>{
   const draw={see:'empty',strokes:[{part:'line',name:'red',color:'#d84b3c',brush:4,tool:'marker',hand:'line',points:[[10,10],[60,80]]}],then:'finished',title:'Cat'}
   for(const step of [.05,.5]){
-    const {s,life}=rig({stroke:()=>draw,hear:order([{do:'say',text:'Fine. Drawing.'},{do:'start',activity:'draw',idea:'a cat',together:'alone'}],'draw a cat',{reply:''})})
+    const {s,life}=rig({stroke:()=>draw,hear:order([{do:'say',text:'Fine. Drawing.'},{do:'start',activity:'draw',idea:'a cat',together:'alone'}],'draw a cat',{reply:'Starting now.'})})
     life.hear('Nia','Room','draw a cat','Nia')
     for(let t=0;t<40;t+=step){for(let k=0;k<step/.05;k++)tick(s,.05);life.step();await null}
     assert.deepEqual(s.chat.filter(c=>c.from==='Nia'&&c.text==='Fine. Drawing.').length,1,'step '+step)
+    const lines=s.chat.filter(c=>c.from==='Nia').map(c=>c.text)
+    assert.deepEqual(lines.slice(0,2),['Starting now.','Fine. Drawing.'],'planned words stay before the started activity')
   }
+})
+test('the eye-facing clock includes seconds',()=>{
+  const {s}=rig()
+  assert.match(whereText(s,'Leo'),/It is .*\b\d\d:\d\d:\d\d o’clock/)
+})
+test('a look-only order without reply words remains open for a real answer',async()=>{
+  const {s,life}=rig({hear:order([{do:'look',at:'piano'}],'look at the piano',{reply:''})})
+  life.hear('Leo','Room','look at the piano','Leo')
+  for(let i=0;i<5;i++)await Promise.resolve()
+  assert.equal(s.minds.Leo.doing?.fin,false)
+})
+test('private completion history names the private task',async()=>{
+  const {s,life,run}=rig()
+  life.order('Leo',{text:'close the secret journal',steps:[{do:'jump',times:1}],fin:true,secret:true})
+  await run(20)
+  assert.ok(s.minds.Leo.story.some(row=>/private task.*own steps/.test(row)),s.minds.Leo.story)
 })
 test('a pen in the hand goes back by itself when they go to the piano, other things stay their decision',async()=>{
   const phrase=()=>({notes:[[60,0,1,80]],bpm:90,title:'Calm',then:'finished',say:''}),play={do:'start',activity:'music',idea:'calm',together:'alone'}

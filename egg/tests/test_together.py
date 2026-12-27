@@ -79,6 +79,16 @@ class TogetherTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "HH:MM:SS"):
             ability_together.clock({"do": "clap", "timing": {"at": "14:63"}}, ["Nia"])
 
+    def test_clear_no_wait_words_are_accepted_without_an_error(self):
+        for value in ("now", "right now", "immediate", "immediately", "at once", "straight away"):
+            row = {"do": "look", "target": "Nia", "timing": {"when": value}}
+            ability_together.clock(row, ["Nia"])
+            self.assertEqual(row.get("untimed"), value)
+            self.assertNotIn("timing", row)
+        row = {"do": "look", "target": "Nia", "timing": "immediate"}
+        ability_together.clock(row, ["Nia"])
+        self.assertEqual(row["untimed"], "immediate")
+
 
 if __name__ == "__main__":
     unittest.main()

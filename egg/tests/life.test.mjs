@@ -86,6 +86,7 @@ test('they draw their own strokes, look again and give the picture their own nam
   assert.deepEqual([...new Set(p.lines.map(l=>l[5].toFixed(4)))],['0.0254','0.0072'],'both brushes reach the board')
   assert.deepEqual([...new Set(p.lines.map(l=>l[4]))],['#d84b3c','#24323d'])
   assert.equal(turns.length,2);assert.equal(turns[0].image,undefined);assert.ok(turns[1].image&&/head: red, brush 9/.test(turns[1].done[0]))
+  assert.match(s.minds.Nia.story.join('\n'),/picture is now in the gallery.*board was cleared on purpose/s)
 })
 test('every hand movement stays on the part of the board an arm can reach',()=>{
   for(const hand of ['line','curve','round','box','fill round','fill box','dots'])for(const points of [[[0,0],[100,100]],[[50,50]],[[10,50],[90,50]],[[0,0],[0,100],[100,0],[100,100],[0,0]],[[-20,900],[50,-4]]])for(const brush of [1,10]){
