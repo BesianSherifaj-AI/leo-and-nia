@@ -120,7 +120,7 @@ function capture(s,n,d,cmd,arg){
     if(i<d.photos.length-12||size>420000){d.photos.splice(0,i+1);break}
   }
   d.app='Album';d.image=photo
-  return ok('Saved '+cmd+' #'+id+' in Album.')
+  return ok('Saved '+cmd+' #'+id+' in Album. Local only. To attach it use photo NAME '+id+'.')
 }
 // Start from an unlit board with three legal moves so every puzzle has a solution.
 function lights(d,arg){
@@ -177,7 +177,7 @@ function use(s,n,d,cmd,arg){
     if(cmd==='voice'&&!body)return fail('Give words for the voice note.')
     const m=send(s,n,to,pic?rest.slice(1).join(' '):body,pic?.photo,cmd==='voice')
     conversation(s,n,d,to,false)
-    return ok('Sent #'+m.id+' to '+m.to.join(', ')+'.')
+    return ok('Sent #'+m.id+' to '+m.to.join(', ')+'. '+(m.picture?'Picture attached.':m.voice?'Voice note.':'Text only. No attachment.'))
   }
   if(cmd==='view'||cmd==='play'){
     const m=mailbox(s,n).find(q=>q.id===+arg)

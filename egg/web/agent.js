@@ -303,6 +303,7 @@ export const pantryText=s=>Object.entries(s.pantry||{}).filter(([,n])=>n>0).map(
 // ---------- From a step to engine work ----------
 // Returns a job: {text, ops} for the body, or one of {say, ask, write, wait, begin}.
 import {phoneSteps} from './phone.js'
+import {refused} from './workFeedback.js'
 export function compile(s,n,step){
   if(step.do==='phone')return {text:'phone',ops:phoneSteps(s,n,step.command)}
   const p=s.people[n],pre=[],named=v=>text(v,40),up=()=>{if(p.seated||p.sitProgress)pre.push({op:'stand'});if(p.ground)pre.push({op:'getup'});if(p.ride)pre.push({op:'off'})}
@@ -379,7 +380,7 @@ export function compile(s,n,step){
     case 'ride':{const f=find(step.what);if(!f.thing)return {text:'ride',ops:[],result:'There is nothing like that to ride',bad:true};if(p.ride===f.id)return {text:'ride '+step.what,ops:[],result:'Already on it'};up();return job('get on '+f.thing.name,[{op:'ride',id:f.id}])}
     case 'garage':case 'road':return job(step.do+' '+step.kind,[{...step,op:step.do}])
     case 'passenger':return job('ride beside driver',[{op:'ride',id:find(step.what).thing?.id,to:step.what,passenger:true}])
-    case 'drive':return job(step.command||'drive to '+step.to,[{...step,op:'drive',to:step.to?ref(step.to):''}])
+    case 'drive':return job(step.command||'drive to '+(step.to||[step.x,step.z].join(', ')),[{...step,op:'drive',to:step.to?ref(step.to):''}])
     case 'get off':return p.ride?{text:'get off',ops:[{op:'off'}]}:{text:'get off',ops:[],result:'Not on anything'}
     case 'eat':return job('eat',[{op:'eat'}])
     case 'material':return job('material',[{op:'material',recipe:step.recipe}])
@@ -407,13 +408,15 @@ export const begins={draw:'draw',build:'build','outside build':'site',invent:'in
 const note=(a,line)=>{a.log=[...a.log,line].slice(-40);a.lines=(a.lines||0)+1}
 export function settle(a,r,s){
   const j=a.job;a.job=null;a.fails=0
-  note(a,'- '+j.text+': '+(r?.ok?'':'did not work. ')+text(r?.result||'done',170))
+  const op=j.ops?.at(-1),tool=op?.op==='phone'&&/^(select|move|copy|turn|size|delete|world)\b/i.test(op.script)?'world':op?.op||j.tool||a.kind
+  note(a,'- '+j.text+': '+(r?.ok?text(r.result||'done',360):'did not work. '+refused(a,tool,r?.result)))
   if(s&&a.kind==='site'){
     // The engine can succeed on only part of a batch. Read the actual cells,
     // never the wording of the error or the resident's description.
     if(!r?.ok||j.ops.some(op=>op.op==='blocks'&&op.list.some(([x,y,z,kind])=>(cell(s,x,y,z)?.[0]||'')!==(kind||''))))a.incomplete=true
   }
   a.good=r?.ok?(a.good||0)+1:a.good||0
+  a.lastFailed=!r?.ok
   if(!r?.ok){a.trouble=(a.trouble||0)+1;if(!j.keep){a.jobs=[];a.fin=false;a.then=null}}
 }
 function work(s,n,a,k){
@@ -425,6 +428,7 @@ function work(s,n,a,k){
   const step=a.jobs?.shift()
   if(!step)return null
   const j=step.do?compile(s,n,step):step
+  if(step.do)j.tool=step.do
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
   if(j.write){a.recorded=true;return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}}
@@ -647,7 +651,6 @@ export function openPolicies(k){
       if(p.held)return {fail:'The right hand is occupied: '+label(s,p.held)+'. Put it down first, then start again.'}
       if(a.then==='give up')return {fail:'No working design'}
       if(!a.moved&&(p.seated||p.ride||p.ground)){a.moved=true;return act(loose(p))}
-      if(a.trouble>2)return {fail:'It could not be put together here'}
       // Small things come out of the machine in the Egg.
       if(!a.moved2&&dist(p,{x:0,z:0})<7&&dist(p,stations.fabricator[0])>.35){a.moved2=true;return act([{op:'station',target:'fabricator'}])}
       return {need:'invent'}

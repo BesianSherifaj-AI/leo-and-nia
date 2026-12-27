@@ -1,8 +1,12 @@
 ﻿// Driven by mind_trials.py, one model call at a time, synthetic worlds only.
+import {installNodeModeller} from './node-modeller.mjs'
+import {inspectWork} from './mind_proof.mjs'
+import {setTimeout as delay} from 'node:timers/promises'
 import {createInterface} from 'node:readline'
 import {setImmediate as flush} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
+import {deflateSync} from 'node:zlib'
 import {phoneTrial,phoneProof} from './phone-trials.mjs'
 import {briefs,evidence} from './mind_creative.mjs'
 import {questions,prepareTrial,opticsPacket} from './vision-trials.mjs'
@@ -15,6 +19,22 @@ const {createWorld,tick,sense}=await web('engine'),{createLife}=await web('life'
 const {sheet,lines}=await web('sheet'),{runDevices}=await web('circuits'),{refreshSky}=await web('clock')
 const {step:express}=await web('express'),{follow}=await web('cues')
 const {runComputer,stepProgram}=await web('deskprogram')
+const {eyesOpen}=await web('senses')
+const {modelBusy}=await web('modeller').catch(()=>({modelBusy:()=>false}))
+const restore=installNodeModeller()
+// Workbench uses a browser canvas. Render the same packed geometry and camera
+// views directly in Node, only for a resident who can see the open Model window.
+async function modelView(s,n){
+  const model=s.modelDrafts?.[n]?.model
+  if(!model)return
+  const {renderModel,views}=await web('modellerRender')
+  const w=352,h=224,rgba=Buffer.alloc(4*w*h*4)
+  for(const [i,view] of views.entries()){
+    const pixels=renderModel(model,w,h,i?view:{...view,...s.desk?.doc?.view}).data
+    for(let y=0;y<h;y++)rgba.set(pixels.subarray(y*w*4,(y+1)*w*4),((y+(i>>1)*h)*w*2+(i%2)*w)*4)
+  }
+  return {width:w*2,height:h*2,rgba:deflateSync(rgba).toString('base64')}
+}
 const wishes={
   pcnotes:['computer','Save a Writer document named Roof containing the words glass and oak.'],
   pctable:['computer','Use Tables to put 12 in A1 and 7 in A2, then use a formula in B1 for their sum.'],
@@ -54,7 +74,13 @@ async function trial(id){
   for(const p of Object.values(s.people))p.away=false
   s.people.You.away=true
   if(kind==='eyes')prepareTrial(s,i)
-  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:['drawing','eyes'].includes(kind)&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
+  if(kind==='dress')s.cast[n].look.outfit=i===2?'sporty':'casual'
+  let driver=null,metres=0
+  if(kind==='roadtrip'){
+    const {startRoads}=await web('vehicle')
+    s.open=true;startRoads(s);Object.assign(s.people[n],{x:2.1,z:30,yaw:-Math.PI/2})
+  }
+  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:['drawing','eyes','own'].includes(kind)&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
     brain:(kind,c,first)=>new Promise((resolve,reject)=>requests.push({kind,c:structuredClone(c),first,resolve,reject})),
     picture:lines=>lines,eyes:(who,scope,req)=>kind==='eyes'&&who===n&&req?opticsPacket(s,i,req,calls.length):null,engaged:()=>false,changed(){}})
   if(kind==='phone'){
@@ -110,19 +136,24 @@ async function trial(id){
     m.initiative=s.settings.auto=true
   }
   refreshSky(s);sense(s)
-  const beginTime=s.time,limit=kind==='talk'?44:kind==='jump'||kind==='lever'?4:16
-  let firstAct,score,peakLight=0,speed=0,lastCommand='',repeats=0
-  const feedback=[],keys=[]
+  const beginTime=s.time,limit=kind==='talk'?44:kind==='jump'||kind==='lever'?4:opt.turnLimit||16
+  let firstAct,score,peakLight=0,speed=0
+  const feedback=[],keys=[],counts=new Map()
   let stop='world limit',selected=false,parted=null,chosen=0
   function step(){
+    for(let a=m.doing;a;a=a.under)if(a.refusals)counts.set(a,a.refusals)
     express(s,.1);follow(s,.1);tick(s,.1);life.step(.1)
     if(s.monitor?.running)stepProgram(s,.1)
     if(s.monitor?.key&&keys.at(-1)?.until!==s.monitor.key.until)keys.push({...s.monitor.key})
+    if(kind==='roadtrip'){
+      const car=s.things.find(t=>t.vehicle)
+      if(car?.rider===n){driver=n;metres=Math.max(metres,Math.hypot(car.x,car.z-30))}
+    }
     if(kind==='workshop')for(const t of s.things){
       speed=Math.max(speed,Math.abs(t.speedMps||0),Math.hypot(s.items[t.id]?.vx||0,s.items[t.id]?.vz||0))
       for(const v of Object.values(s.work?.devices?.[t.id]?.signals||{}))peakLight=Math.max(peakLight,v.lit||0)
     }
-    if(s.tune?.notes?.length&&(!score||s.tune.notes.length>score.notes.length))score=structuredClone(s.tune)
+    if(s.tune?.notes?.length&&(score?.id!==s.tune.id||score?.notes.length!==s.tune.notes.length||score?.at!==s.tune.at))score=structuredClone(s.tune)
     if(firstAct==null&&(s.people[n].action||s.monitor?.serial>(kind==='computer'&&i===2?1:0)||s.tune?.notes?.length||kind==='talk'&&s.caption))firstAct=s.time-beginTime
     if(s.caption&&!seen.has(s.caption.id)){
       seen.add(s.caption.id)
@@ -131,12 +162,12 @@ async function trial(id){
     }
   }
   while(s.time-beginTime<600){
+    while(modelBusy(s,n))await delay(5)
     if(requests.length){
       const q=requests.shift()
       const result=q.c.done?.at(-1)
       if(result&&feedback.at(-1)!==result)feedback.push(result)
       if(kind==='talk'&&q.kind==='memo'){q.reject(Error('Later.'));await flush();continue}
-      if(repeats>=3){stop='same command and result three times';break}
       if(q.kind==='memo'||calls.length>=limit||kind==='talk'&&calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=30){stop='turn limit';break}
       if(kind==='talk'&&parted!=null&&q.kind==='choose'&&++chosen>3){stop='after the talk';break}
       if(q.kind==='choose'&&kind!=='talk'){
@@ -145,7 +176,9 @@ async function trial(id){
       }
       const marks=q.kind==='stroke'&&Array.isArray(q.c.image)?q.c.image:undefined
       if(marks)delete q.c.image
-      send({id,kind:q.kind,c:q.c,lines:marks})
+      const modelImage=kind==='own'&&q.c.modelDraft&&opt.sees&&m.vision!==false&&eyesOpen(s,n)?
+        await modelView(s,n):undefined
+      send({id,kind:q.kind,c:q.c,lines:marks,modelImage})
       const r=await read()
       if(r.stop)return null
       const previews=r.previews||[],first=previews[0]?.ms
@@ -155,17 +188,11 @@ async function trial(id){
       }
       for(const preview of previews)q.first?.(preview.text)
       calls.push({kind:q.kind,name:q.c.name,ms:r.ms,first,reply:structuredClone(r.reply),error:r.error})
-      if(r.reply?.program)programs.push(r.reply.program)
+      if(r.reply?.do==='run'&&(r.reply.program||q.c.program))programs.push(r.reply.program||q.c.program)
       if(r.error){
         q.reject(Error(r.error));await flush()
         if(kind==='talk'&&m.doing&&calls.slice(-3).filter(c=>c.error).length<3)continue
         stop='invalid answer';break
-      }
-      if(['code','site','phrase'].includes(q.kind)){
-        const {say,think,see,edits,...work}=r.reply
-        const command=JSON.stringify([work,result])
-        repeats=command===lastCommand?repeats+1:1
-        lastCommand=command
       }
       q.resolve(r.reply);await flush()
     }
@@ -196,12 +223,19 @@ async function trial(id){
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),
     printer:s.grid.makes.some(a=>a.by===n&&a.printed&&a.done)&&cells.length>0&&!s.prints?.length,
     music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=8,reply:calls.some(q=>q.kind==='reply')}
-  return {id,kind,stop,parted,choicesAfter:parted!=null?calls.slice(parted).filter(c=>c.kind==='choose').length:0,proof:brief?null:proof[kind],brief,firstAct,total:s.time-beginTime,lit,blocks:cells.length,ops,words,calls,feedback,keys,peakLight,speed,
-    tasks:m.tasks.map(t=>[t.status,t.result]),artifact:kind==='phone'?phoneProof(s):evidence(kind,i,s,n,ops,programs,score),errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
+  const artifact=['phone','message'].includes(kind)?phoneProof(s):evidence(kind,i,s,n,ops,programs,score)
+  if(kind==='roadtrip'){
+    const t=s.things.find(q=>q.vehicle)
+    Object.assign(artifact,{driver,metres,x:t?.x,z:t?.z,speed:t?.v,goal:[0,36+i*2]})
+  }
+  const failures=Math.max(ops.filter(o=>!o.ok).length,[...counts.values()].reduce((a,b)=>a+b,0))
+  const checks=inspectWork({kind,i,s,n,m,calls,ops,keys,artifact,stop,failures})
+  return {id,kind,stop,parted,choicesAfter:parted!=null?calls.slice(parted).filter(c=>c.kind==='choose').length:0,proof:brief||kind==='phone'?checks:proof[kind],checks,brief,firstAct,total:s.time-beginTime,lit,blocks:cells.length,ops,words,calls,feedback,keys,peakLight,speed,
+    tasks:m.tasks.map(t=>[t.status,t.result]),artifact,errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
 }
 for(const id of opt.cases){
   const result=await trial(id)
   if(!result)break
   send({result})
 }
-process.stdin.destroy()
+restore();process.stdin.destroy()

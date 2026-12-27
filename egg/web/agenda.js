@@ -5,6 +5,7 @@ import {isMachine} from './circuits.js'
 import {owner,kindOf} from './engine.js'
 import {plot,stations,landmarks,boardSpots,seeds,moods,emotes} from './places.js'
 import {settle as settleJob,openPolicies} from './agent.js'
+import {refused} from './workFeedback.js'
 import {modelBusy,modelTurn} from './modeller.js'
 import {startTyping,deskAction,recordScreen} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
@@ -151,8 +152,8 @@ export function finishDoing(s,n,ok=true){
     if(ok)u.recorded=true
     u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
     if(!ok){u.jobs=[];u.fin=false;u.then=null;
-      // The first time they hear why and decide how to go on. A second failure ends the work.
-      if(!u.mine||(u.misses=(u.misses||0)+1)>1)u.failure=a.why||'The chosen activity did not finish.'}
+      if(u.mine)u.log[u.log.length-1]=refused(u,a.kind,u.log.at(-1))
+      if(!u.mine)u.failure=a.why||'The chosen activity did not finish.'}
   }
 }
 

@@ -8,6 +8,19 @@ const q=new URLSearchParams(location.search).get('marks')
 const data=q?new Response(new Blob([Uint8Array.from(atob(q.replaceAll('-','+').replaceAll('_','/')),ch=>ch.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))):null
 const field=data?await data.json():[]
 if(Array.isArray(field))document.body.append(patternCanvas(field,innerWidth))
+else if(field.modelSource){
+  const {runModel}=await import('../../web/modellerRun.js')
+  const {renderModel,views}=await import('../../web/modellerRender.js')
+  const model=await runModel({source:field.modelSource})
+  const canvas=document.createElement('canvas'),w=innerWidth/2,h=innerHeight/2
+  canvas.width=innerWidth;canvas.height=innerHeight
+  const ctx=canvas.getContext('2d')
+  for(const [i,view] of views.entries()){
+    const {data}=renderModel(model,w,h,view)
+    ctx.putImageData(new ImageData(data,w,h),i%2*w,Math.floor(i/2)*h)
+  }
+  document.body.append(canvas)
+}
 else{
   const {drawPixels}=await import('../../web/pixels.js')
   const canvas=document.createElement('canvas')

@@ -15,6 +15,7 @@ const round=x=>Math.round(x*10000)/10000
 export function pigment(value){
   const name=String(value).trim().toLowerCase()
   if(/^#[a-f\d]{6}$/.test(name))return name
+  if(/^#[a-f\d]{3}$/.test(name))return '#'+[...name.slice(1)].map(c=>c+c).join('')
   if(Object.hasOwn(Color.NAMES,name))return '#'+Color.NAMES[name].toString(16).padStart(6,'0')
   bad('Unknown colour '+name+'. Use #rrggbb or a CSS colour name.')
 }
