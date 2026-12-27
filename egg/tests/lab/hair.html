@@ -35,6 +35,14 @@ picture.render=(a,c,dt)=>{
 s.sky={...s.sky,hour,weather:'clear',wind:0}
 if(q.has('wind'))s.sky.wind=Number(q.get('wind'))
 picture.light.set({s:{sky:{hour,weather:'clear'}},focus:aim})
+// Exercise the normal joint and hair solvers through a fast turn mid-stride.
+if(q.has('turnWalk')){
+  const motion=people[0].motion, update=motion.update.bind(motion)
+  motion.update=(p,info)=>{
+    p.joints={...p.joints,headYaw:-44+89*T.MathUtils.smoothstep(info.t,.27,.67)}
+    update(p,info)
+  }
+}
 window.lab.step(0)
 await picture.settled()
 if(q.has('time'))window.lab.step(Number(q.get('time')))
