@@ -1522,7 +1522,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(r.ask){
         if(secret){m.error='Cannot send a private instruction to a peer.';m.doing.log?.push('- '+m.error)}
         else{tell(n,r.ask,null,r.show);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
-      }else if(r.tell||r.show)deliver(n,secret?n:'Room',r.tell,{...r,task:root(m.doing)?.row})
+      }else if(r.tell||r.show)deliver(n,secret?n:'Room',r.tell,r.show)
       if(r.write)remember(n,r.write,secret)
       if(r.begin){nest(n,{...r.begin,screen:job?.screen});hold[n]=s.time+.1;changed();continue}
       if(r.say&&demo())tell(n,canned(n,r.say,{title:m.doing.title||m.doing.idea||'it'}))
