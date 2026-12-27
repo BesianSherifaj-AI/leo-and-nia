@@ -50,21 +50,21 @@ export function sportsLayer(o){
     shader.vertexShader='attribute float _shorts; varying float isShorts;\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\nisShorts=_shorts;')
     shader.fragmentShader='uniform vec3 shortsTone; varying float isShorts;\n'+shader.fragmentShader
-      .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,shortsTone,isShorts);')
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );',
+        'vec4 diffuseColor = vec4(mix(diffuse,shortsTone,isShorts),opacity);')
   }
   m.customProgramCacheKey=()=>key+'-studioCloth'
 }
 
 // Free hands hang relative to the fitted shoulder. A working palm, an
 // explicit pole, a held object or a gesture always belongs to the IK solver.
-export function restingArms(bones,rest){
+export function restingArms(bones,rest,marks){
   const settle=['_l','_r'].map((k,index)=>{
     const clav=bones['clavicle'+k],a=bones['upperarm'+k],b=bones['lowerarm'+k],hand=bones['hand'+k]
     const side=index?'right':'left',sign=index?1:-1
     const inverse=clav.parent.getWorldQuaternion(new Quaternion()).invert()
     const axis=new Vector3(0,0,sign).applyQuaternion(inverse)
     const bindUp=new Vector3(0,1,0).applyQuaternion(inverse)
-    const freeDigits=Object.values(bones).filter(bone=>bone.name.endsWith(k)&&/^(index|middle|ring|pinky|thumb)_/.test(bone.name))
     const start=rest[clav.name].q
     const arm=start.clone().multiply(rest[a.name].q)
     const fore=arm.clone().multiply(rest[b.name].q)
@@ -75,15 +75,24 @@ export function restingArms(bones,rest){
       to.set(sign*x,-1,z).normalize().applyQuaternion(inverse)
       return rotation.premultiply(q.setFromUnitVectors(direction,to))
     }
-    target(arm,rest[b.name].p,.118,.064)
-    target(fore,rest[hand.name].p,.161,-.164)
-    target(palm,rest['middle_01'+k].p,.105,-.248)
+    const narrow=rest[a.name].at.y<1.37
+    target(arm,rest[b.name].p,narrow?.136:.118,.064)
+    target(fore,rest[hand.name].p,narrow?.225:.186,-.157)
+    target(palm,rest['middle_01'+k].p,narrow?.102:.063,-.349)
+    // Roll about the aimed middle finger. Projecting first preserves the wrist angle.
+    const pad=marks?.['palmNormal'+k]
+    if(pad){
+      const inside=new Vector3(-sign,0,.12).applyQuaternion(inverse).projectOnPlane(to).normalize()
+      const now=new Vector3().fromArray(pad).applyQuaternion(palm).projectOnPlane(to).normalize()
+      palm.premultiply(q.setFromUnitVectors(now,inside))
+    }
     const inverseStart=start.clone().invert()
     const B=arm.clone().invert().multiply(fore)
     const H=fore.clone().invert().multiply(palm)
     return p=>{
       if(!p||(p.crouch>0&&!p.sitProgress)||p.action?.op==='crouch'||p.motor?.[side]?.busy||p.elbows?.[side]||p.gesture?.[side]||p.goals?.[side]||
           p.held||p.heldLeft||p.brace||p.ride||p.ground||p.motor?.instrument)return
+      if(p.joints?.[side+'Wrist'])return
       const drive=p.motor?.drive||0
       const quiet=(p.motor?.pose?.stance||0)*(1-Math.min(1,drive))
       if(quiet>.001){
@@ -94,7 +103,6 @@ export function restingArms(bones,rest){
         q.setFromUnitVectors(bindUp,direction)
         q.multiply(arm).premultiply(inverseStart)
         a.quaternion.slerp(q,quiet)
-        for(const digit of freeDigits)digit.quaternion.slerp(rest[digit.name].q,quiet*.6)
         b.quaternion.slerp(B,quiet)
         hand.quaternion.slerp(H,quiet)
       }

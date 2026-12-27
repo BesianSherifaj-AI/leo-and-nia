@@ -14,8 +14,6 @@ globalThis.fetch=async r=>{
   const url=new URL(r.url||r)
   if(url.protocol==='blob:')return request(r)
   if(url.protocol!=='file:')throw Error('Local assets only')
-  const file=url.pathname.split('/').pop()
-  if(/^head-(leo|nia)\.glb$/.test(file))return new Response(await readFile('../share/person2/'+file))
   return new Response(await readFile(url))
 }
 const pair=await fixture(new Scene(),'casual',{createHair:null,skinMaterial:null})

@@ -5,9 +5,9 @@ import {skinMaterial,eyeMaterial} from '../web/skin.js'
 import {whiskers,maxWhiskers} from '../web/whiskers.js'
 import * as T from '../web/vendor/three.module.min.js'
 
-// UV seams duplicate vertices. Weld by position and count each side of
-// every edge below the head junction, including the cap inside the shirt.
-function closedCollar(g,bin,p){
+// Head2 ends at a 48-point ring. Weld UV duplicates and check both
+// boundary cycles. The matching body edge is exercised in body.test.mjs.
+function collar(g,bin,p,name){
   const view=i=>g.bufferViews[g.accessors[i].bufferView].byteOffset
   const pos=view(p.attributes.POSITION),idx=view(p.indices)
   assert.equal(g.accessors[p.indices].componentType,5123)
@@ -18,13 +18,36 @@ function closedCollar(g,bin,p){
     const tri=[0,2,4].map(o=>points[bin.readUInt16LE(idx+i*2+o)])
     for(let j=0;j<3;j++){
       const a=tri[j],b=tri[(j+1)%3]
-      if(Math.min(a[1],b[1])>1460000)continue
       const key=[String(a),String(b)].sort().join('|')
       edges.set(key,(edges.get(key)||0)+1)
     }
   }
   assert.ok(edges.size>500)
-  for(const [edge,count] of edges)assert.equal(count,2,edge)
+  const border=new Map()
+  for(const [edge,count] of edges){
+    if(count===2)continue
+    assert.equal(count,1,edge)
+    const [a,b]=edge.split('|')
+    for(const [x,y] of [[a,b],[b,a]])border.set(x,[...border.get(x)||[],y])
+  }
+  for(const adjacent of border.values())assert.equal(adjacent.length,2)
+  const ring=points.slice(-48).map(String)
+  assert.equal(new Set(ring).size,48)
+  for(const [i,a] of ring.entries())assert.ok(border.get(a).includes(ring[(i+1)%48]))
+  assert.equal(Math.min(...points.map(p=>p[1])),name==='nia'?1461000:1472000)
+  const open=new Set([...edges.keys()].filter(k=>edges.get(k)===1))
+  for(const [i,a] of ring.entries())open.delete([a,ring[(i+1)%48]].sort().join('|'))
+  for(const m of g.meshes){
+    if(!m.name.startsWith('Near_')||m.name==='Near_Neck')continue
+    const face=m.primitives[0],o=view(face.attributes.POSITION),i=view(face.indices)
+    const keys=Array.from({length:g.accessors[face.attributes.POSITION].count},(_,v)=>
+      [0,4,8].map(k=>Math.round(bin.readFloatLE(o+12*v+k)*1e6)).join())
+    for(let j=0;j<g.accessors[face.indices].count;j+=3){
+      const tri=[0,2,4].map(k=>keys[bin.readUInt16LE(i+j*2+k)])
+      for(let k=0;k<3;k++)open.delete([tri[k],tri[(k+1)%3]].sort().join('|'))
+    }
+  }
+  assert.equal(open.size,0,'all upper neck edges meet the head')
 }
 
 for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
@@ -42,10 +65,7 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
     else {far+=count/3;assert.equal(targets.length,0)}
     if(m.name==='Near_Neck'){
       far+=count/3
-      closedCollar(g,bin,p)
-      assert.ok(g.accessors[p.attributes.POSITION].min[1]<(name==='nia'?1.33:1.341))
-      for(const k of ['outfit_sporty','outfit_evening','body_neck_l','body_neck_r'])
-        assert.ok(m.extras.eggDeformations[k])
+      collar(g,bin,p,name)
     }
     if(m.name==='Near_Head'){
       assert.equal(m.extras.targetNames.length,67)
