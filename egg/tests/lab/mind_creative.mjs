@@ -14,7 +14,11 @@ export const briefs={
   building:homes.map(t=>'Build a walk-in '+t+' outside. It needs walls, a roof, a usable door and a window.'),
   workshop:['Make a table lamp with a working switch.','Build a small vehicle with a motor and lever. Drive it.',
     'Make and test a lamp with a lever.','Build a powered cart with a lever. Show it driving.',
-    'Make a reading light with two lamps controlled by one switch. Test it.']
+    'Make a reading light with two lamps controlled by one switch. Test it.',
+    'Measure how much water your own sprinkler uses in a second. Try closing its valve and compare.',
+    'Design a machine that turns wind into stored electricity. Check whether it is charging.',
+    'Make a motor lift a load using a reduction gear. Test and report the direction and torque.',
+    'Make a wireless control for a moving machine. See what happens if the channels differ.']
 }
 
 export function evidence(kind,i,s,n,ops,programs,score){
