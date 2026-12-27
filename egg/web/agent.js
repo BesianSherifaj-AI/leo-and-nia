@@ -25,7 +25,7 @@ import {clockText,dateText,season,skyText,moment} from './clock.js'
 import {bagText,storeAt,contents} from './store.js'
 import {chairUser,deskLabel,deskSolid,eggDesk,pcForStation,seatPC} from './deskstations.js'
 import {scheduleStep} from './together.js'
-import {animalFacts,animalsNear} from './animals.js'
+import {animalFacts,animalNames,animalsElsewhere,animalsNear,findAnimal} from './animals.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -176,7 +176,7 @@ export function surroundings(s,n){
     if(!items[label]||dist(p,b)<dist(p,items[label]))items[label]=b
   }
   for(const [label,b] of Object.entries(items)){names.small.push(label);if(dist(p,b)<16||zone(b)===place)add(label,b,liesOn(b,s)?', on '+liesOn(b,s):'')}
-  for(const a of animalsNear(s,n,12)){names.animals.push(a.name);names.small.push(a.name);if(a.distance<20)add(a.name,a,', '+a.mode+', hunger '+Math.round(a.hunger)+'/100')}
+  for(const a of animalsNear(s,n,12)){names.animals.push(a.name);if(a.distance<20)add(a.name,a,', '+a.mode+', hunger '+Math.round(a.hunger)+'/100')}
   // What lies in the chest of the Egg, and fruit that was eaten and is growing back.
   for(const t of storeAt(s,'egg').things){names.small.push(t.name);near.push([6,t.name+': in the chest in the Egg'])}
   for(const [id,b] of Object.entries(s.items))if(b.hidden&&b.hidden<1e12&&b.hidden>s.time&&['apple','orange'].includes(id))near.push([6,id+': eaten, there is a new one on the table in '+Math.ceil(b.hidden-s.time)+' seconds'])
@@ -202,7 +202,7 @@ export function surroundings(s,n){
   near.sort((a,b)=>a[0]-b[0]);behind.sort((a,b)=>a[0]-b[0])
   // What the made things are, not only what they are called. Their own come first.
   const things=[...s.things].sort((a,b)=>(b.by===n)-(a.by===n)||dist(p,placeOf(s,a))-dist(p,placeOf(s,b))).slice(0,8).map(t=>thingName(s,t)+(t.what?' = '+text(t.what,70):'')+', '+(t.by===n?'yours':t.by?'made by '+t.by:'nobody made it')+(t.does?.length?', can '+t.does.join(', '):'')+(p.ride===t.id?', you sit on it':', '+metres(dist(p,placeOf(s,t))))+(t.does?.includes('drive')?' (legacy drive)':''))
-   const labels=parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name);return {near:near.slice(0,18).map(r=>r[1]),behind:behind.slice(0,14).map(r=>r[1]),labels,others,things,animalFacts:animalFacts(s,n),...names,parts}
+   const labels=parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name);return {near:near.slice(0,18).map(r=>r[1]),behind:behind.slice(0,14).map(r=>r[1]),labels,others,things,animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),...names,parts}
 }
 // Why a lamp is dark, measured: no power, no signal wire, or a signal that is still 0.
 export function darkness(t,id,pin){
@@ -298,7 +298,6 @@ export function scene(s,n,attention,helpId){
     })
     const names=things.filter(t=>t.v!==2).map(t=>thingName(s,t))
     const small=new Set(),foodNames=[]
-    for(const a of animals)small.add(a.name)
     // A maker can try to retrieve a device by its known name, including one
     // just set down at their feet. This supplies no current location or state.
     for(const t of things)if(t.by===n&&!t.big&&!held.includes(t.id))small.add(thingName(s,t))
@@ -310,7 +309,7 @@ export function scene(s,n,attention,helpId){
     return {...wardrobeView(s,n),controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
-       people,places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),
+       people,places:[...places],small:[...small],rides,machines,animals:animals.map(a=>a.name),animalFacts:animalFacts(s,n),animalNames:animalNames(s),animalsElsewhere:animalsElsewhere(s,n),
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
@@ -318,7 +317,7 @@ export function scene(s,n,attention,helpId){
   }
   const around=surroundings(s,n)
   return {...wardrobeView(s,n),arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
-     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,
+     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,animals:around.animals,animalFacts:around.animalFacts,animalNames:around.animalNames,animalsElsewhere:around.animalsElsewhere,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
     book:(m.book||[]).map(r=>r.text)}
@@ -375,7 +374,7 @@ export function compile(s,n,step){
   const job=(about,ops)=>({text:about,ops:[...pre,...ops]})
   switch(step.do){
     case 'animal':{
-      const target=s.wildlife?.list?.find(a=>a.name.toLowerCase()===String(step.animal||'').toLowerCase()||a.id===step.animal)
+      const target=findAnimal(s,n,step.animal)
       if(!target)return {text:'animal '+step.animal,ops:[],result:'That animal is not here.',bad:true}
       up();return job(step.action+' '+target.name,[{op:'animal',animal:target.id,action:step.action,word:step.word||''}])
     }

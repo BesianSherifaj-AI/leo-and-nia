@@ -1,5 +1,6 @@
 // From what a resident wrote in brackets to places in the world. "look at Leo" follows Leo until it
 // ends, "point at the piano" finds the direction, and a lean moves the real upper body.
+import {animalSpot,findAnimal} from './animals.js'
 import {placeOf} from './open.js'
 import {worldLandmarks,boardSpots} from './places.js'
 import {indoors} from './agent.js'
@@ -32,6 +33,7 @@ export function whereIs(s,n,name){
   const made=s.grid?.makes?.filter(m=>m.name&&like(m.name)).at(-1);if(made)return ()=>({x:(made.x+made.w/2)*B,y:2,z:(made.z+made.d/2)*B})
   const inside=Object.entries(indoors).find(([k])=>like(k));if(inside)return ()=>({x:inside[1][0],y:1,z:inside[1][1]})
   const board=/board/.test(t)&&boardSpots?.find(b=>/garden/.test(t)?b.id==='garden':b.id!=='garden');if(board)return ()=>({x:board.x,y:1.5,z:board.z})
+  const pet=findAnimal(s,n,t);if(pet)return ()=>animalSpot(s,n,pet)
   const land=Object.entries(worldLandmarks(s)).find(([k])=>like(k))
   // The walls are glass. A window is the nearest way to look out.
   if(!land&&/^(?:windows?|glass|outside|view|rain|weather|landscape|horizon|hills?)$/.test(t)){

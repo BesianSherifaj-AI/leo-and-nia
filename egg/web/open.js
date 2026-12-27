@@ -42,7 +42,7 @@ import {soundMade,useMadeLibrary} from './imports.js'
 import {isLocked} from './locks.js'
 import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
-import {animalCommand} from './animals.js'
+import {animalCommand,animalSpot,findAnimal} from './animals.js'
 export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
 // Work that happens inside the Egg. The way there is walked first.
@@ -104,6 +104,7 @@ export function whereIs(s,n,ref){
   const p=s.people[n],raw=text(ref,40),t=raw.toLowerCase().replace(/^(the|a|an|my|our)\s+/,'').replace(/^(host|me|user|boss)$/,'you')
   for(const [who,q] of Object.entries(s.people))if(who.toLowerCase()===t)return q.away?null:{x:q.x,y:q.y+1.2-q.crouch,z:q.z,near:.95,name:who,kind:'person',who}
   if(t==='here'||t==='self')return {x:p.x,y:p.y,z:p.z,near:.5,name:'here',kind:'spot'}
+  const pet=!(s.things||[]).some(g=>g.id===t||g.name.toLowerCase()===t)&&findAnimal(s,n,t);if(pet)return animalSpot(s,n,pet)
   const thing=(s.things||[]).filter(g=>g.id===t||g.name.toLowerCase()===t||g.name.toLowerCase().includes(t)&&t.length>3).sort((a,b)=>dist(p,placeOf(s,a))-dist(p,placeOf(s,b)))[0]
   if(thing){const q=placeOf(s,thing);return {x:q.x,y:q.y+.1,z:q.z,near:thing.big?thing.big*.5+.55:.7,name:thing.name,kind:'thing',id:thing.id}}
   const ball=/^(soccer ball|football|foot ball)$/.test(t)?'football':/^basket ?ball$/.test(t)?'ball':t==='ball'&&zone(p)!=='in'?'football':t
@@ -336,10 +337,14 @@ export function open(s,n,p,a,dt,end,k){
   if(a.run){const paid=drain(s,n,'run',dt);if(!paid.ok){a.run=false;a.runEnded=true;a.runDisabled=!!paid.disabled;run=walkPace}}
   switch(a.op){
     case 'animal':{
-      const target=s.wildlife?.list?.find(q=>q.id===a.animal||q.name.toLowerCase()===String(a.animal||'').toLowerCase())
+      const target=findAnimal(s,n,a.animal)
       if(!target)return fail('No animal named “'+String(a.animal||'').slice(0,40)+'” is here.')
-      const radius=['call','tell'].includes(a.action)?12:1.45
-      if(dist(p,target)>radius){const there=walk(s,n,p,a,target,radius,dt,k);if(there===false)return fail('No open path to '+target.name);if(!there)return}
+      const spot=animalSpot(s,n,target),seen=spot.kind==='animal',radius=!seen?spot.near:['call','tell'].includes(a.action)?12:1.45
+      if(dist(p,spot)>radius){
+        a.lasts??=tripDistance(p,spot)/walkPace*2.2+25;a.limit=a.lasts+2
+        const there=walk(s,n,p,a,spot,radius,dt,k);if(there===false)return fail('No open path to '+spot.name+'. '+p.touch);if(!there)return
+      }
+      if(!seen)return fail('Reached '+spot.name+'. '+target.name+' is not in view from here.')
       const result=animalCommand(s,n,{action:a.action,animal:target.id,word:a.word,food:a.food,item:p.held||p.heldLeft})
       if(result.ok)restoreFocus(s,n,'animal',1)
       return end(result.ok,result.text)

@@ -24,6 +24,7 @@ const foodStarts=[
 ]
 const key=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ')
 const alive=a=>a&&a.kind&&!a.released
+const kindWords={hen:'hen',hens:'hen',chicken:'hen',chickens:'hen',cock:'cock',rooster:'cock',cockerel:'cock',dog:'dog',dogs:'dog',cat:'cat',cats:'cat',bird:'bird',birds:'bird',fish:'fish',fishes:'fish'}
 const nameOf=(s,id)=>s.wildlife?.list?.find(a=>a.id===id||key(a.name)===key(id))
 const dayOf=s=>Math.floor((s.time*(s.sky?.rate||1)+(s.sky?.hour||0)*60)/1440)
 const visibleLine=(s,a,b)=>{
@@ -191,6 +192,34 @@ function visibleAnimal(s,n,a){
 export function animalsNear(s,n,limit=12){
   initAnimals(s);const p=s.people?.[n];if(!p)return []
   return s.wildlife.list.filter(a=>visibleAnimal(s,n,a)).map(a=>({...a,distance:Math.hypot(p.x-a.x,p.z-a.z)})).sort((a,b)=>a.distance-b.distance).slice(0,limit)
+}
+// Whoever lives here knows the animals by name and kind and where they usually are.
+export function findAnimal(s,n,ref){
+  const p=s.people?.[n],t=key(ref).replace(/^(?:the|a|an|my|our) /,''),live=(s.wildlife?.list||[]).filter(alive)
+  if(!p||!t)return null
+  const named=live.find(a=>a.id===t||key(a.name)===t);if(named)return named
+  const kind=kindWords[t],rank=a=>(visibleAnimal(s,n,a)?0:1e6)+dist(p,a)
+  return live.filter(a=>a.kind===kind).sort((a,b)=>rank(a)-rank(b))[0]||null
+}
+// The exact spot belongs to the eyes. Out of view only the usual place is known.
+export function animalSpot(s,n,a){
+  if(visibleAnimal(s,n,a))return {x:a.x,y:(a.y||0)+.3,z:a.z,near:a.kind==='fish'?pond.r+.6:1.1,name:a.name,kind:'animal',id:a.id}
+  const home=a.kind==='fish'?{x:pond.x,z:pond.z,near:pond.r+.6,name:'the pond'}:{...areaFor(a.kind),near:1.6,name:'the yard'}
+  return {...home,y:.4,name:home.name+' where '+a.name+' usually is',kind:'spot'}
+}
+// The names an answer may use, and one short line about those who are not in view.
+export function animalNames(s){
+  const live=(s.wildlife?.list||[]).filter(alive)
+  return [...new Set([...live.map(a=>a.name),...live.map(a=>a.kind)])].slice(0,48)
+}
+export function animalsElsewhere(s,n){
+  if(!s.wildlife?.enabled)return ''
+  const live=(s.wildlife.list||[]).filter(a=>alive(a)&&!visibleAnimal(s,n,a)),rows=[]
+  for(const kind of ['dog','cat','cock','hen','bird','fish']){
+    const all=live.filter(a=>a.kind===kind);if(!all.length)continue
+    rows.push((all.length===1?all[0].name+' ('+kind+')':all.length+' '+(kind==='fish'?kind:kind+'s'))+(kind==='fish'?' in the pond':''))
+  }
+  return rows.length?rows.join(', '):''
 }
 export function animalFacts(s,n){
   const rows=animalsNear(s,n,8).map(a=>a.name+' ('+a.kind+') '+a.distance.toFixed(1)+' m away, '+a.mode+', hunger '+Math.round(a.hunger)+'/100, sleep '+Math.round(a.sleep)+'/100'+(a.kind==='dog'?'; trust '+Math.round(a.trust?.[n]||0)+'/10, words '+(a.learned||[]).join(', '):''))
