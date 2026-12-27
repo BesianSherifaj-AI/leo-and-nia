@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp,createLamps} from './lamps.js'
 import {lots,plot} from './places.js'
 import {createVisibility} from './visibility.js'
 import {pass} from './post.js'
@@ -270,7 +271,7 @@ export function roomReflection(mat,amount){
 }
 
 function buildingLights(){
-  const lamps=[new T.PointLight(0xffcca0,0,6,2),new T.PointLight(0xffcca0,0,6,2)]
+  const lamps=[pointLamp(0xffcca0,0,6,2),pointLamp(0xffcca0,0,6,2)]
   let previous='',positions=[]
   function illuminate(s,camera,day,dt){
     const key=(s.world||[]).map(w=>w.id+'/'+w.lot+'/'+w.cells.length).join(',')
@@ -304,9 +305,9 @@ function buildingLights(){
 
 export function createLight(gl){
   const hemi=new T.HemisphereLight(),sun=new T.DirectionalLight(),far=new T.DirectionalLight(0xffffff,0)
-  const rim=new T.DirectionalLight(),buildings=buildingLights(),env=environment(gl),roomMix={value:0}
+  const rim=new T.DirectionalLight(),shared=createLamps(),buildings=buildingLights(),env=environment(gl),roomMix={value:0}
   const dir=v(),spot=v(),front=v(),offset=v(),sunset=colour(0xffac6a),noon=colour(0xffefda),moon=colour(0xa1bfff)
-  const lights=[sun,far,hemi,rim,...buildings.lamps]
+  const lights=[sun,far,hemi,rim,...buildings.lamps,...shared.pool]
   const windowAt=v().set(-5.1,2.42,4.32),bounceAt=v().set(.9,1.96,5.05)
   const windowTone=colour(0xfff4e0),evening=colour(0xffdcba)
   const dark={value:0},roomLights=[],glows=[]
@@ -472,6 +473,7 @@ export function createLight(gl){
     gl.shadowMap.autoUpdate=false
     gl.shadowMap.needsUpdate=sun.shadow.needsUpdate||far.shadow.needsUpdate
     buildings.illuminate(s,camera,day,dt)
+    shared.update(scene,cam)
     if(room&&scene.fog&&!practice){
       scene.fog.density*=1+.62*cloud+.52*(1-day)
       if(skyMesh?.material.uniforms?.top&&!lens){
@@ -504,6 +506,6 @@ export function createLight(gl){
   }
   return {sun,hemi,rim,roomMix,dark,room:env.room,roomReady:env.roomReady,prepareObject:child=>added({child}),windowAt,bounceAt,attach,prepare,focusDistance,ready:env.ready,mixer:env.mixer,get scene(){return world},
     draw(camera,render){return visible.draw(camera,dir,render,sceneState.closed)},
-    cut(){exposure=undefined;frame=0},set(state){sceneState=state},info:()=>({...env.info(),exposure,cloud,culledTriangles:visible.skipped}),
-    dispose(){world?.removeEventListener('childadded',added);cutouts.clear();env.dispose();for(const l of lights){l.removeFromParent();l.dispose?.()}}}
+    cut(){exposure=undefined;frame=0},set(state){sceneState=state},info:()=>({...env.info(),lamps:shared.info(),exposure,cloud,culledTriangles:visible.skipped}),
+    dispose(){world?.removeEventListener('childadded',added);cutouts.clear();env.dispose();shared.dispose();for(const l of lights){l.removeFromParent();l.dispose?.()}}}
 }

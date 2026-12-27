@@ -1,6 +1,7 @@
 // A flush inlay on the terrace. The curved, one-sided projection is transparent
 // from the doorway. Nothing here changes a person's pose or the walking surface.
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 
 const tau=Math.PI*2,centre=9.18,radius=1.55
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
@@ -181,7 +182,7 @@ function strips(marks){
 export function createStageView(scene,eyes=false){
   let root,floor,base,marks,rim,screen,last,soles
   // Keep the light count stable when the stage is folded away.
-  const key=new T.PointLight(0xffe6cf,0,5.6,1.7)
+  const key=pointLamp(0xffe6cf,0,5.6,1.7)
   key.position.set(-.85,3.15,centre+2.45);scene.add(key)
   const sole=new T.Object3D()
   function paint(w,h,draw){

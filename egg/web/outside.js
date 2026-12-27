@@ -21,6 +21,7 @@ import {isMachine} from './things.js'
 // The open land around the Egg: pitch, pond, fire pit, quarry, the garden board, the
 // blocks and every gadget. Display only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {pitch,boardSpots,landmarks,tarn,pond} from './places.js'
 import {thingSize} from './things.js'
 import {placedInstances} from './placedInstances.js'
@@ -236,7 +237,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
   function burst(p,color,n=150){const c=col(color);for(let i=0;i<n;i++){const a=rand()*TAU,u=Math.acos(2*rand()-1),w=5+rand()*3.4;sparks.push({x:p.x,y:p.y,z:p.z,vx:w*Math.sin(u)*Math.cos(a),vy:w*Math.cos(u),vz:w*Math.sin(u)*Math.sin(a),t:0,life:1.1+rand()*.9,r:c.r,g:c.g,b:c.b})}if(sparks.length>many)sparks=sparks.slice(-many)}
   const haloPos=new Float32Array(600*3),haloCol=new Float32Array(600*3),haloGeo=keep(new T.BufferGeometry());haloGeo.setAttribute('position',new T.BufferAttribute(haloPos,3));haloGeo.setAttribute('color',new T.BufferAttribute(haloCol,3))
   const halo=new T.Points(haloGeo,keep(new T.PointsMaterial({map:dot,size:2.1,vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.5})));halo.frustumCulled=false;fx.add(halo)
-  const lamps=[0,1,2].map(()=>{const l=new T.PointLight(0xffd9a0,0,8,1.7);site.add(l);return l}),tint=col('#fff')
+  const lamps=[0,1,2].map(()=>{const l=pointLamp(0xffd9a0,0,8,1.7);site.add(l);return l}),tint=col('#fff')
   function flying(s,dt,time,dark,camera){
     let a=0,b=0
     for(const q of s.darts||[]){

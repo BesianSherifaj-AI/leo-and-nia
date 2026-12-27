@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {equipment} from './arenaKit.js'
 import {siteOf} from './places.js'
 
@@ -284,9 +285,9 @@ export function createArena(scene){
     world.rotation.set(-pi/2,0,0);world.updateMatrix();pools.setMatrixAt(i,world.matrix)
   })
   root.add(pools)
-  const wash=new T.PointLight(0xffb974,0,14,2)
+  const wash=pointLamp(0xffb974,0,14,2)
   wash.position.set(0,2.55,-3.88);root.add(wash)
-  const glow=new T.PointLight(0xffdfaa,0,15,2)
+  const glow=pointLamp(0xffdfaa,0,15,2)
   glow.position.set(0,5.3,-.6);root.add(glow)
   const kit=equipment(scene,root)
   let last='',skin

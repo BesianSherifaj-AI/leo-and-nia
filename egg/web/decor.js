@@ -4,6 +4,7 @@ import {blockGeometry,detailPieces} from './blocks.js'
 // Everything the residents use and everything they have made, plus sky, weather
 // and light. Procedural and display-only. It reads the state and never edits it.
 import * as T from './vendor/three.module.min.js'
+import {lamp as pointLamp} from './lamps.js'
 import {solids,plot,hoop,gallerySlots,lots,surfaces,treeMask} from './places.js'
 import {createOutside} from './outside.js'
 import {galleryAt} from './boardview.js'
@@ -244,9 +245,9 @@ gl_FragColor=vec4(c,1.);
   parts.gallery=frames
 
   // ---------- Light ----------
-  const lampLight=new T.PointLight(0xffd9ae,8,9,1.1);lampLight.position.set(solids.lamp.x,1.66,solids.lamp.z);room.add(lampLight)
-  const hang=new T.PointLight(0xffdaab,20,14,1.6);hang.name='eggPendant';hang.position.set(0,3.46,0);room.add(hang)
-  const accents=[0,1].map(()=>{const l=new T.PointLight(0xffffff,0,9,1.6);room.add(l);return l})
+  const lampLight=pointLamp(0xffd9ae,8,9,1.1);lampLight.position.set(solids.lamp.x,1.66,solids.lamp.z);room.add(lampLight)
+  const hang=pointLamp(0xffdaab,20,14,1.6);hang.name='eggPendant';hang.position.set(0,3.46,0);room.add(hang)
+  const accents=[0,1].map(()=>{const l=pointLamp(0xffffff,0,9,1.6);room.add(l);return l})
   const strip=basic(0xffe6bd,{fog:false})
   const crown=torus(room,strip,0,7.5,0,1.52,.03);crown.rotation.x=PI/2;crown.castShadow=false
   const pendant=group(room,0,0,.4),globeMat=std(0xffffff,{emissive:0xffe2b0,emissiveIntensity:1.15,roughness:.3})

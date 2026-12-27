@@ -239,7 +239,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   // A separate neutral studio includes only the avatar and a continuous floor.
   // Switching modes hides the whole Egg, including normally unlabelled shadows.
   const cabinet=practiceOnly?null:createCabinet(scene,gl,options.eyes);
-  const egg=scene.children.filter(o=>!o.isLight);
+  const egg=scene.children.filter(o=>!o.isLight&&!o.isPointLight);
   const studio=group(scene);
   const ground=mesh(studio,new T.CircleGeometry(30,96),0xbfc9c5,0,0,0,false);
   ground.rotation.x=-PI/2;
