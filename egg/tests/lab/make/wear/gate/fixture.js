@@ -28,7 +28,7 @@ async function init(){
     model(n)?.traverseVisible(o=>{if(o.name.startsWith('Wear_'))list.push(o.name.slice(5))})
     return [...new Set(list)]
   }
-  function draw({who='Leo',distance=3,view='front',area,pose}={}){
+  function draw({who='Leo',distance=3,view='front',area,pose,film}={}){
     const p=s.people[who], h=who==='Leo'?1.8:1.68, side=-1
     let angle=view==='side'?side*Math.PI/2:view==='back'?Math.PI:view==='three'?-.55:0
     let center=new V(p.x,h*.506,p.z),height=2.06
@@ -45,15 +45,49 @@ async function init(){
       height=area==='shoe'?.49:.445
     }
     if(pose){
-      angle=Math.PI-p.yaw+({sitting:.82,squat:1.08,running:1.18,overhead:.27}[pose])
+      angle=Math.PI-p.yaw+({sitting:.82,squat:1.08,running:1.18,overhead:.27,walking:.38,lying:.58,kneel:.7}[pose])
       center.y=pose==='overhead'?1.11:pose==='sitting'?.67:pose==='squat'?.68:.9
       height=pose==='overhead'?2.56:pose==='running'?2.24:pose==='sitting'?1.97:1.80
     }
-    const direction=new V(Math.sin(angle),area==='shoe'?.24:pose?.07:0,Math.cos(angle)).normalize()
+    if(distance===1.6){
+      // W3 uses the same camera aim for both versions, including the seated poses.
+      const subject=model(who)
+      const joint=key=>subject?.getObjectByName(key)?.getWorldPosition(new V())
+      const hip=joint('pelvis')
+      if(hip){
+        const knees=joint('calf_l').lerp(joint('calf_r'),.5)
+        const chest=joint('upperarm_l').lerp(joint('upperarm_r'),.5)
+        angle=Math.PI-p.yaw+(view==='side'?-Math.PI/2:view==='back'?Math.PI:view==='three'?-.55:0)
+        if(area==='knee'){
+          center.copy(hip).lerp(knees,.78)
+          height=.99
+        }else if(area==='waist'){
+          center.copy(hip).lerp(chest,.24)
+          height=.89
+        }else if(area==='lap'){
+          center.copy(hip).lerp(knees,.48)
+          height=1.23
+          if(film==='run'&&view==='side'){
+            // Keep the front of the dress in frame at peak knee lift.
+            center.addScaledVector(new V(Math.sin(p.yaw),0,-Math.cos(p.yaw)),.085)
+            height=1.36
+          }
+        }else{
+          center.copy(chest)
+          center.y-=area==='neck'?.044:area==='arm'?.092:.184
+          height=area==='neck'?.71:area==='arm'?1.32:1.08
+        }
+      }
+    }
+    const direction=new V(Math.sin(angle),area==='shoe'?.24:pose==='lying'?.77:area==='lap'?.18:pose?.07:0,Math.cos(angle)).normalize()
     const pos=center.clone().addScaledVector(direction,distance)
     scene.setShot({pos,target:center,fov:2*Math.atan(height/(2*distance))*180/Math.PI,kind:'Live',type:'portrait'})
-    gateFrame(now+=1000/50)
+    // A comparison batch runs hundreds of simulation draws. Keep the
+    // requested quality on both exposures even under shared GPU load.
+    if(shotsHigh)scene.picture.setQuality('high')
+    gateFrame(now+=1000/(film?60:50))
   }
+  const shotsHigh=new URLSearchParams(location.search).has('fixedQuality')
   await scene.ready
   draw()
   await scene.picture.settled()
@@ -65,9 +99,15 @@ async function init(){
   const original=structuredClone(s.cast), defaults=Object.fromEntries(names.map(n=>[n,pieces(n)]))
   await report({defaults})
   const shots=await (await fetch('/shots')).json()
+  let reel,reelId
   async function capture(spec){
     const {who,ids,colours={},hour=14,pose}=spec
-    if(!pose && s.people[who].x!==-.80){
+    if(!spec.film&&!pose && (s.people[who].x!==-.80||spec.distance===1.6)){
+      if(spec.distance===1.6){
+        s.people=structuredClone(raw.people)
+        s.cast=structuredClone(original)
+        s.castRev=(s.castRev||0)+1
+      }
       for(const n of names){
         const p=s.people[n]
         Object.assign(p,n===who?{x:-.8,z:.15,yaw:Math.PI}:{x:.32,z:-.87,yaw:Math.PI})
@@ -82,13 +122,36 @@ async function init(){
     s.sky.hour=s.sky.light=hour
     if(change)scene.picture.light.cut()
     let expected=defaults[who]
-    if(ids){
+    if(spec.film){
+      const key=JSON.stringify([spec.film,ids,who,spec.view])
+      if(reelId!==key||spec.step<=reel.frame){
+        const {sequence}=await import('/sequence.js')
+        reel=sequence(engine,who,spec.film)
+        reelId=key
+        Object.assign(s.people[who==='Leo'?'Nia':'Leo'],{x:4,z:4})
+        const r=wear(s.cast[who],ids,colours)
+        if(!r.ok)throw Error(r.text)
+        s.castRev=(s.castRev||0)+1
+        s.people[who]=reel.p
+        for(let i=0;i<100;i++){
+          draw(spec)
+          if(i>=14&&ids.every(id=>pieces(who).includes(id)))break
+          if(i%4===0)await wait(18)
+        }
+        await scene.picture.settled()
+      }
+      expected=ids
+      while(reel.frame<spec.step){
+        reel.step();s.people[who]=reel.p;s.time=reel.s.time
+        draw(spec)
+      }
+    }else if(ids){
       const r=wear(s.cast[who],ids,colours)
       if(!r.ok)throw Error(r.text)
       expected=ids.filter(id=>!(ids.some(k=>kinds.get(k)==='outer') && kinds.get(id)==='top'))
       s.castRev=(s.castRev||0)+1
     }
-    if(pose){
+    if(pose&&!spec.film){
       if(!ids){
         s.cast=structuredClone(original)
         s.castRev=(s.castRev||0)+1
@@ -102,14 +165,29 @@ async function init(){
         sitting:[{op:'sit',target:'bench'},72],
         squat:[{op:'crouch',amount:.54},43],
         overhead:[null,30],
+        walking:[{op:'walk',amount:2},spec.step||49],
+        kneel:[null,30],lying:[{op:'sitdown'},170],
         running:[{op:'go',run:true,to:{x:0,z:-2},near:.1},who==='Leo'?44:52]
       }[pose]
-      if(act)engine.enqueue(tmp,who,[act])
+      if(act)engine.enqueue(tmp,who,pose==='lying'?[act,{op:'lie'}]:[act])
       for(let step=1;step<=steps;step++){
         engine.tick(tmp,1/60)
         if(step>steps-16){
           // The same world-space palm and normal targets as gate2-poses.
-          if(pose==='overhead'){
+          if(pose==='kneel'){
+            const leo=who==='Leo'
+            const crouch=leo?.442:.417
+            const q={...p,crouch,motor:{lean:.08,advance:.194*crouch/.64},feet:{},knees:{}}
+            for(const sign of [-1,1]){
+              const side=sign===1?'right':'left'
+              const at=(x,y,z)=>({x:p.x+x*sign,y,z:p.z-z})
+              q.feet[side]={...at(.12,.18,leo?-.545:-.497),yaw:0,roll:-1.83}
+              q.knees[side]=at(.117,.053,.03)
+              q[sign===1?'hand':'left']=at(.31,(leo?1.415:1.302)-crouch-.503,.151)
+              q.motor[side]={busy:true,normal:{x:-sign,y:0,z:0}}
+            }
+            s.people[who]=q
+          }else if(pose==='overhead'){
             const q={...p,motor:{...p.motor},elbows:{}}
             for(const sign of [-1,1]){
               q[sign>0?'hand':'left']={x:p.x+sign*(who==='Leo'?.24:.21),y:p.y+(who==='Leo'?2.17:2.03),z:p.z-.036}
@@ -123,22 +201,25 @@ async function init(){
       if(pose==='sitting'&&!p.seated||pose==='squat'&&p.crouch<.48||pose==='running'&&!p.action?.run)
         throw Error('Pose did not settle: '+pose+' '+JSON.stringify([p.seated,p.crouch,p.action?.op,p.action?.run]))
     }
-    draw(spec)
-    await scene.picture.settled()
-    await new Promise(requestAnimationFrame)
-    for(let i=0;i<120;i++){
-      if(scene.bodyReady(who)&&expected.every(id=>pieces(who).includes(id)))break
-      await wait(40);draw(spec)
-    }
-    if(!scene.bodyReady(who)||!expected.every(id=>pieces(who).includes(id)))throw Error('Missing pieces: '+who+' '+expected+' actual '+pieces(who))
-    if(change||ids||pose)for(let i=0;i<3;i++)draw(spec)
-    draw(spec)
-    if(pose==='overhead'){
-      for(const side of ['l','r']){
-        const hand=model(who).getObjectByName('hand_'+side).getWorldPosition(new V())
-        if(hand.y<1.64)throw Error('Insufficient overhead reach '+who+' '+side+' '+hand.y)
+    if(!spec.film){
+      draw(spec)
+      await scene.picture.settled()
+      await new Promise(requestAnimationFrame)
+      for(let i=0;i<120;i++){
+        if(scene.bodyReady(who)&&expected.every(id=>pieces(who).includes(id)))break
+        await wait(40);draw(spec)
+      }
+      if(!scene.bodyReady(who)||!expected.every(id=>pieces(who).includes(id)))throw Error('Missing pieces: '+who+' '+expected+' actual '+pieces(who))
+      if(change||ids||pose)for(let i=0;i<3;i++)draw(spec)
+      draw(spec)
+      if(pose==='overhead'){
+        for(const side of ['l','r']){
+          const hand=model(who).getObjectByName('hand_'+side).getWorldPosition(new V())
+          if(hand.y<1.64)throw Error('Insufficient overhead reach '+who+' '+side+' '+hand.y)
+        }
       }
     }
+    if(!expected.every(id=>pieces(who).includes(id)))throw Error('Film outfit did not load')
     const img=document.querySelector('#world').toDataURL('image/jpeg',.975)
     const metrics=[]
     const {motionMap}=await import('/wearMotion.js')
@@ -150,11 +231,13 @@ async function init(){
         q.fromBufferAttribute(ps,j);o.applyBoneTransform(j,q);o.localToWorld(q);c.add(q);count++
       }
       const row=o.geometry.attributes.seamAO.getX(0)>>8
-      const sample=motionMap.image.data.slice(row*52,row*52+(o.name==='Wear_summer-dress'?52:12))
+      const offset=row*motionMap.image.width*4
+      const sample=motionMap.image.data.slice(offset,offset+(o.name==='Wear_summer-dress'?52:12))
       metrics.push([o.name,o.geometry.index.count,o.frustumCulled,c.divideScalar(count).toArray().map(v=>+v.toFixed(3)),
         Array.from(sample,v=>+v.toFixed(3))])
     })
-    await report({img,spec,pieces:pieces(who),quality:scene.picture.info().quality,metrics})
+    const {quality,gpuMs}=scene.picture.info()
+    await report({img,spec,pieces:pieces(who),quality,gpuMs,metrics})
   }
   const panel=async()=>{
     const {dressingRoom}=await import('/wearpanel.js')
@@ -188,7 +271,7 @@ async function init(){
   addEventListener('message',async e=>{
     if(e.source!==parent||e.data!=='capture')return
     try{
-      const last=Math.min(cursor+12,shots.length)
+      const last=Math.min(cursor+24,shots.length)
       while(cursor<last){
         const spec=shots[cursor++]
         if(spec.panel)await panel()

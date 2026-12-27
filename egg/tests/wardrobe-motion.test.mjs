@@ -40,6 +40,11 @@ test('twenty independently posed residents share the same fabric and weave',asyn
     const start=row*motionMap.image.width*4
     assert.equal(motionMap.image.data[start+8],i%2)
     assert.equal(motionMap.image.data[start+9],0)
+    // The old palm slots now track shoulder and elbow on a shirt.
+    // The skirt still needs the original hand anchors and row width.
+    assert.equal(motionMap.image.width,13)
+    assert.equal(motionMap.image.data[start+12+4*4+1],i%2?1:-1)
+    assert.equal(motionMap.image.data[start+12+9*4+1],-1)
   }
   let drops=0
   material.addEventListener('dispose',()=>drops++)
