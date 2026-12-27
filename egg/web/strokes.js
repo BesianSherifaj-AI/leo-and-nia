@@ -32,15 +32,19 @@ export function written(t){
   if(Array.isArray(t?.group))t={...t,group:t.group.map(written)}
   const text=typeof t?.d==='string'?t.d.trim():''
   if(!text||text.length>2400||/^text\s/i.test(text))return t
+  // An unquoted path runs to the end of the text, spaces and all.
+  const bare=/^<?\s*path\s+d\s*=\s*([Mm][^"'=<>]*)$/i.exec(text)
+  if(bare)return {...t,d:bare[1].trim()}
   const op=/^<?\s*(path|line|rect|circle|ellipse|polygon)\b/i.exec(text)?.[1].toLowerCase()
   const found={},rest=text.replace(/([a-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'\/>]+))/gi,(_,k,a,b,c)=>{found[k.toLowerCase()]=(a??b??c).trim();return ' '})
-  const own=tagged[op]
+  // A circle with two radii is an ellipse.
+  const own=op==='circle'&&found.rx!==undefined&&found.ry!==undefined?tagged.ellipse:tagged[op],drawn=own===tagged.ellipse?'ellipse':op
   if(own){
     const words=rest.replace(/^<?\s*[a-z]+/i,'').replace(/\/?>\s*$/,'').trim().split(/[,\s]+/)
     for(let i=0;i+1<words.length;i+=2)if([...own,'w','h'].includes(words[i].toLowerCase()))found[words[i].toLowerCase()]=words[i+1]
     if(op==='rect'){found.width??=found.w;found.height??=found.h}
     if(op==='rect'&&own.every(k=>found[k]!==undefined)||op!=='rect'&&own.every(k=>found[k]!==undefined)){
-      const out={...t,d:op+' '+own.map(k=>found[k]).join(' ')}
+      const out={...t,d:drawn+' '+own.map(k=>found[k]).join(' ')}
       if(op==='rect')found.width=found['stroke-width']
       return colours(out,found)
     }
@@ -78,12 +82,14 @@ export function geometry(d,by=''){
     return [p]
   }
   if(op==='rect'&&v.length===4&&w>0&&h>0)return [[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]]]
-  if(op==='circle'&&v.length===3&&w>0||op==='ellipse'&&v.length===4&&w>0&&h>0){
+  if(op==='circle'&&v.length===3&&w>0||['circle','ellipse'].includes(op)&&v.length===4&&w>0&&h>0){
     const ry=h??w,n=4*Math.ceil(Math.max(6,Math.sqrt(Math.max(w,ry))*2.8)),p=[]
     for(let i=0;i<n;i++)p.push([x+w*Math.cos(i*2*Math.PI/n),y+ry*Math.sin(i*2*Math.PI/n)])
     return [[...p,p[0]]]
   }
-  bad('Expected SVG path data, line, rect, circle, ellipse, polygon or text.')
+  const needs={line:'4 numbers, x1 y1 x2 y2',rect:'4 numbers, x y width height, both sizes above 0',circle:'3 numbers, cx cy r',ellipse:'4 numbers, cx cy rx ry',polygon:'x y pairs, at least 3 of them'}[op]
+  if(needs)bad(op+' takes '+needs+'. This one has '+v.length+': '+values.slice(0,8).join(' ')+'.')
+  bad('Expected SVG path data, line, rect, circle, ellipse, polygon or text. This begins with “'+String(op).slice(0,24)+'”.')
 }
 function pair(v){
   if(!Array.isArray(v)||v.length!==2)bad('Expected [x,y].')

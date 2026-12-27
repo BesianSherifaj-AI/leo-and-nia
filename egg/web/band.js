@@ -232,9 +232,13 @@ export function musicIndex(s){
   const book=s.songbook||fresh()
   return {songs:songList(book),sounds:book.sounds.map(p=>p.name),rev:s.musicRev||0}
 }
-function openSong(book,r){
+function openSong(book,r,n){
   const song=book.songs.find(q=>q.title===r.title)
-  if(!song)fail('No saved song titled “'+clean(r.title)+'”.')
+  if(!song){
+    // Name what is open and what exists, so a wrong action is not taken for a failed save.
+    const d=book.drafts?.[n],bars=d?.parts?.length&&!d.version?' Your open draft is “'+(d.title||'Untitled')+'”, not saved. Action save with a title stores it.':''
+    fail('No saved song titled “'+clean(r.title)+'”. '+r.action+' with a title opens a saved song. Saved: '+(book.songs.map(q=>q.title).slice(-8).join(', ')||'none')+'.'+bars)
+  }
   const version=r.version||song.versions.length,v=song.versions[version-1]
   if(!v)fail('Choose version 1–'+song.versions.length+'.')
   return {title:song.title,author:song.author,version,parts:copy(v.parts),part:1,arranger:v.by,levels:copy(v.levels)}
@@ -338,7 +342,7 @@ function handle(s,n,r){
     return (action==='put'?'Returned ':'Holding ')+k+'.'
   }
   if(action==='open'){
-    const opened=openSong(book,r)
+    const opened=openSong(book,r,n)
     book.drafts[n]=opened
     if(opened.levels)s.musicLevels={...opened.levels}
     return 'Opened “'+opened.title+'”, version '+opened.version+', '+opened.parts.length+' parts.'
@@ -360,7 +364,7 @@ function handle(s,n,r){
   if(r.abc){
     const result=recordPart(book,n,{...r,action:'write'},d)
     book.drafts[n]=d=result.draft
-  }else if(r.title&&(r.saved||r.title!==d?.title))d=openSong(book,r)
+  }else if(r.title&&(r.saved||r.title!==d?.title))d=openSong(book,r,n)
   if(action==='solo'&&!r.voice)fail('Choose a V: name to solo.')
   // The host can replay the public editor buffer without access to a private draft.
   const screen=s.desk?.app==='music'&&s.desk.doc
@@ -464,7 +468,7 @@ export function musicTask(s,n,a){
   try{
     const book=s.songbook||fresh(),d=draftOf(book,n)
     const track=r.action==='studio'?null:r.abc?parseABC(r.abc,{instrument:r.instrument||'piano'}):
-      performance.includes(r.action)?arrangement(r.title&&r.title!==d?.title?openSong(book,r):d,r.part,r.voice):null
+      performance.includes(r.action)?arrangement(r.title&&r.title!==d?.title?openSong(book,r,n):d,r.part,r.voice):null
     const id=track?.notes.find(q=>(!r.voice||q[5]===r.voice)&&q[4]!=='voice')?.[4]||r.instrument
     const l=layouts[id]
     if(r.action==='studio'&&(!r.device||r.device==='computer')){

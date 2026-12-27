@@ -53,8 +53,9 @@ export function lines(text,previous){
 }
 export function sheet(rows,initial,shelf={}){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
+  let later=()=>''
   function find(id){
-    if(!parts.has(id))throw Error('No part '+id+'. '+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
+    if(!parts.has(id))throw Error('No part '+id+'. '+later(id)+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
     return parts.get(id)
   }
   let links=(initial?.data.links||[]).slice()
@@ -73,7 +74,10 @@ export function sheet(rows,initial,shelf={}){
       const mount=port.type==='mount'&&find(name.split('.')[0]).kind!=='frame'
       if(mount||port.type==='shaft'||port.type==='signal'&&port.dir==='in'||port.type==='usb'){
         const old=links.find(l=>l.a===name||l.b===name)
-        if(old)throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.')
+        if(old){
+          const id=name.split('.')[0],ports=partSpec(find(id)).ports,free=Object.keys(ports).filter(k=>ports[k].type!=='mount'&&!links.some(l=>l.a===id+'.'+k||l.b===id+'.'+k))
+          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
+        }
       }
     }
     if(a===b)throw Error('Cannot connect '+a+' to itself. Remove the repeated ID.')
@@ -81,6 +85,11 @@ export function sheet(rows,initial,shelf={}){
   }
   for(const [i,line] of rows.entries()){
     const start=ops.length
+    // A part named on a later line is a matter of order, not a missing part.
+    later=id=>{
+      const at=rows.findIndex((r,k)=>k>i&&/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id))
+      return at<0?'':'Line '+(at+1)+' adds it, but lines run in order and this is line '+(i+1)+'. '
+    }
     const tokens=line.replace(/[\[\]]/g,' ').trim().split(/[,\s]+/),op=tokens.shift().toLowerCase()
     const word=()=>{if(!tokens.length)throw Error('Missing argument');return tokens.shift()}
     const vector=()=>[num(word()),num(word()),num(word())]

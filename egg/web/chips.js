@@ -95,7 +95,16 @@ function solidTools(nodes){
     pull:operation('pull',['profile','path','at','rot']),join:operation('join',['a','b']),cut:operation('cut',['a','b']),
     rounding:operation('round',['a','r']),use:operation('use',['ref','at','size','rot'])}
 }
+// A program sent inside JSON sometimes ends with the closing quote and brace
+// of its own envelope. They are no part of the program.
+export function bareProgram(source){
+  const m=/^([\s\S]*?)(['"])\s*\}+\s*$/.exec(source)
+  if(!m)return source
+  const last=m[1].slice(m[1].lastIndexOf('\n')+1)
+  return last.split(m[2]).length%2?m[1]:source
+}
 export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}){
+  source=bareProgram(String(source??''))
   const design={cells:new Map(),forms:[]},out=[],p=compile(source),nodes=[],shelf=s?.work?.shelf??{}
   let size=0,wrote=[]
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}

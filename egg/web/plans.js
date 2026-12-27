@@ -104,7 +104,7 @@ export function placeCommand(s,who,c){
       const record={name,by:who,source,...origin,shared:old?.by===who&&!!old.shared}
       const plans=s.plans??=[],i=plans.findIndex(p=>p.name===name&&p.by===who)
       if(i<0)plans.push(record);else plans[i]=record
-      bump(s);return yes('Saved '+name+'. '+report)
+      bump(s);return yes('Saved '+name+' as a plan, nothing is built from it yet. '+report)
     }
     if(op==='check'||op==='preview'){
       if(op==='preview'){
