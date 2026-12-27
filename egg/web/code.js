@@ -115,7 +115,17 @@ class Parser {
   get v() { return this.t.v }
   at(v) { return this.v === v && (this.t.kind !== 'id' || reserved.has(v)) }
   eat(v) { if (this.at(v)) { this.i++; return true } return false }
-  need(v) { if (!this.eat(v)) syntax(this.t.line,"expected '" + v + "'") }
+  need(v) {
+    if (this.eat(v)) return
+    if (v !== '\n') syntax(this.t.line,"expected '" + v + "'")
+    // The command was complete, and something else follows on the same line.
+    const show = t => t.kind === 'string' ? '"' + t.value + '"' : String(t.v), last = this.tokens[this.i-1], rest = []
+    for (let i = this.i; this.tokens[i] && this.tokens[i].kind !== 'layout'; i++) rest.push(this.tokens[i])
+    const at = "invalid syntax at '" + show(this.t).slice(0,40) + "'"
+    if (last?.kind === 'id' && !reserved.has(last.v) && rest.length && rest.length < 13 && rest.every(t => ['number','string'].includes(t.kind)))
+      syntax(this.t.line,at + '. A function is called with round brackets and commas: ' + last.v + '(' + rest.map(show).join(', ') + ')')
+    syntax(this.t.line,at + (this.t.kind === 'id' ? '. A new command needs its own line, or ; before it' : '. The command should end before it'))
+  }
   id() {
     if (this.t.kind !== 'id' || reserved.has(this.v)) syntax(this.t.line)
     return this.tokens[this.i++].v

@@ -147,9 +147,11 @@ export function survey(s,m,blocks,ways){
   // Where it is, in the numbers of this ground: x 19..22, z 25.
   const range=cells=>[0,1].map(k=>{const v=cells.map(c=>c[k]),a=Math.min(...v),b=Math.max(...v);return 'xz'[k]+' '+a+(b>a?'..'+b:'')}).join(', ')
   const bare=[...open].map(i=>[i%stride-1,Math.floor(i/stride)-1])
+  const leaves=blocks.filter(([,,,c])=>flags(c[0])&door).length
   const holes=groups(open,stride),panes=groups(windows,stride,n)
   return count(sides.length,'opening')+' to walk through'+(sides.length?': '+sides.slice(0,6).map(o=>
-    o.w+' wide, '+(o.h>TOP-8?'open above':o.h+' tall')+', '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')+' At '+range(o.cells)+'.'+(o.bare===o.w?' No roof behind it.':'')).join(' '):'.')+
+    o.w+' wide, '+(o.h>TOP-8?'open above':o.h+' tall')+', '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')+' At '+range(o.cells)+'.'+(o.bare===o.w?' No roof behind it.':'')).join(' '):space?
+      ', '+count(leaves,'door block')+'. '+(leaves?'A person needs 4 free cells in height.':'The walls are solid all round, no way in or out at floor level.'):'.')+
     ' Inside '+space+' floor cells, '+under+' covered. Roof '+(space?Math.round(100*under/space)+'%':'unmeasured')+
     ', '+count(holes,'gap')+' ('+(space-under)+' cells)'+(bare.length?' at '+range(bare):'')+'. '+count(panes,'window')+' of glass.'
 }

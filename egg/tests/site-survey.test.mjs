@@ -65,7 +65,7 @@ const through=/1 opening to walk through: 3 wide, 4 tall, south side. No door bl
 const examples=[
   ['flat',shell+roof+door,through,/Inside 100 floor cells, 100 covered. Roof 100%/],
   ['north',shell+roof+'clear(14,0,10,14,4,10)',/1 wide, 5 tall, north/],
-  ['sealed',shell+roof,/0 openings/],
+  ['sealed',shell+roof,/0 openings to walk through, 0 door blocks\. The walls are solid all round, no way in or out at floor level\./],
   ['low sill',shell+roof+'clear(13,1,10,14,4,10)',/0 openings/],
   ['without roof',shell+door,through,/At x 15\.\.17, z 21\. No roof behind it/,/Roof 0%, 1 gap \(100 cells\) at x 11\.\.20, z 11\.\.20/],
   ['roof hole',shell+roof+door+'clear(15,6,14,16,6,14)',/Roof 98%, 1 gap \(2 cells\)/],

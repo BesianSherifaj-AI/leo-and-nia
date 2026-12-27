@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,enqueue,tick} from '../web/engine.js'
+import {buildResult,placeByHand} from '../web/buildturn.js'
 import {marksOn} from '../web/board.js'
 import {unmade,computerReceipt} from '../web/workFeedback.js'
 import {call,initPhones} from '../web/messages.js'
@@ -599,4 +600,18 @@ test('fitting a wheel to a motor brings the axle and the other wheel along',()=>
 test('a line number behind the end continues the sheet',()=>{
   assert.deepEqual(lines('revise; 9 test; 10 save',['new assembly v','add f frame']),['new assembly v','add f frame','test','save'])
   assert.throws(()=>lines('revise; 0 test',['new assembly v']),/Unknown line 0/)
+})
+test('two commands on one line and a call without brackets are named',()=>{
+  const s=createWorld(),why=t=>runProgram(s,'Leo',t).error
+  assert.match(why('place("stone",1,0,1) place("stone",2,0,1)'),/line 1: SyntaxError: invalid syntax at 'place'\. A new command needs its own line, or ; before it/)
+  assert.match(why('x = 1\nsee 10 0 15 28 2 25'),/line 2: SyntaxError: invalid syntax at '10'\. A function is called with round brackets and commas: see\(10, 0, 15, 28, 2, 25\)/)
+  assert.doesNotMatch(why('x = 1 = = 2')+why('see 1 x'),/\n/)
+})
+test('placed water blocks are told to stand still, removed ones and stone are not',()=>{
+  const told=a=>buildResult({count:2,ok:2,...a})
+  assert.match(told({placed:{water:2},wet:true}),/Water blocks stay where they are put, they do not flow/)
+  assert.doesNotMatch(told({placed:{water:2}}),/flow/)
+  const s=createWorld(),m={x:-24,z:52},put=kind=>{const a={count:1,ok:0},why=placeByHand(s,'Leo',a,[m.x+3,0,m.z+3,kind]);assert.equal(why,'');return a}
+  assert.equal(put('stone').wet,undefined)
+  put(null);assert.equal(put('water').wet,true)
 })

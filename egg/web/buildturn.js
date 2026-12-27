@@ -108,6 +108,7 @@ export function placeByHand(s,n,a,row){
   if(got)debit(s,n,a.turn,got[0],-1)
   const id=kind||old[0],def=kinds[id],counts=a.placed??={}
   counts[id]=(counts[id]||0)+1
+  if(kind&&def.form==='water')a.wet=true
   sound(s,k,kind?'place':'dig',def.family)
   s.grid.shots.at(-1).block=id
   return ''
@@ -116,6 +117,7 @@ export function buildResult(a){
   const counts=Object.entries(a.placed||{}).slice(0,5).map(([k,v])=>v+' '+blockLabel(k)+(a.names?.[k]?' for “'+a.names[k]+'”':''))
   return (a.ok?'Placed or removed '+a.ok+' of '+a.count+' blocks':'No block changed')+
     (counts.length?' ('+counts.join(', ')+')':'')+(a.same?' · '+a.same+' already there':'')+
+    (a.wet?'. Water blocks stay where they are put, they do not flow':'')+
     (a.misses?.length?'. '+a.misses.concat(a.why||[]).filter((v,i,list)=>list.indexOf(v)===i).join(' '):a.why?'. '+a.why:'')
 }
 const whole=q=>Array.isArray(q)&&q.length===3&&q.every(Number.isSafeInteger)
