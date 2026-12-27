@@ -145,45 +145,46 @@ class QuickTest(unittest.TestCase):
         self.turn(dict(quick="stand"), places=["door"])
         self.assertNotIn("station-1", json.dumps(inference._wire(self.schema)))
 
-    def test_each_kind_of_question_starts_with_its_own_words_for_every_resident(self):
-        heads = {}
+    def test_every_kind_reuses_its_residents_system_and_memory(self):
+        prefixes = {}
         for kind, raw in (("hear", dict(quick="stand")), ("act", dict(steps=[], then="finished")), ("choose", dict(do="nothing", minutes=1))):
             for name, peer in (("Leo", "Nia"), ("Nia", "Leo")):
                 self.turn(raw, kind=kind, name=name, people=[peer], persona="Persona of " + name, options=["nothing", "draw"])
-                heads.setdefault(kind, []).append(self.messages[0]["content"])
-        first = {kind: rows[0].splitlines()[0] for kind, rows in heads.items()}
-        self.assertEqual(len(set(first.values())), 3)
-        for kind, (leo, nia) in heads.items():
-            self.assertTrue(first[kind].startswith("Guide " + kind))
-            # Only the person at the end differs, so both residents reuse one text.
-            self.assertEqual(leo.split("You are Leo.")[0], nia.split("You are Nia.")[0])
+                self.assertEqual([m["role"] for m in self.messages], ["system", "user", "user"])
+                head, page = (m["content"] for m in self.messages[:2])
+                prefix = (head.encode(), page.encode())
+                self.assertEqual(prefix, prefixes.setdefault(name, prefix))
+                self.assertIn("You are " + name + ".", head)
+                self.assertNotIn("Host Order.", head)
+        self.assertNotEqual(prefixes["Leo"], prefixes["Nia"])
 
     def test_work_keeps_the_full_tool_manual_and_observation_first(self):
         self.turn(dict(then="give up"), kind="site", kinds=["blue", "lamp"], plain=["blue", "pink"],
                   view="", shapes="")
-        head, current = (m["content"] for m in self.messages)
-        self.assertIn("Plain blocks: blue.", head)
-        self.assertNotIn("{blocks}", head)
+        head, page, current = (m["content"] for m in self.messages)
+        self.assertIn("Plain blocks: blue.", current)
+        self.assertNotIn("Plain blocks: blue.", head + page)
+        self.assertNotIn("{blocks}", current)
         self.assertIn("A single block has equal corners", current)
         edit = next(w for w in self.schema["anyOf"] if "place" in w["required"])
         self.assertEqual(list(edit["properties"])[:2], ["see", "place"])
         self.turn(dict(then="give up"),kind="site",kit="Tray empty.",blockForms=["arch","slab","custom"])
-        self.assertIn("Allowed form values: arch, slab, custom.",self.messages[0]["content"])
+        self.assertIn("Allowed form values: arch, slab, custom.", self.messages[-1]["content"])
         self.turn(dict(then="give up"),kind="site",ownBlocks=["Spoke"])
         self.assertIn("There is no op place",self.messages[-1]["content"])
         self.turn(dict(do="leave"), kind="code", workshop=dict(rev=0, kind="", summary="Empty editor."))
-        head = self.messages[0]["content"]
-        self.assertIn("Solid tools:", head)
-        self.assertIn("Assembly tools:", head)
-        self.assertNotIn("Normal Python:", head)
-        for app,shown,hidden in [("code","Normal Python:", "Machine editor"),
+        current = self.messages[-1]["content"]
+        self.assertIn("Solid tools:", current)
+        self.assertIn("Assembly tools:", current)
+        self.assertNotIn("The Egg Python app runs a Python subset", current)
+        for app,shown,hidden in [("code","The Egg Python app runs a Python subset", "Machine editor"),
                                  ("games","def frame(dt)", "Design example:"),
                                  ("printer","Design example:","def frame(dt)"),
                                  ("workshop","Machine editor","def frame(dt)")]:
             self.turn(dict(do="leave"), kind="code", app=app,workshop=dict(rev=0,kind="",summary="Empty editor."))
-            head=self.messages[0]["content"]
-            self.assertIn(shown,head)
-            self.assertNotIn(hidden,head)
+            current = self.messages[-1]["content"]
+            self.assertIn(shown, current)
+            self.assertNotIn(hidden, current)
 
 
 class RoomTest(unittest.TestCase):

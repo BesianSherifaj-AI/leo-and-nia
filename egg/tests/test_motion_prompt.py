@@ -10,10 +10,14 @@ import mind
 
 
 class Timeline(unittest.TestCase):
+    def setUp(self):
+        mind.clear_pages()
+
     def test_same_prefix_across_eyes_and_residents(self):
         values = [mind.identity(dict(agency=2, name=a, peer=b)) for a, b in (("Leo", "Nia"), ("Nia", "Leo"))]
-        self.assertIn(mind.CONTROLS, os.path.commonprefix(values))
-        self.assertIn(mind.express.RULES, os.path.commonprefix(values))
+        tail = [v.split("\n\n", 1)[1] for v in values]
+        self.assertIn(mind.CONTROLS, os.path.commonprefix(tail))
+        self.assertIn(mind.CUES, os.path.commonprefix(tail))
         self.assertIn("You are Leo.", values[0])
         self.assertIn("You are Nia.", values[1])
 
@@ -24,10 +28,11 @@ class Timeline(unittest.TestCase):
         content = [picture, dict(type="text", text="Current task")]
         original = deepcopy((c, content))
         for room in (4096, 13000, 48000):
-            head, body = mind.compose(c, mind.identity(c), content, room)
+            head, page, body = mind.compose(c, mind.identity(c), content, room)
             self.assertNotIn("Nia entered", head["content"])
             before, only, now = body["content"]
-            self.assertIn("heard a sound", before["text"])
+            self.assertIn("heard a sound", page["content"])
+            self.assertIn("SINCE THEN", before["text"])
             self.assertEqual(only, picture)
             self.assertIn("6 eye views", now["text"])
             self.assertIn("While you were thinking", now["text"])
@@ -39,9 +44,10 @@ class Timeline(unittest.TestCase):
     def test_no_phantom_sheet_and_bounded_list(self):
         c = dict(name="Nia", motion=dict(legend="Imaginary image", lines=["S" * 300 for _ in range(80)]))
         for room, cap in ((4096, 4), (48000, 8)):
-            now = mind.compose(c, mind.identity(c), "Test", room)[1]["content"]
+            now = mind.compose(c, mind.identity(c), "Test", room)[2]["content"]
             self.assertNotIn("Imaginary", now)
-            self.assertLessEqual(len(now), cap * 161 + 40)
+            added = len("SINCE THEN\nRIGHT NOW\nYou live with nobody else yet.\n")
+            self.assertLessEqual(len(now), cap * 161 + 40 + added)
             self.assertTrue(now.endswith("Test"))
 
 

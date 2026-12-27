@@ -91,9 +91,13 @@ class Brackets(unittest.TestCase):
             return {"say": "[wink] Morning, Leo.", "gesture": "none", "then": "finished"}
         with mock.patch.object(inference, "decide", decide), mock.patch.object(inference, "room", lambda: 4000):
             r = life.think("line", {"name": "Nia", "persona": "Curious.", "cast": ["Leo"], "peer": "Leo", "conversation": []})
+            life.think("line", {"name": "Nia", "persona": "Curious.", "cast": ["Leo"], "peer": "Leo",
+                                "conversation": [], "help": "expression"})
         self.assertEqual(r["say"], "Morning, Leo.")
         self.assertTrue(r["express"])
-        self.assertIn(express.RULES, asked[0][0][0]["content"])
+        self.assertIn('help expression', asked[0][0][0]["content"])
+        self.assertIn("brackets", asked[0][0][0]["content"].casefold())
+        self.assertIn(express.RULES, asked[-1][0][-1]["content"])
 
     def test_a_nod_is_an_answer(self):
         with mock.patch.object(inference, "decide", lambda *a, **k: {"say": "[nod]"}), mock.patch.object(inference, "room", lambda: 4000):

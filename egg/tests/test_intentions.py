@@ -135,7 +135,7 @@ class IntentTest(unittest.TestCase):
         line = "Did Einstein ever visit Albania?"
         self.assertEqual(self.ask("line", [dict(say=line)])["say"], line)
         prompt = str(self.brain.call_args.args[0])
-        self.assertIn("No romance, emoji, hashtags or stage directions.", prompt)
+        self.assertRegex(prompt, r"No romance[^.]*emoji, hashtags or stage directions\.")
         self.assertNotIn("brands", prompt)
         self.assertNotIn("copying", prompt)
         for kind, item in [("stroke","character"), ("phrase","song")]:
@@ -158,16 +158,17 @@ class IntentTest(unittest.TestCase):
         inventory = prompts()
         self.assertEqual(set(inventory), set(resident.KINDS + act.INTERNAL))
         for kind, body in inventory.items():
-            self.assertEqual("Write the answer as one line of compact JSON, without line breaks or extra spaces." in body,
-                             kind in ("choose","act","stroke","phrase","code"), kind)
+            self.assertEqual(body.count("Use one compact JSON object with the offered fields."), 1, kind)
             self.assertNotRegex(body, r"thought:report:|Interruption |Focus: none|thing:place:game table game table", kind)
             self.assertLessEqual(body.count("One post stands."), 1, kind)
             self.assertLessEqual(body.count("It began to rain."), 1, kind)
         self.assertEqual(inventory["line"].count("It began to rain."), 1)
         self.assertNotIn("thing:", inventory["line"])
         self.assertEqual(inventory["choose"].count("thing:place:game table"), 1)
-        self.assertLess(inventory["choose"].index("Your time."),inventory["choose"].index("14:00"))
-        self.assertGreater(inventory["act"].index("One post stands."),inventory["act"].index("14:00"))
+        choose = inventory["choose"]
+        self.assertLess(choose.index("MEMORY PAGE"), choose.index("Your time."))
+        self.assertLess(choose.index("Your time."), choose.index("RIGHT NOW"))
+        self.assertGreater(inventory["act"].index("One post stands."), inventory["act"].index("RIGHT NOW"))
         self.assertNotIn("What you want over a longer time: blue", inventory["play"])
         key = "thought:report:abc-xyz"
         att = dict(targets=[dict(id=key, label="World report 0s ago")],

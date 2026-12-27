@@ -1,6 +1,5 @@
 """Creative free-time decisions. Short prompts, strict schemas and checked output."""
 import re
-import zlib
 
 import act
 import ability_computer
@@ -115,32 +114,33 @@ def think(kind, c, first=None):
         if isinstance(heat, (int, float)):
             options["temperature"] = max(0.0, min(1.5, options.get("temperature", .6) * float(heat)))
         options.setdefault("tokens", 448)
-        messages = mind.compose(c, system, user, room)
-        # The model server keeps texts it has read, but it only keeps two of them apart when they
-        # differ from the first word. Otherwise hearing and acting erase each other, and every
-        # order waits three more seconds. The person comes last, so all residents share a guide.
-        head = messages[0]["content"]
-        guide = head.partition(mind.who(c))[0]
-        messages[0]["content"] = f"Guide {kind}-{zlib.crc32(guide.encode()) & 0xffff:04x}.\n{head}"
+        messages = ability_computer.scrub(mind.compose(c, system, user, room), secret)
         try:
-            raw = inference.decide(ability_computer.scrub(messages, secret), schema, rank=rank, **options)
+            raw = inference.decide(messages, schema, rank=rank, **options)
         except Exception as error:
             clean = ability_computer.scrub(str(error), secret)
             if clean != str(error):
                 error.args = (clean,)
             raise
+        if c.pop("_pageRenewed", False) and nearby and hasattr(inference, "warm"):
+            inference.warm(messages)
         if sent and (not isinstance(raw, dict) or key not in raw):
             raise ValueError("The opening sentence was sent but the speech field changed.")
         return raw
 
-    c = {"peer": "the others", **c, "_room": room}
+    c = {"peer": "the others", **c, "_room": room, "_kind": kind}
+    settings = c.get("settings") or {}
+    enabled = c.get("fastThinking", settings.get("fastThinking", True)) is not False
+    nearby = enabled and (c.get("crew", 1) <= 4 or c.get("distant") is False)
+    voice = mind.identity(c)
+    if kind == "warm":
+        # A startup request carries the public facts only. It cannot generate a decision.
+        if nearby:
+            inference.warm(mind.compose(c, voice, "", room))
+        return {}
     if kind in act.INTERNAL:
-        return act.memory(kind, c, mind.identity(c, interactive=False), _ask)
-    detailed = kind in ("hear", "act") or kind == "choose" and "available" in c
-    # Standalone clients cannot reopen a question to ask for the full guide.
-    brief = c.get("agency") == 2 and "attention" in c and (not detailed or "available" in c)
-    voice = mind.identity(c, personal=False, detailed_actions=detailed, brief=brief)
-    result = resident.turn(kind, c, voice, _ask, lambda t: _said(c, t, limit), mind.who(c))
+        return act.memory(kind, c, voice, _ask)
+    result = resident.turn(kind, c, voice, _ask, lambda t: _said(c, t, limit))
     if sent:
         words = result.get("reply" if kind == "hear" else "say", "")
         if not words.startswith(sent["text"]):

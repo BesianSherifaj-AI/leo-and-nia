@@ -124,7 +124,8 @@ class BrutePythonTest(unittest.TestCase):
                         for messages, _, options in attempts:
                             prompt = content_text(messages)
                             self.assertIn(marker, prompt, f"seed {seed}: private context missing from own prompt")
-                            self.assertIn("Private channel", messages[0]["content"], f"seed {seed}: channel label missing")
+                            self.assertIn("Private channel", messages[-1]["content"], f"seed {seed}: channel label missing")
+                            self.assertNotIn(marker, content_text(messages[:2]), f"seed {seed}: private context cached")
                             self.assertLess(len(prompt), 7000, f"seed {seed}: small-model prompt exceeded 7000 chars")
                             self.assertLessEqual(options["tokens"], 900, f"seed {seed}: small-model output budget exceeded")
                             self.assertEqual(sum(other in prompt for other in markers[:-1]), 0,

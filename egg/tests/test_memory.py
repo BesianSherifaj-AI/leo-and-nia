@@ -8,22 +8,31 @@ import mind
 
 
 class MemoryPromptTests(unittest.TestCase):
+    def setUp(self):
+        mind.clear_pages()
+
+    def compose(self, memory, room):
+        c = {"name": "Leo", "agency": 2, "_kind": "choose", "_room": room, **memory}
+        return [m["content"] for m in mind.compose(c, mind.identity(c), "Look.", room)]
+
     def test_sections_have_stable_order_and_keep_now_separate(self):
-        text = mind.story({
+        head, page, now = self.compose({
             "lastMinutes": ["09:12 checked the door"],
             "today": ["09:00 visited the garden"],
             "long": [{"text": "I learned the north path."}],
             "past": "I built a small bridge last month.",
             "archive": [{"text": "08:00 promised Nia a pond visit.", "at": 1}],
-        }, 2200)
-        self.assertLess(text.index("LAST MINUTES"), text.index("TODAY"))
-        self.assertLess(text.index("TODAY"), text.index("LONG MEMORY"))
-        self.assertLess(text.index("LONG MEMORY"), text.index("RIGHT NOW"))
-        self.assertIn("promised Nia", text)
-        self.assertIn("I learned the north path", text)
+        }, 48000)
+        self.assertLess(page.index("Earlier life"), page.index("TODAY"))
+        self.assertLess(page.index("visited the garden"), page.index("checked the door"))
+        self.assertIn("I learned the north path", page)
+        self.assertIn("promised Nia", now)
+        self.assertIn("RIGHT NOW", now)
+        self.assertNotIn("RIGHT NOW", head + page)
+        self.assertNotIn("promised Nia", head + page)
 
     def test_legacy_history_and_prompt_budget_still_fit(self):
-        legacy = mind.story({"story": [f"09:{i % 60:02d} History row {i} " + "waves" * 30 for i in range(300)], "past": "older notes"}, 900)
+        _, legacy, _ = self.compose({"story": [f"09:{i % 60:02d} History row {i} " + "waves" * 30 for i in range(300)], "past": "older notes"}, 4096)
         self.assertIn("History row 299", legacy)
         self.assertNotIn("History row 0", legacy)
         self.assertLessEqual(len(legacy), 1000)
@@ -38,9 +47,11 @@ class MemoryPromptTests(unittest.TestCase):
                 "archive": [{"text": f"day{day} archive recall {i} " + "a" * 580} for i in range(5)],
                 "past": "h" * 4600,
             }
-            for limit in (900, 2600, 48000):
-                prompt = mind.story(context, limit)
-                self.assertLessEqual(len(prompt), limit + 100)
+            for room, limit in ((4096, 7000), (9500, 10500), (48000, 10500)):
+                head, page, now = self.compose({"day": day, **context}, room)
+                self.assertLess(len(head + page + now), limit)
+                self.assertIn(f"day{day} archive recall", now)
+                self.assertIn(f"day{day} recent event", page)
 
     def test_quiet_review_uses_own_rows_and_has_no_action_fields(self):
         seen = {}

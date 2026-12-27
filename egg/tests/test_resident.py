@@ -12,7 +12,6 @@ sys.path.insert(0, str(EGG))
 import act
 import express
 import hands
-import manual
 import mind
 import resident
 
@@ -111,9 +110,11 @@ class ResidentTest(unittest.TestCase):
             self.assertEqual(r["workshop"], dict(rev=4, ops=[dict(op="sheet", text=sheet)]))
             messages, schema, _ = self.calls[-1]
             self.assertIn(["sheet"], [option["required"] for option in schema["anyOf"]])
-            heads.append(messages[0]["content"].split("You are " + person + ".")[0])
-            self.assertIn("Machine editor", heads[-1])
-        self.assertEqual(*heads)
+            heads.append(messages[0]["content"])
+            self.assertIn("You are " + person + ".", heads[-1])
+            self.assertNotIn("Machine editor", heads[-1])
+            self.assertIn("Machine editor", messages[-1]["content"])
+        self.assertNotEqual(*heads)
         r = self.turn("code", dict(sheet=sheet, mind="think inspect it"), workshop=screen)
         self.assertEqual(r["think"], "inspect it")
         self.assertEqual(r["workshop"]["ops"][0]["text"], sheet)
@@ -205,7 +206,7 @@ class ResidentTest(unittest.TestCase):
                 self.assertEqual(self.turn(kind, {key: "[nod]", "mind": "decline"})["mode"], "decline")
 
     def test_context_size_identity_history_and_prompt_order(self):
-        heads = []
+        prefixes = {}
         for room in (4096, 12999, 13000, 48000):
             self.room = room
             for picture in (True, False):
@@ -213,28 +214,33 @@ class ResidentTest(unittest.TestCase):
                           history=["The earlier question"], story=["history " + str(n) + " waves" * 60 for n in range(190)],
                           guidance="Ask about a lighthouse", feedback="Test failure", plan="Check the coast", private=True)
                 messages, schema, options = self.calls[-1]
-                head, body = [m["content"] for m in messages]
-                heads.append(head)
-                for expected in ("Leo", "Nia", "general knowledge", "Silence", "refusing", "doing nothing", "host Order", "Private channel", "suggestion", manual.ABILITIES if room >= 13000 else act.RULES, express.RULES):
-                    self.assertIn(expected, head)
+                self.assertEqual([m["role"] for m in messages], ["system", "user", "user"])
+                head, page, body = [m["content"] for m in messages]
+                prefix = (head.encode(), page.encode())
+                self.assertEqual(prefixes.setdefault(room, prefix), prefix)
+                for expected in ("Leo", "knowledge", "silence", "refus", "waiting", "host Order",
+                                 "go", "start", "brackets"):
+                    self.assertIn(expected.casefold(), head.casefold())
                 self.assertNotIn(act.SITE[:60], head)
                 self.assertNotIn(hands.DRAW[:60], head)
                 self.assertNotIn(act.CODE[:60], head)
-                self.assertNotIn("What causes tides?", head)
+                for transient in ("What causes tides?", "Private channel", "Ask about a lighthouse", "Check the coast"):
+                    self.assertNotIn(transient, head + page)
+                self.assertIn("history 189", page)
+                self.assertNotIn("history 0 ", page)
                 if picture:
-                    self.assertEqual([p["type"] for p in body], ["text", "image_url", "text"])
-                    self.assertEqual(body[1]["image_url"]["url"], PICTURE)
-                    self.assertIn("history 189", body[0]["text"])
-                    self.assertIn("What causes tides?", body[0]["text"])
-                    body = body[0]["text"] + body[-1]["text"]
+                    self.assertEqual([p["image_url"]["url"] for p in body if p["type"] == "image_url"], [PICTURE])
+                    self.assertEqual(body[-1]["type"], "text")
+                    body = "\n".join(p["text"] for p in body if p["type"] == "text")
                 else:
                     self.assertIsInstance(body, str)
                     self.assertNotIn("history 0 ", body)
-                for word in ("What causes tides?", "The earlier question", "A blue cap", "A thought", "A sound", "clunk", "Test failure", "Check the coast"):
+                for word in ("Nia", "Private channel", "suggestion", "Ask about a lighthouse", "What causes tides?",
+                             "The earlier question", "A blue cap", "A thought", "A sound", "clunk", "Test failure",
+                             "Check the coast"):
                     self.assertIn(word, body)
                 if room == 4096:
-                    self.assertLess(len(head) + len(body), 9500)
-        self.assertEqual((len(set(heads[:4])), len(set(heads[4:]))), (1, 1))  # One shared beginning for the prompt cache per model size.
+                    self.assertLess(len(head) + len(page) + len(body), 7000)
         self.turn("choose", {})
         self.assertLessEqual(self.calls[-1][2]["tokens"], 240)
 
@@ -261,7 +267,7 @@ class ResidentTest(unittest.TestCase):
     def test_explicit_rest_and_targeted_invitation(self):
         r = self.turn("choose", dict(do="nothing", minutes=0, posture="keep"))
         self.assertEqual(r["minutes"], 0)
-        self.assertIn("open-ended", self.calls[-1][0][1]["content"])
+        self.assertIn("open-ended", self.calls[-1][0][-1]["content"])
         self.assertIs(self.turn("look", dict(stay=False), resting=True)["stay"], False)
         self.assertNotIn("stay", self.turn("look", {}, resting=True))
         r = self.turn("choose", dict(wish=1, accept=True, target="board:a"), wishKinds=["draw"], wishIds=[1])
@@ -277,7 +283,7 @@ class ResidentTest(unittest.TestCase):
         for screen in ({"rev": 0, "summary": "No open design."}, None):
             c = dict(app="workshop" if screen else "code", typed=["open app workshop", "run help material (3 times)"], feedback=help_text)
             self.turn("code", dict(do="leave"), **c, **({"workshop": screen} if screen else {}))
-            text = self.calls[-1][0][1]["content"]
+            text = self.calls[-1][0][-1]["content"]
             self.assertIn("You already typed at this desk, latest last:\nopen app workshop\nrun help material (3 times)", text)
             if screen:
                 self.assertIn(help_text, text)
@@ -290,8 +296,8 @@ class ResidentTest(unittest.TestCase):
                       text="Which one?", subject="A private question", feedback="Last measured value was 3.",
                       eyeLine="Measured eye facts. " * 30)
             m, _, options = self.calls[-1]
-            text = m[1]["content"]
-            self.assertLess(len(m[0]["content"]) + len(text), 10500)
+            text = m[-1]["content"]
+            self.assertLess(sum(len(message["content"]) for message in m), 7000)
             self.assertLessEqual(options["tokens"], 900)
             self.assertNotIn("hidden", text)
             self.assertIn("Last measured value was 3.", text)
@@ -304,7 +310,7 @@ class ResidentTest(unittest.TestCase):
         self.assertEqual(plan["edits"], [dict(focus="page:1")])
         out = self.turn("code", dict(mind="remember 4 Index starts at 0.", do="run", program="print(values[0])"),
                         subject="Find the first value", feedback="IndexError: out of range", plan=plan["text"], help="run")
-        body = self.calls[-1][0][1]["content"]
+        body = self.calls[-1][0][-1]["content"]
         for word in ("Find the first value", "IndexError: out of range", "Check the index", "6000"):
             self.assertIn(word, body)
         self.assertEqual(out["edits"], [dict(slot=3, text="Index starts at 0.")])
@@ -411,7 +417,7 @@ class ResidentTest(unittest.TestCase):
             self.assertFalse(fits(dict(see="", moves=[dict(move="freeze", tenths=8)], then="finished")))
 
     def test_instructions_and_silence_labels_are_never_spoken(self):
-        self.assertTrue(resident._recited("You are a simulated resident of the Egg, thinking with a language model on your host's PC. Never claim to be human."))
+        self.assertTrue(resident._recited(mind.TRUTH.split(". ", 1)[0] + "."))
         self.assertFalse(resident._recited("I am a simulated resident, and I like it here."))
         for label in ("nothing", "none", "silence"):
             self.assertEqual(str(life._said(dict(name="Leo", agency=2), label)), "")
@@ -458,7 +464,7 @@ class ResidentTest(unittest.TestCase):
             r = life.think("choose", dict(BASE))
         self.mock.start()
         self.assertEqual(r["do"], "nothing")
-        self.assertIn("draw has no target bench. Its targets: board:a.", self.calls[-1][0][1]["content"])
+        self.assertIn("draw has no target bench. Its targets: board:a.", self.calls[-1][0][-1]["content"])
 
     def test_an_answer_that_is_too_long_is_told_and_chosen_again(self):
         from inference import TooLong
@@ -473,7 +479,7 @@ class ResidentTest(unittest.TestCase):
         self.mock.start()
         self.assertEqual(r["do"], "nothing")
         self.assertEqual(len(self.calls), 2)
-        self.assertIn("Your answer reached the limit of", self.calls[-1][0][1]["content"])
+        self.assertIn("Your answer reached the limit of", self.calls[-1][0][-1]["content"])
 
     def test_steps_cues_and_stream_filter(self):
         steps = [dict(do="say", text="Tell me more. [brows up] Now?"), dict(do="say", text="[nod]"),
@@ -521,8 +527,9 @@ class ResidentTest(unittest.TestCase):
             out = self.turn("code", dict(ops=[dict(op="test")], say="[nod]"), workshop=context)
             self.assertEqual(out["workshop"], {"rev": 77, "ops": [dict(op="test")]})
             self.assertEqual(calls, [("fields", context), ("parse", context)])
-            self.assertIn("TEST WORKBENCH", self.calls[-1][0][0]["content"])
-            self.assertIn("A live draft.", self.calls[-1][0][1]["content"])
+            current = self.calls[-1][0][-1]["content"]
+            self.assertIn("TEST WORKBENCH", current)
+            self.assertIn("A live draft.", current)
             self.assertTrue(out["express"])
             for op in ("nothing", "leave", "refuse"):
                 out = self.turn("code", dict(ops=[dict(op=op)]), workshop=context)

@@ -282,7 +282,7 @@ class BrainTest(unittest.TestCase):
         self.reply({**free, "wish": 1, "accept": False})
         r = life.think("choose", {**self.BASE, "wishes": ["1. amy wishes: dance"], "wishIds": [1]})
         self.assertEqual((r["wish"], r["accept"]), (1, False))
-        self.assertIn("amy wishes: dance", self.seen[-1][0][1]["content"])
+        self.assertIn("amy wishes: dance", self.seen[-1][0][-1]["content"])
         for gone in ("drawing", "blueprint", "tune"):
             with self.assertRaises(ValueError):
                 life.think(gone, {**self.BASE, "subject": "x"})
@@ -299,7 +299,9 @@ class BrainTest(unittest.TestCase):
         self.assertEqual((r["strokes"][0]["color"], r["strokes"][0]["name"], r["strokes"][0]["brush"]), ("#d84b3c", "red", 7))
         self.assertEqual((r["say"], r["see"]), ("Big and round.", ""))
         messages, schema, _ = self.seen[-1]
-        self.assertEqual([p["type"] for p in messages[1]["content"]], ["text", "image_url", "text"])
+        current = messages[-1]["content"]
+        self.assertEqual([p["type"] for p in current if p["type"] == "image_url"], ["image_url"])
+        self.assertEqual(current[-1]["type"], "text")
         self.assertEqual(schema["properties"]["strokes"]["items"]["properties"]["brush"], {"type": "integer", "minimum": 1, "maximum": 20})
         self.reply({"see": "", "strokes": [dict(stroke)], "then": "finished", "title": "Mine"})
         self.assertEqual(life.think("stroke", {**context, "quiet": True})["say"], "")

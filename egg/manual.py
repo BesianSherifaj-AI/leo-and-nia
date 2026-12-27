@@ -39,7 +39,7 @@ machines: lamp shines. door is a real door (kind door, not a plain block), peopl
 Also: chest (keeps things), sign (words, with set text), ladder, sapling (grows into a tree), flower, torchlight.
 Example of a working lamp: lever at [2,0,2], wire from [3,0,2] to [5,0,2], lamp at [6,0,2]."""
 
-CODE = """The computer runs a Python subset. Silence, refusal, doing nothing and leaving are always possible. Code and output are public. Normal Python: math, random, time, functions, classes, dicts, sets, lists, loops, comprehensions, try/except, f-strings, print, data() for world facts. save(name,text), load(name), files() persist text. 400 lines, 32000 characters total. Changes may be shorter.
+CODE = """The Egg Python app runs a Python subset inside the Egg, without Linux or network access. Code and output are public. It has math, random, time, functions, classes, dicts, sets, lists, loops, comprehensions, try/except, f-strings, print, data() for world facts. save(name,text), load(name), files() persist text. 400 lines, 32000 characters total. Changes may be shorter.
 A picture uses screen.size(w,h) up to 1920 by 1080. Origin top left. screen.clear(color), pixel(x,y,color), line(x,y,x2,y2,color), rect(x,y,w,h,color), circle(x,y,r,color), text(x,y,words,color,size), sprite(x,y,screen.image([".A."],{"A":"gold"}),scale) all use screen. Prefix each with screen. Clear each frame, max 512 commands and 24 KB. sound.tone(hz,seconds). mouse() gives a dict with x,y,down. key("left") reads a held key. def frame(dt) runs up to 30 times/s, dt in seconds. Keep calls short. No sleep or infinite loop. Save needed state as text.
 Input example:
 screen.size(320,180)
@@ -57,6 +57,10 @@ def program(app, compact=False):
         return linux_help("linux")
     from ability_computer import guide
     from ability_machine import MENU
+    if app in ("home", "sky"):
+        return ('Egg apps: workshop (working machines), code and games (Egg Python), model (3D shapes), '
+                'printer, blocks, music, files and notes. Open a window with {"do":"open app","name":"workshop"}. '
+                'To run Egg Python directly use {"do":"run","program":"print(2+3)"}.')
     if compact and app == "code":
         return (guide(app) + '\nEgg Python runs with do "run" and program. Code and output are public. '
                 'For graphics and controls use wait "help python screen".')
@@ -84,10 +88,10 @@ def program(app, compact=False):
             'Check the actual output before leaving.')
 
 
-LINUX = r'''Use {"do":"pc","steps":[...]} at the desk. Up to eight steps run in order. The next turn has private results and one fresh screen when it changes. A run can continue after its wait. Leave the desk with {"do":"leave"}.
+LINUX = r'''Use {"do":"linux","steps":[...]} at the desk. It starts Arch Linux if needed and waits for it before running up to eight steps. The next turn has private results and a fresh screen when it changes. A run can continue after its wait. {"do":"egg"} switches to the Egg workshop screen. {"do":"leave"} leaves the desk.
 {"op":"switch","input":"linux"} or "egg". Start, stop, restart, freeze or restore with op alone. Freeze saves the system as its restart point. Restore keeps /drive. Address the other computer as leo.lan or nia.lan. /shared is for both.
 click, double, right, move have x,y (0–1000, top left). drag has from and to [x,y] with optional seconds. scroll has amount in lines (positive down), optional x,y. type has text (up to 4000 characters, \n presses Enter), optional rate. On your own desk, credential privately types a saved password into the focused field. Use key Return to submit it. key takes keys such as ctrl+s.
-run takes command and wait in seconds (0–120). terminal takes lines. open takes what (program, file, or URL). search takes words. read takes optional url and from character. windows lists IDs, then window takes action focus or close and window ID. wait takes seconds.
+run executes a command and can wait for output (0–120 seconds, default 5 with do linux). terminal takes lines of existing output. open takes what (program, file, or URL). Check the window before reporting that it opened. search takes words. read takes optional url and from character. windows lists IDs, then window takes action focus or close and window ID. wait takes seconds.
 bring takes path below /drive/world, optional size in metres (.02–2.4), name, place (nearby, floor, table, bench, library or [x,y,z]) and material (plastic, wood, steel, aluminum, stone, ceramic, glass, rubber, paper). Models: GLB, OBJ, STL. Pictures: PNG or JPEG. Sound: WAV or OGG, up to 30 s. Python is imported as a file. Export a thing or picture by name and path ending in .glb or .png.
 Images also accept place frame, poster or block texture. For audio, place can be an existing thing ID. Use the thing to play its attached sound. Use a made ID from the workshop library, such as {"do":"use","what":"made 0123456789ab"}, to place another copy.
 Examples: "bring world/stool.glb size .6 name Stool place floor", "export Stool to world/stool.glb". Ask help linux blender or help linux page for complete files.

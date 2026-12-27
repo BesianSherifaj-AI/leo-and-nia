@@ -1,4 +1,5 @@
 import {h,text,button,group,row,note,field,cap} from './ui.js'
+import {selectedScreen} from './deskstations.js'
 
 const pcs=['leo','nia'],buttons=['left','middle','right'],emptyList=[],filesPerPage=100
 const specialKeys={Enter:'Return',Backspace:'BackSpace',Delete:'Delete',Insert:'Insert',Tab:'Tab',Home:'Home',End:'End',PageUp:'Page_Up',PageDown:'Page_Down',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',CapsLock:'Caps_Lock',NumLock:'Num_Lock',PrintScreen:'Print',Pause:'Pause'}
@@ -113,6 +114,7 @@ export function computerView(app,key,openEgg){
     // The bridge can be installed with only one of the two disks present.
     if(meta.installed||installed===undefined)showSetup(meta)
     showState(pc,meta)
+    if(meta.installed===true&&!selectedScreen(app.room.s,pc))driveLinux(pc)
   }
 
   function showSetup(result){
@@ -273,8 +275,12 @@ export function computerView(app,key,openEgg){
   const gameKeys=toggle('Game keys',()=>{})
   gameKeys.node.title='Keys stay down as long as you hold them, for games. Escape releases your keyboard, Shift+Escape sends Escape.'
   const autostart=toggle('Start with the Egg',value=>setSettings({startWithEgg:value},true))
-  const linuxButton=button('Linux input',()=>app.room.send('pcInput',selected,'linux'))
-  const eggButton=button('Egg tools',()=>{app.room.send('pcInput',selected,'egg');openEgg(selected)})
+  const linuxButton=button('Arch Linux',()=>app.room.send('pcInput',selected,'linux'))
+  const eggButton=button('Egg workshop screen',()=>{
+    app.room.send('pcInput',selected,'egg')
+    app.room.send('program','app','','home',selected)
+    openEgg(selected)
+  })
   const sit=button('Sit at desk',()=>app.room.send('pcSit',selected))
   const privacy=button('Hide screen',async()=>{
     const pc=selected,hidden=!state[pc].hidden
@@ -360,7 +366,7 @@ export function computerView(app,key,openEgg){
 
   function sync(){
     if(!session)return
-    const data=state[selected],on=data.state==='on',input=app.room.s.pcs?.[selected]?.input||'egg'
+    const data=state[selected],on=data.state==='on',input=selectedScreen(app.room.s,selected)||(data.installed??installed?'linux':'egg')
     text(power,[cap(data.state),data.user,data.installed===false?cap(selected)+' Arch Linux is not installed.':data.why].filter(Boolean).join(' · '))
     text(message,data.notice||'')
     linuxButton.setAttribute('aria-pressed',String(input==='linux'));eggButton.setAttribute('aria-pressed',String(input==='egg'))
