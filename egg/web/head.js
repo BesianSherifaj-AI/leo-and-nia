@@ -688,12 +688,12 @@ export async function createHead({who,look={},quality='high',skeleton}){
         const moustache=x<29&&y<65,side=T.MathUtils.smoothstep(x,22,49)
         const edge=moustache?.39+.61*T.MathUtils.smoothstep(x,1,9)
           : Math.max(T.MathUtils.smoothstep(y+.61*x,76,90),T.MathUtils.smoothstep(y,71,82))
-        const f=(.32+.49*(.5+.5*Math.sin(73.17*j+4.51)))*Math.max(.02,edge)*(moustache?1.24:1)
+        const f=(.15+.24*(.5+.5*Math.sin(73.17*j+4.51)))*Math.max(.02,edge)*(moustache?1.12:1)
         // Along the jaw, shafts lie towards the chin instead of standing
         // straight off the skin. Keep a nonzero tangent even at zero width.
         const forward=side*Math.abs(tips.getY(j))
         tips.setXYZW(j,tips.getX(j)*f*(1-.38*side),-Math.abs(tips.getY(j))*f,
-          (tips.getZ(j)+.92*forward)*f,tips.getW(j)*edge*(moustache?1.02:.87))
+          (tips.getZ(j)+.56*forward)*f,tips.getW(j)*edge*(moustache?.74:.65))
       }
       identityShader(beard.mesh.material)
       materials.set('Whiskers',beard.mesh.material)
@@ -775,7 +775,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
     for(const [name,m] of materials){
       m.userData.identity.set(v.slice(0,8))
       m.userData.maturity.value=Math.max(0,v[8])
-      if(name==='Brow'||name==='Whiskers')m.color.set(name==='Brow'?0x392720:0x281f1a).lerp(new T.Color(next.roots||next.hair||native.hair),.19)
+      if(name==='Brow'||name==='Whiskers')m.color.set(name==='Brow'?0x50352b:0x624637).lerp(new T.Color(next.roots||next.hair||native.hair),.19)
       if(name==='Eye'){
         m.userData.iris.value=(who==='nia'?.992:1.033)*(1+.045*v[4])
         m.color.setRGB(1+.11*v[6],1+.21*v[10],1-.13*v[2]).multiplyScalar(1-.49*shade)

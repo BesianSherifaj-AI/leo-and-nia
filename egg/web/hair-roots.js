@@ -1,6 +1,6 @@
 // The visible seam follows the front-to-back arc of the fitted scalp.
 // These units are millimetres, like the control points in hair-comb.
-export const partAt=z=>6.5+4.7*Math.sin(z*.077)+.85*Math.sin(z*.285)+.37*Math.sin(z*.773)
+export const partAt=z=>6.5+3.1*Math.sin(z*.069)+.52*Math.sin(z*.262)+.23*Math.sin(z*.773)
 // Heights on the central meridian of the fitted lining, every 5 mm.
 const meridian=[103,103,102.9,102.6,102,101.2,100.3,99.2,97.9,96.1,94.2,
   92,89.4,86.1,81.4,76,70.1,63.6,54]
@@ -33,7 +33,7 @@ export function roots(points,crop,part,random){
   if(part){
     strip(42,-1,255,(t,s)=>{
       const z=86-90*t
-      return [partAt(z)+s*(.767+.146*Math.sin(z*.42)+.08*Math.cos(z*.83))*Math.min(1,t*14,(1-t)*7),crown(z)+1.62,z]
+      return [partAt(z)+s*(.844+.094*Math.sin(z*.42)+.05*Math.cos(z*.83))*Math.min(1,t*14,(1-t)*7),crown(z)+1.86,z]
     })
     // Stagger the seams and lean the three overlapping rows down into
     // the full-length locks. None of the cards bridges the part.

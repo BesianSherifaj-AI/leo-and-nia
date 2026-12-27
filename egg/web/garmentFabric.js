@@ -66,6 +66,9 @@ export function returnFabric(m){
 export function tailorMaterial(g,v,inside){
   const [rough,scale,strength]=fabrics[g.fabric]||fabrics.cotton
   const m=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:rough,vertexColors:true})
+  // The sleeve settles below its bind pose. Only the inner face should
+  // cast through the shell, or its unsettled outer face shades the cuff.
+  if(g.kinds[0]==='top'&&g.style==='short')m.shadowSide=T.BackSide
   const motif=print(v.lines||inside?.lines)
   m.name='Wear/'+g.id
   const mode=region[g.cut]||0,pattern=v.pattern||(g.cut==='stripe'?'stripes':g.cut==='pj'?'checks':'plain')

@@ -81,13 +81,15 @@ export function restingArms(bones,rest,marks){
       return rotation.premultiply(q.setFromUnitVectors(direction,to))
     }
     const narrow=rest[a.name].at.y<1.37
-    target(arm,rest[b.name].p,narrow?.136:.118,.064)
-    target(fore,rest[hand.name].p,narrow?.225:.186,-.157)
-    target(palm,rest['middle_01'+k].p,narrow?.102:.063,-.349)
+    // Allow for the lateral shift of the pelvis in the fitted stance.
+    const clearance=narrow?(index?.019:-.009):0
+    target(arm,rest[b.name].p,(narrow?.117:.118)+clearance,.064)
+    target(fore,rest[hand.name].p,(narrow?.122:.137)+clearance,-.157)
+    target(palm,rest['middle_01'+k].p,narrow&&index?.102:.025,-.342)
     // Roll about the aimed middle finger. Projecting first preserves the wrist angle.
     const pad=marks?.['palmNormal'+k]
     if(pad){
-      const inside=new Vector3(-sign,0,.12).applyQuaternion(inverse).projectOnPlane(to).normalize()
+      const inside=new Vector3(-sign,0,narrow?(index?-.085:.12):.14).applyQuaternion(inverse).projectOnPlane(to).normalize()
       const now=new Vector3().fromArray(pad).applyQuaternion(palm).projectOnPlane(to).normalize()
       palm.premultiply(q.setFromUnitVectors(now,inside))
     }
