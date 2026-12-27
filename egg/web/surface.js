@@ -26,6 +26,8 @@ function skinLight(s,head){
       }
       float ridge(`)
     .replace('skinBroad=normal;',`
+      // The portrait's pigment pass has its own pore and throat variables.
+      {
       skinBase=skinBroad=normal;
       skyUp=viewMatrix[1].xyz;
       nxMM=dFdx(normal)/max(.01,1000.*length(dFdx(vViewPosition)));
@@ -53,7 +55,8 @@ function skinLight(s,head){
       // across dry knees and the oilier collar instead of hitting a stop.
       float matte=.537+.70*(roughnessFactor-.57)+.063*pore;
       roughnessFactor=mix(roughnessFactor,clamp(matte,.45,.60),dry);
-      film*=1.-dry;`)
+      film*=1.-dry;
+      }`)
     .replace(/vec3 softN=[\s\S]*?reflectedLight.directDiffuse\+=directLight.color\*diff/,`
       float nl=dot(skinBase,lightDir);
       // Project onto an orthogonal tangent pair even at oblique views.
@@ -82,9 +85,9 @@ function skinLight(s,head){
     .replace('(.011+.078*film)*shine)+.12*edge','(.071*film)*shine)+.033*edge')
     .replace('#include <lights_fragment_end>',`
       // Keep skylight and the filtered room probe visible in shade.
-      float fill=1.-smoothstep(.028,.265,dot(reflectedLight.directDiffuse,vec3(.25,.65,.10)));
-      irradiance*=1.+.42*fill;
-      iblIrradiance*=1.+.26*fill;
+      float skinRoomFill=1.-smoothstep(.028,.265,dot(reflectedLight.directDiffuse,vec3(.25,.65,.10)));
+      irradiance*=1.+.42*skinRoomFill;
+      iblIrradiance*=1.+.26*skinRoomFill;
       #include <lights_fragment_end>`)
 }
 
@@ -150,6 +153,7 @@ function skinSurface(m,map,relief,layout,who){
       // Differentiate in metres. The default bump shader uses one screen
       // pixel as the length unit, so a close view flattens the same vein.
       .replace('#include <normal_fragment_maps>',`
+        ${grain}
         vec2 du=.65*dFdx(vMapUv),dv=.65*dFdy(vMapUv);
         vec2 delta=vec2(texture2D(bumpMap,vMapUv+du).r-texture2D(bumpMap,vMapUv-du).r,
                         texture2D(bumpMap,vMapUv+dv).r-texture2D(bumpMap,vMapUv-dv).r);
@@ -160,17 +164,54 @@ function skinSurface(m,map,relief,layout,who){
         float depth=-neckLevel-skinRest.y;
         float dx=skinRest.x+11.;
         float track=abs(dx)-50.+.43*depth+.75*sin(.078*depth+.03*dx);
-        float tendon=ridge(track,8.45);
+        float collarTendon=ridge(track,8.45);
         float apple=depth-37.+.29*abs(dx);
-        float larynx=ridge(dx,10.1)*ridge(apple,9.);
+        float collarLarynx=ridge(dx,10.1)*ridge(apple,9.);
         float front=smoothstep(3.,20.,depth)*(1.-smoothstep(70.,104.,depth))*smoothstep(12.,38.,skinRest.z);
-        float neck=(${who==='leo'?'2.95':'2.15'}*tendon+${who==='leo'?'3.65':'1.45'}*larynx)*front;
+        float neck=(${who==='leo'?'2.95':'2.15'}*collarTendon+${who==='leo'?'3.65':'1.45'}*collarLarynx)*front;
         // Occluded valleys either side of the tendon receive less bounced
         // light. This term vanishes with the light, even under the chin.
         float pocket=.17*ridge(track+12.,8.)+.095*ridge(track-12.,7.8);
         pocket+=${who==='leo'?'.27':'.11'}*ridge(dx,11.)*ridge(apple-10.,6.4);
         pocket+=.14*ridge(dx,10.)*ridge(depth-78.,12.);
         float access=1.-${who==='leo'?'.83':'.68'}*front*pocket;
+        #ifdef FOLD_DETAIL
+        {
+        // A few millimetres of relief between the deltoid and the two
+        // muscle bellies. Keep the origin in the joint's bind frame.
+        float bank=step(0.,skinRest.x);
+        float span=${who==='leo'?'300.':'263.'};
+        float along=(-skinRest.y-${who==='leo'?'193.':'306.'}+8.*bank)/span;
+        float lateral=abs(dx)-(${who==='leo'?'207.':'166.'}+along*mix(${who==='leo'?'20.,13.':'27.,19.'},bank));
+        float anterior=skinRest.z+3.+along*26.;
+        float m=clamp(along,0.,1.);
+        float effort=mix(armTone.y,armTone.x,bank);
+        float liftArm=mix(armTone.w,armTone.z,bank);
+        float exposed=smoothstep(-11.,31.,lateral)*smoothstep(.07,.25,m)*(1.-smoothstep(.77,.95,m));
+        float divide=ridge(anterior+5.+10.*(m-.55),13.)*ridge(m-.58,.234);
+        float tip=ridge((along-.42)*span+.53*abs(anterior-3.)+.22*anterior,15.);
+        float channel=ridge(anterior-27.-13.*(m-.52),12.)*ridge(m-.68,.169);
+        float tendon=ridge((along-.806)*span-.35*anterior,10.)*ridge(anterior-36.,29.);
+        float hollow=exposed*(.72*divide+.67*tip+(.21+.41*effort)*channel+.53*effort*tendon);
+        float belly=exposed*ridge(anterior-24.,21.)*ridge(m-.475,.172);
+        float reliefMm=(1.-.36*liftArm)*${who==='leo'?'1.0':'.74'}*((.69+1.13*effort)*belly-1.19*hollow);
+        // The tendon occupies the centre of the cubital fossa. Its
+        // borders converge toward the elbow as the belly shortens.
+        float bent=mix(crook.y,crook.x,bank);
+        float groove=anterior-14.-39.*(along-.54);
+        float cut=smoothstep(-17.,22.,lateral)*bent;
+        float edgeOfBelly=ridge(groove,10.5)*ridge(along-.68,.14);
+        float furrow=ridge(span*(along-.944)+.22*anterior,4.9)*ridge(anterior-39.,23.);
+        float cord=ridge(groove-15.,9.4)*ridge(along-.794,.105);
+        float separation=cut*((.13+.87*effort)*edgeOfBelly+.81*furrow);
+        reliefMm+=cut*effort*(1.61*cord+1.35*belly)-1.65*separation;
+        access*=1.-${who==='leo'?'.24':'.124'}*separation;
+        grad+=.001*vec2(dFdx(reliefMm),dFdy(reliefMm))/max(width,vec2(.00016));
+        // The narrow valley sees less ambient light. This only attenuates
+        // the existing irradiance, following the same rule as the throat.
+        access*=1.-${who==='leo'?'.263':'.18'}*hollow*(1.-.36*liftArm);
+        }
+        #endif
         // Convex ridges see a larger fraction of the lit hemisphere.
         float returnLight=access+.109*neck;
         grad+=.001*vec2(dFdx(neck),dFdy(neck))/max(width,vec2(.00007));
@@ -192,7 +233,6 @@ function skinSurface(m,map,relief,layout,who){
       .replace('skinThin=texelRoughness.b;',`
         skinThin=1.-smoothstep(0.,.5,abs(floor(chartUV.x)-2.));
         skinThin*=.36*(1.-smoothstep(740.,884.,skinRest.y+1600.));`)
-      .replace('diffuseColor.rgb*=1.-.13*texelRoughness.a;',grain)
     s.fragmentShader=`const float neckLevel=${who==='leo'?'51.69':'178.86'};\n`+s.fragmentShader
     skinLight(s,false)
     s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_end>',`

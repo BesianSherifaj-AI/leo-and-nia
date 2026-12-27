@@ -83,6 +83,11 @@ function sampler(mesh,ids){
         Y+=w*(e[1]*x+e[5]*y+e[9]*z+e[13])
         Z+=w*(e[2]*x+e[6]*y+e[10]*z+e[14])
       }
+      const fold=mesh.userData.armFold
+      if(fold?.active.value){
+        const d=fold.texture.value.image.data,i=8*ids[j]
+        X+=d[i];Y+=d[i+1];Z+=d[i+2]
+      }
       points[j].set(X,Y,Z)
     }
   }}

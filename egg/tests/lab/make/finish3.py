@@ -11,6 +11,7 @@ from rig import readglb
 from glb import normals
 from fibres import bake, ramp, neighbourhood
 from scipy.spatial.transform import Rotation
+from contour4 import refine
 
 def parts(g,get,who,folder):
     skin=g['skins'][0]
@@ -106,7 +107,7 @@ def build(folder,who,out):
             for o in pair.values():
                 ids=o['source']
                 d[ids[o['ring']]]=dn[ids[o['ring']]]=0
-                if np.any(d[ids]):
+                if np.any(d[ids]) or (level=='Near' and np.any(dn[ids])):
                     record={'POSITION':channel(d[ids])}
                     if level=='Near':record['NORMAL']=channel(dn[ids])
                     o['m']['extras']['eggDeformations'][key]=record
@@ -304,6 +305,7 @@ def shapes(p,J,pair,first,who,t,get):
         fold=bell(y-S[1]+.096,.052)*bell(sign*(x-S[0])+.035,.049)*ramp(z,.01,-.032)
         blade[:,0]+=.004*sign*fold*ramp(arm,.64,.96)
         shapes['body_scapularBack'+s]=fair(blade,3)
+    refine(who,p,t,J,weights,shapes,posed_normals,morph,fair)
     fill[:,1]=0
     shapes['body_build']=fair(fill,5)
     for d in shapes.values():d*=ramp(y,neck[1]+.002,neck[1]-.019)[:,None]

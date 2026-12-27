@@ -59,20 +59,27 @@ def fit_side(who, J, side, p, outward, arm, centre, ring):
     add(4, 4.4 * trunk * bell(h - .65, .285) * bell(chest - .61, .32) * ramp(z, .043, -.051))
     add(5, 4.1 * trunk * bell(h - 1.05 + .10 * chest, .155) * bell(chest - .43, .40) * ramp(z, .043, -.018))
 
-    # Shorten the belly toward the shoulder. The distal tendon tightens
-    # without inflating the elbow crease. Keep both triceps heads posterior.
-    belly = upper * bell(u - .557, .205) * ramp(f, -.34, .78)
-    tendon = upper * bell(u - .829, .132) * bell(edge, .265) * ramp(f, .12, .75)
-    add(6, 12.4 * belly + 2.4 * tendon, axis, -5.6 * belly - 1.5 * tendon)
+    # Move the belly toward the shoulder and leave a narrow distal ridge.
+    # Measure lift along the forearm with the elbow bent to 90 degrees.
+    build = 1 if who == 'leo' else .64
+    belly = upper * bell(u - .471, .183) * ramp(f, -.23, .74) * ramp(u, .799, .686)
+    taper = upper * bell(u - .727, .073) * ramp(f, .13, .72)
+    tendon = upper * bell(u - .805, .089) * bell(edge, .29) * ramp(f, .12, .75) * ramp(u, .967, .886)
+    # Separate the longitudinal slide from the lift even where the local
+    # surface slopes towards the shoulder. Limit the full vector to 15 mm.
+    lift = unit(outward - np.outer(outward @ axis, axis))
+    field[:, 6] = .001 * strength * build * (
+        lift * (15.04 * belly - 1.72 * taper + 2.7 * tendon)[:, None] - np.outer(5.38 * belly + 1.3 * tendon, axis))
     triceps = upper * bell(u - .465, .273) * ramp(-f, -.21, .68)
     add(7, 6.1 * triceps, axis, -3.1 * triceps)
     add(8, 4.4 * upper * bell(u - .71, .179) * bell(f - .13, .62))
     forearm = arm * ramp(rv, .083, .043) * ramp(v, -.033, .143) * ramp(v, 1.01, .834)
     face = nv @ unit(front - fore * (front @ fore))
     edge = nv @ lateral
-    pad = forearm * bell(v - .336, .257)
+    pad = forearm * bell(v - .336, .246) * ramp(v, .046, .195)
     flexor = pad * ramp(face, -.45, .64)
-    add(9, 5.4 * flexor + 1.6 * forearm * bell(v - .786, .2) * bell(edge, .26), fore, -1.7 * flexor)
+    add(9, build * (8.8 * flexor + 1.6 * forearm * bell(v - .786, .2) * bell(edge, .26)),
+        fore, -3.4 * build * flexor)
     add(10, 4.1 * pad * ramp(-face, -.4, .69) + 1.5 * forearm * bell(v - .754, .23) * bell(edge - .36, .22))
     add(11, 4.5 * forearm * bell(v - .241, .29) * bell(edge - .8 + .61 * v, .44))
 
@@ -89,8 +96,8 @@ def fit_side(who, J, side, p, outward, arm, centre, ring):
     outer, front = sign * nu[:, 0], nu[:, 2]
     quad = trunk * ramp(ru, .15, .102) * ramp(u, .09, .32) * ramp(u, 1.01, .84)
     add(18, 4.1 * quad * bell(u - .484, .261) * ramp(-outer, -.12, .65))
-    rectus = quad * bell(u - .56, .265) * ramp(front, .15, .89)
-    add(19, 7.4 * rectus, unit(hip - knee), 2.4 * rectus)
+    rectus = quad * bell(u - .535, .244) * ramp(front, .15, .89)
+    add(19, 13.8 * build * rectus, unit(hip - knee), 4.6 * build * rectus)
     add(20, 6.5 * quad * bell(u - .58, .28) * ramp(outer, -.04, .73))
     add(21, 5.7 * quad * bell(u - .80, .151) * bell(outer + .48, .39) * ramp(front, -.03, .71))
     back = quad * bell(u - .503, .305) * ramp(-front, -.16, .66)
@@ -99,8 +106,12 @@ def fit_side(who, J, side, p, outward, arm, centre, ring):
     shin = trunk * ramp(rv, .115, .075) * ramp(v, -.03, .12) * ramp(v, 1.039, .84)
     outer, front = sign * nv[:, 0], nv[:, 2]
     # The medial head reaches slightly lower than the lateral head.
-    calf = shin * bell(v - .341 + .043 * outer, .19) * ramp(-front, -.37, .63)
-    add(24, 7.5 * calf, unit(knee - ankle), 3.4 * calf)
+    # The tibial axis is anterior to the muscle. Its distance cut-off would
+    # clip the back of a full calf and push the two sides out instead.
+    posterior = ramp(-outward[:, 2], -.12, .84)
+    calf = trunk * ramp(rv, .139, .108) * ramp(v, .015, .145) * posterior
+    calf *= bell(v - .334 + .043 * outer, .184)
+    add(24, 14.8 * build * calf, unit(knee - ankle), 5.0 * build * calf)
     add(25, 4.1 * shin * bell(v - .528, .226) * ramp(-front, -.65, .47)
         + 1.7 * shin * bell(v - .828, .108) * bell(outer, .22) * ramp(-front, .05, .6))
     add(26, 3.8 * shin * bell(v - .378, .271) * bell(outer - .55, .49) * ramp(front, -.24, .57))
@@ -110,7 +121,8 @@ def fit_side(who, J, side, p, outward, arm, centre, ring):
     depth = ring - y
     neck = trunk * bell(depth - .049, .047) * ramp(depth, .008, .032)
     # The sternocleidomastoid runs diagonally down toward the collarbone.
-    add(27, 3.4 * neck * bell(x - .051 + .27 * depth, .021) * ramp(z, -.003, .039))
+    scm = neck * bell(x - .051 + .27 * depth, .021) * ramp(z, -.003, .039)
+    add(27, 6.4 * build * scm, unit(J['neck_01'] - J['spine_03']), 1.4 * build * scm)
     add(28, 2.9 * neck * bell(x - .041, .034) * ramp(z, .013, -.029))
     long = unit(joint('middle_01') - wrist)
     normal = unit(np.cross(joint('index_01') - joint('pinky_01'), long))
@@ -182,6 +194,12 @@ def bake(who, parts, J):
         fade *= ramp(cKDTree(border).query(q)[0], .006, .034)
         fade[fixed] = 0
     field = packed * fade[:, None, None]
+    # A longitudinal slide and an outward lift share one 15 mm budget.
+    # Ease the last fraction of a millimetre without clipping the summit flat.
+    length = np.linalg.norm(field, axis=2)
+    high = length > .0142
+    excess = (length[high] - .0142) / .00075
+    field[high] *= ((.0142 + .00075 * np.tanh(excess)) / length[high])[:, None]
     field[np.linalg.norm(field, axis=2) < .000025] = 0
     # Derive normals from the actual two-channel result, including the
     # slide and attenuation at insertions. Keep the portrait ring invariant.
