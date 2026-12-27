@@ -32,6 +32,12 @@ function balanceSkin(s){
     outgoingLight=mix(outgoingLight,vec3(skinLuma),skinChroma)
       *mix(1.12,.90,skinKey)*mix(.815,1.,skinDay);
     outgoingLight=max(vec3(0.),outgoingLight);
+    // Tanned skin turns orange once its red channel leaves blue too far
+    // behind. Ease only that excess. Lips and rouge are red, not orange.
+    float tanSpan=max(1e-4,outgoingLight.r-outgoingLight.b);
+    float tanExcess=smoothstep(.69,.86,tanSpan/max(1e-3,outgoingLight.r))
+      *smoothstep(.06,.16,(outgoingLight.g-outgoingLight.b)/tanSpan);
+    outgoingLight=mix(outgoingLight,dot(outgoingLight,skinY)*vec3(.92,1.21,.92),.24*tanExcess);
     #include <opaque_fragment>`)
 }
 
