@@ -118,6 +118,7 @@ class Room(ThreadingHTTPServer):
         return f"{self.origin}/live?view={self.stream_key}"
 
     def close_all(self):
+        listen.close()
         self.guard.close()
         self.audience.disconnect()
         self.runtime.close()
@@ -307,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
                 phase = (query.get("phase") or [""])[0]
                 if self.headers.get("Content-Type") != "application/octet-stream" or phase not in ("activity", "partial", "final"):
                     return self.respond({"error": "Send 16 kHz mono PCM to the live microphone."}, 400)
+                if query.get("v") == ["2"]:
+                    return self.respond(listen.live_request(phase, body, query, self.headers))
                 if phase == "activity":
                     return self.respond(listen.live_activity(body))
                 return self.respond(listen.hear_live(body, (query.get("lang") or [""])[0][:5], partial=phase == "partial"))
@@ -314,6 +317,8 @@ class Handler(BaseHTTPRequestHandler):
                 query = parse_qs(url.query)
                 return self.respond(listen.hear(body, (query.get("lang") or [""])[0][:5], [tidy(n, 16) for n in (query.get("names") or [""])[0].split(",") if n][:12]))
             data = json.loads(body or b"{}")
+            if name == "listening" and role != "host" and data.get("live") is True:
+                return self.respond({"error": "Only the host can start the live microphone."}, 403)
             action = API.get(name) or HOST_API.get(name)
             if not action:
                 return self.respond({"error": "Unknown operation."}, 404)
@@ -322,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond({"error": str(exc), "conflict": True}, 409)
         except listen.ListenBusy as exc:
             self.respond({"error": str(exc)}, 503)
+        except listen.MissingModel as exc:
+            self.respond({"error": str(exc), "code": "model-unavailable"}, 424)
         except ValueError as exc:
             self.respond({"error": str(exc)[:200]}, 400)
         except (KeyError, TypeError, AttributeError, OSError, RuntimeError) as exc:
@@ -401,7 +408,7 @@ HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: ro
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "stage": lambda room, d: room.stage.command(d),
             "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),
-            "listen": None, "listen-live": None, "listening": lambda room, d: listen.warm(), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
+            "listen": None, "listen-live": None, "listening": lambda room, d: listen.warm(d.get("live") is True), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
 
 
 def open_window(url, data):

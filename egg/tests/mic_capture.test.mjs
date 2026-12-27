@@ -25,7 +25,7 @@ function audio(t){
     createMediaStreamSource(){return source={connect(){},disconnect(){source.closed=true}}}
   }
   globalThis.AudioWorkletNode=class {
-    constructor(){node=this}
+    constructor(_context,_name,options){assert.equal(options.processorOptions.samples,2048);node=this}
     port={postMessage:g=>{this.generation=g},close(){this.closed=true}}
     connect(){}
     disconnect(){this.closed=true}
@@ -43,7 +43,7 @@ function audio(t){
   }
 }
 
-test('capture prioritizes delayed finals, associates playback captions and releases the stream',async t=>{
+test('capture corrects without waiting for a delayed partial and releases the stream',async t=>{
   const browser=audio(t),begun=[],heard=[],requests=[]
   let release
   const capture=createLiveCapture({
@@ -61,7 +61,8 @@ test('capture prioritizes delayed finals, associates playback captions and relea
   for(const value of [0,1,1,1,0,0])await browser.frame(value)
   assert.equal(begun.length,1)
   assert.equal(requests.filter(([phase])=>phase==='partial').length,1)
-  assert.equal(requests.filter(([phase])=>phase==='final').length,0)
+  assert.equal(requests.filter(([phase])=>phase==='final').length,1)
+  assert.deepEqual(heard.map(args=>args.slice(0,4)),[[1,'The final words',['Current resident line'],true]])
   release({text:'Outdated preview'})
   await idle()
   assert.deepEqual(heard.map(args=>args.slice(0,4)),[[1,'The final words',['Current resident line'],true]])
@@ -124,6 +125,55 @@ test('a denied microphone closes its audio context and gives a plain message',as
   assert.match(messages[0],/may not use the microphone/)
 })
 
+test('microphone permission starts during warmup and packets wait for Silero',async t=>{
+  const browser=audio(t),states=[]
+  let prepared
+  const permission=browser.defer()
+  const capture=createLiveCapture({request:assert.fail,caption:()=>[],onSpeech:assert.fail,
+    onWords:assert.fail,onQuiet:assert.fail,state:value=>states.push(value),fail:assert.fail,
+    warm:()=>new Promise(resolve=>{prepared=resolve})})
+  const start=capture.start(),grant=await permission
+  grant()
+  await idle()
+  assert.equal(browser.node,undefined)
+  assert.deepEqual(states,['opening'])
+  prepared()
+  await start
+  assert.ok(browser.node)
+  assert.deepEqual(states,['opening','on'])
+  capture.stop()
+})
+
+test('studio displays the installer message even if permission is still pending',async t=>{
+  const browser=audio(t),messages=[]
+  const doc=Object.assign(new EventTarget(),{hidden:false,activeElement:null})
+  const win=new EventTarget()
+  globalThis.document=doc
+  globalThis.addEventListener=win.addEventListener.bind(win)
+  t.after(()=>{delete globalThis.document;delete globalThis.addEventListener})
+  t.mock.method(globalThis,'fetch',async(url,{signal})=>{
+    assert.equal(url,'/api/listening')
+    assert.equal(signal.aborted,false)
+    return Response.json({error:'Run py -3.11 -X utf8 egg/listen_fetch.py'},{status:424})
+  })
+  const button={dataset:{},setAttribute(name,value){this[name]=value}}
+  const permission=browser.defer()
+  const live=bindLiveMic({key:'test-key',room:()=>null,box:new EventTarget(),button,
+    preview:{firstElementChild:{},lastElementChild:{}},countdown:{},
+    form:{requestSubmit:assert.fail},route:()=>'',prefs:{liveMic:false},
+    save(){},refresh(){},caption:()=>[],notify:message=>messages.push(message)})
+  live.connection(true)
+  live.set(true)
+  const grant=await permission
+  await idle()
+  assert.deepEqual(messages,['Run py -3.11 -X utf8 egg/listen_fetch.py'])
+  assert.equal(button['aria-checked'],'false')
+  assert.equal(browser.node,undefined)
+  grant()
+  await idle()
+  assert.equal(browser.stopped,1)
+})
+
 test('audio worklet emits bounded little-endian frames without carrying samples across a reset',async t=>{
   let Processor
   globalThis.AudioWorkletProcessor=class {port={postMessage:message=>{this.message=message}}}
@@ -140,6 +190,13 @@ test('audio worklet emits bounded little-endian frames without carrying samples 
   const pcm=new DataView(processor.message.pcm)
   assert.equal(pcm.byteLength,8192)
   assert.deepEqual([0,2,4,6].map(i=>pcm.getInt16(i,true)),[-32768,16384,32767,0])
+  globalThis.currentTime=3
+  globalThis.sampleRate=16000
+  t.after(()=>{delete globalThis.currentTime;delete globalThis.sampleRate})
+  const short=new Processor({processorOptions:{samples:2048}})
+  short.process([[samples.subarray(0,2048)]])
+  assert.equal(short.message.pcm.byteLength,4096)
+  assert.equal(short.message.end,3.128)
 })
 
 test('studio binding merges into the existing input and submits the same form',async t=>{
@@ -149,11 +206,23 @@ test('studio binding merges into the existing input and submits the same form',a
   globalThis.document=doc
   globalThis.addEventListener=win.addEventListener.bind(win)
   t.after(()=>{delete globalThis.document;delete globalThis.addEventListener})
-  t.mock.method(globalThis,'fetch',async(url,{body,signal})=>{
+  t.mock.method(globalThis,'fetch',async(url,{body,signal,headers})=>{
     assert.equal(signal.aborted,false)
-    const phase=new URL(url,'http://localhost').searchParams.get('phase')
+    const path=new URL(url,'http://localhost')
+    if(path.pathname==='/api/listening'){
+      assert.deepEqual(JSON.parse(body),{live:true})
+      return Response.json({vad:true})
+    }
+    const query=path.searchParams
+    assert.equal(query.get('v'),'2')
+    const phase=query.get('phase')
+    if(phase==='activity')assert.equal(query.get('timing'),'1')
+    if(phase==='final'){
+      assert.equal(query.get('hint'),'en')
+      assert.equal(decodeURIComponent(headers['X-Room-Words']),'apple,ball')
+    }
     const result=phase==='activity'?{speech:new Uint8Array(await body.arrayBuffer()).at(-1)===1}:
-      {text:phase==='partial'?'live wor':'live words'}
+      {text:phase==='partial'?'live wor':'live words',language:'en'}
     return Response.json(result)
   })
   const box=Object.assign(new EventTarget(),{value:'My draft',selectionStart:2,selectionEnd:4,
@@ -163,7 +232,7 @@ test('studio binding merges into the existing input and submits the same form',a
   const countdown={style:{setProperty(){}}}
   const route=()=>JSON.stringify(['Leo',true])
   const sent=[]
-  const live=bindLiveMic({key:'test-key',room:()=>({api:async()=>{}}),box,button,preview,countdown,route,
+  const live=bindLiveMic({key:'test-key',room:()=>({s:{items:{apple:{},ball:{},'custom-label':{}}}}),box,button,preview,countdown,route,
     form:{requestSubmit(){sent.push([route(),box.value]);box.value='';live.sent()}},
     prefs:{liveMic:false,liveMicDelay:1000},save(){},refresh(){},caption:()=>[],notify:assert.fail})
   t.after(()=>live.set(false))

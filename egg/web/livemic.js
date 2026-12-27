@@ -38,7 +38,7 @@ function result(state,extra={}){
 }
 
 function invalidate(state,nextRoute=state.routeKey){
-  return {...state,generation:state.generation+1,routeKey:nextRoute,segments:[],pending:null}
+  return {...state,generation:state.generation+1,routeKey:nextRoute,segments:[],pending:null,lastSpeechAt:null}
 }
 
 function syncRoute(state,event){
@@ -90,7 +90,8 @@ export function createLiveMic({delayMs=3000,route}={}){
     nextSegment:1,
     routeKey:routeKey(route),
     segments:[],
-    pending:null
+    pending:null,
+    lastSpeechAt:null
   }
 }
 
@@ -151,13 +152,16 @@ export function reduceLiveMic(previous,event={}){
       full=full||appended.full
       if(appended.full)break
     }
-    const pending=full?null:flushed.finalAt!==null&&state.delayMs!==null?{
+    // Recognition can be blank even after Silero confirmed real host speech.
+    const lastSpeechAt=event.realSpeech&&!echo?Math.max(endedAt,state.lastSpeechAt??endedAt):state.lastSpeechAt
+    const finalAt=Math.max(flushed.finalAt??-Infinity,state.pending?.finalAt??-Infinity,lastSpeechAt??-Infinity)
+    const pending=!full&&state.delayMs!==null&&(flushed.finalAt!==null||state.pending)?{
       routeKey:state.routeKey,
       generation:state.generation,
-      finalAt:flushed.finalAt,
-      deadline:flushed.finalAt+state.delayMs
-    }:flushed.finalAt===null?state.pending:null
-    const next={...state,segments:flushed.segments,pending}
+      finalAt,
+      deadline:finalAt+state.delayMs
+    }:null
+    const next={...state,segments:flushed.segments,pending,lastSpeechAt}
     return result(next,{
       value,
       changed:value!==String(event.composer??''),

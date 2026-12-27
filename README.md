@@ -22,11 +22,11 @@ It runs on one Windows PC with a local language model. There is a studio for you
    py -3.11 -m pip install -r requirements.txt
    ```
 
-   To give orders with your voice, add the speech recognizer and CPU voice detector, then fetch their speech model once. After that it works without the internet:
+   For live dictation, install the optional CPU speech tools and fetch the models once. The installer prints the size, resumes interrupted downloads and verifies the files in `work/models`. PyTorch and Transformers are used for the local Rapsod conversion. Dictation then works offline.
 
    ```powershell
-   py -3.11 -m pip install faster-whisper onnxruntime
-   py -3.11 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu')"
+   py -3.11 -m pip install faster-whisper onnxruntime torch transformers
+   py -3.11 -X utf8 egg/listen_fetch.py
    ```
 
 2. Double-click **`Start Leo and Nia.cmd`**, or run `py -3.11 egg/server.py`.
