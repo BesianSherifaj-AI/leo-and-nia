@@ -108,6 +108,13 @@ async function trial(id){
     const questions=['Which part of this place would you change, and why?','What might we learn from a shadow?',
       'When did you last change your mind?','What would make a good experiment for us?']
     life.converse(n,'Room',questions[i%questions.length])
+  }else if(kind==='arena'){
+    const {arenaCommand}=await web('arena'),{courtPoint}=await web('places')
+    s.open=true
+    for(const [name,d] of [['Leo',-.42],['Nia',.42]])Object.assign(s.people[name],courtPoint(s.arenaSite,d,0),{yaw:-Math.sign(d)*Math.PI/2-s.arenaSite.yaw})
+    arenaCommand(s,'Nia','invite Leo boxing 3 15')
+    if(i){arenaCommand(s,'Leo','accept');for(const name of ['Leo','Nia'])arenaCommand(s,name,'ready');for(let j=0;j<4;j++)tick(s,1)}
+    life.hear(n,'Room',['Decide whether to accept or refuse this challenge. Silence is also fine.','You agreed to a three-round touch drill. Choose your own plan or sit out.','You want to leave the drill. Give up now.'][i],n)
   }else if(kind==='drive'){
     const {startRoads}=await web('vehicle')
     s.open=true;startRoads(s);Object.assign(s.people[n],{x:2.1,z:30})
@@ -214,7 +221,8 @@ async function trial(id){
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
   const built=(...roles)=>roles.every(role=>s.forms?.some(f=>f.by===n&&f.role===role))
-  const proof={drive:i?s.things[0]?.passenger===n:has('ride')&&s.things[0]?.horn>0&&has('off'),face:calls.some(q=>q.reply?.express?.length),shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+  if(kind==='arena'&&i===1)for(let j=0;j<72&&s.arena.match.phase!=='ended';j++)tick(s,1)
+  const proof={arena:kind==='arena'&&[has('arena')&&['setup','closed'].includes(s.arena.match.phase),s.arena.match.results.length===3,s.arena.match.reason==='Leo gave up'][i],drive:i?s.things[0]?.passenger===n:has('ride')&&s.things[0]?.horn>0&&has('off'),face:calls.some(q=>q.reply?.express?.length),shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     pcnotes:s.pc?.users?.['@'+n]?.files.some(f=>f.type==='text'&&f.path==='Roof'&&/glass/i.test(f.text)&&/oak/i.test(f.text))||false,

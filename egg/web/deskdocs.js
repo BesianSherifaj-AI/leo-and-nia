@@ -1,7 +1,7 @@
 import {leaf,pathFor,store,split} from './deskdrive.js'
 import {menu} from './deskshell.js'
 import {dateText,clockText} from './clock.js'
-import {landmarks} from './places.js'
+import {worldLandmarks} from './places.js'
 import {sheet,editCell} from './apps/table.js'
 import {queryRows} from './apps/database.js'
 
@@ -39,7 +39,7 @@ export function documentAction(s,p,app,body,by,literal){
     save=tab.path||pathFor(p,'/Diary')
   }else if(app==='wiki'&&op==='read'){
     const f=p.files.find(f=>f.type==='wiki'&&leaf(f.path).toLowerCase()===arg.toLowerCase())
-    const info=Object.entries(landmarks).find(([name])=>name.toLowerCase()===arg.toLowerCase())
+    const info=Object.entries(worldLandmarks(s)).find(([name])=>name.toLowerCase()===arg.toLowerCase())
     if(f){tab.path=f.path;text=f.text}
     else if(info){delete tab.path;text='# '+info[0]+'\n'+info[1].about+'\n> East '+info[1].x+' m   ·   South '+info[1].z+' m'}
     else throw Error('No article named '+arg+'.')
@@ -65,7 +65,7 @@ export function documentAction(s,p,app,body,by,literal){
   }
   if(app==='wiki'){
     extra.links=[...text.matchAll(/\[\[([^\]\n]{1,56})\]\]/g)].slice(0,7).map(m=>m[1])
-    extra.articles=[...new Set([...extra.links,...p.files.filter(f=>f.type==='wiki').map(f=>leaf(f.path)),...Object.keys(landmarks)])].slice(0,11)
+    extra.articles=[...new Set([...extra.links,...p.files.filter(f=>f.type==='wiki').map(f=>leaf(f.path)),...Object.keys(worldLandmarks(s))])].slice(0,11)
     extra.picture=/!\[([^\]]+)\]/.exec(text)?.[1]
   }
   if(app==='slides'){

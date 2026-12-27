@@ -427,6 +427,8 @@ def turn(kind, c, voice, ask, said, identity=""):
                  ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
     if kind in ("choose", "act", "hear") and (summary := hands.summaries(not hands.roomy(c), c)):
         rules += "\n" + summary
+        if c.get("arena"):
+            task += act.ability_arena.menu(c)
     workshop = c.get("workshop") if kind == "code" and make else None
     if kind == "code" and c.get("workshop") is not None and make is None:
         c["workError"] = "Workshop unavailable. The operation parser is missing."

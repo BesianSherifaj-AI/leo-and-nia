@@ -6,24 +6,31 @@
 <title>The Egg · Studio</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/stagepanel.css">
+<link rel="stylesheet" href="/studio.css">
 </head>
 <body>
 <header id="top">
-  <button id="toggleCrew" class="bare" title="Show or hide the residents (H hides everything)"></button>
+  <button id="toggleCrew" class="bare" title="Show or hide residents" aria-label="Toggle residents"></button>
   <strong id="brand">The Egg</strong>
+  <button id="layouts" title="Switch layouts or save your own">Layouts</button>
   <span id="clock" title="Time in the world"></span>
   <button id="door" class="bare" title="Lock or open the door of the Egg"></button>
   <div id="pace" class="segments" role="group" aria-label="Speed of time"></div>
-  <div class="grow"></div>
+  <button id="find" title="Find people, places, tools and actions"><span>Search</span><kbd>Ctrl K</kbd></button>
   <button id="mind" class="bare" title="The model they think with"><i class="dot"></i><span id="mindText">Connecting…</span></button>
-  <div class="meter" title="Memory used on the whole graphics card, against your limit"><span>GPU</span><b id="vramText">–</b><i><u id="vram"></u></i></div>
-  <div class="meter" title="Memory used by this app, against your limit"><span>RAM</span><b id="ramText">–</b><i><u id="ram"></u></i></div>
   <button id="sound" class="bare" aria-pressed="false" title="Sound in this window"></button>
+  <button id="help" title="Help, tour and shortcuts" aria-label="Help">?</button>
   <button id="quit">Save and close</button>
 </header>
 <aside id="crew" aria-label="Residents">
   <header><h2>Residents <span id="crewCount"></span></h2><button id="join">Add</button></header>
   <ul id="people"></ul>
+  <div id="guide"></div>
+  <div id="health" aria-live="polite"></div>
+  <div id="meters">
+    <div class="meter" title="Graphics memory used on this PC in GB"><span>GPU</span><b id="vramText">–</b><i><u id="vram"></u></i></div>
+    <div class="meter" title="Memory used by this app in GB"><span>RAM</span><b id="ramText">–</b><i><u id="ram"></u></i></div>
+  </div>
   <footer><button id="stopAll" title="Everybody stops what they are doing">Stop everyone</button><button id="freeAll" title="Everybody goes back to their own plans">Set free</button></footer>
 </aside>
 <section id="stage">
@@ -37,15 +44,15 @@
     <p id="caption" aria-live="polite"></p>
     <div id="body" hidden></div>
     <div id="tools" role="toolbar" aria-label="Tools"></div>
+  </div>
     <form id="command">
       <div id="manner" class="segments" role="group" aria-label="How your words count"></div>
       <select id="to" aria-label="Who should hear this"></select>
-      <input id="say" maxlength="1800" autocomplete="off" placeholder="Tell them what to do, or just talk" aria-label="Message">
+      <input id="say" maxlength="1800" autocomplete="off" placeholder="Message…" aria-label="Message">
       <label id="secret" title="Only this resident hears it, and the stream never shows it"><input type="checkbox" id="private"><span>Private</span></label>
       <button type="button" id="mic" title="Speak instead of typing. Click to start and stop, or hold V"></button>
-      <button class="main">Send</button>
+      <button id="send" class="main">Send</button>
     </form>
-  </div>
 </section>
 <aside id="side" aria-label="Controls">
   <nav id="tabs" role="tablist" aria-orientation="vertical"></nav>

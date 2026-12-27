@@ -16,6 +16,7 @@ import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
 import {createDecor} from './decor.js';
 import {createStageView} from './stageview.js';
+import {createArena} from './arenaView.js';
 import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
 import {boardSpots,land} from './places.js';
@@ -41,6 +42,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   post.setCurve(options.curve);
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
   const stageView=createStageView(scene,options.eyes);
+  const arena=createArena(scene);
   scene.matrixAutoUpdate=false;
   // Three normally visits even the hidden cutaway, practice room and
   // retired stand-ins. A forced update still walks every branch for tools.
@@ -744,6 +746,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
+    arena.update(s,bodies);
     phones.update(s,heldBy,pockets)
     // Spray records are appended or the entire page is replaced by the worker.
     const page=practice?null:s.paint;
@@ -981,7 +984,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
       root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device';
-      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});
+      bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});arena.head(name,head.visible&&root.visible);
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
       if(chosenName===name&&!capture&&(top||orbit)&&!free){chosenRing.visible=true;chosenRing.position.set(p.x,p.y+.025,p.z)}
@@ -1223,6 +1226,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     adjustCamera(0,0,f);
   });
   function dispose(){
+    arena.dispose();
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
     samples?.dispose();

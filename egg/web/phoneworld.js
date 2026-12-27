@@ -1,3 +1,4 @@
+import {arenaObject} from './places.js'
 // The World app has no independent editor. The same checked entry points
 // serve a resident and the studio. Missing providers must fail closed.
 import {distance,fail,ok} from './messages.js'
@@ -6,7 +7,8 @@ export function connectPhone(s,services){adapters.set(s,{...adapters.get(s),...s
 export const services=s=>adapters.get(s)||{}
 export function nearby(s,n){
   const p=s.people[n],out=[]
-  for(const t of s.things||[]){
+  const arena=arenaObject(s)
+  for(const t of arena?[arena,...s.things||[]]:s.things||[]){
     const q=s.items[t.id]||t
     if(q.hidden||distance(p,q)>24)continue
     out.push({id:t.id,name:t.name||t.id,x:q.x,y:q.y||0,z:q.z,distance:distance(p,q)})

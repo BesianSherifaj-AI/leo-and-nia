@@ -2,10 +2,22 @@ import * as T from './vendor/three.module.min.js'
 import {hairMotion} from './hair-motion.js'
 import {fibreVertex,fibreFragment} from './hair-shader.js'
 
-const styles=['short','long','bob','curly','spiky','bun','cap','bald']
+import {hairStyles as styles} from './hair-choice.js'
+import {cropped,draped} from './hair-comb.js'
 const clamp=T.MathUtils.clamp
 const smooth=T.MathUtils.smoothstep
-let serial=0
+let serial=0,atlas
+// A single linear-data atlas is shared by all grooms and colourways.
+function lockAtlas(){
+  if(typeof document==='undefined')return null
+  if(!atlas){
+    atlas=new T.TextureLoader().loadAsync(new URL('./models/hair-locks.png',import.meta.url).href).then(map=>{
+      map.flipY=false;map.anisotropy=4
+      return map
+    }).catch(error=>{atlas=null;throw error})
+  }
+  return atlas
+}
 // Joining a crowd must not start a worker and a full bake per resident at once.
 const waiting=[]
 let busy=0
@@ -31,34 +43,34 @@ function request(worker,job){
   })
 }
 
-function strip(bundle,shell){
+function strip(bundle,shell,fly=false){
   const {k,attr,clusters,strands,style}=bundle
   const spans=style==='long'||style==='curly'?14:style==='cap'?6:10
-  const max=shell?Math.min(k-1,spans):k-1
+  const max=fly?7:shell?Math.min(k-1,spans):k-1
   const geo=new T.InstancedBufferGeometry(),points=[],indices=[]
   for(let i=0;i<=max;i++){
-    const t=Math.round(i*(k-1)/max)/(k-1)
+    const t=fly?i/max:Math.round(i*(k-1)/max)/(k-1)
     points.push(-1,t,0,1,t,0)
     const j=2*i
     if(i<max)indices.push(j,j+1,j+2,j+2,j+1,j+3)
   }
   geo.setAttribute('position',new T.Float32BufferAttribute(points,3))
-  geo.setAttribute('fiber',new T.InstancedBufferAttribute(shell?attr.subarray(0,clusters*4):attr.subarray(clusters*4),4))
+  geo.setAttribute('fiber',new T.InstancedBufferAttribute(shell?attr.subarray(0,clusters*4):attr.subarray((clusters+(fly?strands-bundle.fly:0))*4),4))
   geo.setIndex(indices)
-  geo.instanceCount=shell?clusters:strands
+  geo.instanceCount=shell?clusters:fly?bundle.fly:strands
   return geo
 }
 
-function scalp(points,style){
+function scalp(points,style,layered){
   const geo=new T.BufferGeometry(),ids=[]
   for(let i=0;i<points.length/3-64;i++){
     const j=i%64===63?i-63:i+1
     ids.push(i,j,i+64,i+64,j,j+64)
   }
   const shade=new Float32Array(points.length/3*4)
-  const parted=['long','bob','curly'].includes(style)
-  const crop=['short','spiky','cap'].includes(style)
-  const edge=[1,.92,.55,.025],nape=[.96,.90,.68,.04]
+  const parted=draped(style)
+  const crop=cropped(style)
+  const edge=[1,.93,.65,.035],nape=[1,.99,.91,.34]
   for(let i=0;i<points.length/3;i++){
     let v=.89+.09*Math.sin(i*5.81)+.02*Math.cos(i*2.17)
     if(parted){
@@ -71,14 +83,19 @@ function scalp(points,style){
     const rear=crop&&points[3*i+2]<-.033
     // Let the short strokes show against a gradually lighter nape.
     const fall=rear?smooth(-points[3*i+1],-.030,.049):0
-    v*=1+4.7*fall*fall
+    v*=1+3.2*fall*fall
     const band=Math.max(0,Math.floor(i/64)-8)
     const breakup=.08*fall*Math.sin(i*2.87)
     // Let the short sideburns finish the edge, with a denser lining on
     // the arch so the skin does not flash through gaps between curls.
     const temple=crop?smooth(Math.abs(points[3*i]),.055,.074)*(1-smooth(Math.abs(points[3*i+2]),.028,.063)):0
-    const opacity=(rear?nape:edge)[band]-breakup+temple*(band===3?.20:.28)
-    shade.set([v,v,v,clamp(opacity,0,1)],4*i)
+    const opacity=(rear?nape:edge)[band]*(style==='fade'?smooth(points[3*i+1],-.055,.037):1)-breakup+temple*(band===3?.14:.25)
+    if(layered){
+      const edgeIndex=(704+i%64)*3
+      const mm=1000*Math.hypot(...[0,1,2].map(c=>points[i*3+c]-points[edgeIndex+c]))
+      // Use physical distance, since the brow rows are closer together.
+      shade.set([.86,.86,.86,mm/12],4*i)
+    }else shade.set([v,v,v,clamp(opacity,0,1)],4*i)
   }
   geo.setAttribute('color',new T.BufferAttribute(shade,4))
   geo.setAttribute('position',new T.BufferAttribute(points,3))
@@ -115,17 +132,18 @@ function clothCap(group,color){
   for(const mesh of [dome,bill,stud])mesh.castShadow=mesh.receiveShadow=true
 }
 
-function shaders(bundle,offsets,paths,pigment,shell){
+function shaders(bundle,offsets,paths,pigment,shell,locks,roots){
   const {style,k,clusters}=bundle
-  const wide=style==='beard'?.00065:['long','bob','curly'].includes(style)?.014:.011
+  const wide=style==='beard'?.00065:draped(style)?.014:.011
   const uniforms=Object.assign(T.UniformsUtils.clone(T.UniformsLib.lights),{
-    paths:{value:paths},offsets:{value:offsets},first:{value:shell?0:clusters},knots:{value:k},
+    locks:{value:locks},rootTint:{value:roots},axes:{value:(bundle.strands+clusters)*k},paths:{value:paths},offsets:{value:offsets},first:{value:shell?0:clusters},knots:{value:k},
     pixels:{value:1080},widthScale:{value:shell?wide:1},pigment:{value:pigment},
     msaa:{value:1},fullness:{value:1},simplified:{value:0},sampleEnd:{value:0}
   })
   const defines=shell?{UNDERCOAT:1}:{}
+  if(bundle.layered)defines.LAYERED=1
   if(style==='beard')defines.BEARD=1
-  else if(['short','spiky','cap'].includes(style))defines.CROP=1
+  else if(cropped(style))defines.CROP=1
   const mat=new T.ShaderMaterial({uniforms,defines,lights:true,
     vertexShader:fibreVertex,fragmentShader:fibreFragment,side:T.DoubleSide,alphaToCoverage:true})
   mat.name=shell?'Inner locks':'Hair fibres'
@@ -140,7 +158,7 @@ function texture(data,w,h,integer){
   return map
 }
 
-function mount(bundle,head,quality,group,pigment,chestBind){
+function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
   const {data,width,rows,strands,style,k}=bundle
   // A crowd or low-quality page uploads only the compact inner layer.
   const smallRows=Math.ceil(bundle.clusters*k/width)
@@ -149,13 +167,26 @@ function mount(bundle,head,quality,group,pigment,chestBind){
   const offsets=texture(new Float32Array(144*8*4),8,144,false)
   const facial=style==='beard',low=quality==='low'
   const baseColor=new T.Color(),screen=new T.Vector2(),center=new T.Vector3()
-  const shell=new T.Mesh(strip(bundle,true),shaders(bundle,offsets,shellPaths,pigment,true))
-  const detail=strands?new T.Mesh(strip(bundle,false),shaders(bundle,offsets,paths,pigment,false)):null
+  const shell=new T.Mesh(strip(bundle,true),shaders(bundle,offsets,shellPaths,pigment,true,locks,rootTint))
+  const detail=strands?new T.Mesh(strip(bundle,false),shaders(bundle,offsets,paths,pigment,false,locks,rootTint)):null
+  const extra=[]
+  // The instance buffer is packed in ascending layer order. Use one
+  // transparent draw for all three layers so sorting cannot reverse them.
+  if(bundle.layered&&detail)for(const fly of [false,true]){
+    if(fly&&!bundle.fly)continue
+    const mat=shaders(bundle,offsets,paths,pigment,false,locks,rootTint)
+    mat.name=fly?'Flyaways':'Soft edges'
+    mat.defines[fly?'FLY':'SOFT']=1
+    if(fly)mat.uniforms.first.value+=strands-bundle.fly
+    const mesh=new T.Mesh(fly?strip(bundle,false,true):detail.geometry,mat)
+    mesh.renderOrder=fly?6:4
+    extra.push(mesh)
+  }
   const layer=new T.Group()
   const motion=facial?null:hairMotion(head,group,bundle.rest,offsets,style,chestBind)
-  let far=false
+  let far=false,fringe
   layer.name='Groom '+style
-  for(const mesh of [shell,detail]){
+  for(const mesh of [shell,detail,...extra]){
     if(!mesh)continue
     mesh.name=mesh.material.name
     mesh.receiveShadow=true;mesh.frustumCulled=false
@@ -163,10 +194,13 @@ function mount(bundle,head,quality,group,pigment,chestBind){
     // occlusion takes every step between two fibres for a crease, so an alpha of 0 tells it to skip hair.
     Object.assign(mesh.material,{blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.ZeroFactor,
       blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.ZeroFactor})
+    if(extra.includes(mesh))Object.assign(mesh.material,{
+      transparent:true,depthWrite:false,forceSinglePass:true,alphaToCoverage:false,
+      blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,blendDstAlpha:T.OneFactor})
     mesh.raycast=()=>{}
     layer.add(mesh)
     const u=mesh.material.uniforms
-    if(['long','curly','bob'].includes(style)){
+    if(draped(style)){
       mesh.material.defines.DRAPED=1
       u.inChest={value:motion.inChest}
       u.fromChest={value:motion.frame}
@@ -177,35 +211,37 @@ function mount(bundle,head,quality,group,pigment,chestBind){
       u.msaa.value=(rt?rt.samples:gl.getContext().getContextAttributes()?.antialias)?1:0
       const dist=center.setFromMatrixPosition(mesh.matrixWorld).distanceTo(camera.position)/mesh.matrixWorld.getMaxScaleOnAxis()
       const fade=far||low?1:smooth(dist,6,8)
-      if(mesh===detail){
+      if(mesh!==shell){
         // The upper bound applies even to a full-screen face. The last
         // band fades continuously when its instances leave the draw.
-        const fraction=(1-fade)/(1+3.8*smooth(dist,2.8,5.6))
+        const fraction=(1-fade)/(1+.58*smooth(dist,bundle.layered?2:2.8,5.6))
         const scale=fraction*(quality==='medium'?.70:1)
-        u.sampleEnd.value=strands*scale
+        u.sampleEnd.value=mesh.material.defines.FLY?bundle.fly*scale*(1-smooth(dist,2,3.1)):strands*scale
         mesh.geometry.instanceCount=Math.ceil(u.sampleEnd.value)
-        u.widthScale.value=Math.min(5,1/Math.max(.16,scale))
+        u.widthScale.value=Math.min(1.36,1/Math.max(.16,scale))
       }else{
         // Alpha-to-coverage reuses sample masks on overlapping fibres.
         // Fill the interior as their projected width falls below a pixel.
-        const px=2*dist/(u.pixels.value*camera.projectionMatrix.elements[5])
         u.simplified.value=fade
-        u.fullness.value=far||low?1:Math.max(fade,facial?smooth(dist,2.45,4.2):smooth(px,.00042,.00095))
+        u.fullness.value=far||low?1:Math.max(fade,smooth(dist,3.7,6.2))
       }
     }
   }
   // The lower-density inner layer also casts the moving silhouette.
   shell.castShadow=true
   shell.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide})
-  shell.customDepthMaterial.customProgramCacheKey=()=>shell.material.defines.DRAPED?'hair-drape':'hair-cut'
+  // The depth pass needs the same crop taper over the brow. A broad
+  // shadow ribbon there looks like another, squared-off hairline.
+  shell.customDepthMaterial.defines={...shell.customDepthMaterial.defines,...shell.material.defines,HAIR_DEPTH:1}
+  shell.customDepthMaterial.customProgramCacheKey=()=>'hair-depth-'+style
   shell.customDepthMaterial.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,shell.material.uniforms)
-    shader.vertexShader=(shell.material.defines.DRAPED?'#define DRAPED\n':'')+'#define UNDERCOAT\n#define HAIR_DEPTH\n'+fibreVertex.replace('#include <shadowmap_pars_vertex>','')
+    shader.vertexShader=fibreVertex.replace('#include <shadowmap_pars_vertex>','')
       .replace('#include <shadowmap_vertex>','vHighPrecisionZW = gl_Position.zw;')
       .replace('#include <common>','#include <common>\nvarying vec2 vHighPrecisionZW;')
   }
   if(!facial){
-    const roots=new T.Mesh(scalp(bundle.scalp,style),new T.MeshStandardMaterial({roughness:.98,side:T.DoubleSide,vertexColors:true,alphaTest:.26}))
+    const roots=new T.Mesh(scalp(bundle.scalp,style,bundle.layered),new T.MeshStandardMaterial({roughness:.98,side:T.DoubleSide,vertexColors:true,alphaTest:.26}))
     // Blend this continuous edge over the head before drawing fibres.
     // Four discrete sample masks otherwise leave bands at the nape.
     roots.renderOrder=1
@@ -214,26 +250,119 @@ function mount(bundle,head,quality,group,pigment,chestBind){
     Object.assign(roots.material,{blending:T.CustomBlending,
       blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
       blendSrcAlpha:T.OneFactor,blendDstAlpha:T.OneMinusSrcAlphaFactor})
+    if(bundle.layered){
+      // The skull supplies depth. A translucent lining must leave no
+      // depth step where the last few percent of coverage fade out.
+      Object.assign(roots.material,{transparent:true,depthWrite:false,forceSinglePass:true})
+      roots.material.blendSrcAlpha=T.ZeroFactor
+      roots.material.blendDstAlpha=T.OneMinusSrcAlphaFactor
+      roots.material.defines={PAINTED:1}
+      if(draped(style))roots.material.defines.PARTED=1
+    }
     roots.material.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`
+      shader.uniforms.lockMap={value:locks}
+      shader.vertexShader='varying vec3 scalpP;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nscalpP=position;')
+      shader.fragmentShader='uniform sampler2D lockMap; varying vec3 scalpP;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+        float a=atan(scalpP.x,scalpP.z);
+        #ifdef PAINTED
+          // Unwrap the crown along the part and the sides around the ear.
+          // Fade high frequencies with the pixel footprint at a distance.
+          float flow=a*.099+.027*scalpP.y*sin(4.*a)+.26*scalpP.y;
+          #ifdef PARTED
+            float gap=abs(scalpP.x-.0044-.037*scalpP.z-.001*sin(97.*scalpP.z));
+            float top=scalpP.z-.14*gap+.003*sin(gap*64.+scalpP.z*28.);
+            flow=mix(flow,top,smoothstep(.045,.083,scalpP.y));
+          #endif
+          float across=flow*62.;
+          vec2 uv=vec2(.012+.099*fract(across),.44+.18*sin(scalpP.y*38.));
+          vec4 track=texture2D(lockMap,uv);
+          float strand=.5+.5*sin(179.*across+4.*sin(across*8.));
+          strand=mix(strand,.5,smoothstep(.003,.028,fwidth(across)));
+          diffuseColor.rgb*=.37+.72*track.r+.35*track.g+.29*strand;
+          float mm=12.*diffuseColor.a;
+          float side=smoothstep(.68,1.36,abs(a));
+          float fuzz=1.9*(track.g-.5)+1.2*(strand-.5);
+          float density=smoothstep(.0,12.,mm+fuzz);
+          #ifndef PARTED
+            density*=1.-.26*side*(1.-smoothstep(3.,24.,mm));
+          #endif
+          diffuseColor.a=mix(.13*smoothstep(.0,10.,mm),1.,density);
+          if(diffuseColor.a<.002)discard;
+        #else
+        vec2 st=vec2(a*1.59155+.8*scalpP.y*sin(a),scalpP.y*14.);
+        vec4 track=texture2D(lockMap,vec2(.019+.084*fract(st.x*5.),.28+.35*fract(st.y)));
+        diffuseColor.rgb*=.98+.82*track.r+.37*track.g;
+        diffuseColor.a*=.99+.01*track.a;
+
         if(diffuseColor.a<.06)discard;
         diffuseColor.a=smoothstep(.02,1.,diffuseColor.a);
-      `).replace('#include <opaque_fragment>', 'gl_FragColor=vec4(outgoingLight,diffuseColor.a);')
+        #endif
+      `).replace('#include <opaque_fragment>', `
+        #ifdef PAINTED
+          outgoingLight+=diffuseColor.rgb*(.12+.28*track.g+.08*strand);
+        #endif
+        gl_FragColor=vec4(outgoingLight,diffuseColor.a);
+      `)
     }
     roots.name='Hair roots'
-    roots.castShadow=roots.receiveShadow=true
+    // The opaque head already casts this outline. Only the arched
+    // locks should throw an additional shadow onto the forehead.
+    roots.receiveShadow=true
     roots.material.color=baseColor
     layer.add(roots)
+    if(bundle.rim){
+      const {vertices,colors,index}=bundle.rim
+      const g=new T.BufferGeometry()
+      g.setAttribute('position',new T.BufferAttribute(vertices,3))
+      g.setAttribute('color',new T.BufferAttribute(colors,3,true))
+      g.setIndex(new T.BufferAttribute(index,1))
+      g.computeVertexNormals()
+      fringe=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))
+      fringe.name='Fine hairline'
+      fringe.receiveShadow=true
+      fringe.material.color=baseColor
+      fringe.renderOrder=3
+      if(bundle.rim.stroke){
+        g.setAttribute('stroke',new T.BufferAttribute(bundle.rim.stroke,3))
+        fringe.renderOrder=5
+        const mat=fringe.material
+        Object.assign(mat,{transparent:true,depthWrite:false,forceSinglePass:true})
+        mat.onBeforeCompile=shader=>{
+          shader.uniforms.lockMap={value:locks}
+          shader.vertexShader='attribute vec3 stroke; varying vec3 row;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nrow=stroke;')
+          shader.fragmentShader='uniform sampler2D lockMap; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+            float u=row.x*.5+.5;
+            vec4 tex=texture2D(lockMap,vec2((max(0.,row.z-1.)+u)*.125,row.y));
+            float alpha=1.-smoothstep(.63,1.,abs(row.x));
+            if(row.z<-.5){
+              outgoingLight=vec3(.177,.092,.057)*(.56+.44*alpha);
+              alpha*=.85;
+            }else if(row.z>.5){
+              outgoingLight*=.55+.82*tex.r+.69*tex.g;
+              alpha*=smoothstep(.01,.67,tex.a)*(1.-smoothstep(.53,1.,row.y));
+            }else{
+              alpha*=.76*(1.-smoothstep(.38,1.,row.y));
+            }
+            gl_FragColor=vec4(outgoingLight,alpha);
+          `)
+        }
+      }
+      layer.add(fringe)
+    }
   }
   group.add(layer)
   return {
-    color(){baseColor.copy(pigment).multiplyScalar(.70)},
+    color(){baseColor.copy(rootTint).lerp(pigment,bundle.layered?.67:.31).multiplyScalar(bundle.layered?.94:.76)},
     setDetail(level){
       const next=level==='far'
       if(next&&!far&&paths)paths.dispose()
       if(!next&&far&&paths)paths.needsUpdate=true
       far=next
       if(detail)detail.visible=!far
+      if(fringe)fringe.visible=!far
+      for(const mesh of extra)mesh.visible=!far
     },
     update:motion?.update||(()=>{}),
     dispose(){layer.removeFromParent();layer.traverse(o=>{o.geometry?.dispose();o.material?.dispose();o.customDepthMaterial?.dispose()})
@@ -243,8 +372,8 @@ function mount(bundle,head,quality,group,pigment,chestBind){
 
 export async function createHair({who,look={},quality='high',head}){
   const person=who.toLowerCase()==='nia'?'nia':'leo'
-  const url=new URL('./models/hair-'+person+'.bin?v=8',import.meta.url).href
-  const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color()
+  const url=new URL('./models/hair-'+person+'.bin?v=9',import.meta.url).href
+  const bone=head.bone||head.bones.head,group=new T.Group(),pigment=new T.Color(),rootTint=new T.Color()
   group.name='Strand hair'
   // Take the bone as it was when the groom was made. The body sizes the head afterwards, and hair that
   // measures the enlarged bone keeps its old size while the skull grows through it.
@@ -262,6 +391,8 @@ export async function createHair({who,look={},quality='high',head}){
   function tint(){
     const hex=current.hair
     pigment.set(!hex||hex===(person==='nia'?'#30212b':'#49312b')?(person==='nia'?'#3c281e':'#201713'):hex)
+    if(/^#[a-f0-9]{6}$/i.test(current.roots))rootTint.set(current.roots)
+    else rootTint.copy(pigment).multiplyScalar(.54)
     for(const part of parts)part.color()
     if(cap)cap.children[0].material.color.set(current.shirt||'#374448')
   }
@@ -276,13 +407,14 @@ export async function createHair({who,look={},quality='high',head}){
   }
   async function change(next){
     if(dead)return
+    if(next.style&&next.hair&&next.skin){current.roots=next.roots;current.headwear=next.headwear}
     Object.assign(current,next)
     tint()
     const style=styles.includes(current.style)?current.style:'short'
     const beard=current.beard===true?14:clamp(Number(current.beard)||0,0,20)
     const face=JSON.stringify(current.face||{})
     const seed=current.face?Array.from(face).reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619),13):0
-    const id=[style,beard,seed].join('/')
+    const id=[style,beard,seed,current.headwear].join('/')
     if(key===id)return
     key=id
     const version=++revision,outputs=[]
@@ -294,9 +426,11 @@ export async function createHair({who,look={},quality='high',head}){
       worker=new Worker(new URL('./hair-worker.js',import.meta.url),{type:'module'})
       for(const cut of [style,...(beard>2?['beard']:[])]){
         if(cut==='bald')continue
-        outputs.push(await request(worker,{url,style:cut,seed,beard,low:quality==='low'}))
+        outputs.push(await request(worker,{url,style:cut,seed,beard,headwear:current.headwear,low:quality==='low'}))
         if(dead||revision!==version)return
       }
+      const locks=await lockAtlas()
+      if(dead||revision!==version)return
       clear()
       if(outputs.length){
         const matrix=bind.clone().multiply(new T.Matrix4().makeTranslation(...outputs[0].center))
@@ -304,7 +438,7 @@ export async function createHair({who,look={},quality='high',head}){
       }
       for(const b of outputs){
         const chestBind=chestRest.clone().multiply(new T.Matrix4().makeTranslation(...b.center))
-        parts.push(mount(b,head,quality,group,pigment,chestBind))
+        parts.push(mount(b,head,quality,group,pigment,chestBind,locks,rootTint))
       }
       if(style==='cap'){cap=new T.Group();group.add(cap);clothCap(cap,current.shirt||'#374448')}
       tint();for(const p of parts)p.setDetail(level)

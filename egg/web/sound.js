@@ -88,6 +88,13 @@ export function createSound(key,levels={}){
     const noteClip=s.phoneClip
     if(noteClip)phoneNotes.speech({...s,caption:{...noteClip,key:noteClip.id,until:noteClip.at+60}})
     if(!started||ac.state!=='running'||!s.people)return
+    const cue=s.arena?.match?.cue
+    if(cue&&cue.at!==last.arena&&Math.abs(s.time-cue.at)<.45){
+      last.arena=cue.at
+      if(cue.sound==='entrance')chime([50,57,62,65,64,69],.215)
+      if(cue.sound==='gong')for(const [hz,gain] of [[196,.16],[297,.094],[472,.065],[716,.037],[1164,.02]])tap(hz,hz*.984,2.6,gain)
+      if(cue.sound==='pad'||cue.sound==='point')hush(195,1.2,.14,.29)
+    }
     world.update(s)
     const reflect=world.inside()?1:.1
     if(roomLevel.target!==reflect){roomLevel.gain.setTargetAtTime(reflect,ac.currentTime,.15);roomLevel.target=reflect}

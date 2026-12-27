@@ -56,7 +56,7 @@ function documentFor(s,d,app,invalidate){
       return {...doc,at:d.at,title:d.title||q.title||'Untitled',program:q.program||'',output:doc.typing?'':q.text,
         vars:same?m?.vars:{},error:same?m?.error:'',files}
     }
-    case 'games':return {monitor:m,files}
+    case 'games':return {monitor:m,files,league:s.arena?.league}
     case 'workshop':return {view:s.work?view(s):null}
     case 'home':case 'settings':return {...doc,...d.ui,by:d.by,date:s.sky?dateText(s):''}
     case 'files':return {...doc,full:d.ui?.max,items:[...(doc.items||[]),...(!doc.folder&&!doc.recent?[...files,...(s.gallery||[]).map(f=>({...f,kind:'Drawing'})),...(s.things||[]).map(t=>({...t,kind:'Machine'})),...(s.makes||s.grid?.makes||[]).map(t=>({...t,kind:'Building'})),...(s.libraryIndex||[]),...(s.tune?[{...s.tune,kind:'Music'}]:[])].filter(f=>!doc.search||String(f.name||f.title).toLowerCase().includes(doc.search.toLowerCase())):[])]}
@@ -92,7 +92,7 @@ export function createDesktop(canvas){
     const q=s.screen,now=clock(s),load=activity(s)
     const part=typing?Math.min(typing.text.length,Math.floor((t-d.at)*typing.rate)):0
     const anim=app.fps&&id==='music'&&(d.doc?.playing||s.tune&&!s.tune.over)?Math.floor(t*Math.min(app.fps,30)):0
-    const frame=id==='paint'?(s.sheets?.wall||s.lines||[]).length:id==='games'?m?.visual??m?.serial:id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?s.printer?.done:id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:app.frame?.(s)
+    const frame=id==='paint'?(s.sheets?.wall||s.lines||[]).length:id==='games'?m?.visual??(s.arena?.league?JSON.stringify(s.arena.league.rows):m?.serial):id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?s.printer?.done:id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:app.frame?.(s)
     const typed=d.input&&t<d.input.until&&!d.input.mouse?d.input.text.slice(0,Math.floor((t-d.input.at)*d.input.rate)).slice(-32):''
     const body=[id,d.rev,q?.id,frame,part,anim,id==='files'?s.fileIndex?.at(-1)?.at:''].join('/')
     const notice=typed|| (d.ui?.quiet?'':d.notice&&t-d.noticeAt<4?d.notice:q?.text&&t>=q.at&&t-q.at<3.5&&!typing&&q.id===d.screen?String(q.text).split('\n')[0].slice(0,42):'')

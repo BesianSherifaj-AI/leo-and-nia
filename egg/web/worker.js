@@ -1,10 +1,12 @@
 import {phoneBridge} from './phonebridge.js'
+import {production,receiveParts} from './studiowire.js'
 import {modelCommand} from './modeller.js'
 import {flight,printerState,printerPiece} from './printer.js'
 import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
 import {roadTool} from './roads.js'
 import {controls} from './vehicleactions.js'
 import {initPhysics} from './physics.js'
+import {arenaPublic,crowd} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
 import {larder} from './places.js'
@@ -55,11 +57,14 @@ window.boot=async function(key,url){
     return result
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
+  const migrate=record.state&&record.state.arenaSite===undefined
   const s=record.state?upgrade(record.state):createWorld()
   await initPhysics(s);startRoads(s)
   useMaterials(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
+  // Save the migration before the socket can serve a first frame, also when paused.
+  if(migrate)record.revision=(await api('save',{revision:record.revision,state:s})).revision
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
   const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth})
@@ -177,6 +182,8 @@ window.boot=async function(key,url){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
       gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    snap.arenaSite=s.arenaSite
+    snap.arena=arenaPublic(s)
     snap.fabrication=printerState(s)
     const m=snap.fabrication
     snap.caption=speech.caption()
@@ -223,6 +230,7 @@ window.boot=async function(key,url){
       nextSlow=now+400
       heavy(out,snap,'paint',s.paint.length+JSON.stringify(s.paint.at(-1)||''),()=>({paint:s.paint}))
       Object.assign(snap,publicLife())
+      snap.show.production=program
       snap.stage=stage.public()
     }
     const plot=s.plot?s.plot.at+'/'+s.plot.name+'/'+s.plot.cells.length+'/':'',progress=plot+(s.plot?.done??'')
@@ -291,7 +299,10 @@ window.boot=async function(key,url){
     s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
   }
   const limbs=createStage(s)
+  let program=production()
   const doors={
+    broadcast(patch){program=production(program,patch)},
+    modelPart:receiveParts(command=>doors.modelEdit(command)),
     phone:phone.input,
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
@@ -315,7 +326,7 @@ window.boot=async function(key,url){
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to){host.chat(channel,text,to,model.ready)},
     // From the audience bridge or from the host's queue.
-    request(a){try{life.request(a)}catch{}},
+    request(a){try{if(a.kind==='arena')crowd(s,a.user,a.idea);else life.request(a)}catch{}},
     vote(a){life.vote(String(a.user),a.choice)},
     thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
     approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},

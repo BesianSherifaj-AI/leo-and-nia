@@ -1,4 +1,5 @@
-import {land,pond,trees} from './places.js'
+import {arenaSpace} from './arenaSite.js'
+import {land,pond,trees,treeHidden,onArena,bigExtent} from './places.js'
 import {partSpec} from './circuits.js'
 import {solidAt} from './grid.js'
 import {physics,stepPhysics} from './physics.js'
@@ -65,6 +66,7 @@ export function vehicleTool(s,who,o={}){
     parts:[{name:'chassis',shape:'box',at:[5,1,5],size:[10*m.width/m.length,.4,9.4],tilt:[0,0,0],moves:'still',color:m.paint}],
     what:'ride as driver or passenger',x,y:0,z,yaw,v:0,steer:0,turned:0,on:false,speed:m.top,at:s.time||0}
   if(o.parts)Object.assign(t,{chassis:m,body:o.body,components:structuredClone(o.parts),assembly:o.assembly,bodyKg:o.bodyKg})
+  if(onArena(s,x,z,bigExtent(t)))return {ok:false,text:arenaSpace(s,2*bigExtent(t))}
   const trailer=m.kind==='tractor'?trailerPose(t,t):null
   const why=obstacle(s,t,t,m)||vulnerable(s,t,m,0,1)||(trailer&&(obstacle(s,t,trailer,trailer)||vulnerable(s,t,trailer,0,1,trailer)))
   if(why||boat&&Math.hypot(x-pond.x,z-pond.z)>pond.r-m.length/2)return {ok:false,text:'No room here. '+(why||'Use the pond.')}
@@ -145,7 +147,7 @@ function obstacle(s,t,q,m){
   }
   for(let i=0;i<trees.length;i++){
     const p=trees[i],dx=p.x-q.x,dz=p.z-q.z
-    if(Math.abs(dx)<l+1&&Math.abs(dx*c+dz*u)<w+.22&&Math.abs(-dx*u+dz*c)<l+.22&&!s.grid?.felled?.includes(i))return 'a tree'
+    if(Math.abs(dx)<l+1&&Math.abs(dx*c+dz*u)<w+.22&&Math.abs(-dx*u+dz*c)<l+.22&&!treeHidden(s,i))return 'a tree'
   }
   if(s.grid&&s.world)for(let x=-w;x<w+.2;x+=.35)for(let z=-l;z<l+.2;z+=.35)
     if(solidAt(s,q.x+x*c-z*u,.32,q.z+x*u+z*c))return 'blocks'

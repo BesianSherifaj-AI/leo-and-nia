@@ -6,7 +6,7 @@ export const fibreVertex=`
 uniform highp isampler2D paths;
 uniform sampler2D offsets;
 uniform float pixels, widthScale, fullness, simplified, sampleEnd;
-uniform int knots, first;
+uniform int knots, first, axes;
 #ifdef DRAPED
 uniform mat4 inChest,fromChest;
 #endif
@@ -15,7 +15,7 @@ varying vec3 vLit;
 #ifndef HAIR_DEPTH
 #include <packing>
 #include <lights_pars_begin>
-uniform vec3 pigment;
+uniform vec3 pigment,rootTint;
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
   uniform sampler2D directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
 #endif
@@ -45,7 +45,7 @@ vec3 shine(vec3 L,vec3 T,vec3 V,vec3 N,vec3 tint,float phase,float seed){
   vec2 weight=exp(-lobe*lobe*vec2(97.,35.));
   float edge=pow2(1.-max(0.,dot(N,V)));
   float back=pow2(max(0.,-dot(L,V)))*(.26+.74*edge);
-  float glint=.87+.31*seed*seed;
+  float glint=.79+.38*seed*seed;
   return tint*(.31*sinTL*wrap+.48*back*vec3(1.18,.92,.66))+
       (vec3(.033,.031,.028)*weight.x+sqrt(tint)*.21*weight.y)*glint*(.14+.86*wrap)*sinTL;
 }
@@ -64,11 +64,20 @@ void main(){
     if(fullness<.001){gl_Position=vec4(2.,2.,2.,1.);return;}
   #endif
   float t=position.y;
+  float seed=fract(.75487766*float(gl_InstanceID)+.13);
+  #ifdef FLY
+    float arc=t;
+    t=(floor(seed*float(knots-7))+floor(t*7.+.5))/float(knots-1);
+  #endif
   int idx=(first+gl_InstanceID)*knots+int(t*float(knots-1)+.5);
   ivec4 packedPoint=texelFetch(paths,ivec2(idx&1023,idx>>10),0);
   vec3 p=vec3(packedPoint.xyz)/32000.;
   vec3 tangent=octa(packedPoint.w);
-  vec3 shift=texture(offsets,vec2((7.*t+.5)/8.,(fiber.x+.5)/144.)).xyz;
+  float along=t;
+  #if !defined(UNDERCOAT) && !defined(BEARD)
+    if(fiber.z<65.)along*=clamp((fiber.z-10.)/52.,0.,1.);
+  #endif
+  vec3 shift=texture(offsets,vec2((7.*along+.5)/8.,(fiber.x+.5)/144.)).xyz;
   if(fiber.x<144.)p+=shift;
   #ifdef DRAPED
     // The children are spread around their guide. Enforce the last few
@@ -94,6 +103,16 @@ void main(){
       p+=fromChest[2].xyz*(sideOfBody*amount);
     }
   #endif
+  #ifdef FLY
+    // These fine hairs share the actual moving knots of the surface
+    // locks. Only the middle of the short free arc leaves the lock.
+    vec3 outwards=normalize(vec3(p.x,max(.0,p.y),p.z*.75));
+    float lift=sin(arc*3.14159);
+    #ifdef CROP
+      lift*=.36;
+    #endif
+    p+=lift*((.0027+.0062*seed)*outwards+.0026*sin(seed*30.+arc*3.)*cross(tangent,outwards));
+  #endif
   vec3 viewPos=(modelViewMatrix*vec4(p,1.)).xyz;
   vec3 T=normalize(mat3(modelViewMatrix)*tangent);
   vec3 V=normalize(-viewPos);
@@ -101,8 +120,13 @@ void main(){
   side*=inversesqrt(max(1.e-8,dot(side,side)));
   float scale=length(modelViewMatrix[0].xyz);
   float px=2.*max(.012,-viewPos.z)/(pixels*projectionMatrix[1][1]);
-  float seed=fract(.75487766*float(gl_InstanceID)+.13);
   float fade=1.-smoothstep(.73,1.,t);
+  #ifdef DRAPED
+    fade=1.-smoothstep(.85,1.,t);
+    #ifdef LAYERED
+      fade=1.-smoothstep(.882,1.,t);
+    #endif
+  #endif
   float radius,coverage;
   #ifdef UNDERCOAT
     radius=widthScale*(.65+.65*fiber.z/255.)*(.85+.17*sin(t*3.14))*mix(.065,1.,fade);
@@ -128,6 +152,9 @@ void main(){
       #endif
       #if defined(HAIR_DEPTH) && defined(DRAPED)
         radius*=1.-.78*brow;
+        #ifdef LAYERED
+          radius*=smoothstep(.0,.2,t);
+        #endif
         viewPos=(modelViewMatrix*vec4(p*(1.-.11*brow),1.)).xyz;
       #elif !defined(HAIR_DEPTH)
         radius*=1.-.87*brow;
@@ -136,49 +163,66 @@ void main(){
       #endif
     #endif
   #else
-    float fine=smoothstep(75.,170.,fiber.z);
     #ifdef BEARD
-      float width=.000077*(.62+.63*fiber.z/255.);
-    #elif defined(CROP)
-      float width=mix(.000065,.000355,fine);
+      radius=.00056*(1.-.86*t*t);
+      coverage=.96;
     #else
-      float width=mix(.000065,.00037,fine);
+      float edge=mod(fiber.w,128.)/127.;
+      float fine=smoothstep(100.,153.,fiber.z);
+      float emergence=mix(.025+.18*edge,1.,smoothstep(.0,.116,t));
+      float width=mix(.00024,.0083,fine)*(.58+.76*seed);
+      #ifdef CROP
+        width*=.28+.38*smoothstep(-.018,.046,p.y);
+        width*=.62+.38*smoothstep(-.025,.015,p.y);
+      #endif
+      #ifdef LAYERED
+        #ifdef CROP
+          // Width here is a radius. The exposed layer is 2-4 mm wide.
+          float w=fiber.z>210.?.0042:fiber.z>145.?.00235:.0015;
+          width=fiber.z<100.?.00017:w*(.667+.666*seed);
+          width*=mix(.34,1.,smoothstep(-.019,.056,p.y));
+          fade=1.-pow(t,1.61);
+          emergence=mix(.034,1.,smoothstep(.0,.34,t));
+        #else
+          width*=fiber.z>210.?1.1:fiber.z>145.?.74:.35;
+          width*=1.+.34*smoothstep(.58,.9,t);
+          // Loose cheek sections taper independently of the long waves.
+          width*=mix(1.,edge*(1.-.54*t*(1.-edge)),smoothstep(.13,.44,t));
+          // Only widen the bottom row at the temple. The transported
+          // axes follow the head when the camera looks down the part.
+          if(fiber.z>210.){
+            float fan=smoothstep(.054,.079,abs(p.x))*smoothstep(-.021,.034,p.z)*
+                      smoothstep(-.073,-.024,p.y)*(1.-smoothstep(.05,.081,p.y));
+            width*=1.+.47*fan;
+          }
+          emergence=mix(.065,1.,smoothstep(.0,.106,t));
+        #endif
+      #endif
+      radius=width*widthScale*emergence*(.045+.955*fade);
+      #ifdef CROP
+        radius*=mix(.8,1.,smoothstep(-.034,.018,p.y));
+      #endif
+      coverage=mix(.38,1.,smoothstep(.0,.085,t)+edge*(1.-smoothstep(.0,.085,t)));
+      int off=idx+axes;
+      vec3 comb=vec3(texelFetch(paths,ivec2(off&1023,off>>10),0).xyz)/32000.;
+      if(fiber.z<65.){
+        radius=max(.000083,.63*px/scale)*(.42+.58*fade);
+        coverage=.72*fade;
+      }else{
+        side=mat3(modelViewMatrix)*comb/scale;
+      }
     #endif
-    #ifndef BEARD
-      float hairline=mod(fiber.w,128.)/127.;
-      float emerge=smoothstep(0.,.135,t);
-      width*=mix(.04+.52*hairline,1.,emerge);
-      width*=mix(.53,1.,hairline);
-      fine=mix(.75,1.,fine);
-    #else
-      fine=1.;
+    #if defined(LAYERED) && defined(CROP)
+      float rim=mod(fiber.w,128.)/127.;
+      coverage*=mix(.09*smoothstep(.0,.47,t),1.,smoothstep(.04,.89,rim));
+      radius*=mix(.13,1.,smoothstep(.07,.92,rim));
     #endif
-    float diameter=width*widthScale*(.13+.87*fade)*scale/px;
-    coverage=min(1.,diameter*1.05)*fine;
-    #ifndef BEARD
-      // Keep a populated core behind the soft filter as the projected
-      // fibres get smaller. The fine hairline and tips retain their taper.
-      float dense=smoothstep(95.,163.,fiber.z);
-      coverage=max(coverage,.97*dense*fade*mix(.20,1.,hairline));
-      coverage*=mix(.24+.61*hairline,1.,smoothstep(0.,.064,t));
-      coverage*=mix(.37,1.,hairline+emerge*(1.-hairline));
-      // Secondary fibres emerge gradually from the skin. Shared MSAA
-      // masks make a row of equally dark roots look like a dotted line.
-      coverage*=mix(.28,1.,smoothstep(.0,.11,t)+hairline*(1.-smoothstep(.0,.11,t)));
+    #ifdef FLY
+      side=normalize(cross(T,V)+vec3(1e-7));
+      radius=max(.000055,.64*px/scale);
+      coverage=lift*min(1.,.000068/radius);
     #endif
-    coverage*=smoothstep(0.,min(192.,sampleEnd*.25+.01),sampleEnd-float(gl_InstanceID));
-    radius=(.76+.47*diameter)*px/scale;
-    #ifdef CROP
-      float nape=smoothstep(.018,.067,-p.y)*smoothstep(.016,.074,-p.z);
-      coverage*=1.-.41*nape;
-      radius*=1.-.16*nape;
-    #endif
-    #ifndef BEARD
-      if(fiber.z<65.)coverage=min(.5,coverage*1.85);
-    #endif
-    #ifdef BEARD
-      coverage*=1.43;
-    #endif
+    coverage*=smoothstep(0.,min(36.,sampleEnd*.12+.01),sampleEnd-float(gl_InstanceID));
   #endif
   vec3 localN=vec3(p.x,max(-.065,p.y),p.z*.77);
   if(p.y<-.08)localN.y*=.23;
@@ -188,6 +232,11 @@ void main(){
     float grazing=smoothstep(.04,.38,abs(dot(N,V)));
     coverage*=mix(.96,1.,grazing);
     radius*=mix(.95,1.,grazing);
+    #if defined(CROP) && defined(LAYERED)
+      // Retain the dense centre while thinning the silhouette.
+      radius*=mix(.88,1.,grazing);
+      coverage*=mix(.84,1.,grazing);
+    #endif
     #ifdef DRAPED
       float outline=smoothstep(.097,.123,abs(p.x))*(1.-smoothstep(.07,.19,-p.y));
       coverage*=1.-.15*outline;
@@ -195,7 +244,7 @@ void main(){
     #endif
   #endif
   vHair=vec4(fiber.y/255.,t,coverage,seed);
-  vEdge=vec2(position.x,length(localN));
+  vEdge=vec2(position.x,fiber.z);
   viewPos+=side*(position.x*radius*scale);
   gl_Position=projectionMatrix*vec4(viewPos,1.);
   vec3 transformedNormal=N;
@@ -205,10 +254,10 @@ void main(){
   // Interpolate lighting along each fine fibre. Discarding a subpixel
   // sample must not also waste four shadow taps and all the light lobes.
   float value=.61+1.02*vHair.x;
-  float depth=mix(.58,1.,smoothstep(.067,.119,vEdge.y));
+  float depth=mix(.58,1.,smoothstep(.061,.116,length(localN)));
   float root=mix(.72,1.28,smoothstep(.0,.82,t));
   float pale=smoothstep(.055,.54,max(max(pigment.r,pigment.g),pigment.b));
-  vec3 tint=pigment*mix(value*value,.62*value,pale)*root;
+  vec3 tint=mix(rootTint,pigment,smoothstep(.035,.31,t))*mix(value*value,.62*value,pale)*root;
   tint*=mix(1.,.65+.35*smoothstep(.0,.42,t),pale);
   #ifdef CROP
     tint*=mix(1.38,1.,smoothstep(-.065,.055,p.y));
@@ -220,7 +269,7 @@ void main(){
   #endif
   float band=dot(T,normalize(V+normalize(vec3(-.44,.74,.31))));
   float broad=exp(-18.*pow2(band-.10+.07*phase));
-  vec3 radiance=sky*(tint*.62+.003+broad*(.005+.09*sqrt(tint))*(.82+.36*seed));
+  vec3 radiance=sky*(tint*.67+.005+broad*(.005+.09*sqrt(tint))*(.82+.36*seed));
   #if NUM_DIR_LIGHTS > 0
     float vis;
     #pragma unroll_loop_start
@@ -250,8 +299,8 @@ void main(){
   float dark=1.-smoothstep(.044,.145,density);
   float facing=max(0.,dot(V,N));
   float chestnut=smoothstep(.014,.044,density);
-  float transmission=mix(.094,.386,chestnut);
-  vec3 dye=mix(vec3(1.,.47,.13),vec3(1.,.79,.54),chestnut);
+  float transmission=mix(.46,.56,chestnut);
+  vec3 dye=mix(vec3(1.,.74,.54),vec3(1.,.79,.54),chestnut);
   vec3 absorption=mix(vec3(1.),dye*transmission,dark);
   // A broad sky reflection sweeps over the curved banks and is broken
   // up by the varying tilt of each lock. The inner roots stay dark.
@@ -261,11 +310,11 @@ void main(){
   float bandLight=exp(-280.*ridge*ridge)*(.12+.88*ribbon);
   #ifdef CROP
     // Returning curls break the broad reflection into smaller arcs.
-    bandLight*=.12+2.18*exp(-980.*ridge*ridge)*(.36+.64*ribbon);
+    bandLight*=.36+1.05*exp(-370.*ridge*ridge)*(.45+.55*ribbon);
   #endif
   float exposed=smoothstep(.018,.16,t)*smoothstep(.02,.5,facing);
   float bend=.3+.7*smoothstep(.012,.07,p.y);
-  vec3 reflection=sky*(.32+.092*seed)*bandLight*exposed*bend*mix(.115,1.,chestnut);
+  vec3 reflection=sky*(.32+.092*seed)*bandLight*exposed*bend*mix(.135,.59,chestnut);
   #ifdef DRAPED
     // The crown reflects a broader patch of sky than the loose waves.
     // Subdue its narrow white band while retaining the warm fibre colour.
@@ -277,40 +326,86 @@ void main(){
     float roll=exp(-24.*pow2(glancing-.08));
     float turn=exp(-14.*pow2(dot(T,V)+.32));
     reflection+=sky*vec3(1.,.88,.75)*bank*exposed*(.004+.069*roll+.024*turn)*(.50+.62*vHair.x);
+    #ifdef LAYERED
+      float wave=exp(-19.*pow2(dot(T,H)-.18+.067*phase));
+      reflection+=sky*vec3(1.,.78,.59)*(.006+.03*wave)*exposed*(.58+.74*seed);
+    #endif
   #endif
-  vLit=(radiance*absorption+reflection*dark)*depth;
+  // Preserve a weak, broad sky reflection on dark hair at dusk.
+  vLit=(radiance*absorption+reflection*dark+sky*(.003+.005*broad))*depth;
+  #if defined(CROP) && defined(LAYERED)
+    vLit=mix(vLit,sqrt(max(vec3(.0001),vLit))*.135,.29);
+    float brim=1.-smoothstep(.01,.074,p.y);
+    vLit+=sky*vec3(1.,.82,.68)*(.007+.017*brim+.008*broad)*(.53+seed);
+    vLit+=sky*vec3(1.,.83,.68)*(.009+.007*seed)*exp(-10.*pow2(dot(T,H)+.06))*exposed;
+  #endif
   #endif
 }`
 
 export const fibreFragment=`
 #include <common>
 uniform float msaa;
+uniform sampler2D locks;
 varying vec3 vLit;
 varying vec4 vHair;
 varying vec2 vEdge;
 void main(){
   float coverage=vHair.z;
-  #ifdef UNDERCOAT
-    float strands=fract((vEdge.x+.024*sin(vHair.y*28.+vHair.w*19.))*17.);
-    float breaking=smoothstep(.65,1.,vHair.y)*(.35+.65*strands);
-    coverage*=1.-.63*breaking;
-    coverage*=1.-smoothstep(.5,1.,abs(vEdge.x)+.25*strands);
-    coverage=vHair.z<.001?0.:smoothstep(vHair.w-.12,vHair.w+.12,coverage);
-  #else
-    // Filter across the ribbon in pixel units. No screen-space random
-    // threshold or end-on hard line when the camera moves.
-    float aa=max(.001,fwidth(vEdge.x));
-    float lateral=1.-smoothstep(max(.0,1.-aa),1.,abs(vEdge.x));
-    coverage*=lateral;
-    coverage=clamp(coverage*(1.19+.14*vHair.w),0.,1.);
-  #endif
-  if(coverage<(msaa<.5?.30:.065))discard;
   vec3 light=vLit;
+  float u=vEdge.x*.5+.5;
+  float bank=floor(vHair.w*8.);
+  vec4 tex=texture2D(locks,vec2((bank+u)*.125,vHair.y),-.44);
   #ifdef UNDERCOAT
-    light*=.83+.15*strands;
+    light*=.53+.29*tex.r;
+    coverage*=smoothstep(.04,.56,tex.a);
+  #else
+    #ifndef BEARD
+      if(vEdge.y<65.)tex=vec4(.8,.65,.5,1.-smoothstep(.38,1.,abs(vEdge.x)));
+    #endif
+    // The bevel and changes of fibre direction break up the two lobes.
+    float crest=1.-vEdge.x*vEdge.x;
+    if(vEdge.y<100.)coverage*=.67;
+    float ridge=.32+.79*tex.r+.56*tex.g+.28*(tex.b-.5);
+    #ifdef LAYERED
+      ridge+=.12*(tex.g-.45);
+    #endif
+    #if defined(CROP) && defined(LAYERED)
+      ridge=mix(.97,ridge,.74);
+    #endif
+    light*=ridge*ridge*(.75+.31*crest);
+    float fray=abs(vEdge.x)+.42*(.5-tex.g)+.18*(.5-tex.b);
+    float tip=mix(.84,1.,tex.g);
+    coverage*=1.-smoothstep(tip,tip+.095,vHair.y);
+    // Reach full sample coverage in the core of each clump. Without
+    // this, identical MSAA masks leave a grey veil on bright skies.
+    if(vEdge.y>110.)coverage=min(1.,1.23*coverage);
+    coverage*=smoothstep(.03,.73,tex.a)*(1.-smoothstep(.38,.90,fray));
+    #ifdef CROP
+      coverage*=mix(.16,1.,smoothstep(.01,.19,vHair.y))*(1.-smoothstep(.59,1.,vHair.y));
+    #endif
+  #endif
+  #ifdef FLY
+    coverage=vHair.z*(1.-smoothstep(.14,1.,abs(vEdge.x)));
+    light=vLit*1.16;
+    if(coverage<.008)discard;
+  #elif defined(LAYERED) && !defined(UNDERCOAT)
+    // The core reserves depth once. The second draw visits the same
+    // instances in order, from the dense underlayer to the fine tips.
+    if(vEdge.y>210.){
+      coverage=max(coverage,vHair.z*.94*(1.-smoothstep(.59,.96,abs(vEdge.x)))*
+        (1.-smoothstep(.61,.97,vHair.y))*smoothstep(.01,.14,vHair.y));
+      light*=.89;
+    }
+    #ifdef SOFT
+      if(coverage>=.5||coverage<.012)discard;
+    #else
+      if(coverage<.5)discard;
+      coverage=msaa<.5?1.:coverage;
+    #endif
+  #else
+    if(coverage<(msaa<.5?.39:.07))discard;
   #endif
   gl_FragColor=vec4(light,coverage);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`
-

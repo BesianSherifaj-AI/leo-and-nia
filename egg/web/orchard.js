@@ -291,7 +291,7 @@ function sites(){
     add(kind,id,x,z,height,height*(.78+rnd()*.23),k*tau)
     if(rnd()<.33){
       const a=rnd()*tau,b=.72+rnd()*.69
-      add('olive',-1,x+sin(a)*.93,z+cos(a)*.93,b,b*1.24,a,-b*.38)
+      add('olive',id,x+sin(a)*.93,z+cos(a)*.93,b,b*1.24,a,-b*.38)
     }
   })
   for(let i=0;i<13;i++){

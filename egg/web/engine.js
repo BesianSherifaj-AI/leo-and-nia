@@ -1,3 +1,4 @@
+import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
@@ -18,7 +19,9 @@ export {kindOf}
 import {build} from './creative.js'
 import {wipePath,drawPath} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
-import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops} from './places.js'
+import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite} from './places.js'
+import {padContact} from './arenaSport.js'
+import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {freshCast} from './cast.js'
 import {surfaceBelow,noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
@@ -32,6 +35,7 @@ export function upgrade(s){
   workshop.init(s)
   initPhones(s)
   moves.initMoves(s)
+  resolveArena(s)
   return s
 }
 // Simulation state is plain data. No renderer, language parser or model is needed for physics.
@@ -83,6 +87,7 @@ export function createWorld(options={}){
     s.minds={Leo:mind()};s.items={};s.skills={Leo:{}}
     s.drafts={Room:'',Leo:''}
   }
+  s.arenaSite=s.practiceRoom?null:siteAt(arenaSite.x,arenaSite.z)
   upgrade(s)
   for(const n in s.people)snapPose(s,n)
   sense(s)
@@ -194,6 +199,7 @@ export function halt(s,name){
   moves.resolveGoals(p);rest(p);attach(s,p)
 }
 export function reset(s,kind){
+  if(kind==='Everything'||kind==='Environment')delete s.arena
   const fresh=createWorld({practiceRoom:s.practiceRoom})
   // Whoever lives here stays, with the same looks and voice.
   const crew=Object.keys(s.minds).filter(n=>!fresh.minds[n]),home=housing(s)
@@ -344,6 +350,7 @@ export function enqueue(s,name,actions){
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
       ...(a.board&&s.boards?.[a.board]?{board:a.board}:{}),...(a.style?{style:String(a.style).slice(0,10)}:{})})
   }
+  if(batch[0]?.op==='arena'&&['quit','timeout'].includes(batch[0].command)&&s.arena?.match?.players.includes(name))halt(s,name)
   p.queue.push(...batch)
 }
 function finish(s,n,ok,why){
@@ -425,7 +432,8 @@ function blocked(s,n,x,z,y,ghost){
 // Two people who have been in each other's way for a while squeeze past.
 const passing=(s,me,q)=>me&&(me.pass>s.time||Math.hypot(q.x-me.x,q.z-me.z)<.5)
 function outdoors(s,n,x,z,y,ghost){
-  for(let i=0;i<trees.length;i++){const t=trees[i];if(Math.abs(t.x-x)<.42&&Math.abs(t.z-z)<.42&&!s.grid.felled?.includes(i))return 'a tree'}
+  if(arenaObstacle(s,x,z)&&!arenaObstacle(s,s.people[n]?.x,s.people[n]?.z))return 'arena stands'
+  if(treeAt(s,x,z))return 'a tree'
   if(Math.hypot(x-pond.x,z-pond.z)<pond.r)return 'the pond'
   if(Math.hypot(x-campfire.x,z-campfire.z)<.62)return 'the campfire'
   for(const b of boardSpots){
@@ -836,6 +844,7 @@ function act(s,n,p,dt){
   a.t+=dt
   const f=clamp(a.t/.55,0,1)
   if(a.t>(a.limit||(op==='wipe'?60:op==='nap'?70:openOps.includes(op)?90:24)))return fail(a.scan?'Search timed out for '+id:'Movement timed out')
+  if(op==='arena'){const r=arenaCommand(s,n,a.command);return end(r.ok,r.text)}
   if(a.rising){if(!p.fall)end(true,'Back on my feet');return}
   if(libraryAction(a))return moves.advanceMove(s,n,p,a,dt,kit,end)
   if(p.fall){
@@ -1421,7 +1430,7 @@ function outdoorContact(s,b,id,px,pz){
   const w=width[id]
   for(let i=0;i<trees.length;i++){
     const t=trees[i],dx=b.x-t.x,dz=b.z-t.z
-    if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||s.grid.felled?.includes(i))continue
+    if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||treeHidden(s,i))continue
     const d=Math.hypot(dx,dz)||.01,r=.16+w
     if(d<r){const nx=dx/d,nz=dz/d,v=b.vx*nx+b.vz*nz;b.x=t.x+nx*r;b.z=t.z+nz*r;if(v<0){b.vx-=1.5*v*nx;b.vz-=1.5*v*nz}}
   }
@@ -1567,7 +1576,9 @@ export function tick(s,seconds,stage){
       playHands(s,n,dt)
       stepFeet(s,n,dt,balance(s,n,dt))
       if(p.action?.state?.hands)moves.resolveGoals(p)
+      if(s.arena?.match?.fighters)sportPose(s,n,p,dt,kit)
       solveHands(s,n,dt)
+      if(s.arena?.match?.fighters)padContact(s,n)
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
     }
     resolvePairs(s,dt)

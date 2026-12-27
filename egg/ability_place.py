@@ -9,7 +9,7 @@ Source is short lines separated by semicolons. Local x east, z south in metres f
 wall x1 z1 x2 z2 height thickness. door or window x z clearWidth clearHeight [sill degrees count spacing] cuts matching walls and fits frames. Example wall -2 0 2 0 2.5 .16;window 0 0 1.4 1 .9. Doorways stay open.""",
     "land": """path, street, fence, bridge, hedge x1 z1 x2 z2 width (height for fence/hedge). lights, trees, arches, columns x1 z1 x2 z2 count height. tree x z height. furniture x z places a table and benches. The existing pond is at world x 17 z 8, radius 4.2. Cross it with a bridge reaching both banks.
 After a part use repeat count dx dz, circle count centreX centreZ, mirror axisX or copy dx dz. replace oldMaterial newMaterial changes the whole drawing.""",
-    "edit": """move or copy id with at {x,y,z,yaw,tilt,size} in world metres, radians and size multiplier. remove id, bin, restore id, undo and redo. lock id with on true or false protects your own work. People, landmarks and fixed furniture are protected."""
+    "edit": """move or copy id with at {x,y,z,yaw,tilt,size} in world metres, radians and size multiplier. remove id, bin, restore id, undo and redo. lock id with on true or false protects your own work. Move id arena with at {x,z} between matches. People, other landmarks and fixed furniture are protected."""
 }
 OPS = "save check preview hide share list build hand inspect lock move copy remove restore bin undo redo".split()
 

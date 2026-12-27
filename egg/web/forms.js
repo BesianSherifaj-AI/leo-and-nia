@@ -1,3 +1,5 @@
+import {cutsArena} from './places.js'
+import {arenaSpace} from './arenaSite.js'
 // Free shapes for building: any size, any angle, any place, each with its own true outline.
 // A ball rolls down a ramp, a person walks through an arch and up a stair. Plain data in
 // `s.forms`, metres, middle of the shape. Turn is to the right, tilt lifts the front, roll leans left.
@@ -180,6 +182,7 @@ export function whyNot(s,f,{solid,closed},free){
   if(s.forms.length>=LIMIT)return 'The land holds no more shapes. Take some away first.'
   if(f.shape==='custom')try{bindForms(s,[f])}catch(e){return e.message}
   const {lo,hi}=frameOf(f),lock=denied(s,f.by,{lo,hi});if(lock)return lock
+  if(cutsArena(s,{lo,hi}))return arenaSpace(s,hi[0]-lo[0],hi[2]-lo[2])
   if(hi[1]<=.01)return 'It would be under the ground.'
   for(let x=lo[0];;x=Math.min(hi[0],x+.5)){for(let z=lo[2];;z=Math.min(hi[2],z+.5)){const w=closed(x,z);if(w&&!(f.role==='bridge'&&w==='the pond'&&lo[1]>=.08)&&(w!=='a tree'||lo[1]<3.5))return 'It would touch '+w+'.';if(z>=hi[2])break}if(x>=hi[0])break}
   if(!free&&lo[1]>.08&&!skin(f,.05).some(([x,y,z])=>solid(x,y,z)||formAt(s,x,y,z,.03,f))){

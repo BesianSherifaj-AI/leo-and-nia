@@ -113,6 +113,70 @@ export const trees=[]
     if(free(x,z)&&trees.every(t=>Math.hypot(t.x-x,t.z-z)>2.3))trees.push({x,z,h:1.7+rand()*2+(r>30?1:0),k:rand()})
   }
 }
+// Only new worlds and the first migration candidate use these coordinates.
+export const arenaSite={x:-11.5,z:-13,near:1.2,about:'outdoor sports arena, mat and games table'}
+export const arenaRadius=9.8,arenaClear=arenaRadius+1.5
+// A snapshot that has not been upgraded yet must never show a provisional arena.
+export const siteOf=s=>s.arenaSite||null
+const marks=new WeakMap()
+export function worldLandmarks(s){
+  const site=siteOf(s)
+  if(!site)return landmarks
+  if(!marks.has(site))marks.set(site,{...landmarks,arena:{...arenaSite,...site}})
+  return marks.get(site)
+}
+export function courtPoint(site,x,z){
+  const c=Math.cos(site.yaw||0),d=Math.sin(site.yaw||0)
+  return {x:site.x+c*x+d*z,z:site.z-d*x+c*z}
+}
+export function courtLocal(site,p){
+  const c=Math.cos(site.yaw||0),d=Math.sin(site.yaw||0),x=p.x-site.x,z=p.z-site.z
+  return {x:c*x-d*z,z:d*x+c*z}
+}
+export function onArena(s,x,z,rx=0,rz=rx){
+  const a=s.arenaSite
+  if(!a||Math.abs(x-a.x)>arenaClear+rx||Math.abs(z-a.z)>arenaClear+rz)return false
+  return Math.max(0,Math.abs(x-a.x)-rx)**2+Math.max(0,Math.abs(z-a.z)-rz)**2<=arenaClear**2
+}
+export function cutsArena(s,{lo,hi}){
+  return onArena(s,(lo[0]+hi[0])/2,(lo[2]+hi[2])/2,(hi[0]-lo[0])/2,(hi[2]-lo[2])/2)
+}
+// The tractor includes a hinged trailer. Leave its full swing clear.
+export const bigExtent=t=>t.vehicle==='tractor'?5.4:t.vehicle?t.big/Math.SQRT2:t.big/2
+export function arenaObject(s){
+  return s.arenaSite&&{...s.arenaSite,id:'arena',name:'Arena',y:0,big:2*arenaRadius}
+}
+// Only the view and collisions exclude trees. The original IDs and felling log survive moves.
+export const treeHidden=(s,i)=>s.grid?.felled?.includes(i)||onArena(s,trees[i].x,trees[i].z,.28)
+const masks=new WeakMap(),uncut=[]
+export function treeMask(s){
+  const f=s.grid?.felled||s.felled||uncut,a=s.arenaSite
+  if(!a)return f
+  let m=masks.get(a)
+  if(!m||m.f!==f||m.n!==f.length||f.some((id,i)=>id!==m.list[i])){
+    const list=f.slice()
+    for(let i=0;i<trees.length;i++)if(onArena(s,trees[i].x,trees[i].z,.28)&&!list.includes(i))list.push(i)
+    masks.set(a,m={f,n:f.length,list})
+  }
+  return m.list
+}
+// Navigation tests thousands of positions per route. Only inspect nearby trunks.
+const trunks=new Map(),bin=(x,z)=>Math.floor(x)*256+Math.floor(z)
+trees.forEach(({x,z},i)=>{
+  for(let j=Math.floor(x-.42);j<=Math.floor(x+.42);j++)for(let k=Math.floor(z-.42);k<=Math.floor(z+.42);k++){
+    const id=bin(j,k)
+    if(!trunks.has(id))trunks.set(id,[])
+    trunks.get(id).push(i)
+  }
+})
+export function treeAt(s,x,z){
+  const nearby=trunks.get(bin(x,z))
+  if(nearby)for(const i of nearby){
+    const t=trees[i]
+    if(Math.abs(t.x-x)<.42&&Math.abs(t.z-z)<.42&&!treeHidden(s,i))return true
+  }
+  return false
+}
 export const inside=p=>Math.hypot(p.x,p.z)<land.inner+.3&&!(p.z>6.9)
 
 export const seeds=['carrot','potato','tomato','onion','corn','basil','pumpkin','strawberry','sunflower','tulip','lavender']

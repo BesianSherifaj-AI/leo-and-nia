@@ -46,17 +46,17 @@ export function createPanels(app){
     let drawn='',names=''
     bind(()=>{
       const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},'Everybody'),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
-      const low=log.scrollHeight-log.scrollTop-log.clientHeight<90
+      const low=()=>log.scrollHeight-log.scrollTop-log.clientHeight<90
       if(chat.view==='talk'){
         const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.from===chat.from||m.channel===chat.from||m.from==='You'&&(!m.to||m.to.includes(chat.from))).slice(-160),id='t'+chat.from+rows.at(-1)?.id+rows.length
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?rows.map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other'),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'to '+m.channel+', private':'private'):'to '+m.to),m.text)})
+        if(id===drawn)return;drawn=id;const follow=low()
+        log.replaceChildren(...rows.length?rows.map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)})
           :[h('div.empty',null,'Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.')])
-        if(low||rows.at(-1)?.from==='You')log.scrollTop=log.scrollHeight
+        if(follow||rows.at(-1)?.from==='You')log.scrollTop=log.scrollHeight
       }else{
         const rows=(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from),id='e'+chat.from+rows.at(-1)?.id
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?rows.map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)):[h('div.empty',null,'Nothing has happened yet.')]);if(low)log.scrollTop=log.scrollHeight
+        if(id===drawn)return;drawn=id;const follow=low()
+        log.replaceChildren(...rows.length?rows.map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)):[h('div.empty',null,'Nothing has happened yet.')]);if(follow)log.scrollTop=log.scrollHeight
       }
     })
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
@@ -156,7 +156,19 @@ export function createPanels(app){
       h('div.two',null,size('w','Width'),size('h','Height'),size('d','Depth'),turn('turn','Turn'),turn('tilt','Tilt'),turn('roll','Roll')),row(button('Place it',armed,'main'),sure('Clear all shapes',()=>send('form','clear'))))
     const works=group('Flying printer',(()=>{const t=h('p.note'),bar=h('div.share',null,h('u'));c.bind(()=>{const q=s().printer;text(t,q?'Builds “'+q.name+'” for '+(q.by==='You'?'you':q.by)+', '+q.done+' of '+q.total+(q.more?', '+q.more+' more waiting':''):'Waits for a design from the computer.');bar.hidden=!q;if(q)bar.firstChild.style.width=100*q.done/q.total+'%'});return h('div',null,t,bar)})(),
       c.slider('Speed',{min:.2,max:12,step:.2,get:()=>S().printer,set:v=>set('printer',v),show:v=>v.toFixed(1)+'×'}),c.toggle('Blocks have to be gathered first',()=>S().gather,v=>set('gather',v),'Like survival mode. They dig, carry and store what they build with'))
-    return [h('h2',null,'Build'),free,works,
+    let arenaEditor
+    c.bind(()=>arenaEditor?.update())
+    const editArena=async()=>{
+      const {mountEditor}=await import('./worldeditor.js')
+      const box=h('dialog',{style:{width:'min(92vw,1100px)',background:'#142123',border:'1px solid #496064'}},
+        button('Close',()=>box.close()))
+      document.body.append(box);box.showModal()
+      arenaEditor=mountEditor(box,{read:()=>({...s(),...H()}),send:cmd=>send('editor',cmd)})
+      if(s().arenaSite)arenaEditor.select(['arena'])
+      else arenaEditor.world()
+      box.onclose=()=>{arenaEditor.dispose();arenaEditor=null;box.remove()}
+    }
+    return [h('h2',null,'Build'),button('Arena in world editor',editArena),free,works,
       group(null,about,facing,row(c.segments([['one','One block'],['box','Box']],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},'Shape'),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:'Height of a box in blocks','aria-label':'Height of a box'});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
         note('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.'),row(button('Undo',()=>send('block','undo')),sure('Clear all blocks',()=>send('block','clear')))),
       ...studioBlocks(c,app,dataFor),
@@ -191,7 +203,7 @@ export function createPanels(app){
         c.toggle('Never show the town on the stream',()=>S().hidePlace!==false,v=>set('hidePlace',v),'They know it, but say “here” instead'),(()=>{const t=h('p.note');c.bind(()=>text(t,H().sky||''));return t})(),c.toggle('Lines of the constellations',()=>S().figures,v=>set('figures',v),'Drawn between the real stars at night')),
       group('Weather',c.chips(weathers.map(w=>[w,cap(w)]),()=>sky().weather,w=>send('sky',{weather:w,stay:stay.on})),c.toggle('Keep it until I change it',()=>stay.on,v=>{stay.on=v})),
       group('Lights in the Egg',c.chips(moods.map(w=>[w,cap(w)]),()=>sky().lights,w=>send('sky',{lights:w}))),
-      group('Go to',h('div.chips',null,button('The Egg',()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),jump('garden board',{x:-6.2,z:11.4}))),
+      group('Go to',h('div.chips',null,button('The Egg',()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button('Arena',()=>{const a=s().arenaSite;if(a)app.goTo(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
       group('Flag',note('Put a flag anywhere and say things like “everyone, meet at the flag” or “build a house at the flag”.'),row(button('Put up the flag',()=>app.arm({kind:'flag'})),button('Take it away',()=>send('flag',null),'quiet'))),
       group('Land',c.toggle('Show the landscape',()=>s().scenery!==false,v=>send('scenery',v)),row(button('Let all trees grow back',()=>send('sky',{trees:'back'})))),
       group('The valley',valley)]
@@ -268,8 +280,8 @@ export function createPanels(app){
   // ---------- Streaming ----------
   make.stream=c=>{
     const st=()=>app.status()||{},a=()=>st().audience||{state:'off'}
-    const url=h('input',{readOnly:true,'aria-label':'Stream link'});url.readOnly=true;url.onfocus=()=>url.select();c.bind(()=>{if(st().liveUrl)url.value=st().liveUrl})
-    const copy=button('Copy link',async()=>{try{await navigator.clipboard.writeText(url.value);app.toast('Link copied. Paste it into an OBS Browser source.')}catch{url.select();app.toast('Press Ctrl+C to copy the link.')}},'main')
+    const url=note('Local viewer link'),copy=button('Copy link',()=>app.copyStream(), 'main')
+    c.bind(()=>{copy.disabled=!st().liveUrl})
     const seen=h('p.note');c.bind(()=>{const n=st().windows?.stream||0;text(seen,n?n+(n===1?' stream window is':' stream windows are')+' connected.':'No stream window is connected yet.')})
     const channel=h('input',{placeholder:'Your channel name',autocomplete:'off','aria-label':'Twitch channel'}),join=h('button',null,'Connect'),form=h('form.row',null,channel,join),state=h('p.note')
     form.onsubmit=async e=>{e.preventDefault();try{await room.api('chat',{channel:a().state!=='off'?'':channel.value})}catch(x){app.toast(x.message)}app.poll()}

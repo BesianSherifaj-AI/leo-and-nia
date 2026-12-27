@@ -130,6 +130,8 @@ def main(args):
     if args.only:
         if "own-5" in args.only.split(",") and not any(r["id"]=="own-5" for r in previous):
             pending.append("own-5")
+        if not args.before and any(v.split('-')[0] == 'arena' for v in args.only.split(',')):
+            pending.extend(f"arena-{i}" for i in range(3) if not any(r["id"] == f"arena-{i}" for r in previous))
         pending += [key+"-0" for key in PC_CASES if not any(r["id"] == key+"-0" for r in previous)]
         pending += [f"music-{i}" for i in range(5,8) if f"music-{i}" in args.only.split(",")
                     and not any(r["id"] == f"music-{i}" for r in previous)]

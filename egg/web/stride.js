@@ -177,6 +177,11 @@ export function stepFeet(s,n,dt,correction){
       yaw=a.yaw+rad*a.amount*smooth(unit((a.t+lead-.085)/duration))
     }
     const q=point(p,yaw,sign*(.078-.001*unit(speed/1.5)+.083*across),0,.012+Math.abs(stagger)*.031-sign*stagger*.044)
+    const bout=s.arena?.match,f=bout?.fighters?.[bout.players.indexOf(n)]
+    if(f?.tech&&bout.phase==='play'){
+      const shoe=point(q,yaw,sign*.06,0,(f.stance==='orthodox'?-sign:sign)*(bout.game==='fencing'?.19:.135))
+      q.x=shoe.x;q.z=shoe.z
+    }
     if(bracing){const foot=point(q,yaw,sign*.008,0,-sign*.069-.075);q.x=foot.x;q.z=foot.z}
     q.yaw=yaw+sign*(.055+Math.max(0,-sign*stagger)*.135)
     return q

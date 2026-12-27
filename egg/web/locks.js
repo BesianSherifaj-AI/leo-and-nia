@@ -1,12 +1,12 @@
 // The worker supplies who. Never accept an identity from the command payload.
-import {landmarks,solids,surfaces} from './places.js'
+import {landmarks,solids,surfaces,arenaObject} from './places.js'
 import {frameOf} from './forms.js'
 import {thingSize} from './things.js'
 export const reply=(ok,text,more)=>({ok,text,...more})
 const fixed=new Set(['egg','the egg','you','leo','nia','bed','sofa','board','wall','floor','ceiling','desk','printer','door','shell','big board','garden board','easel','couch','shelf','stairs','chair','walls','rug','furniture',...Object.keys({...landmarks,...solids,...surfaces})])
 const own=(o,k)=>Object.hasOwn(o||{},k)
 export const immutable=(s,id)=>typeof id!=='string'||!id||fixed.has(id.trim().toLowerCase())||[...Object.keys(s.people||{}),...Object.keys(s.cast||{})].some(n=>n.toLowerCase()===id.toLowerCase())
-export const target=(s,id)=>s.things?.find(t=>t.id===id)||s.forms?.find(t=>t.id===id)
+export const target=(s,id)=>id==='arena'?arenaObject(s):s.things?.find(t=>t.id===id)||s.forms?.find(t=>t.id===id)
 export const position=(s,t)=>own(s.items,t.id)?s.items[t.id]:s.gear?.[t.id]?.x!=null?s.gear[t.id]:t
 export const objectWidth=t=>t.w||t.big||thingSize(t)*(t.editScale||1)
 export function bounds(s,t){

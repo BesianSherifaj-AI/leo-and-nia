@@ -1,5 +1,6 @@
 import {Matrix4,Vector3,MathUtils} from './vendor/three.module.min.js'
-import {solids} from './places.js'
+import {solids,inside} from './places.js'
+import {draped} from './hair-comb.js'
 
 const clamp=MathUtils.clamp
 const smooth=MathUtils.smoothstep
@@ -11,7 +12,9 @@ const mat=()=>new Matrix4()
 export function hairMotion(head,group,rest,map,style,chestBind){
   const offset=map.image.data,velocity=new Float32Array(rest.length)
   const segment=new Float32Array(rest.length/3),weight=new Float32Array(segment.length)
-  const long=['long','curly','bob'].includes(style)
+  const long=draped(style)
+  const movingFrame=style==='long'||style==='short'
+  const lastSpeed=movingFrame?new Float32Array(rest.length):null
   const chest=head.bones.spine_03||head.model
   const left=head.bones.hand_l,right=head.bones.hand_r
   const prev=mat(),inHead=mat(),inChest=mat(),frame=mat(),delta=mat()
@@ -22,6 +25,7 @@ export function hairMotion(head,group,rest,map,style,chestBind){
   chest.updateWorldMatrix(true,false)
   const bind=chestBind||mat().copy(chest.matrixWorld).invert().multiply(group.matrixWorld)
   const base=mat(),identity=mat()
+  let allowance=0
   let valid=false,asleep=false,still=0,hasHands=false
   for(let j=0;j<segment.length;j++){
     const i=3*j
@@ -82,7 +86,7 @@ export function hairMotion(head,group,rest,map,style,chestBind){
     const cap=Math.sqrt(Math.max(0,1-((Math.abs(x)-.143)/.14)**2-((y+.219)/.081)**2))
     const torso=smooth(-y,.135,.217)*Math.sqrt(Math.max(0,1-(x/.235)**2))
     const front=.073+.091*smooth(-y,.177,.32)-.038*smooth(-y,.372,.50)
-    const gap=Math.max(neck*.072*(1-smooth(-y,.16,.235)),.093*cap,(sign>0?front:.114)*torso)
+    const gap=Math.max(neck*.072*(1-smooth(-y,.16,.235)),(.093+allowance)*cap,((sign>0?front:.114)+allowance)*torso)
     if(gap>0&&sign*(z+.019)<gap){
       contact.z=sign*gap-.019
       point.copy(contact).applyMatrix4(frame)
@@ -97,14 +101,18 @@ export function hairMotion(head,group,rest,map,style,chestBind){
     inChest.copy(frame).invert()
     delta.multiplyMatrices(inHead,prev)
     const a=delta.elements,first=!valid||dt>.12||a[12]**2+a[13]**2+a[14]**2>.16
-    if(first){delta.copy(identity);velocity.fill(0);offset.fill(0)}
+    if(first){delta.copy(identity);velocity.fill(0);lastSpeed?.fill(0);offset.fill(0)}
     let move=0
     for(let j=0;j<16;j++)move=Math.max(move,Math.abs(a[j]-identity.elements[j]),Math.abs(frame.elements[j]-base.elements[j]))
     base.copy(frame);prev.copy(group.matrixWorld);valid=true
     const l=palm(left,0),r=palm(right,1),reach=long?.41:.06
     hasHands=hands[0].lengthSq()<reach||hands[1].lengthSq()<reach
     if(hasHands&&(l||r))move=1
-    const air=info.wind??info.s?.wind??info.s?.sky?.wind
+    const thick=info.garmentClearance??0
+    const margin=Number.isFinite(thick)?clamp(thick,0,.035):0
+    if(margin!==allowance){allowance=margin;move=1}
+    const outside=Number.isFinite(p?.x)&&Number.isFinite(p?.z)&&!inside(p)
+    const air=info.wind??(outside?(info.s?.wind??info.s?.sky?.wind??.65):0)
     if(typeof air==='number')wind.set(air,0,0)
     else if(Array.isArray(air))wind.fromArray(air)
     else wind.set(air?.x||0,air?.y||0,air?.z||0)
@@ -137,7 +145,16 @@ export function hairMotion(head,group,rest,map,style,chestBind){
       if(first)point.copy(goal)
       else{
         contact.copy(point).applyMatrix4(delta).sub(point)
-        point.addScaledVector(contact,w*.72)
+        if(movingFrame){
+          // The spring lives in head space. Subtract the velocity of
+          // the previous frame so a steady walk cannot pull it taut.
+          const vx=contact.x/h,vy=contact.y/h,vz=contact.z/h
+          contact.x-=lastSpeed[b]*h
+          contact.y-=lastSpeed[b+1]*h
+          contact.z-=lastSpeed[b+2]*h
+          lastSpeed[b]=vx;lastSpeed[b+1]=vy;lastSpeed[b+2]=vz
+          point.addScaledVector(contact,w*.46)
+        }else point.addScaledVector(contact,w*.60)
         const gain=long?155+445*(1-w):585
         const spring=1/(1+h*h*gain)
         point.x+=(velocity[b]*decay*h+(goal.x-point.x)*gain*h*h)*spring
@@ -147,9 +164,19 @@ export function hairMotion(head,group,rest,map,style,chestBind){
       // Retain longitudinal stiffness without ironing out the guide's wave.
       axis.set(point.x-rest[b-3]-offset[k-4],point.y-rest[b-2]-offset[k-3],point.z-rest[b-1]-offset[k-2])
       const d=axis.length(),s=segment[j]
-      if(d>1e-7)point.addScaledVector(axis,.74*(clamp(d,.92*s,1.055*s)/d-1))
+      if(d>1e-7)point.addScaledVector(axis,s/d-1)
       if(n>=2&&(long&&y<-.015||hasHands)){
-        collide(rest[b+(7-n)*3+2]>-.019?1:-1)
+        const side=rest[b+(7-n)*3+2]>-.019?1:-1
+        collide(side)
+        // Alternate arc length and surface projection where a shoulder
+        // displaced a link. Contacts win on an impossible reach.
+        if(long)for(let pass=0;pass<3;pass++){
+          axis.set(point.x-rest[b-3]-offset[k-4],point.y-rest[b-2]-offset[k-3],point.z-rest[b-1]-offset[k-2])
+          const length=axis.length()
+          if(length<s+.00005)break
+          point.addScaledVector(axis,s/length-1)
+          collide(side)
+        }
         if(roomContact)furniture(seated)
         if(!long){
           // A hand can flatten a short curl only as far as the scalp.
@@ -160,14 +187,16 @@ export function hairMotion(head,group,rest,map,style,chestBind){
       const dx=point.x-ox,dy=point.y-oy,dz=point.z-oz
       largest=Math.max(largest,Math.abs(dx),Math.abs(dy),Math.abs(dz))
       if(!first){
-        const accel=w*.72
+        const accel=movingFrame?0:w*.60
         velocity[b]=clamp((dx-accel*(a[0]*ox+a[4]*oy+a[8]*oz+a[12]-ox))/h,-.72,.72)
         velocity[b+1]=clamp((dy-accel*(a[1]*ox+a[5]*oy+a[9]*oz+a[13]-oy))/h,-.72,.72)
         velocity[b+2]=clamp((dz-accel*(a[2]*ox+a[6]*oy+a[10]*oz+a[14]-oz))/h,-.72,.72)
       }
       offset[k]=point.x-x;offset[k+1]=point.y-y;offset[k+2]=point.z-z
     }
-    still=move<1e-6&&largest<.000015&&!speed?still+1:0
+    // Stop after five frames below one strand width. Projection at a
+    // shoulder can otherwise alternate forever between two contacts.
+    still=move<1e-6&&largest<.000060&&!speed?still+1:0
     asleep=still>=5
     if(asleep)velocity.fill(0)
     if(first||largest>1e-8)map.needsUpdate=true

@@ -1,14 +1,16 @@
 import * as T from './vendor/three.module.min.js'
 
-import {names,surfaces,layer,substance,lookup} from './material-data.js'
+import {glassInputs,thinFragment,releaseGlassTile,glassLight} from './thin-glass.js'
+import {names,surfaces,layer,substance,lookup,filmStyle} from './material-data.js'
 export {names,layer,lookup as knownSurface} from './material-data.js'
 
 // Textures have one shared owner per page. All compiled materials reference the
 // same mutable bindings, so changing tier never rebuilds the shader or meshes.
 const resolution = Object.freeze({low:128, medium:256, high:256, cinema:256})
 const details = ['oak','marble']
-const rain={value:0},outsideOnly={value:false},seconds={value:0}
-export function setSurfaceWeather(value,external=false,time=0){
+const daylight={value:1},rain={value:0},outsideOnly={value:false},seconds={value:0}
+export function setSurfaceWeather(value,external=false,time=0,hour=15){
+  daylight.value=T.MathUtils.smoothstep(hour,5,8)*(1-T.MathUtils.smoothstep(hour,17,20))
   outsideOnly.value=external
   rain.value=T.MathUtils.clamp(Number(value)||0,0,1)
   seconds.value=Number.isFinite(time)?time:0
@@ -65,7 +67,7 @@ export function setMaterialQuality(q,gl,reflect) {
   if(gl?.isWebGLRenderer){
     renderer=gl
     // The opaque colour buffer used for refraction also occupies graphics memory.
-    gl.transmissionResolutionScale=({low:.25,medium:.375,high:.375,cinema:.35})[q]??.5
+    gl.transmissionResolutionScale=({low:.25,medium:.275,high:.30,cinema:.28})[q]??.30
   }
   quality=Object.hasOwn(resolution,q) ? q : 'high'
   return bank || job ? loadMaterials() : Promise.resolve(null)
@@ -151,6 +153,7 @@ export function disposeMaterials() {
   reflectRoom=null
   for (const mat of pool.values()) mat.dispose()
   pool.clear()
+  releaseGlassTile()
   maskBank?.dispose();maskBank=null;maskSlots.clear()
 }
 
@@ -223,6 +226,9 @@ const projection=`
       vSurfacePos=vSurfacePos*frame;
       vSurfaceN=vSurfaceN*frame;
     }
+  #endif
+  #ifdef GLASS_SHELL
+    vGlassEdge=glassEdge;
   #endif
   vSurfaceUV=uv;
   vSurfaceOutdoors=step(6.94,length(surfaceWorld.xz));
@@ -503,9 +509,10 @@ class SurfaceMaterial extends T.MeshPhysicalMaterial {
   customProgramCacheKey() { return 'egg-surfaces-6' }
   onBeforeCompile(shader) {
     Object.assign(shader.uniforms,this.surfaceUniforms)
-    shader.vertexShader='#ifdef TIMBER\nattribute vec4 timberCut;\n#endif\n'+varyings+shader.vertexShader.replace('#include <project_vertex>',
+    if(this.defines.THIN_GLASS)shader.uniforms.glassCard={value:glassLight()}
+    shader.vertexShader='#ifdef GLASS_SHELL\nattribute vec4 glassEdge;\nvarying vec4 vGlassEdge;\n#endif\n#ifdef TIMBER\nattribute vec4 timberCut;\n#endif\n'+varyings+shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\n'+projection)
-    shader.fragmentShader=varyings+declarations+shader.fragmentShader
+    shader.fragmentShader=varyings+declarations+glassInputs+shader.fragmentShader
       .replace('#include <map_fragment>', '#include <map_fragment>\n'+shading)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*surfaceRough,.04,1.);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+perturb)
@@ -545,19 +552,7 @@ class SurfaceMaterial extends T.MeshPhysicalMaterial {
           }
         #endif
         outgoingLight+=surfaceBead*vec3(.34,.39,.45);
-        #ifdef WINDOW_PANE
-          // A thin, parallel sheet has almost no net deflection. Composite its
-          // surroundings over the resolved background at full screen resolution.
-          vec2 gap=min(vSurfaceUV,1.-vSurfaceUV)/max(vec2(1e-6),chartSize);
-          float rim=1.-smoothstep(.002,.009,min(gap.x,gap.y)*min(length(viewDx),length(viewDy)));
-          float reflectance=.145+.6*pow(clamp(grazing,0.,1.),3.);
-          #ifdef ENVMAP_TYPE_CUBE_UV
-            vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-            outgoingLight=mix(outgoingLight,textureCubeUV(envMap,envMapRotation*ray,.14).rgb*envMapIntensity,.85);
-          #endif
-          outgoingLight=mix(outgoingLight,vec3(.075,.37,.24),.65*rim);
-          diffuseColor.a=clamp(reflectance+.32*rim,0.,.85);
-        #endif
+        ${thinFragment}
         #ifdef USE_TRANSMISSION
           if(surfaceFinish.w==5.||surfaceFinish.w==6.){
             // Green absorption grows with path length. Glancing
@@ -621,7 +616,7 @@ function pattern(d) {
   const index=match?6:Math.max(0,['plain','stripes','checks','dots','rings','twill','', 'drawing'].indexOf(d.pattern))
   return new T.Vector4(index,Number(match?.[2]||0),Number(match?.[3]||0),match?.[1]==='cos'?Math.PI/2:0)
 }
-export function material(name, {color,scale,seed=0,wear,indoor=false,preview=false}={}) {
+export function material(name, {color,scale,seed=0,wear,indoor=false,preview=false,thin}={}) {
   const d=typeof name==='string'?lookup(name)??lookup('plaster'):name?.texture&&name?.base?name:substance(name)
   const i=surfaces.findIndex(v=>v.name===d.texture), s=surfaces[i], b=bindings[i]
   const tint=new T.Color(color??d.color)
@@ -629,27 +624,31 @@ export function material(name, {color,scale,seed=0,wear,indoor=false,preview=fal
   scale=Number.isFinite(scale)&&scale>0?scale:d.scale
   wear=T.MathUtils.clamp(Number(wear??d.wear??.035)||0,0,1)
   const descriptor=typeof name==='string'&&!d.by?d.id:JSON.stringify(d)
-  const key=[descriptor,tint.r,tint.g,tint.b,scale,wear,seed,indoor].join('/')
+  const clear=d.clear>0
+  const style=filmStyle(d)
+  const blend=clear&&(thin??(style!==undefined))
+  const key=[descriptor,tint.r,tint.g,tint.b,scale,wear,seed,indoor,blend].join('/')
   if(!job&&!bank&&typeof Worker!=='undefined'){
     loadMaterials().catch(error=>console.warn('Surface textures unavailable',error))
   }
   if(!preview&&pool.has(key))return pool.get(key)
-  const clear=d.clear>0
   const pane=d.group==='glass'&&clear
-  const thin=d.base==='windowglass'
-  const solid=pane&&!thin&&d.base!=='glass'
-  const bottle=d.base==='bottleglass'||d.base==='borosilicate'
-  const mode=finishMode[d.base]??(i<6?4:pane?(bottle?6:5):d.metal>.65?8:0)
+  const solid=pane&&!blend&&d.base!=='glass'
+  const bottle=d.base==='bottleglass'
+  const mode=blend?20+(style??1):finishMode[d.base]??(i<6?4:pane?5:d.metal>.65?8:0)
   const m=new SurfaceMaterial({
     color:tint,roughness:Math.max(.04,d.rough),metalness:d.metal,emissive:tint,emissiveIntensity:d.glow,
-    transparent:clear,depthWrite:!clear||solid,transmission:thin?0:d.clear,thickness:bottle?.14:solid?.125:pane?.012:.065,
+    transparent:clear,depthWrite:!clear||solid,transmission:blend?0:d.clear,thickness:blend?(bottle?.0032:.002):solid?.125:pane?.012:.065,
     attenuationColor:pane?new T.Color(bottle?'#86bf9b':'#95d9be'):tint,attenuationDistance:bottle?.19:.48,ior:d.ior||1.5,
     clearcoat:d.coat,clearcoatRoughness:Math.max(.08,d.rough*.58),sheen:d.sheen,
     sheenColor:tint.clone().lerp(new T.Color(0xffffff),.24),sheenRoughness:.66,
     anisotropy:(d.brush||0)*(d.base==='brass'?.69:1),anisotropyRotation:d.grain*Math.PI/180,iridescence:d.iris,
-    side:clear&&!solid?T.DoubleSide:T.FrontSide,forceSinglePass:true
+    side:clear&&!solid?T.DoubleSide:T.FrontSide,forceSinglePass:!blend
   })
-  if(thin)m.defines.WINDOW_PANE=1
+  if(blend){
+    m.defines.THIN_GLASS=1
+    if(style===0)m.defines.WINDOW_PANE=1
+  }
   if(solid)m.defines.VESSEL=1
   if(i<6)m.defines.TIMBER=1
   m.name='Surface / '+d.name
@@ -663,7 +662,7 @@ export function material(name, {color,scale,seed=0,wear,indoor=false,preview=fal
   const angle=(locked?Math.PI*Math.round(random()):Math.PI*2*random())+d.grain*Math.PI/180
   const ink=new T.Color(d.ink||'#ece4cb')
   m.surfaceUniforms={
-    surfaceReady:active,surfaceBase:b.base,surfaceNormal:b.normal,surfaceLayer:b.index,
+    glassDay:daylight,glassStyle:{value:style??1},surfaceReady:active,surfaceBase:b.base,surfaceNormal:b.normal,surfaceLayer:b.index,
     surfaceReference:{value:new T.Vector4(ref.r,ref.g,ref.b,s.roughness)},
     surfaceOffset:{value:new T.Vector2(random(),random())},
     surfaceAngle:{value:new T.Vector2(Math.cos(angle),Math.sin(angle))},
@@ -682,7 +681,7 @@ export function material(name, {color,scale,seed=0,wear,indoor=false,preview=fal
     m.addEventListener('dispose',()=>map.dispose())
   }
   if(!preview){
-    if(d.metal>.5||thin)reflectRoom?.(m)
+    if(d.metal>.5||blend)reflectRoom?.(m)
     pool.set(key,m)
     m.addEventListener('dispose',()=>{if(pool.get(key)===m)pool.delete(key)})
   }
@@ -723,10 +722,12 @@ function maskLayer(d){
 }
 export function batchMaterial(clear=false){
   const m=material('plastic').clone()
-  m.name=clear?'Refractive samples':'Solid samples'
+  const blend=clear==='thin'
+  m.name=blend?'Thin glass samples':clear?'Refractive samples':'Solid samples'
   m.color.set(0xffffff)
   m.roughness=1;m.clearcoat=1;m.sheen=1;m.sheenColor.set(0xffffff)
-  m.transparent=clear;m.transmission=clear?1:0;m.depthWrite=!clear
+  m.transparent=!!clear;m.transmission=clear&&!blend?1:0;m.depthWrite=!clear
+  if(blend){m.defines.THIN_GLASS=1;m.side=T.DoubleSide;m.forceSinglePass=false}
   m.defines.BATCH_ART=1
   m.surfaceUniforms={...m.surfaceUniforms,surfaceBase:mainBase,surfaceNormal:mainNormal,surfaceMasks:{value:masks()}}
   const compile=m.onBeforeCompile.bind(m)
@@ -775,7 +776,7 @@ export function writeSurface(mesh,i,name,color){
   const angle=u.surfaceAngle.value
   data.array.set([m.userData.surface,u.surfaceScale.value,u.surfaceWear.value,u.surfaceWarp.value,
     ...u.surfaceReference.value,...u.surfaceFinish.value,m.roughness,m.metalness,
-    m.defines.WINDOW_PANE ? .96 : m.transmission,m.emissiveIntensity,
+    m.transmission,m.emissiveIntensity,
     angle.x,angle.y,m.clearcoat,m.sheen,...u.surfaceInk.value,...u.surfacePattern.value],i*28)
   if(m.defines.HAND_DRAWN){
     const d=typeof name==='string'?lookup(name):name

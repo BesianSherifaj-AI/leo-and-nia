@@ -28,10 +28,11 @@ export function voiceOffer(info,room,toast){
   const total=files.reduce((n,f)=>n+f.bytes,0)
   const later=()=>{dismissed=true;try{if(!busy)localStorage.setItem(said,'later')}catch{};dialog.close()}
   if(!dialog){
-    dialog=h('dialog',{'aria-labelledby':'voices-title',style:{position:'fixed',inset:'68px 16px auto auto',
-      width:'min(440px, calc(100vw - 32px))','max-height':'calc(100vh - 90px)','overflow-y':'auto','z-index':30}})
+    dialog=h('dialog',{'aria-labelledby':'voices-title',style:{position:'absolute',inset:'68px 12px auto auto',margin:0,
+      width:'min(400px, calc(100% - 24px))','max-height':'calc(100% - 210px)','overflow-y':'auto','z-index':30}})
     dialog.oncancel=later
-    document.body.append(dialog)
+    // Over the world, never over the tools. The host can keep working and decide later.
+    ;(document.getElementById('stage')||document.body).append(dialog)
   }
   const install=button(busy?'Preparing voices…':remote?'Download '+mb(remote):'Install local voices',async()=>{
     install.disabled=true
@@ -40,7 +41,7 @@ export function voiceOffer(info,room,toast){
   },'main',{disabled:busy})
   const sources=h('details',null,h('summary',null,'Files and sources'),
     files.map(f=>h('p.note',{style:{'overflow-wrap':'anywhere','margin-top':'9px'}},h('strong',null,f.name+' · '+mb(f.bytes)),h('br'),f.source)))
-  dialog.replaceChildren(h('form',{method:'dialog'},h('h2',{id:'voices-title'},'Natural voices'),
+  dialog.replaceChildren(h('form',{method:'dialog'},h('h2',{id:'voices-title',tabindex:-1,autofocus:true,style:{outline:'none'}},'Natural voices'),
     h('p',null,'English and Albanian speech runs on this PC. Windows voices remain available.'),
     total>0&&h('p',null,mb(total)+' from '+[...new Set(files.map(f=>f.local?'this PC':new URL(f.source).hostname))].join(' and ')+'. Allow 800 MB on disk.'),
     total>0&&sources,info.error&&h('p',{role:'alert'},info.error),

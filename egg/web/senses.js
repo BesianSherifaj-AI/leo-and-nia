@@ -1,7 +1,7 @@
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
 import {lookup as substanceInfo} from './material-data.js'
-import {campfire,pond,solids,landmarks,plot,boardSpots,surfaces,land,trees} from './places.js'
+import {campfire,pond,solids,landmarks,plot,boardSpots,surfaces,land,trees,treeHidden} from './places.js'
 import {zone} from './nav.js'
 import {hearing} from './band.js'
 import {B,cell,kinds,solidAt} from './grid.js'
@@ -205,7 +205,7 @@ export function sightLine(s,n){
     if(!s.practiceRoom&&Math.max(eye.x**2+eye.z**2,q.x**2+q.z**2)>land.shell**2){
       for(let i=0;i<trees.length;i++){
         const t=trees[i]
-        if(!s.grid.felled?.includes(i)&&blocked({x:t.x,y:0,z:t.z},.22,3.5))return false
+        if(!treeHidden(s,i)&&blocked({x:t.x,y:0,z:t.z},.22,3.5))return false
       }
     }
     const steps=Math.ceil(Math.sqrt(d2)/.11)

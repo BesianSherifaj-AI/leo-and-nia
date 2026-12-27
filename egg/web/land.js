@@ -15,7 +15,7 @@ const walks=[
 function random(seed){
   return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
 }
-function survey(c,w){
+function survey(c,w,site){
   // Red is gravel coverage, green is cleared ground, blue is short grass.
   const k=w/128
   c.translate(w/2,w/2);c.scale(k,k);c.fillStyle='#000';c.fillRect(-64,-64,128,128)
@@ -65,6 +65,7 @@ function survey(c,w){
   }
   patch(campfire,3.35,'#d7ff00');patch(landmarks.quarry,4.4,'#baff00')
   patch(landmarks.hilltop,2.2,'#3dff00');patch(boardSpots[1],3.2,'#d1ff00')
+  if(site)patch(site,9.5,'#04ffce')
   patch(pond,pond.r+.83,'#71ff00')
   c.fillStyle='#04ff00'
   c.fillRect(pitch.x-pitch.rx-1,pitch.z-pitch.rz-1,2*pitch.rx+2,2*pitch.rz+2)
@@ -348,7 +349,7 @@ function horizon(parent,{mesh,keep},map,sward,sun){
 
 export function createLand({parent,make,quality,sun}){
   const {keep,texture,mesh}=make
-  const mask=texture(1536,1536,survey)
+  const mask=texture(1536,1536,(c,w)=>survey(c,w))
   mask.colorSpace=T.NoColorSpace;mask.anisotropy=1
   const rng=random(4329),bytes=new Uint8Array(128*128)
   for(let i=0;i<bytes.length;i++)bytes[i]=rng()*256
@@ -364,7 +365,11 @@ export function createLand({parent,make,quality,sun}){
   const ground=mesh(parent,new T.CircleGeometry(64,160).rotateX(-Math.PI/2),turf(uniforms,keep),0,-.018,0,false)
   const grass=meadow(parent,uniforms,keep,quality),wall=drystone(parent,keep)
   function update(camera,time,state,fog,s){
-    if(s)clearRoads(mask,s,survey)
+    if(s){
+      const a=s.arenaSite,key=a?a.x+','+a.z:''
+      if(mask.userData.site!==key){mask.userData.site=key;mask.userData.roads=-1}
+      clearRoads(mask,s,(c,w)=>survey(c,w,a))
+    }
     background(camera?.position,state,fog);birds(time,state)
     uniforms.windTime.value=time;uniforms.wet.value=state.wet;uniforms.snowCover.value=state.snowy
     grass.update(camera)

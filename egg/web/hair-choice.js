@@ -1,0 +1,84 @@
+// Shared by cast and wardrobe. No renderer or clock needed in the worker.
+export const hairStyles=Object.freeze([
+  'short','bob','long','bun','curly','spiky','cap','bald',
+  'fringe','ponytail','braid','halfup','part','fade','wavy','tied','curls'
+])
+export const hairColours=Object.freeze({
+  black:'#201b20',brown:'#49312b',chestnut:'#743e2c',auburn:'#893c27',
+  copper:'#b35c33',blonde:'#d9b36a',blond:'#d9b36a',platinum:'#eee1c7',
+  grey:'#8a8f98',gray:'#8a8f98',silver:'#bfc1cb',white:'#ece8df',
+  red:'#b0412f',pink:'#da7995',purple:'#794990',blue:'#3f5fa8',
+  teal:'#287574',green:'#397655'
+})
+export const hairHelp='At the wardrobe mirror choose style ('+hairStyles.join(', ')+
+  '), hair (dye), roots or any combination. Use #RRGGBB or '+Object.keys(hairColours).join(', ')+
+  '. Use roots "default" to remove a root tint. Leave fields blank to keep them. You can decline or do nothing.'
+
+const clean=v=>v==null?'':typeof v==='string'?v.trim().toLowerCase():null
+const colour=v=>Object.hasOwn(hairColours,v)?hairColours[v]:/^#[0-9a-f]{6}$/.test(v)?v:null
+const fail=text=>({ok:false,text,seconds:0,pending:false})
+const legacyBody=style=>['bun','long','bob','curly'].includes(style)?'woman':'man'
+
+// The wear action supplies the actor and continuous time at the mirror, never
+// fields from a resident's answer. It can discard an interrupted job safely.
+export function hairChoice(s,who,choice,{atMirror=false,elapsed=0}={}){
+  const person=s?.cast&&Object.hasOwn(s.cast,who)&&s.cast[who],look=person?.look
+  if(!look)return fail('No saved look for this resident.')
+  if(!choice||typeof choice!=='object'||Array.isArray(choice)||
+    Object.keys(choice).some(key=>!['style','hair','roots'].includes(key)))
+    return fail('Choose only style, hair or roots for your own hair.')
+  const style=clean(choice.style),hair=clean(choice.hair),roots=clean(choice.roots)
+  if(style!==''&&!hairStyles.includes(style))return fail('Choose a style from '+hairStyles.join(', ')+'.')
+  if(hair!==''&&!colour(hair))return fail('Use a named hair colour or #RRGGBB.')
+  if(roots!==''&&roots!=='default'&&!colour(roots))return fail('Use a named root colour, #RRGGBB or default.')
+  const next={...look},changes=[]
+  if(style&&style!==look.style){
+    // Old custom residents inherit their body from the cut in bodies.js.
+    // Pin that same body only when a different cut would change the fit.
+    if(!look.body&&who!=='Leo'&&who!=='Nia'&&legacyBody(style)!==legacyBody(look.style))
+      next.body=legacyBody(look.style)
+    next.style=style
+    changes.push('style '+style)
+  }
+  if(hair&&colour(hair)!==look.hair){
+    next.hair=colour(hair)
+    changes.push('hair '+hair)
+  }
+  if(roots==='default'&&look.roots!=null){
+    delete next.roots
+    changes.push('root tint removed')
+  }else if(roots&&roots!=='default'&&colour(roots)!==look.roots){
+    next.roots=colour(roots)
+    changes.push('roots '+roots)
+  }
+  if(!changes.length)return {ok:true,text:'Hair unchanged.',seconds:0,pending:false}
+  if(atMirror!==true)return fail('Go to the wardrobe mirror to change your hair.')
+  const seconds=next.hair!==look.hair||next.roots!==look.roots?5:3
+  if(!Number.isFinite(elapsed)||elapsed<0)return fail('Could not measure time at the mirror.')
+  if(elapsed<seconds)return {ok:false,pending:true,seconds,text:'Stay at the mirror for '+Math.ceil(seconds-elapsed)+' more seconds.'}
+  person.look=next
+  s.castRev=(s.castRev||0)+1
+  const covered=next.headwear?' Your '+next.headwear+' covers some hair.':next.style==='bald'?' No scalp hair is visible.':''
+  return {ok:true,pending:false,seconds,text:'At the mirror, saved '+changes.join(', ')+'.'+covered}
+}
+
+// The wardrobe owns the job. Keep its continuation in plain JSON so a
+// cancelled, interrupted or restored step cannot affect the other resident.
+export function hairAtMirror(s,who,choice,job,atMirror,dt){
+  if(!job||typeof job!=='object')return fail('No active wardrobe step.')
+  if(!atMirror||!Number.isFinite(dt)||dt<0){
+    delete job.hairStep
+    return fail('Hair unchanged. Stay at the wardrobe mirror to finish.')
+  }
+  if(!job.hairStep){
+    const result=hairChoice(s,who,choice,{atMirror:true})
+    if(result.pending)job.hairStep={who,choice:{...choice},elapsed:0}
+    return result
+  }
+  const task=job.hairStep
+  if(task.who!==who)return fail('This is a different resident’s mirror step.')
+  task.elapsed+=dt
+  const result=hairChoice(s,who,task.choice,{atMirror:true,elapsed:task.elapsed})
+  if(!result.pending)delete job.hairStep
+  return result
+}

@@ -1,8 +1,9 @@
+import {filmStyle,lookup} from './material-data.js'
 import {batchGeometry,batchMaterial,writeSurface,copySurface} from './materials.js'
 import {reliefFor,reliefHeader,reliefShading} from './blockrelief.js'
 import {easedBox,profile} from './masonry.js'
 export function sampleBucket(k,continuous,mask){
-  if(k.sample)return 'samples:'+Number(!!k.clear)
+  if(k.sample)return 'samples:'+(k.clear&&filmStyle(lookup(k.material))!==undefined?3:Number(!!k.clear))
   // Keep special silhouettes, animated fittings, joined panes and the
   // single-face LOD for enclosed floors on the architecture path.
   if(!continuous||k.form!=='cube'||k.version||k.part||k.plant||k.climb||k.clear||k.glow||mask||k.name==='grass')return null
@@ -25,7 +26,7 @@ function legacyBatch(){
 }
 export function sampleParts(keep,type){
   if(type==='2')return [keep(easedBox(1,1,1,.004)),keep(legacyBatch())]
-  return [keep(easedBox()),keep(batchMaterial(type==='1'))]
+  return [keep(easedBox()),keep(batchMaterial(type==='3'?'thin':type==='1'))]
 }
 export function sampleGeometry(b,geo,count,old){
   if(!b.id.startsWith('samples:'))return geo
