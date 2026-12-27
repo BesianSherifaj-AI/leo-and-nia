@@ -150,7 +150,7 @@ export function frameKit(g,ui,invalidate){
     panel(846,119,754,66,'#263b36',15);text(query||t('Type to search apps and files'),874,164,29,query?c.ink:c.muted,{max:700})
     list.slice(0,30).forEach((a,i)=>{
       const x=313+i%5*261,y=224+Math.floor(i/5)*110
-      symbol(g,a.id,x+9,y+22,1.17);text(a.title,x+66,y+53,28,c.ink,{max:176})
+      symbol(g,a.id,x+9,y+22,1.17);text(a.action?a.title:t(a.title),x+66,y+53,28,c.ink,{max:176})
     })
     if(!list.length)text(t('Enter to find files containing “{query}”',{query}),330,292,32,mint,{max:1120})
   }

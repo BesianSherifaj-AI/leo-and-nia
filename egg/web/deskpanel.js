@@ -1,4 +1,5 @@
 import {msg} from './lang.js'
+import {localizeDeskglance} from './deskglance.js'
 import {createDesktop,apps} from './desktop.js'
 import {help} from './deskshell.js'
 import {h,row,group,button,text} from './ui.js'
@@ -94,7 +95,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     if(active!==desktop.app){active=desktop.app;pick.value=active;text(hints,msg(help[active]||'Choose an app or use the controls on the screen.'))}
     const names=Object.keys(room.s.people||{}).filter(n=>n!=='You')
     if(names.join()!==people){people=names.join();recipient.replaceChildren(...names.map(n=>h('option',{value:n},n)))}
-    if(room.h?.ran&&room.h.ran!==seen&&(room.h.ran.pc||'leo')===pc){seen=room.h.ran;text(note,seen.text||'')}
+    if(room.h?.ran&&room.h.ran!==seen&&(room.h.ran.pc||'leo')===pc){seen=room.h.ran;text(note,localizeDeskglance(seen.text||''))}
     if(!frame&&typeof requestAnimationFrame==='function')frame=requestAnimationFrame(animate)
     const screenIds=(room.s.things||[]).flatMap(t=>(t.parts||[]).filter(p=>p.kind==='screen'&&(room.s.gear?.[t.id]?.done??t.done)===t.parts.length).map(p=>t.id+'.'+p.id))
     if(last!==screenIds.join()){

@@ -9,6 +9,7 @@ import {worldLandmarks} from './places.js'
 import {refusedSheet,untouched} from './workshop.js'
 import {isMachine} from './circuits.js'
 import {clockText,skyText,airTemperature} from './clock.js'
+import {t} from './lang.js'
 
 // Names here are from the same account and the same collections as the window.
 // Keep a long library or document from swallowing its commands.
@@ -29,6 +30,38 @@ export const games=s=>fileIndex(s).filter(f=>f.graphic).map(f=>f.name)
 export const titles=(s,feeds)=>[...feeds,...(s.deskPhotos||[]),...(s.gallery||[]),...(s.album||[]),...(s.photos||[]),...(s.camera?.photos||[])].map(f=>f.title||f.name).filter(Boolean)
 export const skyNow=s=>s.sky?clockText(s)+' · '+(s.sky.weather||'Weather unavailable')+' · '+airTemperature(s)+' °C. '+skyText(s):'No weather reading.'
 export const jobs=s=>(s.deskQueue||s.prints||(s.printer?[s.printer]:[])).map(f=>(f.name||f.id||'Print')+' '+(f.done??f.i??0)+'/'+(f.total??f.layers??'?')).join(', ')||'No pending jobs.'
+
+// Desk replies are also sent to the resident's model. Keep them English there;
+// only the copy already being painted on the host's desk is localized here.
+const hostLabels=[
+  ['Windows:','Windows'],['Open:','Open'],['Files:','Files'],['Machines:','Machines'],['Radio:','Radio'],['Block:','Block'],
+  ['People:','People:'],
+  ['Saved designs:','Saved designs:'],['No design saved yet.','No design saved yet.'],
+  ['Built:','Built:'],['No device or machine exists yet.','No device or machine exists yet.'],
+  ['(unsaved)','(unsaved)'],
+  ['Apps:','Apps:'],['Pinned:','Pinned:'],['Installed:','Installed:'],['Inbox:','Inbox:'],
+  ['Programs:','Programs:'],['Also here:','Also here:'],['Last:','Last:'],
+  ['Reminders:','Reminders:'],['Pictures:','Pictures:'],['On map:','On map:'],
+  ['No calculation yet.','No calculation yet.'],
+  ['No weather reading.','No weather reading.'],['No pending jobs.','No pending jobs.'],
+  ['Saved:','Saved:'],['running','running'],['stopped','stopped'],
+  ['Screen','Screen'],['down','down'],['quiet {state}','quiet {state}'],['{count} strokes.','{count} strokes.'],
+  ['Refused sheet ({count} lines):','Refused sheet ({count} lines):'],['{name} open in Code.','{name} open in Code.'],
+  ['Showing {name}.','Showing {name}.'],['Weather unavailable','Weather unavailable']
+]
+export const deskglanceHostKeys=hostLabels.map(([,key])=>key)
+export function localizeDeskglance(value){
+  let text=String(value??'')
+  for(const [needle,key] of hostLabels){
+    if(['Screen','down','running','stopped'].includes(needle))text=text.replace(new RegExp('\\b'+needle+'\\b','g'),t(key))
+    else text=text.replaceAll(needle,t(key))
+  }
+  for(const key of ['Forest','Ocean','Dusk','Overview','Notes','Alerts'])text=text.replaceAll(key,t(key))
+  text=text.replace(/Refused sheet \((\d+) lines\):/g,(_,count)=>t('Refused sheet ({count} lines):',{count:Number(count)}))
+  text=text.replace(/quiet (on|off)/g,(_,state)=>t('quiet {state}',{state:t(state==='on'?'On':'Off')}))
+  text=text.replace(/(\d+) strokes\./g,(_,count)=>t('{count} strokes.',{count:Number(count)}))
+  return text
+}
 const commands={
   home:'open app · search words · minimize · close · maximize · restore · side Overview/Notes/Alerts · shutdown · power on',
   files:help.files+' · back · delete name · page offset',

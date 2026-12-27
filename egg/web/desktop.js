@@ -28,6 +28,8 @@ import files from './apps/files.js'
 import workshop from './apps/workshop.js'
 import {sky,calculator,notes,camera,printer} from './apps/utilities.js'
 import {t,getLanguage} from './lang.js'
+import {localizeDeskglance} from './deskglance.js'
+import {menu} from './deskshell.js'
 export {drawingKit,colors,openDesk}
 import {openDesk} from './deskstate.js'
 import {activeDesk} from './deskstations.js'
@@ -190,7 +192,7 @@ export function portrait(canvas,s){
   if(side?.off){g.fillStyle='#030707';g.fillRect(0,0,540,960);return}
   if(side?.side==='Alerts'||side?.side==='Notes'){
     panel(0,0,540,960,c.bg,0)
-    text(side.side,35,79,44,c.accent)
+    text(t(side.side),35,79,44,c.accent)
     const entries=side.side==='Alerts'?side.notices:side.notes
     ;(entries||[]).slice(-6).reverse().forEach((v,i)=>String(v).match(/.{1,30}/g)?.slice(0,3).forEach((line,j)=>text(line,35,155+i*130+j*34,26,c.ink,{max:470})))
     return
@@ -200,7 +202,8 @@ export function portrait(canvas,s){
   text(t('Workspace'),30,65,37,c.ink,{weight:650})
   text(clock(s),506,65,32,c.accent,{align:'right'})
   text(activity(s),32,164,30,c.accent)
-  text(s.desk?.title||q.title||t('Files'),32,249,46,c.ink,{max:470})
+  const title=s.desk?.title,appTitle=title&&title===menu[s.desk.app]?t(title):title||q.title||t('Files')
+  text(appTitle,32,249,46,c.ink,{max:470})
   const files=s.fileIndex||[],vars=Object.entries(m?.vars||{})
   if(vars.length&&(!s.desk||['code','games'].includes(s.desk.app))){
     text(t('LIVE VALUES'),32,316,23,c.muted,{weight:700})
@@ -218,7 +221,7 @@ export function portrait(canvas,s){
   panel(0,720,540,240,'#0a1521',0)
   text(m?.error?t('ERROR'):s.printer?t('PRINTER'):t('CONSOLE'),30,779,25,m?.error?c.error:c.muted,{weight:700})
   const message=m?.error||s.printer?.name||s.desk?.summary||m?.out||q.text||t('Ready')
-  message.split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
+  localizeDeskglance(message).split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
 }
 let crop,cropDesk
 export function desktopImage(s){

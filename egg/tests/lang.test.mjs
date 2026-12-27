@@ -4,6 +4,7 @@ import {gzipSync} from 'node:zlib'
 import {test} from 'node:test'
 import {date,dateMessage,getLanguage,languages,localize,matchLanguage,msg,number,preferredLanguage,setLanguage,startLanguage,t} from '../web/lang.js'
 import {panelPages} from '../web/panel-pages.js'
+import {deskglanceHostKeys} from '../web/deskglance.js'
 
 const web=new URL('../web/',import.meta.url),dir=new URL('./lang/',web)
 const codes='en sq de it es fr pt nl pl ro el tr ru uk ar hi id vi zh-Hans ja ko'.split(' ')
@@ -16,7 +17,7 @@ const invariant={
   sq:'Auto|Arena',de:'The Egg · Studio|Layouts|Leo & Nia · Live|Chat|Stream|Name|Computer|Garage|Block|Links|Orbit|Terminal|Album|Arena|Hand|Outfit|Radio|Tempo|Form|Material',
   es:'Chat|No|Piano|Terminal|Base|Arena|Idea|Inventor|Radio|Tempo|Material',fr:'Message…|Message|Pause|Piano|Garage|Votes|Habitat|Terminal|Conversations|Base|Auto|Gadgets|Messages|Album|Application|Copies|Imagination|Latitude|Longitude|Radio|Tempo|Source|Machines|Relations',
   id:'Chat|Model|Piano|Program|Orbit|Habitat|Terminal|Keyboard|Album|Arena|Radio|Target|Tempo|Material',it:'The Egg · Studio|Chat|No|Computer|Garage|Habitat|Password|Base|Album|Arena|Idea|Mix|Radio|Tempo',
-  nl:'The Egg · Studio|Camera|Leo & Nia · Live|Chat|Stream|Model|Piano|Computer|Garage|Focus|Links|Open {panel}|Computers|Terminal|Model offline|High five|Album|Arena|Hand|Object|Outfit|Radio|Tempo|Machines',
+  nl:'The Egg · Studio|Camera|Leo & Nia · Live|Chat|Stream|Model|Piano|Computer|Garage|Focus|Links|Open {panel}|Computers|Terminal|Model offline|High five|Album|Arena|Hand|Object|Outfit|Radio|Tempo|Machines|Code|Database|Wiki|Printer',
   pl:'The Egg · Studio|Model|Program|Terminal|Model offline|Auto|Album|Arena|Radio|Tempo',pt:'Chat|Piano|Habitat|Terminal|Base|Arena|Inventor|Latitude|Longitude|Material',
   ro:'Model|Program|Habitat|Terminal|Model offline|Auto|Album|Fabricator|Radio|Tempo|Material',tr:'Model|Program|Terminal|Arena|Tempo',vi:'Album'
 }
@@ -40,7 +41,7 @@ const buttonKeys='Add|Remove|Save|Save and close|Open|Close|Stop everyone|Set fr
 const glyphWidth=char=>/\p{Mark}/u.test(char)?0:/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)?14:/\s/u.test(char)?4:/[ilI.,’']/u.test(char)?4.5:8.5
 const width=value=>[...value].reduce((sum,char)=>sum+glyphWidth(char),0)
 // The formatting patterns keep units, model names and technical notation as entered.
-const technicalKeys=new Set(['#{id} · {person} · {count} × {name} · {seconds} s','{axes}  ·  {distance} m','Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m'])
+const technicalKeys=new Set(['#{id} · {person} · {count} × {name} · {seconds} s','{axes}  ·  {distance} m','Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m','Linux','Hindi'])
 const technical=key=>technicalKeys.has(key)||!/[\p{L}]/u.test(key.replace(/\{\w+\}/g,''))
 
 test('all catalogs have matching safe messages and fit the transfer and panel budgets',async()=>{
@@ -69,6 +70,18 @@ test('all catalogs have matching safe messages and fit the transfer and panel bu
       }
     }
     for(const key of buttonKeys)assert.ok(width(data[key])+32<=244,`${code}: ${key} panel width`)
+  }
+})
+
+test('host deskglance messages are present with matching placeholders',async()=>{
+  for(const key of deskglanceHostKeys){
+    assert.ok(Object.hasOwn(english,key),`English catalog missing deskglance key: ${key}`)
+    for(const code of codes){
+      const data=JSON.parse(await read(new URL(`${code}.json`,dir)))
+      assert.ok(Object.hasOwn(data,key),`${code}: missing deskglance key ${key}`)
+      const values=typeof data[key]==='string'?[data[key]]:Object.values(data[key])
+      for(const value of values)assert.deepEqual(placeholders(value),placeholders(key),`${code}: ${key} placeholders`)
+    }
   }
 })
 
