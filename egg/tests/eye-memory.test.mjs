@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createEyeMemory,motionSettings,selectEyes,stitchEyes} from '../web/eye-memory.js'
+import {createWorld} from '../web/engine.js'
 
 const jpeg=id=>'data:image/jpeg;base64,'+id
 function rig(motion={mode:'both',cadence:'change'},stitch=async rows=>({image:rows.map(r=>r.image),legend:'sheet'})){
@@ -144,4 +145,29 @@ test('each layout keeps chronology and endpoints without filling empty tiles',as
   assert.equal(selectEyes(rows,4,true)[1],rows[11])
   assert.equal(selectEyes(rows,4,false)[1],rows[13])
   assert.deepEqual(await stitchEyes([]),{})
+})
+
+test('captured series retain an absolute HH:MM:SS.t clock on every tile',async()=>{
+  const s=createWorld(),memory=createEyeMemory(s,()=>jpeg('fresh'),{stitch:async rows=>({image:rows.map(row=>row.stamp)})})
+  s.sky.sync=false;s.sky.hour=14+3/60+22/3600
+  memory.keep('Leo',jpeg('one'))
+  s.time=1;s.sky.hour+=1/3600
+  memory.keep('Leo',jpeg('two'))
+  const sheet=await memory.view('Leo')
+  assert.deepEqual(sheet.image,['14:03:22.0','14:03:23.0'])
+})
+
+test('stitched tile overlays show each absolute time, including the newest frame',async()=>{
+  const labels=[],ctx={fillRect(){},fillText(text){labels.push(text)},drawImage(){},measureText(text){return {width:text.length*7}}}
+  globalThis.document={createElement:()=>({getContext:()=>ctx,toDataURL:()=>jpeg('sheet')})}
+  globalThis.createImageBitmap=async()=>({close(){}})
+  try{
+    const out=await stitchEyes([
+      {at:1,stamp:'14:03:22.1',image:jpeg('one')},
+      {at:2,stamp:'14:03:23.4',image:jpeg('two')}
+    ],{tiles:4})
+    assert.ok(labels.includes('14:03:22.1'))
+    assert.ok(labels.includes('14:03:23.4'))
+    assert.match(out.legend,/HH:MM:SS\.t/)
+  }finally{delete globalThis.document;delete globalThis.createImageBitmap}
 })

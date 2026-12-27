@@ -9,6 +9,7 @@ import {freshSoccer,extraItems} from './open.js'
 import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
+import {applyFood} from './powers.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -57,15 +58,17 @@ export function freshLife(){
     boards:{garden:{lines:[],boardTitle:null}},forms:[],formRev:0,pantry:larder(),files:{},prints:[],place:homePlace(),
     sky:{hour:10,rate:1,weather:'clear',lights:'day',until:0}}
 }
-export const freshMood=()=>({energy:82,fun:60,social:60,create:55})
+export const freshMood=()=>({energy:82,focus:80,fun:60,social:60,create:55})
 // Older saves keep their people, chat and drawings. Only missing parts are added.
 export function upgrade(s){
   const life=freshLife()
   for(const [k,v] of Object.entries(life))if(s[k]===undefined)s[k]=v
+  for(const [food,count] of Object.entries(larder()))s.pantry[food]??=count
   recall(s)
   for(const [n,m] of Object.entries(s.minds)){
     m.mood??=freshMood();m.recent??=[];m.tasks??=[];m.book??=[]
     for(const [k,v] of Object.entries(freshInner()))m[k]??=v
+    m.longThoughts??=[];m.longThoughtSeq??=0
     s.cast[n]??=member(n);s.hoops[n]??={shots:0,made:0,run:0};s.game.score[n]??=0
     // Words the host wrote about a resident in an older save stay with that resident.
     if(m.persona){s.cast[n].persona=m.persona;delete m.persona}
@@ -209,9 +212,12 @@ export function activity(s,n,p,a,dt,end,k){
       }
       if(!turn(Math.atan2(point.x-p.x,p.z-point.z)))return
       a.laying??=a.t
-      const t=a.t-a.laying,length=1.15,u=ease(clamp(Math.min(t/.4,(length-t)/.35),0,1))
+      const bodyT=a.t-a.laying,length=1.15
+      if(a.workElapsed==null)a.workElapsed=bodyT
+      else a.workElapsed+=k.workDelta(s,n,dt)
+      const t=a.workElapsed,bodyU=ease(clamp(Math.min(bodyT/.4,(length-bodyT)/.35),0,1)),u=ease(clamp(Math.min(t/.4,(length-t)/.35),0,1))
       const height=clamp(point.y+.12,.3,1.86)
-      p.crouch=clamp(1.02-height,0,.62)*u;look(clamp((height-1.5)*.6,-.7,.25));k.rest(p)
+      p.crouch=clamp(1.02-height,0,.62)*bodyU;look(clamp((height-1.5)*.6,-.7,.25));k.rest(p)
       const reach=clamp(Math.hypot(point.x-p.x,point.z-p.z),.3,.62)
       pose('right',.17,height+p.crouch,reach,u);pose('left',.17,height+p.crouch,reach,u)
       if(!a.dropped&&t>=.5){
@@ -225,7 +231,7 @@ export function activity(s,n,p,a,dt,end,k){
       }
       if(t<length)return
       p.crouch=0
-      feel(s,n,{create:1.2,energy:-.5})
+      feel(s,n,{create:1.2})
       return end(true,'Placed blocks, '+q.done+' of '+q.cells.length)
     }
     case 'ship':{
@@ -290,14 +296,16 @@ export function activity(s,n,p,a,dt,end,k){
       }
       if(a.t<length)return
       p.crouch=0;j.torsoYaw=0;j.headYaw=0;k.rest(p)
-      feel(s,n,{fun:16,energy:-4,social:4})
+      feel(s,n,{fun:16,social:4})
       return end(true,'Danced the '+style)
     }
     case 'emote':{
-      const kind=emotes.includes(id)?id:emotes[0],length={bow:1.9,think:2.6,stretch:2.6,laugh:2}[kind]||1.8,u=envelope(length)
+      const kind=emotes.includes(id)?id:emotes[0],oneClap=kind==='clap'&&a.amount===1
+      if(oneClap&&(p.held||p.heldLeft))return fail('Clap needs two free hands. '+(Number(!!p.held)+Number(!!p.heldLeft))+' occupied.')
+      const length=oneClap?.44:{bow:1.9,think:2.6,stretch:2.6,laugh:2}[kind]||1.8,u=envelope(length,oneClap?.13:.3)
       const j=p.joints??={},q=a.t
       if(kind==='cheer'){p.crouch=.09*Math.abs(Math.sin(q*7))*u;k.rest(p);pose('right',.3,1.85,.05,u);pose('left',.3,1.85,.05,u)}
-      if(kind==='clap'){const o=.05+.13*Math.abs(Math.sin(q*13));pose('right',o,1.24,.38,u);pose('left',o,1.24,.38,u)}
+      if(kind==='clap'){const o=.05+.13*Math.abs(oneClap?Math.cos(Math.PI*q/length):Math.sin(q*13));pose('right',o,1.24,.38,u);pose('left',o,1.24,.38,u)}
       if(kind==='bow'){j.torsoPitch=-38*u;k.rest(p);pose('right',.1,1.0,.26,u)}
       if(kind==='laugh'){j.torsoPitch=(8+5*Math.sin(q*19))*u;p.crouch=.02*Math.abs(Math.sin(q*19))*u;k.rest(p);pose('right',.1,1.12,.22,u);pose('left',.1,1.12,.22,u);j.headPitch=14*u}
       if(kind==='think'){j.headPitch=10*u;j.headYaw=12*u;pose('right',.07,1.5,.17,u);pose('left',.0,1.12,.24,u)}
@@ -353,7 +361,7 @@ export function activity(s,n,p,a,dt,end,k){
         record(s,n,'garden','harvested a '+bed.seed)
       }
       s.heavy++
-      feel(s,n,{create:4,fun:4,energy:-1})
+      feel(s,n,{create:4,fun:4})
       return end(true,op==='plant'?'Planted '+s.garden[slot].seed+' in bed '+(slot+1):op==='water'?'Watered bed '+(slot+1):'Harvested '+a.got+' '+bed.seed+', now in the pantry of the kitchen')
     }
     case 'shoot':{
@@ -370,7 +378,7 @@ export function activity(s,n,p,a,dt,end,k){
         // Solve the arc to the middle of the ring, then add human error. Practice helps a little.
         const vy=Math.max(4.35,Math.sqrt(2*9.81*Math.max(.3,hoop.y+.62-start.y))),fall=vy*vy-2*9.81*(hoop.y-start.y)
         const time=(vy+Math.sqrt(Math.max(.01,fall)))/9.81
-        const skill=clamp(.165-.0008*stats.made,.115,.165)*(m?.mood?.energy<25?1.35:1),g=()=>(k.random(s)+k.random(s)+k.random(s)-1.5)*2
+        const skill=clamp(.165-.0008*stats.made,.115,.165),g=()=>(k.random(s)+k.random(s)+k.random(s)-1.5)*2
         const vx=(hoop.x-start.x)/time,vz=(hoop.z-start.z)/time,scale=1+g()*skill*.62,side=g()*skill*.8
         const free={vx:vx*scale-vz*side,vz:vz*scale+vx*side,vy}
         if(a.throw){
@@ -387,13 +395,13 @@ export function activity(s,n,p,a,dt,end,k){
       k.rest(p);pose('right',.1,1.92,.36,clamp(1.1-(a.t-a.thrown),0,1));look(.3)
       if(s.score?.by===n){
         const stats=s.hoops[n];stats.made++;stats.run++;s.score=null;s.flight=null
-        feel(s,n,{fun:14,energy:-2})
+        feel(s,n,{fun:14})
         record(s,n,'score','scored a basket · '+stats.made+' of '+stats.shots)
         return end(true,'Scored! '+stats.made+' of '+stats.shots)
       }
       if(a.t-a.thrown>1.9){
         const why=a.throw?missed(s.flight?.miss):'Missed the hoop'
-        s.hoops[n].run=0;s.flight=null;feel(s,n,{fun:4,energy:-2})
+        s.hoops[n].run=0;s.flight=null;feel(s,n,{fun:4})
         return end(true,why)
       }
       return
@@ -450,13 +458,16 @@ export function activity(s,n,p,a,dt,end,k){
       // After a look through the eyepiece, a while with the bare eye.
       p.pitch=.35*u;k.rest(p)
       if(a.t<length)return
-      feel(s,n,{create:6,energy:3});record(s,n,'calm','watched the '+(isNight(s)?'stars':'valley')+' through the telescope')
+      feel(s,n,{create:6});record(s,n,'calm','watched the '+(isNight(s)?'stars':'valley')+' through the telescope')
       return end(true,'Finished looking through the telescope')
     }
     case 'write':{
-      const length=3.4,u=envelope(length,.5)
-      look(-.5);pose('left',.09,1.12,.34,u);pose('right',.05+.045*Math.sin(a.t*11),1.17,.36,u)
-      if(a.t<length)return
+      const length=3.4
+      if(a.workElapsed==null)a.workElapsed=Math.max(0,a.t-dt)
+      a.workElapsed+=k.workDelta(s,n,dt)
+      const t=a.workElapsed,u=ease(clamp(Math.min(t/.5,(length-t)/.5),0,1))
+      look(-.5);pose('left',.09,1.12,.34,u);pose('right',.05+.045*Math.sin(t*11),1.17,.36,u)
+      if(t<length)return
       const text=String(a.text||'').trim().slice(0,260)
       if(!text)return fail('Nothing to write')
       s.notes2.push({id:++s.serial,by:n,text,at:round(s.time)});s.notes2=s.notes2.slice(-40);s.heavy++
@@ -467,7 +478,6 @@ export function activity(s,n,p,a,dt,end,k){
       if(!p.seated)return fail('Sit down first')
       const length=clamp(a.amount||20,5,60),j=p.joints??={},u=envelope(length,1)
       j.headPitch=-24*u;p.asleep=u>.8;k.rest(p)
-      if(m)m.mood.energy=clamp(m.mood.energy+dt*1.6,0,100)
       if(a.t<length)return
       p.asleep=false;j.headPitch=0
       return end(true,'Woke up from a nap')
@@ -483,9 +493,10 @@ export function activity(s,n,p,a,dt,end,k){
       // The taste stays on the tongue for a while.
       const b=p.sense??=freshBody(),taste=dish?dish.text+(dish.state==='burnt'?', and burnt':dish.hot>s.time?', still hot':''):tasteText(foods[food]),name=dish?.dish||food
       b.taste={text:name+': '+taste,at:Math.round(s.time)};b.food=clamp(b.food+(dish?.fill||22),0,100)
+      applyFood(s,n,food,dish)
       p[slot]=null
       if(dish){s.things=s.things.filter(t=>t.id!==food);delete s.items[food];s.thingRev=(s.thingRev||0)+1}else{sendHome(s,food);s.items[food].hidden=s.time+45}
-      feel(s,n,{energy:dish?20:10,fun:3});record(s,n,'calm','ate '+(dish?'“'+name+'”':'the '+food))
+      feel(s,n,{fun:3});record(s,n,'calm','ate '+(dish?'“'+name+'”':'the '+food))
       return end(true,'Ate '+(dish?'“'+name+'”':'the '+food)+'. It tasted '+taste)
     }
   }
@@ -538,7 +549,7 @@ function ownDance(s,n,p,a,dt,end,k,pose){
   }
   if(!over||t<.4||p.air)return
   for(const key of ['torsoPitch','torsoYaw','headPitch','headYaw'])j[key]=0
-  p.crouch=0;k.rest(p);feel(s,n,{fun:10,energy:-3,social:2})
+  p.crouch=0;k.rest(p);feel(s,n,{fun:10,social:2})
   end(true,'Danced '+a.moves.length+' moves')
 }
 
@@ -561,7 +572,7 @@ export function lifeStep(s,dt,k){
   }
   for(const m of Object.values(s.minds)){
     const mood=m.mood
-    mood.energy=clamp(mood.energy-dt*.018,5,100);mood.fun=clamp(mood.fun-dt*.035,0,100)
+    mood.fun=clamp(mood.fun-dt*.035,0,100)
     mood.social=clamp(mood.social-dt*.03,0,100);mood.create=clamp(mood.create-dt*.03,0,100)
   }
   // A new round starts once everyone has seen the result.

@@ -4,6 +4,7 @@ import {skyAt,inView,compass,horizon} from './sky.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(v,a,b,c,d)=>c+(d-c)*clamp((v-a)/(b-a),0,1)
 const two=n=>String(n).padStart(2,'0')
+const tickAhead=new WeakMap()
 export const homePlace=()=>({name:'',lat:45,lon:Math.round(-new Date().getTimezoneOffset()/4)})
 // The moment in the world. Without the real clock it is today at the hour that the host has set.
 export function moment(s){
@@ -12,6 +13,23 @@ export function moment(s){
 }
 export const lightHour=s=>s.sky.light??s.sky.hour
 export const clockText=s=>two(Math.floor(s.sky.hour))+':'+two(Math.floor(s.sky.hour%1*60))
+export function clockSeconds(s,ahead=0){
+  if(s.sky.sync){
+    const d=new Date(Date.now()+ahead*1000)
+    return d.getHours()*3600+d.getMinutes()*60+d.getSeconds()+d.getMilliseconds()/1000
+  }
+  return s.sky.hour*3600+(s.practiceRoom?s.time+ahead:ahead*(s.sky.rate??1)*60)
+}
+export function clockStamp(s,decimals=0,ahead=0){
+  const scale=10**decimals,units=(Math.floor(clockSeconds(s,ahead+(tickAhead.get(s)||0))*scale+1e-6)%(86400*scale)+86400*scale)%(86400*scale)
+  const sec=Math.floor(units/scale)
+  return two(Math.floor(sec/3600))+':'+two(Math.floor(sec/60)%60)+':'+two(sec%60)+
+    (decimals?'.'+String(units%scale).padStart(decimals,'0'):'')
+}
+export function atEndOfClockTick(s,dt,run){
+  if(!s.practiceRoom&&!s.sky.sync)tickAhead.set(s,dt)
+  try{return run()}finally{tickAhead.delete(s)}
+}
 const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],months=['January','February','March','April','May','June','July','August','September','October','November','December']
 export const dateText=s=>{const d=moment(s);return days[d.getDay()]+', '+d.getDate()+' '+months[d.getMonth()]+' '+d.getFullYear()}
 export const season=s=>{const m=moment(s).getMonth(),q=['winter','spring','summer','autumn'][Math.floor((m+1)%12/3)];return (s.place?.lat??45)<0?{winter:'summer',summer:'winter',spring:'autumn',autumn:'spring'}[q]:q}

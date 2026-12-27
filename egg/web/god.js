@@ -22,6 +22,7 @@ import {freeGround} from './agent.js'
 import {zone} from './nav.js'
 import {worldData} from './agenda.js'
 import {motionSettings} from './eye-memory.js'
+import {paceValue} from './pace.js'
 
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?Math.max(a,Math.min(b,Number(v))):d
 const line=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
@@ -30,7 +31,8 @@ export const settings={
   motion:v=>motionSettings({settings:{motion:v}}),
   auto:Boolean,approve:Boolean,voice:Boolean,names:Boolean,bubbles:Boolean,captions:Boolean,
   bodies:v=>v==='simple'?'simple':'real',
-  hidePlace:Boolean,gather:Boolean,figures:Boolean,thoughts:Boolean,
+  hidePlace:Boolean,gather:Boolean,figures:Boolean,thoughts:Boolean,freeEnergy:Boolean,
+  powers:v=>Object.fromEntries(['run','jump','highJump','fly','teleport','carry','thought','search','read'].map(k=>[k,typeof v?.[k]==='boolean'?v[k]:true])),
   manner:v=>v==='ask'?'ask':'order',wishes:v=>v==='always'?'always':'free',printer:v=>num(v,.2,12,1),memory:v=>Math.round(num(v,0,100,0)),
   chatty:v=>num(v,0,3,1),poll:v=>Math.round(num(v,0,60,0)),speed:v=>num(v,.1,10,1),book:v=>Math.round(num(v,300,12000,2400)),heat:v=>num(v,.3,2,1),
   language:v=>line(v,24),title:v=>line(v,60),
@@ -136,6 +138,7 @@ export function god(s,life){
     if(o.food!==undefined&&s.people[n].sense)s.people[n].sense.food=num(o.food,0,100,80)
     if(o.persona!==undefined)c.persona=line(o.persona,400)
     const m=s.minds[n]
+    if(o.pace!==undefined)m.pace=paceValue(o.pace)
     if(o.guidance!==undefined)m.guidance=String(o.guidance).slice(0,800)
     for(const k of ['initiative','vision','hearing'])if(o[k]!==undefined)m[k]=!!o[k]
     if(o.heat!==undefined)m.heat=num(o.heat,.3,2,1)

@@ -79,7 +79,7 @@ const paired=[
   ['lower lids up','lower lid up','lowerLid'],['eye corners tightened','eye corner tightened','eyeCorner'],
   ['heavy lids','heavy lid','eyeHeavy'],['chin tightened','chin tightened','chinRaise'],
   ['mouth corners tightened','mouth corner tightened','mouthCornerTighten'],
-  ['eyes closed','eye closed','eyeBlink'],['cheeks up','cheek up','cheekSquint'],
+  ['eyes closed','eye closed','eyeBlink'],['cheeks up','cheek up','cheekSquint'],['cheeks sucked','cheek sucked','cheekSquint'],
   ['mouth corners up','mouth corner up','mouthSmile'],['mouth corners down','mouth corner down','mouthFrown'],
   ['lips pressed','lips pressed','mouthPress'],['nose wrinkled','nose wrinkled','noseSneer'],
   ['mouth stretched','mouth stretched','mouthStretch'],['dimples','dimple','mouthDimple'],
@@ -141,14 +141,15 @@ export function retime(s,caption,timeline){
 
 const ease=.16, sides=['right','left'], axes=['turn','nod','tilt']
 const skin=['blush','pale','sweat','tears','watery','pupil']
-const controls=['lids','blink','breath','gaze','steady','focus',...skin]
+const controls=['lids','blink','breath','breathDepth','breathRate','gaze','steady','focus',...skin]
 const destination=(p,key)=>sides.includes(key)?p.gesture:axes.includes(key)?p.face.head:
   controls.includes(key)||key==='laugh'?p.face:p.face.v
 const mix=(a,b,t)=>a+(b-a)*t
+const maxFaceKeys=32, maxSavedFaces=8, maxPending=128
 
 // Store the resident's voluntary channels, never a line of speech, the
 // object they were watching, a reflex or the face they saw on somebody else.
-const recordable=new Set([...parts.values()].flat().concat(axes,skin,['lids','laugh','browInnerUp']))
+const recordable=new Set([...parts.values()].flat().concat(axes,skin,['lids','laugh','browInnerUp','breathDepth','breathRate']))
 function chosen(p,track){
   const values={}
   for(const key of recordable){
@@ -160,23 +161,50 @@ function chosen(p,track){
 
 function recordChanges(track,at,values,fade=ease){
   const rec=track.recording
-  if(!rec||rec.full)return
+  if(!rec)return
+  if(rec.full){rec.overflow=Math.min(9999,(rec.overflow||0)+1);return}
   const t=Math.max(0,Math.round((at-rec.start)*1000)/1000)
   // Two muscles can start together but finish at different speeds. Keep
   // separate keys in authored order with an optional easing time in seconds.
   let frame=rec.keys.at(-1)
   if(frame?.t!==t||(frame.values.ease??ease)!==fade)frame=null
   if(!frame){
-    if(rec.keys.length>=128){rec.full=true;return}
+    if(rec.keys.length>=maxFaceKeys){rec.full=true;rec.overflow=1;return}
     rec.keys.push(frame={t,values:fade===ease?{}:{ease:fade}})
   }
   Object.assign(frame.values,values)
 }
 
 function putFace(m,key,clip){
-  const list=m[key]??=[],i=list.findIndex(f=>f.name===clip.name)
-  if(i<0)list.push(clip)
-  else list[i]=clip
+  const list=m[key]??[]
+  if(list.some(f=>f.name===clip.name))return 'That name is already saved.'
+  if(list.length>=maxSavedFaces)return `Saved face limit reached (${maxSavedFaces}/${maxSavedFaces}).`
+  list.push(clip)
+  m[key]=list
+}
+
+function activeLayers(track){
+  const layers=new Set()
+  for(const c of Object.values(track.channels||{}))for(const a of c.stack||[])if(a.end!=null)
+    layers.add(a.layer==null?'old:'+a.end:'layer:'+a.layer)
+  for(const e of [...(track.pending||[]),...(track.row?.pending||[])])if(e.cue.layer!=null)layers.add('layer:'+e.cue.layer)
+  return layers
+}
+
+function nextLayer(track){
+  track.layerId=(track.layerId||0)+1
+  return track.layerId
+}
+
+function enqueue(track,events,front=false){
+  const free=Math.max(0,maxPending-track.pending.length),accepted=events.slice(0,free)
+  if(front)track.pending.unshift(...accepted)
+  else track.pending.push(...accepted)
+  return events.length-accepted.length
+}
+
+function queueNote(s,n,missed){
+  if(missed&&s.minds?.[n])s.minds[n].faceNote=`Face queue full (${maxPending}/${maxPending}); ${missed} cue(s) skipped.`
 }
 
 function rememberFace(s,n,track,cue){
@@ -189,23 +217,29 @@ function rememberFace(s,n,track,cue){
     m.faceNote='Recording face “'+cue.record+'”.'
   }
   if(cue.save||cue.end){
-    const rec=cue.end?track.recording:{name:cue.save,keys:[{t:0,values:chosen(s.people[n],track)}]}
+    const rec=track.recording?{...track.recording,name:cue.save||track.recording.name}:
+      cue.end?null:{name:cue.save,keys:[{t:0,values:chosen(s.people[n],track)}]}
     if(!rec){m.faceNote='No face recording to end.';return}
     if(cue.end){
       // An empty final key preserves the duration of a deliberately held pose.
       const t=Math.round((track.time-rec.start)*1000)/1000
-      if(t>rec.keys.at(-1).t&&rec.keys.length<128)rec.keys.push({t,values:{}})
-      delete track.recording
+      if(t>rec.keys.at(-1).t){
+        if(rec.keys.length>=maxFaceKeys){rec.full=true;rec.durationOmitted=true}
+        else rec.keys.push({t,values:{}})
+      }
     }
-    if(rec.full){m.faceNote='Over 128 changes. The recording was not saved.';return}
-    putFace(m,'faces',{name:rec.name,by:n,keys:rec.keys.sort((a,b)=>a.t-b.t)})
-    m.faceNote='Saved face “'+rec.name+'” privately.'
+    if(rec.keys.length>maxFaceKeys){m.faceNote=`Over ${maxFaceKeys} changes. The recording was not saved.`;return}
+    const note=putFace(m,'faces',{name:rec.name,by:n,keys:rec.keys.sort((a,b)=>a.t-b.t)})
+    if(note){m.faceNote=note;return}
+    if(track.recording)delete track.recording
+    m.faceNote='Saved face '+rec.name+' privately.'+(rec.overflow?' First '+maxFaceKeys+' changes kept; '+rec.overflow+' later changes omitted.':rec.durationOmitted?' Final hold duration omitted at the change limit.':'')
   }
   if(cue.share){
     const clip=m.faces?.find(f=>f.name===cue.share)
     if(!clip){m.faceNote='No saved face “'+cue.share+'” of your own.';return}
     // Sharing publishes a copy. Later edits stay private until shared again.
-    putFace(m,'sharedFaces',{...clip,keys:clip.keys.map(k=>({t:k.t,values:{...k.values}}))})
+    const note=putFace(m,'sharedFaces',{...clip,keys:clip.keys.map(k=>({t:k.t,values:{...k.values}}))})
+    if(note){m.faceNote=note;return}
     m.faceNote='Shared face “'+cue.share+'”.'
   }
 }
@@ -228,6 +262,11 @@ function recall(s,n,track,cue,turn){
   const length=span+(Object.keys(frames.at(-1).values).length?ease:0)
   const seconds=cue.natural?Math.max(cue.seconds,length):cue.seconds
   const speed=seconds&&span&&!cue.natural?seconds/length:1
+  if(seconds&&activeLayers(track).size>=3){
+    m.faceNote='Three quick face layers are already active; the saved face was not played.'
+    return
+  }
+  const layer=seconds?nextLayer(track):null
   const strength=cue.strength??1
   const events=frames.flatMap(({t,values},i)=>{
     const targets={}
@@ -236,18 +275,19 @@ function recall(s,n,track,cue,turn){
     }
     if(i&&!Object.keys(targets).length)return []
     const fade=cue.ease??(values.ease>0?values.ease*speed:undefined)
-    return {turn,at:track.time+t*speed,cue:{moves:[],targets,replace:i===0,ease:fade,
+    return {turn,at:track.time+t*speed,cue:{moves:[],targets,replace:i===0,ease:fade,...(layer?{layer}:{}),
       seconds:seconds?Math.max(.001,seconds-t*speed):0}}
   })
-  track.pending.unshift(...events)
+  const missed=enqueue(track,events,true)
   track.pending.sort((a,b)=>a.at-b.at||a.turn-b.turn)
-  m.faceNote='Used “'+clip.name+'” by '+clip.by+'.'
+  m.faceNote=missed?`Used ${clip.name}; ${missed} later frame(s) skipped because the face queue is full.`:
+    'Used \u201c'+clip.name+'\u201d by '+clip.by+'.'
 }
 
 export function faceMemory(s,n){
   const m=s.minds?.[n]
   if(!m)return ''
-  const own=m.faces?.map(f=>f.name), shared=sharedWith(s,n).map(f=>f.name+' from '+f.by)
+  const own=m.faces?.slice(0,maxSavedFaces).map(f=>f.name), shared=sharedWith(s,n).slice(0,12).map(f=>f.name+' from '+f.by)
   return [m.faceNote,own?.length?'Own faces: '+own.join(', '):'',shared.length?'Shared faces: '+shared.join(', '):'']
     .filter(Boolean).join(' ')
 }
@@ -302,7 +342,7 @@ function apply(s,n,p,track,{cue,turn}){
     for(const key of Object.keys(p.face.v))set(key,0)
     for(const key of axes)set(key,0)
     if(p.face.laugh||track.channels.laugh)set('laugh',0)
-    for(const key of ['lids',...skin])if(p.face[key]!=null)set(key,null)
+    for(const key of ['lids',...skin,'breathDepth','breathRate'])if(p.face[key]!=null)set(key,null)
     if(relax){set('steady',false);set('focus',null)}
   }
   if(cue.targets)for(const [key,value] of Object.entries(cue.targets))if(recordable.has(key))set(key,value)
@@ -313,34 +353,45 @@ function apply(s,n,p,track,{cue,turn}){
     else if(part==='release lids')set('lids',null)
     else if(part==='release gaze')set('gaze',null)
     else if(part==='blink'||part==='breath'||part==='steady')set(part,!!amount)
-    else if(part==='focus'||skin.includes(part))set(part,amount<0?null:amount)
+    else if(part==='focus'||skin.includes(part)||part==='breathDepth'||part==='breathRate')set(part,amount<0?null:amount)
     else if(part==='lids'||part==='laugh'||axes.includes(part))set(part,amount)
   }
   for(const slot of ['look',...sides])if(cue[slot]?.length){
     const value=cue[slot][0]
     set(slot==='look'?'gaze':slot,value==='release'?null:slot==='look'?featureTarget(s,n,value,cue.feature):value)
   }
+  const faceKeys=[...changes.keys()].filter(key=>recordable.has(key))
+  let refused=false,layer=cue.layer
+  if(seconds>0&&faceKeys.length&&!layer){
+    if(activeLayers(track).size>=3){
+      for(const key of faceKeys)changes.delete(key)
+      refused=true
+    }else layer=nextLayer(track)
+  }
   for(const [key,value] of changes){
     if(skin.includes(key))p.face.skinEase=cue.ease||0
     const target=destination(p,key),from=target[key]===undefined?(controls.includes(key)?null:0):target[key]
     const stack=seconds?(track.channels[key]?.stack||[{value:from}]):[]
-    stack.push(seconds?{value,end:at+seconds}:{value})
+    stack.push(seconds?{value,end:at+seconds,...(recordable.has(key)&&layer?{layer}:{})}:{value})
     const duration=seconds?Math.min(fade,seconds*(cue.ease ? .95 : .5)):fade
     const c=track.channels[key]={at,from,duration,release:fade,stack}
     render(p,key,c,at)
     if(track.recording&&recordable.has(key))recordChanges(track,at,{[key]:value},duration)
   }
   if(cue.record||cue.save||cue.end||cue.share)rememberFace(s,n,track,cue)
+  if(refused&&s.minds?.[n])s.minds[n].faceNote='Three quick face layers are already active; this face movement was not added.'
 }
 
 // A word that has already sounded can have a beat after the end of the clip.
 // Discard unreached words when their caption is replaced or interrupted.
 function endVoice(track){
   const row=track.row
-  if(!row)return
+  if(!row)return 0
+  let missed=0
   for(const e of row.pending)if(e.at-(e.cue.after||0)<=row.elapsed+1e-9)
-    track.pending.push({...e,at:track.time+e.at-row.elapsed})
+    missed+=enqueue(track,[{...e,at:track.time+e.at-row.elapsed}])
   track.row=null
+  return missed
 }
 
 function playUntil(s,n,p,track,now){
@@ -367,15 +418,20 @@ export function start(s,n,cues,voice=null){
   track.pending??=[]
   const turn=track.turn=(track.turn||0)+1
   const {times,estimated}=voice?wordTimes(voice):{times:[],estimated:new Set()}, elapsed=voice?.elapsed??0
-  const pending=cues.map(cue=>({cue,turn,at:(!voice||cue.at==='start'?0:
+  let pending=cues.map(cue=>({cue,turn,at:(!voice||cue.at==='start'?0:
     voice.timeline?.next&&estimated.has(cue.at)?voice.timeline.seconds+4:times[cue.at-1])+(cue.after||0)}))
     .filter(row=>Number.isFinite(row.at)).sort((a,b)=>a.at-b.at)
+  let missed=Math.max(0,pending.length-maxPending)
+  if(missed)pending=pending.slice(0,maxPending)
   if(voice){
-    endVoice(track)
-    while(pending.length&&pending[0].at<=elapsed)track.pending.push({...pending.shift(),at:track.time})
+    missed+=endVoice(track)
+    const due=[]
+    while(pending.length&&pending[0].at<=elapsed)due.push({...pending.shift(),at:track.time})
+    missed+=enqueue(track,due)
     if(pending.length)track.row={id:voice.id,key:voice.key,bound:!!s.caption,turn,elapsed,pending}
-  }else for(const e of pending)track.pending.push({...e,at:track.time+e.at})
+  }else missed+=enqueue(track,pending.map(e=>({...e,at:track.time+e.at})))
   playUntil(s,n,p,track,track.time)
+  queueNote(s,n,missed)
   trackFeature(s,p)
   return {estimatedWords:[...estimated].filter(i=>cues.some(c=>c.at===i))}
 }
@@ -442,12 +498,12 @@ export function step(s,dt){
     if(row){
       const caption=s.caption?.other?.who===n?s.caption.other:s.caption
       if(row.bound&&!caption||caption&&((row.id!=null&&caption.id!==row.id)||
-          (row.key&&caption.key&&caption.key!==row.key)||(caption.who&&caption.who!==n)))endVoice(track)
+          (row.key&&caption.key&&caption.key!==row.key)||(caption.who&&caption.who!==n)))queueNote(s,n,endVoice(track))
       else{
         const elapsed=caption?.elapsed??row.elapsed+dt
         while(row.pending.length&&row.pending[0].at<=elapsed+1e-9){
           const e=row.pending.shift()
-          track.pending.push({...e,at:now-(elapsed-e.at)})
+          queueNote(s,n,enqueue(track,[{...e,at:now-(elapsed-e.at)}]))
         }
         row.elapsed=elapsed
         if(!row.pending.length)track.row=null

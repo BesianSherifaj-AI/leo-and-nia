@@ -1,6 +1,7 @@
+import {worldSpeed} from './pace.js'
 // Use the same clock for physical motion, the light pulse and the local percussion.
 // Voice and thinking keep their original wall-clock time.
-export const pace=s=>(s.settings?.speed||1)*(s.stage?.active?s.stage.speed||1:1)
+export const pace=s=>worldSpeed(s)
 
 export function createBeat(){
   let last

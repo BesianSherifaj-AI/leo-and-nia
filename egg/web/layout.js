@@ -1,0 +1,172 @@
+import {button,icon,h} from './ui.js'
+
+const states=new Set(['closed','normal','full'])
+const clamp=(n,low,high)=>Math.max(low,Math.min(high,n))
+
+export function initialLayout(prefs={}){
+  return {
+    crew:states.has(prefs.crewState)?prefs.crewState:prefs.crew===false?'closed':'normal',
+    side:states.has(prefs.sideState)?prefs.sideState:prefs.side===false?'closed':'normal',
+    crewWidth:Number.isFinite(prefs.crewWidth)?prefs.crewWidth:232,
+    sideWidth:Number.isFinite(prefs.sideWidth)?prefs.sideWidth:440
+  }
+}
+
+export function layoutTracks(width,{crew='normal',side='normal',crewWidth=232,sideWidth=440}={}){
+  const left=crew==='normal'?clamp(crewWidth,190,Math.max(190,width-360-(side==='normal'?300:0))):0
+  const right=side==='normal'?clamp(sideWidth,300,Math.max(300,width-360-left)):0
+  return {left,right,stage:Math.max(0,width-left-right)}
+}
+
+export function draggedWidth(which,x,viewport,rtl,otherWidth){
+  const minimum=which==='crew'?190:300,width=which==='crew'?(rtl?viewport-x:x):(rtl?x:viewport-x)
+  return clamp(width,minimum,Math.max(minimum,viewport-360-otherWidth))
+}
+
+export function createRefreshGate(run,{interval=250,now=()=>performance.now(),schedule=(f,ms)=>setTimeout(f,ms),cancel=id=>clearTimeout(id)}={}){
+  let last=-Infinity,timer=null,pending=false,closed=false
+  const request=()=>{
+    if(closed)return
+    pending=true
+    if(timer!==null)return
+    const wait=Math.max(0,interval-(now()-last))
+    timer=schedule(()=>{
+      timer=null
+      if(closed||!pending)return
+      pending=false;last=now();run()
+    },wait)
+  }
+  return {request,dispose(){closed=true;pending=false;if(timer!==null)cancel(timer);timer=null}}
+}
+
+export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActivePanel=()=>null}){
+  const root=document.documentElement,body=document.body
+  const value=initialLayout(prefs),defaults={crew:232,side:440}
+  value.crewWidth=clamp(value.crewWidth,190,760);value.sideWidth=clamp(value.sideWidth,300,1100)
+  const handles=new Map(),settings=new WeakMap()
+  let hidden=false,sleeping=false,awakeTimer=0,searchTimer=0,drag=null
+  const visible=which=>!hidden&&value[which]!=='closed'&&!(value[which]==='normal'&&value[which==='crew'?'side':'crew']==='full')
+  const store=()=>{
+    prefs.crew=value.crew!=='closed';prefs.side=value.side!=='closed'
+    prefs.crewState=value.crew;prefs.sideState=value.side
+    prefs.crewWidth=value.crewWidth;prefs.sideWidth=value.sideWidth
+    keep()
+  }
+  const tickSettings=()=>{
+    const panel=getPanel(),on=!hidden&&value.side==='full'&&getActivePanel()==='settings'
+    if(panel)settingsLayout(panel,on)
+    const shouldSleep=on
+    if(shouldSleep!==sleeping){sleeping=shouldSleep;scene?.sleep?.(sleeping)}
+  }
+  const apply=save=>{
+    const track=layoutTracks(innerWidth,value)
+    if(root.style.getPropertyValue('--layout-crew')!==track.left+'px')root.style.setProperty('--layout-crew',track.left+'px')
+    if(root.style.getPropertyValue('--layout-side')!==track.right+'px')root.style.setProperty('--layout-side',track.right+'px')
+    for(const key of ['crew','side'])for(const state of states)body.classList.toggle('layout-'+key+'-'+state,value[key]===state)
+    body.classList.toggle('layout-empty',value.crew==='closed'&&value.side==='closed'&&!hidden)
+    const left=document.getElementById('crew'),right=document.getElementById('side')
+    if(left&&left.hidden!==(value.crew==='closed'||value.side==='full'))left.hidden=value.crew==='closed'||value.side==='full'
+    if(right&&right.hidden!==(value.side==='closed'||value.crew==='full'))right.hidden=value.side==='closed'||value.crew==='full'
+    for(const [key,box] of handles){
+      const state=value[key],toggle=box.querySelector('[data-layout-toggle]'),full=box.querySelector('[data-layout-full]')
+      const toggleTitle=(state==='closed'?'Open ':'Close ')+(key==='crew'?'residents [':'settings ]'),toggleIcon=state==='closed'?'down':'close'
+      if(toggle.title!==toggleTitle)toggle.title=toggleTitle
+      if(toggle.getAttribute('aria-label')!==toggleTitle)toggle.setAttribute('aria-label',toggleTitle)
+      if(toggle.dataset.icon!==toggleIcon){toggle.dataset.icon=toggleIcon;toggle.replaceChildren(icon(toggleIcon))}
+      const fullTitle=state==='full'?'Return to normal size':'Use full window',pressed=String(state==='full'),fullIcon=state==='full'?'down':'up'
+      if(full.title!==fullTitle)full.title=fullTitle
+      if(full.getAttribute('aria-label')!==fullTitle)full.setAttribute('aria-label',fullTitle)
+      if(full.getAttribute('aria-pressed')!==pressed)full.setAttribute('aria-pressed',pressed)
+      if(full.dataset.icon!==fullIcon){full.dataset.icon=fullIcon;full.replaceChildren(icon(fullIcon))}
+      const off=hidden||value[key==='crew'?'side':'crew']==='full';if(box.hidden!==off)box.hidden=off
+    }
+    if(value.crew==='closed'&&value.side==='closed'&&!hidden)wake()
+    else body.classList.remove('layout-awake')
+    tickSettings()
+    if(save)store()
+  }
+  function settingsLayout(panel,on){
+    const old=settings.get(panel)
+    if(!on){
+      if(!old)return
+      panel.classList.remove('settings-full')
+      panel.replaceChildren(old.title,...old.groups)
+      settings.delete(panel);return
+    }
+    if(old)return
+    const title=panel.firstElementChild,groups=[...panel.children].slice(1)
+    if(!title)return
+    const head=h('div.settings-head',null,h('label',null,h('span',null,'Find a setting'),h('input',{type:'search',placeholder:'Search settings',maxLength:100,'aria-label':'Search settings'})),h('div.settings-results',{role:'listbox'}))
+    const sections=h('nav.settings-sections',{'aria-label':'Settings sections'})
+    const grid=h('div.settings-grid')
+    const jump=group=>{group.scrollIntoView({behavior:'smooth',block:'start'});group.classList.add('search-hit');clearTimeout(searchTimer);searchTimer=setTimeout(()=>group.classList.remove('search-hit'),900);group.querySelector('input,select,button')?.focus({preventScroll:true})}
+    for(const group of groups){
+      const label=group.querySelector('h3')?.textContent?.trim()
+      if(label)sections.append(button(label,()=>jump(group),'section-link'))
+      group.dataset.search=(label+' '+group.textContent).toLowerCase()
+      grid.append(group)
+    }
+    const query=head.querySelector('input'),results=head.querySelector('.settings-results')
+    query.oninput=()=>{
+      const term=query.value.trim().toLowerCase(),found=term?groups.filter(group=>group.dataset.search.includes(term)).slice(0,8):[]
+      results.replaceChildren(...found.map(group=>button(group.querySelector('h3')?.textContent?.trim()||group.textContent.slice(0,48),()=>{jump(group);results.replaceChildren();results.hidden=true},'search-result',{role:'option'})))
+      results.hidden=!found.length
+    }
+    results.hidden=true;panel.replaceChildren(title,head,sections,grid);panel.classList.add('settings-full');settings.set(panel,{title,groups})
+  }
+  const resize=(which,event)=>{
+    if(value[which]==='closed'){value[which]='normal';apply(false)}
+    drag={which};event.currentTarget.setPointerCapture?.(event.pointerId);event.preventDefault()
+  }
+  const move=event=>{
+    if(!drag)return
+    const {which}=drag,other=which==='crew'?'side':'crew'
+    const rtl=getComputedStyle(root).direction==='rtl'
+    const otherWidth=value[other]==='normal'?value[other+'Width']:0
+    value[which+'Width']=draggedWidth(which,event.clientX,innerWidth,rtl,otherWidth)
+    apply(false)
+  }
+  const end=()=>{if(!drag)return;drag=null;store()}
+  const makeHandle=which=>{
+    const box=h('div.layout-edge.'+which,{role:'group','aria-label':which==='crew'?'Residents panel':'Settings panel'})
+    const toggle=button(icon('down'),()=>set(which,value[which]==='closed'?'normal':'closed'),'edge-action',{ 'data-layout-toggle':'',title:'Toggle panel'})
+    const full=button(icon('up'),()=>set(which,value[which]==='full'?'normal':'full'),'edge-action',{'data-layout-full':'',title:'Use full window'})
+    const grip=h('button.resize-grip',{type:'button',title:'Drag to resize', 'aria-label':'Resize '+(which==='crew'?'residents':'settings')+' panel',role:'separator','aria-orientation':'vertical'})
+    grip.onpointerdown=e=>resize(which,e)
+    grip.ondblclick=e=>{e.preventDefault();value[which+'Width']=defaults[which];apply(true)}
+    box.append(toggle,full,grip);document.body.append(box);handles.set(which,box)
+  }
+  const set=(which,state)=>{
+    if(!['crew','side'].includes(which)||!states.has(state))return
+    if(value[which]===state)return
+    value[which]=state
+    if(state==='full'&&value[which==='crew'?'side':'crew']==='full')value[which==='crew'?'side':'crew']='normal'
+    apply(true)
+  }
+  const toggle=(which,full=false)=>set(which,full?(value[which]==='full'?'normal':'full'):(value[which]==='closed'?'normal':'closed'))
+  const back=()=>{if(value.side==='full')set('side','normal');else if(value.crew==='full')set('crew','normal');else hidden=false;apply(false)}
+  const clean=on=>{hidden=!!on;body.classList.toggle('clean',hidden);apply(false)}
+  const wake=()=>{
+    body.classList.add('layout-awake');clearTimeout(awakeTimer)
+    awakeTimer=setTimeout(()=>body.classList.remove('layout-awake'),3000)
+  }
+  makeHandle('crew');makeHandle('side')
+  const onMove=event=>{if(drag)move(event);if(body.classList.contains('layout-empty')&&!hidden)wake()}
+  const onResize=()=>apply(false)
+  const onKeyDown=event=>{
+    const target=event.target
+    if(event.defaultPrevented||document.querySelector('dialog[open]')||target?.shadowRoot)return
+    if(event.key==='Escape'&&!hidden&&(value.side==='full'||value.crew==='full')){event.preventDefault();back();return}
+    if(/^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName||'')||target?.matches?.('input,select,textarea,[contenteditable]'))return
+    if(event.code==='BracketLeft'||event.code==='BracketRight'){event.preventDefault();toggle(event.code==='BracketLeft'?'crew':'side',event.shiftKey);return}
+    if(body.classList.contains('layout-empty')&&!hidden)wake()
+  }
+  document.addEventListener('pointermove',onMove)
+  document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end)
+  window.addEventListener('blur',end);window.addEventListener('resize',onResize)
+  document.addEventListener('keydown',onKeyDown)
+  apply(false)
+  return {set,toggle,back,clean,state:which=>value[which],visible,settings:settingsLayout,apply,
+    resetWidth(which){value[which+'Width']=defaults[which];apply(true)},
+    dispose(){clearTimeout(awakeTimer);clearTimeout(searchTimer);document.removeEventListener('pointermove',onMove);document.removeEventListener('pointerup',end);document.removeEventListener('pointercancel',end);document.removeEventListener('keydown',onKeyDown);window.removeEventListener('blur',end);window.removeEventListener('resize',onResize);for(const box of handles.values())box.remove();if(sleeping)scene?.sleep?.(false)}}
+}

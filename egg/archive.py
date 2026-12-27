@@ -1,0 +1,425 @@
+"""Small, append-only resident memory archive with a hard disk ceiling."""
+import hashlib
+import json
+import math
+import os
+import re
+import threading
+import unicodedata
+from pathlib import Path
+
+
+def _repair_tail(path):
+    if not path.exists() or not path.stat().st_size:
+        return
+    with path.open("rb") as file:
+        size = file.seek(0, 2)
+        file.seek(size - 1)
+        if file.read(1) == b"\n":
+            return
+        end = size
+        while end:
+            start = max(0, end - 4096)
+            file.seek(start)
+            data = file.read(end - start)
+            newline = data.rfind(b"\n")
+            if newline >= 0:
+                end = start + newline + 1
+                break
+            end = start
+    with path.open("r+b") as file:
+        file.truncate(end)
+        file.flush()
+        os.fsync(file.fileno())
+
+
+class Archive:
+    LIMIT = 200 * 1024 * 1024
+    ROW_LIMIT = 620
+    BATCH_LIMIT = 80
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.path = self.folder / "memories.jsonl"
+        self.lock = threading.RLock()
+        _repair_tail(self.path)
+
+    @staticmethod
+    def _owner(owner):
+        if not isinstance(owner, str) or not owner.strip() or len(owner) > 64 or any(ord(ch) < 32 for ch in owner):
+            raise ValueError("Choose a valid resident.")
+        return owner.strip()
+
+    @staticmethod
+    def _terms(text):
+        text = unicodedata.normalize("NFKC", str(text or "")).casefold()
+        return set(re.findall(r"[^\W_]{3,}", text, re.UNICODE))
+
+    def append(self, owner, rows):
+        owner = self._owner(owner)
+        if not isinstance(rows, list):
+            raise ValueError("Archive rows must be a list.")
+        rows = rows[:self.BATCH_LIMIT]
+        packed = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            text = " ".join(str(row.get("text") or "").split())[:self.ROW_LIMIT]
+            if not text:
+                continue
+            at = row.get("at")
+            if not isinstance(at, (int, float)) or not math.isfinite(at):
+                at = None
+            key = hashlib.sha256((owner + "\0" + str(at) + "\0" + text).encode("utf-8")).hexdigest()[:24]
+            packed.append({"id": key, "owner": owner, "at": at, "text": text})
+        if not packed:
+            return {"stored": 0, "bytes": self.path.stat().st_size if self.path.exists() else 0}
+        raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8") for row in packed)
+        with self.lock:
+            _repair_tail(self.path)
+            size = self.path.stat().st_size if self.path.exists() else 0
+            if size + len(raw) > self.LIMIT:
+                raise ValueError("The 200 MB memory archive is full; these rows remain in the save.")
+            with self.path.open("ab") as file:
+                try:
+                    file.write(raw)
+                    file.flush()
+                    os.fsync(file.fileno())
+                except OSError:
+                    file.close()
+                    try:
+                        with self.path.open("r+b") as repair:
+                            repair.truncate(size)
+                            repair.flush()
+                            os.fsync(repair.fileno())
+                    finally:
+                        raise
+            return {"stored": len(packed), "bytes": size + len(raw)}
+
+    def _rows(self):
+        if not self.path.exists():
+            return
+        with self.path.open("r", encoding="utf-8") as file:
+            for line in file:
+                try:
+                    row = json.loads(line)
+                    if isinstance(row, dict):
+                        yield row
+                except (ValueError, TypeError):
+                    continue
+
+    def search(self, owner, word, limit=5):
+        owner = self._owner(owner)
+        query = self._terms(word)
+        if not query:
+            return []
+        limit = min(5, max(1, int(limit)))
+        with self.lock:
+            forgotten, forgotten_words = set(), []
+            for index, row in enumerate(self._rows()):
+                if row.get("op") == "forget" and row.get("owner") == owner:
+                    if row.get("id"):
+                        forgotten.add(row["id"])
+                    if row.get("word"):
+                        forgotten_words.append((index, self._terms(row["word"])))
+            ranked, seen = [], set()
+            for index, row in enumerate(self._rows()):
+                if row.get("owner") != owner or row.get("op") == "forget" or row.get("id") in forgotten or row.get("id") in seen:
+                    continue
+                words = self._terms(row.get("text"))
+                if any(index < marker and terms and terms.issubset(words) for marker, terms in forgotten_words):
+                    continue
+                score = sum(1 for term in query if term in words)
+                if score:
+                    seen.add(row.get("id"))
+                    ranked.append((score, row.get("at") or 0, row))
+                    if len(ranked) > limit:
+                        ranked.sort(key=lambda item: (-item[0], -item[1]))
+                        del ranked[limit:]
+        ranked.sort(key=lambda item: (-item[0], -item[1]))
+        return [{"id": row["id"], "text": row["text"], "at": row.get("at")} for _, _, row in ranked[:limit]]
+
+    def forget(self, owner, ids=None, word=None):
+        owner = self._owner(owner)
+        word = " ".join(str(word or "").split())[:120]
+        if word:
+            with self.lock:
+                _repair_tail(self.path)
+                raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                size = self.path.stat().st_size if self.path.exists() else 0
+                if size + len(raw) > self.LIMIT:
+                    raise ValueError("The 200 MB memory archive is full; nothing was forgotten.")
+                with self.path.open("ab") as file:
+                    file.write(raw)
+                    file.flush()
+            return {"forgotten": "word"}
+        if not isinstance(ids, list):
+            raise ValueError("Archive ids must be a list.")
+        ids = list(dict.fromkeys(str(value)[:40] for value in ids if value))[:self.BATCH_LIMIT]
+        if not ids:
+            return {"forgotten": 0}
+        with self.lock:
+            _repair_tail(self.path)
+            raw = b"".join((json.dumps({"op": "forget", "owner": owner, "id": value}, separators=(",", ":")) + "\n").encode() for value in ids)
+            size = self.path.stat().st_size if self.path.exists() else 0
+            if size + len(raw) > self.LIMIT:
+                raise ValueError("The 200 MB memory archive is full; nothing was forgotten.")
+            with self.path.open("ab") as file:
+                try:
+                    file.write(raw)
+                    file.flush()
+                    os.fsync(file.fileno())
+                except OSError:
+                    file.close()
+                    try:
+                        with self.path.open("r+b") as repair:
+                            repair.truncate(size)
+                            repair.flush()
+                            os.fsync(repair.fileno())
+                    finally:
+                        raise
+        return {"forgotten": len(ids)}
+
+    def handle(self, data):
+        if not isinstance(data, dict):
+            raise ValueError("Invalid archive request.")
+        op, owner = data.get("op"), data.get("owner")
+        if op == "store":
+            return self.append(owner, data.get("rows"))
+        if op == "search":
+            return {"rows": self.search(owner, data.get("word"), data.get("limit", 5))}
+        if op == "forget":
+            return self.forget(owner, data.get("ids"), data.get("word"))
+        raise ValueError("Unknown archive request.")
+
+
+class VaultError(RuntimeError):
+    pass
+
+
+class Vault:
+    """Persist bulky creations separately while the save keeps ordered references."""
+    LIMIT = 200 * 1024 * 1024
+    KINDS = ("world", "modelLibrary", "history", "album", "gridMakes")
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.path = self.folder / "creations.jsonl"
+        self.lock = threading.RLock()
+        self.index = None
+        self.latest = {}
+        self.forget_words = {}
+        _repair_tail(self.path)
+
+    @staticmethod
+    def _data(row):
+        return json.dumps(row, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
+
+    def _key(self, kind, row, index):
+        raw = self._data(row).encode("utf-8")
+        digest = hashlib.sha256(raw).hexdigest()[:32]
+        ident = row.get("id")
+        key = str(ident)[:120] if ident is not None else digest + ":" + str(index)
+        return key, digest
+
+    def _load_index(self):
+        if self.index is not None:
+            return
+        self.index = {}
+        self.latest = {}
+        self.forget_words = {}
+        if not self.path.exists():
+            return
+        with self.path.open("rb") as file:
+            while True:
+                offset = file.tell()
+                line = file.readline()
+                if not line:
+                    break
+                try:
+                    record = json.loads(line)
+                    if record.get("op") == "forget" and record.get("owner") and record.get("word"):
+                        self.forget_words.setdefault(record["owner"], []).append((offset, Archive._terms(record["word"])))
+                        continue
+                    marker = (record["kind"], record["id"], record["hash"])
+                    if record.get("op") == "row" and marker[0] in self.KINDS:
+                        self.index[marker] = offset
+                        self.latest[(marker[0], marker[1])] = marker
+                except (ValueError, TypeError, KeyError):
+                    continue
+
+    def _read(self, marker):
+        self._load_index()
+        offset = self.index.get(marker)
+        if offset is None:
+            raise VaultError("A saved creation is missing from its local file archive.")
+        try:
+            with self.path.open("rb") as file:
+                file.seek(offset)
+                record = json.loads(file.readline())
+            if record.get("op") != "row" or (record.get("kind"), record.get("id"), record.get("hash")) != marker:
+                raise ValueError("record changed")
+            return record["row"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise VaultError("A saved creation could not be read from its local file archive.") from exc
+
+    def pack_state(self, state):
+        """Return a save copy with large lists replaced by file-backed ordered references."""
+        if not isinstance(state, dict):
+            raise ValueError("Invalid snapshot")
+        arrays = {
+            "world": state.get("world", []),
+            "modelLibrary": state.get("modelLibrary", []),
+            "history": state.get("history", []),
+            "album": state.get("album", []),
+            "gridMakes": (state.get("grid") or {}).get("makes", []),
+        }
+        for kind, rows in arrays.items():
+            if not isinstance(rows, list):
+                raise ValueError("Invalid creation list: " + kind)
+        if not any(arrays.values()) and "_vault" not in state:
+            return state
+        with self.lock:
+            _repair_tail(self.path)
+            self._load_index()
+            references, additions = {}, []
+            for kind, rows in arrays.items():
+                references[kind] = []
+                for index, row in enumerate(rows):
+                    if not isinstance(row, dict):
+                        raise ValueError("Invalid creation row: " + kind)
+                    key, digest = self._key(kind, row, index)
+                    marker = (kind, key, digest)
+                    references[kind].append(marker)
+                    if marker not in self.index:
+                        record = {"op": "row", "kind": kind, "id": key, "hash": digest, "row": row}
+                        additions.append((marker, (self._data(record) + "\n").encode("utf-8")))
+            raw = b"".join(line for _, line in additions)
+            size = self.path.stat().st_size if self.path.exists() else 0
+            if size + len(raw) > self.LIMIT:
+                raise VaultError("The 200 MB creations archive is full; the current save was kept intact.")
+            if raw:
+                try:
+                    with self.path.open("ab") as file:
+                        file.write(raw)
+                        file.flush()
+                        os.fsync(file.fileno())
+                except OSError:
+                    try:
+                        with self.path.open("r+b") as repair:
+                            repair.truncate(size)
+                            repair.flush()
+                            os.fsync(repair.fileno())
+                    finally:
+                        raise
+                offset = size
+                for marker, line in additions:
+                    self.index[marker] = offset
+                    self.latest[(marker[0], marker[1])] = marker
+                    offset += len(line)
+            references = {kind: [self.index[marker] for marker in markers] for kind, markers in references.items()}
+            packed = state.copy()
+            packed["world"] = []
+            packed["modelLibrary"] = []
+            packed["history"] = []
+            packed["album"] = []
+            packed["grid"] = (state.get("grid") or {}).copy()
+            packed["grid"]["makes"] = []
+            packed["_vault"] = {"version": 1, "rows": references}
+            return packed
+
+    def search(self, word, limit=5, owner=None):
+        query = Archive._terms(word)
+        if not query:
+            return []
+        limit = min(5, max(1, int(limit)))
+        owner = Archive._owner(owner) if owner is not None else None
+        with self.lock:
+            self._load_index()
+            ranked = []
+            for marker in self.latest.values():
+                row = self._read(marker)
+                text = " ".join(str(row.get(key) or "") for key in ("name", "title", "text", "what", "by"))
+                words = Archive._terms(text)
+                offset = self.index[marker]
+                if owner and any(offset < stamp and terms and terms.issubset(words) for stamp, terms in self.forget_words.get(owner, [])):
+                    continue
+                score = sum(term in words for term in query)
+                if not score:
+                    continue
+                kind, ident, digest = marker
+                label = row.get("name") or row.get("title") or row.get("text") or row.get("what") or "an item"
+                description = f"Saved {kind}: {str(label)[:220]}"
+                ranked.append((score, row.get("at") or 0, {"id": kind + ":" + ident + ":" + digest, "text": description, "at": row.get("at")}))
+        ranked.sort(key=lambda item: (-item[0], -item[1]))
+        return [row for _, _, row in ranked[:limit]]
+
+    def forget(self, owner, word):
+        owner = Archive._owner(owner)
+        word = " ".join(str(word or "").split())[:120]
+        terms = Archive._terms(word)
+        if not terms:
+            return {"forgotten": 0}
+        with self.lock:
+            _repair_tail(self.path)
+            self._load_index()
+            raw = (json.dumps({"op": "forget", "owner": owner, "word": word}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+            size = self.path.stat().st_size if self.path.exists() else 0
+            if size + len(raw) > self.LIMIT:
+                raise VaultError("The 200 MB creations archive is full; nothing was forgotten.")
+            offset = size
+            with self.path.open("ab") as file:
+                try:
+                    file.write(raw)
+                    file.flush()
+                    os.fsync(file.fileno())
+                except OSError:
+                    file.close()
+                    try:
+                        with self.path.open("r+b") as repair:
+                            repair.truncate(size)
+                            repair.flush()
+                            os.fsync(repair.fileno())
+                    finally:
+                        raise
+            self.forget_words.setdefault(owner, []).append((offset, terms))
+        return {"forgotten": "word"}
+
+    def restore_state(self, state):
+        """Rehydrate a save using its exact row hashes, so newer orphan records cannot leak in."""
+        if not isinstance(state, dict) or "_vault" not in state:
+            return state
+        vault = state.get("_vault")
+        if not isinstance(vault, dict) or vault.get("version") != 1 or not isinstance(vault.get("rows"), dict):
+            raise VaultError("Saved creation references are invalid.")
+        with self.lock:
+            rows = vault["rows"]
+            restored = state.copy()
+            for kind in self.KINDS:
+                refs = rows.get(kind, [])
+                if not isinstance(refs, list):
+                    raise VaultError("Saved creation references are invalid.")
+                values = []
+                if refs:
+                    try:
+                        with self.path.open("rb") as file:
+                            for ref in refs:
+                                if type(ref) is not int or ref < 0:
+                                    raise VaultError("Saved creation references are invalid.")
+                                file.seek(ref)
+                                record = json.loads(file.readline())
+                                if record.get("op") != "row" or record.get("kind") != kind or not isinstance(record.get("row"), dict):
+                                    raise ValueError("record changed")
+                                values.append(record["row"])
+                    except (OSError, ValueError, TypeError) as exc:
+                        raise VaultError("A saved creation could not be read from its local file archive.") from exc
+                if kind == "gridMakes":
+                    if not isinstance(restored.get("grid"), dict):
+                        raise VaultError("Saved creation references are invalid.")
+                    restored["grid"] = restored["grid"].copy()
+                    restored["grid"]["makes"] = values
+                else:
+                    restored[kind] = values
+            return restored

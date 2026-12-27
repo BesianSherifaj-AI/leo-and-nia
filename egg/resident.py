@@ -7,10 +7,12 @@ from pathlib import Path
 
 import act
 import ability_computer
+import ability_together
 import express
 import hands
 import mind
 import resident_rows
+import repair
 from hands import obj, one, words
 from resident_help import help_for
 import ability_look
@@ -208,7 +210,7 @@ def _evidence(c, kind, labels):
         if len(a.get("working") or []) >= 4 and all(a["working"][:4]):
             lines.append("All slots are full. Omit note to keep them. To replace one, begin note with its number and a space.")
     if c.get("history"):
-        lines.append("Earlier messages:\n" + act._rows(c, "history", 2 if small else 6, 160 if small else 240))
+        lines.append("Earlier messages:\n" + act._rows(c, "history", 1 if small else 6, 120 if small else 240))
     if c.get("unfinished"):
         lines.append("Cut draft, not submitted. Continue or revise:\n" +
                      act.excerpt(json.dumps(c["unfinished"], ensure_ascii=False), 4200))
@@ -222,6 +224,7 @@ def _evidence(c, kind, labels):
     for key, label, limit in (("doing", "In progress", 180), ("subject", "Subject", 300), ("with", "Working with", 200),
                               ("from", "From", 20), ("viewer", "Viewer", 26),
                               ("plan", "Your private plan", 240), ("feedback", "Latest result", 900),
+                              ("powerFacts", "Energy and focus", 160),
                               ("workError", "Computer", 220)):
         if key=="feedback" and c.get("done") and c["done"][-1]==c.get(key):
             continue
@@ -231,9 +234,11 @@ def _evidence(c, kind, labels):
             lines.append(label + ": " + act.excerpt(str(c[key]), min(350, limit) if small else limit))
     if c.get("help"):
         lines.append("Requested help:\n" + (ability_look.HELP if c["help"] == "eyes" else express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
+    if c.get("thoughtRecall"):
+        lines.append("Your last longer thoughts, newest last:\n" + speech(c["thoughtRecall"], 2100 if act.compact(c) else 6500))
     lines.append(act.scene({**c, "goal": ""} if kind=="play" else c))
     if c.get("done"):
-        lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(480 if small else 2800):])
+        lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(150 if small else 2800):])
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
     if kind == "code" and c.get("typed"):
@@ -327,6 +332,9 @@ def _control(raw):
         if not arg.isascii() or not arg.isdigit() or not 0 <= int(arg) <= 1800:
             raise ValueError("A delay must be 0–1800 seconds.")
         seconds = int(arg)
+    elif mode == "recall":
+        if arg != "thought":
+            raise ValueError('Use wait "recall thought" to recall longer thoughts.')
     elif mode in ("think", "help"):
         if not arg.strip() or not arg.isprintable() or len(arg) > (96 if mode == "help" else 200):
             raise ValueError("A plan or a help target is missing or too long.")
@@ -412,6 +420,22 @@ def _normal(kind, c, raw, said):
 
 def turn(kind, c, voice, ask, said, identity=""):
     """One inference, no fallback action or speculative second pass."""
+    if kind in ("togetherReply", "togetherReview"):
+        system = voice + "\n" + identity
+        if kind == "togetherReview":
+            ask(system, ability_together.review(c), obj(), tokens=12)
+            return {}
+        forms = act.steps_schema({**c, "clock": None, "timedBeat": True})
+        mine = ability_together.mine(forms)
+        forms = {"anyOf": [{**obj(mine=mine), "required": ["mine"]},
+                           {**obj(refuse={"type": "boolean", "enum": [True]}), "required": ["refuse"]}]}
+        raw = ask(system, ability_together.prompt(c), forms, tokens=550)
+        if not _fits(raw, forms):
+            raise ValueError("Invalid reply to joint invitation.")
+        if raw.get("refuse"):
+            return {"mine": None}
+        return {"mine": ability_together.checked_mine(raw["mine"], c["invitation"]["beats"],
+                                                     lambda step: _together_step(c, step, said), said)}
     v2 = c.get("agency") == 2
     order = ordered(kind, c)
     c = {**c, "must": order, "_explained": False, "_cut": None}
@@ -434,10 +458,13 @@ def turn(kind, c, voice, ask, said, identity=""):
         task += (' Use rows with action studio for automatic bar counting, or set performance options before abc. Play or studio can start on the first complete bar.'
                  ' For several instruments use studio. For early sound write one bar per voice in turn, then the next bar.'
                  ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
-    if kind in ("choose", "act", "hear") and (summary := hands.summaries(not hands.roomy(c), c)):
-        rules += "\n" + summary
-        if c.get("arena"):
-            task += act.ability_arena.menu(c)
+    if kind in ("choose", "act", "hear"):
+        summary = repair.small_abilities() if c.get("_room", 48000) < 13000 else hands.summaries(False, c)
+        if summary:
+            rules += "\n" + summary
+            if c.get("arena"):
+                task += act.ability_arena.menu(c)
+    rules = act.excerpt(rules, 6600)
     workshop = c.get("workshop") if kind == "code" and make else None
     if kind == "code" and c.get("workshop") is not None and make is None:
         c["workError"] = "Workshop unavailable. The operation parser is missing."
@@ -495,6 +522,10 @@ def turn(kind, c, voice, ask, said, identity=""):
             task += '\nOptional private nextStep keeps an intention across days. Omit to retain, "" to clear. It starts no work.'
             if kind == "choose":
                 task += " You can pick up a project, learn from a failure, teach someone or ask your host if a decision matters."
+    thought = {**obj(question={**words(240), "minLength": 1}, picture={**words(90), "minLength": 1}),
+               "required": ["question", "picture"]}
+    fields["think"] = {"anyOf": [fields["think"], thought]} if "think" in fields else thought
+    task += ' Optional think {"question":"...","picture":"none"} starts a separate longer thought. Picture: none, eyes, board, easel, phone, screen, photo:NAME, drawing:NAME or model:NAME.'
     if spoken in fields:
         fields = {**{k: fields[k] for k in ("focus", spoken) if k in fields}, **fields}
     schema = {**obj(**fields), "required": {"act": ["steps", "then"], "asked": ["answer"]}.get(kind, [])}
@@ -622,6 +653,16 @@ def turn(kind, c, voice, ask, said, identity=""):
                 side[spoken] = fields[spoken]
             schema["anyOf"].append({**obj(wait=wait, **side), "required": ["wait"]})
         schema["properties"] = {**fields, "note": note, "wait": wait}
+    if v2 and c.get("clock") and not c.get("private") and kind in ("choose", "act", "hear", "line", "reply", "answer"):
+        extra = ability_together.anything(act.steps_schema({**c, "clock": None, "timedBeat": True}), timed=not c.get("muted"),
+                                         together=kind in ("choose", "act", "hear"))
+        branches = schema.get("anyOf") or [dict(schema)]
+        schema["anyOf"] = [*branches, *({**obj(**{k: v}), "required": [k]} for k, v in extra.items())]
+        schema["properties"] = {**schema["properties"], **extra}
+        if "together" in extra:
+            task += "\n" + ability_together.BRIEF
+        if "timed" in extra:
+            task += ' For timed speech give timed with words and one of at, in, when.'
     heading = act.ORDER if order else "Free choice." + (" Another host Order is already in progress." if c.get("orderActive") else "")
     channel = "Private channel. Any reply goes only to your host." if c.get("private") else "Public channel."
     source = c.get("source")
@@ -653,6 +694,10 @@ def turn(kind, c, voice, ask, said, identity=""):
     if (kind in _MAIN or kind == "code" and not show_workshop) and c.get("task"):
         task += "\nOriginal task: " + act.excerpt(c["task"], 900)
     text = task
+    if c.get("longThought"):
+        text += "\n" + speech(c["longThought"], 1250)
+    if c.get("hasLongThoughts"):
+        text += '\nUse wait "recall thought" when you want to revisit your last six longer thoughts.'
     if order and c.get("instruction") and c["instruction"] != c.get("task"):
         text += "\nOriginal host Order (preserve every part): " + tidy(c["instruction"], 900)
     if spoken in fields:
@@ -666,6 +711,11 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
                  "Check every requested output after moving inputs. Ask the host only if the ambiguity remains.")
     text += "\n\nRIGHT NOW\n" + _evidence(c, kind, labels)
+    if ability_together.TIME.fullmatch(str(c.get("clock", ""))):
+        text += "\nClock " + c["clock"] + "."
+    if q := c.get("synchronization"):
+        text += ("\n" + tidy(q.get("what"), 90) + " at " + tidy(q.get("clock"), 8) + ", "
+                 + str(q.get("ready", 0)) + " of " + str(q.get("people", 0)) + " plans received.")
     if c.get("wordsOnly"):
         text += ('\nYou told the host “' + tidy(c["wordsOnly"], 320) +
                  '”. No work started with that reply. If it was a promise, choose steps or explain an obstacle. '
@@ -678,10 +728,17 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += "\nYour gauges (100 full): " + tidy(c["needs"], 95) + ". Interests, company, solitude and doing nothing are yours to choose."
     if kind == "line" and c.get("conversation"):
         # What was just said comes last. It is what a line answers.
-        text += "\nHeard here, latest last:\n" + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330)
+        clock = c.get("conversationClock") or []
+        rows = [((str(clock[i])+" ") if i<len(clock) and ability_together.TIME.fullmatch(str(clock[i])) else "")+str(line)
+                for i,line in enumerate(c["conversation"])]
+        text += "\nHeard here, latest last:\n" + act._rows({**c, "conversation": rows}, "conversation", 5 if act.compact(c) else 12, 330)
         text += ("\nYour turn. Speak directly to the person here. A fresh detail, silence or leaving can replace an echo. "
                  "If you want to act on a plan, nextStep can retain your own part. Talking alone starts nothing.")
     image = c.get("image") if c.get("vision") is not False else None
+    if image:
+        text += "\nEye frame: top=date/time/name/compass/tilt/zoom/place/light; side=energy/focus/hands; bottom=last three sounds heard. Zoom is the lens."
+    elif c.get("eyeLine"):
+        text += "\nCurrent eye facts: " + tidy(c["eyeLine"], 320)
     content = [{"type": "image_url", "image_url": {"url": image}}, {"type": "text", "text": text}] if image else text
     if kind == "stroke" and image and c.get("reference"):
         content.insert(1, {"type": "image_url", "image_url": {"url": c["reference"]}})
@@ -689,8 +746,19 @@ def turn(kind, c, voice, ask, said, identity=""):
     if act.compact(c):
         options["tokens"] = min(options["tokens"], 900)
     def read(raw):
-        if cut := getattr(raw, "cut", None):
-            row = dict(raw)
+        source_cut = getattr(raw, "cut", None)
+        parsed = repair.read(raw, schema)
+        if isinstance(raw, dict) and not isinstance(raw, repair.Answer) and not source_cut:
+            if parsed.problem or dict(parsed) == raw:
+                return _read(kind, c, raw, schema, spoken, workshop, said, quick)
+        if parsed.problem:
+            fact = speech("That answer was unclear; nothing was done.", 120)
+            return {"mode": "pass", "text": "", "seconds": 0, spoken: fact}
+        cut = source_cut or parsed.cut
+        if cut:
+            row = dict(parsed)
+            if "together" in row or "timed" in row:
+                raise ValueError("The timed decision was cut before it was complete.")
             if row.get("then") == "finished":
                 row.pop("then")
             if kind == "hear":
@@ -702,18 +770,21 @@ def turn(kind, c, voice, ask, said, identity=""):
                 return dict(mode="attend", cut=cut, unfinished=row, problem=str(error)[:180])
             result["cut"] = cut
             return result
-        return _read(kind, c, raw, schema, spoken, workshop, said, quick)
+        return _read(kind, c, parsed, schema, spoken, workshop, said, quick)
     raw = None
     try:
         raw = ask(system, content, schema, **options)
         return read(raw)
-    except ValueError as e:
+    except (ValueError, KeyError, TypeError) as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
         c["_explained"] = isinstance(e, act.NoReading)
         if getattr(e, "too_long", False):
             told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
         else:
-            told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
+            has_plan = (isinstance(raw, dict) and any(str(k).strip().lower() in ("together", "mine") for k in raw)
+                        or isinstance(raw, str) and re.search(r'\b(?:together|mine)\b\s*["\']?\s*:', raw, re.I))
+            attempt = "" if has_plan else json.dumps(raw, ensure_ascii=False)[:500] + " "
+            told = text + "\n\nYour answer " + attempt + "could not be used: " + str(e) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
                      "or report the obstacle truthfully.")
@@ -722,22 +793,55 @@ def turn(kind, c, voice, ask, said, identity=""):
                          'Use the actual choices above. No observation or memory can put a missing object in your hand.')
         else:
             told += " Choose again, the same thing or another."
+        retry = None
         try:
-            return read(ask(system, [*content[:-1], {"type": "text", "text": told}] if image else told, schema, **options))
-        except ValueError as second:
+            retry = ask(system, [*content[:-1], {"type": "text", "text": told}] if image else told, schema, **options)
+            return read(retry)
+        except (ValueError, KeyError, TypeError) as second:
             if kind == "hear" and isinstance(second, act.UnresolvedReference):
                 again = "Same answer as before, tried 2 times. " if str(e)==str(second) else ""
                 told += "\nSecond answer also rejected. " + again + str(second) + " No steps ran. Check which targets exist before choosing."
                 return read(ask(system, [*content[:-1], {"type":"text", "text":told}] if image else told, schema, **options))
             if kind == "act" and c.get("stepSucceeded") and c.get("done"):
                 return dict(closeFromRecord=True, steps=[])
-            raise
+            if isinstance(retry, dict) and not isinstance(retry, repair.Answer):
+                raise
+            return {"mode": "pass", "text": "", "seconds": 0,
+                    spoken: speech("That answer was unclear; nothing was done.", 120)}
+
+
+def _together_step(c, step, said):
+    try:
+        result = act.checked("act", c, {"steps": [step], "then": "keep going"}, lambda t: _spoken(t, said))["steps"][0]
+    except (KeyError, ValueError) as exc:
+        raise ValueError("A beat needs a valid body step from the available choices.") from exc
+    attach(result)
+    return result
 
 
 def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     raw = deepcopy(raw)
     if not isinstance(raw, dict):
         raise ValueError("Expected a decision object.")
+    deep_thought = raw.pop("think") if isinstance(raw.get("think"), dict) else None
+    if deep_thought is not None and not _fits(deep_thought, schema["properties"].get("think", {})):
+        raise ValueError("Invalid longer thought request.")
+    for field in ("together", "timed"):
+        if field not in raw:
+            continue
+        shape = schema["properties"].get(field)
+        if raw.keys() != {field} or not shape or not _fits(raw[field], shape):
+            raise ValueError("Provide only the timed choice or invitation in this turn.")
+        row = raw[field]
+        if field == "timed":
+            ability_together.clock(row)
+            row["words"] = _spoken(row["words"], said)
+            row["text"] = row["words"]
+            attach(row)
+        else:
+            row["what"] = tidy(row["what"], 90)
+            ability_together.checked_mine(row["mine"], row["beats"], lambda step: _together_step(c, step, said), said)
+        return {field: row, **({"deepThink": deep_thought} if deep_thought else {})}
     # Old replies are still understood, but only the split form is shown.
     if any(k in raw and not isinstance(raw[k], str) for k in ("mind", "wait", "note")):
         raise ValueError("Private controls are text.")
@@ -833,8 +937,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             wait = "attend"  # Going on without a piece of work yet: the same question comes back.
         if wait == "pause" and "lesson" not in schema["properties"]:
             raise ValueError("Pause is for an open project. Use wait later SECONDS here.")
-        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes", "pause"):
+        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes", "pause", "recall"):
             raise ValueError("Use wait for pass, decline, later, attend, help or think.")
+        if wait == "recall thought":
+            mode = "recall"
         if wait.startswith("eyes ") and "focus" in raw:
             raise ValueError("Use either eyes or focus for one target.")
         raw["mind"] = wait
@@ -906,6 +1012,8 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         _once(out)
     if plan:
         out["think"] = plan
+    if deep_thought:
+        out["deepThink"] = deep_thought
     if skipped:
         out["skipped"] = skipped
     if intention is not None:

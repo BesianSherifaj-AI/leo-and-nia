@@ -1,0 +1,330 @@
+import {land,pond,inside,trees,treeHidden} from './places.js'
+import {solidAt} from './grid.js'
+import {feelIt} from './senses.js'
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+const kinds=new Set(['hen','cock','dog','cat','bird','fish','beetle','worm','butterfly'])
+const touchActions=new Set(['pet','feed','praise','play','lead'])
+const foodFor={hen:['grain','corn','beetle','worm','butterfly'],cock:['grain','corn','beetle','worm','butterfly'],dog:['apple','orange','egg'],cat:['fishfood','fish','apple','egg'],bird:['seed','grain','butterfly'],fish:['crumb','grain']}
+const speciesLimit={hen:4,cock:1,dog:1,cat:1,bird:10,fish:5}
+const starts=[
+  ...Array.from({length:4},(_,i)=>['hen','Henny '+(i+1),9.2+(i%2)*.55,3.3+Math.floor(i/2)*.6]),
+  ['cock','Clover',10.1,3.05],['dog','Milo',8.9,4.9],['cat','Juniper',10.8,4.9],
+  ...Array.from({length:10},(_,i)=>['bird','Songbird '+(i+1),11+(i%5)*.42,2.6+Math.floor(i/5)*.55]),
+  ...Array.from({length:5},(_,i)=>['fish','Minnow '+(i+1),pond.x-1.1+(i%3)*1.05,pond.z-1+(Math.floor(i/3))*1.4])
+]
+const foodStarts=[
+  ...Array.from({length:6},(_,i)=>['beetle',9+(i%3)*.55,2.8+Math.floor(i/3)*.5]),
+  ...Array.from({length:6},(_,i)=>['worm',9.3+(i%3)*.5,4.1+Math.floor(i/3)*.5]),
+  ...Array.from({length:6},(_,i)=>['butterfly',11+(i%3)*.5,3.1+Math.floor(i/3)*.5])
+]
+const key=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ')
+const alive=a=>a&&a.kind&&!a.released
+const nameOf=(s,id)=>s.wildlife?.list?.find(a=>a.id===id||key(a.name)===key(id))
+const dayOf=s=>Math.floor((s.time*(s.sky?.rate||1)+(s.sky?.hour||0)*60)/1440)
+const visibleLine=(s,a,b)=>{
+  const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz),steps=Math.ceil(d/.4)
+  for(let i=1;i<steps;i++)if(solidAt(s,a.x+dx*i/steps,.7,a.z+dz*i/steps))return false
+  if(Math.hypot(a.x,a.z)<land.shell!==(Math.hypot(b.x,b.z)<land.shell))return false
+  if(Math.hypot(a.x,a.z)>land.shell||Math.hypot(b.x,b.z)>land.shell){
+    for(let i=0;i<trees.length;i++){
+      const t=trees[i];if(treeHidden(s,i))continue
+      const u=((t.x-a.x)*dx+(t.z-a.z)*dz)/(d*d||1)
+      if(u>0&&u<1&&Math.hypot(a.x+dx*u-t.x,a.z+dz*u-t.z)<.36)return false
+    }
+  }
+  return true
+}
+const posClear=(s,x,z,who,skip)=>{
+  if(!Number.isFinite(x)||!Number.isFinite(z)||Math.hypot(x,z)>land.edge-2)return false
+  if(solidAt(s,x,.25,z))return false
+  if(Math.hypot(x,z)<land.shell+.25)return false
+  for(const [n,p] of Object.entries(s.people||{}))if(n!==who&&!p.away&&Math.hypot(x-p.x,z-p.z)<.72)return false
+  for(const a of s.wildlife?.list||[])if(a.id!==skip&&alive(a)&&!['fish','beetle','worm','butterfly'].includes(a.kind)&&Math.hypot(x-a.x,z-a.z)<.42)return false
+  if(Math.hypot(x-pond.x,z-pond.z)<pond.r&&Math.hypot(x-pond.x,z-pond.z)>pond.r-.45)return false
+  return true
+}
+const ringPos=(cx,cz,i,r=.8)=>({x:cx+Math.sin(i*2.399)*r,z:cz+Math.cos(i*2.399)*r})
+function cleanAnimal(id,kind,name,x,z,phase=0){
+  return {id,kind,name,x,y:kind==='fish'?.18:0,z,yaw:phase,phase,hunger:kind==='fish'?18:24,sleep:0,curiosity:28,
+    mode:kind==='fish'?'swim':'stand',target:null,headYaw:0,trust:{},learned:kind==='dog'?['sit','down','stay','come','fetch','drop','paw','speak']:[],
+    laidDay:-1,at:0,lastActionAt:-999,lastAction:'',cue:'',calling:null,fetching:null,carrying:null,walk:0,rest:0}
+}
+export function initAnimals(s){
+  s.animals??={}
+  if(!s.wildlife||typeof s.wildlife!=='object'){
+    if(s.practiceRoom){s.wildlife={version:1,enabled:false,list:[],food:[],feed:[],events:[],nextEvent:0,heard:[],eggs:0,rev:0};return s.wildlife}
+    const day=dayOf(s),list=[]
+    starts.forEach(([kind,name,x,z],i)=>{const id=kind==='hen'?'hen'+(i+1):kind==='cock'?'cock':kind==='dog'?'dog':kind==='cat'?'cat':kind==='bird'?'bird'+(i-6):'fish'+(i-16);const a=cleanAnimal(id,kind,name,x,z,i*.7);a.laidDay=kind==='hen'?day:-1;if(kind==='dog')a.trust.You=1.25;list.push(a)})
+    const food=foodStarts.map(([kind,x,z],i)=>({id:'wild'+(i+1),kind,x,y:kind==='butterfly'?.45:0,z,home:{x,z},available:true,regrowAt:0}))
+    s.wildlife={version:1,enabled:true,list,food,feed:[],events:[],nextEvent:0,heard:[],eggs:0,updated:s.time||0,rev:0}
+  }
+  const data=trimAnimals(s.wildlife);syncLegacy(s);return data
+}
+function syncLegacy(s){
+  s.animals??={}
+  if(typeof s.animals!=='object'||Array.isArray(s.animals))s.animals={}
+  const keep=new Set()
+  for(const a of s.wildlife?.list||[])if(alive(a)&&!['beetle','worm','butterfly'].includes(a.kind)){
+    const id='_wild_'+a.id,p=s.animals[id]??={}
+    Object.assign(p,{name:a.name,x:a.x,y:a.y,z:a.z,radius:a.kind==='dog'?.32:.16});keep.add(id)
+  }
+  for(const id of Object.keys(s.animals))if(id.startsWith('_wild_')&&!keep.has(id))delete s.animals[id]
+}
+function trimAnimals(a){
+  if(!Array.isArray(a.list))a.list=[]
+  if(!Array.isArray(a.food))a.food=[]
+  if(!Array.isArray(a.feed))a.feed=[]
+  a.list=a.list.filter(q=>q&&kinds.has(q.kind)).slice(0,40)
+  a.food=a.food.filter(q=>q&&['beetle','worm','butterfly'].includes(q.kind)).slice(0,18)
+  a.feed=a.feed.filter(q=>q&&/^wildfood\d+$/.test(q.id)).slice(0,16)
+  a.events=Array.isArray(a.events)?a.events.slice(-24):[]
+  a.heard=Array.isArray(a.heard)?a.heard.slice(-48):[]
+  a.nextEvent=Number.isFinite(a.nextEvent)?a.nextEvent:0
+  a.eggs=Number.isFinite(a.eggs)?Math.max(0,Math.floor(a.eggs)):0
+  a.rev=Number.isFinite(a.rev)?a.rev:0
+  return a
+}
+function event(s,kind,a,extra={}){
+  const data=s.wildlife,e={id:++data.nextEvent,kind,animal:a?.id||'',x:a?.x||0,y:a?.y||0,z:a?.z||0,at:s.time,...extra}
+  data.events.push(e);if(data.events.length>24)data.events.splice(0,data.events.length-24)
+  return e
+}
+function speciesCount(s,kind){return s.wildlife.list.filter(a=>alive(a)&&a.kind===kind).length}
+function nextId(s,kind){
+  const base=kind==='hen'?'hen':kind==='bird'?'bird':kind==='fish'?'fish':kind
+  for(let i=1;i<=speciesLimit[kind]||i<=40;i++){const id=kind==='dog'||kind==='cat'||kind==='cock'?kind:base+i;if(!s.wildlife.list.some(a=>a.id===id))return id}
+  return null
+}
+function areaFor(kind){if(kind==='fish')return {x:pond.x,z:pond.z,y:.18};return {x:9.4,z:3.8,y:0}}
+export function animalCommand(s,by,command={}){
+  initAnimals(s);const data=s.wildlife
+  const action=key(command.action||command.do),kind=key(command.kind||command.species),target=nameOf(s,command.animal||command.id)
+  if(action==='toggle'||action==='on'||action==='off'){
+    data.enabled=action==='on'?true:action==='off'?false:!!command.enabled
+    return {ok:true,text:'Animal simulation '+(data.enabled?'on':'off')}
+  }
+  if(action==='add'){
+    if(!speciesLimit[kind]||speciesCount(s,kind)>=speciesLimit[kind])return {ok:false,text:'Cannot add '+(kind||'that animal')+': the limit is '+(speciesLimit[kind]||0)}
+    const id=nextId(s,kind);if(!id||data.list.length>=40)return {ok:false,text:'The animal list is full (40).'}
+    const at=areaFor(kind),spot=ringPos(at.x,at.z,data.list.length+.3,.8),name=String(command.name||kind).trim().replace(/\s+/g,' ').slice(0,24)||kind
+    if(data.list.some(a=>key(a.name)===key(name)))return {ok:false,text:'An animal is already named “'+name+'”.'}
+    if(!posClear(s,spot.x,spot.z,by))return {ok:false,text:'No free ground is open near the habitat.'}
+    const a=cleanAnimal(id,kind,name,spot.x,spot.z,data.list.length*.6);if(kind==='dog')a.trust[by]=1
+    data.list.push(a);return {ok:true,text:name+' joined the habitat.'}
+  }
+  if(action==='remove'){
+    if(!target)return {ok:false,text:'Choose an animal that is here.'}
+    if(target.kind==='beetle'||target.kind==='worm'||target.kind==='butterfly')return {ok:false,text:'Food insects return on their own; they cannot be removed.'}
+    data.list=data.list.filter(a=>a!==target);syncLegacy(s)
+    return {ok:true,text:target.name+' moved to a safe habitat.'}
+  }
+  if(action==='name'){
+    if(!target)return {ok:false,text:'Choose an animal that is here.'}
+    const name=String(command.name||'').trim().replace(/\s+/g,' ').slice(0,24)
+    if(!name)return {ok:false,text:'Enter a name up to 24 characters.'}
+    if(data.list.some(a=>a!==target&&key(a.name)===key(name)))return {ok:false,text:'An animal is already named “'+name+'”.'}
+    const old=target.name;target.name=name;return {ok:true,text:old+' is now called '+name+'.'}
+  }
+  if(!target)return {ok:false,text:'Choose an animal that is here.'}
+  if(!data.enabled)return {ok:false,text:'The animal simulation is off.'}
+  const person=s.people?.[by],range=action==='call'||action==='tell'?12:1.45
+  if(!person||person.away)return {ok:false,text:by+' is not here to reach '+target.name+'.'}
+  const distance=dist(person,target)
+  if(distance>range)return {ok:false,text:target.name+' is '+distance.toFixed(1)+' m away; '+action+' reaches '+range.toFixed(1)+' m, missing '+(distance-range).toFixed(1)+' m.'}
+  if(!visibleLine(s,person,target))return {ok:false,text:'A wall or closed doorway blocks the sound or touch.'}
+  target.trust??={};const trust=target.trust[by]||0,addTrust=amount=>target.trust[by]=clamp(trust+amount,0,10)
+  const word=String(command.word||command.text||'').trim().replace(/\s+/g,' ').slice(0,32)
+  if(action==='call'){
+    addTrust(.06)
+    target.calling={by,at:s.time,word:word||target.name,from:{x:person.x,z:person.z}}
+    if(target.kind==='dog')event(s,'bark',target)
+    return {ok:true,text:target.name+' heard '+by+' at '+distance.toFixed(1)+' m; trust '+target.trust[by].toFixed(1)+'/10.'}
+  }
+  if(action==='tell'){
+    if(target.kind!=='dog')return {ok:false,text:target.name+' is not a dog.'}
+    if(!word)return {ok:false,text:'Say one word to '+target.name+'.'}
+    const cue=target.learned?.find(v=>key(v)===key(word))
+    if(cue&&trust>=1){addTrust(.06);target.cue=cue;target.calling={by,at:s.time,word:cue,from:{x:person.x,z:person.z}};if(cue==='speak')event(s,'bark',target);return {ok:true,text:target.name+' heard “'+cue+'”; trust '+target.trust[by].toFixed(1)+'/10.'}}
+    return {ok:false,text:cue?'Trust '+trust.toFixed(1)+'/10; 1.0 is needed to respond.':'“'+word+'” is not learned; praise or food within 3 s after an action teaches a word.'}
+  }
+  if(action==='pet'){
+    addTrust(.28)
+    target.curiosity=clamp(target.curiosity+8,0,100);target.lastAction='being petted';target.lastActionAt=s.time
+    feelIt(s,by,target.kind==='fish'?'Cool smooth scales from '+target.name:'Warm fur or feathers from '+target.name+' under your fingers')
+    event(s,target.kind==='cat'?'purr':'soft',target);return {ok:true,text:'You touched '+target.name+' at '+distance.toFixed(1)+' m; trust '+target.trust[by].toFixed(1)+'/10.'}
+  }
+  if(action==='feed'){
+    const prior=target.lastAction,priorAt=target.lastActionAt
+    const item=command.item&&s.items?.[command.item],held=!!item&&['held','heldLeft'].some(slot=>s.people[by]?.[slot]===command.item)
+    if(by!=='You'&&!held)return {ok:false,text:'Hold suitable food to feed '+target.name+'.'}
+    const food=held?itemFood(s,command.item):key(command.food),foods=foodFor[target.kind]||[]
+    if(!foods.includes(food))return {ok:false,text:target.name+' does not eat '+(food||'that food')+'.'}
+    if(held){item.hidden=s.time+240;for(const slot of ['held','heldLeft'])if(s.people[by][slot]===command.item)s.people[by][slot]=null}
+    else{
+      const stock=['grain','seed','crumb','fishfood'].includes(food)?(s.pantry?.corn?'corn':s.pantry?.grain?'grain':''):s.pantry?.[food]>0?food:''
+      if(!stock)return {ok:false,text:'There is no '+food+' available in the kitchen.'}
+      const slot=dropFeed(s,target,food,word);if(!slot)return {ok:false,text:'The 16 food places are full; an animal must eat one before another is set down.'}
+      s.pantry[stock]--
+      return {ok:true,text:'Placed 1 '+food+' at '+target.name+'; kitchen '+stock+' '+s.pantry[stock]+' remains.'}
+    }
+    addTrust(.55);target.hunger=clamp(target.hunger-32,0,100);target.lastAction='eating';target.lastActionAt=s.time
+    let learned='';if(target.kind==='dog'&&word&&s.time-priorAt<=3&&prior&&!target.learned.some(v=>key(v)===key(word))){target.learned=[...new Set([...target.learned,word])].slice(0,16);learned=' and learned “'+word+'” after '+prior}
+    event(s,'feed',target,{food});return {ok:true,text:target.name+' ate 1 '+food+'; hunger '+Math.round(target.hunger)+'/100'+learned+'.'}
+  }
+  if(action==='praise'){
+    addTrust(.15)
+    if(s.time-target.lastActionAt<=3&&target.kind==='dog'&&word&&!target.learned.some(v=>key(v)===key(word))){target.learned=[...new Set([...target.learned,word])].slice(0,16);event(s,'bark',target);return {ok:true,text:target.name+' learned “'+word+'” after '+target.lastAction+' and praise '+(s.time-target.lastActionAt).toFixed(1)+' s later.'}}
+    event(s,'soft',target);return {ok:true,text:'You praised '+target.name+'; trust '+target.trust[by].toFixed(1)+'/10.'}
+  }
+  if(action==='lead'||action==='play'){
+    addTrust(action==='play'?.2:.12)
+    target.calling={by,at:s.time,word:action,from:{x:person.x,z:person.z}}
+    target.curiosity=clamp(target.curiosity+(action==='play'?16:5),0,100)
+    target.lastAction=action==='play'?'playing':'being led';target.lastActionAt=s.time
+    event(s,action==='play'?'soft':'step',target);return {ok:true,text:target.name+' '+(action==='play'?'played':'is following the lead at')+' '+distance.toFixed(1)+' m; trust '+target.trust[by].toFixed(1)+'/10.'}
+  }
+  return {ok:false,text:'Animal action must be pet, feed, call, tell, lead, play or praise.'}
+}
+function visibleAnimal(s,n,a){
+  const p=s.people?.[n];if(!p||p.away||!alive(a))return false
+  const d=Math.hypot(p.x-a.x,p.y-(a.y||0),p.z-a.z)
+  return d<=24&&visibleLine(s,p,a)
+}
+export function animalsNear(s,n,limit=12){
+  initAnimals(s);const p=s.people?.[n];if(!p)return []
+  return s.wildlife.list.filter(a=>visibleAnimal(s,n,a)).map(a=>({...a,distance:Math.hypot(p.x-a.x,p.z-a.z)})).sort((a,b)=>a.distance-b.distance).slice(0,limit)
+}
+export function animalFacts(s,n){
+  const rows=animalsNear(s,n,8).map(a=>a.name+' ('+a.kind+') '+a.distance.toFixed(1)+' m away, '+a.mode+', hunger '+Math.round(a.hunger)+'/100, sleep '+Math.round(a.sleep)+'/100'+(a.kind==='dog'?'; trust '+Math.round(a.trust?.[n]||0)+'/10, words '+(a.learned||[]).join(', '):''))
+  const insects=(s.wildlife?.food||[]).filter(f=>f.available&&Math.hypot((s.people?.[n]?.x||0)-f.x,(s.people?.[n]?.z||0)-f.z)<18).length
+  if(insects)rows.push(insects+' food insects are available nearby')
+  return rows.slice(0,9)
+}
+function itemFood(s,id){
+  if(id==='apple'||id==='orange'||id==='egg'||id==='grain'||id==='seed'||id==='crumb'||id==='fishfood')return id
+  if(/^wildfood\d+$/.test(id))return s.wildlife.feed.find(f=>f.id===id)?.kind||''
+  if(/^wild\d+$/.test(id))return s.wildlife.food.find(f=>f.id===id)?.kind||''
+  return ''
+}
+function eatItem(s,a,id){
+  const food=itemFood(s,id),allowed=foodFor[a.kind]||[]
+  if(!food||!allowed.includes(food))return false
+  const item=s.items?.[id];if(item)item.hidden=s.time+240
+  const bug=s.wildlife.food.find(f=>f.id===id);if(bug){bug.available=false;bug.regrowAt=s.time+180}
+  const bait=s.wildlife.feed.find(f=>f.id===id);if(bait){bait.available=false;bait.regrowAt=s.time+240;if(a.kind==='dog'&&bait.word&&s.time-a.lastActionAt<=3&&!a.learned.some(v=>key(v)===key(bait.word))){a.learned=[...a.learned,bait.word].slice(-16);event(s,'bark',a)}}
+  if(s.people)for(const p of Object.values(s.people))for(const slot of ['held','heldLeft','belt','pocket'])if(p[slot]===id)p[slot]=null
+  a.hunger=clamp(a.hunger-28,0,100);a.lastAction='eating';a.lastActionAt=s.time
+  return true
+}
+function dropFeed(s,a,kind,word=''){
+  const data=s.wildlife
+  let slot=data.feed.find(q=>!q.available&&s.time>=(q.regrowAt||0))
+  if(!slot){if(data.feed.length>=16)return null;const i=data.feed.length+1;slot={id:'wildfood'+i,kind,available:false,regrowAt:0};data.feed.push(slot)}
+  const q=ringPos(a.x,a.z,data.feed.indexOf(slot)+s.time*.003,.42)
+  Object.assign(slot,{kind,word:String(word||'').slice(0,32),available:true,regrowAt:0})
+  s.items??={};s.items[slot.id]={x:q.x,y:.05,z:q.z,vx:0,vy:0,vz:0}
+  return slot
+}
+function nearbyFood(s,a,range=2){
+  const rows=[]
+  for(const f of s.wildlife.food)if(f.available){const d=Math.hypot(a.x-f.x,a.z-f.z);if(d<=range)rows.push({id:f.id,d})}
+  for(const [id,b] of Object.entries(s.items||{})){if(b.hidden)continue;const food=itemFood(s,id);if(food&&(foodFor[a.kind]||[]).includes(food)){const d=Math.hypot(a.x-b.x,a.z-b.z);if(d<=range)rows.push({id,d})}}
+  return rows.sort((a,b)=>a.d-b.d)[0]?.id
+}
+function runningPerson(s,a){
+  return Object.entries(s.people||{}).filter(([,p])=>!p.away&&(p.walk||0)>.3&&Math.hypot(p.x-a.x,p.z-a.z)<8).sort(([,p],[,q])=>dist(a,p)-dist(a,q))[0]
+}
+function movingItem(s,a){
+  const can=new Set(['ball','football','apple','orange'])
+  return Object.entries(s.items||{}).filter(([id,b])=>can.has(id)&&!b.hidden&&Math.hypot(b.vx||0,b.vz||0)>.8&&dist(a,b)<16).sort(([,p],[,q])=>dist(a,p)-dist(a,q))[0]
+}
+function moveToward(s,a,target,dt){
+  if(!target||a.cue==='stay')return false
+  const d=dist(a,target);if(d<.12){a.walk=0;return true}
+  const speed=a.kind==='dog'?2.25:a.kind==='cat'?1.35:a.kind==='bird'?3.2:a.kind==='fish'?.55:a.kind==='hen'||a.kind==='cock'?.68:.25
+  const distance=Math.min(d,speed*dt),yaw=Math.atan2(target.x-a.x,target.z-a.z)
+  const tries=[yaw,yaw+.66,yaw-.66,yaw+1.4,yaw-1.4,yaw+Math.PI]
+  for(const dir of tries){const x=a.x+Math.sin(dir)*distance,z=a.z+Math.cos(dir)*distance
+    if(a.kind==='fish'){if(Math.hypot(x-pond.x,z-pond.z)>pond.r-.25)continue}
+    else if(!posClear(s,x,z,null,a.id))continue
+    a.yaw=dir;a.x=x;a.z=z;a.walk=distance/Math.max(dt,.001);a.headYaw=clamp((yaw-dir)*.5,-.45,.45);return false
+  }
+  a.walk=0;a.rest=(a.rest||0)+dt;return false
+}
+function doSpeech(s){
+  const data=s.wildlife,rows=s.lines2||[]
+  for(const row of rows){if(!row?.id||data.heard.includes(row.id))continue
+    const spoken=key(row.text);if(!spoken)continue
+    for(const a of data.list){if(a.kind!=='dog'||!alive(a))continue
+      const p=s.people?.[row.who],word=(a.learned||[]).find(v=>spoken===key(v)||new RegExp('(^|[^\\p{L}])'+key(v).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^\\p{L}]|$)','iu').test(spoken))
+      if(!p||!word||dist(p,a)>12||!visibleLine(s,p,a)||((a.trust?.[row.who]||0)<1))continue
+      a.cue=word;a.calling={by:row.who,at:s.time,word,from:{x:p.x,z:p.z}}
+      if(word==='speak')event(s,'bark',a)
+    }
+    data.heard.push(row.id);if(data.heard.length>48)data.heard.shift()
+  }
+}
+function laying(s,a,day){
+  if(a.kind!=='hen'||a.laidDay>=day)return
+  a.laidDay=day;s.wildlife.eggs++;s.pantry??={};s.pantry.egg=(s.pantry.egg||0)+1
+  event(s,'cluck',a,{egg:s.pantry.egg})
+}
+function updateAnimal(s,a,dt,day){
+  if(!alive(a))return
+  if(a.kind==='hen')laying(s,a,day)
+  const hour=s.sky?.hour??12,night=hour<5.5||hour>20.5
+  a.hunger=clamp(a.hunger+dt*(a.kind==='fish'?.012:.018),0,100)
+  a.curiosity=clamp(a.curiosity+dt*.008,0,100)
+  if(night){a.sleep=clamp(a.sleep+dt*.035,0,100)}else if(a.mode==='rest'||a.mode==='roost')a.sleep=clamp(a.sleep-dt*.055,0,100)
+  a.at=s.time
+  let target=null
+  if(a.kind==='hen'||a.kind==='cock'){
+    if(night){a.mode='roost';target={x:9.6+(a.phase%2)*.3,z:3.3}}
+    else if(a.hunger>34){const id=nearbyFood(s,a,8),food=s.wildlife.food.find(f=>f.id===id);if(food){a.mode='forage';target=food}else if(id){a.mode='forage';target=s.items[id]}else{a.mode='scratch';target=ringPos(9.7,3.8,a.phase+s.time*.0007,.8)}}
+    else if(a.curiosity>72&&Math.floor(s.time/90+a.phase)%5===0){a.mode='dust-bathe';target={x:9.8,z:4.2}}
+    else{a.mode='scratch';target=ringPos(9.6,3.7,a.phase+s.time*.0004,1.1)}
+  }else if(a.kind==='dog'){
+    const call=a.calling,p=s.people?.[call?.by]
+    if(call&&p&&!p.away&&s.time-call.at<10&&a.trust?.[call.by]>=1){a.mode=a.cue==='down'?'down':a.cue==='sit'?'sit':a.cue==='stay'?'stay':'follow';if(a.cue!=='stay')target={x:p.x-Math.sin(p.yaw)*1.1,z:p.z+Math.cos(p.yaw)*1.1}}
+    else if(a.fetching){const b=s.items[a.fetching];if(!b){a.fetching=null;a.carrying=null}else if(dist(a,b)<.42){a.carrying=a.fetching;a.mode='fetch-return';const handler=s.people[a.calling?.by]||s.people.You;target=handler?{x:handler.x,z:handler.z}:null}else{a.mode='fetch';target=b}}
+    else if(a.carrying){const b=s.items[a.carrying],handler=s.people[a.calling?.by]||s.people.You;if(b){b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0}if(handler&&dist(a,handler)<1.1){a.mode='drop';if(b){b.x=a.x+.5*Math.sin(a.yaw);b.z=a.z+.5*Math.cos(a.yaw)}a.carrying=null;a.fetching=null;a.cue='';a.lastAction='fetching';a.lastActionAt=s.time;event(s,'bark',a)}else{a.mode='fetch-return';target=handler}}
+    else if(a.cue==='down'||a.cue==='sit'||a.cue==='stay'){a.mode=a.cue;target=null}
+    else if(a.cue==='fetch'||Object.values(a.trust||{}).some(v=>v>=1)){const thrown=movingItem(s,a);if(thrown){a.fetching=thrown[0];a.mode='fetch';target=thrown[1];const handler=Object.entries(s.people).filter(([n,p])=>!p.away&&(a.trust?.[n]||0)>=1&&dist(a,p)<20).sort(([,p],[,q])=>dist(a,p)-dist(a,q))[0];if(handler)a.calling={by:handler[0],at:s.time,word:'fetch',from:{x:handler[1].x,z:handler[1].z}}}}
+    else if(a.hunger>38&&nearbyFood(s,a,7)){const item=nearbyFood(s,a,7);a.mode='sniff';target=s.items[item]}
+    else if(a.hunger>58){const item=nearbyFood(s,a,8);if(item){const b=s.items[item];a.mode='sniff';target=b||a}else a.mode='sniff'}
+    else if(a.curiosity>62){const item=Object.entries(s.items||{}).find(([id,b])=>!b.hidden&&['ball','football'].includes(id)&&Math.hypot(b.x-a.x,b.z-a.z)<4);if(item){a.mode='play';target=item[1]}else a.mode='rest'}
+    else a.mode='rest'
+  }else if(a.kind==='cat'){
+    const item=Object.entries(s.items||{}).filter(([id,b])=>!b.hidden&&['ball','football','apple','orange'].includes(id)&&Math.hypot(b.x-a.x,b.z-a.z)<5).sort((x,y)=>dist(a,x[1])-dist(a,y[1]))[0]
+    const food=nearbyFood(s,a,6)
+    if(food&&a.hunger>30){a.mode='sniff';target=s.items[food]}
+    else if(item&&a.curiosity>35){a.mode='play';target=item[1]}
+    else if(a.sleep>55||night){a.mode='sleep';target={x:10.8,z:4.7}}
+    else if(a.curiosity>82){const tree=trees.filter((t,i)=>!treeHidden(s,i)&&Math.hypot(t.x-a.x,t.z-a.z)<12).sort((x,y)=>dist(a,x)-dist(a,y))[0];if(tree){a.mode='climb';const d=Math.max(.1,dist(a,tree));target={x:tree.x+(a.x-tree.x)/d*.65,z:tree.z+(a.z-tree.z)/d*.65,y:1.25}}else{a.mode='sun';target={x:11,z:4.6}}}
+    else{a.mode='sun';target={x:11,z:4.6}}
+  }else if(a.kind==='bird'){
+    const runner=runningPerson(s,a)
+    if(runner){const p=runner[1],d=Math.max(1,dist(a,p));a.mode='fly';target={x:a.x+(a.x-p.x)/d*3.2,z:a.z+(a.z-p.z)/d*3.2,y:1.8}}
+    else{const seed=Object.entries(s.items||{}).filter(([id,b])=>!b.hidden&&['seed','grain','apple','orange'].includes(id)&&dist(a,b)<14).sort((x,y)=>dist(a,x[1])-dist(a,y[1]))[0];if(seed){a.mode='forage';target=seed[1]}else{a.mode='perch';target={x:11+(a.phase%5)*.55,z:2.8+Math.floor(a.phase%2)*.6}}}
+  }else if(a.kind==='fish'){
+    const crumb=Object.entries(s.items||{}).filter(([id,b])=>!b.hidden&&['crumb','grain','apple','orange'].includes(id)&&dist(a,b)<7&&Math.hypot(b.x-pond.x,b.z-pond.z)<pond.r).sort((x,y)=>dist(a,x[1])-dist(a,y[1]))[0];a.mode=crumb?'feed':'swim';target=crumb?.[1]||{x:pond.x+Math.sin(s.time*.005+a.phase)*2,z:pond.z+Math.cos(s.time*.004+a.phase)*2}
+  }
+  if(['bird','cat'].includes(a.kind)&&target?.y!=null)a.y+=clamp(target.y-a.y,-.8*dt,.8*dt);else if(a.kind==='fish')a.y=.18+Math.sin(s.time*.001+a.phase)*.05;else a.y=0
+  const done=moveToward(s,a,target,dt)
+  if(done){a.walk=0;if(['hen','cock','bird','cat'].includes(a.kind)&&['forage','sniff'].includes(a.mode)){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.mode==='sniff'){const food=nearbyFood(s,a,.38);if(food)eatItem(s,a,food)}if(a.kind==='dog'&&a.fetching){const b=s.items[a.fetching];if(b&&dist(a,b)<.42){a.carrying=a.fetching;a.mode='fetch-return';target=s.people[a.calling?.by]||s.people.You}}if(a.kind==='fish'&&a.mode==='feed'){const item=nearbyFood(s,a,.38);if(item)eatItem(s,a,item)}}
+  if(s.time-(a.lastSoundAt||-999)>8&&a.kind==='bird'&&a.mode==='perch'&&Math.floor(s.time/9+a.phase)%3===0){a.lastSoundAt=s.time;event(s,'chirp',a)}
+}
+export function stepAnimals(s,dt){
+  if(!s.wildlife||!s.wildlife.enabled||s.practiceRoom)return
+  initAnimals(s);const data=s.wildlife
+  if(s.time-(data.updated||0)<.45)return
+  const elapsed=clamp(s.time-(data.updated||s.time-.5),.01,.8);data.updated=s.time
+  const day=dayOf(s)
+  for(const f of data.food){if(!f.available&&s.time>=f.regrowAt){f.available=true;f.x=f.home.x;f.z=f.home.z}}
+  doSpeech(s)
+  for(const a of data.list)updateAnimal(s,a,elapsed,day)
+  data.rev++
+  syncLegacy(s)
+}
+export function animalHeld(s,id){return !!s.wildlife?.list?.some(a=>a.carrying===id)}

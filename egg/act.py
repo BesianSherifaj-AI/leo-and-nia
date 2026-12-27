@@ -12,8 +12,11 @@ import manual
 import ability_wear
 import ability_drive
 import ability_arena
+import ability_animals
+import ability_powers
 import make
 from hands import INK, CARE, name, number, obj, one, some, words
+import ability_together
 from safety import speech, tidy
 
 ARMS = ["rest", "forward", "side", "up", "bent", "on hip", "to face", "to head", "behind back", "point ahead", "wave"]
@@ -75,7 +78,7 @@ def available(c):
 def menu(c):
     """Use the same rows as the decoder. Long editor manuals belong in their editors."""
     if "available" not in c:
-        return RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_powers.SUMMARY
     present = {r["properties"]["do"]["enum"][0] for r in steps_schema(c, listed=True)["anyOf"]}
     groups = [
         ("Move", "go circle follow walk turn jump sit stand|sit on the ground|lie down"),
@@ -289,14 +292,15 @@ def steps_schema(c, *, listed=False):
             rows.append(obj(do=one([kind]), **fields))
     ability_arena.answer(add)
     ability_drive.answer(c, add, one, number, some, rides, [p for p in anything if p not in rides])
+    ability_animals.answer(c, add, one, words)
     if c.get("riding"):
         add("get off")
     else:
-        add("go", to=one(anything), run={"type": "boolean"})
+        rows.append({"type":"object","properties":{"do":one(["go"]),"to":one(anything),"run":{"type":"boolean"},"how":one(["walk","run","fly","teleport"]),"height":number(1,25)},"required":["do","to"],"additionalProperties":False})
         add("circle", around=one(anything), times=number(1, 20))
         add("walk", forward=number(-6, 6), right=number(-6, 6))
         add("turn", degrees=number(-360, 360))
-        add("jump", times=number(1, 10))
+        rows.append({"type":"object","properties":{"do":one(["jump"]),"times":number(1,10),"how":one(["normal","high"])},"required":["do","times"],"additionalProperties":False})
         add("sit")
         add("stand")
         add("sit on the ground")
@@ -344,6 +348,9 @@ def steps_schema(c, *, listed=False):
                 fields["activity"] = one(options)
             rows.append({**obj(**fields), "required": ["do", "activity"]})
     add("body", poses=some(obj(**POSE, tenths=number(2, 30)), 1, 6))
+    if c.get("clock") or c.get("timedBeat"):
+        add("clap")
+        add("raise hand", hand=one(["left", "right"]), centimetres=number(60, 197))
     add("look", at=one(anything))
     add("point", at=one(anything), seconds=number(1, 20))
     usable = names("usable")
@@ -361,6 +368,8 @@ def steps_schema(c, *, listed=False):
     add("wear", style=words(16), hair=words(24), roots=words(24))
     add("write", text=words(220))
     add("wait", seconds=number(1, 60))
+    if c.get("clock") and not listed:
+        ability_together.steps(rows)
     return {"anyOf": rows}
 
 
@@ -568,17 +577,21 @@ SKY = """You look through the telescope. It shows the real sky of this moment ov
 PLAY = """You play football with the others, just for fun. You decide what you do next, the ball is real and goes where your foot sends it. Power 20 is a short pass, 45 a normal shot, 90 very hard. lift 0 rolls, 30 flies."""
 
 
-INTERNAL = ("memo", "condense", "chapter")
+INTERNAL = ("memo", "condense", "chapter", "review")
 KINDS = ("hear", "act", "asked", "site", "invent", "play", "choose", "code", "cook", "sky")
 
 
 def memory(kind, c, voice, ask):
     if kind == "chapter":
-        # The oldest pages of a long life become a memory. Its owner decides what stays.
-        r = ask(voice, "Your memory gets too long. Everything in your life so far up to the line \"" + _text(c, "until", 160) + "\" will be forgotten word by word. Write down what of it, and of what you remember from even earlier, should stay with you: people, promises, feelings, what you made and where, what you learned, what your host wants. "
-                  "Keep unresolved questions, the last verified stage of each project and what failed. Separate intentions and hearsay from outcomes. "
-                  "past: first person, plain and concrete, at most 25 sentences.", obj(past=words(4200)), temperature=.5, tokens=1300, timeout=110)
+        # The exact older rows remain on disk; this is only the in-prompt chapter.
+        r = ask(voice, "Write a short first-person chapter from these dated rows, up to the line \"" + _text(c, "until", 160) + "\":\n" + _rows(c, "rows", 50, 360) + "\nKeep what still matters to you: people, promises, feelings, what you made and where, and what you learned. Keep unresolved questions and distinguish intentions from outcomes. This is history, not a statement of what is true now. At most 20 plain sentences.", obj(past=words(4200)), temperature=.5, tokens=1300, timeout=110)
         return {"past": tidy(r["past"], 4200)}
+    if kind == "review":
+        r = ask(voice, "A quiet question for your memory. These are your rows from today:\n" + _rows(c, "rows", 12, 180) + "\nWhat do you want to keep in your own words, change because your understanding changed, and let go? Do not invent events or present old observations as current facts. You may leave any list empty. This changes memory only; it does not direct your body or speech.",
+                  obj(keep=some(words(220), 0, 12), change=some(words(220), 0, 8), letGo=some(words(220), 0, 24)), temperature=.5, tokens=640, timeout=100)
+        return {"keep": [speech(e, 220) for e in r["keep"] if speech(e, 220)],
+                "change": [speech(e, 220) for e in r["change"] if speech(e, 220)],
+                "letGo": [speech(e, 220) for e in r["letGo"] if speech(e, 220)]}
     if kind == "memo":
         r = ask(voice, "You just talked with " + tidy(c["from"], 20) + ":\n" + _rows(c, "lines", 10, 180) + "\n\nkeep: one short line in first person for your notebook, only if something in it matters to you later, a promise, a plan, something you learned about " + tidy(c["from"], 20) + ". Otherwise empty.",
                   obj(keep=words(150)), temperature=.6, tokens=70)
@@ -634,9 +647,9 @@ def request(kind, c):
                  "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
                 " Optional reply comes before steps. A say step speaks later. task names the work. when now or after current work. "
                 "finished true if successful steps fulfil the entire request, false to decide again from results. "
-                "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c) +
+                "A final start opens one whole session with the full request. remember writes a short notebook line and searches your archive for that word; forget removes matching memory from your prompt.\n" + _activities(c) +
                 "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
-        fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
+        fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120), forget=words(120))
         return menu(c) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
         text = ("Task: " + _text(c, "task", 900) +
@@ -831,9 +844,15 @@ def checked(kind, c, r, said):
                     r["unmeasured"] = True
                 else:
                     raise NoReading("No successful step is recorded. Give steps, cite a current observation, stop, or confirm finished to close without a measured result.")
-        _check_references(c, r.setdefault("steps", []))
+        for step in r.setdefault("steps", []):
+            if c.get("clock"):
+                ability_together.clock(step)
+        _check_references(c, r["steps"])
         for step in r["steps"]:
             op = step["do"]
+            if op == "animal":
+                step["animal"] = _resolve(c, op, "animal", step.get("animal", ""), list(c.get("animals") or []))
+                step["word"] = speech(step.get("word", ""), 32)
             if op == "phone" and "photo" in step:
                 recipient, photo = step.pop("recipient"), step.pop("photo")
                 if "command" in step or recipient not in ("You", *(c.get("cast") or [])) or type(photo) is not int or photo < 1:

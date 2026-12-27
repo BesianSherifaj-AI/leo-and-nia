@@ -76,12 +76,12 @@ test('a vertical look misses the ball, closed eyes drop labels, a note cannot sm
   assert.deepEqual(p,old)
   m.vision=false;assert.ok(act('around').length)
 })
-test('focus responds to elapsed time, physiological energy, measured noise and voluntary effort',()=>{
+test('focus responds to elapsed time and measured attention at any energy level',()=>{
   const {s,m,p,see,advance}=room()
   see('look Nia')
   const now=()=>strength(s,'Leo'),a=now()
   advance(6);assert.ok(now()<a)
-  const v=now();m.mood.energy=3;assert.ok(now()<v)
+  const v=now();m.mood.energy=0;assert.equal(now(),v,'zero energy does not weaken attention')
   const quiet=now()
   m.heard.push({at:s.time,level:.94,from:{x:3,y:1,z:1},what:'impact'})
   assert.ok(now()<quiet)
@@ -135,6 +135,22 @@ test('arbitrary aim survives a zoom and a held fixation resists sudden movement'
   advance(.15);assert.ok(p.face.gaze.reflex)
   advance(.3);see('hold the screen');advance(1)
   assert.ok(m.fixation.hold&&!p.face.gaze.reflex)
+})
+test('explicit lens zoom follows a visible target and stays on later looks',()=>{
+  const {s,m,see,act}=room()
+  see('look Nia zoom 3')
+  assert.equal(m.focus,'person:Nia')
+  assert.equal(m.fixation.zoom,3)
+  assert.equal(eyeRequest(s,'Leo').zoom,3)
+  see('zoom in')
+  assert.equal(m.fixation.zoom,3.75)
+  see('zoom out Nia')
+  assert.equal(m.fixation.zoom,3)
+  see('ahead')
+  assert.equal(eyeRequest(s,'Leo').zoom,3)
+  assert.match(act('zoom 9')[0],/Zoom is 1 to 8/)
+  see('zoom 0.7')
+  assert.equal(eyeRequest(s,'Leo').zoom,.7)
 })
 test('idle worlds send no frames, then one per decision, including a chosen close look',async()=>{
   const {s,m}=room(),calls=[],shots=[]

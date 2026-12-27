@@ -245,7 +245,7 @@ export function muscleInfo(p){
 export function observeMuscles(p,dt){
   let controller=observers.get(p)
   if(!controller){controller=createMuscles();observers.set(p,controller)}
-  controller.update(dt,p)
+  controller.update(dt,p,{left:p.motor?.left?.load,right:p.motor?.right?.load})
   const a=p.action
   if(a?.op==='muscle'&&a.t+1e-8>=a.seconds)
     return (a.level?'Tensed at '+Math.round(a.level*100)+'%':'Released voluntary effort')+

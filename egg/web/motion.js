@@ -146,17 +146,24 @@ export function createMotion(body){
   const beaters=createBeaters(body),spoon=createSpoon(body)
   const local=Q(),posture={},angle={}
   const firm=body.who==='leo'
-  let scale=1,breath=firm?1.8:0,volume=0
+  let scale=1,breath=firm?1.8:0,volume=0,depth=.5,rate=.5
   function toLocal(v,w){return v.copy(w).sub(root.position).applyQuaternion(local).multiplyScalar(1/scale)}
   function update(p,info={}){
     const dt=clamp(info.dt||0,0,.1),m=p.motor||{}
     root.position.set(p.x,p.y,p.z)
     root.rotation.y=-p.yaw;scale=root.scale.x||1
     local.copy(root.quaternion).invert()
-    // Small tidal expansion in the upper spine. Holding the breath freezes its current volume.
-    if(dt&&info.alive!==false&&p.face?.breath!==false){
-      breath+=dt*(1.42+.52*(m.drive||0)+.23*(m.left?.effort||0)+.23*(m.right?.effort||0))
-      volume=Math.sin(breath)-.12*Math.sin(2*breath)
+    // Small tidal expansion in the upper spine. Half is the measured resting pace.
+    if(dt&&info.alive!==false){
+      const ease=1-Math.exp(-dt*4)
+      const targetDepth=Number.isFinite(p.face?.breathDepth)?clamp(p.face.breathDepth):.5
+      const targetRate=Number.isFinite(p.face?.breathRate)?clamp(p.face.breathRate):.5
+      depth+=(targetDepth-depth)*ease
+      rate+=(targetRate-rate)*ease
+      if(p.face?.breath!==false){
+        breath+=dt*(1.42+.52*(m.drive||0)+.23*(m.left?.effort||0)+.23*(m.right?.effort||0))*(.65+.7*rate)
+        volume=(Math.sin(breath)-.12*Math.sin(2*breath))*(.65+.7*depth)
+      }
     }
     info.breathVolume=volume
     const bodyPose=trunkPose(p,firm,!!body.model?.userData.fit,base,scale,volume,posture)

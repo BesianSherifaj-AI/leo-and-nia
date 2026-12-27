@@ -4,10 +4,12 @@ import {mouthAt} from './voiceplay.js'
 import {retime} from './express.js'
 import {piece} from './lines.js'
 import {pace as worldPace} from './stagebeat.js'
+import {togetherWord,watchesWords} from './together.js'
 
 export function createSpeech(s,api){
   const clips=new Map()
   let current,pace
+  function findLive(test){for(let row=s.caption;row;row=row.other)if(test(row))return row}
   async function follow(id,clip){
     while(clip.next&&clips.get(id)===clip){
       const reply=await api('speak',{continuation:clip.next}).catch(()=>null)
@@ -22,7 +24,7 @@ export function createSpeech(s,api){
         clip.seconds+=part.seconds
       }
       clip.next=part?.next
-      const c=s.caption?.other?.key===id?s.caption.other:s.caption
+      const c=findLive(row=>row.key===id)
       if(c?.key===id)retime(s,c,clip)
     }
   }
@@ -34,8 +36,15 @@ export function createSpeech(s,api){
     return api('speak',{id,who:row.who,text:row.text,name:v.name,rate:v.rate,pitch:v.pitch,tone,
       age:member?.age,size:member?.look?.size}).then(result=>{
       // A late or unavailable recording must not begin halfway through a silent caption.
-      if(result.ok&&result.timeline&&s.lines2?.includes(row)){
+      const timed=row.moment&&s.time<=row.until&&findLive(c=>c===row)
+      if(result.ok&&result.timeline&&(timed||s.lines2?.includes(row))){
         row.key=id
+        if(timed){
+          row.audioDelay=row.elapsed
+          row.elapsed=0
+          row.until=s.time+(result.timeline.seconds+.2)*worldPace(s)
+          s.people[row.who].quiet=row.until
+        }
         clips.set(id,result.timeline)
         if(result.timeline.next){
           result.timeline.stream=true
@@ -48,6 +57,7 @@ export function createSpeech(s,api){
   function advance(c,dt,simulated,speed){
     if(c&&s.time<=c.until){
       const clip=clips.get(c.key)
+      const previous=c.elapsed||0
       if(clip?.stream){
         const previous=c.until,remaining=clip.seconds-(c.elapsed||0)
         const left=clip.next?Math.max(.5,remaining+.2):remaining+.2
@@ -61,12 +71,33 @@ export function createSpeech(s,api){
       }
       c.elapsed=(c.elapsed||0)+dt
       if(clip?.next)c.elapsed=Math.min(c.elapsed,clip.seconds)
+      if(clip?.words?.length&&watchesWords(s,c.who)){
+        let i=c.spokenWords||0
+        while(i<clip.words.length&&clip.words[i][0]<=c.elapsed){
+          const [at,offset,length]=clip.words[i++]
+          if(at>=previous)togetherWord(s,c.who,c.text.slice(offset,offset+length))
+        }
+        c.spokenWords=i
+      }
     }
   }
   function step(dt,simulated=dt){
     const c=s.caption,speed=worldPace(s)
     advance(c,dt,simulated,speed)
-    if(c?.other){
+    if(c?.moment||c?.other?.moment){
+      let prev=c
+      for(let row=c.other;row;row=row.other){
+        advance(row,dt,simulated,speed)
+        if(s.time>row.until||!s.people[row.who]){
+          if(s.people[row.who])s.people[row.who].speaking=false
+          prev.other=row.other
+        }else prev=row
+      }
+      if(s.time>c.until||!s.people[c.who]){
+        if(s.people[c.who])s.people[c.who].speaking=false
+        s.caption=c.other||null
+      }
+    }else if(c?.other){
       advance(c.other,dt,simulated,speed)
       const ended=s.time>c.until||!s.people[c.who]
       if(ended||s.time>c.other.until||!s.people[c.other.who]){
@@ -77,27 +108,29 @@ export function createSpeech(s,api){
         current=undefined
       }
     }
-    if(s.caption!==current){
+    if(s.caption!==current||s.caption?.moment){
       current=s.caption
-      for(const key of clips.keys())if(current?.key!==key&&current?.other?.key!==key&&!s.lines2?.some(q=>q.key===key))clips.delete(key)
+      for(const key of clips.keys())if(!findLive(row=>row.key===key)&&!s.lines2?.some(q=>q.key===key))clips.delete(key)
     }
     pace=speed
   }
   function caption(c=s.caption){
     if(!c)return null
-    const {id,key,who,text,ask,at,until,elapsed}=c
+    const {id,key,who,text,ask,at,until,elapsed,clock,audioDelay}=c
     const clip=clips.get(key),speed=worldPace(s)
     const word=clip?.words?.findLast(w=>w[0]<=elapsed)
     const seconds=clip?.seconds||Math.max(.1,(until-at)/speed-.9)
     // The film crew cuts between words. It needs the measured times of this recording.
     const row={id,key,who,text,ask,at,until,elapsed,seconds,words:clip?.words,word:word?.slice(1),part:piece(text,elapsed||0,seconds,clip?.words)}
+    if(clock)row.clock=clock
+    if(audioDelay!==undefined)row.audioDelay=audioDelay
     if(c.other)row.other=caption(c.other)
     if(c.phone)row.phone=c.phone
     return row
   }
   function mouth(n){
-    const c=s.caption?.other?.who===n?s.caption.other:s.caption
-    return c?.who===n?mouthAt(clips.get(c.key),c.elapsed):null
+    const c=findLive(row=>row.who===n)
+    return c?mouthAt(clips.get(c.key),c.elapsed):null
   }
   return {speak,step,caption,mouth,reset(){clips.clear();current=pace=undefined}}
 }

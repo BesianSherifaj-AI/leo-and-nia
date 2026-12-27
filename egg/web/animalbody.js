@@ -1,0 +1,62 @@
+const colors={hen:0xe5cf9c,cock:0xb86a36,dog:0x9a6844,cat:0xc6b6a0,bird:0x426b52,fish:0x7fabb6,
+  beetle:0x537b43,worm:0x8d685d,butterfly:0xd4a651,eye:0x171915}
+const size={hen:.42,cock:.45,dog:.58,cat:.4,bird:.28,fish:.31,beetle:.09,worm:.1,butterfly:.12}
+const fillPatches=g=>{
+  const p=g.attributes.position,c=new Float32Array(p.count*3)
+  for(let i=0;i<p.count;i++){
+    const y=p.getY(i),patch=(i%17===0||i%29===0)?.86:1
+    const shade=patch*(y>.45?1.08:y<-.45?.82:1)
+    c[i*3]=shade;c[i*3+1]=shade;c[i*3+2]=shade
+  }
+  g.setAttribute('color',new T.Float32BufferAttribute(c,3));return g
+}
+let T
+export function createAnimalBodies(scene,THREE){
+  T=THREE
+  const material=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.9,metalness:0})
+  const body=fillPatches(new T.SphereGeometry(1,32,22)),head=fillPatches(new T.SphereGeometry(1,14,10))
+  const legGeo=new T.CylinderGeometry(.055,.075,.34,6,2),eyeGeo=new T.SphereGeometry(1,8,6)
+  const tailGeo=new T.ConeGeometry(.14,.36,6),beakGeo=new T.ConeGeometry(.1,.23,6)
+  const mesh=(geo,cap)=>{const m=new T.InstancedMesh(geo,material,cap);m.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(m);return m}
+  const bodies=mesh(body,60),heads=mesh(head,60),legs=mesh(legGeo,240),eyes=mesh(eyeGeo,120),tails=mesh(tailGeo,60),beaks=mesh(beakGeo,60)
+  const dummy=new T.Object3D(),color=new T.Color(),last=new Map()
+  function put(m,index,a,x,y,z,sx,sy,sz,rot=0){
+    const yaw=a.yaw||0,c=Math.cos(yaw),s=Math.sin(yaw)
+    dummy.position.set(a.x+x*c+z*s,(a.y||0)+y,a.z-x*s+z*c)
+    dummy.rotation.set(0,yaw+rot,0);dummy.scale.set(sx,sy,sz);dummy.updateMatrix();m.setMatrixAt(index,dummy.matrix)
+  }
+  function tint(m,index,kind){m.setColorAt(index,color.setHex(colors[kind]||0xa0a0a0))}
+  function update(data,time=0,camera=null,hidden=false){
+    const list=hidden||!data?.enabled?[]:[...(data.list||[]).filter(a=>!a.released),...(data.food||[]).filter(a=>a.available)]
+    const eyeAt=0,legAt=0
+    let e=eyeAt,l=legAt
+    for(let i=0;i<list.length&&i<60;i++){
+      const a=list[i],k=a.kind||'bird',u=size[k]||.3
+      last.set(a.id,{at:time})
+      const moving=(a.walk||0)>.01,phase=time*6+(a.phase||i)*1.9,bodyY=k==='fish'?.18:k==='butterfly'?.45:.8*u
+      const sx=u*(k==='fish'?1.7:k==='dog'?1.5:1),sy=u*(k==='fish'?.62:.72),sz=u*(k==='bird'||k==='hen'||k==='cock'?1.2:1.35)
+      put(bodies,i,a,0,bodyY,0,sx,sy,sz);tint(bodies,i,k)
+      put(heads,i,a,0,bodyY+u*.42,u*.63,u*.43,u*.42,u*.43,a.headYaw||0);tint(heads,i,k)
+      put(tails,i,a,0,bodyY,u*-.79,u*.27,u*.48,u*.27,Math.sin(phase*.35)*.16);tint(tails,i,k)
+      const beakKind=['hen','cock','bird'].includes(k)
+      put(beaks,i,a,0,bodyY+u*.4,beakKind?u*1.02:0,beakKind?u*.22:0,beakKind?u*.3:0,beakKind?u*.25:0);tint(beaks,i,k)
+      for(let side of [-1,1]){
+        const blink=Math.abs((time+(a.phase||i)*.53)%3.9-3.79)<.08?.02:.065
+        put(eyes,e,a,side*u*.22,bodyY+u*.48,u*.94,blink,blink,blink);tint(eyes,e,'eye');e++
+      }
+      const count=k==='fish'||k==='butterfly'||k==='worm'?0:k==='dog'||k==='cat'?4:2
+      for(let j=0;j<count;j++){
+        const side=j%2?1:-1,row=j<2?1:-1,step=moving?Math.sin(phase+j*Math.PI)*u*.19:0
+        put(legs,l,a,side*u*.37,.25*u+step,row*u*.35,u*.13,u*.3,u*.13);tint(legs,l,k);l++
+      }
+    }
+    bodies.count=Math.min(list.length,60);heads.count=bodies.count;tails.count=bodies.count;beaks.count=bodies.count;eyes.count=e;legs.count=l
+    for(const m of [bodies,heads,legs,eyes,tails,beaks]){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true}
+  }
+  function dispose(){
+    for(const m of [bodies,heads,legs,eyes,tails,beaks]){scene.remove(m);m.dispose()}
+    for(const g of [body,head,legGeo,eyeGeo,tailGeo,beakGeo])g.dispose()
+    material.dispose();last.clear()
+  }
+  return {update,dispose}
+}

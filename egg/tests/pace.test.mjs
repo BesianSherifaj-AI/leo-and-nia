@@ -1,0 +1,106 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {backlogSeconds,handPace,paceValue,speechActive,stepWorldPace,targetPace,worldSpeed} from '../web/pace.js'
+import {createWorld,enqueue,upgrade} from '../web/engine.js'
+import {createStageRoom} from '../web/stageroom.js'
+import {createLife} from '../web/life.js'
+
+test('pace accepts auto and clamps host numbers to the supported range',()=>{
+  assert.equal(paceValue('auto'),'auto')
+  assert.equal(paceValue('AUTO'),'auto')
+  assert.equal(paceValue(1),1)
+  assert.equal(paceValue(20),20)
+  assert.equal(paceValue(0),1)
+  assert.equal(paceValue(80),20)
+  assert.throws(()=>paceValue('fast'),/auto or a number/)
+})
+
+test('new residents and old saves default pace to auto without resetting saved choices',()=>{
+  const s=createWorld()
+  assert.equal(s.minds.Leo.pace,'auto')
+  delete s.minds.Leo.pace;s.minds.Nia.pace=7
+  upgrade(s)
+  assert.equal(s.minds.Leo.pace,'auto')
+  assert.equal(s.minds.Nia.pace,7)
+})
+
+test('auto pace counts only finite hand work and scales the real backlog',()=>{
+  const s={settings:{speed:1},people:{Leo:{action:{op:'type',script:'x'.repeat(36)},queue:[{op:'lay'},{op:'cook',seconds:12},{op:'walk'}]}},minds:{Leo:{}}}
+  assert.equal(backlogSeconds(s,'Leo'),15.15)
+  assert.equal(targetPace(s,'Leo'),15.15/8)
+  s.settings.speed=3
+  assert.equal(targetPace(s,'Leo'),1)
+  s.people.Leo.queue=[{op:'cook',seconds:3600}]
+  assert.equal(backlogSeconds(s,'Leo'),160)
+  s.people.Leo.queue=[{op:'walk'},{op:'turn'}];delete s.people.Leo.action
+  assert.equal(backlogSeconds(s,'Leo'),0)
+  assert.equal(targetPace(s,'Leo'),1)
+})
+
+test('speech eases world speed down, holds it after the caption and eases back',()=>{
+  const s={settings:{speed:3},time:0,people:{Leo:{speaking:true}},caption:{who:'Leo',until:20}}
+  assert.equal(worldSpeed(s),3)
+  assert.equal(speechActive(s),true)
+  assert.equal(stepWorldPace(s,.2),2)
+  assert.equal(stepWorldPace(s,.2),1)
+  assert.equal(s.settings.speed,3)
+  s.caption=null;s.people.Leo.speaking=false;s.time=20
+  assert.equal(speechActive(s),false)
+  stepWorldPace(s,.3)
+  assert.equal(worldSpeed(s),1)
+  stepWorldPace(s,.3)
+  assert.equal(worldSpeed(s),1)
+  stepWorldPace(s,.2)
+  assert.equal(worldSpeed(s),2)
+  stepWorldPace(s,.2)
+  assert.equal(worldSpeed(s),3)
+  assert.equal(s.paceClock,undefined)
+})
+
+test('speakers use calm hand pace while other residents keep their own setting',()=>{
+  const s={settings:{speed:1},time:0,people:{Leo:{speaking:false},Nia:{speaking:true}},caption:{who:'Nia',until:30},minds:{Leo:{pace:20},Nia:{pace:20}}}
+  for(let i=0;i<30;i++)handPace(s,'Leo',1/60)
+  assert.ok(handPace(s,'Leo',1/60)>19)
+  assert.equal(targetPace(s,'Nia'),1)
+  for(let i=0;i<30;i++)handPace(s,'Nia',1/60)
+  assert.equal(handPace(s,'Nia',1/60),1)
+  assert.equal(s.settings.speed,1)
+})
+
+test('each resident keeps at most two waiting lines and older optional remarks lapse',()=>{
+  const s=createWorld(),life=createLife(s,{ready:()=>false,demo:()=>true,changed(){},speak(){}})
+  life.caption('Leo','first audible line')
+  life.caption('Leo','older optional')
+  life.caption('Leo','newer optional')
+  life.caption('Leo','latest optional')
+  assert.equal(s.lines2.filter(row=>row.who==='Leo').length,2)
+  assert.deepEqual(s.lines2.filter(row=>row.who==='Leo').map(row=>row.text),['newer optional','latest optional'])
+  life.caption('Nia','first audible line')
+  for(let i=0;i<8;i++)life.caption('Nia','action '+i,null,{action:true})
+  assert.equal(s.lines2.filter(row=>row.who==='Nia').length,2)
+  assert.deepEqual(s.lines2.filter(row=>row.who==='Nia').map(row=>row.text),['action 6','action 7'])
+})
+
+function draw(speed,pace){
+  const s=createWorld()
+  s.settings.speed=speed;s.minds.Leo.pace=pace;s.minds.Leo.mood.energy=100
+  enqueue(s,'Leo',[{op:'look',target:'board'},{op:'approach',target:'pen'},{op:'take',target:'pen'},
+    {op:'approach',target:'board'},{op:'draw',target:'board',points:[[.1,.4],[.3,.4],[.5,.4],[.7,.4],[.9,.4]]}])
+  const stage=createStageRoom(s,{},()=>{},()=>true,()=>{})
+  for(let i=0;i<1200&&!s.skills.Leo.draw?.ok;i++)stage.advance(.05)
+  return {s,lines:s.lines.map(line=>line.slice(0,7)),result:s.minds.Leo.result?.result}
+}
+
+test('pace 1, pace 20 and world speeds 1x/3x/10x finish the same stroke and keep energy',()=>{
+  const normal=draw(1,1),fast=draw(1,20),three=draw(3,20),ten=draw(10,20)
+  for(const q of [normal,fast,three,ten]){
+    assert.equal(q.s.skills.Leo.draw?.ok,1,JSON.stringify(q.s.minds.Leo.practice))
+    assert.equal(q.s.minds.Leo.mood.energy,100)
+    assert.match(q.result,/drawn in \d+\.\d real s/)
+    assert.deepEqual(q.lines,normal.lines)
+  }
+  const elapsed=q=>Number(/drawn in ([\d.]+) real s/.exec(q.result)?.[1])
+  assert.ok(elapsed(fast)<elapsed(normal),[elapsed(fast),elapsed(normal)].join(' >= '))
+  assert.ok(elapsed(three)<elapsed(fast))
+  assert.ok(elapsed(ten)<elapsed(three))
+})

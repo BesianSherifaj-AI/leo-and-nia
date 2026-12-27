@@ -1,6 +1,7 @@
 // One world per simulation, never imported by pictures as a side effect.
 import {B,index,isSolid} from './grid.js'
 import {trees,land,lots,plot,campfire,treeMask} from './places.js'
+import {massKg,materialBounce} from './weight.js'
 const instances=new WeakMap(),dt=1/60
 let loading
 export const physics=s=>instances.get(s)??null
@@ -25,9 +26,9 @@ export async function initPhysics(s){
     }
     const c=shape==='ball'?R.ColliderDesc.ball(radius):shape==='capsule'?R.ColliderDesc.capsule(halfHeight,radius):
       shape==='cylinder'?R.ColliderDesc.cylinder(halfHeight,radius):R.ColliderDesc.cuboid(...size.map(v=>v/2))
-    const mass=o.mass??prior?.mass
+    const mass=o.mass??prior?.mass??(type==='dynamic'?massKg(id,o):0)
     if(mass>0)c.setMass(mass)
-    c.setFriction(o.friction??.7).setRestitution(o.restitution??.06).setSensor(!!o.sensor)
+    c.setFriction(o.friction??.7).setRestitution(o.restitution??materialBounce(o.material)??.06).setSensor(!!o.sensor)
     const b=world.createRigidBody(d)
     world.createCollider(c,b);b.userData={id};bodies.set(id,b)
     if(save)saved.set(b.handle,id)

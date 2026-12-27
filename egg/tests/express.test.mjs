@@ -108,6 +108,53 @@ test('Timed layers restore a hold, skip expired overlays and never revive a supe
   close(p.face.v.eyeSquintLeft,.1)
 })
 
+test('Breathing controls are saved to the face and no more than three quick face layers overlap',()=>{
+  const s=world(),p=s.people.Leo
+  s.minds={Leo:{},Nia:{}}
+  start(s,'Leo',[cue([move('breathDepth',.8),move('breathRate',.2)])])
+  assert.equal(p.face.breathDepth,.8)
+  assert.equal(p.face.breathRate,.2)
+  start(s,'Leo',[
+    cue([move('brows up',.6)],{seconds:2}),
+    cue([move('lips pressed',.5)],{seconds:2}),
+    cue([move('cheeks puffed',.4)],{seconds:2}),
+    cue([move('jaw open',.8)],{seconds:2})
+  ])
+  step(s,.1)
+  assert.ok(p.face.v.browOuterUpLeft>0)
+  assert.ok(p.face.v.mouthPressLeft>0)
+  assert.ok(p.face.v.cheekPuff>0)
+  assert.equal(p.face.v.jawOpen??0,0)
+  assert.match(s.minds.Leo.faceNote,/Three quick face layers/)
+})
+
+test('Saved expressions keep their authored values, reject duplicate names and stop at eight',()=>{
+  const s=world(),p=s.people.Leo
+  s.minds={Leo:{faces:[]},Nia:{}}
+  start(s,'Leo',[cue([move('left brow up',.7)]),cue([],{save:'my brow'})])
+  const first=copy(s.minds.Leo.faces[0])
+  start(s,'Leo',[cue([move('left brow up',.1)]),cue([],{save:'my brow'})])
+  step(s,.2)
+  assert.deepEqual(s.minds.Leo.faces[0],first)
+  assert.match(s.minds.Leo.faceNote,/already saved/)
+  for(let i=1;i<8;i++)start(s,'Leo',[cue([],{save:'face '+i})])
+  start(s,'Leo',[cue([],{save:'ninth face'})])
+  assert.equal(s.minds.Leo.faces.length,8)
+  assert.match(s.minds.Leo.faceNote,/8\/8/)
+  close(p.face.v.browOuterUpLeft,.1)
+})
+
+test('pending face cues are capped and the exact overflow is reported',()=>{
+  const s=world()
+  s.minds={Leo:{},Nia:{}}
+  const cues=Array.from({length:140},()=>cue([],{after:1}))
+  start(s,'Leo',cues)
+  assert.equal(s.expressions.Leo.pending.length,128)
+  assert.match(s.minds.Leo.faceNote,/12 cue\(s\) skipped/)
+  step(s,1.1)
+  assert.equal(s.expressions.Leo?.pending.length||0,0)
+})
+
 test('Hands ease independently, occupied hands stay put, and self report uses actual engine points',()=>{
   const s=world(), p=s.people.Leo
   p.held='apple'

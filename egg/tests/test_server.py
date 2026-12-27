@@ -110,6 +110,25 @@ class ServerTest(unittest.TestCase):
         # The studio key never appears in anything the stream page can read.
         self.assertNotIn(host.encode(), self.call("/api/connect", {}, stream)[1])
 
+    def test_blackbox_api_keeps_worker_rows_private_from_stream(self):
+        room = self.room
+        worker, host, stream = room.runtime.worker_key, room.host_key, room.stream_key
+        row = {"event": "question", "phase": "end", "kind": "reply", "name": "Nia", "private": True,
+               "answerChars": 18, "answer": "PRIVATE_CHAT_TEXT"}
+        self.assertEqual(self.call("/api/blackbox", {"rows": [row]}, stream)[0], 403)
+        self.assertEqual(self.call("/api/blackbox", {"rows": [row]}, worker)[0], 200)
+        denied = self.call("/api/blackbox-diagnose", {}, stream)
+        self.assertEqual(denied[0], 403)
+        ignored = self.call("/api/blackbox-view", {"event": "host", "operation": "chat"}, stream)
+        self.assertEqual(ignored[0], 200)
+        self.assertEqual(json.loads(ignored[1])["written"], 0)
+        accepted = self.call("/api/blackbox-view", {"event": "viewer", "page": "stream", "fps": 44}, stream)
+        self.assertEqual(accepted[0], 200)
+        self.assertEqual(json.loads(accepted[1])["written"], 1)
+        rows = room.blackbox.recent(1, 20)
+        self.assertNotIn("PRIVATE_CHAT_TEXT", json.dumps(rows))
+        self.assertEqual(self.call("/api/blackbox-diagnose", {}, host)[0], 200)
+
     def test_save_is_atomic_and_guarded(self):
         w = self.room.runtime.worker_key
         now = json.loads(self.call("/api/load", {}, w)[1])["revision"]

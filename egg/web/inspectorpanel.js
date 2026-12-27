@@ -5,8 +5,10 @@ import {dressingRoom} from './wearpanel.js'
 import {carKey} from './vehiclehost.js'
 import {mountEditor} from './worldeditor.js'
 import {arenaPanel} from './arenaPanel.js'
+import {recorderPanel} from './recorderpanel.js'
 import {importModel,exportGLB,exportSTL} from './modellerIO.js'
 import {importParts,screens,themes} from './studiowire.js'
+import {gridRange} from './panels.js'
 
 function models(c,app,show){
   const {room}=app,doc=()=>room.s.desk?.app==='model'?room.s.desk.doc:null
@@ -35,7 +37,7 @@ function models(c,app,show){
   c.bind(()=>{
     const d=doc()
     text(msg,d?[d.name,d.notice].filter(Boolean).join(' · '):'Open the model app to see your current draft.')
-    for(const b of exports)b.disabled=!d?.model
+    for(const b of exports){const off=!d?.model;if(b.disabled!==off)b.disabled=off}
   })
   return [group('Computer draft',msg,row(button('Open my draft',()=>send({op:'open'}),'main'),button('View computer',()=>show('code'))),row(...exports)),
     group('Import a local model',note('GLB or binary STL under 4 MB. Import replaces your draft. Save your work first.'),file,bring),group('Library',library)]
@@ -62,7 +64,8 @@ export function extendPanels(base,app,actions){
     ['arena','Arena','arena','Games and sports','football match invite votes camera'],
     ['code','Computer','code','Apps and programs','desktop'],
     ['voices','Voices','mic','Speech and sound','pitch speech'],
-    ['music','Music','music','Songs and instruments','playback']
+    ['music','Music','music','Songs and instruments','playback'],
+    ['recorder','Recorder','clock','Diagnose recent simulation events','flight recorder diagnosis']
   ]
   base.list.splice(2,0,['more','All tools','more'])
   base.extra=extra.filter(a=>a[0]!=='code')
@@ -88,6 +91,7 @@ export function extendPanels(base,app,actions){
     },
     voices:c=>[selectList(c,'Voice'),group('Studio sound',button('Volume controls',()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))],
     editor:()=>h('div.editor-host'),
+    recorder:c=>recorderPanel(c,room),
     phone:()=>group('Messages',button('Open phone',actions.phone,'main')),
     materials:()=>group('Surface library',button('Open materials',actions.materials,'main')),
     machines:()=>[group('Workshop',note('Connect parts and test machines on the workbench.'),row(button('Open workbench',()=>show('things'),'main'),button('Ready machines',()=>{show('build');[...document.querySelectorAll('#panel h3')].find(n=>n.textContent==='Ready machines')?.scrollIntoView()}))),
@@ -109,7 +113,15 @@ export function extendPanels(base,app,actions){
         return songs.length?songs.map(t=>h('li',null,h('div',null,t.title,h('small',null,t.author)),button('Play',()=>room.send('music',{action:'studio',title:t.title})))):h('li.empty',null,'No saved songs yet.')
       },()=>room.s.musicIndex?.rev??0))]
   }
-  make.more=()=>[h('h2',null,'All tools'),h('div.catalog',null,catalog.map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,label,h('small',null,sub))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:sub})))]
+  make.more=c=>{
+    const root=h('div.catalog');root.style.maxHeight='70vh';root.style.overflow='auto';let drawn=''
+    const draw=()=>{
+      const range=gridRange(catalog.length,root.scrollTop,root.clientHeight,104,2,3),id=range.start+'/'+range.end+'/'+catalog.length
+      if(id===drawn)return;drawn=id
+      root.replaceChildren(...[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...catalog.slice(range.start,range.end).map(([id,label,pic,sub])=>button([glyph(pic),h('span',null,label,h('small',null,sub))],()=>id==='materials'||id==='phone'?actions[id]():show(id),'',{value:id,title:sub})),range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null])
+    }
+    root.onscroll=draw;c.bind(draw);return [h('h2',null,'All tools'),root]
+  }
   for(const [id,label] of base.extra)make[id]=c=>[h('h2',null,button(icon('again'),()=>show('more'),'icon',{title:'Back to all tools'}),label),pages[id](c)]
   const stream=make.stream
   make.stream=c=>{const items=stream(c);items.splice(1,0,streamControls(c,app));return items}

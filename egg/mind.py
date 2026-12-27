@@ -1,6 +1,7 @@
 """The resident's stable identity, bounded history, then evidence and the current task."""
 import express
 import ability_look
+import re
 from safety import tidy
 
 FULL = 13000
@@ -41,25 +42,57 @@ def who(c):
 
 
 def story(c, limit, current=""):
-    past = tidy(c.get("past"), 9000)
-    kept, size = [], 0
-    # A current report can also be the newest entry on the diary page.
     repeated = {e["text"] for e in (c.get("attention") or {}).get("interrupts") or []
-                if e["text"] in current}
-    for line in reversed(c.get("story") or []):
-        if line[6:] in repeated:
-            repeated.remove(line[6:])
-            continue
-        if current and not kept and line.startswith("— ") and line.endswith(" —"):
-            continue
-        row = tidy(line, min(620, max(0, limit - 1)))
-        if size + len(row) + 1 > limit:
-            break
-        kept.append(row)
-        size += len(row) + 1
-    if size < limit and past:
-        kept.append(past[-(limit - size):])
-    return ("YOUR LIFE SO FAR\n" + "\n".join(reversed(kept)) + "\n\nRIGHT NOW\n") if kept else ""
+                if isinstance(e, dict) and isinstance(e.get("text"), str) and e["text"] in current}
+
+    def recent(rows, share, newest=True):
+        kept, used = [], 0
+        source = list(rows or [])
+        if newest:
+            source.reverse()
+        for item in source:
+            if isinstance(item, dict):
+                item = item.get("text", "")
+            if not isinstance(item, str):
+                continue
+            if re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s+", "", item) in repeated:
+                continue
+            if current and item.startswith("— ") and item.endswith(" —"):
+                continue
+            row = tidy(item, min(620, max(0, share - 1)))
+            if not row or used + len(row) + 1 > share:
+                continue
+            kept.append(row)
+            used += len(row) + 1
+        return list(reversed(kept)) if newest else kept
+
+    # Each section gets a fixed share so a busy day cannot evict stable memory.
+    last_share, today_share = int(limit * .36), int(limit * .24)
+    long_share = max(0, limit - last_share - today_share)
+    sections = []
+    last = c.get("lastMinutes") if "lastMinutes" in c else c.get("story")
+    rows = recent(last, max(0, last_share - 18))
+    if rows:
+        sections.append("LAST MINUTES\n" + "\n".join(rows))
+    last_text = {re.sub(r" \(x\d+, last \d{1,2}:\d{2}\)$", "", re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s+", "", row)) for row in rows}
+    today_source = [row for row in (c.get("today") or []) if isinstance(row, str) and
+                    re.sub(r" \(x\d+, last \d{1,2}:\d{2}\)$", "", re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s+", "", row)) not in last_text]
+    today = recent(today_source, max(0, today_share - 12))
+    if today:
+        sections.append("TODAY, in your own words\n" + "\n".join(today))
+    long_rows = recent(c.get("long"), max(0, long_share - 160))
+    past = tidy(c.get("past"), 9000)
+    archived = recent(c.get("archive"), 740)
+    long_parts = []
+    if past:
+        long_parts.append("Earlier life: " + past)
+    long_parts.extend(long_rows)
+    if archived:
+        long_parts.append("Archived rows found for your word; these are old memories:\n" + "\n".join(archived))
+    if long_parts:
+        text = "\n".join(long_parts)
+        sections.append("LONG MEMORY (old notes; verify against what is true now)\n" + text[-long_share:])
+    return ("YOUR LIFE SO FAR\n" + "\n\n".join(sections) + "\n\nRIGHT NOW\n") if sections else ""
 
 
 def identity(c, interactive=True, personal=True, detailed_actions=False, brief=False):
@@ -104,6 +137,9 @@ def compose(c, system, user, room):
     lead, marker, current = text.partition("\n\nRIGHT NOW\n")
     lead, text = (lead+"\n\n", current) if marker else ("", text)
     observed = motion(c, bool(pictures), room)
+    repeats = c.get("repeat") or []
+    if isinstance(repeats, list) and repeats:
+        observed = "\n".join(filter(None, (observed, "Measured recent repetition: " + "; ".join(tidy(row, 140) for row in repeats[:3]))))
     if observed:
         text = observed + "\n\n" + text
     limit = 900 if room < 7000 else 2600 if room < FULL else min(48000, room)

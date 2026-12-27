@@ -1,4 +1,5 @@
 // Mail is separate from host orders. Nothing here starts a turn or cancels a task.
+import {clockStamp} from './clock.js'
 export const host='You'
 export const names=s=>[host,...Object.keys(s.minds)]
 export const distance=(p,q)=>p&&q?Math.hypot(p.x-q.x,p.z-q.z,(p.y||0)-(q.y||0)):Infinity
@@ -69,7 +70,7 @@ export function send(s,from,to,text,picture,voice=false){
   text=String(text??'').trim()
   if((!text&&!picture)||text.length>(voice?300:1000)||picture!=null&&!validPicture(picture))throw Error('Use a short message or a local picture.')
   // Keep the entire mail store bounded even with many group attachments.
-  const hour=s.sky?.hour||0,clock=[Math.floor(hour),Math.floor(hour%1*60)].map(n=>String(n).padStart(2,'0')).join(':')
+  const clock=clockStamp(s)
   const m={clock,id:s.mailSerial=(s.mailSerial||0)+1,from,to:recipients,text,at:s.time,read:{[from]:s.time},
     ...(picture?{picture}:{}),...(voice?{voice:true}:{})}
   s.messages.push(m)
@@ -116,7 +117,7 @@ export function call(s,n,action,to){
 export function callLine(s,n,text){
   const c=callOf(s,n)
   if(!c?.live.includes(n)||c.live.length<2||!reachable(s,n))return false
-  c.lines=[...c.lines,{from:n,text:String(text).slice(0,400),at:s.time}].slice(-16)
+  c.lines=[...c.lines,{from:n,text:String(text).slice(0,400),at:s.time,clock:clockStamp(s)}].slice(-16)
   for(const k of c.live)if(k!==n&&reachable(s,k))hear(s,k,n+' on the phone: '+text,s.people[k])
   mailChanged(s)
   return true

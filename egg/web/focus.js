@@ -2,6 +2,7 @@
 // persistence and short orienting reflexes run between decisions.
 import {eyePoint,eyesOpen,sightLine,heard} from './senses.js'
 import {gazeAngles} from './express.js'
+import {zoomValue} from './eyeframe.js'
 
 const rad=Math.PI/180,clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x))
@@ -43,10 +44,9 @@ function eccentricity(lens,q){
 }
 export function strength(s,n){
   const m=s.minds[n],f=m.fixation
-  const energy=clamp((m.mood?.energy??80)/100,0,1)
   const noise=heard(s,n).filter(h=>s.time-h.at<4).reduce((a,h)=>a+(h.level??.3),0)
   const age=Math.max(0,s.time-(f?.since??s.time))
-  return clamp((.67+.23*energy+(f?.interest||0))*Math.exp(-age/(f?.hold?150:55))-.09*noise,.05,1)
+  return clamp((.9+(f?.interest||0))*Math.exp(-age/(f?.hold?150:55))-.09*noise,.05,1)
 }
 
 // Infer the public direction from visible eyes. No access to the other
@@ -124,8 +124,15 @@ const fail=text=>({error:text})
 // private note has also passed validation.
 export function planLook(s,n,command,seen,enqueue){
   const m=s.minds[n],p=s.people[n],lens=sightLine(s,n),prev=m.fixation
-  const [op,...rest]=clean(command).split(' '),arg=rest.join(' ')
-  const f={since:s.time,seen:prev?.seen||[],view:'wide'}
+  let [op,...rest]=clean(command).split(' '),zoomChange
+  if(op==='zoom'){
+    zoomChange=rest.shift()
+    if(!zoomChange||zoomChange!=='in'&&zoomChange!=='out'&&!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(zoomChange)||Number.isFinite(Number(zoomChange))&&(Number(zoomChange)<.7||Number(zoomChange)>8))return fail('Zoom is 1 to 8, or use zoom in/out; 0.7 is the wide limit.')
+  }else if(op==='look'&&rest.length>1&&rest.at(-2)==='zoom'){
+    zoomChange=rest.at(-1);rest=rest.slice(0,-2)
+    if(zoomChange!=='in'&&zoomChange!=='out'&&(!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(zoomChange)||Number(zoomChange)<.7||Number(zoomChange)>8))return fail('Zoom is 1 to 8, or use zoom in/out; 0.7 is the wide limit.')
+  }
+  const arg=rest.join(' '),f={since:s.time,seen:prev?.seen||[],view:'wide',zoom:zoomValue(prev?.zoom??1,zoomChange??prev?.zoom??1)}
   const active=seen.find(t=>t.id===m.focus)
   const match=arg?seen.filter(t=>t.id===arg||t.label.toLowerCase()===arg.toLowerCase()):[]
   let row=arg?match[0]:active,goal,move,focus=null
@@ -157,6 +164,14 @@ export function planLook(s,n,command,seen,enqueue){
       if(!s.scope||Math.hypot(p.x-5.6,p.z+.75)>1.15)return fail('Move to the telescope and set it first.')
     }else if(op!=='camera'&&!instrument(s,n,op))return fail('No usable '+op+' here.')
     f.view=op;f.task=op
+  }else if(op==='zoom'){
+    if(arg&&!row)return fail('That target is no longer visible. Look around or use a visible ID.')
+    if(row){focus=row.id;goal=point(row.atPoint);f.label=row.label}
+    else if(prev?.goal)goal=prev.goal
+    f.view=prev?.view||'wide'
+    f.task=arg?'zoom on '+(row?.label||arg):prev?.task||'zoom'
+    f.result='Lens zoom '+f.zoom.toFixed(1)+'x.'
+    f.interest=.16
   }else if(['closer','read','look','follow','glance','stare','contact','share','back'].includes(op)){
     if(arg&&!row||!row&&!['closer','read','back'].includes(op))return fail('That target is no longer visible. Look around or use a visible ID.')
     if(op==='share'||op==='contact'){
@@ -236,7 +251,7 @@ export function eyeRequest(s,n){
     if(view==='read')field=clamp(2*Math.atan((/board/.test(f.label)?1.17:.25)/d)/rad,6,72)
     if(view==='whole')field=clamp(2*Math.atan(2.35/d)/rad,30,90)
   }
-  return {view,field,optic,scope:view==='telescope'?s.scope:undefined}
+  return {view,field,optic,scope:view==='telescope'?s.scope:undefined,zoom:zoomValue(1,f?.zoom??1)}
 }
 export function legend(view){
   if(view==='around')return 'Four views clockwise, top left to bottom right — ahead, right, behind, left.'

@@ -1,6 +1,7 @@
 // Audio observes snapshots. Nothing here initiates a resident action.
 import {land,ponds,campfire,plot} from './places.js'
 import {sourcePosition} from './takes.js'
+import {createAnimalSound} from './animalsound.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 const inside=p=>Math.hypot(p.x,p.z)<land.shell&&(p.y||0)<8
@@ -88,13 +89,14 @@ export const hasEngine=item=>item.vehicle?item.vehicle!=='bicycle':
 export function createWorld(ac,out,music,noise,random=Math.random){
   // Voice-only contexts can omit spatial filters.
   if(!ac.createBiquadFilter)return {input:music,update(){},move(){},shot:()=>false,inside:()=>true}
-  let ear=center,right,open,session,previous,environment=0,call=0,drip=0,pop=0,clap=0,lap=0,simmer=0,owl=0
+  let ear=center,right,open,session,previous,environment=0,call=0,drip=0,pop=0,clap=0,lap=0,simmer=0,owl=0,animalHeard=0
   const feet=new Map(),falling=new Map(),beds=new Map(),wanted=new Set(),budget={at:0,left:16}
   const range=(a,b)=>a+(b-a)*random()
   const view=p=>perspective(p,ear,right,open)
   const track=spatial(ac,music)
   const input=ac.createGain()
   input.connect(track.input)
+  const animalAudio=createAnimalSound(ac,out)
   let harmonics
   function smallSpeaker(on){
     if(!on&&!harmonics)return
@@ -374,8 +376,10 @@ export function createWorld(ac,out,music,noise,random=Math.random){
     if(reset){
       sweep(true);feet.clear();falling.clear();open=undefined;environment=0
       session=s.session;call=t+range(2,14);owl=t+range(10,62);previous=s.time
+      animalHeard=Math.max(0,...(s.wildlife?.events||[]).map(e=>e.id||0))
       if(s.paused)return
     }
+    if(!reset&&s.wildlife?.enabled)for(const event of s.wildlife.events||[])if(event.id>animalHeard){animalAudio.play(event,view(event));animalHeard=event.id}
     if(previous!==s.time||reset)rustle(s,s.time)
     previous=s.time
     if(t>=environment){

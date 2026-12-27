@@ -5,6 +5,7 @@ import {inside,surfaces} from './places.js'
 import {B,cell,isSolid,index,floorAt} from './grid.js'
 import {topAt} from './forms.js'
 import {startApproach} from './motion/approach.js'
+import {carryLimitKg} from './weight.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),unit=x=>clamp(x,0,1)
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),smooth=t=>t*t*(3-2*t)
@@ -242,10 +243,10 @@ export function stepFeet(s,n,dt,correction){
   const writing=p.action?.op==='draw'&&(!p.action.strokes||p.action.nib==='front')
   const follow=1-Math.exp(-Math.max(0,dt)*15)
   const load=(m.left?.load||0)+(m.right?.load||0)
-  const energy=s.minds?.[n]?.mood?.energy??s.minds?.[n]?.energy??82
-  const tired=Math.max(unit((60-energy)/60),m.left?.legFatigue||0,m.right?.legFatigue||0)
+  const loadLean=Math.min(.16,.095*load/carryLimitKg(s,n))
+  const fatigue=Math.max(m.left?.legFatigue||0,m.right?.legFatigue||0)
   const liveliness=clamp(((s.minds?.[n]?.mood?.fun??60)-60)/80,-.6,.5)
-  const style=(small?1.05:.96)*(1-.24*tired+.11*liveliness)
+  const style=(small?1.05:.96)*(1-.24*fatigue+.11*liveliness)
   g.drive=(g.drive||0)+(unit(speed/1.65)- (g.drive||0))*follow
   m.drive=g.drive
   m.close=0
@@ -268,7 +269,7 @@ export function stepFeet(s,n,dt,correction){
   // A runner advances the pelvis over the stance foot before the rib cage.
   g.runLean=(g.runLean||0)+(.078*run*drive-(g.runLean||0))*follow
   m.advance+=g.runLean*(1-Math.exp(-dt*8))
-  m.lean=.065*tired*g.drive+g.incline+.56*transfer+.48*squat+(floor?.22*smooth(unit(p.crouch/.62)):p.ride?.10:0)+(p.asleep?.15:0)-Math.min(.095,load*.023)+g.compression
+  m.lean=.065*fatigue*g.drive+g.incline+.56*transfer+.48*squat+(floor?.22*smooth(unit(p.crouch/.62)):p.ride?.10:0)+(p.asleep?.15:0)-loadLean+g.compression
   // Beyond a deep squat the remaining reach comes from the trunk, not the hips sinking to ankle height.
   // Blend the hinge into a deep squat without a change in slope.
   const bend=p.crouch-.49
@@ -522,7 +523,7 @@ export function stepFeet(s,n,dt,correction){
         const pace=running?Math.min(3.3,speed+.97):planned?Math.max(speed,action.pace*.84):speed
         g.steps=(g.steps||0)+1
         const rhythm=g.profile.rhythm??(small?.948:1.014)
-        const cadence=1+(rhythm-1-.054*tired+.023*liveliness)*unit(forward/.001)*(1-across)*(1-run)
+  const cadence=1+(rhythm-1-.054*fatigue+.023*liveliness)*unit(forward/.001)*(1-across)*(1-run)
         const timing=Math.min(action?.op==='turn'?.285:1,period(pace,spin,across,forward<0?1:0,small,g.steps)*cadence*(1+.12*run))
         const other=side==='left'?'right':'left'
         const base=resting(p.feet[other])
@@ -722,7 +723,7 @@ export function stepFeet(s,n,dt,correction){
   }
   const smoothCycle=(key,want)=>{const old=cycle[key]||0;cycle[key]=old+(want-old)*follow}
   smoothCycle('arm',style*(sample?.arm||0)*(1+.078*(1-run))/(1+.16*load))
-  smoothCycle('elbow',Math.max(0,sample?.elbow||0)*(1-.13*tired))
+  smoothCycle('elbow',Math.max(0,sample?.elbow||0)*(1-.13*fatigue))
   smoothCycle('bank',(sample?.bank||0)-(g.corner||0))
   smoothCycle('nod',(sample?.nod||0)+.006*pose.stance*Math.sin(g.idle*1.16))
   smoothCycle('twist',.32*(sample?.turn||0)+g.workTurn-(g.tracking?.turn||0)-clamp(spin*.046,-.135,.135)*(1+.23*Math.sin(Math.PI*recorded('pivoting',unit(g.swing?.elapsed/(g.swing?.duration||1)||0),.75))))

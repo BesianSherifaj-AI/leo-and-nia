@@ -191,7 +191,7 @@ export const inside=p=>Math.hypot(p.x,p.z)<land.inner+.3&&!(p.z>6.9)
 
 export const seeds=['carrot','potato','tomato','onion','corn','basil','pumpkin','strawberry','sunflower','tulip','lavender']
 // What lies in the kitchen on the first day.
-export const larder=()=>({potato:4,carrot:3,onion:2,tomato:3,corn:2})
+export const larder=()=>({potato:4,carrot:3,onion:2,tomato:3,corn:2,banana:2,bread:2,soup:1,cookie:2,chocolate:2,tea:2,coffee:2,water:4})
 export const weathers=['clear','rain','snow','fireflies','aurora']
 export const moods=['day','cozy','party','ocean','sunset','stars']
 export const dances=['groove','spin','robot','wave','bounce']
