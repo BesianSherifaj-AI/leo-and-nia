@@ -126,7 +126,11 @@ export function activity(s,n,p,a,dt,end,k){
           Math.hypot(p.x-list[x].x,p.z-list[x].z)-Math.hypot(p.x-list[y].x,p.z-list[y].z))
         const choice=Number.isInteger(a.amount)&&a.amount>0?[a.amount-1]:order
         a.spot=choice.map(i=>list[i]).find(t=>t&&!k.blocked(s,n,t.x,t.z,p.y))
-        if(!a.spot)return fail('The '+id+' is taken right now')
+        if(!a.spot){
+          // Who is in the way decides what to do next: wait, ask, or do something else.
+          const who=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away&&list.some(t=>Math.hypot(s.people[k].x-t.x,s.people[k].z-t.z)<.75)).map(k=>k==='You'?'your host':k)
+          return fail(who.length?who.join(' and ')+(who.length>1?' stand':' stands')+' at the '+id+'. It has '+(list.length>1?list.length+' places':'one place')+'.':'Something stands on the place at the '+id)
+        }
       }
       if(!a.arrived){
         const there=k.steer(s,n,p,a,a.spot,.06,dt)

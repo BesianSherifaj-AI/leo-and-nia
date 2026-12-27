@@ -107,10 +107,10 @@ window.boot=async function(key,url){
     if(wait){await wait.catch(e=>console.warn('Eyes:',e.message));return look(n,scope,request,tries+1)}
     return eyesOpen(s,n)?scene.capture(outlook(),n,scope,request):null
   }
-  function eyes(n,scope,request){
+  function eyes(n,scope,request,patient){
     if(!eyesOpen(s,n))return null
     // A photo, the telescope and a phone lens need their picture in this very step.
-    return request?.view?look(n,scope,request):scene.capture(outlook(),n,scope,request)
+    return patient||request?.view?look(n,scope,request):scene.capture(outlook(),n,scope,request)
   }
   // The first look has the whole valley, both bodies and all clothes to prepare. The world
   // runs meanwhile, and nobody decides anything before they can see where they are.
@@ -122,7 +122,7 @@ window.boot=async function(key,url){
     try{
       for(let done=false;!done&&performance.now()-began<90000&&!quitting;){
         done=scene.dressed(s)
-        for(const n of crew().slice(0,6)){
+        for(const n of crew().filter(n=>eyesOpen(s,n)).slice(0,6)){
           const wait=scene.focusEyes(outlook(),n)
           if(wait){done=false;await wait}
         }
@@ -136,7 +136,7 @@ window.boot=async function(key,url){
   const printer=()=>flight(s)
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
-    picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope,request)=>model.sees?eyes(n,scope,request):null,
+    picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   restHands(s)
@@ -144,6 +144,8 @@ window.boot=async function(key,url){
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'Fill the valley together',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
+  // The valley has grown since older saves. A goal the host wrote stays as it is.
+  if(s.settings.goal.mode==='builds'&&s.settings.goal.label==='Fill the valley together')s.settings.goal.target=lots.length
 
   function touch(){changed=dirty=true}
   async function save(){

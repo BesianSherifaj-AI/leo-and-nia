@@ -381,7 +381,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       else if(mode!=='list'&&(m.fixation?.requested||!workImage&&!att.focus&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
         (kind==='look'||crew().length<=4))){
         const request=eyeRequest(s,n),sheet=mode==='sheet'&&request?.view==='wide'&&!att.focus
-        let image=request&&eyes?.(n,request.scope,sheet?undefined:request)||undefined
+        let image=request&&eyes?.(n,request.scope,sheet?undefined:request,true)||undefined
         if(image?.then){
           image=await image
           if(stamp!==epoch[n]||!valid()||!ready())throw Error('Superseded decision')

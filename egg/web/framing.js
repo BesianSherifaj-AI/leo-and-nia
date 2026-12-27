@@ -35,7 +35,10 @@ furniture.push(Object.assign(box(-5.61,.9,.19,.81,1.29),{station:'piano'}),Objec
 ]),box(-5.05,-2.75,.22,.22,1.91,1.52),box(-4.96,-1.15,.065,.25,1.06,.47),
   box(-5,3.71,.52,.52,.95),Object.assign(box(-4.267,4.522,.46,.46,.83),{station:'drums'}),
   box(-1.19,6.16,.54,.23,.98),box(-5.76,2.24,.23,.43,1.17),
-  box(4.95,-3.05,.43,.35,2.96,2.13))
+  box(4.95,-3.05,.43,.35,2.96,2.13),
+  // The computer case with the lamp arm, and the head of that lamp. It hangs at eye level
+  // beside the lens, so it counts for shots of somebody at the desk too.
+  box(-5.95,-1.745,.2,.24,1.46,.78),box(-5.855,-1.6,.08,.12,1.6,1.3))
 // The lens stays inside the glazing. Include the folds beside the posts.
 for(let i=0;i<24;i++){
   const a=i*Math.PI/12

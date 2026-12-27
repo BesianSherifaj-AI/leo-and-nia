@@ -17,6 +17,8 @@ RECORDINGS = Path(__file__).resolve().parents[3] / "share" / "voice"
 DAVID = "Microsoft David Desktop - English (United States)"
 ZIRA = "Microsoft Zira Desktop - English (United States)"
 
+NO_VOICE = lambda: patch.object(voice, "VOICE_ROOT", Path(__file__).with_name("no-voice-here"))
+
 
 class Replay:
     """Speak delivers the first event immediately. Remaining events need a message pump."""
@@ -29,7 +31,8 @@ class Replay:
         client = SimpleNamespace(DispatchWithEvents=self.connect, Dispatch=self.memory)
         modules = {"win32com": SimpleNamespace(client=client), "win32com.client": client,
                    "pythoncom": SimpleNamespace(CoInitialize=lambda: None, PumpWaitingMessages=self.pump)}
-        with patch.dict(sys.modules, modules):
+        # A voice folder on this PC would load the natural voices inside the patch, and numpy only loads once.
+        with patch.dict(sys.modules, modules), NO_VOICE():
             self.worker = voice.Voice(keep)
             assert self.worker.started.wait(2) and not self.worker.error, self.worker.error
 
@@ -159,7 +162,7 @@ class VoiceTest(unittest.TestCase):
         self.assertFalse(worker.error)
 
     def test_offline(self):
-        with patch.dict(sys.modules, {"pythoncom": None}):
+        with patch.dict(sys.modules, {"pythoncom": None}), NO_VOICE():
             worker = voice.Voice()
             self.assertTrue(worker.started.wait(1))
         self.assertEqual(worker.error, "ModuleNotFoundError")
