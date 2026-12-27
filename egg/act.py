@@ -697,7 +697,8 @@ def request(kind, c):
         does.append("leave")
         text = ('At the computer. Workshop sheet tests working machines. Model builds geometry only. '
                 'Open an app without program to read its tools. Available do values: ' + ", ".join(does) + ". "
-                "run executes Python directly from any window. program replaces the source unless omitted. "
+                "run executes Python directly from any window: classes, generators, decorators, match, % formatting and common library parts work. "
+                "open() uses your saved text files, frame(dt) runs an animation. There is no real system or network. program replaces the source unless omitted. "
                 "name identifies a file or building. leave returns to the task. "
                 "Open app takes name and optional program action. With no action it only changes windows. " +
                 ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. "

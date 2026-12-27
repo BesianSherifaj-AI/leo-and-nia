@@ -158,12 +158,12 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
     files:()=>Object.keys(files),data:()=>JSON.parse(JSON.stringify(data)),
     input:()=>{throw Error('nobody is at the keyboard while it runs, put the value into the program')}
   }
-  const run=createRun(p.program,{limits:desktop&&/\bdef\s+frame\s*\(/.test(source)?{collection:8192,string:32000,depth:80}:undefined,api:desktop?{...world,...desktop.api}:world,print:desktop?.print||print,random:Math.random,now:()=>s.time||0})
+  const run=createRun(p.program,{synchronous:true,checkName:desktop?.checkName,limits:desktop&&/\bdef\s+frame\s*\(/.test(source)?{collection:8192,string:32000,depth:80}:undefined,api:desktop?{...world,...desktop.api}:world,print:desktop?.print||print,random:Math.random,now:()=>s.time||0})
   if(desktop)desktop.run=run
   if(desktop?.debug)return {ok:true,design,out:'',wrote}
   let left=steps,state='running'
-  while(left>0&&(state==='running'||state==='waiting')){if(state==='waiting')run.wake();state=run.step(Math.min(left,20000));left-=20000}
-  let error=state==='error'?'line '+run.error.line+': '+run.error.message:state!=='done'?'It ran for too long and was stopped. Maybe a loop never ends.':'',draft=null
+  while(left>0&&(state==='running'||state==='waiting')){if(state==='waiting')run.wake();state=run.step(Math.min(left,20000));left-=run.spent}
+  let error=state==='error'?'line '+run.error.line+': '+run.error.message:state!=='done'?run.limitMessage(steps):'',draft=null
   if(!error&&nodes.length){
     const data={nodes,root:nodes.at(-1).id}
     try{compileSolid({...shelf,$program:data},'$program');draft={name:'Program',kind:'solid',data}}
