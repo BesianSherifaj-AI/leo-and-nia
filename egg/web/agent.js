@@ -442,14 +442,16 @@ const note=(a,line)=>{a.log=[...a.log,line].slice(-40);a.lines=(a.lines||0)+1}
 export function settle(a,r,s){
   const j=a.job;a.job=null;a.fails=0
   const op=j.ops?.at(-1),tool=op?.op==='phone'&&/^(select|move|copy|turn|size|delete|world)\b/i.test(op.script)?'world':op?.op||j.tool||a.kind
-  note(a,'- '+j.text+': '+(r?.ok?text(r.result||'done',360):'did not work. '+refused(a,tool,r?.result)))
+  const ground=s&&a.kind==='site'&&s.grid.makes.find(m=>m.id===a.make)
+  // The hand counts cells of the whole land, the builder those of this ground.
+  const here=t=>ground?String(t??'').replace(/\bAt (-?\d+),(\d+),(-?\d+)(?= )/g,(_,x,y,z)=>'At ['+[x-ground.x,y,z-ground.z]+']'):t
+  note(a,'- '+j.text+': '+(r?.ok?text(here(r.result)||'done',360):'did not work. '+refused(a,tool,here(r?.result))))
   if(s&&a.kind==='site'){
     // The engine can succeed on only part of a batch. Read the actual cells,
     // never the wording of the error or the resident's description.
     const misses=placements(a,s,j,r)
     if(misses.length){
-      const m=s.grid.makes.find(m=>m.id===a.make)
-      if(m)note(a,'- '+missingText(m,misses,s))
+      if(ground)note(a,'- '+missingText(ground,misses,s))
     }
   }
   a.good=r?.ok?(a.good||0)+1:a.good||0

@@ -16,7 +16,7 @@ import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
 import {makerInput} from '../web/makerInput.js'
 import {put,press,cell} from '../web/grid.js'
-import {siteReading} from '../web/agent.js'
+import {siteReading,settle} from '../web/agent.js'
 import {begin,next,targetsByActivity} from '../web/agenda.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
@@ -503,4 +503,22 @@ test('a building program can press a button after its blocks stand',()=>{
   const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
   assert.deepEqual(runProgram(s,'Leo','place("lever",3,0,4)\npress(3,0,4)',{site:q}).design.presses,[[3,0,4]])
   assert.match(runProgram(s,'Leo','press(3,0,44)',{site:q}).error,/z must be from 0 to 39/)
+})
+test('a block that did not go up is named with its reason, in the numbers of the building ground',()=>{
+  const s=createWorld(),q={id:3,name:'',by:'Leo',x:-24,z:52,w:40,d:40,log:[]};s.grid.makes.push(q)
+  const a={make:3,here:true,kind:'site',must:true,log:[],jobs:[]},list=[[q.x+3,0,q.z+5,'stone'],[q.x+4,0,q.z+5,'stone'],[q.x+5,0,q.z+5,'stone']]
+  put(s,q.x+3,0,q.z+5,['stone',0,0])
+  const batch=()=>{a.job={text:'floor',ops:[{op:'blocks',list}]};settle(a,{ok:true,result:'Placed or removed 1 of 3 blocks (1 stone). At '+[q.x+4,0,q.z+5]+' Nia is standing there. At '+[q.x+5,0,q.z+5]+' Nia is standing there.'},s)}
+  batch()
+  assert.match(a.log[0],/At \[4,0,5\] Nia is standing there\. At \[5,0,5\] Nia/)
+  assert.match(a.log[1],/Not placed: stone \[4,0,5\] \(Nia is standing there\), stone \[5,0,5\]\./)
+  put(s,q.x+4,0,q.z+5,['stone',0,0]);put(s,q.x+5,0,q.z+5,['stone',0,0]);a.log=[];batch()
+  assert.doesNotMatch(a.log.join(' '),/Not placed/)
+})
+test('a building program reads the list of the answer form and line breaks written as two signs',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]},cells=src=>{const r=runProgram(s,'Leo',src,{site});assert.ok(r.ok,r.error);return r.design.cells.size}
+  assert.equal(cells('place([{"part":"jamb","kind":"oak plank","from":[19,1,14],"to":[19,4,14]},{"kind":"stone","from":[1,0,1]}])'),5)
+  assert.equal(cells('fill("stone",1,0,1,3,0,3)\nclear(1,0,1,1,0,1)\\nplace("gate",1,0,1)\\nplace("gate",2,0,1)'),9)
+  assert.match(runProgram(s,'Leo','place([1,2])',{site}).error,/place takes one block: place\("stone", x, y, z\)/)
+  assert.match(runProgram(s,'Leo','print("a\\nb")',{site}).out,/a\nb/)
 })

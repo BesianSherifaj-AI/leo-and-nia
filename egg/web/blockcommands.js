@@ -134,8 +134,8 @@ export function prepareTurn(s,n,q,r,jobs){
     r.program=''
   }
   r.place=r.place.filter(w=>{
-    const id=resolveBlock(s,w.kind)
-    if(!id){q.log.push('- Unknown block '+w.kind+'. No change.');return false}
+    const id=resolveBlock(s,w.kind)||/^(place|block|fill)$/i.test(w.kind)&&resolveBlock(s,w.part)
+    if(!id){q.log.push('- Unknown block '+w.kind+'. No change. kind is the name of a block, e.g. "stone".');return false}
     if(id!==w.kind)q.log.push('- Used '+blockLabel(id)+' for '+w.kind+'.')
     w.kind=id;return true
   })

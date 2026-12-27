@@ -151,6 +151,8 @@ export function survey(s,m,blocks,ways){
     ', '+count(holes,'gap')+' ('+(space-under)+' cells). '+count(panes,'window')+' of glass.'
 }
 
+// The hand names the cell and what was wrong there, e.g. "At 3,1,60 Nia is standing there."
+const reasons=result=>Object.fromEntries([...String(result?.result||'').matchAll(/At (-?\d+,\d+,-?\d+) (.+?)(?= At -?\d+,\d+,-?\d+ |$)/g)].map(m=>[m[1],m[2].trim()]))
 // Resolve earlier failures against the actual site, including changes by another maker.
 export function placements(a,s,job,result){
   const pending=a.missing??={}
@@ -158,7 +160,7 @@ export function placements(a,s,job,result){
     if(op.op==='blocks')for(const [x,y,z,k] of op.list){
       const id=[x,y,z].join(',')
       if((cell(s,x,y,z)?.[0]||'')===(k||''))delete pending[id]
-      else pending[id]={x,y,z,k:k||''}
+      else pending[id]={x,y,z,k:k||'',why:reasons(result)[id]||pending[id]?.why||''}
     }
     if(op.op==='forms')for(const f of op.list){
       // The hand can report success after placing just one member of a batch.
@@ -174,8 +176,12 @@ export function placements(a,s,job,result){
   return Object.values(pending)
 }
 export function missingText(m,list,s){
+  const told=new Set()
   return 'Not placed: '+list.slice(0,5).map(({f,x,y,z,k,why})=>{
-    if(!f)return (k||'clear')+' ['+[x-m.x,y,z-m.z]+']'
+    if(!f){
+      const first=why&&!told.has(why);told.add(why)
+      return (k||'clear')+' ['+[x-m.x,y,z-m.z]+']'+(first?' ('+why.replace(/\.$/,'')+')':'')
+    }
     const where=f.shape+' ['+[f.x/B-m.x,(f.y-f.h/2)/B,f.z/B-m.z].map(v=>+v.toFixed(2))+']'
     return where+' '+why+(/float/i.test(why)?' '+below(f,s):'')
   }).join(', ')+(list.length>5?' and '+(list.length-5)+' more.':'.')

@@ -119,6 +119,8 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   let p=compile(source)
   // A note after // is meant as a comment. Only when the program reads well that way.
   if(!p.ok&&source.includes('//')){const noted=source.replace(/(^|[\s);,\]])\/\/\s*(?=[A-Za-z])/gm,'$1# '),q=compile(noted);if(q.ok){p=q;source=noted}}
+  // A line break written as the two signs \n.
+  if(!p.ok&&source.includes('\\n')){const broken=source.replace(/\\n/g,'\n'),q=compile(broken);if(q.ok){p=q;source=broken}}
   let size=0,wrote=[],view
   const observe=()=>view??=observer(s,site,design)
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
@@ -143,6 +145,15 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   const world={
     ...solidTools(nodes),
     place:(a,kw)=>{
+      // The list of the answer form works here too: place([{kind, from, to, facing, data, hollow}]).
+      if(Array.isArray(a[0])||a[0]&&typeof a[0]==='object'){
+        for(const row of [a[0]].flat()){
+          const w=row instanceof Map?Object.fromEntries(row):row
+          if(!Array.isArray(w?.from))throw Error('place takes one block: place("stone", x, y, z). A box of blocks: fill("stone", x1,y1,z1, x2,y2,z2)')
+          area(kind(w.kind),[...w.from,...(w.to||w.from)],!!w.hollow,facing(w.facing),Math.round(Number(w.data)||0))
+        }
+        return null
+      }
       if(a.length===7)return world.fill(a,kw)
       if(a.length>6||a.length>4&&typeof a[4]==='number'&&a[4]>5)throw Error('place takes one block: kind, x, y, z. A box of blocks: fill(kind, x1,y1,z1, x2,y2,z2)')
       const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
