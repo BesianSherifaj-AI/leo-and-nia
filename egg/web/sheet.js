@@ -2,7 +2,7 @@
 // programs or networks. Every mount, supply and connection is named by the maker.
 import {machineLine} from './machineSheet.js'
 import {settings,sources,controls as handControls} from './machineKit.js'
-import {shaftPoint,highInput,parts as catalogue,partSpec,rotate,extents,settingsOf} from './circuits.js'
+import {holdsMany,shaftPoint,highInput,parts as catalogue,partSpec,rotate,extents,settingsOf} from './circuits.js'
 
 const measures=/^([-+]?(?:\d+\.?\d*|\.\d+))(mm|cm|m)$/i
 function tokensOf(line){
@@ -78,14 +78,18 @@ export function lines(text,previous){
       const gone=/^(?:delete|remove|-)(?:\s+(?:line\s+)?(\d+))?$/i.exec(m[2])
       next[index]=gone&&(!gone[1]||gone[1]===m[1])?'':m[2]
     }
-    // Numbers mean the sheet as it was shown, so lines added with + come last. They go before the closing test, save and build.
-    const closing=/^(?:test|save|build)\b/i
+    // Numbers mean the sheet as it was shown, so lines added with + come last. They go before the closing stand, test, save and build.
+    const rank=line=>/^(?:test|save|build)\b/i.test(line)?2:/^stand\b/i.test(line)?1:0
     for(const line of added){
       let end=next.length
-      if(!closing.test(line))while(end&&(!next[end-1]||closing.test(next[end-1])))end--
+      while(end&&(!next[end-1]&&rank(line)<2||rank(next[end-1]||'')>rank(line)))end--
       next.splice(end,0,line)
     }
     rows=next.filter(Boolean)
+    // A part whose line was written over is missed later on. Keep where it stood.
+    const adds=r=>/^(?:add|frame|box|ball|turn)\s+([\w-]+)/i.exec(r||'')?.[1],lost={}
+    previous.forEach((r,i)=>{const id=adds(r);if(id&&!next.some(q=>adds(q)===id))lost[id]='Line '+(i+1)+' was “'+r+'” until your revise '+(next[i]?'wrote “'+next[i]+'” there. ':'deleted it. ')})
+    Object.defineProperty(rows,'lost',{value:lost})
   }
   if(rows.join(';').length>6000)throw Error('Sheet limit is 6000 characters.')
   if(!rows.length||rows.length>80)throw Error('Use 1 to 80 commands.')
@@ -95,7 +99,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
   let later=()=>''
   function find(id){
-    if(!parts.has(id))throw Error('No part '+id+'. '+later(id)+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
+    if(!parts.has(id))throw Error('No part '+id+'. '+(rows.lost?.[id]||'')+later(id)+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
     return parts.get(id)
   }
   let links=(initial?.data.links||[]).slice()
@@ -195,7 +199,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
     if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir)&&!highInput(x,y)&&!highInput(y,x))
       throw Error(a+' ('+x.type+' '+x.dir+') cannot connect to '+b+' ('+y.type+' '+y.dir+'). Signals need one output and one input.')
     for(const [name,port] of [[a,x],[b,y]]){
-      const mount=port.type==='mount'&&find(name.split('.')[0]).kind!=='frame'
+      const mount=port.type==='mount'&&!holdsMany(find(name.split('.')[0]))
       if(mount||port.type==='shaft'||port.type==='signal'&&port.dir==='in'||port.type==='usb'){
         const old=links.find(l=>l.a===name||l.b===name)
         if(old){
@@ -212,7 +216,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
     }
     links.push({a,b});ops.push({op:'connect',a,b})
   }
-  const order=rows.map((_,i)=>i),mistakes=[],broken=new Set()
+  const order=rows.map((_,i)=>i),mistakes=[],broken=new Set(),placed=new Set()
   const adds=(r,id)=>/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id)
   for(let p=0;p<order.length;p++){
     const i=order[p],line=rows[i],start=ops.length
@@ -358,7 +362,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
           const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
           // X Y Z from the middle of the face is understood too. A part always touches
           // the face it stands on, so the number that leads away from it is left out.
-          if(given===3&&kind!=='axle'&&Object.hasOwn(faces,face)){
+          if(given===3&&(kind!=='axle'||Number(tokens[2])<.001)&&Object.hasOwn(faces,face)){
             const [axis]=faces[face],[off]=tokens.splice(axis,1)
             if(Number(off))notices.push(id+' touches '+base.id+' '+face+', '+'xyz'[axis]+' '+off+' was left out. Two numbers belong there, '+['y and z','x and z','x and y'][axis]+'.')
           }else if([1,3].includes(given)&&kind!=='axle')throw Error('on '+base.id+' '+face+' takes two numbers, across and along that face in metres. This has '+given+'.')
@@ -400,6 +404,12 @@ export function sheet(rows,initial,shelf={},notices=[]){
           for(const l of links.filter(hasId))ops.push({op,a:l.a,b:l.b})
           links=links.filter(l=>!hasId(l))
         }else if(!tokens.length)throw Error('Name both ends of a wire.')
+        // "wire l.out m.in l.out m2.in" lists pairs. Every second name is a source again.
+        const gives=t=>{const [id,k]=t.split('.');return parts.has(id)&&partSpec(find(id)).ports[k]?.dir==='out'}
+        if(op!=='disconnect'&&tokens.length>2&&tokens.length%2&&gives(a)&&tokens.every((t,k)=>gives(t)===!!(k%2))){
+          connect(a,word())
+          while(tokens.length)connect(word(),word())
+        }
         while(tokens.length){
           const b=word()
           if(op==='disconnect'){
@@ -414,6 +424,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(op==='power'&&!sources.has(find(a).kind))throw Error(a+' is a '+find(a).kind+'. First ID must be a battery, solar or generator.')
         while(tokens.length){
           const b=word()
+          if(op==='power'&&parts.has(b)&&b!==a&&!partSpec(find(b)).ports.plus){notices.push(b+' is a '+find(b).kind+' and needs no power, it was left out.');continue}
           for(const pin of op==='power'?['plus','minus']:['mount'])connect(a+'.'+pin,b+'.'+pin)
         }
       }else if(op==='fit'){
@@ -438,11 +449,12 @@ export function sheet(rows,initial,shelf={},notices=[]){
           const [from,key]=x.split('.'),to=y.split('.')[0]
           if(from===id&&!line.includes(to)&&partSpec(find(id)).ports[key]?.type==='shaft')line.push(to)
         }
-        const fixed=id=>links.some(l=>l.a===id+'.mount'||l.b===id+'.mount')||find(id).kind==='frame'
+        // A part that an earlier fit put there is placed by its shaft, no longer by the face it was added on.
+        const fixed=id=>links.some(l=>l.a===id+'.mount'||l.b===id+'.mount')&&!placed.has(id)||find(id).kind==='frame'
         const along=line.includes(first)||line.slice(1).some(fixed)?[second]:line
         for(const id of along){
           const q=find(id),to=id===second?at:(q.at||[0,0,0]).map((v,k)=>v+by[k])
-          parts.set(id,{...q,at:to});ops.push({op:'move',id,at:to})
+          parts.set(id,{...q,at:to});ops.push({op:'move',id,at:to});placed.add(id)
         }
         connect(a,b)
       }else if(op==='remove'){

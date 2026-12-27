@@ -177,6 +177,8 @@ function skin(f,gap,n=4){
   }
   return out
 }
+// Whether a body stands where the shape would be.
+export const covers=(f,p)=>[.25,.8,1.4].some(u=>inside(f,p.x,p.y+u,p.z,.17))
 // A refusal in words, or nothing when it may stand there. `solid` tells whether something else is at a point.
 export function whyNot(s,f,{solid,closed},free){
   if(s.forms.length>=LIMIT)return 'The land holds no more shapes. Take some away first.'
@@ -192,7 +194,7 @@ export function whyNot(s,f,{solid,closed},free){
     // The other way round as well: a big shape may hold the corner of a small one, or touch it from outside.
     const mine=near(s,f.x,f.z).concat(near(s,lo[0],lo[2]),near(s,hi[0],hi[2]));if(!mine.some(o=>o!==f&&skin(o,.04).some(([x,y,z])=>inside(f,x,y,z,.03))))return 'It would float. It has to touch the ground or something that stands.'
   }
-  for(const [n,p] of Object.entries(s.people))if(!p.away&&!p.ride&&[.25,.8,1.4].some(u=>inside(f,p.x,p.y+u,p.z,.17)))return n+' is standing there.'
+  for(const [n,p] of Object.entries(s.people))if(!p.away&&!p.ride&&covers(f,p))return n+' is standing there.'
   return ''
 }
 export function addForm(s,r,tools,free){

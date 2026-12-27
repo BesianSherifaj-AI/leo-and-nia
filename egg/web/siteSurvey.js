@@ -188,8 +188,8 @@ export function missingText(m,list,s){
       return (k||'clear')+' ['+[x-m.x,y,z-m.z]+']'+(first?' ('+why.replace(/\.$/,'')+')':'')
     }
     const where=f.shape+' ['+[f.x/B-m.x,(f.y-f.h/2)/B,f.z/B-m.z].map(v=>+v.toFixed(2))+']'
-    return where+' '+why+(/float/i.test(why)?' '+below(f,s):'')
-  }).join(', ')+(list.length>5?' and '+(list.length-5)+' more.':'.')
+    return where+' '+(/float/i.test(why)?why+' '+below(f,s):String(why||'').replace(/\.$/,''))
+  }).filter((t,i,all)=>all.indexOf(t)===i).join(', ')+(list.length>5?' and '+(list.length-5)+' more.':'.')
 }
 export function below(f,s){
   const {lo,hi}=frameOf(f)

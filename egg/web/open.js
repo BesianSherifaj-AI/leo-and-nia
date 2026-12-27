@@ -23,7 +23,7 @@ import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
 import {B,REACH,cell,put,place,dig,press,closedDoor,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
 import {checkThing,thingSize,isMachine} from './things.js'
-import {addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
+import {covers,addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
 import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.js'
 import {program} from './chips.js'
 import {cook,tasteText,feelIt,foods} from './senses.js'
@@ -550,7 +550,8 @@ export function open(s,n,p,a,dt,end,k){
       if(!f)return end(!!a.ok||!a.why,(a.ok?'Put up '+a.ok+' of '+(a.count||a.ok)+' shapes':'No shape stands')+(a.why?'. '+a.why:''))
       a.count??=a.list.length
       const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
-      if(!a.arm&&(distanceTo(f,p)>3.6||zone(p)==='in')){
+      // Nobody builds a roof into their own head. Like with blocks, the builder steps out from under it first.
+      if(!a.arm&&(distanceTo(f,p)>3.6||zone(p)==='in'||covers(f,p))){
         if(!a.spot){
           const {lo,hi}=frameOf(f),mx=(lo[0]+hi[0])/2,mz=(lo[2]+hi[2])/2,base=Math.atan2(p.x-mx,p.z-mz),r=Math.hypot(hi[0]-lo[0],hi[2]-lo[2])/2+1.1
           for(const e of [0,.8,1.8])for(const o of [0,.5,-.5,1.1,-1.1,1.8,-1.8,2.6,-2.6,PI]){const c={x:mx+Math.sin(base+o+(a.sides||0))*(r+e),z:mz+Math.cos(base+o+(a.sides||0))*(r+e)};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
@@ -567,7 +568,7 @@ export function open(s,n,p,a,dt,end,k){
       if(a.t-a.at<.34)return
       p.crouch=0
       const r=addForm(s,{...f,by:n,make:a.make},formTools(s))
-      if(typeof r==='string'){if(/float|standing/.test(r)&&!f.again){a.list.push({...f,again:true});return next()}a.why=f.shape+': '+r}
+      if(typeof r==='string'){if(/float|standing/.test(r)&&!f.again){a.list.push({...f,again:true});return next()}a.why=f.shape+': '+(r===n+' is standing there.'?'I stand under it myself and found no way out.':r)}
       else{a.ok=(a.ok||0)+1;sound(s,'0,0,0','place',1);Object.assign(s.grid.shots.at(-1),{x:f.x,y:f.y,z:f.z});const m=s.minds[n]?.mood;if(m)m.create=Math.min(100,m.create+1.5)}
       return next()
     }

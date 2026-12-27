@@ -758,7 +758,7 @@ test('several helps come at once, and a machine in the hand tells its short leve
 })
 test('clearing what is empty already is told with its place, a full box is not',()=>{
   const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40}
-  put(s,site.x+4,0,site.z+4,'stone')
+  put(s,site.x+4,0,site.z+4,['stone',0,0,'Leo'])
   assert.match(runProgram(s,'Leo','remove(19,0,22,20,0,22)',{site}).out,/Already empty, no block stands at x 19\.\.20, y 0, z 22\./)
   assert.doesNotMatch(runProgram(s,'Leo','clear(3,0,3,5,2,5)',{site}).out,/Already empty/)
   assert.equal(runProgram(s,'Leo','for i in range(9): clear(20+i,0,22)',{site}).out.match(/Already empty/g).length,3)
@@ -770,4 +770,37 @@ test('a built machine keeps what the check noticed, and standing up is not the t
   assert.match(got[2][2].join('\n'),/Noted while building wet: .*Nothing feeds water into p\.inlet\. Example: fit t\.outlet p\.inlet/)
   assert.doesNotMatch(got[2][2].join('\n'),/\(optional\)/)
   assert.match(got[2][1],/Made “wet”/)
+})
+test('parts stack on each other without a frame, a turning part keeps its one bearing',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const made=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly s; add b battery 0 0 0; add p pump on b top; add v valve on p top; add s sprinkler on v top; add t tank on b front; fit t.outlet p.inlet; fit p.outlet v.inlet; fit v.outlet s.inlet; power b p v s; wire b.plus p.in v.in; test'}]})
+  assert.equal(made.ok,true,made.text);assert.match(made.text,/s is a sprinkler and needs no power, it was left out/)
+  assert.throws(()=>sheet(['add f frame','add g frame 0 0.3 0','add a axle on f top','mount g a']),/a\.mount already connected to f\.mount/)
+})
+test('a line written over is named when its part is missed, + lines go before stand',()=>{
+  const old=['new assembly v','add t tank','add p pump','fit t.outlet p.inlet','stand','test']
+  assert.throws(()=>sheet(lines('revise; 2 add b battery',old),null,{},[]),/No part t\. Line 2 was “add t tank” until your revise wrote “add b battery” there\./)
+  assert.deepEqual(lines('revise; + add b battery',old),['new assembly v','add t tank','add p pump','fit t.outlet p.inlet','add b battery','stand','test'])
+})
+test('a wheel that a shaft moved comes along again, a gap says where it lies, pairs of wires are read',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const ask=t=>workApply(s,'Leo',{rev:s.work?.drafts?.Leo?.rev||0,ops:[{op:'sheet',text:t}]})
+  const car='new assembly v; add f frame size 0.5 0.06 0.24; add w1 wheel on f bottom -0.18 0 0; add w2 wheel on f bottom 0.18 0 0; add m motor on f top 0 0 0; add l lever on f top 0.12 0 0.08; add b battery on f top -0.12 0 0; '
+  assert.equal(ask(car+'fit w1.shaft w2.shaft; fit m.shaft w1.shaft; power b m l; wire l.out m.in; test').ok,true)
+  const two=ask(car+'add m2 motor on f top 0 0 0.08; fit m.shaft w1.shaft; fit m2.shaft w2.shaft; power b m m2 l; wire l.out m.in l.out m2.in; test')
+  assert.equal(two.ok,true,two.text)
+  assert.match(ask('new assembly v; add m motor 0 0 0; add w wheel 0.3 0 0; connect m.shaft w.shaft; test').text,/on one line, so an axle 0\.27 m long would reach/)
+  assert.match(ask('new assembly v; add m motor 0 0 0; add w wheel 0 0.2 0; connect m.shaft w.shaft; test').text,/side by side, 0\.2 m apart, and one shaft is one straight line/)
+})
+test('whoever builds a roof steps out from under it, and says so when there is no way out',()=>{
+  const house=door=>{
+    const s=createWorld(),p=s.people.Leo,x0=-10,z0=56
+    for(let x=0;x<10;x++)for(let z=0;z<8;z++)for(let y=0;y<4;y++)if(y===0||x===0||z===0||x===9||z===7)if(!(door&&z===7&&(x===4||x===5)&&y>0))put(s,x0+x,y,z0+z,['stone',0,0,'Leo'])
+    Object.assign(p,{x:(x0+4.5)*.5,z:(z0+4)*.5,y:.5})
+    enqueue(s,'Leo',[{op:'forms',list:[{shape:'roof',x:(x0+5)*.5,y:2.9,z:(z0+4)*.5,w:6,h:1.8,d:5,turn:0,tilt:0,roll:0,color:'tan',mat:'wood'}]}])
+    for(let i=0;i<4000&&(p.action||p.queue.length);i++)tick(s,.05)
+    return s
+  }
+  const open=house(true);assert.equal(open.forms.length,1,JSON.stringify(open.people.Leo.last||open.log?.at(-1)))
+  const shut=house(false);assert.equal(shut.forms.length,0)
 })

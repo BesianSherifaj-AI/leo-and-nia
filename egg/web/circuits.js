@@ -130,9 +130,18 @@ function checkFit(a,b){
   if(a.p.kind==='servo'||b.p.kind==='servo'||(a.p.kind==='motor'&&b.p.kind==='motor'))bad(p.id,pin,'type','a shaft needs an axle, wheel or steering mount')
   const axis=q=>rotate(q.port.axis,q.p.rot),point=(q,r)=>sum(q.p.at,rotate(shaftPoint(q.port,r.pin,q.p.size),q.p.rot))
   const gap=dist(point(a,b),point(b,a)),align=Math.abs(dot(axis(a),axis(b)))
-  if(gap>.003||align<.999)bad(p.id,pin,'fit','shaft gap '+digits(gap)+' m to '+other.p.id+'.'+other.pin+', axis angle '+digits(Math.acos(Math.min(1,align))*180/Math.PI)+' degrees. Limits 0.003 m and 2.56 degrees')
+  if(gap>.003||align<.999){
+    // Where the gap lies says what would close it: along the shaft an axle, beside it none.
+    const to=point(b,a).map((v,i)=>v-point(a,b)[i]),along=Math.abs(dot(to,axis(a))),beside=Math.sqrt(Math.max(0,gap*gap-along*along))
+    const lies=align<.999?'':beside>.003?' They lie side by side, '+digits(beside)+' m apart, and one shaft is one straight line.':' They lie on one line, so an axle '+digits(along)+' m long would reach from one to the other.'
+    bad(p.id,pin,'fit','shaft gap '+digits(gap)+' m to '+other.p.id+'.'+other.pin+', axis angle '+digits(Math.acos(Math.min(1,align))*180/Math.PI)+' degrees. Limits 0.003 m and 2.56 degrees.'+lies)
+  }
 }
 const powerPin=p=>p.type==='power'||p.type==='return'
+// Whatever stands still can hold several parts, as physics joins them into one body. A turning part has one bearing.
+export function holdsMany(part){
+  return part.kind==='frame'||motors.has(part.kind)||['servo','generator'].includes(part.kind)||!Object.values(partSpec(part).ports).some(q=>q.type==='shaft')
+}
 const required=new Set(['motor','servo','lamp','speaker','screen','transmitter'])
 function inspect(data,shelf,showSpare=false){
   if(!Array.isArray(data?.parts)||data.parts.length>64)bad('','','count','expected up to 64 parts, got '+data?.parts?.length)
@@ -184,7 +193,7 @@ function inspect(data,shelf,showSpare=false){
     else bad(u.p.id,u.pin,'type',x.type+' '+x.dir+' cannot connect to '+b+' '+y.type+' '+y.dir)
     for(const [name,q,peer] of [[a,u,b],[b,v,a]]){
       const {port,p,pin}=q,neighbours=connected.get(name)??[]
-      if(neighbours.length&&port.type!=='fluid'&&!powerPin(port)&&!(port.type==='mount'&&p.kind==='frame')&&!(port.type==='signal'&&port.dir==='out'))bad(p.id,pin,'occupied','already connected to '+neighbours[0])
+      if(neighbours.length&&port.type!=='fluid'&&!powerPin(port)&&!(port.type==='mount'&&holdsMany(p))&&!(port.type==='signal'&&port.dir==='out'))bad(p.id,pin,'occupied','already connected to '+neighbours[0])
       neighbours.push(peer);connected.set(name,neighbours)
     }
     return {a,b}
@@ -211,9 +220,9 @@ function inspect(data,shelf,showSpare=false){
     if(['sprinkler','tap','waterPiston','airPiston'].includes(p.kind)&&!connected.has(p.id+'.inlet'))
       faults.push(fault(p.id,'inlet','dry',p.id+' needs fluid. Connect a pump or tank outlet to '+p.id+'.inlet.'))
   }
-  if(showSpare)for(const p of list)if(['pipe','valve'].includes(p.kind)&&!connected.has(p.id+'.inlet')){
+  if(showSpare)for(const p of list)if(['pipe','valve','pump'].includes(p.kind)&&!connected.has(p.id+'.inlet')&&(p.kind!=='pump'||list.some(q=>['sprinkler','tap','waterPiston'].includes(q.kind)))){
     const from=list.filter(q=>q!==p&&specs.get(q.id).ports.outlet?.type==='fluid').map(q=>q.id+'.outlet').find(name=>!connected.has(name))
-    faults.push(fault(p.id,'inlet','spare','Nothing feeds water into '+p.id+'.inlet.'+(from?' Example: fit '+from+' '+p.id+'.inlet':'')))
+    faults.push(fault(p.id,'inlet','spare','Nothing feeds water into '+p.id+'.inlet'+(p.kind==='pump'?', it pumps air.':'.')+(from?' Example: fit '+from+' '+p.id+'.inlet':'')))
   }
   if(showSpare&&list.some(p=>motors.has(p.kind)))for(const p of list)if(['wheel','tyre'].includes(p.kind)&&!connected.has(p.id+'.shaft')&&!connected.has(p.id+'.through'))
     faults.push(fault(p.id,'shaft','spare',p.id+' is on no shaft. It rolls freely, no motor turns it.'))
