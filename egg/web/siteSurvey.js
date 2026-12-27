@@ -125,7 +125,7 @@ export function survey(s,m,blocks,ways){
       let run=null
       for(let k=0;k<len;k++){
         const i=start+k*along,j=i-step
-        if(insideRoom[i]||!covered[j]||insideRoom[i+step]||walls[i+step]||walls[i]){run=null;continue}
+        if(insideRoom[i]||!insideRoom[j]||insideRoom[i+step]||walls[i+step]||walls[i]){run=null;continue}
         let base=floor[j],h=0,hasDoor=false,closed=false
         if(vox[i]&wall&&base===0){run=null;continue}
         const outside=i+step
@@ -138,17 +138,20 @@ export function survey(s,m,blocks,ways){
         // Without a lintel it counts when a wall stands on both sides of the gap.
         const jamb=dir=>{for(let q=k+dir,t=0;q>=0&&q<len&&t<16;q+=dir,t++)if(walls[start+q*along])return true;return false}
         if(h<4||high[i]<base+4&&!(jamb(-1)&&jamb(1))){run=null;continue}
-        if(!run){run={side,w:0,h,hasDoor,closed,cells:[]};sides.push(run)}
-        run.cells.push([i%stride-1,Math.floor(i/stride)-1]);run.w++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor;run.closed||=closed
+        if(!run){run={side,w:0,h,hasDoor,closed,bare:0,cells:[]};sides.push(run)}
+        run.cells.push([i%stride-1,Math.floor(i/stride)-1]);run.w++;if(!covered[j])run.bare++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor;run.closed||=closed
       }
     }
   }
   ways?.push(...sides)
+  // Where it is, in the numbers of this ground: x 19..22, z 25.
+  const range=cells=>[0,1].map(k=>{const v=cells.map(c=>c[k]),a=Math.min(...v),b=Math.max(...v);return 'xz'[k]+' '+a+(b>a?'..'+b:'')}).join(', ')
+  const bare=[...open].map(i=>[i%stride-1,Math.floor(i/stride)-1])
   const holes=groups(open,stride),panes=groups(windows,stride,n)
   return count(sides.length,'opening')+' to walk through'+(sides.length?': '+sides.slice(0,6).map(o=>
-    o.w+' wide, '+(o.h>TOP-8?'open above':o.h+' tall')+', '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')).join(' '):'.')+
+    o.w+' wide, '+(o.h>TOP-8?'open above':o.h+' tall')+', '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')+' At '+range(o.cells)+'.'+(o.bare===o.w?' No roof behind it.':'')).join(' '):'.')+
     ' Inside '+space+' floor cells, '+under+' covered. Roof '+(space?Math.round(100*under/space)+'%':'unmeasured')+
-    ', '+count(holes,'gap')+' ('+(space-under)+' cells). '+count(panes,'window')+' of glass.'
+    ', '+count(holes,'gap')+' ('+(space-under)+' cells)'+(bare.length?' at '+range(bare):'')+'. '+count(panes,'window')+' of glass.'
 }
 
 // The hand names the cell and what was wrong there, e.g. "At 3,1,60 Nia is standing there."
