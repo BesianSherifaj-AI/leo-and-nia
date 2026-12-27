@@ -11,6 +11,7 @@ import {profile,openDesk} from './deskstate.js'
 import {openModel} from './modeller.js'
 import {menu,help,publish,shellCommand,shellDoc} from './deskshell.js'
 import {split,find} from './deskdrive.js'
+import {workshopHelp} from './workshopHelp.js'
 import {guide,glance,games,titles,skyNow,jobs,appList,recipients,workshopStatus,brief} from './deskglance.js'
 
 const guides=/^(?:help|tools?|docs?|ops|actions?|commands?|api|\?)$/i
@@ -82,6 +83,8 @@ export function openApp(s,by,app,body=''){
 function dispatch(s,by,p,app,body){
   const literal=body.startsWith('/')
   let input=literal?body.slice(1):body
+  const about=app==='workshop'?workshopHelp(input):''
+  if(about)input=''
   if(guides.test(input.trim())||!literal&&!input.trim())input=''
   else if(literal&&!input.trim())throw Error('Missing desktop command.')
   const [op,arg]=split(input)
@@ -97,7 +100,7 @@ function dispatch(s,by,p,app,body){
   }
   const system=shellApps.includes(app)||literal&&!(writers.includes(app)&&op==='page')||
     writers.includes(app)&&app!=='notes'&&['open','share'].includes(op)
-  let message=''
+  let message=about||''
   body=input
   if(input)validate(p,app,op,arg,system,literal)
   if(system&&input){

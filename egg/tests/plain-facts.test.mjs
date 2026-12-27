@@ -1,3 +1,4 @@
+import {partHelp} from '../web/workshopHelp.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,enqueue,tick} from '../web/engine.js'
@@ -19,7 +20,7 @@ import {makerInput,controlReading} from '../web/makerInput.js'
 import {put,press,cell} from '../web/grid.js'
 import {siteReading,settle,powerText} from '../web/agent.js'
 import {begin,next,finishDoing,targetsByActivity} from '../web/agenda.js'
-import {partSpec} from '../web/circuits.js'
+import {partSpec,parts as machineParts} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
@@ -710,4 +711,16 @@ test('closing a valve is understood at the desk, on the test stand and with a st
     assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:s.work.drafts.Leo.rev,ops:[{op:'sheet',text}]}})?.action,{op:'control',thing:'t1',part:'v',value:0},text)
   const flow=()=>{for(let i=0;i<8;i++)tick(s,.05);return s.work.devices.t1.signals.n.flowLps}
   assert.ok(flow()>.02);setControl(s,'t1','v',0);assert.equal(flow(),0)
+})
+test('help in the workshop lists every part and explains one, a loose lever is called loose',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const all=openApp(s,'Leo','workshop','help')
+  for(const kind of Object.keys(machineParts)){assert.ok(all.includes(' '+kind),kind);assert.doesNotMatch(partHelp(kind),/undefined|NaN/)}
+  for(const t of ['ops','list kinds','help devices','?'])assert.equal(openApp(s,'Leo','workshop',t),all,t)
+  assert.match(openApp(s,'Leo','workshop','help sprinkler'),/^sprinkler ·.*0\.028 litres a second.*inlet \(water in\)\. Needs no power/)
+  assert.match(openApp(s,'Leo','workshop','help valve'),/Has a hand handle on the built machine, 0 closed, 1 open\. Settings: set ID open NUMBER/)
+  assert.match(openApp(s,'Leo','workshop','help rocket'),/^No part is called rocket\./)
+  const thing=links=>({id:'t1',parts:[{id:'m',kind:'motor'},{id:'l',kind:'lever'}],links})
+  assert.match(untouched(thing([])),/l is wired to no other part, so moving it does nothing yet\..*wire l\.out m\.in; test; save; build/)
+  assert.match(untouched(thing([{a:'l.out',b:'m.in'}])),/l is still at 0 until moved/)
 })

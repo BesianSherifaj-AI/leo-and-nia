@@ -1,0 +1,40 @@
+// What the workshop answers to "help", taken from the parts themselves.
+import {parts,partSpec,settingsOf} from './circuits.js'
+import {controls,sources} from './machineKit.js'
+
+const asks=/^(?:(?:list|show|all|available)\s+)?(help|man|tools?|docs?|ops|operations|actions?|commands?|api|kinds?|parts?|components?|devices?|library|catalogue|catalog|list|\?)(?:\s+([\w ,.-]{1,60}))?$/i
+const filler=/\b(?:about|all|kinds?|of|on|for|the|parts?|devices?|components?|tools?|workshop|assembly|sheet|commands?|list)\b/gi
+const words={
+  Lps:v=>v+' litres a second at most',litres:v=>'holds '+v+' litres',kPa:v=>v+' kPa',maxNm:v=>v+' N m at most',
+  radSec:v=>v+' rad/s at full speed',J:v=>v+' joules',rangeM:v=>'range '+v+' m',lumens:v=>v+' lumens',ratio:v=>'ratio '+v,
+}
+const socket=(name,p)=>p.type==='fluid'?name+' (water '+p.dir+')':p.type==='signal'?name+' (signal '+p.dir+')':
+  p.type==='shaft'?name+' (shaft)':p.type==='usb'?name+' (USB)':''
+const small=n=>Number(n.toPrecision(3))
+
+function kindOf(text){
+  const t=text.toLowerCase().replace(/[\s_-]/g,'')
+  return Object.keys(parts).find(k=>k.toLowerCase()===t||k.toLowerCase()+'s'===t)||(t==='tire'?'tyre':undefined)
+}
+export function partHelp(kind){
+  const d=partSpec({kind}),r=d.ratings
+  const sockets=Object.entries(d.ports).map(([name,p])=>socket(name,p)).filter(Boolean)
+  const facts=Object.keys(words).filter(k=>r[k]).map(k=>words[k](small(r[k])))
+  const keys=settingsOf(kind).filter(k=>k!=='kg')
+  return kind+' · '+d.size.map(v=>small(v*100)).join(' x ')+' cm, '+small(d.kg)+' kg'+(facts.length?', '+facts.join(', '):'')+'. '
+    +(sockets.length?'Sockets: '+sockets.join(', ')+'. ':'No sockets, only mounted. ')
+    +(sources.has(kind)?'Gives power: power ID and the parts it feeds. ':
+      controls.has(kind)?'Fed through the part it steers. ':r.A?'Needs power from a battery. ':'Needs no power. ')
+    +(controls.has(kind)?'Moved by hand on the built machine. ':['valve','tap'].includes(kind)?'Has a hand handle on the built machine, 0 closed, 1 open. ':'')
+    +(keys.length?'Settings: '+keys.map(k=>'set ID '+k+' NUMBER').join(', ')+'.':'')
+}
+export function workshopHelp(text){
+  const m=asks.exec(String(text).trim())
+  if(!m)return
+  const about=(m[2]||'').replace(filler,' ').replace(/[,.]/g,' ').trim().split(/\s+/).filter(Boolean)
+  const known=[...new Set((kindOf(about.join(''))?[about.join('')]:about).map(kindOf).filter(Boolean))].slice(0,4)
+  if(known.length)return known.map(partHelp).join('\n')
+  return (about.length?'No part is called '+about.join(' ')+'. ':'')
+    +'A sheet has one command per line or between ; signs. new assembly NAME · add ID KIND on OTHER_ID top (or bottom, left, right, front, back) · fit A.shaft B.shaft or A.outlet B.inlet · power BATTERY_ID ID ID · wire A.out B.in · set ID KEY NUMBER · stand [ID NUMBER] runs it for one second as a private test · test checks the connections · save · build.\n'
+    +'Kinds: '+Object.keys(parts).join(' ')+'.\nhelp KIND tells its sockets, power and settings.'
+}

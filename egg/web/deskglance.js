@@ -44,7 +44,7 @@ const commands={
   map:'find place or person (east, south in metres)',
   wiki:'read article · write text · save name · open name · copy · paste',
   model:'Use model steps such as model build. No text command here.',
-  workshop:'Use a workshop sheet (new, add, fit, test, save, build) or edit lines on a refused sheet.',
+  workshop:'Use a workshop sheet (new, add, fit, test, save, build) or edit lines on a refused sheet. help lists the parts, help KIND one of them.',
   monitor:'Live readings only.',sky:'Weather view only.',printer:'Queue only. Use the build tools to print.'
 }
 export const guide=app=>commands[app]||help[app]
