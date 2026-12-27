@@ -1,5 +1,6 @@
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
+import {lookup as substanceInfo} from './material-data.js'
 import {campfire,pond,solids,landmarks,plot,boardSpots,surfaces,land,trees} from './places.js'
 import {zone} from './nav.js'
 import {hearing} from './band.js'
@@ -70,7 +71,7 @@ export function standsOn(s,p){
   if(p.seated)return 'the wooden bench under you';if(p.ride)return 'the seat under you'
   const z=zone(p);if(z==='in')return Math.abs(p.x-plot.x)<plot.half&&Math.abs(p.z-plot.z)<plot.half?'a soft carpet under your feet':'a wooden floor under your feet';if(z==='deck')return 'wooden boards under your feet'
   const c=p.y>.1&&cell(s,Math.floor(p.x/B),Math.floor(p.y/B+.02)-1,Math.floor(p.z/B)),f=p.y>.04&&!c&&shapesNear(s,p.x,p.z).find(f=>inside(f,p.x,p.y-.04,p.z,.06))
-  if(c)return (soil[c[0]]||'a hard painted block')+' under your feet';if(f)return stuff[f.mat]+' under your feet'
+  if(c)return (soil[c[0]]||kinds[c[0]]?.sample&&kinds[c[0]].name||'a hard painted block')+' under your feet';if(f)return (stuff[f.mat]||substanceInfo(f.mat,s)?.name||'a solid shape')+' under your feet'
   return s.sky.weather==='snow'?'crunching snow under your feet':(s.sky.weather==='rain'?'wet ':'soft ')+'grass under your feet'
 }
 function hands(s,p){

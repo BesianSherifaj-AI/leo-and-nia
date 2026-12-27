@@ -4,6 +4,7 @@ Nothing here is a script. A decision is a short list of small steps that the eng
 measures. Orders from the host arrive as tasks that must be done. Wishes from other residents are
 offers, and the resident decides."""
 import re
+import ability_material
 import json
 
 import manual
@@ -246,6 +247,7 @@ def steps_schema(c, *, listed=False):
             add("put on", where=one(TOPS))
         add("put in chest", what=words(24), count=number(0, 600))
         add("take from chest", what=words(24), count=number(0, 600))
+        add("material", recipe=words(2048))
         add("examine", what=one(anything))
         labels = names("labels")
         if labels:
@@ -395,6 +397,8 @@ def _check_references(c, steps):
     edible = c.get("foodNames", ["apple", "orange"])
     for step in steps:
         op = step["do"]
+        if op == "material":
+            ability_material.checked(step)
         if op == "control":
             ids = list(dict.fromkeys(p["thing"] for p in c.get("controls", []) if p["part"] == step["part"]))
             step["thing"] = _resolve(c, op, "thing", step["thing"], ids)
@@ -537,7 +541,7 @@ def request(kind, c):
                 "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c) +
                 "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_material.SUMMARY, text, fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
         text = ("Task: " + _text(c, "task", 900) +
                 "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
@@ -553,7 +557,7 @@ def request(kind, c):
             if evidence:
                 fields["verified"] = one(list(evidence))
                 text += " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.45 if order else .8, tokens=2100)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_material.SUMMARY, text, fields, dict(temperature=.45 if order else .8, tokens=2100)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
         wishes = [int(w) for w in c.get("wishIds") or []][:4]

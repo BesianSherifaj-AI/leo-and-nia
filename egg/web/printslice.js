@@ -1,11 +1,12 @@
 // One coloured mesh serves on the machine, on the tray and in a hand. The
 // slice is taken from its actual triangles, including holes and separate parts.
+import {material,knownSurface} from './materials.js'
 import * as T from './vendor/three.module.min.js'
 import * as blocks from './blocks.js'
 import {vehicleKit,vehicleMounts} from './vehiclekit.js'
 import {easedBox} from './masonry.js'
 import {kinds} from './grid.js'
-import {colours} from './forms.js'
+import {colours,materials} from './forms.js'
 import {solidGeometry,printForm} from './shapes3d.js'
 import {machineView} from './workview.js'
 import {isMachine} from './things.js'
@@ -97,7 +98,8 @@ export function printGeometry(a,kit={},span=a.span){
     }
     for(const f of a.forms){
       const rot=[f.tilt||0,-(f.turn||0),f.roll||0].map(x=>x*pi/180)
-      add(printForm(f,a.assets),colours[f.color],[f.x*2,f.y*2,f.z*2],[f.w*2,f.h*2,f.d*2],[...rot,'YXZ'])
+      const tint=!materials.includes(f.mat)&&knownSurface(f.mat)?.color||colours[f.color]
+      add(printForm(f,a.assets),tint,[f.x*2,f.y*2,f.z*2],[f.w*2,f.h*2,f.d*2],[...rot,'YXZ'])
     }
   }else if(isMachine(a.thing)){
     const machine=machineView(new T.Group(),a.thing,a.assets)
@@ -212,9 +214,13 @@ function layerCap(loops,y){
   g.computeVertexNormals();return g
 }
 export function sliceMaterial(){
-  const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.44,metalness:.16,side:T.DoubleSide})
+  const m=material('pla',{color:0xffffff,scale:.15,indoor:true}).clone()
+  m.vertexColors=true;m.side=T.DoubleSide
+  m.customProgramCacheKey=()=> 'egg-print-slice-1'
+  const finish=m.onBeforeCompile.bind(m)
   const plane=m.userData.plane={value:100},heat=m.userData.heat={value:1}
   m.onBeforeCompile=q=>{
+    finish(q)
     q.uniforms.plane=plane;q.uniforms.heat=heat
     q.vertexShader='varying float buildY;\n'+q.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbuildY=position.y;')
     q.fragmentShader='varying float buildY;uniform float plane,heat;\n'+q.fragmentShader

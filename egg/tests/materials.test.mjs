@@ -81,7 +81,7 @@ try {
   assert.equal(bank.base.colorSpace,T.SRGBColorSpace)
   assert.equal(bank.normal.colorSpace,T.NoColorSpace)
   assert.equal(bank.base.wrapS,T.RepeatWrapping)
-  assert.equal(bank.base.image.depth,48)
+  assert.equal(bank.base.image.depth,56)
   assert.equal(shader.uniforms.surfaceBase.value,bank.detail.base)
   assert.equal(material('marble').surfaceUniforms.surfaceLayer.value,1)
   const medium=setMaterialQuality('medium')
@@ -97,7 +97,7 @@ try {
   const high=setMaterialQuality('high')
   workers[3].complete()
   const close=await high
-  assert.equal(close.base.image.depth,48)
+  assert.equal(close.base.image.depth,56)
   assert.equal(close.detail.base.image.width,512)
   assert.equal(close.detail.base.image.depth,8)
   assert.equal(material('plank').surfaceUniforms.surfaceBase.value,close.detail.base)

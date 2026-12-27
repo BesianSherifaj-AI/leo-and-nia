@@ -1,5 +1,6 @@
 import {runPace} from './gait.js'
 import {minDuration} from './limits.js'
+import {materialCommand} from './substances.js'
 import {pivot,stance,knob} from './eyepiece.js'
 import {typeHands} from './deskpose.js'
 import {jumpStart,jumpResult} from './movementReport.js'
@@ -24,7 +25,7 @@ const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Mat
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
 import {placeCommand} from './plans.js'
 import {isLocked} from './locks.js'
-export const openOps=['editor','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+export const openOps=['editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -48,6 +49,7 @@ export function openStep(s,a){
     if(a.turn)step.turn=a.turn
   }
   if(a.op==='forms'){if(!Array.isArray(a.list)||!a.list.length||a.list.length>80)throw Error('Name one to eighty shapes.');step.list=a.list.map(checkForm);if(a.make)step.make=a.make}
+  if(a.op==='material')step.recipe=typeof a.recipe==='string'?a.recipe.slice(0,2048):a.recipe
   if(a.op==='examine')step.name=text(a.name,40)
   if(a.op==='cook'){step.put=(Array.isArray(a.put)?a.put:[]).map(k=>text(k,16)).filter(k=>foods[k]).slice(0,6);if(!step.put.length)throw Error('Nothing for the pot.');step.dish=text(a.dish,30);step.seconds=num(a.seconds,5,120,30);step.eat=!!a.eat}
   if(a.op==='scope'){step.az=num(a.az,0,360,0);step.alt=num(a.alt,-10,90,20);step.fov=num(a.fov,.05,40,8);step.name=text(a.name,40)}
@@ -170,6 +172,7 @@ export function open(s,n,p,a,dt,end,k){
     const r=placeCommand(s,n,a.cmd);if(!r.hand)return end(r.ok,r.text)
     Object.assign(a,{op:'forms',list:r.hand,make:r.make,plan:true})
   }
+  if(a.op==='material'){const r=materialCommand(s,n,a.recipe);return end(r.ok,r.text)}
   if(a.op==='control'){
     const {thing:id,part,value}=a,t=byId(s,id)
     const set=()=>bench.control(s,n,id,part,value)
