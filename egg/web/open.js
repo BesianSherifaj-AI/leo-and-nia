@@ -27,7 +27,8 @@ import {checkThing,thingSize,isMachine} from './things.js'
 import {covers,addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
 import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.js'
 import {program} from './chips.js'
-import {cook,tasteText,feelIt,foods} from './senses.js'
+import {cook,tasteText,feelIt,foods,sightLine} from './senses.js'
+import {spend,drain,refusal,restoreFocus} from './powers.js'
 import {marksOn} from './board.js'
 import {machineFacts} from './machineFacts.js'
 import {telescope,refreshSky,follow,inSky} from './clock.js'
@@ -41,7 +42,8 @@ import {soundMade,useMadeLibrary} from './imports.js'
 import {isLocked} from './locks.js'
 import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
-export const openOps=['hair','arena','phone','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+import {animalCommand} from './animals.js'
+export const openOps=['hair','arena','phone','garage','road','editor','material','control','animal','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -56,9 +58,11 @@ export function openStep(s,a){
   if(a.op==='arena')step.command=text(a.command,220)
   if(a.op==='editor')step.cmd=a.cmd
   const to=point(a.to)||text(a.to??a.target,40);if(to)step.to=to
+  if(a.op==='go'&&a.how!==undefined){if(!['walk','run','fly','teleport'].includes(a.how))throw Error('Go how must be walk, run, fly or teleport.');step.how=a.how;step.run=a.how==='run'}
+  if(a.op==='go'&&a.height!==undefined)step.height=num(a.height,.5,25,5)
   if(typeof to==='string'&&s.people[to])step.target=to
   for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
-  for(const k of ['run','left','force','reverse','standing'])if(a[k])step[k]=true
+  for(const k of ['run','left','force','reverse','standing'])if(a[k]&&!(a.op==='go'&&a.how))step[k]=true
   if(a.op==='type'&&['leo','nia'].includes(a.pc))step.pc=a.pc
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
   if(step.kind==='hug'&&a.pats)step.pats=Math.round(num(a.pats,0,2,0))
@@ -74,6 +78,7 @@ export function openStep(s,a){
   if(a.op==='examine')step.name=text(a.name,40)
   if(a.op==='cook'){step.put=(Array.isArray(a.put)?a.put:[]).map(k=>text(k,16)).filter(k=>foods[k]).slice(0,6);if(!step.put.length)throw Error('Nothing for the pot.');step.dish=text(a.dish,30);step.seconds=num(a.seconds,5,120,30);step.eat=!!a.eat}
   if(a.op==='scope'){step.az=num(a.az,0,360,0);step.alt=num(a.alt,-10,90,20);step.fov=num(a.fov,.05,40,8);step.name=text(a.name,40)}
+  if(a.op==='animal'){step.animal=text(a.animal||a.target,40);step.action=text(a.action,12);step.word=text(a.word,32);step.food=text(a.food,16)}
   if(a.op==='unform')step.ids=(a.ids||[]).slice(0,200).map(String)
   if(a.op==='label'){step.text=String(a.text??'').slice(0,4000);step.name=text(a.name,30)}
   if(['store','fetch'].includes(a.op)){step.what=text(a.what,40);step.count=num(a.count,0,4000,0)}
@@ -179,6 +184,82 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
 }
 const face=(p,to,dt,k,rate=5)=>{const d=wrap(angle(p,to)-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*rate,dt*rate));k.rest(p);return Math.abs(d)<.07}
 const lookAt=(p,to,dt)=>{const v=Math.atan2((to.y??1)-(p.y+1.6-p.crouch),Math.max(.3,dist(p,to)));p.pitch+=clamp(clamp(v,-1.2,1)-p.pitch,-dt*3,dt*3)}
+function standingSpot(s,n,k,at,radius=12){
+  for(const r of [0,.35,.65,1,1.5,2.2,3.2,4.5,6,8,10,12]){if(r>radius)continue;const count=r?16:1
+    for(let i=0;i<count;i++){
+      const q=r?{x:at.x+Math.sin(i*PI/8)*r,z:at.z+Math.cos(i*PI/8)*r}:{x:at.x,z:at.z},y=floorAt(s,q.x,q.z,0)
+      if(k.blocked(s,n,q.x,q.z,y,true))continue
+      if(Object.entries(s.people).some(([who,b])=>who!==n&&!b.away&&Math.abs((b.y||0)-y)<1.6&&Math.hypot(b.x-q.x,b.z-q.z)<.62))continue
+      return {x:q.x,z:q.z,y}
+    }
+  }
+  return null
+}
+function teleportGo(s,n,p,a,dt,end,k,t){
+  const fail=why=>end(false,why),point=typeof a.to==='object'||typeof a.to==='string'&&/^\s*\(?\s*-?\d+(?:\.\d+)?\s*[,;\s]\s*-?\d+(?:\.\d+)?\s*\)?\s*$/.test(a.to)
+  if(point){const y=floorAt(s,t.x,t.z,0)+1.25;if(!sightLine(s,n).sees({x:t.x,y,z:t.z}))return fail('That spot is not visible now.')}
+  if(s.locked&&zone(p)!==zone(t))return fail('The door is locked; that destination is on the other side.')
+  const spot=standingSpot(s,n,k,t)
+  if(!spot)return fail('There is no free standing spot within 12 m of '+t.name+'.')
+  const distance=dist(p,spot),paid=spend(s,n,'teleport',{distance})
+  if(!paid.ok)return fail(refusal(paid))
+  const from={x:p.x,y:p.y,z:p.z}
+  Object.assign(p,{x:spot.x,y:spot.y,z:spot.z,vy:0,air:false})
+  p.teleportEffect={from,to:{x:p.x,y:p.y,z:p.z},until:s.time+.65}
+  k.rest(p)
+  return end(true,'Teleported to a free place beside '+t.name+' ('+round(distance)+' m away)')
+}
+function flightGo(s,n,p,a,dt,end,k,t){
+  const fail=why=>end(false,why),source=zone(p),destination=zone(t)
+  if(destination==='in'&&source==='in'){a.how='walk';a.run=false;return null}
+  if(destination==='in')return fail('Flight cannot pass through the Egg wall. Use how walk to enter through the door.')
+  if(source==='in'&&!a.flyExit){
+    if(s.locked)return fail('The door is locked; flight cannot start inside the Egg.')
+    const door={x:0,z:7.35},there=walk(s,n,p,a,door,.24,dt,k,walkPace)
+    if(there===false)return fail('Could not reach the open doorway before taking off. '+(p.touch||''))
+    if(!there)return
+    a.flyExit=true;delete a.legs;delete a.way
+    return
+  }
+  if(!a.fly){
+    const landing=standingSpot(s,n,k,t)
+    if(!landing)return fail('There is no free standing place within 12 m of '+t.name+'.')
+    const paid=spend(s,n,'flyTakeoff')
+    if(!paid.ok)return fail(refusal(paid))
+    a.fly={phase:'rise',height:clamp(a.height||5,.5,25),landing};p.flying=true;p.air=true;p.vy=0
+  }
+  const f=a.fly
+  if(f.phase!=='land'){
+    const paid=drain(s,n,'fly',dt)
+    if(!paid.ok){f.phase='land';f.energyEnded=true;f.landing=standingSpot(s,n,k,p)||f.landing}
+  }
+  if(f.phase==='rise'){
+    const ground=floorAt(s,p.x,p.z,0),target=ground+f.height
+    p.y=Math.min(target,p.y+7*dt);p.vy=0;p.air=true
+    if(p.y>=target-.01)f.phase='cruise'
+    return
+  }
+  if(f.phase==='cruise'){
+    const ground=floorAt(s,p.x,p.z,0);p.y=ground+f.height;p.vy=0;p.air=true
+    const there=walk(s,n,p,a,f.landing,.2,dt,k,7)
+    if(there===false){f.phase='land';f.energyEnded=true;f.reason='No clear air route; flight ended safely.';f.landing=standingSpot(s,n,k,p)||f.landing}
+    else if(there){f.phase='land';f.arrived=true}
+    return
+  }
+  const spot=f.landing||standingSpot(s,n,k,p)
+  if(!spot){f.landing=standingSpot(s,n,k,p,24);return}
+  if(dist(p,spot)>.24){
+    const there=walk(s,n,p,a,spot,.18,dt,k,walkPace)
+    if(there===false){f.landing=standingSpot(s,n,k,p,24);f.reason='The landing spot became blocked.';return}
+    if(!there)return
+  }
+  p.y=Math.max(spot.y,p.y-7*dt);p.vy=0;p.air=true
+  if(p.y>spot.y+.015)return
+  Object.assign(p,{x:spot.x,y:spot.y,z:spot.z,vy:0,air:false,flying:false});delete a.fly;k.rest(p)
+  if(f.arrived)return end(true,'Arrived at '+t.name+' by flight')
+  const away=round(dist(p,t))
+  return fail((f.reason||'Energy ran out')+' Landed safely '+away+' m from '+t.name+'.')
+}
 // Which joint angles stretch one arm exactly towards a point.
 export function aimJoints(p,side,to){
   const sign=side==='left'?-1:1,dx=to.x-p.x,dz=to.z-p.z,c=Math.cos(p.yaw),q=Math.sin(p.yaw)
@@ -245,15 +326,28 @@ export function open(s,n,p,a,dt,end,k){
     p.crouch=a.bend
     return end(true,a.result)
   }
-  const fail=why=>end(false,why),run=a.run?3.3:walkPace
+  const fail=why=>end(false,why)
+  let run=a.run?3.3:walkPace
   if((p.seated||p.sitProgress)&&!(p.seated==='computer'&&a.op==='type')&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
   if(p.ride&&!(a.op==='ride'&&a.begin)&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
   if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false;p.crouch=0}
+  if(a.run){const paid=drain(s,n,'run',dt);if(!paid.ok){a.run=false;a.runEnded=true;a.runDisabled=!!paid.disabled;run=walkPace}}
   switch(a.op){
+    case 'animal':{
+      const target=s.wildlife?.list?.find(q=>q.id===a.animal||q.name.toLowerCase()===String(a.animal||'').toLowerCase())
+      if(!target)return fail('No animal named “'+String(a.animal||'').slice(0,40)+'” is here.')
+      const radius=['call','tell'].includes(a.action)?12:1.45
+      if(dist(p,target)>radius){const there=walk(s,n,p,a,target,radius,dt,k);if(there===false)return fail('No open path to '+target.name);if(!there)return}
+      const result=animalCommand(s,n,{action:a.action,animal:target.id,word:a.word,food:a.food,item:p.held||p.heldLeft})
+      if(result.ok)restoreFocus(s,n,'animal',1)
+      return end(result.ok,result.text)
+    }
     case 'garage':case 'road':return fitting(s,n,a,end)
     case 'go':{
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')
       if(t.who===n)return fail('That is me')
+      if(a.how==='teleport')return teleportGo(s,n,p,a,dt,end,k,t)
+      if(a.how==='fly'){const result=flightGo(s,n,p,a,dt,end,k,t);if(a.how==='fly')return result}
       // Something on a board's tray is reached from the front of that board.
       if(!a.edge&&!t.who)for(const b of boardSpots)if(Math.hypot(t.x-b.x,t.z-b.z)<2.6){const c=Math.cos(b.yaw),q=Math.sin(b.yaw),u=(t.x-b.x)*c+(t.z-b.z)*q,v=(t.z-b.z)*c-(t.x-b.x)*q;if(Math.abs(u)<2&&Math.abs(v-.13)<.3){a.edge={...k.standAt(b,clamp((u+.2)/4+.5,.08,.92))};break}}
       // Furniture has free edges. Walk to the nearest one that is open.
@@ -280,7 +374,7 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.gate)lookAt(p,t,dt)
       if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
       else if(dist(p,t)>.3&&!face(p,t,dt,k))return
-      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':''))
+      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':'')+(a.runEnded?(a.runDisabled?'. Running is off in host settings; continued on foot.':'. Energy ran out; continued on foot.'):''))
     }
     case 'follow':{
       const t=whereIs(s,n,a.to);a.limit=1e9
@@ -624,10 +718,13 @@ export function open(s,n,p,a,dt,end,k){
         const need={};for(const q of a.put)if(!['water','salt','sugar','pepper'].includes(q))need[q]=(need[q]||0)+1
         for(const [q,c] of Object.entries(need)){const fruit=['apple','orange'].includes(q)&&s.items[q]&&!s.items[q].hidden&&!owned(s,q)?1:0;if((s.pantry?.[q]||0)+fruit<c)return fail('There is not enough '+q+' in the kitchen')}
         for(const [q,c] of Object.entries(need))for(let i=0;i<c;i++){if(s.pantry?.[q]>0)s.pantry[q]--;else s.items[q].hidden=s.time+240}
-        a.began=a.t;s.pot={parts:a.put,by:n,at:s.time,seconds:a.seconds,state:'raw'};s.heavy++
+        a.began=a.t;delete a.workElapsed;s.pot={parts:a.put,by:n,at:s.time,seconds:a.seconds,state:'raw'};s.heavy++
       }
-      const t=a.t-a.began
-      stir(p,a,t,dt)
+      const handDt=k.workDelta(s,n,dt)
+      if(a.workElapsed==null)a.workElapsed=Math.max(0,a.t-a.began)
+      else a.workElapsed+=handDt
+      const t=a.workElapsed
+      stir(p,a,t,handDt)
       s.pot.state=cook(a.put,t).state
       if(t<a.seconds)return
       const r=cook(a.put,a.seconds),name=a.dish||a.put.filter(q=>q!=='water')[0]+' dish',taste=tasteText(r.taste);s.pot=null;s.heavy++
@@ -645,8 +742,11 @@ export function open(s,n,p,a,dt,end,k){
       if(dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to '+deskLabel(pc)+': '+p.touch);if(!there)return}
       if(!a.on&&!face(p,target,dt,k))return
       if(a.on==null&&s.pcs?.[pc])s.pcs[pc].input='egg'
-      a.on??=a.t;const t=a.t-a.on,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
-      if(typeHands(s,n,p,a,k,t,u,dt)){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:target.x+.02,y:.8,z:target.z})}
+      a.on??=a.t;const handDt=k.workDelta(s,n,dt)
+      if(a.workElapsed==null)a.workElapsed=Math.max(0,a.t-a.on)
+      else a.workElapsed+=handDt
+      const t=a.workElapsed,u=Math.min(1,t*3);p.pitch+=clamp(-.3-p.pitch,-dt*2,dt*2)
+      if(typeHands(s,n,p,a,k,t,u,handDt)){sound(s,'0,0,0','key',1);Object.assign(s.grid.shots.at(-1),{x:target.x+.02,y:.8,z:target.z})}
       if(t<(a.seconds||2))return
       return end(true,'Typed it in')
     }
@@ -712,7 +812,10 @@ export function open(s,n,p,a,dt,end,k){
         a.spot=q;a.begin=a.t}
       }
       if(!face(p,a.spot,dt,k))return
-      const u=clamp((a.t-a.begin)/length,0,1),wave=Math.sin(a.t*9)
+      const handDt=k.workDelta(s,n,dt)
+      if(a.workElapsed==null)a.workElapsed=Math.max(0,a.t-a.begin)
+      else a.workElapsed+=handDt
+      const u=clamp(a.workElapsed/length,0,1),wave=Math.sin(a.workElapsed*9)
       p.crouch=big?.1:a.plate?.04:.42*Math.min(1,u*8);k.rest(p)
       p.hand=k.mix(p.hand,k.local(p,.16+.05*wave,.62+p.crouch,.46),1);p.left=k.mix(p.left,k.local(p,-.16+.05*wave,.62+p.crouch,.46),1)
       if(!a.id){

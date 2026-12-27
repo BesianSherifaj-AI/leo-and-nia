@@ -54,7 +54,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
   const list=()=>[...builtins,...save()]
   function apply(layout){
     close();clean(false)
-    prefs.crew=!!layout.crew;$('crew').hidden=!prefs.crew
+    if(prefs.crew!==!!layout.crew)$('toggleCrew').click()
     show(layout.panel);shut(!layout.side)
     if(['Orbit','Top','Live','Stage','Scope'].includes(layout.view)||room.s.minds[layout.view])app.look(layout.view)
     app.scene.track(layout.follow&&room.s.minds[layout.follow]?layout.follow:null);app.refresh()
@@ -83,7 +83,7 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     ['Find anything','Press Ctrl K for tools and places. Save your workspace in Layouts.']
   ]
   function tour(i=0){
-    $('crew').hidden=false;prefs.crew=true
+    if(!prefs.crew)$('toggleCrew').click()
     const done=()=>{prefs.toured=true;app.keep();$('guide').replaceChildren()}
     $('guide').replaceChildren(h('small',null,'Studio tour  ·  '+(i+1)+' / 4'),h('strong',null,pages[i][0]),note(pages[i][1]),
       row(button(i===3?'Finish':'Next',()=>i===3?done():tour(i+1),'main'),button('Skip',done,'bare')))

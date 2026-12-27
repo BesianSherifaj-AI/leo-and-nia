@@ -16,6 +16,7 @@ import {createBodies} from './bodies.js';
 import {createCabinet} from './garmentCabinet.js';
 import {gazeAngles} from './express.js';
 import {captureField} from './sight.js';
+import {eyeSize,eyeLayout,eyeInfo,paintEyeFrame,zoomFov} from './eyeframe.js'
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
 import {buildDecor} from './decor.js'
@@ -25,6 +26,7 @@ import {boardAt} from './outside.js';
 import {fitNib} from './boardview.js';
 import {boardSpots,land} from './places.js';
 import {looks} from './cast.js';
+import {createAnimalBodies} from './animalbody.js'
 import {h as half,width as reach} from './item-spec.js';
 import * as blockSurfaces from './materials.js';
 import {useBlockMaterials} from './blockfinish.js';
@@ -52,6 +54,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   post.setCurve(options.curve);
   yield
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,480);
+  const animals=practiceOnly?null:createAnimalBodies(scene,T)
   const stageView=createStageView(scene,options.eyes);
   const arena=createArena(scene);
   yield
@@ -852,6 +855,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   // ---------- Marks for the host: a chosen resident and the cell under the mouse ----------
   const ringMat=keep(new T.MeshBasicMaterial({color:0xffc94d,transparent:true,opacity:.85,depthWrite:false}));
   const chosenRing=mesh(scene,new T.RingGeometry(.42,.52,48),ringMat,0,.02,0,false);chosenRing.rotation.x=-PI/2;chosenRing.visible=false;
+  const teleportRings=Array.from({length:2},()=>{const ring=mesh(scene,chosenRing.geometry,ringMat,0,.02,0,false);ring.rotation.x=-PI/2;ring.visible=false;return ring})
   const ghostMat=keep(new T.MeshBasicMaterial({color:0x7fe3ff,transparent:true,opacity:.28,depthWrite:false})),wireMat=keep(new T.LineBasicMaterial({color:0xffffff}));
   const ghost=group(scene),ghostBox=mesh(ghost,cube,ghostMat,0,0,0,false),ghostLine=new T.LineSegments(keep(new T.EdgesGeometry(cube)),wireMat);ghost.add(ghostLine);ghost.visible=false;
   let chosenName=null;
@@ -993,6 +997,11 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     decor?.view(free?shot.kind:abroad?'Valley':chosen,indoors,cam);
     stageView.update(s,cam,free&&shot.kind==='Stage',!!practice);
     chosenRing.visible=false;
+    const flash=Object.values(s.people).map(p=>p.teleportEffect).filter(q=>q&&q.until>s.time).at(-1)
+    for(const [i,ring] of teleportRings.entries()){
+      const at=flash?.[i?'to':'from'];ring.visible=!!at
+      if(at)ring.position.set(at.x,at.y+.03,at.z)
+    }
     if(decor)decor.fx.visible=!practice;
     cam.updateMatrixWorld();
     const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
@@ -1103,6 +1112,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
     mode=chosen;latest=state;clock.alive=!state.paused;clock.dt=clock.alive?dt:0;clock.t+=clock.dt;sync(state);
     lastCam=view(state,mode,w/h,false,dt);
+    animals?.update(state.wildlife,state.time,lastCam.position,practiceOnly||state.practiceRoom)
     weather.update(state,dt);
     decor?.animate(state,Math.min(.1,dt),clock.t,focus,mode==='Top'?topScale*1.6:mode==='Live'?shot.pos.distanceTo(shot.target):mode==='Orbit'?distance:9,lastCam,mode==='Scope'?state.scope?.fov||0:0);
     light.set({s:state,focus,closed,practice:practiceOnly||state.practiceRoom,lens:mode==='Scope',shot:mode==='Live'?shot:null});
@@ -1129,12 +1139,27 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     displayed=ticket;
     prevFrame=key;prevLines=state.lines;prevPaint=state.paint;
   }
-  // Render directly into an isolated framebuffer. The display's aspect, orbit,
-  // labels, and composited browser UI never enter the resident's image.
+  // Render directly into isolated framebuffers. The display never enters their image.
   const frame=keep(new T.WebGLRenderTarget(512,360,{samples:0,colorSpace:T.SRGBColorSpace}));
   const buffer=new Uint8Array(512*360*4),out=document.createElement('canvas');
   out.width=512;out.height=360;
   const ctx=out.getContext('2d'),pixels=ctx.createImageData(512,360);
+  const eyeSurfaces=new Map()
+  function eyeSurface(size){
+    if(eyeSurfaces.has(size))return eyeSurfaces.get(size)
+    const layout=eyeLayout(size),target=keep(new T.WebGLRenderTarget(layout.view.w,layout.view.h,{samples:0,colorSpace:T.SRGBColorSpace}))
+    const canvas=document.createElement('canvas');canvas.width=layout.view.w;canvas.height=layout.view.h
+    const viewContext=canvas.getContext('2d'),viewPixels=viewContext.createImageData(layout.view.w,layout.view.h)
+    const image=document.createElement('canvas');image.width=layout.width;image.height=layout.height
+    const surface={layout,target,canvas,viewContext,viewPixels,image,context:image.getContext('2d',{alpha:false})}
+    eyeSurfaces.set(size,surface)
+    return surface
+  }
+  function eyePixels(surface,bytes){
+    const {view}=surface.layout,{viewContext,viewPixels}=surface
+    for(let y=0;y<view.h;y++)viewPixels.data.set(bytes.subarray(y*view.w*4,(y+1)*view.w*4),(view.h-1-y)*view.w*4)
+    viewContext.putImageData(viewPixels,0,0)
+  }
   // A place in the world as a place in the picture, from 0 to 1. Nothing when it is behind the camera.
   const spotIn=vec();
   function project(x,y,z,cam=lastCam){if(!cam)return null;spotIn.set(x,y,z).applyMatrix4(cam.matrixWorldInverse);if(spotIn.z>-.2)return null;spotIn.applyMatrix4(cam.projectionMatrix);return {x:(spotIn.x+1)/2,y:(1-spotIn.y)/2}}
@@ -1156,7 +1181,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     ctx.textAlign='left';ctx.fillStyle='rgba(12,24,30,.72)';const w=ctx.measureText(corner).width+12;ctx.fillRect(0,0,w,20);ctx.fillStyle='#fff';ctx.fillText(corner,6,10.5);
   }
   // Puts the world in front of the chosen eyes and hands them to `draw`. Nothing on screen changes.
-  function behind(s,name,scope,tags,draw){
+  function behind(s,name,scope,tags,draw,aspect=512/360){
     if(!Object.hasOwn(s.people,name))throw Error('Unknown eye position');
     clock.alive=false;clock.dt=0;sync(s);
     const before=gl.getRenderTarget(),me=s.people[name];
@@ -1164,9 +1189,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     ghost.visible=plan.visible=false;
     // Through the telescope the picture is round and shows exactly the chosen field.
     const lens=scope?.phone?{name,phone:scope.phone}:true
-    const as=scope?.phone?'Phone':scope?'Scope':name;view(s,as,512/360,lens);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
+    const as=scope?.phone?'Phone':scope?'Scope':name;view(s,as,aspect,lens);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
-      const camera=view(s,as,512/360,scope?.phone?lens:tags?.optic?'device':true);
+      const camera=view(s,as,aspect,scope?.phone?lens:tags?.optic?'device':true);
+      if(!tags?.optic){camera.fov=zoomFov(camera.fov,tags?.zoom??s.minds[name]?.fixation?.zoom??1);camera.updateProjectionMatrix()}
       const peer=me.face?.gaze?.peer,at=peer&&bodies?.eyes(peer,vec());
       if(at&&!scope)camera.lookAt(at);
       weather.update(s,0);
@@ -1182,18 +1208,41 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   // A promise while something in view still has to be prepared, otherwise nothing.
   const focusEyes=(s,name,scope,tags)=>behind(s,name,scope,tags,camera=>picture.focus(scene,camera));
   function capture(s,name,scope,tags){
+    const momentRequest=tags?.view==='moment',phoneRequest=!!scope?.phone,size=eyeSize(s.settings?.eyes)
+    const surface=momentRequest||phoneRequest?null:eyeSurface(size),layout=surface?.layout
+    const aspect=momentRequest||phoneRequest?512/360:layout.view.w/layout.view.h
     return behind(s,name,scope,tags,camera=>{
-      if(tags?.view&&(!scope||tags.view==='telescope'))return captureField(gl,scene,picture,camera,tags,frame,keep);
-      picture.render(scene,camera,1/60,frame);
-      gl.readRenderTargetPixels(frame,0,0,512,360,buffer);
-      if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
-      for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
-      ctx.putImageData(pixels,0,0);
-      if(scope?.phone)return out.toDataURL('image/jpeg',.83)
-      if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
-      else if(tags)note(camera,tags.list,tags.corner);
-      return out.toDataURL('image/jpeg',.88);
-    });
+      if(tags?.view==='moment'){
+        picture.render(scene,camera,1/60,frame)
+        const bytes=new Uint8Array(512*360*4)
+        return gl.readRenderTargetPixelsAsync(frame,0,0,512,360,bytes).then(()=>{
+          if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+          for(let y=0;y<360;y++)pixels.data.set(bytes.subarray(y*2048,(y+1)*2048),(359-y)*2048)
+          ctx.putImageData(pixels,0,0)
+          return out.toDataURL('image/jpeg',.88)
+        })
+      }
+      if(scope?.phone){
+        picture.render(scene,camera,1/60,frame)
+        gl.readRenderTargetPixels(frame,0,0,512,360,buffer)
+        if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+        for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048)
+        ctx.putImageData(pixels,0,0)
+        return out.toDataURL('image/jpeg',.83)
+      }
+      if(!phoneRequest&&tags?.view&&(!scope||tags.view==='telescope')){
+        const request={...tags,zoom:1,width:layout.view.w,height:layout.view.h,frameInfo:eyeInfo(s,name),frameSize:size}
+        return captureField(gl,scene,picture,camera,request,surface.target,keep)
+      }
+      picture.render(scene,camera,1/60,surface.target)
+      const bytes=new Uint8Array(layout.view.w*layout.view.h*4)
+      gl.readRenderTargetPixels(surface.target,0,0,layout.view.w,layout.view.h,bytes)
+      if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+      eyePixels(surface,bytes)
+      if(scope){surface.viewContext.fillStyle='#000';surface.viewContext.beginPath();surface.viewContext.rect(0,0,layout.view.w,layout.view.h);surface.viewContext.arc(layout.view.w/2,layout.view.h/2,layout.view.h/2-2,0,TAU,true);surface.viewContext.fill('evenodd')}
+      paintEyeFrame(surface.context,surface.canvas,eyeInfo(s,name),size)
+      return surface.image.toDataURL('image/jpeg',.88)
+    },aspect)
   }
   const ray=new T.Raycaster(),input=new AbortController(),at2=new T.Vector2();ray.layers.enable(1);
   let pointer;
@@ -1287,7 +1336,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     for(const g of holders)g.removeEventListener('childadded',mounted);
     samples?.dispose();
     disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();cabinet?.dispose();
-    phones.dispose();relief.dispose();bodies?.dispose();
+    phones.dispose();relief.dispose();bodies?.dispose();animals?.dispose();
     input.abort();dots?.dispose();
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();

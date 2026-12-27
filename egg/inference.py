@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import heapq
 import http.client
 import json
+import repair
 import os
 from pathlib import Path
 import re
@@ -118,6 +119,8 @@ class _Server:
         return self.process.poll() is None
 
     def request(self, path, payload=None, timeout=1, draft=None):
+        payload = dict(payload or {})
+        payload.pop("_allow_thinking", None)
         if draft:
             answer = streaming.post(_loopback, self.port, path, payload, timeout, draft,
                                     {"Authorization": "Bearer " + self.key})
@@ -178,9 +181,12 @@ class _Studio:
 
     def request(self, path, payload=None, timeout=1, draft=None):
         payload = {**payload, "model": self.ident}
+        allow_thinking = bool(payload.pop("_allow_thinking", False))
         payload.pop("cache_prompt", None)
         payload.pop("chat_template_kwargs", None)
-        if self.quiet:
+        if allow_thinking:
+            payload["reasoning_effort"] = "high"
+        elif self.quiet:
             payload["reasoning_effort"] = "none"
         def send():
             if draft and payload.get("stream"):
@@ -194,10 +200,11 @@ class _Studio:
         try:
             answer = send()
         except RuntimeError as exc:
-            if not self.quiet or "reasoning" not in str(exc).lower():
+            if "reasoning" not in str(exc).lower() or not (allow_thinking or self.quiet):
                 raise
-            self.quiet = False
-            payload.pop("reasoning_effort")
+            if self.quiet:
+                self.quiet = False
+            payload.pop("reasoning_effort", None)
             answer = send()
         self.seen = time.monotonic()
         return answer
@@ -579,10 +586,12 @@ def _messages(messages):
     return clean
 
 
-def _json(message):
-    """The answer itself. A thinking model may leave it behind its thoughts."""
+def _json(message, schema=None, *, cut=False):
+    """Read the answer itself, including small-model JSON slips."""
     text = message.get("content") or message.get("reasoning_content") or ""
     text = re.sub(r"^.*</think>", "", text, flags=re.S).strip()
+    if schema is not None:
+        return repair.read(text, schema, cut=cut)
     if not text.startswith("{"):
         text = text[text.find("{"):text.rfind("}") + 1]
     answer = json.loads(text)
@@ -672,5 +681,48 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
             part = streaming.partial(choice["message"].get("content") or "")
             if part:
                 return part
-        raise TooLong("Model output exceeded this turn’s budget.")
-    return _json(choice["message"])
+        return _json(choice["message"], schema, cut=True)
+    return _json(choice["message"], schema)
+
+
+def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thinking=True):
+    """Return free text from the same loaded model, with internal reasoning enabled when supported."""
+    server = _server
+    if not server or not server.alive():
+        raise RuntimeError("Load the local model first.")
+    payload = {
+        "model": "EGG", "messages": _messages(messages), "max_tokens": max(1, min(2500, int(tokens))),
+        "temperature": max(0.0, min(1.5, float(temperature))), "stream": False,
+        "_allow_thinking": bool(thinking),
+    }
+    if server.engine != "studio":
+        payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
+    queued = time.monotonic()
+    deadline = queued + max(.001, float(timeout))
+    _gate.enter(rank, server.slots, deadline - queued)
+    try:
+        began = time.monotonic()
+        if server is not _server:
+            raise RuntimeError("The local model changed while this thought was waiting.")
+        remaining = deadline - began
+        if remaining <= 0:
+            raise TimeoutError("Longer thought reached its time limit while waiting for the model.")
+        response = server.request("/v1/chat/completions", payload, timeout=remaining)
+        now = time.monotonic()
+    finally:
+        _gate.leave(rank)
+    if server is not _server:
+        raise RuntimeError("The local model changed during this thought.")
+    usage = response.get("usage") or {}
+    receipt = (now, usage.get("completion_tokens") or 0, usage.get("prompt_tokens") or 0, began - queued, now - began)
+    with _stat_lock:
+        _stats["last"] = now - queued
+        _stats["turns"] += 1
+        _stats["recent"] = [r for r in _stats["recent"][-400:] if now - r[0] < 60] + [receipt]
+    choice = response.get("choices", [{}])[0]
+    if choice.get("finish_reason") == "length":
+        raise TooLong("Longer thought reached its 2500 token limit.")
+    text = (choice.get("message") or {}).get("content")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("The local model returned no free-text answer.")
+    return text.strip()

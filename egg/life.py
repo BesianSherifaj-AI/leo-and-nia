@@ -4,6 +4,7 @@ import zlib
 
 import act
 import ability_computer
+import deepthink
 import express
 import hands
 import inference
@@ -33,6 +34,8 @@ RANK = {"hear": 0, "reply": 0, "act": 2, "asked": 2, "play": 2, "line": 3, "answ
 
 
 def think(kind, c, first=None):
+    if kind == "deepthink":
+        return deepthink.think(c)
     if not isinstance(c.get("name"), str) or not re.fullmatch(r"[^\W\d_][\w' -]{0,15}", c["name"]):
         raise ValueError("Unknown resident.")
     if isinstance(c.get("crew"), int):

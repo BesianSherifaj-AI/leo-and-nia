@@ -68,6 +68,13 @@ class Brackets(unittest.TestCase):
         self.assertEqual(hands["right"][0]["at"][0], -hands["left"][0]["at"][0])
         self.assertEqual(express.read("[points to the piano] There.").express[0]["right"], [{"point": "piano"}])
 
+    def test_tremble_reaches_the_live_voice_field_on_its_word(self):
+        with mock.patch.object(inference, "decide", lambda *a, **k: {"say": "[tremble .8] Hello."}), \
+             mock.patch.object(inference, "room", lambda: 4000):
+            row = life.think("line", {"name": "Nia", "persona": "Curious.", "cast": ["Leo"], "peer": "Leo", "conversation": []})
+        self.assertEqual(row["say"], "Hello.")
+        self.assertEqual(row["tone"], [{"at": 1, "tremble": .8}])
+
     def test_every_value_is_in_range(self):
         for text in ("[smile 900%, turn left 400 degrees, look up 99s] a", "[" + "grin, " * 30 + "] b", "[lean forward strongly] c"):
             for cue in express.read(text).express:

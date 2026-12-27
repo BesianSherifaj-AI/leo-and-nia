@@ -1,6 +1,7 @@
 """Round 3 choices travel through the existing spoken-line protocol."""
 from pathlib import Path
 import json
+import re
 import sys
 import unittest
 
@@ -43,7 +44,8 @@ class FaceBrackets(unittest.TestCase):
             self.assertGreaterEqual(len(moves), 3)
             self.assertTrue(all(0 < abs(v) <= 16 if k in ("nod", "tilt") else 0 < v <= 1 for k, v in moves.items()))
             self.assertFalse((set(names) - {"laugh"}) & moves.keys())
-            self.assertIn(name, express.RULES)
+            if name != "laugh":
+                self.assertNotIn(name, express.RULES)
         muscles = {"cheeks up", "lower lids up", "eye corners tightened", "mouth corners up"}
         self.assertTrue(muscles <= poses["genuine smile"].keys())
         self.assertEqual(muscles & poses["polite smile"].keys(), {"mouth corners up"})
@@ -81,7 +83,6 @@ class FaceBrackets(unittest.TestCase):
         for word in ("inner brow lifts", "brows knitted", "lower lids lifted", "heavy lids",
                      "upper lids raised", "nose creases", "laughing cheeks", "corners tightened",
                      "corners drooped", "chin lifts"):
-            self.assertIn(word, express.RULES)
             self.assertEqual(self.moves(word + " .4"), {word: .4})
         line = express.read("[laughing cheeks .5s][laughing cheeks .5s][laugh]")
         self.assertEqual(len(line.express), 2)
@@ -180,6 +181,23 @@ class FaceBrackets(unittest.TestCase):
             line = express.read("[" + text + "]")
             self.assertTrue(line.unknown, text)
             self.assertFalse(line.express)
+
+    def test_body_controls_trembling_voice_and_prompt_examples(self):
+        self.assertEqual(self.moves("left cheeks sucked .7"), {"left cheek sucked": .7})
+        self.assertEqual(self.moves("cheeks sucked .7"), {"cheeks sucked": .7, "lips pushed out": .24})
+        self.assertEqual(self.moves("right flare nostril .4"), {"right nasalis": .4})
+        self.assertEqual(self.moves("breath depth .7, breath speed .4"), {"breathDepth": .7, "breathRate": .4})
+        self.assertEqual(self.moves("breath rate auto"), {"breathRate": -1})
+        line = express.read("[tremble .8] Hello [steady voice] there")
+        self.assertEqual(line.tone, [{"at": 1, "tremble": .8}, {"at": 2, "tremble": 0}])
+        self.assertFalse(line.express)
+        for old in ("sadness", "anger", "fear", "surprise", "relief"):
+            self.assertTrue(express.read("[" + old + "]").express)
+            self.assertNotIn(old, express.RULES.casefold())
+        examples = re.findall(r"\[([^\]]+)\]", express.RULES)
+        combinations = [x for x in examples if "+" in x]
+        self.assertEqual(len(combinations), 3)
+        self.assertTrue(all(len(self.cues(x)[0]["moves"]) >= 2 for x in combinations))
 
     def test_overflow_is_reported(self):
         self.assertEqual(len(express.read("[shake head]" * 9).express), 4)

@@ -76,8 +76,9 @@ export function boardOffset(s,n,y){
 }
 // Travel, pen lifts and contact all use the same surface as the mesh.
 // Only the reached prefix is visible, including after interruption or reload.
-export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
+export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix},pace=1){
   const m=a.strokes,f=surface(m),fail=why=>end(false,why)
+  const handDt=dt*pace,walkDt=dt*Math.min(2,pace)
   if(m.by!==n||!Array.isArray(m.shape)||!m.shape.length)return fail('Invalid drawing or author.')
   if(!a.started){
     if(Object.values(s.people).some(other=>other!==p&&other.action?.op==='wipe'&&(other.action.board||'wall')===(a.board||'wall')))return fail('Wait until the board is wiped.')
@@ -85,7 +86,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
     if(a.board==='garden'&&['table','tablet'].includes(m.place))return fail('The table and tablet are indoors.')
     const goal=f.desk?{x:-5.22,z:-1.40}:m.place==='table'?{x:3.25,z:1.84}:null
     if(goal){
-      const there=steer(s,n,p,a,goal,.035,dt)
+      const there=steer(s,n,p,a,goal,.035,walkDt)
       if(!there)return there===false?fail('No route to the '+m.place):undefined
     }else if(p.z> -2.1||Math.abs(p.x)>2.75)return fail('Approach the drawing surface first.')
     a.started=true;a.reserved=true;a.row=0;a.vertex=0;a.nib=f.flat?'down':'front';a.paperGrip=!!f.flat;a.medium=m.tool;a.pigment=m.fill||m.color
@@ -95,7 +96,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
   const speed=clamp(s.drawSpeed||1,.25,3),from=p.hand
   if(!f.flat||m.place==='floor'){
     const z=m.place==='floor'?-2.56:m.place==='easel'?-3.18:-3.455
-    const dx=dest.x-(f.flat?.2:boardOffset(s,n,dest.y))-p.x,dz=z-p.z,step=dt*Math.min(2.1,1.45*speed)
+    const dx=dest.x-(f.flat?.2:boardOffset(s,n,dest.y))-p.x,dz=z-p.z,step=walkDt*Math.min(2.1,1.45*speed)
     const shift=clamp(dx,-step,step)
     if(!move(s,n,shift,clamp(dz,-step,step))){
       if(s.people[p.touch?.replace('Blocked by ','')]&&(a.waited=(a.waited||0)+dt)<6)return
@@ -109,7 +110,7 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
   const free=!a.vertex,span=distance(from,dest)
   const rate=(free?1.65:a.row<rows?1.24:.78)*speed*Math.min(1,f.w/.86)
   const reach=Math.hypot(dest.x-p.x,dest.z-p.z)
-  const t=Math.min(1,rate*dt/Math.max(span,.000001))
+  const t=Math.min(1,rate*handDt/Math.max(span,.000001))
   if(free&&reach>.84){p.hand=mix(from,{x:p.x+.2,y:1.12,z:p.z-.36},t);return}
   if(!free&&reach>.9){p.hand=from;if((a.stuck=(a.stuck||0)+dt)>2)return fail('Move closer to reach this mark.');return}
   a.stuck=0

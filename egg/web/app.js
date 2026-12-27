@@ -7,6 +7,7 @@ import {materialPanel} from './materialpanel.js'
 import {connect} from './remote.js'
 import {createSceneAsync} from './scene.js'
 import {people} from './picture-entry.js'
+import {watchViewer} from './recorder.js'
 import {stageShot} from './stagecast.js'
 import {arenaShot} from './arenaStream.js'
 import {createDirector,lensOf} from './director.js'
@@ -25,6 +26,7 @@ import {createPictureGate} from './picture-gate.js'
 import {createMic} from './mic.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
+import {createLayout,createRefreshGate} from './layout.js'
 
 const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v)}catch{return null}}
 // The key arrives in the address fragment, which browsers never send anywhere.
@@ -95,18 +97,27 @@ const app={
 let panels,health,computers
 // ---------- Frame of the page ----------
 let current=null
+const layout=createLayout({prefs,keep:app.keep,scene,getPanel:()=>$('panel'),getActivePanel:()=>current})
 function show(id){
   if(!Object.hasOwn(panels.make,id))id='chat'
   computers?.setOpen(false)
-  current=id;prefs.panel=id;prefs.side=true;app.keep();$('side').classList.remove('shut')
+  const full=layout.state('side')==='full'
+  layout.settings($('panel'),false)
+  if(layout.state('crew')==='full')layout.set('crew','normal')
+  current=id;prefs.panel=id
   for(const b of $('tabs').children)b.setAttribute('aria-selected',b.value===id||b.value==='more'&&(panels.nested.includes(id)||panels.extra.some(t=>t[0]===id)))
   $('panel').dataset.id=id
   if(room.live)panels.open(id,$('panel'))
+  layout.set('side',full?'full':'normal')
+  if(room.live)layout.settings($('panel'),full&&id==='settings')
+  layout.apply(false)
 }
-function shut(on){if(on)panels.clearPreview();prefs.side=!on;app.keep();$('side').classList.toggle('shut',on);computers?.setOpen(!on&&current==='computers'&&!document.body.classList.contains('clean'))}
-$('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>{prefs.crew=!prefs.crew;app.keep();$('crew').hidden=!prefs.crew};$('crew').hidden=!prefs.crew
+function shut(on){if(on)panels.clearPreview();layout.set('side',on?'closed':'normal');computers?.setOpen(!on&&current==='computers'&&!document.body.classList.contains('clean'))}
+$('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>layout.toggle('crew')
 const paces=[['0',[icon('pause'),h('span',null,'Pause')],'Pause or resume time (Space)'],['1','1×','Normal time'],['3','3×','Three times as fast'],['10','10×','Ten times as fast']]
 for(const [v,t,title] of paces)$('pace').append(button(t,()=>{if(v==='0')return room.send('pause',!room.s.paused);if(room.s.paused)room.send('pause',false);room.send('setting','speed',Number(v))},'',{value:v,title}))
+const paceStatus=h('small.pace-status',{id:'pace-status'})
+$('pace').append(paceStatus)
 $('mind').onclick=()=>show('mind')
 const output=button([icon('stream'),h('span',null,'Stream')],()=>show('stream'),'bare',{id:'output',title:'Connected stream windows on this PC. Open broadcast controls.'})
 $('brand').after(output)
@@ -117,6 +128,7 @@ $('quit').onclick=()=>{room.send('quit');text($('coverText'),'Saving…');$('cov
 // ---------- Residents ----------
 $('join').onclick=()=>app.join()
 $('stopAll').onclick=()=>room.send('stop','everyone');$('freeAll').onclick=()=>room.send('free','everyone')
+const handPaceItems=n=>['auto',1,5,10,20].map(v=>[v==='auto'?'Hand pace: Auto':'Hand pace: '+v+'×',()=>room.send('resident','edit',n,{pace:v})])
 const rows=new Map()
 function crew(){
   const names=Object.keys(room.s.minds||{}),h_=room.h.minds||{}
@@ -130,7 +142,8 @@ function crew(){
       b.ondblclick=()=>app.follow(n);b.oncontextmenu=e=>{e.preventDefault();menu(e.clientX,e.clientY,...residentMenu(n))};b.title='Click for everything about '+n+', double-click to follow'
       const follow=button('Follow',()=>{app.select(n,false);app.follow(n)},'bare',{title:'Track '+n+' with the camera'})
       const eyes=button('Eyes',()=>{app.select(n,false);look(view===n?'Orbit':n)},'bare',{title:'See through '+n+'’s eyes'})
-      rows.set(n,r={li:h('li',null,b,h('div.quick-cameras',null,follow,eyes)),b,face,jobs,what,mood,focus,follow,eyes})
+      const pace=button('Auto',e=>menu(e.clientX,e.clientY,n,handPaceItems(n)),'bare',{title:'Set hand pace'})
+      rows.set(n,r={li:h('li',null,b,h('div.quick-cameras',null,follow,eyes,pace)),b,face,jobs,what,mood,focus,follow,eyes,pace})
     }
     if($('people').children[i]!==r.li)$('people').insertBefore(r.li,$('people').children[i]||null)
     const m=room.s.minds[n],d=m.doing,open=(h_[n]?.tasks||[]).filter(t=>['waiting','active','paused'].includes(t.status)).length
@@ -139,7 +152,8 @@ function crew(){
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
     text(r.jobs,open?open+' ›':'›');if(r.open!==open){r.open=open;r.jobs.title=open?open+' on the list':'Inspect '+n}
     text(r.what,d?.title||m.label||'Free')
-    text(r.mood,h_[n]?.feeling||m.feeling||(Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy)+'% energy':'No mood shared'))
+    text(r.mood,[h_[n]?.feeling||m.feeling,Number.isFinite(m.mood?.energy)?'Energy '+Math.round(m.mood.energy):'',Number.isFinite(m.mood?.focus)?'Focus '+Math.round(m.mood.focus):''].filter(Boolean).join(' · ')||'No mood shared')
+    text(r.pace,(h_[n]?.pace??'auto')==='auto'?'Auto':(h_[n]?.pace??'1')+'×')
     text(r.focus,focusOf(room.s.people[n],h_[n]))
   })
   const list=['','everyone',...names],box_=$('to');if(box_.dataset.id!==list.join()){const keep=box_.value;box_.dataset.id=list.join();box_.replaceChildren(h('option',{value:''},'To anyone'),h('option',{value:'everyone'},'To everyone'),...names.map(n=>h('option',{value:n},'To '+n)));box_.value=list.includes(keep)?keep:''
@@ -287,7 +301,7 @@ function touch(hit){
   if(hit.kind==='item')return room.send('body',hit.id==='football'?'kick':'take',hit.id==='football'?'blue goal':hit.id,you.held?'left':'right')
   if(you.held&&room.s.things?.some(q=>q.id===you.held))return room.send('body','fire',you.held)
 }
-const residentMenu=n=>[n,[['Open',()=>app.select(n)],['Talk to '+n,()=>{app.select(n,false);$('say').focus()}],['Stop',()=>room.send('stop',n)],['Set free',()=>room.send('free',n)],...(room.h.inside?[['Shake hands',()=>room.send('body','greet',n,'handshake')],['High five',()=>room.send('body','greet',n,'high five')],['Point at '+n,()=>room.send('body','point',n)]]:[]),['Follow with the camera',()=>app.follow(n)],['See through their eyes',()=>look(n)],['Pick up',()=>app.carry({kind:'resident',id:n})],['Send somewhere',()=>app.arm({kind:'send',who:n})]]]
+const residentMenu=n=>[n,[['Open',()=>app.select(n)],['Talk to '+n,()=>{app.select(n,false);$('say').focus()}],['Stop',()=>room.send('stop',n)],['Set free',()=>room.send('free',n)],...handPaceItems(n),...(room.h.inside?[['Shake hands',()=>room.send('body','greet',n,'handshake')],['High five',()=>room.send('body','greet',n,'high five')],['Point at '+n,()=>room.send('body','point',n)]]:[]),['Follow with the camera',()=>app.follow(n)],['See through their eyes',()=>look(n)],['Pick up',()=>app.carry({kind:'resident',id:n})],['Send somewhere',()=>app.arm({kind:'send',who:n})]]]
 const groundMenu=hit=>{const at=spot(hit);return ['Here',[...(app.who?[['Send '+app.who+' here',()=>room.send('walk',app.who,at)]]:[]),['Everyone, come here',()=>room.send('walk','everyone',at,true)],['Put the flag here',()=>room.send('flag',at)],['Step in here',()=>room.send('inside',true,at)],['Build here',()=>{show('build');app.arm({kind:'build'})}],['Gadgets',()=>show('things')],['Look here',()=>app.goTo(at.x,at.z,10)]]]}
 // The free shape at the place under the mouse, resting on whatever is there.
 function planned(hit,exact){
@@ -373,7 +387,7 @@ let speaking=0
 addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){document.body.classList.toggle('clean',on);computers?.setOpen(!on&&prefs.side&&current==='computers');if(on)toast('Press H to bring the panels back.')}
+function clean(on){layout.clean(on);computers?.setOpen(!on&&layout.visible('side')&&current==='computers');if(on)toast('Press H to bring the panels back.')}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -403,19 +417,25 @@ async function poll(){
   refresh(panelsChanged)
 }
 setInterval(poll,3000)
-function refresh(updatePanels=true){
+const refreshGate=createRefreshGate(renderRefresh)
+let panelsDue=false
+function refresh(updatePanels=true){if(room?.s.minds&&room.h.minds){panelsDue||=updatePanels;refreshGate.request()}}
+function renderRefresh(){
+  const updatePanels=panelsDue;panelsDue=false
   if(!room?.s.minds||!room.h.minds)return
-  const s=room.s;crew();inside();cams();door();health?.()
+  const s=room.s;if(layout.visible('crew'))crew();inside();cams();door();if(layout.visible('crew'))health?.()
   document.querySelector('dialog.sample-picker[open]')?.sync?.()
   for(const b of $('manner').children)pressed(b,b.value===(room.h.settings.manner||'order'))
   const sky=(room.h.sky||'')+(s.sky.sync?' The clock runs with your PC.':'');if($('clock').title!==sky)$('clock').title=sky;text($('clock'),((s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5)?'Day ':'Night ')+String(Math.floor(s.sky.hour)).padStart(2,'0')+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'))
   const screens=status?.windows?.stream||0,program=s.show?.production?.screen||'live'
   if(output.dataset.linked!==String(!!screens))output.dataset.linked=String(!!screens)
   text(output.lastChild,screens?cap(program)+' · '+screens:'Preview only')
-  const speed=room.h.settings.speed||1;for(const b of $('pace').children)pressed(b,b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
+  const speed=room.h.settings.speed||1;for(const b of $('pace').querySelectorAll('button'))pressed(b,b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
+  const slowed=!!room.h.speechSlow&&speed>1.02&&(room.h.worldSpeed??speed)<speed-.03,world=Number.isInteger(speed)?String(speed):speed.toFixed(1)
+  text(paceStatus,'World '+world+'×'+(slowed?' · slowed for speech':''))
   for(const b of $('tools').children)pressed(b,b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
   text($('tools').querySelector('[value="walk"] span'),room.h.inside?'Step out':'Step in')
-  if(prefs.side&&updatePanels)panels.refresh()
+  if(updatePanels&&layout.visible('side'))panels.refresh()
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
@@ -446,6 +466,8 @@ room=connect(key,{
   },
   closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
 })
+const stopPageRecorder=watchViewer(room,'studio')
+addEventListener('pagehide',stopPageRecorder,{once:true})
 import {studioPhone} from './phonepanel.js'
 phonePanel=studioPhone(room,key,$('sound'))
 const phone=$('sound').previousElementSibling

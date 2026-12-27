@@ -6,15 +6,10 @@ What stands in square brackets is what the body does, from the next word on. Not
 words themselves: without brackets the face stays calm. The result is a checked list of cues for express.js."""
 import re
 
-RULES = """Choose an expression or none. Breathing, blinking and lips are automatic. Silence, refusing and doing nothing are fine. Use square brackets before words or alone. Commas combine, brackets play in order, direct repeats count once. [relax] releases all. [look at Mia, lips pressed 2s] Really?
-Choose a face by name if you wish. Smile, genuine smile, polite smile, grin, smirk, laugh (with breath and shoulders), sadness, anger, fear, disgust, surprise, pride (chin up), shyness (chin down and tilted), boredom, tiredness, concentration, doubt (one brow raised), relief. Mix with + as in [sadness .4 + genuine smile .6]. Use suppressed before a face to hold it back.
-Or move muscles. Brows up or down, inner brows up, eyes wide or closed, heavy lids, squint, eye corners tightened, cheeks up or puffed, nose wrinkled, dimples, mouth corners up, down or tightened, mouth stretched or closed, mouth left or right, lips pressed, rounded or pushed out, upper lip up, lower lip down, upper or lower lip raised or rolled in, chin tightened, jaw open, left, right or forward, tongue out. Also blink, wink, frown, pout, yawn.
-Also inner brow lifts, brows knitted, lower lids lifted, upper lids raised, nose creases, laughing cheeks, corners tightened, corners drooped, chin lifts. Muscle names work too, as in [left zygomaticus major .6 2s then right lift eyelid .4], flare nostril, squeeze eye ring, clench jaw, brace temple, tense neck, swallow.
-Add slightly, strongly or 0 to 1 for strength, left or right for a paired muscle, 2s for duration (up to 30s), keep to hold. Slowly eases in. [change to relief over 3s] blends away the previous face.
-Effort and heat can bring blush and sweat, cold can turn skin pale and light affects pupils. Choose blush, pale, sweat, pupils (0 small to 1 large), watery eyes or tears. Add auto to give control back. Look up, down, away, at a name, at a partner's eyes or mouth. Use focus .5m (0.15 to 100m), focus auto, steady gaze, gaze auto, release gaze, blink off, blink on, lids 0 to 1 or release lids.
-Nod, shake head, turn left or right, tilt left or right, chin up or down, lean forward or back. Right hand, left hand or both hands, then where (chest, chin, cheek, heart, head, hip, out, up, forward, crossed), palm (up, down, in, out) and fingers (open, relaxed, fist, point, thumb up, peace, pinch). Or point at a name.
-Voice: quieter, louder, slower, faster, higher, lower, whisper, shout, [sad voice] (also excited, tired, joking, plain), trail off, [stress] one word, [pause .4s], laugh aloud, giggle, sigh, hm, gasp, breath, cough, hum, hold breath or resume breathing. Begin with [overlap] to talk over someone.
-Give your pose a short name with [save face NAME]. For a sequence put [record face NAME] before it and [end face] after. [use face NAME] recalls it, only [share face NAME] shares it, [use face NAME from PERSON] takes a shared one."""
+RULES = """Choose a face movement or none. Breathing, blinking, small eye movements and lips with real sound happen naturally; nothing else is chosen for you. Use brackets before words or alone. Commas blend movements, brackets play in order, direct repeats count once. [relax] eases to rest. Combine concrete movements, for example [left brow up .6 + right eyes closed .25], [left mouth corner up .4 + right mouth corner down .3 + nose wrinkled .2], [jaw left .25 + tongue out .3 + tilt right 5 degrees].
+Use left or right for paired brows, lids, cheeks and mouth corners. Other controls: lid closure, flare either nostril, pressed or rolled lips, chin, jaw, puff or suck cheeks, tongue, blush, pale skin, watery eyes, tears, head tilt. Strength is 0 to 1. Keep holds the slow base until changed. A timed face movement has a positive duration up to 30 seconds, eases in, holds, falls, and starts on its spoken word; at most three can overlap. Look up, down, away, at a name or at their eyes or mouth. Focus .5m to 100m; gaze auto, blink off/on, lids 0 to 1 or release lids.
+Breath depth and speed use 0 to 1, with .5 at the usual pace; auto releases either control. Set either with breath depth .7 or breath speed .4. Voice controls include quieter, louder, slower, faster, higher, lower, whisper, shout, tremble 0 to 1 or steady voice, trail off, stress one word, pause .4s, laugh aloud, giggle, sigh, hm, gasp, cough, hum and hold/resume breath.
+Turn or tilt the head, nod, shake head, chin up/down, or lean. Move either hand or both; name a place or a person to point at. Save a still pose with [save face NAME]. Record a sequence with [record face NAME] then [end face]. [use face NAME] recalls it; [share face NAME] shares it; [use face NAME from PERSON] uses theirs."""
 
 # A clipped answer can end in a cue. Its words still belong to the body.
 SPOKEN = re.compile(r"\[([^\[\]]*)(?:\]|(?=\[)|\Z)")
@@ -29,7 +24,7 @@ FACE = {
     "lips pushed forward": {"lips pushed out": 1}, "lips pressed": {"lips pressed": 1}, "lips pushed out": {"lips pushed out": 1}, "pout": {"lips pushed out": .83, "lips rounded": .17, "lower lip raised": .48, "mouth corners down": .78, "inner brows up": .51, "chin tightened": .48}, "kiss": {"lips pushed out": .7},
     "lips rounded": {"lips rounded": 1}, "jaw open": {"jaw open": .8}, "mouth open": {"jaw open": .6}, "jaw left": {"jaw left": 1}, "jaw right": {"jaw right": 1}, "jaw forward": {"jaw forward": 1},
     "jaw tight": {"lips pressed": .5, "jaw forward": .2}, "nose wrinkled": {"nose wrinkled": 1}, "sneer": {"nose wrinkled": .7, "upper lip up": .6}, "upper lip up": {"upper lip up": 1},
-    "lower lip down": {"lower lip down": 1}, "cheeks puffed": {"cheeks puffed": 1}, "tongue out": {"tongue out": 1, "jaw open": .35}, "bite lip": {"lower lip rolled in": .9}, "dimples": {"dimples": 1},
+    "lower lip down": {"lower lip down": 1}, "cheeks puffed": {"cheeks puffed": 1}, "cheeks sucked": {"cheeks sucked": 1, "lips pushed out": .35}, "cheek sucked": {"cheeks sucked": 1, "lips pushed out": .35}, "tongue out": {"tongue out": 1, "jaw open": .35}, "bite lip": {"lower lip rolled in": .9}, "dimples": {"dimples": 1},
     "lips rolled in": {"upper lip rolled in": .8, "lower lip rolled in": .8}, "mouth stretched": {"mouth stretched": 1}, "mouth left": {"mouth left": 1}, "mouth right": {"mouth right": 1},
     "laugh": {"mouth corners up": .8, "cheeks up": .62, "jaw open": .54, "squint": .19, "upper lip up": .26, "eye corners tightened": .55, "lower lids up": .35, "laugh": 1},
     "yawn": {"jaw open": .79, "eyes closed": .96, "brows up": .38, "lips rounded": .28, "lower lip down": .22},
@@ -41,8 +36,8 @@ FACE = {
     "upper lip rolled in": {"upper lip rolled in": 1}, "lower lip rolled in": {"lower lip rolled in": 1},
     "upper lip raised": {"upper lip raised": 1}, "lower lip raised": {"lower lip raised": 1},
 }
-# Optional poses, invoked only by an explicit bracket. They describe what to move,
-# never what anyone is feeling. No expression name reaches the observer.
+# Legacy pose names remain readable in old answers; new knowledge uses muscles and combinations.
+# They are invoked only by an explicit bracket and never reach the observer.
 POSES = {
     "genuine smile": {"mouth corners up": 1, "cheeks up": .38, "lower lids up": .23, "eye corners tightened": .43, "laughing cheeks": .24, "upper lip up": .21, "lower lip down": .22},
     "polite smile": {"mouth corners up": .58, "mouth corners tightened": .18, "lips pressed": .12},
@@ -66,7 +61,7 @@ ALIASES = {
     "concentrate": "concentration", "focused": "concentration", "doubtful": "doubt", "skeptical": "doubt",
     "sceptical": "doubt", "relieved": "relief",
 }
-PAIRED = {"brows up": "brow up", "brows down": "brow down", "eyes wide": "eye wide", "squint": "squint", "eyes closed": "eye closed", "cheeks up": "cheek up", "mouth corners up": "mouth corner up",
+PAIRED = {"brows up": "brow up", "brows down": "brow down", "eyes wide": "eye wide", "squint": "squint", "eyes closed": "eye closed", "cheeks up": "cheek up", "cheeks sucked": "cheek sucked", "mouth corners up": "mouth corner up",
           "inner brows up": "inner brow up", "lower lids up": "lower lid up", "eye corners tightened": "eye corner tightened",
           "heavy lids": "heavy lid", "chin tightened": "chin tightened", "mouth corners tightened": "mouth corner tightened",
           "mouth corners down": "mouth corner down", "lips pressed": "lips pressed", "nose wrinkled": "nose wrinkled", "mouth stretched": "mouth stretched", "dimples": "dimple", "upper lip up": "upper lip up", "lower lip down": "lower lip down"}
@@ -326,6 +321,11 @@ def _control(t, amount, cue):
             return False
     elif key in ("lids", "eyelids") and (amount is not None or auto):
         part, value = ("release lids", 0) if auto else ("lids", amount)
+    elif key in ("breath depth", "breath speed", "breath rate"):
+        part = "breathDepth" if key == "breath depth" else "breathRate"
+        value = -1 if auto else .5 if amount is None else amount
+        if value >= 0 and not 0 <= value <= 1:
+            return False
     else:
         key = re.sub(LOTS + "|" + LITTLE, "", key).strip()
         if key not in SKIN:
@@ -438,6 +438,12 @@ def _cue(inner, at, rest, cues, tone, unknown, after=0):
                  "trailing off":"trailing", "plain voice":"plain", "slow voice":"slow", "loud voice":"loud"}
         if t=="overlap" and word_at==1:
             tone.append({"overlap":1})
+            continue
+        tremble_text = re.sub(STRENGTH, " ", t).strip()
+        if re.fullmatch(r"(?:voice )?(?:trembl(?:e|es|ed|ing)|quiver(?:s|ed|ing)|steady)(?: voice)?", tremble_text):
+            amount = STRENGTH.search(t)
+            value = 0 if tremble_text.startswith("steady") else (_strength(amount) if amount else .5)
+            tone.append({"at":word_at,"tremble":value})
             continue
         if t in ("shout","shouting"):
             t="loud voice"
@@ -652,6 +658,8 @@ def _part(t, side, level, amount, degrees, at, seconds, keep, cue, extra, tone):
             return True
         return False
     muscles = pose or FACE[name]
+    if side and name in ("cheek sucked", "cheeks sucked"):
+        muscles = {k: v for k, v in muscles.items() if k != "lips pushed out"}
     if name == "yawn" and not pose:
         cue.setdefault("ease", .48)
     if pose is POSES["genuine smile"] and not side:

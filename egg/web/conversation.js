@@ -78,6 +78,7 @@ export function passFloor(room,n,r,now){
 }
 export function receive(m,who,text,meta){
   const line={who,text,to:meta.to||'',id:meta.id,part:meta.part}
+  if(meta.clock)line.clock=meta.clock
   m.dialogue=[...(m.dialogue||[]),line].slice(-20)
   if(meta.keep)m.talkNotes=[...(m.talkNotes||[]),{...line,keep:meta.keep}].slice(-6)
 }
@@ -95,11 +96,11 @@ export function address(s,meta,to,keep){
 const quote=l=>l.who+(l.to?' → '+l.to:'')+': '+l.text
 export function talkContext(s,n,room){
   const m=s.minds[n],members=room.members
-  const conversation=(m.dialogue||[]).filter(l=>l.id===room.id).map(quote)
+  const dialogue=(m.dialogue||[]).filter(l=>l.id===room.id),conversation=dialogue.map(quote)
   const invitees=members.length<6?Object.keys(s.minds).filter(k=>!members.includes(k)&&present(s,k,room)&&!s.minds[k].pair):[]
   const listening=members.filter(k=>room.listeners?.[k]&&(room.listeners[k].until??Infinity)>s.time)
   return {members:members.slice(),invitees,listening,peer:members.filter(k=>k!==n).join(', '),
-    topic:room.idea||'',conversation,turn:room.turn||0}
+    topic:room.idea||'',conversation,conversationClock:dialogue.map(l=>l.clock||''),turn:room.turn||0}
 }
 export function reminders(m){
   return (m.talkNotes||[]).map(l=>l.keep+' · '+quote(l))

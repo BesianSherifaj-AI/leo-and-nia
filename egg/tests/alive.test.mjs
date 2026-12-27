@@ -180,6 +180,6 @@ test('they know what is in the chest and take it out when they need it',async()=
 })
 test('memories of failures that were a fault of the program are taken back, once and honestly',()=>{
   const s=createWorld(),m=s.minds.Leo;m.story=['11:40 You said: “Hello”','11:41 It did not work: nap. The other one left','11:42 It did not work: go to pond. The door is locked'];delete s.mended
-  upgrade(s);assert.equal(m.story.length,3);assert.ok(!m.story.some(l=>/other one left/.test(l)));assert.match(m.story[2],/^11:42 You learned: .*fault in the Egg/)
+  upgrade(s);assert.equal(m.story.length,3);assert.ok(!m.story.some(l=>/other one left/.test(l)));assert.match(m.story[2],/^11:42:00 You learned: .*fault in the Egg/)
   const before=JSON.stringify(m.story);upgrade(s);assert.equal(JSON.stringify(m.story),before)
 })

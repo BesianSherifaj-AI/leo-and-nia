@@ -18,7 +18,7 @@ const far=d=>d<1.2?'very close':d<4?'close by':d<12?'some way off':'far away'
 // ---------- Taste ----------
 // sweet, sour, salty, bitter, savoury, hot
 export const foods={
-  apple:{sweet:.6,sour:.35,feel:'crisp and juicy'},orange:{sweet:.6,sour:.55,bitter:.05,feel:'soft and very juicy'},tomato:{sweet:.25,sour:.4,savoury:.55,feel:'soft'},pumpkin:{sweet:.45,savoury:.3,feel:'smooth and thick'},
+  apple:{sweet:.6,sour:.35,feel:'crisp and juicy'},orange:{sweet:.6,sour:.55,bitter:.05,feel:'soft and very juicy'},banana:{sweet:.7,feel:'soft and creamy'},bread:{savoury:.3,feel:'soft and filling'},soup:{savoury:.35,feel:'warm and soupy'},cookie:{sweet:.8,feel:'crumbly'},chocolate:{sweet:.85,bitter:.12,feel:'smooth'},tea:{bitter:.2,feel:'warm'},coffee:{bitter:.4,savoury:.12,feel:'warm'},egg:{savoury:.7,feel:'smooth and firm'},grain:{savoury:.25,feel:'dry and small'},seed:{savoury:.25,feel:'small and hard'},crumb:{savoury:.2,feel:'dry and soft'},fishfood:{savoury:.3,feel:'small and dry'},tomato:{sweet:.25,sour:.4,savoury:.55,feel:'soft'},pumpkin:{sweet:.45,savoury:.3,feel:'smooth and thick'},
   carrot:{sweet:.45,savoury:.15,feel:'firm'},potato:{savoury:.4,sweet:.1,feel:'soft and filling'},onion:{savoury:.6,sweet:.2,hot:.25,feel:'silky'},corn:{sweet:.5,savoury:.25,feel:'juicy little kernels'},basil:{savoury:.35,bitter:.12,feel:'fresh herbs'},
   strawberry:{sweet:.75,sour:.35,feel:'soft with tiny seeds'},lavender:{bitter:.4,sweet:.1,feel:'dry and flowery'},sunflower:{savoury:.35,bitter:.1,feel:'nutty and crunchy'},tulip:{bitter:.55,feel:'leafy'},water:{feel:'thin'},salt:{salty:1},sugar:{sweet:1},pepper:{hot:.9}
 }
@@ -156,8 +156,8 @@ export function touch(s,n){
   return out
 }
 export const bodyText=(s,n)=>{
-  const p=s.people[n],b=p.sense??=freshBody(),e=s.minds[n]?.mood.energy??70
-  return 'The air feels '+heat(b.warm)+' ('+Math.round(surroundingHeat(s,p))+' °C). You are '+(e<18?'very tired':e<40?'a bit tired':e<75?'awake':'full of energy')+' and '+(b.food<15?'very hungry':b.food<38?'getting hungry':b.food<75?'not hungry':'full')+'.'
+  const p=s.people[n],b=p.sense??=freshBody()
+  return 'The air feels '+heat(b.warm)+' ('+Math.round(surroundingHeat(s,p))+' °C). You are '+(b.food<15?'very hungry':b.food<38?'getting hungry':b.food<75?'not hungry':'full')+'.'
 }
 // All of it, for the mind and for the display in their eyes.
 export function senses(s,n){

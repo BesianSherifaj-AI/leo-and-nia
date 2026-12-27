@@ -14,8 +14,10 @@ import {createSceneAsync} from './scene.js'
 import {eyeStart} from './picture-eyes.js'
 import {nextTask} from './picture-tasks.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
+import {animalCommand} from './animals.js'
 import {createStageRoom} from './stageroom.js'
 import {createLife,goalFor} from './life.js'
+import {modelPicture} from './deepthink.js'
 import {materialCommand,useMaterials} from './substances.js'
 import {musicCommand,musicIndex} from './band.js'
 import {catalog} from './agenda.js'
@@ -43,15 +45,13 @@ import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
 import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
+import {stepWorldPace,worldSpeed,speechActive} from './pace.js'
+import {createRecorder} from './recorder.js'
+import {serializeSnapshot,worldSnapshot} from './snapshot.js'
 
 setFeelText(feelText)
 // The desk messenger is the resident's own phone line on a bigger screen.
 connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
-
-const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
-// Work in progress may hold thousands of points. Windows only need its outline.
-const bulky=new Set(['playing','cells','notes','points','strokes','path','script','ops','log','next','options','moves','keys','changes','routine','now','arms','list','legs','jobs','job','state','plan','under','lines','frames','thing'])
-const outline=o=>o&&Object.fromEntries(Object.entries(o).filter(([k])=>!bulky.has(k)))
 
 window.boot=async function(key,url){
   const api=async(path,data={})=>{
@@ -75,7 +75,7 @@ window.boot=async function(key,url){
   const assetHeaders={'X-Room-Key':key}
   let scene
   for(const p of Object.values(s.people))p.speaking=false
-  let model=first,paused=!!s.paused
+  let model=first,paused=!!s.paused,recorder=createRecorder(api,()=>s)
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveStatus='Saving…',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
   let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
@@ -86,12 +86,13 @@ window.boot=async function(key,url){
   const socket=new WebSocket(url),asked=new Map(),times=[]
   let number=0
   // The name of the town never reaches a window that can be on a stream.
-  const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=JSON.stringify(data,compact);socket.send(audience+(audience==='A'?veil(s,text):text))}}
-  const brain=(kind,context,first)=>new Promise((resolve,reject)=>{
+  const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=serializeSnapshot(data);socket.send(audience+(audience==='A'?veil(s,text):text))}}
+  const brain=(kind,context,first,timeout)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
-    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();f(v)}
-    const timer=setTimeout(()=>asked.get(id)?.no(Error('The model took too long.')),180000)
+    const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
+    const timer=setTimeout(()=>asked.get(id)?.no(Error('The model took too long.')),Math.max(1,timeout??(kind==='deepthink'?150000:180000)))
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
+    recorder.questionStart(id,context.name,kind,context)
     const stageFacts=stage.describe(context.name)
     if(stageFacts)context.where=stageFacts+' '+(context.where||'')
     if(model.sees&&context.phone)phone.crop(context.name,context)
@@ -151,14 +152,16 @@ window.boot=async function(key,url){
     const m=s.minds[n]
     m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
   }})
-  const life=createLife(s,{desktop,model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,
+  const life=createLife(s,{desktop,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
+    phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),
+    momentEyes:n=>model.sees&&eyesOpen(s,n)?scene.capture(outlook(),n,undefined,{view:'moment'}):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   restHands(s)
   const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
-  s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
+  s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false;s.settings.freeEnergy??=false;s.settings.powers??={}
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'Fill the valley together',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
   // The valley has grown since older saves. A goal the host wrote stays as it is.
@@ -180,9 +183,6 @@ window.boot=async function(key,url){
   }
 
   // ---- What each window may see -------------------------------------------
-  const small=v=>v===undefined||v===null||v===false||v===0||v===''||typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length||Array.isArray(v)&&!v.length
-  const unseen=new Set(['bag','sense','queue','action','gait','lower','seatAnchor','pass','touch','quiet'])
-  const person=p=>{const out={};for(const k in p)if(!unseen.has(k)&&!small(p[k]))out[k]=p[k];out.x=p.x;out.y=p.y;out.z=p.z;out.yaw=p.yaw;out.pitch=p.pitch||0;out.crouch=p.crouch||0;if(p.action)out.action=outline(p.action);if(p.lower)out.lower={bend:p.lower.bend,nib:p.lower.nib,medium:p.lower.medium,pigment:p.lower.pigment};return out}
   const task=t=>({id:t.id,text:t.text,from:t.from,must:t.must,status:t.status,at:t.at,result:t.result,secret:t.secret})
   function publicLife(){
     const minds=Object.fromEntries(crew().map(n=>{
@@ -220,18 +220,18 @@ window.boot=async function(key,url){
   }
   function hostView(){
     const recent=times.filter(t=>performance.now()-t[0]<60000)
-    return {session:s.session,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,
+    return {session:s.session,settings:s.settings,skills:s.skills,requests:s.requests,model,saved:saveStatus,inside:!s.people.You.away,hud:hud(),place:s.place,sky:skyText(s),wishes:s.settings.wishes,wildlife:s.wildlife,
+      worldSpeed:worldSpeed(s),speechSlow:speechActive(s)||!!s.paceClock,
       load:{open:asked.size,minute:recent.length,wait:recent.length?Math.round(recent.reduce((a,t)=>a+t[1],0)/recent.length)/1000:0},
       count:{blocks:index(s).map.size,things:s.things.length,album:s.album.length},
-      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.slice(-24).map(task),book:m.book,error:m.error||'',feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
+      minds:Object.fromEntries(crew().map(n=>{const m=s.minds[n],p=s.people[n];return [n,{mood:m.mood,pace:m.pace??'auto',guidance:m.guidance,initiative:m.initiative,vision:m.vision!==false,hearing:m.hearing!==false,heat:m.heat||1,tasks:m.tasks.slice(-24).map(task),book:m.book,error:m.error||'',archiveError:m.archiveError||'',feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',past:m.past||'',pages:(m.story||[]).length,story:(m.story||[]).slice(-40),food:Math.round(p.sense?.food??80),wet:Math.round((p.sense?.wet||0)*100),warm:Math.round((p.sense?.warm??21)*10)/10,bag:p.bag||{},
         movement:moveInfo(s,n),held:p.held||null,heldLeft:p.heldLeft||null,hands:feelText(s,n),ride:p.ride||null,label:life.label(n),thinking:life.thinking(n),last:m.result?{ok:m.result.ok,text:m.result.result}:null,see:m.doing?.see||''}]}))}
   }
   // A big save is sent once. After that only what changed.
   function heavy(out,snap,id,value,make){if(full||prev[id]!==value){Object.assign(snap,make());prev[id]=value}}
   function broadcast(now){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
-    const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
-      gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    const snap=worldSnapshot(s,{printer:printer(),gearFor:t=>isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}})
     snap.arenaSite=s.arenaSite
     snap.arena=arenaPublic(s)
     snap.fabrication=printerState(s)
@@ -251,6 +251,7 @@ window.boot=async function(key,url){
         work:workshopOn?withDesk(s,'nia',()=>bench.publicWork(s)):undefined,
         monitor:nia.monitor,screen:nia.screen?{...nia.screen,work:undefined}:null}}
     }))
+    heavy(out,snap,'wildlife',s.wildlife?.rev||0,()=>({wildlife:s.wildlife?{enabled:s.wildlife.enabled,list:s.wildlife.list.map(({id,kind,name,x,y,z,yaw,phase,headYaw,walk,mode,hunger,sleep,curiosity,trust,learned})=>({id,kind,name,x,y,z,yaw,phase,headYaw,walk,mode,hunger,sleep,curiosity,trust,learned})),food:s.wildlife.food.map(({id,kind,x,y,z,available})=>({id,kind,x,y,z,available})),events:s.wildlife.events.slice(-8)}:null}))
     heavy(out,snap,'feature',s.artShow||0,()=>({featured:s.album.find(g=>g.id===s.artShow)||null}))
     heavy(out,snap,'printPiece',(m.legacy||m.tray||m.queue[0])?.id??null,()=>({printPiece:printerPiece(s)}))
     // Wipes can clear and replace ink between two consecutive messages.
@@ -394,6 +395,7 @@ window.boot=async function(key,url){
     },
     stage(op,data){stage.command(op,data)},
     arena(cmd){const r=arenaControl(s,cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
+    animals(command){const r=animalCommand(s,'You',command||{});if(s.wildlife)s.wildlife.rev++;post('H',{note:r.text})},
     material(data){post('H',{note:materialCommand(s,'You',data).text})},
     music(data,pc=deskPC(s,'You')){
       desktop.switchInput(pc,'egg')
@@ -492,6 +494,7 @@ window.boot=async function(key,url){
       wasPaused=paused;quitting=true;paused=true;dirty=true
       await save()
       if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
+      await recorder.close()
       opening.dispose()
       post('A',{closed:true})
       await api('quit')
@@ -501,6 +504,7 @@ window.boot=async function(key,url){
   async function input([kind,...rest]){
     if(quitting||!Object.hasOwn(doors,kind))return
     await doors[kind](...rest)
+    if(!silent.has(kind))recorder.host(kind,kind==='setting'?rest[0]:undefined)
     if(!silent.has(kind))touch()
   }
   socket.onopen=()=>socket.send(key)
@@ -512,11 +516,11 @@ window.boot=async function(key,url){
   let publish=0
   setInterval(()=>{
     if(quitting||socket.readyState!==1)return
-    const now=performance.now(),elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
+    const began=performance.now(),now=began,elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
     if(elapsed>1)console.warn('The engine paused for '+elapsed.toFixed(1)+' s')
     if(!conflict&&!paused){
       walk(dt,now)
-      speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
+      stepWorldPace(s,Math.min(elapsed,.25));speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
       // Faster time runs more engine steps. The residents think as fast as the model allows.
       stage.advance(dt)
       life.step(elapsed);host.step()
@@ -526,6 +530,7 @@ window.boot=async function(key,url){
     if(!paused)dirty=true
     if(now-savedAt>15000)save()
     if(watch&&now>=publish){broadcast(now);publish=now+(paused?300:crew().length>12?45:30)}
+    recorder.tick(elapsed,performance.now()-began,performance.now())
   },15)
   Object.assign(window,{egg:{s,life,host}})
 }

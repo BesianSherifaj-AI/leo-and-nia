@@ -416,3 +416,17 @@ test('both detailed heads accept separate muscle controls and seal the lips for 
     near(w.mouthLaughLeft,.6);near(w.noseWrinkleRight,.6)
   }
 })
+
+test('sucked cheeks use only shipped sided cheek and pucker shapes',()=>{
+  for(const name of ['leo','nia']){
+    const {p,step,weights}=rig(name),s={people:{[name]:p}}
+    start(s,name,[{at:'start',seconds:0,moves:[
+      {part:'left cheek sucked',amount:.8},{part:'lips pushed out',amount:.28}
+    ]}])
+    play(s,.4)
+    step(0,false)
+    near(weights.cheekSquintLeft,.8)
+    near(weights.mouthPucker,.28,.001)
+    near(weights.cheekSquintRight??0,0)
+  }
+})

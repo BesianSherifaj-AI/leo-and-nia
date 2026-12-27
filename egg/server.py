@@ -24,9 +24,11 @@ import webbrowser
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import decisions
+import archive as memory_archive
 import inference
 import listen
 import life
+from blackbox import Recorder
 from audience import Audience
 from computers import Computers
 from pc_routes import computer_get, computer_post
@@ -66,7 +68,10 @@ class Room(ThreadingHTTPServer):
     def __init__(self, port, data, vram, ram):
         self.data = Path(data).resolve()
         self.data.mkdir(parents=True, exist_ok=True)
+        self.blackbox = Recorder(self.data)
         self.save_file = self.data / "egg.json"
+        self.archive = memory_archive.Archive(self.data / "archive")
+        self.vault = memory_archive.Vault(self.data / "vault")
         self.host_key = secrets.token_urlsafe(32)
         self.stream_key = self._stream_key()
         self.lock = threading.Lock()
@@ -183,6 +188,7 @@ class Room(ThreadingHTTPServer):
             if self.save_file.exists():
                 try:
                     state = json.loads(self.save_file.read_text(encoding="utf-8"))
+                    state = self.vault.restore_state(state)
                     check(state)
                 except (ValueError, OSError) as exc:
                     # Never overwrite a save that could not be read.
@@ -198,7 +204,8 @@ class Room(ThreadingHTTPServer):
         with self.lock:
             if payload["revision"] != self.revision:
                 raise SaveConflict("A newer snapshot exists.")
-            content = json.dumps(state, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            packed = self.vault.pack_state(state)
+            content = json.dumps(packed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data, prefix=".egg-", suffix=".writing", delete=False) as f:
                 f.write(content)
                 f.flush()
@@ -307,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"url": room.runtime.url, "role": role, **({"trouble": room.runtime.trouble} if role == "host" else {})})
             if name in ("stage", "voice-install") and role != "host":
                 return self.respond({"error": "Only the host can manage this request."}, 403)
-            if role != "worker" and not (role == "host" and name in HOST_API):
+            if role != "worker" and not (role == "host" and name in HOST_API) and not (role == "stream" and name == "blackbox-view"):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
             if name == "listen":
                 query = parse_qs(url.query)
@@ -390,10 +397,63 @@ def try_message(room, data):
     return {"result": room.audience.handle(data.get("user") or "host-test", data.get("text"), int(data.get("bits") or 0), True, "test")}
 
 
-API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "turn": turn, "speak": speak, "quit": quit_room,
+def blackbox_write(room, data):
+    return {"written": room.blackbox.add(data.get("rows"))}
+
+
+def blackbox_view(room, data):
+    rows = data.get("rows") if isinstance(data.get("rows"), list) else [data]
+    safe = [row for row in rows[:128] if isinstance(row, dict) and row.get("event") in ("viewer", "error")]
+    return {"written": room.blackbox.add(safe)}
+
+
+def blackbox_diagnose(room, data):
+    try:
+        hours = int(data.get("hours", 1))
+    except (TypeError, ValueError):
+        hours = 1
+    return {"issues": room.blackbox.diagnose(hours)}
+
+
+def blackbox_timeline(room, data):
+    try:
+        hours = int(data.get("hours", 1))
+    except (TypeError, ValueError):
+        hours = 1
+    return {"rows": room.blackbox.recent(hours, 5000)}
+
+
+def blackbox_report(room, data):
+    try:
+        hours = int(data.get("hours", 24))
+    except (TypeError, ValueError):
+        hours = 24
+    return {"path": str(room.blackbox.report(hours))}
+
+
+def archive_request(room, data):
+    if data.get("op") == "search":
+        owner = memory_archive.Archive._owner(data.get("owner"))
+        word = data.get("word")
+        rows = room.archive.search(owner, word, 5, bool(data.get("includePrivate")))
+        if len(rows) < 5:
+            rows.extend(room.vault.search(word, 5 - len(rows), owner))
+        return {"rows": rows[:5]}
+    if data.get("op") == "forget" and data.get("word"):
+        result = room.archive.handle(data)
+        room.vault.forget(data.get("owner"), data.get("word"))
+        return result
+    return room.archive.handle(data)
+
+
+API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d), "archive": archive_request, "turn": turn, "speak": speak, "quit": quit_room,
+       "blackbox": blackbox_write,
        "stagefeed": lambda room, d: room.stage.feed(d),
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
-HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
+HOST_API = {"status": lambda room, d: room.status(), "blackbox-view": blackbox_view,
+             "blackbox-diagnose": blackbox_diagnose, "blackbox-timeline": blackbox_timeline,
+             "blackbox-report": blackbox_report,
+             "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
             "voice-install": lambda room, d: room.voice.setup(str(d.get("token") or "")),
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "stage": lambda room, d: room.stage.command(d),

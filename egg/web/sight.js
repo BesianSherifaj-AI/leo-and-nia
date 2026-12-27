@@ -1,6 +1,7 @@
 // Worker photography and the legacy controller's separate ID pass. Labels
 // stay outside the scene so they cannot hide ink or identify a hidden object.
 import * as T from './vendor/three.module.min.js'
+import {frameImage} from './eyeframe.js'
 
 const W=512,H=360,STRIDE=8 // Separate IDs enough to tolerate readback rounding.
 const rad=Math.PI/180
@@ -12,13 +13,13 @@ export function eyeSheet(camera,request,draw){
   const {view,optic}=request,around=view==='around',scope=view==='telescope'
   const source=optic?({phone:'Phone lens',camera:'Camera',mirror:'Mirror'}[view]||''):''
   const result=document.createElement('canvas')
-  const w=request.width||W,h=w*H/W,gap=6,band=scope?0:23
+   const w=request.width||W,h=request.height||w*H/W,gap=6,band=scope?0:23
   result.width=scope?w:w*2+gap;result.height=(around?2:1)*(h+band)
   const ctx=result.getContext('2d',{alpha:false,willReadFrequently:true}),jobs=[]
   ctx.fillStyle='#10191f';ctx.fillRect(0,0,result.width,result.height)
   ctx.fillStyle='#f0f5f7';ctx.font='600 15px sans-serif'
   const origin=camera.position.clone(),rotation=camera.rotation.clone(),{fov,near}=camera
-  const detail=Math.max(6,Math.min(88,request.field|| (view==='closer'?18:36)))
+  const detail=Math.max(6,Math.min(88,request.field|| (view==='closer'?18:36))),zoom=Math.max(.7,Math.min(8,Number(request.zoom)||1))
   try{
     for(let i=0;i<(scope?1:around?4:2);i++){
       camera.rotation.copy(rotation)
@@ -28,8 +29,8 @@ export function eyeSheet(camera,request,draw){
         camera.rotation.set(optic.pitch,-optic.yaw,0,'YXZ')
         camera.near=optic.near||near
       }
-      const field=around?90:i?detail:110
-      if(!scope)camera.fov=verticalField(Math.min(field,optic?.field*(i ? .52 : 1)||field),camera.aspect)
+      const field=around?90:i?detail:110,optical=optic?.field*(i ? .52 : 1)
+      if(!scope)camera.fov=verticalField(Math.min(field,optical||field)/zoom,camera.aspect)
       camera.updateProjectionMatrix()
       camera.updateMatrixWorld()
       const tile=draw(camera,i),x=i%2*(w+gap),y=Math.floor(i/2)*(h+band)+band
@@ -73,10 +74,8 @@ export function eyeSheet(camera,request,draw){
 // Queue all projections before returning control to the simulation. A fence
 // per panel lets the GPU finish without a blocking readPixels in the worker.
 export function captureField(gl,scene,picture,camera,request,frame,keep){
-  const large=['closer','read','whole'].includes(request.view)
-  if(large&&!frame.detailFrame)frame.detailFrame=keep(new T.WebGLRenderTarget(768,540,{colorSpace:T.SRGBColorSpace}))
-  const target=large?frame.detailFrame:frame,{width,height}=target
-  return eyeSheet(camera,{...request,width},(cam,i)=>{
+  const target=frame,{width,height}=target
+  const result=eyeSheet(camera,{...request,width,height},(cam,i)=>{
     picture.render(scene,cam,i?0:1/60,target)
     const bytes=new Uint8Array(width*height*4)
     return gl.readRenderTargetPixelsAsync(target,0,0,width,height,bytes).then(()=>{
@@ -84,6 +83,8 @@ export function captureField(gl,scene,picture,camera,request,frame,keep){
       return bytes
     })
   })
+  if(!request.frameInfo)return result
+  return Promise.resolve(result).then(image=>frameImage(image,request.frameInfo,request.frameSize))
 }
 const round=x=>Math.round(x*100)/100
 const xyz=p=>({x:round(p.x),y:round(p.y),z:round(p.z)})

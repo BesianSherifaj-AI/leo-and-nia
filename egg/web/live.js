@@ -9,6 +9,7 @@ import {showOnStream} from './ink.js'
 import {replayBuffer} from './replay.js'
 import {production,themes,screens} from './studiowire.js'
 import {connect} from './remote.js'
+import {watchViewer} from './recorder.js'
 import {createStageCast} from './stagecast.js'
 import {createSceneAsync} from './scene.js'
 import {people} from './picture-entry.js'
@@ -225,6 +226,8 @@ const room=connect(viewer,{
   },
   closed(){$('wait').className='';text($('waitText'),'The Egg is sleeping. See you soon.')}
 })
+const stopPageRecorder=watchViewer(room,'stream')
+addEventListener('pagehide',stopPageRecorder,{once:true})
 let lastCast,last=performance.now(),frames=0,since=last
 function frame(now){
   requestAnimationFrame(frame)

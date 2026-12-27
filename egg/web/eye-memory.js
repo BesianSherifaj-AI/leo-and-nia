@@ -1,6 +1,7 @@
 // Keep the camera's compressed JPEGs in the worker closure only. Nothing here
 // belongs in a save, a viewer snapshot, another resident's eyes or a notebook.
 import {eyesOpen} from './senses.js'
+import {clockStamp} from './clock.js'
 const prefix='data:image/jpeg;base64,',counts=[4,6,9,12,20,40]
 const jpeg=image=>typeof image==='string'&&image.startsWith(prefix)&&image.length>prefix.length&&image.length<=2000000
 const visual=o=>o.mode==='both'||o.mode==='sheet'
@@ -110,7 +111,7 @@ export async function stitchEyes(frames,raw){
   const h=Math.round(w*360/512),canvas=document.createElement('canvas')
   canvas.width=cols*(w+2)-2;canvas.height=lines*(h+2)-2
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true})
-  const font=Math.max(11,Math.floor(w/15))
+   const font=Math.max(13,Math.floor(w/15))
   ctx.font='bold '+font+'px sans-serif';ctx.textBaseline='top'
   ctx.fillStyle='#181818';ctx.fillRect(0,0,canvas.width,canvas.height)
   let previous
@@ -123,7 +124,7 @@ export async function stitchEyes(frames,raw){
         previous=annotate(ctx,rows[i-1].gray,row.gray,previous,w,h,o.marks)
         ctx.restore()
       }
-      const stamp=i===rows.length-1?'now':(row.at-last.at).toFixed(1)+' s'
+      const stamp=/^\d{2}:\d{2}:\d{2}\.\d$/.test(row.stamp||'')?row.stamp:'--:--:--.-'
       ctx.fillStyle='#102132';ctx.fillRect(x,y,Math.max(Math.ceil(ctx.measureText(stamp).width)+7,w*.36),font+4)
       ctx.fillStyle='#fff';ctx.fillText(stamp,x+3,y+2)
     }
@@ -131,7 +132,7 @@ export async function stitchEyes(frames,raw){
     if(!jpeg(image))image=canvas.toDataURL('image/jpeg',.65)
     if(!jpeg(image))throw Error('Eye sheet exceeds the image limit')
     const hint=o.marks==='diff'?' Cyan boxes enclose changed pixels.':o.marks==='arrows'?' Cyan arrows follow the center of visual change.':''
-    return {image,legend:rows.length+' eye views, left to right then down. Times in seconds before now.'+hint}
+    return {image,legend:rows.length+' eye views, left to right then down. Each tile has its HH:MM:SS.t clock time.'+hint}
   }finally{canvas.width=canvas.height=0}
 }
 
@@ -155,7 +156,7 @@ export function createEyeMemory(s,eyes,{now=()=>performance.now(),stitch=stitchE
     if(!eligible(n)||!visual(motionSettings(s))){clear(n);return}
     if(!jpeg(image))return
     const ring=current(n)||{mind:s.minds[n],person:s.people[n],rows:[]}
-    const row={at:s.time,image,motion:!!ring.motion}
+    const row={at:s.time,stamp:s.sky?clockStamp(s,1):null,image,motion:!!ring.motion}
     if(s.time-ring.at<.24&&ring.rows.length){
       const prev=ring.rows.pop();chars-=prev.image.length;row.motion||=prev.motion
     }

@@ -1,15 +1,15 @@
 import {hugContact} from './motion/partner.js'
 // Worker-only observations. Pressure and fatigue are estimates from loads, never inferred emotions.
-import {mass} from './item-spec.js'
 import {freshBody} from './senses.js'
 import {noRoom} from './grid.js'
 import {inside,roomFurniture,surfaces} from './places.js'
 import {groundAt,footLevel} from './stride.js'
+import {massKg,bodyMassKg,carryLimitKg,carriedLoads,fallEnergyJ} from './weight.js'
 
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),sides=['right','left']
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const state=p=>(p.sense??=freshBody()).body??={contacts:[],loadKg:0,fatigue:{},balance:'stable'}
-const weight=(s,n)=>70*(s.people[n].size||s.cast?.[n]?.look?.size||1)**3
+const itemMass=(s,id)=>massKg(id,s.items?.[id]||s.things?.find(t=>t.id===id))
 const slot=side=>side==='right'?'held':'heldLeft'
 const palm=side=>side==='right'?'hand':'left'
 const idle=p=>p.away||p.air||p.ride||p.seated||p.sitProgress||p.ground||p.vy||p.asleep
@@ -30,7 +30,7 @@ function available(s,n,p,x,z){
 export function applyImpulse(s,n,i){
   const p=s.people[n]
   if(!p?.gait||p.away||p.fall||!Number.isFinite(i?.x)||!Number.isFinite(i?.z))return false
-  const v=p.gait.balance??={x:0,z:0},kg=weight(s,n)+state(p).loadKg
+  const v=p.gait.balance??={x:0,z:0},kg=bodyMassKg(s,n)+state(p).loadKg
   v.x+=i.x/kg;v.z+=i.z/kg
   return true
 }
@@ -61,10 +61,11 @@ function advanceFall(p,b,dt){
   b.balance=!p.fall?'stable':f.phase==='falling'?'lost':f.phase
   return null
 }
-function lose(p,b,dx,dz,cause){
+function lose(s,n,p,b,dx,dz,cause){
   const cs=Math.cos(p.yaw),sn=Math.sin(p.yaw),d=Math.max(.001,Math.hypot(dx,dz))
   const g=p.gait
   p.fall={phase:'falling',cause,progress:0,time:0,bend:p.crouch,speed:0,tired:fatigue(b),
+    energyJ:fallEnergyJ(bodyMassKg(s,n),Math.max(0,.62-p.crouch)),
     lean:p.motor.lean||0,advance:p.motor.advance||0,drop:p.motor.drop||0,
     side:(dx*cs+dz*sn)/d,forward:(dx*sn-dz*cs)/d,
     feet:{left:{...p.feet.left},right:{...p.feet.right}}}
@@ -127,14 +128,14 @@ export function balance(s,n,dt){
     const a=g.swing,com=b.com,vel=b.velocity
     const tx=com.x+vel.x*lead,tz=com.z+vel.z*lead
     const span=margin({yaw:p.yaw,feet:{left:{...a.base,support:1},right:{...a.dest,support:1}}},tx,tz)
-    if(span<-.095+.036*tired)return lose(p,b,tx-p.x,tz-p.z,'overreach')
+    if(span<-.095+.036*tired)return lose(s,n,p,b,tx-p.x,tz-p.z,'overreach')
   }
   if(mag<.035&&!edge&&!reach&&!g.swing?.catch){
     b.balance='stable';b.cause=null;return null
   }
   const cause=edge?'foot lost support':reach?'overreach':g.swing?.catch&&b.cause||'push'
   b.balance='correcting';b.cause=cause
-  if(push>.54-.135*tired||reach&&-b.margin>.27-.065*tired)return lose(p,b,dx,dz,cause)
+  if(push>.54-.135*tired||reach&&-b.margin>.27-.065*tired)return lose(s,n,p,b,dx,dz,cause)
   if(g.swing||!edge&&!reach&&push<.13-.024*tired)return null
   const side=edge||((dx*cs+dz*sn)<0?'left':'right')
   const r=Math.min(1,(.36-.09*tired)/Math.max(.001,Math.hypot(dx,dz)))
@@ -149,7 +150,7 @@ export function balance(s,n,dt){
     }
   }
   if(!available(s,n,p,x,z)||reach&&g.holdStep&&Math.hypot(p.feet[side].x-x,p.feet[side].z-z)<.05)
-    return lose(p,b,dx,dz,cause)
+    return lose(s,n,p,b,dx,dz,cause)
   g.holdStep=true;g.edgeStep=!!edge
   return {side,x,z}
 }
@@ -169,7 +170,7 @@ function strain(b,key,effort,dt){
 // Lumped segment masses: trunk and head 54%, legs 36%, arms 10%.
 // Hands and loads contribute at their actual solved locations, never at
 // unreachable goals. Coordinates are in metres in the worker's world.
-function measure(p,b,kg,dt){
+function measure(s,p,b,kg,dt){
   const m=p.motor||{},j=p.joints||{},cs=Math.cos(p.yaw),sn=Math.sin(p.yaw)
   const pitch=(m.lean||0)-(j.torsoPitch||0)*Math.PI/180*(1-(m.fall||0))
   const shift=m.shift||0,back=(p.ride||p.ground?0:.194*clamp(p.crouch/.64)*(1-(p.sitProgress||0)))-(m.advance||0)
@@ -179,7 +180,7 @@ function measure(p,b,kg,dt){
   for(const s of sides){
     const hand=p[palm(s)],foot=p.feet?.[s]||p,k=p.knees?.[s]
     const load=p[slot(s)]||(s==='left'&&p.brace?p.held:null)
-    const fraction=load?(mass[load]||0)/kg/(p.brace?2:1):0
+    const fraction=load?itemMass(s,load)/kg/(p.brace?2:1):0
     const knee=.11*clamp(p.crouch/.6)
     x+=.18*((hipX+foot.x)*.5+(k?(k.x-(hipX+foot.x)*.5)*.5:knee*sn))
     z+=.18*((hipZ+foot.z)*.5+(k?(k.z-(hipZ+foot.z)*.5)*.5:-knee*cs))
@@ -228,24 +229,25 @@ function pairContacts(s,n,p,b){
 }
 export function stepTouch(s,dt,events=[]){
   for(const n in s.people){
-    const p=s.people[n],b=state(p)
-    b.contacts.length=0;b.loadKg=0
+    const p=s.people[n],b=state(p),loads=carriedLoads(s,n)
+    b.contacts.length=0;b.loadKg=loads.total
+    b.limitKg=carryLimitKg(s,n);b.oneHandLimitKg=b.limitKg/2
+    b.overLimitKg=Math.max(0,b.loadKg-b.limitKg)
     if(p.away)continue
     const count=(p.feet?.left.support||0)+(p.feet?.right.support||0)
     for(const side of sides){
       const id=p[slot(side)]||(side==='left'&&p.brace==='left'?p.held:null)
-      const h=p.motor?.[side],f=p[palm(side)],load=id?(mass[id]||0)/(p.brace==='left'?2:1):0
-      b.loadKg+=load
+      const h=p.motor?.[side],f=p[palm(side)],load=loads[side]
       if(id){
         const food=s.things?.find(t=>t.id===id)?.food
         add(b,side+' hand',id,load*9.81,food?.hot>s.time?'hot':null)
       }
       const lever=Math.hypot(f.x-p.x,f.z-p.z)
       const effort=clamp((load*9.81*lever/22)+.26*clamp((f.y-p.y+p.crouch-.85)/.7))
-      if(h)h.effort=effort
+      if(h){h.effort=effort;h.load=load}
       strain(b,side+' arm',effort,dt)
     }
-    const kg=weight(s,n),right=measure(p,b,kg,dt)
+    const kg=bodyMassKg(s,n),right=measure(s,p,b,kg,dt)
     const seated=!!(p.seatContact||p.ground&&p.crouch>=.615)
     const force=(kg+b.loadKg)*(9.81+Math.min(30,(p.motor?.landing||0)/.12))
     if(seated)add(b,'hips',p.ground?'ground':p.seated,force*(count?.76:1))
@@ -288,15 +290,26 @@ export function feelText(s,n){
   else if(b.balance==='down')parts.push('I fell. My hips are on the ground.')
   else if(b.balance==='rising')parts.push('Pushing up from the ground.')
   else if(b.balance==='correcting')parts.push('Shifting weight after '+cause+'.')
+  if(['lost','down','rising'].includes(b.balance)&&Number.isFinite(s.people[n].fall?.energyJ))
+    parts.push('Fall energy '+Math.round(s.people[n].fall.energyJ)+' J.')
+  if(['correcting','lost','down','rising'].includes(b.balance)&&Number.isFinite(b.margin))
+    parts.push('Balance margin '+(b.margin*100).toFixed(1)+' cm.')
+  if(b.loadKg>=.5){
+    const limit=Number.isFinite(b.limitKg)?b.limitKg:carryLimitKg(s,n)
+    const excess=Number.isFinite(b.overLimitKg)?b.overLimitKg:Math.max(0,b.loadKg-limit)
+    parts.push('Carrying '+Number(b.loadKg.toFixed(2))+' kg; two-hand limit '+Number(limit.toFixed(2))+' kg'+
+      (excess?' exceeded by '+Number(excess.toFixed(2))+' kg.':'.'))
+  }
+  for(const key in b.fatigue)if(b.fatigue[key]>.45)
+    parts.push('My '+key+' is tiring (strain '+Math.round(b.fatigue[key]*100)+'%).')
   if(b.impact&&s.time>b.impact.at&&s.time-b.impact.at<1.5)
     parts.push(b.impact.other+' hit my '+b.impact.part+(b.impact.forceN>120?' hard.':'.'))
   for(const c of b.contacts){
     if(c.part.endsWith(' foot')&&c.forceN<1100||c.part==='hips')continue
     const force=c.forceN==null?'':c.forceN>120?' hard':c.forceN>12?' firmly':' lightly'
-    parts.push('My '+c.part+' touches '+(c.heat?c.heat+' ':'')+c.other+force+'.')
+    const measure=c.forceN==null?'':' ('+c.forceN.toFixed(1)+' N)'
+    parts.push('My '+c.part+' touches '+(c.heat?c.heat+' ':'')+c.other+force+measure+'.')
   }
-  if(b.loadKg>=.5)parts.push('Carrying '+Number(b.loadKg.toFixed(2))+' kg.')
-  for(const key in b.fatigue)if(b.fatigue[key]>.45)parts.push('My '+key+' is tiring.')
   let out=''
   for(const part of parts)if((out+' '+part).trim().split(/\s+/).length<=40)out+=(out?' ':'')+part
   return out

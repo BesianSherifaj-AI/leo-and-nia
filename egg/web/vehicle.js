@@ -135,7 +135,7 @@ export function vulnerable(s,t,m,ahead,dir,pose=t,h=0){
     if(along>=-m.length/2-r&&along<=m.length/2+r+ahead&&Math.abs(side)<m.width/2+r+(ahead>0?.34:.09)+crossing)return name
   }
   for(const n in s.people){const h=hit(s.people[n],n);if(h)return h}
-  for(const n in s.animals){const p=s.animals[n],h=hit(p,p.name||'an animal');if(h)return h}
+  for(const n in s.animals){const p=s.animals[n];if(!p||typeof p!=='object'||!Number.isFinite(p.x)||!Number.isFinite(p.z))continue;const h=hit(p,p.name||'an animal');if(h)return h}
 }
 // Keep the original gadget steering and flight model. Ground rides still yield to living things.
 export function legacySpeed(s,t){

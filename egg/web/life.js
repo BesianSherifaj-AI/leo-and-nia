@@ -1,5 +1,7 @@
 import {programInfo} from './deskprogram.js'
 import {planCells} from './site-turn.js'
+import {createDeepThoughts,sentence as thoughtSentence} from './deepthink.js'
+import {spend,refund,restoreFocus,powerFacts} from './powers.js'
 // Free time. Asks each resident what they want to do, and then asks again for every
 // stroke, block, phrase, throw and word. The answers become small steps for the
 // engine. The scripted demo with its built-in library runs only when the host picks
@@ -15,6 +17,7 @@ import {phoneContext} from './phone.js'
 import {connected,callLine} from './messages.js'
 import {eyesOpen} from './senses.js'
 import {stepFocus,eyeRequest,legend} from './focus.js'
+import {eyeText} from './eyeframe.js'
 import {takePhoto} from './deskedit.js'
 import {workContext} from './workbench.js'
 import {deskPC,withDesk} from './deskstations.js'
@@ -32,12 +35,14 @@ import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './work
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
+import {upgradeMind,archiveBatch,archiveAck,queueArchive,reviewDue,finishReview,failReview,forgetMemory} from './keep.js'
 import {pace} from './stagebeat.js'
 import {moveTurn} from './moves.js'
 import {muscleInfo} from './muscles.js'
 import {runProgram} from './chips.js'
 import {startPrint} from './store.js'
-import {skyText,skyTargets} from './clock.js'
+import {skyText,skyTargets,clockStamp,dateText} from './clock.js'
+import {createTogether,scheduleStep} from './together.js'
 import {compass} from './sky.js'
 import {start as begin_} from './express.js'
 import {resolve} from './cues.js'
@@ -147,23 +152,32 @@ export const named={
   lights:'change the lights',outside:'walk outside',task:'own steps',rest:'nothing'
 }
 // Questions that need the whole scene. The others are about the work in the hands.
-const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky'])
+const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky','togetherReply'])
 const roomView=new Set(['choose','look','hear','act','site'])
 
-export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,engaged,speak,changed,desktop,random=Math.random,playCues=begin_}){
+export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={}
   const pcs=deskDecisions(),atDesk=(n,fn)=>desktop?withDesk(s,deskPC(s,n),fn):fn()
   // Transient observations live here, never in a save or viewer message.
   const events=createEvents(s),memory=createEyeMemory(s,eyes)
   const previous=new Map(),guards=new WeakMap()
+  const together=createTogether(s,{
+    ask:(n,invitation,answer,valid)=>offer(n,'togetherReply',{invitation},null,{source:'peer',channel:n,answer,valid}),
+    report:(n,text)=>{live(s,n,text);changed()},
+    available:n=>!demo()&&!engaged?.(n)&&!root(s.minds[n]?.doing)?.must&&!s.minds[n]?.tasks?.some(r=>r.must&&!r.manual&&ripe(r)),
+    prepare:prepareMoment,capture:momentEyes,now:monotonic,publish:queueReview,
+    perform:(n,row,start,channel)=>{const prepared=prepareMoment(n,row,channel);return prepared.error||prepared.run(start)},
+    say:(n,words)=>momentLine(n,words,{})
+  })
   let wasDemo=demo()
   const crew=()=>Object.keys(s.minds)
   s.requests??=[];s.credits??={};s.settings={auto:true,poll:0,approve:false,chatty:1,manner:'order',wishes:'free',...s.settings}
   const roomy=()=>(model()?.room||0)>=13000
   // A resident who moves in, or who is back after a restart.
   function welcome(n){
-    const m=s.minds[n];s.cast[n]??=member(n);epoch[n]??=0
+    const m=upgradeMind(s.minds[n]);s.cast[n]??=member(n);epoch[n]??=0
     for(const k of ['tasks','book','asks','recent','pending'])m[k]??=[]
+    m.longThoughts??=[];m.longThoughtSeq??=0
     m.focus??=null;m.working??=['','','','']
     for(let a=m.doing;a;a=a.under){a.sent=undefined;delete a.pending}
   }
@@ -174,14 +188,27 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   let voiceTime=0,lastTime=s.time
   const spoken=new Map(),delivered=new Set(),plain_=t=>typeof t==='string'?t.replace(/\s+/g,' ').trim().slice(0,320):''
   function caption(n,text,ask,by={}){
-    const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null},rows=s.lines2??=[]
+    const span=.9+text.length*.062,row={id:++s.serial,who:n,text,ask:ask||null,clock:clockStamp(s),optional:!by.talk&&!by.action&&ask==null},rows=s.lines2??=[]
+    const queued=[]
+    for(let i=0;i<rows.length;i++)if(rows[i].who===n)queued.push(i)
+    if(queued.length>=2){
+      let keep=-1
+      for(const i of queued)if(!rows[i].optional)keep=i
+      if(keep<0)keep=queued.at(-1)
+      for(let i=queued.length-1;i>=0;i--){
+        const index=queued[i]
+        if(index!==keep)spoken.delete(rows.splice(index,1)[0].id)
+      }
+    }
     const mine={span,by,since:voiceTime,demo:demo()};spoken.set(row.id,mine)
     if(typeof by.phone==='string'&&s.people[by.phone])row.phone=by.phone
     if(by.talk){
       const room=roomFor(s,n)
       if(room?.id===by.talk.id)room.voiceId=row.id
     }
-    rows.push(row)
+    const waiting=rows.findIndex(q=>q.optional)
+    if(row.optional||waiting<0)rows.push(row)
+    else rows.splice(waiting,0,row)
     // Prepare audio once. Only this clip can start its cues.
     try{
       const made=speak?.(row,Array.isArray(by.tone)?by.tone:undefined)
@@ -211,8 +238,16 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   function cancelVoice(n){
     s.lines2=(s.lines2||[]).filter(row=>{if(row.who!==n)return true;spoken.delete(row.id);return false})
-    if(s.caption?.other?.who===n){delete s.caption.other;if(s.people[n])s.people[n].speaking=false}
-    if(s.caption?.who===n){s.caption=s.caption.other||null;if(s.people[n])s.people[n].speaking=false}
+    removeCaption(n)
+  }
+  function removeCaption(n){
+    let prev=null
+    for(let row=s.caption;row;row=row.other){
+      if(row.who!==n){prev=row;continue}
+      if(prev)prev.other=row.other
+      else s.caption=row.other||null
+      if(s.people[n])s.people[n].speaking=false
+    }
   }
   // The next line begins when the last one is over and its voice is ready.
   function utter(){
@@ -228,11 +263,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     s.lines2.shift();spoken.delete(row.id)
     if(!s.people[row.who])return
     const until=s.time+(v?.span||3)*pace(s)
-    const line={...row,at:s.time,until,elapsed:0}
+    const line={...row,at:s.time,clock:clockStamp(s),until,elapsed:0}
     if(busy)s.caption.other=line
     else s.caption=line
     s.people[row.who].speaking=true;s.people[row.who].quiet=Math.max(s.time,until)
-    if(!demo())hearLine(row.who,row.text,v?.by?.talk)
+    if(!demo())hearLine(row.who,row.text,v?.by?.talk,!v?.timeline?.words?.length)
     if(v?.by)show(row.who,v.by,{id:row.id,key:row.key||null,at:s.time,until,text:row.text,timeline:v.timeline||null})
     changed()
   }
@@ -251,15 +286,18 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(demo())hearLine(n,text)
   }
   // A line waiting for another speaker or for synthesis has not been heard.
-  function hearLine(n,text,talk){
+  function hearLine(n,text,talk,recordWords=true){
+    if(recordWords)together.word(n,text)
     callLine(s,n,text)
     if(!demo())s.minds[n].lastWords={text:text.slice(0,150),at:s.time,results:s.minds[n].results||0}
     if(talk){
+      talk.clock=clockStamp(s)
       receive(s.minds[n],n,text,talk)
       const room=roomFor(s,n)
-      if(room?.id===talk.id)room.lines=[...(room.lines||[]),{who:n,text}].slice(-20)
+      if(room?.id===talk.id)room.lines=[...(room.lines||[]),{who:n,text,clock:talk.clock}].slice(-20)
     }
     live(s,n,'You said: “'+text+'”')
+    restoreFocus(s,n,'talk',1)
     const p=s.people[n]
     for(const k of others(s,n)){
       const q=s.people[k],m=s.minds[k],d=Math.hypot(p.x-q.x,p.z-q.z)
@@ -268,15 +306,51 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(room)heardName(room,k,text)
       if(talk&&room?.id===talk.id)receive(m,n,text,talk)
       const what=n+' said: “'+text+'”'
-      if(!demo())m.heard=[...(m.heard||[]),{what,at:s.time,from:{x:p.x,y:p.y,z:p.z}}].slice(-12)
+      if(!demo())m.heard=[...(m.heard||[]),{what,at:s.time,clock:clockStamp(s),from:{x:p.x,y:p.y,z:p.z}}].slice(-12)
       else if((text.toLowerCase().includes(k.toLowerCase())||random()<.35*s.settings.chatty)&&(!m.doing||m.doing.kind==='rest')){if(m.doing)m.doing.seconds=1;rest[k]=0;hold[k]=Math.max(hold[k]||0,s.time+1+text.length*.05)}
-      live(s,k,what)
+      live(s,k,what);restoreFocus(s,k,'talk',.5)
     }
   }
   function deliver(n,channel,text,by={},viewer){
     if(channel==='Room')return tell(n,text,viewer,by)
     if(channel!==n||!plain_(text))return
-    post(s,n,n,plain_(text));live(s,n,'You answered your host, private: “'+plain_(text)+'”');changed()
+    post(s,n,n,plain_(text));live(s,n,'You answered your host, private: “'+plain_(text)+'”',420,true);changed()
+  }
+  function momentLine(n,text,by){
+    text=discreet(s,plain_(text))
+    if(!text){show(n,by,null);return}
+    post(s,n,'Room',text)
+    const at=s.time,span=.9+text.length*.062,row={id:++s.serial,who:n,text,at,clock:clockStamp(s),until:at+span*pace(s),elapsed:0,moment:true}
+    // The text and gestures start now. Voice synthesis can finish later.
+    removeCaption(n)
+    if(s.caption?.until>=at)row.other=s.caption
+    s.caption=row;s.people[n].speaking=true;s.people[n].quiet=row.until
+    let audio
+    try{audio=speak?.(s.caption,by.tone)}catch{}
+    hearLine(n,text,null,!audio?.then)
+    if(audio?.then)audio.then(v=>{if(!v?.timeline?.words?.length)together.word(n,text)},()=>together.word(n,text))
+    show(n,by,{id:row.id,at,until:row.until,text,timeline:null})
+    changed()
+  }
+  function queueReview(n,moment){
+    if(waiting[n])waiting[n]=waiting[n].filter(q=>q.kind!=='togetherReview')
+    offer(n,'togetherReview',{moment},null,{source:'world'})
+  }
+  function prepareMoment(n,step,channel='Room'){
+    if(step.do==='say')return {run:()=>channel==='Room'?momentLine(n,step.text,step):deliver(n,channel,step.text,step)}
+    const p=s.people[n]
+    if(p.action||p.queue.length||p.lower){
+      const amount=Number(p.action?.t)||0
+      return {error:'Body is occupied ('+p.queue.length+' queued, current step '+amount.toFixed(2)+' seconds in).'}
+    }
+    try{
+      const j=compile(s,n,step)
+      if(j.bad||!j.ops?.length)return {error:j.result||'This step cannot begin as a timed body action.'}
+      return {run:start=>{
+        try{enqueue(s,n,j.ops);start?.(n);changed()}
+        catch(e){return e.message}
+      }}
+    }catch(e){return {error:e.message}}
   }
   // Something happened in the world that everybody notices.
   function happen(text,but){for(const k of crew())if(k!==but){live(s,k,text);const m=s.minds[k];m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)}}
@@ -284,7 +358,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   const canned=(n,kind,data)=>line(kind,n,data,random)
   function history(n,channel){
     return s.chat.filter(c=>c.channel===channel&&(c.from==='You'||c.from===n)).slice(-8,-1)
-      .map(c=>(c.from==='You'?'Host':n)+': '+c.text.slice(0,200))
+      .map(c=>[c.clock,(c.from==='You'?'Host':n)+': '+c.text.slice(0,200)].filter(Boolean).join(' '))
   }
   function converse(n,channel,text,thread){
     if(demo())return deliver(n,channel,canned(n,'heard')||'I hear you.')
@@ -301,21 +375,120 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // Who thinks: their nature, their life so far and what they carry in themselves.
   function facts(n){
     const m=s.minds[n],peer=peerOf(s,n)
-    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self:selfFacts(s,model()),roomy:roomy(),
-      past:m.past||'',crew:others(s,n).length+1,story:m.story||[],feeling:m.feeling||'',goal:m.goal||''}
+    const story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
+    const rows=story.map((text,i)=>({text,at:m.rowTimes?.[i],private:m.rowPrivate?.[i]})).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text))
+    const privateText=new Set(story.filter((row,i)=>m.rowPrivate?.[i]).map(row=>row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,'')))
+    const today=(Array.isArray(m.today)?m.today:[]).map(row=>String(row||'')).filter(row=>!privateText.has(row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,''))&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row))
+    const uncertain=!!m.privateHistoryUncertain
+    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self:selfFacts(s,model()),powerFacts:powerFacts(s,n),roomy:roomy(),
+      past:uncertain?'':m.past||'',privacyUncertain:uncertain,crew:others(s,n).length+1,story:rows.map(row=>row.text),
+      lastMinutes:rows.filter(row=>Number.isFinite(row.at)&&s.time-row.at<=900&&!/^— .+ —$/.test(row.text)).map(row=>row.text),
+      today,long:uncertain?[]:m.long||[],pages:uncertain?{}:m.pages||{},archive:(m.archiveRecall||[]).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text||'')),
+      repeat:(m.repeatFacts||[]).filter(q=>s.time-q.at<=540&&!q.private).map(q=>q.text),feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
+      synchronization:together.status(n)}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
   const ask=async(n,kind,data)=>pcs.clean(n,await brain(kind,{...facts(n),...data}))
   function background(n,key,job,use,fallback){
     if(thinking[n])return
-    const stamp=epoch[n],own=thinking[n]={key,at:s.time}
+    const stamp=epoch[n],own=thinking[n]={key,at:s.time,realAt:Date.now()}
     changed()
     const current=()=>stamp===epoch[n]&&thinking[n]===own&&s.minds[n]
     ;(async()=>{
       try{const r=await job();if(current()){s.minds[n].error='';use(r)}}
-      catch(e){if(current()){const message=pcs.clean(n,e.message);s.minds[n].error=message;fallback(message===e.message?e:Error(message))}}
+      catch(e){if(current()){const message=pcs.clean(n,e.message);s.minds[n].error=key==='togetherReply'?'Joint invitation answer unavailable.':message;fallback(message===e.message?e:Error(message))}}
       finally{if(thinking[n]===own)delete thinking[n];changed()}
     })()
+  }
+  const thoughtNotices=new Map()
+  function archiveThought(n,item){
+    const m=s.minds[n],id=item.id,answer=String(item.answer||''),size=560,parts=Math.max(1,Math.ceil(answer.length/size))
+    const rows=[{text:'Longer thought '+id+' question: '+item.question,at:item.at}]
+    for(let i=0;i<parts;i++)rows.push({text:'Longer thought '+id+' answer '+(i+1)+'/'+parts+': '+answer.slice(i*size,(i+1)*size),at:item.at})
+    queueArchive(m,rows);flushArchive(n)
+  }
+  const queueThought=(n,text)=>{
+    if(!s.minds[n])return
+    const q=thoughtNotices.get(n)||[]
+    q.push(String(text).replace(/\s+/g,' ').trim().slice(0,1500))
+    thoughtNotices.set(n,q.slice(-6))
+  }
+  async function thoughtPicture(n,source){
+    const m=s.minds[n]
+    if(!m||!model()?.sees||m.vision===false)throw Error('The loaded model cannot see pictures. No focus was spent.')
+    if(source==='eyes'){
+      const request=eyeRequest(s,n)||{view:'wide'}
+      return await eyes?.(n,request.scope,request,true)||null
+    }
+    if(source==='board')return await picture?.(s.lines||[])||null
+    if(source==='easel')return await picture?.((s.lines||[]).filter(line=>line[7]?.place==='easel'))||null
+    if(source==='phone'){
+      const context={phone:phoneContext(s,n)}
+      phonePicture?.(n,context)
+      return context.image||null
+    }
+    if(source==='screen')return (await workContext(s,n,true))?.image||null
+    const [kind,...parts]=source.split(':'),name=parts.join(':').trim().toLocaleLowerCase()
+    const named=(rows,key)=>rows.slice(-120).find(row=>String(row?.[key]||row?.name||'').trim().toLocaleLowerCase()===name)
+    if(kind==='photo'){
+      const rows=[...(s.deskPhotos||[]).slice(-120),...(s.photos||[]).slice(-120),...(s.camera?.photos||[]).slice(-120)]
+      const row=named(rows,'title')
+      return row?.src||row?.image||row?.data||null
+    }
+    if(kind==='drawing'||kind==='model'){
+      const row=named([...(s.album||[]),...(s.gallery||[])],'title')
+      if(row?.lines?.length)return await picture?.(row.lines)||null
+      if(kind==='model'){
+        const piece=named(s.modelLibrary||[],'name')
+        return piece?modelImage?.(piece)||null:null
+      }
+      return null
+    }
+    return null
+  }
+  const deepThoughts=createDeepThoughts({s,model,canSee:(n,current)=>!!current?.ready&&current.sees!==false&&s.minds[n]?.vision!==false,
+    capture:thoughtPicture,
+    send:async(n,request,image,timeout)=>{
+      const m=s.minds[n],base=facts(n)
+      const result=await brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,timeout:Math.max(.001,timeout/1000),
+        question:request.question,picture:request.picture,image,canSee:!!model()?.sees&&m?.vision!==false,
+        mood:Object.fromEntries(Object.entries(m?.mood||{}).filter(([key,value])=>['energy','focus','fun','social','create'].includes(key)&&Number.isFinite(value)))},undefined,timeout)
+      return result?.answer
+    },
+    busy:()=>Object.values(thinking).map(q=>q.realAt).filter(Number.isFinite),spend,refund,
+    done:(n,row)=>{
+      const m=s.minds[n];if(!m)return
+      m.longThoughtSeq=(m.longThoughtSeq||0)+1
+      const item={id:m.longThoughtSeq,question:row.question,picture:row.picture,answer:thoughtSentence(row.answer),at:s.time}
+      if((m.longThoughts||[]).length>=6)archiveThought(n,m.longThoughts[0])
+      m.longThoughts=[...(m.longThoughts||[]),item].slice(-6)
+      const text='Your longer thought about "'+item.question+'": '+item.answer
+      queueThought(n,text)
+      if(s.settings.thoughts){m.thought=text;live(s,n,text,1500)}
+    },
+    failed:(n,request,error)=>queueThought(n,'Your longer thought'+(request.question?' about "'+request.question+'"':'')+' could not finish: '+error),changed})
+  const thoughtRecall=n=>{
+    const rows=(s.minds[n]?.longThoughts||[]).slice(-6),small=(model()?.room||0)<7000
+    const cap=small?230:980
+    return rows.map((row,i)=>(i+1)+'. About "'+String(row.question||'').slice(0,64)+'": '+thoughtSentence(row.answer,cap)).join('\n')
+  }
+  const archiving={},archiveRetry={}
+  function flushArchive(n){
+    const m=s.minds[n],rows=archiveBatch(m)
+    if(!archive||!rows.length||archiving[n]||Date.now()<(archiveRetry[n]||0))return
+    archiving[n]=true
+    Promise.resolve(archive('store',{owner:n,rows})).then(result=>{
+      if(result?.stored===rows.length&&s.minds[n]===m){archiveAck(m,rows.length);delete m.archiveError;changed()}
+      else throw Error('Archive did not confirm every row.')
+    }).catch(e=>{
+      if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);archiveRetry[n]=Date.now()+5000}
+    }).finally(()=>{delete archiving[n]})
+  }
+  function forgetMemoryNow(n,word){
+    const m=s.minds[n],removed=forgetMemory(m,word)
+    m.forgetRevision=(m.forgetRevision||0)+1;m.archiveSearchRev=(m.archiveSearchRev||0)+1
+    if(archive)archive('forget',{owner:n,word}).catch(e=>{if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);changed()}})
+    if(removed)changed()
   }
   // One way into the mind, including narrow work turns. A delayed question
   // carries its own sender and authority. None of these come from the answer.
@@ -328,7 +501,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const m=s.minds[n],{kind,data,channel,source,work,thread}=t
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
-    let c,started,opening='',part,complete=false
+    let c,started,opening='',part,complete=false,began
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const job=async()=>{
       const stamp=epoch[n],vision=!!model()?.sees&&eyesOpen(s,n)
@@ -355,6 +528,19 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         for(const key of ['app','typed','monitor','program','file','files','chips','image','done','feedback'])delete c[key]
         if(computer.image)c.image=computer.image
       }
+      if(c.private&&m.privateHistoryUncertain){
+        c.past=m.past||'';c.long=m.long||[];c.pages=m.pages||{};c.today=m.today||[];c.story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
+        c.lastMinutes=c.story.filter((row,i)=>Number.isFinite(m.rowTimes?.[i])&&s.time-m.rowTimes[i]<=900&&!/^— .+ —$/.test(row))
+      }
+      const notice=thoughtNotices.get(n)?.shift()
+      if(notice)c.longThought=notice
+      if(!thoughtNotices.get(n)?.length)thoughtNotices.delete(n)
+      if(m.longThoughts?.length)c.hasLongThoughts=true
+      if(thread?.thoughtRecall)c.thoughtRecall=thread.thoughtRecall
+      if(model()?.sees===false||m.vision===false)c.eyeLine=eyeText(s,n)
+      if(m.archiveRecall?.length)delete m.archiveRecall
+      if(c.private&&m.privateArchiveRecall?.length){c.archive=[...m.privateArchiveRecall,...(c.archive||[])].slice(0,5);delete m.privateArchiveRecall}
+      if(kind==='togetherReview')c.vision=m.vision!==false
       if(thread?.considered)c.considered=true
       if(thread?.unfinished)c.unfinished=thread.unfinished
       if(['hear','act','choose'].includes(kind)){
@@ -367,7 +553,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(work.with)c.sharedProject=true
         c.nextStep=work.nextStep||m.nextStep||''
         if(work.barCount)c.barCount=work.barCount
-        if(!c.book)c.book=m.book.map(q=>q.text)
+        if(!c.book)c.book=m.book.filter(q=>!q.secret).map(q=>q.text)
       }
       if(['hear','act','choose','look','line','reply','asked'].includes(kind)){
         c.record=bodyRecord(s,n,c.private);c.nextStep=work?.nextStep??m.nextStep??''
@@ -376,9 +562,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(kind==='line'){
         // The last speaker's words are already in the transcript. Retain
         // earlier shared events instead of teaching the model to echo lines.
-        c.story=c.story.filter(row=>!/^\d{1,2}:\d{2} .{1,16} said: “/.test(row))
+        c.story=c.story.filter(row=>!/^\d{1,2}:\d{2}(?::\d{2})? .{1,16} said: “/.test(row))
       }
-      if(!c.private)c.story=c.story.filter(line=>!/^\d{1,2}:\d{2} (?:Your host told only you, private|You answered your host, private):/.test(line))
+      if(!c.private)c.story=c.story.filter(line=>!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(line))
       // Passive sound reports in the story must not bypass selective hearing.
       if(att.focus||m.hearing===false){
         const reports=(m.heard||[]).filter(q=>s.time-q.at<30).map(q=>q.what)
@@ -447,7 +633,14 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(room)part={id:room.id,part:++s.serial}
         tell(n,words,t.viewer,{talk:part,express:packet.express,tone:packet.tone,unknown:packet.unknown})
       }
-      try{return pcs.clean(n,await brain(kind,c,first),kind==='code'&&!!computer?.linux)}finally{complete=true}
+      began=monotonic()
+      try{
+        const result=pcs.clean(n,await brain(kind,c,first),kind==='code'&&!!computer?.linux)
+        return result
+      }catch(error){
+        if(notice){const q=thoughtNotices.get(n)||[];q.unshift(notice);thoughtNotices.set(n,q.slice(0,6))}
+        throw error
+      }finally{complete=true}
     }
     const end=(reason,error)=>{
       if(error&&kind==='line'&&work&&roomFor(s,n)){
@@ -469,8 +662,29 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!valid())return
       if(!ready()||demo()){if(work)work.pending=false;else (waiting[n]??=[]).push(t);return}
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
+      const longRequest=r.deepThink||(r.think&&typeof r.think==='object'?r.think:null)
+      delete r.deepThink
+      if(r.think&&typeof r.think==='object')delete r.think
+      if(longRequest)deepThoughts.submit(n,longRequest)
+      if(kind==='togetherReply'){t.answer(r.mine,monotonic()-began);return}
+      if(kind==='togetherReview')return
+      if(r.together){
+        const issue=c.private?'An invitation requires the Room channel.':together.propose(n,r.together,monotonic()-began)
+        if(issue)live(s,n,issue)
+        if(work)work.pending=false
+        if(kind==='choose')hold[n]=s.time+1
+        return
+      }
+      if(r.timed){
+        const {words,...timing}=r.timed
+        const issue=channel!=='Room'?'Timed speech requires the Room channel.':together.schedule(n,{do:'say',text:words,...r.timed},timing,{priority:!!t.must||!!work?.must})
+        if(issue)live(s,n,issue)
+        if(work)work.pending=false
+        if(kind==='choose')hold[n]=s.time+1
+        return
+      }
       const mode=r.mode||(Object.keys(r).length?'':'pass')
-      if(mode&&!['pass','decline','help','think','attend','later','pause'].includes(mode))throw Error('Unknown choice')
+      if(mode&&!['pass','decline','help','think','attend','later','pause','recall'].includes(mode))throw Error('Unknown choice')
       // No speech, cues, edits or work from a superseded observation. Rebuild
       // the original question from current facts, keeping its actual sender.
       const messageOnly=['remark','answer','reply'].includes(kind)||kind==='hear'&&['talk','no','cannot'].includes(r.kind)
@@ -529,6 +743,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
           help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||c.feedback,unfinished:r.unfinished}
+        if(mode==='recall')revisit.thoughtRecall=thoughtRecall(n)||'You have no longer thoughts saved.'
         // A note about a picture is not the picture. They hear what that turn did and did not do.
         if(work&&mode==='attend'&&!r.cut&&!m.error&&unmade[kind])revisit.feedback='Only your private words were saved in that turn. '+unmade[kind]
         if(work){
@@ -570,7 +785,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }
       }
       deliver(n,channel,words,r,t.viewer)
-    },e=>{if(valid())end(e.message,true)})
+    },e=>{if(valid()){if(kind==='togetherReply')t.answer(undefined,monotonic()-began);else end(e.message,true)}})
   }
   // Re-open a question once, with a fresh scene. A choice to keep thinking
   // is not a completed work turn. The saved state contains only plain data.
@@ -691,7 +906,6 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(kind==='build'&&(o?.kind==='build'||s.plot))w*=2.2
       if(kind==='dance'&&o?.kind==='music')w*=7
       if(kind==='garden'&&s.garden.some(b=>b?.grown>=1))w*=1.8
-      if(kind==='nap')w*=m.mood.energy<20?6:1
       if(kind==='stargaze'&&isNight(s))w*=2
       if((n<peerOf(s,n))===(['build','garden','hoops','game'].includes(kind)))w*=1.2
       return [kind,w]
@@ -1075,7 +1289,9 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   function tidyStory(n){
     const m=s.minds[n],limit=budget(s,model());if(thinking[n]||s.time<(m.turned||0)||size(m)<=limit)return
     const count=oldPages(m,limit);m.turned=s.time+90;if(count<4)return
-    background(n,'chapter',()=>ask(n,'chapter',{until:m.story[count-1].slice(0,150)}),r=>turnPage(m,count,r.past),()=>{})
+    const rows=m.story.slice(0,count).filter((_,i)=>!m.rowPrivate?.[i])
+    if(rows.length<4){turnPage(m,count,m.past||'');return}
+    background(n,'chapter',()=>ask(n,'chapter',{until:rows.at(-1).slice(0,150),rows}),r=>turnPage(m,count,r.past),()=>{})
   }
   // Changes in the world that nobody has to look for.
   const known={}
@@ -1127,6 +1343,12 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(!demo()&&!ready())return
     for(const n of crew()){
       const m=s.minds[n],p=s.people[n]
+      const day=dateText(s)
+      if(!demo()&&!thinking[n]&&reviewDue(m,day,Date.now(),!!p.asleep)){
+        const rows=m.today.slice(-12)
+        background(n,'review',()=>ask(n,'review',{rows}),r=>{finishReview(m,day,r);changed()},()=>failReview(m))
+      }
+      flushArchive(n)
       if(!demo()&&!engaged(n)){
         if(!thinking[n]){
           const due=m.pending.findIndex(q=>s.time>=q.due&&(q.kind!=='choose'||!m.doing))
@@ -1259,7 +1481,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // The current thought is dropped. The body and the activity stay.
   function preempt(n){
     desktop?.cancel(n)
-    epoch[n]++;delete thinking[n]
+    epoch[n]++;delete thinking[n];deepThoughts.cancel(n)
     if(s.plot?.asking===n)delete s.plot.asking
     for(let a=s.minds[n].doing;a;a=a.under)a.pending=false
   }
@@ -1307,6 +1529,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const m=s.minds[n],row=addRow(n,{text,from,must:!soft,plan:steps,fin,secret,goal,instruction})
     rest[n]=hold[n]=0
     if(when==='after'&&(m.doing||m.tasks.some(r=>r!==row&&r.must&&ripe(r)))){return row}
+    if(!soft)together.reset(n)
     m.tasks.splice(m.tasks.indexOf(row),1);m.tasks.unshift(row)
     if(goal&&clash(n,goal.kind,goal.idea)){
       row.soon=true
@@ -1380,7 +1603,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const viewer=thread?.viewer||stage?.user
     const wish=thread?.data?.wish||stage?.text
     if(!thread&&!viewer)events.noteHost(n)
-    if(!thread)live(s,n,viewer?text:'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”')
+    if(!thread)live(s,n,viewer?text:'Your host '+(secret?'told only you, private':'said to '+(to||'you'))+': “'+text+'”',420,secret)
     if(!thread&&thinking[n]&&(must||thinking[n].key==='choose'||thinking[n].key==='hear'&&thinking[n].channel===channel&&!thinking[n].must))preempt(n)
     const end=(why,failed)=>{
       if(!must)return
@@ -1390,7 +1613,14 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:thread?.data?.wordsOnly}
     offer(n,'hear',data,r=>{
       if(!must&&r.kind==='order')throw Error('An Ask cannot authorize an Order.')
-      if(r.remember)remember(n,r.remember,secret)
+      if(r.remember){
+        remember(n,r.remember,secret)
+        const revision=m.archiveSearchRev=(m.archiveSearchRev||0)+1,forgetRevision=m.forgetRevision||0
+        if(archive)archive('search',{owner:n,word:r.remember,limit:5,includePrivate:secret}).then(result=>{
+          if(s.minds[n]===m&&m.archiveSearchRev===revision&&(m.forgetRevision||0)===forgetRevision){m[secret?'privateArchiveRecall':'archiveRecall']=(result.rows||[]).slice(0,5);changed()}
+        }).catch(e=>{if(s.minds[n]===m&&m.archiveSearchRev===revision){m.archiveError=String(e.message||e).slice(0,120);changed()}})
+      }
+      if(r.forget)forgetMemoryNow(n,r.forget)
       if(r.kind==='stop'){if(must)stop(n);return}
       if(r.kind==='cannot'){
         if(must){const row=addRow(n,{text,from:'You',must:true,secret});closeRow(n,row.id,'failed',r.reason||r.reply||'Unable to carry this out')}
@@ -1489,6 +1719,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // ---------- Commands ----------
   // With keep, a promised piece of work continues later. "Stop" does not keep it.
   function cancel(n,keep){
+    together.reset(n)
     leaveBand(s,n)
     const a=s.minds[n].doing
     preempt(n);waiting[n]=[];s.minds[n].pending=[];cancelVoice(n)
@@ -1558,20 +1789,24 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // After a reset the world object has new minds. Forget everything tied to the old ones.
   function resetLife(){
+    deepThoughts.cancelAll('The world was reset before your longer thought finished.')
+    together.reset()
     memory.clear();events.reset();previous.clear()
     for(const n of crew()){forget(n);welcome(n);s.minds[n].doing=null;s.minds[n].pending=[];delete s.minds[n].pair}
     hold.poll=s.time;hold.ask=0;changed()
   }
   function forget(n){
+    together.reset(n)
+    deepThoughts.cancel(n);thoughtNotices.delete(n)
     epoch[n]=(epoch[n]||0)+1;cancelVoice(n)
     desktop?.cancel(n);pcs.forget(n)
     memory.clear(n);events.forget(n);previous.delete(n)
     for(const box of [thinking,hold,rest,heard,waiting])delete box[n]
   }
   return {step,reset:resetLife,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
-    thinking:n=>thinking[n]?.key||null,
+    thinking:n=>thinking[n]?.key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null),
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
-    act(n,steps){cancel(n);halt(s,n);for(const step of steps){const r=compile(s,n,step);if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))}hold[n]=s.time+1},
+    act(n,steps){cancel(n);halt(s,n);for(const step of steps){const timed=scheduleStep(s,n,step,{priority:true});if(timed!==undefined){if(timed)s.minds[n].error=timed;continue}const r=compile(s,n,step);if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))}hold[n]=s.time+1},
     caption,converse,express,happen,wishes,hear,order,task,stop,remember,welcome,forget,suspend,listening:n=>thinking[n]?.key==='hear',later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume,dismiss}
 }
