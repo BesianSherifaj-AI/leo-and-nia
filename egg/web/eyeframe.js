@@ -134,11 +134,22 @@ export function paintEyeFrame(ctx,picture,info,size='normal'){
   return {layout:l,rects}
 }
 
+// The page may fetch only from its own server, so a picture that is already here as a
+// data address is unpacked on the spot. Fetching it was refused, and they saw nothing.
+export async function pictureBlob(image){
+  const m=/^data:([^;,]*)(;base64)?,/.exec(image)
+  if(!m)return (await fetch(image)).blob()
+  const body=image.slice(m[0].length),text=m[2]?atob(body):decodeURIComponent(body)
+  const bytes=new Uint8Array(text.length)
+  for(let i=0;i<text.length;i++)bytes[i]=text.charCodeAt(i)
+  return new Blob([bytes],{type:m[1]||'application/octet-stream'})
+}
+
 export async function frameImage(image,info,size='normal'){
   const [width,height]=eyeDimensions(size),canvas=document.createElement('canvas')
   canvas.width=width;canvas.height=height
   const ctx=canvas.getContext('2d',{alpha:false})
-  const bitmap=await createImageBitmap(await (await fetch(image)).blob())
+  const bitmap=await createImageBitmap(await pictureBlob(image))
   try{paintEyeFrame(ctx,bitmap,info,size)}finally{bitmap.close()}
   return canvas.toDataURL('image/jpeg',.88)
 }

@@ -168,3 +168,24 @@ test('models without a picture get the same measured eye fields on one line',()=
   for(const text of ['14:03:22','heading','1.0x','energy 62 focus 80','R pen L eraser','Nia: rock, paper...'])assert.ok(line.includes(text),text)
   assert.ok(!line.includes('Secret town'))
 })
+
+// The first real runs: the hidden page may fetch only from its own server, so fetching the
+// picture's own data address failed, and almost every decision went without an eye picture.
+test('a picture that is already here is framed without asking the network',async()=>{
+  const {frameImage,pictureBlob}=await import('../web/eyeframe.js')
+  const jpeg='data:image/jpeg;base64,/9j/2Q=='
+  const blob=await pictureBlob(jpeg)
+  assert.equal(blob.type,'image/jpeg')
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())],[0xff,0xd8,0xff,0xd9])
+  assert.equal(await (await pictureBlob('data:text/plain,a%20b')).text(),'a b')
+  const old={fetch:globalThis.fetch,bitmap:globalThis.createImageBitmap,document:globalThis.document}
+  let asked=0,framed
+  globalThis.fetch=()=>{asked++;throw new TypeError('Failed to fetch')}
+  globalThis.createImageBitmap=async b=>{framed=b;return {width:640,height:448,close(){}}}
+  const ctx=new Proxy({},{get:(t,k)=>k==='measureText'?()=>({width:10}):typeof k==='string'&&!(k in t)?()=>{}:t[k],set:(t,k,v)=>{t[k]=v;return true}})
+  globalThis.document={createElement:()=>({getContext:()=>ctx,toDataURL:()=>'data:image/jpeg;base64,AA=='})}
+  try{
+    assert.equal(await frameImage(jpeg,{},'normal'),'data:image/jpeg;base64,AA==')
+    assert.equal(asked,0);assert.equal(framed.type,'image/jpeg')
+  }finally{globalThis.fetch=old.fetch;globalThis.createImageBitmap=old.bitmap;globalThis.document=old.document}
+})

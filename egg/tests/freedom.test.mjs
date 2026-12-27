@@ -259,3 +259,11 @@ test('an invitation cannot outlive a newer order, even with a late yes',async()=
   assert.equal(r.m.tasks[0].status,'done')
   assert.equal(r.shows.length+r.clips.length,0)
 })
+
+test('a loaded resident asks its model instead of using random autopilot',async()=>{
+  const r=rig(()=>pass,{random:()=>{throw Error('random choice used for a loaded resident')}})
+  r.s.settings.auto=true
+  await r.run(8)
+  assert.ok(r.calls.some(([kind])=>kind==='choose'),'automatic activity did not reach the resident model')
+  assert.ok(!r.m.doing||r.m.doing.by==='mind')
+})
