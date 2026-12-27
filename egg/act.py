@@ -670,6 +670,8 @@ def request(kind, c):
         if c.get("talk") and "yes, now" in answers:
             fields["cutIn"] = {"type": "boolean"}
             text += " With yes, now you can request the next turn (cutIn true), or listen."
+        if c.get("said"):
+            text += "\nYou already said “" + tidy(c["said"], 200) + "”. The question is still open, answer has not been used."
         return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
         if c.get("app") == "model":

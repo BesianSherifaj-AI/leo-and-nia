@@ -528,7 +528,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }else{
           if(m.pending.length>=4)throw Error('Four questions are already pending.')
           const {image,motion,...original}=t.original||data
-          m.pending.push({...revisit,considered:true,id:thread?.id||++s.serial,source,from:original.from||t.viewer||(source==='host'?'You':n),
+          // Speech is never read as a yes or a no. They hear that the invitation is still
+          // open. After three remarks without an answer it closes and binds nobody.
+          if(kind==='asked'&&r.say){original.said=r.say.slice(0,200);original.spoken=(original.spoken||0)+1}
+          if(original.spoken>2)end('words')
+          else m.pending.push({...revisit,considered:true,id:thread?.id||++s.serial,source,from:original.from||t.viewer||(source==='host'?'You':n),
             channel,must:!!t.must,viewer:t.viewer,data:original})
         }
       }else if(kind==='line'&&mode==='pass')t.use?.(r,c)
@@ -1383,10 +1387,14 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const end=(why,error)=>{
       const other=s.minds[q.from],a=other?.doing
       if(q.goal&&a?.mate===n){a.mate=null;if(!a.turn)a.side=null}
+      if(why==='words'){
+        if(q.goal||q.pair)root(a)?.log?.push('- '+n+' spoke about it, but has not joined.')
+        live(s,n,'The invitation from '+q.from+' closed without an answer. You spoke about it and did not join.')
+      }
       if(q.pair&&other?.pair?.id===q.pair)leavePair(q.from,why==='decline'?n+' declined the invitation.':'No agreement to start together.')
     }
     if(thinking[n])preempt(n)
-    const data={from:q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!root(m.doing)?.must}
+    const data={from:q.from,greeting:q.kind,offer:!!q.offer,pair:!!q.pair,talk:!!q.talk,text:q.offer?'Here, take the '+itemName(s,q.offer)+'.':q.text,doing:m.doing?doingText(s,n):'',orderActive:!!root(m.doing)?.must,said:q.said}
     offer(n,'asked',data,r=>{
       const now=r.answer==='yes, now'||r.answer==='yes',yes=now||r.answer==='yes, after this',busy=!!root(m.doing)?.must
       if(!yes){end(r.answer==='no'?'decline':'pass')}
