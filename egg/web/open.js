@@ -795,7 +795,12 @@ function study(s,n,t){
   if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}
     const forms=(s.forms||[]).filter(f=>f.x>=m.x*B&&f.x<=(m.x+m.w)*B&&f.z>=m.z*B&&f.z<=(m.z+m.d)*B);return '“'+m.name+'”'+(m.by?', built by '+m.by:'')+', '+(high*B).toFixed(1)+' m high, of '+(Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).join(', ')||'no blocks')+(forms.length?' and '+forms.length+' free shapes':'')}
   const board={'big board':s,'garden board':s.boards?.garden}[t.id]||{'big board':s,'garden board':s.boards?.garden}[t.name]
-  if(board)return 'The '+(t.name||t.id)+'. Drawn on it now: '+marksOn(board.lines)+'.'
+  if(board){
+    // An empty board after a finished picture is not a lost picture.
+    const last=board.lines.length?null:s.gallery.at(-1)
+    return 'The '+(t.name||t.id)+'. '+(board.lines.length?'Drawn on it now: '+marksOn(board.lines)+'.':'It is empty.'+
+      (last?' The newest finished picture, “'+last.title+'” by '+last.by+', hangs in the gallery. Drawn on it: '+marksOn(last.lines)+'.':''))
+  }
   if((t.id||t.name)==='gallery')return 'The gallery. '+(s.gallery.slice(-6).map(g=>'“'+g.title+'” by '+g.by+', drawn on it: '+marksOn(g.lines,8)).join('. ')||'No pictures hang here')+'.'
   return {telescope:'The telescope, cool brass on a wooden stand. It points at the real sky',computer:'The computer. Its screen shows '+(s.screen?'“'+text(s.screen.title,60)+'”':'an empty prompt'),fabricator:'The machine. It makes gadgets, and its flying printer builds designs outside',kitchen:'The kitchen: a stove, a pot, a tap. In the pantry: '+(Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k,c])=>c+' '+k).join(', ')||'nothing'),chest:'A wooden chest with iron bands. In it: '+contents(storeAt(s,'egg')),
     piano:'The piano. Its keys are smooth and a little cold',pond:'The water is cold and clear',campfire:'The fire is hot, sparks fly up, better not touch it'}[t.id||t.name]||'It is '+t.name+', solid and real'
