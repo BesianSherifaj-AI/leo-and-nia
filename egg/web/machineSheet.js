@@ -1,4 +1,4 @@
-import {shaftPoint,partSpec,rotate,checkAssembly,runDevices,setControl} from './circuits.js'
+import {shaftPoint,partSpec,rotate,checkAssembly,runDevices,setControl,handled} from './circuits.js'
 import {sources} from './machineKit.js'
 const vec=(v,k)=>v.map(x=>x*k)
 export function machineLine(op,tokens,ctx){
@@ -62,9 +62,11 @@ export function machineLine(op,tokens,ctx){
     for(const p of obj.data.parts)add({...p,id:prefix+'_'+p.id,at:p.at.map((v,i)=>at[i]+v*k),size:vec(partSpec(p).size,k)})
     for(const l of obj.data.links)connect(prefix+'_'+l.a,prefix+'_'+l.b)
   }else if(op==='stand'){
-    const values={}
+    let values={}
     while(tokens.length){
-      const id=word(),p=find(id)
+      // "stand v.open 1 v.open 0" runs twice, once with each value.
+      const name=word(),id=/^([^.]+)\.(?:open|in|out|value|position)$/.exec(name)?.[1]||name,p=find(id)
+      if(Object.hasOwn(values,id)){ops.push({op,values});values={...values}}
       values[id]=['joystick','remote'].includes(p.kind)?{x:num(word()),y:num(word())}:num(word())
     }
     ops.push({op,values})
@@ -81,7 +83,10 @@ export function stand(d,s,values={}){
     work:{devices:{},shelf:s.work.shelf}}
   for(const [id,v] of Object.entries(values)){
     const result=setControl(test,'bench',id,v)
-    if(!result.ok)throw Error(result.text)
+    if(!result.ok){
+      const p=parts.find(p=>p.id===id),own=parts.filter(p=>handled({links},p)).map(p=>p.id)
+      throw Error(p&&!handled({links},p)&&!/follows its wire/.test(result.text)?id+' is a '+p.kind+' and has no handle. '+(own.length?'Moved by hand here: '+own.join(', ')+'.':'Nothing here is moved by hand.'):result.text)
+    }
   }
   runDevices(test,1)
   const dev=test.work.devices.bench

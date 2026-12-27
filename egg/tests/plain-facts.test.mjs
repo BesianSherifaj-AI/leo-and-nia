@@ -652,7 +652,7 @@ test('a valve without a wire is closed by hand, and the sprinkler stops',()=>{
   assert.match(facts(),/valve valve closed, spr sprinkler gives no water/)
   assert.equal(setControl(s,'t1','valve',-1).ok,false);assert.equal(setControl(s,'t1','spr',1).ok,false)
   // Wired to a lever, it follows the lever.
-  t.links.push({a:'bat.plus',b:'valve.in'});assert.match(setControl(s,'t1','valve',1).text||setControl(s,'t1','valve',1).message,/follows its wire/)
+  t.links.push({a:'lev.out',b:'valve.in'});assert.match(setControl(s,'t1','valve',1).text||setControl(s,'t1','valve',1).message,/follows its wire/)
 })
 test('moving a lever inside a design is left out with a word, and a part names its own settings',()=>{
   const told=[],ops=t=>{told.length=0;return sheet(lines(t),null,{},told)},start='new assembly v; add f frame; add le lever on f top; '
@@ -686,4 +686,28 @@ test('the reading says whether the wheels have a floor, and the garage says what
   const car=vehicleTool(s,'Leo',{kind:'custom',body:'cart',assembly:'t1',bodyKg:12,x:0,z:12})
   assert.equal(car.ok,false);assert.match(car.text,/No saved solid “cart”\. Saved solids: none\. t1 itself is a small machine and needs no garage/)
   assert.match(vehicleTool(s,'Leo',{kind:'custom',body:'shell',assembly:'van',bodyKg:12,x:0,z:12}).text,/No saved assembly “van”\. Saved assemblies: cart\./)
+})
+test('a lever without battery wires is fed by the motor it steers, and by nothing else',()=>{
+  const start='new assembly v; add f frame; add m motor on f bottom; add b battery on f top; add l lever on f top left; '
+  const make=t=>{const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15});return {s,r:workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:start+t+'; test; save; build'}]})}}
+  const {s,r}=make('power b m; wire l.out m.in');assert.ok(r.job,r.text)
+  s.things.push({...r.job.thing,id:'t1',x:-5,y:0,z:-1,yaw:0,by:'Leo',done:r.job.thing.parts.length})
+  const run=()=>{for(let i=0;i<8;i++)tick(s,.05);return s.work.devices.t1.signals}
+  assert.equal(run().l.powered,true);assert.equal(run().m.radSec,0);setControl(s,'t1','l',1);assert.equal(run().m.radSec,20);assert.ok(run().b.amps>run().m.amps)
+  // Not wired to anything, or half wired, it still says what is missing.
+  assert.match(make('power b m').r.text,/l\.plus open supply/);assert.match(make('power b m; wire l.out m.in; wire b.plus l.plus').r.text,/l\.minus open return/)
+  assert.match(make('wire l.out m.in').r.text,/m\.plus open supply/)
+})
+test('closing a valve is understood at the desk, on the test stand and with a steady battery wire',()=>{
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  const desk=text=>workApply(s,'Leo',{rev:s.work?.drafts?.Leo?.rev||0,ops:[{op:'sheet',text}]})
+  const r=desk('new assembly rain; add f frame; add t tank on f top; add p pump on f front; add v valve on f front; add n sprinkler on f top; add b battery on f back; fit t.outlet p.inlet; fit p.outlet v.inlet; fit v.outlet n.inlet; power b p v; wire b.plus v.in; test; save; build');assert.ok(r.job,r.text)
+  const bench=desk('stand v.open 1 v.in 0');assert.ok(bench.ok,bench.text)
+  const [open,shut]=bench.text.split(/(?=Stand 1 s)/).filter(q=>/Stand 1 s/.test(q)).map(q=>Number(/^n .*flowLps=([\d.]+)/m.exec(q)[1]));assert.ok(open>.02);assert.equal(shut,0)
+  assert.match(desk('stand t.in 1').text,/t is a tank and has no handle\. Moved by hand here: v\./)
+  s.things.push({...r.job.thing,id:'t1',x:p.x,y:0,z:p.z,yaw:0,by:'Leo',done:r.job.thing.parts.length});s.items.t1={x:p.x,y:.9,z:p.z,vx:0,vy:0,vz:0};p.held='t1'
+  for(const text of ['set v.open 0; test','v.open 0','set v 0','set v open 0','set t1.v 0'])
+    assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:s.work.drafts.Leo.rev,ops:[{op:'sheet',text}]}})?.action,{op:'control',thing:'t1',part:'v',value:0},text)
+  const flow=()=>{for(let i=0;i<8;i++)tick(s,.05);return s.work.devices.t1.signals.n.flowLps}
+  assert.ok(flow()>.02);setControl(s,'t1','v',0);assert.equal(flow(),0)
 })

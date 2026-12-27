@@ -248,8 +248,17 @@ function powerNets(list,connected,specs,faults,damage={}){
     if(groups.some(q=>q!==g&&q.pos===g.neg&&q.neg===g.pos))g.short=true
     if(g.short)for(const p of g.cells)faults.push(fault(p.id,'plus','short',p.id+'.plus shorted to return. Disconnect power'))
   }
+  // A lever or button with no battery wire of its own is fed by the part it steers, along the same cable.
+  const throughCable=p=>{
+    if(!controls.has(p.kind)||connected.get(p.id+'.plus')?.length||connected.get(p.id+'.minus')?.length)return
+    for(const [pin,q] of Object.entries(specs.get(p.id).ports))if(q.type==='signal'&&q.dir==='out')
+      for(const far of connected.get(p.id+'.'+pin)??[]){
+        const [pos,neg]=pair({id:far.split('.')[0]}),g=groups.find(q=>q.pos===pos&&q.neg===neg)
+        if(g)return g
+      }
+  }
   for(const p of list)if(!sources.has(p.kind)&&specs.get(p.id).ratings.A){
-    const [pos,neg]=pair(p),g=groups.find(q=>q.pos===pos&&q.neg===neg)
+    const [pos,neg]=pair(p),g=groups.find(q=>q.pos===pos&&q.neg===neg)||throughCable(p)
     if(g){g.loads.push(p);continue}
     const reversed=groups.find(q=>q.pos===neg&&q.neg===pos),supply=groups.find(q=>q.pos===pos)
     const pin=supply?'minus':'plus'
@@ -302,9 +311,10 @@ function circuit(s,t){
 }
 
 const unit=v=>Number.isFinite(v)&&Math.abs(v)<=1
-// A valve or tap with nothing wired to its input is turned by its own handle.
+// A valve or tap is turned by its own handle, unless a lever, chip or sensor commands it.
 const taps=new Set(['valve','tap'])
-export const handled=(t,p)=>controls.has(p.kind)||taps.has(p.kind)&&!(t.links||[]).some(l=>l.a===p.id+'.in'||l.b===p.id+'.in')
+export const handled=(t,p)=>controls.has(p.kind)||taps.has(p.kind)&&!(t.links||[]).some(l=>
+  l.a===p.id+'.in'&&!l.b.endsWith('.plus')||l.b===p.id+'.in'&&!l.a.endsWith('.plus'))
 export const restsAt=p=>taps.has(p.kind)?p.params?.open??1:0
 export function setControl(s,id,part,value){
   const t=built(s,id),p=t?.parts.find(q=>q.id===part)

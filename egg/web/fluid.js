@@ -39,7 +39,8 @@ function prepare(n,c){
     n.remaining=r.Lps*drive
   }
   if(kind==='valve'){
-    const open=fraction(q.in===undefined?c.d.controls?.[id]??params?.open??1:q.powered?q.in:0)
+    const hand=c.d.controls?.[id],steady=c.inputs?.get(id+'.in')?.endsWith('.plus')
+    const open=fraction(q.in===undefined?hand??params?.open??1:q.powered?q.in*(steady?hand??1:1):0)
     q.open=open
     n.remaining=(r.Lps??1)*open
   }

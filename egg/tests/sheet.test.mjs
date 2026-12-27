@@ -33,8 +33,8 @@ test('line corrections have no side effects, never leak and require the same rev
 })
 test('test prevents a requested build with an open circuit and identifies the load',()=>{
   const s=desk()
-  const r=edit(s,light.replace('power b k l','power b l'))
-  assert.equal(r.ok,false);assert.match(r.text,/k.plus open/);assert.equal(s.work.next,1)
+  const r=edit(s,light.replace('power b k l','power b k'))
+  assert.equal(r.ok,false);assert.match(r.text,/l.plus open/);assert.equal(s.work.next,1)
   assert.ok(edit(s,'revise; 7 power b k l').ok)
   assert.match(edit(s,'mount f f').text,/itself/)
   assert.match(edit(s,'mount f l.in').text,/bare IDs/)

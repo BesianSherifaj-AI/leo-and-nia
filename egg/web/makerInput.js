@@ -20,10 +20,13 @@ export function makerInput(s,n,r){
     return {message:'Editor check only. '+result.text,error:!result.ok}
   }
   if(!op&&isSheet(text))return {request:sheetRequest(s,n,text,r.do)}
-  const match=/^(?:set\s+)?(?:([\w-]+)\.)?([A-Za-z][\w-]*)(?:\s*=\s*|\s+)(on|off|[-+]?(?:\d*\.?\d+))\s*(?:[;\n]\s*test\s*)?;?$/i.exec(text)
+  const match=/^(?:set\s+)?(?:([\w-]+)\.)?([A-Za-z][\w-]*)(?:[.\s]+(?:open|in|out|value|position|to))?(?:\s*=\s*|\s+)(on|off|[-+]?(?:\d*\.?\d+))\s*(?:[;\n]\s*test\s*)?;?$/i.exec(text)
   if(!match||r.do==='build it')return
-  const [,thing,part,raw]=match
-  const candidates=availableControls(s,n).filter(c=>(!thing||thing===c.thing)&&part===c.part)
+  let [,thing,part,raw]=match
+  const reach=availableControls(s,n)
+  // "v.open 0" names the part and its opening, not a machine v.
+  if(thing&&/^(?:open|in|out|value|position)$/i.test(part)&&!reach.some(c=>c.thing===thing)&&reach.some(c=>c.part===thing)){part=thing;thing=undefined}
+  const candidates=reach.filter(c=>(!thing||thing===c.thing)&&part===c.part)
   if(candidates.length>1)return {error:true,message:'Which control? '+candidates.map(c=>c.thing+'.'+part).join(' or ')+'.'}
   if(!candidates.length){
     if(!s.things.some(t=>(!thing||t.id===thing)&&t.parts?.some(p=>p.id===part)))return
