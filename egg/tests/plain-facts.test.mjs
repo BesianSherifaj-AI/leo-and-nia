@@ -5,7 +5,9 @@ import {marksOn} from '../web/board.js'
 import {unmade,computerReceipt} from '../web/workFeedback.js'
 import {call,initPhones} from '../web/messages.js'
 import {createLife} from '../web/life.js'
-import {written} from '../web/strokes.js'
+import {written,geometry} from '../web/strokes.js'
+import {bareProgram,runProgram} from '../web/chips.js'
+import {musicCommand} from '../web/band.js'
 import {sheet} from '../web/sheet.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
@@ -219,4 +221,28 @@ test('every voice may write its header again, a real change in the middle is sti
 test('a refused house line gives its measured size and the tools that exist',()=>{
   assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; floor 1 1 6 5 0 .15'),/Line 2 · Use positive dimensions\. floor came out 6 wide, 5 deep, 0 high\./)
   assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; material brick'),/Unknown tool “material”\. A material is the last word of a piece.*Tools: room tower wall/)
+})
+test('a circle with two radii and an unquoted path are drawn, a wrong count is named',()=>{
+  assert.equal(written({d:'circle cx=75 cy=55 rx=20 ry=17'}).d,'ellipse 75 55 20 17')
+  assert.equal(written({d:'path d=M97 82C120 82 120 55 110 45'}).d,'M97 82C120 82 120 55 110 45')
+  const line=geometry('circle 75 48 28 33')[0]
+  assert.ok(Math.abs(Math.max(...line.map(p=>p[0]))-103)<.01&&Math.abs(Math.max(...line.map(p=>p[1]))-81)<.01)
+  assert.throws(()=>geometry('ellipse 75 48 28'),/ellipse takes 4 numbers, cx cy rx ry\. This one has 3: 75 48 28\./)
+  assert.throws(()=>geometry('blob 1 2'),/This begins with “blob”/)
+})
+test('a program loses the quote and brace of its envelope, nothing else',()=>{
+  assert.equal(bareProgram("fill('brick', 1, 2, 3)'}"),"fill('brick', 1, 2, 3)")
+  assert.equal(bareProgram('x=1\nfill("a", hollow=False)"}\n'),'x=1\nfill("a", hollow=False)')
+  for(const p of ["d={'a':'b'}","print({'a':'x'})","x={'k':1,\n 'm':'n'}","print(1)","s='}'"])assert.equal(bareProgram(p),p)
+  const s=createWorld(),r=runProgram(s,'Leo',"fill('brick',0,1,0,1,1,1)'}")
+  assert.equal(r.error||'','');assert.ok(r.design.cells.size>=4)
+})
+test('a machine line names a part that comes later and the pins that are still free',()=>{
+  assert.throws(()=>sheet(['add f frame','add p pump on f top','power bat p','add bat battery on f left']),/No part bat\. Line 4 adds it, but lines run in order and this is line 3\. Available: f p/)
+  assert.throws(()=>sheet(['add f frame','add a axle on f top','add w wheel on a front']),/a\.mount already connected to f\.mount\..*Still free on a: .*\(shaft\)/)
+})
+test('a song that was never saved is not a failed save',()=>{
+  const s=createWorld()
+  musicCommand(s,'Leo',{action:'write',abc:'M:4/4\nL:1/4\nK:C\nV:1 instrument=piano\nC D E F|'})
+  assert.throws(()=>musicCommand(s,'Leo',{action:'open',title:'Guessing Game'}),/No saved song titled “Guessing Game”\. open with a title opens a saved song\. Saved: none\. Your open draft is “Untitled”, not saved\. Action save with a title stores it\./)
 })
