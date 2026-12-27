@@ -64,13 +64,13 @@ def acting(who,yaw,kind,items):
 
 def room():
     # The two close views share one standing pose with the wider pair.
-    for hour in (15,17.5,22):
+    for hour in (9,15,20.5):
         views=[]
-        for x,y,dist,fov in ((.38,1.575,.6,34),(-.38,1.592,.6,34),
-                             (0,1.54,1.6,30),(0,1.45,3,34)):
+        for x,y,dist,fov in ((.38,1.550,.30,54),(-.38,1.679,.30,54),
+                             (0,1.59,1,47),(0,1.59,3,23)):
             views.append(f'pos={x},{y},{2.08-dist:.2f}&at={x},{y},2.08&fov={fov}&hour={hour}'
                          '&quality=high&put={"Leo":[-0.38,2.2,0],"Nia":[0.38,2.2,0]}')
-        shoot(OUT/'orchard'/f'{hour}.jpg',views,page='tests/lab/room.html',size='1600x900',
+        shoot(OUT/'orchard'/f'{hour}.jpg',views,page='tests/lab/room.html',size='1536x1024',
               js='[window.lab.info().bodiesReady,window.lab.info().triangles,window.lab.info().calls]')
 
 def distance():

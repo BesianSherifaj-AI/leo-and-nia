@@ -1,4 +1,4 @@
-﻿<!doctype html><meta charset="utf-8"><title>Hair in the Egg</title>
+<!doctype html><meta charset="utf-8"><title>Hair in the Egg</title>
 <link rel="icon" href="data:,"><style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style>
 <canvas></canvas>
 <script>
@@ -9,4 +9,12 @@ if(new URLSearchParams(location.search).has('control')){
   document.head.append(map)
 }
 </script>
-<script type="module" src="./room.mjs"></script>
+<script type="module">
+import {DefaultLoadingManager} from '../../web/vendor/three.module.min.js'
+// Point only the lab at a frozen bind before the heads are joined.
+if(new URLSearchParams(location.search).has('f2')){
+  performance.setResourceTimingBufferSize(2048)
+  DefaultLoadingManager.setURLModifier(url=>url.replace(/^.*models\/head-(nia|leo)\.glb.*$/, './hair-f2-$1.glb'))
+}
+await import('./room.mjs')
+</script>

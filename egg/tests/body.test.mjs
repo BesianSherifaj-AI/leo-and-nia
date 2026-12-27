@@ -22,9 +22,6 @@ globalThis.fetch=async r=>{
   const url=new URL(r.url||r)
   if(url.protocol==='blob:')return request(r)
   assert.equal(url.protocol,'file:')
-  // Exercise the matching Gate 2 portraits until the head assets ship.
-  const portrait=/\/models\/head-(leo|nia)\.glb$/.exec(url.pathname)
-  if(portrait)return new Response(await readFile(new URL('./lab/make/joined-'+portrait[1]+'.glb',import.meta.url)))
   return new Response(await readFile(url))
 }
 
@@ -320,6 +317,11 @@ test('portrait keeps the dressed neck through outfit, tint and detail changes',a
       const surfaces=[face,neck,...tiers.map(t=>t.arm)]
       const base=surfaces.map(o=>o.material.color.clone())
       assert.ok(base[0].equals(base[1]))
+      // The body now meets a fixed 48-point ring above any clothing.
+      // No outfit can pull that ring away from the shoulders.
+      if(neck.morphTargetDictionary)assert.ok(!Object.keys(neck.morphTargetDictionary).some(k=>k.startsWith('outfit_')))
+      for(const delta of neck.geometry.morphAttributes.position||[])
+        assert.ok(delta.array.subarray(-48*3).every(x=>x===0))
       b.bones.neck_01.rotateX(outfit==='sporty'?.27:-.48)
       b.root.updateMatrixWorld(true)
       const u=new Vector3(),v=new Vector3()

@@ -5,8 +5,9 @@ import {isMachine} from './circuits.js'
 import {owner,kindOf} from './engine.js'
 import {plot,stations,worldLandmarks,boardSpots,seeds,moods,emotes} from './places.js'
 import {settle as settleJob,openPolicies} from './agent.js'
+import {refused} from './workFeedback.js'
 import {modelBusy,modelTurn} from './modeller.js'
-import {startTyping,deskAction,recordScreen} from './deskedit.js'
+import {startTyping,deskAction,recordScreen,openApp} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
@@ -151,8 +152,8 @@ export function finishDoing(s,n,ok=true){
     if(ok)u.recorded=true
     u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
     if(!ok){u.jobs=[];u.fin=false;u.then=null;
-      // The first time they hear why and decide how to go on. A second failure ends the work.
-      if(!u.mine||(u.misses=(u.misses||0)+1)>1)u.failure=a.why||'The chosen activity did not finish.'}
+      if(u.mine)u.log[u.log.length-1]=refused(u,a.kind,u.log.at(-1))
+      if(!u.mine)u.failure=a.why||'The chosen activity did not finish.'}
   }
 }
 
@@ -264,6 +265,7 @@ const policies={
       if(q.by===n||doing(s,q.by)?.kind!=='build')return builder(s,n,q)||act([{op:'ship'}])
       return wait(.6)
     }
+    if(a.on&&s.modelLibrary?.at(-1)?.name===a.title)return done
     if(a.on)return a.cheered?done:(a.cheered=true,{act:[{op:'emote',target:a.join?'clap':'cheer'}],say:a.join?null:'built'})
     // Whoever started first brings the plan. The other waits and then helps.
     if(!a.cells&&planner(s,n,a))return wait(.8)
@@ -723,7 +725,9 @@ function compute(s,n,a,r){
       a.job={text:'build '+job.thing.name,workshop:true,ops}
       return act(ops)
     }
-    if(s.screen?.work){a.log=[...a.log,msg].slice(-5);return}
+    // A refused sheet leaves the workshop open. Its guide is needed right now.
+    if(!result.ok&&!s.screen?.work){openApp(s,n,'workshop');s.desk.summary=msg.slice(0,1100)}
+    if(!result.ok||s.screen?.work){a.log=[...a.log,msg].slice(-5);return}
     return say(msg,result.faults?.length?JSON.stringify(result.faults):'')
   }
   if(r.do==='open a file'){

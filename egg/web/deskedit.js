@@ -7,7 +7,7 @@ export {openApp}
 export function editSource(src,r){
   const text=String(r.program??'')
   if(r.do==='edit lines'){
-    const m=/^(\d+)(?:-(\d+))?$/.exec(String(r.name||'').trim())
+    const m=/^(?:lines?\s*)?(\d+)(?:\s*(?:-|–|to|and|,)\s*(\d+))?$/i.exec(String(r.name||'').trim())
     const a=Number(m?.[1]),b=Number(m?.[2]??a),rows=src?src.split('\n'):[]
     if(!m||a<1||b<a||a>rows.length+1||b>Math.max(rows.length,a))throw Error('Give a line or range, 1 to '+rows.length+', or '+(rows.length+1)+' to append.')
     rows.splice(a-1,b-a+1,...(text?text.split('\n'):[]))
@@ -94,11 +94,11 @@ export function takePhoto(s,n,title,eyes){
   }catch(e){return 'Camera failed. '+e.message}
 }
 export function deskAction(s,n,a,r,say){
-  const log=msg=>{a.told=msg;a.log=[...(a.log||[]),msg].slice(-5)}
+  const log=msg=>{a.told=msg;a.log=[...(a.log||[]),msg].slice(-5)},before=a.program
   try{
     switch(r.do){
       case 'take picture':log(r.photoResult||'Camera unavailable.');break
-      case 'edit lines':case 'replace':change(a,editSource(a.program||'',r));say('Edited. '+a.program.split('\n').length+' lines.');break
+      case 'edit lines':case 'replace':change(a,editSource(a.program||'',r));say(a.program===before?'Nothing changed. '+(r.do==='edit lines'?'Line '+String(r.name).replace(/^lines?\s*/i,'')+' of the program already reads':'The text already reads')+' exactly like this.':'Edited. '+a.program.split('\n').length+' lines. Not run since.');break
       case 'undo':{
         const old=a.revisions?.pop()??s.files?.[a.name]?.history?.at(-1)?.text
         if(old===undefined)throw Error('No earlier revision.')
@@ -118,7 +118,7 @@ export function deskAction(s,n,a,r,say){
       }
       case 'key':{
         if(!r.name||!deskInput(s,{type:'key',key:r.name,down:true,seconds:.35}))throw Error('Run a frame program and give a key name.')
-        log('Pressed '+r.name+'. '+programInfo(s));break
+        a.pressed={key:r.name,visual:s.monitor.visual,frames:s.monitor.frames};log('Pressed '+r.name+'. '+programInfo(s));break
       }
       case 'mouse':{
         const [x,y,click]=String(r.name).split(/\s+/)

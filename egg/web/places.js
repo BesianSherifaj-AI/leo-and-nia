@@ -1,3 +1,4 @@
+import {extend,tarn} from './valley.js'
 // One floor plan shared by the simulation, the renderer and the resident prompts.
 // Metres, Y up. Yaw 0 looks down -Z and positive yaw turns right.
 const PI=Math.PI
@@ -86,15 +87,17 @@ for(const [r,n,skew] of [[31,13,.24],[42,18,.18],[53,22,.14]])for(let i=0;i<n;i+
 
 // ---------- The open land ----------
 // Everything outside stands on one flat level with the Egg's floor. The land ends at `edge`.
-export const land={edge:62,shell:7.35,inner:6.77,gate:11,rail:1.55}
+export const land={edge:130,shell:7.35,inner:6.77,gate:11,rail:1.55}
 export const pitch={x:0,z:20,rx:7.5,rz:5,goal:1.6,bar:1.75}
 // The second board stands on the terrace. Each board has its own pose, `yaw` 0 faces +Z.
 export const boardSpots=[{id:'wall',name:'big board',x:0,z:-4.1,yaw:0},{id:'garden',name:'garden board',x:-6.2,z:11.4,yaw:-.62}]
 export const pond={x:17,z:8,r:4.2}
+export const ponds=[pond,tarn]
 export const campfire={x:-12.6,z:16.4}
 export const makers={x:-19,z:4,half:8}
 export const stageRing={x:0,z:9.18,radius:1.18}
 export const landmarks={
+  tarn:{x:tarn.x,z:tarn.z,near:tarn.r+.6,about:'pond by the olive grove'},
   stage:{x:stageRing.x,z:stageRing.z,near:.35,about:'performance circle on the terrace just outside the door'},
   door:{x:0,z:6.9,near:.5,about:'the way in and out of the Egg'},terrace:{x:0,z:10.2,near:.7,about:'wooden deck in front of the door'},
   pitch:{x:pitch.x,z:pitch.z,near:1.2,about:'football pitch with two goals'},'red goal':{x:pitch.x-pitch.rx,z:pitch.z,near:1.1,about:'goal on the west side'},'blue goal':{x:pitch.x+pitch.rx,z:pitch.z,near:1.1,about:'goal on the east side'},
@@ -115,6 +118,9 @@ export const trees=[]
     if(free(x,z)&&trees.every(t=>Math.hypot(t.x-x,t.z-z)>2.3))trees.push({x,z,h:1.7+rand()*2+(r>30?1:0),k:rand()})
   }
 }
+extend(lots,trees)
+export {tarn}
+export const surveySpan=2*(land.edge+2)
 // Only new worlds and the first migration candidate use these coordinates.
 export const arenaSite={x:-11.5,z:-13,near:1.2,about:'outdoor sports arena, mat and games table'}
 export const arenaRadius=9.8,arenaClear=arenaRadius+1.5
@@ -163,14 +169,16 @@ export function treeMask(s){
   return m.list
 }
 // Navigation tests thousands of positions per route. Only inspect nearby trunks.
-const trunks=new Map(),bin=(x,z)=>Math.floor(x)*256+Math.floor(z)
+const trunks=new Map(),bin=(x,z)=>Math.floor(x)*512+Math.floor(z)
 trees.forEach(({x,z},i)=>{
-  for(let j=Math.floor(x-.42);j<=Math.floor(x+.42);j++)for(let k=Math.floor(z-.42);k<=Math.floor(z+.42);k++){
+  for(let j=Math.floor(x-.71);j<=Math.floor(x+.71);j++)for(let k=Math.floor(z-.71);k<=Math.floor(z+.71);k++){
     const id=bin(j,k)
     if(!trunks.has(id))trunks.set(id,[])
     trunks.get(id).push(i)
   }
 })
+const none=[]
+export const nearbyTrees=(x,z)=>trunks.get(bin(x,z))||none
 export function treeAt(s,x,z){
   const nearby=trunks.get(bin(x,z))
   if(nearby)for(const i of nearby){

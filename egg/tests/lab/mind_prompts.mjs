@@ -3,7 +3,7 @@ import {createWorld,sense} from '../../web/engine.js'
 import {createLife} from '../../web/life.js'
 import {attention} from '../../web/attention.js'
 import {scene,siteKinds} from '../../web/agent.js'
-import {targetsByActivity} from '../../web/agenda.js'
+import {targetsByActivity,possible} from '../../web/agenda.js'
 import {named} from '../../web/life.js'
 import {refreshSky} from '../../web/clock.js'
 const s=createWorld()
@@ -17,4 +17,4 @@ const life=createLife(s,{model:()=>({ready:true,room:16384}),ready:()=>true,demo
 life.happen('It began to rain.')
 const att=attention(s,'Leo')
 console.log(JSON.stringify({...life.facts('Leo'),...scene(s,'Leo',att),agency:2,explicitPause:true,source:'self',channel:'Room',
-  targetsByActivity:targetsByActivity(s,'Leo'),activityNames:named,kinds:siteKinds.all,plain:siteKinds.plain}))
+  available:possible(s,'Leo'),targetsByActivity:targetsByActivity(s,'Leo'),activityNames:named,kinds:siteKinds.all,plain:siteKinds.plain}))

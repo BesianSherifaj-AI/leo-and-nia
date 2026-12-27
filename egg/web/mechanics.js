@@ -233,7 +233,9 @@ function create(s){
   world.timestep=step;world.numSolverIterations=10;world.maxCcdSubsteps=3
   const w={world,events:new R.EventQueue(true),machines:new Map(),parts:new Map(),obstacles:new Map(),
     cells:new Map(),forms:new Map(),lots:new Map(),trees:new Map(),seconds:0}
-  const floor=fixed(w,D.cuboid(land.edge+2,.25,land.edge+2),vec(0,-.25,0))
+  // A single plane gives small, rounded wheels a stable contact normal even
+  // far from the origin. The perimeter below still limits travel on the land.
+  const floor=fixed(w,new D(new R.HalfSpace(vec(0,1,0))),vec(0,0,0))
   w.surfaces=new Map([[floor.handle,'floor']])
   for(const [radius,thick,n] of [[(7+land.shell)/2,(land.shell-7)/2,96],[land.edge,.45,160]]){
     for(let i=0;i<n;i++){

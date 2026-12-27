@@ -66,9 +66,27 @@ for kind, module in (("stroke", "ability_draw"), ("phrase", "ability_music")):
             ADAPTERS[kind] = adapter
 
 
-def summaries(small=False):
+def summaries(small=False, context=None):
     listed = abilities.ABILITIES.values()
     own = (tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values() if adapter not in listed)
+    if context is not None and "available" in context:
+        keys = context.get("available")
+        lines = []
+        for key, module in abilities.ABILITIES.items():
+            if key == "models" and (context.get("riding") or keys is not None and "computer" not in keys):
+                continue
+            if key in ("materials", "plans") and context.get("riding"):
+                continue
+            if key == "plans" and keys is not None and "site" not in keys:
+                continue
+            if key == "phone" and context.get("phone"):
+                continue
+            if key == "driving" and (context.get("atVehicle") or context.get("riding")):
+                continue
+            if key == "models" and "options" not in context:
+                continue  # Already described in the computer menu.
+            lines.append(key + " · " + tidy(module.SUMMARY, 160))
+        return "\n".join(t for t in (*lines, *own) if t)
     return "\n".join(t for t in (abilities.summary(small), *own) if t)
 
 

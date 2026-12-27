@@ -5,6 +5,38 @@ from scipy.sparse import csr_matrix
 from glb import unit,normals
 from paint import fade,bell
 
+def smile_pad(who,h,bind):
+    """Carry the malar pad up the cheekbone without widening the jaw."""
+    if who!='nia':return
+    p=bind*1000-[0,1600,0]
+    x,y,z=p.T
+    a=abs(x)
+    # Use surface distance in the fitted frame. Mask out the wet corner
+    # and keep both copies of every UV seam on the same displacement.
+    pad=fade(a,19,31)*fade(y,-78,-59)*fade(y,-5,-17)*fade(z,60,105)
+    pad*=fade(np.hypot(a-24,y+61),2.5,11.5)
+    pad*=1-fade(np.maximum(h['masks']['lip'],h['masks']['cavity']),.01,.36)
+    ids=np.flatnonzero(pad>.001)
+    dist,idx=cKDTree(p).query(p[ids],k=80)
+    w=np.exp(-.5*(dist/4.6)**2)*(.08+.92*pad[idx])
+    w/=w.sum(1,keepdims=True)
+    for sign,side in [(1,'Left'),(-1,'Right')]:
+        for name in ('mouthSmile','mouthLaugh'):
+            d=h['d'][name+side]
+            before=d[ids]*1000
+            broad=1000*np.einsum('ij,ijk->ik',w,d[idx])
+            # Redistribute the displaced volume above the fold. Keep the
+            # pull on the vermilion free to stretch around the incisors.
+            pull=before+.72*(broad-before)
+            outward=np.maximum(0,sign*pull[:,0])
+            pull[:,0]+=sign*(1.78*np.tanh(outward/2.65)-outward)
+            lift=bell(y[ids]+30,17)*bell(a[ids]-39,16)
+            pull[:,1]+=.39*lift
+            pull[:,2]+=.24*lift-.44*np.minimum(0,pull[:,2])
+            active=fade(np.max(abs(before),axis=1),.003,.075)
+            blend=pad[ids]*active*fade(sign*x[ids],8,19)
+            d[ids]+=.001*blend[:,None]*(pull-before)
+
 def relax(who,h):
     # The MPFB cage has particularly sparse cross-cheek edges. Restrict
     # smoothing to the normal direction so keypoints don't drift tangentially.

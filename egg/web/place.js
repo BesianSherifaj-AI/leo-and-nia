@@ -4,6 +4,7 @@ import {bounds,denied,immutable,reply,target,bump,position} from './locks.js'
 import {bindForms,LIMIT,inside} from './forms.js'
 import {reserved} from './grid.js'
 import {land,cutsArena,arenaClear,bigExtent,onArena} from './places.js'
+import {thingPlacement} from './indoorPlacement.js'
 const WEEK=7*86400000, histories=new WeakMap(), clone=structuredClone
 const slots=['held','heldLeft','belt','pocket','ride']
 function history(s,who){
@@ -49,7 +50,7 @@ function equal(now,then){
   const horizontal=({y,vy,...rest})=>rest
   return identical(horizontal(now.item),horizontal(then.item))
 }
-function validate(s,who,next){
+function validate(s,who,next,rows,reverse){
   const {obj:t,form,item}=next,p=item||t
   if(![p.x,p.z,p.y??0].every(Number.isFinite)||Math.hypot(p.x,p.z)>land.edge||p.y>40||p.y<0)return 'Stay within the land and 0 to 40 m high.'
   if(form){
@@ -59,12 +60,12 @@ function validate(s,who,next){
   }
   const box=bounds({items:item?{[t.id]:item}:{}},t)
   if(form&&cutsArena(s,box)||t.big&&onArena(s,p.x,p.z,bigExtent(t)))return arenaSpace(s,box.hi[0]-box.lo[0],box.hi[2]-box.lo[2])
+  if(!form||Math.hypot(...[0,2].map(i=>Math.max(0,box.lo[i],-box.hi[i])))<land.shell)
+    return thingPlacement(s,who,next,box,rows,reverse)
   if(form&&s.grid&&s.world){
     const closed=reserved(s,Math.floor(t.x*2),Math.floor(t.z*2))
     if(closed&&!(closed==='the pond'&&t.role==='bridge'&&box.lo[1]>=.08)&&!(closed==='a tree'&&box.lo[1]>=3.5))return 'Leave '+closed+' clear.'
   }
-  if(!form)for(const [n,q] of Object.entries(s.people||{}))if(!q.away&&q.x>box.lo[0]-.2&&q.x<box.hi[0]+.2&&q.z>box.lo[2]-.2&&q.z<box.hi[2]+.2&&(q.y||0)<box.hi[1]&&(q.y||0)+1.7>box.lo[1])return n+' is standing there.'
-  if((form||t.big)&&Math.hypot(...[0,2].map(i=>Math.max(0,box.lo[i],-box.hi[i])))<land.shell)return 'Leave the Egg clear.'
   return denied(s,who,box,t.id)
 }
 const arenaBox=({x,z})=>({lo:[x-arenaClear,0,z-arenaClear],hi:[x+arenaClear,7,z+arenaClear]})
@@ -91,7 +92,7 @@ function apply(s,who,rows,reverse=false){
     if(!equal(now,before))return reply(false,r.id+' has changed since that edit. Nothing moved.')
     if(now){const a=canEdit(s,who,r.id);if(!a.ok)return a}
     if(after){
-      const why=validate(s,who,after);if(why)return reply(false,why)
+      const why=validate(s,who,after,rows,reverse);if(why)return reply(false,why)
       if(!now&&r.trash&&!s.bin?.some(e=>e.id===r.id&&e.until===r.trash.until))return reply(false,'This entry is no longer in the bin.')
     }
     forms+=Number(!!after?.form)-Number(!!before?.form)

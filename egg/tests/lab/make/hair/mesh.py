@@ -27,10 +27,10 @@ def surface(path, role):
             name = mesh.get('name','').lower()
             if role.lower() == 'head':
                 # Both halves of the face and the scalp share a bind frame.
-                if name.startswith('far') or label not in ('head','scalp'):continue
+                if name.startswith(('mid','far')) or label not in ('head','scalp'):continue
             elif role.lower() == 'shirt':
                 # The sleeveless base leaves part of the shoulders exposed.
-                if name.startswith(('mid','far')) or label not in ('shirt','shoulders'):continue
+                if name.startswith(('mid','far')) or label not in ('shirt','shoulders','arms'):continue
             elif role.lower() not in (label,name):
                 continue
             if 'indices' in p:

@@ -5,12 +5,12 @@ import {solveHands} from '../../web/hands.js'
 import {balance,stepTouch,resolvePairs} from '../../web/touch.js'
 import {constrainJoints} from '../../web/limits.js'
 import {createMotion} from '../../web/motion.js'
-import {loadRig} from '../rig.mjs'
+import {movementRig} from './movement-rig.mjs'
 
 const s=createWorld(),dt=1/60,people=[]
 s.practiceRoom=true
 for(const n of ['Leo','Nia']){
-  const p=s.people[n],b=await loadRig(n.toLowerCase())
+  const p=s.people[n],b=await movementRig(n)
   Object.assign(p,{x:n==='Leo'?-.42:.42,yaw:0,z:2})
   snapPose(s,n)
   people.push({p,n,b,m:createMotion(b),info:{s,dt,name:n,alive:true}})
@@ -28,7 +28,7 @@ function frame(i){
   stepTouch(s,dt)
   for(const {p,b,m,info} of people){
     info.t=s.time
-    m.update(p,info)
+    m.update(p,info);b.settle(p)
     b.root.updateMatrixWorld(true)
   }
 }

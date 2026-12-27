@@ -109,7 +109,7 @@ void main(){
     vec3 outwards=normalize(vec3(p.x,max(.0,p.y),p.z*.75));
     float lift=sin(arc*3.14159);
     #ifdef CROP
-      lift*=.36;
+      lift*=.16;
     #endif
     p+=lift*((.0027+.0062*seed)*outwards+.0026*sin(seed*30.+arc*3.)*cross(tangent,outwards));
   #endif
@@ -185,7 +185,10 @@ void main(){
           emergence=mix(.034,1.,smoothstep(.0,.34,t));
         #else
           width*=fiber.z>210.?1.1:fiber.z>145.?.74:.35;
-          width*=1.+.34*smoothstep(.58,.9,t);
+          width*=1.+.12*smoothstep(.47,.79,t);
+          // The top of the head already has a continuous lining.
+          // Let fine tips and the painted strands cross the upper seam.
+          width*=1.-.34*smoothstep(.049,.088,p.y);
           // Loose cheek sections taper independently of the long waves.
           width*=mix(1.,edge*(1.-.54*t*(1.-edge)),smoothstep(.13,.44,t));
           // Only widen the bottom row at the temple. The transported
@@ -214,8 +217,12 @@ void main(){
     #endif
     #if defined(LAYERED) && defined(CROP)
       float rim=mod(fiber.w,128.)/127.;
-      coverage*=mix(.09*smoothstep(.0,.47,t),1.,smoothstep(.04,.89,rim));
-      radius*=mix(.13,1.,smoothstep(.07,.92,rim));
+      coverage*=mix(.07*smoothstep(.0,.47,t),1.,smoothstep(.03,.95,rim));
+      // The 12 mm scissors layer blends into the short undergrowth.
+      // Its tips should not stamp individual dark dashes on bare skin.
+      float fringe=smoothstep(-.017,.043,p.y);
+      coverage*=.09+.91*fringe;
+      radius*=mix(.13,1.,smoothstep(.07,.92,rim))*(.4+.6*fringe);
     #endif
     #ifdef FLY
       side=normalize(cross(T,V)+vec3(1e-7));
@@ -234,7 +241,7 @@ void main(){
     radius*=mix(.95,1.,grazing);
     #if defined(CROP) && defined(LAYERED)
       // Retain the dense centre while thinning the silhouette.
-      radius*=mix(.88,1.,grazing);
+      radius*=mix(.75,1.,grazing);
       coverage*=mix(.84,1.,grazing);
     #endif
     #ifdef DRAPED
@@ -300,17 +307,17 @@ void main(){
   float facing=max(0.,dot(V,N));
   float chestnut=smoothstep(.014,.044,density);
   float transmission=mix(.46,.56,chestnut);
-  vec3 dye=mix(vec3(1.,.74,.54),vec3(1.,.79,.54),chestnut);
+  vec3 dye=mix(vec3(1.,.82,.71),vec3(1.,.85,.72),chestnut);
   vec3 absorption=mix(vec3(1.),dye*transmission,dark);
   // A broad sky reflection sweeps over the curved banks and is broken
   // up by the varying tilt of each lock. The inner roots stay dark.
   vec3 H=normalize(V+vec3(-.65,.96,.18));
   float ridge=dot(N,H)-.91+.095*dot(T,H);
   float ribbon=exp(-6.*pow2(dot(T,H)-.12));
-  float bandLight=exp(-280.*ridge*ridge)*(.12+.88*ribbon);
+  float bandLight=exp(-220.*ridge*ridge)*(.15+.85*ribbon);
   #ifdef CROP
     // Returning curls break the broad reflection into smaller arcs.
-    bandLight*=.36+1.05*exp(-370.*ridge*ridge)*(.45+.55*ribbon);
+    bandLight*=.32+.77*exp(-320.*ridge*ridge)*(.45+.55*ribbon);
   #endif
   float exposed=smoothstep(.018,.16,t)*smoothstep(.02,.5,facing);
   float bend=.3+.7*smoothstep(.012,.07,p.y);
@@ -331,13 +338,21 @@ void main(){
       reflection+=sky*vec3(1.,.78,.59)*(.006+.03*wave)*exposed*(.58+.74*seed);
     #endif
   #endif
+  // Limit the amber cast of warm indoor lights on dark hair. Preserve
+  // red dye by restricting the adaptation to low pigment luminance.
+  float amber=smoothstep(1.74,3.1,radiance.r/max(.001,radiance.b));
+  vec3 neutral=dot(radiance,vec3(.25,.55,.20))*vec3(1.11,1.,.92);
+  radiance=mix(radiance,neutral,amber*dark*.55);
   // Preserve a weak, broad sky reflection on dark hair at dusk.
   vLit=(radiance*absorption+reflection*dark+sky*(.003+.005*broad))*depth;
   #if defined(CROP) && defined(LAYERED)
     vLit=mix(vLit,sqrt(max(vec3(.0001),vLit))*.135,.29);
     float brim=1.-smoothstep(.01,.074,p.y);
-    vLit+=sky*vec3(1.,.82,.68)*(.007+.017*brim+.008*broad)*(.53+seed);
+    vLit+=sky*vec3(1.,.82,.68)*(.007+.019*brim+.008*broad)*(.53+seed);
     vLit+=sky*vec3(1.,.83,.68)*(.009+.007*seed)*exp(-10.*pow2(dot(T,H)+.06))*exposed;
+    // Reduce isolated glints on the shorter undergrowth.
+    float clipped=smoothstep(.035,.057,abs(p.x))*(1.-smoothstep(.04,.073,p.y));
+    vLit=mix(vLit,.46*vLit+.31*pigment+.008*sky,clipped);
   #endif
   #endif
 }`
@@ -370,7 +385,14 @@ void main(){
       ridge+=.12*(tex.g-.45);
     #endif
     #if defined(CROP) && defined(LAYERED)
-      ridge=mix(.97,ridge,.74);
+      ridge=mix(.97,ridge,.64);
+    #endif
+    #if defined(DRAPED) && defined(LAYERED)
+      // Reduce the contrast of overlapping planes close to the roots.
+      float crown=1.-smoothstep(.09,.26,vHair.y);
+      ridge=mix(.97,ridge,.84+.16*(1.-crown));
+      // Reserve the fine, brighter fibres for the surface layer.
+      if(vEdge.y>100.&&vEdge.y<145.)light*=1.+.28*crown;
     #endif
     light*=ridge*ridge*(.75+.31*crest);
     float fray=abs(vEdge.x)+.42*(.5-tex.g)+.18*(.5-tex.b);
@@ -392,7 +414,11 @@ void main(){
     // The core reserves depth once. The second draw visits the same
     // instances in order, from the dense underlayer to the fine tips.
     if(vEdge.y>210.){
-      coverage=max(coverage,vHair.z*.94*(1.-smoothstep(.59,.96,abs(vEdge.x)))*
+      float solid=.94;
+      #ifdef DRAPED
+        solid=mix(.27,.91,smoothstep(.085,.29,vHair.y))*(1.-.47*smoothstep(.53,.95,vHair.y));
+      #endif
+      coverage=max(coverage,vHair.z*solid*(1.-smoothstep(.59,.96,abs(vEdge.x)))*
         (1.-smoothstep(.61,.97,vHair.y))*smoothstep(.01,.14,vHair.y));
       light*=.89;
     }

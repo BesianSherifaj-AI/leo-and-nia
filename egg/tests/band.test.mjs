@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {musicCommand,musicContext,musicDoc,stepBand,hearing,soundNote,arrangement} from '../web/band.js'
 import {songBeat,nowPlaying} from '../web/stagebeat.js'
+import {createWorld} from '../web/engine.js'
 import {goalFor} from '../web/life.js'
 import {mind,rig} from './life-rig.js'
 
@@ -131,3 +132,20 @@ test('two independently chosen music activities use the same beat and release th
   assert.ok(!s.people.Leo.motor.right.musicAim)
 })
 
+test('they hear their own piece before the next question about it, and a long one for 45 seconds',async()=>{
+  const {musicTask,musicTurn}=await import('../web/band.js')
+  for(const [tempo,bars,told] of [[120,2,/^You heard it to the end, 4 s\.$/],[24,12,/^You heard the first 45 s of 120 s, it is still playing\.$/]]){
+    const s=createWorld(),a={kind:'music',log:[]},p=s.people.Leo
+    Object.assign(p,{x:-5.22,z:-1.15});s.time=10
+    musicTurn(s,'Leo',a,{action:'write',abc:'Q:'+tempo+'\nM:4/4\nL:1/4\nK:C\n'+'CEGE|'.repeat(bars),then:'keep going'})
+    musicTurn(s,'Leo',a,{action:'studio',then:'keep going'})
+    let asked=0
+    for(let i=0;i<4000&&!asked;i++){if(musicTask(s,'Leo',a).need)asked=s.time;s.time+=.05}
+    assert.match(a.log.at(-1),told)
+    assert.ok(asked-s.tune.at>=Math.min(45,s.tune.length)-.1)
+    assert.equal(musicTask(s,'Leo',a).need,'phrase');assert.equal(a.log.filter(t=>t.startsWith('You heard')).length,1,'told once')
+    a.then='finished';s.time=s.tune.at+s.tune.length+1
+    assert.equal(musicTask(s,'Leo',a).done,true)
+    assert.match(a.told,/^It sounded to the end, \d+ s: \d+ bars, \d+ notes, piano\.$/)
+  }
+})

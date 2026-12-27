@@ -34,7 +34,7 @@ POWERS = ["fly", "foam", "bubbles", "confetti", "water", "firework", "light", "m
 POSE = {"right_arm": one(ARMS), "left_arm": one(ARMS), "fingers": one(FINGERS), "head": one(HEADS), "lean": one(LEANS), "legs": one(LEGS)}
 
 RULES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:
-go: walk to something or someone, also through the door (run true to hurry). circle: around something, so many times. follow: stay with a person, seconds 0 is until told otherwise. walk: metres forward and right, negative is back and left. For sideways only, forward is 0. For straight ahead, right is 0. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
+go: to a person or place, or "home" via the door. Run with run true. Detours add time. circle: go around, given count. follow: stay with someone, seconds 0 until stopped. walk: metres forward and right, negative for back and left. Set either to 0 for one axis. turn: degrees, positive is right. jump: so many times. {"do":"sit"} goes to the bench. {"do":"sit on the ground"} sits where you are. stand: get up. lie down: recline on the floor. catch: try for a moving ball or fruit with a free hand. look, point: at something or someone.
 body: move your own limbs, one pose after the other, tenths of a second for each. For waving, miming, signs, dancing on the spot.
 greet: a handshake, high five, fist bump, hug or holding hands with a person. It walks there and offers it, the other one decides.
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
@@ -64,6 +64,62 @@ def _groups(c, activities):
         ids = tuple(_targets(c, value)) if c.get("agency") == 2 else ()
         groups.setdefault(ids, []).append(value)
     return groups
+
+
+def available(c):
+    if c.get("riding"):
+        return []
+    return [v for v in START if "available" not in c or activity_key(c, v) in c["available"]]
+
+
+def menu(c):
+    """Use the same rows as the decoder. Long editor manuals belong in their editors."""
+    if "available" not in c:
+        return RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES
+    present = {r["properties"]["do"]["enum"][0] for r in steps_schema(c, listed=True)["anyOf"]}
+    groups = [
+        ("Move", "go circle follow walk turn jump sit stand|sit on the ground|lie down"),
+        ("Notice", "look point examine"), ("Interact", "take catch give drop throw kick use eat"),
+        ("Put away", "put on|put in chest|take from chest|set text"),
+        ("Travel", "ride passenger drive| get off"), ("Speak or wait", "say ask write wait"),
+    ]
+    lines = ["Steps run in sequence. For fields use wait \"help NAME\". You is the host. Left and right are yours."]
+    for label, names in groups:
+        names, *extra = names.split("|")
+        keys = names.split() if label != "Put away" else [names]
+        ops = [k.strip() for k in keys + extra if k.strip() in present]
+        if ops:
+            lines.append(label + " · " + ", ".join(ops))
+    lines.append("Body · body poses move limbs. Brackets control gestures and voice. Keep speech in reply or say.")
+    if "greet" in present:
+        lines.append("greet · offer a gesture. The other person decides.")
+    if "ride" in present:
+        lines.append("ride · one vehicle name only. Finish boarding first. Drive controls appear on the next decision with finished false. Available: " + ", ".join(c["rides"][:10]))
+    if "drive" in present:
+        lines.append('drive · coordinates are separate numbers, e.g. {"do":"drive","x":12,"z":15,"kmh":8,"style":"careful"}. Only named places use to.')
+    if "garage" in present:
+        lines.append("garage · place a vehicle outside. road · place roads and signs with [x,z] points.")
+    if "wear" in present:
+        lines.append("wear · change outfit: " + ", ".join(OUTFITS))
+    starts = available(c)
+    if starts:
+        lines.append("start · activity goes there and opens its tools. idea holds details. together alone or invite someone.")
+    details = {
+        "draw": "draw · pictures and portraits on paper or board. People are never painted on.",
+        "computer": "computer · run Python programs and games, edit files or open apps.\n"
+                    "computer → workshop · working machines. Connect real parts, test, measure and fabricate.\n"
+                    "computer → model · shape and print 3D objects. Shapes have no working circuits or power.",
+        "invent": "invent · fabricate a simple gadget with a built-in effect.",
+        "build": "build · small block model on the rug.",
+        "outside build": "outside build · full-size buildings, custom blocks, plans and printer.",
+        "music": "music · compose, play and arrange instruments.",
+        "dance": "dance · create, practise, save or teach body movements here.",
+    }
+    lines.extend(details[v] for v in starts if v in details)
+    other = [v for v in starts if v not in details]
+    if other:
+        lines.append("Other activities · " + ", ".join(other))
+    return "\n".join(lines)
 
 
 def choice_schema(c, fields):
@@ -125,20 +181,21 @@ OUTFITS = ["casual", "sporty", "evening"]
 
 
 def _activities(c, options=START, field="together"):
+    starting = options is START
+    if starting:
+        options = available(c)
     lines = [f"{value} target: {', '.join(ids)}" for value in options if (ids := _targets(c, value))]
-    if options is START:
+    if starting:
         lines.insert(0, "Use the requested name even if uncertain. Never substitute a different person or thing. "
                         "Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")
-        lines.append("Dance opens the body movement editor at your current position. There you can invent, try, "
-                     "review, keep, perform and teach your own moves. Invent opens a gadget fabricator. "
-                     "Use go to reach a place and body or dance for physical acting. A spoken description cannot move you.")
         if not c.get("riding"):
             lines.append("Take: " + ("hands full" if c.get("full") else ", ".join(_display(c, name) for name in names_(c, "small")) or "none in view") + ".")
-        lines.append("Wear casual, sporty, evening.")
+        lines.append("Do wear with outfit " + ", ".join(OUTFITS) +
+                     ', or style, hair, roots. Wait "help wear".')
         if c.get("explicitPause"):
             lines.append("For start rest include minutes (1–30, or 0 to stay indefinitely).")
     elif "own steps" in options:
-        lines.append("Own steps opens movement, looking, handling things, machine controls, changing clothes and asking a peer.")
+        lines.append("Own steps opens movement, looking, handling things, machine controls, changing clothes or hair and asking a peer.")
     pairs = [v for v in options if activity_key(c, v) in DUO]
     people = _partners(c)
     if pairs and people and not c.get("private"):
@@ -224,7 +281,7 @@ def steps_schema(c, *, listed=False):
     def add(kind, /, **fields):
         if not listed:
             for key in REFERENCES.intersection(fields):
-                if "enum" in fields[key]:
+                if "enum" in fields[key] and kind not in ("ride", "passenger"):
                     fields[key] = words(96)
         if all(field.get("enum") != [] for field in fields.values()):
             rows.append(obj(do=one([kind]), **fields))
@@ -270,7 +327,7 @@ def steps_schema(c, *, listed=False):
             add("kick", to=one(anything), power=number(0, 100))
         if rides:
             add("ride", what=one(rides))
-        for ids, options in _groups(c, START).items():
+        for ids, options in _groups(c, available(c)).items():
             fields = dict(do=one(["start"]), activity=one(options), idea=words(240), together=one(["alone"] + _partners(c)) if listed else words(96))
             if ids:
                 fields["target"] = one(list(ids))
@@ -294,9 +351,12 @@ def steps_schema(c, *, listed=False):
         add("say", text=words(330))
     if not c.get("private") and [p for p in people if p != "You"]:
         add("ask", who=one([p for p in people if p != "You"]), text=words(140))
+    if c.get("phone"):
+        add("phone", recipient=one(list(dict.fromkeys(["You", *names("cast")]))), photo={"type":"integer","minimum":1,"maximum":1000000})
     rows.append(ability_phone.form())
     add("wear", outfit=one(OUTFITS))
     add("wardrobe", **ability_wear.fields())
+    add("wear", style=words(16), hair=words(24), roots=words(24))
     add("write", text=words(220))
     add("wait", seconds=number(1, 60))
     return {"anyOf": rows}
@@ -376,9 +436,15 @@ def _resolve(c, op, field, value, choices):
     if len(matches) == 1:
         return matches[0]
     why = "is ambiguous" if matches else "is not available"
-    reason = f"{op}: {value!r} {why} for {field}. Choices: " + (", ".join(choices) or "none") + "."
+    reason = f"{op}: {value!r} {why} for {field}. Choices: " + (", ".join(choices[:18]) or "none") + "."
+    if op == "drive" and field == "to":
+        reason += ' For coordinates omit to. Example: {"do":"drive","x":12,"z":15,"kmh":8,"style":"careful"}.'
+    if not matches and op in ("go", "examine", "use", "take"):
+        reason += " No such target is known here yet. Moving closer to a different object cannot supply it."
+        if "computer" in available(c):
+            reason += ' To create a working device, for example, {"do":"start","activity":"computer","idea":"workshop"} opens the desk.'
     if c.get("agency") == 2:
-        for activity in START:
+        for activity in available(c):
             targets = _targets(c, activity)
             fits = targets if activity == "snack" and _key(label) in ("food", "fruit", "snack") else _matches(label, targets)
             for target in fits:
@@ -437,7 +503,7 @@ def quick_step(steps):
         args = [k for k in fields if k != "do"]
         if not args:
             bare.append(verb)
-        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "say"):
+        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "say", "phone"):
             aliases[verb] = (verb, args[0])
             choices.append(obj(**{verb: fields[args[0]]}))
         elif verb == "walk":
@@ -460,7 +526,7 @@ def expand_step(row, aliases):
     return step
 
 
-SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. For several steps or a project use kind and steps instead, each step has do. Counts belong on one step. A longer project starts with {"do":"start","activity":"computer","idea":"...","together":"alone"} or another activity."""
+SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. For a project use kind and steps. Each step has do. Counts belong on one step."""
 
 
 SITE = """You build outside, life-size and by hand, with blocks of half a metre and with free shapes. You decide everything, and look at it again after each turn.
@@ -542,18 +608,27 @@ def request(kind, c):
     """Expose the current task and feasible operations, without choosing any of them."""
     order = c.get("must")
     phone = ability_phone.guide(c)
+    if phone:
+        phone += ('\nEach | separates alternatives. One command per phone step. Contacts only lists names. '
+                  'Text format: {"do":"phone","command":"send NAME words"}. '
+                  '"drawing" saves a local copy. Read the returned number with keep going. '
+                  'Attach an Album photo with {"do":"phone","recipient":"You","photo":1}. Use its actual number. '
+                  '"world" lists IDs, then "select t1" selects an existing t1. There is no app prefix.')
+    elif "available" in c and kind in ("hear","act"):
+        phone = '\nPhone controls appear in hand. To read them, take the phone in one step and ' + (
+            'set finished false.' if kind == "hear" else 'use keep going.')
     if kind == "hear":
         # Without work in progress a stop would end nothing. It would only be words that sound like an action.
         busy = bool(c.get("doing") or c.get("orderActive"))
         kinds = ["order", "cannot", "talk", *(["stop"] if busy else [])] if order else ["yes", "no", "talk"]
-        text = (("kind order does it with steps, cannot for a real obstacle, " + ("stop for an explicit stop, " if busy else "") + "talk for conversation. Only face, eyes, hands and voice go in brackets, never a step." if order else
+        text = (("kind order starts work now. Include the actual steps even when you also reply. cannot explains a real obstacle. " + ("stop for an explicit stop. " if busy else "") + "talk is a complete conversational answer only. It starts nothing." if order else
                  "This is an Ask. kind yes acts with steps because you want to, no refuses, talk is conversation. Only face, eyes, hands and voice go in brackets, never a step.") +
                 " Optional reply comes before steps. A say step speaks later. task names the work. when now or after current work. "
                 "finished true if successful steps fulfil the entire request, false to decide again from results. "
                 "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c) +
                 "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.35 if order else .7, tokens=1280)
+        return menu(c) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
         text = ("Task: " + _text(c, "task", 900) +
                 "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
@@ -569,12 +644,13 @@ def request(kind, c):
             if evidence:
                 fields["verified"] = one(list(evidence))
                 text += " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.45 if order else .8, tokens=2100)
+        return menu(c) + phone + ability_drive.menu(c), text + ability_phone.screen(c), fields, dict(temperature=.45 if order else .8, tokens=2100)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
         wishes = [int(w) for w in c.get("wishIds") or []][:4]
         activities = list(dict.fromkeys(options + (c.get("wishKinds") or [])))
-        text = ("Your time. Optional private thought, feeling and goal. do: " + "; ".join(options) +
+        choices = "\n".join(options) if "available" in c else "; ".join(options)
+        text = ("Your time. Optional private thought, feeling and goal. do: " + choices +
                 ". say is speech only. To act choose the activity, or do 'own steps' with your idea to start real work. "
                 "For nothing always give minutes: 1–30, or explicitly 0 for an open-ended pause until interrupted. "
                 "with: alone or someone to invite. Choose a target from that activity's list if needed, and posture keep, sit or stand. No action follows from idea alone." +
@@ -602,6 +678,8 @@ def request(kind, c):
         if c.get("talk") and "yes, now" in answers:
             fields["cutIn"] = {"type": "boolean"}
             text += " With yes, now you can request the next turn (cutIn true), or listen."
+        if c.get("said"):
+            text += "\nYou already said “" + tidy(c["said"], 200) + "”. The question is still open, answer has not been used."
         return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
         if c.get("app") == "model":
@@ -623,11 +701,12 @@ def request(kind, c):
         if pc.get("displays"):
             does.append("display")
         does.append("leave")
-        text = ("At the computer. Available do values: " + ", ".join(does) + ". "
+        text = ('At the computer. Workshop sheet tests working machines. Model builds geometry only. '
+                'Open an app without program to read its tools. Available do values: ' + ", ".join(does) + ". "
                 "run executes Python directly from any window. program replaces the source unless omitted. "
                 "name identifies a file or building. leave returns to the task. "
                 "Open app takes name and optional program action. With no action it only changes windows. " +
-                ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. replace uses old text, a line of --- and new text. "
+                ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. "
                  "test appends your assertions for one run. undo restores editor text. " if c.get("program") else "") +
                 ("key name e.g. left presses for .35s. mouse name e.g. 20 40 click. " if pc.get("running") else "") +
                 ("display name off or " + ", ".join(pc["displays"]) if pc.get("displays") else "") +
@@ -733,6 +812,8 @@ def checked(kind, c, r, said):
         else:
             if "think" in r:
                 r["think"] = speech(r["think"], 150)
+            if c.get("agency")==2 and r.get("steps") and r.get("then") in ("stop","cannot"):
+                raise ValueError("Stopping discards all steps. Use [] to stop, or choose keep going or finished to run them.")
             if _needs_receipt(c) and r.get("then") == "finished" and not r.get("steps"):
                 reading = _observations(c).get(r.get("verified"))
                 if reading:
@@ -744,6 +825,11 @@ def checked(kind, c, r, said):
         _check_references(c, r.setdefault("steps", []))
         for step in r["steps"]:
             op = step["do"]
+            if op == "phone" and "photo" in step:
+                recipient, photo = step.pop("recipient"), step.pop("photo")
+                if "command" in step or recipient not in ("You", *(c.get("cast") or [])) or type(photo) is not int or photo < 1:
+                    raise ValueError("Use the recipient's contact name and one photo number from Album.")
+                step["command"] = f"photo {recipient} {photo}"
             if op == "start":
                 if c.get("explicitPause") and step["activity"] == "rest" and "minutes" not in step:
                     raise ValueError("Choose rest minutes, including 0 only for an open-ended pause.")

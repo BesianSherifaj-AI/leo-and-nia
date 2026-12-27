@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createDiscovery} from '../web/discovery.js'
 import {createWorld,enqueue,tick} from '../web/engine.js'
-import {stations} from '../web/places.js'
+import {stations,lots} from '../web/places.js'
 
 const blank=(extra={})=>({time:60,minds:{Leo:{},Nia:{}},people:{Leo:{},Nia:{},You:{}},world:[],gallery:[],events:[],...extra})
 const build=(extra={})=>({id:1,lot:0,name:'Arch',by:'Leo & Nia',at:51,cells:[[0,0,0,'#ff0000']],...extra})
@@ -82,7 +82,7 @@ test('no attribution from requests, an invitation, being nearby, a draft, invali
   const d=createDiscovery()
   const s=blank({requests:[{who:'Nia'}],plot:{by:'Leo',helpers:['Leo','Nia'],done:2},
     world:[build({by:'Leo & Leo'}),build({by:'Nia & You'}),build({by:'Leo & Viewer'}),build({secret:true}),
-      build({at:67}),build({cells:[]}),build({cells:[[0,0,0,'red']]}),build({lot:53}),build({id:0})],
+      build({at:67}),build({cells:[]}),build({cells:[[0,0,0,'red']]}),build({lot:lots.length}),build({id:0})],
     gallery:[drawing({private:true}),drawing({by:null}),drawing({lines:[[0,0,1,1,'#ffffff',.058]]}),drawing({slot:-1})],
     events:[{...hit(1),kind:'say'},{...hit(2),who:'Nia'},{...hit(3),text:'high-fived Nia later'},
       {...hit(4),private:true},{...hit(5),who:'You'},hit(6,99)],

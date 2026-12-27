@@ -41,7 +41,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl,m=>roomReflection(m,light.roomMix)).catch(e=>console.warn(e.message));
   surfaces(options.quality||'high');
   post.setCurve(options.curve);
-  const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,320);
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,480);
   const stageView=createStageView(scene,options.eyes);
   const arena=createArena(scene);
   scene.matrixAutoUpdate=false;
@@ -877,7 +877,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   let follow=null;
   // The camera keeps one resident in the middle, or looks at a place.
   function track(name){follow=name||null}
-  function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,120);invalidate()}
+  function lookAt(x,z,far,y=0){follow=null;pan.set(clamp(x-.42,-panLimit,panLimit),clamp(y,-1.05,14),clamp(z-.15,-panLimit,panLimit));if(far)distance=clamp(far,.85,land.edge*2.5);invalidate()}
   // Moves over the ground as seen from the camera.
   function glide(right,forward,up=0){
     if(right||forward)follow=null;
@@ -895,11 +895,11 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(mode==='Orbit'){
       azimuth+=yaw*RAD;
       elevation=clamp(elevation+pitch*RAD,.015,1.5);
-      distance=clamp(distance*zoom,.85,120);
+      distance=clamp(distance*zoom,.85,land.edge*2.5);
       // Dragging slides the ground under the mouse.
       if(dx||dy)glide(dx,dy/Math.max(.35,Math.sin(elevation)));
     }else if(mode==='Top'){
-      topScale=clamp(topScale*zoom,.8,70);if(dx||dy)follow=null;pan.x+=dx+yaw*.035;pan.z-=dy+pitch*.05;
+      topScale=clamp(topScale*zoom,.8,land.edge+8);if(dx||dy)follow=null;pan.x+=dx+yaw*.035;pan.z-=dy+pitch*.05;
     }else{
       eyeYaw+=yaw*RAD;eyePitch=clamp(eyePitch+pitch*RAD,-1.48,1.48);
       eyeZoom=clamp(eyeZoom*zoom,.43,1.48);
@@ -926,7 +926,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const cam=top?overhead:capture?eye:camera;
     if(cam===camera){
       cam.near=free&&shot.kind==='Stage'?shot.near:.04;
-      cam.far=screened?shot.pos.distanceTo(shot.target)+6.5:320;
+      cam.far=screened?shot.pos.distanceTo(shot.target)+6.5:480;
     }
     if(top){
       const scale=topScale/Math.min(1,aspect);
@@ -955,6 +955,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
     }
     if(scoped)focus.set(5.6+Math.sin(s.scope.az*RAD)*25,0,-.75-Math.cos(s.scope.az*RAD)*25);else if(free)focus.copy(shot.target);else if(orbit)focus.copy(target);else if(top)focus.set(cam.position.x,0,cam.position.z);else focus.set(s.people[who].x,0,s.people[who].z);
+    // A flight high above the valley needs enough depth precision to separate
+    // paving from paint. Keep the close camera's near plane for eye-level shots.
+    if(cam===camera&&!screened&&cam.position.y>34)cam.near=Math.max(cam.near,(cam.position.y-34)*.26)
     cam.updateProjectionMatrix();
     const indoors=Math.hypot(cam.position.x,cam.position.z)<6.7&&cam.position.y<7,bearing=free||Math.hypot(pan.x,pan.z)>1?Math.atan2(cam.position.x,cam.position.z):azimuth;
     // From outside, the near side of the shell opens. A look at the land shows the whole Egg.
@@ -1039,6 +1042,26 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const p of Object.values(s.items))v.push(p.x,p.y,p.z);
     return v.join('|');
   }
+  // At survey altitude a chair can be less than two pixels across. Skip
+  // tiny interior meshes for the beauty pass, retaining lights and all exterior work.
+  const distant=[]
+  function reduceInterior(camera,draw){
+    if(!decor||camera.position.y<90||!camera.isPerspectiveCamera)return draw()
+    const pixel=camera.position.y*Math.tan(camera.fov*Math.PI/360)*2/canvas.height
+    if(pixel<.12)return draw()
+    decor.room.traverseVisible(m=>{
+      if(!m.isMesh||m.isInstancedMesh||m.isSkinnedMesh||m.children.length)return
+      const g=m.geometry
+      if(!g.boundingSphere)g.computeBoundingSphere()
+      if(g.boundingSphere.radius*m.matrixWorld.getMaxScaleOnAxis()<pixel*3.5){
+        distant.push(m);m.visible=false
+      }
+    })
+    try{return draw()}finally{
+      for(const m of distant)m.visible=true
+      distant.length=0
+    }
+  }
   function render(state,chosen='Orbit',dt=0){
     const w=canvas.clientWidth||1,h=canvas.clientHeight||1;
     if(mode!==chosen){eyeYaw=eyePitch=0;eyeZoom=1}
@@ -1074,7 +1097,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         state.lines===prevLines&&state.paint===prevPaint&&key===signature(state,chosen)
     });
     relief.during(displayedOwner,lastCam,displayedVariant,()=>{
-      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))picture.render(scene,lastCam,dt);
+      if(!probe?.draw(lastCam,state,chosen,eyeYaw,eyePitch,eyeZoom,ticket))reduceInterior(lastCam,()=>picture.render(scene,lastCam,dt));
     });
     if(!decor&&!waitingForPaint&&picture.info().preparing){
       waitingForPaint=true;
@@ -1156,14 +1179,14 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   // The block cell or the spot on the ground under the mouse. Cheap enough for every movement.
   function beneath(e){
     if(!lastCam||!decor)return null;
-    aim(e);const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,200),flat=d.y<-1e-4?-o.y/d.y:Infinity;
+    aim(e);const {origin:o,direction:d}=ray.ray,hit=decor.wild.blocks.hit(o,d,land.edge*3),flat=d.y<-1e-4?-o.y/d.y:Infinity;
     // Free shapes: walk along the line of sight until it is inside one of them.
     if(latest?.forms?.length){
-      const far=Math.min(120,flat,hit&&!hit.ground?hit.t:Infinity);let step=.12;
+      const far=Math.min(land.edge*3,flat,hit&&!hit.ground?hit.t:Infinity);let step=.12;
       for(let t=.2;t<far;t+=step){const x=o.x+d.x*t,y=o.y+d.y*t,z=o.z+d.z*t;if(y>42)continue;const f=formAt(latest,x,y,z);if(f){let a=t-step;for(let k=0;k<5;k++){const m=(a+t)/2;if(formAt(latest,o.x+d.x*m,o.y+d.y*m,o.z+d.z*m))t=m;else a=m}const point=o.clone().addScaledVector(d,a);return {kind:'form',id:f.id,form:f,cell:null,next:[Math.floor(point.x*2),Math.max(0,Math.floor(point.y*2)),Math.floor(point.z*2)],far:t,point}}}
     }
     if(hit&&!hit.ground&&hit.t<=flat+.02)return {kind:'block',cell:hit.cell,next:hit.next,far:hit.t,point:o.clone().addScaledVector(d,hit.t)};
-    if(!Number.isFinite(flat)||flat>220)return null;
+    if(!Number.isFinite(flat)||flat>land.edge*3)return null;
     const point=o.clone().addScaledVector(d,flat);return {kind:'ground',cell:null,next:[Math.floor(point.x*2),0,Math.floor(point.z*2)],far:flat,point};
   }
   // Whatever is under the mouse: a resident, a gadget, a loose thing, a board, a block or the ground.

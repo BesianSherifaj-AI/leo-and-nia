@@ -1,7 +1,7 @@
 // Everyday activities. Each one is a timed body movement with a measured result.
 // The engine owns collision, grips and walking. No language or rendering here.
 import {larder,tops,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
-import {cellPoint,settle,batchSize} from './build.js'
+import {cellPoint,settle,batchSize,libraryAction} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
 import {layouts} from './fingering.js'
@@ -50,7 +50,7 @@ export function activityStep(a){
 export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 
 export function freshLife(){
-  return {plot:null,world:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
+  return {plot:null,world:[],modelLibrary:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
     game:{cells:Array(9).fill(''),turn:null,pair:null,last:null,score:{draw:0}},
     hoops:{You:{shots:0,made:0,run:0}},
     tune:null,notes2:[],events:[],heavy:1,open:true,cast:freshCast(),grid:freshGrid(),things:[],soccer:freshSoccer(),bonds:{},album:[],
@@ -225,6 +225,10 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Placed blocks, '+q.done+' of '+q.cells.length)
     }
     case 'ship':{
+      if(a.target){
+        const r=libraryAction(s,n,a.target)
+        return end(r.ok,r.text)
+      }
       const q=s.plot
       if(!q||q.done<q.cells.length)return fail('The build is not finished')
       const u=envelope(2.2,.35),beat=Math.abs(Math.sin(a.t*7))*.12
@@ -234,6 +238,11 @@ export function activity(s,n,p,a,dt,end,k){
       const lot=settle(s,piece)
       s.plot=null;s.heavy++
       for(const h of q.helpers)feel(s,h,{create:18,fun:10})
+      if(lot===null){
+        const msg='No free lot. “'+q.name+'” is in the library. Use display '+piece.id+' when a lot is free.'
+        record(s,n,'library',msg)
+        return end(true,msg)
+      }
       record(s,n,'world','“'+q.name+'” now stands in the valley',{lot,ask:q.ask})
       return end(true,'Moved “'+q.name+'” to the valley')
     }
@@ -303,7 +312,7 @@ export function activity(s,n,p,a,dt,end,k){
       turn(Math.atan2(q.x-p.x,p.z-q.z))
       const u=envelope(4.2,.35),side=d<1.3?.12:.2
       pose('right',side,1.6,Math.min(.55,d*.5),u)
-      const other=q.action?.op==='highfive'&&q.action.target===n&&q.action.t>.35&&a.t>.35
+      const other=a.contact&&q.action?.op==='highfive'&&q.action.target===n&&q.action.t>.35&&a.t>.35
       if(other&&!a.hit){a.hit=q.action.hit=true;a.done=a.t+.35;q.action.done=q.action.t+.35;k.noise(s,n,p,'high five',6);record(s,n,'fun','high-fived '+id)}
       if(a.hit&&a.t>=a.done){feel(s,n,{social:12,fun:8});return end(true,'High five with '+id)}
       if(a.t>=4.2)return end(false,id+' left the high five hanging')

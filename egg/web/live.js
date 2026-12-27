@@ -162,9 +162,11 @@ function slow(s){
   trayId=tray?.id;seen=newest
 }
 function caption(s){
-  const c=s.caption,on=s.show.captions!==false&&!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption')
+  const c=s.caption,on=s.show.captions!==false&&!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption'),was=box.textContent
   if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box)+(c.other?'  ·  '+c.other.who+': '+(c.other.part||c.other.text):''));if(box.dataset.speaker!==c.who){box.dataset.speaker=c.who;box.style.setProperty('--who',tone(s,c.who))}}
   if(box.classList.contains('on')!==on){box.classList.toggle('on',on);layoutAt=0}
+  // A longer sentence is wider at once. Measure it before this picture, not after it.
+  if(on&&box.textContent!==was){const b=boxes.find(b=>b.id==='caption');b.w=box.offsetWidth;b.h=box.offsetHeight;layoutAt=0}
 }
 let hint=0
 setInterval(()=>{const [a,b]=hints[hint++%hints.length];text($('hint').firstElementChild,a);text($('hint').lastElementChild,b)},9000)

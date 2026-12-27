@@ -69,7 +69,7 @@ def report(folder, live):
     for kind in ("jump","lever","order","computer","blocks","printer","drawing","music","talk"):
         selected = [r for r in rows if r["kind"]==kind]
         if kind in ("jump","lever"):
-            status = {r["id"]:("kept" if r["proof"] else review.get(r["id"],"unreviewed")) for r in selected}
+            status = {r["id"]:("kept" if r["proof"] is True else review.get(r["id"],"unreviewed")) for r in selected}
             if any(v not in ("kept","dropped","forgotten","unreviewed") for v in status.values()):
                 raise ValueError("Unknown verdict")
             goals.update(status)
@@ -81,7 +81,7 @@ def report(folder, live):
                 talks[r["id"]] = dict(turns=len(lines), **conversation(lines,topics),
                                       gap_ms=middle(1000*(b["at"]-a["until"]) for a,b in zip(clips,clips[1:]) if a["who"]!=b["who"]))
         else:
-            skills[kind] = dict(success=sum(bool(r["proof"]) and not r["errors"] for r in selected), trials=len(selected))
+            skills[kind] = dict(success=sum((r["proof"] is True or review.get(r["id"])=="kept") and not r["errors"] for r in selected), trials=len(selected))
     score = Counter(goals.values())
     return dict(model=rows[0]["model"], room=rows[0]["room"], decisions=sum(len(r["calls"]) for r in rows),
                 timings=table, promises=score, review=[k for k,v in goals.items() if v=="unreviewed"],

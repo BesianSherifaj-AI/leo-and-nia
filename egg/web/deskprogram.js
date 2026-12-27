@@ -46,14 +46,18 @@ export function runComputer(s,by,source,{data={},title='Program',steps,debug=fal
   if(s.pc?.off)return {error:'Computer is off. Use power on.',ok:false,design:{cells:new Map(),forms:[]},out:''}
   try{checkSource(source)}catch(e){return {error:e.message,ok:false,design:{cells:new Map(),forms:[]},out:''}}
   endProgram(s)
-  const q={w:320,h:180,bg:'#101821',ops:[],tones:[],serial:(s.monitor?.serial||0)+1,frames:0,by,title}
+  const q={w:320,h:180,bg:'#101821',ops:[],tones:[],serial:(s.monitor?.serial||0)+1,frames:0,reads:[],by,title}
   const r={keys:new Map(),pressed:new Set(),mouse:{x:0,y:0,down:false},q,carry:0,since:0,output:'',lastTone:-1,lastSave:-1,used:false}
   const picture=r.picture={w:q.w,h:q.h,bg:q.bg,ops:[]}
   const screen=displayAPI(picture)
   screen.model=([ref,x,y,scale=1])=>screen.sprite([x,y,modelSprite(s,ref),scale],{})
   const desktop={print:t=>{r.output=(r.output+String(t)).slice(-3000)},api:{
     screen:Object.fromEntries(Object.entries(screen).map(([key,f])=>[key,(args,kw)=>{r.used=true;return f(args,kw)}])),
-    key:([name])=>r.keys.has(keyName(name))||r.pressed.has(keyName(name)),
+    key:([name])=>{
+      const k=keyName(name)
+      if(!q.reads.includes(k)&&q.reads.length<12)q.reads.push(k)
+      return r.keys.has(k)||r.pressed.has(k)
+    },
     mouse:()=>({...r.mouse,down:r.mouse.down||!!r.click}),
     sound:{tone:([hz,seconds=.12])=>{
       if(!Number.isFinite(hz)||hz<30||hz>6000||!Number.isFinite(seconds)||seconds<.01||seconds>2)throw Error('tone needs 30 to 6000 Hz and .01 to 2 seconds.')

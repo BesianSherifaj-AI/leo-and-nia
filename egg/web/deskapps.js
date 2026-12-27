@@ -13,7 +13,10 @@ import {openModel} from './modeller.js'
 import {menu,publish,shellCommand,shellDoc} from './deskshell.js'
 import {split} from './deskdrive.js'
 
+// These windows have no commands of their own. Asking for help opens the guide.
+const guides=/^(?:help|tools?|docs?|ops|actions?|commands?|api|\?)$/i
 export function openApp(s,by,app,body=''){
+  if(['games','workshop','monitor','printer','sky','home'].includes(app)&&guides.test(String(body).trim()))body=''
   if(!Object.hasOwn(menu,app))throw Error('Unknown app '+app+'.')
   if(typeof body!=='string'||body.length>32400)throw Error('Give at most 32,400 characters.')
   const p=profile(s,by),literal=body.startsWith('/'),input=literal?body.slice(1):body
@@ -69,7 +72,12 @@ export function openApp(s,by,app,body=''){
     doc.expression=body
     Object.assign(doc,calculate(body));message=doc.answer||'Graph of '+body+'.'
   }else if(body)throw Error('No such action in '+app+'.')
-  if(app==='files'&&!doc.folder&&!doc.recent)doc.summary=[...doc.items.map(f=>f.name),...Object.keys(s.files||{}).filter(name=>!doc.search||name.toLowerCase().includes(doc.search.toLowerCase()))].join(', ')
+  if(app==='files'&&!doc.folder&&!doc.recent)doc.summary=[...doc.items.map(f=>f.name),...Object.keys(s.files||{}).filter(name=>!doc.search||name.toLowerCase().includes(doc.search.toLowerCase()))].join(', ')||(doc.search?'Nothing here is called “'+doc.search+'”.':'No files yet.'+((s.things||[]).length?'':' No machine or gadget has been built yet either.'))
+  if(app==='workshop'&&!doc.summary){
+    const names=(rows,none,some)=>rows.length?some+' '+[...new Set(rows)].slice(-12).join(', ')+'.':none
+    doc.summary=names(Object.values(s.work?.shelf||{}).map(r=>r.name||r.ref),'No design saved yet.','Saved designs:')+' '+
+      names((s.things||[]).map(t=>t.name+' ('+t.id+')'),'No device or machine exists yet.','Built:')
+  }
   if(app==='printer')doc.summary=(s.prints||[]).map(f=>f.name+' '+f.i+'/'+f.total).join(', ')||'No pending jobs.'
   openDesk(s,app,doc,by,title)
   return publish(s,by,app,doc,title,message)

@@ -31,7 +31,7 @@ export function period(speed,spin,across,back,small,count){
     -.054*Math.min(3,Math.abs(spin))-.115*across-.07*back))
 }
 const pitch=[0,-9,-18,-17,-9,-1,7,11,11]
-const lift=[0,.015,.044,.061,.055,.033,.017,.009,0]
+const lift=[0,.014,.034,.054,.052,.033,.017,.009,0]
 const jog=[0,.054,.135,.186,.162,.104,.047,.015,0]
 const heel=[1,.29,0,0,0,0,0,0,0]
 const toe=[0,0,0,0,0,.012,.105,.45,1]
@@ -51,6 +51,7 @@ export function runPace(a,speed,d,dt){
   a.runSpeed=Math.min(speed,(a.runSpeed||0)+dt*8.2,Math.sqrt(16*a.runLeft))
   return a.runSpeed
 }
+const smoothLift=t=>{const u=unit(t/.42);return u*u*(3-2*u)}
 export function transfer(a,t,length,rise,small){
   const run=a.run||0,push=a.push||0,side=a.side==='left'?1:-1
   const stride=unit(length/1.16),energy=unit(length/.46+.3*Math.abs(Math.sin(a.dest.yaw-a.start.yaw)))
@@ -60,11 +61,11 @@ export function transfer(a,t,length,rise,small){
   const low=unit((1.32-(a.speed||0))/.7),fast=unit(((a.speed||0)-1.32)/.39)
   const arc=Math.sin(Math.PI*t)**2
   // The ankle has already rotated over the metatarsals when it leaves support.
-  const carry=1-ease5(unit(t/.45)),swing=curve(pitch,t)*rad*(1-.52*run)
+  const carry=1-ease5(unit(t/.45)),swing=curve(pitch,t)*rad*(1-.52*run)*(.43+.57*smoothLift(t))
   const roll=(a.release||0)*carry+amp*(swing-.53*run*Math.sin(Math.PI*unit(t/.83))**2)
   // The heel is still rising as pressure leaves the toes.
   const pushOff=t<.875?curve(toe,t):.45+(t-.875)*(3.38+8.16*(t-.875))
-  const tilt=(a.strike||0)*curve(heel,t)-.224*amp*pushOff
+  const tilt=(a.strike||0)*curve(heel,t)-.204*amp*pushOff
   const clearance=curve(lift,t)*(1-run)+curve(jog,t)*run
   const weight=curve(body,t)*.95+curve(capture.walkDrop,t)*.05
   const pump=curve(arm,t)*.53+.47*(curve(capture.walkArm,t)*(1-run)+curve(capture.jogArm,t)*run)
@@ -74,13 +75,13 @@ export function transfer(a,t,length,rise,small){
     // Hip, shoulder and wrist peaks are intentionally offset. The signed
     // angles reverse continuously when the other shoe begins its swing.
     turn:-side*curve(rotation,t)*amp*(.081+.029*run)*sideGain,
-    arm:side*pump*drive*(.181+.079*run),
+    arm:side*pump*drive*(.209+.051*run),
     elbow:run*curve(capture.jogElbow,t)*rad*.64+(1-run)*drive*(curve(capture.walkElbow,t)-14)*rad*.35,
     rebound:curve(capture.jogDrop,t),
     bank:side*arc*amp*.049*sideGain,
     nod:amp*(weight-.5)*.024,
     drive,
-    drop:drive*(.008+weight*(.061-.034*low+.019*fast-.025*run)),
+    drop:drive*(.023+weight*(.029-.012*low+.035*fast-.005*run)),
     stance:curve(loadKnee,t)+run*21*arc,
     flex:(curve(flexKnee,t)*(1-.22*arc)+.22*arc*curve(capture.walkKnee,t))*(1-.09*low)*(1-run)+curve(capture.jogKnee,t)*run
   }

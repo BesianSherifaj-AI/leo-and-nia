@@ -1,6 +1,7 @@
 // Private notes and measured evidence. No prompt or motor chooses a subject.
 import {box,middle,transform,checkBounds,compile,medium,pathsFor} from './strokes.js'
 import {record,frameFor} from './board.js'
+import {inked} from './checkMarks.js'
 import {bases,drySeconds} from './media.js'
 import {paintPage} from './ink.js'
 
@@ -170,7 +171,7 @@ export function drawTurn(s,n,a,r,boardFor){
       a.observe=true
     }
     a.ops=[...(a.ops||[]),...fresh]
-    a.log.push(...changes.map(q=>typeof q==='string'?q:'Kept '+q.title),...marks.map(m=>'- '+(m.part||m.d.slice(0,32))+' · '+(m.tool||'ink')+' '+(m.color||m.fill||'')))
+    a.log.push(...changes.map(q=>typeof q==='string'?q:'Kept '+q.title),...marks.map(m=>'- '+(m.part||m.d.slice(0,32))+' · '+inked(m)))
     a.log=a.log.slice(-36)
     if(r.title)a.name=r.title
   }catch(e){

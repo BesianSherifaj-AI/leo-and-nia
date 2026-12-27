@@ -27,3 +27,27 @@ test('a start step distinguishes an omitted partner from choosing alone',()=>{
   assert.equal(compile(s,'Leo',step).begin.with,undefined)
   assert.equal(compile(s,'Leo',{...step,together:'alone'}).begin.with,null)
 })
+
+test('words about an invitation never join, are told back, and it closes after the third remark',async()=>{
+  for(const answer of [null,'yes, now']){
+    const s=createWorld(),seen=[]
+    s.time=65;s.settings={auto:false,manner:'ask'}
+    const brain=async(kind,c)=>{
+      if(kind!=='asked')return {mode:'pass'}
+      seen.push(c.said)
+      return answer&&seen.length===2?{answer}:{mode:'later',seconds:0,say:'Yes, now.'}
+    }
+    const life=createLife(s,{brain,ready:()=>true,demo:()=>false,picture:()=>null,eyes:()=>null,
+      engaged:()=>false,changed(){},speak(){},random:()=>.2})
+    s.minds.Nia.asks.push({from:'Leo',text:'Draw a tree with me.',at:s.time})
+    for(let i=0;i<400;i++){tick(s,.05);life.step();await null;await null}
+    if(answer){
+      assert.deepEqual(seen,[undefined,'Yes, now.'])
+      assert.ok(s.minds.Nia.tasks.some(t=>t.text==='Draw a tree with me.'),'a real answer still joins')
+    }else{
+      assert.deepEqual(seen,[undefined,'Yes, now.','Yes, now.'])
+      assert.equal(s.minds.Nia.tasks.length,0);assert.equal(s.minds.Nia.pending.length,0)
+      assert.match(JSON.stringify(s.minds.Nia),/closed without an answer/)
+    }
+  }
+})

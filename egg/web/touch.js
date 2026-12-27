@@ -1,3 +1,4 @@
+import {hugContact} from './motion/partner.js'
 // Worker-only observations. Pressure and fatigue are estimates from loads, never inferred emotions.
 import {mass} from './item-spec.js'
 import {freshBody} from './senses.js'
@@ -157,57 +158,7 @@ function joined(p,q,a,n){
   const other=q?.action
   return a?.op==='greet'&&a.joined!=null&&other?.op==='greet'&&other.joined!=null&&other.to===n&&other.kind===a.kind&&!p.away&&!q.away
 }
-function meet(p,side,target,normal,dt){
-  const key=palm(side),h=p.motor?.[side],pose=p.action.gripPose??={},from=pose[key]||p[key]
-  const t=Math.min(1,dt*1.65/Math.max(.00001,distance(from,target)))
-  pose[key]=p[key]={x:from.x+t*(target.x-from.x),y:from.y+t*(target.y-from.y),z:from.z+t*(target.z-from.z)}
-  if(h)h.normal=normal
-}
-// Process both participants together. Joining, declining and ending remain with the action owner.
-export function resolvePairs(s,dt){
-  for(const n in s.people){
-    const p=s.people[n],a=p.action,k=a?.to,q=s.people[k]
-    if(!(n<k)||!joined(p,q,a,n)||p.held||q.held)continue
-    const d=Math.hypot(q.x-p.x,q.z-p.z)
-    if(d<.1||d>1.12||Math.abs(p.y-q.y)>.26)continue
-    const x=(q.x-p.x)/d,z=(q.z-p.z)/d
-    if(a.kind==='hug'){
-      if(d>.675||p.heldLeft||q.heldLeft)continue
-      const t=clamp(Math.min(a.t-a.joined,q.action.t-q.action.joined)/.38),u=t*t*(3-2*t)
-      for(const person of [p,q]){
-        person.motor.lean+=.17*u
-        person.motor.shift+=.077*u
-        person.motor.close=u
-        const other=person===p?q:p,sgn=person===p?1:-1
-        for(const side of sides){
-          const r=side==='left'?-.191:.187,up=side==='left'?1.37:1.115
-          // Open outside the shoulders, wrap in only after clearing the
-          // flank. End on the rear quadrant of the partner's torso.
-          const around=clamp((u-.51)/.49),wrap=around*around*(3-2*around)
-          const reach=d-.09+.172*wrap,dx=sgn*x,dz=sgn*z
-          const lateral=Math.sign(r)*(.29-.118*wrap)
-          meet(person,side,{x:person.x+dx*reach-dz*lateral,y:other.y+up,z:person.z+dz*reach+dx*lateral},
-            {x:.8*dz*Math.sign(r)-.6*dx,y:0,z:-.8*dx*Math.sign(r)-.6*dz},dt)
-          person.elbows??={}
-          person.elbows[side]={x:person.x+dx*.31-dz*r*2.2,y:person.y+up-.04,z:person.z+dz*.31+dx*r*2.2}
-        }
-      }
-    }else if(a.kind==='handshake'||a.kind==='high five'||a.kind==='hold hands'){
-      const vertical=a.kind==='high five',nx=vertical?x:z,nz=vertical?z:-x
-      const cx=(p.x+q.x)*.5,cz=(p.z+q.z)*.5
-      const t=Math.min(a.t-a.joined,q.action.t-q.action.joined)
-      const stroke=a.kind==='handshake'?.036*Math.sin(13*t)*Math.sin(Math.PI*clamp(t/1.84))**2:0
-      const cy=a.kind==='handshake'?Math.min(p.y,q.y)+1.05+stroke:(p.hand.y+q.hand.y)*.5
-      meet(p,'right',{x:cx-.016*nx,y:cy,z:cz-.016*nz},{x:nx,y:0,z:nz},dt)
-      meet(q,'right',{x:cx+.016*nx,y:cy,z:cz+.016*nz},{x:-nx,y:0,z:-nz},dt)
-      if(!vertical)for(const person of [p,q]){
-        const curl=person.motor.right.curl
-        const closing=clamp(1-distance(p.hand,q.hand)*5)
-        for(const digit in curl)curl[digit]+=(.57-curl[digit])*closing
-      }
-    }
-  }
-}
+export {resolvePartners as resolvePairs} from './motion/partner.js'
 function add(b,part,other,forceN=null,heat=null){
   b.contacts.push({part,other,forceN:forceN==null?null:Math.round(forceN*10)/10,heat})
 }
@@ -256,7 +207,7 @@ function pairContacts(s,n,p,b){
       if(p[slot(side)]||p.brace)continue
       const f=p[palm(side)],r=Math.hypot(f.x-q.x,f.z-q.z)
       // Observe measured surface contact even for two independently controlled free hands.
-      if(Math.abs(r-.19)<.023&&f.y-q.y+q.crouch>.9&&f.y-q.y+q.crouch<1.42){
+      if(q.action?.kind==='hug'&&q.motor?.close?hugContact(q,f):Math.abs(r-.19)<.023&&f.y-q.y+q.crouch>.9&&f.y-q.y+q.crouch<1.42){
         add(b,side+' hand',k+'’s side')
       }
       for(const other of sides)if(!q[slot(other)]&&!q.brace&&distance(f,q[palm(other)])<=.037){
@@ -265,6 +216,11 @@ function pairContacts(s,n,p,b){
     }
     const a=p.action
     if(a?.to!==k||!joined(p,q,a,n)||p.held||q.held)continue
+    if(a.kind!=='fist bump'&&!a.gripPose)continue
+    if(a.kind==='shoulder touch'){
+      if(a.shoulderContact)add(b,'right hand',k+'’s left shoulder')
+      continue
+    }
     const met=a.kind==='hug'?sides.every(side=>b.contacts.some(c=>c.part===side+' hand'&&c.other===k+'’s side')):
       distance(p.hand,q.hand)<=(a.kind==='fist bump'?.085:.037)
     if(met)a.contact=true

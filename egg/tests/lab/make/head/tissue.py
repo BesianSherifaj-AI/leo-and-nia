@@ -95,7 +95,7 @@ def _orbit(shapes,loop,side,sign,x,y,z):
     plate=np.array([.74,.55,.36,.82,.75,.57,.32,.09,0])[:,None]
     blink[loop,2]+=.001*arc*np.where(upper,plate,.09*edge)
     for name,sy,sz,under,rim in [
-        ('mouthSmile',1.74,.91,.92,.46),('mouthLaugh',1.92,1.05,1.18,.68),
+        ('mouthSmile',2.68,1.62,1.23,.52),('mouthLaugh',3.07,1.75,1.47,.76),
         ('cheekSquint',.58,.35,1.62,.72),('eyeSquint',.27,.18,.75,.24)]:
         d=shapes[name+side]
         d[:,0]-=.001*sign*(.58*pad+.38*temple)
@@ -165,7 +165,10 @@ def gingiva(o):
     ivory=np.asarray(Image.open(BytesIO(enamel())).convert('RGB')).astype('f')
     # Central and lateral incisors and the warmer canine share the same
     # enamel falloff. Use separate atlas strips to vary hue independently.
-    shades=[[1.13,1.14,1.13],[1.1,1.09,1.055],[1.075,1.035,.984]]
+    # Central crowns peak at warm ivory. Retain a soft gradient into
+    # the gum instead of multiplying baked shadow by deep oral occlusion.
+    ivory=.64*ivory+.36*np.array([196,190,178])
+    shades=[[225/196,215/190,195/178],[1.132,1.11,1.075],[1.104,1.073,1.018]]
     gum=np.ones_like(ivory)*[162,70,73]
     gum*=np.linspace(1,.49,len(gum))[:,None,None]
     t=[];p=[];gum_uv=[];parent=[]
@@ -182,7 +185,7 @@ def gingiva(o):
                 tex[...,1]=.04+(.92+.023*s*(-1)**i)*tex[...,1]
                 # Enamel is worn more on one shoulder of each incisor.
                 # Stagger the necks less than the tips so the arch stays put.
-                wear=[.06,.35,-.11,.13,.21,.19][i]+s*[.075,-.09,.12,.04,0,0][i]
+                wear=[.03,.64,-.18,.25,.24,.19][i]+s*[.15,-.18,.17,.08,0,0][i]
                 slope=(np.arange(8)%4-1.5)*(.081 if i<2 else .042)
                 tooth[...,1]+=.001*up*tip*(wear+slope)*(.7 if row else 1)
                 tooth[...,0]+=.001*s*[.16,.10,.08,.05,0,0][i]
@@ -222,7 +225,7 @@ def oral_cavity(tongue,who):
     for sound,lift,forward,back in [('DD',2.4,.7,.35),('nn',2.55,.6,.55),
             ('kk',-1.13,-.65,3.85),('RR',1.4,-1.4,1.35),('CH',1.25,1.16,.7),
             ('SS',.56,.85,.2),('aa',2.5,1.75,1.4),('E',1.55,1.48,2.3),
-            ('oh',1.45,.68,1.52),('ou',.66,-.4,2.61)]:
+            ('oh',1.45,.68,1.52),('ou',-3.3,-5.1,2.61)]:
         d=tongue['d']['viseme_'+sound]
         d[:,1]+=.001*(blade*lift+dorsum*back)
         d[:,2]+=.001*blade*forward

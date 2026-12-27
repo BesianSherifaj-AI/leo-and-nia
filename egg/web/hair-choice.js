@@ -1,8 +1,12 @@
 // Shared by cast and wardrobe. No renderer or clock needed in the worker.
 export const hairStyles=Object.freeze([
-  'short','bob','long','bun','curly','spiky','cap','bald',
-  'fringe','ponytail','braid','halfup','part','fade','wavy','tied','curls'
+  'short','bob','long','curly','spiky','cap','bald',
+  'ponytail','halfup','part','fade','tied','curls'
 ])
+// Old saves keep the same body inference and do not roll a random cut.
+// The mirror offers and accepts only the current catalogue.
+const retired={bun:'bob',wavy:'part',fringe:'halfup',braid:'ponytail'}
+export const savedHairStyle=s=>typeof s==='string'&&Object.hasOwn(retired,s)?retired[s]:s
 export const hairColours=Object.freeze({
   black:'#201b20',brown:'#49312b',chestnut:'#743e2c',auburn:'#893c27',
   copper:'#b35c33',blonde:'#d9b36a',blond:'#d9b36a',platinum:'#eee1c7',
@@ -21,7 +25,7 @@ const legacyBody=style=>['bun','long','bob','curly'].includes(style)?'woman':'ma
 
 // The wear action supplies the actor and continuous time at the mirror, never
 // fields from a resident's answer. It can discard an interrupted job safely.
-export function hairChoice(s,who,choice,{atMirror=false,elapsed=0}={}){
+export function planHair(s,who,choice){
   const person=s?.cast&&Object.hasOwn(s.cast,who)&&s.cast[who],look=person?.look
   if(!look)return fail('No saved look for this resident.')
   if(!choice||typeof choice!=='object'||Array.isArray(choice)||
@@ -52,11 +56,18 @@ export function hairChoice(s,who,choice,{atMirror=false,elapsed=0}={}){
     changes.push('roots '+roots)
   }
   if(!changes.length)return {ok:true,text:'Hair unchanged.',seconds:0,pending:false}
-  if(atMirror!==true)return fail('Go to the wardrobe mirror to change your hair.')
   const seconds=next.hair!==look.hair||next.roots!==look.roots?5:3
+  return {pending:true,seconds,changes,next}
+}
+
+export function hairChoice(s,who,choice,{atMirror=false,elapsed=0}={}){
+  const plan=planHair(s,who,choice)
+  if(!plan.pending)return plan
+  if(atMirror!==true)return fail('Go to the wardrobe mirror to change your hair.')
+  const {seconds,changes,next}=plan
   if(!Number.isFinite(elapsed)||elapsed<0)return fail('Could not measure time at the mirror.')
   if(elapsed<seconds)return {ok:false,pending:true,seconds,text:'Stay at the mirror for '+Math.ceil(seconds-elapsed)+' more seconds.'}
-  person.look=next
+  s.cast[who].look=next
   s.castRev=(s.castRev||0)+1
   const covered=next.headwear?' Your '+next.headwear+' covers some hair.':next.style==='bald'?' No scalp hair is visible.':''
   return {ok:true,pending:false,seconds,text:'At the mirror, saved '+changes.join(', ')+'.'+covered}
@@ -76,7 +87,7 @@ export function hairAtMirror(s,who,choice,job,atMirror,dt){
     return result
   }
   const task=job.hairStep
-  if(task.who!==who)return fail('This is a different resident’s mirror step.')
+  if(task.who!==who)return fail('This mirror step belongs to a different resident.')
   task.elapsed+=dt
   const result=hairChoice(s,who,task.choice,{atMirror:true,elapsed:task.elapsed})
   if(!result.pending)delete job.hairStep

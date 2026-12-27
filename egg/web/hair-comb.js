@@ -6,7 +6,7 @@ const {sin,cos,PI,abs,max,min}=Math
 const sat=x=>min(1,max(0,x))
 const ease=x=>sat(x)**2*(3-2*sat(x))
 const mix=(a,b,t)=>a+(b-a)*t
-export const draped=style=>['long','curly','bob','fringe','ponytail','braid','halfup','tied','wavy'].includes(style)
+export const draped=style=>['long','curly','bob','fringe','ponytail','braid','halfup','tied'].includes(style)
 export const cropped=style=>['short','spiky','fade','part','cap','curls'].includes(style)
 
 function spline(xyz,at,k,controls){
@@ -24,9 +24,9 @@ function bank(g,i,style){
   const {k,info,xyz}=g,at=i*k*3
   const side=i%2?1:-1,u=(i*.61803399)%1,r=info[i*4+3]/255-.5
   const lane=Math.round(15*u)/15,phase=lane*19+side*.81+.54*r
-  const a=.997+u*2.14,frontal=u<.205,face=1-ease(u*6),back=ease((u-.60)*2.5)
+  const a=.997+u*2.14,frontal=u<.24,face=1-ease(u*6),back=ease((u-.60)*2.5)
   const angle=.942-1.73*u,h=sin(angle)
-  const waves=style==='long',z=103*h
+  const waves=style!=='fringe',z=103*h
   const part=waves?partAt(z):4.4+3.8*h+sin(10*h)
   const top=waves?101*Math.sqrt(max(.04,cos(angle)**2-(part/86)**2)):101*cos(angle)
   const root=waves?part+side*(.87+1.1*abs(r))+.27*sin(38*u+side):part+side*(.45+2.1*abs(r))+1.8*sin(38*u+side)
@@ -80,31 +80,7 @@ function bank(g,i,style){
         [xx+drift,63,102-16*abs(xx)/56],[xx+drift,37,108-18*abs(xx)/56],[xx,8+3*r+2*roll,105-18*abs(xx)/56])
     }
   }
-  if(style==='wavy'){
-    // Shorten by re-combing the free length. Flattening its Y alone would
-    // leave the original shoulder spread sticking out sideways.
-    points.splice(6)
-    const nape=1-ease((c+.74)/1.08)
-    points[4]=[s*(87+lift*.45),32+5*roll,z0+7*roll]
-    points[5]=[s*(90+lift*.45),-3+6*roll,z0-9+6*roll]
-    points.push([s*(94+6*roll),-33+7*roll,z0+3+7*roll],
-      [s*(87+6*roll),-56-22*nape+11*r,z0+11*roll],
-      [s*(81+6*roll),-70-33*nape+18*r,z0-11+5*roll])
-  }else if(style==='long'&&u<.128){
-    // Overlapping shorter sweeps grow tangentially out of the front
-    // part, then bow out over the temple before rejoining the lengths.
-    const gather=min(1,u/.093),shift=5*roll+8*r
-    const regular=points.slice(0,7),join=ease((u-.031)/.097)
-    points[0]=[root,58+10*gather,82-6*gather]
-    points[1]=[part+side*(14+3*r),71+16*gather+shift*.45,87-4*gather]
-    points[2]=[part+side*(43+shift*.55),69+17*gather,82-12*gather+shift*.44]
-    points[3]=[side*(69+4*roll+7*gather),50+6*roll,70-18*gather+shift*.58]
-    points[4]=[side*(85+shift),20+9*roll,53-14*gather+shift]
-    points[5]=[side*(90+shift),-13+9*roll,37-17*gather+shift]
-    points[6]=[side*(91+shift),-61+10*roll,49-19*gather+shift]
-    for(let j=0;j<7;j++)for(let h=0;h<3;h++)points[j][h]=mix(points[j][h],regular[j][h],join)
-  }
-  if(style==='long'){
+  if(waves){
     // Shape one continuous crown from the part to the temples. The
     // two banks have different radii and sweep away from the brow.
     const crown=1-ease((u-.53)/.27)
@@ -112,7 +88,7 @@ function bank(g,i,style){
     const full=side<0?1:.52,lip=1-ease(u/.19)
     const start=mix(z,81-46*u,lip)+r*2.1
     const rollZ=start+lip*(3+r*5)
-    const crownY=114-37*h*h+3.5*arch+3*r
+    const crownY=108-33*h*h+1.45*arch+1.6*r
     const frontY=58+10*ease(u/.088)
     const scalp=mix(top+1.85,frontY,lip)
     const bank=[
@@ -128,10 +104,10 @@ function bank(g,i,style){
       const f=sin(PI*(u-.28)/.46)
       points[0][0]-=side*7*f
       points[1][0]-=side*9*f
-      points[1][1]+=3*f
+      points[1][1]+=.8*f
       points[1][2]-=9*f
       points[2][2]-=14*f
-      points[2][1]+=2*f
+      points[2][1]+=1*f
     }
     const drift=sin(10*u+side*.92)+.31*r
     const frontBand=1-ease((u-.15)/.27)
@@ -167,7 +143,7 @@ function bank(g,i,style){
       }
     }
   }
-  if(style==='long'&&!frontal&&i%4<2){
+  if(waves&&!frontal&&i%4<2){
     // These inner lengths bridge the air channels between adjacent waves.
     // Ease the root direction into a more even spread behind the neck.
     const inner=side*(1-u)*148
@@ -179,7 +155,7 @@ function bank(g,i,style){
       points[j][1]+=t*(16+23*r)
     }
   }
-  if(style==='long'){
+  if(waves){
     // Layer the ends at different heights instead of trimming one shelf.
     const wave=sin(27*u+side*1.39),height=30*wave+17*roll+35*r
     for(let j=5;j<points.length;j++){
@@ -200,7 +176,7 @@ function bank(g,i,style){
       if(frontal)points[j][2]+=(8+5*roll)*sin(1.67*j+phase*.24)*sin(PI*t)
     }
   }
-  if(style==='long'&&u>.155&&u<.42){
+  if(waves&&u>.155&&u<.42){
     // Some mid-length sections drape over the outside of the neck
     // before slipping behind the shoulder. They end at staggered levels.
     const q=(u-.155)/.265,f=sin(PI*q)*.65
@@ -214,14 +190,6 @@ function bank(g,i,style){
       points[j][1]=mix(points[j][1],-23-t*(37+5*r+5*q),amount)
       points[j][2]=mix(points[j][2],back,amount)
     }
-  }
-  if(style==='long'&&u<.25&&i%5<2){
-    // Fine overlaid sections follow the temple and tuck behind the ear.
-    // Their roots overlap the part but their ends sit inside the wave.
-    const f=u*4
-    const cheek=[[side*(62+7*f),55+5*r,67-31*f],[side*(78+5*r),21,54-45*f],
-      [side*(84+5*r),-17,46-49*f],[side*(86+4*r),-62,36-48*f]]
-    for(let j=0;j<4;j++)for(let c=0;c<3;c++)points[3+j][c]=mix(points[3+j][c],cheek[j][c],.92)
   }
   if(waves){
     // Alternate near and far sections over the shoulder. Let shorter
@@ -237,24 +205,142 @@ function bank(g,i,style){
         points[j][0]+=side*f*15*sin(1.6*t+wave)
       }
     }
-    // The shallow cheek curl grows out of the tucked section. Leave
-    // the rest on the ear to support it when viewed from above.
-    if(u<.089&&i%5===0){
-      const q=u/.089,depth=7*sin(5*q+side)+9*r
-      const curl=[[69,56,70],[81,26,59],[78,-9,52],[80,-41,53],
-        [90,-69,51],[96,-101,43],[91,-131,43],[87,-156,56],
-        [96,-177,72],[101,-202,83]]
-      for(let j=0;j<curl.length;j++){
-        const [px,py,pz]=curl[j],t=j/9,sweep=sin(j*1.23+side+.84*q)
-        points[j+3]=[side*(px+2.5*sweep+6*r-3)+4,py+t*t*(48*r+27*q),
-          pz+depth-8*q+3*sweep]
+    // The foremost section lifts off the curved brow. The upper
+    // lengths fan out from the part, then close over the top of the ear.
+    if(u<.32){
+      const arc=1-ease((u-.18)/.14),f=u/.32
+      const dip=sin(29*u+side*.64),swing=sin(38*u+side)+r
+      const fore=1-ease(u/.18),height=4*dip+2*r
+      const atBrow=partAt(87-84*u)
+      const front=[
+        [atBrow+side*(.28+abs(r))+.9*sin(u*117),57+34*ease(u/.29)+3*r,86-84*u],
+        [atBrow+side*(13+4*r),64+35*ease(u/.27)+height+side*2,90-85*u+2*r],
+        [atBrow+side*(36+4*swing),62+32*f+height,84-101*u+3*r],
+        [side*(62+18*f+3*r),44+24*f+height,67-155*u+2*dip],
+        [side*(70+17*f+3*swing),15+16*f+height,49-216*u+5*dip],
+        [side*(76+11*f+3*dip+5*r),-22+8*f+4*swing,33-231*u+3*swing],
+        [side*(83+9*f+6*swing),-66+4*swing,42-240*u+7*dip]]
+      for(let j=0;j<7;j++)for(let c=0;c<3;c++){
+        const weight=j<3?fore:j<5?arc:arc*(.89+.1*dip)
+        points[j][c]=mix(points[j][c],front[j][c],weight)
       }
+    }
+    if(u>.045&&u<.28&&i%3!==0){
+      // The inside row lies against the sideburn and fans backwards
+      // over the upper ear before flowing forward along the jaw.
+      const q=(u-.045)/.235
+      const lean=sin(6.5*q+side)
+      const sideRow=[[53+17*q,39+18*q,59-40*q],[59+22*q,16+9*q,46-49*q],
+        [63+24*q,-13,37-45*q],[73+16*q,-49,38-47*q]]
+      for(let j=0;j<4;j++){
+        const [x,y,z]=sideRow[j]
+        points[3+j]=[side*(x+2*r),y+4*r,z+3*lean+3*r]
+      }
+    }
+    if(frontal){
+      // The curtain divides below the ear. A front bank falls across
+      // the collar in three wide waves, separated by shallower sections.
+      const fan=u/.24,roll=sin(fan*8+side+.6*r),depth=cos(fan*8+side)
+      const offset=(fan-.5)*33+9*r
+      const arc=[[77,-68,53],[81,-113,66],[85,-161,101],[72,-214,132],
+        [79,-254,149],[88,-304,154],[75,-353,145]]
+      for(let j=0;j<arc.length;j++){
+        const [x,y,z]=arc[j],rise=sin(j*1.72+fan*4.8+side*.82)
+        const target=[side*(x+offset+7*roll+9*rise),y+(23*roll+48*r)*j/6,
+          z+7*depth+7*rise+12*r-9*fan]
+        const w=j?1:.48
+        for(let c=0;c<3;c++)points[j+6][c]=mix(points[j+6][c],target[c],w)
+      }
+    }
+    if(u<.096){
+      const group=min(3,Math.floor(u/.024)),q=(group-1.5)/1.5
+      const wave=sin(q*3.6+side)
+      const hairline=[[56,45,64],[60,23,50],[67,-10,38],[76,-44,36],[81,-82,51]]
+      for(let j=0;j<hairline.length;j++){
+        const [px,py,pz]=hairline[j],ripple=sin(j*1.44+side*.44+q)
+        points[j+3]=[side*(px+5*r+3*q+4*ripple),py+2*r,pz-7*q+3*wave+2*r]
+      }
+      // Four narrow sections leave the temple at different depths.
+      // Bend them around the cheek and tuck them into the collar.
+      if(i%3===0&&style==='long'){
+        const loose=[[57,44,70],[57,22,65],[59,-7,66],[63,-32,60],
+          [74,-55,53],[79,-77,51],[77,-96,57],[73,-116,69],
+          [76,-140,83],[82,-168,93]]
+        for(let j=0;j<loose.length;j++){
+          const [x,y,z]=loose[j],t=j/9
+          const turn=j*(.81+.19*q)+side*.35+1.45*q
+          points[j+3]=[side*(x+3*q+4.4*sin(turn)+2.7*r),
+            y+t*(26*q+19*r),z+5*q+5*cos(turn)+4*r]
+        }
+      }
+    }
+    if(u>=.096&&u<.264&&i%3!==1){
+      // Outside section sweeps over the fitted underlayer. Keep it
+      // continuous from the crown so the highlight rounds the temple.
+      const q=(u-.086)/.178,h=sin(q*8.7+side*.45)
+      const fall=[[48+7*q,76+10*q,70-46*q],[72+10*q,57+8*q,60-47*q],
+        [84+10*q,26,48-56*q],[82+7*q,-12,30-50*q],[87+7*q,-59,35-62*q]]
+      for(let j=0;j<fall.length;j++){
+        const [x,y,z]=fall[j]
+        const w=j===0?.42:j===1?.84:1
+        const pivot=points[2+j]
+        const target=[side*(x+4*r+3.2*h),y+3*r+3*h,z+5*r+3*h]
+        for(let c=0;c<3;c++)pivot[c]=mix(pivot[c],target[c],w)
+      }
+    }
+    if(u>=.264&&u<.62){
+      // Wrap the next section around the back of the ear. Using an
+      // even angular spacing keeps the inside continuous in profile.
+      const f=(u-.264)/.356,a=1.52+1.02*f
+      const fit=[[74,59],[87,28],[87,-14],[88,-59]]
+      for(let j=0;j<4;j++){
+        const [radius,y]=fit[j],q=points[3+j]
+        const depth=-116*Math.sin(a-1.57)-6+4*sin(7*f+j)+5*r
+        const x=side*(radius+3*sin(8*f+j)+5*r)*sin(a)
+        const weight=i%3===0?.60:.82
+        q[0]=mix(q[0],x,weight)
+        q[1]=mix(q[1],y,.65)
+        q[2]=mix(q[2],depth,weight)
+      }
+    }
+    // Keep the silhouette within the ear plus 40 mm, including the
+    // card edges. Relax the bound again below the jaw.
+    for(const point of points){
+      const f=ease((point[1]+115)/64)
+      const limit=94+2*sin(23*u+side)
+      const d=abs(point[0])-limit
+      point[0]-=side*f*.5*(d+Math.sqrt(d*d+26))
+    }
+  }
+  if(style==='bob'){
+    // Rest the short ends against the jaw with a staggered undercurl.
+    // Reuse the upper sweep so the roots remain registered to the head.
+    const curl=sin(u*26+side*.9),len=126+7*curl+12*r+12*back
+    const [x0,,z0]=points[5]
+    const rear=ease((u-.49)/.33)
+    const xRear=side*((1-u)*159-5+10*r)
+    points.splice(6)
+    for(let j=1;j<=4;j++){
+      const t=j/4,w=sin(t*3.3+.9*curl)
+      const xEnd=x0*(1-.11*t*t)+side*w*9+side*5*curl*t
+      const zEnd=z0+8*w+6*curl*t-(frontal?0:9*t)+r*13*t
+      const comb=rear*ease(t*2)
+      points.push([mix(xEnd,xRear+5*w,comb),-22-t*(len-22),mix(zEnd,-118+8*w+6*r,comb)])
+    }
+  }
+  if(style==='curly'){
+    for(let j=5;j<points.length;j++){
+      const turn=(j-5)*1.77+sin(16*u+side)*1.75+3*u
+      const amp=ease((j-5)/2)*(16+4*r)
+      points[j][0]+=amp*sin(turn)
+      points[j][2]+=amp*cos(turn)
+      points[j][1]*=.9
     }
   }
   spline(xyz,at,k,points)
   info[4*i]=frontal?4:0
   info[4*i+1]=125+22*roll+38*r
-  info[4*i+2]=waves&&u<.089&&i%5===0?86+71*r:255
+  info[4*i+2]=waves&&u<.096&&i%3===0?(style==='long'?74+45*r:88+58*r):255
 }
 
 // The bake samples the sides much more densely than the top. Move a
@@ -285,19 +371,7 @@ function crop(g,i,style){
   const x=xyz[at]/32,y=xyz[at+1]/32,z=xyz[at+2]/32
   const upper=ease((y-21)/54),front=ease((z-8)/68),side=x<0?-1:1
   const phase=.24*Math.round(x/6)*6+.09*z,r=info[4*i+3]/255-.5
-  if(style==='curls'&&upper>.05){
-    const turn=phase+side*1.5,rx=sin(turn),rz=cos(turn)
-    const radius=9+upper*6+4*r
-    for(let j=1;j<k;j++){
-      const t=j/(k-1),w=ease(t*4),a=turn+t*5.52,b=at+j*3
-      const height=radius*(1-cos(t*5.35))
-      xyz[b]=32*(x+upper*radius*w*(sin(a)-rx*.66)+x*.15*w)
-      xyz[b+1]=32*(y+height+9*w)
-      xyz[b+2]=32*(z+radius*w*(cos(a)-rz*.66)+z*.15*w)
-    }
-    return
-  }
-  if(style==='short'){
+  if(style!=='fade'){
     // Parallel flow away from a whorl a little off the rear centre.
     // Work on the local tangent plane so side locks follow the skull.
     const d=Math.hypot(x/72,y/107,z/105)
@@ -320,17 +394,18 @@ function crop(g,i,style){
     // the front of the head before curling down, so each tip is nested
     // in the group below it instead of turning up into the skyline.
     const fore=ease((z-9)/54)*ease((y-26)/33)
-    const spin=-.28-.34*top-.44*top*front+.16*tuft*top+.08*jitter
+    const spin=.22-.92*top-.39*top*front+.27*tuft*top+.075*jitter
     const wave=.25*tuft+.13*jitter
-    const height=mix(3.2+1.1*r,12.3+1.7*tuft+2.3*r+1.2*jitter,top)
+    const height=mix(3.6+1.1*r,10.9+1.7*tuft+2.6*r+.65*jitter,top)
+    const bend=sin(x*.092+z*.044)+.5*sin(z*.145-x*.077)
     for(let j=1;j<k;j++){
       const t=j/(k-1),a=spin+wave*t,run=t*reach*(.93-.19*top)
       const drift=sin(PI*t)*(.64+top*2)*wave
-      const lift=height*(sin(t*(2.67+.13*jitter))+.19*t)-run*run/176
+      const lift=height*(sin(t*(2.46+.28*bend))+.06*t)-run*run/170
       const along=run*cos(a),cross=run*sin(a)+drift,b=at+3*j
       // The front is combed sideways along the forehead arc.
       const sweep=run*(.76+.18*tuft)
-      const rise=run*(.08+.13*tuft)+height*.62*sin(t*3.3)
+      const rise=run*(.04+.15*tuft)+height*.59*sin(t*3.3)
       const back=(sweep*nx-rise*ny)/max(nz,.36)
       const flip=fore*ease((z-31)/34)*ease((53-abs(x))/25)*sin(PI*t*.75)
       xyz[b]=32*(x+mix(tx*along+bx*cross,-sweep,fore)+nx*lift)
@@ -347,31 +422,59 @@ function crop(g,i,style){
         const xx=x-(17+6*turn)*t+6*fan*curl
         const yy=y+(18+2*turn)*curl+8*t+2*r
         const zz=z+(17+4*fan)*t+3*sin(PI*t*1.7)+3*r
-        const weight=roll*(.19+.09*turn+.06*jitter)
+        const weight=roll*(.21+.14*turn+.05*jitter)
         xyz[b]=mix(xyz[b],xx*32,weight)
         xyz[b+1]=mix(xyz[b+1],yy*32,weight)
         xyz[b+2]=mix(xyz[b+2],zz*32,weight)
+      }
+    }
+    // Direct the fringe forward in small groups. On the sides follow
+    // the temple down and towards the nape, not vertically off the skull.
+    const fringe=ease((z-41)/36)*ease((y-34)/25)*ease((62-abs(x))/22)
+    const panel=ease((abs(x)-42)/16)*(1-ease((y-22)/41))
+    for(let j=1;j<k;j++){
+      const t=j/(k-1),b=at+j*3
+      const roll=sin(t*PI*.78),arc=(5+tuft*2)*roll
+      const sweep=(-18+6*bend)*t
+      const down=(6+10*sin(.108*x+.55))*t
+      const press=(sweep*nx-down*ny)/max(.45,nz)
+      const weight=fringe*(.57+.23*sin(.126*x+.3))
+      xyz[b]=mix(xyz[b],32*(x+sweep+arc*nx),weight)
+      xyz[b+1]=mix(xyz[b+1],32*(y+arc*1.8-down),weight)
+      xyz[b+2]=mix(xyz[b+2],32*(z-press+arc*1.55+5*t),weight)
+      if(panel>0){
+        const sy=-9*t,sz=(-6+2*tuft+2*r)*t
+        const sx=-(sy*ny+sz*nz)/nx
+        const lift=sin(t*2.41)*(4.2+1.5*r)
+        xyz[b]=mix(xyz[b],32*(x+sx+nx*lift),panel)
+        xyz[b+1]=mix(xyz[b+1],32*(y+sy+ny*lift),panel)
+        xyz[b+2]=mix(xyz[b+2],32*(z+sz+nz*lift),panel)
+      }
+    }
+    if(style==='part'||style==='curls'){
+      // Blend only the top into the new direction. The fitted temple
+      // row and the nape are shared with the scissor cut.
+      const f=upper*ease((67-abs(x))/23)*ease((z+67)/42)
+      const part=style==='part',dir=x>23?1:-1
+      const a=2.23*sin(x*.093+z*.049)+z*.063,radius=7+2.2*tuft+2*r
+      for(let j=1;j<k;j++){
+        const t=j/(k-1),b=at+j*3,turn=a+t*4.42
+        const dx=part?dir*40*t:radius*(sin(turn)-sin(a))-12*t
+        const dz=part?-16*t+5*sin(t*3):radius*(cos(turn)-cos(a))+5*t
+        const h=part?12*sin(t*2.65):radius*(1-cos(t*4.7))+4*t
+        const dot=dx*nx+dz*nz,up=h-(dx*dx+dz*dz)/185-dot
+        xyz[b]=mix(xyz[b],32*(x+dx+up*nx),f)
+        xyz[b+1]=mix(xyz[b+1],32*(y+up*ny),f)
+        xyz[b+2]=mix(xyz[b+2],32*(z+dz+up*nz),f)
       }
     }
     // Tuck long outliers back inside the neighbouring curl. A soft
     // maximum preserves the curvature where a lock meets the envelope.
     for(let j=at+3;j<at+k*3;j+=3){
       const X=xyz[j]/32,Z=xyz[j+2]/32
-      const high=111.8-.0056*X*X-.0026*Z*Z+1.4*sin(.14*X+.07*Z)+1.2*r
+      const high=110.6-.0058*X*X-.0029*Z*Z+1.4*sin(.14*X+.07*Z)+1.2*r
       const delta=xyz[j+1]/32-high
       xyz[j+1]-=16*top*(delta+Math.sqrt(delta*delta+5))
-    }
-    return
-  }
-  if(style==='part'&&upper>.18){
-    const s=x>28?1:-1,dx=s*(20+22*upper+6*r)
-    for(let j=1;j<k;j++){
-      const t=j/(k-1),w=sin(PI*t),h=at+j*3
-      const xx=80*Math.tanh((x+dx*t)/80)+x*(1-t)*.09,zz=z-28*t+10*w*front
-      const yy=max(16,105*Math.sqrt(max(.01,1-(xx/87)**2-(zz/116)**2)))
-      xyz[h]=32*xx
-      xyz[h+1]=32*(mix(y,yy,ease(t*4))+w*(13+9*front+5*r))
-      xyz[h+2]=32*zz
     }
     return
   }
@@ -421,7 +524,7 @@ function tufts({xyz,info,k,n}){
     const phase=key*2.399963
     for(const p of locks)for(let j=1;j<k;j++){
       const t=j/(k-1),h=p+j*3,arch=sin(PI*t)
-      const gather=.18*arch+.14*t
+      const gather=.13*arch+.13*t
       for(let c=0;c<3;c++)xyz[h+c]=mix(xyz[h+c],sums[j*3+c],gather)
       xyz[h]+=32*arch*(2.4*sin(phase+4.3*t)+1.8*cos(phase))
       xyz[h+1]+=32*arch*(1.76*cos(phase)+.88*sin(phase+t*4.1))
@@ -446,22 +549,22 @@ function trim({n,k,xyz,info}){
 }
 
 export function comb(source,style,headwear){
-  const base=({curls:'short',fringe:'long',part:'short',fade:'short',wavy:'long',halfup:'long',ponytail:'bun',tied:'bun',braid:'bun'})[style]||style
+  const base=({bob:'long',curly:'long',curls:'short',fringe:'long',part:'short',fade:'short',halfup:'long',ponytail:'bun',tied:'bun',braid:'bun'})[style]||style
   const original=source.styles[base]
   if(!original)throw Error('Unknown cut '+style)
   const g={...original,xyz:original.xyz.slice(),info:original.info.slice()}
-  if(style==='short')infill(g)
+  if(base==='short'&&style!=='fade')infill(g)
   for(let i=768;i<g.n;i++){
     if(g.info[i*4]&1)continue
-    if(['bun','ponytail','tied','braid'].includes(style)||style==='halfup'&&g.xyz[3*i*g.k+1]>1440){
+    if(['ponytail','tied','braid'].includes(style)||style==='halfup'&&g.xyz[3*i*g.k+1]>850&&i%3!==1){
       gather(g,i,style)
-    }else if(style==='wavy'||style==='long'||style==='fringe'){
+    }else if(base==='long'){
       bank(g,i,style)
     }else if(['short','part','fade','curls'].includes(style))crop(g,i,style)
   }
-  if(style==='short'){
+  if(base==='short'&&style!=='fade'){
     tufts(g)
-    trim(g)
+    if(style==='short')trim(g)
   }
   if(style!=='beard'&&(headwear==='hood'||headwear==='hat'))cover(g,headwear==='hood')
   return g
@@ -471,10 +574,10 @@ export function comb(source,style,headwear){
 function gather(g,i,style){
   const {xyz,info,k}=g,p=i*k*3
   const x=xyz[p]/32,y=xyz[p+1]/32,z=xyz[p+2]/32
-  const high=style==='ponytail',bun=style==='bun',short=style==='tied',plait=style==='braid'
+  const high=style==='ponytail',short=style==='tied',plait=style==='braid'
   const r=info[4*i+3]/255-.5,angle=i*2.39996,side=x<0?-1:1
   const tie=high?73:style==='halfup'?33:short?8:-34
-  if((short||bun)&&abs(x)>39&&z>38&&i%4===0){
+  if(short&&abs(x)>39&&z>38&&i%4===0){
     spline(xyz,p,k,[[x,y,z],[side*(70+9*r),29,54+12*r],[side*79,-5,41+16*r],
       [side*(83+6*r),-44,31+12*r],[side*79,-77+18*r,51+17*r],[side*88,-105+55*r,48+21*r]])
     info[i*4]=4;info[i*4+2]=110
@@ -497,9 +600,6 @@ function gather(g,i,style){
       xx=mix((83+lift)*sin(a)*cos(h),tx,w)
       yy=mix((109+lift)*sin(h),ty,w)
       zz=mix((118+lift)*cos(a)*cos(h),tz,w)
-    }else if(bun){
-      const a=angle+f*6.8,d=(39+r*7)*sin(PI*f)**.66
-      xx=tx+d*cos(a);yy=ty+d*sin(a)+f*8;zz=tz-67*f
     }else if(plait){
       const a=f*PI*4.1+2*PI*(i%3)/3
       const d=sin(PI*min(1,f*3)*.5)*(1-.58*f)

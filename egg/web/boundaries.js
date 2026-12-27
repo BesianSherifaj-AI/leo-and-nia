@@ -1,3 +1,4 @@
+import {oldLots} from './valley.js'
 // Display only. The host toolbar owns the tool, the engine owns the action.
 // The stream and the residents' eyes have no toolbar.
 import * as T from './vendor/three.module.min.js'
@@ -46,7 +47,7 @@ export function boundaries(parent,make){
     lastSite=key
     let count=0
     // These are survey cords, independent from all models, signs and buildings.
-    for(const l of [...lots,makers]){
+    for(const l of [...lots.slice(0,oldLots),makers]){
       const f=l===makers?makers.half/h:1
       if(onArena(s,l.x,l.z,h*f*Math.SQRT2))continue
       transform.makeRotationY(l.yaw||0).scale(new T.Vector3(f,1,f)).setPosition(l.x,0,l.z)

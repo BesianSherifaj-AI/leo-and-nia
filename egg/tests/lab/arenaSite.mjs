@@ -1,3 +1,4 @@
+import {originalRoads} from '../../web/roads.js'
 // Seeded toy saves only. Shared by migration tests and the six-view proof.
 import {arenaShot} from '../../web/arenaStream.js'
 import {Vector3} from '../../web/vendor/three.module.min.js'
@@ -5,6 +6,8 @@ import {trees,pond,pitch,arenaSite,courtPoint} from '../../web/places.js'
 
 export function populate(s,seed){
   delete s.arenaSite
+  // This is a pre-expansion save, without the new gate lane through the western pocket.
+  if(seed>=8)s.roads=structuredClone(originalRoads)
   let r=341720+seed
   const random=()=>((r=(Math.imul(r,1664525)+1013904223)>>>0)/4294967296)
   const cells=s.grid.cells={},plots=s.grid.makes=[]
@@ -25,9 +28,9 @@ export function populate(s,seed){
   if(seed>=2&&seed<8)house(8,-18,8,7,6)
   if(seed>=8){
     // Nearly full has a single small pocket. A second version fills it as well.
-    for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
+    for(let i=-14;i<=14;i++)for(let j=-14;j<=14;j++){
       const x=i*9+random()-.5,z=j*9+random()-.5
-      if(Math.hypot(x,z)>59||Math.hypot(x,z)<10||Math.abs(x)<3&&z<15&&z>0)continue
+      if(Math.hypot(x,z)>127||Math.hypot(x,z)<10||Math.abs(x)<3&&z<15&&z>0)continue
       if(Math.hypot(x-pond.x,z-pond.z)<6||Math.abs(x)<9&&Math.abs(z-pitch.z)<7||Math.abs(Math.hypot(x,z)-47.5)<3.1)continue
       if(seed===8&&Math.hypot(x+25,z+17)<13.2)continue
       house(x,z,3,3,4)

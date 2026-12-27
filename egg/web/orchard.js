@@ -82,7 +82,7 @@ function bark(){
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=4*(x+y*w),u=x+2*sin(y*tau/h*3+x*tau/w*2)+sin(y*tau/h*9+x*tau/w*3)
     const k=Math.floor(u),t=u-k
-    const f=.39+.25*rnd()+.97*((1-t)*grooves[k&127]+t*grooves[(k+1)&127])
+    const f=.49+.27*rnd()+(.54+.14*sin(x*.22+y*.046))*((1-t)*grooves[k&127]+t*grooves[(k+1)&127])
     data[i]=122*f;data[i+1]=103*f;data[i+2]=80*f;data[i+3]=255
   }
   const map=pixels(new Uint8Array(data.buffer),w,h)
@@ -108,7 +108,7 @@ function geometry(){
 
 // Keep the same crooked forks and crown centres at both distances. At close
 // range add fissures to the trunk, smaller branchlets and more open edge sprays.
-function tree(kind,near){
+function tree(kind,near,aerial=false){
   const cypress=kind==='cypress',olive=kind==='olive'
   const wood=geometry(),leaves=geometry(),rnd=random(olive?401:cypress?711:982),fine=random(3223),shape=random(7631)
   function limb(path,sides){
@@ -152,6 +152,17 @@ function tree(kind,near){
         leaves.indices.push(b-1,b,k-1,k-1,b,k)
       }
     }
+  }
+  if(aerial){
+    // At map scale a fork projects to a fraction of a pixel. Keep the branch
+    // colours and outline, with a handful of larger sprays at crown height.
+    limb([[point(0,0,0),cypress?.042:.066],[point(0,.66,0),.025]],4)
+    for(let i=0;i<24;i++){
+      const a=i*2.4,t=(i+.5)/24,d=cypress?.042:.28*Math.sqrt(t)
+      const origin=polar(a,d,cypress?.19+t*.73:.72-.28*t+.14*rnd())
+      fan(origin,a,cypress?1.26:.46+.55*rnd(),cypress?.174:.36,cypress?.22:.315,.73+.44*rnd())
+    }
+    return [wood.finish(),leaves.finish()]
   }
   if(cypress){
     limb([[point(0,-.01,0),.029],[point(0,.14,0),.018],[point(.005,.53,0),.009],[point(0,.94,0),.002]],near?11:6)
@@ -274,13 +285,14 @@ function foliage(map,clock,snow,silver,msaa){
 function sites(){
   const list=[],rnd=random(248154)
   function add(kind,id,x,z,h,w,turn,y=-.022){
-    const matrix=new T.Matrix4().makeRotationY(turn).scale(point(w,h,w)).setPosition(x,y,z)
-    const lean=h*(kind==='cypress'?.021:.067)
+    const spread=id>=170&&kind!=='cypress'?1+.25*sin(x*3.7+z*.5):1
+    const matrix=new T.Matrix4().makeRotationY(turn).scale(point(w*spread,h,w/spread)).setPosition(x,y,z)
+    const lean=h*(kind==='cypress'?.021:id>=170?.048+.13*rnd():.067)
     matrix.elements[4]=lean*sin(x+z)
     matrix.elements[6]=lean*cos(x-z)
-    const tone=.79+rnd()*.38
+    const tone=id>=170?.63+rnd()*.59:.79+rnd()*.38
     const tint=new T.Color(tone*(.89+rnd()*.22),tone,tone*(.81+rnd()*.26))
-    const sphere=new T.Sphere(point(x,y+.52*h,z),Math.hypot(.62*h,(kind==='cypress'?.14:.79)*w))
+    const sphere=new T.Sphere(point(x,y+.52*h,z),Math.hypot(.62*h,(kind==='cypress'?.14:.79*Math.max(spread,1/spread))*w))
     const radius=(kind==='cypress'?.19:.42)*w
     const shade=new T.Matrix4().makeScale(radius,1,radius*.92).setPosition(x,-.013,z)
     list.push({id,kind,matrix,tint,sphere,shade,near:false})
@@ -295,9 +307,9 @@ function sites(){
     }
   })
   for(let i=0;i<13;i++){
-    const angle=(i+.65*rnd())*tau/13,n=3+Math.floor(rnd()*5)
+    const angle=(i+.65*rnd())*tau/13,n=4+Math.floor(rnd()*8)
     for(let j=0;j<n;j++){
-      const r=land.edge+.9+rnd()*4.2,a=angle+.043*j
+      const r=land.edge+.9+rnd()*4.2,a=angle+.018*j+.016*rnd()
       const h=7+rnd()*5.2
       add('cypress',-1,r*sin(a),r*cos(a),h,h*(.69+rnd()*.24),rnd()*tau)
     }
@@ -330,7 +342,9 @@ export function createOrchard({parent,keep,quality='high'}){
         resources.add(geometry);resources.add(m);group.add(m)
         return m
       })
-      const batch={pair,previous:[],count:0,changed:false}
+      const crowns=near?null:tree(kind,false,true)
+      if(crowns)for(const g of crowns)resources.add(g)
+      const batch={pair,crowns,normal:pair.map(m=>m.geometry),previous:[],count:0,changed:false}
       batches.push(batch)
       return batch
     })
@@ -360,7 +374,11 @@ export function createOrchard({parent,keep,quality='high'}){
     }
     hidden.fill(0)
     if(felled)for(const id of felled)if(Number.isInteger(id)&&id>=0&&id<hidden.length)hidden[id]=1
-    for(const b of batches){b.count=0;b.changed=false}
+    const overhead=camera?.isPerspectiveCamera&&eye.y>100&&eye.y*Math.tan(camera.fov*Math.PI/360)>59
+    for(const b of batches){
+      b.count=0;b.changed=false
+      if(b.crowns)for(let i=0;i<2;i++)b.pair[i].geometry=overhead?b.crowns[i]:b.normal[i]
+    }
     let patches=0,patchChanged=false
     for(const site of list){
       if(hidden[site.id])continue

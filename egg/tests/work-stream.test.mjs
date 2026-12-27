@@ -134,7 +134,11 @@ function rig(kind){
   await run(()=>answers.length>0)
   assert.equal(answers[0].c.stepSucceeded,true)
   answers.shift().resolve({steps:[],closeFromRecord:true})
+  await run(()=>answers.length>0)
+  assert.equal(s.minds.Leo.doing,a)
+  assert.match(answers[0].c.done.at(-1),/Previous results stand/)
+  assert.match(answers[0].c.done.at(-2),/jump/i)
+  answers.shift().resolve({steps:[],then:'finished'})
   await run(()=>!s.minds.Leo.doing)
-  assert.match(a.told,/Closed on the measured record: .*jump/i)
 }
 console.log('Checked streamed work, object names, private slots and measured closure.')
