@@ -54,15 +54,38 @@ export function tree(p,ix){
     return {t:best,side}
   }
 }
+// Which solids hang together. A handle that floats beside its mug is told with the gap, a picture hides that easily.
+function loose(solids){
+  const boxes=solids.map(m=>m.boundingBox()),group=solids.map((_,i)=>i),root=i=>group[i]===i?i:root(group[i])
+  const apart=(a,b)=>Math.hypot(...[0,1,2].map(k=>Math.max(0,a.min[k]-b.max[k],b.min[k]-a.max[k])))
+  let pairs=[]
+  for(let i=0;i<solids.length;i++)for(let j=0;j<i;j++)pairs.push([apart(boxes[i],boxes[j]),i,j])
+  pairs.sort((a,b)=>a[0]-b[0])
+  let near=Infinity
+  for(const [d,i,j] of pairs){
+    if(root(i)===root(j))continue
+    const gap=d>=near?d:solids[i].minGap(solids[j],Number.isFinite(near)?near:d+2400)
+    if(gap<=.01)group[root(i)]=root(j)
+    else near=Math.min(near,gap)
+  }
+  const sets=new Map()
+  for(let i=0;i<solids.length;i++){
+    const q=sets.get(root(i))||{min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]}
+    for(const k of [0,1,2]){q.min[k]=Math.min(q.min[k],boxes[i].min[k]);q.max[k]=Math.max(q.max[k],boxes[i].max[k])}
+    sets.set(root(i),q)
+  }
+  return {pieces:[...sets.values()],near}
+}
 export function inspectModel(parts,shown,materials,substance){
   const box=bounds(parts),{lo,size}=box,trees=[],candidates=new Map(),posts=[]
   const pitch=Math.max(.12,box.span/14)
-  let volume=0,kg=0,holes=0,over=0,area=0,wall=Infinity,where,support=0,estimate=false,shells=0
+  let volume=0,kg=0,holes=0,over=0,area=0,wall=Infinity,where,support=0,estimate=false,shells=0,hollow=0
+  const solids=[]
   for(const [j,part] of parts.entries()){
     const m=shown[j].m,mat=part.finish=finish(part.material,materials,substance),vol=m.volume()
     volume+=vol;kg+=vol*mat.density/1e6;estimate||=mat.estimate
     const components=m.decompose()
-    for(const c of components){holes+=Math.max(0,c.genus());shells++}
+    for(const c of components){holes+=Math.max(0,c.genus());shells++;if(c.volume()<0)hollow++;else solids.push(c)}
     const {p,ix}=unpack(part),hit=tree(p,ix),step=Math.ceil(ix.length/3/180)
     trees.push(hit)
     for(let i=0;i<ix.length;i+=3){
@@ -90,8 +113,12 @@ export function inspectModel(parts,shown,materials,substance){
     support+=width*width*len
   }
   const round=v=>Number(v.toPrecision(4)),pct=Math.round(100*over/area),mm=Number.isFinite(wall)?round(wall*10):null
+  const {pieces,near}=solids.length>1&&solids.length<=40?loose(solids):{pieces:solids.length>40?[]:[0],near:0}
+  const cm=v=>+v.toFixed(1),reach=q=>['x','y','z'].map((k,i)=>k+' '+cm(q.min[i])+' to '+cm(q.max[i])).join(', ')
+  const whole=!pieces.length?solids.length+' solids':pieces.length===1?'all in one piece':
+    pieces.length+' separate pieces that do not touch each other, '+(near<Infinity?'nearest gap '+round(near*10)+' mm':'apart')+': '+pieces.slice(0,4).map(reach).join(' | ')+(pieces.length>4?' | …':'')+' cm'
   const text=size.map(round).join(' × ')+' cm · mesh ~'+round(volume)+' cm³ · ~'+round(kg)+' kg'+(estimate?' (default density 1200 kg/m³)':parts.length===1?' ('+parts[0].material+', '+parts[0].finish.density+' kg/m³)':'')+
-    ' · '+holes+' through holes · '+shells+' shells · '+(mm===null?'wall unknown':(mm<1.2?'thin wall ':'sampled wall ')+mm+' mm'+(mm<1.2?' on '+where:''))+
+    ' · '+whole+' · '+(holes?holes+(holes===1?' hole goes':' holes go')+' right through':'no hole goes right through')+(hollow?' · '+hollow+' closed hollow'+(hollow>1?'s':'')+' inside':'')+' · '+(mm===null?'wall unknown':(mm<1.2?'thin wall ':'sampled wall ')+mm+' mm'+(mm<1.2?' on '+where:''))+
     ' · '+pct+'% overhang >45° · ~'+round(support)+' cm³ supports.'+(parts.length>1?' Part totals include overlaps.':'')
-  return {box,volume,kg,holes,mm,where,pct,support,posts,shells,text}
+  return {box,volume,kg,holes,mm,where,pct,support,posts,shells,pieces:pieces.length,text}
 }

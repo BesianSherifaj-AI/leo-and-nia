@@ -155,6 +155,11 @@ export function modelTurn(s,n,a,r){
     if(['draw','brush','print','view','layer'].includes(op)&&r.program&&(op!=='print'||!r.name||/^\s*\{/.test(r.program)))cmd={...JSON.parse(r.program),op,ref:r.name}
   }catch{a.computerError='Model needs a JSON object for '+op+'.';a.log.push(a.computerError);return}
   modelCommand(s,n,cmd).then(({ok,text})=>{
+    const d=s.modelDrafts?.[n]
+    // Whoever looks at a finished draft again and again does not know that it is still unsaved.
+    if(ok&&d?.model&&d.changed&&['build','inspect','undo','redo','layer','draw','brush','combine'].includes(op))
+      text+=' Not saved yet. {"do":"model save","name":"NAME"} keeps it, then {"do":"model print","name":"NAME"} makes the real thing.'
+    else if(ok&&op==='save')text+=' {"do":"model print","name":'+JSON.stringify(r.name||d?.edit?.name||'NAME')+'} makes the real thing.'
     a.told=text;a.log=[...a.log,text].slice(-5);a.computerError=ok?'':text
   })
 }

@@ -682,7 +682,11 @@ const own={
     if(a.readControl){
       // The reading of a new machine belongs to the line that tells it was made.
       const now=controlReading(s,a.readControl,a.readFrom),made=a.readBuilt&&a.log.length?a.log.pop()+'\n':''
-      a.log.push((a.readNote?a.readNote+'\n':'')+made+now);delete a.readControl;delete a.readBuilt;delete a.readNote;delete a.readFrom
+      const line=(a.readNote?a.readNote+'\n':'')+made+(a.readSaid?'“'+a.readSaid+'”: ':'')+now
+      delete a.readControl;delete a.readBuilt;delete a.readNote;delete a.readFrom;delete a.readSaid
+      // The next line of the same experiment follows by itself, and all readings arrive together.
+      if(a.readMore?.length&&!a.next){a.readNote=line;a.next={do:'run',program:a.readMore.shift(),rest:true};a.typed=true}
+      else{a.log.push(line);delete a.readMore}
     }
     if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
     // Ask before rearranging the maker's hands for more typing.
@@ -742,17 +746,19 @@ function noteTyped(a,r){
 export const typedSoFar=a=>(a.did||[]).map((d,k,all)=>d.text+(d.n>1?' ('+d.n+' times)':'')+(k<all.length-1&&d.told?' → '+d.told:''))
 const spotOf=(s,id)=>{const b=s.items?.[id];return b&&Object.values(s.people).every(p=>p.held!==id&&p.heldLeft!==id)?{x:b.x,z:b.z}:undefined}
 function compute(s,n,a,r){
-  if(r.do!=='leave')noteTyped(a,r)
+  if(r.do!=='leave'&&!r.rest)noteTyped(a,r)
   const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);recordScreen(s,a,n,head,body,r.do==='run')}
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   a.computerError=''
   if(r.do?.startsWith('model ')){modelTurn(s,n,a,r);return}
   const input=makerInput(s,n,r)
-  if(input?.message){if(input.error)a.computerError=input.message;a.log.push(input.message);return}
+  if(input?.message){if(input.error)a.computerError=input.message;a.log.push((a.readNote?a.readNote+'\n':'')+input.message);delete a.readNote;delete a.readMore;return}
   if(input?.action||input?.actions){
     const op=input.action||input.actions.at(-1),steps=input.actions||[op]
     const ops=input.walk&&down(s.people[n])?[{op:'stand'},...steps]:steps
     a.job=op.op==='control'?{text:'control '+op.thing+'.'+op.part,ops,control:op.thing,note:input.note,from:spotOf(s,op.thing)}:{text:op.op,ops,control:input.reads,down:!!input.reads}
+    if(input.more)a.readMore=input.more
+    if(input.said||r.rest)a.job.said=input.said||r.program
     return act(ops)
   }
   if(input?.request)r=input.request
@@ -880,10 +886,10 @@ export function next(s,n){
       return wait(made?.9:.05)
     }
     if(a.kind==='computer'&&a.job?.control&&m.result?.ok){
-      a.readControl=a.job.control;if(a.job.note)a.readNote=a.job.note;if(a.job.from)a.readFrom=a.job.from;settleJob(a,m.result,s);a.sent=undefined
+      a.readControl=a.job.control;if(a.job.note)a.readNote=(a.readNote?a.readNote+'\n':'')+a.job.note;a.readSaid=a.job.said;if(a.job.from)a.readFrom=a.job.from;settleJob(a,m.result,s);a.sent=undefined
       return wait(.9) // a motor needs about half a second to reach its speed
     }
-    if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
+    if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
     if(m.result&&!m.result.ok){a.fails++;a.why=m.result.result}
     else if(a.fails)a.fails-=.5

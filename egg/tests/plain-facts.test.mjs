@@ -981,6 +981,28 @@ test('the workshop window tells which lever nobody has moved yet, until somebody
   assert.match(got[2][1],/Built: car \(t1\)\. l is still at 0 until moved\. To try it: \{"sheet":"set t1\.l 1"\} at the desk\. Use a workshop sheet/)
   assert.equal(got[3][1].trim(),'It ran.\n5');assert.match(got[4][1],/Measured t1: [^]*l lever at 1/);assert.match(got[5][1],/Built: car \(t1\)\. Use a workshop sheet/)
 })
+test('a 3D draft says that it is unsaved, and the saved one how it becomes real',async t=>{
+  // The page builds shapes in a worker of its own. Here the same kernel answers in its place.
+  const lib=await (await import('../web/vendor/manifold/manifold.js')).default();lib.setup()
+  const {buildModel}=await import('../web/modellerKernel.js'),was=globalThis.Worker
+  t.after(()=>{if(was)globalThis.Worker=was;else delete globalThis.Worker})
+  globalThis.Worker=class{postMessage(d){let data;try{data={model:buildModel(lib,d)}}catch(e){data={error:e.message}}this.onmessage({data})}terminate(){}}
+  const got=await session([{do:'open app',name:'model'},{do:'model build',name:'brick',program:'box(3,2,1)'},{do:'model inspect'},{do:'model inspect'},{do:'model save',name:'brick'},{do:'model inspect'}],'Make a brick')
+  const unsaved=/Not saved yet\. \{"do":"model save","name":"NAME"\} keeps it, then \{"do":"model print","name":"NAME"\} makes the real thing\./
+  assert.match(got[1][1],unsaved);assert.match(got[2][1],unsaved);assert.match(got[3][1],/Same result 2 times, nothing has changed in between\./)
+  assert.match(got[4][1],/^Saved [^]*\{"do":"model print","name":"brick"\} makes the real thing\./);assert.doesNotMatch(got[5][1],/Not saved yet/)
+})
+test('several lever lines in one go each move the real handle and are each read',async()=>{
+  const car='new assembly car; add f frame; add m motor on f bottom; add a axle on f bottom; add w wheel on a.a; add b battery on f top; add l lever on f top; power b m; wire l.out m.in; fit m.shaft a.b; test; save; build'
+  const got=await session([{do:'open app',name:'workshop'},{do:'run',program:car},{do:'open app',name:'workshop',program:'{"sheet":"set t1.l 1; test; set t1.l 0; test"}'},{do:'run',program:'print(2+3)'}],'Build a car')
+  assert.match(got[2][1],/“set t1\.l 1”: [^]*l lever at 1[^]*“set t1\.l 0”: [^]*l lever at 0/);assert.equal(got[2][2].filter(q=>/lever at 1/.test(q)).length,1)
+  assert.equal(got[2][4].work.devices.t1.controls.l,0);assert.equal(got[3][1].trim(),'It ran.\n5')
+})
+test('a part added twice in the same words is there once, another kind under its name is refused',()=>{
+  const notices=[],ops=sheet(lines('new assembly a; add f frame; add b battery on f top; add b battery; test'),undefined,{},notices),add=(ops.ops||ops).filter(q=>q.op==='add'&&q.id==='b')
+  assert.equal(add.length,1);assert.match(notices.join(' '),/b is there already, the second “add b battery” was left out/)
+  assert.throws(()=>sheet(lines('new assembly a; add f frame; add b battery on f top; add b lamp; test')),/Part b already exists/)
+})
 test('a receiver has no lever, and the answer says where one comes from',()=>{
   const start='new assembly r; add f frame; add r1 receiver on f top; add m motor on f bottom; '
   for(const row of ['set r1.lever 1','set 1 r1.lever 1','set r.r1.lever 1'])

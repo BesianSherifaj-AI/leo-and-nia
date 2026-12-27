@@ -28,6 +28,16 @@ export function makerInput(s,n,r){
     const real=makerInput(s,n,{do:'run',program:turn})
     if(real?.action)return {...real,note:'“'+turn+'” is a line for the workshop, not Python, so the real handle was moved. The other lines of the program did not run. Python cannot read or move machines.'}
   }
+  // "set t1.v 0; test; set t1.v 1; test" is an experiment. Each line moves the real handle, with a reading after it.
+  const real=t=>{const m=handle.exec(t);return !!m&&!!s.things?.some(q=>q.id===m[1]&&q.parts?.some(p=>p.id===m[2]))}
+  const lines=text.replace(/^revise[\s;,:]+/i,'').split(/[;\n]/).map(t=>t.trim().replace(/^\d+[.):]?\s+(?=\D)/,'')).filter(Boolean)
+  if(lines.length>1&&(op||['run','edit lines','open app'].includes(r.do))&&lines.some(real)){
+    const steps=lines.filter(t=>real(t)||putDown.test(t))
+    if(steps.length>1&&lines.every(t=>steps.includes(t)||/^(?:test|stand|measure|read|check|wait)\b[\s\d.]*$/i.test(t))){
+      const first=makerInput(s,n,{do:'run',program:steps[0]})
+      return first?.action||first?.actions?{...first,said:steps[0],more:steps.slice(1,8)}:first
+    }
+  }
   const moved=handle.exec(text)
   if(moved&&s.things?.some(t=>t.id===moved[1]&&t.parts?.some(p=>p.id===moved[2]))){text='set '+moved[1]+'.'+moved[2]+' '+moved[3];if(r.do==='edit lines')r={...r,do:'run'}}
   const laid=putDown.exec(text),p=s.people[n]

@@ -332,6 +332,8 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(kindFirst)[id,type]=[type,id]
         const [kind,pin,...extra]=type.split('.')
         if(!Object.hasOwn(catalogue,kind))throw Error('Unknown kind '+kind+'. '+(flat.test(kind)?'Flat and long pieces are frames: frame ID W H D X Y Z in metres. ':cord.test(kind)?'Wires are no parts: wire PART.PIN PART.PIN. ':'')+'Use add ID KIND. Kinds: '+Object.keys(catalogue).join(' '))
+        // The very same part once more, after a revise with + for example, adds nothing and stops nothing.
+        if(parts.has(id)&&parts.get(id).kind===kind&&!pin&&!tokens.length){notices.push(id+' is there already, the second “add '+id+' '+kind+'” was left out.');continue}
         if(parts.has(id))throw Error('Part '+id+' already exists. Use a unique ID.')
         if(tokens[0]==='shaft'&&catalogue[kind].ports.shaft)word()
         if(pin&&(!Object.hasOwn(partSpec({id,kind}).ports,pin)||extra.length))throw Error('Unknown port '+type)
@@ -579,6 +581,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
           const base=[...parts.values()].find(q=>q.kind==='frame')?.id,keys=settingsOf(owner.kind)
           throw Error(owner.id+' is a '+owner.kind+' and has nothing called '+wish+'. '+(Object.hasOwn(catalogue,wish)?'A '+wish+' is a part of its own: add NAME '+wish+(base?' on '+base+' top':'')+(handControls.has(wish)?' ; wire NAME.out PART.in':'')+'. ':'')+(keys.length?'Settings of '+owner.id+': '+keys.map(k=>'set '+owner.id+' '+k+' NUMBER').join(', ')+'.':''))
         }
+        if(!p&&tokens.length===2&&/^t\d+\./.test(id))throw Error('This line moves a built machine. It is sent without design lines: {"sheet":"set '+id+' '+tokens[1]+'"}.')
         if(!p&&tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set tank fill 0.5. The lever or button of a built machine is moved by a line of its own: set t1.'+id+' '+tokens[1]+', with the number of that machine.')
         if(p&&!settingsOf(p.kind).includes(tokens[1]))throw Error(id+' is a '+p.kind+'. In a design it is set '+id+' KEY NUMBER, and its keys are '+settingsOf(p.kind).join(', ')+'.')
         ops.push({op,id:word(),key:word(),value:num(word())})

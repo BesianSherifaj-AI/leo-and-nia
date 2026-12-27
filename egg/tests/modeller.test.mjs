@@ -76,3 +76,17 @@ test('40 cm switches beds, supports are removed on collection and stock cannot b
   assert.equal(s.prints.at(-1).list[0].f.ref,s.desk.doc.base)
   assert.ok(printerState(s).reserve<before.reserve)
 })
+
+test('a draft names pieces that hang loose, with their gap and place, a joined one is whole',async()=>{
+  const lib=await (await import('../web/vendor/manifold/manifold.js')).default();lib.setup()
+  const {buildModel}=await import('../web/modellerKernel.js'),read=source=>buildModel(lib,{source}).text
+  const mug=cut=>`cup = difference(cylinder(3.5, 9, 3.5, 64), move(cylinder(3, 8.5, 3, 64), 0, .5, 0))
+ring = move(rotate(torus(2.4, .6, 48, 24), 90, 0, 0), 3.4, 0, 0)
+show(union(cup, difference(ring, move(box(10, 10, 10), ${cut}, 0, 0))), "mug", "ceramic")`
+  assert.match(read(mug(-1)),/2 separate pieces that do not touch each other, nearest gap 5 mm: x -3\.5 to 3\.5, y -4\.5 to 4\.5, z -3\.5 to 3\.5 \| x 4 to 6\.4, /)
+  assert.match(read(mug(-1.7)),/all in one piece · 1 hole goes right through/)
+  assert.match(read('show(difference(sphere(4), sphere(3)), "ball", "steel")'),/all in one piece · no hole goes right through · 1 closed hollow inside/)
+  // Two layers that lie on each other hang together, two with air between them do not.
+  assert.match(read('show(box(2,2,2), "a", "oak")\nshow(move(box(2,2,2),0,2,0), "b", "oak")'),/all in one piece/)
+  assert.match(read('show(box(2,2,2), "a", "oak")\nshow(move(box(2,2,2),0,3,0), "b", "oak")'),/2 separate pieces[^]*nearest gap 10 mm/)
+})

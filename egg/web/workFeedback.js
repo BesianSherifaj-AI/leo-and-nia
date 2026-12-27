@@ -64,7 +64,7 @@ export function computerReceipt(a,monitor){
     a.windows=opened?[...(a.windows||[]),opened[1]].slice(-12):[]
     if(a.windows.length>2&&!same)a.log[a.log.length-1]=last+' You have only changed windows '+a.windows.length+' times in a row ('+a.windows.slice(-4).join(', ')+'). Nothing was run, measured or built in that time.'
     a.sameResult=same?a.sameResult+1:1
-    if(same)a.log[a.log.length-1]=last+' Same result '+a.sameResult+' times. Check what changed.'+(a.lastCommand==='open app'?' Opening a window alone runs nothing.':'')
+    if(same)a.log[a.log.length-1]=last+' Same result '+a.sameResult+' times, nothing has changed in between.'+(a.lastCommand==='open app'?' Opening a window alone runs nothing.':'')
     return
   }
   const op=a.lastCommand||'code'
