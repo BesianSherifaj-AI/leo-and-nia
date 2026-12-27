@@ -220,6 +220,28 @@ export function contactChains(body,joints,extension,twistRange){
     }
   }
   const inverse=body.root.matrixWorld.clone()
+  const waist=v(),ribs=v(),cleared=v()
+  // A falling palm reaches around the ribs like any other. Clear its goal
+  // to the same surface the arm solver aims at, never to a point inside.
+  function outsideRibs(chain,target){
+    const {base}=chain,low=body.bones.spine_01
+    cleared.copy(target)
+    if(!low)return cleared
+    base.updateWorldMatrix(true,false)
+    waist.setFromMatrixPosition(low.matrixWorld)
+    ribs.setFromMatrixPosition(base.matrixWorld).sub(waist)
+    tmp.subVectors(cleared,waist)
+    const along=Math.max(0,Math.min(1,ribs.dot(tmp)/(ribs.lengthSq()||1)))
+    tmp.addScaledVector(ribs,-along)
+    const radius=.14*(body.root.scale.x||1)
+    if(tmp.lengthSq()>=radius*radius)return cleared
+    if(tmp.lengthSq()<1e-8){
+      // On the spine itself, leave towards this arm's own shoulder.
+      tmp.copy(chain.nodes[0].j.bone.position).applyMatrix4(base.matrixWorld).sub(waist).projectOnPlane(ribs)
+      if(tmp.lengthSq()<1e-8)return cleared
+    }
+    return cleared.copy(waist).addScaledVector(ribs,along).add(tmp.setLength(radius))
+  }
   return (p,phase,dt,budget,project)=>{
     // A paused frame still carries the same unspent movement. Only
     // the iterative contact solve needs a positive time interval.
@@ -240,7 +262,7 @@ export function contactChains(body,joints,extension,twistRange){
         if(m?.busy&&!boarding||m?.keyed||m?.nib||p.motor?.instrument||p.motor?.close||
           p.goals?.[side]||p.gesture?.[side]||p[side==='left'?'heldLeft':'held'])continue
         if((p.fall||p.motor?.fall)&&!p.motor?.approach){
-          if(dt)recover(chain,target,dt,budget,false,project)
+          if(dt)recover(chain,outsideRibs(chain,target),dt,budget,false,project)
           continue
         }
       }else if(target.support===1)continue

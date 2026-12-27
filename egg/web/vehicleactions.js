@@ -39,7 +39,6 @@ export function board(s,n,p,a,t,dt,end,k,walk){
   a.limit=100
   if(side>0&&m.single)return fail('There is only one seat.')
   if(t[slot]&&t[slot]!==n)return fail(t[slot]+' already has that seat.')
-  if(t.boarding&&t.boarding!==n)return fail(t.boarding+' is at the door.')
   if(!exit&&(p.held||p.heldLeft))return fail('Free both hands to board.')
   if(Math.abs(t.v)>.05)return fail('Stop before using the door.')
   const at=curb(t,side)
@@ -49,6 +48,12 @@ export function board(s,n,p,a,t,dt,end,k,walk){
       const arrived=walk(s,n,p,a,at,.21,dt,k,1.15)
       if(!arrived)return arrived===false?fail('Cannot reach the door.'):undefined
     }else if(k.blocked(s,n,at.x,at.z,0))return fail('The exit is blocked.')
+    if(t.boarding&&t.boarding!==n){
+      // One door moves at a time. Stand by at this one until the other
+      // person is seated or out, rather than giving the trip up.
+      a.waiting??=a.t
+      return a.t-a.waiting>6?fail(t.boarding+' is at the door.'):undefined
+    }
     if(m.cabin&&!exit)a.handFrom={hand:p.hand,left:p.left}
     a.begin=a.t;a.from=exit?at:{x:p.x,z:p.z};t.boarding=n
     t.doors??={};t.belts??={}
@@ -67,19 +72,20 @@ export function board(s,n,p,a,t,dt,end,k,walk){
   if(b===1)seatPose(t,p,side,k)
   else if(m.cabin){
     const handle={...relative(t,side*(m.width*.5+.51*t.doors[side]),seatZ(m)+.37),y:m.hip+.29}
-    if(exit)p[hand]=handle
-    else{
-      // Release the handle into a bent arm before turning the hips
-      // into the seat. Reach for the wheel from in front of the chest.
-      const from=a.handFrom??={hand:p.hand,left:p.left}
-      const entry=ease(elapsed/.45),release=ease((b+.22)/.50),seated=ease((b-.6)/.4)
-      const aim={}
-      seatHands(t,side,aim,m)
-      for(const key of ['hand','left']){
-        const tucked=k.local(p,key==='hand'?.25:-.25,1.04,.25)
-        const grip=key===hand?k.mix(handle,tucked,release):tucked
-        p[key]=k.mix(from[key],k.mix(grip,aim[key],seated),entry)
-      }
+    // Release the handle into a bent arm before turning the hips
+    // into the seat. Reach for the wheel from in front of the chest.
+    // Getting out retraces that path. From the seat the open door's
+    // handle is behind the far shoulder, so the hand leaves the wheel
+    // for the bent arm and takes the handle once it has come round.
+    const from=exit?null:a.handFrom??={hand:p.hand,left:p.left}
+    const entry=ease(elapsed/.45),release=exit?ease(b/.28):ease((b+.22)/.50),seated=ease((b-.6)/.4)
+    const aim={}
+    seatHands(t,side,aim,m)
+    for(const key of ['hand','left']){
+      const tucked=k.local(p,key==='hand'?.25:-.25,1.04,.25)
+      const grip=key===hand?k.mix(handle,tucked,release):tucked
+      const to=k.mix(grip,aim[key],seated)
+      p[key]=exit?to:k.mix(from[key],to,entry)
     }
   }
   if(elapsed<duration)return
