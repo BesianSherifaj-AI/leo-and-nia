@@ -13,6 +13,8 @@ function skinLight(s,head){
   // colour at the weld. Replace that lost grain in bind millimetres.
   const throat=head?'1.-smoothstep(-115.,-73.,skinRest.y)':'smoothstep(-43.,-6.,skinRest.y+neckLevel)'
   s.fragmentShader=s.fragmentShader
+    // One grain per place: the pore plate on the face, this dust on the neck.
+    .replace('mix(.42,.94,living)','.94*living')
     .replace('vec3 skinBroad;', 'vec3 skinBroad,skinBase,nxMM,nyMM,skyUp; float skew;')
     .replace('float ridge(', `
       float particle(vec2 g){
@@ -32,7 +34,7 @@ function skinLight(s,head){
       nyMM=dFdy(normal)/max(.01,1000.*length(dFdy(vViewPosition)));
       skew=clamp(dot(normalize(dFdx(vViewPosition)),normalize(dFdy(vViewPosition))),-.999,.999);
       float dry=${damp};
-      float throat=(${throat})*(1.-smoothstep(82.,121.,abs(skinRest.x)));
+      float dustThroat=(${throat})*(1.-smoothstep(82.,121.,abs(skinRest.x)));
       vec2 axial=skinRest.xz-${head?'vec2(0.,38.)':'vec2(-11.,15.)'};
       // Include the radial travel under the chin, where height alone
       // stretches a row of pores across a nearly horizontal surface.
@@ -40,18 +42,21 @@ function skinLight(s,head){
       vec2 g1=seed*1.85;
       float aa=1.-smoothstep(.53,1.58,max(length(dFdx(g1)),length(dFdy(g1))));
       float dust=.53*particle(g1)+.30*particle(.52*g1.yx)+.25*particle(.26*g1);
-      float pore=aa*dust*throat;
+      float dustPore=aa*dust*dustThroat;
       ${head?`
       // Keep the brow and cheek highlights broken at portrait distance.
-      vec2 fine=skinRest.xy*1.26;
-      float area=1.-smoothstep(.65,1.91,max(length(dFdx(fine)),length(dFdy(fine))));
-      float facePore=area*(.69*particle(fine)+.31*particle(.42*fine.yx));
-      pore+=.79*facePore*living*dry*(1.-.7*socket);`:''}
-      diffuseColor.rgb*=1.+.248*pore;
-      roughnessFactor+=.16*pore;
+      // The portrait's own pore plate does that where it is loaded.
+      #ifndef PORE_DETAIL
+        vec2 dustAt=skinRest.xy*1.26;
+        float dustArea=1.-smoothstep(.65,1.91,max(length(dFdx(dustAt)),length(dFdy(dustAt))));
+        float facePore=dustArea*(.69*particle(dustAt)+.31*particle(.42*dustAt.yx));
+        dustPore+=.79*facePore*living*dry*(1.-.7*socket);
+      #endif`:''}
+      diffuseColor.rgb*=1.+.248*dustPore;
+      roughnessFactor+=.16*dustPore;
       // Leave headroom at both ends so the pore signal still varies
       // across dry knees and the oilier collar instead of hitting a stop.
-      float matte=.537+.70*(roughnessFactor-.57)+.063*pore;
+      float matte=.537+.70*(roughnessFactor-.57)+.063*dustPore;
       roughnessFactor=mix(roughnessFactor,clamp(matte,.45,.60),dry);
       film*=1.-dry;`)
     .replace(/vec3 softN=[\s\S]*?reflectedLight.directDiffuse\+=directLight.color\*diff/,`
@@ -82,9 +87,9 @@ function skinLight(s,head){
     .replace('(.011+.078*film)*shine)+.12*edge','(.071*film)*shine)+.033*edge')
     .replace('#include <lights_fragment_end>',`
       // Keep skylight and the filtered room probe visible in shade.
-      float fill=1.-smoothstep(.028,.265,dot(reflectedLight.directDiffuse,vec3(.25,.65,.10)));
-      irradiance*=1.+.42*fill;
-      iblIrradiance*=1.+.26*fill;
+      float shadeFill=1.-smoothstep(.028,.265,dot(reflectedLight.directDiffuse,vec3(.25,.65,.10)));
+      irradiance*=1.+.42*shadeFill;
+      iblIrradiance*=1.+.26*shadeFill;
       #include <lights_fragment_end>`)
 }
 
@@ -93,7 +98,7 @@ export function finishPortrait(m){
   m.userData.shape2Portrait=true
   const hook=m.onBeforeCompile,key=m.customProgramCacheKey()
   m.onBeforeCompile=function(s,r){hook.call(this,s,r);skinLight(s,true)}
-  m.customProgramCacheKey=()=>key+'-3b'
+  m.customProgramCacheKey=()=>key+'-3c'
   return m
 }
 
@@ -145,6 +150,8 @@ function skinSurface(m,map,relief,layout,who){
   m.onBeforeCompile=(s,r)=>{
     model.onBeforeCompile(s,r)
     s.uniforms.portraitSkin.value=0
+    // The body atlas brings its own grain, the portrait's pore plate stays off.
+    s.fragmentShader=s.fragmentShader.replace('#define PORE_DETAIL\n','')
     atlas(s,layout,'vBumpMapUv=vMapUv; vRoughnessMapUv=vMapUv;')
     s.fragmentShader=s.fragmentShader
       // Differentiate in metres. The default bump shader uses one screen
@@ -160,11 +167,11 @@ function skinSurface(m,map,relief,layout,who){
         float depth=-neckLevel-skinRest.y;
         float dx=skinRest.x+11.;
         float track=abs(dx)-50.+.43*depth+.75*sin(.078*depth+.03*dx);
-        float tendon=ridge(track,8.45);
+        float cord=ridge(track,8.45);
         float apple=depth-37.+.29*abs(dx);
-        float larynx=ridge(dx,10.1)*ridge(apple,9.);
+        float voiceBox=ridge(dx,10.1)*ridge(apple,9.);
         float front=smoothstep(3.,20.,depth)*(1.-smoothstep(70.,104.,depth))*smoothstep(12.,38.,skinRest.z);
-        float neck=(${who==='leo'?'2.95':'2.15'}*tendon+${who==='leo'?'3.65':'1.45'}*larynx)*front;
+        float neck=(${who==='leo'?'2.95':'2.15'}*cord+${who==='leo'?'3.65':'1.45'}*voiceBox)*front;
         // Occluded valleys either side of the tendon receive less bounced
         // light. This term vanishes with the light, even under the chin.
         float pocket=.17*ridge(track+12.,8.)+.095*ridge(track-12.,7.8);
@@ -192,7 +199,7 @@ function skinSurface(m,map,relief,layout,who){
       .replace('skinThin=texelRoughness.b;',`
         skinThin=1.-smoothstep(0.,.5,abs(floor(chartUV.x)-2.));
         skinThin*=.36*(1.-smoothstep(740.,884.,skinRest.y+1600.));`)
-      .replace('diffuseColor.rgb*=1.-.13*texelRoughness.a;',grain)
+      .replace('cavityDepth=texelRoughness.a*portraitSkin;',grain)
     s.fragmentShader=`const float neckLevel=${who==='leo'?'51.69':'178.86'};\n`+s.fragmentShader
     skinLight(s,false)
     s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_end>',`
@@ -201,7 +208,7 @@ function skinSurface(m,map,relief,layout,who){
       reflectedLight.directDiffuse*=mix(access,returnLight,.32);
       #include <lights_fragment_end>`)
   }
-  m.customProgramCacheKey=()=>'shape2-skin-3b'+who
+  m.customProgramCacheKey=()=>'shape2-skin-3c'+who
   m.needsUpdate=true
 }
 // The single-channel distance field follows the actual borders, including the armholes.
