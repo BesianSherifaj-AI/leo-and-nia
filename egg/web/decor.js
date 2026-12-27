@@ -282,7 +282,7 @@ gl_FragColor=vec4(c,1.);
     for(let i=0;i<n&&confetti.length<260;i++){const a=Math.random()*TAU,u=(.6+Math.random()*1.7)*spread;confetti.push({x:p.x,y:p.y,z:p.z,vx:u*Math.cos(a),vz:u*Math.sin(a),vy:2+Math.random()*2.6,r:Math.random()*6,w:3+Math.random()*8,t:0,s:.028+Math.random()*.03,c:col(['#f4b73c','#e5604d','#35a99b','#7a6bd8','#f5f0df','#ef8fb0'][i%6])})}
   }
   const glyph=text=>texture(64,64,c=>{c.font='600 46px "Segoe UI Symbol","Segoe UI",sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=7;c.strokeStyle='#1d3038cc';c.strokeText(text,32,34);c.fillStyle='#fff6df';c.fillText(text,32,34)})
-  const glyphs={note:[glyph('Ã¢â„¢Âª'),glyph('Ã¢â„¢Â«')],zed:[glyph('z')],heart:[glyph('Ã¢â„¢Â¥')]}
+  const glyphs={note:[glyph('♪'),glyph('♫')],zed:[glyph('z')],heart:[glyph('♥')]}
   const floats=Array.from({length:14},()=>{const s=new T.Sprite(keep(new T.SpriteMaterial({map:glyphs.note[0],transparent:true,depthWrite:false,fog:false})));s.visible=false;s.scale.setScalar(.2);fx.add(s);return {s,t:9}})
   function floatUp(kind,p,c){
     const f=floats.find(q=>q.t>=2.4);if(!f)return

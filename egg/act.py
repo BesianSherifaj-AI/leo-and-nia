@@ -519,7 +519,7 @@ def quick_step(steps):
                 begin.extend(v for v in fields["activity"]["enum"] if v not in begin)
         elif not args:
             bare.append(verb)
-        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "say", "phone"):
+        elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "phone"):
             aliases[verb] = (verb, args[0])
             choices.append(obj(**{verb: fields[args[0]]}))
         elif verb == "walk":
@@ -545,7 +545,7 @@ def expand_step(row, aliases):
     return step
 
 
-SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. Making, building or programming something is a project: {"quick":{"start":ACTIVITY}} opens it with the request as its goal, or use kind and steps. Each step has do. Counts belong on one step."""
+SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"say":"..."}} when your words are all that is asked, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. Making, building or programming something is a project: {"quick":{"start":ACTIVITY}} opens it with the request as its goal, or use kind and steps. Each step has do. Counts belong on one step."""
 
 
 SITE = """You build outside, life-size and by hand, with blocks of half a metre and with free shapes. You decide everything, and look at it again after each turn.

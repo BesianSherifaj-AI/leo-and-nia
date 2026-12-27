@@ -9,7 +9,7 @@ test('legacy and damaged memory state upgrades without dropping old rows',()=>{
   assert.deepEqual(m.story,['09:00 old row','09:01 next row'])
   assert.deepEqual(m.rowTimes,[null,null])
   assert.deepEqual(m.archivePending,[])
-  assert.deepEqual(m.today,[])
+  assert.deepEqual(m.today,['09:00 old row','09:01 next row'])
   assert.equal(m.long.length,0)
 })
 
@@ -89,4 +89,16 @@ test('a failed sleeping review does not ask again every engine tick',()=>{
   failReview(m)
   assert.equal(reviewDue(m,'Monday',3000,true),false)
   assert.equal(reviewDue(m,'Tuesday',3000,true),true)
+})
+
+test('an old save keeps its life, and a day that was never reviewed survives midnight', () => {
+  const m = upgradeMind({day:'Sunday', past:'', story:['— Saturday —','20:00 We built a bridge','20:05 Your host told only you, private: “secret one”','— Sunday —','09:00 I made tea','09:10 You answered your host, private: “secret two”','09:20 Nia said: “Good morning”']})
+  assert.deepEqual(m.today, ['09:00 I made tea','09:20 Nia said: “Good morning”'])
+  assert.match(m.past, /We built a bridge/)
+  assert.doesNotMatch(m.past + m.today.join(), /secret/)
+  assert.equal(m.privateHistoryUncertain, undefined)
+  storyRow(m, 'A new day begins', 90000, 'Monday', '08:00')
+  assert.deepEqual(m.today, ['08:00 A new day begins'])
+  assert.match(m.past, /We built a bridge.*I made tea.*Good morning/)
+  assert.doesNotMatch(m.past, /secret/)
 })

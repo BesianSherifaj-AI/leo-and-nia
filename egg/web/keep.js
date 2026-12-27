@@ -44,6 +44,14 @@ export function upgradeMind(m) {
   if (!Array.isArray(m.repeatFacts)) m.repeatFacts = []
   if (!Array.isArray(m.book)) m.book = []
   if (unversionedMemory && (m.past || m.long.length || m.pages)) m.privateHistoryUncertain = true
+  // An older save kept its whole life in one list. The open rows stay known: the newest of its last day as today, the rest as earlier life.
+  if (unversionedMemory && m.story.length && !m.today.length) {
+    const rows = m.story.map((row, i) => ({text:clean(row), secret:!!m.rowPrivate[i]})), open = q => q.text && !q.secret
+    const day = rows.findLastIndex(q => /^— .+ —$/.test(q.text)) + 1, today = rows.slice(day).filter(open), kept = today.slice(-24)
+    m.today = kept.map(q => q.text)
+    m.todayDay = m.day ?? rows[day - 1]?.text.slice(2, -2) ?? ''
+    m.past = [m.past, ...rows.slice(0, day).filter(open).map(q => q.text), ...today.slice(0, today.length - kept.length).map(q => q.text)].filter(Boolean).join(' ').slice(-4600)
+  }
   if (!m.pages || typeof m.pages !== 'object' || Array.isArray(m.pages)) m.pages = {self:'', people:[], places:[], skills:[]}
   m.pages.self = clean(m.pages.self).slice(0, 800)
   for (const key of ['people','places','skills']) m.pages[key] = Array.isArray(m.pages[key]) ? m.pages[key].map(q => clean(q).slice(0, 220)).filter(Boolean).slice(-12) : []
@@ -104,7 +112,11 @@ export function storyRow(m, line, at, day, nowLabel, privateRow = false) {
   m.rowFirstTimes.push(at)
   m.rowPrivate.push(!!privateRow)
   if (!privateRow) {
-    if (m.todayDay !== day) { m.today = []; m.todayDay = day }
+    if (m.todayDay !== day) {
+      // A day that was never looked back on is not lost at midnight.
+      if (m.today.length && m.todayDay && m.reviewDay !== m.todayDay && !m.privateHistoryUncertain) m.past = [m.past, '— ' + m.todayDay + ' —', ...m.today].filter(Boolean).join(' ').slice(-4600)
+      m.today = []; m.todayDay = day
+    }
     m.today.push(nowLabel + ' ' + line)
     if (m.today.length > 24) m.today.splice(0, m.today.length - 24)
   }
