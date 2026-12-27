@@ -117,7 +117,7 @@ export function buildResult(a){
   const counts=Object.entries(a.placed||{}).slice(0,5).map(([k,v])=>v+' '+blockLabel(k)+(a.names?.[k]?' for “'+a.names[k]+'”':''))
   return (a.ok?'Placed or removed '+a.ok+' of '+a.count+' blocks':'No block changed')+
     (counts.length?' ('+counts.join(', ')+')':'')+(a.same?' · '+a.same+' already there':'')+
-    (a.wet?'. Water blocks stay where they are put, they do not flow':'')+
+    (a.wet?'. Water blocks stay where they are put, they do not flow. Pipes, pumps, valves and sprinklers that carry water are parts of the workshop on the computer':'')+
     (a.misses?.length?'. '+a.misses.concat(a.why||[]).filter((v,i,list)=>list.indexOf(v)===i).join(' '):a.why?'. '+a.why:'')
 }
 const whole=q=>Array.isArray(q)&&q.length===3&&q.every(Number.isSafeInteger)

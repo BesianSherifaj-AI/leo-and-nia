@@ -17,7 +17,7 @@ const words=v=>typeof v==='string'?v:v===null||v===undefined?'':v===true?'True':
 const pick=(args,kw,names)=>Object.fromEntries(names.map((k,i)=>[k,args[i]!==undefined?args[i]:kw?.[k]]))
 const need=(v,what)=>{
   const m=typeof v==='string'&&/^([-+]?(?:\d+\.?\d*|\.\d+))\s*(mm|cm|m)$/i.exec(v)
-  const n=m?+m[1]/({mm:1000,cm:100,m:1}[m[2].toLowerCase()]*B):Number(v);if(!Number.isFinite(n))throw Error(what+' must be a number');return n}
+  const n=m?+m[1]/({mm:1000,cm:100,m:1}[m[2].toLowerCase()]*B):Number(v);if(!Number.isFinite(n))throw Error(what+' must be a number'+(v===undefined||v===null?', nothing stands there':', not '+(typeof v==='string'?'"'+v.slice(0,24)+'"':Array.isArray(v)?'a list':typeof v)));return n}
 const running=new WeakMap()
 const runs=s=>{if(!running.has(s))running.set(s,new Map());return running.get(s)}
 
@@ -123,6 +123,8 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   if(!p.ok&&source.includes('\\n')){const broken=source.replace(/\\n/g,'\n'),q=compile(broken);if(q.ok){p=q;source=broken}}
   // from is a word of Python itself. The answer form uses it for the first corner.
   if(!p.ok&&/\b(?:place|fill)\s*\([^()]*\bfrom\s*=(?!=)/.test(source)){const named=source.replace(/\bfrom(\s*=)(?!=)/g,'from_$1'),q=compile(named);if(q.ok){p=q;source=named}}
+  // The answer form written into the program: place({part:'steel',from:[1,0,1]}). Its words need quotes in Python.
+  if(!p.ok&&/\b(?:place|fill)\s*\(\s*\[?\s*\{\s*[a-z]+\s*:/.test(source)){const quoted=source.replace(/([{,]\s*)(part|kind|from|to|facing|data|hollow)(\s*:)/g,'$1"$2"$3'),q=compile(quoted);if(q.ok){p=q;source=quoted}}
   let size=0,wrote=[],view
   const observe=()=>view??=observer(s,site,design)
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}
@@ -144,9 +146,16 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
     for(let y=lo[1];y<=hi[1];y++)for(let z=lo[2];z<=hi[2];z++)for(let x=lo[0];x<=hi[0];x++)if(!(hollow&&x>lo[0]&&x<hi[0]&&z>lo[2]&&z<hi[2]))set(k,x,y,z,dir,num)
     return null
   }
+  // fill('floor','oak plank', …) names the part first, then its block.
+  const second=a=>{
+    if(typeof a[0]!=='string'||typeof a[1]!=='string'||Number.isFinite(Number(a[1])))return a
+    if(!named.has('second')){named.add('second');print('Two names: '+a[0]+' was read as the part, '+a[1]+' as its block.')}
+    return a.slice(1)
+  }
   const world={
     ...solidTools(nodes),
     place:(a,kw)=>{
+      a=second(a)
       // The list of the answer form works here too: place([{kind, from, to, facing, data, hollow}]).
       if(kw?.from_)a=[{...kw,kind:kw.kind??a[0],from:kw.from_}]
       if(Array.isArray(a[0])||a[0]&&typeof a[0]==='object'){
@@ -155,14 +164,14 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
           if(!Array.isArray(w?.from))throw Error('place takes one block: place("stone", x, y, z). A box of blocks: fill("stone", x1,y1,z1, x2,y2,z2)')
           const meant=opening(s,w)
           if(meant&&!named.has('part '+meant)){named.add('part '+meant);print('Used '+meant+' for part '+w.part+'. kind is the name of the block.')}
-          area(meant||kind(w.kind),[...w.from,...(w.to||w.from)],!!w.hollow,facing(w.facing),Math.round(Number(w.data)||0))
+          area(meant||kind(w.kind??w.part),[...w.from,...(w.to||w.from)],!!w.hollow,facing(w.facing),Math.round(Number(w.data)||0))
         }
         return null
       }
       if(a.length===7)return world.fill(a,kw)
       if(a.length>6||a.length>4&&typeof a[4]==='number'&&a[4]>5)throw Error('place takes one block: kind, x, y, z. A box of blocks: fill(kind, x1,y1,z1, x2,y2,z2)')
       const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
-    fill:(a,kw)=>{if(kw?.from_)return world.place(a,kw);const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
+    fill:(a,kw)=>{a=second(a);if(kw?.from_||a[0]&&typeof a[0]==='object')return world.place(a,kw);const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
     clear:(a,kw)=>{
       const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])
       // Shapes are not cells. Say which ones still stand there and how they go.

@@ -107,7 +107,7 @@ def menu(c):
     details = {
         "draw": "draw · pictures and portraits on paper or board. People are never painted on.",
         "computer": "computer · run Python programs and games, edit files or open apps.\n"
-                    "computer → workshop · working machines and vehicles. Connect real parts, test, measure and fabricate.\n"
+                    "computer → workshop · working machines, vehicles, pumps and pipes. Connect real parts, test, measure and fabricate.\n"
                     "computer → model · shape and print 3D objects. Shapes have no working circuits or power.",
         "invent": "invent · fabricate a simple gadget with a built-in effect.",
         "build": "build · small block model on the rug.",

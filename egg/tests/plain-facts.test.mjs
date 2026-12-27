@@ -609,7 +609,7 @@ test('two commands on one line and a call without brackets are named',()=>{
 })
 test('placed water blocks are told to stand still, removed ones and stone are not',()=>{
   const told=a=>buildResult({count:2,ok:2,...a})
-  assert.match(told({placed:{water:2},wet:true}),/Water blocks stay where they are put, they do not flow/)
+  assert.match(told({placed:{water:2},wet:true}),/Water blocks stay where they are put, they do not flow\. Pipes, pumps, valves and sprinklers that carry water are parts of the workshop on the computer/)
   assert.doesNotMatch(told({placed:{water:2}}),/flow/)
   const s=createWorld(),m={x:-24,z:52},put=kind=>{const a={count:1,ok:0},why=placeByHand(s,'Leo',a,[m.x+3,0,m.z+3,kind]);assert.equal(why,'');return a}
   assert.equal(put('stone').wet,undefined)
@@ -627,4 +627,14 @@ test('a wheel on an axle takes the free end, and a face can be named with its ed
   // The frame is 0.2 m wide and the lamp 0.04 m.
   assert.ok(Math.abs(x+.08)<1e-6&&Math.abs(y-.08)<1e-6,x+' '+y)
   assert.ok(at('add l lamp on f top left back').every(Boolean))
+})
+test('a part named before its block, and the answer form inside a program, are read',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]},r=src=>runProgram(s,'Leo',src,{site}),kinds=q=>[...q.design.cells.values()].map(c=>c[3])
+  const two=r("fill('floor','oak plank', 1,0,1, 2,0,1)\nplace('wall','stone',4,0,1)\nfill('window','pane',6,0,1,6,0,1)")
+  assert.deepEqual(kinds(two),['oak plank','oak plank','stone','pane'],two.error)
+  assert.match(two.out,/Two names: floor was read as the part, oak plank as its block/)
+  const form=r("place({part:'steel',from:[1,0,1],to:[2,0,1]}); place({part:'water',from:[4,0,1],to:[4,0,1]})")
+  assert.deepEqual(kinds(form),['steel','steel','water'],form.error)
+  assert.match(r('fill("stone",1,0,"oak plank",2,0,1)').error,/z must be a number, not "oak plank"/)
+  assert.match(r('fill("stone",1,0)').error,/z must be a number, nothing stands there/)
 })
