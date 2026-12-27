@@ -66,6 +66,14 @@ export function travel(m){
 }
 const distance=(p,q)=>Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
+// Centre the mark over the working shoulder. Turning toward a high
+// stroke narrows the projection of the shoulder across the board.
+export function boardOffset(s,n,y){
+  const look=s.cast?.[n]?.look
+  const height=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
+  const short=clamp((1.80-height)/.12,0,1)
+  return .174-.035*short-(.035+.042*short)*clamp((y-1.56)/.34,0,1)
+}
 // Travel, pen lifts and contact all use the same surface as the mesh.
 // Only the reached prefix is visible, including after interruption or reload.
 export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
@@ -86,8 +94,8 @@ export function drawPath(s,n,p,a,page,dt,end,{move,steer,mix}){
   a.pigment=a.row<rows?m.fill:m.color
   const speed=clamp(s.drawSpeed||1,.25,3),from=p.hand
   if(!f.flat||m.place==='floor'){
-    const z=m.place==='floor'?-2.56:m.place==='easel'?-3.18:-3.44
-    const dx=dest.x-.2-p.x,dz=z-p.z,step=dt*Math.min(2.1,1.45*speed)
+    const z=m.place==='floor'?-2.56:m.place==='easel'?-3.18:-3.455
+    const dx=dest.x-(f.flat?.2:boardOffset(s,n,dest.y))-p.x,dz=z-p.z,step=dt*Math.min(2.1,1.45*speed)
     const shift=clamp(dx,-step,step)
     if(!move(s,n,shift,clamp(dz,-step,step))){
       if(s.people[p.touch?.replace('Blocked by ','')]&&(a.waited=(a.waited||0)+dt)<6)return

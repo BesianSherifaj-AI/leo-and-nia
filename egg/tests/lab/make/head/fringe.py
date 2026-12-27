@@ -10,7 +10,7 @@ from rig import merge
 
 
 _BROWS = {
-    'nia': [(11,13.65), (20,13.85), (30,15.2), (39,16.4), (44,16.35), (51,12.1)],
+    'nia': [(11,15.15), (19,15.1), (26,15.55), (34,16.32), (39,16.6), (43,16.15), (51,12.25)],
     'leo': [(8,10.3), (19,11.9), (32,13.4), (40,13.1), (46,11.8), (54,7.0)],
 }
 
@@ -46,7 +46,7 @@ def _lashes(head, rng, leo, sign, ring, upper):
     def attach(a):
         return a[ids[i]]*(1-frac) + a[ids[i+1]]*frac
 
-    peak = (7.4 if leo else 11.45) if upper else (3.05 if leo else 3.7)
+    peak = (7.4 if leo else 9.4) if upper else (3.05 if leo else 3.1)
     length = peak*.001*rng.uniform(.72, 1.12, n)
     length *= np.interp(u, [.11, .35, .69, .82, .96], [.21, .74, 1, .96, .46])
     fan = np.interp(u, [.11, .45, .73, .96], [-.24, .04, .37, .92])
@@ -87,6 +87,14 @@ def _lashes(head, rng, leo, sign, ring, upper):
         rows=np.arange(n)%3
         roots[:,1]+=.00012*rows
         roots[:,2]+=.00016*rows
+    if not leo:
+        width *= .91 if upper else .73
+        if not upper:
+            # Retain fourteen of the original 36 roots in separate fans.
+            # Subsample after the draw so other hair roots stay fixed.
+            keep = np.array([1, 4, 6, 10, 12, 15, 18, 19, 22, 25, 28, 30, 31, 34])
+            roots, base, side, width = (a[keep] for a in (roots, base, side, width))
+            shapes = {k: d[keep] for k, d in shapes.items()}
     return _ribbons(roots[:, None]+base, side, width, shapes)
 
 
@@ -151,8 +159,16 @@ def _brows(head, origin, rng, leo, sign, path):
     axis = p[:, -1]-p[:, 0]
     side = np.stack([-axis[:, 1], axis[:, 0], np.zeros(n)], axis=-1)
     side /= np.linalg.norm(side, axis=1, keepdims=True)
-    return _ribbons(p, side, rng.uniform(.000147, .000251, n),
-                    {k: sample(d) for k, d in head['d'].items()})
+    width = rng.uniform(.000147, .000251, n)
+    shapes = {k: sample(d) for k, d in head['d'].items()}
+    if not leo:
+        # A few upright hairs precede the thicker arch. Skip whole fibres
+        # so the root and its moving tip keep the same skin attachment.
+        keep = np.mod(np.arange(n)*.618034, 1) < np.interp(root, [11,15,19], [.23,.73,1.])
+        width *= np.interp(root, [11,19,28,51], [.69,1.10,1.14,.95])
+        p, side, width = p[keep], side[keep], width[keep]
+        shapes = {k: d[keep] for k, d in shapes.items()}
+    return _ribbons(p, side, width, shapes)
 
 
 def fringe(who, head, joints, *, brow_paths=None):

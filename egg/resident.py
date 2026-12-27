@@ -82,6 +82,13 @@ def _ways(kind, fields, thought=False):
                 ways.append((("say", *need), {"say": fields["say"], **work}))
             else:
                 ways.append((need, work))
+    if kind == "stroke" and "strokes" in fields and "then" in fields:
+        # An answer may open with then. Without this form it could only end the
+        # drawing, whatever the resident went on to say about starting it.
+        rest = {k: v for k, v in fields.items() if k not in ("then", "say", "strokes")}
+        said = {"say": fields["say"]} if "say" in fields else {}
+        ways.append((("then", "strokes"), {"then": one([k for k in fields["then"]["enum"] if k != "give up"]), **said,
+                                           "strokes": {**fields["strokes"], "minItems": 1}, **rest}))
     ends = [k for k in (fields.get("then") or {}).get("enum") or [] if k in ("finished", "give up", "leave")]
     if ends and kind != "choose":
         rest = {k: v for k, v in fields.items() if k in ("focus", "say", "title", "see", "think")}
@@ -499,6 +506,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         if v2:
             action["steps"] = {**fields["steps"], "minItems": 1}
             rules += ("\nOne compact JSON object. quick ends the whole request with one action. "
+                      "Only its start opens a project, with the request as goal. "
                       "Use steps to prepare, check, or continue a project." if "available" in c else "\n" + act.SHORT)
         schema.update(required=["kind"], anyOf=[
             {**obj(**action), "required": ["kind", "steps", "finished"]},
@@ -700,7 +708,10 @@ def turn(kind, c, voice, ask, said, identity=""):
     except ValueError as e:
         # The resident hears why the answer did not work and chooses again. Nothing is chosen for them.
         c["_explained"] = isinstance(e, act.NoReading)
-        told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
+        if getattr(e, "too_long", False):
+            told = text + "\n\nYour answer reached the limit of " + str(options["tokens"]) + " tokens before it was complete. Nothing of it happened."
+        else:
+            told = text + "\n\nYour answer " + json.dumps(raw, ensure_ascii=False)[:500] + " could not be used: " + str(e) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "
                      "or report the obstacle truthfully.")
@@ -752,11 +763,20 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         short, aliases, accept = quick
         if not _fits(raw, short):
             raise ValueError("quick is one available step that completes the whole request.")
-        raw.update(kind=accept, steps=[act.expand_step(raw.pop("quick"), aliases)], finished=True)
+        step = act.expand_step(raw.pop("quick"), aliases)
+        project = step["do"] == "start"
+        if project:
+            step["idea"] = tidy(c.get("text"), 240)
+        raw.update(kind=accept, steps=[step], finished=not project)
     # A made-up citation is never a reading, even when they insist on closing.
     if (kind == "act" and act._needs_receipt(c) and raw.get("then") == "finished" and raw.get("steps") == []
             and "verified" in raw and raw["verified"] not in schema["properties"].get("verified", {}).get("enum", [])):
         raw.pop("verified")
+    # Using something on itself, here or on the ground is simply using it.
+    for step in raw["steps"] if isinstance(raw.get("steps"), list) else ():
+        if isinstance(step, dict) and step.get("do") == "use" and str(step.get("at")).lower() in (
+                str(step.get("what")).lower(), "ground", "floor", "here", "self", "itself", "none"):
+            step["at"] = "nothing"
     skipped = []
     if kind == "code" and ("oldText" in raw or "newText" in raw):
         old, new = raw.pop("oldText", None), raw.pop("newText", None)
@@ -769,6 +789,16 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         item = schema["properties"]["strokes"]["items"]
         kept = []
         for i, stroke in enumerate(raw["strokes"], 1):
+            group = stroke.get("group") if isinstance(stroke, dict) else None
+            if isinstance(group, list) and 0 < len(group) <= 24:
+                member = item["properties"]["group"]["items"]
+                valid = []
+                for j, child in enumerate(group, 1):
+                    if _fits(child, member):
+                        valid.append(child)
+                    else:
+                        skipped.append(f"stroke {i}, entry {j}: " + mismatch(child, member))
+                stroke = {**stroke, "group": valid}
             if _fits(stroke, item):
                 kept.append(stroke)
             else:

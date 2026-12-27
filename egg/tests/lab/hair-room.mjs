@@ -10,6 +10,13 @@ export default function(s,{engine,room,query,report}){
   if(query.has('style'))s.castRev=(s.castRev||0)+1
   Object.assign(s.people[who],{x:0,z:2.2,yaw:0,away:false})
   engine.snapPose(s,who)
+  // Compare the production contact radius with the proposed close-up
+  // value on the same pose. This switch is local to the hair lab.
+  if(query.has('contact')){
+    const ao=room.picture.post.passes[0].mesh.material
+    ao.fragmentShader=ao.fragmentShader.replace('z*.083,.075','z*.083,.03')
+    ao.needsUpdate=true
+  }
   const set=room.setShot,at=new Vector3(),pos=new Vector3()
   room.setShot=shot=>{
     let root=room.people[who]?.root
@@ -30,7 +37,7 @@ export default function(s,{engine,room,query,report}){
         const dirs={front:[0,.06,-1],three:[.71,.09,-1],other:[-.71,.09,-1],side:[1,0,0],
           left:[-1,0,0],back:[0,.14,1],high:[.07,1.732,-1],top:[.01,1,-.07]}
         const close=query.get('frame')==='close',full=query.get('frame')==='full'
-        const distance=close?.44:full?1.18:.64
+        const distance=Number(query.get('distance'))||(close?.44:full?1.18:.64)
         pos.set(...dirs[v]).normalize().multiplyScalar(distance).add(at)
         if(v!=='top'&&v!=='high')at.y-=full?.13:.019
         set({pos,target:at,fov:close?47:full?32:37,focus:pos.distanceTo(at),kind:'Live'})

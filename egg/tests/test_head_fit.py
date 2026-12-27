@@ -10,7 +10,7 @@ sys.path.insert(0, str(HERE))
 from refit import fit, reshape
 from throat import throat
 from portrait_form import finish
-from scalp_guide import outline
+from scalp_guide import outline, strip, START, RANGE, SIZE
 sys.path.insert(0, str(HERE.parent))
 from rig import readglb
 from performance_fit import FIT, MARKS, POSES
@@ -71,6 +71,20 @@ class PortraitFit(unittest.TestCase):
             self.assertLess(np.linalg.norm(np.diff(curve, axis=0), axis=1).max(), 4)
         self.assertAlmostEqual(outline('nia', 40)[0, 1], 59.5)
 
+    def test_leading_hair_and_lashes(self):
+        models = HERE.parents[3]/'web/models'
+        # Coordinates in the rotated chart are millimetres at texel centres.
+        s, t = np.meshgrid(*[a+b*(np.arange(n)+.5)/n for a,b,n in zip(START,RANGE,SIZE)])
+        u, v = strip(outline('leo', 512)).T
+        roots = np.fromfile(models/'head-roots-leo.bin', dtype=np.uint8).reshape(t.shape)
+        distance = t-np.interp(s, u, v)
+        self.assertEqual(roots[distance < 6].max(), 0)
+        self.assertGreater(roots[distance > 12].max(), 192)
+        g, get, _ = readglb(models/'head-nia.glb')
+        lash = next(m for m in g['meshes'] if m['name']=='Near_Lash')
+        strands = get(lash['primitives'][0]['attributes']['POSITION'])
+        self.assertEqual(len(strands), 2*(133*7+14*5))
+
     def test_exported_wet_margins(self):
         # Locate the opposing wet margins by their fitted bind coordinates.
         # The exporter renumbers them after refinement and splitting.
@@ -98,6 +112,14 @@ class PortraitFit(unittest.TestCase):
             self.assertGreater(rounded[0,1]-rounded[1,1], 8.)
             self.assertLess(np.ptp(rounded[2:,0]), 25.)
             np.testing.assert_allclose(shift[:2,2], 6., atol=.65)
+            # A sustained rounded vowel without an added jaw opening.
+            pulls = (dict(viseme_ou=.96, mouthShrugLower=.15) if who=='nia' else
+                     dict(viseme_ou=.30, mouthPucker=.70, mouthFunnel=.065, mouthShrugLower=.77))
+            delta = sum(get(targets[k]['POSITION'])[ids]*(1000*w) for k,w in pulls.items())
+            q = rest+delta
+            self.assertAlmostEqual(np.ptp(q[2:,0]), 22, delta=.5)
+            self.assertAlmostEqual(q[0,1]-q[1,1], 9, delta=.5)
+            np.testing.assert_allclose(delta[:2,2], 7., atol=1.)
 
     def test_smooth_temple_and_jaw(self):
         # Sample both sides of the head over the working depth of the warp.

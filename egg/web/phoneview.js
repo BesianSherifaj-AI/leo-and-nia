@@ -128,8 +128,17 @@ function phoneModel(){
     root.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});light?.dispose()
   }}
 }
-export function createPhones(scene){
+export function createPhones(scene,prepare){
   const models=new Map()
+  // A new material is skipped until its first GPU preparation completes.
+  // Warm one handset offstage so it appears the instant the palm closes.
+  let spare
+  function prime(){
+    if(!prepare||spare)return
+    spare=phoneModel()
+    prepare(spare.root).catch(e=>console.warn('Handset preparation',e.message))
+  }
+  prime()
   return {camera(cam,s,name,kind){
     const p=s.people[name],root=models.get(p.held)?.root||models.get(p.heldLeft)?.root
     if(!root?.visible)throw Error('Hold the phone to use its camera.')
@@ -143,9 +152,13 @@ export function createPhones(scene){
     for(const [id,d] of Object.entries(displays)){
       if(pockets.has(id)||!s.items[id])continue
       let model=models.get(id)
-      if(!model){model=phoneModel();models.set(id,model);scene.add(model.root)}
+      if(!model){
+        model=spare||phoneModel();spare=null
+        models.set(id,model);scene.add(model.root)
+        prime()
+      }
       model.update(s,d,s.people[heldBy.get(id)])
     }
     for(const [id,m] of models)if(!displays[id]||!s.items[id]||pockets.has(id)){m.dispose();models.delete(id)}
-  },dispose(){for(const m of models.values())m.dispose();models.clear()}}
+  },dispose(){spare?.dispose();spare=null;for(const m of models.values())m.dispose();models.clear()}}
 }

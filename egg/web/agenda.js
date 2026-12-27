@@ -10,8 +10,12 @@ import {modelBusy,modelTurn} from './modeller.js'
 import {startTyping,deskAction,recordScreen,openApp} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
+import {makerInput,controlReading} from './makerInput.js'
+import {editRefused,sheetRequest} from './workshop.js'
+import {isSheet} from './sheet.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
 import {limits} from './own.js'
+import {siteKey} from './grid.js'
 import {musicTask} from './band.js'
 import {roomFor,floor,depart} from './conversation.js'
 import {moveReceipt} from './moves.js'
@@ -83,7 +87,9 @@ export function targetsByActivity(s,n){
     snack:['apple','orange'].filter(id=>!s.items[id]?.hidden&&(!owner(s,id)||owner(s,id)===n)),
     lights:[...moods],emote:[...emotes],wander:['garden','telescope','stage','gallery','piano','lamp'],
     watch:others(s,n).filter(k=>!s.people[k].away&&!s.people[k].asleep),
-    outside:Object.keys(worldLandmarks(s)),gallery:s.gallery.slice(-16).map(pictureKey)
+    outside:Object.keys(worldLandmarks(s)),gallery:s.gallery.slice(-16).map(pictureKey),
+    // Only what this resident built, and free land for something else.
+    site:(own=>own.length?[...own,'new ground']:[])((s.grid?.makes||[]).filter(m=>m.by===n).slice(-6).map(siteKey))
   }
 }
 
@@ -152,7 +158,8 @@ export function finishDoing(s,n,ok=true){
     if(ok)u.recorded=true
     u.sent=undefined;u.at=s.time-Math.max(0,(u.spent||0));u.log.push('- '+catalog[a.kind].label.toLowerCase()+(a.title||a.idea?' “'+(a.title||a.idea)+'”':'')+(ok?': finished'+(a.told?'. '+a.told:''):': did not work out'+(a.why||m.lastFail?'. '+(a.why||m.lastFail):'')))
     if(!ok){u.jobs=[];u.fin=false;u.then=null;
-      if(u.mine)u.log[u.log.length-1]=refused(u,a.kind,u.log.at(-1))
+      if(a.left)u.log[u.log.length-1]='- '+a.why+'.'
+      else if(u.mine)u.log[u.log.length-1]=refused(u,a.kind,u.log.at(-1))
       if(!u.mine)u.failure=a.why||'The chosen activity did not finish.'}
   }
 }
@@ -458,7 +465,11 @@ const own={
       if(!atBoard(p,a.board)&&!['table','tablet','floor'].includes(a.place))return act([toBoard(a)])
       a.ops??=[]
       const index=made(s,n,a,'draw')
-      if(index<a.ops.length)return act(a.ops.slice(index,index+5))
+      if(index<a.ops.length){
+        const batch=a.ops.slice(index,index+5)
+        for(const op of batch)if(op.notice){a.log.push(op.notice);a.told=op.notice;delete op.notice}
+        return act(batch)
+      }
       if(a.study&&!a.then){const look=a.study;delete a.study;return act([look])}
       if(!a.then)return {need:'stroke'}
       a.finished=true
@@ -668,7 +679,10 @@ const own={
         if(a.under)return {fail:a.told}
       }
     }
-    if(a.then||a.fabricated){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    if(a.readControl){a.log.push(controlReading(s,a.readControl));delete a.readControl}
+    if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    // Ask before rearranging the maker's hands for more typing.
+    if(a.fabricated&&!a.next){a.fabricated=false;return {need:'code'}}
     // A portable device can be carried to the desk for a real cable transfer.
     if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&isMachine(t)))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
@@ -713,6 +727,22 @@ function compute(s,n,a,r){
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   a.computerError=''
   if(r.do?.startsWith('model ')){modelTurn(s,n,a,r);return}
+  const input=makerInput(s,n,r)
+  if(input?.message){if(input.error)a.computerError=input.message;a.log.push(input.message);return}
+  if(input?.action){
+    const op=input.action
+    a.job={text:'control '+op.thing+'.'+op.part,ops:[op],control:op.thing}
+    return act([op])
+  }
+  if(input?.request)r=input.request
+  else if(r.program&&r.do!=='workshop'&&r.do!=='edit lines'&&isSheet(r.program))r=sheetRequest(s,n,r.program,r.do)
+  // With the workshop open, a line number means the refused sheet on the screen.
+  if(r.do==='edit lines'&&s.desk?.app==='workshop'){
+    const next=editRefused(s,n,r.name,r.program)
+    if(next?.error){a.computerError=next.error;return say(next.error)}
+    if(next)r=next
+  }
+  if(r.do==='open app'&&['code','games'].includes(r.name)&&/^(?:help|tools?|docs?|ops|actions?|commands?|api|\?)$/i.test(r.program?.trim()))r={...r,program:''}
   if(deskAction(s,n,a,r,say))return
   const failed=(message,body)=>{a.computerError=message;say(message,body)}
   if(r.do==='workshop'){
@@ -818,6 +848,10 @@ export function next(s,n){
       a.fabricated=!!m.result?.ok
       settleJob(a,m.result,s);a.sent=undefined
       return a.fabricated?wait(.05):{fail:a.told}
+    }
+    if(a.kind==='computer'&&a.job?.control&&m.result?.ok){
+      a.readControl=a.job.control;settleJob(a,m.result,s);a.sent=undefined
+      return wait(.31) // allow the switch and its load to report fresh samples
     }
     if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}

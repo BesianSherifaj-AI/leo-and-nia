@@ -143,6 +143,7 @@ test('Generator reductions short-circuit without materializing ranges',()=>{
 test('Large reverse keyed sorts remain stable and pause for the caller',()=>{
   const run=launch('out = sorted(range(319), key=lambda x: x%7, reverse=True)')
   assert.equal(run.step(640),'running')
-  assert.equal(run.step(1000),'done')
+  // Every comparison is counted, about as much work as a loop of that length.
+  assert.equal(run.step(7000),'done')
   assert.deepEqual(run.get('out'),Array.from({length:319},(_,i)=>i).sort((a,b)=>b%7-a%7))
 })

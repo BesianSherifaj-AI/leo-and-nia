@@ -158,8 +158,8 @@ export function checkForm(r){
   return f
 }
 // Points spread over the skin of a shape, to see what it touches.
-function skin(f,gap){
-  const {R}=frameOf(f),out=[],n=4
+function skin(f,gap,n=4){
+  const {R}=frameOf(f),out=[]
   if(f.shape==='custom'){
     const m=bindings.get(f)?.mesh()
     if(!m)return out
@@ -185,7 +185,10 @@ export function whyNot(s,f,{solid,closed},free){
   if(cutsArena(s,{lo,hi}))return arenaSpace(s,hi[0]-lo[0],hi[2]-lo[2])
   if(hi[1]<=.01)return 'It would be under the ground.'
   for(let x=lo[0];;x=Math.min(hi[0],x+.5)){for(let z=lo[2];;z=Math.min(hi[2],z+.5)){const w=closed(x,z);if(w&&!(f.role==='bridge'&&w==='the pond'&&lo[1]>=.08)&&(w!=='a tree'||lo[1]<3.5))return 'It would touch '+w+'.';if(z>=hi[2])break}if(x>=hi[0])break}
-  if(!free&&lo[1]>.08&&!skin(f,.05).some(([x,y,z])=>solid(x,y,z)||formAt(s,x,y,z,.03,f))){
+  const rests=n=>skin(f,.05,n).some(([x,y,z])=>solid(x,y,z)||formAt(s,x,y,z,.03,f))
+  // Points a quarter of a metre apart also meet a thin wall under a wide roof.
+  const close=Math.min(96,Math.ceil(Math.max(f.w,f.h,f.d)/.25))
+  if(!free&&lo[1]>.08&&!rests(4)&&!(close>4&&f.shape!=='custom'&&rests(close))){
     // The other way round as well: a big shape may hold the corner of a small one, or touch it from outside.
     const mine=near(s,f.x,f.z).concat(near(s,lo[0],lo[2]),near(s,hi[0],hi[2]));if(!mine.some(o=>o!==f&&skin(o,.04).some(([x,y,z])=>inside(f,x,y,z,.03))))return 'It would float. It has to touch the ground or something that stands.'
   }

@@ -208,7 +208,7 @@ function pairContacts(s,n,p,b){
       const f=p[palm(side)],r=Math.hypot(f.x-q.x,f.z-q.z)
       // Observe measured surface contact even for two independently controlled free hands.
       if(q.action?.kind==='hug'&&q.motor?.close?hugContact(q,f):Math.abs(r-.19)<.023&&f.y-q.y+q.crouch>.9&&f.y-q.y+q.crouch<1.42){
-        add(b,side+' hand',k+'’s side')
+        add(b,side+' hand',k+(q.action?.kind==='hug'&&q.motor?.close?'’s upper back':'’s side'))
       }
       for(const other of sides)if(!q[slot(other)]&&!q.brace&&distance(f,q[palm(other)])<=.037){
         add(b,side+' hand',k+'’s '+other+' hand')
@@ -221,7 +221,7 @@ function pairContacts(s,n,p,b){
       if(a.shoulderContact)add(b,'right hand',k+'’s left shoulder')
       continue
     }
-    const met=a.kind==='hug'?sides.every(side=>b.contacts.some(c=>c.part===side+' hand'&&c.other===k+'’s side')):
+    const met=a.kind==='hug'?sides.every(side=>b.contacts.some(c=>c.part===side+' hand'&&c.other===k+'’s upper back')):
       distance(p.hand,q.hand)<=(a.kind==='fist bump'?.085:.037)
     if(met)a.contact=true
   }

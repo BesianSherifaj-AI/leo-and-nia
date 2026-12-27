@@ -211,11 +211,14 @@ test('automatic edit offers the next camera to the renderer before its cut',()=>
   const d=createDirector(),take=fixture('computer'),prepared=[]
   let i=0,cut
   const receive=v=>{
-    if(cut!=null&&cut!==v.cut)assert.ok(prepared.some(([type,t])=>type===v.type&&i-t>=3))
+    if(cut!=null&&cut!==v.cut){
+      assert.ok(i>=300,'give the first shot at least five seconds')
+      assert.ok(prepared.some(([type,t])=>type===v.type&&i-t>=3))
+    }
     cut=v.cut
   }
   receive.prepare=v=>prepared.push([v.type,i])
-  for(;i<300;i++)d.update(take(i/60),1/60,receive,Vector3)
+  for(;i<600;i++)d.update(take(i/60),1/60,receive,Vector3)
   assert.ok(cut>=2)
 })
 

@@ -47,7 +47,8 @@ The pictures of the house, the drawing, the blocks, the Moon, the eyes and the s
 
 * **Home.** The curved glass lets daylight through the oak frame. There is a kitchen, a piano, a computer, a printer and a drawing board inside. Outside are another board, a garden, trees, a pond and open ground for building.
 * **Light and weather.** In **World**, follow the PC clock or set an hour and a speed. The Sun and Moon depend on the time and location. Rain, snow and indoor light settings belong to the simulation. They do not come from a local weather report.
-* **People.** Leo and Nia are fictional adults. Their heads, eyes, hair, clothes and hands are separate parts of their 3D models. They turn towards a speaker, breathe and shift their weight. In **Resident → Look**, change colours, hair, height and clothing. The outfits are casual, sporty and evening.
+* **People.** Leo and Nia are fictional adults. Their heads, eyes, hair, clothes and hands are separate parts of their 3D models. They turn towards a speaker, breathe and shift their weight. Skin follows the muscles and joints below it, and a joint stops where a human joint stops.
+* **Clothes.** Twelve separate pieces can be combined and coloured: T-shirt, short-sleeved knit, hoodie, pullover, two kinds of jeans, chinos, training shirt and shorts, a summer dress, sneakers and ankle boots. Dress them in **Resident → Look** or let them pick from the wardrobe themselves. The complete outfits casual, sporty and evening are still there.
 
 ## A mind of their own
 
@@ -118,8 +119,8 @@ If an old save has a machine that was damaged by **Move**, the loader recognises
 ## Drawing, playing and using the computer
 
 * **Drawing.** A resident can use a board, easel, table, wall, floor or tablet. The 16 tools include pencil, ink, chalk, watercolour, oil, a knife, a smudge tool and an eraser. Pressure, opacity, guides and layers affect the marks. The indoor board and the garden board have separate pages. Open **Boards** to see them and the album.
-* **Music.** A resident can write a draft in ABC notation, inspect or replace bars, save a version in the shared songbook, play a part alone or join another player on the beat. Computer playback plays the full arrangement. Playing by hand depends on reach and timing. The instruments are piano, guitar, bass, drums, marimba, accordion, synthesizer, claps and a wordless voice.
-* **Sound.** The studio has separate levels for speech, instruments, effects and background music. The instrument sounds are made locally with Web Audio. The included sample list is empty.
+* **Music.** A resident can write a draft in ABC notation, inspect or replace bars, save a version in the shared songbook, play a part alone or join another player on the beat. Computer playback plays the full arrangement. Playing by hand depends on reach and timing. Piano, guitar, bass, drums, marimba, accordion, harp, strings, wind instruments, drums and claps use recordings. The synthesizer and a wordless voice are made locally.
+* **Sound.** The studio has separate levels for speech, instruments, effects and background music. [Who recorded the instruments](docs/CREDITS) is listed. If you stream or publish their music, put those names into your description.
 * **Computer.** The studio and the residents share the same desktop. Opening **Code** shows the editor. **Run** executes a limited form of Python inside the Egg. Programs can print results, draw, read keys and the mouse, or use `frame(dt)` for a game. They have their own files and no access to the Windows shell. A resident can read output, inspect an error, edit lines, undo an edit and run a test without adding the test to the saved source. **Workshop** uses a separate design sheet.
 
 ## Blocks and the two printers
@@ -131,7 +132,7 @@ If an old save has a machine that was damaged by **Move**, the loader recognises
 
 ## Make a shape or a machine
 
-Open **Things → Workshop**. Residents use the same tools at the computer. They can read the dimensions, connections and faults. With vision on, they also see the workbench. They choose their own designs.
+Open **Things → Workshop**. There are 101 kinds of parts, from frames, wheels and motors to lamps, radios, pumps, pipes, propellers, sensors, screens and robot arms. Residents use the same tools at the computer. They can read the dimensions, connections and faults. With vision on, they also see the workbench. They choose their own designs.
 
 1. Give a design a name and choose **New solid**. Add a box or a ball, turn an outline around an axis, or pull it along a path. Join pieces or cut one out of another. Click the preview to enlarge it.
 2. **Save design** adds a copy to the shared library with its maker and an ID. Open it to make a new version. Choose **use** to put it inside a new shape, or **custom** to fit it into an assembly. A computer program can also place it in a building with `shape("a1", x, y, z, width, height, depth)`. Replace `a1` with its library ID. The editor uses metres and the building program uses half-metre blocks.
@@ -148,7 +149,7 @@ Open **Reference and advanced edits** for the current limits. Very thin details 
 2. In OBS add a **Browser** source, paste the link and set 1920 × 1080. Turn on *Control audio via OBS* to get voices and music on their own track.
 3. Type your Twitch channel name and press **Connect**. Reading chat needs no password, key or login, and the Egg never writes in chat.
 
-The automatic director switches between the people, their work and wider shots. For a vertical stream, add `&shape=upright` to the copied link and set the OBS browser source to **1080 × 1920**. This uses a 9:16 frame and moves the captions and cast display to fit.
+The automatic director switches between the people, their work and wider shots. It films a conversation at eye level and keeps the captions below the faces. For a vertical stream, add `&shape=upright` to the copied link and set the OBS browser source to **1080 × 1920**. This uses a 9:16 frame and moves the captions and cast display to fit.
 
 | Viewers type | What happens |
 | --- | --- |
@@ -237,8 +238,8 @@ The first two tests use stand-in decisions. One resident builds and drives a rad
 
 ## License notes
 
-* Three.js r180, GLTFLoader, BufferGeometryUtils and SkeletonUtils are included under the [MIT license](egg/web/vendor/LICENSE). Rapier 0.21.0 uses [Apache 2.0](egg/web/vendor/rapier-LICENSE).
-* The [dressed bodies](egg/tests/lab/make/BODY.md) use the MPFB CC0 base mesh and targets. The [heads](egg/tests/lab/make/head/README.md) use generated portraits of fictional adults. The hand detail uses a generated reference. [Hair](egg/tests/lab/make/hair/README.md), clothes, furniture, the house, landscape models and machine parts were made for this project.
-* The three [lighting maps](egg/web/textures/sky/README.md) were baked from the forest, sunset and night studio lights distributed with Blender 5.2. The sources are CC0 by Greg Zaal, Poly Haven. The [48 material layers](egg/web/textures/surfaces/README.md) use project-generated patterns and an original generated [plank image](egg/tests/lab/materials/sources/plank.png).
-* The demo pictures, buildings and tunes and the [instrument synthesis](egg/web/instruments.js) are project work. No third-party recordings are included in the [sample bank](egg/web/samples/bank.js).
+* Three.js r180, GLTFLoader, BufferGeometryUtils and SkeletonUtils are included under the [MIT license](egg/web/vendor/LICENSE). Rapier 0.21.0 uses [Apache 2.0](egg/web/vendor/rapier-LICENSE), and so does [Manifold](egg/web/vendor/manifold/LICENSE).
+* The [dressed bodies](egg/tests/lab/make/BODY.md) use the MPFB CC0 base mesh and targets. The [heads](egg/tests/lab/make/head/README.md) use generated portraits of fictional adults and the facial surface of ICT FaceKit Light under the [MIT license](egg/web/models/head-ICT-LICENSE.txt). The hand detail uses a generated reference. The T-shirts and ankle boots come from CC0 packs of the [MakeHuman community](egg/tests/lab/make/wear/SOURCES.md). [Hair](egg/tests/lab/make/hair/README.md), the other clothes, furniture, the house, landscape models and machine parts were made for this project.
+* The three [lighting maps](egg/web/textures/sky/README.md) were baked from the forest, sunset and night studio lights distributed with Blender 5.2. The sources are CC0 by Greg Zaal, Poly Haven. The [48 material layers](egg/web/textures/surfaces/README.md) use CC0 scans from ambientCG, project-generated patterns and an original generated [plank image](egg/tests/lab/materials/sources/plank.png).
+* The demo pictures, buildings and tunes and the [instrument synthesis](egg/web/instruments.js) are project work. The [sample bank](egg/web/samples/bank.js) holds recordings from Salamander Grand Piano and FluidR3 GM (CC BY 3.0) and the Versilian Community Sample Library (CC0). [Names and terms](docs/CREDITS).
 * Windows speech uses installed system voices. The optional [local voice files](egg/tts/README.md) have separate terms. Kokoro and Misaki use Apache 2.0. The Piper Edon repository uses MIT and its model card lists CC0 training data. The host supplies the language model under its own terms.

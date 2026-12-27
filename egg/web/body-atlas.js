@@ -1,3 +1,4 @@
+import {shadeFold} from './arm-fold.js'
 import * as T from './vendor/three.module.min.js'
 
 // A texel per vertex stores (column, row, position count, normal count).
@@ -64,7 +65,7 @@ async function prepare(g,pause){
 
 const palette=`
 uniform highp sampler2D bodyAtlas;
-uniform float bodyWeights[64];
+uniform float bodyWeights[68];
 vec4 bodyEntry(int i){
   return texelFetch(bodyAtlas,ivec2(i%${width},i/${width}),0);
 }
@@ -84,7 +85,7 @@ export function compactBody(o,pause){
   if(!o.isSkinnedMesh||!/^(Near|Mid|Far)_(Arms|Shirt)$/.test(o.name)||
      o.customDepthMaterial||!o.material.isMeshStandardMaterial)return
   const g=o.geometry,{position,normal=[],color}=g.morphAttributes
-  if(!position?.length||position.length>64||position.length!==o.morphTargetInfluences?.length||
+  if(!position?.length||position.length>68||position.length!==o.morphTargetInfluences?.length||
      color||!g.morphTargetsRelative||[...position,...normal].some(a=>
        !a.isBufferAttribute||a.normalized||a.itemSize!==3||a.count!==g.attributes.position.count))return
   if(shared.has(g))return bind(o,g,shared.get(g))
@@ -130,13 +131,14 @@ function bind(o,g,entry){
             transformed+=_musclea.xyz*tension[int(_musclea.w)]+_muscleb.xyz*tension[int(_muscleb.w)];
             #include <skinning_vertex>`):vertexShader
       }
+      shadeFold(shader,o.userData.armFold)
       Object.assign(shader.uniforms,uniforms)
       shader.vertexShader=shader.vertexShader
         .replace('#include <morphtarget_pars_vertex>',palette)
         .replace('#include <morphtarget_vertex>','transformed+=bodyDelta(false);')
         .replace('#include <morphnormal_vertex>','objectNormal+=bodyDelta(true);')
     }
-    surface.customProgramCacheKey=depth.customProgramCacheKey=()=>source.customProgramCacheKey()+'-bodyAtlas1'
+    surface.customProgramCacheKey=depth.customProgramCacheKey=()=>source.customProgramCacheKey()+'-bodyAtlas1'+(o.userData.armFold?'-armFold':'')
     depth.needsUpdate=true
   }
   refresh()

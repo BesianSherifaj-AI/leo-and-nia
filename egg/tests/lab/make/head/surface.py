@@ -30,12 +30,24 @@ def smile_pad(who,h,bind):
             pull=before+.72*(broad-before)
             outward=np.maximum(0,sign*pull[:,0])
             pull[:,0]+=sign*(1.78*np.tanh(outward/2.65)-outward)
-            lift=bell(y[ids]+30,17)*bell(a[ids]-39,16)
-            pull[:,1]+=.39*lift
-            pull[:,2]+=.24*lift-.44*np.minimum(0,pull[:,2])
+            # Carry the pad high along the zygoma. The tissue beside the
+            # teeth slides over the jaw instead of bulging out in front.
+            lift=bell(y[ids]+22,13)*bell(a[ids]-42,16)
+            low=bell(y[ids]+42,14)*bell(a[ids]-39,15)
+            pull[:,1]+=.57*lift-.65*low
+            pull[:,2]+=.39*lift-1.62*low-.32*np.minimum(0,pull[:,2])
             active=fade(np.max(abs(before),axis=1),.003,.075)
             blend=pad[ids]*active*fade(sign*x[ids],8,19)
             d[ids]+=.001*blend[:,None]*(pull-before)
+            # Both wet margins share this lateral pull. Fade it before
+            # the outer cheek, and leave the other side independent.
+            end=bell(y+60,11.5)*bell(a-23,11)*fade(sign*x,5,18)*fade(z,100,123)
+            d[:,0]+=.00084*sign*end*fade(a,30,24)
+            d[:,1]-=(.00276 if name=='mouthLaugh' else .00178)*end
+            if name=='mouthLaugh':
+                cup=bell(y+69,7)*bell(a,14)*fade(z,111,133)*fade(sign*x,-12,12)
+                d[:,1]+=.00121*cup
+                d[:,2]+=.00046*cup
 
 def relax(who,h):
     # The MPFB cage has particularly sparse cross-cheek edges. Restrict

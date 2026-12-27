@@ -1,3 +1,4 @@
+import {hugDuration,shoulderDuration} from './motion/partner.js'
 import {buildingPose} from './motion/construction.js'
 import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
@@ -12,13 +13,14 @@ import {typeHands} from './deskpose.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
+import {handled} from './circuits.js'
 // What a body can do anywhere on the land. Every step is a real movement with a measured
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
 import {land,worldLandmarks,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
 import {legs,plan,straight,zone,home,tripDistance,walkPace} from './nav.js'
 import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
-import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
+import {B,REACH,cell,put,place,dig,press,closedDoor,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
 import {checkThing,thingSize,isMachine} from './things.js'
 import {addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
@@ -35,6 +37,7 @@ import {phoneStep} from './phone.js'
 import {tickPhones} from './messages.js'
 import {placeCommand} from './plans.js'
 import {isLocked} from './locks.js'
+import {doorways,wayIn} from './siteSurvey.js'
 import {mirrorAction,mirrorStep} from './hair-mirror.js'
 export const openOps=['hair','arena','phone','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
@@ -55,6 +58,7 @@ export function openStep(s,a){
   for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
   for(const k of ['run','left','force','reverse','standing'])if(a[k])step[k]=true
   if(a.op==='greet'&&!greetings.includes(step.kind=a.kind))throw Error('Unknown greeting.')
+  if(step.kind==='hug'&&a.pats)step.pats=Math.round(num(a.pats,0,2,0))
   if(a.op==='body')step.frames=frames(a.frames)
   if(a.op==='collect')step.id=a.id
   if(a.op==='blocks'){
@@ -139,7 +143,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
       const clear=(x,z,y)=>free(x,z,y)&&free(x+.12,z,y)&&free(x-.12,z,y)&&free(x,z+.12,y)&&free(x,z-.12,y)
       let r=a.tries>1?plan(s,n,p,leg,close,clear,2600,free):{}
       if(!r.path)r=plan(s,n,p,leg,close,free)
-      if(!r.path){p.touch='No way on foot to there';return false}
+      if(!r.path){const door=closedDoor(s,p.x,p.y,p.z);p.touch='No way on foot to there'+(door?'. A closed '+door.name+' is '+door.d.toFixed(1)+' m from you, use '+door.name+' opens it':'');return false}
       a.way=r.path.length?r.path:[leg]
     }
   }
@@ -199,7 +203,7 @@ export function open(s,n,p,a,dt,end,k){
     if(!a.reaching&&bench.availableControls(s,n).some(c=>c.thing===id&&c.part===part)){
       const r=set();return end(r.ok,r.text)
     }
-    if(!t||s.items?.[id]?.hidden||!t.parts.some(q=>q.id===part&&['button','joystick','slider','lever'].includes(q.kind)))
+    if(!t||s.items?.[id]?.hidden||!t.parts.some(q=>q.id===part&&handled(t,q)))
       return end(false,'No available control '+id+'.'+part)
     if(p.held&&p.heldLeft||p.ride||p.seated||p.sitProgress)return end(false,'Stand with a free hand to reach '+id+'.'+part)
     if(Object.values(s.people).some(q=>q!==p&&(q.held===id||q.heldLeft===id)))return end(false,'Someone else holds '+id)
@@ -258,15 +262,21 @@ export function open(s,n,p,a,dt,end,k){
         const q=reachFrom(s.items[t.id]).filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]
         if(q&&(!a.edge||dist(q,a.edge)>.05)){a.edge=q;a.free=true;a.legs=null}
       }
+      // A building is entered by its doorway, so the walk ends in front of the nearest one.
+      if(t.kind==='make'&&!a.edge&&a.gate===undefined){
+        const ways=doorways(s,s.grid.makes.find(m=>m.id===t.id)).map(w=>({...w,x:w.x-Math.sin(w.yaw)*.9,z:w.z+Math.cos(w.yaw)*.9}))
+        a.gate=ways.filter(q=>!k.blocked(s,n,q.x,q.z,p.y)).sort((x,y)=>dist(p,x)-dist(p,y))[0]||null
+        if(a.gate)a.edge=a.gate
+      }
       const goal=a.edge||t,near=a.edge?a.free?.06:.1:a.near||t.near
       a.lasts??=tripDistance(p,goal)/run*2.2+25;a.limit=a.lasts+2
       const there=walk(s,n,p,a,goal,near,dt,k,run)
       if(there===false)return fail('Could not get to '+t.name+'. '+p.touch)
       if(!there)return
-      lookAt(p,t,dt)
+      if(!a.gate)lookAt(p,t,dt)
       if(Number.isFinite(goal.yaw)){const d=wrap(goal.yaw-p.yaw);p.yaw=wrap(p.yaw+clamp(d,-dt*5,dt*5));k.rest(p);if(Math.abs(d)>.05)return}
       else if(dist(p,t)>.3&&!face(p,t,dt,k))return
-      return end(true,'Arrived at '+t.name)
+      return end(true,'Arrived at '+t.name+(a.gate?', in front of its way in on the '+a.gate.side+' side. '+(a.gate.closed?'Its door is closed. ':'')+'Inside is straight ahead':''))
     }
     case 'follow':{
       const t=whereIs(s,n,a.to);a.limit=1e9
@@ -388,7 +398,14 @@ export function open(s,n,p,a,dt,end,k){
         if(waited>(a.seconds||9)){k.rest(p);return fail(a.to+' did not return the '+a.kind)}
         return
       }
-      const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?2.4:a.kind==='handshake'?2.1:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
+      const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?hugDuration:a.kind==='handshake'?2.1:a.kind==='shoulder touch'?shoulderDuration:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
+      // The two acceptances may be one tick apart. At the final boundary
+      // retain this person's last palm while the free return takes over.
+      if(a.gripPose&&t>=length-2*dt)Object.assign(p,a.gripPose)
+      if(!mate&&t<length-2*dt){
+        k.rest(p)
+        return fail(a.to+' ended the '+a.kind)
+      }
       // Wrapping the arms needs both people's final trunk positions.
       if(a.kind==='fist bump')p.hand=k.mix(p.hand,mid(1.16),u)
       if(a.kind==='fist bump')Object.assign(p.joints??={},{rightHand:90,rightIndex:90,rightMiddle:90,rightRing:90,rightPinky:90})
@@ -496,7 +513,7 @@ export function open(s,n,p,a,dt,end,k){
         if(!a.spot){
           const base=Math.atan2(p.x-q.x,p.z-q.z)
           for(const r of single?[.74,1.1,1.7,2.4]:[1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8].map(o=>o+(a.sides||0)*2.1)){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
-          if(!a.spot){a.why='No place to stand near '+x+','+y+','+z;return next()}
+          if(!a.spot){a.why='At '+[x,y,z]+' There is no place to stand near it.';if((a.misses??=[]).length<3)a.misses.push(a.why);return next()}
         }
         if(!buildingPose(p,a,dt,k))return
         const there=walk(s,n,p,a,a.spot,single?.16:.35,dt,k,2.2)
@@ -504,7 +521,7 @@ export function open(s,n,p,a,dt,end,k){
           // Walled in or blocked: try another side, then reach over from here.
           a.legs=null;a.spot=null;a.tries=0;a.stuck=0
           if((a.sides=(a.sides||0)+1)<3)return
-          if(wide>9||zone(p)==='in'){a.why='Could not get near '+x+','+y+','+z;return next()}
+          if(wide>9||zone(p)==='in'){a.why='At '+[x,y,z]+' I could not get near it.';if((a.misses??=[]).length<3)a.misses.push(a.why);return next()}
           a.arm=true;return
         }
         if(!there)return
@@ -703,7 +720,7 @@ export function open(s,n,p,a,dt,end,k){
       row.done=Math.max(row.done,(isMachine(t)?Math.floor:Math.ceil)(u*row.parts.length))
       if(u<1)return
       row.done=row.parts.length;p.crouch=0;k.rest(p);s.thingRev=(s.thingRev||0)+1
-      if(a.plate){const b=s.items[a.id];delete b.fixed;if(!p.held)p.held=a.id;else if(!p.heldLeft)p.heldLeft=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(p.held===a.id||p.heldLeft===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now'+(isMachine(row)?bench.untouched(row):''))}}
+      if(a.plate){const b=s.items[a.id];delete b.fixed;const full=p.held||p.heldLeft;if(!full)p.held=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(full)return end(true,'Made “'+row.name+'” ('+row.id+'). It stands on the floor beside me, since I hold the '+(byId(s,full)?.name||full)+(isMachine(row)?bench.untouched(row):''));if(p.held===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now'+(isMachine(row)?bench.untouched(row):''))}}
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled'+bench.untouched(row):big?'big enough to ride':'small enough to hold'))
     }
     case 'fire':{
@@ -758,11 +775,11 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,'Got off')
     }
     case 'sitdown':{
-      const u=ease(clamp(a.t/.7,0,1));p.ground=true;p.crouch=.62*u;p.joints={leftHip:0};k.rest(p)
+      const u=ease(clamp(a.t/.98,0,1));p.ground=true;p.crouch=.62*u;p.joints={leftHip:0};k.rest(p)
       if(u===1&&a.t>(a.seconds||.8))return end(true,'Sitting on the ground')
       return
     }
-    case 'getup':{const u=ease(clamp(a.t/.6,0,1));p.crouch=.62*(1-u);p.ground=false;k.rest(p);if(u===1)return end(true,'Standing');return}
+    case 'getup':{const u=ease(clamp(a.t/.69,0,1));p.crouch=.62*(1-u);p.ground=false;k.rest(p);if(u===1)return end(true,'Standing');return}
     case 'climb':{
       const t=a.to&&whereIs(s,n,a.to);a.limit=60
       if(!onLadder(s,p)){const at=nearest(s,p,c=>kinds[c[0]].climb);if(!at)return fail('There is no ladder nearby');const q=middle(at[0],0,at[2]);if(dist(p,q)>.5){const there=walk(s,n,p,a,q,.42,dt,k);if(there===false)return fail('Could not get to the ladder');if(!there)return}p.x=q.x;p.z=q.z}
@@ -802,7 +819,7 @@ function nearest(s,p,test,far=14){
 const owned=(s,id)=>Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(id))
 // What somebody finds out when they look closely and touch it. Everything comes from the thing itself.
 function study(s,n,t){
-  if(t.kind==='thing'){const g=byId(s,t.id);if(isMachine(g)){const d=s.work?.devices?.[g.id],now=d?[...machineFacts(g.parts,d.signals,d.chargeJ),...(d.faults||[]).slice(0,3).map(f=>f.text)]:[];return g.name+' ('+g.id+'), '+g.parts.map(p=>p.id+' '+p.kind).join(', ')+'.'+(now.length?' Right now: '+now.join('. ')+'.':'')}return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.on?', and it is running':'')}
+  if(t.kind==='thing'){const g=byId(s,t.id);if(isMachine(g)){const d=s.work?.devices?.[g.id],now=d?[...machineFacts(g.parts,d.signals,d.chargeJ),...(d.faults||[]).slice(0,3).map(f=>f.text)]:[];return g.name+' ('+g.id+'), '+g.parts.map(p=>p.id+' '+p.kind).join(', ')+'.'+(now.length?' Right now: '+now.join('. ')+'.':'')}return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.does.some(d=>['light','motor','drive','fly'].includes(d))?'. It is '+(g.on?'on':'off')+' now, use '+g.name+' at nothing switches it '+(g.on?'off':'on'):g.does.length?'. use '+g.name+' sets it off':'')}
   if(t.kind==='person'){const q=s.people[t.who],m=s.minds[t.who];return t.name+' stands there, '+(q.held?'holding something, ':'')+(q.sense?.wet>.4?'wet from the rain, ':'')+(m?.mood.energy<25?'and looks tired':'and looks awake')}
   if(t.kind==='item'){const f=foods[t.name];return f?'A real '+t.name+', '+f.feel+', it would taste '+tasteText({...f,feel:''}):'It is '+({ball:'a basketball, pebbled rubber, full of air',football:'a football, stitched leather, firm',pen:'a marker pen with ink in it',eraser:'a soft felt eraser',spray:'a spray can, cold metal, it rattles',block:'a wooden block'}[kindOf(t.id)]||'a small thing')}
   if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}

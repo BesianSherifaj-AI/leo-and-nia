@@ -24,15 +24,30 @@ export function writingPose(p,action,weight){
   const flat=action?.nib==='down',low=flat&&action.paperGrip
   const yaw=p.yaw,tool=action?.medium||'marker',profile=nibProfile(tool)
   const tip=add(p.hand,low?local(yaw,-.059,-.042,.108):flat?{x:0,y:-.15,z:0}:local(yaw,0,0,.15))
-  const axis=unit(low?local(yaw,.26,.84,-.48):flat?local(yaw,-.25,.95,-.14):local(yaw,-.30,.14,-.945))
-  const forward=unit(low?local(yaw,-.24,-.12,1):flat?local(yaw,.09,-.96,.25):local(yaw,-.03,.31,.95))
-  const face=low?local(yaw,-.76,-.65,-.11):flat?local(yaw,-.85,.04,-.4):local(yaw,-.8,-.55,.27)
+  if(!flat){
+    // A tripod on the vertical surface. The thumb opposes the index and
+    // middle finger from further up the barrel, across the thumb web.
+    const axis=unit(local(yaw,-.222,.323,-1))
+    const side=cross({x:0,y:1,z:0},axis),up=cross(axis,side)
+    const forward=unit(local(yaw,.06,.552,1))
+    const normal=cross(cross(forward,local(yaw,-.8,-.521,.27)),forward)
+    const pads={}
+    // Offsets include the soft pads between the tip bones and the shaft.
+    for(const [name,x,y,d,r] of [['thumb',.993,.12,.087,.0099],['index',-.508,.862,.063,.0083],['middle',.071,-.997,.048,.010]]){
+      const along=Math.min(profile.length-.004,d),span=profile.radius+r
+      const q=add(add(add(tip,axis,along),side,x*span),up,y*span)
+      pads[name]={...q,weight}
+    }
+    return {...profile,tip,axis,forward,normal,pads,weight,tool,board:true}
+  }
+  const axis=unit(low?local(yaw,.26,.84,-.48):local(yaw,-.25,.95,-.14))
+  const forward=unit(low?local(yaw,-.24,-.12,1):local(yaw,.09,-.96,.25))
+  const face=low?local(yaw,-.76,-.65,-.11):local(yaw,-.85,.04,-.4)
   const normal=cross(cross(forward,face),forward)
   const span=profile.radius+.0065
   const side=cross(axis,forward),up=cross(side,axis)
   const pads={}
   for(const [name,x,y,along] of [['thumb',-.94,-.34,.007],['index',.29,.96,-.004],['middle',.77,-.64,-.007]]){
-    // On older boards the wrist landmark is 150 mm from the surface.
     // The thumb supports the upper barrel behind the index fingertip.
     const distance=low?profile.pinch+along+(name==='thumb'?.018:0):name==='thumb'?.084:name==='index'?.060:.056
     const q=add(add(add(tip,axis,Math.min(profile.length-.004,distance)),side,x*span),up,y*span)

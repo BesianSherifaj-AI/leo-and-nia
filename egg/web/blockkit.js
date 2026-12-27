@@ -18,6 +18,11 @@ export function bindTypes(s){
   known.set(types,true)
 }
 const plain=k=>Object.hasOwn(kinds,k)&&!kinds[k].version&&!kinds[k].hidden
+// A part called door or gate with a wall material as its kind is meant to open.
+export function opening(s,w){
+  const part=/^(door|gate|trapdoor)$/i.exec(String(w?.part||'').trim())?.[1].toLowerCase(),is=part&&resolveBlock(s,w.kind)
+  return is&&resolveBlock(s,part)&&!kinds[is]?.use&&!kinds[is]?.clear&&!['gate','trapdoor'].includes(kinds[is]?.form)?resolveBlock(s,part):null
+}
 export function resolveBlock(s,name){
   if(typeof name==='string'&&name.startsWith('~'))return sampleBlock(kinds,s,name)
   if(plain(name))return name
@@ -87,7 +92,8 @@ function face(s,raw,base={}){
 }
 export function checkBlock(s,d){
   const name=typeof d?.name==='string'?d.name.trim().replace(/\s+/g,' '):''
-  if(!/^[\p{L}\d][\p{L}\d _'-]{0,31}$/u.test(name)||/ v\d+$/i.test(name))fail('Use 1–32 letters, digits, spaces, hyphens or apostrophes. Leave off the version.')
+  if(/ v\d+$/i.test(name))fail('save the name “'+name+'” with a version in it. Versions count by themselves: the same name again makes the next one.')
+  if(!/^[\p{L}\d][\p{L}\d _'-]{0,31}$/u.test(name))fail('use this name. It takes 1–32 letters, digits, spaces, hyphens or apostrophes.')
   if(resolveBlock(null,name)||['air','head','constructor','prototype'].includes(norm(name)))fail(name+' is already a standard or reserved name.')
   const form=norm(d.form??(d.voxels?'carved':d.ref?'custom':'cube')).replace(/^stairs$/,'stair')
   if(!blockForms.includes(form))fail('Unknown form '+form+'. Choose '+blockForms.join(', ')+'.')

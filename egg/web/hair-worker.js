@@ -1,4 +1,4 @@
-import {roots} from './hair-roots.js'
+import {roots,partAt,crown as crownHeight} from './hair-roots.js'
 import {hairline} from './hair-rim.js'
 import {comb,draped,cropped} from './hair-comb.js'
 /* The bake stores millimetres * 32. Expand in a worker so no strand loop
@@ -40,6 +40,13 @@ function bindChains(g,order,chains){
     for(let l=0;l<nodes;l++)for(let c=0;c<3;c++){
       const f=(k-1)*l/(nodes-1),a=Math.floor(f),b=Math.min(k-1,a+1)
       rest[(j*nodes+l)*3+c]=(xyz[(index*k+a)*3+c]*(1-f+a)+xyz[(index*k+b)*3+c]*(f-a))/32000
+    }
+    // The solver uses eight links. Seat the front guides just ahead of
+    // its shoulder cap so two adjacent links do not alternate contacts
+    // when the actor is standing completely still.
+    if((info[4*index]&12)===12)for(let l=3;l<nodes;l++){
+      const a=3*(j*nodes+l),drop=-rest[a+1]
+      if(drop>.1&&drop<.24)rest[a+2]=Math.max(rest[a+2],Math.min(.081,(drop-.125)*1.7))
     }
     let far=0,next=order[0]
     const stride=k*3,base=index*stride,mid=3*(k>>1),end=stride-3
@@ -101,9 +108,14 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
     const fill=style==='long'||style==='fringe'
       ?.049*clamp((Math.abs(xyz[root]-140)-150)/950,0,1):long?.058:.052
     const liftScale=long&&layered?1.025+(back?.019:0):cropped(style)&&layered?1.033+.005*crown:(headwear?.012:fill)*crown+(back?rear:part?(xyz[root+2]<800?1.022:1.011):i<1920?1.020:1.012)
+    // Cover the convex parietal area between sampled rows without
+    // raising the part, the forehead or the nape.
+    const arched=clamp((xyz[root+1]-300)/1340,0,1)
+    const ridge=long&&!headwear&&layered
+      ?.083*arched*clamp((Math.abs(xyz[root])-530)/750,0,1):0
     for(let c=0;c<3;c++){
       const p=xyz[root+c],lift=xyz[root+3+c]-p
-      scalp[i+c]=(p*liftScale+.018*lift)/32000
+      scalp[i+c]=(p*(liftScale+ridge)+.018*lift)/32000
     }
   }
   // The frozen forehead and sideburns are in the bake. Only the
@@ -169,6 +181,8 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
     }
     attr[4*i+3]=facial?128:(flags&4?128:0)+Math.floor(info[idx*4+2]/2)
     if(layered&&!long&&!shell)attr[4*i+3]=Math.floor(127*edge)
+    // Reserve one unused edge value for shoulder contacts on long cuts.
+    if(layered&&long&&(flags&8))attr[4*i+3]=(flags&4?128:0)+124
     for(let l=0;l<k;l++){
       const t=l/(k-1),u=t*end*(k-1),a=Math.floor(u),b=Math.min(k-1,a+1)
       const f=u-a,env=Math.sin(t*Math.PI),wave=Math.sin(fine+8*t),wiggle=Math.sin(phase+t*(long?16:6))
@@ -204,6 +218,14 @@ export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
         stroke[j]+=32*lift*X/100
         stroke[j+1]+=32*lift*h/110
         stroke[j+2]+=32*lift*d/130
+      }
+      if(layered&&long&&!headwear&&t<.28){
+        // Lay the roots against the same meridian used by the scalp
+        // strip. Ease back into the sculpted banks beyond 15 mm.
+        const j=3*l,z=stroke[j+2]/32,x=stroke[j]/32,dx=Math.abs(x-partAt(z))
+        const w=clamp((z+22)/25,0,1)*clamp((90-z)/8,0,1)*clamp((40-dx)/25,0,1)
+        const target=crownHeight(z)+1.79+.37*wave+.28*wiggle-.0021*dx*dx
+        stroke[j+1]+=w*(target*32-stroke[j+1])
       }
       if((style==='cap'||headwear)&&!facial&&stroke[3*l+1]>640){
         // A compressed ellipsoid leaves clearance under the stitched crown.

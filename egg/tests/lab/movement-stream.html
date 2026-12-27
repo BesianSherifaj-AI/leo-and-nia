@@ -1,0 +1,104 @@
+<!doctype html><meta charset="utf-8">
+<title>Movement replay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../web/live.css">
+<link rel="stylesheet" href="../../web/stagecast.css">
+<link rel="stylesheet" href="../../web/broadcast.css">
+<body>
+<script type="module">
+// Run the stream renderer and its actual automatic director with a local
+// snapshot connection. The replay cannot connect to the running Egg.
+const params=new URLSearchParams(location.search)
+for(const [k,v] of Object.entries({sound:0,fps:30,quality:'medium'}))params.set(k,v)
+history.replaceState(null,'','?'+params)
+const html=await (await fetch('../../web/live.html')).text()
+document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML
+
+const realRAF=window.requestAnimationFrame.bind(window)
+window.requestAnimationFrame=fn=>{
+ if(fn.name==='frame'&&String(fn).includes('directorView')){window.replayTick=fn;return 0}
+ return realRAF(fn)
+}
+const get=window.fetch.bind(window)
+window.fetch=(url,...rest)=>{
+ if(url==='/api/connect')return Promise.resolve(new Response(JSON.stringify({role:'view',url:'fixture'})))
+ if(typeof url==='string'&&url.startsWith('/api/'))throw Error('Unexpected API call')
+ return get(typeof url==='string'&&url.startsWith('/models/')?new URL('../../web'+url,import.meta.url):url,...rest)
+}
+window.WebSocket=class{
+ readyState=1
+ constructor(url){
+  if(url!=='fixture')throw Error('Only a local fixture is allowed')
+  window.stub=this
+  setTimeout(async()=>{
+   const {streamWorld}=await import('./stream-world.mjs')
+   const {activity}=await import('./movement-live.mjs')
+   const key=new URLSearchParams(location.search).get('test')
+   const a=window.trial=['day','evening'].includes(key)?streamWorld(key):activity(key)
+   this.onopen();this.publish(true)
+  })
+ }
+ publish(full=false){
+  const s=trial.s
+  this.onmessage({data:JSON.stringify({full,snap:full?s:{time:s.time,minds:s.minds,people:s.people,items:s.items,gear:s.gear,caption:s.caption},sheets:{wall:[]}})})
+ }
+ send(){}
+ close(){}
+}
+await import('../../web/live.js')
+while(!window.egg?.room.live)await new Promise(realRAF)
+
+ const {room,scene,director}=egg,{s}=trial
+ room.view=()=>s
+ const wait=()=>new Promise(requestAnimationFrame)
+ await scene.ready
+ for(let i=0;i<900;i++){
+  scene.render(s,'Orbit',1/30)
+  if(['Nia','Leo'].every(n=>s.people[n].away||scene.bodyReady(n)))break
+  if(i===899)throw Error('body load')
+  await wait()
+ }
+ await scene.picture.settled()
+ const {protectedAreas}=await import('../../web/framing.js')
+ const set=scene.setShot,draw=scene.render
+ let shot,rendered=0,counter=0,last=-1,over=0,high=0,hidden=0,moves=0,bottom=0,spoken=0,at,x,y,clips=0
+ scene.render=(s,lens,dt)=>{rendered++;draw(s,lens,dt)}
+ scene.setShot=Object.assign(v=>{shot=v;set(v)},set)
+ const rect=id=>{const el=document.getElementById(id),r=el.getBoundingClientRect()
+  return el.hidden||!r.width||getComputedStyle(el).visibility==='hidden'?null:[r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight]}
+ const intersects=(a,b)=>a&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1]
+ const start=performance.now()+40,marks=[],motion=[]
+ window.advance=async stop=>{
+  for(;counter<stop*30;){
+   trial.step(2);counter++
+   if(counter%15===1)stub.publish()
+   replayTick(start+counter*1000/30)
+   if(rendered!==counter)throw Error('dropped render '+counter+' / '+rendered)
+   const caption=document.getElementById('caption'),on=caption.classList.contains('on')
+   const a=on&&rect('caption'),b=rect('goal')
+   const areas=protectedAreas(s,scene.project,innerWidth/innerHeight)
+   if(areas.some(r=>intersects(a,r)||intersects(b,r)))over++
+   if(on){
+    spoken++
+    if(!a)hidden++
+    else{
+     if(caption.scrollHeight>caption.clientHeight+1)clips++
+     if(a[1]>=2/3)bottom++
+     if(at===s.caption.at&&(Math.abs(a[0]-x)>.005||Math.abs(a[1]-y)>.005)){moves++;if(motion.length<5)motion.push([counter,x,y,a[0],a[1]])}
+     at=s.caption.at;x=a[0];y=a[1]
+    }
+   }
+   if(shot?.pos.y>=1.7)high++
+   if(shot&&shot.cut!==last){last=shot.cut;marks.push([counter,last,shot.type,shot.subject,shot.pos.y.toFixed(2)])}
+   if(counter%8===0)await wait()
+  }
+  await wait()
+  return {counter,rendered,marks,motion,over,high,hidden,clips,moves,bottom,spoken,rate:Math.round(counter*1000/(performance.now()-start))}
+ }
+ let info={}
+window.lab={
+  async step(seconds=0){info=await advance(counter/30+seconds);return info},
+  info:()=>info
+}
+document.title='ready'
+</script>

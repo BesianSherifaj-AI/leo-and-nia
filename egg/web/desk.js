@@ -62,7 +62,7 @@ export function chairPlace(u){
 export function createDesk({holder,keep}){
   const main=monitor(keep,1920,1080),side=monitor(keep,540,960),desktop=createDesktop(main.image)
   const mean=new T.Color('#405573'),light=new T.PointLight(0xb6d5ff,.08,1.45,2)
-  const lamp=new T.PointLight(0xffce92,.09,1.24,2)
+  const lamp=new T.PointLight(0xffdcb4,.09,1.24,2)
   light.position.set(0,1.10,.005);lamp.position.set(.405,1.409,.074);holder.add(light,lamp)
   holder.userData.screenMean=mean
   let press,led,last,sideKey,chair,aside,reading=false,nextRead=-1

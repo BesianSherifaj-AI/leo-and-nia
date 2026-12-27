@@ -1,4 +1,6 @@
 // Six volt modules. Mechanical input is local X. Fluid ports point along Z.
+// The original wheel shaft stays at the centre for saved couplings.
+export const hubs=new Set(['wheel','tyre','windWheel','waterWheel','propeller','rotor','winch','drill','saw','gear','generator'])
 export const motors=new Set(['motor','smallMotor','geared','stepper','servo'])
 export const lights=new Set(['lamp','bulb','strip','spot','laser','signal','neon'])
 export const displays=new Set(['screen','pixels','segments'])

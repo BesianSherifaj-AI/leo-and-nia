@@ -35,7 +35,7 @@ void main(){
   if(z>min(clip.y*.99,80.)){gl_FragColor=vec4(1.,z,0.,1.);return;}
   vec3 n=normalize(cross(slope(p,uv,vec2(px.x,0.)),slope(p,uv,vec2(0.,px.y))));
   vec3 v=ortho?vec3(0.,0.,1.):normalize(-p);
-  float radius=clamp(z*.083,.075,.44);
+  float radius=clamp(z*.083,.03,.44);
   float span=clamp(radius/(2.*px.y*projection.y*(ortho?1.:z)),4.,92.);
   // A fixed interleaved pattern has no temporal noise or history trails.
   float j=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));

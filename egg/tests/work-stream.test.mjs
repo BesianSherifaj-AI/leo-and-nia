@@ -6,6 +6,7 @@ import {activeApp,createLife,named} from '../web/life.js'
 import {compile,siteReading,siteView} from '../web/agent.js'
 import {applyAttention} from '../web/attention.js'
 import {responds} from './lab/mind_game.mjs'
+import {checkMarks} from '../web/checkMarks.js'
 import {workStream} from '../web/workStream.js'
 
 {
@@ -16,7 +17,7 @@ import {workStream} from '../web/workStream.js'
   put(s,0,5,3,['stone']) // Another project.
   assert.match(siteReading(s,site),/count 3, including 1 door or gate cell and 1 clear or window cell.*0 columns/)
   put(s,-2,5,3,['stone'])
-  assert.match(siteView(s,site),/below a solid block in 1 column\./)
+  assert.match(siteView(s,site),/blocks under cover in 1 column\./)
   put(s,-2,2,3,['stone'])
   assert.match(siteReading(s,site),/0 columns/)
 }
@@ -34,6 +35,20 @@ import {workStream} from '../web/workStream.js'
   for(let index=0;index<3;index++)stream.take({piece:'stroke',index,stroke})
   assert.equal(a.ops.length,48)
   assert.throws(()=>stream.finish({strokes:[stroke,stroke,stroke]}),/48 strokes/)
+}
+{
+  // A face in a residents own notation. The mark that is already on the sheet
+  // and the finished answer are the same drawing, however it was written.
+  const s=createWorld(),a={log:[]},stream=workStream(s,'Leo',a,'stroke')
+  const face={d:'circle cx 95 cy 45 r 30',color:'peachpuff',step:{},group:[{d:'circle cx 95 cy 45 r 30',fill:'peachpuff'},{d:'path d M 78 34 Q 84 30 90 34'},{d:'ellipse cx 84 cy 40 rx 5 ry 3.5'}]}
+  const row={strokes:[structuredClone(face),{d:'path d="M10 10L20 20"'}]}
+  stream.take({piece:'stroke',index:0,stroke:structuredClone(face)})
+  assert.equal(stream.started,true)
+  checkMarks(row,'Leo')
+  assert.doesNotThrow(()=>stream.finish(row))
+  const other=workStream(createWorld(),'Leo',{log:[]},'stroke')
+  other.take({piece:'stroke',index:0,stroke:structuredClone(face)})
+  assert.throws(()=>other.finish({strokes:[{d:'M1 1L2 2'}]}),/changed after the first mark/)
 }
 
 {

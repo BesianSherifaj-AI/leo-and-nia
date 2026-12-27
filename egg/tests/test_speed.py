@@ -85,6 +85,31 @@ class QuickTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.turn({"quick": {"take": "orange"}}, full=True)
 
+    def test_a_short_answer_can_open_a_project_and_leaves_it_open(self):
+        # A live run answered a cottage with one step aside, the short form had no project in it.
+        order = "Build a walk-in garden cottage outside."
+        for must, kind in ((True, "order"), (False, "yes")):
+            r = self.turn(dict(quick={"start": "outside build"}, reply="On my way."), must=must, text=order,
+                          options=["nothing", "draw", "outside build"])
+            self.assertEqual((r["kind"], r["finished"]), (kind, False))
+            self.assertEqual(r["steps"], [dict(do="start", activity="outside build", idea=order)])
+        with self.assertRaises(ValueError):
+            self.turn(dict(quick={"start": "flying"}), text=order, options=["draw"])
+
+    def test_using_a_thing_on_itself_or_the_ground_is_using_it(self):
+        for at in ("ground", "base", "Itself", "nothing"):
+            raw = dict(steps=[dict(do="use", what="base", at=at)], then="keep going")
+            with patch.object(inference, "room", return_value=48000), patch.object(inference, "decide", return_value=raw):
+                r = life.think("act", dict(BASE, usable=["base"], small=["base"], task="Make a lamp"))
+            self.assertEqual(r["steps"][0]["at"], "nothing")
+
+    def test_line_breaks_escaped_twice_are_line_breaks(self):
+        import ability_place
+        self.assertEqual(ability_place.route(dict(program="place('stone',1,0,1)\\nplace('stone',2,0,1)")),
+                         "place('stone',1,0,1)\nplace('stone',2,0,1)")
+        text = 'print("a (b)\\n")'
+        self.assertEqual(ability_place.route(dict(program=text)), text)
+
     def test_speech_silence_private_cues_and_authority(self):
         for must in (True, False):
             r = self.turn(dict(quick={"look": "Nia"}, reply="[nod]", when="after"), must=must)

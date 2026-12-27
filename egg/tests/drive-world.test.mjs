@@ -18,7 +18,9 @@ function standIn(){
   const startRadio=radio[0].splice(0,1)
   radio[1].push({op:'use',ref:'Shell',id:'grip',at:[0,-.02,0],size:[.22,.02,.12]},
     {op:'connect',links:[['case.mount','grip.mount']]})
-  const edits=[shell,startRadio,...radio,...batches('Cart',carData()),[{op:'list',what:'devices'}],
+  // Fabrication now leaves the computer open. This driver chooses to carry
+  // each finished object away before starting the next desk session.
+  const edits=[shell,startRadio,...radio,null,...batches('Cart',carData()),null,[{op:'list',what:'devices'}],
     view=>{
       const id=view.summary.match(/\b(t\d+) Cart by Leo\b/)?.[1]
       assert.ok(id,'Built cart missing from the device list')

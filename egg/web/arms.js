@@ -109,7 +109,7 @@ function fingers(body,key,sign,f,n,palm){
       d.lastSpread=spread
       if(d.name==='Thumb'){
         for(const a of d.joints)a.bone.quaternion.copy(a.q).slerp(a.open,spread).slerp(a.closed,c)
-        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1||!!motor.phone)
+        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1||!!motor.phone||motor.nib?.board)
         continue
       }
       const [base,mid,tip]=d.joints
@@ -153,9 +153,10 @@ function makeArm(body,side,sign,leg){
   const aDir=vec(),bDir=vec(),bend=vec(),handDir=vec(),palmN=vec(),goal=vec(),glide=vec()
   const parentQ=quat(),clavQ=quat(),upperQ=quat(),lowerQ=quat(),handQ=quat(),inv=quat()
   const right=vec(),back=vec(),unit=vec(),lastPole=vec(),lastHand=quat()
-  let posed=false
+  let posed=false,wasRelaxed=false,release=1,poleRate=0
+  const chain=[clav,upper,lower,hand],from=chain.map(()=>quat()),fromClav=vec()
   const hip=vec(),knee=vec(),candidate=vec(),best=vec(),trial=vec()
-  let scale,a,b,hint,supination,swing,resting,keys,picking,bellows,quiet,prevRoll=0,prevUpper=0
+  let scale,a,b,hint,directed,supination,swing,resting,keys,picking,bellows,quiet,prevRoll=0,prevUpper=0
 
   function solve(end,length,dt){
     axis.subVectors(end,socket)
@@ -216,7 +217,12 @@ function makeArm(body,side,sign,leg){
       if(tmp.lengthSq()>.01){
         tmp.normalize()
         const angle=Math.atan2(bend.crossVectors(tmp,pole).dot(axis),tmp.dot(pole))
-        pole.copy(tmp).applyAxisAngle(axis,clamp(angle,-7.5*dt,7.5*dt))
+        // Brake as the bend plane reaches its goal. A change of pole or
+        // obstacle sample can otherwise reverse the elbow in one tick.
+        const speed=clamp(angle/(dt+(directed?0:.012)),-7.5,7.5)
+        const brake=directed?640:118
+        poleRate+=clamp(speed-poleRate,-brake*dt,brake*dt)
+        pole.copy(tmp).applyAxisAngle(axis,poleRate*dt)
       }
     }
     joint.copy(socket).addScaledVector(axis,along).addScaledVector(pole,radius)
@@ -225,7 +231,19 @@ function makeArm(body,side,sign,leg){
   return (p,dt)=>{
     const point=sign>0?p.hand:p.left
     hint=p.elbows?.[side]
+    directed=finite(p.goals?.[side+'Elbow'])
     const motor=p.motor?.[side],j=p.joints,held=sign>0?p.held:p.heldLeft||(p.brace===side&&p.held)
+    // The fitted body relaxes each free arm after IK. On the first frame
+    // of work inherit that actual pose instead of jumping back to the
+    // last solver target. Finish the handoff before the first contact.
+    const free=!held&&!hint&&!p.ground&&!p.ride&&!p.crouch&&!p.motor?.instrument&&
+      !motor?.busy&&!p.goals?.[side]&&!p.gesture?.[side]&&!p.held&&!p.heldLeft&&!p.brace
+    if(wasRelaxed&&!free&&dt){
+      release=0
+      fromClav.copy(clav.position)
+      for(let i=0;i<chain.length;i++)from[i].copy(chain[i].quaternion)
+    }
+    wasRelaxed=free&&((p.motor?.pose?.stance||0)>.4||!!p.motor?.approach)&&!!(body.model?.userData?.fit?.studio||body.settle)
     // A freely swinging elbow tracks near the ribs, with room for the loaded arm.
     swing=held||motor?.busy||hint||p.gesture?.[side]||p.goals?.[side]?0:clamp(p.motor?.drive||0)
     bellows=p.motor?.instrument==='accordion'?motor?.keyed:0
@@ -233,7 +251,7 @@ function makeArm(body,side,sign,leg){
     keys=motor?.keyNormal?.y===-1?motor.keyed||0:0
     resting=held||motor?.busy||hint||p.gesture?.[side]||p.goals?.[side]?0:1
     supination=clamp(motor?.normal?.y||0)
-    const yaw=(p.yaw||0)+(j?.torsoYaw||0)*rad+(p.motor?.turn||0)
+    const yaw=(p.yaw||0)+(p.motor?.approach?.yaw||0)+(j?.torsoYaw||0)*rad+(p.motor?.turn||0)
     right.set(Math.cos(yaw)*sign,0,Math.sin(yaw)*sign);back.set(-Math.sin(yaw),0,Math.cos(yaw))
     const parent=clav.parent.matrixWorld
     parent.decompose(tmp,parentQ,unit);scale=unit.y
@@ -353,13 +371,21 @@ function makeArm(body,side,sign,leg){
     // Rotate the clavicle toward the wrist, then translate its base for any remaining
     // difference between the engine's anthropometry and this rig. Never scale a link.
     axis.subVectors(goal,socket)
-    const excess=Math.max(0,axis.length()-a-b+.002*scale)
+    // A vertical stroke needs room to steer the point with the elbow.
+    // Reserve 62 degrees of flexion and share the reach with the clavicle.
+    const board=motor?.nib?.board?motor.nib.weight:0
+    const full=a+b-.002*scale
+    const reach=board?full+board*(Math.sqrt(a*a+b*b+2*a*b*Math.cos(62*rad))-full):full
+    const extension=axis.length()-reach
+    const ramp=(.004+.026*swing)*scale
+    const excess=extension>ramp?extension:Math.max(0,extension+ramp)**2/(4*ramp)
     clavDir.multiplyScalar(width).addScaledVector(axis.normalize(),excess).normalize()
     socket.copy(base).addScaledVector(clavDir,width)
     glide.subVectors(goal,socket)
     // Near extension, a millimetre of wrist travel can snap the elbow straight.
     // Engage the shoulder gradually over the last few centimetres of reach.
-    const extra=glide.length()-a-b+.002*scale,range=(.004+.074*clamp((p.crouch||0)/.085))*scale
+    const crouch=p.motor?.approach?.crouch??p.crouch??0
+    const extra=glide.length()-reach,range=(.004+.024*swing+.074*clamp(crouch/.085))*scale
     const shift=extra>range?Math.min(extra,.115*scale):Math.max(0,extra+range)**2/(4*range)
     glide.normalize().multiplyScalar(shift);socket.add(glide)
     glide.y+=glideY
@@ -399,6 +425,17 @@ function makeArm(body,side,sign,leg){
       const u=Math.atan2(inv.x*upperAxis.x+inv.y*upperAxis.y+inv.z*upperAxis.z,inv.w)
       prevUpper=unwrap(2*u,prevUpper)
       upperTwist.quaternion.setFromAxisAngle(upperAxis,-.40*releaseTwist(prevUpper)).multiply(rest[upperTwist.name].q)
+    }
+    if(release<1){
+      // Lift the forearm with the guitar, finishing by the first pluck
+      // even when the score gives a shorter approach.
+      const guitar=p.motor?.instrument==='guitar'&&motor?.keyed!=null
+      const duration=guitar?.23:p.motor?.approach?.12:.142
+      release=dt?Math.min(1,release+dt/duration):1
+      if(guitar)release=Math.max(release,motor.keyed)
+      const weight=p.motor?.approach?(1-release)**2:1-release*release*(3-2*release)
+      clav.position.lerp(fromClav,weight)
+      for(let i=0;i<chain.length;i++)chain[i].quaternion.slerp(from[i],weight)
     }
     poseDigits(pads?{...motor,pads,phone:true}:motor,j,held,handQ,target,scale)
   }

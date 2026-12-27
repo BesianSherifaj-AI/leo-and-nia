@@ -27,7 +27,7 @@ globalThis.fetch=async r=>{
 
 const fallback={createHead:null,createHair:null,skinMaterial:null}
 const find=(b,n)=>b.meshes.find(m=>m.name===n)
-function checkEyes(b){
+function checkEyes(b,globes=true){
   const {head,eye_l,eye_r}=b.bones
   const bind=bone=>new Vector3().setFromMatrixPosition(
     b.skeleton.boneInverses[b.skeleton.bones.indexOf(bone)].clone().invert())
@@ -36,6 +36,20 @@ function checkEyes(b){
   assert.ok(Math.abs(width/eye_l.position.distanceTo(eye_r.position)-b.skeleton.headScale)<1e-4)
   assert.deepEqual(head.scale.toArray(),[1,1,1])
   assert.equal(b.skeleton.headDrop,0)
+  // The visible globe turns around its joint and stays behind the lids. A bind
+  // taken from the body once pushed Nia's eyes 5 mm out of their sockets.
+  const v=new Vector3()
+  for(const eye of globes?[eye_l,eye_r]:[]){
+    const c=eye.getWorldPosition(new Vector3()),lo=new Vector3(1,1,1).multiplyScalar(1e3),hi=lo.clone().negate()
+    for(const m of b.head.meshes.filter(m=>m.material.name==='Eye'&&!m.userData.far)){
+      for(let i=0;i<m.geometry.attributes.position.count;i++){
+        m.getVertexPosition(i,v).applyMatrix4(m.matrixWorld)
+        if(v.distanceTo(c)<.03){lo.min(v);hi.max(v)}
+      }
+    }
+    const off=lo.add(hi).multiplyScalar(.5).distanceTo(c)
+    assert.ok(off<.0006,b.who+' eye globe is '+(off*1e3).toFixed(2)+' mm from its joint')
+  }
 }
 
 test('desk and piano contacts use the actual fingertip markers on both fitted rigs',async()=>{
@@ -449,7 +463,7 @@ test('a custom head inherits fitted eye spacing without a temporary collar',asyn
     })
     assert.equal(prepared,b.root)
     assert.ok(!find(b,'Near_CollarSkin')&&!find(b,'Far_CollarSkin'))
-    checkEyes(b)
+    checkEyes(b,false)
     b.dispose()
   }
 })

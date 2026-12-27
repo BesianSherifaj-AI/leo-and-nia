@@ -1,7 +1,7 @@
 // A viewer owns its edit. Nothing here is written to a resident or the world.
-import {activity,angleKey,anchor,candidates,refuge,refresh,reveal} from './shots.js'
+import {activity,angleKey,anchor,candidates,coverage,refuge,refresh,reveal} from './shots.js'
 import {songBeat} from './stagebeat.js'
-import {background,body,distance,fov,mix,safe,side,within} from './framing.js'
+import {background,body,distance,fitWork,fov,mix,safe,side,within} from './framing.js'
 export {hidden,barred} from './framing.js'
 
 export function lensOf(s,view,subject){
@@ -15,7 +15,7 @@ const endings={draw:'paper',computer:'screen',music:'wide',guitar:'medium',drums
   cook:'hands',build:'crane',workshop:'medium',football:'wide',dance:'wide',walk:'window'}
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
 const present=p=>p&&!p.away&&!p.hidden
-const caption=s=>s.caption&&s.time>=s.caption.at&&s.time<s.caption.until?s.caption:null
+const caption=s=>s.caption&&s.time+1e-6>=s.caption.at&&s.time<s.caption.until?s.caption:null
 
 // The public playhead runs in seconds. Word offsets, when supplied, are
 // [start, first letter, letter count, end] or {start,end,strong}.
@@ -92,8 +92,8 @@ function operator(s,v,t,dt,length,last,focusOn){
     if(p)at=[p.x,p.y,p.z]
   }
   if(distance(at,v.aim)>1.15)return
-  const u=ease(t/length),slow=v.type==='screen'?0:v.type==='gallery'||v.type==='valley'?1:v.detail?.34:1
-  v.aim=mix(v.aim,at,1-Math.exp(-dt*(v.hand?7:5)))
+  const u=ease(t/length),slow=v.type==='screen'||v.type==='reverse'||v.interview&&v.mm<=41?0:v.type==='gallery'||v.type==='valley'?1:v.detail?.34:1
+  v.aim=mix(v.aim,at,1-Math.exp(-dt*(v.mode==='travel'?13:v.hand?10:8)))
   const reverse=v.sign,arc=reverse*slow*u*(v.type==='valley'?.36:v.type==='crane'?.21:.035)
   const move=v.type==='crane'?1.48*u:Math.sin(t*1.62)*.003*ease(t)*slow
   const target=frame.target
@@ -101,13 +101,33 @@ function operator(s,v,t,dt,length,last,focusOn){
   const dx=v.pos[0]-v.target[0],dz=v.pos[2]-v.target[2],push=1-u*slow*(v.type==='close'?.045:.069)
   const pos=[target[0]+(dx*Math.cos(arc)-dz*Math.sin(arc))*push,
     v.pos[1]+move+(v.aim[1]-v.origin[1])*.72,target[2]+(dx*Math.sin(arc)+dz*Math.cos(arc))*push]
+  if(v.interview){
+    const floor=cast[0].p.y||0
+    // Follow a sitter down, including the last part of the chair transition.
+    // Stopping a push at an obstruction must not tilt the shot over the eyes.
+    const ceiling=target[1]+Math.hypot(pos[0]-target[0],pos[2]-target[2])*.20
+    pos[1]=Math.min(floor+1.65,ceiling,Math.max(floor+1.25,pos[1]))
+  }
   frame.pos=pos
-  if(!safe(s,frame,previous)){
+  frame.mm=v.mm;frame.fov=v.fov
+  if(v.mode==='ground'){
+    frame.mm*=1+.32*ease(Math.min(1,(cast[0].p.crouch||0)/.62))
+    frame.fov=fov(frame.mm)
+  }
+  fitWork(s,frame)
+  if(!safe(s,frame,previous,!!previous)){
     // Stop the dolly at the last safe mark. Only cut away if that sightline
     // itself has disappeared, for example behind a freshly laid wall.
     if(!previous)return
     frame.pos=previous
-    if(!safe(s,frame))return
+    if(!safe(s,frame,null,true)){
+      // The subject can sit into a tighter frame during a take. Open
+      // the lens before abandoning that side of the conversation.
+      if(!v.interview||frame.mm<=35)return
+      frame.mm=Math.max(35,frame.mm*.9);frame.fov=fov(frame.mm)
+      if(!safe(s,frame,null,true))return
+      v.mm=frame.mm;v.fov=frame.fov
+    }
   }
   const a=frame.pos,d=distance(a,target)||1
   const depth=p=>((p[0]-a[0])*(target[0]-a[0])+(p[1]-a[1])*(target[1]-a[1])+(p[2]-a[2])*(target[2]-a[2]))/d
@@ -136,7 +156,7 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     if(seen!=null&&done&&done.id!==tray){urgent={kind:'print',who:done.by};eventAt=clock}
     tray=done?.id;seen=newest
     if(voice.who)said=clock
-    if(clock<scan&&!skip&&!urgent&&present(s.people[winner])&&reply===voice.who)return
+    if(clock<scan&&!skip&&!urgent&&present(s.people[winner])&&reply===voice.who&&!s.minds?.[winner]?.doing?.finished)return
     scan=clock+.12;reply=voice.who
     const light=s.sky&&[s.sky.weather,Math.floor(s.sky.hour/3)].join('/')
     if(sky&&light!==sky)lightAt=clock
@@ -174,10 +194,13 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     }
     for(const [n,a] of scores)if(!present(s.people[n]))a.away=true
     if(!winner)return
-    const members=conversation(s,winner,names,axis?.slice(0,2),!!voice.who||clock-said<5||scores.get(winner).k==='talk')
+    const members=conversation(s,winner,names,axis?.slice(0,2),!!voice.who||clock-said<5||names.some(n=>scores.get(n).k==='talk'))
     if(members.join('/')!==group.join('/')){
       group=members;changed=true;pending=null
-      if(!axis||!axis.slice(0,2).every(n=>group.includes(n)))axis=null
+      if(!axis||!axis.slice(0,2).every(n=>group.includes(n))){
+        axis=null
+        if(shot){shot.axis=null;if(shot.frame)shot.frame.axis=null}
+      }
     }
   }
 
@@ -191,7 +214,7 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     if(!present(s.people[name]))return {}
     const k=activity(s,name),key=name+'/'+k,index=counts.get(key)||0
     if(group.length&&!want){
-      want=changed||!axis?'two':reaction?['bust','close'][serial%2]:['bust','close','medium','bust','close','reverse','medium'][serial%7]
+      want=changed||!axis?'two':reaction?['bust','close'][serial%2]:['bust','close','reverse','bust','two','close','bust','close','reverse'][serial%9]
       if(want===shot?.type)want=want==='close'?'bust':'close'
     }else if(!want&&clock-said>24&&(serial%9===7||lightAt>since)&&!work.has(k))want='window'
     if(skip&&!group.length&&!work.has(k))want=serial%2?'close':'medium'
@@ -205,20 +228,30 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     let v=job.choice||job.special
     if(v&&job.choice&&!preview){
       v=refresh(s,v)
-      if(!v||v.name&&!present(s.people[v.name])||!safe(s,v)){pending=null;return}
+      if(!v||v.name&&!present(s.people[v.name])||!safe(s,v)){
+        pending=null
+        if(immediate)return choose(s,voice,true)
+        return
+      }
     }
     if(!v&&job.it){
       const start=performance.now()
       for(let i=0;i<72;i++){
         const q=job.it.next()
         if(q.done){v=job.back||job.reserve;break}
-        const a=q.value,key=angleKey(a)
+        const a=q.value
+        fitWork(s,a)
+        const key=angleKey(a)
         if(job.back&&a.type!==job.back.type){v=job.back;break}
         if(!safe(s,a)){
           if(!immediate&&performance.now()-start>.14)return
           continue
         }
-        if(clock-(history.get(key)??-200)>=180){
+        // Return to a clear view of the cook's hands when looking down.
+        // Some stations have just one angle that also fits the pot.
+        const repeat=a.counter&&a.interview&&a.aspect>=1&&job.options.want!=='reverse'&&a.cast[0].pitch<-.35?12:
+          a.interview?(a.type==='two'?20:30):180
+        if(clock-(history.get(key)??-200)>=repeat){
           if(background(a)&&job.options.k!=='watch'){
             job.back??=a
             if(!immediate&&performance.now()-start>.14)return
@@ -227,7 +260,7 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
           v=a;break
         }
         job.reserve??=a
-        if(!a.detail){
+        if(!a.detail&&!a.interview){
           for(const tilt of [.145,-.14,.265,-.25,.4]){
             const pos=a.pos.slice()
             pos[1]+=distance(a.pos,a.target)*tilt
@@ -236,7 +269,7 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
           }
           if(v)break
         }
-        if(!a.detail&&a.mm>50){
+        if(!a.detail&&a.type!=='two'&&a.mm>50){
           const medium={...a,type:a.type==='close'?'bust':a.type,mm:Math.round(a.mm*.77)}
           medium.fov=fov(medium.mm)
           if(!history.has(angleKey(medium))&&safe(s,medium)){v=medium;break}
@@ -272,9 +305,9 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     if(scores.has(v.name))scores.get(v.name).shown=clock
     if(group.length&&v.name!==voice.who)lastListener=v.name
     const origin=anchor(v)
-    shot={...v,origin,aim:origin,sign:serial%2?-1:1,fov:v.fov||fov(v.mm)}
+    shot={...v,origin,aim:origin,requestedMode:coverage(s,v.name),sign:serial%2?-1:1,fov:v.fov||fov(v.mm)}
     const short=v.detail||['wide','group','two','crane','window','reverse'].includes(v.type)
-    length=v.type==='gallery'?4.8:v.type==='valley'?7.8:job.reaction?2.72:v.type==='two'||v.type==='group'?5.32:short?2.52:lengths[serial%lengths.length]+2.1
+    length=v.type==='valley'?7.8:job.reaction||short?5.32:lengths[serial%lengths.length]
     since=clock;serial++;last=null;urgent=null;skip=false;changed=false
   }
 
@@ -282,16 +315,30 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     if(!s.people)return 'Orbit'
     clock+=dt
     const voice=speech(s,dt)
-    if(voice.who&&reply!==voice.who)eventAt=clock
+    const newVoice=voice.who&&reply!==voice.who
+    if(newVoice)eventAt=clock
     watch(s,dt,voice)
     if(!winner){shot=last=pending=null;return 'Orbit'}
-    const t=clock-since,ready=t>=2.5&&clock-gestureAt>.52
+    const mode=coverage(s,winner)
+    if(mode&&shot&&mode!==shot.mode&&mode!==shot.requestedMode){
+      shot=last=pending=null
+    }
+    const t=clock-since,ready=t>=5-1e-7&&clock-gestureAt>.52
     const resized=shot&&Math.abs(shot.aspect-ratio())>.08
     const cue=changed||resized||urgent||t>=length||voice.react&&clock-reactionAt>16&&t>3.5||eventAt>since&&t>=5.25&&clock-eventAt<1.4
     const bar=!['music','guitar','drums'].includes(shot?.k)||onBar(s,dt)
     // A gallery selection without an event time is a direct preview.
     const preview=urgent?.kind==='gallery'&&urgent.at==null
-    const due=ready&&voice.gap&&bar&&cue
+    // Keep the same side of a conversation and cut on a new line, never
+    // through the middle of a word. A two-shot already shows both speakers.
+    const speaking=voice.who&&last?.cast.find(b=>b.n===voice.who)
+    const facing=speaking&&Math.cos(Math.atan2(last.pos[0]-speaking.eye[0],speaking.eye[2]-last.pos[2])-speaking.yaw)
+    const unheard=voice.who&&shot&&(!speaking||shot.type==='two'&&facing<.44)
+    // Let a readable shared frame finish its line, including on a phone.
+    const speaker=unheard&&(newVoice||voice.gap||!s.caption.words?.length&&(!speaking||facing<.40))
+    const betweenLines=!voice.who&&group.length>1&&clock-said<1.8
+    const finished=urgent?.kind==='result'&&voice.gap
+    const due=(finished||ready&&(speaker||newVoice&&cue||voice.gap&&!betweenLines&&bar&&cue))&&!mode
     if(pending){
       const resize=pending.options&&Math.abs(pending.options.aspect-ratio())>.08
       const expired=pending.reaction&&!voice.react&&!voice.soon&&voice.gap
@@ -299,7 +346,7 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
       if(resize||expired||listen||urgent!==pending.event||pending.speaker!==voice.who||pending.winner!==winner)pending=null
     }
     if(!shot||skip||preview||due){
-      choose(s,voice,!shot||skip||preview)
+      choose(s,voice,!shot||skip||preview||speaker)
     }else if(!pending?.choice&&(cue||t>=length-1.25||voice.soon&&clock-reactionAt>16&&t>3.5)){
       choose(s,voice.soon?{...voice,react:true}:voice,false,true,setShot)
     }

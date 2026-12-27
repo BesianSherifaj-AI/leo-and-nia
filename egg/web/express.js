@@ -423,6 +423,15 @@ function contract(p,n,dt){
   f.pulls={...motor.update(dt,f.v)}
 }
 
+// A hand pose from an older save has no end and no track that could give it one.
+// Arms do not stay up through a restart, so let such a hand come down.
+export function restHands(s){
+  for(const [n,p] of Object.entries(s.people||{})){
+    if(!p?.gesture)continue
+    for(const side of ['left','right'])if(p.gesture[side]&&!s.expressions?.[n]?.channels?.[side])p.gesture[side]=null
+  }
+}
+
 export function step(s,dt){
   if(!(dt>0&&Number.isFinite(dt)))return
   for(const [n,track] of Object.entries(s.expressions||{})){

@@ -1,0 +1,129 @@
+<!doctype html><meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Hair distance regression</title>
+<!-- py -3.11 ../tools/shot.py . work/roots.jpg --page tests/hair-distance.html --size 1440x1080 --js "window.result" "quality=high&ui=none&sound=0&cam=wide" -->
+<!-- Add &fade=1 to measure the clipped nape instead. -->
+<script type="module">
+import {createWorld,snapPose} from '../web/engine.js'
+import {Matrix4,Vector3} from '../web/vendor/three.module.min.js'
+import {crown,partAt} from '../web/hair-roots.js'
+
+// Load Live with a private snapshot, leaving the running room alone.
+const web=file=>new URL('../web/'+file,location.href)
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+async function run(){
+  const html=await (await fetch(web('live.html'))).text()
+  const doc=new DOMParser().parseFromString(html,'text/html')
+  for(const link of doc.querySelectorAll('link[rel=stylesheet]')){
+    link.href=web(link.getAttribute('href').slice(1))
+    document.head.append(link)
+  }
+  doc.querySelector('script').remove()
+  document.body.replaceChildren(...doc.body.children)
+  const request=window.fetch,raf=window.requestAnimationFrame.bind(window)
+  let socket,step
+  window.fetch=(url,init)=>url==='/api/connect'?Promise.resolve(Response.json({role:'viewer',url:'ws://fixture'})):
+    request(typeof url==='string'&&url.startsWith('/models/')?web(url.slice(1)):url,init)
+  window.WebSocket=class{
+    constructor(){socket=this;this.readyState=1;setTimeout(()=>this.onopen?.(),1)}
+    send(){} close(){}
+  }
+  window.requestAnimationFrame=cb=>cb.name==='frame'&&new Error().stack.includes('/live.js:')?(step=cb,0):raf(cb)
+  await import('../web/live.js')
+  const {scene}=window.egg,paint=scene.render.bind(scene)
+  const s=createWorld()
+  const fade=new URLSearchParams(location.search).has('fade')
+  const who=fade?'Leo':'Nia',style=fade?'short':'long'
+  Object.assign(s.people[who],{x:fade?0:-3.2,z:fade?0:-2.2,yaw:Math.PI/2,away:false})
+  s.people[fade?'Nia':'Leo'].away=true
+  snapPose(s,who)
+  s.paused=true
+  s.show={...s.show,names:false}
+  s.sky={hour:20.5,light:20.5,weather:'clear',wind:0,lights:'cozy',sync:false,rate:0}
+  await scene.ready
+  for(let i=0;i<100&&!socket?.onmessage;i++)await sleep(20)
+  socket.onmessage({data:JSON.stringify({snap:s,full:true})})
+  let clock=performance.now(),groom
+  const frame=()=>step(clock+=17)
+  let shot={kind:'Live',pos:new Vector3(-.5,1.35,-3),target:new Vector3(-3.2,1.53,-2.2),fov:24,blur:0}
+  scene.render=world=>{scene.setShot(shot);paint(world,'Live',0)}
+  for(let i=0;i<120&&!groom;i++){
+    frame()
+    let o=scene.people[who].root
+    while(o.parent)o=o.parent
+    o.traverseVisible(m=>{
+      if(m.name!=='Groom '+style)return
+      const {x,z}=m.getWorldPosition(new Vector3())
+      if(Math.hypot(x-s.people[who].x,z-s.people[who].z)<.45)groom=m.parent
+    })
+    if(!groom)await sleep(50)
+  }
+  if(!groom)throw Error('Missing groom '+style)
+  await scene.picture.settled()
+  const canvas=scene.picture.gl.domElement,w=canvas.width,h=canvas.height
+  const copy=document.createElement('canvas')
+  copy.width=w;copy.height=h
+  const ctx=copy.getContext('2d',{willReadFrequently:true})
+  const projection=new Matrix4()
+  groom.getObjectByName('Hair roots').onBeforeRender=(_,scene,camera)=>{
+    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(groom.matrixWorld)
+  }
+  const rows=[]
+  if(fade){
+    // Sample a 28 mm square on the fitted rear lining. The horizontal
+    // second difference rejects the natural gradient down the neck.
+    const at=groom.getWorldPosition(new Vector3())
+    shot.fov=20
+    shot.target.copy(at);shot.target.y-=.044
+    for(const distance of [.6,1,1.5,2.6,5]){
+      shot.pos.copy(at);shot.pos.x-=distance;shot.pos.y-=.015
+      scene.picture.light.cut();frame();frame()
+      ctx.drawImage(canvas,0,0)
+      const p=new Vector3(0,-.024,-.093).applyMatrix4(projection)
+      const x=Math.round(.5*w*(1+p.x)),y=Math.round(.5*h*(1-p.y))
+      const n=Math.round(.028*h*3.13/(distance-.1))
+      const data=ctx.getImageData(x-(n>>1),y-(n>>1),n,n).data
+      const luma=i=>.213*data[i]+.715*data[i+1]+.072*data[i+2]
+      let power=0,mean=0
+      for(let j=0;j<n;j++)for(let i=1;i<n-1;i++){
+        const k=4*(j*n+i),v=luma(k)
+        power+=(v-.5*(luma(k-4)+luma(k+4)))**2
+        mean+=v
+      }
+      const count=n*(n-2)
+      rows.push({distance,mean:+(mean/count).toFixed(1),detail:+Math.sqrt(power/count).toFixed(3)})
+    }
+    const ok=rows[0].detail>.8&&rows.every(r=>r.mean>27&&r.mean<135&&r.detail<(r.distance<1?5:1.8))
+    if(!ok)console.error('Clipped nape out of range',JSON.stringify(rows))
+    return {ok,rows}
+  }
+  for(const distance of [.6,1.2,1.7,2.6,4,7]){
+    const at=groom.getWorldPosition(new Vector3())
+    shot.pos.set(at.x+distance*Math.cos(.3),1.35,at.z-distance*Math.sin(.3))
+    shot.target.copy(at);shot.target.y-=Math.min(.055,.014*distance)
+    scene.picture.light.cut();frame();frame()
+    ctx.drawImage(canvas,0,0)
+    const pixels=ctx.getImageData(0,0,w,h).data
+    function luma(x,y,z){
+      const p=new Vector3(x,y,z).multiplyScalar(.001).applyMatrix4(projection)
+      const i=4*(Math.round(.5*w*(1+p.x))+w*Math.round(.5*h*(1-p.y)))
+      return .213*pixels[i]+.715*pixels[i+1]+.072*pixels[i+2]
+    }
+    // Exclude the scalp itself. Sample both banks and the long lock
+    // facing the camera. The median tolerates isolated glints.
+    const roots=[],lengths=[]
+    for(let z=56;z<=80;z+=2)for(const dx of [-12,-9,-6,6,9,12]){
+      roots.push(luma(partAt(z)+dx,crown(z)+1.6,z))
+      lengths.push(luma(84+dx*.35,-22-2*(z-56),14))
+    }
+    const median=a=>a.sort((a,b)=>a-b)[a.length/2]
+    const part=median(roots),lock=median(lengths),ratio=part/lock
+    rows.push({distance,part:+part.toFixed(1),lock:+lock.toFixed(1),ratio:+ratio.toFixed(3)})
+  }
+  const ok=rows.every(r=>r.lock>25&&r.lock<90&&r.ratio>.56&&r.ratio<1.22)
+  if(!ok)console.error('Parting out of range',JSON.stringify(rows))
+  return {ok,rows}
+}
+try{window.result=await run()}catch(e){window.result={ok:false,error:String(e)};console.error(e)}
+document.title='ready'
+</script>

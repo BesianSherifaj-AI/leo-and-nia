@@ -20,9 +20,11 @@ function spline(xyz,at,k,controls){
   }
 }
 
+const laneAt=i=>(i*.61803399)%1
+const collar=u=>u>=.139&&u<.35
 function bank(g,i,style){
   const {k,info,xyz}=g,at=i*k*3
-  const side=i%2?1:-1,u=(i*.61803399)%1,r=info[i*4+3]/255-.5
+  const side=i%2?1:-1,u=laneAt(i),r=info[i*4+3]/255-.5
   const lane=Math.round(15*u)/15,phase=lane*19+side*.81+.54*r
   const a=.997+u*2.14,frontal=u<.24,face=1-ease(u*6),back=ease((u-.60)*2.5)
   const angle=.942-1.73*u,h=sin(angle)
@@ -337,8 +339,37 @@ function bank(g,i,style){
       points[j][1]*=.9
     }
   }
+  // Four groups follow the shoulder from behind the ear. Keep the
+  // roots close, then let the middle lengths lie across the collar.
+  const shoulder=(style==='long'||style==='curly'||style==='halfup')&&collar(u)
+  const over=shoulder?u<.305:frontal
+  if(shoulder){
+    const f=(u-.139)/.211,section=Math.floor(4*f),lane=4*f-section-.5
+    const start=58-119*f+10*r,wave=style==='curly'?7:3
+    const drop=min(-232,[-332,-283,-248,-342][section]+52*r+15*roll+12*side)
+    const flare=[4,13,26,8][section]+9*r+8*lane
+    const path=[
+      [85,-20,start*.74],[84,-54,start],[81,-86,start+3*roll],
+      [82+flare*.2,-106,start+3*roll],
+      [85+flare*.43,-121,start+(over?4:-10)],
+      [88+flare*.71,-134,start+(over?9:-25)],
+      [89+flare,-145,over?62-86*f:-92],
+      [89+flare,-159,over?65-63*f:-106],
+      [87+flare*.95,-179,over?64-28*f:-118],
+      [84+flare*.8,-201,over?79-13*f:-127],
+      [79+flare*.8,(drop-201)*.5,over?99+8*roll:-134],
+      [80+flare*.97+25*lane,drop,over?129+12*roll:-139]]
+    points.splice(5)
+    for(let j=0;j<path.length;j++){
+      const [x,y,z]=path[j],t=j/(path.length-1)
+      const turn=j*1.22+phase+.85*side+lane*.9
+      const swing=wave+8*ease((j-6)/4)
+      points.push([side*(x+5*r+swing*sin(turn)+5*lane),y+3*t*roll+5*r,
+        z+wave*cos(turn)+t*(14*r-11*lane)])
+    }
+  }
   spline(xyz,at,k,points)
-  info[4*i]=frontal?4:0
+  info[4*i]=(shoulder?8:0)|(over?4:0)
   info[4*i+1]=125+22*roll+38*r
   info[4*i+2]=waves&&u<.096&&i%3===0?(style==='long'?74+45*r:88+58*r):255
 }
@@ -556,7 +587,7 @@ export function comb(source,style,headwear){
   if(base==='short'&&style!=='fade')infill(g)
   for(let i=768;i<g.n;i++){
     if(g.info[i*4]&1)continue
-    if(['ponytail','tied','braid'].includes(style)||style==='halfup'&&g.xyz[3*i*g.k+1]>850&&i%3!==1){
+    if(['ponytail','tied','braid'].includes(style)||style==='halfup'&&!collar(laneAt(i))&&g.xyz[3*i*g.k+1]>850&&i%3!==1){
       gather(g,i,style)
     }else if(base==='long'){
       bank(g,i,style)
@@ -584,7 +615,7 @@ function gather(g,i,style){
     return
   }
   const length=plait?8:high?9:short?11:10
-  const tx=(plait?5:10)*cos(angle),ty=tie+10*sin(angle),tz=high?-93:short?-117:-116
+  const tx=(plait?5:high?11.4:10)*cos(angle),ty=tie+(high?11:10)*sin(angle),tz=high?-93:short?-117:-116
   const u0=x/79,v0=y/104,w0=z/105
   const end=Math.atan2(tie/104,-tz/112)
   const a0=Math.atan2(u0,w0),a1=side*PI
@@ -600,6 +631,9 @@ function gather(g,i,style){
       xx=mix((83+lift)*sin(a)*cos(h),tx,w)
       yy=mix((109+lift)*sin(h),ty,w)
       zz=mix((118+lift)*cos(a)*cos(h),tz,w)
+      // Some locks sweep across the crown before joining the tie.
+      // Keeping every root on its starting side leaves a notch above it.
+      if(high)xx*=1-(i%4===0?.94:.28)*ease((yy-96)/12)*(1-ease((abs(xx)-14)/18))
     }else if(plait){
       const a=f*PI*4.1+2*PI*(i%3)/3
       const d=sin(PI*min(1,f*3)*.5)*(1-.58*f)
@@ -608,11 +642,13 @@ function gather(g,i,style){
       zz=tz-49*ease(f*2)+22*sin(2*a)*d+11*r
       info[i*4+1]=46+(i%3)*76
     }else{
-      const loose=high?51:short?25:31
+      const loose=high?28:short?25:31
       const l=high?393:short?157:390
-      xx=tx+(loose*cos(angle)+11*sin(f*11+angle))*ease(f*3)
+      // Keep the first few centimetres gathered before the tail fans out.
+      const fan=high?ease((f-.17)*2.6):ease(f*3)
+      xx=tx+(loose*cos(angle)+11*sin(f*11+angle))*fan
       yy=ty+sin(PI*f)*(high?38:15)-l*f**1.38+f*89*r
-      zz=tz-(high?79:45)*ease(f*3)+f*20*sin(angle+f*8)+f*24*r+19*ease(f)
+      zz=tz-(high?74:45)*ease(f*3)+f*20*sin(angle+f*8)+f*24*r+19*ease(f)
     }
     xyz[b]=32*xx;xyz[b+1]=32*yy;xyz[b+2]=32*zz
   }

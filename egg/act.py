@@ -40,7 +40,7 @@ greet: a handshake, high five, fist bump, hug or holding hands with a person. It
 take: pick up. give: bring to a person. put on: lay on furniture or the floor, where it stays. drop, throw, kick (power 0 to 100). use: press a switch or door, or use a gadget, at a target if it needs one. eat: the food in your hand. examine: go close and feel, smell and study something. put in chest, take from chest. set text: words on a sign, a program on a chip.
 ride: get on a vehicle, then drive it to a target, then get off.
 say: words out loud or brackets. Say only what is true by then. ask: ask another resident for something, they decide. write: a note in your notebook. wait: seconds.
-start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses and the only place to design, print, collect, place and test custom blocks), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
+start: a longer activity of your own. draw (drawing and painting), build (small model on the rug), outside build (houses that stay in place, and the only place to design, print, collect, place and test custom blocks), computer (Python programs, calculations, building printer and the workshop, where you design any 3D shape, put parts, chips, motors, wheels, plugs and joysticks together and test and fabricate machines), invent (a quick ready gadget), football, music (instruments, songs and arrangements), dance, hoops, tic-tac-toe, garden, cook, telescope, talk, nap, snack, gallery, lights, walk (outside), rest, watch. idea holds the details in words. together is alone or someone to invite. target is one from the list, posture keep, sit or stand. It goes to the right place by itself.
 take, give, greet, use, kick, throw and ride walk there by themselves. Use only names from the lists. The host is You. Left and right are your own. For exact limits use help."""
 ORDER = "Host Order. The requested work is done now and completely, by steps, with its counts, timing and sequence, before anything else. How you look, sound and feel about it is yours, and no extra acknowledgment is owed. cannot is only for a real obstacle."
 POSTURE = ["keep", "sit", "stand"]
@@ -107,11 +107,11 @@ def menu(c):
     details = {
         "draw": "draw · pictures and portraits on paper or board. People are never painted on.",
         "computer": "computer · run Python programs and games, edit files or open apps.\n"
-                    "computer → workshop · working machines. Connect real parts, test, measure and fabricate.\n"
+                    "computer → workshop · working machines, vehicles, pumps and pipes. Connect real parts, test, measure and fabricate.\n"
                     "computer → model · shape and print 3D objects. Shapes have no working circuits or power.",
         "invent": "invent · fabricate a simple gadget with a built-in effect.",
         "build": "build · small block model on the rug.",
-        "outside build": "outside build · full-size buildings, custom blocks, plans and printer.",
+        "outside build": "outside build · full-size buildings, custom blocks, plans and printer. They stay in place.",
         "music": "music · compose, play and arrange instruments.",
         "dance": "dance · create, practise, save or teach body movements here.",
     }
@@ -184,7 +184,8 @@ def _activities(c, options=START, field="together"):
     starting = options is START
     if starting:
         options = available(c)
-    lines = [f"{value} target: {', '.join(ids)}" for value in options if (ids := _targets(c, value))]
+    lines = [f"{value} target: {', '.join(ids)}" + (" (opens your own building again)" if activity_key(c, value) == "site" else "")
+             for value in options if (ids := _targets(c, value))]
     if starting:
         lines.insert(0, "Use the requested name even if uncertain. Never substitute a different person or thing. "
                         "Take then eat needs two steps. Start snack with a listed target fetches and eats that fruit.")
@@ -230,7 +231,8 @@ def scene(c):
         out.append("Machines: " + _rows(c, "machines", 5, 260))
     if c.get("controls"):
         out.append("Machine inputs are moved with the step control, like " + _control_form(c["controls"][0]) + ". Joystick {x,y}, slider and lever −1..1. Button 1 pressed, 0 released. "
-                   "A machine does nothing until its input is moved. It walks over and reaches if needed: "
+                   + ("Valve and tap 0 closed, 1 open. " if any(p.get("kind") in ("valve", "tap") for p in c["controls"]) else "")
+                   + "A machine does nothing until its input is moved. It walks over and reaches if needed: "
                    + ", ".join((f"{p['name']} ({p['thing']})" if p.get("name") else p["thing"]) + "." + p["part"] + " " + p["kind"] + (f" at {p['at']:g}" if isinstance(p.get("at"), (int, float)) else "") + (", nobody has moved it yet" if p.get("fresh") else "") for p in c["controls"]))
     feel = {} if c.get("attention") else c.get("senses") or {}
     for key, head in (("hear", "You hear"), ("touch", "You feel"), ("smell", "You smell"), ("taste", "You taste")):
@@ -496,12 +498,16 @@ def _check_references(c, steps):
 
 def quick_step(steps):
     """A single, complete step. The full grammar remains available for sequences and projects."""
-    choices, aliases, bare = [], {}, []
+    choices, aliases, bare, begin = [], {}, [], []
     for row in steps["items"]["anyOf"]:
         fields = row["properties"]
         verb = fields["do"]["enum"][0]
         args = [k for k in fields if k != "do"]
-        if not args:
+        if verb == "start":
+            # Without this a project could only be answered with a small movement.
+            if "target" not in fields and "minutes" not in row["required"]:
+                begin.extend(v for v in fields["activity"]["enum"] if v not in begin)
+        elif not args:
             bare.append(verb)
         elif len(args) == 1 and args[0] in row["required"] and verb not in ("body", "write", "say", "phone"):
             aliases[verb] = (verb, args[0])
@@ -509,6 +515,9 @@ def quick_step(steps):
         elif verb == "walk":
             aliases["sidestep"] = (verb, "right")
             choices.append(obj(sidestep=fields["right"]))
+    if begin:
+        aliases["start"] = ("start", "activity")
+        choices.append(obj(start=one(begin)))
     if bare:
         choices.append(one(bare))
     return {"anyOf": choices}, aliases
@@ -526,15 +535,15 @@ def expand_step(row, aliases):
     return step
 
 
-SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. For a project use kind and steps. Each step has do. Counts belong on one step."""
+SHORT = """One line of compact JSON. quick accepts and completes a physical request in ONE step if it succeeds. Examples: {"quick":{"jump":2}}, {"quick":{"look":"Nia"}}, {"quick":{"sidestep":-1}} (metres right, negative left), {"quick":"stand"}. Making, building or programming something is a project: {"quick":{"start":ACTIVITY}} opens it with the request as its goal, or use kind and steps. Each step has do. Counts belong on one step."""
 
 
 SITE = """You build outside, life-size and by hand, with blocks of half a metre and with free shapes. You decide everything, and look at it again after each turn.
 A site has x from 0 in the west, z from 0 in the north, and y 0 is the ground. How big it is stands in the question. A block at x 3 reaches from 3 to 4. People are 4 blocks tall, so a door is 2 wide and 4 high, and a room needs 5 or more in height.
 Blocks. A placement has: kind, from [x,y,z] and to [x,y,z], which fills everything between the two corners, facing (where the front points) and data (a number that some parts use, otherwise 0). hollow: true makes only the walls and leaves the inside empty. The walls of a house or tower always need hollow: true, otherwise it is solid and nobody can go in. A later placement replaces what was in that place, so doors and windows go straight into a finished wall. A block needs support or a neighbour. remove takes blocks away.
-Shapes. Real bodies of any size that you can turn freely, solid just like they look: box, ball, tube, cone, pyramid, dome, ramp, roof (a gable roof, its ridge runs from north to south, turn it by 90 for the other way), stairs, arch (you can walk through), ring. at [x,y,z] is the middle of its base in blocks, decimals allowed, size [width x, height y, depth z] in blocks from 0.1 to 40, turn, tilt and roll in degrees, a color and a material: plain, wood, stone, brick, metal, glass, glow, cloth, grass, water. A ramp goes up and stairs climb towards the north, turn them for another direction (90 east). A shape needs to touch the ground, a block or another shape. Shapes can form roofs, slopes, columns and furniture.
-Use help design for Python functions, help power for working parts and units.""" + CARE
-SITE_PROGRAM = """Instead of single placements you can write a short program in Python that places everything with loops and numbers, best for big or regular things. In it: place(kind,x,y,z), fill(kind,x1,y1,z1,x2,y2,z2,hollow=False,facing="north",data=0), line(...), sphere(kind,x,y,z,radius,hollow=False), cylinder(kind,x,y,z,radius,height,hollow=False), clear(x1,y1,z1,x2,y2,z2), shape(name,x,y,z,w,h,d,turn=0,tilt=0,roll=0,color="white",material="plain"). It uses the same places as above. More than 500 pieces are laid by the flying printer.
+Shapes. Real bodies of any size that you can turn freely, solid just like they look: box, ball, tube, cone, pyramid, dome, ramp, roof (a gable roof, its ridge runs from north to south, turn it by 90 for the other way), stairs, arch (you can walk through), ring. at [x,y,z] is the middle of its base in blocks, decimals allowed, size [width x, height y, depth z] in blocks from 0.1 to 40, turn, tilt and roll in degrees, a color and a material: plain, wood, stone, brick, metal, glass, glow, cloth, grass, water. A ramp goes up and stairs climb towards the north, turn them for another direction (90 east). A shape needs to touch the ground, a block or another shape. Shapes can form roofs, slopes, columns and furniture. Blocks and shapes stay where they are put, so nothing here drives. Vehicles come from the Workshop: close this site, start computer, open app workshop.
+The answer {"wait":"help power"} explains levers, motors, lamps and wiring, {"wait":"help design"} Python functions.""" + CARE
+SITE_PROGRAM = """Instead of single placements you can write a short program in Python that places everything with loops and numbers, best for big or regular things. In it: place(kind,x,y,z), fill(kind,x1,y1,z1,x2,y2,z2,hollow=False,facing="north",data=0), line(...), sphere(kind,x,y,z,radius,hollow=False), cylinder(kind,x,y,z,radius,height,hollow=False), clear(x1,y1,z1,x2,y2,z2), unshape("f12"), cell(x,y,z) returns a name or None, see() or see(x1,y1,z1,x2,y2,z2) prints this site so far, shape(name,x,y,z,w,h,d,turn=0,tilt=0,roll=0,color="white",material="plain"). It uses the same places as above. More than 500 pieces are laid by the flying printer.
 """
 POWER = """Working parts, all driven by power:
 sources: lever (switch), button (1 second), plate (somebody stands on it), sensor (somebody is near), daylight, clock (on and off, data tenths of a second), battery (always), dial (gives a number 0 to 15).
@@ -703,7 +712,8 @@ def request(kind, c):
         does.append("leave")
         text = ('At the computer. Workshop sheet tests working machines. Model builds geometry only. '
                 'Open an app without program to read its tools. Available do values: ' + ", ".join(does) + ". "
-                "run executes Python directly from any window. program replaces the source unless omitted. "
+                "run executes Python directly from any window: classes, generators, decorators, match, % formatting and common library parts work. "
+                "open() uses your saved text files, frame(dt) runs an animation. There is no real system or network. program replaces the source unless omitted. "
                 "name identifies a file or building. leave returns to the task. "
                 "Open app takes name and optional program action. With no action it only changes windows. " +
                 ("edit lines uses name 3-5 or 3 and program as replacement, empty deletes. "
@@ -731,7 +741,8 @@ def request(kind, c):
         wide, deep = int(c.get("w") or 24), int(c.get("d") or 24)
         side, big = max(wide - 1, deep - 1, 39), bool(c.get("roomy"))
         corner, spot = some(number(0, side), 3, 3), some({"type": "number"}, 3, 3)
-        shape = obj(part=words(24), shape=one(SHAPES), at=spot, size=some({"type": "number", "minimum": .1, "maximum": 40}, 3, 3), turn=number(-180, 180), tilt=number(-180, 180), roll=number(-180, 180), color=one(SHADES), material=one(MATERIALS))
+        import ability_place
+        shape = obj(part=words(24), shape=one(SHAPES + list(ability_place.ALIASES)), at=spot, size=some({"type": "number", "minimum": .1, "maximum": 40}, 3, 3), turn=number(-180, 180), tilt=number(-180, 180), roll=number(-180, 180), color=one(SHADES), material=one(MATERIALS))
         fields = dict(see=words(160), shapes=some(shape, 0, 8), program=words(5000 if big else 1200), remove=some(obj(**{"from": corner, "to": corner}), 0, 3), unshape=some(words(6), 0, 6),
                       press=some(number(0, side), 0, 3), then=one(["keep going", "finished", "give up"]), title=words(40))
         if kinds:
@@ -740,18 +751,16 @@ def request(kind, c):
                 excerpt(str(c.get("view") or ""), 1200 if compact(c) else 9000 if big else 5200) + "\n" + _text(c, "shapes", 320 if compact(c) else 1600) + "\n" + _text(c, "power", 400) +
                 "\nplace or remove areas, add shapes, unshape by id (f12), press a switch at [x,y,z] or use a program.")
         from ability_blocks import FAMILIES, BLOCKS
-        import ability_place
         fields['editor'] = ability_place.answer_form()
         plain = [k for k in c.get("plain") or [] if k in kinds]
         labels = ", ".join(plain) if 0 < len(plain) <= 12 else FAMILIES
         rules = ability_place.help_text(compact=compact(c)) + '\n' + SITE + "\n" + SITE_PROGRAM + "Plain blocks: " + labels + "."
         rules += ("\nA door, gate, pane or window is a block kind. A gable roof is a shape. "
                   "Shape color is a colour, material is a surface. A doorway needs four clear cells vertically "
-                  "above the floor. A raised entrance needs a way up. Press opens one door column at a time. "
+                  "above the floor. A raised entrance needs a way up. Press opens a whole door or gate. "
                   "A hollow wall ring leaves the top open. Turning a shape 90 degrees swaps its width and depth on the ground. "
                   "The next edit sees earlier edits in this turn. Each place or remove area holds up to 700 cells. "
-                  "A failed program places nothing. A successful one adds to this site. "
-                  "Use help power for switches, lamps, sensors and wiring.")
+                  "A failed program places nothing. A successful one adds to this site.")
         if c.get("kit"):
             rules += BLOCKS
             forms = names_(c, "blockForms")
@@ -882,11 +891,11 @@ def checked(kind, c, r, said):
         return r
     if kind == "site":
         r["see"], r["title"] = speech(r.get("see"), 160), name(r.get("title"))
-        if "editor" in r:
-            import ability_place
-            if r.get("program") or "block" in r:
-                raise ValueError("Choose just one editor, program or block command.")
-            r["program"] = ability_place.checked(r.pop("editor"))
+        import ability_place
+        if "editor" in r or r.get("program"):
+            r["program"] = ability_place.route(r)
+        for f in r.get("shapes", []):
+            f["shape"] = ability_place.ALIASES.get(f["shape"], f["shape"])
         if "block" in r:
             if r.get("program"):
                 raise ValueError("Use either block or program this turn.")

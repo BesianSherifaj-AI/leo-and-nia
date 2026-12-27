@@ -1,20 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,enqueue,tick} from '../web/engine.js'
+import {buildResult,placeByHand} from '../web/buildturn.js'
 import {marksOn} from '../web/board.js'
 import {unmade,computerReceipt} from '../web/workFeedback.js'
 import {call,initPhones} from '../web/messages.js'
 import {createLife} from '../web/life.js'
-import {written} from '../web/strokes.js'
-import {sheet} from '../web/sheet.js'
+import {written,geometry} from '../web/strokes.js'
+import {bareProgram,runProgram} from '../web/chips.js'
+import {musicCommand} from '../web/band.js'
+import {sheet,lines,isSheet} from '../web/sheet.js'
+import {editRefused,sheetRequest,apply as workApply,context,untouched} from '../web/workshop.js'
+import {checkBlock} from '../web/blockkit.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
+import {makerInput,controlReading} from '../web/makerInput.js'
+import {put,press,cell} from '../web/grid.js'
+import {siteReading,settle,powerText} from '../web/agent.js'
+import {begin,next,finishDoing,targetsByActivity} from '../web/agenda.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
-import {runDevices} from '../web/circuits.js'
+import {runDevices,setControl} from '../web/circuits.js'
+import {compile} from '../web/agent.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
 
@@ -180,7 +190,7 @@ test('a program that runs, stops or answers a key says so, and never both',async
   const game='screen.size(320,180)\ndef frame(dt):\n    screen.clear("navy")\n    screen.circle(80 if key("left") else 160,90,8,"gold")'
   const got=await session([{do:'open app',name:'games',program:'help'},{do:'run',program:game},{do:'key',name:'left'},{do:'edit lines',name:'2 and 3',program:'def frame(dt):\n    screen.clear("navy")'},{do:'run',program:'def frame(dt):\n    x=nothere'}])
   assert.deepEqual(got.map(q=>q[0]),['games','games','games','code','code'])
-  assert.equal(got[0][1],'Opened games.')
+  assert.match(got[0][1],/^Opened games\. .*Saved: none/ )
   assert.match(got[1][1],/^It is running, \d+ frames so far without an error\. It reads the key left\./)
   assert.match(got[2][1],/^Pressed left\. The picture changed [12] times in the \d+ frames since\. The program reads left\./)
   assert.match(got[3][1],/^Nothing changed\. Line 2 and 3 of the program already reads exactly like this\./)
@@ -190,7 +200,7 @@ test('a program that runs, stops or answers a key says so, and never both',async
 test('a refused machine sheet leaves the workshop open and names the pins that exist',async()=>{
   const got=await session([{do:'open app',name:'workshop'},{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:'new assembly car; add f frame 0 0.06 0; add m motor on f top; add w wheel on f left; fit m.shaft w.a; test'}]}}],'Build a car')
   assert.deepEqual(got.map(q=>q[0]),['workshop','workshop'])
-  assert.match(got[1][1],/w is a wheel and has no pin a\. Its pins: mount, shaft\. Shaft pin of w: w\.shaft\./)
+  assert.match(got[1][1],/w is a wheel and has no pin a\. Its pins: mount, shaft, through\. Shaft pins of w: w\.shaft, w\.through\./)
   assert.throws(()=>sheet(['add f frame','add m motor on f top','add w wheel on f left','fit m.mount w.shaft']),/m\.mount is a mount pin, fit joins shaft pins\. Shaft pin of m: m\.shaft\./)
 })
 test('marks written as SVG tags or with named numbers are drawn, everything else stays as written',()=>{
@@ -219,4 +229,461 @@ test('every voice may write its header again, a real change in the middle is sti
 test('a refused house line gives its measured size and the tools that exist',()=>{
   assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; floor 1 1 6 5 0 .15'),/Line 2 · Use positive dimensions\. floor came out 6 wide, 5 deep, 0 high\./)
   assert.throws(()=>compilePlan('wall 0 0 6 0 2.8 .2; material brick'),/Unknown tool “material”\. A material is the last word of a piece.*Tools: room tower wall/)
+})
+test('a circle with two radii and an unquoted path are drawn, a wrong count is named',()=>{
+  assert.equal(written({d:'circle cx=75 cy=55 rx=20 ry=17'}).d,'ellipse 75 55 20 17')
+  assert.equal(written({d:'path d=M97 82C120 82 120 55 110 45'}).d,'M97 82C120 82 120 55 110 45')
+  const line=geometry('circle 75 48 28 33')[0]
+  assert.ok(Math.abs(Math.max(...line.map(p=>p[0]))-103)<.01&&Math.abs(Math.max(...line.map(p=>p[1]))-81)<.01)
+  assert.throws(()=>geometry('ellipse 75 48 28'),/ellipse takes 4 numbers, cx cy rx ry\. This one has 3: 75 48 28\./)
+  assert.throws(()=>geometry('blob 1 2'),/This begins with “blob”/)
+})
+test('a program loses the quote and brace of its envelope, nothing else',()=>{
+  assert.equal(bareProgram("fill('brick', 1, 2, 3)'}"),"fill('brick', 1, 2, 3)")
+  assert.equal(bareProgram('x=1\nfill("a", hollow=False)"}\n'),'x=1\nfill("a", hollow=False)')
+  for(const p of ["d={'a':'b'}","print({'a':'x'})","x={'k':1,\n 'm':'n'}","print(1)","s='}'"])assert.equal(bareProgram(p),p)
+  const s=createWorld(),r=runProgram(s,'Leo',"fill('brick',0,1,0,1,1,1)'}")
+  assert.equal(r.error||'','');assert.ok(r.design.cells.size>=4)
+})
+test('a connection waits for a part added further down, and an occupied pin names those still free',()=>{
+  assert.equal(sheet(['add f frame','add p pump on f top','power bat p','add bat battery on f left']).filter(q=>q.op==='connect'&&q.a.startsWith('bat.')).length,2)
+  assert.throws(()=>sheet(['add f frame','move bat 0 0 0','cut bat f']),/Line 3/)
+  assert.throws(()=>sheet(['add f frame','add a axle on f top','add w wheel on a front']),/a\.mount already connected to f\.mount\..*Still free on a: .*\(shaft\)/)
+})
+test('a song that was never saved is not a failed save',()=>{
+  const s=createWorld()
+  musicCommand(s,'Leo',{action:'write',abc:'M:4/4\nL:1/4\nK:C\nV:1 instrument=piano\nC D E F|'})
+  assert.throws(()=>musicCommand(s,'Leo',{action:'open',title:'Guessing Game'}),/No saved song titled “Guessing Game”\. open with a title opens a saved song\. Saved: none\. Your open draft is “Untitled”, not saved\. Action save with a title stores it\./)
+})
+test('a wheel can be put on the end of an axle in the line that adds it',()=>{
+  const ops=sheet(['new assembly cart','add f frame','add a axle on f bottom','add w wheel on a.b','add v wheel fit a.a'])
+  const links=ops.filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.ok(links.includes('a.b w.shaft')&&links.includes('a.a v.shaft'),links.join(', '))
+  const [w,v]=['w','v'].map(id=>ops.find(q=>q.id===id).at)
+  assert.ok(Math.hypot(...w.map((x,i)=>x-v[i]))>.03)
+  assert.throws(()=>sheet(['add f frame','add a axle on f bottom','add b battery on a.b']),/A battery has no shaft pin to put on a\.b\. Its pins:/)
+  assert.throws(()=>sheet(['add f frame','add m motor on f top glue']),/Unknown add option glue\. After the kind come: on PART FACE/)
+  assert.equal(written({d:'path d M75 45 L75 49'}).d,'M75 45 L75 49')
+})
+test('line numbers mean the refused sheet while the workshop is open',()=>{
+  const s=createWorld();s.people.Leo.x=-5.22;s.people.Leo.z=-1.15
+  const sent=editRefused(s,'Leo','2','add f frame')
+  assert.equal(sent,null)
+  const bad=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly cart; add f frame; power f; test'}]})
+  assert.equal(bad.ok,false,bad.text)
+  assert.match(editRefused(s,'Leo','x','').error,/refused sheet with lines 1 to 4/)
+  const next=editRefused(s,'Leo','lines 3 to 3','add b battery on f top; add m motor on f left; power b m')
+  assert.equal(next.workshop.ops[0].text,'new assembly cart; add f frame; add b battery on f top; add m motor on f left; power b m; test')
+  const good=workApply(s,'Leo',next.workshop)
+  assert.equal(good.ok,true,good.text)
+})
+test('a machine tells what its lamp, switch and water do right now',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  let r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly lamp; add f frame; add b battery on f top 0 0; add s switch on f top 0.15 0; add l lamp on f top 0 0.15; power b l s; wire s.out l.in; test'}]})
+  assert.equal(r.ok,true,r.text)
+  r=workApply(s,'Leo',{rev:r.rev,ops:[{op:'sheet',text:'save; build'}]})
+  const t=r.job.thing;t.id='t1';t.done=t.parts.length;s.things.push(t)
+  runDevices(s,.2)
+  assert.match(context(s,'Leo').summary,/Measured now on t1: .*s switch at 0, l lamp dark, it has power and its input is 0\./)
+  s.work.devices.t1.controls.s=1
+  runDevices(s,.3)
+  assert.match(context(s,'Leo').summary,/s switch at 1, l lamp lit at 100%\./)
+  assert.equal(machineFacts([{id:'t',kind:'tank'},{id:'p',kind:'pump'}],{t:{litres:.4},p:{powered:true,flowLps:0}}).join(', '),'t tank holds 0.4 litres, p pump has power but moves no water')
+})
+test('a refused sheet survives a lone test, and its lines can be deleted in usual words',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const go=text=>workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]})
+  assert.equal(go('new assembly wet; add t tank 0 .1 0; add p pump .2 0 0; wire t.outlet p.plus; test').ok,false)
+  const lone=go('test')
+  assert.equal(lone.ok,false)
+  assert.match(lone.text,/refused sheet of 5 lines is still there, not applied\. Its fault: /)
+  assert.deepEqual(lines('revise; 4 remove 4; revise; 5 delete line 5',['a','b','c','d','e']),['a','b','c'])
+  assert.deepEqual(lines('revise; 2 remove x',['a','b']),['a','remove x'])
+})
+test('out and outlet name the same single pin',()=>{
+  const ops=sheet(['new assembly wet','add t tank 0 .1 0','add p pump .2 0 0','wire t.out p.inlet'])
+  const link=ops.find(q=>q.op==='connect')
+  assert.deepEqual([link.a,link.b].map(x=>x.split('.')[1]),['outlet','inlet'])
+})
+test('building commands understand the usual spellings and refuse the rest in words',()=>{
+  const s=createWorld()
+  const run=p=>runProgram(s,'Leo',p)
+  assert.equal(run('place("stone", 1,0,1, 3,0,1)').design.cells.size,3)
+  assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(2,0,1)').design.cells.size,2)
+  assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(1,0,1,2,0,1)').design.cells.size,1)
+  assert.match(run('place("stone",19,4,22,22,22)').error,/place takes one block: kind, x, y, z\. A box of blocks: fill/)
+})
+test('a machine sheet is read wherever it arrives, and nothing else is taken for one',()=>{
+  const text='new assembly lamp; add f frame; add b battery on f top; add l lamp on f top; add s switch on f front; power b l s; wire s.out l.in; test'
+  assert.ok(isSheet(text)&&isSheet('revise; 5 add s switch on f front 0 0.04')&&isSheet('power b l s; test'))
+  for(const python of ['print(2+3)','add = 3','new = 1','power = 3','def add(a,b): return a+b','import math','{"op":"design"}','add(1,2)','# add a wheel'])assert.ok(!isSheet(python),python)
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  assert.match(sheetRequest(s,'Leo',text,'save it').workshop.ops[0].text,/test; save$/)
+  assert.match(sheetRequest(s,'Leo',text+'; build it','build it').workshop.ops[0].text,/build it$/)
+  const r=workApply(s,'Leo',sheetRequest(s,'Leo',text,'save it').workshop)
+  assert.equal(r.ok,true,r.text)
+  assert.match(r.text,/Saved a1 “lamp” by Leo/)
+})
+test('two wheels on one motor: the answer names the parts that can carry both',()=>{
+  const car=['new assembly vehicle','add f frame','add m motor 0 0.08 0','add w wheel 0 0 0.08','add v wheel 0 0 -0.08','fit m.shaft w.shaft']
+  assert.equal(sheet([...car,'fit w.shaft v.shaft']).at(-1).a,'w.through')
+})
+test('water words find the water pins, and a face takes two numbers',()=>{
+  const wet=['new assembly wet','add t tank 0 .1 0','add p pump .2 0 0','add v valve .1 0 .1']
+  const links=rows=>sheet([...wet,...rows]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.deepEqual(links(['wire t.out p.in','wire v.in p.out']),['t.outlet p.inlet','v.inlet p.outlet'])
+  assert.equal(sheet([...wet,'add b battery on t top','wire b.plus p.in']).at(-1).b,'p.in')
+  assert.throws(()=>sheet(['add f frame','add l lamp on f top 0.08']),/on f top takes two numbers, across and along that face in metres\. This has 1\./)
+  // X Y Z from the middle of the face means the same place, and a height above it is named.
+  const at=(row,said=[])=>[sheet(['add f frame',row],null,{},said).find(q=>q.id==='l').at.map(v=>+v.toFixed(4)).join(),said.join()]
+  assert.deepEqual(at('add l lamp on f top 0.05 0 0.02'),at('add l lamp on f top 0.05 0.02'))
+  assert.equal(at('add l lamp on f right 0 0.01 0.03')[0],at('add l lamp on f right 0.01 0.03')[0])
+  assert.match(at('add l lamp on f top 0.05 0.2 0.02')[1],/l touches f top, y 0\.2 was left out\. Two numbers belong there, x and z\./)
+})
+test('a water machine in plain words: sizes are named, a stopped test gives its reason first, the third sheet runs',()=>{
+  const parts='add tank tank 0 0.5 0; add pump pump 0 0 0.3; add valve valve 0 0 0.6; add sprinkler sprinkler 0 0.5 0.6; add battery battery 0.3 0.3 -0.3; '
+  const flow='wire tank.out pump.in; wire pump.out valve.in; wire valve.out sprinkler.in; '
+  const ask=text=>{const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15});return workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]})}
+  assert.match(ask('new assembly wet; '+parts+'test').text,/^Size big, because the parts span 0\.96 m/)
+  assert.match(ask('new assembly wet table; '+parts+'test').text,/exceeds table 0\.62 m on Z\. The size follows the name in new assembly: hand 0\.34 m, table 0\.62 m, big 1\.5 m/)
+  const open=ask('new assembly wet big; '+parts+'add chip chip 0.3 0.3 0; add tap tap 0.2 0.3 0.6; power battery pump valve chip; '+flow+'test; build').text
+  assert.match(open,/before test\.\ntap needs fluid[^]*optional/)
+  const done=ask('new assembly wet big; '+parts+'add s switch 0.3 0.3 0; power battery pump valve s; '+flow+'wire s.out valve.in; wire s.out pump.in; test; save')
+  assert.equal(done.ok,true,done.text)
+})
+test('a roof is a shape, and a name with a version is told why',()=>{
+  const s=createWorld()
+  assert.match(runProgram(s,'Leo','fill("roof",1,0,1,3,0,3)').error,/there is no block called roof\. roof is a shape: shape\("roof", x,y,z, w,h,d\)/)
+  assert.ok(!runProgram(s,'Leo','shape("roof", 20,4,20, 8,3,8)').error)
+  assert.throws(()=>checkBlock(s,{name:'cottage floor v2',form:'slab',material:'stone'}),/save the name “cottage floor v2” with a version in it\. Versions count by themselves/)
+})
+test('a close look at an own lamp says how it is switched, and using it does that',()=>{
+  const s=createWorld(),p=s.people.Leo
+  s.things.push({id:'t1',name:'desk light',what:'',size:'hand',by:'Leo',does:['light'],speed:5,tone:10,parts:[{name:'bulb',shape:'bulb',at:[0,0,0],size:[1,1,1],tilt:[0,0,0],color:'#f0b62e',moves:'still',axis:'y',glow:true}]})
+  s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
+  const run=step=>{const j=compile(s,'Leo',step);assert.ok(j.ops.length,JSON.stringify(j));enqueue(s,'Leo',j.ops);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05);return JSON.stringify(s.minds.Leo.result||'')}
+  assert.match(run({do:'examine',what:'desk light'}),/It is off now, use desk light at nothing switches it on/)
+  assert.match(run({do:'use',what:'desk light',at:'desk light'}),/desk light is on/)
+  assert.match(run({do:'examine',what:'desk light'}),/It is on now, use desk light at nothing switches it off/)
+})
+test('a sheet with test, save and build in the middle or twice is read as one design',()=>{
+  const ops=t=>sheet(lines(t),null,{},[]).map(q=>q.op)
+  const lamp='new assembly lamp; add f frame; add b battery on f top; add sw lever on f top 0.1 0; add l lamp on f top -0.1 0; power b l sw; wire sw.out l.in; '
+  const plain=ops(lamp+'test; save; build')
+  assert.deepEqual(ops(lamp+'test; save; build; test; save; build'),plain)
+  assert.deepEqual(ops('new assembly lamp; add f frame; build; add b battery on f top').slice(-4),['add','connect','save','build'])
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:lamp+'build; test; save; build'}]})
+  assert.equal(r.ok,true,r.text);assert.ok(r.job);assert.match(r.text,/ran once/)
+})
+test('a wheel put on an end of an axle sits on its shaft, and a wheel without a shaft is named',()=>{
+  const joined=t=>sheet(lines(t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  const base='new assembly car; add fr frame; add a axle on fr bottom 0.05 0; '
+  assert.deepEqual(joined(base+'add w1 wheel on a a; add w2 wheel on a right').slice(-2),['a.a w1.shaft','a.b w2.shaft'])
+  assert.deepEqual(joined(base+'add w1 wheel on fr left 0 0').slice(-1),['fr.mount w1.mount'])
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly car; add fr frame; add b battery on fr top; add m motor on fr bottom; add w1 wheel on fr left 0 0; power b m; wire b.plus m.in; test; save; build'}]})
+  assert.equal(r.ok,true,r.text);assert.ok(r.job);assert.match(r.text,/w1 is on no shaft\. It rolls freely, no motor turns it/)
+})
+test('set with a lever and a number moves it, also with test behind it',()=>{
+  const s=createWorld(),p=s.people.Leo
+  Object.assign(p,{x:-5.22,z:-1.15})
+  s.things.push({id:'t1',v:2,name:'cart',what:'',size:'hand',by:'Leo',done:2,parts:[{id:'fr',kind:'frame',at:[0,0,0],rot:[0,0,0]},{id:'l',kind:'lever',at:[0,.1,0],rot:[0,0,0]}],links:[]})
+  s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
+  for(const text of ['set l 1','set l 1; test','set l 1\ntest'])
+    assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text}]}}).action,{op:'control',thing:'t1',part:'l',value:1},text)
+  assert.throws(()=>sheet(lines('set l 1'),null,{},[]),/set ID KEY NUMBER[^]*set l 1, while you hold/)
+})
+test('remove takes the material first like fill, and only that material goes',()=>{
+  const s=createWorld()
+  const r=runProgram(s,'Leo','fill("stone",2,0,2,6,3,2)\nfill("pane",4,1,2,4,1,2)\nremove("stone",3,0,2,4,3,2)')
+  assert.ok(r.ok,r.error)
+  const left=[...r.design.cells.values()].map(c=>c.join())
+  assert.equal(left.length,3*4+1);assert.ok(r.design.cells.has('4,1,2'))
+  assert.match(runProgram(s,'Leo','remove("brick",3,0,2)').out,/no .*brick.* stands in that box/)
+})
+test('a resident opens an own building again by its name, and only an own one',()=>{
+  const s=createWorld(),m=s.minds.Leo
+  s.grid.makes.push({id:1,name:'Tiny stone house, outside',by:'Leo',at:0,x:-24,z:52,w:40,d:40,open:false,done:true,log:[],turn:18},{id:2,name:'Nia tower',by:'Nia',at:0,x:20,z:52,w:40,d:40,open:false,done:true,log:[],turn:3})
+  assert.deepEqual(targetsByActivity(s,'Leo').site,['1 · Tiny stone house outside','new ground'])
+  begin(s,'Leo',{kind:'site',mine:true,idea:'cut the door',data:{pick:'1 · Tiny stone house outside'}})
+  Object.assign(m.doing,{here:true})
+  for(let i=0;i<4;i++)next(s,'Leo')
+  assert.equal(m.doing.make,1);assert.equal(s.grid.makes.length,2)
+  assert.ok(s.grid.makes[0].open);assert.ok(!s.grid.makes[0].done)
+  assert.equal(next(s,'Leo').need,'site','the turns of the first session do not end this one')
+  assert.ok(!s.grid.makes[1].open)
+})
+test('a look over the edge keeps the building, and names of wood and stone are understood',()=>{
+  const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40}
+  const r=runProgram(s,'Leo','fill("stone",2,0,2,9,4,9,hollow=True)\nplace("oak door",5,0,9)\nshape("gable",5.5,5,5.5,9,3,9,color="slate",material="stone")\nshape("roof",20,5,5,9,3,9,material="brick")\nsee(0,0,0,60,50,60)\nsee(1,2)',{site})
+  assert.ok(r.ok,r.error);assert.match(r.out,/Used door for oak door/);assert.match(r.out,/slate read as gray|slate read as black/)
+  assert.match(r.out,/x 0\.\.39 right/);assert.match(r.out,/No view\. see\(\) or see/)
+  assert.equal(r.design.forms[1].color,'red')
+  assert.match(runProgram(s,'Leo','shape("pane",3,2,0,2,2,1)').error,/pane is a block: fill\("pane"/)
+})
+test('a building program can take shapes away, and clear names those it leaves',()=>{
+  const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40}
+  const tube=(id,x)=>({id,shape:'tube',x:(site.x+x)*.5,y:.5,z:(site.z+10)*.5,w:1,h:1,d:1,turn:0,tilt:0,roll:0,color:'gray',mat:'metal',by:'Leo',make:9})
+  s.forms=[tube('f1',4),tube('f2',8),{...tube('f3',12),make:2}]
+  const kept=runProgram(s,'Leo','clear(0,0,0,20,3,20)',{site})
+  assert.match(kept.out,/clear takes blocks\. Shapes still standing there: f1 tube, f2 tube\. unshape\("f1"\)/)
+  const r=runProgram(s,'Leo','for i in range(5): unshape(i+1)\nsee(0,0,0,20,3,20)',{site})
+  assert.ok(r.ok,r.error);assert.deepEqual(r.design.unforms,['f1','f2']);assert.match(r.out,/no shape f3 on this site/)
+  // Only the tube of the other site is left in the view.
+  assert.match(r.out,/Cells: # metal 8\n/)
+})
+test('a gate of eight blocks opens as one, a closed one still counts as the way in, and nobody is locked in without a word',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]},p=s.people.Leo;s.people.Nia.away=true
+  const box=(k,x1,y1,z1,x2,y2,z2,hollow)=>{for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++)for(let z=z1;z<=z2;z++)if(!hollow||x===x1||x===x2||z===z1||z===z2)put(s,q.x+x,y,q.z+z,k&&[k,0,0])}
+  box('stone',12,0,26,21,6,33,true);box('stone',12,7,26,21,7,33);box('gate',16,0,33,17,3,33)
+  assert.match(siteReading(s,q),/1 opening to walk through: 2 wide, 4 tall, south side\. Door closed, it opens by hand/)
+  Object.assign(p,{x:(q.x+17)*.5,z:(q.z+30)*.5,y:0})
+  const go=()=>{enqueue(s,'Leo',[{op:'go',to:{x:(q.x+17)*.5,z:(q.z+44)*.5},near:1}]);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05);return s.minds.Leo.result}
+  assert.match(go().result,/No way on foot to there\. A closed gate is \d\.\d m from you, use gate opens it/)
+  assert.equal(press(s,q.x+16,0,q.z+33),'The gate is open.')
+  for(let y=0;y<4;y++)for(const x of [16,17])assert.equal(cell(s,q.x+x,y,q.z+33)[2],1)
+  assert.match(siteReading(s,q),/Door open/)
+  assert.equal(go().ok,true)
+  assert.equal(press(s,q.x+17,2,q.z+33),'The gate is closed.')
+  assert.equal(cell(s,q.x+16,0,q.z+33)[2],0)
+})
+test('one answer names every mistake of a sheet, and lines may stand in any order',()=>{
+  const why=t=>{try{sheet(lines(t),null,{},[]);return ''}catch(e){return e.message}}
+  const said=why('new assembly x; add f frame; add q lampp on f top; add l lamp on f tp; wire q.in l.in; power l f; add b battery on f left 0 0; wat 3')
+  assert.match(said,/^Line 3 \(add q lampp on f top\): Unknown kind[^]*\nAlso line 4 \(add l lamp on f tp\): on f needs one of its faces: left, right, bottom, top, front, back\. This has tp[^]*\nAlso line 8 \(wat 3\): Unknown command wat$/)
+  assert.ok(!/line 5|line 6/.test(said),'what follows from another mistake is not told as its own')
+  const links=t=>sheet(lines(t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b).sort()
+  const a='add f frame; add b battery on f top; add l lamp on f top 0.1 0; ',b='power b l; wire b.plus l.in'
+  assert.deepEqual(links('new assembly x; '+b+'; '+a),links('new assembly x; '+a+b))
+  assert.throws(()=>sheet(lines('new assembly x; add f frame; power b f'),null,{},[]),/No part b\./)
+})
+test('water parts join opening to opening, in the words Leo used',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly sprinkler big; add f1 frame; add t tank on f1 back 0 0; add pump1 pump on f1 bottom 0 0; add pipe1 pipe on f1 top 0 0; add valve1 valve on pipe1 outlet 0 0; add spr sprinkler on valve1.outlet; wire t.outlet pump1.inlet; fit pump1.outlet pipe1.inlet; fit pipe1.outlet valve1.inlet; power bat1 pump1 valve1; add bat1 battery on f1 left 0 0; wire bat1.out pump1.in valve1.in; test; save; build'}]})
+  assert.equal(r.ok,true,r.text);assert.ok(r.job)
+  assert.match(r.text,/spr sits at valve1\.outlet, joined to it and fastened to f1/)
+  const has=(a,b)=>r.job.thing.links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a)
+  for(const [a,b] of [['pump1.outlet','pipe1.inlet'],['pipe1.outlet','valve1.inlet'],['valve1.outlet','spr.inlet'],['bat1.plus','pump1.in']])assert.ok(has(a,b),a+' '+b)
+})
+test('the shaft of an axle is its free end, and a full axle says who sits where',()=>{
+  const base='new assembly vehicle; add f frame; add m motor on f bottom; '
+  const joined=t=>sheet(lines(base+t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.deepEqual(joined('add a axle on m shaft; add w1 wheel on a shaft').slice(-2),['m.shaft a.a','a.b w1.shaft'])
+  assert.deepEqual(joined('add a axle on m.shaft right; add w1 wheel on a.shaft').slice(-2),['m.shaft a.a','a.b w1.shaft'])
+  assert.throws(()=>joined('add a axle on m shaft; add w1 wheel on a shaft; add w2 wheel on a shaft'),/Every shaft end of a is taken: a\.a by m, a\.b by w1\. Free shaft pins on this sheet: w1\.through/)
+})
+test('a doorway that is open up to the roof is a way in, and a note after // is a comment',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  const r=runProgram(s,'Leo','fill("stone",18,0,17,22,0,23) // floor of the house\nfill("stone",18,1,17,22,5,23,hollow=True)\nfill("stone",18,6,17,22,6,22)\nclear(19,1,23,20,6,23) // the way in',{site:q})
+  assert.ok(r.ok,r.error)
+  for(const [x,y,z,k] of r.design.cells.values())put(s,q.x+x,y,q.z+z,[k,0,0])
+  assert.match(siteReading(s,q),/1 opening to walk through: 2 wide, open above, south side\. No door block in it/)
+  assert.match(runProgram(s,'Leo','print(7 // 2)').out,/^3/)
+  assert.match(runProgram(s,'Leo','x = = 3 // two words').error,/line 1/)
+})
+test('a walk to a building ends at its doorway, and a wall in the way tells where the doorway is',()=>{
+  const s=createWorld(),q={id:1,name:'stone hut',by:'Leo',x:-24,z:52,w:40,d:40,log:[]}
+  s.time=1;s.grid.makes.push(q)
+  const r=runProgram(s,'Leo','fill("stone",16,0,14,23,5,23,hollow=True)\nfill("stone",16,6,14,23,6,23)\nclear(17,0,14,18,3,14)',{site:q})
+  assert.ok(r.ok,r.error)
+  for(const [x,y,z,k] of r.design.cells.values())put(s,q.x+x,y,q.z+z,[k,0,0])
+  assert.match(siteReading(s,q),/1 opening to walk through: 2 wide, 4 tall, north side/)
+  const p=s.people.Leo,go=op=>{enqueue(s,'Leo',[op]);for(let i=0;i<4000&&(p.action||p.queue.length);i++)tick(s,.05)}
+  // South of the hut, in front of a wall without an opening, eyes to the north.
+  Object.assign(p,{x:(q.x+20)*.5,y:0,z:(q.z+27)*.5,yaw:0,seated:null})
+  go({op:'walk',amount:4})
+  assert.ok(p.z>(q.z+24)*.5,'the wall holds')
+  assert.match(p.touch+JSON.stringify(s.minds.Leo),/The way in on the north side is \d\.\d m ahead of you and \d\.\d m to the left\./)
+  go({op:'go',to:'stone hut'})
+  assert.ok(Math.abs(p.x-(q.x+18)*.5)<.3&&p.z<(q.z+14)*.5,'in front of the opening '+[p.x,p.z])
+  assert.match(JSON.stringify(s.minds.Leo),/Arrived at stone hut, in front of its way in on the north side\. Inside is straight ahead/)
+  go({op:'walk',amount:3})
+  assert.ok(p.z>(q.z+15)*.5,'walked in '+p.z)
+})
+test('a building program can press a button after its blocks stand',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  assert.deepEqual(runProgram(s,'Leo','place("lever",3,0,4)\npress(3,0,4)',{site:q}).design.presses,[[3,0,4]])
+  assert.match(runProgram(s,'Leo','press(3,0,44)',{site:q}).error,/z must be from 0 to 39/)
+})
+test('a block that did not go up is named with its reason, in the numbers of the building ground',()=>{
+  const s=createWorld(),q={id:3,name:'',by:'Leo',x:-24,z:52,w:40,d:40,log:[]};s.grid.makes.push(q)
+  const a={make:3,here:true,kind:'site',must:true,log:[],jobs:[]},list=[[q.x+3,0,q.z+5,'stone'],[q.x+4,0,q.z+5,'stone'],[q.x+5,0,q.z+5,'stone']]
+  put(s,q.x+3,0,q.z+5,['stone',0,0])
+  const batch=()=>{a.job={text:'floor',ops:[{op:'blocks',list}]};settle(a,{ok:true,result:'Placed or removed 1 of 3 blocks (1 stone). At '+[q.x+4,0,q.z+5]+' Nia is standing there. At '+[q.x+5,0,q.z+5]+' Nia is standing there.'},s)}
+  batch()
+  assert.match(a.log[0],/At \[4,0,5\] Nia is standing there\. At \[5,0,5\] Nia/)
+  assert.match(a.log[1],/Not placed: stone \[4,0,5\] \(Nia is standing there\), stone \[5,0,5\]\./)
+  put(s,q.x+4,0,q.z+5,['stone',0,0]);put(s,q.x+5,0,q.z+5,['stone',0,0]);a.log=[];batch()
+  assert.doesNotMatch(a.log.join(' '),/Not placed/)
+})
+test('a building program reads the list of the answer form and line breaks written as two signs',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]},cells=src=>{const r=runProgram(s,'Leo',src,{site});assert.ok(r.ok,r.error);return r.design.cells.size}
+  assert.equal(cells('place([{"part":"jamb","kind":"oak plank","from":[19,1,14],"to":[19,4,14]},{"kind":"stone","from":[1,0,1]}])'),5)
+  assert.equal(cells('fill("stone",1,0,1,3,0,3)\nclear(1,0,1,1,0,1)\\nplace("gate",1,0,1)\\nplace("gate",2,0,1)'),9)
+  assert.match(runProgram(s,'Leo','place([1,2])',{site}).error,/place takes one block: place\("stone", x, y, z\)/)
+  assert.match(runProgram(s,'Leo','print("a\\nb")',{site}).out,/a\nb/)
+})
+test('a view from the south shows a doorway as an opening, not as the wall behind it',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  const out=runProgram(s,'Leo','fill("stone",14,0,28,25,8,37,hollow=True)\nclear(19,1,37,20,4,37)\nsee(14,0,28,25,8,37)\nsee(14,0,37,25,8,37)',{site}).out
+  assert.match(out,/: open in front, the next block stands up to 9 cells behind/)
+  assert.match(out,/y4\.\.1 #####::#####/)
+  assert.match(out,/y4\.\.1 #####\.\.#####/)
+  // A step or a gable is no opening.
+  assert.doesNotMatch(runProgram(s,'Leo','fill("stone",2,0,2,9,3,2)\nfill("stone",2,0,3,5,1,9)\nsee(0,0,0,12,5,12)',{site}).out,/open in front/)
+})
+test('the words of the answer form work inside a program, and a gate made of planks is a gate',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]},r=src=>runProgram(s,'Leo',src,{site}),kinds=q=>[...q.design.cells.values()].map(c=>c[3])
+  assert.deepEqual(kinds(r('place(kind="stone", from=[1,2,1], to=[2,2,1])\nfill("stone",from=[1,0,1],to=[1,0,1])')),['stone','stone','stone'])
+  const gate=r('place({"part":"gate","kind":"oak plank","from":[1,0,1],"to":[1,1,1]})')
+  assert.deepEqual(kinds(gate),['gate','gate']);assert.match(gate.out,/Used gate for part gate\. kind is the name of the block/)
+  assert.deepEqual(kinds(r('place({"part":"door frame","kind":"oak plank","from":[1,0,1]})')),kinds(r('place("oak plank",1,0,1)')))
+  assert.deepEqual(kinds(r('place({"part":"door","kind":"glass","from":[1,0,1]})')),['glass'])
+})
+test('a building without working parts says so',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  assert.equal(powerText(s,q),'')
+  put(s,q.x+3,0,q.z+3,['steel',0,0])
+  assert.equal(powerText(s,q),'Working parts: none, no lever, motor or lamp.')
+  put(s,q.x+4,0,q.z+3,['lever',0,0])
+  assert.match(powerText(s,q),/^Working parts right now: lever/)
+})
+test('a second visit within one task opens the building of that task, new ground is a choice',()=>{
+  const s=createWorld(),m=s.minds.Leo,task={kind:'request',at:7,log:[]}
+  const visit=(under,data)=>{begin(s,'Leo',{kind:'site',mine:true,idea:'reopen the door gap',data});Object.assign(m.doing,{here:true,under});for(let i=0;i<4;i++)next(s,'Leo');const id=m.doing.make;m.doing=null;return id}
+  assert.equal(visit(task),1)
+  const q=s.grid.makes[0];Object.assign(q,{name:'cottage',open:false,done:true});put(s,q.x+3,0,q.z+3,['stone',0,0])
+  assert.equal(visit(task),1);assert.match(q.log.join(' '),/Opened again\. It is your building for this task\. Target new ground starts another one/)
+  Object.assign(q,{open:false,done:true})
+  assert.equal(visit(task,{pick:'new ground'}),2)
+  assert.equal(visit({...task,at:90}),3,'another task gets its own ground')
+})
+test('an empty building ground lets its builder go, the task stays open',()=>{
+  const s=createWorld(),m=s.minds.Leo,task={kind:'request',mine:true,at:7,log:[],jobs:[]}
+  begin(s,'Leo',{kind:'site',mine:true,idea:'a small vehicle'});Object.assign(m.doing,{here:true,under:task,must:true})
+  for(let i=0;i<4;i++)next(s,'Leo')
+  assert.equal(s.grid.makes.length,1)
+  m.doing.then='finished'
+  const r=next(s,'Leo');assert.match(r.fail,/left the ground empty, nothing was built there\. The task is still open/)
+  m.doing.why=r.fail;finishDoing(s,'Leo',false)
+  assert.equal(m.doing,task);assert.ok(!task.failure);assert.equal(s.grid.makes.length,0)
+  assert.deepEqual(task.log,['- You left the ground empty, nothing was built there. The task is still open.'])
+})
+test('a machine without a named size takes the size of its parts, a named size stays',()=>{
+  const told=[],size=t=>{told.length=0;return sheet(lines(t),null,{},told).find(q=>q.op==='new').size},row='; add tank tank 0 0.5 0; add pump pump 0 0 0; add pipe1 pipe 0.3 0 0; add sprinkler sprinkler 0.6 0 0; add valve valve 0.15 0 0'
+  assert.equal(size('new assembly sprinkler'+row),'big');assert.match(told.join(' '),/Size big, because the parts span 0\.68 m/)
+  assert.equal(size('new assembly sprinkler table'+row),'table');assert.equal(told.length,0)
+  assert.equal(size('new assembly lamp; add f frame; add b battery on f top'),'table')
+})
+test('fit joins openings for water that are called out and in',()=>{
+  const joined=sheet(lines('new assembly s; add tank tank 0 0.5 0; add pump pump 0 0 0; add v valve 0.15 0 0; fit tank.out pump.in; fit pump.out v.in'),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.deepEqual(joined,['tank.outlet pump.inlet','pump.outlet v.inlet'])
+})
+test('a taken shaft end is told with what holds it and what is free',()=>{
+  const car='new assembly v; add f frame; add m motor on f bottom 0 0; add a axle on m shaft; add wL wheel on a left; add wR wheel on a right'
+  assert.throws(()=>sheet(lines(car),null,{},[]),e=>{
+    assert.match(e.message,/Shaft ends of a: a\.a holds m\.shaft, a\.b is free\. Free shaft pins on this sheet: a\.b\. wL itself has two, shaft and through, so it can sit between two parts/)
+    assert.doesNotMatch(e.message,/generator|windWheel/)
+    return true
+  })
+})
+test('fitting a wheel to a motor brings the axle and the other wheel along',()=>{
+  const start='new assembly v; add f frame; add m motor on f bottom 0 0; ',end='; fit m.shaft wL.through; '
+  const ask=t=>{const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15});return workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:t}]})}
+  const works='add b battery on f top; add l lever on f top 0.06 0; power b m l; wire l.out m.in; test'
+  const loose=ask(start+'add a axle; add wL wheel on a left 0 0; add wR wheel on a right 0 0'+end+works)
+  assert.equal(loose.ok,true,loose.text)
+  // An axle fixed to the frame stays there, and the gap is told with both names.
+  assert.match(ask(start+'add a axle on f bottom 0.05 0; add wL wheel on a left; add wR wheel on a right'+end+works).text,/a\.a shaft gap [\d.]+ m to wL\.shaft/)
+})
+test('a line number behind the end continues the sheet',()=>{
+  assert.deepEqual(lines('revise; 9 test; 10 save',['new assembly v','add f frame']),['new assembly v','add f frame','test','save'])
+  assert.throws(()=>lines('revise; 0 test',['new assembly v']),/Unknown line 0/)
+})
+test('two commands on one line and a call without brackets are named',()=>{
+  const s=createWorld(),why=t=>runProgram(s,'Leo',t).error
+  assert.match(why('place("stone",1,0,1) place("stone",2,0,1)'),/line 1: SyntaxError: invalid syntax at 'place'\. A new command needs its own line, or ; before it/)
+  assert.match(why('x = 1\nsee 10 0 15 28 2 25'),/line 2: SyntaxError: invalid syntax at '10'\. A function is called with round brackets and commas: see\(10, 0, 15, 28, 2, 25\)/)
+  assert.doesNotMatch(why('x = 1 = = 2')+why('see 1 x'),/\n/)
+})
+test('placed water blocks are told to stand still, removed ones and stone are not',()=>{
+  const told=a=>buildResult({count:2,ok:2,...a})
+  assert.match(told({placed:{water:2},wet:true}),/Water blocks stay where they are put, they do not flow\. Pipes, pumps, valves and sprinklers that carry water are parts of the workshop on the computer/)
+  assert.doesNotMatch(told({placed:{water:2}}),/flow/)
+  const s=createWorld(),m={x:-24,z:52},put=kind=>{const a={count:1,ok:0},why=placeByHand(s,'Leo',a,[m.x+3,0,m.z+3,kind]);assert.equal(why,'');return a}
+  assert.equal(put('stone').wet,undefined)
+  put(null);assert.equal(put('water').wet,true)
+})
+test('a wheel on an axle takes the free end, and a face can be named with its edge',()=>{
+  const start='new assembly v; add f frame; add m motor on f bottom; add a axle on m shaft; ',told=[]
+  const ops=t=>{told.length=0;return sheet(lines(start+t),null,{},told)},joined=t=>ops(t).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  for(const t of ['add w wheel on a','add w wheel on a [0 0 0]','add w wheel on a 0.06 0 0']){
+    assert.ok(joined(t).some(q=>/^(a\.b w\.shaft|w\.shaft a\.b)$/.test(q)),t);assert.match(told.join(' '),/w sits on a\.b, the first free end of a/)
+  }
+  assert.throws(()=>ops('add w wheel on a; add w2 wheel on a'),/No shaft end of a is free\. Shaft ends of a: a\.a holds m\.shaft, a\.b holds w\.shaft/)
+  assert.throws(()=>ops('add l lamp on f'),/on f needs one of its faces: left, right, bottom, top, front, back\./)
+  const at=t=>ops(t).find(q=>q.op==='add'&&q.id==='l').at,[x]=at('add l lamp on f top left'),[y]=at('add l lamp on f top right')
+  // The frame is 0.2 m wide and the lamp 0.04 m.
+  assert.ok(Math.abs(x+.08)<1e-6&&Math.abs(y-.08)<1e-6,x+' '+y)
+  assert.ok(at('add l lamp on f top left back').every(Boolean))
+})
+test('a part named before its block, and the answer form inside a program, are read',()=>{
+  const s=createWorld(),site={id:1,x:-24,z:52,w:40,d:40,log:[]},r=src=>runProgram(s,'Leo',src,{site}),kinds=q=>[...q.design.cells.values()].map(c=>c[3])
+  const two=r("fill('floor','oak plank', 1,0,1, 2,0,1)\nplace('wall','stone',4,0,1)\nfill('window','pane',6,0,1,6,0,1)")
+  assert.deepEqual(kinds(two),['oak plank','oak plank','stone','pane'],two.error)
+  assert.match(two.out,/Two names: floor was read as the part, oak plank as its block/)
+  const form=r("place({part:'steel',from:[1,0,1],to:[2,0,1]}); place({part:'water',from:[4,0,1],to:[4,0,1]})")
+  assert.deepEqual(kinds(form),['steel','steel','water'],form.error)
+  assert.match(r('fill("stone",1,0,"oak plank",2,0,1)').error,/z must be a number, not "oak plank"/)
+  assert.match(r('fill("stone",1,0)').error,/z must be a number, nothing stands there/)
+})
+test('a valve without a wire is closed by hand, and the sprinkler stops',()=>{
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  const text='new assembly rain ride; add tank tank 0 1.2 0; add pump pump 0 0.5 0; add valve valve 0 0.2 0; add spr sprinkler 0 -0.1 0; add bat battery 0.35 0.5 0; wire tank.outlet pump.inlet; wire pump.outlet valve.inlet; wire valve.outlet spr.inlet; power bat pump valve; test; save; build'
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]});assert.ok(r.job,r.text)
+  const t={...r.job.thing,id:'t1',x:p.x+1,y:0,z:p.z+1,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
+  const facts=()=>{for(let i=0;i<12;i++)tick(s,.05);return machineFacts(t.parts,s.work.devices.t1.signals).join(', ')}
+  assert.match(facts(),/valve valve open, 0\.028 litres a second flow through, spr sprinkler gives 0\.028 litres/)
+  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\): own steps, control, thing t1, part valve, value 0/)
+  const j=compile(s,'Leo',{do:'control',thing:'t1',part:'valve',value:0});assert.ok(j.ops.length,JSON.stringify(j))
+  enqueue(s,'Leo',j.ops);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05)
+  assert.ok(s.minds.Leo.result.ok,JSON.stringify(s.minds.Leo.result))
+  assert.match(facts(),/valve valve closed, spr sprinkler gives no water/)
+  assert.equal(setControl(s,'t1','valve',-1).ok,false);assert.equal(setControl(s,'t1','spr',1).ok,false)
+  // Wired to a lever, it follows the lever.
+  t.links.push({a:'bat.plus',b:'valve.in'});assert.match(setControl(s,'t1','valve',1).text||setControl(s,'t1','valve',1).message,/follows its wire/)
+})
+test('moving a lever inside a design is left out with a word, and a part names its own settings',()=>{
+  const told=[],ops=t=>{told.length=0;return sheet(lines(t),null,{},told)},start='new assembly v; add f frame; add le lever on f top; '
+  assert.ok(ops(start+'set le 1; save').some(q=>q.op==='save'));assert.match(told.join(' '),/set le 1 was left out: le is moved on the built machine, there it starts at 0/)
+  assert.ok(!ops(start+'set le position 1').some(q=>q.op==='set'))
+  assert.deepEqual(ops('new assembly v; add v valve; set v .5').filter(q=>q.op==='set').map(q=>[q.key,q.value]),[['open',.5]])
+  assert.throws(()=>ops('new assembly v; add t tank; set t 1'),/t is a tank\. In a design it is set t KEY NUMBER, and its keys are kg, fill\./)
+})
+test('two wheels on one motor stand behind each other, and a bare motor runs free',()=>{
+  const told=[],start='new assembly v; add f frame; add m motor on f bottom; ',links=t=>{told.length=0;return sheet(lines(start+t),null,{},told).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)}
+  for(const t of ['add w wheel on m.shaft; add x wheel on m.shaft','add w wheel; add x wheel; fit m.shaft w.shaft; fit m.shaft x.shaft']){
+    assert.ok(links(t).some(q=>/^(w\.through x\.shaft|x\.shaft w\.through)$/.test(q)),t+' '+links(t));assert.match(told.join(' '),/x sits behind w on the shaft of m \(w\.through\)/)
+  }
+  // An axle end that is taken stays taken, its other end is told.
+  assert.throws(()=>links('add a axle on m shaft; add w wheel on a left'),/a\.b is free/)
+  assert.match(machineFacts([{id:'m',kind:'motor'}],{m:{powered:true,radSec:20,bare:true}})[0],/m motor running, nothing sits on its shaft/)
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:start+'add b battery on f top; add l lever on f top left; power b m l; wire l.out m.in; test; save; build'}]});assert.ok(r.job,r.text)
+  const t={...r.job.thing,id:'t1',x:p.x,y:0,z:p.z,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
+  setControl(s,'t1','l',1);for(let i=0;i<12;i++)tick(s,.05)
+  const q=s.work.devices.t1.signals.m;assert.equal(q.radSec,20);assert.ok(q.amps<.2)
+})
+test('the reading says whether the wheels have a floor, and the garage says what is missing',()=>{
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly cart; add f frame; add m motor on f bottom; add w wheel on m.shaft; add x wheel on m.shaft; add b battery on f top; add l lever on f top left; power b m l; wire l.out m.in; test; save; build'}]});assert.ok(r.job,r.text)
+  s.things.push({...r.job.thing,id:'t1',x:p.x,y:0,z:p.z,yaw:0,by:'Leo',done:r.job.thing.parts.length})
+  s.items.t1={x:p.x+.3,y:.9,z:p.z,vx:0,vy:0,vz:0};p.held='t1'
+  for(let i=0;i<4;i++)tick(s,.05)
+  assert.match(controlReading(s,'t1'),/it is in Leo's hand, so its wheels touch no floor/)
+  p.held=null;Object.assign(s.items.t1,{vx:.3,vz:.4});assert.match(controlReading(s,'t1'),/it moves at 0\.50 metres a second/)
+  const car=vehicleTool(s,'Leo',{kind:'custom',body:'cart',assembly:'t1',bodyKg:12,x:0,z:12})
+  assert.equal(car.ok,false);assert.match(car.text,/No saved solid “cart”\. Saved solids: none\. t1 itself is a small machine and needs no garage/)
+  assert.match(vehicleTool(s,'Leo',{kind:'custom',body:'shell',assembly:'van',bodyKg:12,x:0,z:12}).text,/No saved assembly “van”\. Saved assemblies: cart\./)
 })

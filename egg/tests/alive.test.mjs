@@ -38,7 +38,7 @@ test('the computer calculates, reports the line of an error and never hangs',()=
   const {s,host}=rig()
   assert.equal(host.program('run','print(17*23)').text.trim(),'391')
   const bad=host.program('run','x=1\nprint(y)');assert.equal(bad.bad,true);assert.match(bad.text,/line 2/);assert.match(bad.text,/y/)
-  const loop=runProgram(s,'You','while True:\n  pass',{steps:60000});assert.equal(loop.ok,false);assert.match(loop.error,/never ends/)
+  const loop=runProgram(s,'You','while True:\n  pass',{steps:60000});assert.equal(loop.ok,false);assert.match(loop.error,/line 2: Step budget reached \(60000 steps\)/)
   host.program('save','print("hi")','Greeting');assert.equal(s.files.Greeting.text,'print("hi")');host.program('forget','','Greeting');assert.equal(s.files.Greeting,undefined)
 })
 test('the flying printer builds a program outside, block by block',async()=>{

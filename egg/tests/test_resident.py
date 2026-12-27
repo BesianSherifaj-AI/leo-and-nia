@@ -336,6 +336,16 @@ class ResidentTest(unittest.TestCase):
                 self.assertFalse(any(resident._fits({"mind": "think Again."}, way) for way in self.calls[-1][1]["anyOf"]))
         self.turn("stroke", dict(then="give up"))
         self.assertTrue(any(resident._fits(dict(then="give up"), way) for way in self.calls[-1][1]["anyOf"]))
+        # An answer that opens with then can still draw, also on a blank sheet.
+        mark = VALID["stroke"]["strokes"]
+        for state in (dict(marks=0), dict(marks=5), {}):
+            self.turn("stroke", dict(then="give up"), **state)
+            ways = [w for w in self.calls[-1][1]["anyOf"] if next(iter(w["properties"])) == "then" and "strokes" in w["required"]]
+            self.assertEqual(len(ways), 1)
+            for word in ("keep going", "finished"):
+                self.assertTrue(resident._fits(dict(then=word, strokes=mark), ways[0]))
+                self.assertFalse(resident._fits(dict(then=word, strokes=[]), ways[0]))
+            self.assertFalse(resident._fits(dict(then="give up", strokes=mark), ways[0]))
         self.turn("choose", dict(do="nothing"))
         self.assertTrue(any(resident._fits(dict(do="nothing"), way) for way in self.calls[-1][1]["anyOf"]))
 
@@ -425,6 +435,21 @@ class ResidentTest(unittest.TestCase):
         self.mock.start()
         self.assertEqual(r["do"], "nothing")
         self.assertIn("draw has no target bench. Its targets: board:a.", self.calls[-1][0][1]["content"])
+
+    def test_an_answer_that_is_too_long_is_told_and_chosen_again(self):
+        from inference import TooLong
+        self.mock.stop()
+        def decide(messages, schema, **options):
+            self.calls.append((messages, schema, options))
+            if len(self.calls) == 1:
+                raise TooLong("Model output exceeded this turn’s budget.")
+            return dict(do="nothing")
+        with patch.object(life, "inference", SimpleNamespace(room=lambda: 4096, decide=decide)):
+            r = life.think("choose", dict(BASE))
+        self.mock.start()
+        self.assertEqual(r["do"], "nothing")
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("Your answer reached the limit of", self.calls[-1][0][1]["content"])
 
     def test_steps_cues_and_stream_filter(self):
         steps = [dict(do="say", text="Tell me more. [brows up] Now?"), dict(do="say", text="[nod]"),

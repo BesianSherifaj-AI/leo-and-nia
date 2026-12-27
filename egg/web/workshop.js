@@ -7,12 +7,13 @@ import {compileSolid} from './solids.js'
 import {saveAsset,resolve,importSolid} from './shelf.js'
 import {bindForms} from './forms.js'
 import {runProgram} from './chips.js'
-import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,transfer,replacePart} from './circuits.js'
+import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,transfer,replacePart,handled,restsAt} from './circuits.js'
 import {sample,advance,dispose} from './mechanics.js'
 import {workImage} from './own.js'
 import {h,group} from './ui.js'
 import {stand} from './machineSheet.js'
 import {controls,sticks,settings} from './machineKit.js'
+import {machineFacts} from './machineFacts.js'
 import {sheet,lines} from './sheet.js'
 
 const fresh=()=>({v:1,rev:0,next:1,shelf:{},drafts:{},devices:{}})
@@ -146,16 +147,20 @@ export function release(s,who){
 }
 // A new machine does nothing until somebody moves a control. That is no fault of its wires.
 export function untouched(t){
-  const c=(t.parts||[]).filter(p=>controls.has(p.kind))
-  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(sticks.has(c[0].kind)?'{x:0,y:1}':1):''
+  const c=(t.parts||[]).filter(p=>controls.has(p.kind)),tap=(t.parts||[]).find(p=>!controls.has(p.kind)&&handled(t,p))
+  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(sticks.has(c[0].kind)?'{x:0,y:1}':1):
+    tap?'. '+tap.id+' has a handle of its own, now at '+restsAt(tap)+' (0 closed, 1 open): own steps, control, thing '+t.id+', part '+tap.id+', value '+(restsAt(tap)>0?0:1):''
+}
+export function controlOf(s,t,p){
+  const at=s.work?.devices?.[t.id]?.controls?.[p.id]
+  return {thing:t.id,name:t.name,part:p.id,kind:p.kind,...(sticks.has(p.kind)?{}:{at:Number(at??restsAt(p))||0}),...(at==null&&controls.has(p.kind)?{fresh:true}:{})}
 }
 export function availableControls(s,who){
   const out=[]
   for(const t of s.things||[])if(done(t))for(const p of t.parts){
-    if(!controls.has(p.kind))continue
+    if(!handled(t,p))continue
     try{reachable(s,who,t.id,p.id)}catch{continue}
-    const at=s.work?.devices?.[t.id]?.controls?.[p.id]
-    out.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(sticks.has(p.kind)?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{})})
+    out.push(controlOf(s,t,p))
   }
   return out
 }
@@ -427,15 +432,40 @@ function perform(s,who,q){
 // Rejected text can be amended explicitly. Never execute it automatically,
 // persist it in a save or share it with another maker.
 const rejected=new WeakMap()
+export const refusedSheet=(s,who)=>s.work&&previous(s.work,who)
 function previous(w,n){
   const record=rejected.get(w)?.get(n)
-  return record?.rev===(w.drafts[n]?.rev||0)?record:null
+  return record?.rev===(w.drafts?.[n]?.rev||0)?record:null
+}
+// Sheet text that came as a program, or together with opening the window.
+export function sheetRequest(s,who,text,wish){
+  const last=wish==='save it'?'save':wish==='build it'?'build':''
+  text=String(text).trim().replace(/[;\s]+$/,'')
+  if(last&&!new RegExp('(^|[;\\n])\\s*'+last+'\\b','i').test(text))text+='; '+last
+  return {do:'workshop',workshop:{rev:version(s,who),ops:[{op:'sheet',text}]}}
+}
+// The refused sheet on the screen has numbered lines. Editing them by number
+// gives the whole corrected sheet, ready to be tried again.
+export function editRefused(s,who,name,program){
+  const pending=s.work&&previous(s.work,who)
+  if(!pending)return null
+  const m=/^(?:revise[;,]?\s*)?(?:lines?\s*)?(\d+)(?:\s*(?:-|–|to|and|,)\s*(\d+))?$/i.exec(String(name||'').trim()),n=pending.rows.length
+  const a=Number(m?.[1]),b=Number(m?.[2]??a)
+  if(!m||a<1||b<a||a>n+1||b>Math.max(n,a))return {error:'The open window shows your refused sheet with lines 1 to '+n+'. name is one line or a range of it, e.g. "3" or "3-5".'}
+  const rows=pending.rows.slice()
+  rows.splice(a-1,b-a+1,...String(program??'').split(/[;\n]/).map(t=>t.trim()).filter(Boolean))
+  return {do:'workshop',workshop:{rev:pending.rev,ops:[{op:'sheet',text:rows.join('; ')}]}}
 }
 // A failed edit cannot leave half a cable, a saved revision or a file behind.
 export function apply(s,who,reply){
   const w=get(s),rev=version(s,who)
+  const log=[]
   let ops=reply?.ops,rows,preview=false
   const reject=(text,faults=[])=>{
+    const kept=previous(w,who)
+    // Only asking for a test, a save or a build does not throw the refused sheet away.
+    if(rows&&kept&&rows.every(t=>/^(test|save|build)\b/i.test(t))&&rows.length<kept.rows.length)
+      return {ok:false,text:text+' Your refused sheet of '+kept.rows.length+' lines is still there, not applied. Its fault: '+kept.text,rev,faults}
     if(rows){
       if(!rejected.has(w))rejected.set(w,new Map())
       rejected.get(w).set(who,{rows,rev,text})
@@ -457,12 +487,11 @@ export function apply(s,who,reply){
       if(rows.length===1&&/^preview\s+/i.test(rows[0])){
         preview=true;rows[0]=rows[0].replace(/^preview\s+/i,'snap ')
       }
-      ops=sheet(rows,draftOf(s,who),w.shelf)
+      ops=sheet(rows,draftOf(s,who),w.shelf,log)
     }catch(e){return reject(e.message)}
   }
   const temp={...s,work:{...w},files:{...s.files}}
   let d=clone(draftOf(s,who)||empty()),op,i=0,faults=[],job,effect,files=false,changed=false
-  const log=[]
   try{
     for(const q of ops){
       i++;op=q?.op
@@ -488,7 +517,8 @@ export function apply(s,who,reply){
       else if(op==='look'||op==='orbit'){focus(d,q);log.push('View '+d.mode+(d.focus?' · '+d.focus:'')+'.')}
       else if(op==='stand')log.push(stand(d,temp,q.values))
       else if(op==='test'){
-        faults=check(temp,d,true)
+        // What stops the machine comes before what is merely unused.
+        faults=check(temp,d,true);faults=[...faults.filter(f=>f.code!=='spare'),...faults.filter(f=>f.code==='spare')]
         const blocking=faults.find(f=>f.code!=='spare')
         if(rows&&blocking&&ops.slice(i).some(q=>q.op==='build'))
           fail('Test stopped build. Place connections before test.\n'+faults.map(f=>f.text).join('\n'),{...blocking,issues:faults})
@@ -545,7 +575,7 @@ export function apply(s,who,reply){
     const at=rows&&e.part&&e.code==='size'&&ops.slice(0,i).findLast(q=>q.id===e.part&&['add','move','rotate','resize'].includes(q.op))
     const line=at?.line||ops[i-1]?.line
     const where=rows&&line?'Line '+line+' ('+rows[line-1].slice(0,70)+')':'Operation '+i+' '+op
-    const hint=rows&&e.code==='size'&&e.message.includes('span')?' Change dimensions or the assembly size in new.':''
+    const hint=rows&&e.code==='size'&&e.message.includes('span')?'. The size follows the name in new assembly: hand 0.34 m, table 0.62 m, big 1.5 m (stands on a site), ride 2.4 m.':''
     const text=where+': '+e.message+hint
     const faults=e.issues||[{part:e.part||'',port:e.port||'',code:e.code||'edit',text}]
     if(!physical&&e.part&&draftOf(s,who))report(s,who,{...draftOf(s,who),mode:'pins',focus:e.part+(e.port?'.'+e.port:'')},faults,text)
@@ -570,12 +600,22 @@ function describe(d){
   return prefix+' · '+data.size+' · '+data.parts.length+' parts, '+data.links.length+' links.'
 }
 export function context(s,who,vision=false){
-  if(!atDesk(s,who))return {rev:version(s,who),choices:noActions,summary:'The workbench is at the computer.'}
-  const d=draftOf(s,who)||empty(),summary=[describe(d)],choices=common.filter(op=>op!=='back'||d.thing)
+  const here=atDesk(s,who),d=draftOf(s,who)||empty()
+  const summary=[here?describe(d):'The workbench is at the computer.']
+  const person=s.people?.[who],held=[person?.held,person?.heldLeft].filter(id=>built(s,id))
+  const inputs=availableControls(s,who)
+  if(held.length)summary.unshift('In hand: '+held.map(id=>id+' '+built(s,id).name).join(', ')+'.')
+  if(inputs.length)summary.push('Hand controls in reach: '+inputs.map(c=>c.thing+'.'+c.part+' '+c.kind+(c.at==null?'':'='+c.at)).join(', ')+'. Sheet "set PART 1" or "THING.PART 0" moves it. Step control also works. Leave ends the session.')
+  if(!here)return {rev:version(s,who),choices:inputs.length?['sheet','control',...noActions]:noActions,summary:summary.join('\n')}
+  const choices=common.filter(op=>op!=='back'||d.thing)
   const pending=previous(s.work,who)
   if(pending)summary.push(pending.text,'Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.rows.map((q,i)=>(i+1)+' '+q).join('\n'))
   const devices=(s.things||[]).filter(done).slice(-6)
   if(devices.length)summary.push('Built: '+devices.map(t=>t.id+' '+t.name+' '+t.parts.map(p=>p.id+'='+p.kind).join(' ')).join('; '))
+  for(const t of devices.slice(-2)){
+    const dev=s.work.devices?.[t.id],now=dev?.signals?machineFacts(t.parts,dev.signals,dev.chargeJ):[]
+    if(now.length)summary.push('Measured now on '+t.id+': '+now.slice(0,8).join(', ')+'.')
+  }
   if(d.thing)summary.push('Inspecting '+d.thing+'. Use back to return to the prior draft.')
   if(d.kind!=='solid')choices.push(...assemblyOps)
   if(d.kind!=='assembly')choices.push('profile',...shapeOps)
@@ -625,8 +665,8 @@ function pad(input,send){
     out.textContent=last=key
     draw(val)
   }
-  if(['lever','slider','switch','dimmer'].includes(input.kind)){
-    const range=h('input',{type:'range',min:-1,max:1,step:.01,'aria-label':name})
+  if(['lever','slider','switch','dimmer','valve','tap'].includes(input.kind)){
+    const range=h('input',{type:'range',min:['valve','tap'].includes(input.kind)?0:-1,max:1,step:.01,'aria-label':name})
     draw=v=>{range.value=v}
     range.oninput=()=>{const v=Number(range.value);paint(v);emit(v)}
     box.append(label,range,out)
@@ -696,7 +736,7 @@ export function hostPanel(c,room){
       entries=inputs.map(a=>pad(a,send));signature=next
       controls.replaceChildren(...entries.map(e=>e.box))
     }
-    inputs.forEach(({thing,part},i)=>entries[i].update(s.gear?.[thing]?.controls?.[part]))
+    inputs.forEach(({thing,part},i)=>entries[i].update(s.gear?.[thing]?.controls?.[part]??inputs[i].at))
     const list=room.h?.work?.library
     if(list!==shelf){
       shelf=list

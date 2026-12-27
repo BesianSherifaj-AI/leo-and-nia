@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld} from '../web/engine.js'
 import {resolve,follow,leanBy} from '../web/cues.js'
-import {start,step} from '../web/express.js'
+import {start,step,restHands} from '../web/express.js'
 
 const cue=(part,amount,extra={})=>({at:'start',seconds:0,moves:part?[{part,amount}]:[],
   look:[],right:[],left:[],...extra})
@@ -127,4 +127,15 @@ test('Relax clears controls, held and timed layers, both hands and earlier beats
   step(s,3)
   assert.deepEqual(p.face.v,{mouthSmileLeft:0,mouthSmileRight:0,browOuterUpRight:.6})
   assert.equal(s.expressions.Leo,undefined)
+})
+
+test('an endless hand pose from an older save comes down, a timed one goes on',()=>{
+  const s=createWorld(),up={at:[-.26,.4,.24],palm:'forward'}
+  s.people.Leo.gesture={right:null,left:{...up},ease:.16}
+  s.people.Nia.gesture={right:{...up},left:null,ease:.16}
+  s.expressions={Nia:{time:1,channels:{right:{at:.5,duration:2,stack:[{value:null}]}}}}
+  restHands(s)
+  assert.equal(s.people.Leo.gesture.left,null)
+  assert.deepEqual(s.people.Nia.gesture.right,up)
+  restHands({people:{Leo:{}}})
 })

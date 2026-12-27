@@ -7,13 +7,18 @@ export function fitPortrait(skeleton,portrait,fit){
   const rest=new Matrix4().makeScale(scale,scale,scale).setPosition(...fit.portraitOffset)
   const bones=skeleton.bones
   const mapped=skeleton.boneInverses.map(m=>m.clone().multiply(rest))
+  // The globes sit in the portrait, so their bind comes from the portrait too.
+  // The body's own eye joints may lie several millimetres away from its lids.
+  const head=skeleton.byName.head,resize=new Matrix4().makeScale(scale,scale,scale),carry=new Matrix4().copy(resize)
   for(const rig of new Set(portrait?.meshes?.map(m=>m.skeleton).filter(Boolean))){
-    rig.boneInverses=rig.bones.map((b,i)=>mapped[bones.indexOf(b)]||rig.boneInverses[i])
+    const own=rig.boneInverses,at=rig.bones.indexOf(head)
+    if(at>=0)carry.copy(own[at]).invert().premultiply(mapped[bones.indexOf(head)])
+    rig.boneInverses=rig.bones.map((b,i)=>b.name==='eye_l'||b.name==='eye_r'?own[i].clone().premultiply(resize):mapped[bones.indexOf(b)]||own[i])
   }
   for(const key of ['eye_l','eye_r']){
     const eye=skeleton.byName[key]
     if(!eye||!portrait?.meshes?.some(m=>m.skeleton))continue
-    eye.position.multiplyScalar(scale)
+    eye.position.applyMatrix4(carry)
     skeleton.rest[key].p.copy(eye.position)
     skeleton.root.worldToLocal(eye.getWorldPosition(skeleton.rest[key].at))
   }

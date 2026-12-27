@@ -1,12 +1,24 @@
 import * as T from './vendor/three.module.min.js'
+import {clipSize,clipTile,clippedRoots} from './hair-filter.js'
 import {hairMotion} from './hair-motion.js'
-import {fibreVertex,fibreFragment} from './hair-shader.js'
+import {fibreVertex,fibreFragment,hairLight} from './hair-shader.js'
 
 import {hairStyles as styles,savedHairStyle} from './hair-choice.js'
 import {cropped,draped} from './hair-comb.js'
 const clamp=T.MathUtils.clamp
 const smooth=T.MathUtils.smoothstep
-let serial=0,atlas
+let serial=0,atlas,clippings
+function clipAtlas(){
+  if(!clippings){
+    clippings=new T.DataTexture(clipTile(),clipSize,clipSize,T.RGFormat)
+    clippings.wrapS=clippings.wrapT=T.RepeatWrapping
+    clippings.magFilter=T.LinearFilter
+    clippings.minFilter=T.LinearMipmapLinearFilter
+    clippings.generateMipmaps=true
+    clippings.needsUpdate=true
+  }
+  return clippings
+}
 // A single linear-data atlas is shared by all grooms and colourways.
 function lockAtlas(){
   if(typeof document==='undefined')return null
@@ -61,7 +73,7 @@ function strip(bundle,shell,fly=false){
   return geo
 }
 
-function scalp(points,style,layered){
+function scalp(points,style,painted){
   const geo=new T.BufferGeometry(),ids=[]
   for(let i=0;i<points.length/3-64;i++){
     const j=i%64===63?i-63:i+1
@@ -69,8 +81,7 @@ function scalp(points,style,layered){
   }
   const shade=new Float32Array(points.length/3*4)
   const parted=draped(style)
-  const crop=cropped(style)
-  const edge=[1,.93,.65,.035],nape=[1,.99,.91,.34]
+  const edge=[1,.93,.65,.035]
   for(let i=0;i<points.length/3;i++){
     let v=.89+.09*Math.sin(i*5.81)+.02*Math.cos(i*2.17)
     if(parted){
@@ -80,22 +91,20 @@ function scalp(points,style,layered){
       const part=.0043+.042*z+.0015*Math.sin(100*z)
       v+=.81*Math.exp(-(((x-part)/.006)**2))*smooth(z,-.023,.032)
     }
-    const rear=crop&&points[3*i+2]<-.033
-    // Let the short strokes show against a gradually lighter nape.
-    const fall=rear?smooth(-points[3*i+1],-.030,.049):0
-    v*=1+3.2*fall*fall
-    const band=Math.max(0,Math.floor(i/64)-8)
-    const breakup=.08*fall*Math.sin(i*2.87)
-    // Let the short sideburns finish the edge, with a denser lining on
-    // the arch so the skin does not flash through gaps between curls.
-    const temple=crop?smooth(Math.abs(points[3*i]),.055,.074)*(1-smooth(Math.abs(points[3*i+2]),.028,.063)):0
-    const opacity=(rear?nape:edge)[band]*(style==='fade'?smooth(points[3*i+1],-.055,.037):1)-breakup+temple*(band===3?.14:.25)
-    if(layered){
+    if(painted){
+      // Use physical distance, since the brow rows are closer together.
       const edgeIndex=(704+i%64)*3
       const mm=1000*Math.hypot(...[0,1,2].map(c=>points[i*3+c]-points[edgeIndex+c]))
-      // Use physical distance, since the brow rows are closer together.
-      shade.set([.86,.86,.86,mm/12],4*i)
-    }else shade.set([v,v,v,clamp(opacity,0,1)],4*i)
+      // Smooth the fitted nape edge across adjacent guides. Its mesh
+      // vertices follow individual locks along the clipper line.
+      let offset=0
+      if(!parted&&points[edgeIndex+2]<-.025){
+        const col=i%64
+        for(const k of [-2,-1,1,2])offset+=points[(704+(col+k+64)%64)*3+1]-points[edgeIndex+1]
+        offset*=200*smooth(-points[edgeIndex+2],.025,.062)*smooth(mm,0,8)
+      }
+      shade.set([.86,.86,.86,(mm-offset)/12],4*i)
+    }else shade.set([v,v,v,edge[Math.max(0,Math.floor(i/64)-8)]],4*i)
   }
   geo.setAttribute('color',new T.BufferAttribute(shade,4))
   geo.setAttribute('position',new T.BufferAttribute(points,3))
@@ -142,6 +151,8 @@ function shaders(bundle,offsets,paths,pigment,shell,locks,roots){
   })
   const defines=shell?{UNDERCOAT:1}:{}
   if(bundle.layered)defines.LAYERED=1
+  if(style==='ponytail')defines.PONYTAIL=1
+  if(style==='short')defines.SCISSOR=1
   if(style==='beard')defines.BEARD=1
   else if(cropped(style))defines.CROP=1
   const mat=new T.ShaderMaterial({uniforms,defines,lights:true,
@@ -210,7 +221,10 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
       u.pixels.value=rt?.height||gl.getDrawingBufferSize(screen).y
       u.msaa.value=(rt?rt.samples:gl.getContext().getContextAttributes()?.antialias)?1:0
       const dist=center.setFromMatrixPosition(mesh.matrixWorld).distanceTo(camera.position)/mesh.matrixWorld.getMaxScaleOnAxis()
-      const fade=far||low?1:smooth(dist,6,8)
+      // Bodies switch at eight metres from the feet. The head distance
+      // above is in model space and can still leave hundreds of cards.
+      const bodyFade=dist>5&&head.root?smooth(camera.position.distanceTo(head.root.position),7,7.9):0
+      const fade=far||low?1:Math.max(bodyFade,smooth(dist,6,8))
       if(mesh!==shell){
         // The upper bound applies even to a full-screen face. The last
         // band fades continuously when its instances leave the draw.
@@ -241,7 +255,8 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
       .replace('#include <common>','#include <common>\nvarying vec2 vHighPrecisionZW;')
   }
   if(!facial){
-    const roots=new T.Mesh(scalp(bundle.scalp,style,bundle.layered),new T.MeshStandardMaterial({roughness:.98,side:T.DoubleSide,vertexColors:true,alphaTest:.26}))
+    const painted=bundle.layered||cropped(style)
+    const roots=new T.Mesh(scalp(bundle.scalp,style,painted),new T.MeshStandardMaterial({roughness:.98,side:T.DoubleSide,vertexColors:true,alphaTest:.26}))
     // Blend this continuous edge over the head before drawing fibres.
     // Four discrete sample masks otherwise leave bands at the nape.
     roots.renderOrder=1
@@ -250,7 +265,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
     Object.assign(roots.material,{blending:T.CustomBlending,
       blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
       blendSrcAlpha:T.OneFactor,blendDstAlpha:T.OneMinusSrcAlphaFactor})
-    if(bundle.layered){
+    if(painted){
       // The skull supplies depth. A translucent lining must leave no
       // depth step where the last few percent of coverage fade out.
       Object.assign(roots.material,{transparent:true,depthWrite:false,forceSinglePass:true})
@@ -259,62 +274,97 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
       roots.material.defines={PAINTED:1}
       if(draped(style))roots.material.defines.PARTED=1
     }
+    if(style==='fade')roots.material.defines.HIGH_FADE=1
     roots.material.onBeforeCompile=shader=>{
-      shader.uniforms.lockMap={value:locks}
+      shader.uniforms.lockMap={value:cropped(style)?clipAtlas():locks}
+      if(draped(style))shader.fragmentShader=hairLight+'\n'+shader.fragmentShader
       shader.vertexShader='varying vec3 scalpP;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\nscalpP=position;')
       shader.fragmentShader='uniform sampler2D lockMap; varying vec3 scalpP;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
         float a=atan(scalpP.x,scalpP.z);
         #ifdef PAINTED
-          // Unwrap the crown along the part and the sides around the ear.
-          // Fade high frequencies with the pixel footprint at a distance.
-          float flow=a*.099+.027*scalpP.y*sin(4.*a)+.26*scalpP.y;
-            #ifndef PARTED
-              flow+=sign(a)*scalpP.y*(.54+.16*sin(5.*a))+.004*sin(13.*a+59.*scalpP.y);
-            #endif
           #ifdef PARTED
+            float flow=a*.099+.027*scalpP.y*sin(4.*a)+.26*scalpP.y;
             float gap=abs(scalpP.x-.0044-.037*scalpP.z-.001*sin(97.*scalpP.z));
             float top=scalpP.z-.14*gap+.003*sin(gap*64.+scalpP.z*28.);
             flow=mix(flow,top,smoothstep(.045,.083,scalpP.y));
+            float across=flow*62.;
+            vec2 uv=vec2(.012+.099*fract(across),.44+.18*sin(scalpP.y*38.));
+            vec4 track=texture2D(lockMap,uv);
+            float strand=.5+.5*sin(179.*across+4.*sin(across*8.));
+            strand=mix(strand,.5,smoothstep(.003,.028,fwidth(across)));
+          #else
+            ${clippedRoots}
+            // Match the mean of the old liner without projecting long
+            // strands or repeating oscillators onto a clipped fade.
+            float relief=clipped*.66+tufts*1.12;
+            vec2 track=vec2(.40,.445)-relief*.52;
+            float strand=.5-relief;
           #endif
-          float across=flow*62.;
-          vec2 uv=vec2(.012+.099*fract(across),.44+.18*sin(scalpP.y*38.));
-          vec4 track=texture2D(lockMap,uv);
-          float strand=.5+.5*sin(179.*across+4.*sin(across*8.));
-          strand=mix(strand,.5,smoothstep(.003,.028,fwidth(across)));
           diffuseColor.rgb*=.37+.72*track.r+.35*track.g+.29*strand;
           float mm=12.*diffuseColor.a;
           float side=smoothstep(.68,1.36,abs(a));
           float fuzz=2.7*(track.g-.5)+2.1*(strand-.5)+1.4*sin(17.*a+.47)+.8*sin(36.*a);
-          float density=smoothstep(.0,12.,mm+fuzz);
           #ifndef PARTED
+            fuzz*=1.-.72*side;
+          #endif
+          float density=smoothstep(.0,12.,mm+fuzz);
+          #ifdef PARTED
+            // Broad, staggered groups still read when the tiny hairs
+            // on the forehead project to less than a pixel.
+            float brow=1.-smoothstep(.32,.84,abs(a));
+            float tufts=1.65*sin(24.*a+.7*sin(17.*a))+1.05*sin(46.*a+.4);
+            tufts-=2.25*(1.-smoothstep(.025,.16,abs(a)));
+            density=mix(density,smoothstep(.0,16.,mm+fuzz+tufts),brow);
+          #else
             float low=1.-smoothstep(-.035,.04,scalpP.y);
-            density*=1.-(.16+.34*low)*side*(1.-smoothstep(3.,31.,mm));
-            density*=.56+.44*smoothstep(-.058,.007,scalpP.y);
-            // Break the taper into sub-millimetre, combed groups. Fade
-            // this fine pattern where its projected footprint is small.
-            float grain=sin(across*15.+sin(36.*scalpP.y))*sin(97.*across);
-            float fine=1.-smoothstep(.055,.28,fwidth(across));
-            density=clamp(density+(.13*grain*fine+.11*(track.g-.5))*low*side,0.,1.);
+            density*=1.-(.16+.29*low)*side*(1.-smoothstep(1.,34.,mm));
+            float height=scalpP.y+side*(.0031*sin(4.*a+.2)+.0016*sin(9.*a-.62)+.007*tufts);
+            #ifdef HIGH_FADE
+              density*=smoothstep(-.058,.042,height);
+            #else
+              density*=.55+.45*smoothstep(-.059,.010,height);
+              float back=smoothstep(.024,.066,-scalpP.z);
+              float rise=.56*height+.44*(mm*.00087-.060);
+              float taper=smoothstep(-.074,.012,rise);
+              density=mix(density,taper*(1.57-.57*taper)*smoothstep(.0,14.,mm),.69*back);
+            #endif
+            density+=(clipped*.158+tufts*.03)*low*side*min(1.,7.*min(density,1.-density));
           #endif
           diffuseColor.a=mix(.13*smoothstep(.0,10.,mm),1.,density);
+          #ifdef HIGH_FADE
+            diffuseColor.a*=smoothstep(-.059,-.024,scalpP.y);
+          #endif
           if(diffuseColor.a<.002)discard;
         #else
-        vec2 st=vec2(a*1.59155+.8*scalpP.y*sin(a),scalpP.y*14.);
-        vec4 track=texture2D(lockMap,vec2(.019+.084*fract(st.x*5.),.28+.35*fract(st.y)));
-        diffuseColor.rgb*=.98+.82*track.r+.37*track.g;
-        diffuseColor.a*=.99+.01*track.a;
-
-        if(diffuseColor.a<.06)discard;
-        diffuseColor.a=smoothstep(.02,1.,diffuseColor.a);
+          vec2 st=vec2(a*1.59155+.8*scalpP.y*sin(a),scalpP.y*14.);
+          vec4 track=texture2D(lockMap,vec2(.019+.084*fract(st.x*5.),.28+.35*fract(st.y)));
+          diffuseColor.rgb*=.98+.82*track.r+.37*track.g;
+          diffuseColor.a*=.99+.01*track.a;
+          if(diffuseColor.a<.06)discard;
+          diffuseColor.a=smoothstep(.02,1.,diffuseColor.a);
         #endif
       `).replace('#include <opaque_fragment>', `
         #ifdef PAINTED
-          outgoingLight+=diffuseColor.rgb*(.12+.28*track.g+.08*strand);
+          // The painted share follows the sky, or the lining glows brown
+          // between dark locks once the camera opens up in the evening.
+          float liningDay=1.;
+          #if NUM_HEMI_LIGHTS > 0
+            liningDay=mix(.26,1.,smoothstep(.055,.57,dot(hemisphereLights[0].skyColor,vec3(.2126,.7152,.0722))));
+          #endif
           #ifndef PARTED
+            outgoingLight*=mix(.62,1.,liningDay);
+          #else
+            liningDay=1.;
+          #endif
+          outgoingLight+=diffuseColor.rgb*(.12+.28*track.g+.08*strand)*liningDay;
+          #ifdef PARTED
+            float dyeLevel=max(diffuse.r,max(diffuse.g,diffuse.b));
+            outgoingLight=hairLight(outgoingLight,diffuse,dyeLevel)*.72;
+          #else
             // Keep the lining close in value to the short scissor cut.
-            float temples=side*smoothstep(-.025,.025,scalpP.y);
-            vec3 combed=diffuseColor.rgb*(.74+temples*(.12+.52*track.g+.31*strand));
+            float temples=side*smoothstep(-.032,.021,height);
+            vec3 combed=diffuseColor.rgb*(.74+temples*(.12+.52*track.g+.31*strand))*liningDay;
             outgoingLight=mix(outgoingLight,combed,.72);
           #endif
         #endif
@@ -343,32 +393,69 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
         g.setAttribute('stroke',new T.BufferAttribute(bundle.rim.stroke,3))
         fringe.renderOrder=5
         const mat=fringe.material
+        if(draped(style))mat.defines={...mat.defines,PARTED:1}
         Object.assign(mat,{transparent:true,depthWrite:false,forceSinglePass:true})
         mat.onBeforeCompile=shader=>{
           shader.uniforms.lockMap={value:locks}
+          shader.uniforms.rootFade=shell.material.uniforms.simplified
+          if(draped(style))shader.fragmentShader=hairLight+'\n'+shader.fragmentShader
           shader.vertexShader='attribute vec3 stroke; varying vec3 row;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\nrow=stroke;')
-          shader.fragmentShader='uniform sampler2D lockMap; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+            `#include <begin_vertex>
+            row=stroke;
+            #ifdef PARTED
+              // Leave room on each side of the seam for its pixel filter.
+              if(stroke.z<-.5){
+                transformed.x+=stroke.x*.0023;
+                row.x*=4.;
+              }
+            #endif`)
+          shader.fragmentShader='uniform sampler2D lockMap; uniform float rootFade; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
             float u=row.x*.5+.5;
             vec4 tex=texture2D(lockMap,vec2((mod(max(0.,row.z-1.),8.)+u)*.125,row.y));
             float alpha=1.-smoothstep(.63,1.,abs(row.x));
+            vec2 pixel=fwidth(row.xy);
             if(row.z>8.5){
               float col=row.z-9.+u;
               float taper=smoothstep(.0,1.4,col)*(1.-smoothstep(12.,14.,col));
               alpha=taper*smoothstep(.0,.17,row.y)*(1.-smoothstep(.68,1.,row.y));
+              alpha*=1.-.58*smoothstep(2.,6.,col)*smoothstep(.24,.56,row.y);
               float beam=exp(-54.*pow2(row.y-.37+.044*sin(col*.63)));
               outgoingLight=outgoingLight*(.79+.6*tex.r+.44*tex.g)+
                 diffuseColor.rgb*(.30+.30*tex.g+.38*beam);
             }else if(row.z<-.5){
-              outgoingLight=vec3(.177,.092,.057)*(.56+.44*alpha);
-              alpha*=.56;
+              // Integrate the narrow part over the pixel, fading out
+              // the root pattern once its period falls below two pixels.
+              float footprint=max(.84,1.62*pixel.x);
+              float overlap=min(row.x+.5*footprint,.83)-max(row.x-.5*footprint,-.83);
+              float phase=row.y*243.+row.x*1.9+1.3*sin(row.y*64.);
+              float detail=1.-smoothstep(.003,.009,pixel.y);
+              float taper=smoothstep(.0,.032,row.y)*(1.-smoothstep(.37,.69,row.y));
+              alpha=max(0.,overlap)/footprint*taper*(.385-.09*detail*sin(phase));
+              outgoingLight=vec3(.245,.131,.082)*(.66+.34*alpha);
             }else if(row.z>.5){
               outgoingLight*=.55+.82*tex.r+.69*tex.g;
-              alpha*=smoothstep(.01,.67,tex.a)*(1.-smoothstep(.53,1.,row.y));
+              // Three staggered rows overlap five or more times. Each
+              // represents a few roots, never an opaque patch of scalp.
+              float resolved=1.-smoothstep(.018,.085,pixel.y);
+              alpha*=smoothstep(.01,.67,tex.a)*(1.-smoothstep(.34,.96,row.y));
+              alpha*=(.032+.087*resolved)*(.29+.71*smoothstep(.0,.35,row.y));
             }else{
+              #ifdef PARTED
+                float footprint=max(.52,1.35*pixel.x);
+                float overlap=min(row.x+.5*footprint,.83)-max(row.x-.5*footprint,-.83);
+                alpha=max(0.,overlap)/footprint;
+              #else
+                alpha*=min(1.,.54/max(.01,pixel.x));
+              #endif
               alpha*=.76*(1.-smoothstep(.38,1.,row.y));
             }
-            gl_FragColor=vec4(outgoingLight,alpha);
+            #ifdef PARTED
+              if(row.z>=0.){
+                float dyeLevel=max(diffuse.r,max(diffuse.g,diffuse.b));
+                outgoingLight=hairLight(outgoingLight,diffuse,dyeLevel)*.85;
+              }
+            #endif
+            gl_FragColor=vec4(outgoingLight,alpha*(1.-smoothstep(.23,1.,rootFade)));
           `)
         }
       }

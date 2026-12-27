@@ -80,7 +80,7 @@ def _support(p, q, t, minimum=.27):
         np.add.at(q, t[bad], .63*step[:, None, None]*grad)
 
 
-def _round(p, shapes, t):
+def _round(p, shapes, t, leo):
     x, y, z = p.T
     a = abs(x)
     wet = np.mean(p[LIP[1, [0, 19]], 1])
@@ -134,12 +134,18 @@ def _round(p, shapes, t):
         advance *= 1-.70*fade(y-wet, 4, 17)*fade(a, 6, 25)
         q[:, 2] += bed*(z+advance-q[:, 2])
         centre = wet-(8.45 if speech else 5.5)
-        target = centre+(6.30 if speech else 4.65)*np.cos(angle)
+        # The shorter lower face needs less jaw travel for the rounded
+        # vowel. Raise the floor and keep the upper lip ahead of the teeth.
+        if speech and not leo:
+            centre += 1.04
+        half = (6.30 if leo else 4.58) if speech else 4.65
+        target = centre+half*np.cos(angle)
         # Let the dry border keep its Cupid's bow. Shift the commissures
         # farther down and keep a broad, rounded lower roll underneath.
         q[:, 1] -= bed*(2.05 if speech else 3.1)*fade(a, 3, 19)
         q[LIP, 1] += gain*(target+curve-q[LIP[1], 1])
-        q[LIP, 0] -= (.252 if speech else .25)*gain*radius
+        gather = (.252 if speech else .25) if leo else (.214 if speech else .31)
+        q[LIP, 0] -= gather*gain*radius
         q[LIP, 1] += border
         q[LIP, 2] += projection
         q[:, 1] -= 1.62*under
@@ -228,9 +234,19 @@ def roll(who, head):
     shapes = head['d']
     leo = who == 'leo'
     _joy(p, shapes, leo)
-    _round(p, shapes, head['t'])
+    _round(p, shapes, head['t'], leo)
     _surprise(p, shapes, leo)
     _speech(p, shapes)
+    if not leo:
+        # The two dry rolls project farther than the wet margins. Blend
+        # the excess depth into the chin and philtrum instead of doubling
+        # the projection where rounding overlaps the lower lip roll.
+        x, y, z = p.T
+        for key in ('viseme_ou', 'mouthPucker'):
+            d = shapes[key]
+            border = bell(x, 21)*bell(y+64, 16)*fade(z, 113, 132)
+            d[:, 2] -= .71*border*np.maximum(d[:, 2]-.0077, 0.)
+            d[:, 1] += .00136*bell(y+70, 4.1)*border*fade(y, -62, -66)
 
 
 def brace(p, head):

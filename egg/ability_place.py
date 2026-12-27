@@ -38,3 +38,64 @@ def checked(cmd):
     if cmd.get("op") not in OPS:
         raise ValueError("Choose a listed editor operation.")
     return json.dumps({"op": "editor", "cmd": cmd}, allow_nan=False, separators=(",", ":"))
+
+ALIASES = {"gable": "roof", "gable roof": "roof", "cube": "box", "sphere": "ball",
+           "cylinder": "tube", "wedge": "ramp", "plank": "box", "beam": "box",
+           "steps": "stairs", "column": "tube", "block": "box"}
+_PLAN = set(("room tower wall hollow floor foundation fill box roof gable flat pyramid dome door window "
+             "doors windows cut stairs column columns arches bridge fence path street hedge lights tree trees "
+             "furniture hill pond cone tube ball model level repeat circle copy mirror replace arch ramp ring").split())
+
+
+def plan_lines(text):
+    """Return a metric plan only if each non-comment row is plan syntax."""
+    import re
+    rows = []
+    for row in re.split(r"[;\n]|\s+/\s+", text):
+        row = row.partition("#")[0].strip()
+        if not row:
+            continue
+        match = re.fullmatch(r"([A-Za-z]+)\s+(.+)", row)
+        if not match:
+            return None
+        op, args = match[1].lower(), match[2]
+        if op == "gable":
+            args = re.sub(r"^roof\s+", "", args, flags=re.I)
+        elif op in ALIASES:
+            op = ALIASES[op]
+        if op not in _PLAN or args.startswith("="):
+            return None
+        if op not in ("model", "replace") and not re.match(r"[\[(-]*[+.\d-]", args):
+            return None
+        args = re.sub(r"[\[\](),]", " ", args).split()
+        for i, token in enumerate(args):
+            unit = re.fullmatch(r"([-+]?(?:\d+\.?\d*|\.\d+))(mm|cm|m)", token, re.I)
+            if unit:
+                args[i] = str(float(unit[1]) / {"m": 1, "cm": 100, "mm": 1000}[unit[2].lower()])
+        rows.append(" ".join([op, *args]))
+    return ";".join(rows) or None
+
+
+def route(row):
+    import re
+    cmd = row.pop("editor", None)
+    if cmd is not None:
+        if row.get("program") or "block" in row:
+            raise ValueError("Choose just one editor, program or block command.")
+        source = cmd.get("source", "")
+        if re.match(r"^\s*(?:place|shape|fill|clear|see|cell|line|sphere|cylinder)\s*\(", source):
+            if cmd["op"] != "hand":
+                raise ValueError("This is a block program. Use program for site work or editor source for a metric plan.")
+            return source
+        if source:
+            cmd = {**cmd, "source": plan_lines(source) or source}
+        return checked(cmd)
+    source = row.get("program", "")
+    if "\n" not in source:
+        # Line breaks that were escaped twice between two calls.
+        source = re.sub(r"\)(?:\\n)+(?=[A-Za-z#])", ")\n", source)
+    plan = plan_lines(source)
+    if plan:
+        # Checking a drawing cannot save, print, or replace anyone's work.
+        return checked(dict(op="check", name=row.get("title") or "Unsaved plan", source=plan))
+    return source

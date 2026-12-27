@@ -1,9 +1,35 @@
 // A compact notation for the same editable parts and links. No implicit parts,
 // programs or networks. Every mount, supply and connection is named by the maker.
 import {machineLine} from './machineSheet.js'
-import {settings,sources} from './machineKit.js'
-import {parts as catalogue,partSpec,rotate} from './circuits.js'
+import {settings,sources,controls as handControls} from './machineKit.js'
+import {shaftPoint,highInput,parts as catalogue,partSpec,rotate,extents,settingsOf} from './circuits.js'
 
+const measures=/^([-+]?(?:\d+\.?\d*|\.\d+))(mm|cm|m)$/i
+function tokensOf(line){
+  const [head]=line.trim().split(/[\s(]/),op=head.toLowerCase()
+  if(/^(?:new|save|program|saveturn|transfer)\b/i.test(head)||head.startsWith('{'))return line.trim().split(/\s+/)
+  let tokens=line.replace(/[\[\](),=]|->|\u2192/g,' ').trim().split(/\s+/)
+  if(['wire','fit','snap','power','mount'].includes(op)&&tokens[2]==='to'&&tokens.length===4)tokens.splice(2,1)
+  if(op==='add'){
+    if(tokens[3]==='at')tokens.splice(3,1)
+    const lookup=t=>t?.toLowerCase()==='tire'?'tyre':Object.keys(catalogue).find(k=>k.toLowerCase()===t?.toLowerCase())
+    const type=lookup(tokens[2])
+    if(type)tokens[2]=type
+    else if(!tokens[2]?.includes('.')&&lookup(tokens[1]))tokens[1]=lookup(tokens[1])
+  }
+  if(['frame','add','box','ball','cube','sphere','move','resize','copy','mirror'].includes(op)){
+    const first=op==='add'||op==='copy'?3:op==='mirror'?4:2
+    for(let i=first;i<tokens.length;i++){
+      const m=measures.exec(tokens[i])
+      if(!m)continue
+      if(Object.hasOwn(settings,tokens[i-1])&&!['rangeM','strokeM'].includes(tokens[i-1]))
+        throw Error(tokens[i-1]+' is not a length.')
+      tokens[i]=String(+m[1]/{mm:1000,cm:100,m:1}[m[2].toLowerCase()])
+    }
+  }
+  if(op==='cube'||op==='sphere')tokens[0]=op==='cube'?'box':'ball'
+  return tokens
+}
 const num=v=>{
   if(v==null||!Number.isFinite(Number(v)))throw Error('Expected a number, got '+(v??'nothing'))
   return Number(v)
@@ -19,18 +45,20 @@ function faceOffset(base,part,face,u=0,v=0){
   return rotate(pos,base.rot).map((x,i)=>x+base.at[i])
 }
 function fit(a,pinA,b,pinB){
-  const endpoint=(p,name)=>{
-    const {ports}=partSpec(p),port=ports[name]
+  const endpoint=(p,name,other)=>{
+    const {ports,size}=partSpec(p),port=ports[name]
     if(port?.type!=='shaft'){
       const shafts=Object.keys(ports).filter(k=>ports[k].type==='shaft').map(k=>p.id+'.'+k)
       throw Error((port?p.id+'.'+name+' is a '+port.type+' pin, fit joins shaft pins.':p.id+' is a '+p.kind+' and has no pin '+name+'. Its pins: '+Object.keys(ports).join(', ')+'.')+' '+(shafts.length?'Shaft pin'+(shafts.length>1?'s':'')+' of '+p.id+': '+shafts.join(', ')+'.':p.id+' has no shaft pin.'))
     }
-    return rotate(port.at,p.rot)
+    return rotate(shaftPoint(port,other,size),p.rot)
   }
-  const x=endpoint(a,pinA),y=endpoint(b,pinB)
+  const x=endpoint(a,pinA,pinB),y=endpoint(b,pinB,pinA)
   return x.map((v,i)=>a.at[i]+v-y[i])
 }
 
+// A machine sheet, whichever command it arrived with. None of this is Python.
+export const isSheet=text=>/^\s*(?:new\s+(?:assembly|solid)\b|revise\s*;|add\s+\w+\s+\w+|mount\s+\w+\s+\w+|power\s+\w+\s+\w+|wire\s+\w+\.\w+\s+\w+\.\w+)/i.test(String(text||''))
 export function lines(text,previous){
   if(typeof text!=='string'||text.length>6000)throw Error('Sheet limit is 6000 characters.')
   let rows=text.split(/[;\n]/).map(t=>t.trim()).filter(Boolean)
@@ -39,11 +67,15 @@ export function lines(text,previous){
     if(!previous?.length)throw Error('No rejected sheet at this revision.')
     const next=previous.slice()
     for(const edit of rows.slice(1)){
+      if(edit==='revise')continue
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
       if(!m){next.push(edit);continue}
       const index=m[1]==='+'?next.length:Number(m[1])-1
-      if(index<0||index>next.length)throw Error('Unknown line '+m[1])
-      next[index]=/^(delete|remove|-)$/i.test(m[2])?'':m[2]
+      if(index<0)throw Error('Unknown line '+m[1])
+      // A number behind the last line continues the sheet.
+      if(index>next.length){if(m[2])next.push(m[2]);continue}
+      const gone=/^(?:delete|remove|-)(?:\s+(?:line\s+)?(\d+))?$/i.exec(m[2])
+      next[index]=gone&&(!gone[1]||gone[1]===m[1])?'':m[2]
     }
     rows=next.filter(Boolean)
   }
@@ -51,41 +83,136 @@ export function lines(text,previous){
   if(!rows.length||rows.length>80)throw Error('Use 1 to 80 commands.')
   return rows
 }
-export function sheet(rows,initial,shelf={}){
+export function sheet(rows,initial,shelf={},notices=[]){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
+  let later=()=>''
   function find(id){
-    if(!parts.has(id))throw Error('No part '+id+'. '+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
+    if(!parts.has(id))throw Error('No part '+id+'. '+later(id)+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
     return parts.get(id)
   }
   let links=(initial?.data.links||[]).slice()
+  let roomy=null
+  // A tank has outlet and a switch has out. Either word finds the only such pin.
+  function named(name){
+    const [id,key,...extra]=name.split('.')
+    if(extra.length||!key||!parts.has(id))return name
+    const ports=Object.keys(partSpec(parts.get(id)).ports)
+    if(ports.includes(key)||!/^(in|out|inlet|outlet|input|output)$/.test(key))return name
+    const same=ports.filter(q=>q.startsWith(key.startsWith('in')?'in':'out'))
+    if(!same.length&&key.startsWith('out')&&sources.has(parts.get(id).kind))return id+'.plus'
+    return same.length===1?id+'.'+same[0]:name
+  }
+  // An axle has two ends and no pin called shaft. The free one is meant.
+  function shaftEnd(id,word){
+    if(!parts.has(id))return null
+    const {ports}=partSpec(parts.get(id)),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
+    if(turns.includes(word))return word
+    if(/^(shaft|end|axle|pin)$/.test(word)&&!Object.hasOwn(ports,word)&&turns.length){
+      const by=name=>links.map(l=>l.a===name?l.b:l.b===name?l.a:'').find(Boolean)
+      const free=turns.find(k=>!by(id+'.'+k))
+      if(free)return free
+      const open=[...parts.values()].flatMap(q=>Object.entries(partSpec(q).ports).filter(([k,v])=>v.type==='shaft'&&!by(q.id+'.'+k)).map(([k])=>q.id+'.'+k))
+      throw Error('Every shaft end of '+id+' is taken: '+turns.map(k=>id+'.'+k+' by '+by(id+'.'+k).split('.')[0]).join(', ')+'. '+(open.length?'Free shaft pins on this sheet: '+open.join(', ')+'.':'No other part here has a free shaft pin.'))
+    }
+    return turns.length>1&&turns.find(k=>Math.sign(ports[k].at[0])===({left:-1,right:1})[word])||null
+  }
+  function shaftEnds(id,guest){
+    const by=name=>links.map(l=>l.a===name?l.b:l.b===name?l.a:'').find(Boolean)
+    const turns=p=>{const {ports}=partSpec(p);return Object.keys(ports).filter(k=>ports[k].type==='shaft')}
+    const open=[...parts.values()].filter(q=>q.id!==guest).flatMap(q=>turns(q).map(k=>q.id+'.'+k).filter(n=>!by(n)))
+    const own=guest&&parts.has(guest)?turns(find(guest)):[]
+    return 'Shaft ends of '+id+': '+turns(find(id)).map(k=>id+'.'+k+(by(id+'.'+k)?' holds '+by(id+'.'+k):' is free')).join(', ')+'. '+
+      (open.length?'Free shaft pins on this sheet: '+open.join(', ')+'.':'No other part here has a free shaft pin.')+
+      (own.length>1?' '+guest+' itself has two, '+own.join(' and ')+', so it can sit between two parts.':'')
+  }
+  const onShaft=name=>{const [id,k,...x]=String(name).split('.'),end=k&&!x.length&&shaftEnd(id,k);return end?id+'.'+end:name}
   function pin(name){
     const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
+    if(!key)throw Error('Which pin on '+id+'? '+Object.keys(ports).map(k=>id+'.'+k).join(' or ')+'.')
     if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', '))
     return ports[key]
   }
+  // Resolve before positioning. The second connection uses the far face of the hub.
+  function ends(a,b){
+    const used=name=>links.some(l=>l.a===name||l.b===name)
+    // A motor has a single shaft. What comes second on it sits behind the first.
+    const behind=(name,peer)=>{
+      const turns=p=>Object.entries(partSpec(p).ports).filter(([,q])=>q.type==='shaft').map(([k])=>k)
+      const [guest,pin]=peer.split('.')
+      if(!used(name)||!/^(shaft|through)$/.test(pin)&&parts.get(guest)?.kind!=='axle')return name
+      const start=name.split('.')[0]
+      if(turns(find(start)).length!==1||partSpec(find(start)).ports[name.split('.')[1]]?.type!=='shaft')return name
+      let at=name
+      for(let i=0;i<12&&used(at);i++){
+        const link=links.find(l=>l.a===at||l.b===at),[next,pin]=(link.a===at?link.b:link.a).split('.')
+        const far={shaft:'through',through:'shaft'}[pin]||find(next).kind==='axle'&&{a:'b',b:'a'}[pin]
+        if(next===peer.split('.')[0]||!far||!partSpec(find(next)).ports[far])return name
+        at=next+'.'+far
+      }
+      if(at!==name)notices.push(peer.split('.')[0]+' sits behind '+at.split('.')[0]+' on the shaft of '+start+' ('+at+').')
+      return at
+    }
+    const side=(name,peer)=>{
+      const [id,k]=name.split('.'),other=id+'.through'
+      if(k!=='shaft'||!used(name)||used(other)||!catalogue[find(id).kind].ports.through)return behind(name,peer)
+      notices.push(peer.split('.')[0]+' sits on the other side of '+id+' ('+other+').')
+      return other
+    }
+    if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return [a,b]
+    return [side(a,b),side(b,a)]
+  }
   function connect(a,b){
+    ;[a,b]=ends(a,b)
+    a=named(a);b=named(b)
     // Repeating a physical connection in a sheet does not create a second wire.
     if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
-    const x=pin(a),y=pin(b)
-    if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir))
+    let x=pin(a),y=pin(b)
+    // Water and signal never join. "tank.out pump.in" can only mean the inlet.
+    const hose=(name,port,other)=>{
+      if(port.type!=='signal'||other.type!=='fluid')return name
+      const [id,key]=name.split('.'),ports=partSpec(find(id)).ports,same=Object.keys(ports).filter(k=>k.startsWith(key)&&ports[k].type==='fluid')
+      return same.length===1?id+'.'+same[0]:name
+    }
+    a=hose(a,x,y);b=hose(b,y,x);x=pin(a);y=pin(b)
+    if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir)&&!highInput(x,y)&&!highInput(y,x))
       throw Error(a+' ('+x.type+' '+x.dir+') cannot connect to '+b+' ('+y.type+' '+y.dir+'). Signals need one output and one input.')
     for(const [name,port] of [[a,x],[b,y]]){
       const mount=port.type==='mount'&&find(name.split('.')[0]).kind!=='frame'
       if(mount||port.type==='shaft'||port.type==='signal'&&port.dir==='in'||port.type==='usb'){
         const old=links.find(l=>l.a===name||l.b===name)
-        if(old)throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.')
+        if(old){
+          const id=name.split('.')[0],ports=partSpec(find(id)).ports,free=Object.keys(ports).filter(k=>ports[k].type!=='mount'&&!links.some(l=>l.a===id+'.'+k||l.b===id+'.'+k))
+          if(port.type==='shaft')throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+', one connection per shaft end. '+shaftEnds(id,(name===a?b:a).split('.')[0]))
+          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
+        }
       }
     }
     if(a===b)throw Error('Cannot connect '+a+' to itself. Remove the repeated ID.')
+    if(highInput(x,y)||highInput(y,x)){
+      const [source,input]=highInput(x,y)?[a,b]:[b,a]
+      notices.push(input+' tied to '+source+' (1 with power, 0 without).')
+    }
     links.push({a,b});ops.push({op:'connect',a,b})
   }
-  for(const [i,line] of rows.entries()){
-    const start=ops.length
-    const tokens=line.replace(/[\[\]]/g,' ').trim().split(/[,\s]+/),op=tokens.shift().toLowerCase()
+  const order=rows.map((_,i)=>i),mistakes=[],broken=new Set()
+  const adds=(r,id)=>/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id)
+  for(let p=0;p<order.length;p++){
+    const i=order[p],line=rows[i],start=ops.length
+    const words_=line.trim().split(/[\s,;=]+|->/).filter(Boolean),first=words_[0]?.toLowerCase()
+    const named_=/^(wire|connect|power|mount|fit|snap)$/.test(first)?words_.slice(1):first==='add'&&['on','fit'].includes(words_[3])?[words_[4]||'']:[]
+    // A line about a part that is added further down waits for that part.
+    const wait=Math.max(-1,...named_.map(w=>w.split('.')[0]).filter(id=>id&&!parts.has(id)).map(id=>order.findIndex((k,q)=>q>p&&adds(rows[k],id))))
+    if(wait>p){order.splice(wait+1,0,i);order.splice(p--,1);continue}
+    // A part named on a later line is a matter of order, not a missing part.
+    later=id=>{
+      const at=rows.findIndex((r,k)=>k>i&&adds(r,id))
+      return at<0?'':'Line '+(at+1)+' adds it, but lines run in order and this is line '+(i+1)+'. '
+    }
+    const tokens=tokensOf(line),op=tokens.shift().toLowerCase()
     const word=()=>{if(!tokens.length)throw Error('Missing argument');return tokens.shift()}
     const vector=()=>[num(word()),num(word()),num(word())]
     try{
-      if(machineLine(op,tokens,{parts,find,connect,ops,word,num,vector,shelf})){ /* expanded into ordinary edits */ }
+      if(machineLine(op,tokens,{parts,find,ends,connect,ops,word,num,vector,shelf})){ /* expanded into ordinary edits */ }
       else if(op.startsWith('saveturn(')||op.startsWith('{')){
         const json=op.startsWith('{')
         const value=json?JSON.parse(line):JSON.parse('['+line.slice(line.indexOf('(')+1,-1)+']')
@@ -107,7 +234,7 @@ export function sheet(rows,initial,shelf={}){
         if(tokens.length<2)throw Error('Use new solid NAME or new assembly NAME SIZE.')
         if(!['assembly','solid'].includes(tokens[0]))throw Error('Use new assembly NAME SIZE or new solid NAME.')
         const kind=word(),sizes={hand:.34,table:.62,big:1.5,ride:2.4}
-        let size='table'
+        let size='table',told=false
         if(kind==='assembly'&&tokens.length>1){
           if(tokens.at(-1)==='m'&&Number.isFinite(Number(tokens.at(-2))))tokens.pop()
           const values=[]
@@ -116,15 +243,16 @@ export function sheet(rows,initial,shelf={}){
             if(values.some(x=>x<=0))throw Error('Spans must be positive.')
             size=Object.keys(sizes).find(k=>sizes[k]>=Math.max(...values))
             if(!size)throw Error('Span exceeds the largest machine size of 2.4 m.')
+            told=true
           }
           if(tokens.length>1&&Object.hasOwn(sizes,tokens.at(-1))){
             const named=tokens.pop()
             if(values.length&&Math.max(...values)>sizes[named])throw Error('Span exceeds '+named+' size.')
-            size=named
+            size=named;told=true
           }
         }
         const name=tokens.splice(0).join(' ').replace(/^["']|["']$/g,'')
-        parts.clear();links=[];ops.push({op,kind,name,size})
+        parts.clear();links=[];ops.push({op,kind,name,size});roomy=kind==='assembly'&&!told?ops.at(-1):null
       }else if(op==='turn'){
         const id=word(),profile=[]
         if(tokens.length%2||tokens.length<6)throw Error('turn '+id+' needs at least 3 radius-height pairs. Got '+tokens.length+' numbers.')
@@ -158,10 +286,66 @@ export function sheet(rows,initial,shelf={}){
           const lengths=v=>v.every(n=>Number(n)>=.001&&Number(n)<=2.4)
           if(lengths(tokens.slice(0,3))&&(kindFirst||!lengths(tokens.slice(3,6))))p.size=vector()
         }
-        let base,face,u,v
-        if(tokens[0]==='on'){
-          word();base=find(word());face=word()
+        let base,face,u,v,axis,hose
+        // A wheel on the end of an axle sits on its shaft: on a a, on a b, on a left, on a right.
+        if(['on','fit'].includes(tokens[0])&&Object.values(partSpec(p).ports).some(q=>q.type==='shaft')){
+          if(tokens[1]?.includes('.'))tokens[1]=onShaft(tokens[1])
+          else{
+            const end=tokens.length>2&&shaftEnd(tokens[1],tokens[2])
+            if(end)tokens.splice(1,2,tokens[1]+'.'+end)
+            else if(parts.has(tokens[1])&&(tokens.length<3||Number.isFinite(Number(tokens[2])))){
+              // "wheel on a" names no end. The first free one is meant.
+              const on=tokens[1],{ports}=partSpec(find(on)),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
+              const free=turns.find(k=>!links.some(l=>l.a===on+'.'+k||l.b===on+'.'+k))
+              if(turns.length&&!free)throw Error('No shaft end of '+on+' is free. '+shaftEnds(on))
+              if(free){tokens[1]=on+'.'+free;if(turns.length>1)notices.push(id+' sits on '+on+'.'+free+', the first free end of '+on+'.')}
+            }
+          }
+          // "on m.shaft right" names the same single place twice.
+          if(tokens[1]?.includes('.')&&['left','right'].includes(tokens[2]))tokens.splice(2,1)
+        }
+        // On an opening for water: beside it, joined to it.
+        const [tap,mouth]=tokens[0]==='on'?tokens[1]?.includes('.')?tokens[1].split('.'):[tokens[1],tokens[2]]:[]
+        if(parts.has(tap)&&partSpec(find(tap)).ports[mouth]?.type==='fluid'){
+          const spec=partSpec(find(tap)),port=spec.ports[mouth],own=Object.entries(partSpec(p).ports).find(([,q])=>q.type==='fluid'&&q.dir!==port.dir)?.[0]
+          if(!own)throw Error('A '+kind+' has no opening for water to join '+tap+'.'+mouth+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
+          tokens.splice(0,tokens[1].includes('.')?2:3)
+          while(tokens.length&&Number.isFinite(Number(tokens[0])))word()
+          const far=(port.at||[0,0,0]).map((v,k)=>Math.abs(v)/spec.size[k]),k=far.indexOf(Math.max(...far)),side=(port.at?.[k]||(mouth==='inlet'?-1:1))<0?-1:1
+          hose={face:Object.keys(faces).find(f=>faces[f][0]===k&&faces[f][1]===side),from:tap+'.'+mouth,own}
+        }
+        // On a shaft pin, e.g. add w wheel on a.b, or add w wheel fit a.b
+        const at=['on','fit'].includes(tokens[0])&&/^[^.]+\.[^.]+$/.test(tokens[1]||'')&&tokens[1].split('.')
+        if(at&&(tokens[0]==='fit'||partSpec(find(at[0])).ports[at[1]]?.type==='shaft')){
+          tokens.splice(0,2)
+          const own=Object.entries(partSpec(p).ports).find(([,q])=>q.type==='shaft')?.[0]
+          if(!own)throw Error('A '+kind+' has no shaft pin to put on '+at.join('.')+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
+          // The shaft fixes the place, so an offset on it says nothing. Three numbers are a size.
+          const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
+          if(given===2||given===1&&kind!=='axle'||given===3&&tokens.slice(0,3).some(n=>Number(n)<.001)){
+            if(tokens.splice(0,given).some(Number))notices.push(id+' sits on '+at.join('.')+', the numbers behind it were left out.')
+          }
+          const [on,pin]=ends(at.join('.'),id+'.'+own)[0].split('.')
+          axis={part:find(on),pin,own}
+        }else if(tokens[0]==='on'){
+          word();base=find(word())
+          if(!Object.hasOwn(faces,tokens[0]))throw Error('on '+base.id+' needs one of its faces: '+Object.keys(faces).join(', ')+'.'+(tokens.length?' This has '+tokens[0]+'.':''))
+          face=word()
+          // "on f bottom left" stands at the left edge of that face.
+          const edge=[0,0,0]
+          while(Object.hasOwn(faces,tokens[0])&&faces[tokens[0]][0]!==faces[face][0]){
+            const [k,side]=faces[word()];edge[k]=side*Math.max(0,partSpec(base).size[k]-partSpec(p).size[k])/2
+          }
+          edge.splice(faces[face][0],1)
+          const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
+          // X Y Z from the middle of the face is understood too. A part always touches
+          // the face it stands on, so the number that leads away from it is left out.
+          if(given===3&&kind!=='axle'&&Object.hasOwn(faces,face)){
+            const [axis]=faces[face],[off]=tokens.splice(axis,1)
+            if(Number(off))notices.push(id+' touches '+base.id+' '+face+', '+'xyz'[axis]+' '+off+' was left out. Two numbers belong there, '+['y and z','x and z','x and y'][axis]+'.')
+          }else if([1,3].includes(given)&&kind!=='axle')throw Error('on '+base.id+' '+face+' takes two numbers, across and along that face in metres. This has '+given+'.')
           if(Number.isFinite(Number(tokens[0]))){u=num(word());v=num(word())}
+          if(edge.some(Boolean)){u=(u||0)+edge[0];v=(v||0)+edge[1]}
         }else if(Number.isFinite(Number(tokens[0])))p.at=vector()
         if(kind==='axle'&&Number.isFinite(Number(tokens[0]))&&!Number.isFinite(Number(tokens[1]))){
           p.size=partSpec(p).size;p.size[0]=num(word())
@@ -176,12 +360,20 @@ export function sheet(rows,initial,shelf={}){
           else if(Object.hasOwn(settings,key))(p.params??={})[key]=num(word())
           else if(key==='ref')p.ref=word()
           else if(['small','medium','large'].includes(key))p.size=key
-          else throw Error('Unknown add option '+key)
+          else throw Error('Unknown add option '+key+'. After the kind come: on PART FACE, on PART.SHAFTPIN, X Y Z, size, rot X Y Z, yaw, material. fit, wire and power are lines of their own.')
         }
         partSpec(p)
         if(base)p.at=faceOffset(base,p,face,u,v)
+        if(axis)p.at=fit(axis.part,axis.pin,p,axis.own)
+        if(hose)p.at=faceOffset(find(tap),p,hose.face)
         parts.set(id,p);ops.push(p)
         if(base)connect(base.id+'.mount',id+'.mount')
+        if(axis)connect(axis.part.id+'.'+axis.pin,id+'.'+axis.own)
+        if(hose){
+          connect(hose.from,id+'.'+hose.own)
+          const held=links.map(l=>l.a===tap+'.mount'?l.b:l.b===tap+'.mount'?l.a:'').find(Boolean)?.split('.')[0]
+          if(!held||find(held).kind==='frame'){connect((held||tap)+'.mount',id+'.mount');notices.push(id+' sits at '+hose.from+', joined to it and fastened to '+(held||tap)+'.')}
+        }
       }else if(op==='wire'||op==='connect'||op==='disconnect'){
         const a=word()
         if(op==='disconnect'&&!tokens.length&&!a.includes('.')){
@@ -207,12 +399,32 @@ export function sheet(rows,initial,shelf={}){
           for(const pin of op==='power'?['plus','minus']:['mount'])connect(a+'.'+pin,b+'.'+pin)
         }
       }else if(op==='fit'){
-        const shaft=name=>!name.includes('.')&&partSpec(find(name)).ports.shaft?name+'.shaft':name
-        const a=shaft(word()),b=shaft(word()),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
+        const shaft=name=>name.includes('.')?onShaft(name):partSpec(find(name)).ports.shaft?name+'.shaft':name
+        const kindOf=name=>{const [id,k]=name.split('.');return k&&parts.has(id)?partSpec(find(id)).ports[k]?.type:''}
+        // "tank.out pump.in" joins two openings for water.
+        const water=t=>{const [id,k,...x]=t.split('.');return k&&!x.length&&parts.has(id)&&Object.entries(partSpec(find(id)).ports).some(([key,q])=>q.type==='fluid'&&key.startsWith(k))}
+        if(tokens.length===2&&(tokens.every(water)||tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t))))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
+        const [a,b]=ends(shaft(word()),shaft(word())),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
+        if(a.split('.').length>2||b.split('.').length>2)throw Error('Use two part.pin names.')
+        for(const id of [!pinA&&first,!pinB&&second])if(id){
+          const ports=partSpec(find(id)).ports
+          throw Error('Which shaft on '+id+'? '+Object.keys(ports).filter(k=>ports[k].type==='shaft').map(k=>id+'.'+k).join(' or ')+'.')
+        }
         const at=fit(find(first),pinA,part,pinB)
         // Keep the original add unchanged so transforms occur in command order.
-        parts.set(second,{...part,at})
-        ops.push({op:'move',id:second,at});connect(a,b)
+        // What already turns on the same shaft comes along, unless it is fixed somewhere.
+        const line=[second],by=at.map((v,k)=>v-(part.at?.[k]||0))
+        for(const id of line)for(const l of links)for(const [x,y] of [[l.a,l.b],[l.b,l.a]]){
+          const [from,key]=x.split('.'),to=y.split('.')[0]
+          if(from===id&&!line.includes(to)&&partSpec(find(id)).ports[key]?.type==='shaft')line.push(to)
+        }
+        const fixed=id=>links.some(l=>l.a===id+'.mount'||l.b===id+'.mount')||find(id).kind==='frame'
+        const along=line.includes(first)||line.slice(1).some(fixed)?[second]:line
+        for(const id of along){
+          const q=find(id),to=id===second?at:(q.at||[0,0,0]).map((v,k)=>v+by[k])
+          parts.set(id,{...q,at:to});ops.push({op:'move',id,at:to})
+        }
+        connect(a,b)
       }else if(op==='remove'){
         const id=word(),attached=links.filter(l=>l.a.startsWith(id+'.')||l.b.startsWith(id+'.'))
         if(attached.length)throw Error('Use disconnect '+id+' first. Still connected: '+attached.slice(0,5).map(l=>l.a+' to '+l.b).join(', '))
@@ -222,8 +434,19 @@ export function sheet(rows,initial,shelf={}){
         const id=word(),key={move:'at',rotate:'rot',resize:'size'}[op],values=vector()
         if(parts.has(id))parts.set(id,{...find(id),[key]:values})
         ops.push({op,id,[key]:values})
-      }else if(op==='set')ops.push({op,id:word(),key:word(),value:num(word())})
-      else if(op==='size')ops.push({op,size:word()})
+      }else if(op==='set'){
+        const id=tokens[0],p=parts.get(id)
+        if(p&&['valve','tap'].includes(p.kind)&&tokens.length===2)tokens.splice(1,0,'open')
+        // A lever is no part of the plan until it is built. The rest of the sheet still counts.
+        if(p&&handControls.has(p.kind)&&Number.isFinite(Number(tokens.at(-1)))&&!settingsOf(p.kind).includes(tokens[1])){
+          notices.push(line+' was left out: '+id+' is moved on the built machine, there it starts at 0.')
+          continue
+        }
+        if(!p&&tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set tank fill 0.5. The lever or button of a built machine is moved on its own: set '+id+' '+tokens[1]+', while you hold that machine.')
+        if(p&&!settingsOf(p.kind).includes(tokens[1]))throw Error(id+' is a '+p.kind+'. In a design it is set '+id+' KEY NUMBER, and its keys are '+settingsOf(p.kind).join(', ')+'.')
+        ops.push({op,id:word(),key:word(),value:num(word())})
+      }
+      else if(op==='size'){ops.push({op,size:word()});roomy=null}
       else if(op==='save')ops.push({op,name:tokens.shift()})
       else if(op==='test'||op==='build'){
         if(op==='build'&&tokens[0]==='it')word()
@@ -233,7 +456,38 @@ export function sheet(rows,initial,shelf={}){
       if(tokens.length)throw Error('Extra words: '+tokens.join(' '))
       if(ops.length>320)throw Error('Sheet exceeds 320 edits.')
       for(let j=start;j<ops.length;j++)ops[j].line=i+1
-    }catch(e){throw Error('Line '+(i+1)+' ('+line.slice(0,70)+'): '+e.message)}
+    }catch(e){
+      // What only follows from an earlier mistake is not told as one of its own.
+      const ids=words_.slice(1).map(w=>w.split('.')[0])
+      if(!ids.some(id=>broken.has(id)))mistakes.push([i,'ine '+(i+1)+' ('+line.slice(0,70)+'): '+e.message])
+      if(first==='new')break
+      if(/^(add|frame|box|ball|turn|copy|mirror|join|cut)$/.test(first)){const id=words_.slice(1,3).find(w=>!Object.hasOwn(catalogue,w)&&!parts.has(w));if(id)broken.add(id)}
+    }
   }
-  return ops
+  if(mistakes.length){
+    mistakes.sort((a,b)=>a[0]-b[0])
+    throw Error('L'+mistakes[0][1]+mistakes.slice(1,5).map(m=>'\nAlso l'+m[1]).join('')+(mistakes.length>5?'\nAnd '+(mistakes.length-5)+' more lines.':''))
+  }
+  // Nobody named a size. The parts decide how large the machine is.
+  if(roomy){
+    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+    for(const p of parts.values()){
+      const half=extents({...p,at:p.at||[0,0,0],rot:p.rot||[0,0,0],size:partSpec(p).size})
+      for(const k of [0,1,2]){lo[k]=Math.min(lo[k],(p.at?.[k]||0)-half[k]);hi[k]=Math.max(hi[k],(p.at?.[k]||0)+half[k])}
+    }
+    const span=Math.max(...hi.map((v,k)=>v-lo[k])),size=span>.62?span<=1.5?'big':span<=2.4?'ride':'':''
+    if(size){roomy.size=size;notices.push('Size '+size+', because the parts span '+span.toFixed(2)+' m. A table machine ends at 0.62 m, a '+size+' one stands outside.')}
+  }
+  return closing(ops,notices)
+}
+// test, save and build belong to the whole design. Lines written after build still
+// count as part of it, and each of the three runs once, at the end.
+function closing(ops,notices){
+  const first=ops.findIndex(q=>q.op==='build'),rest=ops.slice(first+1)
+  if(first<0||!rest.length||rest.some(q=>q.op==='new'))return ops
+  const start=ops.findLastIndex((q,i)=>i<first&&q.op==='new')+1
+  const last=op=>ops.findLast((q,i)=>i>=start&&q.op===op)
+  const ends=['test','save','build']
+  notices.push(rest.every(q=>ends.includes(q.op))?'test, save and build stood there more than once and ran once.':'Lines after build came first, then test, save and build ran once.')
+  return [...ops.slice(0,start),...ops.slice(start).filter(q=>!ends.includes(q.op)),...[last('test'),last('save')||{op:'save',line:last('build').line},last('build')].filter(Boolean)]
 }

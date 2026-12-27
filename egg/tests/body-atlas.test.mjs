@@ -69,6 +69,15 @@ for(const who of ['leo','nia'])test(who+' Studio body palettes preserve morphs a
       assert.match(s.vertexShader,/objectNormal\+=bodyDelta\(true\)/)
       assert.match(d.vertexShader,/transformed\+=bodyDelta\(false\)/)
       assert.equal(d.fragmentShader,T.ShaderLib.depth.fragmentShader)
+      if(mesh.name.startsWith('Far'))assert.equal(s.uniforms.foldMap,undefined)
+      else for(const pass of [s,d]){
+        assert.match(pass.vertexShader,/transformed\+=fold.xyz/)
+        assert.equal(pass.uniforms.foldActive,mesh.userData.armFold.active)
+        assert.equal(pass.uniforms.foldMap,mesh.userData.armFold.texture)
+        assert.notEqual(pass.uniforms.foldMap,peer.userData.armFold.texture)
+        assert.equal(pass.uniforms.foldActive.value,false)
+        assert.equal(pass.uniforms.foldMap.value,null)
+      }
       if(src.userData.fibreSkin)assert.equal(d.uniforms.tension.value,s.uniforms.tension.value)
       assert.equal(s.uniforms.bodyWeights.value,w)
       const map=s.uniforms.bodyAtlas.value

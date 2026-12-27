@@ -1,6 +1,7 @@
 // Lens choices are full-frame equivalents cropped to 16:9. Distances are
 // derived from the height we want to photograph, in metres at the subject.
 import {boardSpots,solids,lots,gallerySlots} from './places.js'
+import {stirPot} from './motion/stir.js'
 import {kindOf,width,depth,h as halfHeight} from './item-spec.js'
 import {within,clamp,distance,mix,body,fov,safe,point} from './framing.js'
 
@@ -17,6 +18,7 @@ export function activity(s,n){
   }
   if(k==='draw'||op==='stroke'||op==='draw')return 'draw'
   if(['cook','chop','snack'].includes(k)||['cook','chop'].includes(op))return 'cook'
+  if(op==='scope'||k==='telescope'||k==='stargaze')return 'stargaze'
   if(k==='invent'||k==='machine')return 'workshop'
   if(['build','site'].includes(k)||['block','place','lay'].includes(op))return 'build'
   if(k==='football'||k==='dance')return k
@@ -26,11 +28,11 @@ export function activity(s,n){
 }
 
 const sets={
-  draw:['shoulder','close','hands','bust','paper','medium','close','hands'],
+  draw:['medium','hands','close','paper','bust','shoulder','medium','close'],
   music:['medium','keys','close','above','bust','hands','close','wide'],
   guitar:['medium','strings','close','frets','bust','bridge','medium','wide'],
   drums:['medium','above','close','keys','bust','hands','medium','wide'],
-  computer:['shoulder','close','screen','bust','keys','medium','close','pov'],
+  computer:['medium','close','screen','bust','keys','medium','close','pov'],
   print:['medium','nozzle','close','layers','bust','hands','close','medium'],
   build:['medium','hands','wide','close','crane','bust','medium','close'],
   workshop:['medium','hands','close','above','bust','shoulder','medium','wide'],
@@ -54,31 +56,36 @@ function centre(cast){
   for(const b of cast)for(let i=0;i<3;i++)at[i]+=b.eye[i]/cast.length
   return at
 }
-export const anchor=v=>v.detail?v.target:centre(v.cast)
-function portrait(b,type,angle,variant,aspect,k){
-  const [height,lens]=sizes[type],wide=height>2
-  const upright=aspect<1
-  const tight=!wide&&['computer','print','music','drums','draw','cook','build'].includes(k)
-  const h=(upright&&!wide?Math.max(.62,height):tight&&type==='close'?.394:tight&&type==='bust'?.51:height)*b.size
-  const mm=tight?(upright?{close:42,bust:37,profile:28,medium:25}:{close:70,bust:52,profile:28,medium:25})[type]:clamp(lens+(variant%4-1)*3,24,85)
-  const edge=tight&&(k==='drums'||k==='cook')
-  const d=edge?(k==='cook'?.83:.91):tight&&k==='music'?1.14:Math.max(1.245,h*mm/20.25)
-  const lift=edge?(k==='cook'?.5:.24):k==='music'?.62:k==='computer'?.27:k==='print'?.395:clamp(b.pitch*d*.43,-.32,.18)
-  const pos=polar(b.eye,angle,d,b.eye[1]+(type==='crane'?1.48:wide?.36:lift+((variant%5)-2)*.026))
-  const lead=clamp(Math.sin(angle-b.look)*.29,-.148,.148)*aspect*h*(wide?.3:aspect<1?.56:1)
+// Lower the frame with the supported hips, keeping room for the feet.
+const floorCentre=b=>[b.p.x,(b.p.y||0)+.93*b.size-.39*clamp((b.p.crouch||0)/.62,0,1)-.19*(b.p.recline||0),b.p.z]
+export const anchor=v=>{
+  if(v.mode==='ground')return floorCentre(v.cast[0])
+  if(v.detail)return v.target
+  if(v.mode==='travel'){
+    const p=v.cast[0].p
+    return [p.x,p.y||0,p.z]
+  }
+  return centre(v.cast)
+}
+const workstations={music:'piano',computer:'computer',cook:'kitchen',drums:'drums',print:'fabricator',scope:'telescope',telescope:'telescope',stargaze:'telescope'}
+// Frame from the eyes. At a crowded workstation shorten the distance and
+// widen the lens together. Crossing the desk must never mean looking down.
+function portrait(b,type,angle,variant,aspect,k,near=0){
+  const [height,lens]=sizes[type],wide=height>2,standing=b.p.y||0
+  const compact=near&&type==='close'&&aspect>=1
+  const mm=wide?lens:compact?near===1?63:46:near?near===1?41:36:type==='close'?70:clamp(lens+(variant%3-1)*3,38,67)
+  const h=compact?.45:near?(near===1?.73:.57):Math.max(aspect<1?.62:0,height)*b.size
+  const d=Math.max(near?1:1.245,h*mm/20.25)
+  const lead=clamp(Math.sin(angle-b.look)*.19,-.115,.115)*aspect*h*(wide?.3:aspect<1?.52:1)
   const target=shift(b.eye,angle,lead)
-  target[1]-=wide?b.eye[1]-(b.p.y||0)-.87*b.size:upright?.18*h:type==='close'?.103*h:.165*h
-  if(!upright&&tight&&type==='bust')target[1]+=.027
-  if(!wide&&type!=='close'&&type!=='bust'){
-    // Leave enough of the forearm in the picture when a hand rises.
-    const hand=b.p.heldLeft?b.left:b.hand
-    if(hand&&hand[1]>b.eye[1]-.92&&hand[1]<b.eye[1])target[1]=Math.max(b.eye[1]-.28*h,Math.min(target[1],hand[1]+h*.39))
-  }
-  if(edge){
-    target[1]=b.eye[1]-.12
-    return {pos,target,mm:variant%2?31:25,cast:[b],type:'medium'}
-  }
-  return {pos,target,mm,cast:[b],type:type==='close'&&mm<70?'bust':type}
+  const drop=wide?b.eye[1]-standing-.87*b.size:type==='close'?.129*h:.171*h
+  target[1]-=drop
+  const low=standing+1.25,high=standing+1.64
+  const eyeLevel=k==='music'?clamp(b.eye[1]+.104,low,high):
+    clamp(b.eye[1]+clamp(b.pitch*.19,-.125,.04)-.02*(variant%3),low,high)
+  const level=type==='crane'?b.eye[1]+1.48:Math.min(eyeLevel,target[1]+d*.192)
+  const pos=polar(b.eye,angle,d,level)
+  return {pos,target,mm,cast:[b],type:compact?'bust':near?'medium':type,compact,interview:!wide,station:workstations[k]}
 }
 
 function ensemble(cast,a,variant,aspect){
@@ -86,16 +93,16 @@ function ensemble(cast,a,variant,aspect){
   let width=0,depth=0,drop=0
   for(const b of cast){
     const x=b.eye[0]-target[0],z=b.eye[2]-target[2]
-    width=Math.max(width,Math.abs(x*right[0]+z*right[1])+.38)
+    width=Math.max(width,Math.abs(x*right[0]+z*right[1])+(aspect>=1&&cast.length===2?.412:.38))
     depth=Math.max(depth,Math.abs(x*right[1]-z*right[0]))
     drop=Math.max(drop,Math.abs(b.eye[1]-target[1]))
   }
   const mm=aspect<1?24:clamp((cast.length>2?32:44)+variant%5*2,24,58)
-  const h=Math.max(1.03+2*drop,(aspect<1?2.1:cast.length>2?2.22:2.45)*width/aspect)
+  const h=Math.max((aspect>=1&&cast.length===2?.935:1.03)+2*drop,(aspect<1?2.1:cast.length>2?2.22:2.04)*width/aspect)
   const d=h*mm/20.25+depth
-  const pos=polar(target,a,d,target[1]+(cast.length>2?.48:.075))
-  target[1]-=Math.min(.68,h*.205)
-  return {pos,target,mm,cast,type:cast.length>2?'group':'two'}
+  const pos=polar(target,a,d,clamp(target[1]-.04,(cast[0].p.y||0)+1.25,(cast[0].p.y||0)+1.64))
+  target[1]-=Math.min(.68,h*.174)
+  return {pos,target,mm,cast,interview:true,type:cast.length>2?'group':'two'}
 }
 
 // Work inserts are only eligible when there is something there to see.
@@ -103,6 +110,13 @@ function insert(s,b,k,type,turn,aspect){
   const {p,eye,hand,left}=b,handAt=p.heldLeft?left:hand
   let at=handAt,a=b.yaw+Math.PI,h=.34,mm=67,rise=.33,station
   const both=hand&&left&&distance(hand,left)<.86
+  if(['hands','above'].includes(type)&&k==='cook'&&p.action?.began!=null&&near(p,stirPot,.9)){
+    // The vessel is fixed. Chasing the circling wrist at this distance
+    // cuts the handle out of the frame on every second revolution.
+    const target=[stirPot.x,stirPot.y+.155,stirPot.z]
+    const pos=polar(target,p.yaw+turn*.42,.88,stirPot.y+(type==='above'?.62:.46))
+    return {type,pos,target,mm:41,cast:[],detail:true,station:'kitchen',counter:true,turn}
+  }
   if(type==='stride'){
     if(!p.walk&&k!=='football'&&k!=='dance')return
     at=[p.x,(p.y||0)+.23,p.z];a=p.yaw+Math.sign(turn)*1.08;h=Math.max(.66,1/aspect);mm=45;rise=.12
@@ -190,6 +204,10 @@ function insert(s,b,k,type,turn,aspect){
     a=p.yaw+Math.sign(turn)*(1.16+Math.abs(turn)*.17)
     rise=type==='strings'?.47:.2;mm=52;h=type==='strings'?.34:.24
   }
+  if(k==='music'&&type==='above'){
+    // Look back over the key bed. From behind, the crown hides the keys.
+    a=p.yaw+Math.sign(turn)*1.24;rise=1.05;h=Math.max(h,.56);mm=40
+  }
   const pov=type==='pov',shoulder=type==='shoulder'
   const d=h*mm/20.25
   if(shoulder||pov)a=bearing(at,eye)
@@ -234,23 +252,87 @@ export function angleKey(v){
   const a=bearing(v.target,v.pos),d=distance(v.target,v.pos)
   return [v.name||'',Math.round((a+Math.PI)*12/Math.PI)%24,Math.round((v.pos[1]-v.target[1])/d*5),Math.round(Math.log2(d/v.mm)*2)].join('/')
 }
+// A greeting is one shared movement. Keep the axis tied to the same pair
+// even if the other participant becomes the director's current speaker.
+export function coverage(s,n){
+  const p=s.people[n],a=p?.action
+  if(a?.op==='greet'&&s.people[a.to]?.action?.to===n)return 'paired'
+  const fight=s.arena?.match
+  if(fight?.game==='boxing'&&fight.phase==='play'&&fight.players.includes(n))return 'sparring'
+  if(a?.op==='walk'||a?.op==='go'&&a.run)return 'travel'
+  if(p?.ground||a?.op==='sitdown'||a?.op==='lie')return 'ground'
+}
+
+function* movingViews(s,b,mode,aspect,room){
+  const p=b.p,name=b.n
+  const other=mode==='sparring'?s.arena.match.players.find(k=>k!==name):mode==='paired'?p.action.to:null
+  const cast=other?[b,body(s,other)].sort((a,b)=>a.n.localeCompare(b.n)):[b]
+  const two=cast.length===2
+  const angle=two?bearing(point(cast[0].p),point(cast[1].p)):p.yaw
+  const target=two?centre(cast):mode==='ground'?floorCentre(b):[p.x,(p.y||0)+.93*b.size,p.z]
+  if(two)target[1]=(cast[0].p.y+cast[1].p.y)*.5+.915*Math.max(cast[0].size,cast[1].size)
+  const height=two?Math.max(2.03*Math.max(cast[0].size,cast[1].size),1.76/aspect):mode==='travel'?2.07*b.size:2.26*b.size
+  const mm=two?30:mode==='ground'?35:27
+  const views=mode==='ground'?[.79,-.79,.61,-.61,1.32,-1.32,1.57,-1.57]:mode==='sparring'?[1.06,-1.07,1.26,-1.25,1.5,-1.5]:p.action?.kind==='hug'?[2.10,-1.03,-1.3,1.32,1.57,-1.57]:p.action?.kind==='shoulder touch'?[1.94,-1.21,1.55,-1.57]:[1.57,-1.57,1.32,-1.32,1.79,-1.79,1.06,-1.06]
+  for(const turn of views){
+    const lift=two?(p.action?.kind==='hug'?.26:.07):mode==='ground'?.43:.045
+    const pos=polar(target,angle+turn,height*mm/20.25,target[1]+lift)
+    yield {name,mode,cast,room,target,pos,mm,aspect,fov:fov(mm),type:two?'two':'wide'}
+  }
+}
+
 export function* candidates(s,o){
   const {name,k,group,axis,index,variant,aspect}=o,b=body(s,name)
   const roll=sets[k]||sets.rest,room=within(b.p)
+  const mode=coverage(s,name)
+  if(mode)yield* movingViews(s,b,mode,aspect,room)
   const want=o.want||roll[index%roll.length]
   const cast=group.map(n=>body(s,n)),pair=cast.length>=2
   const base=pair?bearing(cast[0].eye,cast[1].eye)+Math.PI/2:0
   const sign=(variant%2?1:-1)*(s.sky?.hour>=17&&s.sky.hour<20?-1:1)
   const faces=['medium','close','bust','profile']
+  const workers=cast.filter(q=>workstations[activity(s,q.n)])
   const order=[...new Set([want,'bust','close','medium','wide'])]
+  // The gap between the planter and the glass gives a kitchen camera
+  // room for the face, the spoon hand and the lip of the pot.
+  if(k==='cook'&&b.p.action?.began!=null&&near(b.p,stirPot,.9)&&['medium','bust','profile','reverse','close'].includes(want)){
+    const target=[stirPot.x+.004,b.eye[1]-(aspect<1?.188:.221),stirPot.z-.147]
+    for(const lateral of [.761,.71,.65]){
+      const pos=[stirPot.x-lateral,clamp(b.eye[1]-(aspect<1?.24:.31),1.26,1.48),stirPot.z+1.00]
+      yield {pos,target,cast:[b],name,k,room,axis,aspect,mm:35,fov:fov(35),type:'medium',station:'kitchen',interview:true,counter:true}
+    }
+  }
+  // At the edge of the glass, the normal two-shot may place the lens
+  // outside. Try a compact two-shot across the worktop before singles.
+  if(want==='two'&&workers.length===1&&cast.length===2&&aspect>=1){
+    const worker=workers[0],at=centre(cast),station=workstations[activity(s,worker.n)]
+    // Share the counter on the listener's side. Aim below their eye
+    // midpoint so the spoon, pot rim and both expressions stay together.
+    if(station==='kitchen'&&near(worker.p,stirPot,.9)){
+      for(const lift of [.305,.204]){
+        const pos=[stirPot.x-.756,clamp(worker.eye[1]-lift,1.26,1.49),stirPot.z+.993]
+        const target=[at[0]+.102,worker.eye[1]-.211,at[2]+.1]
+        yield {pos,target,room,cast,name,axis,k,station,aspect,mm:35,fov:fov(35),type:'two',interview:true}
+      }
+    }
+    const target=at.slice();target[1]-=.119
+    for(const turn of [.23,-.23,.16,-.16,0,.36,-.36]){
+      for(const d of [1.51,1.26,1.12]){
+        const pos=polar(at,worker.yaw+turn,d,clamp(at[1]-.09,1.25,1.63))
+        if(Math.cos(bearing(b.eye,pos)-b.yaw)<.51)continue
+        yield {pos,target,room,cast,name,axis,k,station,aspect,mm:35,fov:fov(35),type:'two',interview:true}
+      }
+    }
+  }
   // Exhaust the front arc before accepting a profile behind a work surface.
   for(const type of order){
     for(let i=0;i<turns.length;i++){
       const turn=turns[i]*sign
       if(i>=10&&faces.includes(type)&&type!=='medium')break
-      if(i>=10&&type==='medium'&&['music','computer','print','build','talk'].includes(k))break
       if(aspect<1&&type==='two'&&cast.length>2)break
-      let angle=b.yaw+turn
+      // Let the listener live just off lens in a conversational close-up.
+      const offAxis=pair&&type==='close'&&Math.abs(turn)<.4
+      let angle=b.yaw+(offAxis?.51*Math.sign(turn):turn)
       if(type==='window')angle=b.look+Math.PI-turn*.72
       if(k==='build'&&(type==='wide'||type==='crane')){
         // See across the work plane. New courses then grow beside the
@@ -258,66 +340,63 @@ export function* candidates(s,o){
         angle=b.yaw+sign*[2.6,-2.6,2.36,-2.36,2.22,-2.22][i%6]
       }
 
-      if(k==='computer')angle=b.yaw+[-.90,-.86,-.87,-.91,-.83,-.82,-.88,-.92,-.84,-.89,-1.18,1.18,-1.4,1.4][i]
-      if(k==='build'&&faces.includes(type))angle=b.yaw+sign*[.88,-.9,.78,-.77,.83,-.85,.92,-.8,.74,-.72][i%10]
-      if(k==='drums'||k==='cook')angle=b.yaw+[.91,-.91,.89,-.89,.95,-.95,.85,-.85,.76,-.76,1.19,-1.18,1.4,-1.4][i]
-      if(k==='draw'&&i>9)angle=b.yaw+sign*[1.39,-1.39,1.54,-1.54][i-10]
       let v
       if(type==='two'&&pair){
-        const a=base+((i+Number(cast.length>2))%2?0:Math.PI)+(aspect<1?[1.05,-1.05,.94,-.94,1.18,-1.18,.8]:[.2,-.2,0,.42,-.42,.67,-.67])[i>>1]
+        const a=base+((i+Number(cast.length>2))%2?0:Math.PI)+(aspect<1?[1.05,-1.05,.94,-.94,1.18,-1.18,.8]:[0,.2,-.2,.42,-.42,.57,-.57])[i>>1]
         v=ensemble(cast,a,variant,aspect)
+        // Establish on the side from which the work and the speaker are
+        // visible. A kitchen island can leave only a single clean mark.
+        if(aspect<1&&workers.length&&cast.some(q=>Math.cos(bearing(q.eye,v.pos)-q.yaw)<.12))continue
+        if(aspect>=1&&cast.length===2){
+          if(Math.cos(bearing(b.eye,v.pos)-b.yaw)<.5&&
+             cast.some(q=>Math.cos(bearing(q.eye,v.pos)-q.yaw)<.17))continue
+          if(workers.some(q=>Math.cos(bearing(q.eye,v.pos)-q.yaw)<.36))continue
+        }
       }else if(type==='reverse'&&pair){
-        const other=cast.filter(p=>p.n!==name).sort((l,r)=>distance(l.eye,b.eye)-distance(r.eye,b.eye))[0],a=bearing(b.eye,other.eye)+turn*.53
-        const d=distance(b.eye,other.eye)+.81
-        const pos=polar(b.eye,a,d,other.eye[1]+.08)
+        const other=cast.filter(p=>p.n!==name).sort((l,r)=>distance(l.eye,b.eye)-distance(r.eye,b.eye))[0],a=bearing(b.eye,other.eye)+Math.sign(turn)*(.285+.091*Math.abs(turn))
+        if(Math.cos(a-b.yaw)<.51)continue
+        const d=distance(b.eye,other.eye)+1.04
+        const pos=polar(b.eye,a,d,clamp(other.eye[1]-.03,(b.p.y||0)+1.25,(b.p.y||0)+1.64))
         const target=shift(b.eye,a,.145*Math.sign(turn));target[1]-=.16
-        v={type,pos,target,cast:[b],mm:clamp(d*20.25/.84,42,85)}
+        v={type,pos,target,cast:[b],interview:true,mm:clamp(d*20.25/.795,42,70)}
       }else if(details.has(type)){
         v=insert(s,b,k,type,turn,aspect)
         if(!v)break
       }else if(sizes[type]){
         v=portrait(b,type,angle,variant,aspect,k)
-        if(k==='draw'&&faces.includes(type)&&i<10){
-          const side=i%2?1:-1,turn=side*(.944-.008*(i>>1))
-          const lift=.12+(i>>1)*.055
-          v=portrait(b,type,b.yaw+turn,variant,aspect,k)
-          v.pos=polar(b.eye,b.yaw+turn,.902,b.eye[1]+lift)
-          v.target[1]=b.eye[1]-.123
-          v.type='medium';v.mm=[30,25,32,27][variant%4]
-        }
-        if(k==='draw'&&type==='medium'&&i>=10){
-          v=portrait(b,variant%3?'bust':'close',angle,variant,aspect,k)
-          v.pos[1]+=[0,.15,-.1,.07][variant%4]
-        }
         if(k==='build'&&(type==='wide'||type==='crane')){
           v.target[0]+=.51*Math.sin(b.yaw);v.target[2]-=.51*Math.cos(b.yaw)
         }
       }else break
       v={...v,name,room,axis,k,aspect,soft:o.soft,fov:fov(v.mm)}
       yield v
+      if(faces.includes(type)&&(workstations[k]||k==='draw'||Math.hypot(b.eye[0],b.eye[2])>4.6)){
+        for(const near of [1,2]){
+          const q=portrait(b,type,angle,variant,aspect,k,near)
+          yield {...v,...q,fov:fov(q.mm)}
+        }
+      }
       if(pair&&group.length>2&&faces.includes(type)&&i<10){
         const pos=v.pos.slice()
         pos[1]-=distance(v.pos,v.target)*.185
         yield {...v,pos}
-        const high=v.pos.slice()
-        high[1]+=distance(v.pos,v.target)*.29
-        yield {...v,pos:high}
       }
     }
   }
 }
 
-// Partitions and crowds can take every normal mark. Look down from a
-// shorter radius before giving up the subject, still on the same side.
+// Move inside obstructions before raising the lens. Keep the same line.
 export function refuge(s,name,axis,aspect=16/9){
   const b=body(s,name),room=within(b.p)
   // Overlapping snapshots have no clean single. Establish the space from
   // above until the pair separates, without trying to focus one face.
   const overhead=Object.entries(s.people).some(([n,p])=>n!==name&&!p.away&&!p.hidden&&near(p,b.p,.285))
-  for(let i=0;i<16;i++){
-    const a=b.yaw+i*Math.PI/8,pos=polar(b.eye,a,1.27,Math.min(room?3.68:Infinity,b.eye[1]+(overhead?1.75:.94)))
-    const target=b.eye.slice();target[1]-=.22
-    const v={pos,target,room,cast:[b],name,axis,aspect,type:overhead?'wide':'medium',mm:overhead?25:32,overhead}
+  const station=workstations[activity(s,name)]
+  for(const [d,lift] of overhead?[[1.27,1.75]]:[[1.24,0],[1.04,-.085],[.94,.085]])for(let i=0;i<32;i++){
+    const a=b.yaw+(i%2?-1:1)*Math.ceil(i/2)*Math.PI/16
+    const pos=polar(b.eye,a,d,Math.min(room?3.68:Infinity,b.eye[1]+lift))
+    const target=b.eye.slice();target[1]-=overhead?.22:.097
+    const v={pos,target,room,cast:[b],name,axis,aspect,station,type:overhead?'wide':'medium',mm:overhead?25:36,overhead,interview:!overhead}
     if(safe(s,v))return v
   }
 }

@@ -1,5 +1,6 @@
-﻿// Record an observation only. No retry, substitution or inferred intention.
+// Record an observation only. No retry, substitution or inferred intention.
 const examples={
+  walk:'walk and sidestep go in a straight line. go finds the way around things, e.g. {"do":"go","to":"pond"}.',
   phone:'Read the current display. With a free hand: phone "take", then "messages" or "world" to list IDs.',
   world:'World uses metres. List with phone "world", then "select ID" before a move.',
   code:'run takes Python source, e.g. print(2+3). Check the reported line and current output.',
@@ -7,12 +8,13 @@ const examples={
   'edit lines':'name is a line number or range, e.g. "3-5". program contains only the replacement lines.',
   key:'Test a running picture program with {"do":"key","name":"left"}. Read its frame count and error.',
   'open app':'To inspect a window, omit program, e.g. {"do":"open app","name":"workshop"}.',
-  workshop:'Use sheet for machines, e.g. {"sheet":"test"} checks the current assembly. Read its part IDs and pins.',
+  workshop:'A refused sheet is kept and shown with line numbers. Sheet "revise; 3 NEW TEXT" changes line 3, "revise; 3" deletes it.',
   model:'model inspect reads the last draft. model build takes shape code, e.g. box(3,2,1) in centimetres. Sweep needs 2D profile points then a 3D path, e.g. [[0,0,0],[0,2,0]].',
   'model print':'Use only the library id in name, e.g. "a1". Check queued and placed copies before printing again.',
   games:'The games window shows the display. Execute Python with {"do":"run","program":"print(2+3)"}, then inspect the result.',
   blocks:'Check the site and support below the cell. Use local block coordinates, e.g. [0,0,0] at ground level.',
   site:'Read the site first. A placement uses inclusive block corners, e.g. from [0,0,0] to [0,0,0].',
+  'site program':'The calls: fill("stone", x1,y1,z1, x2,y2,z2) with both corners included, clear(x1,y1,z1, x2,y2,z2), place("stone", x,y,z).',
   music:'Use action inspect for a draft. In ABC, M:3/4 sets metre, Q:96 sets tempo. Put swing in a separate JSON field.',
   draw:'A mark on the 150 × 100 sheet looks like {"d":"M10 10L20 20"}. Check the existing marks before adding more.',
   drive:'While driving, {"do":"drive","command":"stop"} brakes before getting off. Check your seat and the road.',
@@ -27,7 +29,8 @@ export function refused(a,tool,reason){
   a.refusal={tool,text,count}
   a.refusals=(a.refusals||0)+1
   const repeated=count>1?' Same answer as before, tried '+count+' times.':''
-  const example=Object.hasOwn(examples,tool)?examples[tool]:'Check the current targets and limits, e.g. wait "help '+tool+'".'
+  const topic=tool==='site'&&text.startsWith('Your program stopped')?'site program':tool==='sidestep'?'walk':tool
+  const example=Object.hasOwn(examples,topic)?examples[topic]:'Check the current targets and limits, e.g. wait "help '+tool+'".'
   return text+repeated+' '+example
 }
 
@@ -56,7 +59,8 @@ export function computerReceipt(a,monitor){
     const same=a.lastResult===last&&a.previousCommand===a.lastCommand
     a.previousCommand=a.lastCommand;a.lastResult=last.slice(0,450)
     // Changing windows in turn looks like progress from inside. Count it for them.
-    a.windows=a.lastCommand==='open app'&&/^Opened [\w -]+\.$/.test(last)?[...(a.windows||[]),last.slice(7,-1)].slice(-12):[]
+    const opened=a.lastCommand==='open app'&&/^Opened ([\w -]+)\./.exec(last)
+    a.windows=opened?[...(a.windows||[]),opened[1]].slice(-12):[]
     if(a.windows.length>2&&!same)a.log[a.log.length-1]=last+' You have only changed windows '+a.windows.length+' times in a row ('+a.windows.slice(-4).join(', ')+'). Nothing was run, measured or built in that time.'
     a.sameResult=same?a.sameResult+1:1
     if(same)a.log[a.log.length-1]=last+' Same result '+a.sameResult+' times. Check what changed.'+(a.lastCommand==='open app'?' Opening a window alone runs nothing.':'')
@@ -108,7 +112,7 @@ export const unmade={
   stroke:'Nothing was drawn. The sheet looks as it did before. Marks come only from strokes.',
   phrase:'No music was written or played.',
   blocks:'No blocks were placed.',
-  site:'Nothing was built or removed.',
+  site:'Nothing was built or removed. A note opens no help page, {"wait":"help power"} does.',
   moves:'You did not move.',
   code:'Nothing ran, and no part was changed.',
   invent:'No gadget was made.',

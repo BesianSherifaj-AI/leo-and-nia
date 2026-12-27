@@ -112,7 +112,7 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       float socket=ridge(y+2.,11.)*ridge(x-29.,20.);
       // The colour plates are already occluded at the sockets. Compensate
       // the soft fill there without introducing radiance in an unlit room.
-      diffuseColor.rgb*=1.+living*(vec3(.40,.285,.183)+cheekArea*vec3(.013,-.059,-.039)
+      diffuseColor.rgb*=1.+living*(vec3(.061,.058,.047)+cheekArea*vec3(.013,-.059,-.039)
         +socket*vec3(.22,.18,.13)+film*vec3(.12,.11,.12)+rose*vec3(.045,-.062,-.121));
       float brow=mix(expression[0].x,expression[0].y,left);
       float frown=mix(expression[1].x,expression[1].y,left);
@@ -155,10 +155,16 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       float lowerFold=ridge(y+9.2-.018*(x-30.)*(x-30.),.57)*ridge(x-29.,15.);
       socketShade+=lowerFold*(.07+.14*smile+.07*age);
       float lowerLine=ridge(y+1.8+3.04*lidArc-.054*(x-30.),.61)*ridge(x-30.,15.);
-      diffuseColor.rgb*=1.-living*lowerLine*vec3(.36,.40,.43);
+      float unpainted=living*max(variation.w,0.);
+      // A soft occlusion band sits under the lash roots. It follows the
+      // lid on closure and carries no coloured cosmetic pigment.
+      float tarsal=ridge(y-1.15-4.13*lidArc-.057*(x-30.),1.31)*ridge(x-31.,17.);
+      float contactArc=ridge(y+3.16-.012*(x-29.)*(x-29.)-.054*(x-29.),1.46)*ridge(x-30.,19.);
+      diffuseColor.rgb*=1.-unpainted*(.14*tarsal+.085*lower+contactArc*vec3(.16,.215,.22));
+      diffuseColor.rgb*=1.-living*lowerLine*mix(vec3(.36,.40,.43),vec3(.15,.19,.20),unpainted);
       float forehead=smoothstep(15.,31.,y)*ridge(x,46.);
       diffuseColor.rgb*=1.+forehead*living*vec3(.25,.24,.15);
-      diffuseColor.rgb*=1.-living*socketShade*vec3(.77,1.,1.);
+      diffuseColor.rgb*=1.-living*socketShade*mix(vec3(.77,1.,1.),vec3(.57),unpainted);
       // Soft contact between the nose wing and the upper cheek.
       float canthal=ridge(x-16.6,2.7)*ridge(y+1.5,1.25)*living;
       float wetRim=ridge(y+1.65+2.86*lidArc-.056*(x-30.),.36)*ridge(x-29.,13.)*living;
@@ -213,6 +219,12 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       vec3 eyeReflection=reflect(-geometryViewDir,normal);
       float lidGleam=pow(max(.0,dot(eyeReflection,normalize(vec3(.24,.51,.92)))),17.);
       float vermilion=living*ridge(y+64.,12.)*ridge(x,27.);
+      // Light scattered through the lower lip softens the wet seam.
+      // The deeper mouth lining remains in shadow when the lips part.
+      float lipContact=ridge(y+60.3-.0025*x*x,3.85)*ridge(x,30.)
+        *smoothstep(119.,133.,skinRest.z)*unpainted;
+      outgoingLight+=lipContact*(.38*reflectedLight.indirectDiffuse
+        +irradiance*vec3(.018,.008,.006))*(1.-cavityDepth);
       // Clamp the reflected window on the rolled wet edge. Adjacent lip
       // triangles can face almost opposite directions at the line of contact.
       vec3 glossy=reflectedLight.indirectSpecular+reflectedLight.directSpecular;
@@ -224,16 +236,29 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       float smileArc=ridge(x-18.+.48*(y+37.),4.2)*ridge(y+47.,14.)*foldEnd;
       float rollLight=ridge(x-22.+.48*(y+37.),4.8)*ridge(y+48.,16.);
       outgoingLight+=reflectedLight.indirectDiffuse*living*rollLight*(.06+.21*smile);
-      outgoingLight*=1.-living*(.035*dimpleShade+(.034+.056*smile)*smileArc);
+      float malar=max(0.,variation.w);
+      float foldTone=mix(1.,smile,malar);
+      outgoingLight*=1.-living*(.035*dimpleShade*foldTone+(.034*foldTone+.056*smile)*smileArc);
       // Scattered light in the shallow dimple comes from the adjoining
       // cheek. Avoid multiplying the normal shadow by the old depression.
       float softCorner=smile*living*max(0.,variation.w)*ridge(x-30.,6.5)*ridge(y+58.,7.);
+      float lipTurn=unpainted*ridge(x-23.,5.4)*ridge(y+60.,3.8);
+      outgoingLight+=lipTurn*(.25*reflectedLight.indirectDiffuse
+        +irradiance*vec3(.017,.008,.005))*(1.-cavityDepth);
       outgoingLight+=softCorner*reflectedLight.indirectDiffuse*.46;
       float pad=living*ridge(x-38.,17.)*ridge(y+51.,28.)*(1.-film);
       float cheekLift=ridge(x-38.,18.)*ridge(y+21.,12.);
       float hollow=ridge(x-48.,17.)*ridge(y+51.,18.);
-      outgoingLight*=1.+living*((.14+.19*smile)*cheekLift-(.10+.08*smile)*hollow);
+      float cheekPlane=mix(1.,.91+.09*smile,malar);
+      outgoingLight*=1.+living*((.064*cheekPlane+.19*smile)*cheekLift-(.10*cheekPlane+.08*smile)*hollow);
       outgoingLight+=reflectedLight.indirectDiffuse*pad*(.092+.14*smile);
+      // Broad warm return from the high cheek under the outer lid.
+      float cheekRoll=ridge(x-34.,16.)*ridge(y+17.,9.);
+      outgoingLight+=unpainted*(cheekLift*reflectedLight.indirectDiffuse*vec3(.20,.083,.056)
+        +cheekRoll*reflectedLight.directDiffuse*vec3(.15,.055,.043));
+      // Round the cheekbone into the lateral face without cutting a line
+      // into the skin near the corner of the mouth.
+      outgoingLight*=1.-.073*unpainted*ridge(x-47.,14.)*ridge(y+40.,11.);
       // Resolve the broad skylight as a soft source even if the local
       // probe has been filtered down to a few diffuse texels. Its energy
       // and colour still fall with the illumination at this particular face.
@@ -246,30 +271,19 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       float glossNoise=clamp(1.+1.12*pore,.4,1.5);
       float faceSheen=pow(lift,37.)*(.067+.106*ridge(x,13.)+.105*cheekArea)*(1.-vermilion);
       outgoingLight+=available*living*(faceSheen*glossNoise+wetHighlight*film);
-      // Redistribute the broad probe into a window and a diffuse fill.
-      // Only the available indirect energy is used. Direct sun, lamps and
-      // the occlusion of those lights remain in the room lighting pass.
-      float softKey=clamp((facingSky+.22)/1.22,0.,1.);
+      // Retain the local occlusion of eyes, nose and fringe. The room
+      // already resolves the direction and colour of the diffuse light.
       vec3 fill=reflectedLight.indirectDiffuse;
-      float neckLine=ridge(y+157.,55.)*ridge(x,78.)*smoothstep(-12.,42.,skinRest.z);
-      float faceArea=portraitSkin*smoothstep(-125.,-84.,y);
-      float bounced=softKey*softKey*(1.73-.43*softKey);
       float bridgeZ=163.-4.*variation.w;
       float noseShadow=shelterOf(vec3(0.,-36.,bridgeZ-5.),vec3(11.,8.,10.))
         *ridge(y+42.,9.)*ridge(x,15.);
       float shelter=socket*.16+ridge(y+46.,4.)*ridge(x,13.)*.17
         +ridge(y+76.,4.)*ridge(x,17.)*.27+.28*noseShadow;
       float fringe=smoothstep(48.,66.,y+.004*x*x);
-      float occlusion=living*shelter+faceArea*fringe*.23;
-      outgoingLight+=fill*faceArea*((1.72*bounced-.65)*(1.-.48*occlusion)-occlusion);
+      float occlusion=living*(shelter+fringe*.23);
+      outgoingLight-=fill*occlusion;
       outgoingLight*=1.-.37*cavityDepth;
-      float lowLight=1.-smoothstep(.37,.99,dot(available,vec3(.21,.69,.1)));
-      float throatBounce=1.+lowLight*(1.-.6*variation.w);
-      // Skin under the jaw receives a broad bounce from the chest. The
-      // taller cut on the longer neck exposes more of the shaded underside.
       float shortCut=max(0.,-variation.w);
-      throatBounce*=1.-.72*shortCut*smoothstep(123.,141.,-y);
-      outgoingLight+=fill*neckLine*vec3(1.10,1.19,.98)*(.67+.65*softKey)*throatBounce;
       outgoingLight+=available*skinThin*portraitSkin*vec3(.115,.023,.011)
         *(.35+.65*max(0.,-facingSky));
       outgoingLight+=reflectedLight.indirectDiffuse*living*vec3(.25,.12,.061)
@@ -279,6 +293,15 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       // Break the film up at the roots and leave one small pool at the duct.
       float shineLine=wetRim*(.56+.21*sin(1.73*x)+.18*sin(3.84*x));
       outgoingLight+=available*(shineLine*.054+canthal*.073)*film;
+      // The rolled edge turns away from the key just below the tear film.
+      // The lower roll picks up a little light returning from the cheek.
+      float lidContact=unpainted*ridge(y+3.25-.012*(x-29.)*(x-29.)-.054*(x-29.),.91);
+      float lidRoll=ridge(y+4.85-.014*(x-29.)*(x-29.)-.067*(x-29.),1.13);
+      outgoingLight*=1.-unpainted*lidRoll*ridge(x-30.,15.)*vec3(.058,.093,.11);
+      // A soft translucent margin between the tear trough and the cornea.
+      float waterLine=ridge(y+3.53-.012*(x-29.)*(x-29.)-.059*(x-29.),.51)*ridge(x-30.,14.);
+      outgoingLight+=unpainted*waterLine*available*vec3(.075,.040,.032);
+      outgoingLight+=lidContact*ridge(x-30.,17.)*(.069*fill+.013*available*vec3(1.,.46,.35));
       float lipBand=ridge(y+68.+.42*sin(1.4*x),1.63)*ridge(x,11.)*living;
       vec3 reflected=reflect(-geometryViewDir,normal);
       float glimmer=pow(clamp(dot(reflected,normalize(vec3(-.24,.53,.97))),0.,1.),12.);
@@ -287,68 +310,22 @@ function light(shader,folds,identity,portrait,grain,windowAxis){
       float skinFacing=clamp(dot(normal,geometryViewDir),0.,1.);
       float grazing=pow(1.-skinFacing,3.);
       // The lower jaw shelters the upper throat from the diffuse sky.
-      // Use the same bind coordinates on both sides of the neck ring.
-      float underJaw=ridge(y+112.,11.)*ridge(x,54.)*smoothstep(8.,52.,skinRest.z)
+      // Fade the shelter before the portrait ring.
+      float underJaw=portraitSkin*ridge(y+112.,11.)*ridge(x,54.)*smoothstep(8.,52.,skinRest.z)
         *(1.-smoothstep(79.,119.,skinRest.z));
-      float chinShadow=shelterOf(vec3(0.,-81.,107.),vec3(52.,32.,44.))
+      float chinShadow=portraitSkin*shelterOf(vec3(0.,-81.,107.),vec3(52.,32.,44.))
         *smoothstep(96.,113.,-y)*smoothstep(12.,50.,skinRest.z)*(1.-smoothstep(116.,148.,-y));
       outgoingLight+=glossy*(.41*oil+.045*lipWet)+fill*grazing*.135;
-      outgoingLight*=1.-min(.58,.41*underJaw+.28*chinShadow)*vec3(.91,1.,1.04);
-      float reflectedChest=shortCut*ridge(y+124.,13.4)*ridge(x,42.)*ridge(skinRest.z-80.,21.);
-      outgoingLight+=reflectedChest*fill*vec3(.83,.94,1.02);
-      // Avoid adding a second bounce where a lamp already reaches the throat.
-      float litThroat=smoothstep(.19,.60,dot(outgoingLight,vec3(.21,.69,.10)));
-      float collar=shortCut*ridge(y+132.,15.)*ridge(x,51.)*ridge(skinRest.z-78.,35.);
-      outgoingLight*=1.-.29*litThroat*collar;
+      outgoingLight*=1.-smoothstep(-126.,-107.,y)*min(.20,.105*underJaw+.072*chinShadow);
       // From the mastoid to the sternum, only the slope of the two
-      // tendons catches the side light. Continue over the shared ring.
-      float throat=portraitSkin*smoothstep(91.,119.,-y)*(1.-smoothstep(164.,195.,-y))
+      // tendons catches the side light. The body takes over at the ring.
+      float throat=portraitSkin*smoothstep(91.,111.,-y)*(1.-smoothstep(112.,129.,-y))
         *smoothstep(18.,60.,skinRest.z)*(1.-smoothstep(89.,119.,skinRest.z));
       float tendon=x-37.-.35*(y+111.);
-      float sternum=ridge(y+173.,12.)*ridge(x,16.);
-      float larynx=ridge(y+135.,9.)*ridge(x,10.);
       float reliefLight=(ridge(tendon+4.,6.)-ridge(tendon-4.,6.))*sign(skinRest.x)*localKey.x;
-      outgoingLight*=1.+throat*(.106*reliefLight-.095*sternum
-        +(.045+.043*shortCut)*(larynx-ridge(y+144.,7.)*ridge(x,11.)));
-      // The short cut leaves the lateral forehead and upper cheeks
-      // exposed. Avoid doubling warm transmitted light at this angle.
-      float sideWash=shortCut*portraitSkin*smoothstep(54.,95.,skinRest.z)*ridge(x-50.,17.)
-        *(ridge(y-42.,20.)+ridge(y+30.,17.));
-      outgoingLight*=1.+sideWash*vec3(-.123,.059,.155);
-      outgoingLight+=fill*sideWash*(1.-softKey)*vec3(.054,.079,.122);
+      outgoingLight*=1.+throat*.074*reliefLight;
       float beardBed=portraitSkin*shortCut*ridge(x,30.)*ridge(y+95.,13.)*smoothstep(88.,131.,skinRest.z);
       outgoingLight*=1.-beardBed*vec3(.36,.41,.45);
-      // The room raises camera exposure when the sky fades. As the
-      // pendant takes over, retain contrast and limit the broad warm wash.
-      #if NUM_HEMI_LIGHTS > 0
-        float skyLevel=dot(hemisphereLights[0].skyColor,vec3(.21,.69,.10));
-        float lampShare=1.-smoothstep(.16,.59,skyLevel);
-        float keyBalance=.69+.54*bounced;
-        vec3 adaptation=mix(vec3(.68,.71,.65),vec3(.53,.61,.54),faceArea);
-        adaptation+=neckLine*vec3(.022,.095,.096);
-        adaptation+=beardBed*vec3(-.072,.008,.061);
-        adaptation+=living*vec3(-.012,-.018,.026);
-        // Preserve the cooler surface reflection over warm, thin skin.
-        adaptation+=living*ridge(x,14.)*ridge(y+33.,13.)*vec3(.004,.009,.061);
-        outgoingLight*=mix(vec3(1.),adaptation*mix(1.,keyBalance,faceArea),lampShare);
-        // When the pendant is overhead the rolled lower lip reflects
-        // light into the upper rim. Keep the contact itself visible.
-        float upperRim=max(0.,variation.w)*living*ridge(y+60.4-.0031*x*x,4.15)
-          *(1.-smoothstep(19.,27.,x))*smoothstep(121.,131.,skinRest.z);
-        float shaded=1.-smoothstep(.025,.16,dot(outgoingLight,vec3(.21,.69,.10)));
-        outgoingLight+=upperRim*shaded*lampShare*(.72*fill
-          +available*diffuseColor.rgb*vec3(.435,.325,.262));
-        // The cheek pad also returns light into the hollow above the corner.
-        float jawBounce=max(0.,variation.w)*living*ridge(x-35.,14.)*ridge(y+54.,9.)
-          *smoothstep(21.,30.,x)*(1.-film);
-        float dim=1.-smoothstep(.045,.27,dot(outgoingLight,vec3(.21,.69,.10)));
-        outgoingLight+=jawBounce*dim*lampShare*(.87*fill
-          +available*diffuseColor.rgb*vec3(.44,.37,.31));
-        // The underside of the columella picks up the warmer return
-        // from the philtrum while the recessed nostrils remain in shade.
-        float septum=living*ridge(x,7.)*ridge(y+44.,5.5)*smoothstep(119.,135.,skinRest.z);
-        outgoingLight+=septum*lampShare*dim*(.68*fill+.36*available*diffuseColor.rgb);
-      #endif
       outgoingLight+=irradiance*lipWet*lidGleam*(.002+.014*closeUp*(.5+.5*groove));
       #ifdef USE_MAP
         // Oral lining receives mainly light scattered through the lips.
@@ -449,7 +426,7 @@ function finishSkin(m,quality,portrait,stubble){
   return m
 }
 
-export function eyeMaterial(map){
+export function eyeMaterial(map,nia=false){
   const m=new T.MeshPhysicalMaterial({map,roughness:.092,specularIntensity:.88,ior:1.376})
   const lid=m.userData.lid=new T.Vector2(),up=m.userData.up=new T.Vector3(0,1,0)
   const iris=m.userData.iris={value:1}
@@ -478,12 +455,23 @@ export function eyeMaterial(map){
         float top=height+.11*pow(abs(radial.x)/.22,2.);
         float lid=1.-.66*smoothstep(-.10,.34,top+.47*blink);
         lid*=1.-.29*smoothstep(.14,.37,-height);
-        float corner=1.-.68*smoothstep(.127,.275,radius);
+        float corner=1.-${nia?'.55':'.68'}*smoothstep(.127,.275,radius);
+        ${nia?`
+        // The outer canthus shelters the sclera even at full aperture.
+        // Shade the globe before adding the moving tear-film reflection.
+        float endShade=smoothstep(.09,.237,abs(radial.x));
+        float rimShade=smoothstep(.065,.34,-height);
+        lid*=1.-.045*endShade-.025*rimShade;
+        // The translucent limbus crosses the refracted edge of the iris.
+        // Blur in radius, independent of the bright spot on the cornea.
+        float band=(length(refracted*vec2(2.,1.))-.118)/.012;
+        pigment=mix(pigment,vec3(.146,.102,.075),.22*exp(-band*band));
+        pigment*=mix(vec3(1.13,1.091,1.08),vec3(1.09,1.06,1.04),depth);`:''}
         // Light returning from the recessed iris is strongest below the pupil.
         float fibre=smoothstep(.035,.07,radius)*(1.-smoothstep(.089,.116,radius));
         pigment*=1.+.63*depth*smoothstep(.01,.42,-height)+.29*fibre;
         float rim=smoothstep(.084,.108,radius*irisScale)*(1.-smoothstep(.11,.128,radius*irisScale));
-        pigment*=1.-.26*rim;
+        pigment*=1.-${nia?'.16':'.26'}*rim;
         float canthus=smoothstep(.165,.265,radial.x*mix(1.,-1.,eyeSide));
         pigment=mix(pigment,vec3(.51,.205,.166),.89*canthus);
         pigment*=mix(vec3(1.065,1.026,.978),vec3(1.),depth);
@@ -498,7 +486,7 @@ export function eyeMaterial(map){
           // the sclera separately from the specular image on the cornea.
           float overhead=1.-smoothstep(.16,.59,dot(hemisphereLights[0].skyColor,vec3(.21,.69,.10)));
           float cover=smoothstep(-.37,.16,top);
-          outgoingLight*=1.-overhead*(.23+.31*cover+.12*(1.-depth));
+          outgoingLight*=1.-overhead*(${nia?'.075+.19*cover+.025':'.23+.31*cover+.12'}*(1.-depth));
         #endif
         vec3 ray=inverseTransformDirection(reflect(-V,normal),viewMatrix);
         // Blend a broad, soft window into the actual room reflection.
@@ -546,8 +534,24 @@ export function eyeMaterial(map){
         float high=1.-smoothstep(.0,.094+aa*.32,windowDist);
         float frame=smoothstep(.002,.022+aa*.09,abs(lens.x-.017));
         glint+=1.33*high*(.72+.28*frame)*smoothstep(.6,.93,dot(reflectedRay,visibleKey));
+        ${nia?`
+        // Include the diffuse sky in the wet cornea at oblique views.
+        vec3 skyPane=normalize(vec3(-.42,.36,.58)+V);
+        float paneAngle=1.-clamp(dot(reflectedRay,skyPane),0.,1.);
+        glint+=.27*exp(-paneAngle*214.);
+        // A side pane crosses the cornea as the viewer moves around the
+        // face. Use the world reflection so the glint slides across the iris.
+        vec2 sideRay=vec2(ray.x-.57,ray.y-.147);
+        float oblique=exp(-dot(sideRay,sideRay)/(.005+.25*aa*aa));
+        glint+=.35*oblique*depth*(1.-smoothstep(.035,.104,radius))*smoothstep(.22,.56,abs(ray.z));`:''}
         #if NUM_HEMI_LIGHTS > 0
           glint+=.64*overhead*pane;
+          ${nia?`
+          // The top of the pendant is cut off by the brow. Its broad
+          // lower diffuser still reflects just below the moving lid.
+          vec3 diffuser=normalize(key+V*1.46);
+          float arc=1.-clamp(dot(reflectedRay,diffuser),0.,1.);
+          glint+=overhead*min(1.,energy)*exp(-arc*154.)*1.35;`:''}
         #endif
         outgoingLight+=room*film*(vec3(.67,.83,1.)*(.008*sky+.042*spill+.013*bounce)
            +glint*vec3(.91,.98,1.)+.039*meniscus+.091*canthus);
@@ -557,6 +561,6 @@ export function eyeMaterial(map){
         outgoingLight=mix(beforePanel,outgoingLight,.076*film);
         #include <opaque_fragment>`)
   }
-  m.customProgramCacheKey=()=>'wet-eye-v7'
+  m.customProgramCacheKey=()=>'wet-eye-v8-'+nia
   return m
 }

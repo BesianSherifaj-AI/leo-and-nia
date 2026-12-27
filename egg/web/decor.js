@@ -28,7 +28,7 @@ const skies=[[0,'#0a1230','#1c2a55','#9db8ff',.5,'#8fa3dd',.62],[5,'#1a2652','#5
   .map(([h,a,b,c,i,d,j])=>({h,top:col(a),low:col(b),sun:col(c),power:i,sky:col(d),fill:j}))
 const looks={
   day:{room:1,lamp:'#ffd9a0',lampPower:7,hang:'#fff0d8',hangPower:26,ring:'#ffe6bd'},
-  cozy:{room:.66,lamp:'#ffb473',lampPower:22,hang:'#ffcb98',hangPower:23,ring:'#ffb87c'},
+  cozy:{room:.66,lamp:'#ffd2a6',lampPower:20,hang:'#ffdcb8',hangPower:23,ring:'#ffc896'},
   party:{room:.5,lamp:'#ff4fa0',lampPower:22,hang:'#b48cff',hangPower:34,ring:'#ff5fb0'},
   ocean:{room:.56,lamp:'#35d6e8',lampPower:20,hang:'#5cc4ff',hangPower:36,ring:'#36c9e6'},
   sunset:{room:.72,lamp:'#ff6f61',lampPower:20,hang:'#ffa07a',hangPower:34,ring:'#ff7d66'},
@@ -244,7 +244,7 @@ gl_FragColor=vec4(c,1.);
   parts.gallery=frames
 
   // ---------- Light ----------
-  const lampLight=new T.PointLight(0xffc27a,8,9,1.7);lampLight.position.set(solids.lamp.x+.12,1.72,solids.lamp.z+.1);room.add(lampLight)
+  const lampLight=new T.PointLight(0xffd9ae,8,9,1.1);lampLight.position.set(solids.lamp.x,1.66,solids.lamp.z);room.add(lampLight)
   const hang=new T.PointLight(0xffdaab,20,14,1.6);hang.name='eggPendant';hang.position.set(0,3.46,0);room.add(hang)
   const accents=[0,1].map(()=>{const l=new T.PointLight(0xffffff,0,9,1.6);room.add(l);return l})
   const strip=basic(0xffe6bd,{fog:false})
@@ -314,7 +314,7 @@ gl_FragColor=vec4(c,1.);
     hemi.intensity=lerp(a.fill,b.fill,f)*lerp(1,now.room,.72)*(1-grey*.18)
     rim.intensity=lerp(1.26,.42,dark)*lerp(1,now.room,.5);rim.color.copy(mixed.sky)
     hang.color.copy(now.hang).lerp(tmp.set(0xffd3a2),dark*.74*smooth(now.room,.8,1));hang.intensity=now.hangPower*(.08+1.33*Math.max(dark,1-now.room))
-    lampLight.color.copy(now.lamp);lampLight.intensity=now.lampPower*(.35+.65*Math.max(dark,1-now.room))
+    lampLight.color.copy(now.lamp);lampLight.intensity=.66*now.lampPower*(.35+.65*Math.max(dark,1-now.room))
     shadeMat.emissive.copy(now.lamp);shadeMat.emissiveIntensity=.12+.69*dark;lampGlow.material.color.copy(now.lamp);lampGlow.visible=dark>.26;lampGlow.material.opacity=.15*smooth(dark,.26,.9)
     globeMat.emissive.copy(now.hang);globeMat.emissiveIntensity=.75+1.95*Math.max(dark,1-now.room);strip.color.copy(now.ring).multiplyScalar(.55+.6*Math.max(dark*.8,1-now.room))
     scene.fog.color.copy(skyMat.uniforms.low.value);scene.fog.density=(.0085+state.wet*.007+state.snowy*.005)/(1+reach/26)
