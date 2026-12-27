@@ -32,7 +32,7 @@ BRACKETS = 14
 CONVERSATION = """Speak to the person, in your own voice. What caught your interest in their last words or in something you both witnessed? Let that matter. Skip stock openings, paraphrases and automatic praise. A fragment, a longer story, dry humour, a real question, disagreement, changing subject or comfortable silence can all fit. No need to perform or end with a question. They know what they just said, so do not hand it back. Bring something of your own: what you see, remember, doubt or want. Write numbers the way you say them."""
 # What a turn of work is made of. Any one of these is a piece of real work.
 _MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("action", "notes"), "moves": ("moves",), "shot": ("power",), "play": ("move",),
-         "cook": ("put",), "sky": ("look",), "site": ("place", "shapes", "block", "program", "remove", "unshape", "press"), "invent": ("parts",)}
+         "cook": ("put",), "sky": ("look",), "site": ("editor", "place", "shapes", "block", "program", "remove", "unshape", "press"), "invent": ("parts",)}
 
 
 def _ways(kind, fields, thought=False):
@@ -54,6 +54,9 @@ def _ways(kind, fields, thought=False):
                 # Legacy notes have their own tempo. ABC carries tempo in the score.
                 for key in (("notes","bpm") if main=="action" else ("abc",)):
                     work.pop(key,None)
+            if kind == "site" and main=="editor":
+                work.pop("block", None)
+                work.pop("program", None)
             if kind == "site" and main=="block":
                 work.pop("program",None)
             if kind == "site":

@@ -601,6 +601,7 @@ export function openPolicies(k){
       }
       const middle_={x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},edge={x:middle_.x+(p.x>middle_.x?1:-1)*(m.w*B/2+.8),z:clamp(p.z,m.z*B,(m.z+m.d)*B)}
       if(!a.here){a.here=true;return act([...loose(p),{op:'go',to:edge,near:1.2,run:true}])}
+      if(m.planBuild&&s.prints?.some(job=>job.make===m.planBuild))return wait(1)
       if(a.print){if((s.prints||[]).some(q=>q.id===a.print))return wait(1);a.print=null}
       const job=work(s,n,a,k),fresh=(a.lines||0)-(a.copied||0)
       if(fresh>0){m.log=[...m.log,...a.log.slice(-fresh)].slice(-24);a.copied=a.lines}
@@ -608,7 +609,7 @@ export function openPolicies(k){
       // A failed placement or a disconnected circuit is evidence. Only work
       // ordered by the host must stay open for another decision about a fault.
       const closing=a.then==='finished'&&!m.done,dead=closing?cutOff(s,m):[]
-      const empty=closing&&!Object.keys(s.grid.cells).some(key=>{
+      const empty=closing&&!(m.planBuild&&s.forms?.some(f=>f.make===m.planBuild))&&!Object.keys(s.grid.cells).some(key=>{
         const [x,,z]=key.split(',').map(Number)
         return x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d
       })&&!shapesText(s,m)

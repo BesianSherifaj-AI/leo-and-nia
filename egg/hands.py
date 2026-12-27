@@ -65,7 +65,8 @@ for kind, module in (("stroke", "ability_draw"), ("phrase", "ability_music")):
 
 
 def summaries():
-    return " ".join(tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values()).strip()
+    from ability_place import SUMMARY
+    return " ".join(tidy(getattr(adapter, "SUMMARY", ""), 120) for adapter in ADAPTERS.values()).strip() + " " + SUMMARY
 
 
 LOOK = " see: what is there now and what it needs next, honestly, in a few words. part: what the piece is, like roof or left eye. title: your name for it when it is finished."

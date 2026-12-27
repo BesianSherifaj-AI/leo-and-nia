@@ -1158,12 +1158,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const [name,avatar] of Object.entries(people))if(avatar.root.visible&&bodies?.ready(name)){
       avatar.update(latest.people[name],heard?.(name));avatar.root.updateMatrixWorld(true);
     }
-    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
       const o=first.object,data=o.userData;
       if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
-      if(data.thing)return {kind:'thing',id:data.thing,point:first.point,next:under?.next};
+      if(data.thing||data.thingIds)return {kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next};
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
       if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
       if(under?.kind==='ground'&&first.point.y>.12)return {kind:'scenery',point:under.point,next:under.next};
