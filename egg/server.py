@@ -148,7 +148,7 @@ class Room(ThreadingHTTPServer):
             self.guard.sample()
             inference.start("auto", self.guard)
         elif state["freeRam"] < 1.2 or state["ram"] > self.guard.ram:
-            print("System memory is almost full. The model is unloaded and the residents rest.", flush=True)
+            print("System memory is almost full. " + ("The model is unloaded and the residents rest." if now["ready"] else "No model of the Egg is loaded."), flush=True)
             inference.stop()
         self.runtime.push("model", self.mind())
 
