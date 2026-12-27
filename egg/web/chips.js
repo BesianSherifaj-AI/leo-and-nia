@@ -115,7 +115,10 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   if(!site&&!desktop&&active?.kind==='site')site=s.grid.makes.find(m=>m.id===active.make)
   if(site)programView.delete(site)
   source=bareProgram(String(source??''))
-  const design={cells:new Map(),forms:[],unforms:[]},told=new Set(),out=[],p=compile(source),nodes=[],shelf=s?.work?.shelf??{}
+  const design={cells:new Map(),forms:[],unforms:[]},told=new Set(),out=[],nodes=[],shelf=s?.work?.shelf??{}
+  let p=compile(source)
+  // A note after // is meant as a comment. Only when the program reads well that way.
+  if(!p.ok&&source.includes('//')){const noted=source.replace(/(^|[\s);,\]])\/\/\s*(?=[A-Za-z])/gm,'$1# '),q=compile(noted);if(q.ok){p=q;source=noted}}
   let size=0,wrote=[],view
   const observe=()=>view??=observer(s,site,design)
   const print=t=>{if(size<6000){t=String(t).replace(/\n$/,'');out.push(t);size+=t.length}}

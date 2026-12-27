@@ -586,7 +586,7 @@ function siteMetrics(s,m){
   const cells=(n,label)=>n+' '+label+'cell'+(n===1?'':'s')
   const measured=survey(s,m,blocks)
   const text=(measured?measured+' ':'')+'Block count '+count+(doors?', including '+cells(doors,'door or gate ')+' and '+cells(glass,'clear or window '):'')+
-    '. Four empty spaces below a solid block in '+overhead.size+' column'+(overhead.size===1?'.':'s.')
+    '. Standing height of 4 blocks under cover in '+overhead.size+' column'+(overhead.size===1?'.':'s.')
   return {text,x0,x1,z0,z1,top,first}
 }
 export const siteReading=(s,m)=>siteMetrics(s,m).text
@@ -678,6 +678,8 @@ export function openPolicies(k){
         if(!spot)return {fail:'There is no free building ground left'}
         const id=(s.grid.makeId=(s.grid.makeId||0)+1);a.make=id
         s.grid.makes.push(m={id,name:'',by:n,at:Math.round(s.time),...spot,open:true,log:[],turn:0,idea:a.secret?'':a.idea||'',ask:a.ask||null});s.heavy++
+        const earlier=s.grid.makes.filter(q=>q.by===n&&q!==m&&!q.open).slice(-3).map(siteKey)
+        if(earlier.length)m.log.push('- This is new empty ground. '+earlier.join(', ')+' stand'+(earlier.length>1?'':'s')+' elsewhere and '+(earlier.length>1?'open':'opens')+' again with start outside build and that target.')
       }
       const middle_={x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},edge={x:middle_.x+(p.x>middle_.x?1:-1)*(m.w*B/2+.8),z:clamp(p.z,m.z*B,(m.z+m.d)*B)}
       if(!a.here){a.here=true;return act([...loose(p),{op:'go',to:edge,near:1.2,run:true}])}
@@ -715,7 +717,7 @@ export function openPolicies(k){
       if(a.then==='finished'||m.done){
         if(!m.done){
           m.done=true;m.open=false;m.name||=text(a.name||(a.secret?'':a.idea),40)||'Something new'
-          a.title=m.name;a.told='Closed “'+m.name+'”. '+siteReading(s,m);s.heavy++
+          a.title=m.name;a.told='Closed “'+m.name+'”. '+siteReading(s,m)+' It can be changed later: start outside build with target '+siteKey(m)+'.';s.heavy++
           record(s,n,'site','finished “'+m.name+'” outside',{ask:a.ask||null})
         }
         return done

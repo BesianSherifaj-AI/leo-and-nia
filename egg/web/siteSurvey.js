@@ -113,7 +113,9 @@ export function survey(s,m,blocks){
         for(let y=base;y<TOP&&!(vox[i+y*n]&wall);y++){
           h++;if(vox[i+y*n]&door)hasDoor=true;if(vox[i+y*n]&shut)closed=true
         }
-        if(h<4||high[i]<base+4){run=null;continue}
+        // Without a lintel it counts when a wall stands on both sides of the gap.
+        const jamb=dir=>{for(let q=k+dir,t=0;q>=0&&q<len&&t<16;q+=dir,t++)if(walls[start+q*along])return true;return false}
+        if(h<4||high[i]<base+4&&!(jamb(-1)&&jamb(1))){run=null;continue}
         if(!run){run={side,w:0,h,hasDoor,closed};sides.push(run)}
         run.w++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor;run.closed||=closed
       }
@@ -121,7 +123,7 @@ export function survey(s,m,blocks){
   }
   const holes=groups(open,stride),panes=groups(windows,stride,n)
   return count(sides.length,'opening')+' to walk through'+(sides.length?': '+sides.slice(0,6).map(o=>
-    o.w+' wide, '+o.h+' tall, '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')).join(' '):'.')+
+    o.w+' wide, '+(o.h>TOP-8?'open above':o.h+' tall')+', '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')).join(' '):'.')+
     ' Inside '+space+' floor cells, '+under+' covered. Roof '+(space?Math.round(100*under/space)+'%':'unmeasured')+
     ', '+count(holes,'gap')+' ('+(space-under)+' cells). '+count(panes,'window')+' of glass.'
 }

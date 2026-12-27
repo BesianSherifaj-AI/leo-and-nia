@@ -464,3 +464,19 @@ test('water parts join opening to opening, in the words Leo used',()=>{
   const has=(a,b)=>r.job.thing.links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a)
   for(const [a,b] of [['pump1.outlet','pipe1.inlet'],['pipe1.outlet','valve1.inlet'],['valve1.outlet','spr.inlet'],['bat1.plus','pump1.in']])assert.ok(has(a,b),a+' '+b)
 })
+test('the shaft of an axle is its free end, and a full axle says who sits where',()=>{
+  const base='new assembly vehicle; add f frame; add m motor on f bottom; '
+  const joined=t=>sheet(lines(base+t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.deepEqual(joined('add a axle on m shaft; add w1 wheel on a shaft').slice(-2),['m.shaft a.a','a.b w1.shaft'])
+  assert.deepEqual(joined('add a axle on m.shaft right; add w1 wheel on a.shaft').slice(-2),['m.shaft a.a','a.b w1.shaft'])
+  assert.throws(()=>joined('add a axle on m shaft; add w1 wheel on a shaft; add w2 wheel on a shaft'),/Every shaft end of a is taken: a\.a by m, a\.b by w1\. Free shaft pins on this sheet: w1\.through/)
+})
+test('a doorway that is open up to the roof is a way in, and a note after // is a comment',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]}
+  const r=runProgram(s,'Leo','fill("stone",18,0,17,22,0,23) // floor of the house\nfill("stone",18,1,17,22,5,23,hollow=True)\nfill("stone",18,6,17,22,6,22)\nclear(19,1,23,20,6,23) // the way in',{site:q})
+  assert.ok(r.ok,r.error)
+  for(const [x,y,z,k] of r.design.cells.values())put(s,q.x+x,y,q.z+z,[k,0,0])
+  assert.match(siteReading(s,q),/1 opening to walk through: 2 wide, open above, south side\. No door block in it/)
+  assert.match(runProgram(s,'Leo','print(7 // 2)').out,/^3/)
+  assert.match(runProgram(s,'Leo','x = = 3 // two words').error,/line 1/)
+})

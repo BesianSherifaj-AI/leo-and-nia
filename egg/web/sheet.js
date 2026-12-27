@@ -101,6 +101,21 @@ export function sheet(rows,initial,shelf={},notices=[]){
     if(!same.length&&key.startsWith('out')&&sources.has(parts.get(id).kind))return id+'.plus'
     return same.length===1?id+'.'+same[0]:name
   }
+  // An axle has two ends and no pin called shaft. The free one is meant.
+  function shaftEnd(id,word){
+    if(!parts.has(id))return null
+    const {ports}=partSpec(parts.get(id)),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
+    if(turns.includes(word))return word
+    if(/^(shaft|end|axle|pin)$/.test(word)&&!Object.hasOwn(ports,word)&&turns.length){
+      const by=name=>links.map(l=>l.a===name?l.b:l.b===name?l.a:'').find(Boolean)
+      const free=turns.find(k=>!by(id+'.'+k))
+      if(free)return free
+      const open=[...parts.values()].flatMap(q=>Object.entries(partSpec(q).ports).filter(([k,v])=>v.type==='shaft'&&!by(q.id+'.'+k)).map(([k])=>q.id+'.'+k))
+      throw Error('Every shaft end of '+id+' is taken: '+turns.map(k=>id+'.'+k+' by '+by(id+'.'+k).split('.')[0]).join(', ')+'. '+(open.length?'Free shaft pins on this sheet: '+open.join(', ')+'.':'No other part here has a free shaft pin.'))
+    }
+    return turns.length>1&&turns.find(k=>Math.sign(ports[k].at[0])===({left:-1,right:1})[word])||null
+  }
+  const onShaft=name=>{const [id,k,...x]=String(name).split('.'),end=k&&!x.length&&shaftEnd(id,k);return end?id+'.'+end:name}
   function pin(name){
     const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
     if(!key)throw Error('Which pin on '+id+'? '+Object.keys(ports).map(k=>id+'.'+k).join(' or ')+'.')
@@ -244,10 +259,14 @@ export function sheet(rows,initial,shelf={},notices=[]){
         }
         let base,face,u,v,axis,hose
         // A wheel on the end of an axle sits on its shaft: on a a, on a b, on a left, on a right.
-        if(tokens[0]==='on'&&tokens.length>2&&parts.has(tokens[1])&&catalogue[kind].ports.shaft){
-          const {ports}=partSpec(find(tokens[1])),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
-          const end=turns.includes(tokens[2])?tokens[2]:turns.length>1&&turns.find(k=>Math.sign(ports[k].at[0])===({left:-1,right:1})[tokens[2]])
-          if(end)tokens.splice(1,2,tokens[1]+'.'+end)
+        if(['on','fit'].includes(tokens[0])&&Object.values(partSpec(p).ports).some(q=>q.type==='shaft')){
+          if(tokens[1]?.includes('.'))tokens[1]=onShaft(tokens[1])
+          else{
+            const end=tokens.length>2&&shaftEnd(tokens[1],tokens[2])
+            if(end)tokens.splice(1,2,tokens[1]+'.'+end)
+          }
+          // "on m.shaft right" names the same single place twice.
+          if(tokens[1]?.includes('.')&&['left','right'].includes(tokens[2]))tokens.splice(2,1)
         }
         // On an opening for water: beside it, joined to it.
         const [tap,mouth]=tokens[0]==='on'?tokens[1]?.includes('.')?tokens[1].split('.'):[tokens[1],tokens[2]]:[]
@@ -329,7 +348,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
           for(const pin of op==='power'?['plus','minus']:['mount'])connect(a+'.'+pin,b+'.'+pin)
         }
       }else if(op==='fit'){
-        const shaft=name=>!name.includes('.')&&partSpec(find(name)).ports.shaft?name+'.shaft':name
+        const shaft=name=>name.includes('.')?onShaft(name):partSpec(find(name)).ports.shaft?name+'.shaft':name
         const kindOf=name=>{const [id,k]=name.split('.');return k&&parts.has(id)?partSpec(find(id)).ports[k]?.type:''}
         if(tokens.length===2&&tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t)))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
         const [a,b]=ends(shaft(word()),shaft(word())),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
