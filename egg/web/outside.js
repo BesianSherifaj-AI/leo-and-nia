@@ -47,16 +47,34 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
   fieldScore(board,keep)
   mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,.056,false)
   const behind=mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,-.056,false);behind.rotation.y=PI
-  let scoreKey=null
-  function drawScore(m){
-    const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
-    scoreKey=key;const c=score.image.getContext('2d');c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
+  let scoreKey=null,scoreJob=0,scoreWorker=null,lastScore=null,scorePending=false
+  function drawScorePixels(c,m){
+    c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
     for(const u of [44,296]){
       c.fillStyle='#131c1a';c.beginPath();c.roundRect(u,14,172,164,11);c.fill()
       c.strokeStyle='#6d715c';c.lineWidth=2;c.stroke()
       c.fillStyle='#343a30';c.fillRect(u,95,172,2)
     }
     c.font='600 125px Georgia,sans-serif';c.fillStyle='#edac84';c.fillText(m?.red||0,130,104);c.fillStyle='#a7ccda';c.fillText(m?.blue||0,382,104);c.fillStyle='#fff6df';c.font='600 40px "Segoe UI",sans-serif';c.fillText(m?.goal?'GOAL':':',256,100);score.needsUpdate=true
+  }
+  function drawScore(m){
+    const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
+    scoreKey=key;lastScore=m;scoreJob++;scorePending=true
+    if(typeof Worker!=='function'||typeof OffscreenCanvas!=='function'){
+      drawScorePixels(score.image.getContext('2d'),m);scorePending=false;return
+    }
+    if(!scoreWorker){
+      scoreWorker=new Worker(new URL('./outside-score-worker.js',import.meta.url),{type:'module'})
+      scoreWorker.onmessage=({data})=>{
+        if(data.id!==scoreJob){data.bitmap?.close();return}
+        const c=score.image.getContext('2d');c.clearRect(0,0,512,192);c.drawImage(data.bitmap,0,0);data.bitmap.close();score.needsUpdate=true;scorePending=false
+      }
+      scoreWorker.onerror=()=>{
+        scoreWorker?.terminate();scoreWorker=null
+        drawScorePixels(score.image.getContext('2d'),lastScore);scorePending=false
+      }
+    }
+    scoreWorker.postMessage({id:scoreJob,red:m?.red||0,blue:m?.blue||0,goal:!!m?.goal})
   }
 
   // ---------- Water ----------
@@ -286,5 +304,5 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,ready:()=>!scorePending,dispose(){scoreWorker?.terminate();scorePending=false;repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
 }

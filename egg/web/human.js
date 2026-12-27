@@ -3,7 +3,8 @@ import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
 import {finishBodySkin} from './body-skin.js'
-import {compactBody} from './body-atlas.js'
+import {compactBody,prepackBody} from './body-atlas.js'
+import {nextTask} from './picture-tasks.js'
 import {skinBounce} from './skin-bounce.js'
 import {armFold} from './arm-fold.js'
 import {sportsHem} from './sports-hem.js'
@@ -887,6 +888,7 @@ export async function loadHuman(who,look={},options={}){
   const control=createMuscles(args)
   // Render the capped natural response. The controller still reports actual effort.
   const muscles={...control,values:control.contraction}
+  if(fit?.studio&&typeof window!=='undefined')prepackBody(model,nextTask).catch(e=>console.warn('Atlas:',e.message))
   const portrait=await createPart(createHead,args,'head')
   const portraitBind=fit?.studio?fitPortrait(skeleton,portrait,fit):skeleton
   const headInfo=portrait||{meshes:[],faces:[],shapes:[]}
@@ -1005,7 +1007,7 @@ export async function loadHuman(who,look={},options={}){
   }
   const atlases=new Map()
   if(fit?.studio&&typeof window!=='undefined'){
-    const pause=()=>new Promise(resolve=>setTimeout(resolve,0))
+    const pause=nextTask
     for(const {o} of parts){
       const entry=await compactBody(o,pause)
       if(entry)atlases.set(o,entry)
@@ -1141,7 +1143,7 @@ export async function loadHuman(who,look={},options={}){
     if(affected[name])for(const k of affected[name])apply(k)
   }
   setLook(look)
-  await wear.ready
+  if(!options.deferWear)await wear.ready
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
     wear,

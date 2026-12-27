@@ -1,4 +1,5 @@
 import {eyePoint} from './motion/eyes.js'
+import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
 import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
@@ -7,6 +8,7 @@ import {createWeather} from './weather.js';
 import {material,setMaterialQuality,loadMaterials,disposeMaterials} from './materials.js';
 import {createMaterialWall} from './materialwall.js';
 import {createPicture} from './picture.js';
+import {buildInSteps,viewport} from './picture-tasks.js'
 import {roomReflection} from './light.js';
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
@@ -16,7 +18,7 @@ import {gazeAngles} from './express.js';
 import {captureField} from './sight.js';
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
-import {createDecor} from './decor.js';
+import {buildDecor} from './decor.js'
 import {createStageView} from './stageview.js';
 import {createArena} from './arenaView.js';
 import {boardAt} from './outside.js';
@@ -36,15 +38,23 @@ const clamp=T.MathUtils.clamp;
 const xyz=p=>vec(p.x,p.y,p.z);
 const RAD=PI/180;
 
-export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
+export function createScene(...args){
+  const build=buildScene(...args)
+  for(;;){const part=build.next();if(part.done)return part.value}
+}
+export const createSceneAsync=(...args)=>buildInSteps(buildScene(...args))
+function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
   const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve});
   const {gl,light,post}=picture,weather=createWeather(light.dark,light.room,light.roomReady);
   const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl,m=>roomReflection(m,light.roomMix)).catch(e=>console.warn(e.message));
   surfaces(options.quality||'high');
+  if(options.people||options.eyes)loadMaterials().catch(e=>console.warn('Surfaces:',e.message))
   post.setCurve(options.curve);
+  yield
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,480);
   const stageView=createStageView(scene,options.eyes);
   const arena=createArena(scene);
+  yield
   scene.matrixAutoUpdate=false;
   // Three normally visits even the hidden cutaway, practice room and
   // retired stand-ins. A forced update still walks every branch for tools.
@@ -180,6 +190,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   }
   const {sun,rim,hemi}=light;
   light.attach(scene);
+  yield
 
   const {floor,podium,spans,fixtures,tray,bench,table,plants,skylight,white,board}=practiceOnly?
     {spans:[],white:{image:document.createElement('canvas')},board:()=>{}}:buildHouse({scene,boardAt,weather,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand}});
@@ -208,11 +219,13 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(!g)continue;
     g.updateMatrixWorld(true);g.traverse(o=>o.matrixAutoUpdate=false);
   }
-  const decor=practiceOnly?null:createDecor({gl,scene,quality:options.eyes?'low':options.quality,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}});
+  yield
+  const decor=practiceOnly?null:yield* buildDecor({gl,scene,quality:options.eyes?'low':options.quality,sun,rim,hemi,make:{group,mesh,box,oval,cyl,torus,pipe,bake,contact,texture,keep,rand,scrap}})
 
   const samples=decor&&createMaterialWall(decor.room,keep);
   light.attach(scene,decor);
   weather.ground(decor?.outside);
+  yield
   let disposed=false;
   // The model loaders attach glTF groups and then set the display maps in
   // the same turn. Prepare that final tree before the next visible frame.
@@ -629,11 +642,17 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(dressing.get(name)===job)dressing.delete(name);
     });
   }};
-  const bodies=practiceOnly?null:createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
+  const bodies=practiceOnly?null:options.people?.(bodyScene,picture.prepare)??createBodies(bodyScene,{prepare:picture.prepare,quality:options.eyes||options.quality==='low'?'low':'high'});
+  let arriving=!!options.people
+  yield
   let heard=options.mouth;
   const lifelike=s=>!s.practiceRoom&&(s.show?.bodies??s.settings?.bodies??'real')!=='simple';
   // Residents come, go and change their look at any time.
   function gather(s){
+    if(arriving){
+      arriving=false
+      for(const n of ['Leo','Nia'])if(!s.people[n])bodies.drop(n)
+    }
     const names=practiceOnly?['Leo']:Object.keys(s.people);
     for(const name of names){
       let look=s.cast?.[name]?.look||looks[name]||looks.You;
@@ -642,7 +661,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       if(!validLook(look)){drawingError('Look '+name,Error('invalid appearance'));look=looks[name]||looks.You}
       people[name]?.drop();people[name]=makeAvatar(name,look);worn[name]=key;
       clearTimeout(debut.get(name));debut.delete(name);
-      if(real)dressLater(name,look);else bodies?.drop(name);
+      if(real&&options.people)bodies.wear(name,look)
+      else if(real)dressLater(name,look);else bodies?.drop(name);
     }
     for(const name of Object.keys(people))if(!names.includes(name)){people[name].drop();bodies?.drop(name);delete people[name];delete worn[name]}
   }
@@ -850,9 +870,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const shot={pos:vec(6,4,9),target:vec(0,1,0),fov:38,kind:'Live'};
   function setShot(next){
     if(nextRoots.length&&!disposed)picture.prepare(nextRoots.shift()).catch(e=>console.warn('Shot preparation',e.message));
-    shot.pos.copy(next.pos);shot.target.copy(next.target);shot.fov=next.fov;
-    shot.kind=next.kind||'Live';shot.near=next.near||.04;
-    shot.focus=next.focus;shot.blur=next.blur;shot.type=next.type;
+    copyShot(shot,next);
   }
   // Stage one root per frame. prepare() shares the loader's queued promise.
   const nextRoots=[];
@@ -919,7 +937,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
     if(follow&&!capture&&s.people[follow]&&!s.people[follow].away){
-      const p=s.people[follow],k=dt?1-Math.exp(-dt*5):1;pan.x+=(p.x-.42-pan.x)*k;pan.y+=(p.y-pan.y)*k;pan.z+=(p.z-.15-pan.z)*k;
+      easeFollow(pan,s.people[follow],dt);
     }
     if(practice)target.set(main.x,main.y+.94,main.z);
     else target.set(.42,1.15,.15);
@@ -1063,8 +1081,11 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       distant.length=0
     }
   }
+  const screen=viewport(canvas,(state,chosen)=>{invalidate();render(state,chosen)})
   function render(state,chosen='Orbit',dt=0){
-    const w=canvas.clientWidth||1,h=canvas.clientHeight||1;
+    if(!screen.frame(state,chosen)||!picture.due())return
+    const {width:w,height:h}=screen.size
+    if(mode!==chosen)picture.changeView()
     if(mode!==chosen){eyeYaw=eyePitch=0;eyeZoom=1}
     const key=decor?'live '+(++serial):signature(state,chosen);
     if(!decor&&w===width&&h===height&&key===prevFrame&&state.lines===prevLines&&state.paint===prevPaint){
@@ -1259,6 +1280,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     adjustCamera(0,0,f);
   });
   function dispose(){
+    screen.dispose()
     arena.dispose();
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
@@ -1270,7 +1292,9 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     disposeMaterials();picture.dispose();
   }
   return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
-    prepareEyes:gather,
+    prepareEyes:gather,sleep:screen.sleep,get asleep(){return screen.asleep},
+    built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
+    prepareStage:stageView.prime,
     // Everybody who should have a real body has put it on.
     dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n)),
     setQuality(ratio,pixels,shadow){

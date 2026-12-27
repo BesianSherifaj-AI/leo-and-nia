@@ -1,6 +1,7 @@
 // One vertex-colour batch per finish. Only keys, hammers and pedals move.
 // The note map is shared with the worker and the hand rig.
 import * as T from './vendor/three.module.min.js'
+import {nextTask} from './picture-tasks.js'
 import {layouts,placement} from './fingering.js'
 import {musicianSeat} from './motion/props.js'
 
@@ -72,12 +73,13 @@ function builder(root,mats,keep){
     const g=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:!!bevel,bevelThickness:bevel,bevelSize:bevel,bevelSegments:1,curveSegments:8})
     add(kind,g,col,0,0,z);g.dispose()
   }
-  function finish(){
+  function* finish(){
     for(const a of Object.values(chunks)){
       const g=a.mesh.geometry
-      for(const [name,data] of [['position',a.p],['normal',a.n],['color',a.c],['uv',a.u]])if(data.length)g.setAttribute(name,new T.Float32BufferAttribute(data,name==='uv'?2:3))
+      for(const [name,data] of [['position',a.p],['normal',a.n],['color',a.c],['uv',a.u]])if(data.length){g.setAttribute(name,new T.Float32BufferAttribute(data,name==='uv'?2:3));yield}
       g.setIndex(a.i)
       a.mesh.visible=true
+      yield
     }
     cube.dispose();tube.dispose();disc.dispose();edge.dispose()
   }
@@ -249,7 +251,7 @@ function* upright({box,rod,add}){
   }
 }
 
-function strings(id,{box,rod,slab,add}){
+function* strings(id,{box,rod,slab,add}){
   const l=layouts[id],bass=id==='bass',body=new T.Shape()
   // The neck lies along -X so the same geometry can hang in a cradle or
   // rotate into playing position. The sound hole cuts through the top.
@@ -311,6 +313,7 @@ function strings(id,{box,rod,slab,add}){
     const x=l.bridge-l.scale*2**(-j/12)
     box(silver,x,0,.061,.0015,.056,.002,'metal')
     if([3,5,7,9,12,15,17,19,21].includes(j))rod(ivory,[x-.009,0,.061],[x-.009,0,.062],.003)
+    if(j%4===0)yield
   }
   for(let i=0;i<l.tuning.length;i++){
     const y=(l.tuning.length/2-.5-i)*l.spacing,x=nut-.025-(i%(l.tuning.length/2))*.036,s=y>0?1:-1
@@ -320,16 +323,18 @@ function strings(id,{box,rod,slab,add}){
     rod(silver,[x,s*.024,.032],[x,s*.024,.061],.005)
     rod(silver,[x,s*.033,.04],[x,s*.051,.04],.002)
     box(silver,x,s*.05,.04,.018,.007,.012,'metal')
+    yield
   }
 }
 
-function marimba({box,rod}){
+function* marimba({box,rod}){
   for(const [key,[{at:[x,y,z],black:b}]] of Object.entries(layouts.marimba.notes)){
     const size=.245-(key-48)*.0028
     box([0x914721,0x753416,0x9d502c][key%3],x,y-.011,z,.039,.022,size,'wood')
     rod(brass,[x,.446,z],[x,y-.044,z],.0175,'metal',true)
     rod(0x24170d,[x,y-.043,z],[x,y-.041,z],.015,'satin',true)
     for(const sign of [-1,1])rod(ebony,[x,y-.002,z+sign*size*.335],[x,y+.0008,z+sign*size*.335],.0026,'satin')
+    yield
   }
   for(const z of [-.2,0,.22])box(dark,0,.822,z,1.024,.082,.027,'wood')
   for(const s of [-1,1]){
@@ -340,7 +345,7 @@ function marimba({box,rod}){
   }
   box(ebony,0,.3,0,.96,.034,.036,'metal')
 }
-function synth({box,rod}){
+function* synth({box,rod}){
   box(0x363635,0,.794,0,.646,.075,.289)
   box(ebony,0,.846,-.06,.632,.052,.148)
   for(const s of [-1,1])box(walnut,s*.33,.828,0,.019,.111,.3,'wood')
@@ -349,12 +354,14 @@ function synth({box,rod}){
     rod(0x161614,[x,.871,z],[x,.894,z],.013,'satin',true)
     box(i&&j<3?0xe78438:ivory,x,.895,z,.002,.002,.011,'satin',[0,j*.7,0])
     box(j%3?0x969894:0xf45121,x,.874,z+.021,.009,.003,.004)
+    if(j%3===2)yield
   }
   for(let i=0;i<2;i++)box(0x817d72,-.282+i*.037,.832,.067,.023,.026,.05)
   box(0x1e5864,-.267,.874,-.059,.067,.003,.035)
   for(let i=0;i<8;i++)box(0xc3e3d2,-.29+i*.006,.877,-.06,.002,.001,.003+.012*Math.abs(Math.sin(i)))
+  yield
 }
-function accordion({box,rod}){
+function* accordion({box,rod}){
   for(const s of [-1,1]){
     box(0x521c17,s*.182,.716,0,.14,.455,.26)
     for(const y of [.501,.93])box(silver,s*.182,y,0,.142,.008,.261,'metal')
@@ -364,15 +371,18 @@ function accordion({box,rod}){
     box(0x2c1816,x,.716,0,.011,.394,.232)
     box(j%2?0x693022:0x572b1f,x,.716,0,.006,.411,.247)
     box(0x9e8767,x,.716,.125,.003,.418,.004,'metal')
+    yield
   }
   for(let i=0;i<4;i++)for(let j=0;j<14;j++){
     const x=-.219+i*.024,y=.559+j*.023+i*.006
     rod(ivory,[x,y,.128],[x,y,.139],.006,'satin')
+    if(j%4===3)yield
   }
   for(let i=0;i<17;i++){
     const y=.529+i*.023
     box(ebony,.135,y,.132,.039,.012,.004)
     box(0xc4b494,.135,y,.135,.038,.003,.004,'metal',[0,0,i%2?.13:-.13])
+    if(i%4===3)yield
   }
   for(const s of [-1,1]){
     box(brass,s*.244,.715,.131,.002,.407,.002,'metal')
@@ -385,20 +395,21 @@ function accordion({box,rod}){
     rod(ebony,[s*.161,.561,-.24],[s*.18,.907,-.118],.016,'satin')
   }
 }
-function drums({rod,box,add}){
+function* drums({rod,box,add}){
   upholsteredSeat(box,rod,add,.57,.35)
   const at=m=>layouts.drums.notes[m][0].at
-  function tripod(x,y,z){
+  function* tripod(x,y,z){
     rod(silver,[x,.115,z],[x,y,z],.008)
     for(let i=0;i<3;i++){
       const x1=x+.165*Math.sin(2*pi*i/3),z1=z+.165*Math.cos(2*pi*i/3)
       rod(silver,[x,.177,z],[x1,.018,z1],.006)
       rod(ebony,[x1,.003,z1],[x1,.026,z1],.014,'satin')
+      yield
     }
   }
   for(const [m,r,h] of [[38,.153,.122],[45,.161,.245],[50,.121,.15]]){
     const [x,y,z]=at(m)
-    tripod(x,y-h,z)
+    yield* tripod(x,y-h,z)
     rod(m===38?0x959898:0x703421,[x,y-h,z],[x,y,z],r,m===38?'metal':'wood',true)
     rod(ivory,[x,y,z],[x,y+.003,z],r-.008,'satin',true)
     for(const j of [y-h,y-.016])rod(silver,[x,j,z],[x,j+.015,z],r+.003,'metal',true)
@@ -409,6 +420,7 @@ function drums({rod,box,add}){
         rod(ebony,[xx,y1-.009,zz],[xx,y1+.009,zz],.008,'satin')
         rod(silver,[xx,y1-.006,zz],[xx,y1+.006,zz],.009)
       }
+      if(i%2===1)yield
     }
   }
   rod(0x783f29,[0,.254,-.27],[0,.254,.074],.246,'wood',true)
@@ -425,23 +437,25 @@ function drums({rod,box,add}){
   rod(ivory,[0,.261,.116],[0,.261,.166],.025,'satin')
   for(const [m,r] of [[42,.145],[49,.193],[51,.215]]){
     const [x,y,z]=at(m)
-    tripod(x,y+.025,z)
+    yield* tripod(x,y+.025,z)
     for(const offset of m===42?[0,-.028]:[0]){
       rod(brass,[x,y+offset,z],[x,y+offset+.004,z],r,'metal',true)
       rod(brass,[x,y+offset+.004,z],[x,y+offset+.012,z],r*.32,'metal',true)
     }
     rod(ebony,[x,y+.015,z],[x,y+.033,z],.014,'satin')
+    yield
   }
 }
-function stand(id,{box,rod}){
+function* stand(id,{box,rod}){
   if(id==='synth'){
     for(const s of [-1,1]){
       rod(ebony,[s*.237,.023,0],[-s*.237,.744,0],.016)
       for(const y of [.017,.742])rod(ebony,[s*.237,y,-.141],[s*.237,y,.141],.016)
+      yield
     }
   }else if(id==='accordion'){
     box(dark,0,.459,0,.526,.056,.321,'wood')
-    for(const s of [-1,1])for(const z of [-.119,.119])box(walnut,s*.218,.219,z,.034,.438,.034,'wood')
+    for(const s of [-1,1])for(const z of [-.119,.119]){box(walnut,s*.218,.219,z,.034,.438,.034,'wood');yield}
   }else{
     rod(ebony,[0,.021,-.105],[0,.737,-.105],.012)
     for(const s of [-1,1]){
@@ -449,6 +463,7 @@ function stand(id,{box,rod}){
       rod(ebony,[s*.075,.084,-.105],[s*.075,.084,.107],.012)
       rod(ebony,[s*.075,.084,.107],[s*.075,.147,.107],.012)
       rod(ebony,[s*.034,.729,-.105],[s*.034,.729,.06],.011)
+      yield
     }
     rod(ebony,[0,.136,-.105],[0,.015,-.23],.014)
   }
@@ -463,20 +478,22 @@ export function createInstruments({room,parts,keep,contact}){
   function* build(id){
     const root=group(room),l=layouts[id],b=builder(root,mats,keep)
     root.name=id;parts[id]=root
+    root.visible=false
     if(id==='piano')yield* upright(b)
-    else if(l.tuning)strings(id,b)
-    else ({accordion,drums,marimba,synth})[id](b)
+    else if(l.tuning)yield* strings(id,b)
+    else yield* ({accordion,drums,marimba,synth})[id](b)
     yield
-    b.finish()
+    yield* b.finish()
     const play=['piano','synth','accordion'].includes(id)?keyboard(root,id,mats,keep):null
     locate(root,l.home)
     let base=root
     if(l.portable){
       base=group(room)
       const frame=builder(base,mats,keep)
-      stand(id,frame);frame.finish()
+      yield* stand(id,frame);yield* frame.finish()
       base.position.set(l.home[0],0,l.home[2]);base.rotation.y=l.home[3]
     }
+    root.visible=true;base.visible=true
     contact(base,0,0,id==='piano'?2.38:id==='drums'?1.97:id==='marimba'?1.7:1.03,id==='piano'?1.23:1.05)
     if(id==='piano'){
       contact(base,0,-.092,2.21,.82)
@@ -484,11 +501,19 @@ export function createInstruments({room,parts,keep,contact}){
     }
     items.push({root,id,play})
   }
-  // Register the station immediately, then build one small batch per frame.
+  // Covered pages only animate ten times a second. Let preparation run
+  // between those frames, even when the room clock is paused.
   let job=build(jobs.shift())
-  job.next()
-  return function update(s){
-    if(job&&job.next().done)job=jobs.length?build(jobs.shift()):null
+  function buildSlice(){
+    if(job){
+      const until=performance.now()+2
+      let step
+      do{step=job.next()}while(!step.done&&performance.now()<until)
+      if(step.done)job=jobs.length?build(jobs.shift()):null
+    }
+  }
+  function update(s){
+    buildSlice()
     for(const map of active.values())map.clear()
     const tune=s.tune
     let pedal=false
@@ -508,4 +533,8 @@ export function createInstruments({room,parts,keep,contact}){
       play?.(active.get(id),pedal)
     }
   }
+  update.ready=()=>!job
+  update.dispose=()=>{job=null;jobs.length=0}
+  update.prepare=async()=>{while(job){await nextTask();buildSlice()}}
+  return update
 }

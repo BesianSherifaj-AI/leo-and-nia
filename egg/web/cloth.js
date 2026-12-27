@@ -3,39 +3,74 @@ import {DataTexture,RepeatWrapping,LinearFilter,LinearMipmapLinearFilter} from '
 // Two small shared swatches keep yarn detail independent of panel size.
 // RG are normal slopes, B is roughness and A is the colour of the yarn.
 const samples=new Map()
-function swatch(knit){
-  if(samples.has(knit))return samples.get(knit)
-  const size=256,h=new Float32Array(size*size),data=new Uint8Array(size*size*4)
-  const tau=Math.PI*2
+const size=256
+function nextPaintTask(){
+  if(globalThis.scheduler?.yield)return globalThis.scheduler.yield()
+  if(typeof MessageChannel==='function')return new Promise(resolve=>{
+    const channel=new MessageChannel()
+    channel.port1.onmessage=()=>{
+      channel.port1.onmessage=null
+      channel.port1.close();channel.port2.close()
+      resolve()
+    }
+    channel.port2.postMessage(0)
+  })
+  return new Promise(resolve=>setTimeout(resolve,0))
+}
+async function paint(sample,knit){
+  const {h,data}=sample,tau=Math.PI*2
   let seed=137
   function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296-.5}
-  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
-    const x=i*tau/size,y=j*tau/size,k=j*size+i
-    const loop=24*y+.08*Math.cos(8*x)
-    const phase=knit?32*x+.34*Math.sin(loop):24*x+32*y+.15*Math.sin(4*y)
-    const yarn=knit?.51*Math.cos(phase)+.38*Math.cos(2*phase+1.32*Math.cos(loop))+.11*Math.sin(loop):
-      .66*Math.cos(phase)+.22*Math.sin(64*x+.41*Math.sin(32*y))+.12*Math.cos(8*x+Math.sin(2*y))
-    h[k]=yarn+.17*random()
-    data[4*k+2]=Math.round(184+21*yarn+20*random())
-    data[4*k+3]=Math.round(160+(knit?20:33)*yarn+17*random())
+  for(let j=0;j<size;j++){
+    const y=j*tau/size
+    for(let i=0;i<size;i++){
+      const x=i*tau/size,k=j*size+i
+      const loop=24*y+.08*Math.cos(8*x)
+      const phase=knit?32*x+.34*Math.sin(loop):24*x+32*y+.15*Math.sin(4*y)
+      const yarn=knit?.51*Math.cos(phase)+.38*Math.cos(2*phase+1.32*Math.cos(loop))+.11*Math.sin(loop):
+        .66*Math.cos(phase)+.22*Math.sin(64*x+.41*Math.sin(32*y))+.12*Math.cos(8*x+Math.sin(2*y))
+      h[k]=yarn+.17*random()
+      data[4*k+2]=Math.round(184+21*yarn+20*random())
+      data[4*k+3]=Math.round(160+(knit?20:33)*yarn+17*random())
+    }
+    if((j+1)%16===0&&j+1<size)await nextPaintTask()
   }
-  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
-    const k=j*size+i
-    data[4*k]=128+32*(h[j*size+((i-1)&255)]-h[j*size+((i+1)&255)])
-    data[4*k+1]=128+32*(h[((j-1)&255)*size+i]-h[((j+1)&255)*size+i])
+  for(let j=0;j<size;j++){
+    for(let i=0;i<size;i++){
+      const k=j*size+i
+      data[4*k]=128+32*(h[j*size+((i-1)&255)]-h[j*size+((i+1)&255)])
+      data[4*k+1]=128+32*(h[((j-1)&255)*size+i]-h[((j+1)&255)*size+i])
+    }
+    if((j+1)%16===0&&j+1<size)await nextPaintTask()
   }
+  sample.texture.needsUpdate=true
+}
+function swatch(knit){
+  if(samples.has(knit))return samples.get(knit).texture
+  const h=new Float32Array(size*size),data=new Uint8Array(size*size*4)
   const tex=new DataTexture(data,size,size)
   tex.wrapS=tex.wrapT=RepeatWrapping
   tex.magFilter=LinearFilter;tex.minFilter=LinearMipmapLinearFilter
   tex.generateMipmaps=true;tex.anisotropy=2;tex.needsUpdate=true
-  samples.set(knit,tex)
+  const sample={texture:tex,ready:null}
+  samples.set(knit,sample)
+  sample.ready=paint({h,data,texture:tex},knit)
+  sample.ready.catch(()=>samples.delete(knit))
   return tex
+}
+
+// Start both fixed yarn maps while the cover is still up.
+export function clothReady(){
+  swatch(false);swatch(true)
+  return Promise.all(Array.from(samples.values(),sample=>sample.ready))
 }
 
 // The three cuts share one set of UVs. Use the cloth in its bind frame so
 // the raglan, edge piping and knit detail stay attached when an arm twists.
 export function cloth(m,shirt,far){
   const sport=m.userData.sport={value:0},tailored=m.userData.tailored={value:0}
+  const yarnTile=!far&&m.normalMap?swatch(shirt):null
+  if(yarnTile)m.userData.clothReady=samples.get(shirt).ready
   m.map.anisotropy=4
   if(!far){
     m.specularIntensity=shirt?.23:.28
@@ -101,7 +136,7 @@ export function cloth(m,shirt,far){
     shader.fragmentShader=header+'uniform float sport,tailored;\n'+shader.fragmentShader
       .replace('#include <map_fragment>','#include <map_fragment>\n'+finish)
     if(!far&&m.normalMap){
-      shader.uniforms.yarnTile={value:swatch(shirt)}
+      shader.uniforms.yarnTile={value:yarnTile}
       shader.fragmentShader='uniform sampler2D yarnTile;\n'+shader.fragmentShader
         .replace('#include <opaque_fragment>',`
           // Short fibres scatter the incident diffuse light at grazing

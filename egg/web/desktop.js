@@ -79,6 +79,7 @@ export function createDesktop(canvas){
   const g=canvas.getContext('2d',{alpha:false}),ui=drawingKit(g),c=colors
   let key,app,doc,dirty=true,stamp=0,d,b,dock,menu='',query='',choices=[],drag,oldBar,layout,viewport,off=false
   const invalidate=()=>{dirty=true}
+  ui.invalidate=invalidate
   const kit=frameKit(g,ui,invalidate)
   function update(s){
     d=current(s)

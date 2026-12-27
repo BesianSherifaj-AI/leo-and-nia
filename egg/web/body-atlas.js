@@ -5,8 +5,9 @@ import * as T from './vendor/three.module.min.js'
 // Each list follows in target order, with the weight index in alpha. Even
 // half floats represent every address component and index exactly.
 const shared=new WeakMap(),pending=new WeakMap(),width=1024
-function* pack(g){
+function* pack(g,batch=Infinity){
   const {position,normal=[]}=g.morphAttributes,n=g.attributes.position.count
+  const stride=Number.isFinite(batch)?Math.max(1,batch):n
   const counts=new Uint16Array(n*2),offsets=new Uint32Array(n)
   function* visit(layers,kind,data){
     for(let t=0;t<layers.length;t++){
@@ -14,13 +15,16 @@ function* pack(g){
       // NORMAL was omitted. That is a placeholder, never a relative delta.
       if(kind&&layers[t]===g.attributes.normal)continue
       const a=layers[t].array
-      for(let i=0,j=0;i<n;i++,j+=3){
-        if(!a[j]&&!a[j+1]&&!a[j+2])continue
-        if(!data){counts[2*i+kind]++;continue}
-        const k=4*offsets[i]++
-        data[k]=a[j];data[k+1]=a[j+1];data[k+2]=a[j+2];data[k+3]=t
+      for(let start=0;start<n;start+=stride){
+        const end=Math.min(n,start+stride)
+        for(let i=start,j=3*start;i<end;i++,j+=3){
+          if(!a[j]&&!a[j+1]&&!a[j+2])continue
+          if(!data){counts[2*i+kind]++;continue}
+          const k=4*offsets[i]++
+          data[k]=a[j];data[k+1]=a[j+1];data[k+2]=a[j+2];data[k+3]=t
+        }
+        yield
       }
-      yield
     }
   }
   yield* visit(position,0);yield* visit(normal,1)
@@ -28,6 +32,7 @@ function* pack(g){
   for(let i=0;i<n;i++){
     offsets[i]=end
     end+=counts[2*i]+counts[2*i+1]
+    if(i&&i%stride===0)yield
   }
   const height=Math.ceil(end/width)
   if(height>2048)return
@@ -36,6 +41,7 @@ function* pack(g){
   for(let i=0;i<n;i++){
     data[4*i]=offsets[i]%width;data[4*i+1]=Math.floor(offsets[i]/width)
     data[4*i+2]=counts[2*i];data[4*i+3]=counts[2*i+1]
+    if(i&&i%stride===0)yield
   }
   yield* visit(position,0,data);yield* visit(normal,1,data)
   if(shared.has(g))return shared.get(g)
@@ -55,7 +61,7 @@ function* pack(g){
 // A whole near arm can span several frames on a busy machine. Share
 // unfinished work too when two copies of the same resident load together.
 async function prepare(g,pause){
-  const steps=pack(g)
+  const steps=pack(g,2048)
   let start=performance.now()
   for(let step=steps.next();;step=steps.next()){
     if(step.done)return step.value
@@ -81,18 +87,39 @@ vec3 bodyDelta(bool normals){
   return sum;
 }`
 
-export function compactBody(o,pause){
+function candidate(o){
   if(!o.isSkinnedMesh||!/^(Near|Mid|Far)_(Arms|Shirt)$/.test(o.name)||
      o.customDepthMaterial||!o.material.isMeshStandardMaterial)return
   const g=o.geometry,{position,normal=[],color}=g.morphAttributes
   if(!position?.length||position.length>68||position.length!==o.morphTargetInfluences?.length||
      color||!g.morphTargetsRelative||[...position,...normal].some(a=>
        !a.isBufferAttribute||a.normalized||a.itemSize!==3||a.count!==g.attributes.position.count))return
-  if(shared.has(g))return bind(o,g,shared.get(g))
-  if(pause){
-    if(!pending.has(g))pending.set(g,prepare(g,pause).finally(()=>pending.delete(g)))
-    return pending.get(g).then(entry=>bind(o,g,entry))
+  return g
+}
+
+function request(g,pause){
+  if(!pending.has(g))pending.set(g,prepare(g,pause).finally(()=>pending.delete(g)))
+  return pending.get(g)
+}
+
+// Pack the immutable glTF deltas while the portrait is loading. Binding the
+// texture still waits for the finished garment, fold and material callbacks.
+export async function prepackBody(model,pause){
+  for(const tier of ['Near','Mid','Far'])for(const part of ['Arms','Shirt']){
+    const mesh=model.getObjectByName(tier+'_'+part)
+    const g=mesh&&candidate(mesh)
+    if(!g||shared.has(g))continue
+    // alignPrograms can still pad the older shirt's morph arrays.
+    if(mesh.name==='Near_Shirt'&&mesh.morphTargetInfluences.length<28&&!g.hasAttribute('_musclea'))continue
+    await request(g,pause)
   }
+}
+
+export function compactBody(o,pause){
+  const g=candidate(o)
+  if(!g)return
+  if(shared.has(g))return bind(o,g,shared.get(g))
+  if(pause)return request(g,pause).then(entry=>bind(o,g,entry))
   const steps=pack(g)
   let step
   do{step=steps.next()}while(!step.done)

@@ -5,17 +5,19 @@ import {plot} from './places.js'
 import {palette} from './build.js'
 import {compile} from './strokes.js'
 export {lookBack as picture,drawTurn,seeDrawing} from './sketchbook.js'
-import {drawWork} from './workview.js'
+import {drawWork,prepareWork} from './workview.js'
 
 // The worker asks for this crop only when the resident can see the computer.
 let crop
-export function workImage(view){
+export async function workImage(view){
   if(!view||view.vision===false||typeof document==='undefined')return ''
+  if(!await prepareWork(view))return ''
   if(!crop){
     crop=document.createElement('canvas')
     crop.width=960;crop.height=600
   }
-  drawWork(crop.getContext('2d'),view,crop.width,crop.height)
+  const status=drawWork(crop.getContext('2d'),view,crop.width,crop.height)
+  if(status?.opening||!status?.ok)return ''
   return crop.toDataURL('image/jpeg',.92)
 }
 

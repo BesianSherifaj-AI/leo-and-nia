@@ -1,36 +1,10 @@
 import * as T from './vendor/three.module.min.js'
 import {createLight,litRender} from './light.js'
 import {createPost} from './post.js'
-import {createPreparation} from './picture-prepare.js'
+import {castAs,createPreparation} from './picture-prepare.js'
 
-export const tiers={
-  low:{samples:2,slices:0,shadow:768,far:0,probe:false,budget:2.5},
-  medium:{samples:2,slices:2,shadow:1280,far:0,probe:false,budget:5},
-  high:{samples:4,slices:3,shadow:2048,far:1024,probe:true,budget:9},
-  cinema:{samples:4,slices:4,shadow:3072,far:1536,probe:true,budget:16}
-}
-const order=Object.keys(tiers)
-export function governor(limit='high'){
-  let tier,ceiling,mean=0,slow=0,fast=0,settle
-  function set(name){
-    tier=ceiling=order.includes(name)?name:'high'
-    slow=fast=mean=0;settle=12
-  }
-  set(limit)
-  function measure(ms){
-    if(!Number.isFinite(ms)||ms<=0||ms>200)return
-    if(settle-->0)return
-    mean=mean?.89*mean+.11*ms:ms
-    const i=order.indexOf(tier),budget=tiers[tier].budget
-    slow=mean>budget*1.09?slow+1:0
-    fast=mean<budget*.61?fast+1:0
-    if((slow>=10&&i>0)||(fast>=90&&tier!==ceiling)){
-      tier=order[i+(slow>=10?-1:1)]
-      slow=fast=mean=0;settle=25
-    }
-  }
-  return {set,measure,get tier(){return tier},get ceiling(){return ceiling}}
-}
+import {governor,tiers} from './frame-governor.js'
+export {governor,tiers}
 
 // Read only completed GPU queries on later frames. Never finish/readPixels in
 // a timing loop. Each query belongs to exactly one non-overlapping section.
@@ -108,7 +82,39 @@ export function createPreview(){
   const gl=new T.WebGLRenderer({alpha:true,antialias:false})
   const post=createPost(gl,true),q={samples:4,slices:0,probe:false}
   const draw=(_,fn)=>fn()
-  return {gl,render(scene,camera){
+  const depth=new Map()
+  let passes
+  function prepare(scene,camera){
+    const {width,height}=gl.domElement
+    const target=post.frame(width,height,q,false)
+    const prior=gl.getRenderTarget()
+    const compile=(object,cam,rt,world)=>{
+      gl.setRenderTarget(rt)
+      return gl.compileAsync(object,cam,world)
+    }
+    try{
+      passes??=Promise.all(post.passes.map(p=>compile(p.mesh,p.camera,p===post.passes.at(-1)?null:target)))
+      // Three's compileAsync omits its own shadow pass. Match each side
+      // and cutout combination before the first workshop picture.
+      const casters=new T.Group()
+      scene.traverse(o=>{
+        if(!o.isMesh||!o.castShadow)return
+        for(const m of Array.isArray(o.material)?o.material:[o.material]){
+          const key=[m.shadowSide??m.side,!!m.map,!!m.alphaMap,!!m.alphaTest].join('/')
+          if(!depth.has(key))depth.set(key,new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}))
+          const shadow=castAs(depth.get(key),m)
+          const clone=Object.create(o)
+          clone.material=shadow;clone.children=[]
+          casters.children.push(clone)
+        }
+      })
+      return Promise.all([passes,compile(scene,camera,target),compile(casters,camera,target,scene)]).then(()=>{
+        for(const p of gl.info.programs)if(p.program&&p.isReady()){p.getUniforms();p.getAttributes()}
+        for(const m of depth.values())m.map=m.alphaMap=null
+      })
+    }finally{gl.setRenderTarget(prior)}
+  }
+  return {gl,prepare,render(scene,camera){
     const {width,height}=gl.domElement
     const input=post.frame(width,height,q,false)
     gl.setRenderTarget(input)
@@ -116,7 +122,7 @@ export function createPreview(){
       gl.render(scene,camera)
       post.finish(input,camera,q,.91,null,draw)
     }finally{gl.setRenderTarget(null)}
-  },dispose(){post.dispose();gl.dispose()}}
+  },dispose(){for(const m of depth.values())m.dispose();post.dispose();gl.dispose()}}
 }
 
 export function createPicture({canvas,quality='high',eyes=false,auto=true,preserve=false}={}){
@@ -127,6 +133,21 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   const timer=timers(gl,ms=>{if(auto)control.measure(ms)},!eyes)
   const shadows=gl.shadowMap.render
   let main=false,renderStats={},lastW,lastH,lastRatio
+  let opening,nextCheck=0,testing=false,measureAfter=0
+  function cover(gate){
+    opening=gate;control.cover(!!gate);prep.cover(!!gate)
+    measureAfter=gate?Infinity:performance.now()+3000
+  }
+  function due(){
+    if(!opening)return true
+    const now=performance.now()
+    if(!testing&&now<nextCheck)return false
+    nextCheck=now+100
+    const ready=opening.check(prep.progress())
+    prep.complete(ready)
+    testing=ready&&prep.settledNow
+    return true
+  }
   gl.shadowMap.render=function(...args){
     if(!main)return shadows.apply(this,args)
     timer.split('shadows')
@@ -139,10 +160,12 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   }
   function render(scene,camera,dt=1/60,dest=null){
     if(prep.initial(scene,camera,dest))return
+    const began=opening&&performance.now()
     const before=gl.getRenderTarget(),q=tiers[dest?'low':control.tier]
     const w=dest?.width??gl.domElement.width,h=dest?.height??gl.domElement.height
     const input=post.frame(w,h,q,!!dest)
-    timer.begin()
+    if(performance.now()>=measureAfter)timer.begin()
+    prep.begin()
     try{
       litRender(()=>{
         const exposure=light.prepare(scene,camera,dt,q,timer.run)
@@ -154,9 +177,11 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
         post.finish(input,camera,q,exposure,dest,timer.run,light.focusDistance(camera,q))
       })
     }finally{
+      prep.end()
       timer.end()
       gl.setRenderTarget(before)
     }
+    if(opening)opening.frame(performance.now()-began,prep.settledNow)
   }
   function info(){
     const q=tiers[control.tier]
@@ -164,7 +189,8 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
       gpuMs:timer.last,post:post.info(),light:light.info(),shadowBytes:8*(q.shadow**2+q.far**2)}
   }
   return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,focus:prep.focus,settled:prep.settled,
+    cover,due,idle:prep.idle,changeView:control.view,get loading(){return !!opening},
     async speed(draw,n){const timing=await timer.speed(draw,n);return {...info(),...timing}},
     setQuality(name){control.set(eyes?'low':name)},
-    dispose(){prep.dispose();timer.dispose();light.dispose();post.dispose();gl.dispose()}}
+    dispose(){opening?.dispose();prep.dispose();timer.dispose();light.dispose();post.dispose();gl.dispose()}}
 }

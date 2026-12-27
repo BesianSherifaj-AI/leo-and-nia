@@ -1,7 +1,59 @@
 import * as T from './vendor/three.module.min.js'
-import {makeBody} from './vehiclebody.js'
+import {makeBody,makeBodyJob} from './vehiclebody.js'
 import {vehicleEffects,dents} from './vehiclefx.js'
 import {spec} from './vehicle.js'
+const bodyQueue=[]
+let bodyFrame=0,bodyTimer=0,bodyScheduled=false,bodyChannel=null
+function pumpBodySlice(){
+  const until=performance.now()+2
+  while(bodyQueue.length&&performance.now()<until){
+    const task=bodyQueue.shift()
+    if(task.dead)continue
+    const step=task.job.next()
+    if(step.done)task.done(step.value)
+    else bodyQueue.push(task)
+  }
+}
+function pumpBodyFrame(){
+  bodyFrame=0;bodyTimer=0;bodyScheduled=false;pumpBodySlice()
+  if(bodyQueue.length)scheduleBodyFrame()
+  else if(bodyChannel){bodyChannel.port1.onmessage=null;bodyChannel.port1.close();bodyChannel.port2.close();bodyChannel=null}
+}
+function messageBodyFrame(){
+  if(!bodyChannel){bodyChannel=new MessageChannel();bodyChannel.port1.onmessage=pumpBodyFrame}
+  bodyChannel.port2.postMessage(0)
+}
+function scheduleBodyFrame(){
+  if(bodyScheduled||!bodyQueue.length)return
+  bodyScheduled=true
+  if(typeof document!=='undefined'&&document.hidden){
+    if(typeof globalThis.scheduler?.postTask==='function'){
+      Promise.resolve(globalThis.scheduler.postTask(pumpBodyFrame,{priority:'background'})).catch(()=>{
+        if(typeof MessageChannel==='function')messageBodyFrame()
+        else bodyTimer=setTimeout(pumpBodyFrame,100)
+      })
+    }else if(typeof MessageChannel==='function')messageBodyFrame()
+    else bodyTimer=setTimeout(pumpBodyFrame,100)
+    return
+  }
+  if(typeof requestAnimationFrame==='function')bodyFrame=requestAnimationFrame(pumpBodyFrame)
+  else bodyTimer=setTimeout(pumpBodyFrame,0)
+}
+function queueBody(task){
+  bodyQueue.push(task)
+  if(typeof requestAnimationFrame!=='function'&&typeof document==='undefined')pumpBodySlice()
+  else scheduleBodyFrame()
+}
+function cancelBody(task){
+  task.dead=true
+  const i=bodyQueue.indexOf(task)
+  if(i>=0)bodyQueue.splice(i,1)
+  if(!bodyQueue.length){
+    if(bodyFrame){cancelAnimationFrame(bodyFrame);bodyFrame=0;bodyScheduled=false}
+    if(bodyTimer){clearTimeout(bodyTimer);bodyTimer=0;bodyScheduled=false}
+    if(bodyChannel){bodyChannel.port1.onmessage=null;bodyChannel.port1.close();bodyChannel.port2.close();bodyChannel=null;bodyScheduled=false}
+  }
+}
 function finishes(){
   const std=(o={})=>new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,...o})
   const paint=new T.MeshPhysicalMaterial({vertexColors:true,roughness:.26,metalness:.39,clearcoat:.83,clearcoatRoughness:.087,side:T.DoubleSide})
@@ -21,7 +73,7 @@ export function vehicleView(parent,t,solids,gl,scene){
   const root=new T.Group(),mat=finishes(),m=spec(t)
   parent.add(root)
   const fx=vehicleEffects(parent,root,m)
-  let near,far,target,mirrorCam,next=0
+  let near,far,target,mirrorCam,next=0,bodyTask
   const shade=new T.Mesh(new T.PlaneGeometry(m.width*1.49,m.length*1.23),new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     vertexShader:'varying vec2 u; void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -47,10 +99,25 @@ export function vehicleView(parent,t,solids,gl,scene){
   function update(q,time,camera){
     root.position.set(q.x,q.y||0,q.z);root.rotation.y=-q.yaw
     const close=!camera||root.position.distanceToSquared(camera)<(near?.root.visible?22:19)**2
-    const p=close?near??=makeBody(root,t,mat,false,solids):far??=makeBody(root,t,mat,true,solids)
-    if(!p.tagged){p.root.traverse(o=>o.userData.thing=t.id);p.tagged=true}
-    if(near)near.root.visible=close
-    if(far)far.root.visible=!close
+    const wanted=close?'near':'far'
+    if(!bodyTask&&((wanted==='near'&&!near)||(wanted==='far'&&!far))){
+      const task={kind:wanted,job:null,dead:false,done:p=>{
+        if(task.dead)return
+        p.root.traverse(o=>o.userData.thing=t.id);p.tagged=true
+        if(task.kind==='near')near=p;else far=p
+        if(bodyTask===task)bodyTask=null
+      }}
+      if(gl){task.job=makeBodyJob(root,t,mat,wanted==='far',solids);bodyTask=task;queueBody(task)}
+      else{
+        const p=wanted==='near'?makeBody(root,t,mat,false,solids):makeBody(root,t,mat,true,solids)
+        task.done(p)
+      }
+    }
+    if(typeof requestAnimationFrame!=='function')pumpBodySlice()
+    const p=close?near||far:far||near
+    if(near)near.root.visible=p===near
+    if(far)far.root.visible=p===far
+    if(!p){fx.update(q,time);return}
     fx.update(q,time);dents(p,q.damage||0,mat,m)
     p.coach.position.y=q.bounce||0;p.coach.rotation.set(q.pitch||0,0,q.roll||0)
     for(const {pivot,spin,r,front} of p.wheels){pivot.rotation.y=front?-(q.angle||0):0;spin.rotation.x=-(q.turned||0)/r}
@@ -70,12 +137,14 @@ export function vehicleView(parent,t,solids,gl,scene){
     mirror(p,q,time,camera)
   }
   function dispose(){
+    if(bodyTask)cancelBody(bodyTask)
+    bodyTask=null
     fx.dispose();target?.dispose();near?.instruments?.tex.dispose();near?.console?.tex.dispose()
     root.traverse(o=>{if(o.isMesh){o.geometry.dispose();if(!Object.values(mat).includes(o.material))o.material.dispose()}})
     for(const m of Object.values(mat))m.dispose()
     root.removeFromParent()
   }
-  return {root,update,dispose}
+  return {root,update,dispose,ready:()=>!bodyTask}
 }
 function instruments(p,q,m){
   if(!p.instruments)return

@@ -57,7 +57,7 @@ export function looseHands(p){
   }
   return motor===p.motor?p:{...p,motor}
 }
-export function createBodies(scene,{quality='high',prepare}={}){
+export function createBodies(scene,{quality='high',prepare,parallelWear=false}={}){
   const all=new Map()
   function drop(name){
     const o=all.get(name);if(!o)return
@@ -81,14 +81,16 @@ export function createBodies(scene,{quality='high',prepare}={}){
       o.body.setLook(look)
       return o.pending=Promise.resolve()
     }
-    o.pending=loadHuman(who,look,{quality}).then(async body=>{
+    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear}).then(async body=>{
       if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
       try{
         const motion=createMotion(body),soft=createSoft(body,{firm:body.who==='leo'}),face=createFace(body,{name})
         // Soft tissue installs shader hooks. Compile the finished material.
-        await prepare?.(body.root)
         body.wear?.setPreparation(prepare)
+        // The wardrobe stages new meshes independently. Link skin while
+        // those files are arriving, then reveal only the complete outfit.
+        await Promise.all([prepare?.(body.root),body.wear?.ready])
         if(o.gone||o.ticket!==ticket)return body.dispose()
         if(o.look!==look)body.setLook(o.look)
         const old=o.body

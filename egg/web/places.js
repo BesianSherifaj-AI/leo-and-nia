@@ -163,7 +163,8 @@ export function treeMask(s){
   let m=masks.get(a)
   if(!m||m.f!==f||m.n!==f.length||f.some((id,i)=>id!==m.list[i])){
     const list=f.slice()
-    for(let i=0;i<trees.length;i++)if(onArena(s,trees[i].x,trees[i].z,.28)&&!list.includes(i))list.push(i)
+    const seen=new Set(list)
+    for(let i=0;i<trees.length;i++)if(!seen.has(i)&&onArena(s,trees[i].x,trees[i].z,.28)){list.push(i);seen.add(i)}
     masks.set(a,m={f,n:f.length,list})
   }
   return m.list
