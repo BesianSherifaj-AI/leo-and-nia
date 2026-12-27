@@ -653,7 +653,7 @@ test('a valve without a wire is closed by hand, and the sprinkler stops',()=>{
   const t={...r.job.thing,id:'t1',x:p.x+1,y:0,z:p.z+1,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
   const facts=()=>{for(let i=0;i<12;i++)tick(s,.05);return machineFacts(t.parts,s.work.devices.t1.signals).join(', ')}
   assert.match(facts(),/valve valve open, 0\.028 litres a second flow through, spr sprinkler gives 0\.028 litres/)
-  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\): set t1\.valve 0 as a line in the workshop$/)
+  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\)\. To move it: \{"sheet":"set t1\.valve 0"\} at the desk$/)
   const j=compile(s,'Leo',{do:'control',thing:'t1',part:'valve',value:0});assert.ok(j.ops.length,JSON.stringify(j))
   enqueue(s,'Leo',j.ops);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05)
   assert.ok(s.minds.Leo.result.ok,JSON.stringify(s.minds.Leo.result))
@@ -724,7 +724,7 @@ test('help in the workshop lists every part and explains one, a loose lever is c
   for(const kind of Object.keys(machineParts)){assert.ok(all.includes(' '+kind),kind);assert.doesNotMatch(partHelp(kind),/undefined|NaN/)}
   for(const t of ['ops','list kinds','help devices','?'])assert.equal(openApp(s,'Leo','workshop',t),all,t)
   assert.match(openApp(s,'Leo','workshop','help sprinkler'),/^sprinkler ·.*0\.028 litres a second.*inlet \(water in\)\. Needs no power/)
-  assert.match(openApp(s,'Leo','workshop','help valve'),/Has a hand handle, 0 closed, 1 open\. It is moved on the built machine: set MACHINE\.ID NUMBER here.*Settings: set ID open NUMBER/)
+  assert.match(openApp(s,'Leo','workshop','help valve'),/Has a hand handle, 0 closed, 1 open\. It is moved on the built machine: \{"sheet":"set MACHINE\.ID NUMBER"\} here.*Settings: set ID open NUMBER/)
   assert.match(openApp(s,'Leo','workshop','help rocket'),/^No part is called rocket\./)
   const thing=links=>({id:'t1',parts:[{id:'m',kind:'motor'},{id:'l',kind:'lever'}],links})
   assert.match(untouched(thing([])),/l is wired to no other part, so moving it does nothing yet\..*wire l\.out m\.in; test; save; build/)
@@ -757,7 +757,7 @@ test('several helps come at once, and a machine in the hand tells its short leve
   assert.equal(workshopHelp('help lever; add l lever'),undefined)
   const t={id:'t1',v:2,name:'cart',what:'',size:'hand',by:'Leo',done:3,parts:[{id:'fr',kind:'frame',at:[0,0,0],rot:[0,0,0]},{id:'l',kind:'lever',at:[0,.1,0],rot:[0,0,0]},{id:'m',kind:'motor',at:[0,-.1,0],rot:[0,0,0]}],links:[{a:'l.out',b:'m.in'}]}
   s.things.push(t);s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
-  const told=untouched(t),short=/To try it: (set \S+ \S+) as a line in the workshop$/.exec(told)?.[1];assert.equal(short,'set t1.l 1')
+  const told=untouched(t),short=/To try it: \{"sheet":"(set \S+ \S+)"\} at the desk$/.exec(told)?.[1];assert.equal(short,'set t1.l 1')
   assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:short}]}}).action,{op:'control',thing:'t1',part:'l',value:1})
 })
 test('clearing what is empty already is told with its place, a full box is not',()=>{
@@ -891,7 +891,7 @@ test('help for a part reaches the workshop from every window',async()=>{
   const got=await session([{do:'open app',name:'workshop'},...ways,{do:'run',program:'help material'},{do:'open app',name:'code',program:'help material'},{do:'run',program:"print('help is here')"}],'Read about parts')
   for(const g of got.slice(1,5))assert.match(g[1],/motor · 6 x 5 x 5 cm/)
   assert.match(got[5][1],/A material of your own is one line here/);assert.match(got[6][1],/A material of your own is one line here/)
-  assert.match(got[7][1],/It ran\.\nhelp is here/)
+  assert.match(got[7][1],/It ran\. It only printed your own words\. Nothing was measured, moved or built by it\.\nhelp is here/)
 })
 test('a car drives around thin trunks, reverses to line up and stops where wheels end',()=>{
   const go=(x,z)=>{
@@ -963,7 +963,7 @@ test('at the desk a built car is put down, driven and revised in the words that 
   }
   for(const words of ['drop','drop t1','put down the car on the floor']){
     const got=await run({do:'run',program:words},{do:'run',program:'set t1.l 1'}),p=got[2][4].people.Leo
-    assert.match(got[1][1],/The line drop puts it down/);assert.match(got[2][1],/Measured t1: [^]*it stands still/,words);assert.ok(!p.held&&!p.heldLeft)
+    assert.match(got[1][1],/At the desk \{"sheet":"drop"\} puts it down/);assert.match(got[2][1],/Measured t1: [^]*it stands still/,words);assert.ok(!p.held&&!p.heldLeft)
     // Set down on its wheels it drives, and the reading tells how far.
     assert.match(got[3][1],/Measured t1: [^]*it rolled [\d.]+ metres/);assert.doesNotMatch(got[3][1],/upside down|on its side|none of its wheels/)
   }
@@ -974,6 +974,12 @@ test('at the desk a built car is put down, driven and revised in the words that 
   assert.ok(low<.12&&fall>-1.2,low+' '+fall);assert.ok(!own.people.Leo.held&&!own.people.Leo.heldLeft)
   const next=await run({do:'edit lines',name:'8',program:'add l slider on f top'});assert.match(next[2][1],/Made “car” \(t2\)/)
   assert.ok(next[2][4].things.at(-1).parts.some(p=>p.kind==='slider'))
+})
+test('the workshop window tells which lever nobody has moved yet, until somebody does',async()=>{
+  const car='new assembly car; add f frame; add m motor on f bottom; add a axle on f bottom; add w wheel on a.a; add b battery on f top; add l lever on f top; power b m; wire l.out m.in; fit m.shaft a.b; test; save; build'
+  const got=await session([{do:'open app',name:'workshop'},{do:'run',program:car},{do:'open app',name:'workshop'},{do:'run',program:'print(2+3)'},{do:'open app',name:'workshop',program:'{"sheet":"set t1.l 1"}'},{do:'open app',name:'workshop'}],'Build a car')
+  assert.match(got[2][1],/Built: car \(t1\)\. l is still at 0 until moved\. To try it: \{"sheet":"set t1\.l 1"\} at the desk\. Use a workshop sheet/)
+  assert.equal(got[3][1].trim(),'It ran.\n5');assert.match(got[4][1],/Measured t1: [^]*l lever at 1/);assert.match(got[5][1],/Built: car \(t1\)\. Use a workshop sheet/)
 })
 test('a receiver has no lever, and the answer says where one comes from',()=>{
   const start='new assembly r; add f frame; add r1 receiver on f top; add m motor on f bottom; '

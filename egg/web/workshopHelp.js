@@ -42,7 +42,7 @@ export function partHelp(kind){
     +(kind==='hook'?'Hangs on the rope of a winch: add ID hook on WINCH rod. ':'')
     +(sticks.has(kind)?'Moved by hand on the built machine, with control among your own steps. stand ID X Y tries it on the design. ':
       controls.has(kind)||['valve','tap'].includes(kind)?(controls.has(kind)?'Moved by hand':'Has a hand handle, 0 closed, 1 open. It is moved')
-      +' on the built machine: set MACHINE.ID NUMBER here, or control among your own steps. stand ID NUMBER tries it on the design. ':'')
+      +' on the built machine: {"sheet":"set MACHINE.ID NUMBER"} here, or control among your own steps. stand ID NUMBER tries it on the design. ':'')
     +(keys.length?'Settings: '+keys.map(k=>'set ID '+k+' NUMBER').join(', ')+'.':'')
 }
 export function workshopHelp(text){

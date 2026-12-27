@@ -817,7 +817,9 @@ function compute(s,n,a,r){
     return say('The flying printer starts to build “'+site.name+'” outside, '+job.total+' pieces.',show)
   }
   if(res.error)return failed('It stopped with an error.',show)
-  say('It ran.',show)
+  // A program made of print("words") alone is a remark. Whoever takes it for a check goes on without one.
+  const own=a.program.split('\n').map(t=>t.trim()).filter(t=>t&&!t.startsWith('#')),remark=own.length>0&&own.every(t=>/^print\(\s*(?:"[^"]*"|'[^']*')?\s*\)\s*;?$/.test(t))
+  say('It ran.'+(remark?' It only printed your own words. Nothing was measured, moved or built by it.':''),show)
 }
 export const chipsOf=s=>{const out=[];for(const [k,c] of Object.entries(s.grid.cells))if(c[0]==='chip')out.push({name:'chip '+(out.length+1),at:k.split(',').map(Number)});return out.slice(0,20)}
 // Only explicitly selected activities may share these mechanical substeps

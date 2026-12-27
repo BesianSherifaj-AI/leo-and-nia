@@ -155,8 +155,8 @@ export function untouched(t){
     const free=(t.parts||[]).filter(p=>p.kind!=='chip').flatMap(p=>pins(p,'in')).find(q=>!wired.has(q))||'ID.in'
     return '. '+loose.id+' is wired to no other part, so moving it does nothing yet. A wire is added in the workshop, for example: wire '+pins(loose,'out')[0]+' '+free+'; test; save; build'
   }
-  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: '+(sticks.has(c[0].kind)?'own steps, control, thing '+t.id+', part '+c[0].id+', value {x:0,y:1}':'set '+t.id+'.'+c[0].id+' 1 as a line in the workshop'):
-    tap?'. '+tap.id+' has a handle of its own, now at '+restsAt(tap)+' (0 closed, 1 open): set '+t.id+'.'+tap.id+' '+(restsAt(tap)>0?0:1)+' as a line in the workshop':''
+  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: '+(sticks.has(c[0].kind)?'own steps, control, thing '+t.id+', part '+c[0].id+', value {x:0,y:1}':'{"sheet":"set '+t.id+'.'+c[0].id+' 1"} at the desk'):
+    tap?'. '+tap.id+' has a handle of its own, now at '+restsAt(tap)+' (0 closed, 1 open). To move it: {"sheet":"set '+t.id+'.'+tap.id+' '+(restsAt(tap)>0?0:1)+'"} at the desk':''
 }
 export function controlOf(s,t,p){
   const at=s.work?.devices?.[t.id]?.controls?.[p.id]

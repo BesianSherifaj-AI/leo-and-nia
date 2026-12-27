@@ -6,7 +6,8 @@ import {cameras,inbox} from './deskdevices.js'
 import {readings} from './apps/monitor.js'
 import {mapDoc} from './apps/map.js'
 import {worldLandmarks} from './places.js'
-import {refusedSheet} from './workshop.js'
+import {refusedSheet,untouched} from './workshop.js'
+import {isMachine} from './circuits.js'
 import {clockText,skyText,airTemperature} from './clock.js'
 
 // Names here are from the same account and the same collections as the window.
@@ -52,8 +53,10 @@ export const appList='Apps: '+Object.keys(menu).join(', ')+'.'
 export const recipients=s=>'People: '+list([...new Set([...Object.keys(s.people||{}),'You'])])+'.'
 export function workshopStatus(s){
   const designs=Object.values(s.work?.shelf||{}),built=s.things||[]
+  // A machine whose lever or valve nobody has moved yet is said so, with the way to move it.
+  const last=built.filter(t=>isMachine(t)&&!(t.done<t.parts.length)).at(-1),fresh=last&&!Object.keys(s.work?.devices?.[last.id]?.controls||{}).length?untouched(last):''
   return (designs.length?'Saved designs: '+named(designs)+'.':'No design saved yet.')+' '+
-    (built.length?'Built: '+list(built.map(t=>t.name+' ('+t.id+')'))+'.':'No device or machine exists yet.')
+    (built.length?'Built: '+list(built.map(t=>t.name+' ('+t.id+')'))+(fresh||'')+(fresh&&/[}\w]$/.test(fresh)?'.':fresh?'':'.'):'No device or machine exists yet.')
 }
 function workshop(s,by){
   const d=s.work?.drafts?.[by],pending=refusedSheet(s,by)

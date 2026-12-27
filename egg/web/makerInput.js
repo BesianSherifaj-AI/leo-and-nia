@@ -17,7 +17,7 @@ export function makerInput(s,n,r){
   const op=r.do==='workshop'&&r.workshop?.ops?.length===1?r.workshop.ops[0]:null
   const fromSheet=op?.op==='sheet'
   const explicit=op?.op==='control'
-  let text=String(fromSheet?op.text:r.program||'').trim().replace(/^open\s+(?:app\s+)?workshop[\s;,:]+(?=\S)/i,'')
+  let text=String(fromSheet?op.text:r.program||'').trim().replace(/^open\s+(?:app\s+)?workshop[\s;,:]+(?=\S)/i,'').replace(/^\{\s*"sheet"\s*:\s*"([^"]+)"\s*\}$/,'$1')
   // "help motor" names a part. In Python, in the code window or in print(help('motor')) it still asks the workshop.
   const about=/^(?:print\s*\(\s*)?['"]?(?:help|man)\s*[\s(]\s*['"]?([\w ,-]{2,60}?)['"]?\s*\)*\s*['"]?\s*\)*\s*;?$/i.exec(text)?.[1]
   if(about&&(op||r.do==='run'||r.do==='open app')&&/^(?:\w+ · |A material of)/.test(workshopHelp('help '+about)?.split('\n')[0]||''))
@@ -87,7 +87,7 @@ function standing(s,n){
 function ride(s,t,from){
   if(!t.parts.some(p=>p.kind==='wheel'||p.kind==='tyre'))return []
   const who=Object.keys(s.people).find(n=>s.people[n].held===t.id||s.people[n].heldLeft===t.id),b=s.items[t.id]
-  if(who)return ['it is in '+who+"'s hand, so its wheels touch no floor. The line drop puts it down"]
+  if(who)return ['it is in '+who+"'s hand, so its wheels touch no floor. At the desk {\"sheet\":\"drop\"} puts it down"]
   const speed=b&&Math.hypot(b.vx||0,b.vz||0)
   if(!Number.isFinite(speed))return []
   const way=from?Math.hypot(b.x-from.x,b.z-from.z):0,f=footing(s,t.id),off=f&&Object.keys(f.wheels).filter(k=>!f.wheels[k])
