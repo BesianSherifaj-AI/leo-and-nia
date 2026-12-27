@@ -720,7 +720,7 @@ test('help in the workshop lists every part and explains one, a loose lever is c
   for(const kind of Object.keys(machineParts)){assert.ok(all.includes(' '+kind),kind);assert.doesNotMatch(partHelp(kind),/undefined|NaN/)}
   for(const t of ['ops','list kinds','help devices','?'])assert.equal(openApp(s,'Leo','workshop',t),all,t)
   assert.match(openApp(s,'Leo','workshop','help sprinkler'),/^sprinkler ·.*0\.028 litres a second.*inlet \(water in\)\. Needs no power/)
-  assert.match(openApp(s,'Leo','workshop','help valve'),/Has a hand handle on the built machine, 0 closed, 1 open\. Settings: set ID open NUMBER/)
+  assert.match(openApp(s,'Leo','workshop','help valve'),/Has a hand handle, 0 closed, 1 open\. It is moved on the built machine: set ID NUMBER here while you hold it.*Settings: set ID open NUMBER/)
   assert.match(openApp(s,'Leo','workshop','help rocket'),/^No part is called rocket\./)
   const thing=links=>({id:'t1',parts:[{id:'m',kind:'motor'},{id:'l',kind:'lever'}],links})
   assert.match(untouched(thing([])),/l is wired to no other part, so moving it does nothing yet\..*wire l\.out m\.in; test; save; build/)
@@ -737,4 +737,10 @@ test('a part takes its wires along, the same hose twice is one hose, and + adds 
   assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:'help sprinkler'}]}}),{request:{do:'open app',name:'workshop',program:'help sprinkler'}})
   const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:start+'power b p; wire t.out p.in; remove p; save'}]});assert.ok(r.ok,r.text)
   assert.deepEqual([s.work.drafts.Leo.data.parts.length,s.work.drafts.Leo.data.links.length],[2,0])
+})
+test('line numbers mean the sheet as shown, also next to lines added with +',()=>{
+  const old=['new assembly v','add t tank','add p pump','fit t.outlet p.inlet','test','save','build']
+  assert.deepEqual(lines('revise; + add b battery; + power b p; 5 test',old),['new assembly v','add t tank','add p pump','fit t.outlet p.inlet','add b battery','power b p','test','save','build'])
+  assert.deepEqual(lines('revise; + stand; 4; 3 add q pump',old),['new assembly v','add t tank','add q pump','stand','test','save','build'])
+  assert.throws(()=>sheet(lines('new assembly v; add t tank; add b battery; wire b.plus t.outlet'),null,{},[]),/Line 4 .*b\.plus \(power out\) cannot connect to t\.outlet \(water out\)\. Water openings only join water openings/)
 })

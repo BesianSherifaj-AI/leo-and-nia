@@ -65,24 +65,25 @@ export function lines(text,previous){
   if(previous&&/^\d+\s+/.test(rows[0]))rows.unshift('revise')
   if(rows[0]==='revise'){
     if(!previous?.length)throw Error('No rejected sheet at this revision.')
-    const next=previous.slice()
+    const next=previous.slice(),added=[]
     for(const edit of rows.slice(1)){
       if(edit==='revise')continue
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
       if(!m){next.push(edit);continue}
-      // A line added with + goes before the closing test, save and build.
-      if(m[1]==='+'){
-        let end=next.length
-        const closing=/^(?:test|save|build)\b/i
-        if(!closing.test(m[2]))while(end&&closing.test(next[end-1]))end--
-        next.splice(end,0,m[2]);continue
-      }
+      if(m[1]==='+'){added.push(m[2]);continue}
       const index=Number(m[1])-1
       if(index<0)throw Error('Unknown line '+m[1])
       // A number behind the last line continues the sheet.
       if(index>next.length){if(m[2])next.push(m[2]);continue}
       const gone=/^(?:delete|remove|-)(?:\s+(?:line\s+)?(\d+))?$/i.exec(m[2])
       next[index]=gone&&(!gone[1]||gone[1]===m[1])?'':m[2]
+    }
+    // Numbers mean the sheet as it was shown, so lines added with + come last. They go before the closing test, save and build.
+    const closing=/^(?:test|save|build)\b/i
+    for(const line of added){
+      let end=next.length
+      if(!closing.test(line))while(end&&(!next[end-1]||closing.test(next[end-1])))end--
+      next.splice(end,0,line)
     }
     rows=next.filter(Boolean)
   }
@@ -187,6 +188,10 @@ export function sheet(rows,initial,shelf={},notices=[]){
     }
     a=hose(a,x,y);b=hose(b,y,x);x=pin(a);y=pin(b)
     if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
+    if((x.type==='fluid')!==(y.type==='fluid')){
+      const word=p=>({fluid:'water',power:'power',return:'power',signal:'signal'})[p.type]||p.type
+      throw Error(a+' ('+word(x)+' '+x.dir+') cannot connect to '+b+' ('+word(y)+' '+y.dir+'). Water openings only join water openings.')
+    }
     if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir)&&!highInput(x,y)&&!highInput(y,x))
       throw Error(a+' ('+x.type+' '+x.dir+') cannot connect to '+b+' ('+y.type+' '+y.dir+'). Signals need one output and one input.')
     for(const [name,port] of [[a,x],[b,y]]){
@@ -458,7 +463,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(p&&['valve','tap'].includes(p.kind)&&tokens.length===2)tokens.splice(1,0,'open')
         // A lever is no part of the plan until it is built. The rest of the sheet still counts.
         if(p&&handControls.has(p.kind)&&Number.isFinite(Number(tokens.at(-1)))&&!settingsOf(p.kind).includes(tokens[1])){
-          notices.push(line+' was left out: '+id+' is moved on the built machine, there it starts at 0.')
+          notices.push(line+' was left out: '+id+' is moved on the built machine, there it starts at 0. To try the design with it: stand '+id+' '+tokens.at(-1)+'.')
           continue
         }
         if(!p&&tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set tank fill 0.5. The lever or button of a built machine is moved on its own: set '+id+' '+tokens[1]+', while you hold that machine.')

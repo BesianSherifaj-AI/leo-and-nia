@@ -1,6 +1,6 @@
 // What the workshop answers to "help", taken from the parts themselves.
 import {parts,partSpec,settingsOf} from './circuits.js'
-import {controls,sources} from './machineKit.js'
+import {controls,sources,sticks} from './machineKit.js'
 
 const asks=/^(?:(?:list|show|all|available)\s+)?(help|man|tools?|docs?|ops|operations|actions?|commands?|api|kinds?|parts?|components?|devices?|library|catalogue|catalog|list|\?)(?:\s+([\w ,.-]{1,60}))?$/i
 const filler=/\b(?:about|all|kinds?|of|on|for|the|parts?|devices?|components?|tools?|workshop|assembly|sheet|commands?|list)\b/gi
@@ -25,7 +25,9 @@ export function partHelp(kind){
     +(sockets.length?'Sockets: '+sockets.join(', ')+'. ':'No sockets, only mounted. ')
     +(sources.has(kind)?'Gives power: power ID and the parts it feeds. ':
       controls.has(kind)?'Fed through the part it steers. ':r.A?'Needs power from a battery. ':'Needs no power. ')
-    +(controls.has(kind)?'Moved by hand on the built machine. ':['valve','tap'].includes(kind)?'Has a hand handle on the built machine, 0 closed, 1 open. ':'')
+    +(sticks.has(kind)?'Moved by hand on the built machine, with control among your own steps. stand ID X Y tries it on the design. ':
+      controls.has(kind)||['valve','tap'].includes(kind)?(controls.has(kind)?'Moved by hand':'Has a hand handle, 0 closed, 1 open. It is moved')
+      +' on the built machine: set ID NUMBER here while you hold it, or control among your own steps. stand ID NUMBER tries it on the design. ':'')
     +(keys.length?'Settings: '+keys.map(k=>'set ID '+k+' NUMBER').join(', ')+'.':'')
 }
 export function workshopHelp(text){
