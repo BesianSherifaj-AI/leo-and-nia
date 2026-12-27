@@ -22,9 +22,6 @@ globalThis.fetch=async r=>{
   const url=new URL(r.url||r)
   if(url.protocol==='blob:')return request(r)
   assert.equal(url.protocol,'file:')
-  // Exercise the matching Gate 2 portraits until the head assets ship.
-  const portrait=/\/models\/head-(leo|nia)\.glb$/.exec(url.pathname)
-  if(portrait)return new Response(await readFile(new URL('./lab/make/joined-'+portrait[1]+'.glb',import.meta.url)))
   return new Response(await readFile(url))
 }
 

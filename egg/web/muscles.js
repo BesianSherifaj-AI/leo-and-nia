@@ -1,3 +1,5 @@
+import {gazeAngles} from './express.js'
+
 // Shader palette order. One contiguous bank for the left side, then the right.
 export const muscleNames=Object.freeze([
   'deltoid_front','deltoid_middle','deltoid_back','pectoralis','latissimus','trapezius',
@@ -45,6 +47,9 @@ function bend(a,b,c,hinge){
 
 export function createMuscles({who,skeleton}={}){
   const values=new Float32Array(2*N),fatigue=new Float32Array(2*N)
+  // A shortened biceps changes contour even when supported. Keep that
+  // passive deformation out of the resident's strain and fatigue estimates.
+  const active=new Float32Array(2*N),shortening=new Float32Array(2)
   const demand=new Float32Array(2*N),intent=new Float32Array(2*N),time=new Float64Array(2*N)
   const chains=[chain(skeleton?.byName,'_l'),chain(skeleton?.byName,'_r')]
   const socket={x:0,y:0,z:0},hinge={lever:0}
@@ -73,7 +78,8 @@ export function createMuscles({who,skeleton}={}){
     const crouch=num(p.crouch),seated=p.seated||p.ground||p.ride
     const hipF=num(m.advance)-(seated?0:.194*unit(crouch/.64)*(1-num(p.sitProgress)))
     const baseF=hipF+.49*Math.sin(pitch),bank=num(m.fallRoll)+num(m.shift)
-    const neck=num(j.headPitch)*rad+num(p.pitch),look=num(j.headYaw)*rad
+    const aim=gazeAngles(p),turn=aim.headYaw-yaw-num(j.torsoYaw)*rad
+    const neck=aim.headPitch-num(j.torsoPitch)*rad,look=Math.atan2(Math.sin(turn),Math.cos(turn))
     const support=num(feet?.left?.support)+num(feet?.right?.support)
     const selected=a?.op==='muscle'?muscleNames.indexOf(a.muscle):-1
     for(let k=0;k<2;k++){
@@ -98,6 +104,10 @@ export function createMuscles({who,skeleton}={}){
       socket.z=num(p.z)+sr*sn-sf*cs
       hinge.lever=Math.hypot(hf-ef,hr-er)
       const flexion=point(elbow)&&point(palm)?bend(shoulder??socket,elbow,palm,hinge):angle
+      // Palm and elbow contacts alone do not specify the solved hinge.
+      // Where there is no rig, use only an explicitly supplied joint angle.
+      const curl=unit(((bones?flexion:angle)-.36)/1.96)
+      shortening[k]+=(curl*curl*(3-2*curl)-shortening[k])*(1-Math.exp(-24*dt))
       const elbowNm=gravity*(kg+.5*lower)*hinge.lever
       const v=8*k
       const curlRate=speed(v,flexion,dt),sweep=speed(v+1,ef/.29,dt),raise=speed(v+2,er/.29,dt)
@@ -105,7 +115,7 @@ export function createMuscles({who,skeleton}={}){
       const wrist=num(j[side+'Wrist'])*rad,wristRate=speed(v+3,wrist,dt)
       const fingers=h.curl
       const grasp=fingers?(num(fingers.thumb)+num(fingers.index)+num(fingers.middle)+num(fingers.ring)+num(fingers.pinky))*.2:0
-      const grip=unit(kg*.105+.55*unit((grasp-.26)/.74)+num(j[side+'Hand'])/120)
+      const grip=unit(kg*.105+.91*unit((grasp-.26)/.74)+num(j[side+'Hand'])/120)
       const effort=num(h.effort)
       demand[i]=unit(front)+.44*unit(sweep)+.15*effort
       demand[i+1]=unit(outer)+.46*unit(raise)+.14*effort
@@ -116,9 +126,9 @@ export function createMuscles({who,skeleton}={}){
       demand[i+6]=flex
       demand[i+7]=extend+.12*effort+.1*kg/8
       demand[i+8]=.81*flex+.1*effort
-      demand[i+9]=.78*grip+.45*unit(wristRate)+.24*unit(wrist)
-      demand[i+10]=.27*grip+.47*unit(-wristRate)+.24*unit(-wrist)
-      demand[i+11]=.6*flex+.31*grip
+      demand[i+9]=.9*grip+.45*unit(wristRate)+.24*unit(wrist)
+      demand[i+10]=.32*grip+.47*unit(-wristRate)+.24*unit(-wrist)
+      demand[i+11]=.6*flex+.45*grip
       const rotation=sign*(twist+.42*speed(v+4,twist,dt)),sideLoad=sign*bank
       const backMoment=G*(bodyKg*.54*.30*Math.sin(pitch)+kg*(sf+hf-hipF))/130
       demand[i+12]=.52*Math.abs(pitch)+.48*unit(-backMoment)+.17*effort
@@ -139,8 +149,12 @@ export function createMuscles({who,skeleton}={}){
       const kneeMoment=force*(kf-af)/125,hipMoment=force*(af-(hip?forward(hip):hipF))/145
       const kneeAngle=bones?bend(hip,knee,ankle):num(j[side+'Knee'])*rad+crouch*2.6
       const kneeRate=speed(v+5,kneeAngle,dt),hipRate=speed(v+6,kf-hipF,dt)
-      const leg=num(h.legEffort),roll=num(foot?.roll)+num(j[side+'Ankle'])*rad
-      const calf=force*(.045+Math.max(0,num(foot?.pivot)))/105+.49*unit(-roll)
+      const leg=num(h.legEffort),roll=num(foot?.roll)-num(foot?.slope)+num(j[side+'Ankle'])*rad
+      // The heel rises about the ball of the foot. Older contacts can omit
+      // the pivot, so estimate its lever from the loaded plantar flexion.
+      const push=unit((-roll-.025)/.25)
+      const lever=Math.max(0,num(foot?.pivot),.135*push)
+      const calf=force*(.045+lever)/105+.24*push
       const quads=unit(kneeMoment)+.5*unit(-kneeRate)+.42*leg
       const hamstrings=unit(-kneeMoment)+.47*unit(kneeRate)+.23*unit(hipMoment)
       demand[i+16]=unit(hipMoment)+.52*leg+.39*unit(-hipRate)
@@ -155,8 +169,8 @@ export function createMuscles({who,skeleton}={}){
       demand[i+25]=.85*calf+.2*quads
       demand[i+26]=.54*unit(roll)+.21*unit(-kneeRate)+.14*(1-share)*num(m.drive)
       const nod=speed(v+7,neck,dt)
-      demand[i+27]=.45*unit(neck)+.27*unit(-sign*look)+.32*unit(nod)
-      demand[i+28]=.47*unit(-neck)+.23*unit(sign*look)+.29*unit(-nod)+.16*Math.abs(pitch)
+      demand[i+27]=.45*unit(neck)+.72*unit(-sign*look)+.32*unit(nod)
+      demand[i+28]=.47*unit(-neck)+.56*unit(sign*look)+.29*unit(-nod)+.16*Math.abs(pitch)
       demand[i+29]=grip
       if(selected>=0&&(a.side===side||a.side==='both')){
         demand[i+selected]=Math.max(demand[i+selected],unit(num(a.level)))
@@ -170,10 +184,10 @@ export function createMuscles({who,skeleton}={}){
       // Split a short hold at its actual expiry, even on a slow frame.
       if(time[i]>0&&time[i]<dt){
         const t=time[i]
-        values[i]+=(target-values[i])*(1-Math.exp(-t*(target>values[i]?18:9)))
-        values[i]+=(physical-values[i])*(1-Math.exp(-(dt-t)*(physical>values[i]?18:9)))
-      }else values[i]+=(target-values[i])*(target>values[i]?rise:fall)
-      const use=values[i]
+        active[i]+=(target-active[i])*(1-Math.exp(-t*(target>active[i]?18:9)))
+        active[i]+=(physical-active[i])*(1-Math.exp(-(dt-t)*(physical>active[i]?18:9)))
+      }else active[i]+=(target-active[i])*(target>active[i]?rise:fall)
+      const use=values[i]=active[i]
       // Same exertion/recovery constants as the worker's touch estimates.
       fatigue[i]=unit(fatigue[i]+Math.min(dt,1)*(use*use*(1-fatigue[i])/24-(1-use)*fatigue[i]/14))
       if(time[i]>0&&Number.isFinite(time[i])){
@@ -181,16 +195,21 @@ export function createMuscles({who,skeleton}={}){
         if(time[i]<=1e-8)intent[i]=time[i]=0
       }
     }
+    for(let k=0;k<2;k++){
+      const i=k*N
+      values[i+6]=Math.max(values[i+6],.57*shortening[k])
+      values[i+8]=Math.max(values[i+8],.32*shortening[k])
+    }
   }
   function info(name,side){
     if(!ready)return 'No muscle measurements yet.'
     const i=muscleNames.indexOf(name)
     const at=i>=0&&sideOK(side)?indices(i,side):null
     const peak=a=>a.reduce((best,v,k)=>v>a[best]?k:best,0)
-    const strain=at||[peak(values)],tired=at||[peak(fatigue)]
+    const strain=at||[peak(active)],tired=at||[peak(fatigue)]
     const describe=(a,keys)=>keys.map(k=>label(k)+' '+Math.round(100*a[k])+'% ('+
       (a[k]<.005?'none':a[k]<.3?'low':a[k]<.65?'moderate':'high')+')').join(', ')
-    return 'Estimated strain '+describe(values,strain)+'. Estimated fatigue '+describe(fatigue,tired)+'.'
+    return 'Estimated strain '+describe(active,strain)+'. Estimated fatigue '+describe(fatigue,tired)+'.'
   }
   return {names:muscleNames,values,tense,update,info}
 }

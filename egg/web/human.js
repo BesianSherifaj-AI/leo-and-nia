@@ -3,13 +3,16 @@ import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {clone} from './vendor/SkeletonUtils.js'
 import {finishBodySkin} from './body-skin.js'
+import {compactBody} from './body-atlas.js'
+import {skinBounce} from './skin-bounce.js'
+import {sportsHem} from './sports-hem.js'
 import {bindFibres} from './fibres.js'
 import {fitPortrait,thighRoll,sportsLayer,restingArms} from './studio-body.js'
 import {createMuscles} from './muscles.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=35
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=36
 let tones
 const skins=new Set(['head','neck','arms','skin','nails','collarskin','legs','shoulders'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
@@ -105,7 +108,7 @@ function skinLight(shader,folds,scalp){
      float through = max(0.,-dot(geometryViewDir,directLight.direction));
      float rim = 1.-smoothstep(.15,.91,dot(geometryNormal,geometryViewDir));
      float transmitted = thinSkin*(.27+.73*thinSkin)*(.24+.76*rim);
-     scattered += vec3(.54,.21,.11)*transmitted*smoothstep(-.12,.87,-nl)*(.56+.72*through);
+     scattered += vec3(.108,.042,.021)*transmitted*smoothstep(.12,.80,-nl)*smoothstep(.26,.92,through);
      reflectedLight.directDiffuse += directLight.color*scattered*BRDF_Lambert(material.diffuseColor);`)
   const normals=T.ShaderChunk.normal_fragment_maps.replace(
     'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
@@ -146,7 +149,7 @@ function skinLight(shader,folds,scalp){
       // In low ambient light retain some of the room bounce under the brow,
       // while a dark room with no illumination still gives zero radiance.
       float shade = 1.-smoothstep(.16,1.76,dot(irradiance,vec3(.30,.56,.14)));
-      outgoingLight += reflectedLight.indirectDiffuse*(shade*vec3(1.04,1.17,1.18)-lower*vec3(.18,.22,.24));
+      outgoingLight += reflectedLight.indirectDiffuse*(shade*vec3(1.12,1.04,.96)-lower*vec3(.18,.22,.24));
       // Roll off small hot highlights from the direct lights.
       vec3 hotspot = reflectedLight.directSpecular;
       outgoingLight -= hotspot*(1.-1./(1.+hotspot*(5.6-3.4*film)));
@@ -420,8 +423,18 @@ export function createCorrectives(bones,rest,parts,studio=false){
         q.copy(hand.quaternion).multiply(end)
         // A half rotation has two equally short solutions at 180 degrees.
         // Follow the palm at that crossing, then ease back to the midpoint.
-        const agreement=Math.abs(roll.quaternion.dot(q))
-        carpus.quaternion.copy(roll.quaternion).slerp(q,1-.5*smooth(agreement,.025,.48))
+        if(studio){
+          // At a reach the pole can change branch while the palm stays still.
+          // Distribute any residual axial turn over the radius and the carpus.
+          const angle=2*Math.atan2(q.x*distal.x+q.y*distal.y+q.z*distal.z,q.w)
+          const turn=Math.atan2(Math.sin(angle),Math.cos(angle))
+          const difference=roll.quaternion.angleTo(q)
+          if(difference>1.28)roll.quaternion.setFromAxisAngle(distal,.54*turn)
+          carpus.quaternion.copy(roll.quaternion).slerp(q,.55)
+        }else{
+          const agreement=Math.abs(roll.quaternion.dot(q))
+          carpus.quaternion.copy(roll.quaternion).slerp(q,1-.5*smooth(agreement,.025,.48))
+        }
       }
       elbow()
       const drop=temp.copy(arm.position).applyQuaternion(clav.quaternion).add(clav.position).sub(origin).applyQuaternion(bind)
@@ -433,6 +446,7 @@ export function createCorrectives(bones,rest,parts,studio=false){
       write(dst[0],smooth(kneeAngle,.17,1.84))
       const hipAngle=hip()
       seatFold(hipAngle)
+      write(targets['drape'+k],smooth(kneeAngle,1.25,2.03)*smooth(hipAngle,.94,1.59))
       write(dst[1],smooth(hipAngle,.42,1.28))
       write(dst[11],smooth(hipAngle,1.45,2.05))
       const bend=along.angleTo(temp.copy(distal).applyQuaternion(fore.quaternion))
@@ -455,6 +469,8 @@ export function createCorrectives(bones,rest,parts,studio=false){
       const forward=smooth(-temp.z,.09,.95)
       write(targets['abduct'+k],smooth(k==='_l'?-temp.x:temp.x,.54,.965)*smooth(temp.y,-.57,-.20)*(1-smooth(Math.abs(temp.z),.29,.61)))
       write(targets['backswing'+k],smooth(temp.z,.36,.70))
+      write(targets['scapula'+k],smooth(temp.y,.14,.95))
+      write(targets['scapularBack'+k],smooth(temp.z,.22,.69))
       write(targets['recline'+k],depression*smooth(Math.abs(temp.x),.43,.8)*(1-forward))
       write(dst[8],forward)
       write(targets['inward'+k],forward*smooth(k==='_l'?temp.x:-temp.x,-.13,.45))
@@ -863,11 +879,19 @@ export async function loadHuman(who,look={},options={}){
       throw err
     }
   }
+  let finish
+  if(fit?.skin&&!custom&&typeof document!=='undefined'&&options.skinMaterial===undefined){
+    try{
+      const {acquireSurface}=await import('./surface.js')
+      finish=await acquireSurface(who,base+'skin-2/')
+      release.push(finish.dispose)
+    }catch(e){console.warn('Studio maps unavailable',e)}
+  }
   const unused=[],owned=new Set(attached.flatMap(p=>p.meshes))
   const skinParts=new Map()
   const pores=model.getObjectByName('Near_Legs')?.material?.map
   // The portrait owns the tone curve and lights head and arms alike in setBodySkin.
-  const skinTone=()=>current.skin===looks[who==='nia'?'Nia':'Leo'].skin?swatches[who]||current.skin:current.skin
+  const skinTone=()=>current.skin===looks[who==='nia'?'Nia':'Leo'].skin?fit?.skin?.face||swatches[who]||current.skin:current.skin
   function makeSkin(src,role){
     const maps={name:src.name,map:src.map,normalMap:src.normalMap,roughnessMap:src.roughnessMap}
     try{
@@ -879,6 +903,7 @@ export async function loadHuman(who,look={},options={}){
         m.name=limb?'Arms':src.name
         skinFinish(m,role,who)
         finishBodySkin(m,role,pores)
+        if(fit?.skin&&m.name==='Arms')skinBounce(m,'Arms',fit,who)
         return m
       }
     }catch(e){console.warn('Using the original skin material',e)}
@@ -894,11 +919,17 @@ export async function loadHuman(who,look={},options={}){
     }
     if(!materials.has(id)){
       let m
-      if(skinMaterial&&!far&&!mid&&['arms','nails','collarskin','legs','shoulders'].includes(role)){
+      if(finish&&(role==='arms'||role==='shirt')){
+        m=far?new T.MeshStandardMaterial():new T.MeshPhysicalMaterial()
+        m.name=src.name
+        finish.apply(m,role,far,o.geometry.hasAttribute('_binding'))
+      }else if(skinMaterial&&!far&&!mid&&['arms','nails','collarskin','legs','shoulders'].includes(role)){
         m=makeSkin(src,role)
         if(m)skinParts.set(id,{src,role,tone:current.skin,meshes:[]})
       }
-      materials.set(id,m||surface(src,far,folds,up,scalp))
+      m??=surface(src,far,folds,up,scalp)
+      if(fit?.skin&&role==='arms')skinBounce(m,'Arms',fit,who)
+      materials.set(id,m)
     }
     o.material=materials.get(id)
     sportsLayer(o)
@@ -919,22 +950,43 @@ export async function loadHuman(who,look={},options={}){
     meshes.push(mesh)
   }
   for(const {o} of portrait?.seams||[])if(o.name==='Near_Neck')skinFinish(o.material,'neck',who)
+  if(fit?.skin)for(const o of portrait?.meshes||[]){
+    if(['Head','Neck','Scalp'].includes(o.material?.name))skinBounce(o.material,o.material.name,fit,who)
+  }
   if(portrait)faces.push(...portrait.faces||[])
+  const hem=fit?.studio&&sportsHem(model.getObjectByName('Near_Shirt'),model.getObjectByName('Near_Arms'))
+  if(hem)release.push(()=>{hem.geometry.dispose();hem.material.dispose()})
   for(const mesh of meshes)alignPrograms(mesh)
+  const atlases=new Map()
+  if(fit?.studio&&typeof window!=='undefined'){
+    const pause=()=>new Promise(resolve=>setTimeout(resolve,0))
+    for(const {o} of parts){
+      const entry=await compactBody(o,pause)
+      if(entry)atlases.set(o,entry)
+    }
+  }
   const face=parts.find(p=>p.role==='head'&&!p.far)?.o
   if(face?.morphTargetDictionary)face.onBeforeRender=()=>updateFolds(face,folds)
   // The pose controllers own the principal joints. Propagate the supporting
   // rotations and corrective weights before the shadow and colour passes.
   const correct=createCorrectives(bones,rest,parts.concat(portrait?.seams||[]),fit?.studio),propagate=model.updateMatrixWorld
   const pressure=contactFolds(bones,parts)
-  const settle=fit?.studio?restingArms(bones,rest):null
+  const settle=fit?.studio?restingArms(bones,rest,marks):null
   const roll=fit?.studio?thighRoll(bones,rest):null
   const clear=bones.hinge_elbow_l?ribClearance(bones,skeletons,who,parts):null
+  // At distance the viewer can reuse an identical idle palette. A parent
+  // transform invalidates it too, even on frames with no simulation tick.
+  let reuse=false
+  const lastWorld=new T.Matrix4()
   model.updateMatrixWorld=function(force){
+    if(reuse&&detail==='far'&&root.matrixWorld.equals(lastWorld))return
+    reuse=false
+    lastWorld.copy(root.matrixWorld)
     correct(current.outfit)
     roll?.()
     propagate.call(this,force)
     clear?.()
+    if(near&&hem?.parent?.visible)hem.userData.fit?.()
     if(near)pressure?.()
   }
   if(bones.head){
@@ -965,6 +1017,8 @@ export async function loadHuman(who,look={},options={}){
     if(!Object.hasOwn(outfits,current.outfit))current.outfit='casual'
     for(const {o,far,role} of parts){
       if(!['shirt','pants','arms','collarskin','legs','shoulders'].includes(role))continue
+      const build=o.morphTargetDictionary?.body_build
+      if(build!=null)o.morphTargetInfluences[build]=T.MathUtils.clamp(Number(current.build)||0,-.66,1)
       for(const cut of Object.keys(outfits)){
         const i=o.morphTargetDictionary?.['outfit_'+cut]
         if(i!=null)o.morphTargetInfluences[i]=Number(current.outfit===cut)
@@ -976,7 +1030,10 @@ export async function loadHuman(who,look={},options={}){
       const skin=skinParts.get(id)
       if(!skin){
         // The maps of the distant arms share a neutral midtone of sRGB 212.
-        if(portrait&&['arms','legs','shoulders'].includes(roleOf(m)))m.color.set(skinTone()).multiplyScalar(m.map ? .96/.6584 : 1)
+        if(m.userData.studioMap){
+          const ref=new T.Color(fit.skin.face),tone=new T.Color(skinTone())
+          m.color.setRGB(tone.r/ref.r,tone.g/ref.g,tone.b/ref.b)
+        }else if(portrait&&['arms','legs','shoulders'].includes(roleOf(m)))m.color.set(skinTone()).multiplyScalar(m.map ? .96/.6584 : 1)
         else tint(m,current,who)
         continue
       }
@@ -984,11 +1041,27 @@ export async function loadHuman(who,look={},options={}){
       const next=makeSkin(skin.src,skin.role)
       if(!next)continue
       skin.tone=current.skin
-      for(const mesh of skin.meshes){mesh.material=next;bindFibres(mesh,muscles.values)}
+      for(const mesh of skin.meshes){
+        mesh.material=next
+        bindFibres(mesh,muscles.values)
+        atlases.get(mesh)?.refresh()
+      }
       materials.set(id,next)
       if(m!==next)m.dispose()
     }
     for(const p of attached)p.setLook?.(current)
+    // Earlier studio installs may still have the previous portrait's swatch.
+    // Translate the host's custom tint to the colour of the actual head2 map.
+    if(fit?.skin&&swatches[who]){
+      const old=new T.Color(swatches[who]),fresh=new T.Color(fit.skin.face)
+      const ratio=new T.Color(old.r/fresh.r,old.g/fresh.g,old.b/fresh.b)
+      const portraits=new Set(portrait?.meshes?.map(o=>o.material))
+      const custom=current.skin!==looks[who==='nia'?'Nia':'Leo'].skin
+      for(const m of portraits)if(m?.userData.eggTint){
+        if(custom)m.userData.eggTint.value.copy(ratio)
+        else m.userData.eggTint.value.setScalar(1)
+      }
+    }
     portrait?.setBodySkin?.(materials)
     show()
   }
@@ -1016,10 +1089,12 @@ export async function loadHuman(who,look={},options={}){
   setLook(look)
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
-    update(dt,p,info){settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
+    reuseIdle(value){reuse=value&&detail==='far'},
+    update(dt,p,info){reuse=false;settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info)},
     setDetail(level){
       // The head and hair have their own middle level, even where the body has none.
       if(level===asked)return
+      reuse=false
       asked=level;detail=level==='far'?'far':hasMid&&level==='mid'?'mid':'near';near=detail!=='far'
       for(const p of attached)p.setDetail?.(level)
       show()
@@ -1028,6 +1103,7 @@ export async function loadHuman(who,look={},options={}){
     dispose(){
       if(disposed)return
       disposed=true;root.removeFromParent()
+      for(const atlas of atlases.values())atlas.dispose()
       for(const m of materials.values())m.dispose()
       for(const p of attached)p.dispose?.()
       for(const s of new Set(skeletons.values()))s.dispose()

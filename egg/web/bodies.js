@@ -21,14 +21,41 @@ export function bodyPose(p,k){
 // Resolve appearance locally so old saves and joining viewers agree. Leave
 // named sliders from the host intact and give additional residents a seed.
 export function residentLook(name,look){
-  if(name==='Leo'||name==='Nia'||look.face!=null)return look
+  if(name==='Leo'||name==='Nia')return look
   let seed=17
   for(const ch of name)seed=Math.imul(seed^ch.codePointAt(0),16777619)
   const face=Array.from({length:12},()=>{
     seed=Math.imul(seed,1664525)+1013904223|0
     return (seed>>>0)/4294967296
   })
-  return {...look,face}
+  // A body is an instance property. Name-based defaults survive reconnects
+  // and never overwrite a choice made in the studio.
+  const build=look.build??(face[2]*1.62-.64)
+  return {...look,face:look.face??face,build}
+}
+export function residentSize(who,look,size=1){
+  const height=who==='leo'?1.80:1.68
+  const metres=Number(look.height)||height*size
+  return Math.min(1.95,Math.max(1.55,metres))/height
+}
+const looseCurl=Object.freeze({thumb:.068,index:.057,middle:.1,ring:.153,pinky:.199})
+export function looseHands(p){
+  // Keep a pose hint below every intentional input, including individual fingers.
+  let motor=p.motor
+  for(const side of ['left','right']){
+    const m=motor?.[side]
+    const curl=m?.curl
+    // The motor also reports its neutral spread as a proportional five-finger
+    // curl. Only this idle pattern can yield to the fitted hand.
+    const free=curl&&curl.middle>0&&m.busy===false&&!m.load&&!m.effort&&
+      Math.abs(curl.middle*.76-curl.index)<.001&&Math.abs(curl.middle*1.48-curl.pinky)<.001
+    if(m?.busy||curl&&!free||m?.fingers||m?.contact||m?.keyed||m?.support||p.held||p.heldLeft||
+       p.motor?.instrument||p.gesture?.[side]||p.goals?.[side]||p.brace||p.joints&&
+       Object.keys(p.joints).some(k=>k.startsWith(side)))continue
+    if(motor===p.motor)motor={...motor}
+    motor[side]={...m,curl:looseCurl,spread:m?.spread??.115}
+  }
+  return motor===p.motor?p:{...p,motor}
 }
 export function createBodies(scene,{quality='high',prepare}={}){
   const all=new Map()
@@ -41,6 +68,8 @@ export function createBodies(scene,{quality='high',prepare}={}){
     look=residentLook(name,look)
     const who=bodyOf(name,look),o=all.get(name)||{}
     o.look=look
+    o.phase??=all.size%3
+    o.size=null
     if(o.who===who){
       if(o.body?.who===who)o.body.setLook(look)
       return o.pending
@@ -92,18 +121,44 @@ export function createBodies(scene,{quality='high',prepare}={}){
     update(name,p,avatar,{on,t,dt,alive,s,mouth}){
       const o=all.get(name);if(!o)return
       dress(o,avatar,!!(on&&o.body));if(!o.real)return
-      const size=avatar.size||1,info={t,dt,alive,s,name,mouth:mouth||null}
-      let q=bodyPose(p,size)
+      const size=residentSize(o.body.who,o.look,avatar.size||1)
+      // Stagger distant idle rigs. A step, working grip, new stance, sound
+      // or camera cut always receives the current frame.
+      const idle=o.distant&&alive&&dt>0&&!p.action&&!p.held&&!p.heldLeft&&!mouth&&
+        !p.motor?.left?.busy&&!p.motor?.right?.busy&&!p.motor?.drive&&
+        p.x===o.x&&p.z===o.z&&p.y===o.y&&p.yaw===o.yaw&&size===o.size
+      if(idle&&Math.floor(t*60+o.phase)%3&&o.elapsed+dt<.05){
+        o.elapsed+=dt
+        o.body.reuseIdle(true)
+        return
+      }
+      o.body.reuseIdle(false)
+      dt+=o.elapsed||0
+      o.elapsed=0;o.x=p.x;o.y=p.y;o.z=p.z;o.yaw=p.yaw;o.size=size
+      const info={t,dt,alive,s,name,mouth:mouth||null}
+      let q=looseHands(bodyPose(p,size))
       const g=q.face?.gaze,at=g?.peer&&this.eyes(g.peer,o.body.root.position.clone())
       if(at)q={...q,face:{...q.face,gaze:{...g,point:at}}}
-      o.body.root.scale.setScalar(size);o.motion.update(q,info);o.face.update(q,info);o.soft.update(dt,q,info);o.body.update(dt,q,info)
+      o.body.root.scale.setScalar(size)
+      o.motion.update(q,info)
+      // Moving feet and working hands need a full-rate solve. Small secondary
+      // motions on the far mesh can share a slower, staggered clock.
+      const auxiliary=(o.deferred||0)+dt
+      if(o.distant&&alive&&!mouth&&!p.held&&!p.heldLeft&&
+         !p.motor?.left?.busy&&!p.motor?.right?.busy&&Math.floor(t*60+o.phase)%3&&auxiliary<.05){
+        o.deferred=auxiliary
+        return
+      }
+      o.deferred=0;info.dt=auxiliary
+      o.face.update(q,info);o.soft.update(auxiliary,q,info);o.body.update(auxiliary,q,info)
     },
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
     view(name,avatar,camera,{head,many}){
       const o=all.get(name);if(!o?.real)return
       o.body.root.visible=avatar.root.visible;o.body.setHead?.(head)
-      const distance=camera.position.distanceTo(o.body.root.position)
-      o.body.setDetail(many>4||distance>8?'far':distance>3.6?'mid':'near')
+      const range=camera.position.distanceTo(o.body.root.position)
+      o.distant=many>8&&range>6.5
+      o.body.setDetail(many>8||range>8?'far':many>4||range>3.6?'mid':'near')
     },
     hide(name){const o=all.get(name);if(o?.body)o.body.root.visible=false},
     dispose(){for(const n of [...all.keys()])drop(n)}}

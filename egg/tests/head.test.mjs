@@ -9,29 +9,49 @@ import {collarUV,farMotion,fitFrames,oralAperture} from '../web/head.js'
 import {look} from '../web/cast.js'
 import {proportions} from '../web/headlook.js'
 
-// UV seams duplicate vertices. Weld by position and count each side of
-// every edge incident to the body ring. Only its 48 rim edges are open.
-function joinedNeck(g,bin,p){
+// Head2 ends at a 48-point ring. Weld UV duplicates and check both
+// boundary cycles. The matching body edge is exercised in body.test.mjs.
+function collar(g,bin,p,name){
   const view=i=>g.bufferViews[g.accessors[i].bufferView].byteOffset
   const pos=view(p.attributes.POSITION),idx=view(p.indices)
   assert.equal(g.accessors[p.indices].componentType,5123)
   const points=Array.from({length:g.accessors[p.attributes.POSITION].count},(_,i)=>
     [0,4,8].map(o=>Math.round(bin.readFloatLE(pos+i*12+o)*1e6)))
-  const ring=points.slice(-48).map(String),edges=new Map()
-  const keyOf=(a,b)=>[String(a),String(b)].sort().join('|')
-  const rim=new Set(ring.map((p,i)=>keyOf(p,ring[(i+1)%48])))
-  assert.equal(rim.size,48)
+  const edges=new Map()
   for(let i=0;i<g.accessors[p.indices].count;i+=3){
     const tri=[0,2,4].map(o=>points[bin.readUInt16LE(idx+i*2+o)])
     for(let j=0;j<3;j++){
       const a=tri[j],b=tri[(j+1)%3]
-      if(!ring.includes(String(a))&&!ring.includes(String(b)))continue
-      const key=keyOf(a,b)
+      const key=[String(a),String(b)].sort().join('|')
       edges.set(key,(edges.get(key)||0)+1)
     }
   }
-  for(const edge of rim)assert.equal(edges.get(edge),1,edge)
-  for(const [edge,count] of edges)if(!rim.has(edge))assert.equal(count,2,edge)
+  assert.ok(edges.size>500)
+  const border=new Map()
+  for(const [edge,count] of edges){
+    if(count===2)continue
+    assert.equal(count,1,edge)
+    const [a,b]=edge.split('|')
+    for(const [x,y] of [[a,b],[b,a]])border.set(x,[...border.get(x)||[],y])
+  }
+  for(const adjacent of border.values())assert.equal(adjacent.length,2)
+  const ring=points.slice(-48).map(String)
+  assert.equal(new Set(ring).size,48)
+  for(const [i,a] of ring.entries())assert.ok(border.get(a).includes(ring[(i+1)%48]))
+  assert.equal(Math.min(...points.map(p=>p[1])),name==='nia'?1461000:1472000)
+  const open=new Set([...edges.keys()].filter(k=>edges.get(k)===1))
+  for(const [i,a] of ring.entries())open.delete([a,ring[(i+1)%48]].sort().join('|'))
+  for(const m of g.meshes){
+    if(!m.name.startsWith('Near_')||m.name==='Near_Neck')continue
+    const face=m.primitives[0],o=view(face.attributes.POSITION),i=view(face.indices)
+    const keys=Array.from({length:g.accessors[face.attributes.POSITION].count},(_,v)=>
+      [0,4,8].map(k=>Math.round(bin.readFloatLE(o+12*v+k)*1e6)).join())
+    for(let j=0;j<g.accessors[face.indices].count;j+=3){
+      const tri=[0,2,4].map(k=>keys[bin.readUInt16LE(i+j*2+k)])
+      for(let k=0;k<3;k++)open.delete([tri[k],tri[(k+1)%3]].sort().join('|'))
+    }
+  }
+  assert.equal(open.size,0,'all upper neck edges meet the head')
 }
 
 for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
@@ -49,7 +69,7 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
     else {far+=count/3;assert.equal(targets.length,0)}
     if(m.name==='Near_Neck'){
       far+=count/3
-      joinedNeck(g,bin,p)
+      collar(g,bin,p,name)
       assert.ok(Math.abs(g.accessors[p.attributes.POSITION].min[1]-(name==='nia'?1.461:1.472))<1e-6)
       assert.ok(!Object.keys(m.extras.eggDeformations||{}).some(k=>k.startsWith('outfit_')))
       bytes+=Math.max(0,28-targets.length)*16*n

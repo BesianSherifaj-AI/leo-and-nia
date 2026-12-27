@@ -80,15 +80,6 @@ def build(folder,who,out):
         levels.append(split(d,level,w,J,{k:delta[ix] for k,delta in shapes.items()}))
     near,mid,far=levels
     fibres.bake(who,near,J)
-    # A compression hem constrains the surface underneath. A common falloff
-    # at every copy also prevents a fibre field from everting the folded edge.
-    interface=np.intersect1d(near['Arms']['source'],near['Shirt']['source'])
-    from scipy.spatial import cKDTree
-    distance=cKDTree(d['p'][interface]).query(d['p'])[0]
-    for item in near.values():
-        fade=weights3.ramp(distance[item['source']],.006,.034)
-        fade[item['ring']]=0
-        for v in item['gpu'].values():v[:,:3]*=fade[:,None]
     for tier in levels:
         cloth=tier['Shirt'];cloth.setdefault('gpu',{})['_SHORTS']=cloth['shorts']
     dest=out/f'body-{who}.glb'

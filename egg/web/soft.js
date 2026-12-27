@@ -67,6 +67,7 @@ function torsoDepth(shirt,neck,rootInv){
 
 export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
   const springs=[],parents=new Set(),strands=[]
+  const studio=meshes.some(m=>m.geometry?.attributes?._shorts)
   function include(node){
     if(!node||node===root||parents.has(node))return
     include(node.parent)
@@ -135,15 +136,19 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
     const waist=rest.pelvis.at.y
     const pants=find('pants')
     layer('hip',pants,bones.pelvis,pair(.168,waist-.05,-.018),vec().set(.066,.084,.115))
-    // Outfits and bodies differ in waist height. Use the actual top ring,
-    // ignoring the expanded bounds of clothing morphs, to pin the seam.
+    // Studio stores shorts and tank on one mesh. Fit the moving strip
+    // above the waistband, including the character's lateral weight shift.
     let seam=waist
-    if(pants){
-      const pos=pants.geometry.attributes.position,point=vec()
-      const toRoot=new Matrix4().multiplyMatrices(rootInv,pants.matrixWorld)
-      for(let i=0;i<pos.count;i++)seam=Math.max(seam,point.fromBufferAttribute(pos,i).applyMatrix4(toRoot).y)
+    const shorts=shirt?.geometry.attributes._shorts,lower=shorts?shirt:pants
+    if(lower){
+      const pos=lower.geometry.attributes.position,point=vec()
+      const toRoot=new Matrix4().multiplyMatrices(rootInv,lower.matrixWorld)
+      for(let i=0;i<pos.count;i++)if(!shorts||shorts.getX(i)>.5)
+        seam=Math.max(seam,point.fromBufferAttribute(pos,i).applyMatrix4(toRoot).y)
     }
-    layer('cloth',shirt,bones.spine_01,pair(.098,seam+.037,-.012),vec().set(.127,.035,.21))
+    const hem=pair(.098,seam+.037,-.012)
+    if(shorts)for(const c of hem)c.x+=rest.pelvis.at.x
+    layer('cloth',shirt,bones.spine_01,hem,vec().set(.127,.035,.21))
   }
 
   const head=bones.head,headInv=new Matrix4(),skull=vec(),neck=vec()
@@ -316,7 +321,10 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
           target=!support||p.air||p.seatContact||p.ride||p.ground&&measured==null?0:unit(s.calf?calf:thigh)
         }
         s.drive+=((rebase?1:tighten)*(target-s.drive))
-        const radial=1+(s.arm?.058:s.calf?.024:.035)*s.drive
+        // The Studio thigh carries proximal twist with up to 64% weight.
+        // Its fibres already provide the bulge. Preserve a small volume-
+        // conserving contraction without dragging the shorts up the hip.
+        const radial=1+(s.arm?.058:s.calf?.024:studio?.012:.035)*s.drive
         s.bone.scale.setScalar(radial).setComponent(s.axis,1/(radial*radial))
       }
       // Contraction changes both stiffness and damping (Wakeling & Nigg,
@@ -348,7 +356,10 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
         s.offset.set(0,gravity/k,0).applyMatrix3(inverse).add(s.x).clampLength(0,s.limit).applyMatrix3(s.toMesh)
       }else if(s.hair)s.x.clampLength(0,s.limit)
       else{
-        const offset=s.bone.position.copy(s.x)
+        // The Studio bind already includes gravity. Subtract the static
+        // equilibrium in the moving frame, retaining acceleration and impact.
+        const offset=studio?s.bone.position.set(0,gravity/k,0).applyMatrix3(inverse).add(s.x)
+          :s.bone.position.copy(s.x)
         if(s.tidal)offset.addScaledVector(s.tidal,volume)
         offset.clampLength(0,s.limit).add(s.bind)
       }
