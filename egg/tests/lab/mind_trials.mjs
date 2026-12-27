@@ -187,7 +187,7 @@ async function trial(id){
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
   const built=(...roles)=>roles.every(role=>s.forms?.some(f=>f.by===n&&f.role===role))
-  const proof={drive:i?s.things[0].passenger===n:has('ride')&&s.things[0].horn>0&&has('off'),face:calls.some(q=>q.reply?.express?.length),shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+  const proof={drive:i?s.things[0]?.passenger===n:has('ride')&&s.things[0]?.horn>0&&has('off'),face:calls.some(q=>q.reply?.express?.length),shed:built('room','window','door'),bridge:built('bridge')&&s.forms.some(f=>f.role==='bridge'&&Math.hypot(f.x-17,f.z-8)<2),tower:built('tower','stairs'),street:built('street','lights'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     pcnotes:s.pc?.users?.['@'+n]?.files.some(f=>f.type==='text'&&f.path==='Roof'&&/glass/i.test(f.text)&&/oak/i.test(f.text))||false,

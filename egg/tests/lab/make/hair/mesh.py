@@ -28,6 +28,9 @@ def surface(path, role):
             if role.lower() == 'head':
                 # Both halves of the face and the scalp share a bind frame.
                 if name.startswith('far') or label not in ('head','scalp'):continue
+            elif role.lower() == 'shirt':
+                # The sleeveless base leaves part of the shoulders exposed.
+                if name.startswith(('mid','far')) or label not in ('shirt','shoulders'):continue
             elif role.lower() not in (label,name):
                 continue
             if 'indices' in p:
@@ -42,7 +45,7 @@ def surface(path, role):
                 choices.append((points, array(p['indices'], 1).reshape(-1, 3)))
     if not choices:
         raise ValueError(f'{path} has no {role} material. Supply --material with the new skin material name.')
-    if role.lower()!='head':return max(choices, key=lambda pair: len(pair[0]))
+    if role.lower() not in ('head','shirt'):return max(choices, key=lambda pair: len(pair[0]))
     points, faces = [], []
     offset = 0
     for xyz, tri in choices:

@@ -2,7 +2,7 @@
 import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {skinMaterial,eyeMaterial} from './skin.js'
-import {whiskers} from './whiskers.js'
+import {whiskers,browFinish} from './whiskers.js'
 import {looks} from './cast.js'
 
 const cache=new Map()
@@ -86,6 +86,7 @@ function material(src,quality,stubble){
     dst=m.clone()
     if(name==='Brow'||name==='Lash'){
       dst.side=T.DoubleSide;dst.alphaTest=0;dst.roughness=.77
+      if(name==='Brow')browFinish(dst)
     }else{
       dst.roughness=name==='Teeth'?.32:.41
       if(name==='Teeth'){
@@ -290,6 +291,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
     for(const [name,m] of materials){
       m.userData.identity.set(v.slice(0,8))
       m.userData.maturity.value=Math.max(0,v[8])
+      if(name==='Brow'||name==='Whiskers')m.color.set(name==='Brow'?0x392720:0x38261e).lerp(new T.Color(next.roots||next.hair||native.hair),.19)
       if(!skin.has(name))continue
       m.userData.variation.set([Math.max(0,v[8]),v[10],v[11],0])
       m.color.setScalar(1)

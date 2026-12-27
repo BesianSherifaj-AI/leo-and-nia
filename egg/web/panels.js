@@ -46,17 +46,17 @@ export function createPanels(app){
     let drawn='',names=''
     bind(()=>{
       const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},'Everybody'),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
-      const low=log.scrollHeight-log.scrollTop-log.clientHeight<90
+      const low=()=>log.scrollHeight-log.scrollTop-log.clientHeight<90
       if(chat.view==='talk'){
         const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.from===chat.from||m.channel===chat.from||m.from==='You'&&(!m.to||m.to.includes(chat.from))).slice(-160),id='t'+chat.from+rows.at(-1)?.id+rows.length
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?rows.map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other'),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'to '+m.channel+', private':'private'):'to '+m.to),m.text)})
+        if(id===drawn)return;drawn=id;const follow=low()
+        log.replaceChildren(...rows.length?rows.map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)})
           :[h('div.empty',null,'Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.')])
-        if(low||rows.at(-1)?.from==='You')log.scrollTop=log.scrollHeight
+        if(follow||rows.at(-1)?.from==='You')log.scrollTop=log.scrollHeight
       }else{
         const rows=(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from),id='e'+chat.from+rows.at(-1)?.id
-        if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?rows.map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)):[h('div.empty',null,'Nothing has happened yet.')]);if(low)log.scrollTop=log.scrollHeight
+        if(id===drawn)return;drawn=id;const follow=low()
+        log.replaceChildren(...rows.length?rows.map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)):[h('div.empty',null,'Nothing has happened yet.')]);if(follow)log.scrollTop=log.scrollHeight
       }
     })
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
@@ -268,8 +268,8 @@ export function createPanels(app){
   // ---------- Streaming ----------
   make.stream=c=>{
     const st=()=>app.status()||{},a=()=>st().audience||{state:'off'}
-    const url=h('input',{readOnly:true,'aria-label':'Stream link'});url.readOnly=true;url.onfocus=()=>url.select();c.bind(()=>{if(st().liveUrl)url.value=st().liveUrl})
-    const copy=button('Copy link',async()=>{try{await navigator.clipboard.writeText(url.value);app.toast('Link copied. Paste it into an OBS Browser source.')}catch{url.select();app.toast('Press Ctrl+C to copy the link.')}},'main')
+    const url=note('Local viewer link'),copy=button('Copy link',()=>app.copyStream(), 'main')
+    c.bind(()=>{copy.disabled=!st().liveUrl})
     const seen=h('p.note');c.bind(()=>{const n=st().windows?.stream||0;text(seen,n?n+(n===1?' stream window is':' stream windows are')+' connected.':'No stream window is connected yet.')})
     const channel=h('input',{placeholder:'Your channel name',autocomplete:'off','aria-label':'Twitch channel'}),join=h('button',null,'Connect'),form=h('form.row',null,channel,join),state=h('p.note')
     form.onsubmit=async e=>{e.preventDefault();try{await room.api('chat',{channel:a().state!=='off'?'':channel.value})}catch(x){app.toast(x.message)}app.poll()}
