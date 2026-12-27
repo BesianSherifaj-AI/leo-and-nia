@@ -146,7 +146,7 @@ export function release(s,who){
   }
 }
 // A new machine does nothing until somebody moves a control. That is no fault of its wires.
-export function untouched(t){
+export function untouched(t,held=false){
   const c=(t.parts||[]).filter(p=>controls.has(p.kind)),tap=(t.parts||[]).find(p=>!controls.has(p.kind)&&handled(t,p))
   // A control that steers nothing yet is said so, moving it would do nothing.
   const pins=(p,dir)=>Object.entries(partSpec(p).ports).filter(([,q])=>q.type==='signal'&&q.dir===dir).map(([k])=>p.id+'.'+k)
@@ -155,8 +155,8 @@ export function untouched(t){
     const free=(t.parts||[]).filter(p=>p.kind!=='chip').flatMap(p=>pins(p,'in')).find(q=>!wired.has(q))||'ID.in'
     return '. '+loose.id+' is wired to no other part, so moving it does nothing yet. A wire is added in the workshop, for example: wire '+pins(loose,'out')[0]+' '+free+'; test; save; build'
   }
-  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(sticks.has(c[0].kind)?'{x:0,y:1}':1):
-    tap?'. '+tap.id+' has a handle of its own, now at '+restsAt(tap)+' (0 closed, 1 open): own steps, control, thing '+t.id+', part '+tap.id+', value '+(restsAt(tap)>0?0:1):''
+  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: '+(held&&!sticks.has(c[0].kind)?'set '+t.id+'.'+c[0].id+' 1 here in the workshop, or ':'')+'own steps, control, thing '+t.id+', part '+c[0].id+', value '+(sticks.has(c[0].kind)?'{x:0,y:1}':1):
+    tap?'. '+tap.id+' has a handle of its own, now at '+restsAt(tap)+' (0 closed, 1 open): '+(held?'set '+t.id+'.'+tap.id+' '+(restsAt(tap)>0?0:1)+' here in the workshop, or ':'')+'own steps, control, thing '+t.id+', part '+tap.id+', value '+(restsAt(tap)>0?0:1):''
 }
 export function controlOf(s,t,p){
   const at=s.work?.devices?.[t.id]?.controls?.[p.id]

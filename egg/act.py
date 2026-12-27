@@ -696,7 +696,7 @@ def request(kind, c):
             return ability_model.request(c, one, words)
         chips = names_(c, "chips")
         pc = c.get("computer") or {}
-        does = ["run", "build it", "save it", "open app", "stand" if pc.get("seated") else "sit"]
+        does = ["run", "build it", "save it", "open app", "stand up" if pc.get("seated") else "sit"]
         if chips:
             does.append("put it on the chip")
         if c.get("files"):

@@ -173,7 +173,16 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
       const o=pick(a,kw,['kind','x','y','z','facing','data']);set(kind(o.kind),at(o.x,ROOM.w,'x'),at(o.y,ROOM.h,'y'),at(o.z,ROOM.d,'z'),facing(o.facing),Math.round(Number(o.data)||0));return null},
     fill:(a,kw)=>{a=second(a);if(kw?.from_||a[0]&&typeof a[0]==='object')return world.place(a,kw);const o=pick(a,kw,['kind','x1','y1','z1','x2','y2','z2','hollow','facing','data']);return area(kind(o.kind),[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2],!!o.hollow,facing(o.facing),Math.round(Number(o.data)||0))},
     clear:(a,kw)=>{
-      const o=pick(a,kw,['x1','y1','z1','x2','y2','z2']);area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])
+      const o=pick(a,kw,['x1','y1','z1','x2','y2','z2'])
+      // Clearing what is empty already changes nothing. Say so, or it is tried again and again.
+      const from=[at(o.x1,ROOM.w,'x'),at(o.y1,ROOM.h,'y'),at(o.z1,ROOM.d,'z')],to=[at(o.x2??o.x1,ROOM.w,'x'),at(o.y2??o.y1,ROOM.h,'y'),at(o.z2??o.z1,ROOM.d,'z')],see=observe()
+      let stands=false
+      for(let y=Math.min(from[1],to[1]);y<=Math.max(from[1],to[1])&&!stands;y++)for(let z=Math.min(from[2],to[2]);z<=Math.max(from[2],to[2])&&!stands;z++)for(let x=Math.min(from[0],to[0]);x<=Math.max(from[0],to[0]);x++)if(see.at(x,y,z)){stands=true;break}
+      if(!stands&&!told.has('empty 3')){
+        told.add('empty '+[1,2,3].find(i=>!told.has('empty '+i)))
+        print('Already empty, no block stands at '+['x','y','z'].map((n,i)=>n+' '+(from[i]===to[i]?from[i]:Math.min(from[i],to[i])+'..'+Math.max(from[i],to[i]))).join(', ')+'.')
+      }
+      area('',[o.x1,o.y1,o.z1,o.x2,o.y2,o.z2])
       // Shapes are not cells. Say which ones still stand there and how they go.
       if(site&&!told.has('shapes')){
         const a1=[o.x1,o.y1,o.z1].map(Number),b1=[o.x2??o.x1,o.y2??o.y1,o.z2??o.z1].map(Number),lo=a1.map((v,i)=>Math.min(v,b1[i])),hi=a1.map((v,i)=>Math.max(v,b1[i])+1)

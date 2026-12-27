@@ -1,4 +1,4 @@
-import {partHelp} from '../web/workshopHelp.js'
+import {partHelp,workshopHelp} from '../web/workshopHelp.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,enqueue,tick} from '../web/engine.js'
@@ -185,7 +185,7 @@ async function session(commands,task='Make a game'){
     random:()=>.4,engaged:()=>false,changed(){},speak(){}})
   life.order('Leo',{text:task,steps:[{do:'start',activity:'computer',idea:task}],fin:false})
   for(let i=0;i<6000&&seen.length<=commands.length;i++){tick(s,.05);life.step();await null;await null}
-  return seen.slice(1).map(c=>[c.app,c.done.at(-1)])
+  return seen.slice(1).map(c=>[c.app,c.done.at(-1),c.done,c.computer?.seated])
 }
 test('a program that runs, stops or answers a key says so, and never both',async()=>{
   const game='screen.size(320,180)\ndef frame(dt):\n    screen.clear("navy")\n    screen.circle(80 if key("left") else 160,90,8,"gold")'
@@ -743,4 +743,31 @@ test('line numbers mean the sheet as shown, also next to lines added with +',()=
   assert.deepEqual(lines('revise; + add b battery; + power b p; 5 test',old),['new assembly v','add t tank','add p pump','fit t.outlet p.inlet','add b battery','power b p','test','save','build'])
   assert.deepEqual(lines('revise; + stand; 4; 3 add q pump',old),['new assembly v','add t tank','add q pump','stand','test','save','build'])
   assert.throws(()=>sheet(lines('new assembly v; add t tank; add b battery; wire b.plus t.outlet'),null,{},[]),/Line 4 .*b\.plus \(power out\) cannot connect to t\.outlet \(water out\)\. Water openings only join water openings/)
+})
+test('several helps come at once, and a machine in the hand tells its short lever command, which works',()=>{
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  for(const t of ['help lever; help motor; help battery','help lever\nhelp motor']){
+    const r=makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:t}]}});assert.equal(r.request.name,'workshop')
+    assert.match(openApp(s,'Leo','workshop',r.request.program),/^lever ·[^]*\nmotor ·/)
+  }
+  assert.equal(workshopHelp('help lever; add l lever'),undefined)
+  const t={id:'t1',v:2,name:'cart',what:'',size:'hand',by:'Leo',done:3,parts:[{id:'fr',kind:'frame',at:[0,0,0],rot:[0,0,0]},{id:'l',kind:'lever',at:[0,.1,0],rot:[0,0,0]},{id:'m',kind:'motor',at:[0,-.1,0],rot:[0,0,0]}],links:[{a:'l.out',b:'m.in'}]}
+  s.things.push(t);s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
+  const told=untouched(t,true),short=/To try it: (set \S+ \S+) here in the workshop, or own steps, control/.exec(told)?.[1];assert.equal(short,'set t1.l 1')
+  assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:short}]}}).action,{op:'control',thing:'t1',part:'l',value:1})
+})
+test('clearing what is empty already is told with its place, a full box is not',()=>{
+  const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40}
+  put(s,site.x+4,0,site.z+4,'stone')
+  assert.match(runProgram(s,'Leo','remove(19,0,22,20,0,22)',{site}).out,/Already empty, no block stands at x 19\.\.20, y 0, z 22\./)
+  assert.doesNotMatch(runProgram(s,'Leo','clear(3,0,3,5,2,5)',{site}).out,/Already empty/)
+  assert.equal(runProgram(s,'Leo','for i in range(9): clear(20+i,0,22)',{site}).out.match(/Already empty/g).length,3)
+})
+test('a built machine keeps what the check noticed, and standing up is not the test stand',async()=>{
+  const text='new assembly wet; add t tank 0 0.5 0; add v valve 0 0.2 0; add s sprinkler 0 -0.1 0; add p pipe on t bottom; fit p.out v.in; fit v.out s.in; add b battery 0.3 0.5 0; power b v; test; save; build'
+  const got=await session([{do:'open app',name:'workshop'},{do:'stand up'},{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text}]}}],'Build a sprinkler')
+  assert.deepEqual([got[0][3],got[1][3]],[true,false])
+  assert.match(got[2][2].join('\n'),/Noted while building wet: .*Nothing feeds water into p\.inlet\. Example: fit t\.outlet p\.inlet/)
+  assert.doesNotMatch(got[2][2].join('\n'),/\(optional\)/)
+  assert.match(got[2][1],/Made “wet”/)
 })

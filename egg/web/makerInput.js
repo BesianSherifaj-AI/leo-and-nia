@@ -44,7 +44,7 @@ export function makerInput(s,n,r){
 function ride(s,t){
   if(!t.parts.some(p=>p.kind==='wheel'||p.kind==='tyre'))return []
   const who=Object.keys(s.people).find(n=>s.people[n].held===t.id||s.people[n].heldLeft===t.id),b=s.items[t.id]
-  if(who)return ['it is in '+who+"'s hand, so its wheels touch no floor"]
+  if(who)return ['it is in '+who+"'s hand, so its wheels touch no floor. Own steps, drop, puts it down"]
   const speed=b&&Math.hypot(b.vx||0,b.vz||0)
   return Number.isFinite(speed)?[speed>.02?'it moves at '+speed.toFixed(2)+' metres a second':'it stands still']:[]
 }

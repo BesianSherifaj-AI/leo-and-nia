@@ -688,7 +688,7 @@ const own={
     if(p.held)return act(emptyHand(p,a))
     if(down(p)&&p.seated!=='computer')return act([{op:'stand'}])
     if(!near(p,'computer',.12))return act([{op:'station',target:'computer'}])
-    if(['sit','stand'].includes(a.next?.do)){const op=a.next.do;a.next=null;a.upright=op==='stand';return act([op==='sit'?{op,target:'computer'}:{op}])}
+    if(['sit','stand','stand up'].includes(a.next?.do)){const op=a.next.do.split(' ')[0];a.next=null;a.upright=op==='stand';return act([op==='sit'?{op,target:'computer'}:{op}])}
     // Desk work starts on the chair, as it starts with the steps to get there. Whoever prefers to stand says so.
     if(!a.upright&&!a.typed&&!down(p)&&(a.seats||0)<2&&!Object.entries(s.people).some(([who,q])=>who!==n&&!q.away&&dist(q,p)<.5)){
       a.seats=(a.seats||0)+1;return act([{op:'sit',target:'computer'}])
@@ -753,6 +753,9 @@ function compute(s,n,a,r){
     if(result.job){
       const job=result.job,ops=['hand','table'].includes(job.thing.size)?[{op:'station',target:'fabricator'},job]:[job]
       a.job={text:'build '+job.thing.name,workshop:true,ops}
+      // What the check noticed belongs to the finished machine too, not only to a refusal.
+      const notes=result.text.split('\n').filter(t=>t.trim()&&!/^(?:Checked|Saved|Requested) |\(optional\)/.test(t))
+      if(notes.length)a.log=[...(a.log||[]),'Noted while building '+job.thing.name+': '+notes.join(' ').slice(0,900)].slice(-5)
       return act(ops)
     }
     // A refused sheet leaves the workshop open. Its guide is needed right now.

@@ -211,6 +211,10 @@ function inspect(data,shelf,showSpare=false){
     if(['sprinkler','tap','waterPiston','airPiston'].includes(p.kind)&&!connected.has(p.id+'.inlet'))
       faults.push(fault(p.id,'inlet','dry',p.id+' needs fluid. Connect a pump or tank outlet to '+p.id+'.inlet.'))
   }
+  if(showSpare)for(const p of list)if(['pipe','valve'].includes(p.kind)&&!connected.has(p.id+'.inlet')){
+    const from=list.filter(q=>q!==p&&specs.get(q.id).ports.outlet?.type==='fluid').map(q=>q.id+'.outlet').find(name=>!connected.has(name))
+    faults.push(fault(p.id,'inlet','spare','Nothing feeds water into '+p.id+'.inlet.'+(from?' Example: fit '+from+' '+p.id+'.inlet':'')))
+  }
   if(showSpare&&list.some(p=>motors.has(p.kind)))for(const p of list)if(['wheel','tyre'].includes(p.kind)&&!connected.has(p.id+'.shaft')&&!connected.has(p.id+'.through'))
     faults.push(fault(p.id,'shaft','spare',p.id+' is on no shaft. It rolls freely, no motor turns it.'))
   const nets=powerNets(list,connected,specs,faults)

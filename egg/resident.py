@@ -561,7 +561,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             (("test",) if v2 else ("test","replace"), ("program",), ["program"]),
             (("open a file","mouse","key","display"), ("name",), ["name"]),
             (("open app",), ("name","program"), ["name"] if c.get("app") else []),
-            (("take picture","leave","stand","sit","stop","undo"), ("name",), [])):
+            (("take picture","leave","stand up","sit","stop","undo"), ("name",), [])):
             allowed = [op for op in actions if op in group]
             if allowed:
                 option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}

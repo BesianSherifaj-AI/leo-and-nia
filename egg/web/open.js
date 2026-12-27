@@ -720,7 +720,7 @@ export function open(s,n,p,a,dt,end,k){
       row.done=Math.max(row.done,(isMachine(t)?Math.floor:Math.ceil)(u*row.parts.length))
       if(u<1)return
       row.done=row.parts.length;p.crouch=0;k.rest(p);s.thingRev=(s.thingRev||0)+1
-      if(a.plate){const b=s.items[a.id];delete b.fixed;const full=p.held||p.heldLeft;if(!full)p.held=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(full)return end(true,'Made “'+row.name+'” ('+row.id+'). It stands on the floor beside me, since I hold the '+(byId(s,full)?.name||full)+(isMachine(row)?bench.untouched(row):''));if(p.held===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now'+(isMachine(row)?bench.untouched(row):''))}}
+      if(a.plate){const b=s.items[a.id];delete b.fixed;const full=p.held||p.heldLeft;if(!full)p.held=a.id;else Object.assign(b,{x:p.x-.5,y:.3,z:p.z});if(full)return end(true,'Made “'+row.name+'” ('+row.id+'). It stands on the floor beside me, since I hold the '+(byId(s,full)?.name||full)+(isMachine(row)?bench.untouched(row):''));if(p.held===a.id){k.attach(s,p);return end(true,'Made “'+row.name+'” ('+row.id+'), it is in my hand now'+(isMachine(row)?bench.untouched(row,true):''))}}
       return end(true,'Made “'+row.name+'” ('+row.id+'), '+(isMachine(row)?'assembled'+bench.untouched(row):big?'big enough to ride':'small enough to hold'))
     }
     case 'fire':{
