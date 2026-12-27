@@ -9,6 +9,7 @@ import json
 
 import manual
 import ability_drive
+import ability_arena
 import make
 from hands import INK, CARE, name, number, obj, one, some, words
 from safety import speech, tidy
@@ -221,6 +222,7 @@ def steps_schema(c, *, listed=False):
                     fields[key] = words(96)
         if all(field.get("enum") != [] for field in fields.values()):
             rows.append(obj(do=one([kind]), **fields))
+    ability_arena.answer(add)
     ability_drive.answer(c, add, one, number, some, rides, [p for p in anything if p not in rides])
     if c.get("riding"):
         add("get off")

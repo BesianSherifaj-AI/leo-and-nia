@@ -7,6 +7,7 @@ import {zone} from './nav.js'
 import {blockLabel} from './blockkit.js'
 import {mapLetter,B,cell,index,spot,kinds,palette,buildings,powered,dirs,dirNames,middle,reserved,isSolid} from './grid.js'
 import {cutOff} from './power.js'
+import {arenaInfo} from './arena.js'
 import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
 import {formsIn,frameOf} from './forms.js'
@@ -271,7 +272,7 @@ export function scene(s,n,attention,helpId){
       small.add(name)
       if(edible(s,id))foodNames.push(name)
     }
-    return {controls,attention,where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
+    return {controls,attention,arena:arenaInfo(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',
       feeling:m.feeling||'',goal:m.goal||'',thought:attention.focus?'':m.thought||'',book:(m.book||[]).map(r=>r.text),
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
       people,places:[...places],small:[...small],rides,machines,
@@ -281,7 +282,7 @@ export function scene(s,n,attention,helpId){
       atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
-  return {controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
+  return {arena:arenaInfo(s,n),controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
     holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
@@ -375,6 +376,7 @@ export function compile(s,n,step){
       return job('use '+f.thing.name+(at?' at '+step.at:''),[...(small?take(f.id):[]),{op:'fire',id:f.id,to:at}])
     }
     case 'ride':{const f=find(step.what);if(!f.thing)return {text:'ride',ops:[],result:'There is nothing like that to ride',bad:true};if(p.ride===f.id)return {text:'ride '+step.what,ops:[],result:'Already on it'};up();return job('get on '+f.thing.name,[{op:'ride',id:f.id}])}
+    case 'arena':return job('arena '+step.command.split(' ')[0],[{op:'arena',command:step.command}])
     case 'garage':case 'road':return job(step.do+' '+step.kind,[{...step,op:step.do}])
     case 'passenger':return job('ride beside driver',[{op:'ride',id:find(step.what).thing?.id,to:step.what,passenger:true}])
     case 'drive':return job(step.command||'drive to '+step.to,[{...step,op:'drive',to:step.to?ref(step.to):''}])

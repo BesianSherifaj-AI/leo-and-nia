@@ -113,6 +113,18 @@ export const trees=[]
     if(free(x,z)&&trees.every(t=>Math.hypot(t.x-x,t.z-z)>2.3))trees.push({x,z,h:1.7+rand()*2+(r>30?1:0),k:rand()})
   }
 }
+// Keep every old tree index stable, including those recorded as felled.
+export const arenaSite={x:-11.5,z:-13,near:1.2,about:'outdoor sports arena, mat and games table'}
+landmarks.arena=arenaSite
+for(const t of trees)if(Math.hypot(t.x-arenaSite.x,t.z-arenaSite.z)<9.8){
+  const a=Math.atan2(t.x-arenaSite.x,arenaSite.z-t.z)
+  for(let i=0;i<60;i++){
+    const x=arenaSite.x+10.3*Math.sin(a+i*.17),z=arenaSite.z-10.3*Math.cos(a+i*.17)
+    if(z< -6&&Math.hypot(x,z)>12&&trees.every(q=>Math.hypot(q.x-x,q.z-z)>2.3)&&lots.every(q=>Math.hypot(q.x-x,q.z-z)>6.4)){
+      Object.assign(t,{x,z});break
+    }
+  }
+}
 export const inside=p=>Math.hypot(p.x,p.z)<land.inner+.3&&!(p.z>6.9)
 
 export const seeds=['carrot','potato','tomato','onion','corn','basil','pumpkin','strawberry','sunflower','tulip','lavender']

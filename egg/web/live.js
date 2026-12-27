@@ -4,6 +4,7 @@
 //   voice, piano, effects, music = 0 to 1          cam=auto|wide|the name of a resident
 //   follow=a name: the camera stays with that resident
 //   cam=stage follows the host's lens. stage-full, stage-close or stage-orbit pin it.
+import {createArenaCast} from './arenaStream.js'
 import {showOnStream} from './ink.js'
 import {connect} from './remote.js'
 import {createStageCast} from './stagecast.js'
@@ -32,6 +33,7 @@ const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''
 const stageCast=createStageCast(ui)
+const arenaCast=createArenaCast(ui,cam,Vector3)
 
 const text=(node,value)=>{if(node.textContent!==value)node.textContent=value}
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n}
@@ -145,11 +147,12 @@ function frame(now){
   requestAnimationFrame(frame)
   if(now-last<1000/fps-3)return
   const dt=Math.min(.1,(now-last)/1000);last=now
-  const s=room.view()
-  if(!s.people)return
-  const stage=stageCast.update(s,dt,scene.setShot,q.get('follow')?'follow':cam)
+  const live=room.view()
+  if(!live.people)return
+  const {s,view:arenaView}=arenaCast(live,dt,scene.setShot)
+  const stage=arenaView||stageCast.update(s,dt,scene.setShot,q.get('follow')?'follow':cam)
   const view=stage||(q.get('follow')?'Orbit':cam==='auto'?director.update(s,dt,scene.setShot,Vector3):cam==='wide'?'Orbit':cam)
-  sound.update(s)
+  sound.update(live)
   showOnStream(s.featured)
   const lens=stage||lensOf(s,view,director.subject)
   // The stream has its own cast strip. Orbit labels belong to the studio.

@@ -1,3 +1,4 @@
+import {arenaTick} from './arena.js'
 import {runPace} from './gait.js'
 import {minDuration} from './limits.js'
 import {materialCommand} from './substances.js'
@@ -27,7 +28,7 @@ const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Mat
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
 import {placeCommand} from './plans.js'
 import {isLocked} from './locks.js'
-export const openOps=['garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+export const openOps=['arena','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -37,6 +38,7 @@ const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?clamp(Number(v
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)?{x:clamp(v.x,-land.edge,land.edge),z:clamp(v.z,-land.edge,land.edge),...(Number.isFinite(v.yaw)?{yaw:v.yaw}:{})}:null
 export function openStep(s,a){
   const step={op:a.op,target:'',amount:0}
+  if(a.op==='arena')step.command=text(a.command,220)
   if(a.op==='editor')step.cmd=a.cmd
   const to=point(a.to)||text(a.to??a.target,40);if(to)step.to=to
   if(typeof to==='string'&&s.people[to])step.target=to
@@ -836,6 +838,7 @@ export function openTick(s,dt,k){
   powerStep(s,dt)
   bench.step(s,dt,k)
   vehicleTick(s,dt,k)
+  arenaTick(s,dt,k)
   for(const t of s.things||[])if(!isMachine(t)&&!t.vehicle)drive(s,t,dt,k)
   football(s,dt)
   if(s.spilled?.length)spill(s)

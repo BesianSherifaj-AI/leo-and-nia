@@ -65,6 +65,7 @@ function survey(c,w){
   }
   patch(campfire,3.35,'#d7ff00');patch(landmarks.quarry,4.4,'#baff00')
   patch(landmarks.hilltop,2.2,'#3dff00');patch(boardSpots[1],3.2,'#d1ff00')
+  patch(landmarks.arena,9.5,'#04ffce')
   patch(pond,pond.r+.83,'#71ff00')
   c.fillStyle='#04ff00'
   c.fillRect(pitch.x-pitch.rx-1,pitch.z-pitch.rz-1,2*pitch.rx+2,2*pitch.rz+2)

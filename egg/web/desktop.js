@@ -40,7 +40,7 @@ function documentFor(s,d,app,invalidate){
       return {...doc,at:d.at,title:d.title||q.title||'Untitled',program:q.program||'',output:doc.typing?'':q.text,
         vars:same?m?.vars:{},error:same?m?.error:'',files}
     }
-    case 'games':return {monitor:m,files}
+    case 'games':return {monitor:m,files,league:s.arena?.league}
     case 'workshop':return {view:view(s)}
     case 'files':return {...doc,items:[...files,...(s.gallery||[]).map(f=>({...f,kind:'Drawing'})),...(s.things||[]).map(t=>({...t,kind:'Machine'})),...(s.makes||s.grid?.makes||[]).map(t=>({...t,kind:'Building'})),...(s.libraryIndex||[]),...(s.tune?[{...s.tune,kind:'Music'}]:[])]}
     case 'notes':return {notes:[...(s.notes2||[]),...(doc.notes||[])]}
@@ -66,7 +66,7 @@ export function createDesktop(canvas){
     const q=s.screen,now=clock(s),who=d.by||'',load=activity(s)
     const part=typing?Math.min(typing.text.length,Math.floor((t-d.at)*typing.rate)):0
     const anim=app.fps?Math.floor(t*Math.min(app.fps,30)):0
-    const frame=id==='games'?m?.visual??m?.serial:id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?s.printer?.done:id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:''
+    const frame=id==='games'?m?.visual??(s.arena?.league?JSON.stringify(s.arena.league.rows):m?.serial):id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?s.printer?.done:id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:''
     const body=[id,d.rev,q?.id,frame,part,anim,id==='files'?s.fileIndex?.at(-1)?.at:''].join('/')
     const notice=q?.text&&t>=q.at&&t-q.at<3.5&&!typing&&q.id===d.screen?String(q.text).split('\n')[0].slice(0,42):''
     const bar=[id,who,d.title,now,load,m?.running,notice].join('/')

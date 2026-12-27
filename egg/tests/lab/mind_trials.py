@@ -127,6 +127,8 @@ def main(args):
     if not args.before and any(k.split("-")[0] == "eyes" for k in args.only.split(",")):
         pending.extend(f"eyes-{i}" for i in range(5) if not any(r["id"] == f"eyes-{i}" for r in previous))
     if args.only:
+        if not args.before and any(v.split('-')[0] == 'arena' for v in args.only.split(',')):
+            pending.extend(f"arena-{i}" for i in range(3) if not any(r["id"] == f"arena-{i}" for r in previous))
         if not args.before and any(v.split('-')[0] == 'drive' for v in args.only.split(',')):
             pending.extend(case for case in ['drive-0', 'drive-1'] if not any(r['id'] == case for r in previous))
         pending += [f"face-{i}" for i in range(3) if not any(r["id"] == f"face-{i}" for r in previous)]
