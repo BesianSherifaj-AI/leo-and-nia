@@ -62,7 +62,7 @@ function request(worker,job){
 // The guide bake needs the chosen cut, not a decoded skeleton. Start the
 // two default grooms beside their GLBs and transfer each result only once.
 const pendingGrooms=new Map()
-const guideURL=person=>new URL('./models/hair-'+person+'.bin?v=10',import.meta.url).href
+const guideURL=person=>new URL('./models/hair-'+person+'.bin?v=11',import.meta.url).href
 export function prefetchGroom(person,style){
   const key=person+'/'+style
   const job=reserve().then(async()=>{
@@ -342,15 +342,15 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
             float brow=1.-smoothstep(.32,.84,abs(a));
             float tufts=1.65*sin(24.*a+.7*sin(17.*a))+1.05*sin(46.*a+.4);
             tufts-=2.25*(1.-smoothstep(.025,.16,abs(a)));
-            density=mix(density,smoothstep(.0,16.,mm+fuzz+tufts),brow);
+            density=mix(density,smoothstep(-.6,20.,mm+1.5*fuzz+tufts),brow);
           #else
             float low=1.-smoothstep(-.035,.04,scalpP.y);
-            density*=1.-(.16+.29*low)*side*(1.-smoothstep(1.,34.,mm));
+            density*=1.-(.34+.44*low)*side*(1.-smoothstep(1.,40.,mm));
             float height=scalpP.y+side*(.0031*sin(4.*a+.2)+.0016*sin(9.*a-.62)+.007*tufts);
             #ifdef HIGH_FADE
               density*=smoothstep(-.058,.042,height);
             #else
-              density*=.55+.45*smoothstep(-.059,.010,height);
+              density*=.28+.72*smoothstep(-.044,.035,height);
               float back=smoothstep(.024,.066,-scalpP.z);
               float rise=.56*height+.44*(mm*.00087-.060);
               float taper=smoothstep(-.074,.012,rise);

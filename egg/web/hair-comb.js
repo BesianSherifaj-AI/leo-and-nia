@@ -586,6 +586,14 @@ function trim({n,k,xyz,info}){
 }
 
 export function comb(source,style,headwear){
+  // The portrait banks are combed offline. Keep the base guides for all
+  // variations, including half-up, fade and the other resident's cut.
+  const fit=style==='long'?source.styles.wave:style==='short'?source.styles.crop:null
+  if(fit){
+    const g={...fit,xyz:fit.xyz.slice(),info:fit.info.slice(),fitted:true}
+    if(headwear==='hood'||headwear==='hat')cover(g,headwear==='hood')
+    return g
+  }
   const base=({bob:'long',curly:'long',curls:'short',fringe:'long',part:'short',fade:'short',halfup:'long',ponytail:'bun',tied:'bun',braid:'bun'})[style]||style
   const original=source.styles[base]
   if(!original)throw Error('Unknown cut '+style)
