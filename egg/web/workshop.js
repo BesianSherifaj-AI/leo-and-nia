@@ -432,6 +432,13 @@ function previous(w,n){
   const record=rejected.get(w)?.get(n)
   return record?.rev===(w.drafts[n]?.rev||0)?record:null
 }
+// Sheet text that came as a program, or together with opening the window.
+export function sheetRequest(s,who,text,wish){
+  const last=wish==='save it'?'save':wish==='build it'?'build':''
+  text=String(text).trim().replace(/[;\s]+$/,'')
+  if(last&&!new RegExp('(^|[;\\n])\\s*'+last+'\\b','i').test(text))text+='; '+last
+  return {do:'workshop',workshop:{rev:version(s,who),ops:[{op:'sheet',text}]}}
+}
 // The refused sheet on the screen has numbered lines. Editing them by number
 // gives the whole corrected sheet, ready to be tried again.
 export function editRefused(s,who,name,program){

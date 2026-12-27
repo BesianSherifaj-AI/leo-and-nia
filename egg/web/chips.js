@@ -114,7 +114,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
   const kind=k=>{
     if(k==='air'||k==='')return ''
     const id=resolveBlock(s,k)
-    if(!id)throw Error('there is no block called '+k)
+    if(!id)throw Error('there is no block called '+k+(Object.hasOwn(shapes,k)&&k!=='custom'?'. '+k+' is a shape: shape("'+k+'", x,y,z, w,h,d) with the middle of its base at x,y,z, in blocks':''))
     if(id!==k&&!named.has(k)){print('Used '+blockLabel(id)+' for '+k+'.');named.add(k)}
     return id
   }

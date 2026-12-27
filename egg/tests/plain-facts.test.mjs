@@ -8,8 +8,9 @@ import {createLife} from '../web/life.js'
 import {written,geometry} from '../web/strokes.js'
 import {bareProgram,runProgram} from '../web/chips.js'
 import {musicCommand} from '../web/band.js'
-import {sheet,lines} from '../web/sheet.js'
-import {editRefused,apply as workApply,context} from '../web/workshop.js'
+import {sheet,lines,isSheet} from '../web/sheet.js'
+import {editRefused,sheetRequest,apply as workApply,context} from '../web/workshop.js'
+import {checkBlock} from '../web/blockkit.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
@@ -304,4 +305,32 @@ test('building commands understand the usual spellings and refuse the rest in wo
   assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(2,0,1)').design.cells.size,2)
   assert.equal(run('fill("stone",1,0,1,3,0,1)\nremove(1,0,1,2,0,1)').design.cells.size,1)
   assert.match(run('place("stone",19,4,22,22,22)').error,/place takes one block: kind, x, y, z\. A box of blocks: fill/)
+})
+test('a machine sheet is read wherever it arrives, and nothing else is taken for one',()=>{
+  const text='new assembly lamp; add f frame; add b battery on f top; add l lamp on f top; add s switch on f front; power b l s; wire s.out l.in; test'
+  assert.ok(isSheet(text)&&isSheet('revise; 5 add s switch on f front 0 0.04')&&isSheet('power b l s; test'))
+  for(const python of ['print(2+3)','add = 3','new = 1','power = 3','def add(a,b): return a+b','import math','{"op":"design"}','add(1,2)','# add a wheel'])assert.ok(!isSheet(python),python)
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  assert.match(sheetRequest(s,'Leo',text,'save it').workshop.ops[0].text,/test; save$/)
+  assert.match(sheetRequest(s,'Leo',text+'; build it','build it').workshop.ops[0].text,/build it$/)
+  const r=workApply(s,'Leo',sheetRequest(s,'Leo',text,'save it').workshop)
+  assert.equal(r.ok,true,r.text)
+  assert.match(r.text,/Saved a1 “lamp” by Leo/)
+})
+test('two wheels on one motor: the answer names the parts that can carry both',()=>{
+  const car=['new assembly vehicle','add f frame','add m motor 0 0.08 0','add w wheel 0 0 0.08','add v wheel 0 0 -0.08','fit m.shaft w.shaft']
+  assert.throws(()=>sheet([...car,'fit w.shaft v.shaft']),/w\.shaft already connected to m\.shaft\. .*Parts with two or more shaft pins: .*axle \(a, b\)/)
+})
+test('water words find the water pins, and a face takes two numbers',()=>{
+  const wet=['new assembly wet','add t tank 0 .1 0','add p pump .2 0 0','add v valve .1 0 .1']
+  const links=rows=>sheet([...wet,...rows]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.deepEqual(links(['wire t.out p.in','wire v.in p.out']),['t.outlet p.inlet','v.inlet p.outlet'])
+  assert.throws(()=>sheet([...wet,'add b battery on t top','wire b.plus p.in']),/p\.in/)
+  assert.throws(()=>sheet(['add f frame','add l lamp on f top 0 0.08 0']),/on f top takes two numbers, across and along that face in metres\. This has 3\./)
+})
+test('a roof is a shape, and a name with a version is told why',()=>{
+  const s=createWorld()
+  assert.match(runProgram(s,'Leo','fill("roof",1,0,1,3,0,3)').error,/there is no block called roof\. roof is a shape: shape\("roof", x,y,z, w,h,d\)/)
+  assert.ok(!runProgram(s,'Leo','shape("roof", 20,4,20, 8,3,8)').error)
+  assert.throws(()=>checkBlock(s,{name:'cottage floor v2',form:'slab',material:'stone'}),/save the name “cottage floor v2” with a version in it\. Versions count by themselves/)
 })

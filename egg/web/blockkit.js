@@ -87,7 +87,8 @@ function face(s,raw,base={}){
 }
 export function checkBlock(s,d){
   const name=typeof d?.name==='string'?d.name.trim().replace(/\s+/g,' '):''
-  if(!/^[\p{L}\d][\p{L}\d _'-]{0,31}$/u.test(name)||/ v\d+$/i.test(name))fail('Use 1–32 letters, digits, spaces, hyphens or apostrophes. Leave off the version.')
+  if(/ v\d+$/i.test(name))fail('save the name “'+name+'” with a version in it. Versions count by themselves: the same name again makes the next one.')
+  if(!/^[\p{L}\d][\p{L}\d _'-]{0,31}$/u.test(name))fail('use this name. It takes 1–32 letters, digits, spaces, hyphens or apostrophes.')
   if(resolveBlock(null,name)||['air','head','constructor','prototype'].includes(norm(name)))fail(name+' is already a standard or reserved name.')
   const form=norm(d.form??(d.voxels?'carved':d.ref?'custom':'cube')).replace(/^stairs$/,'stair')
   if(!blockForms.includes(form))fail('Unknown form '+form+'. Choose '+blockForms.join(', ')+'.')
