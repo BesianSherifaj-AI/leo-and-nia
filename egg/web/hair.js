@@ -212,7 +212,10 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
       u.pixels.value=rt?.height||gl.getDrawingBufferSize(screen).y
       u.msaa.value=(rt?rt.samples:gl.getContext().getContextAttributes()?.antialias)?1:0
       const dist=center.setFromMatrixPosition(mesh.matrixWorld).distanceTo(camera.position)/mesh.matrixWorld.getMaxScaleOnAxis()
-      const fade=far||low?1:smooth(dist,6,8)
+      // Bodies switch at eight metres from the feet. The head distance
+      // above is in model space and can still leave hundreds of cards.
+      const bodyFade=dist>5&&head.root?smooth(camera.position.distanceTo(head.root.position),7,7.9):0
+      const fade=far||low?1:Math.max(bodyFade,smooth(dist,6,8))
       if(mesh!==shell){
         // The upper bound applies even to a full-screen face. The last
         // band fades continuously when its instances leave the draw.
@@ -290,7 +293,14 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
           float side=smoothstep(.68,1.36,abs(a));
           float fuzz=2.7*(track.g-.5)+2.1*(strand-.5)+1.4*sin(17.*a+.47)+.8*sin(36.*a);
           float density=smoothstep(.0,12.,mm+fuzz);
-          #ifndef PARTED
+          #ifdef PARTED
+            // Broad, staggered groups still read when the tiny hairs
+            // on the forehead project to less than a pixel.
+            float brow=1.-smoothstep(.32,.84,abs(a));
+            float tufts=1.65*sin(24.*a+.7*sin(17.*a))+1.05*sin(46.*a+.4);
+            tufts-=2.25*(1.-smoothstep(.025,.16,abs(a)));
+            density=mix(density,smoothstep(.0,16.,mm+fuzz+tufts),brow);
+          #else
             float low=1.-smoothstep(-.035,.04,scalpP.y);
             density*=1.-(.16+.34*low)*side*(1.-smoothstep(3.,31.,mm));
             density*=.56+.44*smoothstep(-.058,.007,scalpP.y);
@@ -353,13 +363,23 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
         Object.assign(mat,{transparent:true,depthWrite:false,forceSinglePass:true})
         mat.onBeforeCompile=shader=>{
           shader.uniforms.lockMap={value:locks}
+          shader.uniforms.rootFade=shell.material.uniforms.simplified
           if(draped(style))shader.fragmentShader=hairLight+'\n'+shader.fragmentShader
           shader.vertexShader='attribute vec3 stroke; varying vec3 row;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\nrow=stroke;')
-          shader.fragmentShader='uniform sampler2D lockMap; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+            `#include <begin_vertex>
+            row=stroke;
+            #ifdef PARTED
+              // Leave room on each side of the seam for its pixel filter.
+              if(stroke.z<-.5){
+                transformed.x+=stroke.x*.0023;
+                row.x*=4.;
+              }
+            #endif`)
+          shader.fragmentShader='uniform sampler2D lockMap; uniform float rootFade; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
             float u=row.x*.5+.5;
             vec4 tex=texture2D(lockMap,vec2((mod(max(0.,row.z-1.),8.)+u)*.125,row.y));
             float alpha=1.-smoothstep(.63,1.,abs(row.x));
+            vec2 pixel=fwidth(row.xy);
             if(row.z>8.5){
               float col=row.z-9.+u;
               float taper=smoothstep(.0,1.4,col)*(1.-smoothstep(12.,14.,col));
@@ -369,14 +389,28 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
               outgoingLight=outgoingLight*(.79+.6*tex.r+.44*tex.g)+
                 diffuseColor.rgb*(.30+.30*tex.g+.38*beam);
             }else if(row.z<-.5){
+              // Integrate the narrow part over the pixel, fading out
+              // the root pattern once its period falls below two pixels.
+              float footprint=max(.84,1.62*pixel.x);
+              float overlap=min(row.x+.5*footprint,.83)-max(row.x-.5*footprint,-.83);
+              float phase=row.y*243.+row.x*1.9+1.3*sin(row.y*64.);
+              float detail=1.-smoothstep(.003,.009,pixel.y);
+              float taper=smoothstep(.0,.032,row.y)*(1.-smoothstep(.37,.69,row.y));
+              alpha=max(0.,overlap)/footprint*taper*(.385-.09*detail*sin(phase));
               outgoingLight=vec3(.245,.131,.082)*(.66+.34*alpha);
-              // Broken roots shadow the two edges of the scalp.
-              float hair=.5+.5*sin(row.y*243.+row.x*1.9+1.3*sin(row.y*64.));
-              alpha*=.84-.47*hair*hair-.16*abs(row.x);
             }else if(row.z>.5){
               outgoingLight*=.55+.82*tex.r+.69*tex.g;
-              alpha*=smoothstep(.01,.67,tex.a)*(1.-smoothstep(.53,1.,row.y));
+              // Three staggered rows overlap five or more times. Each
+              // represents a few roots, never an opaque patch of scalp.
+              float resolved=1.-smoothstep(.018,.085,pixel.y);
+              alpha*=smoothstep(.01,.67,tex.a)*(1.-smoothstep(.34,.96,row.y));
+              alpha*=(.032+.087*resolved)*(.29+.71*smoothstep(.0,.35,row.y));
             }else{
+              #ifdef PARTED
+                float footprint=max(.52,1.35*pixel.x);
+                float overlap=min(row.x+.5*footprint,.83)-max(row.x-.5*footprint,-.83);
+                alpha=max(0.,overlap)/footprint;
+              #endif
               alpha*=.76*(1.-smoothstep(.38,1.,row.y));
             }
             #ifdef PARTED
@@ -385,7 +419,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
                 outgoingLight=hairLight(outgoingLight,diffuse,dyeLevel)*.85;
               }
             #endif
-            gl_FragColor=vec4(outgoingLight,alpha);
+            gl_FragColor=vec4(outgoingLight,alpha*(1.-smoothstep(.23,1.,rootFade)));
           `)
         }
       }

@@ -2,6 +2,7 @@
 import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
 import {skinMaterial,eyeMaterial,tintExposedSkin} from './skin.js'
+import {filterHairline} from './hair-shader.js'
 import {whiskers,browFinish} from './whiskers.js'
 import {looks} from './cast.js'
 import {controls,pigments,portraitLook,proportions} from './headlook.js'
@@ -176,6 +177,7 @@ function scalpRoots(m,map){
         float part=y+left*smoothstep(2.,15.,azimuth)*(.54*sin(.28*azimuth)+.28*sin(.83*azimuth));
         vec2 rootUV=(vec2(azimuth-part,azimuth+part)*.70710678+vec2(52.,-21.))/vec2(150.,64.);
         float root=texture2D(rootCoverage,rootUV).r*rootShade.a;
+        ${filterHairline}
         vec3 rootLight=(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse)
           /max(.06*vec3(1.),diffuseColor.rgb);
         vec3 fibre=rootLight*(rootShade.rgb+.012*pow(1.-skinFacing,3.));

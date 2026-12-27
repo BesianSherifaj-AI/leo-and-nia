@@ -1,3 +1,12 @@
+// At a distance the skin's baked baby hairs merge into a dense band
+// underneath the actual fringe. Preserve the sideburns and close view.
+export const filterHairline=`
+  float frontRoots=max(0.,variation.w)*(1.-smoothstep(17.,46.,azimuth));
+  float footprint=max(fwidth(part),fwidth(azimuth));
+  float edge=1.-smoothstep(54.,70.,part+.005*azimuth*azimuth+1.4*sin(.37*skinRest.x));
+  root*=1.-frontRoots*mix(.91*edge*smoothstep(.38,1.16,footprint),.95,smoothstep(1.35,3.1,footprint));
+`
+
 // All visible layers, including the lining under the part, must respond
 // to the same dye. Keep achromatic colours neutral under a coloured lamp.
 export const hairLight=`
