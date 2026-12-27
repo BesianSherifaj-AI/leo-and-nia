@@ -160,7 +160,8 @@ for(const n of ['Leo','Nia']){
       tick(s,1/60)
       assert.ok(gap(prev,pen)<.09,'pen jumped at '+s.time)
       prev={...pen}
-      if(s.skills[n].draw?.ok===1&&pen.z> -3.85)retracted=true
+      // The board is at z -4.1. They stand closer to it while writing.
+      if(s.skills[n].draw?.ok===1&&pen.z> -4.1+.2)retracted=true
       if(count===s.lines.length)continue
       const [u,v,x,y]=s.lines.at(-1)
       assert.ok(Math.hypot(4*(u-x),2*(v-y))<.08)
