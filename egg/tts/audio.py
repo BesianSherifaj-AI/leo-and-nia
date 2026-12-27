@@ -3,8 +3,16 @@ import io
 import wave
 import numpy as np
 from scipy import signal
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
 
 RATE = 24000
+
+
+def clarity(x,amount=.5):
+    """A broad low shelf offsets close-mic bass without thinning unvoiced sounds."""
+    pole=np.exp(-2*np.pi*390/RATE)
+    bass=signal.lfilter([1-pole],[1,-pole],x)
+    return (x-amount*bass).astype(np.float32)
 
 
 def loudness(x, sr=RATE):
@@ -29,11 +37,11 @@ def loudness(x, sr=RATE):
     return float(-.691+10*np.log10(levels[levels>=levels.mean()*.1].mean()))
 
 
-def finish(x,gain=1,tail=False):
+def finish(x,gain=1,tail=False,*,first=True,last=True,normalize=True):
     x=np.array(x,dtype=np.float32,copy=True)
     if not len(x) or not np.isfinite(x).all():
         raise ValueError("Missing or invalid speech samples")
-    x*=min(12,10**((-16-loudness(x))/20))*gain
+    x*=(min(12,10**((-16-loudness(x))/20)) if normalize else 1)*gain
     if tail:
         n=min(len(x),int(.55*RATE))
         x[-n:]*=np.linspace(1,.04,n)**1.25
@@ -43,8 +51,18 @@ def finish(x,gain=1,tail=False):
     fade=min(len(x)//2,round(.004*RATE))
     if fade:
         window=np.sin(np.linspace(0,np.pi/2,fade))**2
-        x[:fade]*=window
-        x[-fade:]*=window[::-1]
+        if first:
+            x[:fade]*=window
+        if last:
+            x[-fade:]*=window[::-1]
+    # The browser resamples the stream. Check between stored samples as well and
+    # duck only the short neighbourhood of an overshoot, leaving ~1.3 dB headroom.
+    if np.max(abs(x))>.48:
+        peaks=abs(signal.resample_poly(x,4,1)).reshape(-1,4).max(axis=1)
+        if peaks.max()>.855:
+            envelope=maximum_filter1d(peaks,241,mode="nearest")
+            limit=uniform_filter1d(.855/np.maximum(.855,envelope),120,mode="nearest")
+            x*=limit
     return x
 
 
@@ -86,7 +104,8 @@ def inflect(x,act,question=False):
         noise=np.random.default_rng(872).standard_normal(spec.shape)+1j*np.random.default_rng(701).standard_normal(spec.shape)
         power=signal.convolve(abs(spec)**2,np.ones((7,1))/7,mode="same")
         _,air=signal.istft(np.sqrt(np.maximum(power,0))*noise,RATE,nperseg=min(480,len(x)),noverlap=min(360,len(x)*3//4))
-        return (.16*x+.84*air[:len(x)]).astype(np.float32)
+        # Keep some of the actual articulation, particularly weak final consonants.
+        return (.47*x+.53*air[:len(x)]).astype(np.float32)
     if not (act.pitch or act.span!=1 or question or act.tail):
         return x
     track=pitch_track(x)
@@ -146,13 +165,15 @@ def mouth_sound(name,base):
     formants=(720,1250,2560)
     if name in ("laugh","giggle"):
         small=name=="giggle"
-        beats=(.018,.177,.34,.487) if small else (.025,.246,.458,.668)
-        phase=np.maximum.reduce([np.maximum(0,1-np.abs((t-a)/(.072 if small else .104)-1))**1.75*(1-.10*i) for i,a in enumerate(beats)])
-        env=phase
-        f*=((1.46 if small else 1.19)+.24*env-.18*u)
+        beats=(.018,.155,.339,.462) if small else (.018,.175,.455,.623)
+        widths=(.122,.168,.116,.17) if small else (.151,.242,.157,.204)
+        levels=(.68,1,.72,.38) if small else (.71,1,.57,.41)
+        pulses=[np.sin(np.pi*np.clip((t-a)/d,0,1)**.79)**2 for a,d in zip(beats,widths)]
+        env=sum(level*p for p,level in zip(pulses,levels))
+        f*=((1.38 if small else 1.07)+.28*env+.13*np.sin(6*u)-.07*u)
         formants=(410,2110,2950) if small else (770,1320,2520)
         breath=.54
-        events=[e for a in beats for e in [(a,12),(a+.033,6 if small else 2),(a+(.135 if small else .176),0)] if e[0]<duration]
+        events=[e for a,d in zip(beats,widths) for e in [(a,12),(a+.027,6 if small else 2),(a+d*.9,0)]]
     elif name in ("hm","hum"):
         f*=1+(.17*np.sin(4.4*u) if name=="hm" else .028*np.sin(3*u))
         formants=(260,1050,2140)

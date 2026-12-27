@@ -12,7 +12,7 @@ export function cameras(s,by){
 }
 export function sendMessage(s,by,to,text){
   if(!services.send)throw Error('Phone service not connected.')
-  if(!text?.trim()||text.length>500||!Object.hasOwn(s.people||{},to))throw Error('Choose a resident and give 1–500 characters.')
+  if(!text?.trim()||text.length>500||to!=='You'&&!Object.hasOwn(s.people||{},to))throw Error('Choose a resident or You and give 1–500 characters.')
   const result=services.send(s,by,[to],text)
   if(result?.ok===false)throw Error(result.text)
   return result?.text||'Sent to '+to+'.'

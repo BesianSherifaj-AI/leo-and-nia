@@ -1,6 +1,7 @@
 // The host sends the same versioned edits as a resident at the desk. The only
 // local state is unfinished input. Geometry and readings come from the worker.
 import {h,group,field,note,row} from './ui.js'
+import {settings} from './machineKit.js'
 import {parts,partSpec,isMachine} from './circuits.js'
 import {drawWork} from './workview.js'
 
@@ -49,7 +50,7 @@ export function editor(c,room){
   const first=select('First plug'),second=select('Second plug')
   const link=op=>send({op,a:first.value,b:second.value})
   const selected=()=>focus.value.split('.')[0]
-  const param=select('Setting',['channel','grip','kg']),value=input('Setting value','1')
+  const param=select('Setting',Object.keys(settings)),value=input('Setting value','1')
   const items=h('div'),links=h('div'),signals=h('pre.out',{style:{'white-space':'pre-wrap','overflow-wrap':'anywhere'}})
   const save=()=>send({op:'save',name:name.value.trim()})
   const makeId=()=>{
@@ -89,7 +90,7 @@ export function editor(c,room){
   const solid=stack(field('Shape',shape),combine,round,outline,turn,route)
   const machine=stack(row(field('Part',part),field('Size',scale)),action('Show part details',()=>send({op:'list',what:part.value})))
   const add=action('Add shape',addShape,'.main'),mount=action('Add part',addPart,'.main')
-  const wiring=stack(h('strong',null,'Plugs'),row(first,second),row(action('Connect',()=>link('connect')),action('Disconnect',()=>link('disconnect'))),links,
+  const wiring=stack(h('strong',null,'Plugs'),row(first,second),row(action('Connect',()=>link('connect')),action('Preview snap',()=>send({op:'sheet',text:'preview '+first.value+' '+second.value})),action('Snap shafts',()=>send({op:'sheet',text:'snap '+first.value+' '+second.value})),action('Disconnect',()=>link('disconnect'))),links,
     fold('Part settings',row(param,value),action('Set on selection',()=>send({op:'set',id:selected(),key:param.value,value:Number(value.value)})),
       row(size,action('Set assembly size',()=>send({op:'size',size:size.value})))))
   const transform=fold('Edit selection',
@@ -160,7 +161,7 @@ export function editor(c,room){
     }
   })
   return group('Workshop',stack(field('Design name',name),row(action('New solid',()=>start('solid')),action('New assembly',()=>start('assembly'))),
-    devices,canvas,row(mode,focus),status,row(action('Test',()=>send({op:'test'})),store,build),back,signals,repair,editing,
+    devices,canvas,row(mode,focus),status,row(action('Test',()=>send({op:'test'})),action('Run stand',()=>send({op:'stand'})),store,build),back,signals,repair,editing,
     fold('Parts and shapes',items),fold('Chip program and USB',file,program,
       action('Write file',()=>send({op:'program',file:file.value,text:program.value})),via,target,
       action('Transfer',()=>send({op:'transfer',file:file.value,via:via.value,target:target.value}))),

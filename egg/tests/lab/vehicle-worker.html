@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8"><link rel="icon" href="data:,"><title>Vehicle worker test</title>
+<canvas id="eyes" width="512" height="360"></canvas><pre id="status"></pre>
+<script type="module">
+// Exercise the actual worker with an in-memory transport. Never contact a running Egg.
+import {createWorld} from '../../web/engine.js'
+import {physics} from '../../web/physics.js'
+const s=createWorld(),initialFetch=window.fetch
+for(const m of Object.values(s.minds))m.initiative=false
+s.settings={auto:false,voice:false,speed:1}
+s.open=true;Object.assign(s.people.You,{away:false,x:1.6,z:30})
+const replies={load:{state:s,revision:1},status:{ready:false},save:{revision:2}}
+window.fetch=(path,options)=>typeof path==='string'&&path.startsWith('/api/')?Promise.resolve(Response.json(replies[path.slice(5)]||{})):
+  initialFetch(typeof path==='string'&&path.startsWith('/')?new URL('../../web'+path,import.meta.url):path,options)
+let socket,last,errors=[]
+window.WebSocket=class {
+  constructor(){this.readyState=1;this.bufferedAmount=0;socket=this}
+  send(v){
+    if(v[0]==='A'){const a=JSON.parse(v.slice(1));if(a.snap?.gear)last=a.snap}
+    if(v[0]==='H'&&JSON.parse(v.slice(1)).error)errors.push(JSON.parse(v.slice(1)).error)
+  }
+}
+await import('../../web/worker.js')
+await window.boot('in-memory','fake')
+const send=(...a)=>socket.onmessage({data:JSON.stringify(a)})
+const state=window.egg.s,t=state.things.at(-1)
+let steps=0,lastWall=performance.now(),maxInterval=0,maxDriveInterval=0,wallStart,driveSteps=0,physicsStart=0,solverMax=0
+physics(state).before(()=>{physicsStart=performance.now()})
+const startWall=lastWall,startSim=state.time
+const unsubscribe=physics(state).after(h=>{
+  const now=performance.now()
+  if(Math.abs(h-1/60)>1e-8)errors.push('variable time step')
+  solverMax=Math.max(solverMax,now-physicsStart)
+  if(wallStart){driveSteps++;maxDriveInterval=Math.max(maxDriveInterval,now-lastWall)}
+  maxInterval=Math.max(maxInterval,now-lastWall);lastWall=now;steps++
+})
+send('attach');send('body','ride',t.id)
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+for(let i=0;i<60&&(!t.rider||t.boarding);i++)await sleep(100)
+wallStart=performance.now();send('car','lights')
+for(let i=0;i<7;i++){send('keys',['KeyW']);await sleep(150)}
+send('keys',[]);await sleep(850)
+send('pause',true)
+unsubscribe()
+const cadence={steps,driveSteps,maxDriveInterval,solverMax,driveHz:driveSteps*1000/(performance.now()-wallStart),simSeconds:state.time-startSim,wallSeconds:(performance.now()-startWall)/1000,maxInterval}
+cadence.simHz=steps/cadence.simSeconds;cadence.wallHz=steps/cadence.wallSeconds
+const result={cadence,body:!!physics(state)?.get('car:'+t.id),driver:t.rider,z:t.z,stopped:t.v===0,lights:t.lights,gear:last?.gear?.[t.id],errors}
+window.lab={info:()=>result}
+document.getElementById('status').textContent=JSON.stringify(result,null,2)
+document.title='ready'
+</script>

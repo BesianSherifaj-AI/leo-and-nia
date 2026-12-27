@@ -1,0 +1,34 @@
+import {mountPhone} from './phonepanel.js'
+import {connect} from './remote.js'
+import {createVoice} from './voiceplay.js'
+
+const key=location.hash.slice(1)||sessionStorage.getItem('studio')||''
+history.replaceState(null,'',location.pathname)
+let room,ac,voice
+function enable(){
+  if(ac)return ac.resume()
+  ac=new AudioContext()
+  const out=ac.createGain()
+  out.connect(ac.destination)
+  voice=createVoice(key,{master:1,voice:1},()=>ac,{voice:out})
+}
+const panel=mountPhone(document.getElementById('phone'),{
+  online:()=>room?.live&&room.role==='host',
+  send:r=>room?.live&&room.role==='host'?room.send('phone',r):panel.notice('Studio disconnected.'),
+  api:(...a)=>room.api(...a),key,enable})
+if(!key)panel.notice('Open Phone from the studio or use its address with /phone.html before the #.')
+else room=connect(key,{
+  change(kind,h){if(kind==='host')panel.update(h)},
+  state:v=>{
+    if(v==='live'&&room.role==='host'){sessionStorage.setItem('studio',key);panel.notice('')}
+    else panel.notice(v==='denied'||room.role==='stream'?'Use the studio key to open Phone.':'Reconnecting…')
+  },
+  closed:()=>panel.notice('The studio is closed.'),error:panel.notice,note:panel.notice
+})
+// Play only the accepted call's current speaker. No separate speech generation.
+setInterval(()=>{
+  if(!room?.live||!voice)return
+  const s=room.s,c=room.h.phone?.call
+  const caption=c?.live.includes('You')&&c.live.includes(s.caption?.who)?s.caption:null
+  voice.speech({session:s.session,caption,time:s.time,paused:s.paused,people:s.people})
+},45)

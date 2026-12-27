@@ -5,6 +5,7 @@ import {kindOf,width,depth,h} from '../item-spec.js'
 
 const grip=(curl,spread,span=0,up=false)=>({curl,spread,span,up})
 const shapes={
+  phone:grip([.57,.31,.33,.35,.38],.19),
   pen:grip([.78,.70,.63,.74,.81],.05),
   brush:grip([.61,.47,.51,.57,.67],.12),
   chalk:grip([.71,.54,.48,.66,.76],.08),
@@ -33,7 +34,8 @@ export function gripFor(type,span){
   // flat face, and keep some opposition even at the extremes of size.
   const adjust=Math.max(-.24,Math.min(.23,(base.span-span)*(base.up?1.45:4)))
   const curl=base.curl.map((x,i)=>Math.max(.04,Math.min(.95,x+adjust*(i?1:.58))))
-  return {...base,curl,spread:Math.max(.02,Math.min(.85,base.spread-adjust*.53))}
+  const contact=['cup','ball','handle','lever','tool','spoon','spray'].includes(name)?span:0
+  return {...base,curl,contact,spread:Math.max(.02,Math.min(.85,base.spread-adjust*.53))}
 }
 
 export function grasp(s,id,a,side,p){

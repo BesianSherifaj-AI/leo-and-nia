@@ -13,12 +13,12 @@ import maker from './apps/maker.js'
 import map from './apps/map.js'
 import messages from './apps/messages.js'
 import monitor from './apps/monitor.js'
-import modelbridge from './apps/modelbridge.js'
 import home from './apps/home.js'
 import settings from './apps/settings.js'
 import {drawingKit,colors} from './deskui.js'
 import {view} from './workshop.js'
 import {clockText,dateText} from './clock.js'
+import modelApp from './apps/model.js'
 import code from './apps/code.js'
 import games from './apps/games.js'
 import music from './apps/music.js'
@@ -34,7 +34,7 @@ export function registerApp(app){
   if(!app?.id||typeof app.draw!=='function')throw Error('Desktop app needs id and draw().')
   programs.set(app.id,app)
 }
-for(const app of [home,settings,terminal,maker,map,messages,monitor,modelbridge,text,table,wiki,diary,database,slides,calendar,pictures,code,workshop,files,notes,calculator,games,music,paint,blocks,camera,sky,printer])registerApp(app)
+for(const app of [home,settings,terminal,maker,map,messages,monitor,modelApp,text,table,wiki,diary,database,slides,calendar,pictures,code,workshop,files,notes,calculator,games,music,paint,blocks,camera,sky,printer])registerApp(app)
 export const apps=()=>[...programs.values()]
 export const clock=s=>s.sky?clockText(s):'--:--'
 export function activity(s){
@@ -50,6 +50,7 @@ function documentFor(s,d,app,invalidate){
   const q=s.screen||{},m=s.monitor,files=s.fileIndex||Object.entries(s.files||{}).map(([name,f])=>({name,by:f.by,version:f.version||1,preview:f.text?.slice(0,130)}))
   const doc=d.doc||{}
   switch(app.id){
+    case 'model':return {...doc,invalidate}
     case 'code':{
       const same=m?.title===q.title&&!doc.typing&&!doc.edited
       return {...doc,at:d.at,title:d.title||q.title||'Untitled',program:q.program||'',output:doc.typing?'':q.text,
@@ -58,7 +59,6 @@ function documentFor(s,d,app,invalidate){
     case 'games':return {monitor:m,files}
     case 'workshop':return {view:s.work?view(s):null}
     case 'home':case 'settings':return {...doc,...d.ui,by:d.by,date:s.sky?dateText(s):''}
-    case 'model':return app.read?.(s)||doc
     case 'files':return {...doc,full:d.ui?.max,items:[...(doc.items||[]),...(!doc.folder&&!doc.recent?[...files,...(s.gallery||[]).map(f=>({...f,kind:'Drawing'})),...(s.things||[]).map(t=>({...t,kind:'Machine'})),...(s.makes||s.grid?.makes||[]).map(t=>({...t,kind:'Building'})),...(s.libraryIndex||[]),...(s.tune?[{...s.tune,kind:'Music'}]:[])].filter(f=>!doc.search||String(f.name||f.title).toLowerCase().includes(doc.search.toLowerCase())):[])]}
     case 'notes':return doc.notes?doc:{...doc,notes:s.notes2||[]}
     case 'wiki':case 'pictures':return {...doc,images:[...(doc.feeds||[]),...(s.deskPhotos||[]),...(s.gallery||[]),...(s.album||[]),...(s.photos||[]),...(s.camera?.photos||[])],invalidate}

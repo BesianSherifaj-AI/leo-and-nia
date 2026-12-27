@@ -1,0 +1,34 @@
+﻿<!doctype html>
+<meta charset="utf-8">
+<title>Eye camera test</title>
+<link rel="icon" href="data:,">
+<style>body{margin:0;background:#101416}canvas,img{width:100vw;height:100vh;display:block;object-fit:contain}img{position:fixed;inset:0;background:#101416}</style>
+<canvas></canvas>
+<script>
+function failed(e){
+  window.lab??={}
+  window.lab.photo={error:String(e?.stack||e)}
+  document.title='ready'
+}
+window.addEventListener('error',e=>failed(e.error))
+window.addEventListener('unhandledrejection',e=>failed(e.reason))
+</script>
+<script type="module">
+import './room.mjs'
+import {eyeRequest} from '../../web/focus.js'
+document.title='Capturing'
+const {room,s}=window.lab,q=new URLSearchParams(location.search)
+const name=q.get('who')||'Leo',img=new Image()
+const req=window.trialView||(q.has('cmd')||q.has('mutual')?eyeRequest(s,name):{view:q.get('view')||'wide'})
+if(q.has('warm'))await room.capture(s,name,req.scope,req)
+const start=performance.now()
+const capture=room.capture(s,name,req.scope,q.has('baseline')?null:req)
+const submit=performance.now()-start
+img.src=await capture
+const ms=performance.now()-start
+await img.decode()
+window.lab.photo={w:img.width,h:img.height,bytes:Math.floor(img.src.length*.75),ms:Math.round(ms),submit:Math.round(submit),body:room.bodyReady(name)}
+document.body.append(img)
+document.title='ready'
+</script>
+

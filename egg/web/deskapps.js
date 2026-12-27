@@ -9,6 +9,7 @@ import {sendMessage,inbox,cameras} from './deskdevices.js'
 import {clockText,skyText,airTemperature} from './clock.js'
 import {endProgram} from './deskprogram.js'
 import {profile,openDesk} from './deskstate.js'
+import {openModel} from './modeller.js'
 import {menu,publish,shellCommand,shellDoc} from './deskshell.js'
 import {split} from './deskdrive.js'
 
@@ -26,10 +27,14 @@ export function openApp(s,by,app,body=''){
     else body=input
   }
   if(s.pc.off)endProgram(s,'Powered off.')
-  if(body&&['monitor','home','model','sky','printer'].includes(app))throw Error(menu[app]+' is a viewer. Open it without an action.')
+  if(body&&['monitor','home','sky','printer'].includes(app))throw Error(menu[app]+' is a viewer. Open it without an action.')
   const saved=s.deskWindows?.[app]
   if(saved&&['code','workshop'].includes(app)&&s.screen?.title!==saved.title){
     s.screen={...saved,id:(s.screen?.id||0)+1,at:s.time,off:false}
+  }
+  if(app==='model'){
+    if(body)throw Error('Use the model steps here, such as model build.')
+    openModel(s,by);publish(s,by,app,{},menu.model,message);return message||'Opened Model.'
   }
   let doc=!body&&['calculator','music','paint','blocks'].includes(app)&&saved||shellDoc(p,app)
   let title=app==='code'&&s.screen?.title||menu[app]
@@ -47,8 +52,7 @@ export function openApp(s,by,app,body=''){
       message=sendMessage(s,by,to,words.join(' '))
     }
     doc={by,messages:inbox(s,by),summary:inbox(s,by).map(m=>m.from+' · '+m.text).join('\n')}
-  }else if(app==='model')doc={names:Object.values(s.work?.shelf||{}).filter(f=>f.kind==='solid').map(f=>f.name)}
-  else if(writers.includes(app)){
+  }else if(writers.includes(app)){
     const res=documentAction(s,p,app,body,by,literal)
     doc=res.doc;title=res.title;message=res.message||message
   }else if(app==='calendar'){doc=calendarAction(s,p,body);message=doc.summary}

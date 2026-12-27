@@ -19,7 +19,7 @@ HELP = {
     "slides": "write a title and lines. Separate slides with a line of ---. save name, present on board with present, next, back, stop.",
     "map": "find pond, find field or find a person. Positions are east, south in metres.",
     "messages": "send Name text. The local inbox refreshes while this window is open.",
-    "model": "View models on the shelf. Editing needs the model service.",
+    "model": "Your own 3D objects. Use the model steps such as model build here, not open app with program.",
     "paint": "Open the painting and use the drawing tools.",
     "monitor": "Check machine signals, radio channels or estimated computer power.",
     "music": "Open the score and use the music tools.",
