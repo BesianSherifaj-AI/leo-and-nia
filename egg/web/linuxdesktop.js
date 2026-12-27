@@ -70,7 +70,7 @@ export function stepResult(line){
 }
 
 // A seat owns a batch. A running shell job belongs to the resident even after standing up.
-export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=2000,headers,modelRoot,spend,refund,refusal}){
+export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=2000,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),headers,modelRoot,spend,refund,refusal}){
   const active=new Map(),receipts=new Map(),done=new Map(),seen=new Map(),questions=new Map(),jobs=new Set()
   const poses=new Map()
   let closed=false
@@ -187,6 +187,7 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
     const batch={n},lines=[],owner=s.minds[n]
     active.set(pc,batch)
     questions.delete(n)
+    let retryWaits=0
     const valid=()=>active.get(pc)===batch&&s.minds[n]===owner&&current(n,p,pc,anchor)
     const check=()=>{if(!valid())fail('Computer session ended.')}
     let ok=false
@@ -227,12 +228,24 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
         }
         switchInput(pc,'linux')
         hands(pc,n,step)
-        const r=await send(pc,{...request,guest:n.toLowerCase()!==pc})
-        if(!closed&&step.op==='run'){
-          if(r.ok&&!r.done&&r.job)track(n,pc,r.job,owner)
-          else if(!valid())completion(n,pc,owner,r)
+        const sendStep=async()=>{
+          const answer=await send(pc,{...request,guest:n.toLowerCase()!==pc})
+          if(!closed&&step.op==='run'){
+            if(answer.ok&&!answer.done&&answer.job)track(n,pc,answer.job,owner)
+            else if(!valid())completion(n,pc,owner,answer)
+          }
+          check()
+          return answer
         }
-        check()
+        let r=await sendStep()
+        while(!r.ok&&retryWaits<2){
+          const match=typeof r.why==='string'&&r.why.match(/will retry in (\d+) s/)
+          if(!match)break
+          retryWaits++
+          await pause(Math.min(15,Number(match[1]))*1000)
+          check()
+          r=await sendStep()
+        }
         if(!r.ok){
           if(paid?.cost)refund?.(s,n,paid)
           fail(r.why||'Computer request failed.')

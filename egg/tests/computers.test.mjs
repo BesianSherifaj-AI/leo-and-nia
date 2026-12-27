@@ -351,6 +351,36 @@ test('terminal results and failed input details reach just the next private ques
   assert.ok(!JSON.stringify(s).includes(fakeOutput)&&!JSON.stringify(s).includes(secret))
 })
 
+test('a computer retry waits and sends the same step again',async t=>{
+  let attempts=0
+  const pauses=[]
+  const {s,calls,desktop}=computerRig(t,({op})=>{
+    if(op==='run')return ++attempts===1
+      ?{ok:false,why:'Another open Egg uses the two computers. Close it first. The computer connection will retry in 4 s.'}
+      :{ok:true,done:true,code:0,text:'fixture retry succeeded'}
+  },{pause:async ms=>pauses.push(ms)})
+  seat(s,'Leo','computer')
+  settle(s)
+  const result=await desktop.run('Leo',[{op:'run',command:'echo retry'}])
+  assert.equal(result.ok,true)
+  assert.deepEqual(pauses,[4000])
+  assert.equal(calls.filter(row=>row.op==='run').length,2)
+  assert.ok(!desktop.takeRows('Leo').some(row=>row.told.includes('failed')))
+})
+
+test('a computer retry reports the reason after two waits',async t=>{
+  const pauses=[],why='Another open Egg uses the two computers. Close it first. The computer connection will retry in 9 s.'
+  const {s,calls,desktop}=computerRig(t,({op})=>op==='run'?{ok:false,why}:undefined,{pause:async ms=>pauses.push(ms)})
+  seat(s,'Leo','computer')
+  settle(s)
+  const result=await desktop.run('Leo',[{op:'run',command:'echo retry'}])
+  assert.equal(result.ok,false)
+  assert.deepEqual(pauses,[9000,9000])
+  assert.equal(calls.filter(row=>row.op==='run').length,3)
+  const context=await desktop.context('Leo')
+  assert.match(context.linux.text,/Step 1 failed\. Another open Egg uses the two computers\. Close it first\./)
+})
+
 test('a model decision reaches Linux and the next model question sees its private receipt and screen',async t=>{
   const privateInput='fixture-model-input'
   const {s,calls,desktop}=computerRig(t,({op,n})=>{

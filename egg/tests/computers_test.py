@@ -184,6 +184,18 @@ class ComputersTest(unittest.TestCase):
         self.assertIsNone(missing.bridge.proc)
         self.assertEqual(self.calls, 0)
 
+    def test_hello_reason_survives_retry_and_clears_after_success(self):
+        busy = Computers(self.folder.name, FAKE + ('--busy-once',), probe=lambda: True, backoff=1)
+        self.addCleanup(busy.close)
+        with self.assertRaisesRegex(ValueError, r'Another open Egg uses the two computers\. Close it first'):
+            busy._ready()
+        with self.assertRaisesRegex(ValueError, r'Another open Egg uses the two computers\. Close it first\. The computer connection will retry in [0-9]+ s\.'):
+            busy._ready()
+        busy.bridge.command = FAKE
+        time.sleep(1.01)
+        self.assertIsNotNone(busy._ready())
+        self.assertIsNone(busy.bridge.retry_reason)
+
     def test_profile_lease_shots_and_private_input(self):
         self.assertEqual(self.calls, 0)
         self.assertTrue(self.call('start', resident=True)['ok'])

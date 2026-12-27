@@ -21,6 +21,7 @@ MAX_RAW = 32 * 1024 * 1024
 MAX_FILE = 12_000_000
 MAX_PICTURE = 4 * 1024 * 1024
 MAX_PENDING = 16
+MAX_REASON = 1000
 SETUP = 'py -3.11 egg/linux/setup.py'
 COMMAND = ('wsl.exe', '-d', 'LeoNia', '-u', 'root', '--cd', '/', '--exec', '/opt/egg/bridge')
 HELLO = 75  # seconds: a cold start of WSL and a busy disk come first
@@ -37,6 +38,14 @@ class ComputerError(ValueError):
 
 def failure(why):
     return {'ok': False, 'why': why}
+
+
+def plain_reason(value):
+    if not isinstance(value, str):
+        return None
+    value = ''.join(char if char.isprintable() else ' ' for char in value)
+    value = ' '.join(value.split())
+    return value[:MAX_REASON].rstrip() or None
 
 
 def _reject_value(_):
@@ -130,6 +139,7 @@ class Bridge:
         self.closed = False
         self.failures = 0
         self.retry_at = 0
+        self.retry_reason = None
 
     def ensure(self):
         with self.lock:
@@ -143,7 +153,12 @@ class Bridge:
                 return self.proc
             remaining = self.retry_at - time.monotonic()
             if remaining > 0:
-                raise ComputerError(f'The computer connection will retry in {math.ceil(remaining)} s.')
+                retry = f'The computer connection will retry in {math.ceil(remaining)} s.'
+                reason = self.retry_reason
+                if reason:
+                    reason = reason if reason.endswith(('.', '!', '?')) else reason + '.'
+                    retry = reason + ' ' + retry
+                raise ComputerError(retry)
             try:
                 proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, bufsize=0, creationflags=NO_WINDOW)
@@ -595,8 +610,12 @@ class Computers:
                 return proc
             answer, _ = self.bridge.call({'op': 'hello'}, timeout=HELLO, proc=proc)
             if not answer['ok'] or answer.get('version') != 1 or not isinstance(answer.get('pcs'), dict):
+                reason = plain_reason(answer.get('why')) if not answer['ok'] else None
+                if reason:
+                    with self.bridge.lock:
+                        self.bridge.retry_reason = reason
                 self.bridge._drop(proc, 'The Linux bridge does not speak protocol 1.')
-                raise ComputerError('The Linux bridge did not answer with protocol 1.')
+                raise ComputerError(reason or 'The Linux bridge did not answer with protocol 1.')
             with self.lock:
                 if proc is not self.bridge.proc:
                     raise ComputerError('The Linux bridge disconnected during startup.')
@@ -604,6 +623,8 @@ class Computers:
                 for pc in PCS:
                     row = answer['pcs'].get(pc)
                     self._update(pc, row if isinstance(row, dict) else {})
+            with self.bridge.lock:
+                self.bridge.retry_reason = None
             return proc
 
     def _linked(self, seconds):

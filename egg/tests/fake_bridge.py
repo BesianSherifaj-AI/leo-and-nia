@@ -13,8 +13,9 @@ from computers import MAX_JSON, MAX_RAW, PCS, frame_header, read_frame, write_fr
 
 
 class Fake:
-    def __init__(self, split=False):
+    def __init__(self, split=False, busy_once=False):
         self.split = split
+        self.busy_once = busy_once
         self.lock = threading.Lock()
         self.rows = {pc: dict(state='off', since=0, ip=None, frozen=False, fresh=False,
                              internet=False, filter=True, user=pc) for pc in PCS}
@@ -174,7 +175,11 @@ class Fake:
             except EOFError:
                 break
             if req['op'] == 'hello':
-                self.answer(req, version=1, pcs=self.rows)
+                if self.busy_once:
+                    self.busy_once = False
+                    self.bad(req, 'Another open Egg uses the two computers. Close it first')
+                else:
+                    self.answer(req, version=1, pcs=self.rows)
             elif 'pc' in req:
                 self.queues[req['pc']].put((req, raw))
             else:
@@ -185,7 +190,8 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser()
     cli.add_argument('--split', action='store_true')
     cli.add_argument('--early-crash', action='store_true')
+    cli.add_argument('--busy-once', action='store_true')
     args = cli.parse_args()
     if args.early_crash:
         sys.exit(1)
-    Fake(args.split).main()
+    Fake(args.split, args.busy_once).main()
