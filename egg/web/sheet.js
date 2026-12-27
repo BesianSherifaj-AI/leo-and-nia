@@ -74,6 +74,8 @@ function wholeSheet(rows,previous){
   if(plain.length<4||!closes(plain.at(-1))||!plain.some(opens)&&!previous?.some(opens))return
   if(!numbered&&!opens(plain[0])&&!(ids.length&&ids.some(id=>known.has(id))))return
   if(plain.some(opens))return plain
+  // "remove w1; add w1 wheel on f left ..." changes the earlier sheet, it does not write it anew.
+  if(plain.some(r=>known.has(/^remove\s+([\w-]+)/i.exec(r)?.[1])))return
   // A part that is still used but not written again keeps its earlier line.
   const used=new Set(plain.flatMap(r=>/^(?:wire|connect|power|mount|fit|snap|add)\b/i.test(r)?r.split(/[\s,=]+|->/).slice(1).map(w=>w.split('.')[0]):[]))
   const kept=previous.filter(r=>{const id=added_(r);return id&&used.has(id)&&!ids.includes(id)})

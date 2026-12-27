@@ -17,7 +17,9 @@ export function makerInput(s,n,r){
   const op=r.do==='workshop'&&r.workshop?.ops?.length===1?r.workshop.ops[0]:null
   const fromSheet=op?.op==='sheet'
   const explicit=op?.op==='control'
-  let text=String(fromSheet?op.text:r.program||'').trim().replace(/^open\s+(?:app\s+)?workshop[\s;,:]+(?=\S)/i,'').replace(/^\{\s*"sheet"\s*:\s*"([^"]+)"\s*\}$/,'$1')
+  let text=String(fromSheet?op.text:r.program||'').trim().replace(/^open\s+(?:app\s+)?workshop[\s;,:]+(?=\S)/i,'').replace(/^\{\s*"sheet"\s*:\s*"([^"]+)"\s*\}$/,'$1').replace(/^sheet[\s:]+(?=(?:help|new|revise|add)\b)/i,'')
+  // Opening the workshop is no line of a sheet. As one it would push the real sheet away.
+  if(fromSheet&&/^open\s+(?:app\s+)?workshop\s*;?$/i.test(text))return {request:{do:'open app',name:'workshop'}}
   // "help motor" names a part. In Python, in the code window or in print(help('motor')) it still asks the workshop.
   const about=/^(?:print\s*\(\s*)?['"]?(?:help|man)\s*[\s(]\s*['"]?([\w ,-]{2,60}?)['"]?\s*\)*\s*['"]?\s*\)*\s*;?$/i.exec(text)?.[1]
   if(about&&(op||r.do==='run'||r.do==='open app')&&/^(?:\w+ · |A material of)/.test(workshopHelp('help '+about)?.split('\n')[0]||''))
@@ -53,7 +55,7 @@ export function makerInput(s,n,r){
   if(op&&r.workshop.rev!==(s.work?.drafts?.[n]?.rev||0))return
   if(explicit)return {action:op}
   if(op&&!fromSheet)return
-  if(fromSheet&&workshopHelp(text))return {request:{do:'open app',name:'workshop',program:text}}
+  if((fromSheet||/^\s*sheet\b/i.test(r.program||''))&&workshopHelp(text))return {request:{do:'open app',name:'workshop',program:text}}
   const recipe=recipeLine(text)
   if(recipe?.error)return {error:true,message:recipe.error}
   if(recipe)return {action:{op:'material',recipe}}

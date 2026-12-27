@@ -1050,3 +1050,16 @@ test('a receiver has no lever, and the answer says where one comes from',()=>{
   for(const row of ['set r1.lever 1','set 1 r1.lever 1','set r.r1.lever 1'])
     assert.throws(()=>sheet(lines(start+row),null,{},[]),/r1 is a receiver and has nothing called lever\. A lever is a part of its own: add NAME lever on f top ; wire NAME\.out PART\.in\. Settings of r1: [^]*set r1 channel NUMBER/,row)
 })
+test('taking a part out and adding it again changes the earlier sheet and keeps the rest',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const run=text=>workApply(s,'Leo',{rev:s.work?.drafts?.Leo?.rev||0,ops:[{op:'sheet',text}]})
+  assert.ok(run('new assembly vehicle; add f frame; add m motor on f bottom 0 0; add w1 wheel on f left -0.1 0 0.12; add w2 wheel on f right 0.1 0 0.12; add b battery on f top 0 0 0; add l lever on f top 0.06 0 0.08; power b m; wire l.out m.in; test; save; build').job)
+  const r=run('revise; remove w1; remove w2; add w1 wheel on f left 0 0.06 -0.1; add w2 wheel on f right 0 0.06 0.1; test; save; build')
+  assert.ok(r.job,r.text);assert.deepEqual(r.job.thing.parts.map(p=>p.id).sort(),['b','f','l','m','w1','w2'])
+})
+test('opening the workshop inside a sheet opens it and leaves the last sheet alone',()=>{
+  const s=createWorld()
+  const ask=text=>makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text}]}})
+  for(const text of ['open app workshop','open workshop;'])assert.deepEqual(ask(text).request,{do:'open app',name:'workshop'})
+  assert.match(makerInput(s,'Leo',{do:'run',program:'sheet help gear; help winch'})?.request?.program||'',/^help gear/)
+})

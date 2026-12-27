@@ -279,7 +279,13 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
       shader.uniforms.lockMap={value:cropped(style)?clipAtlas():locks}
       if(draped(style))shader.fragmentShader=hairLight+'\n'+shader.fragmentShader
       shader.vertexShader='varying vec3 scalpP;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\nscalpP=position;')
+        '#include <begin_vertex>\nscalpP=position;').replace('#include <project_vertex>',`#include <project_vertex>
+        #if defined(PAINTED) && !defined(PARTED)
+          // The lining follows the skull, the skin of a bowed neck follows its muscles
+          // and would show through it. Behind the ears the lining comes a little nearer.
+          float nape=smoothstep(.018,.055,-position.z);
+          gl_Position=projectionMatrix*vec4(mvPosition.xyz*(1.-.012*nape/max(.1,length(mvPosition.xyz))),1.);
+        #endif`)
       shader.fragmentShader='uniform sampler2D lockMap; varying vec3 scalpP;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
         float a=atan(scalpP.x,scalpP.z);
         #ifdef PAINTED
