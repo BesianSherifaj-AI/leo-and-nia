@@ -1,12 +1,13 @@
 import {createLiveMic,reduceLiveMic} from './livemic.js'
+import {msg} from './lang.js'
 import {createPlaybackEcho} from './micecho.js'
 
 // The record button: speak, and the words arrive as text. The sound goes to the local server only.
 const audio={echoCancellation:true,noiseSuppression:true,channelCount:1}
 const release=stream=>stream?.getTracks().forEach(t=>t.stop())
 function explain(e){
-  if(e.name==='NotAllowedError')return 'The window may not use the microphone. Allow it in the address bar or in Windows settings.'
-  if(e.name==='NotFoundError')return 'There is no microphone.'
+  if(e.name==='NotAllowedError')return msg('The window may not use the microphone. Allow it in the address bar or in Windows settings.')
+  if(e.name==='NotFoundError')return msg('There is no microphone.')
   return e.message||'The microphone stopped.'
 }
 
@@ -61,7 +62,7 @@ export function createMic({api,button,done,fail,state}){
     try{
       const r=await api('listen',sound)
       if(r.text)done(r.text,r)
-      else fail('I heard no words. Try again a little closer to the microphone.')
+      else fail(msg('I heard no words. Try again a little closer to the microphone.'))
     }catch(e){fail(e.message)}
     finally{
       writing=false

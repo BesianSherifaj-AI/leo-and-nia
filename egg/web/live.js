@@ -19,6 +19,9 @@ import {protectedAreas,fov} from './framing.js'
 import {createSound} from './sound.js'
 import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
+import {clearMessage,localize,msg,startLanguage} from './lang.js'
+
+void startLanguage()
 
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search)
 // Keep authentication out of the address bar and all subsequent referrers.
@@ -146,7 +149,11 @@ function slow(s){
   $('poll').hidden=!s.poll
   if(s.poll){
     const total=Math.max(1,s.poll.options.reduce((t,o)=>t+o.votes,0))
-    text($('pollTime'),s.poll.done?'Closed':Math.max(0,Math.ceil(s.poll.ends-s.time))+' s')
+    const time=$('pollTime'),seconds=s.poll.done?'closed':String(Math.max(0,Math.ceil(s.poll.ends-s.time)))
+    if(time.dataset.seconds!==seconds){
+      time.dataset.seconds=seconds
+      localize(time,s.poll.done?msg('Closed'):msg('{count} s',{count:Number(seconds)}))
+    }
     if(changedList('votes',s.poll))$('pollList').replaceChildren(...s.poll.options.map((o,i)=>{const li=el('li');const u=el('u');u.style.width=100*o.votes/total+'%';li.append(u,el('kbd',String(i+1)),el('span',o.label),el('em',String(o.votes)));if(s.poll.done&&s.poll.winner===o.label)li.className='won';return li}))
   }
   const newest=s.events.at(-1)?.id||0
@@ -223,9 +230,11 @@ const room=connect(viewer,{
   change(kind){if(kind==='host')return;direct(room.s);if(ui!=='none'&&!buffer.active&&program.screen==='live')slow(room.s)},
   state(v){
     $('wait').className=v==='live'?'off':room?.s.people?'soft':''
-    text($('waitText'),v==='denied'?'Copy the stream link again from the studio.':v==='live'?'':'Back in a moment…')
+    const notice=$('waitText')
+    if(v==='live'){clearMessage(notice);text(notice,'')}
+    else localize(notice,v==='denied'?msg('Copy the stream link again from the studio.'):msg('Back in a moment…'))
   },
-  closed(){$('wait').className='';text($('waitText'),'The Egg is sleeping. See you soon.')}
+  closed(){$('wait').className='';localize($('waitText'),msg('The Egg is sleeping. See you soon.'))}
 })
 const stopPageRecorder=watchViewer(room,'stream')
 addEventListener('pagehide',stopPageRecorder,{once:true})

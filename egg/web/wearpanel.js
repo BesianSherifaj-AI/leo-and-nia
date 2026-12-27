@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 // One small, on-demand photo studio for every visible garment and its close-up.
 // It uses the same mesh, weave, print, cuffs and dye as the worn piece.
 import * as T from './vendor/three.module.min.js'
@@ -111,10 +112,10 @@ export function hairPatch(who,look,patch){
 }
 function hairEditor(c,room,who,live){
   const style=select('Hair style',hairStyles.map(k=>[k,k==='halfup'?'Half up':cap(k)]))
-  const dye=h('input',{type:'color','aria-label':'Hair colour'}),roots=h('input',{type:'color','aria-label':'Root colour'})
-  const natural=h('input',{type:'checkbox','aria-label':'Natural roots'})
+  const dye=h('input',{type:'color','aria-label':msg('Hair colour')}),roots=h('input',{type:'color','aria-label':msg('Root colour')})
+  const natural=h('input',{type:'checkbox','aria-label':msg('Natural roots')})
   const title=h('summary'),message=note()
-  const apply=button('Apply hair',async()=>{
+  const apply=button(msg('Apply hair'),async()=>{
     try{
       const patch=hairPatch(who,live(),changes)
       const reply=await room.send('resident','edit',who,{look:patch})
@@ -147,7 +148,7 @@ function hairEditor(c,room,who,live){
   c.bind(sync);sync()
   return h('details.quick',null,title,h('div',{style:{display:'grid',gap:'8px',padding:'0 10px 10px'}},
     row(style,h('label.swatch',null,dye,'Dye'),h('label.swatch',null,roots,'Roots')),
-    h('label.row',null,natural,'Natural roots'),row(apply,button('Reset hair',()=>{changes={};sync();message.textContent=''},'quiet')),message))
+    h('label.row',null,natural,'Natural roots'),row(apply,button(msg('Reset hair'),()=>{changes={};sync();message.textContent=''},'quiet')),message))
 }
 
 // Keep the studio's state out of the fitting room until the host presses Apply.
@@ -156,12 +157,12 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   const live=()=>room.h?.cast?.[who]?.look||room.s?.cast?.[who]?.look||{}
   const drawings=()=>room.h?.album||room.s?.gallery||[]
   const rack=select('Garment type',[['','All pieces'],...Object.entries(labels).filter(([k])=>all.some(g=>slot(g)===k))])
-  const search=h('input',{type:'search',placeholder:'Find a piece','aria-label':'Find a piece'})
+  const search=h('input',{type:'search',placeholder:msg('Find a piece'),'aria-label':msg('Find a piece')})
   const grid=h('div',{style:{display:'grid',gap:'6px','grid-template-columns':'repeat(2,minmax(0,1fr))',
     'max-height':'clamp(250px,38vh,360px)','overflow-y':'auto','align-content':'start','padding':'3px'}})
-  const chips=h('div.chips',{'aria-label':'Outfit draft'})
+  const chips=h('div.chips',{'aria-label':msg('Outfit draft')})
   const edit=h('div',{style:{display:'grid','grid-template-columns':'minmax(0,1fr)',gap:'8px'}}),status=h('p.note',{role:'status'})
-  const save=button('Apply outfit',send,'main'),reset=button('Reset',read,'quiet')
+  const save=button(msg('Apply outfit'),send,'main'),reset=button(msg('Reset'),read,'quiet')
   const count=h('span'),cards=new Map()
   let ids=[],colours={},focus='',baseline='',dirty=false,changed=false,pending=false,submitted=''
   let fit=bodyOf(who,live()),closed=false,active=false
@@ -202,7 +203,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
     b.dataset.id=g.id
     cards.set(g.id,b);grid.append(b)
   }
-  const empty=h('p.note',{style:{'grid-column':'1 / -1'}},'No matches. Try another type or fabric.')
+  const empty=h('p.note',{style:{'grid-column':'1 / -1'}},msg('No matches. Try another type or fabric.'))
   grid.append(empty);rack.onchange=search.oninput=filter
   function choose(g){
     focus=g.id
@@ -242,7 +243,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
     edit.replaceChildren()
     if(!focus)return
     const id=focus,g=byId.get(id),v=colours[id]??={},preview=tile(2),s=slot(g)
-    const dye=h('input',{type:'color',value:colour(g,v),'aria-label':'Custom colour'})
+    const dye=h('input',{type:'color',value:colour(g,v),'aria-label':msg('Custom colour')})
     const update=patch=>{
       Object.assign(v,patch);touch();paint(id)
       photo(preview,g,v)
@@ -256,22 +257,22 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
     preview.removeAttribute('aria-hidden')
     edit.append(preview,
       h('div',null,h('strong',null,g.name),h('p.note',null,cap(g.fabric)),h('div.chips',{style:{'margin-top':'6px','align-items':'center'}},picks,
-        h('label.row',{style:{cursor:'pointer'}},dye,h('small',null,'Mix')))))
+        h('label.row',{style:{cursor:'pointer'}},dye,h('small',null,msg('Mix'))))))
     if(['top','bottom','outer','full','neck','socks'].includes(s)){
       const pattern=select('Pattern',[['plain','Plain'],['stripes','Stripes'],['checks','Checks']])
       pattern.value=v.pattern||(g.cut==='stripe'?'stripes':g.cut==='pj'?'checks':'plain');pattern.onchange=()=>update({pattern:pattern.value})
-      const controls=row(field('Pattern',pattern))
+      const controls=row(field(msg('Pattern'),pattern))
       if(s==='top'){
         const sleeve=select('Sleeves',[['short','Short'],['long','Long']])
         sleeve.value=v.sleeve||g.style;sleeve.onchange=()=>update({sleeve:sleeve.value})
-        controls.append(field('Sleeves',sleeve))
+        controls.append(field(msg('Sleeves'),sleeve))
       }
       edit.append(controls)
       if(s==='top'&&(drawings().length||v.print)){
         const prints=select('Album print',[['','No print'],...drawings().map(p=>[String(p.id),p.title||'Drawing '+p.id])])
-        if(v.print&&![...prints.options].some(o=>o.value===String(v.print)))prints.append(h('option',{value:String(v.print)},'Saved print'))
+        if(v.print&&![...prints.options].some(o=>o.value===String(v.print)))prints.append(h('option',{value:String(v.print)},msg('Saved print')))
         prints.value=v.print||'';prints.onchange=()=>update({print:prints.value,lines:undefined})
-        edit.append(field('Album print',prints))
+        edit.append(field(msg('Album print'),prints))
       }
     }
   }
@@ -356,7 +357,7 @@ export function dressingRoom(room,who,canSwitch=false,active=true){
       }
       pick.hidden=!names.length
       if(!names.length){
-        if(shown!==null)slot.replaceChildren(note('Add a resident to begin.'))
+        if(shown!==null)slot.replaceChildren(note(msg('Add a resident to begin.')))
         shown?.setActive(false);shown=null;return
       }
     }

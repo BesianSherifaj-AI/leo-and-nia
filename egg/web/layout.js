@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 import {button,icon,h} from './ui.js'
 
 const states=new Set(['closed','normal','full'])
@@ -99,19 +100,18 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     if(old)return
     const title=panel.firstElementChild,groups=[...panel.children].slice(1)
     if(!title)return
-    const head=h('div.settings-head',null,h('label',null,h('span',null,'Find a setting'),h('input',{type:'search',placeholder:'Search settings',maxLength:100,'aria-label':'Search settings'})),h('div.settings-results',{role:'listbox'}))
-    const sections=h('nav.settings-sections',{'aria-label':'Settings sections'})
+    const head=h('div.settings-head',null,h('label',null,h('span',null,msg('Find a setting')),h('input',{type:'search',placeholder:msg('Search settings'),maxLength:100,'aria-label':msg('Search settings')})),h('div.settings-results',{role:'listbox'}))
+    const sections=h('nav.settings-sections',{'aria-label':msg('Settings sections')})
     const grid=h('div.settings-grid')
     const jump=group=>{group.scrollIntoView({behavior:'smooth',block:'start'});group.classList.add('search-hit');clearTimeout(searchTimer);searchTimer=setTimeout(()=>group.classList.remove('search-hit'),900);group.querySelector('input,select,button')?.focus({preventScroll:true})}
     for(const group of groups){
-      const label=group.querySelector('h3')?.textContent?.trim()
+      const heading=group.querySelector('h3'),label=heading?.dataset.enLabel?msg(heading.dataset.enLabel):heading?.textContent?.trim()
       if(label)sections.append(button(label,()=>jump(group),'section-link'))
-      group.dataset.search=(label+' '+group.textContent).toLowerCase()
       grid.append(group)
     }
     const query=head.querySelector('input'),results=head.querySelector('.settings-results')
     query.oninput=()=>{
-      const term=query.value.trim().toLowerCase(),found=term?groups.filter(group=>group.dataset.search.includes(term)).slice(0,8):[]
+      const term=query.value.trim().toLocaleLowerCase(),found=term?groups.filter(group=>group.textContent.toLocaleLowerCase().includes(term)).slice(0,8):[]
       results.replaceChildren(...found.map(group=>button(group.querySelector('h3')?.textContent?.trim()||group.textContent.slice(0,48),()=>{jump(group);results.replaceChildren();results.hidden=true},'search-result',{role:'option'})))
       results.hidden=!found.length
     }
@@ -131,10 +131,10 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
   }
   const end=()=>{if(!drag)return;drag=null;store()}
   const makeHandle=which=>{
-    const box=h('div.layout-edge.'+which,{role:'group','aria-label':which==='crew'?'Residents panel':'Settings panel'})
-    const toggle=button(icon('down'),()=>set(which,value[which]==='closed'?'normal':'closed'),'edge-action',{ 'data-layout-toggle':'',title:'Toggle panel'})
-    const full=button(icon('up'),()=>set(which,value[which]==='full'?'normal':'full'),'edge-action',{'data-layout-full':'',title:'Use full window'})
-    const grip=h('button.resize-grip',{type:'button',title:'Drag to resize', 'aria-label':'Resize '+(which==='crew'?'residents':'settings')+' panel',role:'separator','aria-orientation':'vertical'})
+    const box=h('div.layout-edge.'+which,{role:'group','aria-label':which==='crew'?msg('Residents panel'):msg('Settings panel')})
+    const toggle=button(icon('down'),()=>set(which,value[which]==='closed'?'normal':'closed'),'edge-action',{ 'data-layout-toggle':'',title:msg('Toggle panel')})
+    const full=button(icon('up'),()=>set(which,value[which]==='full'?'normal':'full'),'edge-action',{'data-layout-full':'',title:msg('Use full window')})
+    const grip=h('button.resize-grip',{type:'button',title:msg('Drag to resize'), 'aria-label':'Resize '+(which==='crew'?'residents':'settings')+' panel',role:'separator','aria-orientation':'vertical'})
     grip.onpointerdown=e=>resize(which,e)
     grip.ondblclick=e=>{e.preventDefault();value[which+'Width']=defaults[which];apply(true)}
     box.append(toggle,full,grip);document.body.append(box);handles.set(which,box)

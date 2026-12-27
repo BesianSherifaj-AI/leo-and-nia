@@ -1,5 +1,7 @@
 // Nobody should watch a half-loaded world. The curtain covers the picture until its light, its
 // materials and the people in view are real, then fades. It never waits longer than half a minute.
+import {localize,msg} from './lang.js'
+
 export function opened({world,names,ready,simple,first,now,start}){
   if(now-start>30000)return true
   if(!world||!names)return false
@@ -25,14 +27,18 @@ export function curtain(build,state,place,fps){
   bar.style.cssText='width:180px;height:3px;border-radius:2px;background:#33464e;overflow:hidden'
   fill.style.cssText='display:block;height:100%;background:#f4b942;transform-origin:left;transform:scaleX(0);transition:transform .15s'
   line.style.cssText='font:400 14px/1.4 system-ui;color:#d7e2e4'
-  title.textContent='The Egg is waking up';line.textContent='World'
+  localize(title,msg('The Egg is waking up'));localize(line,msg('World'))
   bar.append(fill);box.append(title,bar,line);place.append(box)
   const fast=streak(fps),start=performance.now()
   let world=false,scene,finishing=false,gone=false,release,remove
   waiting=new Promise(resolve=>{release=resolve})
   const limit=setTimeout(reveal,30000)
-  function progress(value,label){
-    if(line.textContent!==label)line.textContent=label
+  let lastLabel='World',lastDone,lastTotal
+  function progress(value,label,done,total){
+    if(label!==lastLabel||done!==lastDone||total!==lastTotal){
+      lastLabel=label;lastDone=done;lastTotal=total
+      localize(line,msg(label,{done,total}))
+    }
     const scale='scaleX('+value+')'
     if(fill.style.transform!==scale)fill.style.transform=scale
   }
@@ -52,9 +58,13 @@ export function curtain(build,state,place,fps){
     const people=simple?[]:names?.filter(n=>!scene.bodyReady(n))
     const ready=scene.built?.()!==false&&opened({world,names,ready:scene.bodyReady,simple,start,now:performance.now()})
     const fraction=total?done/total:0
-    const label=total&&done<total?'Materials '+done+' of '+total:!world?'World':
-      people?.length?'People '+(names.length-people.length)+' of '+names.length:'First view'
-    if(!finishing)progress((Number(world)+fraction+Number(!!names&&!people.length))/4,label)
+    if(!finishing){
+      const value=(Number(world)+fraction+Number(!!names&&!people.length))/4
+      if(total&&done<total)progress(value,'Materials {done} of {total}',done,total)
+      else if(!world)progress(value,'World')
+      else if(people?.length)progress(value,'People {done} of {total}',names.length-people.length,names.length)
+      else progress(value,'First view')
+    }
     return ready
   }
   function frame(ms,complete){

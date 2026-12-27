@@ -1,19 +1,28 @@
 // Small building blocks for the studio. No framework: an element, a few controls,
 // and controls that never overwrite what the host is changing right now.
+import {clearMessage,isMessage,localize} from './lang.js'
 export const $=id=>document.getElementById(id)
 export function h(tag,props,...kids){
   const [name,...cls]=tag.split('.'),n=document.createElement(name||'div')
   if(cls.length)n.className=cls.join(' ')
   for(const [k,v] of Object.entries(props||{})){
     if(v===undefined||v===null||v===false)continue
-    if(k==='style')for(const [a,b] of Object.entries(v))n.style.setProperty(a,b)
+    if(isMessage(v))localize(n,v,k)
+    else if(k==='style')for(const [a,b] of Object.entries(v))n.style.setProperty(a,b)
     else if(k.startsWith('on')||['value','checked','disabled','textContent','htmlFor','type','title','placeholder','min','max','step','maxLength','rows','width','height'].includes(k))n[k]=v
     else n.setAttribute(k,v===true?'':v)
   }
-  n.append(...kids.flat(3).filter(k=>k!==undefined&&k!==null&&k!==false));return n
+  for(const kid of kids.flat(3)){
+    if(kid===undefined||kid===null||kid===false)continue
+    if(!isMessage(kid)){n.append(kid);continue}
+    n.append(String(kid))
+    if(n.lastChild?.nodeType===3)localize(n.lastChild,kid)
+  }
+  return n
 }
-export const text=(n,v)=>{v=String(v);if(n.textContent!==v)n.textContent=v}
-export const button=(label,run,cls='',props)=>h('button'+(cls?'.'+cls.split(' ').join('.'):''),{type:'button',onclick:run,...props},label)
+export const plainText=(n,v)=>{v=String(v);if(n.textContent!==v)n.textContent=v}
+export const text=(n,v)=>{if(isMessage(v))localize(n,v);else{clearMessage(n);plainText(n,v)}}
+export const button=(label,run,cls='',props)=>h('button'+(cls?'.'+cls.split(' ').join('.'):''),{type:'button',onclick:run,'data-en-label':isMessage(label)?label.english:undefined,...props},label)
 const NS='http://www.w3.org/2000/svg'
 const paths={
   mic:'M12 3.500a2.800 2.800 0 0 0-2.800 2.800v5a2.800 2.800 0 0 0 5.600 0v-5A2.800 2.800 0 0 0 12 3.500zM6.500 11a5.500 5.500 0 0 0 11 0M12 16.500V20M9 20h6',lock:'M6.500 11h11v8.500h-11zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',unlock:'M6.500 11h11v8.500h-11zM8.500 11V8a3.500 3.500 0 0 1 6.800-1.200',
@@ -85,7 +94,7 @@ export function sure(label,run,ask='Sure? Click again'){
   return b
 }
 // A title may bring something along for its right side: [title, element].
-export const group=(title,...kids)=>h('section.group',null,title&&h('h3',null,title),...kids)
+export const group=(title,...kids)=>h('section.group',null,title&&h('h3',{'data-en-label':isMessage(title)?title.english:undefined},title),...kids)
 export const row=(...kids)=>h('div.row',null,...kids)
 export const note=(...kids)=>h('p.note',null,...kids)
 export const cap=t=>t?t[0].toUpperCase()+t.slice(1):''

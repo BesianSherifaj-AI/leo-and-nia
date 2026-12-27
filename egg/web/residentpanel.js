@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 import {h,text,button,group,note,row,field,icon} from './ui.js'
 import {portrait,focusOf} from './studiopanel.js'
 import {faceMuscles,createFaceMuscles} from './facemuscle.js'
@@ -19,14 +20,14 @@ const sections={
 export function residentInspector(app,root,base){
   const n=app.who,{room}=app
   const mind=()=>room.h.minds?.[n]||{},person=()=>room.s.people[n]||{}
-  const title=root.querySelector('h2'),tabs=h('div.section-list',{'aria-label':'Resident sections'}),more=h('select',{'aria-label':'More resident sections'},h('option',{value:''},'More…'))
+  const title=root.querySelector('h2'),tabs=h('div.section-list',{'aria-label':msg('Resident sections')}),more=h('select',{'aria-label':msg('More resident sections')},h('option',{value:''},msg('More…')))
   title.querySelector('.face')?.replaceWith(portrait(n))
   title.after(tabs)
   const groups=[...root.querySelectorAll(':scope > .group')]
-  const labels=new Map(groups.map(g=>[g,g.querySelector('h3')?.textContent||'']))
-  const extra=h('div.resident-detail'),focus=note(),status=note(),sheet=h('img',{alt:'Wide view and centre detail',hidden:true})
-  const refresh=button('Take a fresh look',capture,'main'),detail=button('Enlarge',()=>{
-    const d=h('dialog.eyes',null,h('img',{src:sheet.src,alt:sheet.alt}),button('Close',()=>d.close()))
+  const labels=new Map(groups.map(g=>{const title=g.querySelector('h3');return [g,title?.dataset.enLabel||title?.textContent||'']}))
+  const extra=h('div.resident-detail'),focus=note(),status=note(),sheet=h('img',{alt:msg('Wide view and centre detail'),hidden:true})
+  const refresh=button(msg('Take a fresh look'),capture,'main'),detail=button(msg('Enlarge'),()=>{
+    const d=h('dialog.eyes',null,h('img',{src:sheet.src,alt:sheet.alt}),button(msg('Close'),()=>d.close()))
     d.onclose=()=>d.remove();document.body.append(d);d.showModal()
   })
   detail.disabled=true
@@ -34,17 +35,17 @@ export function residentInspector(app,root,base){
   function clearPreview(){test=null;if(app.view==='Test')app.look('Orbit')}
   async function capture(){
     if(refresh.disabled||!room.s.people[n])return
-    refresh.disabled=true;text(status,'Reading the current view…')
+    refresh.disabled=true;text(status,msg('Reading the current view…'))
     try{
       const t=room.s.time
       sheet.src=await app.scene.capture(room.s,n,null,{view:'closer'})
       sheet.hidden=false;detail.disabled=false;text(status,'Captured at '+Math.round(t)+' s of world time. Refresh for a new view.')
-    }catch{ text(status,'The eye view could not be drawn. Try light graphics in Settings.') }
+    }catch{ text(status,msg('The eye view could not be drawn. Try light graphics in Settings.')) }
     finally{refresh.disabled=false}
   }
   function tests(face){
     const values={},fields=h('div.test-fields'),rig=createFaceMuscles(n)
-    const side=h('select',null,...['Both','Left','Right'].map(v=>h('option',{value:v.toLowerCase()},v)))
+    const side=h('select',null,...['Both','Left','Right'].map(v=>h('option',{value:v.toLowerCase()},msg(v))))
     function apply(){
       const joints={}
       rig.relax()
@@ -73,23 +74,23 @@ export function residentInspector(app,root,base){
       app.scene.setShot({pos:{x:p.x+Math.sin(p.yaw)*(face?.85:4),y,z:p.z-Math.cos(p.yaw)*(face?.85:4)},target:{x:p.x,y,z:p.z},fov:face?30:36})
       app.look('Test')
     }
-    return group(face?'Face muscles':'Joint tests',note('Local preview only. Leaving this section clears the test.'),row(button('Frame '+(face?'face':'body'),camera),button('Reset',reset)),face&&field('Side',side),fields)
+    return group(face?'Face muscles':'Joint tests',note(msg('Local preview only. Leaving this section clears the test.')),row(button('Frame '+(face?'face':'body'),camera),button(msg('Reset'),reset)),face&&field(msg('Side'),side),fields)
   }
   function pick(k){
     clearPreview();refreshExtra=()=>{}
-    for(const b of tabs.querySelectorAll('button'))b.setAttribute('aria-pressed',b.textContent===k)
+    for(const b of tabs.querySelectorAll('button'))b.setAttribute('aria-pressed',b.value===k)
     more.value=[...more.options].some(o=>o.value===k)?k:''
     for(const g of groups)g.hidden=!sections[k].some(t=>labels.get(g).startsWith(t))
     dressing?.setActive(false)
     extra.replaceChildren();if(tabs.parentElement)tabs.parentElement.scrollTop=0
     if(k==='Now'||k==='Focus'){
       refreshExtra=()=>text(focus,focusOf(person(),mind()))
-      extra.append(group('Looking at',focus,k==='Focus'?[sheet,status,row(refresh,detail),button('Follow their live view',()=>app.look(n))]:button('Wide view and detail',()=>pick('Focus'))))
+      extra.append(group(msg('Looking at'),focus,k==='Focus'?[sheet,status,row(refresh,detail),button(msg('Follow their live view'),()=>app.look(n))]:button(msg('Wide view and detail'),()=>pick('Focus'))))
       if(k==='Focus')capture()
     }
     if(k==='Body'||k==='Face'){
       extra.append(tests(k==='Face'))
-      if(k==='Body')extra.append(note('Individual body muscle controls need a compatible body rig.'))
+      if(k==='Body')extra.append(note(msg('Individual body muscle controls need a compatible body rig.')))
     }
     if(k==='Clothes'){
       if(!dressing){
@@ -100,7 +101,7 @@ export function residentInspector(app,root,base){
           for(const label of look.querySelectorAll('label')){
             if(['Hair','Hair style'].includes(label.querySelector('span')?.textContent))label.remove()
           }
-          presets=h('details.quick',null,h('summary',null,'Base look and presets'),look)
+          presets=h('details.quick',null,h('summary',null,msg('Base look and presets')),look)
         }
       }
       refreshExtra=dressing.refresh
@@ -118,17 +119,17 @@ export function residentInspector(app,root,base){
         old=key
         contacts.replaceChildren(...others.map(a=>{
           const count=recent.filter(m=>m.from===n&&m.to===a||m.from===a&&m.to===n).length
-          return h('li',null,portrait(a),h('div',null,a,h('small',null,count+' direct public messages')),button('Open',()=>app.select(a)))
+          return h('li',null,portrait(a),h('div',null,a,h('small',null,count+' direct public messages')),button(msg('Open'),()=>app.select(a)))
         }))
-        if(!others.length)contacts.append(h('li.empty',null,'No other residents yet.'))
+        if(!others.length)contacts.append(h('li.empty',null,msg('No other residents yet.')))
       }
-      extra.append(group('Housemates',note('Recent public conversations. Only the residents can say how they feel about each other.'),contacts))
+      extra.append(group(msg('Housemates'),note(msg('Recent public conversations. Only the residents can say how they feel about each other.')),contacts))
     }
     refreshExtra()
   }
   for(const k in sections){
-    if(['Relations','Manage','Clothes','Voice'].includes(k))more.append(h('option',{value:k},k))
-    else tabs.append(button(k,()=>pick(k)))
+    if(['Relations','Manage','Clothes','Voice'].includes(k))more.append(h('option',{value:k},msg(k)))
+    else tabs.append(button(msg(k),()=>pick(k),'',{value:k}))
   }
   more.onchange=()=>{if(more.value)pick(more.value)}
   tabs.append(more)

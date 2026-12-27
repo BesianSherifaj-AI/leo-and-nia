@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 import {h,text,group,note,button,row,field,sure,cap} from './ui.js'
 import {active,games} from './arenaMatch.js'
 
@@ -18,27 +19,27 @@ function replies(m,desk){
 export function arenaPanel(c,app,edit){
   const {room}=app,arena=()=>room.s.arena||{}
   const game=h('select',null,games.map(option)),players=[h('select'),h('select')]
-  const invite=button('Invite both',()=>room.send('arena',{op:'invite',game:game.value,players:players.map(p=>p.value)}),'main')
-  const help=note(),offer=group('New match',field('Game',game),
-    row(field('First resident',players[0]),field('Second resident',players[1])),invite,help)
+  const invite=button(msg('Invite both'),()=>room.send('arena',{op:'invite',game:game.value,players:players.map(p=>p.value)}),'main')
+  const help=note(),offer=group(msg('New match'),field(msg('Game'),game),
+    row(field(msg('First resident'),players[0]),field(msg('Second resident'),players[1])),invite,help)
   const score=h('strong'),phase=h('span'),choices=note(),message=note()
   let shown,roster
   const send=op=>room.send('arena',{op,id:shown})
-  const start=button('Start',()=>send('start'),'main'),pause=button('Pause',()=>send('pause'))
-  const resume=button('Resume',()=>send('resume'),'main')
+  const start=button(msg('Start'),()=>send('start'),'main'),pause=button(msg('Pause'),()=>send('pause'))
+  const resume=button(msg('Resume'),()=>send('resume'),'main')
   // Recreate the confirmation button for each match so it cannot carry over.
   const end=c.list(()=>{
     const id=arena().match?.id
-    return id==null?[]:sure('End',()=>room.send('arena',{op:'end',id}),'End match?')
+    return id==null?[]:sure(msg('End'),()=>room.send('arena',{op:'end',id}),'End match?')
   },()=>arena().match?.id,'div')
   const actions=row(start,pause,resume,end)
   const current=group(['Match',phase],score,choices,message,actions)
-  const watch=button('Arena camera',()=>app.look(app.view==='Arena'?'Orbit':'Arena'))
-  const link=button('Copy stream link',()=>app.copyStream({cam:'arena'}))
-  const move=button('Move in world editor',edit)
+  const watch=button(msg('Arena camera'),()=>app.look(app.view==='Arena'?'Orbit':'Arena'))
+  const link=button(msg('Copy stream link'),()=>app.copyStream({cam:'arena'}))
+  const move=button(msg('Move in world editor'),edit)
   const cheers=note(),hint=note(),votes=c.list(()=>{
     const rows=Object.entries(arena().votes||{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
-    return rows.length?rows.map(([g,count])=>h('li',null,h('div',null,gameName(g)),h('b',null,count))):h('li.empty',null,'No votes yet.')
+    return rows.length?rows.map(([g,count])=>h('li',null,h('div',null,gameName(g)),h('b',null,count))):h('li.empty',null,msg('No votes yet.'))
   },()=>JSON.stringify(arena().votes||{}))
 
   function validate(){
@@ -87,6 +88,6 @@ export function arenaPanel(c,app,edit){
     if(m)text(cheers,'Cheers · '+m.players.map((n,i)=>n+' '+(a.cheers?.[i]||0)).join('  /  '))
     text(hint,'Viewers can type !game chess'+(live?' or !cheer '+m.players[0]:'')+' in chat. Each viewer’s latest game vote counts.')
   })
-  return [current,offer,group('View and location',row(watch,link),move),
-    group('Audience',cheers,h('strong',null,'Next game votes'),votes,hint)]
+  return [current,offer,group(msg('View and location'),row(watch,link),move),
+    group(msg('Audience'),cheers,h('strong',null,msg('Next game votes')),votes,hint)]
 }

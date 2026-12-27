@@ -1,3 +1,4 @@
+import {msg} from './lang.js'
 // The offer belongs only to the studio. It never runs on the stream or the worker.
 import {h,button} from './ui.js'
 
@@ -17,7 +18,7 @@ export function voiceOffer(info,room,toast){
   busy=info.busy
   if(!info.needed&&!busy&&!info.error){
     dialog?.remove();dialog=null
-    if(wasBusy)toast('Natural voices are ready.')
+    if(wasBusy)toast(msg('Natural voices are ready.'))
     return
   }
   if(dismissed)return
@@ -40,10 +41,10 @@ export function voiceOffer(info,room,toast){
     try{voiceOffer(await room.api('voice-install',{token:info.token}),room,toast)}
     catch(e){install.disabled=false;toast(e.message)}
   },'main',{disabled:busy})
-  const sources=h('details',null,h('summary',null,'Files and sources'),
+  const sources=h('details',null,h('summary',null,msg('Files and sources')),
     files.map(f=>h('p.note',{style:{'overflow-wrap':'anywhere','margin-top':'9px'}},h('strong',null,f.name+' · '+mb(f.bytes)),h('br'),f.source)))
-  dialog.replaceChildren(h('form',{method:'dialog'},h('h2',{id:'voices-title',tabindex:-1,autofocus:true,style:{outline:'none'}},'Natural voices'),
-    h('p',null,'English and Albanian speech runs on this PC. Windows voices remain available.'),
+  dialog.replaceChildren(h('form',{method:'dialog'},h('h2',{id:'voices-title',tabindex:-1,autofocus:true,style:{outline:'none'}},msg('Natural voices')),
+    h('p',null,msg('English and Albanian speech runs on this PC. Windows voices remain available.')),
     total>0&&h('p',null,mb(total)+' from '+[...new Set(files.map(f=>f.local?'this PC':new URL(f.source).hostname))].join(' and ')+'. Allow 800 MB on disk.'),
     total>0&&sources,info.error&&h('p',{role:'alert'},info.error),
     busy&&progress?.name&&h('p',{class:'note'},progress.name+' · '+mb(progress.done)+' / '+mb(progress.size),

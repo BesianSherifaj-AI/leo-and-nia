@@ -1,6 +1,7 @@
 import {hostPanel} from './workshop.js'
 import {stagePanel} from './stagepanel.js'
 import {motionSettings} from './eye-memory.js'
+import {languagePicker,msg} from './lang.js'
 import {editor} from './benchpanel.js'
 import {computerPanel} from './deskpanel.js'
 import {eggDesk} from './deskstations.js'
@@ -45,12 +46,12 @@ export function createPanels(app){
   const {room}=app,s=()=>room.s,H=()=>room.h,send=(...a)=>room.send(...a),set=(k,v)=>send('setting',k,v),S=()=>H().settings||{}
   const motion=()=>motionSettings({settings:S()})
   const tune=patch=>set('motion',{...motion(),...patch})
-  const motionPanel=c=>group('Motion memory',
-    c.pick('Recent events',[['both','Pictures and changes'],['list','Changes only'],['sheet','Pictures only'],['off','Current picture only']],()=>motion().mode,v=>tune({mode:v})),
-    c.pick('Views per sheet',[4,6,9,12,20,40].map(n=>[String(n),String(n)]),()=>String(motion().tiles),v=>tune({tiles:Number(v)})),
-    c.pick('Picture width',[128,208,320].map(n=>[String(n),n+' px']),()=>String(motion().width),v=>tune({width:Number(v)})),
-    c.pick('Sampling',[['fixed','Even intervals'],['change','More detail during movement']],()=>motion().cadence,v=>tune({cadence:v})),
-    c.pick('Movement marks',[['none','None'],['diff','Changed areas'],['arrows','Estimated arrows']],()=>motion().marks,v=>tune({marks:v})))
+  const motionPanel=c=>group(msg('Motion memory'),
+    c.pick(msg('Recent events'),[['both','Pictures and changes'],['list','Changes only'],['sheet','Pictures only'],['off','Current picture only']],()=>motion().mode,v=>tune({mode:v})),
+    c.pick(msg('Views per sheet'),[4,6,9,12,20,40].map(n=>[String(n),String(n)]),()=>String(motion().tiles),v=>tune({tiles:Number(v)})),
+    c.pick(msg('Picture width'),[128,208,320].map(n=>[String(n),n+' px']),()=>String(motion().width),v=>tune({width:Number(v)})),
+    c.pick(msg('Sampling'),[['fixed','Even intervals'],['change','More detail during movement']],()=>motion().cadence,v=>tune({cadence:v})),
+    c.pick(msg('Movement marks'),[['none','None'],['diff','Changed areas'],['arrows','Estimated arrows']],()=>motion().marks,v=>tune({marks:v})))
   const crew=()=>Object.keys(H().minds||{}),tone=n=>app.tone(n)
   const make={}
   make.stage=c=>stagePanel(c,app)
@@ -59,10 +60,10 @@ export function createPanels(app){
   // ---------- Talking ----------
   const chat={from:'all',view:'talk'}
   make.chat=({bind,segments,pick,chips})=>{
-    const log=h('div.talk',{'aria-live':'polite'}),filter=h('select',{'aria-label':'Whose words to show'})
+    const log=h('div.talk',{'aria-live':'polite'}),filter=h('select',{'aria-label':msg('Whose words to show')})
     let drawn='',names='',mine
     const draw=()=>{
-      const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},'Everybody'),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
+      const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},msg('Everybody')),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
       let stickBottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
       if(chat.view==='talk'){
         const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.from===chat.from||m.channel===chat.from||m.from==='You'&&(!m.to||m.to.includes(chat.from)))
@@ -71,19 +72,19 @@ export function createPanels(app){
         const range=windowRange(rows.length,log.scrollTop,log.clientHeight,62,7,stickBottom),id='t'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
         if(id===drawn)return;drawn=id
         log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)}),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]
-          :[h('div.empty',null,'Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.')])
+          :[h('div.empty',null,msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'))])
       }else{
         const rows=(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from),range=windowRange(rows.length,log.scrollTop,log.clientHeight,48,7,stickBottom),id='e'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
         if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]:[h('div.empty',null,'Nothing has happened yet.')])
+        log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]:[h('div.empty',null,msg('Nothing has happened yet.'))])
       }
       if(stickBottom)log.scrollTop=Number.MAX_SAFE_INTEGER
     }
     log.onscroll=draw;bind(draw)
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
     const quick=['Stop','Follow me','Come here','Play football together','Dance together','Shake hands with each other','Point at each other','Build something outside','Draw something together','Do whatever you like']
-    return [h('h2',null,'Chat'),row(segments([['talk','Said'],['events','Done']],()=>chat.view,v=>{chat.view=v;app.refresh()},'What to show'),filter),log,
-      group('Quick orders',h('div.chips',null,quick.map(q=>button(q,()=>app.order(q)))),note('They go to whoever is chosen next to the message box. With Order they do it. With Ask they hear your wish and decide for themselves, and they may say no.'))]
+    return [h('h2',null,msg('Chat')),row(segments([['talk','Said'],['events','Done']],()=>chat.view,v=>{chat.view=v;app.refresh()},'What to show'),filter),log,
+      group(msg('Quick orders'),h('div.chips',null,quick.map(q=>button(q,()=>app.order(q)))),note(msg('They go to whoever is chosen next to the message box. With Order they do it. With Ask they hear your wish and decide for themselves, and they may say no.')))]
   }
 
   // ---------- One resident ----------
@@ -91,7 +92,7 @@ export function createPanels(app){
     const n=app.who
     if(!n||!H().minds?.[n])return overview(c)
     const m=()=>H().minds?.[n]||{mood:{},tasks:[],book:[]},cast=()=>H().cast?.[n]||{look:{},voice:{}},edit=o=>send('resident','edit',n,o),pub=()=>s().minds?.[n]||{}
-    const title=h('input',{value:n,maxLength:16,'aria-label':'Name'}),now=h('div'),last=h('small'),hands=h('p.note')
+    const title=h('input',{value:n,maxLength:16,'aria-label':msg('Name')}),now=h('div'),last=h('small'),hands=h('p.note')
     title.onchange=()=>{const v=title.value.trim();if(v&&v!==n){app.renamed(n,v);send('resident','rename',n,v)}}
     title.onkeydown=e=>{if(e.key==='Enter')title.blur()}
     c.bind(()=>{
@@ -101,19 +102,19 @@ export function createPanels(app){
       text(hands,'Right hand '+hand('right',q.held)+' · Left hand '+hand('left',q.heldLeft||(p?.brace==='left'&&q.held))+(q.hands?'. '+q.hands:''))
     })
     // Orders and plans.
-    const job=h('input',{placeholder:'Add to the list, for example: water the garden',maxLength:300,'aria-label':'New task'}),add=h('form.row',null,job,h('button',null,'Add'))
+    const job=h('input',{placeholder:msg('Add to the list, for example: water the garden'),maxLength:300,'aria-label':msg('New task')}),add=h('form.row',null,job,h('button',null,msg('Add')))
     add.onsubmit=e=>{e.preventDefault();if(job.value.trim())send('task',n,'add',null,job.value.trim());job.value=''}
     const open=t=>['waiting','active','paused'].includes(t.status)
     const tasks=c.list(()=>{
-      const rows=m().tasks;if(!rows.length)return h('li.empty',null,'Nothing on the list. They choose for themselves.')
+      const rows=m().tasks;if(!rows.length)return h('li.empty',null,msg('Nothing on the list. They choose for themselves.'))
       return [...rows.filter(open),...rows.filter(t=>!open(t)).slice(-4)].map(t=>h('li'+(t.status==='active'?'.now':open(t)?'':'.done'),null,
         h('div',null,t.text,h('small',null,[t.from==='You'?'your order':t.from?'asked by '+t.from:'own plan',t.status==='active'?'doing it now':t.status,t.result].filter(Boolean).join(', '))),
         open(t)&&t.status!=='active'&&[small('play',()=>send('task',n,'now',t.id),'Do this now'),small('up',()=>send('task',n,'up',t.id),'Earlier'),small('down',()=>send('task',n,'down',t.id),'Later')],small('close',()=>send('task',n,'drop',t.id),t.status==='active'?'Stop and remove':'Remove')))
     },()=>JSON.stringify(m().tasks))
     // A direct start of one activity.
-    const what=h('select',{'aria-label':'Activity'},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:'Idea (optional)',maxLength:160,'aria-label':'Idea'}),mate=h('select',{'aria-label':'With'})
-    let mates='';c.bind(()=>{const list=crew().filter(k=>k!==n);if(mates!==list.join()){mates=list.join();mate.replaceChildren(h('option',{value:''},'Alone or anyone'),...list.map(k=>h('option',{value:k},'With '+k)))}})
-    const go=h('form',{style:{display:'grid',gap:'6px'}},row(what,mate),row(idea,h('button.main',null,'Start')));go.onsubmit=e=>{e.preventDefault();send('direct',n,what.value,idea.value,mate.value?{with:mate.value}:undefined);idea.value=''}
+    const what=h('select',{'aria-label':msg('Activity')},Object.entries(catalog).filter(([k])=>k!=='task').map(([k,v])=>h('option',{value:k},v.label))),idea=h('input',{placeholder:msg('Idea (optional)'),maxLength:160,'aria-label':msg('Idea')}),mate=h('select',{'aria-label':msg('With')})
+    let mates='';c.bind(()=>{const list=crew().filter(k=>k!==n);if(mates!==list.join()){mates=list.join();mate.replaceChildren(h('option',{value:''},msg('Alone or anyone')),...list.map(k=>h('option',{value:k},'With '+k)))}})
+    const go=h('form',{style:{display:'grid',gap:'6px'}},row(what,mate),row(idea,h('button.main',null,msg('Start'))));go.onsubmit=e=>{e.preventDefault();send('direct',n,what.value,idea.value,mate.value?{with:mate.value}:undefined);idea.value=''}
     const mood=(k,label)=>c.slider(label,{min:0,max:100,get:()=>m().mood?.[k],set:v=>edit({mood:{[k]:v}}),show:v=>Math.round(v)})
     const paint=(k,label)=>c.color(label,()=>cast().look[k],v=>edit({look:{[k]:v}}))
     const moves=c.list(()=>{
@@ -122,41 +123,41 @@ export function createPanels(app){
         button(S().manner==='ask'?'Ask to play':'Order to play',()=>send('chat',n,'Perform your saved move '+JSON.stringify(name)+'.'))))
       for(const lesson of lessons)rows.push(h('li',null,lesson.name+' · offered by '+lesson.by))
       if(last)rows.push(h('li',null,h('small',null,last)))
-      return rows.length?rows:h('li.empty',null,'No saved moves or lessons yet.')
+      return rows.length?rows:h('li.empty',null,msg('No saved moves or lessons yet.'))
     },()=>JSON.stringify([m().movement,S().manner]))
     // The notebook they read and write themselves.
-    const fresh=h('input',{placeholder:'Write something into the notebook',maxLength:300,'aria-label':'New note'}),pen=h('form.row',null,fresh,h('button',null,'Add'))
+    const fresh=h('input',{placeholder:msg('Write something into the notebook'),maxLength:300,'aria-label':msg('New note')}),pen=h('form.row',null,fresh,h('button',null,msg('Add')))
     pen.onsubmit=e=>{e.preventDefault();if(fresh.value.trim())send('book',n,'add',null,fresh.value.trim());fresh.value=''}
     const used=h('span');c.bind(()=>text(used,m().book.reduce((a,r)=>a+r.text.length,0)+' of '+(S().book||2400)+' characters'))
-    const book=c.list(()=>m().book.length?m().book.map((r,i)=>{const line=h('input',{value:r.text,maxLength:300,'aria-label':'Note '+(i+1)});line.onchange=()=>send('book',n,'edit',i,line.value);return h('li',null,h('div',null,line),small('close',()=>send('book',n,'drop',i),'Remove'))}):h('li.empty',null,'Empty. They write here when something is worth remembering.'),()=>JSON.stringify(m().book))
-    const hold=h('select',{'aria-label':'Object'},things_.map(id=>h('option',{value:id},nameOf(id)))),say=h('input',{placeholder:'They say exactly this out loud',maxLength:240,'aria-label':'Words to say'}),speak=h('form.row',null,say,h('button',null,'Host override · Say it'))
+    const book=c.list(()=>m().book.length?m().book.map((r,i)=>{const line=h('input',{value:r.text,maxLength:300,'aria-label':'Note '+(i+1)});line.onchange=()=>send('book',n,'edit',i,line.value);return h('li',null,h('div',null,line),small('close',()=>send('book',n,'drop',i),'Remove'))}):h('li.empty',null,msg('Empty. They write here when something is worth remembering.')),()=>JSON.stringify(m().book))
+    const hold=h('select',{'aria-label':msg('Object')},things_.map(id=>h('option',{value:id},nameOf(id)))),say=h('input',{placeholder:msg('They say exactly this out loud'),maxLength:240,'aria-label':msg('Words to say')}),speak=h('form.row',null,say,h('button',null,msg('Host override · Say it')))
     speak.onsubmit=e=>{e.preventDefault();if(say.value.trim())send('resident','say',n,say.value);say.value=''}
     const status=app.status(),voices=[['','Automatic voice'],...(status?.voices||[]).map(v=>[v,v.replace(/^Microsoft /,'')])]
     const paceChoices=[['auto','Auto'],...Array.from({length:20},(_,i)=>[String(i+1),(i+1)+'×'])]
     return [h('h2',{style:{'--who':tone(n)}},h('span.face',null,n[0]),title),
-      group('Right now',now,last,c.pick('Hand pace',paceChoices,()=>String(m().pace??'auto'),v=>edit({pace:v==='auto'?'auto':Number(v)})),h('div.chips',null,button('Stop',()=>send('stop',n)),button('Set free',()=>send('free',n)),button('Follow',()=>app.follow(n)),button('Their eyes',()=>app.look(n)),button('Pick up',()=>app.carry({kind:'resident',id:n})),button('Bring to me',()=>app.bring(n)),button('Send somewhere',()=>app.arm({kind:'send',who:n})))),
-      group('Orders and plans',tasks,add,note('They finish your orders from top to bottom and rest or choose freely afterwards.')),
-      group('Host override · Start an activity',go),
-      group('Own moves',moves),
-      group('Inner life',c.line('Feels',()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:'In their own words'}),c.line('Wants',()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:'A goal they set themselves'}),(()=>{const t=h('p.note');c.bind(()=>{text(t,m().thought?'Last thought: “'+m().thought+'”':'');t.hidden=!m().thought});return t})()),
-      group('Body',h('div.two',null,mood('energy','Energy'),mood('focus','Focus'),c.slider('Food',{min:0,max:100,get:()=>m().food,set:v=>edit({food:v}),show:v=>Math.round(v)})),(()=>{const t=h('p.note');c.bind(()=>text(t,'Skin '+(m().warm??21)+' °C'+(m().wet>4?', '+m().wet+'% wet':', dry')+'. Bag: '+(Object.entries(m().bag||{}).filter(([,k])=>k>0).map(([k,v])=>v+' '+k).join(', ')||'empty')+'.'));return t})()),
-      group(['Life so far',(()=>{const t=h('span');c.bind(()=>text(t,(m().pages||0)+' lines'));return t})()],c.list(()=>[m().past&&h('p.past',null,m().past),...(m().story||[]).map(l=>h('p',null,l))],()=>(m().pages||0)+(m().story||[]).at(-1),'div.story'),note('Everything they remember when they decide. When it gets too long, they write the oldest pages down in their own words.')),
-      group('Character',c.line('Personality',()=>cast().persona,v=>edit({persona:v}),{rows:3,maxLength:400}),c.line('Private guidance, only '+n+' reads it',()=>m().guidance,v=>edit({guidance:v}),{rows:2,maxLength:800,placeholder:'For example: you secretly want to build the tallest tower'}),
-        c.slider('Imagination',{min:.3,max:2,step:.05,get:()=>m().heat,set:v=>edit({heat:v}),show:v=>v<.8?'calm':v<1.25?'normal':v<1.6?'wild':'chaotic'}),
-        c.toggle('Free time',()=>m().initiative,v=>edit({initiative:v}),'Chooses what to do, or to do nothing'),c.toggle('Can see',()=>m().vision,v=>edit({vision:v}),'Looks at pictures of the world and of own drawings'),c.toggle('Can hear',()=>m().hearing,v=>edit({hearing:v}),'Notices what happens nearby')),
-      group(['Notebook',used],book,pen,button('Clear the notebook',()=>send('book',n,'clear'),'quiet')),
-      group('Look',h('div.chips',null,paint('skin','Skin'),paint('hair','Hair'),paint('shirt','Top'),paint('pants','Trousers'),paint('tag','Name')),
-        c.pick('Outfit',outfits.map(v=>[v,cap(v)]),()=>cast().look.outfit||'casual',v=>edit({look:{outfit:v}})),
-        c.pick('Body',[['',n==='Leo'||n==='Nia'?'Original':'By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick('Hair style',styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider('Size',{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
-      group('Voice',c.pick('Speaking voice',voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider('Speed',{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider('Pitch',{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak,
-        status?.voiceSetup?.needed&&button('Install natural voices',()=>askVoices(status.voiceSetup,app.room,app.toast),'quiet')),
-      group('Hands',hands,row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),
-      group('Move out',note(n+' leaves with all memories. Buildings and drawings stay.'),sure('Remove '+n,()=>{app.select(null);send('resident','drop',n)}))]
+      group(msg('Right now'),now,last,c.pick(msg('Hand pace'),paceChoices,()=>String(m().pace??'auto'),v=>edit({pace:v==='auto'?'auto':Number(v)})),h('div.chips',null,button(msg('Stop'),()=>send('stop',n)),button(msg('Set free'),()=>send('free',n)),button(msg('Follow'),()=>app.follow(n)),button(msg('Their eyes'),()=>app.look(n)),button(msg('Pick up'),()=>app.carry({kind:'resident',id:n})),button(msg('Bring to me'),()=>app.bring(n)),button(msg('Send somewhere'),()=>app.arm({kind:'send',who:n})))),
+      group(msg('Orders and plans'),tasks,add,note(msg('They finish your orders from top to bottom and rest or choose freely afterwards.'))),
+      group(msg('Host override · Start an activity'),go),
+      group(msg('Own moves'),moves),
+      group(msg('Inner life'),c.line(msg('Feels'),()=>m().feeling,v=>edit({feeling:v}),{maxLength:60,placeholder:msg('In their own words')}),c.line(msg('Wants'),()=>m().goal,v=>edit({goal:v}),{maxLength:160,placeholder:msg('A goal they set themselves')}),(()=>{const t=h('p.note');c.bind(()=>{text(t,m().thought?'Last thought: “'+m().thought+'”':'');t.hidden=!m().thought});return t})()),
+      group(msg('Body'),h('div.two',null,mood('energy','Energy'),mood('focus','Focus'),c.slider(msg('Food'),{min:0,max:100,get:()=>m().food,set:v=>edit({food:v}),show:v=>Math.round(v)})),(()=>{const t=h('p.note');c.bind(()=>text(t,'Skin '+(m().warm??21)+' °C'+(m().wet>4?', '+m().wet+'% wet':', dry')+'. Bag: '+(Object.entries(m().bag||{}).filter(([,k])=>k>0).map(([k,v])=>v+' '+k).join(', ')||'empty')+'.'));return t})()),
+      group(['Life so far',(()=>{const t=h('span');c.bind(()=>text(t,(m().pages||0)+' lines'));return t})()],c.list(()=>[m().past&&h('p.past',null,m().past),...(m().story||[]).map(l=>h('p',null,l))],()=>(m().pages||0)+(m().story||[]).at(-1),'div.story'),note(msg('Everything they remember when they decide. When it gets too long, they write the oldest pages down in their own words.'))),
+      group(msg('Character'),c.line(msg('Personality'),()=>cast().persona,v=>edit({persona:v}),{rows:3,maxLength:400}),c.line('Private guidance, only '+n+' reads it',()=>m().guidance,v=>edit({guidance:v}),{rows:2,maxLength:800,placeholder:msg('For example: you secretly want to build the tallest tower')}),
+        c.slider(msg('Imagination'),{min:.3,max:2,step:.05,get:()=>m().heat,set:v=>edit({heat:v}),show:v=>v<.8?'calm':v<1.25?'normal':v<1.6?'wild':'chaotic'}),
+        c.toggle(msg('Free time'),()=>m().initiative,v=>edit({initiative:v}),'Chooses what to do, or to do nothing'),c.toggle(msg('Can see'),()=>m().vision,v=>edit({vision:v}),'Looks at pictures of the world and of own drawings'),c.toggle(msg('Can hear'),()=>m().hearing,v=>edit({hearing:v}),'Notices what happens nearby')),
+      group(['Notebook',used],book,pen,button(msg('Clear the notebook'),()=>send('book',n,'clear'),'quiet')),
+      group(msg('Look'),h('div.chips',null,paint('skin','Skin'),paint('hair','Hair'),paint('shirt','Top'),paint('pants','Trousers'),paint('tag','Name')),
+        c.pick(msg('Outfit'),outfits.map(v=>[v,cap(v)]),()=>cast().look.outfit||'casual',v=>edit({look:{outfit:v}})),
+        c.pick(msg('Body'),[['',n==='Leo'||n==='Nia'?'Original':'By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick(msg('Hair style'),styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider(msg('Size'),{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
+      group(msg('Voice'),c.pick(msg('Speaking voice'),voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider(msg('Speed'),{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider(msg('Pitch'),{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak,
+        status?.voiceSetup?.needed&&button(msg('Install natural voices'),()=>askVoices(status.voiceSetup,app.room,app.toast),'quiet')),
+      group(msg('Hands'),hands,row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),
+      group(msg('Move out'),note(n+' leaves with all memories. Buildings and drawings stay.'),sure('Remove '+n,()=>{app.select(null);send('resident','drop',n)}))]
   }
   const overview=c=>{
-    const list=c.list(()=>crew().map(n=>h('li',{style:{'--who':tone(n)}},h('span.face',null,n[0]),h('div',null,n,h('small',null,H().cast?.[n]?.persona||'')),button('Open',()=>app.select(n)))),()=>crew().join()+H().cast?.length+JSON.stringify(Object.values(H().cast||{}).map(c=>c.persona)))
-    return [h('h2',null,'Residents'),group(null,note('Choose somebody on the left or in the world to control everything about them.'),list,row(button('Add residents',()=>app.join(),'main'))),
-      group('Many at once',note('Up to '+MOST+' residents share the parallel places of one model. A small model with 8 or more places keeps a big crowd lively.'),h('div.chips',null,[3,6,10,20].map(k=>button('Add '+k,()=>send('resident','add',{count:Math.min(k,MOST-crew().length)})))))]
+    const list=c.list(()=>crew().map(n=>h('li',{style:{'--who':tone(n)}},h('span.face',null,n[0]),h('div',null,n,h('small',null,H().cast?.[n]?.persona||'')),button(msg('Open'),()=>app.select(n)))),()=>crew().join()+H().cast?.length+JSON.stringify(Object.values(H().cast||{}).map(c=>c.persona)))
+    return [h('h2',null,msg('Residents')),group(null,note(msg('Choose somebody on the left or in the world to control everything about them.')),list,row(button(msg('Add residents'),()=>app.join(),'main'))),
+      group(msg('Many at once'),note('Up to '+MOST+' residents share the parallel places of one model. A small model with 8 or more places keeps a big crowd lively.'),h('div.chips',null,[3,6,10,20].map(k=>button('Add '+k,()=>send('resident','add',{count:Math.min(k,MOST-crew().length)})))))]
   }
 
   // ---------- Building with blocks ----------
@@ -170,45 +171,45 @@ export function createPanels(app){
     })
     const facing=h('div',null,c.segments(facings.slice(0,4).concat([['up','Up'],['down','Down']]),()=>t.face,v=>{t.face=v},'Facing'));facing.firstChild.style.flexWrap='wrap'
     const stamps=h('div.cards',null,Object.entries(machines).map(([k,list])=>{const b=button('',()=>app.arm({kind:'stamp',name:k}));b.append(cap(k),h('small',null,list.length+' blocks'));c.bind(()=>ariaPress(b,app.tool.kind==='stamp'&&app.tool.name===k));return b}))
-    const builds=c.list(()=>{const all=[...s().makes||[]].reverse();return all.length?all.map(m=>h('li',null,h('div',null,m.name||m.idea||'Building ground',h('small',null,(m.by==='You'?'by you':'by '+m.by)+(m.done?'':', still growing')+(m.ask?', for '+m.ask:''))),small('eye',()=>app.goTo((m.x+m.w/2)*B,(m.z+m.d/2)*B,14),'Show'),small('close',()=>send('block','make',m.id),'Take down'))):h('li.empty',null,'Buildings outside appear here, theirs and yours.')},()=>JSON.stringify((s().makes||[]).map(m=>[m.id,m.name,m.done])))
+    const builds=c.list(()=>{const all=[...s().makes||[]].reverse();return all.length?all.map(m=>h('li',null,h('div',null,m.name||m.idea||'Building ground',h('small',null,(m.by==='You'?'by you':'by '+m.by)+(m.done?'':', still growing')+(m.ask?', for '+m.ask:''))),small('eye',()=>app.goTo((m.x+m.w/2)*B,(m.z+m.d/2)*B,14),'Show'),small('close',()=>send('block','make',m.id),'Take down'))):h('li.empty',null,msg('Buildings outside appear here, theirs and yours.'))},()=>JSON.stringify((s().makes||[]).map(m=>[m.id,m.name,m.done])))
     const count=h('span');c.bind(()=>text(count,(H().count?.blocks||0).toLocaleString('en')+' blocks in the world'))
     const f=app.form,armed=()=>app.arm({kind:'form'}),size=(k,label)=>c.slider(label,{min:.1,max:12,step:.1,get:()=>f[k],set:v=>{f[k]=v;armed()},show:v=>v.toFixed(1)+' m'}),turn=(k,label)=>c.slider(label,{min:-180,max:180,step:5,get:()=>f[k],set:v=>{f[k]=v;armed()},show:v=>v+'°'})
-    const free=group('Free shapes',note('Any size, any angle. Everybody can stand on them, bump into them and climb them.'),row(c.pick('',Object.keys(shapes).map(k=>[k,cap(k)]),()=>f.shape,v=>{f.shape=v;armed()}),c.pick('',materials.map(k=>[k,cap(k)]),()=>f.mat,v=>{f.mat=v;armed()})),
+    const free=group(msg('Free shapes'),note(msg('Any size, any angle. Everybody can stand on them, bump into them and climb them.')),row(c.pick('',Object.keys(shapes).map(k=>[k,cap(k)]),()=>f.shape,v=>{f.shape=v;armed()}),c.pick('',materials.map(k=>[k,cap(k)]),()=>f.mat,v=>{f.mat=v;armed()})),
       h('div.chips',null,Object.entries(colours).map(([k,v])=>{const b=button('',()=>{f.color=k;armed();app.refresh()},'',{title:cap(k),style:{background:v,width:'22px',height:'22px',padding:'0'}});c.bind(()=>{b.style.outline=f.color===k?'2px solid var(--ink)':'';if(b.style.outlineOffset!=='2px')b.style.outlineOffset='2px'});return b})),
-      h('div.two',null,size('w','Width'),size('h','Height'),size('d','Depth'),turn('turn','Turn'),turn('tilt','Tilt'),turn('roll','Roll')),row(button('Place it',armed,'main'),sure('Clear all shapes',()=>send('form','clear'))))
-    const works=group('Flying printer',(()=>{const t=h('p.note'),bar=h('div.share',null,h('u'));c.bind(()=>{const q=s().printer;text(t,q?'Builds “'+q.name+'” for '+(q.by==='You'?'you':q.by)+', '+q.done+' of '+q.total+(q.more?', '+q.more+' more waiting':''):'Waits for a design from the computer.');assign(bar,'hidden',!q);if(q){const width=100*q.done/q.total+'%';if(bar.firstChild.style.width!==width)bar.firstChild.style.width=width}});return h('div',null,t,bar)})(),
-      c.slider('Speed',{min:.2,max:12,step:.2,get:()=>S().printer,set:v=>set('printer',v),show:v=>v.toFixed(1)+'×'}),c.toggle('Blocks have to be gathered first',()=>S().gather,v=>set('gather',v),'Like survival mode. They dig, carry and store what they build with'))
+      h('div.two',null,size('w','Width'),size('h','Height'),size('d','Depth'),turn('turn','Turn'),turn('tilt','Tilt'),turn('roll','Roll')),row(button(msg('Place it'),armed,'main'),sure(msg('Clear all shapes'),()=>send('form','clear'))))
+    const works=group(msg('Flying printer'),(()=>{const t=h('p.note'),bar=h('div.share',null,h('u'));c.bind(()=>{const q=s().printer;text(t,q?'Builds “'+q.name+'” for '+(q.by==='You'?'you':q.by)+', '+q.done+' of '+q.total+(q.more?', '+q.more+' more waiting':''):'Waits for a design from the computer.');assign(bar,'hidden',!q);if(q){const width=100*q.done/q.total+'%';if(bar.firstChild.style.width!==width)bar.firstChild.style.width=width}});return h('div',null,t,bar)})(),
+      c.slider(msg('Speed'),{min:.2,max:12,step:.2,get:()=>S().printer,set:v=>set('printer',v),show:v=>v.toFixed(1)+'×'}),c.toggle(msg('Blocks have to be gathered first'),()=>S().gather,v=>set('gather',v),'Like survival mode. They dig, carry and store what they build with'))
     let arenaEditor
     c.bind(()=>arenaEditor?.update())
     const editArena=async()=>{
       const {mountEditor}=await import('./worldeditor.js')
       const box=h('dialog',{style:{width:'min(92vw,1100px)',background:'#142123',border:'1px solid #496064'}},
-        button('Close',()=>box.close()))
+        button(msg('Close'),()=>box.close()))
       document.body.append(box);box.showModal()
       arenaEditor=mountEditor(box,{read:()=>({...s(),...H()}),send:cmd=>send('editor',cmd)})
       if(s().arenaSite)arenaEditor.select(['arena'])
       else arenaEditor.world()
       box.onclose=()=>{arenaEditor.dispose();arenaEditor=null;box.remove()}
     }
-    return [h('h2',null,'Build'),button('Arena in world editor',editArena),free,works,
-      group(null,about,facing,row(c.segments([['one','One block'],['box','Box']],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},'Shape'),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:'Height of a box in blocks','aria-label':'Height of a box'});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
-        note('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.'),row(button('Undo',()=>send('block','undo')),sure('Clear all blocks',()=>send('block','clear')))),
+    return [h('h2',null,msg('Build')),button(msg('Arena in world editor'),editArena),free,works,
+      group(null,about,facing,row(c.segments([['one','One block'],['box','Box']],()=>t.shape,v=>{t.shape=v;app.arm({kind:app.tool.kind==='dig'?'dig':'build'})},'Shape'),(()=>{const n=h('input',{type:'number',min:1,max:30,value:t.high,title:msg('Height of a box in blocks'),'aria-label':msg('Height of a box')});n.oninput=()=>{t.high=Math.max(1,Math.min(30,Number(n.value)||1))};n.style.maxWidth='70px';c.bind(()=>{n.hidden=t.shape!=='box'});return n})()),extra,
+        note(msg('Click to place, right-click to take away, R turns the block. Step into the world to build on foot.')),row(button(msg('Undo'),()=>send('block','undo')),sure(msg('Clear all blocks'),()=>send('block','clear')))),
       ...studioBlocks(c,app,dataFor),
-      group('Ready machines',note('Working examples out of the same parts. Choose one, then click where it should stand.'),stamps),group(['Buildings',count],builds)]
+      group(msg('Ready machines'),note(msg('Working examples out of the same parts. Choose one, then click where it should stand.')),stamps),group(['Buildings',count],builds)]
   }
 
   // ---------- Gadgets and loose things ----------
   make.things=c=>{
     const cards=h('div.cards',null,Object.entries(gadgets).map(([k,g])=>{const b=button('',()=>app.arm({kind:'spawn',name:k}));b.append(g.name,h('small',null,cap(g.what)));c.bind(()=>ariaPress(b,app.tool.kind==='spawn'&&app.tool.name===k));return b}))
-    const who=h('select',{'aria-label':'Inventor'}),idea=h('input',{placeholder:'A flying lamp, a robot dog, a catapult…',maxLength:160,'aria-label':'Idea'}),wish=h('form.row',null,idea,h('button.main',null,'Invent'));let names=''
+    const who=h('select',{'aria-label':msg('Inventor')}),idea=h('input',{placeholder:msg('A flying lamp, a robot dog, a catapult…'),maxLength:160,'aria-label':msg('Idea')}),wish=h('form.row',null,idea,h('button.main',null,msg('Invent')));let names=''
     c.bind(()=>{if(names!==crew().join()){names=crew().join();who.replaceChildren(...crew().map(n=>h('option',{value:n},n)))}})
     wish.onsubmit=e=>{e.preventDefault();if(who.value)send('direct',who.value,'invent',idea.value);idea.value=''}
     const list=c.list(()=>{const all=[...s().things||[]].reverse();return all.length?all.map(t=>h('li',null,h('div',null,t.name,h('small',null,'by '+(t.by==='You'?'you':t.by)+', '+(t.does?.includes('drive')?'legacy drive':t.does?.join(' and ')||'workshop parts')+(t.rider?', '+t.rider+' is on it':'')+(t.keep?', kept':''))),
-      small('eye',()=>{const q=t.big?s().gear?.[t.id]:s().items?.[t.id];if(q)app.goTo(q.x,q.z,6)},'Show'),small('play',()=>send('thing','use',t.id),'Switch on or use'),small('move',()=>app.carry({kind:'thing',id:t.id}),'Pick up and move'),small('flag',()=>send('thing','keep',t.id,!t.keep),t.keep?'Let old gadgets make room again':'Always keep this one'),small('close',()=>send('thing','drop',t.id),'Remove'))):h('li.empty',null,'No gadgets yet. Drop one in, or let somebody invent one.')},()=>JSON.stringify((s().things||[]).map(t=>[t.id,t.name,t.on,t.rider,t.keep,t.done])))
-    const loose=h('ul.rows',null,things_.map(id=>h('li',null,h('div',null,nameOf(id)),small('eye',()=>{const q=s().items?.[id];if(q)app.goTo(q.x,q.z,5)},'Show'),small('move',()=>app.carry({kind:'item',id}),'Pick up and move'),button('Put back',()=>send('item',id,'home'),'quiet'))))
-    return [h('h2',null,'Things'),editor(c,room),hostPanel(c,room),group('Host override · Invent a gadget',note('They design it from basic parts with wheels, motors, lights, sounds and more, and then build it.'),who,wish),
-      group('Drop a gadget into the world',note('Choose one, then click where it should appear.'),cards),group('Gadgets in the world',list),group('Loose things',loose),group('Chests',c.list(()=>{const all=Object.entries(H().stores||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k==='egg'?'The chest in the Egg':'Chest at '+k.split(',').map(v=>Math.round(v*B)).filter((v,i)=>i!==1).join(', '),h('small',null,[...Object.entries(q.blocks).map(([b,n])=>n+' '+b),...q.things].join(', ')||'empty')))):h('li.empty',null,'Nothing is stored yet.')},()=>JSON.stringify(H().stores||{}))),
-      group('Pantry',h('div.two',null,...Object.keys(foods).filter(k=>!['apple','orange','water','salt','sugar','pepper'].includes(k)).map(k=>c.line(cap(k),()=>H().pantry?.[k]||0,v=>send('store','pantry',null,k,v),{type:'number',min:0,max:99}))))]
+      small('eye',()=>{const q=t.big?s().gear?.[t.id]:s().items?.[t.id];if(q)app.goTo(q.x,q.z,6)},'Show'),small('play',()=>send('thing','use',t.id),'Switch on or use'),small('move',()=>app.carry({kind:'thing',id:t.id}),'Pick up and move'),small('flag',()=>send('thing','keep',t.id,!t.keep),t.keep?'Let old gadgets make room again':'Always keep this one'),small('close',()=>send('thing','drop',t.id),'Remove'))):h('li.empty',null,msg('No gadgets yet. Drop one in, or let somebody invent one.'))},()=>JSON.stringify((s().things||[]).map(t=>[t.id,t.name,t.on,t.rider,t.keep,t.done])))
+    const loose=h('ul.rows',null,things_.map(id=>h('li',null,h('div',null,nameOf(id)),small('eye',()=>{const q=s().items?.[id];if(q)app.goTo(q.x,q.z,5)},'Show'),small('move',()=>app.carry({kind:'item',id}),'Pick up and move'),button(msg('Put back'),()=>send('item',id,'home'),'quiet'))))
+    return [h('h2',null,msg('Things')),editor(c,room),hostPanel(c,room),group(msg('Host override · Invent a gadget'),note(msg('They design it from basic parts with wheels, motors, lights, sounds and more, and then build it.')),who,wish),
+      group(msg('Drop a gadget into the world'),note(msg('Choose one, then click where it should appear.')),cards),group(msg('Gadgets in the world'),list),group(msg('Loose things'),loose),group(msg('Chests'),c.list(()=>{const all=Object.entries(H().stores||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k==='egg'?'The chest in the Egg':'Chest at '+k.split(',').map(v=>Math.round(v*B)).filter((v,i)=>i!==1).join(', '),h('small',null,[...Object.entries(q.blocks).map(([b,n])=>n+' '+b),...q.things].join(', ')||'empty')))):h('li.empty',null,msg('Nothing is stored yet.'))},()=>JSON.stringify(H().stores||{}))),
+      group(msg('Pantry'),h('div.two',null,...Object.keys(foods).filter(k=>!['apple','orange','water','salt','sugar','pepper'].includes(k)).map(k=>c.line(cap(k),()=>H().pantry?.[k]||0,v=>send('store','pantry',null,k,v),{type:'number',min:0,max:99}))))]
   }
 
   make.animals=c=>animalPanel(c,room)
@@ -217,20 +218,20 @@ export function createPanels(app){
   make.world=c=>{
     const sky=()=>s().sky||{},stay={on:true}
     const jump=(name,l)=>button(cap(name),()=>app.goTo(l.x,l.z,name==='pitch'?24:12))
-    const valley=c.list(()=>(s().world||[]).length?[...s().world].reverse().map(w=>h('li',null,h('div',null,w.name,h('small',null,'by '+w.by+(w.ask?', for '+w.ask:''))),small('eye',()=>app.goTo(lots[w.lot].x,lots[w.lot].z,14),'Show'))):h('li.empty',null,'Models from the building table move here when they are finished.'),()=>(s().world||[]).map(w=>w.id).join())
-    return [h('h2',null,'World'),
-      group('Door of the Egg',h('p.note',null,(()=>{const t=h('span');c.bind(()=>text(t,s().locked?'Locked. Nobody can go in or out.':'Open. They come and go as they like.'));return t})()),row(button('Call everybody in and lock',()=>send('lock',true,true)),button('Lock now',()=>send('lock',true)),button('Open',()=>send('lock',false)))),
-      group('Time',c.toggle('Same time as my PC',()=>!!sky().sync,v=>send('sky',{sync:v}),'They know your real date and time. Setting an hour below switches this off'),c.slider('Time of day',{min:0,max:23.9,step:.1,get:()=>sky().hour,set:v=>send('sky',{hour:v}),show:clock}),
-        c.pick('Length of a day',[['0','The clock stands still'],['.25','96 minutes'],['.5','48 minutes'],['1','24 minutes'],['3','8 minutes'],['12','2 minutes'],['40','36 seconds']],()=>[0,.25,.5,1,3,12,40].reduce((a,b)=>Math.abs(b-(sky().rate??1))<Math.abs(a-(sky().rate??1))?b:a,1).toString().replace(/^0\./,'.'),v=>send('sky',{rate:Number(v)})),
-        c.slider('Speed of everything',{min:.1,max:10,step:.1,get:()=>S().speed,set:v=>set('speed',v),show:v=>v.toFixed(1)+'×',note:'They think at the speed of the model, so above 3× they act less often per hour of their day.'})),
-      group('Where your PC is',c.line('Town and country',()=>H().place?.name,v=>send('place',{name:v}),{maxLength:60,placeholder:'For example: Springfield, Country'}),h('div.two',null,c.line('Latitude',()=>H().place?.lat,v=>send('place',{lat:v}),{type:'number',step:.01,min:-89,max:89}),c.line('Longitude',()=>H().place?.lon,v=>send('place',{lon:v}),{type:'number',step:.01,min:-180,max:180})),
-        c.toggle('Never show the town on the stream',()=>S().hidePlace!==false,v=>set('hidePlace',v),'They know it, but say “here” instead'),(()=>{const t=h('p.note');c.bind(()=>text(t,H().sky||''));return t})(),c.toggle('Lines of the constellations',()=>S().figures,v=>set('figures',v),'Drawn between the real stars at night')),
-      group('Weather',c.chips(weathers.map(w=>[w,cap(w)]),()=>sky().weather,w=>send('sky',{weather:w,stay:stay.on})),c.toggle('Keep it until I change it',()=>stay.on,v=>{stay.on=v})),
-      group('Lights in the Egg',c.chips(moods.map(w=>[w,cap(w)]),()=>sky().lights,w=>send('sky',{lights:w}))),
-      group('Go to',h('div.chips',null,button('The Egg',()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button('Arena',()=>{const a=s().arenaSite;if(a)app.goTo(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
-      group('Flag',note('Put a flag anywhere and say things like “everyone, meet at the flag” or “build a house at the flag”.'),row(button('Put up the flag',()=>app.arm({kind:'flag'})),button('Take it away',()=>send('flag',null),'quiet'))),
-      group('Land',c.toggle('Show the landscape',()=>s().scenery!==false,v=>send('scenery',v)),row(button('Let all trees grow back',()=>send('sky',{trees:'back'})))),
-      group('The valley',valley)]
+    const valley=c.list(()=>(s().world||[]).length?[...s().world].reverse().map(w=>h('li',null,h('div',null,w.name,h('small',null,'by '+w.by+(w.ask?', for '+w.ask:''))),small('eye',()=>app.goTo(lots[w.lot].x,lots[w.lot].z,14),'Show'))):h('li.empty',null,msg('Models from the building table move here when they are finished.')),()=>(s().world||[]).map(w=>w.id).join())
+    return [h('h2',null,msg('World')),
+      group(msg('Door of the Egg'),h('p.note',null,(()=>{const t=h('span');c.bind(()=>text(t,s().locked?'Locked. Nobody can go in or out.':'Open. They come and go as they like.'));return t})()),row(button(msg('Call everybody in and lock'),()=>send('lock',true,true)),button(msg('Lock now'),()=>send('lock',true)),button(msg('Open'),()=>send('lock',false)))),
+      group(msg('Time'),c.toggle(msg('Same time as my PC'),()=>!!sky().sync,v=>send('sky',{sync:v}),'They know your real date and time. Setting an hour below switches this off'),c.slider(msg('Time of day'),{min:0,max:23.9,step:.1,get:()=>sky().hour,set:v=>send('sky',{hour:v}),show:clock}),
+        c.pick(msg('Length of a day'),[['0','The clock stands still'],['.25','96 minutes'],['.5','48 minutes'],['1','24 minutes'],['3','8 minutes'],['12','2 minutes'],['40','36 seconds']],()=>[0,.25,.5,1,3,12,40].reduce((a,b)=>Math.abs(b-(sky().rate??1))<Math.abs(a-(sky().rate??1))?b:a,1).toString().replace(/^0\./,'.'),v=>send('sky',{rate:Number(v)})),
+        c.slider(msg('Speed of everything'),{min:.1,max:10,step:.1,get:()=>S().speed,set:v=>set('speed',v),show:v=>v.toFixed(1)+'×',note:'They think at the speed of the model, so above 3× they act less often per hour of their day.'})),
+      group(msg('Where your PC is'),c.line(msg('Town and country'),()=>H().place?.name,v=>send('place',{name:v}),{maxLength:60,placeholder:msg('For example: Springfield, Country')}),h('div.two',null,c.line(msg('Latitude'),()=>H().place?.lat,v=>send('place',{lat:v}),{type:'number',step:.01,min:-89,max:89}),c.line(msg('Longitude'),()=>H().place?.lon,v=>send('place',{lon:v}),{type:'number',step:.01,min:-180,max:180})),
+        c.toggle(msg('Never show the town on the stream'),()=>S().hidePlace!==false,v=>set('hidePlace',v),'They know it, but say “here” instead'),(()=>{const t=h('p.note');c.bind(()=>text(t,H().sky||''));return t})(),c.toggle(msg('Lines of the constellations'),()=>S().figures,v=>set('figures',v),'Drawn between the real stars at night')),
+      group(msg('Weather'),c.chips(weathers.map(w=>[w,cap(w)]),()=>sky().weather,w=>send('sky',{weather:w,stay:stay.on})),c.toggle(msg('Keep it until I change it'),()=>stay.on,v=>{stay.on=v})),
+      group(msg('Lights in the Egg'),c.chips(moods.map(w=>[w,cap(w)]),()=>sky().lights,w=>send('sky',{lights:w}))),
+      group(msg('Go to'),h('div.chips',null,button(msg('The Egg'),()=>app.goTo(0,0,11.4)),Object.entries(landmarks).filter(([k])=>!['door','terrace'].includes(k)).map(([k,l])=>jump(k,l)),(()=>{const b=button(msg('Arena'),()=>{const a=s().arenaSite;if(a)app.goTo(a.x,a.z,12)});c.bind(()=>{b.hidden=!s().arenaSite});return b})(),jump('garden board',{x:-6.2,z:11.4}))),
+      group(msg('Flag'),note(msg('Put a flag anywhere and say things like “everyone, meet at the flag” or “build a house at the flag”.')),row(button(msg('Put up the flag'),()=>app.arm({kind:'flag'})),button(msg('Take it away'),()=>send('flag',null),'quiet'))),
+      group(msg('Land'),c.toggle(msg('Show the landscape'),()=>s().scenery!==false,v=>send('scenery',v)),row(button(msg('Let all trees grow back'),()=>send('sky',{trees:'back'})))),
+      group(msg('The valley'),valley)]
   }
 
   // ---------- Boards and drawings ----------
@@ -252,19 +253,19 @@ export function createPanels(app){
       const all=[...H().album||[]].reverse(),wall=new Set((s().gallery||[]).map(g=>g.id)),stickBottom=album.scrollHeight-album.scrollTop-album.clientHeight<90
       const range=gridRange(all.length,album.scrollTop,album.clientHeight,300,2,2,stickBottom),id=all.length+'/'+all[0]?.id+'/'+all.at(-1)?.id+'/'+[...wall].join()+range.start+range.end
       if(id===albumDrawn)return;albumDrawn=id
-      const cards=all.slice(range.start,range.end).map(g=>{const k=h('canvas',{width:340,height:212});paintPiece(k,g.lines);return h('figure',null,k,h('figcaption',null,g.title,h('small',{style:{display:'block'}},'by '+(g.by==='You'?'you':g.by)+(wall.has(g.id)?', on the wall':''))),row(button('Show',()=>send('board','show',board.id,g.id),'',{title:'Put it back on the board above'}),wall.has(g.id)?button('Take off',()=>send('album','unhang',g.id)):button('Hang up',()=>send('album','hang',g.id)),button('PNG',()=>save({lines:g.lines},g.title)),button('On stream',()=>send('board','feature',board.id,g.id)),button('Delete',()=>send('album','drop',g.id))))})
-      album.replaceChildren(...all.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...cards,range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null]:[h('p.empty',null,'Every finished drawing is kept here.')])
+      const cards=all.slice(range.start,range.end).map(g=>{const k=h('canvas',{width:340,height:212});paintPiece(k,g.lines);return h('figure',null,k,h('figcaption',null,g.title,h('small',{style:{display:'block'}},'by '+(g.by==='You'?'you':g.by)+(wall.has(g.id)?', on the wall':''))),row(button(msg('Show'),()=>send('board','show',board.id,g.id),'',{title:msg('Put it back on the board above')}),wall.has(g.id)?button(msg('Take off'),()=>send('album','unhang',g.id)):button(msg('Hang up'),()=>send('album','hang',g.id)),button('PNG',()=>save({lines:g.lines},g.title)),button(msg('On stream'),()=>send('board','feature',board.id,g.id)),button(msg('Delete'),()=>send('album','drop',g.id))))})
+      album.replaceChildren(...all.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px','grid-column':'1/-1'}}):null,...cards,range.after?h('div.virtual-space',{style:{height:range.after+'px','grid-column':'1/-1'}}):null]:[h('p.empty',null,msg('Every finished drawing is kept here.'))])
       if(stickBottom)album.scrollTop=Number.MAX_SAFE_INTEGER
     }
     album.onscroll=drawAlbum;c.bind(drawAlbum)
     const colors=['#2b2f36','#c8402f','#e8862e','#f0c02e','#4c9a4f','#1f8a86','#2f74c9','#7e58b5','#e58fb0','#7c5335']
-    const inks=h('div.chips',null,colors.map(k=>{const b=button('',()=>{board.color=k;app.refresh()},'',{title:k,style:{background:k,width:'24px',height:'24px',padding:'0'}});c.bind(()=>{b.style.outline=board.color===k?'2px solid var(--ink)':'';if(b.style.outlineOffset!=='2px')b.style.outlineOffset='2px'});return b}),c.color('Own',()=>board.color,v=>{board.color=v;app.refresh()}))
-    return [h('h2',null,'Boards'),c.segments([['wall','Big board'],['garden','Garden board']],()=>board.id,v=>{board.id=v;mine=[];app.refresh()},'Board'),
+    const inks=h('div.chips',null,colors.map(k=>{const b=button('',()=>{board.color=k;app.refresh()},'',{title:k,style:{background:k,width:'24px',height:'24px',padding:'0'}});c.bind(()=>{b.style.outline=board.color===k?'2px solid var(--ink)':'';if(b.style.outlineOffset!=='2px')b.style.outlineOffset='2px'});return b}),c.color(msg('Own'),()=>board.color,v=>{board.color=v;app.refresh()}))
+    return [h('h2',null,msg('Boards')),c.segments([['wall','Big board'],['garden','Garden board']],()=>board.id,v=>{board.id=v;mine=[];app.refresh()},'Board'),
       group(null,paper,who,inks,c.segments([['marker','Marker'],['chalk','Chalk'],['spray','Spray'],['neon','Neon'],['eraser','Eraser']],()=>board.style,v=>{board.style=v},'Brush'),
-        c.slider('Brush size',{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
-        h('div.chips',null,button('Look at it',()=>board.id==='wall'?app.goTo(0,-3.6,4,.9):app.goTo(-6.2,11.4,6,.6)),button('Keep in the album',()=>send('board','keep',board.id)),button('Save as PNG',()=>save({lines:lines(),wide:true},'Board')),sure('Wipe',()=>send('board','wipe',board.id)))),
-      c.slider('Drawing speed',{min:.25,max:3,step:.25,get:()=>s().drawSpeed||1,set:v=>send('board','speed',board.id,v),show:v=>v+'\u00d7'}),
-      group('Album',button('Back to live room',()=>send('board','feature',board.id,0)),album)]
+        c.slider(msg('Brush size'),{min:.002,max:.08,step:.002,get:()=>board.width,set:v=>{board.width=v},show:v=>Math.round(v*500)}),
+        h('div.chips',null,button(msg('Look at it'),()=>board.id==='wall'?app.goTo(0,-3.6,4,.9):app.goTo(-6.2,11.4,6,.6)),button(msg('Keep in the album'),()=>send('board','keep',board.id)),button(msg('Save as PNG'),()=>save({lines:lines(),wide:true},'Board')),sure(msg('Wipe'),()=>send('board','wipe',board.id)))),
+      c.slider(msg('Drawing speed'),{min:.25,max:3,step:.25,get:()=>s().drawSpeed||1,set:v=>send('board','speed',board.id,v),show:v=>v+'\u00d7'}),
+      group(msg('Album'),button(msg('Back to live room'),()=>send('board','feature',board.id,0)),album)]
   }
   make.boards.pick=id=>{board.id=id}
 
@@ -277,13 +278,13 @@ export function createPanels(app){
     const stat=(label,get)=>{const b=h('b');c.bind(()=>text(b,get()));return h('div',null,b,h('small',null,label))}
     const state=h('div');c.bind(()=>text(state,st().ready?st().label+' in '+({studio:'LM Studio',private:'the Egg’s own engine'}[st().engine]||'')+' on '+(st().device==='GPU'?'the graphics card':'the processor')+', '+st().slots+' at once, '+Math.round((st().context||0)/Math.max(1,st().slots||1)).toLocaleString('en')+' tokens each':st().detail||'No model is loaded.'))
     const models=c.list(()=>{
-      if(!mind.shelf)return h('p.empty',null,'Reading your LM Studio models…')
+      if(!mind.shelf)return h('p.empty',null,msg('Reading your LM Studio models…'))
       const running=new Map(mind.shelf.running.map(r=>[r.key,r]))
       // What runs already comes first, then what is big enough to follow orders.
       const rank=m=>running.has(m.key)?0:m.context&&m.context<4000?3:m.size<1?2:1
       return [...mind.shelf.models].sort((a,b)=>rank(a)-rank(b)||a.size-b.size).map(m=>{const on=running.get(m.key),b=button('',()=>{mind.choice.model=m.key;if(on&&!on.ours){mind.choice.slots=on.slots;mind.choice.engine='studio'}app.refresh()});b.append(h('span',null,m.name),on?h('em',null,on.ours?'loaded by the Egg':'running'):h('em'),h('small',null,[m.params,m.quant,m.size.toFixed(1)+' GB',m.vision||m.eyes?'sees pictures':'text only',m.context<4000&&'too little context'].filter(Boolean).join(' · ')));b.disabled=m.context&&m.context<4000;b.setAttribute('aria-pressed',mind.choice.model===m.key);return b})
     },()=>JSON.stringify([mind.shelf?.models.length,mind.shelf?.running,mind.choice.model]),'div.models')
-    const load=button('Load this model',async()=>{if(!t.model)return app.toast('Choose a model first.');await app.load({choice:{...mind.choice,gpu:mind.choice.gpu?'max':'off'}});shelf()},'main')
+    const load=button(msg('Load this model'),async()=>{if(!t.model)return app.toast(msg('Choose a model first.'));await app.load({choice:{...mind.choice,gpu:mind.choice.gpu?'max':'off'}});shelf()},'main')
     const live=()=>mind.shelf?.running.find(r=>r.key===mind.choice.model&&!r.ours)
     const hint=h('p.note');c.bind(()=>{const q=live(),n=mind.choice;text(hint,q&&n.engine==='studio'?'You already run this model in LM Studio with '+q.slots+' places. The Egg uses it as it is and leaves it loaded.':'Total context '+(n.slots*n.share).toLocaleString('en')+' tokens. More places let more residents think at the same time and need more memory.');load.disabled=app.loading()})
     const limits=()=>st().memory||{},cage=(k,label,max)=>{
@@ -291,84 +292,85 @@ export function createPanels(app){
       if(k==='vram')c.onOpen(()=>assign(field.querySelector('input'),'max',String(Math.ceil(limits().gpu?.total||24))))
       return field
     }
-    return [h('h2',null,'Mind'),
+    return [h('h2',null,msg('Mind')),
       group(null,state,h('div.stats',null,stat('thoughts a minute',()=>st().minute||0),stat('tokens a second',()=>Math.round(st().speed||0)),stat('at work',()=>(st().busy||0)+' of '+(st().slots||0)),stat('per answer',()=>(H().load?.wait||0).toFixed(1)+' s')),
-        c.toggle('Always start with this model',()=>!!st().pinned,async on=>{try{await room.api('pin',{on})}catch(e){app.toast(e.message)}app.poll()},'Pinned models are not swapped for a smaller one'),
-        row(button('Best that fits',()=>app.load({model:'auto'})),button('Unload',()=>app.load(null),'quiet'))),
-      group(['Your LM Studio models',small('again',()=>shelf(true),'Read the list again')],models,
+        c.toggle(msg('Always start with this model'),()=>!!st().pinned,async on=>{try{await room.api('pin',{on})}catch(e){app.toast(e.message)}app.poll()},'Pinned models are not swapped for a smaller one'),
+        row(button(msg('Best that fits'),()=>app.load({model:'auto'})),button(msg('Unload'),()=>app.load(null),'quiet'))),
+      group(['Your LM Studio models',small('again',()=>shelf(true),msg('Read the list again'))],models,
         c.segments([['studio','LM Studio'],['private','Own engine']],()=>mind.choice.engine,v=>{mind.choice.engine=v;app.refresh()},'Engine'),
-        c.slider('Think at the same time',{min:1,max:32,get:()=>mind.choice.slots,set:v=>{mind.choice.slots=v;app.refresh()},show:v=>v+(v===1?' resident':' residents')}),
-        c.pick('Memory for each thought',[[4096,'4,096 tokens, tight'],[6144,'6,144 tokens, good'],[8192,'8,192 tokens, roomy'],[12288,'12,288 tokens'],[16384,'16,384 tokens'],[32768,'32,768 tokens'],[65536,'65,536 tokens'],[131072,'131,072 tokens']],()=>mind.choice.share,v=>{mind.choice.share=Number(v);app.refresh()}),
-        c.toggle('Run on the graphics card',()=>mind.choice.gpu,v=>{mind.choice.gpu=v}),hint,load),
-      group('Free will',c.pick('Your words are',[['order','Orders. They do what I say'],['ask','Wishes. They decide and may say no']],()=>S().manner||'order',v=>set('manner',v)),
-        c.slider('How much of their life they carry',{min:0,max:100,step:5,get:()=>S().memory||0,set:v=>set('memory',v),show:v=>v?v+',000 tokens':'automatic',note:'Uses the context that the model was loaded with. More makes them remember more and answer a little later.'})),
+        c.slider(msg('Think at the same time'),{min:1,max:32,get:()=>mind.choice.slots,set:v=>{mind.choice.slots=v;app.refresh()},show:v=>v+(v===1?' resident':' residents')}),
+        c.pick(msg('Memory for each thought'),[[4096,'4,096 tokens, tight'],[6144,'6,144 tokens, good'],[8192,'8,192 tokens, roomy'],[12288,'12,288 tokens'],[16384,'16,384 tokens'],[32768,'32,768 tokens'],[65536,'65,536 tokens'],[131072,'131,072 tokens']],()=>mind.choice.share,v=>{mind.choice.share=Number(v);app.refresh()}),
+        c.toggle(msg('Run on the graphics card'),()=>mind.choice.gpu,v=>{mind.choice.gpu=v}),hint,load),
+      group(msg('Free will'),c.pick(msg('Your words are'),[['order','Orders. They do what I say'],['ask','Wishes. They decide and may say no']],()=>S().manner||'order',v=>set('manner',v)),
+        c.slider(msg('How much of their life they carry'),{min:0,max:100,step:5,get:()=>S().memory||0,set:v=>set('memory',v),show:v=>v?v+',000 tokens':'automatic',note:'Uses the context that the model was loaded with. More makes them remember more and answer a little later.'})),
       motionPanel(c),
-      group('How they think',c.slider('Imagination of everybody',{min:.3,max:2,step:.05,get:()=>S().heat,set:v=>set('heat',v),show:v=>v<.8?'calm':v<1.25?'normal':v<1.6?'wild':'chaotic'}),
-        c.slider('How much they comment',{min:0,max:3,step:.1,get:()=>S().chatty,set:v=>set('chatty',v),show:v=>v<.05?'never':v<.7?'rarely':v<1.4?'normal':v<2.2?'often':'all the time'}),
-        c.slider('Size of a notebook',{min:300,max:12000,step:100,get:()=>S().book,set:v=>set('book',v),show:v=>v.toLocaleString('en')+' characters',note:'They read their whole notebook before every decision.'}),
-        c.line('Language they speak',()=>S().language,v=>set('language',v),{placeholder:'English, or the one they are spoken to in',maxLength:24}),
-        row(button('Everybody gets free time',()=>crew().forEach(n=>send('resident','edit',n,{initiative:true}))),button('Only my orders',()=>crew().forEach(n=>send('resident','edit',n,{initiative:false})),'quiet'))),
-      group('Memory limits',cage('vram','Whole graphics card',Math.ceil(limits().gpu?.total||24)),cage('ram','This app',64),note('Above the limit the Egg moves to a smaller model by itself, so your stream and games keep running.'))]
+      group(msg('How they think'),c.slider(msg('Imagination of everybody'),{min:.3,max:2,step:.05,get:()=>S().heat,set:v=>set('heat',v),show:v=>v<.8?'calm':v<1.25?'normal':v<1.6?'wild':'chaotic'}),
+        c.slider(msg('How much they comment'),{min:0,max:3,step:.1,get:()=>S().chatty,set:v=>set('chatty',v),show:v=>v<.05?'never':v<.7?'rarely':v<1.4?'normal':v<2.2?'often':'all the time'}),
+        c.slider(msg('Size of a notebook'),{min:300,max:12000,step:100,get:()=>S().book,set:v=>set('book',v),show:v=>v.toLocaleString('en')+' characters',note:'They read their whole notebook before every decision.'}),
+        c.line(msg('Language they speak'),()=>S().language,v=>set('language',v),{placeholder:msg('English, or the one they are spoken to in'),maxLength:24}),
+        row(button(msg('Everybody gets free time'),()=>crew().forEach(n=>send('resident','edit',n,{initiative:true}))),button(msg('Only my orders'),()=>crew().forEach(n=>send('resident','edit',n,{initiative:false})),'quiet'))),
+      group(msg('Memory limits'),cage('vram','Whole graphics card',Math.ceil(limits().gpu?.total||24)),cage('ram','This app',64),note(msg('Above the limit the Egg moves to a smaller model by itself, so your stream and games keep running.')))]
   }
 
   // ---------- Streaming ----------
   make.stream=c=>{
     const st=()=>app.status()||{},a=()=>st().audience||{state:'off'}
-    const url=note('Local viewer link'),copy=button('Copy link',()=>app.copyStream(), 'main')
+    const url=note(msg('Local viewer link')),copy=button(msg('Copy link'),()=>app.copyStream(), 'main')
     c.bind(()=>{copy.disabled=!st().liveUrl})
     const seen=h('p.note');c.bind(()=>{const n=st().windows?.stream||0;text(seen,n?n+(n===1?' stream window is':' stream windows are')+' connected.':'No stream window is connected yet.')})
-    const channel=h('input',{placeholder:'Your channel name',autocomplete:'off','aria-label':'Twitch channel'}),join=h('button',null,'Connect'),form=h('form.row',null,channel,join),state=h('p.note')
+    const channel=h('input',{placeholder:msg('Your channel name'),autocomplete:'off','aria-label':msg('Twitch channel')}),join=h('button',null,msg('Connect')),form=h('form.row',null,channel,join),state=h('p.note')
     form.onsubmit=async e=>{e.preventDefault();try{await room.api('chat',{channel:a().state!=='off'?'':channel.value})}catch(x){app.toast(x.message)}app.poll()}
     c.bind(()=>{const q=a(),on=q.state!=='off';text(join,on?'Disconnect':'Connect');channel.disabled=on;if(on)channel.value=q.channel;text(state,{off:'Read only. No password or login is used.',connecting:'Connecting to '+q.channel+'…',reconnecting:'Lost the connection. Trying again…',live:'Reading '+q.channel+'. '+q.active+' people chatted in the last 10 minutes, '+q.requests+' requests, '+q.blocked+' blocked.'}[q.state]||'')})
-    const queue=c.list(()=>{const rows=[...H().requests||[]].sort((x,y)=>(x.status==='held'?0:1)-(y.status==='held'?0:1)||y.weight-x.weight||x.at-y.at);return rows.length?rows.map(r=>h('li',null,h('div',null,r.idea||catalog[r.kind]?.label||r.kind,h('small',null,(catalog[r.kind]?.label||'Question')+(r.user?' for '+r.user:''))),r.status==='held'&&button('Allow',()=>send('approve',r.id),'main'),small('close',()=>send('drop',r.id),'Remove'))):h('li.empty',null,'Requests from your viewers appear here.')},()=>JSON.stringify((H().requests||[]).map(r=>[r.id,r.status])))
-    const test=h('input',{placeholder:'Try a viewer message, like !draw a fox','aria-label':'Test message'}),trying=h('form.row',null,test,h('button',null,'Try'))
+    const queue=c.list(()=>{const rows=[...H().requests||[]].sort((x,y)=>(x.status==='held'?0:1)-(y.status==='held'?0:1)||y.weight-x.weight||x.at-y.at);return rows.length?rows.map(r=>h('li',null,h('div',null,r.idea||catalog[r.kind]?.label||r.kind,h('small',null,(catalog[r.kind]?.label||'Question')+(r.user?' for '+r.user:''))),r.status==='held'&&button(msg('Allow'),()=>send('approve',r.id),'main'),small('close',()=>send('drop',r.id),'Remove'))):h('li.empty',null,msg('Requests from your viewers appear here.'))},()=>JSON.stringify((H().requests||[]).map(r=>[r.id,r.status])))
+    const test=h('input',{placeholder:msg('Try a viewer message, like !draw a fox'),'aria-label':msg('Test message')}),trying=h('form.row',null,test,h('button',null,msg('Try')))
     trying.onsubmit=async e=>{e.preventDefault();const v=test.value.trim();if(!v)return;const say={cooldown:'Too soon after the last one from the same viewer.',blocked:'The filter stopped that message.',vote:'Vote counted.'};try{const {result}=await room.api('try',{user:'Test viewer '+Math.ceil(Math.random()*900),text:v});app.toast(result?say[result]||(result.includes(' ')?result:'Added to the requests.'):'That is not a command, so nothing happens.');test.value=''}catch(x){app.toast(x.message)}}
-    const goal=()=>S().goal||{},put=o=>set('goal',{...goal(),...o}),now=c.line('Now',()=>goal().mode==='builds'?s().show?.goal.now:goal().now,v=>put({now:v}),{type:'number',min:0})
+    const goal=()=>S().goal||{},put=o=>set('goal',{...goal(),...o}),now=c.line(msg('Now'),()=>goal().mode==='builds'?s().show?.goal.now:goal().now,v=>put({now:v}),{type:'number',min:0})
     c.bind(()=>{now.querySelector('input').disabled=goal().mode==='builds'})
-    const vote=button('Start a vote now',()=>{send('poll');app.toast('Viewers can vote with 1, 2 or 3 for one minute.')});c.bind(()=>{vote.disabled=!!s().poll})
-    return [h('h2',null,'Stream'),group('Put it in OBS',note('Add a Browser source, paste this link and set the size to 1920 × 1080.'),row(url,copy),seen),
-      group('On screen',c.line('Title',()=>S().title,v=>set('title',v),{maxLength:60}),c.toggle('Captions',()=>S().captions!==false,v=>set('captions',v),'What they say, at the bottom of the picture'),c.toggle('Speech bubbles',()=>S().bubbles,v=>set('bubbles',v),'On the stream they appear when captions are off'),c.toggle('Realistic bodies',()=>S().bodies!=='simple',v=>set('bodies',v?'real':'simple'),'Off shows the simple figures, which need less of the graphics card'),c.toggle('Name tags',()=>S().names,v=>set('names',v)),c.toggle('Show their thoughts',()=>!!S().thoughts,v=>set('thoughts',v),'Off by default, because a thought can touch on private talks'),c.toggle('Speak out loud',()=>S().voice,v=>set('voice',v),'Local voices, one for each resident')),
-      group('Twitch chat',form,state),group('Requests',c.toggle('Hold requests until I allow them',()=>S().approve,v=>set('approve',v)),queue,trying),
-      group('Votes',c.pick('Start one every',[[0,'Never'],[5,'5 minutes'],[10,'10 minutes'],[20,'20 minutes'],[30,'30 minutes']],()=>S().poll,v=>set('poll',Number(v))),row(vote)),
-      group('Goal',c.line('What for',()=>goal().label,v=>put({label:v}),{maxLength:60,placeholder:'Leave empty to hide'}),c.pick('Counts',[['builds','Finished buildings'],['manual','My own number']],()=>goal().mode,v=>put({mode:v})),h('div.two',null,now,c.line('Target',()=>goal().target,v=>put({target:v}),{type:'number',min:1})))]
+    const vote=button(msg('Start a vote now'),()=>{send('poll');app.toast(msg('Viewers can vote with 1, 2 or 3 for one minute.'))});c.bind(()=>{vote.disabled=!!s().poll})
+    return [h('h2',null,msg('Stream')),group(msg('Put it in OBS'),note(msg('Add a Browser source, paste this link and set the size to 1920 × 1080.')),row(url,copy),seen),
+      group(msg('On screen'),c.line(msg('Title'),()=>S().title,v=>set('title',v),{maxLength:60}),c.toggle(msg('Captions'),()=>S().captions!==false,v=>set('captions',v),'What they say, at the bottom of the picture'),c.toggle(msg('Speech bubbles'),()=>S().bubbles,v=>set('bubbles',v),'On the stream they appear when captions are off'),c.toggle(msg('Realistic bodies'),()=>S().bodies!=='simple',v=>set('bodies',v?'real':'simple'),'Off shows the simple figures, which need less of the graphics card'),c.toggle(msg('Name tags'),()=>S().names,v=>set('names',v)),c.toggle(msg('Show their thoughts'),()=>!!S().thoughts,v=>set('thoughts',v),'Off by default, because a thought can touch on private talks'),c.toggle(msg('Speak out loud'),()=>S().voice,v=>set('voice',v),'Local voices, one for each resident')),
+      group(msg('Twitch chat'),form,state),group(msg('Requests'),c.toggle(msg('Hold requests until I allow them'),()=>S().approve,v=>set('approve',v)),queue,trying),
+      group(msg('Votes'),c.pick(msg('Start one every'),[[0,'Never'],[5,'5 minutes'],[10,'10 minutes'],[20,'20 minutes'],[30,'30 minutes']],()=>S().poll,v=>set('poll',Number(v))),row(vote)),
+      group(msg('Goal'),c.line(msg('What for'),()=>goal().label,v=>put({label:v}),{maxLength:60,placeholder:msg('Leave empty to hide')}),c.pick(msg('Counts'),[['builds','Finished buildings'],['manual','My own number']],()=>goal().mode,v=>put({mode:v})),h('div.two',null,now,c.line(msg('Target'),()=>goal().target,v=>put({target:v}),{type:'number',min:1})))]
   }
 
   // ---------- Everything else ----------
   make.settings=c=>{
     const p=app.prefs,keep=(k,v)=>{p[k]=v;app.keep()}
-    const volume=(k,label)=>c.slider(label,{min:0,max:1,step:.05,get:()=>p[k],set:v=>{keep(k,v);app.volumes()},show:v=>Math.round(v*100)+'%'})
-    const saved=h('p.note');c.bind(()=>text(saved,H().saved?H().saved+'. The world saves itself every 15 seconds.':''))
-    const reset=(id,label,what)=>h('li',null,h('div',null,label,h('small',null,what)),sure('Clear',()=>{send('reset',id);app.toast(label+' cleared.')},'Really?'))
-    const key=(k,v)=>[h('dt',null,k),h('dd',null,v)]
-    return [h('h2',null,'Settings'),
+    const volume=(k,label)=>c.slider(msg(label),{min:0,max:1,step:.05,get:()=>p[k],set:v=>{keep(k,v);app.volumes()},show:v=>Math.round(v*100)+'%'})
+    const saved=h('p.note');c.bind(()=>text(saved,H().saved?msg('{status}. {note}',{status:H().saved,note:msg('The world saves itself every 15 seconds.')}):''))
+    const reset=(id,label,what)=>h('li',null,h('div',null,msg(label),h('small',null,msg(what))),sure(msg('Clear'),()=>{send('reset',id);app.toast(msg('{section} cleared.',{section:msg(label)}))},msg('Really?')))
+    const key=(k,v)=>[h('dt',null,k),h('dd',null,msg(v))]
+    return [h('h2',null,msg('Settings')),
+      group(msg('Language'),languagePicker()),
       motionPanel(c),
-      group('This window',c.pick('Picture quality',[['low','Light, for streaming and gaming'],['mid','Good'],['high','Best']],()=>p.quality,v=>{keep('quality',v);app.quality()}),c.toggle('Name tags here',()=>p.tags,v=>{keep('tags',v);app.quality()})),
-      group('Speaking to them',c.pick('My language',[['','Find out by itself'],['en','English'],['sq','Albanian'],['de','German'],['it','Italian'],['es','Spanish'],['fr','French'],['pt','Portuguese'],['tr','Turkish'],['pl','Polish'],['ru','Russian'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['ar','Arabic'],['hi','Hindi']],()=>p.speech||'',v=>{keep('speech',v);room.speech=v}),c.toggle('Send at once',()=>p.sayNow,v=>keep('sayNow',v),'Off: the words wait in the message box, so that you can change them'),note('Click the microphone next to the message box, or hold V while you speak. The recording stays on this PC.')),
-      group('Energy and focus',note('These meters never limit ordinary life. Turn off an extra to make it unavailable; Free body energy skips energy costs.'),c.toggle('Free body energy',()=>S().freeEnergy,v=>set('freeEnergy',v)),...Object.entries({run:'Running',jump:'Jumping',highJump:'High jumps',fly:'Flight',teleport:'Teleport',carry:'Heavy carrying',thought:'Longer thought',search:'Internet search',read:'Reading'}).map(([key,label])=>c.toggle(label,()=>S().powers?.[key]!==false,v=>set('powers',{...S().powers,[key]:v})))),
-      group('Sound in this window',volume('master','Everything'),volume('voice','Voices'),volume('piano','Piano'),volume('effects','World sounds'),volume('music','Background music'),
-        c.toggle('Live microphone',()=>p.liveMic,app.liveMicrophone,'Transcribes into the message box on this PC.'),
-        c.pick('Live microphone auto-send',[...Array.from({length:10},(_,i)=>[(i+1)*1000,(i+1)+' s']),['never','Never']],
+      group(msg('This window'),c.pick(msg('Picture quality'),[['low',msg('Light, for streaming and gaming')],['mid',msg('Good')],['high',msg('Best')]],()=>p.quality,v=>{keep('quality',v);app.quality()}),c.toggle(msg('Name tags here'),()=>p.tags,v=>{keep('tags',v);app.quality()})),
+      group(msg('Speaking to them'),c.pick(msg('My language'),[['',msg('Find out by itself')],['en','English'],['sq','Albanian'],['de','German'],['it','Italian'],['es','Spanish'],['fr','French'],['pt','Portuguese'],['tr','Turkish'],['pl','Polish'],['ru','Russian'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['ar','Arabic'],['hi','Hindi']],()=>p.speech||'',v=>{keep('speech',v);room.speech=v}),c.toggle(msg('Send at once'),()=>p.sayNow,v=>keep('sayNow',v),msg('Off: the words wait in the message box, so that you can change them')),note(msg('Click the microphone next to the message box, or hold V while you speak. The recording stays on this PC.'))),
+      group(msg('Energy and focus'),note(msg('These meters never limit ordinary life. Turn off an extra to make it unavailable; Free body energy skips energy costs.')),c.toggle(msg('Free body energy'),()=>S().freeEnergy,v=>set('freeEnergy',v)),...Object.entries({run:'Running',jump:'Jumping',highJump:'High jumps',fly:'Flight',teleport:'Teleport',carry:'Heavy carrying',thought:'Longer thought',search:'Internet search',read:'Reading'}).map(([key,label])=>c.toggle(label,()=>S().powers?.[key]!==false,v=>set('powers',{...S().powers,[key]:v})))),
+      group(msg('Sound in this window'),volume('master','Everything'),volume('voice','Voices'),volume('piano','Piano'),volume('effects','World sounds'),volume('music','Background music'),
+        c.toggle(msg('Live microphone'),()=>p.liveMic,app.liveMicrophone,'Transcribes into the message box on this PC.'),
+        c.pick(msg('Live microphone auto-send'),[...Array.from({length:10},(_,i)=>[(i+1)*1000,(i+1)+' s']),['never','Never']],
           ()=>p.liveMicDelay,v=>app.liveMicDelay(v==='never'?v:Number(v)),'After silence, sends when the message box is unfocused. Escape cancels.')),
-      group('Keys',h('dl.keys',null,key('1 to 6','Tools'),key('W A S D','Move over the land, or walk when you are inside'),key('Q E','Turn the view'),key('R','Turn the block you are placing'),key('Ctrl Z','Take back your last building step'),key('F','Follow the chosen resident'),key('Enter','Type a message'),key('V','Hold it to speak'),key('Space','Pause, or jump when you are inside'),key('H','Hide all panels'),key('Esc','Put the tool away, or leave mouse look'))),
-      group('Save',saved,row(button('Save now',()=>{send('save');app.toast('Saved.')}))),
-      group('Start over',note('Each one clears only what it names. A copy of the save from the last half hour stays in the backups folder.'),h('ul.rows',null,reset('Environment','Places','Everybody and everything goes home, both boards are empty, clear sky'),reset('Creations','Creations','Buildings, blocks, gadgets, drawings, songs and the garden'),reset('Minds','Minds','Chats, memories, notebooks and orders'),reset('Skills','Skill counts','What the numbers say about practice'),reset('Everything','Everything','A new world. Whoever lives here stays, without memories')))]
+      group(msg('Keys'),h('dl.keys',null,key('1 to 6','Tools'),key('W A S D','Move over the land, or walk when you are inside'),key('Q E','Turn the view'),key('R','Turn the block you are placing'),key('Ctrl Z','Take back your last building step'),key('F','Follow the chosen resident'),key('Enter','Type a message'),key('V','Hold it to speak'),key('Space','Pause, or jump when you are inside'),key('H','Hide all panels'),key('Esc','Put the tool away, or leave mouse look'))),
+      group(msg('Save'),saved,row(button(msg('Save now'),()=>{send('save');app.toast(msg('Saved.'))}))),
+      group(msg('Start over'),note(msg('Each one clears only what it names. A copy of the save from the last half hour stays in the backups folder.')),h('ul.rows',null,reset('Environment','Places','Everybody and everything goes home, both boards are empty, clear sky'),reset('Creations','Creations','Buildings, blocks, gadgets, drawings, songs and the garden'),reset('Minds','Minds','Chats, memories, notebooks and orders'),reset('Skills','Skill counts','What the numbers say about practice'),reset('Everything','Everything','A new world. Whoever lives here stays, without memories')))]
   }
 
   // ---------- The computer ----------
   const desks=Object.fromEntries(['leo','nia'].map(pc=>[pc,{text:'',name:'',out:'',bad:false}]))
   make.code=c=>{
     const pc=app.eggPc||'leo',desk=desks[pc],read=()=>eggDesk(s(),pc)
-    const area=h('textarea.code',{rows:15,maxLength:32000,value:desk.text,'aria-label':'Program'}),name=h('input',{value:desk.name,maxLength:40,'aria-label':'Name'}),paper=h('pre.out');area.spellcheck=false
+    const area=h('textarea.code',{rows:15,maxLength:32000,value:desk.text,'aria-label':msg('Program')}),name=h('input',{value:desk.name,maxLength:40,'aria-label':msg('Name')}),paper=h('pre.out');area.spellcheck=false
     area.oninput=()=>{desk.text=area.value};name.oninput=()=>{desk.name=name.value}
     area.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();area.setRangeText('    ',area.selectionStart,area.selectionEnd,'end');desk.text=area.value}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go('run')}}
     const show=()=>{text(paper,desk.out);assign(paper,'hidden',!desk.out);paper.classList.toggle('bad',desk.bad)},go=what=>send('program',what,desk.text,desk.name,null,pc)
     c.onOpen(()=>{desk.show=show;show()});c.onClose(()=>{desk.show=null})
     const open=(t,n)=>{desk.text=area.value=t;desk.name=name.value=n}
-    const files=c.list(()=>{const all=Object.entries(H().files||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k,h('small',null,'by '+(q.by==='You'?'you':q.by))),button('Open',()=>open(q.text,k)),small('close',()=>send('program','forget','',k,null,pc),'Delete'))):h('li.empty',null,'Programs that they or you save appear here.')},()=>Object.entries(H().files||{}).map(([k,q])=>k+q.at).join())
-    const chips=c.list(()=>{const all=Object.entries(H().code||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,q.name,h('small',null,'by '+(q.by==='You'?'you':q.by||'somebody')+(q.error?', error in '+q.error:', running'))),button('Open',()=>open(q.src,q.name)),small('eye',()=>{const [x,,z]=k.split(',').map(Number);app.goTo(x*B,z*B,6)},'Show'))):h('li.empty',null,'Chips are blocks that run a program ten times a second. None stands in the world yet.')},()=>Object.entries(H().code||{}).map(([k,q])=>k+q.name+q.error).join())
+    const files=c.list(()=>{const all=Object.entries(H().files||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k,h('small',null,'by '+(q.by==='You'?'you':q.by))),button(msg('Open'),()=>open(q.text,k)),small('close',()=>send('program','forget','',k,null,pc),'Delete'))):h('li.empty',null,msg('Programs that they or you save appear here.'))},()=>Object.entries(H().files||{}).map(([k,q])=>k+q.at).join())
+    const chips=c.list(()=>{const all=Object.entries(H().code||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,q.name,h('small',null,'by '+(q.by==='You'?'you':q.by||'somebody')+(q.error?', error in '+q.error:', running'))),button(msg('Open'),()=>open(q.src,q.name)),small('eye',()=>{const [x,,z]=k.split(',').map(Number);app.goTo(x*B,z*B,6)},'Show'))):h('li.empty',null,msg('Chips are blocks that run a program ten times a second. None stands in the world yet.'))},()=>Object.entries(H().code||{}).map(([k,q])=>k+q.name+q.error).join())
     const screen=h('p.note');c.bind(()=>{const q=read().screen;text(screen,q?(q.by==='You'?'You':q.by)+' last worked on “'+q.title+'”. Look at the screen in the Egg, or open it here.':'Nobody has used the computer yet.')});show()
-    return [h('h2',null,'Egg tools'),c.segments([['leo','Leo'],['nia','Nia']],()=>pc,v=>app.pickEggPc(v),'Computer'),computerPanel(c,room,desk,open,pc),group(null,note('It speaks Python, calculates, and what you design with place, fill or shape can be built outside by the flying printer.'),name,area,row(button('Run',()=>go('run'),'main'),button('Build it',()=>go('build')),button('Save',()=>go('save'))),paper),
-      group('On the screen',screen,row(button('Open what is on the screen',()=>{const q=read().screen;if(q?.program)open(q.program,q.title);else app.toast('The screen is empty.')}))),group('Files',files),group('Chips in the world',chips),group('Commands',h('p.note',null,HELP))]
+    return [h('h2',null,msg('Egg tools')),c.segments([['leo','Leo'],['nia','Nia']],()=>pc,v=>app.pickEggPc(v),'Computer'),computerPanel(c,room,desk,open,pc),group(null,note(msg('It speaks Python, calculates, and what you design with place, fill or shape can be built outside by the flying printer.')),name,area,row(button(msg('Run'),()=>go('run'),'main'),button(msg('Build it'),()=>go('build')),button(msg('Save'),()=>go('save'))),paper),
+      group(msg('On the screen'),screen,row(button(msg('Open what is on the screen'),()=>{const q=read().screen;if(q?.program)open(q.program,q.title);else app.toast(msg('The screen is empty.'))}))),group(msg('Files'),files),group(msg('Chips in the world'),chips),group(msg('Commands'),h('p.note',null,HELP))]
   }
   const list=[['chat','Chat','chat'],['person','Resident','person'],['stage','Stage','flag'],['recorder','Recorder','camera'],['build','Build','build'],['code','Egg tools','code'],['things','Things','things'],['animals','Animals','animal'],['world','World','world'],['boards','Boards','board'],['mind','Mind','mind'],['stream','Stream','stream'],['settings','Settings','settings']]
   const pages=panelPages(id=>{
