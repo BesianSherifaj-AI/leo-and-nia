@@ -129,6 +129,8 @@ def main(args):
         pending.extend(f"eyes-{i}" for i in range(5) if not any(r["id"] == f"eyes-{i}" for r in previous))
     if args.only:
         pending += [key+"-0" for key in PC_CASES if not any(r["id"] == key+"-0" for r in previous)]
+        pending += [f"music-{i}" for i in range(5,8) if f"music-{i}" in args.only.split(",")
+                    and not any(r["id"] == f"music-{i}" for r in previous)]
         if not args.before and any(v.split('-')[0] == 'drive' for v in args.only.split(',')):
             pending.extend(case for case in ['drive-0', 'drive-1'] if not any(r['id'] == case for r in previous))
         pending += [f"face-{i}" for i in range(3) if not any(r["id"] == f"face-{i}" for r in previous)]
