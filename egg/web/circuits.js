@@ -107,7 +107,7 @@ export function rotate(v,rot){
   }
   return p
 }
-function extents(part){
+export function extents(part){
   const axes=xyz.map(i=>rotate(xyz.map(j=>Number(i===j)*part.size[i]/2),part.rot))
   return xyz.map(i=>axes.reduce((n,a)=>n+Math.abs(a[i]),0))
 }

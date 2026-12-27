@@ -2,7 +2,7 @@
 // programs or networks. Every mount, supply and connection is named by the maker.
 import {machineLine} from './machineSheet.js'
 import {settings,sources} from './machineKit.js'
-import {shaftPoint,highInput,parts as catalogue,partSpec,rotate} from './circuits.js'
+import {shaftPoint,highInput,parts as catalogue,partSpec,rotate,extents} from './circuits.js'
 
 const measures=/^([-+]?(?:\d+\.?\d*|\.\d+))(mm|cm|m)$/i
 function tokensOf(line){
@@ -91,6 +91,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
     return parts.get(id)
   }
   let links=(initial?.data.links||[]).slice()
+  let roomy=null
   // A tank has outlet and a switch has out. Either word finds the only such pin.
   function named(name){
     const [id,key,...extra]=name.split('.')
@@ -206,7 +207,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(tokens.length<2)throw Error('Use new solid NAME or new assembly NAME SIZE.')
         if(!['assembly','solid'].includes(tokens[0]))throw Error('Use new assembly NAME SIZE or new solid NAME.')
         const kind=word(),sizes={hand:.34,table:.62,big:1.5,ride:2.4}
-        let size='table'
+        let size='table',told=false
         if(kind==='assembly'&&tokens.length>1){
           if(tokens.at(-1)==='m'&&Number.isFinite(Number(tokens.at(-2))))tokens.pop()
           const values=[]
@@ -215,15 +216,16 @@ export function sheet(rows,initial,shelf={},notices=[]){
             if(values.some(x=>x<=0))throw Error('Spans must be positive.')
             size=Object.keys(sizes).find(k=>sizes[k]>=Math.max(...values))
             if(!size)throw Error('Span exceeds the largest machine size of 2.4 m.')
+            told=true
           }
           if(tokens.length>1&&Object.hasOwn(sizes,tokens.at(-1))){
             const named=tokens.pop()
             if(values.length&&Math.max(...values)>sizes[named])throw Error('Span exceeds '+named+' size.')
-            size=named
+            size=named;told=true
           }
         }
         const name=tokens.splice(0).join(' ').replace(/^["']|["']$/g,'')
-        parts.clear();links=[];ops.push({op,kind,name,size})
+        parts.clear();links=[];ops.push({op,kind,name,size});roomy=kind==='assembly'&&!told?ops.at(-1):null
       }else if(op==='turn'){
         const id=word(),profile=[]
         if(tokens.length%2||tokens.length<6)throw Error('turn '+id+' needs at least 3 radius-height pairs. Got '+tokens.length+' numbers.')
@@ -350,7 +352,9 @@ export function sheet(rows,initial,shelf={},notices=[]){
       }else if(op==='fit'){
         const shaft=name=>name.includes('.')?onShaft(name):partSpec(find(name)).ports.shaft?name+'.shaft':name
         const kindOf=name=>{const [id,k]=name.split('.');return k&&parts.has(id)?partSpec(find(id)).ports[k]?.type:''}
-        if(tokens.length===2&&tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t)))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
+        // "tank.out pump.in" joins two openings for water.
+        const water=t=>{const [id,k,...x]=t.split('.');return k&&!x.length&&parts.has(id)&&Object.entries(partSpec(find(id)).ports).some(([key,q])=>q.type==='fluid'&&key.startsWith(k))}
+        if(tokens.length===2&&(tokens.every(water)||tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t))))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
         const [a,b]=ends(shaft(word()),shaft(word())),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
         if(a.split('.').length>2||b.split('.').length>2)throw Error('Use two part.pin names.')
         for(const id of [!pinA&&first,!pinB&&second])if(id){
@@ -374,7 +378,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set '+tokens[0]+' '+(Object.keys(settings)[0]||'KEY')+' '+tokens[1]+'. The lever or button of a built machine is moved on its own: set '+tokens[0]+' '+tokens[1]+', while you hold that machine.')
         ops.push({op,id:word(),key:word(),value:num(word())})
       }
-      else if(op==='size')ops.push({op,size:word()})
+      else if(op==='size'){ops.push({op,size:word()});roomy=null}
       else if(op==='save')ops.push({op,name:tokens.shift()})
       else if(op==='test'||op==='build'){
         if(op==='build'&&tokens[0]==='it')word()
@@ -395,6 +399,16 @@ export function sheet(rows,initial,shelf={},notices=[]){
   if(mistakes.length){
     mistakes.sort((a,b)=>a[0]-b[0])
     throw Error('L'+mistakes[0][1]+mistakes.slice(1,5).map(m=>'\nAlso l'+m[1]).join('')+(mistakes.length>5?'\nAnd '+(mistakes.length-5)+' more lines.':''))
+  }
+  // Nobody named a size. The parts decide how large the machine is.
+  if(roomy){
+    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+    for(const p of parts.values()){
+      const half=extents({...p,at:p.at||[0,0,0],rot:p.rot||[0,0,0],size:partSpec(p).size})
+      for(const k of [0,1,2]){lo[k]=Math.min(lo[k],(p.at?.[k]||0)-half[k]);hi[k]=Math.max(hi[k],(p.at?.[k]||0)+half[k])}
+    }
+    const span=Math.max(...hi.map((v,k)=>v-lo[k])),size=span>.62?span<=1.5?'big':span<=2.4?'ride':'':''
+    if(size){roomy.size=size;notices.push('Size '+size+', because the parts span '+span.toFixed(2)+' m. A table machine ends at 0.62 m, a '+size+' one stands outside.')}
   }
   return closing(ops,notices)
 }

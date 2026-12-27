@@ -343,7 +343,8 @@ test('a water machine in plain words: sizes are named, a stopped test gives its 
   const parts='add tank tank 0 0.5 0; add pump pump 0 0 0.3; add valve valve 0 0 0.6; add sprinkler sprinkler 0 0.5 0.6; add battery battery 0.3 0.3 -0.3; '
   const flow='wire tank.out pump.in; wire pump.out valve.in; wire valve.out sprinkler.in; '
   const ask=text=>{const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15});return workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text}]})}
-  assert.match(ask('new assembly wet; '+parts+'test').text,/exceeds table 0\.62 m on Z\. The size follows the name in new assembly: hand 0\.34 m, table 0\.62 m, big 1\.5 m/)
+  assert.match(ask('new assembly wet; '+parts+'test').text,/^Size big, because the parts span 0\.96 m/)
+  assert.match(ask('new assembly wet table; '+parts+'test').text,/exceeds table 0\.62 m on Z\. The size follows the name in new assembly: hand 0\.34 m, table 0\.62 m, big 1\.5 m/)
   const open=ask('new assembly wet big; '+parts+'add chip chip 0.3 0.3 0; add tap tap 0.2 0.3 0.6; power battery pump valve chip; '+flow+'test; build').text
   assert.match(open,/before test\.\ntap needs fluid[^]*optional/)
   const done=ask('new assembly wet big; '+parts+'add s switch 0.3 0.3 0; power battery pump valve s; '+flow+'wire s.out valve.in; wire s.out pump.in; test; save')
@@ -567,4 +568,14 @@ test('an empty building ground lets its builder go, the task stays open',()=>{
   m.doing.why=r.fail;finishDoing(s,'Leo',false)
   assert.equal(m.doing,task);assert.ok(!task.failure);assert.equal(s.grid.makes.length,0)
   assert.deepEqual(task.log,['- You left the ground empty, nothing was built there. The task is still open.'])
+})
+test('a machine without a named size takes the size of its parts, a named size stays',()=>{
+  const told=[],size=t=>{told.length=0;return sheet(lines(t),null,{},told).find(q=>q.op==='new').size},row='; add tank tank 0 0.5 0; add pump pump 0 0 0; add pipe1 pipe 0.3 0 0; add sprinkler sprinkler 0.6 0 0; add valve valve 0.15 0 0'
+  assert.equal(size('new assembly sprinkler'+row),'big');assert.match(told.join(' '),/Size big, because the parts span 0\.68 m/)
+  assert.equal(size('new assembly sprinkler table'+row),'table');assert.equal(told.length,0)
+  assert.equal(size('new assembly lamp; add f frame; add b battery on f top'),'table')
+})
+test('fit joins openings for water that are called out and in',()=>{
+  const joined=sheet(lines('new assembly s; add tank tank 0 0.5 0; add pump pump 0 0 0; add v valve 0.15 0 0; fit tank.out pump.in; fit pump.out v.in'),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
+  assert.deepEqual(joined,['tank.outlet pump.inlet','pump.outlet v.inlet'])
 })
