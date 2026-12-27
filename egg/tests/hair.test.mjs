@@ -257,7 +257,7 @@ assert.equal(root.children[0].name,'Groom bob')
 hair.dispose()
 assert.equal(root.parent,null)
 // Count indexed triangles in both sun maps as well as the beauty pass.
-const close=await createHair({who:'nia',head})
+const close=await createHair({who:'nia',head:{...head,root:new T.Group()}})
 let passes=0
 close.meshes[0].traverseVisible(o=>{if(o.isMesh)passes++})
 assert.equal(passes,6)
@@ -277,6 +277,12 @@ assert.equal(fibres.geometry.instanceCount,full)
 camera.position.z=4
 fibres.onBeforeRender(gl,null,camera)
 assert.ok(fibres.geometry.instanceCount>0&&fibres.geometry.instanceCount<full)
+// The body can retire the detail layer at 8 m from the feet. The
+// last cards must already be transparent before that hard switch.
+camera.position.z=7.95
+fibres.onBeforeRender(gl,null,camera)
+assert.equal(detail.uniforms.sampleEnd.value,0)
+assert.equal(fibres.geometry.instanceCount,0)
 close.setDetail('far')
 assert.ok(!soft.visible&&!fibres.visible)
 close.setDetail('near')

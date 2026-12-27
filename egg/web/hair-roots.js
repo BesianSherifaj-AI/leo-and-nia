@@ -15,9 +15,12 @@ export function roots(points,crop,part,random){
   const pos=[],index=[],colors=[],stroke=[]
   function strip(steps,kind,light,sample){
     const start=pos.length/3
+    // Give single hairs room for the pixel filter. The stroke still
+    // measures distance from the centre in physical half-widths.
+    const pad=part&&kind===0?7:1
     for(let j=0;j<=steps;j++){
       const t=j/steps
-      for(const side of [-1,1]){
+      for(const side of [-pad,pad]){
         const [x,y,z]=sample(t,side)
         pos.push(x*.001,y*.001,z*.001)
         colors.push(light,light,light)
