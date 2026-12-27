@@ -24,6 +24,7 @@ import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.
 import {program} from './chips.js'
 import {cook,tasteText,feelIt,foods} from './senses.js'
 import {marksOn} from './board.js'
+import {machineFacts} from './machineFacts.js'
 import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
@@ -575,8 +576,10 @@ export function open(s,n,p,a,dt,end,k){
       // Close enough to touch it, then every sense tells what it finds.
       const t=whereIs(s,n,a.to);a.limit=60
       if(!t)return fail('I do not know where “'+(a.name||'that')+'” is')
-      if(dist(p,t)>Math.max(t.near||.8,.8)+.25){const there=walk(s,n,p,a,t,Math.max(t.near||.8,.75),dt,k,run);if(there===false&&dist(p,t)>(t.near||1)+1.6)return fail('Could not get to it. '+(p.touch||''));if(there===undefined)return}
-      if(dist(p,t)>.3&&!face(p,t,dt,k))return
+      // Something in the own hand turns along with the body, so there is nothing to walk to or to face.
+      const inHand=t.id&&[p.held,p.heldLeft].includes(t.id)
+      if(!inHand&&dist(p,t)>Math.max(t.near||.8,.8)+.25){const there=walk(s,n,p,a,t,Math.max(t.near||.8,.75),dt,k,run);if(there===false&&dist(p,t)>(t.near||1)+1.6)return fail('Could not get to it. '+(p.touch||''));if(there===undefined)return}
+      if(!inHand&&dist(p,t)>.3&&!face(p,t,dt,k))return
       lookAt(p,t,dt);a.on??=a.t;const u=ease(clamp(Math.min((a.t-a.on)/.5,(2.4-a.t+a.on)/.5),0,1))
       if(t.kind!=='person'){p.hand=k.mix(p.hand,{x:p.x+(t.x-p.x)*Math.min(1,.55/Math.max(.1,dist(p,t))),y:clamp(t.y??1,p.y+.4,p.y+1.7),z:p.z+(t.z-p.z)*Math.min(1,.55/Math.max(.1,dist(p,t)))},u*.9)}
       if(a.t-a.on<2.4)return
@@ -792,7 +795,7 @@ function nearest(s,p,test,far=14){
 const owned=(s,id)=>Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(id))
 // What somebody finds out when they look closely and touch it. Everything comes from the thing itself.
 function study(s,n,t){
-  if(t.kind==='thing'){const g=byId(s,t.id);if(isMachine(g))return g.name+' ('+g.id+'), '+g.parts.map(p=>p.id+' '+p.kind).join(', ');return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.on?', and it is running':'')}
+  if(t.kind==='thing'){const g=byId(s,t.id);if(isMachine(g)){const d=s.work?.devices?.[g.id],now=d?[...machineFacts(g.parts,d.signals,d.chargeJ),...(d.faults||[]).slice(0,3).map(f=>f.text)]:[];return g.name+' ('+g.id+'), '+g.parts.map(p=>p.id+' '+p.kind).join(', ')+'.'+(now.length?' Right now: '+now.join('. ')+'.':'')}return g.food?g.name+' smells of '+g.food.parts.join(' and ')+', it is '+g.food.state+(g.food.hot>s.time?' and still hot':' and lukewarm'):g.name+(g.what?', '+g.what:'')+'. It is made of '+g.parts.length+' parts: '+g.parts.slice(0,10).map(q=>q.name+' ('+q.shape+(q.moves!=='still'?', can '+q.moves:'')+')').join(', ')+'. '+(g.does.length?'It can '+g.does.join(', '):'It does nothing by itself')+(g.on?', and it is running':'')}
   if(t.kind==='person'){const q=s.people[t.who],m=s.minds[t.who];return t.name+' stands there, '+(q.held?'holding something, ':'')+(q.sense?.wet>.4?'wet from the rain, ':'')+(m?.mood.energy<25?'and looks tired':'and looks awake')}
   if(t.kind==='item'){const f=foods[t.name];return f?'A real '+t.name+', '+f.feel+', it would taste '+tasteText({...f,feel:''}):'It is '+({ball:'a basketball, pebbled rubber, full of air',football:'a football, stitched leather, firm',pen:'a marker pen with ink in it',eraser:'a soft felt eraser',spray:'a spray can, cold metal, it rattles',block:'a wooden block'}[kindOf(t.id)]||'a small thing')}
   if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}

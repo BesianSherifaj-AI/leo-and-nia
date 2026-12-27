@@ -1,3 +1,4 @@
+import {feelIt} from './senses.js'
 import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones} from './messages.js'
 import {recoverSaved} from './recovery.js'
@@ -363,6 +364,9 @@ function finish(s,n,ok,why){
   rest(p);attach(s,p)
   // An override reports to the host, never to the resident's practice log.
   if(a.stage&&typeof a.stage==='object'){Object.assign(a.stage,{ok,why});return}
+  // Whoever stands in the way feels that somebody wants to pass. Moving aside or not is up to them.
+  const way=!ok&&/^Blocked by ([^.;,]+)/.exec(why||'')?.[1]
+  if(way&&way!==n&&s.minds?.[way])feelIt(s,way,n+' wanted to get past you and could not. You stand in the way')
   if(!m)return
   const row={at:round(s.time),op:a.op,target:a.target,ok,result:why,...(a.joint?{joint:a.joint}:{}),
     ...(a.searched?{scanned:true}:{}),...(a.release?{item:a.release.item,support:a.release.confirmed||null}:{}),
@@ -476,6 +480,12 @@ function locate(s,n,id){
 }
 // Only plan when the straight path is obstructed. The plan stores waypoints,
  // never references to live bodies. Recheck movement against other people each tick.
+// Somebody may already stand right in front of it. A step to the side still reaches the tray.
+function trayPoint(s,n,goal){
+  const z=-3.445
+  for(const dx of [0,.16,-.16,.26,-.26,.34,-.34])if(!blocked(s,n,goal.x+dx,z,s.people[n].y))return {x:goal.x+dx,z}
+  return {x:goal.x,z}
+}
 function route(s,n,goal,near){
   const p=s.people[n],step=.16,span=181,offset=90
   const cell=(i,j)=>(i+offset)*span+j+offset
@@ -1053,7 +1063,7 @@ function act(s,n,p,dt){
         delete a.edge;delete a.path;delete a.edgeItem
       }
       if(id==='board'||id==='tray'||surface==='tray'){
-        point=a.edge??={x:surface==='tray'?goal.x:clamp(p.x,-1.82,1.82),z:surface==='tray'?-3.445:-3.34}
+        point=a.edge??=surface==='tray'?trayPoint(s,n,goal):{x:clamp(p.x,-1.82,1.82),z:-3.34}
         near=surface==='tray'?.015:.07
       }else if(id==='bench'||id==='table'){
         point=a.edge??=edgeGoal(s,n,surfaces[id])

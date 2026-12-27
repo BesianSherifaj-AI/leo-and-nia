@@ -5,6 +5,9 @@ import {marksOn} from '../web/board.js'
 import {unmade} from '../web/workFeedback.js'
 import {call,initPhones} from '../web/messages.js'
 import {createLife} from '../web/life.js'
+import {machineFacts} from '../web/machineFacts.js'
+import {partSpec} from '../web/circuits.js'
+import {runDevices} from '../web/circuits.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
 
@@ -56,4 +59,42 @@ test('a turn with only a note about a picture comes back with the fact that noth
   assert.equal(strokes.length,2)
   assert.match(strokes[1][1].feedback,/Only your private words were saved/);assert.match(strokes[1][1].feedback,/Nothing was drawn/)
   assert.equal(s.lines.length,0)
+})
+test('a machine tells its battery, generator, wheel and motor in measured words',()=>{
+  const J=partSpec({id:'b',kind:'battery'}).ratings.J
+  const parts=[{id:'b',kind:'battery'},{id:'g',kind:'generator'},{id:'w',kind:'windWheel'},{id:'m',kind:'motor'},{id:'f',kind:'frame'}]
+  const run=machineFacts(parts,{b:{chargingA:.03},g:{radSec:52,plus:6,watts:.2},w:{radSec:52,windMps:3},m:{radSec:4}},{b:J*.62})
+  assert.deepEqual(run,['b battery 62% full, charging with 0.03 A','g generator turning, 6 V, 0.2 W made','w wind wheel turning, wind 3 m/s','m motor running'])
+  assert.deepEqual(machineFacts(parts.slice(0,2),{b:{chargingA:0},g:{}},{b:J}),['b battery full, takes no more charge','g generator stands still'])
+  assert.equal(machineFacts([parts[0]],{b:{amps:.5}},{b:J/2})[0],'b battery 50% full, giving 0.5 A')
+  assert.match(machineFacts([parts[0]],{},{b:0})[0],/empty, no current flows/)
+})
+test('examining an own wind generator, in the hand or on the floor, shows if it is charging',()=>{
+  const s=createWorld(),p=s.people.Leo
+  s.things.push({v:2,name:'windgen',what:'',size:'table',id:'t1',by:'Leo',at:0,on:false,done:4,big:0,x:.6,y:0,z:0,yaw:0,parts:[
+    {id:'f',kind:'frame',at:[0,0,0],size:[.2,.025,.28],rot:[0,0,0]},{id:'w',kind:'windWheel',at:[0,0,-.255],size:[.04,.23,.23],rot:[0,0,0]},
+    {id:'g',kind:'generator',at:[.06,0,-.255],size:[.08,.06,.06],rot:[0,0,0]},{id:'b',kind:'battery',at:[0,-.3,.15],size:[.09,.04,.05],rot:[0,0,0]}],
+    links:[{a:'f.mount',b:'w.mount'},{a:'w.shaft',b:'g.shaft'},{a:'b.plus',b:'g.plus'},{a:'b.minus',b:'g.minus'}],does:[]})
+  s.items.t1={x:.6,y:.1,z:0,vx:0,vy:0,vz:0};Object.assign(p,{x:0,z:0})
+  for(let i=0;i<20;i++)runDevices(s,.1)
+  for(const held of [null,'t1']){
+    p.held=held;delete s.minds.Leo.result
+    enqueue(s,'Leo',[{op:'examine',to:'t1',name:'windgen'}])
+    for(let i=0;i<1400&&(p.action||p.queue.length);i++)tick(s,.05)
+    const r=s.minds.Leo.result
+    assert.equal(r.ok,true,(held?'held: ':'floor: ')+r.result)
+    assert.match(r.result,/Right now: .*wind wheel/);assert.match(r.result,/battery (full|\d+% full)/)
+  }
+})
+test('a person at the tray leaves room beside them, or feels that they stand in the way',()=>{
+  for(const [x,z,free] of [[0,-3.5,true],[0,-3.1,true],[-.6,-3.3,false]]){
+    const s=createWorld(),p=s.people.Leo,q=s.people.Nia
+    Object.assign(p,{x:0,z:0});Object.assign(q,{x,z})
+    enqueue(s,'Leo',[{op:'approach',target:'pen'},{op:'take',target:'pen'}])
+    for(let i=0;i<2400&&(p.action||p.queue.length);i++)tick(s,.05)
+    const r=s.minds.Leo.result,felt=JSON.stringify(q.sense?.felt||[])
+    if(free){assert.equal(r.ok,true,r.result);assert.equal(p.held,'pen');assert.doesNotMatch(felt,/get past you/)}
+    else{assert.match(r.result,/^Blocked by Nia/);assert.match(felt,/Leo wanted to get past you/)}
+    assert.deepEqual([q.x,q.z],[x,z],'nobody is pushed or walked aside')
+  }
 })

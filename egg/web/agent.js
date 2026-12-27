@@ -14,6 +14,7 @@ import {solidAt} from './grid.js'
 import {formsIn,frameOf} from './forms.js'
 import {availableControls,gear} from './workshop.js'
 import {senses,feelIt,sightLine,eyePoint} from './senses.js'
+import {partFact} from './machineFacts.js'
 import {seenText,selfText,faceMemory} from './express.js'
 import {outfits} from './cast.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
@@ -256,6 +257,8 @@ export function scene(s,n,attention,helpId){
       const g=gear(s,t.id),readings=[]
       for(const p of t.parts){
         const pin=g.signals?.[p.id]
+        const fact=g.signals?partFact(p,pin,s.work?.devices?.[t.id]?.chargeJ?.[p.id]):''
+        if(fact)readings.push(fact)
         if(p.kind==='lamp')readings.push(p.id+(pin?.lit>.005?' lit, brightness '+pin.lit.toFixed(2):' dark, '+darkness(t,p.id,pin)))
         if(p.kind==='chip')readings.push(p.id+(s.work?.devices?.[t.id]?.firmware?.[p.id]?' programmed':' needs a program'))
         if(['button','joystick','lever','slider'].includes(p.kind)){
