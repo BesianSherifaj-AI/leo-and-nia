@@ -70,6 +70,11 @@ export function openApp(s,by,app,body=''){
     Object.assign(doc,calculate(body));message=doc.answer||'Graph of '+body+'.'
   }else if(body)throw Error('No such action in '+app+'.')
   if(app==='files'&&!doc.folder&&!doc.recent)doc.summary=[...doc.items.map(f=>f.name),...Object.keys(s.files||{}).filter(name=>!doc.search||name.toLowerCase().includes(doc.search.toLowerCase()))].join(', ')||(doc.search?'Nothing here is called “'+doc.search+'”.':'No files yet.'+((s.things||[]).length?'':' No machine or gadget has been built yet either.'))
+  if(app==='workshop'&&!doc.summary){
+    const names=(rows,none,some)=>rows.length?some+' '+[...new Set(rows)].slice(-12).join(', ')+'.':none
+    doc.summary=names(Object.values(s.work?.shelf||{}).map(r=>r.name||r.ref),'No design saved yet.','Saved designs:')+' '+
+      names((s.things||[]).map(t=>t.name+' ('+t.id+')'),'No device or machine exists yet.','Built:')
+  }
   if(app==='printer')doc.summary=(s.prints||[]).map(f=>f.name+' '+f.i+'/'+f.total).join(', ')||'No pending jobs.'
   openDesk(s,app,doc,by,title)
   return publish(s,by,app,doc,title,message)

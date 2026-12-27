@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,enqueue,tick} from '../web/engine.js'
 import {marksOn} from '../web/board.js'
-import {unmade} from '../web/workFeedback.js'
+import {unmade,computerReceipt} from '../web/workFeedback.js'
 import {call,initPhones} from '../web/messages.js'
 import {createLife} from '../web/life.js'
 import {machineFacts} from '../web/machineFacts.js'
@@ -123,4 +123,16 @@ test('invisible strokes are named together, and a filled shape is never called e
   assert.equal(inked({color:'navy',tool:'chalk'}),'chalk navy line')
   assert.equal(inked({color:'black',fill:'white'}),'ink black line, white fill')
   assert.equal(inked({}),'ink dark line')
+})
+test('changing windows in turn is counted, and an empty workshop says that nothing exists yet',()=>{
+  const s=createWorld();openApp(s,'Leo','workshop')
+  assert.equal(s.desk.summary,'No design saved yet. No device or machine exists yet.')
+  s.things.push({id:'t1',name:'fan',parts:[],does:[],x:0,y:0,z:0});openApp(s,'Leo','workshop')
+  assert.match(s.desk.summary,/Built: fan \(t1\)\./)
+  const a={turn:0,log:[]},turn=(op,text)=>{a.turn++;a.lastCommand=op;a.log.push(text);computerReceipt(a);return a.log.at(-1)}
+  assert.equal(turn('open app','Opened files.'),'Opened files.')
+  assert.equal(turn('open app','Opened workshop.'),'Opened workshop.')
+  assert.equal(turn('open app','Opened files.'),'Opened files. You have only changed windows 3 times in a row (files, workshop, files). Nothing was run, measured or built in that time.')
+  assert.equal(turn('run','It ran.\n5'),'It ran.\n5')
+  assert.equal(turn('open app','Opened workshop.'),'Opened workshop.','work in between starts a new count')
 })
