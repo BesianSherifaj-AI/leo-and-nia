@@ -53,16 +53,17 @@ def guide(app):
 
 LINUX_MENU = '''{"do":"linux","steps":[...]} performs up to 8 steps, turning on if needed. Include the requested work now.
 "then":"finished" closes the task once they succeeded, {"do":"leave"} closes it now.
-Run a shell command {"op":"run","command":"uname -r"}
-open {"op":"open","what":"xfce4-terminal"}
-search {"op":"search","words":"weather in Rome"}
-read {"op":"read","url":"https://example.org"}
-Read earlier shell output {"op":"terminal","lines":30}
-windows {"op":"windows"}
-click {"op":"click","x":300,"y":400} (0–1000, top left)
-type {"op":"type","text":"hello"}
-key {"op":"key","keys":"Return"}
-bring {"op":"bring","path":"world/model.glb","place":"floor"}
+Each op with its fields, like {"op":"run","command":"uname -r"}:
+run command · its output comes back
+terminal lines · earlier shell output
+open what · installed app, like xfce4-terminal
+search words · web results
+read url · the text of a page
+windows · the open windows
+click x y · 0–1000 from the top left
+type text · into the focused window
+key keys · Return, ctrl+s
+bring path place · 3D file from /drive into the room
 Use wait "help linux" for the other steps or "help linux blender" to make and import a 3D model.'''
 
 

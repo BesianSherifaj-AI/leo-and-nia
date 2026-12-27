@@ -172,8 +172,8 @@ class PromptPage(unittest.TestCase):
         self.assertRegex(last, r"\[\d+ output line\(s\) left out\]")
         self.assertIn(self.c["task"], last)
         self.assertIn("energy 42 focus 65", last)
-        for op in ("run", "open", "search", "read", "terminal", "windows", "click", "type", "key", "bring"):
-            self.assertIn(f'"op":"{op}"', last)
+        for op in ("run command", "open what", "search words", "read url", "terminal lines", "windows", "click x y", "type text", "key keys", "bring path"):
+            self.assertIn("\n" + op, last)
 
 
 if __name__ == "__main__":

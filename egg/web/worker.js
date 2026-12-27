@@ -123,14 +123,23 @@ window.boot=async function(key,url){
         }
         await Promise.race([wait,stop])
       }
-      return capture(view,n,scope,request)
+      return await capture(view,n,scope,request)
     }catch(e){if(scene===view)failEyes(e.message);return null}
     finally{if(stop){clearTimeout(deadline);signal.removeEventListener('abort',abort)}}
   }
   function capture(view,n,scope,request){
     if(scene!==view||!awake||!eyesOpen(s,n))return null
-    try{return view.capture(outlook(),n,scope,request)}
-    catch(e){failEyes(e.message);return null}
+    // One lost picture is told and the next look tries again. Three in a row mean that the eyes are broken.
+    const got=image=>{missed=0;return image}
+    const lost=e=>{
+      console.warn('Eyes: one picture failed. '+e.message)
+      if(scene===view&&++missed>2)failEyes(e.message)
+      return null
+    }
+    try{
+      const image=view.capture(outlook(),n,scope,request)
+      return image?.then?image.then(got,lost):got(image)
+    }catch(e){return lost(e)}
   }
   function eyes(n,scope,request,patient){
     if(!eyesOpen(s,n)||!scene||!awake)return null
@@ -140,7 +149,7 @@ window.boot=async function(key,url){
   // The first look has the whole valley, both bodies and all clothes to prepare. The world
   // runs meanwhile, and nobody decides anything before they can see where they are.
   const canvas=document.getElementById('eyes'),eyeEvents=new AbortController()
-  let awake=false,waking,sight
+  let awake=false,waking,sight,missed=0,falls=0,again
   function stopWake(){
     if(!waking)return
     const {deadline,retry,resume}=waking
@@ -154,8 +163,12 @@ window.boot=async function(key,url){
   }
   function failEyes(message){
     setEyesUnavailable(s,true)
-    dropEyes()
-    console.warn('Eyes:',message)
+    dropEyes();missed=0
+    // They go on without a picture, and the eyes are prepared again after a pause.
+    const pause=Math.min(900,60*3**falls++)
+    clearTimeout(again)
+    if(!eyeEvents.signal.aborted)again=setTimeout(wake,pause*1000)
+    console.warn('Eyes: '+message+' Next try in '+pause+' s.')
   }
   async function wake(){
     if(waking||awake||eyeEvents.signal.aborted)return
@@ -185,12 +198,12 @@ window.boot=async function(key,url){
       }
     }catch(e){if(current())failEyes(e.message);return}
     if(!current())return
-    stopWake();setEyesUnavailable(s,false);awake=true
+    stopWake();setEyesUnavailable(s,false);awake=true;missed=0
     console.info('Eyes open after '+((performance.now()-began)/1000).toFixed(1)+' s')
   }
   canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();failEyes('Graphics context lost.')},{signal:eyeEvents.signal})
   canvas.addEventListener('webglcontextrestored',wake,{signal:eyeEvents.signal})
-  function closeEyes(){opening.dispose();eyeEvents.abort();dropEyes()}
+  function closeEyes(){clearTimeout(again);opening.dispose();eyeEvents.abort();dropEyes()}
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
   const desktop=createLinuxDesktop(s,{api,spend,refund,refusal,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){

@@ -20,11 +20,27 @@ const invariant={
   pl:'The Egg · Studio|Model|Program|Terminal|Model offline|Auto|Album|Arena|Radio|Tempo',pt:'Chat|Piano|Habitat|Terminal|Base|Arena|Inventor|Latitude|Longitude|Material',
   ro:'Model|Program|Habitat|Terminal|Model offline|Auto|Album|Fabricator|Radio|Tempo|Material',tr:'Model|Program|Terminal|Arena|Tempo',vi:'Album'
 }
+// Read by hand: the same word is used in that language.
+const sameWords={
+  de:"Position (m)|Normal|Engine|Bob|Layout|Studio|Position|Radius|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Tagalog|Tamil|Telugu|Urdu|Journal|Neon|Countdown",
+  es:"Internet|Local (m)|ERROR|Panel|Normal",
+  fr:"Local (m)|Position (m)|CONSOLE|Direct|Normal|2 minutes|24 minutes|48 minutes|8 minutes|96 minutes|10 minutes|20 minutes|30 minutes|5 minutes|Long|Gadget|Machine|Studio|Dimensions|Position|Rotation|code|imports|table|Internet|Match|Angle|Journal|Neon",
+  id:"Internet|Edit {name}|Folder|Normal|PRINTER|Bob|Neon|Panel|Studio|Radius|Transfer|orbit|Bengali|Hindi|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Thai|Urdu",
+  it:"Internet|CONSOLE|Studio|Neon|Spray",
+  nl:"CONSOLE|Later|PRINTER|Man|Close-up|Neon|Machine|Studio|west|code|hand|Gujarati|Hindi|Internet|Kannada|Malayalam|Marathi|Odia|Punjabi|Tagalog|Tamil|Telugu|Urdu",
+  pl:"Bob|Marker|Neon|Spray|Panel|Studio|Internet|Folder",
+  tr:"Normal|Neon|Panel|Kannada|Malayalam|Odia|Telugu",
+  vi:"Internet|Neon|Studio",
+  pt:"Internet|Local (m)|CONSOLE|Normal",
+  ro:"Internet|Local (m)|Normal|Bob|Marker|Neon|Studio",
+  sq:"Hindi|Internet|Kannada|Odia|Urdu|Neon|Panel|Studio",
+  "zh-Hans":"Arch"
+}
 const buttonKeys='Add|Remove|Save|Save and close|Open|Close|Stop everyone|Set free|Send privately|Send publicly|Help|Search|Order|Ask|Select|Move|Build|Step in|Step out|Follow|Full screen|Save report|Call everybody|Change password|Upload|Refresh|Start|Stop|Pause|Resume|Reset|Delete|Apply outfit|Apply hair|Cancel|Next|Previous|Add an animal|Open materials|Give base|Clear drawing'.split('|')
 const glyphWidth=char=>/\p{Mark}/u.test(char)?0:/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)?14:/\s/u.test(char)?4:/[ilI.,’']/u.test(char)?4.5:8.5
 const width=value=>[...value].reduce((sum,char)=>sum+glyphWidth(char),0)
 // The formatting patterns keep units, model names and technical notation as entered.
-const technicalKeys=new Set(['Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m'])
+const technicalKeys=new Set(['#{id} · {person} · {count} × {name} · {seconds} s','{axes}  ·  {distance} m','Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m'])
 const technical=key=>technicalKeys.has(key)||!/[\p{L}]/u.test(key.replace(/\{\w+\}/g,''))
 
 test('all catalogs have matching safe messages and fit the transfer and panel budgets',async()=>{
@@ -38,7 +54,7 @@ test('all catalogs have matching safe messages and fit the transfer and panel bu
     assert.equal([...raw.matchAll(/^  "(?:[^"\\]|\\.)+":/gm)].length,keys.length,`${code} duplicate keys`)
     // One catalog is loaded, for the chosen language only.
     assert.ok(gzipSync(raw).length<48*1024,`${code} gzip budget`)
-    const terms=new Set((invariant[code]||'').split('|'))
+    const terms=new Set(((invariant[code]||'')+'|'+(sameWords[code]||'')).split('|'))
     for(const key of keys){
       const forms=data[key],plural=typeof english[key]!=='string'
       if(plural){

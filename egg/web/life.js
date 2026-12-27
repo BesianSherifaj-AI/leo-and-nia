@@ -1054,7 +1054,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
-    act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded)},r=>{
+    act:(n,a)=>[{linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded)},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       a.jobs=r.steps
       if(r.closeFromRecord){
@@ -1095,7 +1095,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         s.heavy++
       }]
     },
-    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),linuxDone:typedSoFar({did:linuxDone.get(a)},true),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
+    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),linuxDone:typedSoFar({did:linuxDone.get(root(a))},true),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
       if(['pc','linux','egg'].includes(r.do)){
         if(!screens)throw Error('Linux computers are unavailable.')
         // Finished beside steps is a promise about their result. It counts once they succeeded.
@@ -1107,7 +1107,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           if(valid())return screens.run(n,decision,valid)
         }).then(done=>{
           if(!valid()||!done)return
-          noteSteps(linuxDone,a,pcs.clean(n,done.rows||[]))
+          noteSteps(linuxDone,root(a),pcs.clean(n,done.rows||[]))
           if(closes&&done.ok)a.then='finished'
         }).catch(()=>{
           if(valid())s.minds[n].error='Computer steps interrupted.'

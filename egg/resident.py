@@ -243,6 +243,8 @@ def _evidence(c, kind, labels):
         lines.append("Results, latest last:\n" + act.excerpt(results, 160 if small else 2800))
         if kind == "code" and str(c["done"][-1]).startswith("It ran."):
             lines.append("Program output is text. print() has no effect on machines, blocks, the printer or your body.")
+    if kind == "act" and c.get("linuxDone"):
+        lines.append("Already done at your Linux computer for this task, latest last:\n" + act._rows(c, "linuxDone", 3 if small else 6, 250))
     if kind == "code" and c.get("typed"):
         lines.append("You already typed at this desk, latest last:\n" + act._rows(c, "typed", 3 if small else 8, 90 if small else 230))
     if kind == "code" and c.get("app"):

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorld,upgrade} from '../web/engine.js'
 import {eyeInfo,eyeLayout,eyeText,paintEyeFrame,zoomFov,zoomValue} from '../web/eyeframe.js'
-import {verticalField,eyeSheet} from '../web/sight.js'
+import {captureField,verticalField,eyeSheet} from '../web/sight.js'
 import {PerspectiveCamera} from '../web/vendor/three.module.min.js'
 
 function context(){
@@ -72,6 +72,7 @@ test('all configured sizes keep the side and transcript clear of the view',()=>{
     const ctx=context(),out=paintEyeFrame(ctx,{image:true},info,size),l=out.layout
     assert.deepEqual([l.width,l.height],size==='small'?[512,360]:size==='normal'?[640,448]:[896,640])
     assert.ok(l.side.x>=l.view.x+l.view.w+5)
+    for(const [key,value] of Object.entries(l.view))assert.ok(Number.isInteger(value),`${size}: view.${key} is ${value}`)
     for(let i=0;i<out.rects.length;i++)for(let j=i+1;j<out.rects.length;j++){
       const a=out.rects[i],b=out.rects[j]
       assert.ok(!(a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h),`${size}: ${a.text} / ${b.text}`)
@@ -89,6 +90,27 @@ test('zoom math changes the projection and respects wide and tele limits',()=>{
   assert.equal(zoomFov(70,.7),100)
   assert.equal(eyeLayout('large').width,896)
   assert.deepEqual(eyeLayout('unknown').width,640)
+})
+
+test('every configured size reads back each pixel row into a real picture',async()=>{
+  const old=globalThis.document,made=[]
+  const canvas=()=>{
+    const c={width:0,height:0,toBlob(done){done({})},toDataURL:()=>'data:image/jpeg;base64,AA==',getContext:()=>({fillRect(){},fillText(){},drawImage(){},
+      createImageData:(w,h)=>({data:new Uint8ClampedArray(Math.floor(w)*Math.floor(h)*4),width:Math.floor(w),height:Math.floor(h)}),
+      putImageData(image){made.push(image)}})}
+    return c
+  }
+  globalThis.document={createElement:canvas}
+  globalThis.FileReader=class{readAsDataURL(){this.result='data:image/jpeg;base64,AA==';queueMicrotask(()=>this.onload())}}
+  try{
+    for(const size of ['small','normal','large']){
+      const {w,h}=eyeLayout(size).view;made.length=0
+      const gl={getContext:()=>({isContextLost:()=>false}),readRenderTargetPixelsAsync:async(target,x,y,width,height,bytes)=>{bytes.fill(200);return bytes}}
+      await captureField(gl,{},{render(){}},new PerspectiveCamera(70,w/h,.025,80),{view:'closer'},{width:w,height:h})
+      assert.equal(made.length,2,size)
+      for(const image of made)assert.ok(image.data.every(value=>value===200),size+': no row is missing or shifted')
+    }
+  }finally{globalThis.document=old;delete globalThis.FileReader}
 })
 
 test('the eye sheet narrows the rendered fields instead of cropping a wide image',()=>{

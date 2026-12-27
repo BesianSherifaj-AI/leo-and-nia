@@ -15,7 +15,7 @@ export function eyeSize(value){return Object.hasOwn(sizes,value)?value:'normal'}
 export function eyeDimensions(value='normal'){return sizes[eyeSize(value)].slice()}
 export function eyeLayout(value='normal'){
   const [width,height]=eyeDimensions(value),font=Math.max(13,Math.min(17,Math.round(width/50)+3))
-  const side=Math.max(108,Math.round(width*.22)),top=font*3+20,foot=font*4.8+8
+  const side=Math.max(108,Math.round(width*.22)),top=font*3+20,foot=Math.round(font*4.8)+8 // Pixel rows are whole. A fraction breaks every readback.
   const sideX=width-side-6,view={x:6,y:top,w:sideX-12,h:height-top-foot-6}
   return {width,height,font,side:{x:sideX,y:top,w:side,h:view.h},view,footerY:view.y+view.h+6}
 }

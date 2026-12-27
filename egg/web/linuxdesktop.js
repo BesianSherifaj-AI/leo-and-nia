@@ -64,7 +64,8 @@ export function stepText(step){
 }
 // The first line tells how it went, the last one what came out.
 export function stepResult(line){
-  const rows=String(line||'').split('\n').map(v=>v.trim()).filter(Boolean)
+  // An empty shell prompt is no result.
+  const rows=String(line||'').split('\n').map(v=>v.trim()).filter(v=>v&&!/^\S+@\S+ \S+ [$#]$/.test(v))
   return short(rows.length>1?rows[0]+', last line: '+rows.at(-1):rows[0],130)
 }
 
