@@ -283,6 +283,20 @@ test('names vary twelve controls independently of casting order and preserve the
   assert.deepEqual(values[2],faceSliders('Guest 2'))
 })
 
+test('different corneal shading keeps separate programs and the same pupil control',()=>{
+  const eyes=[false,true].map(nia=>eyeMaterial(null,nia))
+  assert.notEqual(eyes[0].customProgramCacheKey(),eyes[1].customProgramCacheKey())
+  for(const [i,material] of eyes.entries()){
+    material.name='Eye'
+    createComplexion({who:i?'nia':'leo',meshes:[{material}]})
+    const shader={...T.ShaderLib.physical,uniforms:{}}
+    material.onBeforeCompile(shader)
+    assert.ok(shader.fragmentShader.includes('pupilUv(refracted)'))
+    assert.equal(shader.fragmentShader.includes('float oblique='),Boolean(i))
+    material.dispose()
+  }
+})
+
 test('excitation and light alter the pupil, explicit size wins and the iris edge stays fixed',()=>{
   const material=eyeMaterial(null)
   material.name='Eye'

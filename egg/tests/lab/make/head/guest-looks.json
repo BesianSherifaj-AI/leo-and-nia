@@ -1,0 +1,6 @@
+{
+  "Ada": {"base": "nia", "look": {"style": "bob", "hair": "#47413d", "skin": "#92583d", "face": {"jaw": 0.83, "chin": -0.11, "eyes": -0.68, "cheeks": -0.33, "spacing": 0.65, "brow": -0.52, "lips": 0.84, "nose": 0.76, "age": 0.75}, "shirt": "#365276", "makeup": {"lips": "#9d5046", "cheeks": "#d17070", "lids": "#704a52"}}},
+  "Suri": {"base": "nia", "look": {"style": "curly", "hair": "#20191a", "skin": "#c48260", "face": {"jaw": 0.46, "chin": -0.72, "eyes": -0.34, "cheeks": 0.6, "spacing": 0.32, "brow": -0.24, "lips": 0.51, "nose": 0.07, "age": 0.12}, "shirt": "#a15540", "makeup": {"lips": "#87333c", "cheeks": "#d17070", "lids": "#704a52"}}},
+  "Emil": {"base": "leo", "look": {"style": "short", "hair": "#938777", "skin": "#c48a68", "face": {"jaw": -0.16, "chin": -1, "eyes": -0.65, "cheeks": -0.94, "spacing": 0.7, "brow": -0.57, "lips": -0.55, "nose": 0.96, "beard": 0.74, "age": 1}, "shirt": "#52495e"}},
+  "Tomas": {"base": "leo", "look": {"style": "fade", "hair": "#a96b37", "skin": "#e5b090", "face": {"jaw": -1, "chin": 0.96, "eyes": 0.84, "cheeks": 0.22, "spacing": -0.85, "brow": 0.75, "lips": 0.72, "nose": -0.96, "beard": -1, "age": 0.08}, "shirt": "#626945", "roots": "#724729"}}
+}

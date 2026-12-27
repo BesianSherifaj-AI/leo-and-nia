@@ -82,5 +82,9 @@ def optics(who, rgb, centers=None):
     center = np.s_[124:260, 124:260]
     radius = r[center]
     iris = _iris(rgb, centers, radius, np.arctan2(y[center], x[center])+.21, rng)
+    if who == 'nia':
+        # Retain the amber fibres while subduing the green cast of the
+        # reflected lawn in the portrait. Feather pigment into the limbus.
+        iris *= (1.-.12*fade(radius, .70, .97))[..., None]*(.95, .85, .78)
     front[center] += (iris-front[center])*fade(radius, 1.04, .966)[..., None]
     return webp(globe, quality=97)

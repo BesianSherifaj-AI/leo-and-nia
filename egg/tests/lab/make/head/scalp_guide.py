@@ -72,6 +72,11 @@ def pigment(who):
         for j in range(7):
             cv2.line(hair,coords[j],coords[j+1],int(strength*(1-(j/7.)**3)),2 if j<4 else 1,cv2.LINE_AA)
     coverage=255.-(255.-img)*(1.-hair/255.)
+    if who=='leo':
+        # The short groom supplies the leading fibres. Keep its outer
+        # six millimetres clear, then feather shadow into the dense roots.
+        inside=np.clip((t-line-6.)/6.,0,1)
+        coverage*=inside*inside*(3.-2.*inside)
     coverage*=np.clip((s+52)/6.,0,1)*np.clip((98.-s)/10.,0,1)
     coverage*=np.clip((85.-t)/6.,0,1)*np.clip((t-21.)/5.,0,1)
     return cv2.resize(coverage.astype('uint8'),SIZE,interpolation=cv2.INTER_AREA)
