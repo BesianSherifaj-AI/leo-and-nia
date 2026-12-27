@@ -97,7 +97,7 @@ function newerWords(next,fresh){
 export function lines(text,previous){
   if(typeof text!=='string'||text.length>6000)throw Error('Sheet limit is 6000 characters.')
   let rows=text.split(/[;\n]/).map(t=>t.trim()).filter(Boolean)
-  if(previous&&/^\d+\s+/.test(rows[0]))rows.unshift('revise')
+  if(previous&&(/^\d+\s+/.test(rows[0])||rows.length===1&&/^(?:ops\s+)?(?:list|show)(?:\s+(?:ops|lines|sheet|all))?$/i.test(rows[0])))rows.unshift('revise')
   if(rows[0]==='revise'){
     const whole=wholeSheet(rows.slice(1),previous)
     if(whole)return whole.length>80?lines(whole.join(';')):whole

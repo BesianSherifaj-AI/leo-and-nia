@@ -1063,3 +1063,11 @@ test('opening the workshop inside a sheet opens it and leaves the last sheet alo
   for(const text of ['open app workshop','open workshop;'])assert.deepEqual(ask(text).request,{do:'open app',name:'workshop'})
   assert.match(makerInput(s,'Leo',{do:'run',program:'sheet help gear; help winch'})?.request?.program||'',/^help gear/)
 })
+test('both ends of a radio tell their channel and value, and a still motor tells what its in gets',()=>{
+  const facts=machineFacts([{id:'tx',kind:'transmitter'},{id:'rx',kind:'receiver'},{id:'m',kind:'motor'}],{tx:{powered:true,in:1,channel:2},rx:{powered:true,out:0,channel:1},m:{powered:true,in:0,radSec:0}})
+  assert.deepEqual(facts,['tx transmitter sends 1 on channel 2','rx receiver gives 0 at its out from channel 1','m motor has power but stands still, its in gets 0'])
+  assert.deepEqual(machineFacts([{id:'m',kind:'motor'}],{m:{powered:true,in:1,radSec:0}}),['m motor has power but stands still'])
+  // Asking for the sheet needs no revise in front, and builds nothing.
+  const rows=lines('ops list',['new assembly car','add f frame','test','save','build'])
+  assert.ok(rows.look);assert.match(rows.told[0],/^The sheet now: 1 new assembly car ; 2 add f frame/)
+})

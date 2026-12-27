@@ -10,7 +10,7 @@ With a model running, the residents choose what to make and how to change it. Th
 
 ![The Egg in the evening (test scene)](docs/images/land.jpg)
 
-![A house Leo built when he was asked for one: stone walls, a pointed roof from a free shape, a chimney, and a fence that came out a little heavy](docs/images/house.jpg)
+![A cottage Leo built with a local model when asked for one: oak walls, a window, a step at the door and a pointed roof. The blocks are placed in a test scene as Leo left them](docs/images/house.jpg)
 
 It runs on one Windows PC with a local language model. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
 
@@ -35,7 +35,7 @@ The studio opens in its own window. You need Google Chrome, and [LM Studio](http
 
 Without a model there is a **scripted demo** with built-in drawings, buildings and tunes. It runs only when you pick it, or when no model is installed, and the screen says so. While a model loads, the residents rest.
 
-The pictures of the house, the drawing, the blocks, the Moon, the eyes and the studio still show the version before this update.
+The pictures of the drawing, the blocks, the Moon and the eyes still show an older version.
 
 | | |
 | --- | --- |

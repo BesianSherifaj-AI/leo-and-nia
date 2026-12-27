@@ -8,6 +8,7 @@ export function wearCoverage(parts,skeleton,who){
   const nia=who==='nia',hip=nia?.87528:.9378,s=nia?.924:1
   const limits={value:new T.Vector3(0,-1,.082)},wrapped=new WeakMap()
   const planes={value:Array.from({length:4},()=>new T.Vector4())}
+  const lift={value:new T.Vector2()}
   let lengths=null,tape,guard=0
   const arm=skeleton.bones.map(b=>/arm|hand|thumb|middle_|ring_|index_|pinky|elbow|wrist|shoulder/.test(b.name))
   const meshes=parts.filter(p=>['arms','shirt'].includes(p.role)).map(p=>p.o)
@@ -17,20 +18,24 @@ export function wearCoverage(parts,skeleton,who){
     // A change of skin can replace the atlas compiler on the same material.
     if(wrapped.get(m)===m.onBeforeCompile)return false
     const build=m.onBeforeCompile,key=m.customProgramCacheKey()
-    m.customProgramCacheKey=()=>key+'-wear-opening-1'
+    m.customProgramCacheKey=()=>key+'-wear-opening-2'
     m.onBeforeCompile=function(shader,renderer){
       build.call(this,shader,renderer)
       // A late atlas binding can inherit a surface already fitted below.
       if(shader.vertexShader.includes('attribute vec2 wearZone;'))return
       shader.uniforms.wearLimits=limits
       shader.uniforms.wearCuff=planes
-      shader.vertexShader='attribute vec2 wearZone; uniform vec3 wearLimits; uniform vec4 wearCuff[4]; varying float wearOpening;\n'+
+      shader.uniforms.wearLift=lift
+      shader.vertexShader='attribute vec2 wearZone; uniform vec3 wearLimits; uniform vec4 wearCuff[4]; uniform vec2 wearLift; varying float wearOpening;\n'+
         shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
           float innerEdge=1.-smoothstep(.165,.224,abs(position.x+.015));
           float bias=step(1.,wearLimits.x)*(.004-.009*innerEdge);
           float beyond=position.y-wearLimits.x-bias;
           float trouser=min(wearLimits.y-position.y,position.y-wearLimits.z);
-          wearOpening=mix(max(wearZone.y,trouser),.020-beyond,wearZone.x);
+          // A raised arm lifts the shoulder muscle further than the shirt above
+          // it. The strip of skin under that side of the collar sinks and ends sooner.
+          float shrug=(position.x>-.016?wearLift.x:wearLift.y)*smoothstep(.045,.085,abs(position.x+.011))*smoothstep(1.25,1.30,position.y);
+          wearOpening=mix(max(wearZone.y-.017*shrug,trouser),.020-beyond,wearZone.x);
           // Recess the last centimetre just under the fitted cuff. Cutting
           // in the fragment shader gives a clean edge at all three LODs.
           if(wearCuff[position.x>-.016?0:2].w<=0.)
@@ -44,7 +49,8 @@ export function wearCoverage(parts,skeleton,who){
           float ankle=1.-smoothstep(.004,.061,position.y-wearLimits.z);
           transformed-=normal*legMask*(.018*turned+.017*ankle);
           float taper=1.-smoothstep(.001,.021,wearZone.y);
-          transformed-=normal*(1.-wearZone.x)*taper*.016*smoothstep(1.25,1.30,position.y);`)
+          transformed-=normal*(1.-wearZone.x)*taper*.016*smoothstep(1.25,1.30,position.y);
+          transformed-=normal*(1.-wearZone.x)*shrug*.013*(1.-smoothstep(.012,.050,wearZone.y));`)
       // The rim and the cut-away edge are expressed in the same posed
       // upper-arm frame. Keep two centimetres of overlap inside the facing.
       // The body also applies its elbow and deltoid displacement after skinning.
@@ -112,6 +118,7 @@ export function wearCoverage(parts,skeleton,who){
   return {
     refresh,
     contact(points,reach){
+      lift.value.set(T.MathUtils.smoothstep(reach.x,.08,.75),T.MathUtils.smoothstep(reach.y,.08,.75))
       if(!lengths&&!tape)return
       for(let i=0;i<2;i++){
         const base=points[3+5*i],end=points[4+5*i]
