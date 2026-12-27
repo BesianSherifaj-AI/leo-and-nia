@@ -366,7 +366,7 @@ class SurfaceMaterial extends T.MeshPhysicalMaterial {
     this.surfaceUniforms=other.surfaceUniforms
     return this
   }
-  customProgramCacheKey() { return 'egg-surfaces-4' }
+  customProgramCacheKey() { return 'egg-surfaces-5' }
   onBeforeCompile(shader) {
     Object.assign(shader.uniforms,this.surfaceUniforms)
     shader.vertexShader=varyings+shader.vertexShader.replace('#include <project_vertex>',
@@ -375,6 +375,17 @@ class SurfaceMaterial extends T.MeshPhysicalMaterial {
       .replace('#include <map_fragment>', '#include <map_fragment>\n'+shading)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*surfaceRough,.04,1.);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+perturb)
+      .replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
+        #ifdef USE_ANISOTROPY
+          // Parts without usable texture coordinates have no brushing direction. The
+          // light sum would divide by zero there and flicker black and white.
+          if(!(dot(material.anisotropyT,material.anisotropyT)>.25)||!(dot(material.anisotropyB,material.anisotropyB)>.25)){
+            vec3 across=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);
+            if(abs(dot(across,normal))>.92)across=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz);
+            material.anisotropyT=normalize(cross(across,normal));
+            material.anisotropyB=cross(normal,material.anisotropyT);
+          }
+        #endif`)
       .replace('#include <opaque_fragment>',`
         // Approximate short-path scattering at grazing angles.
         float grazing=1.-max(0.,dot(normal,normalize(vViewPosition)));
