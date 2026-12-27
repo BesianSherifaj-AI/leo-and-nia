@@ -24,7 +24,7 @@ export function partFact(p,q={},charge){
     case 'valve':return Number.isFinite(q.open)?p.id+' valve '+(q.open>.995?'open':q.open<.005?'closed':'open to '+Math.round(q.open*100)+'%')+(water(q.flowLps)?', '+water(q.flowLps)+' flow through':''):''
     case 'sprinkler':case 'tap':return p.id+' '+p.kind+' '+(q.open<.005?'closed, ':'')+(water(q.flowLps||q.inLps)?'gives '+water(q.flowLps||q.inLps):'gives no water')
     case 'winch':return Number.isFinite(q.ropeM)?p.id+' winch '+(turning(q)?'turning':'stands still')+', '+q.ropeM.toFixed(2)+' m of rope out of '+amount(partSpec(p).ratings.strokeM,'m')+(q.forceN>1e-3?', pulls with '+amount(q.forceN,'N')+', enough to lift '+amount(q.forceN/9.81,'kg'):''):''
-    case 'motor':return p.id+' motor '+(turning(q)?'running':q.powered?'has power but stands still':'has no power')+(q.bare?', nothing sits on its shaft':'')
+    case 'motor':return p.id+' motor '+(turning(q)?'running':q.powered?q.stall?'pushes with all its force but something blocks it':'has power but stands still':'has no power')+(q.bare?', nothing sits on its shaft':'')
   }
   return ''
 }

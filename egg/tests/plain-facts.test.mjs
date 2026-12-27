@@ -21,6 +21,7 @@ import {put,press,cell} from '../web/grid.js'
 import {siteReading,settle,powerText} from '../web/agent.js'
 import {begin,next,finishDoing,targetsByActivity} from '../web/agenda.js'
 import {partSpec,parts as machineParts,checkAssembly} from '../web/circuits.js'
+import {ready} from '../web/mechanics.js'
 import {vehicleTool,startRoads} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
@@ -951,4 +952,31 @@ test('a taken name of a material names the way out, and a handle inside Python i
   const run=await session([{do:'open app',name:'workshop'},{do:'run',program:sheetText},{do:'run',program:'print("closed")\nset t1.v 0\nframe(1.0)\nprint(value("t1","flow"))'},{do:'run',program:'open app workshop help winch'}],'Build a shower')
   assert.match(run[2][1],/^“set t1\.v 0” is a line for the workshop, not Python, so the real handle was moved\. The other lines of the program did not run\.[^]*Measured t1: [^]*v valve closed[^]*p sprinkler[^,]* gives no water/)
   assert.match(run[3][1],/^winch · /)
+})
+test('at the desk a built car is put down, driven and revised in the words that come first',async()=>{
+  const car='new assembly car; add f frame; add m motor on f bottom; add a axle on f bottom; add w1 wheel on a.a; add w2 wheel on a.b; add b battery on f top; add l lever on f top; power b m; wire l.out m.in; fit m.shaft a.a; test; save; build'
+  const run=(...ways)=>session([{do:'open app',name:'workshop'},{do:'run',program:car},...ways],'Build a car')
+  // The physics engine loads in the background, and a motor turns only with it.
+  await ready((await run())[1][4])
+  for(const way of [{do:'run',program:'stand t1.l 1'},{do:'run',program:'stand t1 l 1'},{do:'edit lines',name:'1',program:'set t1 l 1'},{do:'run',program:'control thing t1, part l, value 1'}]){
+    const got=await run(way);assert.match(got[2][1],/Measured t1: [^]*m motor running[^]*l lever at 1/,JSON.stringify(way))
+  }
+  for(const words of ['drop','drop t1','put down the car on the floor']){
+    const got=await run({do:'run',program:words},{do:'run',program:'set t1.l 1'}),p=got[2][4].people.Leo
+    assert.match(got[1][1],/The line drop puts it down/);assert.match(got[2][1],/Measured t1: [^]*it stands still/,words);assert.ok(!p.held&&!p.heldLeft)
+    // Set down on its wheels it drives, and the reading tells how far.
+    assert.match(got[3][1],/Measured t1: [^]*it rolled [\d.]+ metres/);assert.doesNotMatch(got[3][1],/upside down|on its side|none of its wheels/)
+  }
+  // His own step "drop" sets it down the same way. Nothing falls from the hand.
+  const own=(await run())[1][4],car1=own.things[0];let low=9,fall=0
+  Object.assign(own.people.Leo,{action:null,queue:[]});enqueue(own,'Leo',[{op:'stand'},...compile(own,'Leo',{do:'drop'}).ops])
+  for(let i=0;i<200;i++){tick(own,.05);const b=own.items[car1.id];low=Math.min(low,b.y);fall=Math.min(fall,b.vy||0)}
+  assert.ok(low<.12&&fall>-1.2,low+' '+fall);assert.ok(!own.people.Leo.held&&!own.people.Leo.heldLeft)
+  const next=await run({do:'edit lines',name:'8',program:'add l slider on f top'});assert.match(next[2][1],/Made “car” \(t2\)/)
+  assert.ok(next[2][4].things.at(-1).parts.some(p=>p.kind==='slider'))
+})
+test('a receiver has no lever, and the answer says where one comes from',()=>{
+  const start='new assembly r; add f frame; add r1 receiver on f top; add m motor on f bottom; '
+  for(const row of ['set r1.lever 1','set 1 r1.lever 1','set r.r1.lever 1'])
+    assert.throws(()=>sheet(lines(start+row),null,{},[]),/r1 is a receiver and has nothing called lever\. A lever is a part of its own: add NAME lever on f top ; wire NAME\.out PART\.in\. Settings of r1: [^]*set r1 channel NUMBER/,row)
 })

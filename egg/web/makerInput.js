@@ -6,14 +6,18 @@ import {workshopHelp} from './workshopHelp.js'
 import {controls,sticks} from './machineKit.js'
 import {handled} from './circuits.js'
 import {placeCommand} from './plans.js'
+import {footing} from './mechanics.js'
 import {recipeLine} from './substances.js'
 const plan=/^(?:room|tower|wall|hollow|floor|foundation|roof|gable|flat|pyramid|dome|door|window|stairs|column|arch|bridge|fence|path|street|tree|level|box)\s+[-+.0-9]/i
 const python=/^(?:print|shape|fill|clear|place|see|cell|range|screen\.\w+)\s*\(|^(?:def|for|import)\s+\w+/
+// One real handle in other words: stand t1 l 1, set t1 l 1, control thing t1 part l value 1.
+const handle=/^(?:(?:set|stand|control|move|turn|push|pull|press|switch)[\s:,]+)?(?:thing\s+)?(t\d+)[.\s,:]+(?:part\s+)?([A-Za-z][\w-]*)[\s,:=]+(?:(?:value|to)\s+)?(on|off|[-+]?\d*\.?\d+)\s*;?$/i
+const putDown=/^(?:drop|(?:put|set|lay)\s+down)(?:\s+(?:the\s+)?([\w-]+(?: [\w-]+)?))??(?:\s+(?:on|to|onto)(?:\s+the)?\s+(?:floor|ground))?\s*;?$/i
 export function makerInput(s,n,r){
   const op=r.do==='workshop'&&r.workshop?.ops?.length===1?r.workshop.ops[0]:null
   const fromSheet=op?.op==='sheet'
   const explicit=op?.op==='control'
-  const text=String(fromSheet?op.text:r.program||'').trim().replace(/^open\s+(?:app\s+)?workshop[\s;,:]+(?=\S)/i,'')
+  let text=String(fromSheet?op.text:r.program||'').trim().replace(/^open\s+(?:app\s+)?workshop[\s;,:]+(?=\S)/i,'')
   // "help motor" names a part. In Python, in the code window or in print(help('motor')) it still asks the workshop.
   const about=/^(?:print\s*\(\s*)?['"]?(?:help|man)\s*[\s(]\s*['"]?([\w ,-]{2,60}?)['"]?\s*\)*\s*['"]?\s*\)*\s*;?$/i.exec(text)?.[1]
   if(about&&(op||r.do==='run'||r.do==='open app')&&/^(?:\w+ · |A material of)/.test(workshopHelp('help '+about)?.split('\n')[0]||''))
@@ -23,6 +27,17 @@ export function makerInput(s,n,r){
   if(turn){
     const real=makerInput(s,n,{do:'run',program:turn})
     if(real?.action)return {...real,note:'“'+turn+'” is a line for the workshop, not Python, so the real handle was moved. The other lines of the program did not run. Python cannot read or move machines.'}
+  }
+  const moved=handle.exec(text)
+  if(moved&&s.things?.some(t=>t.id===moved[1]&&t.parts?.some(p=>p.id===moved[2]))){text='set '+moved[1]+'.'+moved[2]+' '+moved[3];if(r.do==='edit lines')r={...r,do:'run'}}
+  const laid=putDown.exec(text),p=s.people[n]
+  if(laid&&(op||['run','edit lines','open app'].includes(r.do))){
+    const name=laid[1]?.toLowerCase(),hand=['right','left'].find(h=>{
+      const t=s.things?.find(t=>t.id===(h==='right'?p.held:p.heldLeft))
+      return t&&(!name||name===t.id||name===t.name?.toLowerCase())
+    })
+    // Bent down and set on the floor, like anyone does with a thing they built. A fall would break it or turn it over.
+    if(hand)return {actions:[...(hand==='left'?[{op:'swap'}]:[]),{op:'place',target:'floor'}],walk:true,reads:hand==='right'?p.held:p.heldLeft}
   }
   if(!op&&r.do!=='run'&&r.do!=='build it'&&!(r.do==='open app'&&r.name==='workshop'))return
   if(op&&r.workshop.rev!==(s.work?.drafts?.[n]?.rev||0))return
@@ -69,17 +84,22 @@ function standing(s,n){
     .flatMap(t=>t.parts.filter(p=>handled(t,p)&&!sticks.has(p.kind)).map(p=>({thing:t.id,part:p.id,kind:p.kind})))
 }
 // What a thing with wheels does as a whole, measured where it is.
-function ride(s,t){
+function ride(s,t,from){
   if(!t.parts.some(p=>p.kind==='wheel'||p.kind==='tyre'))return []
   const who=Object.keys(s.people).find(n=>s.people[n].held===t.id||s.people[n].heldLeft===t.id),b=s.items[t.id]
-  if(who)return ['it is in '+who+"'s hand, so its wheels touch no floor. Own steps, drop, puts it down"]
+  if(who)return ['it is in '+who+"'s hand, so its wheels touch no floor. The line drop puts it down"]
   const speed=b&&Math.hypot(b.vx||0,b.vz||0)
-  return Number.isFinite(speed)?[speed>.02?'it moves at '+speed.toFixed(2)+' metres a second':'it stands still']:[]
+  if(!Number.isFinite(speed))return []
+  const way=from?Math.hypot(b.x-from.x,b.z-from.z):0,f=footing(s,t.id),off=f&&Object.keys(f.wheels).filter(k=>!f.wheels[k])
+  return [speed>.02?'it moves at '+speed.toFixed(2)+' metres a second':'it stands still',
+    ...(way>.05?['it rolled '+way.toFixed(2)+' metres']:[]),
+    ...(f&&f.up<-.5?['it lies upside down']:f&&f.up<.5?['it lies on its side']:[]),
+    ...(off?.length?[off.length===Object.keys(f.wheels).length?'none of its wheels touches the ground':off.join(' and ')+(off.length>1?' do':' does')+' not touch the ground']:[])]
 }
-export function controlReading(s,id){
+export function controlReading(s,id,from){
   const t=s.things.find(t=>t.id===id)
   if(!t)return id+' no longer present.'
   const q=gear(s,id)
   const facts=machineFacts(t.parts,q.signals,s.work.devices[id]?.chargeJ)
-  return 'Measured '+id+': '+[...facts,...ride(s,t),...q.faults.map(f=>f.text)].join(', ').slice(0,650)
+  return 'Measured '+id+': '+[...facts,...ride(s,t,from),...q.faults.map(f=>f.text)].join(', ').slice(0,650)
 }

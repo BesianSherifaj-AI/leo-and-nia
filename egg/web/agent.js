@@ -383,7 +383,12 @@ export function compile(s,n,step){
       if(p.held&&p.heldLeft&&p.held!==f.id&&p.heldLeft!==f.id)return full()
       if(kept)return job('take the '+step.what+' out of the chest',[...(zone(p)==='in'?[]:[{op:'go',to:'chest'}]),{op:'fetch',what:kept.name,count:1}])
       if(!f.id)return {text:'take '+step.what,ops:[],result:'There is no '+step.what+' to take',bad:true};if(f.thing?.big)return {text:'take '+step.what,ops:[],result:'It is too big to carry',bad:true};const ops=take(f.id);return ops.length?job('take the '+step.what,ops):{text:'take the '+step.what,ops:[],result:'Already in the hand'}}
-    case 'drop':return job('put it down',[...(p.held?[{op:'drop',hand:'right'}]:[]),...(p.heldLeft?[{op:'drop',hand:'left'}]:[])])
+    case 'drop':{
+      // A machine is set down on its wheels or its base. A fall from the hand would turn it over.
+      const made=id=>!!id&&s.things.some(t=>t.id===id&&isMachine(t)),both=[p.held,p.heldLeft].filter(Boolean)
+      if(both.length===1&&made(both[0]))return job('put it down',[...(p.held?[]:[{op:'swap'}]),{op:'place',target:'floor'}])
+      return job('put it down',[...(p.held?[{op:'drop',hand:'right'}]:[]),...(p.heldLeft?[{op:'drop',hand:'left'}]:[])])
+    }
     case 'put on':{
       up();const to={'game table':'game','big board':'tray',ground:'floor'}[named(step.where)]||named(step.where)
       if(!p.held&&!p.heldLeft)return {text:'put something on the '+step.where,ops:[],result:'My hands are empty. Take it first',bad:true}

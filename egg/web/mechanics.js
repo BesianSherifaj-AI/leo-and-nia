@@ -40,6 +40,21 @@ export function support(s,id){
   }
   return null
 }
+// How a machine on wheels stands: which way its top points and which wheels touch something.
+export function footing(s,id){
+  const w=states.get(s),m=w?.machines.get(id)
+  if(!m||m.held||!m.root)return null
+  const q=m.root.rb.rotation(),wheels={}
+  for(const [handle,p] of m.colliders){
+    if(p.kind!=='wheel'&&p.kind!=='tyre')continue
+    const col=w.world.getCollider(handle)
+    w.world.contactPairsWith(col,other=>{
+      if(!m.colliders.has(other.handle))w.world.contactPair(col,other,manifold=>{if(manifold.numSolverContacts())wheels[p.id]=true})
+    })
+    wheels[p.id]??=false
+  }
+  return {up:1-2*(q.x*q.x+q.z*q.z),wheels}
+}
 export function ready(s){
   if(!s.things?.some(movable))return Promise.resolve()
   if(!loading){

@@ -573,6 +573,12 @@ export function sheet(rows,initial,shelf={},notices=[]){
         }
         const port=!p&&tokens.length===2&&id.includes('.')&&parts.get(id.split('.')[0])
         if(port&&partSpec(port).ports[id.split('.')[1]]?.type==='signal'&&partSpec(port).ports[id.split('.')[1]].dir==='in')throw Error(id+' is a pin and gets its value from a wire: wire OTHER.out '+id+'. For always on, wire BATTERY.plus '+id+'.')
+        // "set r.lever 1" looks for a lever on a receiver. A lever is a part of its own.
+        const named=p?null:tokens.slice(0,2).find(t=>t.includes('.'))?.split('.'),owner=named&&parts.get(named.at(-2)),wish=named?.at(-1)
+        if(owner&&!settingsOf(owner.kind).includes(wish)){
+          const base=[...parts.values()].find(q=>q.kind==='frame')?.id,keys=settingsOf(owner.kind)
+          throw Error(owner.id+' is a '+owner.kind+' and has nothing called '+wish+'. '+(Object.hasOwn(catalogue,wish)?'A '+wish+' is a part of its own: add NAME '+wish+(base?' on '+base+' top':'')+(handControls.has(wish)?' ; wire NAME.out PART.in':'')+'. ':'')+(keys.length?'Settings of '+owner.id+': '+keys.map(k=>'set '+owner.id+' '+k+' NUMBER').join(', ')+'.':''))
+        }
         if(!p&&tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set tank fill 0.5. The lever or button of a built machine is moved by a line of its own: set t1.'+id+' '+tokens[1]+', with the number of that machine.')
         if(p&&!settingsOf(p.kind).includes(tokens[1]))throw Error(id+' is a '+p.kind+'. In a design it is set '+id+' KEY NUMBER, and its keys are '+settingsOf(p.kind).join(', ')+'.')
         ops.push({op,id:word(),key:word(),value:num(word())})

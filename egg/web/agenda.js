@@ -681,8 +681,8 @@ const own={
     }
     if(a.readControl){
       // The reading of a new machine belongs to the line that tells it was made.
-      const now=controlReading(s,a.readControl),made=a.readBuilt&&a.log.length?a.log.pop()+'\n':''
-      a.log.push((a.readNote?a.readNote+'\n':'')+made+now);delete a.readControl;delete a.readBuilt;delete a.readNote
+      const now=controlReading(s,a.readControl,a.readFrom),made=a.readBuilt&&a.log.length?a.log.pop()+'\n':''
+      a.log.push((a.readNote?a.readNote+'\n':'')+made+now);delete a.readControl;delete a.readBuilt;delete a.readNote;delete a.readFrom
     }
     if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
     // Ask before rearranging the maker's hands for more typing.
@@ -740,6 +740,7 @@ function noteTyped(a,r){
   did.push({text,n:n+1});a.did=did.slice(-8)
 }
 export const typedSoFar=a=>(a.did||[]).map((d,k,all)=>d.text+(d.n>1?' ('+d.n+' times)':'')+(k<all.length-1&&d.told?' → '+d.told:''))
+const spotOf=(s,id)=>{const b=s.items?.[id];return b&&Object.values(s.people).every(p=>p.held!==id&&p.heldLeft!==id)?{x:b.x,z:b.z}:undefined}
 function compute(s,n,a,r){
   if(r.do!=='leave')noteTyped(a,r)
   const files=s.files??={},say=(head,body='')=>{a.log.push((head+(body?'\n'+body:'')).slice(0,2600));a.log=a.log.slice(-5);recordScreen(s,a,n,head,body,r.do==='run')}
@@ -748,16 +749,16 @@ function compute(s,n,a,r){
   if(r.do?.startsWith('model ')){modelTurn(s,n,a,r);return}
   const input=makerInput(s,n,r)
   if(input?.message){if(input.error)a.computerError=input.message;a.log.push(input.message);return}
-  if(input?.action){
-    const op=input.action
-    const ops=input.walk&&down(s.people[n])?[{op:'stand'},op]:[op]
-    a.job=op.op==='control'?{text:'control '+op.thing+'.'+op.part,ops,control:op.thing,note:input.note}:{text:op.op,ops}
+  if(input?.action||input?.actions){
+    const op=input.action||input.actions.at(-1),steps=input.actions||[op]
+    const ops=input.walk&&down(s.people[n])?[{op:'stand'},...steps]:steps
+    a.job=op.op==='control'?{text:'control '+op.thing+'.'+op.part,ops,control:op.thing,note:input.note,from:spotOf(s,op.thing)}:{text:op.op,ops,control:input.reads,down:!!input.reads}
     return act(ops)
   }
   if(input?.request)r=input.request
   else if(r.program&&r.do!=='workshop'&&r.do!=='edit lines'&&isSheet(r.program))r=sheetRequest(s,n,r.program,r.do)
   // With the workshop open, a line number means the refused sheet on the screen.
-  if(r.do==='edit lines'&&s.desk?.app==='workshop'){
+  if(r.do==='edit lines'&&(s.desk?.app==='workshop'||a.lastApp==='workshop')){
     const next=editRefused(s,n,r.name,r.program)
     if(next?.error){a.computerError=next.error;return say(next.error)}
     if(next)r=next
@@ -846,7 +847,7 @@ function selected(s,n,a){
   const result=run(s,n,a)
   // A free hand may be required to use a tool. Its previous contents are
   // never a license to discard or move another possession.
-  if(!kit&&a.kind!=='task'&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&p.held!==a.tool){
+  if(!kit&&a.kind!=='task'&&!a.job?.down&&result.act?.some(o=>o.op==='drop'||o.op==='place')&&p.held!==a.tool){
     const held=itemName(s,p.held)
     return {fail:'The right hand is occupied: '+held+'. Put it down first (choose put down '+held+', or the step drop), then start again.'}
   }
@@ -874,11 +875,11 @@ export function next(s,n){
       // What it does the moment it stands there is measured, like after a moved lever.
       const made=s.things.find(t=>t.id===/\((t\d+)\)/.exec(a.told)?.[1]&&isMachine(t))
       if(made){a.readControl=made.id;a.readBuilt=true}
-      return wait(made?.31:.05)
+      return wait(made?.9:.05)
     }
     if(a.kind==='computer'&&a.job?.control&&m.result?.ok){
-      a.readControl=a.job.control;if(a.job.note)a.readNote=a.job.note;settleJob(a,m.result,s);a.sent=undefined
-      return wait(.31) // allow the switch and its load to report fresh samples
+      a.readControl=a.job.control;if(a.job.note)a.readNote=a.job.note;if(a.job.from)a.readFrom=a.job.from;settleJob(a,m.result,s);a.sent=undefined
+      return wait(.9) // a motor needs about half a second to reach its speed
     }
     if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
