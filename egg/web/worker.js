@@ -130,7 +130,7 @@ window.boot=async function(key,url){
   function capture(view,n,scope,request){
     if(scene!==view||!awake||!eyesOpen(s,n))return null
     // One lost picture is told and the next look tries again. Three in a row mean that the eyes are broken.
-    const got=image=>{missed=0;return image}
+    const got=image=>{if(scene===view)missed=falls=0;return image}
     const lost=e=>{
       console.warn('Eyes: one picture failed. '+e.message)
       if(scene===view&&++missed>2)failEyes(e.message)

@@ -267,3 +267,42 @@ test('switching to a vision model mid-desk question waits, preserves the turn an
   for(let i=0;i<100&&!received.length;i++){tick(s,.05);life.step();await drain()}
   assert.deepEqual(received,['code'])
 })
+
+test('one failed picture does not blind them, and the next look sees again',async t=>{
+  let broken=true
+  const r=await rig(t,{make:scene=>({...scene,capture(...args){if(broken)throw Error('offset is out of bounds');return scene.capture(...args)}})})
+  r.input('studio',true)
+  await drain()
+  r.question();await drain()
+  assert.equal(r.received[0]?.[2].self.eyesUnavailable,undefined)
+  assert.equal(r.received[0]?.[2].image,undefined)
+  broken=false
+  r.answer(r.received[0][0]);await drain()
+  r.question();await drain()
+  assert.equal(r.received[1]?.[2].image,jpeg)
+  assert.equal(r.starts,1)
+  assert.equal(r.disposed,0)
+})
+
+test('three failed pictures in a row are told as lost sight, and the eyes are prepared again',async t=>{
+  let broken=true
+  const r=await rig(t,{make:scene=>({...scene,capture(...args){if(broken)throw Error('Eye frame unavailable');return scene.capture(...args)}})})
+  r.input('studio',true)
+  await drain()
+  for(let i=0;i<3;i++){
+    r.question();await drain()
+    if(r.received[i])r.answer(r.received[i][0])
+    await drain()
+  }
+  assert.equal(r.disposed,1)
+  r.question();await drain()
+  assert.equal(r.received.at(-1)[2].self.eyesUnavailable,true)
+  r.answer(r.received.at(-1)[0]);await drain()
+  broken=false
+  await r.tick(60001)
+  await drain()
+  assert.equal(r.starts,2)
+  r.question();await drain()
+  assert.equal(r.received.at(-1)[2].self.eyesUnavailable,undefined)
+  assert.equal(r.received.at(-1)[2].image,jpeg)
+})

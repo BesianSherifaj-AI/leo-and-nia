@@ -599,7 +599,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const request=eyeRequest(s,n),sheet=mode==='sheet'&&request?.view==='wide'&&!att.focus
         let image=request&&eyes?.(n,request.scope,sheet?undefined:request,true)||undefined
         if(image?.then){
-          image=await image
+          image=await image||undefined
           if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
           if(!ready())return postponed
           if(!eyesOpen(s,n)||!model()?.sees)image=undefined
