@@ -1,4 +1,5 @@
 import {land} from './places.js'
+import {piece} from './lines.js'
 
 // English SAPI 0..21. For L (14) the tongue rises behind the incisors.
 // Borrow part of the dental shape to bring it forward, further for TH (17).
@@ -185,7 +186,8 @@ export function createVoice(key,level,context,bus){
     }
     duck(lanes.some(l=>l.playing))
   }
-  return {speech,mouth:(name,camera)=>lanes.find(l=>l.who===name)?.mouth(name,camera)??null}
+  return {speech,mouth:(name,camera)=>lanes.find(l=>l.who===name)?.mouth(name,camera)??null,
+    captions:rows=>lanes.map(l=>l.audibleCaption(rows)).filter(Boolean)}
   function lane(){
     let current,room
     function stop(v){
@@ -302,7 +304,16 @@ export function createVoice(key,level,context,bus){
       }
       return null
     }
-    return {update,mouth,get who(){return current?.who},get playing(){
+    function audibleCaption(rows){
+      const v=current,ac=context()
+      if(!v?.enabled||v.origin==null||ac?.state!=='running'||level.master<=0||level.voice<=0)return ''
+      const row=rows.find(r=>r?.id===v.id&&r?.who===v.who)
+      if(!row)return ''
+      const time=outputTime(ac)-v.origin
+      if(!v.parts.some(p=>p.src&&time>=p.at&&time<p.at+p.buffer.duration&&p.timeline?.source!=='pause'))return ''
+      return row.text&&row.words?.length?piece(row.text,time,row.seconds,row.words):row.part||row.text
+    }
+    return {update,mouth,audibleCaption,get who(){return current?.who},get playing(){
       return current?.enabled&&current.parts.some(p=>p.src&&!p.finished&&p.at<=current.elapsed+.04&&p.timeline?.source!=='pause')
     }}
   }

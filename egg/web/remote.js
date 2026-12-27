@@ -20,8 +20,9 @@ export function connect(key,{ready,change,error,note,closed,state}){
   const c={s:{},h:{},connection:0,live:false,role:'',send}
   let socket,seen=false,stop=false,frames=[],lead=null,wait=700,until=0
   function send(...args){
-    if(socket?.readyState===1&&seen)socket.send(JSON.stringify(args))
-    else error?.('Not connected right now.')
+    if(socket?.readyState===1&&seen){socket.send(JSON.stringify(args));return true}
+    error?.('Not connected right now.')
+    return false
   }
   // Blocks arrive once as a whole and then cell by cell. `news` tells the renderer what to redraw.
   function blocks(packet){

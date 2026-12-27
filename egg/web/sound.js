@@ -140,5 +140,6 @@ export function createSound(key,levels={}){
     }
 
   }
-  return studio={start,update,mouth,live,allOff(){rack?.silence()},set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
+  return studio={start,update,mouth,live,captions:s=>[...voice.captions([s.caption,s.caption?.other]),...phoneNotes.captions([s.phoneClip])],
+    allOff(){rack?.silence()},set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
 }

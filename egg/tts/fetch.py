@@ -1,10 +1,12 @@
 """Install only on an explicit host request. No voice pack code is ever imported."""
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 import argparse
+from contextlib import contextmanager
 import hashlib
+import json
+import os
 
 ROOT=Path(__file__).resolve().parents[1]/"data"/"voice"
 BUNDLE=Path(__file__).resolve().parents[3]/"share"/"dl"/"voice"
@@ -59,49 +61,217 @@ def verify(path,size,digest):
             raise ValueError("Unexpected contents of "+path.name)
 
 
-def install(root=ROOT,english=False,bundle=BUNDLE,token=None):
-    from .graph import prepare
+def _download(origin,dst,size,digest,progress,name):
+    """Keep bounded partial downloads so a later explicit install can resume."""
+    part=dst.with_name(dst.name+".part")
+    meta=part.with_name(part.name+".json")
+    identity=dict(source=str(origin),bytes=size,sha256=digest)
+    if dst.is_file():
+        try:
+            verify(dst,size,digest)
+            if progress:
+                progress(name,size,size)
+            return
+        except ValueError:
+            dst.unlink()
+    if part.exists():
+        try:
+            if json.loads(meta.read_text(encoding="utf-8"))!=identity or part.stat().st_size>size:
+                raise ValueError("stale partial")
+        except (OSError,ValueError,json.JSONDecodeError):
+            part.unlink(missing_ok=True)
+            meta.unlink(missing_ok=True)
+    if not part.exists():
+        meta.write_text(json.dumps(identity),encoding="utf-8")
+    offset=part.stat().st_size if part.exists() else 0
+    if offset==size:
+        try:
+            verify(part,size,digest)
+        except ValueError:
+            part.unlink(missing_ok=True)
+            meta.unlink(missing_ok=True)
+            return _download(origin,dst,size,digest,progress,name)
+        part.replace(dst)
+        meta.unlink(missing_ok=True)
+        if progress:
+            progress(name,size,size)
+        return
+    headers={"Range":f"bytes={offset}-"} if offset and not isinstance(origin,Path) else {}
+    stream=origin.open("rb") if isinstance(origin,Path) else urlopen(Request(origin,headers=headers),timeout=60)
+    with stream as src:
+        if isinstance(origin,Path) and offset:
+            src.seek(offset)
+        status=getattr(src,"status",None)
+        if status is None and hasattr(src,"getcode"):
+            status=src.getcode()
+        if offset and not isinstance(origin,Path):
+            if status==206:
+                content_range=src.headers.get("Content-Range","")
+                if not content_range.startswith(f"bytes {offset}-"):
+                    raise ValueError("Unexpected resume range for "+dst.name)
+            else:
+                offset=0
+        elif not isinstance(origin,Path) and status==206:
+            raise ValueError("Unexpected partial response for "+dst.name)
+        if progress:
+            progress(name,offset,size)
+        mode="ab" if offset else "wb"
+        with part.open(mode) as out:
+            while data:=src.read(256*1024):
+                if out.tell()+len(data)>size:
+                    raise ValueError("Unexpected size of "+dst.name)
+                out.write(data)
+                if progress:
+                    progress(name,out.tell(),size)
+    verify(part,size,digest)
+    part.replace(dst)
+    meta.unlink(missing_ok=True)
+
+
+def _copy_install(src,dst,limit,expected=None):
+    """Copy through a size-limited sibling, then expose a complete file atomically."""
+    tmp=dst.with_name(dst.name+".voice-install")
+    total=0
+    with src.open("rb") as inp,tmp.open("wb") as out:
+        while data:=inp.read(256*1024):
+            total+=len(data)
+            if total>limit:
+                raise ValueError("Unexpected size of "+src.name)
+            out.write(data)
+    if expected:
+        verify(tmp,*expected)
+    elif not total:
+        raise ValueError("Empty prepared graph "+src.name)
+    os.replace(tmp,dst)
+
+
+@contextmanager
+def _install_lock(path):
+    """Serialize the studio and CLI installers across processes."""
+    with path.open("a+b") as lock:
+        lock.seek(0,2)
+        if lock.tell()==0:
+            lock.write(b"\0")
+            lock.flush()
+        lock.seek(0)
+        if os.name=="nt":
+            import msvcrt
+            try:
+                msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            except OSError as exc:
+                raise RuntimeError("Another voice install is running.") from exc
+            unlock=lambda:msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
+        else:
+            import fcntl
+            try:
+                fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except OSError as exc:
+                raise RuntimeError("Another voice install is running.") from exc
+            unlock=lambda:fcntl.flock(lock.fileno(),fcntl.LOCK_UN)
+        try:
+            yield
+        finally:
+            unlock()
+
+
+def install(root=ROOT,english=False,bundle=BUNDLE,token=None,progress=None):
     root.parent.mkdir(parents=True,exist_ok=True)
     files=sources(root,english,bundle)
     if token!=hashlib.sha256(repr(files).encode()).hexdigest():
         raise ValueError("Voice sources changed. Review the updated offer.")
-    with TemporaryDirectory(dir=root.parent,prefix="voice-stage-") as tmp:
-        stage=Path(tmp)
-        for name,(origin,size,digest) in files.items():
-            dst=stage/name
-            dst.parent.mkdir(parents=True,exist_ok=True)
-            stream=origin.open("rb") if isinstance(origin,Path) else urlopen(origin,timeout=60)
-            with stream as src,dst.open("xb") as out:
-                while data:=src.read(256*1024):
-                    if out.tell()+len(data)>size:
-                        raise ValueError("Unexpected size of "+dst.name)
-                    out.write(data)
-            verify(dst,size,digest)
-            if name==WHEEL:
-                with ZipFile(dst) as z:
-                    for kind in ("silver","gold"):
-                        key="misaki/us_"+kind+".json"
-                        if not (root/key).exists():
-                            (stage/key).write_bytes(z.read("misaki/data/us_"+kind+".json"))
-                            verify(stage/key,*FILES[key])
-                dst.unlink()
-        for key,out,mode in GRAPHS:
-            if english and not key.startswith("kokoro/") or (root/out).exists():
-                continue
-            src=stage/key if (stage/key).exists() else root/key
-            if src==root/key:
-                verify(src,*FILES[key])
-            (stage/out).parent.mkdir(parents=True,exist_ok=True)
-            prepare(src,stage/out,mode)
-        if not root.exists():
-            stage.rename(root)
+    with _install_lock(root.parent/(root.name+".install.lock")):
+        return _install_locked(root,files,progress)
+
+
+def _install_locked(root,files,progress):
+    from .graph import prepare
+    root_created=not root.exists()
+    root.mkdir(parents=True,exist_ok=True)
+    stage=root/".download"
+    stage.mkdir(parents=True,exist_ok=True)
+    staged=[]
+    for name,(origin,size,digest) in files.items():
+        dst=stage/name
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        try:
+            _download(origin,dst,size,digest,progress,name)
+        except ValueError:
+            part=dst.with_name(dst.name+".part")
+            part.unlink(missing_ok=True)
+            part.with_name(part.name+".json").unlink(missing_ok=True)
+            if root_created:
+                for folder in sorted((p for p in stage.rglob("*") if p.is_dir() and not p.is_symlink()),
+                                     key=lambda p:len(p.parts),reverse=True):
+                    try:
+                        folder.rmdir()
+                    except OSError:
+                        pass
+                try:
+                    stage.rmdir()
+                    root.rmdir()
+                except OSError:
+                    pass
+            raise
+        staged.append(name)
+        if name==WHEEL:
+            with ZipFile(dst) as z:
+                for kind in ("silver","gold"):
+                    key="misaki/us_"+kind+".json"
+                    if not (root/key).exists():
+                        extracted=stage/key
+                        extracted.parent.mkdir(parents=True,exist_ok=True)
+                        try:
+                            verify(extracted,*FILES[key])
+                        except (FileNotFoundError,ValueError):
+                            extracted.write_bytes(z.read("misaki/data/us_"+kind+".json"))
+                            verify(extracted,*FILES[key])
+                        staged.append(key)
+    for key,out,mode in GRAPHS:
+        if english and not key.startswith("kokoro/") or (root/out).exists():
+            continue
+        src=stage/key if (stage/key).exists() else root/key
+        if src==root/key:
+            verify(src,*FILES[key])
+        dst=stage/out
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        dst.unlink(missing_ok=True)
+        limit=FILES[key][0]*2
+        prepare(src,dst,mode,limit)
+        staged.append(out)
+    for name in dict.fromkeys(staged):
+        if name==WHEEL:
+            continue
+        src=stage/name
+        if not src.is_file():
+            continue
+        dst=root/name
+        if dst.exists():
+            continue
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        if name in FILES:
+            _copy_install(src,dst,FILES[name][0],FILES[name])
         else:
-            for f in stage.rglob("*"):
-                if f.is_file():
-                    dst=root/f.relative_to(stage)
-                    dst.parent.mkdir(parents=True,exist_ok=True)
-                    if not dst.exists():
-                        f.rename(dst)
+            model_key=next(key for key,out,_ in GRAPHS if out==name)
+            _copy_install(src,dst,FILES[model_key][0]*2)
+    for name in dict.fromkeys(staged):
+        (stage/name).unlink(missing_ok=True)
+        part=(stage/name).with_name((stage/name).name+".part")
+        part.with_name(part.name+".json").unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
+    for folder in sorted((p for p in stage.rglob("*") if p.is_dir() and not p.is_symlink()),
+                         key=lambda p:len(p.parts),reverse=True):
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+    try:
+        stage.rmdir()
+    except OSError:
+        pass
+
+
+def _cli_progress(name,done,size):
+    print(f"\r{name}  {done}/{size} bytes",end="\n" if done==size else "",flush=True)
 
 
 if __name__=="__main__":
@@ -117,4 +287,4 @@ if __name__=="__main__":
     for file in info["files"]:
         print(file["name"],file["bytes"],"bytes",file["source"])
     if options.install:
-        install(english=options.english_only,token=info["token"])
+        install(english=options.english_only,token=info["token"],progress=_cli_progress)

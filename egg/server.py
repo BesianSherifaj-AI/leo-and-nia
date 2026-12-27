@@ -236,7 +236,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+        mic = "()" if self.path.split("?")[0] in ("/live", "/live.html") else "(self)"
+        self.send_header("Permissions-Policy", f"camera=(), microphone={mic}, geolocation=()")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
                          "media-src 'self' blob:; script-src 'self'" + (" 'wasm-unsafe-eval'" if self.path.split("?")[0] in ("/worker.html", "/modellerWorker.js") else "") + "; connect-src 'self' blob: " + self.server.runtime.url +
                          "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
@@ -283,7 +284,8 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", -1))
         except ValueError:
             size = -1
-        if not self._local() or not 0 <= size <= 24_000_000:
+        limit = 400_000 if url.path == "/api/listen-live" else 24_000_000
+        if not self._local() or not 0 <= size <= limit:
             self.close_connection = True
             return self.respond({}, 403)
         body = self.rfile.read(size)
@@ -296,10 +298,18 @@ class Handler(BaseHTTPRequestHandler):
             name = url.path.removeprefix("/api/")
             if name == "connect" and role in ("host", "stream"):
                 return self.respond({"url": room.runtime.url, "role": role, **({"trouble": room.runtime.trouble} if role == "host" else {})})
-            if name in ("stage", "voice-install") and role != "host":
+            if name in ("stage", "voice-install", "listen-live") and role != "host":
                 return self.respond({"error": "Only the host can manage this request."}, 403)
             if role != "worker" and not (role == "host" and name in HOST_API):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
+            if name == "listen-live":
+                query = parse_qs(url.query)
+                phase = (query.get("phase") or [""])[0]
+                if self.headers.get("Content-Type") != "application/octet-stream" or phase not in ("activity", "partial", "final"):
+                    return self.respond({"error": "Send 16 kHz mono PCM to the live microphone."}, 400)
+                if phase == "activity":
+                    return self.respond(listen.live_activity(body))
+                return self.respond(listen.hear_live(body, (query.get("lang") or [""])[0][:5], partial=phase == "partial"))
             if name == "listen":
                 query = parse_qs(url.query)
                 return self.respond(listen.hear(body, (query.get("lang") or [""])[0][:5], [tidy(n, 16) for n in (query.get("names") or [""])[0].split(",") if n][:12]))
@@ -310,6 +320,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(action(room, data))
         except SaveConflict as exc:
             self.respond({"error": str(exc), "conflict": True}, 409)
+        except listen.ListenBusy as exc:
+            self.respond({"error": str(exc)}, 503)
         except ValueError as exc:
             self.respond({"error": str(exc)[:200]}, 400)
         except (KeyError, TypeError, AttributeError, OSError, RuntimeError) as exc:
@@ -389,7 +401,7 @@ HOST_API = {"status": lambda room, d: room.status(), "model": lambda room, d: ro
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "stage": lambda room, d: room.stage.command(d),
             "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),
-            "listen": None, "listening": lambda room, d: listen.warm(), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
+            "listen": None, "listen-live": None, "listening": lambda room, d: listen.warm(), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
 
 
 def open_window(url, data):

@@ -22,10 +22,10 @@ It runs on one Windows PC with a local language model. There is a studio for you
    py -3.11 -m pip install -r requirements.txt
    ```
 
-   To give orders with your voice, add one more package and fetch its speech model once. After that it works without the internet:
+   To give orders with your voice, add the speech recognizer and CPU voice detector, then fetch their speech model once. After that it works without the internet:
 
    ```powershell
-   py -3.11 -m pip install faster-whisper
+   py -3.11 -m pip install faster-whisper onnxruntime
    py -3.11 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu')"
    ```
 

@@ -48,9 +48,14 @@
     <form id="command">
       <div id="manner" class="segments" role="group" aria-label="How your words count"></div>
       <select id="to" aria-label="Who should hear this"></select>
-      <input id="say" maxlength="1800" autocomplete="off" placeholder="Message…" aria-label="Message">
+      <div id="say-wrap">
+        <input id="say" maxlength="1800" autocomplete="off" placeholder="Message…" aria-label="Message">
+        <div id="mic-partial" aria-hidden="true" hidden><span></span><span></span></div>
+        <div id="mic-countdown" title="Escape cancels auto-send" aria-hidden="true" hidden></div>
+      </div>
       <label id="secret" title="Only this resident hears it, and the stream never shows it"><input type="checkbox" id="private"><span>Private</span></label>
       <button type="button" id="mic" title="Speak instead of typing. Click to start and stop, or hold V"></button>
+      <button type="button" id="live-mic" role="switch" aria-checked="false" title="Transcribe while you speak">Live microphone</button>
       <button id="send" class="main">Send</button>
     </form>
 </section>

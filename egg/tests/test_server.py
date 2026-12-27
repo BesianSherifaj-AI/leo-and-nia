@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import decisions
@@ -27,7 +28,8 @@ class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
-        cls.room = server.Room(0, cls.folder.name, 22, 40)
+        with patch("voice.VOICE_ROOT", Path(cls.folder.name) / "voice"):
+            cls.room = server.Room(0, cls.folder.name, 22, 40)
         threading.Thread(target=cls.room.serve_forever, daemon=True).start()
 
     @classmethod
@@ -36,14 +38,18 @@ class ServerTest(unittest.TestCase):
         cls.room.close_all()
         cls.folder.cleanup()
 
-    def call(self, path, data=None, key=None, origin=True, host=None, method=None):
+    def call(self, path, data=None, key=None, origin=True, host=None, method=None, length=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.room.server_port, timeout=8)
-        headers = {"Host": host or f"127.0.0.1:{self.room.server_port}", "Content-Type": "application/json"}
+        binary = isinstance(data, bytes)
+        headers = {"Host": host or f"127.0.0.1:{self.room.server_port}", "Content-Type": "application/octet-stream" if binary else "application/json"}
         if key:
             headers["X-Room-Key"] = key
         if origin:
             headers["Origin"] = self.room.origin if origin is True else origin
-        conn.request(method or ("GET" if data is None else "POST"), path, None if data is None else json.dumps(data), headers)
+        if length is not None:
+            headers["Content-Length"] = str(length)
+        body = data if binary or data is None else json.dumps(data)
+        conn.request(method or ("GET" if data is None else "POST"), path, body, headers)
         res = conn.getresponse()
         raw = res.read()
         conn.close()
@@ -75,7 +81,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(order, [0, 7])
 
     def test_pages_and_paths(self):
-        for path in ("/", "/live?view=x", "/app.js", "/vendor/three.module.min.js"):
+        for path in ("/", "/live?view=x", "/app.js", "/livemic.js", "/mic-pcm.js", "/vendor/three.module.min.js"):
             status, raw, headers = self.call(path)
             self.assertEqual(status, 200, path)
             self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
@@ -83,6 +89,8 @@ class ServerTest(unittest.TestCase):
         status, _, headers = self.call("/worker.html")
         self.assertEqual(status, 200)
         self.assertIn("'wasm-unsafe-eval'", headers["Content-Security-Policy"])
+        self.assertIn("microphone=()", self.call("/live?view=x")[2]["Permissions-Policy"])
+        self.assertIn("microphone=(self)", self.call("/")[2]["Permissions-Policy"])
         for path in ("/../server.py", "/server.py", "/data/egg.json", "/%2e%2e/server.py", "/stream.json", "/vendor/../../server.py"):
             self.assertEqual(self.call(path)[0], 404, path)
         self.assertEqual(self.call("/", host="evil.example")[0], 404)
@@ -109,6 +117,30 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.call("/api/load", {}, worker)[0], 200)
         # The studio key never appears in anything the stream page can read.
         self.assertNotIn(host.encode(), self.call("/api/connect", {}, stream)[1])
+
+    def test_live_microphone_only_accepts_local_host_pcm(self):
+        r = self.room
+        pcm = bytes(8192)
+        path = "/api/listen-live?phase="
+        with patch.object(server.listen, "live_activity", return_value={"speech": True}) as activity, \
+             patch.object(server.listen, "hear_live", return_value={"text": "Mirëdita"}) as hear:
+            for key in (None, r.stream_key, r.runtime.worker_key):
+                self.assertEqual(self.call(path + "activity", pcm, key)[0], 403)
+            self.assertEqual(self.call(path + "activity", pcm, r.host_key, origin=False)[0], 403)
+            self.assertEqual(self.call(path + "activity", b"", r.host_key, length=400001)[0], 403)
+            self.assertEqual(self.call(path + "activity", {}, r.host_key)[0], 400)
+            self.assertEqual(self.call(path + "unknown", pcm, r.host_key)[0], 400)
+            activity.assert_not_called()
+            hear.assert_not_called()
+            self.assertEqual(json.loads(self.call(path + "activity", pcm, r.host_key)[1]), {"speech": True})
+            activity.assert_called_once_with(pcm)
+            for phase in ("partial", "final"):
+                status, raw, headers = self.call(path + phase + "&lang=sq", pcm, r.host_key)
+                self.assertEqual((status, json.loads(raw)), (200, {"text": "Mirëdita"}))
+                self.assertEqual(headers["Cache-Control"], "no-store")
+                hear.assert_called_with(pcm, "sq", partial=phase == "partial")
+            activity.side_effect = server.listen.ListenBusy("Voice activity detection is busy. Try again.")
+            self.assertEqual(self.call(path + "activity", pcm, r.host_key)[0], 503)
 
     def test_save_is_atomic_and_guarded(self):
         w = self.room.runtime.worker_key

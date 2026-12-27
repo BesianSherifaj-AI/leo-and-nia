@@ -19,7 +19,7 @@ import {kinds,dirs,B} from './grid.js'
 import {gadgets,machines,machineSize} from './kits.js'
 import {boardSpots} from './places.js'
 import {createHud} from './hud.js'
-import {createMic} from './mic.js'
+import {bindLiveMic,createMic} from './mic.js'
 import {checkForm,frameOf} from './forms.js'
 import {Vector3} from './vendor/three.module.min.js'
 
@@ -27,8 +27,9 @@ const box=(kind,k,v)=>{try{return v===undefined?kind.getItem(k):kind.setItem(k,v
 // The key arrives in the address fragment, which browsers never send anywhere.
 const key=location.hash.slice(1)||box(sessionStorage,'studio')||''
 box(sessionStorage,'studio',key);history.replaceState(null,'','/')
-const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true}
+const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music:0,panel:'chat',crew:true,side:true,speech:'',sayNow:true,liveMic:false,liveMicDelay:3000}
 try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
+prefs.liveMic=prefs.liveMic===true
 
 let status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
@@ -71,10 +72,10 @@ const app={
     secret();message.focus()
   },
   order(words){
+    if(!room?.live){toast('Not connected right now.');return false}
     const to=$('to').value
     if($('private').checked&&!Object.hasOwn(room.s.minds,to)){toast('Choose a resident for this private message.');return false}
-    room.send('chat',$('private').checked?to:'Room',words,to||undefined)
-    return true
+    return room.send('chat',$('private').checked?to:'Room',words,to||undefined)
   },
   arm(tool){app.tool=tool;app.brush.corner=null;hint();refresh()},
   carry(what){app.arm({kind:'carry',what,back:app.tool.kind==='move'?'move':'select'})},
@@ -85,6 +86,8 @@ const app={
   async load(arg){loading=true;refresh();mindText(arg?'Loading the model…':'Unloading the model…');try{status=arg?await room.api('model',arg):await room.api('unload')}catch(e){toast(e.message)}finally{loading=false;await poll()}},
   quality(){scene.setQuality(...quality[prefs.quality]||quality.mid)},
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
+  liveMicrophone(on){liveMic.set(on)},
+  liveMicDelay(value){liveMic.delay(value)},
   refresh:()=>refresh()
 }
 let panels,health
@@ -162,12 +165,16 @@ for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask',
 
 // ---------- Speaking ----------
 $('mic').append(icon('mic'))
+const liveMic=bindLiveMic({key,room:()=>room,prefs,save:app.keep,refresh,notify:toast,caption:()=>sound.captions(room?.s||{}),
+  box:$('say'),form:$('command'),button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
+  route:()=>JSON.stringify([$('to').value,$('private').checked])})
 const mic=createMic({api:(...a)=>room.api(...a),button:$('mic'),fail:toast,
-  state(v){$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];$('say').placeholder=on||'Tell them what to do, or just talk'},
+  state(v){liveMic.pushToTalk(v!=='off');$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];$('say').placeholder=on||'Tell them what to do, or just talk'},
   done(words){const box_=$('say'),all=(box_.value.trim()?box_.value.trim()+' ':'')+words;if(prefs.sayNow&&app.order(all)){box_.value='';toast($('private').checked?'Private message sent.':'You said: '+all)}else{box_.value=all;box_.focus()}}})
 
 // ---------- Talking ----------
 function draftLabel(){
+  liveMic.destination()
   const n=$('to').value
   const privateNote=$('private').checked
   const named=n&&n!=='everyone'
@@ -180,7 +187,7 @@ function draftLabel(){
 $('private').onchange=draftLabel
 function secret(){const named=!['','everyone'].includes($('to').value);$('private').disabled=!named;if(!named)$('private').checked=false;$('secret').title=named?'Only '+$('to').value+' hears this. Hidden from the stream.':'Choose one resident to send a private message.';draftLabel()}
 $('to').onchange=()=>{secret();$('say').focus()}
-$('command').onsubmit=e=>{e.preventDefault();const v=$('say').value.trim();if(v&&app.order(v))$('say').value=''}
+$('command').onsubmit=e=>{e.preventDefault();const v=$('say').value.trim();if(v&&app.order(v)){$('say').value='';liveMic.sent()}}
 
 // ---------- Camera ----------
 const camList=[['Orbit','Orbit'],['Live','Director'],['Top','Overhead'],['follow','Follow'],['eyes','Their eyes'],['Scope','Telescope']]
@@ -341,6 +348,7 @@ function inside(){
 const held=new Set(),moveKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','KeyQ','KeyE'])
 const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&!['range','checkbox','color'].includes(e.target.type)
 addEventListener('keydown',e=>{
+  if(!e.defaultPrevented&&e.key==='Escape'&&liveMic.escape()){e.preventDefault();return}
   if(e.defaultPrevented||document.querySelector('dialog[open]')||e.target.shadowRoot||!room?.live)return
   if(e.key==='Escape'){if(!$('menu').hidden){$('menu').hidden=true;return}if(document.body.classList.contains('clean'))return clean(false);if(typing(e))return e.target.blur();if(app.brush.corner){app.brush.corner=null;return hint()}return app.arm({kind:'select'})}
   if(typing(e)||e.target.matches('input,select,textarea,[contenteditable]'))return
@@ -365,7 +373,7 @@ addEventListener('keydown',e=>{
 })
 let speaking=0
 addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
-addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
+addEventListener('blur',()=>{if(speaking){speaking=0;mic.stop()}if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
 function clean(on){document.body.classList.toggle('clean',on);if(on)toast('Press H to bring the panels back.')}
 function drive(dt){
@@ -429,11 +437,13 @@ room=connect(key,{
     if(current&&kind!=='slow')refresh()
   },error:toast,note:toast,
   state(v,why){
+    liveMic.connection(v==='live')
+    if(room)room.speech=prefs.speech
     $('cover').className=v==='live'?'off':''
     text($('coverText'),v==='denied'?'This window belongs to an earlier session. Close it and start the Egg again.':v==='live'?'':why||'Reconnecting…')
     if(v==='live')poll()
   },
-  closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
+  closed(){liveMic.connection(false);$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
 })
 import {studioPhone} from './phonepanel.js'
 phonePanel=studioPhone(room,key,$('sound'))

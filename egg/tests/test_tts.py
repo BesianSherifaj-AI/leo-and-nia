@@ -113,6 +113,9 @@ class LocalModels(unittest.TestCase):
         from tts.engine import session
         a,b=self.root/"raw.onnx",self.root/"controlled.onnx"
         projections(a)
+        with self.assertRaisesRegex(ValueError,"size limit"):
+            prepare(a,b,max_bytes=1)
+        self.assertFalse(b.exists())
         prepare(a,b)
         f=lambda x:np.asarray(x,dtype=np.float32)
         waveform,durations=session(b).run(None,dict(input_ids=np.array([[1,2,3]],np.int64),style=f([[1]*256]),

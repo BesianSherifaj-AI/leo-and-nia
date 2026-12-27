@@ -26,6 +26,7 @@ export function voiceOffer(info,room,toast){
   shown=key
   const files=info.files||[],remote=files.filter(f=>!f.local).reduce((n,f)=>n+f.bytes,0)
   const total=files.reduce((n,f)=>n+f.bytes,0)
+  const progress=info.progress
   const later=()=>{dismissed=true;try{if(!busy)localStorage.setItem(said,'later')}catch{};dialog.close()}
   if(!dialog){
     dialog=h('dialog',{'aria-labelledby':'voices-title',style:{position:'absolute',inset:'68px 12px auto auto',margin:0,
@@ -45,6 +46,8 @@ export function voiceOffer(info,room,toast){
     h('p',null,'English and Albanian speech runs on this PC. Windows voices remain available.'),
     total>0&&h('p',null,mb(total)+' from '+[...new Set(files.map(f=>f.local?'this PC':new URL(f.source).hostname))].join(' and ')+'. Allow 800 MB on disk.'),
     total>0&&sources,info.error&&h('p',{role:'alert'},info.error),
+    busy&&progress?.name&&h('p',{class:'note'},progress.name+' · '+mb(progress.done)+' / '+mb(progress.size),
+      h('progress',{max:Math.max(1,progress.size),value:progress.done,style:{display:'block',width:'100%'}})),
     h('div.row',{style:{'flex-wrap':'wrap'}},button(busy?'Hide':'Keep Windows voices',later,'quiet'),h('span.grow'),info.needed&&install)))
   if(!dialog.open)dialog.show()
 }
