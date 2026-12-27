@@ -7,6 +7,7 @@ import re
 import json
 
 import manual
+import ability_drive
 import make
 from hands import INK, CARE, name, number, obj, one, some, words
 from safety import speech, tidy
@@ -212,15 +213,15 @@ def steps_schema(c, *, listed=False):
         ident = field["enum"][0]
         field["enum"] = _names_for(c, ident)
 
-    def add(kind, **fields):
+    def add(kind, /, **fields):
         if not listed:
             for key in REFERENCES.intersection(fields):
                 if "enum" in fields[key]:
                     fields[key] = words(96)
         if all(field.get("enum") != [] for field in fields.values()):
             rows.append(obj(do=one([kind]), **fields))
+    ability_drive.answer(c, add, one, number, some, rides, [p for p in anything if p not in rides])
     if c.get("riding"):
-        add("drive", to=one([p for p in anything if p not in rides]))
         add("get off")
     else:
         add("go", to=one(anything), run={"type": "boolean"})
@@ -537,7 +538,7 @@ def request(kind, c):
                 "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c) +
                 "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_drive.menu(c), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
         text = ("Task: " + _text(c, "task", 900) +
                 "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
@@ -553,7 +554,7 @@ def request(kind, c):
             if evidence:
                 fields["verified"] = one(list(evidence))
                 text += " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.45 if order else .8, tokens=2100)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_drive.menu(c), text, fields, dict(temperature=.45 if order else .8, tokens=2100)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
         wishes = [int(w) for w in c.get("wishIds") or []][:4]

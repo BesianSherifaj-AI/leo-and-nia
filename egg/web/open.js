@@ -1,4 +1,6 @@
 import {pivot,stance,knob} from './eyepiece.js'
+import {vehicleTick,legacySpeed} from './vehicle.js'
+import {driveFields,board,navigate,fitting} from './vehicleactions.js'
 import {typeHands} from './deskpose.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
@@ -20,7 +22,7 @@ import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
-export const openOps=['control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+export const openOps=['garage','road','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -53,6 +55,7 @@ export function openStep(s,a){
   if(a.op==='make')step.thing=checkThing(a.thing,s.work?.shelf)
   if(a.op==='control')Object.assign(step,{thing:a.thing,part:a.part,value:a.value})
   if(['ride','off','fire','drive'].includes(a.op)&&a.id)step.id=String(a.id).slice(0,12)
+  driveFields(a,step)
   return step
 }
 const joint=(v,lo,hi)=>num(v,lo,hi,0)
@@ -206,9 +209,10 @@ export function open(s,n,p,a,dt,end,k){
   }
   const fail=why=>end(false,why),run=a.run?3.3:1.55
   if((p.seated||p.sitProgress)&&!(p.seated==='computer'&&a.op==='type')&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
-  if(p.ride&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
+  if(p.ride&&!(a.op==='ride'&&a.begin)&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
   if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false;p.crouch=0}
   switch(a.op){
+    case 'garage':case 'road':return fitting(s,n,a,end)
     case 'go':{
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+(a.to.x?'that':a.to)+'” is')
       if(t.who===n)return fail('That is me')
@@ -683,6 +687,7 @@ export function open(s,n,p,a,dt,end,k){
       const t=byId(s,a.id)||(s.things||[]).find(g=>g.big&&g.name.toLowerCase().includes(String(a.to||'').toLowerCase()));a.limit=60
       if(!t)return fail('There is nothing like that to ride')
       if(!t.big||!t.does.includes('drive')&&!t.does.includes('fly'))return fail(t.name+' cannot carry anybody')
+      if(t.vehicle)return board(s,n,p,a,t,dt,end,k,walk)
       if(t.rider&&t.rider!==n)return fail(t.rider+' is already riding it')
       const there=dist(p,t)<=t.big*.5+.75||walk(s,n,p,a,t,t.big*.5+.6,dt,k,run)
       if(there===false)return fail('Could not get to '+t.name)
@@ -692,6 +697,7 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'drive':{
       const t=byId(s,p.ride);if(!t)return fail('Get on something first')
+      if(t.vehicle)return navigate(s,n,t,a,end,k,whereIs)
       const goal=whereIs(s,n,a.to);if(!goal)return fail('I do not know where that is')
       const near=Math.max(a.near||0,goal.near||1,t.big*.5+.8);a.limit=120
       const d=dist(t,goal);t.on=true
@@ -707,7 +713,8 @@ export function open(s,n,p,a,dt,end,k){
       return
     }
     case 'off':{
-      const t=byId(s,p.ride);p.ride=null
+      const t=byId(s,p.ride);if(t?.vehicle)return board(s,n,p,a,t,dt,end,k,walk)
+      p.ride=null
       if(t){t.rider=null;t.goalSpeed=0;for(const o of [PI/2,-PI/2,PI,0]){const q={x:t.x+Math.sin(t.yaw+o)*(t.big*.5+.6),z:t.z-Math.cos(t.yaw+o)*(t.big*.5+.6)};if(!k.blocked(s,n,q.x,q.z,0,true)){p.x=q.x;p.z=q.z;break}}}
       p.y=floorAt(s,p.x,p.z,1);k.rest(p)
       return end(true,'Got off')
@@ -812,7 +819,8 @@ export function extraItems(s){
 export function openTick(s,dt,k){
   powerStep(s,dt)
   bench.step(s,dt,k)
-  for(const t of s.things||[])if(!isMachine(t))drive(s,t,dt,k)
+  vehicleTick(s,dt,k)
+  for(const t of s.things||[])if(!isMachine(t)&&!t.vehicle)drive(s,t,dt,k)
   football(s,dt)
   if(s.spilled?.length)spill(s)
   if(s.prints?.length)printStep(s,dt)
@@ -830,7 +838,7 @@ function drive(s,t,dt,k){
     return
   }
   if(t.driven<s.time-.2||!t.rider)t.goalSpeed=t.rider&&t.keys?t.goalSpeed:0
-  const want=t.goalSpeed||0;t.v+=clamp(want-t.v,-dt*6,dt*3.2)
+  const want=legacySpeed(s,t);t.v+=clamp(want-t.v,-dt*6,dt*3.2)
   if(Math.abs(t.v)>.02){
     t.yaw=wrap(t.yaw+(t.steer||0)*dt*clamp(Math.abs(t.v)*.9,0,2.2)*Math.sign(t.v))
     const x=t.x+Math.sin(t.yaw)*t.v*dt,z=t.z-Math.cos(t.yaw)*t.v*dt,who=t.rider||Object.keys(s.people)[0]

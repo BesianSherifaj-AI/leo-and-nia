@@ -2,6 +2,7 @@ import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands} from './motion/keys.js'
 import {travel,ease5} from './gait.js'
+import {blocksWalker} from './vehicle.js'
 import {stepFeet} from './stride.js'
 import {solveHands,restPalm} from './hands.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
@@ -422,7 +423,7 @@ function outdoors(s,n,x,z,y,ghost){
     if(b.id==='wall')continue
     const q=toBoard(b,x,z);if(q.z< -3.5&&q.z> -4.75&&Math.abs(q.x)<2.4)return b.name
   }
-  for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&Math.hypot(t.x-x,t.z-z)<t.big*.42+.2&&Math.hypot(t.x-s.people[n].x,t.z-s.people[n].z)>=t.big*.42+.2)return t.name
+  for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&blocksWalker(t,x,z,s.people[n]))return t.name
   if(noRoom(s,x,z,y||0))return 'blocks'
   if(!ghost)for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&!q.ride&&Math.abs(q.y-(y||0))<1.6&&Math.hypot(q.x-x,q.z-z)<.52&&!passing(s,s.people[n],q))return who
   return ''

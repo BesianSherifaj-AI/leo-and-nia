@@ -78,9 +78,13 @@ export function createSound(key,levels={}){
   }
   // Call once per animation frame with the current state.
   let lastTone=-1
+  const horns=new Map()
   function update(s){
     speech(s)
     if(!started||ac.state!=='running'||!s.people)return
+    for(const [id,t] of Object.entries(s.gear||{}))if(t.horn!=null&&t.horn!==horns.get(id)&&Math.abs(s.time-t.horn)<.4){
+      horns.set(id,t.horn);for(const f of [377,471])tap(f,f*.986,.42,.054,'sawtooth')
+    }
     for(const [at,hz,d] of s.monitor?.tones||[])if(!s.paused&&at>lastTone&&Math.abs(s.time-at)<.4){tap(hz,hz,d,.085);lastTone=at}
     const now=ac.currentTime,playing=schedule(s,pace(s),outputTime(ac))
     if(s.session!==keySession){keySession=s.session;keySerial=0;rack.silence()}

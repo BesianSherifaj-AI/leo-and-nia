@@ -1,5 +1,6 @@
 // The host's studio: the world in the middle, residents on the left, every control on the
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
+import {carKey,carFrame} from './vehiclehost.js'
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
 import {stageShot} from './stagecast.js'
@@ -270,6 +271,8 @@ addEventListener('keydown',e=>{
   if(typing(e)||$('join-box').open)return
   if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return room.send('block','undo')}
   if(e.ctrlKey||e.metaKey||e.altKey)return
+  if(room?.s&&carKey(e,room,toast))return
+  if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
   if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
   if(e.repeat)return
   if(e.code==='KeyV'){e.preventDefault();speaking=performance.now();return mic.start()}
@@ -345,7 +348,7 @@ function frame(now){
   if(document.hidden)return
   let s=room.view();if(!s.people)return
   drive(dt)
-  if(view==='Walk'&&s.people.You&&turn.on){
+  if(view==='Walk'&&s.people.You&&!s.people.You.ride&&turn.on){
     // Looking around answers at once. The world hears about it a moment later.
     s={...s,people:{...s.people,You:{...s.people.You,yaw:turn.yaw,pitch:turn.pitch}}}
     if(turn.dirty&&now-turn.sent>40){turn.sent=now;turn.dirty=false;room.send('face',turn.yaw,turn.pitch)}
@@ -355,7 +358,7 @@ function frame(now){
   if(view==='Stage')scene.setShot(stageShot(s,$('world').clientWidth/Math.max(1,$('world').clientHeight)))
   const lens=view==='Stage'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
-  scene.render(s,lens,dt);hud.update(view,room.h.hud,s)
+  scene.render(s,carFrame(s,room,scene,lens,toast,now,held),dt);hud.update(view,room.h.hud,s)
   const tube=$('tube');tube.hidden=lens!=='Scope'||!s.scope;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
   preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}

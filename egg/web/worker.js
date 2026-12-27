@@ -1,4 +1,8 @@
 import {flight,printerState,printerPiece} from './printer.js'
+import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
+import {roadTool} from './roads.js'
+import {controls} from './vehicleactions.js'
+import {initPhysics} from './physics.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
 import {larder} from './places.js'
@@ -45,6 +49,7 @@ window.boot=async function(key,url){
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
   const s=record.state?upgrade(record.state):createWorld()
+  await initPhysics(s);startRoads(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
   const crew=()=>Object.keys(s.minds)
@@ -159,7 +164,7 @@ window.boot=async function(key,url){
   function broadcast(now){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
-      gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+      gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.vehicle?vehicleGear(t):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
     snap.fabrication=printerState(s)
     const m=snap.fabrication
     snap.caption=speech.caption()
@@ -186,6 +191,7 @@ window.boot=async function(key,url){
     }
     const shot=s.grid.shots.at(-1)?.id||0
     if(shot!==prev.shot){snap.shots=full?[]:s.grid.shots.filter(q=>q.id>(prev.shot||0));prev.shot=shot}
+    heavy(out,snap,'roads',s.roadRev||0,()=>({roads:s.roads,roadRev:s.roadRev||0}))
     heavy(out,snap,'things',s.thingRev||0,()=>({things:s.things.map(({px,pz,check,keys,...t})=>t)}))
     heavy(out,snap,'notes',s.noteRev||0,()=>({notes:s.grid.notes||{},noteRev:s.noteRev||0}))
     heavy(out,snap,'work',[s.work.rev,s.formRev,s.thingRev,s.screen?.id,s.screen?.off].join('/'),()=>({work:bench.publicWork(s)}))
@@ -232,14 +238,16 @@ window.boot=async function(key,url){
   }
 
   // ---- Input ----------------------------------------------------------------
+  let pad=null
   function walk(dt,now){
     const p=s.people.You,axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
     if(p.away)return
-    if(now>heldUntil)keys.clear()
+    if(now>heldUntil){keys.clear();pad=null}
     const ride=p.ride&&s.things.find(t=>t.id===p.ride)
     if(ride){
+      if(ride.vehicle&&(ride.rider!=='You'||ride.boarding))return
       const f=axis('KeyW','KeyS')||axis('ArrowUp','ArrowDown'),r=axis('KeyD','KeyA')||axis('ArrowRight','ArrowLeft')
-      ride.keys=true;ride.driven=s.time;ride.goalSpeed=f*(1.2+(ride.speed||5)*.75);ride.steer=r*1.7;if(f&&!ride.on){ride.on=true;s.thingRev++}
+      ride.keys=true;ride.driven=s.time;ride.goalSpeed=(ride.boot?0:pad?.[0]??f)*(1.2+(ride.speed||5)*.75);ride.steer=pad?.[1]??r*1.7;if((f||pad?.[0])&&!ride.on){ride.on=true;s.thingRev++}
       return
     }
     if(!keys.size){if(!p.action)p.walk=0;return}
@@ -256,6 +264,7 @@ window.boot=async function(key,url){
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
+    if(kind==='Everything'||kind==='Creations'){delete s.roads;s.roadRev=(s.roadRev||0)+1;startRoads(s)}
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
@@ -270,7 +279,7 @@ window.boot=async function(key,url){
     attach(){watch=true;full=true},
     detach(){watch=false;doors.releaseControls()},
     releaseControls(){
-      keys.clear();bench.release(s,'You');stage.disconnect()
+      keys.clear();pad=null;bench.release(s,'You');stage.disconnect()
       for(const n in s.people)limbs.release(n)
     },
     stage(op,data){stage.command(op,data)},
@@ -328,7 +337,7 @@ window.boot=async function(key,url){
     inside(on,at){
       const p=s.people.You;halt(s,'You')
       for(const hand of ['right','left'])if(p[hand==='right'?'held':'heldLeft'])enqueue(s,'You',[{op:'drop',hand}])
-      if(p.ride){const t=s.things.find(t=>t.id===p.ride);if(t)t.rider=null;p.ride=null}
+      if(p.ride){const t=s.things.find(t=>t.id===p.ride);if(t)t[t.passenger==='You'?'passenger':'rider']=null;p.ride=null;delete p.pedals}
       if(on){if(at)host.teleport('You',at);else Object.assign(p,{x:0,y:0,z:5.6,yaw:0,pitch:-.18})}
       p.away=!on
     },
@@ -337,7 +346,10 @@ window.boot=async function(key,url){
     pause(on){s.paused=paused=!!on;doors.releaseControls()},
     reset:wipe,
     save(){dirty=true;return save()},
-    keys(list){keys=new Set(list);heldUntil=performance.now()+440},
+    garage(o){const r=vehicleTool(s,'You',o);post('H',{note:r.text})},
+    road(o){const r=roadTool(s,'You',o);post('H',{note:r.text})},
+    car(c){const t=s.things.find(t=>t.vehicle&&t.rider==='You');if(t)post('H',{note:controls(s,t,c)||'Stop first.'})},
+    keys(list,axes){pad=Array.isArray(axes)&&axes.length===2&&axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)?axes:null;keys=new Set(list);heldUntil=performance.now()+440},
     jump(){const p=s.people.You;if(!paused&&!p.away&&!p.seated&&!p.sitProgress)enqueue(s,'You',[{op:'jump'}])},
     body(op,a,b){
       const p=s.people.You;if(p.away)throw Error('Step inside first.')

@@ -119,6 +119,8 @@ def main(args):
             file.write_text("", "utf8")
     pending = [case for case in cases(not args.live) if not any(r["id"] == case for r in previous)]
     if args.only:
+        if not args.before and any(v.split('-')[0] == 'drive' for v in args.only.split(',')):
+            pending.extend(case for case in ['drive-0', 'drive-1'] if not any(r['id'] == case for r in previous))
         pending = [case for case in pending if case in args.only.split(",") or case.split("-")[0] in args.only.split(",")]
     if not pending:
         print("No trials left.")

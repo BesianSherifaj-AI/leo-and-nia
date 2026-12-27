@@ -63,6 +63,10 @@ async function trial(id){
     const questions=['Which part of this place would you change, and why?','What might we learn from a shadow?',
       'When did you last change your mind?','What would make a good experiment for us?']
     life.converse(n,'Room',questions[i%questions.length])
+  }else if(kind==='drive'){
+    const {startRoads}=await web('vehicle')
+    s.open=true;startRoads(s);Object.assign(s.people[n],{x:2.1,z:30})
+    life.hear(n,'Room',i?'Sit beside the driver in Tide electric. Stay parked.':'Get into Tide electric, sound its horn once and step out again.',n)
   }else if(kind==='jump'){
     m.goal='Show Leo a jump.'
     life.tell(n,'Watch this.');s.time+=120
@@ -163,7 +167,7 @@ async function trial(id){
   if(kind==='talk')for(let j=0;j<400&&(s.caption||s.lines2?.length);j++)step()
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
-  const proof={jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+  const proof={drive:i?s.things[0].passenger===n:has('ride')&&s.things[0].horn>0&&has('off'),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),

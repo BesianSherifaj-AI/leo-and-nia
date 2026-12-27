@@ -1,4 +1,5 @@
 // The worker owns the simulation. Only plain poses, velocities and readings go into a save.
+import {loadRapier} from './physics.js'
 import {isMachine,partSpec,device,checkAssembly} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {near,formAt} from './forms.js'
@@ -34,7 +35,7 @@ export function ready(s){
   if(!s.things?.some(movable))return Promise.resolve()
   if(!loading){
     imports++
-    loading=import('./vendor/rapier-0.21.js').then(async m=>{await m.init();R=m}).catch(e=>{loadError=e})
+    loading=loadRapier().then(m=>{R=m}).catch(e=>{loadError=e})
   }
   return loading
 }

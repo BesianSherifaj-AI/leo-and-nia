@@ -188,6 +188,7 @@ function referenced(s,screen,things=true){
     for(const node of a.data.nodes||a.data.parts||[])visit(node.ref)
   }
   for(const f of s.forms||[])visit(f.ref)
+  if(things)for(const t of s.things||[])if(t.vehicle)visit(t.body)
   if(things)for(const t of s.things||[])if(isMachine(t))for(const p of t.parts)visit(p.ref)
   if(screen){
     for(const p of screen.parts||[])visit(p.ref)
