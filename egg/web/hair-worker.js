@@ -1,3 +1,6 @@
+import {roots} from './hair-roots.js'
+import {hairline} from './hair-rim.js'
+import {comb,draped,cropped} from './hair-comb.js'
 /* The bake stores millimetres * 32. Expand in a worker so no strand loop
    or large array copy has to run on the viewer's animation thread. */
 const cuts=['short','long','bob','curly','spiky','bun','cap','beard']
@@ -66,15 +69,13 @@ function tangent(data,j,lo,hi){
   return Math.round(127*x+127)|(Math.round(127*y+127)<<8)
 }
 
-export function grow(groom,{style,seed=0,low=false,beard=0}){
-  const g=groom.styles[style],{n,k,xyz,info}=g
-  const facial=style==='beard',long=['long','curly','bob'].includes(style)
-  // Reserve a per-person share of the close pair budget for whiskers,
-  // the lining and both shadow passes, even for two long-haired beards.
-  const limit=beard>2?(style==='bun'?9400:long?6190:10600):10600
-  // A short crop exposes its roots from above. Distribute the spare
-  // un-bearded budget across the gaps between neighbouring curls.
-  const count=facial?9000:style==='short'&&beard<=2?13400:Math.min(long?7350:10600,limit)
+export function grow(groom,{style,seed=0,low=false,beard=0,headwear}){
+  const g=comb(groom,style,headwear),{n,k,xyz,info}=g
+  const facial=style==='beard',long=draped(style)
+  // Keep the motion, shadow and coarse layers registered with the detail cards.
+  const layered=style==='short'||style==='long'
+  const steps=layered?(long?32:9):long?(style==='bob'?26:41):k
+  const count=layered?Math.floor((beard>2?26300:long?31900:33800)/(2*(steps-1))):facial?910:Math.floor((beard>2?36700:44100)/(2*(steps-1)))
   const clusters=facial?55:long?136:style==='cap'?145:165
   const strands=low?0:count,random01=random(93251+seed),rand=()=>random01()*2-1
   // Shuffle once, then add one child per guide per pass. A prefix is a
@@ -83,11 +84,10 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
   for(let i=order.length-1;i>0;i--){
     const j=Math.floor(random01()*(i+1)),v=order[i];order[i]=order[j];order[j]=v
   }
-  const {rest,links}=facial?{rest:new Float32Array(24),links:new Uint8Array(n)}:bindChains(g,order,144)
+  const {rest,links}=facial?{rest:new Float32Array(24),links:new Uint8Array(n)}:bindChains(g,order,long?64:24)
   // Add curvature in the worker. The GPU still needs one fetch per
   // vertex. The 24-knot file remains the source for the motion field.
-  const steps=long?(style==='bob'?23:30):k
-  const width=1024,rows=Math.ceil((strands+clusters)*steps/width)
+  const width=1024,rows=Math.ceil((strands+clusters)*steps*(low?1:2)/width)
   const data=new Int16Array(rows*width*4),attr=new Uint8Array((strands+clusters)*4)
   const scalp=new Float32Array(facial?0:768*3)
   for(let i=0;i<scalp.length;i+=3){
@@ -96,14 +96,28 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
     const part=long&&xyz[root+1]>1680&&Math.abs(xyz[root])<900
     // A chord lies inside the curved skull. Compensate for the greater
     // spacing between the rear rows without burying the short nape.
-    const rear=1.024+.009*clamp((xyz[root+1]+1150)/990,0,1)
-    const liftScale=back?rear:part?(xyz[root+2]<800?1.022:1.011):i<1920?1.020:1.012
+    const rear=1.043+.009*clamp((xyz[root+1]+1150)/990,0,1)
+    const crown=clamp((xyz[root+1]-1450)/1500,0,1)
+    const fill=style==='long'||style==='fringe'||style==='wavy'
+      ?.049*clamp((Math.abs(xyz[root]-140)-150)/950,0,1):long?.058:.052
+    const liftScale=style==='long'?1.023+(back?.019:0):style==='short'?1.026+.006*crown:(headwear?.012:fill)*crown+(back?rear:part?(xyz[root+2]<800?1.022:1.011):i<1920?1.020:1.012)
     for(let c=0;c<3;c++){
       const p=xyz[root+c],lift=xyz[root+3+c]-p
       scalp[i+c]=(p*liftScale+.018*lift)/32000
     }
   }
-  const spread=facial?1.58:long?4.0:4.25
+  // The guide bake leaves a margin between the cap and the outer row
+  // of follicles. Extend the lining along the last measured tangent.
+  if(layered)for(let i=704*3;i<scalp.length;i+=3){
+    const delta=[0,1,2].map(c=>scalp[i+c]-scalp[i+c-192])
+    const span=Math.hypot(...delta)
+    const angle=Math.abs(Math.atan2(scalp[i],scalp[i+2]))
+    // Round off the sideburn notch above the ear.
+    const notch=Math.exp(-(((angle-1.12)/.161)**2))
+    const amount=(long?.001-.016*notch:.009-.003*notch)/Math.max(span,.001)
+    for(let c=0;c<3;c++)scalp[i+c]+=delta[c]*amount
+  }
+  const spread=facial?1.58:long?1.66:1.9
   const stroke=new Float32Array(k*3),curve=new Float32Array(k*3),clumps=[]
   for(let i=0;i<n;i++)if(!(info[i*4]&1)&&i>=768&&!facial)clumps.push(i)
   // Space a bounded number of wisps through the shuffled prefix. They
@@ -111,11 +125,12 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
   let wisps=0
   for(let i=0;i<strands+clusters;i++){
     const shell=i<clusters,idx=shell&&!facial?clumps[Math.floor(random01()*clumps.length)]:order[(i+clusters)%order.length]
+    const layer=shell?0:Math.min(2,Math.floor((i-clusters)*3/strands))
     const root=idx*k*3,flags=facial?0:info[idx*4],baby=flags&1
-    const neck=style==='short'&&xyz[root+2]<-960?clamp((-xyz[root+1]-465)/1390,0,1):0
-    const nape=neck>.42
+    const neck=['short','part','fade','curls'].includes(style)&&xyz[root+2]<-960?clamp((-xyz[root+1]-465)/1390,0,1):0
+    const nape=neck>.32
     const trim=nape||(!long&&!facial&&xyz[root+1]<520&&Math.abs(xyz[root])>1580)
-    const loose=!shell&&!facial&&!trim&&!baby&&wisps*strands<(i-clusters+1)*96
+    const loose=!layered&&!headwear&&!shell&&!facial&&!trim&&!baby&&wisps*strands<(i-clusters+1)*(long?65:91)
     if(loose)wisps++
     const rim=facial?1:info[idx*4+2]/255
     const theta=rand()*Math.PI,radius=shell?0:Math.sqrt(random01())*spread*(trim?.80:.52+.48*rim)
@@ -125,29 +140,51 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
     const norm=Math.hypot(nx,ny,nz)||1,flat=Math.hypot(nx,nz)||1
     const dx=r*nz/flat-s*nx*ny/(flat*norm),dy=s*flat/norm,dz=-r*nx/flat-s*ny*nz/(flat*norm)
     const fine=(idx%9)*2.4,phase=rand()*3.14
-    const frizz=shell?0:loose?1.22:facial?.42:(.35+random01()*.45)*(trim||baby?.48:1)
+    const frizz=shell?0:loose?.82:facial?.42:(.08+random01()*.16)*(trim||baby?.48:1)
     // Lift just a short curved section away from the mass, not a parallel
     // copy of a whole guide. Save the fine taper for the exposed tip.
-    const bend=loose?3+random01()*7:0
-    const peel=loose?.22+random01()*.76:1
+    const bend=loose?1.5+random01()*4.5:0
+    const peel=loose?.44+random01()*.55:1
     const length=facial?clamp(beard/14,.20,info[idx*4]?.96:1.43):1
-    const end=shell?.965:loose?peel:nape?.89-random01()*.33:1-random01()*(long?.046:.112)
+    let edge=1
+    if(layered&&!long){
+      const angle=32+Math.atan2(x,z)*32/Math.PI
+      const a=Math.floor(angle),t=angle-a
+      const j=(704+a%64)*3,l=(704+(a+1)%64)*3
+      const limit=scalp[j+1]*(1-t)+scalp[l+1]*t
+      edge=clamp((y/32000-limit+.0002)/.015,0,1)
+    }
+    const end=shell?.965:layered&&!long?(.84+.16*random01())*(.41+.59*edge):loose?peel:nape?.89-random01()*.33:1-random01()*(long?(layered?.034:.046):.112)
     const gain=facial?.58:info[idx*4+1]/255
     attr[4*i]=baby?144:links[idx]
     attr[4*i+1]=clamp(65+gain*119+rand()*17+(baby||loose?42:0)+(i%31===7?21:0),0,255)
-    attr[4*i+2]=shell?Math.floor(random01()*256):clamp((facial?167:baby?90:loose?41:190-78*neck)+rand()*23,20,255)
+    attr[4*i+2]=shell?Math.floor(random01()*256):clamp((facial?167:baby?90:loose?41:190-142*neck)+rand()*23,20,255)
+    // Reserve values below 65 for the attachment fraction of a flyaway.
+    if(loose)attr[4*i+2]=Math.round(10+peel*52)
+    if((nape||baby)&&!shell)attr[4*i+2]=84
+    if(style==='fade'&&!shell&&y<1000&&!loose)attr[4*i+2]=88
+    if((style==='bun'||style==='tied')&&(flags&4)&&!shell&&!loose)attr[4*i+2]=108
+    if(layered&&!shell){
+      attr[4*i+2]=baby?84:[238,171,121][layer]
+      if(!long)attr[4*i+1]=clamp(attr[4*i+1]+(layer-1)*29,55,245)
+    }
     attr[4*i+3]=facial?128:(flags&4?128:0)+Math.floor(info[idx*4+2]/2)
+    if(layered&&!long&&!shell)attr[4*i+3]=Math.floor(127*edge)
     for(let l=0;l<k;l++){
       const t=l/(k-1),u=t*end*(k-1),a=Math.floor(u),b=Math.min(k-1,a+1)
       const f=u-a,env=Math.sin(t*Math.PI),wave=Math.sin(fine+8*t),wiggle=Math.sin(phase+t*(long?16:6))
       const fuzz=frizz*t*(facial?.35:1)
-      const drift=bend*Math.max(0,1-(1-t)/(long?.037:.31))**1.5
+      const drift=bend*Math.sin(t*2.56)**2
       const held=facial?1:style==='spiky'&&y>800?1-.71*t:1-.36*env+.21*t
       for(let c=0;c<3;c++){
         const base=xyz[root+c]
         let p=base+(xyz[root+3*a+c]*(1-f)+xyz[root+3*b+c]*f-base)*length
+        if(layered&&!long&&!shell&&!baby){
+          const lift=(layer-1.05)*(.7+1.34*clamp((y-480)/1800,0,1))*Math.sin(t*2.71)
+          p+=32*lift*(c===0?nx:c===1?ny:nz)/norm
+        }
         if(shell&&!facial){
-          const inset=long?9:4
+          const inset=long?6:3
           const down=clamp((-xyz[root+3*a+1]/32-55)/100,0,1)
           const axis=c===0?p/3100:c===1?p/3500*(1-down):p/4000
           p-=32*inset*clamp(axis,-1,1)*Math.min(1,t*8)
@@ -159,7 +196,7 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
         p+=32*(offset*held+fuzz*(sway+w+rand()*.055)+drift*((c===0?nx:c===1?ny:nz)/norm+w*.42))
         stroke[3*l+c]=p
       }
-      if(style==='cap'&&stroke[3*l+1]>640){
+      if((style==='cap'||headwear)&&!facial&&stroke[3*l+1]>640){
         // A compressed ellipsoid leaves clearance under the stitched crown.
         const j=3*l,dx=stroke[j]/2752,dy=(stroke[j+1]-384)/3552,dz=stroke[j+2]/3648
         const size=Math.sqrt(dx*dx+dy*dy+dz*dz)
@@ -171,6 +208,9 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
     for(let m=0;m<k*3;m++){
       curve[m]=m>=3&&m<k*3-3?(stroke[m-3]+stroke[m]*3+stroke[m+3])*.2:stroke[m]
     }
+    // Transport the lateral axis along the curve. A camera-facing strip
+    // can flip abruptly on a curl when its tangent points into the lens.
+    let sx=0,sy=0,sz=0
     for(let l=0;l<steps;l++){
       const j=(i*steps+l)*4
       const u=l*(k-1)/(steps-1),m=Math.min(k-2,Math.floor(u)),t=u-m
@@ -183,8 +223,30 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
       if(l>0)data[j-1]=tangent(data,j-4,i*steps*4,j)
       if(l===steps-1)data[j+3]=tangent(data,j,i*steps*4,j)
     }
+    if(!shell&&!facial)for(let l=0;l<steps;l++){
+      const j=(i*steps+l)*4,a=l?j-4:j,b=l<steps-1?j+4:j
+      let tx=data[b]-data[a],ty=data[b+1]-data[a+1],tz=data[b+2]-data[a+2]
+      const len=Math.sqrt(tx*tx+ty*ty+tz*tz)||1
+      tx/=len;ty/=len;tz/=len
+      const xx=data[j],yy=Math.max(0,data[j+1]),zz=data[j+2]*.71
+      const rx=ty*zz-tz*yy,ry=tz*xx-tx*zz,rz=tx*yy-ty*xx
+      const align=(sx*rx+sy*ry+sz*rz<0?-1:1)*(l?.28:1)/(Math.sqrt(rx*rx+ry*ry+rz*rz)||1)
+      const dot=sx*tx+sy*ty+sz*tz
+      sx+=rx*align-tx*dot;sy+=ry*align-ty*dot;sz+=rz*align-tz*dot
+      const w=Math.sqrt(sx*sx+sy*sy+sz*sz)||1
+      sx/=w;sy/=w;sz/=w
+      const off=j+(strands+clusters)*steps*4
+      // Rotate the frame progressively rather than bending the entire
+      // clump into the same curl.
+      const twist=layered?(long?.24:.67)*Math.sin(phase+2.4*l/steps)*l/steps:0
+      const ca=32000*Math.cos(twist),sa=32000*Math.sin(twist)
+      data[off]=sx*ca+(ty*sz-tz*sy)*sa
+      data[off+1]=sy*ca+(tz*sx-tx*sz)*sa
+      data[off+2]=sz*ca+(tx*sy-ty*sx)*sa
+    }
   }
-  return {style,center:groom.center,k:steps,rows,width,strands,clusters,rest,scalp,data,attr}
+  const rim=low||facial?null:layered?roots(scalp,!long,long&&!headwear,random01):hairline(scalp,cropped(style),style==='fade',random01)
+  return {style,layered,fly:layered&&!headwear&&!low?300:0,rim,center:groom.center,k:steps,rows,width,strands,clusters,rest,scalp,data,attr}
 }
 
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
@@ -196,7 +258,7 @@ if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
         file=fetch(source).then(r=>{if(!r.ok)throw Error('Hair HTTP '+r.status);return r.arrayBuffer()}).then(readGroom)
       }
       const out=grow(await file,job)
-      self.postMessage({id:job.id,out},[out.data.buffer,out.attr.buffer,out.scalp.buffer,out.rest.buffer])
+      self.postMessage({id:job.id,out},[out.data.buffer,out.attr.buffer,out.scalp.buffer,out.rest.buffer,...(out.rim?Object.values(out.rim).map(a=>a.buffer):[])])
     }catch(e){self.postMessage({id:job.id,error:e.message})}
   }
 }

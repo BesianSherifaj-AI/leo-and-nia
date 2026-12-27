@@ -256,18 +256,9 @@ function composer(c,app,draft,command){
 }
 
 function scenery(c,app,stage,set){
-  const link=h('input',{readOnly:true,'aria-label':'Stage stream URL'});link.onfocus=()=>link.select()
-  const copy=button('Copy link',async()=>{
-    try{await navigator.clipboard.writeText(link.value);app.toast('Stage stream link copied.')}
-    catch{link.select();app.toast('Press Ctrl+C to copy the link.')}
-  })
-  c.bind(()=>{
-    const src=app.status()?.liveUrl
-    if(!src){copy.disabled=true;link.value='';return}
-    const url=new URL(src,location.origin);url.searchParams.set('cam','stage')
-    if(link.value!==url.href)link.value=url.href
-    copy.disabled=false
-  })
+  const link=note('Local stage link')
+  const copy=button('Copy link',()=>app.copyStream({cam:'stage'}))
+  c.bind(()=>{copy.disabled=!app.status()?.liveUrl})
   const backdrops=[['dusk','Sunset'],['tide','Moonlight'],['open','Open air']]
   const looks=backdrops.map(([id,label])=>button(label,()=>set({backdrop:id}),'',{value:id}))
   c.bind(()=>{for(const b of looks)b.setAttribute('aria-pressed',b.value===stage().backdrop)})

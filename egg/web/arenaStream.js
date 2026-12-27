@@ -37,7 +37,7 @@ export function createArenaCast(ui,cam,Vector3){
   bar.style.cssText='position:fixed;z-index:9;top:3.5%;left:50%;transform:translateX(-50%);padding:.64em 1.2em;background:#0d1a23ed;color:#f5eed9;border-radius:.5em;border-bottom:2px solid #dcac62;font:bold clamp(12px,1.25vw,24px) system-ui;font-variant-numeric:tabular-nums;text-align:center;max-width:87%;pointer-events:none;white-space:pre-line'
   bar.hidden=true;document.body.append(bar)
   addEventListener('keydown',e=>{if(e.code==='KeyR'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)replay.take()})
-  return (live,dt,setShot)=>{
+  const cast=(live,dt,setShot)=>{
     const s=replay.frame(live,dt),a=s.arena,m=a?.match
     const show=m&&m.phase!=='closed'&&(m.phase!=='ended'||s.time-(m.cue?.at??0)<10||s.replay)
     bar.hidden=ui==='none'||!show
@@ -57,6 +57,10 @@ export function createArenaCast(ui,cam,Vector3){
     }
     return {s}
   }
+  // The start, break and end screens and the studio's replay use the same place.
+  cast.hide=()=>{bar.hidden=true}
+  cast.box=()=>bar.hidden?null:bar.getBoundingClientRect()
+  return cast
 }
 
 export function arenaShot(s,Vector3){

@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>Groom inspection</title><link rel="icon" href="data:,">
+<style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style><canvas></canvas>
+<script type="module">
+import {DefaultLoadingManager} from '../../web/vendor/three.module.min.js'
+if(location.search.includes('fit=1'))DefaultLoadingManager.setURLModifier(url=>
+  url.replace(/^.*models\/head-(nia|leo)\.glb.*$/, './hair-fit-$1.glb')
+     .replace(/^.*models\/body-(nia|leo)\.glb.*$/, './hair-body-$1.glb'))
+await import('./lab.js')
+document.title='groom'
+const {people,T,picture,scene,camera,s}=window.lab, q=new URLSearchParams(location.search)
+const {body,n}=people[0],style=q.get('style')||body.look.style
+const change={style}
+for(const key of ['hair','roots','headwear','beard'])if(q.has(key))change[key]=decodeURIComponent(q.get(key))
+body.setLook(change)
+const groom=body.root.getObjectByName('Strand hair')
+for(let i=0;i<400&&style!=='bald'&&!groom?.getObjectByName('Groom '+style);i++)await new Promise(r=>setTimeout(r,10))
+const aim=new T.Vector3(), dist=+(q.get('dist')||.4)
+const hour=Number(q.get('hour')||9)
+scene.background=new T.Color(q.get('bg')==='dark'?0x161723:0xe7e5db)
+const direction=new T.Vector3(...({side:[1,0,0],back:[0,.1,1],top:[.02,1,-.08],front:[0,0,-1],three:[.72,.16,-1]}[q.get('angle')]||[.72,.16,-1])).normalize()
+const render=picture.render.bind(picture)
+camera.fov=Number(q.get('fov')||(dist<1?48:dist<3?28:26))
+picture.render=(a,c,dt)=>{
+  groom.getWorldPosition(aim)
+  aim.y-=Number(q.get('down')||(dist<1?.017:dist<3?.105:.45))
+  c.position.copy(aim).addScaledVector(direction,dist)
+  c.lookAt(aim)
+  render(a,c,dt)
+}
+s.sky={...s.sky,hour,weather:'clear',wind:0}
+if(q.has('wind'))s.sky.wind=Number(q.get('wind'))
+picture.light.set({s:{sky:{hour,weather:'clear'}},focus:aim})
+window.lab.step(0)
+await picture.settled()
+if(q.has('time'))window.lab.step(Number(q.get('time')))
+window.lab.step(0)
+document.title='ready'
+</script>

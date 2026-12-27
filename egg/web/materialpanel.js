@@ -10,7 +10,7 @@ import {kinds} from './grid.js'
 
 function preview(canvas,{gl,light}){
   const scene=new T.Scene(),owned=[],keep=o=>(owned.push(o),o)
-  const target=keep(new T.WebGLRenderTarget(canvas.width,canvas.height,{samples:gl.transmissionResolutionScale===.35?0:4}))
+  const target=keep(new T.WebGLRenderTarget(canvas.width,canvas.height,{samples:gl.transmissionResolutionScale===.28?0:4}))
   target.texture.colorSpace=T.SRGBColorSpace
   const context=canvas.getContext('2d'),frame=context.createImageData(canvas.width,canvas.height)
   const pixels=new Uint8Array(frame.data.length),stride=canvas.width*4

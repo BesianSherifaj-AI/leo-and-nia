@@ -148,7 +148,7 @@ class Room(ThreadingHTTPServer):
             self.guard.sample()
             inference.start("auto", self.guard)
         elif state["freeRam"] < 1.2 or state["ram"] > self.guard.ram:
-            print("System memory is almost full. The model is unloaded and the residents rest.", flush=True)
+            print("System memory is almost full. " + ("The model is unloaded and the residents rest." if now["ready"] else "No model of the Egg is loaded."), flush=True)
             inference.stop()
         self.runtime.push("model", self.mind())
 
@@ -231,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self, result, code=200, kind="application/json", cache="no-store"):
         raw = result if isinstance(result, bytes) else json.dumps(result, allow_nan=False).encode()
         self.send_response(code)
-        self.send_header("Content-Type", kind + ("" if kind.startswith("audio") else "; charset=utf-8"))
+        self.send_header("Content-Type", kind + ("" if kind.startswith("audio") or kind == "application/wasm" else "; charset=utf-8"))
         self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Referrer-Policy", "no-referrer")

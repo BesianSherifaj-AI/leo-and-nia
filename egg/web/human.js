@@ -893,6 +893,11 @@ export async function loadHuman(who,look={},options={}){
     }
   }
   function setLook(next){
+    // A complete cast look can clear optional hair overrides.
+    if(next!==current&&next.style&&next.hair&&next.skin){
+      if(!('roots' in next))delete current.roots
+      if(!('headwear' in next))delete current.headwear
+    }
     Object.assign(current,next)
     if(!Object.hasOwn(outfits,current.outfit))current.outfit='casual'
     for(const {o,far,role} of parts){

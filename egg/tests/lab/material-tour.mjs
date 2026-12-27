@@ -2,6 +2,7 @@
 // Indoors the things sit on the existing table. Outside they rest on a travel chest.
 import * as T from '../../web/vendor/three.module.min.js'
 import {material} from '../../web/materials.js'
+import {glassVessel} from '../../web/glassware.js'
 import {contactPatch} from '../../web/materialwall.js'
 import {workshop} from '../../web/joinery-parts.js'
 import {surfaces} from '../../web/places.js'
@@ -42,13 +43,20 @@ export default function setup(s,{room,query}){
     m.material.opacity=.98
   }
   if(objects==='glass'){
-    for(const [i,id] of ['crystal','bottleglass','frosted','smoked'].entries()){
-      const x=(i-1.5)*.203,z=i===1?-.043:0,m=material(id,{wear:0})
-      const profile=i===1?[[0,0],[.065,0],[.069,.009],[.069,.204],[.068,.224],[.058,.246],[.031,.271],[.025,.285],[.025,.36],[.029,.361],[.029,.374],[.026,.376],[.021,.376],[.021,.29],[.063,.217],[.063,.014],[0,.014]]:
-        [[0,0],[.056,0],[.059,.003],[.06,.011],[.073,.173],[.073,.177],[.072,.178],[.069,.178],[.068,.176],[.055,.016],[0,.016]]
-      lathe(m,x,0,z,profile,72)
-      shadow(x,z,.067)
-      if(i===1)lathe(material('cork'),x,.36,z,[[0,0],[.02,0],[.022,.032],[.02,.035],[0,.035]],40)
+    for(const [i,id] of ['drinkingglass','bottleglass','frosted','smoked'].entries()){
+      const x=(i-1.5)*.203,z=i===1?-.043:0
+      if(id==='frosted'){
+        lathe(material(id,{wear:0}),x,0,z,[[0,0],[.056,0],[.059,.003],[.06,.011],[.073,.173],[.073,.177],
+          [.072,.178],[.069,.178],[.068,.176],[.055,.016],[0,.016]],72)
+        shadow(x,z,.067)
+        continue
+      }
+      const bottle=i===1
+      const o=glassVessel(bottle?'bottle':'tumbler',{finish:id,contact:{angle:-2.1,power:.65}})
+      o.position.set(x,0,z)
+      o.scale.setScalar(bottle?1.32:1.43)
+      root.add(o)
+      if(bottle)lathe(material('cork'),x,.36,z,[[0,0],[.014,0],[.016,.027],[.015,.028],[0,.028]],40)
     }
   }
   if(objects==='metal'){

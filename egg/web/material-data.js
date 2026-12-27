@@ -265,7 +265,7 @@ set('glass windowglass borosilicate temperedglass acrylic polycarbonate',{clear:
 set('smoked blueglass greenglass',{clear:.78,bumps:.12})
 set('frosted',{clear:.78,rough:.62,color:'#e7edef',bumps:.39})
 set('bottleglass',{clear:.93,bumps:.095,ior:1.52})
-set('smoked',{clear:.84,color:'#768b92',rough:.14})
+set('smoked',{clear:.84,color:'#76665d',rough:.11})
 set('water',{clear:.89,ior:1.333,sound:'splash',slippery:true,friction:.04})
 set('ice',{clear:.55,ior:1.31,slippery:true,friction:.06})
 set('glossyplastic enamel lacquer metallicpaint carbonfibre epoxy jade tile porcelain ceramic',{coat:.64})
@@ -310,7 +310,8 @@ const aliases={
   wood:'oak',log:'oak',timber:'oak',planks:'plank',floor:'plank',rock:'stone',bricks:'brick',
   whitebrickwall:'whitebrick',tiles:'tile',cement:'concrete',metal:'steel',aluminium:'aluminum',
   stainlesssteel:'stainless',fabric:'linen',cloth:'cotton',rug:'wool',dirt:'soil',leaf:'leaves',
-  bottle:'bottleglass',clearglass:'glass',frostedglass:'frosted',smokedglass:'smoked',tintedglass:'smoked',wall:'plaster',
+  thinglass:'borosilicate',drinkingglass:'borosilicate',lens:'crystal',glassblock:'glass',
+  bottle:'bottleglass',clearglass:'borosilicate',frostedglass:'frosted',smokedglass:'smoked',tintedglass:'smoked',wall:'plaster',
   default:'plaster',clearplastic:'acrylic',matteplastic:'mattplastic',carbonfiber:'carbonfibre',
   oakplank:'oak',walnutplank:'walnut',charredwood:'ash',cobblestone:'stone',parquet:'plank',
   slatetile:'slate',clayplaster:'clay',sageplaster:'plaster',darkconcrete:'concrete',whiteconcrete:'concrete',
@@ -326,6 +327,11 @@ export function lookup(name,s){
   if(stock)return stock
   if(custom&&Object.hasOwn(custom,id)&&custom[id]?.id===id&&layers.has(custom[id].texture))return custom[id]
 }
+// Batches must not enter Three's transmission queue for a single thin sheet.
+const films=new Map([['windowglass',0],['borosilicate',1],['bottleglass',2],['smoked',3],
+  ['water',4],['blueglass',5],['greenglass',5],['temperedglass',0],['acrylic',1],['polycarbonate',1]])
+export function filmStyle(d){return films.get(d?.base)}
+export function opticalBatch(d){return d?.clear>0?films.has(d.base)?'thin':true:false}
 export function layer(name){
   const id=key(name)
   return layers.get(lookup(name)?.texture??id)??layers.get('plaster')
