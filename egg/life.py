@@ -96,7 +96,7 @@ def think(kind, c, first=None):
                     if voices and (len(voices)<2 or partial["action"]!="studio"):
                         return False
                     row={k:partial[k] for k in ("action","abc","instrument","title","simplify","count",
-                                                "voice","part","sound") if k in partial}
+                                                "voice","part","sound","bar","swing","tempo","touch","device","radio") if k in partial}
                     try:
                         hands.checked(kind,row)
                     except ValueError:

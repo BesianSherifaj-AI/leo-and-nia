@@ -161,6 +161,7 @@ export function createVoice(key,level,context,bus){
     const ac=context()
     if(!ac||ducked===on)return
     ducked=on
+    if(bus.duck)return bus.duck(on)
     for(const k of ['piano','music','effects']){
       const param=bus[k]?.gain
       if(!param)continue
