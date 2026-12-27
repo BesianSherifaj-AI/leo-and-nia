@@ -11,6 +11,8 @@ import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setContro
 import {sample,advance,dispose} from './mechanics.js'
 import {workImage} from './own.js'
 import {h,group} from './ui.js'
+import {stand} from './machineSheet.js'
+import {controls,sticks,settings} from './machineKit.js'
 import {sheet,lines} from './sheet.js'
 
 const fresh=()=>({v:1,rev:0,next:1,shelf:{},drafts:{},devices:{}})
@@ -120,7 +122,7 @@ export function control(s,who,id,part,value){
     const r=setControl(s,id,part,value)
     if(r.ok){
       const kind=built(s,id).parts.find(p=>p.id===part).kind
-      if(kind==='button'||kind==='joystick'){
+      if(kind==='button'||sticks.has(kind)){
         if(!grips.has(s))grips.set(s,new Map())
         const key=id+'.'+part,map=grips.get(s)
         if(kind==='button'?value:value.x||value.y)map.set(key,{who,id,part,kind})
@@ -144,16 +146,16 @@ export function release(s,who){
 }
 // A new machine does nothing until somebody moves a control. That is no fault of its wires.
 export function untouched(t){
-  const c=(t.parts||[]).filter(p=>['joystick','button','slider','lever'].includes(p.kind))
-  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(c[0].kind==='joystick'?'{x:0,y:1}':1):''
+  const c=(t.parts||[]).filter(p=>controls.has(p.kind))
+  return c.length?'. '+c.slice(0,3).map(p=>p.id).join(', ')+(c.length>1?' are':' is')+' still at 0 until moved. To try it: own steps, control, thing '+t.id+', part '+c[0].id+', value '+(sticks.has(c[0].kind)?'{x:0,y:1}':1):''
 }
 export function availableControls(s,who){
   const out=[]
   for(const t of s.things||[])if(done(t))for(const p of t.parts){
-    if(!['joystick','button','slider','lever'].includes(p.kind))continue
+    if(!controls.has(p.kind))continue
     try{reachable(s,who,t.id,p.id)}catch{continue}
     const at=s.work?.devices?.[t.id]?.controls?.[p.id]
-    out.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(p.kind==='joystick'?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{})})
+    out.push({thing:t.id,name:t.name,part:p.id,kind:p.kind,...(sticks.has(p.kind)?{}:{at:Number(at)||0}),...(at==null?{fresh:true}:{})})
   }
   return out
 }
@@ -175,7 +177,7 @@ export function gear(s,id){
   for(const [part,at] of Object.entries(d.burnedAt||{}))if(s.time-at<2)smoke[part]=s.time-at
   return {x:p.x,y:p.y,z:p.z,yaw:t.yaw||0,v:t.speedMps||0,done:t.done,on:!!t.on,pose:d.pose||{},smoke,
     ...(s.displayLink?.startsWith(id+'.')&&s.monitor?{display:{part:s.displayLink.slice(id.length+1),frame:s.monitor}}:{}),
-    controls:d.controls||{},damage:d.damage||{},signals:d.signals||{},physics:d.physics,readings:sample(s)[id]||{},
+    massKg:d.massKg,centreM:d.centreM,controls:d.controls||{},damage:d.damage||{},signals:d.signals||{},physics:d.physics,readings:sample(s)[id]||{},
     faults:[...(d.faults||[]),...(d.physicsFaults||[])]}
 }
 
@@ -236,7 +238,7 @@ function knowledge(s,d,query){
     case 'imports':return rows([...(s.plot?['plot, current rug']:[]),...(s.world||[]).map(w=>'build '+w.id+' '+w.name),...(s.grid?.makes||[]).filter(m=>m.done).map(m=>'site '+m.id+' '+m.name),...(s.forms||[]).map(f=>'form '+f.id+' '+f.shape),...(s.things||[]).map(t=>'thing '+t.id+' '+t.name)])
     case 'design':return rows((d?.data.nodes||d?.data.parts||[]).map(brief))
     case 'links':return rows((d?.data.links||[]).map(l=>l.a+' ↔ '+l.b))
-    case 'code':return 'Computer file, then run for a solid or transfer for a chip. Solid IDs come from box(size,at), ball(size,at), turn(profile,angle), pull(profile,path), join(a,b), cut(a,b), rounding(a,r), use(ref,at,size). shape(ref,x,y,z,w,h,d) places a saved object in half-metre blocks. Powered chips run def tick() at 10 Hz. read("in") or read("in2"), write("out" or "out2", −1 to 1). send(value), show(text), play(0 to 24) use out. receive() reads in.'
+    case 'code':return 'Computer file, then run for a solid or transfer for a chip. Solid IDs come from box(size,at), ball(size,at), turn(profile,angle), pull(profile,path), join(a,b), cut(a,b), rounding(a,r), use(ref,at,size). shape(ref,x,y,z,w,h,d) places a saved object in half-metre blocks. Powered chips run def tick() at 10 Hz. read("in") or read("in2"), write("out" or "out2", −1 to 1). send(value), show(text), play(0 to 24) use out. receive() reads in. value(id, field) reads a live instrument. transmit(text) feeds a transmitter from out. message() reads receiver text at in. pixels(bits) sends 64 bits.'
     case 'pins':return 'Give part.pin at both ends. Supply needs plus and minus. Signals go out to in. Radio channel 1 to 99. Wheel grip 0 to 2. Frame or custom mass 0.001 to 1000 kg. Joystick x and y, slider and lever −1 to 1, button 0 to 1. Ask for any part ID for pin positions.'
     case 'usb':return 'Use thing.part names and a powered chip. Attach one cable end to chip.usb, leave one free by the PC. Transfer file via cable to chip. For a stick, use file, via pc and target stick. Eject with via stick, target eject. Read with via stick and target chip. Use an empty file name for eject or read.'
     case 'limits':return '6 operations. Solid up to 64 nodes, depth 8, 64 grid cells along the longest side. Moving custom shapes approximate contact with up to 192 boxes on a 16³ grid. 64 parts and 256 links. Metres, XYZ degrees. '+values(sizes)+'. Library 256 objects, 2 MB. Add a page number to list more.'
@@ -252,7 +254,7 @@ function knowledge(s,d,query){
 const noActions=['nothing','leave','refuse']
 const effects=['build','transfer','replace','control']
 const shapeOps=['box','ball','turn','pull','join','cut','round','root']
-const assemblyOps=['add','size','set','connect','disconnect']
+const assemblyOps=['finish','stand','add','size','set','connect','disconnect']
 const transform=['move','rotate','resize']
 const common=['new','open','list','import','look','orbit','save','program','run','inspect','back','remove','use','test',...transform,...effects,...noActions]
 function draft(kind,name,size='table'){
@@ -301,9 +303,15 @@ function assembly(s,d,q){
     const p={id:nameOf(q),kind,at:vector(q.at??[0,0,0]),rot:vector(q.rot??[0,0,0],'Rotation'),size:q.size??'medium'}
     if(kind==='custom')p.ref=lookup(s,q.ref).ref
     if(q.params)p.params=clone(q.params)
+    if(q.material)p.material=label(q.material,48)
+    if(p.material&&s.materials?.[p.material]?.density&&!p.params?.kg){
+      const [a,b,c]=partSpec(p).size
+      p.params={...p.params,kg:a*b*c*s.materials[p.material].density}
+    }
     data.parts.push(p)
-  }else if(op==='set'){
-    if(!['channel','kg','grip'].includes(q.key))fail('Unknown setting '+q.key+'.')
+  }else if(op==='finish')element(d,q.id).material=label(q.material,48)
+  else if(op==='set'){
+    if(!Object.hasOwn(settings,q.key))fail('Unknown setting '+q.key+'.')
     const p=element(d,q.id)
     p.params={...p.params,[q.key]:num(q.value,q.key)}
   }else if(op==='connect'||op==='disconnect'){
@@ -424,7 +432,7 @@ function previous(w,n){
 // A failed edit cannot leave half a cable, a saved revision or a file behind.
 export function apply(s,who,reply){
   const w=get(s),rev=version(s,who)
-  let ops=reply?.ops,rows
+  let ops=reply?.ops,rows,preview=false
   const reject=(text,faults=[])=>{
     if(rows){
       if(!rejected.has(w))rejected.set(w,new Map())
@@ -444,7 +452,10 @@ export function apply(s,who,reply){
   if(ops.length===1&&ops[0]?.op==='sheet'){
     try{
       rows=lines(ops[0].text,previous(w,who)?.rows)
-      ops=sheet(rows,draftOf(s,who))
+      if(rows.length===1&&/^preview\s+/i.test(rows[0])){
+        preview=true;rows[0]=rows[0].replace(/^preview\s+/i,'snap ')
+      }
+      ops=sheet(rows,draftOf(s,who),w.shelf)
     }catch(e){return reject(e.message)}
   }
   const temp={...s,work:{...w},files:{...s.files}}
@@ -473,6 +484,7 @@ export function apply(s,who,reply){
       }
       else if(op==='list')log.push(knowledge(temp,d,q.what))
       else if(op==='look'||op==='orbit'){focus(d,q);log.push('View '+d.mode+(d.focus?' · '+d.focus:'')+'.')}
+      else if(op==='stand')log.push(stand(d,temp,q.values))
       else if(op==='test'){
         faults=check(temp,d,true)
         const blocking=faults.find(f=>f.code!=='spare')
@@ -509,6 +521,12 @@ export function apply(s,who,reply){
       else{edit(temp,d,q);changed=true}
     }
     faults=check(temp,d)
+    if(preview){
+      const moved=ops.find(q=>q.op==='move')
+      const text='Preview only. '+moved.id+' at '+moved.at.map(numberText).join(',')+' m. Use '+rows[0]+' to apply.'
+      report(s,who,d,faults,text,'orbit')
+      return {ok:true,text,rev,faults}
+    }
     if(effect){
       // The device VM cache is keyed by the real world. A write on the staged
       // copy would leave the previous chip program running until reload.
@@ -571,6 +589,7 @@ export function context(s,who,vision=false){
       const dev=s.work.devices[current.thing]
       summary.push(current.thing+' '+(dev?.physics||'')+(dev?.restarted?' · Chip restarted after reload.':''))
       const id=d.focus.split('.')[0]
+      if(current.massKg)summary.push(numberText(current.massKg)+' kg. Centre m '+current.centreM.map(numberText).join(','))
       const readings=Object.entries(current.signals||{}).filter(([k])=>!id||k===id).slice(0,8)
       if(readings.length)summary.push(readings.map(([k,v])=>k+' '+values({...v,...current.readings?.[k]})).join(' · '))
       for(const f of current.faults)summary.push(f.text)
@@ -593,7 +612,7 @@ export function hostWork(s){
 
 // Pointer, keyboard and the hand all report a displacement of the same physical control.
 function pad(input,send){
-  const stick=input.kind==='joystick',name=input.name+' · '+input.part
+  const stick=sticks.has(input.kind),name=input.name+' · '+input.part
   const box=h('div',{style:{display:'grid',gap:'6px','justify-items':'center'}})
   const label=h('strong',null,name),out=h('output'),emit=value=>send('control',input.thing,input.part,value)
   let drag=null,last='',draw
@@ -604,7 +623,7 @@ function pad(input,send){
     out.textContent=last=key
     draw(val)
   }
-  if(['lever','slider'].includes(input.kind)){
+  if(['lever','slider','switch','dimmer'].includes(input.kind)){
     const range=h('input',{type:'range',min:-1,max:1,step:.01,'aria-label':name})
     draw=v=>{range.value=v}
     range.oninput=()=>{const v=Number(range.value);paint(v);emit(v)}

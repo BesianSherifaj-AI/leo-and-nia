@@ -1,9 +1,9 @@
 // Positions and velocities live in the resident's frame (right, up, forward).
 // Keeping the path here lets a turn or a moving seat carry the arm along.
-import {solids,tops,surfaces} from './places.js'
-import {B,cell,index,isSolid} from './grid.js'
-import {mass,width,depth,h as halfHeight} from './item-spec.js'
+import {mass,h as halfHeight} from './item-spec.js'
 import {writingPose} from './motion/nib.js'
+import {recorded} from './gait.js'
+import {neighbours,capsuleHit,obstacles,intersects,guardTrunk} from './limits.js'
 import {grasp} from './motion/grip.js'
 
 const histories=new WeakMap(),rad=Math.PI/180
@@ -61,6 +61,7 @@ function working(p,side){
   if(a.op==='take'||a.op==='drop')return a.both||a.release?.item==='cube'||(a.hand||'right')===side
   if(['raise','wave','salute'].includes(a.op))return (a.target==='left'?'left':'right')===side
   if(a.op==='point'||a.op==='control')return a.side===side
+  if(a.op==='push')return !!a.load&&(right||a.pair)
   if(a.op==='greet')return !!a.met&&(right||a.kind==='hug')
   return twoHands.has(a.op)||right&&oneHand.has(a.op)
 }
@@ -98,10 +99,21 @@ function resting(p,sign,floor){
   const free=v(sign*(.220+.016*tension+.006*drive)+(m.shift||0),
     .802+.021*tension-.011*weight+.92*swing*swing+.18*swing+.021*drive-(m.drop||0),
     .064+.026*tension-.012*weight+swing+.026*drive+.17*(m.lean||0))
+  if(!seat&&!floor){
+    const squat=smooth((p.crouch||0)/.43)
+    const turn=clamp(Math.abs((p.joints?.torsoYaw||0)/42),0,1)
+    const knee=p.knees?.left||p.knees?.right
+    free.x+=sign*(.113*squat+.045*turn+(knee?.017:0)+.015*clamp(Math.abs(m.turn||0)*8,0,1))
+    free.z+=.075*squat
+  }
   // Rotate the forearm about the elbow, retaining the stride's signed swing.
   if(flex){
     free.y+=.29*(Math.cos(.24)-Math.cos(.24+flex))
     free.z+=.29*(Math.sin(.24+flex)-Math.sin(.24))
+    const jog=smooth((flex-.34)/.72)
+    free.z-=.203*jog
+    free.y+=jog*(.104+.64*swing)
+    free.x+=sign*jog*(.024-.125*swing)
   }
   if(m.fall){
     // A free arm plants ahead of the falling shoulder, palm towards the floor.
@@ -129,47 +141,13 @@ function resting(p,sign,floor){
     free.x+=sign*.09*lift
   }
   if(floor)return blend(free,v(sign*(.367-.054*(p.recline||0)),.62+radius,.036-.068*(p.recline||0)),floor)
-  return seat?blend(free,v(sign*.135,.975,.254),seat):free
+  return seat?blend(free,v(sign*.177,.978,.27),seat):free
 }
 export function restPalm(p,sign){
   return frame(p).world(resting(p,sign,onFloor(p)))
 }
 
-const furniture=[...Object.entries(surfaces),...Object.entries(solids),...Object.entries(tops),
-  ['board',{x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}]]
 const radius=.042
-function obstacles(s,p){
-  const boxes=[]
-  if(!s.practiceRoom)for(const [id,b] of furniture){
-    if(Math.abs(b.x-p.x)>b.rx+1||Math.abs(b.z-p.z)>b.rz+1||b.top<p.y)continue
-    boxes.push([id,b.x-b.rx,b.x+b.rx,0,b.top,b.z-b.rz,b.z+b.rz])
-  }
-  for(const id in s.items){
-    const b=s.items[id]
-    if(b.hidden||Math.abs(b.x-p.x)>1.3||Math.abs(b.z-p.z)>1.3||b.y<p.y-.3||b.y>p.y+2.4)continue
-    const w=width[id]??.12,d=depth[id]??.12,r=halfHeight[id]??.12
-    boxes.push([id,b.x-w,b.x+w,b.y-r,b.y+r,b.z-d,b.z+d])
-  }
-  if(s.grid&&index(s).map.size){
-    for(let x=Math.floor((p.x-1)/B);x<=(p.x+1)/B;x++)
-      for(let z=Math.floor((p.z-1)/B);z<=(p.z+1)/B;z++)
-        for(let y=Math.floor(p.y/B);y<=(p.y+2.1)/B;y++)if(isSolid(cell(s,x,y,z)))
-          boxes.push(['block',x*B,(x+1)*B,y*B,(y+1)*B,z*B,(z+1)*B])
-  }
-  return boxes
-}
-// Slab intersection on the whole forearm, including its two rounded ends.
-function intersects(a,b,box){
-  let lo=0,hi=1,i=1
-  for(const k of xyz){
-    const min=box[i++]-radius,max=box[i++]+radius,d=b[k]-a[k]
-    if(Math.abs(d)<1e-9){if(a[k]<min||a[k]>max)return false;continue}
-    const t=(min-a[k])/d,u=(max-a[k])/d
-    lo=Math.max(lo,Math.min(t,u));hi=Math.min(hi,Math.max(t,u))
-    if(lo>hi)return false
-  }
-  return true
-}
 // The closest point on the segment in scaled space tests the entire capsule
 // against the chest, pelvis and head, even with a palm beyond the far side.
 function insideBody(a,b,y,rx,ry,rz){
@@ -215,7 +193,18 @@ function contact(f,shoulder,hand,sign,boxes,h,hint){
   if(insideBody(a,b,.282,.157,.205,.164))return blocked('head',insideBody(a,a,.282,.157,.205,.164))
   const wrist=f.world(hand),el=f.world(joint)
   if(Math.min(wrist.y,el.y)<radius)return blocked('floor',wrist.y<radius)
-  for(const box of boxes)if(intersects(wrist,el,box))return blocked(box[0],intersects(wrist,wrist,box))
+  const sh=f.world(shoulder)
+  for(const box of boxes){
+    if(intersects(wrist,el,box))return blocked(box[0],intersects(wrist,wrist,box))
+    if(intersects(el,sh,box,.047)){if(h)h.part='upper arm';return box[0]}
+  }
+  if(boxes.bodies){
+    const side=sign>0?'right':'left'
+    const hit=capsuleHit(wrist,el,radius,boxes.bodies,side)
+    if(hit)return blocked(hit,!!capsuleHit(wrist,wrist,radius,boxes.bodies,side))
+    const upper=capsuleHit(el,sh,.046,boxes.bodies,side)
+    if(upper){if(h)h.part='upper arm';return upper}
+  }
   return null
 }
 
@@ -247,9 +236,9 @@ function advance(c,goal,dt,t,u,f,gesture){
 }
 
 export function solveHands(s,n,dt){
-  const p=s.people[n],m=p.motor??={},j=p.joints||{},f=frame(p)
-  const floor=onFloor(p)
-  let cache=histories.get(p),boxes
+  const p=s.people[n],m=p.motor??={},j=p.joints||{}
+  let cache=histories.get(p),boxes=guardTrunk(s,p)
+  const floor=onFloor(p),f=frame(p)
   if(!cache||!dt){cache={};histories.set(p,cache)}
   for(const side of ['right','left']){
     const sign=side==='left'?-1:1,key=sign<0?'left':'hand',id=sign<0?p.heldLeft||p.brace&&p.held:p.held
@@ -301,6 +290,10 @@ export function solveHands(s,n,dt){
         const delta=sub(hint,last),distance=length(delta)
         hint=add(last,delta,Math.min(1,dt*2/(distance||1)))
       }
+      if(g&&!g.joint){
+        const q=f.torso(goal),rear=.42-.29*smooth((q.y+.12)/.45)
+        if(q.z< -rear){q.z=-rear;goal=add(f.chest,f.rotate(q));h.clipped='shoulder';m.limit='My '+side+' arm does not go further back.'}
+      }
       const reach=sub(goal,shoulder),d=length(reach)
       if(d>.58||d<.175){
         goal=add(shoulder,d>1e-8?scale(reach,1/d):v(0,-1),clamp(d,.175,.58))
@@ -322,6 +315,8 @@ export function solveHands(s,n,dt){
       const u=writing?smooth(action.t/.205):1-smooth((s.time-p.lower.at)/.31)
       h.nib=writingPose(p,writing?action:p.lower,u)
     }else if(h.nib)delete h.nib
+    if(grip?.pose.contact)h.contact=grip.pose.contact
+    else if(h.contact)delete h.contact
     const cradle=grip?.pose.up
     let lift=1
     if(cradle&&action&&(action.hand||'right')===side){
@@ -329,13 +324,19 @@ export function solveHands(s,n,dt){
       else if(['place','drop','throw','stow'].includes(action.op))lift=clamp((.55-action.t)/.22,0,1)
     }
     h.gripHeight=cradle&&id?((halfHeight[id]??0)+.005)*lift:0
-    const normal=h.nib?f.turn(h.nib.normal):h.keyNormal?f.turn(h.keyNormal):p.brace?v(-sign):cradle?directions.up:
+    const shove=action?.op==='push'&&busy&&!id?action.pressure||0:0
+    const salute=action?.op==='salute'&&busy&&!id?smooth(Math.min(action.t,1.5-action.t)/.59):0
+    if(salute)h.salute=salute
+    else if(h.salute)delete h.salute
+    h.pressing=shove
+    const normal=salute?arc(v(-sign),directions.forward,salute):shove?arc(v(-sign),directions.forward,shove):h.nib?f.turn(h.nib.normal):h.keyNormal?f.turn(h.keyNormal):p.brace?v(-sign):cradle?directions.up:
       arc(f.rotate(direction(g,j,side,sign)),directions.down,support)
     const handle=h.rung??(p.ride&&busy?1:null)
     const curl=h.nib?[.57,.46,.52,.47,.56]:grip?.pose.curl??g?.fingers??fingers.map((d,i)=>{
+      if(shove||salute)return relaxed[i]*(1-.87*Math.max(shove,salute))
       if(handle!=null)return .18+handle*(i===0?.58:.53)
       const angle=j[side+d[0].toUpperCase()+d.slice(1)]??j[side+'Hand']
-      return angle==null?relaxed[i]*(1-.88*support):clamp(angle/90,0,1)
+      return angle==null?(relaxed[i]+(i?.27:.17)*smooth((m.cycle?.elbow||0)/1.1))*(1-.88*support):clamp(angle/90,0,1)
     })
     const spread=g?.spread??grip?.pose.spread??.12
     // A moving world target is one continuous reach, including sampled
@@ -381,9 +382,11 @@ export function solveHands(s,n,dt){
     // Zero endpoint acceleration for a discrete cue and its return to rest.
     // Sampled world goals still carry their incoming velocity through keys.
     const path=!requested&&c.active?t*t*t*(10+t*(6*t-15)):u
-    let next=advance(c,goal,dt,t,path,route?f:null,g&&!requested)
+    const timing=g&&!requested?recorded(p.speaking?'emphasis':'raising',path,.19):path
+    let next=advance(c,goal,dt,t,timing,route?f:null,g&&!requested)
     c.aim=goal
     boxes??=obstacles(s,p)
+    if(g||pole||boxes.near)boxes.bodies??=neighbours(s,p)
     const test=hand=>contact(f,shoulder,hand,sign,boxes,null,hint)
     let hit=contact(f,shoulder,next,sign,boxes,h,hint)
     if(hit&&hint&&!contact(f,shoulder,next,sign,boxes)){
@@ -403,7 +406,15 @@ export function solveHands(s,n,dt){
           const mid=(lo+hi)/2
           if(test(blend(safe,next,mid)))hi=mid;else lo=mid
         }
-        next=blend(safe,next,lo)
+        const surface=blend(safe,next,lo)
+        // Keep the tangential component of the remaining travel. Accept
+        // each axis only if the whole chain still clears the obstacle.
+        for(const k of xyz){
+          const old=surface[k]
+          surface[k]=next[k]
+          if(test(surface))surface[k]=old
+        }
+        next=surface
       }
       h.blocked=h.clipped=hit
     }

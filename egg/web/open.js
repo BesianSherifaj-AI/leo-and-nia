@@ -1,3 +1,5 @@
+import {runPace} from './gait.js'
+import {minDuration} from './limits.js'
 import {pivot,stance,knob} from './eyepiece.js'
 import {typeHands} from './deskpose.js'
 import {jumpStart,jumpResult} from './movementReport.js'
@@ -20,7 +22,9 @@ import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
-export const openOps=['control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+import {placeCommand} from './plans.js'
+import {isLocked} from './locks.js'
+export const openOps=['editor','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -30,6 +34,7 @@ const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?clamp(Number(v
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)?{x:clamp(v.x,-land.edge,land.edge),z:clamp(v.z,-land.edge,land.edge),...(Number.isFinite(v.yaw)?{yaw:v.yaw}:{})}:null
 export function openStep(s,a){
   const step={op:a.op,target:'',amount:0}
+  if(a.op==='editor')step.cmd=a.cmd
   const to=point(a.to)||text(a.to??a.target,40);if(to)step.to=to
   if(typeof to==='string'&&s.people[to])step.target=to
   for(const [k,lo,hi] of [['near',0,12],['seconds',0,3600],['times',.1,50],['radius',.6,14],['power',0,100],['lift',0,60],['speed',.4,2.4],['yaw',-10,10]])if(a[k]!==undefined)step[k]=num(a[k],lo,hi,0)
@@ -125,6 +130,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
   const next=a.way.length===1&&last&&!meeting?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   p.yaw=wrap(p.yaw+clamp(dy,-dt*6,dt*6));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
+  if(speed>=3)speed=runPace(a,speed,d-(last&&a.way.length===1&&!meeting?near:0),dt)
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   if(k.move(s,n,(next.x-p.x)/d*step,(next.z-p.z)/d*step)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
@@ -160,6 +166,10 @@ function blend(p,from,to,f){
 const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
 
 export function open(s,n,p,a,dt,end,k){
+  if(a.op==='editor'){
+    const r=placeCommand(s,n,a.cmd);if(!r.hand)return end(r.ok,r.text)
+    Object.assign(a,{op:'forms',list:r.hand,make:r.make,plan:true})
+  }
   if(a.op==='control'){
     const {thing:id,part,value}=a,t=byId(s,id)
     const set=()=>bench.control(s,n,id,part,value)
@@ -311,6 +321,8 @@ export function open(s,n,p,a,dt,end,k){
         a.pose={joints:{...p.joints},crouch:p.crouch,yaw:p.yaw}
         if(f.jump&&!p.vy&&!p.air&&!p.seated){jumpStart(s,p,a);p.vy=3.2}
         a.goal=Object.fromEntries(Object.entries(f.joints).filter(([key])=>k.limits[key]).map(([key,v])=>[key,clamp(v,...k.limits[key])]))
+        for(const key of Object.keys({...p.joints,...a.goal}))if(k.limits[key])
+          f.time=Math.max(f.time,minDuration(key,(a.goal[key]||0)-(p.joints[key]||0)))
       }
       const u=ease(clamp((a.t-at)/f.time,0,1))
       blend(p,a.pose.joints,a.goal,u)
@@ -492,6 +504,7 @@ export function open(s,n,p,a,dt,end,k){
     case 'forms':{
       // Shapes go up one by one, and whoever builds walks along with them.
       a.limit=60+a.list.length*20;const i=a.i??=0,f=a.list[i]
+      if(!f&&a.plan){const m=s.grid.makes.find(m=>m.id===a.make);if(m){m.open=false;m.done=!a.why;s.heavy++}}
       if(!f)return end(!!a.ok||!a.why,(a.ok?'Put up '+a.ok+' of '+(a.count||a.ok)+' shapes':'No shape stands')+(a.why?'. '+a.why:''))
       a.count??=a.list.length
       const next=()=>{a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
@@ -518,7 +531,7 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'unform':{
       a.limit=20;if(a.t<.5){k.rest(p);p.hand=k.mix(p.hand,k.local(p,.2,1.2,.6),ease(a.t/.5));return}
-      const gone=a.ids.filter(id=>dropForm(s,id)).length;return end(gone>0,gone?'Took '+gone+' shapes away':'There was no such shape')
+      const gone=a.ids.filter(id=>dropForm(s,id,n)).length;return end(gone>0,gone?'Took '+gone+' shapes away':'There was no such shape')
     }
     case 'label':case 'store':case 'fetch':{
       // Writing on a sign, giving a program to a chip, and using a chest.
@@ -778,8 +791,8 @@ function landView(s,n,eye,az,alt,fov,goal){
   return (goal?'Looking at '+goal.name+'. ':'Looking over the land. ')+(dark?'It is dark, only outlines and lights can be seen. ':'')+(seen.length?'In the field of view: '+seen.slice(0,8).map(r=>r[1]).join('; '):'Only grass, trees and the horizon')+'.'
 }
 // ---------- Gadgets ----------
-const LIMIT=60
-function trim(s){while(s.things.length>LIMIT){const i=s.things.findIndex(t=>!t.rider&&!t.keep&&!Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(t.id)));if(i<0)return;removeThing(s,s.things[i].id)}}
+const LIMIT=400
+function trim(s){while(s.things.length>LIMIT){const i=s.things.findIndex(t=>!isLocked(s,t.id)&&!t.rider&&!t.keep&&!Object.values(s.people).some(p=>[p.held,p.heldLeft,p.belt,p.pocket].includes(t.id)));if(i<0)return;removeThing(s,s.things[i].id)}}
 export function removeThing(s,id){
   s.things=(s.things||[]).filter(t=>t.id!==id);delete s.items[id];s.thingRev=(s.thingRev||0)+1
   for(const p of Object.values(s.people)){for(const k of ['held','heldLeft','belt','pocket'])if(p[k]===id)p[k]=null;if(p.ride===id)p.ride=null}

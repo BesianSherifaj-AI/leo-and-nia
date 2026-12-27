@@ -1,6 +1,6 @@
 // A turn may be split into several engine actions. Only the author's last
 // turn can be reversed, and only if all affected cells still match.
-import {cell,put,place,dig,kinds,key,spot,canPlace,sound,dirs,TOP} from './grid.js'
+import {cellLock,cell,put,place,dig,kinds,key,spot,canPlace,sound,dirs,TOP} from './grid.js'
 import {blockLabel,resolveBlock} from './blockkit.js'
 import {hanging} from './forms.js'
 
@@ -35,6 +35,7 @@ export function undoTurn(s,n){
   const bag=s.people[n]?.bag||{}
   for(const [kind,v] of Object.entries(log.bag))if((bag[kind]||0)+v<0)fail('I no longer have the '+blockLabel(kind)+' needed to undo.')
   const rows=Object.entries(log.rows)
+  for(const [k] of rows){const why=cellLock(s,n,...spot(k));if(why)fail(why)}
   for(const [k,r] of rows){
     const c=s.grid.cells[k],reaction=kinds[c?.[0]]?.rules?.length
     if(!(reaction?same(c.slice(0,4),r.now?.slice(0,4)):same(c,r.now))||special(s,k))fail('The block at '+k+' changed since that turn.')
@@ -62,6 +63,7 @@ export function readBlock(s,r,step){
 }
 // Test before digging. A blocked nozzle must leave the original wall intact.
 export function printCell(s,job,[x,y,z,kind,dir,data]){
+  const lock=cellLock(s,job.by,x,y,z);if(lock)return lock
   const old=cell(s,x,y,z)
   if(!kind){if(old)dig(s,x,y,z);return ''}
   if(old?.[0]===kind)return ''
@@ -83,6 +85,7 @@ export function handTime(s,row,count){
 }
 export function placeByHand(s,n,a,row){
   const [x,y,z,kind,dir,data]=row,k=key(x,y,z),p=s.people[n],old=cell(s,x,y,z)
+  const lock=cellLock(s,n,x,y,z);if(lock)return lock
   const needs=kind&&(s.settings?.gather||kinds[kind].version)
   if(needs&&!(p.bag?.[kind]>0))return 'No '+blockLabel(kind)+' in my bag. Print and take it first.'
   if(!old&&!kind)return 'Nothing to remove at '+k
@@ -153,7 +156,7 @@ export function transformPart(s,n,site,cmd){
   if(!source.size)fail('That part is empty.')
   for(const [id,v] of Object.entries(need))if(!(s.people[n]?.bag?.[id]>=v))fail('Copy needs '+v+' '+blockLabel(id)+' in my bag.')
   const clear=op!=='copy',before=new Map(),changed=new Set([...(clear?source.keys():[]),...target.keys()])
-  for(const k of changed)before.set(k,s.grid.cells[k])
+  for(const k of changed){const why=cellLock(s,n,...spot(k));if(why)fail(why);before.set(k,s.grid.cells[k])}
   // Check a private sparse overlay first. A failed edit must not fire observers.
   const cells={...s.grid.cells},test={...s,grid:{...s.grid,cells}}
   if(clear)for(const k of source.keys())delete cells[k]

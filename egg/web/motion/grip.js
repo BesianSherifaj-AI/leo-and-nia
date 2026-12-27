@@ -33,7 +33,8 @@ export function gripFor(type,span){
   // flat face, and keep some opposition even at the extremes of size.
   const adjust=Math.max(-.24,Math.min(.23,(base.span-span)*(base.up?1.45:4)))
   const curl=base.curl.map((x,i)=>Math.max(.04,Math.min(.95,x+adjust*(i?1:.58))))
-  return {...base,curl,spread:Math.max(.02,Math.min(.85,base.spread-adjust*.53))}
+  const contact=['cup','ball','handle','lever','tool','spoon','spray'].includes(name)?span:0
+  return {...base,curl,contact,spread:Math.max(.02,Math.min(.85,base.spread-adjust*.53))}
 }
 
 export function grasp(s,id,a,side,p){

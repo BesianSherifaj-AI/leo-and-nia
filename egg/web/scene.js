@@ -9,6 +9,7 @@ import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
 import {gazeAngles} from './express.js';
+import {captureField} from './sight.js';
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
 import {createDecor} from './decor.js';
@@ -899,7 +900,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
     // The opaque backdrop hides the room. Leave the open-air shot and eye cameras intact.
     const screened=free&&shot.kind==='Stage'&&s.stage?.active&&s.stage.backdrop!=='open';
-    if(decor)decor.room.visible=!practice&&!scoped&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
+    // Keep the nested desk lights in the render list when switching to the lens.
+    if(decor)decor.room.visible=!practice&&!screened;for(const o of [bench,table,skylight,plants,fixtures,tray])if(o)o.visible=!scoped&&!practice&&!screened;
     const who=chosen==='Walk'?'You':chosen,own=s.people[who]&&!s.people[who].away;
     const orbit=!top&&!own||free;
     const main=s.people.Leo||Object.values(s.people)[0];
@@ -970,7 +972,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
       const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
-      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name;
+      root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device';
       bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});
       if(blocks)shadow.visible=false;
       tag.visible=!practice&&!capture&&(top||orbit)&&!blocks&&s.show?.names!==false&&!(free&&(options.tags===false||shot.kind==='Valley'||shot.kind==='Stage'));
@@ -1102,12 +1104,15 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     // Through the telescope the picture is round and shows exactly the chosen field.
     const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
-      const camera=view(s,as,512/360,true);
+      const camera=view(s,as,512/360,tags?.optic?'device':true);
+      const peer=me.face?.gaze?.peer,at=peer&&bodies?.eyes(peer,vec());
+      if(at&&!scope)camera.lookAt(at);
       weather.update(s,0);
       light.set({s,focus,closed,practice:practiceOnly||s.practiceRoom,lens:!!scope});
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
       return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>{
+        if(tags?.view&&(!scope||tags.view==='telescope'))return captureField(gl,scene,picture,camera,tags,frame,keep);
         picture.render(scene,camera,1/60,frame);
         gl.readRenderTargetPixels(frame,0,0,512,360,buffer);
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
@@ -1153,12 +1158,12 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const [name,avatar] of Object.entries(people))if(avatar.root.visible&&bodies?.ready(name)){
       avatar.update(latest.people[name],heard?.(name));avatar.root.updateMatrixWorld(true);
     }
-    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&!m.isInstancedMesh)&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
+    scene.traverseVisible(m=>{if(!m.isSkinnedMesh&&(m.isSprite&&m.userData.name||m.isMesh&&(!m.isInstancedMesh||m.userData.thingIds))&&m.material!==shadeMat&&m.material!==ringMat&&m.material!==ghostMat&&!m.userData.sky)candidates.push(m)});
     const first=relief.during(displayedOwner,lastCam,displayedVariant,()=>ray.intersectObjects(candidates,false)[0]);
     if(first&&(!under||under.kind==='ground'||first.distance<under.far)){
       const o=first.object,data=o.userData;
       if(data.name&&people[data.name])return {kind:'resident',name:data.name,point:first.point};
-      if(data.thing)return {kind:'thing',id:data.thing,point:first.point,next:under?.next};
+      if(data.thing||data.thingIds)return {kind:'thing',id:data.thing||data.thingIds[first.instanceId],point:first.point,next:under?.next};
       for(const [id,{g}] of Object.entries(objects)){let q=o;while(q&&q!==g)q=q.parent;if(q)return {kind:'item',id,point:first.point,next:under?.next}}
       if(data.board)return {kind:'board',id:data.board,uv:first.uv,point:first.point};
       if(under?.kind==='ground'&&first.point.y>.12)return {kind:'scenery',point:under.point,next:under.next};
@@ -1215,6 +1220,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     disposeMaterials();picture.dispose();
   }
   return {render,capture,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+    prepareEyes:gather,
     setQuality(ratio,pixels,shadow){
       if(typeof ratio==='string')picture.setQuality(ratio);
       else{

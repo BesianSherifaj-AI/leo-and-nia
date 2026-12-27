@@ -52,6 +52,7 @@ Block x east and z south 0..63, y up 0..39. fill, sphere, cylinder, shape and ch
 
 def program(app):
     """Desktop commands work from any window. Detail follows the open one."""
+    from ability_machine import MENU
     python, _, more = CODE.partition("A picture uses ")
     screen, _, design = more.partition("Design example:")
     guides = {
@@ -59,7 +60,7 @@ def program(app):
         "code": python + 'Run with do "run" and program, then check output. Save does not run. A successful run can be followed by leave.',
         "games": "Python picture and key input. Use do run with program. A picture uses " + screen,
         "printer": "Building in Python. Use do build it with program. Design example:" + design,
-        "workshop": "This is the live machine editor. Write a sheet or ops directly. Reopening this window changes nothing.",
+        "workshop": MENU + " This is the live machine editor. Write a sheet or ops directly. Reopening this window changes nothing.",
         "files": "Use open a file with name to see or run its source. Saving a file keeps it between sessions.",
         "blocks": "This window displays the block library. To design, print, collect and place a custom block, leave and start outside build.",
         "notes": "Use open app, name notes and program for the note text.",
