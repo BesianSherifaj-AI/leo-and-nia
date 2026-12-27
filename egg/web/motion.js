@@ -1,3 +1,4 @@
+import {resumeTargets,shiftShoe} from './motion/targets.js'
 import {trunkPose,spineAngle,supportedHeight,separateRoll} from './motion/posture.js'
 import {Vector3,Quaternion,Euler} from './vendor/three.module.min.js'
 import {createBeaters,createSpoon} from './motion/props.js'
@@ -60,7 +61,8 @@ function makeLeg(body,sign,bind){
   const deg=Math.PI/180
   const heel=mark(marks?.['heel'+k],sole),fore=rest[ball.name].p
   const pad=mark(marks?.['ball'+k],V()),height=V()
-  let floorY
+  let floorY,clearance
+  const stop=V()
   function placeAnkle(){
     relative.copy(bind[knee.name]).multiply(delta.copy(shinQ).invert()).multiply(nominal).multiply(invFoot)
     ankleAngles.setFromQuaternion(relative,'YXZ')
@@ -88,7 +90,8 @@ function makeLeg(body,sign,bind){
     q.premultiply(delta.setFromUnitVectors(tmp,target.normalize()))
   }
   return {
-    socket,bend,
+    socket,bend,side,
+    get clearance(){return clearance},stop,
     prepare(p,toLocal,hipQ,origin){
       const f=p.feet?.[side],roll=f?.roll||0
       yawQ.setFromAxisAngle(Y,p.yaw-(f?.yaw??p.yaw))
@@ -97,6 +100,7 @@ function makeLeg(body,sign,bind){
       else ankle.set(.103*sign,0,-.012)
       const transfer=separateRoll(p)
       floorY=!transfer||!f||f.slope||p.ride||p.air?-Infinity:ankle.y+(f.pivot||0)*Math.sin(roll)/(body.root.scale.x||1)
+      clearance=0
       contact.copy(ankle);nominal.copy(footQ)
       ankle.sub(tmp.copy(sole).applyQuaternion(footQ))
       toeQ.copy(yawQ).multiply(delta.setFromAxisAngle(X,Math.max(f?.slope||0,roll))).multiply(bind[ball.name])
@@ -119,7 +123,12 @@ function makeLeg(body,sign,bind){
       const heading=-(p.motor?.approach?.yaw||0)
       const angle=p.yaw-(p.feet?.[side]?.yaw??p.yaw)-heading
       const travel=p.action?.op==='blocks'?.42:.72
-      const swivel=clamp(Math.atan2(Math.sin(angle),Math.cos(angle))*.65,-travel,travel)
+      // Turn over a loaded, deeply bent knee from the hips. A wide
+      // swing of the knee about the planted ankle strains the pivot.
+      // A backwards heading has no preferred swivel. Fade through the
+      // centre instead of flipping the knee at the angle wrap.
+      const offsetAngle=Math.atan2(Math.sin(angle),Math.max(.07,Math.cos(angle)))
+      const swivel=clamp(offsetAngle*(p.action?.op==='blocks'?.30:.65),-travel,travel)
       planeQ.setFromAxisAngle(Y,heading+swivel-sign*out)
       pole.set(sign*.045,0,-1).applyQuaternion(planeQ)
       pole.addScaledVector(axis,-pole.dot(axis))
@@ -159,6 +168,12 @@ function makeLeg(body,sign,bind){
       // The ankle centre moves around a planted shoe as the shin flexes.
       // Re-solve from that centre instead of rotating a solved foot loose.
       if(iteration<3&&placeAnkle())return this.pose(p,toLocal,hipQ,origin,dt,iteration+1)
+      if(floorY!==-Infinity){
+        const low=Math.min(height.copy(heel).applyQuaternion(footQ).y,
+          height.copy(fore).applyQuaternion(footQ).y+height.copy(pad).applyQuaternion(toeQ).y)
+        clearance=Math.max(0,floorY-low+height.copy(sole).applyQuaternion(footQ).y-contact.y)
+      }
+      stop.copy(axis).multiplyScalar(d-length)
       previous.copy(pole)
       previousAxis.copy(axis)
       hip.quaternion.copy(hipQ).invert().multiply(thighQ)
@@ -195,9 +210,10 @@ export function createMotion(body,{defer=false}={}){
   const parentInv=parent.getWorldQuaternion(Q()).premultiply(rootInv).invert()
   const legs=[makeLeg(body,-1,bind),makeLeg(body,1,bind)],arms=createArms(body,legs),support=floorSupport(body)
   const limit=createJointPass(body)
-  let previousTime,session,elapsed,framePose
+  let previousTime,session,elapsed,framePose,input
   function finish(p,info){
     limit(elapsed,info.s?.session,framePose||p,'distal')
+    if(framePose!==input){input.hand=framePose.hand;input.left=framePose.left}
     arms.contacts?.(p)
     limit(elapsed,info.s?.session,framePose||p,'digits')
     beaters(p);spoon(p)
@@ -232,6 +248,8 @@ export function createMotion(body,{defer=false}={}){
   let scale=1,breath=firm?1.8:0,volume=0,depth=.5,rate=.5
   function toLocal(v,w){return v.copy(w).sub(root.position).applyQuaternion(local).multiplyScalar(1/scale)}
   function update(p,info={}){
+    resumeTargets(p)
+    input=p
     const now=info.s?.time,world=info.s?.session
     const delta=world===session?now-previousTime:NaN
     previousTime=now;session=world
@@ -294,7 +312,18 @@ export function createMotion(body,{defer=false}={}){
         for(const leg of legs)leg.pose(p,toLocal,hipQ,origin,dt)
       }
     }
+    for(const leg of legs){
+      const f=p.feet?.[leg.side]
+      if(!f||leg.clearance<.00001&&(f.support===1||leg.stop.lengthSq()<1e-10))continue
+      const lift=leg.clearance*scale
+      // Re-plan the ankle goal from the constrained rocker and reach,
+      // leaving both horizontal axes pinned for a loaded sole.
+      tmp.set(0,0,0)
+      if(f.support!==1)tmp.copy(leg.stop).multiplyScalar(scale).applyQuaternion(root.quaternion)
+      shiftShoe(p,leg.side,tmp.x,tmp.y+lift,tmp.z,lift)
+    }
     limit(elapsed,world,p,'base')
+    if(input!==p)input.feet=p.feet
     spine[2].updateWorldMatrix(true,false)
     arms.update(p,{dt})
     if(!defer){

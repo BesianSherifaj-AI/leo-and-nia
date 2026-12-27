@@ -53,6 +53,8 @@ export const jointRange=range
 // Legacy controls keep their slower practice speeds. The physical envelope
 // is shared by scored moves, direct poses and the fitted skeleton.
 import {jointLimits as controls,jointTarget as controlTarget,driveAngle as driveControl} from './limits.js'
+import {shiftShoe} from './motion/targets.js'
+import {contactChains} from './motion/reach.js'
 import {createClearance} from './motion/clearance.js'
 const axes={}
 for(const side of ['left','right']){
@@ -219,7 +221,7 @@ export function createJointPass(body){
   const error=vec(),point=vec(),delta=vec()
   function support(p){
     if(!p?.feet||!pelvis||p.air||p.ride)return
-    let count=0,rise=-Infinity
+    let count=0,rise=-Infinity,rock=0
     error.set(0,0,0)
     for(const {side,bone,mark,marks} of soles){
       const f=p.feet[side]
@@ -230,12 +232,14 @@ export function createJointPass(body){
       if(!Number.isFinite(delta.lengthSq()))continue
       error.add(delta);count++
       if(f.slope||!marks.length)continue
-      const floor=f.y+(f.pivot||0)*Math.sin(f.roll||0)
+      const floor=f.y-(f.lift||0)+(f.pivot||0)*Math.sin(f.roll||0)
+      const contact=point.y
       rise=Math.max(rise,floor-point.y)
       let previous=bone
       for(const {link,at} of marks){
         if(link!==previous){link.updateWorldMatrix(false,false);previous=link}
         rise=Math.max(rise,floor-point.copy(at).applyMatrix4(link.matrixWorld).y)
+        rock=Math.max(rock,contact-point.y+floor-f.y)
       }
     }
     if(!count)return
@@ -245,11 +249,22 @@ export function createJointPass(body){
     // Translate the whole articulated chain to its loaded contact. During
     // double support the equal-weight solution minimizes both sole errors.
     pelvis.parent.getWorldQuaternion(inv).invert()
+    for(const {side} of soles){
+      const f=p.feet[side]
+      if(!f)continue
+      // Rock over the metatarsals without moving a loaded footprint.
+      // Only the airborne foot travels with the compensating hip motion.
+      if(f.support===1){
+        if(rock>.0001)shiftShoe(p,side,0,rock,0,rock)
+      }else shiftShoe(p,side,error.x/count,error.y/count,error.z/count)
+    }
     pelvis.position.add(error.applyQuaternion(inv).multiplyScalar(1/(count*root.scale.x)))
   }
   // Place the shoulder after the forearm has used its own rotation budget.
   distal.sort((a,b)=>Number(a.spec===adultJoints.shoulder)-Number(b.spec===adultJoints.shoulder))
   const phases={base,distal,digits,all:[...base,...distal,...digits]}
+  const byName=Object.fromEntries(phases.all.map(j=>[j.name,j]))
+  const contacts=contactChains(body,byName,shoulderExtension,adultJoints.forearm.y)
   let ready=false,session,previousDt=0
   return (dt,world,p,phase='all')=>{
     if(world!=null&&session!==world){session=world;ready=false;previousDt=0}
@@ -268,6 +283,8 @@ export function createJointPass(body){
       const length=target.lengthSq()
       if(!Number.isFinite(length)||length<1e-9)target.copy(j.last)
       else if(Math.abs(length-1)>1e-10)target.normalize()
+      if(j.want)j.want.copy(target)
+      if(j.old){j.old.copy(j.last);j.rate.set(j.x,j.y,j.z)}
       if(j.upper||j.distal){
         const dt=ready?step:0,a=j.accel*.78
         const spec=j.spec
@@ -292,6 +309,7 @@ export function createJointPass(body){
       j.last.copy(target)
     }
     if(phase==='base'||phase==='all')support(p)
+    if(ready&&(phase==='base'||phase==='distal'))contacts(p,phase,step,budget,project)
     if(phase==='base'||phase==='distal')return
     if(step)previousDt=step
     ready=true

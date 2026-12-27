@@ -502,7 +502,7 @@ function blocked(s,n,x,z,y,ghost){
     const p=s.people[n]
     // A standing artist can bring their hips to the shallow tray edge.
     // Once there, the ordinary route can move back out again.
-    if(frame||!(p?.action?.atTray&&z>=p.action.atTray-1e-7||p?.z>=highBoardStance-1e-7&&z>=p.z-1e-7))return 'tray'
+    if(frame||!(p?.action?.atTray&&z>=p.action.atTray-1e-7||p?.z>=highBoardStance-.06-1e-7&&z>=p.z-1e-7))return 'tray'
   }
   const table=surfaces.table
   if(!s.practiceRoom&&table&&Math.abs(x-table.x)<table.rx+.26&&Math.abs(z-table.z)<table.rz+.26&&y<table.top-.01)return 'table'
@@ -1164,7 +1164,8 @@ function act(s,n,p,dt){
       }
       // Compress and extend while grounded. Leave the ballistic arc unchanged.
       const t=clamp(a.t/.178,0,1)
-      p.crouch=a.bend+Math.min(.134,.8-a.bend)*Math.sin(pi*t)**2
+      a.launch=t
+      p.crouch=a.bend+Math.min(.049,.8-a.bend)*Math.sin(pi*t)**2
       rest(p)
       if(t===1){p.crouch=a.bend;jumpStart(s,p,a);p.vy=a.how==='high'?6.85:3.95;a.started=true}
     }else{
@@ -1620,13 +1621,20 @@ function ink(s,n,p,a,dt,end){
   const mark=pos((uv[0]-.5)*4,2.65-uv[1]*2,-4.10)
   const writing=op==='draw'
   const leadX=(lead[0]-.5)*4,leadY=2.65-lead[1]*2
-  const oldLift=a.tipLift||0,oldRise=a.toolRise||0
+  const look=s.cast?.[n]?.look
+  const height=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
+  const short=clamp((1.8-height)/.12,0,1)
+  // Pick the grip before the stroke. Keep a raised marker in the same
+  // tripod between adjacent strokes until the hand goes back to rest.
+  if(writing&&a.gripUpright==null)
+    a.gripUpright=!!p.motor?.right?.nib?.upright||a.points.some(([,v])=>2.65-2*v>1.70+.1*(height-1.74))
+  const upright=writing&&a.gripUpright
+  const gripLift=upright?.56-.04*short:0
+  const oldLift=a.tipLift??gripLift,oldRise=a.toolRise||0
   if(!a.lostContact){
     if(writing){
-      const look=s.cast?.[n]?.look
-      const stature=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
-      const short=frame?0:clamp((1.8-stature)/.12,0,1)
-      const lift=.96*ease(clamp((mark.y-1.82+.16*short)/(.25+.04*short),0,1))
+      if(upright)a.gripShort=short
+      const lift=upright?gripLift+(.96-gripLift)*ease(clamp((mark.y-1.82+.16*short)/(.25+.04*short),0,1)):0
       a.tipLift=lift+(oldLift-lift)*Math.exp(-dt*21)
     }
     if(op==='erase')a.toolRise=.085+.058*ease(clamp((mark.y-1.76)/.26,0,1))
@@ -1637,8 +1645,9 @@ function ink(s,n,p,a,dt,end){
   const palm=lift||rise?pos(mark.x,mark.y-markerHeight(lift)-rise,mark.z+markerReach(lift)-.15):mark
   const scale=s.cast?.[n]?.look?.size||1
   const high=clamp((Math.max(leadY,a.prev?from.y:mark.y)-1.67*scale)/(.31*scale),0,1)
-  const nearStance=frame?highBoardStance-.04:highBoardStance
-  a.atTray=high||p.z<-3.46&&a.prev?boardStance+(nearStance-boardStance)*high:null
+  const nearStance=frame?highBoardStance-.04:highBoardStance-(upright?.06:0)
+  const baseStance=boardStance-(upright?.055*short:0)
+  a.atTray=upright||high||p.z<-3.46&&a.prev?baseStance+(nearStance-baseStance)*high:null
   const target=frame?{...palm,...toWorld(frame,palm.x,palm.z)}:palm
   const offer=()=>{
     a.inkTarget=mark;a.inkUV=uv;a.inkWorldTarget=target;a.inkWaypoint=uv===waypoint;a.inkGoalY=mark.y
@@ -1655,7 +1664,7 @@ function ink(s,n,p,a,dt,end){
     const rate=(1-.50*high)*(writing?1:1.1)
     const start=lift===oldLift&&rise===oldRise?from:pos(from.x,from.y+markerHeight(oldLift)-markerHeight(lift)+oldRise-rise,from.z+markerReach(lift)-markerReach(oldLift))
     const distance=gap(start,palm),corner=uv===waypoint&&a.index>0
-    const travel=Math.min(handDt*rate,dt*(1.38-.68*high),corner?dt*Math.sqrt(18*distance):Infinity)
+    const travel=Math.min(handDt*rate,dt*(upright?1.10-.4*high:1.38-.68*high),corner?dt*Math.sqrt(18*distance):Infinity)
     p.hand=mix(start,palm,travel/Math.max(.001,distance))
     p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
     p.pitch=Math.atan2(mark.y-(1.6-p.crouch),.86)
@@ -1666,14 +1675,16 @@ function ink(s,n,p,a,dt,end){
   const targetX=Math.abs(centre-p.x)<(writing?.025:.095)?p.x:centre,shift=clamp(targetX-p.x,-walkDt*1.25,walkDt*1.25)
   if(Math.abs(shift)>.001){const moved=shift2(shift);if(!moved)return moved===null?undefined:fail(p.touch)}
   // High marks use a closer standing stance, leaving room in front of the tray.
-  const look=s.cast?.[n]?.look
-  const height=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
   const stance=a.atTray??(writing?-3.455:-3.39-clamp((1.80-height)*.55,0,.065))
   const step=clamp(stance-p.z,-walkDt,walkDt)
   if(Math.abs(step)>.0001&&!move(s,n,0,step))return fail(p.touch)
-  p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
-  p.pitch=Math.atan2(mark.y-(1.6-p.crouch),.86)
+  p.yaw=0
   const walking=Math.abs(targetX-p.x)>.04||Math.abs(p.z-stance)>.01
+  // Finish a long sidestep upright. Lower into the target stance over the
+  // last part of the approach so the pen does not pass through the shoulder.
+  const settling=1-ease(clamp((Math.abs(targetX-p.x)-.04)/.30,0,1))
+  p.crouch+=clamp(clamp(1.05-mark.y,0,.66)*settling-p.crouch,-dt*2,dt*2)
+  p.pitch+=clamp(Math.atan2(mark.y-(1.6-p.crouch),.86)-p.pitch,-dt*3,dt*3)
   const dest=walking?local(p,.24,writing?1.36:1.15,.4):palm
   if(writing)a.reachTime=walking?0:Math.min(.19,(a.reachTime||0)+dt)
   // Brake before the tip touches the board. The first stroke may run
@@ -1698,7 +1709,7 @@ function sampleInk(s,n,p,a,dt){
   const end=(ok,why)=>{
     const origin=p.hand,bend=p.crouch
     finish(s,n,ok,why)
-    p.lower={origin,bend,at:s.time,writing:a.op==='draw',board:true,turned:!!stand,tipLift:a.tipLift};p.hand=origin
+    p.lower={origin,bend,at:s.time,writing:a.op==='draw',board:true,turned:!!stand,tipLift:a.tipLift,gripShort:a.gripShort};p.hand=origin
   }
   const gapCm=100*miss
   a.contactWait=reached||!(p.motor?.right?.reachGap>.002)?0:(a.contactWait||0)+dt
@@ -2081,16 +2092,25 @@ export function tick(s,seconds,stage){
       }
       if(p.lower&&!p.fall){
         const board=p.lower.writing||p.lower.nib==='front'
-        const t=clamp((s.time-p.lower.at)/(board?.52:p.lower.placing?.64:.36),0,1)
+        const next=p.queue[0],ready=board&&next?.op==='draw'&&!next.strokes&&next.target==='board'
+        const nextX=ready&&next.points?.[0]?(next.points[0][0]-.5)*4:null
+        const transfer=nextX!==null&&Math.abs(nextX-p.lower.origin.x)>.72
+        const t=clamp((s.time-p.lower.at)/(transfer?.67:board?.52:p.lower.placing?.64:.36),0,1)
         if(p.lower.bend!=null){
           const u=p.lower.building||p.lower.placing?ease5(t):t
           p.crouch=p.lower.bend*(1-u)+(p.lower.returnBend||0)*u
         }
         rest(p)
         // During a chosen series keep the marker up between lines.
-        const next=p.queue[0]
-        const ready=p.lower.writing&&next?.op==='draw'&&!next.strokes&&next.target==='board'
-        p.hand=mix(p.lower.origin,ready?local(p,.24,1.36,.4):p.hand,ease(t))
+        const withdraw=transfer?.105:Math.min(.4,p.z+4.23-markerReach(p.lower.tipLift))
+        const goal=ready?local(p,.24,transfer?1.19:1.36,withdraw):p.hand
+        p.hand=mix(p.lower.origin,goal,transfer?ease(clamp((t-.12)/.88,0,1)):ease(t))
+        if(transfer){
+          // Lead with the downward motion and arc past the shoulder
+          // before retracting the tool for a long sidestep.
+          p.hand.y=p.lower.origin.y+(goal.y-p.lower.origin.y)*ease(clamp(t/.71,0,1))
+          p.hand=offset(p.hand,p.yaw,-.045*Math.sin(Math.PI*t)**2,0,0)
+        }
         if(p.lower.follow)p.hand=offset(p.hand,p.yaw,-.10*Math.sin(pi*t),-.07*Math.sin(pi*t),.10*Math.sin(pi*t))
         if(t===1)delete p.lower
       }

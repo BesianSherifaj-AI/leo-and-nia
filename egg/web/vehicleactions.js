@@ -1,4 +1,4 @@
-import {keepOut,relative,spec,seatX,seatZ,seatPose,vehicleTool} from './vehicle.js'
+import {keepOut,relative,spec,seatX,seatZ,seatPose,seatHands,vehicleTool} from './vehicle.js'
 import {roadTool,firstRoads} from './roads.js'
 import {ponds,trees,treeHidden} from './places.js'
 import {plan,straight,zone} from './nav.js'
@@ -46,9 +46,10 @@ export function board(s,n,p,a,t,dt,end,k,walk){
   if(!a.begin){
     if(t.vehicle==='boat'&&dist(at,t)>2.34)return fail('Bring the boat alongside the bank first.')
     if(!exit){
-      const arrived=walk(s,n,p,a,at,.21,dt,k)
+      const arrived=walk(s,n,p,a,at,.21,dt,k,1.15)
       if(!arrived)return arrived===false?fail('Cannot reach the door.'):undefined
     }else if(k.blocked(s,n,at.x,at.z,0))return fail('The exit is blocked.')
+    if(m.cabin&&!exit)a.handFrom={hand:p.hand,left:p.left}
     a.begin=a.t;a.from=exit?at:{x:p.x,z:p.z};t.boarding=n
     t.doors??={};t.belts??={}
   }
@@ -62,8 +63,25 @@ export function board(s,n,p,a,t,dt,end,k,walk){
   if(b>.02){p.ride=t.id;t[slot]=n}
   k.rest(p)
   const hand=side<0?'hand':'left'
-  if(m.cabin&&b<1)p[hand]={...relative(t,side*(m.width*.5+.51*t.doors[side]),seatZ(m)+.37),y:m.hip+.29}
+  if(!exit)a.handReady=!m.cabin||elapsed>.24
   if(b===1)seatPose(t,p,side,k)
+  else if(m.cabin){
+    const handle={...relative(t,side*(m.width*.5+.51*t.doors[side]),seatZ(m)+.37),y:m.hip+.29}
+    if(exit)p[hand]=handle
+    else{
+      // Release the handle into a bent arm before turning the hips
+      // into the seat. Reach for the wheel from in front of the chest.
+      const from=a.handFrom??={hand:p.hand,left:p.left}
+      const entry=ease(elapsed/.45),release=ease((b+.22)/.50),seated=ease((b-.6)/.4)
+      const aim={}
+      seatHands(t,side,aim,m)
+      for(const key of ['hand','left']){
+        const tucked=k.local(p,key==='hand'?.25:-.25,1.04,.25)
+        const grip=key===hand?k.mix(handle,tucked,release):tucked
+        p[key]=k.mix(from[key],k.mix(grip,aim[key],seated),entry)
+      }
+    }
+  }
   if(elapsed<duration)return
   t.boarding=null
   if(exit){t[slot]=null;p.ride=null;delete p.pedals;p.crouch=0;p.y=0;k.rest(p)}

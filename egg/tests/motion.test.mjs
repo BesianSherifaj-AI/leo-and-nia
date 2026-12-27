@@ -10,6 +10,7 @@ import {createWorld,enqueue,tick,snapPose} from '../web/engine.js'
 import {between} from '../web/remote.js'
 import {stepFeet} from '../web/stride.js'
 import {put} from '../web/grid.js'
+import {startRoads} from '../web/vehicle.js'
 
 const from=process.argv[2]?pathToFileURL(process.argv[2].replace(/[\\/]?$/,'/')):undefined
 const frame=1/60
@@ -252,15 +253,24 @@ test('legacy saves, a teleport and a moving seat rebase world contacts',async()=
   delete p.motor;delete p.feet;delete p.gait
   tick(s,frame)
   assert.ok(p.motor.right&&p.feet.right.support===1)
-  Object.assign(p,{x:3,z:2.7,yaw:Math.PI/2});snapPose(s,'Leo')
+  s.open=true;startRoads(s)
+  Object.assign(p,{x:-3,z:30,yaw:0});snapPose(s,'Leo')
   r.update(p,1)
   assert.ok(Math.abs(p.hand.x-p.x)<.5)
-  p.ride='test';p.crouch=.45
-  for(let i=0;i<12;i++){
-    p.x+=.12;stepFeet(s,'Leo',0)
-    p.hand={x:p.x+.42,y:.85,z:p.z+.18};p.left={x:p.x+.42,y:.85,z:p.z-.18}
-    r.update(p,2+i*frame)
-    assert.equal(p.feet.right.support,0);assert.ok(p.feet.right.x>p.x+.36)
+  // Use the car's actual boarding, wheel, and pedal paths. Spawning a
+  // seat pose in one frame would move its wrists and ankles over 50 cm.
+  const car=s.things.find(t=>t.vehicle),start=car.z
+  enqueue(s,'Leo',[{op:'ride',id:car.id},{op:'drive',to:{x:0,z:43},kmh:6}])
+  let moved=0
+  for(let i=0;i<1200&&moved<.65;i++){
+    tick(s,frame);r.update(p,s.time)
+    if(p.ride&&p.action?.op==='drive'){
+      moved=Math.abs(car.z-start)
+      const f=p.feet.right,front=(f.x-p.x)*Math.sin(p.yaw)-(f.z-p.z)*Math.cos(p.yaw)
+      assert.equal(f.support,0)
+      assert.ok(front>.36)
+    }
   }
+  assert.ok(moved>=.65&&p.ride===car.id&&car.rider==='Leo',p.touch)
   check(r.errors,'seat and teleport')
 })
