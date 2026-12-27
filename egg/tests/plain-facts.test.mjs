@@ -724,3 +724,15 @@ test('help in the workshop lists every part and explains one, a loose lever is c
   assert.match(untouched(thing([])),/l is wired to no other part, so moving it does nothing yet\..*wire l\.out m\.in; test; save; build/)
   assert.match(untouched(thing([{a:'l.out',b:'m.in'}])),/l is still at 0 until moved/)
 })
+test('a part takes its wires along, the same hose twice is one hose, and + adds before the test',()=>{
+  const told=[],ops=t=>{told.length=0;return sheet(lines(t),null,{},told)},start='new assembly v; add t tank; add p pump; add b battery; '
+  assert.equal(ops(start+'wire t.out p.in; fit t.out p.in; fit t.outlet p.inlet').filter(q=>q.op==='connect').length,1)
+  const gone=ops(start+'power b p; wire t.out p.in; remove p; test')
+  assert.deepEqual(gone.slice(-5).map(q=>q.op),['disconnect','disconnect','disconnect','remove','test']);assert.match(told.join(' '),/Removed p with its connections b\.plus to p\.plus, b\.minus to p\.minus, t\.outlet to p\.inlet/)
+  assert.deepEqual(lines('revise; + add b battery; + power b m; + stand',['new assembly v','add m motor','test','save','build']),['new assembly v','add m motor','add b battery','power b m','stand','test','save','build'])
+  assert.deepEqual(lines('revise; + test',['new assembly v']),['new assembly v','test'])
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:'help sprinkler'}]}}),{request:{do:'open app',name:'workshop',program:'help sprinkler'}})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:start+'power b p; wire t.out p.in; remove p; save'}]});assert.ok(r.ok,r.text)
+  assert.deepEqual([s.work.drafts.Leo.data.parts.length,s.work.drafts.Leo.data.links.length],[2,0])
+})

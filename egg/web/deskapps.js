@@ -83,10 +83,14 @@ export function openApp(s,by,app,body=''){
 function dispatch(s,by,p,app,body){
   const literal=body.startsWith('/')
   let input=literal?body.slice(1):body
-  const about=app==='workshop'?workshopHelp(input):''
-  if(about)input=''
+  let about=app==='workshop'?workshopHelp(input):''
+  if(about){
+    // Help covers nothing up, the refused sheet stays readable below it.
+    about+='\n'+glance(s,by,p,app,null,'help')+' '+guide(app)
+    input=''
+  }
   if(guides.test(input.trim())||!literal&&!input.trim())input=''
-  else if(literal&&!input.trim())throw Error('Missing desktop command.')
+  else if(literal&&!about&&!input.trim())throw Error('Missing desktop command.')
   const [op,arg]=split(input)
   if(s.pc.off&&input!=='power on')throw Error('Computer off. Use home → power on.')
   const program=op==='open'&&(['code','games'].includes(app)||app==='files'&&Object.hasOwn(s.files||{},arg)&&!find(p,[p.folder,arg].filter(Boolean).join('/')))

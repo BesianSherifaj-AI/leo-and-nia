@@ -70,7 +70,14 @@ export function lines(text,previous){
       if(edit==='revise')continue
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
       if(!m){next.push(edit);continue}
-      const index=m[1]==='+'?next.length:Number(m[1])-1
+      // A line added with + goes before the closing test, save and build.
+      if(m[1]==='+'){
+        let end=next.length
+        const closing=/^(?:test|save|build)\b/i
+        if(!closing.test(m[2]))while(end&&closing.test(next[end-1]))end--
+        next.splice(end,0,m[2]);continue
+      }
+      const index=Number(m[1])-1
       if(index<0)throw Error('Unknown line '+m[1])
       // A number behind the last line continues the sheet.
       if(index>next.length){if(m[2])next.push(m[2]);continue}
@@ -174,6 +181,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
       return same.length===1?id+'.'+same[0]:name
     }
     a=hose(a,x,y);b=hose(b,y,x);x=pin(a);y=pin(b)
+    if(links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a))return
     if((x.type==='signal'||y.type==='signal')&&(x.type!==y.type||x.dir===y.dir)&&!highInput(x,y)&&!highInput(y,x))
       throw Error(a+' ('+x.type+' '+x.dir+') cannot connect to '+b+' ('+y.type+' '+y.dir+'). Signals need one output and one input.')
     for(const [name,port] of [[a,x],[b,y]]){
@@ -427,7 +435,11 @@ export function sheet(rows,initial,shelf={},notices=[]){
         connect(a,b)
       }else if(op==='remove'){
         const id=word(),attached=links.filter(l=>l.a.startsWith(id+'.')||l.b.startsWith(id+'.'))
-        if(attached.length)throw Error('Use disconnect '+id+' first. Still connected: '+attached.slice(0,5).map(l=>l.a+' to '+l.b).join(', '))
+        find(id)
+        // A part takes its wires along, and says which.
+        for(const l of attached)ops.push({op:'disconnect',a:l.a,b:l.b})
+        links=links.filter(l=>!attached.includes(l))
+        if(attached.length)notices.push('Removed '+id+' with its connections '+attached.slice(0,5).map(l=>l.a+' to '+l.b).join(', ')+(attached.length>5?' and '+(attached.length-5)+' more':'')+'.')
         parts.delete(id);ops.push({op,id})
       }
       else if(['move','rotate','resize'].includes(op)){

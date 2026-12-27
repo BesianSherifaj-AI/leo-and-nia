@@ -107,8 +107,11 @@ test('diagnostics use source lines and an explicit disconnect can release all li
   assert.match(edit(s,'new assembly Desk hand; frame f .4 .05 .3; test').text,/Line 2 .*span/)
   const r=edit(s,'new assembly small desk .3 .4 .3; frame f .2 .05 .3; add j joystick on f top; add b battery; power b j; test')
   assert.ok(r.ok,r.text)
-  assert.match(edit(s,'remove j').text,/disconnect j.*j.plus/)
-  assert.ok(edit(s,'disconnect j; remove j').ok)
+  assert.ok(edit(s,'disconnect j; test').ok)
+  assert.equal(s.work.drafts.Leo.data.links.length,0)
+  assert.ok(edit(s,'power b j').ok)
+  // Removing a part takes its wires along and names them.
+  assert.match(edit(s,'remove j').text,/Removed j with its connections.*j.plus/)
   assert.equal(s.work.drafts.Leo.data.links.length,0)
   assert.equal(s.work.drafts.Leo.data.size,'table')
   assert.equal(s.work.drafts.Leo.name,'small desk')

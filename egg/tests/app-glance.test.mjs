@@ -30,7 +30,8 @@ test('all desktop windows describe the current view and commands on open, help a
     for(const input of ['','help','/help','?']){
       const result=openApp(s,'Nia',app,input)
       assert.match(result,pattern,app)
-      assert.ok(result.length<450,app)
+      // The workshop's help lists every part.
+      assert.ok(result.length<(app==='workshop'&&input?2600:450),app)
       assert.equal(s.desk.app,app)
     }
     refuses(s,app,app==='notes'?'/nonesuch':'nonesuch',pattern)

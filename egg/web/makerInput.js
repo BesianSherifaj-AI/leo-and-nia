@@ -2,6 +2,7 @@
 import {availableControls,sheetRequest,gear} from './workshop.js'
 import {machineFacts} from './machineFacts.js'
 import {isSheet} from './sheet.js'
+import {workshopHelp} from './workshopHelp.js'
 import {placeCommand} from './plans.js'
 const plan=/^(?:room|tower|wall|hollow|floor|foundation|roof|gable|flat|pyramid|dome|door|window|stairs|column|arch|bridge|fence|path|street|tree|level|box)\s+[-+.0-9]/i
 const python=/^(?:print|shape|fill|clear|place|see|cell|range|screen\.\w+)\s*\(|^(?:def|for|import)\s+\w+/
@@ -14,6 +15,7 @@ export function makerInput(s,n,r){
   if(op&&r.workshop.rev!==(s.work?.drafts?.[n]?.rev||0))return
   if(explicit)return {action:op}
   if(op&&!fromSheet)return
+  if(fromSheet&&workshopHelp(text))return {request:{do:'open app',name:'workshop',program:text}}
   if(fromSheet&&python.test(text))return {request:{do:'run',program:text}}
   if(plan.test(text)&&text.split(/[\n;]|\s+\/\s+/).filter(t=>t.trim()).every(t=>plan.test(t.trim()))){
     const result=placeCommand(s,n,{op:'check',name:'Unsaved plan',source:text.replace(/\s+\/\s+/g,';')})
