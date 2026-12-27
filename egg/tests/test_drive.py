@@ -18,8 +18,13 @@ class Driving(unittest.TestCase):
         c = dict(people=["Nia"], rides=["Tide electric"], places=["pond"])
         choices = lambda: [row["properties"] for row in act.steps_schema(c, listed=True)["anyOf"]]
         self.assertTrue(any("passenger" in p["do"]["enum"] for p in choices()))
+        point = next(p["points"]["items"]["items"] for p in choices() if "road" in p["do"]["enum"])
+        self.assertEqual((point["minimum"], point["maximum"]), (-130, 130))
+        self.assertTrue(all(p["x"] == p["z"] == point for p in choices() if "garage" in p["do"]["enum"]))
         c["riding"] = True
         self.assertTrue(any("honk" in p.get("command", {}).get("enum", []) for p in choices()))
+        self.assertTrue(any("outer" in p.get("command", {}).get("enum", []) for p in choices()))
+        self.assertTrue(any(p.get("x") == p.get("z") == point for p in choices() if "drive" in p["do"]["enum"]))
         act._check_references(c, [{"do": "drive", "to": "pond", "kmh": 8, "style": "careful"}])
 
 

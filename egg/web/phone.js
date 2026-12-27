@@ -3,6 +3,8 @@ import {transmit} from './phoneradio.js'
 import {world,services} from './phoneworld.js'
 import {dateText,clockText,airTemperature} from './clock.js'
 import {musicCommand,musicIndex} from './band.js'
+import {homeTrip,zone} from './nav.js'
+import {landmarks} from './places.js'
 
 const title=t=>t.slice(0,1).toUpperCase()+t.slice(1)
 const nameList=(s,n)=>names(s).filter(k=>k!==n)
@@ -120,7 +122,7 @@ function capture(s,n,d,cmd,arg){
     if(i<d.photos.length-12||size>420000){d.photos.splice(0,i+1);break}
   }
   d.app='Album';d.image=photo
-  return ok('Saved '+cmd+' #'+id+' in Album.')
+  return ok('Saved '+cmd+' #'+id+' in Album. Local only. To attach it use photo NAME '+id+'.')
 }
 // Start from an unlit board with three legal moves so every puzzle has a solution.
 function lights(d,arg){
@@ -175,9 +177,10 @@ function use(s,n,d,cmd,arg){
     const pic=cmd==='photo'&&d.photos.find(q=>q.id===+rest[0])
     if(cmd==='photo'&&!pic)return fail('Choose a photo number from Album.')
     if(cmd==='voice'&&!body)return fail('Give words for the voice note.')
+    if(cmd==='send'&&/^photo \S+ #?\d+$/i.test(body))return fail('Nothing sent. That would send only the words “'+body+'”. A picture goes out with photo NAME number.')
     const m=send(s,n,to,pic?rest.slice(1).join(' '):body,pic?.photo,cmd==='voice')
     conversation(s,n,d,to,false)
-    return ok('Sent #'+m.id+' to '+m.to.join(', ')+'.')
+    return ok('Sent #'+m.id+' to '+m.to.join(', ')+'. '+(m.picture?'Picture attached.':m.voice?'Voice note.':'Text only. No attachment.'))
   }
   if(cmd==='view'||cmd==='play'){
     const m=mailbox(s,n).find(q=>q.id===+arg)
@@ -225,7 +228,13 @@ function use(s,n,d,cmd,arg){
   }
   if(cmd==='map'){
     d.map=[n,...Object.keys(s.minds).filter(k=>s.phones[k]?.share.includes(n)&&s.phones[k].battery&&holder(s,s.phones[k])===k)].map(id=>({id,x:s.people[id].x,z:s.people[id].z}))
-    return ok(d.map.map(t=>t.id+' · '+t.x.toFixed(1)+', '+t.z.toFixed(1)).join('\n'))
+    const lines=d.map.map(t=>t.id+' · '+t.x.toFixed(1)+', '+t.z.toFixed(1))
+    if(zone(p)!=='in'){
+      const {metres,seconds}=homeTrip(p)
+      d.map.push({id:'Door',x:landmarks.door.x,z:landmarks.door.z})
+      lines.splice(1,0,s.locked?'Home · door locked':'Home via door · about '+metres+' m, '+seconds+' s on foot')
+    }
+    return ok(lines.join('\n'))
   }
   if(cmd==='music')return arg?ok(musicCommand(s,n,arg==='stop'?{action:'stop'}:{action:'play',title:arg,private:true})):ok(musicIndex(s).songs.map(t=>t.title).join('\n')||'No saved songs.')
   if(cmd==='radio')return services(s).radio?.(s,n,to,body)??transmit(d,arg)

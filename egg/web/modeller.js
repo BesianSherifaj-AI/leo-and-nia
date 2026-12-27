@@ -154,5 +154,5 @@ export function modelTurn(s,n,a,r){
 export function modelContext(s,n){
   const d=modelDoc(s,n)
   return {draft:(d.failedSource??d.source).slice(0,6000),failed:d.failedSource!=null,version:d.base,summary:d.model?.text,notice:d.notice,layers:d.model?.parts.map(p=>p.name),
-    library:d.library.slice(-32).map(a=>a.ref+' '+a.name+' by '+a.by),gifts:s.modelGifts?.[n]||[]}
+    library:d.library.slice(-32).map(a=>({id:a.ref,title:a.name,by:a.by})),gifts:s.modelGifts?.[n]||[]}
 }

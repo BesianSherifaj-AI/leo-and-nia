@@ -81,6 +81,52 @@ function league(s,n,cmd,args){
   if(cmd==='endleague'&&l.host===n){l.closed=true;return ok('Standings final.')}
   return fail('Only the organiser may close a league. Join before leaving.')
 }
+function offer(s,players,game,{rounds,seconds,league=false,hosted=false}){
+  if(!games.includes(game))return fail('Choose a listed game.')
+  rounds=Number(rounds??(sparring.includes(game)?3:1))
+  seconds=Number(seconds??(boards.includes(game)?1800:90))
+  if(!Number.isInteger(rounds)||rounds<1||rounds>(sparring.includes(game)?5:1)||!Number.isInteger(seconds)||seconds<15||seconds>3600)return fail('Choose 15–3600 seconds. One round, or up to five in sparring.')
+  const a=s.arena??={},id=a.id=(a.id||0)+1
+  a.match={id,players,game,rounds,seconds,phase:'invited',ready:[false,false],round:1,results:[],left:120,score:[0,0],points:[0,0],league,started:false}
+  // A resident who sent an invitation already chose to play. Studio invites two guests.
+  if(hosted)a.match.accepted=[false,false]
+  const who=hosted?'The host invites '+players.join(' and '):players.join(' invites ')
+  return notice(s,a.match,who+' to '+game+', '+rounds+' × '+seconds+' s. Accept, refuse or do nothing.')
+}
+function countdown(s,m){
+  m.phase='countdown';m.left=3
+  return notice(s,m,'Both ready. Three seconds to start.','entrance')
+}
+const inPlace=(s,m)=>m.players.every((_,i)=>atCourt(s,m,i))
+const mustReturn=(s,m,phase)=>(sparring.includes(m.game)||boards.includes(m.game)||phase==='countdown')&&!inPlace(s,m)
+export function hostMatch(s,cmd){
+  const m=s.arena?.match
+  if(cmd?.op==='invite'){
+    if(active(m))return fail('The court is reserved.')
+    const p=cmd.players
+    if(!Array.isArray(p)||p.length!==2||p[0]===p[1]||!p.every(n=>typeof n==='string'&&n!=='You'&&Object.hasOwn(s.minds,n)&&s.people[n]&&!s.people[n].away))return fail('Choose two different residents who are here.')
+    return offer(s,[...p],cmd.game,{hosted:true})
+  }
+  // Ignore stale controls if another match has since taken the court.
+  if(!active(m)||cmd?.id!==m.id)return fail('That match is no longer active.')
+  if(cmd.op==='end')return close(s,m,'Ended by the host')
+  if(cmd.op==='start'){
+    if(m.phase!=='setup'||!m.accepted?.every(Boolean)||!m.ready.every(Boolean))return fail('Both guests must accept and choose ready first.')
+    if(!inPlace(s,m))return fail('Both players need to be in position.')
+    return countdown(s,m)
+  }
+  if(cmd.op==='pause'&&['play','break','countdown'].includes(m.phase)){
+    m.heldPhase=m.phase;m.phase='paused'
+    return notice(s,m,'The host paused the match. You can still quit.','gong')
+  }
+  // A player timeout always needs both players to resume, even in a hosted match.
+  if(cmd.op==='resume'&&m.phase==='paused'&&m.heldPhase){
+    if(mustReturn(s,m,m.heldPhase))return fail('Both players need to return to the court.')
+    m.phase=m.heldPhase;delete m.heldPhase
+    return notice(s,m,'The host resumed the match.','gong')
+  }
+  return fail('That control is unavailable during '+m.phase+'.')
+}
 export function referee(s,n,cmd,args=[]){
   const a=s.arena??={},m=a.match,i=m?.players.indexOf(n)??-1
   if(['league','join','leave','endleague'].includes(cmd))return league(s,n,cmd,args)
@@ -90,28 +136,28 @@ export function referee(s,n,cmd,args=[]){
     if(!other||other===n||s.people[other].away)return fail('Choose another present player.')
     const l=cmd==='fixture'?a.league:null,game=l?.game||args[1],j=cmd==='fixture'?1:2
     if(cmd==='fixture'&&(!l||l.closed||![n,other].every(k=>l.rows.some(r=>r.name===k&&!r.out))||l.pairs.some(pair=>pair.includes(n)&&pair.includes(other))))return fail('Both must join. One fixture per pair.')
-    if(!games.includes(game))return fail('Choose a listed game.')
-    const rounds=Number(args[j]??(sparring.includes(game)?3:1)),seconds=Number(args[j+1]??(boards.includes(game)?1800:90))
-    if(!Number.isInteger(rounds)||rounds<1||rounds>(sparring.includes(game)?5:1)||!Number.isInteger(seconds)||seconds<15||seconds>3600)return fail('Choose 15–3600 seconds. One round, or up to five in sparring.')
-    const id=a.id=(a.id||0)+1
-    a.match={id,players:[n,other],game,rounds,seconds,phase:'invited',ready:[false,false],round:1,results:[],left:120,score:[0,0],points:[0,0],league:!!l,started:false}
-    return notice(s,a.match,n+' invites '+other+' to '+game+', '+rounds+' × '+seconds+' s. Accept, refuse or do nothing.')
+    return offer(s,[n,other],game,{rounds:args[j],seconds:args[j+1],league:!!l})
   }
   if(!active(m)||i<0)return fail('No active invitation for you.')
   if(cmd==='quit'||cmd==='refuse'){
-    if(cmd==='refuse'&&(i!==1||m.phase!=='invited'))return fail('Use quit to stop after accepting.')
+    if(cmd==='refuse'&&((i!==1&&!m.accepted)||m.phase!=='invited'))return fail('Use quit to stop after accepting.')
     return m.started?finish(s,m,n+' gave up',1-i):close(s,m,n+(cmd==='refuse'?' declined':' cancelled'))
   }
-  if(cmd==='accept'&&i===1&&m.phase==='invited'){
+  if(cmd==='accept'&&(i===1||m.accepted)&&m.phase==='invited'){
+    if(m.accepted){
+      if(m.accepted[i])return fail('You already accepted. You can wait or quit.')
+      m.accepted[i]=true
+      if(!m.accepted[1-i])return notice(s,m,n+' accepted the host’s invitation. '+m.players[1-i]+' can accept, refuse or do nothing.')
+    }
     m.phase='setup';m.left=300
-    return notice(s,m,n+' accepted. Both choose ready when in place.')
+    return notice(s,m,(m.accepted?'Both':n)+' accepted. Both choose ready when in place.')
   }
   if(cmd==='ready'&&m.phase==='setup'){
     if(!atCourt(s,m,i))return fail('Stand on the mat with empty hands, near the table for boards. For cars be the driver. For robots register your machine.')
     m.ready[i]=true
     if(m.ready[1-i]&&atCourt(s,m,1-i)){
-      m.phase='countdown';m.left=3
-      return notice(s,m,'Both ready. Three seconds to start.','entrance')
+      if(m.accepted)return notice(s,m,'Both ready. Waiting for the host to start. You can still quit.')
+      return countdown(s,m)
     }
     return notice(s,m,n+' ready. Waiting for the other player.')
   }
@@ -120,7 +166,7 @@ export function referee(s,n,cmd,args=[]){
     return notice(s,m,n+' called time. Both must resume.','gong')
   }
   if(cmd==='resume'&&m.phase==='timeout'){
-    if((sparring.includes(m.game)||boards.includes(m.game)||m.paused.phase==='countdown')&&!m.players.every((_,seat)=>atCourt(s,m,seat)))return fail('Both return to the court before resuming.')
+    if(mustReturn(s,m,m.paused.phase))return fail('Both return to the court before resuming.')
     m.resume[i]=true
     if(m.resume[1-i]){Object.assign(m,m.paused);delete m.paused;return notice(s,m,'Both resumed.','gong')}
     return notice(s,m,n+' ready to resume.')
@@ -131,6 +177,7 @@ export function clock(s,m,dt){
   if(!active(m))return
   const absent=m.players.map(n=>!s.people[n]||!!s.people[n].away)
   if(absent.some(Boolean))return m.started&&absent[0]!==absent[1]?finish(s,m,'Player unavailable',absent[0]?1:0):close(s,m,'Player unavailable')
+  if(m.phase==='paused')return
   if(m.phase==='countdown'&&m.players.some((n,i)=>!atCourt(s,m,i))){
     m.ready=[false,false];m.phase='setup';m.left=300
     return notice(s,m,'Start cancelled. Both must be in place.')

@@ -5,6 +5,7 @@ import {floorAt} from './grid.js'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const zone=p=>Math.abs(p.x)<1.8&&p.z>6.75&&p.z<=land.gate+.3?'deck':Math.hypot(p.x,p.z)<land.shell?'in':'out'
 const doorIn={x:0,z:5.9,pass:.45},doorOut={x:0,z:12.1,pass:.6}
+export const home={x:0,z:.4,near:1.3},walkPace=1.55
 export function legs(from,goal){
   const a=zone(from),b=zone(goal),list=[]
   if(a!==b){
@@ -15,6 +16,16 @@ export function legs(from,goal){
   }
   list.push(goal)
   return list
+}
+// Estimate from the same doorway legs as walk(). Obstacles and stops can add time.
+export function tripDistance(from,goal){
+  let metres=0
+  for(const to of legs(from,goal)){metres+=dist(from,to);from=to}
+  return metres
+}
+export function homeTrip(p){
+  const metres=Math.max(0,tripDistance(p,home)-home.near)
+  return {metres:Math.round(metres),seconds:Math.round(metres/walkPace)}
 }
 // Walk a straight line in thought. Heights follow the ground, so steps count as walkable.
 export function straight(s,n,a,b,free,y=0){
@@ -28,7 +39,15 @@ export function straight(s,n,a,b,free,y=0){
 }
 // A* over half-metre squares. Bounded work: a hopeless goal costs a few milliseconds.
 export function plan(s,n,p,goal,near,free,limit=5200,exact=free){
-  const size=.5,id=(i,j)=>i*1024+j+524288,ci=v=>Math.floor(v/size),mid=i=>(i+.5)*size
+  const size=.5,span=2*Math.ceil(land.edge/size)+3,id=(i,j)=>i*span+j,ci=v=>Math.floor(v/size),mid=i=>(i+.5)*size
+  // Octile distance matches the eight possible steps. A goal bias on long
+  // trips avoids exhausting the search on equivalent paths. Keep the local
+  // search unbiased for tight detours around the Egg and arena.
+  const far=dist(p,goal)>60
+  const estimate=(x,z)=>{
+    const a=Math.abs(x-goal.x),b=Math.abs(z-goal.z)
+    return far?1.2*(Math.max(a,b)+(Math.SQRT2-1)*Math.min(a,b)):Math.hypot(a,b)
+  }
   const start={i:ci(p.x),j:ci(p.z),x:p.x,z:p.z,y:p.y,g:0},heap=[],best=new Map([[id(start.i,start.j),0]])
   const push=q=>{let i=heap.push(q)-1;while(i){const u=(i-1)>>1;if(heap[u].f<=q.f)break;heap[i]=heap[u];i=u}heap[i]=q}
   const pop=()=>{const top=heap[0],q=heap.pop();if(heap.length){let i=0;for(;;){let c=2*i+1;if(c>=heap.length)break;if(c+1<heap.length&&heap[c+1].f<heap[c].f)c++;if(heap[c].f>=q.f)break;heap[i]=heap[c];i=c}heap[i]=q}return top}
@@ -37,6 +56,7 @@ export function plan(s,n,p,goal,near,free,limit=5200,exact=free){
   while(heap.length&&count++<limit){
     const here=pop(),d=dist(here,goal)
     if(here.g>best.get(id(here.i,here.j))+1e-9)continue
+    if(far)best.set(id(here.i,here.j),-1) // Don't reopen settled cells on a long detour.
     if(d<dist(close,goal))close=here
     // An exact place beside something may lie between the squares. It counts when the last step to it is free.
     if(d<=Math.max(near,size*.75)||near<.2&&d<size*1.7&&straight(s,n,here,goal,exact,here.y||0)){end=here;break}
@@ -49,7 +69,7 @@ export function plan(s,n,p,goal,near,free,limit=5200,exact=free){
       // The first step starts at an exact place, often right at an edge, so all of it has to be free.
       if(here===start?!straight(s,n,start,{x,z},exact,start.y||0):[.25,.5,.75].some(f=>!free(here.x+(x-here.x)*f,here.z+(z-here.z)*f,Math.max(y,here.y))))continue
       if(di&&dj&&(!free(mid(here.i+di),here.z,here.y)||!free(here.x,mid(here.j+dj),here.y)))continue
-      best.set(k,g);push({i,j,x,z,y,g,f:g+Math.hypot(x-goal.x,z-goal.z),up:here})
+      best.set(k,g);push({i,j,x,z,y,g,f:g+estimate(x,z),up:here})
     }
   }
   if(!end)return {path:null,close}

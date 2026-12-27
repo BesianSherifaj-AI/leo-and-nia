@@ -1,10 +1,10 @@
-import {pond} from './places.js'
+import {ponds} from './places.js'
 import {flow} from './fluid.js'
 import {motors,transmissions} from './machineKit.js'
 const clamp=(x,max=1)=>Math.max(0,Math.min(max,x))
 const warn=(c,id,port,code,text)=>c.faults.push({part:id,port,code,text:id+' '+text})
 const position=(c,id)=>c.d.pose?.[id]||c.s.items?.[c.t.id]||c.t
-export const wet=(x,y,z)=>Math.hypot(x-pond.x,z-pond.z)<pond.r&&y<.06
+export const wet=(x,y,z)=>y<.06&&ponds.some(p=>Math.hypot(x-p.x,z-p.z)<p.r)
 function sunlight(s){
   const hour=s.sky?.hour??12
   return clamp(Math.sin((hour-6)*Math.PI/12))*(['rain','snow','storm'].includes(s.sky?.weather)?.32:1)

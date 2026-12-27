@@ -25,6 +25,8 @@ import {compose,styleNames} from './music.js'
 import {limits,strokeOps,strokeText,drawTurn,seeDrawing,place,views} from './own.js'
 import {musicContext,musicTurn,stepBand,leaveBand} from './band.js'
 import {workStream} from './workStream.js'
+import {checkMarks} from './checkMarks.js'
+import {computerReceipt,modelSeparation,printStatus,refused,unmade} from './workFeedback.js'
 import {moods,weathers,seeds,dances,emotes,hoop} from './places.js'
 import {isNight,wins,record} from './activities.js'
 import {live,budget,size,oldPages,turnPage,selfFacts,discreet,recallNotes,bodyRecord} from './mind.js'
@@ -43,6 +45,7 @@ import {siteKit,prepareTurn,finishTurn} from './blockcommands.js'
 import {blockForms} from './blockcatalog.js'
 
 const pick=(list,r=Math.random)=>list[Math.floor(r()*list.length)]
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const has=(text,list)=>list.find(k=>text.toLowerCase().includes(k))
 // The one that is named first, when somebody mentions several.
 const first=(text,list)=>{const t=text.toLowerCase();return list.filter(k=>t.includes(k)).sort((a,b)=>t.indexOf(a)-t.indexOf(b))[0]}
@@ -326,6 +329,10 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const job=async()=>{
       const stamp=epoch[n],bench=kind==='code'?await workContext(s,n,!!model()?.sees&&m.vision!==false):{}
+      if(bench.modelDraft){
+        bench.modelDraft.printer=printStatus(s,n)
+        bench.modelDraft.separation=await modelSeparation(s.modelDrafts?.[n]?.model)
+      }
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
       const att=attention(s,n,true),help=thread?.help,prior=previous.get(n)
       const before=events.since(n,prior),{mode}=motionSettings(s)
@@ -338,10 +345,18 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(thread?.unfinished)c.unfinished=thread.unfinished
       if(['hear','act','choose'].includes(kind)){
         c.phone=phoneContext(s,n)
+        c.available=possible(s,n)
         c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named;c.explicitPause=true
       }
+      if(kind==='choose'&&m.mood)c.needs=Object.entries(m.mood).map(([key,v])=>key+' '+Math.round(v)).join(', ')
+      if(work&&!c.private){
+        if(work.with)c.sharedProject=true
+        c.nextStep=work.nextStep||m.nextStep||''
+        if(work.barCount)c.barCount=work.barCount
+        if(!c.book)c.book=m.book.map(q=>q.text)
+      }
       if(['hear','act','choose','look','line','reply','asked'].includes(kind)){
-        c.record=bodyRecord(s,n,c.private);c.nextStep=m.nextStep||''
+        c.record=bodyRecord(s,n,c.private);c.nextStep=work?.nextStep??m.nextStep??''
         if(m.talkNotes?.length)c.talkNotes=reminders(m)
       }
       if(kind==='line'){
@@ -385,7 +400,21 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }else{memory.keep(n,image);c.image=image}
       }
       if(motion.lines.length||motion.legend||change)c.motion=motion
-      if(c.book?.length)c.book=recallNotes(c,model()?.room||4096)
+      // Recall from the resident's own book, using the selected focus and
+      // project. No peripheral event changes the focus or the current plan.
+      if(c.book?.length){
+        const focus=att.targets.find(q=>q.id===att.focus)?.label
+        if(!c.private)c.book=m.book.filter(r=>!r.secret).map(r=>r.text)
+        c.book=recallNotes({...c,topic:[c.topic,focus,att.detail?.[0],c.nextStep].filter(Boolean).join(' ')},model()?.room||4096,!!focus||!!work)
+      }
+      if(kind==='choose'&&c.crew>4){
+        const p=s.people[n],host=s.people.You
+        c.distant=(!host||host.away||dist(host,p)>16)&&!others(s,n).some(k=>!s.people[k].away&&dist(s.people[k],p)<12)
+        if(c.distant){
+          c.book=c.book?.slice(-1);c.story=c.story.slice(-2);c.past=c.past.slice(-240)
+          c.attention={...att,fringe:att.fringe.slice(0,1)}
+        }
+      }
       const first=packet=>{
         if(packet?.piece){
           if(!stream||complete||stamp!==epoch[n]||!valid()||!ready()||demo()||c.private)return
@@ -426,7 +455,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!ready()||demo()){if(work)work.pending=false;else (waiting[n]??=[]).push(t);return}
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
       const mode=r.mode||(Object.keys(r).length?'':'pass')
-      if(mode&&!['pass','decline','help','think','attend','later'].includes(mode))throw Error('Unknown choice')
+      if(mode&&!['pass','decline','help','think','attend','later','pause'].includes(mode))throw Error('Unknown choice')
       // No speech, cues, edits or work from a superseded observation. Rebuild
       // the original question from current facts, keeping its actual sender.
       const messageOnly=['remark','answer','reply'].includes(kind)||kind==='hear'&&['talk','no','cannot'].includes(r.kind)
@@ -458,6 +487,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           if(['take','give','throw','put on','put in chest','take from chest','drop','eat','start','use'].includes(step.do))usedHands=true
         }
       }
+      if(!mode&&kind==='stroke')checkMarks(r,n)
       if(!mode)stream?.finish(r)
       const issues=applyAttention(s,n,r.edits||[],c.attention,enqueue)
       if(r.cut){
@@ -470,11 +500,22 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         c.feedback=receipt
       }
       if(issues.length)m.error=issues.join(' ')
-      if(!c.private&&typeof r.nextStep==='string')m.nextStep=r.nextStep.slice(0,160)
-      if(mode&&mode!=='pass'&&mode!=='decline'){
+      if(!c.private&&typeof r.nextStep==='string'){
+        m.nextStep=r.nextStep.slice(0,160)
+        if(work)work.nextStep=m.nextStep
+      }
+      if(!c.private&&work&&r.lesson)remember(n,r.lesson)
+      if(mode==='pause'&&work&&!work.with&&!c.private){
+        work.pending=false
+        suspend(n)
+        const row=m.tasks.find(q=>q.state===work)
+        if(row){row.manual=true;row.result='Paused by '+n;row.voluntary=true}
+      }else if(mode&&mode!=='pass'&&mode!=='decline'&&mode!=='pause'){
         const delay=mode==='later'?Math.max(0,Math.min(1800,Number(r.seconds)||0)):0
         const revisit={kind,at:s.time,due:s.time+delay,plan:mode==='think'?plain_(r.text):c.plan,
           help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||c.feedback,unfinished:r.unfinished}
+        // A note about a picture is not the picture. They hear what that turn did and did not do.
+        if(work&&mode==='attend'&&!r.cut&&!m.error&&unmade[kind])revisit.feedback='Only your private words were saved in that turn. '+unmade[kind]
         if(work){
           revisit.considered=true
           const room=kind==='line'&&roomFor(s,n)
@@ -682,7 +723,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(goal)return start(n,goal)
     if(!thread&&(s.time<(rest[n]||0)||!s.settings.auto||!s.minds[n].initiative))return
     if(demo())return start(n,autopilot(n))
-    const m=s.minds[n],can=possible(s,n).filter(k=>named[k]),old=m.tasks.filter(q=>ripe(q)&&!q.from).slice(-3),open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
+    const m=s.minds[n],can=possible(s,n).filter(k=>named[k]),old=m.tasks.filter(q=>ripe(q)&&!q.secret&&(!q.from||q.voluntary&&q.state)).slice(-3),open_=s.grid.makes.filter(q=>q.open&&!q.printed&&(q.name||q.idea)).slice(-3)
     // Full hands stop some work. Putting the thing down is a choice like any other.
     const p=s.people[n],full=[p.held,p.heldLeft].filter(Boolean),putDown=full.length?'put down '+full.map(id=>itemName(s,id)).join(' and '):''
     const options=[...can.map(k=>named[k]),...(putDown?[putDown]:[]),...old.map(q=>'go on with: '+q.text),...open_.filter(q=>can.includes('site')&&!old.some(o=>o.state?.make===q.id)).map(q=>'go on building “'+(q.name||q.idea)+'”')]
@@ -749,12 +790,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   const sheet=a=>a.board&&a.board!=='wall'?s.boards[a.board].lines:s.lines
   const cut=list=>Array.from({length:Math.ceil(list.length/200)},(_,i)=>({op:'blocks',list:list.slice(i*200,i*200+200),force:true}))
   const turns={
-    act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!!(a.good||a.recorded)},r=>{
+    act:(n,a)=>[{task:a.idea,from:a.from||undefined,must:!!a.must,queue:queued(n),stepSucceeded:!a.lastFailed&&!!(a.good||a.recorded)},r=>{
       if(!Array.isArray(r.steps))throw Error('No checked steps')
       a.jobs=r.steps
-      if(r.closeFromRecord&&(a.good||a.recorded)&&a.log.length){
-        a.fin=true
-        a.told='Two invalid closing answers. Closed on the measured record: '+a.log.slice(-3).join(' ')
+      if(r.closeFromRecord){
+        a.log.push('Two closing answers were invalid. Previous results stand. You can finish with empty steps, continue or stop.')
       }else if(r.then==='cannot'){a.reason=r.think;a.jobs=[]}
       else if(r.then==='finished'){
         a.fin=true
@@ -778,7 +818,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         for(const f of r.shapes||[])jobs.push({text:(f.part||f.shape)+': '+f.shape+' at ['+f.at+'] size ['+f.size+']'+(f.turn||f.tilt||f.roll?' turned '+[f.turn,f.tilt,f.roll]:''),ops:[{op:'forms',list:[whole(f)],make:q.id}],keep:true})
         if(r.program?.trim()){
           const res=runProgram(s,n,r.program,{files:s.files||{}}),cells=[...res.design.cells.values()].filter(c=>c[0]<q.w&&c[2]<q.d).map(([x,y,z,k,dir,num])=>[q.x+x,y,q.z+z,k,dir,num]).filter(([x,y,z,k])=>planned(x,y,z)!==k),forms=res.design.forms.map(f=>({...f,x:f.x+q.x*B,z:f.z+q.z*B})),out=res.out?' It printed: '+res.out.slice(0,200):''
-          if(res.error){q.log.push('- your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.');if(r.then==='finished')a.failure=res.error}
+          if(res.error){q.log.push(refused(a,'site','Your program stopped, ERROR '+res.error+out+'. Nothing of it was placed.'));r.then='keep going'}
           else if(!cells.length&&!forms.length)q.log.push('- your program placed nothing new.'+out)
           else if(cells.length+forms.length*6>500&&!cells.some(c=>s.grid.types?.[c[3]])){const p=startPrint(s,{name:q.name||a.idea||'the building',by:n,site:q,cells,forms});a.print=p.id;q.log.push('- your program: the flying printer lays '+cells.length+' blocks and '+forms.length+' shapes.'+out)}
           else{const low=cells.sort((x,y)=>x[1]-y[1]);if(low.length)jobs.push({text:'your program: '+low.length+' blocks'+out,ops:cut(low),keep:true});for(let i=0;i<forms.length;i+=40)jobs.push({text:'your program: '+Math.min(40,forms.length-i)+' shapes',ops:[{op:'forms',list:forms.slice(i,i+40),make:q.id}],keep:true})}
@@ -807,8 +847,20 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       a.title=name;a.jobs=[{text:'put “'+name+'” together',ops:[{op:'make',thing:{name,what,size,does,speed,parts,tone:r.gadgetTone??r.tone}}]}]
     }],
     play:(n,a)=>[playText(s,n),r=>{a.jobs=[playJob(s,n,r.move)]}],
-    stroke:(n,a)=>[seeDrawing(s,n,a,picture,eyes),r=>{
-      if(!r.strokes.length||r.strokes[0].d!==undefined)return drawTurn(s,n,a,r,boardFor)
+    stroke:(n,a)=>[{...seeDrawing(s,n,a,picture,eyes),marks:a.ops?.length||0},r=>{
+      if(!r.strokes.length||r.strokes[0].d!==undefined){
+        drawTurn(s,n,a,r,boardFor)
+        if(r.skipped?.length){
+          a.told=refused(a,'draw','Skipped '+r.skipped.slice(0,4).join(' / ')+'. '+(a.ops?.length||0)+' drawing operations accepted so far.')
+          a.log.push(a.told)
+          if(r.then==='finished')r.then='keep going'
+        }
+        if(r.then==='finished'&&!a.ops?.length){
+          a.log.push(refused(a,'draw','No drawing was submitted. A title, plan or note makes no marks.'))
+          r.then='keep going'
+        }
+        return
+      }
       const fresh=[]
       for(const t of r.strokes){const text=strokeText(t);if(!a.log.includes(text)){a.log.push(text);fresh.push(...strokeOps(t,a.side).map(o=>({...o,board:a.board||'wall'})))}}
       a.ops=[...(a.ops||[]),...fresh].slice(0,160);if(r.title)a.name=r.title
@@ -822,9 +874,12 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const now=q&&s.plot===q?q:null
         if(q&&!now)return
         const {added,log:said}=place(now?now.cells:a.cells||[],r.blocks)
+        if(!added.length&&r.blocks.length){
+          const reason=said.at(-1)||'No new blocks were placed.'
+          said.push(refused(a,'blocks',reason))
+        }
         if(now){
           now.cells=[...now.cells,...added];now.log=[...log,...said].slice(-40);now.turn=(now.turn||0)+1;now.lastBy=n;delete now.asking;delete now.restAt
-          if(!added.length&&r.blocks.length)now.log.push('- No new blocks were placed.')
           // Leaving is individual. Only a decision to finish belongs to the shared plot.
           if(r.then==='finished')now.then=r.then
           if(now.then==='finished'&&r.title&&!a.secret)now.name=r.title
@@ -832,7 +887,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }else{a.cells=[...(a.cells||[]),...added];a.log.push(...said);if(r.title&&!a.secret)a.name=r.title}
       }]
     },
-    phrase:(n,a)=>[musicContext(s,n),r=>{if(!r.streamingScore)musicTurn(s,n,a,r)}],
+    phrase:(n,a)=>[musicContext(s,n),r=>{if(r.barCount)a.barCount=r.barCount;if(!r.streamingScore)musicTurn(s,n,a,r)}],
     moves:(n,a)=>{
       const {image,...movement}=moveTurn(s,n,!!model()?.sees&&eyesOpen(s,n))
       movement.muscles=muscleInfo(s.people[n])
@@ -871,8 +926,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const a=s.minds[n].doing
     if(!a||a.pending||thinking[n]||!ready())return
     a.log??=[]
+    if(kind==='code')computerReceipt(a)
     const [context,use]=turns[kind](n,a)
     workTurn(n,a,kind,{subject:a.idea||'',viewer:a.ask||undefined,done:a.log.slice(),turn:a.turn||0,limit:a.must?30:limits[a.kind],...context},r=>{
+      if(kind==='code'){
+        a.lastCommand=r.do
+        a.lastApp=r.do==='open app'?r.name:context.app
+      }
       use(r);a.turn=(a.turn||0)+1
       a.see=a.secret?'':r.see||''
       if(!a.idea&&r.title&&!a.secret&&a.kind!=='music')a.idea=r.title
@@ -954,11 +1014,15 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     if(demo()&&!a.pending)fromLibrary(n,what)
   }
 
+  const drawnParts=ops=>{
+    const names=[...new Set(ops.map(o=>o.strokes?.part).filter(Boolean))]
+    return names.length?'Drawn on it: '+names.slice(0,14).join(', ')+(names.length>14?' and '+(names.length-14)+' more':'')+'.':''
+  }
   // One line of life for everything they did, with what really came of it.
   function remembered(n,a,ok){
     if(['rest','talk'].includes(a.kind))return
     if(a.secret)return live(s,n,ok?'You closed a private task.':'A private task did not finish.')
-    const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':''),how=a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):'')
+    const what=(named[a.kind]||catalog[a.kind].label)+(a.title||a.idea?' “'+String(a.title||a.idea).slice(0,120)+'”':''),how=a.told||(['task','site','computer','stargaze'].includes(a.kind)?(a.log||[]).slice(-4).map(l=>l.replace(/^- /,'').split('\n')[0]).join('; '):a.kind==='draw'&&a.ops?.length?drawnParts(a.ops):'')
     live(s,n,ok?(['task','computer'].includes(a.kind)?'You closed: ':'You finished: ')+what+'.'+(how?' '+how:''):'It did not work: '+what+'. '+(a.why||''),520)
   }
   // The oldest pages are rewritten by their owner when the story gets longer than the model can carry.
@@ -1110,7 +1174,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(secret){m.error='Cannot send a private instruction to a peer.';m.doing.log?.push('- '+m.error)}
         else{tell(n,r.ask,null,r.show);if(s.minds[r.who])s.minds[r.who].asks.push({from:n,text:r.ask,at:s.time})}
       }else if(r.tell||r.show)deliver(n,secret?n:'Room',r.tell,r.show)
-      if(r.write)remember(n,r.write)
+      if(r.write)remember(n,r.write,secret)
       if(r.begin){nest(n,r.begin);hold[n]=s.time+.1;changed();continue}
       if(r.say&&demo())tell(n,canned(n,r.say,{title:m.doing.title||m.doing.idea||'it'}))
       else if(r.say&&moments[r.say])live(s,n,moments[r.say]({title:m.doing.title||'it',peer:peerOf(s,n)}))
@@ -1170,7 +1234,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   function perform(n,row){
     const m=s.minds[n]
-    row.status='active';delete row.soon;delete row.manual
+    row.status='active';delete row.soon;delete row.manual;delete row.voluntary
     if(row.state){
       const a=row.state;delete row.state
       for(let b=a;b;b=b.under){
@@ -1275,22 +1339,29 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       const row=addRow(n,{text,from:'You',must:true,secret,status:'paused'})
       row.manual=true;row.result=failed?'No decision: '+why:'Pending an executable plan'
     }
-    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n)}
+    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:thread?.data?.wordsOnly}
     offer(n,'hear',data,r=>{
       if(!must&&r.kind==='order')throw Error('An Ask cannot authorize an Order.')
-      if(r.remember)remember(n,r.remember)
+      if(r.remember)remember(n,r.remember,secret)
       if(r.kind==='stop'){if(must)stop(n);return}
       if(r.kind==='cannot'){
         if(must){const row=addRow(n,{text,from:'You',must:true,secret});closeRow(n,row.id,'failed',r.reason||r.reply||'Unable to carry this out')}
         return
       }
       if(r.kind==='no'){if(must)end('No plan');return}
+      // No inference about the meaning of speech. One receipt for a words-only
+      // Order, in its original channel. A second talk or silence closes it.
+      if(must&&r.kind==='talk'&&r.reply&&!r.finished&&!data.wordsOnly&&m.pending.length<4){
+        m.pending.push({kind:'hear',id:++s.serial,at:s.time,due:s.time,source:'host',channel,must,viewer,
+          considered:true,data:{text,to,wish,wordsOnly:r.reply.slice(0,320)}})
+        return
+      }
       if(r.kind==='order'||r.kind==='yes'){
         const when=!must&&root(m.doing)?.must?'after':r.when
         return order(n,{text:r.task||wish||text,instruction:must?String(wish||text).slice(0,900):undefined,
           from:viewer&&!must?'Viewer '+viewer:'You',steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must})
       }
-    },{channel,must,source:viewer&&!must?'viewer':'host',viewer,original:{text,to,...(wish?{wish}:{})},thread,end})
+    },{channel,must,source:viewer&&!must?'viewer':'host',viewer,original:{text,to,...(wish?{wish}:{}),wordsOnly:data.wordsOnly},thread,end})
     if(thinking[n]?.key==='hear')Object.assign(thinking[n],{channel,must})
   }
   function asked(n,resuming,thread){
@@ -1347,19 +1418,21 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     try{enqueue(s,n,[...(p.seated||p.sitProgress?[{op:'stand'}]:[]),...ops])}catch(e){m.aside=false;m.error=e.message}
   }
   // ---------- The notebook ----------
-  function remember(n,text){
+  function remember(n,text,secret=false){
     text=String(text||'').replace(/\s+/g,' ').trim().slice(0,260)
     const m=s.minds[n]
-    live(s,n,'You wrote in your notebook: '+text)
-    if(!text||m.book.some(r=>r.text===text))return
-    m.book.push({text,at:Math.round(s.time)});if(m.book.length>80)m.book.shift()
+    if(!text||m.book.some(r=>r.text===text&&!!r.secret===secret))return
+    if(!secret)live(s,n,'You wrote in your notebook: '+text)
+    m.book.push({text,at:Math.round(s.time),...(secret?{secret:true}:{})});if(m.book.length>80)m.book.shift()
     changed()
   }
   function tidyBook(n){
-    const m=s.minds[n],size=m.book.reduce((a,r)=>a+r.text.length,0),limit=s.settings.book||2400
+    const m=s.minds[n],pages=m.book.filter(r=>!r.secret),size=pages.reduce((a,r)=>a+r.text.length,0),limit=s.settings.book||2400
     if(size<=limit||thinking[n]||s.time<(m.booked||0))return
     m.booked=s.time+60
-    background(n,'condense',()=>ask(n,'condense',{book:m.book.map(r=>r.text)}),r=>{if(r.entries.length)m.book=r.entries.map(text=>({text,at:Math.round(s.time)}))},()=>{})
+    background(n,'condense',()=>ask(n,'condense',{book:pages.map(r=>r.text)}),r=>{
+      if(r.entries.length)m.book=[...m.book.filter(q=>!pages.includes(q)),...r.entries.map(text=>({text,at:Math.round(s.time)}))].slice(-80)
+    },()=>{})
   }
   // ---------- Commands ----------
   // With keep, a promised piece of work continues later. "Stop" does not keep it.

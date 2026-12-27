@@ -62,11 +62,17 @@ test('designs with hostile numbers are bounded',()=>{
   assert.ok(c.length<=430&&c.every(v=>v.slice(0,3).every(n=>n>=0&&n<10)))
   for(const k of styleNames){const t=compose(k);assert.ok(t.notes.length>20&&t.notes.every(n=>n.every(Number.isFinite)))}
 })
-test('a full valley keeps growing and remembers what it replaced',()=>{
+test('400 finished pieces survive a full valley',()=>{
   const s=createWorld()
-  for(let i=0;i<60;i++)settle(s,{id:i,name:'b'+i,by:'Leo',cells:[[0,0,0,'#ffffff']],at:i})
+  for(let i=0;i<400;i++)settle(s,{id:i,name:'b'+i,by:'Leo',cells:[[0,0,0,'#ffffff']],at:i})
   assert.equal(s.world.length,lots.length);assert.equal(new Set(s.world.map(w=>w.lot)).size,lots.length)
-  assert.equal(s.history.length,60-lots.length)
+  assert.equal(s.history.length,0)
+  assert.equal(s.modelLibrary.length,400-lots.length)
+  const all=[...s.world,...s.modelLibrary]
+  for(let i=0;i<400;i++){
+    assert.equal(all[i].id,i)
+    assert.deepEqual(all[i].cells,[[0,0,0,'#ffffff']])
+  }
 })
 test('an older save opens without losing anything',()=>{
   const s=createWorld()

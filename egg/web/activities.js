@@ -1,7 +1,7 @@
 // Everyday activities. Each one is a timed body movement with a measured result.
 // The engine owns collision, grips and walking. No language or rendering here.
 import {larder,tops,solids,stations,plot,hoop,seeds,weathers,moods,dances,emotes,homes,gallerySlots,boardSpots,inside} from './places.js'
-import {cellPoint,settle,batchSize} from './build.js'
+import {cellPoint,settle,batchSize,libraryAction} from './build.js'
 import {freshCast,member} from './cast.js'
 import {freshGrid} from './grid.js'
 import {layouts} from './fingering.js'
@@ -50,7 +50,7 @@ export function activityStep(a){
 export const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 
 export function freshLife(){
-  return {plot:null,world:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
+  return {plot:null,world:[],modelLibrary:[],history:[],gallery:[],garden:[null,null,null,null],basket:0,
     game:{cells:Array(9).fill(''),turn:null,pair:null,last:null,score:{draw:0}},
     hoops:{You:{shots:0,made:0,run:0}},
     tune:null,notes2:[],events:[],heavy:1,open:true,cast:freshCast(),grid:freshGrid(),things:[],soccer:freshSoccer(),bonds:{},album:[],
@@ -225,6 +225,10 @@ export function activity(s,n,p,a,dt,end,k){
       return end(true,'Placed blocks, '+q.done+' of '+q.cells.length)
     }
     case 'ship':{
+      if(a.target){
+        const r=libraryAction(s,n,a.target)
+        return end(r.ok,r.text)
+      }
       const q=s.plot
       if(!q||q.done<q.cells.length)return fail('The build is not finished')
       const u=envelope(2.2,.35),beat=Math.abs(Math.sin(a.t*7))*.12
@@ -234,6 +238,11 @@ export function activity(s,n,p,a,dt,end,k){
       const lot=settle(s,piece)
       s.plot=null;s.heavy++
       for(const h of q.helpers)feel(s,h,{create:18,fun:10})
+      if(lot===null){
+        const msg='No free lot. “'+q.name+'” is in the library. Use display '+piece.id+' when a lot is free.'
+        record(s,n,'library',msg)
+        return end(true,msg)
+      }
       record(s,n,'world','“'+q.name+'” now stands in the valley',{lot,ask:q.ask})
       return end(true,'Moved “'+q.name+'” to the valley')
     }

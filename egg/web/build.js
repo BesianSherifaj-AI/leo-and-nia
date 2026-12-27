@@ -1,3 +1,4 @@
+import {occupiedLots} from './arenaSite.js'
 // Blueprints are data only. A model or the built-in library supplies a few named
 // shapes. This file turns them into coloured cells and a sensible laying order.
 import {plot,lots,arenaClear} from './places.js'
@@ -75,8 +76,7 @@ export function expand(blueprint){
 export function cellPoint(v){
   return {x:plot.x-plot.half+(v[0]+.5)*plot.size,y:(v[1]+.5)*plot.size,z:plot.z-plot.half+(v[2]+.5)*plot.size}
 }
-// A finished piece goes to the first free lot. When the valley is full the
-// oldest one makes room and stays listed in the history.
+// Placement is append-only. A full valley keeps the complete model in the library.
 export function settle(s,piece){
   const used=new Set(s.world.map(w=>w.lot))
   // A small model can use the far end of a plot. Check every enlarged cell
@@ -92,13 +92,31 @@ export function settle(s,piece){
     return piece.cells.every(([i,,j])=>Math.hypot(Math.max(0,Math.abs(x-(i-4.5)*u)-u/2),
       Math.max(0,Math.abs(z-(j-4.5)*u)-u/2))>arenaClear)
   }
-  let lot=lots.findIndex((p,i)=>!used.has(i)&&fits(p))
+  const taken=used.size<lots.length?occupiedLots(s):null
+  const lot=lots.findIndex((p,i)=>!used.has(i)&&fits(p)&&!taken?.(p))
+  const shelf=s.modelLibrary??=[]
+  const index=shelf.findIndex(w=>w.id===piece.id)
   if(lot<0){
-    const [old]=s.world.splice(s.world.findIndex(w=>fits(lots[w.lot])),1);lot=old.lot
-    s.history.push({name:old.name,by:old.by,ask:old.ask,at:old.at})
-    s.history=s.history.slice(-200)
+    if(index<0)shelf.push(piece)
+    return null
   }
+  if(index>=0)shelf.splice(index,1)
   s.world.push({...piece,lot})
   return lot
+}
+export function libraryAction(s,n,target){
+  const [verb,key]=target.split(' '),store=verb==='shelve'
+  const list=store?s.world:s.modelLibrary
+  const piece=list?.find(p=>String(p.id)===key)
+  if(!piece||!['shelve','display'].includes(verb))return {ok:false,text:'No such model.'}
+  if(n!=='You'&&!piece.by?.split(' & ').includes(n))return {ok:false,text:'Only the maker or host may move this model.'}
+  if(store){
+    list.splice(list.indexOf(piece),1)
+    delete piece.lot
+    s.modelLibrary??=[]
+    s.modelLibrary.push(piece)
+  }else if(settle(s,piece)===null)return {ok:false,text:'No free lot. The model is still in the library.'}
+  s.heavy++
+  return {ok:true,text:piece.name+(store?' is safe in the library.':' is on display in the valley.')}
 }
 export const batchSize=total=>Math.max(5,Math.ceil(total/22))
