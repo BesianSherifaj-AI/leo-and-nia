@@ -34,7 +34,7 @@ import {zone} from './nav.js'
 import {contents} from './store.js'
 import {inView} from './agent.js'
 import {veil} from './mind.js'
-import {step as express} from './express.js'
+import {restHands,step as express} from './express.js'
 import {follow} from './cues.js'
 import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
@@ -109,6 +109,7 @@ window.boot=async function(key,url){
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope,request)=>model.sees?eyes(n,scope,request):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
+  restHands(s)
   const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
