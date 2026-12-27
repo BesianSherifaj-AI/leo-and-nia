@@ -6,6 +6,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises'
 import {Scene,Vector3} from '../../../../web/vendor/three.module.min.js'
 import {cases,fixture,pose} from '../gate2-poses.mjs'
 import {garments} from '../../../../web/wardrobe.js'
+import {motionMap} from '../../../../web/wearMotion.js'
 
 const external=globalThis.fetch
 globalThis.self=globalThis
@@ -15,9 +16,6 @@ globalThis.fetch=async request=>{
   const url=new URL(request.url||request)
   if(url.protocol==='blob:')return external(request)
   assert.equal(url.protocol,'file:')
-  const name=url.pathname.split('/').pop()
-  if(process.argv.includes('--locked')&&/^(body|head)-(leo|nia)\.glb$/.test(name))
-    return new Response(await readFile(new URL('../../../../../../share/person2/'+name.replace('-','2-'),import.meta.url)))
   return new Response(await readFile(url))
 }
 
@@ -58,12 +56,16 @@ for(const [i,person] of pair.entries()){
   const b=person.b
   if(process.argv.includes('--locked')){
     assert.ok(b.model.getObjectByName('Near_Shirt').geometry.hasAttribute('_shorts'))
-    for(const [outfit,id] of [['sporty','polo'],['evening','shirt'],['casual',i?'knit-top':'tee']]){
+    for(const [outfit,id] of [['sporty','training-shirt'],['evening',i?'summer-dress':'pullover'],['casual',i?'knit-top':'tee']]){
       b.setLook({outfit})
       assert.ok(await b.wear.ready)
       assert.equal(b.wear.meshes[0].name,'Wear_'+id)
     }
   }
+  // The folded trim is still driven by the body, but cannot draw over
+  // the replacement pocket or through the skirt.
+  const binding=b.model.getObjectByName('Near_Hem')
+  if(binding&&b.wear.meshes.length)assert.equal(binding.geometry.drawRange.count,0)
   // A pending live compile must leave the previous visible set attached.
   const before=b.wear.meshes.slice()
   let unlock
@@ -109,7 +111,7 @@ for(const [i,person] of pair.entries()){
 const empty=rows.filter(r=>!r[5])
 // Conservative upper bound includes incompatible slots, mipmapped weave,
 // two printed overlays and one 256-square RGBA shadow allocation.
-const bytes=Object.values(maxBySlot).reduce((a,b)=>a+b,0)+Math.ceil((256*256+384*256*2)*4*4/3)+256*256*4
+const bytes=motionMap.image.data.byteLength+Object.values(maxBySlot).reduce((a,b)=>a+b,0)+Math.ceil((256*256+384*256*2)*4*4/3)+256*256*4
 const summary={views:rows.length,empty:empty.length,bytes,maxBySlot,issues:info.issues.slice(0,5)}
 await writeFile(new URL('matrix.json',dir),JSON.stringify({summary,rows}))
 console.log(summary)

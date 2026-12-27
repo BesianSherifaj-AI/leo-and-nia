@@ -30,24 +30,24 @@ async function init(){
   }
   function draw({who='Leo',distance=3,view='front',area,pose}={}){
     const p=s.people[who], h=who==='Leo'?1.8:1.68, side=-1
-    let angle=view==='side'?side*Math.PI/2:view==='back'?Math.PI:0
+    let angle=view==='side'?side*Math.PI/2:view==='back'?Math.PI:view==='three'?-.55:0
     let center=new V(p.x,h*.506,p.z),height=2.06
     if(distance===1.2){center.y=h*.682;height=1.13}
     if(distance===.4){
-      const x=side*(area==='sleeve'?.249:area==='shoe'?.105:area==='hem'?.058:0)
-      const y={collar:.804,sleeve:.719,hem:.536,shoe:.06}[area]*h
+      const x=side*(area==='sleeve'?.249:area==='shoe'||area==='knee'?.105:area==='hem'?.058:0)
+      const y={collar:.804,sleeve:.719,hem:.536,knee:.272,shoe:.06}[area]*h
       const z=area==='shoe'?.052:0
       center.set(p.x+x,y,p.z+z)
       // Aim at the visible face of the seam to retain the camera-to-cloth distance.
-      const offset=view==='side'?{collar:.085,sleeve:.064,hem:.12,shoe:.058}[area]:
-        {collar:.103,sleeve:.067,hem:.115,shoe:.128}[area]
+      const offset=view==='side'?{collar:.085,sleeve:.064,hem:.12,knee:.053,shoe:.058}[area]:
+        {collar:.103,sleeve:.067,hem:.115,knee:.088,shoe:.128}[area]
       center.addScaledVector(new V(Math.sin(angle),0,Math.cos(angle)),offset)
       height=area==='shoe'?.49:.445
     }
     if(pose){
-      angle=Math.PI-p.yaw+({sitting:.82,squat:1.08,running:1.18}[pose])
-      center.y=pose==='sitting'?.67:pose==='squat'?.68:.9
-      height=pose==='running'?2.24:pose==='sitting'?1.97:1.80
+      angle=Math.PI-p.yaw+({sitting:.82,squat:1.08,running:1.18,overhead:.27}[pose])
+      center.y=pose==='overhead'?1.11:pose==='sitting'?.67:pose==='squat'?.68:.9
+      height=pose==='overhead'?2.56:pose==='running'?2.24:pose==='sitting'?1.97:1.80
     }
     const direction=new V(Math.sin(angle),area==='shoe'?.24:pose?.07:0,Math.cos(angle)).normalize()
     const pos=center.clone().addScaledVector(direction,distance)
@@ -89,7 +89,10 @@ async function init(){
       s.castRev=(s.castRev||0)+1
     }
     if(pose){
-      s.cast=structuredClone(original);s.castRev=(s.castRev||0)+1
+      if(!ids){
+        s.cast=structuredClone(original)
+        s.castRev=(s.castRev||0)+1
+      }
       Object.assign(s.people[who==='Leo'?'Nia':'Leo'],{x:4,z:4})
       const tmp=engine.createWorld(),p=tmp.people[who]
       for(const [n,other] of Object.entries(tmp.people))if(n!==who)Object.assign(other,{away:true,x:4,z:4})
@@ -98,13 +101,23 @@ async function init(){
       const [act,steps]={
         sitting:[{op:'sit',target:'bench'},72],
         squat:[{op:'crouch',amount:.54},43],
+        overhead:[null,30],
         running:[{op:'go',run:true,to:{x:0,z:-2},near:.1},who==='Leo'?44:52]
       }[pose]
-      engine.enqueue(tmp,who,[act])
+      if(act)engine.enqueue(tmp,who,[act])
       for(let step=1;step<=steps;step++){
         engine.tick(tmp,1/60)
         if(step>steps-16){
-          s.people[who]=p;s.time=tmp.time;draw(spec)
+          // The same world-space palm and normal targets as gate2-poses.
+          if(pose==='overhead'){
+            const q={...p,motor:{...p.motor},elbows:{}}
+            for(const sign of [-1,1]){
+              q[sign>0?'hand':'left']={x:p.x+sign*(who==='Leo'?.24:.21),y:p.y+(who==='Leo'?2.17:2.03),z:p.z-.036}
+              q.motor[sign>0?'right':'left']={busy:true,normal:{x:-sign,y:0,z:0}}
+            }
+            s.people[who]=q
+          }else s.people[who]=p
+          s.time=tmp.time;draw(spec)
         }
       }
       if(pose==='sitting'&&!p.seated||pose==='squat'&&p.crouch<.48||pose==='running'&&!p.action?.run)
@@ -120,8 +133,15 @@ async function init(){
     if(!scene.bodyReady(who)||!expected.every(id=>pieces(who).includes(id)))throw Error('Missing pieces: '+who+' '+expected+' actual '+pieces(who))
     if(change||ids||pose)for(let i=0;i<3;i++)draw(spec)
     draw(spec)
+    if(pose==='overhead'){
+      for(const side of ['l','r']){
+        const hand=model(who).getObjectByName('hand_'+side).getWorldPosition(new V())
+        if(hand.y<1.64)throw Error('Insufficient overhead reach '+who+' '+side+' '+hand.y)
+      }
+    }
     const img=document.querySelector('#world').toDataURL('image/jpeg',.975)
     const metrics=[]
+    const {motionMap}=await import('/wearMotion.js')
     model(who).traverseVisible(o=>{
       if(!o.name.startsWith('Wear_'))return
       const q=new V(),c=new V(),ps=o.geometry.attributes.position
@@ -129,7 +149,10 @@ async function init(){
       for(let j=0;j<ps.count;j+=23){
         q.fromBufferAttribute(ps,j);o.applyBoneTransform(j,q);o.localToWorld(q);c.add(q);count++
       }
-      metrics.push([o.name,o.geometry.index.count,o.frustumCulled,c.divideScalar(count).toArray().map(v=>+v.toFixed(3))])
+      const row=o.geometry.attributes.seamAO.getX(0)>>8
+      const sample=motionMap.image.data.slice(row*52,row*52+(o.name==='Wear_summer-dress'?52:12))
+      metrics.push([o.name,o.geometry.index.count,o.frustumCulled,c.divideScalar(count).toArray().map(v=>+v.toFixed(3)),
+        Array.from(sample,v=>+v.toFixed(3))])
     })
     await report({img,spec,pieces:pieces(who),quality:scene.picture.info().quality,metrics})
   }
@@ -147,15 +170,15 @@ async function init(){
     for(const who of names){
       pick.value=who;pick.onchange()
       const search=root.querySelector('input[type=search]')
-      search.value='shirt';search.oninput()
-      const card=root.querySelector('button[data-id=shirt]')
-      if(card.hidden)throw Error('Missing filtered shirt')
+      search.value='hoodie';search.oninput()
+      const card=root.querySelector('button[data-id=hoodie]')
+      if(card.hidden)throw Error('Missing filtered hoodie')
       card.click()
       await wait(200)
       const save=[...root.querySelectorAll('button')].find(b=>b.textContent==='Apply outfit')
       if(!save||save.disabled)throw Error('Draft could not be applied')
       save.click()
-      if(calls.at(-1)?.[2]!==who||!calls.at(-1)[3]?.look?.wear?.ids?.includes('shirt'))throw Error('No shirt in draft')
+      if(calls.at(-1)?.[2]!==who||!calls.at(-1)[3]?.look?.wear?.ids?.includes('hoodie'))throw Error('No hoodie in draft')
     }
     if(JSON.stringify(stub.s.cast)!==before||calls.length!==2)throw Error('Draft modified state before host approval')
     await wait(500)
@@ -165,7 +188,7 @@ async function init(){
   addEventListener('message',async e=>{
     if(e.source!==parent||e.data!=='capture')return
     try{
-      const last=Math.min(cursor+8,shots.length)
+      const last=Math.min(cursor+12,shots.length)
       while(cursor<last){
         const spec=shots[cursor++]
         if(spec.panel)await panel()

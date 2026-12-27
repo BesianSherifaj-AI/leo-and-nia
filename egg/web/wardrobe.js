@@ -1,7 +1,8 @@
 import * as T from './vendor/three.module.min.js'
 import {byId} from './garmentList.js'
 import {selection,slot} from './garmentState.js'
-import {tailorMaterial} from './garmentFabric.js'
+import {tailorMaterial,borrowFabric,returnFabric} from './garmentFabric.js'
+import {motionSlot} from './wearMotion.js'
 export {garments,wear} from './garmentState.js'
 
 import {wearCoverage} from './wearCoverage.js'
@@ -27,7 +28,7 @@ async function asset(id){
   }
   return pending.get(id)
 }
-function unpack(file,row,bones,spec,long,omitTop,coveredBoot,underCoat,roll){
+function unpack(file,row,bones,spec,long,omitTop,coveredBoot,underCoat,roll,actor=0){
   const {data,rows,meta}=file,{n,count,indices}=rows[row]
   const remap=meta.bones.map(k=>bones.findIndex(b=>b.name===k))
   const stride=meta.stride||20,raw=new Uint8Array(data,n,count*stride),p=new Int16Array(data,n,count*stride/2)
@@ -35,9 +36,16 @@ function unpack(file,row,bones,spec,long,omitTop,coveredBoot,underCoat,roll){
   const index=new Uint16Array(data,n+count*stride,indices)
   const a=new Float32Array(count*3),normal=new Int8Array(count*3),color=new Uint8Array(count*3)
   const joints=new Uint8Array(count*4),weights=new Uint8Array(count*4),trim=new Float32Array(count*2)
+  const ao=new Uint16Array(count)
   const base=new T.Color(spec.color||meta.colours[0]),palette=[base,base.clone().multiplyScalar(meta.cut==="trainer"?.42:.69),
-    new T.Color('#b99561'),new T.Color(meta.fabric==='denim'?'#b48252':'#f0ead7').lerp(base,meta.cut==='trainer'?.1:meta.fabric==='denim'?.55:.87),base.clone().multiplyScalar(.91),new T.Color('#252637')]
-  const shades=palette.map(c=>c.toArray().map(x=>Math.round(x*255)))
+    new T.Color('#b99561'),new T.Color(meta.fabric==='denim'?'#b48252':'#f0ead7').lerp(base,meta.cut==='trainer'?.1:meta.fabric==='denim'?.69:.93),base.clone().multiplyScalar(.91),new T.Color('#252637')]
+  if(meta.cut==='trainer'||meta.cut==='boot'){
+    const white=meta.cut==='trainer'
+    const colours=white?['#b8ab97','#f6f3ea','#fffdf5','#827e78']:['#261d19','#76442b','#39231b','#251912']
+    palette.push(...colours.map(c=>new T.Color(c)),base.clone().multiplyScalar(white?.76:1.30))
+    if(white)palette.push(new T.Color('#783631'))
+  }
+  const shades=palette.map(c=>c.toArray().map(x=>Math.round(Math.min(x,1)*255)))
   for(let i=0,k=0;i<count;i++,k+=stride){
     const rgb=shades[raw[k+9]]
     for(let j=0;j<3;j++){
@@ -49,7 +57,8 @@ function unpack(file,row,bones,spec,long,omitTop,coveredBoot,underCoat,roll){
       if(b<0&&raw[k+14+j])throw Error('Missing joint for '+meta.id)
       joints[4*i+j]=b;weights[4*i+j]=raw[k+14+j]
     }
-    trim[2*i]=raw[k+18]/255;trim[2*i+1]=raw[k+19]
+    trim[2*i]=raw[k+18]/255;trim[2*i+1]=raw[k+19]&15
+    ao[i]=256*actor+255-(raw[k+19]>>4)*11
     if(stride===36)for(let pose=0;pose<4;pose++){
       const start=k+20+pose*4
       for(let c=0;c<4;c++)maps[pose][4*i+c]=raw[start+c]
@@ -70,6 +79,7 @@ function unpack(file,row,bones,spec,long,omitTop,coveredBoot,underCoat,roll){
   for(const [name,arr,size,norm] of [['position',a,3],['normal',normal,3,true],['color',color,3,true],['trim',trim,2],
     ['skinIndex',joints,4],['skinWeight',weights,4,true]])geo.setAttribute(name,new T.BufferAttribute(arr,size,norm))
   for(let pose=0;pose<4;pose++)geo.setAttribute('drape'+pose,new T.BufferAttribute(maps[pose],4,true))
+  geo.setAttribute('seamAO',new T.BufferAttribute(ao,1))
   geo.setIndex(new T.BufferAttribute(ids,1))
   return geo
 }
@@ -82,16 +92,15 @@ export async function previewGarment(id,who,v={}){
   const file=await fitted(id,v),g=file.meta
   const bones=g.bones.map(name=>({name}))
   const geo=unpack(file,who==='nia'?3:0,bones,v,(v.sleeve||g.style)==='long',false,false,false,false)
-  const points={value:Array.from({length:10},()=>new T.Vector3())}
-  const mat=tailorMaterial({...g,fitHeight:who==='nia'?.875:.938},v,null,{value:new T.Vector4(0,0,0,0)},points)
+  const mat=tailorMaterial({...g,fitHeight:who==='nia'?.875:.938},v,null)
   return new T.Mesh(geo,mat)
 }
 
 export function createWear({who,skeleton,body}){
   const meshes=[],parts=body.parts||[],model=skeleton.model||body.model
-  const motion={value:new T.Vector4(0,0,0,0)},old=new Map()
-  const mix={value:new T.Vector4(0,1,0,0)}
-  const inverse=new T.Matrix4(),points={value:Array.from({length:10},()=>new T.Vector3())}
+  const motion=new T.Vector4(),old=new Map(),pose=motionSlot()
+  const mix=new T.Vector4(),reachSides=new T.Vector2()
+  const inverse=new T.Matrix4(),points=Array.from({length:10},()=>new T.Vector3())
   const joints=['l','r'].flatMap(side=>['thigh','calf','foot','hand','middle_01'].map(k=>skeleton.byName?.[k+'_'+side]))
   const fixedBase=parts.some(p=>p.o.geometry.hasAttribute('_shorts'))
   const hide=new Set(),head=new Set(['eyes','head'])
@@ -100,10 +109,16 @@ export function createWear({who,skeleton,body}){
   const level=()=>detail+(who==='nia'?3:0)
   function contact(){
     inverse.copy(model.matrixWorld).invert()
-    for(let i=0;i<joints.length;i++)if(joints[i])points.value[i].setFromMatrixPosition(joints[i].matrixWorld).applyMatrix4(inverse)
+    for(let i=0;i<joints.length;i++)if(joints[i])points[i].setFromMatrixPosition(joints[i].matrixWorld).applyMatrix4(inverse)
   }
   const coverage=fixedBase?wearCoverage(parts,skeleton,who):null
+  // The joined sports suit has a separate piping mesh outside its shader.
+  // It must follow the same coverage as the layer it trims.
+  const binding=model.getObjectByName?.('Near_Hem')
   function applyMasks(){
+    // The body owns visibility and runs its corrective seam on detail
+    // changes. Suppress just the resident's covered triangles, even in depth.
+    binding?.geometry.setDrawRange(0,meshes.length?0:Infinity)
     coverage?.refresh()
     for(const {o,role} of parts){
       if(o.name.startsWith('Mid_')&&parts.some(p=>p.role===role&&p.o.name.startsWith('Near_')&&p.o.visible))o.visible=false
@@ -116,7 +131,7 @@ export function createWear({who,skeleton,body}){
   }
   function release(list){
     for(const m of list){
-      m.removeFromParent();m.geometry.dispose();m.material.userData.print?.dispose();m.material.dispose()
+      m.removeFromParent();m.geometry.dispose();returnFabric(m.material)
     }
   }
   function clear(){
@@ -127,15 +142,14 @@ export function createWear({who,skeleton,body}){
   }
   function shape({file,v,inside,omitTop}){
     const long=(v.sleeve||file.meta.style)==='long'
-    return unpack(file,level(),skeleton.bones,v,long,omitTop,false,false,inside?.cut==='roll')
+    return unpack(file,level(),skeleton.bones,v,long,omitTop,false,false,inside?.cut==='roll',pose.row)
   }
   async function replace(next,mine=ticket){
     const fresh=[]
     const start=detail
     for(const {file,v,inside,omitTop} of next){
       const g=file.meta,geo=shape({file,v,inside,omitTop})
-      const m=new T.SkinnedMesh(geo,tailorMaterial({...g,fitHeight:who==='nia'?.875:.938},v,inside,motion,points,mix))
-      if(['bottom','outer','full'].includes(slot(g)))m.onBeforeRender=contact
+      const m=new T.SkinnedMesh(geo,borrowFabric({...g,fitHeight:who==='nia'?.875:.938},v,inside))
       m.name='Wear_'+(g.base||g.id);m.userData.slot=slot(g)
       m.bind(skeleton,new T.Matrix4());m.frustumCulled=false
       m.receiveShadow=m.castShadow=true;fresh.push(m)
@@ -164,7 +178,7 @@ export function createWear({who,skeleton,body}){
     if(fixedBase){
       ids=[...ids]
       const covered=ids.flatMap(id=>byId.get(id).hides)
-      for(const [zone,id] of [['shirt',who==='nia'?'knit-top':'tee'],['pants','jeans'],['shoes',who==='nia'?'leather-shoes':'sneakers']])
+      for(const [zone,id] of [['shirt',who==='nia'?'knit-top':'tee'],['pants',who==='nia'?'slim-jeans':'jeans'],['shoes',who==='nia'?'boots':'sneakers']])
         if(!covered.includes(zone))ids.push(id)
     }
     const sig=JSON.stringify([ids,r.wear])
@@ -197,11 +211,16 @@ export function createWear({who,skeleton,body}){
       return Math.acos(T.MathUtils.clamp(-d.y/Math.max(.0001,d.length()),-1,1))
     }
     const leg=Math.max(angle('thigh_l','calf_l'),angle('thigh_r','calf_r'))
-    const arm=(angle('upperarm_l','lowerarm_l')+angle('upperarm_r','lowerarm_r'))*.5
-    const sit=T.MathUtils.smoothstep(leg,.86,1.34),walk=T.MathUtils.smoothstep(leg,.10,.48)*(1-sit)
-    const raise=T.MathUtils.smoothstep(arm,.18,.83)*(1-sit-walk)
-    mix.value.set(raise,Math.max(0,1-walk-sit-raise),sit,walk)
-    const t=Math.min(.05,Math.max(0,dt||0)),x=p.x||0,z=p.z||0,d=motion.value
+    const lift=side=>T.MathUtils.smoothstep(angle('upperarm_'+side,'lowerarm_'+side),.54,2.45)
+    reachSides.set(lift('l'),lift('r'))
+    // Maps store differences from the settled standing garment.
+    const seated=p.seated||p.ground?1:0
+    const sit=seated*T.MathUtils.smoothstep(leg,.46,1.22)
+    const squat=(1-seated)*Math.max(T.MathUtils.smoothstep(p.crouch||0,.09,.49),T.MathUtils.smoothstep(leg,1.03,1.56))
+    const reach=(reachSides.x+reachSides.y)*.5
+    const run=T.MathUtils.smoothstep(leg,.12,.78)*(1-Math.max(sit,squat))
+    mix.set(sit,squat,reach,run)
+    const t=Math.min(.05,Math.max(0,dt||0)),x=p.x||0,z=p.z||0,d=motion
     if(initial){prevX=x;prevZ=z;d.w=p.seated||p.ground?1:0;initial=false}
     const dx=T.MathUtils.clamp(x-prevX,-.06,.06),dz=T.MathUtils.clamp(z-prevZ,-.06,.06)
     prevX=x;prevZ=z
@@ -210,15 +229,22 @@ export function createWear({who,skeleton,body}){
     vz+=t*(-98*d.y-13*vz+34*(a*dz-b*dx))
     d.x+=vx*t;d.y+=vz*t;d.z+=t*(Math.abs(vx)+Math.abs(vz))*17
     d.w+=Math.min(1,t*10)*((p.seated||p.ground?1:0)-d.w)
+    const skirt=entries.some(e=>e.file.meta.cut==='summer')
+    if(skirt)contact()
+    pose.write(mix,motion,reachSides,skirt?points:null)
   }
   function setLook(look){
-    if(!fixedBase||look.wear?.ids?.length)return set(look.wear?.ids,look.wear?.colours)
+    const saved=look.wear?.ids?.filter(id=>byId.has(id))
+    if(!fixedBase||saved?.length)return set(saved,look.wear?.colours)
     // The new body has no legacy cloth meshes. Keep the saved preset and dyes.
-    const preset=body.outfits?.[look.outfit]
-    const [shirt,pants,shoes]=look.outfit==='sporty'?['polo','shorts','sneakers']:
-      look.outfit==='evening'?['shirt','trousers','leather-shoes']:who==='nia'?['knit-top','jeans','leather-shoes']:['tee','jeans','sneakers']
-    const dye=k=>look[k]===body.defaults?.[k]?preset?.[k==='shirt'?who:k]:look[k]
-    return set([shirt,pants,shoes],{[shirt]:dye('shirt'),[pants]:dye('pants'),[shoes]:preset?.shoes})
+    const nia=who==='nia',sport=look.outfit==='sporty',evening=look.outfit==='evening'
+    const shirt=sport?'training-shirt':evening?(nia?'summer-dress':'pullover'):nia?'knit-top':'tee'
+    const pants=sport?'training-shorts':evening?'chinos':nia?'slim-jeans':'jeans'
+    const shoes=sport||!nia?'sneakers':'boots'
+    const dye=(k,fallback)=>look[k]===body.defaults?.[k]?fallback:look[k]
+    const ids=evening&&nia?[shirt,shoes]:[shirt,pants,shoes]
+    return set(ids,{[shirt]:dye('shirt',evening?'#273243':undefined),
+      [pants]:dye('pants',evening?'#3a3735':undefined)})
   }
   return {meshes,set,update,applyMasks,setLook,setPreparation(fn){prepare=fn},get ready(){return ready},
     setHead(on){headOn=on;applyMasks()},
@@ -233,5 +259,5 @@ export function createWear({who,skeleton,body}){
         old.dispose()
       }
     },
-    dispose(){dead=true;ticket++;clear();coverage?.dispose();entries=[]}}
+    dispose(){dead=true;ticket++;clear();pose.dispose();coverage?.dispose();entries=[]}}
 }

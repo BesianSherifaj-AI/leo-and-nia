@@ -232,7 +232,14 @@ class Finish(Cut):
             if len(ids)>target:ids=ids[np.linspace(0,len(ids),target,endpoint=False).astype(int)]
             rim=p[ids];center=rim.mean(0)
             if len(ids)<9:continue
-            if role=='shirt' and abs(center[0])<.093 and center[1]<f.hip+.06 and self.c in ('coat','summer','gown','lab','bell','rain'):continue
+            if role=='shirt' and abs(center[0])<.093 and center[1]<f.hip+.06 and self.c in ('coat','gown','lab','bell','rain'):continue
+            if self.c=='summer' and center[1]<f.hip-.21:
+                # The moving skirt and the turned hem must have the same
+                # contact coefficient or they separate when seated.
+                q=np.array([rim,rim+n[ids]*.0013+[0,.002,0],rim+n[ids]*.0011+[0,.014,0]])
+                a=clamp((f.hip-q[:,:,1])*2.35)**2
+                self.put(q,grid(3,len(ids),True),1,np.tile(w[ids],(3,1)),flow=a.ravel(),kind=2)
+                continue
             to=unit(fair(np.cross(n[ids],np.roll(rim,-1,axis=0)-np.roll(rim,1,axis=0)),3))
             # The adjacent triangle lies on the left of an oriented edge.
             if role=='shirt':
@@ -240,7 +247,7 @@ class Finish(Cut):
                 sleeve=abs(center[0])>.105 and not collar
                 width=.018 if collar else .017 if sleeve else .016
                 if self.c in ('knit','shortknit','hood','roll','track'):width=.018 if collar else .024
-                if self.c=='shortknit' and not sleeve and not collar:width=.042
+                if self.c in ('shortknit','knit') and not sleeve and not collar:width=.052
                 if collar:self.neck=ids
                 if sleeve:
                     axis=unit(np.stack((rim[:,0]-center[0],np.zeros(len(ids)),rim[:,2]-center[2]),1))
@@ -251,7 +258,7 @@ class Finish(Cut):
             else:
                 collar=False;sleeve=False
                 waist=center[1]>f.hip-.1
-                width=.037 if waist else .028 if self.c=='denim' else .016
+                width=.037 if waist else .026 if self.c=='denim' else .016
             # At the waist a loose sleeve can be nearer than the torso.
             # Restrict the contact search to the sewn panel itself.
             surface=np.flatnonzero(w[:,f.arm].sum(1)<.32) if role=='shirt' else np.arange(len(p))
@@ -270,13 +277,29 @@ class Finish(Cut):
                 h=(h*wt).sum(1)/wt.sum(1)
                 rows.append(q+n[ids]*(h+lift)[:,None])
             rows=np.array(rows)
+            if collar:
+                # Relax the facing across the shoulder turn, where the
+                # bearing of neighboring panel normals changes abruptly.
+                # Keep its inner lip attached to the original neckline.
+                for j in range(1,len(rows)):
+                    normalised=rows[j]-rim
+                    rows[j]=rim+fair(normalised,6)
+                # The welt turns in one continuous arc along the rib.
+                # A periodic fit preserves its width at the shoulder.
+                phi=np.arctan2(rim[:,0]-f.neck[0],rim[:,2]+.012)[:,None]*np.arange(1,5)
+                modes=np.column_stack((np.ones(len(rim)),np.sin(phi),np.cos(phi)))
+                arc=modes@np.linalg.pinv(modes)
+                for j in range(1,len(rows)):
+                    rows[j]=.23*rows[j]+.77*(arc@rows[j])
+                rows[1:-1,:,1]+=.0014
             k=11 if collar else 12 if role=='pants' and not waist and self.c=='denim' else 13
             sample=self.weights
             if role=='shirt':
                 self.source(p[surface],w[surface])
             if k==12:
-                rows[1:-1]+=.0024*n[ids]
-            self.put(rows,grid(len(rows),len(ids),True),1 if k!=12 else 4,kind=k)
+                rows[1:-1]+=.0015*n[ids]
+            attach=np.tile(w[ids],(len(rows),1)) if collar else None
+            self.put(rows,grid(len(rows),len(ids),True),1 if k!=12 else 4,attach,kind=k)
             if self.lod==0 and self.slot!='full':
                 self.line(rows[4],.00066,3,True)
                 if not collar:self.line(rows[2],.00051,3,True)
@@ -297,24 +320,14 @@ class Finish(Cut):
         self.front=LinearNDInterpolator(p[chest,:2],p[chest,2])
         self.edge=NearestNDInterpolator(p[chest,:2],p[chest,2])
         cx=f.neck[0];y=f.neck[1];s=f.s;z=f.neck[2]
-        # Shoulder topstitching follows the actual shoulder contour.
-        if self.lod<2:
-            for side in [-1,1]:
-                front=[]
-                for x in np.linspace(.079*s,.176*s,13):
-                    q=p[(abs(p[:,0]-cx-side*x)<.011)&(p[:,1]>y-.18)]
-                    if len(q):
-                        a=q[q[:,1].argmax()].copy();a[0]=cx+side*x;a[1]-=.003;front.append(a)
-                if len(front)>4:
-                    v=np.array(front)
-                    v[1:-1]=(v[:-2]+v[1:-1]*2+v[2:])*.25
-                    self.line(v,.00066,1)
+        # The shoulder stitch is evaluated on the moving panel in
+        # garmentFabric.js. A detached thread lifts off under arm twist.
         self.source(p[~arms],w[~arms])
         if c in ('pocket','collar','work','lab','hood','coat','blazer','suit','pj','zip'):
             for side in ([1] if c in ('pocket','collar','pj') else [-1,1]):
                 breast=c in ('pocket','collar','pj')
                 x=cx+side*(.083 if breast else .099)*s
-                py=(y-.225*s) if breast else f.hip+.103
+                py=(y-(.196 if c=='pocket' else .225)*s) if breast else f.hip+.103
                 self.kind=7
                 if c=='hood':
                     # Two halves of the pouch end at the bottom binding.
@@ -322,6 +335,29 @@ class Finish(Cut):
                        (f.hip+.130,.079),(f.hip+.103,.083),(f.hip+.045,.138),
                        (f.hip-.004,.14),(f.hip-.021,.133)]],0,.008)
                     self.line(self.panel([[cx+side*(.082+u*.055),f.hip+.103-.058*u] for u in np.linspace(0,1,15)],.009),.0021,1)
+                    self.kind=0
+                    continue
+                if c=='pocket':
+                    # Turn down the top of a separate patch pocket. Let
+                    # its opening bow away from the jersey at the centre.
+                    u=np.linspace(-1,1,[17,9,5][self.lod])
+                    offsets=[0,.002,.006,.013,.016,.026,.038,.051,.065,.079,.093,.1,.108]
+                    rows=[]
+                    for v in offsets:
+                        half=.046-.041*clamp((v-.092)/.016)
+                        lip=self.panel(np.column_stack((x+s*u*half,np.full_like(u,py-s*v))),.004)
+                        lip[:,2]+=(1-u*u)*(.002+.006*clamp(1-v/.023))
+                        lip[:,1]-=.003*s*(1-u*u)*clamp(1-v/.035)
+                        rows.append(lip)
+                    rows=np.array(rows)
+                    self.put(rows,grid(len(rows),len(u)),4)
+                    facing=np.array([rows[0]-[0,.006,.009],rows[0]-[0,0,.0015],rows[0]+[0,.0005,.0003],rows[1]])
+                    self.put(facing,grid(len(facing),len(u)),1)
+                    if self.lod<2:
+                        path=np.vstack((rows[:,0],rows[-1,1:],rows[-2::-1,-1]))
+                        self.line(path+[0,0,.0006],.00065,3)
+                        self.line(rows[3]+[0,0,.0008],.00076,3)
+                        self.line(rows[4]+[0,0,.0008],.00065,3)
                     self.kind=0
                     continue
                 self.patch([(x-u*s,py-v*s,x+u*s,py-v*s) for u,v in [(.046,0),(.046,.011),(.045,.038),(.045,.071),(.043,.093),(.017,.105),(.001,.109)]],0,.003)
@@ -343,12 +379,12 @@ class Finish(Cut):
             zipped=c in ('hood','zip','work','track','rain')
             start=y-(.344 if dress else .136)*s
             end=y-.277*s if c=='polo' else f.hip+.016
-            if c=='hood':start=y-.079*s;end=f.hip-.048
+            if c=='hood':start=y-.118*s;end=f.hip+.008
             x=cx-(.064*s if dress else 0)
             if not dress:
                 self.patch([(x-.011,h,x+.011,h) for h in np.linspace(start,end,24)],1,.003,False)
             if zipped:
-                self.line(self.panel([[x,h] for h in np.linspace(start,end,64)],.009),.0023,2)
+                self.line(self.panel([[x,h] for h in np.linspace(start,end,64)],.006),.0018,3 if c=='hood' else 2)
                 self.oval(self.panel([[x,start-.02]],.008)[0],[.007,.016,.004],2,steps=10)
             else:
                 for h in np.arange(start-.016,end,-.107 if self.c=='coat' else -.085):
@@ -357,12 +393,13 @@ class Finish(Cut):
                     self.oval(mid,[r,r,.004],5,steps=12)
                     if self.lod==0 and self.slot!='full':
                         for j in [-1,1]:self.oval(mid+[j*.002,0,.004],[.0012,.0012,.0009],3,steps=6)
-        if c in ('roll','knit','hood','rain','zip','track') or dress:
+        if c in ('roll','rain','zip','track') or dress:
             height=.058 if c=='roll' or dress else .029
             r=.078*s
             self.rings([(cx,y-.086*s+height*h,z,r*k,r*k) for h,k in
                         [(0,1.38),(.5,1.15),(1,1.05),(.98,.95),(.48,.94)]],1,'neck_01',kind=9 if dress else 11)
-        if c in ('hood','rain'):
+        if c=='hood':self.hood()
+        if c=='rain':
             rows=[]
             u=np.linspace(-1,1,self.n)
             for l in np.linspace(0,1,self.n):
@@ -373,6 +410,50 @@ class Finish(Cut):
             self.line(rows[0],.006,1)
             for side in [-1,1]:
                 self.line(self.panel([[cx+side*.064,y-.108-.16*h] for h in np.linspace(0,1,16)],.012),.0028,3)
+    def hood(self):
+        """Fold a lined hood around the neck, with the crown down the back."""
+        from scipy.interpolate import PchipInterpolator as curve
+        f=self.f
+        m=[41,25,15][self.lod]
+        a=np.linspace(-1,1,m)
+        # Each cross-section runs from the neck seam over the rolled
+        # drawcord channel to the dropped crown and its stitched return.
+        sections=np.array([
+          [[0,-48,-59],[0,-11,-68],[0,0,-99],[0,-3,-132],[0,-18,-153],
+           [0,-54,-167],[0,-120,-183],[0,-233,-169],[0,-266,-142],[0,-254,-116]],
+          [[71,-45,-53],[72,-15,-56],[84,-2,-85],[102,-10,-111],[117,-27,-124],
+           [125,-49,-131],[114,-85,-155],[94,-159,-159],[71,-206,-132],[59,-190,-101]],
+          [[87,-46,0],[95,-22,6],[105,-16,0],[126,-23,-5],[143,-35,-14],
+           [149,-44,-28],[147,-54,-57],[135,-79,-98],[126,-109,-110],[115,-94,-81]],
+          [[64,-78,51],[73,-67,68],[85,-55,78],[104,-60,75],[114,-64,66],
+           [124,-72,52],[129,-84,28],[134,-91,10],[132,-86,-9],[118,-72,-14]],
+          [[7,-102,83],[7,-96,101],[12,-93,112],[17,-99,115],[22,-106,112],
+           [22,-109,109],[22,-113,105],[23,-119,101],[20,-126,98],[17,-130,94]]
+        ],float)
+        h=curve([0,.32,.59,.81,1],sections,axis=0)(np.abs(a))
+        h[:,:,0]*=np.sign(a)[:,None]
+        h[:,2:6,1]+=2.5*np.sin(12*a[:,None])
+        h=h.transpose(1,0,2)*.001*f.s+f.neck
+        self.put(h,grid(len(h),m),0,'spine_03')
+        def welt(path,r,dye):
+            self.tube(path,r,dye,'spine_03')
+        welt(h[2],.004,1)
+        if self.lod<2:
+            welt(h[3],.0009,3)
+            welt(h[:,m//2],.0018,1)
+        for side in [-1,1]:
+            cx=f.neck[0]+side*.054*f.s
+            top=f.neck[1]-.101*f.s
+            y=top-np.linspace(0,.172+.021*side,22)*f.s
+            x=cx+side*.008*np.sin((top-y)*21+.61*side)
+            path=self.panel(np.column_stack((x,y)),.012)
+            path[:,2]=np.maximum.accumulate(path[:,2])+.010*np.exp(-np.arange(len(y))*.45)
+            path[0,2]=max(.114*f.s,path[0,2])
+            self.oval(path[0],[.006,.006,.0027],2,steps=10)
+            self.line(path,.0028,3)
+            self.line(path[-3:],.0036,1)
+
+
     def pants(self,p,t,w,n):
         self.kind=3
         self.facing(p,t,w,n,'pants')
@@ -385,13 +466,13 @@ class Finish(Cut):
                     from scipy.interpolate import LinearNDInterpolator,NearestNDInterpolator
                     self.front=LinearNDInterpolator(p[target,:2],p[target,2]*face)
                     self.edge=NearestNDInterpolator(p[target,:2],p[target,2]*face)
-                    for x in [.057,.121]:
-                        points=self.panel([[-.021+side*x,y] for y in np.linspace(hip+.05,hip-.004,10)],.003)
+                    for x in [.057,.108]:
+                        points=self.panel([[-.021+side*x,y] for y in np.linspace(hip+.026,hip-.004,10)],.0015)
                         points[:,2]*=face
-                        self.line(points,.0055,0)
+                        self.line(points,.0037,0)
                     if self.lod==2:continue
                     if face==1:
-                        q=self.panel([[-.021+side*(.067+.092*u),hip-.014-.067*(1-(1-u)**2.2)] for u in np.linspace(0,1,22)],.0058)
+                        q=self.panel([[-.021+side*(.067+.092*u),hip+.009-.065*(1-(1-u)**1.58)] for u in np.linspace(0,1,22)],.0058)
                         # Fold the pocket facing back, including a recessed throat.
                         if self.c=='denim':
                             rows=np.array([q+[0,.002,-.008],q+[0,.001,-.005],
@@ -448,9 +529,9 @@ class Finish(Cut):
                     bind[:,bone('pelvis')]=1-bind.sum(1)
                     self.weights=lambda q:np.stack([np.interp(q[:,1],ym,k) for k in bind.T],1)
                 u=np.linspace(0,1,37)
-                y=hip+.03-.165*u
+                y=hip+.026-.142*u
                 x=np.full_like(u,-.022)
-                edge=x+.027*np.sqrt(clamp((1-u)*4))
+                edge=x+.023*np.sqrt(clamp((1-u)*3))
                 self.line(lift(x,y,.006),.0014,1)
                 if self.c=='denim':
                     # A doubled fly turns around the J seam.
@@ -458,7 +539,7 @@ class Finish(Cut):
                     self.put(rows,grid(4,len(y)),0,kind=3)
                 # Let the thread sit on the turned face even where the
                 # adjoining thigh pulls the front panel toward the camera.
-                raised=.005+.008*np.sin(np.pi*u)**2 if self.c=='denim' else .005
+                raised=.004+.004*np.sin(np.pi*u)**2 if self.c=='denim' else .005
                 self.line(lift(edge,y,raised),.00085,3)
                 self.line(lift(edge-.003,y,raised+.0004),.00075,3)
                 self.line(lift(x-.002,y,.005),.0009,3)

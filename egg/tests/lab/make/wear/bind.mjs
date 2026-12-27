@@ -11,11 +11,9 @@ globalThis.fetch=async r=>{
   const url=new URL(r.url||r)
   if(url.protocol==='blob:')return original(r)
   assert.equal(url.protocol,'file:')
-  const file=url.pathname.split('/').at(-1)
-  const frozen=file.match(/^(body|head)-(leo|nia)\.glb$/)
-  return new Response(await readFile(frozen?'../share/person2/'+frozen[1]+'2-'+frozen[2]+'.glb':url))
+  return new Response(await readFile(url))
 }
-const dir='work/w1/'
+const dir='work/w2/'
 await mkdir(dir,{recursive:true})
 const people=await fixture(new Scene(),'casual',{createHair:null,createHead:null})
 for(const [index,person] of people.entries()){

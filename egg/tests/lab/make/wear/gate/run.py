@@ -16,6 +16,8 @@ LOCKED=WORK.parent.parent/'share/person2'
 FILES={f'/models/{part}-{who}.glb':LOCKED/f'{part}2-{who}.glb' for part in ['body','head'] for who in ['leo','nia']}
 served=set()
 class Local(SimpleHTTPRequestHandler):
+    # Reuse local connections for the ES module graph and all asset requests.
+    protocol_version='HTTP/1.1'
     def __init__(self,*a,**k): super().__init__(*a,directory=str(WEB),**k)
     def log_message(self,*a): pass
     def send_error(self,code,*args,**kwargs):
@@ -67,8 +69,8 @@ class Local(SimpleHTTPRequestHandler):
                 print('Live',result,flush=True)
             return self.content(b'ok','text/plain')
         if self.path!='/api/connect': return self.send_error(404)
-        self.send_response(200); self.send_header('Content-Type','application/json'); self.end_headers()
-        self.wfile.write(b'{"url":"local-fixture","role":"viewer"}')
+        self.rfile.read(int(self.headers.get('Content-Length','0')))
+        return self.content(b'{"url":"local-fixture","role":"viewer"}','application/json')
 
 NAMES=['Leo','Nia']
 VIEWS=['front','side','back']
@@ -161,6 +163,29 @@ def sheet(frames, dest):
     tmp.replace(dest)
     print('Sheet',dest.name,art.size,flush=True)
 
+def capture(shots,prefix,panel=False,size='784x1040'):
+    served.clear()
+    ThreadingHTTPServer.request_queue_size=128
+    with ThreadingHTTPServer(('127.0.0.1',0),Local) as server:
+        assert server.server_port!=18960
+        server.plan=shots+([{'panel':True}] if panel else [])
+        server.frames=[];server.failure=None;server.defaults={};server.panel=None;server.prefix=prefix
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            q=f'port={server.server_port}@'+','.join(map(str,range((len(server.plan)+11)//12)))
+            cmd=[sys.executable,'../tools/shot.py','.',str((HERE/'service.jpg').relative_to(WORK.parent)),'--size',size,'--page','tests/lab/make/wear/gate-live.html',q]
+            job=subprocess.run(cmd,capture_output=True,text=True)
+            print(job.stdout[-850:],job.stderr[-200:],flush=True)
+            if job.returncode or server.failure or [f['spec'] for f in server.frames]!=shots:
+                raise RuntimeError('Incomplete capture: '+str(len(server.frames)))
+            if served!=set(FILES): raise RuntimeError(f'Missing accepted assets: {set(FILES)-served}')
+            if panel and server.panel!='passed': raise RuntimeError('Panel check did not complete')
+            if not all(server.defaults.get(n) for n in NAMES): raise RuntimeError('A real body did not receive its default outfit')
+            (HERE/(prefix+'-manifest.json')).write_text(json.dumps(server.frames,indent=2))
+            print('Captured',len(server.frames))
+        finally: server.shutdown()
+    return server.frames
+
 def main():
     parser=argparse.ArgumentParser()
     mode=parser.add_mutually_exclusive_group()
@@ -172,26 +197,8 @@ def main():
     args=parser.parse_args()
     shots=plan(args)
     prefix='details' if args.details else 'smoke' if args.smoke else 'check' if args.check else 'frame'
-    ThreadingHTTPServer.request_queue_size=128
-    with ThreadingHTTPServer(('127.0.0.1',0),Local) as server:
-        assert server.server_port!=18960
-        server.plan=shots+([{'panel':True}] if args.panel else [])
-        server.frames=[];server.failure=None;server.defaults={};server.panel=None;server.prefix=prefix
-        threading.Thread(target=server.serve_forever,daemon=True).start()
-        try:
-            q=f'port={server.server_port}@'+','.join(map(str,range((len(server.plan)+7)//8)))
-            cmd=[sys.executable,'../tools/shot.py','.','work/w1gate/service.jpg','--size','812x1080' if args.details else '650x860','--page','tests/lab/make/wear/gate-live.html',q]
-            job=subprocess.run(cmd,capture_output=True,text=True)
-            print(job.stdout[-850:],job.stderr[-200:],flush=True)
-            if job.returncode or server.failure or [f['spec'] for f in server.frames]!=shots:
-                raise RuntimeError('Incomplete capture: '+str(len(server.frames)))
-            if served!=set(FILES): raise RuntimeError(f'Missing accepted assets: {set(FILES)-served}')
-            if args.panel and server.panel!='passed': raise RuntimeError('Panel check did not complete')
-            if not all(server.defaults.get(n) for n in NAMES): raise RuntimeError('A real body did not receive its default outfit')
-            (HERE/(prefix+'-manifest.json')).write_text(json.dumps(server.frames,indent=2))
-            print('Captured',len(server.frames))
-        finally: server.shutdown()
-    if prefix=='frame': sheet(server.frames,WORK/'gateW1.jpg')
+    frames=capture(shots,prefix,args.panel,'812x1080' if args.details else '650x860')
+    if prefix=='frame': sheet(frames,WORK/'gateW1.jpg')
     if prefix=='details':
         contact=Image.new('RGB',(4*812,1080))
         for i in range(4): contact.paste(Image.open(HERE/f'details-{i:02d}.jpg'),(i*812,0))

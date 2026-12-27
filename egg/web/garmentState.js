@@ -55,15 +55,16 @@ const tokens=s=>s.trim().split(/\s+/).filter(Boolean)
 export function wardrobeView(s,n){
   const c=s.cast?.[n],p=s.people?.[n]
   if(!c)return {}
-  const wearing=c.look?.wear?.ids?.join(', ')
+  const wearing=c.look?.wear?.ids?.filter(id=>byId.has(id)).join(', ')
   const info=wearing?{wearing}:{}
   if(!here(p)||!c.rackOpen)return info
   const rack=c.rack||{}
+  const available=k=>byId.has((rack.designs?.[k]||rack.borrowed?.[k])?.id||k)
   return {...info,wardrobe:{
     contents:catalogue.map(g=>g.id+' ('+g.fabric+')').join(', '),
-    designs:Object.keys(rack.designs||{}),folded:rack.folded||[],
-    lent:Object.entries(rack.lent||{}).map(([name,to])=>name+' to '+to),
-    borrowed:Object.keys(rack.borrowed||{}),
+    designs:Object.keys(rack.designs||{}).filter(available),folded:(rack.folded||[]).filter(available),
+    lent:Object.entries(rack.lent||{}).filter(([k])=>available(k)).map(([name,to])=>name+' to '+to),
+    borrowed:Object.keys(rack.borrowed||{}).filter(available),
     prints:(s.album||[]).filter(a=>a.by===n).slice(-16).map(a=>a.id+' '+a.title),
     weather:s.sky?.weather||'unknown',warm:p.sense?.warm
   }}
@@ -75,9 +76,12 @@ export function wardrobeAction(s,n,command){
   if(action==='close'){c.rackOpen=false;return good('Closed the wardrobe.')}
   c.rackOpen=true
   const rack=c.rack??={designs:{},folded:[],lent:{},borrowed:{}}
-  const resolve=k=>own(rack.borrowed,k)?rack.borrowed[k]:own(rack.designs,k)?rack.designs[k]:byId.has(k)?{id:k}:null
+  const resolve=k=>{
+    const g=own(rack.borrowed,k)?rack.borrowed[k]:own(rack.designs,k)?rack.designs[k]:{id:k}
+    return byId.has(g?.id)?g:null
+  }
   const current=c.look.wear||{ids:[],colours:{}}
-  const names=current.ids.map(id=>current.names?.[id]||id)
+  const names=current.ids.filter(id=>byId.has(id)).map(id=>current.names?.[id]||id)
   if(action==='look'||action==='open')return good('At the mirror. Wearing '+(names.join(', ')||c.look.outfit||'casual')+'. The rack and weather are visible.')
   if(action==='design'){
     const [name,id,...opts]=rest,label=key(name),g=byId.get(id)

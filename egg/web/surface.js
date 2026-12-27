@@ -31,6 +31,7 @@ function skinLight(s,head){
       nxMM=dFdx(normal)/max(.01,1000.*length(dFdx(vViewPosition)));
       nyMM=dFdy(normal)/max(.01,1000.*length(dFdy(vViewPosition)));
       skew=clamp(dot(normalize(dFdx(vViewPosition)),normalize(dFdy(vViewPosition))),-.999,.999);
+      { // Keep the atlas locals separate from the portrait shading pass.
       float dry=${damp};
       float throat=(${throat})*(1.-smoothstep(82.,121.,abs(skinRest.x)));
       vec2 axial=skinRest.xz-${head?'vec2(0.,38.)':'vec2(-11.,15.)'};
@@ -53,7 +54,7 @@ function skinLight(s,head){
       // across dry knees and the oilier collar instead of hitting a stop.
       float matte=.537+.70*(roughnessFactor-.57)+.063*pore;
       roughnessFactor=mix(roughnessFactor,clamp(matte,.45,.60),dry);
-      film*=1.-dry;`)
+      film*=1.-dry; }`)
     .replace(/vec3 softN=[\s\S]*?reflectedLight.directDiffuse\+=directLight.color\*diff/,`
       float nl=dot(skinBase,lightDir);
       // Project onto an orthogonal tangent pair even at oblique views.
@@ -82,9 +83,9 @@ function skinLight(s,head){
     .replace('(.011+.078*film)*shine)+.12*edge','(.071*film)*shine)+.033*edge')
     .replace('#include <lights_fragment_end>',`
       // Keep skylight and the filtered room probe visible in shade.
-      float fill=1.-smoothstep(.028,.265,dot(reflectedLight.directDiffuse,vec3(.25,.65,.10)));
+      { float fill=1.-smoothstep(.028,.265,dot(reflectedLight.directDiffuse,vec3(.25,.65,.10)));
       irradiance*=1.+.42*fill;
-      iblIrradiance*=1.+.26*fill;
+      iblIrradiance*=1.+.26*fill; }
       #include <lights_fragment_end>`)
 }
 
@@ -160,11 +161,11 @@ function skinSurface(m,map,relief,layout,who){
         float depth=-neckLevel-skinRest.y;
         float dx=skinRest.x+11.;
         float track=abs(dx)-50.+.43*depth+.75*sin(.078*depth+.03*dx);
-        float tendon=ridge(track,8.45);
+        float bodyTendon=ridge(track,8.45);
         float apple=depth-37.+.29*abs(dx);
-        float larynx=ridge(dx,10.1)*ridge(apple,9.);
+        float bodyLarynx=ridge(dx,10.1)*ridge(apple,9.);
         float front=smoothstep(3.,20.,depth)*(1.-smoothstep(70.,104.,depth))*smoothstep(12.,38.,skinRest.z);
-        float neck=(${who==='leo'?'2.95':'2.15'}*tendon+${who==='leo'?'3.65':'1.45'}*larynx)*front;
+        float neck=(${who==='leo'?'2.95':'2.15'}*bodyTendon+${who==='leo'?'3.65':'1.45'}*bodyLarynx)*front;
         // Occluded valleys either side of the tendon receive less bounced
         // light. This term vanishes with the light, even under the chin.
         float pocket=.17*ridge(track+12.,8.)+.095*ridge(track-12.,7.8);
@@ -192,7 +193,7 @@ function skinSurface(m,map,relief,layout,who){
       .replace('skinThin=texelRoughness.b;',`
         skinThin=1.-smoothstep(0.,.5,abs(floor(chartUV.x)-2.));
         skinThin*=.36*(1.-smoothstep(740.,884.,skinRest.y+1600.));`)
-      .replace('diffuseColor.rgb*=1.-.13*texelRoughness.a;',grain)
+      .replace('cavityDepth=texelRoughness.a*portraitSkin;',grain)
     s.fragmentShader=`const float neckLevel=${who==='leo'?'51.69':'178.86'};\n`+s.fragmentShader
     skinLight(s,false)
     s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_end>',`

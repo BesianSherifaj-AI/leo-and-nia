@@ -155,7 +155,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   const all=garments(),byId=new Map(all.map(g=>[g.id,g]))
   const live=()=>room.h?.cast?.[who]?.look||room.s?.cast?.[who]?.look||{}
   const drawings=()=>room.h?.album||room.s?.gallery||[]
-  const rack=select('Garment type',[['','All pieces'],...Object.entries(labels)])
+  const rack=select('Garment type',[['','All pieces'],...Object.entries(labels).filter(([k])=>all.some(g=>slot(g)===k))])
   const search=h('input',{type:'search',placeholder:'Find a piece','aria-label':'Find a piece'})
   const grid=h('div',{style:{display:'grid',gap:'6px','grid-template-columns':'repeat(2,minmax(0,1fr))',
     'max-height':'clamp(250px,38vh,360px)','overflow-y':'auto','align-content':'start','padding':'3px'}})

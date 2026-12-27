@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Dressing room test</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="../../../../web/style.css">
 <link rel="stylesheet" href="../../../../web/studio.css">
 <style>
@@ -48,7 +49,7 @@ try{
   check(!resident.querySelector('[data-id=tee]'),'Clothes leave the Now section clear')
   inspector.dispose()
   const a=panel('Leo'),b=panel('Nia'),c=panel('Guest')
-  a.pick('suit');a.pick('jeans');a.pick('tee')
+  a.pick('summer-dress');a.pick('jeans');a.pick('tee')
   a.set('Sleeves','long');a.set('Pattern','checks');a.set('Album print','8')
   check(!a.sent.length&&!a.live.wear,'Draft stays local')
   a.action('Reset')
@@ -72,14 +73,14 @@ try{
   check(a.sent[2][3].look.wear===null&&a.sent[2][3].look.outfit==='casual','Last removal returns to casual')
   await Promise.resolve()
   a.action('Reset');a.get('Edit Pocket T-shirt').click()
-  b.set('Garment type','outer');b.pick('trousers');b.pick('winter-coat')
+  b.set('Garment type','top');b.pick('chinos');b.pick('hoodie')
   b.pick('tee');b.pick('summer-dress')
-  check(!b.get('Remove Pocket T-shirt')&&!b.get('Remove Suit trousers'),'Full cut replaces separates')
-  b.get('Remove Summer dress').click();b.pick('trousers');b.pick('winter-coat')
-  c.set('Find a piece','leather');c.pick('gloves');c.pick('bag')
+  check(!b.get('Remove Pocket T-shirt')&&!b.get('Remove Cotton chinos'),'Full cut replaces separates')
+  b.get('Remove Summer dress').click();b.pick('chinos');b.pick('hoodie')
+  c.set('Find a piece','leather');c.pick('boots');c.pick('jeans')
   c.live.wear=data.look.wear;c.refresh()
   check(c.root.querySelector('button.main').disabled,'Protect changed live look')
-  c.action('Reset');c.set('Find a piece','');c.set('Garment type','head');c.pick('hat')
+  c.action('Reset');c.set('Find a piece','');c.set('Garment type','shoes');c.pick('boots')
   check(!b.sent.length&&!c.sent.length,'Residents isolated')
   c.set('Hair style','bob')
   const hair=c.get('Hair colour'),roots=c.get('Root colour')
