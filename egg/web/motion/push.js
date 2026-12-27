@@ -3,6 +3,7 @@
 import {width,depth,h} from '../item-spec.js'
 
 const unit=t=>Math.max(0,Math.min(1,t)),ease=x=>x*x*(3-2*x)
+const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 export function pushItem(s,n,p,a,b,dt,k,end){
   const id=a.target
   if(a.recovery){
@@ -22,8 +23,11 @@ export function pushItem(s,n,p,a,b,dt,k,end){
     if(u===1)end(true,'Pushed '+id)
     return
   }
-  const d=b?Math.hypot(b.x-p.x,b.z-p.z):Infinity
-  if(d>1||p.held||k.owner(s,id))return end(false,'Cannot push from here')
+  if(!b)return end(false,'No object to push')
+  if(p.held||k.owner(s,id))return end(false,'Need a free right hand and a loose object')
+  const d=Math.hypot(b.x-p.x,b.z-p.z)
+  if(d>1)return end(false,id+' is '+((d-1)*100).toFixed(1)+' cm beyond push range.')
+  const solved={right:p.hand,left:p.left}
   const yaw=Math.atan2(b.x-p.x,p.z-b.z),turn=Math.atan2(Math.sin(yaw-p.yaw),Math.cos(yaw-p.yaw))
   p.yaw+=Math.max(-dt*3.6,Math.min(dt*3.6,turn))
   k.rest(p)
@@ -32,10 +36,11 @@ export function pushItem(s,n,p,a,b,dt,k,end){
   // Slide to a stable distance from the near face before flexing the knees.
   const large=Math.min(w,l)>.19,front=Math.min(w/Math.max(.001,Math.abs(sn)),l/Math.max(.001,Math.abs(cs)))
   if(!a.load){
-    const space=large?.49+front-d:0
-    if(space>.002){
-      const step=Math.min(.72*dt,space)
-      if(!k.move(s,n,-sn*step,cs*step))return end(false,'No room to brace my feet. '+p.touch)
+    const space=large?.40+front-d:0
+    if(Math.abs(space)>.004){
+      const step=Math.sign(space)*Math.min(.72*dt,Math.abs(space))
+      if(!k.move(s,n,-sn*step,cs*step))
+        return end(false,'Blocked '+(Math.abs(space)*100).toFixed(1)+' cm from the push stance. '+p.touch)
       return
     }
     if(large&&(p.gait?.swing||Math.abs(p.feet.left.z-p.feet.right.z)*Math.abs(cs)+Math.abs(p.feet.left.x-p.feet.right.x)*Math.abs(sn)<.13)&&a.t<1.3)return
@@ -44,11 +49,13 @@ export function pushItem(s,n,p,a,b,dt,k,end){
   }
   const start=a.load,t=unit((a.t-start.t)/.83),u=ease(t)
   const height=b.y+(large?.57*(h[id]||0):0)
-  if(!a.stroke&&(Math.hypot(start.x-b.x,start.z-b.z)>.08||Math.hypot(d-front,p.y+.85-height)>.94))
-    return end(false,'Push out of reach')
+  const moved=Math.hypot(start.x-b.x,start.z-b.z),extended=Math.hypot(d-front,p.y+.85-height)-.94
+  if(!a.stroke&&moved>.08)return end(false,id+' moved '+(moved*100).toFixed(1)+' cm during the approach.')
+  if(!a.stroke&&extended>0)return end(false,id+' is '+(extended*100).toFixed(1)+' cm beyond push reach.')
   a.pressure=ease(unit((t-.46)/.54))
   p.crouch=a.bend+(Math.max(0,Math.min(.72,(large?.872:1.005)-height+p.y))-a.bend)*u
   k.rest(p)
+  let miss=0
   for(const side of a.pair?['right','left']:['right']){
     const sign=side==='right'?1:-1,r=a.pair?.192*sign:0
     const x=b.x+cs*r,z=b.z+sn*r
@@ -57,12 +64,20 @@ export function pushItem(s,n,p,a,b,dt,k,end){
     const aZ=(l-Math.sign(cs)*(z-b.z))/Math.max(.001,Math.abs(cs))
     const reach=Math.min(aX,aZ)+.017+.074*(1-a.pressure)
     const target={x:x-sn*reach,y:height,z:z+cs*reach}
+    miss=Math.max(miss,gap(solved[side],target))
     const hand=k.mix(start[side],target,u)
     hand.y+=.192*Math.sin(Math.PI*u)
     hand.x+=sign*cs*.055*Math.sin(Math.PI*u);hand.z+=sign*sn*.055*Math.sin(Math.PI*u)
     p[side==='right'?'hand':'left']=hand
   }
   if(t<1)return
+  a.contactAt??=a.t
+  if(a.t<=a.contactAt)return
+  // Advance an object only from the last solved palm contact.
+  if(miss>.008){
+    if(a.stroke||a.t-a.contactAt>.45)return end(false,'Palm missed the push face by '+(miss*100).toFixed(1)+' cm.')
+    return
+  }
   if(large){
     // Build force through both planted hands. Re-sample the moving face
     // rather than towing the prop or bypassing its collision response.

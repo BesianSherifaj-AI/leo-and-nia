@@ -85,7 +85,7 @@ export function createBodies(scene,{quality='high',prepare}={}){
       if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
       try{
-        const motion=createMotion(body),soft=createSoft(body,{firm:body.who==='leo'}),face=createFace(body,{name})
+        const motion=createMotion(body,{defer:true}),soft=createSoft(body,{firm:body.who==='leo'}),face=createFace(body,{name})
         // Soft tissue installs shader hooks. Compile the finished material.
         await prepare?.(body.root)
         body.wear?.setPreparation(prepare)
@@ -148,10 +148,12 @@ export function createBodies(scene,{quality='high',prepare}={}){
       if(o.distant&&alive&&!mouth&&!p.held&&!p.heldLeft&&
          !p.motor?.left?.busy&&!p.motor?.right?.busy&&Math.floor(t*60+o.phase)%3&&auxiliary<.05){
         o.deferred=auxiliary
+        o.body.settle?.(q);o.motion.finish(q,info)
         return
       }
       o.deferred=0;info.dt=auxiliary
-      o.face.update(q,info);o.soft.update(auxiliary,q,info);o.body.update(auxiliary,q,info)
+      o.face.update(q,info);o.body.settle?.(q);o.motion.finish(q,info)
+      o.soft.update(auxiliary,q,info);o.body.update(auxiliary,q,info)
     },
     // After the camera is placed: who is in the picture, how much detail, and never one's own head in front of one's eyes.
     view(name,avatar,camera,{head,many}){

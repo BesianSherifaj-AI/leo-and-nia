@@ -32,7 +32,8 @@ export function trunkPose(p,firm,studio,base,scale,volume,origin){
       // The shoulder must already be forward when the fingers close.
       // Starting this solve only at ownership transfer jerks both knees.
       const taking=p.action?.op==='take'&&!p.action.both&&(p.action.hand||'right')===side
-      if(!finite(hand)||!taking&&!(sign>0?p.held||p.lower:p.heldLeft))continue
+      const pressing=p.action?.op==='control'&&p.action.side===side
+      if(!finite(hand)||!taking&&!pressing&&!(sign>0?p.held||p.lower:p.heldLeft))continue
       const sn=Math.sin(p.yaw||0),cs=Math.cos(p.yaw||0)
       const x=hand.x-p.x,z=hand.z-p.z
       const tmp={x:(x*cs+z*sn)/scale,y:(hand.y-(p.y||0))/scale,z:(z*cs-x*sn)/scale}
@@ -48,27 +49,35 @@ export function trunkPose(p,firm,studio,base,scale,volume,origin){
   // weight and stance so a stride, a reach or a deliberate lean wins.
   const balance=firm&&studio?loose*weight:0
   const shift=(move.shift||0)+.018*balance,drop=(move.drop||0)+.008*Math.abs(balance)
-  const back=p.ground||p.ride||p.action?.op==='getup'?0:clamp(crouch/.64)*(.194*(1-seat))
+  const grounded=p.ground||p.action?.op==='getup'&&p.action.riseFloor!==false
+  const back=grounded||p.ride?0:clamp(crouch/.64)*(.194*(1-seat))
   // The supporting hip is high, the free knee folds and the shoulders counter-rotate.
   // Under a push the pelvis follows the falling trunk, then levels against the ground.
   // As the elbows take weight the pelvis rolls back before the shoulders.
-  const rollBack=.37*Math.sin(Math.PI*(p.recline||0))**2
+  // Roll onto the sitting bones before the thighs fold against the trunk.
+  // Keep the feet in place while the load transfers from soles to pelvis.
+  const fold=grounded?clamp((crouch-.31)/.31):0
+  const rock=fold*fold*(3-2*fold)*(.55+.11*fall)*(1-(p.recline||0))
+  const rollBack=.37*Math.sin(Math.PI*(p.recline||0))**2+rock
   const hipPitch=-(.24+.23*fall+.65*(p.recline||0))*lean-.045*loose-.68*hinge+rollBack
   const hipRoll=-.82*shift*(1-fall)+.14*weight-.30*tip+(cycle?.bank||0)
   origin.x=base.x;origin.y=base.y;origin.z=base.z;origin.x+=shift;origin.y-=crouch+drop
   // The ground flag changes before the hips move. Follow the actual
   // descent in both directions so the height correction never snaps.
-  const floor=p.ground||p.action?.op==='getup'?clamp(crouch/.62):0
+  const floor=grounded?clamp(crouch/.62):0
   origin.y-=(base.y-.91)*Math.max(seat,floor)
   origin.z+=back-.18*Math.abs(reach)-.019*overhead-(m.advance||0)+.0015*volume*loose+.17*hinge
   // On a high board let the writing shoulder lead and rise, while the
   // pelvis stays over the two planted shoes.
-  const nib=m.right?.nib,board=nib?.board?nib.weight*(firm?.36:1):0
+  const nib=m.right?.nib,tool=nib?.board?nib.weight:m.boardWork||0,board=tool*(firm?.36:1)
   const lift=board*overhead
-  origin.z-=.013*board+.092*lift
-  const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)+(cycle?.nod||0)-(cycle?.reach||0)-hinge-.01*lift
-  const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach+(cycle?.twist||0)+.08*board*reach
-  const roll=shift*1.25*(1-fall)-.16*weight+.043*balance-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012+.068*lift
+  // Side-bend the rib cage away from the raised shoulder. Keep the
+  // hip orientation unchanged and use the same published pose in the viewer.
+  const high=tool?ramp((p.hand.y-p.y-1.76)/.22)*tool:0
+  origin.z-=.013*board+.092*lift+.045*high
+  const forward=(j.torsoPitch||0)*rad*(1-fall)-lean-.24*Math.abs(reach)+(cycle?.nod||0)-(cycle?.reach||0)-hinge-.01*lift+.13*high
+  const yaw=-(j.torsoYaw||0)*rad*(1-fall)-spin+.32*reach+(cycle?.twist||0)+.08*board*reach+.04*high
+  const roll=shift*1.25*(1-fall)-.16*weight+.043*balance-tip-.10*reach-.16*(m.close||0)+((m.left?.load||0)-(m.right?.load||0))*.012+.068*lift+.28*high
   Object.assign(origin,{hipPitch,spin,hipRoll,forward,yaw,roll,weight,loose,seat,floor,fall,firm,volume})
   // Feet are already in world space. Express the body's approach in
   // the navigation root so the rig and the worker's eye agree.

@@ -7,16 +7,19 @@ import {playHands} from './motion/keys.js'
 import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
 import {blocksWalker} from './vehicle.js'
-import {stepFeet} from './stride.js'
+import {propFloor} from './physics.js'
+import {stepFeet,restoreFootContacts,navigationStep,prepareClimb} from './stride.js'
+import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedCube,poseSharedCube,releaseSharedCube,stepCarry} from './motion/carry.js'
 import {solveHands,restPalm} from './hands.js'
 import {balance,resolvePairs,stepTouch,requestRise} from './touch.js'
 import * as moves from './moves.js'
 import {jumpStart,jumpResult} from './movementReport.js'
-import {jointLimits,constrainJoints,jointTarget,minDuration} from './limits.js'
+import {minDuration} from './limits.js'
+import {jointLimits,constrainJoints,jointTarget} from './joints.js'
 export {jointLimits,createStage,hold,release,reviewMove,readMove,moveInfo,setPosture} from './moves.js'
 export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth} from './item-spec.js'
-import {massKg,materialBounce,carryPace,liftFacts} from './weight.js'
+import {gravity,massFor,materialBounce,carryPace,liftFacts} from './weight.js'
 export {kindOf}
 import {build} from './creative.js'
 import {wipePath,drawPath,boardOffset} from './board.js'
@@ -37,10 +40,14 @@ import {workDelta,worldSpeed} from './pace.js'
 import {upgradeMind} from './keep.js'
 import {clockStamp} from './clock.js'
 import {beforeTogether,afterTogether} from './together.js'
-import {animalHeld,initAnimals,stepAnimals} from './animals.js'
+import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
 export function upgrade(s){
   recoverSaved(s)
+  for(const p of Object.values(s.people||{})){
+    p.poseCut??=1
+    restoreFootContacts(p)
+  }
   upgradeLife(s)
   upgradePowers(s)
   s.settings??={}
@@ -62,8 +69,10 @@ const angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z), round=v=>Math.round(v*100)/100
 const coords=a=>pos(round(a.x),round(a.y),round(a.z))
 const flat={...surfaces,...tops}
 const board={x:0,z:-4.435,rx:2.16,rz:.185,top:2.82}
+const boardStance=surfaces.tray.z+surfaces.tray.rz+.145
+const highBoardStance=boardStance-.07
 const slots=['held','heldLeft','belt','pocket']
-const itemMass=(s,id)=>massKg(id,s.items?.[id]||s.things?.find(t=>t.id===id))
+const itemMass=massFor
 // A navigation landmark, never an object label in the eye image.
 const center=pos(0,1.55,0)
 export const centerTolerance=.4
@@ -141,6 +150,7 @@ function arms(p){
   }
 }
 function rest(p){
+  if(poseSharedCube(p))return
   if(p.brace==='left'){
     delete p.elbows
     brace(p,carryPoint(p))
@@ -154,15 +164,17 @@ function rest(p){
 }
 // Rebase a spawn or teleport without advancing a clock or taking an action.
 export function snapPose(s,n){
-  const p=s.people[n]
+  const p=s.people[n],before=p.gait
+  p.poseCut??=1
   delete p.gait;delete p.motor
-  rest(p);moves.resolveGoals(p);stepFeet(s,n,0);solveHands(s,n,0);attach(s,p)
+  constrainJoints(p)
+  rest(p);moves.resolveGoals(p);stepFeet(s,n,0,null,before);solveHands(s,n,0);attach(s,p)
 }
 export function owner(s,id){return Object.keys(s.people).find(n=>slots.some(k=>s.people[n][k]===id))||null}
 function attach(s,p){
   const grip=p.brace==='left'?mix(p.hand,p.left,.5):p.hand
   for(const [k,loc] of [['held',grip],['heldLeft',p.left],['belt',local(p,-.23,.93,0)],['pocket',local(p,.20,.78,0)]])
-    if(p[k]) Object.assign(s.items[p[k]],loc,{vx:0,vy:0,vz:0})
+    if(p[k]&&!(k==='held'&&p.sharedCube))Object.assign(s.items[p[k]],loc,{vx:0,vy:0,vz:0})
 }
 function noise(s,who,where,what,radius=8){
   for(const n of Object.keys(s.minds)){
@@ -208,6 +220,10 @@ function relax(s,p,a){
   if(!a||!activityOps.includes(a.op))return
   if(a.op==='perform'&&s.tune)s.tune.over=true
   p.asleep=false;p.joints={}
+  if(a.op==='lay'&&p.crouch>0&&!p.ground){
+    p.lower={at:s.time,origin:{...p.hand},bend:p.crouch,building:true}
+    return
+  }
   if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0
 }
 export function halt(s,name){
@@ -339,6 +355,10 @@ export function enqueue(s,name,actions){
     if(!a||!ops.includes(a.op))throw Error('Unknown motor operation')
     if(a.op==='muscle'){batch.push(muscleAction(a));continue}
     if(moves.isScore(a)){batch.push(moves.moveAction(a));continue}
+    if(a.op==='lean'){
+      if(!Number.isFinite(a.amount))throw Error('Lean needs an angle in radians.')
+      batch.push({op:'lean',target:'',amount:a.amount});continue
+    }
     if(openOps.includes(a.op)){
       const step=openStep(s,a)
       // Keep the input out of public animation snapshots. Only the selected key is visible.
@@ -356,6 +376,8 @@ export function enqueue(s,name,actions){
     if(a.op==='drop'&&sides.includes(target))throw Error('Use hand for Drop, not target.')
     if(!handed&&a.hand!==undefined)throw Error('Hand selection is only available for take and drop.')
     const hand=handed?gripSide(a):undefined
+    if(a.op==='take'&&a.partner!=null&&(target!=='cube'||a.hand!==undefined||a.partner===name||!Object.hasOwn(s.people,a.partner)))
+      throw Error('A shared lift needs the cube, two free hands and another resident.')
     if(a.op==='raise'&&(!sides.includes(target)||!Number.isFinite(a.amount)||a.amount<.6||a.amount>1.97))
       throw Error('Raise needs left or right and a height from 0.60 to 1.97 m.')
     const valid=Array.isArray(a.points)&&a.points.length>0&&a.points.length<=192&&a.points.every(t=>
@@ -364,6 +386,7 @@ export function enqueue(s,name,actions){
     // Only the explicit wipe operation can clear the entire board.
     batch.push({op:a.op,...(a.phoneId?{phoneId:a.phoneId}:{}),...(a.op==='pose'?{joint:a.joint}:{}),...(a.op==='jump'&&a.how==='high'?{how:'high'}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
+      ...(a.op==='take'&&a.partner!=null?{partner:a.partner}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
       color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#2365b4',...(a.op==='draw'&&Number.isFinite(a.width)?{width:clamp(a.width,.002,.09)}:{}),
@@ -437,7 +460,12 @@ function blocked(s,n,x,z,y,ghost){
     }
     if(r>land.shell||z>6.9)return outdoors(s,n,x,z,y,ghost)
   }
-  if(!s.practiceRoom&&z< -3.46&&z> -4.9&&Math.abs(x)<2.43)return 'tray'
+  if(!s.practiceRoom&&z< -3.46&&z> -4.9&&Math.abs(x)<2.43){
+    const p=s.people[n]
+    // A standing artist can bring their hips to the shallow tray edge.
+    // Once there, the ordinary route can move back out again.
+    if(frame||!(p?.action?.atTray&&z>=p.action.atTray-1e-7||p?.z>=highBoardStance-1e-7&&z>=p.z-1e-7))return 'tray'
+  }
   const table=surfaces.table
   if(!s.practiceRoom&&table&&Math.abs(x-table.x)<table.rx+.26&&Math.abs(z-table.z)<table.rz+.26&&y<table.top-.01)return 'table'
   if(!s.practiceRoom&&Math.abs(x+3)<1.2&&Math.abs(z+1.5)<.63&&y<.49)return 'bench'
@@ -464,7 +492,12 @@ function outdoors(s,n,x,z,y,ghost){
   if(Math.hypot(x-campfire.x,z-campfire.z)<.62)return 'the campfire'
   for(const b of boardSpots){
     if(b.id==='wall')continue
-    const q=toBoard(b,x,z);if(q.z< -3.5&&q.z> -4.75&&Math.abs(q.x)<2.4)return b.name
+    const q=toBoard(b,x,z)
+    if(q.z< -3.5&&q.z> -4.75&&Math.abs(q.x)<2.4){
+      const p=s.people[n],z0=p&&toBoard(b,p.x,p.z).z
+      if(!(p?.action?.board===b.id&&p.action.atTray&&q.z>=p.action.atTray-1e-7||
+        z0>=highBoardStance-1e-7&&q.z>=z0-1e-7))return b.name
+    }
   }
   for(const t of s.things||[])if(t.big&&t.id!==s.people[n]?.ride&&blocksWalker(t,x,z,s.people[n]))return t.name
   if(noRoom(s,x,z,y||0))return 'blocks'
@@ -476,6 +509,8 @@ export function move(s,n,dx,dz){
   if(p.fall){p.touch='Get up before moving';return false}
   if(p.seated||p.sitProgress){p.touch='Stand before moving';return false}
   if(!Number.isFinite(steps)||steps>300)return false
+  const gaitScale=navigationStep(p,dx,dz)
+  dx*=gaitScale;dz*=gaitScale
   for(let i=1;i<=steps;i++){
     const x=p.x+dx*i/steps,z=p.z+dz*i/steps
     const obstacle=blocked(s,n,x,z,p.y)||p.brace&&cubeBlock(s,n,carryPoint({...p,x,z}))
@@ -694,9 +729,25 @@ function validHand(p,b,bend=p.crouch){return Math.hypot(dist(p,b),p.y+1.24-bend-
 // Test the same stance that Take will actually use at contact. This is a
 // geometric check only. Ownership, speed and contact are separate motor gates.
 export function pickupReach(p,b){
-  const bend=clamp(1.02-b.y,0,.8),distance=dist(p,b)
-  const ok=distance<=.82&&b.y<=2.15&&validHand(p,b,bend)
-  return {ok,bend,distance,from:coords(p),position:coords(b)}
+  const relative=b.y-p.y,bend=clamp(1.02-relative,0,.8),distance=dist(p,b)
+  const radial=Math.hypot(distance,1.24-bend-relative)
+  const limits={horizontal:.82,aboveFeet:2.15,radial:1.01}
+  const excess={horizontal:Math.max(0,distance-limits.horizontal),vertical:Math.max(0,relative-limits.aboveFeet),
+    radial:Math.max(0,radial-limits.radial)}
+  return {ok:distance<=limits.horizontal&&relative<=limits.aboveFeet&&radial<=limits.radial,
+    bend,distance,excess,from:coords(p),position:coords(b)}
+}
+function pickupGap(check){
+  return Object.entries(check.excess).filter(([,v])=>v>0)
+    .map(([axis,v])=>(v*100).toFixed(1)+' cm beyond '+axis+' reach').join(', ')
+}
+function confirmedGrip(a,actual,target,limit,fail){
+  a.contactAt??=a.t
+  if(a.t<=a.contactAt)return false
+  const error=gap(actual,target)
+  if(error<=limit)return true
+  if(a.t-a.contactAt>.3)fail('Hand stopped '+(error*100).toFixed(1)+' cm from the contact point.')
+  return false
 }
 export function ungrip(s,p,slot='held'){
   const item=s.items[p[slot]];p[slot]=null
@@ -764,9 +815,15 @@ function cubeBlock(s,n,t){
 }
 function takeCube(s,n,p,a,b,dt,end){
   const fail=why=>end(false,why)
+  if(a.partner)return takeSharedCube(s,n,p,a,b,dt,kit,end)
   const capacity=liftFacts(s,n,'cube',{both:true})
-  if(!capacity.canLift)return fail(capacity.text)
   if(!a.both||p.heldLeft||p.held&&!p.brace)return fail('The cube needs both hands free. Take it without choosing a side.')
+  if(!capacity.canLift&&shareOverlappingTake(s,n,p,a,b,capacity.loadKg))return takeSharedCube(s,n,p,a,b,dt,kit,end)
+  if(a.edgeLoad){
+    const result=edgeLoad(s,n,p,a,b,capacity)
+    if(result!==false)return fail((result||capacity.text)+' A shared cube lift uses overlapping takes from opposite sides.')
+    return
+  }
   if(a.lift){
     const t=clamp((a.t-a.lift)/.74,0,1)
     p.crouch=.78*(1-ease(t));rest(p)
@@ -800,6 +857,7 @@ function takeCube(s,n,p,a,b,dt,end){
   p.hand=offset(mix(a.right,p.hand,u),p.yaw,arc,0,0)
   p.left=offset(mix(a.left,p.left,u),p.yaw,-arc,0,0)
   if(t<1)return
+  if(!capacity.canLift){a.edgeLoad=true;return}
   for(let i=0;i<=12;i++){
     const obstacle=cubeBlock(s,n,carryPoint({...p,crouch:.78*(1-i/12)}))
     if(obstacle)return fail('Cannot lift the cube past '+obstacle+'.')
@@ -891,13 +949,20 @@ function act(s,n,p,dt){
   }
   if(p.recline&&op!=='getup'&&!['lie','hold','gaze','look','tilt'].includes(op))
     return fail('Get up before moving')
+  if(op==='lean'){
+    const goal=clamp(amount,-.58,.78)
+    if(goal!==amount)return fail('Requested lean exceeds my posture range by '+(Math.abs(goal-amount)/rad).toFixed(1)+'°.')
+    moves.setPosture(s,n,{lean:goal})
+    return end(true,'Lean set to '+(goal/rad).toFixed(1)+'°.')
+  }
   if(op==='move'||op==='posture')return moves.advanceMove(s,n,p,a,dt,kit,end)
-  if(s.practiceRoom&&!['pose','turn','gaze','tilt','walk','sidestep','jump','crouch','raise','salute','wave','look','approach','rest','hold','stand'].includes(op))
+  if(s.practiceRoom&&!['pose','turn','gaze','tilt','walk','sidestep','jump','crouch','raise','salute','wave','look','approach','rest','hold','stand','getup'].includes(op))
     return fail('No props or other bodies in the practice room')
   if(q?.away)return fail(id+' is not in the room')
   if((p.seated||p.sitProgress)&&(!whileSeated.has(op)||op==='type'&&p.seated!=='computer'))
     return fail('Stand before moving or interacting')
-  if(p.brace&&!['walk','sidestep','turn','tilt','gaze','hold','drop','stand'].includes(op)&&!(op==='take'&&a.lift))
+  if(p.brace&&!['walk','sidestep','turn','tilt','gaze','hold','drop','stand'].includes(op)&&!(op==='take'&&(a.lift||a.teamTakenAt!=null))&&
+     !(op==='go'&&!['fly','teleport'].includes(a.how)))
     return fail('Both hands support the cube. Drop it first.')
   if(op==='lie'||op==='getup'&&p.recline){
     if(p.held||p.heldLeft||p.ride||p.air||p.vy)return fail('Need the floor and free hands')
@@ -923,7 +988,32 @@ function act(s,n,p,dt){
     }
     return
   }
-  if(openOps.includes(op))return open(s,n,p,a,dt,end,kit)
+  if(op==='getup'){
+    // A cancelled sit can leave any bend, including zero. Start right there.
+    a.riseFloor??=!!p.ground
+    const from=a.riseFrom??=p.crouch||0
+    const u=clamp(a.t/.69,0,1)
+    p.crouch=from*(1-ease(u));p.ground=false;rest(p)
+    if(!from||u===1)end(true,'Standing')
+    return
+  }
+  if(openOps.includes(op)){
+    if(op==='climb'&&!a.up&&onLadder(s,p)&&!prepareClimb(p,a,dt))return
+    const walking=op==='go'&&a.how!=='fly'&&a.how!=='teleport'
+    const printed=op==='make'&&a.plate&&s.items[a.id]
+    if(printed&&!p.held&&!p.heldLeft){
+      const at={x:printed.x,y:Math.max(printed.y,solids.fabricator.top+h[a.id]),z:printed.z}
+      return open(s,n,p,a,dt,(ok,why)=>{
+        const lift=ok&&p.held===a.id&&liftFacts(s,n,a.id)
+        if(lift&&!lift.canLift){
+          ungrip(s,p);Object.assign(printed,at)
+          why=why.replace(', it is in my hand now','. The print remains on the printer.')+' '+lift.text
+        }
+        return end(ok,why)
+      },kit)
+    }
+    return open(s,n,p,a,walking?dt*carryPace(s,n):dt,end,kit)
+  }
   if(p.ride)return fail('Get off first')
   if(activityOps.includes(op))return activity(s,n,p,a,dt,end,kit)
   if(op==='build'){
@@ -959,7 +1049,7 @@ function act(s,n,p,dt){
       const blocked=/(Shoulder|Elbow)/.test(key)?p.motor?.[side]?.blocked:/Hip|Knee/.test(key)?p.motor?.[side]?.legBlock:null
       if(blocked){j[key]=start;return fail('My '+side+' side was blocked by '+blocked+'.')}
       a.amount=goal
-      end(true,key+' at '+round(goal)+'°'+(goal===amount?'':' (joint limit)'))
+      end(true,key+' at '+round(goal)+'°'+(goal===amount?'':' ('+Math.abs(amount-goal).toFixed(1)+' degrees short at the joint limit)'))
     }
     return
   }
@@ -1014,7 +1104,17 @@ function act(s,n,p,dt){
   }
   if(op==='jump'){
     if(!a.started){
-      if(!a.paid){const cost=spend(s,n,a.how==='high'?'highJump':'jump');if(!cost.ok)return fail(refusal(cost));a.paid=true}
+      if(!a.paid){
+        const power=a.how==='high'?'highJump':'jump'
+        // The host avatar has no resident energy pool.
+        if(n==='You'){
+          if(s.settings?.powers?.[power]===false)return fail(power+' is turned off in host settings.')
+        }else{
+          const cost=spend(s,n,power)
+          if(!cost.ok)return fail(refusal(cost))
+        }
+        a.paid=true
+      }
       // Compress and extend while grounded. Leave the ballistic arc unchanged.
       const t=clamp(a.t/.178,0,1)
       p.crouch=a.bend+Math.min(.134,.8-a.bend)*Math.sin(pi*t)**2
@@ -1033,27 +1133,32 @@ function act(s,n,p,dt){
     if(!sides.includes(id)||!Number.isFinite(amount)||amount<.6||amount>1.97)
       return fail('Raise requires an explicit side and valid height.')
     const left=id==='left',key=left?'left':'hand',sign=left?-1:1
-    const height=hand=>round(hand.y-p.y)
+    const height=hand=>hand.y-p.y
     const r=a.raise??={side:id,held:left?p.heldLeft:p.held,otherHeld:left?p.held:p.heldLeft,
       initial:height(p[key]),leftPeak:height(p.left),rightPeak:height(p.hand),requested:amount,
-      targetHeight:round(amount-p.crouch),overheadHeight:round(1.9-p.crouch)}
+      targetHeight:amount-p.crouch,overheadHeight:1.9-p.crouch}
     a.startHand??={...p[key]}
+    // The hand here is still the solved position from the previous tick.
+    r.leftPeak=Math.max(r.leftPeak,height(p.left))
+    r.rightPeak=Math.max(r.rightPeak,height(p.hand))
+    const previous=a.t-dt,measured=height(p[key])
+    if(previous>=.72&&previous<=1.22&&(!Number.isFinite(r.reached)||
+      Math.abs(measured-r.targetHeight)<Math.abs(r.reached-r.targetHeight)))r.reached=measured
     // Keep an overhead reach close to the shoulder. Do not drive the
     // opposite arm or its grip, even if it is currently carrying a prop.
     const high=clamp((amount-1.6)/.34,0,1)
     const target=local(p,sign*(.39-.12*high),amount,.25-.19*high)
-    const progress=ease5(clamp(Math.min(a.t/.52,(1.9-a.t)/.49),0,1))
+    const progress=ease5(clamp(Math.min(a.t/.72,(1.9-a.t)/.68),0,1))
     if(p.elbows)delete p.elbows[id]
     p[key]=mix(a.startHand,target,progress)
     if(high)p[key]=offset(p[key],p.yaw,0,0,1.15*high*progress*(1-progress))
-    r.leftPeak=Math.max(r.leftPeak,height(p.left))
-    r.rightPeak=Math.max(r.rightPeak,height(p.hand))
-    if(a.t>=.48&&a.t<=1.48)r.reached=height(p[key])
     if(a.t>=1.9){
-      const ok=Number.isFinite(r.reached)&&Math.abs(r.reached-r.targetHeight)<=.015
+      const error=r.targetHeight-(r.reached??measured),ok=Math.abs(error)<=.015
+      r.gapCm=Math.abs(error)*100
       r.overhead=ok&&r.reached>=r.overheadHeight
       const grip=r.held?'holding '+r.held:'empty'
-      end(ok,ok?id+' hand reached '+r.reached.toFixed(2)+' m ('+grip+'), then returned.':'Unconfirmed '+id+' hand height.')
+      end(ok,id+' hand reached '+(r.reached??measured).toFixed(2)+' m ('+grip+'), '+
+        (ok?'then returned.':r.gapCm.toFixed(1)+' cm '+(error>=0?'short of':'above')+' the requested height.'))
     }
     return
   }
@@ -1148,7 +1253,7 @@ function act(s,n,p,dt){
           delete a.edge;delete a.path;delete a.edgeItem
           return
         }
-        return fail('Stopped near '+id+' at '+metres+'. Outside pickup reach. Try a different edge.')
+        return fail('Stopped near '+id+' at '+metres+'. Outside pickup reach. '+pickupGap(check)+'.')
       }
       const free=[!p.held&&'right',!p.heldLeft&&'left'].filter(Boolean).join(' and ')
       return end(true,'Reached '+id+' at '+metres+'. Within pickup range. '+
@@ -1161,7 +1266,12 @@ function act(s,n,p,dt){
   if(op==='catch'){
     if(!b||!['ball','football','orange','apple'].includes(kindOf(id)))return fail('Name a catchable object')
     if(p.held||owner(s,id)||b.hidden)return fail('Need a free hand and a loose object')
-    if(a.t>clamp(amount||2,.35,5))return fail('Missed '+id)
+    const capacity=liftFacts(s,n,id)
+    if(!capacity.canLift)return fail(capacity.text)
+    const error=gap(p.hand,b)
+    a.closest=Math.min(a.closest??Infinity,error)
+    if(a.t>clamp(amount||2,.35,5))
+      return fail('Missed '+id+'. Closest hand distance '+(a.closest*100).toFixed(1)+' cm.')
     // Track the incoming position under gravity. Possession changes only
     // at measured contact, never at the predicted interception point.
     const speed=Math.hypot(b.vx||0,b.vy||0,b.vz||0)
@@ -1171,7 +1281,7 @@ function act(s,n,p,dt){
     const shoulder=local(p,.21,1.415,0)
     const target=mix(shoulder,aim,.572/Math.max(.001,gap(shoulder,aim)))
     p.hand=mix(p.hand,target,dt*2.7/Math.max(.001,gap(p.hand,target)))
-    if(gap(p.hand,b)<=.033&&gap(shoulder,b)<.61&&speed<9){
+    if(error<=.033&&gap(shoulder,b)<.61&&speed<9){
       p.held=id;p.hand=pos(b.x,b.y,b.z)
       const origin={...p.hand}
       end(true,'Caught '+id);p.lower={origin,at:s.time};p.hand=origin
@@ -1182,7 +1292,7 @@ function act(s,n,p,dt){
     if(id==='cube')return takeCube(s,n,p,a,b,dt,end)
     if(!b)return fail('Not graspable')
     const assessment=liftFacts(s,n,id,{both:!!a.both})
-    if(!assessment.canLift)return fail(assessment.text)
+    if(!assessment.canLift&&!canTryEdge(id))return fail(assessment.text)
     if(a.both)return fail('Only the cube has a two-hand grip.')
     if(b.hidden)return fail('The '+id+' has been eaten. A new one grows soon.')
     const {slot,point,label}=grip
@@ -1191,22 +1301,47 @@ function act(s,n,p,dt){
     if(p[slot]===id)return end(true,label+' hand already holds '+id)
     if(p[slot])return fail(label+' hand occupied by '+p[slot]+'. Choose a free hand.')
     if(owner(s,id))return fail('The '+id+' is already carried or stored.')
+    if(a.edgeLoad){
+      const result=edgeLoad(s,n,p,a,b,assessment,dt)
+      if(result!==false)fail(result||assessment.text)
+      return
+    }
     const check=a.reach=pickupReach(p,b)
-    if(!check.ok)return fail('Outside pickup reach at '+check.distance.toFixed(3)+' m horizontally. Approach '+id+' again.')
+    if(!check.ok)return fail('Outside pickup reach. '+pickupGap(check)+'. Horizontal distance '+check.distance.toFixed(3)+' m.')
+    if(a.reachAt==null){
+      const height=b.y-p.y,near=.43+.18*clamp(height,0,.7),d=check.distance
+      if(a.gripProgress==null&&height<.52&&d>near+.006&&!p.air){
+        const step=Math.min(d-near,1.1*dt)/d
+        if(move(s,n,(b.x-p.x)*step,(b.z-p.z)*step)){a.stepped=true;return}
+      }
+      a.reachAt=a.gripProgress==null?a.t-dt:0
+      if(a.stepped){a.origin={...p[point]};a.yaw=p.yaw;p.walk=0}
+    }
     const duration=.55+.78*Math.max(0,check.bend-a.bend)
-    const t=clamp(a.t/duration,0,1)
+    const t=clamp((a.t-a.reachAt)/duration,0,1)
     a.gripProgress=ease5(clamp((t-.07)/.93,0,1))
     p.crouch=a.bend+(check.bend-a.bend)*ease(t)
     if(!p.face?.gaze)p.pitch=a.pitch+(clamp(Math.atan2(b.y-p.y-1.6+p.crouch,check.distance),-1.2,.85)-a.pitch)*ease5(clamp(t/.48,0,1))
     const dyaw=wrap(angle(p,b)-a.yaw)
     p.yaw=wrap(a.yaw+dyaw*ease(clamp(t/.72,0,1)))
+    const solved=p[point]
     rest(p)
     p[point]=mix(a.origin,b,a.gripProgress)
     p[point].y+=(.044+.092*check.bend)*Math.sin(pi*a.gripProgress)
     if(p.elbows)delete p.elbows[a.hand]
     if(t===1){
-      if(!validHand(p,b)||gap(p[point],b)>.015)return fail(label+' hand missed contact')
-      if(Math.hypot(b.vx||0,b.vz||0,b.vy||0)>1.3)return fail('Item moving too fast to grip')
+      a.contactAt??=a.t
+      // Wait for one solved frame at the final target before confirming ownership.
+      if(a.t<=a.contactAt)return
+      const error=gap(solved,b)
+      if(error>.015){
+        if(a.t-a.contactAt>=.24)fail(label+' hand stopped '+(error*100).toFixed(1)+' cm from the grip point.')
+        return
+      }
+      const speed=Math.hypot(b.vx||0,b.vz||0,b.vy||0)
+      if(speed>1.3)return fail('Item is moving '+(speed-1.3).toFixed(2)+' m/s above the grip limit.')
+      if(!assessment.canLift){a.edgeLoad=true;return}
+      p[point]=solved
       p[slot]=id;p.touch=label+' hand gripped '+id;noise(s,n,b,'picked up '+id,2)
       lift()
     }
@@ -1227,6 +1362,10 @@ function act(s,n,p,dt){
     const done=op+' '+(p[from]||p[to])
     if(a.lift)return completeGrip(p,a,end,done)
     if(!p[from]||p[to])return fail('Source empty or destination full')
+    if(op==='retrieve'){
+      const capacity=liftFacts(s,n,p[from])
+      if(!capacity.canLift)return fail(capacity.text)
+    }
     p.hand=mix(a.origin,k==='belt'?local(p,-.23,.93,0):local(p,.2,.78,0),f)
     if(f===1){
       p[to]=p[from];p[from]=p.offer=null
@@ -1240,14 +1379,18 @@ function act(s,n,p,dt){
     if(a.lift)return lift()
     if(p.held)return fail('Right hand occupied by '+p.held+'. Free it before accepting.')
     if(!q||q.offer!==n||!q.held||dist(p,q)>1.65)return fail('No reachable offer from '+(id||'the giver'))
+    const capacity=liftFacts(s,n,q.held)
+    if(!capacity.canLift)return fail(capacity.text)
     turnTo(p,q)
     const item=s.items[q.held]
     // Only move our arm. The giver must still be holding out the same item.
     a.expected??=q.held
     if(q.held!==a.expected||!validHand(q,item)||!validHand(p,item)||gap(q.hand,item)>.03)
       return fail('Offer no longer in reach')
+    const solved=p.hand
     p.hand=mix(a.origin,item,f)
-    if(f===1&&gap(p.hand,item)<.015){
+    if(f===1&&confirmedGrip(a,solved,item,.015,fail)){
+      p.hand=solved
       p.held=q.held;ungrip(s,q);q.touch='Passed '+p.held+' to '+n
       const pass={from:id,to:n,item:p.held,at:round(s.time)}
       p.lastTransfer=q.lastTransfer=pass
@@ -1271,8 +1414,8 @@ function act(s,n,p,dt){
   }
   if(p.brace&&op==='drop'){
     if(f===1){
-      const cube=ungrip(s,p)
-      Object.assign(cube,mix(p.hand,p.left,.5),{vx:0,vy:0,vz:0})
+      const shared=releaseSharedCube(s,p),cube=shared||ungrip(s,p)
+      if(!shared)Object.assign(cube,mix(p.hand,p.left,.5),{vx:0,vy:0,vz:0})
       a.release={item:'cube',at:s.time};p.touch='Released cube from both hands.'
     }
     return
@@ -1280,17 +1423,23 @@ function act(s,n,p,dt){
   if(a.phoneId&&p[grip.slot]!==a.phoneId)return fail('Phone no longer in hand.')
   if(!p[grip.slot])return fail(grip.label+' hand empty')
   if(op==='give'){
-    if(!q||q===p||dist(p,q)>1.65)return fail('Recipient out of reach')
+    if(!q||q===p)return fail('No recipient is present')
+    const extra=dist(p,q)-1.65
+    if(extra>0)return fail('Recipient is '+(extra*100).toFixed(1)+' cm beyond offering range.')
     turnTo(p,q)
     const mid=mix(local(p,0,1.12,0),local(q,0,1.12,0),.5)
     if(!validHand(p,mid)||!validHand(q,mid))return fail('No shared hand reach')
     const reach=ease5(clamp((a.t-(a.extendAt||0))/.55,0,1))
+    const solved=p.hand
     p.hand=mix(a.origin,mid,reach)
-    if(reach===1){p.offer=id;end(true,'Offering '+p.held+' to '+id+'. Waiting for acceptance.');noise(s,n,p,'offer for '+id,2.2)}
+    if(reach===1&&confirmedGrip(a,solved,mid,.015,fail)){
+      p.hand=solved;p.offer=id;end(true,'Offering '+p.held+' to '+id+'. Waiting for acceptance.');noise(s,n,p,'offer for '+id,2.2)
+    }
     return
   }
   if(op==='place'||op==='drop'||op==='throw'){
     const item=p[grip.slot]
+    let ready=f===1
     if(op==='throw'){
       const cocked=local(p,.36,1.45,-.14)
       const swing=clamp((f-.52)/.48,0,1)
@@ -1300,19 +1449,34 @@ function act(s,n,p,dt){
     if(op==='place'){
       const t=a.place??=placePoint(s,p,id)
       if(!t)return fail(id==='floor'?'No clear floor within reach. Move away from furniture.':flat[id]&&dist(p,flat[id])<1.3?'There is no free space left there for this':'No clear reach. Approach a free edge of '+(id||'the requested surface')+'.')
+      const solved=p.hand
+      const floor=id==='floor',phase=floor?clamp(a.t/.94,0,1):f,u=floor?ease5(phase):phase
+      // Leave a small gap to the floor while the fingers open. Gravity
+      // settles the object and the normal support check confirms placement.
+      const releasePoint=floor?{...t,y:t.y+.025}:t
       const yaw=wrap(angle(p,t)-a.yaw)
-      p.yaw=wrap(a.yaw+ease(f)*yaw)
-      p.crouch=a.bend+(clamp(1.02-t.y,0,.8)-a.bend)*f;rest(p)
-      p.hand=mix(a.origin,t,f)
-      p.hand.y+=.08*Math.sin(f*pi)
-      if(f===1&&(!validHand(p,t)||!(id==='floor'?clearFloor(s,p,item,t):freeSpace(s,item,t))))return fail('Placement blocked')
+      if(floor)a.gripProgress=u
+      p.yaw=wrap(a.yaw+ease(u)*yaw)
+      p.crouch=a.bend+(clamp(1.02-t.y+p.y,0,.8)-a.bend)*u;rest(p)
+      p.hand=mix(a.origin,releasePoint,u)
+      p.hand.y+=.08*Math.sin(u*pi)
+      if(phase<1)return
+      const setDownFailed=why=>{
+        const bend=p.crouch
+        fail(why)
+        p.crouch=bend;p.hand=solved
+        p.lower={origin:solved,bend,returnBend:a.bend,at:s.time,placing:true}
+      }
+      if(!validHand(p,t)||!(id==='floor'?clearFloor(s,p,item,t):freeSpace(s,item,t)))return setDownFailed('Placement blocked')
+      if(!confirmedGrip(a,solved,releasePoint,.015,setDownFailed))return
+      p.hand=solved;ready=true
     }
-    if(f===1){
+    if(ready){
       const thing=ungrip(s,p,grip.slot);Object.assign(thing,p[grip.point])
       if(op==='throw'){const speed=clamp(amount||4,1,9);thing.vx=Math.sin(p.yaw)*speed;thing.vz=-Math.cos(p.yaw)*speed;thing.vy=2.9}
       const origin=p.hand,bend=p.crouch
-      p.crouch=a.bend
       if(op==='throw'){
+        p.crouch=a.bend
         end(true,'Released '+item)
         p.lower={origin,at:s.time,follow:true};p.hand=origin
       }
@@ -1325,8 +1489,7 @@ function act(s,n,p,dt){
       if(op!=='drop'){
         p.lower={origin,at:s.time}
         if(op==='place'){
-          Object.assign(p.lower,{bend,returnBend:a.bend})
-          p.crouch=bend
+          Object.assign(p.lower,{bend,returnBend:a.bend,placing:true})
         }
         p.hand=origin
       }
@@ -1366,8 +1529,8 @@ function ink(s,n,p,a,dt,end){
   }
   if(!a.points.length)return fail('Supply normalized stroke points')
   if(!a.reserved){
-    if(a.points.some(([,v])=>2.65-v*2>2.08))
-      return fail('Path includes a mark above reach. Use v from 0.29 to 0.93. No marks changed.')
+    const tooHigh=Math.max(...a.points.map(([,v])=>2.65-v*2-2.08))
+    if(tooHigh>0)return fail('Path includes a mark '+(tooHigh*100).toFixed(1)+' cm above reach. No marks changed.')
     // Reserve enough slots for every segment before touching the board. Avoid
     // partial strokes at the cap, including when two bodies try to draw at once.
     if(op==='wipe'&&Object.values(s.people).some(o=>o!==p&&o.action?.reserved&&(o.action.board||'wall')===(a.board||'wall')))return fail('Board already in use')
@@ -1383,30 +1546,19 @@ function ink(s,n,p,a,dt,end){
   const [u,v]=a.points[a.index||0]
   const mark=pos((u-.5)*4,2.65-v*2,-4.10)
   const writing=op==='draw'
-  if(mark.y>2.08)return fail('Mark above reach. Use v between 0.29 and 0.93.')
-  function closeStroke(){
-    const origin=p.hand,bend=p.crouch
-    if(op==='wipe')page.lines=[]
-    end(true,op==='wipe'?'Board wiped by contact, 0 marks remain':'Board contact recorded, '+a.index+' points')
-    p.lower={origin,bend,at:s.time,writing:op==='draw'};p.hand=origin
-    noise(s,n,p,op+' on board',4)
-  }
-  function paintTo(u,v,reached){
-    const from=a.prev,d=Math.hypot(4*(u-from[0]),2*(v-from[1])),steps=Math.floor(d/.05+1e-9)
-    if(!steps&&!reached)return
-    for(let i=1;i<=steps;i++){
-      const t=i*.05/d
-      paintStroke(s,a,from[0]+(u-from[0])*t,from[1]+(v-from[1])*t)
-    }
-    if(reached&&d-steps*.05>1e-8)paintStroke(s,a,u,v)
-  }
+  if(mark.y>2.08)return fail('Mark '+((mark.y-2.08)*100).toFixed(1)+' cm above reach.')
+  a.atTray=(mark.y>1.67||p.z<-3.46&&!!a.prev)?
+    boardStance+(highBoardStance-boardStance)*clamp((mark.y-1.78)/.22,0,1):null
+  const target=frame?{...mark,...toWorld(frame,mark.x,mark.z)}:mark
   if(a.prev){
     // Keep the tip in contact along the actual path, including between distant waypoints.
     const from=p.hand,rate=1.35+Math.min(a.width||0,.03)*32
+    const step=a.atTray?clamp(a.atTray-p.z,-walkDt,walkDt):0
+    if(Math.abs(step)>.0001&&!move(s,n,0,step))return fail(p.touch)
     // The pen can run faster than a lateral step. Pace the high part of
     // a line to the foot transfer before the shoulder reaches its limit.
     const speed=writing?Math.min(rate,1.12-.55*clamp((Math.max(from.y,mark.y)-1.55)/.28,0,1)):rate
-    const next=mix(from,mark,handDt*speed/Math.max(.001,gap(from,mark)))
+    const next=mix(from,mark,Math.min(handDt*speed,dt*1.4)/Math.max(.001,gap(from,mark)))
     // Small strokes pivot at the wrist. Step only as the working
     // envelope approaches its edge, without moving the pen off its line.
     const dx=next.x-(writing?boardOffset(s,n,next.y):.20)-p.x
@@ -1414,55 +1566,98 @@ function ink(s,n,p,a,dt,end){
     const moved=Math.abs(dx)<room||shift2(dx-Math.sign(dx)*room)
     if(!moved)return moved===null?undefined:fail(p.touch)
     p.hand=next;p.crouch=clamp(1.05-next.y,0,.66);p.pitch=Math.atan2(next.y-(1.6-p.crouch),.86)
-    if(op!=='wipe'&&page.lines.length>=a.capacity)return fail('Board stroke storage full')
-    const reached=gap(next,mark)<.001
-    paintTo(next.x/4+.5,(2.65-next.y)/2,reached)
-    if(reached)a.index++
-    if(a.index===a.points.length)closeStroke()
+    a.inkTarget=mark;a.inkWorldTarget=target
     return
   }
   const from=p.hand,centre=mark.x-(writing?boardOffset(s,n,mark.y):.20)
   const targetX=Math.abs(centre-p.x)<(writing?.025:.095)?p.x:centre,shift=clamp(targetX-p.x,-walkDt*1.25,walkDt*1.25)
   if(Math.abs(shift)>.001){const moved=shift2(shift);if(!moved)return moved===null?undefined:fail(p.touch)}
-  // Keep the writing foot close to the tray, clear of the 3.46 m collider.
+  // High marks use a closer standing stance, leaving room in front of the tray.
   const look=s.cast?.[n]?.look
   const height=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
-  const stance=writing?3.455:3.39+clamp((1.80-height)*.55,0,.065)
-  if(p.z> -stance&&!move(s,n,0,-Math.min(walkDt,stance+p.z)))return fail(p.touch)
+  const stance=a.atTray??(writing?-3.455:-3.39-clamp((1.80-height)*.55,0,.065))
+  const step=clamp(stance-p.z,-walkDt,walkDt)
+  if(Math.abs(step)>.0001&&!move(s,n,0,step))return fail(p.touch)
   p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
   p.pitch=Math.atan2(mark.y-(1.6-p.crouch),.86)
-  const walking=Math.abs(targetX-p.x)>.04||p.z> -stance+.01
+  const walking=Math.abs(targetX-p.x)>.04||Math.abs(p.z-stance)>.01
   const dest=walking?local(p,.24,writing?1.36:1.15,.4):mark
-  if(writing)a.reachTime=walking?0:Math.min(.12,(a.reachTime||0)+handDt)
+  if(writing)a.reachTime=walking?0:Math.min(.19,(a.reachTime||0)+dt)
   // Brake before the tip touches the board. The first stroke may run
   // in the opposite direction to the approach.
   const distance=gap(from,dest)
-  const speed=writing?Math.min(a.t*17,walking?2.5:2.5*ease(a.reachTime/.12),Math.sqrt(26*distance)):2.5
-  p.hand=mix(from,dest,handDt*speed/Math.max(.001,distance))
-  if(walking)return
+  const speed=writing?Math.min(a.t*12,walking?1.7:1.55*ease(a.reachTime/.19),Math.sqrt(16*distance)):1.7
+  p.hand=mix(from,dest,Math.min(handDt*speed,dt*1.7)/Math.max(.001,distance))
+  if(walking){a.contactWait=0;delete a.inkWorldTarget;return}
   p.walk=0
-  if(gap(p.hand,mark)>.001)return
-  if(op!=='wipe'&&page.lines.length>=a.capacity)return fail('Board stroke storage full')
-  paintStroke(s,a,u,v);a.index=(a.index||0)+1
-  if(a.index===a.points.length)closeStroke()
+  a.inkTarget=mark;a.inkWorldTarget=target
 }
-// A bounded substep prevents a fast throw crossing a thin contact in one frame.
-// This is a tabletop model: solid fixture footprints, no simulated spin.
+function sampleInk(s,n,p,a,dt){
+  const mark=a.inkTarget
+  delete a.inkTarget
+  const stand=a.board&&a.board!=='wall'&&boardSpots.find(b=>b.id===a.board)
+  const actual=stand?{...p.hand,...toBoard(stand,p.hand.x,p.hand.z)}:p.hand
+  // A whole-board wipe contacts with the broad face of the eraser.
+  const tolerance=a.op==='wipe'?.004:.00065
+  const miss=gap(actual,mark),reached=miss<tolerance,contact=Math.abs(actual.z-mark.z)<tolerance
+  const end=(ok,why)=>{
+    const origin=p.hand,bend=p.crouch
+    finish(s,n,ok,why)
+    p.lower={origin,bend,at:s.time,writing:a.op==='draw',board:true,turned:!!stand};p.hand=origin
+  }
+  a.contactWait=reached||!(p.motor?.right?.reachGap>.002)?0:(a.contactWait||0)+dt
+  if(a.contactWait>=.75)return end(false,'Tool stopped '+(miss*100).toFixed(1)+' cm from the board target.')
+  if(!contact){if(a.prev)a.lostContact=true;return}
+  if(!a.prev&&!reached)return
+  const page=sheet(s,a),u=actual.x/4+.5,v=(2.65-actual.y)/2
+  const from=a.prev,d=from?Math.hypot(4*(u-from[0]),2*(v-from[1])):0
+  const disconnected=!from||a.lostContact
+  const pieces=disconnected?1:d>=.0499||reached?Math.ceil(d/.05):0
+  if(a.op!=='wipe'&&page.lines.length+pieces>a.capacity)return end(false,'Board stroke storage full')
+  if(disconnected){
+    a.prev=undefined;a.lostContact=false
+    paintStroke(s,a,u,v)
+  }else for(let i=1;i<=pieces;i++){
+    const t=i/pieces
+    paintStroke(s,a,from[0]+(u-from[0])*t,from[1]+(v-from[1])*t)
+  }
+  if(!reached)return
+  a.index=(a.index||0)+1
+  if(a.index!==a.points.length)return
+  const {op}=a
+  if(op==='wipe')page.lines=[]
+  end(true,op==='wipe'?'Board wiped by contact, 0 marks remain':'Board contact recorded, '+a.index+' points')
+  noise(s,n,p,op+' on board',4)
+}
 const bounce=(id,item)=>materialBounce(item?.material)??(id==='ball'?.64:id==='football'?.58:id==='cube'?.09:.17)
-function surfaceContact(b,id,box){
-  const x=b.x-box.x,z=b.z-box.z,dx=box.rx+width[id]-Math.abs(x),dz=box.rz+depth[id]-Math.abs(z)
+function surfaceContact([id,b,w,h,d],box,px,pz){
+  const x=b.x-box.x,z=b.z-box.z,rx=box.rx+w,rz=box.rz+d
+  if(b.y-h>=box.top-1e-6)return Math.abs(x)<=box.rx&&Math.abs(z)<=box.rz?box.top:0
+  const u=b.x-px,v=b.z-pz
+  if(Math.abs(u)+Math.abs(v)>.045){
+    // Intersect long moves with the fixture's expanded footprint.
+    const ax=px-box.x,az=pz-box.z
+    const tx=u?(-Math.sign(u)*rx-ax)/u:Math.abs(ax)<=rx?-Infinity:Infinity
+    const tz=v?(-Math.sign(v)*rz-az)/v:Math.abs(az)<=rz?-Infinity:Infinity
+    const enter=Math.max(tx,tz),exit=Math.min(u?(Math.sign(u)*rx-ax)/u:Infinity,v?(Math.sign(v)*rz-az)/v:Infinity)
+    if(enter>=0&&enter<=1&&enter<=exit){
+      b.x=px+u*Math.max(0,enter-1e-6);b.z=pz+v*Math.max(0,enter-1e-6)
+      const axis=tx>tz?'vx':'vz';b[axis]*=-bounce(id,b)
+      return 0
+    }
+  }
+  const dx=rx-Math.abs(x),dz=rz-Math.abs(z)
   if(dx<=0||dz<=0)return 0
-  if(b.y-h[id]>=box.top-1e-6)return Math.abs(x)<=box.rx&&Math.abs(z)<=box.rz?box.top:0
-  const k=dx<dz?'x':'z',v='v'+k,sign=Math.sign(k==='x'?x:z)||1
+  const k=dx<dz?'x':'z',speed='v'+k,sign=Math.sign(k==='x'?x:z)||1
   b[k]+=sign*Math.min(dx,dz)
-  if(b[v]*sign<0)b[v]*=-bounce(id,b)
+  if(b[speed]*sign<0)b[speed]*=-bounce(id,b)
   return 0
 }
-function bounds(b,id,px,pz,wide,locked){
-  const r=Math.hypot(b.x,b.z),radius=7.01-width[id]
+function bounds([id,b,w,,d],px,pz,wide,locked){
+  const r=Math.hypot(b.x,b.z),radius=7.01-w
   if(wide&&(pz>9.1&&b.z>7||Math.hypot(px,pz)>land.shell-.1&&!(Math.abs(px)<1.8&&pz>0&&pz<9.2))){
     // Outside. The Egg is round and hard, and the land ends in a hedge.
-    const nx=b.x/r,nz=b.z/r,wall=land.shell+width[id],door=!locked&&Math.abs(b.x)<1.5&&b.z>0
+    const nx=b.x/r,nz=b.z/r,wall=land.shell+w,door=!locked&&Math.abs(b.x)<1.5&&b.z>0
     if(r<wall&&!door){const v=b.vx*nx+b.vz*nz;b.x=nx*wall;b.z=nz*wall;if(v<0){b.vx-=v*(1+bounce(id,b))*nx;b.vz-=v*(1+bounce(id,b))*nz}}
     if(r>land.edge-.5){const v=b.vx*nx+b.vz*nz;b.x=nx*(land.edge-.5);b.z=nz*(land.edge-.5);if(v>0){b.vx-=v*1.4*nx;b.vz-=v*1.4*nz}}
     return
@@ -1470,7 +1665,7 @@ function bounds(b,id,px,pz,wide,locked){
   if(r<=radius)return
   if(b.z>0&&Math.abs(b.x)<1.8){
     // Keep the doorway open. Outside, the path ends at the walking limit.
-    const edge=1.78-width[id],end=9.1-depth[id]
+    const edge=1.78-w,end=9.1-d
     if(Math.abs(b.x)>edge){
       const side=Math.sign(b.x);b.x=side*edge
       if(b.vx*side>0)b.vx*=-bounce(id,b)
@@ -1483,40 +1678,52 @@ function bounds(b,id,px,pz,wide,locked){
 }
 // A thin backboard behind the ring.
 const out=Math.hypot(hoop.x,hoop.z),ox=hoop.x/out,oz=hoop.z/out,face=out+.33
-function backboard(b,id,px,pz){
+function backboard([,b,w],px,pz){
   if(b.y<hoop.y-.12||b.y>hoop.y+.95)return
-  const now=b.x*ox+b.z*oz+width[id],was=px*ox+pz*oz+width[id],side=b.x*-oz+b.z*ox
+  const now=b.x*ox+b.z*oz+w,was=px*ox+pz*oz+w,side=b.x*-oz+b.z*ox
   if(now<=face||was>face+.02||Math.abs(side)>.62)return
   const speed=b.vx*ox+b.vz*oz
   b.x-=(now-face)*ox;b.z-=(now-face)*oz
   if(speed>0){b.vx-=speed*1.5*ox;b.vz-=speed*1.5*oz}
 }
 // Goals, trees and blocks outside stop a ball.
-function outdoorContact(s,b,id,px,pz){
-  const w=width[id]
+function outdoorContact(s,[id,b,w,half,d],px,pz,terrain){
+  if(terrain&&(b.x!==px||b.z!==pz)){
+    // A fast prop can cross a whole wall between end samples. Trace its footprint.
+    const dx=b.x-px,dz=b.z-pz,length=Math.hypot(dx,dz)
+    const steps=Math.min(160,Math.max(1,Math.ceil(length/.032)))
+    const blocked=(x,z)=>noRoomFor(s,x,b.y,z,w,d,half,formsNear(s,x,z).length>0)
+    for(let i=1;i<=steps;i++){
+      const x=px+dx*i/steps,z=pz+dz*i/steps
+      if(!blocked(x,z))continue
+      const ax=px+dx*(i-1)/steps,az=pz+dz*(i-1)/steps,e=bounce(id,b)
+      if(!blocked(ax,z)){b.x=ax;b.z=z;b.vx*=-e}
+      else if(!blocked(x,az)){b.x=x;b.z=az;b.vz*=-e}
+      else{b.x=ax;b.z=az;b.vx*=-e;b.vz*=-e}
+      break
+    }
+  }
   for(const i of nearbyTrees(b.x,b.z)){
     const t=trees[i],dx=b.x-t.x,dz=b.z-t.z
     if(Math.abs(dx)>.4||Math.abs(dz)>.4||b.y>2.4||treeHidden(s,i))continue
     const d=Math.hypot(dx,dz)||.01,r=.16+w
     if(d<r){const nx=dx/d,nz=dz/d,v=b.vx*nx+b.vz*nz;b.x=t.x+nx*r;b.z=t.z+nz*r;if(v<0){b.vx-=1.5*v*nx;b.vz-=1.5*v*nz}}
   }
-  const lean=formsNear(s,b.x,b.z).length
-  if((gridIndex(s).map.size||lean)&&noRoomFor(s,b.x,b.y+(lean?.06:0),b.z,lean?w*.8:w)){
-    if(!noRoomFor(s,px,b.y,b.z,w)){b.x=px;b.vx*=-bounce(id,b)}
-    else if(!noRoomFor(s,b.x,b.y,pz,w)){b.z=pz;b.vz*=-bounce(id,b)}
-    else{b.x=px;b.z=pz;b.vx*=-.4;b.vz*=-.4}
-  }
 }
-const noRoomFor=(s,x,y,z,w)=>solidAt(s,x+w,y,z)||solidAt(s,x-w,y,z)||solidAt(s,x,y,z+w)||solidAt(s,x,y,z-w)
-function bodyContact(s,b,id,events){
+function noRoomFor(s,x,y,z,w,d,h,inForms){
+  const sample=v=>solidAt(s,x+w,v,z)||solidAt(s,x-w,v,z)||solidAt(s,x,v,z+d)||solidAt(s,x,v,z-d)||solidAt(s,x,v,z)
+  // A round prop can touch a sloping surface below its middle while rolling across it.
+  return sample(y)||sample(y+h-.004)||!inForms&&sample(Math.max(.001,y-h+.004))
+}
+function bodyContact(s,[id,b,w,half],events){
   if(Math.hypot(b.vx,b.vz,b.vy)<.1)return
   for(const name in s.people){
     const p=s.people[name]
     // A shot leaves through the shooter's own hands.
     if(p.away||p.action?.op==='shoot')continue
-    if(b.y-h[id]>p.y+1.76-p.crouch||b.y+h[id]<p.y)continue
+    if(b.y-half>p.y+1.76-p.crouch||b.y+half<p.y)continue
     if(p.action?.op==='kick'||p.action?.op==='dribble')continue
-    const r=.216+width[id],d=dist(p,b)
+    const r=.216+w,d=dist(p,b)
     if(d>=r)continue
     const nx=d?(b.x-p.x)/d:1,nz=d?(b.z-p.z)/d:0,speed=-(b.vx*nx+b.vz*nz)
     b.x=p.x+r*nx;b.z=p.z+r*nz
@@ -1528,72 +1735,184 @@ function bodyContact(s,b,id,events){
     if(speed>.6){p.touch=id+' contact';noise(s,null,b,id+' impact',4)}
   }
 }
-function propContact(s,i,a,j,b){
-  const dx=width[i]+width[j]-Math.abs(a.x-b.x)
+function propContact(s,row,other,grounded){
+  const [i,a,aw,ah,ad]=row,[j,b,bw,bh,bd]=other
+  const dx=aw+bw-Math.abs(a.x-b.x)
   if(dx<=1e-7)return
-  const dz=depth[i]+depth[j]-Math.abs(a.z-b.z)
+  const dz=ad+bd-Math.abs(a.z-b.z)
   if(dz<=1e-7)return
-  const dy=h[i]+h[j]-Math.abs(a.y-b.y)
+  const dy=ah+bh-Math.abs(a.y-b.y)
   if(dy<=1e-7)return
   const axis=dy<dx&&dy<dz?'y':dx<dz?'x':'z',v='v'+axis
   const sign=Math.sign(a[axis]-b[axis])||1
-  // The lower prop acts as support for a resting stack. Lateral impacts
-  // and airborne collisions use unequal masses and retain tangential motion.
-  const support=axis==='y'&&(sign>0?b:a).vy===0
-  const mi=itemMass(s,i),mj=itemMass(s,j),ratio=support?(sign>0?1:0):mj/(mi+mj)
-  const correction=Math.min(dx,dy,dz)*sign
-  a[axis]+=ratio*correction;b[axis]-=(1-ratio)*correction
+  const mi=itemMass(s,i),mj=itemMass(s,j),ratio=mj/(mi+mj)
+  const correction=Math.min(dx,dy,dz)*sign,lower=sign>0?other:row,upper=sign>0?a:b
+  let placement=ratio
+  if(axis==='y'){
+    // A falling stack cannot push its lowest member through a fixed floor.
+    const free=Math.max(0,lower[1].y-lower[7])/dy
+    placement=sign>0?Math.max(placement,1-free):Math.min(placement,free)
+  }
+  a[axis]+=placement*correction;b[axis]-=(1-placement)*correction
   const speed=sign*(b[v]-a[v])
-  if(speed<=0)return
-  const impulse=sign*speed*(1+(speed>.55?Math.sqrt(bounce(i,a)*bounce(j,b)):0))
-  a[v]+=ratio*impulse;b[v]-=(1-ratio)*impulse
-  if(speed>.8)noise(s,null,a,i+' hit '+j,5)
+  if(speed>0){
+    const share=axis==='y'&&grounded.has(lower[1])?(sign>0?1:0):ratio
+    const impulse=sign*speed*(1+(speed>.55?Math.sqrt(bounce(i,a)*bounce(j,b)):0))
+    a[v]+=share*impulse;b[v]-=(1-share)*impulse
+    if(speed>.8)noise(s,null,a,i+' hit '+j,5)
+  }
+  if(axis==='y'&&lower[1].y<=lower[7]+1e-7&&lower[1].vy<=0){
+    lower[1].vy=0;grounded.add(lower[1])
+    if(upper.vy<=0){upper.vy=0;grounded.add(upper)}
+  }
+}
+function placeOnFloor(s,id,b,floor,oldY,oldV,dt,e){
+  const speed=oldY>=floor?Math.sqrt(oldV*oldV+2*gravity*(oldY-floor)):Math.max(0,-b.vy)
+  if(speed>1)noise(s,null,b,id+' impact',6)
+  const rest=oldY>=floor?Math.max(0,dt-(oldV+speed)/gravity):dt
+  const rebound=speed>1?speed*e:0
+  b.y=floor+Math.max(0,rebound*rest-.5*gravity*rest*rest)
+  b.vy=rest<2*rebound/gravity?rebound-gravity*rest:0
+  return rest
+}
+function friction(b,dt,drag){
+  const amount=Math.exp(-dt*drag)
+  b.vx*=amount;b.vz*=amount
+  if(Math.hypot(b.vx,b.vz)<.006)b.vx=b.vz=0
+}
+function supportOffset(x,z,patches){
+  const points=[]
+  for(const [x0,x1,z0,z1] of patches){
+    if(x>=x0&&x<=x1&&z>=z0&&z<=z1)return [0,0]
+    points.push([x0,z0],[x0,z1],[x1,z0],[x1,z1])
+  }
+  points.sort((a,b)=>a[0]-b[0]||a[1]-b[1])
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+  const hull=[]
+  function append(p,start){
+    while(hull.length>=start+2&&cross(hull.at(-2),hull.at(-1),p)<=0)hull.pop()
+    hull.push(p)
+  }
+  for(const p of points)append(p,0)
+  const lower=hull.length-1
+  for(let i=points.length-2;i>=0;i--)append(points[i],lower)
+  const at=[x,z]
+  let outside=false,dx=0,dz=0,nearest=Infinity
+  for(let i=1;i<hull.length;i++){
+    const a=hull[i-1],b=hull[i],u=b[0]-a[0],v=b[1]-a[1]
+    if(cross(a,b,at)<-1e-9)outside=true
+    const f=clamp(((x-a[0])*u+(z-a[1])*v)/(u*u+v*v),0,1)
+    const px=x-a[0]-f*u,pz=z-a[1]-f*v,d=px*px+pz*pz
+    if(d<nearest){nearest=d;dx=px;dz=pz}
+  }
+  return outside?[dx,dz]:[0,0]
+}
+function stackContact(s,row,others,count,grounded,dt){
+  const [id,b,w,h,d,oldY,oldV]=row
+  let floor=-Infinity,x0,x1,z0,z1,patches,e=0
+  if(!grounded.has(b))for(let j=0;j<count;j++){
+    const [key,a,aw,ah,ad]=others[j]
+    if(!grounded.has(a)||Math.abs(b.x-a.x)>=w+aw||Math.abs(b.z-a.z)>=d+ad)continue
+    const y=a.y+ah+h
+    if(y<floor-.001||oldY<y-.003||b.y>y+1e-8||b.vy>0)continue
+    const l=Math.max(b.x-w,a.x-aw),r=Math.min(b.x+w,a.x+aw),f=Math.max(b.z-d,a.z-ad),back=Math.min(b.z+d,a.z+ad)
+    if(y>floor+.001){floor=y;x0=l;x1=r;z0=f;z1=back;patches=null;e=0}
+    else (patches??=[[x0,x1,z0,z1]]).push([l,r,f,back])
+    e=Math.max(e,Math.sqrt(bounce(key,a)*bounce(id,b)))
+  }
+  if(Number.isFinite(floor)){
+    const rest=placeOnFloor(s,id,b,floor,oldY,oldV,dt,e)
+    if(!b.vy){
+      row[7]=floor
+      grounded.add(b)
+      const [dx,dz]=patches?supportOffset(b.x,b.z,patches):[b.x-clamp(b.x,x0,x1),b.z-clamp(b.z,z0,z1)]
+      // A contact outside the centre of mass cannot keep a stack at rest.
+      if(dx||dz){b.vx+=gravity*dx*dt/h;b.vz+=gravity*dz*dt/h}
+      else friction(b,rest,4.5)
+    }
+  }
+  for(let j=0;j<count;j++)propContact(s,row,others[j],grounded)
 }
 // The board in the garden has a tray as well.
-const outerTray=(b,id)=>{for(const t of boardSpots)if(t.id!=='wall'&&Math.abs(b.x-t.x)<2.4&&Math.abs(b.z-t.z)<2.4){const q=toBoard(t,b.x,b.z);if(Math.abs(q.x)<2&&Math.abs(q.z+3.97)<.24&&b.y-h[id]>=surfaces.tray.top-.02)return surfaces.tray.top}return 0}
+const outerTray=(b,half)=>{for(const t of boardSpots)if(t.id!=='wall'&&Math.abs(b.x-t.x)<2.4&&Math.abs(b.z-t.z)<2.4){const q=toBoard(t,b.x,b.z);if(Math.abs(q.x)<2&&Math.abs(q.z+3.97)<.24&&b.y-half>=surfaces.tray.top-.02)return surfaces.tray.top}return 0}
 // While something is being built, loose props bounce off the rug instead of vanishing inside it.
 const rug={x:plot.x,z:plot.z,rx:plot.half,rz:plot.half,top:3}
 function physics(s,dt,events){
-  const loose=Object.entries(s.items).filter(([id,b])=>!(id[0]==='t'&&owns(s,id))&&!animalHeld(s,id)&&!owner(s,id)&&!b.hidden&&!(b.fixed>s.time))
+  const held=new Set()
+  for(const p of Object.values(s.people))for(const slot of slots)if(p[slot])held.add(p[slot])
+  for(const a of s.wildlife?.list||[])if(a.carrying)held.add(a.carrying)
+  const loose=Object.entries(s.items).filter(([id,b])=>!b.hidden&&!(b.fixed>s.time)&&!held.has(id)&&!(id[0]==='t'&&owns(s,id)))
+  const terrain=!s.practiceRoom&&(s.forms?.length||s.world.length||gridIndex(s).map.size)
   let steps=1
-  for(const [,b] of loose){
+  for(const row of loose){
+    const [id,b]=row
+    row.push(width[id]??.12,b.edgeTilt?tiltedHalf(s,id,b,dt):h[id]??.12,depth[id]??.12,0,0,0)
     b.vx??=0;b.vz??=0;b.vy??=0
     steps=Math.max(steps,Math.min(6,Math.ceil(Math.hypot(b.vx,b.vz,b.vy)*dt/.045)))
   }
   dt/=steps
+  const grounded=new Set(),buckets=loose.length>24?new Map():null,close=[]
   for(let k=0;k<steps;k++){
-    for(const [id,b] of loose){
+    loose.sort((a,b)=>a[1].y-b[1].y)
+    grounded.clear();buckets?.clear()
+    for(let i=0;i<loose.length;i++){
+      const row=loose[i],[id,b,,half]=row
       const px=b.x,pz=b.z
+      row[5]=b.y;row[6]=b.vy
       b.x+=b.vx*dt;b.z+=b.vz*dt
-      bounds(b,id,px,pz,s.open&&!s.practiceRoom&&(!s.locked||Math.hypot(px,pz)>land.shell-.1),s.locked)
+      bounds(row,px,pz,s.open&&!s.practiceRoom&&(!s.locked||Math.hypot(px,pz)>land.shell-.1),s.locked)
       const wild=!s.practiceRoom&&!inside(b)
-      if(wild)outdoorContact(s,b,id,px,pz)
-      let floor=wild?Math.max(outerTray(b,id),floorAt(s,b.x,b.z,Math.max(0,b.y-h[id]-.3),true)):Math.max(surfaceContact(b,id,surfaces.tray),surfaceContact(b,id,surfaces.bench),surfaces.table?surfaceContact(b,id,surfaces.table):0,surfaceContact(b,id,board))
-      if(!s.practiceRoom){
-        for(const key in solids)floor=Math.max(floor,surfaceContact(b,id,solids[key]))
-        for(const key in tops)floor=Math.max(floor,surfaceContact(b,id,tops[key]))
-        if(s.plot)surfaceContact(b,id,rug)
-        backboard(b,id,px,pz)
+      if(wild)outdoorContact(s,row,px,pz,terrain)
+      let floor=wild?Math.max(outerTray(b,half),terrain?propFloor(s,b.x,b.z,b.y-half,.003+Math.min(.035,Math.hypot(b.x-px,b.z-pz))):0):Math.max(surfaceContact(row,surfaces.tray,px,pz),surfaceContact(row,surfaces.bench,px,pz),surfaces.table?surfaceContact(row,surfaces.table,px,pz):0,surfaceContact(row,board,px,pz))
+      if(!s.practiceRoom&&!wild){
+        for(const key in solids)floor=Math.max(floor,surfaceContact(row,solids[key],px,pz))
+        for(const key in tops)floor=Math.max(floor,surfaceContact(row,tops[key],px,pz))
+        if(s.plot)surfaceContact(row,rug,px,pz)
+        backboard(row,px,pz)
       }
-      floor+=h[id]
-      b.vy-=9.81*dt;b.y+=b.vy*dt
-      if(b.y<=floor){
-        b.y=floor
-        if(b.vy< -1)noise(s,null,b,id+' impact',6)
-        const surface=wild&&surfaceBelow(s,b.x,floor-h[id],b.z)
-        b.vy=b.vy< -1?-b.vy*(surface?.bouncy||(surface?.soft?.1:bounce(id,b))):0
-        const drag=Math.exp(-dt*(surface?.slick?.08:surface?.soft?8:id==='football'?.95:id==='ball'?1.65:id==='cube'?4.5:3))
-        b.vx*=drag;b.vz*=drag
-        // On a slope it rolls, the steeper the faster. Boxes and pens stay where they are until it gets steep.
-        const lean=wild&&s.forms?.length&&slope(s,b.x,b.z,b.y-h[id]);if(lean&&(['ball','football','orange','apple'].includes(id)||Math.hypot(...lean)>.7)){b.vx-=lean[0]*6.6*dt;b.vz-=lean[1]*6.6*dt}
-        if(Math.hypot(b.vx,b.vz)<.006)b.vx=b.vz=0
+      floor+=half
+      row[7]=floor
+      b.y+=b.vy*dt-.5*gravity*dt*dt;b.vy-=gravity*dt
+      const lean=wild&&s.forms?.length&&b.y<floor+.008&&slope(s,b.x,b.z,floor-half)
+      const roundProp=lean&&['ball','football','orange','apple'].includes(kindOf(id))
+      let ridingSlope=false
+      if(lean&&roundProp&&Math.hypot(...lean)>.01){
+        const oldFloor=propFloor(s,px,pz,row[5]-half,.002)+half,tangent=lean[0]*b.vx+lean[1]*b.vz
+        ridingSlope=Math.abs(row[5]-oldFloor)<.002&&Math.abs(floor-oldFloor-tangent*dt)<.009&&row[6]<=tangent+.12
       }
-      bodyContact(s,b,id,events)
+      if(b.y<=floor||ridingSlope){
+        const surface=wild&&surfaceBelow(s,b.x,floor-half,b.z)
+        const contact=ridingSlope?dt:placeOnFloor(s,id,b,floor,row[5],row[6],dt,surface?.bouncy??(surface?.soft?.1:bounce(id,b)))
+        if(ridingSlope||!b.vy){
+          grounded.add(b)
+          friction(b,contact,surface?.slick?.08:surface?.soft?8:id==='football'?.95:id==='ball'?1.65:id==='cube'?4.5:3)
+          if(lean&&(roundProp||Math.hypot(...lean)>.7)){
+            const scale=gravity*(roundProp?5/7:1)/(1+lean[0]**2+lean[1]**2)*contact
+            b.vx-=lean[0]*scale;b.vz-=lean[1]*scale
+            if(roundProp){b.y=floor;b.vy=lean[0]*b.vx+lean[1]*b.vz}
+          }
+        }
+      }
+      bodyContact(s,row,events)
+      if(!buckets)stackContact(s,row,loose,i,grounded,dt)
+      else{
+        // Props fit inside one square. Only neighbouring squares can touch.
+        const x=Math.floor(b.x/.55),z=Math.floor(b.z/.55),key=x+z*1024
+        close.length=0
+        for(let u=-1;u<=1;u++)for(let v=-1;v<=1;v++){
+          const bin=buckets.get(key+u+v*1024)
+          if(bin)for(const other of bin)close.push(other)
+        }
+        stackContact(s,row,close,close.length,grounded,dt)
+        const bin=buckets.get(key)
+        if(bin)bin.push(row);else buckets.set(key,[row])
+      }
     }
-    for(let i=0;i<loose.length;i++)for(let j=0;j<i;j++)
-      propContact(s,loose[i][0],loose[i][1],loose[j][0],loose[j][1])
   }
-  for(const dot of s.paint)if(dot.item){const t=s.items[dot.item];Object.assign(dot,pos(t.x,t.y+h[dot.item]+.01,t.z))}
+  for(const dot of s.paint)if(dot.item){
+    const t=s.items[dot.item]
+    if(t)Object.assign(dot,pos(t.x,t.y+(h[dot.item]??.12)+.01,t.z))
+  }
 }
 // Everything an activity may use. It cannot bypass collision or invent a grip.
 const kit={rest,mix,local,steer,move,blocked,owner,ungrip,noise,surface:surfaceForItem,attach,sheet,standAt,arms,limits:jointLimits,workDelta,
@@ -1611,6 +1930,7 @@ export function tick(s,seconds,stage){
       const wild=!s.practiceRoom&&(p.z>6.9||p.y>2||!inside(p))
       if(p.flying){p.vy=0;p.air=true}
       else if(p.ride)p.air=false
+      else if(p.action?.op==='climb'&&onLadder(s,p)){p.vy=0;p.air=false}
       else if(p.y>0||p.vy){
         const bench=!s.practiceRoom&&p.y>=.5&&Math.abs(p.x+3)<1.2&&Math.abs(p.z+1.5)<.63
         const cubeTop=s.items.cube&&!owner(s,'cube')?s.items.cube.y+h.cube:Infinity
@@ -1632,8 +1952,11 @@ export function tick(s,seconds,stage){
       }
       if(p.lower&&!p.fall){
         const board=p.lower.writing||p.lower.nib==='front'
-        const t=clamp((s.time-p.lower.at)/(board?.52:.36),0,1)
-        if(p.lower.bend!=null)p.crouch=p.lower.bend*(1-t)+(p.lower.returnBend||0)*t
+        const t=clamp((s.time-p.lower.at)/(board?.52:p.lower.placing?.64:.36),0,1)
+        if(p.lower.bend!=null){
+          const u=p.lower.building||p.lower.placing?ease5(t):t
+          p.crouch=p.lower.bend*(1-u)+(p.lower.returnBend||0)*u
+        }
         rest(p)
         // During a chosen series keep the marker up between lines.
         const next=p.queue[0]
@@ -1642,7 +1965,16 @@ export function tick(s,seconds,stage){
         if(p.lower.follow)p.hand=offset(p.hand,p.yaw,-.10*Math.sin(pi*t),-.07*Math.sin(pi*t),.10*Math.sin(pi*t))
         if(t===1)delete p.lower
       }
-      if(!p.lower&&p.fall?.phase!=='falling')act(s,n,p,dt)
+      if(!p.lower&&p.fall?.phase!=='falling'){
+        const bend=p.crouch,hand=p.hand
+        act(s,n,p,dt)
+        // A completed build can release a deep bend in one tick. Stand
+        // through both planted legs before starting the next queued job.
+        if((!p.action||p.action.op==='forms')&&!p.lower&&!p.ground&&!p.ride&&!p.seated&&bend-p.crouch>.1){
+          p.lower={origin:{...hand},bend,returnBend:p.crouch,at:s.time,building:true}
+          p.crouch=bend;rest(p)
+        }
+      }
       if(constrainJoints(p))arms(p)
       moves.resolveGoals(p)
       stanceInConversation(s,n,p,dt)
@@ -1651,12 +1983,17 @@ export function tick(s,seconds,stage){
       if(p.action?.state?.hands)moves.resolveGoals(p)
       if(s.arena?.match?.fighters)sportPose(s,n,p,dt,kit)
       solveHands(s,n,dt)
+      if(p.action?.inkTarget)sampleInk(s,n,p,p.action,dt)
       if(s.arena?.match?.fighters)padContact(s,n)
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
     }
     resolvePairs(s,dt)
     stage?.resolve(dt)
-    for(const p of Object.values(s.people))attach(s,p)
+    stepCarry(s,dt)
+    for(const p of Object.values(s.people)){
+      if(constrainJoints(p,false))arms(p)
+      attach(s,p)
+    }
     physics(s,dt,events)
     stepTouch(s,dt,events)
     for(const n in s.people){

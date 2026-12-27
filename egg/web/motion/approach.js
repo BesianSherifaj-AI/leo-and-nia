@@ -6,8 +6,8 @@ const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x))
 const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x)
 const channels=['shift','drop','lean','turn','crouch'],xyz=['x','y','z']
 function sample(p){
-  const {x,z,yaw,feet,motor:m}=p
-  return {x,z,yaw,left:p.left,hand:p.hand,feet:{...feet},shift:m.shift||0,drop:m.drop||0,
+  const {x,z,yaw,motor:m}=p
+  return {x,z,yaw,left:p.left,hand:p.hand,shift:m.shift||0,drop:m.drop||0,
     lean:m.lean||0,turn:m.turn||0,crouch:p.crouch||0}
 }
 export function startApproach(p,g,dt){
@@ -27,30 +27,6 @@ export function startApproach(p,g,dt){
   const settling=task==='scope'?a.on!=null:task==='blocks'?a.i>=a.list?.length:a.begin!=null&&a.t-a.begin>.20
   if(settling)h.weight=Math.max(0,h.weight-dt/(task==='scope'?.57:.21))
   h.bend=Math.min(1,h.bend+dt/.15)
-}
-
-// Both shoes use the same contact sample so filtering cannot invent a
-// flight between walking steps. Carry the old toe through early swing.
-function shoe(h,side,plant,dt,w){
-  const key=side+'Foot',foot=h[key]??={stance:plant,t:0}
-  if(plant.support){
-    foot.stance=plant;foot.t=0
-    return {...plant}
-  }
-  const b=h.poses.at(-1).feet[side],out={...b,roll:b.roll||0,support:0}
-  for(const a of h.poses){
-    const f=a.feet[side]
-    for(const k of xyz)out[k]+=w*(f[k]-b[k])
-    out.roll+=w*((f.roll||0)-(b.roll||0))
-    out.yaw+=w*wrap(f.yaw-b.yaw)
-  }
-  // Let both velocity and acceleration converge to the swing curve.
-  foot.t+=dt
-  const hold=Math.max(0,1-foot.t/.24)**2.5
-  for(const k of xyz)out[k]+=hold*(foot.stance[k]-out[k])
-  out.roll+=hold*((foot.stance.roll||0)-out.roll)
-  out.yaw+=hold*wrap(foot.stance.yaw-out.yaw)
-  return out
 }
 
 function hand(p,h,side,dt,w){
@@ -96,12 +72,7 @@ export function finishApproach(p,dt){
     arc.x+=w*(a.x-p.x);arc.z+=w*(a.z-p.z);arc.yaw+=w*wrap(a.yaw-p.yaw)
     for(const k of channels)arc[k]+=w*(a[k]-pose[k])
   }
-  // The next step is still planned from the unfiltered footprints.
-  const flat=p.gait.flat??={},delay=Math.min(frames-1,Math.round(.10*weight/dt))
-  const contact=samples[frames-1-delay].feet
-  for(const side of ['left','right']){
-    flat[side]??=p.feet[side]
-    p.feet[side]=shoe(h,side,contact[side],dt,w)
-    hand(p,h,side,dt,w)
-  }
+  // Keep the worker's current contacts. A delayed shoe can still carry
+  // weight after its leg has already begun the next swing.
+  for(const side of ['left','right'])hand(p,h,side,dt,w)
 }
