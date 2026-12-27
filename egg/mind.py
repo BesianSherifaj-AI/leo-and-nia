@@ -29,6 +29,8 @@ def who(c):
     out = [f"You are {c['name']}. {tidy(c.get('persona'), 400)} You live with {peers}."]
     if me.get("model"):
         out.append("Your model is " + tidy(me["model"], 60) + ".")
+    if me.get("eyesUnavailable"):
+        out.append("Your eyes do not work.")
     if me.get("place"):
         out.append("Host PC location" + (" (private)" if me.get("hide") else "") + ": " + tidy(me["place"], 60))
     if me.get("sync"):

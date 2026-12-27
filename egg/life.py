@@ -120,7 +120,7 @@ def think(kind, c, first=None):
         guide = head.partition(mind.who(c))[0]
         messages[0]["content"] = f"Guide {kind}-{zlib.crc32(guide.encode()) & 0xffff:04x}.\n{head}"
         try:
-            raw = inference.decide(messages, schema, rank=rank, **options)
+            raw = inference.decide(ability_computer.scrub(messages, secret), schema, rank=rank, **options)
         except Exception as error:
             clean = ability_computer.scrub(str(error), secret)
             if clean != str(error):

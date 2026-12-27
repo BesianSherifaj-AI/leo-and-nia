@@ -84,7 +84,7 @@ export function computerView(app,key,openEgg){
   const address=h('code'),files=h('ul.rows.pc-files'),fileStatus=h('p.note',{role:'status'})
   const password=h('input',{type:'text',readOnly:true,autoComplete:'off','aria-label':'Current password',hidden:true})
   const newPassword=h('input',{type:'password',autoComplete:'new-password',minLength:8,maxLength:64,required:true})
-  const command=h('input',{type:'text',autoComplete:'off',spellcheck:false,maxLength:4000,required:true,'aria-label':'Terminal command'})
+  const command=h('textarea',{rows:2,autoComplete:'off',spellcheck:false,maxLength:20000,required:true,'aria-label':'Terminal command'})
   const upload=h('input',{type:'file','aria-label':'Choose a file to upload'})
   const pick=h('select',{'aria-label':'Computer controls'},...pcs.map(pc=>h('option',{value:pc},cap(pc))))
   const connections={},downloads=new Map()
@@ -103,10 +103,16 @@ export function computerView(app,key,openEgg){
     const data=state[pc]
     if(value.state)data.state=value.state
     if(value.why!==undefined||value.state&&value.state!=='failed')data.why=value.why||''
-    for(const name of ['fresh','internet','filter','user','hidden','w','h'])if(Object.hasOwn(value,name))data[name]=value[name]
+    for(const name of ['installed','fresh','internet','filter','user','hidden','w','h'])if(Object.hasOwn(value,name))data[name]=value[name]
     if(data.state!=='on')data.stats=null
     connections[pc]?.state()
     if(pc===selected)sync()
+  }
+
+  function monitorState(pc,meta){
+    // The bridge can be installed with only one of the two disks present.
+    if(meta.installed||installed===undefined)showSetup(meta)
+    showState(pc,meta)
   }
 
   function showSetup(result){
@@ -201,7 +207,7 @@ export function computerView(app,key,openEgg){
         if(!response.ok)throw Error(`Screen unavailable (${response.status}).`)
         const meta=await response.json()
         if(signal.aborted)return
-        showSetup(meta);showState(pc,meta)
+        monitorState(pc,meta)
         if(meta.state==='on'&&!meta.hidden&&meta.n&&meta.n!==serial){
           const jpg=await request(`/pc/${pc}.jpg?n=${encodeURIComponent(meta.n)}`,{signal})
           if(jpg.ok){
@@ -297,15 +303,32 @@ export function computerView(app,key,openEgg){
   }
   const runButton=h('button.main',null,'Run')
   const terminalForm=h('form.row',null,command,runButton)
+  command.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();terminalForm.requestSubmit()}
+  }
+  function terminalResult(data,answer){
+    data.job=answer.done===false?answer.job:null
+    const status=typeof answer.code==='number'?`Exit code ${answer.code}`:data.job?'Command is still running.':'Completion could not be confirmed.'
+    data.output=[answer.text,status].filter(Boolean).join('\n')
+  }
+  async function checkJob(pc,data,signal){
+    const job=data.job
+    if(!job)return
+    try{
+      const answer=await api({op:'job',pc,job},signal)
+      if(!signal.aborted&&data.job===job&&answer.done)terminalResult(data,answer)
+    }catch(e){
+      if(!signal.aborted&&data.job===job){data.job=null;data.output=e.message}
+    }
+  }
   terminalForm.onsubmit=async e=>{
     e.preventDefault()
-    const pc=selected,words=command.value.trim(),data=state[pc]
-    if(!words||data.terminalBusy)return
-    command.value='';driveLinux(pc);data.terminalBusy=true;data.running=false;data.output='';sync()
+    const pc=selected,words=command.value,data=state[pc]
+    if(!words.trim()||data.terminalBusy)return
+    command.value='';driveLinux(pc);data.terminalBusy=true;data.job=null;data.output='';sync()
     try{
       const answer=await api({op:'run',pc,command:words,wait:10})
-      data.running=answer.done===false
-      data.output=[answer.text,typeof answer.code==='number'?`Exit code ${answer.code}`:data.running?'Command is still running.':''].filter(Boolean).join('\n')
+      terminalResult(data,answer)
     }catch(e){setNotice(pc,e.message)}
     finally{data.terminalBusy=false;if(session)sync()}
   }
@@ -338,7 +361,7 @@ export function computerView(app,key,openEgg){
   function sync(){
     if(!session)return
     const data=state[selected],on=data.state==='on',input=app.room.s.pcs?.[selected]?.input||'egg'
-    text(power,[cap(data.state),data.user,data.why].filter(Boolean).join(' · '))
+    text(power,[cap(data.state),data.user,data.installed===false?cap(selected)+' Arch Linux is not installed.':data.why].filter(Boolean).join(' · '))
     text(message,data.notice||'')
     linuxButton.setAttribute('aria-pressed',String(input==='linux'));eggButton.setAttribute('aria-pressed',String(input==='egg'))
     for(const b of buttonsFor)b.disabled=!!data.powerBusy||['starting','stopping',''].includes(data.state)||(b.value==='start'&&on||b.value==='stop'&&data.state==='off'||b.value==='freeze'&&!on)
@@ -349,7 +372,7 @@ export function computerView(app,key,openEgg){
     }
     autostart.input.checked=!!startWithEgg;autostart.input.disabled=typeof startWithEgg!=='boolean'||!!state.eggSettingsBusy
     const q=data.stats
-    text(metrics,q?`CPU ${amount(q.cpu?.percent??q.cpuPercent??q.cpu,'%')} · Memory ${amount(q.memory?.used??q.memoryUsed??q.memoryMB??q.memory,'MB')} / ${amount(q.memory?.limit??q.memoryLimit??q.memoryLimitMB,'MB')} · Disk ${amount(q.disk?.used??q.diskUsed??q.diskMB??q.disk,'MB')}`:'')
+    text(metrics,q?`CPU ${amount(q.cpu?.percent??q.cpuPercent??q.cpu,'%')} · Memory ${amount(q.memory?.used??q.memoryUsed??q.memoryMB??q.memory,'MB')} / ${amount(q.memory?.limit??q.memoryLimit??q.memoryLimitMB??q.limit,'MB')} · Disk ${amount(q.disk?.used??q.diskUsed??q.diskMB??q.disk,'MB')}`:'')
     setPassword.disabled=!on||!!data.passwordBusy
     command.disabled=runButton.disabled=!on||!!data.terminalBusy
     text(output,data.output||'');output.hidden=!data.output
@@ -451,14 +474,14 @@ export function computerView(app,key,openEgg){
     const pc=selected,data=state[pc],signal=current.signal
     try{
       const response=await request(`/pc/${pc}.json?fps=0`,{signal})
-      if(response.ok){const meta=await response.json();if(!signal.aborted){showSetup(meta);showState(pc,meta)}}
+      if(response.ok){const meta=await response.json();if(!signal.aborted)monitorState(pc,meta)}
     }catch{}
     if(signal.aborted)return
     if(data.state==='on'){
       if(!data.files&&!data.filesBusy&&!data.filesError)loadFiles(data.path)
       await Promise.all([
         api({op:'stats',pc},signal).then(answer=>{if(!signal.aborted)data.stats=answer.stats||answer}).catch(()=>{}),
-        data.running&&api({op:'terminal',pc,lines:24},signal).then(answer=>{if(!signal.aborted&&data.running&&answer.text)data.output=answer.text}).catch(()=>{})
+        checkJob(pc,data,signal)
       ])
     }
     if(session===current){sync();serviceTimer=setTimeout(()=>service(current),2500)}

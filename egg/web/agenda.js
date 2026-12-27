@@ -708,11 +708,9 @@ const own={
     if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&isMachine(t)))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
     if(down(p)&&seatPC(p)!==pc)return act([{op:'stand'}])
-    if(deskDistance(p,pc,s)>.12){
-      const who=chairUser(s,pc,n)
-      if(who)return {fail:(who==='You'?'The host':who)+' occupies the space at '+deskLabel(pc)+'.'}
-      return act([{op:'station',target}])
-    }
+    const who=!down(p)&&chairUser(s,pc,n)
+    if(who)return {fail:(who==='You'?'The host':who)+' occupies the space at '+deskLabel(pc)+'.'}
+    if(!down(p)&&deskDistance(p,pc,s)>.12)return act([{op:'station',target}])
     if(['sit','stand','stand up'].includes(a.next?.do)){const op=a.next.do.split(' ')[0];a.next=null;a.upright=op==='stand';return act([op==='sit'?{op,target}:{op}])}
     // Desk work starts on the chair, as it starts with the steps to get there. Whoever prefers to stand says so.
     if(!a.upright&&!a.typed&&!down(p)&&(a.seats||0)<2&&!Object.entries(s.people).some(([who,q])=>who!==n&&!q.away&&dist(q,p)<.5)){
@@ -909,7 +907,10 @@ export function next(s,n){
     }
     if(a.job){if(a.readNote){a.log.push(a.readNote);delete a.readNote;delete a.readMore}settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}
-    if(m.result&&!m.result.ok){a.fails++;a.why=m.result.result}
+    if(m.result&&!m.result.ok){
+      a.fails++;a.why=m.result.result
+      if(a.kind==='computer'&&m.result.op==='type')a.typed=false
+    }
     else if(a.fails)a.fails-=.5
     a.sent=undefined
     if(a.fails>5)return {fail:a.why}

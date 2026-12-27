@@ -16,10 +16,18 @@ export const deskDistance=(p,pc,s)=>{const at=deskSpot(pc,s);return at?Math.hypo
 export const seatPC=p=>p.seatAnchor?.desk?p.seatAnchor.pc||'leo':p.deskPC||(p.seated==='computer'?'leo':null)
 export const nearbyPC=(p,r=.35,s)=>p&&!p.away&&pcNames.find(pc=>deskDistance(p,pc,s)<=r)
 export const deskPC=(s,n)=>s.people?.[n]&&(seatPC(s.people[n])||nearbyPC(s.people[n],.35,s))||(n==='Nia'&&!s.pcs?.nia?.layout?.blocked?'nia':'leo')
-export const chairUser=(s,pc,except)=>Object.keys(s.people||{}).find(n=>{
-  const p=s.people[n]
-  return n!==except&&!p.away&&(seatPC(p)===pc||deskDistance(p,pc,s)<.58)
-})
+export function chairUser(s,pc,except){
+  const at=deskSpot(pc,s)
+  if(!at)return
+  let standing
+  for(const n in s.people){
+    const p=s.people[n]
+    if(p.away)continue
+    if(seatPC(p)===pc)return n===except?undefined:n
+    if(n!==except&&!standing&&Math.hypot(p.x-at.x,p.z-at.z)<.58)standing=n
+  }
+  return standing
+}
 export const eggDesk=(s,pc)=>pc==='nia'?s.pcs?.nia||{}:s
 export function deskPoint(pc,x,y,z,s){
   const at=deskSolid(pc,s)||solids.computer,base=solids.computer

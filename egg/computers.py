@@ -24,10 +24,11 @@ MAX_PENDING = 16
 SETUP = 'py -3.11 egg/linux/setup.py'
 COMMAND = ('wsl.exe', '-d', 'LeoNia', '-u', 'root', '--cd', '/', '--exec', '/opt/egg/bridge')
 HELLO = 75  # seconds: a cold start of WSL and a busy disk come first
+SHUTDOWN = 20  # allow the bridge to stop the two guests after EOF
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TIME = {'start': 60, 'stop': 40, 'restart': 90, 'freeze': 90, 'restore': 90, 'original': 100, 'open': 45,
-        'search': 115, 'read': 115, 'get': 25, 'put': 25, 'shot': 10, 'watch': 10}
-RESIDENT = frozenset('context shot job click move down up drag scroll type key run terminal open windows focus close search read files stats start stop freeze restore restart'.split())
+        'search': 115, 'read': 115, 'get': 85, 'put': 65, 'shot': 10, 'watch': 10}
+RESIDENT = frozenset('context shot job click move down up drag scroll type credential key run terminal open windows focus close search read files stats start stop freeze restore restart'.split())
 
 
 class ComputerError(ValueError):
@@ -159,10 +160,10 @@ class Bridge:
         self.failures = min(8, self.failures + 1)
         self.retry_at = time.monotonic() + min(60, self.backoff * 2 ** (self.failures - 1))
 
-    def _drop(self, proc, why):
+    def _detach(self, proc, why):
         with self.lock:
             if proc is not self.proc:
-                return
+                return False
             queue = self.queue
             self.proc = self.queue = None
             if not self.closed:
@@ -172,14 +173,18 @@ class Bridge:
             self.pending.clear()
             self.deadlines.clear()
         try:
-            proc.kill()
-        except OSError:
-            pass
-        try:
             queue.put_nowait(None)
         except Full:
             pass
         self.lost(proc)
+        return True
+
+    def _drop(self, proc, why):
+        if self._detach(proc, why):
+            try:
+                proc.kill()
+            except OSError:
+                pass
 
     def _reader(self, proc):
         try:
@@ -268,14 +273,16 @@ class Bridge:
     def close(self):
         with self.lock:
             self.closed = True
-            proc, queue = self.proc, self.queue
-        if proc is not None:
+            proc = self.proc
+        if proc is not None and self._detach(proc, 'The Egg closed the computer connection.'):
             try:
-                queue.put_nowait(None)
-                proc.wait(timeout=.5)
-            except (Full, subprocess.TimeoutExpired):
-                pass
-            self._drop(proc, 'The Egg closed the computer connection.')
+                proc.wait(timeout=SHUTDOWN)
+                return
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -324,7 +331,8 @@ def drive_path(value, directory=False, world=False):
         raise ComputerError('The path must be inside /drive.')
     if world and not path.startswith('/drive/world/'):
         raise ComputerError('The path must be inside /drive/world.')
-    if '\\' in path or any(part in ('', '.', '..') for part in path.split('/')[1:]) or any(ord(c) < 32 for c in path):
+    if ('\\' in path or any(part in ('', '.', '..') for part in path.split('/')[1:])
+            or any(ord(c) < 32 and c != '\n' for c in path)):
         raise ComputerError('The path contains an empty, relative or invalid segment.')
     return path
 
@@ -370,16 +378,25 @@ def request(data, resident=False):
             raise ComputerError('The password cannot contain control characters.')
         if op == 'type':
             req['rate'] = number(value('rate', 0), 'Typing rate', 0, 500)
+            if 'private' in data:
+                flag(value('private'), 'Private typing')
+    elif op == 'credential':
+        if not resident or value('guest') is True:
+            raise ComputerError('Only the resident who owns this computer can enter its credential.')
+        if set(data) - {'op', 'pc', 'guest'}:
+            raise ComputerError('A credential step takes no other fields.')
     elif op == 'key':
         req['keys'] = string(value('keys'), 'Key', 80)
         if any(ch.isspace() or not ch.isprintable() for ch in req['keys']):
             raise ComputerError('Use a key name or a combination such as ctrl+s.')
-        if value('seconds'):
+        if 'seconds' in data:
             req['seconds'] = number(value('seconds'), 'Hold time', 0, 20)
     elif op in ('keydown', 'keyup'):
         req['key'] = string(value('key'), 'Key', 24)
     elif op == 'run':
-        req['command'] = string(value('command'), 'Command', 16000)
+        req['command'] = string(value('command'), 'Command', 20000)
+        if not req['command'].strip():
+            raise ComputerError('The command needs at least one non-whitespace character.')
         req['wait'] = number(value('wait', 2), 'Wait', 0, 120)
     elif op == 'terminal':
         req['lines'] = number(value('lines', 60), 'Lines', 1, 1000, True)
@@ -405,11 +422,14 @@ def request(data, resident=False):
         req['quality'] = number(value('quality', 82), 'Picture quality', 1, 100, True)
         if op == 'watch':
             req['fps'] = number(value('fps', 3), 'Pictures per second', 0, 8, True)
-        elif 'box' in data:
-            box = coord(value('box'), 'Crop', 4)
-            if not box[2] or not box[3] or box[0] + box[2] > 1000 or box[1] + box[3] > 1000:
-                raise ComputerError('The picture crop must fit inside the screen and have positive size.')
-            req['box'] = box
+        else:
+            if 'publicOnly' in data:
+                flag(value('publicOnly'), 'Public screen only')
+            if 'box' in data:
+                box = coord(value('box'), 'Crop', 4)
+                if not box[2] or not box[3] or box[0] + box[2] > 1000 or box[1] + box[3] > 1000:
+                    raise ComputerError('The picture crop must fit inside the screen and have positive size.')
+                req['box'] = box
     elif op == 'settings':
         for field in ('fresh', 'internet', 'filter'):
             if field in data:
@@ -456,7 +476,7 @@ class Computers:
         self.path = Path(data) / 'computers.json'
         self.profile = _profile(self.path)
         self.config_lock = threading.Lock()
-        self.password_locks = {pc: threading.Lock() for pc in PCS}
+        self.password_locks = {pc: threading.RLock() for pc in PCS}
         self.lock = threading.RLock()
         self.boot_lock = threading.Lock()
         self.bridge = Bridge(command, probe, event=self._event, lost=self._lost, backoff=backoff)
@@ -475,6 +495,7 @@ class Computers:
         self.watching = dict.fromkeys(PCS, 0)
         self.leases = {pc: {} for pc in PCS}
         self.jobs = {}
+        self.job_claims = 0
         if self.profile.get('startWithEgg'):
             self._wake()
 
@@ -556,6 +577,8 @@ class Computers:
             row = {k: v for k, v in packet.items() if k in
                    ('state', 'since', 'ip', 'frozen', 'fresh', 'internet', 'filter', 'user', 'why') and
                    type(v) in (str, int, float, bool, type(None))}
+            if type(packet.get('installed')) is bool:
+                row['installed'] = packet['installed']
             if row.get('state') not in STATES:
                 row.pop('state', None)
             change = ('state' in row and row['state'] != before['state']) or ('since' in row and row['since'] != before.get('since'))
@@ -653,10 +676,11 @@ class Computers:
             frame = self.screens[pc]
             n, w, h = frame[:3] if frame else (0, 0, 0)
             status = self.state[pc]['state']
+            installed = self.state[pc].get('installed', self.bridge.available)
             hidden = self.hidden[pc]
         self._wake()
         return {'n': n, 'w': w, 'h': h, 'state': status, 'hidden': hidden,
-                'installed': self.bridge.available, 'setup': SETUP}
+                'installed': installed, 'setup': SETUP}
 
     def jpeg(self, pc, serial):
         with self.lock:
@@ -683,7 +707,16 @@ class Computers:
 
     def _call(self, proc, req, raw=b''):
         op = req['op']
-        timeout = max(12, req['wait'] + 12) if op == 'run' else TIME.get(op, 12)
+        timeout = TIME.get(op, 12)
+        if op == 'run':
+            timeout += req['wait']
+        elif op == 'key':
+            timeout += req.get('seconds', 0)
+        elif op == 'type':
+            rate, count = req['rate'], len(req['text'])
+            timeout += count / rate if rate else count * .0015
+            if timeout > threading.TIMEOUT_MAX / (2 * MAX_PENDING):
+                return failure('The typing rate is too slow for the computer connection to wait.'), b''
         result, payload = self.bridge.call(req, raw, timeout=timeout, proc=proc)
         if result['ok']:
             self.bridge.healthy(proc)
@@ -710,17 +743,33 @@ class Computers:
                     self.applied[pc] = generation
             return {'ok': True, 'password': chosen}
 
-    def _context(self, proc, pc, guest=False):
+    def _credential(self, proc, pc):
+        with self.password_locks[pc]:
+            with self.lock:
+                if self.state[pc]['state'] != 'on':
+                    return failure('The computer must be on to enter its credential.')
+            result = self._password(proc, pc)
+            if not result['ok']:
+                return result
+            secret = result['password']
+            self._privacy(pc, True)
+            result, _ = self._call(proc, {'op': 'type', 'pc': pc, 'text': secret, 'rate': 0})
+            return {'ok': True} if result['ok'] else self._safe(result, (secret,))
+
+    def _context(self, proc, pc, guest=False, resident=False):
         with self.lock:
             state = dict(self.state[pc])
             hidden = self.hidden[pc]
-        answer = {'ok': True, 'pc': pc, **state, 'hidden': hidden, 'installed': self.bridge.available, 'freeDisk': None}
+        answer = {'ok': True, 'pc': pc, 'installed': self.bridge.available, **state, 'hidden': hidden, 'freeDisk': None}
         if state['state'] != 'on':
-            return answer if guest else {**answer, 'password': self.profile.get(pc, {}).get('password')}
+            return answer if resident else {**answer, 'password': self.profile.get(pc, {}).get('password')}
         if not guest:
             password = self._password(proc, pc)
             if password['ok']:
-                answer['password'] = password['password']
+                if resident:
+                    answer['hasPassword'] = True
+                else:
+                    answer['password'] = password['password']
             else:
                 answer['why'] = password.get('why', 'The computer password could not be prepared.')
         stats, _ = self._call(proc, {'op': 'stats', 'pc': pc})
@@ -762,32 +811,44 @@ class Computers:
         return {'ok': True, 'n': n, 'w': w, 'h': h, 'changed': changed,
                 **({'image': 'data:image/jpeg;base64,' + base64.b64encode(raw).decode('ascii')} if changed else {})}
 
-    def _run(self, proc, pc, req):
+    def _run(self, proc, pc, req, resident=False):
         with self.lock:
             now = time.monotonic()
             self.jobs = {key: job for key, job in self.jobs.items() if job[1] > now}
-            if len(self.jobs) >= 32:
+            if len(self.jobs) + self.job_claims >= 32:
                 return failure('There are already 32 computer commands awaiting completion.')
-        result, _ = self._call(proc, req)
-        native = result.pop('job', None)
-        if result['ok'] and result.get('done') is False and isinstance(native, str) and len(native) <= 64:
-            result['job'] = token = secrets.token_hex(12)
+            self.job_claims += 1
+            generation = self.epoch[pc]
+        try:
+            result, _ = self._call(proc, req)
+            native = result.pop('job', None)
+            if result['ok'] and result.get('done') is False:
+                if not isinstance(native, str) or not 1 <= len(native) <= 64:
+                    return failure('The command may still be running. The bridge did not return a valid job.')
+                with self.lock:
+                    if proc is not self.connection or generation != self.epoch[pc]:
+                        return failure('The computer changed while the command was running. Completion is unknown.')
+                    result['job'] = token = secrets.token_hex(12)
+                    self.jobs[token] = (pc, time.monotonic() + 1800, proc, native, resident)
+            return self._safe(result)
+        finally:
             with self.lock:
-                self.jobs[token] = (pc, now + 1800, proc, native)
-        return self._safe(result)
+                self.job_claims -= 1
 
-    def _job(self, proc, pc, token):
+    def _job(self, proc, pc, token, resident=False):
         token = string(token, 'Job', 24, 24)
         with self.lock:
             job = self.jobs.get(token)
-            if job is None or job[0] != pc or job[2] is not proc or job[1] < time.monotonic():
+            if job is None or job[0] != pc or job[2] is not proc or job[4] != resident or job[1] <= time.monotonic():
                 return failure('This command is no longer being tracked by the computer connection.')
         result, _ = self._call(proc, {'op': 'job', 'pc': pc, 'job': job[3]})
         if not result['ok']:
             return self._safe(result)
-        if not result.get('done'):
-            return {'ok': True, 'done': False}
         with self.lock:
+            if self.jobs.get(token) is not job or job[1] <= time.monotonic():
+                return failure('This command is no longer being tracked by the computer connection.')
+            if not result.get('done'):
+                return {'ok': True, 'done': False}
             self.jobs.pop(token, None)
         return self._safe({'ok': True, 'done': True, 'code': result.get('code'), 'text': str(result.get('text') or '')[-6000:]})
 
@@ -853,16 +914,18 @@ class Computers:
                         'setup': SETUP, 'startWithEgg': self.profile.get('startWithEgg', False), 'maxFileBytes': MAX_FILE}
             if proc is None:
                 with self.lock:
-                    return {'ok': True, 'pc': pc, **self.state[pc], 'hidden': self.hidden[pc],
-                            'installed': self.bridge.available, 'why': why, 'freeDisk': None}
-            return self._context(proc, pc, guest=guest)
+                    return {'ok': True, 'pc': pc, 'installed': self.bridge.available,
+                            **self.state[pc], 'hidden': self.hidden[pc], 'why': why, 'freeDisk': None}
+            return self._context(proc, pc, guest=guest, resident=resident)
         proc = self._ready()
         if op == 'shot':
-            return self._shot(proc, pc, req, data.get('n', 0), resident and not guest)
+            return self._shot(proc, pc, req, data.get('n', 0), resident and not guest and data.get('publicOnly') is not True)
         if op == 'job':
-            return self._job(proc, pc, data.get('job')) if resident else failure('Only the worker can follow resident commands.')
-        if op == 'run' and resident:
-            return self._run(proc, pc, req)
+            return self._job(proc, pc, data.get('job'), resident=resident)
+        if op == 'run':
+            return self._run(proc, pc, req, resident=resident)
+        if op == 'credential':
+            return self._credential(proc, pc)
         if op == 'password':
             result = self._password(proc, pc, req['text'])
             return {'ok': True} if result['ok'] else result

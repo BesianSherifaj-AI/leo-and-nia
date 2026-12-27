@@ -9,7 +9,13 @@ const known=new Set()
 export function lamp(...a){
   const l=new T.PointLight(...a)
   l.isLight=false;known.add(l)
+  l.dispose=()=>{
+    if(known.delete(l))T.PointLight.prototype.dispose.call(l)
+  }
   return l
+}
+export function disposeLamps(root){
+  root.traverse(o=>{if(known.has(o))o.dispose()})
 }
 function strength(l,scene,eye){
   if(!(l.intensity>0))return 0

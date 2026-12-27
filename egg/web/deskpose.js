@@ -1,10 +1,13 @@
 import {typingKey,keyPosition} from './deskkeys.js'
 import {chairUser,deskDistance,deskLabel,deskPC,deskPoint,deskSpot,eggDesk,pcForStation,seatPC} from './deskstations.js'
 export function deskSeat(s,n,p,a,dt,end,rest){
-  const sit=a.op==='sit',pc=sit?(pcForStation(a.target)||seatPC(p)):seatPC(p)
+  const sit=a.op==='sit',current=seatPC(p),requested=sit&&pcForStation(a.target)
+  const pc=requested||current
   const station=deskSpot(pc,s),label=deskLabel(pc)
-  if(!station)return end(false,'No open floor space for '+label+'.')
-  if(sit&&p.seated==='computer')return end(seatPC(p)===pc,seatPC(p)===pc?'Already seated at '+label+'.':'Stand up before moving to '+label+'.')
+  if(sit&&!station)return end(false,'No open floor space for '+label+'.')
+  if(sit&&(p.sitProgress||p.seated)&&(current!==pc||a.target&&!requested))
+    return end(false,'Stand up before changing seats.')
+  if(sit&&p.seated==='computer')return end(true,'Already seated at '+label+'.')
   if(sit&&!p.sitProgress){
     if(p.seated||p.air||p.ride||p.ground)return end(false,'Stand on both feet at '+label+' before sitting.')
     const gap=deskDistance(p,pc,s)-.13
@@ -19,7 +22,7 @@ export function deskSeat(s,n,p,a,dt,end,rest){
   a.fromSeat??=p.sitProgress||0
   const u=Math.min(1,(a.transfer=(a.transfer||0)+dt)/.72)
   const f=p.sitProgress=a.fromSeat+((sit?1:0)-a.fromSeat)*u*u*(3-2*u)
-  p.yaw=station.yaw;p.crouch=.345*f
+  p.yaw=p.seatAnchor.yaw??p.yaw;p.crouch=.345*f
   p.seatAnchor.x=p.x-.417*f
   p.seated=null;p.seatContact=null;rest(p)
   if(u<1)return

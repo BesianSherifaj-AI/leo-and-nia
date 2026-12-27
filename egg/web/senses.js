@@ -169,7 +169,11 @@ export function senses(s,n){
 // geometry. This is a line of sight to a point, never a read of a peer's mind.
 const boards=boardSpots.map(b=>({...b,c:Math.cos(b.yaw),u:Math.sin(b.yaw)}))
 const edgeX=Math.tan(55*Math.PI/180),edgeY=edgeX*360/512
-export function eyesOpen(s,n){
+const failedEyes=new WeakSet()
+export const eyesUnavailable=s=>failedEyes.has(s)
+export function setEyesUnavailable(s,failed){if(failed)failedEyes.add(s);else failedEyes.delete(s)}
+export const eyesOpen=(s,n)=>!eyesUnavailable(s)&&bodyEyesOpen(s,n)
+export function bodyEyesOpen(s,n){
   const p=s.people[n],m=s.minds[n],v=p?.face?.pulls??p?.face?.v
   return !!(p&&m&&!p.asleep&&!p.away&&m.vision!==false&&
     !(p.face?.lids>=.92||v?.eyeBlinkLeft>=.92&&v?.eyeBlinkRight>=.92))

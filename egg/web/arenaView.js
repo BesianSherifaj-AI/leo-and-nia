@@ -302,6 +302,7 @@ export function createArena(scene){
   }
   function dispose(){
     painter?.terminate();painter=padJob=null
+    wash.dispose();glow.dispose()
     kit.dispose()
     root.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose()})
     root.removeFromParent();map.dispose();display.dispose();grain.dispose();lightMap.dispose()

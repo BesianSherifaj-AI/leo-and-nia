@@ -188,7 +188,7 @@ class Hands:
             self.fake(X.KeyRelease, self.shift)
 
     def type(self, text, rate, stop):
-        syms = [self.sym(c) for c in text if c in "\n\t" or c.isprintable()]; i = 0; gap = 1 / rate if rate > 0 else .0015; due = time.time()
+        syms = [self.sym(c) for c in text if c in "\n\t" or c.isprintable()]; i = 0; gap = 1 / rate if rate > 0 else .0015; due = time.monotonic()
         while i < len(syms):
             part, own = [], set()
             while i < len(syms) and len(own) < 40:
@@ -196,11 +196,15 @@ class Hands:
                     own.add(syms[i])
                 part.append(syms[i]); i += 1
             if self.lend([s for s in part if s not in self.keys]):
-                time.sleep(.12); due = time.time()
+                time.sleep(.12); due = time.monotonic()
             for s in part:
+                if stop():
+                    return
                 self.tap(s); self.d.sync(); due += gap
-                if due > time.time():
-                    time.sleep(due - time.time())
+                while (remaining := due - time.monotonic()) > 0:
+                    if stop():
+                        return
+                    time.sleep(min(.05, remaining))
                 if stop():
                     return
             if i < len(syms):
@@ -609,7 +613,10 @@ class Machine:
     def do_down(self, q, _): self.hand().go(*self.at(q)); self.hands.button(self.which(q), True)
     def do_up(self, q, _): self.hand().go(*self.at(q)); self.hands.button(self.which(q), False)
     def do_drag(self, q, _): self.hand().drag(self.at(q, "from"), self.at(q, "to"), max(.05, min(10, float(q.get("seconds") or .4))))
-    def do_scroll(self, q, _): n = int(q.get("amount") or 3); self.hand().click(*self.at(q), 5 if n > 0 else 4, max(1, min(100, abs(n))), .008)
+    def do_scroll(self, q, _):
+        n = int(q.get("amount", 3))
+        if n:
+            self.hand().click(*self.at(q), 5 if n > 0 else 4, min(100, abs(n)), .008)
     def do_type(self, q, _): self.hand().type(str(q.get("text", ""))[:4000].replace("\r\n", "\n").replace("\r", "\n"), max(0, min(500, float(q.get("rate") or 0))), lambda: ending.is_set() or self.cut.is_set())
     def do_keydown(self, q, _): self.hand().hold(str(q.get("key", ""))[:24], True)
     def do_keyup(self, q, _): self.hand().hold(str(q.get("key", ""))[:24], False)
@@ -636,8 +643,8 @@ class Machine:
     def do_run(self, q, _):
         """Types a command into the terminal on the screen, like a person, and waits for its end.
         The same shell goes on, so folders and variables stay as they were left."""
-        self.need(); cmd = str(q.get("command", "")).replace("\r\n", "\n").strip(); wait = max(0, min(120, float(q.get("wait") or 0)))
-        if not cmd or len(cmd) > 20000:
+        self.need(); cmd = str(q.get("command", "")); wait = max(0, min(120, float(q.get("wait") or 0)))
+        if not cmd.strip() or len(cmd) > 20000:
             raise No("A command has 1 to 20000 characters")
         if self.inside("tmux has-session -t main", check=False).returncode:
             self.inside("tmux new-session -d -s main -x 104 -y 26; (setsid xfce4-terminal --disable-server --title=Terminal --geometry=104x26+60+70 --hide-menubar -x tmux attach -t main >/dev/null 2>&1 &)")
@@ -646,10 +653,10 @@ class Machine:
             raise No(f"The terminal is busy with {busy}. Type into it, stop it with ctrl+c, or open another terminal window")
         count = int(self.inside("wc -l < /tmp/.egg-done 2>/dev/null || echo 0").stdout.strip() or 0); job = f"{count}:{int(hist) + int(cur)}"
         self.inside("tmux send-keys -t main C-u; tmux load-buffer -b egg -; tmux paste-buffer -d -p -r -b egg -t main; sleep .03; tmux send-keys -t main Enter", data=cmd)
-        end = time.time() + wait; a = self.do_job({"job": job}, None)
-        while not a["done"] and time.time() < end and not ending.is_set() and not self.cut.is_set():
-            time.sleep(.12 if end - time.time() > wait - 2 else .4); a = self.do_job({"job": job}, None, False)
-        return a if a["done"] and "text" in a else self.do_job({"job": job}, None)
+        end = time.monotonic() + wait; a = self.do_job({"job": job}, None, False)
+        while not a["done"] and time.monotonic() < end and not ending.is_set() and not self.cut.is_set():
+            time.sleep(min(.4, max(0, end - time.monotonic()))); a = self.do_job({"job": job}, None, False)
+        return self.do_job({"job": job}, None)
 
     def do_job(self, q, _, text=True):
         """What became of a command that was still running."""
@@ -664,7 +671,9 @@ class Machine:
         first = start - hist if start is not None else -max(0, lines - 26)
         if first > cur:
             first = 0  # the terminal was cleared meanwhile
-        t = self.tmux(f"capture-pane -p -J -t main -S {max(-20000, first)}")
+        capture = f"tmux capture-pane -p -J -t main -S {max(-20000, first)}"
+        raw = self.inside(f"set -o pipefail; {capture} | tail -c {limit * 4}", text=False).stdout
+        t = raw.decode("utf-8", "replace")
         t = "\n".join(r.rstrip() for r in t.splitlines()).strip("\n")
         return t[-limit:]
 
@@ -693,7 +702,8 @@ class Machine:
         return {"windows": rows[-20:]}
 
     def window(self, q):
-        w = str(q.get("window", ""))
+        value = q.get("window", "")
+        w = f"0x{value:08x}" if type(value) is int else str(value)
         if not re.fullmatch(r"0x[0-9a-f]{1,10}", w):
             hit = [r for r in self.do_windows({}, None)["windows"] if w and w.lower() in (r["title"] + " " + r["program"]).lower()]
             if not hit:
@@ -754,11 +764,13 @@ class Machine:
 
     def do_files(self, q, _):
         self.need(); p = self.path(q)
-        r = self.inside("find " + shlex.quote(p) + " -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%T@\\t%f\\n' | head -500", check=False)
-        rows = [x.split("\t", 3) for x in r.stdout.splitlines()]
+        r = self.inside("find " + shlex.quote(p) + " -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%T@\\t%f\\0' | head -z -n 400", check=False, text=False)
+        rows = [x.split("\t", 3) for x in r.stdout.decode("utf-8", "replace").split("\0") if x]
         if not rows and r.stderr.strip():
             raise No("There is no folder " + p)
-        return {"path": p, "files": sorted(({"name": x[3], "dir": x[0] == "d", "size": int(x[1]), "time": int(float(x[2]))} for x in rows if len(x) == 4), key=lambda f: (not f["dir"], f["name"].lower()))}
+        files = ({"name": x[3], "dir": x[0] == "d", "size": int(x[1]), "time": int(float(x[2]))}
+                 for x in rows if len(x) == 4 and not any(ord(c) < 32 and c != "\n" for c in x[3]))
+        return {"path": p, "files": sorted(files, key=lambda f: (not f["dir"], f["name"].lower()))}
 
     def do_get(self, q, _):
         self.need(); p = self.path(q); most = max(1, min(32 << 20, int(q.get("max") or 32 << 20)))

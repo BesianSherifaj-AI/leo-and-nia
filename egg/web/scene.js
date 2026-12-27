@@ -10,6 +10,7 @@ import {createMaterialWall} from './materialwall.js';
 import {createPicture} from './picture.js';
 import {buildInSteps,viewport} from './picture-tasks.js'
 import {roomReflection} from './light.js';
+import {disposeLamps} from './lamps.js'
 import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
@@ -44,7 +45,7 @@ export function createScene(...args){
 }
 export const createSceneAsync=(...args)=>buildInSteps(buildScene(...args))
 function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={}) {
-  const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve});
+  const picture=createPicture({canvas,quality:options.quality,eyes:options.eyes,auto:options.autoQuality!==false,preserve:options.preserve,fps:options.fps});
   const {gl,light,post}=picture,weather=createWeather(light.dark,light.room,light.roomReady);
   const surfaces=q=>setMaterialQuality(options.eyes?'low':q,gl,m=>roomReflection(m,light.roomMix)).catch(e=>console.warn(e.message));
   surfaces(options.quality||'high');
@@ -238,10 +239,12 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   const holders=['telescope','computer','nia computer','fabricator','kitchen','chest','entrance','clock','piano']
     .map(k=>decor?.parts[k]).filter(Boolean);
   for(const g of holders)g.addEventListener('childadded',mounted);
-  for(const root of [decor?.wild?.gear,decor?.wild?.site])root?.addEventListener('childadded',({child})=>{
+  const yards=[decor?.wild?.gear,decor?.wild?.site].filter(Boolean)
+  function yardAdded({child}){
     if(child.isGroup)mounted({child});
     else if(child.isInstancedMesh)picture.prepare(child).catch(e=>console.warn('Build preparation',e.message));
-  });
+  }
+  for(const root of yards)root.addEventListener('childadded',yardAdded)
   if(floor)roomReflection(floor.material,light.roomMix);
   decor?.parts.piano?.traverse(m=>{
     if(m.material!==clay)return;
@@ -940,7 +943,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     if(follow&&!capture&&s.people[follow]&&!s.people[follow].away){
       easeFollow(pan,s.people[follow],dt);
     }
-    if(practice)target.set(main.x,main.y+.94,main.z);
+    if(practice&&main)target.set(main.x,main.y+.94,main.z);
     else target.set(.42,1.15,.15);
     target.add(pan);
     const cam=top?overhead:capture?eye:camera;
@@ -1281,12 +1284,17 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     adjustCamera(0,0,f);
   });
   function dispose(){
+    if(disposed)return
+    disposed=true
     screen.dispose()
+    disposeLamps(scene)
     arena.dispose();
     for(const job of debut.values())clearTimeout(job);
+    debut.clear()
     for(const g of holders)g.removeEventListener('childadded',mounted);
+    for(const root of yards)root.removeEventListener('childadded',yardAdded)
     samples?.dispose();
-    disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();cabinet?.dispose();
+    probe?.dispose();decor?.dispose();stageView.dispose();cabinet?.dispose();
     phones.dispose();relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();
     for(const r of resources)r.dispose();

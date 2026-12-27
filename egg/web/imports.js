@@ -124,7 +124,8 @@ export function placeImported(s,by,asset,step={}){
   const old=s.madeAssets?.[asset.hash]
   if(!old&&Object.keys(s.madeAssets||{}).length>=300)return bad('The imported library holds 300 assets.')
   let place=typeof step.place==='string'?step.place.trim().toLowerCase():step.place
-  const size=step.size??old?.size??(asset.kind==='mesh'?Math.max(.02,Math.min(2.4,asset.sourceSize||.45)):.45)
+  const defaultSize=asset.kind==='mesh'?Math.max(.02,Math.min(2.4,asset.sourceSize||.45)):old?.size??.45
+  const size=step.size??defaultSize
   if(!Number.isFinite(size)||size<.02||size>2.4)return bad('Use a longest side of 0.02 to 2.4 m.')
   const style=pictureModes.has(place)?place:old?.style||'frame'
   if(pictureModes.has(place))place='nearby'
@@ -132,6 +133,7 @@ export function placeImported(s,by,asset,step={}){
   if(typeof material!=='string'||!Object.hasOwn(materials,material))return bad('Choose plastic, wood, steel, aluminum, stone, ceramic, glass, rubber or paper.')
   const entry={name,by,size,style,material}
   if(place==='library'){
+    if(old)return good('The imported library already has '+old.name+' as made '+asset.hash.slice(0,12)+'.')
     remember(s,asset,entry)
     return good('Saved '+name+' in the imported library as made '+asset.hash.slice(0,12)+'.')
   }

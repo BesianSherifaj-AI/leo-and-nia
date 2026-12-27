@@ -1,6 +1,6 @@
 """Checks the Egg's own manager of the computers with the two real machines, about a minute. Close the Egg first.
     py -3.11 egg/linux/check_egg.py"""
-import base64, json, pathlib, sys, tempfile, threading, time
+import base64, pathlib, sys, tempfile, threading, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1])); sys.stdout.reconfigure(encoding='utf8')
 from computers import Computers
 tmp = tempfile.mkdtemp(); t0 = time.time(); c = Computers(tmp); bad = []
@@ -18,8 +18,8 @@ def day(pc):
         if x['n']: break
         time.sleep(.1)
     j = c.jpeg(pc, x['n']); ok(f'{pc}: live picture for the desk', bool(j), f"{x['w']}x{x['h']}, {len(j or b'') // 1024} KB")
-    r = ask('context', pc, True); ok(f'{pc}: own computer known, password for the owner', r['ok'] and len(r.get('password') or '') >= 12 and r['freeDisk'], f"free {r.get('freeDisk')} MB")
-    secret = r.get('password'); g = ask('context', pc, True, guest=True); ok(f'{pc}: a guest gets no password', 'password' not in g)
+    r = ask('context', pc, True); ok(f'{pc}: own credential is available without its text', r['ok'] and r.get('hasPassword') is True and 'password' not in r and r['freeDisk'], f"free {r.get('freeDisk')} MB")
+    g = ask('context', pc, True, guest=True); ok(f'{pc}: a guest cannot enter the credential', 'password' not in g and not g.get('hasPassword') and not ask('credential', pc, True, guest=True)['ok'])
     r = ask('run', pc, True, command='cd /drive/world && echo $((6*7)) && exit_code_test=1 && false', wait=8); ok(f'{pc}: command', r['done'] and r['code'] == 1 and '42' in r['text'], str(r)[:120])
     r = ask('run', pc, True, command='sleep 4; echo late', wait=.5); j = r.get('job'); ok(f'{pc}: a long command goes on alone', r['done'] is False and len(j or '') == 24, str(r)[:90])
     for _ in range(40):
@@ -35,7 +35,8 @@ def day(pc):
     again = ask('shot', pc, True, n=r['n']); ok(f'{pc}: the same picture is not sent twice', again['ok'] and (not again['changed'] or again['n'] > r['n']), again['changed'])
     data = base64.b64encode(bytes(range(256)) * 900).decode(); r = ask('put', pc, path='/drive/world/egg.bin', data=data); q = ask('get', pc, path='/drive/world/egg.bin'); ok(f'{pc}: file in and out', r['ok'] and q.get('data') == data)
     ok(f'{pc}: outside the drive refused', not ask('get', pc, path='/etc/passwd')['ok'])
-    r = ask('run', pc, True, command=f'echo {secret}', wait=4); ok(f'{pc}: typing the password hides the screen, and it is never told', secret not in json.dumps(r) and c.monitor(pc)['hidden'], str(r)[:110]); ask('privacy', pc, hidden=False)
+    ask('privacy', pc, hidden=True); r = ask('shot', pc, True, publicOnly=True)
+    ok(f'{pc}: private screen stays outside the model view', r.get('hidden') and 'image' not in r); ask('privacy', pc, hidden=False)
     s = ask('stats', pc); ok(f'{pc}: numbers', s['ok'] and s['limit'] > 1500, str({k: s.get(k) for k in ('cpu', 'memory', 'limit', 'diskFree', 'programs')}))
 ts = [threading.Thread(target=day, args=(pc,)) for pc in ('leo', 'nia')]; [t.start() for t in ts]; [t.join() for t in ts]
 t = time.time(); c.close(); ok('everything closes', time.time() - t < 25, f'{time.time() - t:.1f} s')

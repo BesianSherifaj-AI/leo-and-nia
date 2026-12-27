@@ -30,16 +30,20 @@ export function curtain(build,state,place,fps){
   const fast=streak(fps),start=performance.now()
   let world=false,scene,finishing=false,gone=false,release,remove
   waiting=new Promise(resolve=>{release=resolve})
-  const limit=setTimeout(dispose,30000)
+  const limit=setTimeout(reveal,30000)
   function progress(value,label){
     if(line.textContent!==label)line.textContent=label
     const scale='scaleX('+value+')'
     if(fill.style.transform!==scale)fill.style.transform=scale
   }
   function dispose(){
-    if(gone)return
+    if(gone)return false
     gone=true;clearTimeout(limit);clearTimeout(remove)
     box.remove();scene?.picture.cover(null);release()
+    return true
+  }
+  function reveal(){
+    if(!dispose())return
     scene?.prepareStage?.().then(()=>scene.picture.idle()).catch(e=>console.warn('Stage:',e.message))
   }
   function check({done,total}){
@@ -57,7 +61,7 @@ export function curtain(build,state,place,fps){
     if(finishing||!fast(ms,complete,performance.now()))return
     finishing=true;progress(1,'Ready')
     box.style.opacity=0;box.style.pointerEvents='none'
-    remove=setTimeout(dispose,125)
+    remove=setTimeout(reveal,125)
   }
   Promise.resolve(build).then(value=>{
     scene=value
