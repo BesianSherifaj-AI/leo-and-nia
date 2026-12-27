@@ -57,8 +57,6 @@ function fit(a,pinA,b,pinB){
   return x.map((v,i)=>a.at[i]+v-y[i])
 }
 
-const turning=()=>Object.entries(catalogue).map(([k,v])=>[k,Object.keys(v.ports||{}).filter(q=>v.ports[q].type==='shaft')])
-  .filter(([,pins])=>pins.length>1).map(([k,pins])=>k+' ('+pins.join(', ')+')').join(', ')
 // A machine sheet, whichever command it arrived with. None of this is Python.
 export const isSheet=text=>/^\s*(?:new\s+(?:assembly|solid)\b|revise\s*;|add\s+\w+\s+\w+|mount\s+\w+\s+\w+|power\s+\w+\s+\w+|wire\s+\w+\.\w+\s+\w+\.\w+)/i.test(String(text||''))
 export function lines(text,previous){
@@ -73,7 +71,9 @@ export function lines(text,previous){
       const m=edit.replace(/^-(\d+)$/,'$1').match(/^(\d+|\+)\s*(.*)$/)
       if(!m){next.push(edit);continue}
       const index=m[1]==='+'?next.length:Number(m[1])-1
-      if(index<0||index>next.length)throw Error('Unknown line '+m[1])
+      if(index<0)throw Error('Unknown line '+m[1])
+      // A number behind the last line continues the sheet.
+      if(index>next.length){if(m[2])next.push(m[2]);continue}
       const gone=/^(?:delete|remove|-)(?:\s+(?:line\s+)?(\d+))?$/i.exec(m[2])
       next[index]=gone&&(!gone[1]||gone[1]===m[1])?'':m[2]
     }
@@ -116,6 +116,15 @@ export function sheet(rows,initial,shelf={},notices=[]){
     }
     return turns.length>1&&turns.find(k=>Math.sign(ports[k].at[0])===({left:-1,right:1})[word])||null
   }
+  function shaftEnds(id,guest){
+    const by=name=>links.map(l=>l.a===name?l.b:l.b===name?l.a:'').find(Boolean)
+    const turns=p=>{const {ports}=partSpec(p);return Object.keys(ports).filter(k=>ports[k].type==='shaft')}
+    const open=[...parts.values()].filter(q=>q.id!==guest).flatMap(q=>turns(q).map(k=>q.id+'.'+k).filter(n=>!by(n)))
+    const own=guest&&parts.has(guest)?turns(find(guest)):[]
+    return 'Shaft ends of '+id+': '+turns(find(id)).map(k=>id+'.'+k+(by(id+'.'+k)?' holds '+by(id+'.'+k):' is free')).join(', ')+'. '+
+      (open.length?'Free shaft pins on this sheet: '+open.join(', ')+'.':'No other part here has a free shaft pin.')+
+      (own.length>1?' '+guest+' itself has two, '+own.join(' and ')+', so it can sit between two parts.':'')
+  }
   const onShaft=name=>{const [id,k,...x]=String(name).split('.'),end=k&&!x.length&&shaftEnd(id,k);return end?id+'.'+end:name}
   function pin(name){
     const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
@@ -156,7 +165,8 @@ export function sheet(rows,initial,shelf={},notices=[]){
         const old=links.find(l=>l.a===name||l.b===name)
         if(old){
           const id=name.split('.')[0],ports=partSpec(find(id)).ports,free=Object.keys(ports).filter(k=>ports[k].type!=='mount'&&!links.some(l=>l.a===id+'.'+k||l.b===id+'.'+k))
-          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(port.type==='shaft'?' Parts with two or more shaft pins: '+turning()+'.':'')+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
+          if(port.type==='shaft')throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+', one connection per shaft end. '+shaftEnds(id,(name===a?b:a).split('.')[0]))
+          throw Error(name+' already connected to '+(old.a===name?old.b:old.a)+'. Only ONE connection allowed on this '+port.type+' pin.'+(free.length?' Still free on '+id+': '+free.map(k=>k+' ('+ports[k].type+')').join(', ')+'.':''))
         }
       }
     }
@@ -286,6 +296,11 @@ export function sheet(rows,initial,shelf={},notices=[]){
           tokens.splice(0,2)
           const own=Object.entries(partSpec(p).ports).find(([,q])=>q.type==='shaft')?.[0]
           if(!own)throw Error('A '+kind+' has no shaft pin to put on '+at.join('.')+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
+          // The shaft fixes the place, so an offset on it says nothing. Three numbers are a size.
+          const spread=tokens.findIndex(t=>!Number.isFinite(Number(t))),given=spread<0?tokens.length:spread
+          if(given===2||given===1&&kind!=='axle'){
+            if(tokens.splice(0,given).some(Number))notices.push(id+' sits on '+at.join('.')+', the numbers behind it were left out.')
+          }
           axis={part:find(at[0]),pin:ends(at.join('.'),id+'.'+own)[0].split('.')[1],own}
         }else if(tokens[0]==='on'){
           word();base=find(word());face=word()
@@ -363,8 +378,19 @@ export function sheet(rows,initial,shelf={},notices=[]){
         }
         const at=fit(find(first),pinA,part,pinB)
         // Keep the original add unchanged so transforms occur in command order.
-        parts.set(second,{...part,at})
-        ops.push({op:'move',id:second,at});connect(a,b)
+        // What already turns on the same shaft comes along, unless it is fixed somewhere.
+        const line=[second],by=at.map((v,k)=>v-(part.at?.[k]||0))
+        for(const id of line)for(const l of links)for(const [x,y] of [[l.a,l.b],[l.b,l.a]]){
+          const [from,key]=x.split('.'),to=y.split('.')[0]
+          if(from===id&&!line.includes(to)&&partSpec(find(id)).ports[key]?.type==='shaft')line.push(to)
+        }
+        const fixed=id=>links.some(l=>l.a===id+'.mount'||l.b===id+'.mount')||find(id).kind==='frame'
+        const along=line.includes(first)||line.slice(1).some(fixed)?[second]:line
+        for(const id of along){
+          const q=find(id),to=id===second?at:(q.at||[0,0,0]).map((v,k)=>v+by[k])
+          parts.set(id,{...q,at:to});ops.push({op:'move',id,at:to})
+        }
+        connect(a,b)
       }else if(op==='remove'){
         const id=word(),attached=links.filter(l=>l.a.startsWith(id+'.')||l.b.startsWith(id+'.'))
         if(attached.length)throw Error('Use disconnect '+id+' first. Still connected: '+attached.slice(0,5).map(l=>l.a+' to '+l.b).join(', '))

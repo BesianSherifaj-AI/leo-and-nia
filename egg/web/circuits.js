@@ -129,7 +129,7 @@ function checkFit(a,b){
   if(a.p.kind==='servo'||b.p.kind==='servo'||(a.p.kind==='motor'&&b.p.kind==='motor'))bad(p.id,pin,'type','a shaft needs an axle, wheel or steering mount')
   const axis=q=>rotate(q.port.axis,q.p.rot),point=(q,r)=>sum(q.p.at,rotate(shaftPoint(q.port,r.pin,q.p.size),q.p.rot))
   const gap=dist(point(a,b),point(b,a)),align=Math.abs(dot(axis(a),axis(b)))
-  if(gap>.003||align<.999)bad(p.id,pin,'fit','shaft gap '+digits(gap)+' m, axis angle '+digits(Math.acos(Math.min(1,align))*180/Math.PI)+' degrees. Limits 0.003 m and 2.56 degrees')
+  if(gap>.003||align<.999)bad(p.id,pin,'fit','shaft gap '+digits(gap)+' m to '+other.p.id+'.'+other.pin+', axis angle '+digits(Math.acos(Math.min(1,align))*180/Math.PI)+' degrees. Limits 0.003 m and 2.56 degrees')
 }
 const powerPin=p=>p.type==='power'||p.type==='return'
 const required=new Set(['motor','servo','lamp','speaker','screen','transmitter'])

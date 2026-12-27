@@ -579,3 +579,24 @@ test('fit joins openings for water that are called out and in',()=>{
   const joined=sheet(lines('new assembly s; add tank tank 0 0.5 0; add pump pump 0 0 0; add v valve 0.15 0 0; fit tank.out pump.in; fit pump.out v.in'),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b)
   assert.deepEqual(joined,['tank.outlet pump.inlet','pump.outlet v.inlet'])
 })
+test('a taken shaft end is told with what holds it and what is free',()=>{
+  const car='new assembly v; add f frame; add m motor on f bottom 0 0; add a axle on m shaft; add wL wheel on a left; add wR wheel on a right'
+  assert.throws(()=>sheet(lines(car),null,{},[]),e=>{
+    assert.match(e.message,/Shaft ends of a: a\.a holds m\.shaft, a\.b is free\. Free shaft pins on this sheet: a\.b\. wL itself has two, shaft and through, so it can sit between two parts/)
+    assert.doesNotMatch(e.message,/generator|windWheel/)
+    return true
+  })
+})
+test('fitting a wheel to a motor brings the axle and the other wheel along',()=>{
+  const start='new assembly v; add f frame; add m motor on f bottom 0 0; ',end='; fit m.shaft wL.through; '
+  const ask=t=>{const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15});return workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:t}]})}
+  const works='add b battery on f top; add l lever on f top 0.06 0; power b m l; wire l.out m.in; test'
+  const loose=ask(start+'add a axle; add wL wheel on a left 0 0; add wR wheel on a right 0 0'+end+works)
+  assert.equal(loose.ok,true,loose.text)
+  // An axle fixed to the frame stays there, and the gap is told with both names.
+  assert.match(ask(start+'add a axle on f bottom 0.05 0; add wL wheel on a left; add wR wheel on a right'+end+works).text,/a\.a shaft gap [\d.]+ m to wL\.shaft/)
+})
+test('a line number behind the end continues the sheet',()=>{
+  assert.deepEqual(lines('revise; 9 test; 10 save',['new assembly v','add f frame']),['new assembly v','add f frame','test','save'])
+  assert.throws(()=>lines('revise; 0 test',['new assembly v']),/Unknown line 0/)
+})
