@@ -28,9 +28,9 @@ export function raster(forms,m,visit){
     }
   }
 }
-const wall=1,glass=2,door=4
+const wall=1,glass=2,door=4,shut=16
 const pane=k=>kinds[k]?.clear||k==='window'||k==='pane'||k==='glass'
-const flags=k=>pane(k)?glass|wall:k==='door'||k==='gate'?door:0
+const flags=k=>pane(k)?glass|wall:k==='door'||kinds[k]?.form==='gate'?door:0
 const count=(n,word)=>n+' '+word+(n===1?'':'s')
 function groups(set,stride,layer=0){
   let total=0
@@ -55,7 +55,8 @@ export function survey(s,m,blocks){
     if(f&wall)high[i]=Math.max(high[i],y)
     if(f&glass)windows.add(i+y*n)
   }
-  for(const [x,y,z,c] of blocks)mark(x,y,z,flags(c[0])|(isSolid(c)?wall:0))
+  // A closed door is still a way in, it only has to be opened.
+  for(const [x,y,z,c] of blocks){const f=flags(c[0]);mark(x,y,z,f|(isSolid(c)?f&door?shut:wall:0))}
   raster(s.forms,m,(x,y,z,k)=>mark(x,y,z,wall|flags(k)))
   // Count connected overhead surfaces. A separate beam well above an open
   // roof cannot close a hole in that roof.
@@ -103,24 +104,24 @@ export function survey(s,m,blocks){
       for(let k=0;k<len;k++){
         const i=start+k*along,j=i-step
         if(insideRoom[i]||!covered[j]||insideRoom[i+step]||walls[i+step]||walls[i]){run=null;continue}
-        let base=floor[j],h=0,hasDoor=false
+        let base=floor[j],h=0,hasDoor=false,closed=false
         if(vox[i]&wall&&base===0){run=null;continue}
         const outside=i+step
         let blocked=false
         for(let y=base;y<base+4;y++)if(vox[outside+y*n]&wall)blocked=true
         if(blocked){run=null;continue}
         for(let y=base;y<TOP&&!(vox[i+y*n]&wall);y++){
-          h++;if(vox[i+y*n]&door)hasDoor=true
+          h++;if(vox[i+y*n]&door)hasDoor=true;if(vox[i+y*n]&shut)closed=true
         }
         if(h<4||high[i]<base+4){run=null;continue}
-        if(!run){run={side,w:0,h,hasDoor};sides.push(run)}
-        run.w++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor
+        if(!run){run={side,w:0,h,hasDoor,closed};sides.push(run)}
+        run.w++;run.h=Math.min(run.h,h);run.hasDoor||=hasDoor;run.closed||=closed
       }
     }
   }
   const holes=groups(open,stride),panes=groups(windows,stride,n)
   return count(sides.length,'opening')+' to walk through'+(sides.length?': '+sides.slice(0,6).map(o=>
-    o.w+' wide, '+o.h+' tall, '+o.side+' side. '+(o.hasDoor?'Door open.':'No door block in it.')).join(' '):'.')+
+    o.w+' wide, '+o.h+' tall, '+o.side+' side. '+(o.closed?'Door closed, it opens by hand.':o.hasDoor?'Door open.':'No door block in it.')).join(' '):'.')+
     ' Inside '+space+' floor cells, '+under+' covered. Roof '+(space?Math.round(100*under/space)+'%':'unmeasured')+
     ', '+count(holes,'gap')+' ('+(space-under)+' cells). '+count(panes,'window')+' of glass.'
 }

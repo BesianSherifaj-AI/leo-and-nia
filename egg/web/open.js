@@ -19,7 +19,7 @@ import * as bench from './workshop.js'
 import {land,worldLandmarks,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
 import {legs,plan,straight,zone,home,tripDistance,walkPace} from './nav.js'
 import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
-import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
+import {B,REACH,cell,put,place,dig,press,closedDoor,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
 import {checkThing,thingSize,isMachine} from './things.js'
 import {addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
@@ -141,7 +141,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
       const clear=(x,z,y)=>free(x,z,y)&&free(x+.12,z,y)&&free(x-.12,z,y)&&free(x,z+.12,y)&&free(x,z-.12,y)
       let r=a.tries>1?plan(s,n,p,leg,close,clear,2600,free):{}
       if(!r.path)r=plan(s,n,p,leg,close,free)
-      if(!r.path){p.touch='No way on foot to there';return false}
+      if(!r.path){const door=closedDoor(s,p.x,p.y,p.z);p.touch='No way on foot to there'+(door?'. A closed '+door.name+' is '+door.d.toFixed(1)+' m from you, use '+door.name+' opens it':'');return false}
       a.way=r.path.length?r.path:[leg]
     }
   }

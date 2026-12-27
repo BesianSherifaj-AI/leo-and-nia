@@ -756,7 +756,7 @@ def request(kind, c):
         rules = ability_place.help_text(compact=compact(c)) + '\n' + SITE + "\n" + SITE_PROGRAM + "Plain blocks: " + labels + "."
         rules += ("\nA door, gate, pane or window is a block kind. A gable roof is a shape. "
                   "Shape color is a colour, material is a surface. A doorway needs four clear cells vertically "
-                  "above the floor. A raised entrance needs a way up. Press opens one door column at a time. "
+                  "above the floor. A raised entrance needs a way up. Press opens a whole door or gate. "
                   "A hollow wall ring leaves the top open. Turning a shape 90 degrees swaps its width and depth on the ground. "
                   "The next edit sees earlier edits in this turn. Each place or remove area holds up to 700 cells. "
                   "A failed program places nothing. A successful one adds to this site. "

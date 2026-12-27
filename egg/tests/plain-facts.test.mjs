@@ -15,6 +15,8 @@ import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
 import {makerInput} from '../web/makerInput.js'
+import {put,press,cell} from '../web/grid.js'
+import {siteReading} from '../web/agent.js'
 import {begin,next,targetsByActivity} from '../web/agenda.js'
 import {partSpec} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
@@ -242,8 +244,9 @@ test('a program loses the quote and brace of its envelope, nothing else',()=>{
   const s=createWorld(),r=runProgram(s,'Leo',"fill('brick',0,1,0,1,1,1)'}")
   assert.equal(r.error||'','');assert.ok(r.design.cells.size>=4)
 })
-test('a machine line names a part that comes later and the pins that are still free',()=>{
-  assert.throws(()=>sheet(['add f frame','add p pump on f top','power bat p','add bat battery on f left']),/No part bat\. Line 4 adds it, but lines run in order and this is line 3\. Available: f p/)
+test('a connection waits for a part added further down, and an occupied pin names those still free',()=>{
+  assert.equal(sheet(['add f frame','add p pump on f top','power bat p','add bat battery on f left']).filter(q=>q.op==='connect'&&q.a.startsWith('bat.')).length,2)
+  assert.throws(()=>sheet(['add f frame','move bat 0 0 0','cut bat f']),/Line 3/)
   assert.throws(()=>sheet(['add f frame','add a axle on f top','add w wheel on a front']),/a\.mount already connected to f\.mount\..*Still free on a: .*\(shaft\)/)
 })
 test('a song that was never saved is not a failed save',()=>{
@@ -427,4 +430,37 @@ test('a building program can take shapes away, and clear names those it leaves',
   assert.ok(r.ok,r.error);assert.deepEqual(r.design.unforms,['f1','f2']);assert.match(r.out,/no shape f3 on this site/)
   // Only the tube of the other site is left in the view.
   assert.match(r.out,/Cells: # metal 8\n/)
+})
+test('a gate of eight blocks opens as one, a closed one still counts as the way in, and nobody is locked in without a word',()=>{
+  const s=createWorld(),q={id:1,x:-24,z:52,w:40,d:40,log:[]},p=s.people.Leo;s.people.Nia.away=true
+  const box=(k,x1,y1,z1,x2,y2,z2,hollow)=>{for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++)for(let z=z1;z<=z2;z++)if(!hollow||x===x1||x===x2||z===z1||z===z2)put(s,q.x+x,y,q.z+z,k&&[k,0,0])}
+  box('stone',12,0,26,21,6,33,true);box('stone',12,7,26,21,7,33);box('gate',16,0,33,17,3,33)
+  assert.match(siteReading(s,q),/1 opening to walk through: 2 wide, 4 tall, south side\. Door closed, it opens by hand/)
+  Object.assign(p,{x:(q.x+17)*.5,z:(q.z+30)*.5,y:0})
+  const go=()=>{enqueue(s,'Leo',[{op:'go',to:{x:(q.x+17)*.5,z:(q.z+44)*.5},near:1}]);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05);return s.minds.Leo.result}
+  assert.match(go().result,/No way on foot to there\. A closed gate is \d\.\d m from you, use gate opens it/)
+  assert.equal(press(s,q.x+16,0,q.z+33),'The gate is open.')
+  for(let y=0;y<4;y++)for(const x of [16,17])assert.equal(cell(s,q.x+x,y,q.z+33)[2],1)
+  assert.match(siteReading(s,q),/Door open/)
+  assert.equal(go().ok,true)
+  assert.equal(press(s,q.x+17,2,q.z+33),'The gate is closed.')
+  assert.equal(cell(s,q.x+16,0,q.z+33)[2],0)
+})
+test('one answer names every mistake of a sheet, and lines may stand in any order',()=>{
+  const why=t=>{try{sheet(lines(t),null,{},[]);return ''}catch(e){return e.message}}
+  const said=why('new assembly x; add f frame; add q lampp on f top; add l lamp on f tp; wire q.in l.in; power l f; add b battery on f left 0 0; wat 3')
+  assert.match(said,/^Line 3 \(add q lampp on f top\): Unknown kind[^]*\nAlso line 4 \(add l lamp on f tp\): Face must be[^]*\nAlso line 8 \(wat 3\): Unknown command wat$/)
+  assert.ok(!/line 5|line 6/.test(said),'what follows from another mistake is not told as its own')
+  const links=t=>sheet(lines(t),null,{},[]).filter(q=>q.op==='connect').map(q=>q.a+' '+q.b).sort()
+  const a='add f frame; add b battery on f top; add l lamp on f top 0.1 0; ',b='power b l; wire b.plus l.in'
+  assert.deepEqual(links('new assembly x; '+b+'; '+a),links('new assembly x; '+a+b))
+  assert.throws(()=>sheet(lines('new assembly x; add f frame; power b f'),null,{},[]),/No part b\./)
+})
+test('water parts join opening to opening, in the words Leo used',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly sprinkler big; add f1 frame; add t tank on f1 back 0 0; add pump1 pump on f1 bottom 0 0; add pipe1 pipe on f1 top 0 0; add valve1 valve on pipe1 outlet 0 0; add spr sprinkler on valve1.outlet; wire t.outlet pump1.inlet; fit pump1.outlet pipe1.inlet; fit pipe1.outlet valve1.inlet; power bat1 pump1 valve1; add bat1 battery on f1 left 0 0; wire bat1.out pump1.in valve1.in; test; save; build'}]})
+  assert.equal(r.ok,true,r.text);assert.ok(r.job)
+  assert.match(r.text,/spr sits at valve1\.outlet, joined to it and fastened to f1/)
+  const has=(a,b)=>r.job.thing.links.some(l=>l.a===a&&l.b===b||l.a===b&&l.b===a)
+  for(const [a,b] of [['pump1.outlet','pipe1.inlet'],['pipe1.outlet','valve1.inlet'],['valve1.outlet','spr.inlet'],['bat1.plus','pump1.in']])assert.ok(has(a,b),a+' '+b)
 })

@@ -257,6 +257,32 @@ export function dig(s,x,y,z){
   return c
 }
 // What somebody can do by hand: flip a lever, press a button, open a door, sound a note.
+// A door or gate is one leaf, however many blocks it is made of. All touching blocks
+// of the same kind and direction swing together.
+const swings=c=>c&&(c[0]==='door'||['gate','trapdoor'].includes(kinds[c[0]]?.form))
+function swing(s,x,y,z){
+  const first=cell(s,x,y,z),to=first[2]?0:1,seen=new Set([key(x,y,z)]),list=[[x,y,z]]
+  for(const [a,b,c] of list){
+    const q=cell(s,a,b,c);q[2]=to;touch(s,key(a,b,c))
+    for(const [i,j,k] of dirs){
+      const at=[a+i,b+j,c+k],id=key(...at),o=cell(s,...at)
+      if(list.length<64&&!seen.has(id)&&o&&o[0]===first[0]&&o[1]===first[1]){seen.add(id);list.push(at)}
+    }
+  }
+  return to
+}
+// The nearest closed door or gate, for somebody who finds no way out.
+export function closedDoor(s,x,y,z,far=6){
+  let best=null
+  const X=Math.floor(x/B),Y=Math.floor(y/B),Z=Math.floor(z/B),r=Math.ceil(far/B)
+  for(let j=Y;j<Y+4;j++)for(let i=X-r;i<=X+r;i++)for(let k=Z-r;k<=Z+r;k++){
+    const c=cell(s,i,j,k)
+    if(!swings(c)||kinds[c[0]].form==='trapdoor'||open(c))continue
+    const d=Math.hypot((i+.5)*B-x,(k+.5)*B-z)
+    if(d<=far&&(!best||d<best.d))best={d,name:kinds[c[0]].version?kinds[c[0]].name:c[0]}
+  }
+  return best
+}
 export function press(s,x,y,z){
   const c=cell(s,x,y,z),k=key(x,y,z)
   if(!c)return 'There is nothing to use.'
@@ -264,7 +290,7 @@ export function press(s,x,y,z){
   if(def.version){
     const feel=[def.soft&&'soft',def.warm&&'warm',def.smell&&'smells of '+def.smell,'hardness '+def.hardness+'/10']
     const result=react(s,c,'touched',(...a)=>sound(s,k,...a))
-    if(['gate','trapdoor'].includes(def.form)){c[2]=c[2]?0:1;feel.push(c[2]?'open':'closed')}
+    if(['gate','trapdoor'].includes(def.form))feel.push(swing(s,x,y,z)?'open':'closed')
     if(def.chip){
       const q=s.grid.code?.[k]
       if(q){q.restart=true;feel.push('restarting '+q.name+(q.error?' (last error '+q.error+')':''))}
@@ -273,15 +299,9 @@ export function press(s,x,y,z){
     if(result||def.chip||['gate','trapdoor'].includes(def.form))touch(s,k)
     return 'Touched '+def.name+' — '+[...feel,result].filter(Boolean).join(', ')+'.'
   }
-  if(['gate','trapdoor'].includes(def.form)){c[2]=c[2]?0:1;touch(s,k);return 'The '+def.form+' is '+(c[2]?'open':'closed')+'.'}
+  if(swings(c))return 'The '+(def.form==='trapdoor'||def.form==='gate'?def.form:'door')+' is '+(swing(s,x,y,z)?'open':'closed')+'.'
   if(c[0]==='lever'){c[2]=c[2]?0:1;touch(s,k);return 'The lever is '+(c[2]?'on':'off')+'.'}
   if(c[0]==='button'){c[2]=1;c[5]=Math.round((s.time+1)*100)/100;touch(s,k);return 'Pressed the button.'}
-  if(c[0]==='door'){
-    // Doors are two or three cells tall. The whole column moves together.
-    const to=c[2]?0:1;for(let i=y;cell(s,x,i,z)?.[0]==='door';i++){cell(s,x,i,z)[2]=to;touch(s,key(x,i,z))}
-    for(let i=y-1;cell(s,x,i,z)?.[0]==='door';i--){cell(s,x,i,z)[2]=to;touch(s,key(x,i,z))}
-    return 'The door is '+(to?'open':'closed')+'.'
-  }
   if(c[0]==='note'){sound(s,k,'note',c[3]);return 'Played a note.'}
   if(c[0]==='dial'){c[2]=(c[2]+1)%16;touch(s,k);return 'The dial shows '+c[2]+'.'}
   if(c[0]==='counter'){c[5]=0;c[2]=0;touch(s,k);return 'The counter is back at 0.'}

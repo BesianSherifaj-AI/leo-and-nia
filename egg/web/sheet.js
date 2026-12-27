@@ -98,6 +98,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
     const ports=Object.keys(partSpec(parts.get(id)).ports)
     if(ports.includes(key)||!/^(in|out|inlet|outlet|input|output)$/.test(key))return name
     const same=ports.filter(q=>q.startsWith(key.startsWith('in')?'in':'out'))
+    if(!same.length&&key.startsWith('out')&&sources.has(parts.get(id).kind))return id+'.plus'
     return same.length===1?id+'.'+same[0]:name
   }
   function pin(name){
@@ -150,11 +151,18 @@ export function sheet(rows,initial,shelf={},notices=[]){
     }
     links.push({a,b});ops.push({op:'connect',a,b})
   }
-  for(const [i,line] of rows.entries()){
-    const start=ops.length
+  const order=rows.map((_,i)=>i),mistakes=[],broken=new Set()
+  const adds=(r,id)=>/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id)
+  for(let p=0;p<order.length;p++){
+    const i=order[p],line=rows[i],start=ops.length
+    const words_=line.trim().split(/[\s,;=]+|->/).filter(Boolean),first=words_[0]?.toLowerCase()
+    const named_=/^(wire|connect|power|mount|fit|snap)$/.test(first)?words_.slice(1):first==='add'&&['on','fit'].includes(words_[3])?[words_[4]||'']:[]
+    // A line about a part that is added further down waits for that part.
+    const wait=Math.max(-1,...named_.map(w=>w.split('.')[0]).filter(id=>id&&!parts.has(id)).map(id=>order.findIndex((k,q)=>q>p&&adds(rows[k],id))))
+    if(wait>p){order.splice(wait+1,0,i);order.splice(p--,1);continue}
     // A part named on a later line is a matter of order, not a missing part.
     later=id=>{
-      const at=rows.findIndex((r,k)=>k>i&&/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id))
+      const at=rows.findIndex((r,k)=>k>i&&adds(r,id))
       return at<0?'':'Line '+(at+1)+' adds it, but lines run in order and this is line '+(i+1)+'. '
     }
     const tokens=tokensOf(line),op=tokens.shift().toLowerCase()
@@ -234,12 +242,22 @@ export function sheet(rows,initial,shelf={},notices=[]){
           const lengths=v=>v.every(n=>Number(n)>=.001&&Number(n)<=2.4)
           if(lengths(tokens.slice(0,3))&&(kindFirst||!lengths(tokens.slice(3,6))))p.size=vector()
         }
-        let base,face,u,v,axis
+        let base,face,u,v,axis,hose
         // A wheel on the end of an axle sits on its shaft: on a a, on a b, on a left, on a right.
         if(tokens[0]==='on'&&tokens.length>2&&parts.has(tokens[1])&&catalogue[kind].ports.shaft){
           const {ports}=partSpec(find(tokens[1])),turns=Object.keys(ports).filter(k=>ports[k].type==='shaft')
           const end=turns.includes(tokens[2])?tokens[2]:turns.length>1&&turns.find(k=>Math.sign(ports[k].at[0])===({left:-1,right:1})[tokens[2]])
           if(end)tokens.splice(1,2,tokens[1]+'.'+end)
+        }
+        // On an opening for water: beside it, joined to it.
+        const [tap,mouth]=tokens[0]==='on'?tokens[1]?.includes('.')?tokens[1].split('.'):[tokens[1],tokens[2]]:[]
+        if(parts.has(tap)&&partSpec(find(tap)).ports[mouth]?.type==='fluid'){
+          const spec=partSpec(find(tap)),port=spec.ports[mouth],own=Object.entries(partSpec(p).ports).find(([,q])=>q.type==='fluid'&&q.dir!==port.dir)?.[0]
+          if(!own)throw Error('A '+kind+' has no opening for water to join '+tap+'.'+mouth+'. Its pins: '+Object.keys(partSpec(p).ports).join(', ')+'.')
+          tokens.splice(0,tokens[1].includes('.')?2:3)
+          while(tokens.length&&Number.isFinite(Number(tokens[0])))word()
+          const far=(port.at||[0,0,0]).map((v,k)=>Math.abs(v)/spec.size[k]),k=far.indexOf(Math.max(...far)),side=(port.at?.[k]||(mouth==='inlet'?-1:1))<0?-1:1
+          hose={face:Object.keys(faces).find(f=>faces[f][0]===k&&faces[f][1]===side),from:tap+'.'+mouth,own}
         }
         // On a shaft pin, e.g. add w wheel on a.b, or add w wheel fit a.b
         const at=['on','fit'].includes(tokens[0])&&/^[^.]+\.[^.]+$/.test(tokens[1]||'')&&tokens[1].split('.')
@@ -277,9 +295,15 @@ export function sheet(rows,initial,shelf={},notices=[]){
         partSpec(p)
         if(base)p.at=faceOffset(base,p,face,u,v)
         if(axis)p.at=fit(axis.part,axis.pin,p,axis.own)
+        if(hose)p.at=faceOffset(find(tap),p,hose.face)
         parts.set(id,p);ops.push(p)
         if(base)connect(base.id+'.mount',id+'.mount')
         if(axis)connect(axis.part.id+'.'+axis.pin,id+'.'+axis.own)
+        if(hose){
+          connect(hose.from,id+'.'+hose.own)
+          const held=links.map(l=>l.a===tap+'.mount'?l.b:l.b===tap+'.mount'?l.a:'').find(Boolean)?.split('.')[0]
+          if(!held||find(held).kind==='frame'){connect((held||tap)+'.mount',id+'.mount');notices.push(id+' sits at '+hose.from+', joined to it and fastened to '+(held||tap)+'.')}
+        }
       }else if(op==='wire'||op==='connect'||op==='disconnect'){
         const a=word()
         if(op==='disconnect'&&!tokens.length&&!a.includes('.')){
@@ -306,6 +330,8 @@ export function sheet(rows,initial,shelf={},notices=[]){
         }
       }else if(op==='fit'){
         const shaft=name=>!name.includes('.')&&partSpec(find(name)).ports.shaft?name+'.shaft':name
+        const kindOf=name=>{const [id,k]=name.split('.');return k&&parts.has(id)?partSpec(find(id)).ports[k]?.type:''}
+        if(tokens.length===2&&tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t)))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
         const [a,b]=ends(shaft(word()),shaft(word())),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
         if(a.split('.').length>2||b.split('.').length>2)throw Error('Use two part.pin names.')
         for(const id of [!pinA&&first,!pinB&&second])if(id){
@@ -339,7 +365,17 @@ export function sheet(rows,initial,shelf={},notices=[]){
       if(tokens.length)throw Error('Extra words: '+tokens.join(' '))
       if(ops.length>320)throw Error('Sheet exceeds 320 edits.')
       for(let j=start;j<ops.length;j++)ops[j].line=i+1
-    }catch(e){throw Error('Line '+(i+1)+' ('+line.slice(0,70)+'): '+e.message)}
+    }catch(e){
+      // What only follows from an earlier mistake is not told as one of its own.
+      const ids=words_.slice(1).map(w=>w.split('.')[0])
+      if(!ids.some(id=>broken.has(id)))mistakes.push([i,'ine '+(i+1)+' ('+line.slice(0,70)+'): '+e.message])
+      if(first==='new')break
+      if(/^(add|frame|box|ball|turn|copy|mirror|join|cut)$/.test(first)){const id=words_.slice(1,3).find(w=>!Object.hasOwn(catalogue,w)&&!parts.has(w));if(id)broken.add(id)}
+    }
+  }
+  if(mistakes.length){
+    mistakes.sort((a,b)=>a[0]-b[0])
+    throw Error('L'+mistakes[0][1]+mistakes.slice(1,5).map(m=>'\nAlso l'+m[1]).join('')+(mistakes.length>5?'\nAnd '+(mistakes.length-5)+' more lines.':''))
   }
   return closing(ops,notices)
 }
