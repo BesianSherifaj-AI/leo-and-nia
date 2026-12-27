@@ -78,6 +78,7 @@ window.boot=async function(key,url){
   let model=first,paused=!!s.paused,recorder=createRecorder(api,()=>s)
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveStatus='Saving…',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
+  let advancing=false,stepEpoch=0,closed=false
   let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
   const engineId=crypto.randomUUID()
   const sheets={wall:{of:()=>s,sent:0,ink:null},garden:{of:()=>s.boards.garden,sent:0,ink:null}}
@@ -395,6 +396,7 @@ window.boot=async function(key,url){
   }
   function wipe(kind){
     if(!['Minds','Environment','Everything','Skills','Creations'].includes(kind))return
+    stepEpoch++
     stage.reset(kind)
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
@@ -520,7 +522,7 @@ window.boot=async function(key,url){
     },
     face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
     scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
-    pause(on){s.paused=paused=!!on;doors.releaseControls()},
+    pause(on){if(on)stepEpoch++;s.paused=paused=!!on;doors.releaseControls()},
     reset:wipe,
     save(){dirty=true;return save()},
     garage(o){const r=vehicleTool(s,'You',o);post('H',{note:r.text})},
@@ -556,28 +558,41 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{clearInterval(loop);closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{closed=true;clearInterval(loop);void recorder.close();closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
   let publish=0
-  const loop=setInterval(()=>{
-    if(quitting||socket.readyState!==1)return
+  const loop=setInterval(async()=>{
+    if(advancing||closed||quitting||socket.readyState!==1)return
     const began=performance.now(),now=began,elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
+    let slice=began,spent=0
     if(elapsed>1)console.warn('The engine paused for '+elapsed.toFixed(1)+' s')
     if(!conflict&&!paused){
       walk(dt,now)
       stepWorldPace(s,Math.min(elapsed,.25));speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
-      // Faster time runs more engine steps. The residents think as fast as the model allows.
-      stage.advance(dt)
-      life.step(elapsed);host.step()
+      const epoch=stepEpoch
+      advancing=true
+      try{
+        // Yield between complete physics steps while keeping their world time.
+        for(const _ of stage.substeps(dt)){
+          const cost=performance.now()-slice
+          if(cost<2)continue
+          spent+=cost
+          await nextTask()
+          slice=performance.now()
+          if(closed||quitting||socket.readyState!==1)return
+          if(conflict||paused||stepEpoch!==epoch)break
+        }
+      }finally{advancing=false}
+      if(!conflict&&!paused&&stepEpoch===epoch){life.step(elapsed);host.step()}
     }
     stage.poll(now)
     lastTick=now;steps++
     if(!paused)dirty=true
     if(now-savedAt>15000)save()
     if(watch&&now>=publish){broadcast(now);publish=now+(paused?300:crew().length>12?45:30)}
-    recorder.tick(elapsed,performance.now()-began,performance.now())
+    recorder.tick(elapsed,spent+performance.now()-slice,performance.now())
   },15)
   Object.assign(window,{egg:{s,life,host}})
 }

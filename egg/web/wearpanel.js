@@ -151,7 +151,7 @@ function hairEditor(c,room,who,live){
 }
 
 // Keep the studio's state out of the fitting room until the host presses Apply.
-export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resident','edit',n,{look:{outfit:'casual',wear}})){
+export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resident','edit',n,{look:{outfit:'casual',wear}}),open=true){
   const all=garments(),byId=new Map(all.map(g=>[g.id,g]))
   const live=()=>room.h?.cast?.[who]?.look||room.s?.cast?.[who]?.look||{}
   const drawings=()=>room.h?.album||room.s?.gallery||[]
@@ -164,8 +164,9 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   const save=button('Apply outfit',send,'main'),reset=button('Reset',read,'quiet')
   const count=h('span'),cards=new Map()
   let ids=[],colours={},focus='',baseline='',dirty=false,changed=false,pending=false,submitted=''
-  let fit=bodyOf(who,live()),closed=false
+  let fit=bodyOf(who,live()),closed=false,active=false
   function photo(canvas,g,v){
+    if(!active){canvas.dataset.photo='deferred';return}
     const lines=v.lines||(v.print&&drawings().find(p=>String(p.id)===String(v.print))?.lines)
     photograph(canvas,g,fit,{...v,lines})
   }
@@ -174,9 +175,9 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
     const card=cards.get(id)
     if(card.painted)photo(card.firstElementChild,g,v)
   }
-  // A closed studio tab can be rebuilt frequently. Paint only the visible rows.
+  // Observe only the visible catalogue. A detached panel keeps its draft and controls.
   const visible=new IntersectionObserver(rows=>{
-    for(const {target,isIntersecting} of rows)if(!closed){
+    for(const {target,isIntersecting} of rows)if(active){
       target.painted=isIntersecting
       if(isIntersecting)paint(target.dataset.id)
       else photos.delete(target.firstElementChild)
@@ -199,7 +200,7 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
       'align-content':'start','white-space':'normal','font-size':'12px','line-height':'1.25','overflow-wrap':'anywhere'}})
     b.append(tile(),g.name)
     b.dataset.id=g.id
-    cards.set(g.id,b);grid.append(b);visible.observe(b)
+    cards.set(g.id,b);grid.append(b)
   }
   const empty=h('p.note',{style:{'grid-column':'1 / -1'}},'No matches. Try another type or fabric.')
   grid.append(empty);rack.onchange=search.oninput=filter
@@ -316,19 +317,29 @@ export function wearPanel(c,room,who,apply=(n,ids,colours,wear)=>room.send('resi
   })
   read();filter()
   const root=group([who+' · Dressing room',count],hairEditor(c,room,who,live),row(rack,search),grid,chips,edit,row(save,reset),status)
-  users++
+  root.setActive=on=>{
+    if(closed||on===active)return
+    active=on
+    if(on){users++;for(const card of cards.values())visible.observe(card);return}
+    visible.disconnect()
+    for(const card of cards.values())card.painted=false
+    for(const canvas of root.querySelectorAll('canvas')){
+      photos.delete(canvas)
+      if(canvas.dataset.photo==='loading')canvas.dataset.photo='deferred'
+    }
+    if(!--users&&studio){studio.dispose();studio=null}
+  }
+  root.setActive(open)
   root.dispose=()=>{
     if(closed)return
-    closed=true;visible.disconnect()
-    for(const canvas of root.querySelectorAll('canvas'))photos.delete(canvas)
-    if(!--users&&studio){studio.dispose();studio=null}
+    root.setActive(false);closed=true
   }
   return root
 }
 
 // The standalone tool switches residents in place. Keep each person's local
 // draft separate and stop refreshing panels that are not on screen.
-export function dressingRoom(room,who,canSwitch=false){
+export function dressingRoom(room,who,canSwitch=false,active=true){
   const panels=new Map(),slot=h('div'),pick=select('Resident',[])
   const root=h('div',null,canSwitch&&h('div.row',{style:{'margin-bottom':'10px'}},pick),slot)
   let namesKey='',shown
@@ -346,18 +357,18 @@ export function dressingRoom(room,who,canSwitch=false){
       pick.hidden=!names.length
       if(!names.length){
         if(shown!==null)slot.replaceChildren(note('Add a resident to begin.'))
-        shown=null;return
+        shown?.setActive(false);shown=null;return
       }
     }
     if(!panels.has(who)){
-      const ticks=[],panel=wearPanel(controls(ticks),room,who)
+      const ticks=[],panel=wearPanel(controls(ticks),room,who,undefined,false)
       panels.set(who,{panel,ticks})
     }
     const {panel,ticks}=panels.get(who)
-    if(shown!==panel){slot.replaceChildren(panel);shown=panel}
+    if(shown!==panel){slot.replaceChildren(panel);panel.setActive(active);shown?.setActive(false);shown=panel}
     for(const tick of ticks)tick()
   }
   pick.onchange=()=>{who=pick.value;refresh()}
   refresh()
-  return {root,refresh,dispose(){for(const {panel} of panels.values())panel.dispose();panels.clear()}}
+  return {root,refresh,setActive(on){active=on;shown?.setActive(on)},dispose(){for(const {panel} of panels.values())panel.dispose();panels.clear()}}
 }

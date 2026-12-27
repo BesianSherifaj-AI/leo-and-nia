@@ -30,7 +30,7 @@ export function residentInspector(app,root,base){
     d.onclose=()=>d.remove();document.body.append(d);d.showModal()
   })
   detail.disabled=true
-  let test=null,refreshExtra=()=>{},dressing,presets
+  let test=null,refreshExtra=()=>{},dressing,presets,active=false
   function clearPreview(){test=null;if(app.view==='Test')app.look('Orbit')}
   async function capture(){
     if(refresh.disabled||!room.s.people[n])return
@@ -80,7 +80,8 @@ export function residentInspector(app,root,base){
     for(const b of tabs.querySelectorAll('button'))b.setAttribute('aria-pressed',b.textContent===k)
     more.value=[...more.options].some(o=>o.value===k)?k:''
     for(const g of groups)g.hidden=!sections[k].some(t=>labels.get(g).startsWith(t))
-    extra.replaceChildren();root.scrollTop=0
+    dressing?.setActive(false)
+    extra.replaceChildren();if(tabs.parentElement)tabs.parentElement.scrollTop=0
     if(k==='Now'||k==='Focus'){
       refreshExtra=()=>text(focus,focusOf(person(),mind()))
       extra.append(group('Looking at',focus,k==='Focus'?[sheet,status,row(refresh,detail),button('Follow their live view',()=>app.look(n))]:button('Wide view and detail',()=>pick('Focus'))))
@@ -92,7 +93,7 @@ export function residentInspector(app,root,base){
     }
     if(k==='Clothes'){
       if(!dressing){
-        dressing=dressingRoom(room,n)
+        dressing=dressingRoom(room,n,false,false)
         const look=groups.find(g=>labels.get(g)==='Look')
         if(look){
           // Keep the host's original preset and appearance controls available.
@@ -104,6 +105,7 @@ export function residentInspector(app,root,base){
       }
       refreshExtra=dressing.refresh
       extra.append(dressing.root)
+      dressing.setActive(active)
       if(presets)extra.append(presets)
     }
     if(k==='Relations'){
@@ -136,6 +138,7 @@ export function residentInspector(app,root,base){
     refresh(){refreshExtra()},
     preview(s){return test?testPose(s,n,test):s},
     clearPreview,
+    setActive(on){active=on;dressing?.setActive(on&&extra.contains(dressing.root));if(!on)clearPreview()},
     dispose(){clearPreview();dressing?.dispose()}
   }
 }

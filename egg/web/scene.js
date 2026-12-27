@@ -163,18 +163,27 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   const prints=new Set(),contacts=keep(new T.InstancedMesh(quad,shadeMat,256));
   contacts.count=0;contacts.frustumCulled=false;contacts.raycast=()=>{};scene.add(contacts);
   function updateContacts(){
-    let n=0;
+    let n=0,first=Infinity,last=-1;
+    const attr=contacts.instanceMatrix,data=attr.array;
     for(const m of prints){
       let p=m;
       while(p&&p!==scene&&p.visible)p=p.parent;
       if(!p){prints.delete(m);continue}
-      if(p===scene)contacts.setMatrixAt(n++,m.matrixWorld);
+      if(p!==scene)continue;
+      const matrix=m.matrixWorld.elements,at=n++*16;
+      for(let i=0;i<16;i++){
+        const value=Math.fround(matrix[i]);
+        if(data[at+i]===value)continue;
+        data[at+i]=value;first=Math.min(first,at+i);last=at+i;
+      }
     }
     contacts.count=n;contacts.visible=n>0;
-    if(n){
-      contacts.instanceMatrix.clearUpdateRanges();
-      contacts.instanceMatrix.addUpdateRange(0,n*16);
-      contacts.instanceMatrix.needsUpdate=true;
+    if(last>=0){
+      const pending=attr.updateRanges[0];
+      if(pending){first=Math.min(first,pending.start);last=Math.max(last,pending.start+pending.count-1)}
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(first,last-first+1);
+      attr.needsUpdate=true;
     }
   }
   function contact(g,x,z,w,d) {
@@ -934,7 +943,8 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     pan.x=clamp(pan.x,-panLimit,panLimit);pan.z=clamp(pan.z,-panLimit,panLimit);
     invalidate();
   }
-  const focus=vec(),before=vec();
+  const focus=vec(),before=vec(),viewProjection=new T.Matrix4();
+  const frustum=new T.Frustum(),bounds=new T.Sphere();
   function view(s,chosen,aspect,capture=false,dt=0){
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
     // The opaque backdrop hides the room. Leave the open-air shot and eye cameras intact.
@@ -1007,13 +1017,13 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     }
     if(decor)decor.fx.visible=!practice;
     cam.updateMatrixWorld();
-    const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
-    const bounds=new T.Sphere();
-    const crowd=Object.values(people).filter(({root})=>{
-      if(!root.visible)return false;
+    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+    let crowd=0;
+    for(const {root} of Object.values(people)){
+      if(!root.visible)continue;
       bounds.radius=root.scale.y;bounds.center.copy(root.position);bounds.center.y+=bounds.radius*.85;
-      return frustum.intersectsSphere(bounds);
-    }).length;
+      if(frustum.intersectsSphere(bounds))crowd++;
+    }
     for(const [name,{head,root,tag,throat,shadow}] of Object.entries(people)){
       const p=s.people[name];
       if(!p||p.away||(practice&&name!=='Leo'))continue;
@@ -1352,7 +1362,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
     prepareEyes:gather,sleep:screen.sleep,get asleep(){return screen.asleep},
     built:()=>arena.ready()&&stageView.ready()&&decor?.built()!==false,
-    prepareStage:stageView.prime,
+    prepareStage:()=>stageView.prime(picture.prepare),
     // Everybody who should have a real body has put it on.
     dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n)),
     setQuality(ratio,pixels,shadow){

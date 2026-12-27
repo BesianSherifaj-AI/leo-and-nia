@@ -94,25 +94,27 @@ const app={
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
   refresh:()=>refresh()
 }
-let panels,health,computers
+let panels,health
 // ---------- Frame of the page ----------
 let current=null
-const layout=createLayout({prefs,keep:app.keep,scene,getPanel:()=>$('panel'),getActivePanel:()=>current})
-function show(id){
+const layout=createLayout({prefs,keep:app.keep,scene,getPanel:()=>$('panel'),getActivePanel:()=>current,onSide:on=>panels?.visible(on&&room.live)})
+function show(id,reveal=true){
   if(!Object.hasOwn(panels.make,id))id='chat'
-  computers?.setOpen(false)
-  const full=layout.state('side')==='full'
-  layout.settings($('panel'),false)
-  if(layout.state('crew')==='full')layout.set('crew','normal')
+  const root=$('panel'),full=layout.state('side')==='full'
+  if(id!==current)layout.settings(root,false)
   current=id;prefs.panel=id
-  for(const b of $('tabs').children)b.setAttribute('aria-selected',b.value===id||b.value==='more'&&(panels.nested.includes(id)||panels.extra.some(t=>t[0]===id)))
-  $('panel').dataset.id=id
-  if(room.live)panels.open(id,$('panel'))
-  layout.set('side',full?'full':'normal')
-  if(room.live)layout.settings($('panel'),full&&id==='settings')
+  for(const b of $('tabs').children){
+    const selected=String(b.value===id||b.value==='more'&&(panels.nested.includes(id)||panels.extra.some(t=>t[0]===id)))
+    if(b.getAttribute('aria-selected')!==selected)b.setAttribute('aria-selected',selected)
+  }
+  if(root.dataset.id!==id)root.dataset.id=id
+  if(room.live)panels.open(id,root)
+  if(reveal&&layout.state('crew')==='full')layout.set('crew','normal')
+  if(reveal)layout.set('side',full?'full':'normal')
   layout.apply(false)
+  panels.visible(layout.visible('side')&&room.live)
 }
-function shut(on){if(on)panels.clearPreview();layout.set('side',on?'closed':'normal');computers?.setOpen(!on&&current==='computers'&&!document.body.classList.contains('clean'))}
+function shut(on){layout.set('side',on?'closed':'normal')}
 $('toggleCrew').append(icon('crew'));$('toggleCrew').onclick=()=>layout.toggle('crew')
 const paces=[['0',[icon('pause'),h('span',null,'Pause')],'Pause or resume time (Space)'],['1','1×','Normal time'],['3','3×','Three times as fast'],['10','10×','Ten times as fast']]
 for(const [v,t,title] of paces)$('pace').append(button(t,()=>{if(v==='0')return room.send('pause',!room.s.paused);if(room.s.paused)room.send('pause',false);room.send('setting','speed',Number(v))},'',{value:v,title}))
@@ -387,7 +389,7 @@ let speaking=0
 addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
 const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
-function clean(on){layout.clean(on);computers?.setOpen(!on&&layout.visible('side')&&current==='computers');if(on)toast('Press H to bring the panels back.')}
+function clean(on){layout.clean(on);if(on)toast('Press H to bring the panels back.')}
 function drive(dt){
   if(!held.size||room.h.inside)return
   const on=(...k)=>k.some(c=>held.has(c)),speed=dt*Math.max(2.5,scene.far*.7)*(on('ShiftLeft')?2.5:1),r=on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),f=on('KeyW','ArrowUp')-on('KeyS','ArrowDown')
@@ -448,7 +450,7 @@ room=connect(key,{
       scene.lookAt((crew[0].x+crew[1].x)/2,(crew[0].z+crew[1].z)/2,5.9,-.13)
       scene.adjustCamera(24,-11)
     }
-    const side=prefs.side;show(current||prefs.panel);if(!side)shut(true);refresh()},
+    show(current||prefs.panel,prefs.side);refresh()},
   change(kind,data){
     if(kind==='host')phonePanel?.update(data)
     if(kind==='host'&&data?.damaged?.length){
@@ -461,7 +463,8 @@ room=connect(key,{
   state(v,why){
     $('cover').className=v==='live'?'off':''
     text($('coverText'),v==='denied'?'This window belongs to an earlier session. Close it and start the Egg again.':v==='live'?'':why||'Reconnecting…')
-    if(v==='live')poll()
+    if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
+    else panels?.visible(false)
   },
   closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
 })
@@ -473,9 +476,10 @@ const phone=$('sound').previousElementSibling
 phone.id='phone'
 const actions={show,shut,clean,residentMenu,menuFor,phone:()=>phone.click(),materials:()=>openSamples()}
 panels=extendPanels(createPanels(app),app,actions)
+panels.visible(false)
 panels.make.computers=c=>{
-  computers??=computerView(app,key,pc=>app.pickEggPc(pc,false))
-  c.bind(computers.sync);computers.setOpen(!document.body.classList.contains('clean'))
+  const computers=computerView(app,key,pc=>app.pickEggPc(pc,false))
+  c.onOpen(()=>computers.setOpen(true));c.onClose(()=>computers.setOpen(false));c.bind(computers.sync)
   return [computers.root]
 }
 panels.list.splice(panels.list.findIndex(t=>t[0]==='code'),0,['computers','Computers','code'])
@@ -484,6 +488,7 @@ for(const [id,label,pic] of panels.list){
   if(panels.nested.includes(id))continue
   const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab'});b.title='Open '+label;b.append(glyph(pic),label);$('tabs').append(b)
 }
+shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(panels.make)]))
 app.quality();hint();cams()
 
 let aspect=1
@@ -491,14 +496,14 @@ const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1
 worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
 const pictures=createPictureGate()
-function resumeHud(){hud.resume();window.addEventListener('pagehide',suspendHud,{once:true})}
+function resumeHud(){hud.resume();panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
 function suspendHud(e){
-  hud.dispose()
+  hud.dispose();panels.visible(false)
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
   cancelAnimationFrame(animation)
   clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
   worldSize.disconnect()
-  computers?.setOpen(false);panels.clearPreview();scene.dispose()
+  panels.dispose();refreshGate.dispose();layout.dispose();scene.dispose()
 }
 window.addEventListener('pagehide',suspendHud,{once:true})
 let last=performance.now(),lastPicture=last,looked=0,captionOn=false,animation

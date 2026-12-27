@@ -39,10 +39,19 @@ export function createStageRoom(s,life,api,running,changed){
       return result
     }
   }
-  function advance(dt){
+  function* substeps(dt){
     let left=dt*pace(s)
     if(!body.active()){
-      while(left>1e-6){tick(s,Math.min(.25,left));left-=.25}
+      while(left>1e-6){
+        let batch=Math.min(.25,left)
+        left-=.25
+        while(batch>1e-6){
+          const h=Math.min(batch,1/60)
+          tick(s,h)
+          batch-=h
+          if(batch>1e-6||left>1e-6)yield
+        }
+      }
       return
     }
     while(left>1e-6){
@@ -50,8 +59,10 @@ export function createStageRoom(s,life,api,running,changed){
       body.before(h)
       try{tick(s,h,body)}finally{body.step(h)}
       left-=h
+      if(left>1e-6)yield
     }
   }
+  function advance(dt){for(const _ of substeps(dt)){}}
   function describe(n){
     if(!s.stage.active||!s.people[n])return ''
     const status=body.describe(n)
@@ -101,7 +112,7 @@ export function createStageRoom(s,life,api,running,changed){
       if(kind==='Everything'){delete s.stageControls;s.stage={...defaults};body=controls()}
     }
   }
-  return {advance,command,poll,describe,reset,disconnect:()=>body.disconnect(),
+  return {advance,substeps,command,poll,describe,reset,disconnect:()=>body.disconnect(),
     host:()=>({...body.host(),failure}),
     public:()=>({...s.stage,...body.public(),chat})}
 }

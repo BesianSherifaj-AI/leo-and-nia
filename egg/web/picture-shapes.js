@@ -45,7 +45,8 @@ function storage(g){
       }
     }
   }
-  return {view,texture,stride,count,fill:(...args)=>promise??=fill(...args)}
+  return {view,texture,stride,count,fill:(gl,pause,cancelled,schedule)=>
+    promise??=schedule(()=>fill(gl,pause,cancelled))}
 }
 
 // All faces use one vertex layout. Only visit expressions that actually

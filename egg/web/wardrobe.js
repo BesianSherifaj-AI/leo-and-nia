@@ -6,6 +6,8 @@ import {motionSlot} from './wearMotion.js'
 export {garments,wear} from './garmentState.js'
 
 import {wearCoverage} from './wearCoverage.js'
+import {uncovered} from './curtain.js'
+import {nextTask} from './picture-tasks.js'
 const pending=new Map()
 async function asset(id){
   if(!pending.has(id)){
@@ -110,8 +112,9 @@ export function createWear({who,skeleton,body}){
   const fixedBase=parts.some(p=>p.o.geometry.hasAttribute('_shorts'))
   const hide=new Set(),head=new Set(['eyes','head'])
   let ticket=0,key='',ready=Promise.resolve(),dead=false,detail=0,headOn=true,entries=[],prepare
+  let levels=[]
   let prevX=0,prevZ=0,vx=0,vz=0,initial=true
-  const level=()=>detail+(who==='nia'?3:0)
+  const level=lod=>lod+(who==='nia'?3:0)
   function contact(joints){
     inverse.copy(model.matrixWorld).invert()
     for(let i=0;i<joints.length;i++)if(joints[i])points[i].setFromMatrixPosition(joints[i].matrixWorld).applyMatrix4(inverse)
@@ -142,12 +145,23 @@ export function createWear({who,skeleton,body}){
   function clear(){
     release(meshes)
     meshes.length=0
+    levels=[]
     for(const [o,on] of old)o.visible=o.name.startsWith('Far_')?detail===2:o.name.startsWith('Near_')?detail!==2:on
     old.clear();hide.clear()
   }
-  function shape({file,v,inside,omitTop}){
+  function shape({file,v,inside,omitTop},lod=detail){
     const long=(v.sleeve||file.meta.style)==='long'
-    return unpack(file,level(),skeleton.bones,v,long,omitTop,false,false,inside?.cut==='roll',pose.row)
+    return unpack(file,level(lod),skeleton.bones,v,long,omitTop,false,false,inside?.cut==='roll',pose.row)
+  }
+  async function readyLevels(cache,list){
+    await uncovered()
+    for(let lod=0;lod<3;lod++)for(let i=0;i<list.length;i++){
+      if(cache[lod]?.[i])continue
+      await nextTask()
+      if(dead||cache!==levels)return
+      const row=cache[lod]??=[]
+      row[i]??=shape(list[i],lod)
+    }
   }
   async function replace(next,mine=ticket){
     const fresh=[]
@@ -175,6 +189,8 @@ export function createWear({who,skeleton,body}){
     coverage?.set(long,next)
     if(!fixedBase)for(const {file} of next)for(const k of file.meta.hides)hide.add(k)
     for(const m of fresh){model.add(m);meshes.push(m)}
+    levels[detail]=fresh.map(m=>m.geometry)
+    if(typeof window!=='undefined')readyLevels(levels,next).catch(e=>console.warn('Clothing detail:',e.message))
     applyMasks()
     return true
   }
@@ -306,10 +322,11 @@ export function createWear({who,skeleton,body}){
       const lod=name==='far'?2:name==='mid'?1:0
       if(lod===detail)return
       detail=lod
-      // Shader variants are already warm. Only the buffers change with LOD.
+      const row=levels[lod]??=[]
+      // Keep the CPU geometry and release the outgoing GPU buffers.
       for(let i=0;i<entries.length;i++){
         const old=meshes[i].geometry
-        meshes[i].geometry=shape(entries[i])
+        meshes[i].geometry=row[i]??=shape(entries[i],lod)
         old.dispose()
       }
     },

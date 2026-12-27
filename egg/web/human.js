@@ -1007,11 +1007,13 @@ export async function loadHuman(who,look={},options={}){
   }
   const atlases=new Map()
   if(fit?.studio&&typeof window!=='undefined'){
+    const foldPlans=Promise.all(foldsByLevel.map(fold=>fold.prepare()))
     const pause=nextTask
     for(const {o} of parts){
       const entry=await compactBody(o,pause)
       if(entry)atlases.set(o,entry)
     }
+    await foldPlans
   }
   const face=parts.find(p=>p.role==='head'&&!p.far)?.o
   if(face?.morphTargetDictionary)face.onBeforeRender=()=>updateFolds(face,folds)

@@ -123,15 +123,24 @@ export function createVisibility(){
       e.view=view;e.visible=n;e.colorVersion=e.colors?.version
       if(n===m.count)continue
       skipped+=(m.count-n)*tris
-      active.push(e);e.matrices=matrices;e.originalColors=colors
+      active.push(e)
+      if(!n){m.visible=false;continue}
+      e.matrices=matrices;e.originalColors=colors
+      // Only the selected prefix is read by either draw pass.
+      e.source.clearUpdateRanges();e.source.addUpdateRange(0,n*16)
       m.count=n;e.source.array=e.transforms;e.source.needsUpdate=true
-      if(colors){e.colors.array=e.tints;e.colors.needsUpdate=true}
+      if(colors){
+        e.colors.clearUpdateRanges();e.colors.addUpdateRange(0,n*3)
+        e.colors.array=e.tints;e.colors.needsUpdate=true
+      }
     }
   }
   function restore(){
     for(const e of active){
+      if(!e.visible){e.mesh.visible=true;continue}
+      e.source.clearUpdateRanges()
       e.mesh.count=e.count;e.source.array=e.matrices;e.source.needsUpdate=true
-      if(e.colors){e.colors.array=e.originalColors;e.colors.needsUpdate=true}
+      if(e.colors){e.colors.clearUpdateRanges();e.colors.array=e.originalColors;e.colors.needsUpdate=true}
       e.version=e.source.version;e.colorVersion=e.colors?.version
     }
     active.length=0

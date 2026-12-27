@@ -21,6 +21,7 @@ import {foods} from './senses.js'
 import {animalPanel} from './animalpanel.js'
 import {paintBoard,paintPiece,savePNG} from './ink.js'
 import {recorderPanel} from './recorderpanel.js'
+import {panelPages} from './panel-pages.js'
 
 const metres=n=>(Math.round(n*10)/10)+' m',clock=t=>String(Math.floor(t)).padStart(2,'0')+':'+String(Math.floor(t%1*60)).padStart(2,'0')
 const assign=(node,key,value)=>{if(node[key]!==value)node[key]=value}
@@ -74,7 +75,7 @@ export function createPanels(app){
         if(id===drawn)return;drawn=id
         log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]:[h('div.empty',null,'Nothing has happened yet.')])
       }
-      if(stickBottom&&log.scrollTop<log.scrollHeight)log.scrollTop=log.scrollHeight
+      if(stickBottom)log.scrollTop=Number.MAX_SAFE_INTEGER
     }
     log.onscroll=draw;bind(draw)
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
@@ -269,7 +270,7 @@ export function createPanels(app){
   const mind={shelf:null,choice:null,asking:false}
   async function shelf(fresh){if(mind.asking)return;mind.asking=true;try{mind.shelf=await room.api('shelf',{fresh});const now=app.status()?.current;mind.choice??=now?{...now,gpu:now.gpu!=='off'}:null}catch(e){app.toast(e.message)}finally{mind.asking=false;app.refresh()}}
   make.mind=c=>{
-    shelf()
+    c.onOpen(()=>shelf())
     const t=mind.choice??={engine:'studio',model:'',slots:4,share:6144,gpu:true},st=()=>app.status()||{}
     const stat=(label,get)=>{const b=h('b');c.bind(()=>text(b,get()));return h('div',null,b,h('small',null,label))}
     const state=h('div');c.bind(()=>text(state,st().ready?st().label+' in '+({studio:'LM Studio',private:'the Egg’s own engine'}[st().engine]||'')+' on '+(st().device==='GPU'?'the graphics card':'the processor')+', '+st().slots+' at once, '+Math.round((st().context||0)/Math.max(1,st().slots||1)).toLocaleString('en')+' tokens each':st().detail||'No model is loaded.'))
@@ -283,7 +284,11 @@ export function createPanels(app){
     const load=button('Load this model',async()=>{if(!t.model)return app.toast('Choose a model first.');await app.load({choice:{...mind.choice,gpu:mind.choice.gpu?'max':'off'}});shelf()},'main')
     const live=()=>mind.shelf?.running.find(r=>r.key===mind.choice.model&&!r.ours)
     const hint=h('p.note');c.bind(()=>{const q=live(),n=mind.choice;text(hint,q&&n.engine==='studio'?'You already run this model in LM Studio with '+q.slots+' places. The Egg uses it as it is and leaves it loaded.':'Total context '+(n.slots*n.share).toLocaleString('en')+' tokens. More places let more residents think at the same time and need more memory.');load.disabled=app.loading()})
-    const limits=()=>st().memory||{},cage=(k,label,max)=>c.slider(label,{min:k==='vram'?4:4,max,step:.5,get:()=>limits()[k+'Limit'],set:async v=>{const m=limits();try{await room.api('limits',{vram:m.vramLimit,ram:m.ramLimit,[k]:v})}catch(e){app.toast(e.message)}app.poll()},show:v=>v+' GB'})
+    const limits=()=>st().memory||{},cage=(k,label,max)=>{
+      const field=c.slider(label,{min:4,max,step:.5,get:()=>limits()[k+'Limit'],set:async v=>{const m=limits();try{await room.api('limits',{vram:m.vramLimit,ram:m.ramLimit,[k]:v})}catch(e){app.toast(e.message)}app.poll()},show:v=>v+' GB'})
+      if(k==='vram')c.onOpen(()=>assign(field.querySelector('input'),'max',String(Math.ceil(limits().gpu?.total||24))))
+      return field
+    }
     return [h('h2',null,'Mind'),
       group(null,state,h('div.stats',null,stat('thoughts a minute',()=>st().minute||0),stat('tokens a second',()=>Math.round(st().speed||0)),stat('at work',()=>(st().busy||0)+' of '+(st().slots||0)),stat('per answer',()=>(H().load?.wait||0).toFixed(1)+' s')),
         c.toggle('Always start with this model',()=>!!st().pinned,async on=>{try{await room.api('pin',{on})}catch(e){app.toast(e.message)}app.poll()},'Pinned models are not swapped for a smaller one'),
@@ -346,14 +351,13 @@ export function createPanels(app){
 
   // ---------- The computer ----------
   const desks=Object.fromEntries(['leo','nia'].map(pc=>[pc,{text:'',name:'',out:'',bad:false}]))
-  let paper=null,paperPc='leo'
   make.code=c=>{
     const pc=app.eggPc||'leo',desk=desks[pc],read=()=>eggDesk(s(),pc)
-    paperPc=pc
-    const area=h('textarea.code',{rows:15,maxLength:32000,value:desk.text,'aria-label':'Program'}),name=h('input',{value:desk.name,maxLength:40,'aria-label':'Name'});area.spellcheck=false;paper=h('pre.out')
+    const area=h('textarea.code',{rows:15,maxLength:32000,value:desk.text,'aria-label':'Program'}),name=h('input',{value:desk.name,maxLength:40,'aria-label':'Name'}),paper=h('pre.out');area.spellcheck=false
     area.oninput=()=>{desk.text=area.value};name.oninput=()=>{desk.name=name.value}
     area.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();area.setRangeText('    ',area.selectionStart,area.selectionEnd,'end');desk.text=area.value}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go('run')}}
-    const show=()=>{text(paper,desk.out);paper.hidden=!desk.out;paper.classList.toggle('bad',desk.bad)},go=what=>send('program',what,desk.text,desk.name,null,pc)
+    const show=()=>{text(paper,desk.out);assign(paper,'hidden',!desk.out);paper.classList.toggle('bad',desk.bad)},go=what=>send('program',what,desk.text,desk.name,null,pc)
+    c.onOpen(()=>{desk.show=show;show()});c.onClose(()=>{desk.show=null})
     const open=(t,n)=>{desk.text=area.value=t;desk.name=name.value=n}
     const files=c.list(()=>{const all=Object.entries(H().files||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,k,h('small',null,'by '+(q.by==='You'?'you':q.by))),button('Open',()=>open(q.text,k)),small('close',()=>send('program','forget','',k,null,pc),'Delete'))):h('li.empty',null,'Programs that they or you save appear here.')},()=>Object.entries(H().files||{}).map(([k,q])=>k+q.at).join())
     const chips=c.list(()=>{const all=Object.entries(H().code||{});return all.length?all.map(([k,q])=>h('li',null,h('div',null,q.name,h('small',null,'by '+(q.by==='You'?'you':q.by||'somebody')+(q.error?', error in '+q.error:', running'))),button('Open',()=>open(q.src,q.name)),small('eye',()=>{const [x,,z]=k.split(',').map(Number);app.goTo(x*B,z*B,6)},'Show'))):h('li.empty',null,'Chips are blocks that run a program ten times a second. None stands in the world yet.')},()=>Object.entries(H().code||{}).map(([k,q])=>k+q.name+q.error).join())
@@ -362,9 +366,13 @@ export function createPanels(app){
       group('On the screen',screen,row(button('Open what is on the screen',()=>{const q=read().screen;if(q?.program)open(q.program,q.title);else app.toast('The screen is empty.')}))),group('Files',files),group('Chips in the world',chips),group('Commands',h('p.note',null,HELP))]
   }
   const list=[['chat','Chat','chat'],['person','Resident','person'],['stage','Stage','flag'],['recorder','Recorder','flag'],['build','Build','build'],['code','Egg tools','code'],['things','Things','things'],['animals','Animals','animal'],['world','World','world'],['boards','Boards','board'],['mind','Mind','mind'],['stream','Stream','stream'],['settings','Settings','settings']]
-  let refreshers=[]
-  return {list,make,
-    ran(r){const pc=r.pc==='nia'?'nia':'leo',desk=desks[pc];desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;if(paperPc===pc&&paper?.isConnected){text(paper,desk.out);paper.hidden=false;paper.classList.toggle('bad',desk.bad)}if(r.at)app.goTo(r.at.x,r.at.z,26)},
-    open(id,root){refreshers=[];root.replaceChildren(...make[id](controls(refreshers)).flat(2));root.scrollTop=0;this.refresh()},
-    refresh(){for(const f of refreshers)try{f()}catch(e){console.error(e)}}}
+  const pages=panelPages(id=>{
+    const refreshers=[],start=[],stop=[]
+    const c={...controls(refreshers),onOpen:f=>start.push(f),onClose:f=>stop.push(f)}
+    const run=tasks=>{for(const f of tasks)try{f()}catch(e){console.error(e)}}
+    return {nodes:make[id](c).flat(2),enter:()=>run(start),leave:()=>run(stop),refresh:()=>run(refreshers)}
+  },id=>id==='person'?(H().minds?.[app.who]?app.who:null):id==='code'?(app.eggPc||'leo'):null,
+  {available:()=>room.live&&!document.hidden&&!navigator.scheduling?.isInputPending?.()})
+  return {list,make,...pages,
+    ran(r){const pc=r.pc==='nia'?'nia':'leo',desk=desks[pc];desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;desk.show?.();if(r.at)app.goTo(r.at.x,r.at.z,26)}}
 }

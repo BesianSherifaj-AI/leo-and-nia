@@ -78,8 +78,7 @@ export function extendPanels(base,app,actions){
   const secondary={build:'Blocks and printer',things:'Workbench and pantry',mind:'Model and memory',boards:'Draw and save'}
   base.nested=Object.keys(secondary)
   const catalog=[...base.list.filter(([id])=>id in secondary).map(([id,label,pic])=>[id,label,pic,secondary[id]]),...extra]
-  const open=base.open.bind(base),refresh=base.refresh.bind(base)
-  let editor,resident,emptyChat,dressing
+  let editor,resident
   const pickPerson=(n,section)=>{app.select(n);resident?.pick(section)}
   const selectList=(c,section)=>group('Choose a resident',c.list(()=>{
     const people=Object.keys(room.h.minds||room.s.minds||{})
@@ -88,12 +87,20 @@ export function extendPanels(base,app,actions){
   const garage=()=>carKey({code:'KeyG'},room,app.toast)
   const pages={
     dressing:c=>{
-      dressing=dressingRoom(room,app.who,true)
+      const dressing=dressingRoom(room,app.who,true,false)
+      c.onOpen(()=>dressing.setActive(true))
+      c.onClose(()=>dressing.setActive(false))
       c.bind(dressing.refresh)
       return dressing.root
     },
     voices:c=>[selectList(c,'Voice'),group('Studio sound',button('Volume controls',()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))],
-    editor:()=>h('div.editor-host'),
+    editor:c=>{
+      const root=h('div.editor-host')
+      c.onOpen(()=>{editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})})
+      c.onClose(()=>{editor?.dispose();editor=null})
+      c.bind(()=>editor?.update())
+      return root
+    },
     recorder:c=>recorderPanel(c,room),
     phone:()=>group('Messages',button('Open phone',actions.phone,'main')),
     materials:()=>group('Surface library',button('Open materials',actions.materials,'main')),
@@ -128,20 +135,24 @@ export function extendPanels(base,app,actions){
   for(const [id,label] of base.extra)make[id]=c=>[h('h2',null,button(icon('again'),()=>show('more'),'icon',{title:'Back to all tools'}),label),pages[id](c)]
   const stream=make.stream
   make.stream=c=>{const items=stream(c);items.splice(1,0,streamControls(c,app));return items}
-  base.residentSection=title=>{if(!resident)show('person');resident?.pick(title)}
-  base.open=(id,root)=>{
-    dressing?.dispose();dressing=null
-    editor?.dispose();editor=null;resident?.dispose();resident=null;emptyChat=null
-    open(id,root)
-    if(id==='editor')editor=mountEditor(root.querySelector('.editor-host'),{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})
-    if(id==='person'&&room.h.minds?.[app.who])resident=residentInspector(app,root)
-    if(id==='chat'){
+  const person=make.person,chat=make.chat
+  make.person=c=>{
+    const nodes=person(c)
+    if(!room.h.minds?.[app.who])return nodes
+    const root=h('div',null,nodes),detail=residentInspector(app,root)
+    c.onOpen(()=>{resident=detail;detail.setActive(true)})
+    c.onClose(()=>{resident=null;detail.setActive(false)})
+    c.bind(detail.refresh)
+    return [...root.children]
+  }
+  make.chat=c=>{
+      const root=h('div',null,chat(c))
       const g=root.querySelector('.group'),fold=h('details.quick',null,h('summary',null,'Quick orders'),g)
       g.querySelector('h3').remove()
       root.append(fold)
       const log=root.querySelector('.talk'),said=root.querySelector('[value=talk]'),filter=root.querySelector('select')
       filter.before(h('small.history-label',null,'Show'))
-      emptyChat=()=>{
+      c.bind(()=>{
         const empty=log.firstElementChild
         if(!empty?.classList.contains('empty')||said.getAttribute('aria-pressed')!=='true')return
         const names=filter.value==='all'?Object.keys(room.s.minds||{}):[filter.value]
@@ -153,11 +164,10 @@ export function extendPanels(base,app,actions){
           button([icon('crew'),h('span',null,'Message everyone')],()=>app.draft(null),'public-draft'),
           ...(people.length?[h('small',null,'Private messages'),h('div.contacts',null,people)]:[]),
           note('Ask lets them decide. Order gives a direct instruction.'))
-      }
-      emptyChat()
-    }
+      })
+      return [...root.children]
   }
-  base.refresh=()=>{refresh();editor?.update();resident?.refresh();emptyChat?.()}
+  base.residentSection=title=>{if(!resident)show('person');resident?.pick(title)}
   base.preview=s=>resident?resident.preview(s):s
   base.clearPreview=()=>resident?.clearPreview()
   return base

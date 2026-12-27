@@ -80,6 +80,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
   canvas.ondrop=e=>{e.preventDefault();handoff(e.dataTransfer.files[0])}
   const displays=h('select',{'aria-label':'Built display'})
   let last,frame=0,people='',seen,active
+  c.onClose?.(()=>{if(frame){cancelAnimationFrame(frame);frame=0}})
   // Studio bindings refresh on slow host packets. Read fast snapshots during play.
   const animate=()=>{
     frame=0

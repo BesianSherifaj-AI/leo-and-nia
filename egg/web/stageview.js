@@ -194,7 +194,7 @@ export function createStageView(scene,eyes=false){
   key.position.set(-.85,3.15,centre+2.45)
   const sole=new T.Object3D()
   let disposed=false
-  async function prime(){
+  async function prime(prepare){
     if(disposed||active||soles)return
     buildJob??=build()
     while(!disposed&&!active&&buildJob){
@@ -202,6 +202,7 @@ export function createStageView(scene,eyes=false){
       root.visible=false
       if(buildJob)await nextTask()
     }
+    if(!disposed&&soles)await prepare?.(root)
   }
   function* paint(w,h,draw){
     const canvas=document.createElement('canvas')

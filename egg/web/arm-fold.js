@@ -2,6 +2,7 @@
 // recover a smooth fold when the shoulder turns through almost 180 degrees.
 // Fit the last few millimetres in the posed frame, after the four skin weights.
 import {DataTexture,FloatType,RGBAFormat,Matrix4,Vector3,Quaternion} from './vendor/three.module.min.js'
+import {nextTask} from './picture-tasks.js'
 
 const width=512,plans=new WeakMap()
 function ease(x,a,b){
@@ -11,7 +12,7 @@ function ease(x,a,b){
 
 // One record per anatomical sample, even across an armhole or UV cut.
 // Only triangles that touch the active region contribute to the solve.
-function topology(surfaces,rig,k){
+function* topology(surfaces,rig,k){
   const V=()=>new Vector3()
   const joint=name=>V().setFromMatrixPosition(rig.boneInverses[rig.bones.findIndex(b=>b.name===name+k)].clone().invert())
   const s=joint('upperarm'),e=joint('lowerarm'),w=joint('hand')
@@ -23,6 +24,7 @@ function topology(surfaces,rig,k){
     const {position,skinIndex,skinWeight}=g.attributes,index=g.index.array
     const id=new Int32Array(position.count).fill(-1)
     for(let i=0;i<id.length;i++){
+      if(i&&i%512===0)yield
       p.fromBufferAttribute(position,i)
       if(side*(p.x+.011)<.017||p.y<e.y-.226||p.y>s.y+.147)continue
       const key=p.x+','+p.y+','+p.z
@@ -45,6 +47,7 @@ function topology(surfaces,rig,k){
       nodes[j].copies.push([m,i]);id[i]=j
     }
     for(let i=0;i<index.length;i+=3){
+      if(i&&i%3072===0)yield
       const a=id[index[i]],b=id[index[i+1]],c=id[index[i+2]]
       if(a<0||b<0||c<0)continue
       faces.push(a,b,c)
@@ -55,6 +58,7 @@ function topology(surfaces,rig,k){
       nodes[a].edges.add(b).add(c);nodes[b].edges.add(a).add(c);nodes[c].edges.add(a).add(b)
     }
   }
+  yield
   const used=nodes.filter(n=>n.cap||n.hinge)
   const included=new Set(used)
   for(const n of used)for(const j of n.edges)included.add(nodes[j])
@@ -62,6 +66,7 @@ function topology(surfaces,rig,k){
   compact.forEach((v,i)=>v.id=i)
   const mesh=[]
   for(let j=0;j<faces.length;j+=3){
+    if(j&&j%6144===0)yield
     const a=nodes[faces[j]].id,b=nodes[faces[j+1]].id,c=nodes[faces[j+2]].id
     if(a!=null&&b!=null&&c!=null)mesh.push(a*3,b*3,c*3)
   }
@@ -76,6 +81,7 @@ function topology(surfaces,rig,k){
   const bands=[],weights=[],columns=[],offset=[0],dest=[[],[]]
   const n=used.length,cap=new Float32Array(n),elbow=new Float32Array(n),distal=new Float32Array(n)
   for(const v of used){
+    if(v.id&&v.id%512===0)yield
     cap[v.id]=v.cap;elbow[v.id]=v.hinge;distal[v.id]=v.distal
     let sum=0
     for(const j of v.edges){
@@ -93,6 +99,7 @@ function topology(surfaces,rig,k){
   const rest=new Float32Array(compact.length*3),skin=new Float32Array(compact.length*4)
   const joints=new Uint16Array(skin.length),edits=[]
   for(const [i,v] of compact.entries()){
+    if(i&&i%1024===0)yield
     const a=surfaces[v.m].attributes
     v.p.toArray(rest,i*3)
     for(let l=0;l<4;l++){
@@ -105,6 +112,7 @@ function topology(surfaces,rig,k){
       if(array.length)edits.push({m,index,array:new Float32Array(array)})
     }
     for(const [j,d] of g.morphAttributes.position.entries()){
+      if(j%8===0)yield
       const change=[]
       for(const v of compact)if(v.m===m){
         const a=d.array,t=3*v.i
@@ -132,19 +140,22 @@ function topology(surfaces,rig,k){
     mesh:new Uint32Array(mesh),weights:new Float32Array(weights),columns:new Uint32Array(columns),offset:new Uint32Array(offset)}
 }
 
-function relax(plan,x,work,count){
+function relaxStep(plan,x,work){
   const {n,weights,columns,offset}=plan
+  for(let i=0;i<n;i++){
+    let u=0,v=0,w=0
+    for(let j=offset[i];j<offset[i+1];j++){
+      const a=weights[j],k=columns[j]
+      u+=a*x[k];v+=a*x[k+1];w+=a*x[k+2]
+    }
+    const k=3*i
+    work[k]=.25*x[k]+.75*u;work[k+1]=.25*x[k+1]+.75*v;work[k+2]=.25*x[k+2]+.75*w
+  }
+}
+function relax(plan,x,work,count){
   work.set(x)
   for(let l=0;l<count;l++){
-    for(let i=0;i<n;i++){
-      let u=0,v=0,w=0
-      for(let j=offset[i];j<offset[i+1];j++){
-        const a=weights[j],k=columns[j]
-        u+=a*x[k];v+=a*x[k+1];w+=a*x[k+2]
-      }
-      const k=3*i
-      work[k]=.25*x[k]+.75*u;work[k+1]=.25*x[k+1]+.75*v;work[k+2]=.25*x[k+2]+.75*w
-    }
+    relaxStep(plan,x,work)
     const t=x;x=work;work=t
   }
   return x
@@ -227,17 +238,17 @@ function elbowArc(plan){
 }
 
 
-function solver(plan,meshes,contraction,passes){
-  const {rest,skin,joints,edits,n,cap,elbow,distal,dest}=plan
-  const v=()=>new Float32Array(rest.length)
-  const arc=elbowArc(plan),live=v(),toRibs=new Matrix4(),cavity=new Float32Array(n)
-  const build=meshes.map(o=>o.morphTargetDictionary.body_build)
-  const seam=v(),smoothSeam=v()
-  const bell=(x,w)=>Math.exp(-(x*x)/(w*w))
-  const base=v(),x=v(),a=v(),normal=v(),radius=v(),strength=new Float32Array(n)
+function* bendPlan(geo,bind,side,passes){
+  const plan=yield* topology(geo,bind,side)
+  const {rest,n}=plan
+  const x=rest.slice(),a=rest.slice(),normal=new Float32Array(rest.length),radius=new Float32Array(n)
   // Retain the amount of local relief lost by the same filter at bind.
-  x.set(rest)
-  const smooth=relax(plan,x,a,passes)
+  let smooth=x,work=a
+  for(let pass=0;pass<passes;pass++){
+    relaxStep(plan,smooth,work)
+    const swap=smooth;smooth=work;work=swap
+    if(pass%2===1)yield
+  }
   normals(plan.mesh,rest,normal)
   for(let i=0;i<n;i++)for(let j=3*i;j<3*i+3;j++)radius[i]+=(rest[j]-smooth[j])*normal[j]
   // Recover only broad convex volume. Reintroducing each vertex's
@@ -246,6 +257,17 @@ function solver(plan,meshes,contraction,passes){
   x.fill(0,3*n)
   const low=relax(plan,x,a,4)
   for(let i=0;i<n;i++)radius[i]=low[i*3]
+  plan.radius=radius
+  return plan
+}
+function solver(plan,meshes,contraction,passes){
+  const {rest,skin,joints,edits,n,cap,elbow,distal,dest,radius}=plan
+  const v=()=>new Float32Array(rest.length)
+  const arc=elbowArc(plan),live=v(),toRibs=new Matrix4(),cavity=new Float32Array(n)
+  const build=meshes.map(o=>o.morphTargetDictionary.body_build)
+  const seam=v(),smoothSeam=v()
+  const bell=(x,w)=>Math.exp(-(x*x)/(w*w))
+  const base=v(),x=v(),a=v(),normal=v(),strength=new Float32Array(n)
   return (matrix,lift,bend,buffer)=>{
     live.set(rest)
     x.set(rest)
@@ -362,15 +384,27 @@ export function armFold(arms,shirt,contraction){
   if(!arms||!shirt)return
   const objects=[arms,shirt],geo=objects.map(o=>o.geometry),rig=arms.skeleton
   const bind={bones:rig.bones,boneInverses:rig.boneInverses}
-  const groups=plans.get(geo[0])||{}
-  plans.set(geo[0],groups)
+  if(!plans.has(geo[0]))plans.set(geo[0],new WeakMap())
+  const shirts=plans.get(geo[0])
+  if(!shirts.has(geo[1]))shirts.set(geo[1],{})
+  const groups=shirts.get(geo[1])
   const matrix=new Float32Array(16*rig.bones.length),temp=new Matrix4()
+  const passes=arms.name.startsWith('Near')?18:8
   const sides=['_l','_r'].map(k=>{
     const index=arms.morphTargetDictionary
     const w=arms.morphTargetInfluences
     const weight=name=>w[index['body_'+name+k]]||0
     let solve
-    return {amount(){
+    const key=k+'/'+passes
+    const entry=groups[key]??={work:bendPlan(geo,bind,k,passes)}
+    function advance(){
+      if(entry.plan)return true
+      const step=entry.work.next()
+      if(!step.done)return false
+      entry.plan=step.value;entry.work=null
+      return true
+    }
+    return {advance,amount(){
       this.lift=Math.max(weight('shoulder130'),.57*weight('shoulder90'))*(1-ease(weight('cross'),.02,.33))
       const curl=this.curl=ease(weight('elbow90'),.69,.97)
       const raise=ease(Math.max(weight('liftElbow'),weight('shoulder90'),weight('shoulder130')),.11,.61)
@@ -378,8 +412,8 @@ export function armFold(arms,shirt,contraction){
       return Math.max(this.lift,this.bend)
     },fit(buffer){
       if(Math.max(this.lift,this.bend)<.01)return
-      groups[k]??=topology(geo,bind,k)
-      solve??=solver(groups[k],objects,contraction,arms.name.startsWith('Near')?18:8)
+      while(!advance()){}
+      solve??=solver(entry.plan,objects,contraction,passes)
       solve(matrix,this.lift,this.bend,buffer)
     }}
   })
@@ -414,7 +448,9 @@ export function armFold(arms,shirt,contraction){
     }
     return true
   }
-  return {update(){
+  return {async prepare(){
+    for(const side of sides)while(!side.advance())await nextTask()
+  },update(){
     if(!arms.visible)return
     const on=Math.max(sides[0].amount(),sides[1].amount())>.01
     const detail=maps[0].detail.value
