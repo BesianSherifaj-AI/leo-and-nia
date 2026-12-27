@@ -45,8 +45,15 @@ export function vehicleTool(s,who,o={}){
   if(o.kind==='custom'){
     const shelf=s.work?.shelf||{}
     const find=(ref,kind)=>Object.values(shelf).find(r=>r.kind===kind&&(r.ref===ref||r.name===ref))
-    const solid=find(o.body,'solid'),assembly=find(o.assembly,'assembly')
-    if(!solid||!assembly)return {ok:false,text:'Choose a saved solid and an assembly with a motor and wheels.'}
+    const solid=find(o.body,'solid'),built=s.things.find(t=>t.id===o.assembly&&t.parts?.some(p=>p.kind==='motor'))
+    const assembly=find(o.assembly,'assembly')||built&&{data:{parts:built.parts}}
+    if(!solid||!assembly){
+      const names=kind=>[...new Set(Object.values(shelf).filter(r=>r.kind===kind).map(r=>r.name||r.ref))].slice(-6).join(', ')||'none'
+      return {ok:false,text:'A custom car you can sit in needs two saved designs, a solid as body and an assembly with motor and wheels.'
+        +(solid?'':' No saved solid “'+o.body+'”. Saved solids: '+names('solid')+'.')
+        +(assembly?'':' No saved assembly “'+o.assembly+'”. Saved assemblies: '+names('assembly')+'.')
+        +(built?' '+built.id+' itself is a small machine and needs no garage, its own wheels carry it on the floor.':'')}
+    }
     if(!Number.isFinite(o.bodyKg)||o.bodyKg<.001||o.bodyKg>20000)return {ok:false,text:'Enter the body mass in kg.'}
     o={...o,body:solid.ref,parts:assembly.data.parts,kind:'electric',name:solid.name}
   }

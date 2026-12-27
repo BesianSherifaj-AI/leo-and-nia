@@ -15,7 +15,7 @@ import {checkBlock} from '../web/blockkit.js'
 import {parseABC} from '../web/notes.js'
 import {compilePlan} from '../web/planSketch.js'
 import {machineFacts} from '../web/machineFacts.js'
-import {makerInput} from '../web/makerInput.js'
+import {makerInput,controlReading} from '../web/makerInput.js'
 import {put,press,cell} from '../web/grid.js'
 import {siteReading,settle,powerText} from '../web/agent.js'
 import {begin,next,finishDoing,targetsByActivity} from '../web/agenda.js'
@@ -674,4 +674,16 @@ test('two wheels on one motor stand behind each other, and a bare motor runs fre
   const t={...r.job.thing,id:'t1',x:p.x,y:0,z:p.z,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
   setControl(s,'t1','l',1);for(let i=0;i<12;i++)tick(s,.05)
   const q=s.work.devices.t1.signals.m;assert.equal(q.radSec,20);assert.ok(q.amps<.2)
+})
+test('the reading says whether the wheels have a floor, and the garage says what is missing',()=>{
+  const s=createWorld(),p=s.people.Leo;Object.assign(p,{x:-5.22,z:-1.15})
+  const r=workApply(s,'Leo',{rev:0,ops:[{op:'sheet',text:'new assembly cart; add f frame; add m motor on f bottom; add w wheel on m.shaft; add x wheel on m.shaft; add b battery on f top; add l lever on f top left; power b m l; wire l.out m.in; test; save; build'}]});assert.ok(r.job,r.text)
+  s.things.push({...r.job.thing,id:'t1',x:p.x,y:0,z:p.z,yaw:0,by:'Leo',done:r.job.thing.parts.length})
+  s.items.t1={x:p.x+.3,y:.9,z:p.z,vx:0,vy:0,vz:0};p.held='t1'
+  for(let i=0;i<4;i++)tick(s,.05)
+  assert.match(controlReading(s,'t1'),/it is in Leo's hand, so its wheels touch no floor/)
+  p.held=null;Object.assign(s.items.t1,{vx:.3,vz:.4});assert.match(controlReading(s,'t1'),/it moves at 0\.50 metres a second/)
+  const car=vehicleTool(s,'Leo',{kind:'custom',body:'cart',assembly:'t1',bodyKg:12,x:0,z:12})
+  assert.equal(car.ok,false);assert.match(car.text,/No saved solid “cart”\. Saved solids: none\. t1 itself is a small machine and needs no garage/)
+  assert.match(vehicleTool(s,'Leo',{kind:'custom',body:'shell',assembly:'van',bodyKg:12,x:0,z:12}).text,/No saved assembly “van”\. Saved assemblies: cart\./)
 })
