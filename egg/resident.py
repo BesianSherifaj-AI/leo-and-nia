@@ -11,6 +11,7 @@ import hands
 import mind
 from hands import obj, one, words
 from resident_help import help_for
+import ability_look
 from safety import speech, tidy
 
 # During integration the workshop may be absent. Never load an unrelated installed 'make' package.
@@ -212,7 +213,7 @@ def _evidence(c, kind, labels):
         if c.get(key):
             lines.append(label + ": " + act.excerpt(str(c[key]), min(350, limit) if small else limit))
     if c.get("help"):
-        lines.append("Requested help:\n" + (express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
+        lines.append("Requested help:\n" + (ability_look.HELP if c["help"] == "eyes" else express.RULES if c["help"] == "expression" else help_for(c, c["help"])))
     lines.append(act.scene({**c, "goal": ""} if kind=="play" else c))
     if c.get("done"):
         lines.append("Results, latest last:\n" + "\n".join(str(t)[-900:] for t in c["done"][-8:])[-(480 if small else 2800):])
@@ -256,6 +257,8 @@ def _control(raw):
         edits.append({"focus": raw.pop("focus")})
     command = raw.pop("mind", "")
     mode, _, arg = command.partition(" ")
+    if mode == "eyes" and not edits:
+        return ability_look.request(arg)
     seconds = 0
     if mode == "remember":
         slot, _, text = arg.partition(" ")
@@ -651,8 +654,10 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if wait:
         if wait.isascii() and wait.isdigit():
             wait = "later " + wait
-        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think"):
+        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes"):
             raise ValueError("Use wait for pass, decline, later, attend, help or think.")
+        if wait.startswith("eyes ") and "focus" in raw:
+            raise ValueError("Use either eyes or focus for one target.")
         raw["mind"] = wait
     mode, text, seconds, edits = _control(raw)
     if note is not None:

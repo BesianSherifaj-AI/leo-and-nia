@@ -4,6 +4,7 @@ import {setImmediate as flush} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import {briefs,evidence} from './mind_creative.mjs'
+import {questions,prepareTrial,opticsPacket} from './vision-trials.mjs'
 
 const input=createInterface({input:process.stdin,crlfDelay:Infinity})[Symbol.asyncIterator]()
 async function read(){const r=await input.next();if(r.done)throw Error('Driver closed');return JSON.parse(r.value)}
@@ -37,16 +38,17 @@ function machine(s){
 async function trial(id){
   const [kind,index]=id.split('-'),i=Number(index),n=kind==='jump'?'Nia':'Leo'
   const s=createWorld(),m=s.minds[n],requests=[],calls=[],words=[],seen=new Set(),programs=[]
-  const brief=briefs[kind]?.[i]
+  const brief=kind==='eyes'?questions[i]:briefs[kind]?.[i]
   Object.assign(s,{time:3600,session:'fiction',rng:17,place:{lat:45,lon:0,name:''}})
   Object.assign(s.sky,{sync:false,hour:14,rate:0,weather:'clear'})
   Object.assign(s.settings??={},{manner:'order',auto:false,voice:false,heat:1,speed:1,language:'English',wishes:'free'})
   for(const v of Object.values(s.minds))v.initiative=false
   for(const p of Object.values(s.people))p.away=false
   s.people.You.away=true
-  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:kind==='drawing'&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
+  if(kind==='eyes')prepareTrial(s,i)
+  const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:['drawing','eyes'].includes(kind)&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
     brain:(kind,c,first)=>new Promise((resolve,reject)=>requests.push({kind,c:structuredClone(c),first,resolve,reject})),
-    picture:lines=>lines,eyes:()=>null,engaged:()=>false,changed(){}})
+    picture:lines=>lines,eyes:(who,scope,req)=>kind==='eyes'&&who===n&&req?opticsPacket(s,i,req,calls.length):null,engaged:()=>false,changed(){}})
   if(kind==='talk'){
     const [fact,weather,topic]=topics[i]
     s.sky.weather=weather
