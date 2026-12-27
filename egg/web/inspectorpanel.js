@@ -12,6 +12,7 @@ import {screens,themes} from './studiowire.js'
 import {gridRange} from './panels.js'
 import {eggDesk} from './deskstations.js'
 import {deskSender} from './deskpanel.js'
+import {voicePanel} from './voicepanel.js'
 
 function models(c,app,show){
   const {room}=app,desk=()=>eggDesk(room.s,app.eggPc).desk,doc=()=>desk()?.app==='model'?desk().doc:null
@@ -94,7 +95,11 @@ export function extendPanels(base,app,actions){
       c.bind(dressing.refresh)
       return dressing.root
     },
-    voices:c=>[selectList(c,'Voice'),group(localeMessage('Studio sound'),button(localeMessage('Volume controls'),()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))],
+    voices:c=>{
+      const voices=voicePanel(c,app)
+      c.onClose(()=>voices.stop())
+      return [voices.body,group(localeMessage('Studio sound'),button(localeMessage('Volume controls'),()=>{show('settings');document.querySelector('#panel .range')?.scrollIntoView({block:'center'})}))]
+    },
     editor:c=>{
       const root=h('div.editor-host')
       c.onOpen(()=>{editor=mountEditor(root,{read:()=>({...room.s,plans:room.h.plans,locks:room.h.locks,bin:room.h.bin,editorRev:room.h.editorRev}),send:cmd=>room.send('editor',cmd)})})
@@ -170,6 +175,9 @@ export function extendPanels(base,app,actions){
   }
   base.residentSection=title=>{if(!resident)show('person');resident?.pick(title)}
   base.preview=s=>resident?resident.preview(s):s
-  base.clearPreview=()=>resident?.clearPreview()
+  base.clearPreview=()=>{
+    resident?.clearPreview()
+    voices?.stop()
+  }
   return base
 }

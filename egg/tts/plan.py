@@ -72,14 +72,23 @@ def profile(who, names, choice="", age=30, size=1):
     return tuple(pool[:2]),mix,pitch
 
 
-def plan(text, lexicon, tone=None, rate=0, pitch=0,streaming=False):
+def delivery(settings,rate,pitch,stress):
+    style=settings.get("style","plain")
+    shift,span,gain,speed=STYLES[style]
+    return Act(max(-8,min(8,pitch+shift+settings.get("pitch",0)+(1.5 if stress else 0))),
+               span*settings.get("range",100)/100, gain*settings.get("volume",80)/80*(1.19 if stress else 1),
+               max(.6,min(1.55,speed*2**((rate+settings.get("rate",0))/14)*(.88 if stress else 1))),
+               style=="whisper",style=="trailing",stress)
+
+
+def plan(text, lexicon, tone=None, rate=0, pitch=0,streaming=False,fixed=""):
     cues={}
     for row in checked(tone):
         cues.setdefault(row.get("at",1),[]).append(row)
     pieces=[]
     settings={}
     pack=[]
-    all_words=list(words(text,lexicon))
+    all_words=list(words(text,lexicon,fixed))
 
     def emit():
         if not pack:
@@ -118,12 +127,7 @@ def plan(text, lexicon, tone=None, rate=0, pitch=0,streaming=False):
                 settings.update(row)
         if not word:
             break
-        style=settings.get("style","plain")
-        shift,span,gain,speed=STYLES[style]
-        a=Act(max(-8,min(8,pitch+shift+settings.get("pitch",0)+(1.5 if stress else 0))),
-              span*settings.get("range",100)/100, gain*settings.get("volume",80)/80*(1.19 if stress else 1),
-              max(.6,min(1.55,speed*2**((rate+settings.get("rate",0))/14)*(.88 if stress else 1))),
-              style=="whisper",style=="trailing",stress)
+        a=delivery(settings,rate,pitch,stress)
         ps=" ".join((albanian if word.lang=="sq" else lexicon)(s) for s in word.text.split())
         limit=118 if streaming or pieces else 56
         if pack and (word.lang!=pack[-1][0].lang or a!=pack[-1][2] or sum(len(p)+1 for _,p,_ in pack)+len(ps)>limit):

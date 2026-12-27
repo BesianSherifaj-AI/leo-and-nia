@@ -172,7 +172,7 @@ def language(word):
     return ""
 
 
-def words(text,lexicon=None):
+def words(text,lexicon=None,fixed=""):
     spans = list(re.finditer(r"\S+",text))
     raw = [m[0] for m in spans]
     langs = list(map(language,raw))
@@ -208,7 +208,7 @@ def words(text,lexicon=None):
                     break
                 if re.search(r"[,.!?;:]$",raw[j]):
                     break
-        lang=langs[i] or previous or "en"
+        lang=fixed if fixed in ("en","sq") else langs[i] or previous or "en"
         previous="" if mark in (".","?","!","...","…") else lang
         spoken=expand(item,lang,raw[i-1] if i else "")
         if spoken or mark:

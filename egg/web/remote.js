@@ -206,9 +206,9 @@ export function connect(key,{ready,change,error,note,closed,state,studio}){
     return lastView
   }
   // A recording goes out as it is, everything else as JSON.
-  c.api=async(path,data={})=>{
+  c.api=async(path,data={},signal)=>{
     if(data instanceof Blob){const names=Object.keys(c.s.minds||{}).join(),r=await fetch('/api/'+path+'?names='+encodeURIComponent(names)+(c.speech?'&lang='+c.speech:''),{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/octet-stream'},body:data}),q=await r.json();if(!r.ok)throw Error(q.error||'The local server did not answer.');return q}
-    const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data)})
+    const response=await fetch('/api/'+path,{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:JSON.stringify(data),signal})
     const result=await response.json()
     if(!response.ok)throw Error(result.error||'The local server did not answer.')
     return result

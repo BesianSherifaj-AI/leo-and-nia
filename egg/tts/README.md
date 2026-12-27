@@ -1,12 +1,16 @@
 # Local resident voices
 
-The studio offers English and Albanian speech when the voice pack is incomplete. It lists sources, transfer sizes and space required. The default stays on Windows SAPI until a host installs the pack. Selecting a specific Windows voice keeps SAPI for that resident. Silence and captions remain available. Nothing in the voice installer sends text or recordings anywhere.
+Automatic voices prefer Kokoro Shqip for Albanian and ZONOS3-Mini for other languages. Existing named legacy presets stay selected. Under **Sound in this window**, open **Resident voices**, choose the engine and language for each resident, then use **Hear it**. The language setting changes speech processing and never translates the caption. The multilingual model infers pronunciation from text. It has no separate language token. Short and ambiguous phrases can sound wrong or contain extra words.
 
 ## Setup
 
-Use Python 3.11 with NumPy, SciPy, CPU ONNX Runtime and protobuf. Installation writes under `egg/data/voice/`, outside Git. The originals and the prepared graphs take about 792 MB together. The installer accepts the supplied pack under `egg/data/voice-pack/` or the shared project staging directory `../share/dl/voice/` relative to the project root. Missing files come from the public sources shown in the offer. A source change invalidates the click. Only the authenticated studio host can install. The worker warms its CPU sessions after installation.
+From the project root, run `py -3.11 -X utf8 egg/tts/fetch.py --install` and restart the Egg. Without `--install`, the command verifies the download plan and shows transfer sizes. Use `--legacy-only` for the original pack or `--english-only` for its Kokoro subset. The studio's installation button installs the original pack only. An isolated trial can use `--root work/models`. The production location is `egg/data/voice/`.
 
-For command-line use, run `py -3.11 egg/tts/fetch.py` to list the offer without downloading. Add `--install` to install explicitly and `--english-only` to omit Albanian. Restart after a command-line installation. Existing files are preserved. Files are checked against the byte counts and SHA-256 values in `files.txt`. Interrupted files resume from bounded partials in `.download` under the voice target. The CLI and studio show byte progress and cannot install concurrently. A changed upstream file needs a reviewed manifest update.
+Python 3.11, NumPy, SciPy, CPU ONNX Runtime and protobuf are required for local synthesis. ZONOS also needs Visual Studio 2022 Build Tools with MSVC x64, CMake, Ninja and the Windows SDK to build the native programs. The installer falls back to NMake when the bundled Ninja cannot run a subprocess. A missing compiler leaves Shqip and older packs usable. The new runtime and source archives total 1.901 GB before the legacy pack, extracted sources and build products. Interrupted downloads resume where supported. See `packs.json` and `files.txt` for sizes and SHA-256 checksums.
+
+Only the installer downloads files, never speech or captions. The ZONOS child reads private pipes, uses six CPU computation threads during synthesis, and exits when its input closes. The two synthetic English speaker prompts come from local Kokoro. ZONOS generates 44.1 kHz PCM and Egg plays 24 kHz. CTC aligns words when confidence permits. Mouth positions are estimates from graphemes or the acoustic envelope. Shqip uses model phoneme durations. The default styles are Agon and af_heart. A failed model before the first packet falls back to the original engine and then to Windows SAPI. After a partial utterance the worker avoids repeating the published speech.
+
+## Original voice pack
 
 * [Kokoro timestamped FP32](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped) supplies the model, tokenizer and 15 style tables. Apache 2.0.
 * [Misaki 0.9.4](https://pypi.org/project/misaki/0.9.4/) supplies the US pronunciation dictionaries. Apache 2.0. Only the two JSON files are read from the archive. No Python from it is imported or installed.
@@ -14,7 +18,7 @@ For command-line use, run `py -3.11 egg/tts/fetch.py` to list the offer without 
 
 From `egg/`, `py -3.11 -m tts.graph` also prepares existing exports offline. The tool checks the expected projections and decoder inputs and preserves the originals. English uses one phrase alignment and progressive decoder windows. Albanian exports its actual VITS lengths. An unprepared Albanian export labels mouth timings as estimates. Only one inference session runs at a time, sequentially, with up to three CPU threads. Warmup and simultaneous speakers affect latency.
 
-## Casting and delivery
+## Original casting and delivery
 
 Leo blends Michael with Fenrir and Nia blends Heart with Bella. New names get stable pairs, mix weights and register offsets. To change the default, add e.g. `{"Nia":{"name":"af_bella+af_heart","age":31,"size":1.02}}` in `egg/data/voice/profiles.json`. The studio picker takes priority. Nia’s Albanian register uses longer source synthesis, resampling to raise resonances, and pitch-synchronous overlap-add. It remains a transformation of Edon. Language routing uses spelling, clause context and dictionary matches, so ambiguous mixed text can still be misread.
 

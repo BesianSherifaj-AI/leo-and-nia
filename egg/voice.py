@@ -97,6 +97,7 @@ class Voice:
         self.ready = threading.Condition()
         self.keep = keep
         self.names = []
+        self.models = {"shqip": False, "zonos": False, "ctc": False}
         self.error = ""
         self.root = VOICE_ROOT
         self.installing = False
@@ -130,9 +131,9 @@ class Voice:
                 threading.Thread(target=load,daemon=True).start()
             return dict(info,busy=self.installing,error=self.setup_error,progress=dict(self.setup_progress))
 
-    def say(self, key, who, text, name="", rate=0, pitch=0, tone=None, age=30, size=1):
+    def say(self, key, who, text, name="", rate=0, pitch=0, tone=None, age=30, size=1, mode="auto", language=""):
         key = str(key)
-        job = (key, str(who), text, name, rate, pitch, tone, age, size)
+        job = (key, str(who), text, name, rate, pitch, tone, age, size, mode, language)
         with self.ready:
             if self._offline and not any(isinstance(t, dict) and "sound" in t for t in tone or []):
                 return
@@ -150,6 +151,12 @@ class Voice:
 
     def timeline(self, key, wait=5):
         return self._get(str(key), wait)[1]
+
+    def waiting(self, key):
+        with self.ready:
+            return str(key) in self.pending or any(
+                (self.clips.get(keys[-1], (None, None))[1] or {}).get("next") == key
+                for root, keys in self.groups.items() if keys and root in self.pending)
 
     def _get(self, key, wait):
         with self.ready:
@@ -228,17 +235,29 @@ class Voice:
             nonlocal neural
             try:
                 from tts.engine import Engine
+                from tts.align import available as has_alignment
                 candidate = Engine(root)
                 candidate.shared=lambda:len(self.pending)>1
+                warnings = []
                 for lang,path in candidate.models.items():
                     if path:
-                        candidate.prepare(lang)
-                if not candidate.sessions:
+                        try:
+                            candidate.prepare(lang)
+                            if lang=="en" and "decoder" in candidate.sessions:
+                                list(candidate.clips("Leo","Warm up.",engine="old"))
+                        except Exception as exc:
+                            candidate.models[lang] = None
+                            candidate.sessions.pop(lang,None)
+                            if lang=="en":
+                                candidate.sessions.pop("decoder",None)
+                            warnings.append("Old " + lang + " voice: " + type(exc).__name__)
+                self.setup_error = ", ".join(warnings)
+                if not candidate.sessions and not any(candidate.installed.values()):
                     return
-                if "decoder" in candidate.sessions:
-                    # Pay the allocator and kernel startup cost off the first sentence's clock.
-                    list(candidate.clips("Leo","Warm up."))
+                if neural and neural.zonos:
+                    neural.zonos.close()
                 neural = candidate
+                self.models = dict(candidate.installed,ctc=has_alignment(root))
                 self.error = ""
             except Exception as exc:
                 self.error = "Voice setup: " + type(exc).__name__
@@ -280,16 +299,18 @@ class Voice:
                     engine=None
                     voices={}
                     self.error="SAPI restart: "+type(exc).__name__
-            _, who, text, name, rate, pitch, tone, age, size = job
+            _, who, text, name, rate, pitch, tone, age, size, mode, language = job
             sound = any(isinstance(t, dict) and "sound" in t for t in tone or [])
             warning = ""
-            if neural and name not in voices or sound and not text:
+            if neural and (name not in voices or mode!="old" and any(neural.installed.values())) or sound and not text:
                 try:
                     from tts.engine import Engine
                     renderer = neural or Engine(root)
                     self.error = ""
-                    stream=self._stream(job, renderer.clips(who, text, name, rate, pitch, tone, age, size))
+                    stream=self._stream(job, renderer.clips(who, text, name, rate, pitch, tone, age, size, mode, language))
                     advance(stream)
+                    if renderer.last_failure:
+                        self.error = "Using previous voice. " + renderer.last_failure
                     continue
                 except Exception as exc:
                     warning = "Neural voice unavailable: " + type(exc).__name__

@@ -28,6 +28,7 @@ import {arenaCommand,arenaObstacle,sportPose} from './arena.js'
 import {openOps,openStep,open,openTick,indoor,extraItems} from './open.js'
 import {muscleAction,observeMuscles} from './muscles.js'
 import {freshCast} from './cast.js'
+import {upgradeVoices} from './voicesettings.js'
 import {surfaceBelow,noRoom,floorAt,solidAt,index as gridIndex,onLadder} from './grid.js'
 import {slope,near as formsNear,formAt} from './forms.js'
 import {owns,support} from './mechanics.js'
@@ -45,6 +46,7 @@ export function upgrade(s){
   recoverSaved(s)
   s.madeAssets??={}
   s.madeRev??=Object.keys(s.madeAssets).length
+  upgradeVoices(s.cast)
   upgradeLife(s)
   upgradePowers(s)
   s.settings??={}

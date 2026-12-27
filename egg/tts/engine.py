@@ -136,8 +136,16 @@ def render(x,events,anchors,act,gap=0,source="generated",measured=True,block=Non
 
 
 class Engine:
-    def __init__(self,root=DEFAULT):
+    def __init__(self,root=DEFAULT,packs=None):
         self.root=Path(root)
+        from . import shqip, zonos
+        self.packs=Path(packs or root)
+        if not (self.root/"kokoro").is_dir() and (self.root/"baseline-voices/kokoro").is_dir():
+            self.root=self.root/"baseline-voices"
+        self.installed=dict(shqip=shqip.available(self.packs),zonos=zonos.available(self.packs))
+        self.shqip=self.zonos=None
+        self.stream_voice=True
+        self.last_failure=""
         k=self.root/"kokoro"
         self.decoder=locate(k,"decoder.onnx")
         encoder=locate(k,"encoder.onnx") if self.decoder else None
@@ -257,10 +265,18 @@ class Engine:
             x=clarity(lfilter([1,-.53],[1,-.22],x),.65)
         return render(x,events,anchors,a,part.gap,part.lang,measured,spoken=spoken)
 
-    def clips(self,who,text,name="",rate=0,pitch=0,tone=None,age=30,size=1):
+    def clips(self,who,text,name="",rate=0,pitch=0,tone=None,age=30,size=1,engine="new",language=""):
+        self.last_failure=""
+        if engine!="old" and any(self.installed.values()):
+            from .routes import routed
+            yield from routed(self,who,text,name,rate,pitch,tone,age,size,language,engine)
+        else:
+            yield from self.legacy(who,text,name,rate,pitch,tone,age,size,language)
+
+    def legacy(self,who,text,name="",rate=0,pitch=0,tone=None,age=30,size=1,language=""):
         config=self.config.get(who,{})
         names,mix,shift=profile(who,self.styles,name or config.get("name",""),config.get("age",age),config.get("size",size))
-        parts=plan(text,self.lexicon,tone,rate,pitch+shift,streaming=bool(self.decoder))
+        parts=plan(text,self.lexicon,tone,rate,pitch+shift,streaming=bool(self.decoder),fixed=language)
         if not parts:
             raise ValueError("No speech requested")
         if any(p.lang and not self.models[p.lang] for p in parts):

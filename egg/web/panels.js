@@ -6,6 +6,7 @@ import {editor} from './benchpanel.js'
 import {computerPanel} from './deskpanel.js'
 import {eggDesk} from './deskstations.js'
 import {askVoices} from './voiceoffer.js'
+import {voiceControls} from './voicepanel.js'
 // Everything on the right side of the studio. Each panel builds itself once and then only
 // refreshes what changed. Every control is one command to the worker or one local request.
 import {h,text,button,controls,field,group,row,note,cap,small,sure,cube,icon,busy,fill} from './ui.js'
@@ -149,7 +150,7 @@ export function createPanels(app){
       group(msg('Look'),h('div.chips',null,paint('skin','Skin'),paint('hair','Hair'),paint('shirt','Top'),paint('pants','Trousers'),paint('tag','Name')),
         c.pick(msg('Outfit'),outfits.map(v=>[v,cap(v)]),()=>cast().look.outfit||'casual',v=>edit({look:{outfit:v}})),
         c.pick(msg('Body'),[['',n==='Leo'||n==='Nia'?'Original':'By hair style'],['man','Man'],['woman','Woman']],()=>cast().look.body||'',v=>edit({look:{body:v||null}})),h('div.two',null,c.pick(msg('Hair style'),styles.map(v=>[v,cap(v)]),()=>cast().look.style,v=>edit({look:{style:v}})),c.slider(msg('Size'),{min:.7,max:1.2,step:.05,get:()=>cast().look.size,set:v=>edit({look:{size:v}}),show:v=>Math.round(v*100)+'%'}))),
-      group(msg('Voice'),c.pick(msg('Speaking voice'),voices,()=>cast().voice?.name||'',v=>edit({voice:{name:v}})),h('div.two',null,c.slider(msg('Speed'),{min:-6,max:6,get:()=>cast().voice?.rate||0,set:v=>edit({voice:{rate:v}})}),c.slider(msg('Pitch'),{min:-10,max:10,get:()=>cast().voice?.pitch||0,set:v=>edit({voice:{pitch:v}})})),speak,
+      group(msg('Voice'),...voiceControls(c,app,cast,voice=>edit({voice})),speak,button(msg('Voice preview'),app.openVoices,'quiet'),
         status?.voiceSetup?.needed&&button(msg('Install natural voices'),()=>askVoices(status.voiceSetup,app.room,app.toast),'quiet')),
       group(msg('Hands'),hands,row(hold,button('Give it to '+n,()=>send('resident','give',n,hold.value)))),
       group(msg('Move out'),note(n+' leaves with all memories. Buildings and drawings stay.'),sure('Remove '+n,()=>{app.select(null);send('resident','drop',n)}))]
@@ -348,6 +349,7 @@ export function createPanels(app){
       group(msg('Speaking to them'),c.pick(msg('My language'),[['',msg('Find out by itself')],['en','English'],['sq','Albanian'],['de','German'],['it','Italian'],['es','Spanish'],['fr','French'],['pt','Portuguese'],['tr','Turkish'],['pl','Polish'],['ru','Russian'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['ar','Arabic'],['hi','Hindi']],()=>p.speech||'',v=>{keep('speech',v);room.speech=v}),c.toggle(msg('Send at once'),()=>p.sayNow,v=>keep('sayNow',v),msg('Off: the words wait in the message box, so that you can change them')),note(msg('Click the microphone next to the message box, or hold V while you speak. The recording stays on this PC.'))),
       group(msg('Energy and focus'),note(msg('These meters never limit ordinary life. Turn off an extra to make it unavailable; Free body energy skips energy costs.')),c.toggle(msg('Free body energy'),()=>S().freeEnergy,v=>set('freeEnergy',v)),...Object.entries({run:'Running',jump:'Jumping',highJump:'High jumps',fly:'Flight',teleport:'Teleport',carry:'Heavy carrying',thought:'Longer thought',search:'Internet search',read:'Reading'}).map(([key,label])=>c.toggle(label,()=>S().powers?.[key]!==false,v=>set('powers',{...S().powers,[key]:v})))),
       group(msg('Sound in this window'),volume('master','Everything'),volume('voice','Voices'),volume('piano','Piano'),volume('effects','World sounds'),volume('music','Background music'),
+        button(msg('Resident voices'),app.openVoices,'quiet'),
         c.toggle(msg('Live microphone'),()=>p.liveMic,app.liveMicrophone,'Transcribes into the message box on this PC.'),
         c.pick(msg('Live microphone auto-send'),[...Array.from({length:10},(_,i)=>[(i+1)*1000,(i+1)+' s']),['never','Never']],
           ()=>p.liveMicDelay,v=>app.liveMicDelay(v==='never'?v:Number(v)),'After silence, sends when the message box is unfocused. Escape cancels.')),

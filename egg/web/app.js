@@ -66,6 +66,8 @@ const app={
     catch{toast(msg('Clipboard unavailable. Allow clipboard access for this local window and try again.'))}
   },
   status:()=>status,loading:()=>loading,poll,
+  openVoices(){show('voices')},
+  voiceClipURL:id=>'/voice/'+encodeURIComponent(id)+'.wav?k='+encodeURIComponent(key),
   tone(n){const l=room?.s.cast?.[n]?.look;return n==='You'?'#7d97e0':l?.tag||l?.shirt||'#7d97e0'},
   select(n,open=true){app.who=n;scene.select(n);if(!$('say').value.trim()){if(n)$('to').value=n;else if(!['','everyone'].includes($('to').value))$('to').value='';secret()}if(open&&(n||current==='person'))show('person');else if(current==='person')show('person');refresh()},
   renamed(old,name){if(app.who===old){app.who=name;setTimeout(()=>app.select(name),700)}},

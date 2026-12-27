@@ -1,9 +1,9 @@
-"""Install only on an explicit host request. No voice pack code is ever imported."""
+"""Install on explicit request. Pin model data, language rules and native source archives."""
 from pathlib import Path
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
 import json
 import os
@@ -180,10 +180,10 @@ def install(root=ROOT,english=False,bundle=BUNDLE,token=None,progress=None):
     if token!=hashlib.sha256(repr(files).encode()).hexdigest():
         raise ValueError("Voice sources changed. Review the updated offer.")
     with _install_lock(root.parent/(root.name+".install.lock")):
-        return _install_locked(root,files,progress)
+        return _install_locked(root,files,progress,english)
 
 
-def _install_locked(root,files,progress):
+def _install_locked(root,files,progress,english=False):
     from .graph import prepare
     root_created=not root.exists()
     root.mkdir(parents=True,exist_ok=True)
@@ -271,7 +271,64 @@ def _install_locked(root,files,progress):
 
 
 def _cli_progress(name,done,size):
-    print(f"\r{name}  {done}/{size} bytes",end="\n" if done==size else "",flush=True)
+    if done==size or done%(4*1024**2)<256*1024:
+        print(f"\r{name}  {done/1e6:.2f}/{size/1e6:.2f} MB",end="\n" if done==size else "",flush=True)
+
+
+def main(argv=None):
+    from subprocess import SubprocessError
+    from . import packs
+
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root",type=Path,default=ROOT,help="voice model and build directory")
+    parser.add_argument("--install",action="store_true",help="download, verify and build the listed packs")
+    parser.add_argument("--legacy-only",action="store_true",help="install only old Kokoro and Edon")
+    parser.add_argument("--english-only",action="store_true",help="install only old English Kokoro")
+    parser.add_argument("--judges",action="store_true",help="include the optional benchmark ASR models")
+    options=parser.parse_args(argv)
+    root=options.root.resolve()
+    legacy=options.english_only or options.legacy_only
+    old_root=root
+    if not legacy and (root/"baseline-voices"/"kokoro"/"onnx"/"model.onnx").is_file():
+        old_root=root/"baseline-voices"
+    bundle=BUNDLE if root==ROOT else root.parent/"voice-pack"
+    try:
+        with ExitStack() as locks:
+            if options.install:
+                for path in dict.fromkeys((root,old_root)):
+                    path.parent.mkdir(parents=True,exist_ok=True)
+                    locks.enter_context(_install_lock(path.parent/(path.name+".install.lock")))
+            for name,expected in FILES.items():
+                if options.english_only and name.startswith("albanian/"):
+                    continue
+                if (old_root/name).is_file():
+                    verify(old_root/name,*expected)
+            info=offer(old_root,options.english_only,bundle)
+            groups=[] if legacy else packs.plan(root,options.judges)
+            total=sum(file["bytes"] for file in info["files"])
+            for name,files in groups:
+                size=sum(row[1] for row in files.values())
+                print(f"{name}: {size/1e6:.2f} MB" if files else f"{name}: verified")
+                total+=size
+            for file in info["files"]:
+                print(f'{file["name"]}: {file["bytes"]/1e6:.2f} MB from {file["source"]}')
+            print(f"Total before resuming: {total/1e6:.2f} MB",flush=True)
+            if not options.install:
+                return 0
+            if info["needed"]:
+                files=sources(old_root,options.english_only,bundle)
+                _install_locked(old_root,files,_cli_progress,options.english_only)
+            if legacy:
+                return 0
+            packs.install_files(root,groups,_cli_progress)
+            from .build_zonos import build
+            build(root)
+            from .zonos import make_prompts
+            make_prompts(root)
+    except (OSError,ValueError,RuntimeError,SubprocessError,ImportError) as exc:
+        print(f"Voice install incomplete: {exc}\nInstalled voices remain available. Run the same command to resume.")
+        return 1
+    return 0
 
 
 if __name__=="__main__":
@@ -279,12 +336,4 @@ if __name__=="__main__":
     if not __package__:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
         __package__="tts"
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--install",action="store_true")
-    parser.add_argument("--english-only",action="store_true")
-    options=parser.parse_args()
-    info=offer(english=options.english_only)
-    for file in info["files"]:
-        print(file["name"],file["bytes"],"bytes",file["source"])
-    if options.install:
-        install(english=options.english_only,token=info["token"],progress=_cli_progress)
+    raise SystemExit(main())

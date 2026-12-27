@@ -202,7 +202,22 @@ export function createVoice(key,level,context,bus){
     }
     async function fetchPart(v,p,type){
       try{
-        const res=await fetch('/voice/'+encodeURIComponent(p.key)+'.'+type+'?k='+encodeURIComponent(key),{signal:v.abort.signal})
+        const url='/voice/'+encodeURIComponent(p.key)+'.'+type+'?k='+encodeURIComponent(key),signal=v.abort.signal
+        let res=await fetch(url,{signal})
+        for(let i=0;i<2&&res.status===503&&v===current;i++){
+          // A 503 means this part is still being synthesized.
+          await new Promise(resolve=>{
+            const done=()=>{
+              clearTimeout(timer)
+              signal.removeEventListener('abort',done)
+              resolve()
+            }
+            const timer=setTimeout(done,150)
+            signal.addEventListener('abort',done,{once:true})
+          })
+          if(signal.aborted||v!==current)return
+          res=await fetch(url,{signal})
+        }
         if(!res.ok||v!==current)return
         if(type==='json'){
           const timeline=await res.json()

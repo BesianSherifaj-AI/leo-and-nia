@@ -143,7 +143,8 @@ class Room(ThreadingHTTPServer):
     def status(self):
         return {**self.mind(self.guard), "memory": {k: v for k, v in self.guard.state.items()},
                 "audience": self.audience.status(), "stage": self.stage.status(), "windows": self.runtime.counts(), "liveUrl": self.live_url,
-                "voices": self.voice.names, "voiceError": self.voice.error, "voiceSetup": self.voice.setup()}
+                "voices": self.voice.names, "voiceError": self.voice.error, "voiceSetup": self.voice.setup(),
+                "voiceModels": self.voice.models}
 
     def pressure(self, state):
         """Give memory back in small steps. A game or the encoder matters more than a bigger model."""
@@ -281,12 +282,17 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(url.query)
             if self._key((query.get("k") or [""])[0]) not in ("host", "stream"):
                 return self.respond({}, 403)
+            key = url.path[7:].removesuffix(".json").removesuffix(".wav")
             if url.path.endswith(".json"):
                 # When which mouth shape and which word comes, for the lips and for gestures on a word.
-                line = self.server.voice.timeline(url.path[7:].removesuffix(".json"))
-                return self.respond(line) if line else self.respond({}, 404)
-            clip = self.server.voice.clip(url.path[7:].removesuffix(".wav"))
-            return self.respond(clip, kind="audio/wav") if clip else self.respond({}, 404)
+                line = self.server.voice.timeline(key)
+                if line:
+                    return self.respond(line)
+            else:
+                clip = self.server.voice.clip(key)
+                if clip:
+                    return self.respond(clip, kind="audio/wav")
+            return self.respond({"pending": True}, 503) if self.server.voice.waiting(key) else self.respond({}, 404)
         path = STATIC.get(url.path)
         if not path or not path.is_file():
             return self.respond({}, 404)
@@ -315,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
             name = url.path.removeprefix("/api/")
             if name == "connect" and role in ("host", "stream"):
                 return self.respond({"url": room.runtime.url, "role": role, **({"trouble": room.runtime.trouble} if role == "host" else {})})
-            if name in ("stage", "voice-install", "listen-live") and role != "host":
+            if name in ("stage", "voice-install", "voice-preview", "listen-live") and role != "host":
                 return self.respond({"error": "Only the host can manage this request."}, 403)
             if role != "worker" and not (role == "host" and name in HOST_API) and not (role == "stream" and name == "blackbox-view"):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
@@ -375,17 +381,28 @@ def turn(room, data):
 
 def speak(room, data):
     from tts.plan import checked
-    if data.get("continuation"):
-        line = room.voice.timeline(data["continuation"], 4)
+    def result(key):
+        line = room.voice.timeline(key, 4)
+        if line is None and room.voice.waiting(key):
+            return {"ok": False, "pending": True, "retry": key}
         return {"ok": line is not None, "timeline": line}
+    if data.get("continuation"):
+        return result(data["continuation"])
     number = lambda key: int(data.get(key) or 0) if isinstance(data.get(key), (int, float)) else 0
     tone = checked(data.get("tone"))
     size = data.get("size")
     room.voice.say(data["id"], data.get("who"), tidy(data.get("text"), 320), str(data.get("name") or ""), number("rate"), number("pitch"), tone,
-                   max(18, min(100, number("age") or 30)), max(.6, min(1.5, size)) if type(size) in (int, float) else 1)
+                   max(18, min(100, number("age") or 30)), max(.6, min(1.5, size)) if type(size) in (int, float) else 1,
+                   data["engine"] if data.get("engine") in ("old", "new") else "auto", str(data.get("language") or "")[:2])
     # The mouth shapes and the length of the clip. The words wait for it, so both begin together.
-    line = room.voice.timeline(data["id"], 4)
-    return {"ok": line is not None, "timeline": line}
+    return result(data["id"])
+
+
+def preview_voice(room, data):
+    # A studio preview must never replace a worker's queued caption.
+    if not data.get("continuation") and not re.fullmatch(r"preview-[0-9a-f-]{36}", str(data.get("id") or "")):
+        raise ValueError("Missing preview id")
+    return speak(room, data)
 
 
 def quit_room(room, data):
@@ -471,7 +488,7 @@ API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d)
        "life": lambda room, d: life.think(str(d["kind"]), d["context"])}
 HOST_API = {"status": lambda room, d: room.status(), "blackbox-view": blackbox_view,
              "blackbox-diagnose": blackbox_diagnose, "blackbox-timeline": blackbox_timeline,
-             "blackbox-report": blackbox_report,
+             "blackbox-report": blackbox_report, "voice-preview": preview_voice,
              "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
             "voice-install": lambda room, d: room.voice.setup(str(d.get("token") or "")),
             "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
