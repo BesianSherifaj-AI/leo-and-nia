@@ -308,6 +308,14 @@ export function sheet(rows,initial,shelf={},notices=[]){
           const lengths=v=>v.every(n=>Number(n)>=.001&&Number(n)<=2.4)
           if(lengths(tokens.slice(0,3))&&(kindFirst||!lengths(tokens.slice(3,6))))p.size=vector()
         }
+        const seat=tokens.findIndex((t,k)=>t==='on'&&k>1&&k<4&&tokens.slice(0,k).every(n=>Number.isFinite(Number(n))))
+        if(seat>0){if(tokens.splice(0,seat).some(Number))notices.push(id+' sits '+tokens.slice(0,3).join(' ')+', the numbers before it were left out.')}
+        const side=tokens[0]==='on'&&/^([\w-]+)\.(\w+)$/.exec(tokens[1]||'')
+        if(side&&parts.has(side[1])){
+          const {ports}=partSpec(find(side[1])),shafts=Object.keys(ports).filter(k=>ports[k].type==='shaft')
+          if(Object.hasOwn(faces,side[2])&&!Object.hasOwn(ports,side[2])&&!shaftEnd(side[1],side[2]))tokens.splice(1,1,side[1],side[2])
+          else if(!Object.hasOwn(ports,side[2])&&!shaftEnd(side[1],side[2]))throw Error(side[1]+' is a '+find(side[1]).kind+' and has no '+side[2]+'. '+(shafts.length?'Its shaft: '+shafts.map(k=>side[1]+'.'+k).join(', ')+'. ':'')+'Its faces: '+Object.keys(faces).join(', ')+'.')
+        }
         let base,face,u,v,axis,hose
         // A wheel on the end of an axle sits on its shaft: on a a, on a b, on a left, on a right.
         if(['on','fit'].includes(tokens[0])&&Object.values(partSpec(p).ports).some(q=>q.type==='shaft')){
@@ -435,7 +443,10 @@ export function sheet(rows,initial,shelf={},notices=[]){
         if(tokens.length===2&&(tokens.every(water)||tokens.every(t=>['fluid','signal','usb'].includes(kindOf(t))))){connect(word(),word());for(let j=start;j<ops.length;j++)ops[j].line=i+1;continue}
         const one=shaft(word()),two=shaft(word()),pair=[one,two].map(t=>t.split('.')[0])
         if(sameShaft(...pair)&&!links.some(l=>l.a===one&&l.b===two||l.a===two&&l.b===one)){notices.push(pair.join(' and ')+' already turn on one shaft.');continue}
-        const [a,b]=ends(one,two),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
+        // What already sits on a held shaft stays there. The part that turns on nothing yet comes to it.
+        const turns=id=>links.some(l=>[[l.a,l.b],[l.b,l.a]].some(([x])=>x.split('.')[0]===id&&partSpec(find(id)).ports[x.split('.')[1]]?.type==='shaft'))
+        const swap=pair[0]!==pair[1]&&parts.has(pair[0])&&parts.has(pair[1])&&turns(pair[1])&&!turns(pair[0])&&['axle','wheel','tyre'].includes(find(pair[0]).kind)
+        const [a,b]=swap?ends(two,one):ends(one,two),[first,pinA]=a.split('.'),[second,pinB]=b.split('.'),part=find(second)
         if(a.split('.').length>2||b.split('.').length>2)throw Error('Use two part.pin names.')
         for(const id of [!pinA&&first,!pinB&&second])if(id){
           const ports=partSpec(find(id)).ports

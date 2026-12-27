@@ -257,7 +257,7 @@ export function observer(s,m,design){
     }
     const legend=[...counts].map(([k,v])=>sign.get(k)+' '+k+' '+v).join(', ')||'empty'
     const through=gaps?'. : open in front, the next block stands up to '+behind+' cells behind':''
-    let text='South view, x '+x0+'..'+x1+' right, y '+y1+'..'+y0+' down, z '+z1+'..'+z0+'. . empty'+through+'. Cells: '+legend
+    let text='South view, x '+x0+'..'+x1+' right, y '+y1+'..'+y0+' down, z '+(z1===z0?z1:z1+' (south, nearest) to '+z0+' (north)')+'. . empty'+through+'. Cells: '+legend
     if(text.length>480)text=text.slice(0,470)+'… (more)'
     const rows=[]
     for(let y=0;y<h;y++){

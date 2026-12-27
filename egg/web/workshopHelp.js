@@ -16,6 +16,17 @@ function kindOf(text){
   const t=text.toLowerCase().replace(/[\s_-]/g,'')
   return Object.keys(parts).find(k=>k.toLowerCase()===t||k.toLowerCase()+'s'===t)||(t==='tire'?'tyre':undefined)
 }
+// The lines that join this part, with its own pins.
+function joining(ports,gives){
+  const lines=[]
+  if(ports.plus&&!gives)lines.push('power BATTERY ID')
+  for(const [k,p] of Object.entries(ports)){
+    if(p.type==='fluid')lines.push(p.dir==='in'?'fit OTHER.outlet ID.'+k:'fit ID.'+k+' OTHER.inlet')
+    if(p.type==='shaft'&&k!=='through')lines.push('fit ID.'+k+' OTHER.shaft')
+    if(p.type==='signal')lines.push(p.dir==='in'?'wire OTHER.out ID.'+k:'wire ID.'+k+' OTHER.in')
+  }
+  return lines.length?'Joined by lines: '+lines.slice(0,5).join(' · ')+'. ':''
+}
 export function partHelp(kind){
   const d=partSpec({kind}),r=d.ratings
   const sockets=Object.entries(d.ports).map(([name,p])=>socket(name,p)).filter(Boolean)
@@ -25,6 +36,7 @@ export function partHelp(kind){
     +(sockets.length?'Sockets: '+sockets.join(', ')+'. ':'No sockets, only mounted. ')
     +(sources.has(kind)?'Gives power: power ID and the parts it feeds. ':
       controls.has(kind)?'Fed through the part it steers. ':r.A?'Needs power from a battery. ':'Needs no power. ')
+    +joining(d.ports,sources.has(kind)||controls.has(kind))
     +(sticks.has(kind)?'Moved by hand on the built machine, with control among your own steps. stand ID X Y tries it on the design. ':
       controls.has(kind)||['valve','tap'].includes(kind)?(controls.has(kind)?'Moved by hand':'Has a hand handle, 0 closed, 1 open. It is moved')
       +' on the built machine: set ID NUMBER here while you hold it, or control among your own steps. stand ID NUMBER tries it on the design. ':'')

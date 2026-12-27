@@ -804,3 +804,17 @@ test('whoever builds a roof steps out from under it, and says so when there is n
   const open=house(true);assert.equal(open.forms.length,1,JSON.stringify(open.people.Leo.last||open.log?.at(-1)))
   const shut=house(false);assert.equal(shut.forms.length,0)
 })
+test('a free axle comes to wheels that a motor holds, and a face is read in more spellings',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,z:-1.15})
+  const ask=t=>workApply(s,'Leo',{rev:s.work?.drafts?.Leo?.rev||0,ops:[{op:'sheet',text:t}]})
+  const cart=ask('new assembly cart; add f frame; add m motor on f bottom; add w wheel on f bottom; add w2 wheel on f bottom; add l lever on f top; add b battery on f top; fit m.shaft w.shaft; fit m.shaft w2.shaft; power b m l; wire l.out m.in; add a axle on f bottom; mount f a; fit a.shaft w.shaft; fit a.shaft w2.shaft; test')
+  assert.equal(cart.ok,true,cart.text)
+  const wet=ask('new assembly v; add f frame 0 0 0; add v valve 0 0.15 0 on f front; add p pipe on f.back; fit p.out v.in; test')
+  assert.doesNotMatch(wet.text,/Unknown add option|No part/)
+  assert.match(ask('new assembly v; add m motor; add w wheel on m.up; test').text,/m is a motor and has no up\. Its shaft: m\.shaft\./)
+  assert.match(partHelp('sprinkler'),/Joined by lines: fit OTHER\.outlet ID\.inlet/)
+})
+test('the view from the south says which side is nearest',()=>{
+  const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40};put(s,site.x+4,0,site.z+4,['stone',0,0,'Leo'])
+  assert.match(runProgram(s,'Leo','see(3,0,1,6,2,12)',{site}).out,/z 12 \(south, nearest\) to 1 \(north\)/)
+})
