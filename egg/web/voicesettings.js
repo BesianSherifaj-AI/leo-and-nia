@@ -51,16 +51,19 @@ export const roughLanguages=new Set('ar bn bg zh da ka gu hi hu kn ko ml mr or p
 export const voiceEngines=[['auto','The clearest for each language'],['new','New voices'],['old','Old voices']]
 export const voiceSample=language=>samples.get(language)||samples.get('en')
 
+// The plain Windows voices were the only ones in early saves. Their speed and pitch were tuned for them alone.
+const plainWindows=v=>/^Microsoft /.test(v?.name||'')
 export function voiceSelection(v){
   return {
-    engine:['auto','new','old'].includes(v?.engine)?v.engine:(typeof v?.name==='string'&&v.name.trim()?'old':'auto'),
+    engine:['auto','new','old'].includes(v?.engine)?v.engine:(typeof v?.name==='string'&&v.name.trim()&&!plainWindows(v)?'old':'auto'),
     language:samples.has(v?.language)?v.language:''
   }
 }
 
 export function upgradeVoices(cast){
   for(const c of Object.values(cast||{})){
-    c.voice={...c.voice,...voiceSelection(c.voice)}
+    const neutral=!c.voice?.engine&&plainWindows(c.voice)?{rate:0,pitch:0}:{}
+    c.voice={...c.voice,...neutral,...voiceSelection(c.voice)}
   }
 }
 

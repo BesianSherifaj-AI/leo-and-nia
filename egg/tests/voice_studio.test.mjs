@@ -26,6 +26,15 @@ test('voice upgrade preserves legacy presets, speech settings, and the rest of t
   assert.equal(s.cast.Nia.voice.language,'')
 })
 
+test('an early save with a plain Windows voice moves to the new voices once, and the host can go back',()=>{
+  const s=JSON.parse(JSON.stringify(createWorld())),name='Microsoft Zira Desktop - English (United States)'
+  s.cast.Nia.voice={name,rate:1,pitch:3}
+  upgrade(s)
+  assert.deepEqual(s.cast.Nia.voice,{name,rate:0,pitch:0,engine:'auto',language:''})
+  god(s,{}).edit('Nia',{voice:{engine:'old',rate:1,pitch:3}})
+  assert.deepEqual(upgrade(JSON.parse(JSON.stringify(s))).cast.Nia.voice,{name,rate:1,pitch:3,engine:'old',language:''})
+})
+
 test('speech sends each resident’s choices without rewriting text or tone',async()=>{
   const s=createWorld(),got=[]
   s.settings={voice:true}

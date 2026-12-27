@@ -122,7 +122,7 @@ test('a denied microphone closes its audio context and gives a plain message',as
     onWords:assert.fail,onQuiet:assert.fail,state(){},fail:message=>messages.push(message)})
   await capture.start()
   assert.equal(browser.context.state,'closed')
-  assert.match(messages[0],/may not use the microphone/)
+  assert.match(String(messages[0]),/may not use the microphone/)
 })
 
 test('microphone permission starts during warmup and packets wait for Silero',async t=>{
