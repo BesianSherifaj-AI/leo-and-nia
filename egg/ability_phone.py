@@ -2,6 +2,7 @@
 from hands import obj, one, words
 
 MENU = 'Phone in own steps: {"do":"phone","command":"take"} for messages, calls, camera, apps or World. You may ignore it, refuse or do nothing.'
+SUMMARY = MENU
 HELP = """Phone step, one command. You can pocket it or do nothing. No reply is required.
 home | contacts | messages | read NAME | send NAME words | voice NAME words | play messageNumber | view messageNumber
 NAME can be You (host) or names joined by commas without spaces. call NAME | accept | reject | hang. Speak normally in a call.
@@ -17,7 +18,8 @@ def form():
 
 
 def guide(c):
-    return "\n" + (HELP if c.get("phone") else MENU)
+    # The menu line stands in the shared list of abilities. The commands appear with the phone in hand.
+    return "\n" + HELP if c.get("phone") else ""
 
 
 def screen(c):

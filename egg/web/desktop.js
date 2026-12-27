@@ -2,6 +2,7 @@
 import {drawingKit,colors} from './deskui.js'
 import {view} from './workshop.js'
 import {clockText,dateText} from './clock.js'
+import modelApp from './apps/model.js'
 import code from './apps/code.js'
 import games from './apps/games.js'
 import music from './apps/music.js'
@@ -17,7 +18,7 @@ export function registerApp(app){
   if(!app?.id||typeof app.draw!=='function')throw Error('Desktop app needs id and draw().')
   programs.set(app.id,app)
 }
-for(const app of [code,workshop,files,notes,calculator,games,music,paint,blocks,camera,sky,printer])registerApp(app)
+for(const app of [code,workshop,files,notes,calculator,games,music,paint,blocks,camera,sky,printer,modelApp])registerApp(app)
 export const apps=()=>[...programs.values()]
 export const clock=s=>s.sky?clockText(s):'--:--'
 export function activity(s){
@@ -33,6 +34,7 @@ function documentFor(s,d,app,invalidate){
   const q=s.screen||{},m=s.monitor,files=s.fileIndex||Object.entries(s.files||{}).map(([name,f])=>({name,by:f.by,version:f.version||1,preview:f.text?.slice(0,130)}))
   const doc=d.doc||{}
   switch(app.id){
+    case 'model':return {...doc,invalidate}
     case 'code':{
       const same=m?.title===q.title&&!doc.typing
       return {...doc,at:d.at,title:d.title||q.title||'Untitled',program:q.program||'',output:doc.typing?'':q.text,

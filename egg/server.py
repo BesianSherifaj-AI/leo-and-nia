@@ -37,7 +37,7 @@ from voice import Voice
 HOST = "127.0.0.1"
 WEB = ROOT / "web"
 MIME = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".glb": "model/gltf-binary"}
-MIME.update({".rgb9": "application/octet-stream", ".webp": "image/webp", ".png": "image/png", ".json": "application/json", ".bin": "application/octet-stream"})
+MIME.update({".wasm": "application/wasm", ".rgb9": "application/octet-stream", ".webp": "image/webp", ".png": "image/png", ".json": "application/json", ".bin": "application/octet-stream"})
 STATIC = {"/" + p.relative_to(WEB).as_posix(): p for p in WEB.rglob("*") if p.is_file() and p.suffix in MIME}
 STATIC.update({"/": WEB / "index.html", "/live": WEB / "live.html"})
 
@@ -238,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                         "media-src 'self' blob:; script-src 'self'" + (" 'wasm-unsafe-eval'" if self.path.split("?")[0] == "/worker.html" else "") + "; connect-src 'self' blob: " + self.server.runtime.url +
+                         "media-src 'self' blob:; script-src 'self'" + (" 'wasm-unsafe-eval'" if self.path.split("?")[0] in ("/worker.html", "/modellerWorker.js") else "") + "; connect-src 'self' blob: " + self.server.runtime.url +
                          "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
         self.end_headers()
         try:

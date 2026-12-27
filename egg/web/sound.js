@@ -1,4 +1,5 @@
 // Sound for one window. Speech retains a separate bus and its own clock.
+import {strike} from './material-impact.js'
 import {instruments,limiter,roomSend,transport} from './instruments.js'
 import {compose} from './music.js'
 import {createBeat,pace} from './stagebeat.js'
@@ -60,6 +61,7 @@ export function createSound(key,levels={}){
   function tap(freq,to,length,gain,type='sine'){const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+length+.02)}
   const effects={
     phone:v=>{tap(142,92,.17,.17,'triangle');tap(1100,1420,v===2?.52:.17,.09)},
+    material:d=>strike(ac,bus.effects,d),
     note:v=>note(ac.currentTime+.01,v&&typeof v==='object'?v:54+(Number(v)||12),.35,.6,bus.effects),pop:()=>{tap(520,130,.09,.4,'triangle');hush(1800,1,.05,.3)},bubble:()=>tap(420,980,.11,.1),splash:()=>hush(1500,.5,.35,.12),
     burst:()=>{tap(150,38,.7,.5);hush(900,.4,1.5,.5,'lowpass',180);setTimeout(()=>hush(5200,.5,.8,.14),160)},cheer:()=>{chime([72,76,79,84],.08);hush(1300,.4,1.6,.16,'bandpass',900)},clap:()=>hush(1700,.8,.09,.9),
     kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},place:family=>{
@@ -80,11 +82,15 @@ export function createSound(key,levels={}){
   }
   // Call once per animation frame with the current state.
   let lastTone=-1
+  const horns=new Map()
   function update(s){
     speech(s)
     const noteClip=s.phoneClip
     if(noteClip)phoneNotes.speech({...s,caption:{...noteClip,key:noteClip.id,until:noteClip.at+60}})
     if(!started||ac.state!=='running'||!s.people)return
+    for(const [id,t] of Object.entries(s.gear||{}))if(t.horn!=null&&t.horn!==horns.get(id)&&Math.abs(s.time-t.horn)<.4){
+      horns.set(id,t.horn);for(const f of [377,471])tap(f,f*.986,.42,.054,'sawtooth')
+    }
     for(const [at,hz,d] of s.monitor?.tones||[])if(!s.paused&&at>lastTone&&Math.abs(s.time-at)<.4){tap(hz,hz,d,.085);lastTone=at}
     const now=ac.currentTime,playing=schedule(s,pace(s),outputTime(ac))
     if(s.session!==keySession){keySession=s.session;keySerial=0;rack.silence()}

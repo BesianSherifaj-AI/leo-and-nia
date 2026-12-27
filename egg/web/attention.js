@@ -1,6 +1,7 @@
 // Reading attention has no effect on the body, the world or the resident's choices.
 import {candidates} from './agent.js'
 import {ambient,heard,smells} from './senses.js'
+import {focusDetail,rememberView,planLook} from './focus.js'
 
 const pageSize=10
 const short=(text,max=56)=>text.length>max?text.slice(0,max-1)+'…':text
@@ -93,7 +94,7 @@ function detail(focus,row){
     focus.startsWith('body:')?'Body now — ':'In sight now — '
   return row.facts.slice(0,4).map((v,i)=>short((i?'':source)+v,320))
 }
-export function attention(s,n){
+export function attention(s,n,decision=false){
   const m=s.minds[n],{all,events,seen,sounds,physical}=perception(s,n),focus=m.focus||null
   const summary=rows=>rows.filter(q=>q.id!==focus).slice(0,3).map(q=>short(q.label,25)).join(', ')
   const sight=summary(seen),audio=summary(sounds),sensations=summary(physical.filter(q=>/^body:(contact:|nose$|taste:)/.test(q.id)))
@@ -102,20 +103,30 @@ export function attention(s,n){
     m.hearing===false?'Hearing off':audio&&'Other sounds — '+audio,
     sensations&&'Also sensed — '+sensations
   ].filter(Boolean)
-  return {targets:targets(m,all,events),focus,detail:detail(focus,all.get(focus)),fringe,interrupts:latest(events),working:slots(m)}
+  if(decision)rememberView(s,n,seen)
+  const facts=detail(focus,all.get(focus))
+  const lines=focusDetail(s,n,seen,all.get(focus),facts)
+  if(decision){delete m.fixation.result;delete m.fixation.start}
+  return {targets:targets(m,all,events),focus,detail:lines,fringe,interrupts:latest(events),working:slots(m)}
 }
 
 // All edits in one reply are checked before either takes effect. An enum from an
 // earlier prompt alone cannot establish that a sound, face or contact is still here.
-export function applyAttention(s,n,edits,offered){
+export function applyAttention(s,n,edits,offered,enqueue){
   const m=s.minds[n]
   if(edits===undefined)return []
   if(!m||!Array.isArray(edits)||edits.length>2)return ['Expected up to two attention edits.']
   const issues=[],patch={},written=new Set()
+  let plan
   for(const edit of edits){
     if(!edit||typeof edit!=='object'||Array.isArray(edit)){issues.push('Invalid attention edit.');continue}
     const fields=Object.keys(edit),{focus,slot,text}=edit
-    if(fields.length===1&&fields[0]==='focus'&&typeof focus==='string'){
+    if(fields.length===1&&typeof edit.eyes==='string'){
+      if(written.has('focus'))issues.push('Only one focus edit is possible.')
+      written.add('focus')
+      plan=planLook(s,n,edit.eyes,candidates(s,n),enqueue)
+      if(plan.error)issues.push(plan.error)
+    }else if(fields.length===1&&fields[0]==='focus'&&typeof focus==='string'){
       if(written.has('focus'))issues.push('Only one focus edit is possible.')
       written.add('focus')
       if(!focus){patch.focus=null;patch.attentionPage=0;continue}
@@ -136,6 +147,20 @@ export function applyAttention(s,n,edits,offered){
       patch.working??=slots(m);patch.working[slot]=text
     }else issues.push('Use one offered focus or a working slot 0–3 with up to 120 characters.')
   }
-  if(!issues.length)Object.assign(m,patch)
+  if(!issues.length){
+    if(enqueue&&'focus' in patch){
+      const row=patch.focus&&candidates(s,n).find(q=>q.id===patch.focus)
+      if(row)plan=planLook(s,n,'look '+row.id,[row],enqueue)
+      else if(m.fixation){
+        // Changing mental focus alone leaves the gaze where it was. Stop
+        // tracking the person but keep the last point in space.
+        const g=s.people[n].face?.gaze
+        if(g?.byEyes)delete g.peer
+        m.fixation={since:s.time,seen:m.fixation.seen,previous:m.fixation.previous,twist:m.fixation.twist}
+      }
+    }
+    plan?.apply?.()
+    Object.assign(m,patch)
+  }
   return issues
 }

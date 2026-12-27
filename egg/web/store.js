@@ -1,5 +1,6 @@
 // Things and blocks that lie in a bag or in a chest, and the machine that prints a design
 // into the land. A bag belongs to a person, a chest stands somewhere and everybody can open it.
+import {rememberBuild} from './place.js'
 import {resolveBlock,blockLabel} from './blockkit.js'
 import {printCell} from './buildturn.js'
 import {B,cell,put,reserved,solidAt,sound,contents,spot,touch} from './grid.js'
@@ -67,7 +68,11 @@ export function startPrint(s,{name,by,site,cells,forms,ask}){
 }
 export function printStep(s,dt){
   const job=s.prints?.[0];if(!job)return
-  job.wait=(job.wait||0)+dt*RATE*(s.settings?.printer||1)
+  if(job.layers){
+    job.elapsed=Math.min(job.seconds,job.elapsed+Math.max(0,dt)*(s.settings?.printer||1))
+    job.to[1]=job.list[0].f.h*job.elapsed/job.seconds
+    job.wait=job.elapsed>=job.seconds?1:0
+  }else job.wait=(job.wait||0)+dt*RATE*(s.settings?.printer||1)
   while(job.wait>=1&&job.i<job.list.length){
     const {c,f,again}=job.list[job.i++];let why=''
     if(c){const [x,y,z]=c;job.wait-=1;job.to=[(x+.5)*B,(y+.5)*B,(z+.5)*B]
@@ -81,11 +86,12 @@ export function printStep(s,dt){
   if(job.to){const v=1-Math.exp(-dt*7);job.x+=(job.to[0]-job.x)*v;job.y+=(job.to[1]+1.1-job.y)*v;job.z+=(job.to[2]-job.z)*v}
   if(job.i<job.list.length)return
   s.prints.shift();s.heavy++
-  const m=s.grid.makes.find(m=>m.id===job.make);if(m?.printed){m.done=true;m.open=false}
+  const m=s.grid.makes.find(m=>m.id===job.make);if(m?.printed){m.done=true;m.open=false;if(m.plan)rememberBuild(s,job.by,m.id)}
   ;(s.printed??=[]).push({name:job.name,by:job.by,ask:job.ask,make:job.make,total:job.total,bad:job.bad,why:job.why||'',at:Math.round(s.time)});s.printed=s.printed.slice(-12)
   return job
 }
 export function clearSite(s,m){
+  if(m.plan){for(const f of (s.forms||[]).filter(f=>f.make===m.id))dropForm(s,f.id);return}
   for(let y=0;y<40;y++)for(let x=0;x<m.w;x++)for(let z=0;z<m.d;z++)if(cell(s,m.x+x,y,m.z+z))put(s,m.x+x,y,m.z+z,null)
   for(const f of formsIn(s,{x0:m.x*B,x1:(m.x+m.w)*B,y0:-1,y1:60,z0:m.z*B,z1:(m.z+m.d)*B}))dropForm(s,f.id)
 }

@@ -11,7 +11,7 @@ import {placeOf,byId,whereIs} from './open.js'
 import {solidAt} from './grid.js'
 import {formsIn,frameOf} from './forms.js'
 import {availableControls,gear} from './workshop.js'
-import {senses,feelIt} from './senses.js'
+import {senses,feelIt,sightLine,eyePoint} from './senses.js'
 import {seenText,selfText,faceMemory} from './express.js'
 import {outfits} from './cast.js'
 import {clockText,dateText,season,skyText,moment} from './clock.js'
@@ -96,15 +96,19 @@ export function inView(s,p,q){
 // chosen entry's facts cross the mind boundary. Never expose another mind's task text.
 export function candidates(s,n){
   const p=s.people[n],out=[]
-  if(!p||s.minds[n]?.vision===false||p.asleep)return out
+  if(!p)return out
+  const lens=sightLine(s,n)
+  if(!lens.open)return out
   const add=(id,name,q,extra)=>{
-    if(!q||dist(p,q)>40||!inView(s,p,q))return
+    if(!q)return
+    const at={x:q.x,y:q.y??.85,z:q.z}
+    if(!lens.sees(at,id.startsWith('person:')?name:null,id.startsWith('thing:part:')))return
     const d=dist(p,q)
-    out.push({id,label:name,d,facts:[name+' is '+metres(d)+', '+side(p,q),...extra(d)].filter(Boolean)})
+    out.push({id,label:name,d,atPoint:at,facts:[name+' is '+metres(d)+', '+side(p,q),...extra(d)].filter(Boolean)})
   }
   for(const [who,b] of Object.entries(s.people)){
     if(who===n||b.away)continue
-    add('person:'+who,who,{x:b.x,y:b.y+1.6-(b.crouch||0),z:b.z},d=>[
+    add('person:'+who,who,eyePoint(s,who),d=>[
       b.seated?'Seated':b.ground?'Sitting on the ground':b.ride?'Riding':b.air?'In the air':'',
       d<10&&[b.held,b.heldLeft].filter(Boolean).map(id=>'Holding '+label(s,id)).join(', '),
       who==='You'?'':seenText(s,n,who)])
@@ -117,7 +121,8 @@ export function candidates(s,n){
       liesOn(b)?'On '+liesOn(b):'',t&&text(t.what,120),t?.on?'Switched on':''])
   }
   for(const t of s.things)if(t.big)add('thing:'+t.id,thingName(s,t),t,()=>[text(t.what,120),t.rider&&'Rider: '+t.rider,t.on?'Switched on':''])
-  for(const [name,[x,z]] of Object.entries(indoors))add('thing:place:'+name,name,{x,z},()=>[])
+  for(const [name,[x,z]] of Object.entries(indoors))add('thing:place:'+name,name,{x,z,y:name==='big board'?1.65:name==='computer'?1.15:undefined},()=>[])
+  if(!s.practiceRoom)add('thing:place:clock','clock',{x:0,y:3.72,z:6.55},()=>[])
   for(const [name,q] of Object.entries(landmarks))add('thing:place:'+name,name,q,()=>[q.about])
   if(s.flag)add('thing:flag','flag',s.flag,()=>['The host’s flag'])
   for(const b of boardSpots)if(b.id!=='wall')add('thing:board:'+b.id,b.id+' board',b,()=>[])
@@ -196,7 +201,7 @@ function helpState(s,n,id,around){
   const p=s.people[n],name=String(id).toLowerCase()
   const obj=Object.entries(s.items).find(([k,b])=>!b.hidden&&('thing:'+k===name||k===name||label(s,k).toLowerCase()===name))
   if(obj){
-    const [key,b]=obj,who=carrier(s,key),shown=s.minds[n].vision!==false&&inView(s,p,b)
+    const [key,b]=obj,who=carrier(s,key),shown=!Object.values(s.people).some(q=>q.pocket===key)&&sightLine(s,n).sees(b)
     if(who===n)return label(s,key)+' is in your '+({held:'right hand',heldLeft:'left hand',pocket:'pocket',belt:'belt'})[slots.find(k=>p[k]===key)]+'.'
     if(!shown)return 'Current location unconfirmed.'
     return who?'Held by '+who+'. It must be released or offered first.':p.held&&p.heldLeft?'Both hands are full.':'Visible, at '+metres(dist(p,b))+'.'
@@ -207,7 +212,7 @@ function helpState(s,n,id,around){
     return station+(busy?' is in use.':' is available.')+(station==='computer'&&s.screen?.by===n?' Last screen: '+text(s.screen.text,250):'')
   }
   const part=around.parts.find(o=>o.name===name||'thing:part:'+o.at.join(',')===name)
-  if(part&&s.minds[n].vision!==false&&inView(s,p,part.q))return part.name+' is '+(part.on?'on':'off')+'.'
+  if(part&&sightLine(s,n).sees(part.q,null,true))return part.name+' is '+(part.on?'on':'off')+'.'
   const site=s.grid.makes.find(m=>m.by===n&&('thing:site:'+m.id===name||m.name?.toLowerCase()===name))
   return site?powerText(s,site):''
 }
@@ -216,8 +221,8 @@ export function scene(s,n,attention,helpId){
   if(attention){
     // A roster and fixed destinations are known even in the dark. Don't read
     // the unrestricted HUD or reveal the names of unseen new constructions.
-    const visible=q=>m.vision!==false&&q&&dist(p,q)<=40&&inView(s,p,q)
-    const held=[p.held,p.heldLeft].filter(Boolean),parts=nearParts(s,p,16,Infinity).filter(o=>visible(o.q))
+    const lens=sightLine(s,n),visible=q=>q&&lens.sees({x:q.x,y:q.y??.85,z:q.z})
+    const held=[p.held,p.heldLeft].filter(Boolean),parts=nearParts(s,p,16,Infinity).filter(o=>lens.sees(o.q,null,true))
     const help=helpId&&helpState(s,n,helpId,{parts})
     const people=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away)
     const places=new Set([...Object.keys(indoors).map(k=>official[k]||k),...Object.keys(landmarks),'garden board'])
@@ -258,6 +263,9 @@ export function scene(s,n,attention,helpId){
     })
     const names=things.filter(t=>t.v!==2).map(t=>thingName(s,t))
     const small=new Set(),foodNames=[]
+    // A maker can try to retrieve a device by its known name, including one
+    // just set down at their feet. This supplies no current location or state.
+    for(const t of things)if(t.by===n&&!t.big&&!held.includes(t.id))small.add(thingName(s,t))
     for(const [id,b] of Object.entries(s.items))if(!b.hidden&&!carrier(s,id)&&visible(b)){
       const name=kindOf(id)==='thing'&&byId(s,id)?thingName(s,byId(s,id)):label(s,id)
       small.add(name)
@@ -270,13 +278,13 @@ export function scene(s,n,attention,helpId){
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
       labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...names,...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
-      riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
+      atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
   const around=surroundings(s,n)
   return {controls:availableControls(s,n),where:whereText(s,n)+(bagText(p)?' In your bag: '+text(bagText(p),240)+'.':''),senses:senses(s,n),shows:selfText(s,n,false),faceMemory:faceMemory(s,n),outfit:s.cast?.[n]?.look?.outfit||'casual',made:madeText(s,n),near:around.near,behind:around.behind,labels:around.labels,food:[p.held,p.heldLeft].some(id=>edible(s,id)),
     feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',others:around.others,things:around.things,people:around.people,places:around.places,small:around.small,rides:around.rides,usable:around.usable,
     heard:m.hearing===false?[]:m.heard.filter(h=>s.time-h.at<25&&!/^picked up/.test(h.what)).slice(-5).map(h=>h.what),
-    holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
+    holding:!!(p.held||p.heldLeft),full:!!(p.held&&p.heldLeft),atVehicle:!!p.ride||s.things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',
     book:(m.book||[]).map(r=>r.text)}
 }
 
@@ -369,9 +377,12 @@ export function compile(s,n,step){
       return job('use '+f.thing.name+(at?' at '+step.at:''),[...(small?take(f.id):[]),{op:'fire',id:f.id,to:at}])
     }
     case 'ride':{const f=find(step.what);if(!f.thing)return {text:'ride',ops:[],result:'There is nothing like that to ride',bad:true};if(p.ride===f.id)return {text:'ride '+step.what,ops:[],result:'Already on it'};up();return job('get on '+f.thing.name,[{op:'ride',id:f.id}])}
-    case 'drive':return job('drive to '+step.to,[{op:'drive',to:ref(step.to)}])
+    case 'garage':case 'road':return job(step.do+' '+step.kind,[{...step,op:step.do}])
+    case 'passenger':return job('ride beside driver',[{op:'ride',id:find(step.what).thing?.id,to:step.what,passenger:true}])
+    case 'drive':return job(step.command||'drive to '+step.to,[{...step,op:'drive',to:step.to?ref(step.to):''}])
     case 'get off':return p.ride?{text:'get off',ops:[{op:'off'}]}:{text:'get off',ops:[],result:'Not on anything'}
     case 'eat':return job('eat',[{op:'eat'}])
+    case 'material':return job('material',[{op:'material',recipe:step.recipe}])
     case 'examine':{if(!p.ride)up();return job('examine '+step.what,[{op:'examine',to:ref(step.what),name:named(step.what)}])}
     case 'put in chest':case 'take from chest':up();return job(step.do+': '+(step.count||'all')+' '+step.what,[{op:step.do==='put in chest'?'store':'fetch',what:named(step.what),count:step.count||0}])
     case 'set text':{up();const f=find(step.what);return f.part?job('write on '+step.what,[{op:'label',at:f.part.at,text:String(step.text||'').slice(0,4000),name:'Program'}]):{text:'write on '+step.what,ops:[],result:'There is no '+step.what+' here',bad:true}}
@@ -595,6 +606,7 @@ export function openPolicies(k){
       }
       const middle_={x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},edge={x:middle_.x+(p.x>middle_.x?1:-1)*(m.w*B/2+.8),z:clamp(p.z,m.z*B,(m.z+m.d)*B)}
       if(!a.here){a.here=true;return act([...loose(p),{op:'go',to:edge,near:1.2,run:true}])}
+      if(m.planBuild&&s.prints?.some(job=>job.make===m.planBuild))return wait(1)
       if(a.print){if((s.prints||[]).some(q=>q.id===a.print))return wait(1);a.print=null}
       const job=work(s,n,a,k),fresh=(a.lines||0)-(a.copied||0)
       if(fresh>0){m.log=[...m.log,...a.log.slice(-fresh)].slice(-24);a.copied=a.lines}
@@ -602,7 +614,7 @@ export function openPolicies(k){
       // A failed placement or a disconnected circuit is evidence. Only work
       // ordered by the host must stay open for another decision about a fault.
       const closing=a.then==='finished'&&!m.done,dead=closing?cutOff(s,m):[]
-      const empty=closing&&!Object.keys(s.grid.cells).some(key=>{
+      const empty=closing&&!(m.planBuild&&s.forms?.some(f=>f.make===m.planBuild))&&!Object.keys(s.grid.cells).some(key=>{
         const [x,,z]=key.split(',').map(Number)
         return x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d
       })&&!shapesText(s,m)
