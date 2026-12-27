@@ -1,3 +1,4 @@
+import {phoneBridge} from './phonebridge.js'
 import {flight,printerState,printerPiece} from './printer.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
@@ -70,6 +71,7 @@ window.boot=async function(key,url){
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
     const stageFacts=stage.describe(context.name)
     if(stageFacts)context.where=stageFacts+' '+(context.where||'')
+    if(model.sees&&context.phone)phone.crop(context.name,context)
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
@@ -81,6 +83,7 @@ window.boot=async function(key,url){
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
     return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,{list:nearOf(n),corner:clockText(s)+'  looking '+compass(s.people[n].yaw*180/Math.PI)})
   }
+  const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
@@ -160,6 +163,7 @@ window.boot=async function(key,url){
     if(!watch||socket.readyState!==1||socket.bufferedAmount>4_000_000)return
     const snap={time:s.time,people:Object.fromEntries(Object.entries(s.people).map(([n,p])=>[n,person(p)])),items:Object.fromEntries(Object.entries(s.items).map(([id,b])=>[id,{x:b.x,y:b.y,z:b.z,...(b.hidden?{hidden:true}:{})}])),sky:s.sky,locked:!!s.locked,printer:printer(),pot:s.pot?{at:s.pot.at,state:s.pot.state,by:s.pot.by}:null,scope:s.scope||null,boxOpen:s.boxOpen||0,scenery:!!s.scenery,score:s.score||null,
       gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t.big?{x:t.x,y:t.y,z:t.z,yaw:t.yaw,v:t.v,on:t.on,done:t.done}:{yaw:t.yaw,on:t.on,done:t.done}])),spin:s.grid.spin,darts:s.grid.darts.map(({id,kind,color,x,y,z,burst,rest,at})=>({id,kind,color,x,y,z,at,...(burst?{burst}:{}),...(rest?{rest}:{})}))}
+    heavy(out,snap,'phoneGlass',[s.phoneRev,clockText(s),Object.values(s.phones).map(d=>[d.battery|0,d.buzz,d.charge]).join(),Object.values(s.people).map(p=>[p.held,p.heldLeft]).join()].join('/'),()=>({phoneDisplays:phone.displays(),phoneClip:s.phoneClip||null}))
     snap.fabrication=printerState(s)
     const m=snap.fabrication
     snap.caption=speech.caption()
@@ -217,6 +221,7 @@ window.boot=async function(key,url){
     post('A',out)
     if(slow){
       const view=hostView()
+      heavy(out,view,'phoneMail',s.mailRev+'/'+crew().join(),()=>({phone:phone.view()}))
       if(full)view.damaged=Object.keys(s.damaged||{})
       view.stage=stage.host()
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
@@ -265,6 +270,7 @@ window.boot=async function(key,url){
   }
   const limbs=createStage(s)
   const doors={
+    phone:phone.input,
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
     attach(){watch=true;full=true},

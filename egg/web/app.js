@@ -316,9 +316,11 @@ function refresh(){
   if(prefs.side)panels.refresh()
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
+let phonePanel
 room=connect(key,{
   ready(){show(current||prefs.panel);if(!prefs.side)shut(true);poll();refresh()},
   change(kind,data){
+    if(kind==='host')phonePanel?.update(data)
     if(kind==='host'&&data?.damaged?.length){
       const message='Damaged entries kept aside: '+data.damaged.join(', ')
       console.warn(message);toast(message)
@@ -333,6 +335,8 @@ room=connect(key,{
   },
   closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
 })
+import {studioPhone} from './phonepanel.js'
+phonePanel=studioPhone(room,key,$('sound'))
 panels=createPanels(app)
 for(const [id,label,pic] of panels.list){const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab'});b.append(icon(pic),label);$('tabs').append(b)}
 app.quality();hint();cams()

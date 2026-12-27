@@ -11,6 +11,8 @@ import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
 import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
 import {createEyeMemory,motionSettings} from './eye-memory.js'
+import {phoneContext} from './phone.js'
+import {connected,callLine} from './messages.js'
 import {eyesOpen} from './senses.js'
 import {takePhoto} from './deskedit.js'
 import {workContext} from './workbench.js'
@@ -232,6 +234,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   }
   // A line waiting for another speaker or for synthesis has not been heard.
   function hearLine(n,text,talk){
+    callLine(s,n,text)
     if(!demo())s.minds[n].lastWords={text:text.slice(0,150),at:s.time,results:s.minds[n].results||0}
     if(talk){
       receive(s.minds[n],n,text,talk)
@@ -242,7 +245,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const p=s.people[n]
     for(const k of others(s,n)){
       const q=s.people[k],m=s.minds[k],d=Math.hypot(p.x-q.x,p.z-q.z)
-      if(q.away||q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
+      if(connected(s,n,k)||q.away||q.asleep||m.hearing===false||d>(zone(p)===zone(q)?16:7))continue
       const room=roomFor(s,k)
       if(room)heardName(room,k,text)
       if(talk&&room?.id===talk.id)receive(m,n,text,talk)
@@ -322,6 +325,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(thread?.considered)c.considered=true
       if(thread?.unfinished)c.unfinished=thread.unfinished
       if(['hear','act','choose'].includes(kind)){
+        c.phone=phoneContext(s,n)
         c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named;c.explicitPause=true
       }
       if(['hear','act','choose','look','line','reply','asked'].includes(kind)){

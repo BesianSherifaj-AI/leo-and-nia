@@ -3,6 +3,7 @@ import {createInterface} from 'node:readline'
 import {setImmediate as flush} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
+import {phoneTrial,phoneProof} from './phone-trials.mjs'
 import {briefs,evidence} from './mind_creative.mjs'
 
 const input=createInterface({input:process.stdin,crlfDelay:Infinity})[Symbol.asyncIterator]()
@@ -47,7 +48,10 @@ async function trial(id){
   const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:kind==='drawing'&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
     brain:(kind,c,first)=>new Promise((resolve,reject)=>requests.push({kind,c:structuredClone(c),first,resolve,reject})),
     picture:lines=>lines,eyes:()=>null,engaged:()=>false,changed(){}})
-  if(kind==='talk'){
+  if(kind==='phone'){
+    s.trialSketch=opt.phoneSketch
+    await phoneTrial(web,s,n,life,i)
+  }else if(kind==='talk'){
     const [fact,weather,topic]=topics[i]
     s.sky.weather=weather
     if(i===1)s.gallery.push({id:1,title:topic,by:'Leo & Nia',slot:0,lines:[[0,0,1,1]]})
@@ -170,7 +174,7 @@ async function trial(id){
     printer:s.grid.makes.some(a=>a.by===n&&a.printed&&a.done)&&cells.length>0&&!s.prints?.length,
     music:has('perform'),talk:calls.filter(q=>q.kind==='line'&&q.reply?.say).length>=8,reply:calls.some(q=>q.kind==='reply')}
   return {id,kind,stop,parted,choicesAfter:parted!=null?calls.slice(parted).filter(c=>c.kind==='choose').length:0,proof:brief?null:proof[kind],brief,firstAct,total:s.time-beginTime,lit,blocks:cells.length,ops,words,calls,feedback,keys,peakLight,speed,
-    tasks:m.tasks.map(t=>[t.status,t.result]),artifact:evidence(kind,i,s,n,ops,programs,score),errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
+    tasks:m.tasks.map(t=>[t.status,t.result]),artifact:kind==='phone'?phoneProof(s):evidence(kind,i,s,n,ops,programs,score),errors:Object.values(s.minds).map(m=>m.error).filter(Boolean)}
 }
 for(const id of opt.cases){
   const result=await trial(id)

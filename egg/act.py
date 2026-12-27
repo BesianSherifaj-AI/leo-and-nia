@@ -6,6 +6,7 @@ offers, and the resident decides."""
 import re
 import json
 
+import ability_phone
 import manual
 import make
 from hands import INK, CARE, name, number, obj, one, some, words
@@ -283,6 +284,7 @@ def steps_schema(c, *, listed=False):
         add("say", text=words(330))
     if not c.get("private") and [p for p in people if p != "You"]:
         add("ask", who=one([p for p in people if p != "You"]), text=words(140))
+    rows.append(ability_phone.form())
     add("wear", outfit=one(OUTFITS))
     add("write", text=words(220))
     add("wait", seconds=number(1, 60))
@@ -526,6 +528,7 @@ def _needs_receipt(c):
 def request(kind, c):
     """Expose the current task and feasible operations, without choosing any of them."""
     order = c.get("must")
+    phone = ability_phone.guide(c)
     if kind == "hear":
         # Without work in progress a stop would end nothing. It would only be words that sound like an action.
         busy = bool(c.get("doing") or c.get("orderActive"))
@@ -537,7 +540,7 @@ def request(kind, c):
                 "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c) +
                 "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + phone, text + ability_phone.screen(c), fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
         text = ("Task: " + _text(c, "task", 900) +
                 "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
@@ -553,7 +556,7 @@ def request(kind, c):
             if evidence:
                 fields["verified"] = one(list(evidence))
                 text += " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES), text, fields, dict(temperature=.45 if order else .8, tokens=2100)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + phone, text + ability_phone.screen(c), fields, dict(temperature=.45 if order else .8, tokens=2100)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
         wishes = [int(w) for w in c.get("wishIds") or []][:4]
@@ -574,7 +577,7 @@ def request(kind, c):
             fields = {"do": one(options), **fields}
         if wishes:
             fields.update(wish={"type": "integer", "enum": [0] + wishes}, accept={"type": "boolean"})
-        return "", text, fields, dict(temperature=.95)
+        return "", text + phone + ability_phone.screen(c), fields, dict(temperature=.95)
     if kind == "asked":
         answers = ["yes, now", "no"]
         if not (c.get("greeting") or c.get("offer") or c.get("pair") or c.get("talk")):

@@ -45,7 +45,7 @@ def cases(offline):
     return ([f"{key}-{i}" for i in range(1 if offline else 12) for key in ("jump", "lever")] +
             [f"talk-{i}" for i in range(1 if offline else 3)] +
             [f"order-{i}" for i in range(1 if offline else 12)] + skills +
-            [f"reply-{i}" for i in range(1 if offline else 16)])
+            [f"reply-{i}" for i in range(1 if offline else 16)] + [f"phone-{i}" for i in range(4)])
 
 
 def main(args):
@@ -137,7 +137,8 @@ def main(args):
         def send(obj):
             node.stdin.write(json.dumps(obj, allow_nan=False)+"\n")
             node.stdin.flush()
-        send(dict(egg=str(egg), model=model, room=room, cases=pending, sees=args.live and server.sees))
+        sketch = render([[.15,.3,.45,.67,"#184947",.01],[.45,.67,.81,.19,"#184947",.01]], folder/"phone-drawing.jpg") if args.live and "phone-2" in pending else None
+        send(dict(egg=str(egg), model=model, room=room, cases=pending, sees=args.live and server.sees, phoneSketch=sketch))
         last_page = None
         for line in node.stdout:
             row = json.loads(line)

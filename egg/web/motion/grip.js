@@ -5,6 +5,7 @@ import {kindOf,width,depth,h} from '../item-spec.js'
 
 const grip=(curl,spread,span=0,up=false)=>({curl,spread,span,up})
 const shapes={
+  phone:grip([.57,.31,.33,.35,.38],.19),
   pen:grip([.78,.70,.63,.74,.81],.05),
   brush:grip([.61,.47,.51,.57,.67],.12),
   chalk:grip([.71,.54,.48,.66,.76],.08),

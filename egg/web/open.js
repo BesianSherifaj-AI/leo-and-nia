@@ -20,7 +20,9 @@ import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z),ease=x=>x*x*(3-2*x)
-export const openOps=['control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
+import {phoneStep} from './phone.js'
+import {tickPhones} from './messages.js'
+export const openOps=['phone','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
 export const greetings=['handshake','high five','fist bump','hug','hold hands']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
@@ -29,6 +31,7 @@ const text=(v,n)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n)
 const num=(v,a,b,d)=>Number.isFinite(Number(v))&&v!==null&&v!==''?clamp(Number(v),a,b):d
 const point=v=>v&&typeof v==='object'&&Number.isFinite(v.x)&&Number.isFinite(v.z)?{x:clamp(v.x,-land.edge,land.edge),z:clamp(v.z,-land.edge,land.edge),...(Number.isFinite(v.yaw)?{yaw:v.yaw}:{})}:null
 export function openStep(s,a){
+  if(a.op==='phone')return {op:'phone',script:String(a.script||'').slice(0,560),target:''}
   const step={op:a.op,target:'',amount:0}
   const to=point(a.to)||text(a.to??a.target,40);if(to)step.to=to
   if(typeof to==='string'&&s.people[to])step.target=to
@@ -160,6 +163,7 @@ function blend(p,from,to,f){
 const say=(s,n,what)=>{const m=s.minds[n];if(m){m.heard.push({at:round(s.time),what,from:{x:0,y:0,z:0}});m.heard=m.heard.slice(-8)}}
 
 export function open(s,n,p,a,dt,end,k){
+  if(a.op==='phone')return phoneStep(s,n,p,a,end,k)
   if(a.op==='control'){
     const {thing:id,part,value}=a,t=byId(s,id)
     const set=()=>bench.control(s,n,id,part,value)
@@ -810,6 +814,7 @@ export function extraItems(s){
 }
 // ---------- Once per engine step ----------
 export function openTick(s,dt,k){
+  tickPhones(s,dt)
   powerStep(s,dt)
   bench.step(s,dt,k)
   for(const t of s.things||[])if(!isMachine(t))drive(s,t,dt,k)

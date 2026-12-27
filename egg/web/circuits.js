@@ -475,8 +475,9 @@ function evaluate(c,radio){
     }
   }
 }
+import {phoneSignals} from './phoneradio.js'
 function tick(s,sensors,world,things){
-  const result=empty(),circuits=[],radio=[]
+  const result=empty(),circuits=[],radio=phoneSignals(s)
   for(const t of things){
     try{
       const c=sample(s,t,sensors,world.runs)

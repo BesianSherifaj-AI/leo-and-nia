@@ -1,3 +1,4 @@
+import {createPhones} from './phoneview.js'
 import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
@@ -707,6 +708,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(dots.instanceColor)dots.instanceColor.needsUpdate=true;
   }
   const spots=new Map(),wheel=new T.Quaternion(),axle=vec();
+  const phones=createPhones(scene)
   const props=Object.entries(objects),heldBy=new Map(),pockets=new Set(),painted=new Map();
   let paintPage,paintLength,paintTail;
   function sync(s) {
@@ -738,6 +740,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
+    phones.update(s,heldBy,pockets)
     // Spray records are appended or the entire page is replaced by the worker.
     const page=practice?null:s.paint;
     if(page!==paintPage||page?.length!==paintLength||page?.at(-1)!==paintTail){
@@ -919,6 +922,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       Object.assign(cam,{left:-scale*aspect,right:scale*aspect,top:scale,bottom:-scale});
       const x=practice?target.x:pan.x,z=practice?target.z:pan.z;
       cam.position.set(x,40,z);cam.up.set(0,0,-1);cam.lookAt(x,0,z);
+    }else if(capture&&chosen==='Phone'){
+      cam.aspect=aspect;phones.camera(cam,s,capture.name,capture.phone)
     }else if(scoped){
       // What stands in front of the lens. The Egg itself is not in the way.
       const a=s.scope.az*RAD,h=clamp(s.scope.alt,-30,89.9)*RAD;cam.aspect=aspect;cam.fov=s.scope.fov/Math.min(1,aspect)*1.06;cam.position.set(5.6,s.scope.alt>2?1.6:2.2,-.75);cam.rotation.set(h,-a,0,'YXZ');
@@ -1100,9 +1105,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(said.sprite)said.sprite.visible=false;
     ghost.visible=plan.visible=false;
     // Through the telescope the picture is round and shows exactly the chosen field.
-    const as=scope?'Scope':name;view(s,as,512/360,true);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
+    const lens=scope?.phone?{name,phone:scope.phone}:true
+    const as=scope?.phone?'Phone':scope?'Scope':name;view(s,as,512/360,lens);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
     try{
-      const camera=view(s,as,512/360,true);
+      const camera=view(s,as,512/360,lens);
       weather.update(s,0);
       light.set({s,focus,closed,practice:practiceOnly||s.practiceRoom,lens:!!scope});
       // The local viewer's comparison controls and drag never enter a decision.
@@ -1113,6 +1119,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
         if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
         for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
         ctx.putImageData(pixels,0,0);
+        if(scope?.phone)return out.toDataURL('image/jpeg',.83)
         if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
         else if(tags)note(camera,tags.list,tags.corner);
         return out.toDataURL('image/jpeg',.88);
@@ -1209,7 +1216,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const job of debut.values())clearTimeout(job);
     for(const g of holders)g.removeEventListener('childadded',mounted);
     disposed=true;probe?.dispose();decor?.dispose();stageView.dispose();
-    relief.dispose();bodies?.dispose();
+    phones.dispose();relief.dispose();bodies?.dispose();
     input.abort();dots?.dispose();
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
