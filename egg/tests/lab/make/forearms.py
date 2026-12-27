@@ -126,7 +126,7 @@ def _sculpt(arm, J, leo):
     # Distal radial and ulnar styloids, separate flexor tendons, wrist hollow.
     scale = 1 if leo else .88
     r,t,z = f/scale,s/scale,h/scale
-    push = (1.92*bell(t+27,10)*bell(r+10,12)+1.48*bell(t-29,10)*bell(r+4,14))
+    push = (2.85*bell(t+27,10)*bell(r+10,12)+2.37*bell(t-29,10)*bell(r+4,14))
     push += fade(dorsal,-.12,-.76)*bell(r+24,55)*(
         .87*bell(t+2+.06*r,3.6)+.73*bell(t-12+.13*r,4.7)-.4*bell(t-6+.09*r,4))
     push += fade(dorsal,.1,.72)*bell(r+49,75)*(
@@ -178,6 +178,7 @@ def _sculpt(arm, J, leo):
     # Exact zero outside the forearm and hand, including the collar and cuff.
     p += (.001*scale*push*fade(f,-198,-157))[:,None]*normal
     tendons*=fade(dorsal,.13,.77)*fade(f,-32,-4)*fade(f,91,70)
+    p+=normal*(tendons*(.00064 if leo else .00044))[:,None]
     for suffix,sign in [('_l',1),('_r',-1)]:
         lift=(.00093 if leo else .00066)*tendons*(side==sign)
         arm.setdefault('d',{})['body_grip'+suffix]=lift[:,None]*normal
@@ -330,7 +331,8 @@ def _skin_maps(arm,J,leo):
     crease=shaft+4.6*np.sin(.066*across+.3)-.22*across
     elbow=(line(crease-7,1.7)+.64*line(crease+1,.98)+.41*line(crease-13,1.3))*inner*bell(across,26)
     folds+=.88*elbow
-    redness+=arm*bell(shaft,27)*(.41+.58*fade(depth,8,-19))
+    redness+=arm*bell(shaft,30)*(.60+.78*fade(depth,8,-19))
+    redness+=.34*back*bell(f-78,16)*bell(s,42)
     vein=bell(across+8-.076*shaft+3.4*np.sin(.043*shaft),1.8)
     vein+=.48*bell(across-10+.115*shaft+2*np.cos(.087*shaft),1.4)
     veins+=vein*arm*fade(shaft,-14,42)*(.82 if leo else .45)
@@ -342,9 +344,10 @@ def _skin_maps(arm,J,leo):
     base = 212+1.72*grain+2.15*noise(rng,f.shape,9)+1.58*noise(rng,f.shape,42)
     base += detail*(.96 if leo else .75)-17.5*folds
     base *= 1+collar*(throat(x,y,z,leo)*(1-.102*binding)-1)
-    color = np.stack([base+4*rose-8*veins+15*palm,
-                      base-15*rose-4*veins+9*palm,
-                      base-14*rose+veins+8*palm],axis=2)
+    sun=arm*fade(shaft,0,53)*fade(depth,20,-24)
+    color = np.stack([base+5*rose-8*veins+15*palm-3*sun,
+                      base-17*rose-4*veins+9*palm-7*sun,
+                      base-16*rose+veins+8*palm-9*sun],axis=2)
     relief = (.059*grain-.79*folds+.39*veins+.011*detail+.03*noise(rng,f.shape,2))
     dv,du = np.gradient(cv2.GaussianBlur(relief,(0,0),.61))
     n = unit(np.stack([-du,-dv,np.ones_like(du)],2))
@@ -387,14 +390,34 @@ def upper_arm(who,o,J):
         triceps=bell(length-.204,.063)*ramp(front,.23,-.75)
         biceps=bell(length-.188,.047)*ramp(front,.02,.77)
         lateral=bell(length-.242,.035)*bell(front,.58)
-        push=(.0043*triceps+.0055*biceps+.0027*lateral)*active
-        push+=.0023*bell(length-np.linalg.norm(elbow-upper),.023)*ramp(front,-.24,-.87)*ramp(rim,.088,.053)
+        push=(.0068*triceps+.008*biceps+.0042*lateral)*active
+        # The tendon narrows before the elbow. Keep two distinct bony
+        # epicondyles and the olecranon on the back of the joint.
+        hinge=length-np.linalg.norm(elbow-upper)
+        border=ramp(rim,.088,.053)
+        push+=border*(.0048*bell(hinge,.019)*ramp(front,-.24,-.87)
+                      +.0037*bell(hinge+.006,.016)*bell(front,.38)
+                      -.0026*bell(hinge+.030,.019)*ramp(front,-.3,.8))
         # The folded return is fixed to the sleeve even for the short cut.
         a,b=np.unique(np.sort(t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1),axis=0,return_counts=True)
         boundary=np.unique(a[b==1])
         fade=ramp(cKDTree(q[boundary]).query(q)[0],.001,.035)
         q+=direction*(push*fade*(1 if who=='leo' else .68))[:,None]
-        guard+=active*fade
+        # The radial ridge winds from the lateral elbow toward the thumb.
+        # Separate the extensor and flexor masses instead of scaling rings.
+        distal=unit(wrist-elbow)
+        radial=unit(np.cross(distal,forward))*(1 if side=='_l' else -1)
+        along=(q-elbow)@distal
+        rel=q-elbow-np.outer(along,distal)
+        outward=unit(rel)
+        flank=outward@radial
+        anterior=outward@forward
+        region=ramp(np.linalg.norm(rel,axis=1),.081,.054)*ramp(along,-.004,.027)*ramp(along,.223,.173)
+        mass=.0042*bell(along-.076,.060)*(.70+.36*anterior)
+        mass+=.0032*bell(along-.088,.074)*bell(flank-.70+2.4*along,.38)
+        mass-=.0021*bell(along-.156,.049)*(.85+.42*flank)
+        q+=outward*(mass*region*fade*(1 if who=='leo' else .65))[:,None]
+        guard+=np.maximum(active,region)*fade
     for _ in range(2):
         n=normals(q,t)
         q+=n*(.38*guard*((smooth(q,t)-q)*n).sum(1))[:,None]

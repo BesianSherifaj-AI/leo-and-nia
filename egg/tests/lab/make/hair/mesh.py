@@ -32,6 +32,13 @@ def surface(path, role):
                 continue
             if 'indices' in p:
                 points = array(p['attributes']['POSITION'], 3).astype(float)*1000
+                # Query the posed shirt in the unscaled head frame. Only
+                # the head offset is relative to the upper chest.
+                fit=scene['scenes'][scene.get('scene',0)].get('extras',{}).get('fit')
+                if role=='shirt' and fit:
+                    pivot=np.array(fit['pivot'])*1000
+                    points[:,1]+=1000*fit['headDrop']
+                    points=pivot+(points-pivot)/fit['headScale']
                 choices.append((points, array(p['indices'], 1).reshape(-1, 3)))
     if not choices:
         raise ValueError(f'{path} has no {role} material. Supply --material with the new skin material name.')

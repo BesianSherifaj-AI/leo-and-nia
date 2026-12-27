@@ -263,7 +263,7 @@ def top(who, parts, joints):
     # Replace the coarse sleeve ends with turned fabric. Both sides of a
     # skin/clothing seam use exactly the same positions and skinning weights.
     length = .180 if leo else .150
-    radius = .048 if leo else .041
+    radius = .046 if leo else .041
     cuffs = []
     for side, sign in [('l', 1), ('r', -1)]:
         sh, el = joints['upperarm_'+side], joints['lowerarm_'+side]
@@ -418,7 +418,7 @@ def top(who, parts, joints):
         f *= ramp(np.linalg.norm(radial,axis=1),.099,.070)
         f *= ramp(along,length-.018,length-.026)
         f[pinned]=0
-        r = radius+.006*ramp(along,length-.018,.071)
+        r = radius+.009*ramp(along,length-.018,.071)
         shirt['p'] += f[:,None]*(unit(radial)*r[:,None]-radial)
         for name,weights in shirt['w'].items():
             target = .78 if name=='upperarm_'+side else .22 if name=='soft_upperarm_'+side else 0
@@ -601,8 +601,8 @@ def outfits(who, parts, joints, fitted=False):
         # Move the exposed arm edge with the cuff. Taper the change to zero
         # before both the elbow flexion zone and the shoulder cap.
         length = .180 if leo else .150
-        reach = ({'casual':.167,'sporty':.151,'evening':.246} if leo else
-                 {'casual':.122,'sporty':.134,'evening':.228})[cut]
+        reach = ({'casual':.184,'sporty':.146,'evening':.246} if leo else
+                 {'casual':.161,'sporty':.128,'evening':.228})[cut]
         # Preserve room above the joint for the rounded biceps to taper.
         if fitted and cut=='evening':reach=.214 if leo else .200
         for side in 'lr':

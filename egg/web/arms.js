@@ -22,7 +22,7 @@ function fingers(body,key,sign,f,n,palm){
   const local=vec(),aim=vec(),bow=vec(),dir=vec(),basis=vec(),q=quat(),parent=quat(),turn=quat()
   // Pad centre on the distal phalanx. A rig can give a measured point,
   // otherwise use the final link as a scale for the remaining fingertip.
-  function press(d,goal,handQ,centre,scale){
+  function press(d,goal,handQ,centre,scale,radial=false){
     const [base]=d.joints
     const {lengths,axes}=d
     local.copy(goal).sub(centre).applyQuaternion(q.copy(handQ).invert()).divideScalar(scale)
@@ -36,7 +36,11 @@ function fingers(body,key,sign,f,n,palm){
     const lead=Math.atan2(e*Math.sin(flex),c+e*Math.cos(flex))
     const dist=clamp(l,Math.abs(a-b)+.0001,a+b-.0001)
     aim.copy(local).normalize()
-    bow.copy(n).negate().addScaledVector(aim,n.dot(aim))
+    // The thumb opens beside the palm. Bending it over the back of the
+    // hand like an index finger pinches the web on the space bar.
+    if(radial)bow.copy(across).multiplyScalar(sign).addScaledVector(n,-.12)
+    else bow.copy(n).negate()
+    bow.addScaledVector(aim,-bow.dot(aim))
     if(bow.lengthSq()<1e-6)return
     bow.normalize()
     const along=(a*a-b*b+dist*dist)/(2*dist),depth=Math.sqrt(Math.max(0,a*a-along*along))
@@ -82,7 +86,8 @@ function fingers(body,key,sign,f,n,palm){
     const pad=marker(body.marks?.[name.toLowerCase()+'Tip'+key],vec().set(0,rest[ids[2]].p.length()*.73,0))
     const axes=[rest[ids[1]].p.clone(),rest[ids[2]].p.clone(),pad],lengths=axes.map(v=>v.length())
     for(const axis of axes)axis.normalize()
-    digits.push({joints,axes,lengths,name,field:name.toLowerCase(),index:['Thumb','Index','Middle','Ring','Pinky'].indexOf(name),spread,relaxed})
+    digits.push({joints,axes,lengths,name,field:name.toLowerCase(),index:['Thumb','Index','Middle','Ring','Pinky'].indexOf(name),
+      spread,relaxed,lastCurl:-1,lastSpread:-1})
   }
   const side=sign>0?'right':'left'
   return (motor,j,held,handQ,centre,scale)=>{
@@ -93,9 +98,14 @@ function fingers(body,key,sign,f,n,palm){
       const override=motor?.fingers?.[d.field]??motor?.fingers?.[d.index]
       const pad=motor?.pads?.[d.field]??motor?.nib?.pads?.[d.field]??motor?.hover?.[d.field]
       const c=clamp(override??motor?.curl?.[d.field]??grip?.curl[d.index]??(angle==null?d.relaxed:angle/90))
+      // These local rotations travel with the wrist. World-space contacts
+      // must solve every frame and invalidate the first free pose after lift.
+      if(!pad&&d.lastCurl===c&&d.lastSpread===spread)continue
+      d.lastCurl=pad?-1:c
+      d.lastSpread=spread
       if(d.name==='Thumb'){
         for(const a of d.joints)a.bone.quaternion.copy(a.q).slerp(a.open,spread).slerp(a.closed,c)
-        if(pad)press(d,pad,handQ,centre,scale)
+        if(pad)press(d,pad,handQ,centre,scale,motor.keyNormal?.y===-1)
         continue
       }
       const [base,mid,tip]=d.joints
@@ -115,6 +125,7 @@ function makeArm(body,side,sign){
   const clav=bones['clavicle'+k],upper=bones['upperarm'+k],lower=bones['lowerarm'+k],hand=bones['hand'+k]
   if(!clav||!upper||!lower||!hand)return ()=>{}
   const collar=rest[clav.name],shoulder=rest[upper.name].p,elbow=rest[lower.name].p,wrist=rest[hand.name].p
+  const broad=body.who==='leo'&&body.model?.userData.fit
   const middle=rest['middle_01'+k]?.p??vec().set(0,.10,0)
   const palm=marker(marks?.['palm'+k],middle.clone().multiplyScalar(.5))
   const radial=rest['index_01'+k]?.p.clone().sub(rest['pinky_01'+k]?.p??vec())??vec().set(1,0,0)
@@ -196,9 +207,12 @@ function makeArm(body,side,sign){
     // The shoulder girdle settles under a hanging arm. Release that depression
     // progressively on the way up, including when a working hand takes over.
     const hang=clamp((-axis.y-.22)/.30),relax=clamp(p.motor?.pose?.relax??p.posture?.relax??.62)
+    // Support the shoulder at the clavicle. A reach owns the whole girdle.
+    const support=broad&&!j?.[side+'Wrist']&&!j?.torsoYaw?hang*resting*(1-swing)*(p.motor?.pose?.stance||0):0
+    base.addScaledVector(right,.005*support*scale)
     clavDir.copy(unit).multiplyScalar(width).addScaledVector(back,-scale*.10*clamp(-axis.dot(back),-.08,.52))
     clavDir.addScaledVector(back,-scale*.009*hang*relax)
-    clavDir.y+=scale*(.078*clamp(axis.y+.25,0,.80)-(.005+.019*relax)*hang)
+    clavDir.y+=scale*(.078*clamp(axis.y+.25,0,.80)-(.005+.019*relax)*hang+.005*support)
     if(motor?.prepare)clavDir.addScaledVector(back,-motor.prepare*scale)
     clavDir.normalize()
     socket.copy(base).addScaledVector(clavDir,width)
@@ -209,6 +223,13 @@ function makeArm(body,side,sign){
     else{
       const twist=(j?.[side+'Wrist']||0)*rad
       palmN.copy(right).multiplyScalar(-Math.cos(twist)).setY(-Math.sin(twist))
+    }
+    // In a loose hang the thumbs lead slightly. A wrist command, a
+    // support or any working grip owns the whole orientation immediately.
+    const loose=resting*hang*(1-swing)*relax
+    if(loose&&!j?.[side+'Wrist']&&!motor?.support&&!motor?.keyed&&!motor?.nib){
+      palmN.addScaledVector(back,.44*loose).normalize()
+      handDir.addScaledVector(back,.19*loose).normalize()
     }
     // Project the forearm into the palm plane. At an end-on reach a palm facing
     // forward favours fingers up, a palm facing across the body favours forward.
@@ -256,7 +277,8 @@ function makeArm(body,side,sign){
     const extra=glide.length()-a-b+.002*scale,range=(.004+.074*clamp((p.crouch||0)/.085))*scale
     const shift=extra>range?Math.min(extra,.115*scale):Math.max(0,extra+range)**2/(4*range)
     glide.normalize().multiplyScalar(shift);socket.add(glide)
-    clav.position.copy(glide).applyQuaternion(inv.copy(parentQ).invert()).divideScalar(scale).add(collar.p)
+    clav.position.copy(glide).addScaledVector(right,.005*support*scale)
+      .applyQuaternion(inv.copy(parentQ).invert()).divideScalar(scale).add(collar.p)
     clavQ.premultiply(spin.setFromUnitVectors(unit,clavDir))
     clav.quaternion.copy(inv).multiply(clavQ)
     solve(goal,b);lastPole.copy(pole)
@@ -295,7 +317,7 @@ function makeArm(body,side,sign){
 const halfTurn=Math.PI-.35
 function unwrap(angle,previous){
   const d=angle-previous
-  const next=previous+Math.atan2(Math.sin(d),Math.cos(d))
+  const next=Math.abs(d)<Math.PI?angle:previous+Math.atan2(Math.sin(d),Math.cos(d))
   return Math.abs(next)>2*halfTurn?next-Math.sign(next)*2*Math.PI:next
 }
 // Repeated turns cannot wind up the skin indefinitely. Ease a full revolution

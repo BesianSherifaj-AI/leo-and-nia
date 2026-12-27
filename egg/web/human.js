@@ -5,7 +5,7 @@ import {clone} from './vendor/SkeletonUtils.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 
-const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=31
+const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=33
 let tones
 const skins=new Set(['head','neck','arms','skin','nails','collarskin'])
 const hair=new Set(['hairshort','hairlong','hair','lash','brow'])
@@ -307,8 +307,8 @@ function surface(src,far,folds,up,scalp){
 }
 
 const outfits={
-  sporty:{leo:'#3053a1',nia:'#207e79',pants:'#263040',shoes:'#f6faff',roughness:.90},
-  evening:{leo:'#164333',nia:'#8c2344',pants:'#1b1b2c',shoes:'#50423c',roughness:.92}
+  sporty:{leo:'#3053a1',nia:'#207e79',pants:'#41536b',shoes:'#f6faff',roughness:.90},
+  evening:{leo:'#164333',nia:'#8c2344',pants:'#3e4154',shoes:'#50423c',roughness:.92}
 }
 function tint(m,look,who){
   const role=roleOf(m)
@@ -329,7 +329,7 @@ function tint(m,look,who){
     const original=look[role]===defaults[role]
     const jersey=who==='leo'?'#275348':'#a12e38'
     m.color.set(role==='shirt'&&original&&!preset?jersey:chosen)
-    if(!preset&&role==='pants'&&look.pants===defaults.pants)m.color.multiplyScalar(who==='nia'?1.46:1.35)
+    if(!preset&&role==='pants'&&look.pants===defaults.pants)m.color.multiplyScalar(who==='nia'?1.52:2.02)
     if(m.userData.tailored)m.userData.tailored.value=Number(!!preset)
     if(m.userData.sport)m.userData.sport.value=Number(look.outfit==='sporty')
     m.roughness=role==='shirt'?(preset?.roughness??.91):.89
@@ -457,7 +457,9 @@ function ribClearance(bones,skeletons,who,parts){
   const spine=bones.spine_02,bind=spine.matrixWorld.clone().setPosition(0,0,0).invert()
   const chest=new T.Matrix4(),toChest=new T.Matrix4(),turn=new T.Matrix4(),work=new T.Matrix4()
   const a=new T.Vector3(),b=a.clone(),axis=a.clone(),out=a.clone(),normal=a.clone(),pivot=a.clone()
-  const radius=who==='nia'?.228:.236
+  const radius=who==='nia'?.209:.235
+  const shirt=parts.find(p=>!p.far&&p.role==='shirt')?.o
+  const raglan=shirt?.morphTargetDictionary?.outfit_sporty
   const hand=a.clone(),leg=a.clone(),hip=a.clone(),probe=a.clone()
   const smooth=T.MathUtils.smoothstep
   function pressure(name){
@@ -513,6 +515,7 @@ function ribClearance(bones,skeletons,who,parts){
   }
   function arm(key,sign){
     const shoulder=bones['upperarm'+key],elbow=bones['lowerarm'+key],wrist=bones['hand'+key]
+    const straight=wrist.quaternion.clone()
     const thigh=bones['thigh'+key],knee=bones['calf'+key]
     const skin=palette(key,['upperarm','upperarm_twist','soft_upperarm','hinge_elbow','lowerarm','lowerarm_twist'])
     const ribs=pressure('ribs'+key),front=pressure('dimple'+key),flank=pressure('flank'+key)
@@ -533,8 +536,13 @@ function ribClearance(bones,skeletons,who,parts){
         (1-smooth(Math.abs(b.y),.18,.345))*(1-smooth(side,.088,.193))
       // A bent arm broadens above the elbow as the forearm lifts.
       const flex=.010*smooth(hand.y-b.y,.012,.096)
-      const depth=radius-side+flex+(who==='nia'?.023:.008)
-      ribs(near*(1-cross)*smooth(depth,-.002,.027))
+      const depth=radius-side+flex+(who==='nia'?.016:.015)
+      // A hanging forearm has room below the sleeve. Save the deep rib
+      // fold for a raised hand, where the elbow bunches the side panel.
+      // The closer sport armhole needs the full allowance at the axilla.
+      const hang=smooth(b.y-hand.y,.19,.256)*(1-(shirt?.morphTargetInfluences?.[raglan]||0))
+        *smooth(Math.abs(wrist.quaternion.dot(straight)),.80,.95)
+      ribs(near*(1-cross)*smooth(depth,-.002,.027)*(1-(who==='leo'?.44:.23)*hang))
       front(cross*(1-smooth(-b.z,.17,.26)))
       let overlap=Math.max(0,radius-side)*near
       if(hand.y<.07&&side>.068){
@@ -707,6 +715,34 @@ function alignPrograms(o){
   while(weights.length<count)weights.push(0)
 }
 
+// Both portraits and the archived throat share the same inverse bind matrices.
+// Fit the live rest skeleton once, before recording the IK lengths. The hands
+// and soles keep their original local landmarks and their world targets.
+export function fitStature(model,fit){
+  if(!fit?.thigh)return
+  function raise(name,metres){
+    const bone=model.getObjectByName(name)
+    const inv=bone.parent.getWorldQuaternion(new T.Quaternion()).invert()
+    bone.position.add(new T.Vector3(0,metres,0).applyQuaternion(inv))
+  }
+  raise('pelvis',fit.thigh+fit.shin)
+  for(const id of ['01','02','03'])raise('spine_'+id,fit.vertebra)
+  for(const side of ['_l','_r']){
+    raise('calf'+side,-fit.thigh)
+    raise('foot'+side,-fit.shin)
+    for(const [part,add] of [['lowerarm',fit.upperArm],['hand',fit.forearm]]){
+      const p=model.getObjectByName(part+side).position
+      p.setLength(p.length()+add)
+    }
+    // These half-angle helpers are siblings of the joints they support.
+    // A displaced pivot makes a sharp notch on the inside of a bent limb.
+    for(const [helper,joint] of [['elbow','lowerarm'],['wrist','hand'],['knee','calf']]){
+      const pivot=model.getObjectByName('hinge_'+helper+side)
+      pivot.position.copy(model.getObjectByName(joint+side).position)
+    }
+  }
+}
+
 export async function loadHuman(who,look={},options={}){
   const {quality='high',from=base}=options,release=[]
   const url=String(from).replace(/\/?$/,'/')+who+'.glb?v='+revision
@@ -726,7 +762,10 @@ export async function loadHuman(who,look={},options={}){
   // The eye bones and the hair chains inherit this once. Skin weights
   // fade the change into the neck without moving the collar or shoulders.
   const skull=model.getObjectByName('head')
-  const headScale=who==='nia'?1.16:1.012,headDrop=who==='nia'?.012:.003
+  const fit=model.userData.fit
+  fitStature(model,fit)
+  const headScale=fit?.headScale??(who==='nia'?1.16:1.012)
+  const headDrop=fit?.headDrop??(who==='nia'?.012:.003)
   if(skull){
     skull.scale.setScalar(headScale)
     skull.position.add(new T.Vector3(0,-headDrop,0).applyQuaternion(skull.parent.getWorldQuaternion(new T.Quaternion()).invert()))
@@ -739,7 +778,9 @@ export async function loadHuman(who,look={},options={}){
   model.traverse(o=>{
     if(o.isBone){
       bones[o.name]=o
-      rest[o.name]={p:o.position.clone(),q:o.quaternion.clone(),scale:o.scale.clone(),at:root.worldToLocal(o.getWorldPosition(new T.Vector3()))}
+      // The freshly created root is identity and the entire hierarchy is
+      // already current. Avoid two ancestor walks per joint on arrival.
+      rest[o.name]={p:o.position.clone(),q:o.quaternion.clone(),scale:o.scale.clone(),at:new T.Vector3().setFromMatrixPosition(o.matrixWorld)}
     }
   })
   const first=model.getObjectByProperty('isSkinnedMesh',true)

@@ -69,13 +69,14 @@ def weights(o,ids):
     assert (w.sum(1)>1.e-8).all(), 'unweighted points'
     return order[ix].astype('u1'),(w/w.sum(1,keepdims=True)).astype('<f4')
 
-def export(path,who,joints,frames,parents,parts,far,maps,primary):
+def export(path,who,joints,frames,parents,parts,far,maps,primary,fit=None):
     f,marks=skeleton(joints,frames,parents,parts,who)
     names=list(f);ids={k:i for i,k in enumerate(names)}
     b=bytearray()
     g=dict(asset={'version':'2.0','generator':'Egg dressed character tools'},scene=0,
            scenes=[dict(name=who,nodes=[ids['Root']],extras={'marks':marks})],
            nodes=[],skins=[],materials=[],meshes=[],accessors=[],bufferViews=[],buffers=[])
+    if fit:g['scenes'][0]['extras']['fit']=fit
     def push(table,v):
         array=g.setdefault(table,[]);array.append(v);return len(array)-1
     def view(a):

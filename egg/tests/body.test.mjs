@@ -11,6 +11,8 @@ import {createWorld,snapPose,enqueue,tick} from '../web/engine.js'
 import {createMotion} from '../web/motion.js'
 import {createSoft} from '../web/soft.js'
 import {clothing,contacts} from './lab/measure.mjs'
+import * as engine from '../web/engine.js'
+import setup from './lab/outfit-review.mjs'
 
 const request=globalThis.fetch
 globalThis.self=globalThis
@@ -25,6 +27,97 @@ globalThis.fetch=async r=>{
 
 const fallback={createHead:null,createHair:null,skinMaterial:null}
 const find=(b,n)=>b.meshes.find(m=>m.name===n)
+test('desk and piano contacts use the actual fingertip markers on both fitted rigs',async()=>{
+  for(const name of ['Leo','Nia']){
+    const b=await loadHuman(name.toLowerCase(),{},{createHair:null})
+    try{
+      const motion=createMotion(b)
+      for(const fit of ['typing','mouse','key','typing&standing','mouse&standing','key&standing','piano']){
+        const s=createWorld(),p=s.people[name],report={}
+        const query=new URLSearchParams('who='+name+'&fit='+fit)
+        setup(s,{query,engine,report})
+        const desk=fit!=='piano',standing=query.has('standing')
+        assert.equal(p.motor.instrument,!desk?'piano':standing&&!p.action?.standing?'keyboard':'desk')
+        if(desk)assert.equal(p.seated==='computer',!standing)
+        motion.update(p,{s,name,dt:1/60,t:s.time,alive:true})
+        b.root.updateMatrixWorld(true)
+        if(standing){
+          assert.equal(p.motor.stool,0)
+          assert.ok(b.bones.pelvis.getWorldPosition(b.root.position.clone()).y>.87)
+          for(const foot of Object.values(p.feet))assert.ok(Math.abs(foot.y)<.002)
+        }
+        let count=0
+        for(const [side,suffix] of [['left','_l'],['right','_r']]){
+          const v=b.root.position.clone(),hand=b.bones['hand'+suffix]
+          const h=p.motor[side],label=name+' '+fit+' '+side
+          assert.ok(v.fromArray(b.marks['palmNormal'+suffix]).transformDirection(hand.matrixWorld).y<-.94,label)
+          if(desk)assert.ok(hand.getWorldPosition(v).y<(standing?.840:.827),label+' wrist')
+          for(const [digit,pad] of Object.entries(h.pads)){
+            const tip=b.bones[digit+'_03'+suffix]
+            const mark=b.marks[digit+'Tip'+suffix]
+            if(mark)v.fromArray(mark)
+            else v.set(0,tip.position.length()*.73,0)
+            const error=v.applyMatrix4(tip.matrixWorld).distanceTo(pad)
+            assert.ok(error<.002,label+' '+digit+' '+error)
+            count++
+          }
+        }
+        assert.equal(count,fit.startsWith('mouse')||!desk?2:1)
+      }
+    }finally{b.dispose()}
+  }
+})
+test('the live dressed silhouettes keep adult proportions and a soft elbow at rest',async()=>{
+  for(const name of ['Leo','Nia']){
+    const leo=name==='Leo',s=createWorld(),p=s.people[name],dt=1/60
+    for(const [k,q] of Object.entries(s.people))if(k!==name)q.away=true
+    Object.assign(p,{x:0,z:2,yaw:0})
+    snapPose(s,name)
+    const b=await loadHuman(name.toLowerCase(),{},{createHair:null})
+    try{
+      const motion=createMotion(b),soft=createSoft(b,{firm:leo})
+      function frame(){
+        tick(s,dt)
+        const info={s,name,t:s.time,dt,alive:true}
+        motion.update(p,info)
+        soft.update(dt,p,info)
+        b.root.updateMatrixWorld(true)
+        return b.bones.pelvis.getWorldPosition(b.root.position.clone()).y
+      }
+      for(let i=0;i<63;i++)frame()
+      const v=b.root.position.clone()
+      function bounds(role,level){
+        const m=find(b,'Near_'+role)
+        let lo=Infinity,hi=-Infinity
+        for(let i=0;i<m.geometry.attributes.position.count;i++){
+          m.getVertexPosition(i,v).applyMatrix4(m.matrixWorld)
+          if(level&&Math.abs(v.y-level)>.009)continue
+          const a=level?v.x:v.y
+          lo=Math.min(lo,a);hi=Math.max(hi,a)
+        }
+        return [lo,hi]
+      }
+      const crown=bounds('Scalp')[1],chin=bounds('Head')[0]
+      assert.ok(Math.abs(crown-(leo?1.80:1.68))<.015,name+' stature '+crown)
+      const ratio=crown/(crown-chin)
+      assert.ok(Math.abs(ratio-(leo?7.5:7.4))<.22,name+' heads '+ratio)
+      const [left,right]=bounds('Shirt',leo?1.13:1.08)
+      assert.ok(Math.abs(right-left-(leo?.32:.27))<.021,name+' waist '+(right-left))
+      const at=k=>b.bones[k+'_r'].getWorldPosition(v.clone())
+      const elbow=at('lowerarm'),lower=at('hand').sub(elbow)
+      const degrees=elbow.sub(at('upperarm')).angleTo(lower)*180/Math.PI
+      assert.ok(degrees>=10&&degrees<=20,name+' elbow '+degrees)
+      for(const op of ['sitdown','getup']){
+        const y=frame()
+        enqueue(s,name,[{op}])
+        const start=frame()
+        assert.equal(p.action?.op,op)
+        assert.ok(Math.abs(start-y)<.012,name+' hip jump on '+op)
+        if(op==='sitdown')for(let i=0;i<60;i++)frame()
+      }
+    }finally{b.dispose()}
+  }
+})
 test('knit, denim and independent finger tension survive outfit changes',async()=>{
   for(const who of ['leo','nia']){
     const b=await loadHuman(who,{},{createHair:null})

@@ -72,7 +72,9 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
   // Reserve a per-person share of the close pair budget for whiskers,
   // the lining and both shadow passes, even for two long-haired beards.
   const limit=beard>2?(style==='bun'?9400:long?6190:10600):10600
-  const count=facial?9000:Math.min(long?7350:10600,limit)
+  // A short crop exposes its roots from above. Distribute the spare
+  // un-bearded budget across the gaps between neighbouring curls.
+  const count=facial?9000:style==='short'&&beard<=2?13400:Math.min(long?7350:10600,limit)
   const clusters=facial?55:long?136:style==='cap'?145:165
   const strands=low?0:count,random01=random(93251+seed),rand=()=>random01()*2-1
   // Shuffle once, then add one child per guide per pass. A prefix is a
@@ -94,23 +96,27 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
     const part=long&&xyz[root+1]>1680&&Math.abs(xyz[root])<900
     // A chord lies inside the curved skull. Compensate for the greater
     // spacing between the rear rows without burying the short nape.
-    const rear=1.016+.017*clamp((xyz[root+1]+1050)/920,0,1)
+    const rear=1.024+.009*clamp((xyz[root+1]+1150)/990,0,1)
     const liftScale=back?rear:part?(xyz[root+2]<800?1.022:1.011):i<1920?1.020:1.012
     for(let c=0;c<3;c++){
       const p=xyz[root+c],lift=xyz[root+3+c]-p
       scalp[i+c]=(p*liftScale+.018*lift)/32000
     }
   }
-  const spread=facial?1.58:long?4.9:4.4
+  const spread=facial?1.58:long?4.0:4.25
   const stroke=new Float32Array(k*3),curve=new Float32Array(k*3),clumps=[]
   for(let i=0;i<n;i++)if(!(info[i*4]&1)&&i>=768&&!facial)clumps.push(i)
+  // Space a bounded number of wisps through the shuffled prefix. They
+  // leave a lock over its last few millimetres and never form a shell.
+  let wisps=0
   for(let i=0;i<strands+clusters;i++){
     const shell=i<clusters,idx=shell&&!facial?clumps[Math.floor(random01()*clumps.length)]:order[(i+clusters)%order.length]
     const root=idx*k*3,flags=facial?0:info[idx*4],baby=flags&1
-    const neck=!long&&!facial&&xyz[root+2]<-960?clamp((-xyz[root+1]-465)/1390,0,1):0
+    const neck=style==='short'&&xyz[root+2]<-960?clamp((-xyz[root+1]-465)/1390,0,1):0
     const nape=neck>.42
     const trim=nape||(!long&&!facial&&xyz[root+1]<520&&Math.abs(xyz[root])>1580)
-    const loose=!shell&&!facial&&!trim&&!baby&&random01()<((flags&2)?.43:.034)
+    const loose=!shell&&!facial&&!trim&&!baby&&wisps*strands<(i-clusters+1)*96
+    if(loose)wisps++
     const rim=facial?1:info[idx*4+2]/255
     const theta=rand()*Math.PI,radius=shell?0:Math.sqrt(random01())*spread*(trim?.80:.52+.48*rim)
     const r=Math.cos(theta)*radius,s=Math.sin(theta)*radius
@@ -119,17 +125,17 @@ export function grow(groom,{style,seed=0,low=false,beard=0}){
     const norm=Math.hypot(nx,ny,nz)||1,flat=Math.hypot(nx,nz)||1
     const dx=r*nz/flat-s*nx*ny/(flat*norm),dy=s*flat/norm,dz=-r*nx/flat-s*ny*nz/(flat*norm)
     const fine=(idx%9)*2.4,phase=rand()*3.14
-    const frizz=shell?0:loose?1.45:facial?.42:(.37+random01()*.52)*(trim||baby?.48:1)
+    const frizz=shell?0:loose?1.22:facial?.42:(.35+random01()*.45)*(trim||baby?.48:1)
     // Lift just a short curved section away from the mass, not a parallel
     // copy of a whole guide. Save the fine taper for the exposed tip.
-    const bend=loose?3+random01()*10:0
+    const bend=loose?3+random01()*7:0
     const peel=loose?.22+random01()*.76:1
     const length=facial?clamp(beard/14,.20,info[idx*4]?.96:1.43):1
-    const end=shell?.965:loose?peel:nape?.94-random01()*.30:1-random01()*(long?.046:.112)
+    const end=shell?.965:loose?peel:nape?.89-random01()*.33:1-random01()*(long?.046:.112)
     const gain=facial?.58:info[idx*4+1]/255
     attr[4*i]=baby?144:links[idx]
     attr[4*i+1]=clamp(65+gain*119+rand()*17+(baby||loose?42:0)+(i%31===7?21:0),0,255)
-    attr[4*i+2]=shell?Math.floor(random01()*256):clamp((facial?167:baby?82:loose?63:190-86*neck)+rand()*23,20,255)
+    attr[4*i+2]=shell?Math.floor(random01()*256):clamp((facial?167:baby?90:loose?41:190-78*neck)+rand()*23,20,255)
     attr[4*i+3]=facial?128:(flags&4?128:0)+Math.floor(info[idx*4+2]/2)
     for(let l=0;l<k;l++){
       const t=l/(k-1),u=t*end*(k-1),a=Math.floor(u),b=Math.min(k-1,a+1)

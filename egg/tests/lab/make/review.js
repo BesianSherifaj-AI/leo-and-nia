@@ -86,12 +86,13 @@ for(const [s,sign] of [['l',-1],['r',1]]){
 if(pose==='crouch')bend('spine_01',V(1,0,0),-23*t)
 if(pose==='turn')bend('head',up,42*t)
 if(pose==='engine'){
-  const {createWorld,snapPose}=await import('../../../web/engine.js')
+  const {createWorld,snapPose,tick}=await import('../../../web/engine.js')
   const {createMotion}=await import('../../../web/motion.js')
   const {createSoft}=await import('../../../web/soft.js')
   const name=who==='leo'?'Leo':'Nia',s=createWorld(),p=s.people[name]
   Object.assign(p,{x:0,z:2,yaw:0})
   snapPose(s,name)
+  for(let i=0;i<+get('ticks',0);i++)tick(s,1/60)
   const info={s,name,t:0,dt:0,alive:false}
   createMotion(body).update(p,info)
   createSoft(body,{firm:who==='leo'}).update(0,p,info)
@@ -141,13 +142,18 @@ if(cam==='palm'||cam==='nails'){
 }else camera.position.copy(target).addScaledVector(V(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),-Math.cos(angle)*Math.cos(pitch)),distance)
 camera.lookAt(target)
 if(query.has('mask')){
+  // A solid override bypasses strand shaders and draws their whole guide
+  // cards. Use the portrait scalp for a measurable crown instead.
+  for(const o of body.meshes)if(/hair|whisker|strand/i.test(o.name))o.visible=false
   scene.background=new T.Color(0xffffff)
   scene.overrideMaterial=new T.MeshBasicMaterial({color:0,side:T.DoubleSide})
   gl.render(scene,camera)
 }else if(picture){
-  const hour=({day:10,warm:17.5,night:23})[get('light','day')]
+  const hour=+get('hour',({day:15,warm:17.5,night:20.5})[get('light','day')])
   picture.light.set({s:{sky:{hour,weather:'clear'}},focus:target})
   picture.resize(innerWidth,innerHeight,1)
+  picture.render(scene,camera,0)
+  await picture.settled()
   picture.render(scene,camera,0)
 }else gl.render(scene,camera)
 window.review={body,gl,scene,camera,mark}

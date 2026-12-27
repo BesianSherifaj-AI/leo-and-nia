@@ -5,7 +5,7 @@ export const fibreVertex=`
 #include <shadowmap_pars_vertex>
 uniform highp isampler2D paths;
 uniform sampler2D offsets;
-uniform float pixels, widthScale, fullness, sampleEnd;
+uniform float pixels, widthScale, fullness, simplified, sampleEnd;
 uniform int knots, first;
 #ifdef DRAPED
 uniform mat4 inChest,fromChest;
@@ -60,7 +60,7 @@ vec3 octa(int bits){
 }
 void main(){
   #if defined(UNDERCOAT) && !defined(HAIR_DEPTH)
-    // Close to the camera the inner locks only cast shadows.
+    // Hidden inner layers still cast shadows.
     if(fullness<.001){gl_Position=vec4(2.,2.,2.,1.);return;}
   #endif
   float t=position.y;
@@ -111,11 +111,27 @@ void main(){
       // Keep the wide interior ribbons from stamping a block on the
       // forehead as they appear at room distance or cast on the brow.
       float brow=smoothstep(.012,.06,p.z)*smoothstep(-.04,.04,p.y);
+      #ifndef HAIR_DEPTH
+        // When the detail layer is gone the short front locks and the
+        // temples must cover the lining as well as the crown.
+        brow*=1.-.83*simplified;
+      #endif
+      #ifdef CROP
+        // Crop the coarse interior to the densely covered crown. The
+        // lower taper and brow are already supported by the lining.
+        float crown=smoothstep(-.026,.036,p.y);
+        #ifndef HAIR_DEPTH
+          crown=mix(crown,smoothstep(-.062,-.012,p.y),simplified);
+        #endif
+        radius*=mix(.18,.87,crown)*(1.-.74*brow);
+        coverage*=crown*(1.-.96*brow);
+      #endif
       #if defined(HAIR_DEPTH) && defined(DRAPED)
         radius*=1.-.78*brow;
         viewPos=(modelViewMatrix*vec4(p*(1.-.11*brow),1.)).xyz;
       #elif !defined(HAIR_DEPTH)
-        radius*=1.-.73*brow;
+        radius*=1.-.87*brow;
+        coverage*=1.-.91*brow;
         viewPos=(modelViewMatrix*vec4(p*(1.-.05*brow),1.)).xyz;
       #endif
     #endif
@@ -124,7 +140,7 @@ void main(){
     #ifdef BEARD
       float width=.000077*(.62+.63*fiber.z/255.);
     #elif defined(CROP)
-      float width=mix(.000065,.00030,fine);
+      float width=mix(.000065,.000355,fine);
     #else
       float width=mix(.000065,.00037,fine);
     #endif
@@ -143,12 +159,23 @@ void main(){
       // Keep a populated core behind the soft filter as the projected
       // fibres get smaller. The fine hairline and tips retain their taper.
       float dense=smoothstep(95.,163.,fiber.z);
-      coverage=max(coverage,.91*dense*fade*mix(.20,1.,hairline));
+      coverage=max(coverage,.97*dense*fade*mix(.20,1.,hairline));
       coverage*=mix(.24+.61*hairline,1.,smoothstep(0.,.064,t));
       coverage*=mix(.37,1.,hairline+emerge*(1.-hairline));
+      // Secondary fibres emerge gradually from the skin. Shared MSAA
+      // masks make a row of equally dark roots look like a dotted line.
+      coverage*=mix(.28,1.,smoothstep(.0,.11,t)+hairline*(1.-smoothstep(.0,.11,t)));
     #endif
     coverage*=smoothstep(0.,min(192.,sampleEnd*.25+.01),sampleEnd-float(gl_InstanceID));
-    radius=(.72+.41*diameter)*px/scale;
+    radius=(.76+.47*diameter)*px/scale;
+    #ifdef CROP
+      float nape=smoothstep(.018,.067,-p.y)*smoothstep(.016,.074,-p.z);
+      coverage*=1.-.41*nape;
+      radius*=1.-.16*nape;
+    #endif
+    #ifndef BEARD
+      if(fiber.z<65.)coverage=min(.5,coverage*1.85);
+    #endif
     #ifdef BEARD
       coverage*=1.43;
     #endif
@@ -159,12 +186,12 @@ void main(){
   #if !defined(UNDERCOAT) && !defined(BEARD)
     // Grazing fibres need a finer outline than the locks in the interior.
     float grazing=smoothstep(.04,.38,abs(dot(N,V)));
-    coverage*=mix(.84,1.,grazing);
-    radius*=mix(.87,1.,grazing);
+    coverage*=mix(.96,1.,grazing);
+    radius*=mix(.95,1.,grazing);
     #ifdef DRAPED
       float outline=smoothstep(.097,.123,abs(p.x))*(1.-smoothstep(.07,.19,-p.y));
-      coverage*=1.-.46*outline;
-      radius*=1.-.23*outline;
+      coverage*=1.-.15*outline;
+      radius*=1.-.07*outline;
     #endif
   #endif
   vHair=vec4(fiber.y/255.,t,coverage,seed);
@@ -179,7 +206,7 @@ void main(){
   // sample must not also waste four shadow taps and all the light lobes.
   float value=.61+1.02*vHair.x;
   float depth=mix(.58,1.,smoothstep(.067,.119,vEdge.y));
-  float root=mix(.82,1.30,smoothstep(.0,.82,t));
+  float root=mix(.72,1.28,smoothstep(.0,.82,t));
   float pale=smoothstep(.055,.54,max(max(pigment.r,pigment.g),pigment.b));
   vec3 tint=pigment*mix(value*value,.62*value,pale)*root;
   tint*=mix(1.,.65+.35*smoothstep(.0,.42,t),pale);
@@ -217,7 +244,41 @@ void main(){
   #ifdef UNDERCOAT
     radiance*=.97;
   #endif
-  vLit=radiance*depth;
+  // Multiple internal reflections are absorbed fastest in dark hair.
+  // Keep the reflection from the cuticle nearly neutral.
+  float density=max(max(pigment.r,pigment.g),pigment.b);
+  float dark=1.-smoothstep(.044,.145,density);
+  float facing=max(0.,dot(V,N));
+  float chestnut=smoothstep(.014,.044,density);
+  float transmission=mix(.094,.386,chestnut);
+  vec3 dye=mix(vec3(1.,.47,.13),vec3(1.,.79,.54),chestnut);
+  vec3 absorption=mix(vec3(1.),dye*transmission,dark);
+  // A broad sky reflection sweeps over the curved banks and is broken
+  // up by the varying tilt of each lock. The inner roots stay dark.
+  vec3 H=normalize(V+vec3(-.65,.96,.18));
+  float ridge=dot(N,H)-.91+.095*dot(T,H);
+  float ribbon=exp(-6.*pow2(dot(T,H)-.12));
+  float bandLight=exp(-280.*ridge*ridge)*(.12+.88*ribbon);
+  #ifdef CROP
+    // Returning curls break the broad reflection into smaller arcs.
+    bandLight*=.12+2.18*exp(-980.*ridge*ridge)*(.36+.64*ribbon);
+  #endif
+  float exposed=smoothstep(.018,.16,t)*smoothstep(.02,.5,facing);
+  float bend=.3+.7*smoothstep(.012,.07,p.y);
+  vec3 reflection=sky*(.32+.092*seed)*bandLight*exposed*bend*mix(.115,1.,chestnut);
+  #ifdef DRAPED
+    // The crown reflects a broader patch of sky than the loose waves.
+    // Subdue its narrow white band while retaining the warm fibre colour.
+    reflection*=mix(vec3(1.),vec3(.39,.317,.264),smoothstep(.012,.089,p.y));
+    // A second, grazing sky reflection runs over the convex faces of
+    // each wave. Local tangent keeps the highlights attached in motion.
+    float bank=smoothstep(.015,.085,-p.z)*smoothstep(-.075,.045,-p.y);
+    float glancing=dot(T,normalize(V+vec3(-.42,.54,.28)));
+    float roll=exp(-24.*pow2(glancing-.08));
+    float turn=exp(-14.*pow2(dot(T,V)+.32));
+    reflection+=sky*vec3(1.,.88,.75)*bank*exposed*(.004+.069*roll+.024*turn)*(.50+.62*vHair.x);
+  #endif
+  vLit=(radiance*absorption+reflection*dark)*depth;
   #endif
 }`
 
