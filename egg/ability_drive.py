@@ -5,7 +5,8 @@ KINDS = ["electric", "offroad", "pickup", "sports", "van", "kart", "bicycle", "s
 
 
 def menu(context):
-    return SUMMARY + ("\n" + HELP if context.get("atVehicle") or context.get("riding") else "")
+    # The one-line summary stands in the shared list of abilities. The full text appears at a vehicle.
+    return "\n" + HELP if context.get("atVehicle") or context.get("riding") else ""
 
 
 def answer(c, add, one, number, some, rides, destinations):

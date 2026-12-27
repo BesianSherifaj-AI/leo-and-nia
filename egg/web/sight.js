@@ -1,9 +1,90 @@
-// Grounded sight assist for the Egg. A second pass uses the same camera and
-// opaque geometry as the resident JPEG. The nearest surface at each sample
-// writes its object ID. No labels are painted over the image sent to the model.
+// Worker photography and the legacy controller's separate ID pass. Labels
+// stay outside the scene so they cannot hide ink or identify a hidden object.
 import * as T from './vendor/three.module.min.js'
 
 const W=512,H=360,STRIDE=8 // Separate IDs enough to tolerate readback rounding.
+const rad=Math.PI/180
+export const verticalField=(horizontal,aspect=W/H)=>2*Math.atan(Math.tan(horizontal*rad/2)/aspect)/rad
+
+// One JPEG per decision. Both focal lengths are real projections from the
+// midpoint of the eye bones. A crop of the wide pixels cannot resolve print.
+export function eyeSheet(camera,request,draw){
+  const {view,optic}=request,around=view==='around',scope=view==='telescope'
+  const source=optic?({phone:'Phone lens',camera:'Camera',mirror:'Mirror'}[view]||''):''
+  const result=document.createElement('canvas')
+  const w=request.width||W,h=w*H/W,gap=6,band=scope?0:23
+  result.width=scope?w:w*2+gap;result.height=(around?2:1)*(h+band)
+  const ctx=result.getContext('2d',{alpha:false,willReadFrequently:true}),jobs=[]
+  ctx.fillStyle='#10191f';ctx.fillRect(0,0,result.width,result.height)
+  ctx.fillStyle='#f0f5f7';ctx.font='600 15px sans-serif'
+  const origin=camera.position.clone(),rotation=camera.rotation.clone(),{fov,near}=camera
+  const detail=Math.max(6,Math.min(88,request.field|| (view==='closer'?18:36)))
+  try{
+    for(let i=0;i<(scope?1:around?4:2);i++){
+      camera.rotation.copy(rotation)
+      if(around)camera.rotation.set(0,rotation.y-i*Math.PI/2,0,'YXZ')
+      if(optic){
+        camera.position.copy(optic)
+        camera.rotation.set(optic.pitch,-optic.yaw,0,'YXZ')
+        camera.near=optic.near||near
+      }
+      const field=around?90:i?detail:110
+      if(!scope)camera.fov=verticalField(Math.min(field,optic?.field*(i ? .52 : 1)||field),camera.aspect)
+      camera.updateProjectionMatrix()
+      camera.updateMatrixWorld()
+      const tile=draw(camera,i),x=i%2*(w+gap),y=Math.floor(i/2)*(h+band)+band
+      const title=around?['Ahead','Right','Behind','Left'][i]:i?'Centre detail':'Wide view'
+      const paste=pixels=>{
+        if(!scope)ctx.fillText(source?source+'  /  '+title:title,x+10,y-6)
+        if(!pixels?.byteLength){ctx.drawImage(pixels,x,y);return}
+        const image=ctx.createImageData(w,h),stride=w*4
+        for(let row=0;row<h;row++){
+          const src=pixels.subarray(row*stride,(row+1)*stride),off=(h-1-row)*stride
+          if(optic?.mirror){
+            const src32=new Uint32Array(src.buffer,src.byteOffset,w)
+            new Uint32Array(image.data.buffer,off,w).set(src32.reverse())
+          }else image.data.set(src,off)
+        }
+        ctx.putImageData(image,x,y)
+        if(scope){
+          ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,w,h)
+          ctx.arc(w/2,h/2,h/2-2,0,2*Math.PI,true);ctx.fill('evenodd')
+        }
+      }
+      if(tile?.then)jobs.push(tile.then(paste))
+      else paste(tile)
+    }
+    if(!jobs.length)return result.toDataURL('image/jpeg',.93)
+    return Promise.all(jobs).then(()=>new Promise((resolve,reject)=>{
+      result.toBlob(blob=>{
+        if(!blob)return reject(Error('Eye image unavailable'))
+        const reader=new FileReader()
+        reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error)
+        reader.readAsDataURL(blob)
+      },'image/jpeg',.94)
+    }))
+  }finally{
+    camera.position.copy(origin);camera.rotation.copy(rotation)
+    camera.fov=fov;camera.near=near
+    camera.updateProjectionMatrix();camera.updateMatrixWorld()
+  }
+}
+
+// Queue all projections before returning control to the simulation. A fence
+// per panel lets the GPU finish without a blocking readPixels in the worker.
+export function captureField(gl,scene,picture,camera,request,frame,keep){
+  const large=['closer','read','whole'].includes(request.view)
+  if(large&&!frame.detailFrame)frame.detailFrame=keep(new T.WebGLRenderTarget(768,540,{colorSpace:T.SRGBColorSpace}))
+  const target=large?frame.detailFrame:frame,{width,height}=target
+  return eyeSheet(camera,{...request,width},(cam,i)=>{
+    picture.render(scene,cam,i?0:1/60,target)
+    const bytes=new Uint8Array(width*height*4)
+    return gl.readRenderTargetPixelsAsync(target,0,0,width,height,bytes).then(()=>{
+      if(gl.getContext().isContextLost())throw Error('Eye frame unavailable')
+      return bytes
+    })
+  })
+}
 const round=x=>Math.round(x*100)/100
 const xyz=p=>({x:round(p.x),y:round(p.y),z:round(p.z)})
 const slots=['held','heldLeft','belt']

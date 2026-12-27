@@ -1,4 +1,5 @@
 """Read-only help built from the same operations and observations offered this turn."""
+import abilities
 import act
 import hands
 from safety import tidy
@@ -74,6 +75,8 @@ def help_for(c, target):
         return act.POWER
     if key in TOOLS:
         return TOOLS[key]
+    if key.lower() in abilities.ABILITIES:
+        return abilities.help_for(key)
     if key in ("operations", "steps"):
         return "Available steps: " + ", ".join(rows) + ". Ask help for one operation to see its parameters."
     if key == "workshop":

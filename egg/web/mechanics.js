@@ -1,5 +1,7 @@
 // The worker owns the simulation. Only plain poses, velocities and readings go into a save.
 import {loadRapier} from './physics.js'
+import {wet} from './machinePlant.js'
+import {motors as motorKinds,transmissions} from './machineKit.js'
 import {isMachine,partSpec,device,checkAssembly} from './circuits.js'
 import {compileSolid} from './solids.js'
 import {near,formAt} from './forms.js'
@@ -10,7 +12,14 @@ import {h as half} from './item-spec.js'
 const states=new WeakMap(),passive=new WeakMap(),step=1/60,rad=Math.PI/180
 let R,loading,imports=0,loadError
 const built=t=>isMachine(t)&&t.parts?.length&&t.done>=t.parts.length
-const movable=t=>built(t)&&t.parts.some(p=>['wheel','axle','motor','servo'].includes(p.kind))
+const dynamic=new Set(['wheel','tyre','axle','touch','weight','hinge','slide','spring','damper','winch','airPiston','waterPiston','electricPiston','arm','gripper',...motorKinds])
+const external=new Set(['propeller','rotor','fan','float','keel','balloon','parachute','wing','magnet','conveyor','gripper'])
+const movable=t=>built(t)&&t.parts.some(p=>dynamic.has(p.kind)||external.has(p.kind))
+// Team 33 may inject its already initialised module before the first machine.
+export function useMachinePhysics(rapier){
+  if(loading||R||!rapier?.World)return false
+  R=rapier;loading=Promise.resolve();return true
+}
 export const owns=(s,id)=>!!movable(s.things?.find(t=>t.id===id))
 // A chassis can sit above its tyres or hang below its origin. Query actual
 // supporting contact instead of subtracting the height of a generic prop.
@@ -73,19 +82,26 @@ function groups(t){
     const spec=partSpec(p)
     return {...p,at:xyz(p.at),q:euler(p.rot),size:spec.size,spec}
   })
-  const byId=new Map(parts.map(p=>[p.id,p])),hinges=[]
+  const byId=new Map(parts.map(p=>[p.id,p])),hinges=[],slides=[]
   for(const p of parts)p.group={members:[p]}
   const pin=end=>{const [id,port]=end.split('.');return {p:byId.get(id),port}}
   for(const link of t.links){
     let a=pin(link.a),b=pin(link.b)
-    const rotor=({p,port})=>port==='shaft'&&['motor','servo'].includes(p.kind)
+    if(b.port==='rod')[a,b]=[b,a]
+    if(a.port==='rod'){
+      const p=a.p
+      slides.push({a:p,b:b.p,p,at:b.p.at,dir:rotate(p.q,X)})
+      continue
+    }
+    const rotor=({p,port})=>port==='shaft'&&(motorKinds.has(p.kind)||p.kind==='hinge')||port==='b'&&transmissions.has(p.kind)
     const bearing=({p,port})=>p.kind==='axle'&&port==='mount'
     if(rotor(b)||(!rotor(a)&&bearing(a)))[a,b]=[b,a]
-    if(rotor(a)||bearing(b)){
+    const analytical=['propeller','rotor','winch','drill','saw','generator'].includes(b.p.kind)||transmissions.has(b.p.kind)
+    if(rotor(a)&&!analytical||bearing(b)){
       const active=rotor(a),p=active?a.p:b.p
       const dir=rotate(p.q,p.kind==='servo'?Y:X)
-      const at=active?add(p.at,rotate(p.q,xyz(p.spec.ports.shaft.at))):p.at
-      hinges.push({a:a.p,b:b.p,p,at,dir,active})
+      const at=active?add(p.at,rotate(p.q,xyz(p.spec.ports[a.port].at))):p.at
+      hinges.push({a:a.p,b:b.p,p,at,dir,active:active&&p.kind!=='hinge'})
     }else if((a.port==='mount'&&b.port==='mount')||
       (a.p.spec.ports[a.port]?.type==='shaft'&&b.p.spec.ports[b.port]?.type==='shaft')){
       const g=a.p.group,h=b.p.group
@@ -104,7 +120,8 @@ function groups(t){
     const h=[X,Y,Z].reduce((a,u,i)=>a+Math.abs(rotate(p.q,u).y)*p.size[i]/2,0)
     lift=Math.max(lift,h-p.at.y)
   }
-  return {groups,parts,hinges,root,lift}
+  return {groups,parts,hinges,root,lift,slides,loads:parts.filter(p=>external.has(p.kind)),
+    magnetic:parts.some(p=>p.material==='steel'||['frame','motor','axle','gear','hook'].includes(p.kind))}
 }
 
 // Greedy boxes keep holes open in mobile concavities. Group adjacent samples in
@@ -134,8 +151,8 @@ function pieces(s,p){
 function partShapes(s,p){
   const [a,b,c]=p.size.map(x=>x/2),D=R.ColliderDesc
   if(p.ref)return pieces(s,p)
-  if(p.kind==='wheel'||p.kind==='axle'||p.kind==='motor'){
-    const edge=p.kind==='wheel'?Math.min(a*.42,b*.15):0
+  if(['wheel','tyre','axle','motor','smallMotor','geared','stepper','gear','rotor','propeller','bearing'].includes(p.kind)){
+    const edge=(p.kind==='wheel'||p.kind==='tyre')?Math.min(a*.42,b*.15):0
     return [{shape:edge?D.roundCylinder(a-edge,b-edge,edge):D.cylinder(a,b),q:axis(Z,-Math.PI/2)}]
   }
   return [{shape:D.cuboid(a,b,c)}]
@@ -159,14 +176,17 @@ function build(s,w,t,d){
         for(const {shape,q,at,fraction} of partShapes(s,p)){
           const offset=sub(at?add(p.at,rotate(p.q,at)):p.at,g.at)
           shape.setTranslation(offset.x,offset.y,offset.z).setRotation(q?product(p.q,q):p.q)
-            .setMass(p.spec.kg*(fraction??1)).setFriction(p.kind==='wheel'?(p.params?.grip??p.spec.ratings.grip):.48)
+            .setMass(p.spec.kg*(fraction??1)).setFriction((p.kind==='wheel'||p.kind==='tyre')?(p.params?.grip??p.spec.ratings.grip):.48)
             .setFrictionCombineRule(R.CoefficientCombineRule.Multiply)
             .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS)
           const col=w.world.createCollider(shape,g.rb)
           m.colliders.set(col.handle,p);w.parts.set(col.handle,m)
+          if(p.kind==='tank'||p.kind==='hook')p.payload=col
         }
       }
     }
+    m.payloads=m.parts.filter(p=>p.payload)
+    m.ranging=m.parts.some(p=>p.kind==='distance')
     for(const h of m.hinges){
       const a=h.a.group,b=h.b.group
       m.part=h.p.id
@@ -181,6 +201,13 @@ function build(s,w,t,d){
           joint.setLimits(-max,max)
         }
       }
+    }
+    for(const h of m.slides){
+      const a=h.a.group,b=h.b.group
+      if(a===b)throw Error(h.p.id+' sliding end is fastened to its own base.')
+      const desc=R.JointData.prismatic(sub(h.at,a.at),sub(h.at,b.at),h.dir)
+      const j=h.joint=w.world.createImpulseJoint(desc,a.rb,b.rb,true)
+      j.setContactsEnabled(false);j.setLimits(0,h.p.spec.ratings.strokeM);j.configureMotorModel(R.MotorModel.ForceBased)
     }
     w.machines.set(t.id,m)
     d.physics='running';d.physicsFaults=[]
@@ -364,6 +391,62 @@ function motors(m,drive){
     h.a.group.rb.wakeUp();h.b.group.rb.wakeUp()
   }
 }
+// Integrate forces at their actual application points, so asymmetric thrust can tip a craft.
+function applyLoads(m,w){
+  if(m.held)return
+  for(const p of m.payloads){
+    const mass=p.spec.kg+(m.d.signals[p.id]?.massKg??0)
+    if(p.lastMass===mass)continue
+    p.payload.setMass(mass);p.group.rb.recomputeMassPropertiesFromColliders()
+    p.group.rb.wakeUp();p.lastMass=mass
+  }
+  for(const p of m.loads){
+    const g=p.group,rb=g.rb,q=rb.rotation(),r=product(q,p.q),v=rb.linvel()
+    const pos=add(rb.translation(),rotate(q,sub(p.at,g.at))),sig=m.d.signals[p.id]||{}
+    const [a,b,c]=p.size,kind=p.kind,ratings=p.spec.ratings
+    const push=(dir,n)=>{
+      if(!n||!Number.isFinite(n))return
+      const impulse=Math.min(2*rb.mass(),Math.abs(n)*step)*Math.sign(n)
+      rb.applyImpulseAtPoint(mul(dir,impulse),pos,true)
+    }
+    if(sig.thrustN)push(rotate(r,X),sig.thrustN)
+    if(kind==='float'&&wet(pos.x,pos.y-b/2,pos.z)){
+      const depth=Math.min(1,(.06-pos.y)/b+.5)
+      push(Y,Math.max(0,9810*a*b*c*ratings.displacement*depth-v.y*3))
+      push(v,-Math.min(2,norm(v)*.6))
+    }
+    if(kind==='keel'&&wet(pos.x,pos.y-b/2,pos.z)){
+      const lateral=rotate(r,X),u=dot(lateral,v)
+      push(lateral,-500*ratings.drag*b*c*u*Math.abs(u))
+    }
+    if(kind==='balloon')push(Y,9.81*ratings.lift*a*b*c*Math.PI/6)
+    if(kind==='wing'){
+      const air=dot(rotate(r,Z),v)
+      push(rotate(r,Y),.6125*ratings.lift*a*c*air*air)
+      push(v,-.05*a*c*norm(v))
+    }
+    if(kind==='parachute'&&v.y<0)push(v,-.6125*ratings.drag*a*c*norm(v))
+    if(kind==='magnet'&&sig.forceN||kind==='conveyor'&&sig.mps||kind==='gripper'&&sig.extensionM){
+      for(const other of w.machines.values())if(other!==m&&!other.held){
+        const body=other.root.rb,delta=sub(pos,body.worldCom()),dist=norm(delta)
+        if(dist<.001||dist>Math.max(.13,a))continue
+        if(kind==='magnet'&&!other.magnetic)continue
+        const dv=kind==='conveyor'?sub(mul(rotate(r,X),sig.mps),body.linvel()):add(mul(delta,7),sub(v,body.linvel()))
+        const strength=kind==='conveyor'?3:sig.forceN*(kind==='magnet'?Math.min(1,(.035/dist)**2):1)
+        const impulse=mul(dv,Math.min(body.mass()*.25,strength*step/Math.max(.001,norm(dv))))
+        body.applyImpulse(impulse,true);rb.applyImpulseAtPoint(mul(impulse,-1),pos,true)
+      }
+    }
+  }
+  for(const h of m.slides){
+    const sig=m.d.signals[h.p.id]||{},r=h.p.spec.ratings
+    if(h.p.kind==='slide')continue
+    const passive=['spring','damper'].includes(h.p.kind)
+    h.joint.configureMotorPosition(sig.extensionM??0,passive?r.stiffness??0:1600,passive?r.damping??.35:14)
+    h.joint.setMotorMaxForce(passive?100:sig.forceN??0)
+    if(h.last!==sig.extensionM){h.a.group.rb.wakeUp();h.b.group.rb.wakeUp();h.last=sig.extensionM}
+  }
+}
 function contacts(w){
   for(const m of w.machines.values())m.forces=new Map()
   w.events.drainContactForceEvents(e=>{
@@ -386,14 +469,17 @@ function snapshot(m,s,w){
       const centre=add(pos,rotate(q,sub(p.at,g.at))),r=product(q,p.q)
       view[p.id]=pose(centre,r,d.pose?.[p.id])
       const force=m.forces?.get(p)||0,reading={}
+      if(['touch','weight','saw','drill'].includes(p.kind))
+        reading.contactN=force||g.rb.isSleeping()&&m.readings[p.id]?.contactN||0
+      if(p.kind==='water')reading.wet=Number(wet(centre.x,centre.y,centre.z))
       if(force>m.kg*25){
         reading.impactN=force
         m.impact={part:p.id,force,left:.32}
       }
-      if(p.kind==='wheel'||p.kind==='axle'){
+      if((p.kind==='wheel'||p.kind==='tyre')||p.kind==='axle'){
         const axle=rotate(r,X)
         reading.radSec=dot(a,axle)
-        if(p.kind==='wheel'){
+        if((p.kind==='wheel'||p.kind==='tyre')){
           const forward=cross(axle,Y),length=norm(forward)||1
           const bottom=add(centre,mul(cross(axle,forward),p.size[1]/(2*length)))
           reading.slipMps=Math.abs(dot(g.rb.velocityAtPoint(bottom),forward)/length)
@@ -430,6 +516,13 @@ function snapshot(m,s,w){
     h.blocked=h.limit&&!m.held&&Math.abs(error)>(h.k?.08:1)&&Math.abs(speed)<.25?(h.blocked||0)+step:0
     sensor.stall=h.blocked>.3
     if(sensor.stall)faults.push(fault(h.p.id,'shaft','stall','Shaft stalled at '+speed.toFixed(2)+' rad/s, estimated '+sensor.loadNm.toFixed(3)+' N·m.'))
+  }
+  for(const h of m.slides){
+    const a=h.a.group,b=h.b.group,dir=rotate(a.rb.rotation(),h.dir)
+    const delta=sub(b.rb.translation(),add(a.rb.translation(),rotate(a.rb.rotation(),sub(h.at,a.at))))
+    const offset=dot(add(delta,rotate(b.rb.rotation(),sub(h.at,b.at))),dir)
+    const v=dot(sub(b.rb.linvel(),a.rb.linvel()),dir),r=h.p.spec.ratings
+    readings[h.p.id]={travelM:offset,speedMps:v,reactionN:-(r.stiffness||0)*offset-(r.damping||0)*v}
   }
   if(m.impact?.left>0){
     m.impact.left-=step
@@ -560,9 +653,15 @@ export function advance(s,dt,k,drives){
     while(w.seconds+1e-9>=step){
       w.seconds-=step
       surroundings(s,w)
+      for(const m of w.machines.values())if(m.loads.length||m.slides.length||m.payloads.length)applyLoads(m,w)
       w.world.step(w.events)
       contacts(w)
       for(const m of w.machines.values()){
+        // A sleeping chassis has unchanged poses, contacts and mass. Keep range
+        // sensors awake because other objects can move in front of them.
+        const still=!m.held&&!(m.impact?.left>0)&&!m.ranging&&m.groups.every(g=>g.rb.isSleeping())
+        if(still&&m.asleep)continue
+        m.asleep=still
         try{snapshot(m,s,w)}
         catch(e){
           m.d.physics='error';m.d.physicsFaults=[fault(m.part,'shaft','physics',e.message)]

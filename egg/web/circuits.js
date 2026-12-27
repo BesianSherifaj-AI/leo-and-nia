@@ -1,7 +1,11 @@
 // Electrical state lives with the built device. Draft checks never draw power or run programs.
+import {layout,generate,instruments} from './machinePlant.js'
+import {broadcasts,receive} from './radio.js'
+import {modules,motors,lights,displays,sources,controls,sticks,settings} from './machineKit.js'
 import {compile,createRun} from './code.js'
 import {solids} from './places.js'
 import {sound} from './grid.js'
+import {lookup as finishInfo} from './material-data.js'
 
 const dimensions={hand:.34,table:.62,big:1.5,ride:2.4}
 const xyz=[0,1,2],zero=[0,0,0],X=[1,0,0],Y=[0,1,0],Z=[0,0,1]
@@ -24,8 +28,8 @@ const source={out:signal('out',0,.5)}
 // Catalogue ports are in metres for the medium part. Mass follows volume, current capacity
 // follows cross-section. Signal and power pins can be wired, shaft ends must actually meet.
 function spec(size,kg,A,extra={},ratings={}){
-  const supply=A?{plus:pin('power',ratings.J?'out':'in',[-.28,.5,0],Y,{V:6}),
-    minus:pin('return',ratings.J?'in':'out',[.28,.5,0],Y,{V:0})}:{}
+  const supply=A?{plus:pin('power',(ratings.J||ratings.supply)?'out':'in',[-.28,.5,0],Y,{V:6}),
+    minus:pin('return',(ratings.J||ratings.supply)?'in':'out',[.28,.5,0],Y,{V:0})}:{}
   const ports={mount:pin('mount','both',[0,-.5,0],[0,-1,0]),...supply,...extra}
   for(const [name,p] of Object.entries(ports))ports[name]={...p,at:mul(p.at,size)}
   return {sizes:{small:scale(size,.6),medium:size,large:scale(size,1.6)},kg,ports,ratings:{V:A?6:0,A,...ratings}}
@@ -53,21 +57,21 @@ export const parts={
   screen:spec([.095,.055,.012],.045,.12,load),
   distance:spec([.04,.024,.025],.012,.015,source,{rangeM:8}),
   tilt:spec([.03,.017,.024],.009,.012,source),
-  custom:spec([.1,.1,.1],.35,0)
+  custom:spec([.1,.1,.1],.35,0),
+  ...modules({spec,pin,shaft,source,inputs,outputs,load})
 }
-const limits={channel:[1,99],grip:[0,2],kg:[.001,1000]}
+
 export function partSpec(p){
   const {kind,id,params={}}=p
   if(!Object.hasOwn(parts,kind))bad(id,'','kind','unknown part '+kind)
   const def=parts[kind],size=Array.isArray(p.size)?p.size:def.sizes[p.size??'medium']
   if(!triple(size)||size.some(v=>v<.001||v>2.4))bad(id,'','size','size '+String(p.size)+' must be small, medium, large or three lengths 0.001 to 2.4 m')
-  if((kind==='wheel'||kind==='axle')&&Math.abs(size[1]-size[2])>1e-6)bad(id,'shaft','size','diameters '+size[1]+' and '+size[2]+' m must match')
+  if(['wheel','tyre','axle'].includes(kind)&&Math.abs(size[1]-size[2])>1e-6)bad(id,'shaft','size','diameters '+size[1]+' and '+size[2]+' m must match')
   const ratio=size.map((v,i)=>v/def.sizes.medium[i]),volume=ratio[0]*ratio[1]*ratio[2],length=Math.cbrt(volume)
   if(!params||typeof params!=='object'||Array.isArray(params))bad(id,'','params','expected part settings')
   for(const [name,value] of Object.entries(params)){
-    const key=({receiver:'channel',transmitter:'channel',wheel:'grip',frame:'kg',custom:'kg'})[kind]
-    if(name!==key)bad(id,'','params',kind+' has no '+name+' setting')
-    const [lo,hi]=limits[key]
+    if(!Object.hasOwn(settings,name)||!(Object.hasOwn(def.ratings,name)||name==='kg'||name==='channel'&&['receiver','transmitter'].includes(kind)))bad(id,'','params',kind+' has no '+name+' setting')
+    const [lo,hi]=settings[name]
     if(!Number.isFinite(value)||value<lo||value>hi||name==='channel'&&!Number.isInteger(value))bad(id,'','params',name+' '+value+' must be '+lo+' to '+hi+(name==='channel'?' (whole numbers)':''))
   }
   const ratings={...def.ratings}
@@ -76,8 +80,11 @@ export function partSpec(p){
   if(ratings.maxNm)ratings.maxNm*=length**2
   if(ratings.lengthM)ratings.lengthM*=length
   if(ratings.rangeM)ratings.rangeM*=length
-  if(kind==='wheel')ratings.grip=params.grip??ratings.grip
-  if(kind==='receiver'||kind==='transmitter')ratings.channel=params.channel??1
+  if(ratings.litres)ratings.litres*=volume
+  if(ratings.areaM2)ratings.areaM2*=length**2
+  if(ratings.strokeM)ratings.strokeM*=length
+  if(kind==='receiver'||kind==='transmitter')ratings.channel=1
+  for(const key of Object.keys(params))if(key!=='kg')ratings[key]=params[key]
   const ports=Object.fromEntries(Object.entries(def.ports).map(([k,q])=>[k,{...q,at:mul(q.at,ratio)}]))
   if(kind==='distance')ports.out.limits={minM:0,maxM:ratings.rangeM}
   if(kind==='tilt')ports.out.limits={minRad:0,maxRad:Math.PI}
@@ -101,7 +108,7 @@ function checkFit(a,b){
   const shaftEnd=a.port.type==='shaft'?a:b,other=shaftEnd===a?b:a
   const {p,pin,port}=shaftEnd
   if(other.port.type==='mount'){
-    if(p.kind!=='servo'||other.p.kind==='axle')bad(p.id,pin,'type','only a servo shaft can pivot a rigid mount')
+    if(!['servo','hinge'].includes(p.kind)||other.p.kind==='axle')bad(p.id,pin,'type','only a servo shaft can pivot a rigid mount')
     const at=sum(p.at,rotate(port.at,p.rot)),local=other.p.at,half=extents(other.p)
     const gap=Math.hypot(...at.map((v,i)=>Math.max(0,Math.abs(v-local[i])-half[i])))
     if(gap>.003)bad(p.id,pin,'fit','servo is '+digits(gap)+' m from the mounted part, limit 0.003 m')
@@ -126,6 +133,11 @@ function inspect(data,shelf,showSpare=false){
     if(!validId(id)||specs.has(id))bad(id,'','id','choose a unique part name starting with a letter, up to 24 letters, digits, - or _')
     if(!triple(at)||!triple(rot)||at.some(x=>Math.abs(x)>2.4)||rot.some(x=>Math.abs(x)>360))bad(id,'','position','need metre triples within ±2.4 m and degrees within ±360')
     const spec=partSpec(raw),p={id,kind,at:[...at],size:spec.size,rot:[...rot]}
+    if(raw.material!=null){
+      const d=finishInfo(raw.material)
+      if(!d)bad(id,'','material','choose a stock or saved material')
+      p.material=d.id
+    }
     if(raw.params)p.params={...raw.params}
     if(kind==='custom'){
       if(!Object.hasOwn(shelf??{},raw.ref)||!['solid','assembly'].includes(shelf[raw.ref]?.kind))bad(id,'','ref','no saved solid or assembly '+String(raw.ref))
@@ -150,6 +162,8 @@ function inspect(data,shelf,showSpare=false){
     const a=l?.a,b=l?.b,u=endpoint(a),v=endpoint(b),x=u.port,y=v.port
     if(a===b||connected.get(a)?.includes(b))bad(u.p.id,u.pin,'duplicate','already connected or the same pin')
     if(powerPin(x)&&powerPin(y)){ /* Both terminals are wireable, even backwards. */ }
+    else if(x.type==='fluid'&&y.type==='fluid'&&x.dir!==y.dir&&u.p!==v.p){ /* routed hose */ }
+    else if(u.p!==v.p&&((x.type==='rod'&&y.type==='mount')||(x.type==='mount'&&y.type==='rod'))){ /* sliding joint */ }
     else if(x.type==='signal'&&y.type==='signal'&&x.dir!==y.dir)inputs.set(x.dir==='in'?a:b,x.dir==='out'?a:b)
     else if(x.type==='usb'&&y.type==='usb'&&x.dir!==y.dir&&u.p!==v.p){ /* plug and socket */ }
     else if(x.type==='mount'&&y.type==='mount'&&u.p!==v.p){ /* rigid fastening */ }
@@ -157,7 +171,7 @@ function inspect(data,shelf,showSpare=false){
     else bad(u.p.id,u.pin,'type',x.type+' '+x.dir+' cannot connect to '+b+' '+y.type+' '+y.dir)
     for(const [name,q,peer] of [[a,u,b],[b,v,a]]){
       const {port,p,pin}=q,neighbours=connected.get(name)??[]
-      if(neighbours.length&&!powerPin(port)&&!(port.type==='mount'&&p.kind==='frame')&&!(port.type==='signal'&&port.dir==='out'))bad(p.id,pin,'occupied','already connected to '+neighbours[0])
+      if(neighbours.length&&port.type!=='fluid'&&!powerPin(port)&&!(port.type==='mount'&&p.kind==='frame')&&!(port.type==='signal'&&port.dir==='out'))bad(p.id,pin,'occupied','already connected to '+neighbours[0])
       neighbours.push(peer);connected.set(name,neighbours)
     }
     return {a,b}
@@ -174,6 +188,12 @@ function inspect(data,shelf,showSpare=false){
     const hint=source?'Example: wire '+source+' '+name:'Add a signal output first, then wire ID.PIN '+name
     faults.push(fault(p.id,pin,optional?'spare':'signal',name+' has no signal wire'+(optional?' (optional)':'')+'. '+hint))
   }
+  for(const p of list){
+    if(['generator','propeller','rotor','saw','drill','winch'].includes(p.kind)&&!connected.has(p.id+'.shaft'))
+      faults.push(fault(p.id,'shaft','uncoupled',p.id+' needs shaft power. Use snap SOURCE.shaft '+p.id+'.shaft.'))
+    if(['sprinkler','tap','waterPiston','airPiston'].includes(p.kind)&&!connected.has(p.id+'.inlet'))
+      faults.push(fault(p.id,'inlet','dry',p.id+' needs fluid. Connect a pump or tank outlet to '+p.id+'.inlet.'))
+  }
   const nets=powerNets(list,connected,specs,faults)
   return {parts:list,links,faults,inputs,connected,specs,nets}
 }
@@ -185,17 +205,21 @@ export function checkAssembly(data,shelf={},showSpare=false){
 // Find electrically common terminals, then match each two-terminal load to its supply.
 // Parallel cells share current according to their rating. A missing return never borrows
 // ground from a separate battery or from a signal lead.
-function powerNets(list,connected,specs,faults){
+function powerNets(list,connected,specs,faults,damage={}){
   const net=new Map(),groups=[]
+  const jump=new Map()
+  for(const p of list)if(p.kind==='fuse'&&!damage[p.id]){
+    jump.set(p.id+'.a',p.id+'.b');jump.set(p.id+'.b',p.id+'.a')
+  }
   function wire(name){
     if(!net.has(name)){
       const group=new Set([name])
-      for(const x of group){net.set(x,group);for(const y of connected.get(x)??[])group.add(y)}
+      for(const x of group){net.set(x,group);if(jump.has(x))group.add(jump.get(x));for(const y of connected.get(x)??[])group.add(y)}
     }
     return net.get(name)
   }
   const pair=p=>[wire(p.id+'.plus'),wire(p.id+'.minus')]
-  for(const p of list)if(p.kind==='battery'){
+  for(const p of list)if(sources.has(p.kind)){
     const [pos,neg]=pair(p)
     let group=groups.find(g=>g.pos===pos&&g.neg===neg)
     if(!group){group={pos,neg,cells:[],loads:[],reversed:[],open:[],short:pos===neg};groups.push(group)}
@@ -205,7 +229,7 @@ function powerNets(list,connected,specs,faults){
     if(groups.some(q=>q!==g&&q.pos===g.neg&&q.neg===g.pos))g.short=true
     if(g.short)for(const p of g.cells)faults.push(fault(p.id,'plus','short',p.id+'.plus shorted to return. Disconnect power'))
   }
-  for(const p of list)if(p.kind!=='battery'&&specs.get(p.id).ratings.A){
+  for(const p of list)if(!sources.has(p.kind)&&specs.get(p.id).ratings.A){
     const [pos,neg]=pair(p),g=groups.find(q=>q.pos===pos&&q.neg===neg)
     if(g){g.loads.push(p);continue}
     const reversed=groups.find(q=>q.pos===neg&&q.neg===pos),supply=groups.find(q=>q.pos===pos)
@@ -253,15 +277,16 @@ function circuit(s,t){
   const key=JSON.stringify([t.size,t.parts,t.links,t.does])
   if(old?.key===key)return old
   const box={...inspect(t,s.work?.shelf),key}
+  Object.assign(box,layout(box))
   boxes.set(t.id,box)
   return box
 }
-const controls=new Set(['joystick','slider','button','lever'])
+
 const unit=v=>Number.isFinite(v)&&Math.abs(v)<=1
 export function setControl(s,id,part,value){
   const p=built(s,id)?.parts.find(q=>q.id===part)
   if(!p||!controls.has(p.kind))return status(false,id+'.'+part+' is not a built control')
-  if(p.kind==='joystick'){
+  if(sticks.has(p.kind)){
     if(!unit(value?.x)||!unit(value?.y))return status(false,part+' got x='+value?.x+', y='+value?.y+'. Both must be -1 to 1')
     value={x:value.x,y:value.y}
   }else if(!unit(value)||p.kind==='button'&&value<0)return status(false,part+' got '+value+'. Use '+(p.kind==='button'?'0':'-1')+' to 1')
@@ -275,6 +300,7 @@ export function replacePart(s,id,part){
   if(!d.damage[part]&&!(p.kind==='battery'&&d.chargeJ[part]===0))return status(false,part+' is neither damaged nor empty')
   for(const key of ['chargeJ','heat','damage','firmware','media','controls','signals'])delete d[key][part]
   if(d.burnedAt)delete d.burnedAt[part]
+  for(const key of ['litres','extensionM','registers','grams'])if(d[key])delete d[key][part]
   runtime(s).runs.delete(id+'.'+part)
   return status(true,'Replaced '+part+'. Check the connections before powering it')
 }
@@ -291,7 +317,7 @@ function temperature(c,p,amps,excess,reason){
 function draw(c,p){
   const {id,kind}=p,{ratings:r}=c.specs.get(id),q=c.signals[id],sensor=c.sensors[id]
   if(c.d.damage[id])return 0
-  if(kind==='motor'||kind==='servo'){
+  if(motors.has(kind)){
     const view=name=>{
       const value=sensor?.[name]??0
       if(Number.isFinite(value))return value
@@ -299,17 +325,20 @@ function draw(c,p){
       return 0
     }
     const command=unit(q.in)?q.in:0,loadNm=view('loadNm'),load=Math.abs(loadNm)/r.maxNm
-    const speed=view('radSec'),error=kind==='motor'?Math.abs(command-speed/r.radSec):Math.abs(command-view('angleRad')/r.angleRad)
+    const speed=view('radSec'),error=kind!=='servo'?Math.abs(command-speed/r.radSec):Math.abs(command-view('angleRad')/r.angleRad)
     const effort=Math.min(1,Math.max(error,load))
     const amps=r.A*(.025+.125*Math.abs(command)+.85*effort)
     q.radSec=speed;q.loadNm=loadNm
-    if(kind==='motor'&&Math.abs(command)>.5&&Math.abs(speed)<.5&&load>=.75){
+    if(kind!=='servo'&&Math.abs(command)>.5&&Math.abs(speed)<.5&&load>=.75){
       c.faults.push(fault(id,'shaft','stall',id+' stalled at '+digits(speed)+' rad/s under '+digits(load*r.maxNm)+' N m'))
       q.stall=true
     }
     return amps
   }
-  if(kind==='lamp'||kind==='speaker')return r.A*(kind==='lamp'?Math.abs(q.in??0):q.note!=null?1:.01)
+  if(['pump','heater','cooler','fan','magnet','conveyor','arm','gripper','electricPiston'].includes(kind))
+    return r.A*(.01+.99*Math.min(1,Math.abs(q.in??1)))
+  if(lights.has(kind))return r.A*Math.min(1,Math.abs(q.in??(kind==='lamp'?0:1)))
+  if(kind==='speaker')return r.A*(q.note!=null?1:.01)
   return r.A
 }
 function power(c){
@@ -325,25 +354,67 @@ function power(c){
       if(d.chargeJ[id]<=0)faults.push(fault(id,'plus','empty',id+' has 0 J left'))
     }
   }
+  if(c.fuses.some(p=>d.damage[p.id]))c.nets=powerNets(parts,c.connected,specs,faults,d.damage)
   for(const g of c.nets){
-    const live=g.cells.filter(p=>!d.damage[p.id]&&d.chargeJ[p.id]>0)
+    const live=g.cells.filter(p=>!d.damage[p.id]&&p.kind==='battery'&&d.chargeJ[p.id]>0)
+    const producers=g.cells.filter(p=>p.kind!=='battery'&&!d.damage[p.id])
+    let offered=0
+    for(const p of producers){
+      const q=signals[p.id]
+      q.availableA=generate(c,p);offered+=q.availableA
+    }
     // Account for the last fraction of a joule. A nearly empty cell cannot source
     // its nameplate current for another complete 100 ms sample.
     const available=p=>Math.min(specs.get(p.id).ratings.A,d.chargeJ[p.id]/(.1*6*(g.short?3:1)))
-    const capacity=live.reduce((n,p)=>n+available(p),0)
+    const batteryA=live.reduce((n,p)=>n+available(p),0)
+    const capacity=batteryA+offered
     if(!capacity)continue
     const loads=g.loads.map(p=>[p,draw(c,p)])
     const demand=g.short?capacity*3:loads.reduce((n,[,a])=>n+a,0)
     const fraction=g.short?0:demand>capacity?capacity/demand:1
     const volts=6*fraction,current=g.short?demand:demand*fraction
+    let spare=Math.max(0,offered-current)
+    for(const p of g.cells)if(p.kind==='battery'&&!d.damage[p.id]&&spare>0){
+      const {id}=p,r=specs.get(id).ratings
+      const charge=Math.min(spare,r.A,Math.max(0,(r.J-d.chargeJ[id])/.54))
+      d.chargeJ[id]+=charge*.54;spare-=charge
+      Object.assign(signals[id],{plus:volts,powered:!!volts,chargingA:charge,chargeJ:d.chargeJ[id]})
+      if(charge>0){
+        const index=faults.findIndex(f=>f.part===id&&f.code==='empty')
+        if(index>=0)faults.splice(index,1)
+      }
+    }
+    for(const p of producers){
+      const q=signals[p.id]
+      q.amps=offered?q.availableA*(1-spare/offered):0;q.plus=volts;q.powered=q.availableA>0
+    }
     for(const p of live){
-      const {id}=p,amps=current*available(p)/capacity
+      const {id}=p,amps=batteryA?Math.max(0,current-offered)*available(p)/batteryA:0
       // The cell also pays for heat lost inside a current-limited supply.
       d.chargeJ[id]=Math.max(0,d.chargeJ[id]-6*amps*.1)
       if(d.chargeJ[id]<1e-10)d.chargeJ[id]=0
       Object.assign(signals[id],{plus:volts,powered:!!volts,amps,chargeJ:d.chargeJ[id]})
       temperature(c,p,amps,g.short?.21:0,'short')
       if(!g.short&&fraction<1)faults.push(fault(id,'plus','sag',id+' supplies '+digits(volts)+' V. Need '+digits(demand)+' A, limit '+digits(capacity)+' A'))
+    }
+    for(const fuse of c.fuses){
+      const {id}=fuse
+      if(d.damage[id]||!g.pos.has(id+'.a')||!g.pos.has(id+'.b'))continue
+      // Measure loads that lose their positive feed when this fuse opens.
+      const reach=new Set(g.cells.map(p=>p.id+'.plus'))
+      for(const pin of reach){
+        for(const v of c.connected.get(pin)||[])reach.add(v)
+        for(const f of c.fuses)if(f!==fuse&&!d.damage[f.id]){
+          if(pin===f.id+'.a')reach.add(f.id+'.b')
+          if(pin===f.id+'.b')reach.add(f.id+'.a')
+        }
+      }
+      const amps=g.short?current:loads.reduce((n,[p,a])=>n+(reach.has(p.id+'.plus')?0:a*fraction),0)
+      Object.assign(signals[id],{amps,powered:true})
+      if(amps>specs.get(id).ratings.limitA){
+        d.damage[id]=true
+        faults.push(fault(id,'a','fuse',id+' opened at '+digits(amps)+' A. Replace after removing the overload.'))
+      }
     }
     for(const p of g.open)Object.assign(signals[p.id],{plus:volts,minus:null})
     for(const p of g.reversed){
@@ -356,7 +427,7 @@ function power(c){
       const threshold=['motor','servo','lamp'].includes(p.kind)?0:2.4
       q.plus=volts;q.amps=amps;q.powered=!d.damage[p.id]&&volts>threshold
       if(volts>0&&volts<=threshold)faults.push(fault(p.id,'plus','brownout',p.id+' has '+digits(volts)+' V, needs over '+threshold+' V'))
-      if(!d.damage[p.id]&&p.kind==='motor')temperature(c,p,amps,q.stall?.025*fraction:0,'stall')
+      if(!d.damage[p.id]&&motors.has(p.kind)&&p.kind!=='servo')temperature(c,p,amps,q.stall?.025*fraction:0,'stall')
     }
   }
 }
@@ -380,7 +451,21 @@ function chip(c,p){
       vm.out[pin]=value
       return null
     }
-    const api={read,write,ticks:()=>vm.ticks,time:()=>vm.ticks/10,
+    const api={read,write,
+      value:([id,key='out'])=>{
+        if(!vm.parts.has(id)||typeof key!=='string')throw Error('value needs a part ID and reading name')
+        const v=vm.previous[id]?.[key]
+        if(v==null)return 0
+        if(typeof v==='number'||typeof v==='string'||typeof v==='boolean')return v
+        throw Error('Choose a single numeric or text reading')
+      },
+      message:()=>vm.pins.text??'',
+      transmit:([text])=>{vm.out.text=String(text).slice(0,160);return null},
+      pixels:([bits])=>{
+        if(typeof bits!=='string'||!/^[01]{64}$/.test(bits))throw Error('pixels needs 64 bits')
+        vm.out.text=bits;return null
+      },
+      ticks:()=>vm.ticks,time:()=>vm.ticks/10,
       send:([value=1])=>write(['out',value]),receive:()=>read([]),
       show:a=>{vm.out.text=a.join(' ').slice(0,80);return null},
       play:([note=12])=>{if(!Number.isInteger(note)||note<0||note>24)throw Error('note must be 0 to 24');vm.out.note=note;return null}}
@@ -389,7 +474,7 @@ function chip(c,p){
     }})
     runs.set(key,vm)
   }
-  vm.pins=q;vm.ticks++
+  vm.pins=q;vm.parts=c.byId;vm.previous=d.signals;vm.ticks++
   delete vm.out.note
   if(vm.state==='waiting'&&vm.ticks>=vm.wait){vm.run.wake();vm.state='running'}
   if(vm.state==='done'&&vm.run.has('tick')){vm.run.call('tick');vm.state='running'}
@@ -406,8 +491,9 @@ function chip(c,p){
 function sample(s,t,sensors,runs){
   const box=circuit(s,t),d=device(s,t.id),signals={}
   // Every input sees the previous committed outputs, regardless of part or thing order.
-  for(const {id} of box.parts){
+  for(const {id,kind} of box.parts){
     const q=signals[id]=box.specs.get(id).ratings.A?{plus:0,minus:0,amps:0,powered:false}:{}
+    if(['lead','plug','breadboard'].includes(kind))q.powered=true
     for(const pin of ['in','in2']){
       const src=box.inputs.get(id+'.'+pin)
       if(!src)continue
@@ -420,6 +506,7 @@ function sample(s,t,sensors,runs){
     }
   }
   const c={...box,s,t,d,signals,sensors:sensors[t.id]??{},faults:[...box.faults],runs,drives:{}}
+  d.massKg=box.kg;d.centreM=box.centreM
   power(c)
   // No held bit survives an unpowered driver. This also drops display and audio data.
   for(const [dest,src] of box.inputs){
@@ -438,7 +525,7 @@ function evaluate(c,radio){
     if(kind==='chip'){chip(c,p);continue}
     if(!q.powered){delete q.text;delete q.note;continue}
     if(controls.has(kind)){
-      if(kind==='joystick'){q.x=v?.x??0;q.y=v?.y??0}
+      if(sticks.has(kind)){q.x=v?.x??0;q.y=v?.y??0}
       else q.out=v??0
     }
     if(kind==='distance'||kind==='tilt'){
@@ -446,29 +533,29 @@ function evaluate(c,radio){
       if(Number.isFinite(reading))q.out=q[name]=reading
       else c.faults.push(fault(id,'out','sensor',id+' has no '+name+' reading'))
     }
-    if(kind==='receiver'){
-      const incoming=radio.filter(src=>src.channel===r.channel&&distance(src.at,place(s,t))<=Math.min(src.rangeM,r.rangeM))
-      q.channel=r.channel;q.out=0;q.out2=0
-      if(incoming.length===1){
-        const tx=incoming[0]
-        q.out=tx.q.in??0;q.out2=tx.q.in2??0
-      }else c.faults.push(fault(id,'out',incoming.length?'collision':'loss',id+' channel '+r.channel+' has '+incoming.length+' transmitters in range ('+digits(r.rangeM)+' m)'))
-    }
-    if(kind==='motor'||kind==='servo'){
+    if(kind==='receiver')receive(c,id,r,radio)
+    if(motors.has(kind)){
       if(!unit(q.in)){
         if(q.in!==undefined)c.faults.push(fault(id,'in','range',id+'.in '+digits(q.in)+' must be -1 to 1'))
         continue
       }
       q.maxNm=r.maxNm*q.plus/r.V
-      const target=kind==='servo'?{angleRad:q.in*r.angleRad}:{radSec:q.in*r.radSec}
+      const target=kind==='servo'?{angleRad:q.in*r.angleRad}:{radSec:q.in*r.radSec*q.plus/r.V}
+      if(kind==='stepper'){
+        const unit=20*Math.PI/r.steps
+        target.radSec=Math.round(target.radSec/unit)*unit
+        q.steps=Math.round(target.radSec/unit)
+      }
       c.drives[id]={...target,maxNm:q.maxNm}
     }
-    if(kind==='lamp'){
+    if(lights.has(kind)){
       if(Math.abs(q.in)>1)c.faults.push(fault(id,'in','range',id+'.in '+digits(q.in)+' exceeds full brightness at 1'))
-      q.lit=Math.min(1,Math.abs(q.in??0))*q.plus/r.V
+      q.lit=Math.min(1,Math.abs(q.in??(kind==='lamp'?0:1)))*q.plus/r.V
+      q.lumens=q.lit*(r.lumens??85)
     }
-    if(kind==='screen')q.text??=String(q.in??'')
-    if(kind==='speaker'&&q.note!=null&&s.grid?.shots){
+    if(displays.has(kind))q.text??=String(q.in??'')
+    if(kind==='buzzer'&&(q.in??1)>0)q.note=12
+    if((kind==='speaker'||kind==='buzzer')&&q.note!=null&&s.grid?.shots){
       const {x,y,z}=c.d.pose?.[id]||place(s,c.t)
       sound(s,'0,0,0','note',q.note)
       Object.assign(s.grid.shots.at(-1),{x,y,z})
@@ -476,24 +563,21 @@ function evaluate(c,radio){
   }
 }
 function tick(s,sensors,world,things){
-  const result=empty(),circuits=[],radio=[]
+  const result=empty(),circuits=[]
   for(const t of things){
     try{
       const c=sample(s,t,sensors,world.runs)
       circuits.push(c)
-      for(const p of c.parts)if(p.kind==='transmitter'){
-        const q=c.signals[p.id],{channel,rangeM}=c.specs.get(p.id).ratings
-        q.channel=channel
-        if(q.powered)radio.push({q,channel,rangeM,at:place(s,t)})
-      }
     }catch(e){
       const d=device(s,t.id)
       result.faults[t.id]=d.faults=[fault(e.part??'',e.port??'',e.code??'assembly',e.message)]
       result.signals[t.id]=d.signals={}
     }
   }
+  const radio=broadcasts(s,circuits)
   for(const c of circuits){
     evaluate(c,radio)
+    instruments(c)
     const {id}=c.t
     result.drives[id]=c.drives
     result.signals[id]=c.d.signals=c.signals
@@ -503,6 +587,7 @@ function tick(s,sensors,world,things){
 }
 export function runDevices(s,dt,sensors={}){
   const world=runtime(s),things=builds(s),ids=new Set(things.map(t=>t.id))
+  if(!things.length&&world.boxes.size)broadcasts(s,[])
   for(const id of world.boxes.keys())if(!ids.has(id)){
     world.boxes.delete(id)
     for(const key of world.runs.keys())if(key.startsWith(id+'.'))world.runs.delete(key)
@@ -593,7 +678,7 @@ export function transfer(s,who,file,via,target){
     }
     // Check the live net even if the user unplugged it since the previous sample.
     const group=chip.box.nets.find(g=>g.loads.some(p=>p.id===part))
-    if(!d.signals[part]?.powered||!group||group.short||!group.cells.some(p=>!d.damage[p.id]&&d.chargeJ[p.id]>0))throw Error(target+'.plus needs power and a complete return')
+    if(!d.signals[part]?.powered||!group||group.short||!group.cells.some(p=>!d.damage[p.id]&&(d.chargeJ[p.id]>0||d.signals[p.id]?.availableA>0)))throw Error(target+'.plus needs power and a complete return')
     const result=compile(copy.text)
     if(!result.ok)throw Error('Line '+result.line+' '+result.message)
     d.firmware[part]={...copy,installedBy:who??null,log:[]}

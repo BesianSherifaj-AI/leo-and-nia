@@ -22,6 +22,7 @@ export function computerPanel(c,room,editor,open){
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel','wheel'])canvas.addEventListener(type,event,{passive:false})
   canvas.onblur=release
   canvas.onkeydown=canvas.onkeyup=e=>{
+    if(desktop.app==='model'&&(e.key==='Escape'||e.ctrlKey&&e.key==='z')){e.preventDefault();desktop.input({key:e.key,type:e.type,ctrlKey:e.ctrlKey},send);return}
     if(e.key==='Escape'){canvas.blur();return}
     if(e.ctrlKey||e.metaKey||e.altKey||e.key==='Tab'||desktop.app!=='games')return
     e.preventDefault();e.stopPropagation()

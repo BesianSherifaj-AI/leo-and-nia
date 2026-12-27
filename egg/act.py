@@ -4,6 +4,7 @@ Nothing here is a script. A decision is a short list of small steps that the eng
 measures. Orders from the host arrive as tasks that must be done. Wishes from other residents are
 offers, and the resident decides."""
 import re
+import ability_material
 import json
 
 import manual
@@ -247,6 +248,7 @@ def steps_schema(c, *, listed=False):
             add("put on", where=one(TOPS))
         add("put in chest", what=words(24), count=number(0, 600))
         add("take from chest", what=words(24), count=number(0, 600))
+        add("material", recipe=words(2048))
         add("examine", what=one(anything))
         labels = names("labels")
         if labels:
@@ -396,6 +398,8 @@ def _check_references(c, steps):
     edible = c.get("foodNames", ["apple", "orange"])
     for step in steps:
         op = step["do"]
+        if op == "material":
+            ability_material.checked(step)
         if op == "control":
             ids = list(dict.fromkeys(p["thing"] for p in c.get("controls", []) if p["part"] == step["part"]))
             step["thing"] = _resolve(c, op, "thing", step["thing"], ids)
@@ -538,7 +542,7 @@ def request(kind, c):
                 "A final start opens one whole session with the full request. remember adds a notebook entry.\n" + _activities(c) +
                 "\nMessage from " + tidy(c.get("source") or "host", 20) + ": " + str(c.get("text") or "")[:900])
         fields = dict(kind=one(kinds), task=words(260), when=one(["now", "after"]), steps=some(steps_schema(c), 0, 6), finished={"type": "boolean"}, remember=words(120))
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_drive.menu(c), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + ability_drive.menu(c), text, fields, dict(temperature=.35 if order else .7, tokens=1280)
     if kind == "act":
         text = ("Task: " + _text(c, "task", 900) +
                 "\nsteps is what your body does now, up to 5, [] is nothing. then keep going for another decision with results, finished if complete, " +
@@ -554,7 +558,7 @@ def request(kind, c):
             if evidence:
                 fields["verified"] = one(list(evidence))
                 text += " If already satisfied, cite the reading in verified (" + ", ".join(evidence) + ", in order shown)."
-        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + "\n" + ability_drive.menu(c), text, fields, dict(temperature=.45 if order else .8, tokens=2100)
+        return (RULES if c.get("_room", 48000) < 13000 else manual.ABILITIES) + ability_drive.menu(c), text, fields, dict(temperature=.45 if order else .8, tokens=2100)
     if kind == "choose":
         options = [tidy(k, 90) for k in c.get("options") or []][:60]
         wishes = [int(w) for w in c.get("wishIds") or []][:4]
@@ -589,6 +593,9 @@ def request(kind, c):
             text += " With yes, now you can request the next turn (cutIn true), or listen."
         return "", text + "\nYour choice: " + ", ".join(answers) + ". Words alone do not accept it.", fields, dict(temperature=.85)
     if kind == "code":
+        if c.get("app") == "model":
+            import ability_model
+            return ability_model.request(c, one, words)
         chips = names_(c, "chips")
         pc = c.get("computer") or {}
         does = ["run", "build it", "save it", "open app", "stand" if pc.get("seated") else "sit"]
@@ -643,9 +650,11 @@ def request(kind, c):
                 excerpt(str(c.get("view") or ""), 1200 if compact(c) else 9000 if big else 5200) + "\n" + _text(c, "shapes", 320 if compact(c) else 1600) + "\n" + _text(c, "power", 400) +
                 "\nplace or remove areas, add shapes, unshape by id (f12), press a switch at [x,y,z] or use a program.")
         from ability_blocks import FAMILIES, BLOCKS
+        import ability_place
+        fields['editor'] = ability_place.answer_form()
         plain = [k for k in c.get("plain") or [] if k in kinds]
         labels = ", ".join(plain) if 0 < len(plain) <= 12 else FAMILIES
-        rules = SITE + "\n" + SITE_PROGRAM + "Plain blocks: " + labels + "."
+        rules = ability_place.help_text(compact=compact(c)) + '\n' + SITE + "\n" + SITE_PROGRAM + "Plain blocks: " + labels + "."
         rules += ("\nA door, gate, pane or window is a block kind. A gable roof is a shape. "
                   "Shape color is a colour, material is a surface. A doorway needs four clear cells vertically "
                   "above the floor. A raised entrance needs a way up. Press opens one door column at a time. "
@@ -776,6 +785,11 @@ def checked(kind, c, r, said):
         return r
     if kind == "site":
         r["see"], r["title"] = speech(r.get("see"), 160), name(r.get("title"))
+        if "editor" in r:
+            import ability_place
+            if r.get("program") or "block" in r:
+                raise ValueError("Choose just one editor, program or block command.")
+            r["program"] = ability_place.checked(r.pop("editor"))
         if "block" in r:
             if r.get("program"):
                 raise ValueError("Use either block or program this turn.")

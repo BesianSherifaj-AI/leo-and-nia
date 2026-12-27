@@ -13,6 +13,7 @@ import {vehicleView} from './vehicleview.js'
 import {roadView} from './vehicleroadview.js'
 import {fieldScore} from './house-details.js'
 import {createFlyingHeads,droneBody} from './printerview.js'
+import {modelObject} from './modellerView.js'
 import {printGeometry} from './printslice.js'
 import {onBed} from './printer.js'
 import {machineView} from './workview.js'
@@ -22,6 +23,7 @@ import {isMachine} from './things.js'
 import * as T from './vendor/three.module.min.js'
 import {pitch,boardSpots,landmarks} from './places.js'
 import {thingSize} from './things.js'
+import {placedInstances} from './placedInstances.js'
 import {createBlocks} from './blocks.js'
 import {createShapes} from './shapes3d.js'
 import {boardAt} from './boardview.js'
@@ -88,6 +90,8 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
   function assemble(t){
     const root=group(gear),body=group(root),still=group(body),spinning=[],scale=thingSize(t)/10
     body.scale.setScalar(scale)
+    const solid=t.printed?.assets?.[t.printed.ref]?.data?.model
+    if(solid)return {root,body,moving:[],size:t.printed.span,travel:0,turn:0,...modelObject(body,solid,t.printed.span/scale,t.id,keep)}
     if(t.printed){
       const m=mesh(body,keep(printGeometry(t.printed,ready||{},t.printed.span/scale)),keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.49})))
       m.userData.thing=t.id
@@ -143,13 +147,16 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
       throw e
     }
   }
-  function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(scrap);o.root.removeFromParent();models.delete(id)}
+  function forget(id){const o=models.get(id);if(!o)return;if(o.update){o.dispose();models.delete(id);return}const own=[];o.root.traverse(m=>{if(m.isMesh&&!m.geometry.userData.shared&&!shared.has(m.geometry))own.push(m)});own.forEach(m=>scrap(m));o.root.removeFromParent();models.delete(id)}
   const carriers=(s,id)=>Object.values(s.people).find(p=>p.held===id||p.heldLeft===id||p.belt===id||p.pocket===id)
+  const repeats=placedInstances(gear,assemble,o=>scrap(o.root))
   function gadgets(s,dt,time,camera){
-    const live=new Set(),building=s.fabrication?.legacy?.id||(s.grid&&onBed(s)?.id)
+    const assembleUntil=performance.now()+2,live=new Set(),building=s.fabrication?.legacy?.id||(s.grid&&onBed(s)?.id)
+    let repeated
+    if(s.things?.length>=48||models.batched){try{repeated=repeats.draw(s,building);models.batched=repeated.size}catch(e){drawingError('Gadget copies',e)}}
     // One damaged thing must never blank the whole picture.
     for(const t of s.things||[])try{
-      if(rejected.has(t)||building===t.id)continue
+      if(repeated?.has(t.id)||rejected.has(t)||building===t.id)continue
       const g=s.gear?.[t.id]||{},done=g.done??t.done;live.add(t.id)
       if(t.vehicle){
         let o=models.get(t.id)
@@ -160,6 +167,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
         o.update(g.x==null?t:g,time,camera)
         continue
       }
+      if(!models.has(t.id)&&performance.now()>assembleUntil&&s.things.length>48)continue
       if(isMachine(t)){
         let v=models.get(t.id)
         if(!v?.update||v.ref!==t.ref){
@@ -168,7 +176,7 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
         }
         const p=t.big?g:s.items[t.id]
         v.root.visible=!!p&&!p.hidden&&carriers(s,t.id)?.pocket!==t.id
-        if(v.root.visible)v.update({...g,x:p.x,y:p.y,z:p.z})
+        if(v.root.visible){v.update({...g,x:p.x,y:p.y,z:p.z});if(t.editScale||t.tilt){v.root.scale.setScalar(t.editScale||1);v.root.rotation.x=t.tilt||0}}
         continue
       }
       let o=models.get(t.id);const mark=done+'/'+t.parts.length+t.name+(ready&&t.parts.some(q=>names.has(q.shape)))
@@ -176,13 +184,13 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
       const on=g.on??t.on,p=t.big?g:s.items[t.id],holder=t.big?null:carriers(s,t.id)
       if(!p||p.x===undefined||p.hidden||holder?.pocket===t.id){o.root.visible=false;continue}
       o.root.visible=true;o.root.position.set(p.x,t.big?p.y:p.y-.12,p.z)
-      const yaw=holder?holder.yaw:g.yaw??t.yaw??0;o.root.rotation.set(0,-yaw,0)
+      const yaw=holder?holder.yaw:g.yaw??t.yaw??0;o.root.rotation.set(t.tilt||0,-yaw,0,'YXZ');o.root.scale.setScalar(t.editScale||1)
       if(holder&&holder.held!==t.id&&holder.heldLeft!==t.id)o.root.position.y+=.02
       if(holder&&/grip|handle/i.test(t.parts.map(q=>q.name).join())){const grip=t.parts.find(q=>/grip|handle/i.test(q.name)),k=o.size/10;o.root.position.set(p.x-((grip.at[0]-5)*Math.cos(yaw)-(grip.at[2]-5)*Math.sin(yaw))*k,p.y-grip.at[1]*k,p.z-((grip.at[0]-5)*Math.sin(yaw)+(grip.at[2]-5)*Math.cos(yaw))*k)}
       // Parts run while it is switched on. Wheels turn as far as it really moved.
       const far=o.last?Math.hypot(p.x-o.last.x,p.z-o.last.z):0;o.last={x:p.x,z:p.z};if(far<1)o.travel+=far*(g.v<0?-1:1)
       if(on&&o.at!=null)o.turn+=Math.max(0,s.time-o.at)*(t.speed||5)*1.5
-      o.at=s.time
+      o.at=s.time;o.pose?.(o.turn)
       for(const {q,g:h,m,home,k,lens} of o.moving){
         const a=q.axis,wave=Math.sin(o.turn*1.2+k)
         if(q.moves==='spin')h.rotation[a]=o.turn
@@ -266,5 +274,5 @@ export function createOutside({scene,parent,fx,make,dot,gl}){
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,dispose(){repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);for(const m of [small,bubble])m.dispose()}}
 }

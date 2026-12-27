@@ -324,8 +324,9 @@ export function stepTouch(s,dt,events=[]){
 
 export function feelText(s,n){
   const b=s.people[n]?.sense?.body
-  if(!b)return ''
+  if(!b)return s.people[n]?.motor?.limit||''
   const parts=[]
+  if(s.people[n].motor?.limit)parts.push(s.people[n].motor.limit)
   const cause=b.cause==='push'?'a push':b.cause==='overreach'?'reaching too far':'losing my footing'
   if(b.balance==='lost')parts.push('Falling after '+cause+'.')
   else if(b.balance==='down')parts.push('I fell. My hips are on the ground.')

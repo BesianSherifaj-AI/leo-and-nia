@@ -14,17 +14,19 @@ const aliases={'oak plank':'oak','walnut plank':'walnut','charred wood':'ash',ce
   'slate tile':'slate','clay plaster':'plaster','sage plaster':'plaster',limewash:'plaster',
   'dark concrete':'concrete','white concrete':'concrete',felt:'wool',moss:'grass',gravel:'stone'}
 function finishLayer(name,k){
+  if(bank&&k.sample)return k.material
   if(!bank||!materials[name]||k.clear)return null
   if(name==='tile'&&k.family==='roof')return 'slate'
   if(k.material==='hammered bronze'&&name==='metal')return 'brass'
   if(k.name==='leaves'&&name==='earth')return 'grass'
   if(name==='bond')return k.material==='white brick'?'whitebrick':'brick'
   if(['mortar','soil','leaf','trim','brick'].includes(name))return materials[name]
+  if(bank.knownSurface?.(k.material))return k.material
   const surface=aliases[k.material]||k.material
   return bank.names.includes(surface)&&!['glass','ice','brick'].includes(surface)?surface:materials[name]
 }
 function sharedFinish(layer,film,double,profile){
-  const m=bank.material(layer,{color:0xffffff,wear:profile===6?.42:.095,scale:profile===1?.69:undefined}).clone()
+  const m=bank.material(layer,{indoor:true,color:0xffffff,wear:profile===6?.42:.095,scale:profile===1?.69:undefined}).clone()
   if(profile===6&&layer==='steel')m.metalness=.62
   m.vertexColors=true
   if(double)m.side=T.DoubleSide

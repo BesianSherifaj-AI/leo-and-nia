@@ -3,6 +3,7 @@
 // tables 2–3 https://uwnmbl.engr.wisc.edu/pubs/jb08_silder.pdf and the swing
 // timing of Arnold et al. https://pmc.ncbi.nlm.nih.gov/articles/PMC2795577/
 // and https://pmc.ncbi.nlm.nih.gov/articles/PMC1866234/ (Fig. 1).
+import * as capture from './motion/capture.js'
 const unit=x=>Math.max(0,Math.min(1,x)),rad=Math.PI/180
 export const ease5=x=>x*x*x*(10+x*(-15+6*x))
 // C1 interpolation with zero tangent at an extremum. Knots are 1/8 step apart.
@@ -39,7 +40,17 @@ const rotation=[-1,-.97,-.72,-.36,.05,.45,.78,.965,1]
 const arm=[-1,-.975,-.81,-.48,-.045,.34,.68,.92,1]
 const loadKnee=[11,17,20,17,12,11,13,17,24]
 const flexKnee=[27,40,53,61,57,45,29,15,11]
-const runKnee=[58,72,86,93,84,66,44,29,23]
+// Keep measured phase, but let the stance solver choose contact and distance.
+export function recorded(channel,t,mix){
+  return t+(curve(capture[channel],t)-t)*mix
+}
+export function runPace(a,speed,d,dt){
+  // Use braking distance on the final leg. Give the foot planner the
+  // remaining distance so it can place the last shoe before the stop.
+  a.runLeft=Math.max(0,d)
+  a.runSpeed=Math.min(speed,(a.runSpeed||0)+dt*8.2,Math.sqrt(16*a.runLeft))
+  return a.runSpeed
+}
 export function transfer(a,t,length,rise,small){
   const run=a.run||0,push=a.push||0,side=a.side==='left'?1:-1
   const stride=unit(length/1.16),energy=unit(length/.46+.3*Math.abs(Math.sin(a.dest.yaw-a.start.yaw)))
@@ -50,23 +61,27 @@ export function transfer(a,t,length,rise,small){
   const arc=Math.sin(Math.PI*t)**2
   // The ankle has already rotated over the metatarsals when it leaves support.
   const carry=1-ease5(unit(t/.45)),swing=curve(pitch,t)*rad*(1-.52*run)
-  const roll=(a.release||0)*carry+amp*swing
+  const roll=(a.release||0)*carry+amp*(swing-.53*run*Math.sin(Math.PI*unit(t/.83))**2)
   // The heel is still rising as pressure leaves the toes.
   const pushOff=t<.875?curve(toe,t):.45+(t-.875)*(3.38+8.16*(t-.875))
   const tilt=(a.strike||0)*curve(heel,t)-.224*amp*pushOff
   const clearance=curve(lift,t)*(1-run)+curve(jog,t)*run
+  const weight=curve(body,t)*.95+curve(capture.walkDrop,t)*.05
+  const pump=curve(arm,t)*.53+.47*(curve(capture.walkArm,t)*(1-run)+curve(capture.jogArm,t)*run)
   const height=(.007+.027*energy)*arc*(1-power)+power*clearance*(.66+.34*stride)+hard*.069*arc
   return {
     roll,tilt,height,arc,
     // Hip, shoulder and wrist peaks are intentionally offset. The signed
     // angles reverse continuously when the other shoe begins its swing.
     turn:-side*curve(rotation,t)*amp*(.081+.029*run)*sideGain,
-    arm:side*curve(arm,t)*drive*(.181+.056*run),
+    arm:side*pump*drive*(.181+.079*run),
+    elbow:run*curve(capture.jogElbow,t)*rad*.64+(1-run)*drive*(curve(capture.walkElbow,t)-14)*rad*.35,
+    rebound:curve(capture.jogDrop,t),
     bank:side*arc*amp*.049*sideGain,
-    nod:amp*(curve(body,t)-.5)*.024,
+    nod:amp*(weight-.5)*.024,
     drive,
-    drop:drive*(.008+curve(body,t)*(.061-.034*low+.019*fast-.025*run)),
+    drop:drive*(.008+weight*(.061-.034*low+.019*fast-.025*run)),
     stance:curve(loadKnee,t)+run*21*arc,
-    flex:curve(flexKnee,t)*(1-.09*low)*(1-run)+curve(runKnee,t)*run
+    flex:(curve(flexKnee,t)*(1-.22*arc)+.22*arc*curve(capture.walkKnee,t))*(1-.09*low)*(1-run)+curve(capture.jogKnee,t)*run
   }
 }
