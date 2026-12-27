@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createWorld,upgrade,enqueue,tick,snapPose} from '../web/engine.js'
-import {arenaSite,trees,treeMask,treeHidden,treeAt,courtPoint,courtLocal,lots,worldLandmarks} from '../web/places.js'
+import {land,arenaSite,trees,treeMask,treeHidden,treeAt,courtPoint,courtLocal,lots,worldLandmarks} from '../web/places.js'
 import {siteSurvey,siteAt} from '../web/arenaSite.js'
 import {arenaCommand,arenaObstacle,arenaInfo} from '../web/arena.js'
 import {track,gameTick} from '../web/arenaGames.js'
@@ -30,7 +30,7 @@ function walk(s){
 }
 function check(s){
   const a=s.arenaSite
-  assert.ok(Math.hypot(a.x,a.z)+11.3<=62)
+  assert.ok(Math.hypot(a.x,a.z)+11.3<=land.edge)
   // Measure to the nearest edge of each block, even on upper floors.
   for(const key in s.grid.cells){
     const [x,,z]=key.split(',').map(Number)
@@ -112,8 +112,8 @@ test('editor moves, protects active matches, respects rights, validates history 
   assert.ok(!placeCommand(s,'Leo',{op:'redo'}).ok)
   assert.deepEqual(s.arenaSite,first)
   s.locks={items:{},denied:['Leo'],areas:[]}
-  assert.ok(!move(s,'Leo',{x:-25,z:-17}).ok)
-  assert.ok(move(s,'You',{x:-25,z:-17}).ok)
+  assert.ok(!move(s,'Leo',{x:-72,z:-28}).ok)
+  assert.ok(move(s,'You',{x:-72,z:-28}).ok)
   check(restart(s))
 })
 test('footprints, road segments, future construction and an enclosed door are not free',()=>{

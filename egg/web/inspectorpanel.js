@@ -3,6 +3,7 @@ import {glyph,portrait} from './studiopanel.js'
 import {residentInspector} from './residentpanel.js'
 import {carKey} from './vehiclehost.js'
 import {mountEditor} from './worldeditor.js'
+import {arenaPanel} from './arenaPanel.js'
 import {importModel,exportGLB,exportSTL} from './modellerIO.js'
 import {importParts,screens,themes} from './studiowire.js'
 
@@ -57,7 +58,7 @@ export function extendPanels(base,app,actions){
     ['models','Models','build','Import and export','3d GLB STL model'],
     ['machines','Machines','settings','Workshop and radio','motor radio pipes'],
     ['vehicles','Vehicles','things','Garage and roads','car drive roads'],
-    ['arena','Arena','arena','Games and sports','football'],
+    ['arena','Arena','arena','Games and sports','football match invite votes camera'],
     ['code','Computer','code','Apps and programs','desktop'],
     ['voices','Voices','mic','Speech and sound','pitch speech'],
     ['music','Music','music','Songs and instruments','playback']
@@ -86,7 +87,11 @@ export function extendPanels(base,app,actions){
     materials:()=>group('Surface library',button('Open materials',actions.materials,'main')),
     machines:()=>[group('Workshop',note('Connect parts and test machines on the workbench.'),row(button('Open workbench',()=>show('things'),'main'),button('Ready machines',()=>{show('build');[...document.querySelectorAll('#panel h3')].find(n=>n.textContent==='Ready machines')?.scrollIntoView()}))),
       group('Radio',note('No radio controls are connected to this studio yet.'))],
-    arena:()=>[group('Games',note('The arena is not connected yet. The pitch and computer games are available.'),button('Show football pitch',()=>app.goTo(0,20,19)),button('Computer games',()=>{room.send('program','app','','games');show('code')}))],
+    arena:c=>[...arenaPanel(c,app,()=>{
+      show('editor')
+      if(room.s.arenaSite)editor?.select(['arena'])
+      else editor?.world()
+    }),row(button('Show football pitch',()=>app.goTo(0,20,19)),button('Computer games',()=>{room.send('program','app','','games');show('code')}))],
     models:c=>models(c,app,show),
     vehicles:c=>[group('Garage and roads',button('Place a vehicle or road',garage,'main'),note('Press G for the garage. Step in and use the vehicle. Drive with W A S D, change camera with C and get out with X.')),
       group('In the world',c.list(()=>{

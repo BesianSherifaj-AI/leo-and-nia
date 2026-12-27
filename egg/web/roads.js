@@ -1,11 +1,25 @@
+import {links,lane,polar,belt} from './valley.js'
 import {arenaSpace} from './arenaSite.js'
-import {land,pond,trees,treeHidden,arenaClear,arenaSite} from './places.js'
+import {land,ponds,trees,treeHidden,arenaClear,arenaSite} from './places.js'
 const loop=(x,z,rx,rz,n,wave=0)=>Array.from({length:n+1},(_,i)=>{
   const a=i*2*Math.PI/n
   return [x+rx*Math.sin(a),z+rz*Math.cos(a)+wave*Math.sin(2*a)]
 })
-export const firstRoads=[{id:'ring',kind:'ring',width:3.1,points:loop(0,0,47.5,47.5,160),by:'You'},
+export const originalRoads=[{id:'ring',kind:'ring',width:3.1,points:loop(0,0,47.5,47.5,160),by:'You'},
   {id:'approach',kind:'street',width:3.1,points:[[0,27],[0,47.5]],by:'You'}]
+const street=(id,width,points)=>({id,kind:'street',width,points,by:'You'})
+export const countryRoads=[
+  street('outer',5.2,Array.from({length:181},(_,i)=>lane(i%180*Math.PI/90))),
+  ...links.map((a,i)=>street('link'+(i+1),i?3.1:3.6,[polar(a,47.5),lane(a)]))
+]
+// This bend passes between the original house corners and olive trunks.
+export const gateRoad=street('arena-lane',3.1,[[-39.8,-25.8],[-37,-23.1],[-35,-21.6],
+  [-33.2,-19.2],[-32.6,-18],[-32.6,-16.6],[-32.3,-15.5],[-30,-13.4],[-27.6,-11.4],[-25.6,-10.8]])
+// Separate lamp records can be moved or removed like any other road fixture.
+export const laneLights=[-.57,-.425,-.345,.06,.25,.46,1.05,1.19,1.51,2.68,2.82,-2.53,-1.89,-1.24].map((a,i)=>({
+  id:'verge'+i,kind:'lamp',by:'You',width:.6,yaw:-a,points:[polar(a,belt(a)+(i%2?-3.27:3.27))]
+}))
+export const firstRoads=[...originalRoads,...countryRoads,gateRoad,...laneLights]
 export function roadTool(s,who,o={}){
   const {kind}=o,fail=text=>({ok:false,text})
   const roads=s.roads??=structuredClone(firstRoads)
@@ -43,7 +57,7 @@ export function roadTool(s,who,o={}){
     if(Math.hypot(x,z)>land.edge-margin)return fail('Outside the land.')
     for(let j=0;j<=Math.ceil(d*2);j++){
       const a=j/Math.max(1,Math.ceil(d*2)),X=x+(u-x)*a,Z=z+(v-z)*a
-      if(Math.hypot(X,Z)<land.shell+margin||Z>0&&Z<11+margin&&Math.abs(X)<1.8+margin||Math.hypot(X-pond.x,Z-pond.z)<pond.r+margin)return fail('This crosses the Egg, deck or pond.')
+      if(Math.hypot(X,Z)<land.shell+margin||Z>0&&Z<11+margin&&Math.abs(X)<1.8+margin||ponds.some(p=>Math.hypot(X-p.x,Z-p.z)<p.r+margin))return fail('This crosses the Egg, deck or pond.')
       if(trees.some((t,k)=>Math.abs(t.x-X)<margin+.12&&Math.hypot(t.x-X,t.z-Z)<margin+.12&&!treeHidden(s,k)))return fail('A tree is in the way.')
     }
   }
@@ -54,6 +68,7 @@ export function roadTool(s,who,o={}){
 export function onRoad(s,x,z){
   for(const r of s.roads||firstRoads){
     if(r.kind==='ring'){if(Math.abs(Math.hypot(x,z)-47.5)<r.width/2)return true;continue}
+    if(r.id==='outer'&&(x*x+z*z<79**2||x*x+z*z>105**2))continue
     if(r.kind==='parking'&&Math.hypot(x-r.points[0][0],z-r.points[0][1])<2)return true
     if(r.kind==='path')continue
     for(let i=1;i<r.points.length;i++){

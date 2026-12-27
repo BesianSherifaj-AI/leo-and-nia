@@ -6,10 +6,10 @@ import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
 import {roadTool} from './roads.js'
 import {controls} from './vehicleactions.js'
 import {initPhysics} from './physics.js'
-import {arenaPublic,crowd} from './arena.js'
+import {arenaPublic,arenaControl,arenaDesk,crowd} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
-import {larder} from './places.js'
+import {larder,lots} from './places.js'
 import {createScene} from './scene.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {createStageRoom} from './stageroom.js'
@@ -57,7 +57,7 @@ window.boot=async function(key,url){
     return result
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
-  const migrate=record.state&&record.state.arenaSite===undefined
+  const migrate=record.state&&(record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
   await initPhysics(s);startRoads(s)
   useMaterials(s)
@@ -112,7 +112,7 @@ window.boot=async function(key,url){
   const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
-  s.settings.goal??={label:'Fill the valley together',target:41,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
+  s.settings.goal??={label:'Fill the valley together',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
 
   function touch(){changed=dirty=true}
   async function save(){
@@ -141,7 +141,7 @@ window.boot=async function(key,url){
         doing:a?{kind:a.kind,title:a.title||(a.secret?'':a.idea)||'',ask:a.ask,by:a.by,thought:a.secret?'':a.see||'',progress:a.progress??null,at:a.at}:null,
         recent:m.recent.slice(-6).map(r=>({kind:r.kind,label:catalog[r.kind]?.label||r.kind,title:r.title,ask:r.ask}))}]
     }))
-    const {poll}=s,built=s.history.length+s.world.length+s.grid.makes.filter(m=>m.done).length
+    const {poll}=s,built=s.history.length+s.world.length+s.modelLibrary.length+s.grid.makes.filter(m=>m.done).length
     return {minds,flag:s.flag||null,events:s.events.slice(-24),garden:s.garden,hoops:s.hoops,game:s.game,basket:s.basket,soccer:s.soccer,built,
       requests:s.requests.filter(r=>r.status==='waiting'&&!r.own).sort((a,b)=>b.weight-a.weight||a.at-b.at).slice(0,8).map(({id,kind,idea,user,who})=>({id,kind,label:catalog[kind]?.label||'Question',idea,user,who})),
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
@@ -248,6 +248,7 @@ window.boot=async function(key,url){
       heavy(out,view,'phoneMail',s.mailRev+'/'+crew().join(),()=>({phone:phone.view()}))
       if(full)view.damaged=Object.keys(s.damaged||{})
       view.stage=stage.host()
+      view.arenaDesk=arenaDesk(s)
       heavy(out,view,'editor',s.editorRev||0,()=>editorState(s))
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
       heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
@@ -313,6 +314,7 @@ window.boot=async function(key,url){
       for(const n in s.people)limbs.release(n)
     },
     stage(op,data){stage.command(op,data)},
+    arena(cmd){const r=arenaControl(s,cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     material(data){post('H',{note:materialCommand(s,'You',data).text})},
     music(data){const note=musicCommand(s,'You',data);if(note)post('H',{note})},
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},

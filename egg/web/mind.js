@@ -47,10 +47,10 @@ export function oldPages(m,limit){
 export function turnPage(m,count,past){m.story=m.story.slice(count);m.past=clean(past,4600);m.storyRev=(m.storyRev||0)+1}
 // A private question can bring an earlier notebook entry back into view. The
 // notebook stays in its owner's words, in time order, including later revisions.
-// Public turns and the small one-line context keep their existing reading window.
-export function recallNotes(c,room=4096){
+// Focused work can also search a notebook with private entries removed.
+export function recallNotes(c,room=4096,focused=false){
   const book=c.book
-  if(c.private!==true||room<7000||!Array.isArray(book)||book.length<=4)return book
+  if((!focused&&c.private!==true)||room<7000||!Array.isArray(book)||book.length<=4)return book
   const terms=t=>new Set(String(t).normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]{4,}/gu)||[])
   const query=terms([c.text,c.subject,c.task,c.topic,c.plan,c.feedback,c.goal].filter(Boolean).join(' '))
   if(!query.size)return book

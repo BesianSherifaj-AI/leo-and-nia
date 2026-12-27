@@ -123,9 +123,9 @@ def think(kind, c, first=None):
     c = {"peer": "the others", **c, "_room": room}
     if kind in act.INTERNAL:
         return act.memory(kind, c, mind.identity(c, interactive=False), _ask)
-    detailed = kind in ("hear", "act")
+    detailed = kind in ("hear", "act") or kind == "choose" and "available" in c
     # Standalone clients cannot reopen a question to ask for the full guide.
-    brief = c.get("agency") == 2 and "attention" in c and not detailed
+    brief = c.get("agency") == 2 and "attention" in c and (not detailed or "available" in c)
     voice = mind.identity(c, personal=False, detailed_actions=detailed, brief=brief)
     result = resident.turn(kind, c, voice, _ask, lambda t: _said(c, t, limit), mind.who(c))
     if sent:

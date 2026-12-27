@@ -10,6 +10,7 @@ import ability_computer
 import express
 import hands
 import mind
+import resident_rows
 from hands import obj, one, words
 from resident_help import help_for
 import ability_look
@@ -53,7 +54,7 @@ def _ways(kind, fields, thought=False):
             work = {**{k: v for k, v in fields.items() if k not in mains[:i]}, main: full}
             if kind == "phrase":
                 # Legacy notes have their own tempo. ABC carries tempo in the score.
-                for key in (("notes","bpm") if main=="action" else ("abc",)):
+                for key in (("notes","bpm") if main=="action" else ("abc","rows")):
                     work.pop(key,None)
             if kind == "site" and main=="editor":
                 work.pop("block", None)
@@ -69,6 +70,11 @@ def _ways(kind, fields, thought=False):
             extra = {"phrase": ["bpm"] if main=="notes" else [], "sky": ["zoom"], "stroke": ["see"], "blocks": ["see"], "site": ["see"], "moves": ["see"]}.get(kind, [])
             extra = getattr(adapter, "NEED", {}).get(main, extra)
             need = tuple(dict.fromkeys([main, *base, *extra]))
+            if kind == "phrase" and main == "action" and "rows" in work:
+                beat = {k:v for k,v in work.items() if k != "abc"}
+                beat["action"] = one([op for op in beat["action"]["enum"] if op in ("studio","play","write","append","layer","voice","edit")])
+                ways.append(((*need, "rows"), beat))
+                work.pop("rows")
             if kind == "site" and work.get("say") is not None:
                 # Keep see and the edit adjacent. A resident who starts with
                 # words can make the same edit without giving up that turn.
@@ -227,6 +233,10 @@ def _evidence(c, kind, labels):
         lines.append("Current window: " + c["app"] + ". Already open. Opening it again runs nothing.")
         if c["app"] == "workshop":
             lines.append('The machine command field is sheet. A Python run cannot read a sheet.')
+        elif c["app"] == "model":
+            lines.append('Only 3D geometry is evaluated here. For print output or a game, switch with do "open app", name "code".')
+        else:
+            lines.append('To execute source here use do "run", program with Python. Opening a window runs no code.')
         if c.get("monitor"):
             lines.append("Current output: " + act.excerpt(c["monitor"], 650))
         lines.append('When the result answers your task, {"do":"leave"} closes the session.')
@@ -240,19 +250,52 @@ def _fits(value, rule):
     kind = rule["type"]
     if kind == "object":
         fields = rule["properties"]
-        return (isinstance(value, dict) and value.keys() <= fields.keys() and value.keys() >= set(rule["required"])
+        return (isinstance(value, dict) and value.keys() <= fields.keys() and value.keys() >= set(rule.get("required", ()))
                 and all(_fits(v, fields[k]) for k, v in value.items()))
     if kind == "array":
         return isinstance(value, list) and rule["minItems"] <= len(value) <= rule["maxItems"] and all(_fits(v, rule["items"]) for v in value)
     if "enum" in rule and value not in rule["enum"]:
         return False
     if kind == "string":
-        return isinstance(value, str) and len(value) <= rule.get("maxLength", 6000)
+        return isinstance(value, str) and rule.get("minLength", 0) <= len(value) <= rule.get("maxLength", 6000)
     if kind == "boolean":
         return type(value) is bool
     if kind == "integer":
         return type(value) is int and rule.get("minimum", -1e100) <= value <= rule.get("maximum", 1e100)
     return kind == "number" and type(value) in (float, int) and rule.get("minimum", -1e100) <= value <= rule.get("maximum", 1e100) and math.isfinite(value)
+
+
+def mismatch(value, rule, path=""):
+    """Name the invalid field, without echoing source code or the whole grammar."""
+    if "anyOf" in rule and "properties" not in rule:
+        if isinstance(value, dict) and "do" in value:
+            for branch in rule["anyOf"]:
+                if value["do"] in branch.get("properties", {}).get("do", {}).get("enum", []):
+                    return mismatch(value, branch, path)
+        return path + " does not match an available form. Check the listed choices."
+    if isinstance(value, dict) and "properties" in rule:
+        for key, child in value.items():
+            field = rule["properties"].get(key)
+            if not field:
+                return f"{path}{key} is unavailable here. Omit it."
+            if not _fits(child, field):
+                return mismatch(child, field, path + key + ".")
+        if missing := set(rule.get("required", ())) - value.keys():
+            return path + " needs " + ", ".join(sorted(missing))
+    if isinstance(value, list) and "items" in rule:
+        for i, child in enumerate(value, 1):
+            if not _fits(child, rule["items"]):
+                return mismatch(child, rule["items"], path + str(i) + ".")
+    want = rule.get("type", "choice")
+    if "enum" in rule:
+        want = ", ".join(map(str, rule["enum"][:12]))
+    elif "minimum" in rule:
+        want += f' {rule["minimum"]} to {rule["maximum"]}'
+    elif "maxItems" in rule:
+        want += f' of {rule["minItems"]} to {rule["maxItems"]} entries'
+    elif "maxLength" in rule:
+        want += f' up to {rule["maxLength"]} characters'
+    return path.rstrip(".") + " needs " + want + "."
 
 
 def _control(raw):
@@ -278,7 +321,7 @@ def _control(raw):
     elif mode in ("think", "help"):
         if not arg.strip() or not arg.isprintable() or len(arg) > (96 if mode == "help" else 200):
             raise ValueError("A plan or a help target is missing or too long.")
-    elif command not in ("", "pass", "decline", "attend"):
+    elif command not in ("", "pass", "decline", "attend", "pause"):
         # Anything else written here is simply a thought.
         if not command.isprintable():
             raise ValueError("Unknown private command.")
@@ -375,11 +418,14 @@ def turn(kind, c, voice, ask, said, identity=""):
                  'Look with keep going. Check what overlaps and where the ground is before adding detail.')
         fields = {k:fields[k] for k in ("see","place","paper","shared","strokes") if k in fields} | fields
     if kind=="phrase" and "abc" in fields:
+        options["tokens"] = max(options.get("tokens", 0), 2500)
+        fields["rows"] = words(4000)
+        rules = resident_rows.HELP + "\n" + rules
         fields = {k:fields[k] for k in ("action","instrument","title","count","simplify","voice","part","sound","bar","swing","tempo","touch","device","radio","abc") if k in fields} | fields
-        task += (' Set performance options before abc. Play or studio can start on the first complete bar.'
+        task += (' Use rows with action studio for automatic bar counting, or set performance options before abc. Play or studio can start on the first complete bar.'
                  ' For several instruments use studio. For early sound write one bar per voice in turn, then the next bar.'
                  ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
-    if kind in ("choose", "act", "hear") and (summary := hands.summaries(not hands.roomy(c))):
+    if kind in ("choose", "act", "hear") and (summary := hands.summaries(not hands.roomy(c), c)):
         rules += "\n" + summary
         if c.get("arena"):
             task += act.ability_arena.menu(c)
@@ -397,6 +443,12 @@ def turn(kind, c, voice, ask, said, identity=""):
                 fields["profile"] = hands.some(hands.some({"type": "number"}, 2, 2), 3, 12)
     show_workshop = workshop is not None and c.get("app", "workshop") == "workshop"
     if show_workshop:
+        import ability_machine
+        if not workshop.get("kind"):
+            rules += "\n" + ability_machine.help_for("assembly")
+        rules += ("\nWind wheel is windWheel, spinning shaft output. A generator takes shaft rotation and supplies electricity. "
+                  "A battery stores it and starts full. Check chargingA and chargeJ on the stand. A motor consumes power. "
+                  "Water flows from tank through connected outlets and inlets. Use stand before and after setting a valve.")
         if hasattr(make, "SHEET"):
             sheet = make.SHEET
             if workshop.get("kind") == "assembly":
@@ -446,7 +498,8 @@ def turn(kind, c, voice, ask, said, identity=""):
         action = {**fields, "kind": one(work)}
         if v2:
             action["steps"] = {**fields["steps"], "minItems": 1}
-            rules += "\n" + act.SHORT
+            rules += ("\nOne compact JSON object. quick ends the whole request with one action. "
+                      "Use steps to prepare, check, or continue a project." if "available" in c else "\n" + act.SHORT)
         schema.update(required=["kind"], anyOf=[
             {**obj(**action), "required": ["kind", "steps", "finished"]},
             {**obj(**{**rest, "kind": one([k for k in fields["kind"]["enum"] if k not in work])}), "required": ["kind"]}])
@@ -456,12 +509,22 @@ def turn(kind, c, voice, ask, said, identity=""):
             short = {**obj(**extras, quick=step_rule), "required": ["quick"]}
             schema["anyOf"].insert(0, short)
             quick = (short, aliases, work[0])
-            if "reply" in fields:
+            if "reply" in fields and (not order or "available" not in c):
                 # A question about a past event needs no physical step or task.
                 answer = obj(answer=fields["reply"], **{k: fields[k] for k in ("focus", "remember")})
                 schema["anyOf"].append({**answer, "required": ["answer"]})
                 task += ('\nFor a question or conversation, {"answer":"..."} gives just your words or brackets, '
                          'including {"answer":""} for silence. No steps are needed to answer what you saw.')
+    if kind == "act" and v2:
+        # Stopping a project cancels the queue. Never accept new work that the
+        # resident will be told was discarded after the fact.
+        stop = [t for t in fields["then"]["enum"] if t in ("stop", "cannot")]
+        schema["anyOf"] = [
+            {**obj(**{**fields,"then":one(["keep going","finished"])}),"required":["steps","then"]},
+            {**obj(**{**fields,"steps":{**fields["steps"],"maxItems":0},"then":one(stop)}),"required":["steps","then"]}]
+        task += ('\nthen stop or cannot cancels the task with empty steps. To do the steps, use finished or keep going.'
+                 ' For braking, use a drive step with command stop.' if c.get("riding") else
+                 '\nStopping or reporting inability uses empty steps. To do steps, use finished or keep going.')
     if kind == "code":
         # At the computer an answer works in the workshop, works with a program or uses mind. Leaving is a choice too.
         # Words come first in every form, so somebody who starts with talking can still go on and do it.
@@ -471,6 +534,14 @@ def turn(kind, c, voice, ask, said, identity=""):
         if "saveTurn" in fields:
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
+        if "replace" in actions and v2:
+            # Bind both pieces to a single edit. The underlying editor still
+            # requires the resident's exact old text to occur just once.
+            fields.update(oldText=words(3000), newText=words(3000))
+            ways.append((("do","oldText","newText"), {**plain,"do":one(["replace"]),
+                         "oldText":fields["oldText"],"newText":fields["newText"]}))
+            task += ('\nFor replace, oldText is an exact unique substring and newText is its replacement. '
+                     'For a line by number use {"do":"edit lines","name":"3","program":"print(5)"}. Editing does not run it.')
         runs = ("run", "build it", "save it", "put it on the chip")
         # Keep file names, input and source tied to the action that consumes them.
         for group, names, extra in (
@@ -479,19 +550,34 @@ def turn(kind, c, voice, ask, said, identity=""):
             (("model inspect","model print","model undo","model redo","model new"), ("name","program"), []),
             (runs, ("program","name","chip"), [] if c.get("program") else ["program"]),
             (("edit lines",), ("name","program"), ["name","program"]),
-            (("test","replace"), ("program",), ["program"]),
+            (("test",) if v2 else ("test","replace"), ("program",), ["program"]),
             (("open a file","mouse","key","display"), ("name",), ["name"]),
-            (("open app",), ("name","program"), []),
+            (("open app",), ("name","program"), ["name"] if c.get("app") else []),
             (("take picture","leave","stand","sit","stop","undo"), ("name",), [])):
             allowed = [op for op in actions if op in group]
             if allowed:
                 option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}
                 if group == ("open app",) and "name" in option:
                     option["name"] = ability_computer.app_name(one)
+                    # In the active window, a desktop command needs an action.
+                    # A blank reopen has no effect and returns no new information.
+                    current = c.get("app")
+                    if current in ability_computer.APPS and "program" in option and v2:
+                        ways.append((("do","name","program"), {**option,"name":one([current]),
+                                     "program":{**option["program"],"minLength":1}}))
+                        option["name"] = one([v for v in ability_computer.APPS if v != current])
                 ways.append((("do", *extra), option))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":
         ways = _ways(kind, fields)
+        if kind == "stroke" and c.get("marks") == 0:
+            for way in ways:
+                if "strokes" not in way["required"] and "then" in way["properties"]:
+                    way["properties"]["then"] = one(["give up"])
+            task += " Blank sheet. To finish, include your strokes. You can also give up or pause."
+        if kind == "site":
+            task += ("\nInspect roof coverage, floor and openings. One block is 0.5 m. A gap above a solid sill is a window, "
+                     "not a walk-in door. Check which blocks are actually there. Short batches can be inspected separately.")
         if kind == "choose" and ("target" in fields or c.get("explicitPause")):
             # Each activity comes with its own targets only.
             first = {**{k: fields[k] for k in ("focus", "say") if k in fields}, **fields}
@@ -508,9 +594,18 @@ def turn(kind, c, voice, ask, said, identity=""):
         if schema.get("required") and "anyOf" not in schema:
             schema["anyOf"] = [dict(schema)]
         if "anyOf" in schema:
+            project = (kind in _MAIN or kind in ("act", "code", "blocks")) and not c.get("private") and not c.get("sharedProject")
+            if project:
+                fields.update(lesson=words(180), nextStep=words(160))
+                task += ('\nOptional lesson writes what you learned from a result or failure to your notebook. '
+                         'nextStep keeps your plan across days. Check the result, revise or stop. wait "pause" sets work aside for later.')
             for way in schema["anyOf"]:
                 way["properties"]["note"] = note
+                if project:
+                    way["properties"].update(lesson=fields["lesson"], nextStep=fields["nextStep"])
             side = {"focus": fields["focus"], "note": note}
+            if project:
+                side.update(lesson=fields["lesson"], nextStep=fields["nextStep"])
             if not c.get("considered"):
                 schema["anyOf"].append({**obj(**side), "required": ["note"]})
             if spoken in fields:
@@ -553,13 +648,24 @@ def turn(kind, c, voice, ask, said, identity=""):
     if spoken in fields:
         text += "\nOptional words or bracket cues go in " + spoken + "."
     if order and kind == "hear":
-        text += ("\nAn answer ends this turn. A promise does no work. Use quick or kind order with steps. " +
+        text += ('\nUse kind order with steps now for work. A project step has do=start, activity from the menu, idea in your words. '
+                 'A promise, preparation or note alone does no work. Set finished false when you need the result to continue. ' +
                  ('Only {"kind":"stop","reply":"..."} cancels an activity. ' if "stop" in fields["kind"]["enum"] else '') +
                  'Reply in your own words.')
     if order and kind in ("hear", "act") and c.get("controls"):
         text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
                  "Check every requested output after moving inputs. Ask the host only if the ambiguity remains.")
     text += "\n\nRIGHT NOW\n" + _evidence(c, kind, labels)
+    if c.get("wordsOnly"):
+        text += ('\nYou told the host “' + tidy(c["wordsOnly"], 320) +
+                 '”. No work started with that reply. If it was a promise, choose steps or explain an obstacle. '
+                 'If the conversation is complete, silence is enough.')
+    if order and kind == "hear":
+        text += "\nHost Order to answer now: " + tidy(c.get("text"), 900)
+    if c.get("barCount"):
+        text += "\nSubmitted score timing: " + tidy(c["barCount"], 200)
+    if kind == "choose" and c.get("needs"):
+        text += "\nYour gauges (100 full): " + tidy(c["needs"], 95) + ". Interests, company, solitude and doing nothing are yours to choose."
     if kind == "line" and c.get("conversation"):
         # What was just said comes last. It is what a line answers.
         text += "\nHeard here, latest last:\n" + act._rows(c, "conversation", 5 if act.compact(c) else 12, 330)
@@ -605,7 +711,11 @@ def turn(kind, c, voice, ask, said, identity=""):
             told += " Choose again, the same thing or another."
         try:
             return read(ask(system, [*content[:-1], {"type": "text", "text": told}] if image else told, schema, **options))
-        except ValueError:
+        except ValueError as second:
+            if kind == "hear" and isinstance(second, act.UnresolvedReference):
+                again = "Same answer as before, tried 2 times. " if str(e)==str(second) else ""
+                told += "\nSecond answer also rejected. " + again + str(second) + " No steps ran. Check which targets exist before choosing."
+                return read(ask(system, [*content[:-1], {"type":"text", "text":told}] if image else told, schema, **options))
             if kind == "act" and c.get("stepSucceeded") and c.get("done"):
                 return dict(closeFromRecord=True, steps=[])
             raise
@@ -647,8 +757,25 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if (kind == "act" and act._needs_receipt(c) and raw.get("then") == "finished" and raw.get("steps") == []
             and "verified" in raw and raw["verified"] not in schema["properties"].get("verified", {}).get("enum", [])):
         raw.pop("verified")
+    skipped = []
+    if kind == "code" and ("oldText" in raw or "newText" in raw):
+        old, new = raw.pop("oldText", None), raw.pop("newText", None)
+        if ("oldText" not in schema["properties"] or raw.get("do") != "replace" or "program" in raw
+                or not isinstance(old,str) or not old or not isinstance(new,str) or "\n---\n" in old+new
+                or len(old)>3000 or len(new)>3000):
+            raise ValueError("replace needs exact oldText and newText. For numbered lines use edit lines with name and program.")
+        raw["program"] = old + "\n---\n" + new
+    if kind == "stroke" and c.get("agency") == 2 and isinstance(raw.get("strokes"), list) and len(raw["strokes"]) <= 24:
+        item = schema["properties"]["strokes"]["items"]
+        kept = []
+        for i, stroke in enumerate(raw["strokes"], 1):
+            if _fits(stroke, item):
+                kept.append(stroke)
+            else:
+                skipped.append(f"stroke {i}: " + mismatch(stroke, item))
+        raw["strokes"] = kept
     if c.get("agency") == 2 and not _fits(raw, dict(type="object", properties=schema["properties"], required=[])):
-        raise ValueError("Invalid choice or unavailable target.")
+        raise ValueError("Invalid choice or unavailable target. " + mismatch(raw, schema))
     if any(_recited(raw.get(k)) for k in (spoken, "thought", "think", "goal", "idea", "mind", "nextStep")):
         raise ValueError("Those are your private instructions. Use your own words, or leave them out.")
     supplied = spoken in raw
@@ -656,6 +783,9 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         raw["then"], raw[spoken] = "leave", raw[spoken][:raw[spoken].rindex("[")]
     line = _spoken(raw.pop(spoken, ""), said)
     intention = raw.pop("nextStep", None)
+    lesson = raw.pop("lesson", None)
+    if lesson is not None and ("lesson" not in schema["properties"] or _recited(lesson)):
+        raise ValueError("Write your own observation in an available notebook.")
     if kind == "line" and raw.get("then") in ("listen", "leave"):
         raw["then"] = "finished" if raw["then"] == "leave" else "keep talking"
     if raw.get("focus"):
@@ -663,7 +793,11 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
     if wait:
         if wait.isascii() and wait.isdigit():
             wait = "later " + wait
-        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes"):
+        if wait == "keep going" and old is None:
+            wait = "attend"  # Going on without a piece of work yet: the same question comes back.
+        if wait == "pause" and "lesson" not in schema["properties"]:
+            raise ValueError("Pause is for an open project. Use wait later SECONDS here.")
+        if old is None and wait.split(" ", 1)[0] not in ("pass", "decline", "later", "attend", "help", "think", "eyes", "pause"):
             raise ValueError("Use wait for pass, decline, later, attend, help or think.")
         if wait.startswith("eyes ") and "focus" in raw:
             raise ValueError("Use either eyes or focus for one target.")
@@ -679,7 +813,7 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
             mode = "attend"
     if "sketchNote" in raw:
         raw["note"] = raw.pop("sketchNote")
-    plan = ""
+    plan, tally = "", ""
     if mode == "think" and workshop is not None and raw.keys() & {"ops", "sheet", "saveTurn"}:
         plan, mode = text, ""
     if mode == "think" and raw:
@@ -725,13 +859,23 @@ def _read(kind, c, raw, schema, spoken, workshop, said, quick=None):
         else:
             out = dict(do="workshop", workshop={"rev": result["rev"], "ops": ops}, say=line)
     else:
+        if kind == "phrase" and "rows" in raw:
+            if raw.get("abc") or raw.get("notes") or raw.get("action") not in ("studio","play","write","append","layer","voice","edit"):
+                raise ValueError("Use rows alone with a score action, e.g. studio, play or write.")
+            raw["abc"], tally = resident_rows.score(raw.pop("rows"), hands.ADAPTERS[kind].INSTRUMENTS)
         out = _normal(kind, c, raw, lambda t: _spoken(t, said))
+        if tally:
+            out["barCount"] = tally
         out[spoken] = line
         _once(out)
     if plan:
         out["think"] = plan
+    if skipped:
+        out["skipped"] = skipped
     if intention is not None:
         out["nextStep"] = tidy(intention, 160)
+    if lesson:
+        out["lesson"] = speech(lesson, 180)
     if edits:
         out["edits"] = edits
     for row in [out, *out.get("steps", [])]:

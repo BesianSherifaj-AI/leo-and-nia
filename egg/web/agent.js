@@ -1,3 +1,4 @@
+import {homeTrip} from './nav.js'
 import {isMachine} from './circuits.js'
 // From a decision to a moving body, and back to plain facts. A mind names small steps
 // ("circle the table three times"). This file turns each one into engine work, writes down
@@ -169,8 +170,10 @@ export function surroundings(s,n){
   for(const t of storeAt(s,'egg').things){names.small.push(t.name);near.push([6,t.name+': in the chest in the Egg'])}
   for(const [id,b] of Object.entries(s.items))if(b.hidden&&b.hidden<1e12&&b.hidden>s.time&&['apple','orange'].includes(id))near.push([6,id+': eaten, there is a new one on the table in '+Math.ceil(b.hidden-s.time)+' seconds'])
   for(const t of s.things)if(t.big){const label=thingName(s,t);names[t.does?.some(d=>d==='drive'||d==='fly')?'rides':'places'].push(label);if(dist(p,t)<40)add(label+(t.rider&&t.rider!==n?' with '+t.rider+' on it':''),t)}
+  names.usable.push(...modelActions(s,n))
   for(const t of s.things)if(t.big||holding(t.id)||dist(p,placeOf(s,t))<16)names.usable.push(thingName(s,t))
   for(const [label,[x,z]] of Object.entries(indoors)){names.places.push(official[label]||label);if(place!=='out')add(label,{x,z})}
+  names.places.push('home')
   for(const [label,t] of Object.entries(worldLandmarks(s))){names.places.push(label);if(place!=='in'||label==='door')add(label,t)}
   if(s.flag){names.places.push('flag');add('the flag your host has put up',s.flag)}
   const garden=boardSpots.find(b=>b.id==='garden');names.places.push('garden board');if(place!=='in')add('garden board',garden)
@@ -197,6 +200,10 @@ export function whereText(s,n){
   const ride=p.ride&&byId(s,p.ride)
   let spot=place==='in'?'inside the Egg':place==='deck'?'on the terrace in front of the door':'outside in the open land'
   if(place==='out'){const l=Object.entries(worldLandmarks(s)).sort((a,b)=>dist(p,a[1])-dist(p,b[1]))[0];if(dist(p,l[1])<9)spot='outside, by the '+l[0]}
+  if(place==='out'&&Math.hypot(p.x,p.z)>30){
+    const {metres,seconds}=homeTrip(p)
+    spot+=' (home about '+metres+' m, '+seconds+' s on foot'+(s.locked?', door locked':'')+')'
+  }
   return 'You are '+(ride?'sitting on '+ride.name+', ':p.seated?'sitting on the bench, ':p.ground?'sitting on the ground, ':'standing ')+spot+(p.y>.6?', '+p.y.toFixed(1)+' m above the ground':'')+'. It is '+dateText(s)+', '+clockText(s)+' o’clock, '+season(s)+'. '+skyText(s)+' Weather outside: '+s.sky.weather+'. '+
     (hold.length?'You hold '+hold.join(' and ')+'.':'Your hands are empty.')+(away.length?' You carry '+away.join(', ')+'.':'')
 }
@@ -229,7 +236,7 @@ export function scene(s,n,attention,helpId){
     const held=[p.held,p.heldLeft].filter(Boolean),parts=nearParts(s,p,16,Infinity).filter(o=>lens.sees(o.q,null,true))
     const help=helpId&&helpState(s,n,helpId,{parts})
     const people=Object.keys(s.people).filter(k=>k!==n&&!s.people[k].away)
-    const places=new Set([...Object.keys(indoors).map(k=>official[k]||k),...Object.keys(worldLandmarks(s)),'garden board'])
+    const places=new Set([...Object.keys(indoors).map(k=>official[k]||k),...Object.keys(worldLandmarks(s)),'home','garden board'])
     if(s.flag)places.add('flag')
     for(const site of s.grid.makes)if(site.name&&(site.by===n||visible({x:(site.x+site.w/2)*B,z:(site.z+site.d/2)*B})))places.add(site.name)
     for(const w of s.world.slice(-5))if(w.by===n||visible(lots[w.lot]))places.add(w.name)
@@ -280,7 +287,7 @@ export function scene(s,n,attention,helpId){
       heldNames:held.map(id=>label(s,id)),helpName:attention.targets?.find(t=>t.id===helpId)?.label||helpId,
       people,places:[...places],small:[...small],rides,machines,
       objects:things.map(t=>({id:t.id,name:t.name,label:thingName(s,t)})),
-      labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...names,...parts.map(o=>o.name)],
+      labels:parts.filter(o=>['sign','chip','display'].includes(o.kind)).map(o=>o.name),usable:[...modelActions(s,n),...names,...parts.map(o=>o.name)],
       foodNames,food:held.some(id=>edible(s,id)),holding:!!held.length,full:held.length===2,
       atVehicle:!!p.ride||things.some(t=>t.vehicle&&dist(p,t)<4),riding:!!p.ride,ball:!!s.items.football&&zone(p)!=='in',...(help?{helpByTarget:{[helpId]:help}}:{})}
   }
@@ -293,10 +300,20 @@ export function scene(s,n,attention,helpId){
 }
 
 // What there is because somebody made it, in a few lines.
+function modelActions(s,n){
+  if(!s.modelLibrary?.length)return []
+  const mine=w=>w.by?.split(' & ').includes(n)
+  return [...s.modelLibrary.filter(mine).slice(-8).map(w=>'display '+w.id),...s.world.filter(mine).slice(-6).map(w=>'shelve '+w.id)]
+}
 export function madeText(s,n){
   const out=[],by=q=>q.by===n?'yours':q.by?'by '+q.by:'',row=(head,list)=>list.length&&out.push(head+': '+list.join(', '))
   row('Buildings outside',s.grid.makes.filter(m=>m.name).slice(-14).map(m=>'“'+m.name+'” '+by(m)+(m.open?' (not finished)':'')))
   row('Small models in the valley',s.world.slice(-6).map(w=>'“'+w.name+'”'))
+  if(s.modelLibrary?.length){
+    const mine=w=>w.by?.split(' & ').includes(n)
+    row('Waiting in the library, use display and the number when a lot opens',s.modelLibrary.filter(mine).slice(-8).map(w=>w.id+' '+w.name))
+    row('To free a lot, use shelve and the number of your model',s.world.filter(mine).slice(-6).map(w=>w.id+' '+w.name))
+  }
   row('Pictures in the gallery',s.gallery.slice(-8).map(g=>'“'+g.title+'” '+by(g)))
   const beds=s.garden.map(b=>b?b.seed+(b.grown>=1?' (ripe)':b.water<.35?' (thirsty)':''):'empty bed');out.push('Garden: '+beds.join(', ')+'. In the pantry: '+(pantryText(s)||'nothing'))
   const files=Object.keys(s.files||{});row('Files on the computer',files.slice(-12))
@@ -307,6 +324,7 @@ export const pantryText=s=>Object.entries(s.pantry||{}).filter(([,n])=>n>0).map(
 // ---------- From a step to engine work ----------
 // Returns a job: {text, ops} for the body, or one of {say, ask, write, wait, begin}.
 import {phoneSteps} from './phone.js'
+import {refused} from './workFeedback.js'
 export function compile(s,n,step){
   if(step.do==='phone')return {text:'phone',ops:phoneSteps(s,n,step.command)}
   const p=s.people[n],pre=[],named=v=>text(v,40),up=()=>{if(p.seated||p.sitProgress)pre.push({op:'stand'});if(p.ground)pre.push({op:'getup'});if(p.ride)pre.push({op:'off'})}
@@ -373,6 +391,7 @@ export function compile(s,n,step){
     case 'throw':up();return job('throw at '+step.at,[{op:'toss',to:ref(step.at),power:step.power??50}])
     case 'kick':up();return job('kick the football to '+step.to,[{op:'kick',to:ref(step.to),power:step.power??50,lift:step.power>70?14:4}])
     case 'use':{
+      if(/^(display|shelve) [0-9]+$/.test(step.what))return job(step.what,[{op:'ship',target:step.what}])
       const f=find(step.what),at=step.at&&step.at!=='nothing'?ref(step.at):''
       if(f.part){up();return job('use '+step.what,[{op:'press',at:f.part.at}])}
       if(!f.thing)return {text:'use '+step.what,ops:[],result:'There is nothing like that here',bad:true}
@@ -384,7 +403,7 @@ export function compile(s,n,step){
     case 'arena':return job('arena '+step.command.split(' ')[0],[{op:'arena',command:step.command}])
     case 'garage':case 'road':return job(step.do+' '+step.kind,[{...step,op:step.do}])
     case 'passenger':return job('ride beside driver',[{op:'ride',id:find(step.what).thing?.id,to:step.what,passenger:true}])
-    case 'drive':return job(step.command||'drive to '+step.to,[{...step,op:'drive',to:step.to?ref(step.to):''}])
+    case 'drive':return job(step.command||'drive to '+(step.to||[step.x,step.z].join(', ')),[{...step,op:'drive',to:step.to?ref(step.to):''}])
     case 'get off':return p.ride?{text:'get off',ops:[{op:'off'}]}:{text:'get off',ops:[],result:'Not on anything'}
     case 'eat':return job('eat',[{op:'eat'}])
     case 'material':return job('material',[{op:'material',recipe:step.recipe}])
@@ -414,13 +433,15 @@ export const begins={draw:'draw',build:'build','outside build':'site',invent:'in
 const note=(a,line)=>{a.log=[...a.log,line].slice(-40);a.lines=(a.lines||0)+1}
 export function settle(a,r,s){
   const j=a.job;a.job=null;a.fails=0
-  note(a,'- '+j.text+': '+(r?.ok?'':'did not work. ')+text(r?.result||'done',170))
+  const op=j.ops?.at(-1),tool=op?.op==='phone'&&/^(select|move|copy|turn|size|delete|world)\b/i.test(op.script)?'world':op?.op||j.tool||a.kind
+  note(a,'- '+j.text+': '+(r?.ok?text(r.result||'done',360):'did not work. '+refused(a,tool,r?.result)))
   if(s&&a.kind==='site'){
     // The engine can succeed on only part of a batch. Read the actual cells,
     // never the wording of the error or the resident's description.
     if(!r?.ok||j.ops.some(op=>op.op==='blocks'&&op.list.some(([x,y,z,kind])=>(cell(s,x,y,z)?.[0]||'')!==(kind||''))))a.incomplete=true
   }
   a.good=r?.ok?(a.good||0)+1:a.good||0
+  a.lastFailed=!r?.ok
   if(!r?.ok){a.trouble=(a.trouble||0)+1;if(!j.keep){a.jobs=[];a.fin=false;a.then=null}}
 }
 function work(s,n,a,k){
@@ -433,6 +454,7 @@ function work(s,n,a,k){
   const step=a.jobs?.shift()
   if(!step)return null
   const j=step.do?compile(s,n,step):step
+  if(step.do)j.tool=step.do
   if(j.show&&!j.say&&!j.ask)return note(a,j.show.express?.length?'- answered with face or hands, without words':'- said nothing'),{show:j.show,wait:.6}
   if(j.say)return note(a,'- said: “'+j.say+'”'),{tell:j.say,show:j.show,wait:.9}
   if(j.write){a.recorded=true;return note(a,'- wrote in the notebook: '+j.write),{write:j.write,wait:1.2}}
@@ -459,13 +481,23 @@ export function siteFor(s,p,sizes=[SITE],keepTrees=false){
 }
 export function freeGround(s,p,W,D,keepTrees=false){
   const from=zone(p)==='out'?p:makers,near=(x,z)=>Math.hypot((x+W/2)*B-from.x,(z+D/2)*B-from.z)
-  const spots=[]
-  for(let x=-116;x<=116-W;x+=4)for(let z=-116;z<=116-D;z+=4)spots.push([near(x,z),x,z])
-  spots.sort((a,b)=>a[0]-b[0])
+  // Search neighbouring ground first. Far plots cost nothing on a typical request.
+  function* spots(){
+    const edge=Math.floor((land.edge-1)/B),cx=Math.round((from.x/B-W/2)/4)*4,cz=Math.round((from.z/B-D/2)/4)*4
+    for(let r=16;r<=edge*2+32;r+=32){
+      const band=[]
+      for(let x=Math.max(-edge+edge%4,cx-r);x<=Math.min(edge-W,cx+r);x+=4)
+        for(let z=Math.max(-edge+edge%4,cz-r);z<=Math.min(edge-D,cz+r);z+=4){
+          if(Math.max(Math.abs(x-cx),Math.abs(z-cz))<=r-32)continue
+          band.push([near(x,z),x,z])
+        }
+      yield* band.sort((a,b)=>a[0]-b[0])
+    }
+  }
   // The flag stays reachable, so a building goes next to it and never around it.
   const fx=s.flag?s.flag.x/B:1e9,fz=s.flag?s.flag.z/B:1e9
   const wall=(x,z)=>{const why=reserved(s,x,z);return why&&why!=='a tree'}
-  for(const [,x,z] of spots){
+  for(const [,x,z] of spots()){
     if(onArena(s,(x+W/2)*B,(z+D/2)*B,W*B/2,D*B/2))continue
     if(fx>x-3&&fx<x+W+3&&fz>z-3&&fz<z+D+3)continue
     if(s.grid.makes.some(m=>x<m.x+m.w+2&&x+W+2>m.x&&z<m.z+m.d+2&&z+D+2>m.z))continue
@@ -656,7 +688,6 @@ export function openPolicies(k){
       if(p.held)return {fail:'The right hand is occupied: '+label(s,p.held)+'. Put it down first, then start again.'}
       if(a.then==='give up')return {fail:'No working design'}
       if(!a.moved&&(p.seated||p.ride||p.ground)){a.moved=true;return act(loose(p))}
-      if(a.trouble>2)return {fail:'It could not be put together here'}
       // Small things come out of the machine in the Egg.
       if(!a.moved2&&dist(p,{x:0,z:0})<7&&dist(p,stations.fabricator[0])>.35){a.moved2=true;return act([{op:'station',target:'fabricator'}])}
       return {need:'invent'}

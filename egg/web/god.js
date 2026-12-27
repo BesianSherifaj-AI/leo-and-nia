@@ -40,9 +40,10 @@ export function god(s,life){
   const crew=()=>Object.keys(s.minds),is=n=>Object.hasOwn(s.minds,n),need=n=>{if(!is(n))throw Error('Choose a resident first.');return n}
   const cast=()=>{s.castRev=(s.castRev||0)+1}
   const spotIn=v=>{
-    if(typeof v==='string'){const n=whereIs(s,'You',v);if(!n)throw Error('I do not know where “'+v+'” is.');return {x:n.x,z:n.z}}
-    const x=num(v?.x,-land.edge,land.edge,NaN),z=num(v?.z,-land.edge,land.edge,NaN)
+    if(typeof v==='string'){const n=whereIs(s,'You',v);if(!n)throw Error('I do not know where “'+v+'” is.');v={x:n.x,z:n.z}}
+    const x=num(v?.x,-Infinity,Infinity,NaN),z=num(v?.z,-Infinity,Infinity,NaN)
     if(!Number.isFinite(x+z))throw Error('Choose a place first.')
+    if(Math.hypot(x,z)>land.edge)throw Error('Choose a spot within '+land.edge+' m of the Egg.')
     return {x,z,y:num(v?.y,0,30,0)}
   }
   // ---------- Talking ----------

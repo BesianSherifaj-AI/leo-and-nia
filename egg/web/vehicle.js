@@ -1,5 +1,5 @@
 import {arenaSpace} from './arenaSite.js'
-import {land,pond,trees,treeHidden,onArena,bigExtent} from './places.js'
+import {land,ponds,trees,treeHidden,onArena,bigExtent} from './places.js'
 import {partSpec} from './circuits.js'
 import {solidAt} from './grid.js'
 import {physics,stepPhysics} from './physics.js'
@@ -69,13 +69,14 @@ export function vehicleTool(s,who,o={}){
   if(onArena(s,x,z,bigExtent(t)))return {ok:false,text:arenaSpace(s,2*bigExtent(t))}
   const trailer=m.kind==='tractor'?trailerPose(t,t):null
   const why=obstacle(s,t,t,m)||vulnerable(s,t,m,0,1)||(trailer&&(obstacle(s,t,trailer,trailer)||vulnerable(s,t,trailer,0,1,trailer)))
-  if(why||boat&&Math.hypot(x-pond.x,z-pond.z)>pond.r-m.length/2)return {ok:false,text:'No room here. '+(why||'Use the pond.')}
+  if(why||boat&&!ponds.some(p=>Math.hypot(x-p.x,z-p.z)<=p.r-m.length/2))return {ok:false,text:'No room here. '+(why||'Use the pond.')}
   s.things.push(t);s.thingId=serial+1;s.thingRev=(s.thingRev||0)+1
   return {ok:true,id,text:'Placed '+t.name+' ('+id+').'}
 }
 export function startRoads(s){
-  if(s.roads)return
-  s.roads=structuredClone(firstRoads)
+  if(s.roads&&!s.seedCar)return
+  delete s.seedCar
+  s.roads??=structuredClone(firstRoads)
   vehicleTool(s,'You',{kind:'electric',x:0,z:30,yaw:Math.PI})
 }
 export function vehicleGear(t){
@@ -128,10 +129,10 @@ export function legacySpeed(s,t){
 // Check the entire footprint even at parking speed.
 function obstacle(s,t,q,m){
   const water=m.kind==='boat',l=m.length/2,w=m.width/2
-  if(water)return Math.hypot(q.x-pond.x,q.z-pond.z)>pond.r-l-.08?'the bank':null
+  if(water)return !ponds.some(p=>Math.hypot(q.x-p.x,q.z-p.z)<=p.r-l-.08)?'the bank':null
   if(Math.hypot(q.x,q.z)+l>land.edge)return 'the boundary'
   if(Math.hypot(q.x,q.z)<land.shell+l||q.z>0&&q.z<11+l&&Math.abs(q.x)<1.8+w)return 'the Egg'
-  if(Math.hypot(q.x-pond.x,q.z-pond.z)<pond.r+l)return 'the pond'
+  if(ponds.some(p=>Math.hypot(q.x-p.x,q.z-p.z)<p.r+l))return 'the pond'
   const c=Math.cos(q.yaw),u=Math.sin(q.yaw)
   for(const a of s.things||[])if(a!==t&&a.big){
     const dx=a.x-q.x,dz=a.z-q.z

@@ -1,7 +1,7 @@
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
 import {lookup as substanceInfo} from './material-data.js'
-import {campfire,pond,solids,landmarks,plot,boardSpots,surfaces,land,trees,treeHidden} from './places.js'
+import {campfire,ponds,tarn,solids,landmarks,plot,boardSpots,surfaces,land,trees,treeHidden} from './places.js'
 import {zone} from './nav.js'
 import {hearing} from './band.js'
 import {B,cell,kinds,solidAt} from './grid.js'
@@ -96,7 +96,10 @@ export function ambient(s,n){
   if(s.minds[n]?.hearing===false)return out
   if(s.sky.weather==='rain')add('rain','rain',z==='in'?'rain drumming softly on the roof':roofed(s,p)?'rain on the roof above you':'rain all around you')
   const f=dist(p,campfire);if(z!=='in'&&f<9)add('fire','campfire','the campfire crackling, '+far(f)+', '+side(p,campfire))
-  if(z!=='in'&&dist(p,pond)<pond.r+4)add('pond','pond','water lapping at the pond, '+side(p,pond))
+  if(z!=='in')for(const pond of ponds)if(dist(p,pond)<pond.r+4){
+    const name=pond===tarn?'tarn':'pond'
+    add(name,name,'water lapping at the '+name+', '+side(p,pond))
+  }
   if(s.tune&&!s.tune.over){
     const q=s.tune.studio?solids.computer:s.tune.players?s.people[s.tune.by]||solids.piano:solids.piano,d=dist(p,q)
     if(d<22)add('piano',s.tune.players?'music':'piano',(s.tune.players?hearing(s):'the piano playing “'+(s.tune.title||'something')+'”')+', '+far(d)+', '+side(p,q))
@@ -130,7 +133,8 @@ export function smells(s,n){
     const spray=Object.values(s.people).some(q=>q.action?.op==='spray'||String(q.held||'').startsWith('spray')&&q.action?.op==='draw');if(spray)out.push([.2,'fresh spray paint'])
     if(dist(p,{x:0,z:-4.1})<2&&s.lines.length)out.push([.7,'marker ink'])
   }else{
-    add(campfire,'wood smoke',11);add(pond,'pond water and reeds',pond.r+3)
+    add(campfire,'wood smoke',11)
+    for(const pond of ponds)add(pond,'pond water and reeds',pond.r+3)
     if(s.sky.weather==='rain')out.push([.3,'wet earth']);else if(s.sky.weather==='snow')out.push([.4,'cold clean snow']);else out.push([.9,'grass'])
     let flowers=0,wood=0;const cx=Math.floor(p.x/B),cz=Math.floor(p.z/B),cy=Math.floor(p.y/B);for(let a=-5;a<=5;a+=1)for(let b=-5;b<=5;b+=1)for(const y of [cy,cy+1]){const k=cell(s,cx+a,y,cz+b)?.[0];if(k==='flower')flowers++;if(k==='wood'||k==='plank')wood++}
     if(flowers)out.push([.3,flowers>3?'many flowers':'a flower']);if(wood>6)out.push([.6,'fresh cut wood'])

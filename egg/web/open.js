@@ -14,7 +14,7 @@ import * as bench from './workshop.js'
 // result: go, follow, circle, point, move single joints, take a hand, kick, place and dig
 // blocks, press, build a gadget, shoot foam balls, ride and drive.
 import {land,worldLandmarks,landmarks,pitch,stations,boardSpots,campfire,inside,lots,solids,homes,liesOn,reachFrom,onArena} from './places.js'
-import {legs,plan,straight,zone} from './nav.js'
+import {legs,plan,straight,zone,home,tripDistance,walkPace} from './nav.js'
 import {readBlock,placeByHand,buildResult,handTime} from './buildturn.js'
 import {B,REACH,cell,put,place,dig,press,middle,floorAt,noRoom,solidAt,kinds,key,sound,onLadder,touch} from './grid.js'
 import {powerStep,dart,firework} from './power.js'
@@ -23,6 +23,7 @@ import {addForm,checkForm,dropForm,distanceTo,frameOf} from './forms.js'
 import {formTools,putIn,takeOut,storeAt,contents,spill,printStep} from './store.js'
 import {program} from './chips.js'
 import {cook,tasteText,feelIt,foods} from './senses.js'
+import {marksOn} from './board.js'
 import {telescope,refreshSky,follow,inSky} from './clock.js'
 
 const PI=Math.PI,rad=PI/180,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),round=v=>Math.round(v*100)/100
@@ -100,7 +101,7 @@ export function whereIs(s,n,ref){
   if(mark)return {x:mark.x,y:.6,z:mark.z,near:mark.near,name:t,kind:'landmark'}
   const board=boardSpots.find(b=>b.id===t||b.name===t||t==='board'&&b.id==='wall'||/^(second|other|outdoor) board$/.test(t)&&b.id!=='wall')
   if(board)return {x:board.x,y:1.6,z:board.z,near:1.5,name:board.name,kind:'board',id:board.id}
-  if(['egg','inside','room','middle','center','home'].includes(t))return {x:0,y:1,z:.4,near:t==='center'||t==='middle'?.3:1.3,name:'the middle of the room',kind:'spot'}
+  if(['egg','inside','room','middle','center','home'].includes(t))return {...home,y:1,near:t==='center'||t==='middle'?.3:home.near,name:'the middle of the room',kind:'spot'}
   if(['table','bench','tray'].includes(t)){const q={table:[3.45,1.05,1.05],bench:[-3,-1.5,1.05],tray:[0,-3.97,.7]}[t];return {x:q[0],y:.7,z:q[1],near:q[2],name:t,kind:'furniture',box:t}}
   if(stations[t]){const q=solids[t]||spotOf(t,p)[0];return {x:q.x,y:1,z:q.z,near:Math.max(q.rx||.2,q.rz||.2)+.45,name:t,kind:'station',id:t}}
   if(t==='rug')return {x:-3.1,y:.2,z:3.1,near:1.6,name:t,kind:'furniture'}
@@ -116,7 +117,10 @@ export const byId=(s,id)=>(s.things||[]).find(t=>t.id===id)
 
 // ---------- Walking anywhere ----------
 // Returns true on arrival, false when there is no way, undefined while walking.
-export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
+export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
+  // Budget travel once, so a moving target cannot keep extending a task forever.
+  // Go already has its own distance-based timeout.
+  if(a.op!=='go')a.walkAllowance??=Math.max(0,1.3*tripDistance(p,goal)/speed-8)
   if(a.goal&&dist(a.goal,goal)>.7||!a.legs){a.goal={x:goal.x,z:goal.z};a.legs=legs(p,goal);a.way=null}
   else if(a.legs.length)a.legs[a.legs.length-1]=goal
   if(s.locked&&a.legs.length>1&&(zone(p)==='in')!==(zone(goal)==='in')){p.touch='The door of the Egg is locked, the host has closed it';return false}
@@ -230,7 +234,7 @@ export function open(s,n,p,a,dt,end,k){
     p.crouch=a.bend
     return end(true,a.result)
   }
-  const fail=why=>end(false,why),run=a.run?3.3:1.55
+  const fail=why=>end(false,why),run=a.run?3.3:walkPace
   if((p.seated||p.sitProgress)&&!(p.seated==='computer'&&a.op==='type')&&!['point','body','fire','face'].includes(a.op))return fail('Stand up first')
   if(p.ride&&!(a.op==='ride'&&a.begin)&&!['drive','off','point','fire','face'].includes(a.op))return fail('Get off first')
   if(p.ground&&!['getup','point','body','fire','sitdown','face'].includes(a.op)){p.ground=false;p.crouch=0}
@@ -252,7 +256,7 @@ export function open(s,n,p,a,dt,end,k){
         if(q&&(!a.edge||dist(q,a.edge)>.05)){a.edge=q;a.free=true;a.legs=null}
       }
       const goal=a.edge||t,near=a.edge?a.free?.06:.1:a.near||t.near
-      a.lasts??=dist(p,goal)/run*2.2+25;a.limit=a.lasts+2
+      a.lasts??=tripDistance(p,goal)/run*2.2+25;a.limit=a.lasts+2
       const there=walk(s,n,p,a,goal,near,dt,k,run)
       if(there===false)return fail('Could not get to '+t.name+'. '+p.touch)
       if(!there)return
@@ -284,11 +288,11 @@ export function open(s,n,p,a,dt,end,k){
         const there=walk(s,n,p,a,at(a.from0,a.ring),.2,dt,k,run)
         if(there===false)return fail('Could not get to '+t.name)
         if(!there)return
-        a.on=true;a.last=Math.atan2(p.x-t.x,p.z-t.z);a.sum=0
+        a.on=true;a.started=a.t;a.last=Math.atan2(p.x-t.x,p.z-t.z);a.sum=0
       }
       const r=a.ring,now=Math.atan2(p.x-t.x,p.z-t.z);a.sum+=wrap(now-a.last)*way;a.last=now
       if(a.sum>=times*2*PI){p.walk=0;return end(true,'Walked around '+t.name+' '+round(a.sum/2/PI)+' times')}
-      if(a.t>30+times*2*PI*r/run*3)return fail('It took too long. Walked '+round(a.sum/2/PI)+' of '+times+' rounds around '+t.name+'. '+p.touch)
+      if(a.t-(a.started||0)>30+times*2*PI*r/run*3)return fail('It took too long. Walked '+round(a.sum/2/PI)+' of '+times+' rounds around '+t.name+'. '+p.touch)
       if(a.around){
         // Something stands on the ring. Take the free way past it, then go on circling.
         const there=walk(s,n,p,a,at(a.around,r),.2,dt,k,run)
@@ -360,7 +364,7 @@ export function open(s,n,p,a,dt,end,k){
       if(!a.met){
         // One walks, or both walk towards each other.
         if(dist(p,q)>gap+.12){
-          if(a.t>40)return fail('Could not reach '+a.to)
+          if(a.t>40+(a.walkAllowance||0))return fail('Could not reach '+a.to)
           if(mate&&dist(p,q)<gap+.7&&n>a.to){face(p,q,dt,k);p.walk=0;return}
           if(walk(s,n,p,a,q,gap+.05,dt,k,1.55)===false)return fail('Could not reach '+a.to)
           return
@@ -407,7 +411,7 @@ export function open(s,n,p,a,dt,end,k){
       const spot={x:b.x+(b.vx||0)*lead-ux*.4,z:b.z+(b.vz||0)*lead-uz*.4},pace=3.3
       if(a.op==='dribble'){
         if(d<(a.near||1.1)){p.walk=0;return end(true,'Dribbled the ball to '+to.name)}
-        if(a.t>32)return fail('Lost the ball on the way')
+        if(a.t>32+(a.walkAllowance||0))return fail('Lost the ball on the way')
       }
       if(!a.swing){
         const near=dist(p,b),behind=(b.x-p.x)*ux+(b.z-p.z)*uz
@@ -418,7 +422,7 @@ export function open(s,n,p,a,dt,end,k){
           if(go>.09){
             if(go>5||zone(p)!==zone(b)){if(walk(s,n,p,a,q,.2,dt,k,pace)===false)return fail('Could not get to the ball')}
             else{const v=Math.min(dt*pace,go)/go,yaw=wrap(angle(p,q)-p.yaw);p.yaw=wrap(p.yaw+clamp(yaw,-dt*9,dt*9));k.rest(p);if(!k.move(s,n,(q.x-p.x)*v,(q.z-p.z)*v)){a.stuck=(a.stuck||0)+dt;if(!k.move(s,n,-(q.z-p.z)*v,(q.x-p.x)*v)&&a.stuck>.6)p.pass=s.time+.8;if(a.stuck>5)return fail('Somebody is in the way. '+p.touch)}}
-            if(a.t>34)return fail('Could not reach the ball')
+            if(a.t>34+(a.walkAllowance||0))return fail('Could not reach the ball')
             return
           }
         }
@@ -796,13 +800,21 @@ function study(s,n,t){
   if(t.kind==='item'){const f=foods[t.name];return f?'A real '+t.name+', '+f.feel+', it would taste '+tasteText({...f,feel:''}):'It is '+({ball:'a basketball, pebbled rubber, full of air',football:'a football, stitched leather, firm',pen:'a marker pen with ink in it',eraser:'a soft felt eraser',spray:'a spray can, cold metal, it rattles',block:'a wooden block'}[kindOf(t.id)]||'a small thing')}
   if(t.kind==='make'){const m=s.grid.makes.find(m=>m.id===t.id),count={};let high=0;for(const [k,c] of Object.entries(s.grid.cells)){const [x,y,z]=k.split(',').map(Number);if(x>=m.x&&x<m.x+m.w&&z>=m.z&&z<m.z+m.d){count[c[0]]=(count[c[0]]||0)+1;high=Math.max(high,y+1)}}
     const forms=(s.forms||[]).filter(f=>f.x>=m.x*B&&f.x<=(m.x+m.w)*B&&f.z>=m.z*B&&f.z<=(m.z+m.d)*B);return '“'+m.name+'”'+(m.by?', built by '+m.by:'')+', '+(high*B).toFixed(1)+' m high, of '+(Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>v+' '+k).join(', ')||'no blocks')+(forms.length?' and '+forms.length+' free shapes':'')}
+  const board={'big board':s,'garden board':s.boards?.garden}[t.id]||{'big board':s,'garden board':s.boards?.garden}[t.name]
+  if(board){
+    // An empty board after a finished picture is not a lost picture.
+    const last=board.lines.length?null:s.gallery.at(-1)
+    return 'The '+(t.name||t.id)+'. '+(board.lines.length?'Drawn on it now: '+marksOn(board.lines)+'.':'It is empty.'+
+      (last?' The newest finished picture, “'+last.title+'” by '+last.by+', hangs in the gallery. Drawn on it: '+marksOn(last.lines)+'.':''))
+  }
+  if((t.id||t.name)==='gallery')return 'The gallery. '+(s.gallery.slice(-6).map(g=>'“'+g.title+'” by '+g.by+', drawn on it: '+marksOn(g.lines,8)).join('. ')||'No pictures hang here')+'.'
   return {telescope:'The telescope, cool brass on a wooden stand. It points at the real sky',computer:'The computer. Its screen shows '+(s.screen?'“'+text(s.screen.title,60)+'”':'an empty prompt'),fabricator:'The machine. It makes gadgets, and its flying printer builds designs outside',kitchen:'The kitchen: a stove, a pot, a tap. In the pantry: '+(Object.entries(s.pantry||{}).filter(([,c])=>c>0).map(([k,c])=>c+' '+k).join(', ')||'nothing'),chest:'A wooden chest with iron bands. In it: '+contents(storeAt(s,'egg')),
-    piano:'The piano. Its keys are smooth and a little cold',pond:'The water is cold and clear',campfire:'The fire is hot, sparks fly up, better not touch it'}[t.id||t.name]||'It is '+t.name+', solid and real'
+    piano:'The piano. Its keys are smooth and a little cold',pond:'The water is cold and clear',tarn:'A pond by the olive grove',campfire:'The fire is hot, sparks fly up, better not touch it'}[t.id||t.name]||'It is '+t.name+', solid and real'
 }
 // What the telescope shows of the land: whatever really stands and happens in that direction.
 function landView(s,n,eye,az,alt,fov,goal){
   const seen=[],add=(name,q,r=1)=>{const d=dist(eye,q);if(d<2)return;const off=Math.abs(wrap(Math.atan2(q.x-eye.x,eye.z-q.z)-az*rad))/rad;if(off<fov/2+Math.atan2(r,d)/rad)seen.push([d,name+', '+Math.round(d)+' m away'])}
-  for(const [name,q] of Object.entries(worldLandmarks(s)))add('the '+name,q,name==='pond'?4:1.5)
+  for(const [name,q] of Object.entries(worldLandmarks(s)))add('the '+name,q,name==='pond'||name==='tarn'?q.near-.6:1.5)
   for(const m of s.grid.makes)if(m.name)add('“'+m.name+'”'+(m.by?' by '+m.by:''),{x:(m.x+m.w/2)*B,z:(m.z+m.d/2)*B},m.w*B/2)
   for(const w of s.world)add('the model “'+w.name+'”',lots[w.lot],3)
   for(const [who,q] of Object.entries(s.people))if(who!==n&&!q.away&&zone(q)!=='in')add(who+' '+(q.action?'busy there':'standing there'),q,.6)

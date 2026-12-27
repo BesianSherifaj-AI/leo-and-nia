@@ -1,5 +1,5 @@
 import {arenaFootprints} from './arenaSite.js'
-import {arenaObject,arenaRadius,arenaClear,land,courtPoint} from './places.js'
+import {arenaObject,arenaRadius,arenaClear,land,courtPoint,pond,tarn,surveySpan} from './places.js'
 // Mount inside the studio. All edits go to the worker. Only the selection and draft are local.
 import {bounds,position,objectWidth} from './locks.js'
 import {compilePlan} from './planSketch.js'
@@ -108,12 +108,14 @@ function outline(t,s,axes){
   }
   return half(points).concat(half(points.reverse()))
 }
+const mapRadius=surveySpan/2
 // Draw the worker's clearance shapes once per revision. The worker still checks access on every edit.
 function arenaMap(s){
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=768
   const g=canvas.getContext('2d'),shapes=arenaFootprints({...s,grid:s.grid||{cells:s.blocks,makes:s.makes}})
-  g.setTransform(6,0,0,6,384,384)
+  const origin=canvas.width/2,scale=origin/mapRadius
+  g.setTransform(scale,0,0,scale,origin,origin)
   g.lineCap='round'
   const disk=(r,color)=>{g.fillStyle=color;g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fill()}
   disk(land.edge,'#25393b')
@@ -141,6 +143,7 @@ export function mountEditor(root,{read,send}){
   const coord=(p,i)=>i===1&&view!=='top'?-p:p
   let map
   const screen=p=>p.map((v,i)=>(i?H:W)/2+coord(v-centre[i],i)*zoom)
+  const worldZoom=()=>Math.min(W,H)/surveySpan
   const snap=v=>num('snap')?round(Math.round(v/num('snap'))*num('snap')):round(v)
   const local=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
   const world=(p,grid=true)=>p.map((v,i)=>{const a=centre[i]+coord(v-(i?H:W)/2,i)/zoom;return grid?snap(a):a})
@@ -156,9 +159,9 @@ export function mountEditor(root,{read,send}){
     const siteMode=chosen.has('arena')||data.arenaSite===null
     if(siteMode&&view==='top'&&!el('isolate').checked){
       map??=arenaMap(data)
-      g.drawImage(map,...screen([-64,-64]),128*zoom,128*zoom)
+      g.drawImage(map,...screen([-mapRadius,-mapRadius]),surveySpan*zoom,surveySpan*zoom)
     }
-    const step=zoom>42?1:zoom>13?2:zoom>6?5:10
+    const step=zoom>42?1:zoom>13?2:zoom>6?5:zoom>3?10:25
     const minor=num('snap')
     for(let i=0;i<2;i++){
       const span=(i?H:W)/zoom/2
@@ -177,7 +180,8 @@ export function mountEditor(root,{read,send}){
         g.fillStyle='#df866425';g.fillRect(x,z,(a.hi[0]-a.lo[0])*zoom,(a.hi[2]-a.lo[2])*zoom)
         g.fillStyle='#ffae8b';g.fillText(a.name,x+5,z+17)
       }
-      for(const [x,z,r,name] of [[0,0,7.35,'Egg'],[17,8,4.2,'Pond']]){
+      g.beginPath();g.arc(...screen([0,0]),land.edge*zoom,0,2*Math.PI);g.strokeStyle='#779799';g.stroke()
+      for(const [x,z,r,name] of [[0,0,land.shell,'Egg'],[pond.x,pond.z,pond.r,'Pond'],[tarn.x,tarn.z,tarn.r,'Tarn']]){
         const p=screen([x,z]);g.beginPath();g.arc(...p,r*zoom,0,2*Math.PI);g.fillStyle='#38596380';g.fill();g.fillStyle='#a5c5ca';g.fillText(name,...p)
       }
     }
@@ -329,7 +333,7 @@ export function mountEditor(root,{read,send}){
     back:()=>{el('source').value=el('source').value.trim().split(/[;\n]/).slice(0,-1).join('\n');redraw()},
     undo:()=>sendEdit({op:'undo'}),redo:()=>sendEdit({op:'redo'}),copy:()=>transform({copy:true,dx:1}),
     turn:()=>transform({turn:num('angle')}),scale:()=>transform({size:num('factor')}),ax:()=>transform({align:view==='side'?'z':'x'}),az:()=>transform({align:view==='top'?'z':'y'}),
-    fit,all:()=>{centre=[0,0];zoom=Math.min(W,H)/126;paint()},
+    fit,all:()=>{centre=[0,0];zoom=worldZoom();paint()},
     allow:()=>rights(true),deny:()=>rights(false),release:()=>sendEdit({op:'area',name:el('area').value}),
     restore:()=>sendEdit({op:'restore',id:el('bin').value}),
     load:()=>{
@@ -360,7 +364,7 @@ export function mountEditor(root,{read,send}){
     el('hint').textContent=({wall:'Top draws a wall. Front and side draw a rectangle at the plan origin.',area:'Name the area below, then drag two corners.',hill:'Drag to lay a line of hills. Height and radius are set below.',pond:'Drag for shallow water. Use radius below.',measure:'Drag between two points to measure the projected distance.'})[tool]||'Drag a selection or handle. Shift adds objects. Right drag pans.'
   }
   canvas.oncontextmenu=e=>e.preventDefault()
-  canvas.onwheel=e=>{e.preventDefault();const p=local(e),a=world(p,false);zoom=Math.max(2,Math.min(220,zoom*Math.exp(-e.deltaY*.001)));const b=world(p,false);centre=centre.map((v,i)=>v+a[i]-b[i]);paint()}
+  canvas.onwheel=e=>{e.preventDefault();const p=local(e),a=world(p,false);zoom=Math.max(worldZoom(),Math.min(220,zoom*Math.exp(-e.deltaY*.001)));const b=world(p,false);centre=centre.map((v,i)=>v+a[i]-b[i]);paint()}
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId)
     const p=local(e),a=world(p),tool=el('tool').value
