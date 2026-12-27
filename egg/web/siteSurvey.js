@@ -191,11 +191,13 @@ export function observer(s,m,design){
     return block||shapes.get(k)||null
   }
   function see(args){
-    if(++views>8)throw Error('Use at most 8 site views in one run.')
+    if(++views>8)return 'No more than 8 site views in one run, this one was left out.'
     const max=[area.w-1,TOP-1,area.d-1]
     if(!args.length)args=[0,0,0,...max]
-    if(args.length!==6||args.some((v,i)=>!Number.isInteger(v)||v<0||v>max[i%3]))
-      throw Error('see() or see(x1,y1,z1,x2,y2,z2), whole cells up to ['+max+'].')
+    args=args.map(Number)
+    if(args.length!==6||!args.every(Number.isFinite))return 'No view. see() or see(x1,y1,z1,x2,y2,z2), cells up to ['+max+'].'
+    // A box that reaches over the edge shows the part inside.
+    args=args.map((v,i)=>Math.max(0,Math.min(max[i%3],Math.round(v))))
     const lo=max.map((_,i)=>Math.min(args[i],args[i+3])),hi=max.map((_,i)=>Math.max(args[i],args[i+3]))
     const [x0,y0,z0]=lo,[x1,y1,z1]=hi,w=x1-x0+1,h=y1-y0+1
     const counts=new Map(),sign=new Map(),art=Array.from({length:h},()=>Array(w).fill('.'))

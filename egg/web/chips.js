@@ -107,6 +107,8 @@ export function bareProgram(source){
   const last=m[1].slice(m[1].lastIndexOf('\n')+1)
   return last.split(m[2]).length%2?m[1]:source
 }
+// What a plain material looks like when no colour is named.
+const natural={wood:'tan',stone:'gray',brick:'red',metal:'silver',grass:'green',water:'blue'}
 const aliases={gable:'roof','gable roof':'roof',sphere:'ball',cylinder:'tube',cube:'box',wedge:'ramp',plank:'box',beam:'box',block:'box',column:'tube',steps:'stairs'}
 export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,site}={}){
   const active=s?.minds?.[n]?.doing
@@ -122,7 +124,8 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
   const named=new Set()
   const kind=k=>{
     if(k==='air'||k==='')return ''
-    const id=resolveBlock(s,k)
+    // "oak door" is a door. The answer names what was taken.
+    const id=resolveBlock(s,k)||/\s/.test(String(k).trim())&&resolveBlock(s,String(k).trim().split(/[-_\s]+/).at(-1))
     if(!id)throw Error('there is no block called '+k+(Object.hasOwn(shapes,k)&&k!=='custom'?'. '+k+' is a shape: shape("'+k+'", x,y,z, w,h,d) with the middle of its base at x,y,z, in blocks':''))
     if(id!==k&&!named.has(k)){print('Used '+blockLabel(id)+' for '+k+'.');named.add(k)}
     return id
@@ -177,22 +180,25 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop,sit
         const k=String(o.name).trim().toLowerCase().replace(/[-_ ]+/g,' ')
         o.name=Object.hasOwn(aliases,k)?aliases[k]:k
       }
-      if(!saved&&(!Object.hasOwn(shapes,o.name)||o.name==='custom'))throw Error('there is no shape '+words(o.name)+'. There are: '+Object.keys(shapes).join(', '))
+      if(!saved&&(!Object.hasOwn(shapes,o.name)||o.name==='custom'))throw Error('there is no shape '+words(o.name)+'. '+(resolveBlock(s,o.name)?o.name+' is a block: fill("'+o.name+'", x1,y1,z1, x2,y2,z2). Shapes':'There')+' are: '+Object.keys(shapes).join(', '))
       if(design.forms.length>=600)throw Error('a design holds 600 shapes at most')
       const [w,h,d]=[o.w??1,o.h??o.w??1,o.d??o.w??1].map(v=>{
         const size=need(v,'the size')
         if(saved&&(size<.1||size>48))throw Error('Size '+size+' blocks must be from 0.1 to 48')
         return Math.max(.1,Math.min(48,size))
       }),y=need(o.y??0,'y')
-      const f={shape:saved?'custom':o.name,x:need(o.x,'x')*B,y:(y+h/2)*B,z:need(o.z,'z')*B,w:w*B,h:h*B,d:d*B,turn:Number(o.turn)||0,tilt:Number(o.tilt)||0,roll:Number(o.roll)||0,color:colours[o.color]?o.color:'white',mat:materials.includes(o.material)?o.material:'plain'}
+      const f={shape:saved?'custom':o.name,x:need(o.x,'x')*B,y:(y+h/2)*B,z:need(o.z,'z')*B,w:w*B,h:h*B,d:d*B,turn:Number(o.turn)||0,tilt:Number(o.tilt)||0,roll:Number(o.roll)||0,color:colours[o.color]?o.color:natural[o.material]||'white',mat:materials.includes(o.material)?o.material:'plain'}
       if(o.material&&!materials.includes(o.material)){
         const surface=materialInfo(o.material)
         if(surface||Object.hasOwn(s?.materials||{},o.material))f.mat=surface?.id||o.material
         else print('Unknown material '+o.material+', read as plain.')
       }
       if(o.color&&!Object.hasOwn(colours,o.color)){
-        if(/^#[0-9a-f]{6}$/i.test(o.color)){
-          const rgb=v=>[1,3,5].map(i=>parseInt(v.slice(i,i+2),16)),target=rgb(o.color)
+        // Also by the name of a block: slate, walnut, terracotta.
+        const tone=/^#[0-9a-f]{6}$/i.test(o.color)?o.color:kinds[resolveBlock(s,o.color)]?.color
+        if(/^#[0-9a-f]{6}$/i.test(tone||'')){
+          // The hue counts more than the brightness, so slate is a gray and not navy.
+          const rgb=v=>{const [r,g,b]=[1,3,5].map(i=>parseInt(v.slice(i,i+2),16));return [(r+g+b)/3,2*(r-g),r+g-2*b]},target=rgb(tone)
           const diff=k=>rgb(colours[k]).reduce((a,v,i)=>a+(v-target[i])**2,0)
           f.color=Object.keys(colours).sort((a,b)=>diff(a)-diff(b))[0]
         }

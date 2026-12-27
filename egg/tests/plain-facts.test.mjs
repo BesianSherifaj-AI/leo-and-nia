@@ -404,3 +404,11 @@ test('a resident opens an own building again by its name, and only an own one',(
   assert.equal(next(s,'Leo').need,'site','the turns of the first session do not end this one')
   assert.ok(!s.grid.makes[1].open)
 })
+test('a look over the edge keeps the building, and names of wood and stone are understood',()=>{
+  const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40}
+  const r=runProgram(s,'Leo','fill("stone",2,0,2,9,4,9,hollow=True)\nplace("oak door",5,0,9)\nshape("gable",5.5,5,5.5,9,3,9,color="slate",material="stone")\nshape("roof",20,5,5,9,3,9,material="brick")\nsee(0,0,0,60,50,60)\nsee(1,2)',{site})
+  assert.ok(r.ok,r.error);assert.match(r.out,/Used door for oak door/);assert.match(r.out,/slate read as gray|slate read as black/)
+  assert.match(r.out,/x 0\.\.39 right/);assert.match(r.out,/No view\. see\(\) or see/)
+  assert.equal(r.design.forms[1].color,'red')
+  assert.match(runProgram(s,'Leo','shape("pane",3,2,0,2,2,1)').error,/pane is a block: fill\("pane"/)
+})
