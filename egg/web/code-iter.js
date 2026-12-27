@@ -2,7 +2,10 @@
 export function installItertools(m,{module,fn,Tuple,Produced,iter,truth,intArg,equal,valueError,fail}) {
   const tools=module('itertools')
   const lazy=(name,body)=>{
-    const f=fn(name,(args,kw)=>m.generator(body(args,kw)))
+    const f=fn(name,(args,kw)=>{
+      const roots=[args,kw]
+      return m.generator(body(args,kw,roots),roots)
+    })
     tools.fields.set(name,f)
     return f
   }
@@ -18,8 +21,8 @@ export function installItertools(m,{module,fn,Tuple,Produced,iter,truth,intArg,e
     let v=start??kw.get('start')??0
     for (;;) { yield new Produced(v); v=m.op(v,'+',step??kw.get('step')??1) }
   })
-  lazy('cycle',function*([x]) {
-    const seen=[]
+  lazy('cycle',function*([x],_,roots) {
+    const seen=[]; roots.push(seen)
     for (const v of iter(x)) { m.push(seen,v); yield new Produced(v) }
     while (seen.length) for (const v of seen) yield new Produced(v)
   })
@@ -48,10 +51,11 @@ export function installItertools(m,{module,fn,Tuple,Produced,iter,truth,intArg,e
       yield new Produced(v)
     }
   })
-  lazy('zip_longest',function*(args,kw) {
-    const its=args.map(x=>m.iterator(x))
+  lazy('zip_longest',function*(args,kw,roots) {
+    const its=args.map(x=>m.iterator(x)); roots.push(its)
     while (its.length) {
       let found=false
+      m.bulk(its.length); m.charge(its.length)
       const row=new Tuple()
       for (const it of its) {
         yield
@@ -90,9 +94,10 @@ export function installItertools(m,{module,fn,Tuple,Produced,iter,truth,intArg,e
       yield new Produced(v)
     }
   })
-  for (const name of ['product','combinations','combinations_with_replacement','permutations']) lazy(name,function*(args,kw){
+  for (const name of ['product','combinations','combinations_with_replacement','permutations']) lazy(name,function*(args,kw,roots){
     const product=name==='product',perm=name==='permutations',repeat=intArg(kw.get('repeat')??1)
     const pools=product?args.map(x=>m.array(x)):[m.array(args[0])]
+    roots.push(pools)
     const n=pools[0]?.length??0,r=product?pools.length*repeat:intArg(args[1]??n)
     if (repeat<0||r<0) valueError('negative repeat count')
     if (r>m.maxDepth) fail('RecursionError','too many product dimensions')
@@ -100,7 +105,7 @@ export function installItertools(m,{module,fn,Tuple,Produced,iter,truth,intArg,e
     if (product&&r&&pools.some(x=>!x.length)) return
     const row=[],used=new Set()
     function* visit(i,start) {
-      if (i===r) { yield new Produced(Tuple.from(row)); return }
+      if (i===r) { m.bulk(row.length); m.charge(2*row.length+4); yield new Produced(Tuple.from(row)); return }
       const pool=pools[i%pools.length]
       const limit=name==='combinations'?pool.length-r+i+1:pool.length
       for (let j=start;j<limit;j++) {

@@ -9,7 +9,27 @@ class Fault extends Error {
   }
   toString() { return this.kind + (this.message ? ': ' + this.message : '') }
 }
-function fail(kind, message, line) { throw new Fault(kind, message, line) }
+function fail(kind,message,line,hint) {
+  const err=new Fault(kind,message,line)
+  if (hint) err.hint=hint
+  throw err
+}
+// Only quote names the interpreter can actually resolve. One insertion,
+// deletion, substitution or transposition is enough to suggest a spelling.
+function nearby(name,sources,visible) {
+  if (!isStr(name)||name.length<2||name.length>64||blocked.has(name)) return
+  let checked=0
+  for (const source of sources) if (source) for (const key of source.keys()) {
+    if (++checked>512) return
+    if (!isStr(key)||key===name||blocked.has(key)||key.startsWith('__')||Math.abs(key.length-name.length)>1) continue
+    let i=0
+    while (key[i]===name[i]&&i<key.length) i++
+    if (key.length===name.length?
+      key.slice(i+1)===name.slice(i+1)||key[i]===name[i+1]&&key[i+1]===name[i]&&key.slice(i+2)===name.slice(i+2):
+      key.length>name.length?key.slice(i+1)===name.slice(i):name.slice(i+1)===key.slice(i))
+      if (!visible||visible(key)) return 'A similar available name is '+JSON.stringify(key)+'.'
+  }
+}
 function syntax(line, msg = 'invalid syntax') { fail('SyntaxError', msg, line) }
 
 function lex(source, start = 1) {
@@ -156,6 +176,7 @@ class Parser {
         star=true
         continue
       }
+      if (this.t.kind==='id'&&reserved.has(this.v)) syntax(this.t.line,"'"+this.v+"' is a reserved word and cannot be a parameter name")
       const name = this.id()
       if (params.some(p=>p.name===name)) syntax(this.t.line,'duplicate argument ' + name)
       // Type hints document resident code. They never import or execute anything.
@@ -405,7 +426,10 @@ class Parser {
         const args = []
         while (!this.at(')')) {
           let key = null
-          if (this.t.kind==='id' && this.tokens[this.i+1].v==='=') { key=this.id(); this.i++ }
+          if (this.t.kind==='id' && this.tokens[this.i+1].v==='=') {
+            if (reserved.has(this.v)) syntax(this.t.line,"'"+this.v+"' is a reserved word and cannot be a keyword argument name")
+            key=this.id(); this.i++
+          }
           const spread = this.eat('**') ? 2 : this.eat('*') ? 1 : 0
           let value = this.expr()
           if (this.at('for')) value = this.comp('generator',value,line)
@@ -643,17 +667,18 @@ function length(x) {
 // (True, 1 and 1.0) and tuples by value. Ordinary string/int keys stay cheap.
 const indexes=new WeakMap(), objectIds=new WeakMap(), tupleKeys=new WeakMap()
 let nextId=0
-function signature(k) {
+function signature(k,m) {
   if (typeof k==='bigint') return 'i'+k
   if (isNum(k)) return +k
   if (k instanceof Tuple) {
     if (tupleKeys.has(k)) return tupleKeys.get(k)
     let out='('
     for (const v of k) {
-      const part=signature(v)
+      const part=signature(v,m)
       out+=typeof part==='number'?'n'+part+';':part.length+':'+part
       if (out.length>1000000) fail('MemoryError','tuple key too large')
     }
+    if (m) { m.allocate(stringSlots(out.length)); m.charge((out.length>>5)+1) }
     tupleKeys.set(k,out)
     return out
   }
@@ -663,33 +688,34 @@ function signature(k) {
   if (!objectIds.has(k)) objectIds.set(k,++nextId)
   return 'o'+objectIds.get(k)
 }
-function keyOf(x,k,insert=false) {
+function keyOf(x,k,insert=false,m) {
   if (isStr(k)||k===null||x.has(k)) return k
   if (k instanceof Instance&&(k.cls.lookup('__hash__')||k.cls.lookup('__eq__'))) {
     const hash=k.machine.hash(k)
     for (const item of x.keys()) {
-      k.machine.charge()
+      k.machine.charge(24)
       if (item instanceof Instance&&k.machine.hash(item)===hash&&equal(item,k)) return item
     }
     return k
   }
-  const sig=signature(k)
+  const sig=signature(k,m)
   if (typeof k!=='bigint'&&isNum(k)&&x.has(+k)) return +k
   if (!(k instanceof Tuple)&&!isNum(k)) return k
   let index=indexes.get(x)
   if (!index && (k instanceof Tuple||typeof k!=='number')) {
     index=new Map()
-    for (const v of x.keys()) if (v instanceof Tuple||isNum(v)) index.set(signature(v),v)
+    if (m) { m.allocate(x.size*4); m.charge(x.size>>2) }
+    for (const v of x.keys()) if (v instanceof Tuple||isNum(v)) index.set(signature(v,m),v)
     indexes.set(x,index)
   }
   if (index) {
     const old=index.get(sig)
     if (old!==undefined&&x.has(old)) return old
-    if (insert && (k instanceof Tuple||typeof k!=='number')) index.set(sig,k)
+    if (insert && (k instanceof Tuple||typeof k!=='number')) { m?.allocate(4); index.set(sig,k) }
   }
   return k
 }
-function equal(a,b,seen) {
+function equal(a,b,seen,m) {
   if (a instanceof Instance||b instanceof Instance) {
     const v=(a instanceof Instance?a:b).machine.relate(a,'==',b)
     if (v!==unsupported) return truth(v)
@@ -704,50 +730,62 @@ function equal(a,b,seen) {
     if (!seen.has(a)) seen.set(a,new WeakSet())
     seen.get(a).add(b)
   }
-  if (Array.isArray(a)) return a.length===b.length && a.every((v,i)=>equal(v,b[i],seen))
+  if (Array.isArray(a)) {
+    if (a.length!==b.length) return false
+    m?.charge((a.length>>3)+1)
+    return a.every((v,i)=>equal(v,b[i],seen,m))
+  }
   if (a instanceof Map || a instanceof Set) {
     if (a.size!==b.size) return false
+    m?.charge((a.size>>2)+1)
     for (const k of a.keys()) {
-      const key=keyOf(b,k)
-      if (!b.has(key)||a instanceof Map&&!equal(a.get(k),b.get(key),seen)) return false
+      const key=keyOf(b,k,false,m)
+      if (!b.has(key)||a instanceof Map&&!equal(a.get(k),b.get(key),seen,m)) return false
     }
     return true
   }
   return false
 }
-function contains(x,v) {
+function contains(x,v,m) {
+  if (m) {
+    if (Array.isArray(x)||x instanceof DictView) m.charge(length(x)>>3)
+    else if (isStr(x)) m.charge(x.length>>5)
+  }
   if (x instanceof DictView) {
-    if (x.mode==='keys') return contains(x.map,v)
-    for (const item of x) if (equal(item,v)) return true
+    if (x.mode==='keys') return contains(x.map,v,m)
+    for (const item of x) if (equal(item,v,undefined,m)) return true
     return false
   }
   if (x instanceof Instance&&x.cls.lookup('__contains__')) return truth(x.machine.method(x,'__contains__',[v]))
   if (x instanceof Instance||x instanceof Cursor) {
-    for (const item of iter(x)) if (equal(item,v)) return true
+    for (const item of iter(x)) if (equal(item,v,undefined,m)) return true
     return false
   }
   if (isStr(x)) { if (!isStr(v)) typeError("'in <string>' requires string as left operand"); return x.includes(v) }
-  if (x instanceof Map || x instanceof Set) return x.has(keyOf(x,v))
+  if (x instanceof Map || x instanceof Set) return x.has(keyOf(x,v,false,m))
   if (x instanceof Span) return isNum(v) && (+v-x.start)%x.step===0 && (+v-x.start)/x.step>=0 && (+v-x.start)/x.step<x.length
-  if (Array.isArray(x)) return x.some(k=>equal(v,k))
+  if (Array.isArray(x)) return x.some(k=>equal(v,k,undefined,m))
   typeError("argument of type '"+kind(x)+"' is not iterable")
 }
-function compare(a,op,b) {
+function compare(a,op,b,m) {
+  if (a instanceof DictView||b instanceof DictView) m?.charge(((a.map?.size||0)+(b.map?.size||0))>>2)
   if (a?.keysView&&relations.has(op)) a=new Set(a)
   if (b?.keysView&&relations.has(op)) b=new Set(b)
   if (op==='is'||op==='is not') return (a===b)===(op==='is')
-  if (op==='in'||op==='not in') return contains(b,a)===(op==='in')
+  if (op==='in'||op==='not in') return contains(b,a,m)===(op==='in')
   if ((a instanceof Instance||b instanceof Instance)&&op!=='==') {
     const v=(a instanceof Instance?a:b).machine.relate(a,op,b)
     if (v!==unsupported) return truth(v)
   }
-  if (op==='=='||op==='!=') return equal(a,b)===(op==='==')
+  if (op==='=='||op==='!=') return equal(a,b,undefined,m)===(op==='==')
   if (a instanceof Set && b instanceof Set) {
-    if (op[0]==='>') return compare(b,op.replace('>','<'),a)
-    return (op==='<'?a.size<b.size:a.size<=b.size) && [...a].every(x=>contains(b,x))
+    if (op[0]==='>') return compare(b,op.replace('>','<'),a,m)
+    m?.charge(a.size>>2)
+    return (op==='<'?a.size<b.size:a.size<=b.size) && [...a].every(x=>contains(b,x,m))
   }
   if (Array.isArray(a)&&Array.isArray(b)&&kind(a)===kind(b)) {
-    for (let i=0;i<Math.min(a.length,b.length);i++) if (!equal(a[i],b[i])) return compare(a[i],op,b[i])
+    m?.charge((Math.min(a.length,b.length)>>3)+1)
+    for (let i=0;i<Math.min(a.length,b.length);i++) if (!equal(a[i],b[i],undefined,m)) return compare(a[i],op,b[i],m)
     a=a.length; b=b.length
   } else if (isNum(a)&&isNum(b)) { if(typeof a!=='bigint') a=+a; if(typeof b!=='bigint') b=+b }
   else if (!isStr(a)||!isStr(b)) typeError("'"+op+"' not supported between instances of '"+kind(a)+"' and '"+kind(b)+"'")
@@ -811,7 +849,11 @@ class Env {
     if (this.vars.has(name)) return this.vars.get(name)
     if (this.locals.has(name)) fail('UnboundLocalError',"'"+name+"' is read before assignment. Initialize it here or declare global "+name+" to change the outer value.")
     if (this.parent) return this.parent.get(name)
-    fail('NameError',"name '"+name+"' is not defined")
+    if (['input','exec','globals','locals','__import__','breakpoint','compile','memoryview'].includes(name))
+      fail('NameError',"This computer's Python cannot do "+name+" yet.")
+    const err=new Fault('NameError',"name '"+name+"' is not defined")
+    err.missing=name
+    throw err
   }
   set(name,v) { (this.links.get(name)||this).vars.set(name,v) }
   prepare(body,global) {
@@ -842,9 +884,22 @@ class Env {
   }
 }
 
+// One slot allows roughly 16 bytes. Maps, closures and big integers cost
+// multiple slots. Charge before bulk allocations, never after a desktop tick.
+const emptyKeywords=new Map()
+const memorySlots=4000000
+const memoryMessage='program memory limit reached (4 million value slots, about 64 MB)'
+const stringSlots=n=>4+Math.ceil(n/8)
+const slotsForInt=x=>4+Math.ceil(x.toString(16).length/32)
 class Machine {
-  constructor({api={},print=()=>{},random=Math.random,now,limits={}}) {
+  constructor({api={},print=()=>{},random=Math.random,now,limits={},synchronous=false,checkName}) {
+    this.checkName=checkName
+    this.synchronous=synchronous
+    this.notices=new Set()
     this.debt=0
+    this.allocated=0; this.retained=0; this.frames=0
+    this.stop=null
+    this.loop=null; this.loopCounts=new Map()
     // Standalone calculators retain legacy display and eager argument validation.
     // The desk supplies a world clock and runs Python programs.
     this.standalone=!now
@@ -857,13 +912,17 @@ class Machine {
     this.builtin=new Env(); this.global=new Env(this.builtin)
     this.modules=new Map(); this.error=null; this.waitFor=null
     this.install()
-    this.builtin.set('__name__','__main__')
-    const wrap=(name,f)=>new Callable(name,(args,kw)=>{
-      const values=args.map(v=>v===null||typeof v==='number'||isStr(v)||typeof v==='boolean'?v:v instanceof Float?+v:this.plain(v))
-      const result=f(values,kw.size?Object.fromEntries([...kw].map(([k,v])=>[k,this.plain(v)])):{},{line:this.line})
-      if (result && typeof result==='object' && Object.hasOwn(result,'wait')) return this.pause(result.wait)
-      return this.fromJS(result)
-    })
+    this.global.set('__name__','__main__')
+    const wrap=(name,f)=>{
+      const wrapper=new Callable(name,(args,kw)=>{
+        const values=args.map(v=>v===null||typeof v==='number'||isStr(v)||typeof v==='boolean'?v:v instanceof Float?+v:this.plain(v))
+        const result=f(values,kw.size?Object.fromEntries([...kw].map(([k,v])=>[k,this.plain(v)])):{},{line:this.line})
+        if (result && typeof result==='object' && Object.hasOwn(result,'wait')) return this.pause(result.wait)
+        return this.fromJS(result)
+      })
+      wrapper.api=true
+      return wrapper
+    }
     for (const [name,value] of Object.entries(api)) {
       if (typeof value==='function') this.builtin.set(name,wrap(name,value))
       else if (value && typeof value==='object') {
@@ -909,12 +968,97 @@ class Machine {
       let scanned=0
       for (const [k,v] of scope.vars) {
         if (++scanned>64||entries.size>=12) break
-        if (entries.has(k)||v instanceof Callable||v instanceof Namespace||k.length>64) continue
+        if (scope===this.global&&env!==this.global&&env?.locals.has(k)&&!env.links.has(k)) continue
+        if (k==='__name__'||entries.has(k)||v instanceof Callable||v instanceof Namespace||k.length>64) continue
         const value=brief(v)
         entries.set(k,value.length>96?value.slice(0,95)+'…':value)
       }
     }
     return Object.fromEntries(entries)
+  }
+  notice(key,fact) {
+    if (!this.notices.has(key)) { this.notices.add(key); this.print('Note: '+fact+'\n') }
+  }
+  exhausted() {
+    this.stop??=new Fault('MemoryError',memoryMessage,this.line)
+    throw this.stop
+  }
+  allocate(n) {
+    this.allocated+=n
+    if (this.allocated+this.retained>memorySlots) this.exhausted()
+  }
+  bulk(n,string=false) {
+    this.size(n,string)
+    const slots=string?stringSlots(n):n+5
+    this.allocate(slots)
+    if (slots>=16) this.charge(Math.floor(slots/16))
+    return n
+  }
+  // Reclaim temporary allocations only at completed frame boundaries, when
+  // there are no active execution frames. Visit aliases and cycles just once.
+  *inventory() {
+    let count=0,work=0
+    const seen=new Set(), roots=[this.global,this.object,this.ids,this.openFiles]
+    function* tail(row,i) { for (;i<row.length;i++) yield row[i] }
+    const stack=[roots.values()]
+    while (stack.length) {
+      if (++work===1024) { work=0; yield }
+      const next=stack.at(-1).next()
+      if (next.done) { stack.pop(); continue }
+      const x=next.value
+      if (isStr(x)) count+=stringSlots(x.length)
+      else if (typeof x==='bigint') count+=slotsForInt(x)
+      else if (x&&typeof x==='object'&&!seen.has(x)) {
+        seen.add(x)
+        if (Array.isArray(x)) {
+          count+=5+x.length
+          if (tupleKeys.has(x)) count+=stringSlots(tupleKeys.get(x).length)
+          if (!(x instanceof Bytes)) {
+            // Scan dense scalar rows in batches, without allocating four
+            // million iterator results or pushing an entire row onto the stack.
+            let i=0
+            while (i<x.length) {
+              const value=x[i]
+              if (value!==null&&typeof value!=='number'&&typeof value!=='boolean') break
+              if (++work===1024) { work=0; yield }
+              i++
+            }
+            if (i<x.length) {
+              if (!i) stack.push(x.values())
+              else stack.push(tail(x,i))
+            }
+          }
+        } else if (x instanceof Map||x instanceof Set) {
+          count+=14+x.size*(x instanceof Map?6:4)+(indexes.get(x)?.size||0)*4
+          stack.push(x.values())
+          if (x instanceof Map) stack.push(x.keys())
+        } else if (x instanceof Env) {
+          count+=24
+          stack.push([x.vars,x.parent===this.builtin?null:x.parent].values())
+        } else if (x instanceof Instance) {
+          count+=12
+          stack.push([x.cls,x.a,x.b].values())
+        } else if (x instanceof Namespace) {
+          count+=18
+          if (x instanceof Klass) stack.push([x.base].values())
+        } else if (x instanceof Descriptor) {
+          count+=8; stack.push([x.value,x.setter,x.deleter].values())
+        } else if (x instanceof DictView) {
+          count+=8; stack.push([x.map].values())
+        } else if (x instanceof Slice) {
+          count+=8; stack.push([x.start,x.stop,x.step].values())
+        } else if (x instanceof Fault) {
+          count+=60; stack.push([x.args,x.cls,x.message,x.result].values())
+        } else if (x instanceof SuperRef) {
+          count+=8; stack.push([x.obj,x.base].values())
+        } else count+=x instanceof Cursor?96:x instanceof Callable?28:6
+        if (x.fields) stack.push([x.fields].values())
+        if (x.roots) stack.push(x.roots.values())
+        if (x.held) count+=x.held
+      }
+      if (count>memorySlots) this.exhausted()
+    }
+    this.retained=count; this.allocated=0
   }
   size(n,string=false) {
     const limit=string?this.maxStr:this.maxItems
@@ -922,15 +1066,23 @@ class Machine {
     return n
   }
   str(s) { this.size(s.length,true); return s }
-  push(x,v) { this.size(x.length+1); x.push(v) }
+  push(x,v) {
+    this.size(x.length+1); this.allocate(1)
+    if ((x.length&15)===15) this.charge()
+    x.push(v)
+  }
   remove(x,k) {
     if (!x.delete(k)) return false
-    if (indexes.has(x)) indexes.get(x).delete(signature(k))
+    if (indexes.has(x)) indexes.get(x).delete(signature(k,this))
     return true
   }
   put(x,k,v) {
-    k=keyOf(x,k,true)
-    if (!x.has(k)) this.size(x.size+1)
+    k=keyOf(x,k,true,this)
+    if (!x.has(k)) {
+      this.size(x.size+1)
+      this.allocate(x instanceof Set?4:6)
+      if ((x.size&3)===3) this.charge()
+    }
     if (x instanceof Set) x.add(k); else x.set(k,v)
   }
   array(x) {
@@ -939,13 +1091,18 @@ class Machine {
       for (const v of iter(x)) this.push(a,v)
       return a
     }
-    this.size(length(x)); return Array.from(iter(x))
+    const n=this.bulk(length(x))
+    if (x instanceof DictView&&x.mode==='items') { this.allocate(n*7); this.charge(3*n) }
+    return Array.from(iter(x))
   }
   // Synchronous hooks (e.g. a comparison inside a native sort) owe the
   // enclosing continuation every step they use. Bound even one such call.
   charge(n=1) {
     this.debt+=n
-    if (this.debt>50000) fail('RuntimeError','operation exceeds step limit')
+    if (this.debt>50000) {
+      this.stop??=new Fault('RuntimeError','operation exceeds the limit of 50000 uninterrupted steps',this.line)
+      throw this.stop
+    }
   }
   sync(task) {
     for (;;) {
@@ -992,29 +1149,39 @@ class Machine {
       return h===-1?-2:wide(exact(x)%2305843009213693951n)
     }
     let h=0
-    for (const c of String(signature(x))) h=(Math.imul(h,31)+c.codePointAt(0))|0
+    this.notice('hash','This computer uses its own hash values for text, tuples and objects.')
+    const key=String(signature(x,this))
+    this.charge(key.length>>2)
+    for (const c of key) h=(Math.imul(h,31)+c.codePointAt(0))|0
     return h===-1?-2:h
   }
-  generator(task) {
+  generator(task,roots=[]) {
+    this.allocate(96)
     const m=this
     let frame,active,depth=0,running=false
+    const pending=[]
     const cursor=new Cursor(this,function*(sent,closing=false){
       if (running) valueError('generator already executing')
-      const outer=[m.frame,m.active,m.depth,m.line]
+      const outer=[m.frame,m.active,m.depth,m.line,m.loop,m.suspended]
+      m.suspended=pending
       running=true; m.frame=frame; m.active=active; m.depth+=depth
       try {
         for (;;) {
           const n=closing?task.return():task.next(sent); sent=undefined; closing=false
           if (n.done) return n
-          if (n.value instanceof Produced) return {value:n.value.value,done:false}
+          if (n.value instanceof Produced) {
+            m.charge(4)
+            return {value:n.value.value,done:false}
+          }
           yield
         }
       } finally {
         frame=m.frame; active=m.active; depth=m.depth-outer[2]
-        ;[m.frame,m.active,m.depth,m.line]=outer
+        ;[m.frame,m.active,m.depth,m.line,m.loop,m.suspended]=outer
         running=false
       }
     })
+    cursor.roots=[roots,pending]
     cursor.close=function*(){
       const n=yield* cursor.advance(undefined,true)
       if (!n.done) fail('RuntimeError','generator ignored GeneratorExit')
@@ -1035,7 +1202,7 @@ class Machine {
       const byIndex=obj===x&&!obj.cls.lookup('__next__')&&obj.cls.lookup('__getitem__')
       if (!(obj instanceof Instance)||!byIndex&&!obj.cls.lookup('__next__')) typeError("'"+kind(x)+"' object is not iterable")
       let i=0,done=false
-      return new Cursor(this,function*(){
+      const cursor=new Cursor(this,function*(){
         if (!done) try {
           const value=yield* m.invoke(m.attr(obj,byIndex?'__getitem__':'__next__'),byIndex?[i++]:[])
           return {value,done:false}
@@ -1045,14 +1212,20 @@ class Machine {
         }
         return {done:true}
       })
+      cursor.roots=[obj]
+      return cursor
     }
     const it=iter(x)[Symbol.iterator]()
-    return new Cursor(this,function*(){ return it.next() })
+    const cursor=new Cursor(this,function*(){ return it.next() })
+    cursor.roots=[x]
+    return cursor
   }
   module(name) {
     if (!this.modules.has(name)&&!this.library) {
       this.library=true
-      installLibrary(this,{Callable,Namespace,Instance,Klass,Float,Tuple,Cursor,Produced,Bytes,Slice,Span,kind,iter,length,truth,intArg,wide,exact,num,fail,typeError,valueError,compare,equal,keyOf,signature,unsupported})
+      installLibrary(this,{Callable,Namespace,Instance,Klass,Float,Tuple,Cursor,Produced,Bytes,Slice,Span,kind,iter,length,truth,intArg,wide,exact,num,fail,typeError,valueError,unsupported,
+        compare:(a,op,b)=>compare(a,op,b,this), equal:(a,b)=>equal(a,b,undefined,this),
+        keyOf:(x,k,add)=>keyOf(x,k,add,this), signature:k=>signature(k,this)})
     }
     return this.modules.get(name)
   }
@@ -1084,14 +1257,14 @@ class Machine {
       return true
     }
     if (p.k==='const') return p.value===x
-    return equal(yield* this.expr(p,e),x)
+    return equal(yield* this.expr(p,e),x,undefined,this)
   }
   fromJS(x) {
     if (x==null) return null
     if (isStr(x)) return this.str(x)
     if (typeof x==='number') return Number.isInteger(x)?integer(x):new Float(x)
     if (typeof x==='boolean') return x
-    if (Array.isArray(x)) { this.size(x.length); return Array.from(x,v=>this.fromJS(v)) }
+    if (Array.isArray(x)) { this.bulk(x.length); return Array.from(x,v=>this.fromJS(v)) }
     if (typeof x==='object') {
       const m=new Map()
       for (const [k,v] of Object.entries(x)) this.put(m,this.str(k),this.fromJS(v))
@@ -1100,21 +1273,24 @@ class Machine {
     typeError('unsupported host value')
   }
   plain(x,budget={n:0,seen:new Map()}) {
+    if ((budget.n&15)===15) this.charge(2)
     if (++budget.n>this.maxItems*3+1) fail('MemoryError','value too large to export')
     if (typeof x==='bigint') return this.str(String(x))
     if (x instanceof Float) return +x
     if (x===null||isNum(x)||isStr(x)) return x
     if (budget.seen.has(x)) return budget.seen.get(x)
     if (x instanceof Map||x instanceof Instance) {
+      const data=x instanceof Instance?x.fields:x
+      this.allocate(data.size*6)
       const out={}
       budget.seen.set(x,out)
-      for (const [k,v] of x.fields||x) Object.defineProperty(out,this.text(k),{
+      for (const [k,v] of data) Object.defineProperty(out,this.text(k),{
         value:this.plain(v,budget),writable:true,enumerable:true,configurable:true
       })
       return out
     }
     if (Array.isArray(x)||x instanceof Set||x instanceof Span||x instanceof DictView) {
-      this.size(length(x))
+      this.bulk(length(x))
       const out=[]
       budget.seen.set(x,out)
       for (const v of x) out.push(this.plain(v,budget))
@@ -1134,6 +1310,7 @@ class Machine {
     if (x instanceof SuperRef) return '<super>'
     if (x instanceof Callable || x instanceof Klass) return x.kind==='type'||x instanceof Klass?"<class '"+x.name+"'>":'<function '+x.name+'>'
     if (x instanceof Bytes) {
+      this.charge(x.length>>2)
       const raw=String.fromCharCode(...x), q=raw.includes("'")&&!raw.includes('"')?'"':"'"
       let out='b'+q
       for (const b of x) {
@@ -1154,7 +1331,11 @@ class Machine {
       }
       return '<'+x.cls.name+' object>'
     }
-    if ((x instanceof Map||Array.isArray(x))&&x.represent) return x.represent()
+    if ((x instanceof Map||Array.isArray(x))&&x.represent) {
+      if (seen.has(x)) return '[...]'
+      seen.add(x)
+      try { return x.represent(seen) } finally { seen.delete(x) }
+    }
     if (x instanceof Namespace) return "<module '"+x.name+"'>"
     if (!(Array.isArray(x)||x instanceof Map||x instanceof Set)) return '<object>'
     const tuple=x instanceof Tuple, dict=x instanceof Map, set=x instanceof Set
@@ -1164,6 +1345,7 @@ class Machine {
     seen.add(x)
     let s=a, first=true
     // Small positive integer sets occupy the corresponding hash table slots.
+    this.charge((x.size??x.length)>>2)
     const values=set&&x.size<5&&[...x].every(k=>Number.isSafeInteger(k)&&k>=0)?[...x].sort((a,b)=>(a%8)-(b%8)):x
     for (const v of values) {
       if (!first) s+=', '
@@ -1246,8 +1428,8 @@ class Machine {
     }
     if (a instanceof Map&&a.combine&&b instanceof Map) return a.combine(op,b)
     if (a?.keysView||b?.keysView) {
-      if (a?.keysView) a=new Set(a)
-      if (b?.keysView) b=new Set(b)
+      if (a?.keysView) { this.allocate(a.map.size*5); this.charge(a.map.size>>1); a=new Set(a) }
+      if (b?.keysView) { this.allocate(b.map.size*5); this.charge(b.map.size>>1); b=new Set(b) }
     }
     if (a instanceof Instance||b instanceof Instance) {
       const name=operators.get(op)
@@ -1258,30 +1440,48 @@ class Machine {
         if (v!==unsupported) return v
       }
     }
-    if (op==='%'&&isStr(a)) return percent(this,a,b,{Tuple,Float,Instance,kind,length,isNum,fail,fixed,roundedDigits})
+    if (op==='%'&&isStr(a)) {
+      const s=percent(this,a,b,{Tuple,Float,Instance,kind,length,isNum,fail,fixed,roundedDigits})
+      this.bulk(s.length,true); return s
+    }
     if (op==='+' && seq(a) && kind(a)===kind(b)) {
-      this.size(a.length+b.length,isStr(a)); return a instanceof Bytes?new Bytes(a.concat(b),a.mutable):a.concat(b)
+      this.bulk(a.length+b.length,isStr(a)); return a instanceof Bytes?new Bytes(a.concat(b),a.mutable):a.concat(b)
     }
     if (op==='*' && (seq(a)||seq(b))) {
       if (!seq(a)) [a,b]=[b,a]
       const n=Math.max(0,intArg(b))
-      this.size(a.length*n,isStr(a))
+      this.bulk(a.length*n,isStr(a))
       if (isStr(a)) return a.length?a.repeat(n):''
-      const result=a instanceof Tuple?new Tuple():[]
-      if (a.length) for (let i=0;i<n;i++) for (const x of a) result.push(x)
+      const result=a instanceof Tuple?new Tuple(a.length*n):new Array(a.length*n)
+      if (a.length===1) result.fill(a[0])
+      else for (let i=0;i<result.length;i++) result[i]=a[i%a.length]
       return a instanceof Bytes?new Bytes(result,a.mutable):result
     }
     if (a instanceof Set && b instanceof Set && ['|','&','-','^'].includes(op)) {
+      this.charge((a.size+b.size)>>1)
+      if (a===b) {
+        if (op==='-'||op==='^') return new Set()
+        this.allocate(14+4*a.size)
+        return new Set(a)
+      }
       const result=new Set()
-      for (const x of a) if (op==='|'||contains(b,x)===(op==='&')) this.put(result,x)
-      if (op==='|'||op==='^') for (const x of b) if (!contains(a,x)) this.put(result,x)
+      for (const x of a) if (op==='|'||contains(b,x,this)===(op==='&')) this.put(result,x)
+      if (op==='|'||op==='^') for (const x of b) if (!contains(a,x,this)) this.put(result,x)
       return result
     }
     if (a instanceof Map && b instanceof Map && op==='|') {
+      this.allocate(6*a.size); this.charge(a.size>>2)
       const result=new Map(a); for (const [k,v] of b) this.put(result,k,v); return result
     }
     if (!isNum(a)||!isNum(b)) typeError("unsupported operand type(s) for "+op+": '"+kind(a)+"' and '"+kind(b)+"'")
-    if (!(a instanceof Float||b instanceof Float)&&(typeof a==='bigint'||typeof b==='bigint'||op==='**'||op==='<<'||op==='>>')) return bigOp(a,op,b)
+    if (!(a instanceof Float||b instanceof Float)&&(typeof a==='bigint'||typeof b==='bigint'||op==='**'||op==='<<'||op==='>>')) {
+      const result=bigOp(a,op,b)
+      if (typeof result==='bigint') {
+        const slots=slotsForInt(result)
+        this.allocate(slots); this.charge(slots)
+      }
+      return result
+    }
     const x=Number(a),y=Number(b)
     if (typeof a==='bigint'&&!Number.isFinite(x)||typeof b==='bigint'&&!Number.isFinite(y)) fail('OverflowError','int too large to convert to float')
     if (['&','|','^','<<','>>'].includes(op)) {
@@ -1291,7 +1491,7 @@ class Machine {
       const z=op==='&'?l&r:op==='|'?l|r:op==='^'?l^r:op==='<<'?l<<r:l>>r
       return typeof a==='boolean'&&typeof b==='boolean'&&op.length===1?!!z:wide(z)
     }
-    if (!y && ['/','//','%'].includes(op)) fail('ZeroDivisionError',op==='/'?'division by zero':op==='%'?'integer modulo by zero':'integer division or modulo by zero')
+    if (!y && ['/','//','%'].includes(op)) fail('ZeroDivisionError',op==='/'?'division by zero':op==='%'?'integer modulo by zero':'integer division or modulo by zero',undefined,'The right operand of '+op+' evaluated to zero.')
     if (!x && op==='**' && y<0) fail('ZeroDivisionError','0.0 cannot be raised to a negative power')
     const rem=x%y
     const quotient=Math.round((x-rem)/y)-(rem && (rem<0)!==(y<0)?1:0)
@@ -1305,37 +1505,57 @@ class Machine {
     if (x instanceof Instance&&x.cls.lookup('__getitem__')) return this.method(x,'__getitem__',[i])
     if (x instanceof Namespace&&x.sub) return x.sub(i)
     if (x instanceof Map) {
-      const key=keyOf(x,i)
+      const key=keyOf(x,i,false,this)
       if (!x.has(key)&&x.missing) return x.missing(i)
       if (!x.has(key)) fail('KeyError',this.text(i,true))
       return x.get(key)
     }
     if (!seq(x)&&!(x instanceof Span)) typeError("'"+kind(x)+"' object is not subscriptable")
     if (isStr(x) && /[\uD800-\uDBFF]/.test(x)) {
+      this.allocate(x.length); this.charge(Math.ceil(x.length/4))
       const result=this.sub([...x],i)
       return Array.isArray(result)?result.join(''):result
     }
     if (i instanceof Slice) {
       const span=sliceInfo(i,x.length)
       if (x instanceof Span) return new Span(integer(x.start+span.start*x.step),integer(x.start+span.stop*x.step),integer(x.step*span.step))
-      const result=x instanceof Tuple?new Tuple():[]
-      for (const j of span) result.push(x[j])
+      this.bulk(span.length,isStr(x))
+      if (isStr(x)) {
+        if (span.step===1) return x.slice(span.start,span.start+span.length)
+        this.allocate(span.length)
+      }
+      if (isStr(x)||x instanceof Bytes) this.charge(span.length>>2)
+      const result=x instanceof Tuple?new Tuple(span.length):new Array(span.length)
+      let j=span.start
+      for (let k=0;k<span.length;k++,j+=span.step) result[k]=x[j]
       return isStr(x)?result.join(''):x instanceof Bytes?new Bytes(result,x.mutable):result
     }
     const j=indexOf(x,i)
     return x instanceof Span?integer(x.start+x.step*j):x[j]
   }
+  capture(x,name,fn) {
+    this.allocate(28)
+    const f=new Callable(name,fn)
+    f.roots=[x]
+    return f
+  }
+  bound(x,v) {
+    this.allocate(28)
+    const f=new Callable(v.name,(args,kw)=>v.fn([x,...args],kw))
+    f.user=v.user; f.roots=[x,v]
+    return f
+  }
   attr(x,name) {
     if (!blocked.has(name)) {
       if (x instanceof Namespace&&!(x instanceof Klass)&&x.fields.has(name)) return x.fields.get(name)
-      if (x instanceof Cursor&&name==='__next__') return new Callable(name,()=>this.invoke(this.builtin.get('next'),[x]))
-      if (x instanceof Cursor&&name==='send') return new Callable(name,function*([value]){
+      if (x instanceof Cursor&&name==='__next__') return this.capture(x,name,()=>this.invoke(this.builtin.get('next'),[x]))
+      if (x instanceof Cursor&&name==='send') return this.capture(x,name,function*([value]){
         const n=yield* x.advance(value)
         if (n.done) fail('StopIteration','')
         return n.value
       })
-      if (x instanceof Cursor&&name==='close'&&x.close) return new Callable(name,x.close)
-      if (x instanceof Descriptor&&['setter','deleter','getter'].includes(name)) return new Callable(name,([f])=>{
+      if (x instanceof Cursor&&name==='close'&&x.close) return this.capture(x,name,x.close)
+      if (x instanceof Descriptor&&['setter','deleter','getter'].includes(name)) return this.capture(x,name,([f])=>{
         const d=new Descriptor('property',name==='getter'?f:x.value,name==='setter'?f:x.setter)
         d.deleter=name==='deleter'?f:x.deleter
         return d
@@ -1350,22 +1570,28 @@ class Machine {
         const cls=x instanceof Klass?x:x.cls, d=cls.lookup(name)
         if (d instanceof Descriptor) {
           if (d.mode==='static') return d.value
-          if (d.mode==='class') return new Callable(name,(args,kw)=>this.invoke(d.value,[cls,...args],kw))
+          if (d.mode==='class') return this.capture(cls,name,(args,kw)=>this.invoke(d.value,[cls,...args],kw))
           return x===cls?d:this.call(d.value,[x])
         }
       }
       if (name==='__name__' && (x instanceof Callable||x instanceof Namespace)) return this.str(x.name)
       if ((x instanceof Slice||x instanceof Span)&&['start','stop','step'].includes(name)) return x[name]
-      if (x instanceof Slice&&name==='indices') return new Callable(name,([n])=>{
+      if (x instanceof Slice&&name==='indices') return this.capture(x,name,([n])=>{
         if (intArg(n)<0) valueError('length should not be negative')
         const span=sliceInfo(x,+n)
         return Tuple.of(span.start,span.stop,span.step)
       })
-      if (name==='fromkeys'&&(x instanceof Map||x===this.builtin.get('dict'))) return new Callable(name,([source,value=null])=>{
-        const result=new Map()
-        for (const key of iter(source)) { this.charge(); this.put(result,key,value) }
-        return result
-      })
+      if (name==='fromkeys'&&(x instanceof Map||x===this.builtin.get('dict'))) {
+        const machine=this
+        return new Callable(name,function*([source,value=null]){
+          const result=new Map(),it=machine.iterator(source)
+          for (;;) {
+            const n=yield* machine.pull(it)
+            if (n.done) return result
+            machine.put(result,n.value,value); machine.charge(3); yield
+          }
+        })
+      }
       if (x instanceof Callable&&x.kind==='type'&&this.methods.get(x.name)?.has(name)) {
         return new Callable(name,([obj,...args],kw)=>{
           if (obj instanceof Instance||kind(obj)!==x.name) typeError(name+'() needs a '+x.name+' as its first argument')
@@ -1374,21 +1600,29 @@ class Machine {
       }
       if (x instanceof SuperRef) {
         const v=x.base?.lookup(name)
-        if (v instanceof Callable) return new Callable(name,(args,kw)=>v.fn([x.obj,...args],kw))
+        if (v instanceof Callable) return this.bound(x.obj,v)
         if (v!==undefined) return v
       } else if (x instanceof Instance) {
         if (x.fields.has(name)) return x.fields.get(name)
         const v=x.cls.lookup(name)
-        if (v instanceof Callable) return new Callable(name,(args,kw)=>v.fn([x,...args],kw))
+        if (v instanceof Callable) return this.bound(x,v)
         if (v!==undefined) return v
       } else if (x instanceof Klass) {
         const v=x.lookup(name); if (v!==undefined) return v
       } else if (x instanceof Namespace && x.fields.has(name)) return x.fields.get(name)
       if (x instanceof Instance&&name!=='__getattr__'&&x.cls.lookup('__getattr__')) return this.method(x,'__getattr__',[name])
       const methods=this.methods.get(kind(x))
-      if (methods?.has(name) && !(x instanceof Instance)) return new Callable(name,(args,kw)=>methods.get(name)(x,args,kw))
+      if (methods?.has(name) && !(x instanceof Instance)) {
+        return this.capture(x,name,(args,kw)=>methods.get(name)(x,args,kw))
+      }
     }
-    fail('AttributeError',"'"+kind(x)+"' object has no attribute '"+name+"'")
+    const sources=[x?.fields]
+    if (x instanceof Instance||x instanceof Klass) {
+      for (let cls=x instanceof Klass?x:x.cls;cls;cls=cls.base) sources.push(cls.fields)
+    } else sources.push(this.methods.get(kind(x)))
+    const message=x instanceof Namespace&&this.modules.get(x.name)===x&&!blocked.has(name)?
+      "This computer's Python cannot do "+x.name+'.'+name+" yet.":"'"+kind(x)+"' object has no attribute '"+name+"'"
+    fail('AttributeError',message,undefined,nearby(name,sources))
   }
   delAttr(x,name) {
     if (blocked.has(name)||!(x instanceof Instance||x instanceof Klass)) fail('AttributeError',name)
@@ -1425,11 +1659,12 @@ class Machine {
       if (x instanceof Instance) return this.method(x,del?'__delitem__':'__setitem__',del?[i]:[i,v])
       if (x instanceof Map) {
         if (!del) this.put(x,i,v)
-        else { this.sub(x,i); this.remove(x,keyOf(x,i)) }
+        else { this.sub(x,i); this.remove(x,keyOf(x,i,false,this)) }
       } else if (Array.isArray(x)&&!(x instanceof Tuple)) {
         if (i instanceof Slice) {
           const span=sliceInfo(i,x.length), values=del?[]:this.array(v)
           this.size(x.length-span.length+values.length)
+          this.charge(Math.ceil(x.length/16)); this.allocate(Math.max(0,values.length-span.length))
           if (span.step===1) x.splice(span.start,span.length,...values)
           else if (del) { const remove=new Set(span), keep=x.filter((_,j)=>!remove.has(j)); x.splice(0,x.length,...keep) }
           else {
@@ -1455,6 +1690,8 @@ class Machine {
     } else (yield* this.ref(t,e)).set(v)
   }
   *collection(a,e,reduce,first) {
+    this.allocate(a.k==='list'||a.k==='tuple'?5:14)
+    if (!this.frames) this.charge(3)
     const k=a.kind||a.k, out=k==='dict'?new Map():k==='set'?new Set():k==='tuple'?new Tuple():[]
     let result=reduce==='sum'?0:reduce==='all'
     const add=function*(m,item,env) {
@@ -1508,7 +1745,7 @@ class Machine {
         ;(e.walrus||e).set(a.name,value)
         return value
       }
-      case 'bytes': return new Bytes([...a.value].map(c=>c.codePointAt(0)))
+      case 'bytes': this.bulk(a.value.length); return new Bytes([...a.value].map(c=>c.codePointAt(0)))
       case 'id': return e.get(a.name)
       case 'string': {
         let s=''
@@ -1529,12 +1766,14 @@ class Machine {
           }
           this.str(s)
         }
+        if (a.parts.length!==1||!isStr(a.parts[0])) this.bulk(s.length,true)
         return s
       }
       case 'list': case 'set': case 'tuple': case 'dict': case 'comp': {
         if (a.kind!=='generator') return yield* this.collection(a,e)
-        const first=iter(yield* this.expr(a.clauses[0].value,e))[Symbol.iterator]()
-        return this.generator(this.collection(a,e,null,first))
+        const x=yield* this.expr(a.clauses[0].value,e)
+        const first=iter(x)[Symbol.iterator]()
+        return this.generator(this.collection(a,e,null,first),[x,e])
       }
       case 'slice': return new Slice(yield* this.expr(a.start,e),yield* this.expr(a.stop,e),yield* this.expr(a.step,e))
       case 'sub': return this.sub(yield* this.expr(a.a,e),yield* this.expr(a.index,e))
@@ -1560,7 +1799,7 @@ class Machine {
         let x=yield* this.expr(a.a,e)
         for (const [op,b] of a.ops) {
           const y=yield* this.expr(b,e)
-          if (!compare(x,op,y)) return false
+          if (!compare(x,op,y,this)) return false
           x=y
         }
         return true
@@ -1570,7 +1809,8 @@ class Machine {
         const callee=a.a
         const f=callee.k==='id'?e.get(callee.name):callee.k==='attr'&&callee.a.k==='id'?
           this.attr(e.get(callee.a.name),callee.name):yield* this.expr(callee,e)
-        const args=[],kw=new Map()
+        const args=[]
+        let kw
         // Keep any/all short-circuiting and sum constant-space on generator inputs.
         const arg=a.args[0]
         if (a.args.length===1&&!arg.key&&!arg.spread&&arg.value.k==='comp'&&
@@ -1585,6 +1825,7 @@ class Machine {
               this.op(e.get(item.a.name),item.op,item.b.value):yield* this.expr(item,e)
           if (arg.spread===1) { for (const item of iter(v)) this.push(args,item) }
           else if (arg.spread===2) {
+            kw??=new Map()
             if (!(v instanceof Map)) typeError('expected a mapping')
             for (const [k,x] of v) {
               if (!isStr(k)) typeError('keywords must be strings')
@@ -1592,18 +1833,30 @@ class Machine {
               this.put(kw,k,x)
             }
           } else if (arg.key) {
+            kw??=new Map()
             if (kw.has(arg.key)) typeError('multiple values for keyword argument')
             this.put(kw,arg.key,v)
           }
-          else this.push(args,v)
+          else { this.size(args.length+1); args.push(v) }
         }
         this.line=a.line
+        // Host calls cannot bind or mutate keyword arguments. Keep the same
+        // checkpoint as invoke(), without allocating a second continuation.
+        if (f instanceof Callable&&f.api) {
+          yield
+          if (this.depth>=this.maxDepth) fail('RecursionError','maximum recursion depth exceeded')
+          const value=f.fn(args,kw||emptyKeywords)
+          if (value&&typeof value.next==='function') return yield* value
+          if (isStr(value)) this.bulk(value.length,true)
+          return value??null
+        }
         return yield* this.invoke(f,args,kw)
       }
       default: syntax(a.line)
     }
   }
   *define(a,e) {
+    this.allocate(48)
     const defaults=new Map(), name=a.name||'<lambda>', m=this
     for (const p of a.params) if (p.value) defaults.set(p.name,yield* this.expr(p.value,e))
     // Lexical bindings belong to the definition. Each call still gets fresh values.
@@ -1613,6 +1866,7 @@ class Machine {
       m.frame={owner:e.owner,self,env}
       try {
         if (!a.body) return yield* m.expr(a.value,env)
+        if (a.body.length===1&&a.body[0].k==='return') return yield* m.expr(a.body[0].value,env)
         if (!prepared) {
           env.prepare(a.body,m.global)
           prepared={locals:env.locals,links:env.links}
@@ -1624,7 +1878,15 @@ class Machine {
       } finally { m.frame=prev }
       return null
     }
-    return new Callable(name,(args,kw)=>{
+    const invalid=msg=>{
+      const params=a.params.map(p=>{
+        const mode=p.keywords?'extra keywords':p.rest?'extra positional':p.only?'positional only':p.keyword?'keyword only':''
+        const info=[mode,p.value?'optional':''].filter(Boolean)
+        return p.name+(info.length?' ('+info.join(', ')+')':'')
+      })
+      fail('TypeError',msg,undefined,params.length?'Declared parameters in order: '+(params.join(', ').length>220?params.length+' parameters in total':params.join(', '))+'.':'This function declares no parameters.')
+    }
+    const func=new Callable(name,(args,kw)=>{
       const env=new Env(e.cls?e.parent:e,false,prepared)
       let i=0
       for (const p of a.params) {
@@ -1632,18 +1894,21 @@ class Machine {
         if (p.keywords) { v=new Map(kw); kw.clear() }
         else if (p.rest) { v=Tuple.from(args.slice(i)); i=args.length }
         else if (i<args.length&&!p.keyword) {
-          if (!p.only&&kw.has(p.name)) typeError(name+"() got multiple values for argument '"+p.name+"'")
+          if (!p.only&&kw.has(p.name)) invalid(name+"() got multiple values for argument '"+p.name+"'")
           v=args[i++]
         } else if (!p.only&&kw.has(p.name)) { v=kw.get(p.name); kw.delete(p.name) }
         else if (defaults.has(p.name)) v=defaults.get(p.name)
-        else typeError(name+"() missing required argument: '"+p.name+"'")
+        else invalid(name+"() missing required argument: '"+p.name+"'")
         env.set(p.name,v)
       }
-      if (i<args.length) typeError(name+'() takes '+i+' positional arguments but '+args.length+' were given')
-      if (kw.size) typeError(name+"() got an unexpected keyword argument '"+kw.keys().next().value+"'")
+      if (i<args.length) invalid(name+'() takes '+i+' positional arguments but '+args.length+' were given')
+      if (kw.size) invalid(name+"() got an unexpected keyword argument '"+kw.keys().next().value+"'")
       const task=body(env,args[0])
-      return a.generator?m.generator(task):task
+      return a.generator?m.generator(task,[env,func,args]):task
     })
+    func.roots=[e,defaults]
+    func.user=true
+    return func
   }
   *invoke(f,args,kw=new Map()) {
     yield
@@ -1652,12 +1917,14 @@ class Machine {
     const line=this.line
     try {
       if (f instanceof Klass) {
-        if (f.construct) return f.construct(args,kw)
+        if (f.construct) { this.charge(8); this.allocate(48); return f.construct(args,kw) }
         if (f.exception) {
+          this.allocate(64+args.length)
           const err=new Fault(f.name,args.length===1?this.text(args[0]):args.length?this.text(Tuple.from(args)):'')
           err.args=Tuple.from(args); err.cls=f
           return err
         }
+        this.allocate(28)
         const obj=new Instance(f,this)
         if (f.lookup('__init__')) {
           const result=yield* this.invoke(this.attr(obj,'__init__'),args,kw)
@@ -1668,14 +1935,38 @@ class Machine {
       }
       if (f instanceof Instance&&f.cls.lookup('__call__')) return yield* this.invoke(this.attr(f,'__call__'),args,kw)
       if (!(f instanceof Callable)) typeError("'"+kind(f)+"' object is not callable")
+      // A Python invocation binds arguments and creates a local environment.
+      if (f.user) this.charge(this.frames?3:this.synchronous?32:12)
       const result=f.fn(args,kw)
-      return result && !(result instanceof Cursor)&&typeof result.next==='function'?(yield* result)??null:result??null
+      const value=result&&!(result instanceof Cursor)&&typeof result.next==='function'?(yield* result)??null:result??null
+      if (isStr(value)) this.bulk(value.length,true)
+      else if (typeof value==='bigint') this.allocate(slotsForInt(value))
+      else if (value instanceof Cursor&&!value.roots) { this.allocate(72); value.roots=args }
+      else if (value instanceof Callable&&!value.roots) { this.allocate(28); value.roots=[args,kw] }
+      else if (value instanceof Namespace&&!(value instanceof Klass)) this.allocate(24+value.fields.size*28)
+      return value
     } catch (err) { throw this.fault(err) }
     finally { this.depth--; this.line=line }
   }
   fault(err) {
+    if (this.stop) return this.stop
     if (err instanceof Jump) return err
-    if (!(err instanceof Fault)) err=err instanceof RangeError?new Fault('RecursionError','maximum recursion depth exceeded'):new Fault('RuntimeError',String(err?.message??err))
+    if (!(err instanceof Fault)) {
+      const hint=err?.hint
+      err=err instanceof RangeError?new Fault('RecursionError','maximum recursion depth exceeded'):new Fault('RuntimeError',String(err?.message??err))
+      if (isStr(hint)) err.hint=hint
+    }
+    if (!err.hint&&err.kind==='NameError'&&err.missing) {
+      const scopes=[]
+      for (let e=this.frame?.env||this.global;e;e=e.parent) scopes.push(e.vars)
+      err.hint=nearby(err.missing,scopes,key=>{
+        try { (this.frame?.env||this.global).get(key); return true }
+        catch { return false }
+      })
+      // The same exception passes through enclosing scopes as it unwinds.
+      // Only the scope of the failed lookup can report available names.
+      delete err.missing
+    }
     err.line ||= this.line
     if (!err.values) err.values=this.inspect()
     return err
@@ -1683,6 +1974,10 @@ class Machine {
   *pause(seconds) {
     const n=num(seconds)
     if (!Number.isFinite(n)||n<0) valueError('sleep length must be non-negative and finite')
+    if (this.synchronous) {
+      if (!n) return null
+      fail('NotImplementedError',"This computer's Python cannot do timed sleep in this run yet. The world clock advances between calls.")
+    }
     this.waitFor=n
     yield
     return null
@@ -1701,12 +1996,15 @@ class Machine {
     const value=yield* this.expr(a.value,e)
     if (!a.from) return (yield new Produced(value))??null
     const it=this.iterator(value)
-    let sent
-    for (;;) {
-      const n=yield* it.advance(sent)
-      if (n.done) return n.value??null
-      sent=yield new Produced(n.value)
-    }
+    this.suspended?.push(it)
+    try {
+      let sent
+      for (;;) {
+        const n=yield* it.advance(sent)
+        if (n.done) return n.value??null
+        sent=yield new Produced(n.value)
+      }
+    } finally { this.suspended?.pop() }
   }
   *statement(a,e) {
     switch(a.k) {
@@ -1722,6 +2020,9 @@ class Machine {
         const local=a.target.k==='id',ref=local?null:yield* this.ref(a.target,e)
         const x=local?e.get(a.target.name):ref.get()
         const y=a.value.k==='id'?e.get(a.value.name):a.value.k==='number'&&!a.value.float?a.value.value:yield* this.expr(a.value,e)
+        if (local&&a.op==='+'&&typeof x==='number'&&typeof y==='number'&&Number.isSafeInteger(x+y)) {
+          e.set(a.target.name,x+y); break
+        }
         const store=v=>local?e.set(a.target.name,v):ref.set(v)
         const key=x instanceof Instance&&'__i'+operators.get(a.op)+'__'
         if (key&&x.cls.lookup(key)) {
@@ -1732,7 +2033,7 @@ class Machine {
           x.length=0
           for (const item of result) x.push(item)
         } else if (a.op==='+'&&Array.isArray(x)&&!(x instanceof Tuple)&&!(x instanceof Bytes)) {
-          const items=this.array(y); this.size(x.length+items.length); for (const v of items) x.push(v)
+          const items=this.array(y); this.size(x.length+items.length); this.allocate(items.length); for (const v of items) x.push(v)
         } else if (x instanceof Set&&y instanceof Set||x instanceof Map&&y instanceof Map&&a.op==='|') {
           const result=this.op(x,a.op,y)
           x.clear(); indexes.delete(x)
@@ -1747,20 +2048,34 @@ class Machine {
         yield* this.block(a.other,e); break
       }
       case 'for': case 'while': {
-        const it=a.k==='for'?iter(yield* this.expr(a.value,e))[Symbol.iterator]():null
-        for (;;) {
-          yield
-          if (it) {
-            const next=it instanceof Cursor?yield* this.pull(it):it.next(); if (next.done) break
-            if (a.target.k==='id') e.set(a.target.name,next.value)
-            else yield* this.assign(a.target,next.value,e)
-          } else if (!truth(yield* this.expr(a.test,e))) break
-          try { yield* this.block(a.body,e) }
-          catch (j) {
-            if (!(j instanceof Jump)) throw j
-            if (j.k==='break') return
-            if (j.k!=='continue') throw j
+        const source=a.k==='for'?yield* this.expr(a.value,e):null
+        const it=a.k==='for'?iter(source)[Symbol.iterator]():null
+        if (this.suspended&&it) this.suspended.push(source)
+        const watch=this.synchronous&&!this.frames
+        if (watch&&!this.loopCounts.has(a.line)) this.loopCounts.set(a.line,{line:a.line,count:0})
+        const counter=watch&&this.loopCounts.get(a.line), outer=this.loop
+        try {
+          for (;;) {
+            yield
+            if (it) {
+              const next=it instanceof Cursor?yield* this.pull(it):it.next(); if (next.done) break
+              if (a.target.k==='id') e.set(a.target.name,next.value)
+              else yield* this.assign(a.target,next.value,e)
+            } else if (!truth(yield* this.expr(a.test,e))) break
+            if (counter) {
+              this.loop=counter
+              if (!(++counter.count%32)) this.charge(128)
+            }
+            try { yield* this.block(a.body,e) }
+            catch (j) {
+              if (!(j instanceof Jump)) throw j
+              if (j.k==='break') return
+              if (j.k!=='continue') throw j
+            }
           }
+        } finally {
+          this.loop=outer
+          if (this.suspended&&it) this.suspended.pop()
         }
         yield* this.block(a.other,e); break
       }
@@ -1881,11 +2196,12 @@ class Machine {
       const x=item.value
       yield
       const v=key==null?x:yield* this.invoke(key,[x])
-      if (sorted) this.push(pairs,[v,x])
-      else if (!best || compare(v,mode==='min'?'<':'>',best[0])) best=[v,x]
+      if (sorted) { this.allocate(6); this.push(pairs,[v,x]); if (pairs.length%16===0) this.charge(32) }
+      else if (!best || compare(v,mode==='min'?'<':'>',best[0],this)) best=[v,x]
     }
     if (sorted) {
-      const first=(a,b)=>compare(a[0],reverse?'>':'<',b[0])
+      this.bulk(pairs.length); this.allocate(pairs.length)
+      const first=(a,b)=>compare(a[0],reverse?'>':'<',b[0],this)
       if (pairs.length<128) return pairs.sort((a,b)=>first(a,b)?-1:first(b,a)?1:0).map(p=>p[1])
       // A large native sort cannot yield back to the world's frame budget.
       // Take from the left on ties, even for descending order.
@@ -1895,7 +2211,7 @@ class Machine {
           const mid=Math.min(start+size,src.length), end=Math.min(mid+size,src.length)
           let i=start,j=mid
           for (let at=start;at<end;at++) {
-            if (!(at%64)) yield
+            if (!(at%16)) { this.charge(3); yield }
             dst[at]=i===mid||j<end&&first(src[j],src[i])?src[j++]:src[i++]
           }
         }
@@ -1915,6 +2231,7 @@ class Machine {
     const its=args.map(x=>m.iterator(x))
     return m.generator((function*(){
       while (its.length) {
+        m.bulk(its.length); m.charge(its.length*2)
         const values=[]
         for (const it of its) {
           const item=yield* m.pull(it)
@@ -1932,7 +2249,7 @@ class Machine {
         else if (truth(f===null?values[0]:yield* m.invoke(f,values))) yield new Produced(values[0])
         else yield
       }
-    })())
+    })(),[its,f])
   }
   updateDict(m,source,kw) {
     if (source!==undefined) for (const pair of source instanceof Map?source:iter(source)) {
@@ -1945,17 +2262,25 @@ class Machine {
   install() {
     const m=this
     const arity=new Map([
-      ...'sleep len repr abs chr ord hex bin oct reversed'.split(' ').map(n=>[n,[1,1]]),
-      ...'isinstance divmod'.split(' ').map(n=>[n,[2,2]]),
+      ...'sleep len repr abs chr ord hex bin oct reversed callable id hash'.split(' ').map(n=>[n,[1,1]]),
+      ['iter',[1,2]],['next',[1,2]],['vars',[0,1]],['getattr',[2,3]],['setattr',[3,3]],
+      ...'isinstance divmod hasattr delattr'.split(' ').map(n=>[n,[2,2]]),
       ...'str bool int float list tuple dict set'.split(' ').map(n=>[n,[0,n==='int'?2:1]]),
       ...'round enumerate sum format'.split(' ').map(n=>[n,[1,2]]),
       ['slice',[1,3]],
       ['pow',[2,3]],['filter',[2,2]],['map',[2,Infinity]],['type',[1,1]],
       ['sorted',[1,1]],['any',[1,1]],['all',[1,1]],['max',[1,Infinity]],['min',[1,Infinity]]
     ])
+    const keywords=new Map([
+      ['int',['base']], ['round',['ndigits']], ['enumerate',['start']], ['sum',['start']],
+      ['sorted',['key','reverse']], ['max',['key','default']], ['min',['key','default']]
+    ])
     const bind=(name,fn,type=false)=>this.builtin.set(name,new Callable(name,(args,kw)=>{
       const limits=arity.get(name)
       if (limits && (args.length<limits[0]||args.length>limits[1])) typeError(name+'() received an invalid number of arguments')
+      if (limits&&kw.size&&name!=='dict') for (const key of kw.keys()) {
+        if (!keywords.get(name)?.includes(key)) fail('TypeError',"This computer's Python cannot do "+name+" with keyword "+key+" yet.")
+      }
       return fn(args,kw)
     },type?'type':'function'))
     this.parents=new Map(Object.entries({KeyError:'LookupError',IndexError:'LookupError',ZeroDivisionError:'ArithmeticError',OverflowError:'ArithmeticError',UnboundLocalError:'NameError',RecursionError:'RuntimeError',ModuleNotFoundError:'ImportError'}))
@@ -1968,7 +2293,16 @@ class Machine {
       if (!isStr(sep)||!isStr(end)) typeError('sep and end must be strings or None')
       let s=''
       for (let i=0;i<args.length;i++) s=m.str(s+(i?sep:'')+(yield* m.display(args[i])))
-      m.print(m.str(s+end)); return null
+      for (const key of kw.keys()) if (!['sep','end','file','flush'].includes(key)) typeError("invalid keyword argument '"+key+"' for print()")
+      const file=kw.get('file')
+      m.charge((s.length+end.length)>>5)
+      const text=m.str(s+end)
+      if (file==null) m.print(text)
+      else {
+        m.method(file,'write',[text])
+        if (truth(kw.get('flush'))) m.method(file,'flush')
+      }
+      return null
     })
     bind('sleep',([s])=>this.pause(s))
     this.builtin.set('NotImplemented',unsupported)
@@ -1987,17 +2321,28 @@ class Machine {
       this.delAttr(x,name)
     })
     bind('vars',([x])=>{
-      if (x===undefined) { const vars=(this.frame?.env||this.global).vars; this.size(vars.size); return new Map(vars) }
-      if (x instanceof Instance||x instanceof Namespace) { this.size(x.fields.size); return new Map(x.fields) }
+      if (x===undefined) {
+        this.notice('vars', 'vars() shows a snapshot of names in this scope. Built-in names live separately.')
+        const vars=(this.frame?.env||this.global).vars
+        this.size(vars.size); this.allocate(vars.size*6); this.charge(vars.size>>1)
+        return new Map(vars)
+      }
+      if (x instanceof Instance) return x.fields
+      if (x instanceof Namespace) {
+        this.size(x.fields.size); this.allocate(x.fields.size*6); this.charge(x.fields.size>>1)
+        this.notice('varsType','vars() on a class or module returns a snapshot.')
+        return new Map(x.fields)
+      }
       typeError('vars() argument must have __dict__ attribute')
     })
-    const ids=new Map()
+    const ids=this.ids=new Map()
     bind('id',([x])=>{
+      this.notice('id','Object IDs are local numbers. Equal primitive values share an ID.')
       if (x!==null&&typeof x==='object') {
         if (!objectIds.has(x)) objectIds.set(x,++nextId)
         return objectIds.get(x)
       }
-      if (!ids.has(x)) { this.size(ids.size+1); ids.set(x,++nextId) }
+      if (!ids.has(x)) { this.size(ids.size+1); this.allocate(6+(isStr(x)?stringSlots(x.length):0)); ids.set(x,++nextId) }
       return ids.get(x)
     })
     bind('hash',([x])=>this.hash(x))
@@ -2010,7 +2355,7 @@ class Machine {
         }
         return this.iterator(x)
       }
-      return new Cursor(this,function*(){ const value=yield* m.invoke(x,[]); return {value,done:equal(value,stop)} })
+      return new Cursor(this,function*(){ const value=yield* m.invoke(x,[]); return {value,done:equal(value,stop,undefined,m)} })
     })
     bind('next',function*([x,d]){
       if (!(x instanceof Cursor)&&!(x instanceof Instance&&x.cls.lookup('__next__'))) typeError("'"+kind(x)+"' object is not an iterator")
@@ -2021,9 +2366,11 @@ class Machine {
       err.result=n.value??null
       throw err
     })
-    bind('eval',function*([src]){
+    bind('eval',function*([src,...context],kw){
+      if (context.length||kw.size) fail('NotImplementedError',"This computer's Python cannot do eval with a separate namespace yet.")
       if (!isStr(src)) typeError('eval() requires text')
       m.size(src.length,true)
+      m.charge(src.length+1)
       const p=new Parser(src.trim()), ast=p.sequence()
       p.need('\n'); p.need('EOF')
       return yield* m.expr(ast,m.frame?.env||m.global)
@@ -2056,6 +2403,7 @@ class Machine {
       if (b<2||b>36) valueError('int() base must be >= 2 and <= 36, or 0')
       if (!s||[...s].some(c=>!(parseInt(c,36)<b))) valueError('invalid literal for int() with base '+b+': '+quoted(x))
       if (s.length>15000) fail('OverflowError','integer exceeds size limit')
+      this.charge(2*s.length)
       let n=0n
       for (const c of s) { n=n*BigInt(b)+BigInt(parseInt(c,36)); if (n>=intLimit) fail('OverflowError','integer exceeds size limit') }
       return wide(BigInt(sign)*n)
@@ -2063,6 +2411,7 @@ class Machine {
     bind('float',([x=0])=>{
       x=this.numericProtocol(x,['__float__','__index__'])
       if (isNum(x)) return new Float(Number(x))
+      if (isStr(x)) this.charge(x.length>>3)
       if (isStr(x)&&x.trim() && !Number.isNaN(+x)) return new Float(+x)
       if (isStr(x)&&/^[+-]?(inf(inity)?|nan)$/i.test(x)) return new Float(/nan/i.test(x)?NaN:x.startsWith('-')?-Infinity:Infinity)
       valueError('could not convert string to float: '+this.text(x,true))
@@ -2073,7 +2422,18 @@ class Machine {
       return b===undefined?new Span(0,a,1):new Span(a,b,d)
     },true)
     for (const name of ['list','tuple']) bind(name,function*([x=[]]){
-      if (!(x instanceof Cursor||x instanceof Instance)) return name==='list'?m.array(x):Tuple.from(m.array(x))
+      if (!(x instanceof Cursor||x instanceof Instance)) {
+        if (name==='list') return m.array(x)
+        if (Array.isArray(x)) {
+          m.bulk(x.length)
+          const out=new Tuple(x.length)
+          for (let i=0;i<x.length;i++) out[i]=x[i]
+          return out
+        }
+        const items=m.array(x)
+        m.bulk(items.length)
+        return Tuple.from(items)
+      }
       const it=m.iterator(x), out=name==='list'?[]:new Tuple()
       for (;;) {
         const n=yield* m.pull(it)
@@ -2104,7 +2464,17 @@ class Machine {
       if (!(cls instanceof Klass)||!(obj instanceof Instance)||!this.matches(obj,cls)) typeError('invalid arguments to super()')
       return new SuperRef(cls.base,obj)
     })
-    bind('type',([x])=>x instanceof Instance||x instanceof Fault&&x.cls?x.cls:this.builtin.vars.get(kind(x))||new Callable(kind(x),()=>null,'type'),true)
+    const types=new Map()
+    bind('type',([x])=>{
+      if (x instanceof Instance||x instanceof Fault&&x.cls) return x.cls
+      const name=kind(x)
+      if (this.builtin.vars.has(name)) return this.builtin.get(name)
+      if (!types.has(name)) types.set(name,new Callable(name,args=>{
+        if (name==='NoneType'&&!args.length) return null
+        fail('NotImplementedError',"This computer's Python cannot do construction of "+name+" yet.")
+      },'type'))
+      return types.get(name)
+    },true)
     bind('isinstance',([x,t])=>this.matches(x,t))
     bind('abs',([x])=>typeof x==='bigint'?(x<0?-x:x):x instanceof Float?new Float(Math.abs(+x)):Math.abs(num(x)))
     bind('round',([x,d],kw)=>{
@@ -2137,7 +2507,14 @@ class Machine {
     bind('enumerate',([x,n],kw)=>{
       let i=intArg(n??kw.get('start')??0)
       const it=m.iterator(x)
-      return new Cursor(m,function*(){ const r=yield* m.pull(it); return r.done?r:{done:false,value:Tuple.of(integer(i++),r.value)} })
+      const cursor=new Cursor(m,function*(){
+        const r=yield* m.pull(it)
+        if (r.done) return r
+        m.allocate(7)
+        return {done:false,value:Tuple.of(integer(i++),r.value)}
+      })
+      cursor.roots=[it]
+      return cursor
     })
     for (const name of ['min','max','sorted']) bind(name,(args,kw)=>this.order(name,args,kw))
     for (const name of ['zip','map','filter']) bind(name,(args,kw)=>this.combine(name,args,kw))
@@ -2178,6 +2555,7 @@ class Machine {
     strings.set('maketrans',(_,a)=>table(a))
     strings.set('translate',(s,[table])=>{
       let out=''
+      this.charge(s.length>>2)
       for (const c of s) {
         const n=c.codePointAt(0), v=table.has(n)?table.get(n):c
         if (v!==null) out=this.str(out+(isStr(v)?v:String.fromCodePoint(intArg(v))))
@@ -2189,32 +2567,41 @@ class Machine {
       if (!['utf8','ascii','latin1'].includes(n)) fail('LookupError',"This computer's Python cannot do "+n+" yet. Use utf-8.")
       return n
     }
-    const encode=(s,enc='utf-8')=>{
+    const encode=(s,enc='utf-8',errors='strict')=>{
+      if (errors!=='strict') fail('NotImplementedError',"This computer's Python cannot do this encoding error mode yet. Only strict is available.")
       if (!isStr(s)) typeError('expected str')
       const n=encoding(enc), data=n==='utf8'?new TextEncoder().encode(s):[...s].map(c=>c.codePointAt(0))
-      this.size(data.length)
+      this.bulk(data.length)
       if (n!=='utf8'&&data.some(c=>c>(n==='ascii'?127:255))) valueError('character outside encoding')
       return new Bytes(data)
     }
-    strings.set('encode',(s,[enc],kw)=>encode(s,enc??kw.get('encoding')))
+    strings.set('encode',(s,[enc,err],kw)=>encode(s,enc??kw.get('encoding'),err??kw.get('errors')))
     for (const name of ['bytes','bytearray']) {
       const mutable=name==='bytearray'
-      bind(name,([x=[],enc],kw)=>{
+      bind(name,([x=[],enc,err],kw)=>{
         if (isStr(x)) {
           const e=enc??kw.get('encoding')
           if (!e) typeError('string argument without an encoding')
-          const b=encode(x,e); b.mutable=mutable; return b
+          const b=encode(x,e,err??kw.get('errors')); b.mutable=mutable; return b
         }
         if (isNum(x)&&x<0) valueError('negative count')
-        const a=isNum(x)?new Array(this.size(intArg(x))).fill(0):this.array(x).map(byte)
+        if (Array.isArray(x)) this.charge(x.length>>2)
+        if (isNum(x)) {
+          const n=this.bulk(intArg(x))
+          this.charge(n>>2)
+          return new Bytes(new Array(n).fill(0),mutable)
+        }
+        const a=this.array(x).map(byte)
         return new Bytes(a,mutable)
       },true)
       const methods=new Map()
       methods.set('decode',(x,[e,errors],kw)=>{
         const enc=encoding(e??kw.get('encoding')??'utf-8')
+        const policy=errors??kw.get('errors')??'strict'
+        if (policy!=='strict'&&!(enc==='utf8'&&policy==='replace')) fail('NotImplementedError',"This computer's Python cannot do this decoding error mode yet. Strict is available.")
         if (enc==='latin1') return this.str(String.fromCharCode(...x))
         if (enc==='ascii'&&x.some(v=>v>127)) valueError('non-ASCII byte')
-        try { return this.str(new TextDecoder('utf-8',{fatal:(errors??kw.get('errors')??'strict')==='strict',ignoreBOM:true}).decode(Uint8Array.from(x))) }
+        try { return this.str(new TextDecoder('utf-8',{fatal:policy==='strict',ignoreBOM:true}).decode(Uint8Array.from(x))) }
         catch(err) { if (err instanceof Fault) throw err; valueError('invalid UTF-8') }
       })
       methods.set('hex',x=>this.str(x.map(v=>v.toString(16).padStart(2,'0')).join('')))
@@ -2224,9 +2611,20 @@ class Machine {
       }
       this.methods.set(name,methods)
     }
-    bind('open',([name,mode],kw)=>{
+    bind('open',([name,mode,...extra],kw)=>{
+      name??=kw.get('file')
+      if (!isStr(name)) typeError('file name must be text')
+      this.checkName?.(name)
+      if (extra.length||[...kw.keys()].some(k=>!['file','mode','encoding'].includes(k))||encoding(kw.get('encoding')??'utf8')!=='utf8')
+        fail('NotImplementedError',"This computer's Python cannot do these file options yet. Saved files use UTF-8 text.")
+      this.allocate(560)
+      this.charge(40)
+      for (const other of this.openFiles??[]) {
+        this.charge()
+        if (other.fields.get('name')===name) other.flush()
+      }
       mode??=kw.get('mode')??'r'
-      if (!isStr(mode)||!/^([rwax])[t+]?[+t]?$/.test(mode)) valueError("This computer's Python cannot do this file mode yet. Use r, w or a for text.")
+      if (!isStr(mode)||!/^[rwax](?:t\+?|\+t?)?$/.test(mode)) valueError("This computer's Python cannot do this file mode yet. Use r, w or a for text.")
       if (!this.builtin.vars.has('load')||!this.builtin.vars.has('save')) fail('OSError',"This computer's Python cannot do files here yet. Use the desktop.")
       const read=mode[0]==='r'||mode.includes('+'), write=mode[0]!=='r'||mode.includes('+')
       let text='',dirty=mode[0]==='w'||mode[0]==='x',closed=false
@@ -2235,18 +2633,29 @@ class Machine {
         const exists=this.builtin.vars.has('files')?api('files',[]).includes(name):true
         if (mode[0]==='x'&&exists) fail('FileExistsError',name)
         if (mode[0]==='r'||exists) {
-          try { text=api('load',[name]) } catch(err) { fail('FileNotFoundError',err.message) }
+          try { text=api('load',[name]) } catch(err) {
+            if (err.missingFile||err.hint) fail('FileNotFoundError',err.message,undefined,err.hint)
+            throw err
+          }
         } else dirty=true
       }
       let pos=mode[0]==='a'?text.length:0
       const file=new Namespace('TextIOWrapper'), fields=file.fields
       fields.set('closed',false); fields.set('name',name); fields.set('mode',mode)
-      const method=(key,fn)=>fields.set(key,new Callable(key,args=>{
-        if (closed&&!['close','__exit__'].includes(key)) valueError('I/O operation on closed file.')
-        return fn(args)
-      }))
-      const flush=()=>{ if (dirty) { api('save',[name,text]); dirty=false } }
-      const close=()=>{ flush(); this.openFiles?.delete(flush); closed=true; fields.set('closed',true) }
+      file.held=stringSlots(text.length)
+      const method=(key,fn)=>{
+        const f=new Callable(key,args=>{
+          if (closed&&!['close','__exit__'].includes(key)) valueError('I/O operation on closed file.')
+          return fn(args)
+        })
+        f.roots=[file]; fields.set(key,f)
+      }
+      this.openFiles??=new Set()
+      const flush=file.flush=()=>{
+        if (dirty) { api('save',[name,text]); dirty=false }
+        this.openFiles.delete(file)
+      }
+      const close=()=>{ flush(); closed=true; fields.set('closed',true) }
       const take=([n=-1],line=false)=>{
         if (!read) fail('OSError','not readable')
         const end=line?text.indexOf('\n',pos):-1
@@ -2257,12 +2666,16 @@ class Machine {
         if (!write) fail('OSError','not writable')
         if (!isStr(s)) typeError('write() argument must be str')
         if (mode[0]==='a') pos=text.length
-        const v=this.str(text.slice(0,pos)+s+text.slice(pos+s.length))
-        if (v.length>32000||v.split('\n').length>400) {
+        const size=Math.max(text.length,pos+s.length)
+        if (size<=32000) this.bulk(size,true)
+        const v=size<=32000?text.slice(0,pos)+s+text.slice(pos+s.length):''
+        if (size>32000||v.split('\n').length>400) {
           dirty=false
           fail('OSError','Limit 400 lines and 32000 characters. Nothing was replaced.')
         }
-        text=v; pos+=s.length; dirty=true; return length(s)
+        text=v; pos+=s.length; dirty=true
+        file.held=stringSlots(text.length); this.openFiles.add(file)
+        return length(s)
       }
       file.items=function*(){ while(pos<text.length) { if (closed) valueError('closed file'); yield take([],true) } }
       method('read',a=>take(a)); method('readline',a=>take(a,true)); method('readlines',()=>m.array(file))
@@ -2270,8 +2683,7 @@ class Machine {
       method('seek',([n])=>{ n=intArg(n); if (n<0||n>text.length) valueError('invalid seek position'); return pos=n })
       method('tell',()=>pos); method('flush',flush); method('close',close)
       method('__enter__',()=>file); method('__exit__',close)
-      this.openFiles??=new Set()
-      if (write) { this.size(this.openFiles.size+1); this.openFiles.add(flush) }
+      if (dirty) this.openFiles.add(file)
       return file
     })
   }
@@ -2390,7 +2802,7 @@ class Machine {
         if (weights!=null&&cumulative!=null) typeError('give weights or cum_weights, not both')
         const data=cumulative??weights
         if (length(data)!==n) valueError('number of weights does not match population')
-        this.size(n)
+        this.bulk(n); this.charge(n>>2)
         for (const weight of iter(data)) {
           const next=cumulative!=null?num(weight):total+num(weight)
           if (!Number.isFinite(next)||next<total) valueError('weights must be finite and nonnegative')
@@ -2399,6 +2811,8 @@ class Machine {
         if (!total) valueError('total of weights must be positive')
       }
       // Keep a sparse shuffle so sampling a large range costs only k slots.
+      this.bulk(k); this.charge(k>>2)
+      if (sample) this.allocate(k*4)
       const data=isStr(source)&&source.length!==n?this.array(source):source
       for (let i=0;i<k;i++) {
         const u=rng()
@@ -2423,6 +2837,7 @@ class Machine {
     rand('choice',([x])=>{ if(!length(x)) fail('IndexError','Cannot choose from an empty sequence'); return this.sub(x,Math.floor(rng()*length(x))) })
     rand('shuffle',([x])=>{
       if (kind(x)!=='list'||!Array.isArray(x)) typeError('expected list')
+      this.charge(x.length>>2)
       for(let i=x.length-1;i>0;i--) { const j=Math.floor(rng()*(i+1)); [x[i],x[j]]=[x[j],x[i]] }
     })
     rand('seed',([x=null])=>{
@@ -2450,13 +2865,14 @@ class Machine {
           const max=n==='pop'?t==='dict'?2:t==='list'?1:0:n==='count'&&t!=='str'?1:maxArgs.get(n)
           if (args.length>max) typeError(n+'() takes at most '+max+' argument(s) ('+args.length+' given)')
           if (args.length<min) typeError(n+'() expected at least '+min+' argument(s)')
+          if (t==='str'&&x.length>=256) m.charge(x.length>>2)
           return fn(x,args,kw,n)
         })
       }
     }
     add('list','append',(x,[v])=>{ this.push(x,v) })
     add('list','extend',function*(x,[v]){
-      if (v===x) v=x.slice()
+      if (v===x) { m.bulk(x.length); v=x.slice() }
       const it=m.iterator(v)
       for (;;) {
         const n=yield* m.pull(it)
@@ -2465,27 +2881,32 @@ class Machine {
         yield
       }
     })
-    add('list','insert',(x,[i,v])=>{ this.size(x.length+1); x.splice(intArg(i),0,v) })
-    add('list','pop',(x,[i=-1])=>x.splice(indexOf(x,i),1)[0])
-    add('list','reverse',x=>{ x.reverse() })
+    add('list','insert',(x,[i,v])=>{ this.size(x.length+1); this.allocate(1); this.charge(x.length>>4); x.splice(intArg(i),0,v) })
+    add('list','pop',(x,[i=-1])=>{ const j=indexOf(x,i); this.charge((x.length-j)>>4); return x.splice(j,1)[0] })
+    add('list','reverse',x=>{ this.charge(x.length>>4); x.reverse() })
     add('list','sort',function*(x,_,kw) { const result=yield* m.order('sorted',[x],kw); x.splice(0,x.length,...result); return null })
-    add('list tuple','count',(x,[v])=>x.reduce((n,y)=>n+equal(y,v),0))
+    add('list tuple','count',(x,[v])=>{ this.charge(x.length>>3); return x.reduce((n,y)=>n+equal(y,v,undefined,this),0) })
     add('list tuple','index',(x,[v,start=0,end=x.length])=>{
-      for (const i of sliceInfo(new Slice(start,end,1),x.length)) if (equal(v,x[i])) return i
+      this.charge(x.length>>3)
+      for (const i of sliceInfo(new Slice(start,end,1),x.length)) if (equal(v,x[i],undefined,this)) return i
       valueError(this.text(v,true)+' is not in '+kind(x))
     })
-    add('list','remove',(x,[v])=>{ const i=x.findIndex(y=>equal(y,v)); if (i<0) valueError('list.remove(x): x not in list'); x.splice(i,1) })
+    add('list','remove',(x,[v])=>{ this.charge(x.length>>3); const i=x.findIndex(y=>equal(y,v,undefined,this)); if (i<0) valueError('list.remove(x): x not in list'); x.splice(i,1) })
     add('list set dict','clear',x=>{ if(Array.isArray(x)) x.length=0; else { x.clear(); indexes.delete(x) } })
-    add('list set dict','copy',x=>x instanceof Map?new Map(x):x instanceof Set?new Set(x):x.slice())
+    add('list set dict','copy',x=>{
+      if (Array.isArray(x)) { this.bulk(x.length); return x.slice() }
+      this.allocate(x.size*(x instanceof Map?6:4)+12); this.charge(x.size>>2)
+      return x instanceof Map?new Map(x):new Set(x)
+    })
     add('dict','items keys values',(x,_,kw,n)=>new DictView(x,n))
     add('dict','get pop setdefault',(x,args,kw,n)=>{
-      const [k,v=null]=args, key=keyOf(x,k)
+      const [k,v=null]=args, key=keyOf(x,k,false,this)
       if (x.has(key)) { const out=x.get(key); if(n==='pop') this.remove(x,key); return out }
       if (n==='setdefault') this.put(x,key,v)
       if (n==='pop'&&args.length<2) fail('KeyError',this.text(k,true))
       return v
     })
-    add('dict','popitem',x=>{ if(!x.size) fail('KeyError','popitem(): dictionary is empty'); const p=[...x].at(-1); this.remove(x,p[0]); return Tuple.from(p) })
+    add('dict','popitem',x=>{ this.charge(x.size>>2); if(!x.size) fail('KeyError','popitem(): dictionary is empty'); const p=[...x].at(-1); this.remove(x,p[0]); return Tuple.from(p) })
     add('dict','update',function*(x,[v],kw){
       if (v instanceof Cursor||v instanceof Instance) {
         const it=m.iterator(v)
@@ -2507,6 +2928,7 @@ class Machine {
       const replace=n.endsWith('_update')
       if (replace) n=n.slice(0,-7)
       if (['issubset','issuperset','isdisjoint','symmetric_difference'].includes(n)&&args.length!==1) typeError(n+'() expects one iterable')
+      if (n!=='update') { m.allocate(4*x.size); m.charge(x.size>>2) }
       let out=n==='update'?x:new Set(x)
       for (const y of args) {
         const b=new Set()
@@ -2543,12 +2965,18 @@ class Machine {
       return s.slice(i,j)
     })
     add('str','join',function*(s,[v]){
+      if (Array.isArray(v)) {
+        m.charge(v.length>>1)
+        let n=0
+        for (let i=0;i<v.length;i++) n=m.size(n+(i?s.length:0)+string(v[i]).length,true)
+        return v.join(s)
+      }
       let out='',i=0
       const it=m.iterator(v)
       for (;;) {
         const n=yield* m.pull(it)
         if (n.done) return out
-        m.size(++i); out=m.str(out+(i>1?s:'')+string(n.value)); yield
+        m.charge(2); m.size(++i); out=m.str(out+(i>1?s:'')+string(n.value)); yield
       }
     })
     add('str','split rsplit splitlines',(s,args,kw,n)=>{
@@ -2672,6 +3100,11 @@ export function createRun(program,options={}) {
   let task=m.block(program,m.global), status='running'
   return {
     get waitFor() { return m.waitFor },
+    get spent() { return m.spent||0 },
+    limitMessage(limit) {
+      const loop=m.loop
+      return 'line '+m.line+': Step budget reached ('+limit+' steps).'+(loop?' The loop on line '+loop.line+' began '+loop.count+' iterations.':'')
+    },
     get error() { return m.error },
     get line() { return m.line },
     inspect() { return m.inspect() },
@@ -2681,16 +3114,27 @@ export function createRun(program,options={}) {
     get(name) { if (m.global.vars.has(name)) return m.plain(m.global.vars.get(name)) },
     call(name,args=[]) {
       if (status!=='done') throw new Error('run must be done before call()')
+      m.frames++
       task=m.invoke(m.global.get(name),args.map(x=>m.fromJS(x)))
       status='running'
     },
     step(n=1) {
       if (status!=='running') return status
+      let i=0
       try {
-        for (let i=0;i<n;i++) {
+        for (;i<n;i++) {
           if (m.debt) { const paid=Math.min(n-i,m.debt); m.debt-=paid; i+=paid-1; continue }
-          if (task.next().done) {
-            if (m.openFiles) for (const flush of m.openFiles) flush()
+          const next=task.next()
+          if (m.stop) throw m.stop
+          if (next.done) {
+            if (m.openFiles?.size) {
+              for (const file of m.openFiles) file.flush()
+              m.notice('files','Open file writes are saved at the end of the program or frame.')
+            }
+            if ((m.frames||m.global.vars.has('frame'))&&
+                (m.allocated>=262144||m.frames&&!(m.frames%128)&&m.allocated>=32768)) {
+              task=m.inventory(); continue
+            }
             return status='done'
           }
           if (m.waitFor!==null) return status='waiting'
@@ -2698,9 +3142,10 @@ export function createRun(program,options={}) {
       } catch (err) {
         const f=m.fault(err)
         m.error={line:f.line||m.line,message:String(f)}
+        if (f.hint) m.error.hint=f.hint
         if (f.values&&Object.keys(f.values).length) m.error.values=f.values
         status='error'
-      }
+      } finally { m.spent=Math.min(n,i+1) }
       return status
     }
   }

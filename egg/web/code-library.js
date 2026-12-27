@@ -23,10 +23,17 @@ export function installLibrary(m,py) {
   module('string',{ascii_lowercase:lower,ascii_uppercase:upper,digits,ascii_letters:lower+upper,
     whitespace:' \t\n\r\v\f',hexdigits:digits+'abcdefABCDEF',octdigits:'01234567',
     punctuation:"!\"#$%&'()*+,-./:;<=>?@[\\]^_\x60{|}~",
-    capwords:([s])=>m.str(s.trim().split(/\s+/).map(w=>w?w[0].toUpperCase()+w.slice(1).toLowerCase():'').join(' ')),
+    capwords:([s,sep=null])=>{
+      m.charge(s.length>>2)
+      if (sep==='') valueError('empty separator')
+      const words=sep===null?s.trim().split(/\s+/):s.split(sep)
+      return m.str(words.map(w=>w?w[0].toUpperCase()+w.slice(1).toLowerCase():'').join(sep??' '))
+    },
     Template:([s])=>{
       const t=new Namespace('Template')
+      t.roots=[s]
       for (const k of ['substitute','safe_substitute']) t.fields.set(k,fn(k,([d],kw)=>{
+        m.charge(s.length>>2)
         let out='',i=0
         for (const match of s.matchAll(/\$\$|\$\{(\w+)\}|\$(\w+)/g)) {
           const name=match[1]||match[2], value=kw.has(name)?kw.get(name):d?.get(name)
@@ -36,6 +43,7 @@ export function installLibrary(m,py) {
         }
         return m.str(out+s.slice(i))
       }))
+      for (const f of t.fields.values()) f.roots=[t]
       return t
     }
   })
@@ -47,9 +55,17 @@ export function installLibrary(m,py) {
     typing.fields.set(k,v)
   }
   const op=module('operator',{
-    itemgetter:keys=>fn('itemgetter',([x])=>keys.length===1?m.sub(x,keys[0]):Tuple.from(keys,k=>m.sub(x,k))),
+    itemgetter:keys=>fn('itemgetter',([x])=>{
+      if (keys.length===1) return m.sub(x,keys[0])
+      m.bulk(keys.length); m.charge(keys.length>>1)
+      return Tuple.from(keys,k=>m.sub(x,k))
+    }),
     attrgetter:keys=>fn('attrgetter',([x])=>{
-      const get=k=>k.split('.').reduce((a,b)=>m.attr(a,b),x)
+      const get=k=>{
+        m.charge(1+(k.length>>2))
+        return k.split('.').reduce((a,b)=>m.attr(a,b),x)
+      }
+      if (keys.length!==1) m.bulk(keys.length)
       return keys.length===1?get(keys[0]):Tuple.from(keys,get)
     }),
     getitem:([x,k])=>m.sub(x,k),
@@ -65,14 +81,17 @@ export function installLibrary(m,py) {
   const clone=(x,deep,memo=new Map(),depth=0)=>{
     if (memo.has(x)) return memo.get(x)
     if (depth>m.maxDepth) fail('RecursionError','copy too deep')
-    const copy=v=>{ m.charge(); return deep?clone(v,true,memo,depth+1):v }
+    let visits=0
+    const copy=v=>{ if (!(++visits%4)) m.charge(); return deep?clone(v,true,memo,depth+1):v }
     if (x instanceof Instance) {
+      m.allocate(24)
       const out=new Instance(x.cls,m); memo.set(x,out)
       for (const [k,v] of x.fields) m.put(out.fields,k,copy(v))
       return out
     }
-    if (x instanceof Bytes) return new Bytes(x,x.mutable)
+    if (x instanceof Bytes) { m.bulk(x.length); return new Bytes(x,x.mutable) }
     if (x instanceof Map||x instanceof Set||Array.isArray(x)) {
+      m.allocate(Array.isArray(x)?5:16)
       const out=x instanceof Map?new Map():x instanceof Set?new Set():x instanceof Tuple?new Tuple():[]
       memo.set(x,out)
       if (x instanceof Map) for (const [k,v] of x) m.put(out,copy(k),copy(v))
@@ -99,11 +118,13 @@ export function installLibrary(m,py) {
       }
       return value
     })
+    wrapped.roots=[entries,f]
     wrapped.fields=new Map([
       ['cache_info',fn('cache_info',()=>new Namespace('CacheInfo',new Map(Object.entries({hits,misses,maxsize:limit,currsize:entries.size}))))],
       ['cache_clear',fn('cache_clear',()=>{ entries.clear(); hits=misses=0 })],
       ['__wrapped__',f]
     ])
+    for (const key of ['cache_info','cache_clear']) wrapped.fields.get(key).roots=[wrapped]
     return wrapped
   })
   module('functools',{
@@ -113,7 +134,7 @@ export function installLibrary(m,py) {
       if (value===undefined) typeError('reduce() of empty iterable with no initial value')
       return value
     },
-    partial:([f,...a],kw)=>fn('partial',(b,k)=>{ m.size(a.length+b.length); m.size(kw.size+k.size); return m.invoke(f,a.concat(b),new Map([...kw,...k])) }),
+    partial:([f,...a],kw)=>fn('partial',(b,k)=>{ m.bulk(a.length+b.length); m.size(kw.size+k.size); return m.invoke(f,a.concat(b),new Map([...kw,...k])) }),
     lru_cache:([n],kw)=>{
       if (n instanceof Callable) return m.call(cache(128),[n])
       if (n===undefined) n=kw.has('maxsize')?kw.get('maxsize'):128
@@ -136,7 +157,7 @@ export function installLibrary(m,py) {
         else hi=mid
       }
       if (!insert) return lo
-      list(a); m.size(a.length+1); a.splice(lo,0,x)
+      list(a); m.size(a.length+1); m.allocate(1); m.charge((a.length-lo)>>4); a.splice(lo,0,x)
     }))
   }
   const less=(a,b)=>compare(a,'<',b)

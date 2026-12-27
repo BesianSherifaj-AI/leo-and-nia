@@ -33,8 +33,7 @@ export function saveFile(s,name,text,by){
   return 'Saved '+name+' · version '+version+'.'
 }
 const debuggers=new WeakMap()
-const hint=message=>/ZeroDivision/.test(message)?'Check the divisor.':/NameError/.test(message)?'Define the name before using it.':/IndexError/.test(message)?'Check the list length.':'Check the arguments and indentation on this line.'
-const diagnostic=e=>'line '+e.line+': '+e.message+(Object.keys(e.values||{}).length?'\nValues: '+JSON.stringify(e.values).slice(0,370):'')+'\nHint: '+hint(e.message)
+const diagnostic=e=>'line '+e.line+': '+e.message+(Object.keys(e.values||{}).length?'\nValues: '+JSON.stringify(e.values).slice(0,370):'')+(e.hint?'\nHint: '+e.hint:'')
 export function endProgram(s,reason='Stopped.'){
   sessions.delete(s);debuggers.delete(s)
   if(s.monitor){s.monitor.running=false;s.monitor.status=reason;s.monitor.serial++;delete s.monitor.key}
@@ -51,7 +50,7 @@ export function runComputer(s,by,source,{data={},title='Program',steps,debug=fal
   const picture=r.picture={w:q.w,h:q.h,bg:q.bg,ops:[]}
   const screen=displayAPI(picture)
   screen.model=([ref,x,y,scale=1])=>screen.sprite([x,y,modelSprite(s,ref),scale],{})
-  const desktop={print:t=>{r.output=(r.output+String(t)).slice(-3000)},api:{
+  const desktop={checkName,print:t=>{r.output=(r.output+String(t)).slice(-3000)},api:{
     screen:Object.fromEntries(Object.entries(screen).map(([key,f])=>[key,(args,kw)=>{r.used=true;return f(args,kw)}])),
     key:([name])=>{
       const k=keyName(name)
@@ -68,7 +67,13 @@ export function runComputer(s,by,source,{data={},title='Program',steps,debug=fal
       if(r.inFrame&&s.time-r.lastSave<.5)throw Error('Save at most twice per second in frame().')
       saveFile(s,name,String(text),by);r.lastSave=s.time
     },
-    load:([name])=>{checkName(name);if(!Object.hasOwn(s.files||{},name))throw Error('No file named '+name+'.');return s.files[name].text},
+    load:([name])=>{
+      checkName(name)
+      if(Object.hasOwn(s.files||{},name))return s.files[name].text
+      const names=Object.keys(s.files||{})
+      const hint=names.length?'Saved files'+(names.length>6?' include':':')+' '+names.slice(0,6).map(v=>JSON.stringify(v)).join(', ')+'.':'There are no saved files.'
+      throw Object.assign(Error('No file named '+name+'.'),{hint})
+    },
     files:()=>Object.keys(s.files||{})
   }}
   desktop.api.pc=computerAPI(s,by,r,desktop.api)
@@ -80,7 +85,6 @@ export function runComputer(s,by,source,{data={},title='Program',steps,debug=fal
   res.out=r.output.trimEnd()
   q.vars=r.run?.error?.values||r.run?.inspect()||{}
   if(debug&&res.ok)debuggers.set(s,{source,by,r,left:400000})
-  if(res.error&&!res.error.includes('Hint:'))res.error+='\nHint: '+hint(res.error)
   q.running=!!(!debug&&res.ok&&r.run.callable('frame'))
   q.graphic=r.used||q.running
   q.error=res.error||'';q.status=q.error||(q.running?'Running':'Finished')
@@ -102,7 +106,7 @@ export function debugStep(s,by,source,title){
   state.left--
   q.vars=run.error?.values||run.inspect();q.out=r.output.trimEnd();q.serial++
   Object.assign(q,r.picture);q.visual=q.serial
-  q.error=run.error?diagnostic(run.error):state.left<=0?'line '+run.line+': Step budget reached. Try a smaller loop.':''
+  q.error=run.error?diagnostic(run.error):state.left<=0&&result!=='done'?run.limitMessage(400000):''
   const done=result==='done'||!!q.error
   q.status=q.error||(done?'Finished':'Paused on line '+run.line)
   q.line=run.line

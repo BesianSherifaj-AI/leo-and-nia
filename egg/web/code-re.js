@@ -242,8 +242,11 @@ export function installRe(m,py) {
     const obj=new Namespace('re.Pattern',new Map(Object.entries({
       pattern,flags:spec.mode,groups:spec.groups,groupindex:new Map(spec.names)
     })))
+    obj.held=32+pattern.length*24
+    m.allocate(obj.held)
     compiled.set(obj,spec)
     methods(obj.fields,obj)
+    for (const field of obj.fields.values()) if (field instanceof Callable) field.roots=[obj]
     return obj
   }
   function template(text,spec) {
@@ -285,6 +288,7 @@ export function installRe(m,py) {
     // every group. The common BMP-only case can index the string directly.
     let chars=text, offsets=null
     if (/[\ud800-\udbff]/.test(text)) {
+      m.allocate(text.length*3)
       chars=[]; offsets=[0]
       for (const c of text) {
         chars.push(c); offsets.push(offsets.at(-1)+c.length)
@@ -296,9 +300,10 @@ export function installRe(m,py) {
     pos=clamp(pos); end=end===undefined?chars.length:clamp(end)
     const next=scanner(spec,chars,pos,end,method,fail)
     const group=(caps,n,fallback=null)=>caps[2*n]===undefined?fallback:slice(caps[2*n],caps[2*n+1])
-    const tuple=items=>{ m.size(items.length); return Tuple.from(items) }
+    const tuple=items=>{ m.bulk(items.length); return Tuple.from(items) }
     const numbers=Array.from({length:groups},(_,i)=>i+1)
     function match(caps) {
+      m.allocate(320+caps.length)
       const data=new Map(Object.entries({string:text,re:obj,pos,endpos:end}))
       const index=id=>{
         const n=typeof id==='string'?names.get(id):intArg(id)
@@ -317,13 +322,21 @@ export function installRe(m,py) {
         return name==='start'?a:name==='end'?b:tuple([a,b])
       })
       const result=new Namespace('re.Match',data)
+      for (const f of data.values()) if (f instanceof Callable) f.roots=[result]
+      result.held=caps.length+(offsets?text.length*3:0)
       result.sub=item
       return result
     }
-    if (method==='finditer') return new Cursor(m,function*(){
-      const caps=yield* next()
-      return caps?{done:false,value:match(caps)}:{done:true}
-    })
+    if (method==='finditer') {
+      const cursor=new Cursor(m,function*(){
+        const caps=yield* next()
+        return caps?{done:false,value:match(caps)}:{done:true}
+      })
+      cursor.roots=[obj,text]
+      cursor.held=offsets?text.length*3:0
+      m.allocate(96)
+      return cursor
+    }
     if (['match','search','fullmatch'].includes(method)) {
       const caps=yield* next()
       return caps?match(caps):null
