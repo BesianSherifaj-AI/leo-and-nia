@@ -1,4 +1,5 @@
 // The worker owns the songbook and the clock. Views and audio only read them.
+import {refused} from './workFeedback.js'
 import {parseABC,reviseABC,summary,phrase,instruments,triad} from './notes.js'
 import {fingering,layouts} from './fingering.js'
 import {playHands} from './motion/keys.js'
@@ -436,7 +437,7 @@ export function musicTurn(s,n,a,r){
   try{
     a.log.push(musicCommand(s,n,r))
     if(r.title&&!a.secret)a.title=r.title
-  }catch(e){a.log.push(e.message);r.then='keep going'}
+  }catch(e){a.log.push(refused(a,'music',e.message));r.then='keep going'}
 }
 export function musicTask(s,n,a){
   const r=a.musicJob,p=s.people[n]
@@ -469,7 +470,7 @@ export function musicTask(s,n,a){
       a.playing=true
       if(!a.secret)a.title=s.tune.title
     }
-  }catch(e){a.log.push(e.message);a.then=null}
+  }catch(e){a.log.push(refused(a,'music',e.message));a.then=null}
   delete a.musicJob
   return {wait:.08}
 }

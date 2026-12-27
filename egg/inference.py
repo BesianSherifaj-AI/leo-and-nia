@@ -212,7 +212,10 @@ class _Gate:
     def enter(self, rank, slots, timeout):
         with self.ready:
             self.count += 1
-            me = (rank, self.count)
+            # At most two waves of newer ordinary work can jump ahead per
+            # priority level. Host requests retain absolute precedence.
+            ticket = self.count
+            me = (rank if rank < 1 else rank + ticket // (2 * slots), ticket, rank)
             heapq.heappush(self.line, me)
             # Reserve capacity for Orders. A running Order already occupies its
             # reservation, so a four-slot model can still serve three residents.
@@ -220,15 +223,18 @@ class _Gate:
             def ready():
                 # All slots share one reading speed. While the host is being heard, nobody starts a daydream,
                 # and a crowd answers two by two, so the first answers come early.
-                return (self.line[0] == me and self.busy < slots and
-                        (self.urgent < max(2, slots // 2) if rank < 1 else
-                         self.busy - self.urgent < ordinary and not (rank >= 5 and self.urgent)))
+                def eligible(row):
+                    if row[2] < 1:
+                        return self.urgent < max(2, slots // 2)
+                    return self.busy - self.urgent < ordinary and not (row[2] >= 5 and self.urgent)
+                return self.busy < slots and min((r for r in self.line if eligible(r)), default=None) == me
             if not self.ready.wait_for(ready, timeout):
                 self.line.remove(me)
                 heapq.heapify(self.line)
                 self.ready.notify_all()
                 raise RuntimeError("Too many minds are waiting for this model.")
-            heapq.heappop(self.line)
+            self.line.remove(me)
+            heapq.heapify(self.line)
             self.busy += 1
             self.urgent += int(rank < 1)
             self.ready.notify_all()

@@ -58,8 +58,8 @@ def program(app):
     python, _, more = CODE.partition("A picture uses ")
     screen, _, design = more.partition("Design example:")
     guides = {
-        "sky": "The sky is the idle screen. Open a window to see its commands.",
-        "code": python + 'Run with do "run" and program, then check output. Save does not run. A successful run can be followed by leave.',
+        "sky": "The computer is ready. Arithmetic, text output and games run here directly. No window needs opening.",
+        "code": python + 'Run with do "run" and program, then check output. Save does not run. A successful run can be followed by leave. A picture uses ' + screen,
         "games": "Python picture and key input. Use do run with program. A picture uses " + screen,
         "printer": "Building in Python. Use do build it with program. Design example:" + design,
         "workshop": MENU + " This is the live machine editor. Write a sheet or ops directly. Reopening this window changes nothing.",
@@ -69,12 +69,12 @@ def program(app):
         "calculator": "Use open app, name calculator and program for a numerical expression.",
         "camera": "Take picture uses the current view and name for a title. Pictures are public.",
     }
-    return ("You are in " + app + ". Use the current tools directly. "
-            "Use open app with name and optional program action. "
-            "Use code for Python, games for frame(dt) and keys. The printer lays static blocks. "
-            "Moving parts and wired devices use the workshop sheet field. Python does not read sheets. " + guide(app) + "\n" +
-            ability_model.SUMMARY + "\n" +
-            guides.get(app, ""))
+    shape = ability_model.SUMMARY if app == "code" else "model = printable 3D solids only."
+    return (f"Current window: {app}. " + guide(app) + "\n" + shape +
+            " Workshop sheets connect functioning parts. Printer builds static blocks. "
+            "Games shows the screen and key API. Programs run directly here. No pygame, OS or third-party imports.\n" +
+            guides.get(app, "") + '\nRun Python (including games) with {"do":"run","program":"print(2+3)"}. '
+            'Check the actual output before leaving.')
 
 
 ABILITIES = """Your body acts through steps, done in the order you give. Afterwards you learn what really happened. These are all of them:

@@ -180,6 +180,7 @@ class ResidentTest(unittest.TestCase):
                 self.assertEqual(together["edits"], [dict(slot=1,text="Check the roof")])
                 self.assertTrue(resident._fits(dict(wait="pass"), schema))
                 self.assertEqual(self.turn(kind, dict(wait="later 7"))["seconds"], 7)
+                self.assertEqual(self.turn(kind, dict(wait="keep going"))["mode"], "attend")
                 empty = self.turn(kind, {})
                 self.assertEqual(empty["mode"], "pass")
                 self.assertEqual(empty["say"], "")
