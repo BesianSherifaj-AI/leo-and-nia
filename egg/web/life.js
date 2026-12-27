@@ -1499,7 +1499,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         const room=roomFor(s,n),members=room?.members
         if(a.later&&!a.mine)tell(n,canned(n,a.later,{title:a.title}))
         if(a.mine&&a.kind==='music'&&(a.playing||a.begun)&&s.tune)record(s,n,'music','finished playing'+(a.title?' “'+a.title+'”':''))
-        if(a.kind==='draw'&&!a.secret&&a.ops?.length)a.told=[a.told,drawnParts(a.ops),a.leftOut?.length?'Not on it: '+a.leftOut.join(', ')+'.':''].filter(Boolean).join(' ')
+        if(a.kind==='draw'&&!a.secret&&a.ops?.length)a.told=[drawnParts(a.ops),a.leftOut?.length?'Not on it: '+a.leftOut.join(', ')+'.':''].filter(Boolean).join(' ')
         remembered(n,a,true)
         finishDoing(s,n);hold[n]=s.time+(m.doing?.1:demo()?.6+random()*1.6:.6)
         if(!m.doing&&row){
