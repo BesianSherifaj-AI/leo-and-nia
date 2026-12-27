@@ -1,8 +1,9 @@
-import {msg} from './lang.js'
+import {localize,msg} from './lang.js'
 import {h,text,button,group,row,note,field,cap} from './ui.js'
 import {selectedScreen} from './deskstations.js'
 
 const pcs=['leo','nia'],buttons=['left','middle','right'],emptyList=[],filesPerPage=100
+const powerLabels={on:msg('On'),off:msg('Off'),starting:msg('Starting…'),stopping:msg('Stopping…'),failed:msg('Failed')}
 const specialKeys={Enter:'Return',Backspace:'BackSpace',Delete:'Delete',Insert:'Insert',Tab:'Tab',Home:'Home',End:'End',PageUp:'Page_Up',PageDown:'Page_Down',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',CapsLock:'Caps_Lock',NumLock:'Num_Lock',PrintScreen:'Print',Pause:'Pause'}
 const symbols=Object.fromEntries([...` !"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~`].map((symbol,i)=>[symbol,'space exclam quotedbl numbersign dollar percent ampersand apostrophe parenleft parenright asterisk plus comma minus period slash colon semicolon less equal greater question at bracketleft backslash bracketright asciicircum underscore grave braceleft bar braceright asciitilde'.split(' ')[i]]))
 
@@ -68,7 +69,7 @@ const numberFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:1})
 const amount=(n,unit)=>Number.isFinite(n)?`${numberFormat.format(n)} ${unit}`:'—'
 const toggle=(label,change)=>{
   const input=h('input',{type:'checkbox',onchange:e=>change(e.target.checked)})
-  return {input,node:h('label.switch',null,input,h('span',null,label))}
+  return {input,node:h('label.switch',{'data-en-label':label?.english},input,h('span',null,label))}
 }
 
 export function computerView(app,key,openEgg){
@@ -94,11 +95,11 @@ export function computerView(app,key,openEgg){
 
   function setNotice(pc,value){
     state[pc].notice=value
-    if(pc===selected)text(message,value)
+    if(pc===selected)text(message,typeof value==='string'?msg(value):value)
   }
 
   function clearPassword(){
-    passwordVersion++;shownPassword=false;password.value='';password.hidden=true;reveal.disabled=false;text(reveal,msg('Show password'))
+    passwordVersion++;shownPassword=false;password.value='';password.hidden=true;reveal.disabled=false;reveal.setAttribute('data-en-label','Show password');text(reveal,msg('Show password'))
   }
 
   function showState(pc,value){
@@ -121,7 +122,7 @@ export function computerView(app,key,openEgg){
   function showSetup(result){
     if(typeof result.installed!=='boolean')return
     installed=result.installed
-    text(status,installed?'':result.why||'Linux is not installed. Run the setup command to install both computers.')
+    text(status,installed?'':msg(result.why||'Linux is not installed. Run the setup command to install both computers.'))
     text(setup,!installed&&typeof result.setup==='string'?result.setup:'')
     status.hidden=installed;setup.hidden=installed||!setup.textContent;screens.hidden=!installed;controls.hidden=!installed
   }
@@ -150,10 +151,10 @@ export function computerView(app,key,openEgg){
 
   function makeScreen(pc){
     const label=h('span',{role:'status'},msg('Checking…'))
-    const picture=h('img.pc-picture',{alt:`${cap(pc)}'s Linux desktop`,draggable:false,hidden:true})
+    const picture=h('img.pc-picture',{alt:msg("{name}'s Linux desktop",{name:cap(pc)}),draggable:false,hidden:true})
     const empty=h('span.pc-empty',null,msg('Waiting for the screen…'))
-    const input=h('textarea.pc-keyboard',{'aria-label':`${cap(pc)}'s keyboard. Escape releases input.`,tabindex:'-1','data-pc-input':'',spellcheck:false})
-    const view=h('div.pc-screen',{tabindex:'0','aria-label':`${cap(pc)}'s screen. Click or press Enter to send input.`},picture,empty,input)
+    const input=h('textarea.pc-keyboard',{'aria-label':msg("{name}'s keyboard. Escape releases input.",{name:cap(pc)}),tabindex:'-1','data-pc-input':'',spellcheck:false})
+    const view=h('div.pc-screen',{tabindex:'0','aria-label':msg("{name}'s screen. Click or press Enter to send input.",{name:cap(pc)})},picture,empty,input)
     const leaveFullscreen=()=>document.exitFullscreen?.().catch(()=>{})
     const exit=button(msg('Exit full screen'),leaveFullscreen,'pc-exit')
     const frame=h('div.pc-frame',null,view,exit)
@@ -207,7 +208,7 @@ export function computerView(app,key,openEgg){
       const {signal}=loop,started=performance.now()
       try{
         const response=await request(`/pc/${pc}.json?fps=8`,{signal})
-        if(!response.ok)throw Error(`Screen unavailable (${response.status}).`)
+        if(!response.ok)throw Error(msg('Screen unavailable ({status}).',{status:response.status}))
         const meta=await response.json()
         if(signal.aborted)return
         monitorState(pc,meta)
@@ -221,7 +222,7 @@ export function computerView(app,key,openEgg){
             if(previous)URL.revokeObjectURL(previous)
           }
         }
-      }catch(e){if(!signal.aborted)text(empty,e.message)}
+      }catch(e){if(!signal.aborted)text(empty,msg(e.message))}
       finally{
         if(running===loop)timer=setTimeout(()=>poll(loop),Math.max(20,(state[pc].state==='on'?125:800)-(performance.now()-started)))
       }
@@ -263,18 +264,18 @@ export function computerView(app,key,openEgg){
     screens.append(group(null,h('div.pc-screen-title',null,h('h3',null,cap(pc)),label,full),frame))
     return {view,show(on){visible=on;if(on)enable();else disable()},stop(){visible=false;disable();clearPicture();if(document.fullscreenElement===frame)leaveFullscreen()},state(){
       const {state:power,why,hidden}=state[pc]
-      text(label,cap(power)||'Checking…')
+      text(label,powerLabels[power]||msg('Checking…'))
       if(power&&power!=='on')release()
       if((hidden||power&&power!=='on')&&url)clearPicture()
-      text(empty,why||(hidden&&power==='on'?'Screen hidden for private input.':{off:'Computer is off.',starting:'Starting…',stopping:'Stopping…',failed:'Computer could not start.'}[power])||'Waiting for the screen…')
+      text(empty,why?msg(why):(hidden&&power==='on'?msg('Screen hidden for private input.'):{off:msg('Computer is off.'),starting:msg('Starting…'),stopping:msg('Stopping…'),failed:msg('Computer could not start.')}[power])||msg('Waiting for the screen…'))
       full.disabled=power!=='on'
     }}
   }
 
-  const buttonsFor=['start','stop','restart','freeze','restore','original'].map((op,i)=>button(msg(['On','Off','Restart','Freeze now','Restore','Fresh Arch'][i]),()=>powerOp(op),'',{value:op}))
-  const preferences=Object.fromEntries([['fresh','Fresh at every start'],['internet','Internet'],['filter','Family filter']].map(([name,label])=>[name,toggle(label,value=>setSettings({[name]:value}))]))
+  const buttonsFor=['start','stop','restart','freeze','restore','original'].map((op,i)=>button([msg('On'),msg('Off'),msg('Restart'),msg('Freeze now'),msg('Restore'),msg('Fresh Arch')][i],()=>powerOp(op),'',{value:op}))
+  const preferences=Object.fromEntries([['fresh',msg('Fresh at every start')],['internet',msg('Internet')],['filter',msg('Family filter')]].map(([name,label])=>[name,toggle(label,value=>setSettings({[name]:value}))]))
   const gameKeys=toggle(msg('Game keys'),()=>{})
-  gameKeys.node.title='Keys stay down as long as you hold them, for games. Escape releases your keyboard, Shift+Escape sends Escape.'
+  localize(gameKeys.node,msg('Keys stay down as long as you hold them, for games. Escape releases your keyboard, Shift+Escape sends Escape.'),'title')
   const autostart=toggle(msg('Start with the Egg'),value=>setSettings({startWithEgg:value},true))
   const linuxButton=button(msg('Arch Linux'),()=>app.room.send('pcInput',selected,'linux'))
   const eggButton=button(msg('Egg workshop screen'),()=>{
@@ -295,27 +296,27 @@ export function computerView(app,key,openEgg){
     try{
       const answer=await api({op:'context',pc},session?.signal)
       if(!session||pc!==selected||version!==passwordVersion)return
-      if(typeof answer.password!=='string'||!answer.password){setNotice(pc,'No password is saved for this computer.');return}
-      password.value=answer.password;password.hidden=false;shownPassword=true;text(reveal,msg('Hide password'))
+      if(typeof answer.password!=='string'||!answer.password){setNotice(pc,msg('No password is saved for this computer.'));return}
+      password.value=answer.password;password.hidden=false;shownPassword=true;reveal.setAttribute('data-en-label','Hide password');text(reveal,msg('Hide password'))
     }catch(e){if(session&&version===passwordVersion)setNotice(pc,e.message)}
     finally{if(version===passwordVersion)reveal.disabled=false}
   })
-  const setPassword=h('button',null,msg('Change password'))
+  const setPassword=h('button',{'data-en-label':'Change password'},msg('Change password'))
   const passwordForm=h('form.row',null,field(msg('New password'),newPassword),setPassword)
   passwordForm.onsubmit=async e=>{
     e.preventDefault()
     const pc=selected,value=newPassword.value
     clearPassword();newPassword.value=''
-    await action(pc,'password',{text:value},'Password changed.')
+    await action(pc,'password',{text:value},msg('Password changed.'))
   }
-  const runButton=h('button.main',null,msg('Run'))
+  const runButton=h('button.main',{'data-en-label':'Run'},msg('Run'))
   const terminalForm=h('form.row',null,command,runButton)
   command.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();terminalForm.requestSubmit()}
   }
   function terminalResult(data,answer){
     data.job=answer.done===false?answer.job:null
-    const status=typeof answer.code==='number'?`Exit code ${answer.code}`:data.job?'Command is still running.':'Completion could not be confirmed.'
+    const status=typeof answer.code==='number'?msg('Exit code {code}',{code:answer.code}):data.job?msg('Command is still running.'):msg('Completion could not be confirmed.')
     data.output=[answer.text,status].filter(Boolean).join('\n')
   }
   async function checkJob(pc,data,signal){
@@ -368,18 +369,19 @@ export function computerView(app,key,openEgg){
   function sync(){
     if(!session)return
     const data=state[selected],on=data.state==='on',input=selectedScreen(app.room.s,selected)||(data.installed??installed?'linux':'egg')
-    text(power,[cap(data.state),data.user,data.installed===false?cap(selected)+' Arch Linux is not installed.':data.why].filter(Boolean).join(' · '))
+    text(power,[powerLabels[data.state]||'',data.user,data.installed===false?msg('{name} Arch Linux is not installed.',{name:cap(selected)}):data.why].filter(Boolean).join(' · '))
     text(message,data.notice||'')
     linuxButton.setAttribute('aria-pressed',String(input==='linux'));eggButton.setAttribute('aria-pressed',String(input==='egg'))
     for(const b of buttonsFor)b.disabled=!!data.powerBusy||['starting','stopping',''].includes(data.state)||(b.value==='start'&&on||b.value==='stop'&&data.state==='off'||b.value==='freeze'&&!on)
     privacy.disabled=!on||!!data.powerBusy
-    text(privacy,data.hidden?'Show screen':'Hide screen')
+    const privacyLabel=data.hidden?'Show screen':'Hide screen'
+    privacy.setAttribute('data-en-label',privacyLabel);text(privacy,msg(privacyLabel))
     for(const [name,t] of Object.entries(preferences)){
       t.input.checked=!!data[name];t.input.indeterminate=typeof data[name]!=='boolean';t.input.disabled=!data.state||!!data.settingsBusy
     }
     autostart.input.checked=!!startWithEgg;autostart.input.disabled=typeof startWithEgg!=='boolean'||!!state.eggSettingsBusy
     const q=data.stats
-    text(metrics,q?`CPU ${amount(q.cpu?.percent??q.cpuPercent??q.cpu,'%')} · Memory ${amount(q.memory?.used??q.memoryUsed??q.memoryMB??q.memory,'MB')} / ${amount(q.memory?.limit??q.memoryLimit??q.memoryLimitMB??q.limit,'MB')} · Disk ${amount(q.disk?.used??q.diskUsed??q.diskMB??q.disk,'MB')}`:'')
+    text(metrics,q?msg('CPU {cpu} · Memory {used} / {limit} · Disk {disk}',{cpu:amount(q.cpu?.percent??q.cpuPercent??q.cpu,'%'),used:amount(q.memory?.used??q.memoryUsed??q.memoryMB??q.memory,'MB'),limit:amount(q.memory?.limit??q.memoryLimit??q.memoryLimitMB??q.limit,'MB'),disk:amount(q.disk?.used??q.diskUsed??q.diskMB??q.disk,'MB')}):'')
     setPassword.disabled=!on||!!data.passwordBusy
     command.disabled=runButton.disabled=!on||!!data.terminalBusy
     text(output,data.output||'');output.hidden=!data.output
@@ -401,7 +403,7 @@ export function computerView(app,key,openEgg){
 
   async function powerOp(op){
     const pc=selected
-    if(op==='original'&&!confirm(`Reset ${cap(pc)} to the first Arch installation? Files in /drive will stay.`))return
+    if(op==='original'&&!confirm(msg('Reset {name} to the first Arch installation? Files in /drive will stay.',{name:cap(pc)})))return
     const answer=await action(pc,op)
     if(answer&&op==='start')driveLinux(pc)
   }
@@ -423,12 +425,15 @@ export function computerView(app,key,openEgg){
     text(address,data.path);up.disabled=!on||data.path==='/drive'||!!data.filesBusy;reload.disabled=!on||!!data.filesBusy
     upload.disabled=!on||!!data.uploadBusy;sendFile.disabled=upload.disabled||!upload.files?.length
     pages.hidden=!on||!more;previous.disabled=!page;next.disabled=skip+filesPerPage>=entries.length
-    text(fileStatus,data.filesError||(data.filesBusy?'Reading files…':!on?'Turn on this computer to browse its drive.':!entries.length?'This folder is empty.':more?`Files ${skip+1}–${Math.min(skip+filesPerPage,entries.length)} of ${entries.length}`:''))
+    text(fileStatus,data.filesError?msg(data.filesError):(data.filesBusy?msg('Reading files…'):!on?msg('Turn on this computer to browse its drive.'):!entries.length?msg('This folder is empty.'):more?msg('Files {start}–{end} of {count}',{start:skip+1,end:Math.min(skip+filesPerPage,entries.length),count:entries.length}):''))
     if(refreshFiles===entries&&files.dataset.pc===selected&&files.dataset.page===String(page)&&files.hidden===!on)return
     refreshFiles=entries;files.dataset.pc=selected;files.dataset.page=String(page);files.hidden=!on
     files.replaceChildren(...entries.slice(skip,skip+filesPerPage).flatMap(entry=>{
       const path=computerFilePath(data.path,entry?.name)
-      return path?[h('li',null,h('div',null,entry.name,h('small',null,entry.dir?'Folder':amount(entry.size,'bytes'))),button(entry.dir?'Open':'Download',()=>entry.dir?loadFiles(path):getFile(path,entry.name)))]:[]
+      return path?[h('li',null,
+        h('div',null,entry.name,h('small',null,entry.dir?msg('Folder'):amount(entry.size,'bytes'))),
+        button(entry.dir?msg('Open'):msg('Download'),()=>entry.dir?loadFiles(path):getFile(path,entry.name))
+      )]:[]
     }))
   }
 
@@ -451,13 +456,13 @@ export function computerView(app,key,openEgg){
     const pc=selected,data=state[pc],file=upload.files?.[0],current=session
     if(!file||!current||data.uploadBusy)return
     const path=computerFilePath(data.path,file.name)
-    if(!path||file.size>maxFileBytes){setNotice(pc,`Choose a file up to ${amount(maxFileBytes,'bytes')}.`);return}
+    if(!path||file.size>maxFileBytes){setNotice(pc,msg('Choose a file up to {size}.',{size:amount(maxFileBytes,'bytes')}));return}
     data.uploadBusy=true;sync()
     try{
       const encoded=encodeComputerFile(new Uint8Array(await file.arrayBuffer()))
       if(current.signal.aborted)return
       await api({op:'put',pc,path,data:encoded})
-      setNotice(pc,`Uploaded ${file.name}.`)
+      setNotice(pc,msg('Uploaded {name}.',{name:file.name}))
       if(pc===selected&&session===current){upload.value='';loadFiles(data.path)}
     }catch(e){setNotice(pc,e.message)}
     finally{data.uploadBusy=false;sync()}

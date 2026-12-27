@@ -27,6 +27,7 @@ import blocks from './apps/blocks.js'
 import files from './apps/files.js'
 import workshop from './apps/workshop.js'
 import {sky,calculator,notes,camera,printer} from './apps/utilities.js'
+import {t,getLanguage} from './lang.js'
 export {drawingKit,colors,openDesk}
 import {openDesk} from './deskstate.js'
 import {activeDesk} from './deskstations.js'
@@ -40,7 +41,7 @@ export const apps=()=>[...programs.values()]
 export const clock=s=>s.sky?clockText(s):'--:--'
 export function activity(s){
   const count=s.deskLoad??Object.values(s.minds||{}).filter(p=>p.thinking).length
-  return count?count+' thinking':s.monitor?.running?'Frame  ·  '+(s.monitor.ms??0).toFixed(1)+' ms':'Idle'
+  return count?t('{count} thinking',{count}):s.monitor?.running?t('Frame  ·  {ms} ms',{ms:(s.monitor.ms??0).toFixed(1)}):t('Idle')
 }
 function current(s){
   if(s.desk&&(!s.screen||s.desk.screen===s.screen.id||s.desk.at>=s.screen.at))return s.desk
@@ -96,7 +97,7 @@ export function createDesktop(canvas){
     const anim=app.fps&&id==='music'&&(d.doc?.playing||s.tune&&!s.tune.over)?Math.floor(t*Math.min(app.fps,30)):0
     const frame=id==='paint'?(s.sheets?.wall||s.lines||[]).length:id==='games'?m?.visual??(s.arena?.league?JSON.stringify(s.arena.league.rows):m?.serial):id==='workshop'&&s.work?.screen?.thing?Math.floor(t*8):id==='sky'?now+s.sky?.weather:id==='printer'?s.printer?.done:id==='files'?s.fileIndex?.length+'/'+s.gallery?.length+'/'+s.things?.length:id==='code'?m?.error:app.frame?.(s)
     const typed=d.input&&t<d.input.until&&!d.input.mouse?d.input.text.slice(0,Math.floor((t-d.input.at)*d.input.rate)).slice(-32):''
-    const body=[id,d.rev,q?.id,frame,part,anim,id==='files'?s.fileIndex?.at(-1)?.at:''].join('/')
+    const body=[id,d.rev,q?.id,frame,part,anim,getLanguage(),id==='files'?s.fileIndex?.at(-1)?.at:''].join('/')
     const notice=typed|| (d.ui?.quiet?'':d.notice&&t-d.noticeAt<4?d.notice:q?.text&&t>=q.at&&t-q.at<3.5&&!typing&&q.id===d.screen?String(q.text).split('\n')[0].slice(0,42):'')
     const bar=[id,d.by,now,load,notice].join('/')
     if(!dirty&&body===key&&oldBar===bar&&!off)return false
@@ -196,13 +197,13 @@ export function portrait(canvas,s){
   }
   g.fillStyle='#111e2b';g.fillRect(0,0,540,960)
   panel(0,0,540,102,'#1c3041',0)
-  text('Workspace',30,65,37,c.ink,{weight:650})
+  text(t('Workspace'),30,65,37,c.ink,{weight:650})
   text(clock(s),506,65,32,c.accent,{align:'right'})
   text(activity(s),32,164,30,c.accent)
-  text(s.desk?.title||q.title||'Files',32,249,46,c.ink,{max:470})
+  text(s.desk?.title||q.title||t('Files'),32,249,46,c.ink,{max:470})
   const files=s.fileIndex||[],vars=Object.entries(m?.vars||{})
   if(vars.length&&(!s.desk||['code','games'].includes(s.desk.app))){
-    text('LIVE VALUES',32,316,23,c.muted,{weight:700})
+    text(t('LIVE VALUES'),32,316,23,c.muted,{weight:700})
     vars.slice(0,6).forEach(([name,value],i)=>{
       const y=370+53*i,n=Number(value)
       text(name,32,y,28,c.blue,{mono:true,max:175})
@@ -211,12 +212,12 @@ export function portrait(canvas,s){
   }else if(files.length){
     files.slice(0,7).forEach((f,i)=>text(f.name,32,321+i*52,28,c.blue,{max:465}))
   }else{
-    text(s.sky?.weather||'Clear',32,355,42,c.warm)
+    text(s.sky?.weather||t('Clear'),32,355,42,c.warm)
     text(s.sky?dateText(s):'',32,407,26,c.muted,{max:460})
   }
   panel(0,720,540,240,'#0a1521',0)
-  text(m?.error?'ERROR':s.printer?'PRINTER':'CONSOLE',30,779,25,m?.error?c.error:c.muted,{weight:700})
-  const message=m?.error||s.printer?.name||s.desk?.summary||m?.out||q.text||'Ready'
+  text(m?.error?t('ERROR'):s.printer?t('PRINTER'):t('CONSOLE'),30,779,25,m?.error?c.error:c.muted,{weight:700})
+  const message=m?.error||s.printer?.name||s.desk?.summary||m?.out||q.text||t('Ready')
   message.split('\n').slice(0,4).forEach((str,i)=>text(str,30,819+i*35,27,c.accent,{mono:true,max:476}))
 }
 let crop,cropDesk

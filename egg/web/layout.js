@@ -1,4 +1,4 @@
-import {msg} from './lang.js'
+import {localize,msg} from './lang.js'
 import {button,icon,h} from './ui.js'
 
 const states=new Set(['closed','normal','full'])
@@ -71,14 +71,16 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     if(right&&right.hidden!==(value.side==='closed'||value.crew==='full'))right.hidden=value.side==='closed'||value.crew==='full'
     for(const [key,box] of handles){
       const state=value[key],toggle=box.querySelector('[data-layout-toggle]'),full=box.querySelector('[data-layout-full]')
-      const toggleTitle=(state==='closed'?'Open ':'Close ')+(key==='crew'?'residents [':'settings ]'),toggleIcon=state==='closed'?'down':'close'
-      if(toggle.title!==toggleTitle)toggle.title=toggleTitle
-      if(toggle.getAttribute('aria-label')!==toggleTitle)toggle.setAttribute('aria-label',toggleTitle)
+      const toggleTitle=key==='crew'?(state==='closed'?msg('Open residents ['):msg('Close residents [')):
+        (state==='closed'?msg('Open settings ]'):msg('Close settings ]')),toggleIcon=state==='closed'?'down':'close'
+      if(toggle.dataset.state!==state){
+        toggle.dataset.state=state;localize(toggle,toggleTitle,'title');localize(toggle,toggleTitle,'aria-label')
+      }
       if(toggle.dataset.icon!==toggleIcon){toggle.dataset.icon=toggleIcon;toggle.replaceChildren(icon(toggleIcon))}
-      const fullTitle=state==='full'?'Return to normal size':'Use full window',pressed=String(state==='full'),fullIcon=state==='full'?'down':'up'
-      if(full.title!==fullTitle)full.title=fullTitle
-      if(full.getAttribute('aria-label')!==fullTitle)full.setAttribute('aria-label',fullTitle)
-      if(full.getAttribute('aria-pressed')!==pressed)full.setAttribute('aria-pressed',pressed)
+      const fullTitle=state==='full'?msg('Return to normal size'):msg('Use full window'),pressed=String(state==='full'),fullIcon=state==='full'?'down':'up'
+      if(full.getAttribute('aria-pressed')!==pressed){
+        localize(full,fullTitle,'title');localize(full,fullTitle,'aria-label');full.setAttribute('aria-pressed',pressed)
+      }
       if(full.dataset.icon!==fullIcon){full.dataset.icon=fullIcon;full.replaceChildren(icon(fullIcon))}
       const off=hidden||value[key==='crew'?'side':'crew']==='full';if(box.hidden!==off)box.hidden=off
     }
@@ -105,14 +107,17 @@ export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActiv
     const grid=h('div.settings-grid')
     const jump=group=>{group.scrollIntoView({behavior:'smooth',block:'start'});group.classList.add('search-hit');clearTimeout(searchTimer);searchTimer=setTimeout(()=>group.classList.remove('search-hit'),900);group.querySelector('input,select,button')?.focus({preventScroll:true})}
     for(const group of groups){
-      const heading=group.querySelector('h3'),label=heading?.dataset.enLabel?msg(heading.dataset.enLabel):heading?.textContent?.trim()
+      const heading=group.querySelector('h3'),label=heading?.dataset.enLabel?msg(heading.dataset.enLabel):null
       if(label)sections.append(button(label,()=>jump(group),'section-link'))
       grid.append(group)
     }
     const query=head.querySelector('input'),results=head.querySelector('.settings-results')
     query.oninput=()=>{
       const term=query.value.trim().toLocaleLowerCase(),found=term?groups.filter(group=>group.textContent.toLocaleLowerCase().includes(term)).slice(0,8):[]
-      results.replaceChildren(...found.map(group=>button(group.querySelector('h3')?.textContent?.trim()||group.textContent.slice(0,48),()=>{jump(group);results.replaceChildren();results.hidden=true},'search-result',{role:'option'})))
+      results.replaceChildren(...found.map(group=>{
+        const heading=group.querySelector('h3'),label=heading?.dataset.enLabel
+        return label?button(msg(label),()=>{jump(group);results.replaceChildren();results.hidden=true},'search-result',{role:'option'}):null
+      }).filter(Boolean))
       results.hidden=!found.length
     }
     results.hidden=true;panel.replaceChildren(title,head,sections,grid);panel.classList.add('settings-full');settings.set(panel,{title,groups})

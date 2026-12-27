@@ -759,7 +759,16 @@ function noteTyped(a,r){
   const old=did.findIndex(d=>d.text===text),n=old<0?0:did.splice(old,1)[0].n
   did.push({text,n:n+1});a.did=did.slice(-8)
 }
-export const typedSoFar=a=>(a.did||[]).map((d,k,all)=>d.text+(d.n>1?' ('+d.n+' times)':'')+(k<all.length-1&&d.told?' → '+d.told:''))
+export const typedSoFar=(a,last=false)=>(a.did||[]).map((d,k,all)=>d.text+(d.n>1?' ('+d.n+' times)':'')+((last||k<all.length-1)&&d.told?' → '+d.told:''))
+// Steps on their own Linux computer. They stay outside the save, like everything typed there.
+export function noteSteps(store,a,rows){
+  const did=store.get(a)||[]
+  for(const {text,told} of rows){
+    const old=did.findIndex(d=>d.text===text),n=old<0?0:did.splice(old,1)[0].n
+    did.push({text,told,n:n+1})
+  }
+  store.set(a,did.slice(-8))
+}
 const spotOf=(s,id)=>{const b=s.items?.[id];return b&&Object.values(s.people).every(p=>p.held!==id&&p.heldLeft!==id)?{x:b.x,z:b.z}:undefined}
 function compute(s,n,a,r){
   if(r.do!=='leave'&&!r.rest)noteTyped(a,r)

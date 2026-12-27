@@ -1,4 +1,4 @@
-import {msg} from './lang.js'
+import {clearMessage,msg} from './lang.js'
 // One editor per resident. Only the worker commits edits and advances the devices.
 import {stepDeskPrograms,restoreProgram,endProgram,saveFile,programInfo} from './deskprogram.js'
 import {openDesk} from './deskstate.js'
@@ -11,7 +11,7 @@ import {runProgram} from './chips.js'
 import {isMachine,parts,partSpec,checkAssembly,runDevices,resetDevices,setControl,transfer,replacePart,handled,restsAt} from './circuits.js'
 import {sample,advance,dispose} from './mechanics.js'
 import {workImage} from './own.js'
-import {h,group} from './ui.js'
+import {h,group,text} from './ui.js'
 import {stand} from './machineSheet.js'
 import {controls,sticks,settings} from './machineKit.js'
 import {machineFacts} from './machineFacts.js'
@@ -706,7 +706,7 @@ function pad(input,send){
     box.append(label,range,out)
     return {box,update:paint,release:()=>{}}
   }
-  const el=stick?h('canvas',{width:320,height:320,role:'group',tabindex:0,'aria-label':name+' joystick. Drag or use arrow keys.',
+  const el=stick?h('canvas',{width:320,height:320,role:'group',tabindex:0,'aria-label':msg('{name} joystick. Drag or use arrow keys.',{name}),
     style:{width:'160px',height:'160px',cursor:'crosshair','touch-action':'none'}}):h('button',{type:'button','aria-label':name,style:{'touch-action':'none'}},msg('Press'))
   draw=v=>{
     if(!stick){el.setAttribute('aria-pressed',v?'true':'false');return}
@@ -774,11 +774,13 @@ export function hostPanel(c,room){
     const list=room.h?.work?.library
     if(list!==shelf){
       shelf=list
-      library.replaceChildren(...(list||[]).map(a=>h('button',{type:'button',title:'Open '+a.ref+' at the computer',
+      clearMessage(library)
+      library.replaceChildren(...(list||[]).map(a=>h('button',{type:'button','data-library-ref':a.ref,title:msg('Open {reference} at the computer',{reference:a.ref}),
         onclick:()=>send('workshop',{rev:room.h.work.rev,ops:[{op:'open',ref:a.ref}]})},
-        a.name+' · '+a.ref,h('small',null,a.kind+' by '+a.by+(a.parent?' · from '+a.parent:'')))))
+        msg('{name} · {reference}',{name:a.name,reference:a.ref}),h('small',null,a.parent?
+          msg('{kind} by {name} · from {parent}',{kind:a.kind,name:a.by,parent:a.parent}):msg('{kind} by {name}',{kind:a.kind,name:a.by})))))
     }
-    if(!list?.length)library.textContent='Saved shapes and machines will appear here.'
+    if(!list?.length)text(library,msg('Saved shapes and machines will appear here.'))
   })
   return panel
 }

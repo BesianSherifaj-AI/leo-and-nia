@@ -7,7 +7,7 @@ void startLanguage()
 
 async function open(){
   const res=await fetch(new URL('./live.html',import.meta.url),{referrerPolicy:'no-referrer'})
-  if(!res.ok)throw Error('Live shell unavailable')
+  if(!res.ok)throw Error(String(msg('Live shell unavailable')))
   const doc=new DOMParser().parseFromString(await res.text(),'text/html')
   doc.querySelectorAll('script').forEach(node=>node.remove())
   document.body.replaceWith(doc.body)
@@ -35,5 +35,5 @@ async function open(){
 try{await open()}catch{
   const notice=document.getElementById('waitText')
   if(notice)localize(notice,msg('The journal could not open. Reopen your usual stream link.'))
-  throw Error('Journal startup failed')
+  throw Error(String(msg('Journal startup failed')))
 }

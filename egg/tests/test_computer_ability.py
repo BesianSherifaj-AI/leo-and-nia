@@ -101,6 +101,24 @@ class DesktopAbility(unittest.TestCase):
             self.assertIn('leo.lan', text)
             self.assertNotIn('old window output', text)
 
+    def test_the_linux_screen_tells_what_is_done_and_how_the_task_closes(self):
+        messages = []
+        steps = [{'op': 'run', 'command': 'uname -r'}]
+        def decide(prompt, *_args, **_options):
+            messages[:] = prompt
+            return {'do': 'linux', 'steps': steps, 'then': 'finished'}
+
+        with patch.object(life.inference, 'room', return_value=48000), patch.object(life.inference, 'decide', decide):
+            answer = life.think('code', dict(name='Leo', agency=2, attention={}, linux=dict(pc='leo', input='linux', state='on'),
+                                task='Run echo hello from leo.', linuxDone=['run echo hello from leo (3 times) → Terminal exit code 0, last line: hello from leo']))
+        text = messages[-1]['content'] if isinstance(messages[-1]['content'], str) else ''.join(p.get('text', '') for p in messages[-1]['content'])
+        self.assertIn('Already done here for this task', text)
+        self.assertIn('echo hello from leo (3 times)', text)
+        self.assertIn('"then":"finished" closes the task', text)
+        self.assertIn('{"do":"leave"} closes it now', text)
+        self.assertEqual(answer['then'], 'finished')
+        self.assertEqual(answer['steps'][0]['command'], 'uname -r')
+
     def test_a_resident_can_explicitly_choose_either_desk(self):
         context = dict(name='Leo', agency=2, attention={}, available=['computer'], options=['computer'],
                        targetsByActivity={'computer': ['leo computer', 'nia computer']})

@@ -1,5 +1,6 @@
 // Geometry is shared by hit testing and painting, including restored windows.
 import {menu} from './deskshell.js'
+import {t} from './lang.js'
 const gold='#f5c16c',mint='#99d9b8',blue='#9ecfee',rose='#ef9b83'
 const icons={
   maker:[rose,'M4 8h24l2 16-5 2-6-6h-6l-6 6-5-2zM7 14h7M10.5 10.5v7M21 15h1M25 12h1'],
@@ -70,7 +71,7 @@ export function frameKit(g,ui,invalidate){
       g.save();g.translate(x+354,y-29);g.lineWidth=3;g.strokeStyle=c.muted;g.lineCap=g.lineJoin='round'
       g.beginPath();g.moveTo(10,-10);g.lineTo(0,0);g.lineTo(10,10)
       g.moveTo(50,-1);g.lineTo(60,-11);g.lineTo(70,-1);g.moveTo(60,-10);g.lineTo(60,11);g.stroke();g.restore()
-      text('Home',x+473,y-17,27,path?c.muted:c.ink,{weight:path?430:600})
+      text(t('Home'),x+473,y-17,27,path?c.muted:c.ink,{weight:path?430:600})
       if(path){
         text('›',x+570,y-18,31,c.muted)
         text(path.split('/').join('   ›   '),x+608,y-17,27,c.ink,{max:460,weight:600})
@@ -84,7 +85,7 @@ export function frameKit(g,ui,invalidate){
       text('•••',right-69,y-20,26,c.ink)
       return
     }
-    text(menu[d.app]||d.app,x+30,y-18,30,c.ink,{weight:600})
+    text(t(menu[d.app]||d.app),x+30,y-18,30,c.ink,{weight:600})
     text(d.title!==menu[d.app]&&d.title!==d.app?d.title:'',x+300,y-19,26,c.muted,{max:900})
     controls(x+1920*k,y-58)
   }
@@ -94,17 +95,17 @@ export function frameKit(g,ui,invalidate){
   function bar(d,b,now,load,notice){
     panel(0,0,1920,b.full?70:60,'#0d1c19',0)
     symbol(g,'home',34,15,.94)
-    text('Start',80,40,23,c.muted,{weight:400})
-    const active=menu[d.app]||d.app
+    text(t('Start'),80,40,23,c.muted,{weight:400})
+    const active=t(menu[d.app]||d.app)
     text(active,172,42,28,c.ink,{weight:600,max:202})
     panel(172,b.full?65:56,Math.min(202,active.length*13),4,mint,2)
     const windows=windowMenu(d.app)
-    text('Windows',windows,40,24,c.muted,{weight:420})
-    text('Search',windows+145,40,24,c.muted,{weight:420})
+    text(t('Windows'),windows,40,24,c.muted,{weight:420})
+    text(t('Search'),windows+145,40,24,c.muted,{weight:420})
     if(notice)text(notice,b.full?780:760,42,26,c.accent,{max:475})
     const shift=b.full?0:203
-    text(d.by||'Guest',1372+shift,41,24,c.muted,{align:'right',max:130})
-    if(load==='Idle'&&d.ui?.watts){
+    text(d.by||t('Guest'),1372+shift,41,24,c.muted,{align:'right',max:130})
+    if(load===t('Idle')&&d.ui?.watts){
       g.save();g.translate(1398+shift,17);g.beginPath()
       for(const pt of [[13,0],[0,15],[9,15],[4,29],[21,10],[12,10]])g.lineTo(...pt)
       g.fillStyle=c.accent;g.fill();g.restore()
@@ -137,7 +138,7 @@ export function frameKit(g,ui,invalidate){
       const a=x+i*size,on=d.app===id
       if(on&&b.full)panel(a+4,y+6,size-8,58,'#28493f',14)
       symbol(g,id,a+(b.full?16:46),y+(b.full?15:13),b.full?1.34:1.46)
-      text(menu[id]||id,a+(b.full?146:69),y+(b.full?47:89),b.full?33:24,on?c.accent:c.ink,{align:'center',max:b.full?158:132,weight:on?560:410})
+      text(t(menu[id]||id),a+(b.full?146:69),y+(b.full?47:89),b.full?33:24,on?c.accent:c.ink,{align:'center',max:b.full?158:132,weight:on?560:410})
       if(on)panel(a+size/2-30,y+(b.full?65:104),60,5,mint,2)
       else if(d.windows?.includes(id))panel(a+size/2-4,y+(b.full?62:102),8,8,c.muted,4)
     })
@@ -145,13 +146,13 @@ export function frameKit(g,ui,invalidate){
   }
   function launcher(list,query,windows){
     panel(269,91,1382,831,'#112420',25,'#ffffff42')
-    text(windows?'Open windows':'Applications',323,169,48,c.ink,{weight:600})
-    panel(846,119,754,66,'#263b36',15);text(query||'Type to search apps and files',874,164,29,query?c.ink:c.muted,{max:700})
+    text(t(windows?'Open windows':'Applications'),323,169,48,c.ink,{weight:600})
+    panel(846,119,754,66,'#263b36',15);text(query||t('Type to search apps and files'),874,164,29,query?c.ink:c.muted,{max:700})
     list.slice(0,30).forEach((a,i)=>{
       const x=313+i%5*261,y=224+Math.floor(i/5)*110
       symbol(g,a.id,x+9,y+22,1.17);text(a.title,x+66,y+53,28,c.ink,{max:176})
     })
-    if(!list.length)text('Enter to find files containing “'+query+'”',330,292,32,mint,{max:1120})
+    if(!list.length)text(t('Enter to find files containing “{query}”',{query}),330,292,32,mint,{max:1120})
   }
   return {background,bar,dock,launcher}
 }

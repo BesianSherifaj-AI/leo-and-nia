@@ -54,9 +54,23 @@ function report(step,r){
   }
 }
 
+// What a step was, in the words of its owner. A private text stays private.
+const short=(v,n)=>{const t=String(v??'').replace(/\s+/g,' ').trim();return t.length>n?t.slice(0,n-1)+'…':t}
+export function stepText(step){
+  if(step.op==='credential'||step.private)return 'typed private text'
+  const what=step.command??step.what??step.words??step.url??step.path??step.text??step.keys??step.input??
+    (Number.isFinite(step.x)?step.x+','+step.y:Number.isFinite(step.seconds)?step.seconds+' s':'')
+  return short(step.op+' '+(what||''),110)
+}
+// The first line tells how it went, the last one what came out.
+export function stepResult(line){
+  const rows=String(line||'').split('\n').map(v=>v.trim()).filter(Boolean)
+  return short(rows.length>1?rows[0]+', last line: '+rows.at(-1):rows[0],130)
+}
+
 // A seat owns a batch. A running shell job belongs to the resident even after standing up.
 export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=2000,headers,modelRoot,spend,refund,refusal}){
-  const active=new Map(),receipts=new Map(),seen=new Map(),questions=new Map(),jobs=new Set()
+  const active=new Map(),receipts=new Map(),done=new Map(),seen=new Map(),questions=new Map(),jobs=new Set()
   const poses=new Map()
   let closed=false
   const send=(pc,step)=>api('resident-pc',{...step,pc})
@@ -106,6 +120,7 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
   function cancel(n){
     questions.delete(n)
     receipts.delete(n)
+    done.delete(n)
     seen.delete(n)
     for(const [pc,batch] of active)if(batch.n===n){
       active.delete(pc)
@@ -235,9 +250,16 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
     }catch(e){lines.push('Step '+(lines.length+1)+' failed. '+text(e.message))}
     finally{
       if(valid())receipts.set(n,{pc,text:lines.join('\n').slice(-12000)})
+      done.set(n,lines.map((line,i)=>({text:stepText(steps?.[i]||{op:'step'}),told:stepResult(line)})))
       if(active.get(pc)===batch)active.delete(pc)
     }
     return {ok,result:ok?'Computer steps complete.':'Computer steps interrupted or unsuccessful.'}
   }
-  return {context,run,cancel,switchInput,close}
+  // The last batch in short, once, for the memory of the task it belongs to.
+  function takeRows(n){
+    const rows=done.get(n)||[]
+    done.delete(n)
+    return rows
+  }
+  return {context,run,takeRows,cancel,switchInput,close}
 }

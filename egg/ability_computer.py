@@ -51,12 +51,13 @@ def guide(app):
     return MENU + "\n" + HELP.get(app, "")
 
 
-LINUX_MENU = '''Use {"do":"linux","steps":[...]} to switch, turn on if needed, and perform up to 8 steps. Include the requested work now; a bare linux only switches and starts it.
+LINUX_MENU = '''{"do":"linux","steps":[...]} performs up to 8 steps, turning on if needed. Include the requested work now.
+"then":"finished" closes the task once they succeeded, {"do":"leave"} closes it now.
 Run a shell command {"op":"run","command":"uname -r"}
 open {"op":"open","what":"xfce4-terminal"}
 search {"op":"search","words":"weather in Rome"}
 read {"op":"read","url":"https://example.org"}
-Read earlier shell output {"op":"terminal","lines":30}; this runs no command.
+Read earlier shell output {"op":"terminal","lines":30}
 windows {"op":"windows"}
 click {"op":"click","x":300,"y":400} (0–1000, top left)
 type {"op":"type","text":"hello"}

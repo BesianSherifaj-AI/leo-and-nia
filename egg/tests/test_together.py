@@ -61,6 +61,24 @@ class TogetherTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ability_together.clock({"at": "14:63:25"})
 
+    def test_a_timing_with_nothing_to_wait_for_keeps_the_steps(self):
+        steps = [{"do": "stand", "timing": {"when": "starts to walk"}},
+                 {"do": "look", "at": "Nia", "timing": {"at": "when I'm"}},
+                 {"do": "say", "text": "Pond!", "timing": {"when": "finished"}},
+                 {"do": "clap", "timing": {"when": "Nia claps"}}]
+        result = self.decision("act", {"steps": steps, "then": "keep going"})
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual([row.get("untimed") for row in result["steps"]], ["starts to walk", "when I'm", "finished", None])
+        self.assertTrue(all("timing" not in row for row in result["steps"][:3]))
+        self.assertEqual(result["steps"][1]["at"], "Nia")
+        self.assertEqual(result["steps"][3]["timing"], {"when": "Nia claps"})
+
+    def test_a_named_person_with_an_unmeasured_event_is_still_explained(self):
+        with self.assertRaisesRegex(ValueError, "Measured events"):
+            ability_together.clock({"do": "clap", "timing": {"when": "Nia jumps"}}, ["Nia"])
+        with self.assertRaisesRegex(ValueError, "HH:MM:SS"):
+            ability_together.clock({"do": "clap", "timing": {"at": "14:63"}}, ["Nia"])
+
 
 if __name__ == "__main__":
     unittest.main()

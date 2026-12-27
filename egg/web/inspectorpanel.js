@@ -25,7 +25,7 @@ function models(c,app,show){
       const dispatch=deskSender(room,app.eggPc||'leo'),parts=importModel(await f.arrayBuffer())
       dispatch('modelEdit',{op:'import',name:f.name.replace(/\.[^.]*$/,''),parts})
     }catch(e){app.toast(e.message)}
-  },'Replace draft?')
+  },localeMessage('Replace draft?'))
   function download(ext){
     const model=doc()?.model
     if(!model)return app.toast(localeMessage('Open a model on the computer first.'))
@@ -110,7 +110,7 @@ export function extendPanels(base,app,actions){
     recorder:c=>recorderPanel(c,room),
     phone:()=>group(localeMessage('Messages'),button(localeMessage('Open phone'),actions.phone,'main')),
     materials:()=>group(localeMessage('Surface library'),button(localeMessage('Open materials'),actions.materials,'main')),
-    machines:()=>[group(localeMessage('Workshop'),note(localeMessage('Connect parts and test machines on the workbench.')),row(button(localeMessage('Open workbench'),()=>show('things'),'main'),button(localeMessage('Ready machines'),()=>{show('build');document.querySelector('#panel h3[data-en-label="Ready machines"]')?.scrollIntoView()}))),
+    machines:()=>[group(localeMessage('Workshop'),note(localeMessage('Connect parts and test machines on the workbench.')),row(button(localeMessage('Open workbench'),()=>show('things'),'main'),button(localeMessage('Ready machines'),()=>{show('build');document.querySelector('#panel h3[data-panel-id="ready-machines"]')?.scrollIntoView()}))),
       group(localeMessage('Radio'),note(localeMessage('No radio controls are connected to this studio yet.')))],
     arena:c=>[...arenaPanel(c,app,()=>{
       show('editor')

@@ -32,7 +32,18 @@ def steps(rows):
             fields["target"] = fields["at"]
 
 
-def clock(row):
+def _idle(spec, people):
+    """A filled-in timing without a clock time and without a person has nothing to wait for."""
+    at, when = spec.get("at"), spec.get("when")
+    if "at" in spec:
+        return isinstance(at, str) and not re.search(r"\d", at)
+    if "when" in spec:
+        known = [p for p in people if p]
+        return bool(known) and isinstance(when, str) and not any(re.search(rf"(?<!\w){re.escape(p)}(?!\w)", when, re.I) for p in known)
+    return False
+
+
+def clock(row, people=()):
     timing = row.get("timing")
     direct = {k: row[k] for k in TIMING if k in row and
               (k != "at" or row.get("do") not in TARGET_AT or "target" in row)}
@@ -42,6 +53,13 @@ def clock(row):
     if spec:
         if len(spec) != 1:
             raise ValueError("Use exactly one timing field.")
+        if _idle(spec, people):
+            # The step keeps its place in their order, and they are told that nothing was waited for.
+            untimed = str(next(iter(spec.values()))).strip()[:60]
+            for key in ("timing",) if timing is not None else tuple(direct):
+                row.pop(key)
+            row["untimed"] = untimed
+            return
         if "at" in spec and not TIME.fullmatch(spec["at"]):
             raise ValueError("Clock time needs HH:MM:SS.")
         if "when" in spec and not re.search(r" (?:claps|raises a hand|throws|lets go|sits|starts to walk|says [^\s]+)$", spec["when"], re.I):

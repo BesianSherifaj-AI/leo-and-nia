@@ -84,7 +84,7 @@ async function test(){
   assert(panel.dataset.id==='things'&&panel.textContent.includes('Workshop'),'Missing workshop')
   const preview=()=>panel.querySelector('canvas[aria-label="Workshop preview"]')
   async function clickEdit(label){
-    const button=[...panel.querySelectorAll('button')].find(b=>b.textContent.trim()===label)
+    const button=[...panel.querySelectorAll('button[data-en-label]')].find(b=>b.dataset.enLabel===label)
     assert(button&&!button.disabled&&button.getClientRects().length,'Unavailable button '+label)
     const rev=room.h.work.rev
     button.click()
@@ -127,7 +127,7 @@ async function test(){
   await until(()=>s.things.some(t=>t.ref===report.assembly&&t.by==='You'&&t.done===2),'Host fabrication')
   report.built=true
   const radio=room.h.work.library.find(a=>a.by==='Leo')
-  const entry=[...panel.querySelectorAll('button')].find(b=>b.textContent.includes('Test radio'))
+  const entry=[...panel.querySelectorAll('button[data-library-ref]')].find(b=>b.dataset.libraryRef===radio.ref)
   assert(entry&&entry.getClientRects().length,'Missing library entry')
   entry.click()
   await until(()=>room.h.work.screen.ref===radio.ref&&room.s.work.screen.by==='You')

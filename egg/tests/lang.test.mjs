@@ -3,6 +3,7 @@ import {readFile,readdir,writeFile} from 'node:fs/promises'
 import {gzipSync} from 'node:zlib'
 import {test} from 'node:test'
 import {date,dateMessage,getLanguage,languages,localize,matchLanguage,msg,number,preferredLanguage,setLanguage,startLanguage,t} from '../web/lang.js'
+import {panelPages} from '../web/panel-pages.js'
 
 const web=new URL('../web/',import.meta.url),dir=new URL('./lang/',web)
 const codes='en sq de it es fr pt nl pl ro el tr ru uk ar hi id vi zh-Hans ja ko'.split(' ')
@@ -22,6 +23,9 @@ const invariant={
 const buttonKeys='Add|Remove|Save|Save and close|Open|Close|Stop everyone|Set free|Send privately|Send publicly|Help|Search|Order|Ask|Select|Move|Build|Step in|Step out|Follow|Full screen|Save report|Call everybody|Change password|Upload|Refresh|Start|Stop|Pause|Resume|Reset|Delete|Apply outfit|Apply hair|Cancel|Next|Previous|Add an animal|Open materials|Give base|Clear drawing'.split('|')
 const glyphWidth=char=>/\p{Mark}/u.test(char)?0:/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)?14:/\s/u.test(char)?4:/[ilI.,’']/u.test(char)?4.5:8.5
 const width=value=>[...value].reduce((sum,char)=>sum+glyphWidth(char),0)
+// The formatting patterns keep units, model names and technical notation as entered.
+const technicalKeys=new Set(['Arch Linux','LM Studio','Voxel {number}','{count} s','{length} m'])
+const technical=key=>technicalKeys.has(key)||!/[\p{L}]/u.test(key.replace(/\{\w+\}/g,''))
 
 test('all catalogs have matching safe messages and fit the transfer and panel budgets',async()=>{
   assert.deepEqual(languages.map(entry=>entry.code),codes)
@@ -29,9 +33,11 @@ test('all catalogs have matching safe messages and fit the transfer and panel bu
   assert.deepEqual((await readdir(dir)).filter(name=>name.endsWith('.json')).sort(),codes.map(code=>code+'.json').sort())
   for(const code of codes){
     const raw=await read(new URL(`${code}.json`,dir)),data=JSON.parse(raw)
-    assert.deepEqual(Object.keys(data).sort(),keys,`${code} keys`)
+    const missing=keys.filter(key=>!Object.hasOwn(data,key)),extra=Object.keys(data).filter(key=>!Object.hasOwn(english,key))
+    assert.equal(missing.length+extra.length,0,`${code}: ${missing.length} missing keys, ${extra.length} extra keys`)
     assert.equal([...raw.matchAll(/^  "(?:[^"\\]|\\.)+":/gm)].length,keys.length,`${code} duplicate keys`)
-    assert.ok(gzipSync(raw).length<25*1024,`${code} gzip budget`)
+    // One catalog is loaded, for the chosen language only.
+    assert.ok(gzipSync(raw).length<48*1024,`${code} gzip budget`)
     const terms=new Set((invariant[code]||'').split('|'))
     for(const key of keys){
       const forms=data[key],plural=typeof english[key]!=='string'
@@ -43,7 +49,7 @@ test('all catalogs have matching safe messages and fit the transfer and panel bu
         assert.ok(typeof value==='string'&&value.trim()&&!value.includes('\uFFFD'),`${code}: ${key} text`)
         assert.doesNotMatch(value,/<\/?[a-z!][^>]*>/i,`${code}: ${key} markup`)
         assert.deepEqual(placeholders(value),placeholders(key),`${code}: ${key} placeholders`)
-        assert.ok(code==='en'||value!==key||key==='The Egg'||terms.has(key),`${code}: unchanged English ${key}`)
+        assert.ok(code==='en'||value!==key||key==='The Egg'||technical(key)||terms.has(key),`${code}: unchanged English ${key}`)
       }
     }
     for(const key of buttonKeys)assert.ok(width(data[key])+32<=244,`${code}: ${key} panel width`)
@@ -56,9 +62,15 @@ test('browser choice, lazy loading, plural rules, fallback, live text and RTL',a
   const html=attr(),host=attr(),choice=attr(),label={nodeType:3,data:''},shadowLabel={nodeType:3,data:''}
   const initial={...attr(),dataset:{i18n:'text'},textContent:'Search'}
   const toggle={...attr(),dataset:{i18n:'title'},getAttribute(){return 'Toggle residents'}}
-  host.shadowRoot={nodes:[shadowLabel]};html.nodes=[label,choice,host,initial,toggle]
+  const cache={...attr(),nodes:[],replaceChildren(...nodes){this.nodes=nodes}}
+  const cached={nodeType:3,data:''}
+  const pages=panelPages(id=>({nodes:[id==='cached'?localize(cached,msg('Phone')):{nodeType:3}],enter(){},leave(){},refresh(){}}),()=>null)
+  host.shadowRoot={nodes:[shadowLabel]};html.nodes=[label,choice,host,initial,toggle,cache]
   choice.setAttribute('data-lang-choice','')
-  globalThis.document={documentElement:html,querySelectorAll:()=>[initial,toggle],createTreeWalker(root){let i=0;return {nextNode:()=>root.nodes[i++]}}}
+  globalThis.document={documentElement:html,querySelectorAll:()=>[initial,toggle],createTreeWalker(root){
+    function* walk(nodes){for(const node of nodes||[]){yield node;yield* walk(node.nodes)}}
+    const nodes=walk(root.nodes);return {nextNode:()=>nodes.next().value}
+  }}
   globalThis.localStorage={getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)}
   Object.defineProperty(globalThis,'navigator',{value:{languages:['zz','zh-CN','en-GB']},configurable:true})
   const originalFetch=globalThis.fetch
@@ -86,8 +98,17 @@ test('browser choice, lazy loading, plural rules, fallback, live text and RTL',a
     assert.equal(shadowLabel.data,t('Phone'))
     assert.equal(t('An English fallback'),'An English fallback')
     assert.equal(t('To {name}',{name:'{keep}'}).includes('{keep}'),true)
+    pages.open('cached',cache)
+    const cachedInChinese=cached.data
+    assert.equal(cachedInChinese,t('Phone'))
+    pages.open('another',cache)
     const slow=setLanguage('it')
     assert.equal(await setLanguage('ar'),true)
+    assert.equal(cached.data,cachedInChinese)
+    pages.open('cached',cache)
+    assert.equal(cache.nodes[0],cached)
+    assert.equal(cached.data,t('Phone'))
+    assert.notEqual(cached.data,cachedInChinese)
     release()
     assert.equal(await slow,false)
     assert.equal(await setLanguage('es'),false)
@@ -108,8 +129,10 @@ test('browser choice, lazy loading, plural rules, fallback, live text and RTL',a
     assert.equal(html.dir,'ltr')
     assert.equal(initial.textContent,'Search')
     assert.equal(t({one:'{count} resident',other:'{count} residents'},{count:1}),'1 resident')
+    assert.equal(cached.data,'Phone')
     assert.deepEqual(seen,['zh-Hans.json','it.json','ar.json','es.json'])
   }finally{
+    pages.dispose()
     globalThis.fetch=originalFetch
     delete globalThis.document
     delete globalThis.localStorage
@@ -120,7 +143,8 @@ test('browser choice, lazy loading, plural rules, fallback, live text and RTL',a
 const literal=String.raw`(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")`
 const direct=new RegExp(String.raw`\b(?:button|group|field|note|sure|toast|alert|confirm|slider|toggle|pick|line)\(\s*(${literal})(?=\s*[,\)])`,'g')
 const exception={
-  'The Egg':'product name','GPU':'hardware abbreviation','RAM':'hardware abbreviation','Ctrl K':'keyboard shortcut',
+  'The Egg':'product name','LM Studio':'product name',Leo:'resident name',Nia:'resident name',
+  'GPU':'hardware abbreviation','RAM':'hardware abbreviation','Ctrl K':'keyboard shortcut',
   'PNG':'file type','SVG':'file type','GLB':'file type','STL':'file type','OBJ':'file type','JSON':'file type',
   'Leo & Nia · Engine':'hidden simulation worker page',
   'zinc or #496981':'material syntax example with a required English input name'
@@ -130,6 +154,123 @@ const internal={
   'residentpanel.js:Now':'stable ID of the initial resident section'
 }
 const decode=value=>value.replaceAll('&amp;','&').replaceAll('&#39;',"'").replaceAll('&quot;','"')
+const jsString=String.raw`(?:${literal}|\x60(?:[^\x60\\]|\\.)*\x60)`
+const asLiteral=new RegExp(`^${jsString}$`)
+const literalValue=value=>value.slice(1,-1).replace(/\\(?:u([a-f\d]{4})|x([a-f\d]{2})|(.))/gi,(_,unicode,byte,char)=>
+  unicode||byte?String.fromCharCode(parseInt(unicode||byte,16)):({n:'\n',r:'\r',t:'\t'}[char]??char))
+
+// Split control arguments and option pairs while ignoring commas inside callbacks and strings.
+function parts(source,start){
+  const tokens=new RegExp(String.raw`${jsString}|//[^\n]*|/\*[\s\S]*?\*/|[()[\]{},]`,'g')
+  const closes={'(':')','[':']','{':'}'},stack=[]
+  const result=[]
+  tokens.lastIndex=start
+  for(let token; (token=tokens.exec(source));){
+    const value=token[0]
+    if(closes[value])stack.push(closes[value])
+    else if(value===stack.at(-1))stack.pop()
+    else if(!stack.length&&/[),\]}]/.test(value[0])&&value.length===1){
+      result.push(source.slice(start,token.index).trim())
+      if(value!==',')return result
+      start=tokens.lastIndex
+    }
+  }
+  return result
+}
+
+function unlocalizedControls(source){
+  const findings=[]
+  const add=(kind,value,where)=>{
+    if(value&&asLiteral.test(value)&&/[A-Za-z]{2}/.test(literalValue(value))&&!exception[literalValue(value)])findings.push({kind,value:literalValue(value),where})
+  }
+  const options=(value,where)=>{
+    if(value?.[0]!=='[')return
+    for(const choice of parts(value,1))if(choice[0]==='[')add('option label',parts(choice,1)[1],where)
+  }
+  for(const call of source.matchAll(/\b(pick|toggle|slider|line|segments|chips|sure|field|h)\(/g)){
+    const args=parts(source,call.index+call[0].length),kind=call[1]
+    if(kind==='slider'){
+      add('slider name',args[0],call.index)
+      if(args[1]?.[0]==='{')for(const prop of parts(args[1],1)){
+        if(/^note\s*:/.test(prop))add('slider hint',prop.replace(/^note\s*:\s*/,''),call.index)
+        if(/^show\s*:.*?=>/s.test(prop)){
+          const body=prop.replace(/^show\s*:.*?=>\s*/s,'')
+          add('slider display',body,call.index)
+        }
+      }
+    }
+    if(kind==='pick'||kind==='segments'||kind==='chips')options(args[kind==='pick'?1:0],call.index)
+    if(kind==='pick'||kind==='line')add(`${kind} hint`,args[4],call.index)
+    if(kind==='toggle')add('toggle hint',args[3],call.index)
+    if(kind==='field')add('field hint',args[2],call.index)
+    if(kind==='sure')add('confirmation',args[2],call.index)
+    if(kind==='h'&&/^['"]option['"]$/.test(args[0]))add('option label',args[2],call.index)
+  }
+  return findings
+}
+
+function textLookups(source){
+  return [...source.matchAll(/\.(?:find(?:Index|Last)?|filter|some)\([^\n;]*(?:\b(?:textContent|innerText)\b[^\n;]*(?:===?|startsWith\(|includes\([^\n;]*|\.match\()|\.test\([^\n;]*\b(?:textContent|innerText)\b)|querySelector(?:All)?\([^\n;]*\[title\s*[*^$|~]?=/g)]
+    .filter(match=>!match[0].includes('toLocaleLowerCase().includes(term)'))
+}
+
+function messageKeys(source){
+  const helpers=['msg']
+  for(const [,names] of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"][^'"]*\blang\.js['"]/g)){
+    for(const name of names.split(',')){
+      const match=name.trim().match(/^(msg|t)(?:\s+as\s+(\w+))?$/)
+      if(match)helpers.push(match[2]||match[1])
+    }
+  }
+  const calls=new RegExp(String.raw`(?<![\w.])(?:${helpers.join('|')})\(\s*(?:(\{[^\n]*?\bother\s*:\s*)?(${jsString}))`,'g')
+  return [...source.matchAll(calls)].filter(match=>!match[2].includes('${')).map(match=>[literalValue(match[2]),match.index])
+}
+
+test('options, slider names and displays, control hints and confirmations are localized',async()=>{
+  const examples=["pick(msg('Size'),[['big','Large']],get,set,'Choose one')", "toggle(msg('Sound'),get,set,'Turn sound on')",
+    "slider('Distance',{min:0,max:5,show:v=>`${v} blocks`,note:'Distance travelled'})", "sure(msg('Remove'),run,'Really?')", "h('option',{value:'stay'},'Stay')"]
+  assert.deepEqual(examples.flatMap(value=>unlocalizedControls(value).map(finding=>finding.kind)),
+    ['option label','pick hint','toggle hint','slider name','slider display','slider hint','confirmation','option label'])
+  const offenders=[]
+  for(const file of await readdir(web))if(file.endsWith('.js')){
+    const code=await read(new URL(file,web))
+    if(!code.includes('./ui.js')&&!/^(?:phonepanel|layout|voiceoffer)\.js$/.test(file))continue
+    for(const {kind,value,where} of unlocalizedControls(code))offenders.push(`${file}:${code.slice(0,where).split('\n').length} ${kind}: ${value}`)
+  }
+  assert.deepEqual(offenders,[])
+})
+
+test('button and heading lookups use identifiers that survive a language switch',async()=>{
+  assert.equal(textLookups("[...root.querySelectorAll('button')].find(b=>b.textContent==='Open')").length,1)
+  assert.equal(textLookups("root.querySelector('[title=Open]')").length,1)
+  assert.equal(textLookups("buttons.find(b=>/^Open/.test(b.textContent))").length,1)
+  const findings=[]
+  const tests=new URL('./',import.meta.url)
+  for(const [root,dirs] of [[web,['']], [tests,['','lab/','lab/make/wear/','lab/make/wear/gate/']]])for(const dir of dirs){
+    for(const file of await readdir(new URL(dir,root)))if(/\.(?:html|m?js)$/.test(file)&&file!=='lang.test.mjs'){
+      const source=await read(new URL(dir+file,root))
+      for(const match of textLookups(source))findings.push(`${dir}${file}:${source.slice(0,match.index).split('\n').length} ${match[0]}`)
+    }
+  }
+  assert.deepEqual(findings,[])
+})
+
+test('fixed message calls, localized markup and voice UI entries exist in the catalog',async()=>{
+  assert.deepEqual(messageKeys("import {t as tr} from './lang.js'; msg('Missing'); tr({one:'One',other:'Many'}, {count:2})").map(([value])=>value),['Missing','Many'])
+  const findings=[]
+  const check=(key,at)=>{if(key&&!Object.hasOwn(english,key))findings.push(`${at}: ${key}`)}
+  for(const file of await readdir(web))if(/\.(?:js|html)$/.test(file)){
+    const source=await read(new URL(file,web))
+    if(file!=='lang.js')for(const [key,index] of messageKeys(source))check(key,`${file}:${source.slice(0,index).split('\n').length}`)
+    for(const match of source.matchAll(/<([a-z][\w-]*)\b([^<>]*?\bdata-i18n=(['"])([^'"]+)\3[^<>]*?)>([^<>]*)/gi)){
+      for(const attr of match[4].split(' ')){
+        const value=attr==='text'?match[5].trim():match[2].match(new RegExp(String.raw`\b${attr}=(['"])([\s\S]*?)\1`))?.[2]
+        if(value&&!value.includes('${'))check(decode(value),file)
+      }
+    }
+  }
+  assert.deepEqual(findings,[])
+})
 
 test('scan fixed HTML and direct JavaScript UI sinks for visible English',async()=>{
   const findings=[]

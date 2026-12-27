@@ -19,7 +19,7 @@ import {protectedAreas,fov} from './framing.js'
 import {createSound} from './sound.js'
 import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
-import {clearMessage,localize,msg,startLanguage} from './lang.js'
+import {clearMessage,isMessage,localize,msg,startLanguage} from './lang.js'
 
 void startLanguage()
 
@@ -70,12 +70,12 @@ function directorView(s,dt){
   return director.update(s,dt,framed,Vector3)
 }
 
-const text=(node,value)=>{if(node.textContent!==value)node.textContent=value}
-const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n}
-const sky={clear:'clear',rain:'rain',snow:'snow',fireflies:'fireflies',aurora:'aurora'}
-const hints=[['!draw a fox','Suggest a drawing'],['!build a castle','Suggest a build'],['!make a flying machine','Share an invention'],['!football','Suggest a match'],['!play something calm','Request music'],['!ask anything','Ask a question'],['!weather snow','Change the sky'],['!plant tulips','Suggest a flower'],['!dance','Request a dance'],['!game','Suggest a game']]
+const text=(node,value)=>{if(isMessage(value))localize(node,value);else{clearMessage(node);if(node.textContent!==value)node.textContent=value}}
+const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)text(n,value);if(cls)n.className=cls;return n}
+const sky={clear:'Clear',rain:'Rain',snow:'Snow',fireflies:'Fireflies',aurora:'Aurora'}
+const hints=[['!draw a fox',msg('Suggest a drawing')],['!build a castle',msg('Suggest a build')],['!make a flying machine',msg('Share an invention')],['!football',msg('Suggest a match')],['!play something calm',msg('Request music')],['!ask anything',msg('Ask a question')],['!weather snow',msg('Change the sky')],['!plant tulips',msg('Suggest a flower')],['!dance',msg('Request a dance')],['!game',msg('Suggest a game')]]
 // A short feeling fills the second line when an activity has no title.
-const feeling=m=>m?.energy<28?'Low energy':''
+const feeling=m=>m?.energy<28?msg('Low energy'):''
 const plates=Object.create(null)
 let shown=[],chosenAt=-99
 // With a big crew only four of them fit. The camera's subject and whoever speaks come first.
@@ -113,7 +113,7 @@ function changedList(id,data){
 function slow(s){
   text($('title'),s.show.title)
   const h=Math.floor(s.sky.hour),m=Math.floor(s.sky.hour%1*60)
-  text($('when'),String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+', '+(sky[s.sky.weather]||s.sky.weather)+(s.paused?', paused':''))
+  text($('when'),msg('{time}, {weather}{paused}',{time:String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'),weather:msg(sky[s.sky.weather]||s.sky.weather),paused:s.paused?String(msg(' · paused')):''}))
   text($('mind'),nowPlaying(s)||'')
   const g=s.show.goal
   $('goal').hidden=!g?.label||!(g.target>0)||!Number.isFinite(g.now)
@@ -134,8 +134,8 @@ function slow(s){
     if(p.root.hidden)return
     const shared=crew.length>1
     text(p.name,shared?crew.join(' & '):n)
-    text(p.label,m.thinking&&!d?'Thinking':m.label==='Free'?'Free time':m.label)
-    text(p.title,(building?s.plot.name:d?.title||'')+(d?.ask?(d.title||building?' ':'')+'for '+d.ask:'')||m.feeling&&m.feeling[0].toUpperCase()+m.feeling.slice(1)||feeling(m.mood))
+    text(p.label,m.thinking&&!d?msg('Thinking'):m.label==='Free'?msg('Free time'):m.label)
+    text(p.title,d?.ask?msg('{activity} for {request}',{activity:building?s.plot.name:d?.title||'',request:d.ask}):(building?s.plot.name:d?.title||'')||m.feeling&&m.feeling[0].toUpperCase()+m.feeling.slice(1)||feeling(m.mood))
     // What they think of their own work, in their own words.
     const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]
     const thought=voice.doing?.thought||voice.thought||''
@@ -158,15 +158,15 @@ function slow(s){
   }
   const newest=s.events.at(-1)?.id||0
   if(seen!==null)for(const e of s.events)if(e.id>seen){
-    if(e.kind==='thanks'){const [who,what]=e.text.split(' · ');alerts.push(['Thank you, '+who+'!',what||''])}
+    if(e.kind==='thanks'){const [who,what]=e.text.split(' · ');alerts.push([msg('Thank you, {name}!',{name:who}),what||''])}
     if(e.kind==='world'||e.kind==='gallery'){
       const item=e.kind==='world'?s.world?.find(w=>w.lot===e.lot):s.gallery?.at(-1)
       const maker=item?.by||e.who,title=item?.title||item?.name
-      if(title)alerts.push([title,maker?'By '+maker:''])
+      if(title)alerts.push([title,maker?msg('By {name}',{name:maker}):''])
     }
   }
   const tray=s.fabrication?.tray
-  if(seen!==null&&tray?.name&&tray.id!==trayId)alerts.push([tray.name,tray.by?'By '+tray.by:''])
+  if(seen!==null&&tray?.name&&tray.id!==trayId)alerts.push([tray.name,tray.by?msg('By {name}',{name:tray.by}):''])
   trayId=tray?.id;seen=newest
 }
 function caption(s){
@@ -272,7 +272,7 @@ function frame(now){
   const labelled=cam==='auto'&&s.caption&&s.show.captions!==false&&s.time+1e-6>=s.caption.at&&s.time<s.caption.until
   scene.render(ui!=='full'||upright||labelled?{...s,show:{...s.show,names:false}}:s,lens,dt)
   if($('tube').hidden!==(lens!=='Scope'))$('tube').hidden=lens!=='Scope'
-  if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
+  if(lens==='Scope')text($('tube').firstChild,s.scope.name||msg('Through the telescope'))
   if(ui!=='none'){
     caption(s);showAlert(now)
     if(!stage)placeOverlay(s,now)

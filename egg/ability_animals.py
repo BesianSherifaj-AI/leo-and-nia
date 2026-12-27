@@ -8,8 +8,24 @@ def help_text():
     return HELP
 
 
+def names(context):
+    """Those in view come first. The others live here too and are known by name and kind."""
+    rows = [*(context.get("animals") or []), *(context.get("animalNames") or [])]
+    return list(dict.fromkeys(str(x)[:40] for x in rows if str(x).strip()))[:48]
+
+
+def facts(context, *, small=False):
+    """Measured rows for the animals in view and one line about where the others usually are."""
+    out = []
+    if context.get("animals"):
+        out += ["Animals in view: " + "; ".join(str(x)[:150] for x in (context.get("animalFacts") or context["animals"])[:2 if small else 4]) + "."]
+    if away := str(context.get("animalsElsewhere") or "")[:200]:
+        out += ["Animals that live outside, not in view: " + away + "."]
+    return out
+
+
 def answer(context, add, one, words):
-    animals = list(dict.fromkeys(str(x)[:40] for x in context.get("animals", []) if str(x).strip()))[:12]
+    animals = names(context)
     if not animals:
         return
     add("animal", action=one(["pet", "feed", "call", "tell", "lead", "play", "praise"]),

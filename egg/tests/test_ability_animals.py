@@ -30,6 +30,24 @@ class AnimalAbility(unittest.TestCase):
         rows = act.steps_schema({"people": [], "small": [], "rides": [], "places": [], "animals": []}, listed=True)["anyOf"]
         self.assertFalse(any(row["properties"]["do"]["enum"] == ["animal"] for row in rows))
 
+    def test_animals_out_of_view_are_known_and_can_be_named_by_kind(self):
+        inside = {"people": ["You"], "small": [], "rides": [], "places": ["terrace"], "animals": [],
+                  "animalNames": ["Milo", "Juniper", "dog", "cat"], "animalsElsewhere": "Milo (dog), Juniper (cat)"}
+        self.assertEqual(ability_animals.facts(inside), ["Animals that live outside, not in view: Milo (dog), Juniper (cat)."])
+        steps = [{"do": "go", "to": "terrace"}, {"do": "look", "at": "the dog"}, {"do": "go", "to": "Milo"},
+                 {"do": "animal", "action": "pet", "animal": "Dog", "word": ""}]
+        act._check_references(inside, steps)
+        self.assertEqual([steps[1]["at"], steps[2]["to"]], ["dog", "Milo"])
+        done = act.checked("act", inside, {"steps": steps, "then": "finished"}, str)
+        self.assertEqual(done["steps"][3]["animal"], "dog")
+        with self.assertRaises(act.UnresolvedReference):
+            act._check_references(inside, [{"do": "go", "to": "horse"}])
+
+    def test_measured_rows_come_from_the_eyes(self):
+        near = {"animals": ["Milo"], "animalFacts": ["Milo (dog) 3.2 m away, sit, hunger 24/100"], "animalsElsewhere": ""}
+        self.assertEqual(ability_animals.facts(near), ["Animals in view: Milo (dog) 3.2 m away, sit, hunger 24/100."])
+        self.assertEqual(ability_animals.facts({}), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import * as E from '../web/engine.js'
-import {animalCommand,animalHeld,animalsNear,initAnimals,stepAnimals} from '../web/animals.js'
+import {animalCommand,animalHeld,animalSpot,animalsElsewhere,animalsNear,findAnimal,initAnimals,stepAnimals} from '../web/animals.js'
 import {compile} from '../web/agent.js'
 import {createAnimalBodies} from '../web/animalbody.js'
 import * as T from '../web/vendor/three.module.min.js'
@@ -37,6 +37,22 @@ old.animals=structuredClone(legacy);delete old.wildlife;E.upgrade(old)
 assert.deepEqual(old.animals,legacy)
 assert.equal(old.wildlife.list.length,22)
 assert.doesNotThrow(()=>legacySpeed(old,{rider:'You',lift:0,does:['drive'],goalSpeed:4,big:1,v:4,x:0,z:0}))
+
+// Somebody inside knows who lives outside, walks to the usual place and then to the animal itself.
+const visit=world(),visitor=visit.people.Nia;visit.settings={auto:false}
+assert.equal(animalsNear(visit,'Nia').length,0)
+assert.match(animalsElsewhere(visit,'Nia'),/Milo \(dog\), Juniper \(cat\)/)
+assert.equal(findAnimal(visit,'Nia','the dog').name,'Milo')
+assert.equal(findAnimal(visit,'Nia','Juniper').kind,'cat')
+assert.equal(findAnimal(visit,'Nia','horse'),null)
+assert.equal(animalSpot(visit,'Nia',findAnimal(visit,'Nia','dog')).kind,'spot')
+const walkTo=ops=>{visitor.queue.push(...ops);let t=0;while(t<90&&(visitor.queue.length||visitor.action)){E.tick(visit,1/30);t+=1/30}return t}
+const walked=walkTo(compile(visit,'Nia',{do:'go',to:'dog'}).ops),outdoorDog=visit.wildlife.list.find(a=>a.kind==='dog')
+assert.ok(walked<60&&Math.hypot(visitor.x-outdoorDog.x,visitor.z-outdoorDog.z)<1.45,'Nia stands beside the dog')
+assert.equal(animalSpot(visit,'Nia',outdoorDog).kind,'animal')
+const trust=outdoorDog.trust.Nia||0
+walkTo(compile(visit,'Nia',{do:'animal',animal:'dog',action:'pet'}).ops)
+assert.ok(outdoorDog.trust.Nia>trust,'petting reached the dog')
 
 // The outside bodies stay on open ground, and timed updates never grow their populations.
 let moved=0

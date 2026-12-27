@@ -1,6 +1,7 @@
 // The camera uses the public snapshot alone. All angles stay on the audience
 // side of the deck, between the two rails. No camera choice drives a resident.
 import {Vector3} from './vendor/three.module.min.js'
+import {clearMessage,isMessage,localize,msg} from './lang.js'
 
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(v,hi)),z0=9.18
 const names=stage=>Object.keys(stage?.people||{}).filter(n=>stage.people[n]?.on)
@@ -106,20 +107,23 @@ function graphics(){
   function node(parent,tag,cls,value){
     const e=document.createElement(tag)
     if(cls)e.className=cls
-    if(value)e.textContent=value
+    if(value!=null)set(e,value)
     parent.append(e)
     return e
   }
-  const set=(e,v)=>{if(e.textContent!==v)e.textContent=v}
+  const set=(e,v)=>{
+    if(isMessage(v))localize(e,v)
+    else{clearMessage(e);if(e.textContent!==v)e.textContent=v}
+  }
   const ui=document.getElementById('ui'),root=node(ui,'div','stage-cast')
   const left=node(root,'div','stage-left')
   const wish=node(left,'section','stage-wish'),line=node(wish,'div','stage-line')
-  const label=node(line,'b','stage-label'),direct=node(line,'span','stage-direct','Host control')
+  const label=node(line,'b','stage-label'),direct=node(line,'span','stage-direct',msg('Host control'))
   const text=node(wish,'p'),user=node(wish,'bdi','stage-author')
   const thanks=node(left,'div','stage-thanks'),refusal=node(left,'div','stage-refusal')
   thanks.setAttribute('role','status');refusal.setAttribute('role','status')
   const poll=node(root,'section','stage-poll'),head=node(poll,'div','stage-line')
-  node(head,'b','stage-label','Vote in chat')
+  node(head,'b','stage-label',msg('Vote in chat'))
   const time=node(head,'time')
   const list=node(poll,'ol')
   const rows=[1,2,3].map(i=>{
@@ -145,15 +149,15 @@ function graphics(){
     set(text,q?.text||actors.join(' & ')||'The terrace')
     text.classList.toggle('long',text.textContent.length>65)
     user.hidden=!q&&!chat.enabled
-    set(user,q?'From '+q.user:'Try !leo wave or !both dance')
+    set(user,q?msg('From {name}',{name:q.user}):msg('Try !leo wave or !both dance'))
     thanks.hidden=!chat.thanks
-    if(chat.thanks)set(thanks,'Thank you, '+chat.thanks.user+'!')
+    if(chat.thanks)set(thanks,msg('Thank you, {name}!',{name:chat.thanks.user}))
     refusal.hidden=!chat.refusal
     if(chat.refusal)set(refusal,chat.refusal.text)
     const vote=chat.poll
     poll.hidden=!vote?.options?.length
     if(poll.hidden)return
-    set(time,Math.max(0,Math.ceil(vote.left))+' s')
+    set(time,msg('{count} s',{count:Math.max(0,Math.ceil(vote.left))}))
     const total=Math.max(1,vote.options.reduce((sum,o)=>sum+o.votes,0))
     rows.forEach(({li,title,count},i)=>{
       const o=vote.options[i]

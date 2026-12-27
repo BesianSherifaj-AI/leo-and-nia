@@ -62,7 +62,7 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     if(!e.repeat||desktop.menu)desktop.input({key:e.key,type:e.type},send)
     desktop.update(snapshot())
   }
-  const pick=h('select',{'aria-label':msg('Application')},...apps().map(a=>h('option',{value:a.id},a.title)))
+  const pick=h('select',{'aria-label':msg('Application')},...apps().map(a=>h('option',{value:a.id},msg(a.title))))
   const body=h('textarea',{rows:3,placeholder:msg('Action in this app. Enter to send, Shift + Enter for a new line.'),'aria-label':msg('Computer action'),maxLength:32400})
   const hints=h('p.note'),recipient=h('select',{'aria-label':msg('Give a file to')})
   const submit=()=>{if(body.value){send('program','app',body.value,desktop.app);body.value='';canvas.focus()}}
@@ -72,10 +72,10 @@ export function computerPanel(c,room,editor,open,pc='leo'){
     if(!file||file.size>128000||!/\.(txt|md|csv|py|json|tsv)$/i.test(file.name))return text(note,msg('Choose a text, Python, Markdown, CSV, TSV or JSON file up to 32,000 characters.'))
     try{
       const to=recipient.value,body=await file.text()
-      if(body.length>32000||body.includes('\0')||body.includes('\ufffd'))throw Error('Use UTF-8 text up to 32,000 characters.')
+      if(body.length>32000||body.includes('\0')||body.includes('\ufffd'))throw Error(msg('Use UTF-8 text up to 32,000 characters.'))
       send('program','app',{kind:'handoff',to,name:file.name,text:body},'files')
-      text(note,'Requested handoff to '+to+'.')
-    }catch(e){text(note,e.message)}
+      text(note,msg('Requested handoff to {name}.',{name:to}))
+    }catch(e){text(note,msg(e.message))}
   }
   canvas.ondragover=e=>e.preventDefault()
   canvas.ondrop=e=>{e.preventDefault();handoff(e.dataTransfer.files[0])}
@@ -91,14 +91,14 @@ export function computerPanel(c,room,editor,open,pc='leo'){
   }
   c.bind(()=>{
     desktop.update(snapshot())
-    if(active!==desktop.app){active=desktop.app;pick.value=active;text(hints,help[active]||'Choose an app or use the controls on the screen.')}
+    if(active!==desktop.app){active=desktop.app;pick.value=active;text(hints,msg(help[active]||'Choose an app or use the controls on the screen.'))}
     const names=Object.keys(room.s.people||{}).filter(n=>n!=='You')
     if(names.join()!==people){people=names.join();recipient.replaceChildren(...names.map(n=>h('option',{value:n},n)))}
     if(room.h?.ran&&room.h.ran!==seen&&(room.h.ran.pc||'leo')===pc){seen=room.h.ran;text(note,seen.text||'')}
     if(!frame&&typeof requestAnimationFrame==='function')frame=requestAnimationFrame(animate)
     const screenIds=(room.s.things||[]).flatMap(t=>(t.parts||[]).filter(p=>p.kind==='screen'&&(room.s.gear?.[t.id]?.done??t.done)===t.parts.length).map(p=>t.id+'.'+p.id))
     if(last!==screenIds.join()){
-      displays.replaceChildren(...['off',...screenIds].map(k=>h('option',{value:k},k)))
+      displays.replaceChildren(h('option',{value:'off'},msg('Off')),...screenIds.map(k=>h('option',{value:k},k)))
       last=screenIds.join()
     }
   })

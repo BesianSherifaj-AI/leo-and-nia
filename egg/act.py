@@ -114,7 +114,7 @@ def menu(c):
                      'screen "egg" for machines, printing, blocks, music or Egg Python games.')
     if "animal" in present:
         lines.append("animal · direct action pet, feed (uses food in hand), call, tell, lead, play or praise. "
-                     "Use word for a command, else empty. animal: " + ", ".join(names_(c, "animals")))
+                     "Use word for a command, else empty. It walks there first. animal takes a name or a kind like dog.")
     return "\n".join(lines)
 
 
@@ -189,6 +189,7 @@ def _activities(c, options=START, field="together"):
         for key, label in (("places", "Places"), ("people", "People"), ("heldNames", "In hand")):
             if names := names_(c, key):
                 lines.append(label + ": " + ", ".join(names[:24]))
+        lines += ability_animals.facts(c, small=compact(c))
         if c.get("holding") and _partners(c):
             lines.append("give with who brings what you hold to that person directly.")
         if "snack" in options:
@@ -292,7 +293,7 @@ def steps_schema(c, *, listed=False):
     """Give help and validation the actual names, but let the decoder ask for a missing one."""
     names = lambda key, extra=(): list(dict.fromkeys([tidy(t, 40) for t in c.get(key) or []] + list(extra)))[:90]
     people, places, small, rides = names("people"), names("places"), names("small"), names("rides")
-    anything = list(dict.fromkeys(people + small + rides + places + names("heldNames")))
+    anything = list(dict.fromkeys(people + small + rides + places + names("heldNames") + (names("animalNames") if listed else [])))
     rows = make.controls(c)
     for row in rows:
         field = row["properties"]["thing"]
@@ -736,6 +737,8 @@ def request(kind, c):
         if linux.get("input") == "linux":
             owner = c["name"].lower() == linux.get("pc")
             text = ability_computer.linux_facts(linux, compact(c), owner=owner)
+            if done := _rows(c, "linuxDone", 4 if compact(c) else 8, 250):
+                text += "\nAlready done here for this task, latest last:\n" + done
             fields = dict(do=one(["linux", "egg", "pc", "stand up", "leave"]), think=words(140))
             blocked = linux.get("installed") is False or (linux.get("privateScreen") and not owner)
             if not blocked:
@@ -883,12 +886,12 @@ def checked(kind, c, r, said):
                     raise NoReading("No successful step is recorded. Give steps, cite a current observation, stop, or confirm finished to close without a measured result.")
         for step in r.setdefault("steps", []):
             if c.get("clock"):
-                ability_together.clock(step)
+                ability_together.clock(step, [*(c.get("people") or []), *(c.get("cast") or []), str(c.get("name") or ""), "You"])
         _check_references(c, r["steps"])
         for step in r["steps"]:
             op = step["do"]
             if op == "animal":
-                step["animal"] = _resolve(c, op, "animal", step.get("animal", ""), list(c.get("animals") or []))
+                step["animal"] = _resolve(c, op, "animal", step.get("animal", ""), ability_animals.names(c))
                 step["word"] = speech(step.get("word", ""), 32)
             if op == "phone" and "photo" in step:
                 recipient, photo = step.pop("recipient"), step.pop("photo")

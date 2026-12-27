@@ -76,7 +76,7 @@ function directControls(app,root,who,armed,padState){
     if(drag||!armed()||!enabled()||e.button!==0&&e.button!==2)return
     const p=room.s.people[m.who]
     if(m.part.endsWith('Hand')&&(p.brace||(m.part==='leftHand'?p.heldLeft:p.held)))
-      return app.toast('Free the '+words(m.part).toLowerCase()+' first.')
+      return app.toast(localeMessage('Free the {part} first.',{part:words(m.part).toLowerCase()}))
     const basis=basisAt(m.point);if(!basis)return
     e.preventDefault();stop();world.focus({preventScroll:true})
     const {el,part}=m
@@ -87,7 +87,7 @@ function directControls(app,root,who,armed,padState){
     last=-Infinity
   }
   function marker(n,part){
-    const el=h('i',{title:n+' · '+(part==='body'?'Drag to move, Shift-drag to turn':words(part)),
+    const el=h('i',{title:localeMessage(part==='body'?'Drag to move, Shift-drag to turn':'Drag {part}',{part:words(part).toLowerCase()}),
       'data-part':part,'data-who':n,style:{'--who':app.tone(n)}})
     const m={el,who:n,part}
     el.onpointerdown=e=>buttonDown(e,m)
@@ -125,7 +125,7 @@ function directControls(app,root,who,armed,padState){
     if(drag&&drag.part!=='body')return send('pull',drag.who,{part:drag.part,...drag.offset})
     let pad
     try{pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected)}catch{}
-    text(padState,pad?'Gamepad connected':'')
+    text(padState,pad?localeMessage('Gamepad connected'):'')
     if(!pad){before=[];padReady=false}
     else if(!padReady){
       // A controller already held when arming must first return to neutral.
@@ -163,7 +163,7 @@ function directControls(app,root,who,armed,padState){
     e.preventDefault();e.stopImmediatePropagation()
     if(e.repeat)return
     if(act){keys.add(act);last=-Infinity}
-    else if(e.code==='KeyF')freeze()
+      else if(e.code==='KeyF')freeze()
     else disable()
   }
   return {enable,disable,freeze,stop}
@@ -185,10 +185,10 @@ const label=q=>q.pose?q.pose+' · '+q.seconds+' s':q.move?words(q.move):
   words(q.joint||q.op)+(q.target?' '+q.target:'')+' · '+q.amount+(raw[q.op]?.[4]||'°')
 function composer(c,app,draft,command){
   const library=()=>app.room.h.stage||{},poses=()=>library().poses||[],routines=()=>library().routines||[]
-  const kind=h('select',{'aria-label':localeMessage('Choose a move')},h('optgroup',{label:'Moves'},options(stageMoves.map(k=>['move:'+k,words(k)]))),
-    h('optgroup',{label:'Body'},options([...Object.keys(raw),'joint'].map(k=>[k,k==='joint'?'Bend a joint':words(k)]))))
-  const saved=h('optgroup',{label:'Saved poses'});kind.append(saved);kind.value='move:wave'
-  const side=h('select',{'aria-label':localeMessage('Hand')},options([['left','Left hand'],['right','Right hand']]))
+  const kind=h('select',{'aria-label':localeMessage('Choose a move')},h('optgroup',{label:localeMessage('Moves')},options(stageMoves.map(k=>['move:'+k,words(k)]))),
+    h('optgroup',{label:localeMessage('Body')},options([...Object.keys(raw),'joint'].map(k=>[k,k==='joint'?localeMessage('Bend a joint'):words(k)]))))
+  const saved=h('optgroup',{label:localeMessage('Saved poses')});kind.append(saved);kind.value='move:wave'
+  const side=h('select',{'aria-label':localeMessage('Hand')},options([['left',localeMessage('Left hand')],['right',localeMessage('Right hand')]]))
   const joint=h('select',{'aria-label':localeMessage('Joint')},options(Object.keys(jointLimits).map(k=>[k,words(k)])))
   const amount=h('input',{type:'range','aria-label':localeMessage('Amount')}),measure=h('b'),scale=row(amount,measure)
   function update(){
@@ -230,7 +230,8 @@ function composer(c,app,draft,command){
     draft.steps.push(item);redraw();list.scrollTop=list.scrollHeight
   }
   const nameField=type=>{
-    const n=h('input',{placeholder:type+' name',maxLength:40,'aria-label':type+' name',value:draft[type]||''})
+    const label=localeMessage(type==='Pose'?'Pose name':'Routine name')
+    const n=h('input',{placeholder:label,maxLength:40,'aria-label':label,value:draft[type]||''})
     n.oninput=()=>{draft[type]=n.value}
     n.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();n.nextElementSibling.click()}}
     return n
@@ -238,13 +239,13 @@ function composer(c,app,draft,command){
   const poseName=nameField('Pose'),routineName=nameField('Routine')
   const store=(type,input,data={})=>{
     const name=input.value.trim()
-    if(!name){app.toast('Give the '+type.toLowerCase()+' a name first.');input.focus();return}
-    if((type==='Pose'?poses():routines()).includes(name)&&!confirm('Replace “'+name+'”?'))return
+    if(!name){app.toast(localeMessage(type==='Pose'?'Give the pose a name first.':'Give the routine a name first.'));input.focus();return}
+    if((type==='Pose'?poses():routines()).includes(name)&&!confirm(localeMessage('Replace “{name}”?',{name})))return
     command('save'+type,{name,...data})
   }
   const shelf=(type,read)=>c.list(()=>read().map(name=>h('li',null,h('div',null,name),
-    small('play',()=>command(type.toLowerCase(),{name}),'Play '+name),
-    small('close',()=>{if(confirm('Delete “'+name+'”?'))command('delete'+type,{name})},'Delete '+name))),()=>JSON.stringify(read()))
+    small('play',()=>command(type.toLowerCase(),{name}),localeMessage('Play {name}',{name})),
+    small('close',()=>{if(confirm(localeMessage('Delete “{name}”?',{name})))command('delete'+type,{name})},localeMessage('Delete {name}',{name})))),()=>JSON.stringify(read()))
   redraw()
   const poseRow=row(poseName,button(localeMessage('Save pose'),()=>store('Pose',poseName)))
   return [
@@ -259,11 +260,11 @@ function scenery(c,app,stage,set){
   const link=note(localeMessage('Local stage link'))
   const copy=button(localeMessage('Copy link'),()=>app.copyStream({cam:'stage'}))
   c.bind(()=>{copy.disabled=!app.status()?.liveUrl})
-  const backdrops=[['dusk','Sunset'],['tide','Moonlight'],['open','Open air']]
+  const backdrops=[['dusk',localeMessage('Sunset')],['tide',localeMessage('Moonlight')],['open',localeMessage('Open air')]]
   const looks=backdrops.map(([id,label])=>button(label,()=>set({backdrop:id}),'',{value:id}))
   c.bind(()=>{for(const b of looks)b.setAttribute('aria-pressed',b.value===stage().backdrop)})
   return [
-    group(localeMessage('Stream camera'),c.segments([['full','Full body'],['close','Close-up'],['orbit','Slow orbit']],
+    group(localeMessage('Stream camera'),c.segments([['full',localeMessage('Full body')],['close',localeMessage('Close-up')],['orbit',localeMessage('Slow orbit')]],
       ()=>stage().camera,v=>{set({camera:v});app.look('Stage')},'Stage camera'),
       row(link,copy),note(localeMessage('Use this OBS Browser source at 1920 × 1080 or 1080 × 1920. The camera follows your choice.'))),
     group(localeMessage('Backdrop'),h('div.stage-looks',{role:'group','aria-label':localeMessage('Backdrop')},looks),
@@ -295,7 +296,7 @@ function audience(c,app){
   const finish=button(localeMessage('Finish'),()=>command('finish',{id:current()?.id})),clear=sure(localeMessage('Clear queue'),()=>command('clear'))
   const vote=button(localeMessage('Broadcast vote'),()=>command('poll',{ids:queue().slice(0,3).map(q=>q.id)}),'main'),close=button(localeMessage('Pick winner'),()=>command('close'))
   const cancel=button(localeMessage('Cancel vote'),()=>command('cancel'),'quiet'),remaining=h('span')
-  const summary=q=>cap(q.who)+' · '+q.user+' · '+(q.mode==='order'?'Order':'Ask')
+  const summary=q=>localeMessage('{who} · {user} · {mode}',{who:cap(q.who),user:q.user,mode:localeMessage(q.mode==='order'?'Order':'Ask')})
   const choices=c.list(()=>poll()?.options.map((q,i)=>h('li',null,
     h('b',null,i+1),h('div',null,q.text,h('small',null,summary(q))),h('b',null,q.votes))),()=>JSON.stringify(poll()?.options))
   const waiting=c.list(()=>{
@@ -308,24 +309,24 @@ function audience(c,app){
       }
       return h('li.stage-request',null,h('div',null,q.text,h('small',null,summary(q))),
         locked.has(q.id)?h('small',null,localeMessage('In vote')):row(
-          action('play','play','Play this wish',!enabled()||!!current()),
-          action('up','up','Earlier',!i||locked.has(rows[i-1]?.id)),
-          action('down','down','Later',i===rows.length-1||locked.has(rows[i+1]?.id)),
-          action('close','drop','Remove this wish')))
+          action('play','play',localeMessage('Play this wish'),!enabled()||!!current()),
+          action('up','up',localeMessage('Earlier'),!i||locked.has(rows[i-1]?.id)),
+          action('down','down',localeMessage('Later'),i===rows.length-1||locked.has(rows[i+1]?.id)),
+          action('close','drop',localeMessage('Remove this wish'))))
     })
   },()=>JSON.stringify([enabled(),!!current(),queue(),poll()?.options.map(q=>q.id)]))
   c.bind(()=>{
     const s=read(),q=current(),round=poll(),count=queue().length
-    text(counter,count+' waiting')
+    text(counter,localeMessage('{count} waiting',{count}))
     const feedback=app.room.h.stage?.failure||(s.waiting&&!q?s.waiting:s.notice)
     notice.hidden=!feedback;text(notice,feedback||'')
     headline.hidden=finish.hidden=!q
-    if(q)text(headline,summary(q)+'\n'+q.text+(s.waiting?'\n'+s.waiting:q.pending?'\nWaiting for delivery…':''))
+    if(q)text(headline,[summary(q),q.text,s.waiting|| (s.pending?localeMessage('Waiting for delivery…'):'')].filter(Boolean).join('\n'))
     vote.hidden=!!round;vote.disabled=!enabled()||count<2
     close.hidden=cancel.hidden=choices.hidden=!round;clear.disabled=!count
-    text(remaining,round?Math.ceil(round.left)+' s left':'')
+    text(remaining,round?localeMessage('{seconds} s left',{seconds:Math.ceil(round.left)}):'')
     const n=s.counts||{}
-    text(stats,(n.blocked||0)+' blocked · '+(n.cooldown||0)+' too soon · '+(n.full||0)+' over limit')
+    text(stats,localeMessage('{blocked} blocked · {early} too soon · {full} over limit',{blocked:n.blocked||0,early:n.cooldown||0,full:n.full||0}))
   })
   const user=h('input',{value:'Test viewer',maxLength:25,'aria-label':localeMessage('Test viewer name')})
   const msg=h('input',{placeholder:'!leo wave',maxLength:240,'aria-label':localeMessage('Test chat message'),autocomplete:'off'})
@@ -336,7 +337,7 @@ function audience(c,app){
     const sample=msg.value.trim();buttonTry.disabled=true
     try{
       const data=await app.room.api('try',{user:user.value.trim()||'Test viewer',text:sample})
-      text(result,data.result||'No stage command found.')
+      text(result,data.result||localeMessage('No stage command found.'))
       if(msg.value.trim()===sample)msg.select()
       await app.poll()
     }catch(e){text(result,e.message)}
@@ -344,14 +345,14 @@ function audience(c,app){
   }
   const number=(key,title,min,max)=>c.line(title,()=>read()[key],v=>{
     if(v.trim()&&Number.isInteger(+v)&&v>=min&&v<=max)command('set',{[key]:+v})
-    else app.toast('Choose a whole number from '+min+' to '+max+'.')
+    else app.toast(localeMessage('Choose a whole number from {min} to {max}.',{min,max}))
   },{type:'number',min,max,step:1})
   const modes=['wave','spin','dance','bow','clap','free'].map(kind=>
-    row(h('span.grow',null,kind==='free'?'Free text':cap(kind)),c.segments([['ask','Ask'],['order','Order']],
-      ()=>read().modes?.[kind],mode=>command('mode',{kind,mode}),kind+' requests')))
+    row(h('span.grow',null,kind==='free'?localeMessage('Free text'):cap(kind)),c.segments([['ask',localeMessage('Ask')],['order',localeMessage('Order')]],
+      ()=>read().modes?.[kind],mode=>command('mode',{kind,mode}),localeMessage('{kind} requests',{kind:cap(kind)}))))
   return [
     group(['Viewer requests',counter],c.toggle(localeMessage('Accept stage commands'),enabled,enabled=>command('set',{enabled}),
-      'Twitch, YouTube and local tests share this queue. Turning it off pauses the queue and ends the current card.'),
+      localeMessage('Twitch, YouTube and local tests share this queue. Turning it off pauses the queue and ends the current card.')),
       notice,headline,box(finish,clear),waiting),
     group(['Audience vote',remaining],choices,box(vote,close,cancel),
       note(localeMessage('Review the first two or three wishes. Opening a vote puts them on stream, including free text. Viewers type 1, 2 or 3. The winner goes first.'))),
@@ -359,8 +360,8 @@ function audience(c,app){
       note(localeMessage('Try !leo wave, !nia spin, !both dance or !leo act like a robot. A test can appear on stream.'))),
     group(localeMessage('Who decides?'),note(localeMessage('Ask lets them choose. Order requires the act. They invent their own performance for free text.')),modes,
       c.toggle(localeMessage('Auto-play short commands'),()=>read().auto,auto=>command('set',{auto}),
-        'One at a time, 30 seconds apart. Free text always waits for Play.')),
-    group(localeMessage('Limits'),h('div.two',null,number('cooldown','Cooldown (s)',0,300),number('limit','Per viewer',1,5)),number('seconds','Vote duration (s)',10,120),stats)
+        localeMessage('One at a time, 30 seconds apart. Free text always waits for Play.'))),
+    group(localeMessage('Limits'),h('div.two',null,number('cooldown',localeMessage('Cooldown (s)'),0,300),number('limit',localeMessage('Per viewer'),1,5)),number('seconds',localeMessage('Vote duration (s)'),10,120),stats)
   ]
 }
 
@@ -374,25 +375,25 @@ export function stagePanel(c,app){
   const arm=button(localeMessage('Enable controls'),()=>direct.enable(),'main')
   const direct=directControls(app,root,()=>draft.who,v=>{
     if(v!==undefined){
-      active=v;arm.setAttribute('aria-pressed',v);text(arm,v?'Stop controls':'Enable controls')
+      active=v;arm.setAttribute('aria-pressed',v);text(arm,localeMessage(v?'Stop controls':'Enable controls'))
     }
     return active
   },padState)
   c.onClose?.(()=>{if(active)direct.disable()})
   const select=n=>{if(draft.who!==n)direct.disable();draft.who=n;app.refresh()}
   const bring=who=>{direct.disable();select(who);command('bring');app.look('Stage')}
-  const preview=button([icon('eye'),'Preview'],()=>{direct.disable();app.look(app.view==='Stage'?'Orbit':'Stage')},'bare',
+  const preview=button([icon('eye'),localeMessage('Preview')],()=>{direct.disable();app.look(app.view==='Stage'?'Orbit':'Stage')},'bare',
     {title:localeMessage('Toggle between the Stage camera and the free studio view')})
   const start=button(localeMessage('Open stage'),()=>{set({active:true});app.look('Stage')},'main')
-  const close=sure(localeMessage('Close stage'),()=>{direct.disable();set({active:false});if(app.view==='Stage')app.look('Orbit')},'Release both?')
+  const close=sure(localeMessage('Close stage'),()=>{direct.disable();set({active:false});if(app.view==='Stage')app.look('Orbit')},localeMessage('Release both?'))
   const heading=h('h2',null,localeMessage('Stage'),h('span.grow'),preview,start,close)
   const cards=cast.map(n=>{
     const state=h('small'),b=button([h('b',null,h('i'),n),state],()=>select(n),'',{value:n,style:{'--who':app.tone(n)}})
     c.bind(()=>{
       const p=person(n)
       b.disabled=!room.s.people?.[n];b.setAttribute('aria-pressed',draft.who==='both'||draft.who===n)
-      const what=p.frozen?'Frozen':p.pull?words(p.pull):p.mirror?'Mirrors '+p.mirror:p.move||(!p.on?'Off stage':'On stage')
-      text(state,what+(p.keep?' · Kept':''))
+      const what=p.frozen?localeMessage('Frozen'):p.pull?words(p.pull):p.mirror?localeMessage('Mirrors {name}',{name:p.mirror}):p.move||(!p.on?localeMessage('Off stage'):localeMessage('On stage'))
+      text(state,p.keep?localeMessage('{status} · Kept',{status:what}):what)
     })
     return b
   })
@@ -403,7 +404,7 @@ export function stagePanel(c,app){
     {title:localeMessage('End all stage overrides and let the selection leave')})
   const limits=note(),override=h('span.stage-override',null,localeMessage('Host override'))
   const targets=group(null,
-    box(...['Leo','Nia','both'].map(n=>button('Bring '+n,()=>bring(n),'',{'aria-label':'Bring '+n+' on stage'}))),
+    box(...[['Leo','Bring Leo','Bring Leo on stage'],['Nia','Bring Nia','Bring Nia on stage'],['both','Bring both','Bring both on stage']].map(([n,label,aria])=>button(localeMessage(label),()=>bring(n),'',{'aria-label':localeMessage(aria)}))),
     h('div.stage-cast',{role:'group','aria-label':localeMessage('Who to control')},cards,both),box(keep,release),limits)
   const freeze=button(localeMessage('Freeze'),()=>direct.freeze()),thaw=button(localeMessage('Unfreeze'),()=>{direct.stop();command('thaw')},'',
     {title:localeMessage('End the pose, move or mirror. Keep here stays on.')})
@@ -415,8 +416,8 @@ export function stagePanel(c,app){
   const mirrorGroup=group(localeMessage('Mirror a partner'),
     box(button(localeMessage('Leo follows Nia'),()=>mirror('Leo')),button(localeMessage('Nia follows Leo'),()=>mirror('Nia'))),
     note(localeMessage('Unfreeze stops mirroring. Residents can still think and speak while you control their bodies.')))
-  const speed=group(localeMessage('Slow motion'),c.segments([[1,'Normal'],[.5,'½ speed'],[.25,'¼ speed']],
-    ()=>stage().speed,v=>set({speed:v}),'Stage speed'),note(localeMessage('Slows the whole world and the beat while the stage is open. Voices and thoughts keep their own pace.')))
+  const speed=group(localeMessage('Slow motion'),c.segments([[1,localeMessage('Normal')],[.5,localeMessage('½ speed')],[.25,localeMessage('¼ speed')]],
+    ()=>stage().speed,v=>set({speed:v}),localeMessage('Stage speed')),note(localeMessage('Slows the whole world and the beat while the stage is open. Voices and thoughts keep their own pace.')))
   const panes={
     direct:h('div',null,control,mirrorGroup,speed),
     moves:h('div',null,composer(c,app,draft,command)),
@@ -429,7 +430,7 @@ export function stagePanel(c,app){
     for(const [key,node] of Object.entries(panes))node.hidden=id!==key
     targets.hidden=id!=='direct'&&id!=='moves'
   }
-  const tabs=c.segments([['direct','Direct'],['moves','Moves'],['set','Set'],['chat','Viewers']],()=>draft.tab,show,'Stage controls')
+  const tabs=c.segments([['direct',localeMessage('Direct')],['moves',localeMessage('Moves')],['set',localeMessage('Set')],['chat',localeMessage('Viewers')]],()=>draft.tab,show,localeMessage('Stage controls'))
   c.bind(()=>{
     const on=!!stage().active,selected=names(draft.who).map(person)
     start.hidden=on;close.hidden=!on

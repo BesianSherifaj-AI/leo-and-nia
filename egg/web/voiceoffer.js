@@ -36,7 +36,7 @@ export function voiceOffer(info,room,toast){
     // Over the world, never over the tools. The host can keep working and decide later.
     ;(document.getElementById('stage')||document.body).append(dialog)
   }
-  const install=button(busy?'Preparing voices…':remote?'Download '+mb(remote):'Install local voices',async()=>{
+  const install=button(busy?msg('Preparing voices…'):remote?msg('Download {size}',{size:mb(remote)}):msg('Install local voices'),async()=>{
     install.disabled=true
     try{voiceOffer(await room.api('voice-install',{token:info.token}),room,toast)}
     catch(e){install.disabled=false;toast(e.message)}
@@ -45,10 +45,10 @@ export function voiceOffer(info,room,toast){
     files.map(f=>h('p.note',{style:{'overflow-wrap':'anywhere','margin-top':'9px'}},h('strong',null,f.name+' · '+mb(f.bytes)),h('br'),f.source)))
   dialog.replaceChildren(h('form',{method:'dialog'},h('h2',{id:'voices-title',tabindex:-1,autofocus:true,style:{outline:'none'}},msg('Natural voices')),
     h('p',null,msg('English and Albanian speech runs on this PC. Windows voices remain available.')),
-    total>0&&h('p',null,mb(total)+' from '+[...new Set(files.map(f=>f.local?'this PC':new URL(f.source).hostname))].join(' and ')+'. Allow 800 MB on disk.'),
+    total>0&&h('p',null,msg('{size} from {sources}. Allow 800 MB on disk.',{size:mb(total),sources:[...new Set(files.map(f=>f.local?String(msg('this PC')):new URL(f.source).hostname))].join(' and ')})),
     total>0&&sources,info.error&&h('p',{role:'alert'},info.error),
     busy&&progress?.name&&h('p',{class:'note'},progress.name+' · '+mb(progress.done)+' / '+mb(progress.size),
       h('progress',{max:Math.max(1,progress.size),value:progress.done,style:{display:'block',width:'100%'}})),
-    h('div.row',{style:{'flex-wrap':'wrap'}},button(busy?'Hide':'Keep Windows voices',later,'quiet'),h('span.grow'),info.needed&&install)))
+    h('div.row',{style:{'flex-wrap':'wrap'}},button(busy?msg('Hide'):msg('Keep Windows voices'),later,'quiet'),h('span.grow'),info.needed&&install)))
   if(!dialog.open)dialog.show()
 }

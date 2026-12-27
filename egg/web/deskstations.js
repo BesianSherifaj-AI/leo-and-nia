@@ -118,7 +118,7 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
   }
   async function run(n,answer,valid){
     const pc=seatPC(s.people[n]||{})
-    if(!pc)return desktop.run(n,answer.steps)
+    if(!pc){await desktop.run(n,answer.steps);return}
     if(!valid()||!current(n,pc))return
     const {do:screen,steps=[]}=answer
     if(screen==='egg'){
@@ -141,10 +141,12 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
       changed?.()
     }
     if(!valid()||!steps.length)return
-    const prior=[]
-    let batch=[]
-    const record=async rows=>{
-      const result=await desktop.run(n,rows)
+    const prior=[],rows=[]
+    let batch=[],ok=true
+    const record=async part=>{
+      const result=await desktop.run(n,part)
+      rows.push(...desktop.takeRows?.(n)||[])
+      if(!result.ok)ok=false
       if(!valid())return false
       const view=await read(n)
       if(view?.linux?.text)prior.push(view.linux.text)
@@ -159,16 +161,17 @@ export function deskScreens(s,desktop,{openApp,meter,changed}){
         }
         if(!valid())return
         const reason=meter(n,step.op)
-        if(reason){prior.push(reason);break}
+        if(reason){prior.push(reason);rows.push({text:step.op+' '+(step.words||step.url||''),told:reason});ok=false;break}
       }
       batch.push(step)
       // The next metered step pays only if the preceding one reached the bridge.
     }
     if(valid()&&batch.length){
       if(prior.length)await record(batch)
-      else {await desktop.run(n,batch);return}
+      else{const {ok}=await desktop.run(n,batch);return {ok,rows:desktop.takeRows?.(n)||[]}}
     }
     if(valid()&&prior.length)remember(n,prior.reverse().join('\n').slice(0,12000))
+    return {ok,rows}
   }
   return {context,run,forget:n=>receipts.delete(n)}
 }

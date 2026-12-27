@@ -9,7 +9,10 @@ function garage(room){
   const title=document.createElement('h2');localize(title,msg('Vehicles and roads'));form.append(title)
   function input(label,type,initial){
     const l=document.createElement('label'),e=document.createElement(type==='select'?'select':'input')
-    if(type==='select')for(const v of initial)e.add(new Option(v,v))
+    if(type==='select')for(const v of initial){
+      const roadLabels={custom:'Custom',street:'Street',path:'Path',parking:'Parking',crossing:'Crossing',lamp:'Lamp',sign:'Sign',circuit:'Circuit',ring:'Ring'}
+      e.add(new Option(roadLabels[v]?msg(roadLabels[v]):v,v))
+    }
     else{e.type=type;e.value=initial}
     l.append(localize(document.createTextNode(''),msg(label)),' ',e);form.append(l,document.createElement('br'));return e
   }
@@ -40,7 +43,7 @@ export function carKey(e,room,toast){
   if(e.code==='KeyG'){garage(room);return true}
   const t=room.s.things?.find(t=>t.vehicle&&t.id===room.s.people?.You?.ride)
   if(!t)return false
-  if(e.code==='KeyC'){mode=(mode+1)%3;toast(msg(['Chase camera','Driver view','Free orbit ? Q/E, Page Up/Down, ?/+'][mode]));return true}
+  if(e.code==='KeyC'){mode=(mode+1)%3;toast([msg('Chase camera'),msg('Driver view'),msg('Free orbit · Q/E, Page Up/Down, −/+')][mode]);return true}
   if(e.code==='KeyX'){room.send('body','off');return true}
   if(commands[e.code]){room.send('car',commands[e.code]);return true}
   return false

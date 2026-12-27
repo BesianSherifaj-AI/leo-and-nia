@@ -165,7 +165,7 @@ function crew(){
     if(r.tone!==app.tone(n)){r.tone=app.tone(n);r.b.style.setProperty('--who',r.tone)}
     pressed(r.b,app.who===n);const thinking=!!m.thinking;if(r.face.classList.contains('think')!==thinking)r.face.classList.toggle('think',thinking)
     pressed(r.follow,view==='Orbit'&&scene.following===n);pressed(r.eyes,view===n)
-    text(r.jobs,open?open+' ›':'›');if(r.open!==open){r.open=open;r.jobs.title=open?open+' on the list':'Inspect '+n}
+    text(r.jobs,open?msg('{count} ›',{count:open}):'›');if(r.open!==open){r.open=open;localize(r.jobs,open?msg('{count} on the list',{count:open}):msg('Inspect {name}',{name:n}),'title')}
     text(r.what,d?.title||m.label||msg('Free'))
     const energy=Number.isFinite(m.mood?.energy)?Math.round(m.mood.energy):null,focus=Number.isFinite(m.mood?.focus)?Math.round(m.mood.focus):null,feeling=h_[n]?.feeling||m.feeling||''
     if(r.energyValue!==energy||r.focusValue!==focus||r.feeling!==feeling){
@@ -188,7 +188,7 @@ function crew(){
 }
 function joinBox(){
   const name=h('input',{maxLength:16,placeholder:msg('Leave empty for a surprise')}),persona=h('textarea',{rows:3,maxLength:400,placeholder:msg('You are curious and a bit clumsy. You love machines.')}),many=h('input',{type:'number',min:1,max:28,value:1}),where=h('select',null,h('option',{value:''},msg('By the door')),h('option',{value:'view'},msg('Where I am looking')))
-  const go=h('form',{method:'dialog'},h('h2',null,msg('Who moves in?')),h('div.two',null,field(msg('Name'),name),field(msg('How many'),many)),field(msg('Personality'),persona,'Empty means one of the ready characters. Looks and voice can be changed afterwards.'),field(msg('Where'),where),h('div.row',null,h('span.grow'),button(msg('Cancel'),()=>$('join-box').close(),'quiet'),h('button.main',null,msg('Add'))))
+  const go=h('form',{method:'dialog'},h('h2',null,msg('Who moves in?')),h('div.two',null,field(msg('Name'),name),field(msg('How many'),many)),field(msg('Personality'),persona,msg('Empty means one of the ready characters. Looks and voice can be changed afterwards.')),field(msg('Where'),where),h('div.row',null,h('span.grow'),button(msg('Cancel'),()=>$('join-box').close(),'quiet'),h('button.main',null,msg('Add'))))
   go.onsubmit=e=>{e.preventDefault();room.send('resident','add',{name:name.value.trim()||undefined,persona:persona.value.trim()||undefined,count:Number(many.value)||1,at:where.value?{x:scene.focus.x,z:scene.focus.z}:undefined});$('join-box').close()}
   $('join-box').replaceChildren(go);$('join-box').showModal();name.focus()
 }
@@ -260,12 +260,13 @@ function choose(id){
   if(id==='build'&&current!=='build')show('build')
   app.arm({kind:app.tool.kind===id&&id!=='select'?'select':id})
 }
-const faceWord={away:'away from you',right:'to the right',towards:'towards you',left:'to the left',up:'up',down:'down'}
+const faceWord={away:msg('away from you'),right:msg('to the right'),towards:msg('towards you'),left:msg('to the left'),up:msg('up'),down:msg('down')}
 function hint(more){
   const t=app.tool,b=app.brush,n=cap(blockLabel(b.block))
-  const line=(more??({build:b.shape==='box'?(b.corner?'Now click the opposite corner. Esc starts again.':'Click the first corner of the box of '+n+'.'):n+(kinds[b.block]?.dir?', facing '+faceWord[b.face]+' (R turns it)':'')+'. Click to place, right-click to take away.',dig:b.shape==='box'?(b.corner?'Now click the opposite corner.':'Click the first corner of what should go.'):'Click a block or a gadget to take it away.',
-    move:'Click somebody or something to pick it up.',use:'Click a switch, a door or a gadget.',stamp:cap(t.name||'')+': click where it should stand.',spawn:(gadgets[t.name]?.name||'')+': click where it should appear.',carry:t.what&&'Click where '+(t.what.kind==='resident'?t.what.id:t.what.kind==='thing'?room.s.things?.find(q=>q.id===t.what.id)?.name||'it':nameOf(t.what.id))+' should go.',
-    send:t.who+' walks to where you click.',flag:'Click where the flag should stand.',form:'Click where the '+app.form.shape+' should stand. Hold Shift for exact places. Right-click takes a shape away.'})[t.kind])||''
+  const carry=t.what&&(t.what.kind==='resident'?t.what.id:t.what.kind==='thing'?room.s.things?.find(q=>q.id===t.what.id)?.name||'it':nameOf(t.what.id))
+  const line=(more??({build:b.shape==='box'?(b.corner?msg('Now click the opposite corner. Esc starts again.'):msg('Click the first corner of the box of {name}.',{name:n})):kinds[b.block]?.dir?msg('{name}, facing {direction}. Click to place, right-click to take away.',{name:n,direction:faceWord[b.face]}):msg('{name}. Click to place, right-click to take away.',{name:n}),dig:b.shape==='box'?(b.corner?msg('Now click the opposite corner.'):msg('Click the first corner of what should go.')):msg('Click a block or a gadget to take it away.'),
+    move:msg('Click somebody or something to pick it up.'),use:msg('Click a switch, a door or a gadget.'),stamp:msg('Place {name} by clicking where it should stand.',{name:cap(t.name||'')}),spawn:msg('Place {name} by clicking where it should appear.',{name:gadgets[t.name]?.name||''}),carry:carry&&msg('Click where {name} should go.',{name:carry}),
+    send:msg('{name} walks to where you click.',{name:t.who}),flag:msg('Click where the flag should stand.'),form:msg('Click where the {shape} should stand. Hold Shift for exact places. Right-click takes a shape away.',{shape:app.form.shape})})[t.kind])||''
   text($('hint'),line);$('hint').hidden=!line
 }
 const facing=()=>{
@@ -435,7 +436,7 @@ async function poll(){
   const key=panelStatus(status),panelsChanged=key!==lastPanelStatus;lastPanelStatus=key
   voiceOffer(status.voiceSetup,room,toast)
   const m=status.memory
-  if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),'none')
+  if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),msg('none'))
   meter('ram',m.ram,m.ramLimit)
   if(!loading){
     const title=status.detail,dot=$('mind').firstElementChild,cls='dot '+(status.ready?'on':'off')
@@ -573,7 +574,7 @@ function frame(now){
   if(draw){scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),Math.min(.1,(now-lastPicture)/1000));lastPicture=now}
   else if(asleep){scene.render(s,lens,0);lastPicture=now}
   if(draw&&!covered&&(room.h.hud||!$('hud').hidden))hud.update(view,room.h.hud,s)
-  const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
+  const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?msg('{name}, field {fov}',{name:s.scope.name,fov:field_(s.scope.fov)}):msg('Field {fov}',{fov:field_(s.scope.fov)}))
   if(draw&&!covered)preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}

@@ -466,7 +466,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                       and linux.get("installed") is not False and linux.get("hasPassword") is True
                       and c["name"].lower() == linux.get("pc"))
         fields.update(do=one(list(dict.fromkeys([*fields["do"]["enum"], *ability_computer.SCREEN_ACTIONS, "pc"]))),
-                      steps=ability_computer.steps_schema(credential=credential))
+                      steps=ability_computer.steps_schema(credential=credential), then=one(["keep going", "finished"]))
         if linux.get("installed") is not False and linux.get("input") != "linux":
             task += ('\n' + ability_computer.LINUX_FROM_EGG +
                      '\nWhen Linux is installed, open app terminal, browser or files-of-linux opens its Linux app. Egg files remain in the files app.')
@@ -638,12 +638,12 @@ def turn(kind, c, voice, ask, said, identity=""):
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
         if "linux" in actions:
-            ways.append((("do", "steps"), {**plain, "do": one(["linux"]), "steps": fields["steps"]}))
+            ways.append((("do", "steps"), {**plain, "do": one(["linux"]), "steps": fields["steps"], "then": fields["then"]}))
             ways.append((("do",), {**plain, "do": one(["linux"])}))
         if "egg" in actions:
             ways.append((("do",), {**plain, "do": one(["egg"])}))
         if "pc" in actions:
-            ways.append((("do", "steps"), {**plain, "do": one(["pc"]), "steps": fields["steps"]}))
+            ways.append((("do", "steps"), {**plain, "do": one(["pc"]), "steps": fields["steps"], "then": fields["then"]}))
         if "replace" in actions and v2:
             # Bind both pieces to a single edit. The underlying editor still
             # requires the resident's exact old text to occur just once.
@@ -807,7 +807,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             if "stop" in fields["kind"]["enum"]:
                 text += ('\nThe work in progress has already started. {"kind":"stop"} cancels it immediately. '
                          'start opens a new activity.')
-            if c.get("animals"):
+            if c.get("animals") or c.get("animalsElsewhere"):
                 text += ("\nUse the animal step for direct interaction. Its action selects what happens. "
                          "feed uses food in hand. call only asks the animal to come.")
             if str(c.get("language", "")).casefold() in ("albanian", "shqip", "sq"):

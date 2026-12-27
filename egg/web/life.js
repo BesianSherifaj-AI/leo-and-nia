@@ -7,7 +7,7 @@ import {spend,refund,restoreFocus,powerFacts,refusal} from './powers.js'
 // engine. The scripted demo with its built-in library runs only when the host picks
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
-import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar} from './agenda.js'
+import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar,noteSteps} from './agenda.js'
 import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
@@ -158,7 +158,7 @@ const roomView=new Set(['choose','look','hear','act','site'])
 
 export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={}
-  const pcs=deskDecisions(),atDesk=(n,fn)=>desktop?withDesk(s,deskPC(s,n),fn):fn()
+  const linuxDone=new WeakMap(),pcs=deskDecisions(),atDesk=(n,fn)=>desktop?withDesk(s,deskPC(s,n),fn):fn()
   const screens=desktop&&deskScreens(s,desktop,{
     changed,
     openApp:(n,pc,app)=>withDesk(s,pc,()=>openApp(s,n,app)),
@@ -743,6 +743,12 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!mode&&kind==='stroke')checkMarks(r,n)
       if(!mode)stream?.finish(r)
       const issues=applyAttention(s,n,r.edits||[],c.attention,enqueue)
+      // A timing without a person or a clock time has nothing to wait for. They hear what became of it.
+      const loose=(r.steps||[]).filter(q=>q.untimed).map(q=>{const t=q.untimed;delete q.untimed;return t})
+      if(loose.length){
+        const told='The timing “'+plain_(loose[0]).slice(0,60)+'” names no person and no clock time, so your steps go in order without waiting.'
+        if(work)(work.log??=[]).push(told);else issues.push(told)
+      }
       if(r.cut){
         const receipt='Received '+r.cut.count+' complete '+r.cut.field+'. The rest was cut.'+
           (r.problem?' Nothing submitted. '+r.problem:' Check the results before continuing.')
@@ -1089,15 +1095,20 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         s.heavy++
       }]
     },
-    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
+    code:(n,a)=>[atDesk(n,()=>({app:activeApp(s),typed:typedSoFar(a),linuxDone:typedSoFar({did:linuxDone.get(a)},true),monitor:programInfo(s),program:a.program||'',file:a.name||'',files:Object.keys(s.files||{}).slice(-24).join(', '),chips:chipsOf(s).map(c=>c.name)})),r=>{
       if(['pc','linux','egg'].includes(r.do)){
         if(!screens)throw Error('Linux computers are unavailable.')
-        const stamp=epoch[n],decision={do:r.do,steps:r.steps,linuxApp:r.linuxApp}
+        // Finished beside steps is a promise about their result. It counts once they succeeded.
+        const stamp=epoch[n],closes=r.then==='finished'&&!!r.steps?.length,decision={do:r.do,steps:r.steps,linuxApp:r.linuxApp}
         const valid=()=>stamp===epoch[n]&&s.minds[n]?.doing===a
-        delete r.steps
+        delete r.steps;delete r.then
         a.pending=true
         Promise.resolve().then(()=>{
           if(valid())return screens.run(n,decision,valid)
+        }).then(done=>{
+          if(!valid()||!done)return
+          noteSteps(linuxDone,a,pcs.clean(n,done.rows||[]))
+          if(closes&&done.ok)a.then='finished'
         }).catch(()=>{
           if(valid())s.minds[n].error='Computer steps interrupted.'
         }).finally(()=>{

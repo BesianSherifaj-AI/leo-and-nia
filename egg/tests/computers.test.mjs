@@ -462,6 +462,36 @@ test('a computer step selects Linux during boarding and the first command sees t
   assert.equal(copy.pcs.nia.input,'egg')
 })
 
+test('a Linux task remembers its steps and closes when they succeeded, never when they failed',async t=>{
+  const asked={Leo:[],Nia:[]},codes={Leo:[0],Nia:[1,0]}
+  const {s,calls,desktop}=computerRig(t,({op,pc})=>{
+    if(op==='context')return {ok:true,state:'on',installed:true}
+    if(op==='run'){const code=codes[pc==='leo'?'Leo':'Nia'].shift();return code?{ok:false,why:'Command not found.'}:{ok:true,done:true,code:0,text:'fixture ~ $ echo hi\nhi'}}
+  })
+  s.pcs.nia.layout={x:-3.4,z:2.7}
+  seat(s,'Leo','computer');seat(s,'Nia','nia computer');settle(s);s.settings={auto:false}
+  for(const pc of ['leo','nia'])desktop.switchInput(pc,'linux')
+  const life=createLife(s,{desktop,ready:()=>true,model:()=>({sees:false}),engaged:()=>false,changed(){},
+    async brain(kind,context){
+      if(kind!=='code')return {}
+      asked[context.name].push(context)
+      return {do:'linux',steps:[{op:'run',command:'echo hi'}],then:'finished'}
+    }})
+  for(const name of ['Leo','Nia'])life.direct(name,{kind:'computer',host:true,data:{idea:'Say hi',deskScreen:'linux'}})
+  const tasks={Leo:s.minds.Leo.doing,Nia:s.minds.Nia.doing}
+  for(let i=0;i<900&&['Leo','Nia'].some(n=>s.minds[n].doing===tasks[n]);i++){
+    tick(s,.05);life.step()
+    await new Promise(setImmediate)
+  }
+  assert.equal(asked.Leo.length,1,'one successful batch is enough')
+  assert.equal(asked.Nia.length,2,'a failed batch asks again')
+  assert.deepEqual(asked.Nia[0].linuxDone,[])
+  assert.deepEqual(asked.Nia[1].linuxDone,['run echo hi → Step 1 failed. Command not found.'])
+  assert.notEqual(s.minds.Leo.doing,tasks.Leo);assert.notEqual(s.minds.Nia.doing,tasks.Nia)
+  assert.equal(calls.filter(c=>c.op==='run').length,3)
+  assert.ok(!JSON.stringify(s).includes('Command not found.'),'the receipt stays outside the save')
+})
+
 test('a focus shortfall stops the web step and later steps after preserving earlier output',async t=>{
   const {s,calls,desktop}=computerRig(t,({op})=>{
     if(op==='context')return {ok:true,state:'on',installed:true}
