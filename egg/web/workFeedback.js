@@ -112,7 +112,7 @@ export const unmade={
   stroke:'Nothing was drawn. The sheet looks as it did before. Marks come only from strokes.',
   phrase:'No music was written or played.',
   blocks:'No blocks were placed.',
-  site:'Nothing was built or removed.',
+  site:'Nothing was built or removed. A note opens no help page, {"wait":"help power"} does.',
   moves:'You did not move.',
   code:'Nothing ran, and no part was changed.',
   invent:'No gadget was made.',
