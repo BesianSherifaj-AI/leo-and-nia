@@ -4,6 +4,10 @@ import {feelIt} from './senses.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const kinds=new Set(['hen','cock','dog','cat','bird','fish','beetle','worm','butterfly'])
+const groundKinds=new Set(['hen','cock','dog','cat','bird'])
+const fetchItems=new Set(['ball','football','apple','orange']),catItems=new Set(['ball','football','apple','orange']),playItems=new Set(['ball','football'])
+const seedItems=new Set(['seed','grain','apple','orange']),fishItems=new Set(['crumb','grain','apple','orange'])
+const pantryItems=new Set(['apple','orange','egg','grain','seed','crumb','fishfood'])
 const touchActions=new Set(['pet','feed','praise','play','lead'])
 const foodFor={hen:['grain','corn','beetle','worm','butterfly'],cock:['grain','corn','beetle','worm','butterfly'],dog:['apple','orange','egg'],cat:['fishfood','fish','apple','egg'],bird:['seed','grain','butterfly'],fish:['crumb','grain']}
 const speciesLimit={hen:4,cock:1,dog:1,cat:1,bird:10,fish:5}
@@ -39,8 +43,8 @@ const posClear=(s,x,z,who,skip)=>{
   if(!Number.isFinite(x)||!Number.isFinite(z)||Math.hypot(x,z)>land.edge-2)return false
   if(solidAt(s,x,.25,z))return false
   if(Math.hypot(x,z)<land.shell+.25)return false
-  for(const [n,p] of Object.entries(s.people||{}))if(n!==who&&!p.away&&Math.hypot(x-p.x,z-p.z)<.72)return false
-  for(const a of s.wildlife?.list||[])if(a.id!==skip&&alive(a)&&!['fish','beetle','worm','butterfly'].includes(a.kind)&&Math.hypot(x-a.x,z-a.z)<.42)return false
+  for(const n in s.people)if(n!==who){const p=s.people[n];if(!p.away&&Math.hypot(x-p.x,z-p.z)<.72)return false}
+  for(const a of s.wildlife?.list||[])if(a.id!==skip&&alive(a)&&groundKinds.has(a.kind)&&Math.hypot(x-a.x,z-a.z)<.42)return false
   if(Math.hypot(x-pond.x,z-pond.z)<pond.r&&Math.hypot(x-pond.x,z-pond.z)>pond.r-.45)return false
   return true
 }
@@ -220,17 +224,35 @@ function dropFeed(s,a,kind,word=''){
   return slot
 }
 function nearbyFood(s,a,range=2){
-  const rows=[]
-  for(const f of s.wildlife.food)if(f.available){const d=Math.hypot(a.x-f.x,a.z-f.z);if(d<=range)rows.push({id:f.id,d})}
-  for(const [id,b] of Object.entries(s.items||{})){if(b.hidden)continue;const food=itemFood(s,id);if(food&&(foodFor[a.kind]||[]).includes(food)){const d=Math.hypot(a.x-b.x,a.z-b.z);if(d<=range)rows.push({id,d})}}
-  return rows.sort((a,b)=>a.d-b.d)[0]?.id
+  let id=null,best=range
+  for(const f of s.wildlife.food)if(f.available){const d=Math.hypot(a.x-f.x,a.z-f.z);if(d<=best&&(id===null||d<best)){id=f.id;best=d}}
+  const items=s.items||{},foods=foodFor[a.kind]||[]
+  for(const key of pantryItems){const b=items[key];if(!b||b.hidden||!foods.includes(key))continue;const d=Math.hypot(a.x-b.x,a.z-b.z);if(d<=best&&(id===null||d<best)){id=key;best=d}}
+  for(const f of s.wildlife.feed)if(f.available&&foods.includes(f.kind)){const b=items[f.id];if(!b||b.hidden)continue;const d=Math.hypot(a.x-b.x,a.z-b.z);if(d<=best&&(id===null||d<best)){id=f.id;best=d}}
+  return id
 }
 function runningPerson(s,a){
-  return Object.entries(s.people||{}).filter(([,p])=>!p.away&&(p.walk||0)>.3&&Math.hypot(p.x-a.x,p.z-a.z)<8).sort(([,p],[,q])=>dist(a,p)-dist(a,q))[0]
+  let name='',person=null,best=8
+  for(const n in s.people){const p=s.people[n];if(p.away||(p.walk||0)<=.3)continue;const d=dist(a,p);if(d<best){name=n;person=p;best=d}}
+  return person?[name,person]:null
+}
+function trusted(a){for(const n in a.trust)if(a.trust[n]>=1)return true;return false}
+function trustedHandler(s,a,range=20){
+  let name='',person=null,best=range
+  for(const n in s.people){const p=s.people[n];if(p.away||(a.trust?.[n]||0)<1)continue;const d=dist(a,p);if(d<best){name=n;person=p;best=d}}
+  return person?[name,person]:null
 }
 function movingItem(s,a){
-  const can=new Set(['ball','football','apple','orange'])
-  return Object.entries(s.items||{}).filter(([id,b])=>can.has(id)&&!b.hidden&&Math.hypot(b.vx||0,b.vz||0)>.8&&dist(a,b)<16).sort(([,p],[,q])=>dist(a,p)-dist(a,q))[0]
+  let id='',item=null,best=16
+  const items=s.items||{}
+  for(const key of fetchItems){const b=items[key];if(!b||b.hidden||Math.hypot(b.vx||0,b.vz||0)<=.8)continue;const d=dist(a,b);if(d<best){id=key;item=b;best=d}}
+  return item?[id,item]:null
+}
+function nearestItem(s,a,ids,range,pondOnly=false){
+  let id='',item=null,best=range
+  const items=s.items||{}
+  for(const key of ids){const b=items[key];if(!b||b.hidden)continue;const d=dist(a,b);if(d>=best||pondOnly&&Math.hypot(b.x-pond.x,b.z-pond.z)>=pond.r)continue;id=key;item=b;best=d}
+  return item?[id,item]:null
 }
 function moveToward(s,a,target,dt){
   if(!target||a.cue==='stay')return false
@@ -284,13 +306,13 @@ function updateAnimal(s,a,dt,day){
     else if(a.cue==='drop'&&a.carrying){const b=s.items[a.carrying];if(b){b.x=a.x+.35*Math.sin(a.yaw);b.y=.12;b.z=a.z+.35*Math.cos(a.yaw);b.vx=b.vy=b.vz=0}a.mode='drop';a.carrying=null;a.fetching=null;a.cue='';a.lastAction='dropped';a.lastActionAt=s.time;event(s,'soft',a)}
     else if(a.carrying){const b=s.items[a.carrying],handler=s.people[a.calling?.by]||s.people.You;if(b){b.x=a.x;b.y=.12;b.z=a.z;b.vx=b.vy=b.vz=0}if(handler&&dist(a,handler)<1.1){a.mode='drop';if(b){b.x=a.x+.5*Math.sin(a.yaw);b.z=a.z+.5*Math.cos(a.yaw)}a.carrying=null;a.fetching=null;a.cue='';a.lastAction='fetching';a.lastActionAt=s.time;event(s,'bark',a)}else{a.mode='fetch-return';target=handler}}
     else if(a.cue==='down'||a.cue==='sit'||a.cue==='stay'){a.mode=a.cue;target=null}
-    else if(a.cue==='fetch'||Object.values(a.trust||{}).some(v=>v>=1)){const thrown=movingItem(s,a);if(thrown){a.fetching=thrown[0];a.mode='fetch';target=thrown[1];const handler=Object.entries(s.people).filter(([n,p])=>!p.away&&(a.trust?.[n]||0)>=1&&dist(a,p)<20).sort(([,p],[,q])=>dist(a,p)-dist(a,q))[0];if(handler)a.calling={by:handler[0],at:s.time,word:'fetch',from:{x:handler[1].x,z:handler[1].z}}}}
+    else if(a.cue==='fetch'||trusted(a)){const thrown=movingItem(s,a);if(thrown){a.fetching=thrown[0];a.mode='fetch';target=thrown[1];const handler=trustedHandler(s,a);if(handler)a.calling={by:handler[0],at:s.time,word:'fetch',from:{x:handler[1].x,z:handler[1].z}}}}
     else if(a.hunger>38&&nearbyFood(s,a,7)){const item=nearbyFood(s,a,7);a.mode='sniff';target=s.items[item]}
     else if(a.hunger>58){const item=nearbyFood(s,a,8);if(item){const b=s.items[item];a.mode='sniff';target=b||a}else a.mode='sniff'}
-    else if(a.curiosity>62){const item=Object.entries(s.items||{}).find(([id,b])=>!b.hidden&&['ball','football'].includes(id)&&Math.hypot(b.x-a.x,b.z-a.z)<4);if(item){a.mode='play';target=item[1]}else a.mode='rest'}
+    else if(a.curiosity>62){const item=nearestItem(s,a,playItems,4);if(item){a.mode='play';target=item[1]}else a.mode='rest'}
     else a.mode='rest'
   }else if(a.kind==='cat'){
-    const item=Object.entries(s.items||{}).filter(([id,b])=>!b.hidden&&['ball','football','apple','orange'].includes(id)&&Math.hypot(b.x-a.x,b.z-a.z)<5).sort((x,y)=>dist(a,x[1])-dist(a,y[1]))[0]
+    const item=nearestItem(s,a,catItems,5)
     const food=nearbyFood(s,a,6)
     if(food&&a.hunger>30){a.mode='sniff';target=s.items[food]}
     else if(item&&a.curiosity>35){a.mode='play';target=item[1]}
@@ -300,9 +322,9 @@ function updateAnimal(s,a,dt,day){
   }else if(a.kind==='bird'){
     const runner=runningPerson(s,a)
     if(runner){const p=runner[1],d=Math.max(1,dist(a,p));a.mode='fly';target={x:a.x+(a.x-p.x)/d*3.2,z:a.z+(a.z-p.z)/d*3.2,y:1.8}}
-    else{const seed=Object.entries(s.items||{}).filter(([id,b])=>!b.hidden&&['seed','grain','apple','orange'].includes(id)&&dist(a,b)<14).sort((x,y)=>dist(a,x[1])-dist(a,y[1]))[0];if(seed){a.mode='forage';target=seed[1]}else{a.mode='perch';target={x:11+(a.phase%5)*.55,z:2.8+Math.floor(a.phase%2)*.6}}}
+    else{const seed=nearestItem(s,a,seedItems,14);if(seed){a.mode='forage';target=seed[1]}else{a.mode='perch';target={x:11+(a.phase%5)*.55,z:2.8+Math.floor(a.phase%2)*.6}}}
   }else if(a.kind==='fish'){
-    const crumb=Object.entries(s.items||{}).filter(([id,b])=>!b.hidden&&['crumb','grain','apple','orange'].includes(id)&&dist(a,b)<7&&Math.hypot(b.x-pond.x,b.z-pond.z)<pond.r).sort((x,y)=>dist(a,x[1])-dist(a,y[1]))[0];a.mode=crumb?'feed':'swim';target=crumb?.[1]||{x:pond.x+Math.sin(s.time*.005+a.phase)*2,z:pond.z+Math.cos(s.time*.004+a.phase)*2}
+    const crumb=nearestItem(s,a,fishItems,7,true);a.mode=crumb?'feed':'swim';target=crumb?.[1]||{x:pond.x+Math.sin(s.time*.005+a.phase)*2,z:pond.z+Math.cos(s.time*.004+a.phase)*2}
   }
   if(['bird','cat'].includes(a.kind)&&target?.y!=null)a.y+=clamp(target.y-a.y,-.8*dt,.8*dt);else if(a.kind==='fish')a.y=.18+Math.sin(s.time*.001+a.phase)*.05;else a.y=0
   const done=moveToward(s,a,target,dt)
@@ -310,14 +332,16 @@ function updateAnimal(s,a,dt,day){
   if(s.time-(a.lastSoundAt||-999)>8&&a.kind==='bird'&&a.mode==='perch'&&Math.floor(s.time/9+a.phase)%3===0){a.lastSoundAt=s.time;event(s,'chirp',a)}
 }
 export function stepAnimals(s,dt){
-  if(!s.wildlife||!s.wildlife.enabled||s.practiceRoom)return
-  initAnimals(s);const data=s.wildlife
+  const data=s.wildlife
+  if(!data||!data.enabled||s.practiceRoom)return
   if(s.time-(data.updated||0)<.45)return
-  const elapsed=clamp(s.time-(data.updated||s.time-.5),.01,.8);data.updated=s.time
+  if(!Array.isArray(data.list)||!Array.isArray(data.food))initAnimals(s)
+  const active=s.wildlife
+  const elapsed=clamp(s.time-(active.updated||s.time-.5),.01,.8);active.updated=s.time
   const day=dayOf(s)
-  for(const f of data.food){if(!f.available&&s.time>=f.regrowAt){f.available=true;f.x=f.home.x;f.z=f.home.z}}
+  for(const f of active.food){if(!f.available&&s.time>=f.regrowAt){f.available=true;f.x=f.home.x;f.z=f.home.z}}
   doSpeech(s)
-  for(const a of data.list)updateAnimal(s,a,elapsed,day)
-  data.rev++
+  for(const a of active.list)updateAnimal(s,a,elapsed,day)
+  active.rev++
 }
 export function animalHeld(s,id){return !!s.wildlife?.list?.some(a=>a.carrying===id)}

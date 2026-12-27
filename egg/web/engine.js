@@ -49,7 +49,7 @@ export function upgrade(s){
   upgradePowers(s)
   s.settings??={}
   s.settings.eyes=['small','normal','large'].includes(s.settings.eyes)?s.settings.eyes:'normal'
-  for(const m of Object.values(s.minds||{})){upgradeMind(m);m.pace??='auto'}
+  for(const m of Object.values(s.minds||{})){upgradeMind(m);if(m.reviewPending){m.reviewPending=false;delete m.reviewPendingDay;m.reviewAttemptDay=''}m.pace??='auto'}
   workshop.init(s)
   initPhones(s)
   initAnimals(s)

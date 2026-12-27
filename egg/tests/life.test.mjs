@@ -7,6 +7,7 @@ import {drawings} from '../web/library.js'
 import {strokes} from '../web/drawing.js'
 import {strokeOps,place,views,phrase} from '../web/own.js'
 import {danceMoves} from '../web/activities.js'
+import {storyRow,queueArchive,ARCHIVE_PENDING} from '../web/keep.js'
 import {rig,mind} from './life-rig.js'
 
 test('a viewer request is credited, answered and finished before free time',async()=>{
@@ -45,6 +46,36 @@ test('one vote per person, and the winner is queued',async()=>{
   const label=s.poll.options[1].label;await run(5.2)
   assert.equal(s.poll.winner,label)
   await run(9);assert.equal(s.poll,null)
+})
+test('archive failure applies bounded backpressure and retry resumes without dropping rows',async()=>{
+  const s=createWorld(),m=s.minds.Leo,written=[]
+  let now=0,attempts=0
+  const life=createLife(s,{brain:async()=>({}),ready:()=>true,demo:()=>false,engaged:()=>true,archiveNow:()=>now,archive:async(op,data)=>{
+    attempts++
+    if(attempts===1)throw Error('archive offline')
+    written.push(...data.rows)
+    return {stored:data.rows.length}
+  },changed(){},speak(){}})
+  m.day='Monday';m.turned=100000
+  for(let i=0;i<160;i++)storyRow(m,`Measured station${i} event number ${i} completed.`,i,'Monday','09:00')
+  assert.equal(m.story.length,160)
+  assert.equal(queueArchive(m,Array.from({length:ARCHIVE_PENDING},(_,i)=>({text:`old pending row ${i}`}))),true)
+  const pending=m.archivePending.length,story=m.story.slice()
+  assert.equal(storyRow(m,'A new row waits for archive storage.',1000,'Monday','09:20'),false)
+  assert.equal(m.memoryBackpressure,true)
+  assert.equal(m.archivePending.length,pending)
+  assert.deepEqual(m.story,story)
+  await life.step();await new Promise(resolve=>setTimeout(resolve,0))
+  assert.equal(attempts,1)
+  assert.equal(m.archiveError,'archive offline')
+  now=5000;await life.step();await new Promise(resolve=>setTimeout(resolve,0))
+  assert.equal(attempts,2)
+  assert.equal(written.length,80)
+  assert.equal(m.archivePending.length,80)
+  assert.equal(m.memoryBackpressure,false)
+  assert.equal(storyRow(m,'A new row waits for archive storage.',1000,'Monday','09:20'),true)
+  assert.ok(m.story.includes('09:20 A new row waits for archive storage.'))
+  assert.ok(m.archivePending.some(row=>row.text.includes('station0 event number 0')))
 })
 test('they draw their own strokes, look again and give the picture their own name',async()=>{
   const one=[{part:'head',color:'#d84b3c',name:'red',brush:9,hand:'round',points:[[20,20],[80,80]]}],two=[{part:'eyes',color:'#24323d',name:'black',brush:2,hand:'dots',points:[[40,45],[60,45]]}]

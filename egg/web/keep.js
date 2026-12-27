@@ -1,6 +1,7 @@
 // Bounded resident memory and archive handoff. The world remains the source of current facts.
 export const STORY_ROWS = 160
 export const ARCHIVE_BATCH = 80
+export const ARCHIVE_PENDING = 160
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim()
 const terms = value => new Set((clean(value).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(x => x.length < 48))
 const termCache = new Map()
@@ -71,12 +72,18 @@ export function upgradeMind(m) {
 }
 
 export function queueArchive(m, rows) {
-  if (!Array.isArray(rows) || !rows.length) return
+  if (!Array.isArray(rows) || !rows.length) return true
   m.archivePending ??= []
+  const pending = []
   for (const row of rows) {
     const text = String(typeof row === 'object' ? row.text || '' : row || '').slice(0, 620)
-    if (text) m.archivePending.push({text, at: Number.isFinite(row?.at) ? row.at : null, private:row?.private === true})
+    if (text && !/^— .+ —$/.test(text)) pending.push({text, at: Number.isFinite(row?.at) ? row.at : null, private:row?.private === true})
   }
+  if (!pending.length) return true
+  if (m.archivePending.length + pending.length > ARCHIVE_PENDING) { m.memoryBackpressure = true; return false }
+  m.archivePending.push(...pending)
+  if (m.archivePending.length < ARCHIVE_PENDING) m.memoryBackpressure = false
+  return true
 }
 
 export function storyRow(m, line, at, day, nowLabel, privateRow = false) {
@@ -100,6 +107,10 @@ export function storyRow(m, line, at, day, nowLabel, privateRow = false) {
     }
     return false
   }
+  const extra = (m.day !== day ? 1 : 0) + 1
+  const evict = Math.max(0, m.story.length + extra - STORY_ROWS)
+  const mustArchive = m.story.slice(0, evict).filter(text => !/^— .+ —$/.test(text)).length
+  if (mustArchive && m.archivePending.length + mustArchive > ARCHIVE_PENDING) { m.memoryBackpressure = true; return false }
   if (m.day !== day) {
     m.day = day
     m.story.push('— ' + day + ' —')
@@ -124,7 +135,7 @@ export function storyRow(m, line, at, day, nowLabel, privateRow = false) {
     const count = m.story.length - STORY_ROWS
     const old = m.story.splice(0, count), times = m.rowTimes.splice(0, count), privates = m.rowPrivate.splice(0, count)
     m.rowFirstTimes.splice(0, count)
-    m.archivePending.push(...old.map((text, i) => ({text, at: times[i], private:privates[i]})).filter(q => !/^— .+ —$/.test(q.text)))
+    queueArchive(m,old.map((text, i) => ({text, at: times[i], private:privates[i]})))
   }
   m.storyRev = (m.storyRev || 0) + 1
   return true
@@ -135,6 +146,7 @@ export function archiveBatch(m) {
 }
 export function archiveAck(m, count) {
   if (Number.isInteger(count) && count > 0) m.archivePending.splice(0, Math.min(count, m.archivePending.length))
+  if (m.archivePending.length < ARCHIVE_PENDING) m.memoryBackpressure = false
 }
 
 export function reviewDue(m, day, now = Date.now(), asleep = false) {
@@ -151,8 +163,9 @@ export function finishReview(m, day, answer, now = Date.now()) {
   const lines = value => Array.isArray(value) ? value.map(q => clean(q).slice(0, 220)).filter(Boolean).slice(0, 12) : []
   const keep = lines(answer?.keep), change = lines(answer?.change)
   const retained = new Set(keep)
-  queueArchive(m, m.today.filter(text => !retained.has(text)).map(text => ({text, at: m.rowTimes?.[m.story.indexOf(text)] ?? null})))
-  m.today = [...keep].slice(-24)
+  const archived = m.today.filter(text => !retained.has(text)).map(text => ({text, at: m.rowTimes?.[m.story.indexOf(text)] ?? null}))
+  const stored = queueArchive(m, archived)
+  if (stored) m.today = [...keep].slice(-24)
   const pages = answer?.pages || {}
   if (typeof pages.self === 'string' && clean(pages.self)) m.pages.self = clean(pages.self).slice(0, 800)
   for (const key of ['people','places','skills']) {

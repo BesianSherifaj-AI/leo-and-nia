@@ -42,6 +42,26 @@ class MemoryPromptTests(unittest.TestCase):
                 prompt = mind.story(context, limit)
                 self.assertLessEqual(len(prompt), limit + 100)
 
+    def test_provably_stale_location_and_holding_claims_are_hidden_without_editing_memory(self):
+        context = {
+            "where": "You are standing inside the Egg. It is Monday, morning. Your hands are empty.",
+            "lastMinutes": ["09:00 You hold the red apple in your right hand.",
+                            "09:01 You are standing outside by the old oak.",
+                            "09:02 You are standing inside the Egg.",
+                            "09:03 You drew a blue bridge."],
+            "today": ["09:00 You hold the red apple in your right hand.", "09:03 You drew a blue bridge."],
+            "long": [{"text": "You are standing outside by the old oak."}],
+            "pages": {"self": "You hold the red apple in your right hand.",
+                      "places": ["You are standing outside by the old oak."]},
+            "past": "You are standing outside by the old oak. You drew a blue bridge.",
+        }
+        original = repr(context)
+        prompt = mind.story(context, 2600)
+        self.assertNotIn("hold the red apple", prompt)
+        self.assertNotIn("standing outside by the old oak", prompt)
+        self.assertIn("You drew a blue bridge", prompt)
+        self.assertEqual(repr(context), original)
+
     def test_quiet_review_uses_own_rows_and_has_no_action_fields(self):
         seen = {}
 

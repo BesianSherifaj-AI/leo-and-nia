@@ -43,6 +43,31 @@ def who(c):
     return " ".join(out)
 
 
+def _stale_memory_claim(value, where):
+    if not isinstance(value, str) or not isinstance(where, str) or not where:
+        return False
+    row = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s+", "", value)
+    row = re.sub(r"\s+\(x\d+, last \d{1,2}:\d{2}\)$", "", row).strip()
+    current_hands = {(name.strip().casefold(), side.casefold()) for name, side in
+                     re.findall(r"\bthe (.+?) in your (right|left) hand\b", where, re.IGNORECASE)}
+    row_hands = {(name.strip().casefold(), side.casefold()) for name, side in
+                 re.findall(r"\bYou hold (?:the )?(.+?) in your (right|left) hand\b", row, re.IGNORECASE)}
+    if row_hands and not row_hands.issubset(current_hands):
+        return True
+    row_empty = bool(re.match(r"^Your hands are empty\b", row, re.IGNORECASE))
+    current_empty = bool(re.search(r"\bYour hands are empty\b", where, re.IGNORECASE))
+    if row_empty and not current_empty:
+        return True
+    row_place = re.match(r"^You are (standing|sitting)\b(.+?)(?:[.!?]|$)", row, re.IGNORECASE)
+    current_place = re.match(r"^You are (standing|sitting)\b(.+?)(?:\. It is |$)", where, re.IGNORECASE)
+    if row_place and current_place:
+        old = (row_place.group(1) + row_place.group(2)).strip().casefold()
+        now = (current_place.group(1) + current_place.group(2)).strip().casefold()
+        if old not in now and now not in old:
+            return True
+    return False
+
+
 def story(c, limit, current=""):
     repeated = {e["text"] for e in (c.get("attention") or {}).get("interrupts") or []
                 if isinstance(e, dict) and isinstance(e.get("text"), str) and e["text"] in current}
@@ -58,6 +83,8 @@ def story(c, limit, current=""):
                     continue
                 item = item.get("text", "")
             if not isinstance(item, str):
+                continue
+            if _stale_memory_claim(item, c.get("where")):
                 continue
             if re.match(r"^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):", item):
                 continue
@@ -89,16 +116,20 @@ def story(c, limit, current=""):
     uncertain = bool(c.get("privacyUncertain"))
     pages = c.get("pages") if not uncertain and isinstance(c.get("pages"), dict) else {}
     page_rows = []
-    if pages.get("self"):
+    if pages.get("self") and not _stale_memory_claim(pages["self"], c.get("where")):
         page_rows.append("About myself: " + tidy(pages["self"], 800))
     for key, label in (("people", "People"), ("places", "Places"), ("skills", "Skills")):
-        page_rows.extend(label + ": " + tidy(row, 220) for row in (pages.get(key) or []) if isinstance(row, str))
+        page_rows.extend(label + ": " + tidy(row, 220) for row in (pages.get(key) or [])
+                         if isinstance(row, str) and not _stale_memory_claim(row, c.get("where")))
     page_budget = int(long_share * .38)
     page_lines = recent(page_rows, max(0, page_budget - 16), newest=False)
     archive_source = c.get("archive") if not uncertain and isinstance(c.get("archive"), list) else []
     archived = recent(archive_source[:5], min(740, max(0, int(long_share * .25) - 65)))
     long_rows = recent(c.get("long") if not uncertain else [], max(0, int(long_share * .2) - 12))
     past = tidy(c.get("past") if not uncertain else "", 9000)
+    if past and c.get("where"):
+        past = " ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+", past)
+                        if not _stale_memory_claim(sentence, c["where"]))
     past_budget = max(0, long_share - page_budget - len("\n".join(archived)) - len("\n".join(long_rows)) - 120)
     long_parts = []
     if page_lines:
@@ -157,6 +188,9 @@ def compose(c, system, user, room):
     lead, marker, current = text.partition("\n\nRIGHT NOW\n")
     lead, text = (lead+"\n\n", current) if marker else ("", text)
     observed = motion(c, bool(pictures), room)
+    memory_status = tidy(c.get("memoryStatus"), 180)
+    if memory_status:
+        observed = "\n".join(filter(None, (observed, "Memory storage: " + memory_status)))
     repeats = c.get("repeat") or []
     if isinstance(repeats, list) and repeats:
         observed = "\n".join(filter(None, (observed, "Measured recent repetition: " + "; ".join(tidy(row, 140) for row in repeats[:3]))))

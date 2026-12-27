@@ -8,7 +8,7 @@ import {spend,refund,restoreFocus,powerFacts} from './powers.js'
 // it or when there is no model on this PC, and it is labelled.
 import {enqueue,halt,say as post} from './engine.js'
 import {catalog,boardFor,possible,begin,finishDoing,next,peerOf,others,open,targetsByActivity,chipsOf,typedSoFar} from './agenda.js'
-import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,label as itemName} from './agent.js'
+import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,powerText,playText,playJob,pantryText,whereText,label as itemName} from './agent.js'
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
 import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
@@ -155,7 +155,7 @@ export const named={
 const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky','togetherReply'])
 const roomView=new Set(['choose','look','hear','act','site'])
 
-export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000}){
+export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={}
   const pcs=deskDecisions(),atDesk=(n,fn)=>desktop?withDesk(s,deskPC(s,n),fn):fn()
   // Transient observations live here, never in a save or viewer message.
@@ -382,11 +382,11 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const privateText=new Set(story.filter((row,i)=>m.rowPrivate?.[i]).map(row=>row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,'')))
     const today=(Array.isArray(m.today)?m.today:[]).map(row=>String(row||'')).filter(row=>!privateText.has(row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,''))&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row))
     const uncertain=!!m.privateHistoryUncertain
-    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self,powerFacts:powerFacts(s,n),roomy:roomy(),
+    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self,where:whereText(s,n),powerFacts:powerFacts(s,n),roomy:roomy(),
       past:uncertain?'':m.past||'',privacyUncertain:uncertain,crew:others(s,n).length+1,story:rows.map(row=>row.text),
       lastMinutes:rows.filter(row=>Number.isFinite(row.at)&&s.time-row.at<=900&&!/^— .+ —$/.test(row.text)).map(row=>row.text),
       today,long:uncertain?[]:m.long||[],pages:uncertain?{}:m.pages||{},archive:(m.archiveRecall||[]).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text||'')),
-      repeat:(m.repeatFacts||[]).filter(q=>s.time-q.at<=540&&!q.private).map(q=>q.text),feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
+      repeat:(m.repeatFacts||[]).filter(q=>s.time-q.at<=540&&!q.private).map(q=>q.text),memoryStatus:m.memoryBackpressure?'Memory archive is unavailable; new diary rows are paused until saved rows are written.':'',feeling:m.feeling||'',goal:m.goal||'',clock:clockStamp(s),
       synchronization:together.status(n)}
   }
   // Internal summaries cannot write speech, move the body or edit attention.
@@ -477,13 +477,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   const archiving={},archiveRetry={}
   function flushArchive(n){
     const m=s.minds[n],rows=archiveBatch(m)
-    if(!archive||!rows.length||archiving[n]||Date.now()<(archiveRetry[n]||0))return
+    if(!archive||!rows.length||archiving[n]||archiveNow()<(archiveRetry[n]||0))return
     archiving[n]=true
     Promise.resolve(archive('store',{owner:n,rows})).then(result=>{
       if(result?.stored===rows.length&&s.minds[n]===m){archiveAck(m,rows.length);delete m.archiveError;changed()}
       else throw Error('Archive did not confirm every row.')
     }).catch(e=>{
-      if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);archiveRetry[n]=Date.now()+5000}
+      if(s.minds[n]===m){m.archiveError=String(e.message||e).slice(0,120);archiveRetry[n]=archiveNow()+5000}
     }).finally(()=>{delete archiving[n]})
   }
   function forgetMemoryNow(n,word){

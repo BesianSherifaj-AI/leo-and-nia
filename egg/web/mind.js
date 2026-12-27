@@ -43,14 +43,27 @@ export function oldPages(m,limit){
   return i
 }
 export function turnPage(m,count,past){
-  queueArchive(m,m.story.slice(0,count).map((text,i)=>({text,at:m.rowTimes?.[i],private:m.rowPrivate?.[i]})))
+  if (!queueArchive(m,m.story.slice(0,count).map((text,i)=>({text,at:m.rowTimes?.[i],private:m.rowPrivate?.[i]})))) return false
   m.story=m.story.slice(count);m.rowTimes=(m.rowTimes||[]).slice(count);m.rowFirstTimes=(m.rowFirstTimes||[]).slice(count);m.rowPrivate=(m.rowPrivate||[]).slice(count);m.past=clean(past,4600);m.storyRev=(m.storyRev||0)+1
+  return true
+}
+function staleMemoryClaim(value,where){
+  if(typeof value!=='string'||typeof where!=='string'||!where)return false
+  const row=value.replace(/^\d{1,2}:\d{2}(?::\d{2})?\s+/,'').replace(/\s+\(x\d+, last \d{1,2}:\d{2}\)$/,'')
+  const now=new Set([...where.matchAll(/\bthe (.+?) in your (right|left) hand\b/gi)].map(m=>m[1].trim().toLowerCase()+'|'+m[2].toLowerCase()))
+  const held=[...row.matchAll(/\bYou hold (?:the )?(.+?) in your (right|left) hand\b/gi)].map(m=>m[1].trim().toLowerCase()+'|'+m[2].toLowerCase())
+  if(held.some(item=>!now.has(item)))return true
+  if(/^Your hands are empty\b/i.test(row)&&!/\bYour hands are empty\b/i.test(where))return true
+  const oldPlace=row.match(/^You are (standing|sitting)\b(.+?)(?:[.!?]|$)/i),newPlace=where.match(/^You are (standing|sitting)\b(.+?)(?:\. It is |$)/i)
+  if(oldPlace&&newPlace){const old=(oldPlace[1]+oldPlace[2]).trim().toLowerCase(),current=(newPlace[1]+newPlace[2]).trim().toLowerCase();return !old.includes(current)&&!current.includes(old)}
+  return false
 }
 // A private question can bring an earlier notebook entry back into view. The
 // notebook stays in its owner's words, in time order, including later revisions.
 // Focused work can also search a notebook with private entries removed.
 export function recallNotes(c,room=4096,focused=false){
-  const book=c.book
+  let book=c.book
+  if(Array.isArray(book)&&c.where){const filtered=book.filter(note=>!staleMemoryClaim(note,c.where));if(filtered.length!==book.length)book=filtered}
   if((!focused&&c.private!==true)||room<7000||!Array.isArray(book)||book.length<=4)return book
   const terms=t=>new Set(String(t).normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]{4,}/gu)||[])
   const query=terms([c.text,c.subject,c.task,c.topic,c.plan,c.feedback,c.goal].filter(Boolean).join(' '))

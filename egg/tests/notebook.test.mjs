@@ -53,6 +53,13 @@ test('search is Unicode-aware and can use a previous failure or an ongoing goal'
   }
 })
 
+test('provably stale location and holding notes are hidden without changing the notebook',()=>{
+  const book=['You hold the red apple in your right hand.','You are standing outside by the old oak.','I built a blue bridge.']
+  const result=recallNotes({book,where:'You are standing inside the Egg. It is Monday. Your hands are empty.'},48000)
+  assert.deepEqual(result,['I built a blue bridge.'])
+  assert.deepEqual(book,['You hold the red apple in your right hand.','You are standing outside by the old oak.','I built a blue bridge.'])
+})
+
 test('both private request paths use the selected notes without a caption or a public transcript',async()=>{
   const s=createWorld(),seen=[],clips=[]
   s.settings={auto:false,manner:'ask'}
