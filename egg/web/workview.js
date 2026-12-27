@@ -4,12 +4,12 @@ import * as T from './vendor/three.module.min.js'
 import {createPreview} from './picture.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
-import {material} from './materials.js'
-import {acquireHardware} from './machinehardware.js'
+import {workshopPart,machineFinish} from './machineview.js'
+import {cableBundle} from './machinecables.js'
+import {easedBox} from './masonry.js'
 
 const rad=Math.PI/180, pi=Math.PI, zero=[0,0,0], xyz=['x','y','z']
-const steel=0xb7c9d2,brass=0xeab355,rubber=0x253440,red=0xe76545,blue=0x237f99,mint=0x49b4a3
-const portColor={power:red,return:rubber,signal:brass,usb:blue,shaft:steel,mount:steel}
+const steel=0xb7c1c3,brass=0xd7a459,red=0xc63b25,blue=0x237f99
 const pick=(x,min,max)=>Math.max(min,Math.min(max,x))
 const vector=a=>new T.Vector3(...a)
 function solidGeo(def){
@@ -21,20 +21,18 @@ function solidGeo(def){
   return geo
 }
 
-function moving(node,kind,geometry,finish,own){
+function moving(node,kind,shapes,own){
   if(!['joystick','lever','button','slider','lamp','screen'].includes(kind))return
   const pivot=new T.Group()
   node.add(pivot)
-  if(kind!=='screen'){
-    const surface=kind==='lamp'?own(finish.clone()):finish
-    const mesh=new T.Mesh(geometry,surface)
-    mesh.castShadow=mesh.receiveShadow=true
-    pivot.add(mesh)
-    if(kind==='lamp'){
-      surface.emissive.set(0xffbc50)
-      surface.roughness=.23
-      return signal=>{surface.emissiveIntensity=3*(signal.lit||0)}
-    }
+  function piece(g,color,at,size){
+    const mesh=new T.Mesh(g,own(new T.MeshStandardMaterial({color,roughness:.45})))
+    mesh.position.set(...at);mesh.scale.set(...size);mesh.castShadow=true;pivot.add(mesh);return mesh
+  }
+  if(kind==='lamp'){
+    const lens=piece(shapes.ball,0xffdc8a,[0,.131,0],[.607,.542,.607])
+    lens.material.roughness=.18;lens.material.emissive.set(0xff9629)
+    return signal=>{lens.material.emissiveIntensity=2.25*(signal.lit||0)}
   }
   if(kind==='screen'&&typeof document!=='undefined'){
     const canvas=document.createElement('canvas');canvas.width=256;canvas.height=128
@@ -57,10 +55,20 @@ function moving(node,kind,geometry,finish,own){
       ctx.fillText(s,128,77,243);map.needsUpdate=true
     }
   }
-  if(kind==='button')return (_,value)=>{pivot.position.y=value?-.13:0}
-  if(kind==='slider')return (_,value)=>{pivot.position.x=.36*value}
+  if(kind==='button'){
+    piece(shapes.tube,red,[0,.344,0],[.591,.272,.591])
+    piece(shapes.tube,0xd75539,[0,.477,0],[.513,.041,.513])
+    return (_,value)=>{pivot.position.y=value?-.13:0}
+  }
+  if(kind==='slider'){
+    piece(shapes.case,brass,[0,.332,0],[.163,.319,.68])
+    return (_,value)=>{pivot.position.x=.36*value}
+  }
   if(kind==='screen')return
   pivot.position.y=-.123
+  piece(shapes.tube,steel,[0,.237,0],[.107,.515,.107])
+  piece(shapes.tube,0x313336,[0,.407,0],[.156,.079,.156])
+  piece(shapes.ball,kind==='lever'?0x45474a:red,[0,.486,0],[.287,.265,.287])
   return (_,v)=>{
     pivot.rotation.x=-(v.y??0)*.6
     pivot.rotation.z=-(typeof v==='number'?v:v.x??0)*.6
@@ -72,41 +80,20 @@ function moving(node,kind,geometry,finish,own){
 export function machineView(parent,t,solids={}){
   const resources=new Set(),own=g=>{resources.add(g);return g}
   const root=new T.Group(),records=new Map(),errors=[],cache=new Map()
-  // All finishes share the existing surface program and texture bank. Keep
-  // our vertex-colour flags and preview reflectance local to these clones.
-  const finishes=new Map()
-  function finish(name){
-    if(!finishes.has(name)){
-      const m=own(material(name,{color:0xffffff,scale:.163,wear:.065}).clone())
-      m.vertexColors=true
-      if(name==='aluminum')m.metalness=.6
-      finishes.set(name,m)
-    }
-    return finishes.get(name)
-  }
+  const shapes={case:own(easedBox(1,1,1,.085)),tube:own(new T.CylinderGeometry(.5,.5,1,24)),ball:own(new T.SphereGeometry(.5,20,12))}
+  const body=own(machineFinish())
   const paint=own(new T.MeshStandardMaterial({color:blue,roughness:.56,metalness:.1}))
   const burnt=own(new T.MeshStandardMaterial({color:0x623a33,roughness:.86}))
   const add=(part,i)=>{
     const custom=part.kind==='custom',spec=custom&&t.kind==='solid'?{size:part.size,ports:{}}:partSpec(part)
     const key=custom?'solid:'+part.ref:part.kind
-    if(!cache.has(key)){
-      const set=custom?{body:own(solidGeo(compileSolid(solids,part.ref)))}:acquireHardware(part.kind,spec,own)
-      cache.set(key,set)
-    }
-    const {body,metal,handle}=cache.get(key)
-    const surface=part.kind==='wheel'?'rubber':part.kind==='axle'?'aluminum':'plastic'
-    const node=new T.Group(),mesh=new T.Mesh(body,custom?paint:finish(surface))
+    if(!cache.has(key))cache.set(key,own(custom?solidGeo(compileSolid(solids,part.ref)):workshopPart(part.kind,spec)))
+    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),custom?paint:body)
     mesh.castShadow=mesh.receiveShadow=true
-    let trim
-    if(metal){
-      trim=new T.Mesh(metal,finish('aluminum'))
-      trim.castShadow=trim.receiveShadow=true
-      mesh.add(trim)
-    }
     node.name=part.id;node.add(mesh);node.scale.set(...spec.size);root.add(node)
-    const change=moving(node,part.kind,handle,handle&&finish('plastic'),own)
+    const change=moving(node,part.kind,shapes,own)
     const q=new T.Quaternion().setFromEuler(new T.Euler(...(part.rot||zero).map(a=>rad*a)))
-    records.set(part.id,{node,mesh,change,spec,part,i,q,normal:mesh.material,trim,alloy:trim?.material})
+    records.set(part.id,{node,mesh,change,spec,part,i,q,normal:mesh.material})
   }
   for(const [i,p] of (t.parts||[]).entries())try{add(p,i)}catch(e){errors.push({part:p.id,text:e.message})}
   const ports=new Map()
@@ -115,39 +102,7 @@ export function machineView(parent,t,solids={}){
   }
   const links=(t.links||[]).map(({a,b})=>[ports.get(a),ports.get(b)])
     .filter(([a,b])=>a&&b&&!['shaft','mount'].includes(a.port.type))
-  let leads
-  if(links.length){
-    const geometry=own(new T.BufferGeometry()),segments=12
-    const points=new T.BufferAttribute(new Float32Array(links.length*segments*6),3)
-    const colors=new T.BufferAttribute(new Float32Array(points.array.length),3)
-    geometry.setAttribute('position',points);geometry.setAttribute('color',colors)
-    for(const [j,[a]] of links.entries()){
-      const c=new T.Color(portColor[a.port.type]||mint)
-      for(let i=j*24;i<(j+1)*24;i++)colors.setXYZ(i,c.r,c.g,c.b)
-    }
-    const wires=new T.LineSegments(geometry,own(new T.LineBasicMaterial({vertexColors:true})))
-    wires.frustumCulled=false;root.add(wires)
-    const curve=new T.CubicBezierCurve3(),v=new T.Vector3(),last=new T.Vector3()
-    leads=()=>{
-      let i=0
-      for(const [a,b] of links){
-        if(!a.r.node.visible||!b.r.node.visible)continue
-        curve.v0.copy(a.point);curve.v3.copy(b.point)
-        const slack=.16*a.point.distanceTo(b.point)
-        const route=(q,c)=>{
-          c.set(...q.port.axis).applyQuaternion(q.r.node.quaternion).multiplyScalar(slack).add(q.point)
-          c.y+=slack
-        }
-        route(a,curve.v1);route(b,curve.v2)
-        last.copy(a.point)
-        for(let k=1;k<=segments;k++){
-          curve.getPoint(k/segments,v)
-          points.setXYZ(i++,last.x,last.y,last.z);points.setXYZ(i++,v.x,v.y,v.z);last.copy(v)
-        }
-      }
-      geometry.setDrawRange(0,i);points.needsUpdate=true
-    }
-  }
+  const leads=cableBundle(root,links,own)
   function contact(){
     for(const a of ports.values())a.point.set(...a.port.at).applyQuaternion(a.r.node.quaternion).add(a.r.node.position)
     leads?.()
@@ -193,7 +148,6 @@ export function machineView(parent,t,solids={}){
         node.quaternion.multiplyQuaternions(turn,r.q)
       }
       mesh.material=g.damage?.[id]||signal.smoke?burnt:r.normal
-      if(r.trim)r.trim.material=mesh.material===burnt?burnt:r.alloy
       if(r.cloud||g.smoke?.[id]!=null)plume(r,g.smoke?.[id])
       r.change?.(g.display?.part===id?{frame:g.display.frame}:signal,g.controls?.[id]??0)
     }

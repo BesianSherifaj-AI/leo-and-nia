@@ -1,57 +1,57 @@
 // Use the shared surface bank in the viewer. Headless tools can run without its decoder.
 import * as T from './vendor/three.module.min.js'
+import {reliefFor,reliefHeader,reliefShading} from './blockrelief.js'
 import {surfaceCanvas} from './blockart.js'
 let bank
 // The scene owns texture quality, loading and disposal. The lab can also opt in.
 export function useBlockMaterials(surfaces){bank=surfaces}
 const materials={
   wood:'oak',stone:'stone',earth:'soil',brick:'plaster',bond:'brick',cloth:'linen',
-  metal:'steel',tile:'tile',mortar:'concrete',soil:'soil',trim:'steel',leaf:'grass',wire:'copper',brass:'brass',enamel:'plastic',rubber:'rubber',glass:'glass',light:'plastic'
+  metal:'steel',tile:'tile',mortar:'concrete',soil:'soil',trim:'steel',leaf:'grass'
 }
 const aliases={'oak plank':'oak','walnut plank':'walnut','charred wood':'ash',cedar:'teak',bamboo:'pine',
   basalt:'granite',cobblestone:'stone','brushed steel':'steel',zinc:'aluminum',parquet:'plank',
   'slate tile':'slate','clay plaster':'plaster','sage plaster':'plaster',limewash:'plaster',
-  'dark concrete':'concrete','white concrete':'concrete',felt:'wool',moss:'grass',gravel:'stone',leaves:'grass',dirt:'soil','porcelain tile':'tile','clay tile':'tile',
-  paver:'concrete',shingle:'slate','roof tile':'tile','frosted glass':'frosted','smoked glass':'smoked'}
+  'dark concrete':'concrete','white concrete':'concrete',felt:'wool',moss:'grass',gravel:'stone'}
 function finishLayer(name,k){
-  if(!bank||!materials[name])return null
-  if(name==='glass')return ({ice:'ice','frosted glass':'frosted','smoked glass':'smoked'})[k.material]||'glass'
+  if(!bank||!materials[name]||k.clear)return null
+  if(name==='tile'&&k.family==='roof')return 'slate'
+  if(k.material==='hammered bronze'&&name==='metal')return 'brass'
+  if(k.name==='leaves'&&name==='earth')return 'grass'
   if(name==='bond')return k.material==='white brick'?'whitebrick':'brick'
   if(['mortar','soil','leaf','trim','brick'].includes(name))return materials[name]
   const surface=aliases[k.material]||k.material
   return bank.names.includes(surface)&&!['glass','ice','brick'].includes(surface)?surface:materials[name]
 }
-function sharedFinish(layer,film,double,opacity,light){
-  const m=bank.material(layer,{color:0xffffff,wear:.13}).clone()
+function sharedFinish(layer,film,double,profile){
+  const m=bank.material(layer,{color:0xffffff,wear:profile===6?.42:.095,scale:profile===1?.69:undefined}).clone()
+  if(profile===6&&layer==='steel')m.metalness=.62
   m.vertexColors=true
   if(double)m.side=T.DoubleSide
-  if(opacity<1)Object.assign(m,{opacity,transparent:true,depthWrite:false,side:T.FrontSide,forceSinglePass:true,envMapIntensity:1.3})
-  if(light){m.emissive.set(0xffffff);m.emissiveIntensity=.68}
   const prepare=m.onBeforeCompile.bind(m)
   m.onBeforeCompile=shader=>{
     prepare(shader)
-    if(opacity<1)glassShader(shader)
-    if(light)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n totalEmissiveRadiance*=diffuseColor.rgb;')
     // Removing a block can change an instance ID. Keep grain anchored across the joint.
     shader.vertexShader=shader.vertexShader.replace('vSurfacePos=transformed*surfaceSize;',`vSurfacePos=transformed*surfaceSize;
       #ifdef USE_INSTANCING
         vSurfacePos+=instanceMatrix[3].xyz;
         vSurfaceSeed=0.;
       #endif`)
+    if(profile===4||profile===16)shader.uniforms.surfaceAngle={value:new T.Vector2(0,1)}
+    shader.uniforms.blockProfile={value:profile}
+    shader.fragmentShader=reliefHeader+shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+reliefShading)
     shader.uniforms.blockRain=film
     shader.fragmentShader='uniform float blockRain;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
       float wet=blockRain*(.16+.84*max(0.,inverseTransformDirection(normal,viewMatrix).y));
       roughnessFactor=mix(roughnessFactor,.07,wet);
       diffuseColor.rgb*=1.-.25*wet;`)
   }
-  m.customProgramCacheKey=()=> 'egg-block-surfaces-2/'+(opacity<1)+'/'+light
+  m.customProgramCacheKey=()=> 'egg-block-surfaces-2'
   return m
 }
 const settings={
   wood:[.57,.025,.012],stone:[.84,.01,.021],earth:[.96,0,.033],brick:[.89,.01,.028],cloth:[.95,0,.013],
   metal:[.31,.67,.008],hammer:[.41,.65,.045],tile:[.39,.04,.013],mortar:[.95,0,.026],soil:[1,0,.04],
-  wire:[.32,.87,.005],brass:[.32,.89,.005],enamel:[.39,.05,.002],rubber:[.77,0,.006],
   trim:[.39,.59,.005],leaf:[.81,0,.018],glass:[.08,.17,0],water:[.12,.33,.006],light:[.33,.04,0]
 }
 // The periodic lattice is shared by all finishes and all views on this page.
@@ -131,6 +131,7 @@ function glassShader(shader){
       outgoingLight=mix(outgoingLight,light,.67);
     #endif
     diffuseColor.a=mix(diffuseColor.a,.87,rim);
+    outgoingLight*=vec3(.94,.982,.983)+.06*max(ray.y,0.);
     outgoingLight+=vec3(.13,.18,.22)*rim;
     #include <opaque_fragment>`)
 }
@@ -149,19 +150,19 @@ function waterShader(shader){
 export function finishes(texture,keep){
   const mats=new Map(),maps=new Map(),film={value:0},current={value:0}
   function material(name,k={},art=null){
-    if(name==='metal'&&k.material==='hammered bronze')name='hammer'
-    const clear=name==='glass'||name==='water',light=name==='light'
-    const opacity=clear||k.clear&&k.form!=='window'&&name!=='trim'?k.clear||(name==='water'?.66:.23):1
+    if(name==='metal'&&k.material==='hammered bronze'&&!bank)name='hammer'
     const layer=!art&&finishLayer(name,k)
     if(layer){
-      const double=name==='cloth'||name==='leaf'||k.name==='leaves',key=['shared',layer,double,opacity,light].join('/')
-      if(!mats.has(key))mats.set(key,keep(sharedFinish(layer,film,double,opacity,light)))
+      const double=name==='cloth'||name==='leaf',profile=reliefFor(name,k),key='shared/'+layer+'/'+double+'/'+profile
+      if(!mats.has(key))mats.set(key,keep(sharedFinish(layer,film,double,profile)))
       return mats.get(key)
     }
-    const id=name+'/'+opacity+'/'+(art?JSON.stringify(art):'')
+    const clear=name==='glass'||name==='water',light=name==='light'
+    const opacity=clear||k.clear&&k.form!=='window'?k.clear||(name==='water'?.66:.23):1
+    const id=name+'/'+opacity+'/'+(light?k.color:art?JSON.stringify(art):'')
     if(mats.has(id))return mats.get(id)
     const [roughness,metalness,bumpScale]=settings[name]||settings.stone
-    const surface=({wire:'metal',brass:'metal',rubber:'stone',enamel:'stone',mortar:'stone',trim:'metal',soil:'earth',leaf:'earth',water:'stone',tile:'stone',brick:'stone'})[name]||name
+    const surface=({mortar:'stone',trim:'metal',soil:'earth',leaf:'earth',water:'stone',tile:'stone',brick:'stone'})[name]||name
     let map=null
     if(art){
       map=keep(new T.CanvasTexture(surfaceCanvas(art)));map.colorSpace=T.SRGBColorSpace
@@ -175,16 +176,18 @@ export function finishes(texture,keep){
       map=maps.get(surface)
     }
     const m=keep(new T.MeshStandardMaterial({vertexColors:true,map,bumpMap:art?null:map,bumpScale,roughness,metalness,
-      ...(light?{emissive:0xffe5bc,emissiveIntensity:.85}:{}),
+      ...(light?{emissive:k.color||0xffe5bc,emissiveIntensity:.65}:{}),
       ...(opacity<1?{transparent:true,depthWrite:false,opacity,side:clear?T.FrontSide:T.DoubleSide,forceSinglePass:true,envMapIntensity:1.3}:{}),
       ...(name==='cloth'||name==='leaf'?{side:T.DoubleSide}:{})
     }))
+    if(k.name==='frosted glass'){m.roughness=.55;m.envMapIntensity=.78}
     m.userData.film=film;m.userData.current=current
     if(clear)m.onBeforeCompile=name==='water'?waterShader:glassShader
     else if(!art)m.onBeforeCompile=surfaceShader
     mats.set(id,m)
     return m
   }
+  material.continuous=!!bank
   material.weather=(rain,time)=>{
     film.value=rain?1:0
     current.value=time

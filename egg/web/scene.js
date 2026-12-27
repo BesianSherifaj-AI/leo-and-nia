@@ -217,6 +217,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
   const holders=['telescope','computer','fabricator','kitchen','chest','entrance','clock','piano']
     .map(k=>decor?.parts[k]).filter(Boolean);
   for(const g of holders)g.addEventListener('childadded',mounted);
+  for(const root of [decor?.wild?.gear,decor?.wild?.site])root?.addEventListener('childadded',({child})=>{
+    if(child.isGroup)mounted({child});
+    else if(child.isInstancedMesh)picture.prepare(child).catch(e=>console.warn('Build preparation',e.message));
+  });
   if(floor)roomReflection(floor.material,light.roomMix);
   decor?.parts.piano?.traverse(m=>{
     if(m.material!==clay)return;

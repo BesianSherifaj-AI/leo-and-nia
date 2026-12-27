@@ -1,8 +1,9 @@
-import {pattern,craft} from './crafted.js'
 // One coloured mesh serves on the machine, on the tray and in a hand. The
 // slice is taken from its actual triangles, including holes and separate parts.
 import * as T from './vendor/three.module.min.js'
 import * as blocks from './blocks.js'
+import {vehicleKit,vehicleMounts} from './vehiclekit.js'
+import {easedBox} from './masonry.js'
 import {kinds} from './grid.js'
 import {colours} from './forms.js'
 import {solidGeometry,printForm} from './shapes3d.js'
@@ -10,8 +11,39 @@ import {machineView} from './workview.js'
 import {isMachine} from './things.js'
 
 const pi=Math.PI,unit=[1,1,1],v3=(...p)=>new T.Vector3(...p)
-import {batch} from './model-batch.js'
-export {batch}
+export function batch(){
+  const arrays=[],v=v3(),n=v3(),c=new T.Color()
+  let vertices=0,elements=0
+  function add(g,tint,at=[0,0,0],size=unit,rot=[0,0,0],matrix){
+    const m=matrix||new T.Matrix4().compose(v3(...at),new T.Quaternion().setFromEuler(new T.Euler(...rot)),v3(...size))
+    const {position,normal,color}=g.attributes
+    if(!position||!normal)return
+    arrays.push({position,normal,color,tint:new T.Color(tint),index:g.index?.array,m})
+    vertices+=position.count;elements+=g.index?.count||position.count
+  }
+  function bake(){
+    const g=new T.BufferGeometry(),p=new Float32Array(vertices*3),norm=new Float32Array(vertices*3),rgb=new Float32Array(vertices*3)
+    const indices=vertices>65535?new Uint32Array(elements):new Uint16Array(elements)
+    let a=0,b=0
+    for(const {position,normal,color,tint,index,m} of arrays){
+      const nm=new T.Matrix3().getNormalMatrix(m)
+      for(let i=0;i<position.count;i++){
+        const offset=(a+i)*3
+        v.fromBufferAttribute(position,i).applyMatrix4(m).toArray(p,offset)
+        n.fromBufferAttribute(normal,i).applyNormalMatrix(nm).toArray(norm,offset)
+        if(color)c.fromBufferAttribute(color,i).multiply(tint).toArray(rgb,offset)
+        else tint.toArray(rgb,offset)
+      }
+      if(index)for(let i=0;i<index.length;i++)indices[b++]=a+index[i]
+      else for(let i=0;i<position.count;i++)indices[b++]=a+i
+      a+=position.count
+    }
+    for(const [name,array] of [['position',p],['normal',norm],['color',rgb]])g.setAttribute(name,new T.BufferAttribute(array,3))
+    g.setIndex(new T.BufferAttribute(indices,1))
+    return g
+  }
+  return {add,bake}
+}
 
 function relief(lines,add){
   // Rasterise erasers as well as strokes, then turn horizontal runs of
@@ -41,16 +73,16 @@ function relief(lines,add){
 const primitive={
   tube:()=>new T.CylinderGeometry(.5,.5,1,28),cone:()=>new T.ConeGeometry(.5,1,28),
   wheel:()=>primitive.tube().rotateZ(pi/2),ring:()=>new T.TorusGeometry(.4,.1,12,32),
-  ball:()=>new T.SphereGeometry(.5,24,16),box:()=>new T.BoxGeometry()
+  ball:()=>new T.SphereGeometry(.5,24,16),box:()=>easedBox(1,1,1,.035)
 }
 const spin=dir=>dir>3?[dir===4?pi/2:-pi/2,0,0]:[0,-dir*pi/2,0]
 function blockGeo(id){
-  return blocks.blockGeometry(id)
+  return blocks.blockGeometry(id,'near',true)
 }
 export function printGeometry(a,kit={},span=a.span){
   const {add,bake}=batch()
   if(a.block){
-    const geo=blockGeo(a.block),tint=kinds[a.block]?.part&&!kinds[a.block]?.version?0xffffff:kinds[a.block]?.color
+    const geo=blockGeo(a.block),tint=0xffffff
     const side=Math.ceil(Math.cbrt(a.count))
     for(let i=0;i<a.count;i++)add(geo,tint,[i%side*1.03,Math.floor(i/(side*side))*1.03,Math.floor(i/side)%side*1.03])
   }else if(a.kind==='drawing')relief(a.lines,add)
@@ -59,9 +91,9 @@ export function printGeometry(a,kit={},span=a.span){
     const cache=new Map(),box=primitive.box()
     for(const [x,y,z,id,dir=0] of a.cells){
       const k=kinds[id]
-      if(!cache.has(id))cache.set(id,k?.form&&k.form!=='cube'?blockGeo(id):box)
+      if(!cache.has(id))cache.set(id,k&&(k.form!=='cube'||k.part||k.family==='brick'||k.family==='wood')?blocks.blockGeometry(id,a.cells.length>160?'far':'near',true):box)
       const g=cache.get(id)
-      add(g,k?.part&&g.attributes.color&&!k?.version?0xffffff:k?.color||(/^#/.test(id)?id:0xaaa9a4),[x+.5,y+.5,z+.5],unit,spin(dir))
+      add(g,g!==box?0xffffff:k?.color||(/^#/.test(id)?id:0xaaa9a4),[x+.5,y+.5,z+.5],unit,spin(dir))
     }
     for(const f of a.forms){
       const rot=[f.tilt||0,-(f.turn||0),f.roll||0].map(x=>x*pi/180)
@@ -72,18 +104,18 @@ export function printGeometry(a,kit={},span=a.span){
     machine.root.updateMatrixWorld(true)
     machine.root.traverseVisible(m=>{if(m.isMesh)add(m.geometry,m.material.color,null,null,null,m.matrixWorld)})
     machine.dispose()
-  }else if(pattern(a.thing)){
-    const key=pattern(a.thing)
-    for(const [i,p] of a.thing.parts.entries()){
-      const rot=p.tilt.map(x=>x*pi/180)
-      for(const [,g] of craft(key,a.thing,i))add(g,0xffffff,p.at,unit,rot)
+  }else{
+    const fittings=vehicleKit(g=>g),mounts=new T.Group()
+    vehicleMounts(mounts,a.thing)
+    for(const m of mounts.children)add(m.geometry,m.material.color,[5,0,5])
+    for(const p of a.thing.parts){
+      const rot=p.tilt.map(x=>x*pi/180),[w,h,d]=p.size
+      const shape=p.shape==='wheel'&&h<Math.min(w,d)*.5?'tube':p.shape
+      const detail=kit[shape]||fittings(p,a.thing)
+      const size=[w,h,!detail&&shape==='ring'?Math.max(w,h)*.9:d]
+      if(detail)for(const q of detail)add(q.geometry,q.material.name==='paint'?p.color:q.material.color,p.at,size,rot)
+      else add((primitive[shape]||primitive.box)(),p.color,p.at,size,rot)
     }
-  }else for(const p of a.thing.parts){
-    const rot=p.tilt.map(x=>x*pi/180),[w,h,d]=p.size
-    const shape=p.shape==='wheel'&&h<Math.min(w,d)*.5?'tube':p.shape
-    const size=[w,h,shape==='ring'?Math.max(w,h)*.9:d]
-    if(kit[shape])for(const q of kit[shape])add(q.geometry,q.material.name==='paint'?p.color:q.material.color,p.at,size,rot)
-    else add((primitive[shape]||primitive.box)(),p.color,p.at,size,rot)
   }
   const g=bake()
   g.computeBoundingBox()
@@ -187,7 +219,7 @@ export function sliceMaterial(){
     q.vertexShader='varying float buildY;\n'+q.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbuildY=position.y;')
     q.fragmentShader='varying float buildY;uniform float plane,heat;\n'+q.fragmentShader
       .replace('#include <clipping_planes_fragment>','if(buildY>plane)discard;\n#include <clipping_planes_fragment>')
-      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=heat*vec3(4.2,.82,.065)*(1.-smoothstep(.0014,.009,plane-buildY)); diffuseColor.rgb*=.977+.023*sin(buildY*2850.)*(1.-smoothstep(.6,2.7,fwidth(buildY)*2850.));')
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=heat*vec3(4.2,.82,.065)*(1.-smoothstep(.0014,.009,plane-buildY)); diffuseColor.rgb*=.946+.054*sin(buildY*2850.)*(1.-smoothstep(.6,2.7,fwidth(buildY)*2850.));')
   }
   return m
 }

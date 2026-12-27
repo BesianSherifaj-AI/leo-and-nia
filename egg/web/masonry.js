@@ -1,5 +1,4 @@
 // One cell is one unit here. Joinery, hardware and the printer share the same geometry.
-import {foliage} from './blockplants.js'
 import {solidGeometry} from './shapes3d.js'
 import * as T from './vendor/three.module.min.js'
 const V=T.Vector3,PI=Math.PI
@@ -116,9 +115,7 @@ export function profile(k){
   if(['sand','grass','leaves','dirt','soil'].includes(m)||f==='nature')return 'earth'
   return 'stone'
 }
-const distinct=new Set(['grass','parquet','leaves','bamboo','cobblestone','gravel','shingle'])
-export const surfaceDetail=k=>distinct.has(k.name)?k.name:''
-export function architecture(k,near=true,mask=0,open=false){
+export function architecture(k,near=true,mask=0,open=false,continuous=false){
   const parts=new Map(),f=k.form||'cube',mat=profile(k),r=near?.012:0
   function add(g,c='#ffffff',m=mat){
     if(!parts.has(m))parts.set(m,[])
@@ -132,35 +129,92 @@ export function architecture(k,near=true,mask=0,open=false){
   }
   if(k.assets&&k.ref)add(solidGeometry(k.assets,k.ref))
   else if(k.voxels)add(carvedGeometry(k.voxels))
-  else if(f==='slab')box(0,-.25,0,1,.5,1)
+  else if(f==='slab'){
+    if(near){
+      box(0,-.283,0,.996,.434,.996,'#e9e6e2')
+      box(0,-.033,0,1,.066,1,'#ffffff',mat,.008)
+    }else box(0,-.25,0,1,.5,1)
+  }
   else if(f==='stair'||f==='corner stair'){
     for(let i=0;i<3;i++){
-      box(0,i/3-1/3,-i/6,1,1/3,1-i/3,grain[i])
+      box(0,i/3-1/3-.019,-i/6,1,1/3-.038,1-i/3,grain[i])
+      box(0,(i+1)/3-.519,-i/6,1,.038,1-i/3,'#f7eddf',mat,.007)
+      if(near)box(0,(i+1)/3-.548,.496-i/3,1,.014,.008,'#584333',mat,.002)
       if(f==='corner stair'&&i)box(-i/6,i/3-1/3,.5-i/6,1-i/3,1/3,i/3,grain[i])
     }
   }
-  else if(f==='wall')box(0,0,0,1,1,.24)
-  else if(f==='beam')box(0,.34,0,1,.32,.34)
-  else if(f==='pillar')box(0,0,0,.38,1,.38)
+  else if(f==='wall')box(0,0,0,1,1,.24,undefined,mat,near?.003:0)
+  else if(f==='beam'){
+    box(0,.34,0,1,.32,.34)
+    if(near)for(const x of [-.407,.407])for(const z of [-.17,.17])
+      add(new T.CylinderGeometry(.028,.028,.016,8).rotateX(PI/2).translate(x,.34,z),0x76472d)
+  }
+  else if(f==='pillar'){
+    box(0,0,0,.356,1,.356)
+    for(const s of [-1,1])box(0,s*.454,0,.38,.092,.38,'#e6ded3')
+  }
   else if(f==='arch'){
     const p=[[-.493,-.493],[-.347,-.493],[-.347,-.02]]
     for(let j=1;j<=20;j++)p.push([-.347*Math.cos(j*PI/20),.347*Math.sin(j*PI/20)-.02])
     add(prism([...p,[.347,-.493],[.493,-.493],[.493,.493],[-.493,.493]],.36))
+    if(near)for(let i=0;i<11;i++){
+      const a=i*PI/11+.008,b=(i+1)*PI/11-.008
+      const edge=(r,t)=>[Math.cos(t)*r,Math.sin(t)*r-.02],outer=i===5?.498:.457
+      const shape=[edge(.352,a),edge(outer,a),edge(outer,b),edge(.352,b)]
+      add(prism(shape,.395,.003),grain[(i+2)%4])
+    }
   }
   else if(f==='roof slope'||f==='ridge'){
-    const slope=f==='roof slope'
-    const g=prism([[-.49,-.49],[.49,-.49],slope?[-.49,.485]:[0,.485]],.998)
+    const slope=f==='roof slope',angle=Math.atan(slope?1:2),n=near?3:1
+    // Cut the tile bed below the roof line. Both ends of a course sit on
+    // the same pitch, including where the next cell continues uphill.
+    const g=prism([[-.494,-.495],[.494,-.495],slope?[-.494,.435]:[0,.435]],.999,.004)
     if(slope)g.rotateY(-PI/2)
-    add(g)
-    if(slope&&near)for(let i=0;i<4;i++){
-      const z=(i-1.5)/4
-      add(easedBox(.999,.028,.354,.006).rotateX(PI/4).translate(0,.012-z,z),grain[i])
+    if(mask===64)add(g,0xffffff,'lining')
+    else if(!slope||mask!==32)add(g,'#795841')
+    else g.dispose()
+    for(const side of slope?[1]:[-1,1]){
+      const plane=(x,v,h,w,len,t,c,mat)=>{
+        const tile=easedBox(w,t,len,near?.005:0)
+        tile.translate(x,h,v).rotateX(angle)
+        if(!slope)tile.rotateY(side*PI/2)
+        tile.translate(...(slope?[0,0,0]:[side*.25,0,0]))
+        // Mitre the fascia at the cell boundaries, including the eaves.
+        const p=tile.attributes.position
+        for(let j=0;j<p.count;j++)p.setXYZ(j,...[p.getX(j),p.getY(j),p.getZ(j)].map(v=>Math.max(-.5,Math.min(.5,v))))
+        add(tile,c,mat)
+      }
+      const span=slope?Math.SQRT2:Math.sqrt(1.25)
+      if(slope&&mask===32)plane(0,0,-.066,1,span-.025,.064,'#715545','trim')
+      for(let i=0;i<n;i++){
+        const v=span*((i+.5)/n-.5),count=near?3:1
+        for(let j=0;j<count;j++){
+          const x=(j+.5)/count-.5
+          plane(x,v,-.021,1/count-.003,span/n,.037,grain[(3*i+j)%4])
+          if(near)plane(x-.126,v,-.004,.038,span/n-.008,.017,'#ebd9cf')
+        }
+        if(near)plane(0,v+span/n*.5-.012,-.006,.996,.021,.009,'#ad8072')
+      }
+      for(const s of [-1,1]){
+        plane(s*.468,0,-.071,.063,span-.009,.087,'#493d36','trim')
+        plane(s*.497,0,-.033,.006,span-.009,.046,'#736155','trim')
+      }
     }
   }
   else if(f==='window'||f==='pane'){
     if(f==='window'){
-      for(const s of [-1,1]){box(.464*s,0,0,.072,1,.145);box(0,.464*s,0,.856,.072,.16)}
-      if(near)for(const s of [-1,1]){box(.422*s,0,0,.02,.851,.065,iron,'trim');box(0,.422*s,0,.83,.02,.065,iron,'trim')}
+      for(const s of [-1,1]){
+        box(.466*s,0,0,.068,1,.14,'#c4b8a9',mat==='wood'?'stile':mat)
+        box(0,.466*s,0,.864,.068,.14,'#c4b8a9')
+        box(.423*s,0,0,.026,.864,.081,'#272c2d','trim',.004)
+        box(0,.423*s,0,.82,.026,.081,'#272c2d','trim',.004)
+        if(near){
+          box(.441*s,0,0,.018,.86,.155,'#483f35','trim',.002)
+          box(0,.441*s,0,.872,.018,.155,'#483f35','trim',.002)
+        }
+      }
+      box(0,-.474,0,1,.052,.16,'#928578')
+      if(near)for(const side of [-1,1])box(0,-.466,side*.072,.904,.009,.015,'#d2bf95','trim',.003)
       box(0,0,0,.84,.84,.044,'#c6e3e2','glass')
     }else{
       add(easedBox(1,1,.08,0,mask),'#ffffff','glass')
@@ -175,7 +229,10 @@ export function architecture(k,near=true,mask=0,open=false){
     const fence=f==='fence',gate=f==='gate'
     if(fence){
       box(0,-.02,0,.15,.96,.15)
-      box(0,.48,0,.18,.04,.18)
+      box(0,.48,0,.18,.04,.18,'#dbc6aa')
+      if(near)for(const y of [-.19,.25])for(const s of [-1,1]){
+        add(new T.CylinderGeometry(.021,.021,.014,8).rotateX(PI/2).translate(0,y,s*.077),0x777773,'trim')
+      }
       for(let d=0;d<4;d++)if(mask>>d&1||!mask&&d%2){
         for(const y of [-.19,.25])add(easedBox(.46,.12,.075,r).translate(.27,y,0).rotateY((1-d)*PI/2))
       }
@@ -184,7 +241,20 @@ export function architecture(k,near=true,mask=0,open=false){
       const rail=(x,y,z,w,h,d,c)=>g.push([easedBox(w,h,d,r).translate(x,y,z),c])
       for(const y of [-.393,.44])rail(0,y,0,.998,.1,.12)
       for(let i=0;i<(gate?5:6);i++)rail((i-(gate?2:2.5))/(gate?5:6),.023,0,gate?.146:.035,.75,.045)
-      if(gate)rail(.385,.24,-.065,.14,.04,.03,brass)
+      if(!gate&&near){
+        rail(0,.485,0,1,.03,.12,'#ebebea')
+        for(let j=0;j<6;j++)for(const y of [-.326,.371])rail((j-2.5)/6,y,0,.058,.043,.064,'#8d8f90')
+      }
+      if(gate){
+        for(const side of [-1,1]){
+          rail(.348,.24,side*.047,.182,.041,.046,brass)
+          if(side>0)for(const y of [-.32,.352]){
+            rail(-.342,y,.037,.273,.067,.022,iron)
+            g.push([new T.CylinderGeometry(.023,.023,.104,10).translate(-.467,y,.046),brass])
+          }
+        }
+        g.push([easedBox(.055,1.044,.027,.005).rotateZ(-.845).translate(0,.025,-.037),'#ae8562'])
+      }
       const model=joinPieces(g)
       if(open&&gate)model.translate(.5,0,0).rotateY(-PI/2).translate(-.45,0,0)
       add(model)
@@ -193,33 +263,63 @@ export function architecture(k,near=true,mask=0,open=false){
   else if(f==='trapdoor'){
     const g=[]
     for(let i=0;i<5;i++)g.push([easedBox(.20,.12,.996,r).translate((i-2)*.2,-.44,0),grain[i%4]])
+    if(near)for(const x of [-.328,.328]){
+      g.push([easedBox(.064,.022,.61,.004).translate(x,-.375,.17),'#5b5447'])
+      for(const z of [-.06,.33])g.push([new T.CylinderGeometry(.016,.016,.009,8).translate(x,-.361,z),'#ceb888'])
+    }
     const door=joinPieces(g)
     if(open)door.translate(0,.44,-.44).rotateX(PI/2).translate(0,0,.44)
     add(door)
   }
   else if(f==='curtain'){
     const g=new T.PlaneGeometry(1,1,near?48:12,4),p=g.attributes.position
-    for(let i=0;i<p.count;i++)p.setZ(i,.03*Math.cos(p.getX(i)*12*PI))
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i)
+      p.setZ(i,(.054-.032*y)*Math.cos(x*12*PI+.35*y)+.009*Math.cos(26*PI*x))
+      if(y<-.49)p.setY(i,y+.006*(1+Math.cos(x*12*PI)))
+    }
+    if(near){
+      add(new T.CylinderGeometry(.017,.017,1,12).rotateZ(PI/2).translate(0,.474,0),0xaa875e,'trim')
+      for(let j=0;j<6;j++)add(new T.TorusGeometry(.037,.006,5,12).rotateY(PI/2).translate((j-2.5)/6,.454,0),0xa2896b,'trim')
+    }
     g.computeVertexNormals();add(g,undefined,'cloth')
   }
   else if(f==='awning'){
-    add(easedBox(1,.04,1.07,.009).rotateX(Math.atan(.4)).translate(0,.29,0),undefined,'cloth')
+    add(easedBox(1,.033,1.058,.009).rotateX(Math.atan(.4)).translate(0,.287,0),undefined,'cloth')
+    if(near)for(const x of [-.436,.436]){
+      add(easedBox(.034,.033,1.048,.005).rotateX(Math.atan(.4)).translate(x,.253,0),iron,'trim')
+      box(x,.026,.474,.035,.089,.035,iron,'trim')
+    }
     box(0,.033,.49,1,.12,.02,undefined,'cloth')
   }
   else if(f==='pipe'){
     const tube=new T.LatheGeometry([[.103,-.5],[.125,-.5],[.125,.5],[.103,.5],[.103,-.5]].map(p=>new T.Vector2(...p)),near?24:10)
     add(tube)
-    for(const y of [-.38,.38])pole(0,y,0,.292,.06,iron,'trim')
+    for(const y of [-.38,.38]){
+      const collar=new T.LatheGeometry([[.125,-.052],[.142,-.041],[.148,-.031],[.148,.031],[.142,.041],[.125,.052]].map(p=>new T.Vector2(...p)),near?24:10)
+      add(collar.translate(0,y,0),0xe0bc85,'trim')
+      if(near)for(const d of [-1,1])add(new T.TorusGeometry(.147,.005,5,24).rotateX(PI/2).translate(0,y+.024*d,0),0x54463e,'trim')
+    }
   }
   else if(f==='chain'){
-    for(let i=0;i<6;i++)add(new T.TorusGeometry(.076,.018,near?6:4,near?16:8).scale(.74,1.42,1).rotateY(i%2*PI/2).translate(0,(i-2.5)/6,0))
+    for(let i=0;i<6;i++){
+      const y=(i-2.5)*.149
+      add(new T.TorusGeometry(.076,.018,near?8:4,near?24:8).scale(.74,1.35,1).rotateY(i%2*PI/2).translate(0,y,0),grain[i%4])
+    }
   }
   else if(f==='gutter'){
-    for(let i=0;i<9;i++)add(easedBox(1,.019,.067,.004).translate(0,-.155,0).rotateX((i-4)*PI/9).translate(0,.48,0))
+    const curve=new T.LatheGeometry([[.147,-.5],[.162,-.5],[.162,.5],[.147,.5],[.147,-.5]].map(p=>new T.Vector2(...p)),near?24:8,0,PI)
+    add(curve.rotateZ(-PI/2).translate(0,.478,0))
+    for(const z of [-.157,.157])add(new T.CylinderGeometry(.019,.019,1,10).rotateZ(PI/2).translate(0,.478,z),0xccccce)
+    if(near)for(const x of [-.356,.356])add(new T.TorusGeometry(.165,.01,5,24,PI).rotateY(PI/2).rotateX(PI).translate(x,.478,0),0x43484a,'trim')
   }
   else if(f==='plant box'){
     for(const s of [-1,1]){
       box(s*.454,-.2,0,.092,.6,1);box(0,-.2,s*.454,.816,.6,.092)
+    }
+    for(const s of [-1,1]){
+      box(.448*s,.062,0,.104,.074,1,'#ebc8ad')
+      box(0,.062,.448*s,.793,.074,.104,'#ebc8ad')
     }
     box(0,-.235,0,.82,.53,.82,brown,'soil')
     for(let i=0;i<(near?27:9);i++){
@@ -232,8 +332,13 @@ export function architecture(k,near=true,mask=0,open=false){
   }
   else if(f==='table top'||f==='shelf'||f==='seat'){
     const seat=f==='seat'
-    box(0,seat?-.073:.42,0,1,seat?.146:.16,1)
-    if(seat)for(const x of [-.39,.39])for(const z of [-.39,.39])box(x,-.32,z,.106,.36,.106)
+    const y=seat?-.073:.42
+    box(0,y,0,1,seat?.146:.16,1,'#ffffff',mat,near?.026:0)
+    if(near)for(const s of [-1,1])box(0,y-.036,s*.498,.978,.011,.004,'#ae9075',mat,.001)
+    if(seat)for(const x of [-.39,.39])for(const z of [-.39,.39]){
+      box(x,-.32,z,.106,.36,.106)
+      if(near)box(x,-.472,z,.109,.045,.109,iron,'trim')
+    }
   }
   else if(f==='path'){
     box(0,-.445,0,1,.11,1,'#888886')
@@ -241,38 +346,17 @@ export function architecture(k,near=true,mask=0,open=false){
   }
   else if(f==='water')add(easedBox(1,.88,1,0,mask).translate(0,-.06,0),undefined,'water')
   else if(mat==='glass')add(easedBox(1,1,1,0,mask))
-  else if(near&&k.name==='leaves'){
-    box(0,0,0,.977,.977,.977,'#b4c6a5')
-    add(foliage(joinPieces))
-  }
-  else if(near&&k.name==='parquet'){
-    box(0,-.026,0,1,.948,1)
-    for(const x of [-.25,.25])for(const z of [-.25,.25])for(let j=0;j<4;j++){
-      const board=easedBox(.498,.052,.124,.0035).translate(0,0,(j-1.5)*.125)
-      if(x*z>0)board.rotateY(PI/2)
-      add(board.translate(x,.474,z),grain[j])
+  else if(mat==='light'&&near&&!k.version){
+    box(0,0,0,1,1,1,'#ffffff',mat,.028)
+    for(const a of [-.478,.478])for(const b of [-.478,.478]){
+      box(0,a,b,.984,.044,.044,iron,'trim',.005)
+      box(a,0,b,.044,.984,.044,iron,'trim',.005)
+      box(a,b,0,.044,.044,.984,iron,'trim',.005)
     }
   }
-  else if(near&&(k.name==='cobblestone'||k.name==='gravel')){
-    box(0,-.025,0,1,.95,1,'#cec9bf')
-    const n=k.name==='gravel'?6:3
-    for(let i=0;i<n*n;i++){
-      const h=.06+.01*Math.cos(i*1.8)
-      box((i%n+.5)/n-.5,.5-h/2-.006*Math.sin(i)**2,((i/n|0)+.5)/n-.5,
-        .978/n,h,.974/n,grain[i%4],mat,.048)
-    }
-  }
-  else if(near&&k.name==='bamboo'){
-    for(let i=0;i<7;i++)box((i-3)/7,0,0,1/7,1,1,grain[i%4],mat,.009)
-  }
-  else if(near&&k.name==='shingle'){
-    box(0,-.038,0,1,.924,1)
-    for(let row=0;row<4;row++)for(let i=0;i<3;i++)
-      add(easedBox(.331,.039,.247,.005).rotateX(-.14).translate((i-1)/3,.463,(row-1.5)/4),grain[(i+row)%4])
-  }
-  else if(near&&mat==='wood'&&/plank|deck|parquet|floor/.test(k.name)){
-    for(let i=0;i<3;i++)box(0,(i-1.5)/4,0,1,.25,1,grain[i],mat,.0045)
-    for(let i=0;i<4;i++)box(0,.375,(i-1.5)/4,1,.25,.25,grain[i],mat,.0045)
+  else if(continuous&&mat==='brick')add(easedBox(1,1,1,0,mask))
+  else if(near&&!continuous&&mat==='wood'&&/plank|deck|parquet|floor/.test(k.name)){
+    for(let i=0;i<4;i++)box(0,(i-1.5)/4,0,1,.25,1,grain[i],mat,.0045)
   }
   else if(near&&mat==='brick')bricks(add)
   else if(k.name==='grass'){
@@ -280,19 +364,16 @@ export function architecture(k,near=true,mask=0,open=false){
     box(0,.44,0,1.006,.12,1.006)
     if(near)add(tufts(),'#789347','leaf')
   }
-  else if(near&&(mat==='tile'||k.family==='floor'&&mat!=='wood')){
+  else if(near&&!continuous&&(mat==='tile'||k.family==='floor'&&mat!=='wood')){
     for(const x of [-.25,.25])for(const z of [-.25,.25])box(x,0,z,.5,1,.5,grain[(x<0?1:0)+(z<0?2:0)],mat,.009)
   }
   else if(!near&&(mask===47||mask===31))add(new T.PlaneGeometry(1,1).rotateX(mask===47?-PI/2:PI/2).translate(0,mask===47?.5:-.5,0))
-  else box(0,0,0,1,1,1,undefined,mat,!near?0:mat==='stone'?.006:r)
+  else box(0,0,0,1,1,1,undefined,mat,!near?0:mat==='stone'?.003:mat==='wood'&&continuous?0:r)
   return [...parts].map(([name,list])=>[name,joinPieces(list)])
 }
 
 function bricks(add){
-  add(easedBox(.982,.977,.982,.002).translate(0,-.01,0),'#baaa94','mortar')
-  for(let j=0;j<4;j++)for(let i=0;i<2;i++){
-    add(easedBox(.457,.024,.222,.004).translate((i-.5)*.47,.488,(j-1.5)*.233),grain[(i+j)%4])
-  }
+  add(easedBox(.982,.997,.982,.002),'#baaa94','mortar')
   for(let side=0;side<4;side++)for(let i=0;i<5;i++){
     // Alternate courses run right to the boundary so two half bricks read as one.
     const pieces=i%2?[[-.378,.244],[0,.488],[.378,.244]]:[[-.25,.488],[.25,.488]]
