@@ -1,5 +1,7 @@
 // A compact notation for the same editable parts and links. No implicit parts,
 // programs or networks. Every mount, supply and connection is named by the maker.
+import {machineLine} from './machineSheet.js'
+import {settings,sources} from './machineKit.js'
 import {parts as catalogue,partSpec,rotate} from './circuits.js'
 
 const num=v=>{
@@ -46,7 +48,7 @@ export function lines(text,previous){
   if(!rows.length||rows.length>80)throw Error('Use 1 to 80 commands.')
   return rows
 }
-export function sheet(rows,initial){
+export function sheet(rows,initial,shelf={}){
   const parts=new Map((initial?.data.parts||[]).map(p=>[p.id,structuredClone(p)])),ops=[]
   function find(id){
     if(!parts.has(id))throw Error('No part '+id+'. '+(Object.hasOwn(faces,id)?id+' is a face, it comes after the part: add NEW_ID KIND on PART '+id+'. ':'')+'Available: '+([...parts.keys()].join(' ')||'none yet, start with frame ID W H D'))
@@ -80,7 +82,8 @@ export function sheet(rows,initial){
     const word=()=>{if(!tokens.length)throw Error('Missing argument');return tokens.shift()}
     const vector=()=>[num(word()),num(word()),num(word())]
     try{
-      if(op.startsWith('saveturn(')||op.startsWith('{')){
+      if(machineLine(op,tokens,{parts,find,connect,ops,word,num,vector,shelf})){ /* expanded into ordinary edits */ }
+      else if(op.startsWith('saveturn(')||op.startsWith('{')){
         const json=op.startsWith('{')
         const value=json?JSON.parse(line):JSON.parse('['+line.slice(line.indexOf('(')+1,-1)+']')
         const [name,profile]=json?[value.saveTurn,value.profile]:value
@@ -166,7 +169,8 @@ export function sheet(rows,initial){
           else if(key==='shaft'&&catalogue[kind].ports.shaft)continue
           else if(key==='rot')p.rot=vector()
           else if(key==='yaw')p.rot[1]=num(word())
-          else if(['kg','grip','channel'].includes(key))(p.params??={})[key]=num(word())
+          else if(key==='material')p.material=word()
+          else if(Object.hasOwn(settings,key))(p.params??={})[key]=num(word())
           else if(key==='ref')p.ref=word()
           else if(['small','medium','large'].includes(key))p.size=key
           else throw Error('Unknown add option '+key)
@@ -194,7 +198,7 @@ export function sheet(rows,initial){
         const a=word()
         if(!tokens.length)throw Error('Name the parts to connect.')
         if([a,...tokens].some(t=>t.includes('.')))throw Error(op+' takes bare IDs only, no pins. Couple shafts with fit ID.PIN ID.PIN.')
-        if(op==='power'&&find(a).kind!=='battery')throw Error(a+' is a '+find(a).kind+'. First ID must be a battery.')
+        if(op==='power'&&!sources.has(find(a).kind))throw Error(a+' is a '+find(a).kind+'. First ID must be a battery, solar or generator.')
         while(tokens.length){
           const b=word()
           for(const pin of op==='power'?['plus','minus']:['mount'])connect(a+'.'+pin,b+'.'+pin)

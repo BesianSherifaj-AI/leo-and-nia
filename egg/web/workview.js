@@ -1,10 +1,14 @@
 ﻿// The desk picture and the physical model use the same parts, plugs and metre coordinates.
+import {material as surfaceFinish,knownSurface} from './materials.js'
 import {drawPixels} from './pixels.js'
 import * as T from './vendor/three.module.min.js'
 import {createPreview} from './picture.js'
 import {partSpec} from './circuits.js'
 import {compileSolid} from './solids.js'
-import {workshopPart,machineFinish} from './machineview.js'
+import {model,housing} from './machineMetal.js'
+import {lights} from './machineKit.js'
+
+import {machineFinish} from './machineview.js'
 import {cableBundle} from './machinecables.js'
 import {easedBox} from './masonry.js'
 
@@ -21,7 +25,24 @@ function solidGeo(def){
   return geo
 }
 
-function moving(node,kind,shapes,own){
+function moving(node,kind,shapes,own,actual){
+  if(kind==='voltmeter'){
+    const pivot=new T.Group(),needle=new T.Mesh(own(new T.BoxGeometry(.012,.34,.008)),own(new T.MeshStandardMaterial({color:0x211b17})))
+    needle.position.y=.17;pivot.add(needle);pivot.position.set(0,-.092,-.506);node.add(pivot)
+    return q=>{pivot.rotation.z=(q.plus??0)*.18-.54}
+  }
+  if(['strip','spot','laser','signal','neon'].includes(kind)){
+    const color=kind==='laser'||kind==='signal'?0xff3921:kind==='neon'?0x58ecf5:0xffd898
+    const lens=own(new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0}))
+    const n=kind==='strip'?12:kind==='signal'?3:1
+    for(let j=0;j<n;j++){
+      const mesh=new T.Mesh(kind==='neon'?shapes.case:shapes.ball,lens)
+      mesh.position.set(n===12?(j-5.5)*.08:0,n===3?(j-1)*.297:0,-.437)
+      mesh.scale.set(n===12?.062:n===3?.6:.84,n===3?.251:.75,.131)
+      node.add(mesh)
+    }
+    return q=>{lens.emissiveIntensity=3.2*(q.lit||0)}
+  }
   if(!['joystick','lever','button','slider','lamp','screen'].includes(kind))return
   const pivot=new T.Group()
   node.add(pivot)
@@ -51,6 +72,22 @@ function moving(node,kind,shapes,own){
       const s=String(signal.text??'')
       if(last===s)return
       last=s;ctx.fillStyle='#0f2530';ctx.fillRect(0,0,256,128)
+      if(actual==='pixels'&&/^[01]{64}$/.test(s)){
+        ctx.fillStyle='#72e3bd'
+        for(let i=0;i<64;i++)if(s[i]==='1')ctx.fillRect(65+16*(i%8),16*Math.floor(i/8)+1,14,14)
+        map.needsUpdate=true;return
+      }
+      if(actual==='segments'){
+        ctx.fillStyle='#ff7956'
+        const masks=[63,6,91,79,102,109,125,7,127,111]
+        Array.from(s.slice(-5)).forEach((ch,j)=>{
+          const mask=ch==='-'?64:masks[+ch]||0
+          ;[[7,17,28,6],[35,23,6,36],[35,65,6,36],[7,101,28,6],[1,65,6,36],[1,23,6,36],[7,59,28,6]].forEach(([x,y,w,h],i)=>{
+            if(mask&(1<<i))ctx.fillRect(7+j*49+x,y,w,h)
+          })
+        })
+        map.needsUpdate=true;return
+      }
       ctx.font='bold 37px monospace';ctx.fillStyle='#b6fbe2';ctx.textAlign='center'
       ctx.fillText(s,128,77,243);map.needsUpdate=true
     }
@@ -82,16 +119,37 @@ export function machineView(parent,t,solids={}){
   const root=new T.Group(),records=new Map(),errors=[],cache=new Map()
   const shapes={case:own(easedBox(1,1,1,.085)),tube:own(new T.CylinderGeometry(.5,.5,1,24)),ball:own(new T.SphereGeometry(.5,20,12))}
   const body=own(machineFinish())
+  // Turned metal has concentric tool marks. Use object space so the finish
+  // stays fixed on a moving part. Fade detail before it aliases at a distance.
+  const shader=body.onBeforeCompile.bind(body)
+  body.onBeforeCompile=(s,renderer)=>{
+    shader(s,renderer)
+    s.vertexShader='varying vec3 cutPoint;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncutPoint=position;')
+    s.fragmentShader='varying vec3 cutPoint;\n'+s.fragmentShader.replace('#include <lights_physical_fragment>',`
+      float groove=length(cutPoint.yz)*63.0+cutPoint.x*93.0;
+      float marks=sin(groove*6.283)*max(0.,1.-fwidth(groove)*2.2);
+      marks*=1.-smoothstep(.74,.91,vColor.r);
+      marks*=smoothstep(.24,.49,vColor.r);
+      float fleck=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))))-.5;
+      float sheen=smoothstep(.09,.39,max(vColor.r,vColor.g));
+      if(vColor.r>.94&&vColor.g>.77)metalnessFactor=.02;
+      roughnessFactor=clamp(roughnessFactor+fleck*.045+marks*.043-.065*sheen,.18,.77);
+      diffuseColor.rgb*=1.+.055*fleck+.043*marks;
+      metalnessFactor=max(metalnessFactor,step(vColor.r,.94)*sheen*.78*(1.-smoothstep(.83,.96,vColor.b)));
+      #include <lights_physical_fragment>`)
+  }
+  body.customProgramCacheKey=()=> 'egg-machined-fine-2'
   const paint=own(new T.MeshStandardMaterial({color:blue,roughness:.56,metalness:.1}))
   const burnt=own(new T.MeshStandardMaterial({color:0x623a33,roughness:.86}))
   const add=(part,i)=>{
     const custom=part.kind==='custom',spec=custom&&t.kind==='solid'?{size:part.size,ports:{}}:partSpec(part)
     const key=custom?'solid:'+part.ref:part.kind
-    if(!cache.has(key))cache.set(key,own(custom?solidGeo(compileSolid(solids,part.ref)):workshopPart(part.kind,spec)))
-    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),custom?paint:body)
+    if(!cache.has(key))cache.set(key,own(custom?solidGeo(compileSolid(solids,part.ref)):model(part.kind,spec)))
+    const finish=part.material&&knownSurface(part.material)?surfaceFinish(part.material):custom?paint:body
+    const node=new T.Group(),mesh=new T.Mesh(cache.get(key),finish)
     mesh.castShadow=mesh.receiveShadow=true
     node.name=part.id;node.add(mesh);node.scale.set(...spec.size);root.add(node)
-    const change=moving(node,part.kind,shapes,own)
+    const change=moving(node,housing(part.kind),shapes,own,part.kind)
     const q=new T.Quaternion().setFromEuler(new T.Euler(...(part.rot||zero).map(a=>rad*a)))
     records.set(part.id,{node,mesh,change,spec,part,i,q,normal:mesh.material})
   }
@@ -101,11 +159,33 @@ export function machineView(parent,t,solids={}){
     ports.set(id+'.'+pin,{r,port,point:new T.Vector3(),pin,id})
   }
   const links=(t.links||[]).map(({a,b})=>[ports.get(a),ports.get(b)])
-    .filter(([a,b])=>a&&b&&!['shaft','mount'].includes(a.port.type))
+    .filter(([a,b])=>a&&b&&!['shaft','mount','rod'].includes(a.port.type))
   const leads=cableBundle(root,links,own)
+  const rods=[]
+  for(const link of t.links||[]){
+    const a=ports.get(link.a),b=ports.get(link.b)
+    if(a?.port.type!=='rod'&&b?.port.type!=='rod')continue
+    const [start,end]=a.port.type==='rod'?[a,b]:[b,a],rope=start.r.part.kind==='winch'
+    const bar=new T.Mesh(shapes.tube,own(new T.MeshStandardMaterial({color:rope?0x584733:steel,metalness:rope?.1:.68,roughness:.43})))
+    bar.castShadow=true;root.add(bar)
+    rods.push({start,end,bar,width:rope?.003:.008})
+  }
+  const delta=new T.Vector3()
+  const emitters=[...records.values()].filter(r=>lights.has(r.part.kind))
+  const light=emitters.length?new T.SpotLight(0xffdfa5,0,3,1.28,.58):null
+  if(light)root.add(light,light.target)
   function contact(){
     for(const a of ports.values())a.point.set(...a.port.at).applyQuaternion(a.r.node.quaternion).add(a.r.node.position)
     leads?.()
+    for(const {start,end,bar,width} of rods){
+      delta.subVectors(end.point,start.point)
+      const length=delta.length()
+      bar.visible=start.r.node.visible&&end.r.node.visible&&length>.0001
+      if(!bar.visible)continue
+      bar.position.lerpVectors(start.point,end.point,.5)
+      bar.quaternion.setFromUnitVectors(up,delta.normalize())
+      bar.scale.set(width,length,width)
+    }
   }
   const turn=new T.Quaternion(),lift=new T.Vector3(),up=new T.Vector3(0,1,0)
   // Use the worker's measured time since the short. Pausing or replaying a
@@ -147,9 +227,28 @@ export function machineView(parent,t,solids={}){
         node.position.set(...(r.part.at||zero)).applyQuaternion(turn).add(lift)
         node.quaternion.multiplyQuaternions(turn,r.q)
       }
+      if(signal.phase!=null)mesh.rotation.x=signal.phase
       mesh.material=g.damage?.[id]||signal.smoke?burnt:r.normal
       if(r.cloud||g.smoke?.[id]!=null)plume(r,g.smoke?.[id])
       r.change?.(g.display?.part===id?{frame:g.display.frame}:signal,g.controls?.[id]??0)
+    }
+    if(light){
+      // Bound light count on large arrays. All lamps retain their own emissive lens.
+      let best=0
+      for(const {part,node} of emitters){
+        const q=g.signals?.[part.id],laser=part.kind==='laser'
+        const power=laser?q?.lit*.06:q?.lumens*.003
+        if(!node.visible||!power||power<=best)continue
+        best=power
+        light.color.set(laser?0xff2010:part.kind==='neon'?0x68eaff:0xffdfa5)
+        light.angle=laser?.008:part.kind==='spot'?.35:1.28
+        light.distance=laser?6:3
+        const side=part.kind==='bulb'||part.kind==='lamp'
+        delta.set(0,side?1:0,side?0:-1).applyQuaternion(node.quaternion)
+        light.position.copy(node.position).addScaledVector(delta,.03)
+        light.target.position.copy(node.position).add(delta)
+      }
+      light.intensity=best
     }
     contact()
   }

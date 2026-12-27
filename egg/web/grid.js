@@ -1,5 +1,6 @@
 // The block world outside. Half-metre cells that anyone can place, dig, stand on and wire up.
 // Plain data in `s.grid.cells`, keyed "x,y,z". A cell is [kind, direction, on, data].
+import {denied} from './locks.js'
 import {land,lots,plot,pond,pitch,boardSpots,campfire,trees} from './places.js'
 import {extendCatalogue,section} from './blockcatalog.js'
 import {bindTypes,resolveBlock,react,blockLabel} from './blockkit.js'
@@ -85,8 +86,18 @@ function note(m,k,x,y,z,c){
 }
 export const freshGrid=()=>({cells:{},makes:[],spin:{},shots:[],darts:[],stores:{},notes:{},code:{}})
 export const cell=(s,x,y,z)=>index(s).map.get(number(x,y,z))
+const recorders=new WeakMap()
+export function recordCells(s,work){
+  const before=new Map(),cells=s.grid.cells
+  recorders.set(s,before)
+  let result
+  try{result=work()}finally{recorders.delete(s)}
+  if(cells!==s.grid.cells)for(const k in cells)before.set(k,cells[k])
+  return {result,before}
+}
 export function put(s,x,y,z,c){
   const m=index(s),k=key(x,y,z)
+  const log=recorders.get(s);if(log&&!log.has(k))log.set(k,s.grid.cells[k]?.slice()||null)
   if(c)s.grid.cells[k]=c;else delete s.grid.cells[k]
   note(m,k,x,y,z,c);m.changed.add(k);m.seen.add(k);m.dirty=true
   for(const [dx,dy,dz] of dirs)if(kinds[cell(s,x+dx,y+dy,z+dz)?.[0]]?.falls)m.falling.add(key(x+dx,y+dy,z+dz))
@@ -172,7 +183,9 @@ export const onLadder=(s,p)=>{const [x,y,z]=cellOf(p);return !!(kinds[cell(s,x,y
 // Checks one placement and explains a refusal in words a resident can use.
 // Corners and edges hold a block too. `held` is for a design that was checked as a whole before.
 const around=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)around.push([x,y,z])
+export const cellLock=(s,who,x,y,z)=>s.locks?denied(s,who,{lo:[x*B,y*B,z*B],hi:[(x+1)*B,(y+1)*B,(z+1)*B]}):''
 export function canPlace(s,x,y,z,kind,held,replacing=false){
+  const lock=cellLock(s,'You',x,y,z);if(lock)return lock
   if(![x,y,z].every(Number.isInteger))return 'Use whole numbers.'
   kind=resolveBlock(s,kind)||kind
   if(!Object.hasOwn(kinds,kind)||kinds[kind].hidden||kinds[kind].version&&!Object.hasOwn(s.grid.types||{},kind))return 'There is no block called '+kind+'.'
@@ -204,6 +217,7 @@ export function place(s,x,y,z,kind,dir=0,data=0,held=false){
   return ''
 }
 export function dig(s,x,y,z){
+  if(cellLock(s,'You',x,y,z))return null
   const c=cell(s,x,y,z)
   if(!c)return null
   if(c[0]==='head'){const [a,b,d]=dirs[c[1]],q=cell(s,x-a,y-b,z-d);if(q&&(q[0]==='piston'||q[0]==='sticky'))put(s,x-a,y-b,z-d,null);put(s,x,y,z,null);return q||c}
@@ -216,7 +230,7 @@ export function dig(s,x,y,z){
   put(s,x,y,z,null)
   // Loose parts on top fall apart with their support.
   const up=cell(s,x,y+1,z)
-  if(up&&!kinds[up[0]].solid&&!kinds[up[0]].climb)put(s,x,y+1,z,null)
+  if(up&&!cellLock(s,'You',x,y+1,z)&&!kinds[up[0]].solid&&!kinds[up[0]].climb)put(s,x,y+1,z,null)
   return c
 }
 // What somebody can do by hand: flip a lever, press a button, open a door, sound a note.

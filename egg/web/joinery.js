@@ -116,7 +116,7 @@ function oliveTrees(plants,keep,contact){
 
 // Positions below are relative to the existing porch, chest and azimuth pivots.
 export function makeDoor(root,keep){
-  const frame=dark(),pull=brass(),glass=material('glass')
+  const frame=dark(),pull=brass(),glass=material('windowglass')
   const {box,rod,finish}=workshop(root,keep)
   const lock=group(root,1.097,1.24,0)
   box(frame,0,3.121,0,2.28,.038,.113,.002)

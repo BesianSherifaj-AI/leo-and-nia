@@ -1,5 +1,6 @@
 // Walking and building use the same zero plane as the oak floor. Relief begins
 // beyond the boundary. A single survey mask guides the paving, snow and seed.
+import {clearRoads} from './vehicleroadview.js'
 import * as T from './vendor/three.module.min.js'
 import {land,pond,pitch,boardSpots,lots,makers,campfire,landmarks} from './places.js'
 import {material} from './materials.js'
@@ -362,7 +363,8 @@ export function createLand({parent,make,quality,sun}){
   const background=horizon(parent,make,vista,sward,sun),birds=swifts(parent,make)
   const ground=mesh(parent,new T.CircleGeometry(64,160).rotateX(-Math.PI/2),turf(uniforms,keep),0,-.018,0,false)
   const grass=meadow(parent,uniforms,keep,quality),wall=drystone(parent,keep)
-  function update(camera,time,state,fog){
+  function update(camera,time,state,fog,s){
+    if(s)clearRoads(mask,s,survey)
     background(camera?.position,state,fog);birds(time,state)
     uniforms.windTime.value=time;uniforms.wet.value=state.wet;uniforms.snowCover.value=state.snowy
     grass.update(camera)

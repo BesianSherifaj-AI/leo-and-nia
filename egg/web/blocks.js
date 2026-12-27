@@ -7,6 +7,7 @@ import {createBuildFX} from './buildfx.js'
 import {bindTypes} from './blockkit.js'
 import {architecture,joinPieces,profile,splitFaces} from './masonry.js'
 import {machinePieces,machineGeometry} from './machineparts.js'
+import {sampleBucket,sampleParts,sampleGeometry,sampleAt,moveSample,releaseSample} from './material-mesh.js'
 import {finishes} from './blockfinish.js'
 export {machineGeometry}
 
@@ -149,7 +150,8 @@ export function createBlocks(parent,{texture,keep}){
   function bucket(id){
     let b=buckets.get(id);if(b)return b
     const [type,name,state,mask,open,lining]=id.split(':'),list=[]
-    if(type==='arch')list.push(...architectureList(kinds[decodeURIComponent(name)],state==='1',Number(mask),open==='1',lining&&kinds[decodeURIComponent(lining)]))
+    if(type==='samples')list.push(sampleParts(keep,name))
+    else if(type==='arch')list.push(...architectureList(kinds[decodeURIComponent(name)],state==='1',Number(mask),open==='1',lining&&kinds[decodeURIComponent(lining)]))
     else{
       const [body,glow]=machinePieces(name,state==='1',Number(mask)||0)
       if(body)list.push([keep(body),finish(['ladder','sign','chest','door'].includes(name)?'wood':['sapling','flower'].includes(name)?'leaf':'trim',{name}),name==='arm'||name==='dot'||name==='rise'?white:null])
@@ -161,7 +163,7 @@ export function createBlocks(parent,{texture,keep}){
     const room=Math.max(32,b.room);let next=room;while(next<n)next*=2
     if(next===b.room)return
     b.meshes=b.list.map(([geo,mat],i)=>{
-      const m=new T.InstancedMesh(geo,mat,next),old=b.meshes[i];m.frustumCulled=false;m.castShadow=mat!==lit&&!mat.transparent;m.receiveShadow=mat!==lit
+      const old=b.meshes[i],m=new T.InstancedMesh(sampleGeometry(b,geo,next,old),mat,next);m.frustumCulled=false;m.castShadow=mat!==lit&&!mat.transparent;m.receiveShadow=mat!==lit
       m.setColorAt(0,white);if(old){m.instanceMatrix.array.set(old.instanceMatrix.array);m.instanceColor.array.set(old.instanceColor.array);old.removeFromParent();old.dispose()}
       parent.add(m);return m
     });b.room=next
@@ -169,17 +171,23 @@ export function createBlocks(parent,{texture,keep}){
   function add(id,k,m,c){
     const b=bucket(id);let i=b.at.get(k)
     if(i===undefined){i=b.keys.length;if(i>=b.room)grow(b,i+1);b.keys.push(k);b.at.set(k,i)}
-    for(let j=0;j<b.meshes.length;j++){const q=b.meshes[j];q.setMatrixAt(i,m);q.setColorAt(i,b.list[j][2]||c)}b.fresh=true
+    for(let j=0;j<b.meshes.length;j++){const q=b.meshes[j];q.setMatrixAt(i,m);q.setColorAt(i,b.list[j][2]||c);if(id.startsWith('samples:'))sampleAt(q,i,kinds[cells[k][0]],c)}b.fresh=true
   }
   function drop(id,k){
     const b=buckets.get(id),i=b?.at.get(k);if(i===undefined)return
     const last=b.keys.length-1,moved=b.keys[last]
-    if(i!==last){for(const q of b.meshes){q.getMatrixAt(last,matrix);q.setMatrixAt(i,matrix);q.instanceColor.array.copyWithin(i*3,last*3,last*3+3)}b.keys[i]=moved;b.at.set(moved,i)}
+    if(i!==last){for(const q of b.meshes){moveSample(q,i,last);q.getMatrixAt(last,matrix);q.setMatrixAt(i,matrix);q.instanceColor.array.copyWithin(i*3,last*3,last*3+3)}b.keys[i]=moved;b.at.set(moved,i)}
     b.keys.pop();b.at.delete(k);b.fresh=true
   }
 
   // ---------- Which model a cell shows ----------
   const worn=new Map(),glows=new Map(),fans=new Map(),p=new T.Vector3(),one=new T.Vector3(B,B,B),tint=new Map()
+  // Eight-cell buckets keep metre crossings local, even when the far valley is dense.
+  const regions=new Map(),region=(x,z)=>(x>>3)*1024+(z>>3)
+  function forgetDetail(k){
+    const r=cubes.get(k)
+    if(r){const id=region(r.x,r.z),row=regions.get(id);row.delete(k);if(!row.size)regions.delete(id);cubes.delete(k)}
+  }
   const cubes=new Map(),eye=new T.Vector3(Infinity,Infinity,Infinity)
   const detailed=(x,y,z)=>(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2<16**2
   let cells={}
@@ -208,7 +216,7 @@ export function createBlocks(parent,{texture,keep}){
   }
   function drawCell(k){
     for(const id of worn.get(k)||[])drop(id[0],id[1])
-    worn.delete(k);glows.delete(k);fans.delete(k);cubes.delete(k)
+    worn.delete(k);glows.delete(k);fans.delete(k);forgetDetail(k)
     const c=cells[k];if(!c)return
     const [x,y,z]=spot(k),[kind,dir=0,on=0]=c,K=kinds[kind];if(!K)return
     let hidden=0
@@ -263,36 +271,43 @@ export function createBlocks(parent,{texture,keep}){
         const [a,b,e]=dirs[i<4?(i+d)%4:i],n=at(x+a,y+b,z+e)
         if(K.form==='fence'?i<4&&solid(n):n?.[0]===kind&&(K.form!=='pane'||(n[1]-d)%2===0&&i!==0&&i!==2))mask|=1<<i
       }
-      const id='arch:'+encodeURIComponent(kind)+':'+Number(near)+':'+mask+':'+Number(!!on&&gate)+lining
+      const id=sampleBucket(K,finish.continuous,mask)||'arch:'+encodeURIComponent(kind)+':'+Number(near)+':'+mask+':'+Number(!!on&&gate)+lining
       const glow=K.glow||K.litColor&&(gate?c[8]:on)
       const tint=glow?col(K.litColor||K.color).multiplyScalar(1.7):shadeOf(kind,x,y,z)
       const light=glow||K.clear?1:cover(x,y,z)
       put(id,turned(d),light===1?tint:tint.clone().multiplyScalar(light))
       if(glow)glows.set(k,[p.x,p.y,p.z,K.litColor||K.color,1])
       cubes.set(k,{x,y,z,near})
+      const area=region(x,z);if(!regions.has(area))regions.set(area,new Set());regions.get(area).add(k)
     }
     worn.set(k,ids)
   }
-  let seen=0
+  let seen=0,materialsSeen
   const pending=new Set()
+  let incoming=[],cursor=0
   function flush(){
-    if(!pending.size)return
-    const until=performance.now()+3
+    if(!pending.size&&cursor===incoming.length)return
+    const until=performance.now()+2
     let i=0
     for(const k of pending){
-      pending.delete(k)
-      wear(k)
-      if((++i<48||i%32===0)&&performance.now()>=until)break
+      pending.delete(k);wear(k)
+      if(++i%8===0&&performance.now()>=until)return
     }
+    while(cursor<incoming.length){
+      wear(incoming[cursor++])
+      if(++i%8===0&&performance.now()>=until)return
+    }
+    incoming=[];cursor=0
   }
   function refresh(s){
+    if(materialsSeen!==s.materialRev){materialsSeen=s.materialRev;tint.clear();bindTypes(s);for(const k of worn.keys())if(cells[k]?.[0]?.startsWith('~'))pending.add(k)}
     const news=s.news;if(!news||news.n===seen&&cells===s.blocks)return false
     bindTypes(s);seen=news.n
     if(news.all&&!news.done||cells!==s.blocks){
       pending.clear()
       cells=s.blocks
       for(const k of worn.keys())if(!cells[k])pending.add(k)
-      for(const k in cells)pending.add(k)
+      incoming=Object.keys(cells);cursor=0
     }else{
       for(const k of news.list){
         pending.add(k)
@@ -321,8 +336,15 @@ export function createBlocks(parent,{texture,keep}){
       const {x,y,z}=camera.position||camera
       const a=Math.floor(x)/B+.5,b=Math.floor(y)/B+.5,c=Math.floor(z)/B+.5
       if(a!==eye.x||b!==eye.y||c!==eye.z){
+        const oldX=eye.x,oldZ=eye.z
         eye.set(a,b,c)
-        for(const [k,r] of cubes)if(detailed(r.x,r.y,r.z)!==r.near)pending.add(k)
+        const scan=(x,z)=>{
+          for(let i=(x-16)>>3;i<=((x+16)>>3);i++)for(let j=(z-16)>>3;j<=((z+16)>>3);j++){
+            const row=regions.get(i*1024+j);if(!row)continue
+            for(const k of row){const r=cubes.get(k);if(detailed(r.x,r.y,r.z)!==r.near)pending.add(k)}
+          }
+        }
+        scan(a,c);if(Number.isFinite(oldX))scan(oldX,oldZ)
       }
     }
     finish.weather(s.sky?.weather==='rain',time);refresh(s);flush();buildFX(s)
@@ -363,5 +385,5 @@ export function createBlocks(parent,{texture,keep}){
     }
     return null
   }
-  return {animate,hit,glows,get size(){return worn.size},dispose(){for(const b of buckets.values())for(const m of b.meshes)m.dispose()}}
+  return {animate,hit,glows,get size(){return worn.size},get waiting(){return incoming.length-cursor+pending.size},dispose(){for(const b of buckets.values())for(const m of b.meshes){releaseSample(m);m.dispose()}}}
 }

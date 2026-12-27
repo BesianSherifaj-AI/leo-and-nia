@@ -1,5 +1,6 @@
 // Local metres until the final fit. A single tetrahedral field supplies the visible
 // surface, point tests and vertical contacts, including the walls inside a hole.
+import {modelSolid,modelField} from './modellerSolid.js'
 const axes=[0,1,2],zero=[0,0,0],rad=Math.PI/180,limit=60000,normalDetail=32
 const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,k)=>a.map(v=>v*k)
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],unit=a=>mul(a,1/Math.hypot(...a))
@@ -156,12 +157,14 @@ function sweep(profile,path){
 
 // Convert a shared assembly to its fixed, unpowered outline. The shaft opening
 // in a wheel runs along local X. A custom part keeps its own complete surface.
+import {parts as machineCatalogue} from './circuits.js'
 const boxes=new Set('frame battery chip receiver transmitter usbPlug usbSocket usbStick usbCable lever slider screen distance tilt'.split(' '))
 const cylinders=new Set('servo button joystick lamp speaker'.split(' '))
 export function partNode(p,id){
   const {kind,at,size,rot,ref}=p
   if(kind==='custom')return {op:'use',id,ref,at,size,rot}
-  const shape=kind==='wheel'?'wheel':kind==='motor'||kind==='axle'?'axle':cylinders.has(kind)?'tube':boxes.has(kind)?'box':null
+  const shape=['wheel','tyre'].includes(kind)?'wheel':['motor','smallMotor','geared','stepper','axle','gear','bearing'].includes(kind)?'axle':
+    cylinders.has(kind)?'tube':boxes.has(kind)||Object.hasOwn(machineCatalogue,kind)?'box':null
   if(!shape)fail('Cannot import assembly part '+p.id+' ('+kind+').')
   return {op:'form',id,shape,at,size,rot}
 }
@@ -211,6 +214,7 @@ function plan(solids,ref){
     active.add(ref)
     const row=solids[ref],data=row?.data??row
     dependencies.set(ref,row)
+    if(data?.model){active.delete(ref);return ()=>modelField(data.model)}
     const assembly=row?.kind==='assembly'||!!data?.parts
     const nodes=assembly?data?.parts:data?.nodes
     if(!Array.isArray(nodes)||!nodes.length||nodes.length>64)fail('Solid '+ref+' has '+(nodes?.length||0)+' nodes. Use 1–64.')
@@ -498,6 +502,12 @@ export function compileSolid(solids,ref){
   if(!records){records=new Map();cache.set(solids,records)}
   const old=records.get(ref)
   if(old&&old.deps.every(([id,row,key])=>solids[id]===row&&(key===null||key===JSON.stringify(row))))return old.compiled
+  if(Object.hasOwn(solids,ref)&&solids[ref]?.data?.model){
+    const row=solids[ref],compiled=modelSolid(row.data.model)
+    if(records.size>=24)records.delete(records.keys().next().value)
+    records.set(ref,{compiled,deps:[[ref,row,null]]})
+    return compiled
+  }
   const {make,dependencies}=plan(solids,ref),solid=make(),surface=sample(solid,normalDetail)
   const {bounds,inside,first}=surface
   let extra,requested

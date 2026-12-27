@@ -1,10 +1,14 @@
 // The host's studio: the world in the middle, residents on the left, every control on the
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
+import {carKey,carFrame} from './vehiclehost.js'
+import {materialPanel} from './materialpanel.js'
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
 import {stageShot} from './stagecast.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
+import {voiceOffer} from './voiceoffer.js'
+import {curtain} from './curtain.js'
 import {createPanels,nameOf} from './panels.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
@@ -30,6 +34,7 @@ const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pi
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
+curtain(scene,()=>room?.s,$('stage'))
 let mouse=null
 
 // ---------- What the panels may use ----------
@@ -155,7 +160,10 @@ const facing=()=>{
 }
 const spot=hit=>{const [x,y,z]=hit.next||[0,0,0];return hit.kind==='block'?{x:(x+.5)*B,y:y*B,z:(z+.5)*B}:{x:hit.point.x,y:hit.kind==='ground'||hit.kind==='scenery'?0:hit.point.y>.2?hit.point.y:0,z:hit.point.z}}
 const boxOf=(a,b,high)=>[a,[b[0],Math.max(a[1],b[1])+high-1,b[2]]]
+const openSamples=id=>materialPanel(app,id)
+$('tools').append(button('Materials',()=>openSamples()))
 function picked(hit,{button:which,x,y,shift}){
+  if(hit?.kind==='material')return openSamples(hit.id)
   $('menu').hidden=true
   if(view==='Walk'){
     if(document.pointerLockElement!==$('world')){grab();return}
@@ -270,6 +278,8 @@ addEventListener('keydown',e=>{
   if(typing(e)||$('join-box').open)return
   if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return room.send('block','undo')}
   if(e.ctrlKey||e.metaKey||e.altKey)return
+  if(room?.s&&carKey(e,room,toast))return
+  if(room?.s.people?.You?.ride&&['Minus','Equal','PageUp','PageDown'].includes(e.code)){e.preventDefault();held.add(e.code);return}
   if(moveKeys.has(e.code)){if(e.code.startsWith('Arrow'))e.preventDefault();held.add(e.code);if(room.h.inside)room.send('keys',[...held]);return}
   if(e.repeat)return
   if(e.code==='KeyV'){e.preventDefault();speaking=performance.now();return mic.start()}
@@ -298,6 +308,7 @@ function meter(id,used,limit){$(id).style.width=Math.min(100,100*used/limit)+'%'
 async function poll(){
   if(!room?.live)return
   try{status=await room.api('status')}catch{return}
+  voiceOffer(status.voiceSetup,room,toast)
   const m=status.memory
   if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),'none')
   meter('ram',m.ram,m.ramLimit)
@@ -308,17 +319,20 @@ setInterval(poll,3000)
 function refresh(){
   if(!room?.s.minds||!room.h.minds)return
   const s=room.s;crew();inside();cams();door()
+  document.querySelector('dialog.sample-picker[open]')?.sync?.()
   for(const b of $('manner').children)b.setAttribute('aria-pressed',b.value===(room.h.settings.manner||'order'))
   $('clock').title=(room.h.sky||'')+(s.sky.sync?' The clock runs with your PC.':'');text($('clock'),((s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5)?'Day ':'Night ')+String(Math.floor(s.sky.hour)).padStart(2,'0')+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'))
   const speed=room.h.settings.speed||1;for(const b of $('pace').children)b.setAttribute('aria-pressed',b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
   for(const b of $('tools').children)b.setAttribute('aria-pressed',b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
-  text($('tools').lastElementChild.querySelector('span'),room.h.inside?'Step out':'Step in')
+  text($('tools').querySelector('[value="walk"] span'),room.h.inside?'Step out':'Step in')
   if(prefs.side)panels.refresh()
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
+let phonePanel
 room=connect(key,{
   ready(){show(current||prefs.panel);if(!prefs.side)shut(true);poll();refresh()},
   change(kind,data){
+    if(kind==='host')phonePanel?.update(data)
     if(kind==='host'&&data?.damaged?.length){
       const message='Damaged entries kept aside: '+data.damaged.join(', ')
       console.warn(message);toast(message)
@@ -333,6 +347,8 @@ room=connect(key,{
   },
   closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
 })
+import {studioPhone} from './phonepanel.js'
+phonePanel=studioPhone(room,key,$('sound'))
 panels=createPanels(app)
 for(const [id,label,pic] of panels.list){const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab'});b.append(icon(pic),label);$('tabs').append(b)}
 app.quality();hint();cams()
@@ -345,7 +361,7 @@ function frame(now){
   if(document.hidden)return
   let s=room.view();if(!s.people)return
   drive(dt)
-  if(view==='Walk'&&s.people.You&&turn.on){
+  if(view==='Walk'&&s.people.You&&!s.people.You.ride&&turn.on){
     // Looking around answers at once. The world hears about it a moment later.
     s={...s,people:{...s.people,You:{...s.people.You,yaw:turn.yaw,pitch:turn.pitch}}}
     if(turn.dirty&&now-turn.sent>40){turn.sent=now;turn.dirty=false;room.send('face',turn.yaw,turn.pitch)}
@@ -355,11 +371,11 @@ function frame(now){
   if(view==='Stage')scene.setShot(stageShot(s,$('world').clientWidth/Math.max(1,$('world').clientHeight)))
   const lens=view==='Stage'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
-  scene.render(s,lens,dt);hud.update(view,room.h.hud,s)
+  scene.render(s,carFrame(s,room,scene,lens,toast,now,held),dt);hud.update(view,room.h.hud,s)
   const tube=$('tube');tube.hidden=lens!=='Scope'||!s.scope;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
   preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
-  const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),c.who+': '+(c.part||c.text));$('caption').classList.toggle('on',on)
+  const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));$('caption').classList.toggle('on',on)
 }
 requestAnimationFrame(frame)
 window.egg={room,scene,app}

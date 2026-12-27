@@ -20,14 +20,14 @@ export function phrase({bpm,notes,abc,instrument}){
   return out
 }
 
-export const instruments='piano guitar bass drums marimba accordion synth clap voice'.split(' ')
+export const instruments='piano guitar bass drums marimba accordion synth clap voice nylon sax cello clarinet ebass epiano flute kalimba harp strings trumpet violin'.split(' ')
 const names='C C# D Eb E F F# G Ab A Bb B'.split(' ')
 export const pitchName=m=>names[m%12]+(Math.floor(m/12)-1)
 const fail=message=>{throw Error(message)}
 const pretty=x=>Number(x.toFixed(4))
 const dynamics={ppp:.2,pp:.31,p:.43,mp:.55,mf:.68,f:.8,ff:.92,fff:1}
 const modes={maj:0,min:-3,m:-3,dor:-2,phr:-4,lyd:1,mix:-1,aeo:-3,ion:0,loc:-5}
-function signature(text){
+export function signature(text){
   if(/^(none|perc)$/i.test(text))return {}
   const m=/^([A-G])([#b]?)\s*(major|minor|m|maj|min|dorian|dor|phrygian|phr|lydian|lyd|mixolydian|mix|aeolian|aeo|ionian|ion|locrian|loc)?$/i.exec(text)
   if(!m)fail('Unknown key '+text+'. Use K:C, K:Dm or a mode.')

@@ -1,8 +1,10 @@
 import {drawingError} from './recovery.js'
 // Draws the free shapes. One instanced mesh per outline and material. The pattern of wood,
 // stone or brick is laid on in real size, so a small knob and a long wall both look right.
+import {material as namedSurface,knownSurface} from './materials.js'
 import * as T from './vendor/three.module.min.js'
-import {frameOf,colours} from './forms.js'
+import {finishFor,visibleForms} from './planFinish.js'
+import {frameOf,colours,materials} from './forms.js'
 import {compileSolid} from './solids.js'
 
 const PI=Math.PI,col=c=>new T.Color(c)
@@ -33,10 +35,12 @@ export function printForm(f,solids){
   return f.shape==='stairs'?stairs(Math.max(2,Math.min(40,Math.round(f.h/.25)))):(geometry[f.shape]||geometry.box)()
 }
 export function solidGeometry(solids,ref,detail){
-  const {positions,normals,indices}=compileSolid(solids,ref).mesh(detail)
+  const {positions,normals,indices,colors,uv}=compileSolid(solids,ref).mesh(detail)
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.BufferAttribute(positions,3))
   g.setAttribute('normal',new T.BufferAttribute(normals,3))
+  if(colors)g.setAttribute('color',new T.BufferAttribute(colors,3))
+  if(uv)g.setAttribute('uv',new T.BufferAttribute(uv,2))
   g.setIndex(new T.BufferAttribute(indices,1))
   g.computeBoundingBox();g.computeBoundingSphere()
   g.userData.shared=true
@@ -69,6 +73,8 @@ export function createShapes(parent,{texture,keep}){
   const mats={plain:std({map:maps.plain,roughness:.62}),wood:std({map:maps.wood,roughness:.66},1.4),stone:std({map:maps.stone,roughness:.95},2.6),brick:std({map:maps.brick,roughness:.9},1.6),metal:std({map:maps.metal,roughness:.27,metalness:.82},1.5),
     cloth:std({map:maps.cloth,roughness:1},.5),grass:std({map:maps.grass,roughness:1},1.3),glass:keep(new T.MeshStandardMaterial({transparent:true,opacity:.34,roughness:.04,metalness:.15,side:T.DoubleSide,depthWrite:false})),
     water:keep(new T.MeshStandardMaterial({transparent:true,opacity:.74,roughness:.05,metalness:.2,depthWrite:false})),glow:keep(new T.MeshBasicMaterial({toneMapped:false}))}
+  for(const id of ['wood','stone','brick','metal','cloth','grass','glass','water'])mats[id]=namedSurface(id,{color:0xffffff})
+  mats.model=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.4,metalness:.15}))
   const shapes_=new Map(),geo=k=>{if(!shapes_.has(k)){const [name,n]=k.split('#');const g=keep(n?stairs(+n):(geometry[name]||geometry.box)());g.userData.shared=true;shapes_.set(k,g)}return shapes_.get(k)}
   const buckets=new Map(),m=new T.Matrix4(),glows=new Map(),white=col('#fff'),tint=col('#fff')
   const custom=new Map(),errors=new Map()
@@ -76,7 +82,7 @@ export function createShapes(parent,{texture,keep}){
   function build(s){
     const groups=new Map(),used=new Set(),shelf=s.work?.shelf||s.work?.solids
     glows.clear();errors.clear()
-    for(const f of s.forms||[])try{
+    for(const f of visibleForms(s))try{
       if(!f||typeof f.shape!=='string')throw Error('missing shape')
       let shape=f.shape==='stairs'?'stairs#'+Math.max(2,Math.min(40,Math.round(f.h/.25))):f.shape
       if(shape==='custom'){
@@ -94,7 +100,8 @@ export function createShapes(parent,{texture,keep}){
           used.add(shape)
         }
       }
-      const k=shape+'|'+(mats[f.mat]?f.mat:'plain')
+      if(knownSurface(f.mat)&&(!Object.hasOwn(mats,f.mat)||s.materials?.[f.mat]))mats[f.mat]=namedSurface(f.mat)
+      const k=shape+'|'+(!f.ghost&&custom.get(shape)?.g.attributes.color?'model':finishFor(f,mats,keep,s))
       if(!groups.has(k))groups.set(k,[])
       frameOf(f)
       groups.get(k).push(f)
@@ -104,22 +111,22 @@ export function createShapes(parent,{texture,keep}){
     for(const [k,list] of groups){
       let b=buckets.get(k)
       const [shape,mat]=k.split('|'),geometry=custom.get(shape)?.g||geo(shape)
-      if(!b||b.room<list.length||b.geometry!==geometry){
+      if(!b||b.room<list.length||b.geometry!==geometry||b.material!==mats[mat]){
         b?.removeFromParent();b?.dispose();const room=Math.max(16,2**Math.ceil(Math.log2(list.length+1)))
         b=new T.InstancedMesh(geometry,mats[mat],room);b.room=room;b.frustumCulled=false;b.castShadow=!mats[mat].transparent&&mat!=='glow';b.receiveShadow=mat!=='glow';b.setColorAt(0,white);b.userData.forms=[];parent.add(b);buckets.set(k,b)
       }
       list.forEach((f,i)=>{
         const {R}=frameOf(f);m.set(R[0]*f.w,R[1]*f.h,R[2]*f.d,f.x,R[3]*f.w,R[4]*f.h,R[5]*f.d,f.y,R[6]*f.w,R[7]*f.h,R[8]*f.d,f.z,0,0,0,1)
-        b.setMatrixAt(i,m);b.setColorAt(i,tint.set(colours[f.color]||'#fff'))
-        if(f.mat==='glow')glows.set(f.id,[f.x,f.y,f.z,colours[f.color]||'#fff',Math.min(1.3,.4+f.w*f.h*f.d)])
+        b.setMatrixAt(i,m);b.setColorAt(i,mat==='model'||mats[mat].userData.surface!==undefined&&!materials.includes(mat)?white:tint.set(colours[f.color]||'#fff'))
+        if(!f.ghost&&f.mat==='glow')glows.set(f.id,[f.x,f.y,f.z,colours[f.color]||'#fff',Math.min(1.3,.4+f.w*f.h*f.d)])
       })
       b.userData.forms=list.map(f=>f.id);b.count=list.length;b.instanceMatrix.needsUpdate=true;b.instanceColor.needsUpdate=true;b.computeBoundingSphere()
     }
   }
   return {glows,buckets,errors,animate(s){
-    const now=(s.formRev||0)+'/'+(s.forms?.length||0)+'/'+(s.work?.rev||0)
-    if(now===mark&&s.forms===this.list&&(!errors.size||this.lastWork===s.work))return false
-    mark=now;this.list=s.forms;this.lastWork=s.work;build(s);return true
+    const now=(s.materialRev||0)+'/'+(s.formRev||0)+'/'+(s.forms?.length||0)+'/'+(s.work?.rev||0)
+    if(s.preview===this.preview&&now===mark&&s.forms===this.list&&(!errors.size||this.lastWork===s.work))return false
+    this.preview=s.preview;mark=now;this.list=s.forms;this.lastWork=s.work;build(s);return true
   },dispose(){
     for(const b of buckets.values()){b.removeFromParent();b.dispose()}
     for(const {g} of custom.values())g.dispose()
