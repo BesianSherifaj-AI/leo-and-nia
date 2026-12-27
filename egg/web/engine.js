@@ -186,6 +186,7 @@ export function say(s,name,channel,text){
 }
 // An activity may stop at any moment. Never leave a bent torso or a sleeping face behind.
 function relax(s,p,a){
+  if(a?.op==='cook'&&a.began!=null&&s.pot&&s.people[s.pot.by]===p){s.pot=null;s.heavy++}
   if(a?.lead){delete p.joints.eyeYaw;delete p.joints.headYaw}
   if(a&&openOps.includes(a.op)){p.joints={};p.offer=null;if(!p.seated&&!p.sitProgress)p.crouch=p.ground?.62:0;return}
   if(!a||!activityOps.includes(a.op))return
@@ -1370,10 +1371,15 @@ function ink(s,n,p,a,dt,end){
   }
   const from=p.hand,targetX=Math.abs(mark.x-.2-p.x)<.095?p.x:mark.x-.2,shift=clamp(targetX-p.x,-dt*1.25,dt*1.25)
   if(Math.abs(shift)>.001){const moved=shift2(shift);if(!moved)return moved===null?undefined:fail(p.touch)}
-  if(p.z> -3.39&&!move(s,n,0,-Math.min(dt,3.39+p.z)))return fail(p.touch)
+  // Shorter arms need a closer stance for high strokes. Leave room for
+  // the tray collider at 3.46 m, even on a rotated board.
+  const look=s.cast?.[n]?.look
+  const height=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
+  const stance=3.39+clamp((1.80-height)*.55,0,.065)
+  if(p.z> -stance&&!move(s,n,0,-Math.min(dt,stance+p.z)))return fail(p.touch)
   p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
   p.pitch=Math.atan2(mark.y-(1.6-p.crouch),.86)
-  const walking=Math.abs(targetX-p.x)>.04||p.z> -3.38
+  const walking=Math.abs(targetX-p.x)>.04||p.z> -stance+.01
   const dest=walking?local(p,.24,1.15,.4):mark
   p.hand=mix(from,dest,dt*2.5/Math.max(.001,gap(from,dest)))
   if(walking)return

@@ -84,3 +84,33 @@ export function createBeaters(body){
     }
   }
 }
+
+// The spoon belongs to the kitchen action. It stays in world metres even
+// when the resident's root is scaled, and disappears with the action.
+export function createSpoon(body){
+  if(!body.meshes?.length)return ()=>{}
+  let group
+  function make(){
+    group=new T.Group()
+    group.name='Cooking spoon'
+    body.root.add(group)
+    const wood=material(0xb97841)
+    const shaft=mesh(group,new T.CylinderGeometry(.0085,.0055,.259,10),wood)
+    shaft.position.y=.1515
+    const bowl=mesh(group,new T.SphereGeometry(1,16,10,0,Math.PI),wood)
+    bowl.scale.set(.021,.036,.009)
+    wood.side=T.DoubleSide
+  }
+  return p=>{
+    const spoon=p.action?.op==='cook'&&p.action.spoon
+    if(!spoon){if(group)group.visible=false;return}
+    if(!group)make()
+    const {root}=body,{tip,grip}=spoon
+    group.visible=true
+    inv.copy(root.quaternion).invert()
+    group.position.copy(tip).sub(root.position).applyQuaternion(inv).divideScalar(root.scale.x)
+    group.scale.setScalar(1/root.scale.x)
+    dir.copy(grip).sub(tip).normalize()
+    group.quaternion.setFromUnitVectors(up,dir).premultiply(inv)
+  }
+}

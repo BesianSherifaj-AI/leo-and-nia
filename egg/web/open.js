@@ -1,3 +1,5 @@
+import {buildingPose} from './motion/construction.js'
+import {stirStation,stirPot,stir} from './motion/stir.js'
 import {arenaSpace} from './arenaSite.js'
 import {arenaTick} from './arena.js'
 import {runPace} from './gait.js'
@@ -32,7 +34,7 @@ import {tickPhones} from './messages.js'
 import {placeCommand} from './plans.js'
 import {isLocked} from './locks.js'
 export const openOps=['arena','phone','garage','road','editor','material','control','go','follow','circle','point','body','greet','kick','dribble','guard','toss','blocks','collect','press','make','fire','ride','drive','off','lean','climb','sitdown','getup','face','handover','forms','unform','label','store','fetch','examine','cook','type','scope']
-export const greetings=['handshake','high five','fist bump','hug','hold hands']
+export const greetings=['handshake','high five','fist bump','hug','hold hands','shoulder touch']
 // Work that happens inside the Egg. The way there is walked first.
 const roomOps=new Set(['station','hang','blueprint','lay','ship','perform','plant','water','harvest','shoot','mark','lights','stargaze','nap','sit','wipe','push','search','cook','type','scope'])
 export const indoor=a=>a.board&&a.board!=='wall'?false:roomOps.has(a.op)||['draw','erase'].includes(a.op)||a.op==='approach'&&!(/^(leo|nia|you|t\d+|football)$/i.test(a.target)||/^[A-Z]/.test(a.target))
@@ -353,7 +355,7 @@ export function open(s,n,p,a,dt,end,k){
       const q=s.people[a.to],m=s.minds[a.to];a.limit=60
       if(!q||q.away||a.to===n)return fail('That person is not here')
       if(p.held||a.kind==='hug'&&p.heldLeft)return fail('Free the working hand first')
-      const gap=a.kind==='hug'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
+      const gap=a.kind==='hug'||a.kind==='shoulder touch'?.5:a.kind==='hold hands'?.62:.86,mate=q.action?.op==='greet'&&q.action.to===n&&q.action.kind===a.kind?q.action:null
       if(!a.met){
         // One walks, or both walk towards each other.
         if(dist(p,q)>gap+.12){
@@ -379,9 +381,8 @@ export function open(s,n,p,a,dt,end,k){
         return
       }
       const t=a.t-a.joined,length=a.kind==='hold hands'?(a.seconds||8):a.kind==='hug'?2.4:a.kind==='handshake'?2.1:1.1,u=ease(clamp(Math.min(t/.25,(length-t)/.3),0,1))
-      if(a.kind==='hug'){for(const [key,side] of [['hand',1],['left',-1]])p[key]=k.mix(p[key],{x:q.x+Math.cos(p.yaw)*.13*side+Math.sin(p.yaw)*.1,y:q.y+1.22+.05*side,z:q.z+Math.sin(p.yaw)*.13*side-Math.cos(p.yaw)*.1},u);(p.joints??={}).torsoPitch=-8*u}
-      else if(a.kind==='hold hands')p.hand=k.mix(p.hand,mid(.98),u)
-      else p.hand=k.mix(p.hand,mid(a.kind==='high five'?1.68+(t<.3?0:.02):a.kind==='fist bump'?1.16:1.05+.045*Math.sin(t*11)),u)
+      // Wrapping the arms needs both people's final trunk positions.
+      if(a.kind==='fist bump')p.hand=k.mix(p.hand,mid(1.16),u)
       if(a.kind==='fist bump')Object.assign(p.joints??={},{rightHand:90,rightIndex:90,rightMiddle:90,rightRing:90,rightPinky:90})
       if((a.kind==='high five'||a.kind==='fist bump')&&n<a.to&&a.contact&&!a.clap&&t>.25){a.clap=true;k.noise(s,n,p,'a clap of hands',6);sound(s,'0,0,0','clap',1);Object.assign(s.grid.shots.at(-1),mid(1.5))}
       if(t<length)return
@@ -475,7 +476,7 @@ export function open(s,n,p,a,dt,end,k){
     case 'collect':return collectPrint(s,n,p,a,dt,end,k,{face,dist,ease,clamp})
     case 'blocks':{
       a.limit=40+a.list.length*6;const i=a.i??=0,total=a.count??=a.list.length
-      if(i>=a.list.length)return end(!!a.ok||!a.why,buildResult(a))
+      if(i>=a.list.length){if(buildingPose(p,a,dt,k))return end(!!a.ok||!a.why,buildResult(a));return}
       const [x,y,z,kind,dir,data]=a.list[i],q=middle(x,y,z),eye={x:p.x,y:p.y+1.45,z:p.z},far=Math.hypot(q.x-eye.x,q.y-eye.y,q.z-eye.z)
       const next=()=>{delete a.piece;a.i++;a.spot=null;a.at=null;a.legs=null;a.tries=0;a.sides=0;a.arm=false}
       if(kind&&cell(s,x,y,z)?.[0]===kind){a.same=(a.same||0)+1;return next()}
@@ -489,6 +490,7 @@ export function open(s,n,p,a,dt,end,k){
           for(const r of single?[.74,1.1,1.7,2.4]:[1.7,2.4,3.1,1.2])for(const o of [0,.6,-.6,1.2,-1.2,2,-2,2.8].map(o=>o+(a.sides||0)*2.1)){const c={x:q.x+Math.sin(base+o)*r,z:q.z+Math.cos(base+o)*r};if(!a.spot&&!k.blocked(s,n,c.x,c.z,0,true))a.spot=c}
           if(!a.spot){a.why='No place to stand near '+x+','+y+','+z;return next()}
         }
+        if(!buildingPose(p,a,dt,k))return
         const there=walk(s,n,p,a,a.spot,single?.16:.35,dt,k,2.2)
         if(there===false){
           // Walled in or blocked: try another side, then reach over from here.
@@ -499,20 +501,21 @@ export function open(s,n,p,a,dt,end,k){
         }
         if(!there)return
       }
-      if(!face(p,q,dt,k,9))return
+      const aligned=face(p,q,dt,k,9)
+      if(a.buildPose)p.hand=a.buildPose
+      if(!aligned)return
       lookAt(p,q,dt);p.walk=0;a.at??=a.t
       const t=a.t-a.at,pace=handTime(s,a.list[i],total),u=ease(clamp(t/pace,0,1))
-      const reach=clamp(dist(p,q),.3,.62),up=clamp(q.y-p.y+.1,.35,1.95);p.crouch=clamp(.95-up,0,.55)*u;k.rest(p)
-      p.hand=k.mix(p.hand,k.local(p,.12,up+p.crouch,reach),u);a.piece.u=u
-      if(t<pace)return
+      const ready=buildingPose(p,a,dt,k,q)
+      a.piece.u=u
+      if(!ready||t<pace)return
       const why=placeByHand(s,n,a,a.list[i])
       // Whatever still hangs in the air, or has somebody in its place, gets a second chance at the end.
-      if(kind&&/^It would float|is standing there/.test(why)&&!a.list[i][6]){a.list.push([x,y,z,kind,dir,data,1]);p.crouch=0;return next()}
+      if(kind&&/^It would float|is standing there/.test(why)&&!a.list[i][6]){a.list.push([x,y,z,kind,dir,data,1]);return next()}
       if(why){
         a.why='At '+[x,y,z]+' '+why
         if((a.misses??=[]).length<3)a.misses.push(a.why)
       }else{a.ok=(a.ok||0)+1;const m=s.minds[n]?.mood;if(m)m.create=Math.min(100,m.create+.5)}
-      p.crouch=0
       return next()
     }
     case 'forms':{
@@ -580,9 +583,10 @@ export function open(s,n,p,a,dt,end,k){
       return end(true,said)
     }
     case 'cook':{
-      const at=stations.kitchen[0];a.limit=190
-      if(dist(p,at)>.12&&!a.began){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to the kitchen');if(!there)return}
-      if(!a.began&&!face(p,solids.kitchen,dt,k))return
+      const at=stirStation;a.limit=190
+      if(p.held||p.heldLeft)return fail('Cooking needs both hands free')
+      if(dist(p,at)>.035&&!a.began){const there=walk(s,n,p,a,at,.02,dt,k,run);if(there===false)return fail('Could not get to the kitchen');if(!there)return}
+      if(!a.began&&!face(p,stirPot,dt,k))return
       if(!a.began){
         if(s.pot)return fail('Somebody is using the pot')
         const need={};for(const q of a.put)if(!['water','salt','sugar','pepper'].includes(q))need[q]=(need[q]||0)+1
@@ -590,8 +594,8 @@ export function open(s,n,p,a,dt,end,k){
         for(const [q,c] of Object.entries(need))for(let i=0;i<c;i++){if(s.pantry?.[q]>0)s.pantry[q]--;else s.items[q].hidden=s.time+240}
         a.began=a.t;s.pot={parts:a.put,by:n,at:s.time,seconds:a.seconds,state:'raw'};s.heavy++
       }
-      const t=a.t-a.began,w=Math.sin(t*3.4);p.pitch+=clamp(-.55-p.pitch,-dt*2,dt*2)
-      p.hand=k.mix(p.hand,k.local(p,.12+.07*w,1.12,.46+.07*Math.cos(t*3.4)),Math.min(1,t*2));p.left=k.mix(p.left,k.local(p,-.24,1.02,.42),Math.min(1,t*2))
+      const t=a.t-a.began
+      stir(p,a,t,dt)
       s.pot.state=cook(a.put,t).state
       if(t<a.seconds)return
       const r=cook(a.put,a.seconds),name=a.dish||a.put.filter(q=>q!=='water')[0]+' dish',taste=tasteText(r.taste);s.pot=null;s.heavy++
