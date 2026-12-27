@@ -25,7 +25,7 @@ SETUP = 'py -3.11 egg/linux/setup.py'
 COMMAND = ('wsl.exe', '-d', 'LeoNia', '-u', 'root', '--cd', '/', '--exec', '/opt/egg/bridge')
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 TIME = {'start': 60, 'stop': 40, 'restart': 90, 'freeze': 90, 'restore': 90, 'original': 100, 'open': 45,
-        'search': 80, 'read': 80, 'get': 25, 'put': 25, 'shot': 10, 'watch': 10}
+        'search': 115, 'read': 115, 'get': 25, 'put': 25, 'shot': 10, 'watch': 10}
 RESIDENT = frozenset('context shot job click move down up drag scroll type key run terminal open windows focus close search read files stats start stop freeze restore restart'.split())
 
 
