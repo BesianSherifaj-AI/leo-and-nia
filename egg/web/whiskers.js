@@ -40,18 +40,18 @@ export function whiskers(face){
       p.copy(a).addScaledVector(b,r-s).addScaledVector(c,s)
       if(pos.length===3*maxWhiskers)break triangles
       const x=Math.abs(p.x)*1000,y=1600-p.y*1000,z=p.z*1000
-      if(y<22||y>113||z<57||x>64)continue
+      if(y<26||y>104||z<72||x>61)continue
       const moustache=bell((y-50-.32*x)/5.4)*clamp(x/3)*clamp((29-x)/6)*clamp((59+.16*x-y)/2)
       const patch=bell((y-79.8)/3.3)*bell(x/8)*clamp((y-76)/2)
       const chin=clamp((y-82+.22*x)/7)
       const cheek=clamp((x-25)/9)*clamp((y-79+.88*x)/10)
-      const bed=Math.max(cheek,chin)*clamp((z-57)/25)*clamp((113-y)/10)
-      const density=Math.max(moustache,patch,.35*bed+.42*bed*clamp((y-70)/22))
+      const bed=Math.max(cheek,chin)*clamp((z-72)/25)*clamp((104-y)/10)
+      const density=Math.max(.74*moustache,.75*patch,.28*bed+.36*bed*clamp((y-70)/22))
       if(random()>density)continue
       n.fromBufferAttribute(normal,i).multiplyScalar(1-r)
         .addScaledVector(v.fromBufferAttribute(normal,j),r-s)
         .addScaledVector(v.fromBufferAttribute(normal,k),s).normalize()
-      if(n.z<-.42||n.y>.6||n.x*p.x<-.004)continue
+      if(n.z<.14||n.y<-.74||n.y>.6||n.x*p.x<-.004)continue
       // Use the same blend as the skin where the jaw meets the throat.
       influence.clear()
       addWeights(i,1-r);addWeights(j,r-s);addWeights(k,s)
@@ -63,13 +63,12 @@ export function whiskers(face){
       }
       const sign=Math.sign(p.x),side=clamp((x-19)/24)
       const length=.00304+.00124*random()+.00036*chin+.00023*moustache
-      // Tip direction points down and around the jaw. Roots remain a
-      // fraction above the skin to avoid depth fighting at grazing angles.
+      // Seat the root just under the skin to keep a continuous silhouette.
       v.set(sign*(.73*moustache+.16*side)+.54*(random()-.5),-.87,-.51*side)
       v.addScaledVector(n,.54+.62*random()).normalize().multiplyScalar(length)
       offset.push(v.x,v.y,v.z,.00012+.00011*random())
       anchors.push(i,j,k,1-r,r-s,s)
-      p.addScaledVector(n,.000065).toArray(pos,pos.length)
+      p.addScaledVector(n,-.000085).toArray(pos,pos.length)
       n.toArray(nrm,nrm.length)
     }
   }
