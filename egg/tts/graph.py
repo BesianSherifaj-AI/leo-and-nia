@@ -24,7 +24,8 @@ def schema():
     message("Type",(1,"tensor","Tensor"))
     message("Info",(1,"name",9),(2,"type","Type"))
     message("Node",(1,"input*",9),(2,"output*",9),(3,"name",9),(4,"op",9))
-    message("Graph",(1,"node*","Node"),(11,"input*","Info"),(12,"output*","Info"))
+    message("Weight",(8,"name",9))
+    message("Graph",(1,"node*","Node"),(5,"weight*","Weight"),(11,"input*","Info"),(12,"output*","Info"))
     message("Model",(7,"graph","Graph"))
     pool=descriptor_pool.DescriptorPool()
     pool.Add(spec)
@@ -62,7 +63,7 @@ def instrument(model):
     if inputs!={"input_ids","style","speed"} or not {"waveform","durations"}<=outputs:
         raise ValueError("Expected a timestamped Kokoro export")
     def projection(name):
-        return unique([n for n in graph.node if name in n.name.lower() and n.op in ("Conv","Gemm","MatMul")],name)
+        return unique([n for n in graph.node if "/"+name+"/" in n.name.lower() and n.op in ("Conv","Gemm","MatMul")],name)
     pitch,energy=projection("f0_proj"),projection("n_proj")
     duration=unique([n for n in graph.node if n.op=="Div" and "speed" in n.input],"duration speed divisor")
     for name in ("pitch_ratio","pitch_span","energy_scale"):
@@ -94,9 +95,48 @@ def instrument(model):
             add("Mul",out,raw,"duration_scale" if original==duration else "energy_scale")
 
 
-def prepare(src,dst):
+FEATURES={"/encoder/MatMul_1_output_0":[1,512,"frames"],
+          "/encoder/Reshape_output_0":[1,"steps"],"/encoder/Reshape_1_output_0":[1,"steps"]}
+
+
+def split(model,decoder=False):
+    """Keep a dependency closure. The encoder plans one intact phrase before audio starts."""
+    g=model.graph
+    result={n.output[0] for n in g.node if n.output}
+    if not FEATURES.keys()<=result or "/encoder/Clip_output_0" not in result:
+        raise ValueError("Unsupported Kokoro encoder boundary")
+    if decoder:
+        del g.output[1:]
+        if g.output[0].name!="waveform":
+            raise ValueError("Unexpected waveform output")
+        for name,dims in FEATURES.items():
+            port(g.input,name,dims)
+    else:
+        del g.output[:]
+        for name,dims in FEATURES.items():
+            port(g.output,name,dims)
+        # The published durations are floating predictions. Only these rounded,
+        # minimum-one lengths actually drive the waveform expansion.
+        port(g.output,"/encoder/Clip_output_0",[1,"tokens"])
+    boundary={v.name for v in g.input}
+    needed={v.name for v in g.output}
+    for i in reversed(range(len(g.node))):
+        node=g.node[i]
+        if any(o in needed and o not in boundary for o in node.output):
+            needed.update(node.input)
+        else:
+            del g.node[i]
+    for items in (g.input,g.weight):
+        for i in reversed(range(len(items))):
+            if items[i].name not in needed:
+                del items[i]
+
+
+def prepare(src,dst,stage=None):
     model=schema().FromString(src.read_bytes())
     instrument(model)
+    if stage:
+        split(model,stage=="decoder")
     data=model.SerializeToString()
     del model
     # Parse and type-check in the actual runtime before installing beside the original.
@@ -115,12 +155,14 @@ if __name__=="__main__":
     from .engine import DEFAULT, locate
     root=Path(sys.argv[1]) if len(sys.argv)>1 else DEFAULT
     failed=False
-    for folder,names,target in (("kokoro",("model_quantized.onnx","model.onnx"),"model_control.onnx"),
-                                ("albanian",("sq_AL-edon-medium.onnx",),"sq_AL-edon-medium_control.onnx")):
+    for folder,names,target,stage in (("kokoro",("model.onnx",),"encoder.onnx","encoder"),
+                                      ("kokoro",("model.onnx",),"decoder.onnx","decoder"),
+                                      ("kokoro",("model_quantized.onnx",),"model_control.onnx",None),
+                                      ("albanian",("sq_AL-edon-medium.onnx",),"sq_AL-edon-medium_control.onnx",None)):
         path=locate(root/folder,*names)
         if path and not path.with_name(target).exists():
             try:
-                prepare(path,path.with_name(target))
+                prepare(path,path.with_name(target),stage)
             except Exception as exc:
                 print(f"{folder} left unmodified. {exc}")
                 failed=True

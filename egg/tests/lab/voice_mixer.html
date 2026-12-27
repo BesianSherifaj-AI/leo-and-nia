@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../web/style.css">
+<title>Checking voices</title><link rel=icon href=data:,>
+<script type="module">
+// Only fixtures. No host keys, speakers or downloads needed.
+import {voiceOffer} from '../../web/voiceoffer.js'
+import {createVoice} from '../../web/voiceplay.js'
+const q=new URLSearchParams(location.search)
+const info={needed:true,token:'test',files:[
+  {name:'Kokoro English · Apache 2.0',bytes:333369268,source:'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/'},
+  {name:'Edon Albanian · MIT, CC0 data',bytes:63228192,source:'https://huggingface.co/rhasspy/piper-voices/resolve/main/sq/sq_AL/edon/medium/'},
+  {name:'Misaki dictionaries · Apache 2.0',bytes:3617774,source:'https://files.pythonhosted.org/packages/82/ec/0ee4110ddb54278b8f21c40a140370ae8f687036c4edf578316602697c56/'}]}
+let calls=0
+voiceOffer(info,{api:async(op,{token})=>{if(op==='voice-install'&&token===info.token)calls++;return {...info,busy:true}}},()=>{})
+const initial=calls
+if(q.has('details'))document.querySelector('summary').click()
+if(q.has('click'))document.querySelector('button.main').click()
+const ctx=new OfflineAudioContext(2,48000,48000)
+const session=new Proxy(ctx,{get(o,k){
+  if(k==='state')return 'running'
+  if(k==='decodeAudioData')return async freq=>{
+    const b=o.createBuffer(1,12000,48000),x=b.getChannelData(0)
+    for(let i=0;i<x.length;i++)x[i]=.13*Math.sin(2*Math.PI*freq*i/48000)
+    return b
+  }
+  const v=o[k];return typeof v==='function'?v.bind(o):v
+}})
+const voice=ctx.createGain()
+voice.connect(ctx.destination)
+const f=globalThis.fetch
+globalThis.fetch=async url=>({ok:true,json:async()=>({seconds:.25,source:'en',phones:[[0,21,'b',0,.4]],...(url.includes('end')?{joinIn:true}:{next:url.includes('leo')?'leo-end':'nia-end',joinOut:true})}),
+  arrayBuffer:async()=>url.includes('leo')?140:216})
+const player=createVoice('test',{master:1,voice:1},()=>session,{voice})
+const state={people:{Leo:{x:-1,z:0},Nia:{x:1,z:0}},caption:{who:'Leo',key:'leo',id:1,elapsed:0,other:{who:'Nia',key:'nia',id:2,elapsed:0}}}
+player.speech(state)
+await new Promise(r=>setTimeout(r,30))
+player.speech(state)
+const cam={position:{x:0,y:1.5,z:1},matrixWorld:{elements:[1,0,0,0,0,1,0,0,0,0,1]}}
+const lips=Object.keys(state.people).map(k=>player.mouth(k,cam)?.shapes?.viseme_PP)
+globalThis.fetch=f
+const b=await ctx.startRendering(),a=b.getChannelData(0),d=b.getChannelData(1)
+let peak=0,diff=0,last=0
+for(let i=0;i<a.length;i++){peak=Math.max(peak,Math.abs(a[i]),Math.abs(d[i]));diff+=(a[i]-d[i])**2;if(Math.abs(a[i])>.005)last=i}
+const delta=Math.abs(a[12000]-a[11999]),stereo=Math.sqrt(diff/a.length)
+window.proof={initial,calls,lips,peak,stereo,delta,last:last/48000,ok:initial===0&&calls===Number(q.has('click'))&&lips.every(x=>x===1)&&stereo>.01&&last>23600&&delta<.02}
+document.title='ready'
+</script>

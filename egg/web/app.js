@@ -7,6 +7,8 @@ import {createScene} from './scene.js'
 import {stageShot} from './stagecast.js'
 import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
+import {voiceOffer} from './voiceoffer.js'
+import {curtain} from './curtain.js'
 import {createPanels,nameOf} from './panels.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
 import {blockLabel} from './blockkit.js'
@@ -32,6 +34,7 @@ const scene=createScene($('world'),(...a)=>picked(...a),false,null,{ratio:1.5,pi
 const director=createDirector(),sound=createSound(key,{music:0})
 // The lips of the realistic bodies follow the voice that is really playing.
 scene.hear(sound.mouth)
+curtain(scene,()=>room?.s,$('stage'))
 let mouse=null
 
 // ---------- What the panels may use ----------
@@ -305,6 +308,7 @@ function meter(id,used,limit){$(id).style.width=Math.min(100,100*used/limit)+'%'
 async function poll(){
   if(!room?.live)return
   try{status=await room.api('status')}catch{return}
+  voiceOffer(status.voiceSetup,room,toast)
   const m=status.memory
   if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),'none')
   meter('ram',m.ram,m.ramLimit)
@@ -320,13 +324,15 @@ function refresh(){
   $('clock').title=(room.h.sky||'')+(s.sky.sync?' The clock runs with your PC.':'');text($('clock'),((s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5)?'Day ':'Night ')+String(Math.floor(s.sky.hour)).padStart(2,'0')+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'))
   const speed=room.h.settings.speed||1;for(const b of $('pace').children)b.setAttribute('aria-pressed',b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
   for(const b of $('tools').children)b.setAttribute('aria-pressed',b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
-  text($('tools').lastElementChild.querySelector('span'),room.h.inside?'Step out':'Step in')
+  text($('tools').querySelector('[value="walk"] span'),room.h.inside?'Step out':'Step in')
   if(prefs.side)panels.refresh()
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
+let phonePanel
 room=connect(key,{
   ready(){show(current||prefs.panel);if(!prefs.side)shut(true);poll();refresh()},
   change(kind,data){
+    if(kind==='host')phonePanel?.update(data)
     if(kind==='host'&&data?.damaged?.length){
       const message='Damaged entries kept aside: '+data.damaged.join(', ')
       console.warn(message);toast(message)
@@ -341,6 +347,8 @@ room=connect(key,{
   },
   closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}
 })
+import {studioPhone} from './phonepanel.js'
+phonePanel=studioPhone(room,key,$('sound'))
 panels=createPanels(app)
 for(const [id,label,pic] of panels.list){const b=button('',()=>current===id&&prefs.side?shut(true):show(id),'',{value:id,role:'tab'});b.append(icon(pic),label);$('tabs').append(b)}
 app.quality();hint();cams()
@@ -367,7 +375,7 @@ function frame(now){
   const tube=$('tube');tube.hidden=lens!=='Scope'||!s.scope;if(!tube.hidden)text(tube.firstChild,s.scope.name?s.scope.name+', field '+field_(s.scope.fov):'Field '+field_(s.scope.fov))
   preview()
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
-  const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),c.who+': '+(c.part||c.text));$('caption').classList.toggle('on',on)
+  const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));$('caption').classList.toggle('on',on)
 }
 requestAnimationFrame(frame)
 window.egg={room,scene,app}

@@ -59,6 +59,8 @@ def help_for(c, target):
     rows = {row["properties"]["do"]["enum"][0]: row for row in act.steps_schema(c, listed=True)["anyOf"]}
     if key == "arena":
         return abilities.help_for(key) + act.ability_arena.menu(c)
+    if key.lower() in abilities.ABILITIES:
+        return "\n".join(t for t in (_usage(rows[key]) + "." if key in rows else "", abilities.help_for(key)) if t)
     if key in rows:
         return (_usage(rows[key]) + ". " + NEEDS.get(key, "")).strip()
     if key in NEEDS:
@@ -77,8 +79,6 @@ def help_for(c, target):
         return act.POWER
     if key in TOOLS:
         return TOOLS[key]
-    if key.lower() in abilities.ABILITIES:
-        return abilities.help_for(key)
     if key in ("operations", "steps"):
         return "Available steps: " + ", ".join(rows) + ". Ask help for one operation to see its parameters."
     if key == "workshop":

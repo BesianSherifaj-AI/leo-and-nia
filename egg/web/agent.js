@@ -303,7 +303,9 @@ export function madeText(s,n){
 export const pantryText=s=>Object.entries(s.pantry||{}).filter(([,n])=>n>0).map(([k,n])=>n+' '+k).join(', ')
 // ---------- From a step to engine work ----------
 // Returns a job: {text, ops} for the body, or one of {say, ask, write, wait, begin}.
+import {phoneSteps} from './phone.js'
 export function compile(s,n,step){
+  if(step.do==='phone')return {text:'phone',ops:phoneSteps(s,n,step.command)}
   const p=s.people[n],pre=[],named=v=>text(v,40),up=()=>{if(p.seated||p.sitProgress)pre.push({op:'stand'});if(p.ground)pre.push({op:'getup'});if(p.ride)pre.push({op:'off'})}
   const find=v=>{
     const t=named(v).toLowerCase(),part=nearParts(s,p,30).find(o=>o.name===t);if(part)return {part}

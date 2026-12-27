@@ -2,7 +2,7 @@
 // The surface shader then has metre coordinates including the bevels.
 import * as T from './vendor/three.module.min.js'
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js'
-import {material} from './materials.js'
+import {material,markTimber} from './materials.js'
 
 export const wood=()=>material('oak',{color:0xb68756,wear:.18})
 export const dark=()=>material('iron',{color:0x453e34,wear:.16})
@@ -35,10 +35,12 @@ function panel(w,h,d,r){
 
 export function workshop(root,keep){
   const batches=new Map()
-  function add(finish,geom,x=0,y=0,z=0){
+  function add(finish,geom,x=0,y=0,z=0,axis){
     if(!batches.has(finish))batches.set(finish,[])
     batches.get(finish).push(geom)
-    return geom.translate(x,y,z)
+    geom.translate(x,y,z)
+    markTimber(geom,finish,axis)
+    return geom
   }
   const box=(finish,x,y,z,w,h,d,r)=>add(finish,panel(w,h,d,r),x,y,z)
   const lathe=(finish,x,y,z,profile,n=32)=>add(finish,new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),n),x,y,z)
@@ -46,7 +48,7 @@ export function workshop(root,keep){
     const start=new T.Vector3(...a),axis=new T.Vector3(...b).sub(start),mid=start.addScaledVector(axis,.5)
     const shape=new T.CylinderGeometry(end,r,axis.length(),n)
     shape.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize()))
-    return add(finish,shape,mid.x,mid.y,mid.z)
+    return add(finish,shape,mid.x,mid.y,mid.z,shape.parameters.height>2*Math.max(r,end)?axis:null)
   }
   const pipe=(finish,points,r,n=16)=>add(finish,new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p))),n,r,8,false))
   function finish(){

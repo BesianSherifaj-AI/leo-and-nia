@@ -562,6 +562,7 @@ function evaluate(c,radio){
     }
   }
 }
+import {phoneSignals} from './phoneradio.js'
 function tick(s,sensors,world,things){
   const result=empty(),circuits=[]
   for(const t of things){
@@ -574,7 +575,7 @@ function tick(s,sensors,world,things){
       result.signals[t.id]=d.signals={}
     }
   }
-  const radio=broadcasts(s,circuits)
+  const radio=broadcasts(s,circuits,phoneSignals(s))
   for(const c of circuits){
     evaluate(c,radio)
     instruments(c)

@@ -1,3 +1,4 @@
+import {phoneBridge} from './phonebridge.js'
 import {modelCommand} from './modeller.js'
 import {flight,printerState,printerPiece} from './printer.js'
 import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
@@ -23,6 +24,8 @@ import {editorState,placeCommand} from './plans.js'
 import {god} from './god.js'
 import {senses,setFeelText,eyesOpen} from './senses.js'
 import {fileIndex} from './deskedit.js'
+import {connectComputer} from './deskdevices.js'
+import {send as sendMail} from './messages.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
 import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
@@ -36,6 +39,8 @@ import {feelText} from './touch.js'
 import {createSpeech} from './speech.js'
 
 setFeelText(feelText)
+// The desk messenger is the resident's own phone line on a bigger screen.
+connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})
 
 const compact=(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v
 // Work in progress may hold thousands of points. Windows only need its outline.
@@ -80,6 +85,7 @@ window.boot=async function(key,url){
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
     const stageFacts=stage.describe(context.name)
     if(stageFacts)context.where=stageFacts+' '+(context.where||'')
+    if(model.sees&&context.phone)phone.crop(context.name,context)
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
@@ -92,6 +98,7 @@ window.boot=async function(key,url){
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
     return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,request)
   }
+  const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
@@ -183,10 +190,10 @@ window.boot=async function(key,url){
     for(const [id,q] of Object.entries(sheets)){
       publishInk(out,id,q,full)
     }
-    heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
     heavy(out,snap,'preview',s.preview||null,()=>({preview:s.preview||null}))
     heavy(out,snap,'materials',s.materialRev||0,()=>({materials:s.materials||{},materialRev:s.materialRev||0,materialSample:s.materialSample||null}))
+    heavy(out,snap,'phoneGlass',[s.phoneRev,clockText(s),Object.values(s.phones).map(d=>[d.battery|0,d.buzz,d.charge]).join(),Object.values(s.people).map(p=>[p.held,p.heldLeft]).join()].join('/'),()=>({phoneDisplays:phone.displays(),phoneClip:s.phoneClip||null}))
     heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
     else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
@@ -232,6 +239,7 @@ window.boot=async function(key,url){
     post('A',out)
     if(slow){
       const view=hostView()
+      heavy(out,view,'phoneMail',s.mailRev+'/'+crew().join(),()=>({phone:phone.view()}))
       if(full)view.damaged=Object.keys(s.damaged||{})
       view.stage=stage.host()
       heavy(out,view,'editor',s.editorRev||0,()=>editorState(s))
@@ -276,8 +284,8 @@ window.boot=async function(key,url){
     reset(s,kind)
     if(kind==='Everything'||kind==='Creations'){delete s.roads;s.roadRev=(s.roadRev||0)+1;startRoads(s)}
     if(kind==='Everything'){delete s.materials;delete s.materialSample;s.materialRev=(s.materialRev||0)+1;useMaterials(s)}
-    if(kind==='Everything'||kind==='Creations'){delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
-    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
+    if(kind==='Everything'||kind==='Creations'){delete s.pc;delete s.modelDrafts;delete s.modelGifts;if(s.desk?.app==='model')delete s.desk}
+    if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.musicRecording;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
     s.caption=null;s.lines2=[];delete s.expressions;speech.reset()
@@ -286,6 +294,7 @@ window.boot=async function(key,url){
   }
   const limbs=createStage(s)
   const doors={
+    phone:phone.input,
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},
     attach(){watch=true;full=true},

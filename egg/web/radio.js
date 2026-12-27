@@ -16,8 +16,10 @@ export function radioSend(s,at,channel,text,rangeM=30){
   air.set(s,a)
   return {ok:true,text:'Queued for one radio sample. Delivery depends on range and walls.'}
 }
-export function broadcasts(s,circuits){
+// `held` are signals from phones in a hand. They follow the same range, wall and collision rules.
+export function broadcasts(s,circuits,held=[]){
   const a=air.get(s)||{next:[]},packets=a.next
+  packets.push(...held)
   for(const c of circuits)for(const p of c.parts)if(p.kind==='transmitter'||p.kind==='remote'){
     const q=c.signals[p.id],{channel,rangeM}=c.specs.get(p.id).ratings
     q.channel=channel

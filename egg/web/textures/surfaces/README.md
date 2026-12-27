@@ -2,7 +2,7 @@
 
 Import `{material, names, layer, loadMaterials, setMaterialQuality}` from `./materials.js` in a web module. Select the tier with `setMaterialQuality('high', gl)`. A call to `material('brass', {scale: .7, seed: 4, wear: .3})` immediately returns a pooled physical material. Clone before changing properties. Scale is the repeat distance in metres. A colour replaces the nominal albedo. The shared textures arrive asynchronously. Call `await loadMaterials()` when a lab needs them first.
 
-For block batches, `layer('oak')` indexes the returned `base` and `normal` DataArrayTextures. Sample RGB as sRGB albedo and A as roughness. The other texture stores tangent-space normal XYZ, remapped to [0,1], with ambient occlusion in A. Unknown names map to plaster. The full arrays are 128 px on low, 256 px on medium, 320 px on high and 384 px on cinema. High adds 512 px close views of layers 0 through 7. Cinema adds 1024 px oak and marble. The material helper selects the detail array automatically. Keep numeric layer IDs stable.
+For block batches, `layer('oak')` indexes the returned `base` and `normal` DataArrayTextures. Sample RGB as sRGB albedo and A as roughness. The other texture stores tangent-space normal XYZ, remapped to [0,1], with ambient occlusion in A. Unknown names map to plaster. The full arrays are 128 px on low and 256 px on medium, high and cinema. High adds 512 px close views of layers 0 through 7. Cinema adds 1024 px oak and marble. The material helper selects the detail array automatically. Keep numeric layer IDs stable.
 
 | Layer | Name | Layer | Name | Layer | Name |
 |---:|---|---:|---|---:|---|
@@ -42,3 +42,11 @@ The metal ranges were checked against [Pierce, Acoustics, table 3-1](https://jon
 Use `materialCommand(s, who, {action:'sample',base:'oak',grain:30})` or `action:'save'` with a new name. Tap, list, help and give are also supported. Existing recipes are resolved within `s.materials`. A drawing is stored as rows of dots and #. Formula strings are parsed as bounded coefficients. No code is evaluated. Get a pooled render material with `surface(T, id, s)`. Clone it before changing any fields.
 
 For a resident step the recipe is a JSON string. Asking for `help` returns details without changing the world. Saved names work as block and shape materials. Use `~` plus the saved ID to request an unambiguous solid sample cube. A game can use its own rules for the measured properties. The renderer does not change the physics of the world.
+
+## Room finishes
+
+The high and cinema banks each take 61.52 MB including mipmaps. High reserves close maps for eight common surfaces. Cinema reserves the same storage for two 1024 px layers. At 1080p the high refraction pass uses 720 by 405 pixels. The smallest warm-up target must be 4 by 4 for a quarter-size refraction pass.
+
+Use windowglass for a thin parallel sheet with a soft reflection. Hollow vessels use crystal, bottleglass, frosted or smoked with front faces and depth writing. These apply screen-space refraction and an approximation of rim absorption. Glass retains the original double-sided surface.
+
+The workshop marks the long axis and cut of each wood component before merging. Unit blocks use their scaled axes. The shell supplies arc-length coordinates for curved beams. Floor boards are 144 mm wide with 2.3 mm joints. The oak scan is ambientCG Wood095 with filtered growth rings and pores added by scans.py. At the floor scale the 134 rings per tile correspond to 3.70 lines/cm. The default oak scale gives 3.97 lines/cm.

@@ -5,12 +5,17 @@ export {names,layer,lookup as knownSurface} from './material-data.js'
 
 // Textures have one shared owner per page. All compiled materials reference the
 // same mutable bindings, so changing tier never rebuilds the shader or meshes.
-const resolution = Object.freeze({low:128, medium:256, high:320, cinema:384})
+const resolution = Object.freeze({low:128, medium:256, high:256, cinema:256})
 const details = ['oak','marble']
-const rain={value:0},outsideOnly={value:false}
-export function setSurfaceWeather(value,external=false){outsideOnly.value=external;rain.value=T.MathUtils.clamp(Number(value)||0,0,1)}
+const rain={value:0},outsideOnly={value:false},seconds={value:0}
+export function setSurfaceWeather(value,external=false,time=0){
+  outsideOnly.value=external
+  rain.value=T.MathUtils.clamp(Number(value)||0,0,1)
+  seconds.value=Number.isFinite(time)?time:0
+}
 const active = {value:false}
 const bindings = surfaces.map((_,i)=>({base:{value:null}, normal:{value:null}, index:{value:i}}))
+let reflectRoom
 let quality='high', bank=null, job=null, renderer=null
 
 function textures({base,normal,size,depth}) {
@@ -55,11 +60,12 @@ function cancel() {
 
 // A cold quality selection costs nothing. loadMaterials() explicitly prewarms
 // the arrays and returns {base,normal,detail,quality}, or null if superseded.
-export function setMaterialQuality(q,gl) {
+export function setMaterialQuality(q,gl,reflect) {
+  if(reflect)reflectRoom=reflect
   if(gl?.isWebGLRenderer){
     renderer=gl
     // The opaque colour buffer used for refraction also occupies graphics memory.
-    gl.transmissionResolutionScale=({low:.25,medium:.375,high:.5,cinema:.35})[q]??.5
+    gl.transmissionResolutionScale=({low:.25,medium:.375,high:.375,cinema:.35})[q]??.5
   }
   quality=Object.hasOwn(resolution,q) ? q : 'high'
   return bank || job ? loadMaterials() : Promise.resolve(null)
@@ -142,6 +148,7 @@ export function disposeMaterials() {
   cancel()
   install(null)
   renderer=null
+  reflectRoom=null
   for (const mat of pool.values()) mat.dispose()
   pool.clear()
   maskBank?.dispose();maskBank=null;maskSlots.clear()
@@ -154,6 +161,24 @@ varying vec3 vSurfacePos, vSurfaceN;
 varying vec2 vSurfaceUV;
 varying float vSurfaceSeed,vSurfaceOutdoors;
 `
+// Merging a bench erases the lengths of its individual rails. Keep a
+// direction and an independent cut from the log on each part before merging.
+export function markTimber(geometry,finish,axis){
+  if(!finish.defines?.TIMBER)return
+  geometry.computeBoundingBox()
+  const size=geometry.boundingBox.getSize(new T.Vector3())
+  const center=geometry.boundingBox.getCenter(new T.Vector3())
+  const tangent=axis||new T.Vector3()
+  if(!axis)tangent.setComponent(size.y>size.x&&size.y>=size.z?1:size.z>size.x?2:0,1)
+  const cut=(Math.sin(center.dot(new T.Vector3(13.72,35.4,59.6)))*1331.49)%1
+  const count=geometry.attributes.position.count,values=new Float32Array(count*4)
+  for(let j=0;j<count;j++){
+    tangent.toArray(values,j*4)
+    values[j*4+3]=cut
+  }
+  geometry.setAttribute('timberCut',new T.BufferAttribute(values,4))
+}
+
 const projection=`
   mat3 surfaceAxes=mat3(modelMatrix);
   vSurfaceSeed=0.;
@@ -172,6 +197,33 @@ const projection=`
   surfaceWorld=modelMatrix*surfaceWorld;
   vSurfacePos=transformed*surfaceSize;
   vSurfaceN=objectNormal/surfaceSize;
+  #ifdef LAMINATED
+    // Arc length and distance around the section follow even a curved joist.
+    vSurfacePos=vec3(uv,0.);
+    vSurfaceN=vec3(0.,0.,1.);
+  #elif defined(TIMBER) || defined(BATCH_ART)
+    #ifdef TIMBER
+      vec3 grain=timberCut.xyz;
+      vSurfaceSeed=fract(vSurfaceSeed+timberCut.w);
+    #else
+      vec3 grain=vec3(0.);
+    #endif
+    // A scaled or instanced unit box still has its dimensions in the matrix.
+    if(dot(grain,grain)<.5){
+      grain=surfaceSize.y>max(surfaceSize.x,surfaceSize.z)?vec3(0.,1.,0.):
+        surfaceSize.z>surfaceSize.x?vec3(0.,0.,1.):vec3(1.,0.,0.);
+    }
+    #ifdef BATCH_ART
+      if(aMatFinish.w==4.)
+    #endif
+    {
+      vec3 axis=abs(grain.z)<.94?vec3(0.,0.,1.):vec3(1.,0.,0.);
+      vec3 across=normalize(cross(axis,grain));
+      mat3 frame=mat3(grain,across,cross(grain,across));
+      vSurfacePos=vSurfacePos*frame;
+      vSurfaceN=vSurfaceN*frame;
+    }
+  #endif
   vSurfaceUV=uv;
   vSurfaceOutdoors=step(6.94,length(surfaceWorld.xz));
 `
@@ -181,7 +233,7 @@ uniform bool surfaceReady;
 uniform float surfaceLayer, surfaceWear, surfaceScale, surfaceWarp;
 uniform vec2 surfaceOffset, surfaceAngle;
 uniform vec4 surfaceReference;
-uniform float surfaceRain;
+uniform float surfaceRain,surfaceSeconds;
 uniform bool surfaceExterior;
 uniform vec4 surfaceFinish, surfacePattern, surfaceInk;
 #ifdef BATCH_ART
@@ -220,6 +272,13 @@ void readSurface(vec2 pos, vec2 dx, vec2 dy, float weight, inout vec4 colorRough
   vec2 angle=surfaceAngle * (vSurfaceSeed>.5 ? -1. : 1.);
   mat2 rot=mat2(angle,vec2(-angle.y,angle.x));
   vec2 co=rot*pos+surfaceOffset+vSurfaceSeed*vec2(.881,1.31);
+  // One radial cut spans about 34 cm across the grain, 1.6 m along it.
+  // The separate gradients stop a change of board from smearing the mip.
+  if(surfaceFinish.w==4.){
+    vec2 cut=vec2(1.,4.5);
+    co*=cut;
+    rot=mat2(rot[0]*cut,rot[1]*cut);
+  }
   co+=surfaceWarp*sin(co.yx*vec2(3.08,2.73));
   // Two differently offset samples fade through one another over several
   // tiles. Keep masonry and weaves aligned so their joints stay continuous.
@@ -233,6 +292,22 @@ void readSurface(vec2 pos, vec2 dx, vec2 dy, float weight, inout vec4 colorRough
     albedo=mix(albedo,textureGrad(surfaceBase,uvw+shift,rot*dx,rot*dy),f);
     map=mix(map,textureGrad(surfaceNormal,uvw+shift,rot*dx,rot*dy),f);
   }
+  // At normal viewing distances the broad reflection dominates worked alloys.
+  if(surfaceFinish.w==8.){
+    albedo=mix(albedo,surfaceReference,.9);
+    map.xy=mix(map.xy,vec2(.5),.67);
+  }
+  if(surfaceFinish.w==9.){
+    // Small dye changes follow creases in the hide.
+    float crease=smoothstep(.03,.15,length(map.xy-.5));
+    albedo.a+=.09*crease;
+    albedo.rgb*=1.-.24*crease;
+  }
+  if(surfaceFinish.w==10.){
+    // Translucent minerals have a milky matrix around the clearest veins.
+    float vein=smoothstep(.32,.81,albedo.g);
+    albedo.rgb=mix(albedo.rgb,vec3(.78,.63,.39),vein*.45);
+  }
   if(surfacePattern.x>.5){
     float mask=pigmentMask(rot*pos,rot*dx,rot*dy);
     albedo.rgb*=mix(vec3(1.),surfaceInk.rgb,mask*surfaceInk.a);
@@ -240,38 +315,45 @@ void readSurface(vec2 pos, vec2 dx, vec2 dy, float weight, inout vec4 colorRough
   if(surfaceFinish.y>0.){
     float brush=sin(co.y*900.+2.7*sin(co.x*4.))+sin(co.y*1382.+3.*sin(co.y*275.));
     float fade=1.-smoothstep(.00045,.003,max(abs((rot*dx).y),abs((rot*dy).y)));
-    map.y+=.017*brush*surfaceFinish.y*fade;
+    // Small interrupted nicks disappear before they can sparkle at distance.
+    vec2 tool=co*vec2(17.,470.);
+    float nick=step(.93,hashTile(floor(tool)))*(1.-smoothstep(.03,.19,abs(fract(tool.y)-.53)));
+    nick*=smoothstep(.9,2.4,gl_FragCoord.w);
+    map.y+=(.017*brush*fade+.067*nick)*surfaceFinish.y;
+    albedo.a+=.14*nick;
     albedo.a+=.058*brush*surfaceFinish.y*fade;
   }
   if(surfaceFinish.w==4.){
-    vec3 shift=vec3(.48,.071,0.);
-    float f=smoothstep(.25,.8,.5+.5*sin(3.*co.x+sin(6.*co.y)));
-    albedo=mix(albedo,textureGrad(surfaceBase,uvw+shift,rot*dx,rot*dy),f*.62);
-    map=mix(map,textureGrad(surfaceNormal,uvw+shift,rot*dx,rot*dy),f*.62);
+    // Coarser bands of heartwood survive when the pores fall below a pixel.
+    // A slowly changing sample offset keeps long boards from repeating.
+    vec2 wide=vec2(.76,.4);
+    vec2 delta=vec2(.47,.21+.012*sin(co.x*5.+co.y*1.3));
+    vec3 figure=textureGrad(surfaceBase,vec3(co*wide+delta,surfaceLayer),wide*(rot*dx),wide*(rot*dy)).rgb;
+    albedo.rgb*=clamp(vec3(1.)+.53*(figure/surfaceReference.rgb-1.),vec3(.62),vec3(1.32));
+    // The normal is already in physical units in the sawed wood maps.
+    rot=mat2(angle,vec2(-angle.y,angle.x));
   }
-  if(surfaceFinish.w==2.)albedo.rgb=mix(albedo.rgb,surfaceReference.rgb,.59);
-  if(surfaceFinish.w>0.){
+  if(surfaceFinish.w==2.){
+    albedo.rgb=mix(albedo.rgb,surfaceReference.rgb,.57);
+    map.xy=mix(map.xy,vec2(.5),.47);
+  }
+  if(surfaceFinish.w>0.&&surfaceFinish.w<4.){
 
-    float density=surfaceFinish.w==1.?750.:surfaceFinish.w==2.?390.:680.;
+    float density=surfaceFinish.w==1.?630.:surfaceFinish.w==2.?335.:680.;
     vec2 micro=co*(density/surfaceScale);
     float fine=hashTile(floor(micro));
     float keep=1.-smoothstep(.45,1.65,density*max(length(dx),length(dy))/surfaceScale);
     float f=(fine-.5)*keep;
     if(surfaceFinish.w==1.){
-      albedo.rgb*=1.+1.85*f;
-      map.xy+=vec2(f,-f)*.52;
+      albedo.rgb*=1.+.71*f;
+      map.xy+=vec2(f,-f)*.16;
     }else if(surfaceFinish.w==2.){
-      float pit=step(.86,fine)*(1.-smoothstep(.08,.43,length(fract(micro)-.5)))*keep;
-      albedo.rgb*=1.+.59*f-pit*.84;
+      float pit=step(.957,fine)*(1.-smoothstep(.08,.43,length(fract(micro)-.5)))*keep;
+      albedo.rgb*=1.+.33*f-pit*.84;
       map.xy+=vec2(f,-f)*.1-pit*(fract(micro)-.5);
     }else if(surfaceFinish.w==3.){
       albedo.rgb*=.68+smoothstep(.71,1.,fine)*keep*2.45;
       albedo.a*=.88+f*.5;
-    }else{
-      float ring=sin(382.*co.y+12.*sin(7.*co.x+8.*co.y)+map.x*23.);
-      ring+=.45*sin(717.*co.y+8.*sin(co.x*12.)+map.y*18.);
-      albedo.rgb*=.91+.12*ring*keep+.33*f;
-      map.y+=(ring*.035*keep+f*.08);
     }
   }
   colorRough+=weight*albedo;
@@ -301,11 +383,26 @@ const shading=`
     readSurface(p.xy,dx.xy,dy.xy,weights.z,cr,z);
     surfaceSlope=surfaceFinish.x*vec3(y.x+z.x,x.y+z.y,x.x+y.y);
     surfaceAO=x.z+y.z+z.z;
+    if(surfaceFinish.w==4.&&weights.x>.01){
+      // Cross-sections expose growth rings instead of more longitudinal stripes.
+      float radius=length(vSurfacePos.yz+surfaceOffset*.26);
+      float phase=radius*2150.+1.5*sin(radius*169.);
+      float visible=1.-smoothstep(.00045,.002,max(length(surfaceDx.yz),length(surfaceDy.yz)));
+      float endWood=.84+.05*sin(radius*131.)+.14*visible*sin(phase);
+      cr.rgb=mix(cr.rgb,surfaceReference.rgb*endWood,weights.x*.72);
+    }
+    if(surfaceFinish.w==12.){
+      // Fine, darker mineral lines and a quieter polished calcite field.
+      float inclusion=1.-smoothstep(.23,.61,cr.g);
+      cr.rgb*=1.-.28*inclusion;
+      cr.a+=.025*inclusion;
+    }
     if(surfaceFinish.w==1.){
       // Nap lifts the silhouette and catches light across the weave.
-      float nap=hashTile(floor(vSurfacePos.xy*840.+vSurfacePos.z*200.));
+      float nap=hashTile(floor((vSurfacePos.xy+vSurfacePos.zz*vec2(.41,.8))*570.));
+      nap=mix(nap,.5,smoothstep(.0008,.0025,max(length(viewDx),length(viewDy))));
       float tip=pow(clamp(1.-abs(dot(normalize(vViewPosition),normalize(cross(viewDx,viewDy)))),0.,1.),3.);
-      diffuseColor.rgb+=vec3(.09,.13,.19)*tip*nap;
+      diffuseColor.rgb+=sqrt(max(vec3(0.),diffuseColor.rgb))*.56*tip*(.71+.29*nap);
     }
     surfaceRough=cr.a/surfaceReference.a;
     diffuseColor.rgb*=cr.rgb/surfaceReference.rgb;
@@ -323,32 +420,66 @@ const shading=`
       float scuff=surfaceWear*edge*clamp(.72+surfaceSlope.x*2.,.15,1.);
       diffuseColor.rgb=mix(diffuseColor.rgb,min(vec3(.8),diffuseColor.rgb*1.28+.04),scuff);
       surfaceRough=mix(surfaceRough,.76,scuff);
+      if(surfaceFinish.w==7.){
+        // Oxide survives in pits, exposed lips burnish down to the metal.
+        float oxide=clamp((surfaceRough-.76)*2.,0.,1.);
+        diffuseColor.rgb*=1.-.22*oxide;
+        diffuseColor.rgb+=scuff*vec3(.36,.34,.31);
+        surfaceRough*=1.-.34*scuff;
+      }
     }
   }
 `
 const perturb=`
   if(surfaceReady) {
     if(surfaceRain>0.&&(!surfaceExterior||vSurfaceOutdoors>.5)){
-      float up=clamp(inverseTransformDirection(normal,viewMatrix).y,0.,1.);
-      float filmBreak=.5+.5*sin(dot(vSurfacePos,vec3(22.,14.,12.))+2.3*sin(dot(vSurfacePos,vec3(18.,14.,34.))));
-      float water=surfaceRain*(.3+.7*up)*(.7+.3*filmBreak);
-      vec2 rainUV=(abs(localNormal.y)>.57?vSurfacePos.xz:
-        abs(localNormal.x)>.7?vSurfacePos.zy:vSurfacePos.xy)*54.;
-      rainUV+=.52*sin(rainUV.yx*.75+sin(rainUV*.45));
-      vec2 cell=floor(rainUV);
-      vec2 bead=fract(rainUV)-.5+.51*(vec2(hashTile(cell),hashTile(cell+21.))-.5);
-      float radius=.055+.25*pow(hashTile(cell+14.),2.1);
-      float saturation=surfaceFinish.w==1.||surfaceFinish.w==2.?.23:1.;
-      float drop=(1.-smoothstep(radius*.63,radius,length(bead)))*water*saturation*step(.35,hashTile(cell+6.));
-      surfaceBead=drop*(pow(max(0.,1.-length(bead/radius-vec2(-.27,.35))),3.)
-                     -.22*smoothstep(.15,.76,bead.y/radius));
+      // Gravity is in world space, even on a rotated door or tipped cup.
+      vec3 worldN=inverseTransformDirection(normal,viewMatrix);
+      vec3 wetPos=cameraPosition-vViewPosition*mat3(viewMatrix);
+      float up=smoothstep(.08,.82,worldN.y);
+      float exposure=smoothstep(-.6,.06,worldN.y);
+      float breakup=.5+.5*sin(dot(wetPos,vec3(23.,16.,12.))+2.3*sin(dot(wetPos,vec3(18.,14.,34.))));
+      float water=surfaceRain*exposure*(.67+.33*up)*(.59+.41*breakup);
+      float pool=smoothstep(.53,.88,breakup+.08*sin(dot(wetPos,vec3(79.,39.,59.))))*up;
+      water=mix(water,surfaceRain,pool);
+      bool upright=abs(worldN.y)<.64;
+      vec3 along=upright?vec3(0.,1.,0.):vec3(0.,0.,1.);
+      vec3 across=upright&&abs(worldN.x)>.707?vec3(0.,0.,1.):vec3(1.,0.,0.);
+      vec2 uvRain=vec2(dot(wetPos,across),dot(wetPos,along))*vec2(42.,upright?12.:42.);
+      float lane=hashTile(vec2(floor(uvRain.x),71.));
+      // Independent lanes travel 1.7 to 9.7 cm/s. Horizontal drops never move.
+      if(upright)uvRain.y+=lane*9.+surfaceSeconds*(.25+1.2*lane);
+      vec2 cell=floor(uvRain);
+      vec2 bead=fract(uvRain)-.5;
+      float seed=hashTile(cell);
+      bead.x+=.45*(seed-.5);
+      bead.y+=.36*(hashTile(cell+21.)-.5);
+      float wake=0.;
+      if(upright){
+        bead.x+=.08*sin(uvRain.y*3.+lane*23.);
+        wake=(1.-smoothstep(.025,.105,abs(bead.x)))*smoothstep(.01,.11,bead.y)*(1.-smoothstep(.15,.43,bead.y));
+        bead.y*=2.12;
+      }
+      float radius=.065+.21*seed*seed;
+      float saturation=surfaceFinish.w==1.?.22:surfaceFinish.w==2.?.52:1.;
+      float keep=1.-smoothstep(.002,.008,max(length(viewDx),length(viewDy)));
+      float amount=keep*sqrt(water*saturation)*step(.23,hashTile(cell+6.));
+      vec2 radial=bead/radius;
+      float drop=(1.-smoothstep(.68,1.09,length(radial)))*amount;
+      if(!upright){
+        // A small ripple grows and vanishes on the last impact.
+        float t=fract(surfaceSeconds*.74+seed*53.);
+        float ring=abs(length(bead)-t*.36);
+        wake+=step(.92,seed)*(1.-smoothstep(.003,.064,ring))*(1.-t);
+      }
+      wake*=amount;
+      surfaceBead=drop*(pow(max(0.,1.-length(radial-vec2(-.27,.35))),3.)-.2*smoothstep(.15,.76,radial.y))+.12*wake;
       surfaceWet=water*saturation;
       surfaceSlope*=1.-water*.77;
-      diffuseColor.rgb*=1.-water*.39;
-      roughnessFactor=mix(roughnessFactor,.075,clamp(water*.87*saturation+drop,0.,1.));
-      vec3 beadSlope=abs(localNormal.y)>.57?vec3(bead.x,0.,bead.y):
-                     abs(localNormal.x)>.7?vec3(0.,bead.y,bead.x):vec3(bead,0.);
-      surfaceSlope+=drop*beadSlope*4.5;
+      diffuseColor.rgb*=1.-water*mix(.4,.055,metalnessFactor)-wake*.09;
+      roughnessFactor=mix(roughnessFactor,.065,clamp(water*(.97-.41*metalnessFactor)*saturation+drop+.6*wake,0.,1.));
+      vec3 slope=(drop*radial.x+wake*bead.x*5.)*across+drop*radial.y*along;
+      normal=normalize(normal+mat3(viewMatrix)*(slope-dot(slope,worldN)*worldN)*.81);
     }
     vec3 r1=cross(viewDy,normal), r2=cross(normal,viewDx);
     float det=dot(viewDx,r1);
@@ -360,35 +491,100 @@ const uvLocked = new Set(['oak','walnut','pine','ash','teak','plank','brick','wh
 const pool = new Map()
 
 class SurfaceMaterial extends T.MeshPhysicalMaterial {
+  defaultAttributeValues={timberCut:[0,0,0,0]}
   onBeforeRender(gl) { renderer=gl }
   copy(other) {
     super.copy(other)
+    // Three resets custom defines. Clones still need timber, glazing and ink.
+    this.defines={...other.defines}
     this.surfaceUniforms=other.surfaceUniforms
     return this
   }
-  customProgramCacheKey() { return 'egg-surfaces-4' }
+  customProgramCacheKey() { return 'egg-surfaces-6' }
   onBeforeCompile(shader) {
     Object.assign(shader.uniforms,this.surfaceUniforms)
-    shader.vertexShader=varyings+shader.vertexShader.replace('#include <project_vertex>',
+    shader.vertexShader='#ifdef TIMBER\nattribute vec4 timberCut;\n#endif\n'+varyings+shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\n'+projection)
     shader.fragmentShader=varyings+declarations+shader.fragmentShader
       .replace('#include <map_fragment>', '#include <map_fragment>\n'+shading)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*surfaceRough,.04,1.);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+perturb)
+      .replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
+        #ifdef USE_ANISOTROPY
+          // Parts without usable texture coordinates have no brushing direction. The
+          // light sum would divide by zero there and flicker black and white.
+          if(!(dot(material.anisotropyT,material.anisotropyT)>.25)||!(dot(material.anisotropyB,material.anisotropyB)>.25)){
+            vec3 across=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);
+            if(abs(dot(across,normal))>.92)across=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz);
+            // Recover the long axis from the same metric chart as the brush,
+            // including meshes that have zero-area UVs or no UVs at all.
+            vec3 an=abs(localNormal);
+            vec3 tool=an.x>max(an.y,an.z)?vec3(0.,-surfaceAngle.y,surfaceAngle.x):
+                      an.y>an.z?vec3(surfaceAngle.x,0.,-surfaceAngle.y):vec3(surfaceAngle.x,-surfaceAngle.y,0.);
+            vec3 line=dot(surfaceDx,tool)*cross(viewDy,normal)+dot(surfaceDy,tool)*cross(normal,viewDx);
+            material.anisotropyT=dot(line,line)>1.e-20?normalize(line):normalize(cross(across,normal));
+            material.anisotropyB=cross(normal,material.anisotropyT);
+          }
+        #endif`)
       .replace('#include <opaque_fragment>',`
         // Approximate short-path scattering at grazing angles.
         float grazing=1.-max(0.,dot(normal,normalize(vViewPosition)));
         outgoingLight+=surfaceFinish.z*diffuseColor.rgb*(.045+.28*grazing*grazing);
+        if(surfaceFinish.w==10.||surfaceFinish.w==11.){
+          // Light diffusing through a thin lip tints the edge before it exits.
+          float rimLight=smoothstep(.27,.95,grazing)+.35*smoothstep(18.,110.,surfaceCurve);
+          vec3 transmittedHue=surfaceFinish.w==10.?vec3(.11,.49,.22):vec3(.69,.34,.07);
+          outgoingLight+=transmittedHue*rimLight*surfaceFinish.z*sqrt(max(vec3(0.),outgoingLight));
+        }
         #ifdef ENVMAP_TYPE_CUBE_UV
           if(surfaceWet>0.){
             vec3 wetRay=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
             vec3 wetLight=textureCubeUV(envMap,envMapRotation*wetRay,.075).rgb*envMapIntensity;
             float fresnel=.035+.965*pow(clamp(grazing,0.,1.),5.);
-            outgoingLight=mix(outgoingLight,wetLight,surfaceWet*fresnel);
+            outgoingLight=mix(outgoingLight,wetLight,surfaceWet*(fresnel+.096*metalnessFactor));
           }
         #endif
-        outgoingLight+=surfaceBead*vec3(.19,.22,.25);
+        outgoingLight+=surfaceBead*vec3(.34,.39,.45);
+        #ifdef WINDOW_PANE
+          // A thin, parallel sheet has almost no net deflection. Composite its
+          // surroundings over the resolved background at full screen resolution.
+          vec2 gap=min(vSurfaceUV,1.-vSurfaceUV)/max(vec2(1e-6),chartSize);
+          float rim=1.-smoothstep(.002,.009,min(gap.x,gap.y)*min(length(viewDx),length(viewDy)));
+          float reflectance=.145+.6*pow(clamp(grazing,0.,1.),3.);
+          #ifdef ENVMAP_TYPE_CUBE_UV
+            vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+            outgoingLight=mix(outgoingLight,textureCubeUV(envMap,envMapRotation*ray,.14).rgb*envMapIntensity,.85);
+          #endif
+          outgoingLight=mix(outgoingLight,vec3(.075,.37,.24),.65*rim);
+          diffuseColor.a=clamp(reflectance+.32*rim,0.,.85);
+        #endif
         #ifdef USE_TRANSMISSION
+          if(surfaceFinish.w==5.||surfaceFinish.w==6.){
+            // Green absorption grows with path length. Glancing
+            // reflections remain neutral, especially on a polished bottle lip.
+            float shoulder=smoothstep(18.,90.,surfaceCurve);
+            float rim=pow(clamp(grazing,0.,1.),1.35)+.46*shoulder;
+            if(surfaceFinish.w==5.&&surfaceCurve<.1&&min(chartSize.x,chartSize.y)>.000001){
+              vec2 boundary=min(vSurfaceUV,1.-vSurfaceUV)/chartSize;
+              float width=min(boundary.x,boundary.y)*min(length(viewDx),length(viewDy));
+              if(width>=0.)rim=max(rim,1.-smoothstep(.0008,.0045,width));
+            }
+            rim=clamp(rim,0.,1.);
+            outgoingLight*=mix(vec3(1.),vec3(.35,.79,.6),rim);
+            #ifdef ENVMAP_TYPE_CUBE_UV
+              vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+              vec3 soft=textureCubeUV(envMap,envMapRotation*reflected,max(.16,roughnessFactor)).rgb;
+              float edgeReflect=.064+.63*rim;
+              // A glass-air exit gives a second, slightly offset reflection.
+              vec3 backRay=normalize(reflected+inverseTransformDirection(normal,viewMatrix)*.24);
+              vec3 back=textureCubeUV(envMap,envMapRotation*backRay,max(.09,roughnessFactor)).rgb;
+              outgoingLight=mix(outgoingLight,(soft*.86+back*.42)*envMapIntensity,edgeReflect);
+              #ifdef VESSEL
+                // A concentrated highlight follows the shoulder and rolled lip.
+                outgoingLight+=min(back,vec3(2.))*shoulder*(.38-.31*roughnessFactor);
+              #endif
+            #endif
+          }
           // Light lost outside a screen-space refraction ray is approximated
           // with the sky probe along the rim of thick dielectric shapes.
           #ifdef ENVMAP_TYPE_CUBE_UV
@@ -401,12 +597,25 @@ class SurfaceMaterial extends T.MeshPhysicalMaterial {
         #endif
         #include <opaque_fragment>`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=surfaceAO;')
+    if(this.defines.VESSEL){
+      // The physical chunk assumes a flat slab. Approximate a curved wall's
+      // changing chord, keeping the existing mip-filtered transmission buffer.
+      const optics=T.ShaderChunk.transmission_fragment.replace('material.thickness = thickness;',`
+        float ndv=clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+        float curved=smoothstep(.6,6.,surfaceCurve);
+        float chord=sqrt(max(.01,1.-(1.-ndv*ndv)/(material.ior*material.ior)));
+        material.thickness=thickness*mix(1.,1.74*chord,curved);
+      `)
+      shader.fragmentShader=shader.fragmentShader.replace('#include <transmission_fragment>',optics)
+    }
   }
 }
 
 // Same options share a material. Clone before changing per-mesh properties.
 // color replaces the nominal albedo, retaining texture contrast. scale is the
 // repeat distance in metres, seed can be a number or string, wear is 0..1.
+// Modes shared by ordinary materials and the packed instance records.
+const finishMode=Object.assign(Object.create(null),{velvet:1,terracotta:2,clay:2,granite:3,bronze:7,castiron:7,leather:9,jade:10,wax:11,beeswax:11,marble:12})
 function pattern(d) {
   const match=d.pattern?.match(/^(sin|cos)\((-?\d+)\*x([+-]\d+)\*y\)$/)
   const index=match?6:Math.max(0,['plain','stripes','checks','dots','rings','twill','', 'drawing'].indexOf(d.pattern))
@@ -426,15 +635,23 @@ export function material(name, {color,scale,seed=0,wear,indoor=false,preview=fal
   }
   if(!preview&&pool.has(key))return pool.get(key)
   const clear=d.clear>0
+  const pane=d.group==='glass'&&clear
+  const thin=d.base==='windowglass'
+  const solid=pane&&!thin&&d.base!=='glass'
+  const bottle=d.base==='bottleglass'||d.base==='borosilicate'
+  const mode=finishMode[d.base]??(i<6?4:pane?(bottle?6:5):d.metal>.65?8:0)
   const m=new SurfaceMaterial({
     color:tint,roughness:Math.max(.04,d.rough),metalness:d.metal,emissive:tint,emissiveIntensity:d.glow,
-    transparent:clear,depthWrite:!clear,transmission:d.clear,thickness:d.id==='glass'?.09:.065,
-    attenuationColor:tint,attenuationDistance:d.id==='smoked'?.055:.48,ior:d.ior||1.5,
+    transparent:clear,depthWrite:!clear||solid,transmission:thin?0:d.clear,thickness:bottle?.14:solid?.125:pane?.012:.065,
+    attenuationColor:pane?new T.Color(bottle?'#86bf9b':'#95d9be'):tint,attenuationDistance:bottle?.19:.48,ior:d.ior||1.5,
     clearcoat:d.coat,clearcoatRoughness:Math.max(.08,d.rough*.58),sheen:d.sheen,
     sheenColor:tint.clone().lerp(new T.Color(0xffffff),.24),sheenRoughness:.66,
     anisotropy:(d.brush||0)*(d.base==='brass'?.69:1),anisotropyRotation:d.grain*Math.PI/180,iridescence:d.iris,
-    side:clear?T.DoubleSide:T.FrontSide,forceSinglePass:true
+    side:clear&&!solid?T.DoubleSide:T.FrontSide,forceSinglePass:true
   })
+  if(thin)m.defines.WINDOW_PANE=1
+  if(solid)m.defines.VESSEL=1
+  if(i<6)m.defines.TIMBER=1
   m.name='Surface / '+d.name
   m.userData.surface=i
   m.userData.substance=d.id
@@ -451,8 +668,8 @@ export function material(name, {color,scale,seed=0,wear,indoor=false,preview=fal
     surfaceOffset:{value:new T.Vector2(random(),random())},
     surfaceAngle:{value:new T.Vector2(Math.cos(angle),Math.sin(angle))},
     surfaceWarp:{value:locked?0:.028}, surfaceScale:{value:1/scale},surfaceWear:{value:wear},
-    surfaceExterior:outsideOnly,surfaceRain:indoor?{value:0}:rain,
-    surfaceFinish:{value:new T.Vector4(d.bumps,d.brush||0,d.scatter,({velvet:1,terracotta:2,clay:2,granite:3,oak:4})[d.base]||0)},
+    surfaceExterior:outsideOnly,surfaceSeconds:seconds,surfaceRain:indoor?{value:0}:rain,
+    surfaceFinish:{value:new T.Vector4(d.bumps,d.brush||0,d.scatter,mode)},
     surfacePattern:{value:pattern(d)},
     surfaceInk:{value:new T.Vector4(ink.r/Math.max(.005,tint.r),ink.g/Math.max(.005,tint.g),ink.b/Math.max(.005,tint.b),.95)}
   }
@@ -465,6 +682,7 @@ export function material(name, {color,scale,seed=0,wear,indoor=false,preview=fal
     m.addEventListener('dispose',()=>map.dispose())
   }
   if(!preview){
+    if(d.metal>.5||thin)reflectRoom?.(m)
     pool.set(key,m)
     m.addEventListener('dispose',()=>{if(pool.get(key)===m)pool.delete(key)})
   }
@@ -556,7 +774,8 @@ export function writeSurface(mesh,i,name,color){
   const data=mesh.geometry.attributes.aMatChart.data
   const angle=u.surfaceAngle.value
   data.array.set([m.userData.surface,u.surfaceScale.value,u.surfaceWear.value,u.surfaceWarp.value,
-    ...u.surfaceReference.value,...u.surfaceFinish.value,m.roughness,m.metalness,m.transmission,m.emissiveIntensity,
+    ...u.surfaceReference.value,...u.surfaceFinish.value,m.roughness,m.metalness,
+    m.defines.WINDOW_PANE ? .96 : m.transmission,m.emissiveIntensity,
     angle.x,angle.y,m.clearcoat,m.sheen,...u.surfaceInk.value,...u.surfacePattern.value],i*28)
   if(m.defines.HAND_DRAWN){
     const d=typeof name==='string'?lookup(name):name

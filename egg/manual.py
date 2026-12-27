@@ -53,6 +53,7 @@ Block x east and z south 0..63, y up 0..39. fill, sphere, cylinder, shape and ch
 
 def program(app):
     """Desktop commands work from any window. Detail follows the open one."""
+    from ability_computer import guide
     from ability_machine import MENU
     python, _, more = CODE.partition("A picture uses ")
     screen, _, design = more.partition("Design example:")
@@ -69,10 +70,9 @@ def program(app):
         "camera": "Take picture uses the current view and name for a title. Pictures are public.",
     }
     return ("You are in " + app + ". Use the current tools directly. "
-            "Switch windows with open app and name only when changing tools. "
+            "Use open app with name and optional program action. "
             "Use code for Python, games for frame(dt) and keys. The printer lays static blocks. "
-            "Moving parts and wired devices use the workshop sheet field. Python cannot run machine commands. "
-            "Other windows are files, notes, calculator, camera, sky, blocks, paint and music.\n" +
+            "Moving parts and wired devices use the workshop sheet field. Python does not read sheets. " + guide(app) + "\n" +
             ability_model.SUMMARY + "\n" +
             guides.get(app, ""))
 
