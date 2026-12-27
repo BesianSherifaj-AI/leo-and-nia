@@ -428,9 +428,10 @@ function perform(s,who,q){
 // Rejected text can be amended explicitly. Never execute it automatically,
 // persist it in a save or share it with another maker.
 const rejected=new WeakMap()
+export const refusedSheet=(s,who)=>s.work&&previous(s.work,who)
 function previous(w,n){
   const record=rejected.get(w)?.get(n)
-  return record?.rev===(w.drafts[n]?.rev||0)?record:null
+  return record?.rev===(w.drafts?.[n]?.rev||0)?record:null
 }
 // Sheet text that came as a program, or together with opening the window.
 export function sheetRequest(s,who,text,wish){
@@ -454,6 +455,7 @@ export function editRefused(s,who,name,program){
 // A failed edit cannot leave half a cable, a saved revision or a file behind.
 export function apply(s,who,reply){
   const w=get(s),rev=version(s,who)
+  const log=[]
   let ops=reply?.ops,rows,preview=false
   const reject=(text,faults=[])=>{
     const kept=previous(w,who)
@@ -481,12 +483,11 @@ export function apply(s,who,reply){
       if(rows.length===1&&/^preview\s+/i.test(rows[0])){
         preview=true;rows[0]=rows[0].replace(/^preview\s+/i,'snap ')
       }
-      ops=sheet(rows,draftOf(s,who),w.shelf)
+      ops=sheet(rows,draftOf(s,who),w.shelf,log)
     }catch(e){return reject(e.message)}
   }
   const temp={...s,work:{...w},files:{...s.files}}
   let d=clone(draftOf(s,who)||empty()),op,i=0,faults=[],job,effect,files=false,changed=false
-  const log=[]
   try{
     for(const q of ops){
       i++;op=q?.op
@@ -595,8 +596,14 @@ function describe(d){
   return prefix+' · '+data.size+' · '+data.parts.length+' parts, '+data.links.length+' links.'
 }
 export function context(s,who,vision=false){
-  if(!atDesk(s,who))return {rev:version(s,who),choices:noActions,summary:'The workbench is at the computer.'}
-  const d=draftOf(s,who)||empty(),summary=[describe(d)],choices=common.filter(op=>op!=='back'||d.thing)
+  const here=atDesk(s,who),d=draftOf(s,who)||empty()
+  const summary=[here?describe(d):'The workbench is at the computer.']
+  const person=s.people?.[who],held=[person?.held,person?.heldLeft].filter(id=>built(s,id))
+  const inputs=availableControls(s,who)
+  if(held.length)summary.unshift('In hand: '+held.map(id=>id+' '+built(s,id).name).join(', ')+'.')
+  if(inputs.length)summary.push('Hand controls in reach: '+inputs.map(c=>c.thing+'.'+c.part+' '+c.kind+(c.at==null?'':'='+c.at)).join(', ')+'. Sheet "set PART 1" or "THING.PART 0" moves it. Step control also works. Leave ends the session.')
+  if(!here)return {rev:version(s,who),choices:inputs.length?['sheet','control',...noActions]:noActions,summary:summary.join('\n')}
+  const choices=common.filter(op=>op!=='back'||d.thing)
   const pending=previous(s.work,who)
   if(pending)summary.push(pending.text,'Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.rows.map((q,i)=>(i+1)+' '+q).join('\n'))
   const devices=(s.things||[]).filter(done).slice(-6)

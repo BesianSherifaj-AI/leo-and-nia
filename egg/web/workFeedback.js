@@ -1,4 +1,4 @@
-﻿// Record an observation only. No retry, substitution or inferred intention.
+// Record an observation only. No retry, substitution or inferred intention.
 const examples={
   phone:'Read the current display. With a free hand: phone "take", then "messages" or "world" to list IDs.',
   world:'World uses metres. List with phone "world", then "select ID" before a move.',
@@ -58,7 +58,8 @@ export function computerReceipt(a,monitor){
     const same=a.lastResult===last&&a.previousCommand===a.lastCommand
     a.previousCommand=a.lastCommand;a.lastResult=last.slice(0,450)
     // Changing windows in turn looks like progress from inside. Count it for them.
-    a.windows=a.lastCommand==='open app'&&/^Opened [\w -]+\.$/.test(last)?[...(a.windows||[]),last.slice(7,-1)].slice(-12):[]
+    const opened=a.lastCommand==='open app'&&/^Opened ([\w -]+)\./.exec(last)
+    a.windows=opened?[...(a.windows||[]),opened[1]].slice(-12):[]
     if(a.windows.length>2&&!same)a.log[a.log.length-1]=last+' You have only changed windows '+a.windows.length+' times in a row ('+a.windows.slice(-4).join(', ')+'). Nothing was run, measured or built in that time.'
     a.sameResult=same?a.sameResult+1:1
     if(same)a.log[a.log.length-1]=last+' Same result '+a.sameResult+' times. Check what changed.'+(a.lastCommand==='open app'?' Opening a window alone runs nothing.':'')

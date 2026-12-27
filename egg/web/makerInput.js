@@ -1,0 +1,44 @@
+// Recognise whole commands only. Never infer a control from narrative text.
+import {availableControls,sheetRequest,gear} from './workshop.js'
+import {machineFacts} from './machineFacts.js'
+import {isSheet} from './sheet.js'
+import {placeCommand} from './plans.js'
+const plan=/^(?:room|tower|wall|hollow|floor|foundation|roof|gable|flat|pyramid|dome|door|window|stairs|column|arch|bridge|fence|path|street|tree|level|box)\s+[-+.0-9]/i
+const python=/^(?:print|shape|fill|clear|place|see|cell|range|screen\.\w+)\s*\(|^(?:def|for|import)\s+\w+/
+export function makerInput(s,n,r){
+  const op=r.do==='workshop'&&r.workshop?.ops?.length===1?r.workshop.ops[0]:null
+  const fromSheet=op?.op==='sheet'
+  const explicit=op?.op==='control'
+  const text=String(fromSheet?op.text:r.program||'').trim()
+  if(!op&&r.do!=='run'&&r.do!=='build it'&&!(r.do==='open app'&&r.name==='workshop'))return
+  if(op&&r.workshop.rev!==(s.work?.drafts?.[n]?.rev||0))return
+  if(explicit)return {action:op}
+  if(op&&!fromSheet)return
+  if(fromSheet&&python.test(text))return {request:{do:'run',program:text}}
+  if(plan.test(text)&&text.split(/[\n;]|\s+\/\s+/).filter(t=>t.trim()).every(t=>plan.test(t.trim()))){
+    const result=placeCommand(s,n,{op:'check',name:'Unsaved plan',source:text.replace(/\s+\/\s+/g,';')})
+    return {message:'Editor check only. '+result.text,error:!result.ok}
+  }
+  if(!op&&isSheet(text))return {request:sheetRequest(s,n,text,r.do)}
+  const match=/^(?:set\s+)?(?:([\w-]+)\.)?([A-Za-z][\w-]*)(?:\s*=\s*|\s+)(on|off|[-+]?(?:\d*\.?\d+))\s*;?$/i.exec(text)
+  if(!match||r.do==='build it')return
+  const [,thing,part,raw]=match
+  const candidates=availableControls(s,n).filter(c=>(!thing||thing===c.thing)&&part===c.part)
+  if(candidates.length>1)return {error:true,message:'Which control? '+candidates.map(c=>c.thing+'.'+part).join(' or ')+'.'}
+  if(!candidates.length){
+    if(!s.things.some(t=>(!thing||t.id===thing)&&t.parts?.some(p=>p.id===part)))return
+    if(!thing&&!op&&s.desk?.app!=='workshop')return
+    return {error:true,message:'No reachable control '+(thing?thing+'.':'')+part+'. Hold it or touch within 0.16 m.'}
+  }
+  if(!fromSheet&&!thing&&text.includes('=')&&s.desk?.app!=='workshop'&&!/^(?:set\s+)|(?:on|off)$/i.test(text))
+    return {error:true,message:'Python assignment or hand control? Use run with a Python expression, or set '+candidates[0].thing+'.'+part+' '+raw+'.'}
+  const value=/^(on|off)$/i.test(raw)?Number(/^on$/i.test(raw)):Number(raw)
+  return {action:{op:'control',thing:candidates[0].thing,part,value}}
+}
+export function controlReading(s,id){
+  const t=s.things.find(t=>t.id===id)
+  if(!t)return id+' no longer present.'
+  const q=gear(s,id)
+  const facts=machineFacts(t.parts,q.signals,s.work.devices[id]?.chargeJ)
+  return 'Measured '+id+': '+[...facts,...q.faults.map(f=>f.text)].join(', ').slice(0,650)
+}

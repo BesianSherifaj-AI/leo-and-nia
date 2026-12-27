@@ -10,6 +10,7 @@ import {modelBusy,modelTurn} from './modeller.js'
 import {startTyping,deskAction,recordScreen,openApp} from './deskedit.js'
 import {runComputer} from './deskprogram.js'
 import {workApply} from './workbench.js'
+import {makerInput,controlReading} from './makerInput.js'
 import {editRefused,sheetRequest} from './workshop.js'
 import {isSheet} from './sheet.js'
 import {winner,inPlot,near,record,isNight} from './activities.js'
@@ -460,7 +461,11 @@ const own={
       if(!atBoard(p,a.board)&&!['table','tablet','floor'].includes(a.place))return act([toBoard(a)])
       a.ops??=[]
       const index=made(s,n,a,'draw')
-      if(index<a.ops.length)return act(a.ops.slice(index,index+5))
+      if(index<a.ops.length){
+        const batch=a.ops.slice(index,index+5)
+        for(const op of batch)if(op.notice){a.log.push(op.notice);a.told=op.notice;delete op.notice}
+        return act(batch)
+      }
       if(a.study&&!a.then){const look=a.study;delete a.study;return act([look])}
       if(!a.then)return {need:'stroke'}
       a.finished=true
@@ -668,7 +673,10 @@ const own={
         if(a.under)return {fail:a.told}
       }
     }
-    if(a.then||a.fabricated){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    if(a.readControl){a.log.push(controlReading(s,a.readControl));delete a.readControl}
+    if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
+    // Ask before rearranging the maker's hands for more typing.
+    if(a.fabricated&&!a.next){a.fabricated=false;return {need:'code'}}
     // A portable device can be carried to the desk for a real cable transfer.
     if(p.held&&!p.heldLeft&&s.things.some(t=>t.id===p.held&&isMachine(t)))return act([{op:'swap'}])
     if(p.held)return act(emptyHand(p,a))
@@ -713,13 +721,22 @@ function compute(s,n,a,r){
   if(r.do==='leave'){a.then='finished';a.title=a.built||a.name||a.title;return}
   a.computerError=''
   if(r.do?.startsWith('model ')){modelTurn(s,n,a,r);return}
-  if(r.program&&r.do!=='workshop'&&r.do!=='edit lines'&&isSheet(r.program))r=sheetRequest(s,n,r.program,r.do)
+  const input=makerInput(s,n,r)
+  if(input?.message){if(input.error)a.computerError=input.message;a.log.push(input.message);return}
+  if(input?.action){
+    const op=input.action
+    a.job={text:'control '+op.thing+'.'+op.part,ops:[op],control:op.thing}
+    return act([op])
+  }
+  if(input?.request)r=input.request
+  else if(r.program&&r.do!=='workshop'&&r.do!=='edit lines'&&isSheet(r.program))r=sheetRequest(s,n,r.program,r.do)
   // With the workshop open, a line number means the refused sheet on the screen.
   if(r.do==='edit lines'&&s.desk?.app==='workshop'){
     const next=editRefused(s,n,r.name,r.program)
     if(next?.error){a.computerError=next.error;return say(next.error)}
     if(next)r=next
   }
+  if(r.do==='open app'&&['code','games'].includes(r.name)&&/^(?:help|tools?|docs?|ops|actions?|commands?|api|\?)$/i.test(r.program?.trim()))r={...r,program:''}
   if(deskAction(s,n,a,r,say))return
   const failed=(message,body)=>{a.computerError=message;say(message,body)}
   if(r.do==='workshop'){
@@ -825,6 +842,10 @@ export function next(s,n){
       a.fabricated=!!m.result?.ok
       settleJob(a,m.result,s);a.sent=undefined
       return a.fabricated?wait(.05):{fail:a.told}
+    }
+    if(a.kind==='computer'&&a.job?.control&&m.result?.ok){
+      a.readControl=a.job.control;settleJob(a,m.result,s);a.sent=undefined
+      return wait(.31) // allow the switch and its load to report fresh samples
     }
     if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}
     if(a.kind==='dance'&&a.mine&&a.then&&m.result?.ok===false)return {fail:m.result.result}

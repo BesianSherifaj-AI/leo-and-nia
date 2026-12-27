@@ -73,7 +73,7 @@ export function geometry(d,by=''){
   if(/^[Mm]/.test(d))return svg(d)
   const match=/^text\s+([-+.\d]+)[,\s]+([-+.\d]+)[,\s]+([+.\d]+)\s+(.+)$/i.exec(d)
   if(match)return lettering(match[4],num(+match[1]),num(+match[2]),num(+match[3]),by)
-  const [op,...values]=d.toLowerCase().split(/[,\s]+/),v=values.map(coordinate)
+  const [op,...values]=d.toLowerCase().replace(/[()[\]]/g,' ').trim().split(/[,\s]+/),v=values.map(coordinate)
   const [x,y,w,h]=v
   if((op==='line'&&v.length===4)||(op==='polygon'&&v.length>=6&&v.length%2===0)){
     const p=[]
@@ -148,6 +148,13 @@ export function pathsFor(m){
   const rows=m.fill?sweeps(m.shape,m.pattern,m.width):[]
   return {rows:rows.length,paths:m.color?[...rows,...m.shape]:rows}
 }
+// A stroke with no enclosed area still has a centre line.
+function lineOnly(shape){
+  return shape.every(path=>{
+    const [x,y]=path[0],end=path.find(p=>p[0]!==x||p[1]!==y)
+    return !end||path.every(([a,b])=>Math.abs((a-x)*(end[1]-y)-(b-y)*(end[0]-x))<1e-7)
+  })
+}
 export function medium(t){
   const tool=one(t.tool||'ink',tools),layer=one(t.guide?'guide':t.layer||'main',layers)
   const width=num(t.width??1,.05,20),opacity=num(t.opacity??1,0,1)
@@ -167,27 +174,52 @@ export function compile(input,{by='Artist',side='',paper='whiteboard',place='boa
   one(paper,papers);one(place,places);one(side,['','left','right'])
   const out=[]
   let cost=0
-  function add(t,shape){
+  function prepare(t,shape){
     checkBounds(shape)
-    if(out.length>=48)bad('At most 48 strokes including repeats.')
     const m={...medium(t),shape,by,side,paper,place,part:String(t.part||'').slice(0,40)}
+    if(m.fill&&lineOnly(shape)){
+      if(!t.color||!m.color)m.color=m.fill
+      m.fill=null
+    }
     const {paths}=pathsFor(m)
-    cost+=paths.reduce((n,p)=>n+p.length,0)
-    if(cost>4500)bad('More than 4500 pen points. Split this turn.')
-    out.push({op:'draw',target:'board',board,strokes:m})
+    return {strokes:m,cost:paths.reduce((n,p)=>n+p.length,0)}
   }
-  for(const t of input.map(written)){
+  for(const [index,t] of input.map(written).entries()){
     const group=t.group??[t]
     if(!Array.isArray(group)||!group.length||group.length>24)bad('A group needs 1–24 strokes.')
-    const raw=group.map(p=>geometry(p.d,by))
-    const pivot=middle(raw.flat())
+    const members=[],skipped=[],first=out.length
+    function skip(i,e){
+      if(!t.group)throw e
+      skipped.push('entry '+(i+1)+': '+e.message.replace(' No marks made.',''))
+    }
+    for(const [i,p] of group.entries()){
+      try{
+        const style={...t,...p}
+        medium(style)
+        members.push({i,style,path:geometry(p.d,by)})
+      }catch(e){skip(i,e)}
+    }
+    if(!members.length)bad(skipped.join(' / '))
+    const pivot=middle(members.flatMap(q=>q.path))
     const count=num(t.repeat??1,1,24)
     if(!Number.isInteger(count))bad('Use a whole repeat count.')
-    let shapes=raw.map(p=>transform(p,t,pivot))
-    for(let k=0;k<count;k++){
-      if(k)shapes=shapes.map(p=>transform(p,t.step||{},t.pivot||pivot))
-      group.forEach((p,i)=>add({...t,...p},shapes[i]))
+    // Validate each member and its repeats before charging the shared turn budget.
+    const valid=[]
+    for(const {i,style,path} of members){
+      try{
+        const copies=[transform(path,t,pivot)]
+        for(let k=1;k<count;k++)copies.push(transform(copies[k-1],t.step||{},t.pivot||pivot))
+        valid.push(copies.map(shape=>prepare(style,shape)))
+      }catch(e){skip(i,e)}
     }
+    if(!valid.length)bad(skipped.join(' / '))
+    if(out.length+count*valid.length>48)bad('At most 48 strokes including repeats.')
+    for(let k=0;k<count;k++)for(const copies of valid){
+      cost+=copies[k].cost
+      if(cost>4500)bad('More than 4500 pen points. Split this turn.')
+      out.push({op:'draw',target:'board',board,strokes:copies[k].strokes})
+    }
+    if(skipped.length)out[first].notice='Left out of group '+(t.part||'at stroke '+(index+1))+': '+skipped.join(' / ')
   }
   return out
 }

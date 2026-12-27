@@ -16,7 +16,7 @@ GROUPS = {
     "Thermal": "heater fan cooler magnet",
     "Air and water": "propeller rotor float keel wing parachute balloon",
 }
-HELP = """connect A to B chooses power pair, signal, hose or shaft by socket. Or connect A.PIN to B.PIN.
+HELP = """connect A.PIN to B.PIN. Supply plus to in = on. Hub sides shaft, through.
 preview A.shaft B.a shows the fit. snap A.shaft B.a aligns and couples. Gear, belt, pulley and chain input a, output b. Set ratio, pitch (+1 or -1), fill (0..1), open (0..1), channel or rangeM with set ID KEY NUMBER. Fluid outlet to inlet.
 copy ID NEW DX DY DZ | mirror ID NEW x | scale ID_OR_all FACTOR | finish ID MATERIAL | insert LIBRARY_ID PREFIX X Y Z SCALE. Use add ID custom ref SAVED_SOLID.
 stand [CONTROL VALUE ...] runs a private 1 s electrical and flow test. Inspect a built device for real motion and chip results.
