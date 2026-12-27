@@ -46,7 +46,7 @@ def _lashes(head, rng, leo, sign, ring, upper):
     def attach(a):
         return a[ids[i]]*(1-frac) + a[ids[i+1]]*frac
 
-    peak = (7.4 if leo else 10.2) if upper else (3.05 if leo else 3.7)
+    peak = (7.4 if leo else 11.45) if upper else (3.05 if leo else 3.7)
     length = peak*.001*rng.uniform(.72, 1.12, n)
     length *= np.interp(u, [.11, .35, .69, .82, .96], [.21, .74, 1, .96, .46])
     fan = np.interp(u, [.11, .45, .73, .96], [-.24, .04, .37, .92])
@@ -80,7 +80,7 @@ def _lashes(head, rng, leo, sign, ring, upper):
         turn = pitch.get(name.removesuffix(suffix), 0.)
         offset = arc(turn)-base if turn else np.zeros_like(base)
         shapes[name] = attach(delta)[:, None] + offset
-    width = (.000233 if upper else .000153)*rng.uniform(.62, 1.31, n)
+    width = (.000177 if upper else .000123)*rng.uniform(.62, 1.31, n)
     side = np.stack([np.cos(fan), rng.normal(0, .16, n), -np.sin(fan)], axis=1)
     roots=attach(head['p'])
     if upper:
@@ -120,7 +120,7 @@ def _brows(head, origin, rng, leo, sign, path):
     x, y = np.asarray(path, float).T
     if len(x) < 2 or not np.all(np.diff(x) > 0) or not np.isfinite([x, y]).all():
         raise ValueError('Brow centreline needs at least two points with increasing x')
-    n = 240 if leo else 219
+    n = 263 if leo else 286
     u = (np.arange(n)+rng.random(n))/n
     if leo:u=1-(1-u)**1.16
     else:u=.32*u+.68*u**.78
@@ -128,11 +128,13 @@ def _brows(head, origin, rng, leo, sign, path):
     # Short upright inner hairs turn to follow the arch and lie down at the
     # tail. Roots are sampled on the fitted brow, after the orbital move.
     rise = np.interp(u, [0, .2, .65, 1], [4.4, 2.4, .9, -.3])
-    spread = np.interp(u, [0, .3, .7, 1], [2.7, 4.2, 3.2, .58])
+    spread = np.interp(u, [0, .3, .7, 1], [3.35, 5.15, 3.67, .77])
     if not leo:
-        spread *= .98
+        spread *= 1.06
         rise *= .98
-    t = np.linspace(0., 1., 4)
+    # A single midpoint preserves the arc of a 5 mm brow hair. The
+    # longer lashes keep the extra segments for curl and eye closure.
+    t = np.linspace(0., 1., 3)
     dx = rng.uniform(3.2, 6.8, n)*np.interp(u, [0, .23, .80, 1], [.05, 1, 1, .39])
     dx+=rng.normal(0,.81,n)*np.exp(-7*u)
     xx = root[:, None]+dx[:, None]*t
@@ -141,15 +143,15 @@ def _brows(head, origin, rng, leo, sign, path):
     slope = (y[-1]-y[-2])/(x[-1]-x[-2])
     end = np.interp(root+dx, x, y) + slope*np.maximum(0., root+dx-x[-1])
     yy = np.interp(root, x, y)[:, None]*(1-t) + end[:, None]*t
-    yy += (spread*rng.uniform(-.92, .54, n))[:, None]
-    yy += (rise+rng.normal(0, .54, n))[:, None]*t + .26*4*t*(1-t)
+    yy += (spread*rng.uniform(-1.06, .64, n))[:, None]
+    yy += (rise+rng.normal(0, .77, n))[:, None]*t + .26*4*t*(1-t)
     sample = _project(head, origin, np.stack([sign*xx, yy], axis=-1))
     p = sample(head['p'])
-    p[:, :, 2] += np.array([-.000015, .00044, .00061, .0004])
+    p[:, :, 2] += np.array([-.000015, .00058, .0004])
     axis = p[:, -1]-p[:, 0]
     side = np.stack([-axis[:, 1], axis[:, 0], np.zeros(n)], axis=-1)
     side /= np.linalg.norm(side, axis=1, keepdims=True)
-    return _ribbons(p, side, rng.uniform(.000165, .00027, n),
+    return _ribbons(p, side, rng.uniform(.000147, .000251, n),
                     {k: sample(d) for k, d in head['d'].items()})
 
 

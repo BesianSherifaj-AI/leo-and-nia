@@ -1,18 +1,18 @@
 {
-  "nia": "#dea18c",
-  "leo": "#d39d80",
+  "nia": "#eab198",
+  "leo": "#dca481",
   "regions": {
     "nia": {
-      "face": "#dea18c",
-      "neck": "#dba18c",
-      "forearm": "#d99e89",
-      "hand": "#dc9e8a"
+      "face": "#eab198",
+      "neck": "#e7b198",
+      "forearm": "#e5ae95",
+      "hand": "#e8ae96"
     },
     "leo": {
-      "face": "#d39d80",
-      "neck": "#d09d80",
-      "forearm": "#ce9a7d",
-      "hand": "#d19a7e"
+      "face": "#dca481",
+      "neck": "#d9a481",
+      "forearm": "#d7a17e",
+      "hand": "#daa17f"
     }
   }
 }

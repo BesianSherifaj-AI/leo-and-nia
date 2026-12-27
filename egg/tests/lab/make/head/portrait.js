@@ -2,6 +2,8 @@
 import * as T from '../../../../web/vendor/three.module.min.js'
 import {loadHuman} from '../../../../web/human.js'
 import {createFace} from '../../../../web/face.js'
+import {createFaceMuscles} from '../../../../web/facemuscle.js'
+import {residentLook} from '../../../../web/bodies.js'
 const q=new URLSearchParams(location.search)
 function weights(key){
   // The shot service can wrap an already URL-encoded JSON value.
@@ -10,18 +12,41 @@ function weights(key){
 }
 const who=q.get('who')||'nia',quality=q.get('quality')||'high',canvas=document.querySelector('canvas')
 const scene=new T.Scene()
-let camera=new T.PerspectiveCamera(12,innerWidth/innerHeight,.03,25)
-const body=await loadHuman(who,{face:weights('face'),...weights('look')},{quality})
+let camera=new T.PerspectiveCamera(Number(q.get('fov')||12),innerWidth/innerHeight,.03,25)
+const look={...(q.has('face')?{face:weights('face')}:{}),...weights('look')}
+const body=await loadHuman(who,q.has('name')?residentLook(q.get('name'),look):look,{quality})
 if(!body.head)throw Error('missing head')
 scene.add(body.root)
-body.model.rotation.y=0
+const aiming=q.has('target')
+if(!aiming)body.model.rotation.y=0
+// The lab turns the sitter toward +Z. Place the diffuse window on the
+// side of the key in the source portrait, keeping exposure and fill fixed.
+for(const mesh of body.meshes){
+  mesh.material?.userData.windowAxis?.set(who==='leo'?-.86:.86,.53,.66).normalize()
+}
 body.setDetail(q.get('detail')||'near')
 if(q.get('beard')==='0')for(const o of body.head.meshes)if(o.name==='Near_Whiskers')o.visible=false
-const face=createFace(body,{name:who}),v=weights('v')
+const face=createFace(body,{name:q.get('name')||who}),v=weights('v')
+let target
 const light=q.get('light')||'day',hour=({warm:17.5,night:23})[light]??10
 const info={t:0,dt:0,alive:false,s:{sky:{hour}},name:who}
-face.update({face:{v,blink:false},joints:{}},info)
-for(const [k,w] of Object.entries(v))body.shape(k,w)
+function pose(pulls,speech){
+  const eye=target?body.bones.eye_l.getWorldPosition(new T.Vector3()):null
+  const person={face:{pulls,blink:false,gaze:target},joints:{},asleep:q.has('asleep')}
+  if(eye)Object.assign(person,{x:0,y:eye.y-1.6,z:eye.z})
+  face.update(person,speech?{...info,mouth:{shapes:speech}}:info)
+}
+function settle(raw){
+  // Sample the real motor units at the same instant on every comparison.
+  const units=createFaceMuscles(who)
+  for(let frame=0;frame<27;frame++)units.update(1/60,raw)
+  pose(units.shapes)
+}
+if(q.has('muscles'))settle(v)
+else{
+  face.update({face:{v,blink:false},joints:{}},info)
+  for(const [k,w] of Object.entries(v))body.shape(k,w)
+}
 body.head.update(info)
 if(q.has('surface')){
   // Separate colour errors from specular highlights or shadow-map edges.
@@ -35,6 +60,12 @@ const socket=body.bones.eye_l.getWorldPosition(new T.Vector3())
 const focus=new T.Vector3(0,Number(q.get('focus')||socket.y-.026),socket.z)
 const yaw=Number(q.get('yaw')||0)*Math.PI/180,distance=Number(q.get('distance')||1.36)
 camera.position.set(Math.sin(yaw)*distance,Number(q.get('height')||socket.y),Math.cos(yaw)*distance+socket.z)
+if(aiming){
+  // Use the unmodified Live skeleton orientation and the actual lens position.
+  camera.position.set(-Math.sin(yaw)*distance,camera.position.y,socket.z-Math.cos(yaw)*distance)
+  target=q.get('target')==='camera'?camera.position:new T.Vector3(...q.get('target').split(',').map(Number))
+  settle(v)
+}
 camera.lookAt(focus)
 if(q.has('basis')){
   const [a,b,c,d,e,f,tx,ty,cx,cy,w]=q.get('basis').split(',').map(Number)
@@ -82,7 +113,9 @@ function step(dt){
   if(take){
     if(dt)index=Math.min(index+1,take.length-1)
     for(const k of body.shapes)body.shape(k,0)
-    for(const [k,w] of Object.entries(take[index])){
+    if(q.has('speech'))pose({},take[index])
+    else if(q.has('muscles'))settle(take[index])
+    else for(const [k,w] of Object.entries(take[index])){
       if(!body.shapes.includes(k))throw Error('Missing control '+k)
       body.shape(k,w)
     }
@@ -98,8 +131,17 @@ function verify(){
   body.setHead(false)
   check(visible().every(m=>m.material.name==='Neck'))
   body.setHead(true)
+  body.setDetail('mid')
+  check(visible().some(m=>m.name==='Far_Eye')&&visible().some(m=>m.name==='Near_Head'))
   body.setDetail('far')
-  check(visible().length===3&&visible().every(m=>m.material.name==='Neck'||!m.morphTargetDictionary))
+  const far=visible().find(m=>m.name==='Far_Head')
+  check(far&&visible().some(m=>m.name==='Far_Eye')&&visible().every(m=>m.material.name!=='Lash'))
+  for(const k of ['eyeBlinkLeft','viseme_aa','mouthSmileRight']){
+    body.shape(k,.73)
+    const i=far.morphTargetDictionary[k]
+    check(far.morphTargetInfluences[i]===.73&&far.geometry.morphAttributes.position[i].array.some(x=>x!==0))
+    body.shape(k,0)
+  }
   body.setDetail('near')
   body.shape('jawOpen',.8);body.shape('mouthClose',1);check(!value('jawOpen'))
   body.shape('mouthClose',0);check(value('jawOpen')===.8)
@@ -136,7 +178,17 @@ function beardStats(){
   const mesh=body.head.meshes.find(m=>m.geometry.isInstancedBufferGeometry)
   return {hairs:mesh?.visible?mesh.geometry.instanceCount:0,roots:mesh?.geometry.attributes.position.count}
 }
-window.lab={body,scene,camera,picture,step,verify,beardStats,info:()=>body.head.meshes.filter(m=>m.visible).map(m=>m.name)}
+function fixation(){
+  const rig=body.head.meshes.find(m=>m.material.name==='Eye').skeleton
+  return ['eye_l','eye_r'].map(key=>{
+    const eye=body.bones[key],at=eye.getWorldPosition(new T.Vector3())
+    const bind=rig.boneInverses[rig.bones.indexOf(eye)]
+    const axis=new T.Vector3(0,0,1).transformDirection(new T.Matrix4().multiplyMatrices(eye.matrixWorld,bind))
+    const to=target.clone().sub(at)
+    return {key,depth:axis.dot(to),missMM:1000*axis.cross(to).length()}
+  })
+}
+window.lab={body,scene,camera,picture,step,verify,beardStats,fixation,info:()=>body.head.meshes.filter(m=>m.visible).map(m=>m.name)}
 step()
 // The first frame may contain only the materials that have finished compiling.
 if(picture.settled){await picture.settled();step()}

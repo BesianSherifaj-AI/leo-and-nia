@@ -258,10 +258,12 @@ function hairLight(shader,complexion){
 
 function surface(src,far,folds,up,scalp){
   const role=roleOf(src),skin=skins.has(role),strands=hair.has(role),eye=/^eye[lr]?$/.test(role)
-  const m=far?new T.MeshStandardMaterial():new T.MeshPhysicalMaterial()
+  // The distant shoulders still meet the same lit neck at its cut.
+  const physical=!far||role==='shoulders'
+  const m=physical?new T.MeshPhysicalMaterial():new T.MeshStandardMaterial()
   T.MeshStandardMaterial.prototype.copy.call(m,src)
   // StandardMaterial.copy resets defines, including the physical specular path.
-  if(!far)m.defines.PHYSICAL=''
+  if(physical)m.defines.PHYSICAL=''
   m.metalness=0;m.metalnessMap=null
   if(far)m.normalMap=m.roughnessMap=null
   if(skin){
@@ -774,7 +776,7 @@ export async function loadHuman(who,look={},options={}){
   const bones={},rest={},faces=[],meshes=[],parts=[],materials=new Map(),skeletons=new Map()
   const scalp={value:0},folds=new Float32Array(10),up=new T.Vector3(0,1,0)
   const marks=model.userData.marks||{},current={...looks[who==='nia'?'Nia':'Leo']}
-  let near=true,head=true,hasFar=false,disposed=false
+  let near=true,head=true,hasFar=false,disposed=false,detail='near'
   model.traverse(o=>{
     if(o.isBone){
       bones[o.name]=o
@@ -949,7 +951,7 @@ export async function loadHuman(who,look={},options={}){
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
     update(dt,p,info){portrait?.update?.(info);groom?.update?.(dt,p,info)},
-    setDetail(level){if(near!==(level!=='far')){near=level!=='far';for(const p of attached)p.setDetail?.(level);show()}},
+    setDetail(level){if(detail!==level){detail=level;near=level!=='far';for(const p of attached)p.setDetail?.(level);show()}},
     setHead(visible){if(head!==visible){head=visible;show()}},
     dispose(){
       if(disposed)return

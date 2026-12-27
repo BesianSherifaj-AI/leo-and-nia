@@ -14,12 +14,19 @@ cv2.setNumThreads(1)
 import numpy as np
 from PIL import Image
 from rig import fit,readglb
-from faces import sculpt,masks,LID_L,LID_R
+from faces import sculpt,masks,LID_L,LID_R,LIP
+from lip_roll import roll,brace,support_refined
+from portrait_form import balance,finish,cushion,form,ORIGIN
+from scalp_guide import pigment
 from geometry import anatomy,eyes,refine,simplify,subset
 from glb import export, unit
-from surface import relax,soft_normals
+from surface import relax,soft_normals,smile_pad
 from neck import neckline
 from motion_transfer import planes,transfer
+from joy import joy
+from performance_fit import correct
+from throat import throat
+from refit import reshape,seat_crowns,fit as fitted
 from auricle import sculpt_ears
 from paint import webp,fade
 from tissue import gingiva,expression,oral_cavity
@@ -93,11 +100,19 @@ def build(who,portrait,path,size=2048):
     sculpt_portrait(who,head,J)
     planes(who,head)
     transfer(who,head)
+    joy(who,head)
+    correct(who,head)
+    roll(who,head)
+    cushion(who,head)
+    mouth=balance(head['p'],LIP) if who=='nia' else None
+    neutral=fitted(head['p'],'Head',who)
+    brace(form(neutral,who,'Head',mouth)*1000-ORIGIN,head)
     hairs,maps=fringe(who,head,J)
     near.update(hairs)
     near['Eye']=eye_mesh(who,J,40,24)
     maps['Eye']={'map':optics(who,rgb,centers)}
     maps['Teeth']={'map':gingiva(near['Teeth'])}
+    seat_crowns(near['Teeth']['p'])
     y,x=np.mgrid[:128,:128].astype('f')/127
     shade=(.19+.81*fade(y,.18,.89))*(1-.28*fade(abs(x-.5),.27,.5))
     near['Tongue']=oral_cavity(near['Tongue'],who)
@@ -111,6 +126,7 @@ def build(who,portrait,path,size=2048):
     refine(head,5550,face=True)
     refine(head,2970,face=True)
     relax(who,head)
+    smile_pad(who,head,form(fitted(head['p'],'Head',who),who,'Head',mouth))
     maps['Head']=maps['Neck']=maps['Scalp']=bake(who,head,views,rgb,size)
     p,t=head['p'],head['t']
     head['n']=soft_normals(head,who)
@@ -131,6 +147,14 @@ def build(who,portrait,path,size=2048):
     near['Head']=subset(h,h['t'][motion])
     # The cut of the neckline must stay identical through the LOD transition.
     far={'Head':simplify(h,2300),'Eye':eye_mesh(who,J,12,8)}
+    for partsByLevel in (near,far):
+        for part,obj in partsByLevel.items():
+            # Use the same differential on both sides of every partition.
+            p,normal=reshape(part,obj['p'],obj.get('n'),who)
+            p,normal=throat(who,part,p,normal)
+            obj['p'],normal=finish(who,part,p,normal,mouth)
+            if normal is not None:obj['n']=normal
+    support_refined(near['Head'])
     joints,frames,parents=skeleton(who,J)
     tmp=path.with_suffix('.building.glb')
     class HeadParts(dict):
@@ -156,6 +180,7 @@ def build(who,portrait,path,size=2048):
         raise ValueError(f'Head exceeds 13 MB ({length} bytes)')
     tmp.replace(path)
     if path.resolve()==(MODELS/('head-'+who+'.glb')).resolve():
+        pigment(who).tofile(MODELS/('head-roots-'+who+'.bin'))
         update_tone(MODELS/'tone.json',who,maps['Head']['map'])
     print(who,length,'bytes',sum(len(o['t']) for o in near.values()),'near triangles',
           sum(len(o['t']) for o in far.values()),'far triangles',len(near['Head']['p']),'moving vertices')

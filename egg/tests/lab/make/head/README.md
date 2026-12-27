@@ -80,10 +80,16 @@ py -3.11 ../tools/shot.py . work/check.jpg --size 1024 --page tests/lab/make/hea
 
 The lab uses the shared lighting module when present. Add `&studio` for the
 standalone lights. `v` accepts a URL-encoded JSON object of expression weights.
-`face` accepts the twelve named controls from `web/head.js`. For a matched
+`face` accepts the twelve named controls from `web/headlook.js`. Host
+`look.face` uses signed named values or the original twelve unit samples.
+`look.makeup` accepts hex colours for lips, cheeks and lids. Test eye alignment
+with `target=camera&muscles=1` and `window.lab.fixation()`. Use `detail=near`,
+`detail=mid` or `detail=far` to pin a level. A JSON array in `take` steps
+through muscle weights or, with `speech=1`, the output shapes of `mouthAt`.
+For a matched
 orthographic view pass `basis` as two flattened rows of the fitted camera,
 its two translation values, then crop centre x, centre y and width in pixels.
-The verification call exercises visibility, both detail levels, opposing
+The verification call exercises visibility, all three detail levels, opposing
 weights and finiteness of all morph channels. Inspect the pictures separately.
 It also checks outfit and skin changes across the neck and arms while the
 same head is attached. `focus` sets target height in metres.

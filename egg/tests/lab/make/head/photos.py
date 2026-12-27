@@ -11,7 +11,7 @@ from register import ORIGIN
 from auricle import rim_mask
 
 HERE=Path(__file__).parent
-FACE={'nia':(222,161,140),'leo':(211,157,128)}
+FACE={'nia':(234,177,152),'leo':(220,164,129)}
 
 def regions(who,measured):
     # Preserve the chosen cast swatches when the diffuse calibration changes
@@ -37,6 +37,50 @@ def projection(p,view):
 
 def light(rgb):
     return rgb@np.array([.25,.6,.15],'f')
+
+def balance_light(who,head,dst,skin):
+    """Remove only broad left/right lighting in the finished bind pose."""
+    from faces import LIP
+    from portrait_form import balance,form
+    from refit import fit
+    from throat import throat
+    p=head['p']
+    mouth=balance(p,LIP) if who=='nia' else None
+    q,_=throat(who,'Head',fit(p,'Head',who),None)
+    q=form(q,who,'Head',mouth)*1000-ORIGIN
+    # A frontal chart at 6 samples/mm avoids mixing different physical
+    # scales across the nose, the cheek and the compressed temple UVs.
+    xy=(q[:,:2]+[90,115])*6
+    t=head['t']
+    a,b,c=q[t].transpose(1,0,2)
+    front=(np.cross(b-a,c-a)[:,2]>0)&(q[t,2].mean(1)>20)
+    t=t[front]
+    t=t[np.argsort(q[t,2].mean(1),kind='stable')]
+    u,v=atlas(xy/[1080,1260],t,head['uv'],1080,1260)
+    u=u*len(dst)-.5
+    v=v*len(dst)-.5
+    rgb=cv2.remap(dst,u,v,cv2.INTER_LINEAR).astype('f')
+    valid=cv2.remap(skin,u,v,cv2.INTER_LINEAR).astype('f')/255
+    paired=np.minimum(valid,valid[:,::-1])
+    # Fit a smooth additive exposure field from broad to narrow. Only
+    # its low frequencies cross the midline, preserving individual lip
+    # lines, pores, lash roots and whiskers even on asymmetric features.
+    delta=np.zeros_like(valid)
+    for radius in (2.25,1.5,1.2,1.):
+        sigma=radius*6
+        value=np.clip(rgb+delta[:,:,None]*valid[:,:,None],0,255).mean(2)
+        diff=(value[:,::-1]-value)*paired
+        num=cv2.GaussianBlur(diff,(0,0),sigma)
+        den=cv2.GaussianBlur(paired,(0,0),sigma)
+        delta+=np.clip(.5*num/np.maximum(den,.15),-19,19)
+    # The field varies over millimetres, so a 1K reverse lookup suffices.
+    # Keep the full-resolution exclusions for the throat and oral lining.
+    x,y=atlas(head['uv'],head['t'],xy,1024,1024)
+    offset=cv2.remap(delta,x-.5,y-.5,cv2.INTER_LINEAR)
+    offset=cv2.resize(offset,(len(dst),len(dst)),interpolation=cv2.INTER_LINEAR)
+    offset*=skin.astype('f')/255
+    for channel in dst.transpose(2,0,1):
+        channel[:]=np.clip(channel+offset+.5,0,255)
 
 def bake(who,head,views,original,width=2048):
     rng=np.random.default_rng(7483)
@@ -65,6 +109,7 @@ def bake(who,head,views,original,width=2048):
     if custom:base=original[500:825,395:705].reshape(-1,3).astype('f').mean(0)
     # Material maps use 1K throughout. Use bands for the cinema bake.
     dst=np.empty((width,width,3),'uint8')
+    skin_mask=np.zeros((width,width),'uint8')
     masks=np.empty((1024,1024,4),'uint8')
     for row in range(0,width,512):
         border=40
@@ -149,9 +194,9 @@ def bake(who,head,views,original,width=2048):
                        (width,len(x)),interpolation=cv2.INTER_LINEAR)
         colour-=np.clip(light(low)-light(base),-19,26)[:,:,None]*.47
         colour-=np.maximum(0,light(colour)-223)[:,:,None]*.72
-        # Local occlusion survives even in diffuse room light.
+        # Keep visibility out of the colour plate. It belongs to the
+        # ambient term and must not attenuate a direct light twice.
         cavity=np.clip(occl,0,1)
-        colour*=np.maximum(.54,1-.264*cavity)[:,:,None]
         colour+=(base-colour)*(.13*socket*(1-margin))[:,:,None]
         # Remove low-frequency shadows in the orbital hollows, glabella
         # and nasolabial folds, but keep actual hairs and skin variation.
@@ -198,18 +243,21 @@ def bake(who,head,views,original,width=2048):
         # pad. Preserve the redness at the alae and the irregular marks.
         blush=bell(a-38,17)*bell(y+28,14)+.75*bell(a-14,7)*bell(y+38,6)
         blush+=.54*bell(x,20)*bell(y+91,11)
+        if not leo:blush*=.75
         flesh=fade(z,81,117)*(1-lip)*(1-lid)*fade(y,2,-11)*(1-mouth)
-        colour+=flesh[:,:,None]*(blush[:,:,None]*[6.5,-2.4,-2.3]+.29*np.clip(relief,-19,16))
+        colour+=flesh[:,:,None]*(blush[:,:,None]*[7.8,-2.4,-2.1]+.41*np.clip(relief,-19,16))
+        bridge=bell(x,13)*bell(y+31,15)*fade(z,125,149)
+        colour+=bridge[:,:,None]*([12,4,2] if leo else [8,-6,-9])
         # Fade the dark block in the study where the real brow fibres grow.
         # Only a narrow, soft shadow of the roots survives at the inner end.
         arch=np.interp(a,[8,16,31,41,51],[11,12,13.6,13,8] if leo else [13.2,13.7,15.5,16.3,12.3])
         bed=fade(y,6,10)*fade(y,26,19)*fade(a,5,12)*fade(a,57,48)*fade(z,78,114)
         tint=target+np.clip(relief,-16,14)*.66
         colour+=(tint-colour)*(bed*(.74 if leo else .90))[:,:,None]
-        mass=bell(y-arch,3.1 if leo else 2.05)*fade(a,11,20)*fade(a,53,40)*bed
-        colour*=1-mass[:,:,None]*(.44 if leo else .42)
+        mass=bell(y-arch,3.65 if leo else 2.62)*fade(a,8,17)*fade(a,54,42)*bed
+        colour*=1-mass[:,:,None]*(.70 if leo else .68)
         # Joined upper roots remain visible in the far mesh without hair fins.
-        colour+=(np.array([53,32,26],'f')-colour)*(.96*root)[:,:,None]
+        colour+=(np.array([53,32,26],'f')-colour)*((.72 if leo else .57)*root)[:,:,None]
         if leo:
             # At the underside of the jaw one source pixel can span several
             # millimetres. Keep only the low beard colour there. Individual
@@ -217,6 +265,12 @@ def bake(who,head,views,original,width=2048):
             jaw=fade(-y,58,79)*fade(a,13,30)*fade(z,44,81)*fade(z,137,112)
             tint=target-np.array([34,26,19],'f')*fade(z,52,95)[:,:,None]
             colour+=(tint-colour)*(.96*jaw*(1-lip))[:,:,None]
+            # The photographed moustache includes diffuse shadow between
+            # hairs. Restore that skin before adding the separate strands.
+            philtrum=fade(a,30,21)*fade(y,-42,-48)*fade(y,-66,-56)*fade(z,113,134)
+            hairline=bell(y+52-.03*x,9)*fade(a,34,22)*fade(z,113,132)
+            clean=target-[23,20,13]+.5*np.clip(relief,-18,18)
+            colour+=(clean-colour)*(.9*np.maximum(philtrum,hairline)*(1-lip)*(1-mouth))[:,:,None]
         colour+=(target-colour)*(.45*fade(a,14,27)*fade(a,47,32)*bell(y+61,15)*(1-lip))[:,:,None]
         if not leo:
             # Remove oblique stripes projected from the edge of the
@@ -236,11 +290,17 @@ def bake(who,head,views,original,width=2048):
         freckles=fade(a,58,38)*fade(y,-46,-27)*fade(y,1,-12)*fade(z,90,121)
         freckles*=1-fade(mouth+lip+lid,.01,.45)
         spots=np.clip(cv2.GaussianBlur(raw,(0,0),2.4*width/2048)-raw,0,22)
-        colour-=spots*freckles[:,:,None]*(.63 if leo else .93)
+        if leo:
+            # Do not amplify red whisker fragments from the old beard
+            # plate above the actual beard line.
+            high=fade(a,27,43)*fade(y,-49,-32)*fade(y,-4,-15)*fade(z,78,111)
+            spots*=1-.92*high[:,:,None]
+            colour+=(target+.52*np.clip(relief,-16,16)-colour)*(.60*high)[:,:,None]
+        colour-=spots*freckles[:,:,None]*(.63 if leo else .73)
         # Split the projected mouth shadow from the actual moving wet line.
-        tint=np.array([184,98,92] if leo else [200,102,100],'f')
+        tint=np.array([187,116,96] if leo else [200,102,100],'f')
         dry=fade(lip,.10,.79)*fade(mouth,.49,.05)*fade(z,110,129)
-        colour+=(tint-colour)*(.33*dry)[:,:,None]
+        colour+=(tint-colour)*((.51 if leo else .26)*dry)[:,:,None]
         crease=bell(y+65,12)*bell(a,27)*dry
         furrow=(x+.62*np.sin(.41*x+.18*y)+.055*x*(y+65))
         cuts=bell(np.sin(furrow*1.47+.43*np.sin(2.3*x)),.34)
@@ -250,9 +310,12 @@ def bake(who,head,views,original,width=2048):
         colour+=(np.array([181,99,91],'f')-colour)*(.83*duct)[:,:,None]
         lower=fade(lid,.12,.72)*fade(upper,.23,.01)*fade(y,1,-2)
         colour+=(np.array([189,116,105],'f')-colour)*(.44*lower)[:,:,None]
+        if not leo:
+            alar=bell(y+42,4.7)*bell(x,17)*fade(z,121,139)
+            colour+=(target+[2,-6,-4]-colour)*(.56*alar)[:,:,None]
         for hx,hy,hz in holes:
             nostril=bell(x-hx,4.35)*bell(y-hy,2.55)*bell(z-hz,5.1)
-            colour+=(np.array([54,18,15],'f')-colour)*(.89*nostril)[:,:,None]
+            colour+=(np.array([82,34,25],'f')-colour)*((.65 if leo else .39)*nostril)[:,:,None]
         colour+=(np.array([43,10,12],'f')-colour)*fade(mouth,.07,.94)[:,:,None]
         throat=np.array(base if custom else FACE[who],'f')-np.array([3,0,0],'f')
         neck=np.maximum(fade(y,-94,-113),fade(y,-44,-80)*fade(z,114,74))
@@ -265,15 +328,33 @@ def bake(who,head,views,original,width=2048):
         # minification. Keep its coarse mip levels free of pore noise.
         # Density of follicles follows the source, with no painted spot field.
         grain=noise(rng,x.shape)
+        # Replace dark projected forehead specks with fine local detail.
+        clear=fade(y,19,29)*fade(z,73,116)*fade(a,55,35)
+        skin=target+np.clip(relief,-5,6)*.69
+        colour+=(skin-colour)*(.65*clear)[:,:,None]
+        # The strand silhouettes high on both temples belong to the
+        # photographed hairstyle. Keep restrained local grain under the
+        # independent dyeable root strip, even on the bald look.
+        clean=fade(a,29,46)*fade(y,17,25)*fade(z,49,81)
+        colour+=(skin-colour)*clean[:,:,None]
+        if not leo:
+            # The old parting belongs to the portrait, not the new scalp.
+            # Preserve fine grain while replacing the broad shadow behind it.
+            temples=np.maximum(fade(y,33,52)*fade(a,12,41),fade(a,46,58)*fade(y,-6,17))
+            temples*=fade(z,45,88)*(1-fade(lid,.02,.27))
+            colour+=(skin-colour)*temples[:,:,None]
         colour+=grain[:,:,None]*(.8+valid[:,:,None]*1.24)*(1-neck[:,:,None]*.86)
         colour[strip]=throat
         cut=slice(border,-border)
+        exposed=fade(z,25,56)*fade(y,-109,-98)*(1-fade(mouth,.47,.92))
+        exposed[strip]=0
+        skin_mask[row:row+512]=np.rint(exposed[cut]*255).astype('uint8')
         fine=colour-cv2.GaussianBlur(colour,(0,0),1.2*width/2048)
         dst[row:row+512]=np.clip(colour[cut]+.53*fine[cut]+.5,0,255).astype('uint8')
         oil=np.maximum(bell(a,16)*bell(y+26,26),.62*bell(a,36)*bell(y-32,18))
         thin=np.maximum(rim_mask(x,y,z,who),.68*bell(a-12,5)*bell(y+39,6)*fade(z,120,145))
-        wet=np.maximum(lip*fade(a,26,14)*.82,margin*(.72-.67*root))
-        wet=np.maximum(wet,np.maximum(.97*duct,.79*lower))
+        wet=np.maximum(lip*fade(a,26,14)*(.46 if leo else .58),margin*(.63-.59*root))
+        wet=np.maximum(wet,np.maximum(.94*duct,.45*lower))
         rough=.565-.173*oil-.239*wet+.067*cavity+.041*cuts*crease
         rough+=np.clip(light(relief),-15,15)*.002
         # RGBA stores moisture, roughness, transmission, and cavity.
@@ -282,6 +363,7 @@ def bake(who,head,views,original,width=2048):
         step=512*1024//width
         masks[row*1024//width:row*1024//width+step]=cv2.resize(np.clip(packed[cut]*255,0,255).astype('uint8'),(1024,step),interpolation=cv2.INTER_AREA)
         del ar,packed
+    balance_light(who,head,dst,skin_mask)
     # Tangent-space relief combines a seamless pore tile and band-limited
     # image detail. The low band contains illumination and is discarded.
     gray=cv2.resize(cv2.cvtColor(dst,cv2.COLOR_RGB2GRAY),(1024,1024),interpolation=cv2.INTER_AREA).astype('f')

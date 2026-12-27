@@ -165,7 +165,10 @@ def gingiva(o):
     ivory=np.asarray(Image.open(BytesIO(enamel())).convert('RGB')).astype('f')
     # Central and lateral incisors and the warmer canine share the same
     # enamel falloff. Use separate atlas strips to vary hue independently.
-    shades=[[1.13,1.14,1.13],[1.1,1.09,1.055],[1.075,1.035,.984]]
+    # Central crowns peak at warm ivory. Retain a soft gradient into
+    # the gum instead of multiplying baked shadow by deep oral occlusion.
+    ivory=.64*ivory+.36*np.array([196,190,178])
+    shades=[[225/196,215/190,195/178],[1.132,1.11,1.075],[1.104,1.073,1.018]]
     gum=np.ones_like(ivory)*[162,70,73]
     gum*=np.linspace(1,.49,len(gum))[:,None,None]
     t=[];p=[];gum_uv=[];parent=[]
@@ -222,7 +225,7 @@ def oral_cavity(tongue,who):
     for sound,lift,forward,back in [('DD',2.4,.7,.35),('nn',2.55,.6,.55),
             ('kk',-1.13,-.65,3.85),('RR',1.4,-1.4,1.35),('CH',1.25,1.16,.7),
             ('SS',.56,.85,.2),('aa',2.5,1.75,1.4),('E',1.55,1.48,2.3),
-            ('oh',1.45,.68,1.52),('ou',.66,-.4,2.61)]:
+            ('oh',1.45,.68,1.52),('ou',-3.3,-5.1,2.61)]:
         d=tongue['d']['viseme_'+sound]
         d[:,1]+=.001*(blade*lift+dorsum*back)
         d[:,2]+=.001*blade*forward
