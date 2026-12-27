@@ -616,12 +616,10 @@ def glb(raw):
     loaded, texture_format, texture_bytes, image_id = [], None, None, None
     for node_id in root_nodes:
         pending.append((node_id, IDENTITY, 0))
-    if not nodes:
-        pending.extend((None, IDENTITY, i) for i in range(len(meshes)))
     while pending:
-        i, outer, mesh_number = pending.pop()
-        node = nodes[i] if i is not None else {"mesh": mesh_number}
-        m = numbers(multiply(outer, matrix[i]), 16, "GLB node transform exceeds the supported range.") if i is not None else outer
+        i, outer, _ = pending.pop()
+        node = nodes[i]
+        m = numbers(multiply(outer, matrix[i]), 16, "GLB node transform exceeds the supported range.")
         pending.extend((j, m, 0) for j in node.get("children", []))
         if "mesh" not in node:
             continue
@@ -681,31 +679,34 @@ def cross(a, b):
 def geometry(faces, format, texture):
     require(faces, "The model has no triangles.")
     low, high = [math.inf] * 3, [-math.inf] * 3
+    visible = []
     for face in faces:
-        for point, _, _ in face:
+        a, b, c = (v[0] for v in face)
+        normal = cross(tuple(b[i]-a[i] for i in range(3)), tuple(c[i]-a[i] for i in range(3)))
+        area = math.hypot(*normal) / 2
+        if not area:
+            continue
+        visible.append((face, area))
+        for point in (a, b, c):
             for axis, value in enumerate(point):
                 low[axis] = min(low[axis], value)
                 high[axis] = max(high[axis], value)
+    require(visible, "The model has no non-degenerate triangles.")
     span = max(b-a for a, b in zip(low, high))
     require(1e-9 < span <= 2e9, "Model has no measurable size.")
     center = tuple((a+b)/2 for a, b in zip(low, high))
     bounds = tuple((b-a)/span for a, b in zip(low, high))
     normalized, edges, volume, area = [], {}, 0., 0.
-    for face in faces:
+    for face, surface in visible:
         points = [tuple((p[i]-center[i])/span for i in range(3)) for p, _, _ in face]
         a, b, c = points
-        normal = cross(tuple(b[i]-a[i] for i in range(3)), tuple(c[i]-a[i] for i in range(3)))
-        surface = math.hypot(*normal) / 2
-        if surface <= 1e-14:
-            continue
-        area += surface
+        area += surface / (span*span)
         volume += sum(x*y for x, y in zip(a, cross(b, c))) / 6
         a, b, c = (tuple(round(v, 7) for v in xyz) for xyz in points)
         for left, right in ((a, b), (b, c), (c, a)):
             key = (left, right) if left < right else (right, left)
             edges[key] = edges.get(key, 0) + (1 if left < right else -1)
         normalized.append((points, face))
-    require(normalized, "The model has no non-degenerate triangles.")
     closed = abs(volume) > 1e-14 and not any(edges.values())
     count = min(MAX_TRIANGLES, len(normalized))
     # Preserve the bounds as well as coverage when uniformly sampling large meshes.

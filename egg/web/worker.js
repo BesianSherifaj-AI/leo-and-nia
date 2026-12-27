@@ -27,7 +27,7 @@ import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
 import {editorState,placeCommand} from './plans.js'
 import {god} from './god.js'
-import {senses,setFeelText,eyesOpen} from './senses.js'
+import {senses,setFeelText,eyesOpen,bodyEyesOpen,eyesUnavailable,setEyesUnavailable} from './senses.js'
 import {fileIndex} from './deskedit.js'
 import {connectComputer} from './deskdevices.js'
 import {createLinuxDesktop} from './linuxdesktop.js'
@@ -79,6 +79,7 @@ window.boot=async function(key,url){
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveStatus='Saving…',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
   let full=true,changed=true,nextSlow=0,prev={},keys=new Set(),heldUntil=0
+  const engineId=crypto.randomUUID()
   const sheets={wall:{of:()=>s,sent:0,ink:null},garden:{of:()=>s.boards.garden,sent:0,ink:null}}
 
   // ---- Minds --------------------------------------------------------------
@@ -95,7 +96,7 @@ window.boot=async function(key,url){
     recorder.questionStart(id,context.name,kind,context)
     const stageFacts=stage.describe(context.name)
     if(stageFacts)context.where=stageFacts+' '+(context.where||'')
-    if(model.sees&&context.phone)phone.crop(context.name,context)
+    if(model.sees&&context.phone&&eyesOpen(s,context.name))phone.crop(context.name,context)
     socket.send('T'+JSON.stringify([id,kind,context]))
   })
   const paper=document.createElement('canvas')
@@ -108,43 +109,87 @@ window.boot=async function(key,url){
     return {...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))}
   }
   // Something new in view, such as fresh clothes, is prepared in small steps. Only this look waits for it.
-  async function look(n,scope,request,tries=0){
-    const wait=tries<9&&scene.focusEyes(outlook(),n,scope,request)
-    if(wait){await wait.catch(e=>console.warn('Eyes:',e.message));return look(n,scope,request,tries+1)}
-    return eyesOpen(s,n)?scene.capture(outlook(),n,scope,request):null
+  async function look(view,n,scope,request){
+    const signal=sight.signal
+    let stop,abort,deadline
+    try{
+      for(let tries=0;tries<9&&scene===view&&awake&&eyesOpen(s,n);tries++){
+        const wait=view.focusEyes(outlook(),n,scope,request)
+        if(!wait)break
+        if(!stop){
+          stop=new Promise(resolve=>{abort=resolve;signal.addEventListener('abort',abort,{once:true})})
+          deadline=setTimeout(()=>failEyes('A view exceeded 90 seconds.'),90000)
+        }
+        await Promise.race([wait,stop])
+      }
+      return capture(view,n,scope,request)
+    }catch(e){if(scene===view)failEyes(e.message);return null}
+    finally{if(stop){clearTimeout(deadline);signal.removeEventListener('abort',abort)}}
+  }
+  function capture(view,n,scope,request){
+    if(scene!==view||!awake||!eyesOpen(s,n))return null
+    try{return view.capture(outlook(),n,scope,request)}
+    catch(e){failEyes(e.message);return null}
   }
   function eyes(n,scope,request,patient){
     if(!eyesOpen(s,n)||!scene||!awake)return null
     // A photo, the telescope and a phone lens need their picture in this very step.
-    return patient||request?.view?look(n,scope,request):scene.capture(outlook(),n,scope,request)
+    return patient||request?.view?look(scene,n,scope,request):capture(scene,n,scope,request)
   }
   // The first look has the whole valley, both bodies and all clothes to prepare. The world
   // runs meanwhile, and nobody decides anything before they can see where they are.
-  let awake=false,waking=false
+  const canvas=document.getElementById('eyes'),eyeEvents=new AbortController()
+  let awake=false,waking,sight
+  function stopWake(){
+    if(!waking)return
+    const {deadline,retry,resume}=waking
+    waking=null;clearTimeout(deadline);clearTimeout(retry);resume?.()
+  }
+  function dropEyes(){
+    stopWake();awake=false
+    const old=scene;scene=undefined
+    sight?.abort();sight=undefined
+    old?.dispose()
+  }
+  function failEyes(message){
+    setEyesUnavailable(s,true)
+    dropEyes()
+    console.warn('Eyes:',message)
+  }
   async function wake(){
-    if(waking)return
-    waking=true
+    if(waking||awake||eyeEvents.signal.aborted)return
+    const run=waking={deadline:setTimeout(()=>failEyes('Preparation exceeded 90 seconds.'),90000)}
+    const current=()=>waking===run
     const began=performance.now()
     try{
-      scene=await createSceneAsync(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth,assetHeaders})
-      if(quitting){scene.dispose();return}
-      scene.setScenery(s.scenery)
+      const view=await createSceneAsync(canvas,()=>{},false,null,{eyes:true,mouth:speech.mouth,assetHeaders})
+      if(!current()){view.dispose();return}
+      scene=view;sight=new AbortController()
+      view.setScenery(s.scenery)
       await nextTask()
-      scene.prepareEyes(s)
-      await nextTask()
-      for(let done=false;!done&&performance.now()-began<90000&&!quitting;){
-        done=scene.dressed(s)&&scene.built()
-        for(const n of crew().filter(n=>eyesOpen(s,n)).slice(0,6)){
+      if(!current())return
+      view.prepareEyes(s)
+      while(current()){
+        let prepared=true,looking=false
+        for(const n of crew()){
           await nextTask()
-          const wait=scene.focusEyes(outlook(),n)
-          if(wait){done=false;await wait}
+          if(!current())return
+          if(!bodyEyesOpen(s,n))continue
+          looking=true
+          const wait=view.focusEyes(outlook(),n)
+          if(wait){prepared=false;await wait;if(!current())return}
         }
-        if(!done)await new Promise(resolve=>setTimeout(resolve,150))
+        if(!looking||prepared&&view.dressed(s)&&view.built())break
+        await new Promise(resolve=>{run.resume=resolve;run.retry=setTimeout(resolve,150)})
       }
-    }catch(e){console.warn('Eyes:',e.message);if(!scene){waking=false;return}}
-    awake=true
+    }catch(e){if(current())failEyes(e.message);return}
+    if(!current())return
+    stopWake();setEyesUnavailable(s,false);awake=true
     console.info('Eyes open after '+((performance.now()-began)/1000).toFixed(1)+' s')
   }
+  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();failEyes('Graphics context lost.')},{signal:eyeEvents.signal})
+  canvas.addEventListener('webglcontextrestored',wake,{signal:eyeEvents.signal})
+  function closeEyes(){opening.dispose();eyeEvents.abort();dropEyes()}
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
   const desktop=createLinuxDesktop(s,{api,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
@@ -152,7 +197,8 @@ window.boot=async function(key,url){
     const m=s.minds[n]
     m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
   }})
-  const life=createLife(s,{desktop,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,
+  const ready=()=>model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1&&(awake||eyesUnavailable(s)||!model.sees)
+  const life=createLife(s,{desktop,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),
@@ -160,7 +206,7 @@ window.boot=async function(key,url){
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   restHands(s)
-  const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
+  const stage=createStageRoom(s,life,api,ready,touch)
   s.place??=homePlace();s.pantry??=larder();s.sky.sync??=true;s.settings.hidePlace??=true;s.settings.manner??='order';s.settings.wishes??='free';s.settings.printer??=1;s.settings.memory??=0;s.settings.gather??=false;s.settings.figures??=false;s.settings.thoughts??=false;s.settings.freeEnergy??=false;s.settings.powers??={}
   s.settings.voice??=true;s.settings.names??=true;s.settings.bubbles??=true;s.settings.bodies??='real';s.settings.speed??=1;s.settings.book??=2400;s.settings.heat??=1;s.settings.language??=''
   s.settings.goal??={label:'Fill the valley together',target:lots.length,mode:'builds',now:0};s.settings.title??='Leo & Nia · Live from the Egg'
@@ -239,6 +285,7 @@ window.boot=async function(key,url){
     snap.caption=speech.caption()
     snap.paused=paused;snap.artShow=s.artShow||0;snap.drawSpeed=s.drawSpeed||1
     const out={full,snap}
+    if(full)out.engineId=engineId
     for(const [n,p] of Object.entries(s.people))if(p.seatAnchor?.desk)snap.people[n].deskPC=seatPC(p)
     const {leo,nia}=s.pcs
     heavy(out,snap,'madeSound',s.madeSoundEvent?.id,()=>({madeSoundEvent:s.madeSoundEvent||null}))
@@ -495,7 +542,7 @@ window.boot=async function(key,url){
       await save()
       if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
       await recorder.close()
-      opening.dispose()
+      closeEyes()
       post('A',{closed:true})
       await api('quit')
     }
@@ -509,12 +556,12 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{opening.dispose();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{clearInterval(loop);closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
   let publish=0
-  setInterval(()=>{
+  const loop=setInterval(()=>{
     if(quitting||socket.readyState!==1)return
     const began=performance.now(),now=began,elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
     if(elapsed>1)console.warn('The engine paused for '+elapsed.toFixed(1)+' s')

@@ -2,7 +2,7 @@ import {gesture} from './deskgesture.js'
 import {veil} from './mind.js'
 
 const machines=['leo','nia']
-const ops=new Set('click move down up drag scroll type key run open search read windows focus close terminal freeze restore restart start stop wait switch bring export'.split(' '))
+const ops=new Set('click move down up drag scroll type credential key run open search read windows focus close terminal freeze restore restart start stop wait switch bring export'.split(' '))
 const seat=p=>p?.seated==='computer'&&!p.away?(p.seatAnchor?.pc||'leo'):null
 const text=v=>String(v??'').slice(0,6000)
 const fail=message=>{throw Error(message)}
@@ -70,11 +70,16 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
     delete s.pcs[pc].gesture
   }
   function hands(pc,n,step){
-    if(step.private){clearPose(pc);return}
+    if(step.private||step.op==='credential'){clearPose(pc);return}
     const g=gesture(s,pc,n,step)
     if(!g)return
     clearTimeout(poses.get(pc))
     poses.set(pc,setTimeout(()=>clearPose(pc),Math.ceil((g.until-g.at)*1000)))
+  }
+  function completion(n,pc,owner,r){
+    if(closed||s.minds[n]!==owner)return
+    notify(n,pc+'.lan terminal '+(r.ok&&r.done?'finished, code '+safeCode(r.code)+'.':'completion could not be confirmed.'))
+    changed()
   }
   function track(n,pc,id,owner){
     if(s.minds[n]!==owner)return
@@ -90,10 +95,7 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
         return
       }
       jobs.delete(job)
-      if(!closed&&s.minds[n]===owner){
-        notify(n,pc+'.lan terminal '+(r.ok?'finished, code '+safeCode(r.code)+'.':'completion could not be confirmed.'))
-        changed()
-      }
+      completion(n,pc,owner,r)
     }
     job.timer=setTimeout(poll,pollMs)
   }
@@ -131,14 +133,16 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
         Object.assign(linux,{state:r.state,user:r.user||pc,freeDisk:r.freeDisk,installed:r.installed,internet:r.internet})
         if(r.why)linux.text=[linux.text,text(r.why)].filter(Boolean).join('\n')
         if(!guest&&r.password)linux.password=r.password
+        if(!guest&&r.hasPassword)linux.hasPassword=true
+        if(r.hidden)linux.privateScreen=true
         if(guest&&r.hidden)fail('The owner has a private screen.')
-        if(image&&r.state==='on'){
+        if(image&&!r.hidden&&r.state==='on'){
           const prior=seen.get(n)
           const last=prior?.pc===pc?prior.n:undefined
-          const shot=await send(pc,{op:'shot',n:last,width:1024,quality:82,guest})
+          const shot=await send(pc,{op:'shot',n:last,width:1024,quality:82,guest,publicOnly:true})
           if(!valid())return {}
           if(!shot.ok)fail(shot.why||'Screen capture unavailable.')
-          if(shot.hidden)fail('The owner has a private screen.')
+          if(shot.hidden){linux.privateScreen=true;fail('The owner has a private screen.')}
           if(shot.changed===false||last!=null&&shot.n===last)linux.unchanged=true
           else if(shot.image){
             result.image=shot.image
@@ -171,6 +175,7 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
       for(const step of steps){
         check()
         validate(step)
+        if(step.op==='credential'&&n.toLowerCase()!==pc)fail('Private input requires your own computer.')
         if(s.place?.name&&Object.values(step).some(v=>typeof v==='string'&&veil({place:s.place},v)!==v))
           fail('The request contains the host’s private location.')
         if(step.op==='switch'){
@@ -201,7 +206,10 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
         switchInput(pc,'linux')
         hands(pc,n,step)
         const r=await send(pc,{...request,guest:n.toLowerCase()!==pc})
-        if(!closed&&step.op==='run'&&r.ok&&!r.done&&r.job)track(n,pc,r.job,owner)
+        if(!closed&&step.op==='run'){
+          if(r.ok&&!r.done&&r.job)track(n,pc,r.job,owner)
+          else if(!valid())completion(n,pc,owner,r)
+        }
         check()
         if(!r.ok)fail(r.why||'Computer request failed.')
         if(step.op==='bring'){

@@ -244,16 +244,13 @@ def _evidence(c, kind, labels):
     if kind == "code" and c.get("typed"):
         lines.append("You already typed at this desk, latest last:\n" + "\n".join(tidy(t, 90 if small else 230) for t in c["typed"][-(3 if small else 8):]))
     if kind == "code" and c.get("app"):
-        lines.append("Current window: " + c["app"] + ". Already open. Opening it again runs nothing.")
+        lines.append("Current window: " + c["app"] + ".")
         if c["app"] == "workshop":
             lines.append('Every line for this window goes in sheet: help KIND, new assembly, revise, set t1.lever 1, material save. run is for Python only.')
         elif c["app"] == "model":
             lines.append('Only 3D geometry is evaluated here. For print output or a game, switch with do "open app", name "code".')
-        else:
-            lines.append('To execute source here use do "run", program with Python. Opening a window runs no code.')
         if c.get("monitor"):
             lines.append("Current output: " + act.excerpt(c["monitor"], 650))
-        lines.append('When the result answers your task, {"do":"leave"} closes the session.')
     return "\n".join(t for t in lines if t)
 
 
@@ -446,12 +443,17 @@ def turn(kind, c, voice, ask, said, identity=""):
         if linux.get("input") == "linux":
             for key in ("app", "monitor", "typed", "workshop", "modelDraft", "workError", "done", "feedback"):
                 c.pop(key, None)
+            if linux.get("privateScreen"):
+                c.pop("image", None)
         else:
-            task += '\nThis is the Egg input. For Arch Linux use {"do":"pc","steps":[{"op":"switch","input":"linux"}]}.'
-            if linux.get("text"):
+            task += '\nEgg input. For Arch Linux if installed: {"do":"pc","steps":[{"op":"switch","input":"linux"}]}.'
+            if linux.get("text") and linux["text"] != "Monitor input egg.":
                 task += "\nPrivate computer result: " + act.excerpt(str(linux["text"]), 480)
+        credential = (linux.get("input") == "linux" and linux.get("state") == "on"
+                      and linux.get("installed") is not False and linux.get("hasPassword") is True
+                      and c["name"].lower() == linux.get("pc"))
         fields.update(do=one([*fields["do"]["enum"], "pc"] if "pc" not in fields["do"]["enum"] else fields["do"]["enum"]),
-                      steps=ability_computer.steps_schema())
+                      steps=ability_computer.steps_schema(credential=credential))
     if kind in ("choose", "act", "phrase", "stroke", "code"):
         rules = "Write the answer as one line of compact JSON, without line breaks or extra spaces.\n" + rules
     if v2 and kind == "stroke" and "note" in fields:
@@ -492,14 +494,27 @@ def turn(kind, c, voice, ask, said, identity=""):
     show_workshop = workshop is not None and c.get("app", "workshop") == "workshop"
     if show_workshop:
         import ability_machine
-        if not workshop.get("kind"):
-            rules += "\n" + ability_machine.help_for("assembly")
-        rules += ("\nWind wheel is windWheel, spinning shaft output. A generator takes shaft rotation and supplies electricity. "
-                  "A battery stores it and starts full. Check chargingA and chargeJ on the stand. A motor consumes power. "
-                  "Water flows from tank through connected outlets and inlets. Use stand before and after setting a valve.")
+        small = act.compact(c)
+        if small:
+            rules += '\nUse wait "help workshop machine", "help workshop solid" or "help workshop parts".'
+        else:
+            if not workshop.get("kind"):
+                rules += "\n" + ability_machine.help_for("assembly")
+            rules += ("\nWind wheel is windWheel, spinning shaft output. A generator takes shaft rotation and supplies electricity. "
+                      "A battery stores it and starts full. Check chargingA and chargeJ on the stand. A motor consumes power. "
+                      "Water flows from tank through connected outlets and inlets. Use stand before and after setting a valve.")
         if hasattr(make, "SHEET"):
             sheet = make.SHEET
-            if workshop.get("kind") == "assembly":
+            if small:
+                sheet = "Workshop sheets use semicolon-separated commands. Metres, x right, y up, z back."
+                if c.get("help") not in ("workshop machine", "workshop solid", "workshop parts"):
+                    if workshop.get("kind") != "solid":
+                        sheet += ("\nMachine editor: new assembly NAME; add ID KIND X Y Z; mount FRAME ID; "
+                                  "power BATTERY LOAD; wire A.PIN B.PIN; fit A.PIN B.PIN; test; save; build.")
+                    if workshop.get("kind") != "assembly":
+                        sheet += ("\nSolid editor: new solid NAME; box ID W H D X Y Z; test; save. "
+                                  "saveTurn takes a name and profile of 3–12 radius-height pairs to revolve.")
+            elif workshop.get("kind") == "assembly":
                 sheet = sheet.partition("Solid editor")[0]
             elif workshop.get("kind") == "solid":
                 sheet = sheet.partition("Machine editor")[0] + "Solid editor" + sheet.partition("Solid editor")[2]
@@ -508,7 +523,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                     'For machines use sheet ending in test; save; build. Inspect via ops. Python commands: '
                     + ", ".join(fields["do"]["enum"][:-1]) + '. Leave exits this session.\n')
         rules += "\n" + make.RULES
-        if not workshop.get("kind") and hasattr(make, "SOLID") and hasattr(make, "MACHINE"):
+        if not small and not workshop.get("kind") and hasattr(make, "SOLID") and hasattr(make, "MACHINE"):
             # A new, empty editor offers both vocabularies. Its first operation
             # determines which of them will work for the rest of this batch.
             rules += "\nSolid tools: " + make.SOLID + "\nAssembly tools: " + make.MACHINE
@@ -520,7 +535,10 @@ def turn(kind, c, voice, ask, said, identity=""):
             task += ('Machine chip at 10 Hz. Sheet: program FILE def tick():|STATEMENT|STATEMENT ; '
                      'transfer FILE DEVICE.CABLE DEVICE.CHIP . Use | for indented lines. '
                      'read("in"/"in2") and write("out"/"out2",value). Cable .a or .b must be wired to chip.usb and within 2 m of computer.\n')
-        task += make.words_for(workshop).removeprefix(make.RULES) if hasattr(make, "words_for") else str(workshop.get("summary") or "")
+        if small:
+            task += act.excerpt(str(workshop.get("summary") or ""), 850)
+        else:
+            task += make.words_for(workshop).removeprefix(make.RULES) if hasattr(make, "words_for") else str(workshop.get("summary") or "")
     spoken = "reply" if kind == "hear" else "say"
     if not c.get("muted") and (v2 or not c.get("quiet")):
         fields[spoken] = words(580 if kind == "reply" else 480 if kind == "hear" else 360)
@@ -761,7 +779,7 @@ def turn(kind, c, voice, ask, said, identity=""):
     if act.compact(c):
         options["tokens"] = min(options["tokens"], 900)
     def read(raw):
-        if linux and isinstance(raw, dict) and getattr(raw, "cut", None) and (raw.get("do") == "pc" or "steps" in raw):
+        if linux and isinstance(raw, dict) and getattr(raw, "cut", None) and (str(raw.get("do", "")).lower() == "pc" or "steps" in raw or "step" in raw):
             return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
         source_cut = getattr(raw, "cut", None)
         parsed = repair.read(raw, schema)
@@ -774,7 +792,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         cut = source_cut or parsed.cut
         if cut:
             row = dict(parsed)
-            if linux and (row.get("do") == "pc" or "steps" in row):
+            if linux and (str(row.get("do", "")).lower() == "pc" or "steps" in row or "step" in row):
                 return dict(mode="attend", problem="The computer batch was incomplete. No steps were submitted.")
             if "together" in row or "timed" in row:
                 raise ValueError("The timed decision was cut before it was complete.")
@@ -803,7 +821,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         else:
             has_plan = (isinstance(raw, dict) and any(str(k).strip().lower() in ("together", "mine") for k in raw)
                         or isinstance(raw, str) and re.search(r'\b(?:together|mine)\b\s*["\']?\s*:', raw, re.I))
-            attempt = "" if linux or has_plan else json.dumps(raw, ensure_ascii=False)[:500] + " "
+            attempt = "" if linux or has_plan else ability_computer.scrub(json.dumps(raw, ensure_ascii=False), secret)[:500] + " "
             told = text + "\n\nYour answer " + attempt + "could not be used: " + ability_computer.scrub(str(e), secret) + " Nothing of it happened."
         if isinstance(e, act.UnresolvedReference):
             told += ("\nRepeating the invalid step will fail again. Choose a feasible action toward the same goal "

@@ -59,7 +59,7 @@ class DesktopAbility(unittest.TestCase):
         credential = 'fixture-only-credential'
         prompts = []
         context = dict(name='Leo', agency=2, channel='Room', attention={},
-                       linux=dict(pc='leo', input='linux', state='on', password=credential))
+                       linux=dict(pc='leo', input='linux', state='on', hasPassword=True, password=credential))
         choice = {'do': 'PC', 'steps': {'op': 'type', 'text': credential + '\n'}, 'say': credential,
                   'note': credential, 'nextStep': credential, 'lesson': credential}
 
@@ -69,7 +69,9 @@ class DesktopAbility(unittest.TestCase):
 
         with patch.object(life.inference, 'room', return_value=4096), patch.object(life.inference, 'decide', decide):
             result = life.think('code', context)
-        self.assertIn(credential, prompts[0][-1]['content'])
+        # Team R requires credentials to stay outside the model input.
+        self.assertNotIn(credential, json.dumps(prompts[0]))
+        self.assertIn('"op":"credential"', prompts[0][-1]['content'])
         self.assertEqual(result.pop('steps'), [{'op': 'type', 'text': credential + '\n', 'private': True, 'rate': 0}])
         self.assertNotIn(credential, json.dumps(result))
         for step in ({'op': 'run', 'command': 'echo ' + credential}, 'open ' + credential,

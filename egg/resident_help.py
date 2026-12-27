@@ -59,6 +59,15 @@ def help_for(c, target):
     key = str(target or "").strip()
     if key in ("linux", "linux blender", "linux page"):
         return manual.linux_help(key)
+    if key == "python screen":
+        return manual.CODE.partition("Design example:")[0].strip()
+    if key in ("workshop machine", "workshop solid"):
+        from make import SHEET
+        machine, divider, solid = SHEET.partition("Solid editor")
+        return machine.rstrip() if key == "workshop machine" else divider + solid
+    if key == "workshop parts":
+        from ability_machine import help_for as workshop_help
+        return workshop_help("assembly")
     if key == "wear":
         forms = [r for r in act.steps_schema(c, listed=True)["anyOf"] if r["properties"]["do"]["enum"] == [key]]
         return (" or ".join(map(_usage, forms)) + ". " + (c.get("helpByTarget") or {}).get(key, "")).strip()

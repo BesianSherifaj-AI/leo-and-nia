@@ -98,12 +98,14 @@ export function createPresentationClock(delay=.085){
   }
 }
 
-export function connect(key,{ready,change,error,note,closed,state}){
-  const c={s:{},h:{},connection:0,live:false,role:'',send}
-  let socket,seen=false,stop=false,frames=[],lastView=null,wait=700,until=0
+export function connect(key,{ready,change,error,note,closed,state,studio}){
+  const c={s:{},h:{},connection:0,live:false,role:'',send,dispose}
+  let socket,engineId,seen=false,stop=false,shown=false,frames=[],lastView=null,wait=700,until=0,retryTimer
+  const opening=new AbortController()
   const clock=createPresentationClock()
+  studio?.then(()=>{shown=true;if(c.live)send('studio',true)})
   function send(...args){
-    if(socket?.readyState===1&&seen)socket.send(JSON.stringify(args))
+    if(socket?.readyState===1&&c.live)socket.send(JSON.stringify(args))
     else error?.('Not connected right now.')
   }
   // Blocks arrive once as a whole and then cell by cell. `news` tells the renderer what to redraw.
@@ -118,13 +120,13 @@ export function connect(key,{ready,change,error,note,closed,state}){
     }
   }
   function receive(packet){
-    if(packet.closed){stop=true;c.live=false;closed?.();return}
+    if(packet.closed){dispose();closed?.();return}
     if(packet.error){error?.(packet.error);return}
     if(packet.ran){change?.('ran',packet.ran);return}
     if(packet.note){(note||error)?.(packet.note);return}
     if(packet.host){Object.assign(c.h,packet.host);if(seen)change?.('host',packet.host);return}
     const {snap}=packet
-    if(!snap||!seen&&!packet.full)return
+    if(!snap||!c.live&&!packet.full)return
     until=performance.now()+12000
     if(packet.full){
       c.s={news:c.s.news}
@@ -144,16 +146,27 @@ export function connect(key,{ready,change,error,note,closed,state}){
     c.s.lines=sheets.wall
     appendFrame(frames,snap,lastView)
     clock.receive(snap.time,performance.now()/1000,c.s.paused)
-    if(!seen){seen=true;c.live=true;state?.('live');ready?.(c)}
-    else if(packet.full){c.live=true;state?.('live');change?.('full',snap)}
+    if(packet.full){
+      // The server keeps viewer sockets open while replacing an engine.
+      const attached=!c.live||engineId!==packet.engineId
+      engineId=packet.engineId
+      c.live=true
+      if(studio&&attached)send('studio',shown)
+      state?.('live')
+      if(!seen){seen=true;ready?.(c)}
+      else change?.('full',snap)
+    }
     if(snap.minds)change?.('slow',snap)
   }
   async function open(){
     if(stop)return
     try{
-      const response=await fetch('/api/connect',{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:'{}'})
+      const response=await fetch('/api/connect',{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:'{}',signal:opening.signal})
+      if(stop)return
       if(response.status===403){state?.('denied');wait=6000;throw Error('denied')}
-      const {url,role,trouble}=await response.json();c.role=role
+      const {url,role,trouble}=await response.json()
+      if(stop)return
+      c.role=role
       // The line is fine, but the world itself is starting again. The host may know why.
       if(trouble)state?.('waiting',trouble)
       socket=new WebSocket(url)
@@ -165,9 +178,22 @@ export function connect(key,{ready,change,error,note,closed,state}){
   function retry(){
     if(stop)return
     c.live=false;state?.('waiting')
-    setTimeout(open,wait);wait=Math.min(8000,wait*1.6)
+    retryTimer=setTimeout(open,wait);wait=Math.min(8000,wait*1.6)
   }
-  setInterval(()=>{if(!stop&&socket?.readyState===1&&performance.now()>until){until=performance.now()+20000;socket.close()}},2000)
+  const watch=setInterval(()=>{if(socket?.readyState===1&&performance.now()>until){until=performance.now()+20000;socket.close()}},2000)
+  function pageHide(e){if(!e.persisted)dispose()}
+  globalThis.addEventListener?.('pagehide',pageHide)
+  function dispose(){
+    if(stop)return
+    stop=true;c.live=false
+    opening.abort()
+    clearInterval(watch);clearTimeout(retryTimer)
+    globalThis.removeEventListener?.('pagehide',pageHide)
+    if(socket){
+      socket.onopen=socket.onmessage=socket.onclose=null
+      socket.close();socket=null
+    }
+  }
   // State for the current animation frame, about three packets behind.
   c.view=()=>{
     if(frames.length<2||c.s.paused){lastView=c.s;return c.s}

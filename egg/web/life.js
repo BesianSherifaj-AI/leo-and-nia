@@ -15,7 +15,7 @@ import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present
 import {createEyeMemory,motionSettings} from './eye-memory.js'
 import {phoneContext} from './phone.js'
 import {connected,callLine} from './messages.js'
-import {eyesOpen} from './senses.js'
+import {eyesOpen,eyesUnavailable} from './senses.js'
 import {stepFocus,eyeRequest,legend} from './focus.js'
 import {eyeText} from './eyeframe.js'
 import {takePhoto} from './deskedit.js'
@@ -375,12 +375,14 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   // Who thinks: their nature, their life so far and what they carry in themselves.
   function facts(n){
     const m=s.minds[n],peer=peerOf(s,n)
+    const self=selfFacts(s,model())
+    if(eyesUnavailable(s))self.eyesUnavailable=true
     const story=(Array.isArray(m.story)?m.story:[]).map(row=>String(row||''))
     const rows=story.map((text,i)=>({text,at:m.rowTimes?.[i],private:m.rowPrivate?.[i]})).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text))
     const privateText=new Set(story.filter((row,i)=>m.rowPrivate?.[i]).map(row=>row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,'')))
     const today=(Array.isArray(m.today)?m.today:[]).map(row=>String(row||'')).filter(row=>!privateText.has(row.replace(/^\d{1,2}:\d{2}(?::\d{2})? /,'').replace(/ \(x\d+, last \d{1,2}:\d{2}\)$/,''))&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row))
     const uncertain=!!m.privateHistoryUncertain
-    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self:selfFacts(s,model()),powerFacts:powerFacts(s,n),roomy:roomy(),
+    return {name:n,persona:s.cast[n]?.persona,cast:others(s,n),peer:peer||'nobody',language:s.settings.language||undefined,heat:(m.heat||1)*(s.settings.heat||1),guidance:m.guidance||'',self,powerFacts:powerFacts(s,n),roomy:roomy(),
       past:uncertain?'':m.past||'',privacyUncertain:uncertain,crew:others(s,n).length+1,story:rows.map(row=>row.text),
       lastMinutes:rows.filter(row=>Number.isFinite(row.at)&&s.time-row.at<=900&&!/^— .+ —$/.test(row.text)).map(row=>row.text),
       today,long:uncertain?[]:m.long||[],pages:uncertain?{}:m.pages||{},archive:(m.archiveRecall||[]).filter(row=>!row.private&&!/^\d{1,2}:\d{2}(?::\d{2})? (?:Your host told only you, private|You answered your host, private):/.test(row.text||'')),
@@ -502,20 +504,23 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
     let c,started,opening='',part,complete=false,began
+    const postponed=Symbol()
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
     const job=async()=>{
       const stamp=epoch[n],vision=!!model()?.sees&&eyesOpen(s,n)
       const computer=kind==='code'?await desktop?.context(n,{image:vision}):null
       const linux=computer?.linux?.input==='linux'
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
-      if(computer?.linux&&!ready())return {}
+      if(!ready())return postponed
       pcs.know(n,computer?.linux?.password)
+      if(computer?.linux?.password)delete computer.linux.password
       const bench=kind==='code'&&!linux?await workContext(s,n,vision,undefined,desktop?deskPC(s,n):'leo'):{}
       if(bench.modelDraft){
         bench.modelDraft.printer=printStatus(s,n)
         bench.modelDraft.separation=await modelSeparation(s.modelDrafts?.[n]?.model)
       }
       if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
+      if(!ready())return postponed
       const att=attention(s,n,true),help=thread?.help,prior=previous.get(n)
       const before=events.since(n,prior),{mode}=motionSettings(s)
       started=events.mark(n)
@@ -544,7 +549,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(thread?.considered)c.considered=true
       if(thread?.unfinished)c.unfinished=thread.unfinished
       if(['hear','act','choose'].includes(kind)){
-        c.phone=phoneContext(s,n)
+        if(eyesOpen(s,n))c.phone=phoneContext(s,n)
         c.available=possible(s,n)
         c.targetsByActivity=targetsByActivity(s,n);c.activityNames=named;c.explicitPause=true
       }
@@ -584,7 +589,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         let image=request&&eyes?.(n,request.scope,sheet?undefined:request,true)||undefined
         if(image?.then){
           image=await image
-          if(stamp!==epoch[n]||!valid()||!ready())throw Error('Superseded decision')
+          if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
+          if(!ready())return postponed
           if(!eyesOpen(s,n)||!model()?.sees)image=undefined
         }
         if(m.fixation?.requested){delete m.fixation.requested;m.fixation.view='wide'}
@@ -592,13 +598,18 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         if(!sheet)c.image=image
         else if(image&&memory.has(n)){
           const view=await memory.view(n,image,prior?.at)
-          if(stamp!==epoch[n]||!valid()||!ready())throw Error('Superseded decision')
+          if(stamp!==epoch[n]||!valid())throw Error('Superseded decision')
+          if(!ready())return postponed
           if(m.vision!==false&&model()?.sees!==false){
             c.image=view.image
             if(view.legend)motion.legend=view.legend
           }
         }else{memory.keep(n,image);c.image=image}
       }
+      // A lost camera changes the facts even if the question was already being assembled.
+      if(!!c.self.eyesUnavailable!==eyesUnavailable(s))return job()
+      if(!eyesOpen(s,n)){delete c.image;delete c.phone}
+      else if(model()?.sees===false)delete c.image
       if(motion.lines.length||motion.legend||change)c.motion=motion
       // Recall from the resident's own book, using the selected focus and
       // project. No peripheral event changes the focus or the current plan.
@@ -660,7 +671,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     }
     background(n,kind,job,r=>{
       if(!valid())return
-      if(!ready()||demo()){if(work)work.pending=false;else (waiting[n]??=[]).push(t);return}
+      if(r===postponed||!ready()||demo()){if(work)work.pending=false;else (waiting[n]??=[]).push(t);return}
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
       const longRequest=r.deepThink||(r.think&&typeof r.think==='object'?r.think:null)
       delete r.deepThink

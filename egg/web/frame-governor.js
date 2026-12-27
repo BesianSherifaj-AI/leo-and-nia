@@ -25,10 +25,10 @@ export function governor(limit='high',now=clock){
   function view(){reset();settle=0;viewSlow=3}
   // The graphics card is shared with the model, so its time per picture jumps about. Quality only
   // goes down while pictures really arrive late, and `late` is the share of those in the last second.
-  function pace(ms){
+  function pace(ms,interval=1000/60){
     if(covered||now()<revealedAt+3000||!(ms>0)||ms>400)return
     paced=true
-    late+=((ms>25?1:0)-late)*.03
+    late+=((ms>Math.max(25,interval*1.5)?1:0)-late)*.03
   }
   function measure(ms){
     if(covered||now()<revealedAt+3000)return

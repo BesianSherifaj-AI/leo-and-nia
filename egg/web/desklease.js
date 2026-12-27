@@ -35,7 +35,9 @@ export function createScreenLease(pc,{headers,onFrame,onStatus,request=fetch,bit
         if(next.n===n)return
         const frame=await request(path+'.jpg?n='+next.n,options)
         if(!current()||!frame.ok)return
-        const img=await bitmap(await frame.blob())
+        const blob=await frame.blob()
+        if(!current())return
+        const img=await bitmap(blob)
         try{
           if(current()){onFrame(img);n=next.n;state='on'}
         }finally{img.close()}

@@ -39,11 +39,15 @@ export function viewport(canvas,wake){
   return {size,get asleep(){return asleep()},
     sleep(on){stopped=!!on;check()},
     frame(state,chosen){
+      if(dead)return false
       if(!observer){size.width=canvas.clientWidth;size.height=canvas.clientHeight}
       last=[state,chosen]
       was=asleep()
       return !was
     },
-    dispose(){dead=true;last=null;observer?.disconnect?.();doc?.removeEventListener('visibilitychange',check)}
+    dispose(){
+      if(dead)return
+      dead=true;last=null;observer?.disconnect?.();doc?.removeEventListener('visibilitychange',check)
+    }
   }
 }

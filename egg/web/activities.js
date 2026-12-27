@@ -10,6 +10,7 @@ import {freshInner,recall} from './mind.js'
 import {timeStep,homePlace,lightHour} from './clock.js'
 import {tasteText,foods,bodyStep,freshBody} from './senses.js'
 import {applyFood} from './powers.js'
+import {deskLabel,pcForStation} from './deskstations.js'
 
 const PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),round=v=>Math.round(v*100)/100
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -123,7 +124,10 @@ export function activity(s,n,p,a,dt,end,k){
   switch(op){
     case 'station':{
       const list=roomStations(s)[id]
-      if(!list)return fail('Unknown place')
+      if(!list){
+        const pc=pcForStation(id)
+        return fail(pc?'No open floor space for '+deskLabel(pc)+'.':'Unknown place')
+      }
       if(!a.spot){
         const order=id==='game'&&s.game.pair?.includes(n)?(s.game.pair[1]===n?[1,0]:[0,1]):list.map((_,i)=>i).sort((x,y)=>
           Math.hypot(p.x-list[x].x,p.z-list[x].z)-Math.hypot(p.x-list[y].x,p.z-list[y].z))

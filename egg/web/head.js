@@ -611,7 +611,10 @@ function acquireHead(who,quality){
 }
 
 export function prefetchHead(who,quality='high'){
-  return acquireHead(who,quality).release
+  const {file,release}=acquireHead(who,quality)
+  // A missing portrait can fail before the body has asked for it.
+  file.promise.catch(()=>{})
+  return release
 }
 
 export async function createHead({who,look={},quality='high',skeleton}){

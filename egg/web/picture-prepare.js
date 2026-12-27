@@ -97,7 +97,7 @@ export function createPreparation(gl,light,post,eyes=false){
     if(!sync)return
     try{
       ctx.flush()
-      while(!disposed&&ctx.clientWaitSync(sync,0,0)===ctx.TIMEOUT_EXPIRED)await yieldTask()
+      while(!disposed&&!ctx.isContextLost()&&ctx.clientWaitSync(sync,0,0)===ctx.TIMEOUT_EXPIRED)await yieldTask()
     }finally{ctx.deleteSync(sync)}
   }
   // Three owns the sampler and storage. For drawn maps and glTF bitmaps,
@@ -263,7 +263,10 @@ export function createPreparation(gl,light,post,eyes=false){
       }
     }
     // Poll the actual handles, including both instanced and ordinary oak.
-    for(const p of programs)while(!disposed&&p.program&&!p.isReady())await yieldTask()
+    for(const p of programs)while(!disposed&&p.program&&!p.isReady()){
+      if(ctx.isContextLost())throw Error('Graphics context lost during material preparation')
+      await yieldTask()
+    }
     if(programs.size)await drain()
     linksMs+=clock()-start
     if(disposed)return

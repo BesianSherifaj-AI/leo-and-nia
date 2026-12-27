@@ -10,7 +10,7 @@ import {pivot,stance,knob} from './eyepiece.js'
 import {vehicleTick,legacySpeed} from './vehicle.js'
 import {driveFields,board,navigate,fitting} from './vehicleactions.js'
 import {typeHands} from './deskpose.js'
-import {deskLabel,deskPC,deskSolid,deskSpot,eggDesk,pcForStation,stationForPC} from './deskstations.js'
+import {chairUser,deskLabel,deskPC,deskSolid,deskSpot,eggDesk,pcForStation,seatPC,stationForPC} from './deskstations.js'
 import {jumpStart,jumpResult} from './movementReport.js'
 import {printerStep,onBed,collectPrint} from './printer.js'
 import * as bench from './workshop.js'
@@ -739,7 +739,11 @@ export function open(s,n,p,a,dt,end,k){
     case 'type':{
       const pc=a.pc??=deskPC(s,n),at=deskSpot(pc,s),target=deskSolid(pc,s);a.limit=60
       if(!at)return fail('No open floor space for '+deskLabel(pc)+'.')
-      if(dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to '+deskLabel(pc)+': '+p.touch);if(!there)return}
+      const seated=p.seated==='computer'&&seatPC(p)
+      if(seated&&seated!==pc)return fail('Stand up before moving to '+deskLabel(pc)+'.')
+      const who=!seated&&chairUser(s,pc,n)
+      if(who)return fail((who==='You'?'The host':who)+' occupies the space at '+deskLabel(pc)+'.')
+      if(!seated&&dist(p,at)>.12&&!a.on){const there=walk(s,n,p,a,at,.08,dt,k,run);if(there===false)return fail('Could not get to '+deskLabel(pc)+': '+p.touch);if(!there)return}
       if(!a.on&&!face(p,target,dt,k))return
       if(a.on==null&&s.pcs?.[pc])s.pcs[pc].input='egg'
       a.on??=a.t;const handDt=k.workDelta(s,n,dt)

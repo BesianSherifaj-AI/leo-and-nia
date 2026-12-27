@@ -386,7 +386,7 @@ addEventListener('keydown',e=>{
 let speaking=0
 addEventListener('keyup',e=>{if(e.code==='KeyV'&&speaking){speaking=0;mic.stop()}if(held.delete(e.code)&&room?.h.inside)room.send('keys',[...held])})
 addEventListener('blur',()=>{if(held.size){held.clear();if(room?.h.inside)room.send('keys',[])}})
-setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
+const repeatKeys=setInterval(()=>{if(held.size&&room?.h.inside)room.send('keys',[...held])},180)
 function clean(on){layout.clean(on);computers?.setOpen(!on&&layout.visible('side')&&current==='computers');if(on)toast('Press H to bring the panels back.')}
 function drive(dt){
   if(!held.size||room.h.inside)return
@@ -416,7 +416,7 @@ async function poll(){
   }else mindText(status.detail||'Loading the model…')
   refresh(panelsChanged)
 }
-setInterval(poll,3000)
+const statusTimer=setInterval(poll,3000)
 const refreshGate=createRefreshGate(renderRefresh)
 let panelsDue=false
 function refresh(updatePanels=true){if(room?.s.minds&&room.h.minds){panelsDue||=updatePanels;refreshGate.request()}}
@@ -440,9 +440,8 @@ function renderRefresh(){
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
 room=connect(key,{
+  studio:shown,
   ready(){
-    room.send('studio',false)
-    shown.then(()=>{if(room.live)room.send('studio',true)})
     // Open on the people when they are together. Free restores the wide shot.
     const crew=Object.values(room.s.people).filter(p=>!p.away)
     if(crew.length===2&&crew.every(p=>Math.hypot(p.x,p.z)<2.8)){
@@ -488,15 +487,23 @@ for(const [id,label,pic] of panels.list){
 app.quality();hint();cams()
 
 let aspect=1
-new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height)}).observe($('world'))
+const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height)})
+worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
 const pictures=createPictureGate()
 function resumeHud(){hud.resume();window.addEventListener('pagehide',suspendHud,{once:true})}
-function suspendHud(e){hud.dispose();if(e.persisted)window.addEventListener('pageshow',resumeHud,{once:true})}
+function suspendHud(e){
+  hud.dispose()
+  if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
+  cancelAnimationFrame(animation)
+  clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
+  worldSize.disconnect()
+  computers?.setOpen(false);panels.clearPreview();scene.dispose()
+}
 window.addEventListener('pagehide',suspendHud,{once:true})
-let last=performance.now(),lastPicture=last,looked=0,captionOn=false
+let last=performance.now(),lastPicture=last,looked=0,captionOn=false,animation
 function frame(now){
-  requestAnimationFrame(frame)
+  animation=requestAnimationFrame(frame)
   const dt=Math.min(.1,(now-last)/1000);last=now
   if(document.hidden)return
   let s=room.view();if(!s.people)return
@@ -525,5 +532,5 @@ function frame(now){
   if(view==='Walk'&&now-looked>220&&app.tool.kind==='select'){looked=now;const a=aimed(),c=a?.kind==='block'&&room.s.blocks?.[a.cell.join()];hint(!turn.on?'Click to look around':a?.kind==='resident'?a.name:a?.kind==='thing'?room.s.things.find(t=>t.id===a.id)?.name:a?.kind==='item'?nameOf(a.id):c&&kinds[c[0]]?.use?cap(blockLabel(c[0])):'')}
   const c=s.caption,on=!!c&&s.time>=c.at-.1&&s.time<c.until+.3;if(on)text($('caption'),[c,c.other].filter(Boolean).map(r=>r.who+': '+(r.part||r.text)).join('   ·   '));if(on!==captionOn){captionOn=on;$('caption').classList.toggle('on',on)}
 }
-requestAnimationFrame(frame)
+animation=requestAnimationFrame(frame)
 window.egg={room,scene,app}

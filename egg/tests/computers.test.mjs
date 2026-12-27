@@ -379,7 +379,7 @@ test('a model decision reaches Linux and the next model question sees its privat
   assert.equal(s.people.Leo.seated,null)
   assert.deepEqual(calls.filter(c=>['run','type','key'].includes(c.op)).map(c=>c.op),['run','type','key'])
   assert.equal(calls.find(c=>c.op==='type').text,fakePassword+'\n')
-  assert.equal(prompts[1].linux.password,fakePassword)
+  assert.ok(!JSON.stringify(prompts).includes(fakePassword))
   assert.ok(prompts[1].linux.text.includes(fakeOutput))
   assert.equal(prompts[1].image,fakeImage)
   assert.equal(prompts[2].linux.unchanged,true)

@@ -1,7 +1,8 @@
 // Convert world geometry to metres in a self-contained, Y-up GLB.
 import * as T from './vendor/three.module.min.js'
-import {thingSize} from './things.js'
+import {isMachine,thingSize} from './things.js'
 import {exportGLB} from './modellerIO.js'
+import {shade} from './modellerMesh.js'
 import {patternCanvas,paintBoard} from './ink.js'
 
 const limit=12_000_000
@@ -64,8 +65,9 @@ function glb(parts){
 function geometryPart(g,matrix,name,mat){
   const a=g.attributes.position,positions=new Float32Array(a.count*3),p=new T.Vector3()
   for(let i=0;i<a.count;i++)p.fromBufferAttribute(a,i).applyMatrix4(matrix).toArray(positions,i*3)
-  const indices=g.index?Uint32Array.from(g.index.array):undefined
-  if(indices&&matrix.determinant()<0)indices.reverse()
+  const mirrored=matrix.determinant()<0
+  const indices=g.index?Uint32Array.from(g.index.array):mirrored?Uint32Array.from({length:a.count},(_,i)=>i):undefined
+  if(mirrored)indices.reverse()
   const attr=g.attributes.color
   let colors
   if(attr){
@@ -75,14 +77,20 @@ function geometryPart(g,matrix,name,mat){
   return {name,positions,indices,colors,color:mat?.color?.toArray(),metal:mat?.metalness,rough:mat?.roughness}
 }
 
-function renderedParts(root){
+function renderedParts(root,thingId){
   root.updateWorldMatrix(true,true)
   const inverse=root.matrixWorld.clone().invert().premultiply(new T.Matrix4().makeScale(...root.scale)),parts=[]
   let triangles=0
   const instance=new T.Matrix4()
-  root.traverse(mesh=>{
+  function visit(mesh,selected=false){
+    if(!selected&&!mesh.visible)return
+    if(mesh.isLOD){
+      if(mesh.levels.length)visit(mesh.levels[0].object,true)
+      return
+    }
+    for(const child of mesh.children)visit(child)
     const g=mesh.geometry
-    if(!mesh.isMesh||!g?.attributes.position||!mesh.visible)return
+    if(!mesh.isMesh||!g?.attributes.position||(thingId&&mesh.userData.thing!==thingId))return
     const count=mesh.isInstancedMesh?mesh.count:1
     triangles+=count*(g.index?.count??g.attributes.position.count)/3
     if(triangles>60000||parts.length+count>512)fail('Rendered object exceeds 60,000 triangles or 512 parts.')
@@ -97,8 +105,46 @@ function renderedParts(root){
       }
       parts.push(part)
     }
-  })
+  }
+  visit(root,true)
   return parts
+}
+
+async function assembledParts(s,t){
+  const parent=new T.Group(),solids=s.work?.solids||s.work?.shelf,local={...t,x:0,y:0,z:0,yaw:0}
+  if(t.vehicle){
+    const {vehicleView}=await import('./vehicleview.js')
+    const view=vehicleView(parent,local,solids)
+    try{
+      view.update({...local,turned:0},s.time||0)
+      return renderedParts(view.root,t.id)
+    }finally{view.dispose()}
+  }
+  const {machineView}=await import('./workview.js')
+  const view=machineView(parent,local,solids)
+  try{
+    if(view.errors.length)fail('Could not export '+view.errors[0].part+'. '+view.errors[0].text)
+    view.root.scale.setScalar(t.editScale||1)
+    return renderedParts(view.root)
+  }finally{view.dispose()}
+}
+
+async function printedParts(t){
+  const print=t.printed,model=print.assets?.[print.ref]?.data?.model,span=print.span*(t.editScale||1)
+  if(model){
+    const origin=[model.box.center[0],model.box.lo[1],model.box.center[2]],scale=span/model.box.span
+    return model.parts.map(part=>{
+      const {positions,indices}=shade(part),f=part.finish
+      for(let i=0;i<positions.length;i++)positions[i]=(positions[i]-origin[i%3])*scale
+      return {positions,indices,name:part.name,color:new T.Color(f.color).toArray(),metal:f.metal,rough:f.rough}
+    })
+  }
+  const {printGeometry}=await import('./printslice.js')
+  const geometry=printGeometry(print,{},span)
+  try{
+    if(geometry.index.count>180000)fail('Printed object exceeds 60,000 triangles.')
+    return [geometryPart(geometry,new T.Matrix4(),t.name)]
+  }finally{geometry.dispose()}
 }
 
 // A simple gadget can also be exported before the first viewer has seen it.
@@ -167,9 +213,10 @@ export async function exportImported(s,n,step,{headers,modelRoot}={}){
     if(thing.made.kind==='image')ext='png'
   }else if(thing){
     const root=modelRoot?.(thing.id)
-    const printed=thing.printed?.assets?.[thing.printed.ref]?.data?.model
-    if(root)data=glb(renderedParts(root))
-    else if(printed)data=new Uint8Array(exportGLB(printed))
+    const parts=root&&renderedParts(root,thing.vehicle?thing.id:undefined)
+    if(parts?.length)data=glb(parts)
+    else if(thing.printed)data=glb(await printedParts(thing))
+    else if(thing.vehicle||isMachine(thing))data=glb(await assembledParts(s,thing))
     else data=glb(gadgetParts(thing))
   }else if(model)data=new Uint8Array(exportGLB(model))
   else if(drawing?.lines||isBoard){

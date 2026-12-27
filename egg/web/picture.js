@@ -125,16 +125,18 @@ export function createPreview(){
   },dispose(){for(const m of depth.values())m.dispose();post.dispose();gl.dispose()}}
 }
 
-export function createPicture({canvas,quality='high',eyes=false,auto=true,preserve=false}={}){
+export function createPicture({canvas,quality='high',eyes=false,auto=true,preserve=false,fps=60}={}){
   const gl=new T.WebGLRenderer({canvas,antialias:false,alpha:false,preserveDrawingBuffer:preserve,powerPreference:'high-performance'})
   gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFShadowMap
   const light=createLight(gl),post=createPost(gl),control=governor(eyes?'low':quality)
   const prep=createPreparation(gl,light,post,eyes)
   const timer=timers(gl,ms=>{if(auto)control.measure(ms)},!eyes)
   const shadows=gl.shadowMap.render
+  const interval=1000/fps
   let main=false,renderStats={},lastW,lastH,lastRatio
-  let opening,nextCheck=0,testing=false,measureAfter=0,shownAt=0
+  let opening,nextCheck=0,testing=false,measureAfter=0,shownAt=0,disposed=false
   function cover(gate){
+    if(disposed)return
     opening=gate;control.cover(!!gate);prep.cover(!!gate)
     measureAfter=gate?Infinity:performance.now()+3000
   }
@@ -164,7 +166,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     const before=gl.getRenderTarget(),q=tiers[dest?'low':control.tier]
     const w=dest?.width??gl.domElement.width,h=dest?.height??gl.domElement.height
     const input=post.frame(w,h,q,!!dest)
-    if(auto&&!dest&&!eyes){const now=performance.now();if(shownAt)control.pace(now-shownAt);shownAt=now}
+    if(auto&&!dest&&!eyes){const now=performance.now();if(shownAt)control.pace(now-shownAt,interval);shownAt=now}
     if(performance.now()>=measureAfter)timer.begin()
     prep.begin()
     try{
@@ -193,5 +195,10 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     cover,due,idle:prep.idle,changeView:control.view,get loading(){return !!opening},
     async speed(draw,n){const timing=await timer.speed(draw,n);return {...info(),...timing}},
     setQuality(name){control.set(eyes?'low':name)},
-    dispose(){opening?.dispose();prep.dispose();timer.dispose();light.dispose();post.dispose();gl.dispose()}}
+    dispose(){
+      if(disposed)return
+      disposed=true
+      opening?.dispose();opening=null
+      prep.dispose();timer.dispose();light.dispose();post.dispose();gl.dispose()
+    }}
 }

@@ -48,7 +48,8 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   fieldScore(board,keep)
   mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,.056,false)
   const behind=mesh(board,new T.PlaneGeometry(2.16,.81),basic(0xffffff,{map:score}),0,1.75,-.056,false);behind.rotation.y=PI
-  let scoreKey=null,scoreJob=0,scoreWorker=null,lastScore=null,scorePending=false
+  let scoreKey=null,scoreJob=0,scoreWorker=null,lastScore=null,scorePending=false,scoreFlight=null
+  let scoreFallback=typeof Worker!=='function'||typeof OffscreenCanvas!=='function'
   function drawScorePixels(c,m){
     c.fillStyle='#222c29';c.fillRect(0,0,512,192);c.textAlign='center';c.textBaseline='middle'
     for(const u of [44,296]){
@@ -61,21 +62,37 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
   function drawScore(m){
     const key=m?m.red+':'+m.blue+':'+(m.goal?.at||''):'';if(key===scoreKey)return
     scoreKey=key;lastScore=m;scoreJob++;scorePending=true
-    if(typeof Worker!=='function'||typeof OffscreenCanvas!=='function'){
-      drawScorePixels(score.image.getContext('2d'),m);scorePending=false;return
-    }
-    if(!scoreWorker){
-      scoreWorker=new Worker(new URL('./outside-score-worker.js',import.meta.url),{type:'module'})
-      scoreWorker.onmessage=({data})=>{
-        if(data.id!==scoreJob){data.bitmap?.close();return}
-        const c=score.image.getContext('2d');c.clearRect(0,0,512,192);c.drawImage(data.bitmap,0,0);data.bitmap.close();score.needsUpdate=true;scorePending=false
+    if(scoreFallback){drawScorePixels(score.image.getContext('2d'),m);scorePending=false}
+    else sendScore()
+  }
+  function stopScore(){
+    scoreWorker?.terminate();scoreWorker=null;scoreFlight=null;scorePending=false
+  }
+  function fallbackScore(){
+    stopScore();scoreFallback=true
+    drawScorePixels(score.image.getContext('2d'),lastScore)
+  }
+  function sendScore(){
+    if(scoreFlight!==null)return
+    try{
+      if(!scoreWorker){
+        const worker=scoreWorker=new Worker(new URL('./outside-score-worker.js',import.meta.url),{type:'module'})
+        worker.onmessage=({data:{id,bitmap}})=>{
+          try{
+            if(scoreWorker!==worker||id!==scoreFlight)return
+            scoreFlight=null
+            if(id!==scoreJob){sendScore();return}
+            const c=score.image.getContext('2d')
+            c.clearRect(0,0,512,192);c.drawImage(bitmap,0,0)
+            score.needsUpdate=true;scorePending=false
+          }catch{fallbackScore()}
+          finally{bitmap?.close()}
+        }
+        worker.onerror=()=>{if(scoreWorker===worker)fallbackScore()}
       }
-      scoreWorker.onerror=()=>{
-        scoreWorker?.terminate();scoreWorker=null
-        drawScorePixels(score.image.getContext('2d'),lastScore);scorePending=false
-      }
-    }
-    scoreWorker.postMessage({id:scoreJob,red:m?.red||0,blue:m?.blue||0,goal:!!m?.goal})
+      scoreFlight=scoreJob
+      scoreWorker.postMessage({id:scoreFlight,red:lastScore?.red||0,blue:lastScore?.blue||0,goal:!!lastScore?.goal})
+    }catch{fallbackScore()}
   }
 
   // ---------- Water ----------
@@ -319,5 +336,5 @@ export function createOutside({scene,parent,fx,make,dot,gl,assetHeaders}){
     play(s,dt,time,dark,camera)
     finish.time.value=time;hearth.update(time,dark)
   }
-  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,ready:()=>!scorePending,dispose(){scoreWorker?.terminate();scorePending=false;repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();for(const m of [small,bubble])m.dispose()}}
+  return {site,gear,parts,animate,blocks,shapes,garden,models,burst,water,ready:()=>!scorePending,dispose(){stopScore();repeats.dispose();terrain.dispose();blocks.dispose();shapes.dispose();labels.dispose();for(const id of [...models.keys()])forget(id);made.dispose();for(const m of [small,bubble])m.dispose()}}
 }
