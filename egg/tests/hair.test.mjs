@@ -14,6 +14,44 @@ assert.equal(look({beard:70}).beard,54)
 assert.equal(look({beard:'oops'}).beard,0)
 
 const files={}
+function checkShoulders({data,k,attr,clusters,strands}){
+  const sides=[new Set(),new Set()]
+  for(let i=clusters;i<clusters+strands;i++){
+    const tag=attr[4*i+3]
+    if(tag!==124&&tag!==252)continue
+    for(let j=0;j<k;j++){
+      const q=4*(i*k+j),x=data[q]/32,y=data[q+1]/32,z=data[q+2]/32
+      // Sample four neighbouring 30 mm zones directly below each ear.
+      if(y< -65&&y> -110&&Math.abs(z)<60)sides[+(x>0)].add(Math.floor((z+60)/30))
+      if(tag!==252||y>=-140||y<=-220)continue
+      // Locks crossing the shoulder must turn forward as the shirt rounds out.
+      assert.ok(Math.abs(x)>60&&Math.abs(x)<134)
+      assert.ok(z>=-22+.94*(-y-140)&&(-y<180||z>30))
+    }
+  }
+  for(const zones of sides)assert.equal(zones.size,4)
+}
+
+function checkTie({data,attr,k,clusters,strands}){
+  // Intersect the gathered guides at the tie and below it. Include the
+  // shader's 4.2 mm half-width at the tie. Fine flyaways are free.
+  function span(z){
+    const xs=[]
+    for(let i=0;i<clusters+strands;i++){
+      if(attr[4*i]===144||(i>=clusters&&attr[4*i+2]<65))continue
+      for(let j=1;j<k;j++){
+        const q=4*(i*k+j),a=data[q-2]/32,b=data[q+2]/32
+        if(a>z&&b<=z&&data[q+1]>0)xs.push((data[q-4]*(z-b)+data[q]*(a-z))/(32*(a-b)))
+      }
+    }
+    assert.ok(xs.length>450)
+    return Math.max(...xs)-Math.min(...xs)
+  }
+  const tie=span(-125)+8.4
+  assert.ok(Math.abs(tie-35)<1,'tie width '+tie)
+  assert.ok(span(-150)>tie)
+}
+
 let bytes=Math.ceil(1024*512*4*4/3)
 for(const who of ['nia','leo']){
   const bin=readFileSync(new URL('../web/models/hair-'+who+'.bin',import.meta.url))
@@ -32,6 +70,8 @@ for(const who of ['nia','leo']){
     if(!primary){
       assert.equal(b.strands,0)
       const near=grow(source,{style:cut,beard:cut==='beard'?10:0})
+      if(who==='nia'&&(cut==='curly'||cut==='halfup'))checkShoulders(near)
+      if(who==='nia'&&cut==='ponytail')checkTie(near)
       assert.deepEqual(near.rest,b.rest)
       assert.ok(near.data.some(v=>v!==0))
       if(cut!=='beard')assert.ok(near.rim.vertices.every(Number.isFinite))
@@ -64,6 +104,7 @@ for(const who of ['nia','leo']){
     const singles=strokes.filter((v,i)=>i%3===2&&v===0).length/8
     assert.equal(singles,cut==='long'?450:250)
     if(cut==='long'){
+      checkShoulders(b)
       // The ear reaches 74 mm from the midline on the fitted head.
       // Include the transported half-width of each card, not just its guide.
       const {k,data,attr,clusters,strands}=b,axes=(clusters+strands)*k*4
@@ -76,14 +117,18 @@ for(const who of ['nia','leo']){
           const q=4*(i*k+j),x=Math.abs(data[q])/32,y=data[q+1]/32,z=data[q+2]/32
           if(y>-40&&y<12)edge=Math.max(edge,x+width*Math.abs(data[axes+q])/32000)
           // A front guide routed behind the shoulder can reappear through the shirt.
-          if(front&&layer>90&&y< -140&&y> -220)assert.ok(z>=46)
+          if(front&&attr[4*i+3]!==252&&layer>90&&y< -140&&y> -220)assert.ok(z>=46)
           // A cheek tendril must not double back across the face.
           if(j&&front&&x>40&&y> -68&&y< -12&&z>28)assert.ok(data[q+1]<data[q-3])
         }
       }
       assert.ok(edge>85&&edge<=114,'eye-level envelope '+edge)
       const p=b.rim.vertices
-      for(let i=0;i<43;i++)assert.ok(Math.abs(p[6*i]-p[6*i+3])<=.003)
+      for(let i=0;i<43;i++){
+        const width=Math.abs(p[6*i]-p[6*i+3])
+        assert.ok(width<=.002)
+        if(i>=3&&i<=36)assert.ok(width>=.001)
+      }
       assert.equal(strokes.filter((v,i)=>i%3===2&&v>0&&v<=8).length/16,144)
       assert.equal(strokes.filter((v,i)=>i%3===2&&v>=9).length/20,28)
     }
@@ -91,7 +136,7 @@ for(const who of ['nia','leo']){
     const fringe=b.rim.index.length/3
     bytes+=Object.values(b.rim).reduce((sum,a)=>sum+a.byteLength,0)+b.rim.vertices.byteLength+b.fly*4
     const tri=b.strands*4*(b.k-1)+b.clusters*2*Math.min(b.k-1,who==='nia'?14:10)+1408+fringe+14*b.fly
-    assert.ok(tri>=30000&&tri<=90000,who+' near '+tri)
+    assert.ok(tri>=30000&&tri<=(who==='nia'?82000:90000),who+' near '+tri)
     assert.equal(b.rest.length,(who==='nia'?64:24)*8*3)
     assert.ok(b.rim.vertices.every(Number.isFinite))
     for(const headwear of ['hat','hood']){
@@ -213,6 +258,9 @@ hair.dispose()
 assert.equal(root.parent,null)
 // Count indexed triangles in both sun maps as well as the beauty pass.
 const close=await createHair({who:'nia',head})
+let passes=0
+close.meshes[0].traverseVisible(o=>{if(o.isMesh)passes++})
+assert.equal(passes,6)
 const detail=close.meshes[0].getObjectByName('Hair fibres').material
 assert.equal(detail.depthWrite,true)
 const soft=close.meshes[0].getObjectByName('Soft edges')

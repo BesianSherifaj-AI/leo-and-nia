@@ -82,12 +82,16 @@ export function hairMotion(head,group,rest,map,style,chestBind){
     const x=contact.x,y=contact.y,z=contact.z
     if(y>-.069||y<-.60||Math.abs(x)>.31)return
     const sign=y<-.128?side:z>-.019?1:-1
+    // Outside even the widest shoulder or shirt, a trailing section
+    // cannot touch any of these surfaces, regardless of its height.
+    const clearance=sign*(z+.019)
+    if(clearance>=(sign>0?.164:.114)+allowance)return
     const neck=Math.sqrt(Math.max(0,1-(x/.071)**2))
     const cap=Math.sqrt(Math.max(0,1-((Math.abs(x)-.143)/.14)**2-((y+.219)/.081)**2))
     const torso=smooth(-y,.135,.217)*Math.sqrt(Math.max(0,1-(x/.235)**2))
     const front=.073+.091*smooth(-y,.177,.32)-.038*smooth(-y,.372,.50)
     const gap=Math.max(neck*.072*(1-smooth(-y,.16,.235)),(.093+allowance)*cap,((sign>0?front:.114)+allowance)*torso)
-    if(gap>0&&sign*(z+.019)<gap){
+    if(gap>0&&clearance<gap){
       contact.z=sign*gap-.019
       point.copy(contact).applyMatrix4(frame)
     }
@@ -144,17 +148,20 @@ export function hairMotion(head,group,rest,map,style,chestBind){
       goal.addScaledVector(force,w)
       if(first)point.copy(goal)
       else{
-        contact.copy(point).applyMatrix4(delta).sub(point)
+        // The frame transform is affine. Its displacement needs no
+        // perspective divide or temporary vector on each moving link.
+        const dx=a[0]*ox+a[4]*oy+a[8]*oz+a[12]-ox
+        const dy=a[1]*ox+a[5]*oy+a[9]*oz+a[13]-oy
+        const dz=a[2]*ox+a[6]*oy+a[10]*oz+a[14]-oz
         if(movingFrame){
           // The spring lives in head space. Subtract the velocity of
           // the previous frame so a steady walk cannot pull it taut.
-          const vx=contact.x/h,vy=contact.y/h,vz=contact.z/h
-          contact.x-=lastSpeed[b]*h
-          contact.y-=lastSpeed[b+1]*h
-          contact.z-=lastSpeed[b+2]*h
-          lastSpeed[b]=vx;lastSpeed[b+1]=vy;lastSpeed[b+2]=vz
-          point.addScaledVector(contact,w*.46)
-        }else point.addScaledVector(contact,w*.60)
+          const gain=w*.46
+          point.x+=(dx-lastSpeed[b]*h)*gain
+          point.y+=(dy-lastSpeed[b+1]*h)*gain
+          point.z+=(dz-lastSpeed[b+2]*h)*gain
+          lastSpeed[b]=dx/h;lastSpeed[b+1]=dy/h;lastSpeed[b+2]=dz/h
+        }else point.addScaledVector(contact.set(dx,dy,dz),w*.60)
         const gain=long?155+445*(1-w):585
         const spring=1/(1+h*h*gain)
         point.x+=(velocity[b]*decay*h+(goal.x-point.x)*gain*h*h)*spring
@@ -172,9 +179,9 @@ export function hairMotion(head,group,rest,map,style,chestBind){
         // displaced a link. Contacts win on an impossible reach.
         if(long)for(let pass=0;pass<3;pass++){
           axis.set(point.x-rest[b-3]-offset[k-4],point.y-rest[b-2]-offset[k-3],point.z-rest[b-1]-offset[k-2])
-          const length=axis.length()
-          if(length<s+.00005)break
-          point.addScaledVector(axis,s/length-1)
+          const lengthSq=axis.lengthSq()
+          if(lengthSq<(s+.00005)**2)break
+          point.addScaledVector(axis,s/Math.sqrt(lengthSq)-1)
           collide(side)
         }
         if(roomContact)furniture(seated)

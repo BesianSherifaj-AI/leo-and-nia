@@ -142,6 +142,8 @@ function shaders(bundle,offsets,paths,pigment,shell,locks,roots){
   })
   const defines=shell?{UNDERCOAT:1}:{}
   if(bundle.layered)defines.LAYERED=1
+  if(style==='ponytail')defines.PONYTAIL=1
+  if(style==='short')defines.SCISSOR=1
   if(style==='beard')defines.BEARD=1
   else if(cropped(style))defines.CROP=1
   const mat=new T.ShaderMaterial({uniforms,defines,lights:true,
@@ -356,12 +358,15 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
               float col=row.z-9.+u;
               float taper=smoothstep(.0,1.4,col)*(1.-smoothstep(12.,14.,col));
               alpha=taper*smoothstep(.0,.17,row.y)*(1.-smoothstep(.68,1.,row.y));
+              alpha*=1.-.58*smoothstep(2.,6.,col)*smoothstep(.24,.56,row.y);
               float beam=exp(-54.*pow2(row.y-.37+.044*sin(col*.63)));
               outgoingLight=outgoingLight*(.79+.6*tex.r+.44*tex.g)+
                 diffuseColor.rgb*(.30+.30*tex.g+.38*beam);
             }else if(row.z<-.5){
-              outgoingLight=vec3(.177,.092,.057)*(.56+.44*alpha);
-              alpha*=.56;
+              outgoingLight=vec3(.245,.131,.082)*(.66+.34*alpha);
+              // Broken roots shadow the two edges of the scalp.
+              float hair=.5+.5*sin(row.y*243.+row.x*1.9+1.3*sin(row.y*64.));
+              alpha*=.84-.47*hair*hair-.16*abs(row.x);
             }else if(row.z>.5){
               outgoingLight*=.55+.82*tex.r+.69*tex.g;
               alpha*=smoothstep(.01,.67,tex.a)*(1.-smoothstep(.53,1.,row.y));

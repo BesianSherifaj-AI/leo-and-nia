@@ -12,6 +12,12 @@ uniform mat4 inChest,fromChest;
 #endif
 attribute vec4 fiber;
 varying vec3 vLit;
+#ifdef PONYTAIL
+  varying float vTie;
+#endif
+#if defined(DRAPED) && defined(LAYERED) && !defined(UNDERCOAT)
+  varying vec2 vSheen;
+#endif
 #ifndef HAIR_DEPTH
 #include <packing>
 #include <lights_pars_begin>
@@ -42,7 +48,11 @@ vec3 shine(vec3 L,vec3 T,vec3 V,vec3 N,vec3 tint,float phase,float seed){
   // Surface reflection and the broader coloured internal reflection
   // lie on opposite sides of the cuticle tilt.
   vec2 lobe=vec2(a-.072+phase*.042,a+.128+phase*.058);
-  vec2 weight=exp(-lobe*lobe*vec2(97.,35.));
+  #if defined(DRAPED) && defined(LAYERED)
+    vec2 weight=exp(-lobe*lobe*vec2(174.,78.));
+  #else
+    vec2 weight=exp(-lobe*lobe*vec2(97.,35.));
+  #endif
   float edge=pow2(1.-max(0.,dot(N,V)));
   float back=pow2(max(0.,-dot(L,V)))*(.26+.74*edge);
   float glint=.79+.38*seed*seed;
@@ -101,6 +111,24 @@ void main(){
       float excess=max(0.,-delta-spread);
       if(sideOfBody>0.)amount-=drape*.76*excess;
       p+=fromChest[2].xyz*(sideOfBody*amount);
+      #ifdef LAYERED
+      if(mod(fiber.w,128.)==124.){
+        // A lock riding over the shoulder must stay above the contact
+        // until it reaches the rounded outer face. Blend through the
+        // crest in the moving chest frame to avoid a hard crease.
+        vec3 rest=vec3(packedPoint.xyz)/32000.;
+        float follow=smoothstep(.073,.132,-rest.y)*(1.-smoothstep(.17,.255,-rest.y));
+        q=mix(q,rest+vec3(0.,-.018,0.),follow*.89);
+        // The shoulder surface slopes down away from the neck, then
+        // rounds into the chest on either side of the collar.
+        float height=.147+.48*(abs(q.x)-.09)+.45*max(0.,q.z+.01);
+        float over=height+4.2*pow2(q.z+.031);
+        q.y+=max(0.,-over-q.y)*smoothstep(.085,.13,-rest.y)*(1.-smoothstep(.165,.214,-rest.y));
+        q.z+=sideOfBody*max(0.,gap-sideOfBody*(q.z+.019))*smoothstep(.159,.218,-rest.y);
+        vec3 crest=(fromChest*vec4(q,1.)).xyz;
+        p=mix(crest,p,smoothstep(.175,.245,-rest.y));
+      }
+      #endif
     }
   #endif
   #ifdef FLY
@@ -198,6 +226,10 @@ void main(){
                       smoothstep(-.073,-.024,p.y)*(1.-smoothstep(.05,.081,p.y));
             width*=1.+.47*fan;
           }
+          if(mod(fiber.w,128.)==124.){
+            float collar=smoothstep(.02,.075,-p.y)*(1.-smoothstep(.142,.215,-p.y));
+            width*=1.+collar*(fiber.z>145.?.65:.26);
+          }
           emergence=mix(.065,1.,smoothstep(.0,.106,t));
         #endif
       #endif
@@ -222,6 +254,13 @@ void main(){
       // Its tips should not stamp individual dark dashes on bare skin.
       float fringe=smoothstep(-.017,.043,p.y);
       coverage*=.09+.91*fringe;
+      #ifdef SCISSOR
+        // The painted short undergrowth already covers the ear arch.
+        // Keep isolated ends from stamping dark dots on the transition.
+        float ear=smoothstep(.039,.065,abs(p.x))*(1.-smoothstep(.027,.063,p.y))*
+                  (1.-smoothstep(.034,.067,abs(p.z)));
+        coverage*=1.-.985*ear;
+      #endif
       radius*=mix(.13,1.,smoothstep(.07,.92,rim))*(.4+.6*fringe);
     #endif
     #ifdef FLY
@@ -249,6 +288,13 @@ void main(){
       coverage*=1.-.15*outline;
       radius*=1.-.07*outline;
     #endif
+  #endif
+  #ifdef PONYTAIL
+    // Squeeze the two card layers at the tie and let them open below.
+    vec3 knot=vec3(packedPoint.xyz)/32000.-vec3(0.,.062,-.125);
+    float tie=1.-smoothstep(.036,.063,length(knot));
+    vTie=dot(knot.yz,vec2(.64,.77));
+    radius=mix(radius,min(radius,.0042),tie);
   #endif
   vHair=vec4(fiber.y/255.,t,coverage,seed);
   vEdge=vec2(position.x,fiber.z);
@@ -338,6 +384,14 @@ void main(){
       reflection+=sky*vec3(1.,.78,.59)*(.006+.03*wave)*exposed*(.58+.74*seed);
     #endif
   #endif
+  #if defined(DRAPED) && defined(LAYERED) && !defined(UNDERCOAT)
+    // Interpolate the reflection angle. Evaluating the two peaks
+    // after interpolation avoids stamping the tessellation into shine.
+    float upper=.24+.76*smoothstep(.012,.075,p.y);
+    float shineAngle=dot(T,H);
+    vSheen=vec2(shineAngle,sky.g*upper*(.19+.81*exposed)*depth);
+    reflection*=1.-.62*upper;
+  #endif
   // Limit the amber cast of warm indoor lights on dark hair. Preserve
   // red dye by restricting the adaptation to low pigment luminance.
   float amber=smoothstep(1.74,3.1,radiance.r/max(.001,radiance.b));
@@ -362,6 +416,12 @@ export const fibreFragment=`
 uniform float msaa;
 uniform sampler2D locks;
 varying vec3 vLit;
+#ifdef PONYTAIL
+  varying float vTie;
+#endif
+#if defined(DRAPED) && defined(LAYERED) && !defined(UNDERCOAT)
+  varying vec2 vSheen;
+#endif
 varying vec4 vHair;
 varying vec2 vEdge;
 void main(){
@@ -391,6 +451,12 @@ void main(){
       // Reduce the contrast of overlapping planes close to the roots.
       float crown=1.-smoothstep(.09,.26,vHair.y);
       ridge=mix(.97,ridge,.84+.16*(1.-crown));
+      float shift=.35*(tex.g-.5)+.61*(tex.b-.5);
+      float a=vSheen.x+shift+.043*(vHair.w-.5);
+      float primary=exp(-156.*pow2(a-.076));
+      float secondary=exp(-87.*pow2(a+.119));
+      float fibre=.12+1.21*tex.g+.28*tex.r;
+      light+=vSheen.y*1.75*fibre*(primary*vec3(.015,.014,.013)+secondary*vec3(.012,.008,.005));
       // Reserve the fine, brighter fibres for the surface layer.
       if(vEdge.y>100.&&vEdge.y<145.)light*=1.+.28*crown;
     #endif
@@ -430,6 +496,11 @@ void main(){
     #endif
   #else
     if(coverage<(msaa<.5?.39:.07))discard;
+  #endif
+  #ifdef PONYTAIL
+    // Keep the cinch registered to the guide as the tail swings.
+    float wrap=1.-smoothstep(.003,.0055,abs(vTie));
+    light*=1.-.79*wrap*smoothstep(.42,.51,vHair.y)*(1.-smoothstep(.65,.73,vHair.y));
   #endif
   gl_FragColor=vec4(light,coverage);
   #include <tonemapping_fragment>
