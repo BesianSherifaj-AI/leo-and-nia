@@ -1,3 +1,4 @@
+import {eyePoint} from './motion/eyes.js'
 // Five senses and a body. Everything here is worked out from the real world state: what is
 // burning, blooming, ringing, raining or lying in the hand, how far away it is and what it is made of.
 import {lookup as substanceInfo} from './material-data.js'
@@ -174,13 +175,7 @@ export function eyesOpen(s,n){
   return !!(p&&m&&!p.asleep&&!p.away&&m.vision!==false&&
     !(p.face?.lids>=.92||v?.eyeBlinkLeft>=.92&&v?.eyeBlinkRight>=.92))
 }
-export function eyePoint(s,n){
-  const p=s.people[n],size=s.cast?.[n]?.look?.size||1
-  const eye={x:p.x,y:p.y+(1.6-(p.crouch||0))*size+(1-size)*(p.sitProgress||0)*((p.seatContact?.y??.5)-p.y),z:p.z}
-  const {headYaw:y,headPitch:h}=gazeAngles(p,eye),d=.12*size
-  eye.x+=Math.sin(y)*Math.cos(h)*d;eye.z-=Math.cos(y)*Math.cos(h)*d;eye.y+=Math.sin(h)*d
-  return eye
-}
+export {eyePoint}
 export function sightLine(s,n){
   const p=s.people[n],eye=eyePoint(s,n)
   const {yaw,pitch}=gazeAngles(p,eye),open=eyesOpen(s,n)

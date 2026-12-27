@@ -1,3 +1,4 @@
+import {eyePoint} from './motion/eyes.js'
 // Geometry shared by the live camera, its viewfinder and the edit checks.
 import {solids,surfaces,pots,boardSpots,lots,plot,trees,treeMask} from './places.js'
 import {B} from './grid.js'
@@ -31,7 +32,7 @@ const furniture=[...Object.entries(solids),...Object.entries(surfaces)].map(([st
 furniture.push(Object.assign(box(-5.61,.9,.19,.81,1.29),{station:'piano'}),Object.assign(box(-6.105,-1.15,.036,.48,1.34,.86),{station:'computer'}),...pots.flatMap(([x,z,h])=>[
   box(x,z,.34,.34,.68),box(x,z,.4,.46,.8+h,.97)
 ]),box(-5.05,-2.75,.22,.22,1.91,1.52),box(-4.96,-1.15,.065,.25,1.06,.47),
-  box(-5,3.71,.52,.52,.95),box(-4.267,4.522,.46,.46,.83),
+  box(-5,3.71,.52,.52,.95),Object.assign(box(-4.267,4.522,.46,.46,.83),{station:'drums'}),
   box(-1.19,6.16,.54,.23,.98),box(-5.76,2.24,.23,.43,1.17),
   box(4.95,-3.05,.43,.35,2.96,2.13))
 // The lens stays inside the glazing. Include the folds beside the posts.
@@ -126,28 +127,29 @@ export function barred(s,pos,target,station){
   return false
 }
 
-// Tilt about the hip before applying body scale. Keep the back of the head
-// as a separate witness so a sliver of visible nose cannot pass the test.
+// Keep the face witnesses in head space. A resident can sit, bend or lie
+// well outside a vertical column over the middle of the feet.
 export function body(s,n){
-  const p=s.people[n],size=s.cast?.[n]?.look?.size||p.size||1,c=p.crouch||0
-  const yaw=(p.yaw||0)+(p.joints?.torsoYaw||0)*Math.PI/180,b=(p.joints?.torsoPitch||0)*Math.PI/180
-  const hip=.925-c-(p.ground?.18*clamp(c/.62,0,1):0),u=Math.sin(yaw),v=Math.cos(yaw)
+  const p=s.people[n],size=s.cast?.[n]?.look?.size||p.size||1
+  const at=eyePoint(s,n),eye=point(at),aim=gazeAngles(p,at)
+  const u=Math.sin(aim.headYaw),v=Math.cos(aim.headYaw)
+  const co=Math.cos(aim.headPitch),si=Math.sin(aim.headPitch)
   function upper(x,y,z=0){
-    const back=y*Math.sin(b)+z*Math.cos(b)
-    return [p.x+size*(x*v-back*u),(p.y||0)+size*(hip+y*Math.cos(b)-z*Math.sin(b)),p.z+size*(x*u+back*v)]
+    const back=y*si+z*co
+    return [at.x+size*(x*v-back*u),at.y+size*(y*co-z*si),at.z+size*(x*u+back*v)]
   }
-  const eye=upper(0,.675,-.075),aim=gazeAngles(p,{x:eye[0],y:eye[1],z:eye[2]})
   return {n,p,size,eye,yaw:aim.headYaw,pitch:aim.headPitch,look:aim.yaw,hand:point(p.hand),left:point(p.left),
-    points:[eye,upper(0,.675,.08),upper(-.196,.462),upper(.196,.462),
-      upper(.105,.69),upper(-.105,.69),upper(0,.815),upper(0,.55),upper(-.245,.435),upper(.245,.435)]}
+    points:[eye,upper(0,0,.155),upper(-.196,-.267,.14),upper(.196,-.267,.14),
+      upper(.105,.015,.075),upper(-.105,.015,.075),upper(0,.14,.075),upper(0,-.125,.075),
+      upper(-.212,-.29,.14),upper(.212,-.29,.14)]}
 }
 
 // Close to a head a missed centre ray is not enough clearance for the lens.
-function personInWay(people,a,b,except){
+function personInWay(people,a,b,except,partners){
   const dx=b[0]-a[0],dz=b[2]-a[2],flat=dx*dx+dz*dz||1
   for(const n in people){
     const p=people[n]
-    if(n===except||p.away||p.hidden)continue
+    if(n===except||p.away||p.hidden||partners?.some(q=>q.n===n))continue
     const t=clamp(((p.x-a[0])*dx+(p.z-a[2])*dz)/flat,0,1)
     if(except&&(t===1||p.x===people[except]?.x&&p.z===people[except]?.z))continue
     const y=a[1]+(b[1]-a[1])*t-(p.y||0),h=(1.6-(p.crouch||0))*(p.size||1)
@@ -185,7 +187,9 @@ function separate(s,v,f){
     const p=s.people[n]
     if(p.away||p.hidden||n===b.n||p.x===b.p.x&&p.z===b.p.z)continue
     const [i,j,d]=f.project(body(s,n).eye)
-    if(d>0&&Math.hypot(i-x,j-y)<Math.max(gap,.25/d))return false
+    // During an embrace the projected heads intentionally sit side by side.
+    const paired=v.mode==='paired'&&v.cast.some(q=>q.n===n)
+    if(d>0&&Math.hypot(i-x,j-y)<(paired?0:Math.max(gap,.25/d)))return false
     if(v.cast.length===1&&v.type!=='reverse'&&d>.1&&Math.abs(i)<f.w+.035/d&&
       j+.13/d>f.h&&j-.64/d<f.h)return false
     if(v.cast.length===1&&v.type!=='reverse'&&d<z*.85){
@@ -230,7 +234,7 @@ function clearFrame(s,v,f,hit){
   return true
 }
 function cropped(s,v,f){
-  if(!v.detail||v.pov||v.type==='shoulder'||v.type==='paper'||v.type==='gallery'||v.type==='valley')return false
+  if(!v.detail||v.pov||v.hand&&v.aspect<1&&v.offset||v.type==='above'&&v.k==='music'||v.type==='shoulder'||v.type==='paper'||v.type==='gallery'||v.type==='valley')return false
   for(const n in s.people){
     const p=s.people[n]
     if(p.away||p.hidden)continue
@@ -268,8 +272,10 @@ export function safe(s,v,previous){
   if(!separate(s,v,f)||cropped(s,v,f))return false
   for(const b of v.cast){
     if(b.p.away||within(b.p)!==v.room||distance(a,b.eye)<(v.type==='medium'&&v.mm<=33?.89:1.2))return false
-    if(personInWay(s.people,a,b.eye,b.n))return false
-    for(const point of b.points)if(hit(s,a,point))return false
+    const [ex,ey,depth]=f.project(b.eye)
+    if(v.type&&(depth<=0||Math.abs(ex)+.091*b.size/depth>f.w||Math.abs(ey)+.11*b.size/depth>f.h))return false
+    if(personInWay(s.people,a,b.eye,b.n,v.mode==='paired'?v.cast:null))return false
+    for(const point of b.points)if(hit(s,a,point,v.workPlane?v.station:null))return false
     for(const p of [b.hand,b.left])if(p){
       const [x,y,d]=f.project(p)
       if(d>0&&Math.abs(x)<f.w+.06/d&&Math.abs(y)<f.h+.06/d&&hit(s,a,p,v.k==='music'?'piano':v.k==='print'?'fabricator':v.station))return false
@@ -307,4 +313,29 @@ export function protectedAreas(s,project,aspect=globalThis.innerWidth/globalThis
     }
   }
   return out
+}
+
+// The palm centres and the working end of the tool are distinct witnesses.
+// Widen a moving insert before either hand leaves the viewfinder. Keep the
+// original working distance and only pull back at the widest lens.
+export function fitWork(s,v){
+  if(!v.detail||!v.name||!['keys','hands','above','paper','shoulder','screen'].includes(v.type))return
+  const p=s.people[v.name]
+  // Bare preview snapshots can lack solved palms. Keep their authored lens.
+  if(!p?.hand||!p.left||!p.motor?.right||!p.motor?.left)return
+  const f=viewfinder(v),hands=[p.hand,p.left]
+  let coverage=1
+  for(const h of [p.motor?.left,p.motor?.right])if(h?.stick||h?.nib?.tip)hands.push(h.stick||h.nib.tip)
+  for(const hand of hands){
+    const [x,y,d]=f.project(point(hand))
+    if(d<.04)continue
+    coverage=Math.max(coverage,(Math.abs(x)+.078/d)/f.w,(Math.abs(y)+.085/d)/f.h)
+  }
+  const mm=v.mm/coverage
+  if(mm<24){
+    const pull=Math.min(3,24/mm)
+    v.pos=mix(v.target,v.pos,pull)
+  }
+  v.mm=Math.max(24,mm)
+  v.fov=fov(v.mm)
 }

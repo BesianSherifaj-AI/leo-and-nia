@@ -1,3 +1,4 @@
+import {eyePoint} from './motion/eyes.js'
 import {createPhones} from './phoneview.js'
 import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
@@ -713,7 +714,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     if(dots.instanceColor)dots.instanceColor.needsUpdate=true;
   }
   const spots=new Map(),wheel=new T.Quaternion(),axle=vec();
-  const phones=createPhones(scene)
+  const phones=createPhones(scene,picture.prepare)
   const props=Object.entries(objects),heldBy=new Map(),pockets=new Set(),painted=new Map();
   let paintPage,paintLength,paintTail;
   function sync(s) {
@@ -947,7 +948,7 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }else{
       const p=s.people[who];
       cam.aspect=aspect;cam.fov=70*(capture?1:eyeZoom);
-      if(!bodies?.eyes(who,cam.position))people[who].head.getWorldPosition(cam.position);
+      cam.position.copy(eyePoint(s,who,bodies?.eyes(who,cam.position)));
       const {yaw,pitch}=gazeAngles(p,cam.position);
       cam.rotation.set(clamp(pitch+(capture?0:eyePitch),-1.55,1.55),-yaw-(capture?0:eyeYaw),0,'YXZ');
     }

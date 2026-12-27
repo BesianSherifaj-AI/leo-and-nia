@@ -1,4 +1,4 @@
-import {feelIt} from './senses.js'
+import {feelIt,eyePoint} from './senses.js'
 import {resolveArena,siteAt} from './arenaSite.js'
 import {initPhones} from './messages.js'
 import {recoverSaved} from './recovery.js'
@@ -18,7 +18,7 @@ export {applyImpulse} from './touch.js'
 import {kindOf,h,width,depth,mass} from './item-spec.js'
 export {kindOf}
 import {build} from './creative.js'
-import {wipePath,drawPath} from './board.js'
+import {wipePath,drawPath,boardOffset} from './board.js'
 import {activity,activityOps,activityStep,seatedOps,freshLife,freshMood,upgrade as upgradeLife,lifeStep,inPlot} from './activities.js'
 import {solids,pots,plot,homes,hoop,stations,land,trees,pond,campfire,boardSpots,inside,surfaces,tops,treeHidden,treeAt,arenaSite,nearbyTrees,tarn} from './places.js'
 import {padContact} from './arenaSport.js'
@@ -251,7 +251,7 @@ function rayDistance(start,end,point){
   return gap(mix(start,end,t/d),point)
 }
 function visible(s,n,id,b){
-  const a=s.people[n],eye=pos(a.x,a.y+1.6-a.crouch,a.z),dx=b.x-eye.x,dy=b.y-eye.y,dz=b.z-eye.z
+  const a=s.people[n],eye=eyePoint(s,n),dx=b.x-eye.x,dy=b.y-eye.y,dz=b.z-eye.z
   const {yaw,pitch}=gazeAngles(a)
   const ahead=dx*Math.sin(yaw)-dz*Math.cos(yaw),right=dx*Math.cos(yaw)+dz*Math.sin(yaw)
   const depth=ahead*Math.cos(pitch)+dy*Math.sin(pitch),up=dy*Math.cos(pitch)-ahead*Math.sin(pitch)
@@ -891,7 +891,9 @@ function act(s,n,p,dt){
     const t=clamp(a.t/1.26,0,1)
     p.recline=a.fromLie+((op==='lie'?1:0)-a.fromLie)*ease5(t)
     const base=p.beforeLie??-.045
-    p.pitch=base+(1.45-base)*p.recline
+    // Tuck the chin as the forearms take weight. The head is the last
+    // link to settle, and the first to lift on the reverse transfer.
+    p.pitch=base+(1.45-base)*p.recline*(.32+.68*p.recline)
     p.crouch=.62;p.ground=true;rest(p)
     if(t===1){
       if(op==='lie')return end(true,'Lying on the floor')
@@ -1354,6 +1356,7 @@ function ink(s,n,p,a,dt,end){
   if(p.z> -2.85||Math.abs(p.x)>2.75)return fail('Approach board first')
   const [u,v]=a.points[a.index||0]
   const mark=pos((u-.5)*4,2.65-v*2,-4.10)
+  const writing=op==='draw'
   if(mark.y>2.08)return fail('Mark above reach. Use v between 0.29 and 0.93.')
   function closeStroke(){
     const origin=p.hand,bend=p.crouch
@@ -1364,11 +1367,15 @@ function ink(s,n,p,a,dt,end){
   }
   if(a.prev){
     // Keep the tip in contact along the actual path, including between distant waypoints.
-    const from=p.hand, next=mix(from,mark,dt*(1.35+Math.min(a.width||0,.03)*32)/Math.max(.001,gap(from,mark)))
+    const from=p.hand,rate=1.35+Math.min(a.width||0,.03)*32
+    // The pen can run faster than a lateral step. Pace the high part of
+    // a line to the foot transfer before the shoulder reaches its limit.
+    const speed=writing?Math.min(rate,1.12-.55*clamp((Math.max(from.y,mark.y)-1.55)/.28,0,1)):rate
+    const next=mix(from,mark,dt*speed/Math.max(.001,gap(from,mark)))
     // Small strokes pivot at the wrist. Step only as the working
     // envelope approaches its edge, without moving the pen off its line.
-    const dx=next.x-.20-p.x
-    const room=.078-.063*clamp((next.y-1.59)/.33,0,1)
+    const dx=next.x-(writing?boardOffset(s,n,next.y):.20)-p.x
+    const room=writing?.045-.035*clamp((next.y-1.57)/.27,0,1):.078-.063*clamp((next.y-1.59)/.33,0,1)
     const moved=Math.abs(dx)<room||shift2(dx-Math.sign(dx)*room)
     if(!moved)return moved===null?undefined:fail(p.touch)
     p.hand=next;p.crouch=clamp(1.05-next.y,0,.66);p.pitch=Math.atan2(next.y-(1.6-p.crouch),.86)
@@ -1380,19 +1387,24 @@ function ink(s,n,p,a,dt,end){
     if(a.index===a.points.length)closeStroke()
     return
   }
-  const from=p.hand,targetX=Math.abs(mark.x-.2-p.x)<.095?p.x:mark.x-.2,shift=clamp(targetX-p.x,-dt*1.25,dt*1.25)
+  const from=p.hand,centre=mark.x-(writing?boardOffset(s,n,mark.y):.20)
+  const targetX=Math.abs(centre-p.x)<(writing?.025:.095)?p.x:centre,shift=clamp(targetX-p.x,-dt*1.25,dt*1.25)
   if(Math.abs(shift)>.001){const moved=shift2(shift);if(!moved)return moved===null?undefined:fail(p.touch)}
-  // Shorter arms need a closer stance for high strokes. Leave room for
-  // the tray collider at 3.46 m, even on a rotated board.
+  // Keep the writing foot close to the tray, clear of the 3.46 m collider.
   const look=s.cast?.[n]?.look
   const height=look?.height||((look?.body?look.body==='woman':n==='Nia')?1.68:1.8)*(look?.size||1)
-  const stance=3.39+clamp((1.80-height)*.55,0,.065)
+  const stance=writing?3.455:3.39+clamp((1.80-height)*.55,0,.065)
   if(p.z> -stance&&!move(s,n,0,-Math.min(dt,stance+p.z)))return fail(p.touch)
   p.yaw=0;p.crouch+=clamp(clamp(1.05-mark.y,0,.66)-p.crouch,-dt*2,dt*2)
   p.pitch=Math.atan2(mark.y-(1.6-p.crouch),.86)
   const walking=Math.abs(targetX-p.x)>.04||p.z> -stance+.01
-  const dest=walking?local(p,.24,1.15,.4):mark
-  p.hand=mix(from,dest,dt*2.5/Math.max(.001,gap(from,dest)))
+  const dest=walking?local(p,.24,writing?1.36:1.15,.4):mark
+  if(writing)a.reachTime=walking?0:Math.min(.12,(a.reachTime||0)+dt)
+  // Brake before the tip touches the board. The first stroke may run
+  // in the opposite direction to the approach.
+  const distance=gap(from,dest)
+  const speed=writing?Math.min(a.t*17,walking?2.5:2.5*ease(a.reachTime/.12),Math.sqrt(26*distance)):2.5
+  p.hand=mix(from,dest,dt*speed/Math.max(.001,distance))
   if(walking)return
   p.walk=0
   if(gap(p.hand,mark)>.001)return
@@ -1583,9 +1595,14 @@ export function tick(s,seconds,stage){
         p.offer=null;p.touch='Offer withdrawn. Recipient moved out of reach.';rest(p)
       }
       if(p.lower&&!p.fall){
-        const t=clamp((s.time-p.lower.at)/.36,0,1)
+        const board=p.lower.writing||p.lower.nib==='front'
+        const t=clamp((s.time-p.lower.at)/(board?.52:.36),0,1)
         if(p.lower.bend!=null)p.crouch=p.lower.bend*(1-t)+(p.lower.returnBend||0)*t
-        rest(p);p.hand=mix(p.lower.origin,p.hand,ease(t))
+        rest(p)
+        // During a chosen series keep the marker up between lines.
+        const next=p.queue[0]
+        const ready=p.lower.writing&&next?.op==='draw'&&!next.strokes&&next.target==='board'
+        p.hand=mix(p.lower.origin,ready?local(p,.24,1.36,.4):p.hand,ease(t))
         if(p.lower.follow)p.hand=offset(p.hand,p.yaw,-.10*Math.sin(pi*t),-.07*Math.sin(pi*t),.10*Math.sin(pi*t))
         if(t===1)delete p.lower
       }

@@ -1,7 +1,7 @@
 // A viewer owns its edit. Nothing here is written to a resident or the world.
-import {activity,angleKey,anchor,candidates,refuge,refresh,reveal} from './shots.js'
+import {activity,angleKey,anchor,candidates,coverage,refuge,refresh,reveal} from './shots.js'
 import {songBeat} from './stagebeat.js'
-import {background,body,distance,fov,mix,safe,side,within} from './framing.js'
+import {background,body,distance,fitWork,fov,mix,safe,side,within} from './framing.js'
 export {hidden,barred} from './framing.js'
 
 export function lensOf(s,view,subject){
@@ -93,7 +93,7 @@ function operator(s,v,t,dt,length,last,focusOn){
   }
   if(distance(at,v.aim)>1.15)return
   const u=ease(t/length),slow=v.type==='screen'?0:v.type==='gallery'||v.type==='valley'?1:v.detail?.34:1
-  v.aim=mix(v.aim,at,1-Math.exp(-dt*(v.hand?7:5)))
+  v.aim=mix(v.aim,at,1-Math.exp(-dt*(v.mode==='travel'?13:v.hand?10:8)))
   const reverse=v.sign,arc=reverse*slow*u*(v.type==='valley'?.36:v.type==='crane'?.21:.035)
   const move=v.type==='crane'?1.48*u:Math.sin(t*1.62)*.003*ease(t)*slow
   const target=frame.target
@@ -102,6 +102,12 @@ function operator(s,v,t,dt,length,last,focusOn){
   const pos=[target[0]+(dx*Math.cos(arc)-dz*Math.sin(arc))*push,
     v.pos[1]+move+(v.aim[1]-v.origin[1])*.72,target[2]+(dx*Math.sin(arc)+dz*Math.cos(arc))*push]
   frame.pos=pos
+  frame.mm=v.mm;frame.fov=v.fov
+  if(v.mode==='ground'){
+    frame.mm*=1+.32*ease(Math.min(1,(cast[0].p.crouch||0)/.62))
+    frame.fov=fov(frame.mm)
+  }
+  fitWork(s,frame)
   if(!safe(s,frame,previous)){
     // Stop the dolly at the last safe mark. Only cut away if that sightline
     // itself has disappeared, for example behind a freshly laid wall.
@@ -212,7 +218,9 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
       for(let i=0;i<72;i++){
         const q=job.it.next()
         if(q.done){v=job.back||job.reserve;break}
-        const a=q.value,key=angleKey(a)
+        const a=q.value
+        fitWork(s,a)
+        const key=angleKey(a)
         if(job.back&&a.type!==job.back.type){v=job.back;break}
         if(!safe(s,a)){
           if(!immediate&&performance.now()-start>.14)return
@@ -272,7 +280,7 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     if(scores.has(v.name))scores.get(v.name).shown=clock
     if(group.length&&v.name!==voice.who)lastListener=v.name
     const origin=anchor(v)
-    shot={...v,origin,aim:origin,sign:serial%2?-1:1,fov:v.fov||fov(v.mm)}
+    shot={...v,origin,aim:origin,requestedMode:coverage(s,v.name),sign:serial%2?-1:1,fov:v.fov||fov(v.mm)}
     const short=v.detail||['wide','group','two','crane','window','reverse'].includes(v.type)
     length=v.type==='gallery'?4.8:v.type==='valley'?7.8:job.reaction?2.72:v.type==='two'||v.type==='group'?5.32:short?2.52:lengths[serial%lengths.length]+2.1
     since=clock;serial++;last=null;urgent=null;skip=false;changed=false
@@ -285,13 +293,17 @@ export function createDirector({style='documentary',focus=true,canBlur=()=>true,
     if(voice.who&&reply!==voice.who)eventAt=clock
     watch(s,dt,voice)
     if(!winner){shot=last=pending=null;return 'Orbit'}
+    const mode=coverage(s,winner)
+    if(mode&&shot&&mode!==shot.mode&&mode!==shot.requestedMode){
+      shot=last=pending=null
+    }
     const t=clock-since,ready=t>=2.5&&clock-gestureAt>.52
     const resized=shot&&Math.abs(shot.aspect-ratio())>.08
     const cue=changed||resized||urgent||t>=length||voice.react&&clock-reactionAt>16&&t>3.5||eventAt>since&&t>=5.25&&clock-eventAt<1.4
     const bar=!['music','guitar','drums'].includes(shot?.k)||onBar(s,dt)
     // A gallery selection without an event time is a direct preview.
     const preview=urgent?.kind==='gallery'&&urgent.at==null
-    const due=ready&&voice.gap&&bar&&cue
+    const due=ready&&voice.gap&&bar&&cue&&!mode
     if(pending){
       const resize=pending.options&&Math.abs(pending.options.aspect-ratio())>.08
       const expired=pending.reaction&&!voice.react&&!voice.soon&&voice.gap

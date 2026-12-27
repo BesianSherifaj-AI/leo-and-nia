@@ -26,7 +26,7 @@ test('same optical centre and rectilinear 110 degree field, camera restored afte
   b.away=true
   assert.ok(Math.abs(verticalField(110)*Math.PI/180-2*Math.atan(360/512*Math.tan(55*Math.PI/180)))<1e-10)
   for(const angle of [54.99,55.01,-54.99,-55.01]){
-    const q={x:Math.tan(angle*Math.PI/180),y:lens.eye.y,z:lens.eye.z-1}
+    const q={x:lens.eye.x+Math.tan(angle*Math.PI/180),y:lens.eye.y,z:lens.eye.z-1}
     assert.equal(lens.sees(q),Math.abs(angle)<55)
   }
   const camera=new PerspectiveCamera(70,512/360,.025,80)

@@ -54,7 +54,22 @@ function centre(cast){
   for(const b of cast)for(let i=0;i<3;i++)at[i]+=b.eye[i]/cast.length
   return at
 }
-export const anchor=v=>v.detail?v.target:centre(v.cast)
+function workCentre(b,k){
+  const p=b.p,u=k==='draw'?.29:.35
+  return [p.x+Math.sin(p.yaw)*u,b.eye[1]-(k==='draw'?.28:.32),p.z-Math.cos(p.yaw)*u]
+}
+// Lower the frame with the supported hips, keeping room for the feet.
+const floorCentre=b=>[b.p.x,(b.p.y||0)+.93*b.size-.39*clamp((b.p.crouch||0)/.62,0,1)-.19*(b.p.recline||0),b.p.z]
+export const anchor=v=>{
+  if(v.mode==='ground')return floorCentre(v.cast[0])
+  if(v.workPlane)return workCentre(v.cast[0],v.k)
+  if(v.detail)return v.target
+  if(v.mode==='travel'){
+    const p=v.cast[0].p
+    return [p.x,p.y||0,p.z]
+  }
+  return centre(v.cast)
+}
 function portrait(b,type,angle,variant,aspect,k){
   const [height,lens]=sizes[type],wide=height>2
   const upright=aspect<1
@@ -190,6 +205,10 @@ function insert(s,b,k,type,turn,aspect){
     a=p.yaw+Math.sign(turn)*(1.16+Math.abs(turn)*.17)
     rise=type==='strings'?.47:.2;mm=52;h=type==='strings'?.34:.24
   }
+  if(k==='music'&&type==='above'){
+    // Look back over the key bed. From behind, the crown hides the keys.
+    a=p.yaw+Math.sign(turn)*1.24;rise=1.05;h=Math.max(h,.56);mm=40
+  }
   const pov=type==='pov',shoulder=type==='shoulder'
   const d=h*mm/20.25
   if(shoulder||pov)a=bearing(at,eye)
@@ -234,10 +253,54 @@ export function angleKey(v){
   const a=bearing(v.target,v.pos),d=distance(v.target,v.pos)
   return [v.name||'',Math.round((a+Math.PI)*12/Math.PI)%24,Math.round((v.pos[1]-v.target[1])/d*5),Math.round(Math.log2(d/v.mm)*2)].join('/')
 }
+// A greeting is one shared movement. Keep the axis tied to the same pair
+// even if the other participant becomes the director's current speaker.
+export function coverage(s,n){
+  const p=s.people[n],a=p?.action
+  if(a?.op==='greet'&&s.people[a.to]?.action?.to===n)return 'paired'
+  const fight=s.arena?.match
+  if(fight?.game==='boxing'&&fight.phase==='play'&&fight.players.includes(n))return 'sparring'
+  if(a?.op==='walk'||a?.op==='go'&&a.run)return 'travel'
+  if(p?.ground||a?.op==='sitdown'||a?.op==='lie')return 'ground'
+}
+
+function* movingViews(s,b,mode,aspect,room){
+  const p=b.p,name=b.n
+  const other=mode==='sparring'?s.arena.match.players.find(k=>k!==name):mode==='paired'?p.action.to:null
+  const cast=other?[b,body(s,other)].sort((a,b)=>a.n.localeCompare(b.n)):[b]
+  const two=cast.length===2
+  const angle=two?bearing(point(cast[0].p),point(cast[1].p)):p.yaw
+  const target=two?centre(cast):mode==='ground'?floorCentre(b):[p.x,(p.y||0)+.93*b.size,p.z]
+  if(two)target[1]=(cast[0].p.y+cast[1].p.y)*.5+.915*Math.max(cast[0].size,cast[1].size)
+  const height=two?Math.max(2.03*Math.max(cast[0].size,cast[1].size),1.76/aspect):mode==='travel'?2.07*b.size:2.26*b.size
+  const mm=two?30:27
+  const views=mode==='sparring'?[1.06,-1.07,1.26,-1.25,1.5,-1.5]:p.action?.kind==='hug'?[2.10,-1.03,-1.3,1.32,1.57,-1.57]:p.action?.kind==='shoulder touch'?[1.94,-1.21,1.55,-1.57]:[1.57,-1.57,1.32,-1.32,1.79,-1.79,1.06,-1.06]
+  for(const turn of views){
+    const lift=two?(p.action?.kind==='hug'?.26:.07):mode==='ground'?.59:.045
+    const pos=polar(target,angle+turn,height*mm/20.25,target[1]+lift)
+    yield {name,mode,cast,room,target,pos,mm,aspect,fov:fov(mm),type:two?'two':'wide'}
+  }
+}
+
 export function* candidates(s,o){
   const {name,k,group,axis,index,variant,aspect}=o,b=body(s,name)
   const roll=sets[k]||sets.rest,room=within(b.p)
+  const mode=coverage(s,name)
+  if(mode)yield* movingViews(s,b,mode,aspect,room)
   const want=o.want||roll[index%roll.length]
+  // At a bench or board show the working triangle from the side before
+  // considering isolated portraits. The hands stay clear of the near head.
+  if(b.p.motor?.right&&['draw','music','drums','computer','cook'].includes(k)&&(k==='draw'||!['keys','paper','above','hands','screen'].includes(want))){
+    const station=({music:'piano',computer:'computer',cook:'kitchen',drums:'drums'})[k]
+    const angles=k==='draw'?[2.4,2.54,2.33,-2.35,-2.56]:k==='computer'?[-2.17,-1.93,-1.66,1.8]:
+      k==='music'?[-1.62,1.74,-2.14,2.24]:k==='cook'?[1.7,-1.69,2.11,-2.12]:[-1.71,-1.93,-2.12,1.63,2.14,-2.4]
+    const h=k==='draw'?1.46:k==='cook'||k==='computer'?1.21:1.43,mm=k==='music'?30:24
+    for(const angle of angles){
+      const target=workCentre(b,k)
+      const pos=polar(target,b.p.yaw+angle,h*mm/20.25,target[1]+(k==='draw'?.63:k==='computer'?1.07:k==='cook'?.49:k==='music'?1.14:.66))
+      yield {name,k,room,aspect,cast:[b],pos,target,station,mm,fov:fov(mm),type:'medium',soft:true,workPlane:true}
+    }
+  }
   const cast=group.map(n=>body(s,n)),pair=cast.length>=2
   const base=pair?bearing(cast[0].eye,cast[1].eye)+Math.PI/2:0
   const sign=(variant%2?1:-1)*(s.sky?.hour>=17&&s.sky.hour<20?-1:1)
@@ -314,8 +377,8 @@ export function refuge(s,name,axis,aspect=16/9){
   // Overlapping snapshots have no clean single. Establish the space from
   // above until the pair separates, without trying to focus one face.
   const overhead=Object.entries(s.people).some(([n,p])=>n!==name&&!p.away&&!p.hidden&&near(p,b.p,.285))
-  for(let i=0;i<16;i++){
-    const a=b.yaw+i*Math.PI/8,pos=polar(b.eye,a,1.27,Math.min(room?3.68:Infinity,b.eye[1]+(overhead?1.75:.94)))
+  for(let i=0;i<32;i++){
+    const a=b.yaw+i*Math.PI/16,pos=polar(b.eye,a,1.27,Math.min(room?3.68:Infinity,b.eye[1]+(overhead?1.75:.94)))
     const target=b.eye.slice();target[1]-=.22
     const v={pos,target,room,cast:[b],name,axis,aspect,type:overhead?'wide':'medium',mm:overhead?25:32,overhead}
     if(safe(s,v))return v
