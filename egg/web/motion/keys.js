@@ -105,6 +105,12 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse){
       axis=across(zero,f,right?-.80:-.67,right?-.54:.26,right?.26:.70)
       const lift=q?1-q.down:0
       goal=across(a,f,right?.041:.057,(right?.041:-.045)-.037*lift,(right?.041:-.04)+.008*lift)
+      // Preview can expire a tick before the live pluck enters the
+      // window. Keep the prepared wrist without pressing a string early.
+      if(kind==='guitar'){
+        if(q)start.next=q.t
+        else if(start.next>s.time-s.tune.at)goal=start.last
+      }
     }
   }else if(stick){
     // Keep the stick above the last pad between notes. A brief gap in

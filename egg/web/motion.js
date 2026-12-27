@@ -79,7 +79,11 @@ function makeLeg(body,sign,bind){
       const hint=p.knees?.[side],floor=p.ground||p.action?.op==='getup'
       // Only turn the knees out as they fold. A change of contact state must not twist a straight leg.
       const out=clamp((p.crouch||0)/.62)*(floor?.54:p.action?.op==='push'?.025:.18)
-      planeQ.identity().slerp(yawQ,.65).multiply(delta.setFromAxisAngle(Y,-sign*out))
+      // Measure the knee's shortest arc from the turning hips. The route
+      // heading can already be across the half-turn while the hips follow.
+      if(p.motor?.approach)planeQ.setFromAxisAngle(Y,-p.motor.approach.yaw)
+      else planeQ.identity()
+      planeQ.slerp(yawQ,.65).multiply(delta.setFromAxisAngle(Y,-sign*out))
       pole.set(sign*.045,0,-1).applyQuaternion(planeQ)
       pole.addScaledVector(axis,-pole.dot(axis))
       if(finite(hint)){

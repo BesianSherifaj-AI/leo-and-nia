@@ -16,9 +16,11 @@ function trunk(p,h,r=0,f=0){
   return {x:p.x+c*r+s*f,y:p.y+.91-(p.crouch||0)-(m.drop||0)+h*Math.cos(a),z:p.z+s*r-c*f}
 }
 // Local distances in the two production binds, measured from the planted root.
-function build(s,name){
+function build(s,name,fitHeight=false){
   const look=s.cast?.[name]?.look,small=look?.body?look.body==='woman':name==='Nia'
-  return {small,size:look?.size||1}
+  const height=fitHeight&&Number(look?.height)
+  const size=height?Math.min(1.95,Math.max(1.55,height))/(small?1.68:1.80):look?.size||1
+  return {small,size}
 }
 function landmark(p,r,h,f){
   const c=Math.cos(p.yaw),s=Math.sin(p.yaw)
@@ -53,51 +55,59 @@ function reach(p,side,goal,normal,dt,rx,rz,out,down,curl){
   }
   return distance(hand,goal)
 }
-function embrace(p,q,d,t,dt,left,right){
+// Contact centres on each fitted shirt after the forward lean and chest
+// turn, measured from its moving root. The two pads are staggered in
+// height so the fingers can follow the back without crossing each other.
+const narrowBack=[[.008,1.252,-.024],[.17,1.304,-.018]]
+const broadBack=[[-.010,1.330,-.060],[.053,1.435,-.033]]
+function embrace(p,q,d,t,dt,over,under){
   const time=Math.min(t,hugDuration-t),lift=smooth((time-.13)/.68),wrap=smooth((time-.36)/.54)
   // Shift the heads apart before the chests approach. The taller person
   // flexes the knees to bring the shoulder lines level with feet planted.
-  const advance=(d-.45*(left.size+right.size)*.5)*.5
-  const level=Math.min(p.y+left.size*(left.small?1.30:1.415),q.y+right.size*(right.small?1.30:1.415))
-  for(const [a,body] of [[p,left],[q,right]]){
+  const ratio=under.size/over.size-1
+  const advance=(d-.413*(over.size+under.size)*.5)*.5
+  const shoulderLine=body=>body.small?1.30:1.415-ratio*.018
+  const level=Math.min(p.y+over.size*shoulderLine(over),q.y+under.size*shoulderLine(under))
+  for(const [a,body] of [[p,over],[q,under]]){
     const m=a.motor,{small,size}=body
     const settle=.004*Math.sin(Math.PI*clamp((time-.72)/.93))**2
-    const drop=Math.max(0,(small?1.30:1.428)-(level-a.y)/size)+settle
+    const drop=Math.max(0,shoulderLine(body)+(small?0:.001)-(level-a.y)/size)+settle
     m.drop+=lift*(drop-m.drop)
     m.close=smooth(time/.53)
-    m.lean+=lift*(.36-m.lean)
+    m.lean+=lift*(.243-m.lean)
     m.advance+=lift*(advance/size-m.advance)
-    m.shift+=m.close*(.056-m.shift)
+    m.shift+=m.close*(.032-m.shift)
     if(m.pose)m.pose.weight*=1-m.close
-    // Contact planes measured on the flexed shirt, including the palm pad.
-    // Keep them on the action so the worker cannot reuse an old hug.
-    a.action.upperBack=[true,false].map(high=>{
-      const h=(small?1.17:1.255)+(high?.123:0)
-      const r=high?-.008:.219
-      const f=advance+size*(small?(high?.022:.014):(high?-.014:-.032))
-      return landmark(a,size*r,size*(h-drop),f)
-    })
+    m.turn+=lift*(.08-m.turn)
+    const pads=small?narrowBack:broadBack
+    a.action.upperBack=pads.map(([r,h,f])=>landmark(a,size*r,size*(h-drop),advance+size*f))
   }
-  for(const [a,b] of [[p,q],[q,p]]){
-    const x=(b.x-a.x)/d,z=(b.z-a.z)/d
+  for(const [a,b,body,other] of [[p,q,over,under],[q,p,under,over]]){
+    const x=(b.x-a.x)/d,z=(b.z-a.z)/d,high=a===p
     for(const sign of [1,-1]){
-      const side=sign>0?'right':'left',high=sign>0
-      // Both right arms pass over, both left arms under. The hands arc
-      // around the shoulders, settle for 1.5 s and retrace the same path.
-      const end=b.action.upperBack[high?0:1]
-      const open=landmark(a,sign*(high?.39:.41),high?1.40:1.02,d*.61)
-      const goal=mix(mix(a[high?'hand':'left'],open,smooth((time-.045)/.55)),end,wrap)
+      const side=sign>0?'right':'left'
+      const end=b.action.upperBack[sign>0?0:1]
+      const open=landmark(a,sign*(high?.39:.41),end.y-a.y+(high?.12:-.18),d*.61)
+      const goal=mix(mix(a[sign>0?'hand':'left'],open,smooth((time-.045)/.55)),end,wrap)
       goal.y+=(high?.112:-.033)*4*wrap*(1-wrap)
-      // A pat is a separate, explicit choice by this arm's owner.
-      // Only the upper palm leaves the shirt, on its outward normal.
-      if(high&&a.action.pats&&lift===1){
+      // Each owner may independently choose a right-palm pat.
+      if(sign>0&&a.action.pats&&lift===1){
         const u=clamp((t-1.05)/1.15)
         const pat=.043*Math.sin(Math.PI*u*a.action.pats)**2
         goal.x+=x*pat;goal.z+=z*pat;goal.y+=pat*.46
       }
-      const inward=high?1-wrap:1-.555*wrap
+      // The elbow pole is a direction cue, not a stretched arm. Guide
+      // both over-arms down the back and both under-arms up it. Account
+      // for the lateral head offset and unequal reach on the far side.
+      const [span,elev,prep,lat,vert]=high
+        ?sign>0?[.47,.23,.033+.095*ratio,.135,.24]:[.49,.16-.04*ratio,-.03-.12*ratio,.024,.435]
+        :sign>0?[.45,-.266,.076,.15,.24]:[.835,-.50-.67*ratio,.074-.142*ratio,-.042,.40]
+      a.motor[side].prepare=prep*wrap
+      const inward=1-(1-lat)*wrap
       const nx=-x*wrap+sign*z*inward,nz=-z*wrap-sign*x*inward
-      reach(a,side,goal,{x:nx,y:-(high?.33:.21)*wrap,z:nz},dt,-z,x,sign,high?.10:1.19+.9*(1-wrap),.06)
+      reach(a,side,goal,{x:nx,y:-vert*wrap,z:nz},dt,-z,x,sign,high?1.5:1.19+.9*(1-wrap),high?.06:.025)
+      const hint=landmark(b,.09*other.size-sign*span*body.size,end.y-b.y+elev*body.size,advance-other.size*.016)
+      a.elbows[side]=mix(a.elbows[side],hint,smooth((time-.38)/.36))
     }
   }
 }
@@ -137,7 +147,10 @@ export function resolvePartners(s,dt){
     const t=Math.min(a.t-(a.joined||0),b.t-(b.joined||0))
     if(kind==='hug'){
       if(!p.heldLeft&&!q.heldLeft&&d<=.65){
-        embrace(p,q,d,t,dt,build(s,n),build(s,k))
+        // Keep the wrap independent of invitation order or scaled height.
+        const first=build(s,n,true),second=build(s,k,true)
+        if(first.small&&!second.small)embrace(q,p,d,t,dt,second,first)
+        else embrace(p,q,d,t,dt,first,second)
       }
       continue
     }

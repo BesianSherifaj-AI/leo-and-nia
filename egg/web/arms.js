@@ -243,7 +243,7 @@ function makeArm(body,side,sign,leg){
       fromClav.copy(clav.position)
       for(let i=0;i<chain.length;i++)from[i].copy(chain[i].quaternion)
     }
-    wasRelaxed=free&&(p.motor?.pose?.stance||0)>.4&&!!(body.model?.userData?.fit?.studio||body.settle)
+    wasRelaxed=free&&((p.motor?.pose?.stance||0)>.4||!!p.motor?.approach)&&!!(body.model?.userData?.fit?.studio||body.settle)
     // A freely swinging elbow tracks near the ribs, with room for the loaded arm.
     swing=held||motor?.busy||hint||p.gesture?.[side]||p.goals?.[side]?0:clamp(p.motor?.drive||0)
     bellows=p.motor?.instrument==='accordion'?motor?.keyed:0
@@ -251,7 +251,7 @@ function makeArm(body,side,sign,leg){
     keys=motor?.keyNormal?.y===-1?motor.keyed||0:0
     resting=held||motor?.busy||hint||p.gesture?.[side]||p.goals?.[side]?0:1
     supination=clamp(motor?.normal?.y||0)
-    const yaw=(p.yaw||0)+(j?.torsoYaw||0)*rad+(p.motor?.turn||0)
+    const yaw=(p.yaw||0)+(p.motor?.approach?.yaw||0)+(j?.torsoYaw||0)*rad+(p.motor?.turn||0)
     right.set(Math.cos(yaw)*sign,0,Math.sin(yaw)*sign);back.set(-Math.sin(yaw),0,Math.cos(yaw))
     const parent=clav.parent.matrixWorld
     parent.decompose(tmp,parentQ,unit);scale=unit.y
@@ -384,7 +384,8 @@ function makeArm(body,side,sign,leg){
     glide.subVectors(goal,socket)
     // Near extension, a millimetre of wrist travel can snap the elbow straight.
     // Engage the shoulder gradually over the last few centimetres of reach.
-    const extra=glide.length()-reach,range=(.004+.024*swing+.074*clamp((p.crouch||0)/.085))*scale
+    const crouch=p.motor?.approach?.crouch??p.crouch??0
+    const extra=glide.length()-reach,range=(.004+.024*swing+.074*clamp(crouch/.085))*scale
     const shift=extra>range?Math.min(extra,.115*scale):Math.max(0,extra+range)**2/(4*range)
     glide.normalize().multiplyScalar(shift);socket.add(glide)
     glide.y+=glideY
@@ -426,8 +427,13 @@ function makeArm(body,side,sign,leg){
       upperTwist.quaternion.setFromAxisAngle(upperAxis,-.40*releaseTwist(prevUpper)).multiply(rest[upperTwist.name].q)
     }
     if(release<1){
-      release=dt?Math.min(1,release+dt/.142):1
-      const weight=1-release*release*(3-2*release)
+      // Lift the forearm with the guitar, finishing by the first pluck
+      // even when the score gives a shorter approach.
+      const guitar=p.motor?.instrument==='guitar'&&motor?.keyed!=null
+      const duration=guitar?.23:p.motor?.approach?.12:.142
+      release=dt?Math.min(1,release+dt/duration):1
+      if(guitar)release=Math.max(release,motor.keyed)
+      const weight=p.motor?.approach?(1-release)**2:1-release*release*(3-2*release)
       clav.position.lerp(fromClav,weight)
       for(let i=0;i<chain.length;i++)chain[i].quaternion.slerp(from[i],weight)
     }

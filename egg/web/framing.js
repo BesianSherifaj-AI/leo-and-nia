@@ -1,4 +1,5 @@
 import {eyePoint} from './motion/eyes.js'
+import {stirPot} from './motion/stir.js'
 // Geometry shared by the live camera, its viewfinder and the edit checks.
 import {solids,surfaces,pots,boardSpots,lots,plot,trees,treeMask} from './places.js'
 import {B} from './grid.js'
@@ -66,7 +67,20 @@ function cellBox(cell,far){
   const p=cellPoint(cell)
   return store[id]=box(p.x,p.z,r,r,p.y+r,p.y-r)
 }
+function blockedCells(cells,pos,d){
+  // Visit every crossed half-metre cell. A fixed step skips corners of thin walls.
+  const cell=pos.map(x=>Math.floor(x/B)),step=d.map(Math.sign)
+  const next=cell.map((v,i)=>step[i]?((v+(step[i]>0?1:0))*B-pos[i])/d[i]:Infinity)
+  for(let t=0;t<=1;){
+    if(cells[cell.join(',')])return true
+    const i=next[0]<next[1]?(next[0]<next[2]?0:2):(next[1]<next[2]?1:2)
+    t=next[i];cell[i]+=step[i];next[i]+=B/Math.abs(d[i])
+  }
+  return false
+}
 export function hidden(s,pos,target,station){
+  const cells=s.blocks||s.grid?.cells
+  if(cells&&blockedCells(cells,pos,target.map((x,i)=>x-pos[i])))return true
   if(panels.some(q=>crosses(pos,target,q))||furniture.some(q=>crosses(pos,station&&q.station===station?pos:target,q)))return true
   if(s.plot?.cells&&crosses(pos,target,box(plot.x,plot.z,plot.half,plot.half,plot.size*plot.cells))){
     for(let i=0;i<s.plot.done&&i<s.plot.cells.length;i++)if(crosses(pos,target,cellBox(s.plot.cells[i],false)))return true
@@ -107,14 +121,7 @@ export function barred(s,pos,target,station){
     const from=local(pos),to=local(target)
     for(const cell of w.cells||[])if(crosses(from,to,cellBox(cell,true)))return true
   }
-  // Visit every crossed half-metre cell. A fixed step skips corners of thin walls.
-  const cell=pos.map(x=>Math.floor(x/B)),step=d.map(Math.sign)
-  const next=cell.map((v,i)=>step[i]?((v+(step[i]>0?1:0))*B-pos[i])/d[i]:Infinity)
-  for(let t=0;t<=1;){
-    if(cells[cell.join(',')])return true
-    const i=next[0]<next[1]?(next[0]<next[2]?0:2):(next[1]<next[2]?1:2)
-    t=next[i];cell[i]+=step[i];next[i]+=B/Math.abs(d[i])
-  }
+  if(blockedCells(cells,pos,d))return true
   const felled=treeMask(s),flat=d[0]*d[0]+d[2]*d[2]||1
   const foot=clamp(-(pos[0]*d[0]+pos[2]*d[2])/flat,0,1)
   if(Math.hypot(pos[0]+d[0]*foot,pos[2]+d[2]*foot)<7.1&&pos[1]+d[1]*foot<7.8)return true
@@ -138,10 +145,20 @@ export function body(s,n){
     const back=y*si+z*co
     return [at.x+size*(x*v-back*u),at.y+size*(y*co-z*si),at.z+size*(x*u+back*v)]
   }
+  const tilt=(p.face?.head?.tilt||0)*Math.PI/180
+  const eyeX=.032*Math.cos(tilt),eyeY=.032*Math.sin(tilt)
   return {n,p,size,eye,yaw:aim.headYaw,pitch:aim.headPitch,look:aim.yaw,hand:point(p.hand),left:point(p.left),
+    eyes:[upper(-eyeX,-eyeY),upper(eyeX,eyeY)],
     points:[eye,upper(0,0,.155),upper(-.196,-.267,.14),upper(.196,-.267,.14),
       upper(.105,.015,.075),upper(-.105,.015,.075),upper(0,.14,.075),upper(0,-.125,.075),
       upper(-.212,-.29,.14),upper(.212,-.29,.14)]}
+}
+
+// A narrow upright can mask just one eye. Even the subject's own
+// workstation is opaque here, including the rim of a monitor.
+export function eyesClear(s,b,pos){
+  const hit=within(b.p)?hidden:barred
+  return !hit(s,pos,b.eyes[0])&&!hit(s,pos,b.eyes[1])
 }
 
 // Close to a head a missed centre ray is not enough clearance for the lens.
@@ -229,7 +246,7 @@ function clearFrame(s,v,f,hit){
     let occupied=false
     if(!v.room||s.plot?.done)occupied=hit(s,a,end,v.station)
     else for(const q of boxes)if(crosses(a,end,q)){occupied=true;break}
-    if(occupied&&(!v.soft||v.detail||d>4.8||++count>2))return false
+    if(occupied&&(v.interview?++count>5:!v.soft||v.detail||d>4.8||++count>2))return false
   }
   return true
 }
@@ -241,6 +258,9 @@ function cropped(s,v,f){
     const b=body(s,n),head=f.project(b.eye)
     if(head[2]>0&&Math.abs(head[0])<f.w&&Math.abs(head[1])+.12/head[2]<f.h)continue
     if(v.hand&&['guitar','build','workshop','garden','drums','draw'].includes(v.k)&&head[2]>0&&Math.abs(head[0])<f.w+.09/head[2]&&Math.abs(head[1])<f.h+.11/head[2])return true
+    // The stirring hand passes in front of the cook's chest throughout
+    // the circle. A torso behind the spoon belongs in this detail.
+    if((v.counter||v.hand)&&v.k==='cook'&&n===v.name&&head[2]>.02&&Math.abs(head[1])>f.h+.14/head[2])continue
     for(const drop of [.3,.54,.76]){
       const [x,y,d]=f.project([p.x,b.eye[1]-drop*b.size,p.z])
       if(d>.02&&Math.abs(x)<f.w+.09/d&&Math.abs(y)<f.h+.07/d)return true
@@ -257,9 +277,16 @@ export function background(v){
 }
 
 
-export function safe(s,v,previous){
+export function safe(s,v,previous,tracking=false){
   const a=v.pos,hit=v.room?hidden:barred,r=Math.hypot(a[0],a[2])
-  if(a[1]<.12||(v.room?r>6.28||a[1]>=4:r<7.83&&a[1]<8))return false
+  if(v.interview&&a[1]-v.target[1]>Math.hypot(a[0]-v.target[0],a[2]-v.target[2])*.21255)return false
+  // Only the low kitchen marks fit in the clear bay between the stove
+  // and the glass at radius 7. Keep the full wall margin everywhere else.
+  if(v.room&&r>6.28){
+    if(r>6.79||!v.interview||a[1]>1.7||Math.hypot(a[0]-stirPot.x,a[2]-stirPot.z)>1.4)return false
+    if(v.station!=='kitchen'&&!v.axis?.some(n=>s.people[n]?.action?.op==='cook'))return false
+  }
+  if(a[1]<.12||(v.room?a[1]>=4:r<7.83&&a[1]<8))return false
   if(v.axis){
     const [l,r,sign]=v.axis
     const x=s.people[l],y=s.people[r]
@@ -269,13 +296,20 @@ export function safe(s,v,previous){
   if(hit(s,a,v.target,v.station))return false
   if((v.detail||!v.cast.length)&&personInWay(s.people,a,v.target,v.pov||v.stride?v.name:null))return false
   const f=viewfinder(v)
-  if(!separate(s,v,f)||cropped(s,v,f))return false
+  // A passer-by in the background or a lamp just behind a moving
+  // shoulder should not force a cut. The eye and body rays below still apply.
+  if((!tracking&&!separate(s,v,f))||cropped(s,v,f))return false
   for(const b of v.cast){
-    if(b.p.away||within(b.p)!==v.room||distance(a,b.eye)<(v.type==='medium'&&v.mm<=33?.89:1.2))return false
+    if(b.p.away||within(b.p)!==v.room||distance(a,b.eye)<(v.interview&&(v.compact||v.mm<=41)?.9:v.type==='medium'&&v.mm<=33?.89:1.2))return false
     const [ex,ey,depth]=f.project(b.eye)
     if(v.type&&(depth<=0||Math.abs(ex)+.091*b.size/depth>f.w||Math.abs(ey)+.11*b.size/depth>f.h))return false
+    if(v.interview){
+      const [,top,d]=f.project(b.points[6])
+      if(top+.012/d>f.h)return false
+    }
     if(personInWay(s.people,a,b.eye,b.n,v.mode==='paired'?v.cast:null))return false
-    for(const point of b.points)if(hit(s,a,point,v.workPlane?v.station:null))return false
+    if(!eyesClear(s,b,a))return false
+    for(const point of b.points)if(hit(s,a,point,v.interview?v.station:null))return false
     for(const p of [b.hand,b.left])if(p){
       const [x,y,d]=f.project(p)
       if(d>0&&Math.abs(x)<f.w+.06/d&&Math.abs(y)<f.h+.06/d&&hit(s,a,p,v.k==='music'?'piano':v.k==='print'?'fabricator':v.station))return false
@@ -303,13 +337,46 @@ export function protectedAreas(s,project,aspect=globalThis.innerWidth/globalThis
     const p=s.people[n]
     if(p.away||p.hidden)continue
     const b=body(s,n)
-    for(const at of [b.eye,b.hand,b.left]){
+    // A vertical offset disappears when looking straight down. Project
+    // the crown, jaw, temples and rear of the head in its own orientation.
+    const bounds=[Infinity,Infinity,-Infinity,-Infinity]
+    for(const index of [0,1,4,5,6,7]){
+      const q=project(...b.points[index])
+      if(!q)continue
+      bounds[0]=Math.min(bounds[0],q.x);bounds[1]=Math.min(bounds[1],q.y)
+      bounds[2]=Math.max(bounds[2],q.x);bounds[3]=Math.max(bounds[3],q.y)
+    }
+    const pad=Math.max(.019,(bounds[3]-bounds[1])*.21,(bounds[2]-bounds[0])*aspect*.21)
+    const add=(x,y,r,t)=>{
+      if(r>0&&x<1&&t>0&&y<1)out.push([x,y,r,t])
+    }
+    add(bounds[0]-pad/aspect,bounds[1]-pad,bounds[2]+pad/aspect,bounds[3]+pad*.72)
+    for(const at of [b.hand,b.left]){
       if(!at)continue
+      const motor=at===b.hand?p.motor?.right:p.motor?.left
+      if(motor&&!motor.busy&&!p.action&&!p.held&&!p.heldLeft&&!p.gesture?.left&&!p.gesture?.right&&
+          at[1]<(p.y||0)+.93*b.size&&!p.seated&&!p.ground)continue
       const pt=project(...at)
       if(!pt)continue
-      const r=at===b.eye?.19*b.size:.115,edge=project(at[0],at[1]+r,at[2])
-      const dy=Math.max(.02,Math.abs((edge?.y??pt.y)-pt.y)),dx=dy/aspect
-      if(pt.x+dx>0&&pt.x-dx<1&&pt.y+dy>0&&pt.y-dy<1)out.push([pt.x-dx,pt.y-dy,pt.x+dx,pt.y+dy])
+      let dy=.024
+      for(let i=0;i<3;i++){
+        const edge=at.slice()
+        edge[i]+=.12*b.size
+        const q=project(...edge)
+        if(q)dy=Math.max(dy,Math.hypot((q.x-pt.x)*aspect,q.y-pt.y))
+      }
+      let x0=pt.x,x1=pt.x,y0=pt.y,y1=pt.y
+      // Reserve the entire stir, even when the spoon is at the far edge.
+      // The shaft moves 78 percent of the bowl's 46 mm turning radius.
+      if(at===b.hand&&p.action?.op==='cook'&&p.action.spoon){
+        for(const x of [-.036,.036])for(const z of [-.036,.036]){
+          const edge=project(stirPot.x-.074+x,stirPot.y+.256,stirPot.z-.071+z)
+          if(!edge)continue
+          x0=Math.min(x0,edge.x);x1=Math.max(x1,edge.x)
+          y0=Math.min(y0,edge.y);y1=Math.max(y1,edge.y)
+        }
+      }
+      add(x0-dy/aspect,y0-dy,x1+dy/aspect,y1+dy)
     }
   }
   return out

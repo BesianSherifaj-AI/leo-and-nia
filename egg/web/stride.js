@@ -4,6 +4,7 @@ import {capsuleHit,neighbours,obstacles,intersects} from './limits.js'
 import {inside,surfaces} from './places.js'
 import {B,cell,isSolid,index,floorAt} from './grid.js'
 import {topAt} from './forms.js'
+import {startApproach} from './motion/approach.js'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),unit=x=>clamp(x,0,1)
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),smooth=t=>t*t*(3-2*t)
@@ -178,8 +179,20 @@ export function stepFeet(s,n,dt,correction){
   }
   const dx=p.x-g.x,dz=p.z-g.z,dy=p.y-(g.y??p.y),dist=Math.hypot(dx,dz)
   const boarding=p.ride&&(p.action?.op==='ride'||p.action?.op==='off')&&p.action.begin!=null
+  // Keep some flexion in the supporting knees while folding into a car.
+  if(p.action?.op==='ride'&&p.action.begin!=null)
+    m.boarding=smooth(unit((p.action.t-p.action.begin)/.16))*(1-smooth(unit(p.crouch/.16)))
+  else if(m.boarding!=null)delete m.boarding
+  if(boarding&&p.action.op==='ride'&&p.crouch<.16)
+    g.toSeat??={shift:m.shift||0,lean:m.lean||0,weight:m.pose?.weight||0}
+  else if(g.toSeat)delete g.toSeat
   const previous=boarding&&p.feet?{left:p.feet.left,right:p.feet.right}:null
+  if(boarding&&p.action.op==='ride'){
+    if(!!p.pedals!==g.atPedals){g.atPedals=!!p.pedals;g.seatTransfer=0}
+    g.seatTransfer=unit(g.seatTransfer+dt/.09)
+  }else if(g.seatTransfer!=null){delete g.seatTransfer;delete g.atPedals}
   const reset=!p.feet||dist>.48||Math.abs(dy)>.63||!dt
+  startApproach(p,g,reset?0:dt)
   // Remove the preceding reach overlay before deciding where the next step starts.
   if(g.flat&&!reset)Object.assign(p.feet,g.flat)
   delete g.flat
@@ -300,7 +313,10 @@ export function stepFeet(s,n,dt,correction){
   if(m.stool){
     m.drop+=((small?.305:.274)-(p.crouch||0))*m.stool
     m.lean+=.084*m.stool+.13*Math.sin(Math.PI*m.stool)
-  }else if(m.instrument==='guitar'||m.instrument==='bass')m.lean+=.087
+  }else if(m.instrument==='guitar'||m.instrument==='bass'){
+    // Carry the chest forward with the hands as they rise to the guitar.
+    m.lean+=.087*(m.instrument==='guitar'?Math.max(m.left?.keyed||0,m.right?.keyed||0):1)
+  }
   // Fold over the knees until the palms and seat can share the load.
   if(floor&&!p.fall){
     // Shift onto the first supporting hand, then lower the free hip.
@@ -452,9 +468,12 @@ export function stepFeet(s,n,dt,correction){
     // The second pass after openTick must not advance the transfer twice.
     if(previous)for(const side of sides){
       const f=p.feet[side],from=previous[side]
-      const u=Math.min(1,dt*1.85/Math.max(.00001,gap(f,from)))
+      const distance=Math.max(.00001,gap(f,from))
+      const speed=g.seatTransfer==null?1.85:Math.min(1.85*smooth(g.seatTransfer),Math.sqrt(62*distance))
+      const u=Math.min(1,dt*speed/distance)
       for(const key of ['x','y','z','roll'])f[key]=(from[key]||0)+((f[key]||0)-(from[key]||0))*u
-      f.yaw=from.yaw+clamp(wrap(f.yaw-from.yaw),-dt*6,dt*6)
+      const turn=dt*6*smooth(g.seatTransfer??1)
+      f.yaw=from.yaw+clamp(wrap(f.yaw-from.yaw),-turn,turn)
     }
     g.off=true
   }else if(live){
@@ -678,6 +697,14 @@ export function stepFeet(s,n,dt,correction){
   g.shift=reset?sway:(g.shift||0)+(sway-(g.shift||0))*follow
   g.turn=(g.turn||0)+(turn-(g.turn||0))*follow
   m.shift=g.shift;m.turn=g.turn
+  // The vehicle takes over just as the hips start to descend. Carry
+  // the last standing load into the seat through both motor passes.
+  if(g.toSeat){
+    const u=smooth(unit(p.crouch/.16))
+    m.shift=g.toSeat.shift*(1-u)
+    m.lean=g.toSeat.lean+(m.lean-g.toSeat.lean)*u
+    pose.weight=g.toSeat.weight*(1-u)
+  }
   // During a board stroke the marker can reverse direction at a knot.
   // Let the weight follow the side step over the planted shoes.
   if(writing||p.lower?.writing){

@@ -86,3 +86,14 @@ body:not(.on-stage) #caption{max-height:calc(2.61em + .97rem)}
   :root{--u:clamp(22px,min(1.16vw,2.08vh),32px)}
   #mind,#when,#nextList small,#fanList,#hint,#hint code,#alert,.plate header span,.plate p,#side section,.plate em{font-size:max(20px,.92rem)}
 }
+
+/* Keep the same reserved rectangle as the spoken line changes page. */
+body:not(.on-stage) #ui #caption.pages{width:100%;height:calc(2.52em + 1.24rem)}
+body:not(.on-stage) #ui #caption.compact{font-size:clamp(19px,1.77vw,42px);padding-inline:.55rem}
+
+/* Preserve the upright reading order for the other cards. These two
+   can use free space left by the projected heads and tools. */
+:root[data-shape=upright] body:not(.on-stage) #ui :is(#caption,#side){
+  position:absolute;left:var(--x);top:var(--y);max-width:calc(var(--frame)*.82)
+}
+:root[data-shape=upright] body:not(.on-stage) #ui :is(#caption,#side).yield{visibility:hidden}
