@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
 import {hairMotion} from './hair-motion.js'
-import {fibreVertex,fibreFragment} from './hair-shader.js'
+import {fibreVertex,fibreFragment,hairLight} from './hair-shader.js'
 
 import {hairStyles as styles,savedHairStyle} from './hair-choice.js'
 import {cropped,draped} from './hair-comb.js'
@@ -263,6 +263,7 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
     }
     roots.material.onBeforeCompile=shader=>{
       shader.uniforms.lockMap={value:locks}
+      if(draped(style))shader.fragmentShader=hairLight+'\n'+shader.fragmentShader
       shader.vertexShader='varying vec3 scalpP;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\nscalpP=position;')
       shader.fragmentShader='uniform sampler2D lockMap; varying vec3 scalpP;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
@@ -313,7 +314,10 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
       `).replace('#include <opaque_fragment>', `
         #ifdef PAINTED
           outgoingLight+=diffuseColor.rgb*(.12+.28*track.g+.08*strand);
-          #ifndef PARTED
+          #ifdef PARTED
+            float dyeLevel=max(diffuse.r,max(diffuse.g,diffuse.b));
+            outgoingLight=hairLight(outgoingLight,diffuse,dyeLevel)*.72;
+          #else
             // Keep the lining close in value to the short scissor cut.
             float temples=side*smoothstep(-.025,.025,scalpP.y);
             vec3 combed=diffuseColor.rgb*(.74+temples*(.12+.52*track.g+.31*strand));
@@ -345,9 +349,11 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
         g.setAttribute('stroke',new T.BufferAttribute(bundle.rim.stroke,3))
         fringe.renderOrder=5
         const mat=fringe.material
+        if(draped(style))mat.defines={...mat.defines,PARTED:1}
         Object.assign(mat,{transparent:true,depthWrite:false,forceSinglePass:true})
         mat.onBeforeCompile=shader=>{
           shader.uniforms.lockMap={value:locks}
+          if(draped(style))shader.fragmentShader=hairLight+'\n'+shader.fragmentShader
           shader.vertexShader='attribute vec3 stroke; varying vec3 row;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nrow=stroke;')
           shader.fragmentShader='uniform sampler2D lockMap; varying vec3 row;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -373,6 +379,12 @@ function mount(bundle,head,quality,group,pigment,chestBind,locks,rootTint){
             }else{
               alpha*=.76*(1.-smoothstep(.38,1.,row.y));
             }
+            #ifdef PARTED
+              if(row.z>=0.){
+                float dyeLevel=max(diffuse.r,max(diffuse.g,diffuse.b));
+                outgoingLight=hairLight(outgoingLight,diffuse,dyeLevel)*.85;
+              }
+            #endif
             gl_FragColor=vec4(outgoingLight,alpha);
           `)
         }

@@ -285,6 +285,23 @@ assert.equal(close.meshes[0].getObjectByName('Flyaways').geometry.instanceCount,
 assert.equal(detail.blendSrcAlpha,T.ZeroFactor)
 assert.equal(detail.blendDstAlpha,T.ZeroFactor)
 assert.equal(detail.uniforms.pigment.value.getHexString(),'3c281e')
+// A dye change must reach every layer without rebuilding the groom.
+// Otherwise the scalp can show a different colour through the gaps.
+const material=name=>close.meshes[0].getObjectByName(name).material
+const lining=material('Hair roots'),rim=material('Fine hairline')
+assert.equal(lining.defines.PARTED,1)
+assert.equal(rim.defines.PARTED,1)
+assert.equal(rim.color,lining.color)
+for(const hex of ['201b20','d9b36a','b35c33','8a8f98']){
+  await close.setLook({style:'long',hair:'#'+hex})
+  for(const name of ['Inner locks','Hair fibres','Soft edges','Flyaways']){
+    assert.equal(material(name).uniforms.pigment.value.getHexString(),hex)
+    assert.equal(material(name).defines.DRAPED,1)
+  }
+  assert.equal(material('Hair roots'),lining)
+  const expected=new T.Color('#'+hex).multiplyScalar((.54*.33+.67)*.94)
+  assert.equal(lining.color.getHex(),expected.getHex())
+}
 await close.setLook({style:'long',hair:'#cc8844',roots:'#35251e'})
 assert.equal(detail.uniforms.rootTint.value.getHexString(),'35251e')
 await close.setLook({style:'long',hair:'#cc8844',skin:'#eac191'})
