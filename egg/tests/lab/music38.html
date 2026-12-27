@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8"><link rel="icon" href="data:,">
+<title>Recording test</title>
+<style>body{margin:0;background:#111c29}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas width="1920" height="938"></canvas>
+<script type="module">
+import music,{midiMessage} from '../../web/apps/music.js'
+import {musicCommand,musicDoc,playOn} from '../../web/band.js'
+import {createSound} from '../../web/sound.js'
+import {renderWav} from '../../web/instruments.js'
+
+// Synthetic input messages exercise the real desk, worker commands and WAV renderer.
+const s={time:0,people:{You:{x:0,z:1}},desk:{app:'music',doc:{}}}
+const Native=window.AudioContext
+const muted=new OfflineAudioContext(2,44100,44100)
+window.AudioContext=class{constructor(){return muted}}
+Object.defineProperty(muted,'state',{get:()=> 'running'})
+createSound('')
+const log=[],send=(kind,r)=>{const result=musicCommand(s,'You',r);if(result)log.push(result)}
+const click=(x,y=155)=>music.host.pointer({type:'pointerdown',x,y},s.desk.doc,send)
+const key=(key,down=true)=>music.host.key({key,type:down?'keydown':'keyup'},s.desk.doc,send)
+const midi=(...data)=>midiMessage({data})
+click(521)
+s.time=.12;midi(144,57,72);midi(144,64,64)
+s.time=.41;midi(176,64,127);midi(128,57,0);midi(128,64,0)
+s.time=1.29;midi(176,64,0)
+click(1401,66);click(878)
+for(const c of 'Sustain test')key(c)
+key('Enter')
+click(1233)
+s.time=2;click(706)
+s.time=s.tune.at+.33;midi(144,69,93)
+s.time+=.65;midi(128,69,0)
+click(1410,70)
+click(302,543);click(1082)
+window.AudioContext=Native
+const roundTrip=JSON.parse(JSON.stringify(s))
+playOn(roundTrip,'You','Sustain test','phone')
+const doc=musicDoc(roundTrip,'You')
+if(doc.notes.length!==3||!doc.notes.some(q=>q[2]===1.17)||doc.songs[0].version!==2)
+  throw Error('recording did not survive the round trip')
+music.draw(document.querySelector('canvas').getContext('2d'),{t:doc.at+.56},doc)
+window.proof=async()=>{
+  const audio=await renderWav(doc.notes,doc.levels)
+  const wav=await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.readAsDataURL(audio)})
+  return {wav,log,notes:doc.notes,levels:doc.levels,versions:doc.songs[0].version,device:roundTrip.tune.device}
+}
+document.title='ready'
+</script>

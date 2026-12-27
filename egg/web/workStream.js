@@ -21,7 +21,7 @@ export function workStream(s,n,a,kind,boardFor){
     if(score&&(score.action!==row.action||!row.abc.startsWith(score.abc)))return false
     try{
       const part=parseABC(row.abc,{instrument:row.instrument||'piano'})
-      if(!part.notes.length)return false
+      if(!part.notes.length||row.bar>part.bars.length)return false
       // Wait for every declared voice to reach the same bar. An early
       // accompaniment must never arrive after its beat has already passed.
       if(voices&&(part.voices.length!==voices||part.voices.some(v=>v.bars.length!==part.voices[0].bars.length)))return false

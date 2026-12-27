@@ -147,6 +147,7 @@ export function runProgram(s,n,source,{files={},steps=400000,data={},desktop}={}
   }
   const run=createRun(p.program,{limits:desktop&&/\bdef\s+frame\s*\(/.test(source)?{collection:8192,string:32000,depth:80}:undefined,api:desktop?{...world,...desktop.api}:world,print:desktop?.print||print,random:Math.random,now:()=>s.time||0})
   if(desktop)desktop.run=run
+  if(desktop?.debug)return {ok:true,design,out:'',wrote}
   let left=steps,state='running'
   while(left>0&&(state==='running'||state==='waiting')){if(state==='waiting')run.wake();state=run.step(Math.min(left,20000));left-=20000}
   let error=state==='error'?'line '+run.error.line+': '+run.error.message:state!=='done'?'It ran for too long and was stopped. Maybe a loop never ends.':'',draft=null

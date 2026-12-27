@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><title>Computer input</title><link rel="icon" href="data:,">
+<style>body{margin:0;background:#142521}canvas{display:block;width:100vw}</style>
+<script type="module">
+import {createWorld} from '../../web/engine.js'
+import {god} from '../../web/god.js'
+import {profile} from '../../web/deskstate.js'
+import {computerPanel} from '../../web/deskpanel.js'
+import {createDesktop} from '../../web/desktop.js'
+import {bounds} from '../../web/deskframe.js'
+const s=createWorld(),host=god(s,{}),output={checks:[],errors:[]}
+const check=(ok,label)=>output[ok?'checks':'errors'].push(label)
+const canvas=document.createElement('canvas'),desktop=createDesktop(canvas),p=profile(s,'You')
+document.body.append(canvas)
+const room={s,h:{},send:(name,...args)=>{const reply=host.program(...args);if(reply?.bad)output.errors.push(reply.text);return reply}}
+const send=(app,body='')=>{room.send('program','app',body,app);desktop.update(s)}
+const hit=(x,y,type='pointerdown')=>{desktop.input({x,y,type,buttons:type==='pointerdown'?1:0},room.send);desktop.update(s)}
+const key=key=>{desktop.input({type:'keydown',key},room.send);desktop.update(s)}
+try{
+  send('files','mkdir Studio');send('text','write Signal notes');send('text','save Memo')
+  send('files')
+  const {x,y,k}=bounds(s.desk)
+  hit(x+980*k,y+290*k);hit(x+630*k,y+290*k,'pointerup')
+  check(p.files.some(f=>f.path==='Studio/Memo'),'file drop')
+  hit(x+630*k,y+290*k);hit(x+630*k,y+290*k,'pointerup')
+  check(s.desk.doc.folder==='Studio','folder click')
+  hit(x+1920*k-200,y-30);check(s.desk.doc.list,'list switch')
+  hit(x+1920*k-113,y-30);for(const c of 'Signal')key(c);key('Enter')
+  check(s.desk.doc.items[0]?.path==='Studio/Memo','content search')
+  hit(66,26);for(const c of 'table')key(c);key('Enter')
+  check(s.desk.app==='table','Start keyboard launch')
+  send('table','B3 12');hit(390,70+370)
+  check(s.desk.doc.focus==='B3','table selection')
+  hit(1830,27);check(!bounds(s.desk).full,'restore')
+  hit(640,112);hit(676,117,'pointerup')
+  check(s.desk.ui.position?.[0]>168,'title drag')
+  send('settings','shutdown');check(s.desk.ui.off,'power off')
+  hit(77,132);check(!s.desk.ui.off&&s.desk.app==='home','power on')
+  let bind
+  const panel=computerPanel({bind:f=>{bind=f;f()}},room,{},()=>{})
+  const screen=panel.querySelector('canvas')
+  screen.dispatchEvent(new KeyboardEvent('keydown',{key:'w'}))
+  const body=panel.querySelector('textarea')
+  check(body.value==='w','studio typing')
+  send('text');bind();body.value='write Studio draft'
+  body.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))
+  check(s.desk.doc.text==='Studio draft','studio action')
+  const transfer=new DataTransfer()
+  transfer.items.add(new File(['Spare glass'],'Parts.txt',{type:'text/plain'}))
+  const to=panel.querySelector('[aria-label="Give a file to"]').value
+  screen.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer}))
+  await new Promise(r=>setTimeout(r,80))
+  check(profile(s,to).files.some(f=>f.path==='Parts.txt'&&f.text==='Spare glass'),'studio handoff')
+  send('files','cd /')
+  await new Promise(r=>requestAnimationFrame(r));desktop.update(s)
+}catch(e){output.errors.push(e.stack)}
+window.lab={step(){},output}
+document.title='ready'
+</script>

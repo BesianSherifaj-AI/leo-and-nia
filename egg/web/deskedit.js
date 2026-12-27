@@ -1,7 +1,8 @@
-import {openModel} from './modeller.js'
-import {openDesk} from './deskstate.js'
+import {openDesk,profile,notify} from './deskstate.js'
 import {saveFile,checkSource,runComputer,programInfo,deskInput,endProgram,connectDisplay,tapMouse} from './deskprogram.js'
-import {calculator} from './code.js'
+import {store,pathFor} from './deskdrive.js'
+import {openApp} from './deskapps.js'
+export {openApp}
 
 export function editSource(src,r){
   const text=String(r.program??'')
@@ -27,6 +28,15 @@ function change(a,text){
 }
 // Show only the new span. Opening a file is instantaneous.
 export function startTyping(s,n,a,r){
+  if(r.do==='open app'||r.do==='mouse'||r.do==='key'){
+    const text=r.do==='open app'?r.program||r.name:r.name
+    const seconds=Math.min(25,Math.max(.38,(text?.length||1)/16))
+    if(s.desk&&text){
+      s.desk.input={by:n,text,mouse:r.do==='mouse',at:s.time,rate:text.length/seconds,until:s.time+seconds}
+      s.desk.rev++
+    }
+    return seconds
+  }
   if(!['run','test','save it','edit lines','replace','build it','put it on the chip'].includes(r.do)||!r.program)return .32
   const old=a.program||''
   let next
@@ -40,29 +50,21 @@ export function startTyping(s,n,a,r){
   openDesk(s,'code',{typing:{head:next.slice(0,i),text,tail:next.slice(next.length-j),rate:text.length/seconds}},n,a.name||'Program')
   return seconds
 }
-const appIds=['code','files','workshop','games','notes','calculator','camera','sky','printer','paint','music','blocks']
-export function openApp(s,by,app,body=''){
-  if(app==='model'){openModel(s,by);return 'Opened Model.'}
-  if(!appIds.includes(app))throw Error('Unknown app '+app+'.')
-  const saved=s.deskWindows?.[app]
-  if(saved&&['code','workshop'].includes(app)){
-    s.screen={...saved,id:(s.screen?.id||0)+1,at:s.time,off:false}
-  }
-  const doc=!body&&['calculator','music','paint','blocks'].includes(app)&&saved||{}
-  if(app==='notes'){
-    if(body){s.deskNotes=[...(s.deskNotes||[]),{text:body.slice(0,3000),by,at:s.time}].slice(-30)}
-    doc.notes=s.deskNotes||[]
-  }
-  if(app==='calculator'&&body){
-    if(body.length>300||!/^[-+*/%()., 0-9a-zA-Z_]+$/.test(body)||/\b(range|list|set|dict|tuple|sorted|sum|zip|for)\b/.test(body))throw Error('Use a numeric expression in x, up to 300 characters.')
-    doc.expression=body
-    Object.assign(doc,calculator(doc.expression))
-  }
-  openDesk(s,app,doc,by,app==='code'&&s.screen?.title||app[0].toUpperCase()+app.slice(1))
-  return doc.answer||('Opened '+app+'.')
-}
 export function hostDesk(s,what,src,name){
   try{
+    if(what==='app'&&name==='files'&&src?.kind==='handoff'){
+      const {to,name:file,text}=src
+      if(!Object.hasOwn(s.people||{},to)||typeof file!=='string'||/[\\/]/.test(file)||typeof text!=='string'||text.includes('\0'))throw Error('Choose a recipient and a text file.')
+      if(/\.py$/i.test(file)){
+        if(Object.hasOwn(s.files||{},file))throw Error('Choose a new Python file name.')
+        saveFile(s,file,text,'You')
+      }else{
+        const p=profile(s,to)
+        store(p,pathFor(p,'/'+file),'text',text,s.time)
+      }
+      notify(profile(s,to),'You shared '+file)
+      return {text:'Handed '+file+' to '+to+'.'}
+    }
     if(what==='open'){
       if(!Object.hasOwn(s.files||{},name))throw Error('No such file.')
       recordScreen(s,{name,program:s.files[name].text},'You','Opened '+name+'.','',false)
@@ -71,7 +73,7 @@ export function hostDesk(s,what,src,name){
     if(what==='page'&&s.desk?.app==='files'){openDesk(s,'files',{offset:Math.max(0,Math.floor(+src)||0)},'You','Files');return}
     if(what==='input'){deskInput(s,src);return}
     if(what==='stop'){endProgram(s);return {text:'Stopped.'}}
-    if(what==='app')return {text:openApp(s,'You',name,src)}
+    if(what==='app')return {text:openApp(s,'You',name,src||'')}
     if(what==='display')return {text:connectDisplay(s,name)}
     if(what==='save')return {text:saveFile(s,name,src,'You')}
     if(what==='undo'){
@@ -124,12 +126,18 @@ export function deskAction(s,n,a,r,say){
       }
       case 'stop':endProgram(s);log('Stopped.');break
       case 'display':log(connectDisplay(s,r.name));break
-      case 'open app':log(openApp(s,n,r.name,r.program));break
+      case 'open app':{
+        log(openApp(s,n,r.name,r.program))
+        if(['code','games'].includes(s.desk.app)&&s.screen?.program!==undefined&&r.program){
+          change(a,s.screen.program);a.name=s.screen.title
+        }
+        break
+      }
       default:
         if(['run','build it','put it on the chip'].includes(r.do)&&r.program?.trim())change(a,checkSource(r.program))
         return false
     }
-  }catch(e){a.computerError=e.message;say(e.message)}
+  }catch(e){a.computerError=e.message;if(r.do==='open app')log(e.message);else say(e.message)}
   return true
 }
 export function recordScreen(s,a,by,head,body,run){
@@ -140,5 +148,5 @@ export function recordScreen(s,a,by,head,body,run){
   openDesk(s,app,{},by,title,run&&app==='code'?{x:1470,y:51}:null)
 }
 export function fileIndex(s){
-  return Object.entries(s.files||{}).map(([name,q])=>({name,by:q.by,version:q.version||1,lines:q.text?.split('\n').length||0,at:q.at,graphic:/\bscreen\.|def frame\(/.test(q.text),preview:q.text?.slice(0,100)}))
+  return Object.entries(s.files||{}).map(([name,q])=>({name,by:q.by,version:q.version||1,lines:q.text?.split('\n').length||0,at:q.at,graphic:/\bscreen\.|\bpc\.(?:window|size|clear|pixel|line|rect|circle|text|sprite|button)\(|def frame\(/.test(q.text),preview:q.text?.slice(0,100)}))
 }

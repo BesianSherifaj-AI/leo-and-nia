@@ -8,6 +8,7 @@ import {showOnStream} from './ink.js'
 import {connect} from './remote.js'
 import {createStageCast} from './stagecast.js'
 import {createScene} from './scene.js'
+import {curtain} from './curtain.js'
 import {createDirector,lensOf} from './director.js'
 import {protectedAreas} from './framing.js'
 import {createSound} from './sound.js'
@@ -28,6 +29,7 @@ scene.setQuality(...tiers[tier])
 const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
 const sound=createSound(q.get('view')||'',{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
 scene.hear(sound.mouth)
+curtain(scene,()=>room.s,document.body)
 const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''
@@ -124,7 +126,7 @@ function slow(s){
 }
 function caption(s){
   const c=s.caption,on=s.show.captions!==false&&!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption')
-  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box));box.style.setProperty('--who',tone(s,c.who))}
+  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box)+(c.other?'  ·  '+c.other.who+': '+(c.other.part||c.other.text):''));box.style.setProperty('--who',tone(s,c.who))}
   box.classList.toggle('on',on)
 }
 let hint=0

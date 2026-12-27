@@ -22,6 +22,13 @@ export const briefs={
     'Make a wireless control for a moving machine. See what happens if the channels differ.']
 }
 
+// Additional opt-in trials keep the original comparison cases unchanged.
+briefs.music.push(
+  'Make your own two-bar ABC study with a swung offbeat and a deliberate rest. Play it, listen and tell me what you hear.',
+  'Record an original idea, layer a different instrument, give it a title and save the mix. Play it on your phone.',
+  'Write an original three-bar study. Check for notes outside the key, decide whether to change them and start again from bar two.'
+)
+
 export function evidence(kind,i,s,n,ops,programs,score){
   const cells=s.grid.cells,things=s.things.filter(t=>t.by===n),types=Object.values(s.grid.types||{})
   const art=s.gallery.at(-1)?.lines||[s.lines,...Object.values(s.boards||{}).map(b=>b.lines)].filter(Boolean).sort((a,b)=>b.length-a.length)[0]

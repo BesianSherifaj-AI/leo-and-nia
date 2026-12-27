@@ -431,7 +431,7 @@ export function step(s,dt){
     track.pending??=[]
     const now=track.time+dt, row=track.row
     if(row){
-      const caption=s.caption
+      const caption=s.caption?.other?.who===n?s.caption.other:s.caption
       if(row.bound&&!caption||caption&&((row.id!=null&&caption.id!==row.id)||
           (row.key&&caption.key&&caption.key!==row.key)||(caption.who&&caption.who!==n)))endVoice(track)
       else{

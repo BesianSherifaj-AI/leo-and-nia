@@ -6,6 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import act
+import ability_computer
 import express
 import hands
 import mind
@@ -374,7 +375,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                  'Look with keep going. Check what overlaps and where the ground is before adding detail.')
         fields = {k:fields[k] for k in ("see","place","paper","shared","strokes") if k in fields} | fields
     if kind=="phrase" and "abc" in fields:
-        fields = {k:fields[k] for k in ("action","instrument","title","count","simplify","voice","part","sound","abc") if k in fields} | fields
+        fields = {k:fields[k] for k in ("action","instrument","title","count","simplify","voice","part","sound","bar","swing","tempo","touch","device","radio","abc") if k in fields} | fields
         task += (' Set performance options before abc. Play or studio can start on the first complete bar.'
                  ' For several instruments use studio. For early sound write one bar per voice in turn, then the next bar.'
                  ' Put each header on a separate line. Use abc with action. Legacy notes require bpm and no action.')
@@ -484,7 +485,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             if allowed:
                 option = {**plain, "do":one(allowed), **{k: desk[k] for k in (*names,"think") if k in desk}}
                 if group == ("open app",) and "name" in option:
-                    option["name"] = one("code files workshop games notes calculator camera sky printer paint music blocks model".split())
+                    option["name"] = ability_computer.app_name(one)
                 ways.append((("do", *extra), option))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":

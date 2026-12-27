@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>PC lab</title><link rel="icon" href="data:,">
+<style>body{margin:0;background:#10201c}canvas{width:100vw;display:block}</style><canvas></canvas>
+<script type="module">
+import {createWorld} from '../../web/engine.js'
+import {createDesktop,apps} from '../../web/desktop.js'
+import {hostDesk} from '../../web/deskedit.js'
+import setup from './pc-shot.mjs'
+const query=new URLSearchParams(location.search),desk=createDesktop(document.querySelector('canvas')),s=createWorld()
+const draw=()=>desk.update(s)
+function load(id){
+  const state=createWorld()
+  query.set('app',id);setup(state,{query});Object.assign(s,state);desk.invalidate();draw()
+}
+try{
+  load(query.get('app')||'files')
+  const image=new Image();image.src='../../web/apps/ridges.png';await image.decode()
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+  if(query.has('menu'))desk.input({type:'pointerdown',x:55,y:20},()=>{})
+  draw()
+  window.lab={step:draw,load,apps:apps().map(a=>a.id),s,desk,send:(...args)=>hostDesk(s,...args)}
+}catch(e){window.lab={error:e.stack};console.error(e)}
+document.title='ready'
+</script>

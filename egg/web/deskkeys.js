@@ -10,7 +10,8 @@ export function keyPosition(key){
   return {name:'key_'+i,key:label,x:-5.92+z,y:.791,z:-1.15-x,hand:x<0?'left':'right',depth:0}
 }
 export function typingKey(s){
-  const q=s.desk?.doc?.typing,t=s.time-s.desk?.at
+  const input=s.desk?.input
+  const q=input&&s.time<input.until&&!input.mouse?input:s.desk?.doc?.typing,t=s.time-(q?.at??s.desk?.at)
   const held=s.monitor?.key
   if(!q&&(!held||s.time>=held.until))return null
   const progress=q?t*q.rate:0

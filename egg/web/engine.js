@@ -1,3 +1,4 @@
+import {initPhones} from './messages.js'
 import {recoverSaved} from './recovery.js'
 import {releaseTracking,stanceInConversation} from './motion/conversation.js'
 import {playHands} from './motion/keys.js'
@@ -29,6 +30,7 @@ export function upgrade(s){
   recoverSaved(s)
   upgradeLife(s)
   workshop.init(s)
+  initPhones(s)
   moves.initMoves(s)
   return s
 }
@@ -125,6 +127,8 @@ function rest(p){
   if(!p.offer)p.hand=p.held?local(p,.31,1.05,.36):restPalm(p,1)
   p.left=p.heldLeft?local(p,-.31,1.05,.36):restPalm(p,-1)
   arms(p)
+  if(!p.offer&&/^phone\d+$/.test(p.held))p.hand=local(p,.13,1.37,.36)
+  if(/^phone\d+$/.test(p.heldLeft))p.left=local(p,-.13,1.37,.36)
 }
 // Rebase a spawn or teleport without advancing a clock or taking an action.
 export function snapPose(s,n){
@@ -200,6 +204,8 @@ export function reset(s,kind){
     again();workshop.reset(s,kind);return
   }
   if(kind==='Environment'){
+    for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
+    s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
     for(const key of ['people','items','lines','paint','plot','game','sky','tune'])s[key]=fresh[key]
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??=pos(t.x,t.y+.12,t.z)}
     s.boardTitle=null;s.heavy++
@@ -331,7 +337,7 @@ export function enqueue(s,name,actions){
       Array.isArray(t)&&t.length===2&&t.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
     if(a.op==='pose'&&(!Object.hasOwn(jointLimits,a.joint)||!Number.isFinite(a.amount)))throw Error('Pose requires a valid joint and degree amount')
     // Only the explicit wipe operation can clear the entire board.
-    batch.push({op:a.op,...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
+    batch.push({op:a.op,...(a.phoneId?{phoneId:a.phoneId}:{}),...(a.op==='pose'?{joint:a.joint}:{}),target:[...Object.keys(s.people),...Object.keys(s.items),...Object.keys(s.practiceRoom?{floor:1,wall:1}:{...fixtures,...tops}),'center','left','right','belt','pocket'].find(x=>x.toLowerCase()===target)||'',
       ...(handed?{hand}:{}),...(a.op==='take'&&target==='cube'&&a.hand===undefined?{both:true}:{}),
       ...(a.op==='draw'&&a.strokes?.shape?{strokes:a.strokes}:{}),
       amount:clamp(Number(a.amount)||0,-360,360),points:valid?a.points.map(t=>t.slice()):[],
@@ -1220,6 +1226,7 @@ function act(s,n,p,dt){
     }
     return
   }
+  if(a.phoneId&&p[grip.slot]!==a.phoneId)return fail('Phone no longer in hand.')
   if(!p[grip.slot])return fail(grip.label+' hand empty')
   if(op==='give'){
     if(!q||q===p||dist(p,q)>1.65)return fail('Recipient out of reach')

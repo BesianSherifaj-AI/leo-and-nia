@@ -1,6 +1,7 @@
 // Sound for one window. Speech retains a separate bus and its own clock.
 import {strike} from './material-impact.js'
 import {instruments,limiter,roomSend,transport} from './instruments.js'
+import {createWorld} from './worldsound.js'
 import {compose} from './music.js'
 import {createBeat,pace} from './stagebeat.js'
 
@@ -19,25 +20,34 @@ export function createSound(key,levels={}){
   const beat=createBeat()
   let keySerial=0,keySession
   const level={master:.9,voice:1,piano:.75,effects:.6,music:0,...levels}
-  let ac,out,bus={},started=false,rack,schedule,backRack,effectRack,last={},seen=null,heard=null,back=null,noise
+  let ac,out,bus={},started=false,rack,schedule,backRack,effectRack,last={},seen=null,heard=null,back=null,noise,world,roomLevel,duck
   function start(){
     if(started){ac.resume();return}
     started=true
     ac=new AudioContext({latencyHint:'interactive'})
     const limit=limiter(ac)
     out=ac.createGain();out.connect(limit)
-    for(const k of ['voice','piano','effects','music']){bus[k]=ac.createGain();bus[k].connect(out)}
-    rack=instruments(ac,bus.piano);schedule=transport(ac,rack)
-    const room=roomSend(ac,out)
-    for(const k of ['piano','effects','music'])bus[k].connect(room)
-    noise=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noise.getChannelData(0);let b=0
-    for(let i=0;i<d.length;i++){b=.97*b+.03*(Math.random()*2-1);d[i]=b*7+(Math.random()*2-1)*.12}
+    duck=ac.createGain();duck.connect(out)
+    bus.duck=on=>duck.gain.setTargetAtTime(on?.36:1,ac.currentTime,on?.018:.28)
+    for(const k of ['voice','piano','effects','music']){
+      bus[k]=ac.createGain();bus[k].connect(k==='voice'?out:duck)
+    }
+    const room=roomSend(ac,duck)
+    roomLevel=ac.createGain();roomLevel.connect(room)
+    for(const k of ['piano','effects','music'])bus[k].connect(roomLevel)
+    noise=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate);const d=noise.getChannelData(0);let b=0
+    for(let i=0;i<d.length;i++){
+      b=.97*b+.03*(Math.random()*2-1)
+      d[i]=(b*4+(Math.random()*2-1)*.39)*Math.min(1,i/80,(d.length-i)/80)
+    }
+    world=createWorld(ac,bus.effects,bus.piano,noise)
+    rack=instruments(ac,world.input);schedule=transport(ac,rack)
     apply()
   }
   function apply(){
     if(!ac)return
     out.gain.setTargetAtTime(level.master,ac.currentTime,.05)
-    for(const k in bus)bus[k].gain.setTargetAtTime(level[k],ac.currentTime,.08)
+    for(const k of ['voice','piano','effects','music'])bus[k].gain.setTargetAtTime(level[k],ac.currentTime,.08)
   }
   function live(midi,velocity,instrument='piano',options={}){
     if(velocity&&(!started||ac.state!=='running'))start()
@@ -60,36 +70,34 @@ export function createSound(key,levels={}){
   // Short synthesised sounds for everything that happens on the land.
   function tap(freq,to,length,gain,type='sine'){const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+length);o.connect(g);g.connect(bus.effects);o.start(t);o.stop(t+length+.02)}
   const effects={
+    phone:v=>{tap(142,92,.17,.17,'triangle');tap(1100,1420,v===2?.52:.17,.09)},
     material:d=>strike(ac,bus.effects,d),
     note:v=>note(ac.currentTime+.01,v&&typeof v==='object'?v:54+(Number(v)||12),.35,.6,bus.effects),pop:()=>{tap(520,130,.09,.4,'triangle');hush(1800,1,.05,.3)},bubble:()=>tap(420,980,.11,.1),splash:()=>hush(1500,.5,.35,.12),
     burst:()=>{tap(150,38,.7,.5);hush(900,.4,1.5,.5,'lowpass',180);setTimeout(()=>hush(5200,.5,.8,.14),160)},cheer:()=>{chime([72,76,79,84],.08);hush(1300,.4,1.6,.16,'bandpass',900)},clap:()=>hush(1700,.8,.09,.9),
-    kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},place:family=>{
-      if(family==='glass'||family==='metal'){tap(family==='glass'?1490:950,740,.18,.13);hush(3600,2,.04,.11)}
-      else if(['stone','brick','concrete'].includes(family)){tap(155,62,.11,.28);hush(1250,1,.1,.21)}
-      else if(family==='fabric'||family==='nature')hush(850,.7,.14,.14)
-      else tap(330+Math.random()*120,170,.07,.22,'triangle')
-    },dig:family=>hush(family==='metal'?2800:family==='wood'?1100:700,.8,.11,.4),thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
+    kick:()=>{tap(170,60,.12,.6);hush(700,1,.05,.3)},thump:()=>{tap(120,70,.11,.4,'square');hush(500,1,.06,.2)},boing:()=>tap(160,520,.24,.24)
   }
   const chime=(notes,gap=.11)=>notes.forEach((m,i)=>note(ac.currentTime+.02+i*gap,m,.3,.5,bus.effects,true))
-  const {speech,mouth}=createVoice(key,level,()=>ac,bus)
-  function rain(on){
-    if(on&&!last.rain){
-      const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();src.buffer=noise;src.loop=true;f.type='lowpass';f.frequency.value=1500
-      g.gain.value=0;g.gain.setTargetAtTime(.11,ac.currentTime,1.5);src.connect(f);f.connect(g);g.connect(bus.effects);src.start();last.rain={src,g}
-    }else if(!on&&last.rain){const r=last.rain;last.rain=null;r.g.gain.setTargetAtTime(0,ac.currentTime,1);r.src.stop(ac.currentTime+5)}
-  }
+  const voice=createVoice(key,level,()=>ac,bus)
+  function mouth(name,camera){world?.move(camera);return voice.mouth(name,camera)}
+  const phoneNotes=createVoice(key,level,()=>ac,bus)
   // Call once per animation frame with the current state.
   let lastTone=-1
   const horns=new Map()
   function update(s){
-    speech(s)
+    voice.speech(s)
+    const noteClip=s.phoneClip
+    if(noteClip)phoneNotes.speech({...s,caption:{...noteClip,key:noteClip.id,until:noteClip.at+60}})
     if(!started||ac.state!=='running'||!s.people)return
+    world.update(s)
+    const reflect=world.inside()?1:.1
+    if(roomLevel.target!==reflect){roomLevel.gain.setTargetAtTime(reflect,ac.currentTime,.15);roomLevel.target=reflect}
     for(const [id,t] of Object.entries(s.gear||{}))if(t.horn!=null&&t.horn!==horns.get(id)&&Math.abs(s.time-t.horn)<.4){
       horns.set(id,t.horn);for(const f of [377,471])tap(f,f*.986,.42,.054,'sawtooth')
     }
     for(const [at,hz,d] of s.monitor?.tones||[])if(!s.paused&&at>lastTone&&Math.abs(s.time-at)<.4){tap(hz,hz,d,.085);lastTone=at}
     const now=ac.currentTime,playing=schedule(s,pace(s),outputTime(ac))
-    if(s.session!==keySession){keySession=s.session;keySerial=0;rack.silence()}
+    if(s.session!==keySession){keySession=s.session;keySerial=0;seen=heard=null;rack.silence()}
+    if(s.paused)rack.silence()
     const eventsIn=s.musicKeys
     if(eventsIn?.length&&eventsIn.at(-1).id>keySerial){
       for(const e of eventsIn)if(e.id>keySerial){
@@ -104,8 +112,8 @@ export function createSound(key,levels={}){
       if(back.i>=back.notes.length&&back.done===Infinity)back.done=now+3
     }else back=null
     const events=s.events||[],newest=events.at(-1)?.id||0
-    if(seen===null){seen=newest;last={done:s.plot?.done,score:s.score?.at};return}
-    for(const e of events)if(e.id>seen){
+    if(seen===null){seen=newest;heard=s.shots?.at(-1)?.id||0;last={done:s.plot?.done,score:s.score?.at};return}
+    for(const e of events)if(!s.paused&&e.id>seen){
       if(e.kind==='world')chime([67,71,74,79])
       if(e.kind==='gallery')chime([72,76],.14)
       if(e.kind==='thanks')chime([76,79,83,88],.09)
@@ -113,9 +121,9 @@ export function createSound(key,levels={}){
     }
     seen=newest
     const shots=s.shots||[],latest=shots.at(-1)?.id||0
-    if(heard===null)heard=latest
-    for(const q of shots.filter(q=>q.id>heard).slice(-6))effects[q.kind]?.(q.value)
+    for(const q of shots.filter(q=>q.id>heard).slice(-8))if(!s.paused&&!world.shot(q))effects[q.kind]?.(q.value)
     heard=Math.max(heard,latest)
+    if(s.paused)return
     if(s.plot?.done!==last.done){if(s.plot?.done>(last.done||0))click();last.done=s.plot?.done}
     if(s.score?.at!==last.score){last.score=s.score?.at;hush(5200,.9,.34,.5,'bandpass',1800)}
     for(const [n,p] of Object.entries(s.people)){
@@ -123,7 +131,7 @@ export function createSound(key,levels={}){
       if(op==='highfive')setTimeout(()=>hush(1700,.8,.09,1),760)
       if(op==='water')hush(2600,.6,1.6,.13)
     }
-    rain(s.sky?.weather==='rain')
+
   }
   return studio={start,update,mouth,live,allOff(){rack?.silence()},set(k,v){level[k]=v;apply()},get running(){return ac?.state==='running'},level}
 }

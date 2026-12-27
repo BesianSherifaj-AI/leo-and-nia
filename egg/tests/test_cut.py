@@ -73,6 +73,13 @@ class CutTest(unittest.TestCase):
             self.think("phrase",draft,"stop")
             self.assertEqual([p["bars"] for p in self.pieces],[1,2] if action in ("play","studio") else [])
 
+    def test_streamed_music_keeps_performance_and_route(self):
+        options=dict(action="studio",bar=2,swing=.7,tempo=84,touch=.6,device="radio",radio="room")
+        self.think("phrase",json.dumps(dict(**options,abc="K:C\nZ | E8 |",then="finished")),"stop")
+        self.assertTrue(self.pieces)
+        for k,v in options.items():
+            self.assertEqual(self.pieces[-1]["score"][k],v)
+
     def test_layered_performance_waits_for_the_accompaniment(self):
         abc="K:C\nV:a instrument=piano\nC8 |\nV:b instrument=bass\nC,8 |\nV:a\nz8 |"
         self.think("phrase",json.dumps(dict(action="studio",abc=abc,then="finished")),"stop")
