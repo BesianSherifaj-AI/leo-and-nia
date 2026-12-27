@@ -80,6 +80,8 @@ async function trial(id){
     const {startRoads}=await web('vehicle')
     s.open=true;startRoads(s);Object.assign(s.people[n],{x:2.1,z:30,yaw:-Math.PI/2})
   }
+  const {connectComputer}=await web('deskdevices'),{control}=await web('workshop')
+  connectComputer({control})
   const life=createLife(s,{model:()=>({ready:true,room:opt.room,slots:1,sees:['drawing','eyes','own'].includes(kind)&&opt.sees,label:opt.model}),ready:()=>true,demo:()=>false,
     brain:(kind,c,first)=>new Promise((resolve,reject)=>requests.push({kind,c:structuredClone(c),first,resolve,reject})),
     picture:lines=>lines,eyes:(who,scope,req)=>kind==='eyes'&&who===n&&req?opticsPacket(s,i,req,calls.length):null,engaged:()=>false,changed(){}})

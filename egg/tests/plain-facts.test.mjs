@@ -26,6 +26,8 @@ import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
 import {runDevices,setControl} from '../web/circuits.js'
 import {compile} from '../web/agent.js'
+import {recipeLine} from '../web/substances.js'
+import {runComputer} from '../web/deskprogram.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
 
@@ -174,18 +176,18 @@ test('a part that was left out is named once at the end, and again in the result
 })
 
 // Leo's own turns at the computer, answered by a fixed list of commands.
-async function session(commands,task='Make a game'){
+async function session(commands,task='Make a game',adjust){
   const s=createWorld(),seen=[]
   s.settings={auto:false,manner:'order'}
   const life=createLife(s,{brain:async(kind,c)=>{
       if(kind!=='code')return {mode:'pass'}
       seen.push(structuredClone(c))
-      return {program:'',say:'',think:'',...(commands[seen.length-1]||{do:'leave'})}
+      const r={program:'',say:'',think:'',...structuredClone(commands[seen.length-1]||{do:'leave'})};adjust?.(r,s);return r
     },ready:()=>true,demo:()=>false,eyes:()=>null,picture:()=>null,model:()=>({ready:true,room:48000,sees:false}),
     random:()=>.4,engaged:()=>false,changed(){},speak(){}})
   life.order('Leo',{text:task,steps:[{do:'start',activity:'computer',idea:task}],fin:false})
   for(let i=0;i<6000&&seen.length<=commands.length;i++){tick(s,.05);life.step();await null;await null}
-  return seen.slice(1).map(c=>[c.app,c.done.at(-1),c.done,c.computer?.seated])
+  return seen.slice(1).map(c=>[c.app,c.done.at(-1),c.done,c.computer?.seated,s])
 }
 test('a program that runs, stops or answers a key says so, and never both',async()=>{
   const game='screen.size(320,180)\ndef frame(dt):\n    screen.clear("navy")\n    screen.circle(80 if key("left") else 160,90,8,"gold")'
@@ -393,7 +395,7 @@ test('set with a lever and a number moves it, also with test behind it',()=>{
   s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
   for(const text of ['set l 1','set l 1; test','set l 1\ntest'])
     assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text}]}}).action,{op:'control',thing:'t1',part:'l',value:1},text)
-  assert.throws(()=>sheet(lines('set l 1'),null,{},[]),/set ID KEY NUMBER[^]*set l 1, while you hold/)
+  assert.throws(()=>sheet(lines('set l 1'),null,{},[]),/set ID KEY NUMBER[^]*set t1\.l 1, with the number of that machine/)
 })
 test('remove takes the material first like fill, and only that material goes',()=>{
   const s=createWorld()
@@ -649,7 +651,7 @@ test('a valve without a wire is closed by hand, and the sprinkler stops',()=>{
   const t={...r.job.thing,id:'t1',x:p.x+1,y:0,z:p.z+1,yaw:0,by:'Leo',done:r.job.thing.parts.length};s.things.push(t)
   const facts=()=>{for(let i=0;i<12;i++)tick(s,.05);return machineFacts(t.parts,s.work.devices.t1.signals).join(', ')}
   assert.match(facts(),/valve valve open, 0\.028 litres a second flow through, spr sprinkler gives 0\.028 litres/)
-  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\): own steps, control, thing t1, part valve, value 0/)
+  assert.match(untouched(t),/valve has a handle of its own, now at 1 \(0 closed, 1 open\): set t1\.valve 0 here in the workshop, or own steps, control, thing t1, part valve, value 0/)
   const j=compile(s,'Leo',{do:'control',thing:'t1',part:'valve',value:0});assert.ok(j.ops.length,JSON.stringify(j))
   enqueue(s,'Leo',j.ops);for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05)
   assert.ok(s.minds.Leo.result.ok,JSON.stringify(s.minds.Leo.result))
@@ -720,7 +722,7 @@ test('help in the workshop lists every part and explains one, a loose lever is c
   for(const kind of Object.keys(machineParts)){assert.ok(all.includes(' '+kind),kind);assert.doesNotMatch(partHelp(kind),/undefined|NaN/)}
   for(const t of ['ops','list kinds','help devices','?'])assert.equal(openApp(s,'Leo','workshop',t),all,t)
   assert.match(openApp(s,'Leo','workshop','help sprinkler'),/^sprinkler ·.*0\.028 litres a second.*inlet \(water in\)\. Needs no power/)
-  assert.match(openApp(s,'Leo','workshop','help valve'),/Has a hand handle, 0 closed, 1 open\. It is moved on the built machine: set ID NUMBER here while you hold it.*Settings: set ID open NUMBER/)
+  assert.match(openApp(s,'Leo','workshop','help valve'),/Has a hand handle, 0 closed, 1 open\. It is moved on the built machine: set MACHINE\.ID NUMBER here.*Settings: set ID open NUMBER/)
   assert.match(openApp(s,'Leo','workshop','help rocket'),/^No part is called rocket\./)
   const thing=links=>({id:'t1',parts:[{id:'m',kind:'motor'},{id:'l',kind:'lever'}],links})
   assert.match(untouched(thing([])),/l is wired to no other part, so moving it does nothing yet\..*wire l\.out m\.in; test; save; build/)
@@ -753,7 +755,7 @@ test('several helps come at once, and a machine in the hand tells its short leve
   assert.equal(workshopHelp('help lever; add l lever'),undefined)
   const t={id:'t1',v:2,name:'cart',what:'',size:'hand',by:'Leo',done:3,parts:[{id:'fr',kind:'frame',at:[0,0,0],rot:[0,0,0]},{id:'l',kind:'lever',at:[0,.1,0],rot:[0,0,0]},{id:'m',kind:'motor',at:[0,-.1,0],rot:[0,0,0]}],links:[{a:'l.out',b:'m.in'}]}
   s.things.push(t);s.items.t1={x:p.x,y:.9,z:p.z};p.held='t1'
-  const told=untouched(t,true),short=/To try it: (set \S+ \S+) here in the workshop, or own steps, control/.exec(told)?.[1];assert.equal(short,'set t1.l 1')
+  const told=untouched(t),short=/To try it: (set \S+ \S+) here in the workshop, or own steps, control/.exec(told)?.[1];assert.equal(short,'set t1.l 1')
   assert.deepEqual(makerInput(s,'Leo',{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:short}]}}).action,{op:'control',thing:'t1',part:'l',value:1})
 })
 test('clearing what is empty already is told with its place, a full box is not',()=>{
@@ -817,4 +819,31 @@ test('a free axle comes to wheels that a motor holds, and a face is read in more
 test('the view from the south says which side is nearest',()=>{
   const s=createWorld(),site={id:9,x:-24,z:52,w:40,d:40};put(s,site.x+4,0,site.z+4,['stone',0,0,'Leo'])
   assert.match(runProgram(s,'Leo','see(3,0,1,6,2,12)',{site}).out,/z 12 \(south, nearest\) to 1 \(north\)/)
+})
+test('a lever line written like a sheet moves the real lever, also on a machine that stands on the floor',async()=>{
+  const car=name=>'new assembly '+name+'; add f frame; add b battery on f top; add m motor on f bottom; add w wheel on m.shaft; add lv lever on f top 0.05 0; power b m; wire lv.out m.in; test; save; build'
+  const go=text=>({do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text}]}})
+  const steps=[{do:'open app',name:'workshop'},go(car('one')),go('set lv 1; test; save; build'),go(car('two')),go('set t2.lv 1')]
+  const got=await session(steps,'Build a car and drive it',(r,s)=>{if(r.workshop)r.workshop.rev=s.work?.drafts?.Leo?.rev||0})
+  const s=got.at(-1)[4],at=id=>s.work.devices[id]?.controls?.lv
+  assert.equal(s.things.length,2,got.map(g=>g[1]).join('\n'))
+  assert.match(got[2][1],/Measured t1:.*lv lever at 1/)
+  assert.equal(at('t1'),1);assert.equal(at('t2'),1,got.at(-1)[1])
+  assert.match(got[4][1],/Measured t2:.*lv lever at 1/)
+})
+test('a material is mixed at the workshop desk, in JSON or in plain words',async()=>{
+  const go=text=>({do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text}]}})
+  const got=await session([{do:'open app',name:'workshop'},go('help material'),go('material save sunmetal base copper treat alloy other tin amount .12'),go('material {"action":"sample","base":"sunmetal"}'),go('material save dream base cloud')],'Mix a material',(r,s)=>{if(r.workshop)r.workshop.rev=s.work?.drafts?.Leo?.rev||0})
+  const s=got.at(-1)[4],own=Object.values(s.materials||{})
+  assert.match(got[0][1],/help material mixes a material/);assert.match(got[1][1],/A material of your own is one line here: material save NAME base/)
+  assert.equal(own.length,1,got.map(g=>g[1]).join('\n'));assert.equal(own[0].by,'Leo');assert.match(own[0].process,/88% copper, bronze/);assert.match(got[4][1],/Unknown base material\. The recipe \{"action":"list"\} names them all/)
+  assert.equal(s.materialSample?.by,'Leo');assert.match(got[2][1],/sunmetal/i)
+  assert.deepEqual(recipeLine('material save "deep sea" base glass color #113355 rough .2'),{action:'save',name:'deep sea',base:'glass',color:'#113355',rough:.2})
+  assert.match(recipeLine('material save x shine 3').error,/"shine" is no field/);assert.equal(recipeLine('materials are nice'),undefined)
+})
+test('radio parts, a pin set by hand and a sheet word in Python get an answer that fits',()=>{
+  const radio='new assembly radio; add f frame; add b battery on f top; add tx transmitter on f top 0.05 0; add rx receiver on f bottom; add m motor on f bottom 0.06 0; power b tx rx m; '
+  assert.throws(()=>sheet(lines(radio+'wire tx.out rx.in')),/sends what arrives at its in by radio, to every receiver on the same channel, so no wire joins the two/)
+  assert.throws(()=>sheet(lines(radio+'wire rx.out m.in; set m.in 1')),/m\.in is a pin and gets its value from a wire/)
+  assert.match(runComputer(createWorld(),'Leo','print(stand("v",1))').error,/stand is a line of a workshop sheet, not of Python/)
 })

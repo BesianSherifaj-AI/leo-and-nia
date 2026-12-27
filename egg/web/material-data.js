@@ -354,7 +354,7 @@ export function substance(input,s){
   if(typeof input==='string')return structuredClone(lookup(input,s)??library.get('plaster'))
   if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Choose a material or a recipe.')
   const source=lookup(input.base??input.id??'plaster',s)
-  if(!source)throw Error('Unknown base material.')
+  if(!source)throw Error('Unknown base material. The recipe {"action":"list"} names them all.')
   const d=structuredClone(source)
   if(input.name!=null){
     d.name=String(input.name).trim()

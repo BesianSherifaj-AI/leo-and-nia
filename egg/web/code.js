@@ -16,6 +16,7 @@ function fail(kind,message,line,hint) {
 }
 // Only quote names the interpreter can actually resolve. One insertion,
 // deletion, substitution or transposition is enough to suggest a spelling.
+const sheetWords=new Set(['stand','wire','fit','power','mount'])
 function nearby(name,sources,visible) {
   if (!isStr(name)||name.length<2||name.length>64||blocked.has(name)) return
   let checked=0
@@ -1973,6 +1974,7 @@ class Machine {
         try { (this.frame?.env||this.global).get(key); return true }
         catch { return false }
       })
+      if (!err.hint&&sheetWords.has(err.missing)) err.hint=err.missing+' is a line of a workshop sheet, not of Python. There it is written without brackets, for example: stand v 1'
       // The same exception passes through enclosing scopes as it unwinds.
       // Only the scope of the failed lookup can report available names.
       delete err.missing

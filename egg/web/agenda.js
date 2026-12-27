@@ -731,8 +731,9 @@ function compute(s,n,a,r){
   if(input?.message){if(input.error)a.computerError=input.message;a.log.push(input.message);return}
   if(input?.action){
     const op=input.action
-    a.job={text:'control '+op.thing+'.'+op.part,ops:[op],control:op.thing}
-    return act([op])
+    const ops=input.walk&&down(s.people[n])?[{op:'stand'},op]:[op]
+    a.job=op.op==='control'?{text:'control '+op.thing+'.'+op.part,ops,control:op.thing}:{text:op.op,ops}
+    return act(ops)
   }
   if(input?.request)r=input.request
   else if(r.program&&r.do!=='workshop'&&r.do!=='edit lines'&&isSheet(r.program))r=sheetRequest(s,n,r.program,r.do)

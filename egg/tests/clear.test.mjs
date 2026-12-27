@@ -52,7 +52,7 @@ test('a new machine tells that its lever was not moved yet, and moving it lights
   const list=ops.ops||ops,parts=list.filter(o=>o.op==='add').map(({op,...p})=>p),links=list.filter(o=>o.op==='connect').map(({a,b})=>({a,b}))
   const s=createWorld(),t={v:2,id:'t1',name:'Chain',what:'',size:'table',parts,links,does:[],by:'Leo',at:0,on:false,done:parts.length,big:0,x:0,y:0,z:0,yaw:0,speedMps:0}
   s.things=[t];s.thingRev=(s.thingRev||0)+1
-  assert.match(untouched(t),/lever is still at 0 until moved\. To try it: own steps, control, thing t1, part lever, value 1/)
+  assert.match(untouched(t),/lever is still at 0 until moved\. To try it: set t1\.lever 1 here in the workshop, or own steps, control, thing t1, part lever, value 1/)
   assert.equal(untouched({...t,parts:parts.filter(p=>p.kind!=='lever')}),'')
   const lit=()=>{for(let i=0;i<30;i++){s.time+=.1;runDevices(s,.1)}return s.work.devices.t1.signals.lamp.lit}
   assert.equal(lit(),0);assert.equal(darkness(t,'lamp',s.work.devices.t1.signals.lamp),'it has power, lever.out gives 0')

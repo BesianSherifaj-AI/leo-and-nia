@@ -3,7 +3,10 @@ import {availableControls,sheetRequest,gear} from './workshop.js'
 import {machineFacts} from './machineFacts.js'
 import {isSheet} from './sheet.js'
 import {workshopHelp} from './workshopHelp.js'
+import {controls,sticks} from './machineKit.js'
+import {handled} from './circuits.js'
 import {placeCommand} from './plans.js'
+import {recipeLine} from './substances.js'
 const plan=/^(?:room|tower|wall|hollow|floor|foundation|roof|gable|flat|pyramid|dome|door|window|stairs|column|arch|bridge|fence|path|street|tree|level|box)\s+[-+.0-9]/i
 const python=/^(?:print|shape|fill|clear|place|see|cell|range|screen\.\w+)\s*\(|^(?:def|for|import)\s+\w+/
 export function makerInput(s,n,r){
@@ -16,29 +19,44 @@ export function makerInput(s,n,r){
   if(explicit)return {action:op}
   if(op&&!fromSheet)return
   if(fromSheet&&workshopHelp(text))return {request:{do:'open app',name:'workshop',program:text}}
+  const recipe=recipeLine(text)
+  if(recipe?.error)return {error:true,message:recipe.error}
+  if(recipe)return {action:{op:'material',recipe}}
   if(fromSheet&&python.test(text))return {request:{do:'run',program:text}}
   if(plan.test(text)&&text.split(/[\n;]|\s+\/\s+/).filter(t=>t.trim()).every(t=>plan.test(t.trim()))){
     const result=placeCommand(s,n,{op:'check',name:'Unsaved plan',source:text.replace(/\s+\/\s+/g,';')})
     return {message:'Editor check only. '+result.text,error:!result.ok}
   }
   if(!op&&isSheet(text))return {request:sheetRequest(s,n,text,r.do)}
-  const match=/^(?:set\s+)?(?:([\w-]+)\.)?([A-Za-z][\w-]*)(?:[.\s]+(?:open|in|out|value|position|to))?(?:\s*=\s*|\s+)(on|off|[-+]?(?:\d*\.?\d+))\s*(?:[;\n]\s*test\s*)?;?$/i.exec(text)
+  const match=/^(?:set\s+)?(?:([\w-]+)\.)?([A-Za-z][\w-]*)(?:[.\s]+(?:open|in|out|value|position|to))?(?:\s*=\s*|\s+)(on|off|[-+]?(?:\d*\.?\d+))((?:\s*[;\n]\s*(?:test|stand|save|build))*)\s*;?$/i.exec(text)
   if(!match||r.do==='build it')return
-  let [,thing,part,raw]=match
+  let [,thing,part,raw,rest]=match
   const reach=availableControls(s,n)
   // "v.open 0" names the part and its opening, not a machine v.
   if(thing&&/^(?:open|in|out|value|position)$/i.test(part)&&!reach.some(c=>c.thing===thing)&&reach.some(c=>c.part===thing)){part=thing;thing=undefined}
-  const candidates=reach.filter(c=>(!thing||thing===c.thing)&&part===c.part)
+  let candidates=reach.filter(c=>(!thing||thing===c.thing)&&part===c.part),walk=false
+  if(!candidates.length&&(fromSheet||thing||s.desk?.app==='workshop')){
+    // It stands somewhere in the world. Whoever wants to move it gets up and goes there.
+    candidates=standing(s,n).filter(c=>(!thing||thing===c.thing)&&part===c.part);walk=candidates.length>0
+  }
+  // "set v open 0; save" can be a plan. A lever or button has no place in one, so it is the real one.
+  if(/save|build/i.test(rest)&&candidates.some(c=>!controls.has(c.kind)))return
   if(candidates.length>1)return {error:true,message:'Which control? '+candidates.map(c=>c.thing+'.'+part).join(' or ')+'.'}
   if(!candidates.length){
     if(!s.things.some(t=>(!thing||t.id===thing)&&t.parts?.some(p=>p.id===part)))return
     if(!thing&&!op&&s.desk?.app!=='workshop')return
-    return {error:true,message:'No reachable control '+(thing?thing+'.':'')+part+'. Hold it or touch within 0.16 m.'}
+    return {error:true,message:'No control '+(thing?thing+'.':'')+part+' that a hand can reach now.'}
   }
   if(!fromSheet&&!thing&&text.includes('=')&&s.desk?.app!=='workshop'&&!/^(?:set\s+)|(?:on|off)$/i.test(text))
     return {error:true,message:'Python assignment or hand control? Use run with a Python expression, or set '+candidates[0].thing+'.'+part+' '+raw+'.'}
   const value=/^(on|off)$/i.test(raw)?Number(/^on$/i.test(raw)):Number(raw)
-  return {action:{op:'control',thing:candidates[0].thing,part,value}}
+  return {action:{op:'control',thing:candidates[0].thing,part,value},...(walk?{walk}:{})}
+}
+// Controls of finished machines that nobody else holds and that are not in this person's own hands.
+function standing(s,n){
+  const busy=new Set(Object.values(s.people).flatMap(p=>[p.held,p.heldLeft]).filter(Boolean))
+  return (s.things||[]).filter(t=>t.parts?.length&&!(t.done<t.parts.length)&&!busy.has(t.id)&&!s.items?.[t.id]?.hidden)
+    .flatMap(t=>t.parts.filter(p=>handled(t,p)&&!sticks.has(p.kind)).map(p=>({thing:t.id,part:p.id,kind:p.kind})))
 }
 // What a thing with wheels does as a whole, measured where it is.
 function ride(s,t){

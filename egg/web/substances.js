@@ -9,7 +9,7 @@ export function surface(T,id,s) {
   const d=typeof id==='object'&&id?.texture&&id?.base?id:substance(id,s)
   return material(d)
 }
-const help='Recipe JSON. action list (optional group), sample, tap with name, save with name, or give with name and to. '+
+export const materialHelp='Recipe JSON. action list (optional group), sample, tap with name, save with name, or give with name and to. '+
   'Choose base e.g. oak, jade, clay, copper. color and ink #rrggbb, rough/metal/clear/coat/sheen/iris 0–1, glow 0–8, bumps 0–3, grain degrees, scale metres. '+
   'pattern stripes/checks/dots/rings/twill or sin(3*x+2*y), drawing up to 32 rows of dots and #, layers up to 3 {color,amount}. '+
   'treat polish/sand/glaze/lacquer/rust/burn/dye/alloy, amount 0–1, other dye colour or metal. Use saved names in builds. Empty means no change.'
@@ -92,12 +92,12 @@ export function makeRecipe(s,spec){
 }
 export function materialCommand(s,who,cmd){
   try{
-    if(cmd==='help')return {ok:true,text:help}
+    if(cmd==='help')return {ok:true,text:materialHelp}
     if(cmd==='')return {ok:true,text:'No changes.'}
     if(typeof cmd==='string')cmd=JSON.parse(cmd)
     if(!cmd||typeof cmd!=='object')throw Error('Choose list, sample, save or give.')
     const {action='sample',name,base}=cmd
-    if(action==='help')return {ok:true,text:help}
+    if(action==='help')return {ok:true,text:materialHelp}
     if(action==='tap'){
       const d=lookup(name||base,s)
       if(!d||!s.grid?.shots)throw Error('Choose a sample on the workshop rack.')
@@ -137,4 +137,24 @@ export function materialCommand(s,who,cmd){
 export function mass(id,cubicMetres,s){
   if(!Number.isFinite(cubicMetres)||cubicMetres<0||!lookup(id,s))throw Error('Use a known material and a volume in cubic metres.')
   return substance(id,s).density*cubicMetres
+}
+// "material {json}" or "material save NAME base oak treat lacquer amount .4" on one line of the desk.
+const recipeWords=new Set(['action','group','name','base','color','ink','metal','rough','clear','coat','sheen','iris','glow','bumps','grain','scale','pattern','treat','amount','other','to'])
+export function recipeLine(text){
+  const m=/^(?:material|recipe)\s*[:=]?\s+([^]+?)\s*;?$/i.exec(String(text).trim())
+  if(!m)return
+  if(m[1][0]==='{'){
+    try{return JSON.parse(m[1])}catch(e){return {error:'This recipe is not whole JSON: '+e.message}}
+  }
+  const words=[...m[1].matchAll(/"([^"]*)"|'([^']*)'|([^\s,;=:]+)/g)].map(q=>q[1]??q[2]??q[3]),out={}
+  if(/^(?:list|sample|tap|save|give)$/i.test(words[0])){
+    out.action=words.shift().toLowerCase()
+    if(words.length&&!recipeWords.has(words[0].toLowerCase()))out[out.action==='list'?'group':out.action==='sample'?'base':'name']=words.shift()
+  }
+  while(words.length){
+    const key=words.shift().toLowerCase(),value=words.shift()
+    if(!recipeWords.has(key)||value===undefined)return {error:'"'+key+'" is no field of a recipe, or has no value. '+materialHelp}
+    out[key]=/^[-+]?\d*\.?\d+$/.test(value)&&!['name','base','color','ink','to'].includes(key)?Number(value):value
+  }
+  return Object.keys(out).length?out:undefined
 }

@@ -139,7 +139,9 @@ export function sheet(rows,initial,shelf={},notices=[]){
   function pin(name){
     const [id,key,...extra]=name.split('.'),p=find(id),ports=partSpec(p).ports
     if(!key)throw Error('Which pin on '+id+'? '+Object.keys(ports).map(k=>id+'.'+k).join(' or ')+'.')
-    if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', '))
+    if(extra.length||!Object.hasOwn(ports,key))throw Error('No pin '+name+' on '+p.kind+'. Pins: '+Object.keys(ports).join(', ')+(
+      p.kind==='transmitter'?'. A transmitter sends what arrives at its in by radio, to every receiver on the same channel, so no wire joins the two':
+      p.kind==='receiver'?'. A receiver gives at its out what a transmitter on the same channel sends, so no wire joins the two':''))
     return ports[key]
   }
   // Two parts that already turn on one shaft need no second joint. A gear or belt changes the speed, so it ends the shaft.
@@ -489,7 +491,9 @@ export function sheet(rows,initial,shelf={},notices=[]){
           notices.push(line+' was left out: '+id+' is moved on the built machine, there it starts at 0. To try the design with it: stand '+id+' '+tokens.at(-1)+'.')
           continue
         }
-        if(!p&&tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set tank fill 0.5. The lever or button of a built machine is moved on its own: set '+id+' '+tokens[1]+', while you hold that machine.')
+        const port=!p&&tokens.length===2&&id.includes('.')&&parts.get(id.split('.')[0])
+        if(port&&partSpec(port).ports[id.split('.')[1]]?.type==='signal'&&partSpec(port).ports[id.split('.')[1]].dir==='in')throw Error(id+' is a pin and gets its value from a wire: wire OTHER.out '+id+'. For always on, wire BATTERY.plus '+id+'.')
+        if(!p&&tokens.length===2)throw Error('In a design it is set ID KEY NUMBER, for example set tank fill 0.5. The lever or button of a built machine is moved by a line of its own: set t1.'+id+' '+tokens[1]+', with the number of that machine.')
         if(p&&!settingsOf(p.kind).includes(tokens[1]))throw Error(id+' is a '+p.kind+'. In a design it is set '+id+' KEY NUMBER, and its keys are '+settingsOf(p.kind).join(', ')+'.')
         ops.push({op,id:word(),key:word(),value:num(word())})
       }

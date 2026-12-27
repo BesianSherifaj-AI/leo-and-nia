@@ -1,6 +1,7 @@
 // What the workshop answers to "help", taken from the parts themselves.
 import {parts,partSpec,settingsOf} from './circuits.js'
 import {controls,sources,sticks} from './machineKit.js'
+import {materialHelp,catalogueIds} from './substances.js'
 
 const asks=/^(?:(?:list|show|all|available)\s+)?(help|man|tools?|docs?|ops|operations|actions?|commands?|api|kinds?|parts?|components?|devices?|library|catalogue|catalog|list|\?)(?:\s+([\w ,.-]{1,60}))?$/i
 const filler=/\b(?:about|all|kinds?|of|on|for|the|parts?|devices?|components?|tools?|workshop|assembly|sheet|commands?|list)\b/gi
@@ -39,7 +40,7 @@ export function partHelp(kind){
     +joining(d.ports,sources.has(kind)||controls.has(kind))
     +(sticks.has(kind)?'Moved by hand on the built machine, with control among your own steps. stand ID X Y tries it on the design. ':
       controls.has(kind)||['valve','tap'].includes(kind)?(controls.has(kind)?'Moved by hand':'Has a hand handle, 0 closed, 1 open. It is moved')
-      +' on the built machine: set ID NUMBER here while you hold it, or control among your own steps. stand ID NUMBER tries it on the design. ':'')
+      +' on the built machine: set MACHINE.ID NUMBER here, or control among your own steps. stand ID NUMBER tries it on the design. ':'')
     +(keys.length?'Settings: '+keys.map(k=>'set ID '+k+' NUMBER').join(', ')+'.':'')
 }
 export function workshopHelp(text){
@@ -51,7 +52,9 @@ export function workshopHelp(text){
   const about=(m[2]||'').replace(filler,' ').replace(/[,.]/g,' ').trim().split(/\s+/).filter(Boolean)
   const known=[...new Set((kindOf(about.join(''))?[about.join('')]:about).map(kindOf).filter(Boolean))].slice(0,4)
   if(known.length)return known.map(partHelp).join('\n')
+  if(about.some(w=>/^(?:materials?|alloys?|recipes?|substances?|finish(?:es)?)$/i.test(w)||catalogueIds.includes(w.toLowerCase())))
+    return 'A material of your own is one line here: material save NAME base oak treat lacquer amount .4, or material {recipe JSON}. '+materialHelp
   return (about.length?'No part is called '+about.join(' ')+'. ':'')
     +'A sheet has one command per line or between ; signs. new assembly NAME · add ID KIND on OTHER_ID top (or bottom, left, right, front, back) · fit A.shaft B.shaft or A.outlet B.inlet · power BATTERY_ID ID ID · wire A.out B.in · set ID KEY NUMBER · stand [ID NUMBER] runs it for one second as a private test · test checks the connections · save · build.\n'
-    +'Kinds: '+Object.keys(parts).join(' ')+'.\nhelp KIND tells its sockets, power and settings.'
+    +'Kinds: '+Object.keys(parts).join(' ')+'.\nhelp KIND tells its sockets, power and settings. help material tells how a material is mixed.'
 }
