@@ -29,17 +29,21 @@ def portrait(who,head,joints):
         arc[[7,22]]=0
         roll=np.array([1,1,1,1,.95,.83,.59,.31,.08])[:,None]
         move=np.zeros((*loop.shape,3))
-        move[:,:,1]=arc*roll*np.where(up,.33 if leo else .83,-.14 if leo else -.48)
+        move[:,:,1]=arc*roll*np.where(up,.05 if leo else .21,.08 if leo else -.18)
         move[:,:,0]=sign*(u-.42)*roll*(.39 if leo else .42)
         # Give the outer third a soft upsweep. Roll the edge along the globe.
-        move[:,:,1]+=roll*fade(u,.57,1)*(.46 if leo else .41)
+        move[:,:,1]+=roll*fade(u,.57,1)*(.91 if leo else 1.06)
         move[:,:,2]=-arc*roll*np.where(up,.08 if leo else .28,.07 if leo else .18)
         move[:,:,2]+=advance*(1-orbit[loop])*roll
+        # Pay the lower lid out around the globe. Raise the outer third
+        # without changing the wet margin of a completely closed blink.
+        move[:,:,1]+=roll*arc*(u-.45)*np.where(up,.76,1.21)
+        move[:,:,2]+=.28*roll*arc
         p[loop]+=move
         # A closed eye is not simply a vertically scaled open eye. Preserve
         # the original closed margin and wrap it around the advanced pivot.
         closed=move.copy()
-        closed[:,:,1]=.23*fade(u,.57,1)*roll
+        closed[:,:,1]=.56*fade(u,.57,1)*roll
         closed[:,:,2]=advance*(1-orbit[loop])*roll+.24*arc*roll
         d['eyeBlink'+side][loop]+=(closed-move)*.001
         for k,factor in [('eyeSquint',.41),('eyeSmile',.19),('eyeHeavy',.46),
@@ -71,5 +75,5 @@ def portrait(who,head,joints):
         p[:,1]+=1.22*corners
         roll=bell(x,16)*bell(y+70,4.8)*fade(z,125,140)
         p[:,1]-=1.19*roll
-        p[:,2]+=1.34*roll-.74*bell(x,13)*bell(y+77,4.7)*front
+        p[:,2]+=.34*roll+.28*bell(x,14)*bell(y+77,4.7)*front
     head['p']=(p+ORIGIN)*.001

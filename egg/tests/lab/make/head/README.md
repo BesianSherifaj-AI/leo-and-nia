@@ -8,14 +8,39 @@ py -3.11 egg/tests/lab/make/head/run.py --who leo --portrait ../share/faces/leo.
 node egg/tests/head.test.mjs
 ```
 
-The builder takes joint frames from the original clothed `web/models/{who}.glb`.
-It takes the 50-point collar cut and outfit/pose deltas from
-`neckline-{who}.npz`. The body builder then fits its collar to the finished neck,
-so rebuild both bodies after a new head. For another neckline call
-`neck.save(path, body)` with a dressed body file. Keep the old model and the parent directory's rig generators
-available for rebuilds. The neck stays visible at both detail levels and in
-first person. The body supplies its fallback collar only without a portrait.
-It writes `egg/web/models/head-{who}.glb` after the size check and refreshes
+The builder reads the original clothed `web/models/{who}.glb` for the bind frames.
+The final 48 vertices of Near_Neck reproduce `neck-{who}.npz` in body ring order.
+The dressed body supplies everything below that seam. Bone names, weights and
+normals agree at the cut, which has zero expression displacement. Check this
+with `py -3.11 -B egg/tests/test_head_seam.py`. The previous closed collar
+archives are for older builds only.
+
+Run `py -3.11 -B egg/tests/lab/make/head/strain.py` to inspect the installed
+heads, or append the path to an experimental GLB. This checks each raw target
+and ten paired poses before renderer corrections. A normal disagreement can
+also be a sharp fold. Inspect the reported poses in the browser before
+accepting a build.
+
+[ICT FaceKit Light](https://github.com/USC-ICT/ICT-FaceKit) supplies the neutral
+statistical surface and four left-side movement fields. Reflection in the
+source's symmetric frame supports the opposite side. The transferred depth
+is bounded to 1.65 mm. The fitted eyelid and mouth loops remain independent.
+The MIT notice ships in `web/models/head-ICT-LICENSE.txt`. To populate the
+build cache on another project checkout, run from the checkout root with the
+project's data helper.
+
+```powershell
+foreach ($file in 'generic_neutral_mesh.obj','mouthSmile_L.obj','browInnerUp_L.obj','noseSneer_L.obj','cheekSquint_L.obj','vertex_indices.json') {
+  py -3.11 ../tools/get.py "https://raw.githubusercontent.com/USC-ICT/ICT-FaceKit/master/FaceXModel/$file" "m20/$file" MIT "USC Institute for Creative Technologies" "Facial surface and motion transfer"
+}
+```
+
+The shared `head-relief.png` stores two periodic height derivatives and fine
+pigment residual. It ships ready to use. `relief.py` documents its construction
+from the generated study in `work/reference.png`. The study is only needed
+to remake that tile. Rebuilding the heads does not depend on it.
+
+The builder writes `egg/web/models/head-{who}.glb` after the size check and refreshes
 that resident's cheek colour in `tone.json`. The top-level name is the skin
 swatch used by the cast. `regions[name]` gives the diffuse targets for the
 face, neck, forearm and hand before scene lighting. Use
@@ -69,7 +94,7 @@ The stages are `nia`, `leo`, `controls`, `collar`, `cast`, `matched`, `distance`
 in `../share/faces/`. Images,
 expression labels, slider presets and the service log go to `work/r3/release/`.
 Each sheet uses at most four views. The orchard sheets show Nia and Leo
-separately at 0.6 m, then together at 1.6 m and 3 m. The older `distance`
+separately at 0.3 m, then together at 1 m and 3 m. The older `distance`
 comparison keeps both quality levels by day and night. Cast ages are design targets for the age control.
 
 The fixed round-three marks in `contours.json` are manual readings of the

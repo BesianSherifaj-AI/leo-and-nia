@@ -1,7 +1,7 @@
 // The two portrait meshes share the body's bind pose, never its animation state.
 import * as T from './vendor/three.module.min.js'
 import {GLTFLoader} from './vendor/GLTFLoader.js'
-import {skinMaterial,eyeMaterial} from './skin.js'
+import {skinMaterial,eyeMaterial,tintExposedSkin} from './skin.js'
 import {whiskers} from './whiskers.js'
 import {looks} from './cast.js'
 
@@ -29,6 +29,28 @@ export function faceSliders(name){
   return out
 }
 
+// Let the browser resample the large portrait off the render thread.
+// Preserve the unpremultiplied channels of the packed material texture.
+async function reducePlate(tex,width){
+  const src=tex.image,height=Math.round(src.height*width/src.width)
+  if(typeof createImageBitmap==='function'){
+    try{
+      tex.image=await createImageBitmap(src,{resizeWidth:width,resizeHeight:height,
+        resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'})
+      src.close?.()
+      tex.needsUpdate=true
+      return
+    }catch{/* Canvas also supports older browsers without resize options. */}
+  }
+  const c=document.createElement('canvas')
+  c.width=width;c.height=height
+  const ctx=c.getContext('2d')
+  ctx.imageSmoothingQuality='high'
+  ctx.drawImage(src,0,0,width,height)
+  tex.image=c;tex.needsUpdate=true
+  src.close?.()
+}
+
 async function read(who,quality){
   const loader=new GLTFLoader().register(parser=>({
     name:'PortraitShapes',
@@ -44,11 +66,11 @@ async function read(who,quality){
   }))
   tones??=fetch(new URL('./models/tone.json',import.meta.url)).then(r=>r.json()).catch(()=>({}))
   const [{scene},swatch,stubble]=await Promise.all([
-    loader.loadAsync(new URL('./models/head-'+who+'.glb?v=8',import.meta.url).href),tones,
+    loader.loadAsync(new URL('./models/head-'+who+'.glb?v=9',import.meta.url).href),tones,
     who==='leo'&&quality!=='low'&&typeof document!=='undefined'
       ?new T.TextureLoader().loadAsync(new URL('./models/head-stubble.png',import.meta.url).href):null
   ])
-  const assets=new Set(),sources=[]
+  const assets=new Set(),sources=[],reductions=[]
   if(stubble){
     stubble.wrapS=stubble.wrapT=T.RepeatWrapping
     stubble.anisotropy=4
@@ -58,6 +80,7 @@ async function read(who,quality){
     if(!o.isSkinnedMesh)return
     const g=o.geometry,m=o.material
     sources.push(o)
+    if(!o.name.startsWith('Far_'))contactMap(o)
     assets.add(g);assets.add(m);assets.add(o.skeleton)
     if(quality==='low'||quality==='medium')delete g.morphAttributes.normal
     for(const tex of [m.map,m.normalMap,m.roughnessMap]){
@@ -65,16 +88,17 @@ async function read(who,quality){
       assets.add(tex)
       const limit=quality==='low'?512:quality==='medium'?1024:quality==='cinema'?4096:2048
       if(tex.image.width>limit){
-        const c=document.createElement('canvas')
-        c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width)
-        const ctx=c.getContext('2d')
-        ctx.imageSmoothingQuality='high'
-        ctx.drawImage(tex.image,0,0,c.width,c.height)
-        tex.image=c;tex.needsUpdate=true
+        reductions.push(reducePlate(tex,limit))
       }
     }
   })
-  return {sources,stubble,tone:swatch[who],dispose(){for(const a of assets)a.dispose()}}
+  await Promise.all(reductions)
+  return {sources,stubble,tone:swatch[who],dispose(){
+    for(const a of assets){
+      a.dispose()
+      if(a.isTexture)a.image?.close?.()
+    }
+  }}
 }
 
 function material(src,quality,stubble){
@@ -101,12 +125,23 @@ function material(src,quality,stubble){
               roughnessFactor=mix(.37,.285,step(.75,vMapUv.x));`)
             .replace('#include <opaque_fragment>',`
               float rim=1.-smoothstep(1.+5.*aperture,9.+6.*aperture,arch.y);
-              float depth=1.-.68*smoothstep(7.,24.,arch.x);
-              outgoingLight*=depth*mix(.59,1.,rim);
-              outgoingLight+=.085*depth*diffuseColor.rgb*min(1.,length(irradiance));
+              float depth=1.-.49*smoothstep(8.,25.,arch.x);
+              outgoingLight*=depth*mix(.82,1.,rim);
+              // The sides of each crown transmit less light near the gum.
+              // The thinnest part of the incisal edge has a cooler veil.
+              float crown=1.-step(.75,vMapUv.x);
+              float enamel=1.-smoothstep(.15,.48,abs(fract(4.*vMapUv.x)-.5));
+              float incisal=1.-smoothstep(.22,1.64,abs(arch.y+1.2));
+              // The base enamel plate already includes the contact falloff.
+              // Partially undo it before adding the light returned by neighbours.
+              float sideLight=mix(1.24,1.,enamel);
+              outgoingLight*=mix(1.,sideLight,crown);
+              vec3 scatter=mix(vec3(1.,.91,.79),vec3(.81,.92,1.),incisal);
+              vec3 bounce=mix(diffuseColor.rgb,sqrt(diffuseColor.rgb),.55*crown);
+              outgoingLight+=.254*depth*bounce*mix(vec3(.68),scatter,crown)*min(1.,length(irradiance));
               #include <opaque_fragment>`)
         }
-        dst.customProgramCacheKey=()=>'enamel-v2'
+        dst.customProgramCacheKey=()=>'enamel-v4'
       }else if(name==='Tongue'){
         dst.color.multiplyScalar(1.42)
         // The tongue base and throat never see a direct sky reflection.
@@ -124,6 +159,78 @@ function material(src,quality,stubble){
   }
   dst.name=name
   return dst
+}
+
+// On blink the tarsal plates meet. Adding an independent smile on top
+// otherwise drives the two margins through each other by up to 2.75 mm.
+// Store just the local excursion, not another full morph texture per pose.
+function contactMap(mesh){
+  if(!['Head','Lash'].includes(role(mesh)))return
+  const g=mesh.geometry,p=g.attributes.position,keys=mesh.morphTargetDictionary
+  const motion=g.morphAttributes.position
+  const map=new Float32Array(p.count*4)
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i)*1000,y=p.getY(i)*1000-1600
+    if(Math.abs(Math.abs(x)-30)>23||Math.abs(y)>17||p.getZ(i)<.095)continue
+    const side=x>0?'Left':'Right'
+    const rise=name=>motion[keys[name+side]]?.getY(i)||0
+    const mask=role(mesh)==='Lash'?1:1-T.MathUtils.smoothstep(Math.abs(y),6,16)
+    const blink=rise('eyeBlink')
+    map[4*i]=mask*rise('mouthSmile')
+    map[4*i+1]=mask*rise('mouthLaugh')
+    map[4*i+2]=mask*rise('cheekSquint')
+    map[4*i+3]=mask*T.MathUtils.smoothstep(-blink,.001,.007)
+  }
+  g.setAttribute('contact',new T.BufferAttribute(map,4))
+}
+
+function correctionShader(m,drivers,nia,open){
+  const lash=m.name==='Lash'
+  const base=m.onBeforeCompile,key=m.customProgramCacheKey()
+  m.onBeforeCompile=s=>{
+    base.call(m,s)
+    s.uniforms.contraction={value:drivers}
+    if(!lash){
+      // Neutral lash shadow is painted on a folded lid. Its stretched
+      // projection on a shut lid would be several millimetres thick.
+      s.fragmentShader='uniform vec4 contraction[2];\n'+s.fragmentShader.replace('float groove=sin',`
+        float shut=mix(contraction[0].x,contraction[1].x,left);
+        float plate=shut*shut*living*ridge(x-30.,15.7)*ridge(y-3.,5.7);
+        vec3 lidTone=diffuse*${nia?'vec3(.55,.233,.17)':'vec3(.51,.213,.139)'};
+        float edgeBand=ridge(y+4.,2.2)*ridge(x-30.,13.);
+        diffuseColor.rgb=mix(diffuseColor.rgb,lidTone*(.67+.17*pore),min(.84,plate*.94));
+        diffuseColor.rgb*=1.-.31*faceMask*shut*edgeBand;
+        film*=1.-shut*socket;
+        float groove=sin`)
+    }
+    s.uniforms.archOpen=open
+    s.vertexShader='attribute vec4 contact; uniform vec4 contraction[2]; uniform float archOpen;\n'+s.vertexShader.replace('#include <morphtarget_vertex>',`
+      #include <morphtarget_vertex>
+      #ifdef USE_MORPHTARGETS
+      vec4 drive=position.x>0.?contraction[1]:contraction[0];
+      float closure=drive.x*drive.x;
+      float correction=dot(contact.xyz,drive.yzw);
+      transformed.y+=closure*(contact.w*(position.x>0.?${nia?'.00014':'.00003'}:${nia?'.00056':'.00035'})-.94*correction);
+      // A smile can raise the cheek without closing the same eyelid a
+      // second time. Preserve the independent squint and blink controls.
+      float recruit=min(1.,drive.y+drive.z);
+      transformed.y+=(1.-closure)*recruit*(.00082*contact.w-.65*correction);
+      transformed.z+=closure*contact.w*${nia?'.00035':'.00011'};
+      ${lash?`
+      // As the cheek rises the lash fan must clear the lower lid roll.
+      float fan=clamp(dot(drive.yzw,vec3(.94,1.,.75)),0.,1.);
+      transformed.z+=closure*(.00028+.0012*fan+uv.y*(.00069+.00155*fan));`:''}
+      // The commissure slides around the dental arcade as the jaw drops.
+      vec3 rest=1000.*position-vec3(0.,1600.,0.);
+      vec2 area=(vec2(abs(rest.x),rest.y)-vec2(25.,-64.))/vec2(12.,10.);
+      float grin=min(1.,drive.y+drive.z)*smoothstep(92.,122.,rest.z);
+      float corner=grin*archOpen*exp(-dot(area,area));
+      transformed+=vec3(-sign(rest.x)*.00175,.00155,-.0022)*corner;
+      vec2 pad=(vec2(abs(rest.x),rest.y)-vec2(38.,-34.))/vec2(15.,17.);
+      transformed+=vec3(0.,.0022,.0017)*grin*exp(-dot(pad,pad));
+      #endif`)
+  }
+  m.customProgramCacheKey=()=>key+'-contact-'+nia+'-'+lash
 }
 
 function identityShader(m){
@@ -182,6 +289,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
   let visible=true,near=true,disposed=false,rig
   const head=bones.head,axis=new T.Vector3(0,1,0)
   let beard
+  const drivers=new Float32Array(8),open={value:0}
   for(const src of library.sources){
     const name=role(src),far=src.name.startsWith('Far_')
     if(!rig){
@@ -203,8 +311,8 @@ export async function createHead({who,look={},quality='high',skeleton}){
     }
     if(!materials.has(name)){
       const m=material(src,quality,library.stubble)
-      if(name==='Eye')m.userData.iris.value=who==='nia'?.925:1.024
       identityShader(m)
+      if(name==='Head'||name==='Lash')correctionShader(m,drivers,who==='nia',open)
       materials.set(name,m)
     }
     const o=new T.SkinnedMesh(src.geometry,materials.get(name))
@@ -250,17 +358,23 @@ export async function createHead({who,look={},quality='high',skeleton}){
   }
   function update(){
     beard?.update()
+    open.value=Math.max((values.jawOpen||0)*(1-(values.mouthClose||0)),values.viseme_aa||0)
     const folds=materials.get('Head').userData.folds,lid=materials.get('Eye').userData.lid
     materials.get('Teeth').userData.aperture.value=Math.max(values.jawOpen||0,values.viseme_aa||0,
       values.mouthLaughLeft||0,values.mouthLaughRight||0,values.mouthUpperUpLeft||0,values.mouthUpperUpRight||0)
     for(let i=0;i<2;i++){
       const side=i?'Left':'Right'
       const w=k=>values[k+side]||0
+      drivers[4*i]=w('eyeBlink')
+      drivers[4*i+1]=w('mouthSmile')
+      drivers[4*i+2]=w('mouthLaugh')
+      drivers[4*i+3]=w('cheekSquint')
       folds[i]=Math.max(values.browInnerUp||0,w('browInnerUp'),w('browOuterUp'))
       folds[2+i]=Math.max(w('browKnit'),w('browDown'))
       folds[4+i]=Math.max(w('eyeSquint'),w('cheekSquint'),w('eyeSmile'),.46*w('mouthSmile'),w('mouthLaugh'))
       folds[6+i]=Math.max(w('noseWrinkle'),w('noseSneer'))
       folds[8+i]=Math.max(w('mouthSmile'),w('mouthLaugh'),.6*folds[6+i])
+      folds[10+i]=Math.max(w('mouthPress'),values.mouthShrugLower||0,values.mouthPucker||0,w('mouthFrown'))
       lid.setComponent(i,Math.max(w('eyeBlink'),.44*w('eyeHeavy')))
     }
   }
@@ -270,7 +384,14 @@ export async function createHead({who,look={},quality='high',skeleton}){
   function setBodySkin(materials){
     bodySkin=[]
     for(const mat of materials.values()){
-      if(!/^(arms|nails)(\.\d+)?$/i.test(mat.name))continue
+      if(!/^(arms|nails|shoulders|legs)(\.\d+)?$/i.test(mat.name))continue
+      if(/^(shoulders|legs)(\.\d+)?$/i.test(mat.name)){
+        const tone=current.skin&&current.skin!==native.skin?current.skin:(library.tone||native.skin)
+        tintExposedSkin(mat,tone,quality)
+        mat.color.multiplyScalar(exposure)
+        bodySkin.push(mat)
+        continue
+      }
       const cached=baseColours.get(mat)
       if(!cached||cached.skin!==current.skin)baseColours.set(mat,{skin:current.skin,colour:mat.color.clone()})
       mat.color.copy(baseColours.get(mat).colour).multiplyScalar(exposure)
@@ -282,7 +403,7 @@ export async function createHead({who,look={},quality='high',skeleton}){
     const f=next.face||defaults
     const v=controls.map((k,i)=>T.MathUtils.clamp(Number(f[k]??f[i])||0,-1,1))
     exposure=1+.33*v[9]
-    beard?.setDensity(v[11])
+    beard?.setDensity(.95*v[11]-.36)
     for(const {o} of seams)for(const cut of ['sporty','evening']){
       const index=o.morphTargetDictionary?.['outfit_'+cut]
       if(index!=null)o.morphTargetInfluences[index]=Number(cut===next.outfit)
@@ -290,6 +411,11 @@ export async function createHead({who,look={},quality='high',skeleton}){
     for(const [name,m] of materials){
       m.userData.identity.set(v.slice(0,8))
       m.userData.maturity.value=Math.max(0,v[8])
+      if(name==='Whiskers')m.color.set(0x51372c)
+      if(name==='Eye'){
+        m.userData.iris.value=(who==='nia'?.951:1.014)*(1+.045*v[4])
+        m.color.setRGB(1+.11*v[6],1+.21*v[10],1-.13*v[2])
+      }
       if(!skin.has(name))continue
       m.userData.variation.set([Math.max(0,v[8]),v[10],v[11],0])
       m.color.setScalar(1)

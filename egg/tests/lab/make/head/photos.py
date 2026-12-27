@@ -52,6 +52,10 @@ def bake(who,head,views,original,width=2048):
     head['uv']=np.stack([u,v],1)
     norm=normals(p,head['t'],np.unique(p.round(4),axis=0,return_inverse=True)[1].ravel())
     ms=head['masks']
+    # Centre the recessed pigment on the sculpted nostril floor.
+    from points import template
+    ids=template(p,who)
+    holes=[p[ids[k+'hole']] for k in ('l','r')]
     custom='front' not in views
     primary=('portrait',)*4 if custom else ('front','portrait','left','right')
     fields=np.column_stack([p,norm,ms['lip'],ms['lids'],ms['cavity'],ambient(head),
@@ -227,6 +231,28 @@ def bake(who,head,views,original,width=2048):
         else:
             corner=fade(a,20,27)*fade(a,34,28)*bell(y+64,3.5)*fade(z,110,132)
             colour+=(target-colour)*(.39*corner*(1-lip))[:,:,None]
+        # Local pigment and relief survive changes in the direction of light.
+        # Sample the chromatic variation of the original across the upper cheek.
+        freckles=fade(a,58,38)*fade(y,-46,-27)*fade(y,1,-12)*fade(z,90,121)
+        freckles*=1-fade(mouth+lip+lid,.01,.45)
+        spots=np.clip(cv2.GaussianBlur(raw,(0,0),2.4*width/2048)-raw,0,22)
+        colour-=spots*freckles[:,:,None]*(.63 if leo else .93)
+        # Split the projected mouth shadow from the actual moving wet line.
+        tint=np.array([184,98,92] if leo else [200,102,100],'f')
+        dry=fade(lip,.10,.79)*fade(mouth,.49,.05)*fade(z,110,129)
+        colour+=(tint-colour)*(.33*dry)[:,:,None]
+        crease=bell(y+65,12)*bell(a,27)*dry
+        furrow=(x+.62*np.sin(.41*x+.18*y)+.055*x*(y+65))
+        cuts=bell(np.sin(furrow*1.47+.43*np.sin(2.3*x)),.34)
+        colour-=((cuts-.25)*crease*11)[:,:,None]
+        # A warm wet edge underneath the lash row and a vascular inner corner.
+        duct=margin*fade(a,23,15)*fade(z,106,121)
+        colour+=(np.array([181,99,91],'f')-colour)*(.83*duct)[:,:,None]
+        lower=fade(lid,.12,.72)*fade(upper,.23,.01)*fade(y,1,-2)
+        colour+=(np.array([189,116,105],'f')-colour)*(.44*lower)[:,:,None]
+        for hx,hy,hz in holes:
+            nostril=bell(x-hx,4.35)*bell(y-hy,2.55)*bell(z-hz,5.1)
+            colour+=(np.array([54,18,15],'f')-colour)*(.89*nostril)[:,:,None]
         colour+=(np.array([43,10,12],'f')-colour)*fade(mouth,.07,.94)[:,:,None]
         throat=np.array(base if custom else FACE[who],'f')-np.array([3,0,0],'f')
         neck=np.maximum(fade(y,-94,-113),fade(y,-44,-80)*fade(z,114,74))
@@ -247,7 +273,9 @@ def bake(who,head,views,original,width=2048):
         oil=np.maximum(bell(a,16)*bell(y+26,26),.62*bell(a,36)*bell(y-32,18))
         thin=np.maximum(rim_mask(x,y,z,who),.68*bell(a-12,5)*bell(y+39,6)*fade(z,120,145))
         wet=np.maximum(lip*fade(a,26,14)*.82,margin*(.72-.67*root))
-        rough=.62-.164*oil-.212*wet+.032*cavity
+        wet=np.maximum(wet,np.maximum(.97*duct,.79*lower))
+        rough=.565-.173*oil-.239*wet+.067*cavity+.041*cuts*crease
+        rough+=np.clip(light(relief),-15,15)*.002
         # RGBA stores moisture, roughness, transmission, and cavity.
         packed=np.stack([wet,rough,thin,cavity],-1)
         packed[strip]=[0,.59,0,0]
@@ -259,10 +287,10 @@ def bake(who,head,views,original,width=2048):
     gray=cv2.resize(cv2.cvtColor(dst,cv2.COLOR_RGB2GRAY),(1024,1024),interpolation=cv2.INTER_AREA).astype('f')
     tile=rng.normal(0,1,(128,128)).astype('f')
     pores=np.tile(tile,(8,8))
-    h=np.clip(gray-cv2.GaussianBlur(gray,(0,0),1.6),-24,24)*.006+pores*.044
+    h=np.clip(gray-cv2.GaussianBlur(gray,(0,0),1.6),-24,24)*.006+pores*.031
     h[990:]=0
     dy,dx=np.gradient(h)
     n=np.stack([-dx,-dy,np.ones_like(h)],2)
     n/=np.linalg.norm(n,axis=2,keepdims=True)
-    return {'map':webp(dst.astype('f'),quality=91 if width>2048 else 95),'normal':webp((n+1)*127.5,quality=96),
+    return {'map':webp(dst.astype('f'),quality=93 if width>2048 else 95),'normal':webp((n+1)*127.5,quality=96),
             'rough':webp(masks.astype('f'),(512,512),quality=93)}

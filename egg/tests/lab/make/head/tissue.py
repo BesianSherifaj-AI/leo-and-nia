@@ -95,7 +95,7 @@ def _orbit(shapes,loop,side,sign,x,y,z):
     plate=np.array([.74,.55,.36,.82,.75,.57,.32,.09,0])[:,None]
     blink[loop,2]+=.001*arc*np.where(upper,plate,.09*edge)
     for name,sy,sz,under,rim in [
-        ('mouthSmile',1.74,.91,.92,.46),('mouthLaugh',1.92,1.05,1.18,.68),
+        ('mouthSmile',2.68,1.62,1.23,.52),('mouthLaugh',3.07,1.75,1.47,.76),
         ('cheekSquint',.58,.35,1.62,.72),('eyeSquint',.27,.18,.75,.24)]:
         d=shapes[name+side]
         d[:,0]-=.001*sign*(.58*pad+.38*temple)
@@ -182,7 +182,7 @@ def gingiva(o):
                 tex[...,1]=.04+(.92+.023*s*(-1)**i)*tex[...,1]
                 # Enamel is worn more on one shoulder of each incisor.
                 # Stagger the necks less than the tips so the arch stays put.
-                wear=[.06,.35,-.11,.13,.21,.19][i]+s*[.075,-.09,.12,.04,0,0][i]
+                wear=[.03,.64,-.18,.25,.24,.19][i]+s*[.15,-.18,.17,.08,0,0][i]
                 slope=(np.arange(8)%4-1.5)*(.081 if i<2 else .042)
                 tooth[...,1]+=.001*up*tip*(wear+slope)*(.7 if row else 1)
                 tooth[...,0]+=.001*s*[.16,.10,.08,.05,0,0][i]

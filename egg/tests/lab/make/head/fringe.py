@@ -46,20 +46,20 @@ def _lashes(head, rng, leo, sign, ring, upper):
     def attach(a):
         return a[ids[i]]*(1-frac) + a[ids[i+1]]*frac
 
-    peak = (6.8 if leo else 9.0) if upper else (3.05 if leo else 3.7)
+    peak = (7.4 if leo else 10.2) if upper else (3.05 if leo else 3.7)
     length = peak*.001*rng.uniform(.72, 1.12, n)
     length *= np.interp(u, [.11, .35, .69, .82, .96], [.21, .74, 1, .96, .46])
     fan = np.interp(u, [.11, .45, .73, .96], [-.24, .04, .37, .92])
     fan = sign*(fan+rng.normal(0, .067, n))
     # Nearby hairs converge into small irregular fans at the wet roots.
-    group=np.cumsum(rng.random(n)<(.29 if upper else .47))
+    group=np.cumsum(rng.random(n)<(.22 if upper else .43))
     centre=np.bincount(group,u)/np.bincount(group).clip(1)
-    fan+=sign*(centre[group]-u)*(3.1 if upper else 4.6)
+    fan+=sign*(centre[group]-u)*(5.1 if upper else 4.6)
     segments = 3 if upper else 2
     t = (np.arange(segments)+.5)/segments
     # Integrate a circular arc from the root tangent. A blink rotates the
     # whole arc around the margin, keeping the hair's length at full closure.
-    curl = (1.12 if leo else 1.31) if upper else -.89
+    curl = (1.24 if leo else 1.49) if upper else -.89
     angle = rng.normal(-.065 if upper else -.31, .105, (n, 1))
     angle = angle + curl*rng.uniform(.78, 1.18, (n, 1))*t
     def arc(pitch):
@@ -80,7 +80,7 @@ def _lashes(head, rng, leo, sign, ring, upper):
         turn = pitch.get(name.removesuffix(suffix), 0.)
         offset = arc(turn)-base if turn else np.zeros_like(base)
         shapes[name] = attach(delta)[:, None] + offset
-    width = (.00026 if upper else .000144)*rng.uniform(.68, 1.23, n)
+    width = (.000233 if upper else .000153)*rng.uniform(.62, 1.31, n)
     side = np.stack([np.cos(fan), rng.normal(0, .16, n), -np.sin(fan)], axis=1)
     roots=attach(head['p'])
     if upper:
@@ -130,10 +130,10 @@ def _brows(head, origin, rng, leo, sign, path):
     rise = np.interp(u, [0, .2, .65, 1], [4.4, 2.4, .9, -.3])
     spread = np.interp(u, [0, .3, .7, 1], [2.7, 4.2, 3.2, .58])
     if not leo:
-        spread *= .87
-        rise *= .86
+        spread *= .98
+        rise *= .98
     t = np.linspace(0., 1., 4)
-    dx = rng.uniform(2.9, 6.1, n)*np.interp(u, [0, .23, .80, 1], [.05, 1, 1, .39])
+    dx = rng.uniform(3.2, 6.8, n)*np.interp(u, [0, .23, .80, 1], [.05, 1, 1, .39])
     dx+=rng.normal(0,.81,n)*np.exp(-7*u)
     xx = root[:, None]+dx[:, None]*t
     # Use the slope across each strand so a path control point cannot kink
@@ -149,7 +149,7 @@ def _brows(head, origin, rng, leo, sign, path):
     axis = p[:, -1]-p[:, 0]
     side = np.stack([-axis[:, 1], axis[:, 0], np.zeros(n)], axis=-1)
     side /= np.linalg.norm(side, axis=1, keepdims=True)
-    return _ribbons(p, side, rng.uniform(.000125, .00022, n),
+    return _ribbons(p, side, rng.uniform(.000165, .00027, n),
                     {k: sample(d) for k, d in head['d'].items()})
 
 

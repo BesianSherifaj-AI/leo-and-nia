@@ -241,10 +241,11 @@ test('portrait keeps the dressed neck through outfit, tint and detail changes',a
       b.setLook({outfit,skin,face:{tone:0}})
       const base=[face,neck,arm].map(o=>o.material.color.clone())
       assert.ok(base[0].equals(base[1]))
-      for(const cut of ['sporty','evening']){
-        const i=neck.morphTargetDictionary['outfit_'+cut]
-        assert.equal(neck.morphTargetInfluences[i],Number(cut===outfit))
-      }
+      // The body now meets a fixed 48-point ring above any clothing.
+      // No outfit can pull that ring away from the shoulders.
+      assert.ok(!Object.keys(neck.morphTargetDictionary).some(k=>k.startsWith('outfit_')))
+      for(const delta of neck.geometry.morphAttributes.position)
+        assert.ok(delta.array.subarray(-48*3).every(x=>x===0))
       for(const level of ['far','near']){
         b.setDetail(level)
         b.setHead(level==='near')

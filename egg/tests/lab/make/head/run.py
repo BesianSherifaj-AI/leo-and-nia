@@ -19,6 +19,7 @@ from geometry import anatomy,eyes,refine,simplify,subset
 from glb import export, unit
 from surface import relax,soft_normals
 from neck import neckline
+from motion_transfer import planes,transfer
 from auricle import sculpt_ears
 from paint import webp,fade
 from tissue import gingiva,expression,oral_cavity
@@ -90,6 +91,8 @@ def build(who,portrait,path,size=2048):
         obj['p']=warp(obj['p'])
     sculpt_ears(who,head)
     sculpt_portrait(who,head,J)
+    planes(who,head)
+    transfer(who,head)
     hairs,maps=fringe(who,head,J)
     near.update(hairs)
     near['Eye']=eye_mesh(who,J,40,24)
@@ -98,6 +101,10 @@ def build(who,portrait,path,size=2048):
     y,x=np.mgrid[:128,:128].astype('f')/127
     shade=(.19+.81*fade(y,.18,.89))*(1-.28*fade(abs(x-.5),.27,.5))
     near['Tongue']=oral_cavity(near['Tongue'],who)
+    # Fine papillae modulate the blade only, avoiding a noisy throat.
+    rng=np.random.default_rng(131)
+    shade+=.038*rng.standard_normal(shade.shape)*fade(y,.16,.74)
+    shade*=1-.13*fade(y,.23,.72)*np.exp(-((x-.5)/.045)**2)
     shade[:6]=.36
     maps['Tongue']={'map':webp(shade[:,:,None]*np.array([188,79,84],'f'))}
     # Adaptive curvature refinement keeps original indices and all shape channels.
@@ -109,7 +116,11 @@ def build(who,portrait,path,size=2048):
     head['n']=soft_normals(head,who)
     # Keep the full throat visible in first person, including its front.
     above=(p[t,1].mean(1)>1.493)|((p[t,2].mean(1)>.071)&(p[t,1].mean(1)>1.479))
-    near['Neck']=neckline(Path(__file__).with_name('neckline-'+who+'.npz'),subset(head,t[~above]))
+    if who=='leo':
+        # The taller ring lies only millimetres below the old under-chin
+        # cut. Leave enough rows for a smooth transition onto the throat.
+        above=(p[t,1].min(1)>1.493)|((p[t,2].min(1)>.095)&(p[t,1].mean(1)>1.48))
+    near['Neck']=neckline(Path(__file__).with_name('neck-'+who+'.npz'),subset(head,t[~above]))
     near['Head']=subset(head,t[above])
     h=near['Head']
     # Do not spend 87 layers of morph storage on the cranium. Triangles that

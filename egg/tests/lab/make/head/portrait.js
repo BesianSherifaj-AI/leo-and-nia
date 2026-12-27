@@ -30,9 +30,11 @@ if(q.has('surface')){
     o.material=colour?new T.MeshBasicMaterial({map:o.material.map}):new T.MeshStandardMaterial({color:0xb6a495,roughness:.86})
   }
 }
-const focus=new T.Vector3(0,Number(q.get('focus')||1.58),.104)
+body.root.updateMatrixWorld(true)
+const socket=body.bones.eye_l.getWorldPosition(new T.Vector3())
+const focus=new T.Vector3(0,Number(q.get('focus')||socket.y-.026),socket.z)
 const yaw=Number(q.get('yaw')||0)*Math.PI/180,distance=Number(q.get('distance')||1.36)
-camera.position.set(Math.sin(yaw)*distance,Number(q.get('height')||1.6),Math.cos(yaw)*distance+.104)
+camera.position.set(Math.sin(yaw)*distance,Number(q.get('height')||socket.y),Math.cos(yaw)*distance+socket.z)
 camera.lookAt(focus)
 if(q.has('basis')){
   const [a,b,c,d,e,f,tx,ty,cx,cy,w]=q.get('basis').split(',').map(Number)
@@ -118,10 +120,7 @@ function verify(){
     body.setLook({skin:colour,outfit,face:{tone:0}})
     const neutral=[...skin,arms.material].map(m=>m.color.clone())
     check(neutral[0].equals(neutral[1]))
-    for(const cut of ['sporty','evening']){
-      const id=neck.morphTargetDictionary['outfit_'+cut]
-      check(neck.morphTargetInfluences[id]===Number(cut===outfit))
-    }
+    check(!Object.keys(neck.morphTargetDictionary).some(k=>k.startsWith('outfit_')))
     // A second UI update must not compound the previous exposure.
     for(let i=0;i<2;i++){
       body.setLook({face:{tone:.5}})

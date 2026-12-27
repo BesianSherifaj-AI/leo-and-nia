@@ -1,30 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {skinMaterial,eyeMaterial} from '../web/skin.js'
+import {skinMaterial,eyeMaterial,tintExposedSkin} from '../web/skin.js'
+import {createComplexion} from '../web/complexion.js'
 import {whiskers,maxWhiskers} from '../web/whiskers.js'
 import * as T from '../web/vendor/three.module.min.js'
 
 // UV seams duplicate vertices. Weld by position and count each side of
-// every edge below the head junction, including the cap inside the shirt.
-function closedCollar(g,bin,p){
+// every edge incident to the body ring. Only its 48 rim edges are open.
+function joinedNeck(g,bin,p){
   const view=i=>g.bufferViews[g.accessors[i].bufferView].byteOffset
   const pos=view(p.attributes.POSITION),idx=view(p.indices)
   assert.equal(g.accessors[p.indices].componentType,5123)
   const points=Array.from({length:g.accessors[p.attributes.POSITION].count},(_,i)=>
     [0,4,8].map(o=>Math.round(bin.readFloatLE(pos+i*12+o)*1e6)))
-  const edges=new Map()
+  const ring=points.slice(-48).map(String),edges=new Map()
+  const keyOf=(a,b)=>[String(a),String(b)].sort().join('|')
+  const rim=new Set(ring.map((p,i)=>keyOf(p,ring[(i+1)%48])))
+  assert.equal(rim.size,48)
   for(let i=0;i<g.accessors[p.indices].count;i+=3){
     const tri=[0,2,4].map(o=>points[bin.readUInt16LE(idx+i*2+o)])
     for(let j=0;j<3;j++){
       const a=tri[j],b=tri[(j+1)%3]
-      if(Math.min(a[1],b[1])>1460000)continue
-      const key=[String(a),String(b)].sort().join('|')
+      if(!ring.includes(String(a))&&!ring.includes(String(b)))continue
+      const key=keyOf(a,b)
       edges.set(key,(edges.get(key)||0)+1)
     }
   }
-  assert.ok(edges.size>500)
-  for(const [edge,count] of edges)assert.equal(count,2,edge)
+  for(const edge of rim)assert.equal(edges.get(edge),1,edge)
+  for(const [edge,count] of edges)if(!rim.has(edge))assert.equal(count,2,edge)
 }
 
 for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
@@ -42,11 +46,12 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
     else {far+=count/3;assert.equal(targets.length,0)}
     if(m.name==='Near_Neck'){
       far+=count/3
-      closedCollar(g,bin,p)
-      assert.ok(g.accessors[p.attributes.POSITION].min[1]<(name==='nia'?1.33:1.341))
-      for(const k of ['outfit_sporty','outfit_evening','body_neck_l','body_neck_r'])
-        assert.ok(m.extras.eggDeformations[k])
+      joinedNeck(g,bin,p)
+      assert.ok(Math.abs(g.accessors[p.attributes.POSITION].min[1]-(name==='nia'?1.461:1.472))<1e-6)
+      assert.ok(!Object.keys(m.extras.eggDeformations||{}).some(k=>k.startsWith('outfit_')))
+      bytes+=Math.max(0,28-targets.length)*16*n
     }
+    if(m.name==='Near_Lash'||m.name==='Near_Head')bytes+=n*16 // paired-pose attributes
     if(m.name==='Near_Head'){
       assert.equal(m.extras.targetNames.length,67)
       for(const k of m.extras.targetNames)names.add(k)
@@ -82,8 +87,8 @@ for(const name of ['nia','leo'])test(name+' head rig, budgets and maps',()=>{
     faceSize=Math.max(faceSize,w)
     bytes+=Math.min(w,2048)*Math.min(h,2048)*4*4/3
   }
-  assert.ok(faceSize===2048||faceSize===4096)
-  bytes+=256*64
+  assert.equal(faceSize,4096)
+  bytes+=256*64+128*128*4*4/3 // bone texture and shared pore tile
   console.log(name,near,far,raw.length,'file bytes, estimated',Math.ceil(bytes),'high GPU bytes')
   assert.ok(bytes<70e6)
 })
@@ -129,9 +134,25 @@ test('tapered beard roots track a moving skin triangle and retain constant lengt
   assert.equal(position.getY(0),y)
 })
 
+test('neutral shoulder and leg maps follow the arms without compounding their tint',()=>{
+  for(const name of ['Shoulders','Legs']){
+    const m=new T.MeshPhysicalMaterial({map:new T.Texture()})
+    m.name=name
+    for(const tone of ['#d39d80','#dea18c','#dea18c']){
+      const arm=skinMaterial({maps:{map:m.map},role:'arms',tone})
+      tintExposedSkin(m,tone,'high')
+      assert.ok(m.color.equals(arm.color))
+      assert.equal(m.userData.folds.length,12)
+      arm.dispose()
+    }
+    m.dispose()
+  }
+})
+
 test('skin and eye patches preserve Three skinning and use the physical light pass',()=>{
   const a=skinMaterial({maps:{name:'Head'}}),b=skinMaterial()
   assert.notEqual(a.userData.folds,b.userData.folds)
+  assert.equal(a.userData.folds.length,12)
   for(const m of [a,eyeMaterial(null)]){
     const s={...T.ShaderLib.physical,uniforms:{}}
     m.onBeforeCompile(s)
@@ -156,4 +177,23 @@ test('names vary twelve controls independently of casting order and preserve the
     assert.ok(Object.values(face).every(x=>Math.abs(x)<=1))
   }
   assert.deepEqual(values[2],faceSliders('Guest 2'))
+})
+
+test('excitation and light alter the pupil, explicit size wins and the iris edge stays fixed',()=>{
+  const material=eyeMaterial(null)
+  material.name='Eye'
+  const body={who:'nia',meshes:[{material}]}
+  const skin=createComplexion(body),shader={...T.ShaderLib.physical,uniforms:{}}
+  material.onBeforeCompile(shader)
+  assert.ok(shader.fragmentShader.includes('pupilUv(refracted)'))
+  const pupil=(hour,face={})=>{
+    for(let i=0;i<10;i++)skin.update({face},{alive:true,dt:1,s:{sky:{hour}}})
+    return shader.uniforms.eyeFilm.value[0]
+  }
+  const day=pupil(12)
+  assert.ok(pupil(23)>day)
+  assert.ok(pupil(12,{pulse:1})>day)
+  assert.ok(Math.abs(pupil(12,{pulse:1,pupil:.12})-.12)<.001)
+  assert.equal(shader.uniforms.irisScale.value,1)
+  material.dispose()
 })
