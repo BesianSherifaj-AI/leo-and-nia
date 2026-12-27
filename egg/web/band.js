@@ -439,10 +439,26 @@ export function musicTurn(s,n,a,r){
     if(r.title&&!a.secret)a.title=r.title
   }catch(e){a.log.push(refused(a,'music',e.message));r.then='keep going'}
 }
+// What really sounded, in plain numbers.
+function heardFacts(t,now){
+  const ids=[...new Set(t.notes.map(q=>q[4]))],heard=Math.min(t.length,now-t.at)
+  return 'It sounded '+(heard<t.length-.5?Math.round(heard)+' of '+Math.round(t.length)+' s':'to the end, '+Math.round(t.length)+' s')+': '+
+    (t.bars?.length?t.bars.length+' bars, ':'')+t.notes.length+' notes, '+ids.slice(0,6).join(', ')+'.'
+}
 export function musicTask(s,n,a){
   const r=a.musicJob,p=s.people[n]
   if(!r){
-    if(a.playing&&active(s)&&s.tune.players?.includes(n)&&a.then)return {wait:.12}
+    const on=a.playing&&active(s)&&s.tune.players?.includes(n)
+    // They hear what they started before the next question about it. A long
+    // piece goes on sounding while they think. A new order still interrupts.
+    if(on&&(a.then||s.time-s.tune.at<Math.min(45,s.tune.length)))return {wait:.12}
+    if(a.playing&&!a.then&&s.tune&&a.heard!==s.tune.at){
+      const all=s.tune.length,heard=Math.min(all,s.time-s.tune.at),sec=v=>Math.round(v)+' s'
+      a.log.push(on?'You heard the first '+sec(heard)+' of '+sec(all)+', it is still playing.':
+        heard<all-.5?'It was stopped after '+sec(heard)+' of '+sec(all)+'.':'You heard it to the end, '+sec(all)+'.')
+      a.heard=s.tune.at
+    }
+    if(a.then&&a.playing&&s.tune)a.told=heardFacts(s.tune,s.time)
     return a.then?{done:true}:{need:'phrase'}
   }
   try{
