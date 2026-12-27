@@ -16,8 +16,9 @@ test('a look at a sheet names the marks that are there, never a plan',()=>{
 })
 test('examining the board and the gallery reports what is drawn on them',()=>{
   const s=createWorld(),p=s.people.Leo
-  for(const [to,at,want] of [['big board',[0,-2.9],/Drawn on it now: head\./],['gallery',[-2.75,-3.05],/“Nia” by Leo, drawn on it: head/]]){
-    s.lines=[mark('head',1)];s.gallery=[{id:1,slot:0,title:'Nia',by:'Leo',lines:[mark('head',1)]}]
+  for(const [to,at,want,lines] of [['big board',[0,-2.9],/Drawn on it now: head\./,[mark('head',1)]],['gallery',[-2.75,-3.05],/“Nia” by Leo, drawn on it: head/,[]],
+    ['big board',[0,-2.9],/It is empty\. The newest finished picture, “Nia” by Leo, hangs in the gallery\. Drawn on it: head/,[]]]){
+    s.lines=lines;s.gallery=[{id:1,slot:0,title:'Nia',by:'Leo',lines:[mark('head',1)]}]
     Object.assign(p,{x:at[0],z:at[1]})
     delete s.minds.Leo.result
     enqueue(s,'Leo',[{op:'examine',to,name:to}])
