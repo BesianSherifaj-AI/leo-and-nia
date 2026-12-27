@@ -49,7 +49,7 @@ export async function modelCommand(s,by,cmd,run=runModel){
   }
   const desk=s.desk
   try{
-    const {op,ref}=cmd,edit=d.edit
+    const {op}=cmd,edit=d.edit,ref=saved(s,cmd.ref)
     if(cmd.rev!=null&&cmd.rev!==d.rev)fail('Draft changed. Reopen Model before editing.')
     if(op==='inspect'||op==='open')return result(true,d.model?.text||'Empty Model. Create a shape, draw or open a version.')
     if(op==='view'){
@@ -138,6 +138,13 @@ export async function modelCommand(s,by,cmd,run=runModel){
   }
   finally{active.delete(by)}
 }
+// A saved object is found by its library id, or by the name it was given. The newest one of that name counts.
+function saved(s,ref){
+  const shelf=s.work?.shelf
+  if(!ref||!shelf||Object.hasOwn(shelf,ref))return ref
+  const word=String(ref).trim().toLowerCase()
+  return Object.values(shelf).findLast(a=>a.data?.model&&(a.ref.toLowerCase()===word||a.name.toLowerCase()===word))?.ref||ref
+}
 export function modelTurn(s,n,a,r){
   const op=r.do.slice(6)
   let cmd={op,ref:r.name}
@@ -145,7 +152,7 @@ export function modelTurn(s,n,a,r){
     if(op==='build')cmd={op,source:r.program,name:r.name}
     if(op==='save')cmd={op,name:r.name}
     if(op==='give')cmd={op,to:r.name}
-    if(['draw','brush','print','view','layer'].includes(op)&&r.program)cmd={...JSON.parse(r.program),op,ref:r.name}
+    if(['draw','brush','print','view','layer'].includes(op)&&r.program&&(op!=='print'||!r.name||/^\s*\{/.test(r.program)))cmd={...JSON.parse(r.program),op,ref:r.name}
   }catch{a.computerError='Model needs a JSON object for '+op+'.';a.log.push(a.computerError);return}
   modelCommand(s,n,cmd).then(({ok,text})=>{
     a.told=text;a.log=[...a.log,text].slice(-5);a.computerError=ok?'':text

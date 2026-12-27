@@ -190,8 +190,10 @@ export function printerCommand(s,by,cmd){
       const booked=sum(m.queue.map(j=>j.cost-j.used)),free=sum(m.spools)-booked
       if(cost>free)fail('reserve '+cost+' units. '+free+' free of 240. Refill spools, wait or print fewer.')
       const job={id:++m.serial,by,name:piece.name,kind:piece.kind,count,cost,...(piece.layers?{layers:piece.layers,support:piece.support}:{}),seconds:4+cost*.44+(piece.layers||0)*.13,elapsed:0,used:0,paused:false,piece:clone(piece)}
+      const same=m.queue.filter(j=>j.by===by&&j.name===job.name).map(j=>'#'+j.id)
       m.queue.push(job);cue(s,'place',1)
-      return 'Queued #'+job.id+' '+count+' '+piece.name+(piece.layers?' ('+piece.layers+' layers, ~'+piece.support+' cm³ supports)':'')+(piece.model?' (scale model)':'')+' for '+cost+' units, '+Math.ceil(job.seconds)+' s of printing.'
+      const before=m.queue.length-1
+      return (same.length?'This is one more copy, '+same.join(', ')+' of the same print '+(same.length>1?'wait':'waits')+' already. ':'')+'Queued #'+job.id+' '+count+' '+piece.name+(piece.layers?' ('+piece.layers+' layers, ~'+piece.support+' cm³ supports)':'')+(piece.model?' (scale model)':'')+' for '+cost+' units, '+Math.ceil(job.seconds)+' s of printing. It prints by itself'+(before?' after '+before+' other'+(before>1?'s':''):'')+(m.tray?', once the tray is empty. '+m.tray.name+' #'+m.tray.id+' lies on it':'')+', then lies on the tray until it is collected.'
     }
     if(op==='refill'){
       const room=2*capacity-sum(m.spools)

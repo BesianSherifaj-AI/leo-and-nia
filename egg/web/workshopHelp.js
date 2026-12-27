@@ -46,7 +46,7 @@ export function partHelp(kind){
 export function workshopHelp(text){
   // Several helps in one go, one per line.
   const rows=String(text).split(/[;\n]/).map(t=>t.trim()).filter(Boolean)
-  if(rows.length>1)return rows.length<7&&rows.every(t=>asks.test(t)&&/^(?:help|man)\b/i.test(t))?[...new Set(rows.map(workshopHelp))].join('\n'):undefined
+  if(rows.length>1)return rows.length<11&&rows.every(t=>asks.test(t)&&/^(?:help|man)\b/i.test(t))?[...new Set(rows.map(workshopHelp))].join('\n'):undefined
   const m=asks.exec(String(text).trim())
   if(!m)return
   const about=(m[2]||'').replace(filler,' ').replace(/[,.]/g,' ').trim().split(/\s+/).filter(Boolean)

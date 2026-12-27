@@ -527,8 +527,10 @@ export function apply(s,who,reply){
         // What stops the machine comes before what is merely unused.
         faults=check(temp,d,true);faults=[...faults.filter(f=>f.code!=='spare'),...faults.filter(f=>f.code==='spare')]
         const blocking=faults.find(f=>f.code!=='spare')
-        if(rows&&blocking&&ops.slice(i).some(q=>q.op==='build'))
-          fail('Test stopped build. Place connections before test.\n'+faults.map(f=>f.text).join('\n'),{...blocking,issues:faults})
+        if(rows&&blocking&&ops.slice(i).some(q=>q.op==='build')){
+          const open=faults.filter(f=>f.code==='spare').map(f=>f.text)
+          fail('Test stopped build. Place connections before test.\n'+faults.filter(f=>f.code!=='spare').map(f=>f.text).join('\n')+(open.length?'\nOptional, these stop nothing:\n'+open.join('\n'):''),{...blocking,issues:faults})
+        }
         log.push(d.thing?'Read '+d.thing+'.':d.kind==='solid'?'Bounds '+dims(d.dim)+' m.':'Checked '+d.data.links.length+' links without power.')
       }else if(op==='program'){
         const file=label(q.file,30)

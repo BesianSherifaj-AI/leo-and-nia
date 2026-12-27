@@ -791,12 +791,13 @@ export function open(s,n,p,a,dt,end,k){
     case 'face':{
       const t=whereIs(s,n,a.to);if(!t)return fail('I do not know where “'+a.to+'” is')
       a.limit=20;const off=wrap(angle(p,t)-p.yaw)
-      if(p.seated||p.ground||p.ride){(p.joints??={}).headYaw=clamp(off/rad,-70,70)*ease(clamp(a.t/.4,0,1));k.rest(p)}
+      const mine=['held','heldLeft'].find(k=>p[k]&&p[k]===t.id)
+      if(p.seated||p.ground||p.ride||mine){(p.joints??={}).headYaw=clamp(off/rad,-70,70)*ease(clamp(a.t/.4,0,1));k.rest(p)}
       else if(dist(p,t)>.25&&!face(p,t,dt,k))return
       lookAt(p,t,dt)
       if(a.t<(a.seconds||1))return
       if(p.joints)delete p.joints.headYaw
-      return end(true,'Looked at '+t.name)
+      return end(true,mine?'Looked at '+t.name+' in my '+(mine==='held'?'right':'left')+' hand'+(isMachine(byId(s,t.id))?'. '+study(s,n,t).slice(0,420):''):'Looked at '+t.name)
     }
     case 'handover':{
       // The hand stays out until the other one takes it, or it goes down again.

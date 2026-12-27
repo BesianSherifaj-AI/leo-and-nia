@@ -20,13 +20,14 @@ import {makerInput,controlReading} from '../web/makerInput.js'
 import {put,press,cell} from '../web/grid.js'
 import {siteReading,settle,powerText} from '../web/agent.js'
 import {begin,next,finishDoing,targetsByActivity} from '../web/agenda.js'
-import {partSpec,parts as machineParts} from '../web/circuits.js'
+import {partSpec,parts as machineParts,checkAssembly} from '../web/circuits.js'
 import {vehicleTool} from '../web/vehicle.js'
 import {openApp} from '../web/deskedit.js'
 import {checkMarks,leftOut,inked} from '../web/checkMarks.js'
 import {runDevices,setControl} from '../web/circuits.js'
 import {compile} from '../web/agent.js'
 import {recipeLine} from '../web/substances.js'
+import {printerCommand} from '../web/printer.js'
 import {runComputer} from '../web/deskprogram.js'
 
 const mark=(part,id)=>[.1,.1,.2,.2,'#24323d',.003,'ink',{part,id,side:'',shape:[[[1,1],[2,2]]]}]
@@ -350,7 +351,7 @@ test('a water machine in plain words: sizes are named, a stopped test gives its 
   assert.match(ask('new assembly wet; '+parts+'test').text,/^Size big, because the parts span 0\.96 m/)
   assert.match(ask('new assembly wet table; '+parts+'test').text,/exceeds table 0\.62 m on Z\. The size follows the name in new assembly: hand 0\.34 m, table 0\.62 m, big 1\.5 m/)
   const open=ask('new assembly wet big; '+parts+'add chip chip 0.3 0.3 0; add tap tap 0.2 0.3 0.6; power battery pump valve chip; '+flow+'test; build').text
-  assert.match(open,/before test\.\ntap needs fluid[^]*optional/)
+  assert.match(open,/before test\.\ntap needs fluid[^]*Optional, these stop nothing:[^]*optional/)
   const done=ask('new assembly wet big; '+parts+'add s switch 0.3 0.3 0; power battery pump valve s; '+flow+'wire s.out valve.in; wire s.out pump.in; test; save')
   assert.equal(done.ok,true,done.text)
 })
@@ -600,8 +601,8 @@ test('fitting a wheel to a motor brings the axle and the other wheel along',()=>
   const works='add b battery on f top; add l lever on f top 0.06 0; power b m l; wire l.out m.in; test'
   const loose=ask(start+'add a axle; add wL wheel on a left 0 0; add wR wheel on a right 0 0'+end+works)
   assert.equal(loose.ok,true,loose.text)
-  // An axle fixed to the frame stays there, and the gap is told with both names.
-  assert.match(ask(start+'add a axle on f bottom 0.05 0; add wL wheel on a left; add wR wheel on a right'+end+works).text,/a\.a shaft gap [\d.]+ m to wL\.shaft/)
+  // An axle and a motor that were both given their place stay there, and the gap is told with both names.
+  assert.match(ask(start.replace('bottom 0 0','bottom 0 -0.05')+'add a axle on f bottom 0.05 0; add wL wheel on a left; add wR wheel on a right'+end+works).text,/a\.a shaft gap [\d.]+ m to wL\.shaft/)
 })
 test('a line number behind the end continues the sheet',()=>{
   assert.deepEqual(lines('revise; 9 test; 10 save',['new assembly v','add f frame']),['new assembly v','add f frame','test','save'])
@@ -846,4 +847,41 @@ test('radio parts, a pin set by hand and a sheet word in Python get an answer th
   assert.throws(()=>sheet(lines(radio+'wire tx.out rx.in')),/sends what arrives at its in by radio, to every receiver on the same channel, so no wire joins the two/)
   assert.throws(()=>sheet(lines(radio+'wire rx.out m.in; set m.in 1')),/m\.in is a pin and gets its value from a wire/)
   assert.match(runComputer(createWorld(),'Leo','print(stand("v",1))').error,/stand is a line of a workshop sheet, not of Python/)
+})
+test('an axle with both wheels on it comes to the motor as one piece, or the motor comes to it',()=>{
+  const build=(motor,axle,join='fit m.shaft a.a')=>{
+    const notes=[],ops=sheet(lines('new assembly car; add f frame; add m motor on f bottom'+motor+'; add a axle on f bottom'+axle+'; add w1 wheel on a left; add w2 wheel on a right; add b battery on f top; '+join+'; power b m; wire b.plus m.in'),null,{},notes)
+    const parts=ops.filter(o=>o.op==='add').map(({op,...p})=>({...p})),links=ops.filter(o=>o.op==='connect').map(({a,b})=>({a,b}))
+    for(const o of ops)if(o.op==='move')parts.find(p=>p.id===o.id).at=o.at
+    return {at:id=>parts.find(p=>p.id===id).at,check:()=>checkAssembly({size:'hand',parts,links},{}),notes:notes.join(' ')}
+  }
+  assert.match(build('','').notes,/w1, a, w2 move to m\.shaft as one piece\./)
+  const apart=c=>c.at('w2')[0]-c.at('w1')[0]
+  for(const join of ['fit m.shaft a.a','fit a.b m.shaft']){const c=build('','',join);c.check();assert.ok(Math.abs(apart(c)-.06)<.002,join+' '+apart(c))}
+  // The axle has a chosen place, so the motor comes along.
+  const held=build('',' 0.02 0.08');held.check();assert.deepEqual(held.at('a').map(v=>+v.toFixed(3)),[.02,-.019,.08]);assert.ok(Math.abs(held.at('m')[2]-.08)<.001);assert.match(held.notes,/m moves to w1\.through\./)
+  // Both places were chosen. Nothing is moved behind the builder's back, the gap is told.
+  assert.throws(()=>build(' 0 -0.05',' 0.02 0.08').check(),/shaft gap/)
+})
+test('a seated person looks and points, and what lies in the own hand is looked at with the head',()=>{
+  const act=(s,ops)=>{enqueue(s,'Leo',ops);const p=s.people.Leo;for(let i=0;i<900&&(p.action||p.queue.length);i++)tick(s,.05);return s.minds.Leo.result}
+  const s=createWorld();act(s,[{op:'station',target:'computer'},{op:'sit',target:'computer'}]);assert.equal(s.people.Leo.seated,'computer')
+  for(const [op,said] of [[{op:'face',to:'Nia',seconds:1},/Looked at Nia/],[{op:'point',to:'Nia',seconds:1},/Pointed at Nia/]]){const r=act(s,[op]);assert.ok(r.ok,r.result);assert.match(r.result,said);assert.equal(s.people.Leo.seated,'computer')}
+  const w=createWorld(),list=sheet(lines('new assembly shower; add t tank; add p sprinkler on t top; fit t.outlet p.inlet'))
+  const parts=list.filter(o=>o.op==='add').map(({op,...p})=>p),links=list.filter(o=>o.op==='connect').map(({a,b})=>({a,b}))
+  w.things=[{v:2,id:'t1',name:'shower',what:'',size:'hand',parts,links,does:[],by:'Leo',at:0,on:false,done:parts.length,big:0,x:0,y:0,z:0,yaw:0,speedMps:0}];w.thingRev=1
+  w.items.t1={x:0,y:0,z:0,vx:0,vy:0,vz:0};w.people.Leo.held='t1'
+  const yaw=w.people.Leo.yaw,r=act(w,[{op:'face',to:'t1',seconds:1}])
+  assert.ok(r.ok,r.result);assert.match(r.result,/Looked at shower in my right hand\..*sprinkler gives 0\.028 litres a second/);assert.equal(w.people.Leo.yaw,yaw)
+})
+test('a finished machine is measured at once, and the workshop hears print("help motor")',async()=>{
+  const got=await session([{do:'open app',name:'workshop'},{do:'run',program:"print('help motor')"},{do:'workshop',workshop:{rev:0,ops:[{op:'sheet',text:'new assembly shower; add t tank; add p sprinkler on t top; fit t.outlet p.inlet; test; save; build'}]}}],'Build a small shower')
+  assert.match(got[1][1],/motor · 6 x 5 x 5 cm/);assert.match(got[2][1],/Measured t1: .*sprinkler gives 0\.028 litres a second/)
+  assert.ok(workshopHelp('help valve; help sprinkler; help tank; help pump; help waterPiston; help electricPiston; help waterWheel'))
+})
+test('a print is found by its name and says when it is ready',()=>{
+  const s=createWorld(),grid=s.grid;s.work={v:1,rev:0,next:1,drafts:{},devices:{},shelf:{}}
+  const one=printerCommand(s,'Leo',{op:'print',name:'stone',count:1}),two=printerCommand(s,'Leo',{op:'print',name:'stone',count:1})
+  assert.match(one,/^Queued #1 .*It prints by itself, then lies on the tray until it is collected\./);assert.match(two,/^This is one more copy, #1 of the same print waits already\. Queued #2 .*by itself after 1 other/)
+  assert.equal(grid.fabricator.queue.length,2)
 })

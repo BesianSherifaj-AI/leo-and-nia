@@ -218,7 +218,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
     }
     links.push({a,b});ops.push({op:'connect',a,b})
   }
-  const order=rows.map((_,i)=>i),mistakes=[],broken=new Set(),placed=new Set()
+  const order=rows.map((_,i)=>i),mistakes=[],broken=new Set(),placed=new Set(),unplaced=new Set()
   const adds=(r,id)=>/^(add|frame|box|ball|turn)\b/i.test(r.trim())&&r.trim().split(/[,\s]+/).slice(1,3).includes(id)
   for(let p=0;p<order.length;p++){
     const i=order[p],line=rows[i],start=ops.length
@@ -254,7 +254,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
         ops.push({op,file:word(),via:word(),target:word()})
       }else if(op==='new'){
         if(ops.findLastIndex(q=>q.op==='new')>ops.findLastIndex(q=>q.op==='save'))
-          throw Error('New would discard your earlier design. Save each one first. Only the last can be built in this sheet.')
+          throw Error('New would discard your earlier design. Save each one first. Only the last can be built in this sheet. To start over, send a sheet that begins with new, without revise.')
         if(tokens.length<2)throw Error('Use new solid NAME or new assembly NAME SIZE.')
         if(!['assembly','solid'].includes(tokens[0]))throw Error('Use new assembly NAME SIZE or new solid NAME.')
         const kind=word(),sizes={hand:.34,table:.62,big:1.5,ride:2.4}
@@ -395,7 +395,7 @@ export function sheet(rows,initial,shelf={},notices=[]){
           else throw Error('Unknown add option '+key+'. After the kind come: on PART FACE, on PART.SHAFTPIN, X Y Z, size, rot X Y Z, yaw, material. fit, wire and power are lines of their own.')
         }
         partSpec(p)
-        if(base)p.at=faceOffset(base,p,face,u,v)
+        if(base){p.at=faceOffset(base,p,face,u,v);if(!u&&!v)unplaced.add(id)}
         if(axis)p.at=fit(axis.part,axis.pin,p,axis.own)
         if(hose)p.at=faceOffset(find(tap),p,hose.face)
         parts.set(id,p);ops.push(p)
@@ -457,16 +457,26 @@ export function sheet(rows,initial,shelf={},notices=[]){
         const at=fit(find(first),pinA,part,pinB)
         // Keep the original add unchanged so transforms occur in command order.
         // What already turns on the same shaft comes along, unless it is fixed somewhere.
-        const line=[second],by=at.map((v,k)=>v-(part.at?.[k]||0))
-        for(const id of line)for(const l of links)for(const [x,y] of [[l.a,l.b],[l.b,l.a]]){
-          const [from,key]=x.split('.'),to=y.split('.')[0]
-          if(from===id&&!line.includes(to)&&partSpec(find(id)).ports[key]?.type==='shaft')line.push(to)
+        const train=start=>{
+          const line=[start]
+          for(const id of line)for(const l of links)for(const [x,y] of [[l.a,l.b],[l.b,l.a]]){
+            const [from,key]=x.split('.'),to=y.split('.')[0]
+            if(from===id&&!line.includes(to)&&partSpec(find(id)).ports[key]?.type==='shaft')line.push(to)
+          }
+          return line
         }
+        const line=train(second),lead=train(first)
         // A part that an earlier fit put there is placed by its shaft, no longer by the face it was added on.
-        const fixed=id=>links.some(l=>l.a===id+'.mount'||l.b===id+'.mount')&&!placed.has(id)||find(id).kind==='frame'
-        const along=line.includes(first)||line.slice(1).some(fixed)?[second]:line
+        const fixed=id=>links.some(l=>l.a===id+'.mount'||l.b===id+'.mount')&&!placed.has(id)&&!unplaced.has(id)||find(id).kind==='frame'
+        const held=line.includes(first)||line.slice(1).some(fixed)
+        // When the wheels have their place already, the motor nobody placed comes to them.
+        const turn=held&&line.length>1&&!line.includes(first)&&!lead.some(fixed)
+        const along=turn?lead:held?[second]:line,goal=turn?first:second
+        const target=turn?fit(part,pinB,find(first),pinA):at,by=target.map((v,k)=>v-(find(goal).at?.[k]||0))
+        const came=along.filter(id=>unplaced.has(id)&&!placed.has(id))
+        if((turn||along.length>1)&&came.length&&Math.hypot(...by)>.001)notices.push(along.join(', ')+(along.length>1?' move':' moves')+' to '+(turn?b:a)+(along.length>1?' as one piece.':'.'))
         for(const id of along){
-          const q=find(id),to=id===second?at:(q.at||[0,0,0]).map((v,k)=>v+by[k])
+          const q=find(id),to=id===goal?target:(q.at||[0,0,0]).map((v,k)=>v+by[k])
           parts.set(id,{...q,at:to});ops.push({op:'move',id,at:to});placed.add(id)
         }
         connect(a,b)

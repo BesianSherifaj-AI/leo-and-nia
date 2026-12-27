@@ -679,7 +679,11 @@ const own={
         if(a.under)return {fail:a.told}
       }
     }
-    if(a.readControl){a.log.push(controlReading(s,a.readControl));delete a.readControl}
+    if(a.readControl){
+      // The reading of a new machine belongs to the line that tells it was made.
+      const now=controlReading(s,a.readControl),made=a.readBuilt&&a.log.length?a.log.pop()+'\n':''
+      a.log.push(made+now);delete a.readControl;delete a.readBuilt
+    }
     if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
     // Ask before rearranging the maker's hands for more typing.
     if(a.fabricated&&!a.next){a.fabricated=false;return {need:'code'}}
@@ -851,7 +855,11 @@ export function next(s,n){
       a.told=m.result?.result||'No fabrication result'
       a.fabricated=!!m.result?.ok
       settleJob(a,m.result,s);a.sent=undefined
-      return a.fabricated?wait(.05):{fail:a.told}
+      if(!a.fabricated)return {fail:a.told}
+      // What it does the moment it stands there is measured, like after a moved lever.
+      const made=s.things.find(t=>t.id===/\((t\d+)\)/.exec(a.told)?.[1]&&isMachine(t))
+      if(made){a.readControl=made.id;a.readBuilt=true}
+      return wait(made?.31:.05)
     }
     if(a.kind==='computer'&&a.job?.control&&m.result?.ok){
       a.readControl=a.job.control;settleJob(a,m.result,s);a.sent=undefined

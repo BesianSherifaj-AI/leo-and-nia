@@ -874,7 +874,7 @@ function act(s,n,p,dt){
   if(s.practiceRoom&&!['pose','turn','gaze','tilt','walk','sidestep','jump','crouch','raise','salute','wave','look','approach','rest','hold','stand'].includes(op))
     return fail('No props or other bodies in the practice room')
   if(q?.away)return fail(id+' is not in the room')
-  if((p.seated||p.sitProgress)&&!['sit','stand','gaze','wave','salute','raise','pose','hold','rest','tilt','look',...(p.seated==='computer'?['type']:[]),...seatedOps].includes(op))
+  if((p.seated||p.sitProgress)&&(!whileSeated.has(op)||op==='type'&&p.seated!=='computer'))
     return fail('Stand before moving or interacting')
   if(p.brace&&!['walk','sidestep','turn','tilt','gaze','hold','drop','stand'].includes(op)&&!(op==='take'&&a.lift))
     return fail('Both hands support the cube. Drop it first.')

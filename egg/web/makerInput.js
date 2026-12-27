@@ -18,6 +18,9 @@ export function makerInput(s,n,r){
   if(op&&r.workshop.rev!==(s.work?.drafts?.[n]?.rev||0))return
   if(explicit)return {action:op}
   if(op&&!fromSheet)return
+  // print('help motor') names a part, so it asks the workshop, not Python.
+  const asked=/^print\(\s*(['"])((?:help|man)\s+[^'"]+)\1\s*\)\s*;?$/i.exec(text)?.[2]
+  if(asked&&/ · |^A material of/.test(workshopHelp(asked)?.split('\n')[0]||''))return {request:{do:'open app',name:'workshop',program:asked}}
   if(fromSheet&&workshopHelp(text))return {request:{do:'open app',name:'workshop',program:text}}
   const recipe=recipeLine(text)
   if(recipe?.error)return {error:true,message:recipe.error}

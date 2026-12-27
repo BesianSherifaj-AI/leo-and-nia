@@ -43,7 +43,7 @@ const commands={
   maker:'Makes maze games, machines are made in workshop · write maze (# . S G) · save name · open name · play · arrow keys',
   map:'find place or person (east, south in metres)',
   wiki:'read article · write text · save name · open name · copy · paste',
-  model:'Use model steps such as model build. No text command here.',
+  model:'Use model steps such as model build. No text command here. A material is mixed in the workshop, help material tells how.',
   workshop:'Use a workshop sheet (new, add, fit, test, save, build) or edit lines on a refused sheet. help lists the parts, help KIND one of them, help material mixes a material.',
   monitor:'Live readings only.',sky:'Weather view only.',printer:'Queue only. Use the build tools to print.'
 }
