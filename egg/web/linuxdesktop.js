@@ -50,7 +50,7 @@ function report(step,r){
 }
 
 // A seat owns a batch. A running shell job belongs to the resident even after standing up.
-export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=2000,headers,modelRoot,spend}){
+export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=2000,headers,modelRoot,spend,refund,refusal}){
   const active=new Map(),receipts=new Map(),seen=new Map(),questions=new Map(),jobs=new Set()
   const poses=new Map()
   let closed=false
@@ -196,9 +196,11 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
           lines.push('Waited '+step.seconds+' s.')
           continue
         }
-        if(step.op==='search'&&spend){
-          const paid=spend(s,n,'search')
-          if(paid===false||paid?.ok===false)fail(paid?.why||paid?.text||'Search cost unavailable.')
+        // The real internet takes focus: a search costs more than reading one page.
+        let paid
+        if((step.op==='search'||step.op==='read')&&spend){
+          paid=spend(s,n,step.op)
+          if(!paid?.ok)fail(refusal?.(paid)||'Not enough focus for this.')
         }
         if(step.op==='run'&&jobs.size>=32)fail('32 terminal jobs are still pending.')
         let request=step.op==='bring'?{op:'bring',path:step.path,used:liveAssets(s)}:step
@@ -215,7 +217,10 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
           else if(!valid())completion(n,pc,owner,r)
         }
         check()
-        if(!r.ok)fail(r.why||'Computer request failed.')
+        if(!r.ok){
+          if(paid?.cost)refund?.(s,n,paid)
+          fail(r.why||'Computer request failed.')
+        }
         if(step.op==='bring'){
           const {placeImported}=await import('./imports.js')
           check()

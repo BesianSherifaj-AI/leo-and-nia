@@ -31,6 +31,7 @@ import {senses,setFeelText,eyesOpen,bodyEyesOpen,eyesUnavailable,setEyesUnavaila
 import {fileIndex} from './deskedit.js'
 import {connectComputer} from './deskdevices.js'
 import {createLinuxDesktop} from './linuxdesktop.js'
+import {refund,refusal,spend} from './powers.js'
 import {typingKey} from './deskkeys.js'
 import {withDesk,deskPC,stationForPC,chairUser,pcNames,seatPC} from './deskstations.js'
 import {send as sendMail} from './messages.js'
@@ -192,7 +193,7 @@ window.boot=async function(key,url){
   function closeEyes(){opening.dispose();eyeEvents.abort();dropEyes()}
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
-  const desktop=createLinuxDesktop(s,{api,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
+  const desktop=createLinuxDesktop(s,{api,spend,refund,refusal,headers:assetHeaders,modelRoot:id=>scene?.decor?.wild.models.get(id)?.root,changed:touch,notify(n,text){
     live(s,n,text)
     const m=s.minds[n]
     m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)

@@ -6,6 +6,7 @@ import {createWorld,enqueue,snapPose,tick,upgrade} from '../web/engine.js'
 import {freshGrid} from '../web/grid.js'
 import {createLife} from '../web/life.js'
 import {createLinuxDesktop} from '../web/linuxdesktop.js'
+import {refund,refusal,spend} from '../web/powers.js'
 import {dispose,support} from '../web/mechanics.js'
 import {roomSolids,roomStations,solids} from '../web/places.js'
 import {car,run} from './lab/hub-car.mjs'
@@ -474,4 +475,24 @@ test('a focus shortfall stops the web step and later steps after preserving earl
   assert.deepEqual(calls.filter(row=>['search','run'].includes(row.op)).map(row=>row.command),['pwd'])
   assert.ok(context.linux.text.startsWith(reason))
   assert.ok(context.linux.text.includes('Observed earlier output'))
+})
+
+test('the real internet takes focus: searching and reading are paid, a failed page is given back, an empty head has to wait',async t=>{
+  let ok=true
+  const {s,calls,desktop}=computerRig(t,body=>ok?{ok:true,title:'Gears',url:'https://example.org',text:'Teeth.',results:[]}:{ok:false,why:'The page did not open.'},{spend,refund,refusal})
+  seat(s,'Leo','computer');settle(s)
+  assert.equal(s.people.Leo.seated,'computer')
+  s.minds={...s.minds,Leo:{...s.minds?.Leo,mood:{focus:10,energy:50}}}
+  const mood=s.minds.Leo.mood,before=mood.energy
+  assert.equal((await desktop.run('Leo',[{op:'search',words:'gear'},{op:'read'},{op:'windows'}])).ok,true)
+  assert.equal(mood.focus,6)
+  ok=false
+  assert.equal((await desktop.run('Leo',[{op:'read'}])).ok,false)
+  assert.equal(mood.focus,6)
+  ok=true;mood.focus=2;calls.length=0
+  assert.equal((await desktop.run('Leo',[{op:'search',words:'gear'}])).ok,false)
+  assert.equal(mood.focus,2)
+  assert.ok(!calls.some(c=>c.op==='search'))
+  assert.match(JSON.stringify(await desktop.context('Leo')),/focus needs 3\.00 points/)
+  assert.equal(mood.energy,before)
 })
