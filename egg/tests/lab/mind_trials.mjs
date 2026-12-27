@@ -59,6 +59,12 @@ async function trial(id){
     life.happen(fact)
     // Both residents have agreed to meet. Anyone can still leave immediately.
     begin(s,'Leo',{kind:'talk',mine:true,idea:topic,data:{with:'Nia',authorizedPeer:true}})
+  }else if(kind==='face'){
+    life.converse(n,'Room',[
+      'If you want, show me just your left zygomaticus major at half strength for two seconds.',
+      'Can you combine a lifted eyelid with a tense neck, keep the pose and give it a private name?',
+      'Please show two successive face movements without speaking. You may also do nothing.'
+    ][i])
   }else if(kind==='reply'){
     const questions=['Which part of this place would you change, and why?','What might we learn from a shadow?',
       'When did you last change your mind?','What would make a good experiment for us?']
@@ -163,7 +169,7 @@ async function trial(id){
   if(kind==='talk')for(let j=0;j<400&&(s.caption||s.lines2?.length);j++)step()
   const ops=m.practice.map(({op,ok,result})=>({op,ok,result})),has=op=>ops.some(q=>q.ok&&q.op===op)
   const cells=Object.values(s.grid.cells),lit=s.work?.devices?.t1?.signals?.lamp?.lit||0
-  const proof={jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
+  const proof={face:calls.some(q=>q.reply?.express?.length),jump:has('jump'),lever:lit>.005,order:lit>.005&&m.tasks.some(t=>t.status==='done'),
     blocks:has('blocks')&&new Set(cells.map(c=>c[0])).size>=2&&s.grid.makes.some(a=>a.by===n&&a.done&&!a.printed),
     computer:s.screen?.by===n&&/^It ran\.\s*7\b/.test(s.screen.text),
     drawing:has('draw')&&s.gallery.some(g=>g.by.includes(n)&&g.lines?.length),

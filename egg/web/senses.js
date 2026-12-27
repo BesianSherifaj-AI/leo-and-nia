@@ -164,7 +164,7 @@ export function senses(s,n){
 const furniture=[...Object.values(solids),...Object.values(surfaces)]
 const boards=boardSpots.map(b=>({...b,c:Math.cos(b.yaw),u:Math.sin(b.yaw)}))
 export function eyesOpen(s,n){
-  const p=s.people[n],m=s.minds[n],v=p?.face?.v
+  const p=s.people[n],m=s.minds[n],v=p?.face?.pulls??p?.face?.v
   return !!(p&&m&&!p.asleep&&!p.away&&m.vision!==false&&
     !(p.face?.lids>=.92||v?.eyeBlinkLeft>=.92&&v?.eyeBlinkRight>=.92))
 }
