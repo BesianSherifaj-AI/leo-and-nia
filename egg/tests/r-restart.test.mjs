@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {connect} from '../web/remote.js'
+import {createLinuxDesktop} from '../web/linuxdesktop.js'
 
 // Runtime.engine can change while Runtime.window and its WebSocket survive.
 test('an attached studio announces its cover once to each replacement engine',async t=>{
@@ -46,4 +47,43 @@ test('an attached studio announces its cover once to each replacement engine',as
   assert.deepEqual(calls,[['studio',false],['studio',false],['studio',true],['studio',true]])
   assert.equal(intervals.size,0)
   assert.equal(timers.size,0)
+})
+
+test('successful quit closes a resident batch before the server drops the socket',async t=>{
+  const reply=Promise.withResolvers(),calls=[]
+  let desktop,socket,quit=false
+  globalThis.window=globalThis
+  globalThis.document={getElementById:()=>new EventTarget(),createElement:()=>({})}
+  globalThis.WebSocket=class{
+    readyState=1
+    constructor(){socket=this}
+    send(){}
+  }
+  globalThis.fetch=async (path,options)=>{
+    if(path==='/api/quit')quit=true
+    if(path==='/api/resident-pc'){
+      const {op}=JSON.parse(options.body)
+      calls.push(op)
+      if(op==='run')await reply.promise
+    }
+    return {ok:true,json:async()=>({revision:1,ok:true,done:true,code:0})}
+  }
+  globalThis.captureDesktop=(...args)=>desktop=createLinuxDesktop(...args)
+  const hooks=registerHooks({resolve(name,context,next){
+    if(name==='./scene.js'&&context.parentURL?.endsWith('worker.js?quit'))
+      return {url:'data:text/javascript,export async function createSceneAsync(){}',shortCircuit:true}
+    if(name==='./linuxdesktop.js'&&context.parentURL?.endsWith('worker.js?quit'))
+      return {url:'data:text/javascript,export const createLinuxDesktop=globalThis.captureDesktop',shortCircuit:true}
+    return next(name,context)
+  }})
+  t.after(()=>{socket?.onclose();hooks.deregister();delete globalThis.captureDesktop})
+  await import('../web/worker.js?quit')
+  await window.boot('fixture','engine')
+  Object.assign(window.egg.s.people.Leo,{seated:'computer',seatAnchor:{desk:true,pc:'leo'}})
+  const pending=desktop.run('Leo',[{op:'run',command:'fixture'},{op:'key',keys:'b'}])
+  await socket.onmessage({data:'["quit"]'})
+  assert.equal(quit,true)
+  reply.resolve()
+  await pending
+  assert.deepEqual(calls,['run'])
 })

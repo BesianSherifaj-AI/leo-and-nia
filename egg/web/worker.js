@@ -539,7 +539,7 @@ window.boot=async function(key,url){
       wasPaused=paused;quitting=true;paused=true;dirty=true
       await save()
       if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
-      closeEyes()
+      clearInterval(loop);closeEyes();desktop.close()
       post('A',{closed:true})
       await api('quit')
     }

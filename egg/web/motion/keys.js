@@ -261,8 +261,9 @@ export function playHands(s,n,dt){
   // operator of this desk follows it. A still pointer is not a fresh action.
   const at=seatPC(p)||(!p.seated&&!p.ground&&Math.sin(p.yaw)<-.85&&nearbyPC(p,.24,s))
   const pc=at||a?.pc||'leo',atDesk=!!at
-  const egg=atDesk||a?.op==='type'?eggDesk(s,pc):null,linux=s.pcs?.[pc]?.input==='linux'
-  const gesture=linux&&s.pcs[pc].gesture,pcActive=gesture?.by===n&&s.time>=gesture.at&&s.time<gesture.until
+  const egg=atDesk||a?.op==='type'?eggDesk(s,pc):null
+  const row=egg&&s.pcs?.[pc],linux=row?.input==='linux'
+  const gesture=linux&&row.gesture,pcActive=gesture?.by===n&&s.time>=gesture.at&&s.time<gesture.until
   if(atDesk&&(pcActive||!linux&&egg?.desk?.by===n)&&(!a||a.op==='idle')&&!p.away&&!p.asleep){
     const cursor=!linux&&egg.monitor?.mouse,k=!linux&&egg.monitor?.key
     const input=g.input??={on:0,t:0,until:0}

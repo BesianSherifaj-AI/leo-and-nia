@@ -77,20 +77,25 @@ for(const [condition,speed] of [['sleep',0],['away',1],['stage',10],['arena',1]]
       return body.op==='run'?reply.promise:{ok:true,done:true,code:3,text:'fixture-only'}
     },{pollMs:1,notify:(...args)=>done.resolve(args)})
     s.settings={auto:false,speed}
+    s.paused=speed===0
+    const life=createLife(s,{ready:()=>false,engaged:()=>false,changed(){}})
+    const stage=createStageRoom(s,life,()=>{},()=>false,()=>{})
     const task=desktop.run('Leo',[{op:'run',command:'fixture'},{op:'key',keys:'b'}])
     if(condition==='sleep')s.people.Leo.asleep=true
     if(condition==='away')s.people.Leo.away=true
     if(condition==='stage'){
-      const life=createLife(s,{ready:()=>false,engaged:()=>false,changed(){}})
-      createStageRoom(s,life,()=>{},()=>false,()=>{}).command('bring',{who:'Leo'})
+      stage.command('bring',{who:'Leo'})
       assert.equal(s.stage.active,true)
     }
     if(condition==='arena'){
       enqueue(s,'Leo',[{op:'stand'}])
       for(let i=0;i<22;i++)tick(s,.05)
       arena(s,{tick,snapPose},'fencing',null)
-      assert.equal(s.arena.match.phase,'playing')
+      assert.equal(s.arena.match.phase,'play')
     }
+    const before=s.time
+    if(!s.paused)stage.advance(.015)
+    assert.ok(Math.abs(s.time-before-.015*speed)<.0001)
     reply.resolve({ok:true,done:false,job:'synthetic job'})
     assert.equal((await task).ok,false)
     assert.deepEqual(await done.promise,['Leo','leo.lan terminal finished, code 3.'])

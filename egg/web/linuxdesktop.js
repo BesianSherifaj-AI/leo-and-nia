@@ -3,7 +3,6 @@ import {veil} from './mind.js'
 
 const machines=['leo','nia']
 const ops=new Set('click move down up drag scroll type credential key run open search read windows focus close terminal freeze restore restart start stop wait switch bring export'.split(' '))
-const seat=p=>p?.seated==='computer'&&!p.away?(p.seatAnchor?.pc||'leo'):null
 const text=v=>String(v??'').slice(0,6000)
 const fail=message=>{throw Error(message)}
 const safeCode=v=>Number.isInteger(v)?String(v):'unavailable'
@@ -55,6 +54,11 @@ export function createLinuxDesktop(s,{api,changed=()=>{},notify=()=>{},pollMs=20
   const active=new Map(),receipts=new Map(),seen=new Map(),questions=new Map(),jobs=new Set()
   const poses=new Map()
   let closed=false
+  function seat(p){
+    if(p?.seated!=='computer'||p.away||p.asleep)return null
+    const pc=p.seatAnchor?.pc||'leo'
+    return s.pcs?.[pc]?.layout?.blocked?null:pc
+  }
   const send=(pc,step)=>api('resident-pc',{...step,pc})
   const current=(n,p,pc,anchor)=>!closed&&s.people[n]===p&&seat(p)===pc&&p.seatAnchor===anchor
   function switchInput(pc,input){
