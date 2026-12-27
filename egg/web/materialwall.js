@@ -76,7 +76,7 @@ export function createMaterialWall(parent,keep){
   let last,shown,lastRecipe
   function update(s){
     useMaterials(s)
-    setSurfaceWeather(s.sky?.weather==='rain'?1:0,true)
+    setSurfaceWeather(s.sky?.weather==='rain'?1:0,true,s.time)
     root.visible=!s.practiceRoom
     const rev=s.materialRev||0
     if(last===rev&&s.materialSample?.recipe===lastRecipe)return

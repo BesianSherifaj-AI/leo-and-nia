@@ -15,9 +15,9 @@ DEST = WEB / 'textures/surfaces'
 # Albedo contrast (RMS in sRGB), normal gain. Preserve the catalogue's mean
 # so that a material does not change colour when its textures finish loading.
 SCANS = {
-    'oak': ('Wood099', 19, 1.4), 'walnut': ('Wood095', 15, 1.2),
-    'pine': ('Wood096', 16, 1), 'ash': ('Wood094', 14, 1.1),
-    'teak': ('Wood097', 14, 1), 'plank': ('WoodFloor051', 19, 1),
+    'oak': ('Wood095', 10, .65), 'walnut': ('Wood094', 10, .75),
+    'pine': ('Wood096', 12, .64), 'ash': ('Wood095', 8, .7),
+    'teak': ('Wood097', 10, .6), 'plank': ('Wood094', 12, .75),
     'stone': ('Rock058', 19, 1), 'granite': ('Gravel043', 31, .35),
     'marble': ('Marble012', 20, .55), 'limestone': ('Travertine009', 13, 1),
     'slate': ('Rock058', 11, .6), 'sandstone': ('Onyx015', 15, 1.25),
@@ -62,6 +62,26 @@ def packed(name, size):
         ao = np.full_like(r,255.)
         if any(k.endswith('_AmbientOcclusion.jpg') for k in z.namelist()):
             ao = field('AmbientOcclusion')[:,:,0]
+        if name in ('oak','walnut','pine','ash','teak','plank'):
+            from scipy.ndimage import gaussian_filter
+            if name == 'pine':
+                c, n, r, ao = (np.rot90(a).copy() for a in (c, n, r, ao))
+                n = np.stack([n[:,:,1], 255-n[:,:,0]], axis=2)
+            # Annual rings and vessel streaks in addition to the scanned figure.
+            # 134 growth lines in 34 cm. Filtering here carries them into the mips.
+            rng = np.random.default_rng(2760+list(CAT).index(name))
+            def grain(h,w):
+                a = gaussian_filter(rng.normal(size=(size,size)).astype('f'),(h*size,w*size),mode='wrap')
+                return a/max(a.std(),1.e-5)
+            y = np.arange(size,dtype='f')[:,None]/size
+            cycles = 134*y + grain(.042,.12)*.61 + grain(.011,.07)*.18
+            late = ((1.+np.cos(cycles*2*np.pi))*.5)**3
+            pores = grain(.0007,.0035)
+            fibers = grain(.002,.036)
+            v = 6*fibers + 4*pores - 15*(late-late.mean())
+            c += v[:,:,None]
+            n[:,:,1] += np.gradient(v,axis=0)*.64
+            r += v*.52
         def pad(a):
             # A few scans finish at a plank or tile joint. Match the two
             # edge derivatives over four texels before adding wrapping gutters.

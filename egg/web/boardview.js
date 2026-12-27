@@ -1,3 +1,4 @@
+import {material} from './materials.js'
 import {drawingError} from './recovery.js'
 // Furniture and sheet share contact coordinates with the worker. Static
 // fittings are batched separately from the changeable art and the wood.
@@ -9,26 +10,7 @@ import {painter} from './painting.js'
 const PI=Math.PI
 const metal=0x495355,brass=0xb89a62,shadow=0x2c2723
 const std=(keep,opts)=>keep(new T.MeshStandardMaterial(opts))
-const woodMaps=new WeakMap()
-function walnut({keep,texture}){
-  if(woodMaps.has(keep))return woodMaps.get(keep)
-  const map=texture(512,128,(c,w,h)=>{
-    let state=372
-    const random=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296)
-    c.fillStyle='#916042';c.fillRect(0,0,w,h)
-    for(let i=0;i<530;i++){
-      const y=random()*h,d=random()*7+1
-      c.beginPath();c.moveTo(0,y)
-      for(let x=0;x<=w;x+=4)c.lineTo(x,y+d*Math.sin(x*.012+y*.041)+2*Math.sin(.023*x+y*.1)+random()*.35)
-      c.strokeStyle=random()<.48?'#351d0c':'#e1b98a';c.globalAlpha=.025+random()*.18
-      c.lineWidth=.2+random()**4*2.1;c.stroke()
-    }
-    c.globalAlpha=1
-  })
-  const wood=std(keep,{map,roughness:.48})
-  woodMaps.set(keep,wood)
-  return wood
-}
+const walnut=()=>material('walnut',{color:0x916042,wear:.12})
 function moulding(make,parent,w,h,z,thick,depth){
   const {box}=make,wood=walnut(make)
   for(const sign of [-1,1]){
