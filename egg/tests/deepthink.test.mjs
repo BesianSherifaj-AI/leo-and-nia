@@ -77,10 +77,14 @@ open?.('Too late.')
 await new Promise(resolve=>setTimeout(resolve,0))
 
 let clock=1000,spent=0
-const deadline=create({now:()=>clock,busy:()=>{clock+=60000;return [0]},spend:()=>{spent++;return {ok:true,cost:8}}})
+const {promise:expired,resolve:finish}=Promise.withResolvers()
+const deadline=create({now:()=>clock,busy:()=>{
+  clock+=60000
+  assert.ok(clock<=181000,'The fake clock passed the deadline without returning')
+  return [0]
+},spend:()=>{spent++;return {ok:true,cost:8}},failed:(n,req,error)=>finish(error)})
 deadline.submit('Leo',{question:'Wait?',picture:'none'})
-await new Promise(resolve=>setTimeout(resolve,530))
-assert.match(errors.at(-1)[2],/150 second limit/)
+assert.match(await expired,/150 second limit/)
 assert.equal(spent,0)
 
 const serial=[],releaseFirst=[]

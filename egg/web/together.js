@@ -2,7 +2,9 @@ import {atEndOfClockTick,clockSeconds,clockStamp} from './clock.js'
 import {createMotionWatch,measureEvent} from './motionwatch.js'
 
 const active=new WeakMap(),running=new WeakMap(),days=86400,epsilon=1e-6
-const offsets=[-.4,0,.3,.9],sides=['left','right']
+const offsets=[-.4,0,.3,.9],sides=['left','right'],readyCurl=[.5,.5,.5,.5,.5]
+const readyLead=.38,clapLead=.30
+const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x))
 const maxDelay=1800,maxAnswer=180,maxImage=750000
 const kinds=['claps','raises a hand','throws','lets go','sits','starts to walk']
 const clean=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):''
@@ -125,7 +127,12 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
       const slow=Math.max(.4,...[...r.people.keys()].map(k=>estimates.get(k)||0))
       shift(r,Math.max(r.due,s.time+slow*1.3))
     }
-    if(r.plans.size===r.people.size&&!r.frame&&r.due+r.beats.at(-1)<s.time+.4)shift(r,s.time+.4)
+    if(r.plans.size===r.people.size){
+      r.leads=r.beats.map((_,b)=>contactLeads(r,b))
+      const lead=Math.max(readyLead,...r.leads.map((rows,i)=>Math.max(0,...rows.map(cue=>cue.lead))-r.beats[i]))
+      shift(r,s.time+lead+(lead>readyLead?1/60:0))
+      if(!r.frame&&r.due+r.beats.at(-1)<s.time+.4)shift(r,s.time+.4)
+    }
     return true
   }
   function propose(n,row,seconds){
@@ -158,7 +165,46 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     const issue=perform?.(q.n,q.row,start,q.channel)
     if(issue)fail(q,issue)
   }
-  function pose(n,beat){
+  function contactLeads(r,b){
+    const leads=[]
+    for(const [n,p] of r.people){
+      const step=r.plans.get(n)[b].step
+      if(step?.do==='clap'){leads.push({names:[n],lead:clapLead});continue}
+      if(step?.do!=='greet'||step.how!=='high five')continue
+      const to=typeof step.who==='string'&&[...r.people.keys()].find(k=>k.toLowerCase()===step.who.toLowerCase())
+      if(!to||n>=to)continue
+      const reply=r.plans.get(to)[b].step,q=r.people.get(to)
+      if(reply?.do!=='greet'||reply.how!=='high five'||(typeof reply.who!=='string'||reply.who.toLowerCase()!==n.toLowerCase()))continue
+      const dx=q.x-p.x,dz=q.z-p.z,gap=Math.hypot(dx,dz)
+      const target=Math.atan2(dx,-dz)
+      // The reciprocal greeting turns before its upswing. Allow time to do
+      // both, using the actual heading and distance when plans agree.
+      const turn=Math.max(Math.abs(wrap(target-p.yaw)),Math.abs(wrap(target+Math.PI-q.yaw)))
+      const lead=.60+Math.max(0,turn-.07)/5+Math.max(0,gap-.98)*.65
+      leads.push({names:[n,to],lead})
+    }
+    return leads
+  }
+  function prepareBeat(r,b){
+    const due=r.due+r.beats[b],phase=r.warm??={raised:false,started:new Set()}
+    if(!phase.raised&&s.time+epsilon>=due-readyLead){
+      for(const n of r.people.keys())pose(n,r.plans.get(n)[b],true)
+      phase.raised=true
+    }
+    if(!prepare)return
+    for(const {names,lead} of r.leads[b]){
+      if(phase.started.has(names[0])||s.time+epsilon<due-lead)continue
+      // Both sides must be free before either starts a reciprocal reach.
+      const plans=names.map(n=>prepare(n,r.plans.get(n)[b].step))
+      if(plans.some(plan=>!plan||plan.error))continue
+      for(const [i,n] of names.entries()){
+        const issue=plans[i].run?.()
+        if(issue)note(n,issue)
+        phase.started.add(n)
+      }
+    }
+  }
+  function pose(n,beat,ready=false){
     if(!sides.some(side=>beat[side]))return
     const p=s.people[n],g=p.gesture??={ease:.18,left:null,right:null}
     const h=hands.get(n)||{body:p,previous:{left:g.left,right:g.right}}
@@ -166,7 +212,8 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
       if(g[side]!==h[side])h.previous[side]=g[side]
       const sign=side==='right'?1:-1
       // Chest-local metres, routed through the normal collision-aware hand solver.
-      g[side]=h[side]={at:[sign*.26,.03,.36],palm:'forward',fingers:beat[side],spread:.16}
+      if(g[side]!==h[side]||!h[side])g[side]=h[side]={at:[sign*.26,.03,.36],palm:'forward',spread:.16,beat:true}
+      g[side].fingers=ready?readyCurl:beat[side]
     }
     hands.set(n,h)
   }
@@ -175,7 +222,7 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
     for(const [n,body] of r.people){
       const q=r.plans.get(n)[b],busy=sides.find(side=>q[side]&&body[side==='right'?'held':'heldLeft'])
       if(busy){close(r,n+' needs the '+busy+' hand free. 1 hand is occupied.');return}
-      const prepared=q.step&&prepare?.(n,q.step)
+      const prepared=q.step&&!r.warm?.started.has(n)&&prepare?.(n,q.step)
       if(prepared?.error){close(r,n+' could not start beat '+(b+1)+'. '+prepared.error);return}
       rows.push({n,q,prepared})
       for(const id of [body.held,body.heldLeft])if(id&&r.objects.size<16)r.objects.add(id)
@@ -244,7 +291,12 @@ export function createTogether(s,{ask,perform,prepare,publish,say,capture,report
         }
         continue
       }
-      if(s.time+epsilon>=r.due+r.beats[r.index]){beat(r,r.index);r.index++}
+      if(r.index>=r.beats.length)continue
+      prepareBeat(r,r.index)
+      if(s.time+epsilon>=r.due+r.beats[r.index]){
+        beat(r,r.index)
+        r.index++;r.warm=null
+      }
     }
   }
   function after(start){

@@ -1,7 +1,9 @@
 // One world per simulation, never imported by pictures as a side effect.
-import {B,index,isSolid} from './grid.js'
+import {B,TOP,cell,floorAt,index,isSolid,kinds,solidAt} from './grid.js'
+import {section} from './blockcatalog.js'
+import {topAt} from './forms.js'
 import {trees,land,lots,plot,campfire,treeMask} from './places.js'
-import {massKg,materialBounce} from './weight.js'
+import {gravity,massKg,materialBounce} from './weight.js'
 const instances=new WeakMap(),dt=1/60
 let loading
 export const physics=s=>instances.get(s)??null
@@ -9,9 +11,9 @@ export const loadRapier=()=>loading??=import('./vendor/rapier-0.21.js').then(asy
 export async function initPhysics(s){
   const R=await loadRapier()
   if(physics(s))return physics(s)
-  const world=new R.World({x:0,y:-9.81,z:0}),bodies=new Map(),saved=new Map(),before=new Set(),after=new Set()
+  const world=new R.World({x:0,y:-gravity,z:0}),bodies=new Map(),saved=new Map(),before=new Set(),after=new Set()
   world.timestep=dt
-  const state=s.physics??={bodies:{}},poses=state.bodies
+  const state=s.physics??={},poses=state.bodies??={}
   const listen=set=>fn=>{set.add(fn);return ()=>set.delete(fn)}
   function body(id,o={}){
     if(bodies.has(id))return bodies.get(id)
@@ -19,14 +21,19 @@ export async function initPhysics(s){
     const prior=save&&Object.hasOwn(poses,id)&&poses[id]
     const d=type==='fixed'?R.RigidBodyDesc.fixed():type==='kinematic'?R.RigidBodyDesc.kinematicPositionBased():R.RigidBodyDesc.dynamic()
     d.setTranslation(x,y,z)
+    if(type==='dynamic')d.setCcdEnabled(o.ccd??true)
     if(o.rotation)d.setRotation(o.rotation)
     if(prior){
-      const {p,q,v,w,sleep}=prior
-      d.setTranslation(p.x,p.y,p.z).setRotation(q).setLinvel(v.x,v.y,v.z).setAngvel(w).setSleeping(!!sleep)
+      // A save has pose and velocity, but its support may have moved or been removed.
+      const {p,q,v,w}=prior
+      d.setTranslation(p.x,p.y,p.z).setRotation(q).setLinvel(v.x,v.y,v.z).setAngvel(w)
     }
     const c=shape==='ball'?R.ColliderDesc.ball(radius):shape==='capsule'?R.ColliderDesc.capsule(halfHeight,radius):
       shape==='cylinder'?R.ColliderDesc.cylinder(halfHeight,radius):R.ColliderDesc.cuboid(...size.map(v=>v/2))
-    const mass=o.mass??prior?.mass??(type==='dynamic'?massKg(id,o):0)
+    const circle=Math.PI*radius*radius
+    const volume=shape==='ball'?4/3*circle*radius:shape==='cylinder'?2*halfHeight*circle:
+      shape==='capsule'?circle*(2*halfHeight+4/3*radius):size[0]*size[1]*size[2]
+    const mass=type==='dynamic'?massKg(id,{...o,mass:o.mass??prior?.mass,volumeM3:o.volumeM3??o.volume??volume},s):o.mass??0
     if(mass>0)c.setMass(mass)
     c.setFriction(o.friction??.7).setRestitution(o.restitution??materialBounce(o.material)??.06).setSensor(!!o.sensor)
     const b=world.createRigidBody(d)
@@ -40,7 +47,7 @@ export async function initPhysics(s){
     delete poses[id]
   }
   const ph={R,world,body,get:id=>bodies.get(id),remove,before:listen(before),after:listen(after),advance,
-    dispose(){world.free();instances.delete(s)}}
+    dispose(){before.clear();after.clear();world.free();instances.delete(s)}}
   const update=obstacles(s,ph)
   // Populate the broad phase before controls or dynamic bodies are attached.
   // The first WASM invocation can compile lazily during worker startup.
@@ -51,6 +58,7 @@ export async function initPhysics(s){
     if(id)poses[id]={p:{...b.translation()},q:{...b.rotation()},v:{...b.linvel()},w:{...b.angvel()},mass:b.mass(),sleep}
   }
   function advance(seconds){
+    if(!Number.isFinite(seconds)||seconds<=0)return
     carry+=Math.min(seconds,.25)
     while(carry>=dt-1e-9){
       carry-=dt;update()
@@ -68,6 +76,26 @@ export async function initPhysics(s){
   instances.set(s,ph);return ph
 }
 export function stepPhysics(s,seconds){physics(s)?.advance(seconds)}
+
+// The character's wide foot probes would hold a narrow prop in empty space.
+export function propFloor(s,x,z,bottom,rise){
+  const high=Math.max(0,bottom+rise)
+  let best=s.forms?.length?topAt(s,x,z,high,0):0
+  if(index(s).map.size){
+    const i=Math.floor(x/B),j=Math.floor(z/B)
+    for(let k=Math.min(TOP-1,Math.floor(high/B));k>=0&&(k+1)*B>best;k--){
+      const c=cell(s,i,k,j)
+      if(!isSolid(c))continue
+      const h=section(kinds[c[0]],c[1],x/B-i,z/B-j,high/B-k,true)
+      if(h&&(k+h)*B<=high+1e-7){best=(k+h)*B;break}
+    }
+  }
+  if(s.world.length){
+    const y=floorAt(s,x,z,high-.3,true)
+    if(y>best&&y<=high+1e-7&&solidAt(s,x,y-.001,z))best=y
+  }
+  return best
+}
 
 function obstacles(s,ph){
   const fixed=(id,x,y,z,size,extra)=>ph.body('#'+id,{type:'fixed',x,y,z,size,...extra})

@@ -13,7 +13,7 @@ for(const job of ['telescope','building','driving','guitar']){
   test(job+' blends the approach without losing support or shifting contacts',async()=>{
     const {p,s,n,step}=activity(job),body=await movementRig(n)
     body.model.userData.fit={studio:true};body.shapes=[]
-    const motion=createMotion(body),face=createFace(body,{name:n})
+    const motion=createMotion(body,{defer:true}),face=createFace(body,{name:n})
     const info={dt:1/60,t:0,alive:true,name:n,s}
     const names=['head','neck_01','spine_03','pelvis',...['l','r'].flatMap(k=>
       ['clavicle','upperarm','lowerarm','hand','thigh','calf','foot','ball'].map(part=>part+'_'+k))]
@@ -26,7 +26,7 @@ for(const job of ['telescope','building','driving','guitar']){
       const hit=job==='building'?blocks>placed:job==='driving'&&pedal!==press
       if(!p.ride)assert.ok(p.feet.left.support||p.feet.right.support,'lost both soles at '+i)
       info.t=s.time
-      motion.update(p,info);face.update(p,info);body.settle(p)
+      motion.update(p,info);face.update(p,info);body.settle(p);motion.finish(p,info)
       body.root.updateMatrixWorld(true)
       for(const b of chains){
         x.setFromMatrixPosition(b.bone.matrixWorld)

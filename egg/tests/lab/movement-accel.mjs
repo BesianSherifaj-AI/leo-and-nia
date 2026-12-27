@@ -15,14 +15,14 @@ export async function accelerations(job,name){
   const sim=name?scenario(job,name):activity(job),{s,p}=sim
   const n=name||sim.n,body=await movementRig(n)
   body.model.userData.fit={studio:true};body.shapes=[]
-  const motion=createMotion(body),face=createFace(body,{name:n})
+  const motion=createMotion(body,{defer:true}),face=createFace(body,{name:n})
   const states=names.map(k=>({k,bone:body.bones[k],v:new Vector3(),x:new Vector3(),peak:0,count:0}))
   const v=new Vector3(),x=new Vector3(),info={dt,t:0,alive:true,name:n,s}
   const frames=sim.frames||({hug:230,'shoulder touch':150,'high five':98,handshake:170,walk:210,run:130,lie:240,turn:120})[job]||1200
   for(let i=0;i<=frames;i++){
     if(i)name?tick(s,dt):sim.step(1)
     info.t=s.time
-    motion.update(p,info);face.update(p,info);body.settle(p)
+    motion.update(p,info);face.update(p,info);body.settle(p);motion.finish(p,info)
     body.root.updateMatrixWorld(true)
     for(const b of states){
       x.setFromMatrixPosition(b.bone.matrixWorld)

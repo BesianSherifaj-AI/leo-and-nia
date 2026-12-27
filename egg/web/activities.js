@@ -306,10 +306,24 @@ export function activity(s,n,p,a,dt,end,k){
     case 'emote':{
       const kind=emotes.includes(id)?id:emotes[0],oneClap=kind==='clap'&&a.amount===1
       if(oneClap&&(p.held||p.heldLeft))return fail('Clap needs two free hands. '+(Number(!!p.held)+Number(!!p.heldLeft))+' occupied.')
-      const length=oneClap?.44:{bow:1.9,think:2.6,stretch:2.6,laugh:2}[kind]||1.8,u=envelope(length,oneClap?.13:.3)
+      const length=oneClap?.58:{bow:1.9,think:2.6,stretch:2.6,laugh:2}[kind]||1.8,u=envelope(length,oneClap?.13:.3)
       const j=p.joints??={},q=a.t
       if(kind==='cheer'){p.crouch=.09*Math.abs(Math.sin(q*7))*u;k.rest(p);pose('right',.3,1.85,.05,u);pose('left',.3,1.85,.05,u)}
-      if(kind==='clap'){const o=.05+.13*Math.abs(oneClap?Math.cos(Math.PI*q/length):Math.sin(q*13));pose('right',o,1.24,.38,u);pose('left',o,1.24,.38,u)}
+      if(kind==='clap'){
+        if(oneClap){
+          const reach=ease(clamp(Math.min(q/.28,(length-q)/.24),0,1))
+          const o=.0165+.156*(1-ease(clamp(Math.min((q-.06)/.24,(.55-q)/.21),0,1)))
+          if(q>dt){
+            const gap=Math.hypot(p.hand.x-p.left.x,p.hand.y-p.left.y,p.hand.z-p.left.z)
+            a.clapGap=Math.min(a.clapGap??Infinity,gap)
+          }
+          k.rest(p)
+          pose('right',o,1.24,.34,reach);pose('left',o,1.24,.34,reach)
+        }else{
+          const o=.05+.13*Math.abs(Math.sin(q*13))
+          pose('right',o,1.24,.38,u);pose('left',o,1.24,.38,u)
+        }
+      }
       if(kind==='bow'){j.torsoPitch=-38*u;k.rest(p);pose('right',.1,1.0,.26,u)}
       if(kind==='laugh'){j.torsoPitch=(8+5*Math.sin(q*19))*u;p.crouch=.02*Math.abs(Math.sin(q*19))*u;k.rest(p);pose('right',.1,1.12,.22,u);pose('left',.1,1.12,.22,u);j.headPitch=14*u}
       if(kind==='think'){j.headPitch=10*u;j.headYaw=12*u;pose('right',.07,1.5,.17,u);pose('left',.0,1.12,.24,u)}
@@ -317,7 +331,9 @@ export function activity(s,n,p,a,dt,end,k){
       if(kind==='facepalm'){j.headPitch=-18*u;pose('right',.02,1.56,.15,u)}
       if(a.t<length)return
       for(const key of ['torsoPitch','headPitch','headYaw'])j[key]=0
-      p.crouch=0;k.rest(p);feel(s,n,{fun:2})
+      p.crouch=0;k.rest(p)
+      if(oneClap&&a.clapGap>.037)return fail('Clap stopped '+((a.clapGap-.033)*100).toFixed(1)+' cm short of palm contact.')
+      feel(s,n,{fun:2})
       return end(true,kind+' done')
     }
     case 'highfive':{

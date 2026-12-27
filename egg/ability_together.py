@@ -95,7 +95,7 @@ def prompt(c):
     beat_list=", ".join(str(i) for i in (q.get("beats") or [])[:12])
     return (f'{tidy(q.get("from"), 16)} invites you to {tidy(q.get("what"), 90)} at '
             f'{tidy(q.get("clock"), 8)} with {peers}. Beat offsets in seconds are {beat_list}. '
-            'Give your own mine rows to accept, or refuse true. The plans stay sealed until their beats. '
+            'Give your own mine rows to accept, or refuse true. Curls and words wait for their beats. Contact moves can prepare. '
             'Each row can set right/left curls in thumb through little finger order (0 straight, 1 closed), '
             'a step, words, or {} for silence and stillness.')
 

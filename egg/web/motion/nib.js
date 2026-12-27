@@ -20,16 +20,22 @@ function local(yaw,r,y,f){
 // Horizontal sheets use a low hypothenar support. Hand and tip round-trip
 // through this same offset, including the desk tablet rotated by 90 degrees.
 export function paperPalm(tip,yaw){return add(tip,local(yaw,.059,.042,-.108))}
+// For a high mark pivot the marker upward about the palm, retaining
+// the same grip-to-tip length.
+export const markerReach=(lift=0)=>.15*Math.cos(lift)
+export const markerHeight=(lift=0)=>.15*Math.sin(lift)
 export function writingPose(p,action,weight){
   const flat=action?.nib==='down',low=flat&&action.paperGrip
   const yaw=p.yaw,tool=action?.medium||'marker',profile=nibProfile(tool)
-  const tip=add(p.hand,low?local(yaw,-.059,-.042,.108):flat?{x:0,y:-.15,z:0}:local(yaw,0,0,.15))
+  const lift=action?.tipLift||0
+  const tip=add(p.hand,low?local(yaw,-.059,-.042,.108):flat?{x:0,y:-.15,z:0}:local(yaw,0,markerHeight(lift),markerReach(lift)))
   if(!flat){
     // A tripod on the vertical surface. The thumb opposes the index and
     // middle finger from further up the barrel, across the thumb web.
-    const axis=unit(local(yaw,-.222,.323,-1))
+    const axis=unit(local(yaw,-.222,.323*Math.cos(lift)-Math.sin(lift),-Math.cos(lift)-.323*Math.sin(lift)))
     const side=cross({x:0,y:1,z:0},axis),up=cross(axis,side)
-    const forward=unit(local(yaw,.06,.552,1))
+    const height=Math.max(0,Math.min(1,(p.hand.y-p.y+(p.crouch||0)-1.48)/.5))
+    const forward=unit(local(yaw,.06,.552+1.8*height,1))
     const normal=cross(cross(forward,local(yaw,-.8,-.521,.27)),forward)
     const pads={}
     // Offsets include the soft pads between the tip bones and the shaft.

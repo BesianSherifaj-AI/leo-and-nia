@@ -161,7 +161,9 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=walkPace){
   // with the other person's centre sends the last step back into the table.
   const meeting=goal.who&&!a.way[0].who&&dist(a.way[0],goal)<=near
   const next=a.way.length===1&&last&&!meeting?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
-  p.yaw=wrap(p.yaw+clamp(dy,-dt*6,dt*6));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
+  // Leave time for a loaded foot to turn before bending for the next block.
+  const turn=dt*(a.op==='blocks'?4:6)
+  p.yaw=wrap(p.yaw+clamp(dy,-turn,turn));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
   if(speed>=3)speed=runPace(a,speed,d-(last&&a.way.length===1&&!meeting?near:0),dt)
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
@@ -624,7 +626,7 @@ export function open(s,n,p,a,dt,end,k){
         }
         if(!there)return
       }
-      const aligned=face(p,q,dt,k,9)
+      const aligned=face(p,q,dt,k,4)
       if(a.buildPose)p.hand=a.buildPose
       if(!aligned)return
       lookAt(p,q,dt);p.walk=0;a.at??=a.t
@@ -756,6 +758,9 @@ export function open(s,n,p,a,dt,end,k){
     }
     case 'scope':{
       const at=stations.telescope[0];a.limit=70
+      // A second adjustment starts at the eyepiece. Returning to the
+      // approach marker would send the feet back through the tripod.
+      if(!a.came&&s.scope?.by===n&&dist(p,pivot)<1.1)a.came=true
       if(!a.came){const there=dist(p,at)<=.14||walk(s,n,p,a,at,.1,dt,k,run);if(there===false&&dist(p,at)>.5)return fail('Could not get to the telescope');if(there===undefined)return;a.came=true}
       const goal=a.to&&whereIs(s,n,a.to),eye=pivot,size=p.size||s.cast?.[n]?.look?.size||1
       if(goal){a.az=((Math.atan2(goal.x-eye.x,eye.z-goal.z)*180/PI)+360)%360;a.alt=Math.atan2((goal.y||0)+.6-eye.y,Math.max(.5,dist(eye,goal)))*180/PI}
@@ -765,8 +770,10 @@ export function open(s,n,p,a,dt,end,k){
         // The eyepiece is at the far end of the tube, so they walk around it.
         const now=Math.atan2(p.x-eye.x,p.z-eye.z),want=Math.atan2(-Math.sin(a.az*rad),Math.cos(a.az*rad)),gap=wrap(want-now)
         const far=dist(p,eye),feet=stance(a.alt,size).distance,r=Math.abs(gap)>.3?Math.max(.6,far-dt*.5):far+clamp(feet-far,-dt*.5,dt*.5)
-        if((Math.abs(gap)>.01||Math.abs(feet-far)>.006)&&!a.stuck){const v=now+clamp(gap,-dt*1.5,dt*1.5),x=eye.x+Math.sin(v)*r,z=eye.z+Math.cos(v)*r,bx=p.x,bz=p.z;if(k.blocked(s,n,x,z,p.y,true))a.stuck=true;else{k.step?k.step(p,x-bx,z-bz):Object.assign(p,{x,z});if(!a.stuck)return}}
-        if(!face(p,{x:p.x+Math.sin(a.az*rad),z:p.z-Math.cos(a.az*rad)},dt,k))return
+        // Adjustments inside the planted stance only shift body weight.
+        a.trim??=s.scope?.by===n&&Math.abs(gap)*far<.055&&Math.abs(feet-far)<.035
+        if((Math.abs(gap)>.025||Math.abs(feet-far)>.006)&&!a.stuck){const v=now+clamp(gap,-dt*.9,dt*.9),x=eye.x+Math.sin(v)*r,z=eye.z+Math.cos(v)*r,bx=p.x,bz=p.z;if(k.blocked(s,n,x,z,p.y,true))a.stuck=true;else{k.step?k.step(p,x-bx,z-bz):Object.assign(p,{x,z});if(!a.stuck)return}}
+        if(Math.abs(wrap(a.az*rad-p.yaw))>.025&&!face(p,{x:p.x+Math.sin(a.az*rad),z:p.z-Math.cos(a.az*rad)},dt,k,4))return
       }
       const aim=()=>{if(goal||!a.name||!s.place)return;refreshSky(s);const q=inSky(s,a.name);if(q){a.az=q.az;a.alt=q.alt}}
       if(a.on===undefined){a.on=a.t;aim()}

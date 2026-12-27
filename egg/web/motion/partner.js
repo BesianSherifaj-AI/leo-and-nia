@@ -1,6 +1,8 @@
 // Pair constraints are evaluated after *both* individual poses. Only an
 // existing reciprocal choice can own a hand. Never move the feet or a peer
 // who withdrew, is carrying something in that hand or lost their balance.
+import {restPalm} from '../hands.js'
+
 const clamp=x=>Math.max(0,Math.min(1,x))
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)}
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
@@ -65,22 +67,29 @@ function embrace(p,q,d,t,dt,over,under){
   // Shift the heads apart before the chests approach. The taller person
   // flexes the knees to bring the shoulder lines level with feet planted.
   const ratio=under.size/over.size-1
+  // When the shorter shoulder is above the other arm, keep enough
+  // room to separate the heads and pass the forearms at different heights.
+  const extraClearance=Math.max(0,ratio-.10)
+  const separation=.185*extraClearance
+  const withdraw=smooth((t-1.95)/.22)*smooth((time-.68)/.28)
+  const clearHead=(.15+.10*Math.max(smooth((time-1.025)/.11),withdraw))*extraClearance
   const advance=(d-.413*(over.size+under.size)*.5)*.5
   const shoulderLine=body=>body.small?1.30:1.415-ratio*.018
   const level=Math.min(p.y+over.size*shoulderLine(over),q.y+under.size*shoulderLine(under))
   for(const [a,body] of [[p,over],[q,under]]){
     const m=a.motor,{small,size}=body
     const settle=.004*Math.sin(Math.PI*clamp((time-.72)/.93))**2
-    const drop=Math.max(0,shoulderLine(body)+(small?0:.001)-(level-a.y)/size)+settle
+    const raised=a===q?.07*extraClearance:0
+    const drop=Math.max(0,shoulderLine(body)+(small?0:.001)-(level-a.y)/size-raised)+settle
     m.drop+=lift*(drop-m.drop)
     m.close=smooth(time/.53)
-    m.lean+=lift*(.243-m.lean)
+    m.lean+=lift*(.243-(a===q?clearHead:0)-m.lean)
     m.advance+=lift*(advance/size-m.advance)
-    m.shift+=m.close*(.032-m.shift)
+    m.shift+=m.close*(.032+separation-m.shift)
     if(m.pose)m.pose.weight*=1-m.close
     m.turn+=lift*(.08-m.turn)
     const pads=small?narrowBack:broadBack
-    a.action.upperBack=pads.map(([r,h,f])=>landmark(a,size*r,size*(h-drop),advance+size*f))
+    a.action.upperBack=pads.map(([r,h,f])=>landmark(a,size*(r+separation),size*(h-drop),advance+size*f))
   }
   for(const [a,b,body,other] of [[p,q,over,under],[q,p,under,over]]){
     const x=(b.x-a.x)/d,z=(b.z-a.z)/d,high=a===p
@@ -88,7 +97,14 @@ function embrace(p,q,d,t,dt,over,under){
       const side=sign>0?'right':'left'
       const end=b.action.upperBack[sign>0?0:1]
       const open=landmark(a,sign*(high?.39:.41),end.y-a.y+(high?.12:-.18),d*.61)
-      const goal=mix(mix(a[sign>0?'hand':'left'],open,smooth((time-.045)/.55)),end,wrap)
+      let from=a[sign>0?'hand':'left']
+      if(body.size!==1&&t>hugDuration*.5&&time<.41){
+        // The released arm returns toward this body's own resting height.
+        const rest=restPalm(a,sign),root={x:a.x,y:a.y,z:a.z}
+        const home=mix(root,rest,body.size)
+        from=mix(from,home,smooth((.41-time)/.28))
+      }
+      const goal=mix(mix(from,open,smooth((time-.045)/.55)),end,wrap)
       goal.y+=(high?.112:-.033)*4*wrap*(1-wrap)
       // Each owner may independently choose a right-palm pat.
       if(sign>0&&a.action.pats&&lift===1){
@@ -100,8 +116,9 @@ function embrace(p,q,d,t,dt,over,under){
       // both over-arms down the back and both under-arms up it. Account
       // for the lateral head offset and unequal reach on the far side.
       const [span,elev,prep,lat,vert]=high
-        ?sign>0?[.47,.23,.033+.095*ratio,.135,.24]:[.49,.16-.04*ratio,-.03-.12*ratio,.024,.435]
-        :sign>0?[.45,-.266,.076,.15,.24]:[.835,-.50-.67*ratio,.074-.142*ratio,-.042,.40]
+        ?sign>0?[.47,.23,.033+.095*ratio,.135,.24]:
+          [.49+.95*extraClearance,.16-.04*ratio+1.15*extraClearance,-.03-.12*ratio,.024,.435]
+        :sign>0?[.45,-.266-.85*extraClearance,.076,.15,.24]:[.835,-.50-.67*ratio,.074-.142*ratio,-.042,.40]
       a.motor[side].prepare=prep*wrap
       const inward=1-(1-lat)*wrap
       const nx=-x*wrap+sign*z*inward,nz=-z*wrap-sign*x*inward

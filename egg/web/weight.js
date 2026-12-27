@@ -1,4 +1,7 @@
 import {kindOf,mass as itemMass} from './item-spec.js'
+import {lookup} from './material-data.js'
+import {isMachine,partSpec} from './circuits.js'
+import {thingSize} from './things.js'
 
 export const gravity=9.81
 export const materialDensity=Object.freeze({
@@ -21,31 +24,79 @@ const MAX_MASS_KG=1e9
 const positive=x=>Number.isFinite(x)&&x>0?Math.min(x,MAX_MASS_KG):0
 const rounded=x=>Math.round(x*100)/100
 const lookSize=(s,n)=>positive(s.people?.[n]?.size||s.cast?.[n]?.look?.size)||1
+const own=(o,k)=>Object.hasOwn(o,k)?o[k]:undefined
+const volumeOf=d=>Array.isArray(d)&&d.length===3?d.reduce((a,b)=>a*positive(b),1):
+  d&&typeof d==='object'?positive(d.x)*positive(d.y)*positive(d.z):0
+const assemblyMasses=new WeakMap()
 
-export function materialMassKg(material,volumeM3){
-  const density=materialDensity[String(material||'').toLowerCase()]
-  const volume=positive(volumeM3)
-  return density&&volume?Math.min(MAX_MASS_KG,density*volume):0
+function shapeFraction(shape){
+  if(shape==='ball'||shape==='sphere'||shape==='ellipsoid')return Math.PI/6
+  if(shape==='cone')return Math.PI/12
+  if(shape==='cylinder'||shape==='tube'||shape==='wheel')return Math.PI/4
+  return 1
 }
 
-export const materialBounce=material=>materialRestitution[String(material||'').toLowerCase()]??null
+export function materialMassKg(material,volumeM3,s){
+  const volume=positive(volumeM3)
+  if(!material||!volume)return 0
+  const density=own(materialDensity,String(material).toLowerCase())??lookup(material,s)?.density
+  return density?Math.min(MAX_MASS_KG,density*volume):0
+}
 
-export function massKg(id,item){
-  if(item&&typeof item==='object'){
-    const explicit=positive(item.massKg??item.kg??item.mass)
-    if(explicit)return explicit
-    const material=item.material??item.mat
-    const dimensions=item.size??item.dimensions
-    const sizeVolume=Array.isArray(dimensions)&&dimensions.length===3?dimensions.reduce((a,b)=>a*positive(b),1):
-      dimensions&&typeof dimensions==='object'?positive(dimensions.x)*positive(dimensions.y)*positive(dimensions.z):0
-    const volume=positive(item.volumeM3??item.volume)||sizeVolume
-    const byMaterial=materialMassKg(material,volume)
-    if(byMaterial)return byMaterial
+export const materialBounce=material=>own(materialRestitution,String(material||'').toLowerCase())??null
+
+function explicitMass(item,s){
+  if(!item||typeof item!=='object')return 0
+  const explicit=positive(item.massKg)||positive(item.kg)||positive(item.mass)
+  if(explicit)return explicit
+  const material=item.material??item.mat
+  if(!material)return 0
+  const volume=positive(item.volumeM3)||positive(item.volume)||
+    (volumeOf(item.size)||volumeOf(item.dimensions)||8*volumeOf(item.half))*shapeFraction(item.shape)
+  return materialMassKg(material,volume,s)
+}
+
+export function massKg(id,item,s){
+  const explicit=explicitMass(item,s)
+  if(explicit)return explicit
+  if(s&&kindOf(id)==='thing'){
+    const t=s.things?.find(row=>row.id===id)
+    const kg=t&&(explicitMass(t,s)||cachedAssemblyMass(t,s))
+    if(kg)return kg
   }
-  const known=positive(furnitureMassKg[id]??furnitureMassKg[kindOf(id)]??itemMass[id])
+  const known=positive(own(furnitureMassKg,id)??own(furnitureMassKg,kindOf(id))??itemMass[id])
   if(known)return known
   return .3
 }
+
+function assemblyMass(t,s){
+  if(!t.parts?.length)return 0
+  const built=Math.min(t.parts.length,t.done??t.parts.length)
+  if(isMachine(t)){
+    let kg=0
+    for(let i=0;i<built;i++)try{kg+=partSpec(t.parts[i]).kg}catch{}
+    return positive(kg)
+  }
+  const scale=thingSize(t)/10
+  let kg=0
+  for(let i=0;i<built;i++){
+    const p=t.parts[i],volume=volumeOf(p?.size)*scale**3*shapeFraction(p?.shape)
+    kg+=positive(p?.massKg)||materialMassKg(p?.material??t.material??'plastic',volume,s)
+  }
+  return positive(kg)
+}
+
+function cachedAssemblyMass(t,s){
+  const old=assemblyMasses.get(t)
+  if(old?.s===s&&old.rev===s.thingRev&&old.materialRev===s.materialRev&&old.done===t.done&&old.parts===t.parts)
+    return old.kg
+  const kg=assemblyMass(t,s)
+  assemblyMasses.set(t,{s,rev:s.thingRev,materialRev:s.materialRev,done:t.done,parts:t.parts,kg})
+  return kg
+}
+
+// A made object's pose and its material recipe live in separate records.
+export const massFor=(s,id)=>massKg(id,s.items?.[id],s)
 
 export function bodyMassKg(s,n){
   return Math.min(MAX_MASS_KG,70*lookSize(s,n)**3)
@@ -62,47 +113,55 @@ export const handLimitKg=(s,n)=>carryLimitKg(s,n)/2
 export const teamHandLimitKg=(s,names)=>[...new Set(Array.isArray(names)?names:[])].reduce((sum,n)=>
   sum+(s.people?.[n]?handLimitKg(s,n):0),0)
 
-function item(s,id){
-  const placed=s.items?.[id],thing=s.things?.find(t=>t.id===id)
-  return thing&&placed?{...thing,...placed}:placed||thing||null
-}
-
 export function sharedLiftMembers(s,id){
-  const row=s.sharedLifts?.[id]
+  const row=s.items?.[id]?.carriers??s.sharedLifts?.[id]
   return Array.isArray(row)?row:row?.members||[]
 }
 
-export function carriedLoads(s,n){
+export function carriedLoads(s,n,out={}){
   const p=s.people?.[n]
-  if(!p)return {right:0,left:0,total:0}
-  const rightId=p.held,leftId=p.heldLeft||(p.brace?p.held:null)
-  const share=id=>sharedLiftMembers(s,id).includes(n)?Math.max(1,sharedLiftMembers(s,id).length):1
-  const right=rightId?massKg(rightId,item(s,rightId))/(p.brace?2:share(rightId)):0
-  const left=leftId?massKg(leftId,item(s,leftId))/(p.brace?2:share(leftId)):0
-  return {right,left,total:right+left}
+  const rightId=p?.held,leftId=p?.heldLeft,brace=!!rightId&&p.brace==='left'&&!leftId
+  const share=brace?carryShareKg(s,n,rightId)/2:0
+  out.right=brace?share:rightId?carryShareKg(s,n,rightId):0
+  out.left=brace?share:leftId?carryShareKg(s,n,leftId):0
+  out.total=out.right+out.left
+  return out
 }
 
-export const carryLoadKg=(s,n)=>carriedLoads(s,n).total
+export function carryShareKg(s,n,id){
+  const team=s.items?.[id]?.carriers,kg=massFor(s,id)
+  if(!Array.isArray(team)||team.length!==2||!team.includes(n))return kg
+  const [a,b]=team
+  const p=s.people?.[a],q=s.people?.[b]
+  if(a===b||!p||!q||p.held!==id&&p.heldLeft!==id||q.held!==id&&q.heldLeft!==id)return kg
+  return kg*carryLimitKg(s,n)/(carryLimitKg(s,a)+carryLimitKg(s,b))
+}
+
+export function carryLoadKg(s,n){
+  const p=s.people?.[n],id=p?.held,left=p?.heldLeft
+  return (id?carryShareKg(s,n,id):0)+(left?carryShareKg(s,n,left):0)+
+    (p?.belt?massFor(s,p.belt):0)+(p?.pocket?massFor(s,p.pocket):0)
+}
 export const carryPace=(s,n)=>carryLoadKg(s,n)>carryLimitKg(s,n)/2?.65:1
 export const teamCarryLimitKg=(s,names)=>[...new Set(Array.isArray(names)?names:[])].reduce((sum,n)=>
   sum+(s.people?.[n]?carryLimitKg(s,n):0),0)
 
 export function teamLiftFacts(s,names,id){
-  const load=massKg(id,item(s,id)),limit=teamCarryLimitKg(s,names),gap=Math.max(0,load-limit)
+  const load=massFor(s,id),limit=teamCarryLimitKg(s,names),gap=Math.max(0,load-limit)
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined limit.`:
       `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined limit by ${rounded(gap)} kg.`}
 }
 
 export function teamHandLiftFacts(s,names,id){
-  const load=massKg(id,item(s,id)),limit=teamHandLimitKg(s,names),gap=Math.max(0,load-limit)
+  const load=massFor(s,id),limit=teamHandLimitKg(s,names),gap=Math.max(0,load-limit)
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Team load ${rounded(load)} kg is within the ${rounded(limit)} kg combined one-hand limit.`:
       `Team load ${rounded(load)} kg exceeds the ${rounded(limit)} kg combined one-hand limit by ${rounded(gap)} kg.`}
 }
 
 export function liftFacts(s,n,id,{both=false}={}){
-  const load=massKg(id,item(s,id)),limit=both?carryLimitKg(s,n):handLimitKg(s,n)
+  const load=massFor(s,id),limit=both?carryLimitKg(s,n):handLimitKg(s,n)
   const gap=Math.max(0,load-limit)
   return {loadKg:load,limitKg:limit,missingKg:gap,canLift:gap<1e-9,
     text:gap<1e-9?`Load ${rounded(load)} kg is within the ${rounded(limit)} kg ${both?'two-hand':'one-hand'} limit.`:
@@ -118,7 +177,7 @@ export function impactEnergyJ(kg,speedMps){
 }
 
 export function throwFlight(speedMps,heightM,verticalMps=2.9){
-  const speed=positive(speedMps),height=positive(heightM),vertical=positive(verticalMps)
+  const speed=positive(speedMps),height=positive(heightM),vertical=Number.isFinite(verticalMps)?verticalMps:0
   const seconds=(vertical+Math.sqrt(vertical**2+2*gravity*height))/gravity
   return {seconds,rangeM:speed*seconds}
 }

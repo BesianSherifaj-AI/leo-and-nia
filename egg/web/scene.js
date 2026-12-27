@@ -800,6 +800,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       const p=s.items[id];
       if(practice||!p||p.hidden||pockets.has(id)){g.visible=shade.visible=false;continue}
       g.visible=true;g.position.copy(xyz(p));
+      const tilt=p.edgeTilt
+      if(tilt)g.quaternion.setFromAxisAngle(axle.set(-tilt.nz,0,tilt.nx),tilt.angle)
+      else if(g.userData.tilted)g.quaternion.identity()
+      if(tilt||g.userData.tilted)g.userData.tilted=!!tilt
       const holder=heldBy.get(id),carrier=s.people[holder];
       const wearer=people[holder];
       if(wearer&&wearer.size!==1){const k=wearer.size+(1-wearer.size)*wearer.exact;g.position.sub(xyz(carrier)).multiplyScalar(k).add(xyz(carrier))}
@@ -825,7 +829,8 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       }
       if(/^eraser/.test(id)){
         g.rotation.set(contact*PI/2,-desk.yaw,0,'YXZ');
-        g.position.x+=.03*contact*Math.sin(desk.yaw);g.position.z-=.03*contact*Math.cos(desk.yaw);
+        if(contact){g.rotateY(contact*PI/2);g.position.y+=.085*contact;}
+        g.position.x+=.13*contact*Math.sin(desk.yaw);g.position.z-=.13*contact*Math.cos(desk.yaw);
       }
       if(id==='football'||id==='ball'){
         const last=spots.get(id);

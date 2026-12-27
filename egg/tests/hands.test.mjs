@@ -76,13 +76,14 @@ test('a pen stays at the working palm, the other gesture continues and release r
     }
     if(p.action?.op==='draw'){
       assert.equal(m.left.busy,false);near(m.left.curl.pinky,1)
-      if(s.lines.length){stroke=true;near(p.hand.z,-4.1,.002)}
+      if(s.lines.length){stroke=true;near(m.right.nib.tip.z,-4.25,.002)}
     }
     if(s.lines.length&&!m.right.busy)assert.ok(gap(p.hand,previous)<=dt*2+1e-6)
     previous=p.hand
   })
   assert.ok(stroke);assert.equal(owner(s,'pen'),null)
-  near(gap(p.hand,point(p,p.gesture.right.at)),0)
+  // The cue is relative to the shifted chest after the high reach.
+  near(gap(p.hand,chestPoint(p,p.gesture.right.at)),0)
 })
 
 test('an explicit overhead raise holds priority, then returns to a gesture',()=>{

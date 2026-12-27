@@ -1,4 +1,5 @@
 import {Vector3,Quaternion,Matrix3,Matrix4,BufferAttribute} from './vendor/three.module.min.js'
+import {gravity} from './weight.js'
 
 // Damped Hz, amplitude decay /s, travel limit (m), fraction of landing speed.
 // Calf: Behling et al. doi:10.1371/journal.pone.0256296, Table 1. Power decays
@@ -308,8 +309,8 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
             const bend=1-direction.dot(other.copy(s.joint.position).normalize())
             flex=unit((bend-.3)/1.3)
           }
-          const load=unit((hand?.load||0)/2.5)
-          target=unit(.42*flex+(.55+.45*flex)*Math.max(hand?.effort??load,.35*load))
+          const effort=hand?.effort??unit((hand?.load||0)/2.5)
+          target=unit(.42*flex+(.55+.45*flex)*effort)
         }else{
           const foot=p.feet?.[s.side],support=unit(1.7*(foot?.support??.5))
           const push=unit(-(foot?.roll||0)/.32),drive=unit(p.motor?.drive||0)
@@ -332,8 +333,8 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
       const tempo=s.hair?1:rate
       const w=2*Math.PI*s.hz*(1+.14*s.drive)*tempo,l=s.decay*(1+.22*s.drive)*tempo,k=w*w+l*l
       // Keep the calibrated static sag in world metres across scales.
-      const gravity=9.81*tempo*tempo
-      force.set(0,-gravity,0).applyMatrix3(inverse).sub(acc).multiplyScalar(1/k)
+      const acceleration=gravity*tempo*tempo
+      force.set(0,-acceleration,0).applyMatrix3(inverse).sub(acc).multiplyScalar(1/k)
       if(rebase){
         s.x.copy(force)
         s.v.set(0,0,0)
@@ -353,12 +354,12 @@ export function createSoft({root,bones,rest,meshes=[]},{firm=false}={}){
       if(s.offset){
         // The bind surface already hangs under gravity. Apply only its
         // transient relative motion, leaving the authored pose exact at rest.
-        s.offset.set(0,gravity/k,0).applyMatrix3(inverse).add(s.x).clampLength(0,s.limit).applyMatrix3(s.toMesh)
+        s.offset.set(0,acceleration/k,0).applyMatrix3(inverse).add(s.x).clampLength(0,s.limit).applyMatrix3(s.toMesh)
       }else if(s.hair)s.x.clampLength(0,s.limit)
       else{
         // The Studio bind already includes gravity. Subtract the static
         // equilibrium in the moving frame, retaining acceleration and impact.
-        const offset=studio?s.bone.position.set(0,gravity/k,0).applyMatrix3(inverse).add(s.x)
+        const offset=studio?s.bone.position.set(0,acceleration/k,0).applyMatrix3(inverse).add(s.x)
           :s.bone.position.copy(s.x)
         if(s.tidal)offset.addScaledVector(s.tidal,volume)
         offset.clampLength(0,s.limit).add(s.bind)

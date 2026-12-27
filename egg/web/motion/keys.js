@@ -28,6 +28,18 @@ function fingerFor(key){
   const i=letters.findIndex(row=>row.includes(key.toLowerCase()))
   return i<0?5:i+1
 }
+function keyboardPlan(s,n,a,t,pc,egg){
+  if(a?.op!=='type')return null
+  const queued=egg.desk?.by===n?egg.desk.doc?.typing:null
+  const text=queued?.text??a.script??a.text
+  if(!text)return null
+  const rate=queued?.rate??Math.min(9,text.length/Math.max(.2,(a.seconds||2)-.38))
+  const progress=queued?(s.time-queued.at)*rate:(t-.32)*rate
+  const next=Math.max(0,Math.floor(progress)+1),lead=(next-progress)/rate
+  if(!(lead>0&&lead<.125)||next>=text.length)return null
+  const point=keyPosition(text[next],pc,s)
+  return point?{point,hand:point.hand,finger:fingerFor(point.key),weight:ease5(unit((.125-lead)/.09))}:null
+}
 const forward=p=>({x:Math.sin(p.yaw),y:0,z:-Math.cos(p.yaw)})
 const across=(a,f,r,y,d)=>({x:a.x-f.z*r+f.x*d,y:a.y+y,z:a.z+f.x*r+f.z*d})
 const offsets=[.052,.024,0,-.022,-.041]
@@ -47,9 +59,10 @@ function keysGoal(rows,sign,f,scale,desk){
   let total=0
   for(const q of layer){
     const i=q.finger-1,w=.1+q.down
-    const d=layer.length>1?.064:reach[i]+(desk&&i>0?.007:0)
-    const rise=desk?.037:layer.length>1?.036:i===2?.056:.045
-    const level=desk?0:.045*(1-q.down)
+    const d=layer.length>1?.068:reach[i]+(desk&&i>0?.007:0)
+    const rise=desk?.037:layer.length>1?.040:i===2?.056:.045
+    // A chord settles all of its fingers around one wrist position.
+    const level=desk?0:(layer.length>1?.062:.045)*(1-q.down)
     const at=across(q.point,f,sign*offsets[i]*scale,rise*scale-level+.008*(1-q.down),-d*scale)
     for(const k of ['x','y','z'])out[k]+=w*at[k]
     total+=w
@@ -57,7 +70,7 @@ function keysGoal(rows,sign,f,scale,desk){
   for(const k of ['x','y','z'])out[k]/=total
   return out
 }
-function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc){
+function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc,preview){
   const p=s.people[n],m=p.motor[side],right=side==='right',sign=right?1:-1,slot=right?'hand':'left'
   if(!m||p[right?'held':'heldLeft']||p.brace)return
   const look=s.cast?.[n]?.look,small=look?.body?look.body==='woman':n==='Nia'
@@ -72,8 +85,13 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc){
   const start=state[side]??={origin:{...p[slot]},last:{...p[slot]}}
   let goal=start.last,normal=flat,axis=f
   if(desk||keys){
-    if(q)goal=keysGoal(rows,sign,f,scale,desk)
-    else if(desk)goal=across(home[1],f,0,.038*scale,-.101*scale)
+    if(q){
+      goal=keysGoal(rows,sign,f,scale,desk)
+      if(preview&&!mouse)goal=mix(goal,keysGoal([{...preview,down:0}],sign,f,scale,true),.86*preview.weight)
+    }else if(desk){
+      const rest=across(home[1],f,0,.038*scale,-.101*scale)
+      goal=preview?mix(rest,keysGoal([{...preview,down:0}],sign,f,scale,true),preview.weight):rest
+    }
     else if(!start.hover||s.time>=start.until)goal=worldPoint([sign*.128,kind==='piano'?.836:.92,kind==='piano'?.34:.20],at)
     else goal=start.hover
     // The fingers point along the forearm, slightly inwards at the home row.
@@ -90,6 +108,8 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc){
       // Keep the palm behind its fingers along the *turned* wrist axis.
       // Without this lateral offset the index fingers meet in the middle.
       goal=across(goal,f,-sn*.083*scale,0,(1-c)*.083*scale)
+      const rest=across(home[1],f,0,.038*scale,-.101*scale)
+      goal=mix(rest,goal,.58)
       const slope=standing?.16:-.07
       normal={x:-f.x*slope,y:-1,z:-f.z*slope}
     }
@@ -188,9 +208,20 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc){
   }
   for(const r of rows){
     const digit=digits[r.finger-1]
+    if(keys&&digit&&r.t>s.time-s.tune.at&&r.down===0){
+      // Shape the approaching finger above its own key. The note still
+      // owns the depression and only an actual press appears in pads.
+      const lead=r.t-(s.time-s.tune.at)
+      m.hover??={}
+      const u=ease5(unit((.15-lead)/.13))
+      m.hover[digit]??={...r.point,y:r.point.y-(r.finger===1?.045:.043)*u,weight:entry*u}
+    }
     if(!digit||r.down<=0||m.pads[digit])continue
     const point=r.point
-    m.pads[digit]={x:point.x,y:point.y,z:point.z,weight:desk?entry:r.down*entry}
+    // The finger is already just above the cap. Carry the hover offset
+    // through the press so a partial attack cannot reset it to a fist.
+    const attack=keys&&r.t>s.time-s.tune.at
+    m.pads[digit]={x:point.x,y:point.y-(attack?(r.finger===1?.045:.043)*(1-r.down):0),z:point.z,weight:desk?entry:r.down*entry,...(attack?{pressWeight:entry}:{})}
   }
   if(desk&&!m.pads.thumb){
     const space=keyPosition(' ',pc,s)
@@ -206,6 +237,10 @@ function perform(s,n,side,state,rows,dt,entry,kind,desk,mouse,pc){
       const digit=digits[i+1],cap=home[i]
       if(m.pads[digit])continue
       m.hover[digit]={x:cap.x+(i===3?.009:0),y:cap.y+.0015,z:cap.z+shift,weight:entry}
+    }
+    if(preview){
+      const digit=digits[preview.finger-1],point=preview.point
+      if(!m.pads[digit])m.hover[digit]={x:point.x,y:point.y+.002,z:point.z,weight:entry*preview.weight}
     }
   }
 }
@@ -296,7 +331,7 @@ export function playHands(s,n,dt){
     // Start crossing the neck or keyboard before a distant first contact.
     // Sampling the same score ahead preserves its voice and finger choices.
     const ahead=playingFingers({tune,time:s.time+.105,people:s.people,instruments:s.instruments},n)
-    for(const q of ahead)if(q.t>t+.115&&q.down===0&&!notes.some(v=>v.hand===q.hand))notes.push(q)
+    for(const q of ahead)if(q.t>t+.115&&q.down===0&&!notes.some(v=>v.hand===q.hand&&(v.t!==q.t||q.role!=='key')))notes.push(q)
   }
   if(!desk&&!state.kind){
     const first=tune.notes?.find(e=>!e[6]?.studio&&!e[6]?.count&&(e[6]?.by||tune.by)===n)
@@ -316,7 +351,7 @@ export function playHands(s,n,dt){
   // or pointer between standing commands must leave the feet planted.
   m.instrument=desk&&a===g.input&&!p.seated?'keyboard':kind
   const entry=ease5(unit((s.time-state.since+dt)/(desk?.31:state.attack||.28)))
-  let mouse=false
+  let mouse=false,preview=null
   if(desk){
     const k=keyboard(s,n,a,t,pc,egg,linux)
     const cursor=egg.monitor?.mouse
@@ -328,6 +363,7 @@ export function playHands(s,n,dt){
       mouse=!k&&t<state.mouseUntil
     }
     if(k)notes.push({point:k,down:unit(k.depth/.0035),finger:fingerFor(k.key),hand:k.hand})
+    preview=!linux&&keyboardPlan(s,n,a,t,pc,egg)
     if(k&&(!a.lastKey||Math.abs(a.lastKey.z-k.z)>.145))a.checkKeys=t
     if(k)a.lastKey=k
     const down=a.checkKeys!=null?unit(1-(t-a.checkKeys)/.47):0
@@ -342,5 +378,6 @@ export function playHands(s,n,dt){
     m.pedal=worldPoint([.076,.078-(pedal?.009:0),.113],placement(s,kind,n))
   }else if(kind==='drums')m.pedal=notes.find(q=>q.hand==='foot')?.point||null
   else delete m.pedal
-  for(const side of sides)perform(s,n,side,state,notes.filter(q=>q.hand===side),dt,entry,kind,desk,mouse,pc)
+  for(const side of sides)perform(s,n,side,state,notes.filter(q=>q.hand===side),dt,entry,kind,desk,mouse,pc,
+    preview?.hand===side?preview:null)
 }

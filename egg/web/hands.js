@@ -7,6 +7,8 @@ import {neighbours,capsuleHit,obstacles,intersects,guardTrunk} from './limits.js
 import {stirGrip} from './motion/stir.js'
 import {grasp} from './motion/grip.js'
 import {finishApproach} from './motion/approach.js'
+import {trunkPose,spineAngle} from './motion/posture.js'
+import {adultJoints,limbDistance,shoulderExtension} from './joints.js'
 
 const histories=new WeakMap(),rad=Math.PI/180
 const fingers=['thumb','index','middle','ring','pinky'],relaxed=[.26,.19,.25,.31,.37]
@@ -19,6 +21,12 @@ const xyz=['x','y','z']
 const directions={up:v(0,1),down:v(0,-1),forward:v(0,0,1),back:v(0,0,-1)}
 const tuple=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite)
 const point=q=>q!=null&&xyz.every(k=>Number.isFinite(q[k]))
+const upperLength=.29, palmLength=.29
+// Deltas between the measured pelvis, spine and collar centres in the adult binds.
+const tallArm={hip:v(.024,.9378,-.002),spine:[[-.00336,.082376,.01764],[-.003,.07355,.00325],[-.00564,.138274,.00611]],
+  collar:.184,span:.186,reach:.610,height:1.80}
+const shortArm={hip:v(.024,.87528,-.002),spine:[[-.00336,.068242,.01764],[-.003,.06093,.00325],[-.00564,.114548,.00611]],
+  collar:.184,span:.146,reach:.559,height:1.68}
 function valid(g){
   return (g.palm==null||g.palm==='in'||g.palm==='out'||Object.hasOwn(directions,g.palm)||tuple(g.palm,3)&&length(v(...g.palm))>1e-6)
     &&(g.fingers==null||tuple(g.fingers,5)&&g.fingers.every(x=>x>=0&&x<=1))
@@ -94,8 +102,60 @@ function smooth(t){
   t=clamp(t,0,1)
   return t*t*(3-2*t)
 }
+function rotated(x,y,z,{x:a,y:b,z:c}){
+  const cz=Math.cos(c),sz=Math.sin(c),cx=Math.cos(a),sx=Math.sin(a),cy=Math.cos(b),sy=Math.sin(b)
+  const u=cz*x-sz*y,w=sz*x+cz*y,d=sx*w+cx*z
+  return v(cy*u+sy*d,cx*w-sx*z,-sy*u+cy*d)
+}
+function shoulders(s,p,n){
+  const look=s.cast?.[n]?.look,arm=(look?.body?look.body==='woman':n==='Nia')?shortArm:tallArm
+  const k=clamp(Number(look?.height)||arm.height*(look?.size||p.size||1),1.55,1.95)/arm.height
+  const pose=trunkPose(p,arm===tallArm,true,arm.hip,k,0,{})
+  let spine=v(pose.x,pose.y,pose.z),angle={x:pose.hipPitch,y:pose.spin,z:pose.hipRoll}
+  for(let i=0;i<3;i++){
+    spine=add(spine,rotated(...arm.spine[i],angle))
+    spineAngle(pose,i,angle)
+  }
+  return {arm,k,spine,angle}
+}
+function workingReach({arm,k,spine,angle},p,sign,goal){
+  const collar=add(spine,rotated(.023*sign,arm.collar+(sign<0?.008:0),-.049,angle))
+  const home=add(collar,rotated(sign*arm.span,-.009,.027,angle))
+  const delta=sub(goal,v(home.x*k,home.y*k+(p.crouch||0),-home.z*k))
+  const elevation=Math.atan2(Math.hypot(delta.x,delta.z),-delta.y)
+  const lift=clamp((elevation-.52)/3,adultJoints.collarbone.x[0]*rad,adultJoints.collarbone.x[1]*rad)
+  const turn=clamp(delta.z*2,adultJoints.collarbone.y[0]*rad,adultJoints.collarbone.y[1]*rad)
+  const across=arm.span*Math.cos(lift)
+  const world=add(collar,rotated(sign*across*Math.cos(turn),arm.span*Math.sin(lift)-.014,.027-across*Math.sin(turn),angle))
+  const socket=v(world.x*k,world.y*k+(p.crouch||0),-world.z*k)
+  const ray=sub(goal,socket),distance=length(ray),max=arm.reach*k
+  return distance>max?add(socket,ray,max/distance):goal
+}
+function legContact(f,p,sign,goal){
+  if(goal.y>.98||!p.knees&&!p.ground&&p.crouch<.30&&p.action?.op!=='climb')return null
+  const m=p.motor||{},y=.91-(m.drop||0)
+  const back=p.ground?0:.194*smooth((p.crouch||0)/.64)*(1-(p.sitProgress||0))
+  let target=goal,blocked
+  for(const side of ['left','right']){
+    const foot=p.feet?.[side]
+    if(!foot)continue
+    const hip=v((side==='left'?-.103:.103)+(m.shift||0),y,(m.advance||0)-back)
+    const ankle=f.local(v(foot.x,foot.y+.104,foot.z)),span=sub(ankle,hip),distance=length(span)
+    const along=unit(span),forward=unit(add(v(0,0,1),along,-along.z))
+    const knee=p.knees?.[side]?f.local(p.knees[side]):add(blend(hip,ankle,.5),forward,Math.sqrt(Math.max(0,.403**2-distance**2/4)))
+    for(const [from,to,r,name] of [[hip,knee,.081,'thigh'],[knee,ankle,.068,'shin']]){
+      const ray=sub(to,from),offset=sub(target,from)
+      const near=add(from,ray,clamp(dot(offset,ray)/(dot(ray,ray)||1),0,1))
+      const radial=sub(target,near),gap=length(radial)
+      if(gap>=r)continue
+      target=add(near,gap<1e-6?v(sign):scale(radial,1/gap),r)
+      blocked=side+' '+name
+    }
+  }
+  return blocked?{target,blocked}:null
+}
 const onFloor=p=>p.ground||p.action?.op==='getup'?clamp(p.crouch/.62,0,1):0
-function resting(p,sign,floor,name){
+function resting(p,sign,floor,name,scale=1){
   const m=p.motor||{},seat=p.sitProgress||0,drive=m.drive||0
   const pose=m.pose||p.posture,relax=pose?.relax??.62,weight=sign*(pose?.weight||0)
   const swing=sign*(m.cycle?.arm??-clamp((m.turn||0)*1.85,-.22,.22))
@@ -173,10 +233,11 @@ function resting(p,sign,floor,name){
     return hand
   }
   if(!seat)return free
-  // Heights above the joint were sampled on the two dressed thighs.
-  // Leave 16 mm for the palm pad. The seated pelvis is at 600 mm.
-  const top=name==='Nia'?.598:sign>0?.657:.637
-  return blend(free,v(sign*.115,top+.016+.31,.245),seat)
+  // The shorter torso takes its support farther along the thigh. Scale
+  // the rise from the seat so larger thighs clear the approaching palm.
+  const short=name==='Nia',rise=short?.154:sign>0?.173:.153
+  const height=.5+rise+Math.max(0,scale-1)*.24
+  return blend(free,v(sign*.115,height+.31,short?.365:.245),seat)
 }
 export function restPalm(p,sign){
   return frame(p).world(resting(p,sign,onFloor(p),p.gait?.resident))
@@ -218,7 +279,9 @@ function elbow(f,shoulder,hand,sign,hint){
     }
   }
   bend=unit(bend)
-  return add(blend(hand,shoulder,.5),bend,Math.sqrt(Math.max(0,.29**2-dot(reach,reach)/4)))
+  const distance=limbDistance(length(reach),upperLength,palmLength,adultJoints.elbow.x[1])
+  const along=(upperLength**2-palmLength**2+distance**2)/(2*distance)
+  return add(add(shoulder,axis,along),bend,Math.sqrt(Math.max(0,upperLength**2-along**2)))
 }
 function contact(f,shoulder,hand,sign,boxes,h,hint){
   const joint=elbow(f,shoulder,hand,sign,hint),a=f.torso(hand),b=f.torso(joint)
@@ -247,6 +310,13 @@ function start(local,normal,curl,spread){
   return {point:local,velocity:v(),normal,curl,spread}
 }
 function advance(c,goal,dt,t,u,f,gesture){
+  if(c.releasing){
+    // A released working arm follows one continuous minimum-jerk return.
+    // Retain its incoming velocity and end with zero velocity and acceleration.
+    const momentum=t*(1+t*t*(-6+t*(8-3*t)))
+    const released=add(blend(c.origin,goal,u),c.initial,c.duration*momentum)
+    return f?aroundChest(f,c.point,released):released
+  }
   // Cubic Hermite with the incoming velocity retained on a retarget. Limit
   // the actual derivative too, since the chest may be moving under the cue.
   let desired=add(blend(c.origin,goal,u),c.initial,c.duration*t*(1-t)**2)
@@ -272,9 +342,39 @@ function advance(c,goal,dt,t,u,f,gesture){
 
 export function solveHands(s,n,dt){
   const p=s.people[n],m=p.motor??={},j=p.joints||{}
-  let cache=histories.get(p),boxes=guardTrunk(s,p)
+  let cache=histories.get(p)
+  if(!cache||!dt){
+    cache={}
+    histories.set(p,cache)
+  }
+  if(cache.reachLean&&m.lean===cache.reachLean.applied)m.lean=cache.reachLean.base
+  let shoulderPose
+  const action=p.action,placing=p.lower?.placing&&p.lower
+  const reach=placing?placing.origin:action?.op==='take'?action.reach?.position:action?.op==='place'?action.place:null
+  const progress=placing?1-smooth((s.time-placing.at)/.64):action?.gripProgress
+  const baseLean=m.lean||0
+  if(reach&&progress){
+    const low=smooth((.30-reach.y+p.y)/.22)
+    const bend=smooth((p.crouch||0)/.68)
+    // A floor transfer rotates at the hips as the hand nears the grip.
+    // Bending the knees alone moves the pelvis back and can lose the reach.
+    m.lean=baseLean+.30*low*bend*smooth(progress)
+  }
+  const wantedLean=m.lean
+  let boxes=guardTrunk(s,p)
+  if(m.lean!==wantedLean)cache.guardLean=m.lean
+  else if(dt&&Number.isFinite(cache.guardLean)&&!p.fall){
+    // Picking up the object clears its obstacle. Ease into the newly
+    // available space without taking the shoulders off both grip points.
+    const delta=(m.lean||0)-cache.guardLean,max=dt*1.1
+    if(Math.abs(delta)>max)m.lean=cache.guardLean+=clamp(delta,-max,max)
+    else delete cache.guardLean
+  }
+  cache.reachLean=reach?{base:baseLean,applied:m.lean}:null
   const floor=onFloor(p),f=frame(p)
-  if(!cache||!dt){cache={};histories.set(p,cache)}
+  const look=p.sitProgress?s.cast?.[n]?.look:null
+  const height=(look?.body?look.body==='woman':n==='Nia')?1.68:1.80
+  const size=look?clamp(Number(look.height)||height*(look.size||1),1.55,1.95)/height:1
   for(const side of ['right','left']){
     const sign=side==='left'?-1:1,key=sign<0?'left':'hand',id=sign<0?p.heldLeft||p.brace&&p.held:p.held
     const world=p.goals?.[side],pole=p.goals?.[side+'Elbow'],requested=world!=null||pole!=null
@@ -283,7 +383,7 @@ export function solveHands(s,n,dt){
     const g=busy?null:world??(!posed?p.gesture?.[side]:null)
     const h=m[side]??={curl:{},effort:0}
     h.load=id?(mass[id]||0)/(p.brace?2:1):0;h.busy=busy;h.blocked=null;h.part=null
-    h.error=h.elbowError=0;h.clipped=work&&requested?'working':null
+    h.error=h.elbowError=h.reachGap=0;h.clipped=work&&requested?'working':null
     const ease=world?.ease??pole?.ease??(g?p.gesture?.ease??.28:.24)
     const invalid=!busy&&(world!=null&&!point(world)||pole!=null&&!point(pole)
       ||g!=null&&(!valid(g)||!world&&(!tuple(g.at,3)||g.at.some(x=>Math.abs(x)>=100)))
@@ -296,7 +396,7 @@ export function solveHands(s,n,dt){
       continue
     }
     const shoulder=add(f.chest,f.rotate(v(.21*sign,.11)))
-    const free=resting(p,sign,floor,n)
+    const free=resting(p,sign,floor,n,size)
     if(busy&&(p.action?.op==='ride'||p.action?.op==='off')&&p.action.begin!=null){
       // The door may swing farther than an arm can reach. Let go and
       // transfer to the wheel rather than carrying the hand through the seat.
@@ -318,6 +418,7 @@ export function solveHands(s,n,dt){
       continue
     }
     let goal=busy||posed?f.local(p[key]):world?f.local(world):g?add(f.chest,f.rotate(v(...g.at))):free
+    const asked=goal
     // A hanging arm lowers its shoulder blade. Use the same offset for the
     // reach and the obstacle tests, keeping the chest origin fixed for cues.
     const hang=clamp((shoulder.y-goal.y-.27)/.30,0,1)
@@ -330,23 +431,28 @@ export function solveHands(s,n,dt){
     if(!busy){
       if(pole){
         const arm=unit(sub(f.local(pole),shoulder))
-        hint=add(shoulder,arm,.29)
+        hint=add(shoulder,arm,upperLength)
         if(!g&&!posed){
           // With no palm constraint the forearm hangs from the guided elbow.
-          goal=add(hint,unit(v(-sign*.015,-.28,.072)),.29)
+          goal=add(hint,unit(v(-sign*.015,-.28,.072)),palmLength)
         }
         const last=c.hint||elbow(f,shoulder,c.point,sign)
         const delta=sub(hint,last),distance=length(delta)
         hint=add(last,delta,Math.min(1,dt*2/(distance||1)))
       }
-      if(g&&!g.joint){
-        const q=f.torso(goal),rear=.42-.29*smooth((q.y+.12)/.45)
-        if(q.z< -rear){q.z=-rear;goal=add(f.chest,f.rotate(q));h.clipped='shoulder';m.limit='My '+side+' arm does not go further back.'}
+      if(g){
+        const q=f.torso(goal),up=Math.atan2(Math.max(0,q.y+.12),Math.hypot(q.x,q.z))/rad
+        const rear=(upperLength+palmLength)*Math.sin(shoulderExtension(up)*rad)-.12*smooth((q.y+.12)/.45)
+        if(q.z< -rear){
+          q.z=-rear
+          goal=add(f.chest,f.rotate(q))
+          h.clipped='shoulder'
+        }
       }
-      const reach=sub(goal,shoulder),d=length(reach)
-      if(d>.58||d<.175){
-        goal=add(shoulder,d>1e-8?scale(reach,1/d):v(0,-1),clamp(d,.175,.58))
-        if(g||pole)h.clipped='reach'
+      const reach=sub(goal,shoulder),d=length(reach),stop=limbDistance(d,upperLength,palmLength,adultJoints.elbow.x[1])
+      if(d!==stop){
+        goal=add(shoulder,d>1e-8?scale(reach,1/d):v(0,-1),stop)
+        if(g||pole)h.clipped??='reach'
       }
       if(p.elbows)delete p.elbows[side]
     }
@@ -354,6 +460,13 @@ export function solveHands(s,n,dt){
     // still has room to rotate without dragging the fingertips on the floor.
     const support=!busy&&!g&&!pole&&!j[side+'Wrist']?(m.fall?clamp(m.fall/.78,0,1):floor||p.sitProgress||0):0
     h.support=support
+    if(!busy&&!support){
+      const legs=legContact(f,p,sign,goal)
+      if(legs){
+        goal=legs.target
+        if(g||pole)h.clipped??=legs.blocked
+      }
+    }
     // The thigh now carries the palm. Mark the measured support so the
     // passive shoulder settling pass cannot rotate it off the leg.
     if(support&&p.sitProgress)h.busy=true
@@ -410,13 +523,15 @@ export function solveHands(s,n,dt){
     const spread=g?.spread??grip?.pose.spread??.12
     // A moving world target is one continuous reach, including sampled
     // keyframes. Re-starting the easing clock on each sample would freeze it.
-    const stamp=busy?id||(grip?'reach':'work'):requested?'goal':g?[...g.at,...(Array.isArray(g.palm)?g.palm:[g.palm]),...curl,spread,ease].join('/'):'free'
+    const stamp=busy?id||(grip?'reach':'work'):requested?'goal':g?.beat?'beat':g?[...g.at,...(Array.isArray(g.palm)?g.palm:[g.palm]),...curl,spread,ease].join('/'):'free'
     if(stamp!==c.key){
       c.key=stamp;c.elapsed=0;c.origin=c.point;c.initial=c.velocity
       c.fromNormal=c.normal;c.fromCurl=c.curl;c.fromSpread=c.spread
-      c.duration=busy?.12:requested&&ease===0?.001:Math.max(.18,ease,.8*length(sub(goal,c.point)))
+      c.releasing=stamp==='free'&&c.working
+      c.duration=c.releasing?.46:busy?.12:requested&&ease===0?.001:Math.max(.18,ease,.8*length(sub(goal,c.point)))
       if(!g&&!busy&&!requested&&!c.active)c.elapsed=c.duration
     }
+    c.working=busy
     const t=clamp((c.elapsed+=dt)/c.duration,0,1),u=smooth(t)
     // Prepare only a commanded reach. At peak aperture the thumb and index
     // are open. The outer fingers start wrapping a little earlier.
@@ -426,12 +541,23 @@ export function solveHands(s,n,dt){
     c.normal=arc(c.fromNormal,normal,preparing?smooth(phase/.78):u);h.normal=f.turn(c.normal)
     const aperture=spread+(1-close)*.23*(1-spread)
     c.spread=h.spread=c.fromSpread+(aperture-c.fromSpread)*shape
+    let bend=shape,fromCurl=c.fromCurl
+    if(g?.beat){
+      if(c.accent!==curl){
+        c.accent=curl;c.accentFrom=c.curl;c.accentTime=0
+        const travel=Math.max(...curl.map((v,i)=>Math.abs(v-c.curl[i])))
+        // Minimum-jerk peak speed and acceleration for up to 110 degrees.
+        c.accentDuration=Math.max(.072,.13*travel,Math.sqrt(.00993*travel))
+      }
+      const t=clamp((c.accentTime+=dt)/c.accentDuration,0,1)
+      bend=t*t*t*(10+t*(6*t-15));fromCurl=c.accentFrom
+    }else c.accent=null
     c.curl=curl.map((a,i)=>{
       if(preparing){
         const start=.56-.035*i
         a*=1-(i<2?.73:.48)*(1-smooth((phase-start)/(1-start)))
       }
-      return h.curl[fingers[i]]=c.fromCurl[i]+(a-c.fromCurl[i])*shape
+      return h.curl[fingers[i]]=fromCurl[i]+(a-fromCurl[i])*bend
     })
     // Start a chosen cue at the shoulder. The fingers finish at the stroke.
     h.prepare=g&&!requested?.023*Math.sin(Math.PI*smooth(t/.64)):0
@@ -442,7 +568,39 @@ export function solveHands(s,n,dt){
     if(busy){
       h.follow=0
       if(h.keyNormal&&h.keyed===1)h.normal=f.turn(c.normal=normal)
-      c.world=action?.gripPose?.[key]||p[key];c.point=c.world===p[key]?goal:f.local(c.world);c.velocity=v();c.hint=null
+      const previous=c.world?f.local(c.world):c.point
+      c.world=action?.gripPose?.[key]||p[key]
+      c.point=c.world===p[key]?goal:f.local(c.world)
+      if(work&&c.world===p[key]){
+        const reached=workingReach(shoulderPose??=shoulders(s,p,n),p,sign,c.point)
+        const legs=legContact(f,p,sign,reached),accepted=legs?.target??reached
+        if(accepted!==c.point){
+          h.reachGap=length(sub(c.point,accepted))
+          c.point=accepted
+          const current=p[key]
+          c.world=p[key]=f.world(accepted)
+          // The nib and pads move with the solved palm. A clipped reach
+          // cannot leave the rendered tool floating at its old target.
+          if(h.nib){
+            const x=c.world.x-current.x,y=c.world.y-current.y,z=c.world.z-current.z
+            h.nib.tip.x+=x;h.nib.tip.y+=y;h.nib.tip.z+=z
+            for(const d of fingers){
+              const pad=h.nib.pads[d]
+              if(pad){pad.x+=x;pad.y+=y;pad.z+=z}
+            }
+          }
+          h.clipped??=legs?.blocked??'reach'
+          if(legs){
+            h.blocked=legs.blocked
+            h.part='hand'
+          }
+          m.limit='My '+side+' palm is '+(100*h.reachGap).toFixed(1)+' cm short of the target'+
+            (legs?' ('+legs.blocked+').':'.')
+        }
+      }
+      const delta=sub(c.point,previous),speed=dt?length(delta)/dt:0
+      c.velocity=dt?scale(delta,Math.min(1,3/speed)/dt):v()
+      c.hint=null
       if(point(world))h.error=length(sub(world,p[key]))
       if(point(pole))h.elbowError=length(sub(pole,p.elbows?.[side]??f.world(elbow(f,shoulder,goal,sign))))
       continue
@@ -456,6 +614,7 @@ export function solveHands(s,n,dt){
     const path=!requested&&c.active?t*t*t*(10+t*(6*t-15)):u
     const timing=g&&!requested?recorded(p.speaking?'emphasis':'raising',path,.19):path
     let next=advance(c,goal,dt,t,timing,route?f:null,g&&!requested)
+    if(t===1)c.releasing=false
     c.aim=goal
     boxes??=obstacles(s,p)
     if(g||pole||boxes.near)boxes.bodies??=neighbours(s,p)
@@ -509,10 +668,19 @@ export function solveHands(s,n,dt){
         c.normal=arc(c.fromNormal,f.rotate(loose),u)
         h.normal=f.turn(c.normal)
       }
-      if(world)h.error=length(sub(world,p[key]))
+      if(g)h.error=length(sub(asked,next))
       if(pole){
         h.elbowError=length(sub(pole,p.elbows[side]))
         if(h.elbowError>.015&&t===1&&h.error<.015)h.clipped??='elbow'
+      }
+      if(h.clipped&&t===1){
+        const miss=h.clipped==='elbow'?h.elbowError:h.error
+        if(miss>.015){
+          const part=h.clipped==='elbow'?'elbow':'palm'
+          const measured=(miss*100).toFixed(1)+' cm from its target'
+          m.limit=h.clipped==='shoulder'?'My '+side+' arm does not go further back. My palm is '+measured+'.':
+            'My '+side+' '+part+' is '+measured+' ('+h.clipped+').'
+        }
       }
     }
   }

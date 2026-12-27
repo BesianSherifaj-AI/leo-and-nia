@@ -173,7 +173,7 @@ test('isolated ankle keys rock about a fixed heel or ball, then return to the or
   for(const degrees of [25,-28,0]){
     p.joints.rightAnkle=degrees
     sample(s,32,()=>{
-      const f=p.feet.right,t=degrees*Math.PI/180
+      const f=p.feet.right,t=Math.min(20,degrees)*Math.PI/180
       assert.equal(f.support,1)
       assert.ok(Math.abs(f.roll-t)<1e-9)
       const advance=f.pivot*(1-Math.cos(t))

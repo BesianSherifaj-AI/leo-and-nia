@@ -3,8 +3,10 @@
 // Fit the last few millimetres in the posed frame, after the four skin weights.
 import {DataTexture,FloatType,RGBAFormat,Matrix4,Vector3,Quaternion} from './vendor/three.module.min.js'
 import {nextTask} from './picture-tasks.js'
+import {adultJoints} from './joints.js'
 
 const width=512,plans=new WeakMap()
+const maxRoll=adultJoints.forearm.y[1]*Math.PI/180
 function ease(x,a,b){
   const t=Math.max(0,Math.min(1,(x-a)/(b-a)))
   return t*t*(3-2*t)
@@ -201,7 +203,7 @@ function elbowArc(plan){
     const neutral=turn.setFromUnitVectors(d.copy(lower).applyQuaternion(q),L).multiply(q)
     const relative=spin.copy(neutral).invert().multiply(r.setFromRotationMatrix(tw))
     const roll=2*Math.atan2(relative.x*lower.x+relative.y*lower.y+relative.z*lower.z,relative.w)
-    const angle=Math.atan2(Math.sin(roll),Math.cos(roll))
+    const angle=Math.max(-maxRoll,Math.min(maxRoll,Math.atan2(Math.sin(roll),Math.cos(roll))))
     const influence=.96*(1-ease(bend,1.56,1.91))
     radii.setScalar(1+.135*ease(bend,.64,1.64))
     for(let j=0;j<frames.length;j++){

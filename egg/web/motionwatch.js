@@ -95,7 +95,8 @@ export function measureEvent(s,n,old){
   const now=physical(p),events=[]
   if(old?.p===p){
     if(now.raised&&!old.raised)events.push('raises a hand')
-    if(now.palms<=.112&&old.palms>.112&&!now.right&&!now.left)events.push('claps')
+    const clap=p.action?.op==='emote'&&p.action.target==='clap'&&p.action.amount===1 ? .037 : .112
+    if(now.palms<=clap&&old.palms>clap&&!now.right&&!now.left)events.push('claps')
     if(now.seated&&!old.seated)events.push('sits')
     if(now.driving>=.13&&old.driving<.13&&!p.ride&&!p.air)events.push('starts to walk')
     for(const id of new Set([old.right,old.left])){

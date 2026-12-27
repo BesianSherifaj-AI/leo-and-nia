@@ -1,6 +1,6 @@
 import {roomSolids,roomTops,surfaces} from './places.js'
 import {B,cell,index,isSolid} from './grid.js'
-import {width,depth,h as halfHeight} from './item-spec.js'
+import {itemWidth,itemDepth,itemHeight} from './item-spec.js'
 
 // Angles in degrees. These are working envelopes for the rig. Range references:
 // https://archive.cdc.gov/www_cdc_gov/ncbddd/jointrom/index_1704899060.html
@@ -151,8 +151,11 @@ export function obstacles(s,p){
   }
   for(const id in s.items){
     const b=s.items[id]
-    if(b.hidden||Math.abs(b.x-p.x)>1.3||Math.abs(b.z-p.z)>1.3||b.y<p.y-.3||b.y>p.y+2.4)continue
-    const w=width[id]??.12,d=depth[id]??.12,r=halfHeight[id]??.12
+    if(b.hidden)continue
+    const w=itemWidth(id,b)??.12,d=itemDepth(id,b)??.12,r=itemHeight(id,b)??.12
+    // A large import can touch the body while its centre lies out of reach.
+    if(Math.abs(b.x-p.x)>Math.max(1.3,w+1)||Math.abs(b.z-p.z)>Math.max(1.3,d+1)||
+      b.y+r<p.y-.3||b.y-r>p.y+2.4)continue
     boxes.push([id,b.x-w,b.x+w,b.y-r,b.y+r,b.z-d,b.z+d])
   }
   if(s.grid&&index(s).map.size){

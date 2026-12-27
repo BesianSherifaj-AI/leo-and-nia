@@ -1150,7 +1150,8 @@ export async function loadHuman(who,look={},options={}){
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
     wear,
     reuseIdle(value){reuse=value&&detail==='far'},
-    update(dt,p,info){reuse=false;seated=p?.sitProgress||0;settle?.(p);muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info);wear.update(dt,p)},
+    settle,
+    update(dt,p,info){reuse=false;seated=p?.sitProgress||0;muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info);wear.update(dt,p)},
     setDetail(level){
       // The head and hair have their own middle level, even where the body has none.
       if(level===asked)return

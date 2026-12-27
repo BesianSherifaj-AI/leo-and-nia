@@ -4,7 +4,8 @@ import {chestPoint,chestOffset} from './hands.js'
 import {feelText} from './touch.js'
 import {feelIt} from './senses.js'
 
-import {jointLimits,driveAngle,maxSpeed as speed} from './limits.js'
+import {maxSpeed as speed} from './limits.js'
+import {jointLimits,driveAngle} from './joints.js'
 export {jointLimits}
 const sides=['left','right']
 import {trackFlight,movementReport} from './movementReport.js'

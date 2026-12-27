@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {segmentDistance2,capsuleHit,constrainJoints,jointTarget,driveAngle,jointLimits,maxSpeed,intersects,guardTrunk} from '../web/limits.js'
+import {segmentDistance2,capsuleHit,constrainJoints,jointTarget,driveAngle,jointLimits,maxSpeed,intersects,guardTrunk,obstacles} from '../web/limits.js'
 import {createWorld,tick,snapPose,createStage} from '../web/engine.js'
 import {scenario} from './lab/movement-scenes.mjs'
 import {feelText} from '../web/touch.js'
@@ -17,6 +17,14 @@ test('capsules handle points, crossing interiors, parallel and disjoint spines',
   const head={a:v(0,1),b:v(0,1.1),r:.1,low:1,high:1.1,id:'head'}
   assert.equal(capsuleHit(v(-1,1),v(1,1),.04,[head]),'head')
   assert.equal(capsuleHit(v(-1,.85),v(1,.85),.04,[head]),null)
+})
+test('imported objects use their measured dimensions for hand obstacles',()=>{
+  const s=createWorld(true),p=s.people.Leo
+  s.items.t900={x:2.25,y:.75,z:0,half:[1.5,.75,.25],kg:12}
+  const box=obstacles(s,p).find(row=>row[0]==='t900')
+  assert.deepEqual(box,['t900',.75,3.75,0,1.5,-.25,.25])
+  assert.equal(intersects(v(0,1),v(.8,1),box),true)
+  assert.equal(intersects(v(0,1,.4),v(.8,1,.4),box),false)
 })
 test('joint limits share range at extreme abduction, flexion and rotation',()=>{
   const p={motor:{},joints:{headPitch:50,headYaw:75,torsoYaw:48,torsoPitch:-45,leftElbow:145,leftWrist:80,rightShoulder:175,rightShoulderOut:155}}

@@ -65,7 +65,7 @@ window.boot=async function(key,url){
   const [record,first]=await Promise.all([api('load'),api('status')])
   const migrate=record.state&&(!record.state.pcs||record.state.arenaSite===undefined||record.state.landVersion!==2)
   const s=record.state?upgrade(record.state):createWorld()
-  await initPhysics(s);startRoads(s)
+  const physics=await initPhysics(s);startRoads(s)
   useMaterials(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
@@ -557,7 +557,7 @@ window.boot=async function(key,url){
   }
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
-  socket.onclose=()=>{clearInterval(loop);recorder.close().catch(()=>{});closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
+  socket.onclose=()=>{clearInterval(loop);recorder.close().catch(()=>{});closeEyes();desktop.close();doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'));physics?.dispose()}
   // The server waits for the next number. A slow step is not a broken engine, a lost line is.
   let steps=1
   window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps

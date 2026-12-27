@@ -81,7 +81,7 @@ test('limit, speed and support feedback refer to the key that missed',()=>{
   const result=play(s,{keys:[key(.05,{rightElbow:180}),key(.8,{leftHip:35,rightHip:25})]})
   assert.equal(result.ok,false)
   const {limits,samples}=reviewMove(s,'Leo').report
-  assert.ok(limits.some(i=>i.t===.05&&/145/.test(i.what)))
+  assert.ok(limits.some(i=>i.t===.05&&/150/.test(i.what)))
   assert.ok(samples[0].actual.rightElbow<15)
   assert.ok(limits.some(i=>i.t===.8&&/support/.test(i.what)))
   assert.ok(['leftHip','rightHip'].some(k=>samples[1].actual[k]===null))

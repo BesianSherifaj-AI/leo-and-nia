@@ -1,4 +1,5 @@
 import {gazeAngles} from './express.js'
+import {gravity as G} from './weight.js'
 
 // Shader palette order. One contiguous bank for the left side, then the right.
 export const muscleNames=Object.freeze([
@@ -8,7 +9,7 @@ export const muscleNames=Object.freeze([
   'adductors','rectus_femoris','vastus_lateralis','vastus_medialis','biceps_femoris',
   'semitendinosus','gastrocnemius','soleus','tibialis','neck_front','neck_back','hand'
 ])
-const N=muscleNames.length,sides=['left','right'],rad=Math.PI/180,G=9.81
+const N=muscleNames.length,sides=['left','right'],rad=Math.PI/180
 const unit=x=>Math.min(1,Math.max(0,x)),num=x=>Number.isFinite(x)?x:0
 const point=p=>p&&Number.isFinite(p.x+p.y+p.z)
 const sideOK=s=>s==='both'||sides.includes(s)
@@ -74,7 +75,8 @@ export function createMuscles({who,skeleton}={}){
     if(!Number.isFinite(dt)||dt<=0)return
     const m=p.motor||{},j=p.joints||{},a=p.action,feet=p.feet
     const yaw=num(p.yaw),sn=Math.sin(yaw),cs=Math.cos(yaw)
-    const size=num(p.size)||1,bodyKg=70*size**3
+    const size=num(p.size)||1,bodyKg=num(p.sense?.body?.bodyKg)||70*size**3
+    const carriedKg=num(p.sense?.body?.loadKg)||(num(load?.left)+num(load?.right))
     const forward=q=>(q.x-num(p.x))*sn-(q.z-num(p.z))*cs
     const right=q=>(q.x-num(p.x))*cs+(q.z-num(p.z))*sn
     const pitch=num(m.lean)-num(j.torsoPitch)*rad,twist=num(j.torsoYaw)*rad+num(m.turn)
@@ -148,7 +150,7 @@ export function createMuscles({who,skeleton}={}){
         dy*Math.sqrt(Math.max(0,.403**2/Math.max(.001,distance2)-.25))
       const share=p.air||p.ride?0:support?num(foot?.support)/support:!feet&&(bones||crouch)?.5:0
       const force=p.sense?.body?.contacts?.find(c=>c.part===side+' foot')?.forceN??
-        share*(bodyKg+kg)*(G+Math.min(30,num(m.landing)/.12))*(seated?.24:1)
+        share*(bodyKg+carriedKg)*(G+Math.min(30,num(m.landing)/.12))*(seated?.24:1)
       const kneeMoment=force*(kf-af)/125,hipMoment=force*(af-(hip?forward(hip):hipF))/145
       const kneeAngle=bones?bend(hip,knee,ankle):num(j[side+'Knee'])*rad+crouch*2.6
       const kneeRate=speed(v+5,kneeAngle,dt),hipRate=speed(v+6,kf-hipF,dt)

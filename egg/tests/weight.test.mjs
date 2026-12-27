@@ -155,7 +155,13 @@ test('coincident take shares one-hand capacity and cancellation releases both su
   enqueue(s,'Leo',[{op:'take',target:'apple'}]);enqueue(s,'Nia',[{op:'take',target:'apple'}])
   for(let i=0;i<120;i++)tick(s,dt)
   assert.equal(a.held,'apple',JSON.stringify({a:a.touch,b:b.touch,shared:s.sharedLifts,actions:[a.action,b.action],results:[s.minds.Leo.result,s.minds.Nia.result]}));assert.equal(b.held,'apple')
-  assert.equal(carryLoadKg(s,'Leo'),15);assert.equal(carryLoadKg(s,'Nia'),15)
+  // An equal split puts Nia 1.5 kg above her one-hand limit.
+  for(const n of ['Leo','Nia']){
+    assert.equal(carryLoadKg(s,n),30*handLimitKg(s,n)/32.5)
+    assert.ok(carryLoadKg(s,n)<=handLimitKg(s,n))
+  }
+  assert.equal(carryLoadKg(s,'Leo')+carryLoadKg(s,'Nia'),30)
+  for(let i=0;i<60;i++)tick(s,dt)
   assert.equal(s.items.apple.vx,0);assert.equal(s.items.apple.vz,0)
   halt(s,'Nia')
   assert.equal(a.held,null);assert.equal(b.held,null)
