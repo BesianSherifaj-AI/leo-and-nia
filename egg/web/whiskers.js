@@ -2,7 +2,7 @@
 // does not follow the much finer tessellation at the vermilion border.
 import * as T from './vendor/three.module.min.js'
 
-export const maxWhiskers=8100
+export const maxWhiskers=5400
 const clamp=x=>Math.min(1,Math.max(0,x))
 const bell=x=>Math.exp(-x*x)
 
@@ -62,12 +62,12 @@ export function whiskers(face){
         weights.push((blend[t]?.[1]??0)/sum)
       }
       const sign=Math.sign(p.x),side=clamp((x-19)/24)
-      const length=.00305+.00186*random()
+      const length=.00304+.00124*random()+.00036*chin+.00023*moustache
       // Tip direction points down and around the jaw. Roots remain a
       // fraction above the skin to avoid depth fighting at grazing angles.
-      v.set(sign*(.73*moustache+.16*side)+.74*(random()-.5),-.81,-.51*side)
+      v.set(sign*(.73*moustache+.16*side)+.54*(random()-.5),-.87,-.51*side)
       v.addScaledVector(n,.54+.62*random()).normalize().multiplyScalar(length)
-      offset.push(v.x,v.y,v.z,.00013+.00012*random())
+      offset.push(v.x,v.y,v.z,.00012+.00011*random())
       anchors.push(i,j,k,1-r,r-s,s)
       p.addScaledVector(n,.000065).toArray(pos,pos.length)
       n.toArray(nrm,nrm.length)
@@ -89,14 +89,17 @@ export function whiskers(face){
   g.setIndex([0,1,2])
   g.boundingSphere=src.boundingSphere?.clone()||new T.Sphere(new T.Vector3(0,1.54,.1),.19)
   g.instanceCount=Math.min(count,maxWhiskers)
-  const m=new T.MeshStandardMaterial({color:0x38261e,roughness:.87,side:T.DoubleSide})
+  const m=new T.MeshStandardMaterial({color:0x38261e,roughness:.76,side:T.DoubleSide})
   m.name='Whiskers'
   m.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute vec4 tip; attribute float corner;\n'+shader.vertexShader
+    shader.vertexShader='attribute vec4 tip; attribute float corner; varying float whiskerTint;\n'+shader.vertexShader
       .replace('#include <skinning_vertex>',`
+        whiskerTint=(.76+.47*fract(float(gl_InstanceID)*.618034))*(corner==0.?1.48:.78);
         vec3 edge=normalize(cross(normal,tip.xyz));
         transformed+=corner==0.?tip.xyz:.5*corner*tip.w*edge;
         #include <skinning_vertex>`)
+    shader.fragmentShader='varying float whiskerTint;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=whiskerTint;')
   }
   const o=new T.SkinnedMesh(g,m)
   o.bind(face.skeleton,face.bindMatrix)
@@ -106,6 +109,7 @@ export function whiskers(face){
   o.frustumCulled=false
   // Interpolate only the active deltas. No extra 87-layer morph texture.
   const neutral=new Float32Array(pos),points=new Float32Array(position.array.length)
+  const binding=new Float32Array(anchors)
   const old=new Float32Array(face.morphTargetInfluences.length)
   function update(){
     if(!o.visible)return
@@ -122,10 +126,25 @@ export function whiskers(face){
     }
     const out=roots.array
     for(let i=0,j=0;i<out.length;i+=3,j+=6){
-      const ia=anchors[j]*3,ib=anchors[j+1]*3,ic=anchors[j+2]*3
-      for(let t=0;t<3;t++)out[i+t]=neutral[i+t]+points[ia+t]*anchors[j+3]+points[ib+t]*anchors[j+4]+points[ic+t]*anchors[j+5]
+      const ia=binding[j]*3,ib=binding[j+1]*3,ic=binding[j+2]*3
+      for(let t=0;t<3;t++)out[i+t]=neutral[i+t]+points[ia+t]*binding[j+3]+points[ib+t]*binding[j+4]+points[ic+t]*binding[j+5]
     }
     roots.needsUpdate=true
   }
   return {mesh:o,update,setDensity(v){g.instanceCount=Math.round(count*clamp(.84+.74*v))}}
+}
+
+// Brow ribbons carry a root-to-tip UV. Keep the facial morph and the skin
+// weights intact, varying the tilt and tone independently for each stroke.
+export function browFinish(mat){
+  mat.roughness=.68
+  mat.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec2 browStroke;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+      browStroke=vec2(uv.y,fract(float(gl_VertexID/7)*.618034));`)
+    shader.fragmentShader='varying vec2 browStroke;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+      diffuseColor.rgb*=mix(.54,1.33,browStroke.x)*(.65+.72*browStroke.y);`)
+  }
+  mat.customProgramCacheKey=()=>'brow-strokes'
 }
