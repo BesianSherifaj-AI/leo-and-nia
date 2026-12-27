@@ -59,6 +59,12 @@ class OrderWords(unittest.TestCase):
         self.act(dict(steps=[], then="finished"), source="self", must=False)
         self.assertNotIn("heard no words", self.text())
 
+    def test_after_a_bare_stop_the_message_is_told_as_still_open(self):
+        self.hear(dict(kind="talk", reply="I see Leo.", finished=True), stopped=True)
+        self.assertIn("You stopped your work for this message. The message itself is still open", self.text())
+        self.hear(dict(kind="talk", reply="I see Leo.", finished=True))
+        self.assertNotIn("stopped your work", self.text())
+
     def test_closing_after_looking_alone_is_asked_once_and_then_stands(self):
         silent = dict(steps=[], then="finished")
         result = self.act(silent, silent)

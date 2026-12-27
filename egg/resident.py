@@ -796,6 +796,9 @@ def turn(kind, c, voice, ask, said, identity=""):
         text += ('\nYou told the host “' + tidy(c["wordsOnly"], 320) +
                  '”. No work started with that reply. If it was a promise, choose steps or explain an obstacle. '
                  'If the conversation is complete, silence is enough.')
+    if c.get("stopped"):
+        text += ('\nYou stopped your work for this message. The message itself is still open: '
+                 'answer it in words or carry it out now.')
     if kind == "hear":
         if order and v2:
             text += ("\nRead the meaning even with typos or another language. Choose the shortest complete response. "

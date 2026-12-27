@@ -1687,7 +1687,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       const row=addRow(n,{text,from:'You',must:true,secret,status:'paused'})
       row.manual=true;row.result=failed?'No decision: '+why:'Pending an executable plan'
     }
-    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:thread?.data?.wordsOnly}
+    const data={text,to,free:!must,doing:m.doing?doingText(s,n):'',history:history(n,channel),queue:queued(n),wordsOnly:thread?.data?.wordsOnly,stopped:thread?.data?.stopped}
     offer(n,'hear',data,r=>{
       if(!must&&r.kind==='order')throw Error('An Ask cannot authorize an Order.')
       if(r.remember){
@@ -1698,7 +1698,15 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
         }).catch(e=>{if(s.minds[n]===m&&m.archiveSearchRev===revision){m.archiveError=String(e.message||e).slice(0,120);changed()}})
       }
       if(r.forget)forgetMemoryNow(n,r.forget)
-      if(r.kind==='stop'){if(must)stop(n);return}
+      if(r.kind==='stop'){
+        if(!must)return
+        stop(n)
+        // Stopping the work does not answer the host. One more question for the same message,
+        // now with free hands: a real run lost “what do you see?” to a bare stop.
+        if(!data.stopped&&!data.wordsOnly&&m.pending.length<4)m.pending.push({kind:'hear',id:++s.serial,at:s.time,due:s.time,source:'host',channel,must,viewer,
+          considered:true,data:{text,to,wish,stopped:true}})
+        return
+      }
       if(r.kind==='cannot'){
         if(must){const row=addRow(n,{text,from:'You',must:true,secret});closeRow(n,row.id,'failed',r.reason||r.reply||'Unable to carry this out')}
         return
@@ -1717,7 +1725,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
           from:viewer&&!must?'Viewer '+viewer:'You',steps:r.steps,fin:!!r.steps?.length&&r.finished,when,secret,soft:!must,
           said:plain_(r.reply)||plain_(data.wordsOnly)||undefined})
       }
-    },{channel,must,source:viewer&&!must?'viewer':'host',viewer,original:{text,to,...(wish?{wish}:{}),wordsOnly:data.wordsOnly},thread,end})
+    },{channel,must,source:viewer&&!must?'viewer':'host',viewer,original:{text,to,...(wish?{wish}:{}),wordsOnly:data.wordsOnly,stopped:data.stopped},thread,end})
     if(thinking[n]?.key==='hear')Object.assign(thinking[n],{channel,must})
   }
   function asked(n,resuming,thread){

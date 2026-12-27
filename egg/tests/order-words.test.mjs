@@ -86,3 +86,22 @@ test('words in free time are counted the same way, and nobody is owed an answer'
   assert.ok(second.done.includes('- said: “A fine piano.”'))
   assert.equal(second.noWords,false);assert.equal(second.must,false)
 })
+
+// A real run: Nia was drawing, the host asked “what do you see right now?”, her reply was a bare
+// stop. The drawing ended and the question was gone, without an answer and without a task.
+test('a bare stop ends the work and the host message is asked once more, not lost',async()=>{
+  const s=fresh(),m=s.minds.Leo
+  const r=runWorld(s,(kind,c,i)=>kind==='hear'?(i===1?{kind:'stop'}:{kind:'order',task:'tell what you see',reply:'I see the piano.',steps:[],finished:true}):{steps:[],then:'finished'})
+  r.life.hear('Leo','Leo','What do you see right now?','Leo')
+  await r.until(()=>closed(s))
+  const hears=r.calls.filter(q=>q[0]==='hear').map(q=>q[1])
+  assert.equal(hears.length,2)
+  assert.ok(!hears[0].stopped);assert.equal(hears[1].stopped,true)
+  assert.equal(hears[1].text,'What do you see right now?')
+  // A second bare stop is taken as the answer: nobody is asked for ever.
+  const s2=fresh(),r2=runWorld(s2,()=>({kind:'stop'}))
+  r2.life.hear('Leo','Leo','Stop.','Leo')
+  await r2.until(()=>r2.calls.length===2)
+  for(let i=0;i<200;i++){tick(s2,.05);r2.life.step(.05);await new Promise(resolve=>setImmediate(resolve))}
+  assert.equal(r2.calls.length,2)
+})
