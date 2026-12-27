@@ -44,8 +44,10 @@ class FaceBrackets(unittest.TestCase):
             self.assertGreaterEqual(len(moves), 3)
             self.assertTrue(all(0 < abs(v) <= 16 if k in ("nod", "tilt") else 0 < v <= 1 for k, v in moves.items()))
             self.assertFalse((set(names) - {"laugh"}) & moves.keys())
-            if name != "laugh":
-                self.assertNotIn(name, express.RULES)
+        listed = re.search(r"Whole faces have names: ([^.]+)\.", express.RULES)[1].split(", ")
+        self.assertGreaterEqual(len(listed), 15)
+        for name in listed:  # a name in the rules is a promise
+            self.assertTrue(self.moves(name), name)
         muscles = {"cheeks up", "lower lids up", "eye corners tightened", "mouth corners up"}
         self.assertTrue(muscles <= poses["genuine smile"].keys())
         self.assertEqual(muscles & poses["polite smile"].keys(), {"mouth corners up"})
@@ -191,9 +193,8 @@ class FaceBrackets(unittest.TestCase):
         line = express.read("[tremble .8] Hello [steady voice] there")
         self.assertEqual(line.tone, [{"at": 1, "tremble": .8}, {"at": 2, "tremble": 0}])
         self.assertFalse(line.express)
-        for old in ("sadness", "anger", "fear", "surprise", "relief"):
-            self.assertTrue(express.read("[" + old + "]").express)
-            self.assertNotIn(old, express.RULES.casefold())
+        for name in ("sadness", "anger", "fear", "surprise", "relief"):
+            self.assertTrue(express.read("[" + name + "]").express)
         examples = re.findall(r"\[([^\]]+)\]", express.RULES)
         combinations = [x for x in examples if "+" in x]
         self.assertEqual(len(combinations), 3)

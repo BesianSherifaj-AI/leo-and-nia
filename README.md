@@ -49,12 +49,14 @@ The pictures of the drawing, the blocks, the Moon and the eyes still show an old
 * **Light and weather.** In **World**, follow the PC clock or set an hour and a speed. The Sun and Moon depend on the time and location. Rain, snow and indoor light settings belong to the simulation. They do not come from a local weather report.
 * **People.** Leo and Nia are fictional adults. Their heads, eyes, hair, clothes and hands are separate parts of their 3D models. They turn towards a speaker, breathe and shift their weight. Skin follows the muscles and joints below it, and a joint stops where a human joint stops.
 * **Clothes.** Twelve separate pieces can be combined and coloured: T-shirt, short-sleeved knit, hoodie, pullover, two kinds of jeans, chinos, training shirt and shorts, a summer dress, sneakers and ankle boots. Dress them in **Resident → Look** or let them pick from the wardrobe themselves. The complete outfits casual, sporty and evening are still there.
+* **Animals.** Four hens, a cockerel, a dog, a cat, songbirds and fish live around the house. They look for their own food, such as beetles, worms and grain. A resident can pet, feed, call, lead or play with them. The dog learns a word when somebody praises or feeds it right after it has done something. An animal can ignore a call, and none of them gets hurt or dies.
 
 ## A mind of their own
 
 * **They know what is true.** Each resident knows that a language model writes their thoughts, where the PC stands, the date and the time. If they do not know something, they are told to say so.
 * **They choose what to notice.** A resident can focus on a person, an object, a sound, a feeling in the body or a thought. They get a few details, a short account of what else is happening and space for four private notes. A new sound can reach them without turning their head.
 * **They have five senses.** What they see, hear, touch, smell and taste is worked out from what is really around them: the soup, the rain, cold stone, who is near.
+* **They have energy.** Walking, talking, drawing, building and ordinary thinking are free. Running, jumping, flying and teleporting use energy, and longer thought uses focus. Energy comes back by itself, faster while sitting, lying down or sleeping. An apple speeds this up by 30% for ten minutes. A resident who runs out simply walks.
 * **They may say no.** In **Ask** mode they can refuse, stay silent, nod, look away or keep resting. Even the word “stop” is a request. Use the **Stop** button to interrupt them directly.
 * **They can speak with their faces and hands.** A resident can choose a gesture on its own or time it to a spoken word. The mouth follows the recorded voice. Both hands support a heavy cube, and the resident can feel what each hand touches.
 * **Optional local voices.** Windows speech remains available without extra files. For CPU-only Kokoro and Albanian Piper, see [voice setup, sizes and licences](egg/tts/README.md). Only the host-run installer fetches files. The Egg never downloads a voice.
@@ -100,15 +102,21 @@ For example: “Leo, walk around the piano twice, then point at Nia”, “follo
 | Tab | What you control |
 | --- | --- |
 | Chat | Everything said and done, quick orders, private messages |
-| Resident | What they feel, want and think, their senses and their life so far. Orders, activities, character, private guidance, notebook, look, voice, what they carry |
+| Resident | What they feel, want and think, their senses and their life so far. Orders, activities, character, private guidance, notebook, look, voice, what they carry, how fast their hands work |
 | Build | 145 blocks and building parts, your own new kinds, 11 free shapes in 10 materials at any size and angle, box fill, ready machines, both printers with their queue, undo |
 | Computer | The same computer they use, with Code, Files, Workshop, Block studio, Games, Music, Paint, Notes, Calculator, Camera, Sky and Printer |
 | Things | The workshop, shared library, live controls, gadgets, toys and chests |
+| Animals | Feed, call and rename the animals, add one or send it to a safe place |
 | World | The door, the clock of your PC or your own time, your place on Earth, weather, lights, flag, buildings |
 | Boards | Draw on both boards yourself, and look through the album of their work |
 | Mind | Any model from your LM Studio with its full context, how many think at once, how freely they think, order or ask, memory limits |
 | Stream | OBS link, Twitch, requests, votes, goal, and whether viewers can read their thoughts |
 | Settings | Window, sound, microphone, keys, save and reset |
+| Recorder | A timeline of the last hour for each resident, with a list of slow or failed steps. Save it as a report |
+
+**Hand pace** in **Resident** lets one of them draw, type and build up to 20 times faster than the others. Speech keeps its normal speed.
+
+The recorder writes what happened to `egg/data/blackbox`, without what anybody said. It keeps at most 14 days or 300 MB.
 
 **Their eyes** shows the world as one of them sees it, with a display of time, direction, temperature, what they hear, smell and feel, and what they want. **Telescope** shows what is in the lens.
 
@@ -124,6 +132,20 @@ If an old save has a machine that was damaged by **Move**, the loader recognises
 * **Computer.** The studio and the residents share the same desktop. Opening **Code** shows the editor. **Run** executes a limited form of Python inside the Egg. Programs can print results, draw, read keys and the mouse, or use `frame(dt)` for a game. They have their own files and no access to the Windows shell. A resident can read output, inspect an error, edit lines, undo an edit and run a test without adding the test to the saved source. **Workshop** uses a separate design sheet.
 * **Phones.** You and every resident have one. Write to one of them or to several, call them, or send a picture. They read and answer when they choose to. A message is never an order. In the studio, open **Phone** for yours.
 * **Models.** In the computer's **Model** window a resident writes a short program that builds a solid from simple shapes, turned outlines and cuts. The Egg tells them the size, the weight, loose pieces and closed hollows. They can save it and print it as a real object.
+
+## Two real Linux computers
+
+Leo and Nia can each have their own Arch Linux computer. They see its screen, move the mouse, type and use the terminal. Chromium, Blender, GIMP, a text editor and a few games are installed, and they can install more. The Egg works without them too. Residents then use the built-in computer.
+
+```powershell
+py -3.11 egg/linux/setup.py
+```
+
+You need Windows with WSL 2, about 25 GB of free disk and at least 5 GB of free memory in WSL. The command makes one separate WSL distribution called `LeoNia` in `egg/data/linux`. If it stops halfway, run it again. Your other distributions and your WSL settings stay as they are, and Windows drives and programs are switched off inside.
+
+* A resident can freeze the system in a state they like and go back to it later. Files on their own drive always stay. Both computers also share one folder.
+* Both have internet and can play games with each other over their own network. They cannot reach the other devices in your home.
+* `setup.py status` shows what is there, `update` renews the connection to the Egg, and `remove` deletes both computers after asking.
 
 ## Arena
 
@@ -223,6 +245,9 @@ The simulation runs once, in a hidden worker page. Bodies walk, collide, grip an
 | [egg/web/code.js](egg/web/code.js), [chips.js](egg/web/chips.js) | The Python of the Egg, for the computer and for chips |
 | [egg/web/sky.js](egg/web/sky.js), [clock.js](egg/web/clock.js), [heavens.js](egg/web/heavens.js) | Real stars, planets, Sun and Moon, and the clock |
 | [egg/web/senses.js](egg/web/senses.js) | Hearing, touch, smell, taste, warmth and cooking |
+| [egg/web/powers.js](egg/web/powers.js), [pace.js](egg/web/pace.js), [animals.js](egg/web/animals.js) | Energy and focus, hand speed, and the animals |
+| [egg/computers.py](egg/computers.py), [egg/linux](egg/linux) | The two Linux computers |
+| [egg/blackbox.py](egg/blackbox.py) | The recorder |
 | [egg/web/god.js](egg/web/god.js), [app.js](egg/web/app.js), [panels.js](egg/web/panels.js) | Everything the studio can do |
 | [egg/web/library.js](egg/web/library.js), [drawing.js](egg/web/drawing.js), [music.js](egg/web/music.js) | Content of the scripted demo |
 | [egg/web/scene.js](egg/web/scene.js), [decor.js](egg/web/decor.js), [director.js](egg/web/director.js) | The picture and the automatic camera |
