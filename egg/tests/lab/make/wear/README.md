@@ -1,10 +1,10 @@
-# W2 fitting and review
+# W3 fitting and review
 
 Work at the root of this checkout. The joined bodies in `egg/web/models` are the sole target. The twelve candidates are selected by `garmentList.js`. Retired files are retained for saved work and research. For the release assessment see `REPORT.md` and the per-round marks in `STATUS.md`.
 
 ## Build
 
-Use the four approved MakeHuman OBJ files listed in [SOURCES.md](SOURCES.md) from the shared `../share/dl/24` packs. Only data is read. Python 3.11, NumPy, SciPy, Node, Pillow and the shared Blender wrapper are required.
+Use the four approved MakeHuman OBJ files listed in [SOURCES.md](SOURCES.md) from the shared `../share/dl/24` packs. Only data is read. Python 3.11, NumPy, SciPy, Numba, Node, Pillow and the shared Blender wrapper are required.
 
 ~~~powershell
 node egg/tests/lab/make/wear/bind.mjs
@@ -32,6 +32,30 @@ py -3.11 -B egg/tests/lab/make/wear/gate/sheet.py
 ~~~
 
 The CPU matrix projects the 12 garments on both bodies from both sides, near and far, for 16 poses. It checks finite geometry, loading and buffer sizes. It cannot detect shader clipping. The review harness serves the local live page with synthetic state on an ephemeral port. Capture `w2.py old` on the joined control before replacing assets. Existing controls are protected against overwrite. The 44 new shots and 24 controls produce `work/gateW2.jpg`. Use the `stress` capture mode for the four extra sets of motion tests. The release list applies only to the pieces that passed visual review.
+
+## W3 movement and fit
+
+From a W2 export, keep an unmodified input directory. The press writes the same 36-byte stride. Short sleeves use the reach sample for angular coordinates, the armhole blend and sleeve distance. Long sleeves use a relaxed overhead correction sampled in model space. At the knee and skirt, the first three channels of the two seated samples hold the additional displacement after relaxation. The fourth channel retains the original cloth bake. The shoulder and elbow share motion texture slots with the wrist and palm used by the dress.
+
+~~~powershell
+$wear = 'egg/tests/lab/make/wear'
+py -3.11 -B "$wear/refine.py" --source work/w3/original
+py -3.11 ../tools/slot.py browser -- py -3.11 -B "$wear/gate/vertices.py" 0,3,8,9
+py -3.11 -B "$wear/reach.py" work/w3/measure egg/web/models/wear
+py -3.11 -B "$wear/relax.py" work/w3/measure egg/web/models/wear egg/web/models/wear
+~~~
+
+For verification, run the full probe on the finished assets. The local WebGL2 fixture reads the final model-space locations and skin openings from the actual material compilers. The 16 poses are shared with the body test. The camera gate uses the local live page in High quality. Run the control capture before changing the assets or set W3_CONTROL to a saved W2 web directory for that command only.
+
+~~~powershell
+py -3.11 ../tools/slot.py browser -- py -3.11 -B "$wear/gate/vertices.py"
+py -3.11 -B "$wear/gate/clearance.py"
+py -3.11 ../tools/slot.py browser -- py -3.11 -B "$wear/gate/w3.py" before
+py -3.11 ../tools/slot.py browser -- py -3.11 -B "$wear/gate/w3.py" after
+py -3.11 -B "$wear/gate/compare.py" after
+~~~
+
+The clearance report in `work/w3/measure/clearance.json` separates drawable vertices from those clipped inside the garment. Both counts are asserted by the strict test. It checks the highest body and cloth level, estimates covered regions from the cut and moving rim, and signs distances by winding on a temporarily capped panel. It uses the closest point on twelve nearby triangle candidates. Nonplanar openings, trim, and open footwear can give ambiguous results. Sleeve length runs from the shoulder joint to the cuff centre via the elbow on long sleeves. Hem lift uses both side bands. The CPU matrix still checks the other detail levels.
 
 ## Archived Albanian clothing
 

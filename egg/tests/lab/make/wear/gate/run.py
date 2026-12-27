@@ -163,7 +163,7 @@ def sheet(frames, dest):
     tmp.replace(dest)
     print('Sheet',dest.name,art.size,flush=True)
 
-def capture(shots,prefix,panel=False,size='784x1040'):
+def capture(shots,prefix,panel=False,size='784x1040',fixed=False):
     served.clear()
     ThreadingHTTPServer.request_queue_size=128
     with ThreadingHTTPServer(('127.0.0.1',0),Local) as server:
@@ -172,7 +172,7 @@ def capture(shots,prefix,panel=False,size='784x1040'):
         server.frames=[];server.failure=None;server.defaults={};server.panel=None;server.prefix=prefix
         threading.Thread(target=server.serve_forever,daemon=True).start()
         try:
-            q=f'port={server.server_port}@'+','.join(map(str,range((len(server.plan)+11)//12)))
+            q=f'port={server.server_port}'+('&fixedQuality=1' if fixed else '')+'@'+','.join(map(str,range((len(server.plan)+23)//24)))
             cmd=[sys.executable,'../tools/shot.py','.',str((HERE/'service.jpg').relative_to(WORK.parent)),'--size',size,'--page','tests/lab/make/wear/gate-live.html',q]
             job=subprocess.run(cmd,capture_output=True,text=True)
             print(job.stdout[-850:],job.stderr[-200:],flush=True)

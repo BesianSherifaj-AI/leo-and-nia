@@ -33,6 +33,10 @@ function passes(o,tension){
     assert.equal(d.uniforms.bodyWeights.value,o.morphTargetInfluences)
     assert.equal(d.uniforms.bodyAtlas,s.uniforms.bodyAtlas)
     assert.equal(d.uniforms.wearLimits,s.uniforms.wearLimits)
+    assert.equal(d.uniforms.wearCuff,s.uniforms.wearCuff)
+    const contact=d.vertexShader.indexOf('wearOpening=dist+')
+    assert.ok(contact>d.vertexShader.indexOf('#include <skinning_vertex>'))
+    assert.ok(contact<d.vertexShader.indexOf('#include <project_vertex>'))
   }
   return s.uniforms
 }

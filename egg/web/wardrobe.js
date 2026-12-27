@@ -101,13 +101,16 @@ export function createWear({who,skeleton,body}){
   const motion=new T.Vector4(),old=new Map(),pose=motionSlot()
   const mix=new T.Vector4(),reachSides=new T.Vector2()
   const inverse=new T.Matrix4(),points=Array.from({length:10},()=>new T.Vector3())
-  const joints=['l','r'].flatMap(side=>['thigh','calf','foot','hand','middle_01'].map(k=>skeleton.byName?.[k+'_'+side]))
+  const from=new T.Vector3(),to=new T.Vector3()
+  const joints=names=>['l','r'].flatMap(side=>['thigh','calf','foot',...names].map(k=>skeleton.byName?.[k+'_'+side]))
+  // Reuse the same ten anchors. Only the dress needs palm contact.
+  const skirtJoints=joints(['hand','middle_01']),shirtJoints=joints(['upperarm','lowerarm'])
   const fixedBase=parts.some(p=>p.o.geometry.hasAttribute('_shorts'))
   const hide=new Set(),head=new Set(['eyes','head'])
   let ticket=0,key='',ready=Promise.resolve(),dead=false,detail=0,headOn=true,entries=[],prepare
   let prevX=0,prevZ=0,vx=0,vz=0,initial=true
   const level=()=>detail+(who==='nia'?3:0)
-  function contact(){
+  function contact(joints){
     inverse.copy(model.matrixWorld).invert()
     for(let i=0;i<joints.length;i++)if(joints[i])points[i].setFromMatrixPosition(joints[i].matrixWorld).applyMatrix4(inverse)
   }
@@ -207,7 +210,7 @@ export function createWear({who,skeleton,body}){
     const angle=(a,b)=>{
       const p=bone?.[a],q=bone?.[b]
       if(!p||!q)return 0
-      const d=new T.Vector3().setFromMatrixPosition(q.matrixWorld).sub(new T.Vector3().setFromMatrixPosition(p.matrixWorld))
+      const d=to.setFromMatrixPosition(q.matrixWorld).sub(from.setFromMatrixPosition(p.matrixWorld))
       return Math.acos(T.MathUtils.clamp(-d.y/Math.max(.0001,d.length()),-1,1))
     }
     const leg=Math.max(angle('thigh_l','calf_l'),angle('thigh_r','calf_r'))
@@ -230,8 +233,9 @@ export function createWear({who,skeleton,body}){
     d.x+=vx*t;d.y+=vz*t;d.z+=t*(Math.abs(vx)+Math.abs(vz))*17
     d.w+=Math.min(1,t*10)*((p.seated||p.ground?1:0)-d.w)
     const skirt=entries.some(e=>e.file.meta.cut==='summer')
-    if(skirt)contact()
-    pose.write(mix,motion,reachSides,skirt?points:null)
+    contact(skirt?skirtJoints:shirtJoints)
+    coverage?.contact(points,reachSides)
+    pose.write(mix,motion,reachSides,points)
   }
   function setLook(look){
     const saved=look.wear?.ids?.filter(id=>byId.has(id))

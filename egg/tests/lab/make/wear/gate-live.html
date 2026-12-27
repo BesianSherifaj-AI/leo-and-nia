@@ -16,5 +16,6 @@ addEventListener('message',e=>{
   if(e.data==='done')resolve?.()
   if(e.data.error){console.error(e.data.error);document.title='ready';window.lab.step=()=>{};resolve?.()}
 })
-frame.src=origin+'/live?cam=Live&ui=none&sound=0&quality=high&focus=off'
+frame.src=origin+'/live?cam=Live&ui=none&sound=0&quality=high&focus=off'+
+  (new URLSearchParams(location.search).has('fixedQuality')?'&fixedQuality=1':'')
 </script>

@@ -5,6 +5,8 @@ import * as T from './vendor/three.module.min.js'
 export function wearCoverage(parts,skeleton,who){
   const nia=who==='nia',hip=nia?.87528:.9378,s=nia?.924:1
   const limits={value:new T.Vector3(0,-1,.082)},wrapped=new WeakMap()
+  const planes={value:Array.from({length:4},()=>new T.Vector4())}
+  let lengths=null,guard=0
   const arm=skeleton.bones.map(b=>/arm|hand|thumb|middle_|ring_|index_|pinky|elbow|wrist|shoulder/.test(b.name))
   const meshes=parts.filter(p=>['arms','shirt'].includes(p.role)).map(p=>p.o)
   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})
@@ -19,26 +21,48 @@ export function wearCoverage(parts,skeleton,who){
       // A late atlas binding can inherit a surface already fitted below.
       if(shader.vertexShader.includes('attribute vec2 wearZone;'))return
       shader.uniforms.wearLimits=limits
-      shader.vertexShader='attribute vec2 wearZone; uniform vec3 wearLimits; varying float wearOpening;\n'+
+      shader.uniforms.wearCuff=planes
+      shader.vertexShader='attribute vec2 wearZone; uniform vec3 wearLimits; uniform vec4 wearCuff[4]; varying float wearOpening;\n'+
         shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
           float innerEdge=1.-smoothstep(.165,.224,abs(position.x+.015));
-          float bias=step(1.,wearLimits.x)*(.008-.018*innerEdge);
+          float bias=step(1.,wearLimits.x)*(.004-.009*innerEdge);
           float beyond=position.y-wearLimits.x-bias;
           float trouser=min(wearLimits.y-position.y,position.y-wearLimits.z);
           wearOpening=mix(max(wearZone.y,trouser),.020-beyond,wearZone.x);
           // Recess the last centimetre just under the fitted cuff. Cutting
           // in the fragment shader gives a clean edge at all three LODs.
-          transformed-=normal*wearZone.x*(.007*smoothstep(.004,.024,beyond));
+          if(wearCuff[0].w<=0.)
+            transformed-=normal*wearZone.x*(.009*smoothstep(.001,.021,beyond));
           // Keep the base shorts under the hanging skirt. Recess the
           // sports layer at the thigh while leaving the bare knee alone.
-          float underskirt=step(.653,wearLimits.y)*step(.995,-wearZone.y);
+          float underskirt=step(.508,wearLimits.y)*step(.995,-wearZone.y);
           transformed-=normal*underskirt*.025*smoothstep(.58,.64,position.y);
           float legMask=(1.-wearZone.x)*(1.-smoothstep(.70,.80,position.y));
           float turned=1.-smoothstep(0.,.032,wearLimits.y-position.y);
           float ankle=1.-smoothstep(.004,.061,position.y-wearLimits.z);
-          transformed-=normal*legMask*(.015*turned+.017*ankle);
+          transformed-=normal*legMask*(.018*turned+.017*ankle);
           float taper=1.-smoothstep(.001,.021,wearZone.y);
           transformed-=normal*(1.-wearZone.x)*taper*.016*smoothstep(1.25,1.30,position.y);`)
+      // The rim and the cut-away edge are expressed in the same posed
+      // upper-arm frame. Keep two centimetres of overlap inside the facing.
+      // The body also applies its elbow and deltoid displacement after skinning.
+      // Fit the opening to that final surface before projection.
+      shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
+        if(wearCuff[0].w>0.&&wearZone.x>.5&&abs(position.y-wearLimits.x)<.108){
+          int index=position.x>-.016?0:2;
+          vec4 root=wearCuff[index],axis=wearCuff[index+1];
+          vec3 fromShoulder=transformed-root.xyz;
+          float along=dot(axis.xyz,fromShoulder);
+          float dist=along-root.w;
+          vec3 radius=fromShoulder-axis.xyz*along;
+          float r=max(.001,length(radius));
+          float front=radius.z/r;
+          float room=axis.w+.004*front*front+.005*smoothstep(.004,.044,dist);
+          float pressure=1.-smoothstep(-.004,.079,dist);
+          transformed-=radius*pressure*max(0.,r-room)/r;
+          wearOpening=dist+.021;
+        }
+        #include <project_vertex>`)
       shader.fragmentShader='varying float wearOpening;\n'+shader.fragmentShader.replace(
         '#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(wearOpening<0.) discard;')
     }
@@ -85,12 +109,29 @@ export function wearCoverage(parts,skeleton,who){
   }
   return {
     refresh,
+    contact(points,reach){
+      if(!lengths)return
+      for(let i=0;i<2;i++){
+        const base=points[3+5*i],end=points[4+5*i]
+        const root=planes.value[i*2],axis=planes.value[i*2+1]
+        const slide=(nia?.014:.018)+(nia?.0055:.0065)*T.MathUtils.smoothstep(i?reach.y:reach.x,.36,.94)
+        root.set(base.x,base.y,base.z,lengths[i]-slide)
+        axis.set(end.x-base.x,end.y-base.y,end.z-base.z,0).normalize()
+        axis.w=guard
+      }
+    },
     set(long,next){
       const has=cuts=>next.some(e=>cuts.includes(e.file.meta.cut))
       const slim=next.some(e=>e.file.meta.id==='slim-jeans')
       const top=next.find(e=>!e.omitTop&&e.file.meta.hides.includes('shirt'))?.file.meta
-      limits.value.set(long?(nia?.807:.866):hip+s*(top?.cut==='shortknit'?.287:.252),
-        has(['summer','gown','skirt','bell'])?hip-.167:has(['shorts','kit'])?hip-.345*s+.020:slim?.15:-1,has(['boot'])?.108:.072)
+      lengths=top?.press===5?(top.cut==='shortknit'?(nia?[.147,.142]:[.165,.158]):
+        top.cut==='knit'||top.cut==='hood'?(nia?[.183,.174]:[.193,.186]):(nia?[.174,.166]:[.185,.177])):null
+      guard=nia?.037:.042
+      for(const plane of planes.value)plane.set(0,0,0,0)
+      const short=top?.cut==='shortknit'?(nia?1.138:1.231):
+        top?.cut==='summer'?(nia?1.101:1.203):(nia?1.109:1.209)
+      limits.value.set(long?(nia?.807:.866):top?.press>=3?short:hip+s*(top?.cut==='shortknit'?.287:.252),
+        has(['summer','gown','skirt','bell'])?hip-.364*s:has(['shorts','kit'])?hip-.345*s+.020:slim?.127:-1,has(['boot'])?.108:.072)
     },
     dispose(){depth.dispose();for(const point of distances.values())point.dispose()}
   }
