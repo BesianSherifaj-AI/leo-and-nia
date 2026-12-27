@@ -1,36 +1,29 @@
-# Optional local speech
+# Local resident voices
 
-Windows SAPI is the default when neural files are missing. All synthesis runs on the local speech thread. Nothing downloads at startup. Explicit Windows voice selections continue to use SAPI. Use the existing voice picker to choose a Kokoro voice or clear the selection for an automatic blend.
+The studio offers English and Albanian speech when the voice pack is incomplete. It lists sources, transfer sizes and space required. The default stays on Windows SAPI until a host installs the pack. Selecting a specific Windows voice keeps SAPI for that resident. Silence and captions remain available. Nothing in the voice installer sends text or recordings anywhere.
 
-## Host setup
+## Setup
 
-Use Python 3.11 with NumPy, SciPy and CPU ONNX Runtime. Graph preparation also uses the Python protobuf package. From the project root, `py -3.11 egg/tts/fetch.py` lists the exact public addresses, licences and byte ceilings offline. Only the following explicit host command fetches files.
+Use Python 3.11 with NumPy, SciPy, CPU ONNX Runtime and protobuf. Installation writes under `egg/data/voice/`, outside Git. The originals and the prepared graphs take about 792 MB together. The installer accepts the supplied pack under `egg/data/voice-pack/` or the shared project staging directory `../share/dl/voice/` relative to the project root. Missing files come from the public sources shown in the offer. A source change invalidates the click. Only the authenticated studio host can install. The worker warms its CPU sessions after installation.
 
-```powershell
-py -3.11 egg/tts/fetch.py --install
-```
+For command-line use, run `py -3.11 egg/tts/fetch.py` to list the offer without downloading. Add `--install` to install explicitly and `--english-only` to omit Albanian. Restart after a command-line installation. Existing files are preserved. Files are checked against the byte counts and SHA-256 values in `files.txt`. A changed upstream file needs a reviewed manifest update.
 
-Add `--english-only` to skip Albanian. Existing files are preserved. Files go into `egg/data/voice/`, outside Git. The installer prints actual byte counts. It bounds downloads and checks formats and lengths. It does not verify publisher hashes.
+* [Kokoro timestamped FP32](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped) supplies the model, tokenizer and 15 style tables. Apache 2.0.
+* [Misaki 0.9.4](https://pypi.org/project/misaki/0.9.4/) supplies the US pronunciation dictionaries. Apache 2.0. Only the two JSON files are read from the archive. No Python from it is imported or installed.
+* [Piper Edon medium](https://huggingface.co/rhasspy/piper-voices/blob/main/sq/sq_AL/edon/medium/MODEL_CARD) supplies a single Albanian voice. The repository declares MIT and the training data is CC0. Keep upstream notices with redistributed data. The separate GPLv3 Piper program is not bundled, imported or executed. The worker feeds the voice model itself through CPU ONNX Runtime.
 
-* [Kokoro timestamped export](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/tree/main/onnx) uses Apache-2.0. The q8 model is about 92.4 MB. Four [style tables](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/tree/main/voices) are about 522 kB each, plus tokenizer JSON.
-* [Misaki](https://github.com/hexgrad/misaki) uses Apache-2.0. Only the two US pronunciation dictionaries are needed. The installer allows up to 16 MB each.
-* [Piper Edon](https://huggingface.co/rhasspy/piper-voices/blob/main/sq/sq_AL/edon/medium/MODEL_CARD) uses the MIT repository licence and lists CC0 training data. The medium model is about 63.5 MB plus configuration. Retain the upstream licence notices if redistributing files.
+From `egg/`, `py -3.11 -m tts.graph` also prepares existing exports offline. The tool checks the expected projections and decoder inputs and preserves the originals. English uses one phrase alignment and progressive decoder windows. Albanian exports its actual VITS lengths. An unprepared Albanian export labels mouth timings as estimates. Only one inference session runs at a time, sequentially, with up to three CPU threads. Warmup and simultaneous speakers affect latency.
 
-For optional direct pitch, span, energy and phoneme length inputs and Piper alignment, run the following after installation. This creates separate local models and keeps the originals.
+## Casting and delivery
 
-```powershell
-Push-Location egg
-py -3.11 -m tts.graph
-Pop-Location
-py -3.11 -X utf8 egg/tests/voice_bench.py
-```
+Leo blends Michael with Fenrir and Nia blends Heart with Bella. New names get stable pairs, mix weights and register offsets. To change the default, add e.g. `{"Nia":{"name":"af_bella+af_heart","age":31,"size":1.02}}` in `egg/data/voice/profiles.json`. The studio picker takes priority. Nia’s Albanian register uses longer source synthesis, resampling to raise resonances, and pitch-synchronous overlap-add. It remains a transformation of Edon. Language routing uses spelling, clause context and dictionary matches, so ambiguous mixed text can still be misread.
 
-Restart the Egg after installing. The graph tool refuses ambiguous node names. Original Kokoro uses its native speed and durations plus signal processing for pitch. Original Piper without duration output reports estimated mouth timing. The Albanian voice keeps its natural register. A setup failure appears in voice status and the worker attempts Windows speech. Without either engine, text captions still run.
+Residents can write `[whisper]`, `[shout]`, `[sad voice]`, `[joking voice]`, `[excited voice]`, `[tired voice]`, `[plain voice]`, `[trail off]`, `[stress]`, `[pause .4s]`, `[giggle]`, `[laugh aloud]`, `[sigh]`, `[gasp]`, `[hm]`, `[cough]`, `[breath]` and `[hum]`. Start with `[overlap]` to use the second speech channel. Normal turns stay queued. The worker never invents emotional cues. Nonverbal effects are synthesized. SAPI supports fewer controls.
 
-## Casting and cues
+## Playback contract
 
-Automatic defaults blend Michael with Fenrir for Leo and Heart with Bella for Nia. Other names select stable pairs. To override an automatic choice put e.g. `{"Nia":{"name":"af_bella+af_heart","age":31,"size":1.02}}` in `egg/data/voice/profiles.json`. Size is a body scale near 1. A studio voice selection takes priority. Each style file is a float32 matrix with 256 columns. The cast's pitch and rate controls still apply.
+Each protected WAV and JSON pair has a local clock in seconds. `next` gives the next key. A missing key ends the line. `joinIn` and `joinOut` mark continuous samples across decoder windows. Discrete pauses and cue sounds have their own clips. Phones contain onset, SAPI-compatible mouth index, symbol, stress and normalized energy. `words` rows give onset, caption start and length in UTF-16 units. `spoken` adds the expanded word, so 8:05 can carry three acoustic onsets for one original caption span. Model alignment is not a guarantee of acoustic or visual accuracy. The worker merges clocks and retimes pending gestures.
 
-Voice instructions go in brackets before the chosen word. Examples include `[whisper]`, `[sad voice]`, `[joking voice]`, `[excited voice]`, `[tired voice]`, `[plain voice]`, `[trail off]`, `[stress]`, `[pause .4s]`, `[giggle]`, `[laugh aloud]`, `[sigh]`, `[gasp]`, `[hm]`, `[cough]`, `[breath]` and `[hum]`. Ordinary sentence breaks insert silence only. Voice changes are capped at six per line. A silent face choice stays silent. The Windows path supports fewer controls.
+The optional `caption.other` has its own speaker, clock and key. To route an already public line through a phone, pass `{phone: receiverName}` in the fourth argument of `life.tell`. Private messages never enter this path. A speaker with a truthy `vehicle` or `inCar` gets a cabin filter. The listener uses the current camera.
 
-Each clip's JSON uses seconds from its own first sample. `phones` rows contain onset, SAPI-compatible mouth index, symbol, stress and normalized energy. `words` rows contain onset and the original UTF-16 caption start and length. `next` names a continuation clip on the same protected voice route. A missing `next` ends the line.
+For offline checks run `py -3.11 -X utf8 egg/tests/test_natural_voice.py` and `node egg/tests/natural_voice.test.mjs`. To benchmark installed voices use `py -3.11 -X utf8 egg/tests/voice_bench.py`. The browser fixture `egg/tests/lab/voice_mixer.html` uses synthetic test signals and a mock installer and exposes `window.proof`.
