@@ -3,11 +3,50 @@ import * as T from './vendor/three.module.min.js'
 import {skinMaterial} from './skin.js'
 import {cloth,skinFinish} from './cloth.js'
 
+// Estimate the illuminant from the actual diffuse return before the film
+// curve. Every term scales existing light, so dark areas cannot emit light.
+// The same operation runs on the distance atlas and the portrait.
+function balanceSkin(s){
+  s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 skinFlux=(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse)/max(diffuseColor.rgb,vec3(.008));
+    const vec3 skinY=vec3(.2126,.7152,.0722);
+    float skinEnergy=dot(skinFlux,skinY);
+    // Limit compensation for strongly coloured stage lights. A dim sky
+    // opens the camera up, so compress the reflected lamp colour further.
+    vec3 skinWhite=clamp(skinEnergy/max(skinFlux,vec3(.001)),.78,1.38);
+    float skinDay=1.;
+    #if NUM_HEMI_LIGHTS > 0
+      skinDay=smoothstep(.055,.57,dot(hemisphereLights[0].skyColor,skinY));
+    #endif
+    // The room's film curve compresses the brightest channel first.
+    // Its effect on chroma is strongest in warm light.
+    float skinKey=smoothstep(.31,1.12,skinEnergy);
+    // Specular highlights reflect the source directly. Balance the
+    // diffuse return without whitening the reflection a second time.
+    vec3 skinGlint=min(max(outgoingLight,vec3(0.)),
+      reflectedLight.directSpecular+reflectedLight.indirectSpecular);
+    outgoingLight=(outgoingLight-skinGlint)*mix(vec3(1.),skinWhite,mix(.91,.65,skinDay))+skinGlint;
+    float skinLuma=dot(outgoingLight,skinY);
+    float skinCast=smoothstep(0.,.20,(skinFlux.r-skinFlux.b)/max(.001,skinEnergy));
+    float skinChroma=mix(.058,.11,skinCast)*(1.-skinDay)*(1.-smoothstep(.28,.82,skinEnergy));
+    outgoingLight=mix(outgoingLight,vec3(skinLuma),skinChroma)
+      *mix(1.12,.90,skinKey)*mix(.815,1.,skinDay);
+    outgoingLight=max(vec3(0.),outgoingLight);
+    #include <opaque_fragment>`)
+}
+
 // Share the response wherever the portrait uses the physical skin shader.
 // Convert the derivative of incidence into a distance on the skin. This
 // keeps a grazing light from spilling a red band over an entire joint.
-function skinLight(s,head){
+function skinLight(s,head,fit){
   if(!s.fragmentShader.includes('vec3 skinBroad;'))return
+  balanceSkin(s)
+  // Put both rest spaces in the same millimetres before sampling grain.
+  if(head){
+    const [x,y,z]=fit?.portraitOffset??[0,0,0],k=fit?.portraitScale??1
+    s.uniforms.dustFrame={value:new T.Vector4(1000*x,1000*(y+1.6*k-1.6),1000*z,k)}
+    s.fragmentShader='uniform vec4 dustFrame;\n'+s.fragmentShader
+  }
   const damp=head?'(1.-living*ridge(y+64.,14.)*ridge(x,29.))':'smoothstep(.39,.41,roughnessFactor)'
   // The portrait's lower neck and the body atlas both fade to solid
   // colour at the weld. Replace that lost grain in bind millimetres.
@@ -37,10 +76,15 @@ function skinLight(s,head){
       skew=clamp(dot(normalize(dFdx(vViewPosition)),normalize(dFdy(vViewPosition))),-.999,.999);
       float dry=${damp};
       float dustThroat=(${throat})*(1.-smoothstep(82.,121.,abs(skinRest.x)));
-      vec2 axial=skinRest.xz-${head?'vec2(0.,38.)':'vec2(-11.,15.)'};
+      // The lower scalp, throat and torso have separate charts. A second
+      // scale survives minification at the back where the scalp has no pores.
+      float napeGrain=(1.-smoothstep(18.,60.,skinRest.z))*(1.-smoothstep(56.,89.,abs(skinRest.x)))
+        *${head?'(1.-smoothstep(-62.,-5.,skinRest.y))':'smoothstep(-81.,-17.,skinRest.y+neckLevel)'};
+      vec3 dustRest=${head?'skinRest*dustFrame.w+dustFrame.xyz':'skinRest'};
+      vec2 axial=dustRest.xz-vec2(-11.,18.);
       // Include the radial travel under the chin, where height alone
       // stretches a row of pores across a nearly horizontal surface.
-      vec2 seed=vec2(57.*atan(axial.x,axial.y),skinRest.y+.55*length(axial));
+      vec2 seed=vec2(57.*atan(axial.x,axial.y),dustRest.y+.55*length(axial));
       vec2 g1=seed*1.85;
       float aa=1.-smoothstep(.53,1.58,max(length(dFdx(g1)),length(dFdy(g1))));
       float dust=.53*particle(g1)+.30*particle(.52*g1.yx)+.25*particle(.26*g1);
@@ -54,8 +98,20 @@ function skinLight(s,head){
         float facePore=dustArea*(.69*particle(dustAt)+.31*particle(.42*dustAt.yx));
         dustPore+=.79*facePore*living*dry*(1.-.7*socket);
       #endif`:''}
-      diffuseColor.rgb*=1.+.248*dustPore;
-      roughnessFactor+=.16*dustPore;
+      // Use arc length around the back. A flat projection collapses into
+      // streaks behind the ear when the surface turns through it.
+      vec2 napeSeed=vec2(58.*atan(axial.x,-axial.y),dustRest.y+.25*length(axial));
+      float napeArea=1.-smoothstep(.82,2.31,length(fwidth(napeSeed)));
+      float napeFleck=napeGrain*napeArea*(particle(napeSeed*1.28)+.48*particle(napeSeed*.58));
+      float napeTone=napeGrain*particle(napeSeed*.228+vec2(18.,37.));
+      dustPore+=.64*napeFleck;
+      // The flat ring swatch has less red than both adjacent colour
+      // plates. Restore the undertone without brightening the join.
+      float collarSkin=max(dustThroat,napeGrain)*(1.-living);
+      diffuseColor.rgb*=1.+.248*dustPore+napeTone*vec3(.037,.057,.068)
+        +collarSkin*vec3(.026,-.016,.015);
+      normal=normalize(normal+.075*vec3(dFdx(napeFleck),dFdy(napeFleck),0.));
+      roughnessFactor=mix(roughnessFactor,.576,.78*napeGrain)+.16*dustPore;
       // Leave headroom at both ends so the pore signal still varies
       // across dry knees and the oilier collar instead of hitting a stop.
       float matte=.537+.70*(roughnessFactor-.57)+.063*dustPore;
@@ -74,34 +130,30 @@ function skinLight(s,head){
       float up=max(0.,dot(lightDir,skyUp));
       // Spread the overhead component onto vertical surfaces. This keeps
       // the dorsum of the foot from flaring white beside a shaded ankle.
-      lit*=1.-.27*up*up*smoothstep(.18,.95,lit);
+      lit*=1.-.34*up*up*smoothstep(.18,.95,lit);
       vec3 diff=lit*vec3(1.+.08*band,1.,1.);
       float eggBack=smoothstep(.26,.92,-dot(geometryViewDir,lightDir));
       diff+=vec3(.108,.042,.021)*skinThin*eggBack*smoothstep(.12,.8,-nl);
-      // A small floor return from overhead lights follows their actual power.
-      vec3 floorRay=lightDir-1.58*up*skyUp;
-      float floorFill=max(0.,dot(skinBroad,normalize(floorRay)));
-      // A vertical wall redirects light sideways into underlit contours.
-      vec3 wallRay=normalize(viewMatrix[2].xyz+.25*skyUp);
-      float sideFill=.5+.5*dot(skinBroad,wallRay);
-      diff+=up*(.011+.125*floorFill+.15*sideFill)*(1.-smoothstep(.0,.61,lit));
+      // One diffuse return for an overhead source, attenuated with it.
+      diff+=.116*up*(1.-smoothstep(.0,.61,lit));
       reflectedLight.directDiffuse+=directLight.color*diff`)
-    .replace('.76*BRDF_GGX','.73*BRDF_GGX')
+    .replace('.76*BRDF_GGX','.655*BRDF_GGX')
     .replace('(.011+.078*film)*shine)+.12*edge','(.071*film)*shine)+.033*edge')
     .replace('#include <lights_fragment_end>',`
-      // Keep skylight and the filtered room probe visible in shade.
-      float shadeFill=1.-smoothstep(.028,.265,dot(reflectedLight.directDiffuse,vec3(.25,.65,.10)));
-      irradiance*=1.+.42*shadeFill;
-      iblIrradiance*=1.+.26*shadeFill;
+      // Give the broad room probe a single direction across the whole
+      // person. Keep the unlit side soft without a second coloured bounce.
+      float ambientShape=1.15+.13*dot(skinBroad,transformDirection(windowAxis,viewMatrix));
+      irradiance*=ambientShape;
+      iblIrradiance*=ambientShape;
       #include <lights_fragment_end>`)
 }
 
-export function finishPortrait(m){
+export function finishPortrait(m,fit){
   if(m.userData.shape2Portrait)return m
   m.userData.shape2Portrait=true
   const hook=m.onBeforeCompile,key=m.customProgramCacheKey()
-  m.onBeforeCompile=function(s,r){hook.call(this,s,r);skinLight(s,true)}
-  m.customProgramCacheKey=()=>key+'-3c'
+  m.onBeforeCompile=function(s,r){hook.call(this,s,r);skinLight(s,true,fit)}
+  m.customProgramCacheKey=()=>key+'-3d'
   return m
 }
 
@@ -117,6 +169,16 @@ async function packed(url,size,channels){
   tex.minFilter=T.LinearMipmapLinearFilter
   tex.needsUpdate=true
   return tex
+}
+function skinAtlas(shader,layout,targets){
+  atlas(shader,layout,targets)
+  // Keep the same small arm colour adjustment at every distance.
+  shader.vertexShader='varying float sleeveArea;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      sleeveArea=smoothstep(.126,.204,abs(position.x))*smoothstep(.65,.87,position.y);`)
+  shader.fragmentShader='varying float sleeveArea;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      diffuseColor.rgb*=1.+sleeveArea*vec3(-.017,.038,.001);`)
 }
 function atlas(shader,layout,targets){
   shader.uniforms.islands={value:new Float32Array(layout.flat())}
@@ -155,7 +217,7 @@ function skinSurface(m,map,relief,layout,who){
     s.uniforms.portraitSkin.value=0
     // The body atlas brings its own grain, the portrait's pore plate stays off.
     s.fragmentShader=s.fragmentShader.replace('#define PORE_DETAIL\n','')
-    atlas(s,layout,'vBumpMapUv=vMapUv; vRoughnessMapUv=vMapUv;')
+    skinAtlas(s,layout,'vBumpMapUv=vMapUv; vRoughnessMapUv=vMapUv;')
     s.fragmentShader=s.fragmentShader
       // Differentiate in metres. The default bump shader uses one screen
       // pixel as the length unit, so a close view flattens the same vein.
@@ -180,7 +242,7 @@ function skinSurface(m,map,relief,layout,who){
         float pocket=.17*ridge(track+12.,8.)+.095*ridge(track-12.,7.8);
         pocket+=${who==='leo'?'.27':'.11'}*ridge(dx,11.)*ridge(apple-10.,6.4);
         pocket+=.14*ridge(dx,10.)*ridge(depth-78.,12.);
-        float access=1.-${who==='leo'?'.83':'.68'}*front*pocket;
+        float access=1.-${who==='leo'?'.68':'.49'}*front*pocket;
         #ifdef FOLD_DETAIL
         {
         // A few millimetres of relief between the deltoid and the two
@@ -219,7 +281,7 @@ function skinSurface(m,map,relief,layout,who){
         }
         #endif
         // Convex ridges see a larger fraction of the lit hemisphere.
-        float returnLight=access+.109*neck;
+        float returnLight=access+.102*neck;
         grad+=.001*vec2(dFdx(neck),dFdy(neck))/max(width,vec2(.00007));
         grad+=.097*vec2(dFdx(fleck),dFdy(fleck));
         normal=perturbNormalArb(-vViewPosition,normal,clamp(grad,-.42,.42),faceDirection);
@@ -248,7 +310,7 @@ function skinSurface(m,map,relief,layout,who){
       reflectedLight.directDiffuse*=mix(access,returnLight,.32);
       #include <lights_fragment_end>`)
   }
-  m.customProgramCacheKey=()=>'shape2-skin-3c'+who
+  m.customProgramCacheKey=()=>'shape2-skin-3d'+who
   m.needsUpdate=true
 }
 // The single-channel distance field follows the actual borders, including the armholes.
@@ -333,8 +395,8 @@ async function load(who,baseURL){
         if(!far)skinSurface(m,map,relief,layout.skin,who)
         else{
           m.color.setScalar(1);m.map=map;m.roughness=.61
-          m.onBeforeCompile=s=>atlas(s,layout.skin,'')
-          m.customProgramCacheKey=()=>'studio-distance'
+          m.onBeforeCompile=s=>{skinAtlas(s,layout.skin,'');balanceSkin(s)}
+          m.customProgramCacheKey=()=>'studio-distance-3d'
         }
       }
     }}

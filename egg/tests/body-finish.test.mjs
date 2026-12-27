@@ -59,7 +59,8 @@ test('portrait transmission needs actual backlighting and a thin surface',()=>{
     assert.match(f,/eggBack=smoothstep\(.26,.92,-dot\(geometryViewDir,lightDir\)\)/)
     assert.match(f,/skinThin\*eggBack/)
     assert.doesNotMatch(f,/\.35\+\.9\*back/)
-    assert.match(f,/eggNeutral=eggY/)
+    assert.match(f,/skinWhite=clamp\(skinEnergy/)
+    assert.doesNotMatch(f,/eggNeutral|keyBalance|lampShare/)
     m.dispose()
   }
 })
