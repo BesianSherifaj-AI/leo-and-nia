@@ -4,13 +4,10 @@ import {chestPoint,chestOffset} from './hands.js'
 import {feelText} from './touch.js'
 import {feelIt} from './senses.js'
 
-const sides=['left','right'],digits=['Thumb','Index','Middle','Ring','Pinky']
+import {jointLimits,driveAngle,maxSpeed as speed} from './limits.js'
+export {jointLimits}
+const sides=['left','right']
 import {trackFlight,movementReport} from './movementReport.js'
-export const jointLimits={headYaw:[-75,75],headPitch:[-50,50],eyeYaw:[-28,28],eyePitch:[-25,25],torsoYaw:[-48,48],torsoPitch:[-45,25]}
-for(const side of sides)for(const [part,range] of Object.entries({
-  Shoulder:[-60,175],ShoulderOut:[0,155],Elbow:[0,145],Wrist:[-80,80],Hand:[0,90],
-  Hip:[-38,110],Knee:[0,135],Ankle:[-35,35],...Object.fromEntries(digits.map(k=>[k,[0,90]]))
-}))jointLimits[side+part]=range
 const postureLimits={weight:[-1,1],lean:[-.58,.78],relax:[0,1]}
 const limits={...jointLimits,...postureLimits,crouch:[0,.8],turn:[-720,720],step:[-8,8],side:[-8,8],soft:[0,1]}
 const maxTime=90,maxKeys=96,rad=Math.PI/180
@@ -228,11 +225,12 @@ function goalStatus(p,k){
 }
 export function resolveGoals(p){
   const stage=live.get(p),state=p.action?.op==='move'?p.action.state:null,sample=state?.hands
-  if(!stage&&!sample&&!state?.fk){if(p.goals)delete p.goals;return}
+  const fk=state?.fk||(['body','pose'].includes(p.action?.op)&&p.elbows?sides:null)
+  if(!stage&&!sample&&!fk){if(p.goals)delete p.goals;return}
   const goals={}
   // Treat joint-derived arm endpoints as physical targets too. Sending them
   // through the same sweep prevents an angle key from bypassing a table.
-  if(state?.fk)for(const side of state.fk){
+  if(fk)for(const side of fk){
     if(sample?.[side]||stage?.[side]||!p.elbows?.[side])continue
     goals[side]={...(side==='right'?p.hand:p.left),ease:0,joint:true}
     goals[side+'Elbow']={...p.elbows[side],ease:0}
@@ -376,9 +374,6 @@ function at(track,time){
   return Array.isArray(a.value)?a.value.map((v,i)=>mix(v,b.value[i])):mix(a.value,b.value)
 }
 function approach(x,y,amount){return x+clamp(y-x,-amount,amount)}
-function speed(k){
-  return /Finger|Index|Thumb|Middle|Pinky|Ring|Hand/.test(k)?420:/Eye|eye/.test(k)?380:/torso|head/.test(k)?160:245
-}
 function apply(s,n,p,a,dt,kit){
   const v=a.state,t=v.time,j=p.joints??={}
   const get=k=>v.tracks[k]?at(v.tracks[k],t):0
@@ -406,7 +401,7 @@ function apply(s,n,p,a,dt,kit){
       if(side&&(side==='right'?p.held:p.heldLeft)&&!/Hip|Knee|Ankle/.test(k)){
         issue(v,side+' hand occupied');continue
       }
-      j[k]=approach(j[k]||0,value,speed(k)*dt)
+      j[k]=driveAngle(v.rates??={},k,j[k]||0,value,dt)
     }
   }
   // Jump is a single requested impulse, never a loop on a held key.
@@ -430,7 +425,7 @@ function settle(p,v,dt,kit){
   for(const k in v.tracks){
     if(!has(jointLimits,k))continue
     const end=v.before.joints[k]||0
-    p.joints[k]=approach(p.joints[k]||0,end,speed(k)*dt)
+    p.joints[k]=driveAngle(v.rates??={},k,p.joints[k]||0,end,dt)
     if(Math.abs(p.joints[k]-end)>1e-6)done=false
   }
   p.crouch=approach(p.crouch,v.before.crouch,1.6*dt)
