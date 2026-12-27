@@ -282,6 +282,12 @@ void main(){
         side=mat3(modelViewMatrix)*comb/scale;
       }
     #endif
+    #if defined(CROP) && !defined(LAYERED)
+      // The clipped lining replaces the separated comb teeth at the nape.
+      float croppedEnd=smoothstep(-.028,.018,p.y);
+      coverage*=croppedEnd;
+      radius*=croppedEnd;
+    #endif
     #if defined(LAYERED) && defined(CROP)
       float rim=mod(fiber.w,128.)/127.;
       coverage*=mix(.07*smoothstep(.0,.47,t),1.,smoothstep(.03,.95,rim));
@@ -487,8 +493,10 @@ void main(){
   float bank=floor(vHair.w*8.);
   float bias=-.44;
   #if defined(DRAPED) && defined(LAYERED) && !defined(UNDERCOAT)
-    float thin=smoothstep(.13,.54,fwidth(vEdge.x));
-    bias+=thin;
+    float span=fwidth(vEdge.x);
+    float thin=smoothstep(.13,.54,span);
+    float ends=smoothstep(.32,.73,vHair.y);
+    bias+=thin+.58*ends;
   #endif
   vec4 tex=texture2D(locks,vec2((bank+u)*.125,vHair.y),bias);
   #ifdef UNDERCOAT
@@ -512,6 +520,9 @@ void main(){
       // Reduce the contrast of overlapping planes close to the roots.
       float crown=1.-smoothstep(.09,.26,vHair.y);
       ridge=mix(.99,ridge,.77+.06*crown);
+      // Fade fine relief into the atlas mean as more texels fit a pixel.
+      float mean=.96-.15*smoothstep(.73,.92,vHair.y);
+      ridge=mix(ridge,mean,ends*(.16+.08*smoothstep(1.,6.,64.*span)));
       float shift=.28*(tex.g-.5)+.54*(tex.b-.5);
       float a=vSheen.x+shift+.043*(vHair.w-.5);
       float primary=exp(-122.*pow2(a-.076));
@@ -563,7 +574,10 @@ void main(){
       coverage=mix(coverage,(.84-.35*thin)*line,thin);
       // A single depth sample at a free end also leaves a dark AO spot
       // on the surface behind it. Only broad locks should write depth.
-      float core=(vEdge.y<145.||thin>.19||vHair.y>.68)?1.01:.84;
+      // Stagger the depth cutoff through the tapered tips. A single
+      // threshold cuts every card across the same row of the wave.
+      float end=vHair.y+.08*(vHair.w-.5)+.06*(.5-tex.g);
+      float core=(vEdge.y<145.||thin>.19)?1.01:.84+.17*smoothstep(.68,.925,end);
     #else
       const float core=.5;
     #endif

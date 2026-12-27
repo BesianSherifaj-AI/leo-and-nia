@@ -22,7 +22,9 @@ export function hairline(points,crop,fade,random){
     const dot=nx*tx+ny*ty+nz*tz
     const jitter=random()-.5
     tx+=jitter*.39-nx*dot;ty+=jitter*.24-ny*dot;tz-=nz*dot
-    const w=(.00011+.00017*random())*(front?.52:1)
+    // The fade already has filtered stubble below the temples.
+    const taper=crop&&!front?Math.min(1,Math.max(0,(y-(fade?.016:-.014))*38)):1
+    const w=taper*(.00011+.00017*random())*(front?.52:1)
     const ax=(ny*tz-nz*ty)*w,ay=(nz*tx-nx*tz)*w,az=(nx*ty-ny*tx)*w
     const lift=.0002+.0014*random()-(front?.0005:0)
     const shift=front?edge*(.0011+.002*amount):.0002
