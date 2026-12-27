@@ -13,11 +13,17 @@ export function makerInput(s,n,r){
   const op=r.do==='workshop'&&r.workshop?.ops?.length===1?r.workshop.ops[0]:null
   const fromSheet=op?.op==='sheet'
   const explicit=op?.op==='control'
-  const text=String(fromSheet?op.text:r.program||'').trim()
+  const text=String(fromSheet?op.text:r.program||'').trim().replace(/^open\s+(?:app\s+)?workshop[\s;,:]+(?=\S)/i,'')
   // "help motor" names a part. In Python, in the code window or in print(help('motor')) it still asks the workshop.
   const about=/^(?:print\s*\(\s*)?['"]?(?:help|man)\s*[\s(]\s*['"]?([\w ,-]{2,60}?)['"]?\s*\)*\s*['"]?\s*\)*\s*;?$/i.exec(text)?.[1]
   if(about&&(op||r.do==='run'||r.do==='open app')&&/^(?:\w+ · |A material of)/.test(workshopHelp('help '+about)?.split('\n')[0]||''))
     return {request:{do:'open app',name:'workshop',program:'help '+about}}
+  // "set t1.v 0" in the middle of a Python program can only mean the real handle.
+  const turn=!op&&['run','edit lines'].includes(r.do)&&/\n/.test(text)&&!/'''|"""/.test(text)&&/^[ \t]*(set[ \t]+t\d+\.[\w-]+(?:[ \t]*=[ \t]*|[ \t]+)(?:on|off|[-+]?\d*\.?\d+))[ \t]*;?[ \t]*$/im.exec(text)?.[1]
+  if(turn){
+    const real=makerInput(s,n,{do:'run',program:turn})
+    if(real?.action)return {...real,note:'“'+turn+'” is a line for the workshop, not Python, so the real handle was moved. The other lines of the program did not run. Python cannot read or move machines.'}
+  }
   if(!op&&r.do!=='run'&&r.do!=='build it'&&!(r.do==='open app'&&r.name==='workshop'))return
   if(op&&r.workshop.rev!==(s.work?.drafts?.[n]?.rev||0))return
   if(explicit)return {action:op}

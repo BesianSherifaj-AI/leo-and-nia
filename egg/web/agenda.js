@@ -682,7 +682,7 @@ const own={
     if(a.readControl){
       // The reading of a new machine belongs to the line that tells it was made.
       const now=controlReading(s,a.readControl),made=a.readBuilt&&a.log.length?a.log.pop()+'\n':''
-      a.log.push(made+now);delete a.readControl;delete a.readBuilt
+      a.log.push((a.readNote?a.readNote+'\n':'')+made+now);delete a.readControl;delete a.readBuilt;delete a.readNote
     }
     if(a.then){if(s.screen?.by===n)s.screen.off=s.time;return done}
     // Ask before rearranging the maker's hands for more typing.
@@ -751,7 +751,7 @@ function compute(s,n,a,r){
   if(input?.action){
     const op=input.action
     const ops=input.walk&&down(s.people[n])?[{op:'stand'},op]:[op]
-    a.job=op.op==='control'?{text:'control '+op.thing+'.'+op.part,ops,control:op.thing}:{text:op.op,ops}
+    a.job=op.op==='control'?{text:'control '+op.thing+'.'+op.part,ops,control:op.thing,note:input.note}:{text:op.op,ops}
     return act(ops)
   }
   if(input?.request)r=input.request
@@ -877,7 +877,7 @@ export function next(s,n){
       return wait(made?.31:.05)
     }
     if(a.kind==='computer'&&a.job?.control&&m.result?.ok){
-      a.readControl=a.job.control;settleJob(a,m.result,s);a.sent=undefined
+      a.readControl=a.job.control;if(a.job.note)a.readNote=a.job.note;settleJob(a,m.result,s);a.sent=undefined
       return wait(.31) // allow the switch and its load to report fresh samples
     }
     if(a.job){settleJob(a,m.result,s);a.sent=undefined;return {wait:m.result?.ok?.05:.4}}

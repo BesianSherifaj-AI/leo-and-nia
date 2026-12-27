@@ -440,6 +440,17 @@ function perform(s,who,q){
 // persist it in a save or share it with another maker.
 const rejected=new WeakMap()
 export const refusedSheet=(s,who)=>s.work&&previous(s.work,who)
+// The last sheet that worked, so that a maker can change one line of what was just built.
+const accepted=new WeakMap()
+const lastSheet=(w,n)=>accepted.get(w)?.get(n)
+function keepSheet(w,n,rows){
+  if(!accepted.has(w))accepted.set(w,new Map())
+  const old=lastSheet(w,n),starts=/^new\s/i.test(rows[0]),open=old?.filter(t=>!/^(?:stand|test|save|build)\b/i.test(t))
+  // Lines added to the open design continue its sheet.
+  const all=starts?rows.slice():open&&rows.every(t=>/^(?:stand|test|save|build)\b/i.test(t))?old:open?[...open,...rows]:null
+  if(all&&all.length<=80&&all.join(';').length<=6000)accepted.get(w).set(n,all)
+  else accepted.get(w).delete(n)
+}
 function previous(w,n){
   const record=rejected.get(w)?.get(n)
   return record?.rev===(w.drafts?.[n]?.rev||0)?record:null
@@ -454,11 +465,12 @@ export function sheetRequest(s,who,text,wish){
 // The refused sheet on the screen has numbered lines. Editing them by number
 // gives the whole corrected sheet, ready to be tried again.
 export function editRefused(s,who,name,program){
-  const pending=s.work&&previous(s.work,who)
+  const refused=s.work&&previous(s.work,who),last=!refused&&s.work&&lastSheet(s.work,who)
+  const pending=refused||last&&{rows:last,rev:version(s,who)}
   if(!pending)return null
   const m=/^(?:revise[;,]?\s*)?(?:lines?\s*)?(\d+)(?:\s*(?:-|–|to|and|,)\s*(\d+))?$/i.exec(String(name||'').trim()),n=pending.rows.length
   const a=Number(m?.[1]),b=Number(m?.[2]??a)
-  if(!m||a<1||b<a||a>n+1||b>Math.max(n,a))return {error:'The open window shows your refused sheet with lines 1 to '+n+'. name is one line or a range of it, e.g. "3" or "3-5".'}
+  if(!m||a<1||b<a||a>n+1||b>Math.max(n,a))return {error:'The open window shows your '+(refused?'refused':'last')+' sheet with lines 1 to '+n+'. name is one line or a range of it, e.g. "3" or "3-5".'}
   const rows=pending.rows.slice()
   rows.splice(a-1,b-a+1,...String(program??'').split(/[;\n]/).map(t=>t.trim()).filter(Boolean))
   return {do:'workshop',workshop:{rev:pending.rev,ops:[{op:'sheet',text:rows.join('; ')}]}}
@@ -490,7 +502,7 @@ export function apply(s,who,reply){
   if(typeof who!=='string'||who in Object.prototype||!has(s.people||{},who)&&who!=='You')return reject('Unknown maker.')
   if(ops.length===1&&ops[0]?.op==='sheet'){
     try{
-      rows=lines(ops[0].text,previous(w,who)?.rows)
+      rows=lines(ops[0].text,previous(w,who)?.rows||lastSheet(w,who))
       if(rows.length===1&&/^preview\s+/i.test(rows[0])){
         preview=true;rows[0]=rows[0].replace(/^preview\s+/i,'snap ')
       }
@@ -596,6 +608,7 @@ export function apply(s,who,reply){
   if(faults.length&&!d.thing)log.push(faults.map(f=>f.text).join('\n'))
   const text=log.join('\n')
   rejected.get(w)?.delete(who)
+  if(rows&&!physical&&(changed||job)&&!effect)keepSheet(w,who,rows)
   d.rev=rev+1;w.drafts[who]=d
   if(physical)w.rev++
   else report(s,who,d,faults,text,op==='list'||!d.kind?'list':op==='profile'?'profile':null)
@@ -619,6 +632,7 @@ export function context(s,who,vision=false){
   const choices=common.filter(op=>op!=='back'||d.thing)
   const pending=previous(s.work,who)
   if(pending)summary.push(pending.text,'Rejected sheet, nothing applied. Edit only changed lines with sheet "revise; NUMBER replacement; + appended command". A bare number deletes that line.\n'+pending.rows.map((q,i)=>(i+1)+' '+q).join('\n'))
+  else if(d.kind&&!d.thing&&lastSheet(s.work,who))summary.push('Your last accepted sheet. "revise; NUMBER replacement; + appended command" changes it and runs all of it again.\n'+lastSheet(s.work,who).map((q,i)=>(i+1)+' '+q).join('\n'))
   const devices=(s.things||[]).filter(done).slice(-6)
   if(devices.length)summary.push('Built: '+devices.map(t=>t.id+' '+t.name+' '+t.parts.map(p=>p.id+'='+p.kind).join(' ')).join('; '))
   for(const t of devices.slice(-2)){

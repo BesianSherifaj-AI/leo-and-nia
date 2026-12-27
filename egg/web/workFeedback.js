@@ -19,7 +19,7 @@ const examples={
   draw:'A mark on the 150 × 100 sheet looks like {"d":"M10 10L20 20"}. Check the existing marks before adding more.',
   drive:'While driving, {"do":"drive","command":"stop"} brakes before getting off. Check your seat and the road.',
   wear:'Choose a listed outfit, e.g. {"do":"wear","outfit":"casual"}.',
-  material:'A material step with recipe "help" lists the fields.',
+  material:'help material lists the fields.',
   control:'Use the exact thing and part IDs in Machine inputs. A released button has value 0.'
 }
 export function refused(a,tool,reason){
@@ -30,8 +30,9 @@ export function refused(a,tool,reason){
   a.refusals=(a.refusals||0)+1
   const repeated=count>1?' Same answer as before, tried '+count+' times.':''
   const topic=tool==='site'&&text.startsWith('Your program stopped')?'site program':tool==='sidestep'?'walk':tool
-  const example=Object.hasOwn(examples,topic)?examples[topic]:'Check the current targets and limits, e.g. wait "help '+tool+'".'
-  return text+repeated+' '+example
+  // Where the reason names the way out, a general hint would only lead away from it.
+  const example=/another name of your own/.test(text)?'':Object.hasOwn(examples,topic)?examples[topic]:'Check the current targets and limits, e.g. wait "help '+tool+'".'
+  return (text+repeated+' '+example).trim()
 }
 
 // Async worker errors arrive after the command is issued. Count once per

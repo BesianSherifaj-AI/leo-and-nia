@@ -339,7 +339,7 @@ export function layer(name){
 export function cleanName(name){
   if(typeof name!=='string'||!/^[\p{L}\d][\p{L}\d _-]{0,31}$/u.test(name.trim()))throw Error('Use 1 to 32 letters, digits, spaces, dashes or underscores.')
   const id=key(name)
-  if(Object.hasOwn(Object.prototype,id)||lookup(id,{})||layers.has(id))throw Error('That name is reserved. Choose another.')
+  if(Object.hasOwn(Object.prototype,id)||lookup(id,{})||layers.has(id))throw Error('The Egg already has a material called '+id+'. Save yours under another name of your own, the rest of the line can stay.')
   return id
 }
 const pigment=v=>{

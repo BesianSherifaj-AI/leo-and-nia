@@ -908,7 +908,8 @@ test('a car drives around thin trunks, reverses to line up and stops where wheel
 test('a hook hangs on the rope of a winch in every spelling, and goes where the winch goes',()=>{
   const told=[],start='new assembly lift; add f frame; add m motor on f top; add w winch on f front; add b battery on f left; '
   const ops=t=>{told.length=0;return sheet(lines(start+t),null,{},told)},joined=t=>ops(t).filter(q=>q.op==='connect').map(q=>[q.a,q.b].sort().join(' '))
-  for(const t of ['add h hook on w rod','add h hook on w.rod','add h hook on w','add h hook on w bottom','add h hook on f bottom; fit w.rod h','add h hook on f bottom; fit h.mount w.rod'])
+  for(const t of ['add h hook on w rod','add h hook on w.rod','add h hook on w','add h hook on w bottom','add h hook on f bottom; fit w.rod h','add h hook on f bottom; fit h.mount w.rod',
+    'add h hook on f top; wire w.shaft h.mount','add h hook on w rod; fit w.shaft h.a','add h hook on f top; mount w h'])
     assert.ok(joined(t).includes('h.mount w.rod'),t)
   assert.ok(joined('add l lamp on w rod').includes('l.mount w.rod'));assert.throws(()=>ops('add l lamp on w bottom'),/w\.mount already connected/)
   // The fit moves the winch. The hook keeps its distance to it.
@@ -923,4 +924,31 @@ test('the desk remembers what was typed there and what came back',async()=>{
   assert.deepEqual(got[0],['open app workshop']);assert.match(got[1][0],/^open app workshop → Opened workshop/);assert.equal(got[1][1],'run help motor')
   assert.equal(got[2].at(-1),'run help motor (2 times)');assert.equal(got[2].length,2)
   assert.match(got[3][1],/^run help motor \(2 times\) → motor · 6 x 5 x 5 cm/);assert.equal(got[3][2],"run print('hello')")
+})
+test('a sheet that was built can be revised, whole or by line',()=>{
+  const s=createWorld();Object.assign(s.people.Leo,{x:-5.22,y:0,z:-1.15})
+  const send=text=>workApply(s,'Leo',{rev:s.work.drafts.Leo?.rev||0,ops:[{op:'sheet',text}]}),kinds=r=>r.job.thing.parts.map(p=>p.id+'='+p.kind).join(' ')
+  assert.match(send('revise; 3 add x lamp').text,/no earlier sheet to revise\. A sheet begins with new assembly NAME/)
+  const rows=['new assembly car','add f frame','add m motor on f bottom','add a axle on f bottom','add w wheel on a.a','add b battery on f top','add l lever on f top','power b m l','wire l.out m.in','fit m.shaft a.b','test','save','build']
+  const all='f=frame m=motor a=axle w=wheel b=battery l=lever',first=send(rows.join('; '));assert.equal(kinds(first),all)
+  assert.match(context(s,'Leo').summary,/Your last accepted sheet\.[^\n]*revise[^\n]*\n1 new assembly car\n2 add f frame/)
+  // One line, a line more, and every line anew with or without its number and name.
+  assert.equal(kinds(send('revise; 7 add l slider on f top')),all.replace('lever','slider'))
+  assert.equal(kinds(send('revise; + add h hook on f front')),all.replace('lever','slider')+' h=hook')
+  const body=rows.slice(1);assert.equal(kinds(send('revise; '+body.join('; '))),all);assert.equal(kinds(send('revise; '+body.map((t,k)=>k+1+' '+t).join('; '))),all)
+  assert.equal(kinds(send('revise; '+rows.map((t,k)=>k+1+' '+t).join('; '))),all)
+  // Lines sent to the open design belong to the sheet as well.
+  assert.equal(kinds(send('add h hook on f front; save; build')),all+' h=hook');assert.match(context(s,'Leo').summary,/\n11 add h hook on f front\n12 save\n13 build/)
+  const next=editRefused(s,'Leo','7','add l slider on f top');assert.equal(kinds(workApply(s,'Leo',next.workshop)),all.replace('lever','slider')+' h=hook')
+  // A refused sheet comes first, and nobody else sees either of them.
+  assert.ok(!send('revise; 3 add m motr on f bottom').ok);assert.match(context(s,'Leo').summary,/Rejected sheet, nothing applied/);assert.doesNotMatch(context(s,'Leo').summary,/last accepted sheet/)
+  assert.doesNotMatch(context(s,'Nia').summary,/add f frame/)
+})
+test('a taken name of a material names the way out, and a handle inside Python is really moved',async()=>{
+  const got=await session([{do:'open app',name:'workshop'},{do:'run',program:'material save bronze base copper treat alloy other tin amount .12'},{do:'run',program:'material save bellmetal base copper treat alloy other tin amount .18'}],'Mix a metal')
+  assert.match(got[1][1],/The Egg already has a material called bronze\. Save yours under another name of your own, the rest of the line can stay\.$/);assert.match(got[2][1],/Saved bellmetal\.[^]*82% copper/)
+  const sheetText='new assembly shower; add t tank; add v valve on t top; add p sprinkler on v top; add b battery on t left; fit t.outlet v.inlet; fit v.outlet p.inlet; power b v; test; save; build'
+  const run=await session([{do:'open app',name:'workshop'},{do:'run',program:sheetText},{do:'run',program:'print("closed")\nset t1.v 0\nframe(1.0)\nprint(value("t1","flow"))'},{do:'run',program:'open app workshop help winch'}],'Build a shower')
+  assert.match(run[2][1],/^“set t1\.v 0” is a line for the workshop, not Python, so the real handle was moved\. The other lines of the program did not run\.[^]*Measured t1: [^]*v valve closed[^]*p sprinkler[^,]* gives no water/)
+  assert.match(run[3][1],/^winch · /)
 })

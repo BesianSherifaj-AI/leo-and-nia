@@ -59,12 +59,30 @@ function fit(a,pinA,b,pinB){
 
 // A machine sheet, whichever command it arrived with. None of this is Python.
 export const isSheet=text=>/^\s*(?:new\s+(?:assembly|solid)\b|revise\s*;|add\s+\w+\s+\w+|mount\s+\w+\s+\w+|power\s+\w+\s+\w+|wire\s+\w+\.\w+\s+\w+\.\w+)/i.test(String(text||''))
+const closes=t=>/^(?:stand|test|save|build)\b/i.test(t),opens=t=>/^new\s+(?:assembly|solid)\b/i.test(t)
+const added_=r=>/^(?:add|frame|box|ball|turn)\s+([\w-]+)/i.exec(r||'')?.[1]
+// "revise; 1 new assembly car; 2 add f frame; ... build" writes every line anew.
+// That is a whole sheet, nothing of the earlier one stays below it.
+function wholeSheet(rows,previous){
+  const plain=[]
+  for(const row of rows){
+    const m=/^(\d+)[.):]?\s+(.*)$/.exec(row)
+    if(m&&Number(m[1])!==plain.length+1||/^[+-]/.test(row))return
+    plain.push(m?m[2]:row)
+  }
+  const numbered=/^\d/.test(rows[0]||''),known=new Set((previous||[]).map(added_).filter(Boolean)),ids=plain.map(added_).filter(Boolean)
+  if(plain.length<4||!closes(plain.at(-1))||!plain.some(opens)&&!previous?.some(opens))return
+  if(!numbered&&!opens(plain[0])&&!(ids.length&&ids.some(id=>known.has(id))))return
+  return plain.some(opens)?plain:[previous.find(opens),...plain]
+}
 export function lines(text,previous){
   if(typeof text!=='string'||text.length>6000)throw Error('Sheet limit is 6000 characters.')
   let rows=text.split(/[;\n]/).map(t=>t.trim()).filter(Boolean)
   if(previous&&/^\d+\s+/.test(rows[0]))rows.unshift('revise')
   if(rows[0]==='revise'){
-    if(!previous?.length)throw Error('No rejected sheet at this revision.')
+    const whole=wholeSheet(rows.slice(1),previous)
+    if(whole)return whole.length>80?lines(whole.join(';')):whole
+    if(!previous?.length)throw Error('There is no earlier sheet to revise. A sheet begins with new assembly NAME.')
     const next=previous.slice(),added=[]
     for(const edit of rows.slice(1)){
       if(edit==='revise')continue
@@ -87,7 +105,7 @@ export function lines(text,previous){
     }
     rows=next.filter(Boolean)
     // A part whose line was written over is missed later on. Keep where it stood.
-    const adds=r=>/^(?:add|frame|box|ball|turn)\s+([\w-]+)/i.exec(r||'')?.[1],lost={}
+    const adds=added_,lost={}
     previous.forEach((r,i)=>{const id=adds(r);if(id&&!next.some(q=>adds(q)===id))lost[id]='Line '+(i+1)+' was “'+r+'” until your revise '+(next[i]?'wrote “'+next[i]+'” there. ':'deleted it. ')})
     Object.defineProperty(rows,'lost',{value:lost})
   }
@@ -237,7 +255,17 @@ export function sheet(rows,initial,shelf={},notices=[]){
       const at=rows.findIndex((r,k)=>k>i&&adds(r,id))
       return at<0?'':'Line '+(at+1)+' adds it, but lines run in order and this is line '+(i+1)+'. '
     }
-    const tokens=tokensOf(line),op=tokens.shift().toLowerCase()
+    const tokens=tokensOf(line);let op=tokens.shift().toLowerCase()
+    // A hook and a winch have only the rope in common, whichever pins a line names.
+    if(['fit','wire','connect','snap','mount'].includes(op)&&tokens.length===2){
+      const pair=tokens.map(t=>t.split('.')[0]),hook=pair.find(id=>parts.get(id)?.kind==='hook'),other=pair.find(id=>id!==hook)
+      const ports=hook&&parts.has(other)?partSpec(parts.get(other)).ports:{},rope=Object.keys(ports).find(k=>ports[k].type==='rod')
+      if(rope){
+        if(!tokens.includes(other+'.'+rope))notices.push(hook+' hangs on '+other+'.'+rope+', the moving end.')
+        op='fit';tokens.splice(0,2,other+'.'+rope,hook)
+        if(links.some(l=>[l.a,l.b].includes(other+'.'+rope)&&[l.a,l.b].includes(hook+'.mount')))continue
+      }
+    }
     const word=()=>{if(!tokens.length)throw Error('Missing argument');return tokens.shift()}
     const vector=()=>[num(word()),num(word()),num(word())]
     try{
