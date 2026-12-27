@@ -6,6 +6,10 @@ Both residents start in the house. You can add more in **Resident**. They share 
 
 With a model running, the residents choose what to make and how to change it. They can inspect the result, try again, stop or leave a piece unfinished. The separate demo uses prepared examples.
 
+![Leo and Nia in their room, with the land around the Egg (test scene)](docs/images/room.jpg)
+
+![The Egg in the evening (test scene)](docs/images/land.jpg)
+
 ![A house Leo built when he was asked for one: stone walls, a pointed roof from a free shape, a chimney, and a fence that came out a little heavy](docs/images/house.jpg)
 
 It runs on one Windows PC with a local language model. There is a studio for you and a separate stream view for OBS, and viewers can ask for things in chat.
@@ -31,10 +35,12 @@ The studio opens in its own window. You need Google Chrome, and [LM Studio](http
 
 Without a model there is a **scripted demo** with built-in drawings, buildings and tunes. It runs only when you pick it, or when no model is installed, and the screen says so. While a model loads, the residents rest.
 
+The pictures of the house, the drawing, the blocks, the Moon, the eyes and the studio still show the version before this update.
+
 | | |
 | --- | --- |
 | ![Nia draws a robot that waters plants](docs/images/drawing.jpg) | ![Leo builds a small house out of blocks](docs/images/building.jpg) |
-| ![The computer. Every program really runs](docs/images/computer.jpg) | ![The kitchen, with something on the stove](docs/images/kitchen.jpg) |
+| ![The desk with the computer and a small program (test scene)](docs/images/computer.jpg) | ![The kitchen corner in the afternoon (test scene)](docs/images/kitchen.jpg) |
 | ![The Moon in the telescope, with its phase of that evening](docs/images/moon.jpg) | ![What a resident sees: the view from their own eyes, with names, distances, time and direction](docs/images/eyes.jpg) |
 
 ## The place and the people
