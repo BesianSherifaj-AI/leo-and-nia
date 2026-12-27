@@ -28,7 +28,7 @@ async function init(){
     model(n)?.traverseVisible(o=>{if(o.name.startsWith('Wear_'))list.push(o.name.slice(5))})
     return [...new Set(list)]
   }
-  function draw({who='Leo',distance=3,view='front',area,pose}={}){
+  function draw({who='Leo',distance=3,view='front',area,pose,film}={}){
     const p=s.people[who], h=who==='Leo'?1.8:1.68, side=-1
     let angle=view==='side'?side*Math.PI/2:view==='back'?Math.PI:view==='three'?-.55:0
     let center=new V(p.x,h*.506,p.z),height=2.06
@@ -67,6 +67,11 @@ async function init(){
         }else if(area==='lap'){
           center.copy(hip).lerp(knees,.48)
           height=1.23
+          if(film==='run'&&view==='side'){
+            // Keep the front of the dress in frame at peak knee lift.
+            center.addScaledVector(new V(Math.sin(p.yaw),0,-Math.cos(p.yaw)),.085)
+            height=1.36
+          }
         }else{
           center.copy(chest)
           center.y-=area==='neck'?.044:area==='arm'?.092:.184
@@ -80,7 +85,7 @@ async function init(){
     // A comparison batch runs hundreds of simulation draws. Keep the
     // requested quality on both exposures even under shared GPU load.
     if(shotsHigh)scene.picture.setQuality('high')
-    gateFrame(now+=1000/50)
+    gateFrame(now+=1000/(film?60:50))
   }
   const shotsHigh=new URLSearchParams(location.search).has('fixedQuality')
   await scene.ready
@@ -94,9 +99,10 @@ async function init(){
   const original=structuredClone(s.cast), defaults=Object.fromEntries(names.map(n=>[n,pieces(n)]))
   await report({defaults})
   const shots=await (await fetch('/shots')).json()
+  let reel,reelId
   async function capture(spec){
     const {who,ids,colours={},hour=14,pose}=spec
-    if(!pose && (s.people[who].x!==-.80||spec.distance===1.6)){
+    if(!spec.film&&!pose && (s.people[who].x!==-.80||spec.distance===1.6)){
       if(spec.distance===1.6){
         s.people=structuredClone(raw.people)
         s.cast=structuredClone(original)
@@ -116,13 +122,36 @@ async function init(){
     s.sky.hour=s.sky.light=hour
     if(change)scene.picture.light.cut()
     let expected=defaults[who]
-    if(ids){
+    if(spec.film){
+      const key=JSON.stringify([spec.film,ids,who,spec.view])
+      if(reelId!==key||spec.step<=reel.frame){
+        const {sequence}=await import('/sequence.js')
+        reel=sequence(engine,who,spec.film)
+        reelId=key
+        Object.assign(s.people[who==='Leo'?'Nia':'Leo'],{x:4,z:4})
+        const r=wear(s.cast[who],ids,colours)
+        if(!r.ok)throw Error(r.text)
+        s.castRev=(s.castRev||0)+1
+        s.people[who]=reel.p
+        for(let i=0;i<100;i++){
+          draw(spec)
+          if(i>=14&&ids.every(id=>pieces(who).includes(id)))break
+          if(i%4===0)await wait(18)
+        }
+        await scene.picture.settled()
+      }
+      expected=ids
+      while(reel.frame<spec.step){
+        reel.step();s.people[who]=reel.p;s.time=reel.s.time
+        draw(spec)
+      }
+    }else if(ids){
       const r=wear(s.cast[who],ids,colours)
       if(!r.ok)throw Error(r.text)
       expected=ids.filter(id=>!(ids.some(k=>kinds.get(k)==='outer') && kinds.get(id)==='top'))
       s.castRev=(s.castRev||0)+1
     }
-    if(pose){
+    if(pose&&!spec.film){
       if(!ids){
         s.cast=structuredClone(original)
         s.castRev=(s.castRev||0)+1
@@ -172,22 +201,25 @@ async function init(){
       if(pose==='sitting'&&!p.seated||pose==='squat'&&p.crouch<.48||pose==='running'&&!p.action?.run)
         throw Error('Pose did not settle: '+pose+' '+JSON.stringify([p.seated,p.crouch,p.action?.op,p.action?.run]))
     }
-    draw(spec)
-    await scene.picture.settled()
-    await new Promise(requestAnimationFrame)
-    for(let i=0;i<120;i++){
-      if(scene.bodyReady(who)&&expected.every(id=>pieces(who).includes(id)))break
-      await wait(40);draw(spec)
-    }
-    if(!scene.bodyReady(who)||!expected.every(id=>pieces(who).includes(id)))throw Error('Missing pieces: '+who+' '+expected+' actual '+pieces(who))
-    if(change||ids||pose)for(let i=0;i<3;i++)draw(spec)
-    draw(spec)
-    if(pose==='overhead'){
-      for(const side of ['l','r']){
-        const hand=model(who).getObjectByName('hand_'+side).getWorldPosition(new V())
-        if(hand.y<1.64)throw Error('Insufficient overhead reach '+who+' '+side+' '+hand.y)
+    if(!spec.film){
+      draw(spec)
+      await scene.picture.settled()
+      await new Promise(requestAnimationFrame)
+      for(let i=0;i<120;i++){
+        if(scene.bodyReady(who)&&expected.every(id=>pieces(who).includes(id)))break
+        await wait(40);draw(spec)
+      }
+      if(!scene.bodyReady(who)||!expected.every(id=>pieces(who).includes(id)))throw Error('Missing pieces: '+who+' '+expected+' actual '+pieces(who))
+      if(change||ids||pose)for(let i=0;i<3;i++)draw(spec)
+      draw(spec)
+      if(pose==='overhead'){
+        for(const side of ['l','r']){
+          const hand=model(who).getObjectByName('hand_'+side).getWorldPosition(new V())
+          if(hand.y<1.64)throw Error('Insufficient overhead reach '+who+' '+side+' '+hand.y)
+        }
       }
     }
+    if(!expected.every(id=>pieces(who).includes(id)))throw Error('Film outfit did not load')
     const img=document.querySelector('#world').toDataURL('image/jpeg',.975)
     const metrics=[]
     const {motionMap}=await import('/wearMotion.js')

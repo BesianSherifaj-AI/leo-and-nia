@@ -122,7 +122,11 @@ export function wearCoverage(parts,skeleton,who){
         const active=lengths?lengths[i]-slide:tape[i]*.001
         root.set(base.x,base.y,base.z,hang?T.MathUtils.lerp(active,tape[i]*.001,hang):active)
         axis.set(end.x-base.x,end.y-base.y,end.z-base.z,0).normalize()
-        axis.w=guard+.08*hang
+        // Keep the inner arm inside the turned facing during take-up.
+        const raised=T.MathUtils.smoothstep(i?reach.y:reach.x,.01,.14)
+        const swing=T.MathUtils.smoothstep(-axis.z,.075,.15)
+        axis.w=guard+.08*hang*(lengths?1-Math.max(raised,swing):1)
+        if(nia&&lengths)axis.w-=.002*swing*hang
       }
     },
     set(long,next){

@@ -112,7 +112,13 @@ async function main(){
 }
 addEventListener('message',async e=>{
   if(e.source!==parent||e.data!=='capture')return
-  try{await main()}
+  try{
+    const poses=new URLSearchParams(location.search).get('poses')||''
+    if(poses.startsWith('film')){
+      const {measure}=await import('./motionProbe.js')
+      await measure(sample,send,poses.split('-').slice(1))
+    }else await main()
+  }
   catch(error){await send('failure.txt',String(error.stack||error))}
   parent.postMessage('done','*')
 })

@@ -103,8 +103,10 @@ export function createWear({who,skeleton,body}){
   const inverse=new T.Matrix4(),points=Array.from({length:10},()=>new T.Vector3())
   const from=new T.Vector3(),to=new T.Vector3()
   const joints=names=>['l','r'].flatMap(side=>['thigh','calf','foot',...names].map(k=>skeleton.byName?.[k+'_'+side]))
-  // Reuse the same ten anchors. Only the dress needs palm contact.
-  const skirtJoints=joints(['hand','middle_01']),shirtJoints=joints(['upperarm','lowerarm'])
+  const shirtJoints=joints(['upperarm','lowerarm'])
+  const palms=['hand_l','middle_01_l','hand_r','middle_01_r'].map(k=>skeleton.byName?.[k])
+  const hands=palms.map(()=>new T.Vector3()),gait=new T.Vector4(),support=new T.Vector4()
+  let skirt=false,walk=0,hidden=false
   const fixedBase=parts.some(p=>p.o.geometry.hasAttribute('_shorts'))
   const hide=new Set(),head=new Set(['eyes','head'])
   let ticket=0,key='',ready=Promise.resolve(),dead=false,detail=0,headOn=true,entries=[],prepare
@@ -167,6 +169,8 @@ export function createWear({who,skeleton,body}){
       if(start!==detail){release(fresh);return replace(next,mine)}
     }
     clear();entries=next
+    skirt=next.some(e=>e.file.meta.cut==='summer')
+    initial=true
     const long=next.some(({file:{meta:g},v,omitTop})=>!omitTop&&g.hides.includes('shirt')&&(v.sleeve||g.style)==='long')
     coverage?.set(long,next)
     if(!fixedBase)for(const {file} of next)for(const k of file.meta.hides)hide.add(k)
@@ -213,34 +217,75 @@ export function createWear({who,skeleton,body}){
       const d=to.setFromMatrixPosition(q.matrixWorld).sub(from.setFromMatrixPosition(p.matrixWorld))
       return Math.acos(T.MathUtils.clamp(-d.y/Math.max(.0001,d.length()),-1,1))
     }
-    const leg=Math.max(angle('thigh_l','calf_l'),angle('thigh_r','calf_r'))
+    const legL=angle('thigh_l','calf_l'),legR=angle('thigh_r','calf_r')
+    const leg=Math.max(legL,legR)
     const left=angle('upperarm_l','lowerarm_l'),right=angle('upperarm_r','lowerarm_r')
     const smooth=T.MathUtils.smoothstep
-    // The two unused channels in the reach texel let each sleeve settle
-    // independently. Leave the active and seated drapes alone.
-    const still=p.seated||p.ground?0:(1-smooth(leg,.285,.455))*(1-smooth(p.crouch||0,.012,.09))
-    const hang=(side,a)=>still*(1-smooth(a,.18,.43))*(1-smooth(angle('lowerarm_'+side,'hand_'+side),.32,.60))
-    reachSides.set(smooth(left,.54,2.45),smooth(right,.54,2.45),hang('l',left),hang('r',right))
-    // Maps store differences from the settled standing garment.
-    const seated=p.seated||p.ground?1:0
-    const sit=seated*T.MathUtils.smoothstep(leg,.46,1.22)
-    const squat=(1-seated)*Math.max(T.MathUtils.smoothstep(p.crouch||0,.09,.49),T.MathUtils.smoothstep(leg,1.03,1.56))
+    const x=p.x||0,z=p.z||0,t=Math.max(0,Math.min(.1,dt||0)),d=motion
+    let visible=!p.away
+    for(let node=model;node;node=node.parent)if(node.visible===false)visible=false
+    const distance=Math.hypot(x-prevX,z-prevZ)
+    const reset=initial||hidden||distance>Math.max(.45,t*7)
+    hidden=!visible;initial=false
+    const damp=(old,target,tau)=>reset?target:old+(target-old)*(-Math.expm1(-t/tau))
+    // Cuff take-up follows the upper arm, independently of stride and elbow.
+    const take=(old,a)=>{
+      const target=1-smooth(a,1.15,2.48)
+      if(reset)return target
+      const max=t*.48
+      return old+T.MathUtils.clamp(target-old,-max,max)
+    }
+    reachSides.set(smooth(left,.54,2.45),smooth(right,.54,2.45),take(reachSides.z,left),take(reachSides.w,right))
+    // Sit progress exists on both sides of the seated flag. It is continuous
+    // while the resident lowers onto the bench and gets back up.
+    const bench=p.sitProgress||(p.seated||p.ground?1:0)
+    const sit=p.sitProgress?smooth(bench,.055,.97):bench*smooth(leg,.46,1.22)
+    // A runner lifts one knee steeply. Only bilateral flexion loads the lap.
+    const squat=bench?0:Math.max(smooth(p.crouch||0,.09,.49),smooth(Math.min(legL,legR),1.03,1.56))
     const reach=(reachSides.x+reachSides.y)*.5
-    const run=T.MathUtils.smoothstep(leg,.12,.78)*(1-Math.max(sit,squat))
+    const run=smooth(leg,.12,.78)*(1-Math.max(sit,squat))
     mix.set(sit,squat,reach,run)
-    const t=Math.min(.05,Math.max(0,dt||0)),x=p.x||0,z=p.z||0,d=motion
-    if(initial){prevX=x;prevZ=z;d.w=p.seated||p.ground?1:0;initial=false}
-    const dx=T.MathUtils.clamp(x-prevX,-.06,.06),dz=T.MathUtils.clamp(z-prevZ,-.06,.06)
+    const dx=reset?0:x-prevX,dz=reset?0:z-prevZ
     prevX=x;prevZ=z
     const yaw=p.yaw||0,a=Math.cos(yaw),b=Math.sin(yaw)
-    vx+=t*(-87*d.x-12*vx+30*(a*dx+b*dz))
-    vz+=t*(-98*d.y-13*vz+34*(a*dz-b*dx))
-    d.x+=vx*t;d.y+=vz*t;d.z+=t*(Math.abs(vx)+Math.abs(vz))*17
-    d.w+=Math.min(1,t*10)*((p.seated||p.ground?1:0)-d.w)
-    const skirt=entries.some(e=>e.file.meta.cut==='summer')
-    contact(skirt&&!reachSides.z&&!reachSides.w?skirtJoints:shirtJoints)
+    if(reset){vx=vz=0;d.set(0,0,0,bench)}
+    // Keep spring integration stable at low frame rates.
+    const steps=Math.max(1,Math.ceil(t*60)),h=t/steps,rate=t?1/(60*t):0
+    for(let i=0;i<steps;i++){
+      vx+=h*(-87*d.x-12*vx+30*(a*dx+b*dz)*rate)
+      vz+=h*(-98*d.y-13*vz+34*(a*dz-b*dx)*rate)
+      d.x+=vx*h;d.y+=vz*h;d.z+=h*(Math.abs(vx)+Math.abs(vz))*17
+    }
+    d.w=damp(d.w,bench,.067)
+    contact(shirtJoints)
+    if(skirt){
+      for(let i=0;i<4;i++)if(palms[i])hands[i].setFromMatrixPosition(palms[i].matrixWorld).applyMatrix4(inverse)
+      // Only speed changes the fullness. A passing foot changes the bias of
+      // the folds, never the choice of cut or which joints supply contact.
+      const current=p.action
+      const moving=current?.op==='walk'||current?.op==='go'
+      const speed=reset?(current?.runSpeed||(moving?(current.run?3:1.5):0)):(t?distance/t:0)
+      const target=bench||p.crouch>.01?0:smooth(speed,.10,1.13)
+      walk=reset?target:walk+T.MathUtils.clamp(target-walk,-t/.5,t/.4)
+      if(walk<1e-7)walk=0
+      const delta=(points[1].z-points[0].z)-(points[6].z-points[5].z)
+      gait.x=smooth(walk,0,1)
+      gait.z=smooth(Math.max(bench,(p.crouch||0)*2),0,.28)
+      gait.w=damp(gait.w,current?.run?1:smooth(speed,1.85,2.9),.083)
+      if(gait.w<.0001)gait.w=0
+      // Contact takes up the cloth promptly. Retain the pocket over a
+      // descending knee for a fraction of a second instead of snapping flat.
+      for(let side=0;side<2;side++){
+        const hip=points[5*side],knee=points[5*side+1]
+        const dz=knee.z-hip.z,height=hip.y-knee.y,ix=2*side
+        const oldZ=support.getComponent(ix),oldH=support.getComponent(ix+1)
+        support.setComponent(ix,damp(oldZ,dz,dz>oldZ?.010:.124))
+        support.setComponent(ix+1,damp(oldH,height,height<oldH?.011:.112))
+      }
+      gait.y=damp(gait.y,T.MathUtils.clamp(delta/.325,-1,1),.061)
+    }
     coverage?.contact(points,reachSides)
-    pose.write(mix,motion,reachSides,points)
+    pose.write(mix,motion,reachSides,points,gait,skirt?hands:null,support,p.crouch||0)
   }
   function setLook(look){
     const saved=look.wear?.ids?.filter(id=>byId.has(id))

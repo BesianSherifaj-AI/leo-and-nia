@@ -76,7 +76,12 @@ export function tailorMaterial(g,v,inside){
       g.fabric==='denim'?1:g.fabric==='knit'?2:g.fabric==='leather'?3:0)}}
   if(motif)uniforms.art={value:motif}
   m.userData.print=motif
-  m.customProgramCacheKey=()=>motif?'woven-print-3':'woven-3'
+  // The full dress and the separates share their respective programs
+  // across residents. Keep the leg solver out of the sleeve program.
+  const dress=g.cut==='summer'&&g.press===6
+  const skirt=dress||g.cut==='skirt'||g.kinds[0]==='full'
+  const family=dress?'summer':skirt?'full':'separates'
+  m.customProgramCacheKey=()=>(motif?'woven-print-':'woven-')+family
   m.onBeforeCompile=s=>{
     Object.assign(s.uniforms,uniforms)
     const vary='varying float wearAO, sleeveLift; varying vec3 cutPoint; varying vec2 section;\n'
@@ -85,8 +90,8 @@ export function tailorMaterial(g,v,inside){
       uniform float fitHeight;
       uniform float design;
       attribute float seamAO;
-      uniform float isTop;
-      uniform bool reachFit,cuffFit,lapFit;
+      ${dress?'const float isTop=2.; const bool reachFit=false,cuffFit=false,lapFit=true;':
+        'uniform float isTop; uniform bool reachFit,cuffFit,lapFit;'}
       attribute vec2 trim;
       vec3 closestOnLimb(vec3 p,vec3 a,vec3 b){
         vec3 axis=b-a;
@@ -105,9 +110,12 @@ export function tailorMaterial(g,v,inside){
         vec4 poseMix=texelFetch(wearMotion,ivec2(0,row),0);
         vec4 motion=texelFetch(wearMotion,ivec2(1,row),0);
         vec4 reachSides=texelFetch(wearMotion,ivec2(2,row),0);
-        float hang=sleeveTape.x>0.?(position.x>-.016?reachSides.z:reachSides.w):0.;
+        float lengthMix=sleeveTape.x>0.?(position.x>-.016?reachSides.z:reachSides.w):0.;
         // The two sleeves may be doing different things during a one-handed reach.
         float sideReach=position.x>-.016?reachSides.x:reachSides.y;
+        // The cap must turn as soon as the upper arm rises. Only the
+        // length of the free edge travels at the slower take-up rate.
+        float hang=sleeveTape.x==0.?0.:cuffFit?1.-smoothstep(.04,.72,sideReach):lengthMix;
         float reach=mix(poseMix.z,sideReach,smoothstep(.01,.135,abs(position.x+.016)));
         sleeveLift=reach*smoothstep(.108,.159,abs(position.x+.015))*smoothstep(.213,.308,position.y-fitHeight);
         vec4 raisedFold=drape2;
@@ -170,8 +178,8 @@ export function tailorMaterial(g,v,inside){
         transformed.x+=loose*motion.x;
         transformed.z+=loose*(motion.y+.008*sin(position.x*67.+motion.z));
         if(row!=0){
-          if(trim.y==2.)transformed=fitSkirt(transformed,row,poseMix,motion,pressed,vNormal);
-          if(trim.y==3.){
+          ${skirt?'if(trim.y==2.)transformed=fitSkirt(transformed,row,poseMix,motion,pressed,vNormal);':''}
+          if(${dress?'false':'trim.y==3.'}){
             sleeveLift=-max(poseMix.x,poseMix.y);
             if(design==14.)transformed=fitShorts(transformed,row,poseMix.y);
             else transformed=fitKnee(transformed,row,vNormal);
@@ -179,19 +187,39 @@ export function tailorMaterial(g,v,inside){
           if(design==14.&&trim.y==13.)transformed=fitShorts(transformed,row,poseMix.y);
           if(lapFit&&trim.y==3.)transformed+=pressed;
           vec3 relaxed=transformed,restNormal=vNormal;
-          if(cuffFit&&drape2.z>0.)
+          if(cuffFit&&hang<1.&&drape2.z>0.){
             transformed=shortSleeve(transformed,row,sideReach,drape2,vNormal);
-          else if(isTop==1.&&sideReach>.001&&drape2.z>0.)
+          }else if(!cuffFit&&isTop==1.&&sideReach>.001&&drape2.z>0.)
             transformed=fitSleeve(transformed,row,sideReach,drape2.z,vNormal);
-          if(isTop==1.&&position.y>fitHeight+.271)transformed=yoke(transformed,sideReach,row,vNormal);
+          if(hang<1.&&isTop==1.&&position.y>fitHeight+.271)transformed=yoke(transformed,sideReach,row,vNormal);
           if(reachFit)transformed+=drape2.xyw*(127./2500.)*smoothstep(.27,.96,sideReach);
           if(isTop==1.&&sideReach>.42)transformed=pullSide(transformed,row,sideReach,vNormal);
           if(cuffFit&&design==0.&&sleeveTape.x>.19&&poseMix.y>.36&&drape2.w>.55)
             transformed=turnCuff(transformed,row,smoothstep(.36,.94,poseMix.y));
+          // Define the end course in the upper-arm frame. Both fits
+          // already include the same pre-skin allowance. Carry it once
+          // through the blend, independently of forearm roll.
+          if(cuffFit&&sleeveTape.x>0.&&hang<1.&&drape2.w>.28){
+            int at=position.x>-.016?3:8;
+            vec3 root=anchor(row,at);
+            vec3 axis=normalize(anchor(row,at+1)-root);
+            float h=drape2.w*.225;
+            float take=.0195+.005*step(.91,fitHeight);
+            float line=.0014*drape2.x*sign(position.x+.016)+.0013*drape2.y;
+            float goal=h-take-line+hang*sleeveTape.z;
+            transformed+=axis*(goal-dot(transformed-root,axis))*drape2.z*smoothstep(.063,.126,h)*(1.-smoothstep(.92,1.,sideReach));
+          }
           if(hang>0.&&position.y>fitHeight+.13){
             // Relax the active shoulder before setting in the resting sleeve.
             transformed=mix(transformed,relaxed,hang);
             vNormal=normalize(mix(vNormal,restNormal,hang));
+          }
+          if(cuffFit&&sleeveTape.x>0.&&hang!=lengthMix&&drape2.w>.28){
+            int at=position.x>-.016?3:8;
+            vec3 axis=normalize(anchor(row,at+1)-anchor(row,at));
+            // The sewn fold takes 2.25 mm off the nominal tape length.
+            float travel=(.01725+.005*step(.91,fitHeight)+sleeveTape.z)*(lengthMix-hang);
+            transformed+=axis*travel*smoothstep(.063,.132,drape2.w*.225)*drape2.z;
           }
         }`)
     s.fragmentShader=vary+`

@@ -30,6 +30,7 @@ class Local(SimpleHTTPRequestHandler):
             html=(WEB/'live.html').read_text(encoding='utf8').replace('<head>', '<head><script src="/gate-init.js"></script>').replace('</body>','<script type="module" src="/gate-fixture.js"></script></body>')
             return self.content(html.encode(), 'text/html; charset=utf-8')
         if path=='/gate-init.js': return self.content((SRC/'init.js').read_bytes(),'text/javascript')
+        if path=='/sequence.js': return self.content((SRC/'sequence.js').read_bytes(),'text/javascript')
         if path=='/gate-fixture.js': return self.content((SRC/'fixture.js').read_bytes(),'text/javascript')
         if path=='/shots': return self.content(json.dumps(self.server.plan).encode(),'application/json')
         if path in FILES: served.add(path)
@@ -176,6 +177,8 @@ def capture(shots,prefix,panel=False,size='784x1040',fixed=False):
             cmd=[sys.executable,'../tools/shot.py','.',str((HERE/'service.jpg').relative_to(WORK.parent)),'--size',size,'--page','tests/lab/make/wear/gate-live.html',q]
             job=subprocess.run(cmd,capture_output=True,text=True)
             print(job.stdout[-850:],job.stderr[-200:],flush=True)
+            if 'Shader Error' in job.stdout or 'INVALID_OPERATION' in job.stdout:
+                raise RuntimeError('The live shader did not compile')
             if job.returncode or server.failure or [f['spec'] for f in server.frames]!=shots:
                 raise RuntimeError('Incomplete capture: '+str(len(server.frames)))
             if served!=set(FILES): raise RuntimeError(f'Missing accepted assets: {set(FILES)-served}')
