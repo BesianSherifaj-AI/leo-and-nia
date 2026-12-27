@@ -1,3 +1,5 @@
+import {runPace} from './gait.js'
+import {minDuration} from './limits.js'
 import {pivot,stance,knob} from './eyepiece.js'
 import {typeHands} from './deskpose.js'
 import {jumpStart,jumpResult} from './movementReport.js'
@@ -125,6 +127,7 @@ export function walk(s,n,p,a,goal,near,dt,k,speed=1.55){
   const next=a.way.length===1&&last&&!meeting?goal:a.way[0],d=dist(p,next),dy=wrap(angle(p,next)-p.yaw)
   p.yaw=wrap(p.yaw+clamp(dy,-dt*6,dt*6));p.pitch+=clamp(-.12-p.pitch,-dt*2,dt*2);k.rest(p)
   if(Math.abs(dy)>1.1)return
+  if(speed>=3)speed=runPace(a,speed,d-(last&&a.way.length===1&&!meeting?near:0),dt)
   const step=Math.min(dt*speed*(Math.abs(dy)>.4?.55:1),d)
   if(d<1e-4){a.way.shift();if(!a.way.length)a.way=null;return}
   if(k.move(s,n,(next.x-p.x)/d*step,(next.z-p.z)/d*step)){a.stuck=Math.max(0,(a.stuck||0)-dt*2);return}
@@ -311,6 +314,8 @@ export function open(s,n,p,a,dt,end,k){
         a.pose={joints:{...p.joints},crouch:p.crouch,yaw:p.yaw}
         if(f.jump&&!p.vy&&!p.air&&!p.seated){jumpStart(s,p,a);p.vy=3.2}
         a.goal=Object.fromEntries(Object.entries(f.joints).filter(([key])=>k.limits[key]).map(([key,v])=>[key,clamp(v,...k.limits[key])]))
+        for(const key of Object.keys({...p.joints,...a.goal}))if(k.limits[key])
+          f.time=Math.max(f.time,minDuration(key,(a.goal[key]||0)-(p.joints[key]||0)))
       }
       const u=ease(clamp((a.t-at)/f.time,0,1))
       blend(p,a.pose.joints,a.goal,u)
