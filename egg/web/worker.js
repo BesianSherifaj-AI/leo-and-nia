@@ -1,4 +1,5 @@
 import {phoneBridge} from './phonebridge.js'
+import {production,receiveParts} from './studiowire.js'
 import {modelCommand} from './modeller.js'
 import {flight,printerState,printerPiece} from './printer.js'
 import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
@@ -220,6 +221,7 @@ window.boot=async function(key,url){
       nextSlow=now+400
       heavy(out,snap,'paint',s.paint.length+JSON.stringify(s.paint.at(-1)||''),()=>({paint:s.paint}))
       Object.assign(snap,publicLife())
+      snap.show.production=program
       snap.stage=stage.public()
     }
     const plot=s.plot?s.plot.at+'/'+s.plot.name+'/'+s.plot.cells.length+'/':'',progress=plot+(s.plot?.done??'')
@@ -288,7 +290,10 @@ window.boot=async function(key,url){
     s.castRev=(s.castRev||0)+1;s.thingRev=(s.thingRev||0)+1;full=true;keys.clear();life.reset()
   }
   const limbs=createStage(s)
+  let program=production()
   const doors={
+    broadcast(patch){program=production(program,patch)},
+    modelPart:receiveParts(command=>doors.modelEdit(command)),
     phone:phone.input,
     hold(n,part,point){limbs.hold(n,part,point)},
     release(n,part){limbs.release(n,part)},

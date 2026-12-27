@@ -44,6 +44,7 @@ const later=(run,ms)=>{let t,last=0;return (...a)=>{clearTimeout(t);const go=()=
 export function field(label,node,note){return h('label.field',null,h('span',null,label),node,note&&h('small',null,note))}
 export function controls(refreshers){
   const bind=f=>{refreshers.push(f);return f}
+  const pressed=(b,on)=>{if(b.getAttribute('aria-pressed')!==String(on))b.setAttribute('aria-pressed',on)}
   return {
     bind,
     slider(label,{min,max,step=1,get,set,show=v=>v,note}){
@@ -67,10 +68,10 @@ export function controls(refreshers){
     },
     color(label,get,set){const n=h('input',{type:'color'}),send=later(v=>set(v),160);n.oninput=()=>{n.touched=performance.now();send(n.value)};bind(()=>fill(n,get()||'#888888'));return h('label.swatch',null,n,h('span',null,label))},
     segments(options,get,set,label){
-      const all=options.map(([v,t,props])=>button(t,()=>{set(v);paint(v)},'',{value:v,...props})),paint=now=>{for(const [i,b] of all.entries())b.setAttribute('aria-pressed',String(options[i][0])===String(now))}
+      const all=options.map(([v,t,props])=>button(t,()=>{set(v);paint(v)},'',{value:v,...props})),paint=now=>{for(const [i,b] of all.entries())pressed(b,String(options[i][0])===String(now))}
       bind(()=>paint(get()));return h('div.segments',{role:'group','aria-label':label},all)
     },
-    chips(options,get,set){const all=options.map(([v,t])=>button(t,()=>set(v)));if(get)bind(()=>{const now=get();all.forEach((b,i)=>b.setAttribute('aria-pressed',options[i][0]===now))});return h('div.chips',null,all)},
+    chips(options,get,set){const all=options.map(([v,t])=>button(t,()=>set(v)));if(get)bind(()=>{const now=get();all.forEach((b,i)=>pressed(b,options[i][0]===now))});return h('div.chips',null,all)},
     // Rebuilds a list only when something in it changed, and never under the host's hands.
     list(make,sign,cls='ul.rows'){
       const root=h(cls);let old

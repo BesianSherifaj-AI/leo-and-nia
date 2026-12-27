@@ -5,6 +5,8 @@
 //   follow=a name: the camera stays with that resident
 //   cam=stage follows the host's lens. stage-full, stage-close or stage-orbit pin it.
 import {showOnStream} from './ink.js'
+import {replayBuffer} from './replay.js'
+import {production,themes,screens} from './studiowire.js'
 import {connect} from './remote.js'
 import {createStageCast} from './stagecast.js'
 import {createScene} from './scene.js'
@@ -15,23 +17,50 @@ import {nowPlaying} from './stagebeat.js'
 import {Vector3} from './vendor/three.module.min.js'
 
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search)
+// Keep authentication out of the address bar and all subsequent referrers.
+let viewer=q.get('view')||''
+try{if(viewer)sessionStorage.setItem('egg-viewer',viewer);else viewer=sessionStorage.getItem('egg-viewer')||''}catch{}
+q.delete('view')
+history.replaceState(null,'',location.pathname+(q.size?'?'+q:''))
 const amount=(k,d)=>{const v=parseFloat(q.get(k));return Number.isFinite(v)?Math.max(0,Math.min(1,v)):d}
 const ui=q.get('ui')||'full',cam=q.get('cam')||'auto',fps=Math.max(10,Math.min(120,Number(q.get('fps'))||60))
 const upright=q.get('shape')==='upright'
 if(upright)document.documentElement.dataset.shape='upright'
-const viewport=()=>$('world').clientWidth/$('world').clientHeight
+let width=innerWidth,height=innerHeight
+const viewport=()=>width/Math.max(1,height)
+new ResizeObserver(([e])=>{width=e.contentRect.width;height=e.contentRect.height}).observe($('world'))
 const tiers={high:[1.5,2_600_000,2048],medium:[1,2_100_000,1536],low:[1,950_000,1024]}
 let tier=tiers[q.get('quality')]?q.get('quality'):'medium'
-const scene=createScene($('world'),()=>{},false,null,{ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:false})
+const scene=createScene($('world'),()=>{},false,null,{ratio:tiers[tier][0],pixels:tiers[tier][1],bubbles:s=>ui!=='none'&&s.show.captions===false&&s.show.bubbles!==false,tags:ui==='full'})
 if(q.get('follow'))scene.track(q.get('follow'))
 scene.setQuality(...tiers[tier])
 const director=createDirector({aspect:viewport,canBlur:()=>['high','cinema'].includes(scene.picture.info().quality),style:q.get('style'),focus:q.get('focus')!=='off'})
-const sound=createSound(q.get('view')||'',{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
+const sound=createSound(viewer,{voice:amount('voice',1),piano:amount('piano',.75),effects:amount('effects',.6),music:amount('music',.18)})
 scene.hear(sound.mouth)
 const muted=q.get('sound')==='0'
 if(!muted){sound.start();addEventListener('pointerdown',()=>sound.start())}
 document.body.className=ui==='minimal'?'minimal':''
 const stageCast=createStageCast(ui)
+// Keep a little air over hair in close shots. The director still chooses
+// the subject, camera path and cuts, including reaction shots.
+function framed(shot){
+  if(shot.kind==='Live'&&shot.subject){
+    const margin=viewport()<1?.18:.082
+    if(viewport()<1)shot.target.y+=shot.pos.distanceTo(shot.target)*Math.tan(shot.fov*Math.PI/360)*.16
+    shot.fov=Math.min(78,shot.fov*(1+margin))
+  }
+  scene.setShot(shot)
+}
+framed.prepare=scene.setShot.prepare
+let lastSpeaker='',lastCut=-Infinity
+function directorView(s,dt,now){
+  const c=s.caption
+  if(c&&s.people[c.who]&&s.time>=c.at&&s.time<c.until&&lastSpeaker!==c.who){
+    lastSpeaker=c.who
+    if(now-lastCut>2800&&director.subject!==c.who){director.next();lastCut=now}
+  }
+  return director.update(s,dt,framed,Vector3)
+}
 
 const text=(node,value)=>{if(node.textContent!==value)node.textContent=value}
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n}
@@ -39,7 +68,7 @@ const sky={clear:'clear',rain:'rain',snow:'snow',fireflies:'fireflies',aurora:'a
 const hints=[['!draw a fox','Suggest a drawing'],['!build a castle','Suggest a build'],['!make a flying machine','Share an invention'],['!football','Suggest a match'],['!play something calm','Request music'],['!ask anything','Ask a question'],['!weather snow','Change the sky'],['!plant tulips','Suggest a flower'],['!dance','Request a dance'],['!game','Suggest a game']]
 // A short feeling fills the second line when an activity has no title.
 const feeling=m=>m?.energy<28?'Low energy':''
-const plates={}
+const plates=Object.create(null)
 let shown=[],chosenAt=-99
 // With a big crew only four of them fit. The camera's subject and whoever speaks come first.
 function choose(s,now){
@@ -64,14 +93,20 @@ function plate(n){
 const alerts=[];let alertUntil=0,seen=null,trayId
 function showAlert(now){
   if(now<alertUntil)return
-  if(!alerts.length){$('alert').classList.remove('on');return}
-  const [big,small]=alerts.shift();$('alert').replaceChildren(el('b',big),document.createTextNode(small));$('alert').classList.add('on');alertUntil=now+5600
+  if(!alerts.length){if(alertUntil){$('alert').classList.remove('on');alertUntil=0}return}
+  layoutAt=0;const [big,small]=alerts.shift();$('alert').replaceChildren(el('b',big),document.createTextNode(small));$('alert').classList.add('on');alertUntil=now+5600
+}
+const signatures={}
+function changedList(id,data){
+  const next=JSON.stringify(data)
+  if(next===signatures[id])return false
+  signatures[id]=next;return true
 }
 function slow(s){
   text($('title'),s.show.title)
   const h=Math.floor(s.sky.hour),m=Math.floor(s.sky.hour%1*60)
   text($('when'),String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+', '+(sky[s.sky.weather]||s.sky.weather)+(s.paused?', paused':''))
-  text($('mind'),nowPlaying(s)||s.engine.label)
+  text($('mind'),nowPlaying(s)||'')
   const g=s.show.goal
   $('goal').hidden=!g?.label||!(g.target>0)||!Number.isFinite(g.now)
   if(!$('goal').hidden){text($('goalName'),g.label);text($('goalCount'),g.now+' / '+g.target);$('goalBar').style.width=Math.min(100,100*g.now/g.target)+'%'}
@@ -91,7 +126,7 @@ function slow(s){
     if(p.root.hidden)return
     const shared=crew.length>1
     text(p.name,shared?crew.join(' & '):n)
-    text(p.label,m.thinking&&!d?'Thinking':m.label)
+    text(p.label,m.thinking&&!d?'Thinking':m.label==='Free'?'Free time':m.label)
     text(p.title,(building?s.plot.name:d?.title||'')+(d?.ask?(d.title||building?' ':'')+'for '+d.ask:'')||m.feeling&&m.feeling[0].toUpperCase()+m.feeling.slice(1)||feeling(m.mood))
     // What they think of their own work, in their own words.
     const speaker=shared?crew.find(n=>n===director.subject)||crew[0]:n,voice=s.minds[speaker]
@@ -101,13 +136,13 @@ function slow(s){
     p.bar.hidden=!Number.isFinite(share);p.fill.style.width=100*Math.min(1,share||0)+'%'
   })
   $('next').hidden=!s.requests.length||!!s.poll
-  if(s.requests.length)$('nextList').replaceChildren(...s.requests.slice(0,4).map(r=>{const li=el('li');li.append(el('span',r.idea||r.label),el('small',r.label+(r.user?' for '+r.user:'')));return li}))
+  if(s.requests.length&&changedList('queue',s.requests))$('nextList').replaceChildren(...s.requests.slice(0,4).map(r=>{const li=el('li');li.append(el('span',r.idea||r.label),el('small',r.label+(r.user?' for '+r.user:'')));return li}))
   $('fans').hidden=!s.credits.length||!!s.poll;text($('fanList'),s.credits.slice(0,6).map(c=>c[0]).join(', '))
   $('poll').hidden=!s.poll
   if(s.poll){
     const total=Math.max(1,s.poll.options.reduce((t,o)=>t+o.votes,0))
     text($('pollTime'),s.poll.done?'Closed':Math.max(0,Math.ceil(s.poll.ends-s.time))+' s')
-    $('pollList').replaceChildren(...s.poll.options.map((o,i)=>{const li=el('li');const u=el('u');u.style.width=100*o.votes/total+'%';li.append(u,el('kbd',String(i+1)),el('span',o.label),el('em',String(o.votes)));if(s.poll.done&&s.poll.winner===o.label)li.className='won';return li}))
+    if(changedList('votes',s.poll))$('pollList').replaceChildren(...s.poll.options.map((o,i)=>{const li=el('li');const u=el('u');u.style.width=100*o.votes/total+'%';li.append(u,el('kbd',String(i+1)),el('span',o.label),el('em',String(o.votes)));if(s.poll.done&&s.poll.winner===o.label)li.className='won';return li}))
   }
   const newest=s.events.at(-1)?.id||0
   if(seen!==null)for(const e of s.events)if(e.id>seen){
@@ -124,39 +159,76 @@ function slow(s){
 }
 function caption(s){
   const c=s.caption,on=s.show.captions!==false&&!!c&&s.time>=c.at-.1&&s.time<c.until+.35,box=$('caption')
-  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box));box.style.setProperty('--who',tone(s,c.who))}
-  box.classList.toggle('on',on)
+  if(on){text(box.firstElementChild,c.who);text(box.lastElementChild,subtitle(c,s.time,box));if(box.dataset.speaker!==c.who){box.dataset.speaker=c.who;box.style.setProperty('--who',tone(s,c.who))}}
+  if(box.classList.contains('on')!==on){box.classList.toggle('on',on);layoutAt=0}
 }
 let hint=0
-setInterval(()=>{const [a,b]=hints[hint++%hints.length];$('hint').style.opacity=0;setTimeout(()=>{text($('hint').firstElementChild,a);text($('hint').lastElementChild,b);$('hint').style.opacity=1},400)},9000)
+setInterval(()=>{const [a,b]=hints[hint++%hints.length];text($('hint').firstElementChild,a);text($('hint').lastElementChild,b)},9000)
 text($('hint').firstElementChild,hints[0][0]);text($('hint').lastElementChild,hints[0][1]);hint=1
 
-const room=connect(q.get('view')||'',{
-  ready(c){$('ui').hidden=ui==='none';slow(c.s)},
-  change(kind){if(kind!=='host')slow(room.s)},
+const buffer=replayBuffer()
+const messages={
+  start:['Starting soon','The doors will open in a moment.'],
+  break:['On a break','We’ll be right back.'],
+  end:['Thanks for watching','See you next time.']
+}
+let program=production(),mutedProgram=false
+function direct(s){
+  const p=production({},s.show.production)
+  p.replay=s.show.production?.replay||0
+  if(screens.includes(q.get('screen')))p.screen=q.get('screen')
+  if(themes.includes(q.get('theme')))p.theme=q.get('theme')
+  if(document.documentElement.dataset.theme!==p.theme)document.documentElement.dataset.theme=p.theme
+  if(program.screen!==p.screen){
+    const card=messages[p.screen]
+    $('sceneCard').hidden=!card
+    $('ui').hidden=!!card||ui==='none'
+    if(card){
+      text($('slate'),card[0]);text($('description'),card[1])
+      alerts.length=0;alertUntil=0;$('alert').classList.remove('on')
+      buffer.clear()
+    }
+  }
+  text($('showName'),s.show.title)
+  program=p
+}
+const room=connect(viewer,{
+  ready(c){$('ui').hidden=ui==='none';direct(c.s);if(ui!=='none')slow(c.s)},
+  change(kind){if(kind==='host')return;direct(room.s);if(ui!=='none'&&!buffer.active&&program.screen==='live')slow(room.s)},
   state(v){
     $('wait').className=v==='live'?'off':room?.s.people?'soft':''
     text($('waitText'),v==='denied'?'Copy the stream link again from the studio.':v==='live'?'':'Back in a moment…')
   },
   closed(){$('wait').className='';text($('waitText'),'The Egg is sleeping. See you soon.')}
 })
-let last=performance.now(),slowFrames=0,frames=0,since=last
+let lastCast,last=performance.now(),slowFrames=0,frames=0,since=last
 function frame(now){
   requestAnimationFrame(frame)
   if(now-last<1000/fps-3)return
   const dt=Math.min(.1,(now-last)/1000);last=now
-  const s=room.view()
-  if(!s.people)return
+  const source=room.view()
+  if(!source.people)return
+  const s=buffer.update(source,now,program)
+  const silence=program.screen!=='live'||buffer.active
+  if(mutedProgram!==silence){mutedProgram=silence;sound.set('master',silence?0:.9)}
+  if($('replay').hidden===buffer.active){
+    $('replay').hidden=!buffer.active
+    document.body.classList.toggle('playing-back',buffer.active);layoutAt=0
+  }
+  if(program.screen!=='live')return
+  if(buffer.active&&s.minds!==lastCast&&ui!=='none'){lastCast=s.minds;slow(s)}
+  if(!buffer.active&&lastCast){lastCast=null;slow(s)}
   const stage=stageCast.update(s,dt,scene.setShot,q.get('follow')?'follow':cam)
-  const view=stage||(q.get('follow')?'Orbit':cam==='auto'?director.update(s,dt,scene.setShot,Vector3):cam==='wide'?'Orbit':cam)
-  sound.update(s)
+  const view=stage||(q.get('follow')?'Orbit':cam==='auto'?directorView(s,dt,now):cam==='wide'?'Orbit':cam)
+  if(!buffer.active)sound.update(s)
   showOnStream(s.featured)
   const lens=stage||lensOf(s,view,director.subject)
-  // The stream has its own cast strip. Orbit labels belong to the studio.
-  scene.render(lens==='Orbit'?{...s,show:{...s.show,names:false}}:s,lens,dt);$('tube').hidden=lens!=='Scope';if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
+  scene.render(ui!=='full'||upright?{...s,show:{...s.show,names:false}}:s,lens,dt)
+  if($('tube').hidden!==(lens!=='Scope'))$('tube').hidden=lens!=='Scope'
+  if(lens==='Scope')text($('tube').firstChild,s.scope.name||'Through the telescope')
   if(ui!=='none'){
     caption(s);showAlert(now)
-    if(!stage)placeOverlay(s)
+    if(!stage&&!upright)placeOverlay(s,now)
   }
   // A steady picture matters more than resolution. Step down once if needed.
   frames++
@@ -210,26 +282,37 @@ function subtitle(c,time,box){
 const positions={
   caption:[[.5,1],[.5,0],[.5,.81],[.5,.18],[0,1],[1,1],[.5,.62],[.5,.37]],
   alert:[[.5,0],[1,0],[0,0],[.5,1]],
-  place:[[0,0],[1,0],[0,1]],side:[[1,0],[1,1],[0,0]],
+  side:[[1,0],[1,1],[0,0]],place:[[0,0],[1,0],[0,1]],
   cast:[[0,1],[0,.84],[0,0],[1,1],[1,.8]],hint:[[1,1],[1,.88],[1,0],[0,1]]
 }
-const phoneSlots=[[.5,.94],[.5,1],[.5,.86],[.5,.76],[0,.96],[1,.96],[.5,.68]]
+const phoneSlots={
+  caption:[[.5,1],[.5,.89],[.5,.78],[.5,.66]],
+  cast:[[0,.84],[0,.76],[0,.68],[0,.57],[0,.47]],
+  side:[[0,.33],[1,.38],[0,.46],[1,.51],[0,.58],[1,.67],[0,.73],[0,.86],[1,1]],
+  place:[[0,0],[0,.16],[1,.23],[0,.4],[0,.52],[0,.6],[0,.74],[0,1]],
+  alert:[[.5,.4],[.5,.5],[.5,.63],[.5,.72],[.5,.82],[.5,1]]
+}
 const boxes=Object.entries(positions).map(([id,slots])=>({id,slots,node:$(id)}))
 const observe=new ResizeObserver(entries=>{
   for(const e of entries){
     const b=boxes.find(b=>b.node===e.target),r=e.borderBoxSize[0]
-    b.w=r.inlineSize;b.h=r.blockSize
+    b.w=r.inlineSize;b.h=r.blockSize;layoutAt=0
   }
 })
 for(const b of boxes)observe.observe(b.node)
 const overlaps=(a,b)=>a[0]<b[2]+.008&&a[2]>b[0]-.008&&a[1]<b[3]+.012&&a[3]>b[1]-.012
-function placeOverlay(s){
-  const w=$('world').clientWidth,h=$('world').clientHeight,portrait=w<h
+let layoutAt=0
+function placeOverlay(s,now){
+  if(now<layoutAt)return
+  layoutAt=now+100
+  const w=width,h=height,portrait=w<h
+  if(!w||!h)return
   const used=protectedAreas(s,scene.project,w/h)
+  if(buffer.active)used.push([.39,0,.61,.115])
   for(const b of boxes){
     if(!b.w||!b.h||['caption','alert'].includes(b.id)&&!b.node.classList.contains('on'))continue
     const dx=b.w/w,dy=b.h/h
-    const slots=portrait&&b.id==='caption'?phoneSlots:b.slots
+    const slots=portrait&&phoneSlots[b.id]||b.slots
     let found=false
     for(let i=-1;i<slots.length;i++){
       const slot=i<0?(b.layout===slots?b.last:null):slots[i]
@@ -237,9 +320,10 @@ function placeOverlay(s){
       const x=.04+slot[0]*((portrait?.835:.92)-dx)
       const y=portrait?.055+slot[1]*(.735-dy):.048+slot[1]*(.904-dy)
       const rect=[x,y,x+dx,y+dy]
-      if(used.some(r=>overlaps(rect,r)))continue
+      if(used.some(r=>overlaps(rect,r))&&!(b.id==='caption'&&i===slots.length-1))continue
       used.push(rect)
-      if(b.x!==x||b.y!==y){
+      if(b.x!==x||b.y!==y||b.frameWidth!==w||b.frameHeight!==h){
+        b.frameWidth=w;b.frameHeight=h
         b.node.style.setProperty('--x',Math.round(x*w)+'px')
         b.node.style.setProperty('--y',Math.round(y*h)+'px')
         b.x=x;b.y=y
