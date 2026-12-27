@@ -23,7 +23,7 @@ WORK = ROOT / "work"
 BASE = "54be2f93952e481596a5d766e02d24fface32f2b"
 MODEL = "qwen4-35b-a3b-uncensored"
 PY = [sys.executable, "-B", "-X", "utf8"]
-TOOLS = ["computer", "blocks", "building", "workshop", "drawing", "music"]
+TOOLS = ["material", "computer", "blocks", "building", "workshop", "drawing", "music"]
 
 
 def prepare():
@@ -41,7 +41,9 @@ def prepare():
 
 def cases(offline):
     skills = [f"{key}-{i}" for key in TOOLS for i in range(1 if offline else 5)]
+    skills.extend(f"workshop-{i}" for i in range(5, 9))
     random.Random(5427).shuffle(skills)
+    skills.extend(f'{task}-0' for task in ('shed', 'bridge', 'tower', 'street'))
     return ([f"{key}-{i}" for i in range(1 if offline else 12) for key in ("jump", "lever")] +
             [f"talk-{i}" for i in range(1 if offline else 3)] +
             [f"order-{i}" for i in range(1 if offline else 12)] + skills +
@@ -118,7 +120,10 @@ def main(args):
         for file in (results, raw):
             file.write_text("", "utf8")
     pending = [case for case in cases(not args.live) if not any(r["id"] == case for r in previous)]
+    if not args.before and any(k.split("-")[0] == "eyes" for k in args.only.split(",")):
+        pending.extend(f"eyes-{i}" for i in range(5) if not any(r["id"] == f"eyes-{i}" for r in previous))
     if args.only:
+        pending += [f"face-{i}" for i in range(3) if not any(r["id"] == f"face-{i}" for r in previous)]
         pending = [case for case in pending if case in args.only.split(",") or case.split("-")[0] in args.only.split(",")]
     if not pending:
         print("No trials left.")
@@ -165,6 +170,11 @@ def main(args):
             traces = []
             start = time.monotonic()
             response = {}
+            if row["id"].startswith("eyes-") and "image" in row["c"]:
+                from look_trials import photograph
+                path = folder/(row["id"]+"-view-"+str(time.time_ns())+".jpg")
+                row["c"]["image"] = photograph(row["c"]["image"], path)
+                response["view"] = path.name
             if args.live and server.sees and row.get("lines"):
                 if last_page != row["lines"]:
                     path = folder/(row["id"]+"-view-"+str(time.time_ns())+".jpg")

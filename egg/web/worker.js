@@ -6,18 +6,19 @@ import {createScene} from './scene.js'
 import {createStage,moveInfo,createWorld,upgrade,move,enqueue,halt,reset} from './engine.js'
 import {createStageRoom} from './stageroom.js'
 import {createLife,goalFor} from './life.js'
+import {materialCommand,useMaterials} from './substances.js'
 import {musicCommand,musicIndex} from './band.js'
 import {catalog} from './agenda.js'
 import {picture} from './own.js'
 import {publishInk} from './board.js'
 import {index} from './grid.js'
 import {blockCommand} from './blockcommands.js'
+import {editorState,placeCommand} from './plans.js'
 import {god} from './god.js'
-import {senses,setFeelText} from './senses.js'
+import {senses,setFeelText,eyesOpen} from './senses.js'
 import {fileIndex} from './deskedit.js'
 import * as bench from './workshop.js'
 import {isMachine} from './things.js'
-import {compass} from './sky.js'
 import {homePlace,clockText,dateText,airTemperature,skyText} from './clock.js'
 import {zone} from './nav.js'
 import {contents} from './store.js'
@@ -45,11 +46,13 @@ window.boot=async function(key,url){
   }
   const [record,first]=await Promise.all([api('load'),api('status')])
   const s=record.state?upgrade(record.state):createWorld()
+  useMaterials(s)
   if(!record.state){for(const m of Object.values(s.minds))m.initiative=true;s.people.You.away=true}
   if(!s.v2){s.v2=true;for(const m of Object.values(s.minds))m.initiative=true}
   const crew=()=>Object.keys(s.minds)
   const speech=createSpeech(s,api)
   const scene=createScene(document.getElementById('eyes'),()=>{},false,null,{eyes:true,mouth:speech.mouth})
+  scene.prepareEyes(s)
   for(const p of Object.values(s.people))p.speaking=false
   let model=first,paused=!!s.paused
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
@@ -75,16 +78,17 @@ window.boot=async function(key,url){
   const paper=document.createElement('canvas')
   // What the eyes of a resident are drawn from: the real state, never a snapshot.
   const looked={all:true,n:0,list:new Set(),cells:null}
-  function eyes(n,scope){
+  function eyes(n,scope,request){
+    if(!eyesOpen(s,n))return null
     const g=s.grid;if(looked.cells!==g.cells){looked.cells=g.cells;looked.all=true}
     for(const k of index(s).changed)looked.list.add(k)
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
-    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,{list:nearOf(n),corner:clockText(s)+'  looking '+compass(s.people[n].yaw*180/Math.PI)})
+    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,request)
   }
   const printer=()=>flight(s)
   const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
-    picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope)=>model.sees?eyes(n,scope):null,
+    picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope,request)=>model.sees?eyes(n,scope,request):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
   const stage=createStageRoom(s,life,api,()=>!!model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1,touch)
@@ -173,6 +177,8 @@ window.boot=async function(key,url){
     }
     heavy(out,snap,'desk',s.desk,()=>({desk:s.desk||null}))
     const grid=index(s)
+    heavy(out,snap,'preview',s.preview||null,()=>({preview:s.preview||null}))
+    heavy(out,snap,'materials',s.materialRev||0,()=>({materials:s.materials||{},materialRev:s.materialRev||0,materialSample:s.materialSample||null}))
     heavy(out,snap,'blockTypes',s.grid.types,()=>({types:s.grid.types||{}}))
     if(full||prev.cells!==s.grid.cells){snap.blocks=s.grid.cells;prev.cells=s.grid.cells;looked.all=true;grid.changed.clear()}
     else if(grid.changed.size){out.blocks=[...grid.changed].map(k=>{looked.list.add(k);return [k,s.grid.cells[k]||0]});grid.changed.clear()}
@@ -219,6 +225,7 @@ window.boot=async function(key,url){
       const view=hostView()
       if(full)view.damaged=Object.keys(s.damaged||{})
       view.stage=stage.host()
+      heavy(out,view,'editor',s.editorRev||0,()=>editorState(s))
       heavy(out,view,'hostWork',s.work.rev,()=>({work:bench.hostWork(s)}))
       heavy(out,view,'chat',s.session+'/'+s.chat.length+'/'+s.chat.at(-1)?.id,()=>({chat:s.chat.slice(-260)}))
       heavy(out,view,'album',s.heavy+'/'+s.album.length,()=>({album:s.album}))
@@ -256,6 +263,7 @@ window.boot=async function(key,url){
     for(const n of crew())life.cancel(n)
     const kept=s.settings,away=s.people.You.away
     reset(s,kind)
+    if(kind==='Everything'){delete s.materials;delete s.materialSample;s.materialRev=(s.materialRev||0)+1;useMaterials(s)}
     if(kind==='Everything'||kind==='Creations'){delete s.songbook;delete s.instruments;delete s.musicLevels;delete s.musicKeys;if(s.desk?.app==='music')delete s.desk;s.musicRev=(s.musicRev||0)+1}
     s.settings=kept;s.place??=homePlace();s.sky.sync??=true;s.requests??=[];s.credits??={};s.v2=true;s.people.You.away=away
     if(kind==='Everything'){s.credits={};s.requests=[];s.poll=null;for(const m of Object.values(s.minds))m.initiative=true}
@@ -274,6 +282,7 @@ window.boot=async function(key,url){
       for(const n in s.people)limbs.release(n)
     },
     stage(op,data){stage.command(op,data)},
+    material(data){post('H',{note:materialCommand(s,'You',data).text})},
     music(data){const note=musicCommand(s,'You',data);if(note)post('H',{note})},
     control(id,part,value){const r=bench.control(s,'You',id,part,value);if(!r.ok)post('H',{note:r.text})},
     workshop(reply){
@@ -309,6 +318,7 @@ window.boot=async function(key,url){
     },
     task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
     book(...a){host.book(...a)},
+    editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     blockKit(cmd){post('H',{note:blockCommand(s,'You',cmd)})},
     block(...a){const r=host.block(...a);if(typeof r==='string')post('H',{note:r})},
     thing(...a){const r=host.thing(...a);if(typeof r==='string')post('H',{note:r})},

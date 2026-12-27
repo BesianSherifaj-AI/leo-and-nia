@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>Movement plates</title>
+<style>*{margin:0}canvas{display:block}</style><canvas></canvas>
+<script type="module">
+import {createPicture} from '../../web/picture.js'
+import * as T from '../../web/vendor/three.module.min.js'
+import {tick} from '../../web/engine.js'
+import {createMotion} from '../../web/motion.js'
+import {createFace} from '../../web/face.js'
+import {loadHuman} from '../../web/human.js'
+import {scenario} from './movement-scenes.mjs'
+const q=new URLSearchParams(location.search),key=q.get('action')||'walk',n=q.get('who')==='nia'?'Nia':'Leo'
+const {s,p,frames}=scenario(key,n),body=await loadHuman(n.toLowerCase(),s.cast[n].look,{quality:'high'})
+const motion=createMotion(body),face=createFace(body,{name:n}),scene=new T.Scene(),camera=new T.OrthographicCamera()
+const canvas=document.querySelector('canvas'),g=canvas.getContext('2d'),w=Math.floor(innerWidth/6),h=Math.floor(innerHeight/4)
+canvas.width=innerWidth;canvas.height=innerHeight
+const photo=createPicture({canvas:document.createElement('canvas'),auto:false,preserve:true,quality:'high'})
+const gl=photo.gl,focus=new T.Vector3(0,1,0)
+photo.light.attach(scene)
+photo.light.set({s:{sky:{hour:q.has('warm')?17.5:11,weather:'clear'}},focus})
+await photo.ready
+photo.resize(w,h,1)
+scene.background=new T.Color(0xe3e1db)
+const floor=new T.Mesh(new T.CircleGeometry(18,48),new T.MeshStandardMaterial({color:0xc8c2b9,roughness:.95}))
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
+scene.add(body.root,floor)
+function box(x,y,z){
+  const o=new T.Mesh(new T.BoxGeometry(x,y,z),new T.MeshStandardMaterial({color:0x977251}))
+  o.castShadow=o.receiveShadow=true;scene.add(o);return o
+}
+const cube=['push','carry','drop'].includes(key)?box(.52,.52,.52):null
+if(key==='bench')box(1.90,.5,.75).position.set(-3,.25,-1.5)
+const span=key==='jump'?3.12:['fall','floor','lie'].includes(key)?2.6:2.23
+camera.left=-span*w/h/2;camera.right=-camera.left;camera.top=span/2;camera.bottom=-camera.top
+camera.near=.05;camera.far=16;camera.updateProjectionMatrix()
+let frame=0
+for(let i=0;i<12;i++){
+  const until=Math.round(i*frames/11)
+  do{
+    if(frame)tick(s,1/60)
+    const info={dt:frame?1/60:0,s,t:frame/60,alive:true,name:n}
+    motion.update(p,info);face.update(p,info);body.update?.(info.dt,p,info)
+    if(cube)cube.position.copy(s.items.cube)
+  }while(++frame<=until)
+  for(let side=0;side<2;side++){
+    const yaw=(key==='bench'?Math.PI:0)+side*Math.PI/2,y=span*.455
+    const z=p.z-(['floor','lie'].includes(key)?.23:0)
+    camera.position.set(p.x+Math.sin(yaw)*4,y+.15,z-Math.cos(yaw)*4);camera.lookAt(p.x,y,z)
+    focus.set(p.x,y,z)
+    photo.render(scene,camera)
+    if(!i&&!side){await photo.settled();photo.render(scene,camera)}
+    const a=i%6*w,b=(side*2+Math.floor(i/6))*h;g.drawImage(gl.domElement,a,b)
+    g.fillStyle='#202629';g.font='12px sans-serif';g.fillText((i?'':n+' '+key+'  ')+(until/60).toFixed(2)+'s',a+5,b+19)
+  }
+}
+window.lab={step(){},info:()=>({key,frames})};document.title='ready'
+</script>

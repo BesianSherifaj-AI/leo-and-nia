@@ -1,0 +1,32 @@
+<!doctype html><html><meta charset="utf-8"><title>Editor test</title>
+<style>body{margin:0;background:#102022}main{max-width:900px;margin:10px auto}</style>
+<main></main>
+<script type="module">
+import {createWorld} from '../../web/engine.js'
+import {mountEditor} from '../../web/worldeditor.js'
+import {trials} from './plan-scenes.mjs'
+import {placeCommand} from '../../web/plans.js'
+const s=createWorld(),results=[]
+const send=c=>{const r=placeCommand(s,'You',c);results.push([c.op,r.ok]);if(!r.ok)throw Error(r.text);return r}
+const e=mountEditor(document.querySelector('main'),{read:()=>s,send})
+const root=document.querySelector('main>div').shadowRoot,el=id=>root.getElementById(id),canvas=el('view')
+const run=(id)=>el(id).click()
+function drag(a,b,shiftKey=false){
+  const box=canvas.getBoundingClientRect()
+  for(const [type,p] of [['pointerdown',a],['pointermove',b],['pointerup',b]]){
+    canvas.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:box.x+box.width/2+p[0],clientY:box.y+box.height/2+p[1],button:0,bubbles:true,shiftKey}))
+  }
+}
+canvas.setPointerCapture=()=>{}
+el('tool').value='wall';drag([-65,-40],[65,-40]);run('save')
+const draw=el('source').value
+el('tool').value='hill';drag([0,0],[40,0]);e.update(true)
+el('tool').value='select';drag([-100,-90],[125,90]);run('group');run('turn');run('copy');run('undo');run('redo');run('remove');run('restore')
+const complete=results.map(r=>r[0]).join(' '),count=s.forms.length
+el('name').value='Workshop';el('source').value=trials.shed
+el('source').dispatchEvent(new Event('input'));run('preview');run('save')
+drag([-240,-100],[-240,-100]);el('isolate').click();root.querySelector('[data-view=front]').click()
+window.lab={step(){},info:()=>({draw,complete,count,report:el('report').textContent.slice(0,80),preview:s.preview?.forms?.length})}
+await new Promise(requestAnimationFrame)
+document.title='ready'
+</script></html>

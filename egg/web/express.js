@@ -1,6 +1,7 @@
 import {solidAt} from './grid.js'
 import {solids,surfaces,trees,boardSpots} from './places.js'
 import {stepComplexion} from './complexion.js'
+import {createFaceMuscles,muscleChannels} from './facemuscle.js'
 import {h as half} from './item-spec.js'
 
 // The worker and renderer use the same anatomical limits and direction conventions.
@@ -101,6 +102,7 @@ const single={
   'lower lip rolled in':'mouthRollLower','upper lip raised':'mouthShrugUpper','lower lip raised':'mouthShrugLower'
 }
 const parts=new Map(Object.entries(single).map(([word,key])=>[word,[key]]))
+for(const [word,keys] of muscleChannels)parts.set(word,keys)
 for(const [both,one,key] of [...paired,...aliases]){
   parts.set(both,[key+'Left',key+'Right'])
   parts.set('left '+one,[key+'Left'])
@@ -404,6 +406,23 @@ function exhale(p,track){
   j.torsoPitch=written
 }
 
+// The worker solves contractions once, so all viewers and the other residents
+// see the same movement. Keep the voluntary targets separate for recordings.
+const motors=new WeakMap()
+function contract(p,n,dt){
+  const f=p.face
+  if(!f?.v)return
+  let motor=motors.get(p)
+  if(!motor){
+    if(!Object.keys(f.v).length)return
+    motors.set(p,motor=createFaceMuscles(n))
+    // On a saved hold the targets are already engaged. Do not replay the
+    // onset just because the new worker has no spring velocities yet.
+    if(f.pulls)motor.update(.65,f.v)
+  }
+  f.pulls={...motor.update(dt,f.v)}
+}
+
 export function step(s,dt){
   if(!(dt>0&&Number.isFinite(dt)))return
   for(const [n,track] of Object.entries(s.expressions||{})){
@@ -429,23 +448,25 @@ export function step(s,dt){
     if(p.face.laugh||track.chest||track.exhale!=null)exhale(p,track)
     if(!track.row&&!track.pending.length&&!track.recording&&!p.face.laugh&&!Object.keys(track.channels).length)delete s.expressions[n]
   }
-  for(const p of Object.values(s.people)){
+  for(const [n,p] of Object.entries(s.people)){
     if(p.face?.gaze?.feature)trackFeature(s,p)
+    contract(p,n,dt)
     stepComplexion(s,p,dt)
   }
 }
 
-const lids=(p,side)=>p.asleep?1:Math.max(p.face?.lids??0,p.face?.v?.['eyeBlink'+side]??0)
+const measured=p=>p.face?.pulls??p.face?.v
+const lids=(p,side)=>p.asleep?1:Math.max(p.face?.lids??0,measured(p)?.['eyeBlink'+side]??0)
 const closed=p=>Math.min(lids(p,'Left'),lids(p,'Right'))>=.92
 const xyz=q=>q&&[q.x,q.y,q.z].every(Number.isFinite)
 const fixed=q=>[q.x,q.y,q.z].map(x=>x.toFixed(2)).join(', ')
 
-function movements(p,threshold){
-  const v=p.face?.v||{}, out=[]
+function movements(p,threshold,limit=Infinity){
+  const v=measured(p)||{}, out=[]
   const add=(name,amount)=>{
-    if(amount>=threshold)out.push(name+(amount>=.72?' strongly':amount<.35?' slightly':''))
+    if(amount>=threshold)out.push({name,amount})
   }
-  for(const [both,one,key] of paired){
+  for(const [both,one,key] of observed){
     const amount=side=>key==='eyeBlink'?lids(p,side):v[key+side]||0
     const a=amount('Left'), b=amount('Right')
     if(closed(p)&&['eyeWide','eyeSquint'].includes(key))continue
@@ -463,8 +484,14 @@ function movements(p,threshold){
     add('tears visible',surface.tears)
   }
   if(p.face?.pulse)add('shoulders moving with breath',p.face.pulse)
-  return out
+  if(out.length>limit)out.sort((a,b)=>b.amount-a.amount)
+  return out.slice(0,limit).map(({name,amount})=>name+(amount>=.72?' strongly':amount<.35?' slightly':''))
 }
+const observed=paired.concat([
+  ['nostrils flared','nostril flared','nostril'],['jaw clenched','jaw clenched','jawClench'],
+  ['temples bunched','temple bunched','temple'],['neck taut','neck taut','neckTension'],
+  ['throat lifted','throat lifted','throat']
+])
 
 const handOps=new Set(['take','give','accept','place','throw','push','drop','draw','erase','spray','wipe','stow','retrieve','build'])
 export function selfText(s,n,includeMemory=true){
@@ -556,7 +583,8 @@ export function seenText(s,viewer,other){
   const light=Math.max(.4,Math.min(1,(h-4)/4,(22-h)/4))
   const clarity=light*Math.sqrt(front*depth/d)
   if(d>8*clarity||!clearRay(s,viewer,other,a,b,d))return ''
-  const out=movements(q,.06+.06*d/clarity+.24*(1-clarity))
+  // Keep the largest visible changes, including both mouth and eye motion.
+  const out=movements(q,.06+.06*d/clarity+.24*(1-clarity),5)
   const alignment=facing(target.yaw,target.pitch)
   const miss=d*Math.sqrt(Math.max(0,1-alignment*alignment))
   if(!closed(q)&&alignment>0&&miss<=.13&&d<4*clarity)out.push('looking at you')

@@ -1,5 +1,6 @@
 // The host's studio: the world in the middle, residents on the left, every control on the
 // right and the tools of a god below. Nothing here runs the world. It only sends requests.
+import {materialPanel} from './materialpanel.js'
 import {connect} from './remote.js'
 import {createScene} from './scene.js'
 import {stageShot} from './stagecast.js'
@@ -155,7 +156,10 @@ const facing=()=>{
 }
 const spot=hit=>{const [x,y,z]=hit.next||[0,0,0];return hit.kind==='block'?{x:(x+.5)*B,y:y*B,z:(z+.5)*B}:{x:hit.point.x,y:hit.kind==='ground'||hit.kind==='scenery'?0:hit.point.y>.2?hit.point.y:0,z:hit.point.z}}
 const boxOf=(a,b,high)=>[a,[b[0],Math.max(a[1],b[1])+high-1,b[2]]]
+const openSamples=id=>materialPanel(app,id)
+$('tools').append(button('Materials',()=>openSamples()))
 function picked(hit,{button:which,x,y,shift}){
+  if(hit?.kind==='material')return openSamples(hit.id)
   $('menu').hidden=true
   if(view==='Walk'){
     if(document.pointerLockElement!==$('world')){grab();return}
@@ -308,6 +312,7 @@ setInterval(poll,3000)
 function refresh(){
   if(!room?.s.minds||!room.h.minds)return
   const s=room.s;crew();inside();cams();door()
+  document.querySelector('dialog.sample-picker[open]')?.sync?.()
   for(const b of $('manner').children)b.setAttribute('aria-pressed',b.value===(room.h.settings.manner||'order'))
   $('clock').title=(room.h.sky||'')+(s.sky.sync?' The clock runs with your PC.':'');text($('clock'),((s.sky.sun?s.sky.sun.alt>-3:s.sky.hour>=6&&s.sky.hour<19.5)?'Day ':'Night ')+String(Math.floor(s.sky.hour)).padStart(2,'0')+':'+String(Math.floor(s.sky.hour%1*60)).padStart(2,'0'))
   const speed=room.h.settings.speed||1;for(const b of $('pace').children)b.setAttribute('aria-pressed',b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)

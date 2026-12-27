@@ -156,12 +156,14 @@ function sweep(profile,path){
 
 // Convert a shared assembly to its fixed, unpowered outline. The shaft opening
 // in a wheel runs along local X. A custom part keeps its own complete surface.
+import {parts as machineCatalogue} from './circuits.js'
 const boxes=new Set('frame battery chip receiver transmitter usbPlug usbSocket usbStick usbCable lever slider screen distance tilt'.split(' '))
 const cylinders=new Set('servo button joystick lamp speaker'.split(' '))
 export function partNode(p,id){
   const {kind,at,size,rot,ref}=p
   if(kind==='custom')return {op:'use',id,ref,at,size,rot}
-  const shape=kind==='wheel'?'wheel':kind==='motor'||kind==='axle'?'axle':cylinders.has(kind)?'tube':boxes.has(kind)?'box':null
+  const shape=['wheel','tyre'].includes(kind)?'wheel':['motor','smallMotor','geared','stepper','axle','gear','bearing'].includes(kind)?'axle':
+    cylinders.has(kind)?'tube':boxes.has(kind)||Object.hasOwn(machineCatalogue,kind)?'box':null
   if(!shape)fail('Cannot import assembly part '+p.id+' ('+kind+').')
   return {op:'form',id,shape,at,size,rot}
 }
