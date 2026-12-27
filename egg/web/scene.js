@@ -1133,7 +1133,8 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     }
     ctx.textAlign='left';ctx.fillStyle='rgba(12,24,30,.72)';const w=ctx.measureText(corner).width+12;ctx.fillRect(0,0,w,20);ctx.fillStyle='#fff';ctx.fillText(corner,6,10.5);
   }
-  function capture(s,name,scope,tags){
+  // Puts the world in front of the chosen eyes and hands them to `draw`. Nothing on screen changes.
+  function behind(s,name,scope,tags,draw){
     if(!Object.hasOwn(s.people,name))throw Error('Unknown eye position');
     clock.alive=false;clock.dt=0;sync(s);
     const before=gl.getRenderTarget(),me=s.people[name];
@@ -1150,22 +1151,27 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
       light.set({s,focus,closed,practice:practiceOnly||s.practiceRoom,lens:!!scope});
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
-      return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>{
-        if(tags?.view&&(!scope||tags.view==='telescope'))return captureField(gl,scene,picture,camera,tags,frame,keep);
-        picture.render(scene,camera,1/60,frame);
-        gl.readRenderTargetPixels(frame,0,0,512,360,buffer);
-        if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
-        for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
-        ctx.putImageData(pixels,0,0);
-        if(scope?.phone)return out.toDataURL('image/jpeg',.83)
-        if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
-        else if(tags)note(camera,tags.list,tags.corner);
-        return out.toDataURL('image/jpeg',.88);
-      });
+      return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>draw(camera));
     }finally{
       gl.setRenderTarget(before);lastCam=view(s,mode,width/height||1);
       invalidate();
     }
+  }
+  // A promise while something in view still has to be prepared, otherwise nothing.
+  const focusEyes=(s,name,scope,tags)=>behind(s,name,scope,tags,camera=>picture.focus(scene,camera));
+  function capture(s,name,scope,tags){
+    return behind(s,name,scope,tags,camera=>{
+      if(tags?.view&&(!scope||tags.view==='telescope'))return captureField(gl,scene,picture,camera,tags,frame,keep);
+      picture.render(scene,camera,1/60,frame);
+      gl.readRenderTargetPixels(frame,0,0,512,360,buffer);
+      if(gl.getContext().isContextLost())throw Error('Eye frame unavailable');
+      for(let y=0;y<360;y++)pixels.data.set(buffer.subarray(y*2048,(y+1)*2048),(359-y)*2048);
+      ctx.putImageData(pixels,0,0);
+      if(scope?.phone)return out.toDataURL('image/jpeg',.83)
+      if(scope){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,512,360);ctx.arc(256,180,178,0,TAU,true);ctx.fill('evenodd')}
+      else if(tags)note(camera,tags.list,tags.corner);
+      return out.toDataURL('image/jpeg',.88);
+    });
   }
   const ray=new T.Raycaster(),input=new AbortController(),at2=new T.Vector2();ray.layers.enable(1);
   let pointer;
@@ -1263,8 +1269,10 @@ export function createScene(canvas,onPick,practiceOnly=false,makeProbe=null,opti
     for(const r of resources)r.dispose();
     disposeMaterials();picture.dispose();
   }
-  return {render,capture,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
+  return {render,capture,focusEyes,ready:Promise.all([picture.ready,decor?.furniture?.done,practiceOnly?null:loadMaterials().catch(()=>null)]),bodyReady:name=>bodies?.ready(name),hear(f){heard=f},project,sketch,dispose,resetCamera,adjustCamera,setScenery,setShot,decor,track,lookAt,glide,pick,ground:beneath,mark,select,people,get following(){return follow},get focus(){return focus},get heading(){return azimuth},get far(){return mode==='Top'?topScale:distance},picture,
     prepareEyes:gather,
+    // Everybody who should have a real body has put it on.
+    dressed:s=>!bodies||!lifelike(s)||Object.keys(people).every(n=>s.people[n]?.away||bodies.ready(n)),
     setQuality(ratio,pixels,shadow){
       if(typeof ratio==='string')picture.setQuality(ratio);
       else{

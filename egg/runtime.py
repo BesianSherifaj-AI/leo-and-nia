@@ -8,6 +8,7 @@ from pathlib import Path
 import queue
 import secrets
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import life
@@ -17,6 +18,11 @@ from websockets.sync.server import serve
 CHROME = next((p for p in (Path(os.environ.get(k, "")) / "Google/Chrome/Application/chrome.exe"
                            for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")) if p.is_file()),
               Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"))
+
+
+# How long one step of the world may take before the engine counts as stuck. A full graphics card
+# or a busy disk can hold it for many seconds, and a restart would only repeat that work.
+PATIENCE = 90
 
 
 class Window:
@@ -55,6 +61,7 @@ class Runtime:
         self.windows = set()
         self.pending = []
         self.restarts = 0
+        self.trouble = ""  # What the studio says while the engine is away.
         # Every resident may have a question open at the same time. The model's own slots set the pace.
         self.minds = ThreadPoolExecutor(48, "mind")
         self.ws = serve(self.handle, "127.0.0.1", 0, origins=[room.origin], compression=None,
@@ -119,7 +126,7 @@ class Runtime:
         with self.lock:
             if self.worker or self.closed.is_set():
                 return
-            self.worker = conn
+            self.worker, self.trouble = conn, ""
             waiting, self.pending = self.pending, []
             watching = bool(self.windows)
         for packet in waiting + (['["attach"]'] if watching else []):
@@ -202,23 +209,34 @@ class Runtime:
                         context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(self.room.origin + "/") else r.abort())
                         page = context.new_page()
                         page.on("pageerror", lambda e: print("Worker:", str(e)[:300], flush=True))
+                        page.on("console", lambda m: print("Engine:", m.text[:300], flush=True)
+                                if m.type in ("error", "warning") or m.text.startswith("Eyes ") else None)
                         page.goto(self.room.origin + "/worker.html", timeout=20000)
                         page.evaluate("args=>window.boot(...args)", [self.worker_key, self.url])
-                        began = 0
-                        while not self.closed.wait(.5):
-                            if not page.evaluate("window.healthy()"):
-                                raise RuntimeError("worker stopped")
-                            began += 1
-                            if began == 600:
-                                self.restarts = 0
+                        self.watch(page)
                     finally:
                         browser.close()
             except Exception as exc:
                 if self.closed.is_set():
                     return
                 self.restarts += 1
+                pause = min(60, 2 ** self.restarts)
+                self.trouble = ("The world stopped and starts again from the last save. "
+                                f"This is try {self.restarts}. Reason: {str(exc).splitlines()[0][:120] or type(exc).__name__}")
                 print(f"The simulation worker stopped ({type(exc).__name__}: {str(exc)[:160]}). "
-                      + ("Restarting from the last save." if self.restarts < 6 else "Giving up after repeated failures."), flush=True)
-                if self.restarts >= 6:
-                    return
-                self.closed.wait(min(20, 2 ** self.restarts))
+                      f"Starting it again from the last save in {pause} s, try {self.restarts}.", flush=True)
+                self.closed.wait(pause)
+
+    def watch(self, page):
+        """Follow the engine step by step. Raises when it is stuck, has crashed or lost its line."""
+        step, since = None, time.monotonic()
+        while not self.closed.wait(.5):
+            # The time limit belongs to the browser driver, so it also ends when the page itself hangs.
+            handle = page.wait_for_function("old=>window.beat(old)", arg=step, polling=200, timeout=PATIENCE * 1000)
+            step = handle.json_value()
+            handle.dispose()
+            if step == "lost":
+                raise RuntimeError("the engine lost its line to the server")
+            # While the room closes the answer is "closing" each time, until the server ends this loop.
+            if self.restarts and time.monotonic() - since > 300:
+                self.restarts = 0

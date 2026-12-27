@@ -49,11 +49,21 @@ export function variant(o,m){
     (a.normal?8:0)+(a.position?.length||0)*16
 }
 
-export function createPreparation(gl,light,post){
+// Three's shadow pass copies these from the drawn material just before it draws.
+// Without them the shadow of every sleeve and collar links a second time, in the middle of a frame.
+const casting={[T.FrontSide]:T.BackSide,[T.BackSide]:T.FrontSide,[T.DoubleSide]:T.DoubleSide}
+export function castAs(d,m){
+  if(!d?.isMeshDepthMaterial)return d
+  d.side=m.shadowSide??casting[m.side]
+  d.alphaMap=m.alphaMap;d.alphaTest=m.alphaToCoverage?.5:m.alphaTest;d.map=m.map
+  return d
+}
+
+export function createPreparation(gl,light,post,eyes=false){
   const paint=createPaint(light.dark),shapes=createShapes(gl),direct=gl.renderBufferDirect
   const ctx=gl.getContext(),shaderSource=ctx.shaderSource
   ctx.shaderSource=function(shader,src){return shaderSource.call(this,shader,compactShader(src))}
-  const mounting=new WeakMap(),waiting=new WeakSet(),jobs=new Set(),queued=new WeakMap(),ready=new WeakMap(),deferred=new Set(),textures=new WeakSet()
+  const mounting=new WeakMap(),waiting=new WeakSet(),jobs=new Set(),queued=new WeakMap(),ready=new WeakMap(),deferred=new Set(),textures=new WeakSet(),linked=new WeakMap()
   // Glass draws what is behind it at a fraction of this size, which must not become zero.
   const tmp=new T.WebGLRenderTarget(8,8,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
   const empty=new T.Scene(),upload=new T.Scene(),camera=new T.PerspectiveCamera()
@@ -134,22 +144,25 @@ export function createPreparation(gl,light,post){
     }
     if(passes){
       for(const p of [light.mixer,...post.passes]){
-        link([p.mesh],empty,p.camera,p===post.passes.at(-1)?null:tmp)
+        link([p.mesh],empty,p.camera,p===post.passes.at(-1)&&!eyes?null:tmp)
         if(clock()-t>2)await slice()
       }
     }
+    // Shadows are drawn outside the scene, so their programs know no fog.
+    const dry=world&&Object.create(world,{fog:{value:null}}),cast=[]
     const batch=[]
-    function append(o,m){
+    function append(o,m,list=batch){
       if(!m)return
       const key=variant(o,m)
       let shapes=unique.get(m)
       if(!shapes)unique.set(m,shapes=new Set())
       if(shapes.has(key))return
-      shapes.add(key)
-      batch.push(leaf(o,m))
+      shapes.add(key);linked.set(m,m.customProgramCacheKey())
+      list.push(leaf(o,m))
     }
     function dispatch(){
       if(batch.length)link(batch.splice(0),world,camera)
+      if(cast.length)link(cast.splice(0),dry,camera)
     }
     for(const o of leaves){
       if(disposed)return
@@ -166,14 +179,14 @@ export function createPreparation(gl,light,post){
         const pose=o.isSkinnedMesh&&shapes.add(o,m,depth)
         const model=pose?pose.draw:o
         append(model,pose?model.material:paint.get(o,m))
-        if(depth)append(model,model.customDepthMaterial)
+        if(depth)append(model,castAs(model.customDepthMaterial,m),cast)
         if(o.geometry&&!objects.has(o.geometry)){
           objects.add(o.geometry)
           if(pose)work.push(pose)
           work.push(model)
         }
       }
-      if(batch.length>=2)dispatch()
+      if(batch.length+cast.length>=2)dispatch()
       if(clock()-t>1.85)await slice()
     }
     dispatch()
@@ -304,6 +317,36 @@ export function createPreparation(gl,light,post){
     if(p!==m)paint.bind(p,m,scene)
     return direct.call(gl,cam,scene,geometry,p,o,group)
   }
+  // What a view would have to link before it can be drawn. Same rules as the draw below.
+  // A finish that was changed after its preparation, such as cloth that began to move, counts as new.
+  // Its version says nothing: Three raises that of double-sided glass with every frame.
+  const linkedAs=(o,m)=>ready.get(m)?.has(variant(o,m))&&linked.get(m)===m.customProgramCacheKey()
+  function missing(scene,camera){
+    const out=[]
+    scene.traverseVisible(o=>{
+      if(!o.material||!o.geometry||camera&&!o.layers.test(camera.layers))return
+      const pose=o.isSkinnedMesh&&shapes.get(o)
+      for(const m of Array.isArray(o.material)?o.material:[o.material]){
+        if(!m)continue
+        const model=pose?pose.draw:o,p=pose?model.material:paint.get(o,m)
+        const depth=o.isMesh&&o.castShadow&&(pose?model.customDepthMaterial:paint.depth(o,m)||o.customDepthMaterial)
+        if(!linkedAs(model,p)||depth&&!linkedAs(model,depth)){out.push(o);return}
+      }
+    })
+    return out
+  }
+  // Eyes that open for the first time have a whole valley of programs to link. Drawing
+  // at once would stop the simulation for as long as that takes. Returns nothing when
+  // the view is complete, otherwise a promise. The world keeps running meanwhile.
+  let focusing
+  function focus(scene,camera){
+    if(disposed||focusing)return focusing
+    const leaves=missing(scene,camera)
+    if(started&&primed&&!leaves.length)return
+    const opening=!started
+    if(opening){started=true;first=clock()}
+    return focusing=startJob(leaves,opening).then(()=>{if(opening){primed=true;full=clock()}}).finally(()=>{focusing=undefined})
+  }
   let force=false
   function initial(scene,cam,dest){
     force=!!dest
@@ -326,7 +369,7 @@ export function createPreparation(gl,light,post){
     }finally{gl.shadowMap.enabled=shadows;early=false}
     return true
   }
-  return {initial,prepare,
+  return {initial,prepare,focus,
     async settled(){while(!disposed&&(!primed&&started||jobs.size||scheduled))await new Promise(resolve=>setTimeout(resolve,12))},
     info:()=>({preparing:jobs.size+(started&&!primed?1:0),presented:primed,parallel,linksMs,maxSlice,maxLink,maxInspect,maxUpload,uploads,first,full,programs:gl.info.programs.length}),
     dispose(){disposed=true;ctx.shaderSource=shaderSource;gl.renderBufferDirect=direct;tmp.dispose();shapes.dispose();paint.dispose()}}

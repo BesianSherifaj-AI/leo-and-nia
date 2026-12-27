@@ -34,11 +34,12 @@ export function governor(limit='high'){
 
 // Read only completed GPU queries on later frames. Never finish/readPixels in
 // a timing loop. Each query belongs to exactly one non-overlapping section.
-function timers(gl,onResult){
+function timers(gl,onResult,on=true){
   const c=gl.getContext(),ext=gl.extensions.get('EXT_disjoint_timer_query_webgl2')
   const pending=[]
   let active,group,last=null,ticket=0,record=null
   function drain(){
+    // Asking for a result makes the page wait for the graphics card, which the eyes never need.
     if(!ext||!pending.length)return
     const reset=c.getParameter(ext.GPU_DISJOINT_EXT)
     while(pending.length){
@@ -62,7 +63,7 @@ function timers(gl,onResult){
   }
   function begin(){
     drain()
-    if(ext&&pending.length<8&&(record||ticket++%4===0))group={parts:[],record}
+    if(on&&ext&&pending.length<8&&(record||ticket++%4===0))group={parts:[],record}
   }
   function split(label){
     if(!group)return
@@ -122,8 +123,8 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
   const gl=new T.WebGLRenderer({canvas,antialias:false,alpha:false,preserveDrawingBuffer:preserve,powerPreference:'high-performance'})
   gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFShadowMap
   const light=createLight(gl),post=createPost(gl),control=governor(eyes?'low':quality)
-  const prep=createPreparation(gl,light,post)
-  const timer=timers(gl,ms=>{if(auto&&!eyes)control.measure(ms)})
+  const prep=createPreparation(gl,light,post,eyes)
+  const timer=timers(gl,ms=>{if(auto)control.measure(ms)},!eyes)
   const shadows=gl.shadowMap.render
   let main=false,renderStats={},lastW,lastH,lastRatio
   gl.shadowMap.render=function(...args){
@@ -162,7 +163,7 @@ export function createPicture({canvas,quality='high',eyes=false,auto=true,preser
     return {...prep.info(),quality:control.tier,ceiling:control.ceiling,render:renderStats,memory:{...gl.info.memory},
       gpuMs:timer.last,post:post.info(),light:light.info(),shadowBytes:8*(q.shadow**2+q.far**2)}
   }
-  return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,settled:prep.settled,
+  return {gl,light,post,render,resize,info,ready:light.ready,prepare:prep.prepare,focus:prep.focus,settled:prep.settled,
     async speed(draw,n){const timing=await timer.speed(draw,n);return {...info(),...timing}},
     setQuality(name){control.set(eyes?'low':name)},
     dispose(){prep.dispose();timer.dispose();light.dispose();post.dispose();gl.dispose()}}

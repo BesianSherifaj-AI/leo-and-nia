@@ -428,9 +428,9 @@ room=connect(key,{
     if(kind==='ran')return panels.ran(data)
     if(current&&kind!=='slow')refresh()
   },error:toast,note:toast,
-  state(v){
+  state(v,why){
     $('cover').className=v==='live'?'off':''
-    text($('coverText'),v==='denied'?'This window belongs to an earlier session. Close it and start the Egg again.':v==='live'?'':'Reconnecting…')
+    text($('coverText'),v==='denied'?'This window belongs to an earlier session. Close it and start the Egg again.':v==='live'?'':why||'Reconnecting…')
     if(v==='live')poll()
   },
   closed(){$('cover').className='';text($('coverText'),'Everything is saved. You can close this window.');setTimeout(()=>window.close(),1500)}

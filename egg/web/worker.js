@@ -95,16 +95,46 @@ window.boot=async function(key,url){
   const paper=document.createElement('canvas')
   // What the eyes of a resident are drawn from: the real state, never a snapshot.
   const looked={all:true,n:0,list:new Set(),cells:null}
-  function eyes(n,scope,request){
-    if(!eyesOpen(s,n))return null
+  function outlook(){
     const g=s.grid;if(looked.cells!==g.cells){looked.cells=g.cells;looked.all=true}
     for(const k of index(s).changed)looked.list.add(k)
     const news={all:looked.all,n:++looked.n,list:[...looked.list]};looked.all=false;looked.list.clear()
-    return scene.capture({...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))},n,scope,request)
+    return {...s,stage:stage.public(),blocks:g.cells,notes:g.notes||{},printer:printer(),fabrication:printerState(s),printPiece:printerPiece(s),news,spin:g.spin,darts:g.darts,shots:[],sheets:{wall:s.lines,garden:s.boards.garden.lines},felled:g.felled||[],gear:Object.fromEntries(s.things.map(t=>[t.id,isMachine(t)?bench.gear(s,t.id):t]))}
+  }
+  // Something new in view, such as fresh clothes, is prepared in small steps. Only this look waits for it.
+  async function look(n,scope,request,tries=0){
+    const wait=tries<9&&scene.focusEyes(outlook(),n,scope,request)
+    if(wait){await wait.catch(e=>console.warn('Eyes:',e.message));return look(n,scope,request,tries+1)}
+    return eyesOpen(s,n)?scene.capture(outlook(),n,scope,request):null
+  }
+  function eyes(n,scope,request){
+    if(!eyesOpen(s,n))return null
+    // A photo, the telescope and a phone lens need their picture in this very step.
+    return request?.view?look(n,scope,request):scene.capture(outlook(),n,scope,request)
+  }
+  // The first look has the whole valley, both bodies and all clothes to prepare. The world
+  // runs meanwhile, and nobody decides anything before they can see where they are.
+  let awake=false,waking=false
+  async function wake(){
+    if(waking)return
+    waking=true
+    const began=performance.now()
+    try{
+      for(let done=false;!done&&performance.now()-began<90000&&!quitting;){
+        done=scene.dressed(s)
+        for(const n of crew().slice(0,6)){
+          const wait=scene.focusEyes(outlook(),n)
+          if(wait){done=false;await wait}
+        }
+        if(!done)await new Promise(resolve=>setTimeout(resolve,150))
+      }
+    }catch(e){console.warn('Eyes:',e.message)}
+    awake=true
+    console.info('Eyes open after '+((performance.now()-began)/1000).toFixed(1)+' s')
   }
   const phone=phoneBridge(s,{api,post,eyes,drawing:arg=>picture(paper,arg==='garden'?s.boards.garden.lines:s.lines)})
   const printer=()=>flight(s)
-  const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused,demo:()=>!model.ready&&!!model.demo,changed:touch,
+  const life=createLife(s,{model:()=>model,ready:()=>model.ready&&!paused&&(awake||!model.sees),demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,scope,request)=>model.sees?eyes(n,scope,request):null,
     engaged:()=>false,brain,speak:speech.speak})
@@ -324,7 +354,7 @@ window.boot=async function(key,url){
       if(r.job)enqueue(s,'You',[r.job])
       if(r.text)post('H',{note:r.text})
     },
-    model(v){model=v},
+    model(v){model=v;if(model.sees)wake()},
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
     chat(channel,text,to){host.chat(channel,text,to,model.ready)},
@@ -413,11 +443,15 @@ window.boot=async function(key,url){
   socket.onopen=()=>socket.send(key)
   socket.onmessage=event=>input(JSON.parse(event.data)).catch(e=>post('H',{error:e.message}))
   socket.onclose=()=>{doors.releaseControls();for(const q of [...asked.values()])q.no(Error('Not connected'))}
-  window.healthy=()=>quitting||(socket.readyState===1||socket.readyState===0&&performance.now()-connectedAt<8000)&&performance.now()-lastTick<8000
+  // The server waits for the next number. A slow step is not a broken engine, a lost line is.
+  let steps=1
+  window.beat=old=>quitting?'closing':socket.readyState>1||socket.readyState===0&&performance.now()-connectedAt>8000?'lost':steps!==old&&steps
+  if(model.sees)wake()
   let publish=0
   setInterval(()=>{
     if(quitting||socket.readyState!==1)return
     const now=performance.now(),elapsed=Math.max(0,(now-lastTick)/1000),dt=Math.min(.25,elapsed)
+    if(elapsed>1)console.warn('The engine paused for '+elapsed.toFixed(1)+' s')
     if(!conflict&&!paused){
       walk(dt,now)
       speech.step(elapsed,dt);express(s,elapsed);follow(s,elapsed)
@@ -426,7 +460,7 @@ window.boot=async function(key,url){
       life.step(elapsed);host.step()
     }
     stage.poll(now)
-    lastTick=now
+    lastTick=now;steps++
     if(!paused)dirty=true
     if(now-savedAt>15000)save()
     if(watch&&now>=publish){broadcast(now);publish=now+(paused?300:crew().length>12?45:30)}

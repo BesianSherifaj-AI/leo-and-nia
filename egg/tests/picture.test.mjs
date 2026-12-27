@@ -103,7 +103,7 @@ test('compaction restores instance and colour buffers even when the draw fails',
   assert.equal(m.instanceColor.array,colours)
 })
 
-import {compactShader,variant} from '../web/picture-prepare.js'
+import {compactShader,variant,castAs} from '../web/picture-prepare.js'
 import {packLayer,activeShapes} from '../web/picture-shapes.js'
 import {simple} from '../web/picture-paint.js'
 
@@ -127,6 +127,15 @@ test('near and far faces sharing a material prepare distinct inputs',()=>{
   assert.equal(g.morphAttributes.position[0],attr)
   assert.equal(a.morphTargetInfluences.length,1)
   assert.equal(a.morphTargetInfluences.reduce((x,y)=>x+y,0),.61)
+})
+test('a prepared shadow has the side and cutout Three gives it while drawing',()=>{
+  const map=new T.Texture(),cloth=new T.MeshPhysicalMaterial({map,alphaTest:.4}),d=new T.MeshDepthMaterial()
+  assert.equal(castAs(d,cloth).side,T.BackSide)
+  assert.equal(d.map,map);assert.equal(d.alphaTest,.4)
+  cloth.side=T.DoubleSide;assert.equal(castAs(d,cloth).side,T.DoubleSide)
+  cloth.shadowSide=T.FrontSide;assert.equal(castAs(d,cloth).side,T.FrontSide)
+  const own=new T.RawShaderMaterial({side:T.BackSide})
+  assert.equal(castAs(own,cloth),own);assert.equal(own.side,T.BackSide,'our own shadow shader keeps its state')
 })
 test('expression palettes retain negative and very small nonzero shapes',()=>{
   const out=new Float32Array(8)

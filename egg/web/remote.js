@@ -68,7 +68,9 @@ export function connect(key,{ready,change,error,note,closed,state}){
     try{
       const response=await fetch('/api/connect',{method:'POST',headers:{'X-Room-Key':key,'Content-Type':'application/json'},body:'{}'})
       if(response.status===403){state?.('denied');wait=6000;throw Error('denied')}
-      const {url,role}=await response.json();c.role=role
+      const {url,role,trouble}=await response.json();c.role=role
+      // The line is fine, but the world itself is starting again. The host may know why.
+      if(trouble)state?.('waiting',trouble)
       socket=new WebSocket(url)
       socket.onopen=()=>{c.connection++;socket.send(key);until=performance.now()+25000;wait=700}
       socket.onmessage=e=>receive(JSON.parse(e.data))

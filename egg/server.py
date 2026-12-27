@@ -295,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
             role = self._key(self.headers.get("X-Room-Key"))
             name = url.path.removeprefix("/api/")
             if name == "connect" and role in ("host", "stream"):
-                return self.respond({"url": room.runtime.url, "role": role})
+                return self.respond({"url": room.runtime.url, "role": role, **({"trouble": room.runtime.trouble} if role == "host" else {})})
             if name in ("stage", "voice-install") and role != "host":
                 return self.respond({"error": "Only the host can manage this request."}, 403)
             if role != "worker" and not (role == "host" and name in HOST_API):
