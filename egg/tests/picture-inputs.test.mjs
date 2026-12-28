@@ -164,3 +164,68 @@ test('a geometry first met in a draw waits one picture, except for a photograph'
   }finally{prep.dispose()}
   assert.equal(gl.renderBufferDirect,direct)
 })
+
+// Three's order of work in one render call, as in three.module.min.js r180: the scene is walked and
+// every visible geometry is looked at once (WebGLObjects.update, at most once per frame number, which
+// uploads new attributes and tells them so), then the frame number rises, then each shadow looks again
+// and draws, then the picture draws. WebGLRenderer.renderBufferDirect itself uploads nothing: it binds
+// what WebGLAttributes already holds and leaves an attribute it does not know unbound.
+function threeOrder(gl,{shadows=2}={}){
+  const onCard=new WeakSet(),looked=new WeakMap(),info=gl.info.render={frame:0}
+  const look=g=>{
+    if(looked.get(g)===info.frame)return
+    looked.set(g,info.frame)
+    for(const a of Object.values(g.attributes))if(!onCard.has(a)){onCard.add(a);a.onUploadCallback()}
+  }
+  const unbound=[]
+  const real=gl.renderBufferDirect
+  gl.renderBufferDirect=function(cam,scene,g){
+    for(const a of Object.values(g.attributes))if(!onCard.has(a))unbound.push(a.name||'input')
+    return real.apply(this,arguments)
+  }
+  // `inView` false: a thing that only the shadow pass draws.
+  const render=(things,camera,scene)=>{
+    for(const t of things)if(t.inView!==false)look(t.mesh.geometry)
+    info.frame++
+    for(let s=0;s<shadows;s++)for(const t of things){look(t.mesh.geometry);for(const group of t.groups||[null])gl.renderBufferDirect(camera,null,t.mesh.geometry,t.mesh.material,t.mesh,group)}
+    for(const t of things)if(t.inView!==false)for(const group of t.groups||[null])gl.renderBufferDirect(camera,scene,t.mesh.geometry,t.mesh.material,t.mesh,group)
+  }
+  return {render,unbound,onCard}
+}
+
+test('with Three\'s order of work a geometry first met in a draw misses one render call, not eight draws',()=>{
+  const {gl,drawn}=fake(),scene=new T.Scene(),other=new T.Scene(),camera=new T.PerspectiveCamera()
+  // The wrapper of the preparation goes around the draw that checks what is bound, as in the studio.
+  const three=threeOrder(gl)
+  const prep=createPreparation(gl,{scene},{passes:[]})
+  try{
+    const seen=new T.Mesh(body()),shadowOnly=new T.Mesh(body()),parts=new T.Mesh(body()),plain=new T.Mesh(new T.BoxGeometry())
+    const groups=[0,1,2,3,4].map(materialIndex=>({materialIndex}))
+    const things=[{mesh:seen},{mesh:shadowOnly,inView:false},{mesh:parts,groups},{mesh:plain}]
+    const count=g=>drawn.filter(d=>d===g).length
+    three.render(things,camera,other)
+    // Two shadows and the picture. The shorts were uploaded by the look, then replaced inside the first draw.
+    assert.equal(count(seen.geometry),0,'held for the rest of the render call that replaced the data')
+    assert.equal(count(shadowOnly.geometry),0)
+    assert.equal(count(parts.geometry),0,'fifteen draws of one geometry in one render call are all held')
+    assert.equal(count(plain.geometry),3,'ordinary geometry never waits')
+    assert.ok(seen.geometry.attributes.skinIndex.array instanceof Float32Array)
+    assert.equal(three.onCard.has(seen.geometry.attributes.skinIndex),false)
+    three.render(things,camera,other)
+    assert.equal(count(seen.geometry),3,'whole in the next render call: both shadows and the picture')
+    assert.equal(count(shadowOnly.geometry),2,'a thing only the shadow pass draws is uploaded by that pass')
+    assert.equal(count(parts.geometry),15,'more draws in one call than the patience has pictures')
+    three.render(things,camera,other)
+    assert.equal(count(seen.geometry),6)
+    assert.deepEqual(three.unbound,[],'nothing was ever drawn with an input that is not on the card')
+  }finally{prep.dispose()}
+})
+
+test('the patience for an upload that never comes is counted in render calls when the renderer numbers them',()=>{
+  const stuck=body();floatInputs(stuck)
+  let draws=0
+  for(let picture=1;picture<=8;picture++)for(let i=0;i<5;i++)if(awaitsUpload(stuck,8,picture))draws++
+  assert.equal(draws,40,'eight render calls, however many draws each has')
+  assert.equal(awaitsUpload(stuck,8,9),false,'then the thing is drawn the old way')
+  assert.equal(awaitsUpload(stuck,8,9),false)
+})

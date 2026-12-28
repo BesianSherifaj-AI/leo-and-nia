@@ -79,7 +79,7 @@ export function createPreparation(gl,light,post,eyes=false){
   const originals=new WeakMap()
   const guard=programGuard(ctx,o=>later(originals.get(o)||o))
   // Bone numbers and the like as floats, so that no first draw builds its vertex shader again.
-  const floats={bytes:0},changedInputs=inputGate(floats)
+  const floats={bytes:0},changedInputs=inputGate(floats,()=>gl.info?.render?.frame)
   let drawing=false
   function begin(){drawing=true;if(primed)guard.begin()}
   function end(){guard.end();drawing=false}
@@ -402,7 +402,9 @@ export function createPreparation(gl,light,post,eyes=false){
     return true
   }
   gl.renderBufferDirect=function(cam,scene,geometry,m,o,group){
-    // Replaced data is uploaded when Three next looks at the geometry. Drawing before that would leave the input unbound for good.
+    // Replaced data is uploaded when Three next looks at the geometry: at the start of a render call, or in its shadow
+    // pass, never in here (Three's renderBufferDirect only binds what is already on the card). Drawing before that would
+    // leave the input unbound for good. So the thing misses the rest of this render call and is whole in the next.
     if(!force&&changedInputs(geometry))return
     if(buffersOnly||!force&&!uploading&&(mounting.has(o)||waiting.has(o)))return
     const wait=!force&&!uploading&&(failed.get(o)||0)<3

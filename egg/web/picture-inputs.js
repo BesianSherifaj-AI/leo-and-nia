@@ -38,14 +38,25 @@ function track(geometry,name,b){
   b.onUploadCallback=function(){wait.inputs.delete(b);return told.call(this)}
 }
 // True while a draw of this geometry must wait. An attribute that somebody replaced again
-// is no longer waited for. Should the upload never come, the wait ends after a few draws:
-// a thing that is drawn the old way is better than a thing that is never drawn.
-export function awaitsUpload(geometry,patience=8){
+// is no longer waited for. Three uploads in its next render call that looks at the thing,
+// never inside a draw, so the wait normally lasts for the rest of one render call. Should
+// the upload never come, the wait ends after a few pictures: a thing that is drawn the old
+// way is better than a thing that is never drawn. `picture` is the number of the render
+// call. One call draws a geometry several times (each shadow, each material group, the
+// picture itself), and those must not use the patience up before Three had its chance.
+// Without a number every draw counts.
+export function awaitsUpload(geometry,patience=8,picture){
   const wait=waiting.get(geometry)
   if(!wait)return false
   const list=geometry.attributes
   for(const [b,name] of wait.inputs)if(list[name]!==b)wait.inputs.delete(b)
-  if(wait.inputs.size&&wait.skipped++<patience)return true
+  if(wait.inputs.size){
+    if(picture===undefined){if(wait.skipped++<patience)return true}
+    else{
+      if(wait.picture!==picture){wait.picture=picture;wait.skipped++}
+      if(wait.skipped<=patience)return true
+    }
+  }
   waiting.delete(geometry)
   return false
 }
@@ -68,7 +79,8 @@ export function floatInputs(geometry,count){
 
 // One look per geometry for the draw path. True when the draw must wait: something was
 // replaced just now, or was replaced earlier and is not uploaded yet.
-export function inputGate(count){
+// `picture` tells the number of the current render call, if the renderer has one.
+export function inputGate(count,picture){
   const seen=new WeakMap()
   return geometry=>{
     const list=geometry.attributes
@@ -76,6 +88,6 @@ export function inputGate(count){
       seen.set(geometry,list)
       floatInputs(geometry,count)
     }
-    return awaitsUpload(geometry)
+    return awaitsUpload(geometry,8,picture?.())
   }
 }
