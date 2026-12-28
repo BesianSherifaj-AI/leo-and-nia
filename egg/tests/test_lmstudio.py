@@ -22,6 +22,9 @@ def mind(ours=False):
 
 class LmStudio(unittest.TestCase):
     def setUp(self):
+        self.use(studio, "catalog", Mock(return_value=[]))
+        self.use(inference, "_files", {})
+        self.use(inference, "_detail", "")
         self.guard = Mock()
         self.guard.state = {"gpu": {"used": 18, "total": 24}, "freeRam": 9, "ram": 4}
         self.launch = self.use(inference, "_launch", Mock(side_effect=AssertionError("loaded a second model")))
@@ -60,29 +63,30 @@ class LmStudio(unittest.TestCase):
 
     def test_a_late_answer_does_not_end_the_mind(self):
         self.busy()
-        self.assertTrue(mind().alive())
-        self.use(studio, "request", lambda *a, **k: {"models": []})
-        self.assertFalse(mind().alive())
+        selected = mind()
+        self.assertFalse(selected.alive())
+        self.use(studio, "request", lambda *a, **k: HTTP)
+        self.assertTrue(selected.alive())
 
     def test_no_second_model_beside_the_hosts_own(self):
         self.busy()
         inference._server = own = mind()
-        inference.start("auto", self.guard)
+        with self.assertRaises(ValueError):
+            inference.start("auto", self.guard)
         self.assertIs(inference._server, own)
         with self.assertRaises(ValueError):
             inference.start({"engine": "studio", "model": "maker/big"}, self.guard)
         inference._server = None
-        inference.start("auto", self.guard)
+        with self.assertRaises(ValueError):
+            inference.start("auto", self.guard)
         self.assertIsNone(inference._server)
         self.launch.assert_not_called()
         self.load.assert_not_called()
 
-    def test_it_joins_the_hosts_model_as_soon_as_an_answer_comes(self):
-        answers = [TimeoutError(), HTTP, HTTP, HTTP]
-        self.use(studio, "request", Mock(side_effect=answers + [HTTP] * 9))
-        self.use(studio, "run", Mock(side_effect=subprocess.TimeoutExpired("lms", 12)))
+    def test_manual_selection_can_join_the_hosts_model(self):
+        self.use(studio, "request", Mock(return_value=HTTP))
         self.use(studio, "wake", lambda: None)
-        self.assertTrue(inference.start("auto", self.guard)["ready"])
+        self.assertTrue(inference.start({"model": "maker/big"}, self.guard)["ready"])
         self.assertTrue(inference.borrowed())
         self.assertEqual(inference._server.slots, 4)
 

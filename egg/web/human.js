@@ -14,6 +14,7 @@ import {createMuscles} from './muscles.js'
 import {looks} from './cast.js'
 import {cloth,contactFolds,skinFinish} from './cloth.js'
 import {createWear} from './wardrobe.js'
+import {prepareRig,createRigWear,createRigSettle,createScopeStance,rigShape,faceSupport} from './integrated-rig.js'
 
 const files=new Map(), base=new URL('./models/',import.meta.url).href, revision=36
 let tones
@@ -24,8 +25,31 @@ const isFacial=role=>headParts.has(role)||role==='neck'
 const channels=['map','roughnessMap','normalMap','metalnessMap','alphaMap']
 const roleOf=m=>m.name.toLowerCase().replace(/\.\d+$/,'')
 
+// The preview stores each integrated GLB in two raw parts. Keep the revision
+// on both URLs. Only an absent first part selects a local, one-file export.
+async function loadRig(loader,url){
+  const part=n=>fetch(url.replace(/\.glb(?=\?|$)/,`.glb.${n}.bin`))
+  let first
+  try{first=await part(1)}catch(error){
+    if(error.code==='ENOENT')return loader.loadAsync(url)
+    throw error
+  }
+  if(first.status===404)return loader.loadAsync(url)
+  if(!first.ok)throw Error(`Rig part 1 failed (${first.status}) for ${url}`)
+  const second=await part(2)
+  if(!second.ok)throw Error(`Rig part 2 failed (${second.status}) for ${url}`)
+  const [a,b]=await Promise.all([first.arrayBuffer(),second.arrayBuffer()])
+  // The GLB header declares the complete byte length at offset 8.
+  if(a.byteLength<12||!b.byteLength||new DataView(a).getUint32(8,true)!==a.byteLength+b.byteLength)
+    throw Error('Invalid split GLB length for '+url)
+  const bytes=new Uint8Array(a.byteLength+b.byteLength)
+  bytes.set(new Uint8Array(a))
+  bytes.set(new Uint8Array(b),a.byteLength)
+  return loader.parseAsync(bytes.buffer,T.LoaderUtils.extractUrlBase(url))
+}
+
 // One copy of each geometry and texture per quality, even for a crowded world.
-async function read(url,low,only){
+async function read(url,low,only,prepare){
   // Preserve the original viseme and face indices for other glTF readers.
   // Import the optional sparse channels before Three builds the geometries.
   const loader=new GLTFLoader().register(parser=>({
@@ -52,7 +76,8 @@ async function read(url,low,only){
       }
     }
   }))
-  const {scene}=await loader.loadAsync(url)
+  const {scene}=await (prepare?loadRig(loader,url):loader.loadAsync(url))
+  prepare?.(scene)
   const textures=new Set(),geometries=new Set(),materials=new Set()
   scene.traverse(o=>{
     if(!o.isMesh)return
@@ -773,9 +798,9 @@ const isHair=role=>['hairshort','hairlong','hair'].includes(role)
 const partOf=role=>isHair(role)?'hair':isFacial(role)?'head':'body'
 const optional=(value,load,key)=>value!==undefined?value:load().then(m=>m[key]).catch(()=>null)
 
-async function acquire(url,quality,release,only=''){
+async function acquire(url,quality,release,only='',prepare){
   const key=quality+'|'+url+'|'+only
-  if(!files.has(key))files.set(key,{pending:read(url,quality==='low',only),users:0})
+  if(!files.has(key))files.set(key,{pending:read(url,quality==='low',only,prepare),users:0})
   const entry=files.get(key)
   ++entry.users
   try{
@@ -839,12 +864,14 @@ export function fitStature(model,fit){
 }
 
 export async function loadHuman(who,look={},options={}){
-  const {quality='high',from=base}=options,release=[]
+  const {quality='high',from=base,integrated=false}=options,release=[]
   const url=String(from).replace(/\/?$/,'/')+who+'.glb?v='+revision
   const bodyURL=String(from).replace(/\/?$/,'/')+'body-'+who+'.glb?v='+revision
+  const rigURL=String(from).replace(/\/?$/,'/')+'rig/'+who+'.glb?v='+revision
   const custom=from!==base
   const [file,createHead,createHair,skinMaterial,swatches]=await Promise.all([
-    custom?acquire(url,quality,release):
+    // An approved figure either loads and passes its checks or the load fails. No other body replaces it.
+    integrated?acquire(rigURL,quality,release,'',scene=>prepareRig(scene,who)):custom?acquire(url,quality,release):
       acquire(bodyURL,quality,release).catch(()=>acquire(url,quality,release)),
     optional(options.createHead,()=>import('./head.js'),'createHead'),
     optional(options.createHair,()=>import('./hair.js'),'createHair'),
@@ -857,7 +884,7 @@ export async function loadHuman(who,look={},options={}){
   // The eye bones and the hair chains inherit this once. Skin weights
   // fade the change into the neck without moving the collar or shoulders.
   const skull=model.getObjectByName('head')
-  const fit=model.userData.fit
+  const fit=model.userData.fit,rig=model.userData.integratedRig
   fitStature(model,fit)
   const headScale=fit?.headScale??(who==='nia'?1.16:1.012)
   const headDrop=fit?.headDrop??(who==='nia'?.012:.003)
@@ -889,18 +916,19 @@ export async function loadHuman(who,look={},options={}){
   // Render the capped natural response. The controller still reports actual effort.
   const muscles={...control,values:control.contraction}
   if(fit?.studio&&typeof window!=='undefined')prepackBody(model,nextTask).catch(e=>console.warn('Atlas:',e.message))
-  const portrait=await createPart(createHead,args,'head')
+  // The checked one-file figures bring their own face and hair.
+  const portrait=rig?null:await createPart(createHead,args,'head')
   const portraitBind=fit?.studio?fitPortrait(skeleton,portrait,fit):skeleton
   const headInfo=portrait||{meshes:[],faces:[],shapes:[]}
   // Give hair the same attachment points even when only the old head exists.
   const anchor=Object.isExtensible(headInfo)?headInfo:{...headInfo}
   for(const [key,value] of Object.entries({skeleton:portraitBind,bones,bone:bones.head,model,root}))
     if(anchor[key]==null)anchor[key]=value
-  const groom=await createPart(createHair,{...args,head:anchor},'hair')
+  const groom=rig?null:await createPart(createHair,{...args,head:anchor},'hair')
   const attached=[portrait,groom].filter(Boolean)
   const needed=(portrait?'':'head')+(groom?'':'hair')
   const original=model.getObjectByName('Near_Head')
-  if(!original&&needed){
+  if(!rig&&!original&&needed){
     try{
       const archive=await acquire(url,quality,release,needed)
       archive.scene.traverse(src=>{
@@ -968,7 +996,7 @@ export async function loadHuman(who,look={},options={}){
         m=makeSkin(src,role)
         if(m)skinParts.set(id,{src,role,tone:current.skin,meshes:[]})
       }
-      m??=surface(src,far,folds,up,scalp)
+      m??=rig?src.clone():surface(src,far,folds,up,scalp)
       if(fit?.skin&&role==='arms')skinBounce(m,'Arms',fit,who)
       materials.set(id,m)
     }
@@ -982,7 +1010,7 @@ export async function loadHuman(who,look={},options={}){
     else skeletons.set(s.bones[0],s)
     o.castShadow=o.receiveShadow=true;o.frustumCulled=false
     meshes.push(o)
-    parts.push({o,far,mid,role,isHead:headParts.has(role)||o.name==='Head'||o.parent.name==='Head'})
+    parts.push({o,far,mid,role,isHead:o.userData.headPart===true||headParts.has(role)||o.name==='Head'||o.parent.name==='Head'})
     if(!far&&isFacial(role)&&o.morphTargetDictionary)faces.push(o)
   })
   for(const o of unused)o.removeFromParent()
@@ -1023,7 +1051,8 @@ export async function loadHuman(who,look={},options={}){
   const pressure=contactFolds(bones,parts)
   const lap=fit?.studio?lapPressure(bones,parts):null
   let seated=0
-  const settle=fit?.studio?restingArms(bones,rest,marks):null
+  const stance=rig?createScopeStance(who,root):null
+  const settle=rig?createRigSettle({who,root,bones,rest,marks,relax:restingArms}):fit?.studio?restingArms(bones,rest,marks):null
   const roll=fit?.studio?thighRoll(bones,rest):null
   const clear=bones.hinge_elbow_l?ribClearance(bones,skeletons,who,parts):null
   // At distance the viewer can reuse an identical idle palette. A parent
@@ -1049,7 +1078,7 @@ export async function loadHuman(who,look={},options={}){
       o.onBeforeRender=(renderer,scene,camera)=>up.copy(axis).transformDirection(bones.head.matrixWorld).transformDirection(camera.matrixWorldInverse)
     }
   }
-  const wear=createWear({who,skeleton,body:{parts,model,outfits,defaults:looks[who==='nia'?'Nia':'Leo']}})
+  const wear=(rig?createRigWear:createWear)({who,skeleton,body:{parts,model,outfits,defaults:looks[who==='nia'?'Nia':'Leo']}})
   function show(){
     portrait?.setVisible?.(head)
     groom?.setVisible?.(head)
@@ -1068,6 +1097,8 @@ export async function loadHuman(who,look={},options={}){
     if(next!==current&&next.style&&next.hair&&next.skin){
       if(!('roots' in next))delete current.roots
       if(!('headwear' in next))delete current.headwear
+      // An approved body refuses clothes, so a look without them must not keep the refusal alive.
+      if(rig)for(const k of ['wear','outfit','build','face','beard','size','height','tag'])if(!(k in next))delete current[k]
     }
     Object.assign(current,next)
     if('outfit' in next&&!('wear' in next))current.wear=null
@@ -1085,6 +1116,7 @@ export async function loadHuman(who,look={},options={}){
     // The skin factory owns the tone curve. Rebuild only when the host
     // changes that tone, never multiply it by the legacy tint a second time.
     for(const [id,m] of materials){
+      if(rig)continue // approved colours. wear.setLook names every colour it cannot change
       const skin=skinParts.get(id)
       if(!skin){
         // The maps of the distant arms share a neutral midtone of sRGB 212.
@@ -1137,7 +1169,9 @@ export async function loadHuman(who,look={},options={}){
     const w=weights[k]*(1-(weights[opposes[k]]||0))
     for(const m of faces){const i=m.morphTargetDictionary[k];if(Number.isInteger(i))m.morphTargetInfluences[i]=w}
   }
+  const refused=rig&&rigShape(who)
   function shape(name,value){
+    if(rig)return refused.shape(name,value)
     if(portrait)return portrait.shape?.(name,Number.isFinite(value)?T.MathUtils.clamp(value,0,1):0)
     if(!(name in weights))return
     weights[name]=Number.isFinite(value)?T.MathUtils.clamp(value,0,1):0
@@ -1148,10 +1182,11 @@ export async function loadHuman(who,look={},options={}){
   if(!options.deferWear)await wear.ready
   for(const p of attached)p.setDetail?.('near')
   const body={who,root,model,bones,rest,marks,skeleton,muscles,head:portrait,faces,meshes,look:current,shapes,shape,setLook,
+    ...(rig?{rig,faceSupport}:{}),
     wear,
     reuseIdle(value){reuse=value&&detail==='far'},
-    settle,
-    update(dt,p,info){reuse=false;seated=p?.sitProgress||0;muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info);wear.update(dt,p)},
+    settle,stand:rig?(p,info)=>{settle.before(info);return stance(p,info)}:null,
+    update(dt,p,info){reuse=false;if(rig)settle.pass(dt,info?.s);seated=p?.sitProgress||0;muscles.update(dt,p,info?.s);portrait?.update?.(info);groom?.update?.(dt,p,info);wear.update(dt,p)},
     setDetail(level){
       // The head and hair have their own middle level, even where the body has none.
       if(level===asked)return

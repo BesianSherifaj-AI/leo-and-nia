@@ -30,10 +30,23 @@ export function selection(ids,colours={}){
   }
   return {...good(ids.length?'Wearing '+ids.join(', ')+'.':'Back in the casual outfit.'),wear:ids.length?{ids:[...ids],colours:values}:null}
 }
-export function wear(person,ids,colours){
+// Only the worker installs the renderer capability. Drafts and save parsing stay independent.
+let checkLook
+export function useApprovedRigs(canShow){
+  if(typeof canShow!=='function')throw TypeError('Missing look validator')
+  checkLook=canShow
+}
+export function outfitRefusal(name,look,outfit,wear=null){
+  if(!checkLook)return ''
+  const result=checkLook(name,{...look,outfit,wear})
+  return result.ok?'':'Unsupported outfit on this rig. Clothes unchanged.'
+}
+export function wear(person,ids,colours,name){
   if(!person||typeof person!=='object')return bad('No resident to fit.')
   const r=selection(ids,colours)
   if(!r.ok)return r
+  const reason=outfitRefusal(name,person.look,'casual',r.wear)
+  if(reason)return bad(reason)
   person.look={...person.look,outfit:'casual',wear:r.wear}
   return good(r.text)
 }
@@ -74,8 +87,10 @@ export function wardrobeAction(s,n,command){
   if(!c||!here(p))return bad('Use wardrobe open to walk to the mirror first.')
   const [action,...rest]=tokens(String(command||'').slice(0,240))
   if(action==='close'){c.rackOpen=false;return good('Closed the wardrobe.')}
-  c.rackOpen=true
-  const rack=c.rack??={designs:{},folded:[],lent:{},borrowed:{}}
+  const dressing=['put','wear','off','fold'].includes(action)
+  if(!dressing)c.rackOpen=true
+  const rack=c.rack??{designs:{},folded:[],lent:{},borrowed:{}}
+  if(!dressing)c.rack=rack
   const resolve=k=>{
     const g=own(rack.borrowed,k)?rack.borrowed[k]:own(rack.designs,k)?rack.designs[k]:{id:k}
     return byId.has(g?.id)?g:null
@@ -122,6 +137,7 @@ export function wardrobeAction(s,n,command){
     return good('Returned '+label+'.')
   }
   if(action==='fold'&&!names.includes(label)){
+    c.rackOpen=true;c.rack=rack
     if(!rack.folded.includes(label))rack.folded.push(label)
     return good('Folded '+label+' away.')
   }
@@ -149,8 +165,9 @@ export function wardrobeAction(s,n,command){
     ids.push(it.id);labels[it.id]=k
     colours[it.id]=it.style||current.colours[it.id]||{}
   }
-  const result=wear(c,ids,colours)
+  const result=wear(c,ids,colours,n)
   if(!result.ok)return result
+  c.rackOpen=true;c.rack=rack
   if(c.look.wear)c.look.wear.names=labels
   rack.folded=rack.folded.filter(k=>!next.includes(k))
   if(action==='fold'&&!rack.folded.includes(label))rack.folded.push(label)

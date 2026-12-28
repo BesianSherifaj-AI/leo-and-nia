@@ -50,6 +50,9 @@ import {stepWorldPace,worldSpeed,speechActive} from './pace.js'
 import {createRecorder} from './recorder.js'
 import {serializeSnapshot,worldSnapshot} from './snapshot.js'
 
+import {useApprovedRigs} from './garmentState.js'
+import {canShow} from './bodies.js'
+useApprovedRigs(canShow)
 setFeelText(feelText)
 // The desk messenger is the resident's own phone line on a bigger screen.
 connectComputer({control:bench.control,send(s,by,to,text){sendMail(s,by,to,text);return {ok:true}}})

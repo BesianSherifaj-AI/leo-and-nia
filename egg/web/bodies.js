@@ -4,6 +4,8 @@ import {loadHuman} from './human.js'
 import {createMotion} from './motion.js'
 import {createSoft} from './soft.js'
 import {createFace} from './face.js'
+import {looks} from './cast.js'
+import {unsupportedLook,statureOf,statureRange} from './integrated-rig.js'
 
 const women=new Set(['bun','long','bob','curly'])
 export const bodyOf=(name,look)=>look.body==='man'?'leo':look.body==='woman'?'nia':name==='Leo'?'leo':name==='Nia'?'nia':women.has(look.style)?'nia':'leo'
@@ -45,7 +47,7 @@ export function residentLook(name,look){
 export function residentSize(who,look,size=1){
   const height=who==='leo'?1.80:1.68
   const metres=Number(look.height)||height*size
-  return Math.min(1.95,Math.max(1.55,metres))/height
+  return Math.min(statureRange[1],Math.max(statureRange[0],metres))/height
 }
 const looseCurl=Object.freeze({thumb:.068,index:.057,middle:.1,ring:.153,pinky:.199})
 export function looseHands(p){
@@ -66,14 +68,34 @@ export function looseHands(p){
   }
   return motor===p.motor?p:{...p,motor}
 }
+// Leo and Nia are shown by their approved file or not at all. Ask canShow before a look is stored:
+// it changes nothing and names every piece the approved file cannot show.
+const approved=(name,look)=>(name==='Leo'||name==='Nia')&&bodyOf(name,look||{})===name.toLowerCase()
+export function canShow(name,look={}){
+  if(name!=='Leo'&&name!=='Nia')return {integrated:false,ok:true,unsupported:[]}
+  const unsupported=unsupportedLook(look,looks[name],statureOf(name))
+  if(!approved(name,look))unsupported.unshift('body '+look.body)
+  return {integrated:true,ok:!unsupported.length,unsupported}
+}
 export function createBodies(scene,{quality='high',prepare,parallelWear=false}={}){
   const all=new Map()
   function drop(name){
     const o=all.get(name);if(!o)return
-    if(o.real)dress(o,o.on,false)
+    if(o.real)dress(o,o.on,false,approved(name,o.look))
     o.gone=true;o.body?.dispose();all.delete(name)
   }
+  // What became of the last request for Leo or Nia. wear() resolves with it and never rejects.
+  function report(name){
+    const o=all.get(name)
+    if(!o||!approved(name,o.look))return null
+    const unsupported=o.body?.wear?.unsupported||canShow(name,o.look).unsupported
+    return {name,loaded:!!o.body,ok:!!o.body&&!o.failure&&!unsupported.length,error:o.failure||null,unsupported}
+  }
   function wear(name,look){
+    const pending=request(name,look)
+    return approved(name,look)?Promise.resolve(pending).then(()=>report(name)):pending
+  }
+  function request(name,look){
     look=residentLook(name,look)
     const who=bodyOf(name,look),o=all.get(name)||{}
     o.look=look
@@ -85,12 +107,12 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false}={
     }
     // Keep the current resident live while the replacement compiles.
     const ticket={}
-    o.ticket=ticket;o.who=who;all.set(name,o)
+    o.ticket=ticket;o.who=who;o.failure=null;all.set(name,o)
     if(o.body?.who===who){
       o.body.setLook(look)
       return o.pending=Promise.resolve()
     }
-    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear}).then(async body=>{
+    o.pending=loadHuman(who,look,{quality,deferWear:parallelWear,integrated:name.toLowerCase()===who}).then(async body=>{
       if(o.gone||o.ticket!==ticket)return body.dispose()
       if(o.look!==look)body.setLook(o.look)
       try{
@@ -112,16 +134,22 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false}={
     }).catch(e=>{
       if(o.gone||o.ticket!==ticket)return
       o.who=o.body?.who
+      if(approved(name,o.look)){
+        o.failure=Object.assign(Error('Approved body of '+name+' did not load: '+e.message,{cause:e}),{name:'BodyLoadError',resident:name})
+        console.error(o.failure.message+'. No stand-in is shown')
+        return
+      }
       console.warn('Keeping the current figure for '+name+': '+e.message)
     })
     return o.pending
   }
   // Which of the two figures is drawn. The camera only sees layer 0, the mouse finds both.
-  function dress(o,avatar,real){
-    if(o.real===real&&o.on===avatar)return
-    o.real=real;o.on=avatar;avatar.root.traverse(m=>m.layers.set(real?1:0));o.body&&(o.body.root.visible=real)
+  // `hidden` keeps the simple figure out of the picture while an approved body is missing.
+  function dress(o,avatar,real,hidden=false){
+    if(o.real===real&&o.on===avatar&&o.hidden===hidden)return
+    o.real=real;o.on=avatar;o.hidden=hidden;avatar.root.traverse(m=>m.layers.set(real||hidden?1:0));o.body&&(o.body.root.visible=real)
   }
-  return {wear,drop,
+  return {wear,drop,report,canShow,
     ready:name=>!!all.get(name)?.real,
     eyes(name,at){
       const o=all.get(name);if(!o?.real)return false
@@ -130,9 +158,12 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false}={
       eye_l.getWorldPosition(at)
       return at.lerp(eye_r.getWorldPosition(at.clone()),.5)
     },
-    update(name,p,avatar,{on,t,dt,alive,s,mouth}){
-      const o=all.get(name);if(!o)return
-      dress(o,avatar,!!(on&&o.body));if(!o.real)return
+    update(name,p,avatar,{on,waiting,t,dt,alive,s,mouth}){
+      let o=all.get(name)
+      // The scene asks for a body some frames after it draws the resident.
+      if(!o&&approved(name))all.set(name,o={phase:all.size%3})
+      if(!o)return
+      dress(o,avatar,!!(on&&o.body),!!(waiting||on&&!o.body)&&approved(name,o.look));if(!o.real)return
       const size=residentSize(o.body.who,o.look,avatar.size||1)
       // Stagger distant idle rigs. A step, working grip, new stance, sound
       // or camera cut always receives the current frame.
@@ -149,6 +180,7 @@ export function createBodies(scene,{quality='high',prepare,parallelWear=false}={
       o.elapsed=0;o.x=p.x;o.y=p.y;o.z=p.z;o.yaw=p.yaw;o.size=size
       const info={t,dt,alive,s,name,mouth:mouth||null}
       let q=looseHands(bodyPose(p,size))
+      if(o.body.stand)q=o.body.stand(q,info)
       const g=q.face?.gaze,at=g?.peer&&this.eyes(g.peer,o.body.root.position.clone())
       if(at)q={...q,face:{...q.face,gaze:{...g,point:at}}}
       o.body.root.scale.setScalar(size)

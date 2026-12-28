@@ -794,7 +794,7 @@ export function open(s,n,p,a,dt,end,k){
         if(Math.abs(wrap(a.az*rad-p.yaw))>.025&&!face(p,{x:p.x+Math.sin(a.az*rad),z:p.z-Math.cos(a.az*rad)},dt,k,4))return
       }
       const aim=()=>{if(goal||!a.name||!s.place)return;refreshSky(s);const q=inSky(s,a.name);if(q){a.az=q.az;a.alt=q.alt}}
-      if(a.on===undefined){a.on=a.t;aim()}
+      if(a.on===undefined){a.on=a.t;aim();if(s.scope)s.scope.ra=undefined}
       const u=ease(clamp((a.t-a.on)/.8,0,1)),q=s.scope??={az:90,alt:20,fov:8}
       const v=1-Math.exp(-dt*3.2);q.az=(q.az+wrap((a.az-q.az)*rad)/rad*v+360)%360;q.alt+=(a.alt-q.alt)*v;q.fov+=(a.fov-q.fov)*v;q.by=n;q.at=s.time;q.name=a.name||''
       // The eye goes to the eyepiece, the hands to the focus knobs. Both follow the tube while it swings.

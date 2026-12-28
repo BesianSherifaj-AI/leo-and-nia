@@ -82,6 +82,7 @@ class StreamTest(unittest.TestCase):
             yield b'data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":10}}\n'
             yield b'data: [DONE]\n'
         server = inference._Studio("fake", "test", "test", 1, 16000, False, False, seen=time.monotonic())
+        self.enterContext(patch.object(inference.studio, "loaded", return_value=[{"id": "test", "key": server.model}]))
         def fake(host, port, path, payload, timeout, draft):
             self.assertEqual((payload["stream"], payload["model"]), (True, "test"))
             return streaming.read(rows(), draft, time.monotonic()+1)
@@ -109,6 +110,7 @@ class StreamTest(unittest.TestCase):
         response.getheader = lambda *args: "text/event-stream; charset=utf-8"
         conn.getresponse.return_value = response
         server = inference._Studio("fiction", "test", "test", 1, 16000, False, False, seen=time.monotonic())
+        self.enterContext(patch.object(inference.studio, "loaded", return_value=[{"id": "test", "key": server.model}]))
         with patch.object(inference, "_server", server), patch.object(streaming.http.client, "HTTPConnection", return_value=conn):
             runtime.Runtime.think(None, sock, json.dumps([17, "reply", dict(name="Leo", agency=2, channel="Room")]))
         early, final = [json.loads(call.args[0]) for call in sock.send.call_args_list]
@@ -120,6 +122,7 @@ class StreamTest(unittest.TestCase):
 
     def test_explicit_stream_rejection_can_use_ordinary_json(self):
         server = inference._Studio("fiction", "test", "test", 1, 16000, False, False, seen=time.monotonic())
+        self.enterContext(patch.object(inference.studio, "loaded", return_value=[{"id": "test", "key": server.model}]))
         conn = Mock()
         conn.getresponse.return_value.status = 400
         conn.getresponse.return_value.read.return_value = b"unsupported stream_options"

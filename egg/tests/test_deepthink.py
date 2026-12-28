@@ -110,6 +110,7 @@ class DeepThinkTests(unittest.TestCase):
 
     def test_lm_studio_thinking_flag_reaches_the_existing_loaded_model(self):
         server = deepthink.inference._Studio("maker/model", "loaded-id", "Loaded", 2, 24000, True, False)
+        self.enterContext(patch.object(deepthink.inference.studio, "loaded", return_value=[{"id": server.ident, "key": server.model}]))
         with patch.object(deepthink.inference.studio, "request", return_value={"choices": []}) as send:
             server.request("/v1/chat/completions", {
                 "_allow_thinking": True, "chat_template_kwargs": {"enable_thinking": True},

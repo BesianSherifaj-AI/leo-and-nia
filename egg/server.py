@@ -82,11 +82,11 @@ class Room(ThreadingHTTPServer):
         self.origin = f"http://{HOST}:{self.server_port}"
         inference.remember(self.data)
         kept = self._limits()
-        self.guard = Guard(kept.get("vram", vram), kept.get("ram", ram), self.pressure, self.relief)
+        self.guard = Guard(kept.get("vram", vram), kept.get("ram", ram), self.pressure)
         self.voice = Voice()
         self.audience = Audience(lambda kind, data: self.runtime.push(kind, data))
         self.audience.stage = self.stage = StageChat()
-        self.auto_model = "auto"
+        self.demo = False
         self.runtime = Runtime(self)
         self.computers = Computers(self.data)
         self.made = None
@@ -136,9 +136,8 @@ class Room(ThreadingHTTPServer):
         self.server_close()
 
     def mind(self, guard=None):
-        """The scripted demo runs only when the host picks it, or when there is no model on this PC."""
         now = inference.status(guard)
-        return {**now, "demo": not now["ready"] and (self.auto_model == "none" or not now["installed"])}
+        return {**now, "demo": self.demo and not now["ready"]}
 
     def status(self):
         return {**self.mind(self.guard), "memory": {k: v for k, v in self.guard.state.items()},
@@ -154,32 +153,17 @@ class Room(ThreadingHTTPServer):
         if now["device"] == "GPU" and state["gpu"] and state["gpu"]["used"] > self.guard.vram:
             if (inference.pinned() or {}).get("model") == now["model"] and state["gpu"]["used"] < state["gpu"]["total"] - .6:
                 return  # The host pinned this model. It only goes when the card is really full.
-            print("GPU memory is over the limit. Moving to a smaller model.", flush=True)
+            print("GPU memory is over the limit. Unloading the model.", flush=True)
             inference.stop()
-            time.sleep(1.5)
-            self.guard.sample()
-            inference.start("auto", self.guard)
         elif state["freeRam"] < 1.2 or state["ram"] > self.guard.ram:
             print("System memory is almost full. " + ("The model is unloaded and the residents rest." if now["ready"] else "No model of the Egg is loaded."), flush=True)
             inference.stop()
         self.runtime.push("model", self.mind())
 
-    def relief(self, state):
-        """Return to a better model after ten calm minutes, if the user left it on automatic."""
-        if self.auto_model != "auto":
-            return
-        rows, now = inference.choices(self.guard), inference.status()
-        if now["ready"] and (now["engine"] == "studio" or inference.pinned()):
-            return
-        best = next((r["id"] for r in rows if r["ok"]), None)
-        if best and best != f"{now['model']}:{now['device']}":
-            inference.start("auto", self.guard)
-            self.runtime.push("model", self.mind())
-
     def start_model(self, want):
-        self.auto_model = want
         try:
-            inference.start(want, self.guard)
+            if inference.start(want, self.guard)["ready"]:
+                self.demo = False
         finally:
             self.runtime.push("model", self.mind())
         return self.status()
@@ -419,7 +403,7 @@ def connect_chat(room, data):
 
 
 def pin_model(room, data):
-    """Keep the model that runs now for every later start, or forget it."""
+    """Remember a manual selection, or forget it."""
     now = inference.status(room.guard)
     if data.get("on") and not now["current"]:
         raise ValueError("Load a model first, then pin it.")
@@ -489,9 +473,9 @@ API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d)
 HOST_API = {"status": lambda room, d: room.status(), "blackbox-view": blackbox_view,
              "blackbox-diagnose": blackbox_diagnose, "blackbox-timeline": blackbox_timeline,
              "blackbox-report": blackbox_report, "voice-preview": preview_voice,
-             "model": lambda room, d: room.start_model(d["choice"] if isinstance(d.get("choice"), dict) else str(d.get("model") or "auto")),
+             "model": lambda room, d: room.start_model(d.get("choice", d.get("model"))),
             "voice-install": lambda room, d: room.voice.setup(str(d.get("token") or "")),
-            "unload": lambda room, d: (setattr(room, "auto_model", "none"), inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
+            "unload": lambda room, d: (inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
             "stage": lambda room, d: room.stage.command(d),
             "chat": connect_chat, "try": try_message, "shelf": lambda room, d: inference.shelf(bool(d.get("fresh"))),
             "listen": None, "listen-live": None, "listening": lambda room, d: listen.warm(d.get("live") is True), "pin": pin_model, "limits": lambda room, d: room.limit(d["vram"], d["ram"])}
@@ -514,7 +498,7 @@ def main():
     parser = argparse.ArgumentParser(description="Leo & Nia, live in the Egg.")
     parser.add_argument("--port", type=int, default=18960)
     parser.add_argument("--data", default=str(ROOT / "data"), help="folder for the save, backups and window profile")
-    parser.add_argument("--model", default="auto", help='"auto" (your pinned model), "none", or a tier such as 9B:GPU, 2B:GPU, 2B:CPU')
+    parser.add_argument("--model", default="manual", help='Models load only from Mind. "none" explicitly runs the scripted demo.')
     parser.add_argument("--vram", type=float, default=22, help="limit for total GPU memory in GB")
     parser.add_argument("--ram", type=float, default=40, help="limit for this app's own memory in GB")
     parser.add_argument("--no-window", action="store_true", help="do not open the studio window")
@@ -533,6 +517,9 @@ def main():
         except (OSError, ValueError, KeyError):
             print(f"Port {args.port} is in use by another program. Try --port 18961.")
             return 1
+    room.demo = args.model == "none"
+    if args.model not in ("manual", "none"):
+        print("Startup model selection ignored. Choose a model in Mind and click Load this model.", flush=True)
     session.write_text(json.dumps({"studio": room.studio_url}), encoding="utf-8")
     threading.Thread(target=room.serve_forever, daemon=True).start()
     room.runtime.start()
@@ -541,15 +528,6 @@ def main():
           f"\n\n  Budget: {args.vram:g} GB total GPU memory, {args.ram:g} GB app memory. Everything stays on this PC.\n  You can close the studio while the show runs. Start again to reopen it.\n  Press Ctrl+C here to save and stop.\n", flush=True)
     window = None if args.no_window else open_window(room.studio_url, data)
 
-    def load_model():
-        try:
-            print(room.start_model(args.model)["detail"], flush=True)
-        except (ValueError, OSError, RuntimeError) as exc:
-            print(exc, flush=True)
-    if args.model != "none":
-        threading.Thread(target=load_model, daemon=True).start()
-    else:
-        room.auto_model = "none"
     try:
         while not room.done.wait(.5):
             pass

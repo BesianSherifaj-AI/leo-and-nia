@@ -166,18 +166,27 @@ class _Studio:
     engine: str = "studio"
     quiet: bool = True
     seen: float = 0.0
+    detached: bool = False
+
+    def _loaded(self):
+        if self.detached:
+            return False
+        rows = studio.loaded(strict=True)
+        if rows is None or self.detached:
+            return False
+        if not any(m["id"] == self.ident and m["key"] == self.model for m in rows):
+            self.detached = True
+            return False
+        self.seen = time.monotonic()
+        return True
 
     def alive(self):
-        # Asking LM Studio costs a moment, so a recent answer counts as well.
-        if time.monotonic() - self.seen > 20:
-            rows = studio.loaded()
-            if rows is None:
-                self.seen = time.monotonic() - 12  # Busy, not gone. Ask again soon.
-                return True
-            if not any(m["id"] == self.ident for m in rows):
-                return False
-            self.seen = time.monotonic()
-        return True
+        # A cached answer is for display only. Never use it to authorize a POST.
+        return not self.detached and ((self.seen > 0 and time.monotonic() - self.seen < 20) or self._loaded())
+
+    def _require_loaded(self):
+        if not self._loaded():
+            raise RuntimeError("Cannot confirm the selected LM Studio instance is loaded. Check Mind.")
 
     def request(self, path, payload=None, timeout=1, draft=None):
         payload = {**payload, "model": self.ident}
@@ -190,11 +199,13 @@ class _Studio:
             payload["reasoning_effort"] = "none"
         def send():
             if draft and payload.get("stream"):
+                self._require_loaded()
                 result = streaming.post(studio.HOST, studio.PORT, path, payload, timeout, draft)
                 if result is not None:
                     return result
                 payload["stream"] = False
                 payload.pop("stream_options", None)
+            self._require_loaded()
             return studio.request(path, payload, timeout)
 
         try:
@@ -210,6 +221,9 @@ class _Studio:
         return answer
 
     def close(self):
+        if self.detached:
+            return
+        self.detached = True
         if self.ours:
             studio.unload(self.ident)
 
@@ -488,8 +502,7 @@ def _shares(key, slots, guard):
 
 
 def start(want, guard, slots=None):
-    """Load "auto", a tier such as "9B:GPU", or a choice {engine, model, slots, share, gpu, pin}.
-    Never exceeds the guard's limit."""
+    """Only an explicit model or tier may load. A saved preference is never a request."""
     global _server, _detail
     with _control:
         if isinstance(want, dict):
@@ -498,6 +511,11 @@ def start(want, guard, slots=None):
                 if _server and _server.pin:
                     _server.pin["fastThinking"] = _fast_thinking
                 return status(guard)
+            model = want.get("model")
+            if not isinstance(model, str) or not model.strip() or model.strip().lower() == "auto":
+                raise ValueError("Choose a specific model in Mind.")
+            if want.get("engine", "studio") not in ("studio", "private"):
+                raise ValueError("Unknown local engine.")
             try:
                 _open(want, guard)
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -507,53 +525,30 @@ def start(want, guard, slots=None):
             if want.get("pin"):
                 pin(_server.pin)
             return status(guard)
-        if want == "auto":
-            # First the pinned model, then whatever the host already runs in LM Studio.
-            for wait in (1, 3, 0):
-                live = studio.loaded()
-                if live is not None or borrowed():
-                    break
-                time.sleep(wait)
-            if live is None:
-                # Never a second model beside one that LM Studio may still hold.
-                if not borrowed():
-                    _detail = "LM Studio is busy and did not answer. The next try comes by itself."
-                return status(guard)
-            for choice in filter(None, [pinned(), next(({"engine": "studio", "model": m["id"]} for m in live if not m["ours"]), None)]):
-                try:
-                    _open(choice, guard)
-                    guard.sample()
-                    return status(guard)
-                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-                    _detail = str(exc)[:200]
-        rows = choices(guard)
-        plan = [r for r in rows if r["ok"]] if want == "auto" else [r for r in rows if r["id"] == want]
-        if not plan:
-            _detail = ("No model fits the memory budget right now. They rest until there is room." if rows
-                       else "Pick a model from LM Studio in the Mind menu. Until then the scripted demo is running.")
-            if want != "auto":
-                raise ValueError(_detail)
-            return status(guard)
-        if want != "auto" and not plan[0]["ok"]:
-            raise ValueError(plan[0]["label"] + " needs about %.1f GB more than the budget allows." % plan[0]["need"])
+        if not isinstance(want, str) or want in ("auto", ""):
+            raise ValueError("Choose a specific model in Mind.")
+        row = next((r for r in choices(guard) if r["id"] == want), None)
+        if not row:
+            raise ValueError("That model is unavailable. Choose a model in Mind.")
+        if not row["ok"]:
+            raise ValueError(row["label"] + " needs about %.1f GB more than the budget allows." % row["need"])
         if _server and _server.device == "GPU":
             stop()
             time.sleep(1.2)  # Its memory is free a moment later.
             guard.sample()
         stop()
-        tries = [(row, share) for row in plan for share in ([8192] if row["id"].endswith(":CPU") else _shares(row["id"].split(":")[0], slots or 4, guard))]
-        for row, share in tries:
-            key, device = row["id"].split(":")
-            _detail = "Loading " + row["label"] + "…"
-            try:
-                _server = _launch(key, device == "GPU", slots=2 if device == "CPU" else slots or 4, share=share)
-                _server.pin = {"engine": "private", "model": next((m["key"] for m in studio.catalog() if m["file"] and Path(m["file"]) == _files[key][0]), row["id"]),
-                               "slots": _server.slots, "share": _server.context // _server.slots, "gpu": "max" if device == "GPU" else "off"}
-                _detail = row["label"] + f" · private and local · {_server.slots} minds at once"
-                guard.sample()
-                return status(guard)
-            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-                _detail = f"Could not start {row['label']} ({exc})"
+        key, device = row["id"].split(":")
+        share = 8192 if device == "CPU" else _shares(key, slots or 4, guard)[0]
+        _detail = "Loading " + row["label"] + "…"
+        try:
+            _server = _launch(key, device == "GPU", slots=2 if device == "CPU" else slots or 4, share=share)
+            _server.pin = {"engine": "private", "model": next((m["key"] for m in studio.catalog() if m["file"] and Path(m["file"]) == _files[key][0]), row["id"]),
+                           "slots": _server.slots, "share": _server.context // _server.slots, "gpu": "max" if device == "GPU" else "off"}
+            _detail = row["label"] + f" · private and local · {_server.slots} minds at once"
+            guard.sample()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            _detail = f"Could not start {row['label']} ({exc})"
+            raise ValueError(_detail) from exc
         return status(guard)
 
 

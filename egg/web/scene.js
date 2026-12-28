@@ -779,7 +779,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         avatar.root.visible=avatar.tag.visible=true;
         avatar.root.userData.skipPose=real&&bodies?.ready(name)&&!probe;
         avatar.update(p,mouth,avatar.root.userData.skipPose);
-        try{bodies?.update(name,p,avatar,{on:real,t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth})}
+        try{bodies?.update(name,p,avatar,{on:real,waiting:lifelike(s)&&dressing.has(name),t:clock.t,dt:clock.dt,alive:clock.alive,s,mouth})}
         catch(e){bodies?.drop(name);avatar.update(p,mouth,false);drawingError('Look '+name,e)}
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}

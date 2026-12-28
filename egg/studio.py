@@ -90,7 +90,7 @@ def find(key):
     return next((m for m in catalog() if m["key"] == key), None)
 
 
-def loaded():
+def loaded(*, strict=False):
     """What is in memory in LM Studio right now, whoever loaded it. None while it cannot say:
     on a busy PC its answer may come too late, and that never means that the host's model is gone."""
     late = False
@@ -103,6 +103,8 @@ def loaded():
         late = True
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
         pass  # Its server is off, or an older LM Studio. The command line tool knows as well.
+    if strict:
+        return None  # An inference POST needs confirmation from this HTTP server.
     try:
         rows = json.loads(run("ps", "--json", timeout=12)[1] or "[]")
         return [{"id": m.get("identifier") or m.get("modelKey"), "key": m.get("modelKey") or m.get("identifier"), "name": m.get("displayName") or m.get("modelKey"),

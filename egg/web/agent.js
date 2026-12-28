@@ -18,7 +18,7 @@ import {senses,feelIt,sightLine,eyePoint} from './senses.js'
 import {partFact} from './machineFacts.js'
 import {seenText,selfText,faceMemory} from './express.js'
 import {outfits} from './cast.js'
-import {wardrobeView,wardrobeAction} from './garmentState.js'
+import {wardrobeView,wardrobeAction,outfitRefusal} from './garmentState.js'
 import {hairHelp} from './hair-choice.js'
 import {hairJob} from './hair-mirror.js'
 import {clockStamp,dateText,season,skyText,moment} from './clock.js'
@@ -455,6 +455,10 @@ export function compile(s,n,step){
       return {text:'wardrobe',wardrobe:step.command||'look',ops:[]}
     case 'wear':
       if(['style','hair','roots'].some(key=>Object.hasOwn(step,key)))return hairJob(s,n,step,up,job)
+      if(outfits.includes(step.outfit)&&s.cast?.[n]?.look){
+        const reason=outfitRefusal(n,s.cast[n].look,step.outfit)
+        if(reason)return {text:'change outfit',ops:[],bad:true,result:reason}
+      }
       return outfits.includes(step.outfit)&&s.cast?.[n]?.look
       ?{text:'change outfit',wear:step.outfit,ops:[],result:'Wearing '+step.outfit}
       :{text:'change outfit',ops:[],bad:true,result:'Unavailable outfit. Choices: '+outfits.join(', ')}
@@ -530,9 +534,14 @@ function work(s,n,a,k){
   if(j.mirror)s.cast[n].rackOpen=true
   if(j.wardrobe){const r=wardrobeAction(s,n,j.wardrobe);j.bad=!r.ok;j.result=r.text}
   if(j.wear&&outfits.includes(j.wear)){
+    j.tool??='wear'
     const c=s.cast[n]
-    c.look={...c.look,outfit:j.wear,wear:null}
-    s.castRev=(s.castRev||0)+1
+    const reason=outfitRefusal(n,c.look,j.wear)
+    if(reason){j.bad=true;j.result=reason}
+    else{
+      c.look={...c.look,outfit:j.wear,wear:null}
+      s.castRev=(s.castRev||0)+1
+    }
   }
   if(!j.ops.length){a.job=j;settle(a,{ok:!j.bad,result:j.result||'done'});return k.wait(.2)}
   if(j.endless)a.endless=true
