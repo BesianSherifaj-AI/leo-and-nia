@@ -15,7 +15,7 @@ import {createSceneAsync} from './scene.js'
 import {people} from './picture-entry.js'
 import {curtain} from './curtain.js'
 import {createDirector,lensOf} from './director.js'
-import {protectedAreas,fov} from './framing.js'
+import {protectedAreas,tagAreas,fov} from './framing.js'
 import {createSound} from './sound.js'
 import {createFloor} from './voicefloor.js'
 import {nowPlaying} from './stagebeat.js'
@@ -392,6 +392,8 @@ function placeOverlay(s,now){
     const frame=$('world').getBoundingClientRect(),r=$('edgeSpeech').getBoundingClientRect()
     used.push([(r.left-frame.left)/w,(r.top-frame.top)/h,(r.right-frame.left)/w,(r.bottom-frame.top)/h])
   }
+  // A name above a head is not covered by a panel either.
+  used.push(...tagAreas(scene.tags?.(),scene.project,w/h))
   if(upright){
     const frame=$('world').getBoundingClientRect()
     for(const id of ['place','cast','alert']){
