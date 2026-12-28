@@ -1,0 +1,123 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from '../web/vendor/three.module.min.js'
+import {needsFloat,asFloat,floatInputs,inputGate} from '../web/picture-inputs.js'
+import {createPreparation} from '../web/picture-prepare.js'
+
+const body=()=>{
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.BufferAttribute(new Float32Array(9),3))
+  g.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array([0,1,2,65535,7,7,7,7,300,0,0,0]),4))
+  g.setAttribute('skinWeight',new T.BufferAttribute(new Uint16Array(12),4,true))
+  return g
+}
+
+test('only plain bytes and shorts that feed a float input are replaced',()=>{
+  const attr=(array,size=1,normalized=false)=>new T.BufferAttribute(array,size,normalized)
+  for(const A of [Uint8Array,Int8Array,Uint16Array,Int16Array,Uint8ClampedArray])assert.equal(needsFloat(attr(new A(4))),true,A.name)
+  assert.equal(needsFloat(attr(new Float32Array(4))),false)
+  assert.equal(needsFloat(attr(new Uint8Array(4),4,true)),false,'colours keep their bytes')
+  assert.equal(needsFloat(attr(new Uint32Array(4))),false,'Three hands these over as integers')
+  assert.equal(needsFloat(attr(new Int32Array(4))),false)
+  const whole=attr(new Uint16Array(4));whole.gpuType=T.IntType
+  assert.equal(needsFloat(whole),false,'a true integer input')
+  const mixed=new T.InterleavedBufferAttribute(new T.InterleavedBuffer(new Uint8Array(8),4),2,0)
+  assert.equal(needsFloat(mixed),false)
+  for(const nothing of [null,undefined,{}])assert.equal(needsFloat(nothing),false)
+})
+
+test('every value, the layout and the kind of attribute survive',()=>{
+  const all=new Uint16Array(65536).map((_,i)=>i)
+  const a=new T.BufferAttribute(all,4);a.name='bones';a.usage=T.DynamicDrawUsage
+  const b=asFloat(a)
+  assert.ok(b.array instanceof Float32Array)
+  assert.equal(b.count,a.count);assert.equal(b.itemSize,4);assert.equal(b.normalized,false)
+  assert.equal(b.name,'bones');assert.equal(b.usage,T.DynamicDrawUsage)
+  for(let i=0;i<all.length;i++)if(b.array[i]!==i)assert.fail('value '+i)
+  const signed=asFloat(new T.BufferAttribute(new Int16Array([-32768,-1,0,32767]),1))
+  assert.deepEqual([...signed.array],[-32768,-1,0,32767])
+  // Hair hands over a window into one shared array, once per strand.
+  const shared=new Uint8Array([9,9,9,9,1,2,3,4,5,6,7,8])
+  const fibre=new T.InstancedBufferAttribute(shared.subarray(4),4,false,2)
+  const f=asFloat(fibre)
+  assert.ok(f.isInstancedBufferAttribute);assert.equal(f.meshPerAttribute,2)
+  assert.deepEqual([...f.array],[1,2,3,4,5,6,7,8])
+  assert.equal(shared[4],1,'the source stays as it was')
+  let called=0
+  const told=new T.BufferAttribute(new Uint8Array(4),1).onUpload(()=>called++)
+  asFloat(told).onUploadCallback()
+  assert.equal(called,1)
+})
+
+test('a geometry is changed once, counted, and a draw-only view sees the same data',()=>{
+  const g=body(),view=Object.create(g),count={bytes:0}
+  const weights=g.attributes.skinWeight,place=g.attributes.position
+  assert.equal(floatInputs(g,count),1)
+  assert.ok(g.attributes.skinIndex.array instanceof Float32Array)
+  assert.deepEqual([...g.attributes.skinIndex.array],[0,1,2,65535,7,7,7,7,300,0,0,0])
+  assert.equal(g.attributes.skinWeight,weights);assert.equal(g.attributes.position,place)
+  assert.equal(view.attributes.skinIndex,g.attributes.skinIndex)
+  assert.equal(count.bytes,24)
+  assert.equal(floatInputs(g,count),0);assert.equal(floatInputs(view,count),0)
+  assert.equal(count.bytes,24)
+  for(const nothing of [null,undefined,{},{attributes:{}}])assert.equal(floatInputs(nothing),0)
+})
+
+test('the draw gate asks once per geometry and again after its attributes were swapped',()=>{
+  const count={bytes:0},changed=inputGate(count),g=body(),plain=new T.BoxGeometry()
+  assert.equal(changed(g),true);assert.equal(changed(g),false)
+  assert.equal(changed(plain),false);assert.equal(changed(plain),false)
+  g.attributes={...g.attributes,skinIndex:new T.BufferAttribute(new Uint8Array(12),4)}
+  assert.equal(changed(g),true);assert.equal(changed(g),false)
+  assert.equal(count.bytes,24+36)
+})
+
+function fake(){
+  const compiled=[],drawn=[]
+  const ctx={isContextLost:()=>true,createProgram(){},shaderSource(){}}
+  const gl={getContext:()=>ctx,getRenderTarget:()=>null,setRenderTarget(){},
+    extensions:{has:()=>true},info:{programs:[]},properties:{get:()=>({})},shadowMap:{enabled:true},
+    compile(group){for(const o of group.children)compiled.push(o.geometry.attributes.skinIndex?.array.constructor.name);return new Set()},
+    initTexture(){},render(){},renderBufferDirect(cam,scene,geometry){drawn.push(geometry)}}
+  return {gl,compiled,drawn}
+}
+
+test('preparation hands floats to the first link, in view and at idle, also without a context',async()=>{
+  const {gl,compiled}=fake(),scene=new T.Scene()
+  const near=new T.Mesh(body()),far=new T.Mesh(body())
+  far.visible=false;scene.add(near,far)
+  const prep=createPreparation(gl,{scene,prepareObject(){}},{passes:[]})
+  try{
+    prep.cover(true)
+    await prep.prepare(scene,true)
+    assert.deepEqual(compiled,['Float32Array'])
+    assert.ok(far.geometry.attributes.skinIndex.array instanceof Uint16Array,'nothing out of view is touched early')
+    prep.cover(false)
+    for(let i=0;i<50&&compiled.length<2;i++)await new Promise(r=>setTimeout(r,5))
+    assert.deepEqual(compiled,['Float32Array','Float32Array'])
+    assert.equal(prep.info().floatBytes,48)
+  }finally{prep.dispose()}
+})
+
+test('a geometry first met in a draw waits one picture, except for a photograph',()=>{
+  const {gl,drawn}=fake(),scene=new T.Scene(),other=new T.Scene(),camera=new T.PerspectiveCamera()
+  const direct=gl.renderBufferDirect
+  const prep=createPreparation(gl,{scene},{passes:[]})
+  try{
+    const mesh=new T.Mesh(body()),g=mesh.geometry,old=g.attributes.skinIndex
+    gl.renderBufferDirect(camera,other,g,mesh.material,mesh,null)
+    assert.equal(drawn.length,0,'the new data is not uploaded yet')
+    assert.notEqual(g.attributes.skinIndex,old)
+    gl.renderBufferDirect(camera,other,g,mesh.material,mesh,null)
+    assert.deepEqual(drawn,[g])
+    const plain=new T.Mesh(new T.BoxGeometry())
+    gl.renderBufferDirect(camera,other,plain.geometry,plain.material,plain,null)
+    assert.equal(drawn.length,2,'ordinary geometry never waits')
+    // A photograph must be whole: it draws the data as it is.
+    const late=new T.Mesh(body()),shorts=late.geometry.attributes.skinIndex
+    prep.initial(scene,camera,{width:8,height:8})
+    gl.renderBufferDirect(camera,other,late.geometry,late.material,late,null)
+    assert.equal(drawn.length,3);assert.equal(late.geometry.attributes.skinIndex,shorts)
+  }finally{prep.dispose()}
+  assert.equal(gl.renderBufferDirect,direct)
+})
