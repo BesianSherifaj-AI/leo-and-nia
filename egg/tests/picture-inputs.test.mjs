@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from '../web/vendor/three.module.min.js'
-import {needsFloat,asFloat,floatInputs,inputGate} from '../web/picture-inputs.js'
+import {needsFloat,asFloat,floatInputs,inputGate,awaitsUpload} from '../web/picture-inputs.js'
 import {createPreparation} from '../web/picture-prepare.js'
 
 const body=()=>{
@@ -65,10 +65,11 @@ test('a geometry is changed once, counted, and a draw-only view sees the same da
 
 test('the draw gate asks once per geometry and again after its attributes were swapped',()=>{
   const count={bytes:0},changed=inputGate(count),g=body(),plain=new T.BoxGeometry()
-  assert.equal(changed(g),true);assert.equal(changed(g),false)
+  const upload=()=>g.attributes.skinIndex.onUploadCallback()
+  assert.equal(changed(g),true);upload();assert.equal(changed(g),false)
   assert.equal(changed(plain),false);assert.equal(changed(plain),false)
   g.attributes={...g.attributes,skinIndex:new T.BufferAttribute(new Uint8Array(12),4)}
-  assert.equal(changed(g),true);assert.equal(changed(g),false)
+  assert.equal(changed(g),true);upload();assert.equal(changed(g),false)
   assert.equal(count.bytes,24+36)
 })
 
@@ -81,6 +82,44 @@ function fake(){
     initTexture(){},render(){},renderBufferDirect(cam,scene,geometry){drawn.push(geometry)}}
   return {gl,compiled,drawn}
 }
+
+test('Three\'s own short and byte attributes become floats too, and only once',()=>{
+  const g=new T.BufferGeometry()
+  g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,1,2,65535],4))
+  g.setAttribute('row',new T.Uint8BufferAttribute([7,8,9,10],1))
+  assert.equal(floatInputs(g),2)
+  assert.ok(g.attributes.skinIndex.array instanceof Float32Array)
+  assert.deepEqual([...g.attributes.skinIndex.array],[0,1,2,65535])
+  assert.deepEqual([...g.attributes.row.array],[7,8,9,10])
+  assert.equal(floatInputs(g),0,'a second look finds nothing to do')
+})
+
+test('a draw waits until the graphics card has the replaced data',()=>{
+  const g=body(),gate=inputGate()
+  assert.equal(awaitsUpload(g),false,'nothing was replaced yet')
+  assert.equal(gate(g),true)
+  assert.equal(gate(g),true,'the same picture draws the geometry again for the shadow')
+  let told=0
+  const fresh=body(),first=fresh.attributes.skinIndex.onUpload(()=>told++)
+  floatInputs(fresh)
+  assert.notEqual(fresh.attributes.skinIndex,first)
+  assert.equal(awaitsUpload(fresh),true,'data replaced during preparation is waited for as well')
+  fresh.attributes.skinIndex.onUploadCallback()
+  assert.equal(told,1,'whoever asked to hear of the upload still does')
+  assert.equal(awaitsUpload(fresh),false)
+  g.attributes.skinIndex.onUploadCallback()
+  assert.equal(gate(g),false)
+  // Somebody puts other data in its place: the old replacement will never be uploaded.
+  const swapped=body();floatInputs(swapped)
+  swapped.setAttribute('skinIndex',new T.BufferAttribute(new Float32Array(12),4))
+  assert.equal(awaitsUpload(swapped),false)
+  // An upload that never comes does not hide a thing for ever.
+  const stuck=body();floatInputs(stuck)
+  let waits=0
+  while(awaitsUpload(stuck)&&waits<100)waits++
+  assert.equal(waits,8)
+  assert.equal(awaitsUpload(stuck),false)
+})
 
 test('preparation hands floats to the first link, in view and at idle, also without a context',async()=>{
   const {gl,compiled}=fake(),scene=new T.Scene()
@@ -108,6 +147,10 @@ test('a geometry first met in a draw waits one picture, except for a photograph'
     gl.renderBufferDirect(camera,other,g,mesh.material,mesh,null)
     assert.equal(drawn.length,0,'the new data is not uploaded yet')
     assert.notEqual(g.attributes.skinIndex,old)
+    // The shadow and the picture draw the same geometry in one frame. Three uploads between frames.
+    gl.renderBufferDirect(camera,other,g,mesh.material,mesh,null)
+    assert.equal(drawn.length,0,'a second draw before the upload waits as well')
+    g.attributes.skinIndex.onUploadCallback()
     gl.renderBufferDirect(camera,other,g,mesh.material,mesh,null)
     assert.deepEqual(drawn,[g])
     const plain=new T.Mesh(new T.BoxGeometry())

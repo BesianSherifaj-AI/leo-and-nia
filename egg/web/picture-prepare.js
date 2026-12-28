@@ -402,7 +402,7 @@ export function createPreparation(gl,light,post,eyes=false){
     return true
   }
   gl.renderBufferDirect=function(cam,scene,geometry,m,o,group){
-    // Data that was replaced just now is uploaded with the next picture. Drawing before that would leave the input unbound.
+    // Replaced data is uploaded when Three next looks at the geometry. Drawing before that would leave the input unbound for good.
     if(!force&&changedInputs(geometry))return
     if(buffersOnly||!force&&!uploading&&(mounting.has(o)||waiting.has(o)))return
     const wait=!force&&!uploading&&(failed.get(o)||0)<3
