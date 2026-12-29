@@ -54,7 +54,9 @@ def restrict_engine(context, origin, ws_url):
         if route.url in (ws_url, ws_url + "/"):
             route.connect_to_server()
         else:
-            route.close(code=4003, reason="Only the room socket is allowed")
+            # Playwright 1.62 runs this callback on its dispatcher. Calling
+            # sync close here deadlocks it. Return the coroutine it awaits.
+            return route._impl_obj.close(code=4003, reason="Only the room socket is allowed")
 
     context.route("**/*", request)
     context.route_web_socket("**/*", websocket)

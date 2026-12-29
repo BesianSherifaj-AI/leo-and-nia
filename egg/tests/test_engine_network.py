@@ -48,8 +48,11 @@ class EngineNetwork(unittest.TestCase):
                     "ws://example.invalid/", "wss://127.0.0.1:49231/", HTTP + "/"):
             with self.subTest(url=url):
                 route = Mock(url=url)
-                self.websocket(route)
-                route.close.assert_called_once()
+                pending = route._impl_obj.close.return_value
+                self.assertIs(self.websocket(route), pending)
+                route._impl_obj.close.assert_called_once_with(
+                    code=4003, reason="Only the room socket is allowed")
+                route.close.assert_not_called()
                 route.connect_to_server.assert_not_called()
 
     def test_fallback_keeps_policy_and_hardware(self):
