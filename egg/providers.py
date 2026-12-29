@@ -261,6 +261,22 @@ def local_models():
             and type(m.vision) is bool and isinstance(m.instanceReference, str) and m.instanceReference.strip()]
 
 
+def required_first(schema):
+    """Order Vast decoder keys without dropping any optional controls or changing validation."""
+    def ordered(branch):
+        fields = branch.get("properties", {})
+        required = branch.get("required", ())
+        if not required:
+            return branch
+        # Put activity parameters next to their selector, ahead of optional prose.
+        params = [k for k in ("target", "screen") if "do" in required and k in fields]
+        return {**branch, "properties": {k: fields[k] for k in (*required, *params, *fields)}}
+
+    if "anyOf" in schema:
+        return {**schema, "anyOf": [ordered(b) for b in schema["anyOf"]]}
+    return ordered(schema)
+
+
 def short_choice(schema):
     """Keep each native activity and its dependent fields in one alternative."""
     def obj(required, props):
@@ -497,6 +513,8 @@ class Router:
                 raise DecisionError("invalid")
             if turn.kind == "choose":
                 rule = short_choice(schema)
+            if turn.kind in ("act", "hear", "choose"):
+                rule = required_first(rule)
             # Correct Egg's local-only identity before the exact-byte transfer check.
             head = messages[0]
             if head["role"] == "system" and isinstance(head["content"], str):
@@ -508,10 +526,24 @@ class Router:
                     text = mind.choice_guide(text, nested=bool(activity))
                     if activity and any("targetIndex" in b["properties"] for b in activity["anyOf"]):
                         text += " Where offered, targetIndex counts from 1 in that activity’s target list."
-                elif turn.kind == "act":
-                    text += (f"\nReturn one brief JSON object within {tokens} tokens. "
-                             "For a body decision include steps and then. Keep steps short. "
-                             "Omit unused fields. Other offered forms remain available.")
+                elif turn.kind in ("hear", "act"):
+                    text += (f"\nReturn one short, complete JSON object within {tokens} tokens. "
+                             "Omit unused fields. All offered forms remain available. "
+                             "Avoid repeating recent speech or promising action. Keep private details private. ")
+                    if turn.kind == "hear":
+                        fields = schema.get("properties", {})
+                        if any(b.get("required") == ["answer"] for b in schema.get("anyOf", [])):
+                            text += "For a direct question, put your own brief words in answer. "
+                        elif "reply" in fields:
+                            text += "For a direct question use kind talk with a brief reply. "
+                        if "order" in fields.get("kind", {}).get("enum", []):
+                            text += "For Order work use kind order with steps and finished."
+                        else:
+                            text += "For Ask work you accept use kind yes with steps and finished."
+                    else:
+                        text += ("For a body decision include steps and then. Prefer one concrete next step "
+                                 "when useful. Use keep going if you need its result. Answer direct questions, "
+                                 "report actual results or ask a necessary question briefly.")
                 elif turn.kind == "asked":
                     answers = schema.get("properties", {}).get("answer", {}).get("enum")
                     if answers:
@@ -519,6 +551,9 @@ class Router:
                                  "For a decision use answer with one exact string from "
                                  + json.dumps(answers) + ". Speech in say is optional. "
                                  "You may instead use another offered form. Omit unused fields.")
+                if turn.kind in ("act", "hear", "choose"):
+                    text += (" Put required keys first. Close the object as soon as your choice is complete. "
+                             "Skip optional commentary, notes and plans unless needed. Use compact JSON.")
                 messages = [{**head, "content": text}, *messages[1:]]
         elif turn.kind == "choose":
             tokens = 512

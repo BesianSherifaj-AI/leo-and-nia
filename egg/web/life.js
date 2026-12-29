@@ -416,9 +416,19 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
   // Vast has one supervised request lane. Queue the work before reading
   // the clock, composing private context or taking a resident's picture.
   let remoteTail=Promise.resolve()
-  function background(n,key,job,use,fallback){
+  function reserveThought(){
+    if(model()?.provider!=='vast')return
+    // Submit runs inside a turn. Append synchronously, but never make
+    // that turn await its own successor. Cancellation preserves the prefix.
+    const ready=remoteTail.catch(()=>{})
+    let release
+    const held=new Promise(resolve=>{release=resolve})
+    remoteTail=ready.then(()=>held)
+    return {ready,release}
+  }
+  function background(n,key,job,use,fallback,invitation){
     if(thinking[n])return
-    const stamp=epoch[n],own=thinking[n]={key,at:s.time,realAt:Date.now()}
+    const stamp=epoch[n],own=thinking[n]={key,invitation,at:s.time,realAt:Date.now()}
     changed()
     const current=()=>stamp===epoch[n]&&thinking[n]===own&&s.minds[n]
     const run=async()=>{
@@ -477,7 +487,7 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
     return null
   }
   const deepThoughts=createDeepThoughts({s,model,canSee:(n,current)=>!!current?.ready&&current.sees!==false&&s.minds[n]?.vision!==false,
-    capture:thoughtPicture,
+    capture:thoughtPicture,reserve:reserveThought,
     send:async(n,request,image,timeout)=>{
       const m=s.minds[n],base=facts(n)
       const result=await brain('deepthink',{name:n,persona:base.persona,cast:base.cast,language:base.language,where:base.where,powerFacts:base.powerFacts,private:true,timeout:Math.max(.001,timeout/1000),
@@ -527,8 +537,31 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
     if(!ready()||thinking[n])return void (waiting[n]??=[]).push(t)
     dispatch(n,t)
   }
+  // Only self-chosen solo tasks can produce incidental movement commentary.
+  // A soft Ask also uses source=self, so negative flags alone are insufficient.
+  const soloTasks=new WeakSet(),lastAside=new WeakMap()
+  // Only the next ordinary free choice becomes eligible. Never queue a
+  // replacement turn, resume failed work or reuse a picture here.
+  const decisionFailures=new WeakMap()
+  function decisionRest(n,kind,reason,error){
+    const m=s.minds[n]
+    if(!error||model()?.provider!=='vast'||!['choose','act'].includes(kind)||
+      !['Incomplete model decision.','Invalid model decision.','Empty model decision.',
+        'Eye picture expired before inference.'].includes(reason))return 45
+    const now=monotonic(),prior=decisionFailures.get(m)
+    const seconds=prior&&now-prior.at<90?Math.min(45,prior.seconds*2):8
+    decisionFailures.set(m,{at:now,seconds,kind})
+    return seconds
+  }
+  // Only failures in a row lengthen the pause. A good act ends any streak. A good choice
+  // ends one of failed choices, but not one of acts that fail after every choice.
+  function decisionMade(m,kind){
+    if(kind==='act'||kind==='choose'&&decisionFailures.get(m)?.kind==='choose')decisionFailures.delete(m)
+  }
   function dispatch(n,t){
     const m=s.minds[n],{kind,data,channel,source,work,thread}=t
+    const previousAside=lastAside.get(m)
+    lastAside.delete(m)
     const valid=()=>s.minds[n]===m&&(!work||work===m.doing)&&(!t.valid||t.valid())&&(channel==='Room'||channel===n)
     if(!valid())return
     let c,started,opening='',part,complete=false,began
@@ -739,12 +772,16 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
       }
       if(work)abandon(n,work,reason,error)
       else t.end?.(reason,error)
-      if(kind==='choose')rest[n]=s.time+45
+      if(work||kind==='choose'){
+        const delay=decisionRest(n,kind,reason,error)
+        rest[n]=Math.max(rest[n]||0,s.time+delay)
+      }
     }
     background(n,kind,job,r=>{
       if(!valid())return
       if(r===postponed||!ready()||demo()){if(work)work.pending=false;else (waiting[n]??=[]).push(t);return}
       if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid decision')
+      if(!r.problem)decisionMade(m,kind)
       const longRequest=r.deepThink||(r.think&&typeof r.think==='object'?r.think:null)
       delete r.deepThink
       if(r.think&&typeof r.think==='object')delete r.think
@@ -818,6 +855,11 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
         if(work?.kind==='build'&&s.plot?.log)s.plot.log.push(receipt)
         c.feedback=receipt
       }
+      if(r.problem&&!r.cut){
+        if(mode==='pass')throw Error(r.problem)
+        issues.push(r.problem)
+        if(work)(work.log??=[]).push(r.problem)
+      }
       if(issues.length)m.error=issues.join(' ')
       // A full note page is no problem of the Egg. Only its owner hears that the note was not kept.
       if(unkept.length){if(work)(work.log??=[]).push(...unkept);else m.notice=unkept.join(' ')}
@@ -837,7 +879,10 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
           help:mode==='help'?plain_(r.text):undefined,feedback:r.cut?c.feedback:m.error||m.notice||c.feedback,unfinished:r.unfinished}
         if(mode==='recall')revisit.thoughtRecall=thoughtRecall(n)||'You have no longer thoughts saved.'
         // A note about a picture is not the picture. They hear what that turn did and did not do.
-        if(work&&mode==='attend'&&!r.cut&&!m.error&&unmade[kind])revisit.feedback='Only your private words were saved in that turn. '+unmade[kind]
+        if(work&&mode==='attend'&&!r.cut&&!m.error&&unmade[kind]){
+          const noteOnly=!r.say&&!r.express?.length&&r.edits?.some(e=>e.note)
+          revisit.feedback=(noteOnly?'Only your private words were saved in that turn. ':'')+unmade[kind]
+        }
         if(work){
           revisit.considered=true
           const room=kind==='line'&&roomFor(s,n)
@@ -862,6 +907,18 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
       else if(mode)end(mode)
       else if(t.use)t.use(r,c)
       let words=kind==='hear'&&!mode?r.reply:r.say
+      const aside=kind==='act'&&soloTasks.has(work)&&work===m.doing&&!work.row&&!work.under&&
+        !work.host&&!work.secret&&!work.ask&&!work.with&&!work.from&&!work.must&&
+        channel==='Room'&&source==='self'&&!t.viewer&&!thread&&!mode&&!opening&&!demo()&&
+        !roomFor(s,n)&&!s.plot?.asking&&!together.needsWords(n)&&!r.talk&&!r.tone?.length&&
+        !r.express?.some(q=>q.at!=='start')&&!others(s,n).some(k=>connected(s,n,k))&&
+        r.steps?.length&&r.steps.every(step=>!step.timing&&['turn','walk'].includes(step.do))&&
+        typeof words==='string'&&words===plain_(words)&&words.length>=40
+      // Consume only the identical, adjacent aside. Preserve the checked steps
+      // and expression cues. Record speech only when it actually goes to chat.
+      if(aside&&previousAside?.work===work&&previousAside.row===s.chat.at(-1)&&
+         previousAside.row.text===words&&previousAside.epoch===epoch[n]&&previousAside.generation===generation)
+        words=''
       if(work)voicedAtWork(work,words,r)
       if(opening){
         if(!words?.startsWith(opening)){m.error='The final speech differed from the opening. Only the opening was sent.';return}
@@ -878,7 +935,12 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
         }
       }
       deliver(n,channel,words,r,t.viewer)
-    },e=>{if(valid()){if(kind==='togetherReply')t.answer(undefined,monotonic()-began);else end(e.message,true)}})
+      if(aside){
+        const row=s.chat.at(-1)
+        if(row?.channel==='Room'&&row.from===n&&row.text===r.say)
+          lastAside.set(m,{work,row,epoch:epoch[n],generation})
+      }
+    },e=>{if(valid()){if(kind==='togetherReply')t.answer(undefined,monotonic()-began);else end(e.message,true)}},kind==='asked'?t.original:undefined)
   }
   // Words spoken during work are a result of the order they belong to, like any step.
   // Its next question lists them. Nobody answers twice for lack of that line, and no
@@ -1061,6 +1123,9 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
     const goal=take(n)
     if(goal)return start(n,goal)
     if(!thread&&(s.time<(rest[n]||0)||!s.settings.auto||!s.minds[n].initiative))return
+    // Simulation time can advance faster than the provider's pause.
+    const failure=decisionFailures.get(s.minds[n])
+    if(!thread&&failure&&!demo()&&model()?.provider==='vast'&&monotonic()-failure.at<failure.seconds)return
     if(demo())return start(n,autopilot(n))
     const m=s.minds[n],data={}
     let can,old,open_,putDown,options,list
@@ -1095,7 +1160,8 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
       const goal=goalFor(kind,idea,{data:args,...(accepted?{ask:wish.user,request:wish.id}:{})})
       if(accepted)drop(wish.id)
       if(catalog[kind].duo)return pair(n,goal)
-      start(n,goal)
+      const started=start(n,goal)
+      if(started&&kind==='task'&&!accepted&&!args.with)soloTasks.add(started)
       if(args.with&&m.doing&&shared.has(kind))invite(n,args.with,kind,idea)
     },{thread,prepare,original:{},valid:()=>!m.doing&&!m.pair&&!m.tasks.some(q=>q.must&&!q.manual&&ripe(q)&&(!q.goal||q.state||!clash(n,q.goal.kind,q.goal.idea)))})
   }
@@ -1337,9 +1403,10 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
       suspend(n);row.manual=true;row.result=reason
     }else{
       while(m.doing)finishDoing(s,n,false)
+      if(nested(m.pair))retireInvitation(n,'The task that sent the invitation ended.')
       if(row)closeRow(n,row.id,error?'failed':'stopped',reason)
     }
-    live(s,n,reason+'.');rest[n]=s.time+45
+    live(s,n,reason+'.')
   }
   function reflexMove(n){
     // Win, then block, then something human. It is beatable on purpose.
@@ -1493,7 +1560,10 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
           }
         }
         asked(n)
-        if(m.pair){join(n);if(m.pair)continue}
+        // A pending invitation can wait on the very conversation that needs this turn.
+        // So can one that waits under a game its two tasks are already sharing.
+        const sharing=m.doing?.under&&m.doing.with===m.pair?.mate&&nested(m.pair)
+        if(m.pair&&!sharing&&!roomFor(s,n)?.members.includes(m.pair.mate)){join(n);if(m.pair)continue}
         if(m.doing?.kind==='rest'&&!thinking[n]&&!m.pending.some(q=>q.data?.resting)){
           const reports=interrupts(s,n),event=reports.find(q=>q.at>=m.doing.at&&!heard[n]?.includes(q.id))
           if(event){
@@ -1754,14 +1824,50 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
     }else rest[n]=s.time+45
     live(s,n,reason)
   }
+  // Count only time without an answer path. Legacy saves have no timestamp.
+  function recoverInvitation(n,other){
+    const m=s.minds[n],p=m.pair
+    const matches=q=>q?.pair===p.id&&q.from===n
+    const deferred=t=>matches(t.original)||matches(t.data)||matches(t.retry?.data)
+    if(other.asks.some(matches)||matches(thinking[p.mate]?.invitation)||
+       waiting[p.mate]?.some(deferred)||other.pending.some(deferred)){
+      delete p.orphanSince
+      return
+    }
+    for(let a=other.doing;a;a=a.under){
+      if(a.revisit&&deferred(a.revisit)){delete p.orphanSince;return}
+    }
+    if(!Number.isFinite(p.orphanSince)||p.orphanSince>s.time)p.orphanSince=s.time
+    if(s.time-p.orphanSince<45)return
+    retireInvitation(n,'Invitation expired without an answer.')
+  }
+  // An invitation sent as a step of a task. Only nest() sets must without a row.
+  const nested=p=>!!p&&p.goal.data.must!==undefined&&!p.goal.data.row
+  // The task that sent the invitation hears why it ended and is asked again, as after a no.
+  // Anything else in hand is unrelated and keeps its steps.
+  function retireInvitation(n,reason){
+    const m=s.minds[n],p=m.pair
+    if(m.doing&&nested(p)){leavePair(n,reason);return changed()}
+    delete m.pair
+    const id=p.goal.data.row
+    if(id&&root(m.doing)?.row!==id)closeRow(n,id,'stopped',reason)
+    changed()
+  }
   function join(n){
     const m=s.minds[n],{mate,goal,accepted}=m.pair,other=s.minds[mate]
-    if(!other)return leavePair(n,'The invited resident is no longer here.')
-    if(!accepted||other.doing||thinking[mate]||!open(s,mate))return
+    if(!other)return retireInvitation(n,'The invited resident is no longer here.')
+    if(!accepted)return recoverInvitation(n,other)
+    // Both said yes to an invitation from the other's task. Each task only stands by for the
+    // other, so neither would ever end. This one begins with both tasks kept under it. The
+    // mate's own accepted invitation stays and follows when this resident's task is over.
+    const standing=m.doing&&nested(m.pair)&&nested(other.pair)&&other.pair.mate===n&&other.pair.accepted?other.doing:null
+    if(standing)other.doing=null
+    if(other.doing||thinking[mate]||!open(s,mate)){if(standing)other.doing=standing;return}
     const parent=m.doing
     delete m.pair
     const a=start(n,{...goal,data:{...goal.data,authorizedPeer:true}})
     if(a&&parent)a.under=parent
+    if(standing){if(a)other.doing.under=standing;else other.doing=standing}
     if(!a){
       m.doing=parent
       if(goal.data.row)closeRow(n,goal.data.row,'failed','Could not start together.')
@@ -1907,7 +2013,11 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
     const a=s.minds[n].doing
     preempt(n);waiting[n]=[];s.minds[n].pending=[];cancelVoice(n)
     if(s.minds[n].pair)leavePair(n,'Stopped')
-    for(const k of others(s,n))if(s.minds[k].pair?.mate===n)leavePair(k,'The invitation ended.')
+    for(const k of others(s,n))if(s.minds[k].pair?.mate===n){
+      // A free sender rests, so that a Stop is not followed by the same invitation at once.
+      if(!s.minds[k].doing&&!s.minds[k].pair.goal.data.row)rest[k]=Math.max(rest[k]||0,s.time+45)
+      retireInvitation(k,'The invitation ended.')
+    }
     if(!keep)s.requests=s.requests.filter(r=>!(r.own&&r.who===n))
     if(a){
       const top=root(a)
@@ -1967,6 +2077,7 @@ export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!m
       q.due=s.time;changed();return true
     }
     rest[n]=hold[n]=0
+    decisionFailures.delete(s.minds[n])
     const a=s.minds[n]?.doing
     if(a?.kind==='rest'){a.stay=false;a.seconds=0}
   }

@@ -23,7 +23,10 @@ def _said(c, text, limit=240):
     # A bare label for silence is silence. "Nothing." as a real answer keeps its capital or full stop.
     if re.fullmatch(r"quiet|empty|none|nothing|silence|silent|no words|n/?a|null", words):
         words = ""
-    out = express.Line(speech(words, limit))
+    # The room accepts 320 characters. Keep the last word intact and make
+    # any omission visible, after checking the full speech field for safety.
+    clean = speech(words, max(limit, len(words)))
+    out = express.Line(mind.clip(clean, limit) if len(clean) > limit else clean)
     out.express, out.tone, out.unknown = line.express, line.tone, line.unknown
     return out
 
@@ -44,7 +47,7 @@ def think(kind, c, first=None):
     sent = None
     progress = 0
     key = "answer" if kind == "hear" else "say"
-    limit = 420 if kind == "reply" else 320
+    limit = 320
     secret = (c.get("linux") or {}).get("password", "")
 
     def preview(draft):

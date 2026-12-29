@@ -258,3 +258,26 @@ console.log('20 turns plus 4 departures, 6 consenting participants, 19 clips, fa
   assert.equal(clips.length,2)
   assert.equal(s.chat.at(-1).channel,'Leo')
 }
+{
+  const problem='That answer was unclear. Nothing was done.'
+  const {s,life,run,clips}=rig(()=>({mode:'pass',problem}))
+  life.hear('Leo','Room','Check the board.','Leo')
+  await run(1)
+  assert.equal(s.minds.Leo.error,problem)
+  assert.ok(s.minds.Leo.tasks.some(row=>row.result?.includes(problem)))
+  assert.deepEqual(clips,[])
+  assert.ok(!s.chat.some(row=>row.text.includes(problem)))
+}
+{
+  const words='Which file did you mean?'
+  const {life,run,calls,clips}=rig((kind,c)=>kind!=='code'?{mode:'pass'}:
+    c.told?{do:'leave'}:{mode:'attend',say:words})
+  life.direct('Leo',{kind:'computer',host:true})
+  await run(40,()=>calls.filter(([k])=>k==='code').length>=2)
+  const desk=calls.filter(([k])=>k==='code')
+  assert.equal(desk.length,2)
+  assert.equal(desk[1][1].told,words)
+  assert.match(desk[1][1].feedback,/Nothing ran/)
+  assert.doesNotMatch(desk[1][1].feedback,/private words/)
+  assert.deepEqual(clips,[words])
+}

@@ -106,8 +106,9 @@ class RepairTest(unittest.TestCase):
         result = resident.turn("act", self.context, "Voice.", ask, lambda text: text)
         self.assertEqual(result["mode"], "pass")
         self.assertNotIn("steps", result)
-        self.assertIn("unclear", result["say"].lower())
-        self.assertIn("nothing was done", result["say"].lower())
+        self.assertNotIn("say", result)
+        self.assertIn("unclear", result["problem"].lower())
+        self.assertIn("nothing was done", result["problem"].lower())
 
 
 if __name__ == "__main__":

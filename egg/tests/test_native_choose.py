@@ -84,13 +84,33 @@ class Native(unittest.TestCase):
         self.assertEqual(self.turn({}, kind="look")[0]["mode"], "pass")
         self.assertEqual(self.turn({"kind":"talk","reply":"Hello"}, kind="hear")[0]["reply"], "Hello")
 
+    def test_hear_budget_and_work_forms(self):
+        for must, work, other in ((False, "yes", "order"), (True, "order", "yes")):
+            with self.subTest(must=must):
+                result, error = self.turn({"answer":"Blue."}, kind="hear", source="host",
+                                          must=must, free=not must, text="Which color?")
+                self.assertIsNone(error)
+                self.assertEqual(result["reply"], "Blue.")
+                body = self.posts[-1]
+                self.assertEqual(body["max_tokens"], 192)
+                guide = body["messages"][0]["content"]
+                self.assertIn("192 tokens", guide)
+                self.assertIn("brief words in answer", guide)
+                self.assertIn(f"kind {work} with steps and finished", guide)
+                self.assertNotIn(f"kind {other} with steps and finished", guide)
+
     def test_act_budget_and_stop(self):
         result, error = self.turn({"steps":[], "then":"stop"}, kind="act",
                                   task="Look at Leo and decide what to do.", turn=0, controls=[])
         self.assertIsNone(error)
         self.assertEqual(result["then"], "stop")
         self.assertEqual(self.posts[0]["max_tokens"], 192)
-        self.assertIn("192 tokens", self.posts[0]["messages"][0]["content"])
+        guide = self.posts[0]["messages"][0]["content"]
+        self.assertIn("192 tokens", guide)
+        self.assertIn("steps and then", guide)
+        self.assertIn("one concrete next step", guide)
+        self.assertIn("Avoid repeating recent speech", guide)
+        self.assertIn("actual results", guide)
 
     def test_refresh_replaces_ticket_and_expiry_during_validation(self):
         query = {"provider":"vast"}

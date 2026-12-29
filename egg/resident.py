@@ -34,7 +34,9 @@ _REQUIRED = {
 
 
 BRACKETS = 14
-CONVERSATION = """Speak to the person, in your own voice. What caught your interest in their last words or in something you both witnessed? Let that matter. Skip stock openings, paraphrases and automatic praise. A fragment, a longer story, dry humour, a real question, disagreement, changing subject or comfortable silence can all fit. No need to perform or end with a question. They know what they just said, so do not hand it back. Bring something of your own: what you see, remember, doubt or want. Write numbers the way you say them."""
+CONVERSATION = """Listen to what they mean. If you speak, use your own voice. In ordinary chat, share one brief, relevant thought, then leave space. A few words can be enough. Give a fuller answer when asked. Track who said or did what and what belongs to whom. Skip echoes, filler, made-up details, canned praise and routine offers of help. You can disagree, change the subject or stay silent."""
+WORK_SPEECH = """Usually omit say during work. Skip narration. Share real obstacles, questions and requested results."""
+CASUAL = "You can simply act or listen. No need to announce plans, describe the scene or fill a pause."
 # What a turn of work is made of. Any one of these is a piece of real work.
 _MAIN = {"stroke": ("strokes",), "blocks": ("blocks",), "phrase": ("action", "notes"), "moves": ("moves",), "shot": ("power",), "play": ("move",),
          "cook": ("put",), "sky": ("look",), "site": ("editor", "place", "shapes", "block", "program", "remove", "unshape", "press"), "invent": ("parts",)}
@@ -140,7 +142,7 @@ def _request(kind, c):
             text += ' With two, "then":"leave" ends the talk for both. Omit say for silence, pause sets seconds.'
         text += (' Without it the other person has a turn. Talking moves nothing, so a plan stays a plan.'
                  ' When enough is said, or you want to go and do it, add "then":"leave" after your words and do it next. '
-                 + near + (" hear" if len(members) > 1 else " hears") + " exactly these words: say you to them, never he or she.")
+                 + near + (" hear" if len(members) > 1 else " hears") + " your words directly. Speak only for yourself.")
         if str(c.get("language", "")).casefold() in ("albanian", "shqip", "sq"):
             text += (" Fol shqip, me fjali të shkurtra e të natyrshme. Drejtoju personit përballë me ti. "
                      "Mos përsërit atë që sapo dëgjove. Mund edhe të heshtësh ose të largohesh.")
@@ -211,7 +213,7 @@ def _evidence(c, kind, labels):
         if len(a.get("working") or []) >= 4 and all(a["working"][:4]):
             lines.append("All slots are full. Omit note to keep them. To replace one, begin note with its number and a space.")
     if c.get("history"):
-        lines.append("Earlier messages:\n" + act._rows(c, "history", 1 if small else 6, 30 if small else 240))
+        lines.append("Earlier messages:\n" + act._rows(c, "history", 3 if small else 6, 160 if small else 240))
     if c.get("unfinished"):
         lines.append("Cut draft, not submitted. Continue or revise:\n" +
                      act.excerpt(json.dumps(c["unfinished"], ensure_ascii=False), 4200))
@@ -349,7 +351,7 @@ def _control(raw):
     return mode, arg if mode in ("think", "help") else "", seconds, edits
 
 
-_OWN = [" ".join(s.split()).lower() for s in re.split(r"(?<=[.?!])\s+", " ".join((mind.TRUTH, mind.INDEX, mind.CONTROLS, mind.CUES, CONVERSATION))) if len(s) > 45]
+_OWN = [" ".join(s.split()).lower() for s in re.split(r"(?<=[.?!])\s+", " ".join((mind.TRUTH, mind.INDEX, mind.CONTROLS, mind.CUES, CONVERSATION, WORK_SPEECH, CASUAL))) if len(s) > 45]
 
 
 def _recited(text):
@@ -631,13 +633,10 @@ def turn(kind, c, voice, ask, said, identity=""):
                  '\nStopping or reporting inability uses empty steps. To do steps, use finished or keep going.')
     if kind == "code":
         # At the computer an answer works in the workshop, works with a program or uses mind. Leaving is a choice too.
-        # Words come first in every form, so somebody who starts with talking can still go on and do it.
+        # Lead with the operation. Speech remains possible alongside it or on its own.
         plain = {k: fields[k] for k in ("focus", "say") if k in fields}
         desk = {**plain, **{k: v for k, v in fields.items() if k not in ("ops", "sheet", "saveTurn", "profile")}}
         ways = [((k,), {**plain, k: fields[k]}) for k in ("sheet", "ops") if k in fields]
-        if "say" in plain:
-            ways.insert(0, (("say",), plain))
-            task += '\nFor words alone use {"say":"..."}. Speech or silence needs no computer command.'
         if "saveTurn" in fields:
             ways.append((("saveTurn", "profile"), {**plain, "saveTurn": fields["saveTurn"], "profile": fields["profile"]}))
         actions = desk["do"]["enum"]
@@ -682,6 +681,10 @@ def turn(kind, c, voice, ask, said, identity=""):
                                      "program":{**option["program"],"minLength":1}}))
                         option["name"] = one([v for v in option["name"]["enum"] if v != current or installed and v in ability_computer.LINUX_APPS])
                 ways.append((("do", *extra), option))
+        if "say" in plain:
+            for _, props in ways:
+                props["say"] = props.pop("say")
+            ways.append((("say",), plain))
         schema["anyOf"] = [{**obj(**f), "required": list(need)} for need, f in ways]
     if kind in _MAIN or kind == "choose":
         ways = _ways(kind, fields)
@@ -774,14 +777,25 @@ def turn(kind, c, voice, ask, said, identity=""):
                 task += "\nLatest result: " + act.excerpt(result, 700 if act.compact(c) else 1500)
     if (kind in _MAIN or kind == "code" and not show_workshop) and c.get("task"):
         task += "\nOriginal task: " + act.excerpt(c["task"], 900)
-    text = "\n".join(filter(None, (heading + origin + " " + channel, identity, rules, task)))
+    # Keep the guidance near the heading even when a long manual gets clipped.
+    dialogue = ""
+    if spoken in fields:
+        if kind in ("asked", "answer") or kind == "hear" and not order:
+            dialogue = CONVERSATION
+        elif kind in _MAIN or kind in ("code", "act", "move", "step"):
+            dialogue = WORK_SPEECH
+            if kind == "code" and c.get("told"):
+                dialogue += " You already spoke. Give others time to respond."
+        elif kind in ("choose", "remark", "look"):
+            dialogue = CASUAL
+    text = "\n".join(filter(None, (heading + origin + " " + channel, dialogue, identity, rules, task)))
     if c.get("longThought"):
         text += "\n" + speech(c["longThought"], 1250)
     if c.get("hasLongThoughts"):
         text += '\nUse wait "recall thought" when you want to revisit your last six longer thoughts.'
     if order and c.get("instruction") and c["instruction"] != c.get("task"):
         text += "\nOriginal host Order (preserve every part): " + tidy(c["instruction"], 900)
-    if spoken in fields:
+    if spoken in fields and kind != "code":
         text += "\nOptional words or bracket cues go in " + spoken + "."
     if order and kind in ("hear", "act") and c.get("controls"):
         text += ("\nMatch the requested effect to the machine's actual controls. Inspect or look if uncertain. "
@@ -837,7 +851,7 @@ def turn(kind, c, voice, ask, said, identity=""):
         rows = [((str(clock[i])+" ") if i<len(clock) and ability_together.TIME.fullmatch(str(clock[i])) else "")+str(line)
                 for i,line in enumerate(c["conversation"])]
         text += "\nHeard here, latest last:\n" + act._rows({**c, "conversation": rows}, "conversation", 5 if act.compact(c) else 12, 330)
-        text += ("\nYour turn. Speak directly to the person here. A fresh detail, silence or leaving can replace an echo. "
+        text += ('\n"I" and "my" belong to the speaker on each line. You can reply briefly, listen or leave. '
                  "If you want to act on a plan, nextStep can retain your own part. Talking alone starts nothing.")
     image = c.get("image") if c.get("vision") is not False else None
     if image:
@@ -859,8 +873,7 @@ def turn(kind, c, voice, ask, said, identity=""):
             if parsed.problem or dict(parsed) == raw:
                 return _read(kind, c, raw, schema, spoken, workshop, said, quick)
         if parsed.problem:
-            fact = speech("That answer was unclear; nothing was done.", 120)
-            return {"mode": "attend" if parsed.cut else "pass", "text": "", "seconds": 0, spoken: fact}
+            return dict(mode="attend" if parsed.cut else "pass", problem="That answer was unclear. Nothing was done.")
         cut = source_cut or parsed.cut
         if cut:
             row = dict(parsed)
@@ -919,8 +932,7 @@ def turn(kind, c, voice, ask, said, identity=""):
                 if secret:
                     raise ValueError(ability_computer.scrub(str(second), secret)) from None
                 raise
-            return {"mode": "pass", "text": "", "seconds": 0,
-                    spoken: speech("That answer was unclear; nothing was done.", 120)}
+            return dict(mode="pass", problem="That answer was unclear. Nothing was done.")
 
 
 def _together_step(c, step, said):

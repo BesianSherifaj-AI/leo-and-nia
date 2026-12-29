@@ -95,6 +95,62 @@ class ResidentTest(unittest.TestCase):
         self.assertEqual(r["say"], "I will leave after I look at computer.")
         self.assertNotIn("then", r)
 
+    def test_desk_leads_with_work_and_keeps_speech_optional(self):
+        for desk in (dict(app="code"), dict(linux=dict(input="linux", pc="leo", state="on")),
+                     dict(workshop=dict(rev=4, summary="Desk"))):
+            with self.subTest(desk=desk):
+                result = self.turn("code", dict(do="leave"), told="I found the cause.", **desk)
+                self.assertFalse(result["say"])
+                messages, schema, _ = self.calls[-1]
+                self.assertIn("Usually omit say", messages[-1]["content"])
+                self.assertIn("Give others time", messages[-1]["content"])
+                branches = schema["anyOf"]
+                self.assertNotIn("say", branches[0]["required"])
+                for branch in branches:
+                    keys = list(branch["properties"])
+                    for action in ("do", "ops", "sheet", "steps"):
+                        if action in keys:
+                            self.assertLess(keys.index(action), keys.index("say"))
+                self.assertTrue(any(resident._fits(dict(say="Which file?"), b) for b in branches))
+        line = "The file wouldn't open. Is there another copy?"
+        self.assertEqual(self.turn("code", dict(do="leave", say=line), must=True, source="host")["say"], line)
+        self.turn("code", dict(do="leave"), muted=True)
+        self.assertTrue(all("say" not in b["properties"] for b in self.calls[-1][1]["anyOf"]))
+
+    def test_ask_and_peer_have_context_and_can_pass(self):
+        history = ["Host: Which side of the river did you mean?", "Leo: The one by the willow."]
+        result = self.turn("hear", dict(answer="Right under the branches."), free=True,
+                           text="Where exactly?", history=history)
+        self.assertEqual(result["reply"], "Right under the branches.")
+        prompt = self.calls[-1][0][-1]["content"]
+        self.assertIn("Listen to what", prompt)
+        self.assertIn(history[0], prompt)
+        self.assertIn("Where exactly?", prompt)
+        self.assertFalse(self.turn("line", dict(then="listen"), conversation=["Nia: Can we sit here?"])["say"])
+        self.assertIn("Can we sit here?", self.calls[-1][0][-1]["content"])
+        self.assertEqual(self.turn("asked", dict(answer="no"), text="Join me?")["answer"], "no")
+
+    def test_chat_guidance_reaches_native_line_and_free_hear(self):
+        remark = "My drawing looks like a potato."
+        for self.room in (4096, 48000):
+            with self.subTest(room=self.room, kind="line"):
+                transcript = ["Leo: How did yours turn out?", "Nia: " + remark]
+                result = self.turn("line", dict(then="listen"), members=["Leo", "Nia"], conversation=transcript)
+                self.assertFalse(result["say"])
+                prompt = self.calls[-1][0][-1]["content"]
+                self.assertIn(resident.CONVERSATION, prompt)
+                self.assertLess(prompt.index(transcript[-1]), prompt.index('"I" and "my" belong to the speaker'))
+            with self.subTest(room=self.room, kind="hear"):
+                self.turn("hear", dict(mind="pass"), free=True, text=remark)
+                prompt = self.calls[-1][0][-1]["content"]
+                self.assertIn(resident.CONVERSATION, prompt)
+                self.assertIn(remark, prompt)
+
+    def test_overflow_keeps_words_whole_and_checks_the_entire_line(self):
+        words = "blue " * 63 + "watercolour"
+        self.assertEqual(self.turn("reply", dict(say=words))["say"], words[:314] + "…")
+        self.assertFalse(self.turn("reply", dict(say=words + " https://example.com"))["say"])
+
     def test_editor_reports_output_and_preserves_the_file_on_leave(self):
         r = self.turn("code", dict(do="leave"), program="print(7)", app="code", monitor="Finished. Output 7.")
         self.assertEqual(r["do"], "leave")
@@ -418,6 +474,7 @@ class ResidentTest(unittest.TestCase):
 
     def test_instructions_and_silence_labels_are_never_spoken(self):
         self.assertTrue(resident._recited(mind.TRUTH.split(". ", 1)[0] + "."))
+        self.assertTrue(resident._recited("Okay. No need to announce plans, describe the scene or fill a pause."))
         self.assertFalse(resident._recited("I am a simulated resident, and I like it here."))
         for label in ("nothing", "none", "silence"):
             self.assertEqual(str(life._said(dict(name="Leo", agency=2), label)), "")

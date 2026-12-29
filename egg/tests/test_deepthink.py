@@ -88,6 +88,7 @@ class DeepThinkTests(unittest.TestCase):
         class Server:
             engine = "server"
             slots = 3
+            sees = True
 
             def alive(self):
                 return True
