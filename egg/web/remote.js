@@ -98,7 +98,7 @@ export function createPresentationClock(delay=.085){
   }
 }
 
-export function connect(key,{ready,change,error,note,closed,state,studio}){
+export function connect(key,{ready,change,error,note,closed,state,studio,redraw}){
   const c={s:{},h:{},connection:0,live:false,role:'',send,dispose}
   let socket,engineId,seen=false,stop=false,shown=false,frames=[],lastView=null,wait=700,until=0,retryTimer
   const opening=new AbortController()
@@ -129,6 +129,12 @@ export function connect(key,{ready,change,error,note,closed,state,studio}){
     const {snap}=packet
     if(!snap||!c.live&&!packet.full)return
     until=performance.now()+12000
+    // Never bridge a frozen edit or a replacement engine to an old pose.
+    const replaced=packet.full&&seen&&engineId!==packet.engineId
+    if(replaced||('paused' in snap&&!!snap.paused!==!!c.s.paused)){
+      frames=[];lastView=null;clock.reset()
+    }
+    if(replaced)c.h={}
     if(packet.full){
       c.s={news:c.s.news}
       if(seen&&lastView&&snap.time>=lastView.time&&clock.rebase(snap.time,performance.now()/1000))frames=[moving(lastView)]
@@ -158,6 +164,7 @@ export function connect(key,{ready,change,error,note,closed,state,studio}){
       else change?.('full',snap)
     }
     if(snap.minds)change?.('slow',snap)
+    if(c.s.paused)redraw?.()
   }
   async function open(){
     if(stop)return

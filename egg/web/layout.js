@@ -9,12 +9,12 @@ export function initialLayout(prefs={}){
   return {
     crew:states.has(prefs.crewState)?prefs.crewState:prefs.crew===false?'closed':'normal',
     side:states.has(prefs.sideState)?prefs.sideState:prefs.side===false?'closed':'normal',
-    crewWidth:Number.isFinite(prefs.crewWidth)?prefs.crewWidth:232,
-    sideWidth:Number.isFinite(prefs.sideWidth)?prefs.sideWidth:440
+    crewWidth:Number.isFinite(prefs.crewWidth)?prefs.crewWidth:216,
+    sideWidth:Number.isFinite(prefs.sideWidth)?prefs.sideWidth:370
   }
 }
 
-export function layoutTracks(width,{crew='normal',side='normal',crewWidth=232,sideWidth=440}={}){
+export function layoutTracks(width,{crew='normal',side='normal',crewWidth=216,sideWidth=370}={}){
   const left=crew==='normal'?clamp(crewWidth,190,Math.max(190,width-360-(side==='normal'?300:0))):0
   const right=side==='normal'?clamp(sideWidth,300,Math.max(300,width-360-left)):0
   return {left,right,stage:Math.max(0,width-left-right)}
@@ -43,7 +43,7 @@ export function createRefreshGate(run,{interval=250,now=()=>performance.now(),sc
 
 export function createLayout({prefs,keep=()=>{},scene,getPanel=()=>null,getActivePanel=()=>null,onSide=()=>{}}){
   const root=document.documentElement,body=document.body
-  const value=initialLayout(prefs),defaults={crew:232,side:440}
+  const value=initialLayout(prefs),defaults={crew:216,side:370}
   value.crewWidth=clamp(value.crewWidth,190,Math.max(190,innerWidth-360));value.sideWidth=clamp(value.sideWidth,300,Math.max(300,innerWidth-360))
   const handles=new Map(),settings=new WeakMap()
   let hidden=false,sleeping=false,awakeTimer=0,searchTimer=0,drag=null,sideVisible

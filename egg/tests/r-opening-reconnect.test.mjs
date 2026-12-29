@@ -103,3 +103,26 @@ test('a slate still prepares the covered world and stops drawing once visible',(
   frame(34)
   assert.equal(calls.length,1)
 })
+
+test('pause edits and engine changes never replay the previous pose',()=>socketFixture(async f=>{
+  const edits=[]
+  const room=connect('fixture',{redraw:()=>edits.push(room.s.blocks?.cell)})
+  await f.turn()
+  const line=f.sockets[0]
+  line.open()
+  function pose(time,x,paused,engineId){
+    line.packet({full:!!engineId,engineId,snap:{time,paused,people:{You:{x,y:0,z:0}}}})
+    return room.view().people.You.x
+  }
+  pose(10,0,false,'one')
+  pose(10.03,.1,false)
+  pose(10.06,.2,true)
+  assert.equal(pose(10.06,4,true),4)
+  line.packet({snap:{time:10.06,paused:true,people:room.s.people},blocks:[['cell',1]]})
+  line.packet({host:{hud:{n:'old'}}})
+  assert.equal(pose(10.08,4,false),4)
+  assert.equal(edits.at(-1),1)
+  assert.equal(pose(11,8,false,'two'),8)
+  assert.equal(room.h.hud,undefined)
+  room.dispose()
+}))

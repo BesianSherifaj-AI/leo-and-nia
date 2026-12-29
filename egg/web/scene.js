@@ -1058,6 +1058,10 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   const relief=clothingPreview();
   let variant='B',displayedVariant='B',displayedOwner=null;
   function invalidate(){
+    options.redraw?.();
+    clearFrame();
+  }
+  function clearFrame(){
     prevFrame=undefined;
     displayed=null;
     probe?.stale();
@@ -1109,7 +1113,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       distant.length=0
     }
   }
-  const screen=viewport(canvas,(state,chosen)=>{invalidate();render(state,chosen)})
+  const screen=viewport(canvas,options.redraw||((state,chosen)=>{invalidate();render(state,chosen)}))
   function render(state,chosen='Orbit',dt=0){
     if(!screen.frame(state,chosen)||!picture.due())return
     const {width:w,height:h}=screen.size
@@ -1122,7 +1126,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(displayed)probe?.confirm(displayed);
       return;
     }
-    invalidate();
+    clearFrame();
     if(w!==width||h!==height){
       width=w;height=h;
       picture.resize(w,h,Math.min(options.ratio||1.65,window.devicePixelRatio||1,Math.sqrt((options.pixels||3200000)/(w*h))));

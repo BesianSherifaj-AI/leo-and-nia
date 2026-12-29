@@ -43,7 +43,9 @@ prefs.liveMic=prefs.liveMic===true
 let status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000,4096]}
-const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:({low:'low',high:'cinema'})[prefs.quality]||'high',people,ratio:1.5,pixels:2_600_000,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
+let repaint=true,editing=false
+function redraw(){repaint=true}
+const building=createSceneAsync($('world'),(...a)=>picked(...a),false,null,{quality:({low:'low',high:'cinema'})[prefs.quality]||'high',people,ratio:1.5,pixels:2_600_000,redraw,assetHeaders:{'X-Room-Key':key},hover:e=>{mouse=e}})
 const shown=curtain(building,()=>room?.s,$('stage'))
 const scene=await building
 const director=createDirector(),sound=createSound(key,{music:0})
@@ -129,6 +131,7 @@ const paces=[['0',[icon('pause'),h('span',null,msg('Pause'))],'Pause or resume t
 for(const [v,t,title] of paces)$('pace').append(button(t,()=>{if(v==='0')return room.send('pause',!room.s.paused);if(room.s.paused)room.send('pause',false);room.send('setting','speed',Number(v))},'',{value:v,title:msg(title)}))
 const paceStatus=h('small.pace-status',{id:'pace-status'})
 $('pace').append(paceStatus)
+$('toolbarStop').onclick=()=>$('stopAll').click()
 $('mind').onclick=()=>show('mind')
 const output=button([icon('stream'),h('span',null,msg('Stream'))],()=>show('stream'),'bare',{id:'output',title:msg('Connected stream windows on this PC. Open broadcast controls.')})
 $('brand').after(output)
@@ -251,7 +254,7 @@ function cams(){
     localize(b,label);localize(b,label,'title')
   }
 }
-function look(id){if(id!=='Orbit')scene.track(null);view=id;$('stage').classList.toggle('testing',id==='Test');const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
+function look(id){redraw();if(id!=='Orbit')scene.track(null);view=id;$('stage').classList.toggle('testing',id==='Test');const eyes=room?.s.minds?.[id]?id:null;room?.send('peek',eyes);if(id!=='Walk')document.exitPointerLock?.();cams()}
 
 // ---------- Tools ----------
 const tools=[['select','Select','Choose, and right-click for more'],['move','Move','Pick anybody or anything up and put it down'],['build','Build','Place blocks'],['dig','Remove','Take blocks and gadgets away'],['use','Use','Press switches and start gadgets'],['walk','Step in','Walk through the world yourself']]
@@ -487,7 +490,7 @@ function renderRefresh(){
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
 room=connect(key,{
-  studio:shown,
+  studio:shown,redraw,
   ready(){
     // Open on the people when they are together. Free restores the wide shot.
     const crew=Object.values(room.s.people).filter(p=>!p.away)
@@ -497,7 +500,10 @@ room=connect(key,{
     }
     show(current||prefs.panel,prefs.side);refresh()},
   change(kind,data){
-    if(kind==='host')phonePanel?.update(data)
+    if(kind==='host'){
+      if(room.s.paused&&'hud' in data)redraw()
+      phonePanel?.update(data)
+    }
     if(kind==='host'&&data?.damaged?.length){
       const message='Damaged entries kept aside: '+data.damaged.join(', ')
       console.warn(message);toast(message)
@@ -547,15 +553,20 @@ shown.then(()=>panels.warm(['stream','stage','world','computers',...Object.keys(
 app.quality();hint();cams()
 
 let aspect=1
-const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height)})
+const worldSize=new ResizeObserver(([e])=>{aspect=e.contentRect.width/Math.max(1,e.contentRect.height);redraw()})
 worldSize.observe($('world'))
 const hud=createHud($('hud'),scene),field_=v=>(v<1?v.toFixed(1):Math.round(v))+'° wide'
 const pictures=createPictureGate()
-function resumeHud(){hud.resume();panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
+const paintEvents=new AbortController()
+for(const event of ['click','input','change','keydown','keyup','visibilitychange'])
+  document.addEventListener(event,e=>{if(e.target!==$('say'))redraw()},{capture:true,signal:paintEvents.signal})
+scene.ready.then(redraw,redraw)
+shown.then(redraw)
+function resumeHud(){redraw();hud.resume();panels.visible(layout.visible('side')&&room.live);window.addEventListener('pagehide',suspendHud,{once:true})}
 function suspendHud(e){
   hud.dispose();panels.visible(false)
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
-  cancelAnimationFrame(animation)
+  paintEvents.abort();cancelAnimationFrame(animation)
   clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
   worldSize.disconnect()
   panels.dispose();refreshGate.dispose();layout.dispose();scene.dispose()
@@ -583,9 +594,21 @@ function frame(now){
   }
   const lens=view==='Stage'||view==='Arena'||view==='Test'?'Live':lensOf(s,view==='Live'?director.update(s,dt,scene.setShot,Vector3):view,director.subject)
   sound.update(s)
-  const asleep=!!scene.asleep,draw=pictures(now,!!navigator.scheduling?.isInputPending?.())&&!document.hidden&&!asleep,covered=!!scene.picture?.loading
-  if(draw){scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),Math.min(.1,(now-lastPicture)/1000));lastPicture=now}
+  // Gate only stationary Studio pictures. Keep input, sound, vehicle polling,
+  // directed cameras and viewer telemetry on their original frame clocks.
+  const asleep=!!scene.asleep,covered=!!scene.picture?.loading
+  const idle=s.paused&&!covered&&!held.size&&!s.people.You?.ride&&app.tool.kind==='select'&&
+    (view==='Orbit'||view==='Top'||s.minds?.[view])
+  const draw=(!idle||repaint)&&pictures(now,!!navigator.scheduling?.isInputPending?.())&&!document.hidden&&!asleep
+  if(draw){
+    // Placement previews clear after the draw, so paint the cleared frame too.
+    repaint=covered||editing
+    editing=app.tool.kind!=='select'
+    scene.render(covered?s:panels.preview(s),carFrame(s,room,scene,lens,toast,now,held),idle?0:Math.min(.1,(now-lastPicture)/1000))
+    lastPicture=now
+  }
   else if(asleep){scene.render(s,lens,0);lastPicture=now}
+  else if(idle&&!repaint)lastPicture=now // Don't count intentional rest as animation time.
   if(draw&&!covered&&(room.h.hud||!$('hud').hidden))hud.update(view,room.h.hud,s)
   const tube=$('tube'),hideTube=lens!=='Scope'||!s.scope;if(tube.hidden!==hideTube)tube.hidden=hideTube;if(!tube.hidden)text(tube.firstChild,s.scope.name?msg('{name}, field {fov}',{name:s.scope.name,fov:field_(s.scope.fov)}):msg('Field {fov}',{fov:field_(s.scope.fov)}))
   if(draw&&!covered)preview()

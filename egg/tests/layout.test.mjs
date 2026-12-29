@@ -3,8 +3,13 @@ import {createRefreshGate,draggedWidth,initialLayout,layoutTracks} from '../web/
 import {gridRange,windowRange} from '../web/panels.js'
 import {text} from '../web/ui.js'
 
-assert.deepEqual(initialLayout({crew:false,side:false}),{crew:'closed',side:'closed',crewWidth:232,sideWidth:440})
-assert.deepEqual(initialLayout({crewState:'full',sideState:'closed',crewWidth:310}),{crew:'full',side:'closed',crewWidth:310,sideWidth:440})
+assert.deepEqual(initialLayout({crew:false,side:false}),{crew:'closed',side:'closed',crewWidth:216,sideWidth:370})
+assert.deepEqual(initialLayout({crewState:'full',sideState:'closed',crewWidth:310}),{crew:'full',side:'closed',crewWidth:310,sideWidth:370})
+assert.deepEqual(initialLayout({crewWidth:232,sideWidth:440}),{crew:'normal',side:'normal',crewWidth:232,sideWidth:440})
+for(const [width,stage] of [[1100,514],[1280,694],[1920,1334]]){
+  assert.deepEqual(layoutTracks(width),{left:216,right:370,stage})
+  assert.deepEqual(layoutTracks(width,{crew:'closed',side:'closed'}),{left:0,right:0,stage:width})
+}
 assert.equal(draggedWidth('crew',900,1100,false,440),300)
 assert.equal(draggedWidth('side',200,1100,false,232),508)
 assert.equal(draggedWidth('crew',200,1100,true,0),740)
@@ -102,7 +107,7 @@ for(const fn of docListeners.get('pointerup')||[])fn({})
 assert.equal(fakeDocument.documentElement.style.getPropertyValue('--layout-crew'),'300px')
 assert.equal(savedPrefs.crewWidth,300)
 assert.equal(kept>0,true)
-grip.ondblclick({preventDefault(){}});assert.equal(fakeDocument.documentElement.style.getPropertyValue('--layout-crew'),'232px')
+grip.ondblclick({preventDefault(){}});assert.equal(fakeDocument.documentElement.style.getPropertyValue('--layout-crew'),'216px')
 layout.dispose()
 assert.equal((docListeners.get('pointermove')||[]).length,0)
 

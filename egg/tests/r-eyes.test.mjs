@@ -16,7 +16,7 @@ const drain=async()=>{for(let i=0;i<100;i++)await Promise.resolve()}
 const jpeg='data:image/jpeg;base64,AA=='
 let version=0
 
-async function rig(t,{make,model={ready:true,sees:true},during}={}){
+async function rig(t,{make,model={ready:true,sees:true},during,store,packet}={}){
   const timers=new Map(),received=[],stage=[],captures=[],canvas=new EventTarget()
   let at=0,id=0,step,socket,disposed=0,starts=0
   const scene={prepareEyes(){},setScenery(){},dressed:()=>true,built:()=>true,focusEyes(){},
@@ -31,12 +31,16 @@ async function rig(t,{make,model={ready:true,sees:true},during}={}){
     WebSocket:class {
       readyState=1
       constructor(){socket=this}
-      send(packet){if(packet.startsWith('T'))received.push(JSON.parse(packet.slice(1)))}
+      send(value){
+        if(value.startsWith('T'))received.push(JSON.parse(value.slice(1)))
+        else if(packet&&/^[AH]/.test(value))packet(value[0],JSON.parse(value.slice(1)))
+      }
     },
     async fetch(path,opts){
       const cmd=path.slice(5)
+      if(store&&cmd==='save')return store.save(JSON.parse(opts.body))
       if(cmd==='stagefeed')stage.push(JSON.parse(opts.body))
-      return {ok:true,json:async()=>cmd==='status'?model:cmd==='load'?{revision:0}:{}}
+      return {ok:true,json:async()=>cmd==='status'?model:cmd==='load'?store?.load?.()??{revision:0}:{}}
     }
   }
   const saved=Object.fromEntries(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]))
@@ -60,7 +64,7 @@ async function rig(t,{make,model={ready:true,sees:true},during}={}){
     if(!socket||socket.readyState!==1)return
     socket.readyState=3;socket.onclose()
   }
-  return {s,canvas,received,stage,captures,timers,input,close,question(n='Leo'){life.hear(n,'Room','How is it?')},
+  return {s,canvas,beat:window.beat,received,stage,captures,timers,input,close,question(n='Leo'){life.hear(n,'Room','How is it?')},
     answer(id){input('thought',id,{mode:'pass'})},
     get disposed(){return disposed},get starts(){return starts},
     async tick(now=at+15){
@@ -305,4 +309,90 @@ test('three failed pictures in a row are told as lost sight, and the eyes are pr
   r.question();await drain()
   assert.equal(r.received.at(-1)[2].self.eyesUnavailable,undefined)
   assert.equal(r.received.at(-1)[2].image,jpeg)
+})
+
+for(const paused of [false,true])test('save during edit then close, paused='+paused,async t=>{
+  const saves=[],release=Promise.withResolvers()
+  const r=await rig(t,{store:{
+    load:()=>saves.length?{state:structuredClone(saves.at(-1).state),revision:saves.length}:null,
+    async save(data){
+      saves.push(data)
+      if(saves.length===1)await release.promise
+      return {ok:true,json:async()=>({revision:data.revision+1})}
+    }
+  }})
+  await r.input('pause',paused)
+  await r.tick()
+  const writing=r.input('save')
+  await r.input('inside',true)
+  await r.input('face',1.25,0)
+  const closing=r.input('quit')
+  assert.equal(r.beat(),'closing')
+  release.resolve()
+  await Promise.all([writing,closing])
+  assert.deepEqual(saves.map(s=>s.revision),[0,1])
+  assert.equal(saves[0].state.people.You.away,true)
+  assert.equal(saves[1].state.paused,paused)
+  assert.equal(saves[1].state.people.You.yaw,1.25)
+  assert.equal(saves[1].state.time,r.s.time)
+  await window.boot('','')
+  const {s}=window.egg
+  assert.equal(s.time,r.s.time)
+  assert.equal(s.people.You.yaw,1.25)
+  await r.tick()
+  assert.equal(s.time===r.s.time,paused)
+})
+
+test('paused heartbeat, same-time edits, host-only HUD, reattach and resume',async t=>{
+  const world=[],host=[]
+  const r=await rig(t,{packet:(audience,p)=>(audience==='A'?world:host).push(p)})
+  await r.input('pause',true)
+  for(const m of Object.values(r.s.minds))m.asks=['pending']
+  await r.input('stop','everyone')
+  assert.ok(Object.values(r.s.minds).every(m=>!m.asks.length))
+  r.s.chat.push({channel:'Leo',text:'private-fixture'})
+  await r.input('attach')
+  await r.tick()
+  const beat=r.beat(),time=r.s.time
+  for(let i=0;i<800;i++)await r.tick()
+  assert.equal(r.beat(),beat+800)
+  assert.equal(r.s.time,time)
+  assert.equal(world.length,9)
+  assert.equal(host.length,9)
+  assert.ok(JSON.stringify(host).includes('private-fixture'))
+  assert.ok(!JSON.stringify(world).includes('private-fixture'))
+  await r.input('peek','Leo')
+  await r.tick()
+  assert.equal(host.at(-1).host.hud.n,'Leo')
+  await r.input('inside',true)
+  await r.input('face',1.25,0)
+  await r.tick()
+  assert.equal(world.at(-1).snap.people.You.yaw,1.25)
+  assert.equal(world.at(-1).snap.time,time)
+  assert.ok(world.every(p=>!p.host&&!p.snap.hud))
+  await r.input('face',2,0)
+  await r.tick()
+  assert.equal(world.at(-1).snap.people.You.yaw,2)
+  await r.input('detach')
+  await r.input('attach')
+  await r.tick()
+  assert.equal(world.at(-1).full,true)
+  await r.input('pause',false)
+  await r.tick()
+  assert.equal(world.at(-1).snap.paused,false)
+  assert.ok(r.s.time>time)
+})
+
+test('failed close keeps the room open without stepping through the save delay',async t=>{
+  const reply=Promise.withResolvers(),messages=[]
+  const r=await rig(t,{packet:(_,p)=>messages.push(p),store:{save:()=>reply.promise}})
+  await r.input('attach')
+  await r.tick()
+  const time=r.s.time,closing=r.input('quit')
+  await r.tick(2000)
+  reply.resolve({ok:false,json:async()=>({error:'write failed'})})
+  await closing
+  assert.match(messages.at(-1).error,/stays open/)
+  await r.tick()
+  assert.ok(r.s.time>time&&r.s.time-time<.02)
 })

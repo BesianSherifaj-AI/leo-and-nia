@@ -277,7 +277,7 @@ window.boot=async function(key,url){
   let peek=null,shown=null
   function hud(){
     if(!peek||!s.minds[peek])return null
-    if(shown&&shown.n===peek&&s.time-shown.at<.9&&s.time>=shown.at)return shown
+    if(shown&&!(paused&&changed)&&shown.n===peek&&s.time-shown.at<.9&&s.time>=shown.at)return shown
     const p=s.people[peek],m=s.minds[peek],near=nearOf(peek)
     return shown={n:peek,at:s.time,...senses(s,peek),clock:clockText(s),date:dateText(s),air:airTemperature(s),energy:Math.round(m.mood.energy),feeling:m.feeling||'',goal:m.goal||'',thought:m.thought||'',see:m.doing?.see||'',held:[p.held,p.heldLeft].filter(Boolean).map(id=>s.things.find(t=>t.id===id)?.name||id.replace(/\d+$/,'')),bag:p.bag||{},near}
   }
@@ -352,7 +352,7 @@ window.boot=async function(key,url){
     heavy(out,snap,'fileIndex',(s.fileRev||0)+'/'+s.heavy,()=>({fileIndex:fileIndex(s)}))
     heavy(out,snap,'screen',(s.screen?.id||0)+'/'+(s.screen?.off||0),()=>({screen:s.screen?{...s.screen,work:undefined}:null}))
     heavy(out,snap,'cast',s.castRev||0,()=>({cast:Object.fromEntries(Object.entries(s.cast).map(([n,c])=>[n,{look:c.look}]))}))
-    const slow=full||changed&&now>=nextSlow-250||now>=nextSlow
+    const slow=full||changed&&(paused||now>=nextSlow-250)||now>=nextSlow
     if(slow){
       nextSlow=now+400
       heavy(out,snap,'paint',s.paint.length+JSON.stringify(s.paint.at(-1)||''),()=>({paint:s.paint}))
@@ -517,7 +517,7 @@ window.boot=async function(key,url){
     board(...a){host.board(...a)},
     album(...a){host.album(...a)},
     sky(a){host.sky(a)},
-    peek(n){peek=n&&s.minds[n]?n:null;shown=null},
+    peek(n){peek=n&&s.minds[n]?n:null;shown=null;if(paused)changed=true},
     lock(on,call){host.lock(on,call)},
     place(a){host.place(a)},
     form(...a){const r=host.form(...a);if(typeof r==='string')post('H',{note:r})},
@@ -535,9 +535,12 @@ window.boot=async function(key,url){
       if(on){if(at)host.teleport('You',at);else Object.assign(p,{x:0,y:0,z:5.6,yaw:0,pitch:-.18})}
       p.away=!on
     },
-    face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
+    face(yaw,pitch){const p=s.people.You;if(!p.away&&Number.isFinite(yaw)&&!p.ride){if(paused)changed=true;p.yaw=yaw;p.pitch=Math.max(-1.4,Math.min(1.4,Number(pitch)||0))}},
     scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
-    pause(on){s.paused=paused=!!on;doors.releaseControls()},
+    pause(on){
+      if(paused&&!on){lastTick=performance.now();publish=0}
+      s.paused=paused=!!on;doors.releaseControls()
+    },
     reset:wipe,
     save(){dirty=true;return save()},
     garage(o){const r=vehicleTool(s,'You',o);post('H',{note:r.text})},
@@ -557,7 +560,10 @@ window.boot=async function(key,url){
     async quit(){
       wasPaused=paused;quitting=true;paused=true;dirty=true
       await save()
-      if(dirty){quitting=false;paused=wasPaused;throw Error('The save failed, so the room stays open.')}
+      if(dirty){
+        lastTick=performance.now();quitting=false;paused=conflict||wasPaused
+        throw Error('The save failed, so the room stays open.')
+      }
       await recorder.close()
       clearInterval(loop);closeEyes();desktop.close()
       post('A',{closed:true})
@@ -593,7 +599,12 @@ window.boot=async function(key,url){
     lastTick=now;steps++
     if(!paused)dirty=true
     if(now-savedAt>15000)save()
-    if(watch&&now>=publish){broadcast(now);publish=now+(paused?300:crew().length>12?45:30)}
+    // Keep feeding the viewer watchdog while idle. Edits and new viewers
+    // need a fresh packet even when the simulation clock hasn't moved.
+    if(watch&&(now>=publish||paused&&(full||changed))){
+      broadcast(now)
+      publish=now+(paused?1500:crew().length>12?45:30)
+    }
     recorder.tick(elapsed,performance.now()-began,performance.now())
   },15)
   Object.assign(window,{egg:{s,life,host}})
