@@ -29,11 +29,11 @@ It runs on one Windows PC with a local language model. There is a studio for you
    py -3.11 -X utf8 egg/listen_fetch.py
    ```
 
-2. Double-click **`Start Leo and Nia.cmd`**, or run `py -3.11 egg/server.py`.
+2. Double-click **`Start Leo and Nia.cmd`** to start fresh. Each launch gets an empty folder under `egg/data/playtests/`. Paintings, memories, chats, saves and player settings stay in that local, Git-ignored folder. Earlier worlds remain on disk. Only this shortcut starts fresh automatically.
 
-The studio opens in its own window. You need Google Chrome, and [LM Studio](https://lmstudio.ai) with at least one model. Qwen 35B A3B, Qwen3.5 9B and Qwen3.5 2B are tested.
+The studio needs Google Chrome. It starts in manual mode with no cloud connection or model loaded by the shortcut. For local chat, choose an already running [LM Studio](https://lmstudio.ai) model in **Mind → Local**. Use `--model none` for the scripted demo.
 
-Without a model there is a **scripted demo** with built-in drawings, buildings and tunes. It runs only when you pick it, or when no model is installed, and the screen says so. While a model loads, the residents rest.
+To resume a trusted world, pass its folder explicitly, for example `"Start Leo and Nia.cmd" --data "egg\data"` in Command Prompt. Direct `py -3.11 egg/server.py` still uses `egg/data`. If another session is running, use `"Start Leo and Nia.cmd" --port 18961` for a separate fresh world.
 
 The pictures of the drawing, the blocks, the Moon and the eyes still show an older version.
 
