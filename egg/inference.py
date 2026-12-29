@@ -7,6 +7,7 @@ import atexit
 import base64
 import ctypes
 from ctypes import wintypes
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 import heapq
 import http.client
@@ -21,13 +22,52 @@ import subprocess
 import threading
 import time
 
-import studio
 import streaming
+
+
+class _LegacyStudio:
+    """Do not even locate the legacy CLI during a loaded-only launch."""
+    def __getattr__(self, name):
+        import studio
+        return getattr(studio, name)
+
+
+studio = _LegacyStudio()
 
 
 class TooLong(ValueError, RuntimeError):
     """The answer reached the token limit before it was complete."""
     too_long = True
+
+
+_turn = ContextVar("worker_turn", default=None)
+
+
+class WorkerTurn:
+    """Bind a numbered worker question to the selection present at dispatch."""
+    def __init__(self):
+        self.server = _server
+        self.cancelled = False
+
+    def cancel(self):
+        with _gate.ready:
+            self.cancelled = True
+            _gate.ready.notify_all()
+
+    def run(self, fn, *args, **kwargs):
+        if self.cancelled:
+            return
+        token = _turn.set(self)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _turn.reset(token)
+
+
+def _require_current():
+    turn = _turn.get()
+    if turn and (turn.cancelled or turn.server is not _server):
+        raise RuntimeError("The worker cancelled this question or the model changed.")
 
 
 _studio = Path.home() / ".lmstudio"
@@ -75,7 +115,14 @@ def _runtime(gpu):
     return max(best)[1] if best else None
 
 
-_files = discover()
+_files = {}  # Populated only when the original Mind is explicitly enabled.
+
+
+def enable_legacy():
+    global _files
+    _files = discover()
+
+
 _control = threading.RLock()
 _detail = "No model loaded."
 
@@ -238,6 +285,7 @@ class _Gate:
 
     def enter(self, rank, slots, timeout):
         with self.ready:
+            _require_current()
             self.count += 1
             # At most two waves of newer ordinary work can jump ahead per
             # priority level. Host requests retain absolute precedence.
@@ -248,6 +296,7 @@ class _Gate:
             # reservation, so a four-slot model can still serve three residents.
             ordinary = slots - (max(1, slots // 5) if slots >= 3 else 0)
             def ready():
+                _require_current()
                 # All slots share one reading speed. While the host is being heard, nobody starts a daydream,
                 # and a crowd answers two by two, so the first answers come early.
                 def eligible(row):
@@ -255,16 +304,20 @@ class _Gate:
                         return self.urgent < max(2, slots // 2)
                     return self.busy - self.urgent < ordinary and not (row[2] >= 5 and self.urgent)
                 return self.busy < slots and min((r for r in self.line if eligible(r)), default=None) == me
-            if not self.ready.wait_for(ready, timeout):
+            try:
+                turn = _turn.get()
+                if hasattr(turn, "queue_timeout"):
+                    timeout = turn.queue_timeout(timeout)
+                if not self.ready.wait_for(ready, timeout):
+                    if hasattr(turn, "check_eye"):
+                        turn.check_eye()
+                    raise RuntimeError("Too many minds are waiting for this model.")
+            finally:
                 self.line.remove(me)
                 heapq.heapify(self.line)
                 self.ready.notify_all()
-                raise RuntimeError("Too many minds are waiting for this model.")
-            self.line.remove(me)
-            heapq.heapify(self.line)
             self.busy += 1
             self.urgent += int(rank < 1)
-            self.ready.notify_all()
 
     def leave(self, rank=5):
         with self.ready:
@@ -389,7 +442,8 @@ def shelf(fresh=False):
             "running": studio.running(), "pinned": pinned(), "online": studio.online()}
 
 
-def status(guard=None):
+def status(guard=None, *, loaded_only=False):
+    loaded_only = loaded_only or _turn.get() is not None
     server = _server
     ready = server is not None and server.alive()
     detail = _detail if ready or server is None else "The model stopped. Load it again."
@@ -403,8 +457,8 @@ def status(guard=None):
             "engine": server.engine if ready else "", "slots": server.slots if ready else 0, "context": server.context if ready else 0,
             "room": room() if ready else 0, "fastThinking": _fast_thinking, "busy": _gate.busy, "waiting": len(_gate.line), "minute": len(recent), "speed": round(sum(r[1] for r in recent) / 60, 1),
             # Pictures take too long on the processor. There they remember their strokes instead.
-            "sees": ready and server.sees, "installed": bool(_files) or bool(studio.catalog()), "pinned": pinned(), "current": server.pin if ready else None,
-            "options": choices(guard) if guard else [], "pace": round(last, 1), "turns": turns, "latency": latency}
+            "sees": ready and server.sees, "installed": False if loaded_only else bool(_files) or bool(studio.catalog()), "pinned": None if loaded_only else pinned(), "current": server.pin if ready else None,
+            "options": choices(guard) if guard and not loaded_only else [], "pace": round(last, 1), "turns": turns, "latency": latency}
 
 
 def _latency(recent):
@@ -424,6 +478,8 @@ def room():
     server = _server
     if not server:
         return 0
+    if hasattr(server, "router"):
+        return server.context // server.slots
     return int(server.context / max(1, min(server.slots, max(1, minds)))) if server.engine == "studio" else int(server.context / max(1, server.slots))
 
 
@@ -673,6 +729,8 @@ def fast_thinking(enabled):
 def warm(messages):
     """Queue only the two immutable text messages. The picture and live turn stay out."""
     global _warming
+    if _turn.get() is not None or hasattr(_server, "router"):
+        return False
     if len(messages) < 2 or [m["role"] for m in messages[:2]] != ["system", "user"]:
         return False
     if not all(isinstance(m["content"], str) for m in messages[:2]):
@@ -720,11 +778,17 @@ def _warm_idle():
 
 def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5, draft=None):
     """Return one JSON object that follows `schema`. The caller validates its meaning."""
+    _require_current()
     server = _server
     if not server or not server.alive():
         raise RuntimeError("Load the local model first.")
     if not server.sees:
         messages = [{**m, "content": "\n".join(p["text"] for p in m["content"] if p["type"] == "text")} if isinstance(m["content"], list) else m for m in messages]
+    turn = _turn.get()
+    original = schema
+    if turn is not None:
+        messages, schema, tokens = server.router.prepare(messages, schema, tokens)
+        draft = None
     # Validate pictures and construct the grammar before occupying a prediction slot.
     payload = {
         "model": "EGG", "messages": _messages(messages), "max_tokens": tokens, "temperature": temperature,
@@ -739,12 +803,18 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
         began = time.monotonic()
         if server is not _server:
             raise RuntimeError("The local model changed while this turn was waiting.")
+        _require_current()
+        if turn is not None:
+            timeout -= began - queued
+            if timeout <= 0:
+                raise TimeoutError("Decision expired in queue.")
         response = server.request("/v1/chat/completions", payload, timeout=timeout, **({"draft": draft} if draft else {}))
         now = time.monotonic()
     finally:
         _gate.leave(rank)
     if server is not _server:
         raise RuntimeError("The local model changed during this turn.")
+    _require_current()
     _record(response, queued, began, now)
     choice = response["choices"][0]
     if choice.get("finish_reason") == "length":
@@ -753,11 +823,18 @@ def decide(messages, schema, *, temperature=.35, tokens=448, timeout=75, rank=5,
             if part:
                 return part
         return _json(choice["message"], schema, cut=True)
+    if turn is not None:
+        from providers import checked_decision
+        result = checked_decision(choice["message"], schema)
+        if schema is not original and not repair._fits(result, original):
+            raise RuntimeError("Decision outside the offered actions.")
+        return result
     return _json(choice["message"], schema)
 
 
 def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thinking=True):
     """Return free text from the same loaded model, with internal reasoning enabled when supported."""
+    _require_current()
     server = _server
     if not server or not server.alive():
         raise RuntimeError("Load the local model first.")
@@ -784,6 +861,7 @@ def complete(messages, *, temperature=.65, tokens=2500, timeout=150, rank=9, thi
         _gate.leave(rank)
     if server is not _server:
         raise RuntimeError("The local model changed during this thought.")
+    _require_current()
     _record(response, queued, began, now)
     choice = response.get("choices", [{}])[0]
     if choice.get("finish_reason") == "length":

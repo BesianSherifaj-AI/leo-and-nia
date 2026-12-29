@@ -1,3 +1,4 @@
+import {mindPicker,orderHelp} from './mind-picker.js'
 import {hostPanel} from './workshop.js'
 import {stagePanel} from './stagepanel.js'
 import {motionSettings} from './eye-memory.js'
@@ -62,30 +63,41 @@ export function createPanels(app){
   const chat={from:'all',view:'talk'}
   make.chat=({bind,segments,pick,chips})=>{
     const log=h('div.talk',{'aria-live':'polite'}),filter=h('select',{'aria-label':msg('Whose words to show')})
+    const spacer=height=>height?[h('div.virtual-space',{style:{height:height+'px'}})]:[]
     let drawn='',names='',mine
     const draw=()=>{
       const list=crew().join();if(names!==list){names=list;const keep=chat.from;filter.replaceChildren(h('option',{value:'all'},msg('Everybody')),...crew().map(n=>h('option',{value:n},n)));filter.value=chat.from=list.split(',').includes(keep)?keep:'all'}
       let stickBottom=log.scrollHeight-log.scrollTop-log.clientHeight<90
       if(chat.view==='talk'){
-        const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.from===chat.from||m.channel===chat.from||m.from==='You'&&(!m.to||m.to.includes(chat.from)))
+        const rows=(H().chat||[]).filter(m=>chat.from==='all'||m.channel===chat.from||
+          m.channel==='Room'&&(m.from===chat.from||m.from==='You'&&(!m.to||String(m.to).split(', ').includes(chat.from))))
         // Your own new message is always shown.
         const last=rows.at(-1);if(last?.from==='You'&&last.id!==mine){mine=last.id;stickBottom=true}
         const range=windowRange(rows.length,log.scrollTop,log.clientHeight,62,7,stickBottom),id='t'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
         if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)}),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]
+        log.replaceChildren(...rows.length?[...spacer(range.before),...rows.slice(range.start,range.end).map(m=>{const secret=m.channel!=='Room';return h('p.'+(m.from==='You'?'You':'other')+(secret?'.private':''),{style:{'--who':tone(m.from)}},h('b',null,m.from==='You'?'You':m.from),(secret||m.to)&&h('small',null,secret?(m.from==='You'?'Private to '+m.channel:'Private'):'to '+m.to),m.text)}),...spacer(range.after)]
           :[h('div.empty',null,msg('Nothing has been said yet. Type below the world, for example “Nia, walk around the table and wave” or “everyone, let’s play football”.'))])
       }else{
         const rows=(s().events||[]).filter(e=>chat.from==='all'||e.who===chat.from),range=windowRange(rows.length,log.scrollTop,log.clientHeight,48,7,stickBottom),id='e'+chat.from+rows.at(-1)?.id+rows.length+range.start+range.end
         if(id===drawn)return;drawn=id
-        log.replaceChildren(...rows.length?[range.before?h('div.virtual-space',{style:{height:range.before+'px'}}):null,...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),range.after?h('div.virtual-space',{style:{height:range.after+'px'}}):null]:[h('div.empty',null,msg('Nothing has happened yet.'))])
+        log.replaceChildren(...rows.length?[...spacer(range.before),...rows.slice(range.start,range.end).map(e=>h('p.other',{style:{'--who':tone(e.who)}},h('b',null,e.who),e.text)),...spacer(range.after)]:[h('div.empty',null,msg('Nothing has happened yet.'))])
       }
       if(stickBottom)log.scrollTop=Number.MAX_SAFE_INTEGER
     }
     log.onscroll=draw;bind(draw)
     filter.onchange=()=>{chat.from=filter.value;app.refresh()}
     const quick=['Stop','Follow me','Come here','Play football together','Dance together','Shake hands with each other','Point at each other','Build something outside','Draw something together','Do whatever you like']
+    const manual=['Stop','Walk two steps forward','Turn right','Jump','Wave','Nod','Turn left','Turn around','Bow']
+    const buttons=list=>h('div.chips',null,list.map(q=>button(q,()=>app.order(q))))
+    const builtIn=buttons(manual),classic=buttons(quick),help=note(),normal=note(msg('They go to whoever is chosen next to the message box. With Order they do it. With Ask they hear your wish and decide for themselves, and they may say no.'))
+    bind(()=>{
+      const providers=app.mindMode==='providers',offline=providers&&!app.status()?.ready
+      assign(builtIn,'hidden',!offline);assign(classic,'hidden',offline)
+      assign(help,'hidden',!providers);assign(normal,'hidden',providers)
+      if(providers)text(help,orderHelp(app.status()))
+    })
     return [h('h2',null,msg('Chat')),row(segments([['talk',msg('Said')],['events',msg('Done')]],()=>chat.view,v=>{chat.view=v;app.refresh()},msg('What to show')),filter),log,
-      group(msg('Quick orders'),h('div.chips',null,quick.map(q=>button(q,()=>app.order(q)))),note(msg('They go to whoever is chosen next to the message box. With Order they do it. With Ask they hear your wish and decide for themselves, and they may say no.')))]
+      group(msg('Quick orders'),builtIn,classic,help,normal)]
   }
 
   // ---------- One resident ----------
@@ -121,7 +133,7 @@ export function createPanels(app){
     const moves=c.list(()=>{
       const {mine=[],lessons=[],last}=m().movement||{}
       const rows=mine.map(name=>h('li',null,h('div',null,name),
-        button(S().manner==='ask'?'Ask to play':'Order to play',()=>send('chat',n,'Perform your saved move '+JSON.stringify(name)+'.'))))
+        button(S().manner==='ask'?'Ask to play':'Order to play',()=>app.canSendChat()&&send('chat',n,'Perform your saved move '+JSON.stringify(name)+'.'))))
       for(const lesson of lessons)rows.push(h('li',null,lesson.name+' · offered by '+lesson.by))
       if(last)rows.push(h('li',null,h('small',null,last)))
       return rows.length?rows:h('li.empty',null,msg('No saved moves or lessons yet.'))
@@ -274,21 +286,31 @@ export function createPanels(app){
   make.boards.pick=id=>{board.id=id}
 
   // ---------- The model ----------
-  const mind={shelf:null,choice:null,asking:false}
-  async function shelf(fresh){if(mind.asking)return;mind.asking=true;try{mind.shelf=await room.api('shelf',{fresh});const now=app.status()?.current||mind.shelf.pinned;if(now&&!mind.choice.model)Object.assign(mind.choice,{...now,gpu:now.gpu!=='off'})}catch(e){app.toast(e.message)}finally{mind.asking=false;app.refresh()}}
-  make.mind=c=>{
-    c.onOpen(()=>shelf())
-    const t=mind.choice??={engine:'studio',model:'',slots:4,share:6144,gpu:true},st=()=>app.status()||{}
-    const stat=(label,get)=>{const b=h('b');c.bind(()=>text(b,get()));return h('div',null,b,h('small',null,label))}
+  function legacyModels(c,st,stats){
+    const epoch=app.mindEpoch
+    const t={engine:'studio',model:'',slots:4,share:6144,gpu:true}
+    const mind={choice:t,shelf:null,asking:false}
+    async function shelf(fresh){
+      if(mind.asking||app.mindMode!=='legacy'||!app.status()||!room.live||app.mindEpoch!==epoch)return
+      mind.asking=true;app.refresh()
+      try{
+        const list=await room.api('shelf',{fresh})
+        if(app.mindEpoch!==epoch||!room.live||app.mindMode!=='legacy')return
+        mind.shelf=list
+        const now=app.status()?.current||list.pinned
+        if(now&&!t.model)Object.assign(t,{...now,gpu:now.gpu!=='off'})
+      }catch(e){app.toast(e.message)}
+      finally{mind.asking=false;app.refresh()}
+    }
     const state=h('div');c.bind(()=>text(state,st().ready?st().label+' in '+({studio:'LM Studio',private:'the Egg’s own engine'}[st().engine]||'')+' on '+(st().device==='GPU'?'the graphics card':'the processor')+', '+st().slots+' at once, '+Math.round((st().context||0)/Math.max(1,st().slots||1)).toLocaleString('en')+' tokens each':st().detail||'No model is loaded.'))
     const models=c.list(()=>{
-      if(!mind.shelf)return h('p.empty',null,msg('Reading your LM Studio models…'))
+      if(!mind.shelf)return mind.asking?h('p.empty',null,msg('Reading your LM Studio models…')):button(msg('Read the list again'),()=>shelf(true))
       const running=new Map(mind.shelf.running.map(r=>[r.key,r]))
       // What runs already comes first, then what is big enough to follow orders.
       const rank=m=>running.has(m.key)?0:m.context&&m.context<4000?3:m.size<1?2:1
       return [...mind.shelf.models].sort((a,b)=>rank(a)-rank(b)||a.size-b.size).map(m=>{const on=running.get(m.key),b=button('',()=>{mind.choice.model=m.key;if(on&&!on.ours){mind.choice.slots=on.slots;mind.choice.engine='studio'}app.refresh()});b.append(h('span',null,m.name),on?h('em',null,on.ours?'loaded by the Egg':'running'):h('em'),h('small',null,[m.params,m.quant,m.size.toFixed(1)+' GB',m.vision||m.eyes?'sees pictures':'text only',m.context<4000&&'too little context'].filter(Boolean).join(' · ')));b.disabled=m.context&&m.context<4000;b.setAttribute('aria-pressed',mind.choice.model===m.key);return b})
-    },()=>JSON.stringify([mind.shelf?.models.length,mind.shelf?.running,mind.choice.model]),'div.models')
-    const load=button(msg('Load this model'),async()=>{if(!t.model)return app.toast(msg('Choose a model first.'));await app.load({choice:{...mind.choice,gpu:mind.choice.gpu?'max':'off'}});shelf()},'main')
+    },()=>JSON.stringify([mind.asking,mind.shelf?.models,mind.shelf?.running,mind.choice.model]),'div.models')
+    const load=button(msg('Load this model'),async()=>{if(!t.model)return app.toast(msg('Choose a model first.'));await app.load({choice:{...mind.choice,gpu:mind.choice.gpu?'max':'off'}})},'main')
     function suggest(){
       const option=st().options?.find(r=>r.ok)
       const model=mind.shelf?.models.find(m=>m.tier===option?.id.split(':')[0])
@@ -298,21 +320,29 @@ export function createPanels(app){
     }
     const live=()=>mind.shelf?.running.find(r=>r.key===mind.choice.model&&!r.ours)
     const hint=h('p.note');c.bind(()=>{const q=live(),n=mind.choice;text(hint,q&&n.engine==='studio'?'You already run this model in LM Studio with '+q.slots+' places. The Egg uses it as it is and leaves it loaded.':'Total context '+(n.slots*n.share).toLocaleString('en')+' tokens. More places let more residents think at the same time and need more memory.');load.disabled=app.loading()})
-    const limits=()=>st().memory||{},cage=(k,label,max)=>{
-      const field=c.slider(label,{min:4,max,step:.5,get:()=>limits()[k+'Limit'],set:async v=>{const m=limits();try{await room.api('limits',{vram:m.vramLimit,ram:m.ramLimit,[k]:v})}catch(e){app.toast(e.message)}app.poll()},show:v=>v+' GB'})
-      if(k==='vram')c.onOpen(()=>assign(field.querySelector('input'),'max',String(Math.ceil(limits().gpu?.total||24))))
-      return field
-    }
     return [h('h2',null,msg('Mind')),
-      group(null,state,h('div.stats',null,stat('thoughts a minute',()=>st().minute||0),stat('tokens a second',()=>Math.round(st().speed||0)),stat('at work',()=>(st().busy||0)+' of '+(st().slots||0)),stat('per answer',()=>(H().load?.wait||0).toFixed(1)+' s')),
+      group(null,state,stats,
         c.toggle(msg('Remember this model'),()=>!!st().pinned,async on=>{try{await room.api('pin',{on})}catch(e){app.toast(e.message)}app.poll()},msg('Models only load when you click Load this model.')),
         row(button(msg('Select best fit'),suggest),button(msg('Unload'),()=>app.load(null),'quiet'))),
       group(['Your LM Studio models',small('again',()=>shelf(true),msg('Read the list again'))],models,
         c.segments([['studio','LM Studio'],['private',msg('Own engine')]],()=>mind.choice.engine,v=>{mind.choice.engine=v;app.refresh()},msg('Engine')),
         c.slider(msg('Think at the same time'),{min:1,max:32,get:()=>mind.choice.slots,set:v=>{mind.choice.slots=v;app.refresh()},show:v=>v+(v===1?' resident':' residents')}),
         c.pick(msg('Memory for each thought'),[[4096,msg('4,096 tokens, tight')],[6144,msg('6,144 tokens, good')],[8192,msg('8,192 tokens, roomy')],[12288,msg('12,288 tokens')],[16384,msg('16,384 tokens')],[32768,msg('32,768 tokens')],[65536,msg('65,536 tokens')],[131072,msg('131,072 tokens')]],()=>mind.choice.share,v=>{mind.choice.share=Number(v);app.refresh()}),
-        c.toggle(msg('Run on the graphics card'),()=>mind.choice.gpu,v=>{mind.choice.gpu=v}),hint,load),
-      group(msg('Free will'),c.pick(msg('Your words are'),[['order',msg('Orders. They do what I say')],['ask',msg('Wishes. They decide and may say no')]],()=>S().manner||'order',v=>set('manner',v)),
+        c.toggle(msg('Run on the graphics card'),()=>mind.choice.gpu,v=>{mind.choice.gpu=v}),hint,load)]
+  }
+  make.mind=c=>{
+    if(app.mindMode==='pending')return [h('h2',null,msg('Mind')),note('Waiting for room status…')]
+    const st=()=>app.status()||{}
+    const stat=(label,get)=>{const b=h('b');c.bind(()=>text(b,get()));return h('div',null,b,h('small',null,label))}
+    const stats=h('div.stats',null,stat('thoughts a minute',()=>st().minute||0),stat('tokens a second',()=>Math.round(st().speed||0)),stat('at work',()=>(st().busy||0)+' of '+(st().slots||0)),stat('per answer',()=>(H().load?.wait||0).toFixed(1)+' s'))
+    const controls=app.mindMode==='providers'?[...mindPicker(c,app),group(null,stats)]:legacyModels(c,st,stats)
+    const limits=()=>st().memory||{},cage=(k,label,max)=>{
+      const field=c.slider(label,{min:4,max,step:.5,get:()=>limits()[k+'Limit'],set:async v=>{const m=limits();try{await room.api('limits',{vram:m.vramLimit,ram:m.ramLimit,[k]:v})}catch(e){app.toast(e.message)}app.poll()},show:v=>v+' GB'})
+      if(k==='vram')c.onOpen(()=>assign(field.querySelector('input'),'max',String(Math.ceil(limits().gpu?.total||24))))
+      return field
+    }
+    return [...controls,
+      group(msg('Free will'),c.pick(msg('Your words are'),[['order',msg('Orders. They do what I say')],['ask',msg('Wishes. They decide and may say no')]],()=>S().manner||'order',app.setManner),
         c.slider(msg('How much of their life they carry'),{min:0,max:100,step:5,get:()=>S().memory||0,set:v=>set('memory',v),show:v=>v?v+',000 tokens':msg('automatic'),note:msg('Uses the context that the model was loaded with. More makes them remember more and answer a little later.')})),
       motionPanel(c),
       group(msg('How they think'),c.slider(msg('Imagination of everybody'),{min:.3,max:2,step:.05,get:()=>S().heat,set:v=>set('heat',v),show:v=>msg(v<.8?'calm':v<1.25?'normal':v<1.6?'wild':'chaotic')}),
@@ -320,7 +350,7 @@ export function createPanels(app){
         c.slider(msg('Size of a notebook'),{min:300,max:12000,step:100,get:()=>S().book,set:v=>set('book',v),show:v=>msg('{count} characters',{count:v.toLocaleString('en')}),note:msg('They read their whole notebook before every decision.')}),
         c.line(msg('Language they speak'),()=>S().language,v=>set('language',v),{placeholder:msg('English, or the one they are spoken to in'),maxLength:24}),
         row(button(msg('Everybody gets free time'),()=>crew().forEach(n=>send('resident','edit',n,{initiative:true}))),button(msg('Only my orders'),()=>crew().forEach(n=>send('resident','edit',n,{initiative:false})),'quiet'))),
-      group(msg('Memory limits'),cage('vram','Whole graphics card',Math.ceil(limits().gpu?.total||24)),cage('ram','This app',64),note(msg('Above the limit the Egg may unload its model. Choose and load a model to resume.')))]
+      group(msg('Memory limits'),cage('vram','Whole graphics card',Math.ceil(limits().gpu?.total||24)),cage('ram','This app',64),note(app.mindMode==='providers'?'Borrowed models stay loaded when disconnected.':msg('Above the limit the Egg may unload its model. Choose and load a model to resume.')))]
   }
 
   // ---------- Streaming ----------
@@ -390,7 +420,7 @@ export function createPanels(app){
     const c={...controls(refreshers),onOpen:f=>start.push(f),onClose:f=>stop.push(f)}
     const run=tasks=>{for(const f of tasks)try{f()}catch(e){console.error(e)}}
     return {nodes:make[id](c).flat(2),enter:()=>run(start),leave:()=>run(stop),refresh:()=>run(refreshers)}
-  },id=>id==='person'?(H().minds?.[app.who]?app.who:null):id==='code'?(app.eggPc||'leo'):null,
+  },id=>id==='mind'?app.mindMode+':'+app.mindEpoch:id==='person'?(H().minds?.[app.who]?app.who:null):id==='code'?(app.eggPc||'leo'):null,
   {available:()=>room.live&&!document.hidden&&!navigator.scheduling?.isInputPending?.()})
   return {list,make,...pages,
     ran(r){const pc=r.pc==='nia'?'nia':'leo',desk=desks[pc];desk.out=r.text||'It ran without printing anything.';desk.bad=!!r.bad;desk.show?.();if(r.at)app.goTo(r.at.x,r.at.z,26)}}

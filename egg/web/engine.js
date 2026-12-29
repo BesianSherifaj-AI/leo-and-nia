@@ -8,6 +8,7 @@ import {pushItem} from './motion/push.js'
 import {travel,ease5} from './gait.js'
 import {blocksWalker} from './vehicle.js'
 import {propFloor} from './physics.js'
+import {restoreCloth,clothAction,clothGoal,stepCloth} from './cloth-panel.js'
 import {stepFeet,restoreFootContacts,navigationStep,prepareClimb} from './stride.js'
 import {canTryEdge,edgeLoad,tiltedHalf,shareOverlappingTake,takeSharedGrip,poseSharedGrip,releaseSharedGrip,restoreSharedGrips,stepCarry} from './motion/carry.js'
 import {solveHands,restPalm} from './hands.js'
@@ -48,6 +49,7 @@ import {initAnimals,stepAnimals} from './animals.js'
 import {upgradePowers,stepPowers,spend,refusal} from './powers.js'
 export function upgrade(s){
   recoverSaved(s)
+  restoreCloth(s)
   for(const p of Object.values(s.people||{})){
     if(p.sharedCube){p.sharedGrip={...p.sharedCube,id:'cube',both:true,r:width.cube,spread:depth.cube*.67};delete p.sharedCube}
     p.poseCut??=1
@@ -273,7 +275,7 @@ export function reset(s,kind){
   if(kind==='Environment'){
     for(const d of Object.values(s.phones||{}))Object.assign(d,{pocket:d.owner,on:false,torch:false,charge:false})
     s.calls=[];s.phoneRev++;s.mailRev=(s.mailRev||0)+1
-    for(const key of ['people','items','lines','paint','plot','game','sky','tune'])s[key]=fresh[key]
+    for(const key of ['people','items','lines','paint','plot','game','sky','tune','clothPanel'])s[key]=fresh[key]
     again();s.boards=fresh.boards;s.soccer=fresh.soccer;for(const t of s.things){t.rider=null;if(!t.big)s.items[t.id]??={...pos(t.x,t.y+(t.half?.[1]??.12),t.z),...(t.half?{half:t.half,kg:t.kg}:{})}}
     s.boardTitle=null;s.heavy++
     for(const n of Object.keys(s.minds)){let m=s.minds[n];m.map={};m.heard=[];m.rev++; for(const r of Object.values(m.requests))if(['waiting','active','thinking','executing'].includes(r.status))r.status='interrupted'}
@@ -1025,6 +1027,7 @@ function act(s,n,p,dt){
   if(p.brace&&!['walk','sidestep','turn','tilt','gaze','hold','drop','stand'].includes(op)&&!(op==='take'&&(a.lift||a.teamTakenAt!=null))&&
      !(op==='go'&&!['fly','teleport'].includes(a.how)))
     return fail('Both hands support the cube. Drop it first.')
+  if((op==='fire'||op==='drop')&&clothAction(s,n,p,a,end))return
   if(op==='lie'||op==='getup'&&p.recline){
     if(p.held||p.heldLeft||p.ride||p.air||p.vy)return fail('Need the floor and free hands')
     if(op==='lie'&&(!p.ground||p.crouch<.61))return fail('Sit down on the ground first')
@@ -2146,7 +2149,12 @@ export function tick(s,seconds,stage){
       stepFeet(s,n,dt,balance(s,n,dt))
       if(p.action?.state?.hands)moves.resolveGoals(p)
       if(s.arena?.match?.fighters)sportPose(s,n,p,dt,kit)
-      solveHands(s,n,dt)
+      const pinch=clothGoal(s,n,p)
+      if(pinch){
+        const goals=p.goals
+        p.goals={...goals,right:pinch}
+        try{solveHands(s,n,dt)}finally{if(goals)p.goals=goals;else delete p.goals}
+      }else solveHands(s,n,dt)
       if(p.action?.inkTarget)sampleInk(s,n,p,p.action,dt)
       if(s.arena?.match?.fighters)padContact(s,n)
       for(const side of sides)if(m[side].blocked)events.push({name:n,part:side+' '+m[side].part,other:m[side].blocked})
@@ -2159,6 +2167,7 @@ export function tick(s,seconds,stage){
       attach(s,p)
     }
     physics(s,dt,events)
+    stepCloth(s,dt)
     stepTouch(s,dt,events)
     for(const n in s.people){
       const p=s.people[n]

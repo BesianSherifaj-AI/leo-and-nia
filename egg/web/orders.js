@@ -27,7 +27,11 @@ const moves={
 }
 const alias={'wave to me':'wave','wave at me':'wave','wave hello':'wave','nod your head':'nod','take a bow':'bow','give me a thumbs up':'thumbs up','hands up':'raise your hands','put your hands up':'raise your hands','raise both hands':'raise your hands','raise your arms':'raise your hands','lift your right hand':'raise your right hand','lift your left hand':'raise your left hand','crouch down':'crouch','duck':'crouch'}
 function clause(raw,find,n){
-  const t=raw.toLowerCase().replace(/[.!]+$/,'').trim();let m
+  // Reuse the counted-step and signed-turn grammar for complete short commands.
+  const t=raw.toLowerCase().replace(/[.!]+$/,'').trim()
+    .replace(/^(?:walk (forward|back)|move (forward|backward)|step (forward|left|right))$/, 'take one step $1$2$3')
+    .replace(/^rotate (left|right)$/, 'turn $1')
+  let m
   const is=(re,use)=>{m=t.match(new RegExp('^(?:'+re+')$','i'));return m?use(...m.slice(1)):null}
   const known=(v,use)=>{const o=find(v);return o&&o!==n?use(o):null}
   if(alias[t]||moves[t])return [moves[alias[t]||t]()]

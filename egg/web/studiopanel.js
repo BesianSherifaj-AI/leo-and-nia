@@ -38,7 +38,7 @@ const hints={
   chat:'conversation events said done orders',person:'people residents body face goals notebook memory voice look outfit hair tasks',stage:'perform lighting scene dance',
   settings:'preferences sound volume language save keyboard quality shortcuts reset',stream:'OBS live broadcast captions chat votes goals requests viewer link replay themes alerts',
   world:'sky lights weather time place town door land flag',things:'machine gadget parts workbench radio pantry',code:'desktop computer files programs Python games',computers:'Linux Arch desktop terminal drive',
-  build:'blocks printer shapes materials',mind:'load model LM memory GPU RAM',boards:'draw paint album'
+  build:'blocks printer shapes materials',mind:'load model LM memory GPU RAM local Vast cloud provider switch reconnect',boards:'draw paint album'
 }
 const norm=v=>String(v).toLowerCase().trim()
 export function matches(items,q){
@@ -122,12 +122,13 @@ export function installStudio(app,panels,{show,shut,clean,phone,materials,reside
     add(msg('Type a message'),'Studio',()=>$('say').focus(),'talk chat')
     add(msg('Undo block edit'),'Build',()=>room.send('block','undo'),'ctrl z')
     add(msg('Save now'),'Studio',()=>room.send('save'))
-    for(const [id,labels] of Object.entries({settings:['Language','Motion memory','Keys','Sound in this window','Speaking to them','Energy and focus','Start over','This window'],world:['Door of the Egg','Time','Weather','Lights in the Egg','Go to','Flag','Land'],stream:['On screen','Twitch chat','Requests','Votes','Goal'],build:['Flying printer','Free shapes','Ready machines'],things:['Drop a gadget','Pantry','Loose things'],code:['Files','Chips in the world'],mind:['Memory limits','Your LM Studio models']})){
+    for(const [id,labels] of Object.entries({settings:['Language','Motion memory','Keys','Sound in this window','Speaking to them','Energy and focus','Start over','This window'],world:['Door of the Egg','Time','Weather','Lights in the Egg','Go to','Flag','Land'],stream:['On screen','Twitch chat','Requests','Votes','Goal'],build:['Flying printer','Free shapes','Ready machines'],things:['Drop a gadget','Pantry','Loose things'],code:['Files','Chips in the world'],mind:['Memory limits',app.mindMode==='providers'?'Model selection':'Your LM Studio models']})){
       for(const label of labels)add(msg(label),id,()=>jump(id,label))
     }
     for(const [sel,kind] of [['#cams','Camera'],['#tools','Tool'],['#body','Inside'],['#pace','Speed'],['#manner','Message'],['#panel','Current panel']]){
       if(sel==='#body'&&!room.h.inside)continue
       for(const b of document.querySelector(sel).querySelectorAll('button:not(:disabled)')){
+        if(b.closest('.mind-picker,.mind-live'))continue
         const label=b.textContent.trim()||b.title||b.getAttribute('aria-label')
         if(label&&b.checkVisibility())add(label,kind,()=>b.click(),b.title)
       }

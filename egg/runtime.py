@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import secrets
 import socket
 import threading
@@ -130,6 +131,8 @@ class Runtime:
         with self.lock:
             worker = self.worker
             if not worker:
+                if kind == "model":
+                    self.pending = [p for p in self.pending if not p.startswith('["model",')]
                 self.pending = (self.pending + [packet])[-60:]
                 return
         try:
@@ -140,6 +143,11 @@ class Runtime:
     def counts(self):
         with self.lock:
             return {"host": sum(w.host for w in self.windows), "stream": sum(not w.host for w in self.windows)}
+
+    def provider_live(self):
+        with self.lock:
+            return (not self.closed.is_set() and self.worker is not None
+                    and any(w.host for w in self.windows))
 
     def handle(self, conn):
         # Keys travel in the first message, never in a socket address.
@@ -166,14 +174,47 @@ class Runtime:
             self.worker, self.trouble = conn, ""
             waiting, self.pending = self.pending, []
             watching = bool(self.windows)
-        for packet in waiting + (['["attach"]'] if watching else []):
-            conn.send(packet)
+        router = getattr(self.room, "providers", None)
+        # The worker assigns strictly increasing question numbers on this
+        # ordered socket. A new socket starts a new sequence, even at number 1.
+        last_question, active = 0, {}
+
+        def ask(number, turn, body):
+            try:
+                turn.run(self.think, conn, body)
+            finally:
+                with self.lock:
+                    active.pop(number, None)
+
         try:
+            for packet in waiting + (['["attach"]'] if watching else []):
+                conn.send(packet)
             for packet in conn:
                 # The first character says who may see it: A everyone, H hosts only, T a question for a mind.
                 audience, body = packet[:1], packet[1:]
-                if audience == "T":
+                if audience == "T" and not router:
                     self.minds.submit(self.think, conn, body)
+                    continue
+                if audience == "T" and not self.provider_live():
+                    continue
+                if audience == "T":
+                    # Extract only the number here. The pool parses the full context and eye image.
+                    match = re.match(r"\s*\[\s*([1-9]\d{0,15})\s*,", body)
+                    if not match or int(match[1]) <= last_question:
+                        continue
+                    last_question = int(match[1])
+                    with self.lock:
+                        turn = active[last_question] = router.turn_class()
+                    self.minds.submit(ask, last_question, turn, body)
+                    continue
+                if audience == "C":
+                    if len(body) <= 16 and body.isdecimal():
+                        with self.lock:
+                            turn = active.get(int(body))
+                        if turn:
+                            turn.cancel()
+                    continue
+                if audience not in ("A", "H"):
                     continue
                 with self.lock:
                     targets = [w for w in self.windows if audience == "A" or w.host]
@@ -182,9 +223,16 @@ class Runtime:
         finally:
             with self.lock:
                 self.worker = None
+                for turn in active.values():
+                    turn.cancel()
+            if router:
+                router.detached(self.room)
 
     def think(self, conn, body):
         """A browser allows six requests at a time. A socket has no such limit."""
+        router = getattr(self.room, "providers", None) if self is not None else None
+        if router:
+            return router.think(conn, body, life.think)
         number, kind, context = json.loads(body)
         try:
             first = lambda words: conn.send(json.dumps(["sentence", number, words]))
@@ -212,6 +260,15 @@ class Runtime:
                 if not isinstance(packet, str) or len(packet) > 12000:
                     conn.close(4002, "Invalid input")
                     return
+                # Only server-issued messages can change the model or resolve a turn.
+                try:
+                    command = json.loads(packet)
+                except (ValueError, RecursionError):
+                    command = None
+                if (not isinstance(command, list) or not command or not isinstance(command[0], str)
+                        or command[0] in ("model", "sentence", "thought", "attach", "detach")):
+                    me.put('{"error":"Invalid Studio command."}')
+                    continue
                 with self.lock:
                     worker = self.worker
                 if worker:
@@ -222,6 +279,8 @@ class Runtime:
                 self.windows.discard(me)
                 worker, empty = self.worker, not self.windows
                 last_host = host and not any(window.host for window in self.windows)
+            if last_host and getattr(self.room, "providers", None):
+                self.room.providers.detached(self.room)
             if worker and (empty or last_host):
                 try:
                     worker.send('["detach"]' if empty else '["releaseControls"]')

@@ -14,6 +14,7 @@ import {createDirector,lensOf} from './director.js'
 import {createSound} from './sound.js'
 import {voiceOffer} from './voiceoffer.js'
 import {curtain} from './curtain.js'
+import {mindState,orderHelp} from './mind-picker.js'
 import {createPanels,nameOf} from './panels.js'
 import {computerView} from './computerview.js'
 import {$,h,text,button,icon,cap,field,fill} from './ui.js'
@@ -40,7 +41,7 @@ const prefs={quality:'mid',tags:true,master:.9,voice:1,piano:.8,effects:.7,music
 try{Object.assign(prefs,JSON.parse(box(localStorage,'egg')||'{}'))}catch{}
 prefs.liveMic=prefs.liveMic===true
 
-let status=null,view='Orbit',loading=false,room,toastTimer
+let mindMode='pending',status=null,view='Orbit',loading=false,room,toastTimer
 const toast=m=>{text($('toast'),m);$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),4200)}
 const quality={low:[1,1_300_000,1024],mid:[1.5,2_600_000,2048],high:[2,5_600_000,4096]}
 let repaint=true,editing=false
@@ -68,7 +69,10 @@ const app={
     try{await navigator.clipboard.writeText(url.href);toast(msg('Link copied. Paste it into a browser source.'))}
     catch{toast(msg('Clipboard unavailable. Allow clipboard access for this local window and try again.'))}
   },
-  status:()=>status,loading:()=>loading,poll,
+  status:()=>status,loading:()=>loading,poll,switchMind,
+  get mindMode(){return mindMode},
+  get mindEpoch(){return mindEpoch},
+  focusChat(){if(layout.state('side')==='full')shut(true);$('say').focus()},
   openVoices(){show('voices')},
   voiceClipURL:id=>'/voice/'+encodeURIComponent(id)+'.wav?k='+encodeURIComponent(key),
   tone(n){const l=room?.s.cast?.[n]?.look;return n==='You'?'#7d97e0':l?.tag||l?.shirt||'#7d97e0'},
@@ -86,8 +90,9 @@ const app={
     $('private').checked=!!n
     secret();message.focus()
   },
+  canSendChat,setManner,
   order(words){
-    if(!room?.live){toast(msg('Not connected right now.'));return false}
+    if(!canSendChat())return false
     const to=$('to').value
     if($('private').checked&&!Object.hasOwn(room.s.minds,to)){toast(msg('Choose a resident for this private message.'));return false}
     return room.send('chat',$('private').checked?to:'Room',words,to||undefined)
@@ -98,7 +103,15 @@ const app={
   look,follow(n){look('Orbit');scene.track(scene.following===n?null:n);cams()},
   goTo(x,z,far=11,y=0){look('Orbit');scene.lookAt(x,z,far,y);cams()},
   join:joinBox,
-  async load(arg){loading=true;refresh();mindText(arg?msg('Loading the model…'):msg('Unloading the model…'));try{status=arg?await room.api('model',arg):await room.api('unload')}catch(e){toast(e.message)}finally{loading=false;await poll()}},
+  async load(arg){
+    if(mindMode!=='legacy'||!status||loading||!room.live)return
+    const epoch=mindEpoch
+    cancelPoll();loading=true;refresh()
+    mindText(arg?msg('Loading the model…'):msg('Unloading the model…'))
+    try{if(arg)await room.api('model',arg);else await room.api('unload')}
+    catch(e){if(epoch===mindEpoch)toast(e.message)}
+    finally{if(epoch===mindEpoch){loading=false;await poll()}}
+  },
   quality(){scene.setQuality(...quality[prefs.quality]||quality.mid)},
   volumes(){for(const k of ['voice','piano','effects','music'])sound.set(k,prefs[k]);sound.set('master',$('sound').getAttribute('aria-pressed')==='true'?prefs.master:0)},
   liveMicrophone(on){liveMic.set(on)},
@@ -182,6 +195,9 @@ function crew(){
     if(r.handPace!==pace){r.handPace=pace;text(r.pace,pace==='auto'?msg('Auto'):msg('{rate}×',{rate:pace}))}
     text(r.focus,focusOf(room.s.people[n],h_[n]))
   })
+}
+function syncRecipients(){
+    const names=Object.keys(room.s.minds||{})
     const list=['','everyone',...names],box_=$('to');if(box_.dataset.id!==list.join()){const keep=box_.value;box_.dataset.id=list.join();box_.replaceChildren(h('option',{value:''},msg('To anyone')),h('option',{value:'everyone'},msg('To everyone')),...names.map(n=>h('option',{value:n},msg('To {name}',{name:n}))));box_.value=list.includes(keep)?keep:''
     if(keep&&!box_.value&&$('private').checked&&$('say').value.trim()){
       box_.append(h('option',{value:keep,disabled:true},'Left · '+keep));box_.value=keep
@@ -204,16 +220,44 @@ $('door').onclick=()=>{
 }
 function door(){const on=!!room.s.locked,b=$('door');if(b.dataset.on===String(on))return;b.dataset.on=on;b.replaceChildren(icon(on?'lock':'unlock'),h('span',null,on?msg('Door locked'):msg('Door open')))}
 // Order: they do what you say. Ask: they hear a wish and decide for themselves.
-for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask','They hear it as a wish and may say no']])$('manner').append(button(msg(t),()=>room.send('setting','manner',v),'',{value:v,title:msg(title)}))
+let pendingManner=null
+function setManner(v){
+  if(room.send('setting','manner',v)&&mindMode==='providers'){
+    pendingManner=v===manner()?null:v
+    if(pendingManner)holdDraft()
+  }
+}
+for(const [v,t,title] of [['order','Order','They do what you say'],['ask','Ask','They hear it as a wish and may say no']])$('manner').append(button(msg(t),()=>setManner(v),'',{value:v,title:msg(title)}))
 
 // ---------- Speaking ----------
 $('mic').append(icon('mic'))
+// Keep unsent text and late transcripts for explicit review after any route change.
+let recordingRoute,holdForReview=false
+const manner=()=>room?.h.settings?.manner||'order'
+const speechRoute=()=>JSON.stringify([room?.connection,status?.generation,manner(),$('to').value,$('private').checked])
+function holdDraft(){
+  recordingRoute=null
+  if($('say').value.trim())holdForReview=true
+  liveMic.destination()
+}
+$('say').addEventListener('input',()=>{if(!$('say').value.trim())holdForReview=false})
 const liveMic=bindLiveMic({key,room:()=>room,prefs,save:app.keep,refresh,notify:toast,caption:()=>sound.captions(room?.s||{}),
-  box:$('say'),form:$('command'),button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
-  route:()=>JSON.stringify([$('to').value,$('private').checked])})
+  box:$('say'),form:{requestSubmit(){if(!holdForReview&&!selection&&status)$('command').requestSubmit()}},button:$('live-mic'),preview:$('mic-partial'),countdown:$('mic-countdown'),
+  route:speechRoute})
 const mic=createMic({api:(...a)=>room.api(...a),button:$('mic'),fail:toast,
-  state(v){liveMic.pushToTalk(v!=='off');$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];localize($('say'),msg(on||'Tell them what to do, or just talk'),'placeholder')},
-  done(words){const box_=$('say'),all=(box_.value.trim()?box_.value.trim()+' ':'')+words;if(prefs.sayNow&&app.order(all)){box_.value='';toast($('private').checked?msg('Private message sent.'):msg('You said: {words}',{words:all}))}else{box_.value=all;box_.focus()}}})
+  state(v){if(v==='opening')recordingRoute=selection?null:speechRoute()
+    liveMic.pushToTalk(v!=='off');$('mic').dataset.state=v;const on={opening:'Opening the microphone…',on:'Listening. Click again when you are done.',writing:'Writing down what you said…'}[v];localize($('say'),msg(on||'Tell them what to do, or just talk'),'placeholder')},
+  done(words){
+    const box=$('say'),all=(box.value.trim()?box.value.trim()+' ':'')+words
+    const sendNow=prefs.sayNow&&status&&!holdForReview&&recordingRoute===speechRoute()
+    if(sendNow&&mindMode==='providers'&&manner()==='ask'){
+      box.value=all
+      $('command').requestSubmit()
+    }else if(sendNow&&app.order(all)){
+      box.value=''
+      toast($('private').checked?msg('Private message sent.'):msg('You said: {words}',{words:all}))
+    }else{box.value=all;holdForReview=true;box.focus()}
+  }})
 
 // ---------- Talking ----------
 function draftLabel(){
@@ -230,7 +274,76 @@ function draftLabel(){
 $('private').onchange=draftLabel
 function secret(){const named=!['','everyone'].includes($('to').value);$('private').disabled=!named;if(!named)$('private').checked=false;localize($('secret'),named?msg('Only {name} hears this. Hidden from the stream.',{name:$('to').value}):msg('Choose one resident to send a private message.'),'title');draftLabel()}
 $('to').onchange=()=>{secret();$('say').focus()}
-$('command').onsubmit=e=>{e.preventDefault();const v=$('say').value.trim();if(v&&app.order(v)){$('say').value='';liveMic.sent()}}
+// Keep the route visible even when the chat log is full or the drawer is closed.
+$('connect-mind').onclick=()=>{
+  show('mind')
+  const panel=$('panel')
+  panel.scrollTop=0
+  const target=panel.querySelector('[aria-pressed=true]')
+  if(target&&!target.disabled)target.focus()
+  else $('mind').focus()
+}
+const offlineAskNotice='Ask not sent. Connect Mind and press Send for a reply. Use Order for quick controls.'
+function chatGuide(){
+  const notice=$('toast')
+  if(status?.ready&&notice.textContent===offlineAskNotice){
+    clearTimeout(toastTimer)
+    notice.classList.remove('on')
+    text(notice,'')
+  }
+  const visible=mindMode==='providers'&&(!status?.ready||!!selection)
+  $('ask-guide').hidden=!visible
+  if(visible){
+    const state=selection?'Switching…':status?'Offline':'Status unknown'
+    text($('ask-note'),state+' · Ask needs a connected model.')
+  }
+  for(const node of [$('say'),$('manner').lastChild]){
+    if(visible)node.setAttribute('aria-describedby','ask-note')
+    else node.removeAttribute('aria-describedby')
+  }
+}
+function canSendChat(){
+  if(!room?.live){toast(msg('Not connected right now.'));return false}
+  if(selection||mindMode==='pending'||!room.h.settings){
+    toast('Waiting for room status. Nothing sent.');return false
+  }
+  if(mindMode!=='providers')return true
+  if(pendingManner===manner())pendingManner=null
+  if(pendingManner){
+    toast('Wait for Ask or Order to update. Nothing sent.');return false
+  }
+  if(manner()==='ask'&&!status?.ready){
+    holdDraft()
+    toast(offlineAskNotice)
+    return false
+  }
+  return true
+}
+
+let checkingAsk=false
+$('command').onsubmit=async e=>{
+  e.preventDefault()
+  const input=$('say'),draft=input.value,words=draft.trim()
+  if(!words||checkingAsk)return
+  if(!canSendChat()){holdDraft();return}
+  if(mindMode==='providers'&&manner()==='ask'){
+    // A provider can drop between toolbar updates. Check passive room status
+    // only. Never queue or retry a draft when the destination changes.
+    const route=speechRoute(),epoch=mindEpoch
+    checkingAsk=true
+    $('send').setAttribute('aria-busy','true')
+    let fresh
+    try{cancelPoll();fresh=await poll()}
+    finally{checkingAsk=false;$('send').removeAttribute('aria-busy')}
+    if(!fresh||!status?.ready||epoch!==mindEpoch||route!==speechRoute()||draft!==input.value){
+      holdDraft()
+      toast('Ask not sent. Check Mind and your draft before sending again.')
+      return
+    }
+  }
+  if(!app.order(words)){holdDraft();toast('Message not sent. Your draft is still here.');return}
+  input.value='';holdForReview=false;liveMic.sent()
+}
 
 // ---------- Camera ----------
 const camList=[['Orbit','Orbit'],['Live','Director'],['Top','Overhead'],['follow','Follow'],['eyes','Their eyes'],['Scope','Telescope']]
@@ -437,16 +550,112 @@ function drive(dt){
 const mindText=t=>text($('mindText'),t)
 function meter(id,used,limit){const width=Math.min(100,100*used/limit)+'%',bar=$(id),high=used>limit;if(bar.style.width!==width)bar.style.width=width;text($(id+'Text'),used.toFixed(1)+' / '+limit);const node=bar.closest('.meter');if(node.classList.contains('high')!==high)node.classList.toggle('high',high)}
 let lastPanelStatus=''
-const panelStatus=s=>JSON.stringify([(s?.voices||[]).join('|'),s?.voiceSetup?.needed,s?.voiceSetup?.busy,!!s?.voiceSetup?.error,s?.current?.key,s?.current?.name,s?.current?.engine,s?.current?.gpu,s?.ready,s?.detail,s?.label,s?.engine,s?.device,s?.slots,s?.context,s?.minute,s?.speed,s?.busy,s?.memory?.ramLimit,s?.memory?.vramLimit,!!s?.liveUrl,s?.audience?.state,s?.audience?.channel,s?.audience?.active,s?.audience?.requests,s?.audience?.blocked,s?.windows?.stream,s?.stage?.enabled,s?.stage?.current?.id,s?.stage?.poll?.id,s?.stage?.poll?.options?.map(o=>o.votes),s?.stage?.queue?.map(q=>[q.id,q.status])])
+const panelStatus=s=>JSON.stringify([s?.provider,s?.generation,s?.sees,s?.model,s?.latency?.meanModelMs,(s?.voices||[]).join('|'),s?.voiceSetup?.needed,s?.voiceSetup?.busy,!!s?.voiceSetup?.error,s?.current?.key,s?.current?.name,s?.current?.engine,s?.current?.gpu,s?.ready,s?.detail,s?.label,s?.engine,s?.device,s?.slots,s?.context,s?.minute,s?.speed,s?.busy,s?.memory?.ramLimit,s?.memory?.vramLimit,!!s?.liveUrl,s?.audience?.state,s?.audience?.channel,s?.audience?.active,s?.audience?.requests,s?.audience?.blocked,s?.windows?.stream,s?.stage?.enabled,s?.stage?.current?.id,s?.stage?.poll?.id,s?.stage?.poll?.options?.map(o=>o.votes),s?.stage?.queue?.map(q=>[q.id,q.status])])
+let polling=null,selection=null,generation=-1
+let mindEpoch=0,attachment,hostSnapshot
+// Keep the existing status poll as the only background request. Fence off
+// replies that were in flight before a switch or a new room connection.
+async function switchMind({provider,id}){
+  if(mindMode!=='providers'||!room.live||room.role!=='host')return false
+  const off=provider==='manual'
+  if(off){
+    if(selection?.off)return false
+    // Aborting the HTTP client alone does not cancel a server-side switch.
+    // Explicitly send manual even if the last known status was offline.
+    selection?.abort()
+  }else if(loading||!status||!['local','vast'].includes(provider)||typeof id!=='string'||!id)return false
+  const request=selection=new AbortController(),connection=room.connection
+  request.off=off
+  let confirmed=false
+  const timer=setTimeout(()=>request.abort(),15000)
+  loading=true;cancelPoll();holdDraft();chatGuide()
+  const active=mindState(status).active
+  const action=off?'Disconnecting…':'Switching…'
+  mindBadge(active?(active==='local'?'Local':'Vast')+' · '+action:action,action,'')
+  refresh()
+  try{
+    const next=await room.api('select',off?{provider}:{provider,id},request.signal)
+    if(request!==selection||request.signal.aborted||!room.live||connection!==room.connection||
+      next?.provider!==provider||next.ready!==(!off)||!Number.isSafeInteger(next.generation)||next.generation<=generation)return false
+    showStatus(next)
+    confirmed=true
+    return true
+  }catch(error){
+    if(request===selection){
+      if(request.signal.aborted)throw Error('The room did not confirm the change in time.')
+      if(error.message==='Selection expired. Refresh Mind.')throw Error('The model list expired.')
+      if(error.message==='Loaded model changed or unavailable. Refresh Mind.')throw Error('The model changed or is unavailable.')
+    }
+    return false
+  }finally{
+    clearTimeout(timer)
+    if(request===selection){
+      selection=null;loading=false;chatGuide();refresh()
+      if(!confirmed){unknownStatus();void poll()}
+    }
+  }
+}
+function mindBadge(label,title,tone){
+  const b=$('mind')
+  clearMessage(b,'title')
+  b.title=title
+  b.setAttribute('aria-label','Mind · '+title)
+  b.firstElementChild.className='dot '+tone
+  mindText(label)
+  for(const control of $('manner').children)control.title=orderHelp(status)
+}
+function cancelPoll(){
+  polling?.abort()
+  polling=null
+}
+function unknownStatus(){
+  status=null;lastPanelStatus='';chatGuide()
+  if(mindMode==='providers')holdDraft()
+  if(mindMode==='providers')mindBadge('Mind unknown','Waiting for room status','')
+  else{mindText(msg('Status unknown'));$('mind').firstElementChild.className='dot'}
+  refresh()
+}
+function resetMind(){
+  mindEpoch++
+  cancelPoll()
+  selection?.abort();selection=null;loading=false;generation=-1
+  mindMode='pending';pendingManner=null
+  unknownStatus();holdDraft()
+}
+// Passive host status advertises capabilities. Opening Mind never scans models.
 async function poll(){
-  if(!room?.live)return
-  try{status=await room.api('status')}catch{return}
+  if(!room?.live||loading||polling)return
+  const request=polling=new AbortController(),connection=room.connection
+  const timer=setTimeout(()=>request.abort(),5000)
+  let next
+  try{next=await room.api('status',{},request.signal)}catch{}
+  finally{clearTimeout(timer)}
+  if(polling!==request)return
+  polling=null
+  if(!room.live||connection!==room.connection)return
+  if(request.signal.aborted||typeof next?.ready!=='boolean')return unknownStatus()
+  if(next.generation<generation)return
+  showStatus(next)
+  return status===next
+}
+function showStatus(next){
+  const isolated=next.isolated===true||next.provider!=null
+  if(isolated&&(!Number.isSafeInteger(next.generation)||!['manual','local','vast'].includes(next.provider)||
+    next.ready!==(next.provider!=='manual')))return unknownStatus()
+  if(!isolated&&mindMode==='providers')return unknownStatus()
+  mindMode=isolated?'providers':'legacy'
+  status=next;chatGuide()
+  if(isolated&&generation!==next.generation){generation=next.generation;holdDraft()}
   const key=panelStatus(status),panelsChanged=key!==lastPanelStatus;lastPanelStatus=key
   voiceOffer(status.voiceSetup,room,toast)
-  const m=status.memory
+  const m=status.memory||{}
   if(m.gpu)meter('vram',m.gpu.used,m.vramLimit);else text($('vramText'),msg('none'))
-  meter('ram',m.ram,m.ramLimit)
-  if(!loading){
+  if(Number.isFinite(m.ram))meter('ram',m.ram,m.ramLimit)
+  if(isolated){
+    const state=mindState(status)
+    mindBadge(state.badge,[state.title,state.facts,status.detail].filter(Boolean).join(' · '),state.active?'selected':'off')
+  }else if(!loading){
+    $('mind').removeAttribute('aria-label')
     const title=status.detail,dot=$('mind').firstElementChild,cls='dot '+(status.ready?'on':'off')
     if(title){clearMessage($('mind'),'title');$('mind').title=title}else localize($('mind'),msg('Open model controls'),'title')
     if(dot.className!==cls)dot.className=cls
@@ -461,8 +670,9 @@ function refresh(updatePanels=true){if(room?.s.minds&&room.h.minds){panelsDue||=
 function renderRefresh(){
   const updatePanels=panelsDue;panelsDue=false
   if(!room?.s.minds||!room.h.minds)return
-  const s=room.s;if(layout.visible('crew'))crew();inside();cams();door();if(layout.visible('crew'))health?.()
+  const s=room.s;syncRecipients();if(layout.visible('crew'))crew();inside();cams();door();if(layout.visible('crew'))health?.()
   document.querySelector('dialog.sample-picker[open]')?.sync?.()
+  if(pendingManner===manner())pendingManner=null
   for(const b of $('manner').children)pressed(b,b.value===(room.h.settings.manner||'order'))
   const clock=$('clock'),sky=room.h.sky||'',sync=String(!!s.sky.sync)
   if(clock.dataset.sky!==sky||clock.dataset.sync!==sync){
@@ -478,14 +688,17 @@ function renderRefresh(){
   const screens=status?.windows?.stream||0,program=s.show?.production?.screen||'live'
   if(output.dataset.linked!==String(!!screens))output.dataset.linked=String(!!screens)
   const outputState=`${program}/${screens}`
-  if(output.dataset.state!==outputState){output.dataset.state=outputState;text(output.lastChild,screens?msg('{screen} · {count}',{screen:cap(program),count:screens}):msg('Preview only'))}
+  if(output.dataset.state!==outputState){output.dataset.state=outputState;text(output.lastChild,screens?msg('{screen} · {count}',{screen:cap(program),count:screens}):msg('Stream preview'))}
   const speed=room.h.settings.speed||1;for(const b of $('pace').querySelectorAll('button'))pressed(b,b.value==='0'?!!s.paused:!s.paused&&Number(b.value)===Math.round(speed*10)/10)
   const slowed=!!room.h.speechSlow&&speed>1.02&&(room.h.worldSpeed??speed)<speed-.03,world=Math.round(speed*10)/10,paceKey=`${world}/${slowed}`
   if(paceStatus.dataset.rate!==paceKey){paceStatus.dataset.rate=paceKey;text(paceStatus,msg(slowed?'World {speed}× · slowed for speech':'World {speed}×',{speed:world}))}
   for(const b of $('tools').children)pressed(b,b.value==='walk'?!!room.h.inside:b.value===app.tool.kind||b.value==='move'&&app.tool.kind==='carry'||b.value==='build'&&app.tool.kind==='stamp')
   const walk=$('tools').querySelector('[value="walk"] span'),insideNow=String(!!room.h.inside)
   if(walk.dataset.inside!==insideNow){walk.dataset.inside=insideNow;localize(walk,room.h.inside?msg('Step out'):msg('Step in'))}
-  if(updatePanels&&layout.visible('side'))panels.refresh()
+  if(updatePanels&&layout.visible('side')){
+    if(current==='mind')panels.open(current,$('panel'))
+    else panels.refresh()
+  }
 }
 window.addEventListener('drawing-error',e=>toast(e.detail))
 let phonePanel
@@ -512,6 +725,12 @@ room=connect(key,{
     if(current&&kind!=='slow')refresh()
   },error:toast,note:toast,
   state(v,why){
+    // Full snapshots can repeat on one socket. A replacement engine swaps room.h.
+    if(v!=='live'||attachment!==room.connection||hostSnapshot!==room.h){
+      attachment=v==='live'?room.connection:null
+      hostSnapshot=room?.h
+      resetMind()
+    }
     liveMic.connection(v==='live')
     if(room)room.speech=prefs.speech
     $('cover').className=v==='live'?'off':''
@@ -519,7 +738,7 @@ room=connect(key,{
     if(v==='live'){if(current)panels?.visible(layout.visible('side'));poll()}
     else panels?.visible(false)
   },
-  closed(){liveMic.connection(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
+  closed(){resetMind();liveMic.connection(false);$('cover').className='';text($('coverText'),msg('Everything is saved. You can close this window.'));setTimeout(()=>window.close(),1500)}
 })
 const stopPageRecorder=watchViewer(room,'studio')
 addEventListener('pagehide',stopPageRecorder,{once:true})
@@ -567,7 +786,7 @@ function suspendHud(e){
   hud.dispose();panels.visible(false)
   if(e.persisted){window.addEventListener('pageshow',resumeHud,{once:true});return}
   paintEvents.abort();cancelAnimationFrame(animation)
-  clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
+  selection?.abort();selection=null;cancelPoll();clearInterval(repeatKeys);clearInterval(statusTimer);clearTimeout(toastTimer)
   worldSize.disconnect()
   panels.dispose();refreshGate.dispose();layout.dispose();scene.dispose()
 }

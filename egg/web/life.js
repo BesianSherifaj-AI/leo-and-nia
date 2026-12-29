@@ -12,7 +12,7 @@ import {compile,scene,surroundings,doingText,siteView,shapesText,siteKinds,power
 import {attention,applyAttention,interrupts} from './attention.js'
 import {createEvents} from './thoughtEvents.js'
 import {roomFor,joinTalk,passFloor,receive,address,talkContext,reminders,present,heardName} from './conversation.js'
-import {createEyeMemory,motionSettings} from './eye-memory.js'
+import {createEyeMemory,createPrivateEyeMemory,motionSettings} from './eye-memory.js'
 import {phoneContext} from './phone.js'
 import {connected,callLine} from './messages.js'
 import {eyesOpen,eyesUnavailable} from './senses.js'
@@ -155,8 +155,9 @@ export const named={
 // Questions that need the whole scene. The others are about the work in the hands.
 const wide=new Set(['choose','look','remark','line','reply','answer','note','step','hear','act','asked','code','cook','sky','togetherReply'])
 const roomView=new Set(['choose','look','hear','act','site'])
+const privateRoomView=new Set([...roomView,'line','reply','answer','asked','remark'])
 
-export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
+export function createLife(s,{brain,cancelBrain,ready,model=()=>null,demo=()=>!model()?.ready&&!ready(),picture,eyes,sampleEyes,momentEyes,phonePicture,modelImage,engaged,speak,changed,desktop,archive,random=Math.random,playCues=begin_,monotonic=()=>performance.now()/1000,archiveNow=()=>Date.now()}){
   const thinking={},hold={},rest={},epoch={},waiting={},heard={}
   const linuxDone=new WeakMap(),pcs=deskDecisions(),atDesk=(n,fn)=>desktop?withDesk(s,deskPC(s,n),fn):fn()
   const screens=desktop&&deskScreens(s,desktop,{
@@ -165,7 +166,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     meter:(n,op)=>refusal(spend(s,n,op))
   })
   // Transient observations live here, never in a save or viewer message.
-  const events=createEvents(s),memory=createEyeMemory(s,eyes)
+  const events=createEvents(s)
+  const memory=sampleEyes?createPrivateEyeMemory(s,sampleEyes,{now:()=>monotonic()*1000}):createEyeMemory(s,eyes)
   const previous=new Map(),guards=new WeakMap()
   const together=createTogether(s,{
     ask:(n,invitation,answer,valid)=>offer(n,'togetherReply',{invitation},null,{source:'peer',channel:n,answer,valid}),
@@ -526,6 +528,7 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     let c,started,opening='',part,complete=false,began
     const postponed=Symbol()
     const stream=work&&(kind==='stroke'||kind==='phrase')?workStream(s,n,work,kind,boardFor):null
+    const generation=model()?.generation
     const job=async()=>{
       const stamp=epoch[n],vision=!!model()?.sees&&eyesOpen(s,n)
       const computer=kind==='code'?await screens?.context(n,{image:vision,screen:work?.deskScreen,
@@ -610,8 +613,37 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       // A thing or a person in focus is the centre of the picture. Only a focus on a
       // sound, the body or a thought goes without one, and they are told so.
       const inward=!!att.focus&&!/^(thing|person):/.test(att.focus)
+      let eyeCapturedAt
+      const roomLook=sampleEyes&&!linux&&mode!=='list'&&!inward&&(m.fixation?.requested||!workImage&&privateRoomView.has(kind)&&(kind!=='site'||data.turn))
       if(!visible||inward&&!workImage)delete c.image
-      else if(!linux&&mode!=='list'&&(m.fixation?.requested||!workImage&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
+      else if(roomLook){
+        const request=eyeRequest(s,n),validLook=memory.guard(n)
+        const current=()=>{
+          if(stamp!==epoch[n]||!valid()||generation!==model()?.generation)throw Error('Superseded decision')
+          return ready()
+        }
+        const canSee=()=>validLook()&&model()?.sees!==false
+        const series=request?.view==='wide'&&!m.fixation?.requested&&mode!=='off'&&memory.has(n)
+        const view=series?await memory.recent(n):null
+        if(!current())return postponed
+        let image=view?.image
+        eyeCapturedAt=view?.capturedAt
+        // Decoding may outlive the last sample. Retry once with the original
+        // lens, only while the same resident, camera and route still own it.
+        if(!image&&request&&canSee()){
+          eyeCapturedAt=Date.now()
+          try{
+            image=eyes?.(n,request.scope,request,true)
+            if(image?.then)image=await image
+          }catch{image=undefined}
+          if(!current())return postponed
+        }
+        if(!canSee())image=undefined
+        if(image&&m.fixation?.requested){delete m.fixation.requested;m.fixation.view='wide'}
+        if(image)motion.legend=view?.image?view.legend:legend(request.view)
+        c.image=image||undefined
+      }
+      else if(!sampleEyes&&!linux&&mode!=='list'&&(m.fixation?.requested||!workImage&&roomView.has(kind)&&(kind!=='site'||data.turn)&&
         (kind==='look'||crew().length<=4))){
         const request=eyeRequest(s,n),sheet=mode==='sheet'&&request?.view==='wide'&&!att.focus
         let image=request&&eyes?.(n,request.scope,sheet?undefined:request,true)||undefined
@@ -638,6 +670,8 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       if(!!c.self.eyesUnavailable!==eyesUnavailable(s))return job()
       if(!eyesOpen(s,n)){delete c.image;delete c.phone}
       else if(model()?.sees===false)delete c.image
+      if(roomLook&&!c.image&&model()?.sees&&m.vision!==false)
+        c.eyeLine='No current eye picture is available. Do not claim to see the scene or guess visual details.'
       if(motion.lines.length||motion.legend||change)c.motion=motion
       // Recall from the resident's own book, using the selected focus and
       // project. No peripheral event changes the focus or the current plan.
@@ -674,12 +708,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
       }
       began=monotonic()
       try{
-        const answer=await brain(kind,c,first),linuxBatch=kind==='code'&&answer?.do==='linux'
+        if(generation!==model()?.generation)throw Error('The model changed during this decision.')
+        const answer=await brain(kind,c,first,undefined,generation,eyeCapturedAt),linuxBatch=kind==='code'&&answer?.do==='linux'
         const result=pcs.clean(n,linuxBatch?{...answer,do:'pc'}:answer,kind==='code'&&!!computer?.linux)
         if(linuxBatch)result.do='linux'
         return result
       }catch(error){
-        if(notice){const q=thoughtNotices.get(n)||[];q.unshift(notice);thoughtNotices.set(n,q.slice(0,6))}
+        if(notice&&generation===model()?.generation&&stamp===epoch[n]){const q=thoughtNotices.get(n)||[];q.unshift(notice);thoughtNotices.set(n,q.slice(0,6))}
         throw error
       }finally{complete=true}
     }
@@ -1413,10 +1448,13 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     }
     wasDemo=demo()
     const residents=crew()
+    // Isolated eyes run on unpaused simulation steps even in manual mode.
+    if(sampleEyes)memory.tick(residents)
     if(ready()&&!demo()){
       for(const n of residents){stepFocus(s,n,elapsed??1/60);events.sample(n)}
     }else if(demo()||!model()?.ready){
-      memory.clear();events.reset();previous.clear()
+      if(!sampleEyes)memory.clear()
+      events.reset();previous.clear()
     }
     world();pollStep();answer();utter()
     if(!demo()&&!ready())return
@@ -1571,10 +1609,34 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
     row.status=status;row.result=String(result||'').slice(0,200);row.ended=Math.round(s.time);delete row.state;delete row.plan
     changed();return row
   }
+  // The worker calls this before publishing a new isolated route. Invalidate
+  // even unsent work, including a readback waiting for the old camera.
+  function modelLost(){
+    memory.clear();events.reset();previous.clear()
+    deepThoughts.cancelAll('The model changed during this decision.')
+    const connected=model()?.ready
+    if(connected)together.reset()
+    for(const n of crew()){
+      const active=thinking[n]
+      if(connected)cancelVoice(n)
+      epoch[n]=(epoch[n]||0)+1
+      delete thinking[n]
+      waiting[n]=[]
+      s.minds[n].pending=[]
+      thoughtNotices.delete(n)
+      for(let a=s.minds[n].doing;a;a=a.under){
+        if(active)a.pending=false
+        delete a.revisit
+      }
+      if(s.plot?.asking===n)delete s.plot.asking
+    }
+    cancelBrain?.()
+  }
   // The current thought is dropped. The body and the activity stay.
   function preempt(n){
     desktop?.cancel(n);screens?.forget(n)
-    epoch[n]++;delete thinking[n];deepThoughts.cancel(n)
+    clearEyes(n)
+    epoch[n]++;delete thinking[n];deepThoughts.cancel(n);cancelBrain?.(n)
     if(s.plot?.asking===n)delete s.plot.asking
     for(let a=s.minds[n].doing;a;a=a.under)a.pending=false
   }
@@ -1903,15 +1965,70 @@ export function createLife(s,{brain,ready,model=()=>null,demo=()=>!model()?.read
   function forget(n){
     together.reset(n)
     deepThoughts.cancel(n);thoughtNotices.delete(n)
-    epoch[n]=(epoch[n]||0)+1;cancelVoice(n)
+    epoch[n]=(epoch[n]||0)+1;cancelVoice(n);cancelBrain?.(n)
     desktop?.cancel(n);screens?.forget(n);pcs.forget(n)
     memory.clear(n);events.forget(n);previous.delete(n)
     for(const box of [thinking,hold,rest,heard,waiting])delete box[n]
   }
-  return {step,reset:resetLife,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
+  // Manual chat uses the return value for its host receipt. Do not report
+  // acceptance or leave a partial motor queue after a failed compilation.
+  const orderErrors=new WeakMap()
+  function manualOrder(n,steps){
+    const m=s.minds[n]
+    const reject=reason=>{m.error=reason;orderErrors.set(m,reason);return false}
+    cancel(n);halt(s,n)
+    // Compile chained host commands against the grips and posture each
+    // preceding step would leave. Only the engine changes the real body.
+    // Its queue stops on failure, including a failed lift or refused offer.
+    const p={...s.people[n]},view={...s,people:{...s.people,[n]:p}},batches=[]
+    for(const step of steps){
+      const timed=scheduleStep(s,n,step,{priority:true})
+      if(timed!==undefined){
+        if(timed)return reject(timed)
+        continue
+      }
+      const r=compile(view,n,step)
+      if(r.bad)return reject(r.result)
+      if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))
+      if(!r.ops?.length)continue
+      batches.push(r.ops)
+      for(const op of r.ops)switch(op.op){
+        case 'take':p[op.hand==='left'?'heldLeft':'held']=op.target;break
+        case 'retrieve':p.held=p[op.target];p[op.target]=null;break
+        case 'swap':[p.held,p.heldLeft]=[p.heldLeft,p.held];break
+        case 'drop':p[op.hand==='left'?'heldLeft':'held']=null;break
+        case 'place':case 'handover':p.held=null;break
+        case 'toss':p[p.held?'held':'heldLeft']=null;break
+        case 'sit':p.seated=op.target;break
+        case 'stand':p.seated=null;p.sitProgress=0;break
+        case 'sitdown':p.ground=true;break
+        case 'getup':p.ground=false;break
+        case 'off':p.ride=null;break
+      }
+    }
+    try{for(const ops of batches)enqueue(s,n,ops)}
+    catch(e){halt(s,n);return reject(e.message)}
+    if(orderErrors.has(m)&&orderErrors.get(m)===m.error)m.error=''
+    orderErrors.delete(m)
+    hold[n]=s.time+1
+    return true
+  }
+  function clearEyes(n){if(sampleEyes)memory.clear(n)}
+  return {step,reset:resetLife,modelLost,clearEyes,request,drop,approve(id){const r=s.requests.find(q=>q.id===id);if(r)r.status='waiting';changed()},vote,openPoll,thank,cancel,direct,tell,facts,
     thinking:n=>thinking[n]?.key||(s.settings.thoughts&&deepThoughts.active(n)?'longer thought':null),
     label(n){const a=s.minds[n].doing;return thinking[n]?.key==='hear'?'Listening to you':a?a.kind==='task'?(a.secret?'Busy for you':a.idea||'Busy'):catalog[a.kind].label:thinking[n]?.key==='choose'?'Deciding what to do':s.people[n].action&&!['idle','rest'].includes(s.people[n].action.op)?({go:'On the way',follow:'Following',circle:'Walking in circles',ride:'Riding',greet:'Greeting',kick:'Kicking the ball',body:'Moving',face:'Looking'})[s.people[n].action.op]||'Busy':'Free'},
     // Without a model an order that was understood goes straight to the body.
-    act(n,steps){cancel(n);halt(s,n);for(const step of steps){const timed=scheduleStep(s,n,step,{priority:true});if(timed!==undefined){if(timed)s.minds[n].error=timed;continue}const r=compile(s,n,step);if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))}hold[n]=s.time+1},
+    act(n,steps){
+      if(model()?.isolated&&!model().ready)return manualOrder(n,steps)
+      cancel(n);halt(s,n)
+      for(const step of steps){
+        const timed=scheduleStep(s,n,step,{priority:true})
+        if(timed!==undefined){if(timed)s.minds[n].error=timed;continue}
+        const r=compile(s,n,step)
+        if(r.ops?.length&&!r.bad)try{enqueue(s,n,r.ops)}catch(e){s.minds[n].error=e.message}
+        else if(r.begin)return void direct(n,goalFor(r.begin.kind,r.begin.idea,{host:true}))
+      }
+      hold[n]=s.time+1
+    },
     caption,converse,express,happen,wishes,hear,order,task,stop,remember,welcome,forget,suspend,listening:n=>thinking[n]?.key==='hear',later(n,seconds){rest[n]=hold[n]=Math.max(hold[n]||0,s.time+seconds)},resume,dismiss}
 }

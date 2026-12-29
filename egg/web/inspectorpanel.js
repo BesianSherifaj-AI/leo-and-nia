@@ -1,3 +1,4 @@
+import {mindState,orderHelp} from './mind-picker.js'
 import {msg as localeMessage} from './lang.js'
 import {h,text,group,note,button,row,icon,sure} from './ui.js'
 import {glyph,portrait} from './studiopanel.js'
@@ -162,14 +163,19 @@ export function extendPanels(base,app,actions){
         const empty=log.firstElementChild
         if(!empty?.classList.contains('empty')||said.getAttribute('aria-pressed')!=='true')return
         const names=filter.value==='all'?Object.keys(room.s.minds||{}):[filter.value]
-        const key=names.join('|')
+        const providers=app.mindMode==='providers'
+        const key=JSON.stringify([names,providers])
+        if(providers&&empty.dataset.names===key){
+          text(empty.firstElementChild,mindState(app.status()).title)
+          text(empty.querySelector('.note'),orderHelp(app.status()))
+        }
         if(empty.dataset.names===key)return
         empty.dataset.names=key
         const people=names.map(n=>button([portrait(n),h('span',null,n),icon('lock')],()=>app.draft(n),'recipient',{value:n,title:'Write privately to '+n,'aria-pressed':String(document.getElementById('private').checked&&document.getElementById('to').value===n)}))
-        empty.replaceChildren(h('strong',null,localeMessage('Start a conversation')),note(localeMessage('Choose who can hear you, then type below the world.')),
+        empty.replaceChildren(h('strong',null,providers?mindState(app.status()).title:localeMessage('Start a conversation')),note(providers?orderHelp(app.status()):localeMessage('Choose who can hear you, then type below the world.')),
           button([icon('crew'),h('span',null,localeMessage('Message everyone'))],()=>app.draft(null),'public-draft'),
           ...(people.length?[h('small',null,localeMessage('Private messages')),h('div.contacts',null,people)]:[]),
-          note(localeMessage('Ask lets them decide. Order gives a direct instruction.')))
+          note(providers?'Private messages stay off the stream. The active model can receive private context.':localeMessage('Ask lets them decide. Order gives a direct instruction.')))
       })
       return [...root.children]
   }

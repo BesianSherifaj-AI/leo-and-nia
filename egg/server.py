@@ -1,6 +1,7 @@
 """Leo & Nia: the Egg. A private local server for one shared simulation.
 
     python egg/server.py                  start the show and open the studio
+    python egg/server.py --legacy-mind   use the original model installation and loading controls
     python egg/server.py --model none     run the scripted demo without a language model
 """
 import argparse
@@ -26,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 import decisions
 import archive as memory_archive
 import inference
+import providers
 import listen
 import life
 from blackbox import Recorder
@@ -65,7 +67,7 @@ class Room(ThreadingHTTPServer):
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address
 
-    def __init__(self, port, data, vram, ram):
+    def __init__(self, port, data, vram, ram, *, routed=True, supervision=None):
         self.data = Path(data).resolve()
         self.data.mkdir(parents=True, exist_ok=True)
         self.blackbox = Recorder(self.data)
@@ -87,6 +89,7 @@ class Room(ThreadingHTTPServer):
         self.audience = Audience(lambda kind, data: self.runtime.push(kind, data))
         self.audience.stage = self.stage = StageChat()
         self.demo = False
+        self.providers = providers.Router(supervision) if routed else None
         self.runtime = Runtime(self)
         self.computers = Computers(self.data)
         self.made = None
@@ -127,6 +130,8 @@ class Room(ThreadingHTTPServer):
         return f"{self.origin}/live?view={self.stream_key}"
 
     def close_all(self):
+        if self.providers:
+            self.providers.close()
         self.computers.close()
         listen.close()
         self.guard.close()
@@ -135,8 +140,13 @@ class Room(ThreadingHTTPServer):
         inference.stop()
         self.server_close()
 
+    def notify_model(self):
+        self.runtime.push("model", self.mind())
+
     def mind(self, guard=None):
-        now = inference.status(guard)
+        if getattr(self, "providers", None):
+            return {**self.providers.status(), "demo": False}
+        now = inference.status(guard, loaded_only=self.demo)
         return {**now, "demo": self.demo and not now["ready"]}
 
     def status(self):
@@ -147,7 +157,7 @@ class Room(ThreadingHTTPServer):
 
     def pressure(self, state):
         """Give memory back in small steps. A game or the encoder matters more than a bigger model."""
-        if inference.borrowed():
+        if getattr(self, "providers", None) or self.demo or inference.borrowed():
             return  # The host's own model in LM Studio is theirs. The studio shows the full meter, nothing more.
         now = inference.status()
         if now["device"] == "GPU" and state["gpu"] and state["gpu"]["used"] > self.guard.vram:
@@ -161,6 +171,8 @@ class Room(ThreadingHTTPServer):
         self.runtime.push("model", self.mind())
 
     def start_model(self, want):
+        if getattr(self, "providers", None):
+            raise ValueError("Use the loaded models in Mind.")
         try:
             if inference.start(want, self.guard)["ready"]:
                 self.demo = False
@@ -290,6 +302,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             size = -1
         limit = 400_000 if url.path == "/api/listen-live" else 24_000_000
+        if url.path in ("/api/providers", "/api/select"):
+            limit = 512
         if not self._local() or not 0 <= size <= limit:
             self.close_connection = True
             return self.respond({}, 403)
@@ -305,10 +319,19 @@ class Handler(BaseHTTPRequestHandler):
             name = url.path.removeprefix("/api/")
             if name == "connect" and role in ("host", "stream"):
                 return self.respond({"url": room.runtime.url, "role": role, **({"trouble": room.runtime.trouble} if role == "host" else {})})
-            if name in ("stage", "voice-install", "voice-preview", "listen-live") and role != "host":
+            if name in ("providers", "select", "model", "pin", "unload", "shelf",
+                        "stage", "voice-install", "voice-preview", "listen-live") and role != "host":
                 return self.respond({"error": "Only the host can manage this request."}, 403)
             if role != "worker" and not (role == "host" and name in HOST_API) and not (role == "stream" and name == "blackbox-view"):
                 return self.respond({"error": "Open the studio from its own window."}, 403)
+            routed = getattr(room, "providers", None)
+            if routed and name in ("model", "pin", "unload", "shelf", "turn", "life"):
+                return self.respond({"error": "Use the loaded models in Mind."}, 403)
+            if name in ("providers", "select"):
+                if (not routed or self.path != "/api/" + name or len(body) != size
+                        or self.headers.get("Content-Type") != "application/json"):
+                    return self.respond({"error": "Invalid Mind request."}, 400)
+                return self.respond(HOST_API[name](room, providers.strict_json(body)))
             if name == "listen-live":
                 query = parse_qs(url.query)
                 phase = (query.get("phase") or [""])[0]
@@ -390,6 +413,8 @@ def preview_voice(room, data):
 
 
 def quit_room(room, data):
+    if getattr(room, "providers", None):
+        room.providers.close()
     room.done.set()
     return {"ok": True}
 
@@ -473,6 +498,8 @@ API = {"load": lambda room, d: room.load(), "save": lambda room, d: room.save(d)
 HOST_API = {"status": lambda room, d: room.status(), "blackbox-view": blackbox_view,
              "blackbox-diagnose": blackbox_diagnose, "blackbox-timeline": blackbox_timeline,
              "blackbox-report": blackbox_report, "voice-preview": preview_voice,
+             "providers": lambda room, d: room.providers.list_models(room, d),
+             "select": lambda room, d: room.providers.select(room, d),
              "model": lambda room, d: room.start_model(d.get("choice", d.get("model"))),
             "voice-install": lambda room, d: room.voice.setup(str(d.get("token") or "")),
             "unload": lambda room, d: (inference.stop(), room.runtime.push("model", room.mind()), room.status())[-1],
@@ -498,7 +525,9 @@ def main():
     parser = argparse.ArgumentParser(description="Leo & Nia, live in the Egg.")
     parser.add_argument("--port", type=int, default=18960)
     parser.add_argument("--data", default=str(ROOT / "data"), help="folder for the save, backups and window profile")
-    parser.add_argument("--model", default="manual", help='Models load only from Mind. "none" explicitly runs the scripted demo.')
+    parser.add_argument("--legacy-mind", action="store_true",
+                        help="Use the original local loader and pin controls instead of loaded instances.")
+    parser.add_argument("--model", default="manual", help='Choose a loaded model in Mind. "none" explicitly runs the scripted demo.')
     parser.add_argument("--vram", type=float, default=22, help="limit for total GPU memory in GB")
     parser.add_argument("--ram", type=float, default=40, help="limit for this app's own memory in GB")
     parser.add_argument("--no-window", action="store_true", help="do not open the studio window")
@@ -506,7 +535,8 @@ def main():
     data = Path(args.data).resolve()
     session = data / "session.json"
     try:
-        room = Room(args.port, data, args.vram, args.ram)
+        routed = not args.legacy_mind and args.model != "none"
+        room = Room(args.port, data, args.vram, args.ram, routed=routed)
     except OSError:
         # Already running: show the existing studio instead of starting a second world.
         try:
@@ -518,8 +548,10 @@ def main():
             print(f"Port {args.port} is in use by another program. Try --port 18961.")
             return 1
     room.demo = args.model == "none"
+    if args.legacy_mind:
+        inference.enable_legacy()
     if args.model not in ("manual", "none"):
-        print("Startup model selection ignored. Choose a model in Mind and click Load this model.", flush=True)
+        print("Startup model selection ignored. Choose a model in Mind.", flush=True)
     session.write_text(json.dumps({"studio": room.studio_url}), encoding="utf-8")
     threading.Thread(target=room.serve_forever, daemon=True).start()
     room.runtime.start()

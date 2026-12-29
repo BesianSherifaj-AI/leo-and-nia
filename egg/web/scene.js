@@ -1,6 +1,7 @@
 import {eyePoint} from './motion/eyes.js'
 import {copyShot,easeFollow} from './camera.js'
 import {createPhones} from './phoneview.js'
+import {createClothView} from './cloth-view.js'
 import {drawingError,validLook} from './recovery.js'
 /* The Egg. All scenery, character meshes and materials are procedural.
    Metres, Y up, zero yaw looks down -Z. The display never advances the simulation. */
@@ -15,8 +16,9 @@ import {formAt,frameOf} from './forms.js';
 import {clothingPreview} from './cutaway.js';
 import {createBodies} from './bodies.js';
 import {createCabinet} from './garmentCabinet.js';
+import {fitting} from './garmentState.js'
 import {gazeAngles} from './express.js';
-import {captureField} from './sight.js';
+import {captureField,verticalField} from './sight.js';
 import {eyeSize,eyeLayout,eyeInfo,paintEyeFrame,zoomFov} from './eyeframe.js'
 import {buildHouse} from './conservatory.js';
 import {finishProps} from './house-details.js';
@@ -41,6 +43,41 @@ const clamp=T.MathUtils.clamp;
 const xyz=p=>vec(p.x,p.y,p.z);
 const RAD=PI/180;
 
+// Match the outer tile of sight.eyeSheet. The centre detail shares its
+// origin, axis and clip planes and is contained by this wider projection.
+export function aimSceneEye(cam,scope,tags,zoom,at){
+  if(!tags?.optic)cam.fov=zoomFov(cam.fov,tags?.zoom??zoom??1)
+  if(at&&!scope)cam.lookAt(at)
+  if(scope||!tags?.view||tags.view==='moment'||tags.view==='telescope')return
+  const {optic,view}=tags
+  if(view==='around')cam.rotation.set(0,cam.rotation.y,0,'YXZ')
+  if(optic){
+    cam.position.copy(optic)
+    cam.rotation.set(optic.pitch,-optic.yaw,0,'YXZ')
+    cam.near=optic.near||cam.near
+  }
+  cam.fov=verticalField(Math.min(view==='around'?90:110,optic?.field||110),cam.aspect)
+}
+
+// bodies.view uses only the >4 and >8 thresholds. A small cast cannot
+// cross either, and after nine hits no other sphere can change the level.
+export function sceneCrowdCounter(exact=false){
+  const frustum=new T.Frustum(),bounds=new T.Sphere(),vp=new T.Matrix4()
+  return (cam,entries)=>{
+    if(!exact&&entries.length<=4)return entries.length
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+    let count=0
+    for(const [,{root}] of entries){
+      if(!root.visible)continue
+      bounds.radius=root.scale.y;bounds.center.copy(root.position);bounds.center.y+=bounds.radius*.85
+      if(!frustum.intersectsSphere(bounds))continue
+      count++
+      if(!exact&&count>8)break
+    }
+    return count
+  }
+}
+
 export function createScene(...args){
   const build=buildScene(...args)
   for(;;){const part=build.next();if(part.done)return part.value}
@@ -56,6 +93,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   yield
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.04,480);
   const animals=practiceOnly?null:createAnimalBodies(scene,T)
+  // These are the only children so far. Wildlife rewrites its instance
+  // matrices for every camera. Three otherwise retains the first sphere.
+  for(const batch of scene.children)if(batch.isInstancedMesh)batch.frustumCulled=false
   const stageView=createStageView(scene,options.eyes);
   const arena=createArena(scene);
   yield
@@ -268,6 +308,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   // Switching modes hides the whole Egg, including normally unlabelled shadows.
   const cabinet=practiceOnly?null:createCabinet(scene,gl,options.eyes);
   const egg=scene.children.filter(o=>!o.isLight&&!o.isPointLight);
+  const clothView=practiceOnly?null:createClothView(scene,keep)
   const studio=group(scene);
   const ground=mesh(studio,new T.CircleGeometry(30,96),0xbfc9c5,0,0,0,false);
   ground.rotation.x=-PI/2;
@@ -758,6 +799,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     samples?.update(s);
     gather(s);
     const practice=practiceOnly||!!s.practiceRoom;
+    clothView?.update(practice?null:s.clothPanel)
     if(buildGrid)buildGrid.visible=!practice&&!!s.creative;
     if(practice!==studio.visible){
       for(const o of egg)o.visible=!practice;
@@ -784,7 +826,18 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         if(!real)avatar.root.userData.skipPose=false;
       }else{avatar.root.visible=avatar.tag.visible=avatar.shadow.visible=false;bodies?.hide(name)}
     }
-    if(!practice)cabinet?.update(s);
+    if(!practice&&cabinet){
+      // The cabinet draws before view(). Undo the previous first-person
+      // head mask or Walk occlusion for the person in its own mirror.
+      for(const [name,p] of Object.entries(s.people)){
+        if(p.away||Math.hypot(p.x-fitting.x,p.z-fitting.z)>=.43)continue
+        const avatar=people[name]
+        avatar.head.visible=avatar.throat.visible=true
+        bodies?.view(name,avatar,{position:avatar.root.position},{head:true,many:1})
+        break
+      }
+      cabinet.update(s)
+    }
     arena.update(s,bodies);
     phones.update(s,heldBy,pockets)
     // Spray records are appended or the entire page is replaced by the worker.
@@ -948,9 +1001,9 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     pan.x=clamp(pan.x,-panLimit,panLimit);pan.z=clamp(pan.z,-panLimit,panLimit);
     invalidate();
   }
-  const focus=vec(),before=vec(),viewProjection=new T.Matrix4();
-  const frustum=new T.Frustum(),bounds=new T.Sphere();
-  function view(s,chosen,aspect,capture=false,dt=0){
+  const focus=vec(),before=vec();
+  const countCrowd=sceneCrowdCounter(options.exactCrowd===true)
+  function view(s,chosen,aspect,capture=false,dt=0,aimEye){
     const practice=practiceOnly||!!s.practiceRoom,free=chosen==='Live',top=chosen==='Top',scoped=chosen==='Scope'&&!!s.scope;
     // The opaque backdrop hides the room. Leave the open-air shot and eye cameras intact.
     const screened=free&&shot.kind==='Stage'&&s.stage?.active&&s.stage.backdrop!=='open';
@@ -1000,11 +1053,14 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
     // A flight high above the valley needs enough depth precision to separate
     // paving from paint. Keep the close camera's near plane for eye-level shots.
     if(cam===camera&&!screened&&cam.position.y>34)cam.near=Math.max(cam.near,(cam.position.y-34)*.26)
+    aimEye?.(cam)
     cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
     const indoors=Math.hypot(cam.position.x,cam.position.z)<6.7&&cam.position.y<7,bearing=free||Math.hypot(pan.x,pan.z)>1?Math.atan2(cam.position.x,cam.position.z):azimuth;
     // From outside, the near side of the shell opens. A look at the land shows the whole Egg.
-    const abroad=orbit&&!free&&(Math.hypot(target.x,target.z)>8.6||distance>26);
-    const whole=capture||!orbit||indoors||abroad||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
+    const operatorOrbit=orbit&&!free&&!capture&&!scoped
+    const abroad=operatorOrbit&&(Math.hypot(target.x,target.z)>8.6||distance>26);
+    const whole=!!capture||scoped||!orbit||indoors||abroad||free&&shot.kind==='Valley',high=orbit&&!indoors&&cam.position.y>5.2;
     const wallVisible=!practice&&!top&&!scoped&&!screened;
     closed=wallVisible&&whole;
     for(const {g,angle} of spans)g.visible=wallVisible&&(whole||Math.cos(angle-bearing)<(high?-.1:.15));
@@ -1021,20 +1077,13 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       if(at)ring.position.set(at.x,at.y+.03,at.z)
     }
     if(decor)decor.fx.visible=!practice;
-    cam.updateMatrixWorld();
-    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
-    let crowd=0;
-    for(const {root} of Object.values(people)){
-      if(!root.visible)continue;
-      bounds.radius=root.scale.y;bounds.center.copy(root.position);bounds.center.y+=bounds.radius*.85;
-      if(frustum.intersectsSphere(bounds))crowd++;
-    }
-    for(const [name,{head,root,tag,throat,shadow}] of Object.entries(people)){
+    const entries=Object.entries(people),crowd=countCrowd(cam,entries)
+    for(const [name,{head,root,tag,throat,shadow}] of entries){
       const p=s.people[name];
       if(!p||p.away||(practice&&name!=='Leo'))continue;
       const forward=(p.x-target.x)*Math.sin(azimuth)+(p.z-target.z)*Math.cos(azimuth);
       const tangent=(p.x-target.x)*Math.cos(azimuth)-(p.z-target.z)*Math.sin(azimuth);
-      const blocks=orbit&&!free&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
+      const blocks=operatorOrbit&&follow!==name&&name==='You'&&forward>1.8&&Math.abs(tangent)<1.2&&elevation<.55&&distance<10.5;
       // Nobody fills the whole picture when they stand right in front of your nose.
       root.visible=!blocks&&!(chosen==='Walk'&&name!=='You'&&Math.hypot(p.x-cam.position.x,p.z-cam.position.z)<.62);head.visible=throat.visible=orbit||top||who!==name||capture==='device';
       bodies?.view(name,people[name],cam,{head:head.visible,many:crowd});arena.head(name,head.visible&&root.visible);
@@ -1091,6 +1140,7 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
         JSON.stringify(p.face),JSON.stringify(p.motor));
     }
     for(const p of Object.values(s.items))v.push(p.x,p.y,p.z);
+    v.push(s.clothPanel?.rev)
     return v.join('|');
   }
   // At survey altitude a chair can be less than two pixels across. Skip
@@ -1206,34 +1256,60 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
   function behind(s,name,scope,tags,draw,aspect=512/360){
     if(!Object.hasOwn(s.people,name))throw Error('Unknown eye position');
     clock.alive=false;clock.dt=0;sync(s);
-    const before=gl.getRenderTarget(),me=s.people[name];
+    const before=gl.getRenderTarget(),me=s.people[name],near=eye.near;
     if(said.sprite)said.sprite.visible=false;
     ghost.visible=plan.visible=false;
     // Through the telescope the picture is round and shows exactly the chosen field.
-    const lens=scope?.phone?{name,phone:scope.phone}:true
-    const as=scope?.phone?'Phone':scope?'Scope':name;view(s,as,aspect,lens);decor?.animate(s,.1,s.time,focus.set(me.x,0,me.z),11,eye,scope?scope.fov:0);
+    const lens=scope?.phone?{name,phone:scope.phone}:tags?.optic?'device':true
+    const as=scope?.phone?'Phone':scope?'Scope':name
     try{
-      const camera=view(s,as,aspect,scope?.phone?lens:tags?.optic?'device':true);
-      if(!tags?.optic){camera.fov=zoomFov(camera.fov,tags?.zoom??s.minds[name]?.fixation?.zoom??1);camera.updateProjectionMatrix()}
       const peer=me.face?.gaze?.peer,at=peer&&bodies?.eyes(peer,vec());
-      if(at&&!scope)camera.lookAt(at);
+      const camera=view(s,as,aspect,lens,0,cam=>aimSceneEye(cam,scope,tags,s.minds?.[name]?.fixation?.zoom,at))
+      if(scope?.phone||tags?.optic)focus.set(camera.position.x,0,camera.position.z)
+      animals?.update(s.wildlife,s.time,camera.position,practiceOnly||s.practiceRoom)
+      const scenery=dt=>decor?.animate(s,dt,s.time,focus,11,camera,scope?.fov||0)
+      scenery(.1)
+      // Later panorama tiles rotate in place. Rebuild directional batches
+      // for each turn without advancing the display clock or simulation.
+      function turn(){
+        scenery(0)
+        const entries=Object.entries(people),many=countCrowd(camera,entries)
+        for(const [n,avatar] of entries)if(avatar.root.visible)
+          bodies?.view(n,avatar,camera,{head:avatar.head.visible,many})
+      }
       weather.update(s,0);
-      light.set({s,focus,closed,practice:practiceOnly||s.practiceRoom,lens:!!scope});
+      light.set({s,focus,closed:!!closed&&!tags?.optic,practice:practiceOnly||s.practiceRoom,lens:!!scope});
       // The local viewer's comparison controls and drag never enter a decision.
       // Hold the same B mesh substitutions across JPEG and depth label passes.
-      return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>draw(camera));
+      return relief.during(bodies?.ready(name)?null:people[name],camera,'B',()=>draw(camera,turn));
     }finally{
+      eye.near=near
       gl.setRenderTarget(before);lastCam=view(s,mode,width/height||1);
       invalidate();
     }
   }
   // A promise while something in view still has to be prepared, otherwise nothing.
-  const focusEyes=(s,name,scope,tags)=>behind(s,name,scope,tags,camera=>picture.focus(scene,camera));
+  function focusEyes(s,name,scope,tags){
+    const {view}=eyeLayout(s.settings?.eyes)
+    const aspect=scope?.phone||tags?.view==='moment'?512/360:view.w/view.h
+    return behind(s,name,scope,tags,(camera,turn)=>{
+      const yaw=camera.rotation.y
+      for(let i=0;i<(tags?.view==='around'?4:1);i++){
+        if(i){
+          camera.rotation.set(0,yaw-i*PI/2,0,'YXZ')
+          camera.updateMatrixWorld()
+          turn()
+        }
+        const wait=picture.focus(scene,camera)
+        if(wait)return wait
+      }
+    },aspect)
+  }
   function capture(s,name,scope,tags){
     const momentRequest=tags?.view==='moment',phoneRequest=!!scope?.phone,size=eyeSize(s.settings?.eyes)
     const surface=momentRequest||phoneRequest?null:eyeSurface(size),layout=surface?.layout
     const aspect=momentRequest||phoneRequest?512/360:layout.view.w/layout.view.h
-    return behind(s,name,scope,tags,camera=>{
+    return behind(s,name,scope,tags,(camera,turn)=>{
       if(tags?.view==='moment'){
         picture.render(scene,camera,1/60,frame)
         const bytes=new Uint8Array(512*360*4)
@@ -1254,7 +1330,13 @@ function* buildScene(canvas,onPick,practiceOnly=false,makeProbe=null,options={})
       }
       if(!phoneRequest&&tags?.view&&(!scope||tags.view==='telescope')){
         const request={...tags,zoom:1,width:layout.view.w,height:layout.view.h,frameInfo:eyeInfo(s,name),frameSize:size}
-        return captureField(gl,scene,picture,camera,request,surface.target,keep)
+        let first=true
+        const panels=tags.view==='around'?{render(...args){
+          if(!first)turn()
+          first=false
+          return picture.render(...args)
+        }}:picture
+        return captureField(gl,scene,panels,camera,request,surface.target,keep)
       }
       picture.render(scene,camera,1/60,surface.target)
       const bytes=new Uint8Array(layout.view.w*layout.view.h*4)

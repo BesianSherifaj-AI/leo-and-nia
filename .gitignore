@@ -15,6 +15,7 @@
 # The live Egg. Its save, chats, backups and stream key stay in egg/data.
 /egg/*
 !/egg/*.py
+!/egg/loaded_session.cjs
 !/egg/tts/
 !/egg/web/
 !/egg/tests/

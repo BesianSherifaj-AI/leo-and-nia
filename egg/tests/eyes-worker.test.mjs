@@ -1,0 +1,260 @@
+// No renderer, server, files, model or timers. Exercise the real worker loop,
+// including life dispatch, asynchronous JPEG sheets and the outgoing envelope.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
+const jpeg=k=>'data:image/jpeg;base64,'+Buffer.from(k).toString('base64')
+const decode=data=>Buffer.from(data.split(',')[1],'base64').toString()
+const flush=async()=>{for(let i=0;i<60;i++)await Promise.resolve()}
+const status=(generation,provider)=>({isolated:true,generation,provider,model:'same',
+  ready:provider!=='manual',sees:provider!=='manual',remoteOnly:provider!=='local'})
+let boot=0
+async function fixture(t,initial,run){
+  const kernel=new URL('../web/worker.js?fixture='+(++boot),import.meta.url).href
+  const stubs={
+    './recorder.js':'export const createRecorder=()=>globalThis.fixtureRecorder',
+    './scene.js':'export const createSceneAsync=async()=>globalThis.fixtureScene',
+    './physics.js':'export const initPhysics=async()=>{}',
+    './picture-tasks.js':'export const nextTask=()=>Promise.resolve()'
+  }
+  const hooks=registerHooks({resolve(specifier,context,next){
+    const source=context.parentURL===kernel&&stubs[specifier]
+    return source?{url:'data:text/javascript,'+encodeURIComponent(source),shortCircuit:true}:next(specifier,context)
+  }})
+  let ms=0,loop,socket,pending,decodeGate
+  const origin=1800000000000,recorded=[]
+  t.mock.method(Date,'now',()=>origin+ms)
+  const captures=[],packets=[],canvas=new EventTarget()
+  const globals={
+    window:{},performance:{now:()=>ms},setInterval(fn){loop=fn;return 1},clearInterval(){},
+    setTimeout(){return 1},clearTimeout(){},
+    fixtureRecorder:{
+      questionStart(id,n,kind,c){recorded.push(JSON.stringify(c))},
+      questionEnd(){},host(){},tick(){},async close(){}
+    },
+    fixtureScene:{
+      prepareEyes(){},setScenery(){},focusEyes(){},built:()=>true,dressed:()=>true,dispose(){},
+      capture(s,n,scope,tags){
+        const id=n+'-'+ms+'-'+tags.view
+        captures.push(id)
+        return pending?.promise||Promise.resolve(jpeg(id))
+      }
+    },
+    createImageBitmap:async blob=>{
+      if(decodeGate)await decodeGate.promise
+      return {id:await blob.text(),close(){}}
+    },
+    document:{getElementById:()=>canvas,createElement(){
+      const tiles=[],labels=[]
+      return {getContext:()=>({drawImage(b){tiles.push(b.id)},fillRect(){},strokeRect(){},
+        fillText(v){labels.push(v)},measureText:v=>({width:v.length*6})}),
+        toDataURL:()=>jpeg(JSON.stringify({tiles,labels}))}
+    }},
+    WebSocket:class{
+      readyState=1
+      constructor(){socket=this}
+      send(packet){packets.push(packet)}
+    },
+    async fetch(path){
+      assert.ok(['/api/load','/api/status','/api/stagefeed'].includes(path),path)
+      return {ok:true,json:async()=>path==='/api/status'?initial:{revision:0}}
+    }
+  }
+  const old=new Map()
+  for(const [key,value] of Object.entries(globals)){
+    old.set(key,Object.getOwnPropertyDescriptor(globalThis,key))
+    Object.defineProperty(globalThis,key,{configurable:true,writable:true,value})
+  }
+  t.after(()=>{
+    if(socket){socket.readyState=3;socket.onclose()}
+    hooks.deregister()
+    for(const [k,v] of old)if(v)Object.defineProperty(globalThis,k,v);else delete globalThis[k]
+  })
+  await import(kernel)
+  await window.boot('','')
+  const {s,life}=window.egg
+  s.settings.auto=false
+  for(const m of Object.values(s.minds))m.initiative=false
+  const input=async(...args)=>{socket.onmessage({data:JSON.stringify(args)});await flush()}
+  const tick=async count=>{for(let i=0;i<count;i++){ms+=15;loop();await flush()}}
+  const questions=()=>packets.filter(p=>p[0]==='T').map(p=>JSON.parse(p.slice(1)))
+  return run({input,tick,s,life,questions,packets,recorded,captures,origin,
+    get ms(){return ms},advance(dt){ms+=dt},
+    delayCapture(){pending=Promise.withResolvers()},resumeCapture(image){pending.resolve(image);pending=null},
+    delayDecode(){decodeGate=Promise.withResolvers()},resumeDecode(){decodeGate.resolve();decodeGate=null}})
+}
+
+test('private frames reach only the current decision and route while viewer is detached',t=>fixture(t,status(0,'manual'),async rig=>{
+  const {input,tick,s,life,questions,packets,recorded,captures,origin}=rig
+  await input('studio',false);await input('detach')
+  await tick(50)
+  assert.ok(namesSeen('Leo')&&namesSeen('Nia'))
+  function namesSeen(n){return captures.some(key=>key.startsWith(n+'-'))}
+  assert.equal(questions().length,0)
+  await input('model',status(1,'local'))
+  const began=rig.ms
+  await tick(130)
+  for(const n of ['Leo','Nia']){
+    life.hear(n,'Room','fixture')
+    await flush()
+    const [id,kind,c,generation]=questions().at(-1)
+    assert.equal(generation,1);assert.equal(kind,'hear');assert.equal(c.name,n)
+    assert.match(c.motion.legend,/4 eye views/)
+    const frame=JSON.parse(decode(c.image))
+    assert.ok(frame.labels.some(label=>label.includes(n)))
+    const {tiles,labels}=JSON.parse(frame.tiles[0])
+    assert.equal(questions().at(-1).length,4)
+    assert.equal(c._eyeCapturedAt,origin+Number(tiles.at(-1).split('-')[1]))
+    assert.equal(tiles.length,4)
+    assert.equal(new Set(tiles).size,4)
+    assert.equal(tiles.at(-1),captures.filter(k=>k.startsWith(n+'-')).at(-1))
+    assert.ok(tiles.every(k=>k.startsWith(n+'-')&&Number(k.split('-')[1])>began))
+    assert.equal(labels.length,4)
+    assert.ok(labels.every(v=>/^\d\d:\d\d:\d\d\.\d$/.test(v)))
+    assert.equal(c.social,undefined)
+    if(n==='Leo')await input('thought',id,{mode:'pass'})
+  }
+  assert.doesNotMatch(JSON.stringify(s),/data:image\/jpeg/)
+  assert.ok(!packets.some(p=>p[0]!=='T'&&p.includes('data:image/jpeg')))
+  const last=questions().at(-1)[0]
+  s.lines2=[{who:'Nia',text:'queued fixture'}]
+  s.minds.Leo.pending.push({channel:'Leo',kind:'hear',data:{text:'private fixture'}})
+  await input('model',status(2,'vast'))
+  assert.equal(s.lines2.length,0)
+  assert.equal(s.minds.Leo.pending.length,0)
+  assert.ok(packets.includes('C'+last))
+  await input('model',status(1,'local'))
+  await input('thought',last,{reply:'discarded',kind:'talk'})
+  assert.doesNotMatch(JSON.stringify(s),/discarded/)
+  const count=captures.length
+  await input('pause',true);await tick(10)
+  assert.equal(captures.length,count)
+  await input('pause',false)
+  rig.delayCapture()
+  life.hear('Leo','Leo','cancelled fixture')
+  await flush()
+  await input('model',status(3,'vast'))
+  rig.resumeCapture(jpeg('stale'));await flush()
+  assert.equal(questions().length,2)
+  await tick(15)
+  life.hear('Leo','Room','fresh fixture');await flush()
+  assert.equal(questions().length,3)
+  assert.equal(questions().at(-1)[3],3)
+  assert.ok(!packets.join('').includes(jpeg('stale')))
+  await input('thought',questions().at(-1)[0],{mode:'pass'})
+  await tick(70)
+  // Let every cached sample expire during decode while the look is valid.
+  rig.delayDecode()
+  const before=captures.length
+  life.hear('Leo','Room','expired strip');await flush()
+  assert.equal(questions().length,3)
+  rig.advance(1900)
+  rig.delayCapture()
+  rig.resumeDecode();await flush()
+  assert.equal(captures.length,before+1)
+  assert.equal(captures.at(-1),'Leo-'+rig.ms+'-wide')
+  const started=origin+rig.ms
+  rig.advance(20);rig.resumeCapture(jpeg('replacement'));await flush()
+  const replacement=questions().at(-1)
+  assert.equal(replacement[2].image,jpeg('replacement'))
+  assert.equal(replacement[2]._eyeCapturedAt,started)
+  assert.match(replacement[2].motion.legend,/magnifies/)
+  await input('thought',replacement[0],{mode:'pass'})
+
+  await input('model',status(4,'local'))
+  rig.delayCapture()
+  life.hear('Leo','Room','no picture');await flush()
+  rig.resumeCapture(null);await flush()
+  const missing=questions().at(-1)
+  assert.equal(missing[3],4)
+  assert.match(missing[2].eyeLine,/No current eye picture/)
+  assert.ok(!('image' in missing[2])&&!('_eyeCapturedAt' in missing[2]))
+  await input('thought',missing[0],{mode:'pass'})
+
+  await tick(75)
+  rig.delayDecode()
+  const mark=captures.length,total=questions().length
+  life.hear('Leo','Leo','superseded strip');await flush()
+  await input('model',status(5,'vast'))
+  await input('model',status(6,'local'))
+  await input('model',status(5,'vast'))
+  rig.resumeDecode();await flush()
+  assert.equal(captures.length,mark)
+  assert.equal(questions().length,total)
+  life.hear('Leo','Room','new route');await flush()
+  assert.equal(questions().at(-1)[3],6)
+  assert.equal(questions().at(-1)[2]._eyeCapturedAt,origin+rig.ms)
+  assert.equal(recorded.length,questions().length)
+  assert.ok(recorded.every(c=>!c.includes('_eyeCapturedAt')))
+  assert.ok(!JSON.stringify(s).includes('_eyeCapturedAt'))
+  assert.ok(!packets.some(p=>p[0]!=='T'&&p.includes('_eyeCapturedAt')))
+}))
+
+test('legacy launches keep deferred camera startup, demo and three-field decisions',t=>
+  fixture(t,{ready:false,demo:true,sees:false},async({input,tick,life,questions,packets,captures})=>{
+    await input('attach');await tick(3)
+    const first=JSON.parse(packets.find(p=>p.startsWith('A')).slice(1))
+    assert.equal(first.snap.engine.label,'Scripted demo, no AI')
+    assert.equal(questions().length,0)
+    await input('studio',true)
+    await input('model',{ready:true,sees:true,model:'fixture'})
+    await tick(40)
+    assert.equal(captures.length,0)
+    life.hear('Leo','Room','legacy fixture');await flush()
+    const q=questions().at(-1)
+    assert.equal(q.length,3)
+    assert.ok(q[2].image)
+    assert.ok(!('_eyeCapturedAt' in q[2]))
+    await input('stop','Leo')
+    assert.ok(!packets.some(p=>p.startsWith('C')))
+  }))
+
+test('viewer gets cloth on attach and changed revisions only, never private frames',t=>
+  fixture(t,status(0,'manual'),async({input,tick,s,packets,questions})=>{
+    await tick(40)
+    const frame=async(full,changed)=>{
+      packets.length=0
+      await input('pause',true)
+      await tick(1)
+      const packet=JSON.parse(packets.find(p=>p.startsWith('A')).slice(1))
+      assert.equal(packet.full,full)
+      assert.equal(Object.hasOwn(packet.snap,'clothPanel'),changed)
+      assert.ok(packets.every(p=>!p.includes('_eyeCapturedAt')&&!p.includes('data:image/jpeg')))
+      assert.equal(questions().length,0)
+      if(changed){
+        const panel=packet.snap.clothPanel
+        assert.deepEqual(Object.keys(panel).sort(),['broken','pos','rev'])
+        assert.equal(panel.rev,s.clothPanel.rev)
+        assert.deepEqual(panel.broken,s.clothPanel.broken)
+        assert.ok(Math.abs(panel.pos[260]-s.clothPanel.pos[260])<.001)
+      }
+    }
+    await input('attach')
+    await frame(true,true)
+    await frame(false,false)
+    s.clothPanel.pos[260]+=.12;s.clothPanel.rev++
+    await frame(false,true)
+    s.clothPanel.broken.push(25);s.clothPanel.rev++
+    await frame(false,true)
+    await frame(false,false)
+    await input('detach');await input('attach')
+    await frame(true,true)
+  }))
+
+test('manual Ask stays offline and a manual order survives route selection',t=>
+  fixture(t,status(0,'manual'),async({input,tick,s,packets,questions,life})=>{
+    await input('attach');await input('pause',true);await tick(1)
+    s.settings.manner='ask'
+    await input('chat','Room','turn left','Leo')
+    assert.ok(packets.some(p=>p.startsWith('H')&&/offline/.test(JSON.parse(p.slice(1)).note)))
+    assert.equal(s.people.Leo.queue.length,0)
+    s.settings.manner='order'
+    assert.equal(life.act('Leo',[{do:'turn',degrees:90},{do:'take',what:'missing fixture'}]),false)
+    assert.equal(s.people.Leo.queue.length,0)
+    await input('chat','Room','turn left','Leo')
+    const queue=structuredClone(s.people.Leo.queue)
+    assert.ok(queue.length>0)
+    await input('model',status(1,'local'))
+    assert.deepEqual(s.people.Leo.queue,queue)
+    assert.equal(questions().length,0)
+  }))

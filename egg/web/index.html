@@ -27,7 +27,7 @@
   <span id="clock" data-i18n="title" title="Time in the world"></span>
   <button id="door" class="bare" data-i18n="title" title="Lock or open the door of the Egg"></button>
   <button id="find" data-i18n="title" title="Find people, places, tools and actions"><span data-i18n="text">Search</span><kbd>Ctrl K</kbd></button>
-  <button id="mind" class="bare" data-i18n="title" title="The model they think with"><i class="dot"></i><span id="mindText" data-i18n="text">Connecting…</span></button>
+  <button id="mind" class="bare" aria-controls="panel" data-i18n="title" title="The model they think with"><i class="dot"></i><span id="mindText" aria-live="polite" aria-atomic="true" data-i18n="text">Connecting…</span></button>
   <button id="sound" class="bare" aria-pressed="false" data-i18n="title" title="Sound in this window"></button>
   <button id="help" data-i18n="title aria-label" title="Help, tour and shortcuts" aria-label="Help">?</button>
 </header>
@@ -55,6 +55,10 @@
     <div id="tools" role="toolbar" data-i18n="aria-label" aria-label="Tools"></div>
   </div>
     <form id="command">
+      <div id="ask-guide" hidden>
+        <span id="ask-note" role="status" aria-atomic="true"></span>
+        <button id="connect-mind" type="button" aria-controls="panel">Connect Mind</button>
+      </div>
       <div id="manner" class="segments" role="group" data-i18n="aria-label" aria-label="How your words count"></div>
       <select id="to" data-i18n="aria-label" aria-label="Who should hear this"></select>
       <div id="say-wrap">

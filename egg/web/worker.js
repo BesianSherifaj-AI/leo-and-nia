@@ -6,6 +6,7 @@ import {startRoads,vehicleGear,vehicleTool} from './vehicle.js'
 import {roadTool} from './roads.js'
 import {controls} from './vehicleactions.js'
 import {initPhysics} from './physics.js'
+import {clothSnapshot} from './cloth-panel.js'
 import {arenaPublic,arenaControl,arenaDesk,crowd} from './arena.js'
 // The one place where the simulation runs. It owns the save, all residents, their eyes
 // and the public feed. Windows only send input and draw what they receive.
@@ -79,6 +80,7 @@ window.boot=async function(key,url){
   const assetHeaders={'X-Room-Key':key}
   let scene
   for(const p of Object.values(s.people))p.speaking=false
+  const isolated=first.isolated===true
   let model=first,paused=!!s.paused,recorder=createRecorder(api,()=>s)
   let revision=record.revision,dirty=true,writing=null,watch=false,quitting=false,conflict=false,wasPaused=false
   let saveStatus='Saving…',lastTick=performance.now(),connectedAt=lastTick,savedAt=lastTick
@@ -92,16 +94,42 @@ window.boot=async function(key,url){
   let number=0
   // The name of the town never reaches a window that can be on a stream.
   const post=(audience,data)=>{if(watch&&socket.readyState===1){const text=serializeSnapshot(data);socket.send(audience+(audience==='A'?veil(s,text):text))}}
-  const brain=(kind,context,first,timeout)=>new Promise((resolve,reject)=>{
+  function cancelQuestion(id,reason){
+    const q=asked.get(id)
+    if(!q)return
+    // Retire the local callbacks even if the relay is already gone.
+    q.no(Error(reason))
+    if(isolated&&socket.readyState===1)try{socket.send('C'+id)}catch{}
+  }
+  function cancelBrain(name){
+    for(const [id,q] of asked)if(name===undefined||q.name===name)
+      cancelQuestion(id,name===undefined?'The model changed during this decision.':'Superseded decision')
+  }
+  const brain=(kind,context,first,timeout,generation=model.generation,eyeCapturedAt)=>new Promise((resolve,reject)=>{
     if(socket.readyState!==1)return reject(Error('Not connected'))
+    if(isolated&&(!model.ready||generation!==model.generation))return reject(Error('Superseded decision'))
     const id=++number,at=performance.now(),done=f=>v=>{clearTimeout(timer);asked.delete(id);times.push([performance.now(),performance.now()-at]);if(times.length>60)times.shift();recorder.questionEnd(id,v);f(v)}
-    const timer=setTimeout(()=>asked.get(id)?.no(Error('The model took too long.')),Math.max(1,timeout??(kind==='deepthink'?150000:180000)))
+    const timer=setTimeout(()=>cancelQuestion(id,'The model took too long.'),Math.max(1,timeout??(kind==='deepthink'?150000:180000)))
     asked.set(id,{kind,name:context.name,first,ok:done(resolve),no:done(reject)})
-    recorder.questionStart(id,context.name,kind,context)
-    const stageFacts=stage.describe(context.name)
-    if(stageFacts)context.where=stageFacts+' '+(context.where||'')
-    if(model.sees&&context.phone&&eyesOpen(s,context.name))phone.crop(context.name,context)
-    socket.send('T'+JSON.stringify([id,kind,context]))
+
+    try{
+      recorder.questionStart(id,context.name,kind,context)
+      const stageFacts=stage.describe(context.name)
+      if(stageFacts)context.where=stageFacts+' '+(context.where||'')
+      if(model.sees&&context.phone&&eyesOpen(s,context.name)){
+        const before=context.image
+        phone.crop(context.name,context)
+        if(isolated&&before!==context.image){
+          eyeCapturedAt=undefined
+          if(context.motion)delete context.motion.legend
+        }
+      }
+      // Only the isolated wire copy carries the capture clock.
+      const timed=isolated&&Number.isSafeInteger(eyeCapturedAt)&&
+        typeof context.image==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(context.image)
+      const wire=timed?{...context,_eyeCapturedAt:eyeCapturedAt}:context
+      socket.send('T'+JSON.stringify(isolated?[id,kind,wire,generation]:[id,kind,context]))
+    }catch(e){asked.get(id)?.no(e)}
   })
   const paper=document.createElement('canvas')
   // What the eyes of a resident are drawn from: the real state, never a snapshot.
@@ -114,20 +142,23 @@ window.boot=async function(key,url){
   }
   // Something new in view, such as fresh clothes, is prepared in small steps. Only this look waits for it.
   async function look(view,n,scope,request){
-    const signal=sight.signal
+    const signal=sight.signal,generation=model.generation
+    const active=()=>scene===view&&awake&&eyesOpen(s,n)&&(!isolated||!paused&&generation===model.generation)
     let stop,abort,deadline
     try{
-      for(let tries=0;tries<9&&scene===view&&awake&&eyesOpen(s,n);tries++){
+      for(let tries=0;tries<9&&active();tries++){
         const wait=view.focusEyes(outlook(),n,scope,request)
         if(!wait)break
         if(!stop){
           stop=new Promise(resolve=>{abort=resolve;signal.addEventListener('abort',abort,{once:true})})
-          deadline=setTimeout(()=>failEyes('A view exceeded 90 seconds.'),90000)
+          deadline=setTimeout(()=>{if(active())failEyes('A view exceeded 90 seconds.');else abort()},90000)
         }
         await Promise.race([wait,stop])
       }
-      return await capture(view,n,scope,request)
-    }catch(e){if(scene===view)failEyes(e.message);return null}
+      if(!active())return null
+      const image=await capture(view,n,scope,request)
+      return active()?image:null
+    }catch(e){if(active())failEyes(e.message);return null}
     finally{if(stop){clearTimeout(deadline);signal.removeEventListener('abort',abort)}}
   }
   function capture(view,n,scope,request){
@@ -159,7 +190,7 @@ window.boot=async function(key,url){
     waking=null;clearTimeout(deadline);clearTimeout(retry);resume?.()
   }
   function dropEyes(){
-    stopWake();awake=false
+    stopWake();awake=false;life.clearEyes()
     const old=scene;scene=undefined
     sight?.abort();sight=undefined
     old?.dispose()
@@ -201,7 +232,7 @@ window.boot=async function(key,url){
       }
     }catch(e){if(current())failEyes(e.message);return}
     if(!current())return
-    stopWake();setEyesUnavailable(s,false);awake=true;missed=0
+    stopWake();life.clearEyes();setEyesUnavailable(s,false);awake=true;missed=0
     console.info('Eyes open after '+((performance.now()-began)/1000).toFixed(1)+' s')
   }
   canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();failEyes('Graphics context lost.')},{signal:eyeEvents.signal})
@@ -215,10 +246,17 @@ window.boot=async function(key,url){
     m.news=[...(m.news||[]),{text,at:s.time}].slice(-6)
   }})
   const ready=()=>model.ready&&!paused&&!quitting&&!conflict&&socket.readyState===1&&(awake||eyesUnavailable(s)||!model.sees)
+  // The isolated camera runs before provider selection, even with no viewer.
+  function sampleEyes(n){
+    if(!awake||!scene)return null
+    return capture(scene,n,undefined,{view:'moment'})
+  }
   const life=createLife(s,{desktop,archive:(op,data)=>api('archive',{op,...data}),model:()=>model,ready,demo:()=>!model.ready&&!!model.demo,changed:touch,
     // On the graphics card they look at their own work. On the processor they remember it.
     picture:(lines,side,opts)=>model.sees?picture(paper,lines,side,opts):null,eyes:(n,...rest)=>model.sees?eyes(n,...rest):null,
     phonePicture:(n,context)=>phone.crop(n,context),modelImage:piece=>modelPicture(paper,piece),
+    sampleEyes:isolated?sampleEyes:undefined,
+    cancelBrain:isolated?cancelBrain:undefined,
     momentEyes:n=>model.sees&&eyesOpen(s,n)?scene.capture(outlook(),n,undefined,{view:'moment'}):null,
     engaged:()=>false,brain,speak:speech.speak})
   const host=god(s,life)
@@ -239,7 +277,7 @@ window.boot=async function(key,url){
     s.paused=quitting?wasPaused:paused
     writing=api('save',{revision,state:s}).then(r=>{revision=r.revision;saveStatus='Saved'}).catch(e=>{
       dirty=true;saveStatus='Save failed'
-      if(e.conflict){conflict=true;paused=true}
+      if(e.conflict){conflict=true;paused=true;life.clearEyes()}
       post('H',{error:e.message})
     }).finally(()=>{writing=null;changed=true})
     return writing
@@ -260,7 +298,7 @@ window.boot=async function(key,url){
       credits:Object.entries(s.credits).filter(([k])=>k!=='chat').sort((a,b)=>b[1]-a[1]).slice(0,8),
       poll:poll&&{id:poll.id,ends:poll.ends,done:poll.done,winner:poll.winner,options:poll.options},
       show:{title:s.settings.title,goal:{...s.settings.goal,now:s.settings.goal.mode==='builds'?built:s.settings.goal.now},voice:s.settings.voice!==false,names:s.settings.names,bodies:s.settings.bodies,bubbles:s.settings.bubbles,captions:s.settings.captions!==false,figures:!!s.settings.figures},
-      engine:{ready:model.ready,label:model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
+      engine:{ready:model.ready,label:isolated?(model.ready?(model.provider==='local'?'Local':'Vast'):'Manual'):model.ready?model.label+' · '+model.device:model.demo?'Scripted demo, no AI':'Their minds are asleep'},paused}
   }
   // Names and distances of whatever a resident can see from where they stand.
   function nearOf(n){
@@ -302,6 +340,7 @@ window.boot=async function(key,url){
     snap.caption=speech.caption()
     snap.paused=paused;snap.artShow=s.artShow||0;snap.drawSpeed=s.drawSpeed||1
     const out={full,snap}
+    heavy(out,snap,'clothPanel',s.clothPanel?.rev,()=>({clothPanel:clothSnapshot(s.clothPanel)}))
     if(full)out.engineId=engineId
     for(const [n,p] of Object.entries(s.people))if(p.seatAnchor?.desk)snap.people[n].deskPC=seatPC(p)
     const {leo,nia}=s.pcs
@@ -430,6 +469,7 @@ window.boot=async function(key,url){
   let program=production()
   const drafts=Object.fromEntries(pcNames.map(pc=>[pc,receiveParts(cmd=>doors.modelEdit(cmd,pc))]))
   const opening=eyeStart(wake)
+  if(isolated){opening.dispose();void wake()}
   const doors={
     studio:opening.studio,
     pcInput:desktop.switchInput,
@@ -473,33 +513,49 @@ window.boot=async function(key,url){
       if(r.job)enqueue(s,'You',[r.job])
       if(r.text)post('H',{note:r.text})
     },
-    model(v){model=v},
+    model(v){
+      if(isolated){
+        if(!v?.isolated||!Number.isSafeInteger(v.generation)||v.generation<=(model.generation??-1))return
+        if(!['manual','local','vast'].includes(v.provider)||v.ready!==(v.provider!=='manual'))return
+        if(model.ready)speech.reset()
+        life.modelLost()
+      }
+      model=v
+    },
     sentence(id,text){asked.get(id)?.first?.(text)},
     thought(id,result,error){const q=asked.get(id);if(q)error?q.no(Error(error)):q.ok(result)},
-    chat(channel,text,to){host.chat(channel,text,to,model.ready)},
+    chat(channel,text,to){
+      const note=host.chat(channel,text,to,model.ready,isolated&&!model.ready)
+      if(note)post('H',{note})
+    },
     // From the audience bridge or from the host's queue.
     request(a){try{if(a.kind==='arena')crowd(s,a.user,a.idea);else life.request(a)}catch{}},
     vote(a){life.vote(String(a.user),a.choice)},
     thanks(a){life.thank(String(a.user).slice(0,40),String(a.what||'').slice(0,60))},
     approve(id){life.approve(id)},drop(id){life.drop(id)},poll(){if(!s.poll)life.openPoll(60)},
     direct(n,kind,idea,extra){
+      if(isolated&&!model.ready)return post('H',{note:'Activity unavailable while offline. Use a built-in order or Stage.'})
       if(!s.minds[n]||!catalog[kind])throw Error('Choose a resident and an activity.')
       life.resume(n);life.direct(n,goalFor(kind,String(idea||'').slice(0,160),{host:true,...(extra?.with&&s.minds[extra.with]?{data:{with:extra.with}}:{})}))
     },
     stop(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.stop(k,30)},
     free(n){for(const k of n==='everyone'?crew():[n])if(s.minds[k])life.resume(k)},
-    setting(k,v){host.set(k,v)},
+    setting(k,v){host.set(k,v);if(k==='motion'||k==='eyes')life.clearEyes()},
     resident(what,a,b){
       if(what==='add'){const made=host.add(a||{});post('H',{note:made.join(', ')+(made.length>1?' have':' has')+' moved in.'})}
       else if(what==='drop')host.drop(a)
-      else if(what==='edit')host.edit(a,b)
+      else if(what==='edit'){host.edit(a,b);if(b?.vision!==undefined)life.clearEyes(a)}
       else if(what==='rename')host.rename(a,b)
-      else if(what==='teleport')host.teleport(a,b)
+      else if(what==='teleport'){host.teleport(a,b);life.clearEyes(a)}
       else if(what==='give')host.give(a,b)
       // The host puts words in somebody's mouth, for a test or for the show.
       else if(what==='say'&&s.minds[a])life.tell(a,String(b||''))
     },
-    task(n,what,id,value){if(s.minds[n])life.task(n,what,id,value)},
+    task(n,what,id,value){
+      if(isolated&&!model.ready&&['add','now'].includes(what))
+        return post('H',{note:'Planning is offline. Use a built-in order or Stage.'})
+      if(s.minds[n])life.task(n,what,id,value)
+    },
     book(...a){host.book(...a)},
     editor(cmd){const r=placeCommand(s,'You',cmd);post('H',r.ok?{note:r.text}:{error:r.text})},
     async modelEdit(cmd,pc=deskPC(s,'You')){
@@ -539,6 +595,7 @@ window.boot=async function(key,url){
     scenery(on){s.scenery=!!on;scene?.setScenery(s.scenery)},
     pause(on){
       if(paused&&!on){lastTick=performance.now();publish=0}
+      if(on)life.clearEyes()
       s.paused=paused=!!on;doors.releaseControls()
     },
     reset:wipe,
@@ -558,6 +615,7 @@ window.boot=async function(key,url){
       enqueue(s,'You',list||[{op,target:op==='sit'?'bench':op==='wipe'?'board':a,...(op==='drop'?{hand:b}:{})}])
     },
     async quit(){
+      life.clearEyes()
       wasPaused=paused;quitting=true;paused=true;dirty=true
       await save()
       if(dirty){
