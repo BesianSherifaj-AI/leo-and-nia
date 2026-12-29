@@ -312,6 +312,15 @@ test('duplicate display names remain distinct and expiration never refreshes aut
   room.api=api
 })
 
+test('a status gap retires the offer even if the same generation returns',async()=>{
+  check();await tick();choose()
+  room.api=()=>{throw Error('offline')}
+  await app.poll();await tick()
+  room.api=api;await app.poll();await tick()
+  assert.ok(apply().disabled)
+  assert.equal(panel('.mind-options').children.length,0)
+})
+
 test('loss of status, stale generations and non-host connections never grant selection',async()=>{
   const latest=current
   room.api=()=>({...latest,provider:'manual',ready:false,generation:latest.generation-1})

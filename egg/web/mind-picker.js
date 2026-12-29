@@ -144,9 +144,9 @@ export function mindPicker(c,app){
   function render(){
     if(connection!==room.connection)reset()
     const status=app.status(),state=mindState(status)
-    if(status&&generation!==status.generation){
+    if(!status||generation!==status.generation){
       invalidate()
-      generation=status.generation
+      generation=status?.generation
     }
     expire()
     const result=results[tab],models=result?.models

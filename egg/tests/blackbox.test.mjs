@@ -91,3 +91,14 @@ test('viewer monitor reports frame rate and removes its page listeners',async()=
     if(old.remove===undefined)delete globalThis.removeEventListener;else globalThis.removeEventListener=old.remove
   }
 })
+
+test('question failures retain only known categories, never error text',async()=>{
+  const rows=[],r=createRecorder(async(_,batch)=>rows.push(...batch.rows),()=>({time:0}))
+  for(const [i,message] of ['Invalid model decision.','Incomplete model decision.','Eye picture expired before inference.','private fixture'].entries()){
+    r.questionStart(i,'Leo','asked',{private:true})
+    r.questionEnd(i,Error(message))
+  }
+  await r.close()
+  assert.deepEqual(rows.filter(x=>x.phase==='end').map(x=>x.errorType),['InvalidDecision','IncompleteDecision','ExpiredEye','Error'])
+  assert.ok(!JSON.stringify(rows).includes('private fixture'))
+})

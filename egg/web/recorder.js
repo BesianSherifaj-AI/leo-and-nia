@@ -12,6 +12,20 @@ const safeAnswer=(answer,state)=>{
   return safe.replace(/\b(?:api[\s_-]*key|token|secret)\s*[:=]\s*[^\s,;]{8,}|\b(?:sk-[a-z0-9_-]{12,}|hf_[a-z0-9]{20,}|gh[pousr]_[a-z0-9]{20,}|xox[baprs]-[a-z0-9-]{20,}|AIza[a-z0-9_-]{20,})\b|\beyJ[a-z0-9_-]{10,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\b|\b[a-z0-9._-]{24,}\b/gi,'[redacted]').slice(0,1200)
 }
 
+// Retain only fixed categories. Exception text can include private context.
+const questionErrors=new Map([
+  ['Invalid model decision.','InvalidDecision'],
+  ['Incomplete model decision.','IncompleteDecision'],
+  ['Empty model decision.','EmptyDecision'],
+  ['Eye picture expired before inference.','ExpiredEye'],
+  ['Autonomous decision paused.','AutonomyPaused'],
+  ['No decision was applied.','NoDecision'],
+  ['The model changed during this decision.','ModelChanged'],
+  ['Superseded decision','Superseded'],
+  ['The model took too long.','Timeout'],
+  ['Not connected','Disconnected']
+])
+
 export function createRecorder(api,state){
   const queue=[],pending=new Map(),active=new Map(),speech=new Map(),results=new Map()
   let sending=false,lastMeter=0,lastPose=0,closed=false,flight=Promise.resolve()
@@ -43,7 +57,7 @@ export function createRecorder(api,state){
     const failed=value instanceof Error,answer=failed?'':serialize(value),sealed=row.private||value?.together?.secret===true
     add('question',{phase:'end',name:row.name,kind:row.kind,private:sealed,waitMs:performance.now()-row.at,
       answerChars:failed?0:answer.length,refused:!sealed&&/\b(?:no|cannot|can't|won't|refus(?:e|ed)|declin(?:e|ed))\b/i.test(answer),
-      outcome:failed?'error':'answered',...(!failed&&!sealed?{answer:safeAnswer(answer,state())}:{}),...(failed?{errorType:value.name||'Error'}:{})})
+      outcome:failed?'error':'answered',...(!failed&&!sealed?{answer:safeAnswer(answer,state())}:{}),...(failed?{errorType:questionErrors.get(value.message)||value.name||'Error'}:{})})
   }
   function trackSpeech(s){
     const now=new Map()

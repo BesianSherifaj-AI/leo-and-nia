@@ -1,5 +1,5 @@
 """No sockets or local model discovery. Exercise the real native request and parser."""
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 from pathlib import Path
 import sys
@@ -27,6 +27,7 @@ class Native(unittest.TestCase):
         self.lease = Mock(tracked=nullcontext)
         self.lease.approve_payload.return_value = True
         router.vast = Mock(session=self.lease)
+        router.vast.verify.return_value = True
         router.inspect = lambda *args: nullcontext(([model], self))
         self.sock = Mock()
         self.posts = []
@@ -41,12 +42,70 @@ class Native(unittest.TestCase):
                     message=dict(role="assistant", content=self.answer))])
         return Bag(status=200, length=0, read=lambda size: json.dumps(data).encode())
 
-    def turn(self, answer, **extras):
+    def turn(self, answer, *, kind="choose", **extras):
         self.answer = json.dumps(answer) if isinstance(answer, dict) else answer
-        packet = [1, "choose", {**context("Leo"), **extras}, 0]
+        packet = [1, kind, {**context("Leo"), **extras}, 0]
         sink = Mock()
         p.Turn().run(self.router.think, sink, json.dumps(packet), life.think)
         return json.loads(sink.send.call_args.args[0])[2:]
+
+    def test_asked_wire_and_autonomy(self):
+        peer = {"from":"Nia", "text":"Join me?", "talk":True}
+        for answer in ("yes, now", "no"):
+            result, error = self.turn({"answer":answer}, kind="asked", **peer)
+            self.assertIsNone(error)
+            self.assertEqual(result["answer"], answer)
+        body = self.posts[-1]
+        self.assertEqual(body["max_tokens"], 192)
+        guide = body["messages"][0]["content"]
+        self.assertIn('["yes, now", "no"]', guide)
+        self.assertIn("192 tokens", guide)
+        wire = body["response_format"]["json_schema"]["schema"]
+        self.assertFalse(repair._fits({"say":"Sure"}, wire))
+        self.assertTrue(repair._fits({"answer":"no"}, wire))
+        self.assertIn(context("Leo")["image"], str(body))
+        self.assertEqual(self.turn({"wait":"pass"}, kind="asked", **peer)[0]["mode"], "pass")
+        self.assertEqual(self.turn({"answer":"yes"}, kind="asked", **peer),
+                         [None, "Invalid model decision."])
+        self.assertEqual(self.turn({"answer":"no"}, kind="asked", orderActive=True, **peer)[0]["answer"], "no")
+        self.assertIn('["no"]', self.posts[-1]["messages"][0]["content"])
+        self.finish = "length"
+        self.assertEqual(self.turn({"answer":"no"}, kind="asked", **peer),
+                         [None, "Incomplete model decision."])
+
+    def test_semantic_error_never_reposts_or_invents_a_pass(self):
+        for kind in ("asked", "look", "hear", "act"):
+            with self.subTest(kind=kind):
+                before = len(self.posts)
+                self.assertEqual(self.turn({"wait":"xyz"}, kind=kind),
+                                 [None, "Invalid model decision."])
+                self.assertEqual(len(self.posts), before + 1)
+                self.assertEqual(self.lease.reserve.call_count, len(self.posts))
+        self.assertEqual(self.turn({}, kind="look")[0]["mode"], "pass")
+        self.assertEqual(self.turn({"kind":"talk","reply":"Hello"}, kind="hear")[0]["reply"], "Hello")
+
+    def test_act_budget_and_stop(self):
+        result, error = self.turn({"steps":[], "then":"stop"}, kind="act",
+                                  task="Look at Leo and decide what to do.", turn=0, controls=[])
+        self.assertIsNone(error)
+        self.assertEqual(result["then"], "stop")
+        self.assertEqual(self.posts[0]["max_tokens"], 192)
+        self.assertIn("192 tokens", self.posts[0]["messages"][0]["content"])
+
+    def test_refresh_replaces_ticket_and_expiry_during_validation(self):
+        query = {"provider":"vast"}
+        def refresh():
+            row = self.router.list_models(self.room, query)["models"][0]
+            self.assertEqual((row["label"], row["context"]), (p.LABEL, 36000))
+            return dict(query, id=row["id"])
+        old, new = refresh(), refresh()
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.router.select(self.room, old)
+        deadline = self.router.offers["vast"][0]
+        with patch.object(p.time, "monotonic", side_effect=[deadline-1, deadline]):
+            with self.assertRaisesRegex(ValueError, "expired"):
+                self.router.select(self.room, new)
+        self.assertTrue(self.server.alive())
 
     def test_pair(self):
         self.assertEqual([x[:2] for x in run_pair(self.room)], [("Leo","pass"), ("Nia","pass")])
@@ -147,10 +206,102 @@ class Native(unittest.TestCase):
             self.assertEqual(self.turn(bad, **extra), [None,"Invalid model decision."])
 
     def test_expired_during_inspection(self):
-        self.router.vast.verify.side_effect = lambda sock: setattr(inf._turn.get(), "eye_deadline", 0)
+        def verify(sock):
+            inf._turn.get().eye_deadline = 0
+            return True
+        self.router.vast.verify.side_effect = verify
         self.assertEqual(self.turn({"wait":"pass"}), [None,"Eye picture expired before inference."])
         self.lease.reserve.assert_not_called()
         self.assertFalse(self.posts)
+
+    def test_clean_cancel_before_reservation(self):
+        for at in ("approval", "verification"):
+            with self.subTest(at=at):
+                exits = []
+                @contextmanager
+                def tracked(turn):
+                    yield
+                    exits.append("normal")
+                self.lease.tracked = tracked
+                turn, sink = p.Turn(), Mock()
+                def approve(body):
+                    if at == "approval":
+                        turn.cancel()
+                    return True
+                self.lease.approve_payload.side_effect = approve
+                def verify(sock):
+                    turn.cancel()
+                    return True
+                self.router.vast.verify.side_effect = verify
+                packet = json.dumps([1, "asked", context("Leo"), 0])
+                turn.run(self.router.think, sink, packet, life.think)
+                self.lease.reserve.assert_not_called()
+                sink.send.assert_not_called()
+                self.assertFalse(self.posts)
+                self.assertEqual(exits, ["normal"])
+                self.assertTrue(self.server.alive())
+
+    def test_supervision_loss_then_fresh_explicit_reconnect(self):
+        self.room.notify_model = Mock()
+        self.room.status = self.router.status
+        query = {"provider":"vast"}
+        def ticket():
+            return dict(query, id=self.router.list_models(self.room, query)["models"][0]["id"])
+        old = ticket()
+        self.router.vast.check.side_effect = ValueError("fixture")
+        self.router.monitor(self.server)
+        self.assertEqual(self.router.status()["provider"], "manual")
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.router.select(self.room, old)
+        self.router.vast.check.side_effect = None
+        fresh = ticket()
+        self.assertEqual(self.router.status()["provider"], "manual")
+        with patch.object(p.threading, "Thread"):
+            status = self.router.select(self.room, fresh)
+        self.assertEqual((status["provider"], status["generation"]), ("vast", 2))
+        self.assertFalse(self.server.alive())
+        self.assertFalse(self.posts)
+        self.lease.reserve.assert_not_called()
+        self.router.detached(self.room)
+        self.assertEqual(self.router.status()["provider"], "manual")
+
+    def test_cancel_cannot_hide_denied_payload(self):
+        self.room.notify_model = Mock()
+        failed = []
+        @contextmanager
+        def tracked(turn):
+            try:
+                yield
+            except ValueError:
+                failed.append(True)
+                raise
+        self.lease.tracked = tracked
+        turn, sink = p.Turn(), Mock()
+        def deny(body):
+            turn.cancel()
+            return False
+        self.lease.approve_payload.side_effect = deny
+        packet = json.dumps([1, "asked", context("Leo"), 0])
+        turn.run(self.router.think, sink, packet, life.think)
+        self.assertEqual(failed, [True])
+        self.lease.reserve.assert_not_called()
+        sink.send.assert_not_called()
+        self.assertFalse(self.posts)
+
+    def test_reservation_failure_goes_manual_and_invalidates_tickets(self):
+        self.room.notify_model = Mock()
+        self.router.list_models(self.room, {"provider":"vast"})
+        self.lease.reserve.side_effect = RuntimeError("fixture")
+        sink = Mock()
+        packet = json.dumps([1, "asked", context("Leo"), 0])
+        p.Turn().run(self.router.think, sink, packet, life.think)
+        sink.send.assert_not_called()
+        self.assertFalse(self.posts)
+        self.assertFalse(self.router.offers)
+        self.assertFalse(self.server.alive())
+        self.assertEqual(self.router.status()["provider"], "manual")
+        self.assertEqual(self.router.generation, 1)
+        self.room.notify_model.assert_called_once()
 
     def test_cancellation_after_post_suppresses_delivery(self):
         packet = json.dumps([1, "choose", context("Nia"), 0])

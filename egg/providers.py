@@ -366,6 +366,8 @@ class Turn(inf.WorkerTurn):
     def __init__(self):
         super().__init__()
         self.io = threading.Lock()
+        self.catalog = False
+        self.checking = False
         self.stopped = threading.Event()
         self.sock = None
         self.eye_stamp = None
@@ -399,16 +401,41 @@ class Turn(inf.WorkerTurn):
         self.check_eye()
         return min(timeout, self.eye_deadline - time.monotonic())
 
-    def watch(self, sock):
+    def watch(self, sock, *, catalog=False):
         with self.io:
+            if catalog and self.stopped.is_set():
+                return False
             require(not self.cancelled)
+            self.catalog = catalog
             self.sock = sock
+            return True
+
+    @contextmanager
+    def controller_check(self):
+        # Never hold io across a lease callback. The controller can revoke
+        # under its own lock and its reservation callback also requires io.
+        with self.io:
+            self.checking = True
+        try:
+            yield
+        finally:
+            with self.io:
+                self.checking = False
+            if self.stopped.is_set():
+                self.cancel()
 
     def cancel(self):
         self.stopped.set()
-        super().cancel()
         with self.io:
-            interrupt(self.sock)
+            # The stop signal is immediate. Finish an in-progress guard
+            # before retiring its turn so it cannot look like lost authority.
+            if self.checking:
+                return
+            super().cancel()
+            # A cancelled prediction must not tear down an authenticated GET.
+            # The supervisor still owns the socket and interrupts it on revoke.
+            if not self.catalog:
+                interrupt(self.sock)
             self.sock = None
 
 
@@ -464,11 +491,11 @@ class Router:
         rule = schema
         if turn.server.choice.provider == "vast":
             tokens = min(192, tokens)
+            # A semantic rejection must not spend another reservation or
+            # reuse the observation in resident's legacy correction pass.
+            if turn.choice_sent:
+                raise DecisionError("invalid")
             if turn.kind == "choose":
-                # Resident's legacy correction pass would reuse the same
-                # picture and spend another reservation on a failed choice.
-                if turn.choice_sent:
-                    raise DecisionError("invalid")
                 rule = short_choice(schema)
             # Correct Egg's local-only identity before the exact-byte transfer check.
             head = messages[0]
@@ -481,6 +508,17 @@ class Router:
                     text = mind.choice_guide(text, nested=bool(activity))
                     if activity and any("targetIndex" in b["properties"] for b in activity["anyOf"]):
                         text += " Where offered, targetIndex counts from 1 in that activity’s target list."
+                elif turn.kind == "act":
+                    text += (f"\nReturn one brief JSON object within {tokens} tokens. "
+                             "For a body decision include steps and then. Keep steps short. "
+                             "Omit unused fields. Other offered forms remain available.")
+                elif turn.kind == "asked":
+                    answers = schema.get("properties", {}).get("answer", {}).get("enum")
+                    if answers:
+                        text += (f"\nReturn one brief JSON object within {tokens} tokens. "
+                                 "For a decision use answer with one exact string from "
+                                 + json.dumps(answers) + ". Speech in say is optional. "
+                                 "You may instead use another offered form. Omit unused fields.")
                 messages = [{**head, "content": text}, *messages[1:]]
         elif turn.kind == "choose":
             tokens = 512
@@ -516,8 +554,9 @@ class Router:
         conn.auto_open = False
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(conn.timeout)
-            if turn:
-                turn.watch(sock)
+            if turn and not turn.watch(sock, catalog=True):
+                yield None, None
+                return
             try:
                 sock.connect(address)
                 require(sock.getpeername() == address)
@@ -579,6 +618,8 @@ class Router:
         with inf._control:
             require(self.attempt is attempt and room.runtime.provider_live())
             self.route(provider)
+            if time.monotonic() >= expires:
+                raise ValueError("Selection expired. Refresh Mind.")
             self.disconnect(None)
             server = inf._server = Borrowed(self, room, choice)
             self.detail = "Selected. Checked before every request."
@@ -625,6 +666,47 @@ class Router:
             self.disconnect(None)
             self.closed = True
 
+    def _vast_exchange(self, server, turn, body, raw, timeout, deadline):
+        lease = self.vast.session
+        # Return normally for stale work. Every real verification or transport
+        # failure must still propagate through the supervisor's tracked block.
+        with turn.controller_check():
+            if turn.stopped.is_set() or turn.eye_expired():
+                return Superseded
+            inf._require_current()
+            require(lease.approve_payload(body) is True and json.dumps(body, allow_nan=False).encode() == raw)
+        if turn.stopped.is_set():
+            return Superseded
+        with self.inspect("vast", turn, timeout) as (rows, conn):
+            if conn is None and turn.stopped.is_set():
+                return Superseded
+            require(server.choice in rows)
+            require(self.vast.verify(conn.sock) is True)
+            self.route("vast")
+            require(time.monotonic() < deadline and server.alive() and server.room.runtime.provider_live())
+            with turn.controller_check():
+                turn.catalog = False
+                if turn.stopped.is_set() or turn.eye_expired():
+                    return Superseded
+                inf._require_current()
+                lease.reserve()
+                self.route("vast")
+                inf._require_current()
+                remaining = deadline - time.monotonic()
+                require(remaining > 0 and server.alive())
+                conn.sock.settimeout(remaining)
+                require(server.room.runtime.provider_live())
+                inf._require_current()
+                if turn.stopped.is_set() or turn.eye_expired():
+                    return Superseded
+                turn.choice_sent = turn.kind in ("choose", "asked", "look", "hear", "act")
+            if turn.stopped.is_set():
+                return Superseded
+            conn.request("POST", CHAT, raw, {"Content-Type": "application/json"})
+            res = conn.getresponse()
+            require(res.status == 200)
+            return read_json(res)
+
     def send(self, server, turn, body, raw, timeout):
         provider = server.choice.provider
         deadline = time.monotonic() + timeout
@@ -640,32 +722,8 @@ class Router:
             lease = self.vast.session
             turn.check_eye()
             with lease.tracked(turn):
-                require(lease.approve_payload(body) is True and json.dumps(body, allow_nan=False).encode() == raw)
-                inf._require_current()
-                with self.inspect(provider, turn, timeout) as (rows, conn):
-                    require(server.choice in rows)
-                    self.vast.verify(conn.sock)
-                    inf._require_current()
-                    # Unwind the supervisor normally. An exception inside tracked()
-                    # revokes the entire lease, even when only one frame expired.
-                    expired = turn.eye_expired()
-                    if not expired:
-                        lease.reserve()
-                        self.route(provider)
-                        inf._require_current()
-                        remaining = deadline - time.monotonic()
-                        require(remaining > 0 and server.alive())
-                        conn.sock.settimeout(remaining)
-                        require(server.room.runtime.provider_live())
-                        inf._require_current()
-                        expired = turn.eye_expired()
-                    if not expired:
-                        turn.choice_sent = turn.kind == "choose"
-                        conn.request("POST", CHAT, raw, {"Content-Type": "application/json"})
-                        res = conn.getresponse()
-                        require(res.status == 200)
-                        data = read_json(res)
-            if expired:
+                data = self._vast_exchange(server, turn, body, raw, timeout, deadline)
+            if data is Superseded:
                 raise Superseded
         self.route(provider)
         inf._require_current()
